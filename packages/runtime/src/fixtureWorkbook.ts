@@ -43,6 +43,7 @@ import {
   slateGreenFlagProfile,
   summarizeGreenFlags,
 } from "./reportPatterns.js";
+import { rankBetCandidates, type BetCandidate } from "./betCandidates.js";
 import { computeH2hAggregate, loadSportyBetIndex, type SportyBetEvent } from "./selectFixtures.js";
 import { buildMotivation } from "./sportyBetStats.js";
 import { buildTravel } from "./travel.js";
@@ -450,6 +451,27 @@ const FIXTURE_COLUMNS: FixtureColumn[] = [
     header: "SquadWeight_A",
     get: ({ event }) => event.detail?.stats?.squadAverages?.away?.avg_weight_kg ?? null,
   },
+  // ── Venue (report-only descriptive context — not a home/away split, not a
+  //    pricing signal; from match_info's embedded `stadium` object) ───────────
+  {
+    header: "Venue",
+    width: 26,
+    get: ({ event }) => event.detail?.stats?.venue?.name ?? "",
+  },
+  {
+    header: "VenueCity",
+    width: 18,
+    get: ({ event }) => event.detail?.stats?.venue?.city ?? "",
+  },
+  {
+    header: "VenueCountry",
+    width: 16,
+    get: ({ event }) => event.detail?.stats?.venue?.country ?? "",
+  },
+  {
+    header: "VenueCapacity",
+    get: ({ event }) => event.detail?.stats?.venue?.capacity ?? null,
+  },
   // ── Derived (motivation / travel / completeness) ──────────────────────────
   {
     header: "Motivation",
@@ -680,6 +702,27 @@ td.odds{text-align:right;font-family:ui-monospace,Consolas,monospace;color:var(-
 .da-score-col div{display:flex;justify-content:space-between;font-size:11.5px;font-family:ui-monospace,Consolas,monospace;padding:1px 0;color:var(--dim)}
 .da-outcome-pct{display:flex;gap:14px;font-size:12.5px;margin:4px 0 2px}
 .da-outcome-pct b{color:var(--text)}
+.top-picks{margin:0 0 24px;border:1px solid var(--accent);border-radius:10px;padding:16px;background:var(--surface)}
+.top-picks h2{margin:0 0 4px;font-size:18px;color:var(--accent)}
+.tp-sub{color:var(--dim);font-size:12px;margin:0 0 12px;font-family:ui-monospace,Consolas,monospace}
+.tp-tblwrap{overflow-x:auto;border:1px solid var(--border);border-radius:6px}
+.tp-table{border-collapse:collapse;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}
+.tp-table thead th{position:sticky;top:0;text-align:left;background:var(--surface2);color:var(--dim);font-family:ui-monospace,Consolas,monospace;font-size:11px;text-transform:uppercase;letter-spacing:.05em;padding:6px 8px;border-bottom:1px solid var(--border)}
+.tp-table tbody td{padding:5px 8px;border-bottom:1px solid var(--border)}
+.tp-table tbody tr:nth-child(even){background:var(--surface2)}
+.tp-rank{text-align:center;font-weight:700;color:var(--accent);width:32px}
+.tp-fx{font-weight:600}
+.tp-lg{color:var(--dim);font-weight:400;font-size:11px;margin-left:6px;display:block}
+.tp-mkt{white-space:nowrap}
+.tp-odds{text-align:right;font-family:ui-monospace,Consolas,monospace;color:var(--amber)}
+.tp-prob{font-family:ui-monospace,Consolas,monospace;font-size:11.5px}
+.tp-vs{color:var(--dim)}
+.tp-ev{text-align:right;font-family:ui-monospace,Consolas,monospace;font-weight:700}
+.tp-ev.pos{color:var(--accent)}
+.tp-ev.neg{color:#c2453a}
+.tp-flags{max-width:200px}
+.tp-flag{display:inline-block;font-size:10px;padding:1px 6px;border-radius:999px;border:1px solid var(--border);background:var(--surface2);margin:1px}
+.tp-dqs{text-align:center;font-family:ui-monospace,Consolas,monospace;color:var(--dim)}
 `;
 
 const MARKET_HEAD = ["Market ID", "Market", "Family", "Group", "Specifier", "Outcome", "Odds"];
@@ -879,6 +922,41 @@ interface RankedFixture {
   dataAnalysis: FixtureAnalysisPanel | null;
 }
 
+/** Render the Top-39 value-picks table — a ranked table at the top of the
+ *  report so a reader can pick candidates directly (owner report-fix request
+ *  2026-08-02). Each row: rank, fixture, market, odds, model vs market prob,
+ *  EV, flags, DQS, one-line reason. */
+function renderTopPicksSection(candidates: BetCandidate[]): string {
+  const top39 = candidates.slice(0, 39);
+  if (top39.length === 0) return "";
+  const rows = top39
+    .map((c, i) => {
+      const flagsHtml = c.flags
+        .slice(0, 4)
+        .map((f) => `<span class="tp-flag">${escHtml(f)}</span>`)
+        .join("");
+      return `<tr>
+      <td class="tp-rank">${i + 1}</td>
+      <td class="tp-fx">${escHtml(c.home)} v ${escHtml(c.away)}<span class="tp-lg">${escHtml(c.league)}</span></td>
+      <td class="tp-mkt"><b>${escHtml(c.market)}</b></td>
+      <td class="tp-odds">${c.bookOdds.toFixed(2)}</td>
+      <td class="tp-prob">${(c.modelProb * 100).toFixed(1)}% <span class="tp-vs">vs ${(c.marketProb * 100).toFixed(1)}%</span></td>
+      <td class="tp-ev ${c.ev > 0 ? "pos" : "neg"}">${c.ev > 0 ? "+" : ""}${(c.ev * 100).toFixed(1)}%</td>
+      <td class="tp-flags">${flagsHtml}</td>
+      <td class="tp-dqs">${c.dqs}</td>
+    </tr>`;
+    })
+    .join("");
+  return `<div class="top-picks">
+    <h2>Top ${top39.length} Value Picks</h2>
+    <p class="tp-sub">Ranked best to good — bookmaker prior + corroborating green flags + positive EV</p>
+    <div class="tp-tblwrap"><table class="tp-table">
+      <thead><tr><th>#</th><th>Fixture</th><th>Market</th><th>Odds</th><th>Model vs Market</th><th>EV</th><th>Flags</th><th>DQS</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+  </div>`;
+}
+
 /** Render the whole slate as one self-contained HTML page. Pure — caller writes it.
  *  Owner instruction 2026-07-18: fixtures are reordered most-green-flags-to-
  *  least (data completeness as the tiebreak), and the report gains a
@@ -895,6 +973,16 @@ export function renderFixturesMarketsPage(
     dataAnalysis: buildFixtureDataAnalysis(event),
   }));
   ranked.sort((a, b) => compareGreenFlagSummaries(a.gf, b.gf));
+
+  // Top-39 value picks — consensus ranking (bookmaker prior + green flags + EV)
+  const gfMap = new Map(
+    ranked.map((r) => [r.event.eventId ?? `${r.event.home}-${r.event.away}`, r.gf])
+  );
+  const panelMap = new Map(
+    ranked.map((r) => [r.event.eventId ?? `${r.event.home}-${r.event.away}`, r.dataAnalysis])
+  );
+  const candidates = rankBetCandidates(events, gfMap, panelMap);
+  const topPicksHtml = renderTopPicksSection(candidates);
 
   const cards = ranked
     .map(({ event, gf, dataAnalysis }) => {
@@ -939,6 +1027,7 @@ export function renderFixturesMarketsPage(
 <h1>ORACLE — Fixtures &amp; Markets</h1>
 <p class="sub">${escHtml(date)} · ${events.length} fixtures · sorted most-green-flags-to-least · tap a fixture to reveal its full data + markets ladder</p>
 ${slateProfile ? `<p class="slate-profile">🚩 ${escHtml(slateProfile)}</p>` : ""}
+${topPicksHtml}
 <div class="controls"><button onclick="for(const d of document.querySelectorAll('details'))d.open=true">Expand all</button><button onclick="for(const d of document.querySelectorAll('details'))d.open=false">Collapse all</button></div>
 ${cards || '<p class="empty">No fixtures in this slate.</p>'}
 </div></body></html>`;

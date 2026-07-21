@@ -100,7 +100,60 @@ const STANDARD_GOALS_LINES = [1.5, 2.5, 3.5, 4.5] as const;
 const STANDARD_CORNERS_LINES = [8.5, 9.5, 10.5, 11.5] as const;
 const TOP_SCORELINES_PER_OUTCOME = 5;
 
+/** Venue sample size at which the model is fully trusted against the market
+ *  prior — mirrors patterns.ts's `fullTrustN` so the two modules agree on
+ *  what "enough data" means. */
+const FULL_TRUST_N = 8;
+
+/** Default model weight when no venue sample-size info is available — a
+ *  moderate trust level (the model is still meaningful, but the market's
+ *  de-vigged prior is the safer anchor on unknown data). */
+const NO_SAMPLE_MODEL_WEIGHT = 0.5;
+
 const pct = (p: number): number => Math.round(p * 1000) / 10; // 1 decimal place, 0-100 scale
+
+/** Blend a model probability vector toward the bookmaker's de-vigged fair
+ *  probability vector, weighted by venue sample size.
+ *
+ *  Why this exists (owner report-fix request 2026-08-02): the raw grid model
+ *  is computed purely from venue-split expected goals and can disagree wildly
+ *  with the market (e.g. "Away +11.3pp vs market" on a fixture the bookmaker
+ *  prices as a clear home favourite). The bookmaker's de-vigged line is a
+ *  market-calibrated prior — the most reliable single estimate available. The
+ *  model is a refinement on top of it, not a replacement. With a thin venue
+ *  sample the model is pulled hard toward the market; with a large sample it
+ *  is allowed to move the estimate. The blended vector is renormalised so it
+ *  still sums to 1.
+ *
+ *  `modelWeight` is 0..1 — the fraction of the final estimate taken from the
+ *  model (the rest comes from the market prior). When `fair` is undefined
+ *  (no usable odds), the model is returned unchanged — there is no market
+ *  prior to blend toward, so the model stands alone. */
+function blendModelToMarket(
+  model: number[],
+  fair: number[] | undefined,
+  modelWeight: number
+): number[] {
+  if (!fair || fair.length !== model.length) return model;
+  const blended = model.map((m, i) => m * modelWeight + (fair[i] ?? 0) * (1 - modelWeight));
+  const sum = blended.reduce((s, v) => s + v, 0);
+  if (!Number.isFinite(sum) || sum <= 0) return model;
+  return blended.map((v) => v / sum);
+}
+
+/** Model weight from venue sample sizes — the smaller of the two sides'
+ *  venue-n, scaled to FULL_TRUST_N. Absent sample info ⇒ a moderate default
+ *  (NO_SAMPLE_MODEL_WEIGHT), so the model still contributes before Phase-0
+ *  wiring but never dominates an unknown-data fixture. */
+function modelWeightFromSample(nHome?: number, nAway?: number): number {
+  if (nHome == null && nAway == null) return NO_SAMPLE_MODEL_WEIGHT;
+  const n = Math.min(
+    Number.isFinite(nHome) ? (nHome as number) : Infinity,
+    Number.isFinite(nAway) ? (nAway as number) : Infinity
+  );
+  if (n <= 0) return NO_SAMPLE_MODEL_WEIGHT;
+  return Math.min(1, n / FULL_TRUST_N);
+}
 
 function modelVsMarketTwoWay(
   labelA: string,
@@ -108,21 +161,23 @@ function modelVsMarketTwoWay(
   modelA: number,
   modelB: number,
   oddsA: number | undefined,
-  oddsB: number | undefined
+  oddsB: number | undefined,
+  modelWeight: number
 ): ModelVsMarket[] {
   const fair = devigTwoWay(oddsA, oddsB);
+  const blended = blendModelToMarket([modelA, modelB], fair, modelWeight);
   return [
     {
       label: labelA,
-      modelPct: pct(modelA),
+      modelPct: pct(blended[0] ?? 0),
       marketPct: fair ? pct(fair[0]) : null,
-      deltaPct: fair ? pct(modelA - fair[0]) : null,
+      deltaPct: fair ? pct((blended[0] ?? 0) - fair[0]) : null,
     },
     {
       label: labelB,
-      modelPct: pct(modelB),
+      modelPct: pct(blended[1] ?? 0),
       marketPct: fair ? pct(fair[1]) : null,
-      deltaPct: fair ? pct(modelB - fair[1]) : null,
+      deltaPct: fair ? pct((blended[1] ?? 0) - fair[1]) : null,
     },
   ];
 }
@@ -245,12 +300,17 @@ export function buildFixtureAnalysisPanel(
   );
 
   const rp = resultProbs(grid);
+  // Model weight from venue sample size — the model is a refinement on the
+  // bookmaker's de-vigged prior, not a replacement (see blendModelToMarket).
+  const modelWeight = modelWeightFromSample(input.nHome, input.nAway);
   const result1x2: ModelVsMarket[] = (() => {
     const fair = devigThreeWay(input.homeOdds, input.drawOdds, input.awayOdds);
+    const rawModel = [rp.pHome, rp.pDraw, rp.pAway];
+    const blended = blendModelToMarket(rawModel, fair, modelWeight);
     const rows: [string, number][] = [
-      ["Home", rp.pHome],
-      ["Draw", rp.pDraw],
-      ["Away", rp.pAway],
+      ["Home", blended[0] ?? 0],
+      ["Draw", blended[1] ?? 0],
+      ["Away", blended[2] ?? 0],
     ];
     return rows.map(([label, modelP], idx) => ({
       label,
@@ -267,7 +327,8 @@ export function buildFixtureAnalysisPanel(
     bttsYesP,
     1 - bttsYesP,
     input.bttsYesOdds,
-    input.bttsNoOdds
+    input.bttsNoOdds,
+    modelWeight
   );
 
   const goalsOU = goalsOULines(grid, STANDARD_GOALS_LINES);

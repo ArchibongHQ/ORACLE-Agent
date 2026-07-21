@@ -280,7 +280,7 @@ function sampleShrink(nHome?: number, nAway?: number): number {
   if (nHome == null && nAway == null) return T.noSampleShrink;
   const n = Math.min(num(nHome), num(nAway));
   if (n <= 0) return T.noSampleShrink;
-  return clamp01(n / T.fullTrustN);
+  return clamp01(Math.sqrt(n / T.fullTrustN));
 }
 
 function detectHeavySuperior(input: PatternInput): PatternHit | null {
