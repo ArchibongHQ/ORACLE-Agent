@@ -526,88 +526,20 @@
       "n": 8
     }
   },
-  "tottenham hotspur": {
-    "xgf": 1.4027,
-    "xga": 2.0029,
+  "swansea city": {
+    "xgf": 0.7382,
+    "xga": 1.8497,
     "n": 8,
     "div": "E0",
     "src": "understat",
     "home": {
-      "xgf": 1.6988,
-      "xga": 1.9853,
+      "xgf": 1.2286,
+      "xga": 1.3241,
       "n": 8
     },
     "away": {
-      "xgf": 1.107,
-      "xga": 1.5932,
-      "n": 8
-    }
-  },
-  "bournemouth": {
-    "xgf": 1.4009,
-    "xga": 1.1451,
-    "n": 8,
-    "div": "E0",
-    "src": "understat",
-    "home": {
-      "xgf": 1.5651,
-      "xga": 1.5127,
-      "n": 8
-    },
-    "away": {
-      "xgf": 1.7136,
-      "xga": 1.33,
-      "n": 8
-    }
-  },
-  "aston villa": {
-    "xgf": 1.8732,
-    "xga": 1.1532,
-    "n": 8,
-    "div": "E0",
-    "src": "understat",
-    "home": {
-      "xgf": 2.0239,
-      "xga": 1.2118,
-      "n": 8
-    },
-    "away": {
-      "xgf": 1.2789,
-      "xga": 1.6228,
-      "n": 8
-    }
-  },
-  "everton": {
-    "xgf": 1.2635,
-    "xga": 1.1296,
-    "n": 8,
-    "div": "E0",
-    "src": "understat",
-    "home": {
-      "xgf": 1.6061,
-      "xga": 1.0018,
-      "n": 8
-    },
-    "away": {
-      "xgf": 1.1539,
-      "xga": 1.1645,
-      "n": 8
-    }
-  },
-  "watford": {
-    "xgf": 0.9304,
-    "xga": 2.0299,
-    "n": 8,
-    "div": "E0",
-    "src": "understat",
-    "home": {
-      "xgf": 1.2167,
-      "xga": 1.3879,
-      "n": 8
-    },
-    "away": {
-      "xgf": 0.7576,
-      "xga": 2.1561,
+      "xgf": 0.5018,
+      "xga": 2.0604,
       "n": 8
     }
   },
@@ -628,224 +560,37 @@
       "n": 8
     }
   },
-  "sunderland": {
-    "xgf": 1.0237,
-    "xga": 1.7024,
+  "everton": {
+    "xgf": 1.2635,
+    "xga": 1.1296,
     "n": 8,
     "div": "E0",
     "src": "understat",
     "home": {
-      "xgf": 0.8774,
-      "xga": 1.3844,
+      "xgf": 1.6061,
+      "xga": 1.0018,
       "n": 8
     },
     "away": {
-      "xgf": 0.7201,
-      "xga": 1.9591,
+      "xgf": 1.1539,
+      "xga": 1.1645,
       "n": 8
     }
   },
-  "norwich city": {
-    "xgf": 1.0402,
-    "xga": 2.2431,
+  "queens park rangers": {
+    "xgf": 1.0873,
+    "xga": 2.2088,
     "n": 8,
     "div": "E0",
     "src": "understat",
     "home": {
-      "xgf": 0.7265,
-      "xga": 2.5528,
+      "xgf": 1.0878,
+      "xga": 1.5009,
       "n": 8
     },
     "away": {
-      "xgf": 0.9865,
-      "xga": 2.4116,
-      "n": 8
-    }
-  },
-  "crystal palace": {
-    "xgf": 1.9977,
-    "xga": 1.7882,
-    "n": 8,
-    "div": "E0",
-    "src": "understat",
-    "home": {
-      "xgf": 1.9386,
-      "xga": 1.1548,
-      "n": 8
-    },
-    "away": {
-      "xgf": 2.0581,
-      "xga": 1.7506,
-      "n": 8
-    }
-  },
-  "chelsea": {
-    "xgf": 1.5845,
-    "xga": 1.1502,
-    "n": 8,
-    "div": "E0",
-    "src": "understat",
-    "home": {
-      "xgf": 1.9921,
-      "xga": 0.9784,
-      "n": 8
-    },
-    "away": {
-      "xgf": 1.0992,
-      "xga": 1.5761,
-      "n": 8
-    }
-  },
-  "swansea city": {
-    "xgf": 0.7382,
-    "xga": 1.8497,
-    "n": 8,
-    "div": "E0",
-    "src": "understat",
-    "home": {
-      "xgf": 1.2286,
-      "xga": 1.3241,
-      "n": 8
-    },
-    "away": {
-      "xgf": 0.5018,
-      "xga": 2.0604,
-      "n": 8
-    }
-  },
-  "newcastle united": {
-    "xgf": 2.1336,
-    "xga": 1.2387,
-    "n": 8,
-    "div": "E0",
-    "src": "understat",
-    "home": {
-      "xgf": 2.358,
-      "xga": 1.3169,
-      "n": 8
-    },
-    "away": {
-      "xgf": 1.7408,
-      "xga": 1.3032,
-      "n": 8
-    }
-  },
-  "southampton": {
-    "xgf": 0.6734,
-    "xga": 2.113,
-    "n": 8,
-    "div": "E0",
-    "src": "understat",
-    "home": {
-      "xgf": 0.6476,
-      "xga": 2.2091,
-      "n": 8
-    },
-    "away": {
-      "xgf": 0.887,
-      "xga": 2.5253,
-      "n": 8
-    }
-  },
-  "arsenal": {
-    "xgf": 1.8394,
-    "xga": 1.4405,
-    "n": 8,
-    "div": "E0",
-    "src": "understat",
-    "home": {
-      "xgf": 1.4757,
-      "xga": 1.282,
-      "n": 8
-    },
-    "away": {
-      "xgf": 1.8246,
-      "xga": 0.9168,
-      "n": 8
-    }
-  },
-  "west ham": {
-    "xgf": 1.2161,
-    "xga": 1.4744,
-    "n": 8,
-    "div": "E0",
-    "src": "understat",
-    "home": {
-      "xgf": 0.9146,
-      "xga": 1.422,
-      "n": 8
-    },
-    "away": {
-      "xgf": 1.2869,
-      "xga": 1.3732,
-      "n": 8
-    }
-  },
-  "stoke city": {
-    "xgf": 0.9609,
-    "xga": 1.9882,
-    "n": 8,
-    "div": "E0",
-    "src": "understat",
-    "home": {
-      "xgf": 0.833,
-      "xga": 1.4035,
-      "n": 8
-    },
-    "away": {
-      "xgf": 0.8793,
-      "xga": 1.7709,
-      "n": 8
-    }
-  },
-  "liverpool": {
-    "xgf": 2.3792,
-    "xga": 1.6548,
-    "n": 8,
-    "div": "E0",
-    "src": "understat",
-    "home": {
-      "xgf": 2.2704,
-      "xga": 1.0535,
-      "n": 8
-    },
-    "away": {
-      "xgf": 2.1158,
-      "xga": 1.4782,
-      "n": 8
-    }
-  },
-  "west bromwich albion": {
-    "xgf": 1.3486,
-    "xga": 2.1098,
-    "n": 8,
-    "div": "E0",
-    "src": "understat",
-    "home": {
-      "xgf": 1.2763,
-      "xga": 1.675,
-      "n": 8
-    },
-    "away": {
-      "xgf": 1.1265,
-      "xga": 1.9021,
-      "n": 8
-    }
-  },
-  "manchester city": {
-    "xgf": 1.8785,
-    "xga": 1.1483,
-    "n": 8,
-    "div": "E0",
-    "src": "understat",
-    "home": {
-      "xgf": 1.9022,
-      "xga": 0.9952,
-      "n": 8
-    },
-    "away": {
-      "xgf": 1.7081,
-      "xga": 1.0648,
+      "xgf": 0.8614,
+      "xga": 2.3644,
       "n": 8
     }
   },
@@ -866,6 +611,210 @@
       "n": 8
     }
   },
+  "stoke city": {
+    "xgf": 0.9609,
+    "xga": 1.9882,
+    "n": 8,
+    "div": "E0",
+    "src": "understat",
+    "home": {
+      "xgf": 0.833,
+      "xga": 1.4035,
+      "n": 8
+    },
+    "away": {
+      "xgf": 0.8793,
+      "xga": 1.7709,
+      "n": 8
+    }
+  },
+  "aston villa": {
+    "xgf": 1.8732,
+    "xga": 1.1532,
+    "n": 8,
+    "div": "E0",
+    "src": "understat",
+    "home": {
+      "xgf": 2.0239,
+      "xga": 1.2118,
+      "n": 8
+    },
+    "away": {
+      "xgf": 1.2789,
+      "xga": 1.6228,
+      "n": 8
+    }
+  },
+  "west bromwich albion": {
+    "xgf": 1.3486,
+    "xga": 2.1098,
+    "n": 8,
+    "div": "E0",
+    "src": "understat",
+    "home": {
+      "xgf": 1.2763,
+      "xga": 1.675,
+      "n": 8
+    },
+    "away": {
+      "xgf": 1.1265,
+      "xga": 1.9021,
+      "n": 8
+    }
+  },
+  "sunderland": {
+    "xgf": 1.0237,
+    "xga": 1.7024,
+    "n": 8,
+    "div": "E0",
+    "src": "understat",
+    "home": {
+      "xgf": 0.8774,
+      "xga": 1.3844,
+      "n": 8
+    },
+    "away": {
+      "xgf": 0.7201,
+      "xga": 1.9591,
+      "n": 8
+    }
+  },
+  "west ham": {
+    "xgf": 1.2161,
+    "xga": 1.4744,
+    "n": 8,
+    "div": "E0",
+    "src": "understat",
+    "home": {
+      "xgf": 0.9146,
+      "xga": 1.422,
+      "n": 8
+    },
+    "away": {
+      "xgf": 1.2869,
+      "xga": 1.3732,
+      "n": 8
+    }
+  },
+  "tottenham hotspur": {
+    "xgf": 1.4027,
+    "xga": 2.0029,
+    "n": 8,
+    "div": "E0",
+    "src": "understat",
+    "home": {
+      "xgf": 1.6988,
+      "xga": 1.9853,
+      "n": 8
+    },
+    "away": {
+      "xgf": 1.107,
+      "xga": 1.5932,
+      "n": 8
+    }
+  },
+  "arsenal": {
+    "xgf": 1.8394,
+    "xga": 1.4405,
+    "n": 8,
+    "div": "E0",
+    "src": "understat",
+    "home": {
+      "xgf": 1.4757,
+      "xga": 1.282,
+      "n": 8
+    },
+    "away": {
+      "xgf": 1.8246,
+      "xga": 0.9168,
+      "n": 8
+    }
+  },
+  "crystal palace": {
+    "xgf": 1.9977,
+    "xga": 1.7882,
+    "n": 8,
+    "div": "E0",
+    "src": "understat",
+    "home": {
+      "xgf": 1.9386,
+      "xga": 1.1548,
+      "n": 8
+    },
+    "away": {
+      "xgf": 2.0581,
+      "xga": 1.7506,
+      "n": 8
+    }
+  },
+  "liverpool": {
+    "xgf": 2.3792,
+    "xga": 1.6548,
+    "n": 8,
+    "div": "E0",
+    "src": "understat",
+    "home": {
+      "xgf": 2.2704,
+      "xga": 1.0535,
+      "n": 8
+    },
+    "away": {
+      "xgf": 2.1158,
+      "xga": 1.4782,
+      "n": 8
+    }
+  },
+  "southampton": {
+    "xgf": 0.6734,
+    "xga": 2.113,
+    "n": 8,
+    "div": "E0",
+    "src": "understat",
+    "home": {
+      "xgf": 0.6476,
+      "xga": 2.2091,
+      "n": 8
+    },
+    "away": {
+      "xgf": 0.887,
+      "xga": 2.5253,
+      "n": 8
+    }
+  },
+  "newcastle united": {
+    "xgf": 2.1336,
+    "xga": 1.2387,
+    "n": 8,
+    "div": "E0",
+    "src": "understat",
+    "home": {
+      "xgf": 2.358,
+      "xga": 1.3169,
+      "n": 8
+    },
+    "away": {
+      "xgf": 1.7408,
+      "xga": 1.3032,
+      "n": 8
+    }
+  },
+  "manchester city": {
+    "xgf": 1.8785,
+    "xga": 1.1483,
+    "n": 8,
+    "div": "E0",
+    "src": "understat",
+    "home": {
+      "xgf": 1.9022,
+      "xga": 0.9952,
+      "n": 8
+    },
+    "away": {
+      "xgf": 1.7081,
+      "xga": 1.0648,
+      "n": 8
+    }
+  },
   "burnley": {
     "xgf": 1.3704,
     "xga": 2.0547,
@@ -880,6 +829,74 @@
     "away": {
       "xgf": 1.2237,
       "xga": 2.5758,
+      "n": 8
+    }
+  },
+  "chelsea": {
+    "xgf": 1.5845,
+    "xga": 1.1502,
+    "n": 8,
+    "div": "E0",
+    "src": "understat",
+    "home": {
+      "xgf": 1.9921,
+      "xga": 0.9784,
+      "n": 8
+    },
+    "away": {
+      "xgf": 1.0992,
+      "xga": 1.5761,
+      "n": 8
+    }
+  },
+  "bournemouth": {
+    "xgf": 1.4009,
+    "xga": 1.1451,
+    "n": 8,
+    "div": "E0",
+    "src": "understat",
+    "home": {
+      "xgf": 1.5651,
+      "xga": 1.5127,
+      "n": 8
+    },
+    "away": {
+      "xgf": 1.7136,
+      "xga": 1.33,
+      "n": 8
+    }
+  },
+  "watford": {
+    "xgf": 0.9304,
+    "xga": 2.0299,
+    "n": 8,
+    "div": "E0",
+    "src": "understat",
+    "home": {
+      "xgf": 1.2167,
+      "xga": 1.3879,
+      "n": 8
+    },
+    "away": {
+      "xgf": 0.7576,
+      "xga": 2.1561,
+      "n": 8
+    }
+  },
+  "norwich city": {
+    "xgf": 1.0402,
+    "xga": 2.2431,
+    "n": 8,
+    "div": "E0",
+    "src": "understat",
+    "home": {
+      "xgf": 0.7265,
+      "xga": 2.5528,
+      "n": 8
+    },
+    "away": {
+      "xgf": 0.9865,
+      "xga": 2.4116,
       "n": 8
     }
   },
