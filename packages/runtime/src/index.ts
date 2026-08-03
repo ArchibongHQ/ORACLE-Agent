@@ -75,6 +75,15 @@ export {
   writeFixtureReportFiles,
   writeFixturesMarketsPage,
 } from "./fixtureWorkbook.js";
+export type { BetCandidate } from "./betCandidates.js";
+export { rankBetCandidates, summarizeTopPicks } from "./betCandidates.js";
+export type { GreenFlagSummary } from "./reportPatterns.js";
+export {
+  buildFixtureDataAnalysis,
+  compareGreenFlagSummaries,
+  slateGreenFlagProfile,
+  summarizeGreenFlags,
+} from "./reportPatterns.js";
 export type { GoalsArtifact } from "./goalsArtifact.js";
 export { readGoalsArtifact, writeGoalsArtifact } from "./goalsArtifact.js";
 export type { GoalsFunnelOptions, GoalsFunnelResult } from "./goalsFunnel.js";

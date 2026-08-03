@@ -63,6 +63,24 @@ function computeDqs(ev: SportyBetEvent): number {
   return dqs;
 }
 
+/** Short summary of the top N candidates for the Telegram caption:
+ *  "Top value picks: 3× Goal Machine, 2× Heavy Superior, 1× BTTS Banker".
+ *  Groups by the first flag's kind, capped at 3 entries. */
+export function summarizeTopPicks(candidates: BetCandidate[], n = 39): string {
+  const top = candidates.slice(0, n);
+  if (top.length === 0) return "";
+  const counts = new Map<string, number>();
+  for (const c of top) {
+    const flag = c.flags[0] ?? c.market;
+    counts.set(flag, (counts.get(flag) ?? 0) + 1);
+  }
+  const parts = [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([kind, count]) => `${count}× ${kind}`);
+  return `Top ${top.length} value picks: ${parts.join(", ")}`;
+}
+
 export function rankBetCandidates(
   events: SportyBetEvent[],
   gfMap: Map<string, GreenFlagSummary>,
