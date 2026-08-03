@@ -171,7 +171,7 @@ describe("renderFixturesMarketsPage — Green Flags", () => {
     const html = renderFixturesMarketsPage([patternedEvent()], "2026-07-18", DEPS);
     expect(html).toContain("gf-meaning");
     // The Heavy Superior meaning text should appear verbatim somewhere in the doc.
-    expect(html).toMatch(/outscores AND outdefends/);
+    expect(html).toMatch(/scores more goals and concedes fewer goals/);
   });
 
   it("flags the recommendation as unconfirmed when this fixture's scrape has no allMarkets to check against", () => {

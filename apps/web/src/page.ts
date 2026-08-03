@@ -1,6 +1,6 @@
 /** The ORACLE web landing page — a Google-search-styled fixture input.
  *  Zero-dep, all CSS/JS inline (matches the report.ts house style). */
-import type { GoalsArtifact, GoalsLeg } from "@oracle/runtime";
+import type { BetCandidate, GoalsArtifact, GoalsLeg } from "@oracle/runtime";
 import {
   GOALS_RICH_LEAGUES,
   ORACLE_PRIORITY_LEAGUES,
@@ -324,6 +324,63 @@ export function renderGoalsPage(date: string, artifact: GoalsArtifact | null): s
   ${artifact ? `<div class="stat"><span class="stat-label">Generated</span><span class="stat-val">${esc(artifact.generatedAt.slice(0, 16).replace("T", " "))}</span></div>` : ""}
 </div>
 ${body}
+</body>
+</html>`;
+}
+
+const PICKS_CSS = `
+.picks-wrap { max-width: 900px; width: 100%; }
+.picks-table { width: 100%; border-collapse: collapse; background: #1e293b; border-radius: 8px; overflow: hidden; border: 1px solid #334155; }
+.picks-table th { text-align: left; font-size: 0.65rem; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em; padding: 8px 10px; border-bottom: 1px solid #334155; }
+.picks-table td { font-size: 0.8rem; color: #e2e8f0; padding: 7px 10px; border-bottom: 1px solid #1e293b; }
+.picks-table tr:last-child td { border-bottom: none; }
+.picks-table .ev-pos { color: #4ade80; }
+.picks-table .ev-neg { color: #f87171; }
+`;
+
+/** Renders the Top-39 value-picks page — the same consensus ranking that powers
+ *  the daily HTML report's Top-39 table (see betCandidates.ts). Best-to-worst,
+ *  each row shows rank, fixture, market, odds, model vs market prob, EV, flags,
+ *  and DQS. `candidates` is null when no picks were computed for the date. */
+export function renderPicksPage(date: string, candidates: BetCandidate[] | null): string {
+  const rows = !candidates?.length
+    ? `<p class="hint" style="margin-top:40px">No value picks computed for ${esc(date)} yet.</p>`
+    : `<table class="picks-table">
+  <thead><tr><th>#</th><th>Fixture</th><th>Market</th><th>Odds</th><th>Model vs Market</th><th>EV</th><th>Flags</th><th>DQS</th></tr></thead>
+  <tbody>
+  ${candidates
+    .slice(0, 39)
+    .map(
+      (c, i) => `<tr>
+    <td>${i + 1}</td>
+    <td>${esc(c.home)} vs ${esc(c.away)}<br><span class="hint">${esc(c.league)}</span></td>
+    <td>${esc(c.market)}</td>
+    <td>${c.bookOdds.toFixed(2)}</td>
+    <td>${(c.modelProb * 100).toFixed(1)}% vs ${(c.marketProb * 100).toFixed(1)}%</td>
+    <td class="${c.ev > 0 ? "ev-pos" : "ev-neg"}">${c.ev > 0 ? "+" : ""}${(c.ev * 100).toFixed(1)}%</td>
+    <td>${esc(c.flags.slice(0, 3).join(", "))}</td>
+    <td>${c.dqs}</td>
+  </tr>`
+    )
+    .join("\n")}
+  </tbody>
+</table>`;
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ORACLE — Top-39 Value Picks ${esc(date)}</title>
+<style>${PAGE_CSS}${PICKS_CSS}</style>
+</head>
+<body>
+<div class="picks-wrap">
+<div class="logo">OR<span>A</span>CLE</div>
+<div class="tagline">Top value picks — bookmaker prior + green flags + EV</div>
+<h1 style="font-size:1.1rem;margin:0 0 16px">Top-39 Value Picks — ${esc(date)}</h1>
+${rows}
+</div>
 </body>
 </html>`;
 }

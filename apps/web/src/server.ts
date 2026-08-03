@@ -2,6 +2,7 @@
  *  GET /          → Google-search-styled fixture input page
  *  POST /analyze  → analyse a typed fixture OR a pasted/uploaded list → HTML report
  *  GET /reports/:date → serve a previously generated report
+ *  GET /picks/:date   → Top-39 value-picks table for a date
  *  GET /health    → liveness probe
  *
  *  Binds 0.0.0.0 by default for cloud deployment (set HOST=127.0.0.1 for local-only). Auth deferred — PRD §1.3. */
@@ -14,19 +15,29 @@ import type { FixtureJob, OracleConfig } from "@oracle/engine";
 import { parseFixtureList } from "@oracle/engine";
 import {
   buildConfig,
+  buildFixtureDataAnalysis,
   fetchFixtureByName,
   formatPuntResult,
   loadEnv,
+  loadSportyBetIndex,
   markFulfilled,
+  rankBetCandidates,
   readGoalsArtifact,
   readPuntState,
   runAnalysis,
   runCommentBarInstruction,
   runPuntAnalysis,
+  summarizeGreenFlags,
 } from "@oracle/runtime";
 import type { StoragePort } from "@oracle/storage";
 import { GBrainAdapter } from "@oracle/storage";
-import { renderGoalsPage, renderNotice, renderPage, renderPuntPage } from "./page.js";
+import {
+  renderGoalsPage,
+  renderNotice,
+  renderPage,
+  renderPicksPage,
+  renderPuntPage,
+} from "./page.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dir, "../../..");
@@ -194,6 +205,30 @@ export async function handleRequest(
       return html(200, file);
     } catch {
       return html(404, renderNotice("Not found", `No report for ${date}.`));
+    }
+  }
+
+  // Top-39 value picks for a date — same consensus ranking the daily HTML
+  // report's Top-39 table + Telegram caption use (Phase H).
+  if (method === "GET" && urlPath.startsWith("/picks/")) {
+    const date = urlPath.slice("/picks/".length);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date))
+      return html(400, renderNotice("Bad request", "Picks date must be YYYY-MM-DD."));
+    try {
+      const index = await loadSportyBetIndex(date);
+      if (!index?.events.length) {
+        return html(404, renderNotice("Not found", `No picks for ${date}.`));
+      }
+      const gfMap = new Map(
+        index.events.map((e) => [e.eventId ?? `${e.home}-${e.away}`, summarizeGreenFlags(e)])
+      );
+      const panelMap = new Map(
+        index.events.map((e) => [e.eventId ?? `${e.home}-${e.away}`, buildFixtureDataAnalysis(e)])
+      );
+      const candidates = rankBetCandidates(index.events, gfMap, panelMap);
+      return html(200, renderPicksPage(date, candidates));
+    } catch {
+      return html(404, renderNotice("Not found", `No picks for ${date}.`));
     }
   }
 
