@@ -857,7 +857,7 @@ function renderDataAnalysisBlock(panel: FixtureAnalysisPanel | null): string {
   // processes) rather than the discrete final-score grid the rest of the
   // panel reads probabilities off of — a real, standard result, but not the
   // same math, so it's labeled rather than presented with equal footing.
-  const tsfNote = `<div class="da-note">Approximation: derived from a continuous-time goal-arrival race between the two sides' scoring rates, not read off the score grid above.</div>`;
+  const tsfNote = `<div class="da-note">This value uses a different model. It comes from a goal-arrival race. It is not read from the score grid above.</div>`;
   const cornersOU = panel.cornersOU.length
     ? daOULines(panel.cornersOU)
     : `<div class="da-note">No corners data scraped for this fixture.</div>`;
@@ -949,7 +949,7 @@ function renderTopPicksSection(candidates: BetCandidate[]): string {
     .join("");
   return `<div class="top-picks">
     <h2>Top ${top39.length} Value Picks</h2>
-    <p class="tp-sub">Ranked best to good — bookmaker prior + corroborating green flags + positive EV</p>
+    <p class="tp-sub">Ranked best to worst. Uses bookmaker prior, green flags, and positive EV.</p>
     <div class="tp-tblwrap"><table class="tp-table">
       <thead><tr><th>#</th><th>Fixture</th><th>Market</th><th>Odds</th><th>Model vs Market</th><th>EV</th><th>Flags</th><th>DQS</th></tr></thead>
       <tbody>${rows}</tbody>

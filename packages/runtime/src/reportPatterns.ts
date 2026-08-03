@@ -153,29 +153,35 @@ const KIND_LABEL: Record<PatternKind, string> = {
  *  already in `rationale`); this is the definition, `rationale` is the
  *  evidence. Kept in one place so the wording stays consistent between the
  *  chip explainer and the one-sentence summary. */
+/** ASD-STE100 Simplified Technical English — one concept per sentence, active
+ *  voice, short clauses, consistent articles. This is the static per-kind
+ *  explainer shown on the report chip; per-fixture numbers live in
+ *  `rationale`. Rewritten 2026-08-03. */
 const KIND_MEANING: Record<PatternKind, string> = {
   heavy_superior:
-    "One side clearly outscores AND outdefends its opponent at this venue (goals for minus goals against, split home/away) — a real quality gap rather than a coin-flip, so the model leans that side's Asian Handicap instead of a straight-up bet.",
+    "One side scores more goals and concedes fewer goals at this venue. This shows a real quality gap. The model leans on that side's Asian Handicap.",
   goal_machine:
-    "Both sides' venue-adjusted expected goals run high (from scoring/conceding rates and Over-2.5 history) — the fixture trends toward a high-scoring match, favouring Over 2.5 or BTTS Yes over a low-scoring outcome.",
+    "Both sides have high venue-adjusted expected goals. This fixture trends toward a high-scoring match. The model favors Over 2.5 or BTTS Yes.",
   btts_banker:
-    "Both teams have a high venue rate of scoring in the same match AND neither keeps clean sheets often — a distinct, stricter signal than Goal Machine (which can fire on a one-sided high-scoring game where BTTS is actually unlikely).",
+    "Both teams score often at this venue. Neither team keeps clean sheets often. This is a stricter signal than Goal Machine. The model leans BTTS Yes.",
   corner_kings:
-    "One side or the fixture overall draws an unusually high combined corner count at this venue (corners for + opponent's corners against) — a set-piece/territory signal for the Corners Over market specifically, separate from the goals model.",
+    "One side draws more corners at this venue. The team's corners for plus the opponent's corners against is unusually high. The model leans Corners Over.",
   anomaly:
-    "The team that looks stronger on venue-split form (goal difference, streak) is priced by the market as if it weren't — either underpriced odds or a live win/loss streak the price hasn't caught up with. This is the model finding value the market may have missed, not a guaranteed win.",
+    "The stronger side on venue-split form has odds that do not reflect that strength. The market may have missed a live form streak. The model finds value here.",
   h2h_dominance:
-    "Head-to-head history between these exact two teams — same side has won most recent meetings at this venue, or the last several meetings all went Over 2.5 / both-teams-scored regardless of current form. History repeating is weaker evidence than current-season form, so this pattern needs several qualifying meetings before it fires.",
+    "One side has won most recent head-to-head meetings at this venue. The last several meetings all went Over 2.5 or both teams scored. This needs several qualifying meetings to fire.",
   half_share:
-    "One or both sides show a lopsided share of their goals coming in the first half vs second half (a genuine fast-starter or slow-starter tendency) — leans a 1st-half or 2nd-half Over/Under total, which is a market the engine can actually price (unlike HT/FT combo bets, which aren't priced by this model at all).",
+    "One or both sides score a lopsided share of goals in the first half. This shows a fast-starter or slow-starter tendency. The model leans a 1st-half or 2nd-half total.",
 };
 
+/** ASD-STE100 Simplified Technical English trap explanations — one concept
+ *  per sentence, active voice, short clauses. Rewritten 2026-08-03. */
 const TRAP_MEANING: Record<TrapKind, string> = {
-  T1: "A reported key-player absence undercuts the pattern's reliability — the historical rates that produced this flag assumed a full-strength side.",
-  T2: "One side is playing on unusually short rest against a well-rested opponent — fatigue/rotation risk the pattern's season-average numbers don't account for.",
-  T3: "The side the pattern favours has actually failed to beat this specific opponent in recent head-to-head meetings — a direct historical contradiction worth weighing against the general trend.",
-  T4: "The favoured side's recent scoring rate has dropped well below its season baseline — the pattern may be reading stale form rather than current form.",
-  T5: "A short-priced market favourite with weak recent form — the market may be pricing reputation/history rather than how the team is actually playing right now.",
+  T1: "A key player is absent. The historical rates that produced this flag assumed a full-strength side. This reduces the pattern's reliability.",
+  T2: "One side plays on short rest. The opponent is well-rested. Fatigue or rotation risk is not in the season-average numbers.",
+  T3: "The favoured side has lost to this opponent in recent head-to-head meetings. This contradicts the general trend.",
+  T4: "The favoured side's recent scoring rate is below its season average. The pattern may read stale form, not current form.",
+  T5: "A market favourite has weak recent form. The price may reflect reputation, not current play.",
 };
 
 const fin = (v: number | null | undefined): v is number =>
