@@ -77,6 +77,32 @@ export {
 } from "./fixtureWorkbook.js";
 export type { BetCandidate } from "./betCandidates.js";
 export { rankBetCandidates, summarizeTopPicks } from "./betCandidates.js";
+export { CLINE_MODEL_CHAIN, isClineAvailable, runClineAgent } from "./clineAgent.js";
+export type { DnbInput, DnbVerdict } from "./dnbDetector.js";
+export { evaluateDnb } from "./dnbDetector.js";
+export type { GuardVerdict } from "./guardrails.js";
+export { checkBlowoutFavorite, checkImplausibleEdge, checkLongShotTrap } from "./guardrails.js";
+export {
+  EXCLUDED_MARKETS,
+  LOW_SCORING_SUBSTITUTE_AH,
+  LOW_VARIANCE_MARKETS,
+  type LowVarianceMarket,
+  detectLowScoringSignal,
+  isExcludedMarket,
+  modelProbForMarket,
+  selectLowScoringSubstitute,
+} from "./marketSelector.js";
+export type { BankerCandidate } from "./topBankers.js";
+export {
+  STAKE_CLASS_L_MAX_PCT,
+  STAKE_CLASS_L_PCT,
+  STAKE_CLASS_X_PCT,
+  TOP_BANKERS_COUNT,
+  buildTopBankers,
+  computeBankerConviction,
+  formatTopBankers,
+  renderTopBankersHtml,
+} from "./topBankers.js";
 export type { GreenFlagSummary } from "./reportPatterns.js";
 export {
   buildFixtureDataAnalysis,

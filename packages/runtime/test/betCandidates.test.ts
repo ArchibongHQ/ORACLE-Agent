@@ -68,7 +68,8 @@ describe("rankBetCandidates", () => {
   it("produces a Home Win candidate with correct consensus when model > market + flags", () => {
     const events = [ev()];
     const gfMap = new Map([["evt-1", gf(["Goal Machine", "Heavy Superior"], 2)]]);
-    const panelMap = new Map([["evt-1", panel(65)]]);
+    // model 60% vs market ~52% → ~8pp raw edge (under the 12pp implausible cap)
+    const panelMap = new Map([["evt-1", panel(60)]]);
     const out = rankBetCandidates(events, gfMap, panelMap);
     expect(out.length).toBeGreaterThanOrEqual(1);
     const home = out.find((c) => c.market === "Home Win");

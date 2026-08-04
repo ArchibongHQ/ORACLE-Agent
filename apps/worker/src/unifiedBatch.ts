@@ -15,8 +15,7 @@
  *  ready, not on a fixed wall-clock guess of when that usually happens. */
 
 import { ACQUIRE_CHAIN_TIMEOUT_MS, awaitAcquireDailyJobOrTimeout } from "./dailyAcquisition.js";
-import { runDailyBatch } from "./dailyBatch.js";
-import { runGoalsBatch } from "./goalsAccumulator.js";
+import { runOracleBetCandidatesBatch } from "./oracleBetCandidates.js";
 import { readLastBatch, watDateString } from "./workerUtils.js";
 
 /** Same-day freshness window for a completed unified batch — unchanged from
@@ -57,8 +56,10 @@ export function runUnifiedBatchOnce(trigger: UnifiedBatchTrigger): Promise<void>
   process.stdout.write(`[unified-batch] starting (trigger: ${trigger})\n`);
   const run = (async () => {
     await awaitAcquireDailyJobOrTimeout(ACQUIRE_CHAIN_TIMEOUT_MS);
-    await runDailyBatch("scheduled");
-    await runGoalsBatch("scheduled");
+    // [issue #2] The 09:35 unified-batch body is now the oracle-bet-candidates
+    // flow (Output A Top 39 + Output B Top 5 Bankers) — replaces the legacy
+    // runDailyBatch + runGoalsBatch sequence. Outputs C & D are dropped.
+    await runOracleBetCandidatesBatch();
   })().finally(() => {
     _unifiedBatchInFlight = null;
   });

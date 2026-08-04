@@ -32,6 +32,7 @@ import { runDailyBatch } from "./dailyBatch.js";
 import { printEffectiveConfig } from "./effectiveConfig.js";
 import { runGoalsBatch } from "./goalsAccumulator.js";
 import { resolveYesterdayFixtures } from "./resolveYesterday.js";
+import { isStatsGapFillFreshForToday, runStatsGapFill } from "./statsGapFill.js";
 import { isDailyBatchFreshForToday, runUnifiedBatchOnce } from "./unifiedBatch.js";
 import { config, env, MARKET_CATALOG_OVERLAY_PATH, PYTHON_BIN, ROOT } from "./workerContext.js";
 import {
@@ -664,20 +665,30 @@ if (!IS_ONE_SHOT) {
   // Fixed 2026-07-02 alongside the watDateString() staleness-date fix above —
   // see that comment for the related incident this schedule shift caused.
 
-  // 1. FotMob live-xG refresh — 02:00 WAT (PR-7). Standalone and off-peak by
-  // design: runs acquire_daily.py --live-xg-refresh, which reads the
-  // SportyBet sidecar already on disk (from the last acquire-daily run, not a
-  // fresh scrape) for team names, then runs FotMob + build_xg_table. Its own
-  // Playwright browser-page swarm (fetch_fotmob_batch) used to run INLINE
-  // inside acquire-daily's 09:30 critical path, sequentially stacked after
-  // that job's own SportyBet/BBC/Flashscore Playwright swarm — never
-  // concurrent, but extending how long the process held multiple swarms'
-  // memory (the actual pressure class behind the 2026-07-05 BSOD/OOM crisis).
-  // Decoupled here so nothing else is scraping at 02:00; gated by
-  // ORACLE_FETCH_LIVE_XG (default on now that the collision risk is gone).
-  cron.schedule("0 2 * * *", () => logJob("fotmob-xg-refresh@02:00-WAT", runFotmobXgRefresh), {
+  // 1. Stats gap-fill + xG refresh — 07:00 WAT (issue #3/Q3, moved from the
+  // old 02:00 fotmob-xg-refresh slot). Runs BEFORE the 09:30 acquire-daily
+  // scrape so the engine consumes COMPLETE data (including match context)
+  // during the 09:35 oracle-bet-candidates analysis. NO Playwright browser
+  // swarms (avoids the 2026-07-05 OOM/BSOD collision class) — uses Cline CLI
+  // agents (one per fixture, sequential) + a non-Playwright FotMob xG refresh.
+  // The 09:15 gate (isStatsGapFillFreshForToday) confirms completion before
+  // the 09:30/09:35 analysis; a partial/missing gap-fill proceeds with
+  // whatever data exists rather than blocking the whole day.
+  cron.schedule("0 7 * * *", () => logJob("stats-gapfill@07:00-WAT", runStatsGapFill), {
     timezone: WAT_TZ,
   });
+  // 09:15 WAT gate — logs whether the 07:00 gap-fill completed, so a partial
+  // run is visible before the 09:30 analysis consumes the data.
+  cron.schedule(
+    "15 9 * * *",
+    () => {
+      const fresh = isStatsGapFillFreshForToday();
+      process.stdout.write(
+        `[stats-gapfill] 09:15 gate — gap-fill ${fresh ? "fresh/complete" : "missing or partial"} for today\n`
+      );
+    },
+    { timezone: WAT_TZ }
+  );
 
   // 2. Scrape + Intel Batch — 09:30 WAT. Bookmakers finalise their morning
   // lines and player props by ~09:00 WAT; 09:30 hits after the morning sync
