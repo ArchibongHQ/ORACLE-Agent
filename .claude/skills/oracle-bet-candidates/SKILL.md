@@ -67,8 +67,69 @@ a one-line summary like `Top 39 value picks: 3× Goal Machine, 2× Heavy Superio
 - **Tests**: `cd packages/runtime; npx vitest run test/dailyFixtureReport.test.ts test/reportPatterns.test.ts`
 - **Engine tests** (probability model + patterns): `cd packages/engine; npx vitest run test/fixtureAnalysisPanel.test.ts test/patterns.test.ts`
 
+## Reusable reproduction prompt (copy-paste to another agent)
+
+The text below is the full prompt that reproduces the Top-39 report (including
+the Top-5 highlights and their selection rationale). It assumes the sidecar
+(`.tmp/fixtures/sportybet_today.json`) has been scraped and the runtime
+`rankBetCandidates` + `renderTopPicksSection` functions exist. Give it to any
+agent with repo access to replicate the task.
+
+````text
+Produce ORACLE's daily Top-39 value-picks report using the "Script Build spec"
+consensus methodology. Do NOT fabricate any data — where a metric is not
+verifiable from the available sources, do not use it.
+
+1. Read the SportyBet sidecar `.tmp/fixtures/sportybet_today.json` and extract
+   every yet-to-kick-off fixture (home, away, league, kickoff, odds, and the
+   stats block: form, scoring/conceding, over/under, H2H, congestion,
+   disciplinary, squad averages).
+
+2. For each fixture's markets (1x2, BTTS, O/U, team totals, HT markets, DNB),
+   build a consensus-based analysis:
+   - Bookmaker implied probability is the PRIMARY estimate (market-calibrated,
+     most reliable). De-vig the 1X2 odds (proportional margin removal) to get
+     fair market probabilities.
+   - Sidecar stats are used as CORROBORATION only (green flags that support a
+     market), never to override the bookmaker.
+   - Flag a candidate only when ≥2 corroborating signals align with the
+     bookmaker's lean.
+   - Rank by a consensus score = (number of corroborating flags) + (DQS/100 × 3)
+     + min(1, EV × 3), where DQS is a 0–100 data-quality completeness score
+     (odds, form, O/U, H2H, congestion, discipline, squad, market depth) and
+     EV = modelProb × odds − 1.
+
+3. Gap-fill: check the available online tools — `fetch_weather.py`'s forecast
+   endpoint (`.tmp/weather/`) and `team_xg_table.json` (`.tmp/xg/`). If today's
+   fixtures are predominantly lower-tier leagues these tools don't cover, note
+   that coverage explicitly (e.g. "0/39 candidates had weather/xG coverage")
+   and rely on the sidecar's own rich stats (form, scoring, over/under, H2H,
+   congestion) instead.
+
+4. Select the top 39 candidates that have strong data support: all DQS ≥ 60,
+   all with ≥3 corroborating flags, all with positive EV. Sort best-to-worst by
+   consensus score.
+
+5. Render a styled dashboard to `.tmp/reports/oracle-top39-bets-{date}.html`
+   listing all 39 candidates, each showing: fixture, market, odds, model vs
+   bookmaker probability, EV, edge, DQS, and the corroborating green flags.
+
+6. Write a summary that includes:
+   - How many fixtures were analysed and what data was extracted.
+   - The consensus methodology (bookmaker primary + stats corroboration + ≥2
+     flags + consensus score).
+   - Any data-coverage gap (weather/xG) and how you handled it.
+   - The Top 5 highlights, each with the value that earned it a top slot:
+     (a) a high EV and (b) a high flag count (≥5) and (c) a high DQS (≥95).
+     Format each as: "Team A vs Team B — Market @ odds (EV +X.X%, N flags, DQS N)".
+   - A clear caveat: this is a data-driven screening tool, not a guarantee.
+     Odds move in real time — verify current prices before acting.
+````
+
 ## Changelog
 
+- **2026-08-04** — added the reusable reproduction prompt (including Top-5
+  selection rationale) to the skill.
 - **2026-08-03** — skill created. Documents the Phase B/C/D/F work: probability
   model blending (`blendModelToMarket`), strength-crush fix (`sampleShrink`
   sqrt), Top-39 ranked section, and the Telegram caption summary.
