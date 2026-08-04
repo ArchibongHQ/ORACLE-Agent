@@ -6,6 +6,10 @@ const mockRunAnalysis = vi.fn();
 const mockParseList = vi.fn();
 const mockReadGoalsArtifact = vi.fn();
 const mockRunCommentBarInstruction = vi.fn();
+const mockLoadSportyBetIndex = vi.fn();
+const mockSummarizeGreenFlags = vi.fn();
+const mockBuildFixtureDataAnalysis = vi.fn();
+const mockRankBetCandidates = vi.fn();
 
 vi.mock("@oracle/storage", () => ({ GBrainAdapter: class {} }));
 
@@ -20,6 +24,10 @@ vi.mock("@oracle/runtime", () => ({
   runAnalysis: (...a: unknown[]) => mockRunAnalysis(...a),
   readGoalsArtifact: (...a: unknown[]) => mockReadGoalsArtifact(...a),
   runCommentBarInstruction: (...a: unknown[]) => mockRunCommentBarInstruction(...a),
+  loadSportyBetIndex: (...a: unknown[]) => mockLoadSportyBetIndex(...a),
+  summarizeGreenFlags: (...a: unknown[]) => mockSummarizeGreenFlags(...a),
+  buildFixtureDataAnalysis: (...a: unknown[]) => mockBuildFixtureDataAnalysis(...a),
+  rankBetCandidates: (...a: unknown[]) => mockRankBetCandidates(...a),
   SPORT_TO_LEAGUE: { soccer_epl: "Premier League", soccer_spain_la_liga: "La Liga" },
   ORACLE_PRIORITY_LEAGUES: ["Championship"],
   GOALS_RICH_LEAGUES: ["Eredivisie"],
@@ -75,6 +83,51 @@ describe("GET routes", () => {
   it("unknown route → 404", async () => {
     const r = await handleRequest("GET", "/nope", "", "", deps);
     expect(r.status).toBe(404);
+  });
+
+  it("GET /picks/<bad date> → 400", async () => {
+    const r = await handleRequest("GET", "/picks/not-a-date", "", "", deps);
+    expect(r.status).toBe(400);
+  });
+
+  it("GET /picks/<date> with no index → 404", async () => {
+    mockLoadSportyBetIndex.mockResolvedValue(null);
+    const r = await handleRequest("GET", "/picks/2026-06-20", "", "", deps);
+    expect(r.status).toBe(404);
+    expect(mockRankBetCandidates).not.toHaveBeenCalled();
+  });
+
+  it("GET /picks/<date> with fixtures → renders the Top-39 table", async () => {
+    mockLoadSportyBetIndex.mockResolvedValue({
+      events: [{ home: "Arsenal", away: "Chelsea", league: "Premier League" }],
+    });
+    mockSummarizeGreenFlags.mockReturnValue({ flags: [], flagCount: 0 });
+    mockBuildFixtureDataAnalysis.mockReturnValue(null);
+    mockRankBetCandidates.mockReturnValue([
+      {
+        home: "Arsenal",
+        away: "Chelsea",
+        league: "Premier League",
+        kickoffUtc: "",
+        market: "Home Win",
+        bookOdds: 1.85,
+        modelProb: 0.6,
+        marketProb: 0.54,
+        ev: 0.11,
+        edge: 0.06,
+        flagCount: 2,
+        flags: ["Goal Machine"],
+        dqs: 80,
+        consensus: 3,
+        reason: "Home Win @ 1.85",
+      },
+    ]);
+    const r = await handleRequest("GET", "/picks/2026-06-20", "", "", deps);
+    expect(r.status).toBe(200);
+    expect(r.body).toMatch(/Top-39 Value Picks/);
+    expect(r.body).toMatch(/Arsenal vs Chelsea/);
+    expect(mockLoadSportyBetIndex).toHaveBeenCalledWith("2026-06-20");
+    expect(mockRankBetCandidates).toHaveBeenCalledOnce();
   });
 });
 

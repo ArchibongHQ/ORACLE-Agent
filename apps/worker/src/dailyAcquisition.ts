@@ -11,12 +11,18 @@ import { join } from "node:path";
 import type { ClosingOddsSnapshot } from "@oracle/engine";
 import { sendTelegramDocument, sendTelegramText } from "@oracle/notify";
 import {
+  buildFixtureDataAnalysis,
+  buildTopBankers,
   fetchSharpFairPrice,
   findSportyBetEventId,
+  formatTopBankers,
   generateAndWriteFixtureWorkbook,
   LEAGUE_TO_SPORT,
   loadSportyBetIndex,
+  rankBetCandidates,
   SHARP_ODDS_STORAGE_KEY,
+  summarizeTopPicks,
+  summarizeGreenFlags,
   type SharpOddsRecord,
   sharpOddsRecordId,
 } from "@oracle/runtime";
@@ -323,6 +329,33 @@ export async function sendDailyFixtureReport(): Promise<void> {
       process.stdout.write(`[fixture-report] wrote ${p} (${kb}KB)\n`);
     }
 
+    // Top-39 value-picks summary + Top-5 Bankers for the Telegram caption
+    // (Phase F + issue #3). Fail-open: any error (or missing index) yields an
+    // empty string and the caption still sends — the summary is a bonus line,
+    // never a blocker.
+    let topPicksSummary = "";
+    let topBankersSummary = "";
+    try {
+      const index = await loadSportyBetIndex(today);
+      if (index?.events.length) {
+        const gfMap = new Map(
+          index.events.map((e) => [e.eventId ?? `${e.home}-${e.away}`, summarizeGreenFlags(e)])
+        );
+        const panelMap = new Map(
+          index.events.map((e) => [e.eventId ?? `${e.home}-${e.away}`, buildFixtureDataAnalysis(e)])
+        );
+        const candidates = rankBetCandidates(index.events, gfMap, panelMap);
+        topPicksSummary = summarizeTopPicks(candidates);
+        // Output B — Top 5 Bankers (issue #1/#3): the five highest-conviction
+        // picks from Output A, each with EV/flag-count/DQS and an L/X stake
+        // class. Sent alongside the report content per the owner's request.
+        topBankersSummary = formatTopBankers(buildTopBankers(candidates));
+      }
+    } catch {
+      topPicksSummary = "";
+      topBankersSummary = "";
+    }
+
     if (hasCreds) {
       const total = allPaths.length;
       const partCount = result.marketsPaths.length;
@@ -335,7 +368,7 @@ export async function sendDailyFixtureReport(): Promise<void> {
           env.TELEGRAM_BOT_TOKEN as string,
           env.TELEGRAM_CHAT_ID as string,
           result.htmlPagePath,
-          `ORACLE fixtures & markets (open in browser — tap a fixture to expand its markets) — ${today} (${result.fixtureCount} fixtures) [file 1/${total}]\n${formatXgCoverageNote(result.xgCoverage)}${dataHealthLine ? `\n${dataHealthLine}` : ""}${result.slateGreenFlagProfile ? `\n${result.slateGreenFlagProfile}` : ""}`
+          `ORACLE fixtures & markets (open in browser — tap a fixture to expand its markets) — ${today} (${result.fixtureCount} fixtures) [file 1/${total}]\n${formatXgCoverageNote(result.xgCoverage)}${dataHealthLine ? `\n${dataHealthLine}` : ""}${result.slateGreenFlagProfile ? `\n${result.slateGreenFlagProfile}` : ""}${topPicksSummary ? `\n${topPicksSummary}` : ""}${topBankersSummary ? `\n\n${topBankersSummary}` : ""}`
         )
       ) {
         succeeded++;

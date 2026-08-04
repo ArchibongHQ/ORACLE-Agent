@@ -70,6 +70,26 @@ export interface FixtureAnalysisPanel {
   btts: ModelVsMarket[];
   /** Full-time total-goals Over/Under at the doc's standard lines. */
   goalsOU: GoalsLine[];
+  /** Double Chance (1X/X2/12) model probabilities — derived from the blended
+   * 1X2 vector. Low-variance family consumed by the bet-candidate ranker. */
+  doubleChance: { homeDraw: number; drawAway: number; homeAway: number };
+  /** Draw No Bet model probabilities — the draw-free conditional split
+   *  P(Home)/(P(Home)+P(Away)) and vice-versa, from the SAME blended 1X2
+   *  vector `result1x2` exposes. Values are percentages on the 0-100 scale
+   *  (mirroring the other panel fields). */
+  dnb: { home: number; away: number };
+  /** Asian Handicap model probabilities for the common lines at both sides.
+   *  Negative lines are the favourite side giving goals, positive lines the
+   *  underdog receiving them. Whole lines (0, ±1, ±2…) split half on the
+   *  exact margin — the reported value is the WIN probability only (the
+   *  push half is excluded), so consumers compare against the book's AH
+   *  win odds (which also exclude the push). Percentages on the 0-100 scale. */
+  asianHandicap: { line: number; home: number; away: number }[];
+  /** Both-Halves Over/Under 1.5 model split — derived from the independent
+   *  half goals (1H λ = expHome × V3_FIRST_HALF_SHARE_DEFAULT). The
+   *  "Both Halves Under 1.5 - No" side (the low-variance pick the candidate
+   *  ranker uses) is `under15No`. Percentages on the 0-100 scale. */
+  bothHalves: { under15Yes: number; under15No: number };
   /** First-half 1X2 — model only (no reliable market devig source at
    *  report-build time; see header comment). */
   firstHalfWinner: { home: number; draw: number; away: number };
@@ -98,9 +118,65 @@ export interface FixtureAnalysisPanel {
 
 const STANDARD_GOALS_LINES = [1.5, 2.5, 3.5, 4.5] as const;
 const STANDARD_CORNERS_LINES = [8.5, 9.5, 10.5, 11.5] as const;
+/** Asian Handicap lines the panel exposes — the low-variance set the candidate
+ *  ranker consumes (±0.5 / ±1 / ±1.5 / ±2 around the level ball). */
+const STANDARD_AH_LINES = [0, -0.5, 0.5, -1, 1, -1.5, 1.5, -2, 2] as const;
 const TOP_SCORELINES_PER_OUTCOME = 5;
 
+/** Venue sample size at which the model is fully trusted against the market
+ *  prior — mirrors patterns.ts's `fullTrustN` so the two modules agree on
+ *  what "enough data" means. */
+const FULL_TRUST_N = 8;
+
+/** Default model weight when no venue sample-size info is available — a
+ *  moderate trust level (the model is still meaningful, but the market's
+ *  de-vigged prior is the safer anchor on unknown data). */
+const NO_SAMPLE_MODEL_WEIGHT = 0.5;
+
 const pct = (p: number): number => Math.round(p * 1000) / 10; // 1 decimal place, 0-100 scale
+
+/** Blend a model probability vector toward the bookmaker's de-vigged fair
+ *  probability vector, weighted by venue sample size.
+ *
+ *  Why this exists (owner report-fix request 2026-08-02): the raw grid model
+ *  is computed purely from venue-split expected goals and can disagree wildly
+ *  with the market (e.g. "Away +11.3pp vs market" on a fixture the bookmaker
+ *  prices as a clear home favourite). The bookmaker's de-vigged line is a
+ *  market-calibrated prior — the most reliable single estimate available. The
+ *  model is a refinement on top of it, not a replacement. With a thin venue
+ *  sample the model is pulled hard toward the market; with a large sample it
+ *  is allowed to move the estimate. The blended vector is renormalised so it
+ *  still sums to 1.
+ *
+ *  `modelWeight` is 0..1 — the fraction of the final estimate taken from the
+ *  model (the rest comes from the market prior). When `fair` is undefined
+ *  (no usable odds), the model is returned unchanged — there is no market
+ *  prior to blend toward, so the model stands alone. */
+function blendModelToMarket(
+  model: number[],
+  fair: number[] | undefined,
+  modelWeight: number
+): number[] {
+  if (!fair || fair.length !== model.length) return model;
+  const blended = model.map((m, i) => m * modelWeight + (fair[i] ?? 0) * (1 - modelWeight));
+  const sum = blended.reduce((s, v) => s + v, 0);
+  if (!Number.isFinite(sum) || sum <= 0) return model;
+  return blended.map((v) => v / sum);
+}
+
+/** Model weight from venue sample sizes — the smaller of the two sides'
+ *  venue-n, scaled to FULL_TRUST_N. Absent sample info ⇒ a moderate default
+ *  (NO_SAMPLE_MODEL_WEIGHT), so the model still contributes before Phase-0
+ *  wiring but never dominates an unknown-data fixture. */
+function modelWeightFromSample(nHome?: number, nAway?: number): number {
+  if (nHome == null && nAway == null) return NO_SAMPLE_MODEL_WEIGHT;
+  const n = Math.min(
+    Number.isFinite(nHome) ? (nHome as number) : Infinity,
+    Number.isFinite(nAway) ? (nAway as number) : Infinity
+  );
+  if (n <= 0) return NO_SAMPLE_MODEL_WEIGHT;
+  return Math.min(1, n / FULL_TRUST_N);
+}
 
 function modelVsMarketTwoWay(
   labelA: string,
@@ -108,21 +184,23 @@ function modelVsMarketTwoWay(
   modelA: number,
   modelB: number,
   oddsA: number | undefined,
-  oddsB: number | undefined
+  oddsB: number | undefined,
+  modelWeight: number
 ): ModelVsMarket[] {
   const fair = devigTwoWay(oddsA, oddsB);
+  const blended = blendModelToMarket([modelA, modelB], fair, modelWeight);
   return [
     {
       label: labelA,
-      modelPct: pct(modelA),
+      modelPct: pct(blended[0] ?? 0),
       marketPct: fair ? pct(fair[0]) : null,
-      deltaPct: fair ? pct(modelA - fair[0]) : null,
+      deltaPct: fair ? pct((blended[0] ?? 0) - fair[0]) : null,
     },
     {
       label: labelB,
-      modelPct: pct(modelB),
+      modelPct: pct(blended[1] ?? 0),
       marketPct: fair ? pct(fair[1]) : null,
-      deltaPct: fair ? pct(modelB - fair[1]) : null,
+      deltaPct: fair ? pct((blended[1] ?? 0) - fair[1]) : null,
     },
   ];
 }
@@ -192,6 +270,55 @@ function teamToScoreFirst(
   return { home: pct(home), noGoal: pct(noGoal), away: pct(away) };
 }
 
+/** Asian Handicap win/push probabilities at the common line set, derived from
+ *  the joint score grid's goal-margin distribution.
+ *
+ *  Convention: `line` is the HOME side's handicap — the home team's score is
+ *  adjusted by `-line` (negative line = home gives goals as favourite, positive
+ *  line = home receives goals as underdog). The home selection wins the AH bet
+ *  when its adjusted score exceeds the away score, i.e. when `home − away > −line`;
+ *  it pushes when `home − away == −line` (whole lines only — half lines ±0.5,
+ *  ±1.5, ±2.5 never push). The away selection's win probability is the
+ *  complement `1 − homeWin − push`, since AH is a two-outcome market whose only
+ *  third state is the push — this mirrors how the book's AH odds are priced
+ *  (win odds exclude the refunded push stake).
+ *
+ *  The margin distribution is fully captured for |margin| ≤ MAX_MARGIN (the
+ *  grid is 0..10 per side and the standard AH lines go to ±2, so the omitted
+ *  tail beyond ±9 is negligible for every line we emit). */
+function asianHandicapLines(
+  mat: number[][],
+  lines: readonly number[]
+): { line: number; home: number; away: number }[] {
+  const MAX_MARGIN = 9;
+  const marginP: number[] = new Array(MAX_MARGIN * 2 + 1).fill(0);
+  for (let i = 0; i < mat.length; i++) {
+    const row = mat[i];
+    if (!row) continue;
+    for (let j = 0; j < row.length; j++) {
+      const m = i - j;
+      if (Math.abs(m) <= MAX_MARGIN) marginP[m + MAX_MARGIN]! += row[j] ?? 0;
+    }
+  }
+  const marginAt = (m: number): number => marginP[m + MAX_MARGIN] ?? 0;
+
+  return lines.map((line) => {
+    const t = -line; // home wins AH when margin > t
+    const idxThreshold = Math.floor(t);
+    const isWhole = Math.abs(t - idxThreshold) < 1e-9;
+    let home = 0;
+    let push = 0;
+    if (isWhole) {
+      for (let m = idxThreshold + 1; m <= MAX_MARGIN; m++) home += marginAt(m);
+      push = marginAt(idxThreshold);
+    } else {
+      for (let m = Math.ceil(t); m <= MAX_MARGIN; m++) home += marginAt(m);
+    }
+    const away = 1 - home - push;
+    return { line, home: pct(home), away: pct(Math.max(0, away)) };
+  });
+}
+
 /** Ranked top-N scorelines within one outcome (home win / draw / away win),
  *  probabilities are the RAW grid cell values (P(exact score)), summing to
  *  that outcome's own resultProbs share — matches the reference screenshot
@@ -245,20 +372,29 @@ export function buildFixtureAnalysisPanel(
   );
 
   const rp = resultProbs(grid);
-  const result1x2: ModelVsMarket[] = (() => {
-    const fair = devigThreeWay(input.homeOdds, input.drawOdds, input.awayOdds);
-    const rows: [string, number][] = [
-      ["Home", rp.pHome],
-      ["Draw", rp.pDraw],
-      ["Away", rp.pAway],
-    ];
-    return rows.map(([label, modelP], idx) => ({
-      label,
-      modelPct: pct(modelP),
-      marketPct: fair ? pct(fair[idx] ?? 0) : null,
-      deltaPct: fair ? pct(modelP - (fair[idx] ?? 0)) : null,
-    }));
-  })();
+  // Model weight from venue sample size — the model is a refinement on the
+  // bookmaker's de-vigged prior, not a replacement (see blendModelToMarket).
+  const modelWeight = modelWeightFromSample(input.nHome, input.nAway);
+  // Blended 1X2 probabilities (0-1), shared by the panel rows and the derived
+  // low-variance families below so they all agree by construction.
+  const fair = devigThreeWay(input.homeOdds, input.drawOdds, input.awayOdds);
+  const rawModel = [rp.pHome, rp.pDraw, rp.pAway];
+  const blended1x2 = blendModelToMarket(rawModel, fair, modelWeight);
+  const homeP = blended1x2[0] ?? 0;
+  const drawP = blended1x2[1] ?? 0;
+  const awayP = blended1x2[2] ?? 0;
+  const result1x2: ModelVsMarket[] = (
+    [
+      ["Home", homeP],
+      ["Draw", drawP],
+      ["Away", awayP],
+    ] as [string, number][]
+  ).map(([label, modelP], idx) => ({
+    label,
+    modelPct: pct(modelP),
+    marketPct: fair ? pct(fair[idx] ?? 0) : null,
+    deltaPct: fair ? pct(modelP - (fair[idx] ?? 0)) : null,
+  }));
 
   const bttsYesP = sumWhere(grid, (h, a) => h > 0 && a > 0);
   const btts = modelVsMarketTwoWay(
@@ -267,10 +403,50 @@ export function buildFixtureAnalysisPanel(
     bttsYesP,
     1 - bttsYesP,
     input.bttsYesOdds,
-    input.bttsNoOdds
+    input.bttsNoOdds,
+    modelWeight
   );
 
   const goalsOU = goalsOULines(grid, STANDARD_GOALS_LINES);
+
+  // ── Derived low-variance market families (consumer: bet-candidate ranker) ──
+  // All derived from the SAME blended 1X2 vector the Data Analysis panel shows
+  // (`result1x2`), so the report's headline numbers and the picks agree by
+  // construction. Values are percentages via pct() (0-100 scale).
+
+  // Double Chance: union of two 1X2 outcomes — the classic de-risked market.
+  const doubleChance = {
+    homeDraw: pct(homeP + drawP),
+    drawAway: pct(drawP + awayP),
+    homeAway: pct(homeP + awayP),
+  };
+
+  // Draw No Bet: the conditional draw-free split. Renormalising P(Home)+P(Away)
+  // to 1 removes the draw outcome entirely — the exact probability the DNB book
+  // line prices.
+  const dnbDenominator = homeP + awayP;
+  const dnb = {
+    home: dnbDenominator > 0 ? pct(homeP / dnbDenominator) : 0,
+    away: dnbDenominator > 0 ? pct(awayP / dnbDenominator) : 0,
+  };
+
+  const asianHandicap = asianHandicapLines(grid, STANDARD_AH_LINES);
+
+  // Both-Halves Under 1.5: each half's total goals are modelled as an
+  // independent Poisson with rate λ × half-share (half goals are split by
+  // V3_FIRST_HALF_SHARE_DEFAULT, mirroring the firstHalfWinner panel's halfGrid).
+  // P(half under 1.5) = P(X≤1) = e^-λ(1+λ). The "No" side — the low-variance
+  // pick the ranker uses — wins when it is NOT the case that both halves finish
+  // under 1.5, i.e. `1 − P(1H under) × P(2H under)`.
+  const under15P = (lambda: number): number => Math.exp(-lambda) * (1 + lambda);
+  const matchLambda = expHome + expAway;
+  const firstHalfUnder = under15P(matchLambda * V3_FIRST_HALF_SHARE_DEFAULT);
+  const secondHalfUnder = under15P(matchLambda * (1 - V3_FIRST_HALF_SHARE_DEFAULT));
+  const bothUnder15 = firstHalfUnder * secondHalfUnder;
+  const bothHalves = {
+    under15Yes: pct(bothUnder15),
+    under15No: pct(1 - bothUnder15),
+  };
 
   const hfProbs = resultProbs(halfGrid);
   const firstHalfWinner = {
@@ -319,6 +495,10 @@ export function buildFixtureAnalysisPanel(
     result1x2,
     btts,
     goalsOU,
+    doubleChance,
+    dnb,
+    asianHandicap,
+    bothHalves,
     firstHalfWinner,
     teamToScoreFirst: tsf,
     cornersOU,

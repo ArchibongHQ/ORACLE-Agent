@@ -111,24 +111,39 @@ export async function computeAdvisoryLabels(
     if (legIdx !== undefined) mechanicalByLegIdx.set(legIdx, c.score);
   }
 
+  // [issue #8] Prefer the Cline CLI agent chain (deepseek-v4-flash → glm-5.2 →
+  // laguna-s-2.1:free → step-3.7-flash) for the advisory screening rationale.
+  // Falls back to the local Claude/Sonnet screen only when Cline is unavailable.
   try {
-    const { isLocalRuntime } = await import("@oracle/llm");
-    if (isLocalRuntime()) {
-      const llmCtx = {
-        config: {
-          claudeApiKey: config.claudeApiKey,
-          geminiApiKey: config.geminiApiKey,
-          bankroll: config.bankroll,
-        },
-        requestedAt: new Date().toISOString(),
-      };
-      const screenResults = await screenGoalsCandidates(candidates, llmCtx);
-      for (const r of screenResults) {
-        if (!r.screened || !r.rationale) continue;
-        const candidate = candidates[r.index];
-        if (!candidate) continue;
-        const legIdx = eventToLegIdx.get(candidate.event);
-        if (legIdx !== undefined) sonnetByLegIdx.set(legIdx, r.rationale);
+    const { isClineAvailable, runClineAgent } = await import("./clineAgent.js");
+    if (await isClineAvailable()) {
+      for (const c of candidates) {
+        const legIdx = eventToLegIdx.get(c.event);
+        if (legIdx === undefined) continue;
+        const rationale = await runClineAgent(
+          `Assess the goals-opportunity strength for ${c.event.home} vs ${c.event.away} (${c.event.league ?? "unknown"}). One sentence, advisory only.`
+        );
+        if (rationale) sonnetByLegIdx.set(legIdx, rationale);
+      }
+    } else {
+      const { isLocalRuntime } = await import("@oracle/llm");
+      if (isLocalRuntime()) {
+        const llmCtx = {
+          config: {
+            claudeApiKey: config.claudeApiKey,
+            geminiApiKey: config.geminiApiKey,
+            bankroll: config.bankroll,
+          },
+          requestedAt: new Date().toISOString(),
+        };
+        const screenResults = await screenGoalsCandidates(candidates, llmCtx);
+        for (const r of screenResults) {
+          if (!r.screened || !r.rationale) continue;
+          const candidate = candidates[r.index];
+          if (!candidate) continue;
+          const legIdx = eventToLegIdx.get(candidate.event);
+          if (legIdx !== undefined) sonnetByLegIdx.set(legIdx, r.rationale);
+        }
       }
     }
   } catch {

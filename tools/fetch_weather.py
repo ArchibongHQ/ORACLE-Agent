@@ -11,7 +11,10 @@ API: https://archive-api.open-meteo.com/v1/archive
 
 Coordinates are city-level (weather is regional, not stadium-specific). The home
 team name is normalised to a city via TEAM_CITY; NaN for any team not in the map
-(XGBoost handles NaN). Covers ORACLE's top-5 + English league teams.
+(XGBoost handles NaN). Covers ORACLE's top-5 + English league teams, plus the
+other European top-flight priority leagues (Eredivisie, Primeira Liga, Belgian
+Pro League, Scottish Premiership, Eliteserien, Swiss Super League, Danish
+Superliga) — Phase I coverage extension, 2026-08-03.
 
 Responses cached by (lat, lon, date) to .tmp/weather/cache/{lat}_{lon}_{date}.json
 so re-runs hit disk, not the network.
@@ -109,6 +112,60 @@ TEAM_CITY: dict[str, tuple[float, float]] = {
     "lorient": (47.75, -3.37), "clermont": (45.78, 3.08), "metz": (49.11, 6.16),
     "auxerre": (47.78, 3.59), "angers": (47.46, -0.53), "le havre": (49.49, 0.17),
     "st etienne": (45.46, 4.39), "bordeaux": (44.83, -0.56),
+    # ── Netherlands (Eredivisie) ──
+    "ajax": (52.31, 4.94), "psv": (51.44, 5.47), "feyenoord": (51.92, 4.52),
+    "az alkmaar": (52.61, 4.74), "twente": (52.24, 6.84), "utrecht": (52.08, 5.14),
+    "vitesse": (51.99, 5.89), "heerenveen": (52.96, 5.94), "groningen": (53.20, 6.57),
+    "fortuna sittard": (51.00, 5.87), "sparta rotterdam": (51.92, 4.43),
+    "go ahead eagles": (52.26, 6.20), "nec": (51.84, 5.87), "pec zwolle": (52.52, 6.09),
+    "rkc waalwijk": (51.68, 5.07), "excelsior": (51.92, 4.48), "volendam": (52.49, 5.07),
+    "almere city": (52.35, 5.22), "heerlen": (50.88, 5.98), "waalwijk": (51.68, 5.07),
+    # ── Portugal (Primeira Liga) ──
+    "benfica": (38.75, -9.18), "porto": (41.16, -8.58), "sporting lisbon": (38.76, -9.16),
+    "sporting cp": (38.76, -9.16), "braga": (41.55, -8.43), "guimaraes": (41.45, -8.30),
+    "vitoria guimaraes": (41.45, -8.30), "boavista": (41.16, -8.58), "rio ave": (41.30, -8.75),
+    "famalicao": (41.41, -8.52), "gil vicente": (40.66, -8.63), "estoril": (38.71, -9.40),
+    "maritimo": (32.65, -16.91), "nacional": (32.65, -16.91), "santa clara": (37.70, -25.67),
+    "portimonense": (37.14, -8.54), "chaves": (41.74, -7.47), "arouca": (40.93, -8.25),
+    "moreirense": (41.38, -8.17), "farense": (37.02, -7.93), "estrela": (38.71, -9.16),
+    "casa pia": (38.75, -9.16), "vizela": (41.38, -8.30), "tondela": (40.52, -8.08),
+    # ── Belgium (Belgian Pro League) ──
+    "anderlecht": (50.84, 4.30), "club brugge": (51.21, 3.22), "genk": (50.98, 5.50),
+    "standard liege": (50.61, 5.57), "gent": (51.04, 3.72), "antwerp": (51.22, 4.40),
+    "charleroi": (50.41, 4.44), "mechelen": (51.03, 4.48), "cercle brugge": (51.21, 3.22),
+    "oh leuven": (50.88, 4.70), "sint-truiden": (50.82, 5.19), "kortrijk": (50.82, 3.27),
+    "eupen": (50.63, 6.03), "zulte waregem": (50.89, 3.44), "kv mechelen": (51.03, 4.48),
+    "union sg": (50.84, 4.30), "royal antwerp": (51.22, 4.40), "beerschot": (51.22, 4.40),
+    "westerlo": (51.09, 4.92), "dender": (50.87, 4.10), "rode": (50.84, 4.30),
+    # ── Scotland (Scottish Premiership) ──
+    "celtic": (55.85, -4.21), "rangers": (55.85, -4.31), "aberdeen": (57.16, -2.10),
+    "hearts": (55.94, -3.22), "hibs": (55.96, -3.17), "hibernian": (55.96, -3.17),
+    "dundee united": (56.46, -2.97), "dundee": (56.46, -2.97), "st mirren": (55.85, -4.76),
+    "motherwell": (55.78, -3.98), "kilmarnock": (55.61, -4.51), "ross county": (57.60, -4.43),
+    "st johnstone": (56.40, -3.44), "livingston": (55.90, -3.52), "dunfermline": (56.07, -3.45),
+    "raith rovers": (56.11, -3.16), "partick thistle": (55.88, -4.27), "airdrie": (55.87, -3.98),
+    # ── Norway (Eliteserien) ──
+    "bodo/glimt": (67.28, 14.40), "bodo glimt": (67.28, 14.40), "molde": (62.74, 7.16),
+    "rosenborg": (63.41, 10.40), "brann": (60.36, 5.35), "viking": (58.97, 5.73),
+    "lillestrom": (59.97, 11.05), "vaalerenga": (59.91, 10.75), "valerenga": (59.91, 10.75),
+    "stromsgodset": (59.71, 10.20), "odd": (59.13, 9.65), "sarpsborg 08": (59.28, 11.11),
+    "hamkam": (60.79, 11.08), "tromso": (69.65, 18.96), "sandefjord": (59.13, 10.22),
+    "kristiansund": (63.11, 7.73), "aalesund": (62.47, 6.15), "haukar": (64.01, -21.97),
+    "jerv": (58.30, 8.52), "fredrikstad": (59.22, 10.93), "kfum": (59.91, 10.75),
+    # ── Switzerland (Swiss Super League) ──
+    "young boys": (46.96, 7.46), "basel": (47.54, 7.62), "zurich": (47.38, 8.54),
+    "servette": (46.20, 6.13), "luzern": (47.05, 8.31), "st gallen": (47.42, 9.37),
+    "lausanne": (46.52, 6.63), "sion": (46.23, 7.36), "lugano": (46.00, 8.95),
+    "grasshopper": (47.38, 8.54), "thun": (46.76, 7.63), "winterthur": (47.50, 8.72),
+    "yverdon": (46.78, 6.64), "stade lausanne": (46.52, 6.63), "fc zurich": (47.38, 8.54),
+    # ── Denmark (Danish Superliga) ──
+    "fc copenhagen": (55.70, 12.57), "copenhagen": (55.70, 12.57), "brondby": (55.65, 12.42),
+    "midtjylland": (56.15, 8.99), "aab": (57.05, 9.92), "aalborg": (57.05, 9.92),
+    "randers": (56.46, 10.04), "silkeborg": (56.17, 9.55), "nordsjaelland": (55.93, 12.30),
+    "viborg": (56.45, 9.40), "sonderjyske": (54.91, 9.78), "lyngby": (55.77, 12.50),
+    "vejle": (55.71, 9.53), "horsens": (55.86, 9.85), "esbjerg": (55.47, 8.45),
+    "ob": (55.40, 10.39), "odense": (55.40, 10.39), "aarhus": (56.15, 10.20),
+    "agf": (56.15, 10.20), "fc midtjylland": (56.15, 8.99), "hvidovre": (55.66, 12.47),
 }
 
 # Shared team-name normalisation (audit M2-1). The old local _normalise kept
