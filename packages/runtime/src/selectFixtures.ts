@@ -4,7 +4,7 @@
  *  used only to mark the top-N as llmEligible (paid LLM tiers).  The cap no
  *  longer gates inclusion — it is a routing threshold only.
  */
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FixtureJob } from "@oracle/engine";
@@ -682,6 +682,63 @@ async function overlayAllMarketsFromSidecar(
   }
 }
 
+/** [2026-08-05, data-gap consumption fix] Merge the 07:00 stats gap-fill cache
+ *  (.tmp/stats/{fixture_id}.json, written by apps/worker/src/statsGapFill.ts's
+ *  Cline agents) into the loaded index's per-fixture stats. The gap-fill
+ *  acquires the 55+ field "Stats Data to acquire" spec (match_context,
+ *  tactical, betting_market, squad_availability, etc.) that the SportyBet
+ *  sidecar does NOT natively provide — but until now the cache was written
+ *  and never read back, so the analysis pipeline (rankBetCandidates /
+ *  buildFixtureDataAnalysis) never consumed it. This merges each cache file
+ *  into the matching event's detail.stats under a `gapFill` key, so the
+ *  engine/patterns can read it. Best-effort: a missing/corrupt cache dir
+ *  leaves the index untouched (the sidecar's own rich stats still stand). */
+async function mergeGapFillCache(index: SportyBetIndex): Promise<SportyBetIndex> {
+  const cacheDir = join(ROOT, ".tmp", "stats");
+  let names: string[];
+  try {
+    names = await readdir(cacheDir);
+  } catch {
+    return index; // no cache dir — nothing to merge
+  }
+  const jsonNames = names.filter((n) => n.endsWith(".json"));
+  if (jsonNames.length === 0) return index;
+  const byKey = new Map<string, Record<string, unknown>>();
+  for (const name of jsonNames) {
+    try {
+      const raw = JSON.parse(await readFile(join(cacheDir, name), "utf8")) as Record<
+        string,
+        unknown
+      >;
+      if (raw && typeof raw === "object") byKey.set(name.slice(0, -".json".length), raw);
+    } catch {
+      // corrupt cache file — skip
+    }
+  }
+  if (byKey.size === 0) return index;
+  let merged = 0;
+  for (const e of index.events) {
+    if (!e.detail) continue;
+    const key = e.eventId ?? `${e.home}-${e.away}`;
+    const cache = byKey.get(key);
+    if (!cache) continue;
+    // Merge the gap-fill fields into the event's stats under `gapFill`.
+    e.detail = {
+      ...e.detail,
+      stats: {
+        ...(e.detail.stats ?? {}),
+        gapFill: cache,
+      } as SportyBetStats,
+    };
+    index.detailByKey.set(sidecarKey(e.home, e.away), e.detail);
+    merged++;
+  }
+  if (merged > 0) {
+    process.stdout.write(`[selectFixtures] merged gap-fill cache for ${merged} fixture(s)\n`);
+  }
+  return index;
+}
+
 /** Load today's SportyBet-shaped index, lake-first. Tries the Parquet daily
  *  lake (dailyStore.ts) before falling back to the legacy
  *  .tmp/fixtures/sportybet_today.json — a fresh lake skips the JSON parse
@@ -704,7 +761,7 @@ export async function loadSportyBetIndex(
     // scrape hasn't landed yet) must NOT shadow a good JSON sidecar; only an
     // actual populated lake read short-circuits the fallback below.
     if (fromLake && fromLake.events.length > 0) {
-      return await overlayAllMarketsFromSidecar(fromLake, today, path);
+      return await mergeGapFillCache(await overlayAllMarketsFromSidecar(fromLake, today, path));
     }
   } catch {
     // dailyStore unavailable (native DuckDB load failure, etc.) — fall through to JSON.
@@ -797,7 +854,7 @@ export async function loadSportyBetIndex(
       byKey.set(key, mc);
       if (detail) detailByKey.set(key, detail);
     }
-    return { date: raw.date, byKey, detailByKey, events };
+    return await mergeGapFillCache({ date: raw.date, byKey, detailByKey, events });
   } catch {
     return null;
   }

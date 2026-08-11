@@ -58,11 +58,26 @@ describe("rankBetCandidates", () => {
     expect(rankBetCandidates(events, gfMap, panelMap)).toEqual([]);
   });
 
-  it("skips a fixture with fewer than 2 green flags", () => {
+  it("allows a side-specific market (Home Win) with 1 green flag, per SKILL spec", () => {
+    // SKILL spec: a side-specific market (Home/Away outcome) needs only ≥1
+    // corroborating flag, while non-side markets need ≥2. Home Win is
+    // side-specific, so 1 flag is sufficient.
     const events = [ev()];
     const gfMap = new Map([["evt-1", gf(["Goal Machine"], 1)]]);
     const panelMap = new Map([["evt-1", panel()]]);
-    expect(rankBetCandidates(events, gfMap, panelMap)).toEqual([]);
+    const out = rankBetCandidates(events, gfMap, panelMap);
+    const home = out.find((c) => c.market === "Home Win");
+    expect(home).toBeDefined();
+    expect(home!.flagCount).toBe(1);
+  });
+
+  it("skips a non-side market (BTTS Yes) with fewer than 2 green flags", () => {
+    // Non-side markets (BTTS, Over/Under) still need ≥2 flags per the spec.
+    const events = [ev()];
+    const gfMap = new Map([["evt-1", gf(["Goal Machine"], 1)]]);
+    const panelMap = new Map([["evt-1", panel()]]);
+    const out = rankBetCandidates(events, gfMap, panelMap);
+    expect(out.find((c) => c.market === "BTTS Yes")).toBeUndefined();
   });
 
   it("produces a Home Win candidate with correct consensus when model > market + flags", () => {

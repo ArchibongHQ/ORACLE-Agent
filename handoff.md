@@ -1,4 +1,164 @@
-# ⭐ CURRENT — 2026-07-20: SportyBet data-coverage fix SHIPPED (uncommitted) — full pipeline wired through report+LLM+engine; 3 genuine leftovers + 1 concurrent-session note
+# ⭐ CURRENT — 2026-07-20 (later session): Phase 2A (PR #86) + Phase 3 (PR #87) SHIPPED — Phase 4 branch created empty, Phases 4-6 + several older leftovers still pending
+
+> **Cold-read this first.** This supersedes the section immediately below (still worth reading for the
+> SportyBet data-coverage detail and the concurrent-session note it documents — both are now resolved:
+> that work committed as `062b3e9`, and this session's own Phase 2A/3 work landed cleanly on top,
+> confirmed via `git log` showing `062b3e9` → `8eebada` → `520dd93`(Phase 2A, already-committed before
+> this pass started) → `2e9b219` (this pass's Phase 3 commit) in a clean line — no lost work, no
+> unresolved collision). Continues the stateful-rolling-elephant plan
+> (`C:\Users\HP PC\.claude\plans\stateful-rolling-elephant.md`) from Phase 2A onward.
+
+## What's DONE this pass
+
+- **Phase 2A shipped — [PR #86](https://github.com/ArchibongHQ/ORACLE-Agent/pull/86)**
+  (`feat/patterns-legacy-pricer`, stacked on Phase 2's `feat/unified-two-tier-slate`). Wires
+  `detectPatterns` into the legacy `ExecutionEngine` pricer path (previously only markets-v3 saw
+  pattern signals) via a new `ORACLE_V62_PATTERNS` flag (`off|shadow|on`, default `shadow`).
+  `buildLegacyPatternInput`/`applyLegacyPatternRanking` in `packages/engine/src/batch/index.ts`. Two
+  review passes caught and fixed real bugs before merge: (1) the ranking boost was boosting
+  capped/noise-vetoed candidates (`ev>0` alone doesn't exclude the `-100` rankingScore veto sentinel);
+  (2) it matched on `EVMarket.label` instead of `.side`, silently breaking matching for the entire
+  `scanAllMarketsFallback`-sourced catalogue (composite label vs. clean side). 1036/1039 engine tests
+  green (3 known unrelated `gbm.test.ts` failures), 743/743 runtime.
+- **Phase 3 shipped — [PR #87](https://github.com/ArchibongHQ/ORACLE-Agent/pull/87)**
+  (`feat/patterns-v62-core`, stacked on Phase 2A). Real scope turned out narrower than the plan
+  described: **T1-T5 trap flags + the full v6.2 pattern catalog were already on `main`** (commits
+  `49644f7`/`76422fb`, a separate earlier track) by the time this pass reached Phase 3 — always check
+  `git log -- <file>` before assuming a plan's stated scope is unbuilt. Actually built:
+  - **§2.5.4 overall-basis fallback**: new `PatternInput.basis?: "venue"|"overall"`. On `"overall"`,
+    four detectors (`heavy_superior`/`goal_machine`/`btts_banker`/`anomaly`) use tightened
+    `OVERALL_TIGHTEN` thresholds, get a `°` rationale marker, and `detectPatterns` caps confidence at
+    `"medium"` regardless of computed strength. `corner_kings`/`h2h_dominance`/`half_share` untouched
+    (independent data provenance). Undefined `basis` ⇒ byte-identical to pre-Phase-3 behavior.
+  - **§5.9 concordance/discordance** (new exported `applyConcordance()`): confidence lifts one band
+    when ≥2 fired patterns share the top pattern's side; a discordant `T3`/`T4`/`T5` trap costs a 0.01
+    (1pt) strength penalty and is promoted to the front of `trapFlags`/`trapWarning`.
+  - **News-intel one-sweep injuries enrichment**: ONE API-Football `/injuries?date=` call per slate
+    (not per-fixture), joined onto fixtures by team name, merged into `telemetry.softContext`
+    additively alongside the existing lake/cache/ensemble tiers.
+  - **Deliberately deferred, documented in-code**: `PatternInput.basis` wiring into the two real
+    callers (`buildLegacyPatternInput`, `buildFixturePatternInput`) — attempted via the existing
+    `config.v3VenueSplitUsed` flag, then **reverted** after discovering `env.ts` resolves that flag to
+    a concrete `false` by default (nothing sets `ORACLE_V3_VENUE_SPLIT` anywhere today), which would
+    have silently zeroed the already-shipped Wave 2 pattern-ranking bonus in production the moment
+    this merged. Needs a real, dedicated per-fixture "is this truly a venue split" signal that doesn't
+    exist yet. Also deferred: `h2hOversRate`/`restDaysMin`/`mappedFamiliesWithStats` (already marked
+    "Deferred wiring" in the plan itself; `h2hOversRate` was independently shipped via a different path
+    by the concurrent session, merged as `062b3e9`). T6/T7 traps — no data source, pre-existing
+    decision from Wave 2, unchanged.
+  - **3 parallel independent review passes** (testing-coverage, maintainability, adversarial) ran
+    against the diff. Adversarial review caught one real bug, fixed before merge:
+    `injurySweepToSoftContext` used `namesMatch`'s substring-tolerant matching over the WHOLE day's
+    global injuries response (a much larger, un-prefiltered scan than `namesMatch` was designed for) —
+    short/generic club names could collide (e.g. `"America"` substring-matching `"America MG"`),
+    silently attaching an unrelated club's injury to the wrong fixture. Fixed to require exact
+    alias-resolved equality for this specific global join.
+  - **Also found and fixed, independent of the reviews**: `packages/runtime/test/newsIntel.test.ts`'s
+    `readCache`/`writeCache` hit the REAL filesystem (`.tmp/news_intel/`) — the new injuries-sweep
+    tests were the first in that file to trigger a real cache write, leaving stale files that poisoned
+    subsequent test runs (including an unrelated pre-existing test in the same file). Fixed with
+    before/after cleanup hooks; verified by running the suite twice in a row.
+  - 1057/1060 engine tests green (3 known `gbm.test.ts`), 757/757 runtime, both builds clean.
+
+## NEXT — Phases 4-6 not started, plus several older still-open items
+
+**Phase 4 branch created (`feat/lambda-fallback-ladder`, stacked on Phase 3) but EMPTY — zero commits.**
+No implementation attempted yet. Per the plan (`stateful-rolling-elephant.md`, "Phase 4 — λ honesty"):
+- NEW `packages/engine/src/marketsV3/lambdaFallback.ts`, consumed before the `if (!lambdas) return null`
+  seam in `analyzeFixtureMarketsV3` (`packages/engine/src/marketsV3/analyzeFixtureMarkets.ts:543` as of
+  this pass — re-check the line number, it shifts every phase). A 5-rung fallback ladder: F1 H2H-derived
+  → F2 hit-rate inversion → F3 league baseline (`lakeBaselines`) → F4/F5 market-implied. `lambdaBasis`
+  label threaded to watchlist rows (e.g. "priced on league baseline (F3)"). F4/F5 rows are
+  watchlist-only — pricing EV against the market's own odds is circular (v6.2 §3.1c honesty rule).
+- §3.1b recency blend (0.55 venue-last5 / 0.45 season) inside `computeV3Lambdas`
+  (`packages/engine/src/goalsV3/lambda.ts`) — **gated on the data actually existing in the sidecar**;
+  verify `packages/runtime/src/sportyBetStats.ts`/gismo has real "last5" venue-recency stats before
+  building this (the `sportybet-stats-probe` skill exists if a new endpoint capture is needed). Honest
+  "no recency data" label otherwise, never a fabricated blend.
+- Tests: per-rung units; a zero-stats fixture should yield an F-labeled watchlist row instead of
+  vanishing entirely; fully-statted fixtures must stay byte-identical (the ladder only engages where the
+  primary path returned null).
+
+**Phase 5** (`feat/scrape-triggered-batch`, parallelizable — doesn't depend on Phase 4) and **Phase 6**
+(`feat/llm-demotion-defaults`) — see the plan file's own sections for full detail, not reproduced here.
+
+**Several OLDER items, scattered across memory and this file, still genuinely open — none attempted this
+pass, none should be assumed resolved:**
+
+1. **3 genuine SportyBet-coverage leftovers** (from the section immediately below this one,
+   2026-07-20 earlier pass): venue/stadium name/capacity (needs the full non-headless-Playwright
+   capture technique, `/sportybet-stats-probe` skill Steps 1-5 — 8 plausible query names already
+   failed); league-wide comparison averages (a season-wide cached aggregate across every team in a
+   league — materially different shape of work); referee cards-rate blending into the live cards model
+   (`refereeCardsShadow.ts` confirmed genuinely shadow-only/unconsumed).
+2. **Concurrent-session commit-history decision** (from the section below, still not decided by the
+   owner): whether to rewrite/split commit `520dd93` ("Phase 2A") for cleanliness, or leave it as-is
+   (recommended — same-account authorship, content is functionally correct after `062b3e9`).
+3. **`gbm.test.ts` pre-existing failure** — `predictGbm: feature vector length 95 !== model.numFeature
+   120`, a stale model-artifact feature-count mismatch. Flagged across MULTIPLE prior sessions, never
+   actually fixed, confirmed present on `main` (not a regression from any of this work). Needs either a
+   regenerated GBM model artifact matching the current 120-feature schema, or the test's fixture updated
+   to match whatever the real model expects — genuinely not investigated beyond confirming it's
+   pre-existing.
+4. **`OracleWorker`/`OracleBot` rebuild+restart** — owed once PR #79→#84→#86→#87 (and whatever Phase
+   4-6 produce) actually merge to `main`. Nothing in this stack is live yet.
+5. **Review + merge the 4 stacked PRs in order** (#79 → #84 → #86 → #87) before any of Phase 4-6's work
+   can safely merge on top — they all stack on `feat/patterns-v62-core`'s tip.
+
+## Kickoff prompt for the NEXT (fresh) session — paste verbatim
+
+```
+Read handoff.md's top section (⭐ CURRENT, 2026-07-20 later session) in full, then read the plan at
+C:\Users\HP PC\.claude\plans\stateful-rolling-elephant.md in full. Phase 2A (PR #86) and Phase 3
+(PR #87) are shipped, stacked on Phase 1 (PR #79) and Phase 2 (PR #84) — none merged to main yet.
+feat/lambda-fallback-ladder branch exists (stacked on Phase 3's tip) but is EMPTY, zero commits.
+
+Do the following, in order, each as its own reviewed+tested+committed+pushed+PR'd unit (own branch off
+the previous phase's tip, never straight to main):
+
+1. Phase 4 (feat/lambda-fallback-ladder, already branched): the λ (goal-rate) F1-F5 fallback ladder +
+   §3.1b recency blend — full spec in the plan's "Phase 4" section and in handoff.md's NEXT section
+   above. Before building the recency blend, verify packages/runtime/src/sportyBetStats.ts actually has
+   real venue-last5 data (probe with the sportybet-stats-probe skill if not) — don't fabricate a blend
+   from data that doesn't exist. F4/F5 rungs are watchlist-only, never priced as real picks (market-
+   implied EV against the market's own odds is circular).
+2. Phase 5 (feat/scrape-triggered-batch) — can run in parallel with/independent of Phase 4's own
+   content; plan has full detail.
+3. Phase 6 (feat/llm-demotion-defaults) — plan has full detail; also update
+   .claude/skills/oracle-engine/SKILL.md's changelog + workflows/markets_v3.md's flag table (repo rule
+   for evGate/patterns/math changes).
+4. THEN, make and execute a plan to close out the older pending items listed in handoff.md's "NEXT"
+   section above (items 1-3: the 3 SportyBet-coverage leftovers, the gbm.test.ts pre-existing failure,
+   the 520dd93 history-cleanliness decision) — these are NOT part of the stateful-rolling-elephant plan
+   but were explicitly asked to be folded into this session's scope. Use Fable-mode or /gstack-plan-eng-
+   review for the planning pass given the number of independent items; don't just start coding without
+   scoping each one first (especially the venue/stadium item — 8 query names already failed, needs the
+   full Playwright capture technique, not another guess-and-check round).
+
+Rules (standing, from CLAUDE.md + this session's own findings):
+- Never push straight to main; one branch/PR per phase, stacked correctly.
+- pnpm turbo run typecheck test --concurrency=1 (this machine OOMs at default concurrency) before every
+  commit; mandatory /gstack-review-equivalent (independent testing/maintainability/adversarial review
+  passes) for any diff >50 lines, per CLAUDE.md.
+- The ev>0 value floor is absolute, no exception, ever — any pattern/ranking signal only reorders,
+  never admits/promotes a −EV candidate. Verify this explicitly for any new gate-adjacent code.
+- Before assuming a plan's stated scope is unbuilt, check git log -- <file> and git log main -- <file>
+  — Phase 3 this pass discovered T1-T5 trap flags were already shipped on a separate earlier track.
+- If config.v3VenueSplitUsed (or any flag that already defaults to a concrete value in production) looks
+  like an obvious way to wire new per-fixture context, verify what it ACTUALLY resolves to in env.ts
+  before reusing it — Phase 3 this pass found and reverted a case where reusing an existing flag would
+  have silently disabled an already-shipped, already-live feature.
+- Check `git status` for concurrent-session activity before starting — this repo has had genuine
+  concurrent Claude Code sessions (same owner, different windows) editing the same working tree during
+  active work. If you find uncommitted changes you didn't make, do NOT touch/stage/commit them; ask the
+  owner how to proceed (same situation this pass and the pass before it both hit and resolved cleanly).
+- pnpm --filter @oracle/engine|runtime build must stay clean; the 3 gbm.test.ts failures are the ONLY
+  acceptable pre-existing test failures — anything else is a real regression to fix before moving on.
+```
+
+═══════════════════════════════════════════════════════════════════════════════════════════════════
+
+# ⭐ PRIOR — 2026-07-20: SportyBet data-coverage fix SHIPPED (uncommitted) — full pipeline wired through report+LLM+engine; 3 genuine leftovers + 1 concurrent-session note
 
 > **Cold-read this first.** This supersedes the section immediately below. Owner reported ORACLE's
 > scraper was missing corner-kick data visible in SportyBet's own app (Real Monarchs SLC v Tacoma

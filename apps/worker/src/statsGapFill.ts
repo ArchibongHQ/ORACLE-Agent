@@ -107,18 +107,45 @@ async function runClineAgentForFixture(
   }
 }
 
-/** Run the deterministic Python corner-stats fetcher (the one new tool the
- *  gap-fill needs that the existing fetchers don't cover). Best-effort. */
-async function runCornerFetch(): Promise<void> {
-  const script = join(ROOT, "tools", "fetch_corners.py");
+/** Run a deterministic Python fetcher, logging its outcome. Best-effort —
+ *  a failure degrades to a log line, never throws. Returns true when the
+ *  script exists AND ran without error (so the caller can tally coverage). */
+async function runDeterministicFetcher(
+  label: string,
+  scriptName: string,
+  args: string[] = []
+): Promise<boolean> {
+  const script = join(ROOT, "tools", scriptName);
   if (!existsSync(script)) {
-    process.stdout.write("[stats-gapfill] fetch_corners.py not present — skipping corner fetch\n");
-    return;
+    process.stdout.write(`[stats-gapfill] ${scriptName} not present — skipping ${label}\n`);
+    return false;
   }
-  const { err, stdout, stderr } = await runPythonScript(PYTHON_BIN, script, [], { cwd: ROOT });
+  const { err, stdout, stderr } = await runPythonScript(PYTHON_BIN, script, args, { cwd: ROOT });
   if (stdout) process.stdout.write(stdout);
   if (stderr) process.stderr.write(stderr);
-  if (err) process.stderr.write(`[stats-gapfill] fetch_corners error: ${err.message}\n`);
+  if (err) {
+    process.stderr.write(`[stats-gapfill] ${label} error: ${err.message}\n`);
+    return false;
+  }
+  process.stdout.write(`[stats-gapfill] ${label}: ok\n`);
+  return true;
+}
+
+/** Corner stats are ALREADY captured by the main SportyBet scrape
+ *  (scrape_fixtures.py extracts recentCorners / recentCornersAgainst /
+ *  corners_avg into the sidecar — see that file's §3.9 corners model). A
+ *  dedicated fetch_corners.py is therefore redundant; if one exists we run it
+ *  as a best-effort supplement, but its absence is NOT a data gap (the data
+ *  is already in the sidecar). Returns true (no gap) either way. */
+async function runCornerFetch(): Promise<boolean> {
+  const script = join(ROOT, "tools", "fetch_corners.py");
+  if (!existsSync(script)) {
+    process.stdout.write(
+      "[stats-gapfill] fetch_corners.py not present — corners already captured by the main scrape, no gap\n"
+    );
+    return true;
+  }
+  return runDeterministicFetcher("corners", "fetch_corners.py");
 }
 
 /** The 07:00 WAT stats gap-fill job. Best-effort end-to-end: any step that
@@ -128,6 +155,7 @@ async function runCornerFetch(): Promise<void> {
 export async function runStatsGapFill(): Promise<void> {
   const startedAt = Date.now();
   process.stdout.write(`[stats-gapfill] start ${new Date().toISOString()}\n`);
+  let partial = false;
 
   // 1. Non-Playwright FotMob xG refresh (reuses the existing off-peak path).
   try {
@@ -144,8 +172,36 @@ export async function runStatsGapFill(): Promise<void> {
     process.stderr.write(`[stats-gapfill] xg-refresh threw: ${String(err)}\n`);
   }
 
-  // 2. Corner stats (deterministic Python fetcher).
-  await runCornerFetch();
+  // 2. Deterministic Python fetchers for the spec's data categories that the
+  //    Cline agents may not cover (or that are cheaper/faster deterministically).
+  //    Each is best-effort; a missing script or a failure is logged, never fatal.
+  //    [2026-08-05, data-gap fix] Previously only corners ran here — weather,
+  //    injuries, squad availability, and referee assignments were defined in the
+  //    "Stats Data to acquire" spec but never wired into the gap-fill, so the
+  //    engine consumed incomplete data. Now all are invoked; the 09:15 gate
+  //    reports partial coverage when any of them fail.
+  const fetcherResults: Record<string, boolean> = {};
+  fetcherResults.corners = await runCornerFetch();
+  fetcherResults.weather = await runDeterministicFetcher("weather", "fetch_weather.py");
+  fetcherResults.injuries = await runDeterministicFetcher("injuries", "fetch_injuries.py");
+  fetcherResults.squad = await runDeterministicFetcher(
+    "squad-availability",
+    "fetch_squad_availability.py",
+    ["--kaggle-dir", ".tmp/kaggle/player-scores"]
+  );
+  fetcherResults.referee = await runDeterministicFetcher(
+    "referee-assignments",
+    "fetch_referee_assignments.py"
+  );
+  const failedFetchers = Object.entries(fetcherResults)
+    .filter(([, ok]) => !ok)
+    .map(([label]) => label);
+  if (failedFetchers.length > 0) {
+    process.stdout.write(
+      `[stats-gapfill] deterministic fetchers with gaps: ${failedFetchers.join(", ")}\n`
+    );
+    partial = true;
+  }
 
   // 3. Cline CLI agents — one per fixture, SEQUENTIAL, cycling the model chain.
   const today = watDateString();
@@ -153,7 +209,6 @@ export async function runStatsGapFill(): Promise<void> {
   const fixtures = index?.events ?? [];
   const cline = await isClineAvailable();
   let filled = 0;
-  let partial = false;
 
   if (cline && fixtures.length > 0) {
     mkdirSync(STATS_CACHE_DIR, { recursive: true });
@@ -222,19 +277,25 @@ export async function runStatsGapFill(): Promise<void> {
 }
 
 /** The 09:15 WAT gate — checks whether the 07:00 gap-fill completed for today.
- *  Returns true when the gap-fill is fresh (or when there's no heartbeat at
- *  all, in which case we proceed with whatever data exists rather than
- *  blocking the whole day). */
+ *  Returns true only when the gap-fill ran today AND completed (not partial).
+ *
+ *  [2026-08-05, false-positive fix] Previously returned `true` when there was
+ *  no heartbeat file at all — so a gap-fill that never ran (e.g. the 07:00
+ *  cron didn't fire, or the worker was down) was logged as "fresh/complete"
+ *  by the 09:15 gate, hiding the missing data. Now a missing heartbeat is
+ *  reported as NOT fresh, making the gap visible. The gate is advisory (it
+ *  only logs) — it never blocks the 09:30/09:35 analysis, so returning false
+ *  here cannot stall the pipeline; it only surfaces the gap. */
 export function isStatsGapFillFreshForToday(): boolean {
   try {
-    if (!existsSync(STATS_GAPFILL_HEARTBEAT)) return true; // no heartbeat — proceed
+    if (!existsSync(STATS_GAPFILL_HEARTBEAT)) return false; // never ran — not fresh
     const raw = readFileSync(STATS_GAPFILL_HEARTBEAT, "utf8");
     const state = JSON.parse(raw) as { statsGapFill?: { date?: string; partial?: boolean } };
     const gap = state.statsGapFill;
-    if (!gap?.date) return true;
+    if (!gap?.date) return false; // heartbeat exists but no gap-fill record — not fresh
     // Fresh only when it ran today and completed (not partial).
     return gap.date === watDateString() && gap.partial !== true;
   } catch {
-    return true; // unreadable heartbeat — proceed rather than block
+    return false; // unreadable heartbeat — treat as not fresh so the gap is visible
   }
 }
