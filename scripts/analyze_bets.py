@@ -19,6 +19,7 @@ Key methodology:
 
 import json
 import math
+import re
 import sys
 from collections import Counter
 from datetime import datetime, timezone
@@ -451,28 +452,30 @@ def market_prob_from_lambda(lH, lA, marketType):
         # P(home win or away win) = 1 - P(draw)
         # Approximate: from the DC grid
         # P(draw) approximated via the matrix
-        drawP = sum_where(mat if 'mat' in dir() else build_matrix(lH, lA, -0.13),
-                          lambda h, a: h == a)
+        mat = build_matrix(lH, lA, -0.13)
+        drawP = sum_where(mat, lambda h, a: h == a)
         return 1.0 - drawP
     if marketType == "dnb_home":
         # Draw No Bet home: P(home win) / (P(home win) + P(away win))
-        # From the grid
-        homeWin = sum_where(lambda h, a: h > a, lH, lA) if False else 0  # placeholder
-        return 0.5  # placeholder — will be computed properly below
+        mat = build_matrix(lH, lA, -0.13)
+        homeWin = sum_where(mat, lambda h, a: h > a)
+        awayWin = sum_where(mat, lambda h, a: h < a)
+        denom = homeWin + awayWin
+        return homeWin / denom if denom > 0 else 0.5
     if marketType == "dnb_away":
-        return 0.5  # placeholder
+        mat = build_matrix(lH, lA, -0.13)
+        homeWin = sum_where(mat, lambda h, a: h > a)
+        awayWin = sum_where(mat, lambda h, a: h < a)
+        denom = homeWin + awayWin
+        return awayWin / denom if denom > 0 else 0.5
     if marketType == "ah_away_plus1":
         # Away +1.0 covers: away wins, draws, or loses by exactly 1
-        # P(away win or draw or lose-by-1) from the grid
-        s = 0.0
-        for i in range(MAX_GOALS):
-            for j in range(MAX_GOALS):
-                if j + 1 >= i:
-                    s += ...  # mat[i][j]  # need mat reference
-        return 0.5  # placeholder
+        mat = build_matrix(lH, lA, -0.13)
+        return sum_where(mat, lambda h, a: a + 1 >= h)
     if marketType == "ah_home_minus1":
         # Home -1.0: home wins by 2+
-        return 0.5  # placeholder
+        mat = build_matrix(lH, lA, -0.13)
+        return sum_where(mat, lambda h, a: h - 1 > a)
     # Default: match result probabilities derived from λ
     lam = lH + lA
     # Simple Poisson-derived probabilities
@@ -766,9 +769,9 @@ def analyze_fixtures():
         marketProbs["dnb_away"] = dnbAway
 
         # Over/Under markets
-        marketProbs["over15"] = marketProbFromLambda(lH, lA, "over15")
-        marketProbs["over25"] = marketProbFromLambda(lH, lA, "over25")
-        marketProbs["over35"] = marketProbFromLambda(lH, lA, "over35")
+        marketProbs["over15"] = market_prob_from_lambda(lH, lA, "over15")
+        marketProbs["over25"] = market_prob_from_lambda(lH, lA, "over25")
+        marketProbs["over35"] = market_prob_from_lambda(lH, lA, "over35")
 
         # BTTS
         # Simplified: from the grid, P(both score)
@@ -780,12 +783,11 @@ def analyze_fixtures():
         marketProbs["btts_yes"] = min(0.99, bttsProb)
         marketProbs["btts_no"] = 1 - min(0.99, bttsProb)
 
-        # Asian Handicap (simplified)
+        # Asian Handicap (from the λ grid)
         # +1.0 away: covers away win, draw, or lose by exactly 1
         # -1.0 home: home wins by 2+
-        # Using the grid would give exact values; these are approximations
-        marketProbs["ah_away_plus1"] = 0.5  # placeholder - actual needs grid walk
-        marketProbs["ah_home_minus1"] = 0.5  # placeholder
+        marketProbs["ah_away_plus1"] = market_prob_from_lambda(lH, lA, "ah_away_plus1")
+        marketProbs["ah_home_minus1"] = market_prob_from_lambda(lH, lA, "ah_home_minus1")
 
         # Compute bookmaker implied probabilities for EV
         # De-vig the 1x2 odds
@@ -846,7 +848,7 @@ def analyze_fixtures():
             hL = homeFormLast5.count("L")
             if hW + hL > 0:
                 homeFormGap = (hW - hL) / (hW + hL + 1)  # -1 to +1
-        g3Veto = gate_g3_btts_heavy_supervisor(marketProbs["btts_yes"] > 0.5, marketProbs["over25"] > 0.45)
+        g3Veto = gate_g3_btts_heavy_superior(marketProbs["btts_yes"] > 0.5, marketProbs["over25"] > 0.45)
         gateResults["G3"] = {"veto": g3Veto, "reason": "BTTS Yes gate"}
 
         # G4: BTTS No vetoed when model Over 2.5 > 45%
@@ -932,6 +934,12 @@ def analyze_fixtures():
             modelMarketDiff, classGateEdge)
 
         # ── Step 7: Build the result entry ───────────────────────
+        # Consensus = flagCount + (DQS/100)*3 + min(1, ev*3)
+        # flagCount: number of post-mortem gates that did NOT veto
+        flagCount = 7 - len(vetoedGates)  # 7 gates total, subtract vetoed
+        ev_ = abs(evValues.get("home_ev", 0)) if evValues else 0
+        consensusScore = flagCount + (completenessNorm / 100) * 3 + min(1, ev_ * 3)
+
         result = {
             "home": home, "away": away, "league": league,
             "status": "ANALYZED",
@@ -944,16 +952,8 @@ def analyze_fixtures():
             "occamPenalty": occamPenalty,
             "overallScore": overallScore,
             "classification": classification,
-            "consensusScore": int(gatePassFlag + (dqs / 100) * 3 + min(1, abs(evValues.get("home_ev", 0)) * 3) if not allGatesVetoed else 0),
+            "consensusScore": consensusScore,
         }
-
-        # Compute consensus only if not gate-voided
-        if not allGatesVetoed:
-            # Consensus = flagCount + (DQS/100)*3 + min(1, ev*3)
-            # flagCount: number of post-mortem gates that did NOT veto
-            flagCount = 7 - len(vetoedGates)  # 7 gates total, subtract vetoed
-            ev_ = abs(evValues.get("home_ev", 0)) if evValues else 0
-            result["consensusScore"] = flagCount + (completenessNorm / 100) * 3 + min(1, ev_ * 3)
 
         results.append(result)
 
@@ -983,8 +983,8 @@ def analyze_fixtures():
         userMarket = selected[0]
         verdictTable.append({
             "rank": 1,
-            "market": f"{user['home']} v {user['away']} | DC (Double Chance)",
-            "probabilityScore": f"{user['pHome']*100:.1f}%/{user['pAway']*100:.1f}%",
+            "market": f"{userMarket['home']} v {userMarket['away']} | DC (Double Chance)",
+            "probabilityScore": f"{userMarket['pHome']*100:.1f}%/{userMarket['pAway']*100:.1f}%",
             "classification": userMarket.get("classification", "Viable"),
             "modelMarketDiff": userMarket.get("evValues", {}).get("home_ev", 0) * 100,
             "why": f"Top-ranked insurance-structured market: DC derives from single λ distribution; Occam's razor: 1 variable vs multi-leg combos"
@@ -1000,7 +1000,7 @@ def analyze_fixtures():
         verdictTable.append({
             "rank": i,
             "market": f"{r['home']} v {r['away']} | {r.get('marketProbs', {}).get('over15', 'O1.5')}",
-            "probabilityScore": f"{r['modelProbs'].get('over15', 0)*100:.1f}% O/U 1.5",
+            "probabilityScore": f"{r.get('marketProbs', {}).get('over15', 0)*100:.1f}% O/U 1.5",
             "classification": r.get("classification", "Viable"),
             "modelMarketDiff": r.get("evValues", {}).get("home_ev", 0) * 100 if r.get("evValues") else 0,
             "why": f"Insurance-structured market: DC/DNB/AH from single λ; Occam penalty {r.get('occamPenalty', 0)}pp"
@@ -1037,12 +1037,13 @@ def analyze_fixtures():
         # Pull key factors from the top result
         r = selected[0]
         keySupporting = ["Single λ distribution (Occam-compliant)",
-                         f"DQS={r.get('dqs')} data quality"],
-        keyOpposing = [f"Gate{G} close" for G in ["G1", "G5"] if any(g.get("veto") for g in r.get("gateResults", {}).values())],
+                         f"DQS={r.get('dqs')} data quality"]
+        keyOpposing = [f"Gate{G} close" for G in ["G1", "G5"] if any(not g.get("veto") for g in r.get("gateResults", {}).values())]
         modelAgreementVal = "High" if r.get("modelAgreement") == "high" else "Medium"
         dataQualityVal = "High" if r.get("dqs", 0) > 80 else "Medium" if r.get("dqs", 0) > 50 else "Low"
         lineupUncertainty = "Low" if r.get("gateResults", {}).get("G2", {}).get("veto") else "Medium"
-        marketDataQuality = "High" if r.get("modelMarketDiff", 0) > 5 else "Medium"
+        homeEv = (r.get("evValues") or {}).get("home_ev", 0)
+        marketDataQuality = "High" if homeEv > 0.05 else "Medium"
 
     # ── Step 11: Pre-Final Validation checklist ──────────────
     validationChecks = {
@@ -1102,12 +1103,13 @@ def analyze_fixtures():
     # Audit mode
     print("\n**Audit available: Yes**")
     print(f"Full results written to: {jsonOutputPath}")
-    print(f"All {len(results)} fixture analyses stored with gate results, DQS, ensemble λ, and Occam penalties.")
+    print(f"All {len(results)} fixture analyses stored with gate results, DQS, ensemble lambda, and Occam penalties.")
     print(f"Validation checklist: all {len(validationChecks)} items internally verified.")
 
     return {
         "date": outputDate,
         "selected": selected,
+        "totalFixturesAnalyzed": len(results),
         "verdictTable": verdictTable,
         "bestSupported": bestSupported,
         "userSelected": userSelected,
