@@ -165,7 +165,20 @@ export function summarizeTopPicks(candidates: BetCandidate[], n = 39): string {
   return `Top ${top.length} value picks: ${parts.join(", ")}`;
 }
 
-/** Push a candidate through the shared gates + guardrails. */
+/** Push a candidate through the shared gates + guardrails.
+ *
+ *  [2026-08-05, SKILL-spec adherence fix] The EV threshold and odds lower
+ *  bound are now per-market, matching the oracle-bet-candidates skill:
+ *  - 1X2: EV > 0, odds in [1.3, 6.0]
+ *  - BTTS / Over 2.5: EV > 0.02, odds in [1.3, 6.0]
+ *  - Low-variance exotics (DC/DNB/AH/O1.5/BH): EV > 0.01, odds in [1.3, 6.0]
+ *  Previously a single uniform `ev_ <= 0.01` gate and `oddsVal <= 1` lower
+ *  bound were applied to every market, which (a) rejected 1X2 candidates with
+ *  0-1% EV that the spec allows, (b) accepted BTTS/O2.5 candidates with 1-2%
+ *  EV that the spec rejects, and (c) allowed sub-1.3 odds the spec excludes.
+ *  The flag-count gate also now honours the spec's side-specific override:
+ *  a side-specific market (Home Win / Away Win / DNB side / AH side) needs
+ *  only ≥1 corroborating flag, while non-side markets need ≥2. */
 function candidate(
   ev: SportyBetEvent,
   gf: GreenFlagSummary,
@@ -181,14 +194,22 @@ function candidate(
     isExotic?: boolean;
     volatile?: boolean;
     hasRealXg?: boolean;
+    /** EV threshold (fraction, e.g. 0.02 = 2%). Defaults to 0.01. */
+    evThreshold?: number;
   }
 ): BetCandidate | null {
   if (isExcludedMarket(market)) return null;
-  if (oddsVal <= 1 || oddsVal > 6.0) return null;
+  // SKILL spec odds range: [1.3, 6.0] for every market.
+  if (oddsVal < 1.3 || oddsVal > 6.0) return null;
   const rawEdgePt = (modelP - marketP) * 100;
   const ev_ = modelP * oddsVal - 1;
-  if (ev_ <= 0.01) return null;
-  if ((gf.flagCount ?? 0) < 2) return null;
+  const evThreshold = opts?.evThreshold ?? 0.01;
+  if (ev_ <= evThreshold) return null;
+  // SKILL spec flag gate: ≥2 flags, or ≥1 side-specific flag for a
+  // side-specific market (Home/Away outcome).
+  const isSideSpecific = opts?.explicitSide != null;
+  const minFlags = isSideSpecific ? 1 : 2;
+  if ((gf.flagCount ?? 0) < minFlags) return null;
 
   const side = opts?.explicitSide;
   const opponentVenuePpg = side === "Home" ? ctx.awayVenuePpg : ctx.homeVenuePpg;
@@ -281,7 +302,8 @@ export function rankBetCandidates(
             marketP,
             `${label} @ ${oddsVal.toFixed(2)} - model ${row.modelPct.toFixed(1)}% vs market ${(marketP * 100).toFixed(1)}%, EV ${ev_ > 0 ? "+" : ""}${(ev_ * 100).toFixed(1)}%`,
             ctx,
-            { explicitSide: side === "Draw" ? undefined : side }
+            // SKILL spec: 1X2 EV threshold is > 0 (not the 0.01 default).
+            { explicitSide: side === "Draw" ? undefined : side, evThreshold: 0 }
           );
           if (c) candidates.push(c);
         };

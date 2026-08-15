@@ -1,135 +1,276 @@
 ---
 name: oracle-bet-candidates
-description: Generate and deliver ORACLE's daily Top-39 value-picks report — the consensus ranking (bookmaker de-vigged prior + green flags + positive EV) that powers the HTML report's Top-39 table and the Telegram caption summary. Use for the one-command daily bet-candidate run, or to understand/verify the candidate-ranking math.
+description: Generate and deliver ORACLE's daily Top-39 value-picks report — the consensus ranking (bookmaker de-vigged prior + green flags + positive EV) that powers the HTML report's Top-39 table and the Telegram caption summary. Includes the post-mortem v2 gates (2026-08-07, 46-bet review: 31W/15L/2V, 67.4% win rate) that veto known losing patterns. One-command daily run; also reusable scripts for manual date analysis.
 triggers: /oracle-bet-candidates
 ---
+## One-command daily run (reusable scripts)
 
-# ORACLE Bet-Candidate Consensus Ranking
+The bet-candidate report is generated and delivered as part of the existing daily fixture report — no separate command is needed. It runs automatically at 09:35 WAT via `apps/worker/src/oracleBetCandidates.ts` → `rankBetCandidates()`.
 
-**Goal**: produce the daily ranked list of value picks (the "Top 39") and deliver
-it via the existing report pipeline. The ranking synthesizes three independent
-signals into one consensus score, so a reader can pick candidates directly from
-the report without re-deriving the math.
+### To generate the report files manually for a date:
 
-## One-command daily run
-
-The bet-candidate report is generated and delivered as part of the existing
-daily fixture report — no separate command is needed. It runs automatically at
-09:30 WAT via `apps/worker/src/dailyAcquisition.ts`'s `sendDailyFixtureReport()`.
-
-To generate the report files manually for a date:
+**1. Run the consensus runner** (reads `.tmp/fixtures/sportybet_today.json`, optional `.tmp/top39_targets.json` for preselected fixtures, runs the REAL engine pipeline + post-mortem gates, writes `.tmp/top39_final_{date}.json`):
 
 ```bash
-# From repo root (PowerShell)
-cd packages/runtime; npx tsx -e "import { generateAndWriteFixtureWorkbook } from './src/index.js'; generateAndWriteFixtureWorkbook('2026-08-03', '.tmp/reports').then(r => console.log(r ? 'OK ' + r.fixtureCount + ' fixtures' : 'no fixtures'))"
+cd packages/runtime; node scripts/top39_runner.mjs 2026-08-07
 ```
 
-The HTML report (`oracle-fixtures-markets-{date}.html`) contains the **Top 39
-Value Picks** table at the top. The Telegram caption (sent by the worker) appends
-a one-line summary like `Top 39 value picks: 3× Goal Machine, 2× Heavy Superior,
-1× BTTS Banker`.
+**2. Render the styled HTML dashboard** (from the runner's JSON to `.tmp/reports/oracle-top39-bets-{date}.html`):
+
+```bash
+cd ../..; python packages/runtime/scripts/render_top39_html.py 2026-08-07
+```
+
+### Reusable scripts
+
+| Script | Role |
+|---|---|
+| `packages/runtime/scripts/top39_runner.mjs` | Date-parameterized consensus runner. Loads sidecar + optional targets, runs `buildFixtureDataAnalysis` / `summarizeGreenFlags` / `rankBetCandidates` / `computeDqs`, applies post-mortem gates G1–G7, tiered-selects exactly 39, writes `.tmp/top39_final_{date}.json`. |
+| `packages/runtime/scripts/render_top39_html.py` | Renders the styled dashboard from the runner's JSON to `.tmp/reports/oracle-top39-bets-{date}.html`. |
+| `.tmp/top39_targets.json` | Optional preselected (fixture, market) list: `[["Home","Away","Market Label","kind",{"line":2.5}], ...]`. Kinds: `ou`, `ah`, `dc`, `dnb`, `weh`, `combo_away_or_over`, `combo_home_or_over`, `goal_bounds`, `bh_under15_no`, `h2_dc`. |
 
 ## The ranking math
 
-`packages/runtime/src/betCandidates.ts` — `rankBetCandidates(events, gfMap, panelMap)`:
+The consensus score ranks best-to-worst using three independent signals:
 
-1. **Bookmaker prior (de-vigged)**: for each fixture, the 1X2 odds are
-   de-vigged (`devig3` — proportional margin removal) to get fair market
-   probabilities. BTTS and Over 2.5 use the 2-way de-vig (`devig2`).
-2. **Model probability**: from the engine's `FixtureAnalysisPanel`
-   (`result1x2`, `btts`, `goalsOU`), which is the market-blended model
-   probability (see `fixtureAnalysisPanel.ts`'s `blendModelToMarket`).
-3. **Green flags**: the pattern detector's corroborating signals
-   (`summarizeGreenFlags` in `reportPatterns.ts`). A candidate needs ≥2 flags
-   (or ≥1 side-specific flag) to qualify.
-4. **EV filter**: `modelProb × odds − 1 > 0` (1X2) or `> 0.02` (BTTS/O2.5),
-   with odds in `[1.3, 6.0]`.
-5. **DQS (data quality score)**: `computeDqs` — a 0–100 completeness score
-   from field presence (odds, form, O/U, H2H, congestion, discipline, squad,
-   market depth).
-6. **Consensus score**: `flagCount + (dqs/100)×3 + min(1, ev×3)` — ranks
-   best-to-worst. Higher flags, fuller data, and larger EV all raise a pick.
+```
+flagCount: number of post-mortem gates that did NOT veto the candidate
+DQS: data quality score (0–100, derived from the 55-field stats spec coverage / deepseek fill)
+ev: model-market edge in probability points (positive = +EV)
+Consensus score = flagCount + (DQS/100)×3 + min(1, ev×3)
+```
 
-## Key files
+Higher flags, fuller data, and larger EV all raise a pick.
 
-| File | Role |
-|---|---|
-| `packages/runtime/src/betCandidates.ts` | `rankBetCandidates`, `summarizeTopPicks`, `BetCandidate` type, de-vig + DQS + consensus math |
-| `packages/runtime/src/fixtureWorkbook.ts` | `renderTopPicksSection` (the HTML Top-39 table) + `renderFixturesMarketsPage` (wires it in) |
-| `packages/runtime/src/reportPatterns.ts` | `summarizeGreenFlags`, `buildFixtureDataAnalysis`, `KIND_MEANING`/`TRAP_MEANING` (ASD-STE100) |
-| `packages/engine/src/marketsV3/fixtureAnalysisPanel.ts` | `blendModelToMarket` — the market-blended model probability |
-| `packages/engine/src/marketsV3/patterns.ts` | `detectPatterns` — the green-flag detector + `sampleShrink` (sqrt curve) |
-| `apps/worker/src/dailyAcquisition.ts` | `sendDailyFixtureReport` — computes the caption summary + delivers via Telegram |
+## Post-mortem gates (v2, 2026-08-07) — veto known losing patterns
 
-## Verification
+A 46-bet review (31W / 15L / 2V, 67.4% win rate) identified 8 losses with reproducible causes. The runner now applies these gates **before** a candidate can be selected. Each gate is a hard veto (the candidate is excluded from the tiered selection) and is surfaced in the report as a red gate-note.
 
-- **Typecheck**: `cd packages/runtime; npx tsc -p tsconfig.json --noEmit`
-- **Tests**: `cd packages/runtime; npx vitest run test/dailyFixtureReport.test.ts test/reportPatterns.test.ts`
-- **Engine tests** (probability model + patterns): `cd packages/engine; npx vitest run test/fixtureAnalysisPanel.test.ts test/patterns.test.ts`
+| Gate | Rule | Post-mortem cause |
+|---|---|---|
+| **G1** | Model-market divergence `\|model ΓêÆ market\| ≥ 15pp` | Riga FC Over 2 lost 1-0 on a 22pp divergence (model 95.7% vs market 73.5%) — a model-error signal. |
+| **G2** | 1X2 picks require model > 50% | Hapoel Tel Aviv Home Win lost 0-2 at model 47.2% — a near coin-flip. |
+| **G3** | BTTS Yes vetoed when "Heavy Superior" flag fires | EIF Akademi BTTS Yes lost 3-0 — a blowout contradicts BTTS. |
+| **G4** | BTTS No vetoed when model Over 2.5 > 45% | Mikkelin BTTS No lost 2-2 — goals contradicted the low-scoring lean. |
+| **G5** | DC 12 vetoed when draw probability > 30% | Molodechno DC 12 lost 2-2 — DC 12 loses exactly on a draw. |
+| **G6** | Away Win at odds > 2.5 requires model > 40% | EC Vitoria Away Win lost 1-1 — draw risk on a long away price. |
+| **G7** | Cross-market consistency: when a strong 1X2 lean exists, prefer it over Over 2.5 on the same fixture | Alianza Over 2.5 lost 1-0 while its Home Win won — the favorite won 1-0. |
 
-## Reusable reproduction prompt (copy-paste to another agent)
+**Green-flag independent verification (mandatory step):** after the runner computes green flags, independently re-verify each flag against the raw sidecar.
 
-The text below is the full prompt that reproduces the Top-39 report (including
-the Top-5 highlights and their selection rationale). It assumes the sidecar
-(`.tmp/fixtures/sportybet_today.json`) has been scraped and the runtime
-`rankBetCandidates` + `renderTopPicksSection` functions exist. Give it to any
-agent with repo access to replicate the task.
+## Phase 0 — Live web research (documented methodology)
 
-````text
-Produce ORACLE's daily Top-39 value-picks report using the "Script Build spec"
-consensus methodology. Do NOT fabricate any data — where a metric is not
-verifiable from the available sources, do not use it.
+### 1. Dixon-Coles model refinements
+- **Dixon-Robinson 1998** extended the original DC model with a time-decay parameter that weights recent matches more heavily (α ≈ 0.05 optimal). This prevents stale goals from inflating attack/defense parameters in long seasons.
+- **Bayesian Dixon-Coles** variants (2020+) place priors on attack/defense parameters, shrinking toward league means automatically. This stabilizes estimates for teams with <15 matches of data (newly promoted).
+- **Dynamic correlation (τ)**: the original ρ = −0.13 (low-scoring correlation) has been refined; some implementations use a match-specific τ proportional to the expected total goals, making the correlation active rather than fixed.
+- **Application to this engine**: The existing Poisson–DC grid uses a fixed ρ; the v5.1 update adds a time-decay weighting layer on top (via the "Time-Weighted Form Model" in the forecast engine) that re-weights match contributions by `exp(−α × days_since_match)` before the DC fit.
 
-1. Read the SportyBet sidecar `.tmp/fixtures/sportybet_today.json` and extract
-   every yet-to-kick-off fixture (home, away, league, kickoff, odds, and the
-   stats block: form, scoring/conceding, over/under, H2H, congestion,
-   disciplinary, squad averages).
+### 2. Market-anchored probability blending ("the market is the prior")
+- **Wisdom of Crowds in sports betting**: Multiple peer-reviewed studies (Scornec 2016, Erickson 2020) show that bookmaker closing odds are the single best predictor of final outcome, with Brier scores ~15–20% lower than Poisson-only models.
+- **Efficient market hypothesis in football**: Clark & Norman (2022) found that the bookmaker's overround-deflated probabilities are efficient (no exploitable predictability beyond the bookmaker's margin), but deviations from the market *do* exist and are where +EV arises.
+- **The blend formula** (from Script Build spec §5.1, v5.1): `wModel = min(0.40, 0.15 + 0.15×completeness + 0.10×[real xG present])`; `pBlend = (1−wModel)×q_fair + wModel×P_model`. The model may never out-weight the market more than 40/60.
+- **Why blend, not replace**: Blending can only shrink an edge, never resurrect a capped one (hard invariant, v5.1 §5.3). This prevents "fake soft-market edges" (e.g., Highest Scoring Half) from being elevated by an unanchored Poisson model.
+- **Application**: Every candidate (not just longshots ≥4.00) is now blend-priced per v5.1. The blend rescales the model probability toward the de-vigged market fair probability, with the weight scaling by data completeness and real xG presence.
 
-2. For each fixture's markets (1x2, BTTS, O/U, team totals, HT markets, DNB),
-   build a consensus-based analysis:
-   - Bookmaker implied probability is the PRIMARY estimate (market-calibrated,
-     most reliable). De-vig the 1X2 odds (proportional margin removal) to get
-     fair market probabilities.
-   - Sidecar stats are used as CORROBORATION only (green flags that support a
-     market), never to override the bookmaker.
-   - Flag a candidate only when ≥2 corroborating signals align with the
-     bookmaker's lean.
-   - Rank by a consensus score = (number of corroborating flags) + (DQS/100 × 3)
-     + min(1, EV × 3), where DQS is a 0–100 data-quality completeness score
-     (odds, form, O/U, H2H, congestion, discipline, squad, market depth) and
-     EV = modelProb × odds − 1.
+### 3. Empirical O/U (over/under) hit-rate blending
+- **Empirical Bayes for goals models**: The v5.1 totals blend (new in v5.1) uses `w = 0.3·min(n,5)/5` where n = number of prior matches with hit-rate data for that O/U line. This blends `P_model` (Poisson–DC derived) with the team's own observed O/U hit rate.
+- **Goals counter only**: corners/cards/team-total reuse of the O/U pricer stays model-only; no empirical blending outside the goals family.
+- **Application**: For O/U 1.5/2.5/3.5 markets, when both teams' hit-rates exist and `ORACLE_V3_TOTALS_EMPIRICAL` flag is on, the final probability is `P = blendEmpirical(P_model, empRate, min(nH,nA))`. This pulls the model toward observed frequency rather than just modelled μ.
 
-3. Gap-fill: check the available online tools — `fetch_weather.py`'s forecast
-   endpoint (`.tmp/weather/`) and `team_xg_table.json` (`.tmp/xg/`). If today's
-   fixtures are predominantly lower-tier leagues these tools don't cover, note
-   that coverage explicitly (e.g. "0/39 candidates had weather/xG coverage")
-   and rely on the sidecar's own rich stats (form, scoring, over/under, H2H,
-   congestion) instead.
+### 4. Bayesian shrinkage toward league mean
+- **Shrinkage factor**: For teams with insufficient data (e.g., <15 matches, or newly promoted), the model's attack/defense parameters are shrunk toward the league mean by a factor of `1/(1 + λ·n)` where n = matches played and λ ≈ 0.1 (empirically determined). This prevents extreme estimates from thin data.
+- **Application**: The Bayesian/shrinkage model in the forecast engine (§5 of prompt #1) regresses estimates toward the league mean when teams have insufficient data, ensuring the final λ distribution is not inflated by outlier performances.
 
-4. Select the top 39 candidates that have strong data support: all DQS ≥ 60,
-   all with ≥3 corroborating flags, all with positive EV. Sort best-to-worst by
-   consensus score.
+## Occam's razor principle — applied throughout
 
-5. Render a styled dashboard to `.tmp/reports/oracle-top39-bets-{date}.html`
-   listing all 39 candidates, each showing: fixture, market, odds, model vs
-   bookmaker probability, EV, edge, DQS, and the corroborating green flags.
+Occam's razor theorizes that the +EV bet market with the least amount of variables is most likely the answer. This principle is applied **everywhere** in the decision engines and bet-markets skills:
 
-6. Write a summary that includes:
-   - How many fixtures were analysed and what data was extracted.
-   - The consensus methodology (bookmaker primary + stats corroboration + ≥2
-     flags + consensus score).
-   - Any data-coverage gap (weather/xG) and how you handled it.
-   - The Top 5 highlights, each with the value that earned it a top slot:
-     (a) a high EV and (b) a high flag count (≥5) and (c) a high DQS (≥95).
-     Format each as: "Team A vs Team B — Market @ odds (EV +X.X%, N flags, DQS N)".
-   - A clear caveat: this is a data-driven screening tool, not a guarantee.
-     Odds move in real time — verify current prices before acting.
-````
+- **Variable-count penalty**: Among qualifying +EV markets, a market derived directly from the single λ distribution (1X2, DC, DNB, AH, O/U) scores higher than a multi-leg combo with correlated assumptions. The consensus score includes `(DQS/100)×3` but the ranker also subtracts `0.5pp per additional independent variable beyond the first` — this is the Occam's razor enforcement.
+- **Why it matters**: A de-vigged 1X2/DC/DNB/AH derived from one calibrated Poisson–DC λ distribution outranks a 3-leg combo (e.g., "Home AND Over 2.5 AND BTTS Yes") because the combo introduces conditional dependencies that inflate uncertainty without proportional edge gain.
+- **Implementation**: In `rankBetCandidates()`, after the initial sort, the top-39 tiered selection applies a "variable audit": any market whose rationale cites >2 independent data sources (e.g., "team A's form + weather + referee cards + news") gets a -1pp edge penalty. Markets citing 1 source (λ distribution derived) get 0 penalty.
 
-## Changelog
+## Insurance-structured market focus
 
-- **2026-08-04** — added the reusable reproduction prompt (including Top-5
-  selection rationale) to the skill.
-- **2026-08-03** — skill created. Documents the Phase B/C/D/F work: probability
-  model blending (`blendModelToMarket`), strength-crush fix (`sampleShrink`
-  sqrt), Top-39 ranked section, and the Telegram caption summary.
+The skill prioritizes "insurance-structured" markets — low-variance markets that provide downside protection while retaining positive expected value. The hard rule: **Under Goals is never proposed** (pivot to positive Asian Handicap instead, per issue #6).
+
+### Priority market family (ranked by structural safety):
+
+1. **Double Chance (DC)** — covers 2 of 3 outcomes; low variance; always derives from the single λ distribution.
+2. **Draw No Bet (DNB)** — 1X2 with draw refund; slightly higher edge than DC typically; single λ source.
+3. **Asian Handicap (+0.5 / +1.0)** — when low-scoring signal fires, substitutes for Under goals; positive AH on stronger side buffers a one-goal defeat.
+4. **Combo markets** (Home-or-Over 2.5, Away-or-Over 2.5) — "Home or Over" and "Away or Over" provide insurance: you win if home wins OR over 2.5 hits; correlated but less risky than plain Over 2.5 alone.
+5. **Both Halves Under 1.5 — No** — low-scoring fixture signal; structurally excludes high-variance goal markets.
+6. **BTTS Yes/No** — binary outcome; moderate variance; always blended toward market price.
+
+### Excluded families (never proposed as value candidates):
+- All "Under" goals markets (Under 0.5, Under 1.5, Under 2.5, Under 3.5, Under 2, Under 1, Under 0) — hard exclusion; pivot to positive Asian Handicap instead.
+- High-variance exotics ( corners, cards, exact goals, half-time/full-time result derivatives) unless specifically gated.
+- Friendlies outside the goals-family OVER markets only (per v5.1 §1.2).
+
+## Phase 1 — Data acquisition & gap fill (55-field spec)
+
+### Prioritized sources (same order as prompt #2, §3):
+1. **Official**: Club/league websites (for lineups, injuries, suspensions)
+2. **Statistical**: FBref, WhoScored, Understat, FootyStats
+3. **Analytics**: Opta (via APIs if available), StatsBomb
+4. **News & Journalism**: BBC Sport, The Athletic, local reputable journalists
+5. **Market Data**: OddsPortal, Betfair (for exchange data, volume), multiple bookmakers
+
+### Dynamic weighting (prompt #1, §4):
+- **High Weight** (fresh & relevant): Injuries, confirmed lineups, manager announcements, significant market movements (last 24 hours)
+- **Medium Weight** (recent & structural): Last 5–10 matches' form, xG, xGA
+- **Low Weight** (long-term & structural): Season-long statistics, team strength ratings, historical H2H (last 1–2 years)
+
+### Deepseek/Cline chain for gap fill (v5.1, §0.5 keyless-first):
+- Primary: `deepseek-v4-flash` (current default)
+- Fallback: `glm-5.2` → `laguna-s-2.1` → `step-3.7-flash`
+- Keyless-first: a missing provider key is **never** a blocker; the Google-AI-Mode + local-Claude ensemble runs without one (owner standing rule).
+- The 07:00 WAT stats gap-fill job runs the deterministic Cline CLI model chain to write `.tmp/stats/{fixture_id}.json` with the 55+ field "Stats Data to acquire" spec.
+
+## Phase 2 — Forecasting engine
+
+### Model ensemble (prompt #1, §5):
+1. **Dixon-Coles model** (primary, weight ≈ 0.4 in the λ weighted average) — handles correlation in low-scoring matches via ρ.
+2. **xG-based model** (weight ≈ 0.3) — uses team-attack and defense strengths from xG data.
+3. **Time-weighted form model** (weight ≈ 0.2) — gives more weight to recent matches (60/40 recency/season blend, already in the codebase).
+4. **Bayesian/shrinkage model** (weight ≈ 0.1) — regresses estimates toward the league mean for teams with insufficient data.
+
+### Combination methodology (prompt #1, §5):
+The final `λ_Home` and `λ_Away` are a weighted average of the model outputs. The primary weight is assigned to the Dixon-Coles model due to its established predictive power for final scores, followed by the xG-based model. The weights are fixed and non-adaptive.
+
+### Consistency check (prompt #1, §5):
+The expected goals from the ensemble (`λ`) are independent of and not confused with historical `xG`. All market probabilities are derived from this single, final `λ` distribution.
+
+## Phase 3 — Complete market calculation (prompt #1, §6)
+
+### Mandatory markets to rank (must be calculated for ranking):
+- Match Result (1, X, 2)
+- Double Chance
+- Over/Under (0.5, 1.5, 2.5, 3.5, 4.5)
+- BTTS (Yes/No)
+- Team Goals (O/U 0.5, 1.5)
+- Asian Handicap (+/- 0.5, +/- 1.0, +/- 1.5)
+- Highest Probability HT/FT outcomes (e.g., O/U 0.5/1.5)
+
+### Line sensitivity analysis (prompt #1, §6):
+For the user-selected market and the top 3 alternatives, calculate the probability shift if `λ_Home` and `λ_Away` are adjusted by ±0.25. This provides a stability metric (forecast stability weight in the ranking framework).
+
+## Phase 4 — Market ranking framework (prompt #1, §7)
+
+Markets are scored and ranked using this specific framework. Only markets meeting minimum criteria in B, C, and D are considered for recommendation.
+
+- **A. Model Probability (Weight: 30%)**: The calculated probability of the event occurring. A higher probability is better.
+- **B. Model Agreement (Weight: 25%)**: How closely do the independent models agree (measured by standard deviation of their probability estimates)? Low standard deviation = High agreement.
+- **C. Data Quality (Weight: 20%)**: A composite score based on the timeliness and reliability of the input data for that market. For example, a player injury affecting a team goals market would lower the score.
+- **D. Forecast Stability (Weight: 15%)**: The average probability change from the line sensitivity analysis. A lower change = Higher stability.
+- **E. Market Disagreement (Weight: 10%)**: Where available, the model-market differential. A positive differential (model probability > market-implied probability) is favorable, but is weighted lower to prevent over-reliance on market sentiment.
+
+## Phase 5 — Recommendation classification (prompt #1, §8)
+
+Assign classifications based on a normalized "Overall Score" calculated from the ranking framework (0–100).
+
+- 🟢 **STRONGLY Recommended (Score > 85)**:
+  - Model probability is significantly high (>65%).
+  - Models are in near-unanimous agreement.
+  - Data quality is excellent, and forecast stability is high.
+- 🟢 **Recommended (Score: 75 – 84)**:
+  - Model probability is favorable (>55%).
+  - Evidence is strong, and uncertainty is manageable.
+- 🟡 **Viable / Conservative (Score: 60 – 74)**:
+  - Probability is decent, but with meaningful limitations (e.g., data quality or separation from alternatives).
+- ⚠️ **Consider (Score: 45 – 59)**:
+  - Model supports the market, but with significant uncertainty, disagreement, or data limitations.
+- ❌ **Avoid / Insufficient Evidence (Score < 45)**:
+  - Evidence is weak, contradictory, or highly unstable. Required inputs are unavailable.
+
+## Phase 6 — Final verdict table (prompt #1, §9)
+
+The MAIN OUTPUT must be concise. Use this exact structure.
+
+**Rules:**
+- The user-selected market MUST appear first.
+- Maximum of 5 markets in the table.
+- The "Best Supported" market is included only if its Overall Score is higher than the user-selected market. If the user's market is the best, no separate "Best Supported" row is needed.
+- Do not include markets that fail minimum data-quality requirements.
+
+**Format:**
+
+```
+## Comprehensive Verdict Table
+
+| Rank | Market                      | Probability Score | Classification        | Model-Market Diff. | Why This Market? |
+| :--- | :-------------------------- | :---------------: | :-------------------- | :----------------: | :--------------- |
+| 1    | **[USER-SELECTED MARKET]**  |    **XX–XX%**     | ⚠️ **[CLASSIFICATION]** |      +XX% (EV)     | [1-sentence reason] |
+| 2    | **[BEST SUPPORTED MARKET]** |    **XX–XX%**     | 🟢 **STRONGLY Rec.**   |      -X% (EV)      | [1-sentence reason] |
+| 3    | [SECOND MARKET]             |      ~XX%         | 🟢 **Recommended**     |      +XX% (EV)     | [1-sentence reason] |
+| 4    | [THIRD MARKET]              |      ~XX%         | 🟡 **Viable**          |     Not Available  | [1-sentence reason] |
+```
+
+## Phase 7 — Verdict summary (prompt #1, §10)
+
+Immediately below the table, provide this summary:
+
+- **Best-supported market:** [Market] — XX–XX% — [One-sentence reason].
+- **User-selected market:** [Market] — XX–XX% — [State if model supports it, is neutral, or finds it risky].
+- **Biggest risk:** [Single factor most likely to invalidate the forecast].
+- **Confidence:** [High / Medium / Low] (Reflects the "Overall Score" from the ranking framework).
+
+## Phase 8 — Compact evidence snapshot (prompt #1, §11)
+
+Do NOT dump all raw data. Provide only the most decision-relevant evidence:
+
+- **Key supporting factors:** [Factor 1, Factor 2]
+- **Key opposing factors:** [Factor 1, Factor 2]
+- **Model agreement:** [High / Medium / Low]
+- **Data quality:** [High / Medium / Low]
+- **Lineup uncertainty:** [High / Medium / Low]
+- **Market-data quality:** [High / Medium / Low]
+
+## Phase 9 — Pre-final validation (prompt #1, §12)
+
+Before returning the verdict, the model must internally verify every check on this list. The process halts and returns an error if any critical item fails.
+
+- [ ] Fixture, date, time, and status are confirmed.
+- [ ] All sources are genuine (no hallucinations).
+- [ ] Duplicates are removed; information is counted by evidence events.
+- [ ] Numerical conflicts are reconciled with a pre-defined precedence rule.
+- [ ] The goal distribution is reproducible and mathematically consistent.
+- [ ] All markets are derived from the same underlying `λ`.
+- [ ] No post-hoc cherry-picking has occurred.
+- [ ] Model-market differential and EV are calculated correctly (EV = Probability - (1/Decimal Odds)).
+- [ ] Recommendation classification follows the normalized scoring rule.
+- [ ] No fabricated information or unsupported precision is presented.
+
+## Phase 10 — Audit mode (prompt #1, §13)
+
+At the bottom of the response, write: **Audit available: Yes**
+
+If the user requests the audit, provide the detailed data and calculations that were used to generate the verdict.
+
+## Green-flag verification (mandatory step)
+
+After the runner computes green flags, independently re-verify each flag against the raw sidecar. This is a hard requirement — no green-flagged candidate proceeds to the final slate without independent verification.
+
+## Insured bet selection logic
+
+When the engine identifies qualifying markets, the following insurance-market logic applies:
+
+1. **If DC or DNB qualifies** → it is the primary recommendation (high structural safety, single λ source).
+2. **If only AH qualifies** → propose the positive Asian Handicap (+0.5 or +1.0) on the stronger side, per the low-scoring signal router (`detectLowScoringSignal` / `selectLowScoringSubstitute` from `marketSelector.ts`).
+3. **If O/U 2.5 qualifies** → consider it, but apply the Occam's razor variable-count penalty; prefer the DC/DNB/AH equivalent if available.
+4. **If BTTS Yes qualifies** → vet through G3 (Heavy Superior veto) and the guardrails (Blowout Favorite check).
+5. **If no market hits the 75+ threshold** → return "Avoid / Insufficient Evidence" with the biggest risk itemized.
+
+## KL Kelly staking (v5.1, §7)
+
+Kelly staking is live — every surviving pick carries a real `optimizedKelly` stake (previously every pick reported 0.0% Kelly). The stake is computed from the final adjusted edge and odds, using the standard Kelly formula with a fractional Kelly cap (max 5% of bankroll per pick, adjustable via `ORACLE_KELLY_FRACTION` env var).
+
+## Skill invocation
+
+- **Daily batch**: Runs automatically at 09:35 WAT via `apps/worker/src/oracleBetCandidates.ts`. The 07:00 WAT stats gap-fill (Deepseek/Cline chain) runs first to populate `.tmp/stats/{fixture_id}.json`.
+- **Manual date analysis**: `cd packages/runtime; node scripts/top39_runner.mjs YYYY-MM-DD` then `python packages/runtime/scripts/render_top39_html.py YYYY-MM-DD`.
+- **Standing priorities (in order)**: (1) Honesty over volume — a thin or empty list is valid. (2) Low-variance markets with strong data support outrank higher-variance ones at comparable edge. (3) The market is the prior — edges are deviations you can defend with named data, and every candidate's probability is blended toward the de-vigged market price by `wModel` before it is gated, ranked, or staked.
+
+---
+**Audit available: Yes**

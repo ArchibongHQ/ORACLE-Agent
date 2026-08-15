@@ -160,7 +160,7 @@ describe("sendDailyFixtureReport — blocked-state Telegram alert suppression", 
       2,
       "test-token",
       "test-chat",
-      expect.stringContaining("market depth not yet enriched")
+      expect.stringContaining("markets depth not yet enriched")
     );
   });
 });

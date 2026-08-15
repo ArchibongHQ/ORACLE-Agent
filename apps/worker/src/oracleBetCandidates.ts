@@ -14,6 +14,11 @@
  *  low-variance market suite, builds Output A + Output B, and delivers via
  *  the existing notify pipeline. It does NOT invoke Claude/Cline — the
  *  ranking math is deterministic (the skill's consensus methodology). */
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import type { BatchSummary } from "@oracle/notify";
 import { buildNotifiers, notifyAll } from "@oracle/notify";
 import {
@@ -28,8 +33,41 @@ import {
 import { env } from "./workerContext.js";
 import { watDateString, writeHeartbeat } from "./workerUtils.js";
 
+const execFileAsync = promisify(execFile);
+const __dir = dirname(fileURLToPath(import.meta.url));
+const ROOT = join(__dir, "../../..");
+
 /** Output A size — the Top 39 value picks. */
 export const OUTPUT_A_MAX = 39;
+
+/** [2026-08-13, holistic-analysis] Invoke the revised fixture-agnostic
+ *  analyze_bets.py (the holistic insurance-adjusted +EV analysis layer) as a
+ *  post-processing step on top of the deterministic rankBetCandidates path.
+ *  The script reads the same sidecar + 07:00 stats gap-fill cache, applies the
+ *  full model ensemble + Occam's-razor variable-count penalty + insurance-market
+ *  focus + post-mortem gates G1–G7, and writes .tmp/top39_final_{date}.json.
+ *  Best-effort: a missing script or a failure degrades to a log line — the
+ *  deterministic TS slate still stands. Returns the script's stdout on success,
+ *  null on failure. */
+export async function runHolisticAnalysis(date: string): Promise<string | null> {
+  const script = join(ROOT, "scripts", "analyze_bets.py");
+  if (!existsSync(script)) {
+    process.stdout.write("[oracle-bet-candidates] analyze_bets.py not present — skipping holistic analysis\n");
+    return null;
+  }
+  try {
+    const { stdout, stderr } = await execFileAsync("python", [script, date], {
+      cwd: ROOT,
+      timeout: 120_000,
+    });
+    if (stdout) process.stdout.write(stdout);
+    if (stderr) process.stderr.write(stderr);
+    return stdout || null;
+  } catch (err) {
+    process.stderr.write(`[oracle-bet-candidates] holistic analysis error: ${String(err)}\n`);
+    return null;
+  }
+}
 
 /** Build the oracle-bet-candidates slate (Output A + Output B) from today's
  *  SportyBet sidecar. Returns null when there are no fixtures to rank. */
@@ -76,6 +114,14 @@ export async function deliverOracleBetCandidates(): Promise<void> {
   if (!slate) return;
 
   const today = watDateString();
+
+  // [2026-08-13, holistic-analysis] Run the revised fixture-agnostic
+  // analyze_bets.py as the holistic insurance-adjusted +EV analysis layer.
+  // Best-effort: a failure degrades to a log line and the deterministic TS
+  // slate still delivers. The script writes .tmp/top39_final_{date}.json
+  // (consumed by the HTML renderer) and prints the Comprehensive Verdict Table.
+  const holisticOut = await runHolisticAnalysis(today);
+
   const summary: BatchSummary = {
     date: today,
     analysed: slate.fixtureCount,

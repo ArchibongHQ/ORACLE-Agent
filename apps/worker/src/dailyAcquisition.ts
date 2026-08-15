@@ -51,6 +51,20 @@ import {
 } from "./workerUtils.js";
 import { formatXgCoverageNote } from "./xgCoverageNote.js";
 
+/** Telegram's sendDocument caption limit is 1024 characters. The HTML report
+ *  caption concatenates the xG note + data-health line + slate profile + Top-39
+ *  summary + Top-5 Bankers — which can exceed the limit (observed 2026-08-05:
+ *  "Bad Request: message caption is too long"). Truncate to the hard limit,
+ *  cutting at a newline boundary when possible so the visible text stays clean. */
+const TELEGRAM_CAPTION_LIMIT = 1024;
+function truncateCaption(caption: string): string {
+  if (caption.length <= TELEGRAM_CAPTION_LIMIT) return caption;
+  const cut = caption.slice(0, TELEGRAM_CAPTION_LIMIT);
+  const lastNewline = cut.lastIndexOf("\n");
+  const end = lastNewline > TELEGRAM_CAPTION_LIMIT * 0.7 ? lastNewline : TELEGRAM_CAPTION_LIMIT;
+  return `${cut.slice(0, end)}\n… (caption truncated)`;
+}
+
 /** PR-26: the acquisition-artifact freshness/yield line (tools/lib/
  *  artifact_health.py) — surfaces exactly the failure class that made the
  *  FotMob-tier-yields-0 and 6-week-stale-availability-CSV incidents this
@@ -248,6 +262,22 @@ export async function sendDailyFixtureReport(): Promise<void> {
   const today = watDateString(startedAt);
   const hasCreds = Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID);
   process.stdout.write(`[fixture-report] start ${startedAt.toISOString()} (creds=${hasCreds})\n`);
+  // [2026-08-05, duplicate-send fix] Daily-delivered guard: if the report was
+  // already successfully delivered for today, short-circuit immediately. This
+  // stops the hourly enriched-followup retry (checkHeartbeatFreshness) and the
+  // back-online trigger from re-sending the full report (HTML + fixtures +
+  // N markets files) multiple times per day — the 10x duplicate-send incident.
+  // The guard reads the heartbeat fresh on every call (not cached) so a
+  // legitimate same-day re-run (e.g. a manual --run-report-now after a
+  // delivery failure) still works: the heartbeat only stamps
+  // fixtureReportDelivered when ALL files actually delivered (succeeded === total).
+  const deliveredState = readFixtureReportState();
+  if (deliveredState.deliveredDate === today) {
+    process.stdout.write(
+      `[fixture-report] skip — already delivered for ${today} (${deliveredState.deliveredDate})\n`
+    );
+    return;
+  }
   try {
     // Spreadsheets (.xlsx) replace the old HTML report — a small Fixtures file
     // (one row per fixture, every captured field) plus per-outcome Markets
@@ -299,11 +329,15 @@ export async function sendDailyFixtureReport(): Promise<void> {
     if (result.marketsEmpty) {
       // Markets depth not yet enriched — the report cron raced the scrape's
       // allMarkets pass (the historical cause of header-only "Markets" sheets).
-      // Don't silently push a marketless report; flag the block once via
-      // Telegram and let the hourly heartbeat retry (readFixtureReportState/
-      // checkHeartbeatFreshness above) send the real spreadsheet once enriched.
+      // [2026-08-05, HTML-report fix] Previously this returned early and
+      // blocked the ENTIRE report (HTML + fixtures + markets) from being sent,
+      // so on a day when the allMarkets pass lagged, the HTML report never
+      // reached Telegram at all. The HTML page and fixtures spreadsheet are
+      // still valuable without full market depth — only the markets files are
+      // deferred. We send the HTML + fixtures now, skip the markets files, and
+      // let the hourly heartbeat retry deliver the markets files once enriched.
       process.stderr.write(
-        `[fixture-report] WARN allMarkets not yet enriched for ${today} (${result.fixtureCount} fixtures) — skipping push; hourly retry will deliver the full report\n`
+        `[fixture-report] WARN allMarkets not yet enriched for ${today} (${result.fixtureCount} fixtures) — sending HTML + fixtures, deferring markets files; hourly retry will deliver them once enriched\n`
       );
       const marketsEmptyState = readFixtureReportState();
       const marketsEmptyFlagged =
@@ -313,11 +347,52 @@ export async function sendDailyFixtureReport(): Promise<void> {
         await sendTelegramText(
           env.TELEGRAM_BOT_TOKEN as string,
           env.TELEGRAM_CHAT_ID as string,
-          `ORACLE — ${today} full-lake report BLOCKED: market depth not yet enriched (NO accumulated enriched data). Will auto-send the full spreadsheet once ready.${dataHealthLine ? `\n${dataHealthLine}` : ""}`
+          `ORACLE — ${today} markets depth not yet enriched — sending HTML + fixtures now, markets files will follow once ready.${dataHealthLine ? `\n${dataHealthLine}` : ""}`
         );
       }
       if (!marketsEmptyFlagged) {
         writeHeartbeat("fixtureReportPlaceholder", { date: today, reason: "markets-empty" });
+      }
+      // Send the HTML page + fixtures spreadsheet (the valuable parts), but
+      // skip the markets files. The hourly retry (checkHeartbeatFreshness)
+      // will re-enter sendDailyFixtureReport once markets are enriched and
+      // deliver the markets files then.
+      if (hasCreds) {
+        const partialPaths = [result.htmlPagePath, result.fixturesPath];
+        let succeeded = 0;
+        if (
+          await sendTelegramDocument(
+            env.TELEGRAM_BOT_TOKEN as string,
+            env.TELEGRAM_CHAT_ID as string,
+            result.htmlPagePath,
+            `ORACLE fixtures & markets (open in browser — tap a fixture to expand its markets) — ${today} (${result.fixtureCount} fixtures) [markets pending]\n${formatXgCoverageNote(result.xgCoverage)}${dataHealthLine ? `\n${dataHealthLine}` : ""}${result.slateGreenFlagProfile ? `\n${result.slateGreenFlagProfile}` : ""}`
+          )
+        ) {
+          succeeded++;
+        }
+        if (
+          await sendTelegramDocument(
+            env.TELEGRAM_BOT_TOKEN as string,
+            env.TELEGRAM_CHAT_ID as string,
+            result.fixturesPath,
+            `ORACLE daily fixtures (spreadsheet) — ${today} (${result.fixtureCount} fixtures) [markets pending]`
+          )
+        ) {
+          succeeded++;
+        }
+        if (succeeded === partialPaths.length) {
+          process.stdout.write(
+            `[fixture-report] delivered HTML + fixtures (${succeeded}/${partialPaths.length}) for ${today} — markets deferred\n`
+          );
+        } else {
+          process.stderr.write(
+            `[fixture-report] WARN ${partialPaths.length - succeeded}/${partialPaths.length} partial files failed to deliver for ${today}\n`
+          );
+        }
+      } else {
+        process.stderr.write(
+          `[fixture-report] WARN Telegram creds missing — HTML + fixtures on disk at ${result.htmlPagePath}, ${result.fixturesPath}, not delivered\n`
+        );
       }
       return;
     }
@@ -368,7 +443,9 @@ export async function sendDailyFixtureReport(): Promise<void> {
           env.TELEGRAM_BOT_TOKEN as string,
           env.TELEGRAM_CHAT_ID as string,
           result.htmlPagePath,
-          `ORACLE fixtures & markets (open in browser — tap a fixture to expand its markets) — ${today} (${result.fixtureCount} fixtures) [file 1/${total}]\n${formatXgCoverageNote(result.xgCoverage)}${dataHealthLine ? `\n${dataHealthLine}` : ""}${result.slateGreenFlagProfile ? `\n${result.slateGreenFlagProfile}` : ""}${topPicksSummary ? `\n${topPicksSummary}` : ""}${topBankersSummary ? `\n\n${topBankersSummary}` : ""}`
+          truncateCaption(
+            `ORACLE fixtures & markets (open in browser — tap a fixture to expand its markets) — ${today} (${result.fixtureCount} fixtures) [file 1/${total}]\n${formatXgCoverageNote(result.xgCoverage)}${dataHealthLine ? `\n${dataHealthLine}` : ""}${result.slateGreenFlagProfile ? `\n${result.slateGreenFlagProfile}` : ""}${topPicksSummary ? `\n${topPicksSummary}` : ""}${topBankersSummary ? `\n\n${topBankersSummary}` : ""}`
+          )
         )
       ) {
         succeeded++;

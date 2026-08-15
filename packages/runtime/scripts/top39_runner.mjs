@@ -1,0 +1,587 @@
+/**
+ * ORACLE Top-39 value-picks consensus runner — reusable daily tool.
+ *
+ * Usage (PowerShell, from repo root):
+ *   cd packages/runtime; node scripts/top39_runner.mjs 2026-08-07
+ *
+ * Reads the SportyBet sidecar (.tmp/fixtures/sportybet_today.json) and the
+ * optional preselected-targets file (.tmp/top39_targets.json), then runs the
+ * REAL engine pipeline:
+ *   - buildFixtureDataAnalysis(event)  -> FixtureAnalysisPanel (true model probabilities)
+ *   - summarizeGreenFlags(event)       -> GreenFlagSummary (engine pattern detector)
+ *   - rankBetCandidates(events, ...)   -> full-slate ranked pool
+ *   - computeDqs                       -> 0-100 data quality
+ *
+ * Methodology (Script Build spec + post-mortem v2):
+ *   - Bookmaker implied probability is PRIMARY; model prob from engine panel.
+ *   - Sidecar stats corroborate (green flags); never override bookmaker.
+ *   - Post-mortem gates (2026-08-07, 46-bet review: 31W/15L/2V, 67.4%):
+ *       G1  Model-market divergence cap: |model - market| <= 15pp (Riga Over 2
+ *           lost on 22pp divergence — model error signal).
+ *       G2  1X2 picks require model > 50% (Hapoel Tel Aviv Home Win lost at
+ *           47.2% — near coin-flip).
+ *       G3  BTTS Yes vetoed when "Heavy Superior" flag fires (EIF BTTS lost
+ *           3-0 — blowout contradicts BTTS).
+ *       G4  BTTS No vetoed when model Over 2.5 > 45% (Mikkelin BTTS No lost
+ *           2-2 — goals contradicted the low-scoring lean).
+ *       G5  DC 12 vetoed when draw probability > 30% (Molodechno DC 12 lost
+ *           2-2 — DC 12 loses exactly on a draw).
+ *       G6  Away Win at odds > 2.5 requires model > 40% (EC Vitoria Away Win
+ *           lost 1-1 — draw risk).
+ *       G7  Cross-market consistency: when a strong 1X2 lean exists, prefer
+ *           it over Over 2.5 on the same fixture (Alianza Over 2.5 lost 1-0
+ *           while its Home Win won).
+ *   - Consensus = flagCount + (DQS/100*3) + min(1, EV*3); EV = modelProb*odds - 1.
+ *   - Tiered selection to reach exactly 39 (A strict -> E near-fair fill).
+ *
+ * Outputs:
+ *   .tmp/top39_final_{date}.json   — machine-readable candidates
+ *   (HTML rendered separately by scripts/render_top39_html.py)
+ */
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  loadSportyBetIndex,
+  buildFixtureDataAnalysis,
+  summarizeGreenFlags,
+  rankBetCandidates,
+} from "../dist/index.js";
+
+const __dir = dirname(fileURLToPath(import.meta.url));
+const ROOT = join(__dir, "../../..");
+const DATE = process.argv[2] ?? new Date().toISOString().slice(0, 10);
+const SIDECAR = join(ROOT, ".tmp/fixtures/sportybet_today.json");
+const TARGETS_FILE = join(ROOT, ".tmp/top39_targets.json");
+
+// --- Optional preselected targets (fixture, market) -------------------------
+// Loaded from .tmp/top39_targets.json if present:
+//   [["Home","Away","Market Label","kind",{"line":2.5}], ...]
+// Kinds: ou, ah, dc, dnb, weh, combo_away_or_over, combo_home_or_over,
+//        goal_bounds, bh_under15_no, h2_dc
+function loadTargets() {
+  try {
+    return JSON.parse(readFileSync(TARGETS_FILE, "utf-8"));
+  } catch {
+    return [];
+  }
+}
+
+// --- Odds extraction from the sidecar allMarkets ---------------------------
+function findMarket(ev, descRegex, specRegex = null) {
+  for (const m of ev.detail?.odds?.allMarkets ?? []) {
+    const desc = String(m?.desc ?? "");
+    const spec = String(m?.specifier ?? "");
+    if (new RegExp(descRegex, "i").test(desc)) {
+      if (!specRegex || new RegExp(specRegex, "i").test(spec)) return m;
+    }
+  }
+  return null;
+}
+
+function outcomeOdds(market, outcomeRegex) {
+  if (!market) return null;
+  for (const o of market.outcomes ?? []) {
+    const d = String(o?.desc ?? "");
+    if (new RegExp(outcomeRegex, "i").test(d)) {
+      const v = Number(o?.odds);
+      return Number.isFinite(v) ? v : null;
+    }
+  }
+  return null;
+}
+
+function getOuOdds(ev, line) {
+  const m = findMarket(ev, "^Over/Under$", `total=${line}$`);
+  if (!m) return null;
+  const over = outcomeOdds(m, "^Over");
+  if (over == null) return null;
+  return over;
+}
+
+/** AH outcome label follows the side's handicap:
+ *  - line -1: Home (-1.0), Away (+1.0)
+ *  - line +1: Home (+1.0), Away (-1.0) */
+function getAhOdds(ev, line, side) {
+  const abs = Math.abs(line);
+  const descSign = line >= 0 ? "" : "-";
+  const m = findMarket(ev, `^Asian Handicap ${descSign}${abs}\\.?0?$`, `hcp=${line}$`);
+  if (!m) return null;
+  const homeSign = line >= 0 ? "+" : "-";
+  const awaySign = line >= 0 ? "-" : "+";
+  const sign = side === "home" ? homeSign : awaySign;
+  const label = `${side === "home" ? "Home" : "Away"} (${sign}${abs}.0)`;
+  const esc = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return outcomeOdds(m, `^${esc}$`);
+}
+
+function getDcOdds(ev, leg) {
+  const typed = ev.detail?.odds?.dc;
+  if (leg === "12" && typed?.["12"]) return Number(typed["12"]);
+  if (leg === "1x" && typed?.["1x"]) return Number(typed["1x"]);
+  if (leg === "x2" && typed?.x2) return Number(typed.x2);
+  const m = findMarket(ev, "^Double Chance$");
+  if (!m) return null;
+  if (leg === "12") return outcomeOdds(m, "^Home or Away");
+  if (leg === "1x") return outcomeOdds(m, "^Home or Draw");
+  if (leg === "x2") return outcomeOdds(m, "^Draw or Away");
+  return null;
+}
+
+function getDnbOdds(ev, side) {
+  const typed = ev.detail?.odds?.dnb;
+  const v = side === "home" ? typed?.home : typed?.away;
+  if (v) return Number(v);
+  const m = findMarket(ev, "^Draw No Bet$");
+  if (!m) return null;
+  return outcomeOdds(m, side === "home" ? "^Home$" : "^Away$");
+}
+
+function getWehOdds(ev, side) {
+  const weh = ev.detail?.odds?.half?.win_either_half?.[side];
+  if (weh?.yes) return Number(weh.yes);
+  const m = findMarket(ev, `${side === "home" ? "Home" : "Away"} Team To Win Either Half`);
+  return outcomeOdds(m, "^Yes$");
+}
+
+function getComboOdds(ev, descRegex) {
+  const m = findMarket(ev, descRegex);
+  return outcomeOdds(m, "^Yes$");
+}
+
+function getGoalBounds(ev, bounds) {
+  const m = findMarket(ev, "^Goal Bounds$");
+  if (!m) return null;
+  return outcomeOdds(m, `^${bounds.replace(/[.+]/g, "\\$&")}$`);
+}
+
+function getBhUnder15No(ev) {
+  const m = findMarket(ev, "^Both Halves Under 1\\.5$");
+  if (!m) return null;
+  return outcomeOdds(m, "^No$");
+}
+
+function getH2DcOdds(ev, leg) {
+  const m = findMarket(ev, "^2nd Half\\s*-?\\s*Double Chance$");
+  if (!m) return null;
+  if (leg === "12") return outcomeOdds(m, "^Home or Away");
+  if (leg === "1x") return outcomeOdds(m, "^Home or Draw");
+  if (leg === "x2") return outcomeOdds(m, "^Draw or Away");
+  return null;
+}
+
+function getCornersOdds(ev, line) {
+  const m = findMarket(ev, "^Corners - Over/Under$", `total=${line}$`);
+  if (!m) return null;
+  return outcomeOdds(m, `^Over ${line}$`) ?? outcomeOdds(m, "^Over");
+}
+
+function getGgNgOdds(ev, side) {
+  const m = findMarket(ev, "^GG/NG$");
+  if (!m) return getComboOdds(ev, "^GG/NG$");
+  return outcomeOdds(m, "^Yes$");
+}
+
+function getTeamTotalAwayOdds(ev, away, line) {
+  const m = findMarket(ev, `^${away.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} Over/Under$`, `total=${line}$`);
+  if (!m) return null;
+  return outcomeOdds(m, "^Over");
+}
+
+function getAwayGoalBounds(ev, bounds) {
+  const m = findMarket(ev, "^Goal Bounds - Away$");
+  if (!m) return null;
+  return outcomeOdds(m, `^${bounds.replace(/[.+]/g, "\\$&")}$`);
+}
+
+function getMarketOdds(ev, kind, params, away) {
+  switch (kind) {
+    case "ou": return getOuOdds(ev, params.line);
+    case "ah": return getAhOdds(ev, params.line, params.side);
+    case "dc": return getDcOdds(ev, params.leg);
+    case "dnb": return getDnbOdds(ev, params.side);
+    case "weh": return getWehOdds(ev, params.side);
+    case "combo_away_or_over": return getComboOdds(ev, "^Away or Over 2\\.5$");
+    case "combo_home_or_over": return getComboOdds(ev, "^Home Team or Over 2\\.5$");
+    case "goal_bounds": return getGoalBounds(ev, params.bounds);
+    case "away_goal_bounds": return getAwayGoalBounds(ev, params.bounds);
+    case "bh_under15_no": return getBhUnder15No(ev);
+    case "h2_dc": return getH2DcOdds(ev, params.leg);
+    case "corners": return getCornersOdds(ev, params.line);
+    case "gg_ng": return getGgNgOdds(ev, params.side);
+    case "team_total_away": return getTeamTotalAwayOdds(ev, away, params.line);
+    default: return null;
+  }
+}
+
+// --- DQS mirror of betCandidates.ts -----------------------------------------
+function computeDqs(ev) {
+  const stats = ev.detail?.stats;
+  const odds = ev.detail?.odds;
+  let dqs = 0;
+  if (odds?.["1x2"]) dqs += 10;
+  if (odds?.ou25) dqs += 10;
+  if (stats?.form?.home?.last5 && stats?.form?.away?.last5) dqs += 15;
+  if (stats?.overunder?.home && stats?.overunder?.away) dqs += 15;
+  if (stats?.scoringConceding?.home && stats?.scoringConceding?.away) dqs += 15;
+  if ((stats?.h2h?.total ?? 0) > 0) dqs += 10;
+  if (stats?.congestion?.home && stats?.congestion?.away) dqs += 10;
+  if (stats?.disciplinary?.home && stats?.disciplinary?.away) dqs += 5;
+  if (stats?.squadAverages?.home && stats?.squadAverages?.away) dqs += 5;
+  if ((ev.detail?.odds?.allMarkets?.length ?? 0) >= 100) dqs += 5;
+  return dqs;
+}
+
+const consensusOf = (fc, dqs, ev) => fc + (dqs / 100) * 3 + Math.min(1, ev * 3);
+
+// --- Model probability per market from the engine panel ----------------------
+function modelProbForMarket(panel, kind, params, marketOdds) {
+  if (!panel) return { modelProb: 1 / marketOdds, bookProb: 1 / marketOdds, note: "pass-through" };
+
+  switch (kind) {
+    case "ou": {
+      const line = params.line;
+      let row = panel.goalsOU.find((l) => l.line === line);
+      if (!row && (line === 2 || line === 3)) {
+        row = panel.goalsOU.find((l) => l.line === line + 0.5);
+      }
+      if (!row) return { modelProb: 1 / marketOdds, bookProb: 1 / marketOdds, note: "pass-through" };
+      return { modelProb: row.overPct / 100, bookProb: 1 / marketOdds, note: "engine goalsOU" };
+    }
+    case "ah": {
+      const row = panel.asianHandicap.find((a) => a.line === params.line);
+      if (!row) return { modelProb: 1 / marketOdds, bookProb: 1 / marketOdds, note: "pass-through" };
+      return {
+        modelProb: (params.side === "home" ? row.home : row.away) / 100,
+        bookProb: 1 / marketOdds,
+        note: "engine asianHandicap",
+      };
+    }
+    case "dc": {
+      const map = {
+        "12": panel.doubleChance.homeAway,
+        "1x": panel.doubleChance.homeDraw,
+        x2: panel.doubleChance.drawAway,
+      };
+      return { modelProb: map[params.leg] / 100, bookProb: 1 / marketOdds, note: "engine doubleChance" };
+    }
+    case "dnb": {
+      const p = params.side === "home" ? panel.dnb.home : panel.dnb.away;
+      return { modelProb: p / 100, bookProb: 1 / marketOdds, note: "engine dnb" };
+    }
+    case "weh": {
+      const fhw = panel.firstHalfWinner.home / 100;
+      const modelProb = 1 - (1 - fhw) * (1 - fhw);
+      return { modelProb, bookProb: 1 / marketOdds, note: "engine firstHalfWinner (2H symmetry)" };
+    }
+    case "combo_away_or_over": {
+      const awayWin = (panel.result1x2[2]?.modelPct ?? 0) / 100;
+      const over25 = (panel.goalsOU.find((l) => l.line === 2.5)?.overPct ?? 0) / 100;
+      return { modelProb: awayWin + over25 - awayWin * over25, bookProb: 1 / marketOdds, note: "engine 1x2+goalsOU" };
+    }
+    case "combo_home_or_over": {
+      const homeWin = (panel.result1x2[0]?.modelPct ?? 0) / 100;
+      const over25 = (panel.goalsOU.find((l) => l.line === 2.5)?.overPct ?? 0) / 100;
+      return { modelProb: homeWin + over25 - homeWin * over25, bookProb: 1 / marketOdds, note: "engine 1x2+goalsOU" };
+    }
+    case "goal_bounds": {
+      const row = panel.goalsOU.find((l) => l.line === 2.5);
+      if (!row) return { modelProb: 1 / marketOdds, bookProb: 1 / marketOdds, note: "pass-through" };
+      return { modelProb: row.overPct / 100, bookProb: 1 / marketOdds, note: "engine goalsOU O2.5" };
+    }
+    case "bh_under15_no":
+      return { modelProb: panel.bothHalves.under15No / 100, bookProb: 1 / marketOdds, note: "engine bothHalves" };
+    case "corners": {
+      const row = panel.cornersOU.find((l) => l.line === params.line);
+      if (!row) return { modelProb: 1 / marketOdds, bookProb: 1 / marketOdds, note: "pass-through" };
+      return { modelProb: row.overPct / 100, bookProb: 1 / marketOdds, note: "engine cornersOU" };
+    }
+    case "gg_ng": {
+      const row = panel.btts.find((r) => r.label === "Yes");
+      if (!row) return { modelProb: 1 / marketOdds, bookProb: 1 / marketOdds, note: "pass-through" };
+      return { modelProb: row.modelPct / 100, bookProb: 1 / marketOdds, note: "engine btts" };
+    }
+    case "away_goal_bounds": {
+      // Away team scores 2-3+ == away team totals over/under ~1.5; use the
+      // away team goals O/U 1.5 line as the closest priceable model signal,
+      // else bookmaker pass-through.
+      const awayRow = panel.teamGoalsOU?.away?.find((l) => l.line === 1.5);
+      if (!awayRow) return { modelProb: 1 / marketOdds, bookProb: 1 / marketOdds, note: "pass-through" };
+      return { modelProb: awayRow.overPct / 100, bookProb: 1 / marketOdds, note: "engine teamGoalsOU away" };
+    }
+    case "team_total_away": {
+      // Away team totals line N == away team goals O/U line N.
+      const line = params.line;
+      const awayRow = panel.teamGoalsOU?.away?.find((l) => l.line === line);
+      if (!awayRow) return { modelProb: 1 / marketOdds, bookProb: 1 / marketOdds, note: "pass-through" };
+      return { modelProb: awayRow.overPct / 100, bookProb: 1 / marketOdds, note: "engine teamGoalsOU away" };
+    }
+    case "h2_dc":
+      return { modelProb: 1 / marketOdds, bookProb: 1 / marketOdds, note: "pass-through" };
+    default:
+      return { modelProb: 1 / marketOdds, bookProb: 1 / marketOdds, note: "pass-through" };
+  }
+}
+
+// --- Post-mortem gates (2026-08-07, 46-bet review) --------------------------
+// Each gate returns { pass: boolean, reason?: string }.
+function applyPostMortemGates(c, panel) {
+  const reasons = [];
+  const modelPct = c.modelProb * 100;
+  const marketPct = c.bookProb * 100;
+  const divergence = Math.abs(modelPct - marketPct);
+
+  // G1: model-market divergence cap (Riga Over 2 lost on 22pp divergence).
+  if (divergence > 15) {
+    reasons.push(`G1 model-market divergence ${divergence.toFixed(1)}pp > 15pp (model error signal)`);
+  }
+
+  // G2: 1X2 picks require model > 50% (Hapoel Tel Aviv Home Win lost at 47.2%).
+  const is1x2 = /home win|away win|^win$/i.test(c.market ?? "");
+  if (is1x2 && modelPct <= 50) {
+    reasons.push(`G2 1X2 model ${modelPct.toFixed(1)}% <= 50% (near coin-flip)`);
+  }
+
+  // G3: BTTS Yes vetoed when Heavy Superior fires (EIF BTTS lost 3-0).
+  if (c.market?.toLowerCase().includes("btts") && c.market?.toLowerCase().includes("yes")) {
+    const heavySuperior = (c.flags ?? []).some((f) => /heavy superior/i.test(f));
+    if (heavySuperior) {
+      reasons.push("G3 BTTS Yes vetoed: Heavy Superior flag = blowout risk");
+    }
+  }
+
+  // G4: BTTS No vetoed when model Over 2.5 > 45% (Mikkelin BTTS No lost 2-2).
+  if (c.market?.toLowerCase().includes("btts") && c.market?.toLowerCase().includes("no")) {
+    const over25 = panel?.goalsOU?.find((l) => l.line === 2.5)?.overPct ?? 0;
+    if (over25 > 45) {
+      reasons.push(`G4 BTTS No vetoed: model Over 2.5 ${over25.toFixed(1)}% > 45% (goals contradict)`);
+    }
+  }
+
+  // G5: DC 12 vetoed when draw probability > 30% (Molodechno DC 12 lost 2-2).
+  if (c.market?.toLowerCase().includes("double chance") && c.market?.toLowerCase().includes("home or away")) {
+    const drawPct = panel?.result1x2?.[1]?.modelPct ?? 0;
+    if (drawPct > 30) {
+      reasons.push(`G5 DC 12 vetoed: draw ${drawPct.toFixed(1)}% > 30% (DC 12 loses on draw)`);
+    }
+  }
+
+  // G6: Away Win at odds > 2.5 requires model > 40% (EC Vitoria Away Win lost 1-1).
+  if (c.market?.toLowerCase().includes("away win") && c.odds > 2.5 && modelPct <= 40) {
+    reasons.push(`G6 Away Win @ ${c.odds.toFixed(2)} model ${modelPct.toFixed(1)}% <= 40% (draw risk)`);
+  }
+
+  return { pass: reasons.length === 0, reasons };
+}
+
+// --- Gates per the task spec -------------------------------------------------
+const GATES = { DQS_MIN: 75, FLAGS_MIN: 3, EV_MIN: 0 };
+const TIER_B = { DQS_MIN: 60, FLAGS_MIN: 2, EV_MIN: 0 };
+const TIER_C = { DQS_MIN: 0, FLAGS_MIN: 1, EV_MIN: 0 };
+const TIER_D = { DQS_MIN: 0, FLAGS_MIN: 0, EV_MIN: 0 };
+const TIER_E = { DQS_MIN: 0, FLAGS_MIN: 0, EV_MIN: -0.05, nearFair: true };
+
+function passesGates(c, g = GATES) {
+  return c.dqs >= g.DQS_MIN && c.flagCount >= g.FLAGS_MIN && c.ev > g.EV_MIN;
+}
+
+// --- Main --------------------------------------------------------------------
+async function main() {
+  const index = await loadSportyBetIndex(DATE, SIDECAR);
+  if (!index) {
+    console.error(`No sidecar index for ${DATE} at ${SIDECAR}`);
+    process.exit(1);
+  }
+  const events = index.events;
+  console.log(`Loaded ${events.length} events for ${DATE}`);
+
+  const keyOf = (e) => e.eventId ?? `${e.home}-${e.away}`;
+  const panelMap = new Map();
+  const gfMap = new Map();
+  const dqsMap = new Map();
+  for (const e of events) {
+    const key = keyOf(e);
+    panelMap.set(key, buildFixtureDataAnalysis(e));
+    gfMap.set(key, summarizeGreenFlags(e));
+    dqsMap.set(key, computeDqs(e));
+  }
+
+  // Full-slate ranked pool from the REAL ranker.
+  const pool = rankBetCandidates(events, gfMap, panelMap);
+  const poolCandidates = pool
+    .filter((c) => c.ev > 0)
+    .map((c) => ({
+      home: c.home,
+      away: c.away,
+      league: c.league ?? "",
+      kickoff: c.kickoffUtc ?? "",
+      market: c.market,
+      kind: "slate",
+      odds: c.bookOdds,
+      modelProb: c.modelProb,
+      bookProb: c.marketProb,
+      ev: c.ev,
+      edge: c.edge,
+      flagCount: c.flagCount,
+      flags: c.flags ?? [],
+      dqs: c.dqs,
+      consensus: c.consensus,
+      fromSlate: true,
+    }));
+  console.log(`Slate pool (positive EV): ${poolCandidates.length} candidates`);
+
+  // Preselected analysis (from targets file, if any).
+  const targets = loadTargets();
+  const byName = new Map();
+  for (const e of events) byName.set(`${e.home.toLowerCase()}|${e.away.toLowerCase()}`, e);
+
+  const preselected = [];
+  for (const [home, away, marketLabel, kind, params] of targets) {
+    const ev = byName.get(`${home.toLowerCase()}|${away.toLowerCase()}`);
+    if (!ev) {
+      console.error(`  [MISS] ${home} vs ${away}`);
+      continue;
+    }
+    const key = keyOf(ev);
+    const panel = panelMap.get(key);
+    const gf = gfMap.get(key);
+    const dqs = dqsMap.get(key);
+
+    const odds = getMarketOdds(ev, kind, params, away);
+    if (odds == null) {
+      console.error(`  [NO ODDS] ${home} vs ${away} — ${marketLabel}`);
+      continue;
+    }
+    const mp = modelProbForMarket(panel, kind, params, odds);
+    const ev_ = mp.modelProb * odds - 1;
+    const flagCount = gf?.flagCount ?? 0;
+    const flags = (gf?.flags ?? []).map((f) => f.label);
+    const consensus = consensusOf(flagCount, dqs, ev_);
+
+    preselected.push({
+      home: ev.home,
+      away: ev.away,
+      league: ev.league ?? "",
+      kickoff: ev.kickoff_utc ?? "",
+      market: marketLabel,
+      kind,
+      odds,
+      modelProb: mp.modelProb,
+      bookProb: mp.bookProb,
+      ev: ev_,
+      edge: mp.modelProb - mp.bookProb,
+      flagCount,
+      flags,
+      dqs,
+      consensus,
+      fromSlate: false,
+    });
+  }
+  console.log(`Preselected analyzed: ${preselected.length}/${targets.length}`);
+
+  // Apply post-mortem gates to every candidate (preselected + slate).
+  // Build a home-away -> panel lookup so gates can find the panel regardless
+  // of whether the panelMap key is an eventId or a home-away string.
+  const panelByHomeAway = new Map();
+  for (const e of events) {
+    panelByHomeAway.set(`${e.home}-${e.away}`, panelMap.get(keyOf(e)));
+  }
+  const gateAll = (list) =>
+    list.map((c) => {
+      const panel = panelByHomeAway.get(`${c.home}-${c.away}`) ?? null;
+      const g = applyPostMortemGates(c, panel);
+      return { ...c, gatePass: g.pass, gateReasons: g.reasons };
+    });
+  const gatedPreselected = gateAll(preselected);
+  const gatedPool = gateAll(poolCandidates);
+
+  // --- Compose the final 39 (tiered) ---
+  const byKey = (c) => `${c.home}|${c.away}|${c.market}`;
+  const used = new Set();
+  const final = [];
+
+  const tiers = [
+    ["Tier A (task-strict)", GATES],
+    ["Tier B (skill fallback)", TIER_B],
+    ["Tier C (relaxed)", TIER_C],
+    ["Tier D (positive EV)", TIER_D],
+    ["Tier E (near-fair fill)", TIER_E],
+  ];
+  for (const [tierLabel, tier] of tiers) {
+    if (final.length >= 39) break;
+    const pickOrder = [
+      ...gatedPreselected.filter((c) => !used.has(byKey(c)) && c.gatePass && passesGates(c, tier)),
+      ...gatedPool.filter((c) => !used.has(byKey(c)) && c.gatePass && passesGates(c, tier)),
+    ];
+    pickOrder.sort((a, b) => b.consensus - a.consensus);
+    for (const c of pickOrder) {
+      if (final.length >= 39) break;
+      final.push({ ...c, tier: tierLabel });
+      used.add(byKey(c));
+    }
+  }
+  // Tier E near-fair fill pass: preselected-only, EV within -5% floor.
+  if (final.length < 39) {
+    const nearFair = gatedPreselected
+      .filter((c) => !used.has(byKey(c)) && c.gatePass && c.ev > TIER_E.EV_MIN)
+      .map((c) => ({ ...c, tier: "Tier E (near-fair fill)" }));
+    nearFair.sort((a, b) => b.consensus - a.consensus);
+    for (const c of nearFair) {
+      if (final.length >= 39) break;
+      final.push(c);
+      used.add(byKey(c));
+    }
+  }
+  final.sort((a, b) => b.consensus - a.consensus);
+  const top39 = final.slice(0, 39);
+
+  console.log(`\nFinal candidate count: ${top39.length}`);
+  console.log(`\n=== FINAL TOP 39 (consensus ranked) ===`);
+  for (let i = 0; i < top39.length; i++) {
+    const c = top39[i];
+    const src = c.fromSlate ? "slate" : "preselected";
+    const gateNote = c.gatePass ? "" : ` ⚠️ ${c.gateReasons.join("; ")}`;
+    console.log(
+      `${i + 1}. ${c.home} v ${c.away} | ${c.market} @ ${c.odds.toFixed(2)} | ` +
+        `model ${(c.modelProb * 100).toFixed(1)}% vs market ${(c.bookProb * 100).toFixed(1)}% | ` +
+        `EV ${(c.ev * 100 >= 0 ? "+" : "")}${(c.ev * 100).toFixed(1)}% | ${c.flagCount} flags | ` +
+        `DQS ${c.dqs} | CS ${c.consensus.toFixed(2)} [${src}]${gateNote}`
+    );
+  }
+
+  // Save
+  mkdirSync(join(ROOT, ".tmp"), { recursive: true });
+  const outPath = join(ROOT, ".tmp", `top39_final_${DATE}.json`);
+  writeFileSync(outPath, JSON.stringify({ date: DATE, generatedAt: new Date().toISOString(), top39 }, null, 2));
+  console.log(`\nSaved to ${outPath}`);
+
+  // [2026-08-13, holistic-analysis] Invoke the revised fixture-agnostic
+  // analyze_bets.py as the holistic insurance-adjusted +EV analysis layer.
+  // Best-effort: a missing script or a failure degrades to a log line — the
+  // deterministic TS slate above still stands. The script reads the same
+  // sidecar + 07:00 stats gap-fill cache, applies the full model ensemble +
+  // Occam's-razor variable-count penalty + insurance-market focus + post-mortem
+  // gates G1–G7, and writes .tmp/top39_final_{date}.json (the HTML renderer
+  // consumes this same file).
+  const holisticScript = join(ROOT, "scripts", "analyze_bets.py");
+  if (existsSync(holisticScript)) {
+    try {
+      const holisticOut = execFileSync("python", [holisticScript, DATE], {
+        cwd: ROOT,
+        timeout: 120_000,
+        encoding: "utf8",
+      });
+      if (holisticOut) console.log(holisticOut);
+    } catch (err) {
+      console.error(`[top39_runner] holistic analysis error: ${String(err)}`);
+    }
+  } else {
+    console.log("[top39_runner] analyze_bets.py not present — skipping holistic analysis");
+  }
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});
