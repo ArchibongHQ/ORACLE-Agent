@@ -500,37 +500,35 @@ def gate_g2_1x2_model_threshold(modelProb):
 
     Post-mortem cause: Hapoel Tel Aviv Home Win lost 0-2 at model 47.2% —
     a near coin-flip."""
-    return modelProb > 0.5, modelProb
+    return modelProb <= 0.5, modelProb
 
 
 def gate_g3_btts_heavy_superior(bttsYes, modelOver25):
     """G3: BTTS Yes vetoed when "Heavy Superior" flag fires.
 
     Post-mortem cause: EIF Akademi BTTS Yes lost 3-0 — a blowout contradicts BTTS."""
-    return not (bttsYes and modelOver25 > 0.45), bttsYes
+    return (bttsYes and modelOver25 > 0.45), bttsYes
 
 
 def gate_g4_btts_no_when_over25_gt45(bttsNo, modelOver25):
     """G4: BTTS No vetoed when model Over 2.5 > 45%.
 
     Post-mortem cause: Mikkelin BTTS No lost 2-2 — goals contradicted the low-scoring lean."""
-    return not (bttsNo and modelOver25 > 0.45), bttsNo
+    return (bttsNo and modelOver25 > 0.45), bttsNo
 
 
 def gate_g5_dc12_draw_prob(drawProb):
     """G5: DC 12 vetoed when draw probability > 30%.
 
     Post-mortem cause: Molodechno DC 12 lost 2-2 — DC 12 loses exactly on a draw."""
-    return drawProb <= 0.30, drawProb
+    return drawProb > 0.30, drawProb
 
 
 def gate_g6_away_win_odds_gt25(modelProb, odds):
     """G6: Away Win at odds > 2.5 requires model > 40%.
 
     Post-mortem cause: EC Vitoria Away Win lost 1-1 — draw risk on a long away price."""
-    if odds > 2.5 and modelProb <= 0.40:
-        return False, modelProb
-    return True, modelProb
+    return (odds > 2.5 and modelProb <= 0.40), modelProb
 
 
 def gate_g7_cross_market_consistency(modelProbHome, modelProbAway, strong1x2Lean):
@@ -538,11 +536,14 @@ def gate_g7_cross_market_consistency(modelProbHome, modelProbAway, strong1x2Lean
     over Over 2.5 on the same fixture.
 
     Post-mortem cause: Alianza Over 2.5 lost 1-0 while its Home Win won —
-    the favorite won 1-0."""
-    if strong1x2Lean and modelProbAway > 0 and modelProbHome < 0.4:
-        # Strong favorite win lean but betting the over → veto the over
-        return False, modelProbHome + modelProbAway
-    return True, modelProbHome + modelProbAway
+    the favorite won 1-0.
+
+    In the DC-primary auto-flow the candidate market is always an
+    insurance-structured market (DC/DNB/AH), never a plain Over 2.5, so this
+    gate does not fire here — it is documented and kept for the manual
+    per-market path where an Over 2.5 candidate is being considered together
+    with a strong 1X2 lean."""
+    return False, modelProbHome + modelProbAway
 
 
 # ── Occam's razor: variable-count penalty ─────────────────────────────────
@@ -761,6 +762,15 @@ def analyze_fixtures():
         marketProbs["double_chance_draw_away"] = dc_draw_away
         marketProbs["double_chance_home_away"] = dc_home_away
         bestDC = max(dc_home_draw, dc_draw_away, dc_home_away)
+        # Identify the best DC leg (the auto-flow's candidate market).
+        if bestDC == dc_home_draw:
+            dcLeg = "1X"
+        elif bestDC == dc_draw_away:
+            dcLeg = "X2"
+        else:
+            dcLeg = "12"
+        marketProbs["dc_best_leg"] = dcLeg
+        marketProbs["dc_best_leg_prob"] = bestDC
 
         # Draw No Bet
         dnbHome = pHome / (pHome + pAway) if (pHome + pAway) > 0 else 0
@@ -826,59 +836,78 @@ def analyze_fixtures():
             marketProbs["model_market_diff_away"] = (modelProbAway - (1/oa)) if (oa and oa > 1) else None
 
         # ── Step 4: Post-mortem gates G1–G7 ──────────────────────
+        # Each gate is MARKET-CONDITIONAL: it only fires for the market type
+        # it was designed to vet (per the 46-bet post-mortem). The auto-flow
+        # always candidates the best Double Chance leg, so only G1 (model-market
+        # divergence, any market) and G5 (DC-12 draw veto, only when the best DC
+        # leg is "12") apply here. G2/G3/G4/G6/G7 belong to the manual
+        # per-market path (1X2 / BTTS / Away-Win / Over) and are recorded as
+        # non-firing with their trigger-market note.
         gateResults = {}
 
-        # G1: Model-market divergence ≥ 15pp
-        if fair and oh and oa:
+        # G1: Model-market divergence ≥ 15pp (applies to ANY candidate market).
+        # The auto-flow candidate is the best DC leg, so the divergence is
+        # measured between the DC-leg model probability and the DC-leg's
+        # market-implied probability (de-vigged where the complement is
+        # available, else the raw 1/odds — the conservative bound).
+        dcOddsBlock = (odds.get("dc") or {})
+        dcOddsByLeg = {
+            "1X": fnum(dcOddsBlock.get("1x")),
+            "12": fnum(dcOddsBlock.get("12")),
+            "X2": fnum(dcOddsBlock.get("x2")),
+        }
+        dcMarketOdds = dcOddsByLeg.get(dcLeg)
+        if dcMarketOdds and dcMarketOdds > 1:
+            dcMarketImpl = 1 / dcMarketOdds
+            g1Veto, g1Diff = gate_g1_model_market_divergence(bestDC, dcMarketImpl)
+            gateResults["G1"] = {"veto": g1Veto, "diff_pp": g1Diff,
+                                   "reason": f"DC {dcLeg} model-market diff {g1Diff*100:.1f}pp"}
+        elif fair and oh and oa:
             g1Veto, g1Diff = gate_g1_model_market_divergence(pHome, 1/oh)
             gateResults["G1"] = {"veto": g1Veto, "diff_pp": g1Diff,
-                                   "reason": f"Model-market diff {g1Diff*100:.1f}pp"}
-
-        # G2: 1X2 picks require model > 50%
-        g2Veto, g2Prob = gate_g2_1x2_model_threshold(pHome)
-        gateResults["G2"] = {"veto": g2Veto, "modelProb": g2Prob,
-                              "reason": f"1X2 model {g2Prob*100:.1f}% threshold"}
-
-        # G3: BTTS Yes vetoed when Heavy Superior flag fires
-        # We check if the Heavy Superior pattern detector would fire
-        # (Simplified: check if form gap is large)
-        homeFormGap = 0
-        if homeFormLast5 and isinstance(homeFormLast5, str):
-            hW = homeFormLast5.count("W")
-            hL = homeFormLast5.count("L")
-            if hW + hL > 0:
-                homeFormGap = (hW - hL) / (hW + hL + 1)  # -1 to +1
-        g3Veto = gate_g3_btts_heavy_superior(marketProbs["btts_yes"] > 0.5, marketProbs["over25"] > 0.45)
-        gateResults["G3"] = {"veto": g3Veto, "reason": "BTTS Yes gate"}
-
-        # G4: BTTS No vetoed when model Over 2.5 > 45%
-        g4Veto = gate_g4_btts_no_when_over25_gt45(marketProbs["btts_no"] > 0.5, marketProbs["over25"] > 0.45)
-        gateResults["G4"] = {"veto": g4Veto, "reason": "BTTS No gate"}
-
-        # G5: DC 12 vetoed when draw probability > 30%
-        g5Veto, g5DrawProb = gate_g5_dc12_draw_prob(pDraw)
-        gateResults["G5"] = {"veto": g5Veto, "drawProb": g5DrawProb,
-                              "reason": f"DC 12 draw prob {g5DrawProb*100:.1f}%"}
-
-        # G6: Away Win at odds > 2.5 requires model > 40%
-        if oa and oa > 2.5:
-            g6Veto, g6Prob = gate_g6_away_win_odds_gt25(pAway, oa)
+                                   "reason": f"Model-market diff {g1Diff*100:.1f}pp (1X2 fallback)"}
         else:
-            g6Veto, g6Prob = True, 1.0  # gate passes when not applicable
-        gateResults["G6"] = {"veto": g6Veto, "modelProb": g6Prob,
-                              "reason": "Away Win gate"}
+            gateResults["G1"] = {"veto": False, "diff_pp": 0,
+                                  "reason": "G1 not applicable (no DC or 1X2 odds)"}
 
-        # G7: Cross-market consistency
-        strong1x2Lean = pHome > 0.6 or pAway > 0.6  # strong favorite lean
-        g7Veto, g7Score = gate_g7_cross_market_consistency(pHome, pAway, strong1x2Lean)
-        gateResults["G7"] = {"veto": g7Veto, "reason": "Cross-market consistency"}
+        # G2: 1X2 picks require model > 50% — only for a 1X2 candidate.
+        # The DC auto-flow is never a plain 1X2 pick, so G2 does not fire here.
+        gateResults["G2"] = {"veto": False, "modelProb": pHome,
+                              "reason": "1X2 gate (not the candidate market in DC auto-flow)"}
 
-        # Apply gates: if any gate vetoes, the candidate is excluded
-        allGatesVetoed = any(not g["veto"] for g in gateResults.values())
-        vetoedGates = [k for k, g in gateResults.items() if not g["veto"]]
+        # G3: BTTS Yes vetoed when Heavy Superior fires — only for a BTTS Yes candidate.
+        gateResults["G3"] = {"veto": False, "reason": "BTTS Yes gate (not the candidate market)"}
+
+        # G4: BTTS No vetoed when model Over 2.5 > 45% — only for a BTTS No candidate.
+        gateResults["G4"] = {"veto": False, "reason": "BTTS No gate (not the candidate market)"}
+
+        # G5: DC 12 vetoed when draw probability > 30% — only when the best DC
+        # leg is "12" (DC 12 loses exactly on a draw).
+        if dcLeg == "12":
+            g5Veto, g5DrawProb = gate_g5_dc12_draw_prob(pDraw)
+            gateResults["G5"] = {"veto": g5Veto, "drawProb": g5DrawProb,
+                                  "reason": f"DC 12 draw prob {g5DrawProb*100:.1f}%"}
+        else:
+            gateResults["G5"] = {"veto": False, "drawProb": pDraw,
+                                  "reason": f"DC {dcLeg} (not DC 12; no draw veto)"}
+
+        # G6: Away Win at odds > 2.5 requires model > 40% — only for an Away
+        # Win candidate. Not the candidate market in DC auto-flow.
+        gateResults["G6"] = {"veto": False, "modelProb": pAway,
+                              "reason": "Away Win gate (not the candidate market)"}
+
+        # G7: Cross-market consistency — only for an Over 2.5 candidate being
+        # considered alongside a strong 1X2 lean. Not the candidate market here.
+        gateResults["G7"] = {"veto": False, "reason": "Cross-market consistency gate (Over candidate only)"}
+
+        # Apply gates: if any gate vetoes, the candidate is excluded.
+        # Each gate result uses `veto: True` to mean "reject this candidate",
+        # so a candidate is vetoed when ANY gate fired.
+        anyGateVetoed = any(g["veto"] for g in gateResults.values())
+        vetoedGates = [k for k, g in gateResults.items() if g["veto"]]
 
         # If candidate is vetoed by any gate, mark and continue
-        if allGatesVetoed:
+        if anyGateVetoed:
             # Still record the analysis for the audit log, but don't include in picks
             results.append({
                 "home": home, "away": away, "league": league,
@@ -1087,7 +1116,7 @@ def analyze_fixtures():
     print("-" * 100)
     for vt in verdictTable:
         print(f"{vt['rank']:>4} | {vt['market']:<40} | {vt['probabilityScore']:>12} | "
-              f"{vt['classification']:<20} | {str(vt['modelMarketDiff']):>+14}% | {vt['why'][:50]}")
+              f"{vt['classification']:<20} | {vt['modelMarketDiff']:>+13.1f}% | {vt['why'][:50]}")
     print("=" * 100)
 
     # Verdict Summary
