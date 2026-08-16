@@ -652,9 +652,15 @@ def analyze_fixtures():
         league = ev.get("league", "")
 
         # ── Step 1: Acquire and validate data ──────────────────────
-        # Load gap-fill cache
+        # Load gap-fill cache (written by the 07:00 WAT stats gap-fill job,
+        # which uses the Deepseek/Cline chain to acquire the 55-field spec).
+        # If the cache is missing, the sidecar's own stats still stand, but the
+        # gap is surfaced so the analysis is honest about data completeness.
         fixture_id = ev.get("eventId") or f"{home}-{away}"
         cache = load_stats_cache(fixture_id)
+        if cache is None:
+            print(f"[analyze_bets] DATA-GAP {home} v {away}: no 07:00 gap-fill cache "
+                  f"({STATS_CACHE_DIR}/{fixture_id}.json) — using sidecar stats only")
 
         # Merge cache into event stats under gapFill key
         # (The selectFixtures.ts mergeGapFillCache already does this;
