@@ -36,6 +36,15 @@ export function mimeForFile(fileName: string): string {
   }
 }
 
+const TELEGRAM_CAPTION_LIMIT = 1024;
+function truncateCaption(text: string): string {
+  if (text.length <= TELEGRAM_CAPTION_LIMIT) return text;
+  const cut = text.slice(0, TELEGRAM_CAPTION_LIMIT);
+  const lastNewline = cut.lastIndexOf("\n");
+  const end = lastNewline > TELEGRAM_CAPTION_LIMIT * 0.7 ? lastNewline : TELEGRAM_CAPTION_LIMIT;
+  return `${cut.slice(0, end)}\n… (caption truncated)`;
+}
+
 export async function sendTelegramDocument(
   botToken: string,
   chatId: string,
@@ -43,6 +52,7 @@ export async function sendTelegramDocument(
   caption: string
 ): Promise<boolean> {
   if (!botToken || !chatId || !existsSync(filePath)) return false;
+  caption = truncateCaption(caption);
   const fileName = filePath.split(/[\\/]/).pop() ?? "report.bin";
   const fileBuf = readFileSync(filePath);
   const mime = mimeForFile(fileName);

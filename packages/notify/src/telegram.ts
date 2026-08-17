@@ -11,6 +11,19 @@ interface SendResponse {
   text(): Promise<string>;
 }
 
+/** Telegram's sendMessage hard limit is 4096 characters. The oracle-bet-candidates
+ *  summary (Top-39 + Top-5 Bankers) can exceed it — observed 2026-08-16:
+ *  "Bad Request: message is too long". Truncate to the hard limit, cutting at a
+ *  newline boundary when possible so the visible text stays clean. */
+const TELEGRAM_MESSAGE_LIMIT = 4096;
+function truncateMessage(text: string): string {
+  if (text.length <= TELEGRAM_MESSAGE_LIMIT) return text;
+  const cut = text.slice(0, TELEGRAM_MESSAGE_LIMIT);
+  const lastNewline = cut.lastIndexOf("\n");
+  const end = lastNewline > TELEGRAM_MESSAGE_LIMIT * 0.7 ? lastNewline : TELEGRAM_MESSAGE_LIMIT;
+  return `${cut.slice(0, end)}\n… (message truncated)`;
+}
+
 export class TelegramNotifier implements Notifier {
   name = "telegram";
   constructor(
@@ -90,7 +103,7 @@ export class TelegramNotifier implements Notifier {
 
   async notify(summary: BatchSummary): Promise<void> {
     const url = `https://api.telegram.org/bot${this.botToken}/sendMessage`;
-    const text = formatSummaryText(summary);
+    const text = truncateMessage(formatSummaryText(summary));
     const send = (useMarkdown: boolean): Promise<SendResponse> =>
       this.post(
         url,

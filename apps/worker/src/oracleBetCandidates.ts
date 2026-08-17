@@ -30,7 +30,7 @@ import {
   summarizeGreenFlags,
   summarizeTopPicks,
 } from "@oracle/runtime";
-import { env } from "./workerContext.js";
+import { env, PYTHON_BIN as PYTHON } from "./workerContext.js";
 import { watDateString, writeHeartbeat } from "./workerUtils.js";
 
 const execFileAsync = promisify(execFile);
@@ -56,7 +56,7 @@ export async function runHolisticAnalysis(date: string): Promise<string | null> 
     return null;
   }
   try {
-    const { stdout, stderr } = await execFileAsync("python", [script, date], {
+    const { stdout, stderr } = await execFileAsync(PYTHON, [script, date], {
       cwd: ROOT,
       timeout: 120_000,
     });
