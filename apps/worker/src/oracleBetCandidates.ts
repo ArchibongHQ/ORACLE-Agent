@@ -20,7 +20,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { BatchSummary } from "@oracle/notify";
-import { buildNotifiers, notifyAll } from "@oracle/notify";
+import { buildNotifiers, notifyAll, sendTelegramDocument } from "@oracle/notify";
 import {
   buildFixtureDataAnalysis,
   buildTopBankers,
@@ -121,6 +121,41 @@ export async function deliverOracleBetCandidates(): Promise<void> {
   // slate still delivers. The script writes .tmp/top39_final_{date}.json
   // (consumed by the HTML renderer) and prints the Comprehensive Verdict Table.
   const holisticOut = await runHolisticAnalysis(today);
+
+  // [2026-08-18, report-delivery] Render + send the Top-39 dashboard HTML.
+  // The holistic analysis writes .tmp/top39_final_{date}.json; render it to
+  // .tmp/reports/oracle-top39-bets-{date}.html and ship it to Telegram so the
+  // dashboard actually reaches the chat daily (previously the JSON was written
+  // but nothing rendered/sent it). Best-effort: any failure logs and the
+  // summary message still delivers.
+  try {
+    const renderScript = join(ROOT, "packages", "runtime", "scripts", "render_top39_html.py");
+    const top39Html = join(ROOT, ".tmp", "reports", `oracle-top39-bets-${today}.html`);
+    if (existsSync(renderScript) && !existsSync(top39Html)) {
+      const { stdout: renderOut, stderr: renderErr } = await execFileAsync(
+        PYTHON,
+        [renderScript, today],
+        { cwd: ROOT, timeout: 30_000 }
+      );
+      if (renderOut) process.stdout.write(renderOut);
+      if (renderErr) process.stderr.write(renderErr);
+    }
+    if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID && existsSync(top39Html)) {
+      const sent = await sendTelegramDocument(
+        env.TELEGRAM_BOT_TOKEN as string,
+        env.TELEGRAM_CHAT_ID as string,
+        top39Html,
+        `ORACLE Top-39 value picks — ${today} (holistic insurance-adjusted +EV dashboard)`
+      );
+      if (sent) {
+        process.stdout.write(`[oracle-bet-candidates] sent Top-39 HTML dashboard (${today})\n`);
+      } else {
+        process.stderr.write(`[oracle-bet-candidates] WARN Top-39 HTML dashboard send failed (${today})\n`);
+      }
+    }
+  } catch (err) {
+    process.stderr.write(`[oracle-bet-candidates] WARN Top-39 HTML render/send failed: ${String(err)}\n`);
+  }
 
   const summary: BatchSummary = {
     date: today,
