@@ -603,8 +603,10 @@ def rank_market(modelProb, modelAgreement, dataQuality, forecastStability,
     scoreD = stability * 100
 
     # E. Market Disagreement (Weight: 10%)
-    # Positive differential (model > market) is favorable but weighted lower
-    if marketDisagreement > 0:
+    # Positive differential (model > market) is favorable but weighted lower.
+    # marketDisagreement may be None when no fair odds are available (no 1x2
+    # odds block) — treat as neutral (0) rather than crashing the ranking.
+    if marketDisagreement is not None and marketDisagreement > 0:
         scoreE = marketDisagreement * 100  # already a percentage-point differential
     else:
         scoreE = 0
