@@ -99,13 +99,24 @@ The skill prioritizes "insurance-structured" markets — low-variance markets th
 1. **Double Chance (DC)** — covers 2 of 3 outcomes; low variance; always derives from the single λ distribution.
 2. **Draw No Bet (DNB)** — 1X2 with draw refund; slightly higher edge than DC typically; single λ source.
 3. **Asian Handicap (+0.5 / +1.0)** — when low-scoring signal fires, substitutes for Under goals; positive AH on stronger side buffers a one-goal defeat.
-4. **Combo markets** (Home-or-Over 2.5, Away-or-Over 2.5) — "Home or Over" and "Away or Over" provide insurance: you win if home wins OR over 2.5 hits; correlated but less risky than plain Over 2.5 alone.
-5. **Both Halves Under 1.5 — No** — low-scoring fixture signal; structurally excludes high-variance goal markets.
+4. **Over/Under Goals (0.5, 1.5, 2.5, 3.5, 4.5)** — derives from the single λ distribution; Over lines only (Under is hard-excluded); capped so no high-variance plain Over 2.5 alone.
+5. **Team Goals (O/U 0.5, 1.5)** — per side, single-team λ extraction; useful when one side is a strong favorite.
 6. **BTTS Yes/No** — binary outcome; moderate variance; always blended toward market price.
+7. **HT/FT outcomes** (Home/Home, Draw/Home, Draw/Draw, Away/Away, Draw/Away) — only when heavily supported by fixture context (a strong favorite that also leads early).
+8. **Home/Away — Win Either Half** — insurance-structured on teams that win matches (win either half typically follows a win).
+9. **Home/Away — Win or Over 2.5** — combo insurance: win if the team wins OR over 2.5 hits; correlated, less risky than plain Over 2.5.
+10. **Home/Away — To Qualify** — win-or-draw DC-1X proxy for two-legged ties; high-probability insurance.
+11. **(+1.0) Asian Handicap** — the "+1.0 AH" variant explicitly included per owner feedback.
+
+### 1X2 deprioritization (owner directive, 2026-08-18):
+**1X2 (Match Result) is DEPRIORITIZED.** The auto-flow prefers the insurance-structured
+families above (DC/DNB/AH/O-U/BTTS/Team Goals/HT-FT/Either Half/To Qualify) and only
+falls back to a plain 1X2 pick when it is **heavily supported by both fixture data and
+match context** (high DQS ≥ 70, model lean ≥ 50% per G2, and no market-context veto).
 
 ### Excluded families (never proposed as value candidates):
-- All "Under" goals markets (Under 0.5, Under 1.5, Under 2.5, Under 3.5, Under 2, Under 1, Under 0) — hard exclusion; pivot to positive Asian Handicap instead.
-- High-variance exotics ( corners, cards, exact goals, half-time/full-time result derivatives) unless specifically gated.
+- All "Under" goals markets (Under 0.5, Under 1.5, Under 2.5, Under 3.5, Under 2, Under 1, Under 0) — hard exclusion — pivot to positive Asian Handicap instead.
+- High-variance exotics ( corners, cards, exact goals) — outside the goal family.
 - Friendlies outside the goals-family OVER markets only (per v5.1 §1.2).
 
 ## Phase 1 — Data acquisition & gap fill (55-field spec)
