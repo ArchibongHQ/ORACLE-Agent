@@ -1122,6 +1122,7 @@ def analyze_fixtures():
             "home": home, "away": away, "league": league,
             "status": "ANALYZED",
             "pHome": pHome, "pAway": pAway, "pDraw": pDraw,
+            "market": f"DC {dcLeg}",
             "modelProbBest": modelProbBest,
             "marketProbs": marketProbs,
             "evValues": evValues,
@@ -1135,16 +1136,69 @@ def analyze_fixtures():
 
         results.append(result)
 
-    # ── Post-processing: sort and select top candidates ──────────────
-    # Filter out gate-voided; sort by consensus score desc
+    # ── Post-processing: merge with deterministic slate + select top 39 ──
+    # [2026-08-18, owner feedback #3] "Merge the holistic script with the
+    # deterministic as one." The deterministic TS ranker (rankBetCandidates via
+    # top39_runner.mjs) writes .tmp/top39_final_{date}.json FIRST; we ingest its
+    # `top39` array here and merge it with our holistic candidates into a SINGLE
+    # ranked pool (source-tagged), then select the unified Top 39. No more
+    # overwrite-last-writer-wins.
+    from os.path import exists as _os_exists
+    _det_path = OUTPUT_JSON.format(date=datetime.now().strftime("%Y-%m-%d"))
+    deterministic = []
+    try:
+        if _os_exists(_det_path):
+            with open(_det_path, encoding="utf-8") as _f:
+                _det = json.load(_f)
+            deterministic = _det.get("top39") or []
+    except Exception:
+        deterministic = []
+
+    # Filter out gate-voided holistic; sort by consensus score desc
     viable = [r for r in results if r["status"] != "GATE_VETOED"]
-    viable.sort(key=lambda r: -r.get("consensusScore", 0))
+    # Build a dedup key: normalized home|away|market (case-insensitive).
+    def _dedup_key(r):
+        return f"{str(r.get('home','')).lower()}|{str(r.get('away','')).lower()}|{str(r.get('market', r.get('marketName',''))).lower()}"
+    merged = []
+    seen = set()
+    # Holistic candidates first (insurance-structured, expanded markets — the
+    # preferred source per the owner's insurance-first directive).
+    for r in viable:
+        merged.append({**r, "source": "holistic"})
+        seen.add(_dedup_key(r))
+    # Deterministic TS candidates (preselected/slate) fill any slot not already
+    # covered by a holistic candidate on the same fixture+market.
+    for d in deterministic:
+        key = _dedup_key(d)
+        if key in seen:
+            continue
+        seen.add(key)
+        merged.append({
+            **d,
+            "home": d.get("home", "?"),
+            "away": d.get("away", "?"),
+            "league": d.get("league", ""),
+            "status": "ANALYZED",
+            "source": "deterministic",
+            # Deterministic uses `ev`, `consensus`, `modelProb`, `bookProb`;
+            # normalize to the holistic names for the HTML renderer.
+            "consensusScore": d.get("consensus", d.get("ev", 0)),
+            "ev": d.get("ev", 0),
+            "modelProbBest": d.get("modelProb", 0),
+            "dqs": d.get("dqs", 0),
+            "flagCount": d.get("flagCount", 0),
+            "flags": d.get("flags") or [],
+            "classification": "Deterministic",
+            "overallScore": 50 + d.get("dqs", 0) * 0.3,
+        })
+    # Sort by consensus score desc, then overallScore desc as a tiebreaker.
+    merged.sort(key=lambda r: (-r.get("consensusScore", 0), -r.get("overallScore", 0)))
 
     # Tiered selection: A–E (exactly 39, or all viable if <39)
     # Per the skill: tiered selection A-E based on overallScore classification
     # We'll just take the top N by consensus, capped at 39
     TOP_N = 39
-    selected = viable[:TOP_N]
+    selected = merged[:TOP_N]
 
     # ── Step 8: Generate Comprehensive Verdict Table ───────────────
     # Build the table: user-selected market first, then best supported, up to 5 total
