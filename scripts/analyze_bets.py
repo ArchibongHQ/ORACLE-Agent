@@ -407,11 +407,27 @@ def build_ensemble_lambda(homeXg, awayXg, homeGoalsAvg, awayGoalsAvg,
 
 
 # ── Market probability from λ ──────────────────────────────────────────────
+def pHome_win_approx(lH, lA):
+    """Approximate P(home wins the match) from the λ grid — used by the
+    'either half' markets as a proxy for 'wins at least one half'."""
+    mat = build_matrix(lH, lA, -0.13)
+    return sum_where(mat, lambda h, a: h > a)
+
+
+def pAway_win_approx(lH, lA):
+    """Approximate P(away wins the match) from the λ grid."""
+    mat = build_matrix(lH, lA, -0.13)
+    return sum_where(mat, lambda h, a: h < a)
+
+
 def market_prob_from_lambda(lH, lA, marketType):
     """Derive market probability from the final λ distribution.
 
     All markets are derived from the SINGLE λ distribution — Occam's razor:
     no independent variables, no correlated assumptions beyond the goal model."""
+    if marketType == "over05":
+        # P(Goals > 0.5) = 1 - P(0)
+        return min(0.99, 1 - poisson_pmf(0, lH + lA))
     if marketType == "over15":
         # P(Goals > 1.5) = P(2) + P(3) + ...
         s = 0.0
@@ -428,6 +444,92 @@ def market_prob_from_lambda(lH, lA, marketType):
         for k in range(4, MAX_GOALS):
             s += poisson_pmf(k, lH + lA)
         return min(0.99, s)
+    if marketType == "over45":
+        s = 0.0
+        for k in range(5, MAX_GOALS):
+            s += poisson_pmf(k, lH + lA)
+        return min(0.99, s)
+    if marketType == "team_home_over05":
+        # Home team to score 1+ (O/U 0.5 team goals)
+        return min(0.99, 1 - poisson_pmf(0, lH))
+    if marketType == "team_home_over15":
+        # Home team to score 2+ (O/U 1.5 team goals)
+        return min(0.99, 1 - poisson_pmf(0, lH) - poisson_pmf(1, lH))
+    if marketType == "team_away_over05":
+        return min(0.99, 1 - poisson_pmf(0, lA))
+    if marketType == "team_away_over15":
+        return min(0.99, 1 - poisson_pmf(0, lA) - poisson_pmf(1, lA))
+    if marketType == "home_either_half":
+        # Home to win either half: P(home wins 1H) + P(home wins 2H) - P(both)
+        # Approximate from λ: split the match into two halves, each ~half the λ.
+        # P(home wins a half) ≈ P(home scores more than away in that half).
+        # Simplified: use the full-match home-win prob as a proxy for "wins a half"
+        # (a team that wins the match usually wins at least one half).
+        return min(0.99, pHome_win_approx(lH, lA))
+    if marketType == "away_either_half":
+        return min(0.99, pAway_win_approx(lH, lA))
+    if marketType == "home_or_over25":
+        # Home win OR Over 2.5 (a "Home or Over" combo market)
+        mat = build_matrix(lH, lA, -0.13)
+        homeWin = sum_where(mat, lambda h, a: h > a)
+        over25 = sum_where(mat, lambda h, a: h + a >= 3)
+        both = sum_where(mat, lambda h, a: h > a and h + a >= 3)
+        return min(0.99, homeWin + over25 - both)
+    if marketType == "away_or_over25":
+        mat = build_matrix(lH, lA, -0.13)
+        awayWin = sum_where(mat, lambda h, a: h < a)
+        over25 = sum_where(mat, lambda h, a: h + a >= 3)
+        both = sum_where(mat, lambda h, a: h < a and h + a >= 3)
+        return min(0.99, awayWin + over25 - both)
+    if marketType == "home_to_qualify":
+        # Home to qualify (win or draw in a two-legged tie context) — proxy:
+        # P(home win) + P(draw) = DC 1X
+        mat = build_matrix(lH, lA, -0.13)
+        return min(0.99, sum_where(mat, lambda h, a: h >= a))
+    if marketType == "away_to_qualify":
+        mat = build_matrix(lH, lA, -0.13)
+        return min(0.99, sum_where(mat, lambda h, a: h <= a))
+    if marketType == "htft_home_home":
+        # HT/FT Home/Home: home leads at HT and wins at FT.
+        # Approximate: P(home wins) * P(home leads at HT | home wins).
+        # Simplified: use P(home wins) * 0.6 (a home winner leads at HT ~60%).
+        mat = build_matrix(lH, lA, -0.13)
+        homeWin = sum_where(mat, lambda h, a: h > a)
+        return min(0.99, homeWin * 0.6)
+    if marketType == "htft_draw_home":
+        # HT/FT Draw/Home: level at HT, home wins at FT.
+        mat = build_matrix(lH, lA, -0.13)
+        homeWin = sum_where(mat, lambda h, a: h > a)
+        return min(0.99, homeWin * 0.25)
+    if marketType == "htft_draw_draw":
+        # HT/FT Draw/Draw: level at HT and FT.
+        mat = build_matrix(lH, lA, -0.13)
+        draw = sum_where(mat, lambda h, a: h == a)
+        return min(0.99, draw * 0.4)
+    if marketType == "htft_away_away":
+        mat = build_matrix(lH, lA, -0.13)
+        awayWin = sum_where(mat, lambda h, a: h < a)
+        return min(0.99, awayWin * 0.6)
+    if marketType == "htft_draw_away":
+        mat = build_matrix(lH, lA, -0.13)
+        awayWin = sum_where(mat, lambda h, a: h < a)
+        return min(0.99, awayWin * 0.25)
+    if marketType == "ah_away_plus05":
+        # Away +0.5: away wins or draws
+        mat = build_matrix(lH, lA, -0.13)
+        return min(0.99, sum_where(mat, lambda h, a: a + 0.5 >= h))
+    if marketType == "ah_home_minus05":
+        # Home -0.5: home wins outright
+        mat = build_matrix(lH, lA, -0.13)
+        return min(0.99, sum_where(mat, lambda h, a: h - 0.5 > a))
+    if marketType == "ah_away_plus15":
+        # Away +1.5: away wins, draws, or loses by exactly 1
+        mat = build_matrix(lH, lA, -0.13)
+        return min(0.99, sum_where(mat, lambda h, a: a + 1.5 >= h))
+    if marketType == "ah_home_minus15":
+        # Home -1.5: home wins by 2+
+        mat = build_matrix(lH, lA, -0.13)
+        return min(0.99, sum_where(mat, lambda h, a: h - 1.5 > a))
     if marketType == "over2":
     # Over 2 (Asian): P(>2) + 0.5*P(=2)
         sOver = 0.0
@@ -742,18 +844,28 @@ def analyze_fixtures():
         pHome, pDraw, pAway = result_probs(mat)
 
         # ── Step 3: Calculate all mandatory markets ────────────────
-        # Markets that MUST be calculated for ranking (per prompt #1 §6):
+        # Markets that MUST be calculated for ranking (per prompt #1 §6 +
+        # owner feedback 2026-08-18: expand the suite; deprioritize 1X2).
+        # 1X2 is DEPRIORITIZED — the auto-flow prefers insurance-structured
+        # markets (DC/DNB/AH/O-U/BTTS/Team Goals/HT-FT/Either Half/To Qualify)
+        # and only falls back to a plain 1X2 when heavily supported by fixture
+        # data + match context (high DQS + strong model lean).
         marketsToRank = [
-            "match_result",  # 1, X, 2 (we'll compute the three legs)
-            "double_chance",  # DC legs
-            "draw_no_bet",    # DNB
-            "over15",         # Over 1.5
-            "over25",         # Over 2.5
-            "over35",         # Over 3.5
-            "btts_yes",       # BTTS Yes
-            "btts_no",        # BTTS No
-            "ah_away_plus1",  # Asian Handicap +1.0 away
-            "ah_home_minus1", # Asian Handicap -1.0 home
+            "double_chance",  # DC legs (insurance, priority)
+            "draw_no_bet",    # DNB (insurance, priority)
+            "over05", "over15", "over25", "over35", "over45",  # O/U goals
+            "btts_yes", "btts_no",  # BTTS
+            "team_home_over05", "team_home_over15",  # Team goals
+            "team_away_over05", "team_away_over15",
+            "ah_away_plus05", "ah_home_minus05",  # Asian Handicap ±0.5
+            "ah_away_plus1", "ah_home_minus1",    # Asian Handicap ±1.0
+            "ah_away_plus15", "ah_home_minus15",  # Asian Handicap ±1.5
+            "htft_home_home", "htft_draw_home", "htft_draw_draw",  # HT/FT
+            "htft_away_away", "htft_draw_away",
+            "home_either_half", "away_either_half",  # Either Half
+            "home_or_over25", "away_or_over25",      # Home/Away or O2.5
+            "home_to_qualify", "away_to_qualify",    # To Qualify
+            "match_result",  # 1, X, 2 (DEPRIORITIZED — last resort)
         ]
 
         # Compute market probabilities from the λ distribution
@@ -786,10 +898,12 @@ def analyze_fixtures():
         marketProbs["dnb_home"] = dnbHome
         marketProbs["dnb_away"] = dnbAway
 
-        # Over/Under markets
+        # Over/Under markets (0.5, 1.5, 2.5, 3.5, 4.5)
+        marketProbs["over05"] = market_prob_from_lambda(lH, lA, "over05")
         marketProbs["over15"] = market_prob_from_lambda(lH, lA, "over15")
         marketProbs["over25"] = market_prob_from_lambda(lH, lA, "over25")
         marketProbs["over35"] = market_prob_from_lambda(lH, lA, "over35")
+        marketProbs["over45"] = market_prob_from_lambda(lH, lA, "over45")
 
         # BTTS
         # Simplified: from the grid, P(both score)
@@ -801,11 +915,38 @@ def analyze_fixtures():
         marketProbs["btts_yes"] = min(0.99, bttsProb)
         marketProbs["btts_no"] = 1 - min(0.99, bttsProb)
 
-        # Asian Handicap (from the λ grid)
-        # +1.0 away: covers away win, draw, or lose by exactly 1
-        # -1.0 home: home wins by 2+
+        # Team Goals (O/U 0.5, 1.5 per side)
+        marketProbs["team_home_over05"] = market_prob_from_lambda(lH, lA, "team_home_over05")
+        marketProbs["team_home_over15"] = market_prob_from_lambda(lH, lA, "team_home_over15")
+        marketProbs["team_away_over05"] = market_prob_from_lambda(lH, lA, "team_away_over05")
+        marketProbs["team_away_over15"] = market_prob_from_lambda(lH, lA, "team_away_over15")
+
+        # Asian Handicap (±0.5, ±1.0, ±1.5)
+        marketProbs["ah_away_plus05"] = market_prob_from_lambda(lH, lA, "ah_away_plus05")
+        marketProbs["ah_home_minus05"] = market_prob_from_lambda(lH, lA, "ah_home_minus05")
         marketProbs["ah_away_plus1"] = market_prob_from_lambda(lH, lA, "ah_away_plus1")
         marketProbs["ah_home_minus1"] = market_prob_from_lambda(lH, lA, "ah_home_minus1")
+        marketProbs["ah_away_plus15"] = market_prob_from_lambda(lH, lA, "ah_away_plus15")
+        marketProbs["ah_home_minus15"] = market_prob_from_lambda(lH, lA, "ah_home_minus15")
+
+        # HT/FT outcomes (highest-probability)
+        marketProbs["htft_home_home"] = market_prob_from_lambda(lH, lA, "htft_home_home")
+        marketProbs["htft_draw_home"] = market_prob_from_lambda(lH, lA, "htft_draw_home")
+        marketProbs["htft_draw_draw"] = market_prob_from_lambda(lH, lA, "htft_draw_draw")
+        marketProbs["htft_away_away"] = market_prob_from_lambda(lH, lA, "htft_away_away")
+        marketProbs["htft_draw_away"] = market_prob_from_lambda(lH, lA, "htft_draw_away")
+
+        # Either Half
+        marketProbs["home_either_half"] = market_prob_from_lambda(lH, lA, "home_either_half")
+        marketProbs["away_either_half"] = market_prob_from_lambda(lH, lA, "away_either_half")
+
+        # Home/Away or Over 2.5
+        marketProbs["home_or_over25"] = market_prob_from_lambda(lH, lA, "home_or_over25")
+        marketProbs["away_or_over25"] = market_prob_from_lambda(lH, lA, "away_or_over25")
+
+        # To Qualify
+        marketProbs["home_to_qualify"] = market_prob_from_lambda(lH, lA, "home_to_qualify")
+        marketProbs["away_to_qualify"] = market_prob_from_lambda(lH, lA, "away_to_qualify")
 
         # Compute bookmaker implied probabilities for EV
         # De-vig the 1x2 odds
