@@ -247,11 +247,7 @@ tbody tr:hover{{background:var(--surface)}}
 <div class="hl">
   <h2>Top 5 Highlights</h2>
   <ol>
-    <li>{esc(highlights[0])} — consensus leader</li>
-    <li>{esc(highlights[1])}</li>
-    <li>{esc(highlights[2])}</li>
-    <li>{esc(highlights[3])}</li>
-    <li>{esc(highlights[4])}</li>
+    {''.join(f'<li>{esc(h)}</li>' for h in highlights[:5]) or '<li>No qualifying candidates today — data-driven screening found no +EV insurance-structured market above threshold.</li>'}
   </ol>
 </div>
 
