@@ -125,6 +125,48 @@ export type {
   V3MarketOutcomeAssessment,
 } from "./marketsV3/analyzeFixtureMarkets.js";
 export { analyzeFixtureMarketsV3, sideMatches } from "./marketsV3/analyzeFixtureMarkets.js";
+// ── Oracle Bet Market & Deterministic Engine (merged 2026-08-21) ────────────
+// The single holistic deterministic bet-market engine: absorbs analyze_bets.py
+// (retired), goals-prompt-v4 corrections, and the risk-adjusted +EV discovery
+// methodology. See marketsV3/oracleBetMarketEngine.ts header for the full
+// provenance and the encoded owner rules (Under ban, 1X2 deprioritization,
+// NO BET as first-class, >150 scraped-markets depth floor).
+export type {
+  EngineOptions,
+  EnsembleInfo,
+  FixtureAnalysis,
+  GateResult,
+  MatchRegime,
+  OracleBetCandidate,
+  OracleBetMarketSlate,
+  OracleEngineFixture,
+  OracleEngineOdds,
+} from "./marketsV3/oracleBetMarketEngine.js";
+export {
+  analyzeFixture,
+  buildEnsembleLambda,
+  buildMatrix,
+  computeDqs,
+  DEFAULT_MIN_MARKETS,
+  deriveOddsConsistentSplit,
+  detectRegime,
+  devig2,
+  devig3,
+  expectedGoals,
+  gateG1ModelMarketDivergence,
+  gateG2ModelThreshold,
+  gateG3BttsHeavySuperior,
+  gateG4BttsNoWhenOver25High,
+  gateG5Dc12DrawProb,
+  gateG6AwayWinLongPrice,
+  HFA_DEFAULT,
+  meetsMarketDepth,
+  marketProbFromLambda,
+  occamPenaltyFor,
+  poissonPmf,
+  rankMarket,
+  runOracleBetMarketEngine,
+} from "./marketsV3/oracleBetMarketEngine.js";
 export type { V3MarketClass } from "./marketsV3/classes.js";
 export {
   CLASS_L_MAX_ODDS,

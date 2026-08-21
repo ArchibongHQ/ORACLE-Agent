@@ -1,0 +1,173 @@
+/** Runtime adapter for the Oracle Bet Market & Deterministic Engine
+ *  (packages/engine/src/marketsV3/oracleBetMarketEngine.ts — the merged
+ *  holistic engine that absorbed analyze_bets.py, goals-prompt-v4, and the
+ *  risk-adjusted +EV discovery methodology).
+ *
+ *  Maps sidecar SportyBetEvents onto the engine's normalized fixture shape and
+ *  exposes runOracleBetMarketSlate(events, opts) — the ONE entry point the
+ *  daily batch (apps/worker/src/oracleBetCandidates.ts) and the manual runner
+ *  (packages/runtime/scripts/top39_runner.mjs) both call. Replaces the old
+ *  rankBetCandidates + analyze_bets.py two-layer pipeline with a single
+ *  deterministic pass (owner decision 2026-08-21: merge holistic + deterministic
+ *  into one engine, retire the Python script).
+ *
+ *  Owner rules enforced here (see the engine header for the full list):
+ *  - >150 scraped-markets depth floor (ORACLE_MIN_MARKETS env-overridable).
+ *  - Under-goals ban, 1X2 deprioritization, NO BET as first-class outcome. */
+import type { OracleBetMarketSlate, OracleEngineFixture } from "@oracle/engine";
+import { runOracleBetMarketEngine } from "@oracle/engine";
+import type { SportyBetEvent } from "./selectFixtures.js";
+
+const num = (v: unknown): number | undefined =>
+  typeof v === "number" && Number.isFinite(v) ? v : undefined;
+
+/** Map one sidecar event onto the engine's normalized fixture input. */
+export function toOracleEngineFixture(e: SportyBetEvent): OracleEngineFixture {
+  const d = e.detail;
+  const s = d?.stats ?? null;
+  const o = d?.odds ?? null;
+  return {
+    ...(e.eventId ? { eventId: e.eventId } : {}),
+    home: e.home,
+    away: e.away,
+    league: e.league ?? "",
+    kickoffUtc: e.kickoff_utc ?? "",
+    venueSplitUsed: false,
+    nHome: num(s?.standings?.home?.played),
+    nAway: num(s?.standings?.away?.played),
+    odds: o
+      ? {
+          "1x2": o["1x2"]
+            ? {
+                home: num(o["1x2"].home),
+                draw: num(o["1x2"].draw),
+                away: num(o["1x2"].away),
+              }
+            : undefined,
+          dc: o.dc
+            ? { "1x": num(o.dc["1x"]), "12": num(o.dc["12"]), x2: num(o.dc.x2) }
+            : undefined,
+          ou15: o.ou15 ? { over: num(o.ou15.over), under: num(o.ou15.under) } : undefined,
+          ou25: o.ou25 ? { over: num(o.ou25.over), under: num(o.ou25.under) } : undefined,
+          ou35: o.ou35 ? { over: num(o.ou35.over), under: num(o.ou35.under) } : undefined,
+          tt_home_05: o.tt_home_05
+            ? { over: num(o.tt_home_05.over), under: num(o.tt_home_05.under) }
+            : undefined,
+          tt_away_05: o.tt_away_05
+            ? { over: num(o.tt_away_05.over), under: num(o.tt_away_05.under) }
+            : undefined,
+          btts: o.btts ? { yes: num(o.btts.yes), no: num(o.btts.no) } : undefined,
+          dnb: o.dnb ? { home: num(o.dnb.home), away: num(o.dnb.away) } : undefined,
+          ah: o.ah
+            ? { home: num(o.ah.home), away: num(o.ah.away), line: num(o.ah.line) }
+            : undefined,
+          half: o.half?.win_either_half
+            ? {
+                win_either_half: {
+                  home: o.half.win_either_half.home
+                    ? { yes: num(o.half.win_either_half.home.yes) }
+                    : undefined,
+                  away: o.half.win_either_half.away
+                    ? { yes: num(o.half.win_either_half.away.yes) }
+                    : undefined,
+                },
+              }
+            : undefined,
+          allMarkets: o.allMarkets ?? undefined,
+        }
+      : undefined,
+    stats: s
+      ? {
+          form: s.form
+            ? {
+                home: s.form.home ? { last5: s.form.home.last5 } : undefined,
+                away: s.form.away ? { last5: s.form.away.last5 } : undefined,
+              }
+            : undefined,
+          goals: s.goals
+            ? {
+                home: s.goals.home
+                  ? { avg_scored: num(s.goals.home.avg_scored), avg_conceded: num(s.goals.home.avg_conceded) }
+                  : undefined,
+                away: s.goals.away
+                  ? { avg_scored: num(s.goals.away.avg_scored), avg_conceded: num(s.goals.away.avg_conceded) }
+                  : undefined,
+              }
+            : undefined,
+          overunder: s.overunder
+            ? {
+                home: s.overunder.home
+                  ? Object.fromEntries(
+                      Object.entries(s.overunder.home).filter(([, v]) => typeof v === "number")
+                    )
+                  : undefined,
+                away: s.overunder.away
+                  ? Object.fromEntries(
+                      Object.entries(s.overunder.away).filter(([, v]) => typeof v === "number")
+                    )
+                  : undefined,
+              }
+            : undefined,
+          xg: s.xg
+            ? {
+                home: s.xg.home ? { xgf: num(s.xg.home.xgf), xga: num(s.xg.home.xga) } : undefined,
+                away: s.xg.away ? { xgf: num(s.xg.away.xgf), xga: num(s.xg.away.xga) } : undefined,
+              }
+            : undefined,
+          h2h: s.h2h
+            ? {
+                total: num(s.h2h.total),
+                matches: (s.h2h.matches ?? []).map((m) => ({
+                  homeGoals: m.home_goals ?? 0,
+                  awayGoals: m.away_goals ?? 0,
+                })),
+              }
+            : undefined,
+          availability: s.availability
+            ? { home: s.availability.home, away: s.availability.away }
+            : undefined,
+          congestion: s.congestion
+            ? {
+                home: s.congestion.home ? { rest_days: num(s.congestion.home.rest_days) } : undefined,
+                away: s.congestion.away ? { rest_days: num(s.congestion.away.rest_days) } : undefined,
+              }
+            : undefined,
+          squadAverages: s.squadAverages
+            ? { home: s.squadAverages.home, away: s.squadAverages.away }
+            : undefined,
+          standings: s.standings
+            ? {
+                home: s.standings.home
+                  ? { played: num(s.standings.home.played), points: num(s.standings.home.points) }
+                  : undefined,
+                away: s.standings.away
+                  ? { played: num(s.standings.away.played), points: num(s.standings.away.points) }
+                  : undefined,
+              }
+            : undefined,
+        }
+      : undefined,
+  };
+}
+
+export interface SlateRunOptions {
+  date: string;
+  nowUtc?: Date;
+  /** Scraped-markets depth floor — default 151 (">150"), env-overridable. */
+  minMarkets?: number;
+  outputSize?: number;
+}
+
+/** Run the merged engine over today's sidecar events. */
+export function runOracleBetMarketSlate(
+  events: SportyBetEvent[],
+  opts: SlateRunOptions
+): OracleBetMarketSlate {
+  const fixtures = events.map(toOracleEngineFixture);
+  return runOracleBetMarketEngine(fixtures, {
+    date: opts.date,
+    ...(opts.nowUtc ? { nowUtc: opts.nowUtc } : {}),
+    ...(opts.minMarkets != null ? { minMarkets: opts.minMarkets } : {}),
+    ...(opts.outputSize != null ? { outputSize: opts.outputSize } : {}),
+  });
+}

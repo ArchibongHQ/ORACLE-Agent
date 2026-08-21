@@ -47,6 +47,7 @@ import {
   buildFixtureDataAnalysis,
   summarizeGreenFlags,
   rankBetCandidates,
+  runOracleBetMarketSlate,
 } from "../dist/index.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
@@ -496,89 +497,82 @@ async function main() {
   const gatedPreselected = gateAll(preselected);
   const gatedPool = gateAll(poolCandidates);
 
-  // --- Compose the final 39 (tiered) ---
-  const byKey = (c) => `${c.home}|${c.away}|${c.market}`;
-  const used = new Set();
-  const final = [];
+  // [2026-08-21, merged-engine] analyze_bets.py is RETIRED — the holistic
+  // insurance-adjusted +EV layer now runs IN-PROCESS via the Oracle Bet Market
+  // & Deterministic Engine (packages/engine/src/marketsV3/oracleBetMarketEngine.ts),
+  // which absorbed its full methodology (Dixon-Coles ensemble, de-vig, DQS,
+  // gates G1–G7, A–E ranking, Occam penalty, verdict table) plus the
+  // goals-prompt-v4 corrections and the >150 scraped-markets depth floor.
+  const slate = runOracleBetMarketSlate(events, { date: DATE, outputSize: 39 });
 
-  const tiers = [
-    ["Tier A (task-strict)", GATES],
-    ["Tier B (skill fallback)", TIER_B],
-    ["Tier C (relaxed)", TIER_C],
-    ["Tier D (positive EV)", TIER_D],
-    ["Tier E (near-fair fill)", TIER_E],
-  ];
-  for (const [tierLabel, tier] of tiers) {
-    if (final.length >= 39) break;
-    const pickOrder = [
-      ...gatedPreselected.filter((c) => !used.has(byKey(c)) && c.gatePass && passesGates(c, tier)),
-      ...gatedPool.filter((c) => !used.has(byKey(c)) && c.gatePass && passesGates(c, tier)),
-    ];
-    pickOrder.sort((a, b) => b.consensus - a.consensus);
-    for (const c of pickOrder) {
-      if (final.length >= 39) break;
-      final.push({ ...c, tier: tierLabel });
-      used.add(byKey(c));
+  // Merge the engine's ranked pool with this run's preselected targets into a
+  // single consensus-ranked Top 39 (dedup by home|away|market).
+  const merged = new Map();
+  for (const c of slate.candidates) {
+    merged.set(`${c.home.toLowerCase()}|${c.away.toLowerCase()}|${c.market.toLowerCase()}`, c);
+  }
+  for (const c of gatedPreselected) {
+    const k = `${c.home.toLowerCase()}|${c.away.toLowerCase()}|${c.market.toLowerCase()}`;
+    if (!merged.has(k)) {
+      merged.set(k, {
+        ...c,
+        bookOdds: c.odds,
+        classification: "Deterministic (preselected)",
+        tier: c.gatePass ? "B" : "E",
+        overallScore: 50 + (c.dqs ?? 0) * 0.3,
+        occamPenalty: 0,
+        rationale: "preselected target (deterministic panel pricing)",
+        source: "deterministic",
+      });
     }
   }
-  // Tier E near-fair fill pass: preselected-only, EV within -5% floor.
-  if (final.length < 39) {
-    const nearFair = gatedPreselected
-      .filter((c) => !used.has(byKey(c)) && c.gatePass && c.ev > TIER_E.EV_MIN)
-      .map((c) => ({ ...c, tier: "Tier E (near-fair fill)" }));
-    nearFair.sort((a, b) => b.consensus - a.consensus);
-    for (const c of nearFair) {
-      if (final.length >= 39) break;
-      final.push(c);
-      used.add(byKey(c));
-    }
-  }
-  final.sort((a, b) => b.consensus - a.consensus);
-  const top39 = final.slice(0, 39);
+  const pool = [...merged.values()].sort(
+    (a, b) =>
+      (b.consensus ?? 0) - (a.consensus ?? 0) || (b.overallScore ?? 0) - (a.overallScore ?? 0)
+  );
+  const top39 = pool.slice(0, 39);
 
-  console.log(`\nFinal candidate count: ${top39.length}`);
-  console.log(`\n=== FINAL TOP 39 (consensus ranked) ===`);
-  for (let i = 0; i < top39.length; i++) {
-    const c = top39[i];
-    const src = c.fromSlate ? "slate" : "preselected";
-    const gateNote = c.gatePass ? "" : ` ⚠️ ${c.gateReasons.join("; ")}`;
+  console.log(`\n=== MERGED ENGINE TOP ${top39.length} (consensus ranked) ===`);
+  top39.forEach((c, i) => {
+    const odds = c.bookOdds ?? c.odds ?? 0;
+    const evPct = (c.ev ?? 0) * 100;
     console.log(
-      `${i + 1}. ${c.home} v ${c.away} | ${c.market} @ ${c.odds.toFixed(2)} | ` +
-        `model ${(c.modelProb * 100).toFixed(1)}% vs market ${(c.bookProb * 100).toFixed(1)}% | ` +
-        `EV ${(c.ev * 100 >= 0 ? "+" : "")}${(c.ev * 100).toFixed(1)}% | ${c.flagCount} flags | ` +
-        `DQS ${c.dqs} | CS ${c.consensus.toFixed(2)} [${src}]${gateNote}`
+      `${i + 1}. ${c.home} v ${c.away} | ${c.market} @ ${odds.toFixed(2)} | ` +
+        `model ${((c.modelProb ?? 0) * 100).toFixed(1)}% | EV ${evPct >= 0 ? "+" : ""}${evPct.toFixed(1)}% | ` +
+        `DQS ${c.dqs ?? 0} | CS ${(c.consensus ?? 0).toFixed(2)} [${c.source ?? "holistic"}]`
     );
-  }
+  });
 
-  // Save
+  // Renderer-compatible holistic shape (selectedTop39 + verdictTable +
+  // validationChecks) — render_top39_html.py renders this branch directly.
+  const rendererRows = top39.map((c) => ({
+    ...c,
+    odds: c.bookOdds ?? c.odds ?? 0,
+  }));
   mkdirSync(join(ROOT, ".tmp"), { recursive: true });
   const outPath = join(ROOT, ".tmp", `top39_final_${DATE}.json`);
-  writeFileSync(outPath, JSON.stringify({ date: DATE, generatedAt: new Date().toISOString(), top39 }, null, 2));
+  writeFileSync(
+    outPath,
+    JSON.stringify(
+      {
+        date: DATE,
+        generatedAt: new Date().toISOString(),
+        analysisVersion: slate.analysisVersion,
+        fixturesAnalyzed: slate.fixturesAnalyzed,
+        viableCount: slate.viableCount,
+        top39: rendererRows,
+        selectedTop39: rendererRows,
+        verdictTable: slate.verdictTable,
+        verdictSummary: slate.verdictSummary,
+        sanityGates: slate.sanityGates,
+        noBet: slate.noBet,
+        validationChecks: slate.validationChecks,
+      },
+      null,
+      2
+    )
+  );
   console.log(`\nSaved to ${outPath}`);
-
-  // [2026-08-13, holistic-analysis] Invoke the revised fixture-agnostic
-  // analyze_bets.py as the holistic insurance-adjusted +EV analysis layer.
-  // Best-effort: a missing script or a failure degrades to a log line — the
-  // deterministic TS slate above still stands. The script reads the same
-  // sidecar + 07:00 stats gap-fill cache, applies the full model ensemble +
-  // Occam's-razor variable-count penalty + insurance-market focus + post-mortem
-  // gates G1–G7, and writes .tmp/top39_final_{date}.json (the HTML renderer
-  // consumes this same file).
-  const holisticScript = join(ROOT, "scripts", "analyze_bets.py");
-  if (existsSync(holisticScript)) {
-    try {
-      const holisticOut = execFileSync("python", [holisticScript, DATE], {
-        cwd: ROOT,
-        timeout: 120_000,
-        encoding: "utf8",
-      });
-      if (holisticOut) console.log(holisticOut);
-    } catch (err) {
-      console.error(`[top39_runner] holistic analysis error: ${String(err)}`);
-    }
-  } else {
-    console.log("[top39_runner] analyze_bets.py not present — skipping holistic analysis");
-  }
 }
 
 main().catch((e) => {
