@@ -48,6 +48,7 @@
 import {
   detectPatterns,
   buildFixtureAnalysisPanel as engineBuildFixtureAnalysisPanel,
+  type FixtureAnalysis,
   type FixtureAnalysisPanel,
   type H2hMeeting,
   lookupMarket,
@@ -68,7 +69,19 @@ import {
 import { blendRecencyScored, last5Points } from "./sportyBetStats.js";
 import { namesMatch } from "./teamNames.js";
 
-export type GreenFlagBasis = "venue" | "overall";
+export type GreenFlagBasis = "venue" | "overall" | "engine";
+
+/** [2026-08-21, merged-engine] Additive display chip derived from the Oracle
+ *  Bet Market & Deterministic Engine's per-fixture analysis (regime detector,
+ *  DQS, GEM candidates). Distinct from GreenFlagChip (pattern-detector kinds):
+ *  these never feed detectPatterns or ranking — they make the engine's own
+ *  read visible next to the scraped-data patterns. */
+export interface EngineSignalChip {
+  label: string;
+  /** Numeric rationale, e.g. "de-vigged draw 34% ≥ 32% threshold". */
+  detail: string;
+  meaning: string;
+}
 
 export interface GreenFlagChip {
   /** Pattern kind from the engine detector — the full v6.2 catalog. */
@@ -110,6 +123,13 @@ export interface GreenFlagSummary {
    *  same order/length as trapFlags — display-only, static per TrapKind. */
   trapMeanings: string[];
   recommended: string | null;
+  /** [2026-08-21, merged-engine] Engine-derived regime/quality signals for this
+   *  fixture (empty when no engine analysis was supplied). Display-only. */
+  engineSignals: EngineSignalChip[];
+  /** Engine DQS (0-100) for this fixture; null when no engine analysis. */
+  dqs: number | null;
+  /** Engine regime tag ("low-scoring", "draw-heavy", …); null when absent. */
+  regime: string | null;
   /** Whether `recommended` was cross-checked against this fixture's actual
    *  scraped market list (event.detail.odds.allMarkets — every SportyBet
    *  market including exotic/specials/combo, not just the typed odds
@@ -186,6 +206,15 @@ const TRAP_MEANING: Record<TrapKind, string> = {
 
 const fin = (v: number | null | undefined): v is number =>
   typeof v === "number" && Number.isFinite(v);
+
+// NOTE (2026-08-21): empirical-Bayes shrinkage of venue-split goal rates
+// (research brief docs/research/2026-08-21-single-html-report-and-green-flags.md
+// §1) was implemented and then REVERTED: it alters the detector's numeric
+// inputs, which flips real pattern outcomes (e.g. Heavy Superior stops firing)
+// — violating the owner's standing "do not alter the detection logic" rule
+// (2026-07-19). Deferred until the owner explicitly approves an input-math
+// change; the engine-integration layer below delivers the report upgrade
+// without touching detector inputs.
 
 /** Maps the sidecar's raw H2H match-by-match detail into the engine's
  *  current-fixture-relative H2hMeeting[] (G7 + T3) — does the team-name
@@ -286,22 +315,25 @@ export function buildReportPatternInput(
     stats.form?.away?.last5
   );
 
+  const nH = venueOk ? sc?.home?.matches : stats.standings?.home?.played;
+  const nA = venueOk ? sc?.away?.matches : stats.standings?.away?.played;
+
   const input: PatternInput = venueOk
     ? {
         homeScoredHome: (blendedScoredH ?? sc?.home?.scored_avg) as number,
         homeConcededHome: sc?.home?.conceded_avg as number,
         awayScoredAway: (blendedScoredA ?? sc?.away?.scored_avg) as number,
         awayConcededAway: sc?.away?.conceded_avg as number,
-        nHome: fin(sc?.home?.matches) ? sc?.home?.matches : undefined,
-        nAway: fin(sc?.away?.matches) ? sc?.away?.matches : undefined,
+        nHome: fin(nH) ? nH : undefined,
+        nAway: fin(nA) ? nA : undefined,
       }
     : {
         homeScoredHome: (blendedScoredH ?? stats.goals?.home?.avg_scored) as number,
         homeConcededHome: stats.goals?.home?.avg_conceded as number,
         awayScoredAway: (blendedScoredA ?? stats.goals?.away?.avg_scored) as number,
         awayConcededAway: stats.goals?.away?.avg_conceded as number,
-        nHome: fin(stats.standings?.home?.played) ? stats.standings?.home?.played : undefined,
-        nAway: fin(stats.standings?.away?.played) ? stats.standings?.away?.played : undefined,
+        nHome: fin(nH) ? nH : undefined,
+        nAway: fin(nA) ? nA : undefined,
       };
   // leagueAvgGoals: static baseline table only — NOT lake-override-aware
   // (see header comment). Absent when the league isn't in the static table.
@@ -525,9 +557,88 @@ function sentence(report: PatternReport, basis: GreenFlagBasis): string | null {
   return `${names}${rec} (strength ${(report.strength * 100).toFixed(0)}%).`;
 }
 
+/** [2026-08-21, merged-engine] Derive additive display signals from the merged
+ *  engine's FixtureAnalysis (regime detector, DQS, GEM candidates). Purely a
+ *  report-layer read of engine output — never fed back into detectPatterns or
+ *  ranking. Empty when no analysis or nothing fires. */
+export function deriveEngineSignals(
+  analysis: FixtureAnalysis | null | undefined
+): EngineSignalChip[] {
+  if (!analysis) return [];
+  const chips: EngineSignalChip[] = [];
+  const r = analysis.regime;
+  if (r.drawHeavy) {
+    chips.push({
+      label: "Draw-Heavy",
+      detail: `de-vigged draw ${r.signals.find((s) => s.startsWith("de-vigged")) ?? `${(analysis.pDraw * 100).toFixed(0)}% draw`}`,
+      meaning:
+        "The market prices a draw at 32%+ after removing the bookmaker margin. Draw-heavy fixtures break Asian Handicap and 1X2 leans; Double Chance and insurance markets are preferred.",
+    });
+  }
+  if (r.lowScoring) {
+    chips.push({
+      label: "Low-Scoring Regime",
+      detail:
+        r.signals.filter((s) => !s.startsWith("de-vigged")).join("; ") || "engine regime detector",
+      meaning:
+        "Two or more independent signals point to few goals (λ below league baseline, low over hit-rates, H2H unders). The engine bans Under recommendations and routes to positive AH / DC / BTTS-No instead.",
+    });
+  }
+  if (r.highScoring) {
+    chips.push({
+      label: "High-Scoring Regime",
+      detail:
+        r.signals.filter((s) => !s.startsWith("de-vigged")).join("; ") || "engine regime detector",
+      meaning:
+        "Two or more independent signals point to many goals (λ above league baseline, high over hit-rates, H2H overs). Over lines and team totals gain value.",
+    });
+  }
+  const gems = analysis.candidates.filter((c) => c.gem);
+  if (gems.length > 0) {
+    chips.push({
+      label: `GEM (${gems[0].market})`,
+      detail: `non-obvious market, EV ${gems[0].ev >= 0 ? "+" : ""}${(gems[0].ev * 100).toFixed(1)}%, DQS ${gems[0].dqs}`,
+      meaning:
+        "The engine flagged a less-obvious mispriced market ('gem') on this fixture: positive EV outside the obvious DC/DNB families, supported by regime agreement and adequate data quality.",
+    });
+  }
+  if (analysis.dqs < 50) {
+    chips.push({
+      label: "Thin Data",
+      detail: `DQS ${analysis.dqs}/100`,
+      meaning:
+        "Data quality is below 50/100 — key inputs (form, goals, xG, H2H) are missing. Treat every pattern and price on this fixture with reduced confidence.",
+    });
+  }
+  return chips;
+}
+
+/** Regime tag matching the engine candidate's own tag vocabulary. */
+export function engineRegimeTag(analysis: FixtureAnalysis | null | undefined): string | null {
+  if (!analysis) return null;
+  const r = analysis.regime;
+  return r.lowScoring
+    ? "low-scoring"
+    : r.highScoring
+      ? "high-scoring"
+      : r.drawHeavy
+        ? "draw-heavy"
+        : r.homeDominant
+          ? "home-dominant"
+          : r.awayDominant
+            ? "away-dominant"
+            : "balanced";
+}
+
 /** Run the shared detector over one sidecar fixture and summarize. Never
- *  throws; a fixture with no usable stats gets an empty summary. */
-export function summarizeGreenFlags(event: SportyBetEvent): GreenFlagSummary {
+ *  throws; a fixture with no usable stats gets an empty summary.
+ *  [2026-08-21, merged-engine] Optional second arg: the merged engine's
+ *  FixtureAnalysis for this fixture — adds engineSignals/dqs/regime to the
+ *  summary without touching the pattern-detector logic. */
+export function summarizeGreenFlags(
+  event: SportyBetEvent,
+  engine?: FixtureAnalysis | null
+): GreenFlagSummary {
   const empty: GreenFlagSummary = {
     flags: [],
     flagCount: 0,
@@ -539,6 +650,9 @@ export function summarizeGreenFlags(event: SportyBetEvent): GreenFlagSummary {
     trapFlags: [],
     trapMeanings: [],
     recommended: null,
+    engineSignals: deriveEngineSignals(engine),
+    dqs: engine?.dqs ?? null,
+    regime: engineRegimeTag(engine),
     marketEvidence: null,
   };
   try {
@@ -571,6 +685,9 @@ export function summarizeGreenFlags(event: SportyBetEvent): GreenFlagSummary {
         report.recommendedFamily && report.recommendedSide
           ? `${report.recommendedFamily} ${report.recommendedSide}`
           : null,
+      engineSignals: deriveEngineSignals(engine),
+      dqs: engine?.dqs ?? null,
+      regime: engineRegimeTag(engine),
       marketEvidence,
     };
   } catch {
