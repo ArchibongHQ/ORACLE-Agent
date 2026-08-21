@@ -5,7 +5,9 @@ triggers: /oracle-bet-candidates
 ---
 ## One-command daily run (reusable scripts)
 
-The bet-candidate report is generated and delivered as part of the existing daily fixture report — no separate command is needed. It runs automatically at 09:35 WAT via `apps/worker/src/oracleBetCandidates.ts` → `rankBetCandidates()`.
+The bet-candidate report is generated and delivered as part of the existing daily fixture report — no separate command is needed. It runs automatically at 09:35 WAT via `apps/worker/src/oracleBetCandidates.ts` → `runOracleBetMarketSlate()`.
+
+**[2026-08-21, MERGED ENGINE]** The holistic layer (`scripts/analyze_bets.py`, RETIRED → `archive/analyze_bets.py.retired-2026-08-21`) and the deterministic ranker were merged into ONE engine: **`packages/engine/src/marketsV3/oracleBetMarketEngine.ts` — the "Oracle Bet Market & Deterministic Engine"**. One deterministic pass now produces everything: Dixon-Coles ensemble λ (with mandatory HFA 1.10 unless venue-split), de-vig, DQS, post-mortem gates G1–G7, A–E ranking + classification, Occam's-razor penalty, match-regime detection, insurance-market selection with the Under-goals ban, GEM/mispricing detection, cap-rate + direction-skew slate sanity gates, verdict table, and NO BET as a first-class outcome. Owner rules encoded: >150 scraped-markets depth floor, Under goals never recommended, 1X2 deprioritized to last resort.
 
 ### To generate the report files manually for a date:
 
@@ -25,7 +27,8 @@ cd ../..; python packages/runtime/scripts/render_top39_html.py 2026-08-07
 
 | Script | Role |
 |---|---|
-| `packages/runtime/scripts/top39_runner.mjs` | Date-parameterized consensus runner. Loads sidecar + optional targets, runs `buildFixtureDataAnalysis` / `summarizeGreenFlags` / `rankBetCandidates` / `computeDqs`, applies post-mortem gates G1–G7, tiered-selects exactly 39, writes `.tmp/top39_final_{date}.json`. |
+| `packages/engine/src/marketsV3/oracleBetMarketEngine.ts` | **THE merged engine** (single source of truth). Pure deterministic functions: `buildEnsembleLambda`, `marketProbFromLambda`, `computeDqs`, gates G1–G6, `rankMarket`, `detectRegime`, `analyzeFixture`, `runOracleBetMarketEngine`. Enforces the Under ban, 1X2 deprioritization, implausible-edge cap (>12pp), min-edge bar (5pp), and the >150 scraped-markets depth floor (`DEFAULT_MIN_MARKETS`, env-overridable via `ORACLE_MIN_MARKETS`). |
+| `packages/runtime/scripts/top39_runner.mjs` | Date-parameterized consensus runner. Loads sidecar + optional targets, runs the merged engine in-process (`runOracleBetMarketSlate`), merges preselected targets into the engine pool by consensus, writes `.tmp/top39_final_{date}.json` in the renderer-compatible holistic shape (`selectedTop39` + `verdictTable` + `validationChecks`). |
 | `packages/runtime/scripts/render_top39_html.py` | Renders the styled dashboard from the runner's JSON to `.tmp/reports/oracle-top39-bets-{date}.html`. |
 | `.tmp/top39_targets.json` | Optional preselected (fixture, market) list: `[["Home","Away","Market Label","kind",{"line":2.5}], ...]`. Kinds: `ou`, `ah`, `dc`, `dnb`, `weh`, `combo_away_or_over`, `combo_home_or_over`, `goal_bounds`, `bh_under15_no`, `h2_dc`. |
 

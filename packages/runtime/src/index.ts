@@ -77,6 +77,9 @@ export {
 } from "./fixtureWorkbook.js";
 export type { BetCandidate } from "./betCandidates.js";
 export { rankBetCandidates, summarizeTopPicks } from "./betCandidates.js";
+// ── Oracle Bet Market & Deterministic Engine adapter (merged 2026-08-21) ────
+export type { SlateRunOptions } from "./oracleBetMarketSlate.js";
+export { runOracleBetMarketSlate, toOracleEngineFixture } from "./oracleBetMarketSlate.js";
 export { CLINE_MODEL_CHAIN, isClineAvailable, runClineAgent } from "./clineAgent.js";
 export type { DnbInput, DnbVerdict } from "./dnbDetector.js";
 export { evaluateDnb } from "./dnbDetector.js";

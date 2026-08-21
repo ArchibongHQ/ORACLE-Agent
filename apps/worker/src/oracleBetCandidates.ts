@@ -15,20 +15,19 @@
  *  the existing notify pipeline. It does NOT invoke Claude/Cline — the
  *  ranking math is deterministic (the skill's consensus methodology). */
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import type { OracleBetCandidate, OracleBetMarketSlate } from "@oracle/engine";
 import type { BatchSummary } from "@oracle/notify";
 import { buildNotifiers, notifyAll, sendTelegramDocument } from "@oracle/notify";
+import type { BetCandidate } from "@oracle/runtime";
 import {
-  buildFixtureDataAnalysis,
   buildTopBankers,
   formatTopBankers,
   loadSportyBetIndex,
-  rankBetCandidates,
-  summarizeGreenFlags,
-  summarizeTopPicks,
+  runOracleBetMarketSlate,
 } from "@oracle/runtime";
 import { env, PYTHON_BIN as PYTHON } from "./workerContext.js";
 import { watDateString, writeHeartbeat } from "./workerUtils.js";
@@ -40,40 +39,45 @@ const ROOT = join(__dir, "../../..");
 /** Output A size — the Top 39 value picks. */
 export const OUTPUT_A_MAX = 39;
 
-/** [2026-08-13, holistic-analysis] Invoke the revised fixture-agnostic
- *  analyze_bets.py (the holistic insurance-adjusted +EV analysis layer) as a
- *  post-processing step on top of the deterministic rankBetCandidates path.
- *  The script reads the same sidecar + 07:00 stats gap-fill cache, applies the
- *  full model ensemble + Occam's-razor variable-count penalty + insurance-market
- *  focus + post-mortem gates G1–G7, and writes .tmp/top39_final_{date}.json.
- *  Best-effort: a missing script or a failure degrades to a log line — the
- *  deterministic TS slate still stands. Returns the script's stdout on success,
- *  null on failure. */
-export async function runHolisticAnalysis(date: string): Promise<string | null> {
-  const script = join(ROOT, "scripts", "analyze_bets.py");
-  if (!existsSync(script)) {
-    process.stdout.write("[oracle-bet-candidates] analyze_bets.py not present — skipping holistic analysis\n");
-    return null;
-  }
-  try {
-    const { stdout, stderr } = await execFileAsync(PYTHON, [script, date], {
-      cwd: ROOT,
-      timeout: 120_000,
-    });
-    if (stdout) process.stdout.write(stdout);
-    if (stderr) process.stderr.write(stderr);
-    return stdout || null;
-  } catch (err) {
-    process.stderr.write(`[oracle-bet-candidates] holistic analysis error: ${String(err)}\n`);
-    return null;
-  }
+/** [2026-08-21, merged-engine] The holistic layer is no longer a separate
+ *  Python post-processing step. analyze_bets.py is RETIRED — its full
+ *  methodology (Dixon-Coles ensemble, de-vig, DQS, gates G1–G7, A–E ranking,
+ *  Occam penalty, verdict table) was ported into the Oracle Bet Market &
+ *  Deterministic Engine (packages/engine/src/marketsV3/oracleBetMarketEngine.ts)
+ *  and now runs IN-PROCESS via runOracleBetMarketSlate, together with the
+ *  deterministic ranker it used to sit on top of. One engine, one pass, one
+ *  JSON. */
+
+/** Adapt an engine candidate onto the runtime BetCandidate shape so the
+ *  existing Top-5-Bankers selector and formatters keep working unchanged. */
+function toBetCandidate(c: OracleBetCandidate): BetCandidate {
+  return {
+    home: c.home,
+    away: c.away,
+    league: c.league,
+    kickoffUtc: c.kickoffUtc,
+    market: c.market,
+    bookOdds: c.bookOdds,
+    modelProb: c.modelProb,
+    marketProb: c.bookProb,
+    ev: c.ev,
+    edge: c.edge,
+    flagCount: c.flagCount,
+    flags: c.flags,
+    dqs: c.dqs,
+    consensus: c.consensus,
+    reason: c.rationale,
+  };
 }
 
 /** Build the oracle-bet-candidates slate (Output A + Output B) from today's
- *  SportyBet sidecar. Returns null when there are no fixtures to rank. */
+ *  SportyBet sidecar via the MERGED Oracle Bet Market & Deterministic Engine
+ *  (one deterministic pass — see the module header). Returns null when there
+ *  are no fixtures to rank. */
 export async function buildOracleBetCandidates(): Promise<{
-  outputA: ReturnType<typeof rankBetCandidates>;
+  outputA: OracleBetCandidate[];
   outputB: ReturnType<typeof buildTopBankers>;
+  slate: OracleBetMarketSlate;
   topPicksSummary: string;
   topBankersSummary: string;
   fixtureCount: number;
@@ -85,24 +89,93 @@ export async function buildOracleBetCandidates(): Promise<{
     return null;
   }
 
-  const gfMap = new Map(
-    index.events.map((e) => [e.eventId ?? `${e.home}-${e.away}`, summarizeGreenFlags(e)])
-  );
-  const panelMap = new Map(
-    index.events.map((e) => [e.eventId ?? `${e.home}-${e.away}`, buildFixtureDataAnalysis(e)])
-  );
+  // >150 scraped-markets depth floor (owner rule), env-overridable.
+  const minMarketsEnv = Number.parseInt(process.env.ORACLE_MIN_MARKETS ?? "", 10);
+  const slate = runOracleBetMarketSlate(index.events, {
+    date: today,
+    ...(Number.isFinite(minMarketsEnv) ? { minMarkets: minMarketsEnv } : {}),
+    outputSize: OUTPUT_A_MAX,
+  });
 
-  const candidates = rankBetCandidates(index.events, gfMap, panelMap);
-  const outputA = candidates.slice(0, OUTPUT_A_MAX);
-  const outputB = buildTopBankers(candidates);
+  const outputA = slate.selectedTop39;
+  const outputB = buildTopBankers(outputA.map(toBetCandidate));
+
+  const topPicksSummary = [
+    `Verdict: ${slate.verdictSummary.bestSupported} (confidence ${slate.verdictSummary.confidence})`,
+    `Biggest risk: ${slate.verdictSummary.biggestRisk}`,
+    slate.sanityGates.note !== "clean" ? `Sanity gates: ${slate.sanityGates.note}` : "",
+    slate.noBet ? "NO BET — no qualifying +EV candidates today." : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   return {
     outputA,
     outputB,
-    topPicksSummary: summarizeTopPicks(candidates),
+    slate,
+    topPicksSummary,
     topBankersSummary: formatTopBankers(outputB),
     fixtureCount: index.events.length,
   };
+}
+
+/** Path of today's machine-readable Top-39 candidate JSON. */
+function top39JsonPath(today: string): string {
+  return join(ROOT, ".tmp", `top39_final_${today}.json`);
+}
+
+/** Count of selected candidates in a top39_final JSON file, or -1 when the
+ *  file is missing/unreadable/not the expected shape. */
+function countTop39Selected(path: string): number {
+  try {
+    const data = JSON.parse(readFileSync(path, "utf8")) as {
+      selected?: unknown[];
+      selectedTop39?: unknown[];
+      candidates?: unknown[];
+    };
+    const n = Array.isArray(data.selected)
+      ? data.selected.length
+      : Array.isArray(data.selectedTop39)
+        ? data.selectedTop39.length
+        : Array.isArray(data.candidates)
+          ? data.candidates.length
+          : -1;
+    return n;
+  } catch {
+    return -1;
+  }
+}
+
+/** [bugfix 2026-08-21] Empty-slate clobber guard. A later re-run of the batch
+ *  (back-online trigger before the heartbeat fix, manual re-run, etc.) can
+ *  legitimately produce 0 viable candidates — every fixture has kicked off by
+ *  then, or the sidecar went stale. Overwriting the morning's good
+ *  top39_final_{date}.json with that empty result destroyed the day's real
+ *  slate AND made the re-sent dashboard empty (confirmed live 2026-08-21:
+ *  the 12:29 run wrote "0 selected of 0 viable" over the 11:51 run's 39).
+ *  Rule: if a previous run today already produced selections and this run
+ *  produced none, keep the previous file. Returns true when the new output
+ *  was kept, false when the previous good slate was preserved. */
+export function preserveGoodSlate(jsonPath: string): boolean {
+  let backupPath: string | null = null;
+  try {
+    const prev = readFileSync(jsonPath, "utf8");
+    backupPath = `${jsonPath}.prev`;
+    writeFileSync(backupPath, prev, "utf8");
+  } catch {
+    /* no previous slate — nothing to protect */
+  }
+  return backupPath === null || countTop39Selected(jsonPath) > 0 || (() => {
+    if (backupPath && countTop39Selected(backupPath) > 0) {
+      renameSync(backupPath, jsonPath);
+      process.stdout.write(
+        `[oracle-bet-candidates] preserved previous good slate (${countTop39Selected(jsonPath)} selected) — new run produced none
+`
+      );
+      return false;
+    }
+    return true;
+  })();
 }
 
 /** Deliver the oracle-bet-candidates slate via the notify pipeline (Telegram
@@ -115,12 +188,24 @@ export async function deliverOracleBetCandidates(): Promise<void> {
 
   const today = watDateString();
 
-  // [2026-08-13, holistic-analysis] Run the revised fixture-agnostic
-  // analyze_bets.py as the holistic insurance-adjusted +EV analysis layer.
-  // Best-effort: a failure degrades to a log line and the deterministic TS
-  // slate still delivers. The script writes .tmp/top39_final_{date}.json
-  // (consumed by the HTML renderer) and prints the Comprehensive Verdict Table.
-  const holisticOut = await runHolisticAnalysis(today);
+  // [2026-08-21, merged-engine] Write the engine's slate JSON directly —
+  // analyze_bets.py is retired and this replaces its file write. The shape
+  // (selectedTop39 + verdictTable + validationChecks) is exactly what
+  // render_top39_html.py's holistic branch already renders.
+  try {
+    const jsonPath = top39JsonPath(today);
+    mkdirSync(dirname(jsonPath), { recursive: true });
+    writeFileSync(jsonPath, JSON.stringify(slate.slate, null, 2), "utf8");
+    process.stdout.write(
+      `[oracle-bet-candidates] wrote ${jsonPath} (${slate.outputA.length} selected of ${slate.slate.viableCount} viable)\n`
+    );
+  } catch (err) {
+    process.stderr.write(`[oracle-bet-candidates] WARN could not write slate JSON: ${String(err)}\n`);
+  }
+
+  // [bugfix 2026-08-21] Protect the morning's good slate from being clobbered
+  // by a later empty re-run (see preserveGoodSlate above).
+  preserveGoodSlate(top39JsonPath(today));
 
   // [2026-08-18, report-delivery] Render + send the Top-39 dashboard HTML.
   // The holistic analysis writes .tmp/top39_final_{date}.json; render it to
@@ -131,7 +216,20 @@ export async function deliverOracleBetCandidates(): Promise<void> {
   try {
     const renderScript = join(ROOT, "packages", "runtime", "scripts", "render_top39_html.py");
     const top39Html = join(ROOT, ".tmp", "reports", `oracle-top39-bets-${today}.html`);
-    if (existsSync(renderScript) && !existsSync(top39Html)) {
+    // [bugfix 2026-08-21] Re-render whenever the candidate JSON is NEWER than
+    // the rendered HTML — the old `!existsSync(top39Html)` guard meant a
+    // re-run with fresh analysis data silently re-sent the STALE earlier
+    // dashboard instead of the updated one.
+    const jsonPath = top39JsonPath(today);
+    let needsRender = true;
+    try {
+      const htmlMtime = statSync(top39Html).mtimeMs;
+      const jsonMtime = statSync(jsonPath).mtimeMs;
+      needsRender = jsonMtime >= htmlMtime;
+    } catch {
+      needsRender = true; // either file missing — render
+    }
+    if (existsSync(renderScript) && needsRender) {
       const { stdout: renderOut, stderr: renderErr } = await execFileAsync(
         PYTHON,
         [renderScript, today],
@@ -182,6 +280,20 @@ export async function deliverOracleBetCandidates(): Promise<void> {
     await notifyAll(notifiers, summary);
   }
 
+  // [bugfix 2026-08-21] Write "lastBatch" — the key isDailyBatchFreshForToday()
+  // (unifiedBatch.ts) actually reads. This module previously wrote only
+  // "lastOracleBetCandidates", so freshness NEVER stuck and the hourly
+  // back-online trigger re-ran the whole batch repeatedly (confirmed live
+  // 2026-08-21: 4 runs — 08:35 cron + 09:00/11:23/12:09 back-online), each
+  // re-invoking the analysis and later runs clobbering the good top39 JSON
+  // with an empty slate. "lastOracleBetCandidates" is kept as an alias for
+  // telemetry/back-compat with anything reading the old key.
+  writeHeartbeat("lastBatch", {
+    trigger: "unified-batch",
+    fixtures: slate.fixtureCount,
+    records: slate.outputA.length,
+    halted: false,
+  });
   writeHeartbeat("lastOracleBetCandidates", {
     date: today,
     fixtures: slate.fixtureCount,
