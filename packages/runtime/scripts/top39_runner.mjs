@@ -526,11 +526,11 @@ async function main() {
       });
     }
   }
-  const pool = [...merged.values()].sort(
+  const mergedPool = [...merged.values()].sort(
     (a, b) =>
       (b.consensus ?? 0) - (a.consensus ?? 0) || (b.overallScore ?? 0) - (a.overallScore ?? 0)
   );
-  const top39 = pool.slice(0, 39);
+  const top39 = mergedPool.slice(0, 39);
 
   console.log(`\n=== MERGED ENGINE TOP ${top39.length} (consensus ranked) ===`);
   top39.forEach((c, i) => {
