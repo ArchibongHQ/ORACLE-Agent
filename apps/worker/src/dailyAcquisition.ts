@@ -353,51 +353,33 @@ export async function sendDailyFixtureReport(): Promise<void> {
       if (!marketsEmptyFlagged) {
         writeHeartbeat("fixtureReportPlaceholder", { date: today, reason: "markets-empty" });
       }
-      // Send the HTML page + fixtures spreadsheet (the valuable parts), but
-      // skip the markets files. The hourly retry (checkHeartbeatFreshness)
-      // will re-enter sendDailyFixtureReport once markets are enriched and
-      // deliver the markets files then.
+      // [2026-08-21, single-file delivery] Send ONLY the HTML page — the owner
+      // no longer wants spreadsheets on Telegram. The hourly retry
+      // (checkHeartbeatFreshness) will re-enter sendDailyFixtureReport once
+      // markets are enriched and deliver the enriched HTML then.
       if (hasCreds) {
-        const partialPaths = [result.htmlPagePath, result.fixturesPath];
-        let succeeded = 0;
-        if (
-          await sendTelegramDocument(
-            env.TELEGRAM_BOT_TOKEN as string,
-            env.TELEGRAM_CHAT_ID as string,
-            result.htmlPagePath,
-            `ORACLE fixtures & markets (open in browser — tap a fixture to expand its markets) — ${today} (${result.fixtureCount} fixtures) [markets pending]\n${formatXgCoverageNote(result.xgCoverage)}${dataHealthLine ? `\n${dataHealthLine}` : ""}${result.slateGreenFlagProfile ? `\n${result.slateGreenFlagProfile}` : ""}`
-          )
-        ) {
-          succeeded++;
-        }
-        if (
-          await sendTelegramDocument(
-            env.TELEGRAM_BOT_TOKEN as string,
-            env.TELEGRAM_CHAT_ID as string,
-            result.fixturesPath,
-            `ORACLE daily fixtures (spreadsheet) — ${today} (${result.fixtureCount} fixtures) [markets pending]`
-          )
-        ) {
-          succeeded++;
-        }
-        if (succeeded === partialPaths.length) {
-          process.stdout.write(
-            `[fixture-report] delivered HTML + fixtures (${succeeded}/${partialPaths.length}) for ${today} — markets deferred\n`
-          );
+        const sent = await sendTelegramDocument(
+          env.TELEGRAM_BOT_TOKEN as string,
+          env.TELEGRAM_CHAT_ID as string,
+          result.htmlPagePath,
+          `ORACLE fixtures & markets (open in browser — tap a fixture to expand its markets) — ${today} (${result.fixtureCount} fixtures) [markets pending]\n${formatXgCoverageNote(result.xgCoverage)}${dataHealthLine ? `\n${dataHealthLine}` : ""}${result.slateGreenFlagProfile ? `\n${result.slateGreenFlagProfile}` : ""}`
+        );
+        if (sent) {
+          process.stdout.write(`[fixture-report] delivered HTML for ${today} — markets deferred\n`);
         } else {
-          process.stderr.write(
-            `[fixture-report] WARN ${partialPaths.length - succeeded}/${partialPaths.length} partial files failed to deliver for ${today}\n`
-          );
+          process.stderr.write(`[fixture-report] WARN HTML delivery failed for ${today}\n`);
         }
       } else {
         process.stderr.write(
-          `[fixture-report] WARN Telegram creds missing — HTML + fixtures on disk at ${result.htmlPagePath}, ${result.fixturesPath}, not delivered\n`
+          `[fixture-report] WARN Telegram creds missing — HTML on disk at ${result.htmlPagePath}, not delivered\n`
         );
       }
       return;
     }
-    // HTML one-pager first (human-friendly: fixtures + collapsible markets), then
-    // the xlsx workbooks (the canonical LLM-readable feed). Owner request 2026-07-10.
+    // [2026-08-21, single-file delivery] The ONE daily Telegram file is the
+    // consolidated HTML report (owner rule: no more spreadsheets on Telegram).
+    // The xlsx workbooks are still written to disk (LLM feed / debug) but are
+    // never sent.
     const allPaths = [result.htmlPagePath, result.fixturesPath, ...result.marketsPaths];
     for (const p of allPaths) {
       const kb = Math.round(statSync(p).size / 1024);
@@ -432,11 +414,9 @@ export async function sendDailyFixtureReport(): Promise<void> {
     }
 
     if (hasCreds) {
-      const total = allPaths.length;
-      const partCount = result.marketsPaths.length;
-      // Track actual delivery outcome per file — sendTelegramDocument now reports
-      // success/failure instead of silently swallowing it, so the "delivered"
-      // log and heartbeat below can be made honest instead of unconditional.
+      const total = 1; // single-file delivery: the consolidated HTML only
+      // Track actual delivery outcome — sendTelegramDocument reports
+      // success/failure so the "delivered" log and heartbeat stay honest.
       let succeeded = 0;
       if (
         await sendTelegramDocument(
@@ -444,33 +424,11 @@ export async function sendDailyFixtureReport(): Promise<void> {
           env.TELEGRAM_CHAT_ID as string,
           result.htmlPagePath,
           truncateCaption(
-            `ORACLE fixtures & markets (open in browser — tap a fixture to expand its markets) — ${today} (${result.fixtureCount} fixtures) [file 1/${total}]\n${formatXgCoverageNote(result.xgCoverage)}${dataHealthLine ? `\n${dataHealthLine}` : ""}${result.slateGreenFlagProfile ? `\n${result.slateGreenFlagProfile}` : ""}${topPicksSummary ? `\n${topPicksSummary}` : ""}${topBankersSummary ? `\n\n${topBankersSummary}` : ""}`
+            `ORACLE fixtures & markets (open in browser — tap a fixture to expand its markets) — ${today} (${result.fixtureCount} fixtures)\n${formatXgCoverageNote(result.xgCoverage)}${dataHealthLine ? `\n${dataHealthLine}` : ""}${result.slateGreenFlagProfile ? `\n${result.slateGreenFlagProfile}` : ""}${topPicksSummary ? `\n${topPicksSummary}` : ""}${topBankersSummary ? `\n\n${topBankersSummary}` : ""}`
           )
         )
       ) {
         succeeded++;
-      }
-      if (
-        await sendTelegramDocument(
-          env.TELEGRAM_BOT_TOKEN as string,
-          env.TELEGRAM_CHAT_ID as string,
-          result.fixturesPath,
-          `ORACLE daily fixtures (spreadsheet) — ${today} (${result.fixtureCount} fixtures) [file 2/${total}]`
-        )
-      ) {
-        succeeded++;
-      }
-      for (let i = 0; i < result.marketsPaths.length; i++) {
-        if (
-          await sendTelegramDocument(
-            env.TELEGRAM_BOT_TOKEN as string,
-            env.TELEGRAM_CHAT_ID as string,
-            result.marketsPaths[i] as string,
-            `ORACLE daily markets — ${today} [file ${i + 3}/${total}${partCount > 1 ? `, part ${i + 1} of ${partCount}` : ""}]`
-          )
-        ) {
-          succeeded++;
-        }
       }
       if (succeeded === total) {
         process.stdout.write(

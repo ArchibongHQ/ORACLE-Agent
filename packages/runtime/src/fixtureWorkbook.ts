@@ -28,6 +28,8 @@
 import { access, mkdir, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  analyzeFixture,
+  type FixtureAnalysis,
   type FixtureAnalysisPanel,
   type GoalsLine,
   lookupMarket,
@@ -44,6 +46,7 @@ import {
   summarizeGreenFlags,
 } from "./reportPatterns.js";
 import { rankBetCandidates, type BetCandidate } from "./betCandidates.js";
+import { toOracleEngineFixture } from "./oracleBetMarketSlate.js";
 import { computeH2hAggregate, loadSportyBetIndex, type SportyBetEvent } from "./selectFixtures.js";
 import { buildMotivation } from "./sportyBetStats.js";
 import { buildTravel } from "./travel.js";
@@ -667,6 +670,11 @@ details:not([open]) .chev::after{content:"▼"}
 .gf-chip.venue{color:#0f1512;background:var(--accent);border-color:var(--accent)}
 .gf-chip.overall{color:#151006;background:var(--amber);border-color:var(--amber)}
 .gf-chip.trap{color:#fff;background:#c2453a;border-color:#c2453a}
+.gf-chip.engine{color:#0b2540;background:#7cc4ff;border-color:#7cc4ff}
+.gf-engine-meta{font-family:ui-monospace,Consolas,monospace;font-size:11px;color:var(--dim);margin:0 0 8px}
+.gf-engine-meta b{color:var(--text)}
+details{content-visibility:auto;contain-intrinsic-size:auto 120px}
+@media print{.controls{display:none}details{content-visibility:visible}}
 .gf-sentence{font-size:12.5px;color:var(--text);margin:0 0 10px;padding:6px 10px;background:var(--surface2);border-radius:6px}
 .gf-badge{font-family:ui-monospace,Consolas,monospace;font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid var(--border);color:var(--dim)}
 .gf-badge.has{color:#0f1512;background:var(--accent);border-color:var(--accent);font-weight:700}
@@ -748,7 +756,20 @@ const SUMMARY_ODDS: Array<{
  *  engine's OWN pattern read on the raw data — not the feed's self-
  *  assessment (see this file's header comment on that distinction). */
 function renderGreenFlagsBlock(gf: GreenFlagSummary): string {
-  if (gf.flagCount === 0) return "";
+  // [2026-08-21, merged-engine] Engine-derived signal chips (regime detector,
+  // DQS, GEM candidates) render alongside the pattern-detector chips with a
+  // distinct gear badge so the two derivation layers stay visually honest.
+  const engineChips = gf.engineSignals
+    .map(
+      (s) =>
+        `<span class="gf-chip engine" title="${escHtml(s.detail)}">⚙ ${escHtml(s.label)}</span>`
+    )
+    .join("");
+  const engineMeta =
+    gf.dqs != null || gf.regime
+      ? `<div class="gf-engine-meta">⚙ Engine: DQS <b>${gf.dqs ?? "—"}</b>${gf.regime ? ` · regime <b>${escHtml(gf.regime)}</b>` : ""}</div>`
+      : "";
+  if (gf.flagCount === 0 && !engineChips && !engineMeta) return "";
   const chips = gf.flags
     .map(
       (f) =>
@@ -777,9 +798,16 @@ function renderGreenFlagsBlock(gf: GreenFlagSummary): string {
       (t, i) => `<li><b>⚠ ${escHtml(t.kind)}</b> — ${escHtml(gf.trapMeanings[i] ?? t.text)}</li>`
     )
     .join("");
+  // Engine-signal meanings join the same plain-English list.
+  const engineMeanings = gf.engineSignals
+    .map(
+      (s) =>
+        `<li><b>⚙ ${escHtml(s.label)}</b> — ${escHtml(s.meaning)} <i>(${escHtml(s.detail)})</i></li>`
+    )
+    .join("");
   const meanings =
-    flagMeanings || trapMeanings
-      ? `<ul class="gf-meaning">${flagMeanings}${trapMeanings}</ul>`
+    flagMeanings || trapMeanings || engineMeanings
+      ? `<ul class="gf-meaning">${flagMeanings}${trapMeanings}${engineMeanings}</ul>`
       : "";
   // Cross-check the lean against this fixture's actual scraped markets
   // (allMarkets — every SportyBet market incl. exotic/specials/combo, not
@@ -793,7 +821,7 @@ function renderGreenFlagsBlock(gf: GreenFlagSummary): string {
     : gf.recommended
       ? `<div class="gf-evidence gf-evidence-missing">⚠ No market data scraped yet for this fixture — lean is model-derived only.</div>`
       : "";
-  return `<div class="h">Green Flags — trends &amp; patterns (${gf.basis === "overall" ? "overall-basis °" : "venue-split"})</div><div class="gf-chips">${chips}${trap}</div>${sentence}${evidence}${meanings}`;
+  return `<div class="h">Green Flags — trends &amp; patterns (${gf.basis === "overall" ? "overall-basis °" : "venue-split"})</div>${engineMeta}<div class="gf-chips">${chips}${engineChips}${trap}</div>${sentence}${evidence}${meanings}`;
 }
 
 /** One horizontal bar row: label, filled track sized to `pct`, and the
@@ -967,9 +995,21 @@ export function renderFixturesMarketsPage(
   date: string,
   deps: FixtureWorkbookDeps
 ): string {
+  // [2026-08-21, merged-engine] Run the merged engine per fixture so green
+  // flags carry engineSignals/DQS/regime alongside the pattern-detector read.
+  const engineByEvent = new Map<string, FixtureAnalysis>();
+  for (const event of events) {
+    try {
+      const key = `${event.home}|${event.away}`;
+      const analysis = analyzeFixture(toOracleEngineFixture(event), new Date());
+      if (analysis.status !== "SKIPPED_STARTED") engineByEvent.set(key, analysis);
+    } catch {
+      /* report enrichment must never break report generation */
+    }
+  }
   const ranked: RankedFixture[] = events.map((event) => ({
     event,
-    gf: summarizeGreenFlags(event),
+    gf: summarizeGreenFlags(event, engineByEvent.get(`${event.home}|${event.away}`) ?? null),
     dataAnalysis: buildFixtureDataAnalysis(event),
   }));
   ranked.sort((a, b) => compareGreenFlagSummaries(a.gf, b.gf));

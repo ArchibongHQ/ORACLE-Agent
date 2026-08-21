@@ -31,7 +31,6 @@ import {
   type V3FixtureResult,
   v3NbDispersion,
 } from "@oracle/engine";
-import { sendTelegramDocument } from "@oracle/notify";
 import {
   applyCrossBatchVeto,
   applySlateVerdicts,
@@ -578,21 +577,16 @@ export async function runGoalsBatchV3(
   selection = applySlateVerdicts(selection, verdicts);
 
   // LLM-readable workbook (Analysis/Slips/Capped/META_JSON) — best-effort,
-  // never blocks slip delivery. Sent alongside the five Telegram slips.
+  // never blocks slip delivery. [2026-08-21, single-file delivery] Written to
+  // disk only — the owner no longer wants spreadsheets on Telegram; the ONE
+  // daily file is the consolidated HTML report.
   try {
     const workbookPath = await generateAndWriteGoalsWorkbook(
       { selection, results, capped: cappedLog, date, arbiterStatus: verdicts.status },
       join(ROOT, ".tmp/reports")
     );
     process.stdout.write(`[goals-v3] wrote ${workbookPath}\n`);
-    if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) {
-      await sendTelegramDocument(
-        env.TELEGRAM_BOT_TOKEN,
-        env.TELEGRAM_CHAT_ID,
-        workbookPath,
-        `ORACLE goals v3 analysis (spreadsheet) — ${date} (${jobs.length} fixtures analyzed)`
-      );
-    }
+    // [2026-08-21, single-file delivery] No Telegram send — local artifact only.
   } catch (err) {
     process.stderr.write(
       `[goals-v3] WARN: workbook write/send failed (non-fatal): ${err instanceof Error ? err.message : String(err)}\n`
