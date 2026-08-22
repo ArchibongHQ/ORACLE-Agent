@@ -4,6 +4,8 @@
 
 export type { AnalyzeOptions, AnalyzeResult, ResolveDayResult } from "./analyze.js";
 export { CLV_ELIGIBLE_LEAGUES, resolveDay, runAnalysis } from "./analyze.js";
+export type { BetCandidate } from "./betCandidates.js";
+export { rankBetCandidates, summarizeTopPicks } from "./betCandidates.js";
 export type { SettlementFamilyBreakdown } from "./calibrationFeed.js";
 export {
   appendResolvedToLedger,
@@ -14,6 +16,7 @@ export {
   rollupSegmentClv,
   settlePick,
 } from "./calibrationFeed.js";
+export { CLINE_MODEL_CHAIN, isClineAvailable, runClineAgent } from "./clineAgent.js";
 export type { ColumnFillReport, ColumnFillStat } from "./columnFillReport.js";
 export { buildColumnFillReport } from "./columnFillReport.js";
 export type {
@@ -31,6 +34,8 @@ export {
 } from "./dailyFixtureReport.js";
 export type { DailyNewsRow } from "./dailyStore.js";
 export { fixturesPartitionExists, loadDailyNews, teamSlug } from "./dailyStore.js";
+export type { DnbInput, DnbVerdict } from "./dnbDetector.js";
+export { evaluateDnb } from "./dnbDetector.js";
 export type { GoalsV3Config } from "./env.js";
 export { buildConfig, buildGoalsV3Config, loadEnv, validateConfig } from "./env.js";
 // [refactor P1-3] feed-integrity stage (Rule 0.14) + consolidated SRL patterns
@@ -75,44 +80,6 @@ export {
   writeFixtureReportFiles,
   writeFixturesMarketsPage,
 } from "./fixtureWorkbook.js";
-export type { BetCandidate } from "./betCandidates.js";
-export { rankBetCandidates, summarizeTopPicks } from "./betCandidates.js";
-// ── Oracle Bet Market & Deterministic Engine adapter (merged 2026-08-21) ────
-export type { SlateRunOptions } from "./oracleBetMarketSlate.js";
-export { runOracleBetMarketSlate, toOracleEngineFixture } from "./oracleBetMarketSlate.js";
-export { CLINE_MODEL_CHAIN, isClineAvailable, runClineAgent } from "./clineAgent.js";
-export type { DnbInput, DnbVerdict } from "./dnbDetector.js";
-export { evaluateDnb } from "./dnbDetector.js";
-export type { GuardVerdict } from "./guardrails.js";
-export { checkBlowoutFavorite, checkImplausibleEdge, checkLongShotTrap } from "./guardrails.js";
-export {
-  EXCLUDED_MARKETS,
-  LOW_SCORING_SUBSTITUTE_AH,
-  LOW_VARIANCE_MARKETS,
-  type LowVarianceMarket,
-  detectLowScoringSignal,
-  isExcludedMarket,
-  modelProbForMarket,
-  selectLowScoringSubstitute,
-} from "./marketSelector.js";
-export type { BankerCandidate } from "./topBankers.js";
-export {
-  STAKE_CLASS_L_MAX_PCT,
-  STAKE_CLASS_L_PCT,
-  STAKE_CLASS_X_PCT,
-  TOP_BANKERS_COUNT,
-  buildTopBankers,
-  computeBankerConviction,
-  formatTopBankers,
-  renderTopBankersHtml,
-} from "./topBankers.js";
-export type { GreenFlagSummary } from "./reportPatterns.js";
-export {
-  buildFixtureDataAnalysis,
-  compareGreenFlagSummaries,
-  slateGreenFlagProfile,
-  summarizeGreenFlags,
-} from "./reportPatterns.js";
 export type { GoalsArtifact } from "./goalsArtifact.js";
 export { readGoalsArtifact, writeGoalsArtifact } from "./goalsArtifact.js";
 export type { GoalsFunnelOptions, GoalsFunnelResult } from "./goalsFunnel.js";
@@ -159,11 +126,23 @@ export {
   renderGoalsWorkbook,
   writeGoalsWorkbook,
 } from "./goalsWorkbook.js";
+export type { GuardVerdict } from "./guardrails.js";
+export { checkBlowoutFavorite, checkImplausibleEdge, checkLongShotTrap } from "./guardrails.js";
 export { enrichWithH2H } from "./h2h.js";
 export type { HardwareCapabilities } from "./hardware.js";
 export { detectHardware, isGpuCapable } from "./hardware.js";
 export type { LineupSummary } from "./lineups.js";
 export { enrichWithLineups, findLineupSummary, loadLineupSummaries } from "./lineups.js";
+export {
+  detectLowScoringSignal,
+  EXCLUDED_MARKETS,
+  isExcludedMarket,
+  LOW_SCORING_SUBSTITUTE_AH,
+  LOW_VARIANCE_MARKETS,
+  type LowVarianceMarket,
+  modelProbForMarket,
+  selectLowScoringSubstitute,
+} from "./marketSelector.js";
 export type { V3FieldPopulation, V3TrackedField } from "./marketsV3/completenessInputs.js";
 export {
   formatPopulationLog,
@@ -208,6 +187,9 @@ export {
 } from "./marketsV3/slateOutputs.js";
 export type { NewsIntelYield } from "./newsIntel.js";
 export { enrichWithNewsIntel, enrichWithNewsIntelReport } from "./newsIntel.js";
+// ── Oracle Bet Market & Deterministic Engine adapter (merged 2026-08-21) ────
+export type { SlateRunOptions } from "./oracleBetMarketSlate.js";
+export { runOracleBetMarketSlate, toOracleEngineFixture } from "./oracleBetMarketSlate.js";
 export type { CounterLeg, LegVerdict, PuntLeg } from "./punt.js";
 export {
   ADJUST_MIN_CONFIDENCE_DELTA,
@@ -232,6 +214,13 @@ export {
   renderReport,
   writeReport,
 } from "./report.js";
+export type { GreenFlagSummary } from "./reportPatterns.js";
+export {
+  buildFixtureDataAnalysis,
+  compareGreenFlagSummaries,
+  slateGreenFlagProfile,
+  summarizeGreenFlags,
+} from "./reportPatterns.js";
 export type { EnrichedResolutionRecord, ResolveResult } from "./resolveFixtures.js";
 export {
   computeRealisedClv,
@@ -290,3 +279,14 @@ export {
   SRL_VIRTUAL_RE,
   stripSrlSuffix,
 } from "./srlPatterns.js";
+export type { BankerCandidate } from "./topBankers.js";
+export {
+  buildTopBankers,
+  computeBankerConviction,
+  formatTopBankers,
+  renderTopBankersHtml,
+  STAKE_CLASS_L_MAX_PCT,
+  STAKE_CLASS_L_PCT,
+  STAKE_CLASS_X_PCT,
+  TOP_BANKERS_COUNT,
+} from "./topBankers.js";

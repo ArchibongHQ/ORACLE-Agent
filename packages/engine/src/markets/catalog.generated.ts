@@ -1,5 +1,8 @@
 // GENERATED FILE — do not hand-edit.
 // Regenerate with: python tools/build_market_catalog.py --in .tmp/fixtures/sportybet_today.json --out packages/engine/src/markets/catalog.generated.ts
+// After regenerating, COMMIT the result in the same change as any code that
+// depends on new catalog entries — a stale committed catalog silently breaks
+// isPriceable()/lookupMarket() for markets only present in fresh scrapes.
 //
 // Canonical index of every SportyBet market type ORACLE has observed, keyed by
 // SportyBet market id. The global ORACLE market standard the deterministic engine

@@ -65,7 +65,14 @@ function detail(overrides: Partial<SportyBetEventDetail> = {}): SportyBetEventDe
 }
 
 function job(home: string, away: string, league = "Premier League"): FixtureJob {
-  return { home, away, league, kickoff: "2026-08-01T15:00:00Z" };
+  // Dynamic future kickoff: a hardcoded date eventually lands in the past and every
+  // fixture gets discarded as already_kicked_off (time-bomb failure seen 2026-08-22).
+  return {
+    home,
+    away,
+    league,
+    kickoff: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+  };
 }
 
 /** [Wave-4 WS-A3] Mirrors the production wiring (packages/runtime/src/fixtures.ts's

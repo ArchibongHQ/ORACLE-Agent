@@ -36,8 +36,10 @@ import {
   PRICEABLE_FAMILIES,
 } from "@oracle/engine";
 import ExcelJS from "exceljs";
+import { type BetCandidate, rankBetCandidates } from "./betCandidates.js";
 import { type DailyNewsRow, loadDailyNews, teamSlug } from "./dailyStore.js";
 import { findLineupSummary, type LineupSummary, loadLineupSummaries } from "./lineups.js";
+import { toOracleEngineFixture } from "./oracleBetMarketSlate.js";
 import {
   buildFixtureDataAnalysis,
   compareGreenFlagSummaries,
@@ -45,8 +47,6 @@ import {
   slateGreenFlagProfile,
   summarizeGreenFlags,
 } from "./reportPatterns.js";
-import { rankBetCandidates, type BetCandidate } from "./betCandidates.js";
-import { toOracleEngineFixture } from "./oracleBetMarketSlate.js";
 import { computeH2hAggregate, loadSportyBetIndex, type SportyBetEvent } from "./selectFixtures.js";
 import { buildMotivation } from "./sportyBetStats.js";
 import { buildTravel } from "./travel.js";
@@ -1086,9 +1086,20 @@ export async function writeFixturesMarketsPage(
   return outPath;
 }
 
-/** Telegram delivery budget per file. The user cap is 2MB; keep headroom so a
- *  part sized from a serialization estimate can't land a few KB over. */
-export const TELEGRAM_FILE_BUDGET_BYTES = Math.floor(1.8 * 1024 * 1024);
+/** Telegram delivery budget per file.
+ *
+ *  [Audit 2026] The Bot API's sendDocument hard limit is 50MB (multipart
+ *  upload); the historical "2MB" figure dates from the inline-bot era. We keep
+ *  a conservative ~1.8MB default because these files are consumed on mobile
+ *  Telegram clients where a multi-MB xlsx is hostile UX — but the budget is now
+ *  env-overridable (ORACLE_TELEGRAM_FILE_BUDGET_MB) so an operator can raise it
+ *  toward the real 50MB ceiling without a code change. Headroom below the cap
+ *  stays so a serialization-estimate-sized part can't land a few KB over. */
+export const TELEGRAM_FILE_BUDGET_BYTES = (() => {
+  const mb = Number(process.env.ORACLE_TELEGRAM_FILE_BUDGET_MB);
+  if (Number.isFinite(mb) && mb > 0 && mb <= 50) return Math.floor(mb * 1024 * 1024);
+  return Math.floor(1.8 * 1024 * 1024);
+})();
 
 /** Max DEFLATE — the markets data is ~90% of the bytes and pure repeated text,
  *  the CPU cost is a one-shot daily job. */
