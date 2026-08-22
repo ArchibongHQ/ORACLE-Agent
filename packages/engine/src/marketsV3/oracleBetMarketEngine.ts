@@ -229,6 +229,16 @@ export interface OracleEngineFixture {
       away?: { played?: number; points?: number };
     };
   };
+  /**
+   * [2026-08-22 owner fix D] News-intel rows for both teams (from the daily
+   * news lake — Perplexity enrichment). NON-GATING: surfaced as a candidate
+   * annotation only, mirroring the goals pipeline's demoted-to-annotation
+   * philosophy — the deterministic math never reads these.
+   */
+  newsIntel?: {
+    home?: Array<{ source: string; summary: string }>;
+    away?: Array<{ source: string; summary: string }>;
+  };
   /** True when season averages are genuine venue splits (suppresses HFA). */
   venueSplitUsed?: boolean;
   /** Sample sizes backing the season averages (Bayesian shrinkage). */
@@ -1237,6 +1247,13 @@ export function analyzeFixture(
         (regime.highScoring &&
           ["over15", "over25", "team_home_over05", "team_away_over05"].includes(raw.marketType)));
 
+    // [2026-08-22 owner fix D] Non-gating news-intel annotation — the owner
+    // requires that acquired news intel is CONSUMED by the bet-candidate code,
+    // not just displayed in reports. It rides along in the rationale so the
+    // dashboard and any downstream LLM consumer see it; it never changes math.
+    const newsCount = (fx.newsIntel?.home?.length ?? 0) + (fx.newsIntel?.away?.length ?? 0);
+    const newsNote = newsCount > 0 ? `; news-intel ×${newsCount}` : "";
+
     const regimeTag = regime.lowScoring
       ? "low-scoring"
       : regime.highScoring
@@ -1283,7 +1300,7 @@ export function analyzeFixture(
                 : "E",
       occamPenalty: occam,
       regime: regimeTag,
-      rationale: `single-λ (${lH.toFixed(2)}–${lA.toFixed(2)}) ${regimeTag}; DQS ${base.dqs}${info.hfaApplied ? "; HFA 1.10" : "; venue-split"}${info.hasRealXg ? "; real xG" : ""}`,
+      rationale: `single-λ (${lH.toFixed(2)}–${lA.toFixed(2)}) ${regimeTag}; DQS ${base.dqs}${info.hfaApplied ? "; HFA 1.10" : "; venue-split"}${info.hasRealXg ? "; real xG" : ""}${newsNote}`,
       source: "holistic",
       gem,
     });
@@ -1322,8 +1339,55 @@ export interface EngineOptions {
  *  markets are analyzed/reported; env-overridable upstream). */
 export const DEFAULT_MIN_MARKETS = 151;
 
-export function meetsMarketDepth(fx: OracleEngineFixture, min = DEFAULT_MIN_MARKETS): boolean {
-  return (fx.odds?.allMarkets?.length ?? 0) >= min;
+/** [2026-08-22 owner fix C] Top-league priority set. Fixtures in these
+ *  competitions (Champions League, Premier League, and the other major
+ *  European/South American leagues) must NEVER be silently dropped by the
+ *  market-depth gate just because a scrape's allMarkets enrichment pass ran
+ *  thin that day — the 2026-08-22 incident dropped Everton v Crystal Palace
+ *  (and every other top-flight fixture) from the entire slate because the
+ *  enrichment produced 0 markets for all 814 events. Top-league fixtures get
+ *  a much lower depth floor; everything else keeps the strict floor. */
+const TOP_LEAGUE_PATTERNS: readonly RegExp[] = [
+  /champions league/i,
+  /europa league/i,
+  /conference league/i,
+  /premier league/i,
+  /championship/i,
+  /la liga|primera divisi/i,
+  /serie a\b/i,
+  /bundesliga/i,
+  /ligue 1/i,
+  /eredivisie/i,
+  /primeira liga/i,
+  /super lig|süper lig/i,
+  /jupiler|pro league/i,
+  /scottish premiership/i,
+  /mls|major league soccer/i,
+  /brasileir|serie a \(brazil\)|brazilian serie a/i,
+  /liga mx|primera argentina|argentina primera/i,
+  /efa cup|fa cup|copa del rey|dfb pokal|coupe de france| Coppa Italia/i,
+];
+
+/** True when the fixture's competition is in the top-league priority set. */
+export function isTopLeague(league: string): boolean {
+  return TOP_LEAGUE_PATTERNS.some((re) => re.test(league ?? ""));
+}
+
+/** Depth floor for a specific fixture: top-league fixtures are held to a much
+ *  lower bar (ORACLE_TOP_LEAGUE_MIN_MARKETS, default 30) so a thin enrichment
+ *  day degrades their candidate quality instead of erasing them from the
+ *  slate entirely. */
+export const DEFAULT_TOP_LEAGUE_MIN_MARKETS = Number(
+  process.env.ORACLE_TOP_LEAGUE_MIN_MARKETS ?? 30
+);
+
+export function meetsMarketDepth(
+  fx: OracleEngineFixture,
+  min = DEFAULT_MIN_MARKETS,
+  topLeagueMin = DEFAULT_TOP_LEAGUE_MIN_MARKETS
+): boolean {
+  const depth = fx.odds?.allMarkets?.length ?? 0;
+  return depth >= (isTopLeague(fx.league) ? Math.min(topLeagueMin, min) : min);
 }
 
 export function runOracleBetMarketEngine(
@@ -1334,6 +1398,18 @@ export function runOracleBetMarketEngine(
   const minMarkets = opts.minMarkets ?? DEFAULT_MIN_MARKETS;
   const outputSize = opts.outputSize ?? 39;
 
+  // [2026-08-22 owner fix C] Log what the depth gate drops — a silent
+  // mass-drop (like the 0/814 enrichment day) must be visible in the log,
+  // not discoverable only from an empty dashboard.
+  const depthDropped = fixtures.filter((fx) => !meetsMarketDepth(fx, minMarkets));
+  if (depthDropped.length > 0) {
+    const topDropped = depthDropped.filter((fx) => isTopLeague(fx.league)).length;
+    process.stderr.write(
+      `[oracle-bet-engine] depth gate: ${depthDropped.length}/${fixtures.length} fixtures below ` +
+        `market-depth floor (${topDropped} top-league — those use the ${DEFAULT_TOP_LEAGUE_MIN_MARKETS}-market floor)
+`
+    );
+  }
   const eligible = fixtures.filter((fx) => meetsMarketDepth(fx, minMarkets));
   const analyses = eligible.map((fx) => analyzeFixture(fx, nowUtc, opts.lakeBaselines));
 
@@ -1353,7 +1429,12 @@ export function runOracleBetMarketEngine(
   }
 
   // Consensus ranking (skill formula, byte-identical), then overallScore tiebreak.
-  deduped.sort((a, b) => b.consensus - a.consensus || b.overallScore - a.overallScore);
+  // [2026-08-22 owner fix C] Top-league candidates get a small consensus boost
+  // so Champions League / Premier League etc. matches are PRIORITIZED into the
+  // top-39 rather than crowded out by deep-market lower-division fixtures.
+  const consensusOf = (c: OracleBetCandidate): number =>
+    c.consensus + (isTopLeague(c.league) ? 0.05 : 0);
+  deduped.sort((a, b) => consensusOf(b) - consensusOf(a) || b.overallScore - a.overallScore);
 
   // Tiered selection to exactly N (or all viable when fewer).
   const tierOrder = ["A", "B", "C", "D", "E"];

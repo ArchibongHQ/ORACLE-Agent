@@ -1007,6 +1007,47 @@ export function renderFixturesMarketsPage(
       /* report enrichment must never break report generation */
     }
   }
+  return renderFixturesMarketsPageFromEngine(events, date, deps, engineByEvent);
+}
+
+/** [2026-08-22 owner fix A] Async variant that YIELDS to the event loop every
+ *  25 fixtures. The 2026-08-22 incident: 814 fixtures × analyzeFixture ran as
+ *  one giant synchronous block — minutes of event-loop starvation that made
+ *  every other cron job stall and the whole report job look hung (and on the
+ *  memory-pressured box, contributed to the silent mid-render process death
+ *  that lost the day's HTML report entirely). Yielding keeps the daemon
+ *  responsive and gives the OS scheduler room to GC under pressure. */
+export async function renderFixturesMarketsPageAsync(
+  events: SportyBetEvent[],
+  date: string,
+  deps: FixtureWorkbookDeps
+): Promise<string> {
+  const engineByEvent = new Map<string, FixtureAnalysis>();
+  let sinceYield = 0;
+  for (const event of events) {
+    try {
+      const key = `${event.home}|${event.away}`;
+      const analysis = analyzeFixture(toOracleEngineFixture(event), new Date());
+      if (analysis.status !== "SKIPPED_STARTED") engineByEvent.set(key, analysis);
+    } catch {
+      /* report enrichment must never break report generation */
+    }
+    if (++sinceYield >= 25) {
+      sinceYield = 0;
+      await new Promise<void>((r) => setImmediate(r));
+    }
+  }
+  return renderFixturesMarketsPageFromEngine(events, date, deps, engineByEvent);
+}
+
+/** Shared body — takes the precomputed engine map so both the sync and async
+ *  entry points render byte-identical pages. */
+function renderFixturesMarketsPageFromEngine(
+  events: SportyBetEvent[],
+  date: string,
+  deps: FixtureWorkbookDeps,
+  engineByEvent: Map<string, FixtureAnalysis>
+): string {
   const ranked: RankedFixture[] = events.map((event) => ({
     event,
     gf: summarizeGreenFlags(event, engineByEvent.get(`${event.home}|${event.away}`) ?? null),
@@ -1073,8 +1114,18 @@ ${cards || '<p class="empty">No fixtures in this slate.</p>'}
 </div></body></html>`;
 }
 
-/** Write the single-page HTML report and return its path (best-effort caller). */
+/** Write the single-page HTML report and return its path (best-effort caller).
+ *  Uses the yielding async renderer — see renderFixturesMarketsPageAsync. */
 export async function writeFixturesMarketsPage(
+  events: SportyBetEvent[],
+  date: string,
+  deps: FixtureWorkbookDeps,
+  outDir = ".tmp/reports"
+): Promise<string> {
+  return writeFixturesMarketsPageAsync(events, date, deps, outDir);
+}
+
+export async function writeFixturesMarketsPageAsync(
   events: SportyBetEvent[],
   date: string,
   deps: FixtureWorkbookDeps,
@@ -1082,7 +1133,8 @@ export async function writeFixturesMarketsPage(
 ): Promise<string> {
   await mkdir(outDir, { recursive: true });
   const outPath = join(outDir, `oracle-fixtures-markets-${date}.html`);
-  await writeFile(outPath, renderFixturesMarketsPage(events, date, deps), "utf8");
+  const html = await renderFixturesMarketsPageAsync(events, date, deps);
+  await writeFile(outPath, html, "utf8");
   return outPath;
 }
 
@@ -1299,7 +1351,7 @@ export async function generateAndWriteFixtureWorkbook(
   ]);
   const deps = { lineups, newsByTeam };
   const files = await writeFixtureReportFiles(index.events, date, deps, outDir);
-  const htmlPagePath = await writeFixturesMarketsPage(index.events, date, deps, outDir);
+  const htmlPagePath = await writeFixturesMarketsPageAsync(index.events, date, deps, outDir);
   const slateProfile = slateGreenFlagProfile(
     index.events.map((e) => summarizeGreenFlags(e)),
     index.events.length

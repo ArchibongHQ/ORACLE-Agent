@@ -21,8 +21,27 @@ import type { SportyBetEvent } from "./selectFixtures.js";
 const num = (v: unknown): number | undefined =>
   typeof v === "number" && Number.isFinite(v) ? v : undefined;
 
-/** Map one sidecar event onto the engine's normalized fixture input. */
-export function toOracleEngineFixture(e: SportyBetEvent): OracleEngineFixture {
+/** Mirrors packages/runtime/src/dailyStore.ts's teamSlug() exactly — the news
+ *  table's team_slug column is computed with that function, so lookups must
+ *  match or news intel silently misses every team. */
+function teamSlugOf(team: string): string {
+  const lowered = team.toLowerCase().trim();
+  let s = "";
+  for (const ch of lowered) s += /[\p{L}\p{N}]/u.test(ch) ? ch : "_";
+  while (s.includes("__")) s = s.replace(/__/g, "_");
+  return s.replace(/^_+|_+$/g, "");
+}
+
+export type NewsRow = { source: string; summary: string };
+
+/** Map one sidecar event onto the engine's normalized fixture input.
+ *  [2026-08-22 owner fix D] newsByTeam (teamSlug -> rows) attaches the day's
+ *  news-intel to the fixture so the bet-candidate engine CONSUMES it
+ *  (non-gating annotation) instead of the data sitting unused in the lake. */
+export function toOracleEngineFixture(
+  e: SportyBetEvent,
+  newsByTeam?: Map<string, NewsRow[]>
+): OracleEngineFixture {
   const d = e.detail;
   const s = d?.stats ?? null;
   const o = d?.odds ?? null;
@@ -74,6 +93,14 @@ export function toOracleEngineFixture(e: SportyBetEvent): OracleEngineFixture {
           allMarkets: o.allMarkets ?? undefined,
         }
       : undefined,
+    ...(newsByTeam
+      ? {
+          newsIntel: {
+            home: newsByTeam.get(teamSlugOf(e.home)) ?? [],
+            away: newsByTeam.get(teamSlugOf(e.away)) ?? [],
+          },
+        }
+      : {}),
     stats: s
       ? {
           form: s.form
@@ -164,6 +191,11 @@ export interface SlateRunOptions {
   /** Scraped-markets depth floor — default 151 (">150"), env-overridable. */
   minMarkets?: number;
   outputSize?: number;
+  /**
+   * [2026-08-22 owner fix D] teamSlug -> news rows, from the daily news lake
+   * (loadDailyNews). Attached per-fixture as a non-gating engine annotation.
+   */
+  newsByTeam?: Map<string, NewsRow[]>;
 }
 
 /** Run the merged engine over today's sidecar events. */
@@ -171,7 +203,7 @@ export function runOracleBetMarketSlate(
   events: SportyBetEvent[],
   opts: SlateRunOptions
 ): OracleBetMarketSlate {
-  const fixtures = events.map(toOracleEngineFixture);
+  const fixtures = events.map((e) => toOracleEngineFixture(e, opts.newsByTeam));
   return runOracleBetMarketEngine(fixtures, {
     date: opts.date,
     ...(opts.nowUtc ? { nowUtc: opts.nowUtc } : {}),

@@ -59,6 +59,7 @@ const ONE_SHOT_FLAGS = [
   "--refresh-kaggle",
   "--run-resolve",
   "--run-acquire-now",
+  "--run-acquire-and-report",
   "--run-report-now",
 ] as const;
 const IS_ONE_SHOT = process.argv.some((a) => ONE_SHOT_FLAGS.includes(a as never));
@@ -454,7 +455,16 @@ async function checkHeartbeatFreshness(): Promise<void> {
   // hung acquire job can't permanently starve this retry).
   const reportState = readFixtureReportState();
   const todayStr = watDateString();
-  if (reportState.placeholderDate === todayStr && reportState.deliveredDate !== todayStr) {
+  // [2026-08-22 owner fix A] The old gate required placeholderDate === today,
+  // which meant a day where the report job DIED before stamping anything
+  // (e.g. the 09:03 crash mid-render) had NO retry path at all — the stale
+  // placeholder from YESTERDAY didn't match today, so the hourly follow-up
+  // never fired and the report stayed undelivered all day. New rule: retry
+  // whenever today isn't delivered AND today has no active suppression
+  // (no-fixtures). A stale yesterday-placeholder no longer blocks anything.
+  const suppressedToday =
+    reportState.placeholderDate === todayStr && reportState.placeholderReason === "no-fixtures";
+  if (reportState.deliveredDate !== todayStr && !suppressedToday) {
     logJob("fixture-report@enriched-followup", async () => {
       await awaitAcquireDailyJobOrTimeout(ACQUIRE_CHAIN_TIMEOUT_MS);
       await sendDailyFixtureReport();
@@ -824,6 +834,17 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
 
 if (process.argv.includes("--run-acquire-now")) {
   void runOnce("--run-acquire-now", () => acquireDailyJob());
+}
+
+// [2026-08-22 owner fix A] One-shot for the Telegram /run command: scrape +
+// news enrichment + fixture HTML report in one process, bypassing the cron
+// chain. handleRun in apps/bot spawns this fire-and-forget after its own
+// summary so a Telegram trigger ALWAYS produces the full HTML report.
+if (process.argv.includes("--run-acquire-and-report")) {
+  void runOnce("--run-acquire-and-report", async () => {
+    await acquireDailyJob(onScrapeComplete);
+    await sendDailyFixtureReport();
+  });
 }
 
 if (process.argv.includes("--run-now")) {

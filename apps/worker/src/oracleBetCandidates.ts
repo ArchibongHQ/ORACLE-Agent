@@ -26,8 +26,10 @@ import type { BetCandidate } from "@oracle/runtime";
 import {
   buildTopBankers,
   formatTopBankers,
+  loadDailyNews,
   loadSportyBetIndex,
   runOracleBetMarketSlate,
+  teamSlug,
 } from "@oracle/runtime";
 import { env, PYTHON_BIN as PYTHON } from "./workerContext.js";
 import { watDateString, writeHeartbeat } from "./workerUtils.js";
@@ -70,6 +72,28 @@ function toBetCandidate(c: OracleBetCandidate): BetCandidate {
   };
 }
 
+/** [2026-08-22 owner fix D] Load the day's news-intel rows for every team in
+ *  the slate from the daily news lake (Perplexity enrichment written by
+ *  acquireDailyJob's runNewsEnrichment). Sequential per-slug DuckDB reads are
+ *  fine here (the news partition is small); a missing partition yields an
+ *  empty map and the engine simply runs without the annotation. */
+async function buildNewsByTeam(
+  events: Array<{ home: string; away: string }>,
+  date: string
+): Promise<Map<string, Array<{ source: string; summary: string }>>> {
+  const slugs = new Set<string>();
+  for (const e of events) {
+    slugs.add(teamSlug(e.home));
+    slugs.add(teamSlug(e.away));
+  }
+  const byTeam = new Map<string, Array<{ source: string; summary: string }>>();
+  for (const slug of slugs) {
+    const rows = await loadDailyNews(date, slug);
+    if (rows?.length) byTeam.set(slug, rows);
+  }
+  return byTeam;
+}
+
 /** Build the oracle-bet-candidates slate (Output A + Output B) from today's
  *  SportyBet sidecar via the MERGED Oracle Bet Market & Deterministic Engine
  *  (one deterministic pass — see the module header). Returns null when there
@@ -91,10 +115,22 @@ export async function buildOracleBetCandidates(): Promise<{
 
   // >150 scraped-markets depth floor (owner rule), env-overridable.
   const minMarketsEnv = Number.parseInt(process.env.ORACLE_MIN_MARKETS ?? "", 10);
+  // [2026-08-22 owner fix D] Load the day's news-intel from the lake and feed
+  // it into the engine — previously the bet-candidate code consumed ZERO news
+  // intel / gap-fill data even though acquireDailyJob acquires it daily. The
+  // engine attaches it as a non-gating annotation on every candidate.
+  const newsByTeam = await buildNewsByTeam(index.events, today);
+  if (newsByTeam.size > 0) {
+    process.stdout.write(
+      `[oracle-bet-candidates] news-intel attached for ${newsByTeam.size} teams
+`
+    );
+  }
   const slate = runOracleBetMarketSlate(index.events, {
     date: today,
     ...(Number.isFinite(minMarketsEnv) ? { minMarkets: minMarketsEnv } : {}),
     outputSize: OUTPUT_A_MAX,
+    ...(newsByTeam.size > 0 ? { newsByTeam } : {}),
   });
 
   const outputA = slate.selectedTop39;
