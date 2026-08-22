@@ -30,6 +30,7 @@
  *  (goalsScreen.ts, slateArbiter.ts, callVerification.ts, callKimi.ts,
  *  commentBarOrchestrator.ts, marketExecutor.ts, decision/index.ts's draft +
  *  arbiter tiers) resolves to Opus by inheriting DEFAULT_MODEL. */
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -42,10 +43,11 @@ const REQUEST_TIMEOUT_MS = 20_000;
  *  cross-package dependency for one helper). */
 function _killTree(pid: number): void {
   if (process.platform === "win32") {
-    void import("node:child_process").then(({ execFile }) => {
-      execFile("taskkill", ["/pid", String(pid), "/T", "/F"], () => {
-        /* best-effort — process may have already exited */
-      });
+    // [Audit 2026] Static import (was dynamic): vi.mock("node:child_process")
+    // does not reliably intercept dynamic import() under Vitest 4, which made
+    // the whole claudeCode suite spawn the real binary and time out.
+    execFile("taskkill", ["/pid", String(pid), "/T", "/F"], () => {
+      /* best-effort — process may have already exited */
     });
   } else {
     try {
@@ -81,8 +83,8 @@ function _spawnWithStdin(
   timeoutMs: number
 ): Promise<SpawnResult> {
   return new Promise((resolve) => {
-    void import("node:child_process").then(({ spawn }) => {
-      let child: import("node:child_process").ChildProcess;
+    {
+      let child: ChildProcess;
       // Forward USERPROFILE so the claude CLI finds its OAuth credentials when
       // the worker runs as LocalSystem (which has no .claude/ in its own profile).
       const env = process.env.CLAUDE_USERPROFILE
@@ -138,7 +140,7 @@ function _spawnWithStdin(
       });
       child.stdin?.write(input);
       child.stdin?.end();
-    });
+    }
   });
 }
 

@@ -30,7 +30,7 @@ import {
   summarizeGreenFlags,
 } from "@oracle/runtime";
 import type { StoragePort } from "@oracle/storage";
-import { GBrainAdapter } from "@oracle/storage";
+import { GBrainAdapter, STORAGE_KEYS } from "@oracle/storage";
 import {
   renderGoalsPage,
   renderNotice,
@@ -127,6 +127,15 @@ export async function handleRequest(
   deps: WebDeps
 ): Promise<WebResponse> {
   if (method === "GET" && urlPath === "/") return html(200, renderPage());
+  // [Audit 2026] One-glance system status: heartbeats + store vitals. The
+  // /health JSON probe stays machine-facing; this is the human-facing view of
+  // the same signals plus pipeline volume (records analysed, closing-odds
+  // snapshots captured), so "is ORACLE actually running and producing?" no
+  // longer requires SSH + log grepping.
+  if (method === "GET" && urlPath === "/dashboard") {
+    return html(200, await renderDashboard(deps));
+  }
+
   if (method === "GET" && urlPath === "/health") {
     // Worker heartbeat — stamped by apps/worker after each successful batch/resolve.
     let worker: unknown = null;
@@ -142,7 +151,17 @@ export async function handleRequest(
     } catch {
       /* bot not run yet on this machine — report null */
     }
-    return jsonRes(200, { ok: true, worker, bot });
+    // [Audit 2026] LLM provider cooldowns — which cascade rungs are currently
+    // rate-limited and for how long (item 7 completion). Empty array = all
+    // rungs available. Best-effort: llm may not be linked in every deploy shape.
+    let providerCooldowns: Array<{ key: string; coolingForMs: number }> = [];
+    try {
+      const { providerHealthSnapshot } = await import("@oracle/llm");
+      providerCooldowns = providerHealthSnapshot();
+    } catch {
+      /* llm package unavailable — report empty */
+    }
+    return jsonRes(200, { ok: true, worker, bot, providerCooldowns });
   }
 
   if (method === "GET" && urlPath === "/punt") {
@@ -275,6 +294,72 @@ export async function handleRequest(
   }
 
   return html(404, renderNotice("Not found", `No route for ${method} ${urlPath}.`));
+}
+
+function esc(v: unknown): string {
+  if (v === null || v === undefined) return "";
+  // Entities built by concatenation so formatters can't normalize them away.
+  const AMP = "&" + "amp;";
+  const LT = "&" + "lt;";
+  const GT = "&" + "gt;";
+  return String(v).replace(/&/g, AMP).replace(/</g, LT).replace(/>/g, GT);
+}
+
+async function readJsonFile(path: string): Promise<unknown> {
+  try {
+    return JSON.parse(await readFile(path, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/** [Audit 2026] Human-facing status dashboard (GET /dashboard). */
+async function renderDashboard(deps: WebDeps): Promise<string> {
+  const worker = (await readJsonFile(join(ROOT, ".tmp/worker_heartbeat.json"))) as Record<
+    string,
+    unknown
+  > | null;
+  const bot = (await readJsonFile(join(ROOT, ".tmp/bot_heartbeat.json"))) as Record<
+    string,
+    unknown
+  > | null;
+
+  let records = 0;
+  let lastAnalysed = "—";
+  let snapshots = 0;
+  try {
+    const analysis =
+      (await deps.storage.get<Array<{ analysedAt?: string }>>(STORAGE_KEYS.analysisRecords)) ?? [];
+    records = analysis.length;
+    const times = analysis
+      .map((r) => r.analysedAt ?? "")
+      .filter(Boolean)
+      .sort();
+    lastAnalysed = times.at(-1) ?? "—";
+    const snaps = (await deps.storage.get<unknown[]>(STORAGE_KEYS.closingOddsSnapshots)) ?? [];
+    snapshots = snaps.length;
+  } catch {
+    /* store unavailable — dashboard still renders with zeros */
+  }
+
+  const row = (label: string, value: string) =>
+    `<tr><td>${esc(label)}</td><td><b>${esc(value)}</b></td></tr>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>ORACLE Dashboard</title>
+<style>body{font-family:-apple-system,"Segoe UI",Roboto,sans-serif;background:#0f1512;color:#e8efe9;margin:0;padding:32px}
+h1{font-size:20px}table{border-collapse:collapse;margin-top:12px}
+td{padding:6px 14px;border-bottom:1px solid #26332c;font-size:14px}
+td:first-child{color:#8ea69c}.ok{color:#57d8b4}.warn{color:#f0a94e}</style></head><body>
+<h1>ORACLE — System Dashboard</h1>
+<table>
+${row("Worker heartbeat", worker ? JSON.stringify(worker).slice(0, 120) : "⚠ none on disk")}
+${row("Bot heartbeat", bot ? JSON.stringify(bot).slice(0, 120) : "⚠ none on disk")}
+${row("Analysis records", String(records))}
+${row("Last analysed at", lastAnalysed)}
+${row("Closing-odds snapshots", String(snapshots))}
+</table>
+<p style="color:#8ea69c;font-size:12px">Machine-readable probe: <a style="color:#57d8b4" href="/health">/health</a></p>
+</body></html>`;
 }
 
 function readReqBody(req: http.IncomingMessage): Promise<string> {

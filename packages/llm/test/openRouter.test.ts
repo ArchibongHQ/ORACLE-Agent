@@ -1,7 +1,11 @@
 /** callOpenRouter / callOpenRouterJson — OpenRouter transport. Pins the "never throws,
  *  returns null on any failure" contract. All network calls stubbed via global fetch. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { callOpenRouter, callOpenRouterJson } from "../src/callOpenRouter.js";
+import {
+  _resetOpenRouterCooldownsForTests,
+  callOpenRouter,
+  callOpenRouterJson,
+} from "../src/callOpenRouter.js";
 import { OPENROUTER_BASE_URL, OPENROUTER_MODELS } from "../src/cascade.js";
 import { chatResponse } from "./helpers.js";
 
@@ -13,6 +17,7 @@ function lastBody(): Record<string, unknown> {
 }
 
 beforeEach(() => {
+  _resetOpenRouterCooldownsForTests();
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
 });

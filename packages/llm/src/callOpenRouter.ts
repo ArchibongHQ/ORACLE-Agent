@@ -6,9 +6,20 @@
  *  Uses response_format: { type: "json_object" } only — never json_schema, which
  *  silently drops reasoning tokens on R1 and other reasoning models. */
 
+import { jitteredBackoffMs, ProviderCooldown, parseRetryAfterMs, sleep } from "./backoff.js";
 import { OPENROUTER_BASE_URL } from "./cascade.js";
 
 const ENDPOINT = `${OPENROUTER_BASE_URL}/chat/completions`;
+
+/** [Audit 2026] Per-model cooldown shared across all callOpenRouter callers in this
+ *  process: after a 429/503 the model is skipped without a network round-trip for
+ *  the cooldown window (or Retry-After, if longer), so batch cascades stop
+ *  re-hitting rate-limited rungs on every fixture. */
+const cooldowns = new ProviderCooldown(30_000);
+
+/** Hard cap on any in-call backoff wait — a decision-layer caller must not stall
+ *  a fixture for more than this on one rung; deeper recovery is the cascade's job. */
+const MAX_IN_CALL_BACKOFF_MS = 4_000;
 
 /** Per-call timeout. Without this, a hung upstream model blocks the entire
  *  decision cascade indefinitely — native fetch has no default timeout. */
@@ -69,15 +80,37 @@ export async function callOpenRouter(
       body.response_format = { type: "json_object" };
     }
 
-    const resp = await fetch(ENDPOINT, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
+    // [Audit 2026] skip immediately while this model is cooling down from a
+    // recent 429/503 — the cascade rolls to the next rung instead.
+    if (cooldowns.isCooling(model)) return _fail(`cooldown active (model=${model})`);
+
+    const doFetch = () =>
+      fetch(ENDPOINT, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+
+    let resp = await doFetch();
+
+    // [Audit 2026] one bounded backoff-and-retry on rate-limit/server errors,
+    // honoring Retry-After when present; then put the model into cooldown.
+    if ((resp.status === 429 || resp.status === 503) && apiKey) {
+      // headers may be absent on stubbed/minimal Response shapes — guard.
+      const retryHeader = (): string | null =>
+        typeof resp.headers?.get === "function" ? resp.headers.get("retry-after") : null;
+      const retryAfter = parseRetryAfterMs(retryHeader());
+      const waitMs = Math.min(retryAfter ?? jitteredBackoffMs(1), MAX_IN_CALL_BACKOFF_MS);
+      await sleep(waitMs);
+      resp = await doFetch();
+      if (!resp.ok && (resp.status === 429 || resp.status === 503)) {
+        cooldowns.hit(model, { retryAfterMs: parseRetryAfterMs(retryHeader()) });
+      }
+    }
     if (!resp.ok) return _fail(`HTTP ${resp.status} (model=${model})`);
 
     const data = (await resp.json()) as {
@@ -95,6 +128,18 @@ export async function callOpenRouter(
       `request failed (model=${model}): ${_sanitizeForLog(err instanceof Error ? err.message : String(err))}`
     );
   }
+}
+
+/** Test hook — clears the module-level per-model cooldown state between tests
+ *  (cooldowns intentionally outlive a single call in production). */
+export function _resetOpenRouterCooldownsForTests(): void {
+  cooldowns.reset();
+}
+
+/** [Audit 2026] Provider health for /health — which models are currently in
+ *  rate-limit cooldown and for how long. Empty array = all rungs available. */
+export function providerHealthSnapshot(): Array<{ key: string; coolingForMs: number }> {
+  return cooldowns.snapshot();
 }
 
 /** Convenience helper for JSON-output layers — builds the system+user message pair
