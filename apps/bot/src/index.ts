@@ -713,6 +713,34 @@ async function handleRun(chatId: string): Promise<void> {
     const notifiers = buildNotifiers(env);
     if (notifiers.length) await notifyAll(notifiers, summary);
 
+    // [2026-08-22 owner fix A] A Telegram /run must ALSO produce the full
+    // SportyBet scrape + consolidated fixtures-markets HTML report — previously
+    // it only ran the API-based analysis and sent a text summary, so "triggered
+    // from Telegram" never delivered the report. Fire-and-forget one-shot of
+    // the worker's acquire+report chain (same pattern as handleGoalsRun); its
+    // own daily-delivered guard makes it a no-op if today's report already went.
+    try {
+      const workerDist = join(ROOT, "apps", "worker", "dist", "index.js");
+      execFile(
+        process.execPath,
+        ["--max-old-space-size=2048", workerDist, "--run-acquire-and-report"],
+        { cwd: ROOT },
+        async (err) => {
+          if (err) {
+            await sendTo(
+              chatId,
+              `⚠️ Scrape/report chain failed: \`${err.message.slice(0, 300)}\`
+Check worker logs.`
+            );
+          } else {
+            await sendTo(chatId, "✅ Scrape complete — fixtures & markets HTML report sent.");
+          }
+        }
+      );
+    } catch {
+      /* never block the summary on the spawn */
+    }
+
     // Phase 5 #1 — Human-in-loop gate before irreversible stake placement.
     // Do NOT auto-book. Instead, ask for explicit confirmation within 60 s.
     if (env.ENABLE_SPORTYBET_BOOKING === "true" && summary.actionable.length > 0) {
