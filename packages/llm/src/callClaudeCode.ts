@@ -30,7 +30,7 @@
  *  (goalsScreen.ts, slateArbiter.ts, callVerification.ts, callKimi.ts,
  *  commentBarOrchestrator.ts, marketExecutor.ts, decision/index.ts's draft +
  *  arbiter tiers) resolves to Opus by inheriting DEFAULT_MODEL. */
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";

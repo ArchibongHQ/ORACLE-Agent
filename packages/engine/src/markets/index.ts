@@ -44,6 +44,7 @@ export type MarketFamily =
   | "winning_margin"
   | "which_team_scores"
   | "combo"
+  | "player_prop"
   | "specials"
   | "exotic";
 
@@ -64,6 +65,20 @@ export interface MarketCatalogEntry {
   specifierShapes: string[];
   /** How many fixtures this market appeared in across the source snapshot(s). */
   fixturesSeen: number;
+  /**
+   * [Audit 2026] Whether the deterministic pricer can price this family today —
+   * mirrors PRICEABLE_FAMILIES at generation time so the catalog is
+   * self-describing for non-TS consumers (MCP tools, Python analytics).
+   * Optional because older generated catalogs predate the field.
+   */
+  priceable?: boolean;
+  /**
+   * [Audit 2026] True when the outcome list was capped at generation time
+   * (player-prop/specials rosters enumerate one outcome per player per
+   * threshold — capped to keep the generated file under Biome's size cap).
+   * The full roster lives in the source snapshot, not the catalog.
+   */
+  outcomesTruncated?: boolean;
 }
 
 /** Families the deterministic pricer (priceAllMarketOutcome / scanMarkets) has a
@@ -170,6 +185,7 @@ export type FamilyLabel =
   | "Winning Margin"
   | "Which Team Scores"
   | "Combo"
+  | "Player Props"
   | "Specials"
   | "Exotic";
 
@@ -199,6 +215,7 @@ export const FAMILY_LABEL: Record<MarketFamily, FamilyLabel> = {
   winning_margin: "Winning Margin",
   which_team_scores: "Which Team Scores",
   combo: "Combo",
+  player_prop: "Player Props",
   specials: "Specials",
   exotic: "Exotic",
 };

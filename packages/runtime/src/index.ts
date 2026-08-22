@@ -187,6 +187,14 @@ export {
 } from "./marketsV3/slateOutputs.js";
 export type { NewsIntelYield } from "./newsIntel.js";
 export { enrichWithNewsIntel, enrichWithNewsIntelReport } from "./newsIntel.js";
+// [Audit 2026] Odds-provider registry hooks (deferred item #14) — new bookmaker
+// adapters register here instead of editing the chain.
+export type { NormalizedOdds, OddsProvider } from "./oddsProviders.js";
+export {
+  buildOddsProviders,
+  registerOddsProvider,
+  runOddsChain,
+} from "./oddsProviders.js";
 // ── Oracle Bet Market & Deterministic Engine adapter (merged 2026-08-21) ────
 export type { SlateRunOptions } from "./oracleBetMarketSlate.js";
 export { runOracleBetMarketSlate, toOracleEngineFixture } from "./oracleBetMarketSlate.js";

@@ -19,9 +19,8 @@ export type { OddsAcquisitionResult } from "./callOdds.js";
 // Odds acquisition
 export { fetchOddsViaGemini } from "./callOdds.js";
 // OpenRouter generic transport (Tier 2/3 fallbacks)
-export { callOpenRouter, callOpenRouterJson } from "./callOpenRouter.js";
 // [Audit 2026] Provider cooldown health for /health (item 7 completion).
-export { providerHealthSnapshot } from "./callOpenRouter.js";
+export { callOpenRouter, callOpenRouterJson, providerHealthSnapshot } from "./callOpenRouter.js";
 export type { PostmortemLossInput, PostmortemSynthesisResult } from "./callPostmortem.js";
 // B5
 export { synthesizePostmortems } from "./callPostmortem.js";

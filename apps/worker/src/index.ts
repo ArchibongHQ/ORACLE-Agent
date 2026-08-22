@@ -33,6 +33,9 @@ import { printEffectiveConfig } from "./effectiveConfig.js";
 import { runGoalsBatch } from "./goalsAccumulator.js";
 import { resolveYesterdayFixtures } from "./resolveYesterday.js";
 import { isStatsGapFillFreshForToday, runStatsGapFill } from "./statsGapFill.js";
+// [Audit 2026] BatchTriggerPolicy extraction (deferred item #8) — the shared
+// slot-floor/6h-repeat/crash-loop gate for both back-online triggers below.
+import { TriggerGate } from "./triggerGate.js";
 import { isDailyBatchFreshForToday, runUnifiedBatchOnce } from "./unifiedBatch.js";
 import { config, env, MARKET_CATALOG_OVERLAY_PATH, PYTHON_BIN, ROOT } from "./workerContext.js";
 import {
@@ -259,7 +262,6 @@ const STALE_ALERT_REPEAT_MS = 12 * 60 * 60 * 1000; // don't re-alert more than e
 // through 06-28 all missed the (then-06:00 UTC) slot, leaving oracle-{date}.html
 // and the booking-eligible picks stale for days. Mirrors isLakeFreshForToday/
 // LAKE_TRIGGER_REPEAT_MS below, but keyed off lastBatch instead of lastAcquire.
-let lastDailyBatchTriggerAt = 0;
 const DAILY_BATCH_TRIGGER_REPEAT_MS = 6 * 60 * 60 * 1000; // don't retry a failing batch more than every 6h
 // Slot floors for the back-online triggers below: "today has no data yet" is
 // true and expected for every minute before the scheduled cron slot, so
@@ -312,8 +314,18 @@ function resolveYesterdayWithTimeout(): Promise<void> {
 // across 09:30 WAT catches up as soon as it restarts, instead of waiting for
 // tomorrow's cron slot. Freshness window (LAKE_STALE_MS) lives in
 // ./workerUtils.js's isLakeFreshForToday, imported above.
-let lastLakeTriggerAt = 0;
 const LAKE_TRIGGER_REPEAT_MS = 6 * 60 * 60 * 1000; // don't retry a failing acquisition more than every 6h
+
+// [Audit 2026] The two back-online trigger gates — policy extracted into
+// triggerGate.ts so the slot/repeat/cooldown rules live in one tested place.
+const lakeTriggerGate = new TriggerGate({
+  slotMinutes: ACQUIRE_SLOT_MINUTES,
+  repeatMs: LAKE_TRIGGER_REPEAT_MS,
+});
+const dailyBatchTriggerGate = new TriggerGate({
+  slotMinutes: DAILY_BATCH_SLOT_MINUTES,
+  repeatMs: DAILY_BATCH_TRIGGER_REPEAT_MS,
+});
 
 // readFixtureReportState/isLakeFreshForToday live in ./workerUtils.js — both
 // read the same HEARTBEAT_FILE imported above.
@@ -359,13 +371,8 @@ async function checkHeartbeatFreshness(): Promise<void> {
 
   // Checked before any lastBatch-related early return below, so a healthy
   // lastBatch never short-circuits this independent trigger.
-  if (
-    !isLakeFreshForToday() &&
-    watMinutesSinceMidnight() >= ACQUIRE_SLOT_MINUTES &&
-    Date.now() - lastLakeTriggerAt >= LAKE_TRIGGER_REPEAT_MS &&
-    Date.now() >= crashLoopCooldownUntil
-  ) {
-    lastLakeTriggerAt = Date.now();
+  if (!isLakeFreshForToday() && lakeTriggerGate.shouldFire(Date.now(), crashLoopCooldownUntil)) {
+    lakeTriggerGate.markFired();
     process.stdout.write(
       "[worker] daily lake stale/missing — triggering back-online acquisition\n"
     );
@@ -396,11 +403,9 @@ async function checkHeartbeatFreshness(): Promise<void> {
   // of the lake/acquire trigger above.
   if (
     !isDailyBatchFreshForToday(lastBatchAt) &&
-    watMinutesSinceMidnight() >= DAILY_BATCH_SLOT_MINUTES &&
-    Date.now() - lastDailyBatchTriggerAt >= DAILY_BATCH_TRIGGER_REPEAT_MS &&
-    Date.now() >= crashLoopCooldownUntil
+    dailyBatchTriggerGate.shouldFire(Date.now(), crashLoopCooldownUntil)
   ) {
-    lastDailyBatchTriggerAt = Date.now();
+    dailyBatchTriggerGate.markFired();
     process.stdout.write(
       "[worker] daily batch stale/missing for today — triggering back-online run\n"
     );

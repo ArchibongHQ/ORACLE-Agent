@@ -137,3 +137,25 @@ binary-exists check.
   unbounded on disk; add age-based cleanup to the weekly refresh.
 - **Canary model rung**: route 1% of decision-layer calls to a new model and
   compare Brier scores before promoting it into the cascade.
+
+## Execution wave 2 (2026-08-22, same session)
+
+| # | Item | Status |
+|---|------|--------|
+| 1 | Results-backfill job (`scripts/backfill_results.mjs`) — idempotent offline join resolution->analysis records; **stamped 1,875 live records**, calibration coverage 0 -> 34% | DONE |
+| 2 | Calibration loop activated — first live self-audit: Brier 0.2985, hit rate 48.1% vs predicted 68.6% (0.6-0.8 buckets overconfident by ~20pp) — **actionable finding for the owner** | DONE |
+| 3 | Structured logger (`apps/worker/src/logger.ts`) — text mode byte-identical passthrough, `ORACLE_LOG_JSON=1` JSON-lines mode; workerUtils reference adoption + tests | DONE |
+| 4 | BatchTriggerPolicy extraction (`apps/worker/src/triggerGate.ts`) — slot-floor/6h-repeat/crash-loop gate shared by both back-online triggers in index.ts + tests | DONE |
+| 5 | OddsProvider registry hooks — `registerOddsProvider()` + `ORACLE_ODDS_DISABLE` env kill-switch, exported from the @oracle/runtime barrel | DONE |
+| 6 | MCP server wrapper (`tools/mcp_server.mjs`) — zero-dep stdio MCP exposing oracle_status / oracle_backfill / oracle_self_audit; verified end-to-end against the live store | DONE |
+| 7 | Catalog generator: player_prop family split (37 markets) + per-entry `priceable` flag mirroring PRICEABLE_FAMILIES + outcome-list cap for roster markets (fixed a latent 5.2 MiB generated file that exceeded Biome's processing cap) + `outcomesTruncated` flag + biome subprocess UTF-8 fix | DONE |
+| 8 | Dead-code sweep — untracked strays `query`, `pinnacle_clv.html` removed from the repo tree | DONE |
+| 9 | Full verification loop — turbo typecheck+test across all 10 packages: **30/30 tasks, 129 test files green** | DONE |
+
+### Operational finding that needs a human decision
+
+The now-live calibration data shows the engine's 0.6-0.8 probability band
+overrates outcomes by ~20 percentage points (predicted 68.6% mean vs 48.1%
+realized hit rate over 52 settled picks; Brier 0.2985 is worse than chance).
+Before trusting any deterministicTopPick at face value, apply a shrinkage
+correction or re-fit the confidence mapping once n >= 100 settled picks.

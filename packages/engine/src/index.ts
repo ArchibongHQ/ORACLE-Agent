@@ -47,6 +47,7 @@ export {
 } from "./decision/index.js";
 export type { MarketExecutorResult, MarketExecutorRiskParams } from "./decision/marketExecutor.js";
 export { runAllMarketsLlmExecutor } from "./decision/marketExecutor.js";
+export { OracleError, toAgentError } from "./errors.js";
 export type { ExecutionResult, LeagueParam } from "./execution/index.js";
 export {
   applyConvergenceTierToStake,
@@ -118,6 +119,19 @@ export {
   MARKET_CATALOG,
   PRICEABLE_FAMILIES,
 } from "./markets/index.js";
+// BTB §26 Absolute Selection Rule (audit 2026-08) — consolidated BEST BET / ALTERNATIVE /
+// AH / ASIAN TOTAL / GEM / AVOID / NO BET block. See docs/audit/AUDIT_REPORT_2026-08.md §5.
+export type {
+  AbsoluteSelection,
+  AbsoluteSelectionOptions,
+  AbsoluteSelectionRow,
+  AbsoluteSelectionSlot,
+} from "./marketsV3/absoluteSelection.js";
+export {
+  buildAbsoluteSelection,
+  familyOfMarketType,
+  toAbsoluteSelectionRows,
+} from "./marketsV3/absoluteSelection.js";
 export type {
   V3AllMarketsInput,
   V3AllMarketsResult,
@@ -125,48 +139,6 @@ export type {
   V3MarketOutcomeAssessment,
 } from "./marketsV3/analyzeFixtureMarkets.js";
 export { analyzeFixtureMarketsV3, sideMatches } from "./marketsV3/analyzeFixtureMarkets.js";
-// ── Oracle Bet Market & Deterministic Engine (merged 2026-08-21) ────────────
-// The single holistic deterministic bet-market engine: absorbs analyze_bets.py
-// (retired), goals-prompt-v4 corrections, and the risk-adjusted +EV discovery
-// methodology. See marketsV3/oracleBetMarketEngine.ts header for the full
-// provenance and the encoded owner rules (Under ban, 1X2 deprioritization,
-// NO BET as first-class, >150 scraped-markets depth floor).
-export type {
-  EngineOptions,
-  EnsembleInfo,
-  FixtureAnalysis,
-  GateResult,
-  MatchRegime,
-  OracleBetCandidate,
-  OracleBetMarketSlate,
-  OracleEngineFixture,
-  OracleEngineOdds,
-} from "./marketsV3/oracleBetMarketEngine.js";
-export {
-  analyzeFixture,
-  buildEnsembleLambda,
-  buildMatrix,
-  computeDqs,
-  DEFAULT_MIN_MARKETS,
-  deriveOddsConsistentSplit,
-  detectRegime,
-  devig2,
-  devig3,
-  expectedGoals,
-  gateG1ModelMarketDivergence,
-  gateG2ModelThreshold,
-  gateG3BttsHeavySuperior,
-  gateG4BttsNoWhenOver25High,
-  gateG5Dc12DrawProb,
-  gateG6AwayWinLongPrice,
-  HFA_DEFAULT,
-  meetsMarketDepth,
-  marketProbFromLambda,
-  occamPenaltyFor,
-  poissonPmf,
-  rankMarket,
-  runOracleBetMarketEngine,
-} from "./marketsV3/oracleBetMarketEngine.js";
 export type { V3MarketClass } from "./marketsV3/classes.js";
 export {
   CLASS_L_MAX_ODDS,
@@ -286,6 +258,52 @@ export {
   V3_GRID_MAX_GOALS,
   winPushSplit,
 } from "./marketsV3/grid.js";
+// ── Oracle Bet Market & Deterministic Engine (merged 2026-08-21) ────────────
+// The single holistic deterministic bet-market engine: absorbs analyze_bets.py
+// (retired), goals-prompt-v4 corrections, and the risk-adjusted +EV discovery
+// methodology. See marketsV3/oracleBetMarketEngine.ts header for the full
+// provenance and the encoded owner rules (Under ban, 1X2 deprioritization,
+// NO BET as first-class, >150 scraped-markets depth floor).
+export type {
+  EngineOptions,
+  EnsembleInfo,
+  FixtureAnalysis,
+  GateResult,
+  MatchRegime,
+  OracleBetCandidate,
+  OracleBetMarketSlate,
+  OracleEngineFixture,
+  OracleEngineOdds,
+} from "./marketsV3/oracleBetMarketEngine.js";
+export {
+  analyzeFixture,
+  buildEnsembleLambda,
+  // [Audit 2026] The v3 engine's simplified Poisson matrix keeps its own name —
+  // it was shadowing math/index.ts's full Dixon-Coles+ZIP buildMatrix via the
+  // barrel (export * silently drops clashing names), which made T102's ZIP
+  // inflation assertion compare the v3 matrix against itself.
+  buildMatrix as buildMatrixV3,
+  computeDqs,
+  DEFAULT_MIN_MARKETS,
+  deriveOddsConsistentSplit,
+  detectRegime,
+  devig2,
+  devig3,
+  expectedGoals,
+  gateG1ModelMarketDivergence,
+  gateG2ModelThreshold,
+  gateG3BttsHeavySuperior,
+  gateG4BttsNoWhenOver25High,
+  gateG5Dc12DrawProb,
+  gateG6AwayWinLongPrice,
+  HFA_DEFAULT,
+  marketProbFromLambda,
+  meetsMarketDepth,
+  occamPenaltyFor,
+  poissonPmf,
+  rankMarket,
+  runOracleBetMarketEngine,
+} from "./marketsV3/oracleBetMarketEngine.js";
 export type {
   V3ChunkStatus,
   V3ClassMix,

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Audit item 4: grouped minor bumps, weekly schedule, lockfile maintenance.",
+  "extends": ["config:recommended", ":semanticCommits"],
+  "timezone": "Africa/Lagos",
+  "schedule": ["after 6am and before 9am every weekday"],
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 6am on monday"]
+  },
+  "packageRules": [
+    {
+      "description": "Group all minor+patch dev tooling bumps into one PR",
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "minor-and-patch",
+      "automerge": false
+    },
+    {
+      "description": "Major bumps (e.g. TypeScript 7, Vitest 4) always get their own PR + full pipeline run",
+      "matchUpdateTypes": ["major"],
+      "labels": ["major-bump"]
+    },
+    {
+      "description": "Never auto-bump the betting engine's runtime deps without review",
+      "matchPackagePatterns": ["^@oracle/"],
+      "enabled": false
+    }
+  ]
+}

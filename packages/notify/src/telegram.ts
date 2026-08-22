@@ -1,4 +1,5 @@
 /** Telegram push notifier — zero-dep (fetch to the Bot API, https.request fallback). */
+import { createHash } from "node:crypto";
 import { request as httpsRequest } from "node:https";
 import { isRetriableNetworkError, withRetry } from "@oracle/engine";
 import type { BatchSummary, Notifier } from "./types.js";
@@ -30,6 +31,29 @@ export class TelegramNotifier implements Notifier {
     private botToken: string,
     private chatId: string
   ) {}
+
+  /** [Audit 2026] Idempotency guard: withRetry re-POSTs after transport timeouts,
+   *  but the first attempt may have actually been delivered ("timeout but sent").
+   *  Dedupe by content hash + chatId so a retried send never double-posts.
+   *  - recentSends: key -> last successful send time; identical content inside
+   *    the TTL window is skipped entirely.
+   *  - inflight: concurrent identical sends share one promise instead of racing. */
+  private static readonly DEDUPE_TTL_MS = 10 * 60_000;
+  private readonly recentSends = new Map<string, number>();
+  private readonly inflight = new Map<string, Promise<void>>();
+
+  private dedupeKey(text: string): string {
+    return createHash("sha256")
+      .update(`${this.chatId}
+${text}`)
+      .digest("hex");
+  }
+
+  private pruneRecent(now: number): void {
+    for (const [k, t] of this.recentSends) {
+      if (now - t > TelegramNotifier.DEDUPE_TTL_MS) this.recentSends.delete(k);
+    }
+  }
 
   /** POST a JSON body to the Bot API. Tries undici `fetch` first; on a transport-level
    *  failure ("fetch failed" — thrown by fetch before any HTTP response, typically an
@@ -104,6 +128,29 @@ export class TelegramNotifier implements Notifier {
   async notify(summary: BatchSummary): Promise<void> {
     const url = `https://api.telegram.org/bot${this.botToken}/sendMessage`;
     const text = truncateMessage(formatSummaryText(summary));
+
+    // [Audit 2026] dedupe: skip if this exact message already went out recently,
+    // and coalesce concurrent duplicates onto one in-flight send.
+    const now = Date.now();
+    this.pruneRecent(now);
+    const key = this.dedupeKey(text);
+    const lastSent = this.recentSends.get(key);
+    if (lastSent !== undefined) return;
+    const pending = this.inflight.get(key);
+    if (pending) return pending;
+
+    const run = this.sendNotify(url, text).then(() => {
+      this.recentSends.set(key, Date.now());
+    });
+    this.inflight.set(key, run);
+    try {
+      await run;
+    } finally {
+      this.inflight.delete(key);
+    }
+  }
+
+  private async sendNotify(url: string, text: string): Promise<void> {
     const send = (useMarkdown: boolean): Promise<SendResponse> =>
       this.post(
         url,

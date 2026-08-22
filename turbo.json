@@ -10,7 +10,7 @@
     },
     "test": {
       "dependsOn": ["^build"],
-      "outputs": [],
+      "outputs": [".vitest-reports/**"],
       "inputs": ["src/**", "test/**", "vitest.config.*", "tsconfig.json", "package.json"]
     },
     "lint": {}

@@ -882,8 +882,35 @@ export interface OddsProviderKeys {
   sportyBetSidecarPath?: string;
 }
 
+// ── [Audit 2026] Registry extension hooks (deferred item #14) ────────────────
+// Adding a bookmaker (Bet9ja, 1xBet, ...) is now: implement OddsProvider,
+// registerOddsProvider(makeBet9jaProvider(...)) once at startup — no surgery on
+// this chain. Ops can also disable any built-in provider by name without a
+// code change via ORACLE_ODDS_DISABLE="sharpapi-io,sportsgameodds" (comma-
+// separated, case-insensitive match against provider.name).
+
+const extraProviders: OddsProvider[] = [];
+
+/** Register an additional odds provider (e.g. a new bookmaker adapter). It is
+ *  merged into every subsequent buildOddsProviders() call in tier order. */
+export function registerOddsProvider(provider: OddsProvider): void {
+  extraProviders.push(provider);
+}
+
+/** Providers disabled for this process via ORACLE_ODDS_DISABLE (lowercased set). */
+function disabledProviders(): Set<string> {
+  const raw = process.env.ORACLE_ODDS_DISABLE ?? "";
+  return new Set(
+    raw
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+  );
+}
+
 /** Build the full provider registry in tier order. */
 export function buildOddsProviders(keys: OddsProviderKeys): OddsProvider[] {
+  const disabled = disabledProviders();
   return [
     makeDailyLakeOddsProvider(),
     makeSharpApiIoProvider(keys.sharpApiIoKey),
@@ -892,7 +919,10 @@ export function buildOddsProviders(keys: OddsProviderKeys): OddsProvider[] {
     makeOddsPapiProvider(keys.oddsPapiKey),
     makeSportsGameOddsProvider(keys.sportsGameOddsKey),
     makeSportyBetSidecarProvider(keys.sportyBetSidecarPath ?? SPORTYBET_SIDECAR_PATH),
-  ].sort((a, b) => a.tier - b.tier);
+    ...extraProviders,
+  ]
+    .filter((p) => !disabled.has(p.name.toLowerCase()))
+    .sort((a, b) => a.tier - b.tier);
 }
 
 /** Run the structured-provider fallback chain for one fixture.
