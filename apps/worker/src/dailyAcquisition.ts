@@ -358,16 +358,28 @@ export async function sendDailyFixtureReport(): Promise<void> {
       // (checkHeartbeatFreshness) will re-enter sendDailyFixtureReport once
       // markets are enriched and deliver the enriched HTML then.
       if (hasCreds) {
-        const sent = await sendTelegramDocument(
-          env.TELEGRAM_BOT_TOKEN as string,
-          env.TELEGRAM_CHAT_ID as string,
-          result.htmlPagePath,
-          `ORACLE fixtures & markets (open in browser — tap a fixture to expand its markets) — ${today} (${result.fixtureCount} fixtures) [markets pending]\n${formatXgCoverageNote(result.xgCoverage)}${dataHealthLine ? `\n${dataHealthLine}` : ""}${result.slateGreenFlagProfile ? `\n${result.slateGreenFlagProfile}` : ""}`
-        );
-        if (sent) {
+        // [2026-08-22 HTML-split] Deliver every part — usually one; an
+        // oversized page arrives as -part{i}of{n} files under the 50MB cap.
+        let partsSent = 0;
+        for (let i = 0; i < result.htmlPartPaths.length; i++) {
+          const partSuffix =
+            result.htmlPartPaths.length > 1
+              ? ` [file ${i + 1}/${result.htmlPartPaths.length}]`
+              : "";
+          const sent = await sendTelegramDocument(
+            env.TELEGRAM_BOT_TOKEN as string,
+            env.TELEGRAM_CHAT_ID as string,
+            result.htmlPartPaths[i] as string,
+            `ORACLE fixtures & markets (open in browser — tap a fixture to expand its markets) — ${today} (${result.fixtureCount} fixtures)${partSuffix} [markets pending]\n${formatXgCoverageNote(result.xgCoverage)}${dataHealthLine ? `\n${dataHealthLine}` : ""}${result.slateGreenFlagProfile ? `\n${result.slateGreenFlagProfile}` : ""}`
+          );
+          if (sent) partsSent++;
+        }
+        if (partsSent === result.htmlPartPaths.length) {
           process.stdout.write(`[fixture-report] delivered HTML for ${today} — markets deferred\n`);
         } else {
-          process.stderr.write(`[fixture-report] WARN HTML delivery failed for ${today}\n`);
+          process.stderr.write(
+            `[fixture-report] WARN HTML delivery failed for ${today} (${partsSent}/${result.htmlPartPaths.length})\n`
+          );
         }
       } else {
         process.stderr.write(
@@ -380,7 +392,7 @@ export async function sendDailyFixtureReport(): Promise<void> {
     // consolidated HTML report (owner rule: no more spreadsheets on Telegram).
     // The xlsx workbooks are still written to disk (LLM feed / debug) but are
     // never sent.
-    const allPaths = [result.htmlPagePath, result.fixturesPath, ...result.marketsPaths];
+    const allPaths = [...result.htmlPartPaths, result.fixturesPath, ...result.marketsPaths];
     for (const p of allPaths) {
       const kb = Math.round(statSync(p).size / 1024);
       process.stdout.write(`[fixture-report] wrote ${p} (${kb}KB)\n`);
@@ -414,21 +426,28 @@ export async function sendDailyFixtureReport(): Promise<void> {
     }
 
     if (hasCreds) {
-      const total = 1; // single-file delivery: the consolidated HTML only
+      // [2026-08-22 HTML-split] The consolidated HTML may exceed Telegram's
+      // 50MB sendDocument limit on a fully-enriched slate (confirmed live:
+      // 59MB rejected). htmlPartPaths is [page] when it fits, else the
+      // fixture-boundary part files — each delivered with its own caption.
+      const total = result.htmlPartPaths.length;
       // Track actual delivery outcome — sendTelegramDocument reports
       // success/failure so the "delivered" log and heartbeat stay honest.
       let succeeded = 0;
-      if (
-        await sendTelegramDocument(
-          env.TELEGRAM_BOT_TOKEN as string,
-          env.TELEGRAM_CHAT_ID as string,
-          result.htmlPagePath,
-          truncateCaption(
-            `ORACLE fixtures & markets (open in browser — tap a fixture to expand its markets) — ${today} (${result.fixtureCount} fixtures)\n${formatXgCoverageNote(result.xgCoverage)}${dataHealthLine ? `\n${dataHealthLine}` : ""}${result.slateGreenFlagProfile ? `\n${result.slateGreenFlagProfile}` : ""}${topPicksSummary ? `\n${topPicksSummary}` : ""}${topBankersSummary ? `\n\n${topBankersSummary}` : ""}`
+      for (let i = 0; i < total; i++) {
+        const partSuffix = total > 1 ? ` [file ${i + 1}/${total}]` : "";
+        if (
+          await sendTelegramDocument(
+            env.TELEGRAM_BOT_TOKEN as string,
+            env.TELEGRAM_CHAT_ID as string,
+            result.htmlPartPaths[i] as string,
+            truncateCaption(
+              `ORACLE fixtures & markets (open in browser — tap a fixture to expand its markets) — ${today} (${result.fixtureCount} fixtures)${partSuffix}\n${formatXgCoverageNote(result.xgCoverage)}${dataHealthLine ? `\n${dataHealthLine}` : ""}${result.slateGreenFlagProfile ? `\n${result.slateGreenFlagProfile}` : ""}${i === 0 && topPicksSummary ? `\n${topPicksSummary}` : ""}${i === 0 && topBankersSummary ? `\n\n${topBankersSummary}` : ""}`
+            )
           )
-        )
-      ) {
-        succeeded++;
+        ) {
+          succeeded++;
+        }
       }
       if (succeeded === total) {
         process.stdout.write(

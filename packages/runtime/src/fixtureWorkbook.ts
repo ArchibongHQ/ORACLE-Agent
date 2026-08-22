@@ -1131,11 +1131,70 @@ export async function writeFixturesMarketsPageAsync(
   deps: FixtureWorkbookDeps,
   outDir = ".tmp/reports"
 ): Promise<string> {
+  const { pagePath } = await writeFixturesMarketsPageWithParts(events, date, deps, outDir);
+  return pagePath;
+}
+
+/** Telegram sendDocument hard limit is 50MB — a fully-enriched slate's HTML
+ *  page blows past it (confirmed live 2026-08-22: 59MB, delivery rejected).
+ *  Split at <details> fixture boundaries into self-contained part files, each
+ *  carrying the same <head>/CSS so every part opens standalone in a browser. */
+export const TELEGRAM_HTML_BUDGET_BYTES = 45 * 1024 * 1024;
+
+function splitHtmlIntoParts(html: string, budgetBytes: number): string[] {
+  const byteLen = (s: string): number => Buffer.byteLength(s, "utf8");
+  if (byteLen(html) <= budgetBytes) return [html];
+  const bodyOpen = html.indexOf("<body>");
+  const bodyClose = html.lastIndexOf("</body>");
+  if (bodyOpen === -1 || bodyClose === -1) return [html]; // unexpected shape — ship as-is
+  const head = html.slice(0, bodyOpen + "<body>".length);
+  const body = html.slice(bodyOpen + "<body>".length, bodyClose);
+  const suffix = html.slice(bodyClose);
+  const markers: number[] = [0];
+  let idx = body.indexOf("<details>");
+  while (idx !== -1) {
+    markers.push(idx);
+    idx = body.indexOf("<details>", idx + 1);
+  }
+  markers.push(body.length);
+  const parts: string[] = [];
+  let start = 0;
+  for (let m = 1; m < markers.length; m++) {
+    if (byteLen(body.slice(start, markers[m]!)) > budgetBytes && m > 1) {
+      parts.push(head + body.slice(start, markers[m - 1]!) + suffix);
+      start = markers[m - 1]!;
+    }
+  }
+  parts.push(head + body.slice(start) + suffix);
+  return parts;
+}
+
+/** Write the HTML page plus, when it exceeds the Telegram budget, part files.
+ *  Returns the primary path (always written, full content) and the list of
+ *  deliverable part paths (single-element when the page fits the budget). */
+export async function writeFixturesMarketsPageWithParts(
+  events: SportyBetEvent[],
+  date: string,
+  deps: FixtureWorkbookDeps,
+  outDir = ".tmp/reports",
+  budgetBytes = TELEGRAM_HTML_BUDGET_BYTES
+): Promise<{ pagePath: string; partPaths: string[] }> {
   await mkdir(outDir, { recursive: true });
   const outPath = join(outDir, `oracle-fixtures-markets-${date}.html`);
   const html = await renderFixturesMarketsPageAsync(events, date, deps);
   await writeFile(outPath, html, "utf8");
-  return outPath;
+  const parts = splitHtmlIntoParts(html, budgetBytes);
+  if (parts.length === 1) return { pagePath: outPath, partPaths: [outPath] };
+  const partPaths: string[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const p = join(outDir, `oracle-fixtures-markets-${date}-part${i + 1}of${parts.length}.html`);
+    await writeFile(p, parts[i] as string, "utf8");
+    partPaths.push(p);
+  }
+  process.stdout.write(
+    `[fixture-workbook] HTML page ${Math.round(Buffer.byteLength(html, "utf8") / 1024)}KB exceeds the Telegram budget — split into ${parts.length} parts\n`
+  );
+  return { pagePath: outPath, partPaths };
 }
 
 /** Telegram delivery budget per file.
@@ -1327,6 +1386,9 @@ export async function generateAndWriteFixtureWorkbook(
   fixturesPath: string;
   marketsPaths: string[];
   htmlPagePath: string;
+  /** Deliverable HTML paths — [pagePath] when the page fits the Telegram
+   *  budget, else the -part{i}of{n} split files (never the oversized primary). */
+  htmlPartPaths: string[];
   fixtureCount: number;
   marketsEmpty: boolean;
   xgCoverage: XgCoverage;
@@ -1351,7 +1413,8 @@ export async function generateAndWriteFixtureWorkbook(
   ]);
   const deps = { lineups, newsByTeam };
   const files = await writeFixtureReportFiles(index.events, date, deps, outDir);
-  const htmlPagePath = await writeFixturesMarketsPageAsync(index.events, date, deps, outDir);
+  const { pagePath: htmlPagePath, partPaths: htmlPartPaths } =
+    await writeFixturesMarketsPageWithParts(index.events, date, deps, outDir);
   const slateProfile = slateGreenFlagProfile(
     index.events.map((e) => summarizeGreenFlags(e)),
     index.events.length
@@ -1359,6 +1422,7 @@ export async function generateAndWriteFixtureWorkbook(
   return {
     ...files,
     htmlPagePath,
+    htmlPartPaths,
     fixtureCount: index.events.length,
     marketsEmpty,
     xgCoverage: computeXgCoverage(index.events),
