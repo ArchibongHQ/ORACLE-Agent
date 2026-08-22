@@ -720,10 +720,14 @@ async function handleRun(chatId: string): Promise<void> {
     // the worker's acquire+report chain (same pattern as handleGoalsRun); its
     // own daily-delivered guard makes it a no-op if today's report already went.
     try {
+      // [2026-08-22 OOM fix] The 814-fixture report generation OOMs at a 2 GB
+      // old-space cap (confirmed live: "Reached heap limit" at ~2.1 GB during
+      // generateAndWriteFixtureWorkbook) — 4096 MB lets V8 GC under pressure
+      // instead of dying silently mid-render and losing the day's report.
       const workerDist = join(ROOT, "apps", "worker", "dist", "index.js");
       execFile(
         process.execPath,
-        ["--max-old-space-size=2048", workerDist, "--run-acquire-and-report"],
+        ["--max-old-space-size=4096", workerDist, "--run-acquire-and-report"],
         { cwd: ROOT },
         async (err) => {
           if (err) {
@@ -767,13 +771,14 @@ async function handleGoalsRun(chatId: string): Promise<void> {
     "⚽ *Triggering goals ACCA run…*\nScrape → funnel → 5 slips → Telegram. Takes 2–5 min."
   );
   const workerDist = join(ROOT, "apps", "worker", "dist", "index.js");
-  // --max-old-space-size=2048: this box SIGKILLs the default-heap goals run mid-funnel
-  // (Windows OOM — see oracle_turbo_oom_windows memory). The funnel loads the full
-  // SportyBet pool + per-fixture analysis; a 2 GB old-space cap lets V8 GC under
-  // pressure instead of the process being killed before reaching slip dispatch.
+  // --max-old-space-size=4096: this box SIGKILLs the default-heap goals run mid-funnel
+  // (Windows OOM — see oracle_turbo_oom_windows memory), and the fixture-report path
+  // confirmed live 2026-08-22 that even 2 GB is not enough for full-slate generation
+  // ("Reached heap limit" at ~2.1 GB). 4 GB lets V8 GC under pressure instead of the
+  // process being killed before reaching slip dispatch / report delivery.
   execFile(
     process.execPath,
-    ["--max-old-space-size=2048", workerDist, "--run-goals-now"],
+    ["--max-old-space-size=4096", workerDist, "--run-goals-now"],
     { cwd: ROOT },
     async (err) => {
       if (err) {
