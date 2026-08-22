@@ -38,16 +38,17 @@
  *   .tmp/top39_final_{date}.json   — machine-readable candidates
  *   (HTML rendered separately by scripts/render_top39_html.py)
  */
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+
 import { execFileSync } from "node:child_process";
-import { join, dirname } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  loadSportyBetIndex,
   buildFixtureDataAnalysis,
-  summarizeGreenFlags,
+  loadSportyBetIndex,
   rankBetCandidates,
   runOracleBetMarketSlate,
+  summarizeGreenFlags,
 } from "../dist/index.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
@@ -185,7 +186,11 @@ function getGgNgOdds(ev, side) {
 }
 
 function getTeamTotalAwayOdds(ev, away, line) {
-  const m = findMarket(ev, `^${away.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} Over/Under$`, `total=${line}$`);
+  const m = findMarket(
+    ev,
+    `^${away.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} Over/Under$`,
+    `total=${line}$`
+  );
   if (!m) return null;
   return outcomeOdds(m, "^Over");
 }
@@ -198,21 +203,36 @@ function getAwayGoalBounds(ev, bounds) {
 
 function getMarketOdds(ev, kind, params, away) {
   switch (kind) {
-    case "ou": return getOuOdds(ev, params.line);
-    case "ah": return getAhOdds(ev, params.line, params.side);
-    case "dc": return getDcOdds(ev, params.leg);
-    case "dnb": return getDnbOdds(ev, params.side);
-    case "weh": return getWehOdds(ev, params.side);
-    case "combo_away_or_over": return getComboOdds(ev, "^Away or Over 2\\.5$");
-    case "combo_home_or_over": return getComboOdds(ev, "^Home Team or Over 2\\.5$");
-    case "goal_bounds": return getGoalBounds(ev, params.bounds);
-    case "away_goal_bounds": return getAwayGoalBounds(ev, params.bounds);
-    case "bh_under15_no": return getBhUnder15No(ev);
-    case "h2_dc": return getH2DcOdds(ev, params.leg);
-    case "corners": return getCornersOdds(ev, params.line);
-    case "gg_ng": return getGgNgOdds(ev, params.side);
-    case "team_total_away": return getTeamTotalAwayOdds(ev, away, params.line);
-    default: return null;
+    case "ou":
+      return getOuOdds(ev, params.line);
+    case "ah":
+      return getAhOdds(ev, params.line, params.side);
+    case "dc":
+      return getDcOdds(ev, params.leg);
+    case "dnb":
+      return getDnbOdds(ev, params.side);
+    case "weh":
+      return getWehOdds(ev, params.side);
+    case "combo_away_or_over":
+      return getComboOdds(ev, "^Away or Over 2\\.5$");
+    case "combo_home_or_over":
+      return getComboOdds(ev, "^Home Team or Over 2\\.5$");
+    case "goal_bounds":
+      return getGoalBounds(ev, params.bounds);
+    case "away_goal_bounds":
+      return getAwayGoalBounds(ev, params.bounds);
+    case "bh_under15_no":
+      return getBhUnder15No(ev);
+    case "h2_dc":
+      return getH2DcOdds(ev, params.leg);
+    case "corners":
+      return getCornersOdds(ev, params.line);
+    case "gg_ng":
+      return getGgNgOdds(ev, params.side);
+    case "team_total_away":
+      return getTeamTotalAwayOdds(ev, away, params.line);
+    default:
+      return null;
   }
 }
 
@@ -247,12 +267,14 @@ function modelProbForMarket(panel, kind, params, marketOdds) {
       if (!row && (line === 2 || line === 3)) {
         row = panel.goalsOU.find((l) => l.line === line + 0.5);
       }
-      if (!row) return { modelProb: 1 / marketOdds, bookProb: 1 / marketOdds, note: "pass-through" };
+      if (!row)
+        return { modelProb: 1 / marketOdds, bookProb: 1 / marketOdds, note: "pass-through" };
       return { modelProb: row.overPct / 100, bookProb: 1 / marketOdds, note: "engine goalsOU" };
     }
     case "ah": {
       const row = panel.asianHandicap.find((a) => a.line === params.line);
-      if (!row) return { modelProb: 1 / marketOdds, bookProb: 1 / marketOdds, note: "pass-through" };
+      if (!row)
+        return { modelProb: 1 / marketOdds, bookProb: 1 / marketOdds, note: "pass-through" };
       return {
         modelProb: (params.side === "home" ? row.home : row.away) / 100,
         bookProb: 1 / marketOdds,
@@ -261,11 +283,15 @@ function modelProbForMarket(panel, kind, params, marketOdds) {
     }
     case "dc": {
       const map = {
-        "12": panel.doubleChance.homeAway,
+        12: panel.doubleChance.homeAway,
         "1x": panel.doubleChance.homeDraw,
         x2: panel.doubleChance.drawAway,
       };
-      return { modelProb: map[params.leg] / 100, bookProb: 1 / marketOdds, note: "engine doubleChance" };
+      return {
+        modelProb: map[params.leg] / 100,
+        bookProb: 1 / marketOdds,
+        note: "engine doubleChance",
+      };
     }
     case "dnb": {
       const p = params.side === "home" ? panel.dnb.home : panel.dnb.away;
@@ -279,28 +305,47 @@ function modelProbForMarket(panel, kind, params, marketOdds) {
     case "combo_away_or_over": {
       const awayWin = (panel.result1x2[2]?.modelPct ?? 0) / 100;
       const over25 = (panel.goalsOU.find((l) => l.line === 2.5)?.overPct ?? 0) / 100;
-      return { modelProb: awayWin + over25 - awayWin * over25, bookProb: 1 / marketOdds, note: "engine 1x2+goalsOU" };
+      return {
+        modelProb: awayWin + over25 - awayWin * over25,
+        bookProb: 1 / marketOdds,
+        note: "engine 1x2+goalsOU",
+      };
     }
     case "combo_home_or_over": {
       const homeWin = (panel.result1x2[0]?.modelPct ?? 0) / 100;
       const over25 = (panel.goalsOU.find((l) => l.line === 2.5)?.overPct ?? 0) / 100;
-      return { modelProb: homeWin + over25 - homeWin * over25, bookProb: 1 / marketOdds, note: "engine 1x2+goalsOU" };
+      return {
+        modelProb: homeWin + over25 - homeWin * over25,
+        bookProb: 1 / marketOdds,
+        note: "engine 1x2+goalsOU",
+      };
     }
     case "goal_bounds": {
       const row = panel.goalsOU.find((l) => l.line === 2.5);
-      if (!row) return { modelProb: 1 / marketOdds, bookProb: 1 / marketOdds, note: "pass-through" };
-      return { modelProb: row.overPct / 100, bookProb: 1 / marketOdds, note: "engine goalsOU O2.5" };
+      if (!row)
+        return { modelProb: 1 / marketOdds, bookProb: 1 / marketOdds, note: "pass-through" };
+      return {
+        modelProb: row.overPct / 100,
+        bookProb: 1 / marketOdds,
+        note: "engine goalsOU O2.5",
+      };
     }
     case "bh_under15_no":
-      return { modelProb: panel.bothHalves.under15No / 100, bookProb: 1 / marketOdds, note: "engine bothHalves" };
+      return {
+        modelProb: panel.bothHalves.under15No / 100,
+        bookProb: 1 / marketOdds,
+        note: "engine bothHalves",
+      };
     case "corners": {
       const row = panel.cornersOU.find((l) => l.line === params.line);
-      if (!row) return { modelProb: 1 / marketOdds, bookProb: 1 / marketOdds, note: "pass-through" };
+      if (!row)
+        return { modelProb: 1 / marketOdds, bookProb: 1 / marketOdds, note: "pass-through" };
       return { modelProb: row.overPct / 100, bookProb: 1 / marketOdds, note: "engine cornersOU" };
     }
     case "gg_ng": {
       const row = panel.btts.find((r) => r.label === "Yes");
-      if (!row) return { modelProb: 1 / marketOdds, bookProb: 1 / marketOdds, note: "pass-through" };
+      if (!row)
+        return { modelProb: 1 / marketOdds, bookProb: 1 / marketOdds, note: "pass-through" };
       return { modelProb: row.modelPct / 100, bookProb: 1 / marketOdds, note: "engine btts" };
     }
     case "away_goal_bounds": {
@@ -308,15 +353,25 @@ function modelProbForMarket(panel, kind, params, marketOdds) {
       // away team goals O/U 1.5 line as the closest priceable model signal,
       // else bookmaker pass-through.
       const awayRow = panel.teamGoalsOU?.away?.find((l) => l.line === 1.5);
-      if (!awayRow) return { modelProb: 1 / marketOdds, bookProb: 1 / marketOdds, note: "pass-through" };
-      return { modelProb: awayRow.overPct / 100, bookProb: 1 / marketOdds, note: "engine teamGoalsOU away" };
+      if (!awayRow)
+        return { modelProb: 1 / marketOdds, bookProb: 1 / marketOdds, note: "pass-through" };
+      return {
+        modelProb: awayRow.overPct / 100,
+        bookProb: 1 / marketOdds,
+        note: "engine teamGoalsOU away",
+      };
     }
     case "team_total_away": {
       // Away team totals line N == away team goals O/U line N.
       const line = params.line;
       const awayRow = panel.teamGoalsOU?.away?.find((l) => l.line === line);
-      if (!awayRow) return { modelProb: 1 / marketOdds, bookProb: 1 / marketOdds, note: "pass-through" };
-      return { modelProb: awayRow.overPct / 100, bookProb: 1 / marketOdds, note: "engine teamGoalsOU away" };
+      if (!awayRow)
+        return { modelProb: 1 / marketOdds, bookProb: 1 / marketOdds, note: "pass-through" };
+      return {
+        modelProb: awayRow.overPct / 100,
+        bookProb: 1 / marketOdds,
+        note: "engine teamGoalsOU away",
+      };
     }
     case "h2_dc":
       return { modelProb: 1 / marketOdds, bookProb: 1 / marketOdds, note: "pass-through" };
@@ -335,7 +390,9 @@ function applyPostMortemGates(c, panel) {
 
   // G1: model-market divergence cap (Riga Over 2 lost on 22pp divergence).
   if (divergence > 15) {
-    reasons.push(`G1 model-market divergence ${divergence.toFixed(1)}pp > 15pp (model error signal)`);
+    reasons.push(
+      `G1 model-market divergence ${divergence.toFixed(1)}pp > 15pp (model error signal)`
+    );
   }
 
   // G2: 1X2 picks require model > 50% (Hapoel Tel Aviv Home Win lost at 47.2%).
@@ -356,12 +413,17 @@ function applyPostMortemGates(c, panel) {
   if (c.market?.toLowerCase().includes("btts") && c.market?.toLowerCase().includes("no")) {
     const over25 = panel?.goalsOU?.find((l) => l.line === 2.5)?.overPct ?? 0;
     if (over25 > 45) {
-      reasons.push(`G4 BTTS No vetoed: model Over 2.5 ${over25.toFixed(1)}% > 45% (goals contradict)`);
+      reasons.push(
+        `G4 BTTS No vetoed: model Over 2.5 ${over25.toFixed(1)}% > 45% (goals contradict)`
+      );
     }
   }
 
   // G5: DC 12 vetoed when draw probability > 30% (Molodechno DC 12 lost 2-2).
-  if (c.market?.toLowerCase().includes("double chance") && c.market?.toLowerCase().includes("home or away")) {
+  if (
+    c.market?.toLowerCase().includes("double chance") &&
+    c.market?.toLowerCase().includes("home or away")
+  ) {
     const drawPct = panel?.result1x2?.[1]?.modelPct ?? 0;
     if (drawPct > 30) {
       reasons.push(`G5 DC 12 vetoed: draw ${drawPct.toFixed(1)}% > 30% (DC 12 loses on draw)`);
@@ -370,7 +432,9 @@ function applyPostMortemGates(c, panel) {
 
   // G6: Away Win at odds > 2.5 requires model > 40% (EC Vitoria Away Win lost 1-1).
   if (c.market?.toLowerCase().includes("away win") && c.odds > 2.5 && modelPct <= 40) {
-    reasons.push(`G6 Away Win @ ${c.odds.toFixed(2)} model ${modelPct.toFixed(1)}% <= 40% (draw risk)`);
+    reasons.push(
+      `G6 Away Win @ ${c.odds.toFixed(2)} model ${modelPct.toFixed(1)}% <= 40% (draw risk)`
+    );
   }
 
   return { pass: reasons.length === 0, reasons };

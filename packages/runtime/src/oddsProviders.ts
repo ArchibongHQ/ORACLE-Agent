@@ -34,6 +34,7 @@
  *  Providers whose key is absent are skipped silently (config.ts pattern).
  */
 import { readFile } from "node:fs/promises";
+import { OracleError } from "@oracle/engine";
 import { SPORTYBET_SIDECAR_PATH } from "./selectFixtures.js";
 import { flattenSidecarOdds } from "./sidecarOdds.js";
 import { namesMatch } from "./teamNames.js";
@@ -174,7 +175,10 @@ export function makeSharpApiIoProvider(apiKey: string | undefined): OddsProvider
         signal: AbortSignal.timeout(15_000),
       });
       if (!res.ok) {
-        if (res.status === 429) throw new Error("sharpapi-io: quota exhausted");
+        if (res.status === 429)
+          throw new OracleError("RATE_LIMITED", "sharpapi-io: quota exhausted", {
+            retriable: true,
+          });
         return null;
       }
       const json = (await res.json()) as SharpApiIoOddsResponse;
@@ -277,7 +281,10 @@ export function makeApiFootballProvider(apiKey: string | undefined): OddsProvide
         signal: AbortSignal.timeout(15_000),
       });
       if (!fxRes.ok) {
-        if (fxRes.status === 429) throw new Error("api-football: quota exhausted");
+        if (fxRes.status === 429)
+          throw new OracleError("RATE_LIMITED", "api-football: quota exhausted", {
+            retriable: true,
+          });
         return null;
       }
       const fxJson = (await fxRes.json()) as ApiFootballFixturesResponse;
@@ -292,7 +299,10 @@ export function makeApiFootballProvider(apiKey: string | undefined): OddsProvide
         { headers, signal: AbortSignal.timeout(15_000) }
       );
       if (!res.ok) {
-        if (res.status === 429) throw new Error("api-football: quota exhausted");
+        if (res.status === 429)
+          throw new OracleError("RATE_LIMITED", "api-football: quota exhausted", {
+            retriable: true,
+          });
         return null;
       }
       const json = (await res.json()) as ApiFootballResponse;
@@ -379,7 +389,10 @@ export function makeOddsApiIoProvider(apiKey: string | undefined): OddsProvider 
         { signal: AbortSignal.timeout(15_000) }
       );
       if (!evRes.ok) {
-        if (evRes.status === 429) throw new Error("odds-api-io: quota exhausted");
+        if (evRes.status === 429)
+          throw new OracleError("RATE_LIMITED", "odds-api-io: quota exhausted", {
+            retriable: true,
+          });
         return null;
       }
       const evJson = (await evRes.json()) as OddsApiIoEvent[] | { events?: OddsApiIoEvent[] };
@@ -398,7 +411,10 @@ export function makeOddsApiIoProvider(apiKey: string | undefined): OddsProvider 
         { signal: AbortSignal.timeout(15_000) }
       );
       if (!oddsRes.ok) {
-        if (oddsRes.status === 429) throw new Error("odds-api-io: quota exhausted");
+        if (oddsRes.status === 429)
+          throw new OracleError("RATE_LIMITED", "odds-api-io: quota exhausted", {
+            retriable: true,
+          });
         return null;
       }
       const parsed = parseOddsApiIoOdds((await oddsRes.json()) as OddsApiIoOddsResponse);
@@ -526,7 +542,10 @@ export function makeSportsGameOddsProvider(apiKey: string | undefined): OddsProv
         { headers: { "X-Api-Key": apiKey }, signal: AbortSignal.timeout(15_000) }
       );
       if (!res.ok) {
-        if (res.status === 429) throw new Error("sportsgameodds: quota exhausted");
+        if (res.status === 429)
+          throw new OracleError("RATE_LIMITED", "sportsgameodds: quota exhausted", {
+            retriable: true,
+          });
         return null;
       }
       const json = (await res.json()) as SgoEventsResponse;
@@ -640,7 +659,8 @@ async function primeOddsPapiParticipants(apiKey: string): Promise<Map<number, st
     { signal: AbortSignal.timeout(20_000) }
   );
   if (!res.ok) {
-    if (res.status === 429) throw new Error("oddspapi: quota exhausted");
+    if (res.status === 429)
+      throw new OracleError("RATE_LIMITED", "oddspapi: quota exhausted", { retriable: true });
     return null;
   }
   const json = (await res.json()) as Record<string, string>;
@@ -696,7 +716,8 @@ export function makeOddsPapiProvider(apiKey: string | undefined): OddsProvider {
         { signal: AbortSignal.timeout(20_000) }
       );
       if (!res.ok) {
-        if (res.status === 429) throw new Error("oddspapi: quota exhausted");
+        if (res.status === 429)
+          throw new OracleError("RATE_LIMITED", "oddspapi: quota exhausted", { retriable: true });
         return null;
       }
       const fixtures = (await res.json()) as OddsPapiFixture[];
@@ -861,8 +882,35 @@ export interface OddsProviderKeys {
   sportyBetSidecarPath?: string;
 }
 
+// ── [Audit 2026] Registry extension hooks (deferred item #14) ────────────────
+// Adding a bookmaker (Bet9ja, 1xBet, ...) is now: implement OddsProvider,
+// registerOddsProvider(makeBet9jaProvider(...)) once at startup — no surgery on
+// this chain. Ops can also disable any built-in provider by name without a
+// code change via ORACLE_ODDS_DISABLE="sharpapi-io,sportsgameodds" (comma-
+// separated, case-insensitive match against provider.name).
+
+const extraProviders: OddsProvider[] = [];
+
+/** Register an additional odds provider (e.g. a new bookmaker adapter). It is
+ *  merged into every subsequent buildOddsProviders() call in tier order. */
+export function registerOddsProvider(provider: OddsProvider): void {
+  extraProviders.push(provider);
+}
+
+/** Providers disabled for this process via ORACLE_ODDS_DISABLE (lowercased set). */
+function disabledProviders(): Set<string> {
+  const raw = process.env.ORACLE_ODDS_DISABLE ?? "";
+  return new Set(
+    raw
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+  );
+}
+
 /** Build the full provider registry in tier order. */
 export function buildOddsProviders(keys: OddsProviderKeys): OddsProvider[] {
+  const disabled = disabledProviders();
   return [
     makeDailyLakeOddsProvider(),
     makeSharpApiIoProvider(keys.sharpApiIoKey),
@@ -871,7 +919,10 @@ export function buildOddsProviders(keys: OddsProviderKeys): OddsProvider[] {
     makeOddsPapiProvider(keys.oddsPapiKey),
     makeSportsGameOddsProvider(keys.sportsGameOddsKey),
     makeSportyBetSidecarProvider(keys.sportyBetSidecarPath ?? SPORTYBET_SIDECAR_PATH),
-  ].sort((a, b) => a.tier - b.tier);
+    ...extraProviders,
+  ]
+    .filter((p) => !disabled.has(p.name.toLowerCase()))
+    .sort((a, b) => a.tier - b.tier);
 }
 
 /** Run the structured-provider fallback chain for one fixture.

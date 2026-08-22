@@ -44,9 +44,7 @@ export function toOracleEngineFixture(e: SportyBetEvent): OracleEngineFixture {
                 away: num(o["1x2"].away),
               }
             : undefined,
-          dc: o.dc
-            ? { "1x": num(o.dc["1x"]), "12": num(o.dc["12"]), x2: num(o.dc.x2) }
-            : undefined,
+          dc: o.dc ? { "1x": num(o.dc["1x"]), "12": num(o.dc["12"]), x2: num(o.dc.x2) } : undefined,
           ou15: o.ou15 ? { over: num(o.ou15.over), under: num(o.ou15.under) } : undefined,
           ou25: o.ou25 ? { over: num(o.ou25.over), under: num(o.ou25.under) } : undefined,
           ou35: o.ou35 ? { over: num(o.ou35.over), under: num(o.ou35.under) } : undefined,
@@ -87,10 +85,16 @@ export function toOracleEngineFixture(e: SportyBetEvent): OracleEngineFixture {
           goals: s.goals
             ? {
                 home: s.goals.home
-                  ? { avg_scored: num(s.goals.home.avg_scored), avg_conceded: num(s.goals.home.avg_conceded) }
+                  ? {
+                      avg_scored: num(s.goals.home.avg_scored),
+                      avg_conceded: num(s.goals.home.avg_conceded),
+                    }
                   : undefined,
                 away: s.goals.away
-                  ? { avg_scored: num(s.goals.away.avg_scored), avg_conceded: num(s.goals.away.avg_conceded) }
+                  ? {
+                      avg_scored: num(s.goals.away.avg_scored),
+                      avg_conceded: num(s.goals.away.avg_conceded),
+                    }
                   : undefined,
               }
             : undefined,
@@ -128,8 +132,12 @@ export function toOracleEngineFixture(e: SportyBetEvent): OracleEngineFixture {
             : undefined,
           congestion: s.congestion
             ? {
-                home: s.congestion.home ? { rest_days: num(s.congestion.home.rest_days) } : undefined,
-                away: s.congestion.away ? { rest_days: num(s.congestion.away.rest_days) } : undefined,
+                home: s.congestion.home
+                  ? { rest_days: num(s.congestion.home.rest_days) }
+                  : undefined,
+                away: s.congestion.away
+                  ? { rest_days: num(s.congestion.away.rest_days) }
+                  : undefined,
               }
             : undefined,
           squadAverages: s.squadAverages

@@ -9,8 +9,6 @@
  *  Favorite Check, Long Shot Inflation Guard (odds >= 4.00), Implausible-Edge
  *  caps. Under goals are structurally excluded. */
 import type { FixtureAnalysisPanel } from "@oracle/engine";
-import type { GreenFlagSummary } from "./reportPatterns.js";
-import type { SportyBetEvent } from "./selectFixtures.js";
 import { evaluateDnb } from "./dnbDetector.js";
 import { checkBlowoutFavorite, checkImplausibleEdge, checkLongShotTrap } from "./guardrails.js";
 import {
@@ -18,6 +16,8 @@ import {
   isExcludedMarket,
   selectLowScoringSubstitute,
 } from "./marketSelector.js";
+import type { GreenFlagSummary } from "./reportPatterns.js";
+import type { SportyBetEvent } from "./selectFixtures.js";
 
 export interface BetCandidate {
   home: string;

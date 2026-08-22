@@ -19,7 +19,12 @@ import type {
   ClvSourceQuality,
   ResolutionRecord,
 } from "@oracle/engine";
-import { isPopularTeam, lstmMarketDecoderProxy, RESOLUTION_SCHEMA_VERSION } from "@oracle/engine";
+import {
+  isPopularTeam,
+  lstmMarketDecoderProxy,
+  OracleError,
+  RESOLUTION_SCHEMA_VERSION,
+} from "@oracle/engine";
 import { killProcessTree, resolvePythonBin } from "./fixtures.js";
 import type { SharpOddsRecord } from "./sharpFeed.js";
 import { namesMatch } from "./teamNames.js";
@@ -130,9 +135,15 @@ async function fetchFinishedMatches(apiKey: string, date: string): Promise<FDMat
   });
 
   if (!res.ok) {
-    if (res.status === 429) throw new Error("football-data.org: rate limited");
-    if (res.status === 403) throw new Error("football-data.org: invalid API key");
-    throw new Error(`football-data.org: HTTP ${res.status}`);
+    if (res.status === 429)
+      throw new OracleError("RATE_LIMITED", "football-data.org: rate limited", {
+        retriable: true,
+      });
+    if (res.status === 403)
+      throw new OracleError("NO_DATA", "football-data.org: invalid API key", { retriable: false });
+    throw new OracleError("NO_DATA", `football-data.org: HTTP ${res.status}`, {
+      retriable: res.status >= 500 || res.status === 408,
+    });
   }
 
   const body = (await res.json()) as FDResponse;

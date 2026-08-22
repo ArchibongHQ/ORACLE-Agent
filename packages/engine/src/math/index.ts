@@ -1,8 +1,9 @@
 // MathEngine — pure, deterministic scoreline math. PORT FROM: ORACLE_v2026_8_0.jsx lines 353–1322.
 // This is ORACLE's crown jewel and must NEVER be auto-optimized (PRD §8.4).
 //
-// PORT STATUS: distribution + correlation core (lines 353–456) ported verbatim and type-annotated.
-// buildMatrix onward remain stubs with source line refs pending the next read tranche.
+// PORT STATUS: COMPLETE — the full port (distribution + correlation core through
+// buildMatrix and every downstream consumer) is in place, type-annotated, and
+// covered by test/math.test.ts (140 cases) plus the golden/v4 worked-example suites.
 // Object-literal refs (this.clamp / MathEngine.x) are rewired to module-level functions; all logic,
 // constants, clamps, and the BUG-* fixes are preserved exactly as in source.
 

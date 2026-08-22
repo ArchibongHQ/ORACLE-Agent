@@ -57,9 +57,34 @@ FAMILIES = [
     "winning_margin",
     "which_team_scores",
     "combo",  # multi-market combinations (1X2 & O/U, DC & GG/NG, ...)
-    "specials",  # corners, bookings, player props, goalscorer, etc.
+    "player_prop",  # [Audit 2026] player-specific props (goalscorer, shots, tackles...)
+    "specials",  # corners, bookings, goalscorer-adjacent team specials, etc.
     "exotic",  # recognised market, no specific family bucket
 ]
+
+# [Audit 2026] Mirror of PRICEABLE_FAMILIES in packages/engine/src/markets/index.ts.
+# Emitted per-entry as `priceable` so the catalog is self-describing for non-TS
+# consumers (MCP tools, Python analytics). Keep in sync — a drift here is caught
+# by test_build_market_catalog.py's mirror check.
+PRICEABLE_FAMILIES = {
+    "goals_ou",
+    "team_total",
+    "asian_handicap",
+    "btts",
+    "correct_score",
+    "win_to_nil",
+    "clean_sheet",
+    "odd_even",
+    "half",
+    "combo",
+}
+
+# Player-prop markers: the market is about ONE PLAYER's statistical output, not a
+# team/match event. Split out of the old catch-all "specials" so the LLM executor
+# can tag these distinctly and future prop models have a clean routing target.
+# Families whose outcome lists get capped at generation time (see build_catalog).
+_OUTCOME_CAP_FAMILIES = {"player_prop", "specials"}
+_OUTCOME_CAP = 40
 
 
 def _classify(name: str, group: str, mid: str) -> str:
@@ -79,10 +104,15 @@ def _classify(name: str, group: str, mid: str) -> str:
         or "halftime" in n
     )
 
-    # specials first — these never become priceable and shouldn't match the
-    # goal-based patterns below by accident (e.g. "corner over/under").
-    if any(k in n for k in ("corner", "booking", "card", "player", "scorer", "assist")):
+    # specials/player props first — these never become priceable and shouldn't
+    # match the goal-based patterns below by accident (e.g. "corner over/under").
+    if any(k in n for k in ("corner", "booking", "card")):
         return "specials"
+    # [Audit 2026] Any player/scorer/assist market is a player prop — these are
+    # per-player statistical outputs (Fouls, Passes, Goalscorer, ...), distinct
+    # from team/match specials like corners and bookings.
+    if "player" in n or "scorer" in n or "assist" in n:
+        return "player_prop"
 
     # HT/FT and highest-scoring-half are inherently full-match markets even
     # though they reference halves — classify them before the half guard.
@@ -213,15 +243,29 @@ def build_catalog(snapshots: list[dict]) -> list[dict]:
     for mid, rec in by_id.items():
         name = rec["names"].most_common(1)[0][0] if rec["names"] else mid
         group = rec["groups"].most_common(1)[0][0] if rec["groups"] else ""
+        fam = _classify(name, group, mid)
+        outcomes = list(rec["outcomes"].keys())
+        # [Audit 2026] Player-prop/specials markets enumerate one outcome PER
+        # PLAYER PER THRESHOLD ("John Egan (Hull) 1+", ...) — thousands of rows
+        # that bloated the generated catalog past Biome's 1 MiB processing cap
+        # (5.2 MiB observed) while carrying zero routing value: these families
+        # are never priceable and the LLM executor only needs the SHAPE. Cap
+        # them and flag the truncation honestly.
+        truncated = False
+        if fam in _OUTCOME_CAP_FAMILIES and len(outcomes) > _OUTCOME_CAP:
+            outcomes = outcomes[:_OUTCOME_CAP]
+            truncated = True
         catalog.append(
             {
                 "id": mid,
                 "name": name,
                 "group": group,
-                "family": _classify(name, group, mid),
-                "outcomes": list(rec["outcomes"].keys()),
+                "family": fam,
+                "outcomes": outcomes,
                 "specifierShapes": sorted(rec["specs"]),
                 "fixturesSeen": rec["fixtures"],
+                "priceable": fam in PRICEABLE_FAMILIES,
+                "outcomesTruncated": truncated,
             }
         )
 
@@ -273,7 +317,9 @@ def emit_ts(catalog: list[dict]) -> str:
             f"family: {_ts_str(e['family'])}, "
             f"outcomes: {_ts_arr(e['outcomes'])}, "
             f"specifierShapes: {_ts_arr(e['specifierShapes'])}, "
-            f"fixturesSeen: {e['fixturesSeen']} "
+            f"fixturesSeen: {e['fixturesSeen']}, "
+            f"priceable: {'true' if e['priceable'] else 'false'}, "
+            f"outcomesTruncated: {'true' if e['outcomesTruncated'] else 'false'} "
             "},"
         )
     lines.append("];")
@@ -301,6 +347,7 @@ def _biome_format(path: Path) -> None:
         subprocess.run(
             [pnpm, "exec", "biome", "format", "--write", str(path)],
             cwd=repo_root, check=True, capture_output=True, text=True,
+            encoding="utf-8", errors="replace",
         )
     except (subprocess.CalledProcessError, OSError) as e:
         print(f"  WARN: biome format failed ({e}); output is unformatted but valid")

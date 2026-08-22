@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import type { FixtureJob, RunState, SoftContextItem, Weather } from "@oracle/engine";
-import { parseFixtureList, runPool } from "@oracle/engine";
+import { OracleError, parseFixtureList, runPool } from "@oracle/engine";
 import type { LLMCallContext } from "@oracle/llm";
 import { fetchOddsViaGemini } from "@oracle/llm";
 import type { StoragePort } from "@oracle/storage";
@@ -311,9 +311,15 @@ async function fetchSportOdds(
   if (!res.ok) {
     if (res.status === 404) return []; // sport key not currently offered
     if (res.status === 422) return []; // no events for this sport/date
-    if (res.status === 401) throw new Error(`Odds API: invalid key (${res.status})`);
-    if (res.status === 429) throw new Error("Odds API: quota exhausted");
-    throw new Error(`Odds API: HTTP ${res.status} for ${sportKey}`);
+    if (res.status === 401)
+      throw new OracleError("ODDS_UNAVAILABLE", `Odds API: invalid key (${res.status})`, {
+        retriable: false,
+      });
+    if (res.status === 429)
+      throw new OracleError("RATE_LIMITED", "Odds API: quota exhausted", { retriable: true });
+    throw new OracleError("ODDS_UNAVAILABLE", `Odds API: HTTP ${res.status} for ${sportKey}`, {
+      retriable: res.status >= 500 || res.status === 408,
+    });
   }
 
   return res.json() as Promise<OddsApiGame[]>;

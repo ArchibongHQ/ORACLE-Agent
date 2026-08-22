@@ -38,5 +38,10 @@ Thumbs.db
 # Generated/vendor files
 ORACLE_v*.jsx
 
+# Agent scratch/diff temp files (session handoffs, diff dumps — never commit)
+_tmp_*
+*.diff.txt
+
 # gstack local session/security-report state (machine-local, never shared)
 .gstack/
+.vitest-reports/ 

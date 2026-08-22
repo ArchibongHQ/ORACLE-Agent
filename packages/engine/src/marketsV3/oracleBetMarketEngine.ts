@@ -95,8 +95,7 @@ export function buildMatrix(lH: number, lA: number, rho: number): ScoreMatrix {
     }
   }
   if (total > 0) {
-    for (let i = 0; i < MAX_GOALS; i++)
-      for (let j = 0; j < MAX_GOALS; j++) mat[i][j] /= total;
+    for (let i = 0; i < MAX_GOALS; i++) for (let j = 0; j < MAX_GOALS; j++) mat[i][j] /= total;
   }
   return mat;
 }
@@ -225,7 +224,10 @@ export interface OracleEngineFixture {
     availability?: { home?: unknown; away?: unknown };
     congestion?: { home?: { rest_days?: number }; away?: { rest_days?: number } };
     squadAverages?: { home?: unknown; away?: unknown };
-    standings?: { home?: { played?: number; points?: number }; away?: { played?: number; points?: number } };
+    standings?: {
+      home?: { played?: number; points?: number };
+      away?: { played?: number; points?: number };
+    };
   };
   /** True when season averages are genuine venue splits (suppresses HFA). */
   venueSplitUsed?: boolean;
@@ -454,11 +456,7 @@ export function marketProbFromLambda(
       return cap99(1 - poissonPmf(0, lam) - poissonPmf(1, lam) - poissonPmf(2, lam));
     case "over35":
       return cap99(
-        1 -
-          poissonPmf(0, lam) -
-          poissonPmf(1, lam) -
-          poissonPmf(2, lam) -
-          poissonPmf(3, lam)
+        1 - poissonPmf(0, lam) - poissonPmf(1, lam) - poissonPmf(2, lam) - poissonPmf(3, lam)
       );
     case "over45":
       return cap99(
@@ -594,11 +592,7 @@ export function computeDqs(fx: OracleEngineFixture): number {
   if (odds["1x2"]) dqs += 15;
   if (stats.form?.home?.last5 && stats.form?.away?.last5) dqs += 15;
   if (stats.goals?.home?.avg_scored != null && stats.goals?.away?.avg_scored != null) dqs += 15;
-  if (
-    stats.goals?.home?.avg_conceded != null &&
-    stats.goals?.away?.avg_conceded != null
-  )
-    dqs += 15;
+  if (stats.goals?.home?.avg_conceded != null && stats.goals?.away?.avg_conceded != null) dqs += 15;
   if (stats.overunder?.home && stats.overunder?.away) dqs += 10;
   if (stats.xg?.home && stats.xg?.away) dqs += 10;
   if ((stats.h2h?.total ?? 0) > 0) dqs += 10;
@@ -680,8 +674,7 @@ export function rankMarket(params: {
     params.marketDisagreementPp != null && params.marketDisagreementPp > 0
       ? params.marketDisagreementPp
       : 0;
-  let overall =
-    0.3 * scoreA + 0.25 * scoreB + 0.2 * scoreC + 0.15 * scoreD + 0.1 * scoreE;
+  let overall = 0.3 * scoreA + 0.25 * scoreB + 0.2 * scoreC + 0.15 * scoreD + 0.1 * scoreE;
   overall -= params.occamPenalty ?? 0;
   overall = Math.max(0, Math.min(100, overall));
   const classification: Classification =
@@ -1011,8 +1004,7 @@ function lineSensitivity(lH: number, lA: number, mt: MarketType): number {
     marketProbFromLambda(lH, lA + 0.25, mt),
     marketProbFromLambda(lH, lA - 0.25, mt),
   ];
-  const avg =
-    shifts.reduce((s, p) => s + Math.abs(p - base), 0) / shifts.length;
+  const avg = shifts.reduce((s, p) => s + Math.abs(p - base), 0) / shifts.length;
   return avg * 100; // pp
 }
 
@@ -1068,16 +1060,39 @@ export function analyzeFixture(
 
   // Build the full priced market pool from the single λ distribution.
   const poolTypes: MarketType[] = [
-    "dc_1x", "dc_x2", "dc_12", "dnb_home", "dnb_away",
-    "ah_away_plus05", "ah_home_minus05", "ah_away_plus1", "ah_home_minus1",
-    "ah_away_plus15", "ah_home_minus15",
-    "over05", "over15", "over25", "over35", "over45",
-    "team_home_over05", "team_home_over15", "team_away_over05", "team_away_over15",
-    "btts_yes", "btts_no",
-    "home_either_half", "away_either_half",
-    "home_or_over25", "away_or_over25",
-    "htft_home_home", "htft_draw_home", "htft_draw_draw", "htft_away_away", "htft_draw_away",
-    "home_to_qualify", "away_to_qualify",
+    "dc_1x",
+    "dc_x2",
+    "dc_12",
+    "dnb_home",
+    "dnb_away",
+    "ah_away_plus05",
+    "ah_home_minus05",
+    "ah_away_plus1",
+    "ah_home_minus1",
+    "ah_away_plus15",
+    "ah_home_minus15",
+    "over05",
+    "over15",
+    "over25",
+    "over35",
+    "over45",
+    "team_home_over05",
+    "team_home_over15",
+    "team_away_over05",
+    "team_away_over15",
+    "btts_yes",
+    "btts_no",
+    "home_either_half",
+    "away_either_half",
+    "home_or_over25",
+    "away_or_over25",
+    "htft_home_home",
+    "htft_draw_home",
+    "htft_draw_draw",
+    "htft_away_away",
+    "htft_draw_away",
+    "home_to_qualify",
+    "away_to_qualify",
     "match_result",
   ];
 
@@ -1129,8 +1144,7 @@ export function analyzeFixture(
 
     if (raw.marketType.startsWith("dc_")) {
       const leg = raw.marketType === "dc_1x" ? "1X" : raw.marketType === "dc_12" ? "12" : "X2";
-      const dcOdds =
-        leg === "1X" ? odds.dc?.["1x"] : leg === "12" ? odds.dc?.["12"] : odds.dc?.x2;
+      const dcOdds = leg === "1X" ? odds.dc?.["1x"] : leg === "12" ? odds.dc?.["12"] : odds.dc?.x2;
       if (typeof dcOdds === "number" && dcOdds > 1) {
         const g1 = gateG1ModelMarketDivergence(raw.prob, 1 / dcOdds);
         if (g1.veto) {
@@ -1161,15 +1175,25 @@ export function analyzeFixture(
         gateReasons.push(`1X2 requires DQS ≥ 70 (got ${base.dqs})`);
       }
     }
-    if (raw.marketType === "btts_yes" && gateG3BttsHeavySuperior(true, marketProbFromLambda(lH, lA, "over25"))) {
+    if (
+      raw.marketType === "btts_yes" &&
+      gateG3BttsHeavySuperior(true, marketProbFromLambda(lH, lA, "over25"))
+    ) {
       gatePass = false;
       gateReasons.push("G3 BTTS Yes vs Heavy Superior");
     }
-    if (raw.marketType === "btts_no" && gateG4BttsNoWhenOver25High(true, marketProbFromLambda(lH, lA, "over25"))) {
+    if (
+      raw.marketType === "btts_no" &&
+      gateG4BttsNoWhenOver25High(true, marketProbFromLambda(lH, lA, "over25"))
+    ) {
       gatePass = false;
       gateReasons.push("G4 BTTS No vs O2.5 > 45%");
     }
-    if (raw.marketType === "match_result" && raw.label.includes("Away") && gateG6AwayWinLongPrice(raw.prob, raw.odds)) {
+    if (
+      raw.marketType === "match_result" &&
+      raw.label.includes("Away") &&
+      gateG6AwayWinLongPrice(raw.prob, raw.odds)
+    ) {
       gatePass = false;
       gateReasons.push("G6 Away Win long price");
     }
@@ -1208,8 +1232,10 @@ export function analyzeFixture(
       !obviousFamilies.has(raw.marketType) &&
       ev > 0 &&
       base.dqs >= 60 &&
-      ((regime.lowScoring && ["ah_away_plus05", "ah_away_plus1", "btts_no"].includes(raw.marketType)) ||
-        (regime.highScoring && ["over15", "over25", "team_home_over05", "team_away_over05"].includes(raw.marketType)));
+      ((regime.lowScoring &&
+        ["ah_away_plus05", "ah_away_plus1", "btts_no"].includes(raw.marketType)) ||
+        (regime.highScoring &&
+          ["over15", "over25", "team_home_over05", "team_away_over05"].includes(raw.marketType)));
 
     const regimeTag = regime.lowScoring
       ? "low-scoring"
@@ -1245,7 +1271,16 @@ export function analyzeFixture(
       consensus,
       overallScore,
       classification: cls,
-      tier: cls === "STRONGLY Recommended" ? "A" : cls === "Recommended" ? "B" : cls === "Viable / Conservative" ? "C" : cls === "Consider" ? "D" : "E",
+      tier:
+        cls === "STRONGLY Recommended"
+          ? "A"
+          : cls === "Recommended"
+            ? "B"
+            : cls === "Viable / Conservative"
+              ? "C"
+              : cls === "Consider"
+                ? "D"
+                : "E",
       occamPenalty: occam,
       regime: regimeTag,
       rationale: `single-λ (${lH.toFixed(2)}–${lA.toFixed(2)}) ${regimeTag}; DQS ${base.dqs}${info.hfaApplied ? "; HFA 1.10" : "; venue-split"}${info.hasRealXg ? "; real xG" : ""}`,
@@ -1303,7 +1338,9 @@ export function runOracleBetMarketEngine(
   const analyses = eligible.map((fx) => analyzeFixture(fx, nowUtc, opts.lakeBaselines));
 
   const allCandidates = analyses.flatMap((a) => a.candidates);
-  const viable = allCandidates.filter((c) => c.gatePass && c.classification !== "Avoid / Insufficient Evidence");
+  const viable = allCandidates.filter(
+    (c) => c.gatePass && c.classification !== "Avoid / Insufficient Evidence"
+  );
 
   // Dedup by home|away|market (case-insensitive).
   const seen = new Set<string>();
@@ -1330,13 +1367,30 @@ export function runOracleBetMarketEngine(
   }
 
   // Slate sanity gates (v4 §4.5).
-  const cappedCount = analyses.reduce((s, a) => s + a.vetoedBy.filter((v) => v.includes("capped")).length, 0);
+  const cappedCount = analyses.reduce(
+    (s, a) => s + a.vetoedBy.filter((v) => v.includes("capped")).length,
+    0
+  );
   const strongSignals = allCandidates.length;
   const capRate = strongSignals > 0 ? cappedCount / strongSignals : 0;
   const overs = allCandidates.filter((c) =>
-    ["over05", "over15", "over25", "over35", "over45", "team_home_over05", "team_away_over05", "team_home_over15", "team_away_over15", "btts_yes"].includes(c.marketType)
+    [
+      "over05",
+      "over15",
+      "over25",
+      "over35",
+      "over45",
+      "team_home_over05",
+      "team_away_over05",
+      "team_home_over15",
+      "team_away_over15",
+      "btts_yes",
+    ].includes(c.marketType)
   ).length;
-  const directionSkew = allCandidates.length > 0 ? Math.max(overs, allCandidates.length - overs) / allCandidates.length : 0;
+  const directionSkew =
+    allCandidates.length > 0
+      ? Math.max(overs, allCandidates.length - overs) / allCandidates.length
+      : 0;
   const sanityNotes: string[] = [];
   if (capRate > 0.25)
     sanityNotes.push(

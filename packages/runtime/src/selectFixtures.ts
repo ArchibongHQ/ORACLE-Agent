@@ -4,7 +4,7 @@
  *  used only to mark the top-N as llmEligible (paid LLM tiers).  The cap no
  *  longer gates inclusion — it is a routing threshold only.
  */
-import { readFile, readdir } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FixtureJob } from "@oracle/engine";

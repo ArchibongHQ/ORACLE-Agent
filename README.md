@@ -18,7 +18,7 @@ pnpm turbo run typecheck test build
 Run things:
 
 ```bash
-pnpm --filter @oracle/worker start        # cron daemon (daily 09:00 batch, 14:00 resolve)
+pnpm --filter @oracle/worker start        # cron daemon (WAT): 07:00 stats-gapfill → 09:30 acquire+report → 09:35 unified batch (daily+goals) → 10:00 resolve + punt prompt (12:00/13:00 retries); hourly heartbeat/back-online checks, */5 closing-odds sweep, Sat 04:00 Kaggle refresh, Sun 03:00 GBM revalidation
 pnpm --filter @oracle/worker start:now    # one-shot batch + resolve
 pnpm --filter @oracle/web start           # web UI/API on http://127.0.0.1:8787
 node apps/cli/dist/cli.js help            # CLI (after build)

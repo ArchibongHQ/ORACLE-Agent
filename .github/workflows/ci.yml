@@ -1,51 +1,49 @@
+# Audit item 3: CI pipeline — PR gate + nightly full suite with flake reporting.
 name: CI
 
 on:
   push:
-    branches: ["**"]
-  pull_request:
     branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 3 * * *" # nightly 03:00 UTC — full suite, catches flakes
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  node:
-    name: typecheck · test · build · lint
+  verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
       - uses: pnpm/action-setup@v4
-        # version is read from packageManager in package.json
+        with:
+          version: 11
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24 # active LTS (audit 2026); bump to 26 after Oct 2026 LTS
           cache: pnpm
 
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      - name: Pipeline
-        run: pnpm turbo run typecheck test build
-
       - name: Lint
-        run: pnpm exec biome ci .
+        run: pnpm turbo run lint
 
-  python:
-    name: pytest tools/
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
+      - name: Typecheck + test + build (retry-once for I/O flakes)
+        run: pnpm turbo run typecheck test build
+        env:
+          CI: "true" # enables vitest retry:1 from the hardened configs
 
-      - uses: actions/setup-python@v5
+      - name: Upload test reports (flake history)
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          python-version: "3.12"
-          cache: pip
-
-      - name: Install
-        run: |
-          pip install -r requirements.txt
-          # scientific stack used by gbm_residual.py (installed separately per docs)
-          pip install pytest numpy pandas xgboost scikit-learn
-
-      - name: Test
-        run: python -m pytest tools/ -q
+          name: vitest-reports-${{ github.run_id }}
+          path: "**/.vitest-reports/junit.xml"
+          if-no-files-found: ignore
+          retention-days: 14

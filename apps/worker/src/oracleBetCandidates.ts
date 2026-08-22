@@ -165,17 +165,21 @@ export function preserveGoodSlate(jsonPath: string): boolean {
   } catch {
     /* no previous slate — nothing to protect */
   }
-  return backupPath === null || countTop39Selected(jsonPath) > 0 || (() => {
-    if (backupPath && countTop39Selected(backupPath) > 0) {
-      renameSync(backupPath, jsonPath);
-      process.stdout.write(
-        `[oracle-bet-candidates] preserved previous good slate (${countTop39Selected(jsonPath)} selected) — new run produced none
+  return (
+    backupPath === null ||
+    countTop39Selected(jsonPath) > 0 ||
+    (() => {
+      if (backupPath && countTop39Selected(backupPath) > 0) {
+        renameSync(backupPath, jsonPath);
+        process.stdout.write(
+          `[oracle-bet-candidates] preserved previous good slate (${countTop39Selected(jsonPath)} selected) — new run produced none
 `
-      );
-      return false;
-    }
-    return true;
-  })();
+        );
+        return false;
+      }
+      return true;
+    })()
+  );
 }
 
 /** Deliver the oracle-bet-candidates slate via the notify pipeline (Telegram
@@ -200,7 +204,9 @@ export async function deliverOracleBetCandidates(): Promise<void> {
       `[oracle-bet-candidates] wrote ${jsonPath} (${slate.outputA.length} selected of ${slate.slate.viableCount} viable)\n`
     );
   } catch (err) {
-    process.stderr.write(`[oracle-bet-candidates] WARN could not write slate JSON: ${String(err)}\n`);
+    process.stderr.write(
+      `[oracle-bet-candidates] WARN could not write slate JSON: ${String(err)}\n`
+    );
   }
 
   // [bugfix 2026-08-21] Protect the morning's good slate from being clobbered
@@ -248,11 +254,15 @@ export async function deliverOracleBetCandidates(): Promise<void> {
       if (sent) {
         process.stdout.write(`[oracle-bet-candidates] sent Top-39 HTML dashboard (${today})\n`);
       } else {
-        process.stderr.write(`[oracle-bet-candidates] WARN Top-39 HTML dashboard send failed (${today})\n`);
+        process.stderr.write(
+          `[oracle-bet-candidates] WARN Top-39 HTML dashboard send failed (${today})\n`
+        );
       }
     }
   } catch (err) {
-    process.stderr.write(`[oracle-bet-candidates] WARN Top-39 HTML render/send failed: ${String(err)}\n`);
+    process.stderr.write(
+      `[oracle-bet-candidates] WARN Top-39 HTML render/send failed: ${String(err)}\n`
+    );
   }
 
   const summary: BatchSummary = {

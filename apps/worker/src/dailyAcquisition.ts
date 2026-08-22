@@ -21,10 +21,10 @@ import {
   loadSportyBetIndex,
   rankBetCandidates,
   SHARP_ODDS_STORAGE_KEY,
-  summarizeTopPicks,
-  summarizeGreenFlags,
   type SharpOddsRecord,
   sharpOddsRecordId,
+  summarizeGreenFlags,
+  summarizeTopPicks,
 } from "@oracle/runtime";
 import { MemoryAdapter, STORAGE_KEYS } from "@oracle/storage";
 import { awaitAcquireOrTimeout, trackAcquireJob } from "./acquireChain.js";
@@ -516,9 +516,16 @@ export async function runWeeklyKaggleRefresh(): Promise<void> {
     (Boolean(process.env.KAGGLE_USERNAME) && Boolean(process.env.KAGGLE_KEY)) ||
     Boolean(process.env.KAGGLE_API_TOKEN);
   if (!existsSync(credPath) && !hasEnvAuth) {
-    process.stderr.write(
-      `[kaggle-refresh] WARNING: no Kaggle credentials found (checked ${credPath}, KAGGLE_USERNAME/KAGGLE_KEY, and KAGGLE_API_TOKEN) — downloads will fail\n`
-    );
+    const msg = `[kaggle-refresh] no Kaggle credentials found (checked ${credPath}, KAGGLE_USERNAME/KAGGLE_KEY, and KAGGLE_API_TOKEN) — downloads will fail`;
+    // [Audit 2026] ORACLE_KAGGLE_STRICT=1 promotes this from a WARNING to a hard
+    // failure: when the weekly refresh is scheduled but creds are absent, every
+    // run silently produced 0 useful downloads while logging "9/9 ok" (the tools
+    // exit 0 even when Kaggle rejects them). Strict mode makes the misconfiguration
+    // impossible to miss. Default remains warn for local/dev runs.
+    if (process.env.ORACLE_KAGGLE_STRICT === "1") {
+      throw new Error(msg);
+    }
+    process.stderr.write(`[kaggle-refresh] WARNING: ${msg}\n`);
   }
 
   process.stdout.write("[kaggle-refresh] === weekly refresh start ===\n");

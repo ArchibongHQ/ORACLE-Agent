@@ -18,9 +18,10 @@
  *  when available; when it isn't, it degrades to the existing deterministic
  *  Python fetchers (fetch_corners.py, fetch_referee_assignments.py, etc.) so
  *  the gap-fill still runs. */
+
+import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { loadSportyBetIndex } from "@oracle/runtime";
 import { PYTHON_BIN, ROOT } from "./workerContext.js";
