@@ -472,7 +472,9 @@ export function buildEnsembleLambda(
   // intake fields populated upstream when those stores are wired at worker
   // level; absent inputs leave λ byte-identical to prior behavior.
   const flagsOn = (name: string): boolean =>
-    String(process.env[name] ?? "off").toLowerCase() === "on";
+    // [F6, owner 2026-08-25] Default ON — these refinements are applied NOW,
+    // not behind shadow flags. Set env var to "off" to disable explicitly.
+    String(process.env[name] ?? "on").toLowerCase() !== "off";
 
   const ratings = fx.ratings;
   if (
@@ -1453,7 +1455,12 @@ function findBookOdds(fx: OracleEngineFixture, mt: MarketType): number | null {
       return mt === "dnb_home" ? h : a;
     }
     case "over05":
-      return pick(odds.ou15?.under); // Over 0.5 ≈ complement of Under 1.5's no-side proxy
+      // [F1 BUGFIX] Over 0.5 ≈ complement of Under 1.5 — the ODDS of Under 1.5's
+      // under-side are NOT the odds of Over 0.5 (that proxy produced fake
+      // 75–79pp edges and mass fixture vetoes). A true Over-0.5 price is almost
+      // never listed, so return null: the market gets skipped honestly instead
+      // of being priced off an unrelated leg.
+      return null;
     case "over15":
       return pick(odds.ou15?.over);
     case "under15":
@@ -1548,6 +1555,24 @@ export function analyzeFixture(
     /* unparseable kickoff — proceed (sidecar is pre-match by construction) */
   }
 
+  // [F5] Stats-sufficiency gate — picks must be BACKED BY SCRAPED DATA. A
+  // fixture with no usable scoring inputs (goals rates, form, or H2H) cannot
+  // support candidate probabilities; pricing it off the league average alone
+  // fabricates unsupported picks. Honest outcome: INSUFFICIENT_DATA.
+  const s0 = fx.stats ?? {};
+  const hasScoringInputs =
+    (s0.goals?.home?.avg_scored != null && s0.goals?.away?.avg_conceded != null) ||
+    (s0.goals?.away?.avg_scored != null && s0.goals?.home?.avg_conceded != null) ||
+    (s0.form?.home?.last5 != null && s0.form?.away?.last5 != null) ||
+    (s0.h2h?.total ?? 0) >= 3;
+  if (!hasScoringInputs) {
+    return {
+      ...base,
+      status: "INSUFFICIENT_DATA",
+      skipReason: "no usable scoring inputs (goals/form/H2H all absent)",
+    };
+  }
+
   const { lH, lA, info } = buildEnsembleLambda(fx, lakeBaselines);
   const mat = buildMatrix(lH, lA, info.rho);
   const { pHome, pDraw, pAway } = resultProbs(mat);
@@ -1562,7 +1587,8 @@ export function analyzeFixture(
   // Shadow-by-default per repo evidence-gating discipline; flip with
   // ORACLE_SHIN_DEVIG=on once ledger evidence supports it.
   const useShin =
-    String(process.env.ORACLE_SHIN_DEVIG ?? "off").toLowerCase() === "on";
+    // [F6, owner 2026-08-25] Default ON — Shin correction applied now.
+    String(process.env.ORACLE_SHIN_DEVIG ?? "on").toLowerCase() !== "off";
   let fair: [number, number, number] | null =
     oh && od && oa ? devig3(oh, od, oa) : null;
   if (useShin && oh && od && oa) {
@@ -1665,13 +1691,73 @@ export function analyzeFixture(
   for (const raw of raws) {
     if (raw.odds == null) continue; // never fabricate a price — no odds, no bet
     const bookProb = 1 / raw.odds;
-    // [Benter pillar 4] Calibration refinement: multiply by the ledger-derived
-    // factor when provided (shadow default = 1 ⇒ inert); clamp to sane band.
+    // [Benter pillar 4] Calibration refinement: ledger-derived factor applied to
+    // the raw model probability (shadow default = 1 ⇒ inert); sane-clamped.
     const calF =
       calibrationFactor != null && Number.isFinite(calibrationFactor) && calibrationFactor > 0
         ? Math.min(1, calibrationFactor)
         : 1;
-    const prob = calF === 1 ? raw.prob : Math.max(1e-6, Math.min(0.99, raw.prob * calF));
+    const pModel = calF === 1 ? raw.prob : Math.max(1e-6, Math.min(0.99, raw.prob * calF));
+    // [Benter framework — F2] MARKET-ANCHORED BLENDING (v5 §5.8, finally wired
+    // into this path). Raw single-λ probabilities are never bet directly: the
+    // de-vigged price is the prior, the model nudges it by wModel (0.15 floor →
+    // 0.40 ceiling by data quality/xG). This kills hallucinated edges like the
+    // Östers IF "DC 1X @ 94.8% (+11.4pp)" produced by an unblended outlier λ.
+    const completeness01 = Math.min(1, base.dqs / 100);
+    const wModel = Math.min(
+      0.4,
+      0.15 + 0.15 * completeness01 + (info.hasRealXg ? 0.1 : 0)
+    );
+
+    // Per-family de-vigged reference probability q (falls back to raw implied).
+    let qFair = bookProb;
+    if (raw.marketType === "match_result" && fair) {
+      const idx = raw.label.includes("Home") ? 0 : raw.label.includes("Draw") ? 1 : 2;
+      qFair = fair[idx] ?? bookProb;
+    } else if (raw.marketType.startsWith("dc_") || raw.marketType === "match_result") {
+      const legs = [odds.dc?.["1x"], odds.dc?.["12"], odds.dc?.x2]
+        .map((v) => (typeof v === "number" && v > 1 ? 1 / v : null));
+      const s = legs.reduce<number>((acc, v) => acc + (v ?? 0), 0);
+      if (s > 1) {
+        const li = raw.marketType === "dc_1x" ? 0 : raw.marketType === "dc_12" ? 1 : 2;
+        qFair = (legs[li] ?? bookProb) / s;
+      }
+    } else if (
+      raw.marketType === "btts_yes" ||
+      raw.marketType === "btts_no"
+    ) {
+      const dv = devig2(odds.btts?.yes ?? 0, odds.btts?.no ?? 0);
+      if (dv) qFair = raw.marketType === "btts_yes" ? dv[0] : dv[1];
+    } else if (raw.marketType === "dnb_home" || raw.marketType === "dnb_away") {
+      const dv = devig2(odds.dnb?.home ?? 0, odds.dnb?.away ?? 0);
+      if (dv) qFair = raw.marketType === "dnb_home" ? dv[0] : dv[1];
+    } else if (raw.marketType === "over15" || raw.marketType === "under15") {
+      const dv = devig2(odds.ou15?.over ?? 0, odds.ou15?.under ?? 0);
+      if (dv) qFair = raw.marketType === "over15" ? dv[0] : dv[1];
+    } else if (raw.marketType === "over25" || raw.marketType === "under25") {
+      const dv = devig2(odds.ou25?.over ?? 0, odds.ou25?.under ?? 0);
+      if (dv) qFair = raw.marketType === "over25" ? dv[0] : dv[1];
+    } else if (raw.marketType === "over35" || raw.marketType === "under35") {
+      const dv = devig2(odds.ou35?.over ?? 0, odds.ou35?.under ?? 0);
+      if (dv) qFair = raw.marketType === "over35" ? dv[0] : dv[1];
+    } else if (raw.marketType.startsWith("ah_") && odds.ah) {
+      const dv = devig2(odds.ah.home ?? 0, odds.ah.away ?? 0);
+      if (dv) qFair = raw.marketType.endsWith("home") ? dv[0] : dv[1];
+    }
+
+    // Blended probability — the number that is actually bet.
+    const probBlended = Math.max(
+      0.01,
+      Math.min(0.99, (1 - wModel) * qFair + wModel * pModel)
+    );
+    const modelHot = Math.abs(pModel - qFair) > 0.25;
+    if (modelHot) {
+      // Divergence beyond 25pp even before penalties ⇒ model error, logged.
+      vetoedBy.push(`${raw.label}: model-market divergence ${(Math.abs(pModel - qFair) * 100).toFixed(1)}pp`);
+      continue;
+    }
+    const prob = probBlended;
+
     const ev = prob * raw.odds - 1;
     const edge = prob - bookProb;
 
@@ -1742,11 +1828,15 @@ export function analyzeFixture(
       gateReasons.push("G6 Away Win long price");
     }
 
-    // Minimum edge bar: below 5pp adjusted edge after penalties ⇒ discard
-    // (v4 §4.3 decision table, aligned with the skill's EV floor).
+    // Minimum edge bar — BLEND-SPACE calibrated ([F2] follow-up): candidates
+    // are now market-anchored, so their natural edge is w·(raw divergence).
+    // Applying the raw-space 5pp bar here would filter nearly everything (the
+    // exact unit-mismatch evGate's CLASS_GATE_BLEND exists to avoid). Blend-
+    // space bar = raw bar × wModel, floored at 1.2pp.
     const occam = occamPenaltyFor(raw.sourcesCited);
     const adjustedEdgePp = rawEdgePp - occam;
-    if (adjustedEdgePp < 5) {
+    const minEdgePp = Math.max(1.2, 5 * wModel);
+    if (adjustedEdgePp < minEdgePp) {
       continue; // silent discard — noise, not edge
     }
 
@@ -1907,9 +1997,22 @@ export function analyzeFixture(
   candidates.sort((a, b) => b.consensus - a.consensus);
   const top = candidates.slice(0, 3);
 
+  // [F3] Status semantics: `GATE_VETOED` is reserved for explicit hard vetoes
+  // (news conflicts, gate failures). When every candidate was merely dropped
+  // for noise/caps/divergence — i.e. the fixture is fine but nothing cleared
+  // the bars — the honest label is INSUFFICIENT_DATA, not "vetoed".
+  const hardVeto =
+    vetoedBy.length > 0 && vetoedBy.some((v) => !v.includes("capped") && !v.includes("divergence"));
+  const status: FixtureAnalysis["status"] =
+    top.length > 0
+      ? "ANALYZED"
+      : hardVeto
+        ? "GATE_VETOED"
+        : "INSUFFICIENT_DATA";
+
   return {
     ...base,
-    status: top.length > 0 ? "ANALYZED" : vetoedBy.length > 0 ? "GATE_VETOED" : "INSUFFICIENT_DATA",
+    status,
     lH,
     lA,
     ensemble: info,
@@ -2262,12 +2365,25 @@ export function runOracleBetMarketEngine(
   deduped.sort((a, b) => consensusOf(b) - consensusOf(a) || b.overallScore - a.overallScore);
 
   // Tiered selection to exactly N (or all viable when fewer).
+  // [F4] Per-fixture market-family diversity: at most ONE market per family
+  // per fixture (no more DC1X + DC12 double-listing from the same match).
   const tierOrder = ["A", "B", "C", "D", "E"];
   const selected: OracleBetCandidate[] = [];
+  const familyUsedPerFixture = new Map<string, Set<string>>();
   for (const t of tierOrder) {
     for (const c of deduped) {
       if (selected.length >= outputSize) break;
-      if (c.tier === t && !selected.includes(c)) selected.push(c);
+      if (c.tier !== t || selected.includes(c)) continue;
+      const fxKey = `${c.home.toLowerCase()}|${c.away.toLowerCase()}`;
+      let fams = familyUsedPerFixture.get(fxKey);
+      if (!fams) {
+        fams = new Set();
+        familyUsedPerFixture.set(fxKey, fams);
+      }
+      const fam = engineFamilyOf(c.marketType);
+      if (fams.has(fam)) continue; // one market per family per fixture
+      fams.add(fam);
+      selected.push(c);
     }
     if (selected.length >= outputSize) break;
   }
