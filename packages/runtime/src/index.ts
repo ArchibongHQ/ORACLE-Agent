@@ -4,8 +4,11 @@
 
 export type { AnalyzeOptions, AnalyzeResult, ResolveDayResult } from "./analyze.js";
 export { CLV_ELIGIBLE_LEAGUES, resolveDay, runAnalysis } from "./analyze.js";
-export type { BetCandidate } from "./betCandidates.js";
-export { rankBetCandidates, summarizeTopPicks } from "./betCandidates.js";
+// [2026-08-25 M8 collapse] runtime/betCandidates.ts DELETED — pick ranking lives
+// solely in the engine (selectedTop39). BetCandidate/summarizeTopPicks survive
+// as delivery-formatting helpers in topBankers.ts; rankBetCandidates is retired.
+export type { BetCandidate } from "./topBankers.js";
+export { summarizeTopPicks } from "./topBankers.js";
 export type { SettlementFamilyBreakdown } from "./calibrationFeed.js";
 export {
   appendResolvedToLedger,
