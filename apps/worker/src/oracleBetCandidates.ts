@@ -19,11 +19,16 @@ import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSyn
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import type { OracleBetCandidate, OracleBetMarketSlate } from "@oracle/engine";
+import type {
+  ClosingOddsSnapshot,
+  OracleBetCandidate,
+  OracleBetMarketSlate,
+} from "@oracle/engine";
 import type { BatchSummary } from "@oracle/notify";
 import { buildNotifiers, notifyAll, sendTelegramDocument } from "@oracle/notify";
 import type { BetCandidate } from "@oracle/runtime";
 import {
+  buildClvLedger,
   buildTopBankers,
   formatTopBankers,
   loadDailyNews,
@@ -31,7 +36,7 @@ import {
   runOracleBetMarketSlate,
   teamSlug,
 } from "@oracle/runtime";
-import { env, PYTHON_BIN as PYTHON } from "./workerContext.js";
+import { env, PYTHON_BIN as PYTHON, STORE_PATH } from "./workerContext.js";
 import { watDateString, writeHeartbeat } from "./workerUtils.js";
 
 const execFileAsync = promisify(execFile);
@@ -313,7 +318,9 @@ export async function deliverOracleBetCandidates(): Promise<void> {
       market: c.market,
       side: c.market,
       odds: c.bookOdds,
-      stakePct: 0,
+      // [Benter framework] Real fractional-Kelly stakes now flow from the engine
+      // (quarter-Kelly × tier conviction, capped 2%) — previously hardcoded 0.
+      stakePct: c.stakePct ?? 0,
       confidence: c.modelProb,
       tier: "qualified" as const,
     })),
@@ -365,6 +372,43 @@ export async function deliverOracleBetCandidates(): Promise<void> {
     );
   } catch (err) {
     process.stderr.write(`[oracle-bet-candidates] WARN gap-manifest heartbeat failed: ${String(err)}\n`);
+  }
+  // [Benter framework] CLV ledger — join delivered picks against T-30m closing
+  // snapshots; persist .tmp/clv_ledger_{date}.json + log rolling mean. This is
+  // the honest long-run edge KPI (positive mean CLV ⇒ real edge regardless of
+  // short-term variance). Fail-open, never blocks delivery.
+  try {
+    const { MemoryAdapter } = await import("@oracle/storage");
+    const { STORAGE_KEYS } = await import("@oracle/storage");
+    const storage = new MemoryAdapter(STORE_PATH);
+    const snapshots =
+      (await storage.get<ClosingOddsSnapshot[]>(STORAGE_KEYS.closingOddsSnapshots)) ?? [];
+    const ledger = buildClvLedger(
+      slate.outputA.map((c) => ({
+        home: c.home,
+        away: c.away,
+        kickoffUtc: c.kickoffUtc,
+        market: c.market,
+        bookOdds: c.bookOdds,
+        ...(c.eventId ? { eventId: c.eventId } : {}),
+      })),
+      snapshots
+    );
+    const ledgerPath = join(ROOT, ".tmp", `clv_ledger_${today}.json`);
+    writeFileSync(ledgerPath, JSON.stringify(ledger, null, 2), "utf8");
+    process.stdout.write(
+      `[oracle-bet-candidates] CLV ledger: ${ledger.matchedCount}/${slate.outputA.length} picks matched to closing snapshots` +
+        (ledger.meanClvPct != null ? ` — mean CLV ${ledger.meanClvPct > 0 ? "+" : ""}${ledger.meanClvPct}%` : "") +
+        `\n`
+    );
+    writeHeartbeat("clvLedger", {
+      date: today,
+      matched: ledger.matchedCount,
+      picks: slate.outputA.length,
+      meanClvPct: ledger.meanClvPct,
+    });
+  } catch (err) {
+    process.stderr.write(`[oracle-bet-candidates] WARN CLV ledger failed: ${String(err)}\n`);
   }
   process.stdout.write(
     `[oracle-bet-candidates] delivered — Output A:${slate.outputA.length} Output B:${slate.outputB.length} (${slate.fixtureCount} fixtures)\n`

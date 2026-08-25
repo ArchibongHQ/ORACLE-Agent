@@ -175,6 +175,60 @@ export function devig2(o1: number, o2: number): [number, number] | null {
   return [p1 - half, p2 - half];
 }
 
+// ── [Benter framework] Shin de-vig (longshot-bias correction) ────────────────
+// Naive multiplicative normalization overprices longshots (the well-documented
+// favourite–longshot bias). Shin (1991/1993) models the bookmaker's margin as
+// partly insider trading: with insider proportion z, true probabilities solve
+//
+//     π_i(z) = ( √( z² + 4(1−z)·π̂_i² ) − z ) / ( 2(1−z) ),  π̂_i = (1/o_i)/Σ(1/o_j)
+//
+// with z found by bisection so that Σπ_i = 1. Standard professional practice
+// (R 'implied' package formulation); falls back to multiplicative when the
+// book is degenerate. Pure math, deterministic.
+
+export const SHIN_Z_MAX = 0.35;
+
+export function shinDevig3(
+  o1: number,
+  o2: number,
+  o3: number,
+  iterations = 60
+): [number, number, number] | null {
+  if (o1 <= 1 || o2 <= 1 || o3 <= 1) return null;
+  const inv = [1 / o1, 1 / o2, 1 / o3];
+  const bookSum = inv[0] + inv[1] + inv[2];
+  if (!(bookSum > 1) || !Number.isFinite(bookSum)) return null; // no vig → nothing to correct
+
+  const piHat = inv.map((v) => v / bookSum);
+
+  const piAt = (z: number): number[] => {
+    const oneMinusZ = 1 - z;
+    return piHat.map((ph) => {
+      if (oneMinusZ < 1e-9) return ph; // z≈0 degenerates to naive
+      return (Math.sqrt(z * z + 4 * oneMinusZ * ph * ph) - z) / (2 * oneMinusZ);
+    });
+  };
+
+  // Bisection on f(z) = Σπ_i(z) − 1 (monotone increasing in z over [0, zMax]).
+  let lo = 0;
+  let hi = SHIN_Z_MAX;
+  let mid = 0;
+  for (let i = 0; i < iterations; i++) {
+    mid = (lo + hi) / 2;
+    const sum = piAt(mid).reduce((s, v) => s + v, 0);
+    if (Math.abs(sum - 1) < 1e-12) break;
+    if (sum - 1 > 0) hi = mid;
+    else lo = mid;
+  }
+
+  const out = piAt(mid);
+  const total = out.reduce((s, v) => s + v, 0);
+  if (!Number.isFinite(total) || total <= 0) return null;
+  // Normalize away residual float drift (keeps Σ = 1 exact for downstream gates).
+  return out.map((v) => v / total) as [number, number, number];
+}
+
+
 // ── League baselines (defaults — prefer lake-computed when supplied) ────────
 
 export const V3_LEAGUE_BASELINES: Record<string, number> = {
@@ -225,6 +279,10 @@ export interface OracleEngineOdds {
   /** [Phase 3 / P1-1] Opening-price snapshot when the scraper recorded one —
    *  feeds deriveOddsMovement for verifiable line-movement reporting only. */
   opening1x2?: { home?: number; draw?: number; away?: number; capturedAtUtc?: string };
+  /** [Benter/Kaunitz] Multi-book consensus reference prices (sharp feed /
+   *  closing sweep). When present, 1X2 candidates must beat the CONSENSUS
+   *  de-vigged price, not merely this single book's quote. */
+  consensus1x2?: { home?: number; draw?: number; away?: number };
   allMarkets?: AllMarketEntry[];
 }
 
@@ -273,6 +331,13 @@ export interface OracleEngineFixture {
   /** Sample sizes backing the season averages (Bayesian shrinkage). */
   nHome?: number;
   nAway?: number;
+  /** [Benter pillar 4, flag ORACLE_PI_RATINGS_LAMBDA] pi-ratings strength
+   *  differential (xgd = home − away strength in expected-goal terms, from the
+   *  ratings store). Populated upstream when wired; absent ⇒ inert. */
+  ratings?: { xgd?: number; n?: number };
+  /** [Benter pillar 4, flag ORACLE_GBM_LAMBDA] GBM residual-model λ pair.
+   *  Populated upstream when the model store is wired; absent ⇒ inert. */
+  gbmLambda?: { lH: number; lA: number };
 }
 
 /** Separate mutable state — NOT part of OracleEngineFixture — because the gap
@@ -400,6 +465,34 @@ export function buildEnsembleLambda(
   // Cap at sane bounds.
   lH = Math.max(0.3, Math.min(5.0, lH));
   lA = Math.max(0.3, Math.min(5.0, lA));
+
+  // [Benter framework / Benter pillar 4] Optional model-probability blends
+  // beyond goals data — pi-ratings strength differential and the GBM residual
+  // model. Both are flag-gated (default OFF) and consume OPTIONAL fixture
+  // intake fields populated upstream when those stores are wired at worker
+  // level; absent inputs leave λ byte-identical to prior behavior.
+  const flagsOn = (name: string): boolean =>
+    String(process.env[name] ?? "off").toLowerCase() === "on";
+
+  const ratings = fx.ratings;
+  if (
+    flagsOn("ORACLE_PI_RATINGS_LAMBDA") &&
+    ratings?.xgd != null &&
+    Number.isFinite(ratings.xgd)
+  ) {
+    // Strength differential → multiplicative tilt, bounded ±8%: positive xgd
+    // (home stronger) lifts home λ / trims away λ symmetrically.
+    const tilt = Math.max(-0.08, Math.min(0.08, ratings.xgd * 0.12));
+    lH *= 1 + tilt;
+    lA *= 1 - tilt;
+  }
+
+  const gbm = fx.gbmLambda;
+  if (flagsOn("ORACLE_GBM_LAMBDA") && gbm && gbm.lH > 0 && gbm.lA > 0) {
+    // GBM residual blend at 20% weight on the statistical ensemble.
+    lH = lH * 0.8 + gbm.lH * 0.2;
+    lA = lA * 0.8 + gbm.lA * 0.2;
+  }
 
   return {
     lH,
@@ -922,6 +1015,14 @@ export interface OracleBetCandidate {
    *  distribution (PRD §0 auditability: a decision that cannot be replayed is
    *  treated as a defect). */
   lambda?: { lH: number; lA: number; rho: number; hfaApplied: boolean; hasRealXg: boolean };
+  /** [Benter pillar 4] Raw model probability before the calibration factor
+   *  was applied — present only when a factor is active (transparency). */
+  preCalibrationProb?: number;
+  /** [Benter framework] Fractional Kelly staking — % of bankroll for this pick.
+   *  Quarter-Kelly (full-Kelly × 0.25, the professional default to absorb model
+   *  error), multiplied by the tier's conviction multiplier and capped at 2%.
+   *  Replaces the hardcoded stakePct:0 on delivery. */
+  stakePct?: number;
 }
 
 export interface FixtureAnalysis {
@@ -1411,7 +1512,8 @@ function lineSensitivity(lH: number, lA: number, mt: MarketType): number {
 export function analyzeFixture(
   fx: OracleEngineFixture,
   nowUtc: Date,
-  lakeBaselines?: Record<string, number>
+  lakeBaselines?: Record<string, number>,
+  calibrationFactor?: number
 ): FixtureAnalysis {
   const base = {
     fixture: fx,
@@ -1454,7 +1556,29 @@ export function analyzeFixture(
   const oh = odds["1x2"]?.home ?? null;
   const od = odds["1x2"]?.draw ?? null;
   const oa = odds["1x2"]?.away ?? null;
-  const fair = oh && od && oa ? devig3(oh, od, oa) : null;
+  // [Benter framework] De-vig method is flag-selectable: naive multiplicative
+  // (default, byte-identical to all prior behavior) or Shin's insider-trading
+  // model which corrects the favourite–longshot bias on underdog prices.
+  // Shadow-by-default per repo evidence-gating discipline; flip with
+  // ORACLE_SHIN_DEVIG=on once ledger evidence supports it.
+  const useShin =
+    String(process.env.ORACLE_SHIN_DEVIG ?? "off").toLowerCase() === "on";
+  let fair: [number, number, number] | null =
+    oh && od && oa ? devig3(oh, od, oa) : null;
+  if (useShin && oh && od && oa) {
+    const shin = shinDevig3(oh, od, oa);
+    if (shin) fair = shin;
+  }
+
+  // [Benter framework / Kaunitz arXiv:1710.02824] Multi-book consensus intake:
+  // when a reference consensus price exists (sharp feed / closing sweep),
+  // the true test of an edge is model vs CONSENSUS, not model vs this single
+  // book's quote. Applied as an additional gate on match_result candidates.
+  const consH = odds.consensus1x2?.home ?? null;
+  const consD = odds.consensus1x2?.draw ?? null;
+  const consA = odds.consensus1x2?.away ?? null;
+  const consensusFair =
+    consH && consD && consA ? (useShin ? shinDevig3(consH, consD, consA) ?? devig3(consH, consD, consA) : devig3(consH, consD, consA)) : null;
 
   const regime = detectRegime(lH, lA, fx, fair);
 
@@ -1541,8 +1665,15 @@ export function analyzeFixture(
   for (const raw of raws) {
     if (raw.odds == null) continue; // never fabricate a price — no odds, no bet
     const bookProb = 1 / raw.odds;
-    const ev = raw.prob * raw.odds - 1;
-    const edge = raw.prob - bookProb;
+    // [Benter pillar 4] Calibration refinement: multiply by the ledger-derived
+    // factor when provided (shadow default = 1 ⇒ inert); clamp to sane band.
+    const calF =
+      calibrationFactor != null && Number.isFinite(calibrationFactor) && calibrationFactor > 0
+        ? Math.min(1, calibrationFactor)
+        : 1;
+    const prob = calF === 1 ? raw.prob : Math.max(1e-6, Math.min(0.99, raw.prob * calF));
+    const ev = prob * raw.odds - 1;
+    const edge = prob - bookProb;
 
     // Implausible-edge cap (v4 §4.4): raw edge > 12pp ⇒ model running hot.
     const rawEdgePp = edge * 100;
@@ -1559,7 +1690,7 @@ export function analyzeFixture(
       const leg = raw.marketType === "dc_1x" ? "1X" : raw.marketType === "dc_12" ? "12" : "X2";
       const dcOdds = leg === "1X" ? odds.dc?.["1x"] : leg === "12" ? odds.dc?.["12"] : odds.dc?.x2;
       if (typeof dcOdds === "number" && dcOdds > 1) {
-        const g1 = gateG1ModelMarketDivergence(raw.prob, 1 / dcOdds);
+        const g1 = gateG1ModelMarketDivergence(prob, 1 / dcOdds);
         if (g1.veto) {
           gatePass = false;
           gateReasons.push(`G1 divergence ${leg} ${(g1.diffPp * 100).toFixed(1)}pp`);
@@ -1570,7 +1701,7 @@ export function analyzeFixture(
         gateReasons.push(`G5 DC12 draw ${(pDraw * 100).toFixed(1)}%`);
       }
     } else if (fair && oh) {
-      const g1 = gateG1ModelMarketDivergence(raw.prob, 1 / oh);
+      const g1 = gateG1ModelMarketDivergence(prob, 1 / oh);
       if (g1.veto) {
         gatePass = false;
         gateReasons.push(`G1 divergence ${(g1.diffPp * 100).toFixed(1)}pp`);
@@ -1579,7 +1710,7 @@ export function analyzeFixture(
 
     if (raw.marketType === "match_result") {
       // Deprioritized last resort: needs heavy support (G2 + DQS bar).
-      if (gateG2ModelThreshold(raw.prob)) {
+      if (gateG2ModelThreshold(prob)) {
         gatePass = false;
         gateReasons.push("G2 1X2 model ≤ 50%");
       }
@@ -1605,7 +1736,7 @@ export function analyzeFixture(
     if (
       raw.marketType === "match_result" &&
       raw.label.includes("Away") &&
-      gateG6AwayWinLongPrice(raw.prob, raw.odds)
+      gateG6AwayWinLongPrice(prob, raw.odds)
     ) {
       gatePass = false;
       gateReasons.push("G6 Away Win long price");
@@ -1631,9 +1762,22 @@ export function analyzeFixture(
       continue; // negative/zero true EV at the real price — never bet
     }
 
+    // [Benter/Kaunitz] Consensus edge gate: for plain 1X2, model must ALSO beat
+    // the multi-book consensus de-vigged price when one is available — a single
+    // book's quote being beatable is not evidence of a real edge if the market
+    // consensus disagrees. Additive: no consensus data ⇒ gate is inert.
+    if (raw.marketType === "match_result" && consensusFair) {
+      const idx = raw.label.includes("Home") ? 0 : raw.label.includes("Draw") ? 1 : 2;
+      const consP = consensusFair[idx] ?? null;
+      if (consP != null && prob <= consP) {
+        gatePass = false;
+        gateReasons.push(`no-consensus-edge (${((consP - prob) * 100).toFixed(1)}pp short of consensus)`);
+      }
+    }
+
     const stabilityPp = lineSensitivity(lH, lA, raw.marketType);
     const { overallScore, classification } = rankMarket({
-      modelProb: raw.prob,
+      modelProb: prob,
       modelAgreement: info.hasRealXg ? "high" : "medium",
       dataQuality: base.dqs,
       forecastStabilityPpChange: stabilityPp,
@@ -1644,8 +1788,8 @@ export function analyzeFixture(
     // Classification floors: a "STRONGLY Recommended" pick must clear >65%
     // model probability; "Recommended" >55% (prompt #1 §8 sub-conditions).
     let cls = classification;
-    if (cls === "STRONGLY Recommended" && raw.prob <= 0.65) cls = "Recommended";
-    if (cls === "Recommended" && raw.prob <= 0.55) cls = "Viable / Conservative";
+    if (cls === "STRONGLY Recommended" && prob <= 0.65) cls = "Recommended";
+    if (cls === "Recommended" && prob <= 0.55) cls = "Viable / Conservative";
 
     const flagCount = 7 - gateReasons.length;
     const consensus = flagCount + (base.dqs / 100) * 3 + Math.min(1, Math.max(0, ev) * 3);
@@ -1702,9 +1846,9 @@ export function analyzeFixture(
       market: raw.label,
       marketType: raw.marketType,
       bookOdds: raw.odds,
-      modelProb: raw.prob,
+      modelProb: prob,
       bookProb,
-      fairOdds: 1 / raw.prob,
+      fairOdds: 1 / prob,
       ev,
       edge,
       flagCount,
@@ -1734,6 +1878,28 @@ export function analyzeFixture(
       gem,
       // [Phase 7 #3] Persisted λ panel — replayable decision (PRD §0).
       lambda: { lH, lA, rho: info.rho, hfaApplied: info.hfaApplied, hasRealXg: info.hasRealXg },
+      ...(calF !== 1 ? { preCalibrationProb: raw.prob } : {}),
+      // [Benter framework] Fractional Kelly staking. Full Kelly f* = p − q/b
+      // (= ev/(odds−1)); professionals bet QUARTER Kelly to absorb model error.
+      // Scaled by tier conviction (A 1.0 → E 0.25) and capped at 2% bankroll
+      // per pick so a single slate bet can never dominate the bankroll.
+      stakePct:
+        (() => {
+          const fullKelly = raw.odds > 1 ? ev / (raw.odds - 1) : 0;
+          if (!(fullKelly > 0)) return 0;
+          const tierMult =
+            cls === "STRONGLY Recommended"
+              ? 1.0
+              : cls === "Recommended"
+                ? 0.75
+                : cls === "Viable / Conservative"
+                  ? 0.5
+                  : cls === "Consider"
+                    ? 0.25
+                    : 0;
+          const quarterKelly = fullKelly * 0.25 * tierMult;
+          return Math.round(Math.min(2, Math.max(0, quarterKelly)) * 10000) / 100; // % of bankroll, 2dp
+        })(),
     });
   }
 
@@ -1764,6 +1930,13 @@ export interface EngineOptions {
   lakeBaselines?: Record<string, number>;
   minMarkets?: number; // scraped-markets depth floor (default 151 = ">150")
   outputSize?: number; // default 39
+  /** [Benter pillar 4 — refinement loop] Multiplicative calibration factor for
+   *  model probabilities, sourced from the resolve-path CalibrationEngine once
+   *  its significanceAcceptGate passes on accumulated ledger evidence. Applied
+   *  to every candidate's probability pre-gate (clamped to (0,1]); the raw
+   *  pre-calibration probability is preserved alongside for transparency.
+   *  Absent ⇒ inert (shadow). */
+  calibrationFactor?: number;
 }
 
 /** Scraped-markets depth floor (owner rule: only fixtures with >150 scraped
@@ -2058,7 +2231,9 @@ export function runOracleBetMarketEngine(
   eligible.length = 0;
   eligible.push(...ordered);
 
-  const analyses = eligible.map((fx) => analyzeFixture(fx, nowUtc, opts.lakeBaselines));
+  const analyses = eligible.map((fx) =>
+  analyzeFixture(fx, nowUtc, opts.lakeBaselines, opts.calibrationFactor)
+);
 
   const allCandidates = analyses.flatMap((a) => a.candidates);
   const viable = allCandidates.filter(
