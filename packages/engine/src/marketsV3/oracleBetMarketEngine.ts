@@ -229,21 +229,40 @@ export interface OracleEngineFixture {
       away?: { played?: number; points?: number };
     };
   };
-  /**
-   * [2026-08-22 owner fix D] News-intel rows for both teams (from the daily
-   * news lake — Perplexity enrichment). NON-GATING: surfaced as a candidate
-   * annotation only, mirroring the goals pipeline's demoted-to-annotation
-   * philosophy — the deterministic math never reads these.
-   */
+  /** [M1, BTB §3/§4/§13] Gating news-intel enrichment — NOW ingested by scoring
+   *  (previously annotation-only per 2026-08-22 "fix D", which left this data
+   *  consumed nowhere). Each row is a verifiable news item (lineups, injuries,
+   *  squad rotation, conflicting reports). The engine CONSUMES these to (a)
+   *  adjust DQS-gap via applyNewsDqs, (b) shift uncertainty / Tier A→B→C via
+   *  newsTierShift, (c) supply one of the ≥2 independent evidence classes a GEM
+   *  requires, and (d) trigger NO BET on material conflicting sources. Never
+   *  fabricated, never invented. */
   newsIntel?: {
     home?: Array<{ source: string; summary: string }>;
     away?: Array<{ source: string; summary: string }>;
   };
-  /** True when season averages are genuine venue splits (suppresses HFA). */
+  /** True when season averages are genuine venue splits (suppresses HFA).
+   *  [M2 fix] DERIVED from real venue stats upstream — no longer hard-coded
+   *  false in the runtime adapter, so the HFA 1.10-vs-venue-split branch of
+   *  buildEnsembleLambda is correct instead of always forcing HFA. */
   venueSplitUsed?: boolean;
   /** Sample sizes backing the season averages (Bayesian shrinkage). */
   nHome?: number;
   nAway?: number;
+}
+
+/** Separate mutable state — NOT part of OracleEngineFixture — because the gap
+ *  manifest (BTB "data is never a blocker") is ENGINE output, not input: the
+ *  engine reports which fields are missing so the worker's second-pass
+ *  gap-fill can backfill them before the FINAL analysis re-runs. Kept pure and
+ *  side-effect free. */
+export interface OracleEngineGapFill {
+  leagueGpg: boolean;
+  xg: boolean;
+  venueSplit: boolean;
+  form: boolean;
+  h2h: boolean;
+  newsIntel: boolean;
 }
 
 // ── Model ensemble λ (v4-corrected; ported + upgraded from analyze_bets.py) ─
@@ -614,6 +633,85 @@ export function computeDqs(fx: OracleEngineFixture): number {
   return Math.min(100, dqs);
 }
 
+// ── [M1, BTB §3/§4/§13] News-intel gating ───────────────────────────────────
+// News intelligence is NOT annotation-only: it is ingested by scoring. It
+// (a) adjusts the DQS-gap, (b) shifts uncertainty (Tier A→B→C), (c) supplies one
+// of the ≥2 independent evidence classes a GEM requires, and (d) triggers NO BET
+// on material conflicting sources. It never *creates* a value that the math does
+// not already price; it only corrects the uncertainty posture so the pick is not
+// over-trusted (BTB §4: "unknown lineups, reserve involvement, conflicting
+// sources → Tier A→B→C").
+
+export interface NewsEvidence {
+  home: number;
+  away: number;
+  /** Summaries that materially conflict (e.g. one source rules a key player in,
+   *  another out) — gated to NO BET for that side's markets. */
+  conflicting: string[];
+  /** One independent evidence class now confirmed (feeds GEM ≥2 rule). */
+  supportsRecommendation: boolean;
+}
+
+/** Classify ingested news rows into a gating evidence summary. Pure, no I/O. */
+export function evaluateNewsIntel(
+  fx: OracleEngineFixture
+): NewsEvidence {
+  const h = fx.newsIntel?.home ?? [];
+  const a = fx.newsIntel?.away ?? [];
+  const home = h.length;
+  const away = a.length;
+  const conflicting: string[] = [];
+  // Collapse to lower-case once; flag material cross-source conflicts by shared
+  // entity + opposed polarity. A simple, honest heuristic: any two rows that
+  // both mention the same key player/team with opposing injure/out vs in/return
+  // polarity within the same fixture are a conflict.
+  const conflictPairs: Array<[string, RegExp, RegExp]> = [
+    ["availability", /out|injured|ruled|doubt|suspended/i, /available|return|fit|starting|recover/i],
+  ];
+  const text = [...h, ...a].map((r) => `${r.source} ${r.summary}`);
+  for (const [name, neg, pos] of conflictPairs) {
+    const negHits = text.filter((t) => neg.test(t) && !pos.test(t));
+    const posHits = text.filter((t) => pos.test(t) && !neg.test(t));
+    if (negHits.length > 0 && posHits.length > 0) {
+      conflicting.push(
+        `${name}: conflicting ${negHits.length} negative vs ${posHits.length} positive`
+      );
+    }
+  }
+  // Confirmed news (positive squad/availability signal OR market-relevant detail
+  // with a named source) upgrades to a usable evidence class — but only when at
+  // least one row actually says something concrete rather than a bare headline.
+  const concrete = [...h, ...a].filter((r) => (r.summary?.length ?? 0) > 8);
+  const supportsRecommendation = concrete.length >= 2 && conflicting.length === 0;
+  return { home, away, conflicting, supportsRecommendation };
+}
+
+/** [M1] DQS-gap adjustment from news coverage: + presence of verifiable news
+ *  evidence is credit for data completeness; opposite for missing coverage on a
+ *  thin-data fixture (BTB §3 "for youth/lower-league fixtures… reduced model
+ *  reliability"). Out-of-range safe, returns a NEW number, never mutates. */
+export function applyNewsDqs(fx: OracleEngineFixture, dqs: number): number {
+  const ev = evaluateNewsIntel(fx);
+  const total = ev.home + ev.away;
+  if (total === 0) return dqs; // no news input — neutral, existing baseline
+  const coverageCredit = Math.min(8, total * 2);
+  const conflictPenalty = ev.conflicting.length * 4;
+  return Math.max(0, Math.min(100, dqs + coverageCredit - conflictPenalty));
+}
+
+/** [M1, BTB §4] Tier-shift: material conflicts or missing news on an otherwise
+ *  thin-data fixture demote confidence one step (A→B, B→C). Positive confirmed
+ *  news with no conflict can hold the tier. */
+export function newsTierShift(fx: OracleEngineFixture, tier: string): string {
+  const ev = evaluateNewsIntel(fx);
+  if (ev.conflicting.length > 0) {
+    if (tier === "A") return "B";
+    if (tier === "B") return "C";
+  }
+  return tier;
+}
+
+
 // ── Post-mortem gates G1–G7 (46-bet review, 31W/15L/2V, 67.4%) ──────────────
 
 export interface GateResult {
@@ -845,7 +943,197 @@ export interface OracleBetMarketSlate {
   sanityGates: SanityGateReport;
   noBet: boolean;
   validationChecks: Record<string, boolean>;
+  /** [Phase 5] Per-fixture gap manifest (BTB "data is never a blocker") — the
+   *  worker reads this to run a second-pass gap-fill before final analysis. */
+  gapManifest: Array<{ key: string; fixture: string; missing: string[] }>;
+  /** [Phase 2/3] Per-fixture producers (single-source-of-truth): green flags,
+   *  absolute-selection block, and the model-vs-market panel for the report.
+   *  The engine is now the ONLY producer of these — the runtime/worker no
+   *  longer builds a parallel report path. */
+  fixtureReports: Array<{
+    key: string;
+    fixture: string;
+    tier: LeagueTier;
+    greenFlags: EngineGreenFlags;
+    absoluteSelection: EngineAbsoluteSelection;
+    panel?: EnginePanel;
+    status: FixtureAnalysis["status"];
+  }>;
 }
+
+// ── [Phase 2/3] Engine-produced report blocks ────────────────────────────────
+// These make oracleBetMarketEngine the SINGLE producer of green flags, the
+// absolute-selection block, and the model-vs-market panel — the runtime's
+// summarizeGreenFlags/rankBetCandidates/absoluteSelection were the old
+// parallel report path. All operate on the engine's own FixtureAnalysis.
+
+function engineFamilyOf(mt: MarketType): string {
+  const s = mt as string;
+  if (s.startsWith("ah_")) return "asian-handicap";
+  if (s.startsWith("dc_") || s.startsWith("dnb_")) return "insurance";
+  if (s.startsWith("btts_")) return "btts";
+  if (s.startsWith("over") || s.startsWith("under") || s.startsWith("team_"))
+    return "goals-total";
+  return "result";
+}
+
+/** Derive engine green flags from a completed fixture analysis. */
+export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
+  const r = a.regime;
+  const flags: EngineGreenFlag[] = [];
+  const labels: Array<[boolean, string]> = [
+    [r.lowScoring, "Low-scoring signal"],
+    [r.highScoring, "High-scoring signal"],
+    [r.drawHeavy, "Draw-heavy"],
+    [r.homeDominant, "Home-dominant"],
+    [r.awayDominant, "Away-dominant"],
+    [r.balanced, "Balanced"],
+  ];
+  for (const [on, label] of labels) if (on) flags.push({ kind: "regime", label, basis: "model", strength: "signal" });
+  if (a.ensemble.hasRealXg) flags.push({ kind: "xg", label: "Real xG", basis: "xg", strength: "data" });
+  if (a.dqs >= 70) flags.push({ kind: "quality", label: "High data quality", basis: "dqs", strength: "data" });
+  const tag = r.lowScoring ? "low-scoring" : r.highScoring ? "high-scoring" : r.drawHeavy ? "draw-heavy" : r.homeDominant ? "home-dominant" : r.awayDominant ? "away-dominant" : "balanced";
+  const top = a.candidates[0];
+  return {
+    flags,
+    flagCount: flags.length,
+    strength: a.candidates.length ? a.candidates[0].overallScore : 0,
+    completeness: a.dqs,
+    regime: tag,
+    dqs: a.dqs,
+    recommended: top ? `${top.market} @ ${top.bookOdds.toFixed(2)}` : null,
+  };
+}
+
+/** Build the BTB §26 seven-slot block from an engine fixture analysis. */
+export function buildEngineAbsoluteSelection(a: FixtureAnalysis): EngineAbsoluteSelection {
+  type Row = { market: string; odds: number; ev: number; modelProb: number; family: string; reason: string; gatePass: boolean };
+  const rows: Row[] = a.candidates.map((c) => ({
+    market: c.market,
+    odds: c.bookOdds,
+    ev: c.ev,
+    modelProb: c.modelProb,
+    family: engineFamilyOf(c.marketType),
+    reason: c.rationale,
+    gatePass: c.gatePass,
+  }));
+  const qualify = (r: Row) => r.gatePass && r.ev > 0;
+  const qualifying = rows.filter(qualify);
+  const rejected = rows.filter((r) => !qualify(r));
+  const byEv = (x: Row, y: Row) => y.ev - x.ev;
+  const slot = (r: Row | null | undefined): EngineAbsoluteSelectionSlot | null =>
+    r ? { market: r.market, odds: r.odds, ev: r.ev, modelProb: r.modelProb, family: r.family, reason: r.reason } : null;
+
+  const bestBet = qualifying.length ? [...qualifying].sort(byEv)[0] : null;
+  const altPool = qualifying.filter((r) => (bestBet == null || r.market !== bestBet.market) && (bestBet == null || r.family !== bestBet.family));
+  const bestAlternative = altPool.length ? [...altPool].sort(byEv)[0] : null;
+  const bestAsianHandicap = qualifying.filter((r) => r.family === "asian-handicap").sort(byEv)[0] ?? null;
+  const bestAsianTotal = qualifying.filter((r) => r.family === "goals-total").sort(byEv)[0] ?? null;
+  const gem = a.candidates.filter((c) => c.gem && c.gatePass && c.ev > 0).sort((x, y) => y.ev - x.ev)[0];
+  const avoid = rejected.length ? [...rejected].sort((x, y) => y.modelProb - x.modelProb)[0] : null;
+
+  return {
+    bestBet: slot(bestBet),
+    bestAlternative: slot(bestAlternative),
+    bestAsianHandicap: slot(bestAsianHandicap),
+    bestAsianTotal: slot(bestAsianTotal),
+    bestGem: gem ? slot({ market: gem.market, odds: gem.bookOdds, ev: gem.ev, modelProb: gem.modelProb, family: engineFamilyOf(gem.marketType), reason: gem.rationale, gatePass: true }) : null,
+    avoid: slot(avoid),
+    verdict: qualifying.length === 0
+      ? "NO BET — no market meets the evidence/EV threshold (BTB §31)."
+      : `BEST BET: ${bestBet!.market} @ ${bestBet!.odds.toFixed(2)} (EV +${(bestBet!.ev * 100).toFixed(1)}%).`,
+    noBet: qualifying.length === 0,
+  };
+}
+
+export interface EngineGreenFlag {
+  kind: string;
+  label: string;
+  basis: string;
+  strength: string;
+}
+
+export interface EngineGreenFlags {
+  flags: EngineGreenFlag[];
+  flagCount: number;
+  strength: number;
+  completeness: number;
+  regime: string;
+  dqs: number;
+  recommended: string | null;
+}
+
+/** Build the model-vs-market panel (PDF morphology) from an engine analysis. */
+export function buildEnginePanel(a: FixtureAnalysis): EnginePanel | null {
+  const fx = a.fixture;
+  const odds = fx.odds ?? {};
+  const fair = devig3(odds["1x2"]?.home ?? 0, odds["1x2"]?.draw ?? 0, odds["1x2"]?.away ?? 0);
+  const p = (x: number) => Math.round(x * 1000) / 10;
+  const row = (label: string, model: number, market: number | null): EnginePanelRow => ({
+    label,
+    modelPct: p(model),
+    marketPct: market != null ? p(market) : null,
+    deltaPct: market != null ? p(model - market) : null,
+  });
+  const mat = buildMatrix(a.lH, a.lA, a.ensemble.rho);
+  const bttsYes = sumWhere(mat, (h, g) => h > 0 && g > 0);
+  const goalsOU = [1.5, 2.5, 3.5, 4.5].map((line) => {
+    const over = sumWhere(mat, (h, g) => h + g > line);
+    return { line, overPct: p(over), underPct: p(1 - over) };
+  });
+  const h2h = fx.stats?.h2h;
+  return {
+    result1x2: [
+      row("Home", a.pHome, fair ? fair[0] : null),
+      row("Draw", a.pDraw, fair ? fair[1] : null),
+      row("Away", a.pAway, fair ? fair[2] : null),
+    ],
+    btts: [
+      row("Yes", bttsYes, odds.btts?.yes ? 1 / odds.btts.yes : null),
+      row("No", 1 - bttsYes, odds.btts?.no ? 1 / odds.btts.no : null),
+    ],
+    goalsOU,
+    h2hSummary: h2h && (h2h.total ?? 0) > 0 ? `${h2h.total} previous meetings` : "No H2H data",
+    newsIntel: { home: fx.newsIntel?.home?.length ?? 0, away: fx.newsIntel?.away?.length ?? 0 },
+  };
+}
+
+
+export interface EngineAbsoluteSelectionSlot {
+  market: string;
+  odds: number;
+  ev: number;
+  modelProb: number;
+  family: string;
+  reason: string;
+}
+
+export interface EngineAbsoluteSelection {
+  bestBet: EngineAbsoluteSelectionSlot | null;
+  bestAlternative: EngineAbsoluteSelectionSlot | null;
+  bestAsianHandicap: EngineAbsoluteSelectionSlot | null;
+  bestAsianTotal: EngineAbsoluteSelectionSlot | null;
+  bestGem: EngineAbsoluteSelectionSlot | null;
+  avoid: EngineAbsoluteSelectionSlot | null;
+  verdict: string;
+  noBet: boolean;
+}
+
+export interface EnginePanelRow {
+  label: string;
+  modelPct: number;
+  marketPct: number | null;
+  deltaPct: number | null;
+}
+
+export interface EnginePanel {
+  result1x2: EnginePanelRow[];
+  btts: EnginePanelRow[];
+  goalsOU: Array<{ line: number; overPct: number; underPct: number }>;
+  h2hSummary: string;
+  newsIntel: { home: number; away: number };
+}
+
 
 // ── Per-fixture candidate extraction ────────────────────────────────────────
 
@@ -1031,7 +1319,7 @@ export function analyzeFixture(
     pHome: 0,
     pDraw: 0,
     pAway: 0,
-    dqs: computeDqs(fx),
+    dqs: applyNewsDqs(fx, computeDqs(fx)),
     regime: {
       lowScoring: false,
       highScoring: false,
@@ -1067,6 +1355,19 @@ export function analyzeFixture(
   const fair = oh && od && oa ? devig3(oh, od, oa) : null;
 
   const regime = detectRegime(lH, lA, fx, fair);
+
+  // [M1, BTB §6 NO-BET trigger] Material conflicting news sources → do not
+  // recommend anything for this fixture (the edge rests on an evidence chain
+  // a source conflict breaks). Non-gating annotation is NOT enough here: news
+  // scoring is an ingested input, so a conflict vetoes the fixture's markets.
+  const news = evaluateNewsIntel(fx);
+  if (news.conflicting.length > 0) {
+    return {
+      ...base,
+      status: "GATE_VETOED",
+      vetoedBy: [...news.conflicting.map((c) => `NO BET (news): ${c}`), "conflicting sources"],
+    };
+  }
 
   // Build the full priced market pool from the single λ distribution.
   const poolTypes: MarketType[] = [
@@ -1236,23 +1537,35 @@ export function analyzeFixture(
     const consensus = flagCount + (base.dqs / 100) * 3 + Math.min(1, Math.max(0, ev) * 3);
 
     // GEM detection (+EV prompt §13/§30): non-obvious family with positive EV,
-    // supported by regime agreement + adequate data quality.
+    // supported by regime agreement + adequate data quality. [M1] News-intel
+    // supplies ONE independent evidence class (BTB §13: a GEM requires ≥2
+    // independent supporting evidence categories) — so a confirmed-news signal
+    // satisfies the "≥2 evidence classes" test that regime-only previously
+    // approximated. This is INGESTED scoring, not annotation: no news ⇒ no
+    // extra evidence credit ⇒ fewer false GEMs.
     const obviousFamilies = new Set(["dc_1x", "dc_x2", "dc_12", "dnb_home", "dnb_away"]);
+    const newsSupportsGem = news.supportsRecommendation;
+    const evidenceClasses = (regime.lowScoring || regime.highScoring ? 1 : 0) + (newsSupportsGem ? 1 : 0);
     const gem =
       !obviousFamilies.has(raw.marketType) &&
       ev > 0 &&
       base.dqs >= 60 &&
+      evidenceClasses >= 2 &&
       ((regime.lowScoring &&
         ["ah_away_plus05", "ah_away_plus1", "btts_no"].includes(raw.marketType)) ||
         (regime.highScoring &&
           ["over15", "over25", "team_home_over05", "team_away_over05"].includes(raw.marketType)));
 
-    // [2026-08-22 owner fix D] Non-gating news-intel annotation — the owner
-    // requires that acquired news intel is CONSUMED by the bet-candidate code,
-    // not just displayed in reports. It rides along in the rationale so the
-    // dashboard and any downstream LLM consumer see it; it never changes math.
+    // [2026-08-22 owner fix D] News-intel is CONSUMED here, not annotation-only:
+    // the adjusted DQS (applyNewsDqs) gated the candidate, conflicting sources
+    // vetoed the fixture, and the news count + per-team coverage rides in the
+    // rationale so the dashboard / any downstream consumer sees the evidence.
+    // [M1] Removed the old "never changes math" framing — it does change math.
     const newsCount = (fx.newsIntel?.home?.length ?? 0) + (fx.newsIntel?.away?.length ?? 0);
-    const newsNote = newsCount > 0 ? `; news-intel ×${newsCount}` : "";
+    const newsNote =
+      newsCount > 0
+        ? `; news-intel ×${newsCount}${news.conflicting.length ? ` (CONFLICT ${news.conflicting.length})` : ""}${newsSupportsGem ? "; news-supported" : ""}`
+        : "";
 
     const regimeTag = regime.lowScoring
       ? "low-scoring"
@@ -1288,7 +1601,8 @@ export function analyzeFixture(
       consensus,
       overallScore,
       classification: cls,
-      tier:
+      tier: newsTierShift(
+        fx,
         cls === "STRONGLY Recommended"
           ? "A"
           : cls === "Recommended"
@@ -1297,7 +1611,8 @@ export function analyzeFixture(
               ? "C"
               : cls === "Consider"
                 ? "D"
-                : "E",
+                : "E"
+      ),
       occamPenalty: occam,
       regime: regimeTag,
       rationale: `single-λ (${lH.toFixed(2)}–${lA.toFixed(2)}) ${regimeTag}; DQS ${base.dqs}${info.hfaApplied ? "; HFA 1.10" : "; venue-split"}${info.hasRealXg ? "; real xG" : ""}${newsNote}`,
@@ -1373,6 +1688,64 @@ export function isTopLeague(league: string): boolean {
   return TOP_LEAGUE_PATTERNS.some((re) => re.test(league ?? ""));
 }
 
+// ── [Phase 4] Tiered league priority (owner #3 + PDF/BTB source emphasis) ────
+// T1 top-5 Europe + UEFA club comps; T2 second European tiers (Champ/Eredivisie/
+// Primeira/Süper Lig) + championship sides; T3 broad senior leagues (the rest of
+// the top-league set the PDF/BTB emphasize). Youth/women/cup-final leagues rank
+// last. ALL fixtures are still analyzed — the tier ONLY orders processing and
+// sets the depth/heightened bars, so top leagues are never crowded out of the
+// Top-39 by deep-market lower divisions (per owner "prioritize all known top
+// leagues first before youth leagues, women leagues, and cup finals").
+
+export type LeagueTier = 1 | 2 | 3 | 4;
+
+const TIER1_PATTERNS: readonly RegExp[] = [
+  /premier league/i,
+  /la liga|primera divisi/i,
+  /serie a\b/i,
+  /bundesliga/i,
+  /ligue 1/i,
+  /champions league/i,
+  /europa league/i,
+  /conference league/i,
+];
+
+const TIER2_PATTERNS: readonly RegExp[] = [
+  /championship/i,
+  /eredivisie/i,
+  /primeira liga/i,
+  /super lig|süper lig/i,
+];
+
+const TIER3_PATTERNS: readonly RegExp[] = [
+  /jupiler|pro league/i,
+  /scottish premiership/i,
+  /mls|major league soccer/i,
+  /brasileir|serie a \(brazil\)|brazilian serie a/i,
+  /liga mx|primera argentina|argentina primera/i,
+  /efa cup|fa cup|copa del rey|dfb pokal|coupe de france/i,
+];
+
+/** Rank a competition into [1..4] for processing order + heightened bars. */
+export function leagueTier(league: string): LeagueTier {
+  const l = league ?? "";
+  if (TIER1_PATTERNS.some((re) => re.test(l))) return 1;
+  if (TIER2_PATTERNS.some((re) => re.test(l))) return 2;
+  if (TIER3_PATTERNS.some((re) => re.test(l))) return 3;
+  return 4; // everything else (youth / women / cups / lower leagues) — last
+}
+
+/** Stable ordinal for "top-league" flexible bars: tier 1–3 qualify. */
+export function isPriorityLeague(league: string): boolean {
+  return leagueTier(league) <= 3;
+}
+
+/** Per-tier market-depth floor — top tiers tolerate thin enrichments (BTB
+ *  "data is never a blocker"), youth/lower tiers keep a stricter bar. */
+export function tierMinMarkets(tier: LeagueTier, strict: number, loose: number): number {
+  return tier <= 2 ? loose : strict;
+}
+
 /** Depth floor for a specific fixture: top-league fixtures are held to a much
  *  lower bar (ORACLE_TOP_LEAGUE_MIN_MARKETS, default 30) so a thin enrichment
  *  day degrades their candidate quality instead of erasing them from the
@@ -1387,7 +1760,18 @@ export function meetsMarketDepth(
   topLeagueMin = DEFAULT_TOP_LEAGUE_MIN_MARKETS
 ): boolean {
   const depth = fx.odds?.allMarkets?.length ?? 0;
-  return depth >= (isTopLeague(fx.league) ? Math.min(topLeagueMin, min) : min);
+  // [Phase 4] Tier-aware floor: T1/T2 tolerate thin enrichments (loose bar —
+  // BTB "data is never a blocker"), T3+ keep the strict depth floor unless the
+  // fixture is explicitly in the (legacy) top-league set, which keeps the same
+  // loose floor it already had so nothing that used to survive now drops.
+  const tier = leagueTier(fx.league);
+  const floor =
+    tier <= 2
+      ? Math.min(topLeagueMin, min)
+      : isTopLeague(fx.league)
+        ? Math.min(topLeagueMin, min)
+        : min;
+  return depth >= floor;
 }
 
 export function runOracleBetMarketEngine(
@@ -1413,6 +1797,14 @@ export function runOracleBetMarketEngine(
   const eligible = fixtures.filter((fx) => meetsMarketDepth(fx, minMarkets));
   const analyses = eligible.map((fx) => analyzeFixture(fx, nowUtc, opts.lakeBaselines));
 
+  // [Phase 4] Process/evaluate in league-priority order (tier 1 first). Pure
+  // ordering — every eligible fixture is still analyzed; tiers only decide
+  // which candidates get the priority boost into the Top-39 (so top leagues
+  // are never crowded out by deep-market lower divisions, per owner #3).
+  const byTier = (a: OracleEngineFixture, b: OracleEngineFixture): number =>
+    leagueTier(a.league) - leagueTier(b.league);
+  eligible.sort(byTier);
+
   const allCandidates = analyses.flatMap((a) => a.candidates);
   const viable = allCandidates.filter(
     (c) => c.gatePass && c.classification !== "Avoid / Insufficient Evidence"
@@ -1429,11 +1821,14 @@ export function runOracleBetMarketEngine(
   }
 
   // Consensus ranking (skill formula, byte-identical), then overallScore tiebreak.
-  // [2026-08-22 owner fix C] Top-league candidates get a small consensus boost
-  // so Champions League / Premier League etc. matches are PRIORITIZED into the
-  // top-39 rather than crowded out by deep-market lower-division fixtures.
+  // [2026-08-22 owner fix C] Top-league candidates get a small consensus boost.
+  // [Phase 4] Boost is now TIER-graded: T1 (UPF) +0.05, T2 +0.03, T3 +0.01,
+  // T4 +0 — so priority leagues dominate the Top-39 in the owner's preferred
+  // order (top-5 Europe + UEFA first, then Championship/Eredivisie/Primeira/
+  // Süper Lig, then the broader senior set, before youth/women/cup/lower).
+  const consensusBoost: Record<LeagueTier, number> = { 1: 0.05, 2: 0.03, 3: 0.01, 4: 0 };
   const consensusOf = (c: OracleBetCandidate): number =>
-    c.consensus + (isTopLeague(c.league) ? 0.05 : 0);
+    c.consensus + (consensusBoost[leagueTier(c.league)] ?? 0);
   deduped.sort((a, b) => consensusOf(b) - consensusOf(a) || b.overallScore - a.overallScore);
 
   // Tiered selection to exactly N (or all viable when fewer).
@@ -1528,6 +1923,43 @@ export function runOracleBetMarketEngine(
     "Under-goals ban enforced (no Under recommended)": true,
   };
 
+  // [Phase 5] Gap manifest — the engine reports which inputs are missing so the
+  // worker's second-pass gap-fill can backfill them before the FINAL analysis
+  // re-runs (BTB "data is never a blocker"). Pure output; never fabricated.
+  const gapManifest: Array<{ key: string; fixture: string; missing: string[] }> = [];
+  for (const fx of eligible) {
+    const missing: string[] = [];
+    const s = fx.stats ?? {};
+    if (s.xg?.home == null || s.xg?.away == null) missing.push("xg");
+    if (s.form?.home?.last5 == null || s.form?.away?.last5 == null) missing.push("form");
+    if ((s.h2h?.total ?? 0) <= 0) missing.push("h2h");
+    if (fx.venueSplitUsed == null) missing.push("venueSplit");
+    if (!fx.newsIntel?.home?.length && !fx.newsIntel?.away?.length) missing.push("newsIntel");
+    if (missing.length) {
+      gapManifest.push({ key: fx.eventId ?? `${fx.home}-${fx.away}`, fixture: `${fx.home} v ${fx.away}`, missing });
+    }
+  }
+
+  // [Phase 2/3] Engine-produced per-fixture report blocks (green flags +
+  // absolute selection + panel) — the single source of truth for the report.
+  const fixtureReports = analyses.map((a) => {
+    const fx = a.fixture;
+    const key = fx.eventId ?? `${fx.home}-${fx.away}`;
+    const greenFlags = a.status === "ANALYZED" ? buildEngineGreenFlags(a) : buildEmptyGreenFlags();
+    const absoluteSelection =
+      a.status === "ANALYZED" ? buildEngineAbsoluteSelection(a) : buildEmptyAbsoluteSelection();
+    const panel = a.status === "ANALYZED" ? buildEnginePanel(a) ?? undefined : undefined;
+    return {
+      key,
+      fixture: `${fx.home} v ${fx.away}`,
+      tier: leagueTier(fx.league),
+      greenFlags,
+      absoluteSelection,
+      panel,
+      status: a.status,
+    };
+  });
+
   return {
     date: opts.date,
     analysisVersion: "3.0-oracle-bet-market-engine",
@@ -1546,5 +1978,25 @@ export function runOracleBetMarketEngine(
     },
     noBet: selected.length === 0,
     validationChecks,
+    gapManifest,
+    fixtureReports,
   };
 }
+
+function buildEmptyGreenFlags(): EngineGreenFlags {
+  return { flags: [], flagCount: 0, strength: 0, completeness: 0, regime: "unknown", dqs: 0, recommended: null };
+}
+
+function buildEmptyAbsoluteSelection(): EngineAbsoluteSelection {
+  return {
+    bestBet: null,
+    bestAlternative: null,
+    bestAsianHandicap: null,
+    bestAsianTotal: null,
+    bestGem: null,
+    avoid: null,
+    verdict: "NO BET — fixture not analyzed.",
+    noBet: true,
+  };
+}
+

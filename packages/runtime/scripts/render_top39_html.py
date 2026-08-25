@@ -108,6 +108,105 @@ def main():
         )
 
     n_positive_ev = sum(1 for c in top39 if c.get('ev', 0) > 0)
+
+    # ── [owner issue #1 + M6] All-scraped-fixtures section under the Top-39 ────
+    # Every scraped fixture gets a collapsed <details> block (size budget —
+    # the single HTML must stay within the 59MB Telegram cap) showing:
+    #   green flags · absolute-selection verdict · model-vs-market panel ·
+    #   news-intelligence coverage · data-gap-fill provenance.
+    # Data comes from the single engine's slate (fixtureReports + gapManifest).
+    fixture_reports = data.get('fixtureReports') or []
+    gap_manifest = {g.get('key'): g for g in (data.get('gapManifest') or [])}
+    GAP_LABELS = {
+        'xg': 'xG prior', 'form': 'last-5 form', 'h2h': 'head-to-head',
+        'venueSplit': 'venue-split xG', 'newsIntel': 'news intelligence',
+    }
+
+    def render_fixture_report(fr):
+        key = fr.get('key', '')
+        gf = fr.get('greenFlags') or {}
+        ab = fr.get('absoluteSelection') or {}
+        panel = fr.get('panel') or {}
+        gaps = (gap_manifest.get(key) or {}).get('missing') or []
+        gap_chips = ''.join(
+            f'<span class="fr-gap">{esc(GAP_LABELS.get(m, m))}</span>' for m in gaps
+        ) or '<span class="fr-gap ok">complete — no gaps</span>'
+        flag_chips = ''.join(
+            f'<span class="fr-flag">{esc(f.get("label", ""))}</span>' for f in (gf.get('flags') or [])[:8]
+        ) or '<span class="fr-flag muted">no green flags</span>'
+
+        def sel_row(label, slot):
+            if not slot:
+                return ''
+            return (
+                f'<div class="fr-sel"><b>{esc(label)}:</b> {esc(slot.get("market", ""))} '
+                f'@ {(slot.get("odds") or 0):.2f} — EV {(slot.get("ev") or 0) * 100:+.1f}%, '
+                f'model {((slot.get("modelProb") or 0)) * 100:.1f}%</div>'
+            )
+
+        sel_html = ''.join(filter(None, [
+            sel_row('BEST BET', ab.get('bestBet')),
+            sel_row('BEST ALTERNATIVE', ab.get('bestAlternative')),
+            sel_row('BEST ASIAN HANDICAP', ab.get('bestAsianHandicap')),
+            sel_row('BEST ASIAN TOTAL', ab.get('bestAsianTotal')),
+            sel_row('BEST GEM', ab.get('bestGem')),
+            sel_row('AVOID', ab.get('avoid')),
+        ])) or f'<div class="fr-sel muted">{esc(ab.get("verdict", "NO BET"))}</div>'
+
+        p1x2 = panel.get('result1x2') or []
+        p_btts = panel.get('btts') or []
+        p_ou = panel.get('goalsOU') or []
+        panel_html = ''
+        if p1x2:
+            ou_cells = ' '.join(
+                f'O/U {g.get("line")}: {g.get("overPct", 0):.0f}/{g.get("underPct", 0):.0f}'
+                for g in p_ou
+            )
+            prows = []
+            for r in p1x2 + p_btts:
+                mkt = r.get("marketPct")
+                dlt = r.get("deltaPct")
+                mkt_s = f"{mkt:.1f}%" if mkt is not None else "—"
+                dlt_s = f"{dlt:+.1f}pp" if dlt is not None else "—"
+                prows.append(
+                    f'<tr><td>{esc(r.get("label"))}</td><td>{r.get("modelPct", 0):.1f}%</td>'
+                    f'<td>{mkt_s}</td><td>{dlt_s}</td></tr>'
+                )
+            panel_html = (
+                '<table class="fr-panel"><thead><tr><th>Market</th><th>Model</th>'
+                '<th>De-vig market</th><th>Δ</th></tr></thead><tbody>'
+                + ''.join(prows)
+                + f'</tbody></table><div class="fr-ou">{ou_cells}</div>'
+            )
+        news = panel.get('newsIntel') or {}
+        news_html = (
+            f'<div class="fr-news">📰 News intelligence: home ×{news.get("home", 0)}, '
+            f'away ×{news.get("away", 0)} — {"consumed by gating (DQS/tier/GEM/NO-BET)" if (news.get("home", 0) + news.get("away", 0)) else "none acquired for this fixture"}</div>'
+        )
+        h2h_html = f'<div class="fr-h2h">↔ {esc(panel.get("h2hSummary", "No H2H data"))}</div>' if panel else ''
+
+        flags_block = f'<div class="fr-flags">{flag_chips}</div>' if flag_chips else ''
+        return (
+            f'<details class="fr"><summary>{esc(fr.get("fixture", ""))}'
+            f'<span class="fr-tier">T{fr.get("tier", "?")}</span>'
+            f'<span class="fr-status">{esc(str(fr.get("status", "")))}</span></summary>'
+            f'{flags_block}'
+            f'{sel_html}{panel_html}{news_html}{h2h_html}'
+            f'<div class="fr-gaps">Gap-fill provenance: {gap_chips}</div>'
+            f'</details>'
+        )
+
+    fixtures_section = ''
+    if fixture_reports:
+        frs = [render_fixture_report(fr) for fr in fixture_reports]
+        fixtures_section = (
+            f'<details class="fr-all"><summary><b>All scraped fixtures ({len(frs)})</b> '
+            f'— expand for per-fixture analysis, news intel &amp; gap-fill provenance</summary>'
+            + ''.join(frs)
+            + '</details>'
+        )
+
+
     n_flags3 = sum(1 for c in top39 if c.get('flagCount', 0) >= 3)
     n_dqs75 = sum(1 for c in top39 if c.get('dqs', 0) >= 75)
     n_gate_pass = sum(1 for c in top39 if c.get('gatePass', True))
@@ -223,6 +322,26 @@ tbody tr:hover{{background:var(--surface)}}
 .vt-diff{{text-align:right;font-family:ui-monospace,Consolas,monospace}}
 .vt-why{{color:var(--dim);font-size:11.5px}}
 .meta{{color:var(--dim);font-size:11.5px;margin:14px 0 0;font-family:ui-monospace,Consolas,monospace}}
+/* ── [owner issue #1 + M6] all-scraped-fixtures section (collapsed, budgeted) */
+.fr-all{{margin:16px 0;border:1px solid var(--border);border-radius:8px;padding:8px 12px}}
+.fr-all>summary{{cursor:pointer;font-size:13px;color:var(--accent)}}
+.fr{{border-top:1px solid var(--border);padding:6px 0;margin-left:10px}}
+.fr:first-of-type{{border-top:none}}
+.fr>summary{{cursor:pointer;font-weight:600;font-size:12.5px;padding:2px 0}}
+.fr-tier,.fr-status{{margin-left:8px;font-size:10.5px;color:var(--dim);font-family:ui-monospace,Consolas,monospace}}
+.fr-flags{{margin:6px 0}}
+.fr-flag{{display:inline-block;background:rgba(46,204,113,.15);color:#27ae60;border-radius:4px;padding:1px 6px;margin:0 4px 3px 0;font-size:11px}}
+.fr-flag.muted{{background:transparent;color:var(--dim)}}
+.fr-sel{{font-size:12px;margin:3px 0}}
+.fr-sel.muted{{color:var(--dim)}}
+.fr-panel{{border-collapse:collapse;margin:6px 0;font-size:11.5px}}
+.fr-panel th,.fr-panel td{{border:1px solid var(--border);padding:2px 8px;text-align:right;font-family:ui-monospace,Consolas,monospace}}
+.fr-panel th:first-child,.fr-panel td:first-child{{text-align:left;font-family:inherit}}
+.fr-ou{{color:var(--dim);font-size:11px;font-family:ui-monospace,Consolas,monospace}}
+.fr-news,.fr-h2h{{font-size:11.5px;color:var(--dim);margin:4px 0}}
+.fr-gaps{{font-size:11.5px;margin-top:5px}}
+.fr-gap{{display:inline-block;background:rgba(231,76,60,.15);color:#e74c3c;border-radius:4px;padding:1px 6px;margin:0 4px 2px 0;font-size:11px}}
+.fr-gap.ok{{background:rgba(46,204,113,.15);color:#27ae60}}
 </style></head><body><div class="wrap">
 <h1>ORACLE — Top 39 Value Picks</h1>
 <p class="sub">{date} · generated {now} · consensus ranking: flagCount + (DQS/100×3) + min(1, EV×3) · analysis v{esc(analysis_version)}</p>
@@ -262,9 +381,11 @@ tbody tr:hover{{background:var(--surface)}}
   <tbody>{rows_html}</tbody>
 </table></div>
 
+{fixtures_section}
+
 {validation_html}
 
-<p class="meta">Sources: SportyBet sidecar (.tmp/fixtures/sportybet_today.json) + ORACLE engine fixtureAnalysisPanel + summarizeGreenFlags + rankBetCandidates + scripts/analyze_bets.py (holistic insurance-adjusted +EV analysis). Bet-candidate consensus methodology per the oracle-bet-candidates skill (v2, post-mortem 2026-08-07).</p>
+<p class="meta">Sources: SportyBet sidecar (.tmp/fixtures/sportybet_today.json) + the single ORACLE Bet Market &amp; Deterministic Engine (packages/engine/src/marketsV3/oracleBetMarketEngine.ts) — one deterministic pass produces the Top-39, per-fixture green flags, absolute-selection blocks, model-vs-market panels, news-intelligence gating and the data-gap manifest. Consensus methodology per the oracle-bet-candidates skill (v2 post-mortem 2026-08-07; engine-consolidation 2026-08-25).</p>
 </div></body></html>"""
 
     os.makedirs(os.path.dirname(out), exist_ok=True)

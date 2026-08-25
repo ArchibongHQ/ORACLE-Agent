@@ -274,6 +274,15 @@ export type {
   OracleBetMarketSlate,
   OracleEngineFixture,
   OracleEngineOdds,
+  OracleEngineGapFill,
+  LeagueTier,
+  NewsEvidence,
+  EngineGreenFlag,
+  EngineGreenFlags,
+  EngineAbsoluteSelectionSlot,
+  EngineAbsoluteSelection,
+  EnginePanelRow,
+  EnginePanel,
 } from "./marketsV3/oracleBetMarketEngine.js";
 export {
   analyzeFixture,
@@ -303,6 +312,15 @@ export {
   poissonPmf,
   rankMarket,
   runOracleBetMarketEngine,
+  buildEngineGreenFlags,
+  buildEngineAbsoluteSelection,
+  buildEnginePanel,
+  leagueTier,
+  isPriorityLeague,
+  tierMinMarkets,
+  evaluateNewsIntel,
+  applyNewsDqs,
+  newsTierShift,
 } from "./marketsV3/oracleBetMarketEngine.js";
 export type {
   V3ChunkStatus,

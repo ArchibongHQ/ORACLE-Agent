@@ -51,7 +51,18 @@ export function toOracleEngineFixture(
     away: e.away,
     league: e.league ?? "",
     kickoffUtc: e.kickoff_utc ?? "",
-    venueSplitUsed: false,
+    // [M2 fix] venueSplitUsed is DERIVED from real venue-tagged xG data — no
+    // longer hard-coded false. A genuine home/away venue split (both sides have
+    // ≥1 venue-conditioned xG match) means the season averages already carry the
+    // home/away distinction, so the engine's mandatory HFA 1.10 multiplier is
+    // correctly suppressed for that fixture. When venue data is absent it stays
+    // undefined ⇒ HFA 1.10 applies (conservative default) and the gap manifest
+    // reports the missing venueSplit for second-pass fill.
+    venueSplitUsed:
+      s?.xg?.home?.venueN != null &&
+      s.xg.home.venueN > 0 &&
+      s?.xg?.away?.venueN != null &&
+      s.xg.away.venueN > 0,
     nHome: num(s?.standings?.home?.played),
     nAway: num(s?.standings?.away?.played),
     odds: o

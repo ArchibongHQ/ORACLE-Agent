@@ -631,6 +631,12 @@ async function main() {
         sanityGates: slate.sanityGates,
         noBet: slate.noBet,
         validationChecks: slate.validationChecks,
+        // [2026-08-25 engine-consolidation] Per-fixture report blocks produced by
+        // the single engine — green flags, absolute selection, panel, and the gap
+        // manifest the renderer uses to show every scraped fixture with its news
+        // intelligence + data-gap-fill provenance under the Top-39 (owner issue #1).
+        fixtureReports: slate.fixtureReports ?? [],
+        gapManifest: slate.gapManifest ?? [],
       },
       null,
       2
