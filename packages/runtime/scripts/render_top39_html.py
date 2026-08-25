@@ -391,6 +391,37 @@ tbody tr:hover{{background:var(--surface)}}
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, 'w', encoding='utf-8') as f:
         f.write(html_doc)
+
+    # ── [Phase 7 #7] Machine-readable QC assertion (BTB §34 / roadmap P1-4) ────
+    # The rendered artifact must match the engine slate it was built from.
+    # Writes .tmp/reports/oracle-top39-qc-{date}.json and fails loudly (exit 2)
+    # on any mismatch so a silently-wrong report can never ship.
+    import hashlib
+    fixture_reports = data.get('fixtureReports') or []
+    qc = {
+        'date': date,
+        'artifact': out,
+        'artifactSha256': hashlib.sha256(html_doc.encode('utf-8')).hexdigest(),
+        'artifactBytes': len(html_doc.encode('utf-8')),
+        'assertions': {
+            'top39CountMatchesSlate': len(top39) == len(data.get('selectedTop39') or []),
+            'verdictTablePresent': bool(verdict_table) or len(top39) == 0,
+            'validationChecksAllTrue': all(v is True for v in validation.values()) if validation else False,
+            'fixtureReportsRendered': (len(fixture_reports) == 0) or ('All scraped fixtures' in html_doc),
+            'gapManifestPresent': 'gapManifest' in data,
+            'withinTelegramBudget': len(html_doc.encode('utf-8')) < 59_000_000,
+        },
+    }
+    qc['qcPass'] = all(qc['assertions'].values())
+    qc_path = f'.tmp/reports/oracle-top39-qc-{date}.json'
+    with open(qc_path, 'w', encoding='utf-8') as f:
+        json.dump(qc, f, indent=2)
+    failed = [k for k, v in qc['assertions'].items() if not v]
+    if failed:
+        print(f"QC FAIL ({qc_path}): {', '.join(failed)}")
+        sys.exit(2)
+    print(f"QC pass ({qc_path})")
+
     print(f"Wrote {out} ({len(html_doc):,} bytes) — {len(top39)} candidates")
 
 if __name__ == '__main__':

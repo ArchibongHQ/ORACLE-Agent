@@ -220,6 +220,11 @@ export function prefilterMarketsV3Jobs(
       // caller feeds jobs into this gate directly (tests, future call
       // sites) or enough wall-clock time elapses between selection and this
       // gate running for a fixture to cross kickoff.
+      // [Phase 7 #8] Kickoff-tradability AUTHORITY is the engine's own
+      // pre-match check (analyzeFixture ⇒ SKIPPED_STARTED). This early discard
+      // is purely a COST optimization — it must stay semantically identical to
+      // the engine's rule (kickoff <= now ⇒ not tradable); if the engine's
+      // rule changes, mirror it here.
       if (new Date(job.kickoff).getTime() <= Date.now()) {
         discardCounts.already_kicked_off = (discardCounts.already_kicked_off ?? 0) + 1;
         continue;

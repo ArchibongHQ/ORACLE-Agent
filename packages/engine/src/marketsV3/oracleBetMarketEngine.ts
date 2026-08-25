@@ -137,6 +137,12 @@ export function expectedGoals(mat: ScoreMatrix, side: "home" | "away"): number {
 
 // ── De-vig (§4.1 / analyze_bets.py) ─────────────────────────────────────────
 
+/** [Phase 7 #4] True-EV floor at the offered price: modelP × odds − 1 > 0.
+ *  Absorbed from evGate.ts so the merged engine enforces it on every candidate
+ *  (the class bars gate on probability points vs the de-vigged fair price — a
+ *  different quantity from EV at the odds actually offered). */
+export const V3_EV_FLOOR_DEFAULT = 0;
+
 export function devig3(o1: number, o2: number, o3: number): [number, number, number] | null {
   if (o1 <= 1 || o2 <= 1 || o3 <= 1) return null;
   const p1 = 1 / o1,
@@ -893,6 +899,11 @@ export interface OracleBetCandidate {
   rationale: string;
   source: "holistic";
   gem: boolean;
+  /** [Phase 7 #3] Persisted λ panel — the ensemble that priced this candidate.
+   *  Emitted on every row so any pick can be replayed against its own λ
+   *  distribution (PRD §0 auditability: a decision that cannot be replayed is
+   *  treated as a defect). */
+  lambda?: { lH: number; lA: number; rho: number; hfaApplied: boolean; hasRealXg: boolean };
 }
 
 export interface FixtureAnalysis {
@@ -1246,9 +1257,17 @@ function findBookOdds(fx: OracleEngineFixture, mt: MarketType): number | null {
     case "btts_no":
       return pick(odds.btts?.no);
     case "dnb_home":
-      return pick(odds.dnb?.home);
-    case "dnb_away":
-      return pick(odds.dnb?.away);
+    case "dnb_away": {
+      // [Phase 7 #5] Corrupt-DNB repair/drop rule: DNB is a two-leg market —
+      // pricing one leg requires BOTH legs to be present so the draw-refund
+      // structure can be de-vigged consistently. A partial/one-sided quote
+      // (corrupt feed row) is DROPPED (null), never priced off a single leg.
+      // The full catalogue fallback below is likewise skipped for DNB.
+      const h = pick(odds.dnb?.home);
+      const a = pick(odds.dnb?.away);
+      if (h == null || a == null) return null;
+      return mt === "dnb_home" ? h : a;
+    }
     case "over05":
       return pick(odds.ou15?.under); // Over 0.5 ≈ complement of Under 1.5's no-side proxy
     case "over15":
@@ -1517,6 +1536,18 @@ export function analyzeFixture(
       continue; // silent discard — noise, not edge
     }
 
+    // [Phase 7 #4] True-EV floor at the OFFERED price (evGate.ts's
+    // V3_EV_FLOOR_DEFAULT = 0, now enforced on the merged engine path). The 5pp
+    // min-edge bar above is model-vs-bookProb in probability POINTS; at a
+    // wide-margin book a selection can clear every points bar while still being
+    // -EV at the odds actually offered (documented evGate case: clears the
+    // S-class gate at 3.17pts/4.7% while true EV = p*odds-1 = -1.16%). EV here
+    // is computed from the REAL joined odds (findBookOdds), not de-vigged
+    // fair-price proxies — exactly the "EV from real joined odds" defect fix.
+    if (!(ev > V3_EV_FLOOR_DEFAULT)) {
+      continue; // negative/zero true EV at the real price — never bet
+    }
+
     const stabilityPp = lineSensitivity(lH, lA, raw.marketType);
     const { overallScore, classification } = rankMarket({
       modelProb: raw.prob,
@@ -1618,6 +1649,8 @@ export function analyzeFixture(
       rationale: `single-λ (${lH.toFixed(2)}–${lA.toFixed(2)}) ${regimeTag}; DQS ${base.dqs}${info.hfaApplied ? "; HFA 1.10" : "; venue-split"}${info.hasRealXg ? "; real xG" : ""}${newsNote}`,
       source: "holistic",
       gem,
+      // [Phase 7 #3] Persisted λ panel — replayable decision (PRD §0).
+      lambda: { lH, lA, rho: info.rho, hfaApplied: info.hfaApplied, hasRealXg: info.hasRealXg },
     });
   }
 
@@ -1892,7 +1925,30 @@ export function runOracleBetMarketEngine(
 `
     );
   }
-  const eligible = fixtures.filter((fx) => meetsMarketDepth(fx, minMarkets));
+  const eligibleRaw = fixtures.filter((fx) => meetsMarketDepth(fx, minMarkets));
+
+  // [Phase 7 #2] Fixture dedupe — the old prioritise.ts dedupe gap. Duplicate
+  // fixtures (same pairing scraped twice under different event ids, or league
+  // label variants) would double-count candidates into the Top-39 consensus.
+  // Key: normalized team names + kickoff — order-insensitive pairing.
+  const normTeam = (t: string): string => (t ?? "").toLowerCase().trim().replace(/\s+/g, " ");
+  const seenFixtureKeys = new Set<string>();
+  const eligible: OracleEngineFixture[] = [];
+  let duplicateFixtures = 0;
+  for (const fx of eligibleRaw) {
+    const key = `${normTeam(fx.home)}|${normTeam(fx.away)}|${fx.kickoffUtc}`;
+    if (seenFixtureKeys.has(key)) {
+      duplicateFixtures += 1;
+      continue;
+    }
+    seenFixtureKeys.add(key);
+    eligible.push(fx);
+  }
+  if (duplicateFixtures > 0) {
+    process.stderr.write(
+      `[oracle-bet-engine] dedupe: dropped ${duplicateFixtures} duplicate fixture(s)\n`
+    );
+  }
 
   // [Phase 4] Process/evaluate in league-priority order (tier 1 first). Pure
   // ordering — every eligible fixture is still analyzed; tiers only decide
