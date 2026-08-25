@@ -11,7 +11,6 @@ import { join } from "node:path";
 import type { ClosingOddsSnapshot } from "@oracle/engine";
 import { sendTelegramDocument, sendTelegramText } from "@oracle/notify";
 import {
-  buildFixtureDataAnalysis,
   buildTopBankers,
   fetchSharpFairPrice,
   findSportyBetEventId,
@@ -19,11 +18,10 @@ import {
   generateAndWriteFixtureWorkbook,
   LEAGUE_TO_SPORT,
   loadSportyBetIndex,
-  rankBetCandidates,
+  runOracleBetMarketSlate,
   SHARP_ODDS_STORAGE_KEY,
   type SharpOddsRecord,
   sharpOddsRecordId,
-  summarizeGreenFlags,
   summarizeTopPicks,
 } from "@oracle/runtime";
 import { MemoryAdapter, STORAGE_KEYS } from "@oracle/storage";
@@ -407,18 +405,43 @@ export async function sendDailyFixtureReport(): Promise<void> {
     try {
       const index = await loadSportyBetIndex(today);
       if (index?.events.length) {
-        const gfMap = new Map(
-          index.events.map((e) => [e.eventId ?? `${e.home}-${e.away}`, summarizeGreenFlags(e)])
-        );
-        const panelMap = new Map(
-          index.events.map((e) => [e.eventId ?? `${e.home}-${e.away}`, buildFixtureDataAnalysis(e)])
-        );
-        const candidates = rankBetCandidates(index.events, gfMap, panelMap);
-        topPicksSummary = summarizeTopPicks(candidates);
+        // [2026-08-25 engine-consolidation, owner mandate #5/#9] The caption
+        // summary now consumes THE SINGLE ENGINE slate — no parallel
+        // summarizeGreenFlags/rankBetCandidates path. selectedTop39 rows adapt
+        // onto the BetCandidate shape so summarizeTopPicks/buildTopBankers keep
+        // working unchanged.
+        const slate = runOracleBetMarketSlate(index.events, { date: today });
+        const adapted = slate.selectedTop39.map((c) => ({
+          home: c.home,
+          away: c.away,
+          league: c.league,
+          kickoffUtc: c.kickoffUtc,
+          market: c.market,
+          bookOdds: c.bookOdds,
+          modelProb: c.modelProb,
+          marketProb: c.bookProb,
+          ev: c.ev,
+          edge: c.edge,
+          flagCount: c.flagCount,
+          flags: c.flags,
+          dqs: c.dqs,
+          consensus: c.consensus,
+          reason: c.rationale,
+        }));
+        topPicksSummary = summarizeTopPicks(adapted);
         // Output B — Top 5 Bankers (issue #1/#3): the five highest-conviction
         // picks from Output A, each with EV/flag-count/DQS and an L/X stake
         // class. Sent alongside the report content per the owner's request.
-        topBankersSummary = formatTopBankers(buildTopBankers(candidates));
+        topBankersSummary = formatTopBankers(buildTopBankers(adapted));
+        // [Phase 5 hybrid flow] Surface the engine's gap manifest so the
+        // second-pass gap-fill (07:00 stats job) knows which inputs were
+        // missing for today's fixtures. Log-only here — fail-open summary.
+        if (slate.gapManifest.length > 0) {
+          process.stdout.write(
+            `[fixture-report] gap manifest: ${slate.gapManifest.length} fixture(s) with missing inputs ` +
+              `(top gaps: ${[...new Set(slate.gapManifest.flatMap((g) => g.missing))].slice(0, 5).join(", ")})\n`
+          );
+        }
       }
     } catch {
       topPicksSummary = "";

@@ -34,12 +34,13 @@
  *  research; the specific named pattern profiles and their exact thresholds
  *  are not — treat this catalog as informative context, not proof.
  *
- *  Reuses `scoreV3Priority` (marketsV3/prioritise.ts) as the hierarchy-weighted
+ *  Reuses `scoreV3Priority` (marketsV3/oracleBetMarketEngine.ts — absorbed from
+ *  the deleted prioritise.ts per owner instruction #3) as the hierarchy-weighted
  *  context score rather than duplicating its streak / H2H-overs / mismatch /
  *  league-average heuristics. */
 
 import type { MarketFamily } from "../markets/index.js";
-import { scoreV3Priority, type V3PriorityInput } from "./prioritise.js";
+import { scoreV3Priority, type V3PriorityInput } from "./oracleBetMarketEngine.js";
 
 /** One historical H2H meeting, normalised to the CURRENT fixture's
  *  home/away perspective by the caller (callers do the team-name matching

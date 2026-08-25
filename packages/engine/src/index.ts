@@ -363,19 +363,20 @@ export type {
   TrapKind,
 } from "./marketsV3/patterns.js";
 export { detectPatterns, PATTERN_THRESHOLDS } from "./marketsV3/patterns.js";
-export type { V3PriorityInput } from "./marketsV3/prioritise.js";
+// [2026-08-25] prioritise.ts DELETED per owner instruction #3 — its symbols are
+// absorbed into the single engine (scoreV3Priority now tier-aware; chunkV3 /
+// sortByV3Priority / V3_CHUNK_SIZE superseded by sortFixturesByPriority).
+export type { V3PriorityInput } from "./marketsV3/oracleBetMarketEngine.js";
 export {
   CONGESTION_MAX_DAYS,
-  chunkV3,
   HIGH_LEAGUE_AVG_MIN,
   HOME_FAVOURITE_MAX_ODDS,
   MARKET_DEPTH_MIN,
   STREAK_MIN,
   scoreV3Priority,
-  sortByV3Priority,
-  V3_CHUNK_SIZE,
+  sortFixturesByPriority as sortByV3Priority,
   V3_PRIORITY_WEIGHTS,
-} from "./marketsV3/prioritise.js";
+} from "./marketsV3/oracleBetMarketEngine.js";
 export type {
   AllMarketsSanityInput,
   GoalsSanityInput,

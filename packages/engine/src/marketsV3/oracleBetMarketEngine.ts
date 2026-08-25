@@ -1746,6 +1746,104 @@ export function tierMinMarkets(tier: LeagueTier, strict: number, loose: number):
   return tier <= 2 ? loose : strict;
 }
 
+// ── [Phase 4b] Prioritisation score (absorbed from marketsV3/prioritise.ts,
+//    DELETED per owner instruction #3) ────────────────────────────────────────
+//  Processing-order ONLY — never a bet signal (the score never touches the EV
+//  gate or a probability). Enhanced here to be TIER-AWARE: fixtures are ordered
+//  by league tier FIRST, then by this within-tier priority score. Legacy
+//  criteria retained + market-depth addition: home favourite <1.60 (+20) ·
+//  league avg >2.8 (+15) · defensive mismatch (+20) · attacking mismatch (+15)
+//  · 3+ streak (+10) · H2H overs trend (+10) · congestion ≤3 days (+10) ·
+//  market depth ≥3 mapped families with usable stats (+10). Pure math, no I/O.
+
+export interface V3PriorityInput {
+  homeOdds?: number | null;
+  leagueAvgGoals?: number | null;
+  /** |home net xG − away net xG| style mismatch signal, pre-computed by the
+   *  caller; large gap ⇒ defensive OR attacking mismatch depending on
+   *  direction — both scored the same since the spec doesn't distinguish which
+   *  side is stronger, only that a clear mismatch exists. */
+  defensiveMismatch?: boolean;
+  attackingMismatch?: boolean;
+  /** Either side's leading streak length (win or loss), signed magnitude. */
+  streakLength?: number | null;
+  h2hOversTrend?: boolean;
+  restDaysMin?: number | null;
+  /** Count of mapped market families with usable stats for this fixture. */
+  mappedFamiliesWithStats?: number;
+}
+
+export const V3_PRIORITY_WEIGHTS = {
+  homeFavourite: 20,
+  highLeagueAvg: 15,
+  defensiveMismatch: 20,
+  attackingMismatch: 15,
+  streak: 10,
+  h2hOvers: 10,
+  congestion: 10,
+  marketDepth: 10,
+} as const;
+
+export const HOME_FAVOURITE_MAX_ODDS = 1.6;
+export const HIGH_LEAGUE_AVG_MIN = 2.8;
+export const STREAK_MIN = 3;
+export const CONGESTION_MAX_DAYS = 3;
+export const MARKET_DEPTH_MIN = 3;
+
+export function scoreV3Priority(input: V3PriorityInput): number {
+  let score = 0;
+  if (
+    typeof input.homeOdds === "number" &&
+    Number.isFinite(input.homeOdds) &&
+    input.homeOdds < HOME_FAVOURITE_MAX_ODDS
+  ) {
+    score += V3_PRIORITY_WEIGHTS.homeFavourite;
+  }
+  if (
+    typeof input.leagueAvgGoals === "number" &&
+    Number.isFinite(input.leagueAvgGoals) &&
+    input.leagueAvgGoals > HIGH_LEAGUE_AVG_MIN
+  ) {
+    score += V3_PRIORITY_WEIGHTS.highLeagueAvg;
+  }
+  if (input.defensiveMismatch) score += V3_PRIORITY_WEIGHTS.defensiveMismatch;
+  if (input.attackingMismatch) score += V3_PRIORITY_WEIGHTS.attackingMismatch;
+  if (
+    typeof input.streakLength === "number" &&
+    Number.isFinite(input.streakLength) &&
+    Math.abs(input.streakLength) >= STREAK_MIN
+  ) {
+    score += V3_PRIORITY_WEIGHTS.streak;
+  }
+  if (input.h2hOversTrend) score += V3_PRIORITY_WEIGHTS.h2hOvers;
+  if (
+    typeof input.restDaysMin === "number" &&
+    Number.isFinite(input.restDaysMin) &&
+    input.restDaysMin <= CONGESTION_MAX_DAYS
+  ) {
+    score += V3_PRIORITY_WEIGHTS.congestion;
+  }
+  if ((input.mappedFamiliesWithStats ?? 0) >= MARKET_DEPTH_MIN) {
+    score += V3_PRIORITY_WEIGHTS.marketDepth;
+  }
+  return score;
+}
+
+/** [Enhanced] Sort key: league tier FIRST, then priority score, then stable
+ *  input order — so a Tier-1 fixture always outranks a Tier-4 fixture even if
+ *  the Tier-4 fixture has a higher raw priority score. Deterministic total
+ *  order (ties never flip between runs). */
+export function sortFixturesByPriority<T extends { league: string }>(
+  items: T[],
+  score: (item: T) => number
+): T[] {
+  return items
+    .map((item, idx) => ({ item, idx, s: score(item), t: leagueTier(item.league) }))
+    .sort((a, b) => a.t - b.t || b.s - a.s || a.idx - b.idx)
+    .map((x) => x.item);
+}
+
+
 /** Depth floor for a specific fixture: top-league fixtures are held to a much
  *  lower bar (ORACLE_TOP_LEAGUE_MIN_MARKETS, default 30) so a thin enrichment
  *  day degrades their candidate quality instead of erasing them from the
@@ -1795,15 +1893,33 @@ export function runOracleBetMarketEngine(
     );
   }
   const eligible = fixtures.filter((fx) => meetsMarketDepth(fx, minMarkets));
-  const analyses = eligible.map((fx) => analyzeFixture(fx, nowUtc, opts.lakeBaselines));
 
   // [Phase 4] Process/evaluate in league-priority order (tier 1 first). Pure
   // ordering — every eligible fixture is still analyzed; tiers only decide
   // which candidates get the priority boost into the Top-39 (so top leagues
   // are never crowded out by deep-market lower divisions, per owner #3).
-  const byTier = (a: OracleEngineFixture, b: OracleEngineFixture): number =>
-    leagueTier(a.league) - leagueTier(b.league);
-  eligible.sort(byTier);
+  // [Phase 4b] Within a tier, order by the absorbed V3 priority score (home
+  // favourite / league avg / mismatches / streak / H2H trend / congestion /
+  // market depth) so the strongest fixtures of each tier are analyzed first.
+  const priorityScoreOf = (fx: OracleEngineFixture): number =>
+    scoreV3Priority({
+      ...(fx.odds?.["1x2"]?.home != null ? { homeOdds: fx.odds["1x2"]?.home } : {}),
+      leagueAvgGoals: getLeagueParams(fx.league, opts.lakeBaselines),
+      h2hOversTrend:
+        (fx.stats?.h2h?.total ?? 0) >= 3 &&
+        (() => {
+          const ms = fx.stats?.h2h?.matches ?? [];
+          return (
+            ms.length > 0 && ms.filter((m) => m.homeGoals + m.awayGoals > 2.5).length / ms.length >= 0.6
+          );
+        })(),
+      restDaysMin: fx.stats?.congestion?.home?.rest_days ?? null,
+    });
+  const ordered = sortFixturesByPriority(eligible, priorityScoreOf);
+  eligible.length = 0;
+  eligible.push(...ordered);
+
+  const analyses = eligible.map((fx) => analyzeFixture(fx, nowUtc, opts.lakeBaselines));
 
   const allCandidates = analyses.flatMap((a) => a.candidates);
   const viable = allCandidates.filter(
