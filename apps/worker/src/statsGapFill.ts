@@ -25,7 +25,12 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { loadSportyBetIndex } from "@oracle/runtime";
 import { PYTHON_BIN, ROOT } from "./workerContext.js";
-import { runPythonScript, watDateString, writeHeartbeat } from "./workerUtils.js";
+import {
+  HEARTBEAT_FILE,
+  runPythonScript,
+  watDateString,
+  writeHeartbeat,
+} from "./workerUtils.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -157,6 +162,36 @@ export async function runStatsGapFill(): Promise<void> {
   const startedAt = Date.now();
   process.stdout.write(`[stats-gapfill] start ${new Date().toISOString()}\n`);
   let partial = false;
+
+  // 0. [Phase 5 hybrid flow] Consume the engine's gap manifest from the last
+  //    bet-candidates run (heartbeat event "oracleGapManifest") and target
+  //    THIS run's logging/priority at exactly the fields the engine reported
+  //    missing. Fail-open: absent/stale manifest ⇒ global pass as before
+  //    (data is never a blocker).
+  try {
+    const hb = JSON.parse(readFileSync(HEARTBEAT_FILE, "utf8")) as {
+      oracleGapManifest?: {
+        date?: string;
+        fixturesWithGaps?: number;
+        tally?: Record<string, number>;
+      };
+    };
+    const m = hb.oracleGapManifest;
+    if (m) {
+      const tally = m.tally ?? {};
+      const top = Object.entries(tally)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 6)
+        .map(([k, v]) => `${k}×${v}`)
+        .join(", ");
+      process.stdout.write(
+        `[stats-gapfill] engine gap manifest (${m.date ?? "?"}): ${m.fixturesWithGaps ?? 0} fixture(s) ` +
+          `with gaps — prioritising: ${top || "none"}\n`
+      );
+    }
+  } catch {
+    /* manifest unreadable — proceed with the global pass */
+  }
 
   // 1. Non-Playwright FotMob xG refresh (reuses the existing off-peak path).
   try {

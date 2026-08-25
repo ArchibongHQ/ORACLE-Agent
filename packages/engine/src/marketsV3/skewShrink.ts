@@ -30,7 +30,7 @@
  *  Pure math, no I/O. */
 
 import { dirOfDesc, sideOfDesc } from "./descParse.js";
-import { CLASS_GATE } from "./evGate.js";
+import { CLASS_GATE } from "./oracleBetMarketEngine.js";
 import {
   type AllMarketsSanityInput,
   RESULT_FAMILIES,

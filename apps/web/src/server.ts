@@ -15,19 +15,17 @@ import type { FixtureJob, OracleConfig } from "@oracle/engine";
 import { parseFixtureList } from "@oracle/engine";
 import {
   buildConfig,
-  buildFixtureDataAnalysis,
   fetchFixtureByName,
   formatPuntResult,
   loadEnv,
   loadSportyBetIndex,
   markFulfilled,
-  rankBetCandidates,
   readGoalsArtifact,
   readPuntState,
   runAnalysis,
   runCommentBarInstruction,
+  runOracleBetMarketSlate,
   runPuntAnalysis,
-  summarizeGreenFlags,
 } from "@oracle/runtime";
 import type { StoragePort } from "@oracle/storage";
 import { GBrainAdapter, STORAGE_KEYS } from "@oracle/storage";
@@ -238,13 +236,28 @@ export async function handleRequest(
       if (!index?.events.length) {
         return html(404, renderNotice("Not found", `No picks for ${date}.`));
       }
-      const gfMap = new Map(
-        index.events.map((e) => [e.eventId ?? `${e.home}-${e.away}`, summarizeGreenFlags(e)])
-      );
-      const panelMap = new Map(
-        index.events.map((e) => [e.eventId ?? `${e.home}-${e.away}`, buildFixtureDataAnalysis(e)])
-      );
-      const candidates = rankBetCandidates(index.events, gfMap, panelMap);
+      // [2026-08-25 engine-consolidation, M8] The /picks/ page consumes THE
+      // SINGLE ENGINE slate — no parallel summarizeGreenFlags/rankBetCandidates
+      // path. selectedTop39 rows adapt onto the BetCandidate shape that
+      // renderPicksPage already renders.
+      const slate = runOracleBetMarketSlate(index.events, { date });
+      const candidates = slate.selectedTop39.map((c) => ({
+        home: c.home,
+        away: c.away,
+        league: c.league,
+        kickoffUtc: c.kickoffUtc,
+        market: c.market,
+        bookOdds: c.bookOdds,
+        modelProb: c.modelProb,
+        marketProb: c.bookProb,
+        ev: c.ev,
+        edge: c.edge,
+        flagCount: c.flagCount,
+        flags: c.flags,
+        dqs: c.dqs,
+        consensus: c.consensus,
+        reason: c.rationale,
+      }));
       return html(200, renderPicksPage(date, candidates));
     } catch {
       return html(404, renderNotice("Not found", `No picks for ${date}.`));

@@ -21,7 +21,7 @@ import {
   V3_BLEND_GATE_ODDS_FLOOR,
   V3_BLEND_W_CAP,
   V3_EV_FLOOR_DEFAULT,
-} from "../src/marketsV3/evGate.js";
+} from "../src/marketsV3/oracleBetMarketEngine.js";
 
 describe("computeMarketBlend — v5 §5.8 pure arithmetic", () => {
   it("worked example: odds 6.20, q=0.147, P_model=0.267, completeness=0.7, no real xG → wModel=0.255, pBlend≈0.178, blendEdge≈+0.101, passes the blend bar", () => {

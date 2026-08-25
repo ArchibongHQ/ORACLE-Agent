@@ -46,7 +46,6 @@ import { fileURLToPath } from "node:url";
 import {
   buildFixtureDataAnalysis,
   loadSportyBetIndex,
-  rankBetCandidates,
   runOracleBetMarketSlate,
   summarizeGreenFlags,
 } from "../dist/index.js";
@@ -472,8 +471,11 @@ async function main() {
     dqsMap.set(key, computeDqs(e));
   }
 
-  // Full-slate ranked pool from the REAL ranker.
-  const pool = rankBetCandidates(events, gfMap, panelMap);
+  // Full-slate ranked pool from THE SINGLE ENGINE ([2026-08-25 M8] — the
+  // runtime rankBetCandidates path is retired; slate.candidates is the
+  // engine's full deduped viable pool).
+  const engineSlate = runOracleBetMarketSlate(events, { date: DATE });
+  const pool = engineSlate.candidates;
   const poolCandidates = pool
     .filter((c) => c.ev > 0)
     .map((c) => ({
@@ -485,7 +487,7 @@ async function main() {
       kind: "slate",
       odds: c.bookOdds,
       modelProb: c.modelProb,
-      bookProb: c.marketProb,
+      bookProb: c.bookProb,
       ev: c.ev,
       edge: c.edge,
       flagCount: c.flagCount,
@@ -631,6 +633,12 @@ async function main() {
         sanityGates: slate.sanityGates,
         noBet: slate.noBet,
         validationChecks: slate.validationChecks,
+        // [2026-08-25 engine-consolidation] Per-fixture report blocks produced by
+        // the single engine — green flags, absolute selection, panel, and the gap
+        // manifest the renderer uses to show every scraped fixture with its news
+        // intelligence + data-gap-fill provenance under the Top-39 (owner issue #1).
+        fixtureReports: slate.fixtureReports ?? [],
+        gapManifest: slate.gapManifest ?? [],
       },
       null,
       2

@@ -12,7 +12,46 @@
  *  decision (preserve status quo on the odds-based tiering elsewhere).
  *
  *  Pure logic: no I/O. */
-import type { BetCandidate } from "./betCandidates.js";
+/** [2026-08-25 M8 collapse] The BetCandidate shape + summarizeTopPicks caption
+ *  helper moved here from the DELETED runtime/betCandidates.ts — pick RANKING
+ *  now lives solely in the engine
+ *  (packages/engine/src/marketsV3/oracleBetMarketEngine.ts → selectedTop39);
+ *  this module only formats engine output for Telegram/HTML delivery. */
+export interface BetCandidate {
+  home: string;
+  away: string;
+  league: string;
+  kickoffUtc: string;
+  market: string;
+  bookOdds: number;
+  modelProb: number;
+  marketProb: number;
+  ev: number;
+  edge: number;
+  flagCount: number;
+  flags: string[];
+  dqs: number;
+  consensus: number;
+  reason: string;
+  guardrail?: string;
+}
+
+/** Short summary of the top N candidates for the Telegram caption. */
+export function summarizeTopPicks(candidates: BetCandidate[], n = 39): string {
+  const top = candidates.slice(0, n);
+  if (top.length === 0) return "";
+  const counts = new Map<string, number>();
+  for (const c of top) {
+    const flag = c.flags[0] ?? c.market;
+    counts.set(flag, (counts.get(flag) ?? 0) + 1);
+  }
+  const parts = [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([kind, count]) => `${count}× ${kind}`);
+  return `Top ${top.length} value picks: ${parts.join(", ")}`;
+}
+
 
 export interface BankerCandidate {
   /** The underlying candidate from Output A. */

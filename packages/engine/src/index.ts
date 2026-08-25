@@ -126,12 +126,12 @@ export type {
   AbsoluteSelectionOptions,
   AbsoluteSelectionRow,
   AbsoluteSelectionSlot,
-} from "./marketsV3/absoluteSelection.js";
+} from "./marketsV3/oracleBetMarketEngine.js";
 export {
   buildAbsoluteSelection,
   familyOfMarketType,
   toAbsoluteSelectionRows,
-} from "./marketsV3/absoluteSelection.js";
+} from "./marketsV3/oracleBetMarketEngine.js";
 export type {
   V3AllMarketsInput,
   V3AllMarketsResult,
@@ -199,7 +199,7 @@ export type {
   V3AllMarketsAssessment,
   V3AllMarketsPenaltyFlags,
   V3Confidence,
-} from "./marketsV3/evGate.js";
+} from "./marketsV3/oracleBetMarketEngine.js";
 export {
   allMarketsPenaltyPts,
   CLASS_GATE,
@@ -216,7 +216,7 @@ export {
   V3_ALLMARKETS_PENALTY_PTS,
   v3Confidence,
   v3ConfidenceBlend,
-} from "./marketsV3/evGate.js";
+} from "./marketsV3/oracleBetMarketEngine.js";
 export type {
   RouteCoverage,
   V3Engine,
@@ -246,8 +246,8 @@ export type {
   GoalsLine,
   ModelVsMarket,
   ScorelineRow,
-} from "./marketsV3/fixtureAnalysisPanel.js";
-export { buildFixtureAnalysisPanel } from "./marketsV3/fixtureAnalysisPanel.js";
+} from "./marketsV3/oracleBetMarketEngine.js";
+export { buildFixtureAnalysisPanel } from "./marketsV3/oracleBetMarketEngine.js";
 export type { ResultProbs } from "./marketsV3/grid.js";
 export {
   buildV3Grid,
@@ -274,6 +274,17 @@ export type {
   OracleBetMarketSlate,
   OracleEngineFixture,
   OracleEngineOdds,
+  OracleEngineGapFill,
+  LeagueTier,
+  NewsEvidence,
+  EngineGreenFlag,
+  EngineGreenFlags,
+  EngineAbsoluteSelectionSlot,
+  EngineAbsoluteSelection,
+  EnginePanelRow,
+  EnginePanel,
+  CrossMarketConsistency,
+  OddsMovement,
 } from "./marketsV3/oracleBetMarketEngine.js";
 export {
   analyzeFixture,
@@ -303,6 +314,18 @@ export {
   poissonPmf,
   rankMarket,
   runOracleBetMarketEngine,
+  buildEngineGreenFlags,
+  buildEngineAbsoluteSelection,
+  buildEnginePanel,
+  leagueTier,
+  isPriorityLeague,
+  tierMinMarkets,
+  evaluateNewsIntel,
+  applyNewsDqs,
+  newsTierShift,
+  crossMarketConsistency,
+  deriveOddsMovement,
+  CLV_HONESTY_NOTE,
 } from "./marketsV3/oracleBetMarketEngine.js";
 export type {
   V3ChunkStatus,
@@ -345,19 +368,20 @@ export type {
   TrapKind,
 } from "./marketsV3/patterns.js";
 export { detectPatterns, PATTERN_THRESHOLDS } from "./marketsV3/patterns.js";
-export type { V3PriorityInput } from "./marketsV3/prioritise.js";
+// [2026-08-25] prioritise.ts DELETED per owner instruction #3 — its symbols are
+// absorbed into the single engine (scoreV3Priority now tier-aware; chunkV3 /
+// sortByV3Priority / V3_CHUNK_SIZE superseded by sortFixturesByPriority).
+export type { V3PriorityInput } from "./marketsV3/oracleBetMarketEngine.js";
 export {
   CONGESTION_MAX_DAYS,
-  chunkV3,
   HIGH_LEAGUE_AVG_MIN,
   HOME_FAVOURITE_MAX_ODDS,
   MARKET_DEPTH_MIN,
   STREAK_MIN,
   scoreV3Priority,
-  sortByV3Priority,
-  V3_CHUNK_SIZE,
+  sortFixturesByPriority as sortByV3Priority,
   V3_PRIORITY_WEIGHTS,
-} from "./marketsV3/prioritise.js";
+} from "./marketsV3/oracleBetMarketEngine.js";
 export type {
   AllMarketsSanityInput,
   GoalsSanityInput,

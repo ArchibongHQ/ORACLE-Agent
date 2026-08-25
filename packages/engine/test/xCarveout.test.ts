@@ -21,7 +21,7 @@ import {
   V3_BLEND_W_CAP,
   X_CARVEOUT_MIN_COMPLETENESS,
   X_CARVEOUT_PENALTY_RESCALE,
-} from "../src/marketsV3/evGate.js";
+} from "../src/marketsV3/oracleBetMarketEngine.js";
 
 describe("gateAllMarkets — Class X high-conviction carve-out (ORACLE_V3_X_CARVEOUT)", () => {
   it("reachability property: the 1/3-rescaled penalty makes X's blend edge floor reachable in principle, where the RAW (unscaled) penalty made it structurally impossible", () => {

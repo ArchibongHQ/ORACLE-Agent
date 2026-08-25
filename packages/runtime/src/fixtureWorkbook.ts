@@ -36,10 +36,9 @@ import {
   PRICEABLE_FAMILIES,
 } from "@oracle/engine";
 import ExcelJS from "exceljs";
-import { type BetCandidate, rankBetCandidates } from "./betCandidates.js";
 import { type DailyNewsRow, loadDailyNews, teamSlug } from "./dailyStore.js";
 import { findLineupSummary, type LineupSummary, loadLineupSummaries } from "./lineups.js";
-import { toOracleEngineFixture } from "./oracleBetMarketSlate.js";
+import { runOracleBetMarketSlate, toOracleEngineFixture } from "./oracleBetMarketSlate.js";
 import {
   buildFixtureDataAnalysis,
   compareGreenFlagSummaries,
@@ -953,8 +952,10 @@ interface RankedFixture {
 /** Render the Top-39 value-picks table — a ranked table at the top of the
  *  report so a reader can pick candidates directly (owner report-fix request
  *  2026-08-02). Each row: rank, fixture, market, odds, model vs market prob,
- *  EV, flags, DQS, one-line reason. */
-function renderTopPicksSection(candidates: BetCandidate[]): string {
+ *  EV, flags, DQS, one-line reason.
+ *  [2026-08-25 M8] BetCandidate type now comes from topBankers.ts (the deleted
+ *  betCandidates.ts module's delivery-format shape). */
+function renderTopPicksSection(candidates: import("./topBankers.js").BetCandidate[]): string {
   const top39 = candidates.slice(0, 39);
   if (top39.length === 0) return "";
   const rows = top39
@@ -1055,14 +1056,30 @@ function renderFixturesMarketsPageFromEngine(
   }));
   ranked.sort((a, b) => compareGreenFlagSummaries(a.gf, b.gf));
 
-  // Top-39 value picks — consensus ranking (bookmaker prior + green flags + EV)
-  const gfMap = new Map(
-    ranked.map((r) => [r.event.eventId ?? `${r.event.home}-${r.event.away}`, r.gf])
+  // Top-39 value picks — [2026-08-25 M8 collapse] consumed from THE SINGLE
+  // ENGINE slate; the runtime rankBetCandidates path is retired for this
+  // surface. selectedTop39 rows adapt onto BetCandidate for renderTopPicks.
+  const slate = runOracleBetMarketSlate(
+    events,
+    { date: date.length === 10 ? date : new Date().toISOString().slice(0, 10) }
   );
-  const panelMap = new Map(
-    ranked.map((r) => [r.event.eventId ?? `${r.event.home}-${r.event.away}`, r.dataAnalysis])
-  );
-  const candidates = rankBetCandidates(events, gfMap, panelMap);
+  const candidates = slate.selectedTop39.map((c) => ({
+    home: c.home,
+    away: c.away,
+    league: c.league,
+    kickoffUtc: c.kickoffUtc,
+    market: c.market,
+    bookOdds: c.bookOdds,
+    modelProb: c.modelProb,
+    marketProb: c.bookProb,
+    ev: c.ev,
+    edge: c.edge,
+    flagCount: c.flagCount,
+    flags: c.flags,
+    dqs: c.dqs,
+    consensus: c.consensus,
+    reason: c.rationale,
+  }));
   const topPicksHtml = renderTopPicksSection(candidates);
 
   const cards = ranked

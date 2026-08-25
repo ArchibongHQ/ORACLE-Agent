@@ -434,7 +434,7 @@ export function buildReportPatternInput(
   return { input, basis, completeness };
 }
 
-/** Bridge into the engine's "Data Analysis" panel (marketsV3/fixtureAnalysisPanel.ts)
+/** Bridge into the engine's "Data Analysis" panel (marketsV3/oracleBetMarketEngine.ts)
  *  for the report layer — reuses the EXACT SAME PatternInput buildReportPatternInput
  *  already built for the Green Flags block (recency blending, league baselines, xG,
  *  corners, odds, etc), so this panel's numbers stay internally consistent with the
