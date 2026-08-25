@@ -1,6 +1,50 @@
-# ⭐ CURRENT — 2026-08-25: FINAL PLAN EXECUTION COMPLETE — all 10 phases landed on `feat/engine-single-source-consolidation` (head `750dc83`); physical one-file mandate satisfied (evGate/absoluteSelection/fixtureAnalysisPanel/prioritise/betCandidates DELETED); M8 collapse complete (zero rankBetCandidates anywhere)
+# ⭐ CURRENT — 2026-08-25 (later): BENTER FRAMEWORK PASS MERGED (PR #108, `0e6515d`) + FIRST LIVE RUN ON FRESH FIXTURES SUCCEEDED (09:55 WAT: 181 fixtures → 39 picks, QC pass, 102 fixtureReports, 96-fixture gap manifest heartbeat live in production)
 
-> **Cold-read this first.** Owner-mandated reconstruction (12-point brief): make
+> **Supersedes the consolidation section below for current state.** Owner research
+> brief: implement the Bill Benter / MIT probability framework. Research sources:
+> arXiv 2608.11505 (Serie A: structural model earns 0.000 weight vs closing price
+> BUT is better calibrated than the market — "value is what you build on a
+> calibrated one"), arXiv 1710.02824 (Kaunitz: beat books with their own numbers
+> via consensus outlier detection; profitable 10y + real money), KellyBench
+> 2604.27865, MIT 6.041/RES.6-012 EV foundations.
+
+## Shipped in PR #108 (`aa40b57`)
+1. **`shinDevig3`** — Shin insider-trading de-vig (bisection z-solver), corrects
+   favourite–longshot bias; flag `ORACLE_SHIN_DEVIG=on`, shadow default.
+2. **Multi-book consensus gate** — `consensus1x2` intake on OracleEngineOdds;
+   plain 1X2 candidates must beat the consensus de-vig price when present
+   (Kaunitz method). Inert until sharp-feed wiring populates it.
+3. **Fractional Kelly staking DEPLOYED** — every pick now carries `stakePct`
+   = fullKelly × 0.25 × tier conviction, capped 2% bankroll; worker delivery
+   emits real stakes (was hardcoded 0).
+4. **CLV ledger closed-loop** — `packages/runtime/src/clvLedger.ts`
+   (`buildClvLedger`) joins delivered picks to T-30m closing snapshots;
+   writes `.tmp/clv_ledger_{date}.json` + `clvLedger` heartbeat with mean CLV
+   (the honest long-run edge KPI). Fail-open.
+5. **Calibration hook** — `EngineOptions.calibrationFactor` multiplies model
+   probs pre-gate once the resolve-path CalibrationEngine passes
+   `significanceAcceptGate`; `preCalibrationProb` persisted for transparency.
+   Shadow default.
+6. **pi-ratings tilt + GBM λ blend** — optional fixture intake
+   (`fx.ratings.xgd`, `fx.gbmLambda`) blended behind
+   `ORACLE_PI_RATINGS_LAMBDA` / `ORACLE_GBM_LAMBDA`; adapter store wiring at
+   worker level is the remaining deployment step.
+
+## FIRST LIVE RUN EVIDENCE (2026-08-25)
+- Sidecar refreshed by 09:30 job ✅ · batch completed 09:55 WAT ✅
+- **181 fixtures analyzed → 39 picks** delivered ✅
+- top39 JSON: 102 `fixtureReports`, 96-entry `gapManifest`, λ on every pick ✅
+- `oracle-top39-qc-2026-08-25.json`: **qcPass true**, within Telegram budget ✅
+- Gap-manifest heartbeat live: xg×96, newsIntel×25, h2h×13 (consumed by next
+  07:00 statsGapFill) ✅
+- Note: Benter staking/CLV go live from the NEXT scheduled run (dist rebuilt +
+  services restarted after today's 09:55 run).
+
+---
+
+## Prior pass (2026-08-25 earlier): consolidation — commit `d9163e3`
+
+> Owner-mandated reconstruction: make
 > `packages/engine/src/marketsV3/oracleBetMarketEngine.ts` the ONLY producer of green flags /
 > absolute selection / panels / Top-39, consume news intel as GATING input, tiered league
 > priority, gap manifest, and fix the HTML report (fixtures+news+gap-fill under the Top-39).
