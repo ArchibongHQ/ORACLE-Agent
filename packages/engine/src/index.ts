@@ -127,6 +127,7 @@ export type {
   AbsoluteSelectionRow,
   AbsoluteSelectionSlot,
 } from "./marketsV3/oracleBetMarketEngine.js";
+export type { QcCheck, ConsensusExamResult } from "./marketsV3/engineReportBlocks.js";
 export {
   buildAbsoluteSelection,
   familyOfMarketType,

@@ -50,6 +50,16 @@
  *  ═══════════════════════════════════════════════════════════════════════ */
 
 import type { AllMarketEntry } from "../types.js";
+import {
+  buildEngineStatsBlock,
+  buildEngineQc,
+  buildConsensusExam,
+} from "./engineReportBlocks.js";
+import type {
+  EngineStatsBlock,
+  QcCheck,
+  ConsensusExamResult,
+} from "./engineReportBlocks.js";
 // [Phase 2] imports for the absorbed modules below (absoluteSelection /
 // fixtureAnalysisPanel / evGate) — deduplicated across all three sources.
 import {
@@ -234,11 +244,16 @@ export function shinDevig3(
 export const V3_LEAGUE_BASELINES: Record<string, number> = {
   "World Cup": 2.65,
   "Premier League": 2.85,
-  Bundesliga: 3.15,
+  Bundesliga: 3.19,
   "La Liga": 2.65,
   "Serie A": 2.6,
   "Ligue 1": 2.96,
   Eredivisie: 3.2,
+  // [A3] Goal-rich divisions (owner-cited averages, 2026-08-25)
+  "Swiss Super League": 3.05,
+  Eliteserien: 3.09,
+  "Saudi Pro League": 2.75,
+  "Stars League": 2.75,
   Championship: 2.55,
   "Brazilian Serie B": 2.25,
   "Brazil Série A": 2.55,
@@ -250,7 +265,6 @@ export const V3_LEAGUE_BASELINES: Record<string, number> = {
   MLS: 3.0,
   "A-League": 2.75,
   J1: 2.65,
-  "Saudi Pro League": 2.6,
   "South Africa PL": 2.3,
   "Egypt PL": 2.35,
 };
@@ -338,6 +352,18 @@ export interface OracleEngineFixture {
   /** [Benter pillar 4, flag ORACLE_GBM_LAMBDA] GBM residual-model λ pair.
    *  Populated upstream when the model store is wired; absent ⇒ inert. */
   gbmLambda?: { lH: number; lA: number };
+  /** [Benter/E] Consensus Cross-Examination intake: per-platform predictions
+   *  gathered by the enrichment job. Absent => stage UNAVAILABLE. */
+  platformPredictions?: Array<{
+    platform: string;
+    pred1x2?: "H" | "D" | "A";
+    ou25Lean?: "over" | "under" | null;
+    bttsLean?: "yes" | "no" | null;
+    dataFacts?: string[];
+  }>;
+  /** [Fix #1] FULL scraped passthrough from the adapter (stats tab plus every
+   *  top-level SportyBet enrichment field), verbatim for the report. */
+  rawScraped?: Record<string, unknown>;
 }
 
 /** Separate mutable state — NOT part of OracleEngineFixture — because the gap
@@ -1025,6 +1051,9 @@ export interface OracleBetCandidate {
    *  error), multiplied by the tier's conviction multiplier and capped at 2%.
    *  Replaces the hardcoded stakePct:0 on delivery. */
   stakePct?: number;
+  /** [BTB v3 Stage 17] Strongest honest case AGAINST this totals/BTTS pick,
+   *  and why it survived on quantitative evidence. */
+  devilsAdvocate?: string;
 }
 
 export interface FixtureAnalysis {
@@ -1090,6 +1119,16 @@ export interface OracleBetMarketSlate {
     absoluteSelection: EngineAbsoluteSelection;
     panel?: EnginePanel;
     status: FixtureAnalysis["status"];
+    league: string;
+    stats: EngineStatsBlock;
+    qc: Array<{ check: string; ok: boolean; evidence: string }>;
+    consensusExam: {
+      mode: "FULL" | "PARTIAL" | "UNAVAILABLE";
+      platforms: number;
+      aligned: number;
+      verdict: string;
+      distribution: string;
+    };
     /** [Phase 3] BTB §4.10 cross-market consistency prompts (additive). */
     consistency: CrossMarketConsistency;
     /** [Phase 3 / P1-1] Verifiable opening→current movement + CLV honesty. */
@@ -1522,7 +1561,8 @@ export function analyzeFixture(
   fx: OracleEngineFixture,
   nowUtc: Date,
   lakeBaselines?: Record<string, number>,
-  calibrationFactor?: number
+  calibrationFactor?: number,
+  leagueBaseO25?: Record<string, number>
 ): FixtureAnalysis {
   const base = {
     fixture: fx,
@@ -1804,6 +1844,28 @@ export function analyzeFixture(
       vetoedBy.push(`${raw.label}: model-market divergence ${(Math.abs(pModel - qFair) * 100).toFixed(1)}pp`);
       continue;
     }
+    // [Gate 5 HARD] Mechanical derived markets (DC/DNB/AH +/-0.5) must be
+    // internally consistent with our own raw 1X2 grid. A quoted de-vigged
+    // price implying >3pp divergence from the 1X2-derived value is presumed
+    // erroneous -> discard (owner doctrine v3, blocking).
+    if (qFair !== bookProb) {
+      let derived: number | null = null;
+      if (raw.marketType === "dc_1x") derived = pHome + pDraw;
+      else if (raw.marketType === "dc_x2") derived = pDraw + pAway;
+      else if (raw.marketType === "dc_12") derived = pHome + pAway;
+      else if (raw.marketType === "dnb_home")
+        derived = pHome + pAway > 0 ? pHome / (pHome + pAway) : null;
+      else if (raw.marketType === "dnb_away")
+        derived = pHome + pAway > 0 ? pAway / (pHome + pAway) : null;
+      else if (raw.marketType === "ah_home_minus05") derived = pHome;
+      else if (raw.marketType === "ah_away_plus05") derived = pDraw + pAway;
+      if (derived != null && Math.abs(qFair - derived) > 0.03) {
+        vetoedBy.push(
+          `${raw.label}: cross-market inconsistent quote (de-vigged ${(qFair * 100).toFixed(1)}% vs 1X2-derived ${(derived * 100).toFixed(1)}%)`
+        );
+        continue;
+      }
+    }
     const prob = probBlended;
 
     const ev = prob * raw.odds - 1;
@@ -1980,6 +2042,29 @@ export function analyzeFixture(
       if (!regime.lowScoring) continue;
     }
 
+    // [Gate 12 BLOCKING - totals/BTTS base-rate anchoring] Estimate must stay
+    // within +-5pp of the competition Over-2.5 base rate unless justified by a
+    // >=6-match sample or real xG; early-season (<3 matchdays) clamps without xG.
+    const baseRate = leagueBaseO25?.[fx.league];
+    if (baseRate != null && (isOverish || mtStr.startsWith("btts"))) {
+      const minN = Math.min(fx.nHome ?? 0, fx.nAway ?? 0);
+      const earlySeason = minN < 3;
+      const devOk =
+        Math.abs(pModel - baseRate) <= 0.05 ||
+        info.hasRealXg ||
+        (!earlySeason && minN >= 6);
+      if (!devOk && Math.abs(pModel - baseRate) > 0.05) {
+        continue; // unanchored totals/BTTS estimate -> NO BET per doctrine v3
+      }
+      if (
+        earlySeason &&
+        !info.hasRealXg &&
+        (pModel < baseRate - 0.05 || pModel > baseRate + 0.05)
+      ) {
+        continue;
+      }
+    }
+
     const stabilityPp = lineSensitivity(lH, lA, raw.marketType);
     const { overallScore, classification } = rankMarket({
       modelProb: prob,
@@ -2083,6 +2168,10 @@ export function analyzeFixture(
       gem,
       // [Phase 7 #3] Persisted λ panel — replayable decision (PRD §0).
       lambda: { lH, lA, rho: info.rho, hfaApplied: info.hfaApplied, hasRealXg: info.hasRealXg },
+      devilsAdvocate:
+        isOverish || mtStr.startsWith("btts")
+          ? `Counter-case: base-rate context may already be priced; regression-to-mean risk if recent goals came from wasteful finishing; small sample (${Math.min(fx.nHome ?? 0, fx.nAway ?? 0)} matches); returning attackers could flip the profile. Survives on ${corroboration.length} quantitative corroboration(s) and blended edge ${(edge * 100).toFixed(1)}pp over de-vig.`
+          : undefined,
       ...(calF !== 1 ? { preCalibrationProb: raw.prob } : {}),
       // [Benter framework] Fractional Kelly staking. Full Kelly f* = p − q/b
       // (= ev/(odds−1)); professionals bet QUARTER Kelly to absorb model error.
@@ -2155,6 +2244,10 @@ export interface EngineOptions {
    *  pre-calibration probability is preserved alongside for transparency.
    *  Absent ⇒ inert (shadow). */
   calibrationFactor?: number;
+  /** [Gate 12] Competition Over-2.5 base rates keyed by league name
+   *  (sourced from football-data.co.uk CSVs by the gap-fill job).
+   *  Absent league => anchoring skipped for that fixture (never assumed). */
+  leagueBaseO25?: Record<string, number>;
 }
 
 /** Scraped-markets depth floor (owner rule: only fixtures with >150 scraped
@@ -2182,6 +2275,9 @@ const TOP_LEAGUE_PATTERNS: readonly RegExp[] = [
   /eredivisie/i,
   /primeira liga/i,
   /super lig|süper lig/i,
+  /saudi pro league|stars league/i,
+  /eliteserien/i,
+  /swiss super league/i,
   /jupiler|pro league/i,
   /scottish premiership/i,
   /mls|major league soccer/i,
@@ -2222,6 +2318,11 @@ const TIER2_PATTERNS: readonly RegExp[] = [
   /eredivisie/i,
   /primeira liga/i,
   /super lig|süper lig/i,
+  // [A2] Owner-prioritized leagues (2026-08-25): Saudi Stars League + the
+  // goal-rich European divisions called out for goals-market prioritization.
+  /saudi pro league|stars league/i,
+  /eliteserien/i,
+  /swiss super league/i,
 ];
 
 const TIER3_PATTERNS: readonly RegExp[] = [
@@ -2251,6 +2352,17 @@ export function isPriorityLeague(league: string): boolean {
  *  "data is never a blocker"), youth/lower tiers keep a stricter bar. */
 export function tierMinMarkets(tier: LeagueTier, strict: number, loose: number): number {
   return tier <= 2 ? loose : strict;
+}
+
+/** [A3] Goal-rich competition test — historical scoring baseline >= 3.0
+ *  goals/game (Bundesliga ~3.19, Eredivisie ~3.20, Swiss SL ~3.05,
+ *  Eliteserien ~3.09 per owner-cited averages). Drives goals-market
+ *  prioritization in selection. */
+export function isGoalRichLeague(
+  league: string,
+  lakeBaselines?: Record<string, number>
+): boolean {
+  return getLeagueParams(league, lakeBaselines) >= 3.0;
 }
 
 // ── [Phase 4b] Prioritisation score (absorbed from marketsV3/prioritise.ts,
@@ -2399,7 +2511,10 @@ export function runOracleBetMarketEngine(
 `
     );
   }
-  const eligibleRaw = fixtures.filter((fx) => meetsMarketDepth(fx, minMarkets));
+  // [A1 ELIMINATED] The 151-market depth floor no longer gates analysis.
+// ALL fixtures are analyzed; thin catalogues are annotated instead of erased,
+// and league-tier prioritization decides what reaches the Top-39.
+const eligibleRaw = fixtures;
 
   // [Phase 7 #2] Fixture dedupe — the old prioritise.ts dedupe gap. Duplicate
   // fixtures (same pairing scraped twice under different event ids, or league
@@ -2625,7 +2740,14 @@ export function runOracleBetMarketEngine(
       absoluteSelection,
       panel,
       status: a.status,
-      consistency: a.status === "ANALYZED" ? crossMarketConsistency(a) : { consistent: true, prompts: [] },
+      league: fx.league,
+      stats: buildEngineStatsBlock(fx),
+      qc: buildEngineQc(a),
+      consensusExam: buildConsensusExam(a, fx),
+      consistency:
+        a.status === "ANALYZED"
+          ? crossMarketConsistency(a)
+          : { consistent: true, prompts: [] },
       movement:
         fx.odds?.opening1x2?.home != null
           ? deriveOddsMovement({
