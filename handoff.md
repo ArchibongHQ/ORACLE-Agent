@@ -1,4 +1,4 @@
-# ⭐ CURRENT — 2026-08-25: Engine single-source consolidation SHIPPED (`d9163e3`, branch `feat/engine-single-source-consolidation`) — M1/M2/M8 + league tiers + gap manifest + HTML fixtures section landed; Phase-7 defect list & full file-deletion merge remain
+# ⭐ CURRENT — 2026-08-25: FINAL PLAN EXECUTION COMPLETE — all 10 phases landed on `feat/engine-single-source-consolidation` (head `750dc83`); physical one-file mandate satisfied (evGate/absoluteSelection/fixtureAnalysisPanel/prioritise/betCandidates DELETED); M8 collapse complete (zero rankBetCandidates anywhere)
 
 > **Cold-read this first.** Owner-mandated reconstruction (12-point brief): make
 > `packages/engine/src/marketsV3/oracleBetMarketEngine.ts` the ONLY producer of green flags /
