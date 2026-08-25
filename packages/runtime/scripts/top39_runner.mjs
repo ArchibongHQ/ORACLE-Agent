@@ -46,7 +46,6 @@ import { fileURLToPath } from "node:url";
 import {
   buildFixtureDataAnalysis,
   loadSportyBetIndex,
-  rankBetCandidates,
   runOracleBetMarketSlate,
   summarizeGreenFlags,
 } from "../dist/index.js";
@@ -472,8 +471,11 @@ async function main() {
     dqsMap.set(key, computeDqs(e));
   }
 
-  // Full-slate ranked pool from the REAL ranker.
-  const pool = rankBetCandidates(events, gfMap, panelMap);
+  // Full-slate ranked pool from THE SINGLE ENGINE ([2026-08-25 M8] — the
+  // runtime rankBetCandidates path is retired; slate.candidates is the
+  // engine's full deduped viable pool).
+  const engineSlate = runOracleBetMarketSlate(events, { date: DATE });
+  const pool = engineSlate.candidates;
   const poolCandidates = pool
     .filter((c) => c.ev > 0)
     .map((c) => ({
@@ -485,7 +487,7 @@ async function main() {
       kind: "slate",
       odds: c.bookOdds,
       modelProb: c.modelProb,
-      bookProb: c.marketProb,
+      bookProb: c.bookProb,
       ev: c.ev,
       edge: c.edge,
       flagCount: c.flagCount,

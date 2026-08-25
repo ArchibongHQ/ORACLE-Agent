@@ -115,10 +115,9 @@ export async function buildOracleBetCandidates(): Promise<{
 
   // >150 scraped-markets depth floor (owner rule), env-overridable.
   const minMarketsEnv = Number.parseInt(process.env.ORACLE_MIN_MARKETS ?? "", 10);
-  // [2026-08-22 owner fix D] Load the day's news-intel from the lake and feed
-  // it into the engine — previously the bet-candidate code consumed ZERO news
-  // intel / gap-fill data even though acquireDailyJob acquires it daily. The
-  // engine attaches it as a non-gating annotation on every candidate.
+  // [2026-08-22 owner fix D; SUPERSEDED 2026-08-25 M1] News-intel is now a
+  // GATING input inside the engine (DQS adjust, tier shift, GEM evidence,
+  // conflicting-source NO BET) — no longer a non-gating annotation.
   const newsByTeam = await buildNewsByTeam(index.events, today);
   if (newsByTeam.size > 0) {
     process.stdout.write(
@@ -346,6 +345,27 @@ export async function deliverOracleBetCandidates(): Promise<void> {
     outputA: slate.outputA.length,
     outputB: slate.outputB.length,
   });
+  // [Phase 5 hybrid flow] Persist the engine's per-fixture gap manifest so the
+  // 07:00 stats gap-fill job consumes it on its next run — closing the
+  // worker → engine(gap manifest) → worker(second-pass fill) → final-analysis
+  // loop. Fail-open: a heartbeat write failure never blocks delivery.
+  try {
+    const manifest = slate.slate.gapManifest ?? [];
+    const gapTally: Record<string, number> = {};
+    for (const g of manifest) for (const m of g.missing) gapTally[m] = (gapTally[m] ?? 0) + 1;
+    writeHeartbeat("oracleGapManifest", {
+      date: today,
+      fixturesWithGaps: manifest.length,
+      gaps: manifest,
+      tally: gapTally,
+    });
+    process.stdout.write(
+      `[oracle-bet-candidates] gap manifest persisted: ${manifest.length} fixture(s) ` +
+        `with missing inputs (${Object.entries(gapTally).map(([k, v]) => `${k}×${v}`).join(", ") || "none"})\n`
+    );
+  } catch (err) {
+    process.stderr.write(`[oracle-bet-candidates] WARN gap-manifest heartbeat failed: ${String(err)}\n`);
+  }
   process.stdout.write(
     `[oracle-bet-candidates] delivered — Output A:${slate.outputA.length} Output B:${slate.outputB.length} (${slate.fixtureCount} fixtures)\n`
   );

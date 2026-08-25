@@ -183,6 +183,24 @@ def main():
             f'<div class="fr-news">📰 News intelligence: home ×{news.get("home", 0)}, '
             f'away ×{news.get("away", 0)} — {"consumed by gating (DQS/tier/GEM/NO-BET)" if (news.get("home", 0) + news.get("away", 0)) else "none acquired for this fixture"}</div>'
         )
+        # [Phase 3] Cross-market consistency prompts + movement/CLV honesty.
+        cons = fr.get('consistency') or {}
+        prompts = cons.get('prompts') or []
+        cons_html = ''
+        if prompts:
+            cons_html = '<div class="fr-cons">🔍 Cross-market checks: ' + '; '.join(esc(p) for p in prompts[:4]) + '</div>'
+        mv = fr.get('movement') or {}
+        mv_html = ''
+        if mv.get('opening') and mv.get('current'):
+            d = mv.get('direction', 'flat')
+            arrow = {'up': '↗ drifted', 'down': '↘ shortened', 'flat': '→ flat'}.get(d, d)
+            mv_html = (
+                f'<div class="fr-mv">📈 Line movement: {mv.get("opening"):.2f} → {mv.get("current"):.2f} ({arrow}). '
+                f'{esc(fr.get("clvNote", ""))}</div>'
+            )
+        elif fr.get('clvNote'):
+            mv_html = f'<div class="fr-mv muted">📈 {esc(fr["clvNote"])}</div>'
+
         h2h_html = f'<div class="fr-h2h">↔ {esc(panel.get("h2hSummary", "No H2H data"))}</div>' if panel else ''
 
         flags_block = f'<div class="fr-flags">{flag_chips}</div>' if flag_chips else ''
@@ -191,7 +209,7 @@ def main():
             f'<span class="fr-tier">T{fr.get("tier", "?")}</span>'
             f'<span class="fr-status">{esc(str(fr.get("status", "")))}</span></summary>'
             f'{flags_block}'
-            f'{sel_html}{panel_html}{news_html}{h2h_html}'
+            f'{sel_html}{panel_html}{news_html}{cons_html}{mv_html}{h2h_html}'
             f'<div class="fr-gaps">Gap-fill provenance: {gap_chips}</div>'
             f'</details>'
         )
@@ -339,6 +357,9 @@ tbody tr:hover{{background:var(--surface)}}
 .fr-panel th:first-child,.fr-panel td:first-child{{text-align:left;font-family:inherit}}
 .fr-ou{{color:var(--dim);font-size:11px;font-family:ui-monospace,Consolas,monospace}}
 .fr-news,.fr-h2h{{font-size:11.5px;color:var(--dim);margin:4px 0}}
+.fr-cons{{font-size:11.5px;color:#e67e22;margin:4px 0}}
+.fr-mv{{font-size:11.5px;color:var(--dim);margin:4px 0;font-family:ui-monospace,Consolas,monospace}}
+.fr-mv.muted{{color:var(--dim)}}
 .fr-gaps{{font-size:11.5px;margin-top:5px}}
 .fr-gap{{display:inline-block;background:rgba(231,76,60,.15);color:#e74c3c;border-radius:4px;padding:1px 6px;margin:0 4px 2px 0;font-size:11px}}
 .fr-gap.ok{{background:rgba(46,204,113,.15);color:#27ae60}}

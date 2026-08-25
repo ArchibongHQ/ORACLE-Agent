@@ -283,6 +283,8 @@ export type {
   EngineAbsoluteSelection,
   EnginePanelRow,
   EnginePanel,
+  CrossMarketConsistency,
+  OddsMovement,
 } from "./marketsV3/oracleBetMarketEngine.js";
 export {
   analyzeFixture,
@@ -321,6 +323,9 @@ export {
   evaluateNewsIntel,
   applyNewsDqs,
   newsTierShift,
+  crossMarketConsistency,
+  deriveOddsMovement,
+  CLV_HONESTY_NOTE,
 } from "./marketsV3/oracleBetMarketEngine.js";
 export type {
   V3ChunkStatus,

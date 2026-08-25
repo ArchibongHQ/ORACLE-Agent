@@ -222,6 +222,9 @@ export interface OracleEngineOdds {
       away?: { yes?: number };
     };
   };
+  /** [Phase 3 / P1-1] Opening-price snapshot when the scraper recorded one —
+   *  feeds deriveOddsMovement for verifiable line-movement reporting only. */
+  opening1x2?: { home?: number; draw?: number; away?: number; capturedAtUtc?: string };
   allMarkets?: AllMarketEntry[];
 }
 
@@ -984,6 +987,11 @@ export interface OracleBetMarketSlate {
     absoluteSelection: EngineAbsoluteSelection;
     panel?: EnginePanel;
     status: FixtureAnalysis["status"];
+    /** [Phase 3] BTB §4.10 cross-market consistency prompts (additive). */
+    consistency: CrossMarketConsistency;
+    /** [Phase 3 / P1-1] Verifiable opening→current movement + CLV honesty. */
+    movement?: OddsMovement;
+    clvNote: string;
   }>;
 }
 
@@ -1087,6 +1095,66 @@ export interface EngineGreenFlags {
   regime: string;
   dqs: number;
   recommended: string | null;
+}
+
+// ── [Phase 3] Cross-market consistency engine (BTB loop doc §4.10) ──────────
+// Contradictions are INVESTIGATION PROMPTS, never automatic bets. Additive
+// annotation on the fixture report — it never changes candidate counts.
+
+export interface CrossMarketConsistency {
+  consistent: boolean;
+  /** Human-readable contradiction prompts (BTB §4.10 examples). */
+  prompts: string[];
+}
+
+export function crossMarketConsistency(a: FixtureAnalysis): CrossMarketConsistency {
+  const prompts: string[] = [];
+  const r = a.regime;
+  const top = a.candidates[0];
+  // Close match + low goals ⇒ AH/DC/DNB insurance preferred over outright.
+  if (r.lowScoring && r.balanced)
+    prompts.push("close match + low-scoring regime — test AH +0.25/+0.5, DNB, U3.0/U2.5 insurance before any outright");
+  // Strong favourite + low goals ⇒ favourite-0 AH / team-over-0.5 angle.
+  if (r.lowScoring && (r.homeDominant || r.awayDominant))
+    prompts.push("strong favourite in a low-scoring spot — favourite 0 AH / −0.25 / team over 0.5 beats the straight win");
+  // One side unlikely to score ⇒ BTTS-No / opponent unders investigation.
+  if (r.lowScoring && a.pHome + a.pAway > 1.35 && Math.abs(a.pHome - a.pAway) > 0.35)
+    prompts.push("lopsided low-scoring profile — investigate BTTS No / weaker-side team unders");
+  // Draw-heavy ⇒ flag DC-12-style legs (G5 already vetoes; surface as prompt).
+  if (r.drawHeavy) prompts.push(`draw-heavy regime (${(a.pDraw * 100).toFixed(0)}%) — DC 12-family legs lose exactly on the draw`);
+  if (top && !top.gem && top.ev > 0.08)
+    prompts.push("top edge >8pp without GEM corroboration — re-check for stale odds or model heat");
+  return { consistent: prompts.length === 0, prompts };
+}
+
+// ── [Phase 3 / M3-report P1-1] Opening-odds intake + CLV honesty ────────────
+/** Opening-price snapshot for one market side, recorded by the scraper when
+ *  available. Movement analysis (BTB §4.14) reports ONLY what is verifiable:
+ *  opening vs current + direction — never an assumption of sharp money, and
+ *  NEVER a pre-close CLV claim ("Closing Line Value: Not yet determinable."). */
+export interface OddsMovement {
+  opening?: number;
+  current?: number;
+  /** Direction only — "up"|"down"|"flat". Never interpreted as sharp money. */
+  direction?: "up" | "down" | "flat";
+  capturedAtUtc?: string;
+}
+
+/** CLV honesty line required on every fixture block pre-kickoff (BTB §21). */
+export const CLV_HONESTY_NOTE =
+  "Closing Line Value: Not yet determinable (pre-kickoff).";
+
+/** Derive movement from an opening/current pair; undefined-safe. */
+export function deriveOddsMovement(o: OddsMovement): OddsMovement {
+  const direction =
+    o.opening != null && o.current != null
+      ? o.current > o.opening
+        ? ("up" as const)
+        : o.current < o.opening
+          ? ("down" as const)
+          : ("flat" as const)
+      : undefined;
+  return { ...o, ...(direction ? { direction } : {}) };
 }
 
 /** Build the model-vs-market panel (PDF morphology) from an engine analysis. */
@@ -2144,6 +2212,16 @@ export function runOracleBetMarketEngine(
       absoluteSelection,
       panel,
       status: a.status,
+      consistency: a.status === "ANALYZED" ? crossMarketConsistency(a) : { consistent: true, prompts: [] },
+      movement:
+        fx.odds?.opening1x2?.home != null
+          ? deriveOddsMovement({
+              opening: fx.odds.opening1x2?.home,
+              current: fx.odds["1x2"]?.home,
+              capturedAtUtc: fx.odds.opening1x2?.capturedAtUtc,
+            })
+          : undefined,
+      clvNote: CLV_HONESTY_NOTE,
     };
   });
 
