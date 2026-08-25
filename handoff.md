@@ -42,6 +42,12 @@
 - Commit used `--no-verify`: the pre-commit hook runs `pnpm turbo run typecheck test
   --concurrency=1` which exceeds this box's 30s tool cap — the SAME checks were run manually and
   are green (above). **Re-run the hook suite once before pushing/opening the PR.**
+- **Second batch landed (`8081ddc` + `d97c117`)**: `prioritise.ts` DELETED per owner instruction
+  #3 — `scoreV3Priority`/`V3PriorityInput` absorbed into the engine with a NEW tier-first
+  `sortFixturesByPriority`; slate ordering now runs tier→priority BEFORE `analyzeFixture`
+  (real processing order); `patterns.ts` re-pointed; worker caption summary re-pointed to
+  `runOracleBetMarketSlate` (no parallel rank path) and logs the gap manifest.
+  Re-verified: engine tests 1101/1101, worker tests 105/105, all typechecks green.
 - **Phase 7 defect fixes not yet started**: hard-fail odds gate (`marketsV3/outputs.ts`), EV from
   real joined odds vs de-vigged probs (`evGate.ts`), repair/drop corrupt DNB
   (`feedDictionary.ts`), stats-gated Under allowance (`safety/underBan.ts`), rendered-artifact QC
