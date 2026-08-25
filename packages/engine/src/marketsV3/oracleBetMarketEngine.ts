@@ -1489,15 +1489,17 @@ function findBookOdds(fx: OracleEngineFixture, mt: MarketType): number | null {
       break;
   }
   // Generic search through the raw catalogue by desc keywords.
+  // [BUGFIX] Was a loose two-way substring match: "Away or Over 2.5" matched
+  // any desc containing "over 2.5" and grabbed that unrelated outcome's price,
+  // manufacturing fake combo edges. Now EXACT desc equality only — if the
+  // catalogue phrases it differently, the market is skipped honestly.
   const want = MARKET_LABELS[mt].toLowerCase();
   for (const entry of odds.allMarkets ?? []) {
     const desc = String(entry.desc ?? "").toLowerCase();
-    if (!desc) continue;
-    if (want.includes(desc) || desc.includes(want)) {
-      for (const o of entry.outcomes) {
-        const v = Number(o.odds);
-        if (Number.isFinite(v) && v > 1) return v;
-      }
+    if (!desc || desc !== want) continue;
+    for (const o of entry.outcomes) {
+      const v = Number(o.odds);
+      if (Number.isFinite(v) && v > 1) return v;
     }
   }
   return null;
@@ -1619,6 +1621,52 @@ export function analyzeFixture(
       status: "GATE_VETOED",
       vetoedBy: [...news.conflicting.map((c) => `NO BET (news): ${c}`), "conflicting sources"],
     };
+  }
+
+  // [Owner fix] Stat-backed corroboration inventory — built from CONCRETE
+  // scraped indicators only. Every admitted candidate must cite at least one
+  // of these; a fixture with zero corroboration produces zero candidates
+  // ("no corroborating flags" can no longer reach the Top-39).
+  const statBacking: string[] = [];
+  if (info.hasRealXg) statBacking.push("real xG data");
+  if (
+    s0.goals?.home?.avg_scored != null &&
+    s0.goals?.away?.avg_conceded != null &&
+    s0.goals?.away?.avg_scored != null &&
+    s0.goals?.home?.avg_conceded != null
+  ) {
+    statBacking.push("venue scoring rates");
+  }
+  if (s0.overunder?.home && s0.overunder?.away) statBacking.push("O/U hit-rates");
+  if ((s0.h2h?.total ?? 0) >= 3) {
+    const ms = s0.h2h?.matches ?? [];
+    const overs =
+      ms.length > 0 ? ms.filter((m) => m.homeGoals + m.awayGoals > 2.5).length : 0;
+    statBacking.push(
+      overs / Math.max(1, ms.length) >= 0.6
+        ? `H2H overs ${overs}/${ms.length}`
+        : `H2H unders ${ms.length - overs}/${ms.length}`
+    );
+  }
+  if (s0.form?.home?.last5 && s0.form?.away?.last5) {
+    const wins = (s: string | undefined): number => (s?.toUpperCase().match(/W/g) ?? []).length;
+    const hw = wins(s0.form.home.last5);
+    const aw = wins(s0.form.away.last5);
+    if (hw !== aw) {
+      statBacking.push(
+        `form edge (home ${hw}W vs away ${aw}W last-5)`
+      );
+    } else {
+      statBacking.push("matched form");
+    }
+  }
+  if (
+    s0.standings?.home?.played != null &&
+    s0.standings?.away?.played != null &&
+    s0.standings.home.played >= 6 &&
+    s0.standings.away.played >= 6
+  ) {
+    statBacking.push("season standings sample");
   }
 
   // Build the full priced market pool from the single λ distribution.
@@ -1865,6 +1913,73 @@ export function analyzeFixture(
       }
     }
 
+    // [Owner fix] MANDATORY CORROBORATION — a candidate with zero stat-backed
+    // support is never admitted, no matter how large its blended edge. This is
+    // the direct fix for "no corroborating flags" picks reaching the Top-39.
+    const corroboration = [...new Set([...regime.signals, ...statBacking])];
+    if (corroboration.length === 0) {
+      continue; // unsupported by any scraped signal — not analyzable for value
+    }
+
+    // [Owner fix] DIRECTION-AWARE SUPPORT — the cited stats must actually
+    // point the same way as the pick. An "Away Over 0.5" backed by an H2H
+    // UNDERS trend is a contradiction, not corroboration.
+    const mtStr = raw.marketType as string;
+    const isOverish =
+      mtStr.startsWith("over") ||
+      (mtStr.startsWith("team_") && mtStr.includes("over")) ||
+      mtStr.includes("or_over") ||
+      mtStr === "btts_yes";
+    if (isOverish) {
+      const ms = s0.h2h?.matches ?? [];
+      const h2hOversPct =
+        ms.length >= 3 ? ms.filter((m) => m.homeGoals + m.awayGoals > 2.5).length / ms.length : null;
+      let ouRate: number | null = null;
+      const ouVals = [
+        ...Object.values(s0.overunder?.home ?? {}),
+        ...Object.values(s0.overunder?.away ?? {}),
+      ].filter((v): v is number => typeof v === "number");
+      if (ouVals.length > 0) {
+        const scale = Math.max(...ouVals) > 1.5 ? 100 : 1;
+        ouRate = ouVals.reduce((acc, v) => acc + v / scale, 0) / ouVals.length;
+      }
+      const overSupported =
+        regime.highScoring ||
+        (h2hOversPct != null && h2hOversPct >= 0.45) ||
+        (ouRate != null && ouRate >= 0.45);
+      if (!overSupported) continue; // goals-up pick in a goals-down profile
+      // Micro-line quality bar: single-team Over 0.5 only when that side
+      // genuinely scores (≥0.85/match) — otherwise it is pure noise-mining.
+      if (
+        (mtStr === "team_away_over05" || mtStr === "team_home_over05") &&
+        prob < 0.6
+      ) {
+        continue;
+      }
+      const sideScored =
+        mtStr === "team_away_over05"
+          ? (s0.goals?.away?.avg_scored ?? null)
+          : mtStr === "team_home_over05"
+            ? (s0.goals?.home?.avg_scored ?? null)
+            : null;
+      if (
+        (mtStr === "team_away_over05" || mtStr === "team_home_over05") &&
+        sideScored != null &&
+        sideScored < 0.85
+      ) {
+        continue;
+      }
+    } else if (
+      mtStr === "under15" ||
+      mtStr === "under25" ||
+      mtStr === "under35" ||
+      mtStr === "btts_no"
+    ) {
+      // Under-bets are banned from delivery, but if one ever reaches here it
+      // must at least be direction-supported by the low-scoring regime.
+      if (!regime.lowScoring) continue;
+    }
+
     const stabilityPp = lineSensitivity(lH, lA, raw.marketType);
     const { overallScore, classification } = rankMarket({
       modelProb: prob,
@@ -1942,7 +2057,7 @@ export function analyzeFixture(
       ev,
       edge,
       flagCount,
-      flags: regime.signals.slice(0, 4),
+      flags: [...corroboration].slice(0, 6), // stats-backed, never empty
       gateReasons,
       gatePass,
       dqs: base.dqs,
@@ -2370,6 +2485,10 @@ export function runOracleBetMarketEngine(
   const tierOrder = ["A", "B", "C", "D", "E"];
   const selected: OracleBetCandidate[] = [];
   const familyUsedPerFixture = new Map<string, Set<string>>();
+  // [F4b] Slate-level market-type cap: max 5 picks of the SAME market type
+  // across the whole Top-39 — forces variety instead of 11x "Away Over 0.5".
+  const MARKET_TYPE_CAP = 5;
+  const typeCounts = new Map<MarketType, number>();
   for (const t of tierOrder) {
     for (const c of deduped) {
       if (selected.length >= outputSize) break;
@@ -2382,7 +2501,10 @@ export function runOracleBetMarketEngine(
       }
       const fam = engineFamilyOf(c.marketType);
       if (fams.has(fam)) continue; // one market per family per fixture
+      const tc = typeCounts.get(c.marketType) ?? 0;
+      if (tc >= MARKET_TYPE_CAP) continue; // slate variety cap
       fams.add(fam);
+      typeCounts.set(c.marketType, tc + 1);
       selected.push(c);
     }
     if (selected.length >= outputSize) break;
