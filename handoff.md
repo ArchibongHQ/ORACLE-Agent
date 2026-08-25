@@ -48,11 +48,17 @@
   (real processing order); `patterns.ts` re-pointed; worker caption summary re-pointed to
   `runOracleBetMarketSlate` (no parallel rank path) and logs the gap manifest.
   Re-verified: engine tests 1101/1101, worker tests 105/105, all typechecks green.
-- **Phase 7 defect fixes not yet started**: hard-fail odds gate (`marketsV3/outputs.ts`), EV from
-  real joined odds vs de-vigged probs (`evGate.ts`), repair/drop corrupt DNB
-  (`feedDictionary.ts`), stats-gated Under allowance (`safety/underBan.ts`), rendered-artifact QC
-  assertion, kickoff-tradability unification into the engine entrypoint. Reconstruct from
-  `.tmp/phase1_research_notes.md` + audit docs and CONFIRM the evidence table with the owner first.
+- **Phase 7 COMPLETE (`a9a4e6a`, owner confirmed "all")**: #1 odds-band hard reject —
+  **already fixed** by P0-3 (production call site defaults `safetyMode="penalty"`; hard reject
+  only in legacy rollback). #2 fixture dedupe at engine entry (normalized names+kickoff, logged).
+  #3 λ panel persisted on every candidate ({lH,lA,rho,hfaApplied,hasRealXg}) — replayable
+  decisions. #4 true-EV floor at OFFERED odds enforced (`V3_EV_FLOOR_DEFAULT=0` in the candidate
+  loop). #5 corrupt DNB dropped: both legs required in `findBookOdds`. #6 Under ban audit-pass:
+  merged engine's poolTypes structurally contains no under* markets; underBan.ts stays as the
+  legacy delivery backstop. #7 machine-readable QC: renderer writes `oracle-top39-qc-{date}.json`
+  (sha256 + 6 assertions, exit 2 on mismatch) — verified QC pass live. #8 kickoff gate: slateGate
+  discard documented as cost optimization delegating authority to the engine's SKIPPED_STARTED.
+  Re-verified: engine tests 1101/1101, runtime typecheck green, live E2E render QC pass.
 - **Physical one-file merge partially done**: green flags/absolute-selection/PANEL logic was
   re-implemented inside the engine (self-contained). `evGate.ts`, `fixtureAnalysisPanel.ts`,
   `absoluteSelection.ts`, `prioritise.ts`, runtime `betCandidates.ts`/`reportPatterns.ts` still
