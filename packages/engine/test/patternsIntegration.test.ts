@@ -53,7 +53,7 @@ import {
   type V3AllMarketsInput,
 } from "@oracle/engine";
 import { describe, expect, it } from "vitest";
-import { PATTERN_MIN_STRENGTH, PATTERN_RANK_BONUS } from "../src/marketsV3/evGate.js";
+import { PATTERN_MIN_STRENGTH, PATTERN_RANK_BONUS } from "../src/marketsV3/oracleBetMarketEngine.js";
 
 // Over 2.5 @ 1.80 / Under 2.5 @ 2.16 — additive devig (markets/devig.ts) gives
 // q_over = (1/1.80 - 1/2.16 + 1)/2 ≈ 0.546296 (a ~1.85% overround, positive —

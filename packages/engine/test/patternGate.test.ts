@@ -18,7 +18,7 @@
 
 import { CLASS_GATE_BLEND, gateAllMarkets } from "@oracle/engine";
 import { describe, expect, it } from "vitest";
-import { PATTERN_MIN_STRENGTH } from "../src/marketsV3/evGate.js";
+import { PATTERN_MIN_STRENGTH } from "../src/marketsV3/oracleBetMarketEngine.js";
 
 describe("gateAllMarkets — pattern-backed class-edge relaxation (Wave 2), isolated invariants", () => {
   it("shadow mode: a candidate that clears the RELAXED edge bar (but not the standard one) stays below_gate — patternRelaxed is tagged 'shadow_pass', never admitted", () => {

@@ -1,4 +1,4 @@
-/** Unit tests for packages/engine/src/marketsV3/absoluteSelection.ts — the BTB §26
+/** Unit tests for packages/engine/src/marketsV3/oracleBetMarketEngine.ts — the BTB §26
  *  Absolute Selection Rule builder. Pure math: no engine runs, no network, no storage.
  *
  *  Pins:
@@ -16,7 +16,7 @@ import {
   buildAbsoluteSelection,
   familyOfMarketType,
   toAbsoluteSelectionRows,
-} from "../src/marketsV3/absoluteSelection.js";
+} from "../src/marketsV3/oracleBetMarketEngine.js";
 
 function row(over: Partial<AbsoluteSelectionRow>): AbsoluteSelectionRow {
   return {

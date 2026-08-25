@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildFixtureAnalysisPanel } from "../src/marketsV3/fixtureAnalysisPanel.js";
+import { buildFixtureAnalysisPanel } from "../src/marketsV3/oracleBetMarketEngine.js";
 import type { PatternInput } from "../src/marketsV3/patterns.js";
 
 /** A neutral, mandatory-complete base fixture — matches patterns.test.ts's

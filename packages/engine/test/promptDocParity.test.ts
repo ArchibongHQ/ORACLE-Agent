@@ -19,7 +19,7 @@ import {
   V3_BLEND_W_COMPLETENESS_COEF,
   V3_BLEND_W_FLOOR,
   V3_BLEND_W_XG_COEF,
-} from "../src/marketsV3/evGate.js";
+} from "../src/marketsV3/oracleBetMarketEngine.js";
 
 // ── Doc/code parity ──────────────────────────────────────────────────────────
 // The v5.1 prompt doc documents the engine's gating constants; this test asserts

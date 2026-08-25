@@ -14,7 +14,7 @@
 
 import { gateAllMarkets } from "@oracle/engine";
 import { describe, expect, it } from "vitest";
-import type { V3AllMarketsPenaltyFlags } from "../src/marketsV3/evGate.js";
+import type { V3AllMarketsPenaltyFlags } from "../src/marketsV3/oracleBetMarketEngine.js";
 
 const MODEL_PS = [0.05, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9];
 const QS = [0.05, 0.15, 0.3, 0.45, 0.6];

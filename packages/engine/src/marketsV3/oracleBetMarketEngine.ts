@@ -50,6 +50,27 @@
  *  ═══════════════════════════════════════════════════════════════════════ */
 
 import type { AllMarketEntry } from "../types.js";
+// [Phase 2] imports for the absorbed modules below (absoluteSelection /
+// fixtureAnalysisPanel / evGate) — deduplicated across all three sources.
+import {
+  V3_EDGE_CAP_DEFAULT,
+  V3_NOISE_GATE_DEFAULT,
+  v3PenaltyPts,
+  type V3PenaltyFlags,
+} from "../goalsV3/edgeGate.js";
+import { devigThreeWay, devigTwoWay } from "../markets/index.js";
+import { resolveRho } from "../goalsV3/lambda.js";
+import { poissonPMF } from "../math/index.js";
+import {
+  CORNERS_R_DEFAULT,
+  clampCornersDispersion,
+  nbTailOver,
+  nbTailUnder,
+} from "./engines/corners.js";
+import { V3_FIRST_HALF_SHARE_DEFAULT } from "./engines/half.js";
+import { buildV3Grid, buildV3HalfGrid, resultProbs as gridResultProbs } from "./grid.js";
+import type { V3MarketClass } from "./classes.js";
+import type { PatternInput } from "./patterns.js";
 
 // ── Math primitives (ported from analyze_bets.py §Math) ─────────────────────
 
@@ -136,12 +157,6 @@ export function expectedGoals(mat: ScoreMatrix, side: "home" | "away"): number {
 }
 
 // ── De-vig (§4.1 / analyze_bets.py) ─────────────────────────────────────────
-
-/** [Phase 7 #4] True-EV floor at the offered price: modelP × odds − 1 > 0.
- *  Absorbed from evGate.ts so the merged engine enforces it on every candidate
- *  (the class bars gate on probability points vs the de-vigged fair price — a
- *  different quantity from EV at the odds actually offered). */
-export const V3_EV_FLOOR_DEFAULT = 0;
 
 export function devig3(o1: number, o2: number, o3: number): [number, number, number] | null {
   if (o1 <= 1 || o2 <= 1 || o3 <= 1) return null;
@@ -2172,3 +2187,1486 @@ function buildEmptyAbsoluteSelection(): EngineAbsoluteSelection {
   };
 }
 
+
+/* ═══ ABSORBED MODULES (Phase 2 physical consolidation ═══
+ *  absoluteSelection.ts · fixtureAnalysisPanel.ts · evGate.ts were physically
+ *  absorbed here and DELETED (owner plan Phase 2). Their original headers are
+ *  preserved verbatim below for provenance. Import specifiers repo-wide were
+ *  re-pointed to this module.
+ */
+
+/** BTB §26 — Absolute Selection Rule (audit 2026-08, docs/audit/AUDIT_REPORT_2026-08.md §5).
+ *
+ *  The Beat The Bookies core objective requires every analysis to conclude with a consolidated
+ *  absolute-selection block: BEST BET, BEST ALTERNATIVE (different market family), BEST ASIAN
+ *  HANDICAP, BEST ASIAN TOTAL, BEST GEM, AVOID (the tempting-by-probability value trap), and an
+ *  explicit NO BET verdict when nothing qualifies. ORACLE already reduces each fixture to its
+ *  single best surviving selection (§4.3) and ranks a slate-wide TOP-5, but no deterministic
+ *  builder produced the full seven-slot block — this module closes that gap.
+ *
+ *  Pure, synchronous, no I/O. Structural typing: accepts any row carrying the fields below, so it
+ *  consumes OracleBetCandidate rows (via `toAbsoluteSelectionRows`) or any future candidate shape
+ *  without importing engine internals.
+ *
+ *  Doctrine encoded (BTB §27): probability is NOT value — ranking is by risk-adjusted EV, never
+ *  by model probability. AVOID is precisely the highest-probability row that FAILS the value test.
+ */
+
+/** Minimal structural row the builder reads. `family` classifies the market group so the
+ *  BEST_ALTERNATIVE "different family" rule and the AH/Asian-total slots can be resolved. */
+export interface AbsoluteSelectionRow {
+  /** Stable identifier, e.g. `${home}|${away}|${market}`. */
+  id: string;
+  /** Canonical market label, e.g. "AH Away +0.5", "Under 2.5". */
+  label: string;
+  /** Market family — see `familyOfMarketType` for the canonical mapping. */
+  family: string;
+  modelProb: number;
+  odds: number;
+  /** Risk-adjusted expected value as a fraction (0.08 = +8%). */
+  ev: number;
+  /** Data Quality Score 0–100 (BTB §5). */
+  dqs: number;
+  /** GEM flag from the mispricing detector (BTB §13/§30). */
+  gem?: boolean;
+  /** Gate outcome — rows that failed their gate are never selectable. */
+  gatePass?: boolean;
+}
+
+export interface AbsoluteSelectionSlot {
+  row: AbsoluteSelectionRow;
+  /** BTB §32-J style human-readable justification. */
+  reason: string;
+}
+
+export interface AbsoluteSelection {
+  bestBet: AbsoluteSelectionSlot | null;
+  bestAlternative: AbsoluteSelectionSlot | null;
+  bestAsianHandicap: AbsoluteSelectionSlot | null;
+  bestAsianTotal: AbsoluteSelectionSlot | null;
+  bestGem: AbsoluteSelectionSlot | null;
+  avoid: AbsoluteSelectionSlot | null;
+  /** True when NO row cleared the value floor — the whole block collapses to NO BET (BTB §31). */
+  noBet: boolean;
+  verdict: string;
+}
+
+export interface AbsoluteSelectionOptions {
+  /** Minimum risk-adjusted EV for a row to qualify (default 0 — BTB: positive EV required). */
+  minEv?: number;
+  /** Minimum DQS for a row to qualify (default 0 — callers may raise for thin-data slates). */
+  minDqs?: number;
+}
+
+/** Map a v3 `MarketType` (or legacy family string) to a canonical market family. */
+export function familyOfMarketType(mt: string): string {
+  if (mt.startsWith("ah_")) return "asian-handicap";
+  if (mt.startsWith("asian_total") || mt.startsWith("asian-total")) return "asian-total";
+  if (mt.startsWith("btts")) return "btts";
+  if (mt.startsWith("team_") && mt.includes("over")) return "team-total";
+  if (mt.startsWith("over") || mt.startsWith("under")) return "goals-ou";
+  if (
+    mt.startsWith("htft") ||
+    mt.includes("either_half") ||
+    mt.includes("to_qualify") ||
+    mt.includes("or_over")
+  )
+    return "derivative";
+  if (mt.startsWith("dnb")) return "dnb";
+  if (mt.startsWith("dc_")) return "double-chance";
+  if (mt === "match_result" || mt === "1x2") return "result";
+  return "other";
+}
+
+/** Adapt v3 `OracleBetCandidate`-shaped rows (structural subset) into builder rows. */
+export function toAbsoluteSelectionRows(
+  candidates: Array<{
+    home: string;
+    away: string;
+    market: string;
+    marketType: string;
+    modelProb: number;
+    bookOdds: number;
+    ev: number;
+    dqs: number;
+    gem: boolean;
+    gatePass: boolean;
+  }>
+): AbsoluteSelectionRow[] {
+  return candidates.map((c) => ({
+    id: `${c.home}|${c.away}|${c.market}`,
+    label: c.market,
+    family: familyOfMarketType(c.marketType),
+    modelProb: c.modelProb,
+    odds: c.bookOdds,
+    ev: c.ev,
+    dqs: c.dqs,
+    gem: c.gem,
+    gatePass: c.gatePass,
+  }));
+}
+
+/** Rank key: risk-adjusted EV first (BTB §25/§27), then data quality, then model probability —
+ *  deterministic total order so equal-EV ties never flip between runs. */
+function rankKey(r: AbsoluteSelectionRow): [number, number, number] {
+  return [r.ev, r.dqs, r.modelProb];
+}
+
+function better(a: AbsoluteSelectionRow, b: AbsoluteSelectionRow): boolean {
+  const ka = rankKey(a);
+  const kb = rankKey(b);
+  if (ka[0] !== kb[0]) return ka[0] > kb[0];
+  if (ka[1] !== kb[1]) return ka[1] > kb[1];
+  return ka[2] > kb[2];
+}
+
+function pickBest(rows: AbsoluteSelectionRow[]): AbsoluteSelectionRow | null {
+  let best: AbsoluteSelectionRow | null = null;
+  for (const r of rows) if (!best || better(r, best)) best = r;
+  return best;
+}
+
+function slot(row: AbsoluteSelectionRow | null, reason: string): AbsoluteSelectionSlot | null {
+  return row ? { row, reason } : null;
+}
+
+/**
+ * Build the BTB §26 absolute-selection block from a fixture's (or slate's) candidate rows.
+ *
+ * - Qualification: `ev > minEv` (strictly positive by default), `dqs >= minDqs`, and
+ *   `gatePass !== false`. A row that failed its gate can never be selected (BTB §3/§31).
+ * - BEST BET: highest risk-adjusted EV among qualifying rows.
+ * - BEST ALTERNATIVE: best qualifying row from a DIFFERENT family than BEST BET (BTB §26:
+ *   "preferably from a different market or with better downside protection").
+ * - BEST ASIAN HANDICAP / BEST ASIAN TOTAL: best qualifying row in that family (null when the
+ *   fixture has none — never fabricated, BTB §24).
+ * - BEST GEM: best qualifying row flagged by the mispricing detector (BTB §30 validation is the
+ *   detector's job; this slot only surfaces detector-approved gems).
+ * - AVOID: among NON-qualifying rows, the one with the highest model probability — the classic
+ *   "looks attractive by raw probability but fails the value test" trap (BTB §27/§32-H).
+ * - NO BET: no qualifying rows at all (BTB §31).
+ */
+export function buildAbsoluteSelection(
+  rows: AbsoluteSelectionRow[],
+  opts: AbsoluteSelectionOptions = {}
+): AbsoluteSelection {
+  const minEv = opts.minEv ?? 0;
+  const minDqs = opts.minDqs ?? 0;
+
+  const qualifying = rows.filter((r) => r.ev > minEv && r.dqs >= minDqs && r.gatePass !== false);
+  const rejected = rows.filter((r) => !qualifying.includes(r));
+
+  const bestBetRow = pickBest(qualifying);
+  const bestBet = slot(
+    bestBetRow,
+    bestBetRow
+      ? `Strongest risk-adjusted value: EV ${(bestBetRow.ev * 100).toFixed(1)}% at ${bestBetRow.odds.toFixed(2)} (model ${(bestBetRow.modelProb * 100).toFixed(1)}%, fair ${(bestBetRow.odds > 0 ? 1 / bestBetRow.odds : 0).toFixed(2)}), DQS ${bestBetRow.dqs}.`
+      : ""
+  );
+
+  const altPool = qualifying.filter(
+    (r) =>
+      r.id !== (bestBetRow?.id ?? "") && (bestBetRow === null || r.family !== bestBetRow.family)
+  );
+  const altRow = pickBest(altPool);
+  const bestAlternative = slot(
+    altRow,
+    altRow
+      ? `Next-best opportunity from a different market family (${altRow.family}): EV ${(altRow.ev * 100).toFixed(1)}% at ${altRow.odds.toFixed(2)}, DQS ${altRow.dqs}.`
+      : ""
+  );
+
+  const ahRow = pickBest(qualifying.filter((r) => r.family === "asian-handicap"));
+  const bestAsianHandicap = slot(
+    ahRow,
+    ahRow
+      ? `Strongest Asian Handicap angle: ${ahRow.label} — EV ${(ahRow.ev * 100).toFixed(1)}% at ${ahRow.odds.toFixed(2)} (draw-protection priced in).`
+      : ""
+  );
+
+  const atRow = pickBest(qualifying.filter((r) => r.family === "asian-total"));
+  const bestAsianTotal = slot(
+    atRow,
+    atRow
+      ? `Strongest Asian Total angle: ${atRow.label} — EV ${(atRow.ev * 100).toFixed(1)}% at ${atRow.odds.toFixed(2)} (quarter-line protection priced in).`
+      : ""
+  );
+
+  const gemRow = pickBest(qualifying.filter((r) => r.gem === true));
+  const bestGem = slot(
+    gemRow,
+    gemRow
+      ? `Non-obvious mispricing: ${gemRow.label} — EV ${(gemRow.ev * 100).toFixed(1)}% at ${gemRow.odds.toFixed(2)}, supported by regime agreement and DQS ${gemRow.dqs}.`
+      : ""
+  );
+
+  // AVOID: the most tempting failure — highest model probability among rows that did NOT
+  // qualify (negative/insufficient EV, failed gate, or below the DQS floor).
+  const avoidRow = pickBest(rejected.map((r) => ({ ...r, ev: r.modelProb })));
+  const avoid = slot(
+    avoidRow,
+    avoidRow
+      ? `Tempting by probability but fails the value test: ${avoidRow.label} at ${avoidRow.modelProb ? (avoidRow.modelProb * 100).toFixed(1) : "?"}% model probability — EV ${(avoidRow.ev * 100).toFixed(1)}%${avoidRow.gatePass === false ? ", failed its gate" : ""}${avoidRow.dqs < minDqs ? `, DQS ${avoidRow.dqs} below floor ${minDqs}` : ""}.`
+      : ""
+  );
+
+  const noBet = qualifying.length === 0;
+  const verdict = noBet
+    ? "NO BET — no market meets the evidence/EV threshold (BTB §31)."
+    : `BEST BET: ${bestBetRow!.label} @ ${bestBetRow!.odds.toFixed(2)} (EV +${(bestBetRow!.ev * 100).toFixed(1)}%).`;
+
+  return {
+    bestBet,
+    bestAlternative,
+    bestAsianHandicap,
+    bestAsianTotal,
+    bestGem,
+    avoid,
+    noBet,
+    verdict,
+  };
+}
+
+/** Fixture "Data Analysis" panel — mathematical modeling + visual-report data
+ *  for one fixture, synthesizing the same deterministic v3 primitives
+ *  (buildV3Grid/buildV3HalfGrid/resultProbs/devig/NB corners tail) the live
+ *  pricer uses, into the chart-shaped output the owner's reference
+ *  screenshot showed (2026-07-19): Result 1X2 with market deltas, BTTS,
+ *  Goals O/U at multiple lines, First Half Winner, Team To Score First,
+ *  Corners O/U at multiple lines, per-team Goals O/U (home/away split), and
+ *  a Score analysis section (outcome pie + ranked top scorelines per
+ *  outcome).
+ *
+ *  Display/report-only: this module NEVER feeds picks, ranking, or the +EV
+ *  gate — it exists so a reader can see the model's own probability surface
+ *  next to the market's, the same way the Green Flags block shows the
+ *  pattern detector's reasoning. Reuses `detectPatterns`'s PatternInput as
+ *  its input contract (the report layer already builds one of these per
+ *  fixture — see packages/runtime/src/reportPatterns.ts) rather than
+ *  inventing a second input shape, but computes its own expected goals via
+ *  the SAME matchup-adjusted convention `detectGoalMachine` uses
+ *  (expHome=(homeScoredHome+awayConcededAway)/2) rather than the live
+ *  pricer's full λ fallback ladder (computeV3Lambdas) — that ladder consumes
+ *  a differently-shaped V3LambdaInput built from the live per-fixture run,
+ *  not from the report-time PatternInput this panel receives; reusing it
+ *  here would mean building a third parallel input mapper. This keeps the
+ *  panel's math internally consistent with the same green-flags input it's
+ *  rendered alongside, at the cost of NOT being byte-identical to the live
+ *  pick engine's own λ (same honesty tradeoff reportPatterns.ts's header
+ *  already documents for its own numbers).
+ *
+ *  Pure math, no I/O. */
+
+
+/** One outcome's model probability alongside the market's devigged fair
+ *  probability (when odds were supplied) and the delta between them
+ *  (model − market, percentage points). `marketPct` / `deltaPct` are null
+ *  when no usable odds exist for this outcome — never fabricated. */
+export interface ModelVsMarket {
+  label: string;
+  modelPct: number;
+  marketPct: number | null;
+  deltaPct: number | null;
+}
+
+export interface GoalsLine {
+  line: number;
+  overPct: number;
+  underPct: number;
+}
+
+export interface ScorelineRow {
+  score: string;
+  pct: number;
+}
+
+export interface FixtureAnalysisPanel {
+  /** Full-time 1X2 — model vs market (devigged) with delta. */
+  result1x2: ModelVsMarket[];
+  /** BTTS Yes/No — model vs market (devigged) with delta. */
+  btts: ModelVsMarket[];
+  /** Full-time total-goals Over/Under at the doc's standard lines. */
+  goalsOU: GoalsLine[];
+  /** Double Chance (1X/X2/12) model probabilities — derived from the blended
+   * 1X2 vector. Low-variance family consumed by the bet-candidate ranker. */
+  doubleChance: { homeDraw: number; drawAway: number; homeAway: number };
+  /** Draw No Bet model probabilities — the draw-free conditional split
+   *  P(Home)/(P(Home)+P(Away)) and vice-versa, from the SAME blended 1X2
+   *  vector `result1x2` exposes. Values are percentages on the 0-100 scale
+   *  (mirroring the other panel fields). */
+  dnb: { home: number; away: number };
+  /** Asian Handicap model probabilities for the common lines at both sides.
+   *  Negative lines are the favourite side giving goals, positive lines the
+   *  underdog receiving them. Whole lines (0, ±1, ±2…) split half on the
+   *  exact margin — the reported value is the WIN probability only (the
+   *  push half is excluded), so consumers compare against the book's AH
+   *  win odds (which also exclude the push). Percentages on the 0-100 scale. */
+  asianHandicap: { line: number; home: number; away: number }[];
+  /** Both-Halves Over/Under 1.5 model split — derived from the independent
+   *  half goals (1H λ = expHome × V3_FIRST_HALF_SHARE_DEFAULT). The
+   *  "Both Halves Under 1.5 - No" side (the low-variance pick the candidate
+   *  ranker uses) is `under15No`. Percentages on the 0-100 scale. */
+  bothHalves: { under15Yes: number; under15No: number };
+  /** First-half 1X2 — model only (no reliable market devig source at
+   *  report-build time; see header comment). */
+  firstHalfWinner: { home: number; draw: number; away: number };
+  /** "Team to score first" — competing independent-Poisson-race derivation,
+   *  not implemented anywhere else in the engine (see teamToScoreFirst()). */
+  teamToScoreFirst: { home: number; noGoal: number; away: number };
+  /** Combined-corners Over/Under at the doc's standard lines. Empty when
+   *  corners inputs are missing (never fabricated). */
+  cornersOU: GoalsLine[];
+  /** Per-team goals O/U, home side scoring at home / away side scoring away
+   *  (marginal Poisson, not the joint grid — matches the doc's per-team
+   *  framing). Each array empty when that side's rate is unavailable. */
+  teamGoalsOU: { home: GoalsLine[]; away: GoalsLine[] };
+  /** Score analysis: ranked top scorelines within EACH outcome (home win /
+   *  draw / away win), probabilities are P(exact score) — NOT re-normalised
+   *  within the outcome, so they sum to that outcome's own resultProbs
+   *  share, matching the reference screenshot's "3 columns summing to each
+   *  outcome's total probability" layout. */
+  scoreAnalysis: {
+    outcomePct: { home: number; draw: number; away: number };
+    home: ScorelineRow[];
+    draw: ScorelineRow[];
+    away: ScorelineRow[];
+  };
+}
+
+const STANDARD_GOALS_LINES = [1.5, 2.5, 3.5, 4.5] as const;
+const STANDARD_CORNERS_LINES = [8.5, 9.5, 10.5, 11.5] as const;
+/** Asian Handicap lines the panel exposes — the low-variance set the candidate
+ *  ranker consumes (±0.5 / ±1 / ±1.5 / ±2 around the level ball). */
+const STANDARD_AH_LINES = [0, -0.5, 0.5, -1, 1, -1.5, 1.5, -2, 2] as const;
+const TOP_SCORELINES_PER_OUTCOME = 5;
+
+/** Venue sample size at which the model is fully trusted against the market
+ *  prior — mirrors patterns.ts's `fullTrustN` so the two modules agree on
+ *  what "enough data" means. */
+const FULL_TRUST_N = 8;
+
+/** Default model weight when no venue sample-size info is available — a
+ *  moderate trust level (the model is still meaningful, but the market's
+ *  de-vigged prior is the safer anchor on unknown data). */
+const NO_SAMPLE_MODEL_WEIGHT = 0.5;
+
+const pct = (p: number): number => Math.round(p * 1000) / 10; // 1 decimal place, 0-100 scale
+
+/** Blend a model probability vector toward the bookmaker's de-vigged fair
+ *  probability vector, weighted by venue sample size.
+ *
+ *  Why this exists (owner report-fix request 2026-08-02): the raw grid model
+ *  is computed purely from venue-split expected goals and can disagree wildly
+ *  with the market (e.g. "Away +11.3pp vs market" on a fixture the bookmaker
+ *  prices as a clear home favourite). The bookmaker's de-vigged line is a
+ *  market-calibrated prior — the most reliable single estimate available. The
+ *  model is a refinement on top of it, not a replacement. With a thin venue
+ *  sample the model is pulled hard toward the market; with a large sample it
+ *  is allowed to move the estimate. The blended vector is renormalised so it
+ *  still sums to 1.
+ *
+ *  `modelWeight` is 0..1 — the fraction of the final estimate taken from the
+ *  model (the rest comes from the market prior). When `fair` is undefined
+ *  (no usable odds), the model is returned unchanged — there is no market
+ *  prior to blend toward, so the model stands alone. */
+function blendModelToMarket(
+  model: number[],
+  fair: number[] | undefined,
+  modelWeight: number
+): number[] {
+  if (!fair || fair.length !== model.length) return model;
+  const blended = model.map((m, i) => m * modelWeight + (fair[i] ?? 0) * (1 - modelWeight));
+  const sum = blended.reduce((s, v) => s + v, 0);
+  if (!Number.isFinite(sum) || sum <= 0) return model;
+  return blended.map((v) => v / sum);
+}
+
+/** Model weight from venue sample sizes — the smaller of the two sides'
+ *  venue-n, scaled to FULL_TRUST_N. Absent sample info ⇒ a moderate default
+ *  (NO_SAMPLE_MODEL_WEIGHT), so the model still contributes before Phase-0
+ *  wiring but never dominates an unknown-data fixture. */
+function modelWeightFromSample(nHome?: number, nAway?: number): number {
+  if (nHome == null && nAway == null) return NO_SAMPLE_MODEL_WEIGHT;
+  const n = Math.min(
+    Number.isFinite(nHome) ? (nHome as number) : Infinity,
+    Number.isFinite(nAway) ? (nAway as number) : Infinity
+  );
+  if (n <= 0) return NO_SAMPLE_MODEL_WEIGHT;
+  return Math.min(1, n / FULL_TRUST_N);
+}
+
+function modelVsMarketTwoWay(
+  labelA: string,
+  labelB: string,
+  modelA: number,
+  modelB: number,
+  oddsA: number | undefined,
+  oddsB: number | undefined,
+  modelWeight: number
+): ModelVsMarket[] {
+  const fair = devigTwoWay(oddsA, oddsB);
+  const blended = blendModelToMarket([modelA, modelB], fair, modelWeight);
+  return [
+    {
+      label: labelA,
+      modelPct: pct(blended[0] ?? 0),
+      marketPct: fair ? pct(fair[0]) : null,
+      deltaPct: fair ? pct((blended[0] ?? 0) - fair[0]) : null,
+    },
+    {
+      label: labelB,
+      modelPct: pct(blended[1] ?? 0),
+      marketPct: fair ? pct(fair[1]) : null,
+      deltaPct: fair ? pct((blended[1] ?? 0) - fair[1]) : null,
+    },
+  ];
+}
+
+/** Matchup-adjusted expected goals — the SAME convention detectGoalMachine
+ *  (patterns.ts) already uses, kept identical so this panel's headline
+ *  numbers agree with the Green Flags block it's rendered alongside. */
+function panelExpectedGoals(input: PatternInput): { expHome: number; expAway: number } {
+  return {
+    expHome: (input.homeScoredHome + input.awayConcededAway) / 2,
+    expAway: (input.awayScoredAway + input.homeConcededHome) / 2,
+  };
+}
+
+function goalsOULines(mat: number[][], lines: readonly number[]): GoalsLine[] {
+  return lines.map((line) => {
+    const overPct = sumWhere(mat, (h, a) => h + a > line);
+    return { line, overPct: pct(overPct), underPct: pct(1 - overPct) };
+  });
+}
+
+/** Marginal single-side Over/Under from a plain Poisson PMF (not the joint
+ *  grid) — matches the doc's per-team framing, where each team's total is
+ *  assessed independently of the opponent's score. Truncates the tail at 12
+ *  goals (P(X>12) is negligible for realistic λ) folded into the last bucket
+ *  so probabilities are exact, not approximate. */
+function teamGoalsOULines(lambda: number, lines: readonly number[]): GoalsLine[] {
+  const MAX_K = 12;
+  const pmf: number[] = [];
+  let cum = 0;
+  for (let k = 0; k <= MAX_K; k++) {
+    const p = poissonPMF(k, lambda);
+    pmf.push(p);
+    cum += p;
+  }
+  // Fold remaining tail mass into the last bucket so cdf(MAX_K) == 1.
+  const tail = Math.max(0, 1 - cum);
+  const lastIdx = pmf.length - 1;
+  pmf[lastIdx] = (pmf[lastIdx] ?? 0) + tail;
+
+  return lines.map((line) => {
+    const belowOrEq = Math.floor(line);
+    let cdf = 0;
+    for (let k = 0; k <= belowOrEq && k < pmf.length; k++) cdf += pmf[k] ?? 0;
+    const overPct = 1 - cdf;
+    return { line, overPct: pct(overPct), underPct: pct(1 - overPct) };
+  });
+}
+
+/** "Team to score first" — competing independent Poisson processes. Treats
+ *  each side's goal-scoring as a Poisson arrival process with rate λ over
+ *  the match; the probability neither side scores is e^-(λh+λa), and
+ *  conditional on SOME goal being scored, the first-scorer probability
+ *  splits in proportion to each side's rate (a standard competing-Poisson-
+ *  race result, memoryless-arrivals property — not derived from the score
+ *  grid, which only gives FINAL score distribution, not scoring ORDER). Not
+ *  implemented anywhere else in the engine; new derivation for this panel. */
+function teamToScoreFirst(
+  expHome: number,
+  expAway: number
+): { home: number; noGoal: number; away: number } {
+  const totalRate = expHome + expAway;
+  const noGoal = Math.exp(-totalRate);
+  const someGoal = 1 - noGoal;
+  const home = totalRate > 0 ? someGoal * (expHome / totalRate) : 0;
+  const away = totalRate > 0 ? someGoal * (expAway / totalRate) : 0;
+  return { home: pct(home), noGoal: pct(noGoal), away: pct(away) };
+}
+
+/** Asian Handicap win/push probabilities at the common line set, derived from
+ *  the joint score grid's goal-margin distribution.
+ *
+ *  Convention: `line` is the HOME side's handicap — the home team's score is
+ *  adjusted by `-line` (negative line = home gives goals as favourite, positive
+ *  line = home receives goals as underdog). The home selection wins the AH bet
+ *  when its adjusted score exceeds the away score, i.e. when `home − away > −line`;
+ *  it pushes when `home − away == −line` (whole lines only — half lines ±0.5,
+ *  ±1.5, ±2.5 never push). The away selection's win probability is the
+ *  complement `1 − homeWin − push`, since AH is a two-outcome market whose only
+ *  third state is the push — this mirrors how the book's AH odds are priced
+ *  (win odds exclude the refunded push stake).
+ *
+ *  The margin distribution is fully captured for |margin| ≤ MAX_MARGIN (the
+ *  grid is 0..10 per side and the standard AH lines go to ±2, so the omitted
+ *  tail beyond ±9 is negligible for every line we emit). */
+function asianHandicapLines(
+  mat: number[][],
+  lines: readonly number[]
+): { line: number; home: number; away: number }[] {
+  const MAX_MARGIN = 9;
+  const marginP: number[] = new Array(MAX_MARGIN * 2 + 1).fill(0);
+  for (let i = 0; i < mat.length; i++) {
+    const row = mat[i];
+    if (!row) continue;
+    for (let j = 0; j < row.length; j++) {
+      const m = i - j;
+      if (Math.abs(m) <= MAX_MARGIN) marginP[m + MAX_MARGIN]! += row[j] ?? 0;
+    }
+  }
+  const marginAt = (m: number): number => marginP[m + MAX_MARGIN] ?? 0;
+
+  return lines.map((line) => {
+    const t = -line; // home wins AH when margin > t
+    const idxThreshold = Math.floor(t);
+    const isWhole = Math.abs(t - idxThreshold) < 1e-9;
+    let home = 0;
+    let push = 0;
+    if (isWhole) {
+      for (let m = idxThreshold + 1; m <= MAX_MARGIN; m++) home += marginAt(m);
+      push = marginAt(idxThreshold);
+    } else {
+      for (let m = Math.ceil(t); m <= MAX_MARGIN; m++) home += marginAt(m);
+    }
+    const away = 1 - home - push;
+    return { line, home: pct(home), away: pct(Math.max(0, away)) };
+  });
+}
+
+/** Ranked top-N scorelines within one outcome (home win / draw / away win),
+ *  probabilities are the RAW grid cell values (P(exact score)), summing to
+ *  that outcome's own resultProbs share — matches the reference screenshot
+ *  where each outcome column's rows sum to that outcome's overall percentage,
+ *  not to 100% independently. */
+function topScorelinesFor(
+  mat: number[][],
+  pred: (home: number, away: number) => boolean
+): ScorelineRow[] {
+  const rows: ScorelineRow[] = [];
+  for (let i = 0; i < mat.length; i++) {
+    const row = mat[i];
+    if (!row) continue;
+    for (let j = 0; j < row.length; j++) {
+      if (!pred(i, j)) continue;
+      const p = row[j] ?? 0;
+      if (p > 0) rows.push({ score: `${i}-${j}`, pct: pct(p) });
+    }
+  }
+  rows.sort((a, b) => b.pct - a.pct);
+  return rows.slice(0, TOP_SCORELINES_PER_OUTCOME);
+}
+
+/** Build the full Data Analysis panel for one fixture. `league` resolves the
+ *  Dixon-Coles rho (falls back to the global default for an unrecognised
+ *  league — resolveRho never throws). Returns null only when neither core
+ *  goal rate is usable (mirrors buildReportPatternInput's own null contract
+ *  — PatternInput's four venue-split fields are actually required/non-
+ *  optional on the type, so this only guards against non-finite values a
+ *  caller might still pass through a loosely-typed boundary). */
+export function buildFixtureAnalysisPanel(
+  input: PatternInput,
+  league?: string
+): FixtureAnalysisPanel | null {
+  const { homeScoredHome, homeConcededHome, awayScoredAway, awayConcededAway } = input;
+  if (
+    !Number.isFinite(homeScoredHome) ||
+    !Number.isFinite(homeConcededHome) ||
+    !Number.isFinite(awayScoredAway) ||
+    !Number.isFinite(awayConcededAway)
+  ) {
+    return null;
+  }
+
+  const { expHome, expAway } = panelExpectedGoals(input);
+  const rho = resolveRho(league ?? input.league ?? "");
+  const grid = buildV3Grid(expHome, expAway, rho);
+  const halfGrid = buildV3HalfGrid(
+    expHome * V3_FIRST_HALF_SHARE_DEFAULT,
+    expAway * V3_FIRST_HALF_SHARE_DEFAULT
+  );
+
+  const rp = gridResultProbs(grid);
+  // Model weight from venue sample size — the model is a refinement on the
+  // bookmaker's de-vigged prior, not a replacement (see blendModelToMarket).
+  const modelWeight = modelWeightFromSample(input.nHome, input.nAway);
+  // Blended 1X2 probabilities (0-1), shared by the panel rows and the derived
+  // low-variance families below so they all agree by construction.
+  const fair = devigThreeWay(input.homeOdds, input.drawOdds, input.awayOdds);
+  const rawModel = [rp.pHome, rp.pDraw, rp.pAway];
+  const blended1x2 = blendModelToMarket(rawModel, fair, modelWeight);
+  const homeP = blended1x2[0] ?? 0;
+  const drawP = blended1x2[1] ?? 0;
+  const awayP = blended1x2[2] ?? 0;
+  const result1x2: ModelVsMarket[] = (
+    [
+      ["Home", homeP],
+      ["Draw", drawP],
+      ["Away", awayP],
+    ] as [string, number][]
+  ).map(([label, modelP], idx) => ({
+    label,
+    modelPct: pct(modelP),
+    marketPct: fair ? pct(fair[idx] ?? 0) : null,
+    deltaPct: fair ? pct(modelP - (fair[idx] ?? 0)) : null,
+  }));
+
+  const bttsYesP = sumWhere(grid, (h, a) => h > 0 && a > 0);
+  const btts = modelVsMarketTwoWay(
+    "Yes",
+    "No",
+    bttsYesP,
+    1 - bttsYesP,
+    input.bttsYesOdds,
+    input.bttsNoOdds,
+    modelWeight
+  );
+
+  const goalsOU = goalsOULines(grid, STANDARD_GOALS_LINES);
+
+  // ── Derived low-variance market families (consumer: bet-candidate ranker) ──
+  // All derived from the SAME blended 1X2 vector the Data Analysis panel shows
+  // (`result1x2`), so the report's headline numbers and the picks agree by
+  // construction. Values are percentages via pct() (0-100 scale).
+
+  // Double Chance: union of two 1X2 outcomes — the classic de-risked market.
+  const doubleChance = {
+    homeDraw: pct(homeP + drawP),
+    drawAway: pct(drawP + awayP),
+    homeAway: pct(homeP + awayP),
+  };
+
+  // Draw No Bet: the conditional draw-free split. Renormalising P(Home)+P(Away)
+  // to 1 removes the draw outcome entirely — the exact probability the DNB book
+  // line prices.
+  const dnbDenominator = homeP + awayP;
+  const dnb = {
+    home: dnbDenominator > 0 ? pct(homeP / dnbDenominator) : 0,
+    away: dnbDenominator > 0 ? pct(awayP / dnbDenominator) : 0,
+  };
+
+  const asianHandicap = asianHandicapLines(grid, STANDARD_AH_LINES);
+
+  // Both-Halves Under 1.5: each half's total goals are modelled as an
+  // independent Poisson with rate λ × half-share (half goals are split by
+  // V3_FIRST_HALF_SHARE_DEFAULT, mirroring the firstHalfWinner panel's halfGrid).
+  // P(half under 1.5) = P(X≤1) = e^-λ(1+λ). The "No" side — the low-variance
+  // pick the ranker uses — wins when it is NOT the case that both halves finish
+  // under 1.5, i.e. `1 − P(1H under) × P(2H under)`.
+  const under15P = (lambda: number): number => Math.exp(-lambda) * (1 + lambda);
+  const matchLambda = expHome + expAway;
+  const firstHalfUnder = under15P(matchLambda * V3_FIRST_HALF_SHARE_DEFAULT);
+  const secondHalfUnder = under15P(matchLambda * (1 - V3_FIRST_HALF_SHARE_DEFAULT));
+  const bothUnder15 = firstHalfUnder * secondHalfUnder;
+  const bothHalves = {
+    under15Yes: pct(bothUnder15),
+    under15No: pct(1 - bothUnder15),
+  };
+
+  const hfProbs = gridResultProbs(halfGrid);
+  const firstHalfWinner = {
+    home: pct(hfProbs.pHome),
+    draw: pct(hfProbs.pDraw),
+    away: pct(hfProbs.pAway),
+  };
+
+  const tsf = teamToScoreFirst(expHome, expAway);
+
+  const cornersR = clampCornersDispersion(CORNERS_R_DEFAULT);
+  const cornersForH = input.cornersForH;
+  const cornersAgainstA = input.cornersAgainstA;
+  const cornersForA = input.cornersForA;
+  const cornersAgainstH = input.cornersAgainstH;
+  let cornersOU: GoalsLine[] = [];
+  if (
+    Number.isFinite(cornersForH) &&
+    Number.isFinite(cornersAgainstA) &&
+    Number.isFinite(cornersForA) &&
+    Number.isFinite(cornersAgainstH)
+  ) {
+    const expCornersH = ((cornersForH as number) + (cornersAgainstA as number)) / 2;
+    const expCornersA = ((cornersForA as number) + (cornersAgainstH as number)) / 2;
+    const meanCorners = expCornersH + expCornersA;
+    cornersOU = STANDARD_CORNERS_LINES.map((line) => ({
+      line,
+      overPct: pct(nbTailOver(line, meanCorners, cornersR)),
+      underPct: pct(nbTailUnder(line, meanCorners, cornersR)),
+    }));
+  }
+
+  const teamGoalsOU = {
+    home: teamGoalsOULines(expHome, STANDARD_GOALS_LINES),
+    away: teamGoalsOULines(expAway, STANDARD_GOALS_LINES),
+  };
+
+  const scoreAnalysis = {
+    outcomePct: { home: pct(rp.pHome), draw: pct(rp.pDraw), away: pct(rp.pAway) },
+    home: topScorelinesFor(grid, (h, a) => h > a),
+    draw: topScorelinesFor(grid, (h, a) => h === a),
+    away: topScorelinesFor(grid, (h, a) => h < a),
+  };
+
+  return {
+    result1x2,
+    btts,
+    goalsOU,
+    doubleChance,
+    dnb,
+    asianHandicap,
+    bothHalves,
+    firstHalfWinner,
+    teamToScoreFirst: tsf,
+    cornersOU,
+    teamGoalsOU,
+    scoreAnalysis,
+  };
+}
+
+/** all-markets-analysis-prompt-v3 Phase 5 — the tiered EV gate.
+ *
+ *  Extends the goalsV3 §4 gate (goalsV3/edgeGate.ts penalty table, absolute
+ *  edge cap, noise band) with the all-markets machinery:
+ *
+ *    Raw Edge      = P_model − q_implied   (conditional p′ where pushes exist —
+ *                                           applied by the engines upstream)
+ *    Adjusted Edge = Raw − Σ penalties
+ *    Adjusted EV%  = Adjusted Edge ÷ q
+ *
+ *  Tiered qualification (§5.2 — a uniform bar would structurally exclude the
+ *  mandated low-variance shorts; pure EV% ranking floods the list with
+ *  longshots): S ≥ 3pts AND EV% ≥ 4 · M ≥ 5pts · L ≥ 6pts AND EV% ≥ 15 ·
+ *  X ≥ 6pts (after the −5 class penalty) AND EV% ≥ 20 AND odds ≤ 15.
+ *  Noise band |P − q| ≤ 2pts discards everywhere.
+ *
+ *  Caps (§5.4, "model too hot"): Raw > 12pts ⇒ capped (all classes);
+ *  odds > 3.00 AND Raw/q > 40% ⇒ capped (exotics 30%). Capped selections are
+ *  logged, never bet.
+ *
+ *  Penalties (§5.3): legacy goalsV3 flags + exotics −5 · market-specific stat
+ *  missing −1 · shape disagreement −2 (result-class only, applied upstream).
+ *
+ *  Pure math, no I/O. */
+
+
+/** §5.3 additions on top of the goalsV3 table. Probability points (0.01 = 1pt). */
+export interface V3AllMarketsPenaltyFlags extends V3PenaltyFlags {
+  /** Class X structural penalty (−5). */
+  exoticClass?: boolean;
+  /** Market-specific stat missing (half markets on league-default ρ, shape
+   *  markets without BTTS%/CS%/FTS% hit-rates) (−1). */
+  marketStatMissing?: boolean;
+  /** §3.2 stats-vs-odds split disagreement, result-class candidates only (−2). */
+  shapeDisagreement?: boolean;
+}
+
+export const V3_ALLMARKETS_PENALTY_PTS = {
+  exoticClass: 0.05,
+  marketStatMissing: 0.01,
+  shapeDisagreement: 0.02,
+} as const;
+
+export function allMarketsPenaltyPts(flags: V3AllMarketsPenaltyFlags): number {
+  let pts = v3PenaltyPts(flags);
+  if (flags.exoticClass) pts += V3_ALLMARKETS_PENALTY_PTS.exoticClass;
+  if (flags.marketStatMissing) pts += V3_ALLMARKETS_PENALTY_PTS.marketStatMissing;
+  if (flags.shapeDisagreement) pts += V3_ALLMARKETS_PENALTY_PTS.shapeDisagreement;
+  return pts;
+}
+
+/** §5.2 class thresholds (adjusted edge in probability points, EV% as ratio). */
+export const CLASS_GATE: Record<
+  V3MarketClass,
+  { minAdjEdge: number; minAdjEvPct: number | null; maxOdds: number | null }
+> = {
+  S: { minAdjEdge: 0.03, minAdjEvPct: 0.04, maxOdds: null },
+  M: { minAdjEdge: 0.05, minAdjEvPct: null, maxOdds: null },
+  L: { minAdjEdge: 0.06, minAdjEvPct: 0.15, maxOdds: null },
+  X: { minAdjEdge: 0.06, minAdjEvPct: 0.2, maxOdds: 15 },
+};
+
+/** v4 heightened gates (§5.2 delta): stricter bars under HFA/hit-rate uncertainty.
+ *  X excluded entirely; S/M/L gates raised; S/M drop EV% requirements. */
+export const CLASS_GATE_HEIGHTENED: Record<
+  V3MarketClass,
+  { minAdjEdge: number; minAdjEvPct: number | null; maxOdds: number | null } | null
+> = {
+  S: { minAdjEdge: 0.05, minAdjEvPct: 0.07, maxOdds: null },
+  M: { minAdjEdge: 0.08, minAdjEvPct: null, maxOdds: null },
+  L: { minAdjEdge: 0.09, minAdjEvPct: 0.2, maxOdds: null },
+  X: null, // X excluded in v4 heightened mode
+};
+
+/** §5.4 relative cap: odds > 3.00 and Raw/q above this ⇒ capped. */
+export const RELATIVE_CAP_ODDS_FLOOR = 3.0;
+export const RELATIVE_CAP_RATIO = 0.4;
+export const RELATIVE_CAP_RATIO_X = 0.3;
+
+/** True-EV floor at the offered price: modelP * odds - 1. The class thresholds
+ *  above gate on probability-points/EV% vs. the de-vigged fair price, which is
+ *  a different quantity from EV at the price actually offered — at a
+ *  wide-margin book, a selection can clear every class bar in points/EV% terms
+ *  while still being -EV at the real odds (e.g. odds 1.40 @ 8% margin, p=0.706
+ *  clears the S-class gate at 3.17pts/4.7% while true EV = 0.706*1.40-1 =
+ *  -1.16%). Requiring true EV > 0 in addition to the class gate closes that
+ *  gap without touching the class tiers themselves (still used for confidence
+ *  banding). Mirrors the legacy pipeline's already-correct `adjEV` gate
+ *  (math/index.ts, p*odds-1-MOS) that this all-markets path never reused. */
+export const V3_EV_FLOOR_DEFAULT = 0;
+
+/** [refactor P0-2] Market-anchored blend (v5 §5.8, live-incident 2026-07-09 —
+ *  unblended Poisson models overrating weak sides at long odds, e.g. fake
+ *  +65-70% "edges" on 6.20/13.50 longshots). The de-vigged market price q.q is
+ *  the prior; the model (modelP) nudges it by wModel. wModel scales with data
+ *  quality — up to +0.15 for full completeness, +0.10 for confirmed
+ *  (non-estimated) xG — off a 0.15 floor (closest to market = strictest, the
+ *  correct posture when completeness/xG provenance is unknown/absent) and a
+ *  hard 0.40 ceiling (the model may never out-weigh the market more than
+ *  40/60). See computeMarketBlend below. */
+export const V3_BLEND_W_FLOOR = 0.15;
+export const V3_BLEND_W_COMPLETENESS_COEF = 0.15;
+export const V3_BLEND_W_XG_COEF = 0.1;
+export const V3_BLEND_W_CAP = 0.4;
+/** §5.8 mandatory longshot gate: odds ≥ this floor additionally require
+ *  blendEdge ≥ V3_BLEND_MIN_EDGE when blendMode === "on" (additive to the
+ *  existing Class L/X bars — never a substitute for them). */
+export const V3_BLEND_GATE_ODDS_FLOOR = 4.0;
+export const V3_BLEND_MIN_EDGE = 0.05;
+
+/** [Wave 4-accuracy] v3BlendPricing (OracleConfig.v3BlendPricing) rescaled
+ *  class bars — active ONLY when gateAllMarkets' opts.blendPricing is true.
+ *  Legacy CLASS_GATE/CLASS_GATE_HEIGHTENED above are UNTOUCHED (flag-off path
+ *  stays byte-identical). Blended probabilities are anchored close to the
+ *  de-vigged market price (wModel tops out at 0.40 — see computeMarketBlend),
+ *  so the residual edge after blending is naturally much smaller than a raw
+ *  modelP-vs-q edge; the point bars below are the exact per-class values the
+ *  Wave-4 spec calls for (~1/3 of the raw CLASS_GATE point values), with
+ *  independently-set (mostly lower) EV floors measured on blendEV rather than
+ *  adjEvPct. Units: minAdjEdgeBlend in probability (0.01 = 1pt), same
+ *  convention as CLASS_GATE.minAdjEdge. */
+export const CLASS_GATE_BLEND: Record<
+  V3MarketClass,
+  { minAdjEdgeBlend: number; minBlendEvPct: number | null; maxOdds: number | null }
+> = {
+  S: { minAdjEdgeBlend: 0.01, minBlendEvPct: 0.04, maxOdds: null },
+  M: { minAdjEdgeBlend: 0.015, minBlendEvPct: null, maxOdds: null },
+  L: { minAdjEdgeBlend: 0.02, minBlendEvPct: 0.08, maxOdds: null },
+  X: { minAdjEdgeBlend: 0.02, minBlendEvPct: 0.12, maxOdds: 15 },
+};
+
+/** [Wave 4-accuracy] Heightened blend bars — X excluded entirely (mirrors
+ *  CLASS_GATE_HEIGHTENED's own X-exclusion). JUDGMENT CALL, flagged for
+ *  review: the spec line this implements ("point bars ×0.30, EV floors on
+ *  blendEV") is terse to the point of genuine ambiguity about direction. A
+ *  literal ×0.30 multiplier would make heightened bars LAXER than the base
+ *  table, which would contradict every other heightened gate in this file
+ *  (all of them raise the bar, never lower it) and the entire point of
+ *  "heightened" (stricter-data-uncertainty posture). This implementation
+ *  reads "×0.30" as "a further 30% increase over the base blend bars" (i.e.
+ *  ×1.30 of CLASS_GATE_BLEND) — stricter, consistent with CLASS_GATE_HEIGHTENED's
+ *  own direction. Re-derive from the spec author if a different reading was
+ *  intended; the numbers below are exact ×1.30 multiples of CLASS_GATE_BLEND. */
+export const CLASS_GATE_BLEND_HEIGHTENED: Record<
+  V3MarketClass,
+  { minAdjEdgeBlend: number; minBlendEvPct: number | null; maxOdds: number | null } | null
+> = {
+  S: { minAdjEdgeBlend: 0.013, minBlendEvPct: 0.052, maxOdds: null },
+  M: { minAdjEdgeBlend: 0.0195, minBlendEvPct: null, maxOdds: null },
+  L: { minAdjEdgeBlend: 0.026, minBlendEvPct: 0.104, maxOdds: null },
+  X: null, // X excluded in v4/blend heightened mode
+};
+
+/** [X-carveout, owner decision 2026-07-11] High-conviction Class X exception
+ *  to the blend gate — the ONLY deliberate gate RELAXATION in this file
+ *  (every other flag raises bars). Rationale: under v3BlendPricing, Class X
+ *  is unreachable by construction — rawEdgeBlend = wModel·rawEdge tops out at
+ *  0.40 × 0.12 (V3_BLEND_W_CAP × V3_EDGE_CAP_DEFAULT) = 0.048, and the −5pt
+ *  exotic penalty (calibrated in RAW-edge space, where the class bars are ~3×
+ *  the blend bars) drags adjustedEdgeBlend to ≤ −0.002, below X's 0.02 floor
+ *  (see blendGate.test.ts's "DOCUMENTED CONTRADICTION" test). The unit
+ *  mismatch — blend-space edge, raw-space penalty — is the exact mechanism,
+ *  so the carve-out re-evaluates ONLY the edge floor with the penalty
+ *  rescaled by the same ~1/3 ratio the blend bars themselves use
+ *  (CLASS_GATE_BLEND vs CLASS_GATE: S .01/.03, M .015/.05, L .02/.06).
+ *  Every other X bar still applies at full strength: odds ≤ 15, blendEV ≥
+ *  12%, the EV floor, the odds≥4 mandatory blend bar, raw caps/noise (which
+ *  run first and are untouched), and the heightened X-exclusion. On top,
+ *  data-quality conviction is required: confirmed real xG AND completeness ≥
+ *  X_CARVEOUT_MIN_COMPLETENESS (⇒ wModel ≥ 0.37 of its 0.40 cap). The
+ *  reachable window is deliberately narrow — shortish-odds exotics with a
+ *  near-cap raw edge and near-full data quality; at long odds the 30%
+ *  relative raw cap keeps X unreachable regardless of this flag. */
+export const X_CARVEOUT_PENALTY_RESCALE = 1 / 3;
+export const X_CARVEOUT_MIN_COMPLETENESS = 0.8;
+
+/** [patterns-engine Wave 2, owner decision 2026-07-16] Pattern-backed
+ *  class-edge relaxation — the SECOND deliberate gate RELAXATION in this file
+ *  (after the X-carveout). When a fixture's deterministic green-flag detector
+ *  (marketsV3/patterns.ts) fires a strong pattern whose recommended
+ *  family+side matches this outcome, the CLASS_GATE_BLEND class_edge bar
+ *  (minAdjEdgeBlend) is lowered by up to PATTERN_EDGE_RELAX_MAX, scaled by the
+ *  detector's 0-1 strength. This is the owner-locked "pattern-primary + value
+ *  floor" fix for the 0/4394 class_edge dryness (2026-07-15 evidence).
+ *
+ *  HARD INVARIANTS — the relaxation touches ONLY minAdjEdgeBlend. Every other
+ *  bar stays at full strength: the absolute/relative caps + the noise gate
+ *  (raw-edge, evaluated FIRST above the blend branch — a pattern can never
+ *  rescue a capped/noise candidate), minBlendEvPct, maxOdds, and
+ *  blendEV >= evFloor. On TOP of those, the pattern path adds an explicit
+ *  VALUE FLOOR the standard blend gate does not itself require: the raw true EV
+ *  `ev = modelP·odds − 1` must be strictly positive. Patterns relax the class
+ *  bar; they NEVER admit a −EV pick. */
+export const PATTERN_EDGE_RELAX_MAX = 0.5;
+/** Minimum detector strength (0-1) that may relax the bar — mirrors
+ *  patterns.ts's confMedium (below it the detector reports no usable
+ *  confidence, so there is nothing to relax on). */
+export const PATTERN_MIN_STRENGTH = 0.3;
+/** Additive rankingScore bonus for an admitted pattern-backed pick, scaled by
+ *  strength (applied at the analyzeFixtureMarkets call site, not here — it sets
+ *  rankingScore). Sized to lift a pattern pick above an equivalent non-pattern
+ *  pick without swamping genuinely large-edge picks (comparable to one class
+ *  bar). */
+export const PATTERN_RANK_BONUS = 0.02;
+
+const clampPattern01 = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x);
+
+/** Confidence for an admitted pattern-backed pick: a monotonic boost off the
+ *  detector strength that never lowers the standard blend band and never falls
+ *  below "medium" (a relaxed-only pass sits right at the relaxed floor, so its
+ *  standard band would be null — floor it to medium, honest but not banded up). */
+function patternConfidence(strength: number, standard: V3Confidence | null): V3Confidence {
+  const fromStrength: V3Confidence =
+    strength >= 0.7 ? "very_high" : strength >= 0.5 ? "high" : "medium";
+  const rank = (c: V3Confidence | null): number =>
+    c === "very_high" ? 3 : c === "high" ? 2 : c === "medium" ? 1 : 0;
+  return rank(fromStrength) >= rank(standard) ? fromStrength : (standard as V3Confidence);
+}
+
+export type V3Confidence = "very_high" | "high" | "medium";
+export type V3AllGateOutcome = "done" | "capped" | "noise" | "below_gate";
+
+/** Attributed reason a candidate failed/was excluded — additive to `outcome`
+ *  (which stays exactly as-is for backward compat). Only ever set when the
+ *  candidate does NOT reach "done"; undefined on a passing assessment. */
+export type V3AllGateReason =
+  | "class_edge"
+  | "class_evpct"
+  | "max_odds"
+  | "ev_floor"
+  | "heightened_x_excluded"
+  | "model_hot_longshot"
+  | "noise"
+  | "capped_absolute"
+  | "capped_relative"
+  /** [Phase 4, λ fallback ladder] λ was derived from the F4 market-implied
+   *  rung (marketsV3/lambdaFallback.ts) — pricing EV off a λ built from the
+   *  fixture's own odds is circular, not a real edge. analyzeFixtureMarketsV3
+   *  forces every outcome to this reason regardless of the gate's own
+   *  verdict, so it can never reach evMarkets/best/v3BestFallback (the
+   *  class_edge-only fill-to-39 pool) but still surfaces in v3Watchlist
+   *  (outcome !== "done") for report transparency. */
+  | "lambda_market_implied";
+
+export interface V3AllMarketsAssessment {
+  q: number;
+  devigged: boolean;
+  rawEdge: number;
+  penaltyPts: number;
+  adjustedEdge: number;
+  /** Adjusted EV% = adjustedEdge / q (ROI proxy per unit staked). */
+  adjEvPct: number;
+  /** True EV at the offered price: modelP * odds - 1. See V3_EV_FLOOR_DEFAULT. */
+  ev: number;
+  cls: V3MarketClass;
+  outcome: V3AllGateOutcome;
+  confidence: V3Confidence | null;
+  /** Which §5.4 cap fired, when outcome === "capped". */
+  capReason?: "absolute" | "relative";
+  /** Attributed failure reason — see V3AllGateReason. Additive; `outcome`
+   *  remains the source of truth for pass/fail branching everywhere else. */
+  gateReason?: V3AllGateReason;
+  /** [refactor P0-2] market-anchored blend weight on modelP, 0.15-0.40 —
+   *  present whenever blendMode !== "off" (both "shadow" and "on"), computed
+   *  BEFORE any gate branching so it's persisted for the calibration ledger
+   *  even on capped/noise/below_gate assessments. */
+  wModel?: number;
+  /** (1 - wModel)*q.q + wModel*modelP — the blended fair probability. */
+  pBlend?: number;
+  /** pBlend * odds - 1 — true EV at the offered price under the blended prior. */
+  blendEdge?: number;
+  /** blendEdge >= V3_BLEND_MIN_EDGE, independent of whether it was actually
+   *  enforced (enforcement is odds>=4.00 AND blendMode==="on" only). */
+  blendGatePass?: boolean;
+  /** [Wave 4-accuracy] pBlend − q — the "probability-points" edge measured
+   *  against the BLENDED prior instead of raw modelP. `rawEdge` above always
+   *  stays the RAW value regardless of blendPricing — HARD INVARIANT, see
+   *  gateAllMarkets' blendPricing branch. Present whenever blend was computed
+   *  (blendMode !== "off" OR opts.blendPricing === true). */
+  rawEdgeBlend?: number;
+  /** rawEdgeBlend − penaltyPts (same penalty table `adjustedEdge` uses — the
+   *  −5 exotic-class penalty etc. flow through identically). */
+  adjustedEdgeBlend?: number;
+  /** pBlend * odds − 1 — true EV at the offered price under the blended
+   *  prior. Numerically identical to `blendEdge` above (both compute
+   *  pBlend*odds-1); kept as a separate, distinctly-named field because
+   *  v3BlendPricing's rescaled class gates/EV floor/confidence key off THIS
+   *  name while `blendEdge`/`blendGatePass` keep their pre-existing
+   *  odds>=4.00 mandatory-gate semantics completely untouched. */
+  blendEV?: number;
+  /** [X-carveout] Set ONLY when the high-conviction Class X carve-out (see
+   *  X_CARVEOUT_PENALTY_RESCALE's header) evaluated this candidate as
+   *  qualifying: "passed" = flag "on", candidate admitted (outcome "done",
+   *  confidence pinned to "medium"); "shadow_pass" = flag "shadow", candidate
+   *  would have been admitted but outcome stays "below_gate" (ledger evidence
+   *  only). Undefined everywhere else — including every non-X class, flag
+   *  "off", and X candidates that fail any carve-out condition. */
+  xCarveout?: "passed" | "shadow_pass";
+  /** [X-carveout] The rescaled-penalty edge the carve-out evaluated:
+   *  rawEdgeBlend − penaltyPts·X_CARVEOUT_PENALTY_RESCALE (≥ the X blend
+   *  floor 0.02 whenever set). Present exactly when xCarveout is set. For
+   *  "passed" picks this — not the structurally-negative adjustedEdgeBlend —
+   *  is what downstream staking/ranking uses (analyzeFixtureMarkets swaps it
+   *  in as the primary adjustedEdge); for "shadow_pass" it's the
+   *  counterfactual for ledger analysis. */
+  adjustedEdgeCarveout?: number;
+  /** [patterns-engine Wave 2] True when this outcome's family+side matches the
+   *  fixture detector's top green-flag pattern (set by the analyzeFixtureMarkets
+   *  caller). Echoed onto every assessment once patternMode !== "off" for
+   *  reporting/ledger, independent of whether the relaxation fired. */
+  patternBacked?: boolean;
+  /** [patterns-engine Wave 2] The detector's 0-1 fixture pattern strength —
+   *  present whenever patternBacked is set. */
+  patternStrength?: number;
+  /** [patterns-engine Wave 2] Set ONLY when the pattern class-edge relaxation
+   *  was the deciding factor (candidate failed the standard CLASS_GATE_BLEND
+   *  class_edge bar but clears the strength-scaled relaxed bar with every other
+   *  bar + the ev>0 value floor intact). "passed" = flag "on", admitted
+   *  (outcome "done"); "shadow_pass" = flag "shadow", would-admit but outcome
+   *  stays "below_gate" (pool/ledger evidence only). Undefined otherwise. */
+  patternRelaxed?: "passed" | "shadow_pass";
+  /** [patterns-engine Wave 2] The strength-scaled relaxed class_edge bar the
+   *  relaxation evaluated (≤ blendGate.minAdjEdgeBlend) — present exactly when
+   *  patternRelaxed is set. */
+  patternRelaxedBar?: number;
+}
+
+/** [refactor P0-2] Pure blend math, factored out so it's independently
+ *  testable against the v5 §5.8 worked examples. `completeness01` and
+ *  `hasRealXg` default to the strictest posture (0 / false) when omitted —
+ *  a missing data-quality signal must never earn the model extra trust. */
+export function computeMarketBlend(
+  modelP: number,
+  q: number,
+  odds: number,
+  completeness01 = 0,
+  hasRealXg = false
+): { wModel: number; pBlend: number; blendEdge: number; blendGatePass: boolean } {
+  const wModel = Math.min(
+    V3_BLEND_W_CAP,
+    V3_BLEND_W_FLOOR +
+      V3_BLEND_W_COMPLETENESS_COEF * completeness01 +
+      V3_BLEND_W_XG_COEF * (hasRealXg ? 1 : 0)
+  );
+  const pBlend = (1 - wModel) * q + wModel * modelP;
+  const blendEdge = pBlend * odds - 1;
+  return { wModel, pBlend, blendEdge, blendGatePass: blendEdge >= V3_BLEND_MIN_EDGE };
+}
+
+/** §5.5 confidence. M/L/X read the adjusted edge (X's Medium floor is 6pts —
+ *  its gate floor); S reads Adjusted EV%. */
+export function v3Confidence(
+  cls: V3MarketClass,
+  adjustedEdge: number,
+  adjEvPct: number
+): V3Confidence | null {
+  if (cls === "S") {
+    if (adjEvPct >= 0.1) return "very_high";
+    if (adjEvPct >= 0.07) return "high";
+    if (adjEvPct >= 0.04) return "medium";
+    return null;
+  }
+  if (adjustedEdge >= 0.1) return "very_high";
+  if (adjustedEdge >= 0.07) return "high";
+  if (adjustedEdge >= (cls === "X" ? 0.06 : 0.05)) return "medium";
+  return null;
+}
+
+/** [Wave 4-accuracy] Confidence bands under v3BlendPricing. JUDGMENT CALL: no
+ *  explicit thresholds were specified by the spec line ("confidence...
+ *  switch to blended"), so these are DERIVED from each class's own
+ *  CLASS_GATE_BLEND floor rather than hardcoded — medium = right at the
+ *  class's own gate floor (so passing the gate always yields at least
+ *  "medium", never null), high = 1.4x the floor, very_high = 2.0x. Those
+ *  ratios reproduce v3Confidence's own non-S flat thresholds (0.07/0.05=1.4,
+ *  0.10/0.05=2.0) relative to its 0.05 base. S keys off blendEV (mirrors
+ *  v3Confidence's own adjEvPct-based S branch); S's blendEV floor (0.04)
+ *  equals v3Confidence's raw medium threshold, so the 1.75x/2.5x ratios here
+ *  reproduce v3Confidence's existing 0.07/0.10 S thresholds exactly. */
+export function v3ConfidenceBlend(
+  cls: V3MarketClass,
+  adjustedEdgeBlend: number,
+  blendEV: number,
+  gate: { minAdjEdgeBlend: number; minBlendEvPct: number | null }
+): V3Confidence | null {
+  if (cls === "S") {
+    const floor = gate.minBlendEvPct;
+    if (floor === null || floor <= 0) return null;
+    if (blendEV >= floor * 2.5) return "very_high";
+    if (blendEV >= floor * 1.75) return "high";
+    if (blendEV >= floor) return "medium";
+    return null;
+  }
+  const floor = gate.minAdjEdgeBlend;
+  if (adjustedEdgeBlend >= floor * 2.0) return "very_high";
+  if (adjustedEdgeBlend >= floor * 1.4) return "high";
+  if (adjustedEdgeBlend >= floor) return "medium";
+  return null;
+}
+
+/** Run the full Phase-5 gate for one selection. `modelP` must already be the
+ *  conditional p′ where the market can push. When `heightened` is true, use v4
+ *  heightened gates (stricter bars, X excluded). */
+export function gateAllMarkets(
+  modelP: number,
+  q: { q: number; devigged: boolean },
+  odds: number,
+  cls: V3MarketClass,
+  flags: V3AllMarketsPenaltyFlags,
+  opts: {
+    edgeCap?: number;
+    noiseGate?: number;
+    heightened?: boolean;
+    evFloor?: number;
+    /** [refactor P0-2] "off" (default here — callers opt in explicitly) skips
+     *  the blend computation entirely, byte-identical to pre-P0-2 gating.
+     *  "shadow" computes+returns the blend fields but never gates on them.
+     *  "on" additionally enforces the odds>=4.00 mandatory blend bar below. */
+    blendMode?: "off" | "shadow" | "on";
+    /** 0-1 scale. Absent ⇒ 0 (the strictest wModel posture — see
+     *  computeMarketBlend's header comment). */
+    completeness?: number;
+    hasRealXg?: boolean;
+    /** [Wave 4-accuracy] v3BlendPricing (OracleConfig.v3BlendPricing) — when
+     *  true, class gates/EV floor/confidence price off pBlend via the
+     *  rescaled CLASS_GATE_BLEND(_HEIGHTENED) bars instead of raw modelP.
+     *  Independent of blendMode: true here FORCES the blend computation even
+     *  if blendMode is "off" (the two flags are separate contracts — see
+     *  OracleConfig.v3BlendPricing vs v3Blend). Caps and the noise gate below
+     *  ALWAYS evaluate raw rawEdge/q regardless of this flag — HARD
+     *  INVARIANT: blending must never rescue a raw-capped/raw-noise
+     *  candidate. Default false ⇒ byte-identical to pre-Wave-4 gating. */
+    blendPricing?: boolean;
+    /** [X-carveout] OracleConfig.v3XCarveout — high-conviction Class X
+     *  exception to the blendPricing gate (see X_CARVEOUT_PENALTY_RESCALE's
+     *  header for the full derivation and conditions). Only consulted inside
+     *  the blendPricing branch for cls === "X" candidates that failed the
+     *  standard CLASS_GATE_BLEND.X bar. "off" (default) ⇒ byte-identical to
+     *  pre-carveout gating. */
+    xCarveout?: "off" | "shadow" | "on";
+    /** [patterns-engine Wave 2] OracleConfig.v3Patterns — pattern-backed
+     *  class-edge relaxation mode. "off" (default) ⇒ byte-identical to
+     *  pre-Wave-2 gating. "shadow" tags a would-pass candidate
+     *  (patternRelaxed:"shadow_pass") without changing its outcome. "on"
+     *  admits a pattern-backed candidate that clears the strength-scaled
+     *  relaxed class_edge bar (+ every other bar + the ev>0 value floor). Only
+     *  consulted in the blendPricing branch for patternBacked candidates. */
+    patternMode?: "off" | "shadow" | "on";
+    /** [patterns-engine Wave 2] True when this outcome's family+side matches
+     *  the fixture detector's top-pattern recommendation (marketsV3/patterns.ts).
+     *  The caller decides the match; this gate only trusts the flag. */
+    patternBacked?: boolean;
+    /** [patterns-engine Wave 2] The detector's 0-1 fixture pattern strength.
+     *  Below PATTERN_MIN_STRENGTH the relaxation never fires. */
+    patternStrength?: number;
+  } = {}
+): V3AllMarketsAssessment {
+  const edgeCap = opts.edgeCap ?? V3_EDGE_CAP_DEFAULT;
+  const noiseGate = opts.noiseGate ?? V3_NOISE_GATE_DEFAULT;
+  const heightened = opts.heightened ?? false;
+  const evFloor = opts.evFloor ?? V3_EV_FLOOR_DEFAULT;
+  const blendMode = opts.blendMode ?? "off";
+  const blendPricing = opts.blendPricing ?? false;
+  const xCarveout = opts.xCarveout ?? "off";
+  const patternMode = opts.patternMode ?? "off";
+  const patternBacked = opts.patternBacked ?? false;
+  const patternStrength = opts.patternStrength ?? 0;
+
+  const rawEdge = modelP - q.q;
+  const penaltyPts = allMarketsPenaltyPts(flags);
+  const adjustedEdge = rawEdge - penaltyPts;
+  const adjEvPct = q.q > 0 ? adjustedEdge / q.q : 0;
+  const ev = modelP * odds - 1;
+
+  // [refactor P0-2 / Wave 4-accuracy] Computed unconditionally whenever
+  // blendMode !== "off" OR blendPricing is true (the two flags independently
+  // require the blend math), BEFORE any gate branching below, so the fields
+  // land on every outcome — capped/noise/below_gate included — for
+  // calibration-ledger persistence in every mode.
+  const blend =
+    blendMode !== "off" || blendPricing
+      ? computeMarketBlend(modelP, q.q, odds, opts.completeness ?? 0, opts.hasRealXg ?? false)
+      : null;
+  // [Wave 4-accuracy] See V3AllMarketsAssessment's field docs — blendEV is
+  // numerically identical to blend.blendEdge (both pBlend*odds-1); kept as a
+  // distinct field name so the v3BlendPricing gate below and the pre-existing
+  // odds>=4.00 blendEdge gate read independently-named fields.
+  const rawEdgeBlend = blend ? blend.pBlend - q.q : undefined;
+  const adjustedEdgeBlend = blend ? rawEdgeBlend! - penaltyPts : undefined;
+  const blendEV = blend ? blend.blendEdge : undefined;
+
+  const base = {
+    q: q.q,
+    devigged: q.devigged,
+    rawEdge,
+    penaltyPts,
+    adjustedEdge,
+    adjEvPct,
+    ev,
+    cls,
+    ...(blend
+      ? {
+          wModel: blend.wModel,
+          pBlend: blend.pBlend,
+          blendEdge: blend.blendEdge,
+          blendGatePass: blend.blendGatePass,
+          rawEdgeBlend,
+          adjustedEdgeBlend,
+          blendEV,
+        }
+      : {}),
+    // [patterns-engine Wave 2] Echo the pattern signal onto every assessment
+    // once the flag is active (shadow or on) so slate reports/the ledger can
+    // see pattern coverage even on candidates the relaxation didn't decide.
+    ...(patternMode !== "off" && patternBacked ? { patternBacked: true, patternStrength } : {}),
+  };
+
+  // v4 heightened: X excluded entirely — covers both the legacy raw path AND
+  // the blendPricing path (CLASS_GATE_BLEND_HEIGHTENED.X is also null), since
+  // this check runs before either gate table is consulted.
+  if (heightened && cls === "X") {
+    return {
+      ...base,
+      outcome: "below_gate",
+      confidence: null,
+      gateReason: "heightened_x_excluded",
+    };
+  }
+
+  // HARD INVARIANT: caps + the noise gate ALWAYS evaluate the RAW edge, never
+  // the blended one — a candidate the raw math would cap/discard as noise can
+  // never be rescued by blend-anchored pricing, regardless of blendPricing.
+  if (rawEdge > edgeCap) {
+    return {
+      ...base,
+      outcome: "capped",
+      confidence: null,
+      capReason: "absolute",
+      gateReason: "capped_absolute",
+    };
+  }
+  const relRatio = cls === "X" ? RELATIVE_CAP_RATIO_X : RELATIVE_CAP_RATIO;
+  if (odds > RELATIVE_CAP_ODDS_FLOOR && q.q > 0 && rawEdge / q.q > relRatio) {
+    return {
+      ...base,
+      outcome: "capped",
+      confidence: null,
+      capReason: "relative",
+      gateReason: "capped_relative",
+    };
+  }
+  if (Math.abs(rawEdge) <= noiseGate) {
+    return { ...base, outcome: "noise", confidence: null, gateReason: "noise" };
+  }
+
+  // [refactor P0-2] MANDATORY gate, blendMode "on" only: odds>=4.00
+  // candidates must ALSO clear the blend-anchored EV bar — additive to
+  // whichever class table below applies (legacy or v3BlendPricing), never a
+  // relaxation of it. Unaffected by blendPricing itself.
+  const blendGateRequired =
+    blendMode === "on" && odds >= V3_BLEND_GATE_ODDS_FLOOR && blend !== null;
+  const blendGateOk = !blendGateRequired || blend!.blendGatePass;
+
+  // [Wave 4-accuracy] v3BlendPricing: class gates/EV floor/confidence switch
+  // to the blended quantities via the rescaled CLASS_GATE_BLEND(_HEIGHTENED)
+  // tables. Branches separately from the legacy raw path below (different
+  // gate-table field names) — both share the identical caps/noise/
+  // heightened-X-exclusion logic above and the same blendGateOk requirement.
+  if (blendPricing && blend) {
+    const blendGateTable = heightened ? CLASS_GATE_BLEND_HEIGHTENED : CLASS_GATE_BLEND;
+    const blendGate = blendGateTable[cls];
+    if (blendGate === null) {
+      return {
+        ...base,
+        outcome: "below_gate",
+        confidence: null,
+        gateReason: "heightened_x_excluded",
+      };
+    }
+    const classOk =
+      adjustedEdgeBlend! >= blendGate.minAdjEdgeBlend &&
+      (blendGate.minBlendEvPct === null || blendEV! >= blendGate.minBlendEvPct) &&
+      (blendGate.maxOdds === null || odds <= blendGate.maxOdds) &&
+      blendEV! >= evFloor;
+    const passes = classOk && blendGateOk;
+
+    if (!passes) {
+      // [patterns-engine Wave 2] Pattern-backed class-edge relaxation (ALL
+      // classes) — see PATTERN_EDGE_RELAX_MAX's header. Reached only AFTER the
+      // raw caps + noise gate above (untouched) and the standard blend gate,
+      // so it can never rescue a capped/noise candidate. Relaxes ONLY
+      // minAdjEdgeBlend, scaled by strength; every OTHER bar stays at full
+      // strength AND the raw true EV (ev = modelP·odds − 1) must be strictly
+      // positive — the owner's explicit value floor.
+      const patternEligible =
+        patternMode !== "off" && patternBacked && patternStrength >= PATTERN_MIN_STRENGTH;
+      const patternRelaxedBar = patternEligible
+        ? blendGate.minAdjEdgeBlend * (1 - PATTERN_EDGE_RELAX_MAX * clampPattern01(patternStrength))
+        : blendGate.minAdjEdgeBlend;
+      const patternClassOk =
+        patternEligible &&
+        adjustedEdgeBlend! >= patternRelaxedBar &&
+        (blendGate.minBlendEvPct === null || blendEV! >= blendGate.minBlendEvPct) &&
+        (blendGate.maxOdds === null || odds <= blendGate.maxOdds) &&
+        blendEV! >= evFloor &&
+        ev > 0 && // HARD value floor: raw true EV at the offered price
+        blendGateOk;
+      if (patternClassOk && patternMode === "on") {
+        return {
+          ...base,
+          outcome: "done",
+          confidence: patternConfidence(
+            patternStrength,
+            v3ConfidenceBlend(cls, adjustedEdgeBlend!, blendEV!, blendGate)
+          ),
+          patternRelaxed: "passed",
+          patternRelaxedBar,
+        };
+      }
+
+      // [X-carveout] High-conviction Class X exception — see
+      // X_CARVEOUT_PENALTY_RESCALE's header for the derivation. Reached only
+      // when !heightened (the heightened X-exclusion returned above), AFTER
+      // the raw caps/noise gates (untouched), and re-checks every standard X
+      // bar EXCEPT the edge floor, which it re-evaluates with the raw-space
+      // penalty rescaled into blend-space units. Data-quality conviction
+      // (real xG + completeness) is required on top.
+      // The rescaled-penalty edge the carve-out evaluates — and, for admitted
+      // picks, the edge downstream staking/ranking must use: the standard
+      // adjustedEdgeBlend is ≤ −0.002 for every X candidate by construction
+      // (that's the unreachability this flag exists to bypass), so staking off
+      // it would zero-Kelly and bottom-rank every admitted pick.
+      const adjustedEdgeCarveout = rawEdgeBlend! - penaltyPts * X_CARVEOUT_PENALTY_RESCALE;
+      const carveoutQualifies =
+        cls === "X" &&
+        xCarveout !== "off" &&
+        blendGateOk &&
+        (blendGate.maxOdds === null || odds <= blendGate.maxOdds) &&
+        blendGate.minBlendEvPct !== null &&
+        blendEV! >= blendGate.minBlendEvPct &&
+        blendEV! >= evFloor &&
+        (opts.hasRealXg ?? false) &&
+        (opts.completeness ?? 0) >= X_CARVEOUT_MIN_COMPLETENESS &&
+        adjustedEdgeCarveout >= blendGate.minAdjEdgeBlend;
+      if (carveoutQualifies && xCarveout === "on") {
+        // Confidence pinned to the floor band — a carve-out pass is by
+        // construction right at the (rescaled) gate floor, never banded up.
+        return {
+          ...base,
+          outcome: "done",
+          confidence: "medium",
+          xCarveout: "passed",
+          adjustedEdgeCarveout,
+        };
+      }
+      let gateReason: V3AllGateReason;
+      if (adjustedEdgeBlend! < blendGate.minAdjEdgeBlend) gateReason = "class_edge";
+      else if (blendGate.minBlendEvPct !== null && blendEV! < blendGate.minBlendEvPct)
+        gateReason = "class_evpct";
+      else if (blendGate.maxOdds !== null && odds > blendGate.maxOdds) gateReason = "max_odds";
+      else if (blendEV! < evFloor) gateReason = "ev_floor";
+      else gateReason = "model_hot_longshot"; // classOk but blendGateOk failed
+      return {
+        ...base,
+        outcome: "below_gate",
+        confidence: null,
+        gateReason,
+        // shadow_pass also carries the counterfactual edge so ledger analysis
+        // can see what an admitted pick WOULD have staked/ranked on.
+        ...(carveoutQualifies ? { xCarveout: "shadow_pass" as const, adjustedEdgeCarveout } : {}),
+        // [patterns-engine Wave 2] shadow mode: would-admit under the relaxed
+        // bar but the flag isn't "on", so the outcome stays below_gate; the
+        // tag + bar are pool/ledger evidence only.
+        ...(patternClassOk ? { patternRelaxed: "shadow_pass" as const, patternRelaxedBar } : {}),
+      };
+    }
+
+    // [patterns-engine Wave 2] A standard blend pass that is ALSO pattern-backed
+    // gets the same monotonic confidence boost (never lowers the standard band).
+    // "on" only — shadow/off leave the standard band untouched.
+    const stdBlendConf = v3ConfidenceBlend(cls, adjustedEdgeBlend!, blendEV!, blendGate);
+    return {
+      ...base,
+      outcome: "done",
+      confidence:
+        patternBacked && patternMode === "on"
+          ? patternConfidence(patternStrength, stdBlendConf)
+          : stdBlendConf,
+    };
+  }
+
+  const gateTable = heightened ? CLASS_GATE_HEIGHTENED : CLASS_GATE;
+  const gate = gateTable[cls];
+  if (gate === null) {
+    return {
+      ...base,
+      outcome: "below_gate",
+      confidence: null,
+      gateReason: "heightened_x_excluded",
+    };
+  }
+
+  const classOk =
+    adjustedEdge >= gate.minAdjEdge &&
+    (gate.minAdjEvPct === null || adjEvPct >= gate.minAdjEvPct) &&
+    (gate.maxOdds === null || odds <= gate.maxOdds) &&
+    ev >= evFloor;
+  const passes = classOk && blendGateOk;
+
+  if (!passes) {
+    let gateReason: V3AllGateReason;
+    if (adjustedEdge < gate.minAdjEdge) gateReason = "class_edge";
+    else if (gate.minAdjEvPct !== null && adjEvPct < gate.minAdjEvPct) gateReason = "class_evpct";
+    else if (gate.maxOdds !== null && odds > gate.maxOdds) gateReason = "max_odds";
+    else if (ev < evFloor) gateReason = "ev_floor";
+    else gateReason = "model_hot_longshot"; // classOk but blendGateOk failed
+    return { ...base, outcome: "below_gate", confidence: null, gateReason };
+  }
+
+  return { ...base, outcome: "done", confidence: v3Confidence(cls, adjustedEdge, adjEvPct) };
+}
+
+/** §4.1 implied probability for one outcome.
+ *  - `oppositeOdds` present (clean two-way pair) → additive de-vig.
+ *  - `outcomeSetOdds` with ≥3 entries (DC legs, HSH, margin buckets) →
+ *    normalise the full set: q_k = (1/o_k) / Σ(1/o_j).
+ *  - Neither → q = 1/o (single price — harder, conservative bar). */
+export function impliedQ(
+  odds: number,
+  oppositeOdds?: number | null,
+  outcomeSetOdds?: number[] | null
+): { q: number; devigged: boolean } | null {
+  if (!odds || !Number.isFinite(odds) || odds <= 1) return null;
+  if (oppositeOdds && Number.isFinite(oppositeOdds) && oppositeOdds > 1) {
+    const pair = devigTwoWay(odds, oppositeOdds);
+    if (pair) return { q: pair[0], devigged: true };
+  }
+  if (outcomeSetOdds && outcomeSetOdds.length >= 3) {
+    const valid = outcomeSetOdds.filter((o) => Number.isFinite(o) && o > 1);
+    if (valid.length === outcomeSetOdds.length) {
+      const total = valid.reduce((s, o) => s + 1 / o, 0);
+      if (total > 0) return { q: 1 / odds / total, devigged: true };
+    }
+  }
+  return { q: 1 / odds, devigged: false };
+}

@@ -126,12 +126,12 @@ export type {
   AbsoluteSelectionOptions,
   AbsoluteSelectionRow,
   AbsoluteSelectionSlot,
-} from "./marketsV3/absoluteSelection.js";
+} from "./marketsV3/oracleBetMarketEngine.js";
 export {
   buildAbsoluteSelection,
   familyOfMarketType,
   toAbsoluteSelectionRows,
-} from "./marketsV3/absoluteSelection.js";
+} from "./marketsV3/oracleBetMarketEngine.js";
 export type {
   V3AllMarketsInput,
   V3AllMarketsResult,
@@ -199,7 +199,7 @@ export type {
   V3AllMarketsAssessment,
   V3AllMarketsPenaltyFlags,
   V3Confidence,
-} from "./marketsV3/evGate.js";
+} from "./marketsV3/oracleBetMarketEngine.js";
 export {
   allMarketsPenaltyPts,
   CLASS_GATE,
@@ -216,7 +216,7 @@ export {
   V3_ALLMARKETS_PENALTY_PTS,
   v3Confidence,
   v3ConfidenceBlend,
-} from "./marketsV3/evGate.js";
+} from "./marketsV3/oracleBetMarketEngine.js";
 export type {
   RouteCoverage,
   V3Engine,
@@ -246,8 +246,8 @@ export type {
   GoalsLine,
   ModelVsMarket,
   ScorelineRow,
-} from "./marketsV3/fixtureAnalysisPanel.js";
-export { buildFixtureAnalysisPanel } from "./marketsV3/fixtureAnalysisPanel.js";
+} from "./marketsV3/oracleBetMarketEngine.js";
+export { buildFixtureAnalysisPanel } from "./marketsV3/oracleBetMarketEngine.js";
 export type { ResultProbs } from "./marketsV3/grid.js";
 export {
   buildV3Grid,

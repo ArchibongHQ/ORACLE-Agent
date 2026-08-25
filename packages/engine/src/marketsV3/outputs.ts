@@ -11,7 +11,7 @@
  *  Pure, synchronous, no I/O. */
 
 import { CLASS_ORDER, type V3MarketClass } from "./classes.js";
-import type { V3Confidence } from "./evGate.js";
+import type { V3Confidence } from "./oracleBetMarketEngine.js";
 
 /** The subset of V3MarketOutcomeAssessment the output builders actually read.
  *  Narrower than the full assessment so callers that only carry a compact
