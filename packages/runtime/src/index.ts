@@ -4,6 +4,13 @@
 
 export type { AnalyzeOptions, AnalyzeResult, ResolveDayResult } from "./analyze.js";
 export { CLV_ELIGIBLE_LEAGUES, resolveDay, runAnalysis } from "./analyze.js";
+// [Benter framework] CLV ledger — the honest long-run edge KPI.
+export {
+  buildClvLedger,
+  type ClvEntry,
+  type ClvLedgerResult,
+  type ClvPickInput,
+} from "./clvLedger.js";
 // [2026-08-25 M8 collapse] runtime/betCandidates.ts DELETED — pick ranking lives
 // solely in the engine (selectedTop39). BetCandidate/summarizeTopPicks survive
 // as delivery-formatting helpers in topBankers.ts; rankBetCandidates is retired.

@@ -326,6 +326,9 @@ export {
   crossMarketConsistency,
   deriveOddsMovement,
   CLV_HONESTY_NOTE,
+  shinDevig3,
+  SHIN_Z_MAX,
+  V3_EV_FLOOR_DEFAULT,
 } from "./marketsV3/oracleBetMarketEngine.js";
 export type {
   V3ChunkStatus,
