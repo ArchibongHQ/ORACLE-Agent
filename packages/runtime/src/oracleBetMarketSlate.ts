@@ -207,6 +207,12 @@ export interface SlateRunOptions {
    * (loadDailyNews). Attached per-fixture as a non-gating engine annotation.
    */
   newsByTeam?: Map<string, NewsRow[]>;
+  /**
+   * [Benter/Kaunitz F7] eventId -> consensus reference prices from the T-30m
+   * closing sweep / sharp feed. Attached onto each fixture's odds so the
+   * ENGINE consumes closing-line data during gating (consensus edge test).
+   */
+  consensusByEvent?: Map<string, { home?: number; draw?: number; away?: number }>;
 }
 
 /** Run the merged engine over today's sidecar events. */
@@ -215,6 +221,18 @@ export function runOracleBetMarketSlate(
   opts: SlateRunOptions
 ): OracleBetMarketSlate {
   const fixtures = events.map((e) => toOracleEngineFixture(e, opts.newsByTeam));
+  // [F7] Attach consensus reference prices so the ENGINE consumes closing-line
+  // data (consensus edge gate on 1X2). Keyed by SportyBet event id; fixtures
+  // without a snapshot simply have no consensus intake (gate inert).
+  if (opts.consensusByEvent && opts.consensusByEvent.size > 0) {
+    for (const fx of fixtures) {
+      if (!fx.eventId || !fx.odds) continue;
+      const cons = opts.consensusByEvent.get(fx.eventId);
+      if (cons && (cons.home != null || cons.draw != null || cons.away != null)) {
+        fx.odds.consensus1x2 = cons;
+      }
+    }
+  }
   return runOracleBetMarketEngine(fixtures, {
     date: opts.date,
     ...(opts.nowUtc ? { nowUtc: opts.nowUtc } : {}),

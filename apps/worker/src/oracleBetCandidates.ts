@@ -130,11 +130,55 @@ export async function buildOracleBetCandidates(): Promise<{
 `
     );
   }
+  // Per-fixture news coverage summary (issue #2 visibility).
+  const fixturesWithNews = index.events.filter((e) => {
+    const h = newsByTeam.get(teamSlug(e.home))?.length ?? 0;
+    const a = newsByTeam.get(teamSlug(e.away))?.length ?? 0;
+    return h + a > 0;
+  }).length;
+  process.stdout.write(
+    `[oracle-bet-candidates] news coverage: ${fixturesWithNews}/${index.events.length} fixtures have intel rows\n`
+  );
+
+  // [Benter/Kaunitz F7] Build the consensus reference map from the T-30m
+  // closing-odds sweep snapshots so the ENGINE consumes closing-line data
+  // (consensus edge gate on 1X2). Fail-open: storage unavailable => inert.
+  const consensusByEvent = new Map<string, { home?: number; draw?: number; away?: number }>();
+  try {
+    const { MemoryAdapter } = await import("@oracle/storage");
+    const { STORAGE_KEYS } = await import("@oracle/storage");
+    const storage = new MemoryAdapter(STORE_PATH);
+    const snaps =
+      (await storage.get<ClosingOddsSnapshot[]>(STORAGE_KEYS.closingOddsSnapshots)) ?? [];
+    const num = (v: unknown): number | undefined => {
+      const n = typeof v === "string" ? Number(v) : typeof v === "number" ? v : NaN;
+      return Number.isFinite(n) && n > 1 ? n : undefined;
+    };
+    for (const s of snaps) {
+      const h = num(s.odds["1x2"]?.home);
+      const d = num(s.odds["1x2"]?.draw);
+      const a = num(s.odds["1x2"]?.away);
+      if (h != null || d != null || a != null) {
+        consensusByEvent.set(s.eventId, {
+          ...(h != null ? { home: h } : {}),
+          ...(d != null ? { draw: d } : {}),
+          ...(a != null ? { away: a } : {}),
+        });
+      }
+    }
+    process.stdout.write(
+      `[oracle-bet-candidates] consensus prices attached for ${consensusByEvent.size} fixture(s)\n`
+    );
+  } catch (err) {
+    process.stderr.write(`[oracle-bet-candidates] WARN consensus attach failed: ${String(err)}\n`);
+  }
+
   const slate = runOracleBetMarketSlate(index.events, {
     date: today,
     ...(Number.isFinite(minMarketsEnv) ? { minMarkets: minMarketsEnv } : {}),
     outputSize: OUTPUT_A_MAX,
     ...(newsByTeam.size > 0 ? { newsByTeam } : {}),
+    ...(consensusByEvent.size > 0 ? { consensusByEvent } : {}),
   });
 
   const outputA = slate.selectedTop39;
@@ -239,7 +283,19 @@ export async function deliverOracleBetCandidates(): Promise<void> {
   try {
     const jsonPath = top39JsonPath(today);
     mkdirSync(dirname(jsonPath), { recursive: true });
-    writeFileSync(jsonPath, JSON.stringify(slate.slate, null, 2), "utf8");
+    // [2026-08-25 odds=0.00 FIX] The renderer reads `odds` on each pick row;
+    // the engine emits `bookOdds`. Normalize selectedTop39 rows so every
+    // renderer-compatible field is present (odds, kickoff alias, stake).
+    const slateJson = {
+      ...slate.slate,
+      selectedTop39: slate.slate.selectedTop39.map((c) => ({
+        ...c,
+        odds: c.bookOdds,
+        kickoff: c.kickoffUtc,
+        stakePct: c.stakePct ?? 0,
+      })),
+    };
+    writeFileSync(jsonPath, JSON.stringify(slateJson, null, 2), "utf8");
     process.stdout.write(
       `[oracle-bet-candidates] wrote ${jsonPath} (${slate.outputA.length} selected of ${slate.slate.viableCount} viable)\n`
     );
