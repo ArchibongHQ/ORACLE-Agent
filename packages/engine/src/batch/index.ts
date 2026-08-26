@@ -21,9 +21,9 @@ import {
   type V3AllMarketsInput,
   type V3MarketOutcomeAssessment,
 } from "../marketsV3/analyzeFixtureMarkets.js";
+import { computeTailMarkets, type RouteCoverage } from "../marketsV3/feedDictionary.js";
 import type { V3AllMarketsAssessment } from "../marketsV3/oracleBetMarketEngine.js";
 import { PATTERN_MIN_STRENGTH, PATTERN_RANK_BONUS } from "../marketsV3/oracleBetMarketEngine.js";
-import { computeTailMarkets, type RouteCoverage } from "../marketsV3/feedDictionary.js";
 import type { V3DeliveryCandidate, V3OutputCandidate } from "../marketsV3/outputs.js";
 import { detectPatterns, type PatternInput, type PatternReport } from "../marketsV3/patterns.js";
 import { buildRatingsLambdaInput, TeamRatingsEngine } from "../ratings/index.js";

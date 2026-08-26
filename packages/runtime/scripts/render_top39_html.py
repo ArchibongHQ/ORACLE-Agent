@@ -52,6 +52,20 @@ def main():
         'ah_away_plus025': 'AH ¼: ½×(0) + ½×(+0.5) — draw wins half',
         'ah_home_minus075': 'AH ¾: ½×(−0.5) + ½×(−1.0) — win-by-1 refunds half',
         'ah_away_plus075': 'AH ¾: ½×(+0.5) + ½×(+1.0) — lose-by-1 refunds half',
+        'over20': 'Asian line: push on exactly 2 (stake refunded)',
+        'under20': 'Asian line: push on exactly 2 (stake refunded)',
+        'over30': 'Asian line: push on exactly 3 (stake refunded)',
+        'under30': 'Asian line: push on exactly 3 (stake refunded)',
+        'over40': 'Asian line: push on exactly 4 (stake refunded)',
+        'under40': 'Asian line: push on exactly 4 (stake refunded)',
+        'ah_home_minus2': 'AH −2.0: win by 3+; win-by-exactly-2 refunds stake',
+        'ah_home_minus25': 'AH ¼: ½×(−2.0) + ½×(−2.5)',
+        'ah_home_minus3': 'AH −3.0: win by 4+; win-by-exactly-3 refunds stake',
+        'ah_home_minus35': 'AH ¾: ½×(−3.0) + ½×(−3.5)',
+        'ah_away_plus2': 'AH +2.0: lose-by-exactly-2 refunds stake',
+        'ah_away_plus25': 'AH ¼: ½×(+2.0) + ½×(+2.5)',
+        'ah_away_plus3': 'AH +3.0: lose-by-exactly-3 refunds stake',
+        'ah_away_plus35': 'AH ¾: ½×(+3.0) + ½×(+3.5)',
     }
 
     rows = []

@@ -32,15 +32,6 @@ import { priceTimeWindow } from "./engines/time.js";
 import { priceTotalsOutcome } from "./engines/totals.js";
 import type { V3EngineCtx, V3Price } from "./engines/types.js";
 import {
-  gateAllMarkets,
-  impliedQ,
-  PATTERN_MIN_STRENGTH,
-  PATTERN_RANK_BONUS,
-  V3_EV_FLOOR_DEFAULT,
-  type V3AllMarketsAssessment,
-  type V3AllMarketsPenaltyFlags,
-} from "./oracleBetMarketEngine.js";
-import {
   isSkip,
   type RouteCoverage,
   routeCoverage,
@@ -57,6 +48,15 @@ import {
   computeLambdaFallback,
   type LambdaBasis,
 } from "./lambdaFallback.js";
+import {
+  gateAllMarkets,
+  impliedQ,
+  PATTERN_MIN_STRENGTH,
+  PATTERN_RANK_BONUS,
+  V3_EV_FLOOR_DEFAULT,
+  type V3AllMarketsAssessment,
+  type V3AllMarketsPenaltyFlags,
+} from "./oracleBetMarketEngine.js";
 import { detectPatterns, type PatternInput, type PatternReport } from "./patterns.js";
 import { type RefereeCardsShadowResult, shadowRefereeCards } from "./refereeCardsShadow.js";
 import { type DualSplit, deriveDualSplit } from "./split.js";

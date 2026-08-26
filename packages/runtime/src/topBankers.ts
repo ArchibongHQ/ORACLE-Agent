@@ -52,7 +52,6 @@ export function summarizeTopPicks(candidates: BetCandidate[], n = 39): string {
   return `Top ${top.length} value picks: ${parts.join(", ")}`;
 }
 
-
 export interface BankerCandidate {
   /** The underlying candidate from Output A. */
   candidate: BetCandidate;

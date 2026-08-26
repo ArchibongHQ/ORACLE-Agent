@@ -50,7 +50,8 @@ describe("BTB v3 §4 — AH quarter-line mechanics", () => {
       expect(a025).toBeLessThanOrEqual(a05);
       expect(a05).toBeLessThanOrEqual(a075);
       expect(a025).toBeCloseTo(pAway + 0.75 * pDraw, 3);
-      expect(a075).toBeCloseTo(pAway + pDraw + 0.25 * loseBy1, 3);
+      // Away +0.75 pushes on HOME-win-by-exactly-1 (= away loses by 1).
+      expect(a075).toBeCloseTo(pAway + pDraw + 0.25 * winBy1, 3);
     }
   });
 
@@ -64,7 +65,7 @@ describe("BTB v3 §4 — AH quarter-line mechanics", () => {
       pD: sumWhere(mat, (h, a) => h === a),
       pA: sumWhere(mat, (h, a) => h < a),
       winBy1: sumWhere(mat, (h, a) => h - a === 1),
-      loseBy1: sumWhere(mat, (h, a) => a - h === 1),
+      homeWinBy1: sumWhere(mat, (h, a) => h - a === 1),
       by2p: sumWhere(mat, (h, a) => h - a >= 2),
     };
     // Home -0.25 = 1/2 AH(0) + 1/2 AH(-0.5)
@@ -84,7 +85,7 @@ describe("BTB v3 §4 — AH quarter-line mechanics", () => {
     );
     // Away +0.75 = 1/2 AH(+0.5) + 1/2 AH(+1) [push on lose-by-1]
     expect(marketProbFromLambda(lH, lA, "ah_away_plus075")).toBeCloseTo(
-      0.5 * (grid.pA + grid.pD) + 0.5 * (grid.pA + grid.pD + 0.5 * grid.loseBy1),
+      0.5 * (grid.pA + grid.pD) + 0.5 * (grid.pA + grid.pD + 0.5 * grid.homeWinBy1),
       4
     );
   });

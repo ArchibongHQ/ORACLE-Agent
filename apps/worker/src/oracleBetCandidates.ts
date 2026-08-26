@@ -19,11 +19,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSyn
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import type {
-  ClosingOddsSnapshot,
-  OracleBetCandidate,
-  OracleBetMarketSlate,
-} from "@oracle/engine";
+import type { ClosingOddsSnapshot, OracleBetCandidate, OracleBetMarketSlate } from "@oracle/engine";
 import type { BatchSummary } from "@oracle/notify";
 import { buildNotifiers, notifyAll, sendTelegramDocument } from "@oracle/notify";
 import type { BetCandidate } from "@oracle/runtime";
@@ -32,6 +28,7 @@ import {
   buildTopBankers,
   formatTopBankers,
   loadDailyNews,
+  loadLakeBaselines,
   loadSportyBetIndex,
   runOracleBetMarketSlate,
   teamSlug,
@@ -177,6 +174,8 @@ export async function buildOracleBetCandidates(): Promise<{
     date: today,
     ...(Number.isFinite(minMarketsEnv) ? { minMarkets: minMarketsEnv } : {}),
     outputSize: OUTPUT_A_MAX,
+    // [BTB Gate 12] League Over-2.5 base rates drive totals/BTTS anchoring.
+    leagueBaseO25: loadLakeBaselines(),
     ...(newsByTeam.size > 0 ? { newsByTeam } : {}),
     ...(consensusByEvent.size > 0 ? { consensusByEvent } : {}),
   });
@@ -424,10 +423,16 @@ export async function deliverOracleBetCandidates(): Promise<void> {
     });
     process.stdout.write(
       `[oracle-bet-candidates] gap manifest persisted: ${manifest.length} fixture(s) ` +
-        `with missing inputs (${Object.entries(gapTally).map(([k, v]) => `${k}×${v}`).join(", ") || "none"})\n`
+        `with missing inputs (${
+          Object.entries(gapTally)
+            .map(([k, v]) => `${k}×${v}`)
+            .join(", ") || "none"
+        })\n`
     );
   } catch (err) {
-    process.stderr.write(`[oracle-bet-candidates] WARN gap-manifest heartbeat failed: ${String(err)}\n`);
+    process.stderr.write(
+      `[oracle-bet-candidates] WARN gap-manifest heartbeat failed: ${String(err)}\n`
+    );
   }
   // [Benter framework] CLV ledger — join delivered picks against T-30m closing
   // snapshots; persist .tmp/clv_ledger_{date}.json + log rolling mean. This is
@@ -454,7 +459,9 @@ export async function deliverOracleBetCandidates(): Promise<void> {
     writeFileSync(ledgerPath, JSON.stringify(ledger, null, 2), "utf8");
     process.stdout.write(
       `[oracle-bet-candidates] CLV ledger: ${ledger.matchedCount}/${slate.outputA.length} picks matched to closing snapshots` +
-        (ledger.meanClvPct != null ? ` — mean CLV ${ledger.meanClvPct > 0 ? "+" : ""}${ledger.meanClvPct}%` : "") +
+        (ledger.meanClvPct != null
+          ? ` — mean CLV ${ledger.meanClvPct > 0 ? "+" : ""}${ledger.meanClvPct}%`
+          : "") +
         `\n`
     );
     writeHeartbeat("clvLedger", {

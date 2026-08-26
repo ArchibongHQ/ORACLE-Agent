@@ -259,6 +259,7 @@ export interface SlateRunOptions {
   nowUtc?: Date;
   /** Scraped-markets depth floor — default 151 (">150"), env-overridable. */
   minMarkets?: number;
+  leagueBaseO25?: Record<string, number>;
   outputSize?: number;
   /**
    * [2026-08-22 owner fix D] teamSlug -> news rows, from the daily news lake
@@ -295,6 +296,7 @@ export function runOracleBetMarketSlate(
     date: opts.date,
     ...(opts.nowUtc ? { nowUtc: opts.nowUtc } : {}),
     ...(opts.minMarkets != null ? { minMarkets: opts.minMarkets } : {}),
+    ...(opts.leagueBaseO25 ? { leagueBaseO25: opts.leagueBaseO25 } : {}),
     ...(opts.outputSize != null ? { outputSize: opts.outputSize } : {}),
   });
 }

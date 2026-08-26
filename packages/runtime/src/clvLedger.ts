@@ -70,8 +70,7 @@ function closingOddsFor(market: string, o: ClosingOddsSnapshot["odds"]): number 
   if (ahHome && Math.abs(Number(ahHome[1]) - Math.abs(o.ah?.line ?? 99)) < 0.01)
     return num(o.ah?.home);
   const ahAway = /ah away \+(\d(?:\.5)?)/.exec(m);
-  if (ahAway && Math.abs(Number(ahAway[1]) - (o.ah?.line ?? 99)) < 0.01)
-    return num(o.ah?.away);
+  if (ahAway && Math.abs(Number(ahAway[1]) - (o.ah?.line ?? 99)) < 0.01) return num(o.ah?.away);
   return null;
 }
 
@@ -122,9 +121,8 @@ export function buildClvLedger(
   const matched = entries.filter((e) => e.clvPct != null);
   const meanClvPct =
     matched.length > 0
-      ? Math.round(
-          (matched.reduce((s, e) => s + (e.clvPct as number), 0) / matched.length) * 100
-        ) / 100
+      ? Math.round((matched.reduce((s, e) => s + (e.clvPct as number), 0) / matched.length) * 100) /
+        100
       : null;
   return { entries, matchedCount: matched.length, meanClvPct };
 }

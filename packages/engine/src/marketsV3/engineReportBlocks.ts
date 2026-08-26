@@ -3,10 +3,7 @@
  * consensus cross-examination for oracleBetMarketEngine fixtureReports.
  * Pure functions; no I/O.
  */
-import type {
-  FixtureAnalysis,
-  OracleEngineFixture,
-} from "./oracleBetMarketEngine.js";
+import type { FixtureAnalysis, OracleEngineFixture } from "./oracleBetMarketEngine.js";
 
 export interface EngineStatsBlock {
   form: { home: string | null; away: string | null };
@@ -78,9 +75,7 @@ export function buildEngineStatsBlock(fx: OracleEngineFixture): EngineStatsBlock
     },
     h2h: {
       total: numOrNull(s.h2h?.total),
-      recent: (s.h2h?.matches ?? [])
-        .slice(0, 5)
-        .map((m) => `${m.homeGoals}-${m.awayGoals}`),
+      recent: (s.h2h?.matches ?? []).slice(0, 5).map((m) => `${m.homeGoals}-${m.awayGoals}`),
     },
     congestionRestDays: {
       home: numOrNull(s.congestion?.home?.rest_days),
@@ -89,13 +84,10 @@ export function buildEngineStatsBlock(fx: OracleEngineFixture): EngineStatsBlock
     availabilityPresent: Boolean(s.availability?.home || s.availability?.away),
     squadAveragesPresent: Boolean(s.squadAverages?.home || s.squadAverages?.away),
     disciplinaryPresent: Boolean((s as { disciplinary?: unknown }).disciplinary),
-    possessionValuePresent: Boolean(
-      (s as { possessionValue?: unknown }).possessionValue
-    ),
+    possessionValuePresent: Boolean((s as { possessionValue?: unknown }).possessionValue),
     cornersDataPresent: Boolean(
       (s as { recentCorners?: unknown }).recentCorners ||
-        (s as { possessionValue?: { corners_avg?: unknown } }).possessionValue
-          ?.corners_avg != null
+        (s as { possessionValue?: { corners_avg?: unknown } }).possessionValue?.corners_avg != null
     ),
     venueSplitUsed: Boolean(fx.venueSplitUsed),
     marketDepth: fx.odds?.allMarkets?.length ?? 0,
@@ -136,8 +128,7 @@ export function buildEngineQc(a: FixtureAnalysis): QcCheck[] {
   qc.push({
     check: "Corroboration present on all picks",
     ok: a.candidates.every((c) => c.flags.length > 0),
-    evidence:
-      a.candidates.map((c) => String(c.flags.length)).join(",") || "none",
+    evidence: a.candidates.map((c) => String(c.flags.length)).join(",") || "none",
   });
   qc.push({
     check: "Gate12 base-rate anchoring enforced where rates known",
@@ -175,17 +166,11 @@ export function buildConsensusExam(
   }
   const top = a.candidates[0];
   const ourSide =
-    top && top.market.includes("Home")
-      ? "H"
-      : top && top.market.includes("Away")
-        ? "A"
-        : "D";
+    top && top.market.includes("Home") ? "H" : top && top.market.includes("Away") ? "A" : "D";
   const aligned = preds.filter((p) => p.pred1x2 === ourSide).length;
   const pct = Math.round((aligned / preds.length) * 100);
   const disagreePct = 100 - pct;
-  const ouLeans = preds
-    .filter((p) => p.ou25Lean)
-    .map((p) => p.ou25Lean as string);
+  const ouLeans = preds.filter((p) => p.ou25Lean).map((p) => p.ou25Lean as string);
   const dist =
     `1X2 aligned ${aligned}/${preds.length} (${pct}%); O/U leans: ` +
     JSON.stringify(

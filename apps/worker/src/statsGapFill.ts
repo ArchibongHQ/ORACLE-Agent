@@ -25,12 +25,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { loadSportyBetIndex } from "@oracle/runtime";
 import { PYTHON_BIN, ROOT } from "./workerContext.js";
-import {
-  HEARTBEAT_FILE,
-  runPythonScript,
-  watDateString,
-  writeHeartbeat,
-} from "./workerUtils.js";
+import { HEARTBEAT_FILE, runPythonScript, watDateString, writeHeartbeat } from "./workerUtils.js";
 
 const execFileAsync = promisify(execFile);
 
