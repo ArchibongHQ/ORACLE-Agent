@@ -214,16 +214,33 @@ def is_perplexity_eligible(league: Optional[str], market_count: int) -> bool:
 def _build_prompt(team: str, date_str: str) -> str:
     return f"""Find confirmed pre-match team news for: {team}, ahead of their next match on or after {date_str}.
 Report only facts confirmed by reputable sources within 48h of the match.
-Return ONLY this JSON shape:
+Return ONLY this JSON shape (news_v2 structured schema):
 {{
-  "injuries": ["<player> — <status>"],
-  "suspensions": ["<player> — suspended"],
-  "lineupHints": ["<confirmed starter or formation note>"],
-  "motivationFlags": ["<trophy chase / relegation battle / dead rubber / cup hangover>"],
-  "travelFlags": ["<long travel or congested fixtures note>"],
+  "items": [
+    {{
+      "side": "home",
+      "category": "injury",
+      "polarity": "negative",
+      "player": "<player full name, when a specific player is the subject>",
+      "entity": "{team}",
+      "claimedAtUtc": "<ISO 8601 timestamp of the claim>",
+      "source": "<named source, e.g. BBC Sport>",
+      "sourceDateUtc": "<ISO 8601 publication date of the source>",
+      "summary": "<one-line summary of the claim>",
+      "tags": ["injured", "ruled-out"],
+      "verified": false
+    }}
+  ],
   "confidence": 0.0
 }}
-confidence: 0.0 if no relevant news found, up to 1.0 if multiple confirmed reports. Empty arrays are fine."""
+side: "home" for this team ("away" only if the item concerns the opponent).
+category: one of injury|suspension|lineup|tactics|squad|confidence|context|other.
+polarity: positive (player available/returning), negative (unavailable/doubt),
+neutral otherwise.
+sourceDateUtc: MANDATORY for every item — Gate 2 discards undated claims.
+verified: true ONLY when a second independent source corroborates the claim.
+confidence: 0.0 if no relevant news found, up to 1.0 if multiple confirmed
+reports. An empty items array is fine."""
 
 
 def _call_sonar(model: str, api_key: str, prompt: str) -> Optional[dict]:
@@ -288,6 +305,7 @@ def fetch_perplexity(team: str, date_str: str, api_key: str, kimi_api_key: str =
         if confidence < MIN_CONFIDENCE:
             return None
         return {
+            "items": obj.get("items") or [],
             "injuries": obj.get("injuries") or [],
             "suspensions": obj.get("suspensions") or [],
             "lineupHints": obj.get("lineupHints") or [],
@@ -395,6 +413,14 @@ def _summary_from_structured(obj: dict) -> str:
     parts: list[str] = []
     for key in ("injuries", "suspensions", "lineupHints", "motivationFlags", "travelFlags"):
         parts.extend(obj.get(key) or [])
+    # news_v2 structured items: one-line digest per item
+    for it in obj.get("items") or []:
+        if isinstance(it, dict):
+            who = it.get("player") or it.get("entity") or ""
+            cat = it.get("category") or "news"
+            pol = it.get("polarity") or ""
+            summ = it.get("summary") or ""
+            parts.append(f"{who} [{cat}/{pol}] {summ}".strip())
     return " | ".join(parts)[:1000] if parts else "no confirmed news"
 
 

@@ -4,18 +4,6 @@
 
 export type { AnalyzeOptions, AnalyzeResult, ResolveDayResult } from "./analyze.js";
 export { CLV_ELIGIBLE_LEAGUES, resolveDay, runAnalysis } from "./analyze.js";
-// [Benter framework] CLV ledger — the honest long-run edge KPI.
-export {
-  buildClvLedger,
-  type ClvEntry,
-  type ClvLedgerResult,
-  type ClvPickInput,
-} from "./clvLedger.js";
-// [2026-08-25 M8 collapse] runtime/betCandidates.ts DELETED — pick ranking lives
-// solely in the engine (selectedTop39). BetCandidate/summarizeTopPicks survive
-// as delivery-formatting helpers in topBankers.ts; rankBetCandidates is retired.
-export type { BetCandidate } from "./topBankers.js";
-export { summarizeTopPicks } from "./topBankers.js";
 export type { SettlementFamilyBreakdown } from "./calibrationFeed.js";
 export {
   appendResolvedToLedger,
@@ -27,6 +15,13 @@ export {
   settlePick,
 } from "./calibrationFeed.js";
 export { CLINE_MODEL_CHAIN, isClineAvailable, runClineAgent } from "./clineAgent.js";
+// [Benter framework] CLV ledger — the honest long-run edge KPI.
+export {
+  buildClvLedger,
+  type ClvEntry,
+  type ClvLedgerResult,
+  type ClvPickInput,
+} from "./clvLedger.js";
 export type { ColumnFillReport, ColumnFillStat } from "./columnFillReport.js";
 export { buildColumnFillReport } from "./columnFillReport.js";
 export type {
@@ -197,6 +192,12 @@ export {
 } from "./marketsV3/slateOutputs.js";
 export type { NewsIntelYield } from "./newsIntel.js";
 export { enrichWithNewsIntel, enrichWithNewsIntelReport } from "./newsIntel.js";
+export {
+  isSourceFresh,
+  parseNewsIntelV2,
+  type StructuredNewsItemV2,
+  validateNewsItem,
+} from "./newsV2.js";
 // [Audit 2026] Odds-provider registry hooks (deferred item #14) — new bookmaker
 // adapters register here instead of editing the chain.
 export type { NormalizedOdds, OddsProvider } from "./oddsProviders.js";
@@ -297,7 +298,10 @@ export {
   SRL_VIRTUAL_RE,
   stripSrlSuffix,
 } from "./srlPatterns.js";
-export type { BankerCandidate } from "./topBankers.js";
+// [2026-08-25 M8 collapse] runtime/betCandidates.ts DELETED — pick ranking lives
+// solely in the engine (selectedTop39). BetCandidate/summarizeTopPicks survive
+// as delivery-formatting helpers in topBankers.ts; rankBetCandidates is retired.
+export type { BankerCandidate, BetCandidate } from "./topBankers.js";
 export {
   buildTopBankers,
   computeBankerConviction,
@@ -306,5 +310,6 @@ export {
   STAKE_CLASS_L_MAX_PCT,
   STAKE_CLASS_L_PCT,
   STAKE_CLASS_X_PCT,
+  summarizeTopPicks,
   TOP_BANKERS_COUNT,
 } from "./topBankers.js";

@@ -16,6 +16,7 @@
  *  - Under-goals ban, 1X2 deprioritization, NO BET as first-class outcome. */
 import type { OracleBetMarketSlate, OracleEngineFixture } from "@oracle/engine";
 import { runOracleBetMarketEngine } from "@oracle/engine";
+import { validateNewsItem } from "./newsV2.js";
 import type { SportyBetEvent } from "./selectFixtures.js";
 
 const num = (v: unknown): number | undefined =>
@@ -32,7 +33,64 @@ function teamSlugOf(team: string): string {
   return s.replace(/^_+|_+$/g, "");
 }
 
-export type NewsRow = { source: string; summary: string };
+export type NewsRow = {
+  source: string;
+  summary: string;
+  // [BTB v3 §7 / news_v2] Optional structured fields — present when the
+  // enrichment job emitted conforming news_v2 items. The engine's gating
+  // chain (Gate 2: 48h injury sourcing; Gate 9: dated lineup claims) reads
+  // these instead of regex-guessing free text. Absent ⇒ legacy text path.
+  category?: string;
+  polarity?: "positive" | "negative" | "neutral";
+  player?: string;
+  entity?: string;
+  claimedAtUtc?: string;
+  sourceDateUtc?: string;
+  tags?: string[];
+  verified?: boolean;
+};
+
+/** [BTB v3 §7] Expand stored news rows into news_v2 rows: when a row's
+ *  raw_json carries a conforming `items` array (from the upgraded enrichment
+ *  prompt), each item becomes its own structured row; otherwise the plain
+ *  `{source, summary}` row passes through unchanged (legacy behaviour). */
+export function toNewsRowsV2(
+  rows: Array<{ source: string; summary: string; rawJson?: string }>
+): NewsRow[] {
+  const out: NewsRow[] = [];
+  for (const row of rows) {
+    let structured = 0;
+    if (row.rawJson) {
+      try {
+        const obj = JSON.parse(row.rawJson) as { items?: unknown };
+        if (Array.isArray(obj.items)) {
+          for (const raw of obj.items) {
+            const item = validateNewsItem(raw);
+            if (item) {
+              structured += 1;
+              out.push({
+                source: item.source || row.source,
+                summary: item.summary,
+                category: item.category,
+                polarity: item.polarity,
+                player: item.player,
+                entity: item.entity,
+                claimedAtUtc: item.claimedAtUtc,
+                sourceDateUtc: item.sourceDateUtc,
+                tags: item.tags,
+                verified: item.verified,
+              });
+            }
+          }
+        }
+      } catch {
+        // malformed raw_json — fall through to the plain row below
+      }
+    }
+    if (structured === 0) out.push({ source: row.source, summary: row.summary });
+  }
+  return out;
+}
 
 /** Map one sidecar event onto the engine's normalized fixture input.
  *  [2026-08-22 owner fix D] newsByTeam (teamSlug -> rows) attaches the day's
@@ -107,8 +165,8 @@ export function toOracleEngineFixture(
     ...(newsByTeam
       ? {
           newsIntel: {
-            home: newsByTeam.get(teamSlugOf(e.home)) ?? [],
-            away: newsByTeam.get(teamSlugOf(e.away)) ?? [],
+            home: toNewsRowsV2(newsByTeam.get(teamSlugOf(e.home)) ?? []),
+            away: toNewsRowsV2(newsByTeam.get(teamSlugOf(e.away)) ?? []),
           },
         }
       : {}),

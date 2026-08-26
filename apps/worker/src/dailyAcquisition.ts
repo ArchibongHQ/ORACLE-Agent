@@ -149,7 +149,7 @@ export function acquireDaily(): Promise<number> {
 // enrich_news.py populates the lake/file cache for ALL scraped fixtures here, so
 // downstream analysis (the goals pipeline runs cacheOnly) reads pre-enriched data
 // and never launches per-fixture live scraping mid-analysis.
-function runNewsEnrichment(): Promise<void> {
+export function runNewsEnrichment(): Promise<void> {
   if (!config.enableNewsIntel) return Promise.resolve();
   const python = PYTHON_BIN;
   const script = join(ROOT, "tools", "enrich_news.py");

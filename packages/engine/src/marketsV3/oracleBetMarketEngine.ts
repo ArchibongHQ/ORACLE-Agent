@@ -49,28 +49,21 @@
  *  Pure functions throughout; no I/O, no clock reads (date passed in).
  *  ═══════════════════════════════════════════════════════════════════════ */
 
-import type { AllMarketEntry } from "../types.js";
-import {
-  buildEngineStatsBlock,
-  buildEngineQc,
-  buildConsensusExam,
-} from "./engineReportBlocks.js";
-import type {
-  EngineStatsBlock,
-  QcCheck,
-  ConsensusExamResult,
-} from "./engineReportBlocks.js";
 // [Phase 2] imports for the absorbed modules below (absoluteSelection /
 // fixtureAnalysisPanel / evGate) — deduplicated across all three sources.
 import {
   V3_EDGE_CAP_DEFAULT,
   V3_NOISE_GATE_DEFAULT,
-  v3PenaltyPts,
   type V3PenaltyFlags,
+  v3PenaltyPts,
 } from "../goalsV3/edgeGate.js";
-import { devigThreeWay, devigTwoWay } from "../markets/index.js";
 import { resolveRho } from "../goalsV3/lambda.js";
+import { devigThreeWay, devigTwoWay } from "../markets/index.js";
 import { poissonPMF } from "../math/index.js";
+import type { AllMarketEntry } from "../types.js";
+import type { V3MarketClass } from "./classes.js";
+import type { EngineStatsBlock } from "./engineReportBlocks.js";
+import { buildConsensusExam, buildEngineQc, buildEngineStatsBlock } from "./engineReportBlocks.js";
 import {
   CORNERS_R_DEFAULT,
   clampCornersDispersion,
@@ -78,8 +71,12 @@ import {
   nbTailUnder,
 } from "./engines/corners.js";
 import { V3_FIRST_HALF_SHARE_DEFAULT } from "./engines/half.js";
-import { buildV3Grid, buildV3HalfGrid, resultProbs as gridResultProbs } from "./grid.js";
-import type { V3MarketClass } from "./classes.js";
+import {
+  buildV3Grid,
+  buildV3HalfGrid,
+  resultProbs as gridResultProbs,
+  sumWhere as gridSumWhere,
+} from "./grid.js";
 import type { PatternInput } from "./patterns.js";
 
 // ── Math primitives (ported from analyze_bets.py §Math) ─────────────────────
@@ -238,7 +235,6 @@ export function shinDevig3(
   return out.map((v) => v / total) as [number, number, number];
 }
 
-
 // ── League baselines (defaults — prefer lake-computed when supplied) ────────
 
 export const V3_LEAGUE_BASELINES: Record<string, number> = {
@@ -300,6 +296,24 @@ export interface OracleEngineOdds {
   allMarkets?: AllMarketEntry[];
 }
 
+/** [BTB v3 §7 / news_v2] Structured news row (additive). Plain rows have
+ *  only `source` + `summary`; conforming v2 rows add structured fields so
+ *  the gating chain can enforce Gate 2 (48-hour injury sourcing) and
+ *  Gate 9 (named, dated lineup claims) instead of regex-guessing text. */
+export interface NewsRowV2 {
+  source: string;
+  summary: string;
+  side?: "home" | "away" | "both";
+  category?: string;
+  polarity?: "positive" | "negative" | "neutral";
+  player?: string;
+  entity?: string;
+  claimedAtUtc?: string;
+  sourceDateUtc?: string;
+  tags?: string[];
+  verified?: boolean;
+}
+
 export interface OracleEngineFixture {
   eventId?: string;
   home: string;
@@ -334,8 +348,8 @@ export interface OracleEngineFixture {
    *  requires, and (d) trigger NO BET on material conflicting sources. Never
    *  fabricated, never invented. */
   newsIntel?: {
-    home?: Array<{ source: string; summary: string }>;
-    away?: Array<{ source: string; summary: string }>;
+    home?: Array<NewsRowV2>;
+    away?: Array<NewsRowV2>;
   };
   /** True when season averages are genuine venue splits (suppresses HFA).
    *  [M2 fix] DERIVED from real venue stats upstream — no longer hard-coded
@@ -503,11 +517,7 @@ export function buildEnsembleLambda(
     String(process.env[name] ?? "on").toLowerCase() !== "off";
 
   const ratings = fx.ratings;
-  if (
-    flagsOn("ORACLE_PI_RATINGS_LAMBDA") &&
-    ratings?.xgd != null &&
-    Number.isFinite(ratings.xgd)
-  ) {
+  if (flagsOn("ORACLE_PI_RATINGS_LAMBDA") && ratings?.xgd != null && Number.isFinite(ratings.xgd)) {
     // Strength differential → multiplicative tilt, bounded ±8%: positive xgd
     // (home stronger) lifts home λ / trims away λ symmetrically.
     const tilt = Math.max(-0.08, Math.min(0.08, ratings.xgd * 0.12));
@@ -607,6 +617,10 @@ export type MarketType =
   | "htft_draw_draw"
   | "htft_away_away"
   | "htft_draw_away"
+  | "fh_over05"
+  | "fh_under05"
+  | "fh_over15"
+  | "fh_under15"
   | "ah_home_minus025"
   | "ah_home_minus05"
   | "ah_home_minus075"
@@ -626,8 +640,6 @@ export type MarketType =
   | "dnb_away"
   | "match_result";
 
-const cap99 = (p: number): number => Math.min(0.99, Math.max(0.01, p));
-
 export function marketProbFromLambda(
   lH: number,
   lA: number,
@@ -643,22 +655,89 @@ export function marketProbFromLambda(
 
   // ── Over/Under total goals ──
   switch (marketType) {
-    case "over05": return cap99(1 - poissonPmf(0, lam));
-    case "over15": return cap99(sumP((h, a) => h + a > 1.5));
-    case "over175": return cap99(sumP((h, a) => h + a > 1.5));
-    case "over25": return cap99(sumP((h, a) => h + a > 2.5));
-    case "over225": return cap99(sumP((h, a) => h + a > 2));
-    case "over275": return cap99(sumP((h, a) => h + a > 3));
-    case "over325": return cap99(sumP((h, a) => h + a > 3.5));
-    case "over35": return cap99(sumP((h, a) => h + a > 3.5));
-    case "over45": return cap99(sumP((h, a) => h + a > 4.5));
-    case "under15": return cap99(1 - sumP((h, a) => h + a > 1.5));
-    case "under175": return cap99(1 - sumP((h, a) => h + a > 1.5));
-    case "under225": return cap99(1 - sumP((h, a) => h + a > 2));
-    case "under25": return cap99(1 - sumP((h, a) => h + a > 2.5));
-    case "under275": return cap99(1 - sumP((h, a) => h + a > 3));
-    case "under35": return cap99(1 - sumP((h, a) => h + a > 3.5));
-    case "under325": return cap99(1 - sumP((h, a) => h + a > 3.5));
+    case "over05":
+      return cap99(1 - poissonPmf(0, lam));
+    case "over15":
+      return cap99(sumP((h, a) => h + a > 1.5));
+    case "over25":
+      return cap99(sumP((h, a) => h + a > 2.5));
+    case "over35":
+      return cap99(sumP((h, a) => h + a > 3.5));
+    case "over45":
+      return cap99(sumP((h, a) => h + a > 4.5));
+    // [BTB v3 §5] Asian-totals quarter-lines: half stake on each adjacent
+    // line. Boundary (exact N) is a push on the integer leg -> weighted 0.5.
+    case "over175": {
+      const pGe2 = sumP((h, a) => h + a > 1.5); // P(total >= 2)
+      const pEq2 = sumP((h, a) => h + a === 2);
+      return cap99(pGe2 - 0.25 * pEq2); // 1/2 Over1.5 + 1/2 Over2.0
+    }
+    case "over225": {
+      const pGt2 = sumP((h, a) => h + a > 2);
+      const pGt25 = sumP((h, a) => h + a > 2.5);
+      const pEq2 = sumP((h, a) => h + a === 2);
+      return cap99(0.5 * pGt2 + 0.5 * pGt25 + 0.25 * pEq2);
+    }
+    case "over275": {
+      const pGt25 = sumP((h, a) => h + a > 2.5);
+      const pGt3 = sumP((h, a) => h + a > 3);
+      const pEq3 = sumP((h, a) => h + a === 3);
+      return cap99(0.5 * pGt25 + 0.5 * pGt3 + 0.25 * pEq3);
+    }
+    case "over325": {
+      const pGt3 = sumP((h, a) => h + a > 3);
+      const pGt35 = sumP((h, a) => h + a > 3.5);
+      const pEq3 = sumP((h, a) => h + a === 3);
+      return cap99(0.5 * pGt3 + 0.5 * pGt35 + 0.25 * pEq3);
+    }
+    case "under15":
+      return cap99(1 - sumP((h, a) => h + a > 1.5));
+    case "under25":
+      return cap99(1 - sumP((h, a) => h + a > 2.5));
+    case "under35":
+      return cap99(1 - sumP((h, a) => h + a > 3.5));
+    // [BTB v3 §5] Under quarter-lines are exact complements of the overs.
+    case "under175": {
+      const pGe2 = sumP((h, a) => h + a > 1.5);
+      const pEq2 = sumP((h, a) => h + a === 2);
+      return cap99(1 - (pGe2 - 0.25 * pEq2));
+    }
+    case "under225": {
+      const pGt2 = sumP((h, a) => h + a > 2);
+      const pGt25 = sumP((h, a) => h + a > 2.5);
+      const pEq2 = sumP((h, a) => h + a === 2);
+      return cap99(1 - (0.5 * pGt2 + 0.5 * pGt25 + 0.25 * pEq2));
+    }
+    case "under275": {
+      const pGt25 = sumP((h, a) => h + a > 2.5);
+      const pGt3 = sumP((h, a) => h + a > 3);
+      const pEq3 = sumP((h, a) => h + a === 3);
+      return cap99(1 - (0.5 * pGt25 + 0.5 * pGt3 + 0.25 * pEq3));
+    }
+    case "under325": {
+      const pGt3 = sumP((h, a) => h + a > 3);
+      const pGt35 = sumP((h, a) => h + a > 3.5);
+      const pEq3 = sumP((h, a) => h + a === 3);
+      return cap99(1 - (0.5 * pGt3 + 0.5 * pGt35 + 0.25 * pEq3));
+    }
+    // [BTB v3 §1e] First-half totals priced from the HALF grid — first
+    // halves are structurally lower-scoring than full-time.
+    case "fh_over05": {
+      const hm = buildV3HalfGrid(lH, lA);
+      return cap99(gridSumWhere(hm, (h, a) => h + a > 0.5));
+    }
+    case "fh_under05": {
+      const hm = buildV3HalfGrid(lH, lA);
+      return cap99(gridSumWhere(hm, (h, a) => h + a <= 0.5));
+    }
+    case "fh_over15": {
+      const hm = buildV3HalfGrid(lH, lA);
+      return cap99(gridSumWhere(hm, (h, a) => h + a > 1.5));
+    }
+    case "fh_under15": {
+      const hm = buildV3HalfGrid(lH, lA);
+      return cap99(gridSumWhere(hm, (h, a) => h + a <= 1.5));
+    }
   }
 
   // ── BTTS ──
@@ -695,16 +774,22 @@ export function marketProbFromLambda(
   if (marketType === "ah_home_minus15") return cap99(sumP((h, a) => h - 1.5 > a));
   if (marketType === "ah_away_plus15") return cap99(sumP((h, a) => a + 1.5 >= h));
 
-  // ── AH quarter-lines: split-stake across two adjacent lines ──
-  if (marketType === "ah_home_minus025") return cap99(rp.pHome + rp.pDraw * 0.5);
+  // [BTB v3 §4] AH quarter-lines: 50/50 split across two adjacent lines,
+  // push outcomes on the whole-line leg weighted 0.5. Effective probability
+  // = weighted blend of each leg (Benter settlement mechanics).
+  if (marketType === "ah_home_minus025")
+    return cap99(0.5 * (rp.pHome + 0.5 * rp.pDraw) + 0.5 * rp.pHome); // pH + 0.25 pD
   if (marketType === "ah_home_minus075") {
     const winBy1 = sumP((h, a) => h - a === 1);
-    return cap99(rp.pHome + winBy1 * 0.5);
+    // 1/2 AH(-0.5): win on any home win. 1/2 AH(-1): win by 2+, push by 1.
+    return cap99(0.5 * rp.pHome + 0.5 * (sumP((h, a) => h - a >= 2) + 0.5 * winBy1));
   }
-  if (marketType === "ah_away_plus025") return cap99(rp.pAway + rp.pDraw * 0.5);
+  if (marketType === "ah_away_plus025")
+    return cap99(0.5 * (rp.pAway + 0.5 * rp.pDraw) + 0.5 * (rp.pAway + rp.pDraw)); // pA + 0.75 pD
   if (marketType === "ah_away_plus075") {
     const loseBy1 = sumP((h, a) => a - h === 1);
-    return cap99(rp.pAway + loseBy1 * 0.5);
+    // 1/2 AH(+0.5) + 1/2 AH(+1): win/draw full, lose-by-1 pushes on +1 leg.
+    return cap99(0.5 * (rp.pAway + rp.pDraw) + 0.5 * (rp.pAway + rp.pDraw + 0.5 * loseBy1));
   }
 
   // ── Team goals ──
@@ -730,10 +815,8 @@ export function marketProbFromLambda(
     const both = sumP((h, a) => a > h && h + a >= 3);
     return cap99(aw + o25 - both);
   }
-  if (marketType === "home_or_under25")
-    return cap99(rp.pHome + (1 - sumP((h, a) => h + a > 2.5)));
-  if (marketType === "away_or_under25")
-    return cap99(rp.pAway + (1 - sumP((h, a) => h + a > 2.5)));
+  if (marketType === "home_or_under25") return cap99(rp.pHome + (1 - sumP((h, a) => h + a > 2.5)));
+  if (marketType === "away_or_under25") return cap99(rp.pAway + (1 - sumP((h, a) => h + a > 2.5)));
 
   // ── Qualification ──
   if (marketType === "home_to_qualify") return cap99(sumP((h, a) => h >= a));
@@ -748,7 +831,6 @@ export function marketProbFromLambda(
 
   return 0.5;
 }
-
 
 // ── Data Quality Score (55-field spec weighting, analyze_bets.py §DQS) ──────
 
@@ -786,25 +868,57 @@ export interface NewsEvidence {
   /** Summaries that materially conflict (e.g. one source rules a key player in,
    *  another out) — gated to NO BET for that side's markets. */
   conflicting: string[];
+  /** [BTB Gate 2] Availability/injury claims whose source date is missing or
+   *  older than 48h before kickoff — UNVERIFIED, never "sidelined". */
+  stale: string[];
+  /** [BTB Gate 2/9] v2 rows flagged verified=false plus lineup/tactics claims
+   *  without a named publication date — downgrade confidence. */
+  unverified: number;
   /** One independent evidence class now confirmed (feeds GEM ≥2 rule). */
   supportsRecommendation: boolean;
 }
 
 /** Classify ingested news rows into a gating evidence summary. Pure, no I/O. */
-export function evaluateNewsIntel(
-  fx: OracleEngineFixture
-): NewsEvidence {
-  const h = fx.newsIntel?.home ?? [];
-  const a = fx.newsIntel?.away ?? [];
+export function evaluateNewsIntel(fx: OracleEngineFixture): NewsEvidence {
+  const h: NewsRowV2[] = fx.newsIntel?.home ?? [];
+  const a: NewsRowV2[] = fx.newsIntel?.away ?? [];
   const home = h.length;
   const away = a.length;
   const conflicting: string[] = [];
+  const stale: string[] = [];
+  let unverified = 0;
+  // [BTB v3 §7] Gate 2 (48h injury sourcing) + Gate 9 (dated lineup claims)
+  // from news_v2 structured fields; legacy plain rows keep the text path.
+  const isAvailV2 = (r: NewsRowV2): boolean =>
+    r.category === "injury" ||
+    r.category === "suspension" ||
+    r.category === "availability" ||
+    /out|injured|ruled|doubt|suspended|returns|fitness/i.test(r.summary);
+  const isLineupV2 = (r: NewsRowV2): boolean => r.category === "lineup" || r.category === "tactics";
+  const kickoffRaw = String(fx.kickoffUtc ?? "");
+  const kickoffMs = Number.isFinite(Date.parse(kickoffRaw)) ? Date.parse(kickoffRaw) : Date.now();
+  const fresh48 = (r: NewsRowV2): boolean => {
+    if (!r.sourceDateUtc) return false;
+    const tt = Date.parse(r.sourceDateUtc);
+    return Number.isFinite(tt) && kickoffMs - tt <= 48 * 60 * 60 * 1000;
+  };
+  for (const r of [...h, ...a]) {
+    if (isAvailV2(r) && (!r.source || !fresh48(r))) {
+      stale.push(`Gate2-availability: ${r.source || "unnamed"} ${r.summary.slice(0, 60)}`);
+    }
+    if (isLineupV2(r) && (!r.source || !r.sourceDateUtc)) unverified += 1;
+    if (r.verified === false && isAvailV2(r)) unverified += 1;
+  }
   // Collapse to lower-case once; flag material cross-source conflicts by shared
   // entity + opposed polarity. A simple, honest heuristic: any two rows that
   // both mention the same key player/team with opposing injure/out vs in/return
   // polarity within the same fixture are a conflict.
   const conflictPairs: Array<[string, RegExp, RegExp]> = [
-    ["availability", /out|injured|ruled|doubt|suspended/i, /available|return|fit|starting|recover/i],
+    [
+      "availability",
+      /out|injured|ruled|doubt|suspended/i,
+      /available|return|fit|starting|recover/i,
+    ],
   ];
   const text = [...h, ...a].map((r) => `${r.source} ${r.summary}`);
   for (const [name, neg, pos] of conflictPairs) {
@@ -816,12 +930,30 @@ export function evaluateNewsIntel(
       );
     }
   }
+  // [BTB v3 §7] Explicit v2 conflict: same player, opposed polarity.
+  const byPlayer = new Map<string, NewsRowV2[]>();
+  for (const r of [...h, ...a]) {
+    if (r.player) {
+      const k = r.player.toLowerCase();
+      const arr = byPlayer.get(k) ?? [];
+      arr.push(r);
+      byPlayer.set(k, arr);
+    }
+  }
+  for (const [player, rows] of byPlayer) {
+    const neg = rows.filter((r) => r.polarity === "negative");
+    const pos = rows.filter((r) => r.polarity === "positive");
+    if (neg.length > 0 && pos.length > 0) {
+      conflicting.push(`v2-${player}: ${neg.length} negative vs ${pos.length} positive`);
+    }
+  }
   // Confirmed news (positive squad/availability signal OR market-relevant detail
   // with a named source) upgrades to a usable evidence class — but only when at
   // least one row actually says something concrete rather than a bare headline.
   const concrete = [...h, ...a].filter((r) => (r.summary?.length ?? 0) > 8);
-  const supportsRecommendation = concrete.length >= 2 && conflicting.length === 0;
-  return { home, away, conflicting, supportsRecommendation };
+  const supportsRecommendation =
+    concrete.length >= 2 && conflicting.length === 0 && stale.length === 0 && unverified === 0;
+  return { home, away, conflicting, stale, unverified, supportsRecommendation };
 }
 
 /** [M1] DQS-gap adjustment from news coverage: + presence of verifiable news
@@ -834,7 +966,8 @@ export function applyNewsDqs(fx: OracleEngineFixture, dqs: number): number {
   if (total === 0) return dqs; // no news input — neutral, existing baseline
   const coverageCredit = Math.min(8, total * 2);
   const conflictPenalty = ev.conflicting.length * 4;
-  return Math.max(0, Math.min(100, dqs + coverageCredit - conflictPenalty));
+  const gatePenalty = ev.stale.length * 4 + Math.min(4, ev.unverified * 2);
+  return Math.max(0, Math.min(100, dqs + coverageCredit - conflictPenalty - gatePenalty));
 }
 
 /** [M1, BTB §4] Tier-shift: material conflicts or missing news on an otherwise
@@ -842,13 +975,12 @@ export function applyNewsDqs(fx: OracleEngineFixture, dqs: number): number {
  *  news with no conflict can hold the tier. */
 export function newsTierShift(fx: OracleEngineFixture, tier: string): string {
   const ev = evaluateNewsIntel(fx);
-  if (ev.conflicting.length > 0) {
+  if (ev.conflicting.length > 0 || ev.stale.length > 0 || ev.unverified > 0) {
     if (tier === "A") return "B";
     if (tier === "B") return "C";
   }
   return tier;
 }
-
 
 // ── Post-mortem gates G1–G7 (46-bet review, 31W/15L/2V, 67.4%) ──────────────
 
@@ -1047,6 +1179,10 @@ export interface OracleBetCandidate {
   /** [BTB v3 Stage 17] Strongest honest case AGAINST this totals/BTTS pick,
    *  and why it survived on quantitative evidence. */
   devilsAdvocate?: string;
+  /** [BTB §8c] Gate-12 base-rate anchoring chain (totals/BTTS picks only):
+   *  "League O2.5 base X% → model Y% (Δ…) — anchored by real xG / ≥6-match
+   *  sample / ±5pp doctrine band". Rendered verbatim in the report. */
+  baseRateChain?: string;
 }
 
 export interface FixtureAnalysis {
@@ -1141,8 +1277,7 @@ function engineFamilyOf(mt: MarketType): string {
   if (s.startsWith("ah_")) return "asian-handicap";
   if (s.startsWith("dc_") || s.startsWith("dnb_")) return "insurance";
   if (s.startsWith("btts_")) return "btts";
-  if (s.startsWith("over") || s.startsWith("under") || s.startsWith("team_"))
-    return "goals-total";
+  if (s.startsWith("over") || s.startsWith("under") || s.startsWith("team_")) return "goals-total";
   return "result";
 }
 
@@ -1158,10 +1293,23 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
     [r.awayDominant, "Away-dominant"],
     [r.balanced, "Balanced"],
   ];
-  for (const [on, label] of labels) if (on) flags.push({ kind: "regime", label, basis: "model", strength: "signal" });
-  if (a.ensemble.hasRealXg) flags.push({ kind: "xg", label: "Real xG", basis: "xg", strength: "data" });
-  if (a.dqs >= 70) flags.push({ kind: "quality", label: "High data quality", basis: "dqs", strength: "data" });
-  const tag = r.lowScoring ? "low-scoring" : r.highScoring ? "high-scoring" : r.drawHeavy ? "draw-heavy" : r.homeDominant ? "home-dominant" : r.awayDominant ? "away-dominant" : "balanced";
+  for (const [on, label] of labels)
+    if (on) flags.push({ kind: "regime", label, basis: "model", strength: "signal" });
+  if (a.ensemble.hasRealXg)
+    flags.push({ kind: "xg", label: "Real xG", basis: "xg", strength: "data" });
+  if (a.dqs >= 70)
+    flags.push({ kind: "quality", label: "High data quality", basis: "dqs", strength: "data" });
+  const tag = r.lowScoring
+    ? "low-scoring"
+    : r.highScoring
+      ? "high-scoring"
+      : r.drawHeavy
+        ? "draw-heavy"
+        : r.homeDominant
+          ? "home-dominant"
+          : r.awayDominant
+            ? "away-dominant"
+            : "balanced";
   const top = a.candidates[0];
   return {
     flags,
@@ -1176,7 +1324,15 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
 
 /** Build the BTB §26 seven-slot block from an engine fixture analysis. */
 export function buildEngineAbsoluteSelection(a: FixtureAnalysis): EngineAbsoluteSelection {
-  type Row = { market: string; odds: number; ev: number; modelProb: number; family: string; reason: string; gatePass: boolean };
+  type Row = {
+    market: string;
+    odds: number;
+    ev: number;
+    modelProb: number;
+    family: string;
+    reason: string;
+    gatePass: boolean;
+  };
   const rows: Row[] = a.candidates.map((c) => ({
     market: c.market,
     odds: c.bookOdds,
@@ -1191,14 +1347,30 @@ export function buildEngineAbsoluteSelection(a: FixtureAnalysis): EngineAbsolute
   const rejected = rows.filter((r) => !qualify(r));
   const byEv = (x: Row, y: Row) => y.ev - x.ev;
   const slot = (r: Row | null | undefined): EngineAbsoluteSelectionSlot | null =>
-    r ? { market: r.market, odds: r.odds, ev: r.ev, modelProb: r.modelProb, family: r.family, reason: r.reason } : null;
+    r
+      ? {
+          market: r.market,
+          odds: r.odds,
+          ev: r.ev,
+          modelProb: r.modelProb,
+          family: r.family,
+          reason: r.reason,
+        }
+      : null;
 
   const bestBet = qualifying.length ? [...qualifying].sort(byEv)[0] : null;
-  const altPool = qualifying.filter((r) => (bestBet == null || r.market !== bestBet.market) && (bestBet == null || r.family !== bestBet.family));
+  const altPool = qualifying.filter(
+    (r) =>
+      (bestBet == null || r.market !== bestBet.market) &&
+      (bestBet == null || r.family !== bestBet.family)
+  );
   const bestAlternative = altPool.length ? [...altPool].sort(byEv)[0] : null;
-  const bestAsianHandicap = qualifying.filter((r) => r.family === "asian-handicap").sort(byEv)[0] ?? null;
+  const bestAsianHandicap =
+    qualifying.filter((r) => r.family === "asian-handicap").sort(byEv)[0] ?? null;
   const bestAsianTotal = qualifying.filter((r) => r.family === "goals-total").sort(byEv)[0] ?? null;
-  const gem = a.candidates.filter((c) => c.gem && c.gatePass && c.ev > 0).sort((x, y) => y.ev - x.ev)[0];
+  const gem = a.candidates
+    .filter((c) => c.gem && c.gatePass && c.ev > 0)
+    .sort((x, y) => y.ev - x.ev)[0];
   const avoid = rejected.length ? [...rejected].sort((x, y) => y.modelProb - x.modelProb)[0] : null;
 
   return {
@@ -1206,11 +1378,22 @@ export function buildEngineAbsoluteSelection(a: FixtureAnalysis): EngineAbsolute
     bestAlternative: slot(bestAlternative),
     bestAsianHandicap: slot(bestAsianHandicap),
     bestAsianTotal: slot(bestAsianTotal),
-    bestGem: gem ? slot({ market: gem.market, odds: gem.bookOdds, ev: gem.ev, modelProb: gem.modelProb, family: engineFamilyOf(gem.marketType), reason: gem.rationale, gatePass: true }) : null,
+    bestGem: gem
+      ? slot({
+          market: gem.market,
+          odds: gem.bookOdds,
+          ev: gem.ev,
+          modelProb: gem.modelProb,
+          family: engineFamilyOf(gem.marketType),
+          reason: gem.rationale,
+          gatePass: true,
+        })
+      : null,
     avoid: slot(avoid),
-    verdict: qualifying.length === 0
-      ? "NO BET — no market meets the evidence/EV threshold (BTB §31)."
-      : `BEST BET: ${bestBet!.market} @ ${bestBet!.odds.toFixed(2)} (EV +${(bestBet!.ev * 100).toFixed(1)}%).`,
+    verdict:
+      qualifying.length === 0
+        ? "NO BET — no market meets the evidence/EV threshold (BTB §31)."
+        : `BEST BET: ${bestBet!.market} @ ${bestBet!.odds.toFixed(2)} (EV +${(bestBet!.ev * 100).toFixed(1)}%).`,
     noBet: qualifying.length === 0,
   };
 }
@@ -1248,15 +1431,22 @@ export function crossMarketConsistency(a: FixtureAnalysis): CrossMarketConsisten
   const top = a.candidates[0];
   // Close match + low goals ⇒ AH/DC/DNB insurance preferred over outright.
   if (r.lowScoring && r.balanced)
-    prompts.push("close match + low-scoring regime — test AH +0.25/+0.5, DNB, U3.0/U2.5 insurance before any outright");
+    prompts.push(
+      "close match + low-scoring regime — test AH +0.25/+0.5, DNB, U3.0/U2.5 insurance before any outright"
+    );
   // Strong favourite + low goals ⇒ favourite-0 AH / team-over-0.5 angle.
   if (r.lowScoring && (r.homeDominant || r.awayDominant))
-    prompts.push("strong favourite in a low-scoring spot — favourite 0 AH / −0.25 / team over 0.5 beats the straight win");
+    prompts.push(
+      "strong favourite in a low-scoring spot — favourite 0 AH / −0.25 / team over 0.5 beats the straight win"
+    );
   // One side unlikely to score ⇒ BTTS-No / opponent unders investigation.
   if (r.lowScoring && a.pHome + a.pAway > 1.35 && Math.abs(a.pHome - a.pAway) > 0.35)
     prompts.push("lopsided low-scoring profile — investigate BTTS No / weaker-side team unders");
   // Draw-heavy ⇒ flag DC-12-style legs (G5 already vetoes; surface as prompt).
-  if (r.drawHeavy) prompts.push(`draw-heavy regime (${(a.pDraw * 100).toFixed(0)}%) — DC 12-family legs lose exactly on the draw`);
+  if (r.drawHeavy)
+    prompts.push(
+      `draw-heavy regime (${(a.pDraw * 100).toFixed(0)}%) — DC 12-family legs lose exactly on the draw`
+    );
   if (top && !top.gem && top.ev > 0.08)
     prompts.push("top edge >8pp without GEM corroboration — re-check for stale odds or model heat");
   return { consistent: prompts.length === 0, prompts };
@@ -1276,8 +1466,7 @@ export interface OddsMovement {
 }
 
 /** CLV honesty line required on every fixture block pre-kickoff (BTB §21). */
-export const CLV_HONESTY_NOTE =
-  "Closing Line Value: Not yet determinable (pre-kickoff).";
+export const CLV_HONESTY_NOTE = "Closing Line Value: Not yet determinable (pre-kickoff).";
 
 /** Derive movement from an opening/current pair; undefined-safe. */
 export function deriveOddsMovement(o: OddsMovement): OddsMovement {
@@ -1327,7 +1516,6 @@ export function buildEnginePanel(a: FixtureAnalysis): EnginePanel | null {
   };
 }
 
-
 export interface EngineAbsoluteSelectionSlot {
   market: string;
   odds: number;
@@ -1362,7 +1550,6 @@ export interface EnginePanel {
   h2hSummary: string;
   newsIntel: { home: number; away: number };
 }
-
 
 // ── Per-fixture candidate extraction ────────────────────────────────────────
 
@@ -1425,6 +1612,10 @@ const FAMILY_PRIORITY: Partial<Record<MarketType, number>> = {
   ah_away_plus075: 5,
   home_or_under25: 15,
   away_or_under25: 15,
+  fh_over05: 19,
+  fh_under05: 19,
+  fh_over15: 20,
+  fh_under15: 20,
   match_result: 99, // deprioritized last resort
 };
 
@@ -1465,6 +1656,10 @@ const MARKET_LABELS: Record<MarketType, string> = {
   dc_x2: "Double Chance X2",
   dnb_home: "DNB Home",
   dnb_away: "DNB Away",
+  fh_over05: "FH Over 0.5",
+  fh_under05: "FH Under 0.5",
+  fh_over15: "FH Over 1.5",
+  fh_under15: "FH Under 1.5",
   match_result: "Match Result",
   over175: "Over 1.75 Goals",
   over225: "Over 2.25 Goals",
@@ -1652,8 +1847,7 @@ export function analyzeFixture(
   const useShin =
     // [F6, owner 2026-08-25] Default ON — Shin correction applied now.
     String(process.env.ORACLE_SHIN_DEVIG ?? "on").toLowerCase() !== "off";
-  let fair: [number, number, number] | null =
-    oh && od && oa ? devig3(oh, od, oa) : null;
+  let fair: [number, number, number] | null = oh && od && oa ? devig3(oh, od, oa) : null;
   if (useShin && oh && od && oa) {
     const shin = shinDevig3(oh, od, oa);
     if (shin) fair = shin;
@@ -1667,7 +1861,11 @@ export function analyzeFixture(
   const consD = odds.consensus1x2?.draw ?? null;
   const consA = odds.consensus1x2?.away ?? null;
   const consensusFair =
-    consH && consD && consA ? (useShin ? shinDevig3(consH, consD, consA) ?? devig3(consH, consD, consA) : devig3(consH, consD, consA)) : null;
+    consH && consD && consA
+      ? useShin
+        ? (shinDevig3(consH, consD, consA) ?? devig3(consH, consD, consA))
+        : devig3(consH, consD, consA)
+      : null;
 
   const regime = detectRegime(lH, lA, fx, fair);
 
@@ -1701,8 +1899,7 @@ export function analyzeFixture(
   if (s0.overunder?.home && s0.overunder?.away) statBacking.push("O/U hit-rates");
   if ((s0.h2h?.total ?? 0) >= 3) {
     const ms = s0.h2h?.matches ?? [];
-    const overs =
-      ms.length > 0 ? ms.filter((m) => m.homeGoals + m.awayGoals > 2.5).length : 0;
+    const overs = ms.length > 0 ? ms.filter((m) => m.homeGoals + m.awayGoals > 2.5).length : 0;
     statBacking.push(
       overs / Math.max(1, ms.length) >= 0.6
         ? `H2H overs ${overs}/${ms.length}`
@@ -1714,9 +1911,7 @@ export function analyzeFixture(
     const hw = wins(s0.form.home.last5);
     const aw = wins(s0.form.away.last5);
     if (hw !== aw) {
-      statBacking.push(
-        `form edge (home ${hw}W vs away ${aw}W last-5)`
-      );
+      statBacking.push(`form edge (home ${hw}W vs away ${aw}W last-5)`);
     } else {
       statBacking.push("matched form");
     }
@@ -1779,6 +1974,10 @@ export function analyzeFixture(
     "htft_draw_away",
     "home_to_qualify",
     "away_to_qualify",
+    "fh_over05",
+    "fh_under05",
+    "fh_over15",
+    "fh_under15",
     "match_result",
   ];
 
@@ -1834,10 +2033,7 @@ export function analyzeFixture(
     // 0.40 ceiling by data quality/xG). This kills hallucinated edges like the
     // Östers IF "DC 1X @ 94.8% (+11.4pp)" produced by an unblended outlier λ.
     const completeness01 = Math.min(1, base.dqs / 100);
-    const wModel = Math.min(
-      0.4,
-      0.15 + 0.15 * completeness01 + (info.hasRealXg ? 0.1 : 0)
-    );
+    const wModel = Math.min(0.4, 0.15 + 0.15 * completeness01 + (info.hasRealXg ? 0.1 : 0));
 
     // Per-family de-vigged reference probability q (falls back to raw implied).
     let qFair = bookProb;
@@ -1845,17 +2041,15 @@ export function analyzeFixture(
       const idx = raw.label.includes("Home") ? 0 : raw.label.includes("Draw") ? 1 : 2;
       qFair = fair[idx] ?? bookProb;
     } else if (raw.marketType.startsWith("dc_") || raw.marketType === "match_result") {
-      const legs = [odds.dc?.["1x"], odds.dc?.["12"], odds.dc?.x2]
-        .map((v) => (typeof v === "number" && v > 1 ? 1 / v : null));
+      const legs = [odds.dc?.["1x"], odds.dc?.["12"], odds.dc?.x2].map((v) =>
+        typeof v === "number" && v > 1 ? 1 / v : null
+      );
       const s = legs.reduce<number>((acc, v) => acc + (v ?? 0), 0);
       if (s > 1) {
         const li = raw.marketType === "dc_1x" ? 0 : raw.marketType === "dc_12" ? 1 : 2;
         qFair = (legs[li] ?? bookProb) / s;
       }
-    } else if (
-      raw.marketType === "btts_yes" ||
-      raw.marketType === "btts_no"
-    ) {
+    } else if (raw.marketType === "btts_yes" || raw.marketType === "btts_no") {
       const dv = devig2(odds.btts?.yes ?? 0, odds.btts?.no ?? 0);
       if (dv) qFair = raw.marketType === "btts_yes" ? dv[0] : dv[1];
     } else if (raw.marketType === "dnb_home" || raw.marketType === "dnb_away") {
@@ -1876,34 +2070,36 @@ export function analyzeFixture(
     }
 
     // Blended probability — the number that is actually bet.
-    const probBlended = Math.max(
-      0.01,
-      Math.min(0.99, (1 - wModel) * qFair + wModel * pModel)
-    );
-    const modelHot = Math.abs(pModel - qFair) > 0.25;
-    if (modelHot) {
-      // Divergence beyond 25pp even before penalties ⇒ model error, logged.
-      vetoedBy.push(`${raw.label}: model-market divergence ${(Math.abs(pModel - qFair) * 100).toFixed(1)}pp`);
-      continue;
-    }
+    const probBlended = Math.max(0.01, Math.min(0.99, (1 - wModel) * qFair + wModel * pModel));
     // [Gate 5 HARD] Mechanical derived markets (DC/DNB/AH +/-0.5) must be
     // internally consistent with our own raw 1X2 grid. A quoted de-vigged
     // price implying >3pp divergence from the 1X2-derived value is presumed
     // erroneous -> discard (owner doctrine v3, blocking).
     if (qFair !== bookProb) {
       let derived: number | null = null;
-      if (raw.marketType === "dc_1x") derived = pHome + pDraw;
-      else if (raw.marketType === "dc_x2") derived = pDraw + pAway;
-      else if (raw.marketType === "dc_12") derived = pHome + pAway;
-      else if (raw.marketType === "dnb_home")
-        derived = pHome + pAway > 0 ? pHome / (pHome + pAway) : null;
-      else if (raw.marketType === "dnb_away")
-        derived = pHome + pAway > 0 ? pAway / (pHome + pAway) : null;
-      else if (raw.marketType === "ah_home_minus05") derived = pHome;
-      else if (raw.marketType === "ah_away_plus05") derived = pDraw + pAway;
+      const _mt = raw.marketType;
+      // [BTB §4 Gate 5 + v3 §6d] Every MECHANICAL derivative (DC, DNB,
+      // all AH lines incl. quarter-lines, Asian-totals quarter-lines) must
+      // agree with the value implied by OUR OWN scoreline grid. A quoted
+      // de-vigged price implying >3pp divergence is presumed erroneous.
+      if (
+        _mt.startsWith("dc_") ||
+        _mt.startsWith("dnb_") ||
+        _mt.startsWith("ah_") ||
+        _mt === "over175" ||
+        _mt === "under175" ||
+        _mt === "over225" ||
+        _mt === "under225" ||
+        _mt === "over275" ||
+        _mt === "under275" ||
+        _mt === "over325" ||
+        _mt === "under325"
+      ) {
+        derived = marketProbFromLambda(lH, lA, _mt, info.rho);
+      }
       if (derived != null && Math.abs(qFair - derived) > 0.03) {
         vetoedBy.push(
-          `${raw.label}: cross-market inconsistent quote (de-vigged ${(qFair * 100).toFixed(1)}% vs 1X2-derived ${(derived * 100).toFixed(1)}%)`
+          `${raw.label}: cross-market inconsistent quote (de-vigged ${(qFair * 100).toFixed(1)}% vs grid-derived ${(derived * 100).toFixed(1)}%)`
         );
         continue;
       }
@@ -2013,7 +2209,9 @@ export function analyzeFixture(
       const consP = consensusFair[idx] ?? null;
       if (consP != null && prob <= consP) {
         gatePass = false;
-        gateReasons.push(`no-consensus-edge (${((consP - prob) * 100).toFixed(1)}pp short of consensus)`);
+        gateReasons.push(
+          `no-consensus-edge (${((consP - prob) * 100).toFixed(1)}pp short of consensus)`
+        );
       }
     }
 
@@ -2037,7 +2235,9 @@ export function analyzeFixture(
     if (isOverish) {
       const ms = s0.h2h?.matches ?? [];
       const h2hOversPct =
-        ms.length >= 3 ? ms.filter((m) => m.homeGoals + m.awayGoals > 2.5).length / ms.length : null;
+        ms.length >= 3
+          ? ms.filter((m) => m.homeGoals + m.awayGoals > 2.5).length / ms.length
+          : null;
       let ouRate: number | null = null;
       const ouVals = [
         ...Object.values(s0.overunder?.home ?? {}),
@@ -2054,10 +2254,7 @@ export function analyzeFixture(
       if (!overSupported) continue; // goals-up pick in a goals-down profile
       // Micro-line quality bar: single-team Over 0.5 only when that side
       // genuinely scores (≥0.85/match) — otherwise it is pure noise-mining.
-      if (
-        (mtStr === "team_away_over05" || mtStr === "team_home_over05") &&
-        prob < 0.6
-      ) {
+      if ((mtStr === "team_away_over05" || mtStr === "team_home_over05") && prob < 0.6) {
         continue;
       }
       const sideScored =
@@ -2073,14 +2270,10 @@ export function analyzeFixture(
       ) {
         continue;
       }
-    } else if (
-      mtStr === "under15" ||
-      mtStr === "under25" ||
-      mtStr === "under35" ||
-      mtStr === "btts_no"
-    ) {
+    } else if (mtStr.startsWith("under") || mtStr === "btts_no") {
       // Under-bets are banned from delivery, but if one ever reaches here it
       // must at least be direction-supported by the low-scoring regime.
+      // [v3 §6c] Covers under15/25/35 plus quarter-lines and FH unders.
       if (!regime.lowScoring) continue;
     }
 
@@ -2092,9 +2285,7 @@ export function analyzeFixture(
       const minN = Math.min(fx.nHome ?? 0, fx.nAway ?? 0);
       const earlySeason = minN < 3;
       const devOk =
-        Math.abs(pModel - baseRate) <= 0.05 ||
-        info.hasRealXg ||
-        (!earlySeason && minN >= 6);
+        Math.abs(pModel - baseRate) <= 0.05 || info.hasRealXg || (!earlySeason && minN >= 6);
       if (!devOk && Math.abs(pModel - baseRate) > 0.05) {
         continue; // unanchored totals/BTTS estimate -> NO BET per doctrine v3
       }
@@ -2108,6 +2299,14 @@ export function analyzeFixture(
     }
 
     const stabilityPp = lineSensitivity(lH, lA, raw.marketType);
+    // [BTB §8c] Gate-12 base-rate chain — emitted per totals/BTTS pick so the
+    // renderer can show "league base → model estimate → justification".
+    const gate12Base = leagueBaseO25?.[fx.league];
+    const gate12MinN = Math.min(fx.nHome ?? 0, fx.nAway ?? 0);
+    const baseRateChain =
+      gate12Base != null && (isOverish || mtStr.startsWith("btts"))
+        ? `League O2.5 base ${((gate12Base as number) * 100).toFixed(1)}% → model ${(pModel * 100).toFixed(1)}% (Δ${((pModel - (gate12Base as number)) * 100).toFixed(1)}pp) — anchored by ${info.hasRealXg ? "real xG" : gate12MinN >= 6 ? `${gate12MinN}-match sample` : "±5pp doctrine band"}`
+        : undefined;
     const { overallScore, classification } = rankMarket({
       modelProb: prob,
       modelAgreement: info.hasRealXg ? "high" : "medium",
@@ -2135,7 +2334,8 @@ export function analyzeFixture(
     // extra evidence credit ⇒ fewer false GEMs.
     const obviousFamilies = new Set(["dc_1x", "dc_x2", "dc_12", "dnb_home", "dnb_away"]);
     const newsSupportsGem = news.supportsRecommendation;
-    const evidenceClasses = (regime.lowScoring || regime.highScoring ? 1 : 0) + (newsSupportsGem ? 1 : 0);
+    const evidenceClasses =
+      (regime.lowScoring || regime.highScoring ? 1 : 0) + (newsSupportsGem ? 1 : 0);
     const gem =
       !obviousFamilies.has(raw.marketType) &&
       ev > 0 &&
@@ -2214,28 +2414,28 @@ export function analyzeFixture(
         isOverish || mtStr.startsWith("btts")
           ? `Counter-case: base-rate context may already be priced; regression-to-mean risk if recent goals came from wasteful finishing; small sample (${Math.min(fx.nHome ?? 0, fx.nAway ?? 0)} matches); returning attackers could flip the profile. Survives on ${corroboration.length} quantitative corroboration(s) and blended edge ${(edge * 100).toFixed(1)}pp over de-vig.`
           : undefined,
+      ...(baseRateChain ? { baseRateChain } : {}),
       ...(calF !== 1 ? { preCalibrationProb: raw.prob } : {}),
       // [Benter framework] Fractional Kelly staking. Full Kelly f* = p − q/b
       // (= ev/(odds−1)); professionals bet QUARTER Kelly to absorb model error.
       // Scaled by tier conviction (A 1.0 → E 0.25) and capped at 2% bankroll
       // per pick so a single slate bet can never dominate the bankroll.
-      stakePct:
-        (() => {
-          const fullKelly = raw.odds > 1 ? ev / (raw.odds - 1) : 0;
-          if (!(fullKelly > 0)) return 0;
-          const tierMult =
-            cls === "STRONGLY Recommended"
-              ? 1.0
-              : cls === "Recommended"
-                ? 0.75
-                : cls === "Viable / Conservative"
-                  ? 0.5
-                  : cls === "Consider"
-                    ? 0.25
-                    : 0;
-          const quarterKelly = fullKelly * 0.25 * tierMult;
-          return Math.round(Math.min(2, Math.max(0, quarterKelly)) * 10000) / 100; // % of bankroll, 2dp
-        })(),
+      stakePct: (() => {
+        const fullKelly = raw.odds > 1 ? ev / (raw.odds - 1) : 0;
+        if (!(fullKelly > 0)) return 0;
+        const tierMult =
+          cls === "STRONGLY Recommended"
+            ? 1.0
+            : cls === "Recommended"
+              ? 0.75
+              : cls === "Viable / Conservative"
+                ? 0.5
+                : cls === "Consider"
+                  ? 0.25
+                  : 0;
+        const quarterKelly = fullKelly * 0.25 * tierMult;
+        return Math.round(Math.min(2, Math.max(0, quarterKelly)) * 10000) / 100; // % of bankroll, 2dp
+      })(),
     });
   }
 
@@ -2250,11 +2450,7 @@ export function analyzeFixture(
   const hardVeto =
     vetoedBy.length > 0 && vetoedBy.some((v) => !v.includes("capped") && !v.includes("divergence"));
   const status: FixtureAnalysis["status"] =
-    top.length > 0
-      ? "ANALYZED"
-      : hardVeto
-        ? "GATE_VETOED"
-        : "INSUFFICIENT_DATA";
+    top.length > 0 ? "ANALYZED" : hardVeto ? "GATE_VETOED" : "INSUFFICIENT_DATA";
 
   return {
     ...base,
@@ -2400,10 +2596,7 @@ export function tierMinMarkets(tier: LeagueTier, strict: number, loose: number):
  *  goals/game (Bundesliga ~3.19, Eredivisie ~3.20, Swiss SL ~3.05,
  *  Eliteserien ~3.09 per owner-cited averages). Drives goals-market
  *  prioritization in selection. */
-export function isGoalRichLeague(
-  league: string,
-  lakeBaselines?: Record<string, number>
-): boolean {
+export function isGoalRichLeague(league: string, lakeBaselines?: Record<string, number>): boolean {
   return getLeagueParams(league, lakeBaselines) >= 3.0;
 }
 
@@ -2504,7 +2697,6 @@ export function sortFixturesByPriority<T extends { league: string }>(
     .map((x) => x.item);
 }
 
-
 /** Depth floor for a specific fixture: top-league fixtures are held to a much
  *  lower bar (ORACLE_TOP_LEAGUE_MIN_MARKETS, default 30) so a thin enrichment
  *  day degrades their candidate quality instead of erasing them from the
@@ -2554,9 +2746,9 @@ export function runOracleBetMarketEngine(
     );
   }
   // [A1 ELIMINATED] The 151-market depth floor no longer gates analysis.
-// ALL fixtures are analyzed; thin catalogues are annotated instead of erased,
-// and league-tier prioritization decides what reaches the Top-39.
-const eligibleRaw = fixtures;
+  // ALL fixtures are analyzed; thin catalogues are annotated instead of erased,
+  // and league-tier prioritization decides what reaches the Top-39.
+  const eligibleRaw = fixtures;
 
   // [Phase 7 #2] Fixture dedupe — the old prioritise.ts dedupe gap. Duplicate
   // fixtures (same pairing scraped twice under different event ids, or league
@@ -2597,7 +2789,8 @@ const eligibleRaw = fixtures;
         (() => {
           const ms = fx.stats?.h2h?.matches ?? [];
           return (
-            ms.length > 0 && ms.filter((m) => m.homeGoals + m.awayGoals > 2.5).length / ms.length >= 0.6
+            ms.length > 0 &&
+            ms.filter((m) => m.homeGoals + m.awayGoals > 2.5).length / ms.length >= 0.6
           );
         })(),
       restDaysMin: fx.stats?.congestion?.home?.rest_days ?? null,
@@ -2607,8 +2800,8 @@ const eligibleRaw = fixtures;
   eligible.push(...ordered);
 
   const analyses = eligible.map((fx) =>
-  analyzeFixture(fx, nowUtc, opts.lakeBaselines, opts.calibrationFactor)
-);
+    analyzeFixture(fx, nowUtc, opts.lakeBaselines, opts.calibrationFactor)
+  );
 
   const allCandidates = analyses.flatMap((a) => a.candidates);
   const viable = allCandidates.filter(
@@ -2642,9 +2835,9 @@ const eligibleRaw = fixtures;
   const tierOrder = ["A", "B", "C", "D", "E"];
   const selected: OracleBetCandidate[] = [];
   const familyUsedPerFixture = new Map<string, Set<string>>();
-  // [F4b] Slate-level market-type cap: max 5 picks of the SAME market type
-  // across the whole Top-39 — forces variety instead of 11x "Away Over 0.5".
-  const typeCounts = new Map<MarketType, number>();
+  // [BTB v3 §6] Market-type cap REMOVED by doctrine: rank purely by
+  // risk-adjusted EV — a slate dominated by one type is correct when the
+  // data supports it. Per-fixture family dedupe stays (no true duplicates).
   // [Owner fix] Total slate exposure cap: never stake >30% of bankroll in one
   // day. Prevents the "39 short-priced bankers at 7% Kelly each" blow-up.
   const MAX_SLATE_STAKE_PCT = 30;
@@ -2663,13 +2856,7 @@ const eligibleRaw = fixtures;
       }
       const fam = engineFamilyOf(c.marketType);
       if (fams.has(fam)) continue; // one market per family per fixture
-      const tc = typeCounts.get(c.marketType) ?? 0;
-      // [Owner fix] Slate diversity: max 4 picks of the SAME market type.
-      // Prevents 16x "Away or Under 2.5" monoculture even when that type
-      // appears most frequently among viable candidates.
-      if (tc >= 4) continue;
       fams.add(fam);
-      typeCounts.set(c.marketType, tc + 1);
       selected.push(c);
       runningStakePct += cStake;
     }
@@ -2770,7 +2957,11 @@ const eligibleRaw = fixtures;
     if (fx.venueSplitUsed == null) missing.push("venueSplit");
     if (!fx.newsIntel?.home?.length && !fx.newsIntel?.away?.length) missing.push("newsIntel");
     if (missing.length) {
-      gapManifest.push({ key: fx.eventId ?? `${fx.home}-${fx.away}`, fixture: `${fx.home} v ${fx.away}`, missing });
+      gapManifest.push({
+        key: fx.eventId ?? `${fx.home}-${fx.away}`,
+        fixture: `${fx.home} v ${fx.away}`,
+        missing,
+      });
     }
   }
 
@@ -2782,7 +2973,7 @@ const eligibleRaw = fixtures;
     const greenFlags = a.status === "ANALYZED" ? buildEngineGreenFlags(a) : buildEmptyGreenFlags();
     const absoluteSelection =
       a.status === "ANALYZED" ? buildEngineAbsoluteSelection(a) : buildEmptyAbsoluteSelection();
-    const panel = a.status === "ANALYZED" ? buildEnginePanel(a) ?? undefined : undefined;
+    const panel = a.status === "ANALYZED" ? (buildEnginePanel(a) ?? undefined) : undefined;
     return {
       key,
       fixture: `${fx.home} v ${fx.away}`,
@@ -2796,9 +2987,7 @@ const eligibleRaw = fixtures;
       qc: buildEngineQc(a),
       consensusExam: buildConsensusExam(a, fx),
       consistency:
-        a.status === "ANALYZED"
-          ? crossMarketConsistency(a)
-          : { consistent: true, prompts: [] },
+        a.status === "ANALYZED" ? crossMarketConsistency(a) : { consistent: true, prompts: [] },
       movement:
         fx.odds?.opening1x2?.home != null
           ? deriveOddsMovement({
@@ -2835,7 +3024,15 @@ const eligibleRaw = fixtures;
 }
 
 function buildEmptyGreenFlags(): EngineGreenFlags {
-  return { flags: [], flagCount: 0, strength: 0, completeness: 0, regime: "unknown", dqs: 0, recommended: null };
+  return {
+    flags: [],
+    flagCount: 0,
+    strength: 0,
+    completeness: 0,
+    regime: "unknown",
+    dqs: 0,
+    recommended: null,
+  };
 }
 
 function buildEmptyAbsoluteSelection(): EngineAbsoluteSelection {
@@ -2850,7 +3047,6 @@ function buildEmptyAbsoluteSelection(): EngineAbsoluteSelection {
     noBet: true,
   };
 }
-
 
 /* ═══ ABSORBED MODULES (Phase 2 physical consolidation ═══
  *  absoluteSelection.ts · fixtureAnalysisPanel.ts · evGate.ts were physically
@@ -3120,7 +3316,6 @@ export function buildAbsoluteSelection(
  *  already documents for its own numbers).
  *
  *  Pure math, no I/O. */
-
 
 /** One outcome's model probability alongside the market's devigged fair
  *  probability (when odds were supplied) and the delta between them
@@ -3612,7 +3807,6 @@ export function buildFixtureAnalysisPanel(
  *  missing −1 · shape disagreement −2 (result-class only, applied upstream).
  *
  *  Pure math, no I/O. */
-
 
 /** §5.3 additions on top of the goalsV3 table. Probability points (0.01 = 1pt). */
 export interface V3AllMarketsPenaltyFlags extends V3PenaltyFlags {
