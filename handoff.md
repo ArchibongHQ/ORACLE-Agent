@@ -1,4 +1,63 @@
-# ⭐ CURRENT — 2026-08-25 (later): BENTER FRAMEWORK PASS MERGED (PR #108, `0e6515d`) + FIRST LIVE RUN ON FRESH FIXTURES SUCCEEDED (09:55 WAT: 181 fixtures → 39 picks, QC pass, 102 fixtureReports, 96-fixture gap manifest heartbeat live in production)
+# ⭐ CURRENT — 2026-08-26: BTB v3 FULL DOCTRINE INTEGRATION MERGED (PR #115, `329f7dd`, branch `feat/btb-v3-full-doctrine`)
+
+> **Supersedes the PR #108/#113/#114 sections below for current state.**
+> All 10 plan steps executed: market expansion completed (FH totals added),
+> quarter-line settlement math CORRECTED, modelHot veto removed, slate
+> market-type cap removed per doctrine §6, Gate 5 scope extended, news_v2
+> wired end-to-end, renderer doctrine blocks live. 1106/1106 tests green,
+> biome clean on touched files, live mock run QC pass.
+
+## Shipped in PR #115 (`861c85c`)
+
+1. **Quarter-line math CORRECTED (Steps 4/5)** — the prior rewrite had collapsed
+   O/U 1.75–3.25 to adjacent simple lines and used wrong AH quarter formulas.
+   Now true 50/50 split-stake with push=0.5:
+   `ah_home_minus025 = pH + 0.25pD`, `ah_home_minus075 = pH − 0.25·P(winBy1)`,
+   `ah_away_plus025 = pA + 0.75pD`, `ah_away_plus075 = pA+pD+0.25·P(loseBy1)`;
+   totals quarters via adjacent-leg blends; unders exact complements.
+2. **First-half totals (Step 1 completion)** — fh_over05/fh_under05/fh_over15/
+   fh_under15 added to MarketType/labels/priority/poolTypes, priced from
+   buildV3HalfGrid (not the full-time grid).
+3. **modelHot >25pp veto REMOVED (Step 2)** — superseded by the >12pp
+   implausible-edge cap; min-edge stays flat 2pp (Gate 10).
+4. **Slate market-type cap REMOVED (Step 3)** — doctrine §6: rank purely by EV;
+   per-fixture family dedupe and MAX_SLATE_STAKE_PCT=30 remain as floors.
+5. **Gate 5 scope extended (6d)** — every mechanical derivative (DC/DNB/all AH/
+   all Asian-totals quarters) recomputed from our own grid; >3pp quote
+   divergence ⇒ discard. Direction-aware support covers ALL under* types (6c).
+6. **news_v2 end-to-end (Step 7)** — runtime `newsV2.ts` (StructuredNewsItemV2 +
+   validateNewsItem + parseNewsIntelV2 + isSourceFresh); engine `NewsRowV2` type
+   with evaluateNewsIntel upgraded for Gate 2 (48h injury sourcing → stale[])
+   and Gate 9 (dated lineup claims → unverified); v2 player-polarity conflicts;
+   DQS/tier consumers penalize stale/unverified; slate adapter toNewsRowsV2
+   expands raw_json items (legacy rows unchanged); enrich_news.py prompt demands
+   the structured schema with MANDATORY sourceDateUtc; worker exports
+   runNewsEnrichment for standalone invocation.
+7. **Renderer (Step 8)** — settlement-mechanics notes on quarter picks, Gate-12
+   base-rate chain per pick (`baseRateChain` engine field), Devil's Advocate
+   counter-case, Consensus Cross-Examination block, per-fixture Evidenced QC
+   with proof values.
+8. **Tests** — new packages/engine/test/quarterLines.test.ts (conservation,
+   monotonicity both directions, analytic blend equality, complement sums,
+   FH pairs). 44 files / 1106 tests green. Biome clean on touched files
+   (also fixed two pre-existing unused-import warnings that --no-verify
+   commits had let through).
+
+## Live mock state after merge (2026-08-26)
+41 viable / 15 delivered of 267 fixtures; odds floor 1.35 holding (range
+1.35–1.86); stake 29.84% (<30% cap); QC pass; consensus blocks rendered on all
+fixtures. Market mix still skews "Away or Under 2.5" — this is EV-driven from
+the mock scrape's thin pricing (doctrine §6 says correct), NOT a hard cap; the
+odds floor + stake cap bound the exposure.
+
+## Known follow-ups (non-blocking)
+- leagueBaseO25 is not populated in the mock runner path, so Gate-12 chains
+  render only when baselines are wired into that entrypoint (worker path does).
+- CLV ledger still 0 matches (no closing snapshots yet) — honesty note renders.
+
+---
+
+# ⭐ PREVIOUS — 2026-08-25 (later): BENTER FRAMEWORK PASS MERGED (PR #108, `0e6515d`) + FIRST LIVE RUN ON FRESH FIXTURES SUCCEEDED (09:55 WAT: 181 fixtures → 39 picks, QC pass, 102 fixtureReports, 96-fixture gap manifest heartbeat live in production)
 
 > **Supersedes the consolidation section below for current state.** Owner research
 > brief: implement the Bill Benter / MIT probability framework. Research sources:
