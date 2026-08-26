@@ -119,20 +119,6 @@ export {
   MARKET_CATALOG,
   PRICEABLE_FAMILIES,
 } from "./markets/index.js";
-// BTB §26 Absolute Selection Rule (audit 2026-08) — consolidated BEST BET / ALTERNATIVE /
-// AH / ASIAN TOTAL / GEM / AVOID / NO BET block. See docs/audit/AUDIT_REPORT_2026-08.md §5.
-export type {
-  AbsoluteSelection,
-  AbsoluteSelectionOptions,
-  AbsoluteSelectionRow,
-  AbsoluteSelectionSlot,
-} from "./marketsV3/oracleBetMarketEngine.js";
-export type { QcCheck, ConsensusExamResult } from "./marketsV3/engineReportBlocks.js";
-export {
-  buildAbsoluteSelection,
-  familyOfMarketType,
-  toAbsoluteSelectionRows,
-} from "./marketsV3/oracleBetMarketEngine.js";
 export type {
   V3AllMarketsInput,
   V3AllMarketsResult,
@@ -150,6 +136,7 @@ export {
   STRUCTURAL_X_FAMILIES,
 } from "./marketsV3/classes.js";
 export { dcCovers, dirOfDesc, lineOfDesc, sideOfDesc } from "./marketsV3/descParse.js";
+export type { ConsensusExamResult, QcCheck } from "./marketsV3/engineReportBlocks.js";
 export type { V3CardsInput, V3CardsMeans } from "./marketsV3/engines/cards.js";
 export {
   buildCardsGrid,
@@ -196,29 +183,6 @@ export {
   EMPIRICAL_BLEND_W,
 } from "./marketsV3/engines/types.js";
 export type {
-  V3AllGateOutcome,
-  V3AllMarketsAssessment,
-  V3AllMarketsPenaltyFlags,
-  V3Confidence,
-} from "./marketsV3/oracleBetMarketEngine.js";
-export {
-  allMarketsPenaltyPts,
-  CLASS_GATE,
-  CLASS_GATE_BLEND,
-  CLASS_GATE_BLEND_HEIGHTENED,
-  CLASS_GATE_HEIGHTENED,
-  gateAllMarkets,
-  impliedQ,
-  PATTERN_MIN_STRENGTH,
-  PATTERN_RANK_BONUS,
-  RELATIVE_CAP_ODDS_FLOOR,
-  RELATIVE_CAP_RATIO,
-  RELATIVE_CAP_RATIO_X,
-  V3_ALLMARKETS_PENALTY_PTS,
-  v3Confidence,
-  v3ConfidenceBlend,
-} from "./marketsV3/oracleBetMarketEngine.js";
-export type {
   RouteCoverage,
   V3Engine,
   V3Route,
@@ -242,13 +206,6 @@ export {
   formatFinishingRegressionShadow,
   shadowFinishingRegression,
 } from "./marketsV3/finishingRegression.js";
-export type {
-  FixtureAnalysisPanel,
-  GoalsLine,
-  ModelVsMarket,
-  ScorelineRow,
-} from "./marketsV3/oracleBetMarketEngine.js";
-export { buildFixtureAnalysisPanel } from "./marketsV3/oracleBetMarketEngine.js";
 export type { ResultProbs } from "./marketsV3/grid.js";
 export {
   buildV3Grid,
@@ -259,49 +216,86 @@ export {
   V3_GRID_MAX_GOALS,
   winPushSplit,
 } from "./marketsV3/grid.js";
+// BTB §26 Absolute Selection Rule (audit 2026-08) — consolidated BEST BET / ALTERNATIVE /
+// AH / ASIAN TOTAL / GEM / AVOID / NO BET block. See docs/audit/AUDIT_REPORT_2026-08.md §5.
 // ── Oracle Bet Market & Deterministic Engine (merged 2026-08-21) ────────────
 // The single holistic deterministic bet-market engine: absorbs analyze_bets.py
 // (retired), goals-prompt-v4 corrections, and the risk-adjusted +EV discovery
 // methodology. See marketsV3/oracleBetMarketEngine.ts header for the full
 // provenance and the encoded owner rules (Under ban, 1X2 deprioritization,
 // NO BET as first-class, >150 scraped-markets depth floor).
+// [2026-08-25] prioritise.ts DELETED per owner instruction #3 — its symbols are
+// absorbed into the single engine (scoreV3Priority now tier-aware; chunkV3 /
+// sortByV3Priority / V3_CHUNK_SIZE superseded by sortFixturesByPriority).
 export type {
+  AbsoluteSelection,
+  AbsoluteSelectionOptions,
+  AbsoluteSelectionRow,
+  AbsoluteSelectionSlot,
+  CrossMarketConsistency,
+  EngineAbsoluteSelection,
+  EngineAbsoluteSelectionSlot,
+  EngineGreenFlag,
+  EngineGreenFlags,
   EngineOptions,
+  EnginePanel,
+  EnginePanelRow,
   EnsembleInfo,
   FixtureAnalysis,
+  FixtureAnalysisPanel,
   GateResult,
+  GoalsLine,
+  LeagueTier,
   MatchRegime,
+  ModelVsMarket,
+  NewsEvidence,
+  NewsRowV2,
+  OddsMovement,
   OracleBetCandidate,
   OracleBetMarketSlate,
   OracleEngineFixture,
-  OracleEngineOdds,
   OracleEngineGapFill,
-  LeagueTier,
-  NewsEvidence,
-  EngineGreenFlag,
-  EngineGreenFlags,
-  EngineAbsoluteSelectionSlot,
-  EngineAbsoluteSelection,
-  EnginePanelRow,
-  EnginePanel,
-  CrossMarketConsistency,
-  OddsMovement,
+  OracleEngineOdds,
+  ScorelineRow,
+  V3AllGateOutcome,
+  V3AllMarketsAssessment,
+  V3AllMarketsPenaltyFlags,
+  V3Confidence,
+  V3PriorityInput,
 } from "./marketsV3/oracleBetMarketEngine.js";
 export {
+  allMarketsPenaltyPts,
   analyzeFixture,
+  applyNewsDqs,
+  buildAbsoluteSelection,
+  buildEngineAbsoluteSelection,
+  buildEngineGreenFlags,
+  buildEnginePanel,
   buildEnsembleLambda,
+  buildFixtureAnalysisPanel,
   // [Audit 2026] The v3 engine's simplified Poisson matrix keeps its own name —
   // it was shadowing math/index.ts's full Dixon-Coles+ZIP buildMatrix via the
   // barrel (export * silently drops clashing names), which made T102's ZIP
   // inflation assertion compare the v3 matrix against itself.
   buildMatrix as buildMatrixV3,
+  CLASS_GATE,
+  CLASS_GATE_BLEND,
+  CLASS_GATE_BLEND_HEIGHTENED,
+  CLASS_GATE_HEIGHTENED,
+  CLV_HONESTY_NOTE,
+  CONGESTION_MAX_DAYS,
   computeDqs,
+  crossMarketConsistency,
   DEFAULT_MIN_MARKETS,
   deriveOddsConsistentSplit,
+  deriveOddsMovement,
   detectRegime,
   devig2,
   devig3,
+  evaluateNewsIntel,
   expectedGoals,
+  familyOfMarketType,
+  gateAllMarkets,
   gateG1ModelMarketDivergence,
   gateG2ModelThreshold,
   gateG3BttsHeavySuperior,
@@ -309,27 +303,36 @@ export {
   gateG5Dc12DrawProb,
   gateG6AwayWinLongPrice,
   HFA_DEFAULT,
+  HIGH_LEAGUE_AVG_MIN,
+  HOME_FAVOURITE_MAX_ODDS,
+  impliedQ,
+  isPriorityLeague,
+  leagueTier,
+  MARKET_DEPTH_MIN,
   marketProbFromLambda,
   meetsMarketDepth,
+  newsTierShift,
   occamPenaltyFor,
+  PATTERN_MIN_STRENGTH,
+  PATTERN_RANK_BONUS,
   poissonPmf,
+  RELATIVE_CAP_ODDS_FLOOR,
+  RELATIVE_CAP_RATIO,
+  RELATIVE_CAP_RATIO_X,
   rankMarket,
   runOracleBetMarketEngine,
-  buildEngineGreenFlags,
-  buildEngineAbsoluteSelection,
-  buildEnginePanel,
-  leagueTier,
-  isPriorityLeague,
-  tierMinMarkets,
-  evaluateNewsIntel,
-  applyNewsDqs,
-  newsTierShift,
-  crossMarketConsistency,
-  deriveOddsMovement,
-  CLV_HONESTY_NOTE,
-  shinDevig3,
   SHIN_Z_MAX,
+  STREAK_MIN,
+  scoreV3Priority,
+  shinDevig3,
+  sortFixturesByPriority as sortByV3Priority,
+  tierMinMarkets,
+  toAbsoluteSelectionRows,
+  V3_ALLMARKETS_PENALTY_PTS,
   V3_EV_FLOOR_DEFAULT,
+  V3_PRIORITY_WEIGHTS,
+  v3Confidence,
+  v3ConfidenceBlend,
 } from "./marketsV3/oracleBetMarketEngine.js";
 export type {
   V3ChunkStatus,
@@ -372,20 +375,6 @@ export type {
   TrapKind,
 } from "./marketsV3/patterns.js";
 export { detectPatterns, PATTERN_THRESHOLDS } from "./marketsV3/patterns.js";
-// [2026-08-25] prioritise.ts DELETED per owner instruction #3 — its symbols are
-// absorbed into the single engine (scoreV3Priority now tier-aware; chunkV3 /
-// sortByV3Priority / V3_CHUNK_SIZE superseded by sortFixturesByPriority).
-export type { V3PriorityInput } from "./marketsV3/oracleBetMarketEngine.js";
-export {
-  CONGESTION_MAX_DAYS,
-  HIGH_LEAGUE_AVG_MIN,
-  HOME_FAVOURITE_MAX_ODDS,
-  MARKET_DEPTH_MIN,
-  STREAK_MIN,
-  scoreV3Priority,
-  sortFixturesByPriority as sortByV3Priority,
-  V3_PRIORITY_WEIGHTS,
-} from "./marketsV3/oracleBetMarketEngine.js";
 export type {
   AllMarketsSanityInput,
   GoalsSanityInput,

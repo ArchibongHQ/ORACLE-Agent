@@ -38,6 +38,22 @@ def main():
     validation = data.get('validationChecks') or {}
     analysis_version = data.get('analysisVersion', 'deterministic')
 
+    # [BTB §8a/8b] AH quarter-line & Asian-totals settlement descriptions.
+    SETTLEMENT = {
+        'over175': '¼-line: ½×Over1.5 + ½×Over2.0 (push on exactly 2)',
+        'under175': '¼-line: ½×Under1.5 + ½×Under2.0 (push on exactly 2)',
+        'over225': '¼-line: ½×Over2.0 + ½×Over2.5 (half-loss on exactly 2)',
+        'under225': '¼-line: ½×Under2.0 + ½×Under2.5 (half-win on exactly 2)',
+        'over275': '¼-line: ½×Over2.5 + ½×Over3.0 (push on exactly 3)',
+        'under275': '¼-line: ½×Under2.5 + ½×Under3.0 (push on exactly 3)',
+        'over325': '¼-line: ½×Over3.0 + ½×Over3.5 (half-loss on exactly 3)',
+        'under325': '¼-line: ½×Under3.0 + ½×Under3.5 (half-win on exactly 3)',
+        'ah_home_minus025': 'AH ¼: ½×(0) + ½×(−0.5) — draw refunds half',
+        'ah_away_plus025': 'AH ¼: ½×(0) + ½×(+0.5) — draw wins half',
+        'ah_home_minus075': 'AH ¾: ½×(−0.5) + ½×(−1.0) — win-by-1 refunds half',
+        'ah_away_plus075': 'AH ¾: ½×(+0.5) + ½×(+1.0) — lose-by-1 refunds half',
+    }
+
     rows = []
     for i, c in enumerate(top39, 1):
         # Holistic candidates carry overallScore/classification/occamPenalty;
@@ -79,6 +95,17 @@ def main():
         occam_note = ''
         if occam_penalty:
             occam_note = f'<div class="occam-note">Occam −{occam_penalty}pp (variable-count)</div>'
+        # [BTB §8a/8b] Settlement mechanics note for quarter-line markets.
+        settle_note = ''
+        mt_key = str(c.get('marketType', ''))
+        if mt_key in SETTLEMENT:
+            settle_note = f'<div class="settle-note">⚖ {esc(SETTLEMENT[mt_key])}</div>'
+        # [BTB §8c] Gate-12 base-rate anchoring chain (totals/BTTS picks).
+        base_chain = c.get('baseRateChain')
+        chain_note = f'<div class="chain-note">🔗 {esc(base_chain)}</div>' if base_chain else ''
+        # [BTB §8d] Devil's Advocate counter-case per pick.
+        da = c.get('devilsAdvocate')
+        da_note = f'<div class="da-note">😈 <b>Devil’s Advocate:</b> {esc(da)}</div>' if da else ''
         score_cell = ''
         if overall_score is not None:
             score_cell = f'<td class="tp-score">{overall_score:.0f}</td>'
@@ -90,7 +117,7 @@ def main():
       <td class="tp-prob">{model_pct:.1f}% <span class="tp-vs">vs {book_pct:.1f}%</span></td>
       <td class="tp-edge">{c.get('edge', 0)*100:+.1f}pp</td>
       <td class="tp-ev {ev_cls}">{ev_sign}{ev*100:.1f}%</td>
-      <td class="tp-flags">{chips}{gate_note}{occam_note}</td>
+      <td class="tp-flags">{chips}{gate_note}{occam_note}{settle_note}{chain_note}{da_note}</td>
       <td class="tp-dqs {dqs_ok}">{dqs}</td>
       {score_cell}
     </tr>""")
@@ -203,13 +230,40 @@ def main():
 
         h2h_html = f'<div class="fr-h2h">↔ {esc(panel.get("h2hSummary", "No H2H data"))}</div>' if panel else ''
 
+        # [BTB §8e] Consensus Cross-Examination block (per fixture).
+        ce = fr.get('consensusExam') or {}
+        ce_html = ''
+        if ce:
+            mode = str(ce.get('mode', ''))
+            badge = {'FULL': '✅ FULL', 'PARTIAL': '⚠️ PARTIAL — reduced confidence',
+                     'UNAVAILABLE': '⛔ UNAVAILABLE'}.get(mode, esc(mode))
+            ce_html = (
+                f'<div class="fr-ce"><b>🗣 Consensus Cross-Examination</b> [{badge}] — '
+                f'{ce.get("platforms", 0)} platform(s), {ce.get("aligned", 0)} aligned with our pick.<br>'
+                f'<i>Distribution:</i> {esc(ce.get("distribution") or "—")}<br>'
+                f'<i>Verdict:</i> {esc(ce.get("verdict") or "—")}</div>'
+            )
+
+        # [BTB §8f] Evidenced QC block — every check shows its proof value;
+        # a ✅ without displayed evidence is invalid per doctrine.
+        qc_rows = fr.get('qc') or []
+        qc_html = ''
+        if qc_rows:
+            qcells = ''.join(
+                f'<div class="fr-qc-row">{"✅" if q.get("ok") else "❌"} <b>{esc(q.get("check", ""))}</b>'
+                + (f' — <span class="fr-qc-ev">{esc(q.get("evidence", ""))}</span>' if q.get('evidence') else '')
+                + '</div>'
+                for q in qc_rows
+            )
+            qc_html = f'<details class="fr-qc"><summary>🧪 Evidenced QC ({sum(1 for q in qc_rows if q.get("ok"))}/{len(qc_rows)} pass)</summary>{qcells}</details>'
+
         flags_block = f'<div class="fr-flags">{flag_chips}</div>' if flag_chips else ''
         return (
             f'<details class="fr"><summary>{esc(fr.get("fixture", ""))}'
             f'<span class="fr-tier">T{fr.get("tier", "?")}</span>'
             f'<span class="fr-status">{esc(str(fr.get("status", "")))}</span></summary>'
             f'{flags_block}'
-            f'{sel_html}{panel_html}{news_html}{cons_html}{mv_html}{h2h_html}'
+            f'{sel_html}{panel_html}{news_html}{cons_html}{mv_html}{h2h_html}{ce_html}{qc_html}'
             f'<div class="fr-gaps">Gap-fill provenance: {gap_chips}</div>'
             f'</details>'
         )
@@ -325,6 +379,9 @@ tbody tr:hover{{background:var(--surface)}}
 .tp-flag.muted{{color:var(--dim);font-style:italic}}
 .gate-note{{font-size:10px;color:var(--red);margin-top:3px}}
 .occam-note{{font-size:10px;color:var(--amber);margin-top:2px}}
+.settle-note{{font-size:10px;color:var(--blue);margin-top:3px;font-family:ui-monospace,Consolas,monospace}}
+.chain-note{{font-size:10px;color:#16a085;margin-top:3px}}
+.da-note{{font-size:10.5px;color:var(--amber);margin-top:3px;line-height:1.35}}
 .tp-dqs{{text-align:center;font-family:ui-monospace,Consolas,monospace;font-weight:600}}
 .tp-dqs.ok{{color:var(--accent)}}
 .tp-dqs.warn{{color:var(--amber)}}
@@ -358,6 +415,11 @@ tbody tr:hover{{background:var(--surface)}}
 .fr-ou{{color:var(--dim);font-size:11px;font-family:ui-monospace,Consolas,monospace}}
 .fr-news,.fr-h2h{{font-size:11.5px;color:var(--dim);margin:4px 0}}
 .fr-cons{{font-size:11.5px;color:#e67e22;margin:4px 0}}
+.fr-ce{{font-size:11.5px;color:#8e44ad;margin:6px 0;line-height:1.4;border-left:3px solid #8e44ad;padding-left:8px}}
+.fr-qc{{margin:6px 0;font-size:11px}}
+.fr-qc>summary{{cursor:pointer;color:var(--accent)}}
+.fr-qc-row{{margin:2px 0 2px 10px;line-height:1.35}}
+.fr-qc-ev{{color:var(--dim);font-family:ui-monospace,Consolas,monospace}}
 .fr-mv{{font-size:11.5px;color:var(--dim);margin:4px 0;font-family:ui-monospace,Consolas,monospace}}
 .fr-mv.muted{{color:var(--dim)}}
 .fr-gaps{{font-size:11.5px;margin-top:5px}}
