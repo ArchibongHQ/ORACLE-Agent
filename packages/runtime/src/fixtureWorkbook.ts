@@ -1059,10 +1059,9 @@ function renderFixturesMarketsPageFromEngine(
   // Top-39 value picks — [2026-08-25 M8 collapse] consumed from THE SINGLE
   // ENGINE slate; the runtime rankBetCandidates path is retired for this
   // surface. selectedTop39 rows adapt onto BetCandidate for renderTopPicks.
-  const slate = runOracleBetMarketSlate(
-    events,
-    { date: date.length === 10 ? date : new Date().toISOString().slice(0, 10) }
-  );
+  const slate = runOracleBetMarketSlate(events, {
+    date: date.length === 10 ? date : new Date().toISOString().slice(0, 10),
+  });
   const candidates = slate.selectedTop39.map((c) => ({
     home: c.home,
     away: c.away,

@@ -60,6 +60,7 @@ import {
 import { resolveRho } from "../goalsV3/lambda.js";
 import { devigThreeWay, devigTwoWay } from "../markets/index.js";
 import { poissonPMF } from "../math/index.js";
+import { isUnderDesc } from "../safety/underBan.js";
 import type { AllMarketEntry } from "../types.js";
 import type { V3MarketClass } from "./classes.js";
 import type { EngineStatsBlock } from "./engineReportBlocks.js";
@@ -631,6 +632,26 @@ export type MarketType =
   | "ah_away_plus075"
   | "ah_away_plus1"
   | "ah_away_plus15"
+  | "under05"
+  | "over20"
+  | "under20"
+  | "over30"
+  | "under30"
+  | "over40"
+  | "under40"
+  | "under45"
+  | "ah_home_minus2"
+  | "ah_home_minus25"
+  | "ah_home_minus3"
+  | "ah_home_minus35"
+  | "ah_away_plus2"
+  | "ah_away_plus25"
+  | "ah_away_plus3"
+  | "ah_away_plus35"
+  | "team_home_under05"
+  | "team_home_under15"
+  | "team_away_under05"
+  | "team_away_under15"
   | "btts_yes"
   | "btts_no"
   | "dc_1x"
@@ -651,93 +672,77 @@ export function marketProbFromLambda(
   const sumP = (fn: (h: number, a: number) => boolean): number => sumWhere(mat, fn);
   const mu = lH + lA;
   const cap99 = (p: number): number => Math.min(0.99, Math.max(0.01, p));
-  const lam = lH + lA;
 
-  // ── Over/Under total goals ──
+  // ── Over/Under total goals — ONE generic settlement path (BTB v3 §5):
+  // integer lines carry a push boundary weighted ½; quarter-lines are
+  // adjacent-leg blends; unders are exact complements of their overs.
+  const tLeg = (line: number): number =>
+    sumWhere(mat, (h, a) => h + a > line) + 0.5 * sumWhere(mat, (h, a) => h + a === line);
   switch (marketType) {
     case "over05":
-      return cap99(1 - poissonPmf(0, lam));
+      return cap99(tLeg(0.5));
+    case "under05":
+      return cap99(1 - tLeg(0.5));
     case "over15":
-      return cap99(sumP((h, a) => h + a > 1.5));
+      return cap99(tLeg(1.5));
+    case "over175":
+      return cap99(0.5 * tLeg(1.5) + 0.5 * tLeg(2));
+    case "over20":
+      return cap99(tLeg(2));
+    case "over225":
+      return cap99(0.5 * tLeg(2) + 0.5 * tLeg(2.5));
     case "over25":
-      return cap99(sumP((h, a) => h + a > 2.5));
+      return cap99(tLeg(2.5));
+    case "over275":
+      return cap99(0.5 * tLeg(2.5) + 0.5 * tLeg(3));
+    case "over30":
+      return cap99(tLeg(3));
+    case "over325":
+      return cap99(0.5 * tLeg(3) + 0.5 * tLeg(3.5));
     case "over35":
-      return cap99(sumP((h, a) => h + a > 3.5));
+      return cap99(tLeg(3.5));
+    case "over40":
+      return cap99(tLeg(4));
     case "over45":
-      return cap99(sumP((h, a) => h + a > 4.5));
-    // [BTB v3 §5] Asian-totals quarter-lines: half stake on each adjacent
-    // line. Boundary (exact N) is a push on the integer leg -> weighted 0.5.
-    case "over175": {
-      const pGe2 = sumP((h, a) => h + a > 1.5); // P(total >= 2)
-      const pEq2 = sumP((h, a) => h + a === 2);
-      return cap99(pGe2 - 0.25 * pEq2); // 1/2 Over1.5 + 1/2 Over2.0
-    }
-    case "over225": {
-      const pGt2 = sumP((h, a) => h + a > 2);
-      const pGt25 = sumP((h, a) => h + a > 2.5);
-      const pEq2 = sumP((h, a) => h + a === 2);
-      return cap99(0.5 * pGt2 + 0.5 * pGt25 + 0.25 * pEq2);
-    }
-    case "over275": {
-      const pGt25 = sumP((h, a) => h + a > 2.5);
-      const pGt3 = sumP((h, a) => h + a > 3);
-      const pEq3 = sumP((h, a) => h + a === 3);
-      return cap99(0.5 * pGt25 + 0.5 * pGt3 + 0.25 * pEq3);
-    }
-    case "over325": {
-      const pGt3 = sumP((h, a) => h + a > 3);
-      const pGt35 = sumP((h, a) => h + a > 3.5);
-      const pEq3 = sumP((h, a) => h + a === 3);
-      return cap99(0.5 * pGt3 + 0.5 * pGt35 + 0.25 * pEq3);
-    }
+      return cap99(tLeg(4.5));
     case "under15":
-      return cap99(1 - sumP((h, a) => h + a > 1.5));
+      return cap99(1 - tLeg(1.5));
+    case "under175":
+      return cap99(1 - (0.5 * tLeg(1.5) + 0.5 * tLeg(2)));
+    case "under20":
+      return cap99(1 - tLeg(2));
+    case "under225":
+      return cap99(1 - (0.5 * tLeg(2) + 0.5 * tLeg(2.5)));
     case "under25":
-      return cap99(1 - sumP((h, a) => h + a > 2.5));
+      return cap99(1 - tLeg(2.5));
+    case "under275":
+      return cap99(1 - (0.5 * tLeg(2.5) + 0.5 * tLeg(3)));
+    case "under30":
+      return cap99(1 - tLeg(3));
+    case "under325":
+      return cap99(1 - (0.5 * tLeg(3) + 0.5 * tLeg(3.5)));
     case "under35":
-      return cap99(1 - sumP((h, a) => h + a > 3.5));
-    // [BTB v3 §5] Under quarter-lines are exact complements of the overs.
-    case "under175": {
-      const pGe2 = sumP((h, a) => h + a > 1.5);
-      const pEq2 = sumP((h, a) => h + a === 2);
-      return cap99(1 - (pGe2 - 0.25 * pEq2));
-    }
-    case "under225": {
-      const pGt2 = sumP((h, a) => h + a > 2);
-      const pGt25 = sumP((h, a) => h + a > 2.5);
-      const pEq2 = sumP((h, a) => h + a === 2);
-      return cap99(1 - (0.5 * pGt2 + 0.5 * pGt25 + 0.25 * pEq2));
-    }
-    case "under275": {
-      const pGt25 = sumP((h, a) => h + a > 2.5);
-      const pGt3 = sumP((h, a) => h + a > 3);
-      const pEq3 = sumP((h, a) => h + a === 3);
-      return cap99(1 - (0.5 * pGt25 + 0.5 * pGt3 + 0.25 * pEq3));
-    }
-    case "under325": {
-      const pGt3 = sumP((h, a) => h + a > 3);
-      const pGt35 = sumP((h, a) => h + a > 3.5);
-      const pEq3 = sumP((h, a) => h + a === 3);
-      return cap99(1 - (0.5 * pGt3 + 0.5 * pGt35 + 0.25 * pEq3));
-    }
-    // [BTB v3 §1e] First-half totals priced from the HALF grid — first
-    // halves are structurally lower-scoring than full-time.
-    case "fh_over05": {
-      const hm = buildV3HalfGrid(lH, lA);
-      return cap99(gridSumWhere(hm, (h, a) => h + a > 0.5));
-    }
-    case "fh_under05": {
-      const hm = buildV3HalfGrid(lH, lA);
-      return cap99(gridSumWhere(hm, (h, a) => h + a <= 0.5));
-    }
-    case "fh_over15": {
-      const hm = buildV3HalfGrid(lH, lA);
-      return cap99(gridSumWhere(hm, (h, a) => h + a > 1.5));
-    }
-    case "fh_under15": {
-      const hm = buildV3HalfGrid(lH, lA);
-      return cap99(gridSumWhere(hm, (h, a) => h + a <= 1.5));
-    }
+      return cap99(1 - tLeg(3.5));
+    case "under40":
+      return cap99(1 - tLeg(4));
+    case "under45":
+      return cap99(1 - tLeg(4.5));
+  }
+
+  // ── First-half totals (BTB v3 §1e) — priced from the HALF grid, not the
+  // full-time grid: first halves are structurally lower-scoring. ──
+  if (
+    marketType === "fh_over05" ||
+    marketType === "fh_under05" ||
+    marketType === "fh_over15" ||
+    marketType === "fh_under15"
+  ) {
+    const hm = buildV3HalfGrid(lH, lA);
+    const hSum = (fn: (h: number, a: number) => boolean): number => gridSumWhere(hm, fn);
+    if (marketType === "fh_over05") return cap99(hSum((h, a) => h + a > 0.5));
+    if (marketType === "fh_under05") return cap99(hSum((h, a) => h + a <= 0.5));
+    if (marketType === "fh_over15") return cap99(hSum((h, a) => h + a > 1.5));
+    return cap99(hSum((h, a) => h + a <= 1.5));
   }
 
   // ── BTTS ──
@@ -766,30 +771,51 @@ export function marketProbFromLambda(
   // ── Match Result ──
   if (marketType === "match_result") return cap99(Math.max(rp.pHome, rp.pDraw, rp.pAway));
 
-  // ── Asian Handicap full/half lines ──
-  if (marketType === "ah_home_minus05") return cap99(sumP((h, a) => h - 0.5 > a));
-  if (marketType === "ah_away_plus05") return cap99(sumP((h, a) => a + 0.5 >= h));
-  if (marketType === "ah_home_minus1") return cap99(sumP((h, a) => h - 1 > a));
-  if (marketType === "ah_away_plus1") return cap99(sumP((h, a) => a + 1 >= h));
-  if (marketType === "ah_home_minus15") return cap99(sumP((h, a) => h - 1.5 > a));
-  if (marketType === "ah_away_plus15") return cap99(sumP((h, a) => a + 1.5 >= h));
-
-  // [BTB v3 §4] AH quarter-lines: 50/50 split across two adjacent lines,
-  // push outcomes on the whole-line leg weighted 0.5. Effective probability
-  // = weighted blend of each leg (Benter settlement mechanics).
-  if (marketType === "ah_home_minus025")
-    return cap99(0.5 * (rp.pHome + 0.5 * rp.pDraw) + 0.5 * rp.pHome); // pH + 0.25 pD
-  if (marketType === "ah_home_minus075") {
-    const winBy1 = sumP((h, a) => h - a === 1);
-    // 1/2 AH(-0.5): win on any home win. 1/2 AH(-1): win by 2+, push by 1.
-    return cap99(0.5 * rp.pHome + 0.5 * (sumP((h, a) => h - a >= 2) + 0.5 * winBy1));
-  }
-  if (marketType === "ah_away_plus025")
-    return cap99(0.5 * (rp.pAway + 0.5 * rp.pDraw) + 0.5 * (rp.pAway + rp.pDraw)); // pA + 0.75 pD
-  if (marketType === "ah_away_plus075") {
-    const loseBy1 = sumP((h, a) => a - h === 1);
-    // 1/2 AH(+0.5) + 1/2 AH(+1): win/draw full, lose-by-1 pushes on +1 leg.
-    return cap99(0.5 * (rp.pAway + rp.pDraw) + 0.5 * (rp.pAway + rp.pDraw + 0.5 * loseBy1));
+  // ── Asian Handicap — ONE generic settlement path (BTB v3 §4/§8):
+  // adjusted margin off the grid; push weighted ½; quarter-lines are
+  // adjacent-leg blends. Covers the full listed ladder −3.5…+3.5.
+  const ahLeg = (side: "home" | "away", line: number): number => {
+    const win = sumWhere(mat, (h, a) => (side === "home" ? h + line > a : a + line > h));
+    const push = sumWhere(mat, (h, a) => (side === "home" ? h + line === a : a + line === h));
+    return win + 0.5 * push;
+  };
+  switch (marketType) {
+    case "ah_home_minus05":
+      return cap99(ahLeg("home", -0.5));
+    case "ah_home_minus1":
+      return cap99(ahLeg("home", -1));
+    case "ah_home_minus15":
+      return cap99(ahLeg("home", -1.5));
+    case "ah_home_minus2":
+      return cap99(ahLeg("home", -2));
+    case "ah_home_minus25":
+      return cap99(0.5 * ahLeg("home", -2) + 0.5 * ahLeg("home", -2.5));
+    case "ah_home_minus3":
+      return cap99(ahLeg("home", -3));
+    case "ah_home_minus35":
+      return cap99(0.5 * ahLeg("home", -3) + 0.5 * ahLeg("home", -3.5));
+    case "ah_home_minus025":
+      return cap99(0.5 * ahLeg("home", 0) + 0.5 * ahLeg("home", -0.5));
+    case "ah_home_minus075":
+      return cap99(0.5 * ahLeg("home", -0.5) + 0.5 * ahLeg("home", -1));
+    case "ah_away_plus05":
+      return cap99(ahLeg("away", 0.5));
+    case "ah_away_plus1":
+      return cap99(ahLeg("away", 1));
+    case "ah_away_plus15":
+      return cap99(ahLeg("away", 1.5));
+    case "ah_away_plus2":
+      return cap99(ahLeg("away", 2));
+    case "ah_away_plus25":
+      return cap99(0.5 * ahLeg("away", 2) + 0.5 * ahLeg("away", 2.5));
+    case "ah_away_plus3":
+      return cap99(ahLeg("away", 3));
+    case "ah_away_plus35":
+      return cap99(0.5 * ahLeg("away", 3) + 0.5 * ahLeg("away", 3.5));
+    case "ah_away_plus025":
+      return cap99(0.5 * ahLeg("away", 0) + 0.5 * ahLeg("away", 0.5));
+    case "ah_away_plus075":
+      return cap99(0.5 * ahLeg("away", 0.5) + 0.5 * ahLeg("away", 1));
   }
 
   // ── Team goals ──
@@ -797,6 +823,10 @@ export function marketProbFromLambda(
   if (marketType === "team_home_over15") return cap99(sumP((h) => h > 1.5));
   if (marketType === "team_away_over05") return cap99(sumP((_, a) => a > 0));
   if (marketType === "team_away_over15") return cap99(sumP((_, a) => a > 1.5));
+  if (marketType === "team_home_under05") return cap99(1 - sumP((h) => h > 0));
+  if (marketType === "team_home_under15") return cap99(sumP((h) => h < 1.5));
+  if (marketType === "team_away_under05") return cap99(1 - sumP((_, a) => a > 0));
+  if (marketType === "team_away_under15") return cap99(sumP((_, a) => a < 1.5));
 
   // ── Either half ──
   if (marketType === "home_either_half") return cap99(sumP((h, a) => h > a));
@@ -1179,6 +1209,9 @@ export interface OracleBetCandidate {
   /** [BTB v3 Stage 17] Strongest honest case AGAINST this totals/BTTS pick,
    *  and why it survived on quantitative evidence. */
   devilsAdvocate?: string;
+  /** [BTB §4.8 pivot] Set on the AH candidate that replaced a banned Under:
+   *  the original Under market label this pick was pivoted from. */
+  pivotedFrom?: string;
   /** [BTB §8c] Gate-12 base-rate anchoring chain (totals/BTTS picks only):
    *  "League O2.5 base X% → model Y% (Δ…) — anchored by real xG / ≥6-match
    *  sample / ±5pp doctrine band". Rendered verbatim in the report. */
@@ -1297,6 +1330,52 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
     if (on) flags.push({ kind: "regime", label, basis: "model", strength: "signal" });
   if (a.ensemble.hasRealXg)
     flags.push({ kind: "xg", label: "Real xG", basis: "xg", strength: "data" });
+  // [BTB §4.3/§4.4 + directive: stats-driven green flags] Goals profile and
+  // one-side dominance cited from the fixture's OWN scraped numbers — never
+  // generic. Each label carries the value (source transparency, BTB §8).
+  const gh = a.fixture.stats?.goals?.home;
+  const ga = a.fixture.stats?.goals?.away;
+  if (gh?.avg_scored != null && ga?.avg_conceded != null) {
+    const homeAttack = (gh.avg_scored ?? 0) + (ga.avg_conceded ?? 0);
+    if (homeAttack >= 2.8)
+      flags.push({
+        kind: "stats",
+        label: `High home attack (${(gh.avg_scored ?? 0).toFixed(2)}+${(ga.avg_conceded ?? 0).toFixed(2)} = ${homeAttack.toFixed(2)} g/m)`,
+        basis: "stats",
+        strength: "signal",
+      });
+    if (homeAttack <= 1.6)
+      flags.push({
+        kind: "stats",
+        label: `Low home goal env (${homeAttack.toFixed(2)} g/m)`,
+        basis: "stats",
+        strength: "signal",
+      });
+  }
+  if (ga?.avg_scored != null && gh?.avg_conceded != null) {
+    const awayAttack = (ga.avg_scored ?? 0) + (gh.avg_conceded ?? 0);
+    if (awayAttack >= 2.8)
+      flags.push({
+        kind: "stats",
+        label: `High away attack (${awayAttack.toFixed(2)} g/m)`,
+        basis: "stats",
+        strength: "signal",
+      });
+    if (awayAttack <= 1.6)
+      flags.push({
+        kind: "stats",
+        label: `Low away goal env (${awayAttack.toFixed(2)} g/m)`,
+        basis: "stats",
+        strength: "signal",
+      });
+  }
+  const domSide =
+    a.pHome >= 0.6
+      ? `HOME dominant (${(a.pHome * 100).toFixed(0)}% model)`
+      : a.pAway >= 0.55
+        ? `AWAY dominant (${(a.pAway * 100).toFixed(0)}% model)`
+        : null;
+  if (domSide) flags.push({ kind: "regime", label: domSide, basis: "model", strength: "strong" });
   if (a.dqs >= 70)
     flags.push({ kind: "quality", label: "High data quality", basis: "dqs", strength: "data" });
   const tag = r.lowScoring
@@ -1616,6 +1695,26 @@ const FAMILY_PRIORITY: Partial<Record<MarketType, number>> = {
   fh_under05: 19,
   fh_over15: 20,
   fh_under15: 20,
+  under05: 6,
+  over20: 11,
+  under20: 11,
+  over30: 12,
+  under30: 12,
+  over40: 13,
+  under40: 13,
+  under45: 13,
+  ah_home_minus2: 4,
+  ah_home_minus25: 4,
+  ah_home_minus3: 5,
+  ah_home_minus35: 5,
+  ah_away_plus2: 4,
+  ah_away_plus25: 4,
+  ah_away_plus3: 5,
+  ah_away_plus35: 5,
+  team_home_under05: 7,
+  team_home_under15: 7,
+  team_away_under05: 7,
+  team_away_under15: 7,
   match_result: 99, // deprioritized last resort
 };
 
@@ -1660,6 +1759,26 @@ const MARKET_LABELS: Record<MarketType, string> = {
   fh_under05: "FH Under 0.5",
   fh_over15: "FH Over 1.5",
   fh_under15: "FH Under 1.5",
+  under05: "Under 0.5 Goals",
+  over20: "Over 2.0 Goals",
+  under20: "Under 2.0 Goals",
+  over30: "Over 3.0 Goals",
+  under30: "Under 3.0 Goals",
+  over40: "Over 4.0 Goals",
+  under40: "Under 4.0 Goals",
+  under45: "Under 4.5 Goals",
+  ah_home_minus2: "AH Home -2.0",
+  ah_home_minus25: "AH Home -2.25",
+  ah_home_minus3: "AH Home -3.0",
+  ah_home_minus35: "AH Home -3.5",
+  ah_away_plus2: "AH Away +2.0",
+  ah_away_plus25: "AH Away +2.25",
+  ah_away_plus3: "AH Away +3.0",
+  ah_away_plus35: "AH Away +3.5",
+  team_home_under05: "Home Under 0.5 Goals",
+  team_home_under15: "Home Under 1.5 Goals",
+  team_away_under05: "Away Under 0.5 Goals",
+  team_away_under15: "Away Under 1.5 Goals",
   match_result: "Match Result",
   over175: "Over 1.75 Goals",
   over225: "Over 2.25 Goals",
@@ -1677,6 +1796,179 @@ const MARKET_LABELS: Record<MarketType, string> = {
   ah_away_plus075: "AH Away +0.75",
 };
 
+/** [BTB v3 §12/§13 — catalogue scanner] The sidecar scrapes 400-1400 markets
+ *  per fixture as specifier-keyed groups (`Over/Under`+`total=N`,
+ *  `Asian Handicap`+`hcp=N`, `<Team> Over/Under`, `Draw No Bet`, `GG/NG`,
+ *  `Double Chance`, 1st-half lines). Walks the raw catalogue ONCE and maps
+ *  every genuinely listed price onto a MarketType so candidate generation sees
+ *  the FULL book. Unsupported lines honestly skipped — never fabricated. */
+const catalogueCache = new WeakMap<object, Partial<Record<MarketType, number>>>();
+
+export function scanCataloguePrices(fx: OracleEngineFixture): Partial<Record<MarketType, number>> {
+  const cacheKey = (fx.odds ?? undefined) as object | undefined;
+  if (cacheKey && catalogueCache.has(cacheKey)) {
+    return catalogueCache.get(cacheKey) ?? {};
+  }
+  const out: Partial<Record<MarketType, number>> = {};
+  const put = (mt: MarketType, v: unknown): void => {
+    const n = typeof v === "string" ? Number(v) : (v as number);
+    if (typeof n === "number" && Number.isFinite(n) && n > 1 && out[mt] == null) {
+      out[mt] = n;
+    }
+  };
+  const homeName = (fx.home ?? "").toLowerCase();
+  const awayName = (fx.away ?? "").toLowerCase();
+
+  const totalsTypes = (line: number): [MarketType, MarketType] | null => {
+    switch (line) {
+      case 0.5:
+        return ["over05", "under05"];
+      case 1.5:
+        return ["over15", "under15"];
+      case 2:
+        return ["over20", "under20"];
+      case 2.5:
+        return ["over25", "under25"];
+      case 3:
+        return ["over30", "under30"];
+      case 3.5:
+        return ["over35", "under35"];
+      case 4:
+        return ["over40", "under40"];
+      case 4.5:
+        return ["over45", "under45"];
+      default:
+        return null;
+    }
+  };
+  const ahType = (side: "home" | "away", n: number): MarketType | null => {
+    if (side === "home" && n >= 0) return null;
+    if (side === "away" && n <= 0) return null;
+    const abs = Math.abs(n);
+    const table: Array<[number, MarketType, MarketType]> = [
+      [0.25, "ah_home_minus025", "ah_away_plus025"],
+      [0.5, "ah_home_minus05", "ah_away_plus05"],
+      [0.75, "ah_home_minus075", "ah_away_plus075"],
+      [1, "ah_home_minus1", "ah_away_plus1"],
+      [1.5, "ah_home_minus15", "ah_away_plus15"],
+      [2, "ah_home_minus2", "ah_away_plus2"],
+      [2.25, "ah_home_minus25", "ah_away_plus25"],
+      [3, "ah_home_minus3", "ah_away_plus3"],
+      [3.5, "ah_home_minus35", "ah_away_plus35"],
+    ];
+    const hit = table.find(([v]) => Math.abs(v - abs) < 1e-9);
+    return hit ? (side === "home" ? hit[1] : hit[2]) : null;
+  };
+  const teamTotalTypes = (line: number): Array<[MarketType, string]> | null => {
+    switch (line) {
+      case 0.5:
+        return [
+          ["team_home_over05", "Over"],
+          ["team_home_under05", "Under"],
+        ];
+      case 1.5:
+        return [
+          ["team_home_over15", "Over"],
+          ["team_home_under15", "Under"],
+        ];
+      default:
+        return null;
+    }
+  };
+
+  for (const entry of fx.odds?.allMarkets ?? []) {
+    const desc = String(entry.desc ?? "").trim();
+    if (!desc) continue;
+    const spec = String(entry.specifier ?? "");
+    const outcomes = Array.isArray(entry.outcomes) ? entry.outcomes : [];
+    const byPrefix = (prefix: string): number | undefined => {
+      for (const o of outcomes) {
+        const d = String(o.desc ?? "");
+        if (d.toLowerCase().startsWith(prefix.toLowerCase())) {
+          const n = Number(o.odds);
+          if (Number.isFinite(n) && n > 1) return n;
+        }
+      }
+      return undefined;
+    };
+
+    if (/^over\s*\/\s*under$/i.test(desc)) {
+      const m = spec.match(/total=([\d.]+)/i);
+      if (m) {
+        const pair = totalsTypes(Number(m[1]));
+        if (pair) {
+          put(pair[0], byPrefix("Over"));
+          put(pair[1], byPrefix("Under"));
+        }
+        continue;
+      }
+    }
+    if (/^asian handicap/i.test(desc)) {
+      for (const o of outcomes) {
+        const d = String(o.desc ?? "");
+        let m = d.match(/^Home \((-?\d+(?:\.\d+)?)\)$/i);
+        if (m) {
+          const mt = ahType("home", Number(m[1]));
+          if (mt) put(mt, o.odds);
+          continue;
+        }
+        m = d.match(/^Away \(\+?(-?\d+(?:\.\d+)?)\)$/i);
+        if (m) {
+          const mt = ahType("away", Number(m[1]));
+          if (mt) put(mt, o.odds);
+        }
+      }
+      continue;
+    }
+    const teamMatch = desc.match(/^(?:1st half - )?(.+?) Over\/Under$/i);
+    if (teamMatch && !/^over$/i.test(teamMatch[1].trim())) {
+      const teamName = teamMatch[1].trim().toLowerCase();
+      const isHome =
+        homeName !== "" && (teamName.includes(homeName) || homeName.includes(teamName));
+      const isAway =
+        !isHome && awayName !== "" && (teamName.includes(awayName) || awayName.includes(teamName));
+      if ((isHome || isAway) && !desc.startsWith("1st half")) {
+        const sm = spec.match(/total=([\d.]+)/i);
+        if (sm) {
+          const pair = teamTotalTypes(Number(sm[1]));
+          if (pair) {
+            for (const [baseMt, dir] of pair) {
+              const mt = isHome ? baseMt : (baseMt.replace("home", "away") as MarketType);
+              put(mt, byPrefix(dir));
+            }
+            continue;
+          }
+        }
+      }
+    }
+    if (/^draw no bet$/i.test(desc)) {
+      put("dnb_home", byPrefix("Home"));
+      put("dnb_away", byPrefix("Away"));
+    } else if (/^gg\/ng$/i.test(desc) || /^both teams to score$/i.test(desc)) {
+      put("btts_yes", byPrefix("Yes"));
+      put("btts_no", byPrefix("No"));
+    } else if (/^double chance$/i.test(desc)) {
+      put("dc_1x", byPrefix("Home or Draw"));
+      put("dc_12", byPrefix("Home or Away"));
+      put("dc_x2", byPrefix("Draw or Away"));
+    } else if (/^1st half - over\/under$/i.test(desc)) {
+      const m = spec.match(/total=([\d.]+)/i);
+      if (m) {
+        const L = Number(m[1]);
+        if (L === 0.5) {
+          put("fh_over05", byPrefix("Over"));
+          put("fh_under05", byPrefix("Under"));
+        } else if (L === 1.5) {
+          put("fh_over15", byPrefix("Over"));
+          put("fh_under15", byPrefix("Under"));
+        }
+      }
+    }
+  }
+
+  if (cacheKey) catalogueCache.set(cacheKey, out);
+  return out;
+}
 /** Look up the bookmaker price for a market type from the sidecar's TYPED odds
  *  accessors first (scrape-verified field names), falling back to the raw
  *  allMarkets catalogue by desc keywords. */
@@ -1686,6 +1978,10 @@ function findBookOdds(fx: OracleEngineFixture, mt: MarketType): number | null {
     for (const v of vals) if (typeof v === "number" && Number.isFinite(v) && v > 1) return v;
     return null;
   };
+  // [BTB v3 §1c] Catalogue-derived prices take precedence — they cover the
+  // full specifier-keyed book. Typed accessors remain as fallback.
+  const catPrice = scanCataloguePrices(fx)[mt];
+  if (typeof catPrice === "number") return catPrice;
   switch (mt) {
     case "dc_1x":
       return pick(odds.dc?.["1x"]);
@@ -1978,6 +2274,26 @@ export function analyzeFixture(
     "fh_under05",
     "fh_over15",
     "fh_under15",
+    "under05",
+    "over20",
+    "under20",
+    "over30",
+    "under30",
+    "over40",
+    "under40",
+    "under45",
+    "ah_home_minus2",
+    "ah_home_minus25",
+    "ah_home_minus3",
+    "ah_home_minus35",
+    "ah_away_plus2",
+    "ah_away_plus25",
+    "ah_away_plus3",
+    "ah_away_plus35",
+    "team_home_under05",
+    "team_home_under15",
+    "team_away_under05",
+    "team_away_under15",
     "match_result",
   ];
 
@@ -2009,6 +2325,9 @@ export function analyzeFixture(
 
   const candidates: OracleBetCandidate[] = [];
   const vetoedBy: string[] = [];
+  // [BTB §4.8 pivot] Board-top Under is remembered so the best-EV AH line
+  // that replaces it carries an explicit pivotedFrom provenance.
+  let bestUnderLabel: string | null = null;
   // [Gate 10 + owner fix] Module-scope floors for candidate filtering.
   const MIN_EDGE_PCT = 2;
   const MIN_ODDS = 1.35;
@@ -2019,6 +2338,13 @@ export function analyzeFixture(
     // large relative to any realistic edge. Short-priced "banker" picks at
     // 1.15-1.25 require >85% accuracy just to break even — inside model error.
     if (raw.odds < MIN_ODDS) continue;
+    // [Owner locked rule ②] No Under EVER ships (safety/underBan.ts). The
+    // board-top Under label feeds the AH pivot annotation instead.
+    if (isUnderDesc(raw.label)) {
+      if (!bestUnderLabel) bestUnderLabel = raw.label;
+      vetoedBy.push(`${raw.label}: under-ban (delivery rule)`);
+      continue;
+    }
     const bookProb = 1 / raw.odds;
     // [Benter pillar 4] Calibration refinement: ledger-derived factor applied to
     // the raw model probability (shadow default = 1 ⇒ inert); sane-clamped.
@@ -2093,7 +2419,13 @@ export function analyzeFixture(
         _mt === "over275" ||
         _mt === "under275" ||
         _mt === "over325" ||
-        _mt === "under325"
+        _mt === "under325" ||
+        _mt === "over20" ||
+        _mt === "under20" ||
+        _mt === "over30" ||
+        _mt === "under30" ||
+        _mt === "over40" ||
+        _mt === "under40"
       ) {
         derived = marketProbFromLambda(lH, lA, _mt, info.rho);
       }
@@ -2270,7 +2602,11 @@ export function analyzeFixture(
       ) {
         continue;
       }
-    } else if (mtStr.startsWith("under") || mtStr === "btts_no") {
+    } else if (
+      mtStr.startsWith("under") ||
+      mtStr === "btts_no" ||
+      (mtStr.startsWith("team_") && mtStr.includes("under"))
+    ) {
       // Under-bets are banned from delivery, but if one ever reaches here it
       // must at least be direction-supported by the low-scoring regime.
       // [v3 §6c] Covers under15/25/35 plus quarter-lines and FH unders.
@@ -2415,6 +2751,9 @@ export function analyzeFixture(
           ? `Counter-case: base-rate context may already be priced; regression-to-mean risk if recent goals came from wasteful finishing; small sample (${Math.min(fx.nHome ?? 0, fx.nAway ?? 0)} matches); returning attackers could flip the profile. Survives on ${corroboration.length} quantitative corroboration(s) and blended edge ${(edge * 100).toFixed(1)}pp over de-vig.`
           : undefined,
       ...(baseRateChain ? { baseRateChain } : {}),
+      ...(bestUnderLabel && raw.marketType.startsWith("ah_")
+        ? { pivotedFrom: bestUnderLabel }
+        : {}),
       ...(calF !== 1 ? { preCalibrationProb: raw.prob } : {}),
       // [Benter framework] Fractional Kelly staking. Full Kelly f* = p − q/b
       // (= ev/(odds−1)); professionals bet QUARTER Kelly to absorb model error.
@@ -2838,16 +3177,13 @@ export function runOracleBetMarketEngine(
   // [BTB v3 §6] Market-type cap REMOVED by doctrine: rank purely by
   // risk-adjusted EV — a slate dominated by one type is correct when the
   // data supports it. Per-fixture family dedupe stays (no true duplicates).
-  // [Owner fix] Total slate exposure cap: never stake >30% of bankroll in one
-  // day. Prevents the "39 short-priced bankers at 7% Kelly each" blow-up.
-  const MAX_SLATE_STAKE_PCT = 30;
-  let runningStakePct = 0;
+  // [BTB v3 §5, directive 2026-08-26] NO CAPS of any kind: rank purely by
+  // risk-adjusted EV and deliver min(outputSize, viable). Stake guidance is
+  // informational (quarter-Kelly per pick); it never gates selection.
   for (const t of tierOrder) {
     for (const c of deduped) {
       if (selected.length >= outputSize) break;
       if (c.tier !== t || selected.includes(c)) continue;
-      const cStake = c.stakePct ?? 0;
-      if (runningStakePct + cStake > MAX_SLATE_STAKE_PCT) continue; // over-exposure guard
       const fxKey = `${c.home.toLowerCase()}|${c.away.toLowerCase()}`;
       let fams = familyUsedPerFixture.get(fxKey);
       if (!fams) {
@@ -2858,7 +3194,6 @@ export function runOracleBetMarketEngine(
       if (fams.has(fam)) continue; // one market per family per fixture
       fams.add(fam);
       selected.push(c);
-      runningStakePct += cStake;
     }
     if (selected.length >= outputSize) break;
   }

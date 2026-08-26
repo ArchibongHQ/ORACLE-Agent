@@ -42,7 +42,13 @@ export { fixturesPartitionExists, loadDailyNews, teamSlug } from "./dailyStore.j
 export type { DnbInput, DnbVerdict } from "./dnbDetector.js";
 export { evaluateDnb } from "./dnbDetector.js";
 export type { GoalsV3Config } from "./env.js";
-export { buildConfig, buildGoalsV3Config, loadEnv, validateConfig } from "./env.js";
+export {
+  buildConfig,
+  buildGoalsV3Config,
+  loadEnv,
+  loadLakeBaselines,
+  validateConfig,
+} from "./env.js";
 // [refactor P1-3] feed-integrity stage (Rule 0.14) + consolidated SRL patterns
 export type {
   FeedIntegrityVerdict,

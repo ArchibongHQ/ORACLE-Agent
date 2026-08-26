@@ -323,6 +323,7 @@ export {
   runOracleBetMarketEngine,
   SHIN_Z_MAX,
   STREAK_MIN,
+  scanCataloguePrices,
   scoreV3Priority,
   shinDevig3,
   sortFixturesByPriority as sortByV3Priority,
