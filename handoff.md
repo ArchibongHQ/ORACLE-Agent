@@ -1,4 +1,50 @@
-# ⭐ CURRENT — 2026-08-26: BTB v3 FULL DOCTRINE INTEGRATION MERGED (PR #115, `329f7dd`, branch `feat/btb-v3-full-doctrine`)
+# ⭐ CURRENT — 2026-08-26 (v2): CATALOGUE-DRIVEN ENGINE + NO-CAP DELIVERY + UNDER→AH PIVOT MERGED (PR #116, `b6b5cf8`)
+
+> **Supersedes the PR #115 section below.** Fixes the audited monoculture
+> (14× "Away or Under 2.5" in the delivered HTML) and Top-39 truncation.
+
+## Root cause fixed
+The engine was blind to ~95% of the scraped book: the sidecar's specifier-keyed
+catalogue (`Over/Under`+`total=N`, `Asian Handicap`+`hcp=N`, `<Team>
+Over/Under`, DNB, GG/NG, DC, 1st-half lines — 400–1449 markets/fixture) never
+matched any MARKET_LABELS exact-desc fallback, so only two combo labels were
+ever priced. `scanCataloguePrices()` (engine-owned, memoized per odds obj) now
+maps every listed line to a MarketType and `findBookOdds` consults it FIRST.
+
+## Shipped in PR #116 (`25d96da`)
+1. **MarketType ladder completed**: under05; integer Asian totals
+   over20/20-under40/45 (push=½ settlement); AH ladder ±2/±2.5/±3/±3.5 both
+   sides; team unders home|away_under05|15.
+2. **Generic settlement** — `tLeg(line)`/`ahLeg(side,line)` helpers replace all
+   special cases; quarters = adjacent-leg blends. FIXED pre-existing bug: away
+   +0.75 pushed on away-win-by-1 instead of home-win-by-1 (caught by the new
+   generic path vs old test expectations — tests corrected, engine was wrong).
+3. **NO CAPS** (directive): slate stake cap deleted entirely; delivery =
+   min(39, viable). Depth floor remains eliminated; ALL scraped fixtures
+   analyzed (261).
+4. **Under→AH pivot** (directive): under-ban strip applied ON THE SLATE PATH for
+   the first time (`isUnderDesc`); board-top Under remembered per fixture and
+   the replacement AH pick carries `pivotedFrom` provenance. Zero Under legs
+   can ship (owner rule ② finally airtight on this route).
+5. **Gate-12 live**: `leagueBaseO25` wired from `loadLakeBaselines()` through
+   slate opts into the engine; chains render on totals/BTTS picks.
+6. **Stats-cited green flags**: goals-environment and dominance flags carry the
+   fixture's own numbers (BTB §8 source transparency).
+7. **Renderer**: settlement notes extended to integer Asian lines + new AH ladder.
+
+## Verification (all green)
+- 46 files / **1114 tests pass**, incl. new `catalogueScan.test.ts` (real
+  1449-market fixture → ≥25 priced types across every family) and
+  `doctrineInvariants.test.ts` tripwires (no Under ships; EV>0 only; no silent
+  truncation; quarter identities).
+- Biome clean on touched files; typecheck green across all packages.
+- Live rerun acceptance: **39 selected of 190 viable**, 13 distinct market types
+  across 5 families, 15 leagues, odds 1.46–3.60, all EV>0, 0 Under legs,
+  news intel attached 178/261 fixtures, QC pass, Telegram delivered.
+
+---
+
+# ⭐ PREVIOUS — 2026-08-26: BTB v3 FULL DOCTRINE INTEGRATION MERGED (PR #115, `329f7dd`, branch `feat/btb-v3-full-doctrine`)
 
 > **Supersedes the PR #108/#113/#114 sections below for current state.**
 > All 10 plan steps executed: market expansion completed (FH totals added),
