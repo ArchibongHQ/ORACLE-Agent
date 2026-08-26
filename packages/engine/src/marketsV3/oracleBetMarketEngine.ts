@@ -576,11 +576,19 @@ export function deriveOddsConsistentSplit(
 export type MarketType =
   | "over05"
   | "over15"
+  | "over175"
   | "over25"
+  | "over225"
+  | "over275"
+  | "over325"
   | "over35"
   | "over45"
   | "under15"
+  | "under175"
+  | "under225"
   | "under25"
+  | "under275"
+  | "under325"
   | "under35"
   | "team_home_over05"
   | "team_home_over15"
@@ -590,6 +598,8 @@ export type MarketType =
   | "away_either_half"
   | "home_or_over25"
   | "away_or_over25"
+  | "home_or_under25"
+  | "away_or_under25"
   | "home_to_qualify"
   | "away_to_qualify"
   | "htft_home_home"
@@ -597,11 +607,15 @@ export type MarketType =
   | "htft_draw_draw"
   | "htft_away_away"
   | "htft_draw_away"
+  | "ah_home_minus025"
   | "ah_home_minus05"
-  | "ah_away_plus05"
+  | "ah_home_minus075"
   | "ah_home_minus1"
-  | "ah_away_plus1"
   | "ah_home_minus15"
+  | "ah_away_plus025"
+  | "ah_away_plus05"
+  | "ah_away_plus075"
+  | "ah_away_plus1"
   | "ah_away_plus15"
   | "btts_yes"
   | "btts_no"
@@ -620,142 +634,121 @@ export function marketProbFromLambda(
   marketType: MarketType,
   rho = -0.13
 ): number {
+  const mat = buildMatrix(lH, lA, rho);
+  const rp = resultProbs(mat);
+  const sumP = (fn: (h: number, a: number) => boolean): number => sumWhere(mat, fn);
+  const mu = lH + lA;
+  const cap99 = (p: number): number => Math.min(0.99, Math.max(0.01, p));
   const lam = lH + lA;
+
+  // ── Over/Under total goals ──
   switch (marketType) {
-    case "over05":
-      return cap99(1 - poissonPmf(0, lam));
-    case "over15":
-      return cap99(1 - poissonPmf(0, lam) - poissonPmf(1, lam));
-    case "over25":
-      return cap99(1 - poissonPmf(0, lam) - poissonPmf(1, lam) - poissonPmf(2, lam));
-    case "over35":
-      return cap99(
-        1 - poissonPmf(0, lam) - poissonPmf(1, lam) - poissonPmf(2, lam) - poissonPmf(3, lam)
-      );
-    case "over45":
-      return cap99(
-        1 -
-          poissonPmf(0, lam) -
-          poissonPmf(1, lam) -
-          poissonPmf(2, lam) -
-          poissonPmf(3, lam) -
-          poissonPmf(4, lam)
-      );
-    case "under15":
-      return cap99(poissonPmf(0, lam) + poissonPmf(1, lam));
-    case "under25":
-      return cap99(poissonPmf(0, lam) + poissonPmf(1, lam) + poissonPmf(2, lam));
-    case "under35":
-      return cap99(
-        poissonPmf(0, lam) + poissonPmf(1, lam) + poissonPmf(2, lam) + poissonPmf(3, lam)
-      );
-    case "team_home_over05":
-      return cap99(1 - poissonPmf(0, lH));
-    case "team_home_over15":
-      return cap99(1 - poissonPmf(0, lH) - poissonPmf(1, lH));
-    case "team_away_over05":
-      return cap99(1 - poissonPmf(0, lA));
-    case "team_away_over15":
-      return cap99(1 - poissonPmf(0, lA) - poissonPmf(1, lA));
-    case "home_either_half":
-    case "away_either_half":
-    case "home_or_over25":
-    case "away_or_over25":
-    case "home_to_qualify":
-    case "away_to_qualify":
-    case "htft_home_home":
-    case "htft_draw_home":
-    case "htft_draw_draw":
-    case "htft_away_away":
-    case "htft_draw_away":
-    case "ah_home_minus05":
-    case "ah_away_plus05":
-    case "ah_home_minus1":
-    case "ah_away_plus1":
-    case "ah_home_minus15":
-    case "ah_away_plus15": {
-      const mat = buildMatrix(lH, lA, rho);
-      switch (marketType) {
-        case "home_either_half":
-          return cap99(sumWhere(mat, (h, a) => h > a)); // wins-the-match proxy
-        case "away_either_half":
-          return cap99(sumWhere(mat, (h, a) => h < a));
-        case "home_or_over25": {
-          const hw = sumWhere(mat, (h, a) => h > a);
-          const o25 = sumWhere(mat, (h, a) => h + a >= 3);
-          const both = sumWhere(mat, (h, a) => h > a && h + a >= 3);
-          return cap99(hw + o25 - both);
-        }
-        case "away_or_over25": {
-          const aw = sumWhere(mat, (h, a) => h < a);
-          const o25 = sumWhere(mat, (h, a) => h + a >= 3);
-          const both = sumWhere(mat, (h, a) => h < a && h + a >= 3);
-          return cap99(aw + o25 - both);
-        }
-        case "home_to_qualify":
-          return cap99(sumWhere(mat, (h, a) => h >= a)); // DC 1X proxy
-        case "away_to_qualify":
-          return cap99(sumWhere(mat, (h, a) => h <= a)); // DC X2 proxy
-        case "htft_home_home":
-          return cap99(sumWhere(mat, (h, a) => h > a) * 0.6);
-        case "htft_draw_home":
-          return cap99(sumWhere(mat, (h, a) => h > a) * 0.25);
-        case "htft_draw_draw":
-          return cap99(sumWhere(mat, (h, a) => h === a) * 0.4);
-        case "htft_away_away":
-          return cap99(sumWhere(mat, (h, a) => h < a) * 0.6);
-        case "htft_draw_away":
-          return cap99(sumWhere(mat, (h, a) => h < a) * 0.25);
-        case "ah_home_minus05":
-          return cap99(sumWhere(mat, (h, a) => h - 0.5 > a));
-        case "ah_away_plus05":
-          return cap99(sumWhere(mat, (h, a) => a + 0.5 >= h));
-        case "ah_home_minus1":
-          return cap99(sumWhere(mat, (h, a) => h - 1 > a));
-        case "ah_away_plus1":
-          return cap99(sumWhere(mat, (h, a) => a + 1 >= h));
-        case "ah_home_minus15":
-          return cap99(sumWhere(mat, (h, a) => h - 1.5 > a));
-        case "ah_away_plus15":
-          return cap99(sumWhere(mat, (h, a) => a + 1.5 >= h));
-        default:
-          return 0.5;
-      }
-    }
-    case "btts_yes":
-    case "btts_no": {
-      // v4 §3.5 match-shape correction applied by the CALLER via
-      // deriveOddsConsistentSplit — this branch prices from an already-split λ.
-      const pBoth = (1 - Math.exp(-lH)) * (1 - Math.exp(-lA));
-      return marketType === "btts_yes" ? cap99(pBoth) : cap99(1 - pBoth);
-    }
-    case "dc_1x":
-    case "dc_12":
-    case "dc_x2":
-    case "dnb_home":
-    case "dnb_away":
-    case "match_result": {
-      const mat = buildMatrix(lH, lA, rho);
-      const { pHome, pDraw, pAway } = resultProbs(mat);
-      switch (marketType) {
-        case "dc_1x":
-          return cap99(pHome + pDraw);
-        case "dc_x2":
-          return cap99(pDraw + pAway);
-        case "dc_12":
-          return cap99(pHome + pAway);
-        case "dnb_home":
-          return pHome + pAway > 0 ? cap99(pHome / (pHome + pAway)) : 0.5;
-        case "dnb_away":
-          return pHome + pAway > 0 ? cap99(pAway / (pHome + pAway)) : 0.5;
-        case "match_result":
-          return cap99(Math.max(pHome, pDraw, pAway));
-        default:
-          return 0.5;
-      }
-    }
+    case "over05": return cap99(1 - poissonPmf(0, lam));
+    case "over15": return cap99(sumP((h, a) => h + a > 1.5));
+    case "over175": return cap99(sumP((h, a) => h + a > 1.5));
+    case "over25": return cap99(sumP((h, a) => h + a > 2.5));
+    case "over225": return cap99(sumP((h, a) => h + a > 2));
+    case "over275": return cap99(sumP((h, a) => h + a > 3));
+    case "over325": return cap99(sumP((h, a) => h + a > 3.5));
+    case "over35": return cap99(sumP((h, a) => h + a > 3.5));
+    case "over45": return cap99(sumP((h, a) => h + a > 4.5));
+    case "under15": return cap99(1 - sumP((h, a) => h + a > 1.5));
+    case "under175": return cap99(1 - sumP((h, a) => h + a > 1.5));
+    case "under225": return cap99(1 - sumP((h, a) => h + a > 2));
+    case "under25": return cap99(1 - sumP((h, a) => h + a > 2.5));
+    case "under275": return cap99(1 - sumP((h, a) => h + a > 3));
+    case "under35": return cap99(1 - sumP((h, a) => h + a > 3.5));
+    case "under325": return cap99(1 - sumP((h, a) => h + a > 3.5));
   }
+
+  // ── BTTS ──
+  if (marketType === "btts_yes") {
+    const split = deriveOddsConsistentSplit(mu, null);
+    const both = (1 - Math.exp(-split.lambdaHome)) * (1 - Math.exp(-split.lambdaAway));
+    return cap99(both);
+  }
+  if (marketType === "btts_no") {
+    const split = deriveOddsConsistentSplit(mu, null);
+    const both = (1 - Math.exp(-split.lambdaHome)) * (1 - Math.exp(-split.lambdaAway));
+    return cap99(1 - both);
+  }
+
+  // ── Double Chance ──
+  if (marketType === "dc_1x") return cap99(rp.pHome + rp.pDraw);
+  if (marketType === "dc_x2") return cap99(rp.pDraw + rp.pAway);
+  if (marketType === "dc_12") return cap99(rp.pHome + rp.pAway);
+
+  // ── DNB ──
+  if (marketType === "dnb_home")
+    return rp.pHome + rp.pAway > 0 ? cap99(rp.pHome / (rp.pHome + rp.pAway)) : 0.5;
+  if (marketType === "dnb_away")
+    return rp.pHome + rp.pAway > 0 ? cap99(rp.pAway / (rp.pHome + rp.pAway)) : 0.5;
+
+  // ── Match Result ──
+  if (marketType === "match_result") return cap99(Math.max(rp.pHome, rp.pDraw, rp.pAway));
+
+  // ── Asian Handicap full/half lines ──
+  if (marketType === "ah_home_minus05") return cap99(sumP((h, a) => h - 0.5 > a));
+  if (marketType === "ah_away_plus05") return cap99(sumP((h, a) => a + 0.5 >= h));
+  if (marketType === "ah_home_minus1") return cap99(sumP((h, a) => h - 1 > a));
+  if (marketType === "ah_away_plus1") return cap99(sumP((h, a) => a + 1 >= h));
+  if (marketType === "ah_home_minus15") return cap99(sumP((h, a) => h - 1.5 > a));
+  if (marketType === "ah_away_plus15") return cap99(sumP((h, a) => a + 1.5 >= h));
+
+  // ── AH quarter-lines: split-stake across two adjacent lines ──
+  if (marketType === "ah_home_minus025") return cap99(rp.pHome + rp.pDraw * 0.5);
+  if (marketType === "ah_home_minus075") {
+    const winBy1 = sumP((h, a) => h - a === 1);
+    return cap99(rp.pHome + winBy1 * 0.5);
+  }
+  if (marketType === "ah_away_plus025") return cap99(rp.pAway + rp.pDraw * 0.5);
+  if (marketType === "ah_away_plus075") {
+    const loseBy1 = sumP((h, a) => a - h === 1);
+    return cap99(rp.pAway + loseBy1 * 0.5);
+  }
+
+  // ── Team goals ──
+  if (marketType === "team_home_over05") return cap99(sumP((h) => h > 0));
+  if (marketType === "team_home_over15") return cap99(sumP((h) => h > 1.5));
+  if (marketType === "team_away_over05") return cap99(sumP((_, a) => a > 0));
+  if (marketType === "team_away_over15") return cap99(sumP((_, a) => a > 1.5));
+
+  // ── Either half ──
+  if (marketType === "home_either_half") return cap99(sumP((h, a) => h > a));
+  if (marketType === "away_either_half") return cap99(sumP((h, a) => a > h));
+
+  // ── Combos ──
+  if (marketType === "home_or_over25") {
+    const hw = sumP((h, a) => h > a);
+    const o25 = sumP((h, a) => h + a >= 3);
+    const both = sumP((h, a) => h > a && h + a >= 3);
+    return cap99(hw + o25 - both);
+  }
+  if (marketType === "away_or_over25") {
+    const aw = sumP((h, a) => a > h);
+    const o25 = sumP((h, a) => h + a >= 3);
+    const both = sumP((h, a) => a > h && h + a >= 3);
+    return cap99(aw + o25 - both);
+  }
+  if (marketType === "home_or_under25")
+    return cap99(rp.pHome + (1 - sumP((h, a) => h + a > 2.5)));
+  if (marketType === "away_or_under25")
+    return cap99(rp.pAway + (1 - sumP((h, a) => h + a > 2.5)));
+
+  // ── Qualification ──
+  if (marketType === "home_to_qualify") return cap99(sumP((h, a) => h >= a));
+  if (marketType === "away_to_qualify") return cap99(sumP((h, a) => a >= h));
+
+  // ── HT/FT (approximate from full-time grid × timing factor) ──
+  if (marketType === "htft_home_home") return cap99(sumP((h, a) => h > a) * 0.6);
+  if (marketType === "htft_draw_home") return cap99(sumP((h, a) => h > a) * 0.25);
+  if (marketType === "htft_draw_draw") return cap99(sumP((h, a) => h === a) * 0.4);
+  if (marketType === "htft_away_away") return cap99(sumP((h, a) => a > h) * 0.6);
+  if (marketType === "htft_draw_away") return cap99(sumP((h, a) => a > h) * 0.25);
+
+  return 0.5;
 }
+
 
 // ── Data Quality Score (55-field spec weighting, analyze_bets.py §DQS) ──────
 
@@ -1418,6 +1411,20 @@ const FAMILY_PRIORITY: Partial<Record<MarketType, number>> = {
   htft_draw_away: 17,
   home_to_qualify: 18,
   away_to_qualify: 18,
+  over175: 6,
+  under175: 6,
+  over225: 11,
+  under225: 11,
+  over275: 12,
+  under275: 12,
+  over325: 13,
+  under325: 13,
+  ah_home_minus025: 4,
+  ah_away_plus025: 4,
+  ah_home_minus075: 5,
+  ah_away_plus075: 5,
+  home_or_under25: 15,
+  away_or_under25: 15,
   match_result: 99, // deprioritized last resort
 };
 
@@ -1459,6 +1466,20 @@ const MARKET_LABELS: Record<MarketType, string> = {
   dnb_home: "DNB Home",
   dnb_away: "DNB Away",
   match_result: "Match Result",
+  over175: "Over 1.75 Goals",
+  over225: "Over 2.25 Goals",
+  over275: "Over 2.75 Goals",
+  over325: "Over 3.25 Goals",
+  under175: "Under 1.75 Goals",
+  under225: "Under 2.25 Goals",
+  under275: "Under 2.75 Goals",
+  under325: "Under 3.25 Goals",
+  home_or_under25: "Home or Under 2.5",
+  away_or_under25: "Away or Under 2.5",
+  ah_home_minus025: "AH Home -0.25",
+  ah_home_minus075: "AH Home -0.75",
+  ah_away_plus025: "AH Away +0.25",
+  ah_away_plus075: "AH Away +0.75",
 };
 
 /** Look up the bookmaker price for a market type from the sidecar's TYPED odds
@@ -1737,6 +1758,20 @@ export function analyzeFixture(
     "away_either_half",
     "home_or_over25",
     "away_or_over25",
+    "home_or_under25",
+    "away_or_under25",
+    "over175",
+    "under175",
+    "over225",
+    "under225",
+    "over275",
+    "under275",
+    "over325",
+    "under325",
+    "ah_home_minus025",
+    "ah_away_plus025",
+    "ah_home_minus075",
+    "ah_away_plus075",
     "htft_home_home",
     "htft_draw_home",
     "htft_draw_draw",
@@ -1775,9 +1810,16 @@ export function analyzeFixture(
 
   const candidates: OracleBetCandidate[] = [];
   const vetoedBy: string[] = [];
+  // [Gate 10 + owner fix] Module-scope floors for candidate filtering.
+  const MIN_EDGE_PCT = 2;
+  const MIN_ODDS = 1.35;
 
   for (const raw of raws) {
     if (raw.odds == null) continue; // never fabricate a price — no odds, no bet
+    // [Owner fix] Minimum odds floor: below 1.35, the bookmaker margin is too
+    // large relative to any realistic edge. Short-priced "banker" picks at
+    // 1.15-1.25 require >85% accuracy just to break even — inside model error.
+    if (raw.odds < MIN_ODDS) continue;
     const bookProb = 1 / raw.odds;
     // [Benter pillar 4] Calibration refinement: ledger-derived factor applied to
     // the raw model probability (shadow default = 1 ⇒ inert); sane-clamped.
@@ -1945,7 +1987,7 @@ export function analyzeFixture(
     // space bar = raw bar × wModel, floored at 1.2pp.
     const occam = occamPenaltyFor(raw.sourcesCited);
     const adjustedEdgePp = rawEdgePp - occam;
-    const minEdgePp = Math.max(1.2, 5 * wModel);
+    const minEdgePp = MIN_EDGE_PCT;
     if (adjustedEdgePp < minEdgePp) {
       continue; // silent discard — noise, not edge
     }
@@ -2602,12 +2644,17 @@ const eligibleRaw = fixtures;
   const familyUsedPerFixture = new Map<string, Set<string>>();
   // [F4b] Slate-level market-type cap: max 5 picks of the SAME market type
   // across the whole Top-39 — forces variety instead of 11x "Away Over 0.5".
-  const MARKET_TYPE_CAP = 5;
   const typeCounts = new Map<MarketType, number>();
+  // [Owner fix] Total slate exposure cap: never stake >30% of bankroll in one
+  // day. Prevents the "39 short-priced bankers at 7% Kelly each" blow-up.
+  const MAX_SLATE_STAKE_PCT = 30;
+  let runningStakePct = 0;
   for (const t of tierOrder) {
     for (const c of deduped) {
       if (selected.length >= outputSize) break;
       if (c.tier !== t || selected.includes(c)) continue;
+      const cStake = c.stakePct ?? 0;
+      if (runningStakePct + cStake > MAX_SLATE_STAKE_PCT) continue; // over-exposure guard
       const fxKey = `${c.home.toLowerCase()}|${c.away.toLowerCase()}`;
       let fams = familyUsedPerFixture.get(fxKey);
       if (!fams) {
@@ -2617,10 +2664,14 @@ const eligibleRaw = fixtures;
       const fam = engineFamilyOf(c.marketType);
       if (fams.has(fam)) continue; // one market per family per fixture
       const tc = typeCounts.get(c.marketType) ?? 0;
-      if (tc >= MARKET_TYPE_CAP) continue; // slate variety cap
+      // [Owner fix] Slate diversity: max 4 picks of the SAME market type.
+      // Prevents 16x "Away or Under 2.5" monoculture even when that type
+      // appears most frequently among viable candidates.
+      if (tc >= 4) continue;
       fams.add(fam);
       typeCounts.set(c.marketType, tc + 1);
       selected.push(c);
+      runningStakePct += cStake;
     }
     if (selected.length >= outputSize) break;
   }
