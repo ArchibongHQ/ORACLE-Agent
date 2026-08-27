@@ -79,6 +79,13 @@ import {
   sumWhere as gridSumWhere,
 } from "./grid.js";
 import type { PatternInput } from "./patterns.js";
+import {
+  classifyCompetition,
+  computeResidual,
+  forecastabilityScore,
+  marketDispersion,
+  modelDisagreement,
+} from "./doctrineLayer.js";
 
 // ── Math primitives (ported from analyze_bets.py §Math) ─────────────────────
 
@@ -2318,6 +2325,26 @@ export function analyzeFixture(
   const mat = buildMatrix(lH, lA, info.rho);
   const { pHome, pDraw, pAway } = resultProbs(mat);
 
+  // [BTB-doctrine §5/§7/§8/§11/§12 — 2025/2026 trust & calibration layer]
+  // Compute decision-relevant signals once; threaded into flags + consensus.
+  const compCls = classifyCompetition(fx.league);
+  const fsp = forecastabilityScore(fx);
+  const residual = computeResidual(fx, lH, lA);
+  const disagree = modelDisagreement([info.lHDc, lH]);
+  const catDisp = marketDispersion(
+    [fx.odds?.["1x2"]?.home, fx.odds?.["1x2"]?.draw, fx.odds?.["1x2"]?.away]
+      .filter((x): x is number => typeof x === "number")
+      .map((o) => 1 / o),
+  );
+  const doctrineFlags: string[] = [];
+  if (compCls.reliabilityCoeff < 0.8)
+    doctrineFlags.push(`LOW-RELIABILITY ${compCls.type} (${compCls.reliability})`);
+  if (fsp.score >= 0.7) doctrineFlags.push(`High forecastability ${fsp.score.toFixed(2)}`);
+  if (residual.persistent) doctrineFlags.push(`Persistent goal residual`);
+  if (disagree.sd > 0.12) doctrineFlags.push(`Model disagreement ${disagree.sd.toFixed(2)}`);
+  if (catDisp.sd > 0.05 && catDisp.n >= 2) doctrineFlags.push(`Market dispersion ${(catDisp.sd * 100).toFixed(1)}pp`);
+
+
   const odds = fx.odds ?? {};
   const oh = odds["1x2"]?.home ?? null;
   const od = odds["1x2"]?.draw ?? null;
@@ -2563,6 +2590,18 @@ export function analyzeFixture(
         continue;
       }
     }
+    // [Post-mortem 2026-08-27 F1/F2] Deep-totals plausibility guard. Settled
+    // evidence: 5/6 Over 4.0/4.5 picks lost (−3.07u) — fallback/form λ inflated
+    // by HFA produced μ 4.9–5.7 and phantom 60–70% tail probabilities on lines
+    // the book priced ~35–40%. AH on the SAME fixtures won (Stabaek 4-2), so
+    // the poison is the deep-line Poisson tail × inflated λ, not the fixture.
+    // Rule: totals lines ≥3.5 (and quarter blends ≥3.25) require real xG λ.
+    const deepTotal = /^(over|under)(3[5-9]|4[0-9])$/.test(raw.marketType);
+    const deepQuarter = /^(over|under)(32[5]|37[5])$/.test(raw.marketType);
+    if ((deepTotal || deepQuarter) && !info.hasRealXg) {
+      vetoedBy.push(`${raw.label}: deep total line needs real-xG λ (post-mortem F1 — fallback λ tails over-price 4+ goal lines)`);
+      continue;
+    }
     const bookProb = 1 / raw.odds;
     // [Benter pillar 4] Calibration refinement: ledger-derived factor applied to
     // the raw model probability (shadow default = 1 ⇒ inert); sane-clamped.
@@ -2672,6 +2711,16 @@ export function analyzeFixture(
       continue;
     }
 
+    // [Post-mortem 2026-08-27 F3] Extreme-EV plausibility guard. Settled
+    // evidence: the >20%-projected-EV bucket went 1W-6L (−5.11u) while the
+    // 10–20% bucket made +6.42u. A claimed edge that large vs a sharp market
+    // is model error, not value (Benter/Kaunitz). Rule: projected EV >20%
+    // requires real-xG λ backing; otherwise the pick is dropped.
+    if (ev > 0.2 && !info.hasRealXg) {
+      vetoedBy.push(`${raw.label}: claimed EV ${(ev * 100).toFixed(1)}% without real-xG λ (post-mortem F3 — extreme edges are model error)`);
+      continue;
+    }
+
     // Gates (market-conditional, per the 46-bet post-mortem).
     const gateReasons: string[] = [];
     let gatePass = true;
@@ -2774,7 +2823,7 @@ export function analyzeFixture(
     // [Owner fix] MANDATORY CORROBORATION — a candidate with zero stat-backed
     // support is never admitted, no matter how large its blended edge. This is
     // the direct fix for "no corroborating flags" picks reaching the Top-39.
-    const corroboration = [...new Set([...regime.signals, ...statBacking])];
+    const corroboration = [...new Set([...regime.signals, ...statBacking, ...doctrineFlags])];
     if (corroboration.length === 0) {
       continue; // unsupported by any scraped signal — not analyzable for value
     }
@@ -2883,7 +2932,14 @@ export function analyzeFixture(
     if (cls === "Recommended" && prob <= 0.55) cls = "Viable / Conservative";
 
     const flagCount = 7 - gateReasons.length;
-    const consensus = flagCount + (base.dqs / 100) * 3 + Math.min(1, Math.max(0, ev) * 3);
+    const consensus =
+      flagCount +
+      (base.dqs / 100) * 3 +
+      Math.min(1, Math.max(0, ev) * 3) +
+      // [BTB-doctrine] Reward forecastable, high-reliability fixtures (never
+      // hard-code league labels); slight penalty for low-reliability comps.
+      (compCls.reliabilityCoeff - 0.8) * 1.5 +
+      fsp.score * 0.6;
 
     // GEM detection (+EV prompt §13/§30): non-obvious family with positive EV,
     // supported by regime agreement + adequate data quality. [M1] News-intel
