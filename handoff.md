@@ -1,3 +1,59 @@
+# ⭐ CURRENT — 2026-08-27: POST-AUDIT FIX BATCH MERGED (PR #117, `285d5b7`)
+
+> **Supersedes all sections below for current state.** Addresses audit findings
+> #2/#4/#8/#9/#11/#12/#13/#14 and directive #6 in the Bet Market & Deterministic Engine.
+
+## Root causes fixed
+1. **`CRITICAL` — FH λ scaling bug (finding #4).** FH/SH totals were priced off
+   `buildV3HalfGrid(lH, lA)` with **full-time lambdas unscaled** — as if the whole
+   match fit one half. That manufactured phantom "FH Over 1.5" value at long odds
+   (2.55–2.90) across 14 picks. Now scales by half-share ρ (FH 0.44 / SH 0.56).
+2. **Generic de-vig (finding #8).** Only 8 hardcoded types got a vig-free
+   reference; every specifier-scanned type (integer/deep totals, quarter-lines,
+   team totals, FH/SH) fell back to **raw vig-inflated implied**, overstating
+   edge/EV. Now every `CATALOGUE_COMPLEMENT` pair is devigged via `devig2`.
+3. **Hallucinated/duplicate picks (finding #14).** Conflict guard: no fixture
+   ships both legs of one complement pair (over X × under X, AH −N × +N…).
+4. **Second Telegram delivery (finding #11).** Removed the rogue send in
+   `oracleBetCandidates.ts`.
+5. **Depth floor (finding #12).** `MIN_ODDS` default now 0 — ALL scraped fixtures
+   analyzed; top leagues no longer filtered on thin-enrichment days.
+6. **News intel/CLV running path (finding #13).** Runner now passes
+   `buildNewsByTeam` + `loadLakeBaselines` into both slate calls.
+
+## Shipped in PR #117 (`fa8171b`)
+- FH/SH ρ-scaling; over10/under10, fh_over25/under25, `sh_*` family (union,
+  labels, priorities, poolTypes, scanner, complement map).
+- Gate-5 scope → fh/sh/team/over/under; half-basis guard (`info.hasRealXg` or
+  DQS≥85, reject flat fallback lambdas) → kills unbacked FH "Over 1.5" noise.
+- `MIN_ODDS` 1.35 → 1.19 (directive #6).
+- Conflict guard; rationale ≤120 always (directive #9); depth floor removed.
+- Renderer: pick rows grouped per fixture; multi-market fixtures shown together;
+  settlement notes for new half markets.
+- News: Perplexity eligibility floor 40 → 18.
+
+## Verification (all green)
+- Engine: 46 files / **1118 tests pass** (incl. FH-rho "strictly below FT",
+  SH-complement, complement-pair conflict, rationale≤120 invariants); typecheck
+  clean; biome clean; dists rebuilt.
+
+## Post-mortem note (directive #4)
+- The 2026-08-26 slate (39 "picks") was dominated by the FH λ-scaling bug + raw-vig
+  edge inflation. After correction the genuinely positive-EV slate is much smaller —
+  an honest correction, not a regression.
+- Result settlement is BLOCKED by network egress in this env (SSL timeouts to
+  ESPN/Sofascore/Betexplorer). Tooling ready: `.tmp/espn_settle.py` (bulk ESPN
+  scoreboard per league), `.tmp/settle_pm.py` (per-pick WIN/PUSH/LOSS + predicted-vs-
+  realised units), `.tmp/results/` cache. Run when egress is available.
+
+## Open (next pass)
+- Corners ingestion + green flags (rich corner catalogue; NegBin `engines/corners.ts`
+  dormant — feed it).
+- CLV/sharp consumption on the runner path (worker path already attaches consensus).
+- News pool still missing (×83) — widen further + cost cap.
+- Result-driven calibration ledger wiring.
+
+---
 # ⭐ CURRENT — 2026-08-26 (v2): CATALOGUE-DRIVEN ENGINE + NO-CAP DELIVERY + UNDER→AH PIVOT MERGED (PR #116, `b6b5cf8`)
 
 > **Supersedes the PR #115 section below.** Fixes the audited monoculture
