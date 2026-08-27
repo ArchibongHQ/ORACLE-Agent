@@ -1,4 +1,40 @@
-# ⭐ CURRENT — 2026-08-27: POST-AUDIT FIX BATCH MERGED (PR #117, `285d5b7`)
+# ⭐ CURRENT — 2026-08-27 (late): POST-MORTEM SETTLEMENT + GUARDS (PR #118, `06f1aca`)
+
+> **Supersedes all sections below for current state.** The Aug-26 slate was
+> settled against owner-supplied results; the lessons are now guards in the engine.
+
+## Settlement results (39 picks; 25 settled + 14 FH/SH need HT scores)
+- **Realised +6.09u flat-stake, ROI +24.4%, win rate 16/25.** Projected EV was
+  +6.38u → aggregate calibration delta only **−0.29u (−4.5%)** — the blend is
+  well calibrated in aggregate.
+- **AH insurance = the engine's edge**: 13 picks, +6.00u, 10/13 won.
+- **Deep totals = the poison**: 5/6 Over 4.0/4.5 lost (−3.07u). The >20%-EV
+  bucket went 1W-6L (−5.11u) while 10–20% made +6.42u.
+- Full artifacts: `.tmp/pm_settlement.json`, `.tmp/pm_summary.md`, `.tmp/pm_lessons.md`.
+
+## Guards added to the engine (data-driven, from this settlement)
+1. **F1** — deep totals (lines ≥3.5 incl. quarter blends ≥3.25) require
+   real-xG λ; fallback/form λ Poisson tails systematically over-price 4+ goal lines.
+2. **F3** — claimed EV >20% without real-xG λ is dropped (extreme edges are
+   model error, per Benter/Kaunitz).
+3. **doctrineLayer residual fix** — last5 parser now extracts goals-FOR only
+   (old parser mixed goals-against into R, halving its magnitude).
+4. **deVigResearch** — real power-method de-vig + max method delta (was a
+   proportional-only stub); new vig-free invariant test.
+5. Also landed `doctrineLayer.ts` + its test, **accidentally omitted from the
+   PR #117 commit** (root cause of the 2 red tests at HEAD) — caught by the
+   verification loop.
+
+## Process gap → next pass
+- **14/39 picks (36%) were FH/SH and remain unsettled** — add an HT-score source
+  to the results pipeline (ESPN scoreboard carries HT state).
+- Owner results paste contained duplicate fixtures (Stabaek ×3, Lubeck ×3) —
+  scrape-level dedupe upstream still needed.
+- F4 (DQS small-sample penalty for <6-match seasons) not yet implemented.
+
+---
+
+# ⭐ 2026-08-27: POST-AUDIT FIX BATCH MERGED (PR #117, `285d5b7`)
 
 > **Supersedes all sections below for current state.** Addresses audit findings
 > #2/#4/#8/#9/#11/#12/#13/#14 and directive #6 in the Bet Market & Deterministic Engine.
