@@ -130,4 +130,71 @@ describe("DOCTRINE INVARIANTS — locked delivery rules", () => {
       expect(p175).toBeLessThan(p15);
     }
   });
+
+  it("first-half totals use the ρ-scaled half grid (strictly tighter than FT)", () => {
+    // [owner #4 root cause] FH used unscaled full-time λs — P(FH>1.5) must be
+    // materially BELOW P(FT>1.5) for every sane λ profile now.
+    for (const [lH, lA] of [
+      [1.85, 1.25],
+      [2.6, 2.1],
+    ] as const) {
+      const pFt = marketProbFromLambda(lH, lA, "over15");
+      const pFh = marketProbFromLambda(lH, lA, "fh_over15");
+      expect(pFh).toBeLessThan(pFt - 0.05);
+    }
+  });
+
+  it("second-half totals are complements of each other", () => {
+    const pO = marketProbFromLambda(1.6, 1.2, "sh_over15");
+    const pU = marketProbFromLambda(1.6, 1.2, "sh_under15");
+    expect(pO + pU).toBeCloseTo(1, 2);
+  });
+
+  it("a fixture can NEVER deliver both legs of one complement pair", () => {
+    // Both AH ±0.5 legs are individually +EV at these skewed odds; the
+    // selection's conflict guard must never release them together.
+    const mk = (desc: string, spec: string | null, outcomes: Array<[string, number]>) => ({
+      id: desc,
+      name: desc,
+      desc,
+      specifier: spec,
+      outcomes: outcomes.map(([d, o]) => ({ id: d, desc: d, odds: String(o) })),
+    });
+    const fx = {
+      eventId: "conflict-1",
+      home: "Alpha FC",
+      away: "Beta United",
+      league: "Premier League",
+      kickoffUtc: "2026-09-01T19:00:00Z",
+      odds: {
+        allMarkets: [
+          mk("1X2", null, [
+            ["Home", 1.6],
+            ["Draw", 4.2],
+            ["Away", 6.5],
+          ]),
+          mk("Asian Handicap -0.5", "hcp=-0.5", [
+            ["Home (-0.5)", 1.75],
+            ["Away (+0.5)", 2.85],
+          ]),
+        ],
+      },
+    } as unknown as OracleEngineFixture;
+    const slate = runOracleBetMarketEngine([fx], { outputSize: 39 });
+    const types = slate.selectedTop39.filter((c) => c.home === "Alpha FC").map((c) => c.marketType);
+    if (types.includes("ah_away_plus05")) {
+      expect(types).not.toContain("ah_home_minus05");
+    }
+    if (types.includes("ah_home_minus05")) {
+      expect(types).not.toContain("ah_away_plus05");
+    }
+  });
+
+  it("every rationale is present and ≤120 characters", () => {
+    const slate = runOracleBetMarketEngine([synthFixture(1.5)], { outputSize: 39 });
+    for (const c of slate.selectedTop39) {
+      expect(c.rationale.length).toBeGreaterThan(0);
+      expect(c.rationale.length).toBeLessThanOrEqual(120);
+    }
+  });
 });

@@ -622,6 +622,14 @@ export type MarketType =
   | "fh_under05"
   | "fh_over15"
   | "fh_under15"
+  | "fh_over25"
+  | "fh_under25"
+  | "sh_over05"
+  | "sh_under05"
+  | "sh_over15"
+  | "sh_under15"
+  | "sh_over25"
+  | "sh_under25"
   | "ah_home_minus025"
   | "ah_home_minus05"
   | "ah_home_minus075"
@@ -632,6 +640,8 @@ export type MarketType =
   | "ah_away_plus075"
   | "ah_away_plus1"
   | "ah_away_plus15"
+  | "over10"
+  | "under10"
   | "under05"
   | "over20"
   | "under20"
@@ -683,6 +693,10 @@ export function marketProbFromLambda(
       return cap99(tLeg(0.5));
     case "under05":
       return cap99(1 - tLeg(0.5));
+    case "over10":
+      return cap99(tLeg(1));
+    case "under10":
+      return cap99(1 - tLeg(1));
     case "over15":
       return cap99(tLeg(1.5));
     case "over175":
@@ -730,19 +744,49 @@ export function marketProbFromLambda(
   }
 
   // ── First-half totals (BTB v3 §1e) — priced from the HALF grid, not the
-  // full-time grid: first halves are structurally lower-scoring. ──
+  // full-time grid: first halves are structurally lower-scoring.
+  // [2026-08-27 FIX] buildV3HalfGrid consumes ALREADY-SCALED half λs
+  // (see engines/half.ts: orchestrator multiplies by ρ before calling).
+  // This path was passing full-time λs unscaled — pricing every FH total as
+  // if the whole match fitted one half. Scale by ρ explicitly now. ──
   if (
     marketType === "fh_over05" ||
     marketType === "fh_under05" ||
     marketType === "fh_over15" ||
-    marketType === "fh_under15"
+    marketType === "fh_under15" ||
+    marketType === "fh_over25" ||
+    marketType === "fh_under25"
   ) {
-    const hm = buildV3HalfGrid(lH, lA);
+    const hm = buildV3HalfGrid(lH * V3_FIRST_HALF_SHARE_DEFAULT, lA * V3_FIRST_HALF_SHARE_DEFAULT);
     const hSum = (fn: (h: number, a: number) => boolean): number => gridSumWhere(hm, fn);
     if (marketType === "fh_over05") return cap99(hSum((h, a) => h + a > 0.5));
     if (marketType === "fh_under05") return cap99(hSum((h, a) => h + a <= 0.5));
     if (marketType === "fh_over15") return cap99(hSum((h, a) => h + a > 1.5));
-    return cap99(hSum((h, a) => h + a <= 1.5));
+    if (marketType === "fh_under15") return cap99(hSum((h, a) => h + a <= 1.5));
+    if (marketType === "fh_over25") return cap99(hSum((h, a) => h + a > 2.5));
+    return cap99(hSum((h, a) => h + a <= 2.5));
+  }
+
+  // ── Second-half totals — same principle, complementary share (1−ρ). ──
+  if (
+    marketType === "sh_over05" ||
+    marketType === "sh_under05" ||
+    marketType === "sh_over15" ||
+    marketType === "sh_under15" ||
+    marketType === "sh_over25" ||
+    marketType === "sh_under25"
+  ) {
+    const sm = buildV3HalfGrid(
+      lH * (1 - V3_FIRST_HALF_SHARE_DEFAULT),
+      lA * (1 - V3_FIRST_HALF_SHARE_DEFAULT)
+    );
+    const sSum = (fn: (h: number, a: number) => boolean): number => gridSumWhere(sm, fn);
+    if (marketType === "sh_over05") return cap99(sSum((h, a) => h + a > 0.5));
+    if (marketType === "sh_under05") return cap99(sSum((h, a) => h + a <= 0.5));
+    if (marketType === "sh_over15") return cap99(sSum((h, a) => h + a > 1.5));
+    if (marketType === "sh_under15") return cap99(sSum((h, a) => h + a <= 1.5));
+    if (marketType === "sh_over25") return cap99(sSum((h, a) => h + a > 2.5));
+    return cap99(sSum((h, a) => h + a <= 2.5));
   }
 
   // ── BTTS ──
@@ -1695,6 +1739,16 @@ const FAMILY_PRIORITY: Partial<Record<MarketType, number>> = {
   fh_under05: 19,
   fh_over15: 20,
   fh_under15: 20,
+  fh_over25: 21,
+  fh_under25: 21,
+  sh_over05: 20,
+  sh_under05: 20,
+  sh_over15: 21,
+  sh_under15: 21,
+  sh_over25: 22,
+  sh_under25: 22,
+  over10: 18,
+  under10: 18,
   under05: 6,
   over20: 11,
   under20: 11,
@@ -1759,6 +1813,16 @@ const MARKET_LABELS: Record<MarketType, string> = {
   fh_under05: "FH Under 0.5",
   fh_over15: "FH Over 1.5",
   fh_under15: "FH Under 1.5",
+  fh_over25: "FH Over 2.5",
+  fh_under25: "FH Under 2.5",
+  sh_over05: "SH Over 0.5",
+  sh_under05: "SH Under 0.5",
+  sh_over15: "SH Over 1.5",
+  sh_under15: "SH Under 1.5",
+  sh_over25: "SH Over 2.5",
+  sh_under25: "SH Under 2.5",
+  over10: "Over 1 Goals",
+  under10: "Under 1 Goals",
   under05: "Under 0.5 Goals",
   over20: "Over 2.0 Goals",
   under20: "Under 2.0 Goals",
@@ -1804,6 +1868,107 @@ const MARKET_LABELS: Record<MarketType, string> = {
  *  the FULL book. Unsupported lines honestly skipped — never fabricated. */
 const catalogueCache = new WeakMap<object, Partial<Record<MarketType, number>>>();
 
+/** [owner 2026-08-26 #8 / Benter pillar] Catalogue COMPLEMENT-PAIR map.
+ *  Every two-way market the book lists as a pair (totals, team totals,
+ *  first-half totals, AH both sides) can be de-vigged pairwise — the vig-free
+ *  probability of leg A requires leg B's price. Keys map a MarketType to its
+ *  exact same-line opposite leg as scanned out of allMarkets by
+ *  scanCataloguePrices (which stores BOTH legs of each catalogue entry).
+ *  FIRST_LEGS marks which side of each pair is dv[0]; its absence means the
+ *  type is dv[1]. Doubles as the conflict-family table for slate assembly
+ *  (a fixture may never carry both legs of one pair — see conflictGuard). */
+export const CATALOGUE_COMPLEMENT: Partial<Record<MarketType, MarketType>> = {
+  over05: "under05",
+  under05: "over05",
+  over10: "under10",
+  under10: "over10",
+  over15: "under15",
+  under15: "over15",
+  over175: "under175",
+  under175: "over175",
+  over20: "under20",
+  under20: "over20",
+  over225: "under225",
+  under225: "over225",
+  over25: "under25",
+  under25: "over25",
+  over275: "under275",
+  under275: "over275",
+  over30: "under30",
+  under30: "over30",
+  over325: "under325",
+  under325: "over325",
+  over35: "under35",
+  under35: "over35",
+  over40: "under40",
+  under40: "over40",
+  over45: "under45",
+  under45: "over45",
+  fh_over05: "fh_under05",
+  fh_under05: "fh_over05",
+  fh_over15: "fh_under15",
+  fh_under15: "fh_over15",
+  fh_over25: "fh_under25",
+  fh_under25: "fh_over25",
+  sh_over05: "sh_under05",
+  sh_under05: "sh_over05",
+  sh_over15: "sh_under15",
+  sh_under15: "sh_over15",
+  sh_over25: "sh_under25",
+  sh_under25: "sh_over25",
+  team_home_over05: "team_home_under05",
+  team_home_under05: "team_home_over05",
+  team_home_over15: "team_home_under15",
+  team_home_under15: "team_home_over15",
+  team_away_over05: "team_away_under05",
+  team_away_under05: "team_away_over05",
+  team_away_over15: "team_away_under15",
+  team_away_under15: "team_away_over15",
+  ah_home_minus025: "ah_away_plus025",
+  ah_home_minus05: "ah_away_plus05",
+  ah_home_minus075: "ah_away_plus075",
+  ah_home_minus1: "ah_away_plus1",
+  ah_home_minus15: "ah_away_plus15",
+  ah_home_minus2: "ah_away_plus2",
+  ah_home_minus25: "ah_away_plus25",
+  ah_home_minus3: "ah_away_plus3",
+  ah_home_minus35: "ah_away_plus35",
+};
+export const COMPLEMENT_FIRST_LEG: ReadonlySet<string> = new Set([
+  "over05",
+  "over10",
+  "over15",
+  "over175",
+  "over20",
+  "over225",
+  "over25",
+  "over275",
+  "over30",
+  "over325",
+  "over35",
+  "over40",
+  "over45",
+  "fh_over05",
+  "fh_over15",
+  "fh_over25",
+  "sh_over05",
+  "sh_over15",
+  "sh_over25",
+  "team_home_over05",
+  "team_home_over15",
+  "team_away_over05",
+  "team_away_over15",
+  "ah_home_minus025",
+  "ah_home_minus05",
+  "ah_home_minus075",
+  "ah_home_minus1",
+  "ah_home_minus15",
+  "ah_home_minus2",
+  "ah_home_minus25",
+  "ah_home_minus3",
+  "ah_home_minus35",
+]);
+
 export function scanCataloguePrices(fx: OracleEngineFixture): Partial<Record<MarketType, number>> {
   const cacheKey = (fx.odds ?? undefined) as object | undefined;
   if (cacheKey && catalogueCache.has(cacheKey)) {
@@ -1823,6 +1988,8 @@ export function scanCataloguePrices(fx: OracleEngineFixture): Partial<Record<Mar
     switch (line) {
       case 0.5:
         return ["over05", "under05"];
+      case 1:
+        return ["over10", "under10"];
       case 1.5:
         return ["over15", "under15"];
       case 2:
@@ -1961,6 +2128,26 @@ export function scanCataloguePrices(fx: OracleEngineFixture): Partial<Record<Mar
         } else if (L === 1.5) {
           put("fh_over15", byPrefix("Over"));
           put("fh_under15", byPrefix("Under"));
+        } else if (L === 2.5) {
+          put("fh_over25", byPrefix("Over"));
+          put("fh_under25", byPrefix("Under"));
+        }
+      }
+    } else if (/^2nd half - over\/under$/i.test(desc)) {
+      const m = spec.match(/total=([\d.]+)/i);
+      if (m) {
+        const L = Number(m[1]);
+        const pair =
+          L === 0.5
+            ? (["sh_over05", "sh_under05"] as const)
+            : L === 1.5
+              ? (["sh_over15", "sh_under15"] as const)
+              : L === 2.5
+                ? (["sh_over25", "sh_under25"] as const)
+                : null;
+        if (pair) {
+          put(pair[0], byPrefix("Over"));
+          put(pair[1], byPrefix("Under"));
         }
       }
     }
@@ -2222,6 +2409,14 @@ export function analyzeFixture(
   }
 
   // Build the full priced market pool from the single λ distribution.
+  /** [owner 2026-08-26 #9] Rationale is ALWAYS populated and ALWAYS ≤120 chars
+   *  (ASD-STE100-friendly short active sentences; single whitespace runs). */
+  function clampRationale(s: string): string {
+    const t = s.trim().replace(/\s+/g, " ");
+    if (!t) return "Value against the de-vigged market price.";
+    return t.length <= 120 ? t : `${t.slice(0, 117)}…`;
+  }
+
   const poolTypes: MarketType[] = [
     "dc_1x",
     "dc_x2",
@@ -2274,6 +2469,16 @@ export function analyzeFixture(
     "fh_under05",
     "fh_over15",
     "fh_under15",
+    "fh_over25",
+    "fh_under25",
+    "sh_over05",
+    "sh_under05",
+    "sh_over15",
+    "sh_under15",
+    "sh_over25",
+    "sh_under25",
+    "over10",
+    "under10",
     "under05",
     "over20",
     "under20",
@@ -2330,7 +2535,7 @@ export function analyzeFixture(
   let bestUnderLabel: string | null = null;
   // [Gate 10 + owner fix] Module-scope floors for candidate filtering.
   const MIN_EDGE_PCT = 2;
-  const MIN_ODDS = 1.35;
+  const MIN_ODDS = 1.19; // [owner 2026-08-26 #6] floor lowered from 1.35
 
   for (const raw of raws) {
     if (raw.odds == null) continue; // never fabricate a price — no odds, no bet
@@ -2344,6 +2549,19 @@ export function analyzeFixture(
       if (!bestUnderLabel) bestUnderLabel = raw.label;
       vetoedBy.push(`${raw.label}: under-ban (delivery rule)`);
       continue;
+    }
+    // [owner 2026-08-26 #4] Half-time totals need fixture scoring evidence.
+    // Guard combined with the ρ-scaled half-grid fix above: without real xG
+    // or strong data quality the pick cannot claim a data-backed edge.
+    if (raw.marketType.startsWith("fh_") || raw.marketType.startsWith("sh_")) {
+      const flatFallback = !info.hasRealXg && Math.abs(lH - lA) <= 0.03;
+      const statsBasis = info.hasRealXg || base.dqs >= 85;
+      if (!statsBasis || flatFallback) {
+        vetoedBy.push(
+          `${raw.label}: half-total lacks fixture scoring basis${flatFallback ? " (flat fallback λ)" : ""}`
+        );
+        continue;
+      }
     }
     const bookProb = 1 / raw.odds;
     // [Benter pillar 4] Calibration refinement: ledger-derived factor applied to
@@ -2393,6 +2611,21 @@ export function analyzeFixture(
     } else if (raw.marketType.startsWith("ah_") && odds.ah) {
       const dv = devig2(odds.ah.home ?? 0, odds.ah.away ?? 0);
       if (dv) qFair = raw.marketType.endsWith("home") ? dv[0] : dv[1];
+    } else if (CATALOGUE_COMPLEMENT[raw.marketType] != null) {
+      // [owner 2026-08-26 #8] Generic two-leg de-vig from the scanned
+      // catalogue pair. Previously ONLY eight hardcoded types got a vig-free
+      // reference — every specifier-scanned type (integer/deep totals, all
+      // quarter-lines, team totals, FH/SH halves) fell back to RAW implied,
+      // systematically overstating edge/EV on the whole slate.
+      const compMt = CATALOGUE_COMPLEMENT[raw.marketType] as MarketType;
+      const legs = scanCataloguePrices(fx);
+      const selfLeg =
+        typeof legs[raw.marketType] === "number" ? (legs[raw.marketType] as number) : raw.odds;
+      const otherLeg = typeof legs[compMt] === "number" ? (legs[compMt] as number) : null;
+      if (selfLeg > 1 && otherLeg != null && otherLeg > 1) {
+        const dv = devig2(selfLeg, otherLeg);
+        if (dv) qFair = COMPLEMENT_FIRST_LEG.has(raw.marketType) ? dv[0] : dv[1];
+      }
     }
 
     // Blended probability — the number that is actually bet.
@@ -2412,20 +2645,11 @@ export function analyzeFixture(
         _mt.startsWith("dc_") ||
         _mt.startsWith("dnb_") ||
         _mt.startsWith("ah_") ||
-        _mt === "over175" ||
-        _mt === "under175" ||
-        _mt === "over225" ||
-        _mt === "under225" ||
-        _mt === "over275" ||
-        _mt === "under275" ||
-        _mt === "over325" ||
-        _mt === "under325" ||
-        _mt === "over20" ||
-        _mt === "under20" ||
-        _mt === "over30" ||
-        _mt === "under30" ||
-        _mt === "over40" ||
-        _mt === "under40"
+        _mt.startsWith("fh_") ||
+        _mt.startsWith("sh_") ||
+        _mt.startsWith("team_") ||
+        _mt.startsWith("over") ||
+        _mt.startsWith("under")
       ) {
         derived = marketProbFromLambda(lH, lA, _mt, info.rho);
       }
@@ -2741,7 +2965,9 @@ export function analyzeFixture(
       ),
       occamPenalty: occam,
       regime: regimeTag,
-      rationale: `single-λ (${lH.toFixed(2)}–${lA.toFixed(2)}) ${regimeTag}; DQS ${base.dqs}${info.hfaApplied ? "; HFA 1.10" : "; venue-split"}${info.hasRealXg ? "; real xG" : ""}${newsNote}`,
+      rationale: clampRationale(
+        `single-λ (${lH.toFixed(2)}–${lA.toFixed(2)}) ${regimeTag}; DQS ${base.dqs}${info.hfaApplied ? "; HFA 1.10" : "; venue-split"}${info.hasRealXg ? "; real xG" : ""}${newsNote}`
+      ),
       source: "holistic",
       gem,
       // [Phase 7 #3] Persisted λ panel — replayable decision (PRD §0).
@@ -3069,7 +3295,10 @@ export function runOracleBetMarketEngine(
   opts: EngineOptions
 ): OracleBetMarketSlate {
   const nowUtc = opts.nowUtc ?? new Date();
-  const minMarkets = opts.minMarkets ?? DEFAULT_MIN_MARKETS;
+  const minMarkets = opts.minMarkets ?? 0; // [owner 2026-08-26 #12] ALL scraped
+// fixtures are analyzed — the old default floor (151) silently dropped 159/261
+// fixtures on a thin enrichment day, including top leagues. Depth is no longer
+// an eligibility gate anywhere; data-quality costs are priced via DQS instead.
   const outputSize = opts.outputSize ?? 39;
 
   // [2026-08-22 owner fix C] Log what the depth gate drops — a silent
@@ -3192,7 +3421,13 @@ export function runOracleBetMarketEngine(
       }
       const fam = engineFamilyOf(c.marketType);
       if (fams.has(fam)) continue; // one market per family per fixture
+      // [owner 2026-08-26 #2/#14] Conflict guard — a fixture can NEVER carry
+      // both legs of one complement pair (over X + under X, AH −N and +N,
+      // GG and NG sides…). Anti-hallucination delivery invariant.
+      const compMt = CATALOGUE_COMPLEMENT[c.marketType];
+      if (compMt && fams.has(`pair:${compMt}`)) continue;
       fams.add(fam);
+      fams.add(`pair:${String(c.marketType)}`);
       selected.push(c);
     }
     if (selected.length >= outputSize) break;
@@ -3208,10 +3443,23 @@ export function runOracleBetMarketEngine(
   const overs = allCandidates.filter((c) =>
     [
       "over05",
+      "over10",
       "over15",
+      "over175",
+      "over20",
       "over25",
+      "over275",
+      "over30",
+      "over325",
       "over35",
+      "over40",
       "over45",
+      "fh_over05",
+      "fh_over15",
+      "fh_over25",
+      "sh_over05",
+      "sh_over15",
+      "sh_over25",
       "team_home_over05",
       "team_away_over05",
       "team_home_over15",

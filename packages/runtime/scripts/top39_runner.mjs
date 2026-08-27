@@ -45,6 +45,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   buildFixtureDataAnalysis,
+  buildNewsByTeam,
+  loadLakeBaselines,
   loadSportyBetIndex,
   runOracleBetMarketSlate,
   summarizeGreenFlags,
@@ -474,7 +476,12 @@ async function main() {
   // Full-slate ranked pool from THE SINGLE ENGINE ([2026-08-25 M8] — the
   // runtime rankBetCandidates path is retired; slate.candidates is the
   // engine's full deduped viable pool).
-  const engineSlate = runOracleBetMarketSlate(events, { date: DATE });
+  // [owner 2026-08-26 #13] Attach stored news intel so the ENGINE actually
+  // consumes it (DQS/G2/Gate-9) on this analysis path too. Lake baselines
+  // give Gate-12 its league base rates — same inputs as the daily batch.
+  const newsByTeam = await buildNewsByTeam(events, DATE);
+  const lakeBaselines = await loadLakeBaselines();
+  const engineSlate = runOracleBetMarketSlate(events, { date: DATE, newsByTeam, lakeBaselines });
   const pool = engineSlate.candidates;
   const poolCandidates = pool
     .filter((c) => c.ev > 0)
@@ -569,7 +576,14 @@ async function main() {
   // which absorbed its full methodology (Dixon-Coles ensemble, de-vig, DQS,
   // gates G1–G7, A–E ranking, Occam penalty, verdict table) plus the
   // goals-prompt-v4 corrections and the >150 scraped-markets depth floor.
-  const slate = runOracleBetMarketSlate(events, { date: DATE, outputSize: 39 });
+  const newsByTeam2 = await buildNewsByTeam(events, DATE);
+  const lakeBaselines2 = await loadLakeBaselines();
+  const slate = runOracleBetMarketSlate(events, {
+    date: DATE,
+    outputSize: 39,
+    newsByTeam: newsByTeam2,
+    lakeBaselines: lakeBaselines2,
+  });
 
   // Merge the engine's ranked pool with this run's preselected targets into a
   // single consensus-ranked Top 39 (dedup by home|away|market).

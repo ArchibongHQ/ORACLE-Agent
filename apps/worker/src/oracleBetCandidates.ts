@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { ClosingOddsSnapshot, OracleBetCandidate, OracleBetMarketSlate } from "@oracle/engine";
 import type { BatchSummary } from "@oracle/notify";
-import { buildNotifiers, notifyAll, sendTelegramDocument } from "@oracle/notify";
+import { buildNotifiers, notifyAll } from "@oracle/notify";
 import type { BetCandidate } from "@oracle/runtime";
 import {
   buildClvLedger,
@@ -339,21 +339,13 @@ export async function deliverOracleBetCandidates(): Promise<void> {
       if (renderOut) process.stdout.write(renderOut);
       if (renderErr) process.stderr.write(renderErr);
     }
-    if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID && existsSync(top39Html)) {
-      const sent = await sendTelegramDocument(
-        env.TELEGRAM_BOT_TOKEN as string,
-        env.TELEGRAM_CHAT_ID as string,
-        top39Html,
-        `ORACLE Top-39 value picks — ${today} (holistic insurance-adjusted +EV dashboard)`
-      );
-      if (sent) {
-        process.stdout.write(`[oracle-bet-candidates] sent Top-39 HTML dashboard (${today})\n`);
-      } else {
-        process.stderr.write(
-          `[oracle-bet-candidates] WARN Top-39 HTML dashboard send failed (${today})\n`
-        );
-      }
-    }
+    // [owner 2026-08-26 #11] SINGLE-DELIVERY LAW: this batch no longer renders
+    // or sends its own Telegram document. The one daily HTML report is delivered
+    // by dailyAcquisition.ts's fixture-report chain (which already embeds the
+    // Top-39 summary + Top-5 Bankers in its caption). Removing this second
+    // sender eliminates the duplicate delivery the owner observed daily.
+    void top39Html;
+    void needsRender;
   } catch (err) {
     process.stderr.write(
       `[oracle-bet-candidates] WARN Top-39 HTML render/send failed: ${String(err)}\n`
