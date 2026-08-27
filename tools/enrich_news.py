@@ -116,7 +116,7 @@ PRIORITY_LEAGUES: frozenset[str] = frozenset({
 # Mirrors the marketCount saturation point in selectFixtures.ts scoreFixture()
 # (Math.min(marketCount, 40) / 40) — used here as the "high market depth" bar for
 # non-priority-league teams to still qualify for a paid Perplexity call.
-HIGH_MARKET_DEPTH = 40
+HIGH_MARKET_DEPTH = 18
 
 SYSTEM_PROMPT = (
     "You are a football pre-match intelligence researcher. Search current sources "

@@ -66,66 +66,109 @@ def main():
         'ah_away_plus25': 'AH ¼: ½×(+2.0) + ½×(+2.5)',
         'ah_away_plus3': 'AH +3.0: lose-by-exactly-3 refunds stake',
         'ah_away_plus35': 'AH ¾: ½×(+3.0) + ½×(+3.5)',
+        'over10': 'Asian line: push on exactly 1 goal (stake refunded)',
+        'under10': 'Asian line: push on exactly 1 goal (stake refunded)',
+        'fh_over25': 'First-half line: need 3+ first-half goals to win fully',
+        'fh_under25': 'First-half line: wins with ≤2 first-half goals; 3 refunds',
+        'sh_over05': 'Second-half total: one goal after the break settles it',
+        'sh_under05': 'Second-half scoreless — the pick needs no second-half goal',
+        'sh_over15': 'Second-half line: need 2+ goals after the break',
+        'sh_under15': 'Second-half line: wins with 0–1 second-half goals',
+        'sh_over25': 'Second-half line: need 3+ goals after the break',
+        'sh_under25': 'Second-half line: wins with ≤2 second-half goals',
     }
 
     rows = []
-    for i, c in enumerate(top39, 1):
-        # Holistic candidates carry overallScore/classification/occamPenalty;
-        # deterministic candidates carry ev/edge/flagCount/dqs.
-        ev = c.get('ev', c.get('evValues', {}).get('home_ev', 0) if isinstance(c.get('evValues'), dict) else 0)
-        ev = ev if isinstance(ev, (int, float)) else 0
-        model_pct = c.get('modelProb', c.get('pHome', 0)) * 100
-        book_pct = c.get('bookProb', 0) * 100
-        flag_count = c.get('flagCount', 0)
-        dqs = c.get('dqs', 0)
-        flags = c.get('flags', []) or []
-        tier = c.get('tier', '')
-        gate_reasons = c.get('gateReasons', []) or []
-        classification = c.get('classification', '')
-        overall_score = c.get('overallScore', None)
-        occam_penalty = c.get('occamPenalty', 0)
-        ev_cls = 'pos' if ev > 0 else 'neg'
-        ev_sign = '+' if ev >= 0 else ''
-        chips = ''.join(f'<span class="tp-flag">{esc(f)}</span>' for f in flags[:6])
-        if not chips:
-            chips = '<span class="tp-flag muted">no corroborating flags</span>'
-        tier_badge = f'<span class="tp-tier">{esc(tier)}</span>' if tier else ''
-        dqs_ok = 'ok' if dqs >= 75 else 'warn'
-        gate_note = ''
-        if gate_reasons:
-            gate_note = f'<div class="gate-note">⚠️ {esc("; ".join(gate_reasons))}</div>'
-        # Classification badge (holistic) + Occam penalty note
-        cls_badge = ''
-        if classification:
-            cls_map = {
-                'STRONGLY Recommended': 'strong',
-                'Recommended': 'rec',
-                'Viable / Conservative': 'viable',
-                'Consider': 'consider',
-                'Avoid / Insufficient Evidence': 'avoid',
-            }
-            cls_cls = cls_map.get(classification, 'viable')
-            cls_badge = f'<span class="tp-cls {cls_cls}">{esc(classification)}</span>'
-        occam_note = ''
-        if occam_penalty:
-            occam_note = f'<div class="occam-note">Occam −{occam_penalty}pp (variable-count)</div>'
-        # [BTB §8a/8b] Settlement mechanics note for quarter-line markets.
-        settle_note = ''
-        mt_key = str(c.get('marketType', ''))
-        if mt_key in SETTLEMENT:
-            settle_note = f'<div class="settle-note">⚖ {esc(SETTLEMENT[mt_key])}</div>'
-        # [BTB §8c] Gate-12 base-rate anchoring chain (totals/BTTS picks).
-        base_chain = c.get('baseRateChain')
-        chain_note = f'<div class="chain-note">🔗 {esc(base_chain)}</div>' if base_chain else ''
-        # [BTB §8d] Devil's Advocate counter-case per pick.
-        da = c.get('devilsAdvocate')
-        da_note = f'<div class="da-note">😈 <b>Devil’s Advocate:</b> {esc(da)}</div>' if da else ''
-        score_cell = ''
-        if overall_score is not None:
-            score_cell = f'<td class="tp-score">{overall_score:.0f}</td>'
-        rows.append(f"""<tr>
-      <td class="tp-rank">{i}</td>
-      <td class="tp-fx">{esc(c.get('home',''))} v {esc(c.get('away',''))}<span class="tp-lg">{esc(c.get('league',''))}</span></td>
+    # [owner 2026-08-26 #2] Picks are GROUPED BY FIXTURE: when several distinct
+    # markets on the same match carry positive EV, all rows sit together and
+    # the fixture cell spans them (no duplicated fixture text per row).
+    # [owner 2026-08-26 #10] Column language follows ASD-STE100.
+    order = []
+    grouped = {}
+    for c in top39:
+        key = f"{c.get('home','')}|{c.get('away','')}"
+        if key not in grouped:
+            grouped[key] = []
+            order.append(key)
+        grouped[key].append(c)
+    rows = []
+    rank = 0
+    for key in order:
+        grp = sorted(grouped[key], key=lambda x: -(x.get('ev') or 0))
+        first = grp[0]
+        span = len(grp)
+        for j, c in enumerate(grp):
+            rank += 1
+            # Holistic candidates carry overallScore/classification/occamPenalty;
+            # deterministic candidates carry ev/edge/flagCount/dqs.
+            ev = c.get('ev', c.get('evValues', {}).get('home_ev', 0) if isinstance(c.get('evValues'), dict) else 0)
+            ev = ev if isinstance(ev, (int, float)) else 0
+            model_pct = c.get('modelProb', c.get('pHome', 0)) * 100
+            book_pct = c.get('bookProb', 0) * 100
+            flag_count = c.get('flagCount', 0)
+            dqs = c.get('dqs', 0)
+            flags = c.get('flags', []) or []
+            tier = c.get('tier', '')
+            gate_reasons = c.get('gateReasons', []) or []
+            classification = c.get('classification', '')
+            overall_score = c.get('overallScore', None)
+            occam_penalty = c.get('occamPenalty', 0)
+            ev_cls = 'pos' if ev > 0 else 'neg'
+            ev_sign = '+' if ev >= 0 else ''
+            chips = ''.join(f'<span class="tp-flag">{esc(f)}</span>' for f in flags[:6])
+            if not chips:
+                chips = '<span class="tp-flag muted">no corroborating flags</span>'
+            tier_badge = f'<span class="tp-tier">{esc(tier)}</span>' if tier else ''
+            dqs_ok = 'ok' if dqs >= 75 else 'warn'
+            gate_note = ''
+            if gate_reasons:
+                gate_note = f'<div class="gate-note">⚠️ {esc("; ".join(gate_reasons))}</div>'
+            cls_badge = ''
+            if classification:
+                cls_map = {
+                    'STRONGLY Recommended': 'strong',
+                    'Recommended': 'rec',
+                    'Viable / Conservative': 'viable',
+                    'Consider': 'consider',
+                    'Avoid / Insufficient Evidence': 'avoid',
+                }
+                cls_cls = cls_map.get(classification, 'viable')
+                cls_badge = f'<span class="tp-cls {cls_cls}">{esc(classification)}</span>'
+            occam_note = ''
+            if occam_penalty:
+                occam_note = f'<div class="occam-note">Occam −{occam_penalty}pp (variable-count)</div>'
+            # [BTB §8a/8b] Settlement mechanics note for quarter-line markets.
+            settle_note = ''
+            mt_key = str(c.get('marketType', ''))
+            if mt_key in SETTLEMENT:
+                settle_note = f'<div class="settle-note">⚖ {esc(SETTLEMENT[mt_key])}</div>'
+            # [BTB §8c] Gate-12 base-rate anchoring chain (totals/BTTS picks).
+            base_chain = c.get('baseRateChain')
+            chain_note = f'<div class="chain-note">🔗 {esc(base_chain)}</div>' if base_chain else ''
+            # [BTB §8d] Devil's Advocate counter-case per pick.
+            da = c.get('devilsAdvocate')
+            da_note = f'<div class="da-note">😈 <b>Devil’s Advocate:</b> {esc(da)}</div>' if da else ''
+            score_cell = ''
+            if overall_score is not None:
+                score_cell = f'<td class="tp-score">{overall_score:.0f}</td>'
+            if j == 0:
+                multi = (
+                    f'<span class="tp-multi">{span} markets</span>'
+                    if span > 1
+                    else ''
+                )
+                fx_cell = (
+                    f'<td class="tp-fx" rowspan="{span}">'
+                    f'{esc(first.get("home",""))} v {esc(first.get("away",""))}'
+                    f'<span class="tp-lg">{esc(first.get("league",""))}</span>{multi}</td>'
+                )
+                rank_cell = f'<td class="tp-rank" rowspan="{span}">{rank}</td>'
+            else:
+                fx_cell = ''
+                rank_cell = ''
+            rows.append(f"""<tr>
+      {rank_cell}
+      {fx_cell}
       <td class="tp-mkt"><b>{esc(c.get('market',''))}</b>{tier_badge}{cls_badge}</td>
       <td class="tp-odds">{c.get('odds', 0):.2f}</td>
       <td class="tp-prob">{model_pct:.1f}% <span class="tp-vs">vs {book_pct:.1f}%</span></td>
@@ -390,6 +433,7 @@ tbody tr:hover{{background:var(--surface)}}
 .tp-ev.neg{{color:var(--red)}}
 .tp-flags{{max-width:230px}}
 .tp-flag{{display:inline-block;font-size:10px;padding:1px 6px;border-radius:999px;border:1px solid var(--border);background:var(--surface2);margin:1px}}
+.tp-multi{{display:block;font-size:9.5px;color:var(--blue);margin-top:3px;font-weight:700}}
 .tp-flag.muted{{color:var(--dim);font-style:italic}}
 .gate-note{{font-size:10px;color:var(--red);margin-top:3px}}
 .occam-note{{font-size:10px;color:var(--amber);margin-top:2px}}
