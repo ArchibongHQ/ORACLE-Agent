@@ -29,6 +29,7 @@ import {
   formatTopBankers,
   loadDailyNews,
   loadLakeBaselines,
+  loadPlatformByFixture,
   loadSportyBetIndex,
   runOracleBetMarketSlate,
   teamSlug,
@@ -178,6 +179,16 @@ export async function buildOracleBetCandidates(): Promise<{
     leagueBaseO25: loadLakeBaselines(),
     ...(newsByTeam.size > 0 ? { newsByTeam } : {}),
     ...(consensusByEvent.size > 0 ? { consensusByEvent } : {}),
+    // [BTB v3 Stage 18] Consensus Cross-Examination intake — cache written by
+    // tools/scrape_platform_predictions.py; absent ⇒ stage UNAVAILABLE.
+    ...(() => {
+      try {
+        const byFixture = loadPlatformByFixture(__dir ? ROOT : process.cwd(), today);
+        return byFixture.size > 0 ? { platformByFixture: byFixture } : {};
+      } catch {
+        return {};
+      }
+    })(),
   });
 
   const outputA = slate.selectedTop39;

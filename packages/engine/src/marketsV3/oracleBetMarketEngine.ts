@@ -931,7 +931,22 @@ export function computeDqs(fx: OracleEngineFixture): number {
     dqs += 5;
   if (stats.squadAverages?.home && stats.squadAverages?.away) dqs += 5;
   if ((odds.allMarkets?.length ?? 0) >= 50) dqs += 5;
-  return Math.min(100, dqs);
+  // [Post-mortem F4 2026-08-27] Small-sample penalty. Real Madrid carried
+  // DQS 100 on 2-match season samples — season-aggregate components (goals,
+  // O/U rates, xG = up to 50 pts) overstate confidence early in a season.
+  // Scale those components by min(1, n/6) when a match count is known.
+  const sampleN =
+    fx.nHome && fx.nAway
+      ? Math.min(fx.nHome, fx.nAway)
+      : (fx.stats?.standings?.home?.played != null && fx.stats?.standings?.away?.played != null
+          ? Math.min(fx.stats.standings.home.played, fx.stats.standings.away.played)
+          : null);
+  if (sampleN != null && sampleN < 6) {
+    const seasonPts = 50; // goals 15+15, overunder 10, xg 10
+    const factor = Math.max(0.25, sampleN / 6);
+    dqs = dqs - seasonPts + seasonPts * factor;
+  }
+  return Math.min(100, Math.max(0, Math.round(dqs)));
 }
 
 // ── [M1, BTB §3/§4/§13] News-intel gating ───────────────────────────────────

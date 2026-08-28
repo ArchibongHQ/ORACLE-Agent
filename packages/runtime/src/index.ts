@@ -213,8 +213,12 @@ export {
   runOddsChain,
 } from "./oddsProviders.js";
 // ── Oracle Bet Market & Deterministic Engine adapter (merged 2026-08-21) ────
-export type { SlateRunOptions } from "./oracleBetMarketSlate.js";
-export { runOracleBetMarketSlate, toOracleEngineFixture } from "./oracleBetMarketSlate.js";
+export type { SlateRunOptions, PlatformPrediction } from "./oracleBetMarketSlate.js";
+export {
+  runOracleBetMarketSlate,
+  toOracleEngineFixture,
+  loadPlatformByFixture,
+} from "./oracleBetMarketSlate.js";
 export type { CounterLeg, LegVerdict, PuntLeg } from "./punt.js";
 export {
   ADJUST_MIN_CONFIDENCE_DELTA,
