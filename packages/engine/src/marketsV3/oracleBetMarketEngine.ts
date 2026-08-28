@@ -346,6 +346,20 @@ export interface OracleEngineFixture {
       home?: { played?: number; points?: number };
       away?: { played?: number; points?: number };
     };
+    /** [B4 2026-08-28] Corner means — scraped (recentCorners/Against) but were
+     *  never threaded through the slate path, so the engine's corners panel /
+     *  green flags computed nothing. Now consumed: a dominant corner side or a
+     *  strong combined total becomes a data-backed corner green flag. */
+    corners?: {
+      home?: { for?: number; against?: number };
+      away?: { for?: number; against?: number };
+    };
+    /** [B5 2026-08-28] Card means (disciplinary yellow/red) — feeds the cards
+     *  Poisson model / a card-rate green flag. */
+    cards?: {
+      home?: { yellowAvg?: number; redAvg?: number };
+      away?: { yellowAvg?: number; redAvg?: number };
+    };
   };
   /** [M1, BTB §3/§4/§13] Gating news-intel enrichment — NOW ingested by scoring
    *  (previously annotation-only per 2026-08-22 "fix D", which left this data
@@ -930,6 +944,11 @@ export function computeDqs(fx: OracleEngineFixture): number {
   if (stats.congestion?.home?.rest_days != null && stats.congestion?.away?.rest_days != null)
     dqs += 5;
   if (stats.squadAverages?.home && stats.squadAverages?.away) dqs += 5;
+  // [B4/B5 2026-08-28] Corners + cards now count toward data completeness —
+  // the scraped corner/card means are consumable evidence, so a fixture that
+  // carries them deserves the same DQS recognition as any other subtab.
+  if (stats.corners?.home?.for != null && stats.corners?.away?.for != null) dqs += 4;
+  if (stats.cards?.home?.yellowAvg != null && stats.cards?.away?.yellowAvg != null) dqs += 3;
   if ((odds.allMarkets?.length ?? 0) >= 50) dqs += 5;
   // [Post-mortem F4 2026-08-27] Small-sample penalty. Real Madrid carried
   // DQS 100 on 2-match season samples — season-aggregate components (goals,
@@ -2358,6 +2377,44 @@ export function analyzeFixture(
   if (residual.persistent) doctrineFlags.push(`Persistent goal residual`);
   if (disagree.sd > 0.12) doctrineFlags.push(`Model disagreement ${disagree.sd.toFixed(2)}`);
   if (catDisp.sd > 0.05 && catDisp.n >= 2) doctrineFlags.push(`Market dispersion ${(catDisp.sd * 100).toFixed(1)}pp`);
+
+  // [B4/B5 2026-08-28] Corner + card green flags — the scraped corner/card means
+  // (threaded through from the adapter) are now CONSUMED as evidence. A dominant
+  // corner side or a strong combined total becomes a data-backed corner flag;
+  // a card-heavy profile becomes a card-rate flag. Never fabricated — absent
+  // data simply produces no flag.
+  const ch = fx.stats?.corners?.home;
+  const ca = fx.stats?.corners?.away;
+  if (
+    ch && ca &&
+    Number.isFinite(ch.for) && Number.isFinite(ch.against) &&
+    Number.isFinite(ca.for) && Number.isFinite(ca.against)
+  ) {
+    const expCornersH = ((ch.for as number) + (ca.against as number)) / 2;
+    const expCornersA = ((ca.for as number) + (ch.against as number)) / 2;
+    const totalC = expCornersH + expCornersA;
+    const sideGap = Math.abs(expCornersH - expCornersA);
+    if (sideGap >= 2.5 && totalC >= 8.5) {
+      const side = expCornersH > expCornersA ? "Home" : "Away";
+      doctrineFlags.push(
+        `Corner skew: ${side} ${Math.max(expCornersH, expCornersA).toFixed(1)} vs ${Math.min(expCornersH, expCornersA).toFixed(1)}`
+      );
+    }
+    if (totalC >= 10.5) {
+      doctrineFlags.push(`High corner total ${totalC.toFixed(1)}/match`);
+    }
+  }
+  const dcH = fx.stats?.cards?.home;
+  const dcA = fx.stats?.cards?.away;
+  if (
+    dcH && dcA &&
+    Number.isFinite(dcH.yellowAvg) && Number.isFinite(dcA.yellowAvg)
+  ) {
+    const cardsTotal = (dcH.yellowAvg as number) + (dcA.yellowAvg as number);
+    if (cardsTotal >= 5) {
+      doctrineFlags.push(`Card-heavy profile ${cardsTotal.toFixed(1)} yellows/match`);
+    }
+  }
 
 
   const odds = fx.odds ?? {};
