@@ -1,4 +1,36 @@
-# ⭐ CURRENT — 2026-08-28: SYSTEMATIC LOOP BATCH #1 (PR #119, merged)
+# ⭐ CURRENT — 2026-08-28: SYSTEMATIC LOOP BATCH #2 (PR #120, B4/B5 merged)
+
+> **Supersedes all sections below.** Batch #1 (B1/B2/B7/B8/A6) merged in PR #119.
+> This batch activates corner + card data consumption in the engine.
+
+## What shipped (PR #120, `feat/corners-cards-consumption`)
+1. **B4 — corners consumed**: `toOracleEngineFixture` now threads `recentCorners` +
+   `recentCornersAgainst` into the engine fixture's new `stats.corners`; the
+   analysis emits data-backed `Corner skew: X dir n.n vs n.n` / `High corner
+   total n.n/match` green flags (Negative-Binomial means, never fabricated).
+2. **B5 — cards consumed**: `disciplinary` → `stats.cards` → `Card-heavy profile`
+   green flag when combined yellow average ≥ 5.
+3. Both subtabs now count toward `computeDqs` completeness (corners +4, cards +3).
+4. New `cornersDqs.test.ts` (3 tests) locks the consumption — verified green.
+
+## Verified
+- engine tests green (new file 3/3), engine+runtime+worker typechecks + builds clean
+- merged PR #120; dists rebuilt; services restarted.
+
+## Remaining (documented — do NOT change without owner approval)
+- **B6** player-props catalogue mapping (shots/SOT/passes — the biggest remaining
+  market-universe expansion; own dedicated pass + tests).
+- **A1** physical deletion of `evGate.ts`/`absoluteSelection.ts`/`fixtureAnalysisPanel.ts`
+  (~48 tests + legacy pricer still import them; deleting breaks the build).
+- **A2** `fixtureWorkbook.ts` `summarizeGreenFlags` calls are presentation-only
+  (single-engine analysis already confirmed at `server.ts:240`) — optional.
+- **A7/D3** calibration-auto-tighten + weekly ledger factor job; **B9** news_v2
+  enrichment-prompt rewrite; **C1** STE100 full pass; **C3** #40-just-outside;
+  **D1** one clean full `turbo` hook run.
+
+---
+
+# ⭐ 2026-08-28: SYSTEMATIC LOOP BATCH #1 (PR #119, merged)
 
 > **Supersedes all sections below.** Addresses the pending holistic-plan items
 > in priority order: B1, B2/F4, B7/B8, A6 (Stage 18). Verified green and merged.
