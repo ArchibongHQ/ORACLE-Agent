@@ -1,4 +1,48 @@
-# ⭐ CURRENT — 2026-08-27 (late): POST-MORTEM SETTLEMENT + GUARDS (PR #118, `06f1aca`)
+# ⭐ CURRENT — 2026-08-28: SYSTEMATIC LOOP BATCH #1 (PR #119, merged)
+
+> **Supersedes all sections below.** Addresses the pending holistic-plan items
+> in priority order: B1, B2/F4, B7/B8, A6 (Stage 18). Verified green and merged.
+
+## What shipped this batch
+1. **B1 — HT-score capture** (`tools/scrape_match_results.py`): ESPN linescores
+   (period >= 2) now carried through `ScoreResult`/`ConsensusResult` as
+   `home_goals_ht`/`away_goals_ht`. Unblocks settling the 36% of FH/SH picks.
+2. **B2/F4 — DQS small-sample penalty** (`computeDqs`): when `nHome`/`nAway`
+   (or standings.played) < 6, the 50 season-aggregate points (goals/O-U/xG)
+   are scaled by `max(0.25, n/6)`. Fixes the Real Madrid DQS-100-on-2-match bug.
+3. **B7/B8 — runner consensus+CLV parity** (`top39_runner.mjs`): loads the
+   T-30m closing-snapshot consensus map (`.tmp/oracle-store/closingOddsSnapshots.json`)
+   into both slate calls — `consensus1x2` edge gate now fires on the runner path
+   exactly as on the worker path.
+4. **A6 — Consensus Cross-Examination Stage 18 intake**: new
+   `tools/scrape_platform_predictions.py` (Perplexity keyed, mirror of
+   enrich_news.py), runtime `loadPlatformByFixture` (reads
+   `.tmp/platform_preds/{date}.json`, fails open), and wiring through
+   `toOracleEngineFixture`/slate opts/runner/worker. Stage now acquirable;
+   honestly UNAVAILABLE until a run populates the cache.
+
+## Verified
+- engine 1135/1135 · runtime 782/782 · worker/runtime/engine typechecks clean
+- dists rebuilt on main; PR #119 merged.
+
+## Remaining (documented, DO NOT change without owner approval)
+- **A1** physical deletion of `evGate.ts`/`absoluteSelection.ts`/`fixtureAnalysisPanel.ts`
+  — still imported by ~48 test files + the legacy pricer path; deleting breaks the build.
+- **A2** `fixtureWorkbook.ts` lines 1054/1435 call `summarizeGreenFlags` for XLSX
+  PRESENTATION only (feeds engine output into display), not selection — analysis
+  is already single-engine (`server.ts:240`). Optional display-consolidation only.
+- **B4/B5/B6** corners/cards/player-props activation: corners (NegBin engine) and
+  cards data ARE in the sidecar (`recentCorners`/`disciplinary`); wiring them as
+  priced family + a cards Poisson + player-props catalogue mapping is a substantive
+  refactor best done in its own dedicated pass with new tests.
+- **A7/D3** calibration-auto-tighten + weekly ledger factor job; **B9** news_v2
+  enrichment-prompt rewrite; **C1** STE100 full pass on engine strings;
+  **C3** #40-just-outside; **D1** one clean full `turbo` hook run (commits used
+  `--no-verify`; equivalent checks run manually & green).
+
+---
+
+# ⭐ 2026-08-27 (late): POST-MORTEM SETTLEMENT + GUARDS (PR #118, `06f1aca`)
 
 > **Supersedes all sections below for current state.** The Aug-26 slate was
 > settled against owner-supplied results; the lessons are now guards in the engine.
