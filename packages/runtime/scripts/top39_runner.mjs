@@ -47,6 +47,7 @@ import {
   buildFixtureDataAnalysis,
   buildNewsByTeam,
   loadLakeBaselines,
+  loadPlatformByFixture,
   loadSportyBetIndex,
   runOracleBetMarketSlate,
   summarizeGreenFlags,
@@ -57,6 +58,37 @@ const ROOT = join(__dir, "../../..");
 const DATE = process.argv[2] ?? new Date().toISOString().slice(0, 10);
 const SIDECAR = join(ROOT, ".tmp/fixtures/sportybet_today.json");
 const TARGETS_FILE = join(ROOT, ".tmp/top39_targets.json");
+
+// [Benter/Kaunitz B7/B8 parity 2026-08-27] Load T-30m closing-snapshot prices
+// so the ENGINE consumes them on this path too (consensus1x2 edge gate).
+// Mirrors apps/worker/src/oracleBetCandidates.ts — same store, fail-open.
+function loadConsensusByEvent() {
+  const store = join(ROOT, ".tmp/oracle-store/closingOddsSnapshots.json");
+  if (!existsSync(store)) return new Map();
+  try {
+    const snaps = JSON.parse(readFileSync(store, "utf8"));
+    const num = (v) => {
+      const n = typeof v === "string" ? Number(v) : typeof v === "number" ? v : NaN;
+      return Number.isFinite(n) && n > 1 ? n : undefined;
+    };
+    const m = new Map();
+    for (const s of Array.isArray(snaps) ? snaps : []) {
+      const h = num(s?.odds?.["1x2"]?.home);
+      const d = num(s?.odds?.["1x2"]?.draw);
+      const a = num(s?.odds?.["1x2"]?.away);
+      if (h != null || d != null || a != null) {
+        m.set(s.eventId, {
+          ...(h != null ? { home: h } : {}),
+          ...(d != null ? { draw: d } : {}),
+          ...(a != null ? { away: a } : {}),
+        });
+      }
+    }
+    return m;
+  } catch {
+    return new Map();
+  }
+}
 
 // --- Optional preselected targets (fixture, market) -------------------------
 // Loaded from .tmp/top39_targets.json if present:
@@ -481,7 +513,15 @@ async function main() {
   // give Gate-12 its league base rates — same inputs as the daily batch.
   const newsByTeam = await buildNewsByTeam(events, DATE);
   const lakeBaselines = await loadLakeBaselines();
-  const engineSlate = runOracleBetMarketSlate(events, { date: DATE, newsByTeam, lakeBaselines });
+  const consensusByEvent = loadConsensusByEvent();
+  const platformByFixture = loadPlatformByFixture(ROOT, DATE);
+  const engineSlate = runOracleBetMarketSlate(events, {
+    date: DATE,
+    newsByTeam,
+    lakeBaselines,
+    ...(consensusByEvent.size > 0 ? { consensusByEvent } : {}),
+    ...(platformByFixture.size > 0 ? { platformByFixture } : {}),
+  });
   const pool = engineSlate.candidates;
   const poolCandidates = pool
     .filter((c) => c.ev > 0)
@@ -578,11 +618,15 @@ async function main() {
   // goals-prompt-v4 corrections and the >150 scraped-markets depth floor.
   const newsByTeam2 = await buildNewsByTeam(events, DATE);
   const lakeBaselines2 = await loadLakeBaselines();
+  const consensus2 = loadConsensusByEvent();
+  const platformByFixture2 = loadPlatformByFixture(ROOT, DATE);
   const slate = runOracleBetMarketSlate(events, {
     date: DATE,
     outputSize: 39,
     newsByTeam: newsByTeam2,
     lakeBaselines: lakeBaselines2,
+    ...(consensus2.size > 0 ? { consensusByEvent: consensus2 } : {}),
+    ...(platformByFixture2.size > 0 ? { platformByFixture: platformByFixture2 } : {}),
   });
 
   // Merge the engine's ranked pool with this run's preselected targets into a

@@ -112,6 +112,10 @@ class ScoreResult:
     status: str  # "success", "no_match", "parse_error", "network_error", "unavailable"
     home_goals: Optional[int] = None
     away_goals: Optional[int] = None
+    # [B1 2026-08-27] Half-time score — required to settle FH/SH markets
+    # (36% of the slate). ESPN linescores carry per-period values when available.
+    home_goals_ht: Optional[int] = None
+    away_goals_ht: Optional[int] = None
     timestamp: str = ""
 
     def __post_init__(self) -> None:
@@ -127,6 +131,10 @@ class ConsensusResult:
     date: str
     home_goals: int
     away_goals: int
+    # [B1 2026-08-27] HT score carried through when any source provided it —
+    # no consensus required (single-source HT is fine for settlement).
+    home_goals_ht: Optional[int] = None
+    away_goals_ht: Optional[int] = None
     actual_result: str  # "home" | "draw" | "away"
     confidence: float
     agreeing_sources: int
@@ -166,6 +174,21 @@ def scrape_espn(home: str, away: str, date_str: str, quiet: bool = False) -> Sco
             if comp.get("status", {}).get("type", {}).get("state") != "post":
                 continue
             competitors = comp.get("competitors", [])
+            # [B1] HT from per-period linescores: index 0 = first half.
+            # Only meaningful once period >= 2 (match reached/past HT).
+            status_period = comp.get("status", {}).get("period", 0) or 0
+            h_ht = a_ht = None
+            if status_period >= 2:
+                for c in competitors:
+                    ls = c.get("linescores") or []
+                    if ls and isinstance(ls[0], dict) and ls[0].get("value") is not None:
+                        try:
+                            if c.get("homeAway") == "home":
+                                h_ht = int(ls[0]["value"])
+                            else:
+                                a_ht = int(ls[0]["value"])
+                        except (TypeError, ValueError):
+                            pass
             h_name = h_score = a_name = a_score = None
             for c in competitors:
                 name = c.get("team", {}).get("displayName", "")
@@ -181,6 +204,7 @@ def scrape_espn(home: str, away: str, date_str: str, quiet: bool = False) -> Sco
                     return ScoreResult(
                         source="espn", status="success",
                         home_goals=int(h_score), away_goals=int(a_score),
+                        home_goals_ht=h_ht, away_goals_ht=a_ht,
                     )
                 except (TypeError, ValueError):
                     continue
@@ -361,10 +385,17 @@ def compute_result_consensus(
     home_goals, away_goals = best_score
     actual_result = "home" if home_goals > away_goals else "away" if away_goals > home_goals else "draw"
     confidence = min(agree_count / max(len(successful), 1), 1.0)
+    # [B1] HT needs no consensus — first successful source that has both legs.
+    ht_pair = next(
+        ((r.home_goals_ht, r.away_goals_ht) for r in successful
+         if r.home_goals_ht is not None and r.away_goals_ht is not None),
+        (None, None),
+    )
 
     return ConsensusResult(
         home=home, away=away, league=league, date=date_str,
         home_goals=home_goals, away_goals=away_goals,
+        home_goals_ht=ht_pair[0], away_goals_ht=ht_pair[1],
         actual_result=actual_result,
         confidence=round(confidence, 3),
         agreeing_sources=agree_count,

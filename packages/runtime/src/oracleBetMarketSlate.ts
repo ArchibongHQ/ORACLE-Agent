@@ -14,10 +14,50 @@
  *  Owner rules enforced here (see the engine header for the full list):
  *  - >150 scraped-markets depth floor (ORACLE_MIN_MARKETS env-overridable).
  *  - Under-goals ban, 1X2 deprioritization, NO BET as first-class outcome. */
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { OracleBetMarketSlate, OracleEngineFixture } from "@oracle/engine";
 import { runOracleBetMarketEngine } from "@oracle/engine";
 import { validateNewsItem } from "./newsV2.js";
 import type { SportyBetEvent } from "./selectFixtures.js";
+
+/** [BTB v3 Stage 18] One named platform's pre-match prediction — matches the
+ *  engine's Consensus Cross-Examination intake exactly. */
+export interface PlatformPrediction {
+  platform: string;
+  pred1x2?: "H" | "D" | "A";
+  ou25Lean?: "over" | "under" | null;
+  bttsLean?: "yes" | "no" | null;
+  dataFacts?: string[];
+}
+
+/** [BTB v3 Stage 18] Load the platform-prediction cache written by
+ *  tools/scrape_platform_predictions.py (.tmp/platform_preds/{date}.json,
+ *  keyed "homeSlug|awaySlug" — same slugs as teamSlugOf). Fail-open: missing
+ *  or malformed cache ⇒ empty map (stage honestly reports UNAVAILABLE). */
+export function loadPlatformByFixture(
+  rootDir: string,
+  date: string,
+): Map<string, PlatformPrediction[]> {
+  const out = new Map<string, PlatformPrediction[]>();
+  const candidates = [
+    join(rootDir, ".tmp", "platform_preds", `${date}.json`),
+    join(process.cwd(), ".tmp", "platform_preds", `${date}.json`),
+  ];
+  for (const p of candidates) {
+    try {
+      if (!existsSync(p)) continue;
+      const raw = JSON.parse(readFileSync(p, "utf8")) as Record<string, PlatformPrediction[]>;
+      for (const [k, v] of Object.entries(raw)) {
+        if (Array.isArray(v) && v.length > 0) out.set(k, v);
+      }
+      break;
+    } catch {
+      // fail-open
+    }
+  }
+  return out;
+}
 
 const num = (v: unknown): number | undefined =>
   typeof v === "number" && Number.isFinite(v) ? v : undefined;
@@ -95,10 +135,15 @@ export function toNewsRowsV2(
 /** Map one sidecar event onto the engine's normalized fixture input.
  *  [2026-08-22 owner fix D] newsByTeam (teamSlug -> rows) attaches the day's
  *  news-intel to the fixture so the bet-candidate engine CONSUMES it
- *  (non-gating annotation) instead of the data sitting unused in the lake. */
+ *  (non-gating annotation) instead of the data sitting unused in the lake.
+ *  [BTB v3 Stage 18, 2026-08-27] platformByFixture ("home|away" slugs ->
+ *  platform predictions) attaches the Consensus Cross-Examination intake —
+ *  gathered by tools/scrape_platform_predictions.py. Absent ⇒ stage
+ *  honestly reports UNAVAILABLE. */
 export function toOracleEngineFixture(
   e: SportyBetEvent,
-  newsByTeam?: Map<string, NewsRow[]>
+  newsByTeam?: Map<string, NewsRow[]>,
+  platformByFixture?: Map<string, PlatformPrediction[]>,
 ): OracleEngineFixture {
   const d = e.detail;
   const s = d?.stats ?? null;
@@ -169,6 +214,14 @@ export function toOracleEngineFixture(
             away: toNewsRowsV2(newsByTeam.get(teamSlugOf(e.away)) ?? []),
           },
         }
+      : {}),
+    ...(platformByFixture
+      ? (() => {
+          const preds = platformByFixture.get(
+            `${teamSlugOf(e.home)}|${teamSlugOf(e.away)}`,
+          );
+          return preds && preds.length > 0 ? { platformPredictions: preds } : {};
+        })()
       : {}),
     stats: s
       ? {
@@ -266,6 +319,8 @@ export interface SlateRunOptions {
    * (loadDailyNews). Attached per-fixture as a non-gating engine annotation.
    */
   newsByTeam?: Map<string, NewsRow[]>;
+  /** [BTB v3 Stage 18] platform predictions keyed by "homeSlug|awaySlug". */
+  platformByFixture?: Map<string, PlatformPrediction[]>;
   /**
    * [Benter/Kaunitz F7] eventId -> consensus reference prices from the T-30m
    * closing sweep / sharp feed. Attached onto each fixture's odds so the
@@ -279,7 +334,7 @@ export function runOracleBetMarketSlate(
   events: SportyBetEvent[],
   opts: SlateRunOptions
 ): OracleBetMarketSlate {
-  const fixtures = events.map((e) => toOracleEngineFixture(e, opts.newsByTeam));
+  const fixtures = events.map((e) => toOracleEngineFixture(e, opts.newsByTeam, opts.platformByFixture));
   // [F7] Attach consensus reference prices so the ENGINE consumes closing-line
   // data (consensus edge gate on 1X2). Keyed by SportyBet event id; fixtures
   // without a snapshot simply have no consensus intake (gate inert).
