@@ -302,6 +302,31 @@ export function toOracleEngineFixture(
                   : undefined,
               }
             : undefined,
+          // [B4/B5 2026-08-28] Thread the scraped corner + card means into the
+          // engine fixture so the engine's selection path consumes them (they
+          // were scraped but never reached the engine). recentCorners / Against
+          // feed the corners panel+flags; disciplinary feeds the cards model.
+          corners:
+            s.recentCorners && s.recentCornersAgainst
+              ? {
+                  home: s.recentCorners.home != null && s.recentCornersAgainst.home != null
+                    ? { for: num(s.recentCorners.home), against: num(s.recentCornersAgainst.home) }
+                    : undefined,
+                  away: s.recentCorners.away != null && s.recentCornersAgainst.away != null
+                    ? { for: num(s.recentCorners.away), against: num(s.recentCornersAgainst.away) }
+                    : undefined,
+                }
+              : undefined,
+          cards: s.disciplinary
+            ? {
+                home: s.disciplinary.home
+                  ? { yellowAvg: num(s.disciplinary.home.yellow_avg), redAvg: num(s.disciplinary.home.red_avg) }
+                  : undefined,
+                away: s.disciplinary.away
+                  ? { yellowAvg: num(s.disciplinary.away.yellow_avg), redAvg: num(s.disciplinary.away.red_avg) }
+                  : undefined,
+              }
+            : undefined,
         }
       : undefined,
   };
