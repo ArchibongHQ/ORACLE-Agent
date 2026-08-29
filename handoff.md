@@ -1,7 +1,70 @@
-# ⭐ CURRENT — 2026-08-28: SYSTEMATIC LOOP BATCH #2 (PR #120, B4/B5 merged)
+# ⭐ CURRENT — 2026-08-29: AWAY-BIAS AUDIT (goals markets unlocked, honest de-vig)
 
-> **Supersedes all sections below.** Batch #1 (B1/B2/B7/B8/A6) merged in PR #119.
+> **Supersedes all sections below.** Owner-reported Aug-28 defect: slate flooded
+> with Away-AH/DNB while data-backed goals markets (O1.5/O2.5, team overs,
+> 2H Over 0.5, BTTS-Yes, either-half, DC combos) were missing.
+
+## Root causes found & fixed (commit `2d4113f` on `main`)
+1. **Gate-5 mass-veto (the big one)**: cross-market consistency compared the
+   book's de-vigged quote against the RAW single-λ grid. Early-season grids
+   have ~zero supremacy resolution (Bayern -0.5: grid 36.8% vs book 78.7%),
+   so the 3pp bar killed the ENTIRE DC/AH/totals ladder. Fix: grid is now
+   **market-anchored** — total μ kept, supremacy bisected to reproduce the
+   NAIVE proportional 1X2 de-vig (NOT the Shin fair — Shin pushes favourites
+   up several points and the method mismatch alone created 10-15pp artifacts).
+   Gate-5 tolerance scales with sample: 10pp <3 matches, 6pp <6, 3pp doctrine
+   bar at ≥6 matches. Lille-PSG Over 1.5 (4.3pp gap) no longer dies.
+2. **Gate-12 tested the raw λ, not the bet probability**: every early-season
+   Over/team-over/BTTS candidate died on base-rate divergence even though the
+   blended (market-anchored) prob was fine. Now tests `probBlended`; all
+   Gate-12 + goals-down-profile rejections are recorded in `vetoedBy` (was:
+   silent discards — the audit was blind to WHY goals markets vanished).
+3. **DC de-vig ×2**: the DC trio covers the outcome space TWICE
+   (p1X+p12+pX2=2); the reference divided the inverse-odds sum without the ×2,
+   halving every DC fair (DC 1X @1.25 → 39.7% instead of ~79%) and wiping all
+   owner DC picks.
+4. **Sample-size damping scoped to side/handicap families only**
+   (match_result/DC/DNB/AH — λ DIFFERENCE is noise early season); totals/BTTS
+   ride the stable λ SUM and keep full model weight.
+5. **sh_dc exemption**: the half-total scoring-basis gate now also admits the
+   sh_dc family (engine form of owner's Team-to-Win-Either-Half markets).
+6. `strongScrapedBacking` DQS bar 78 → 70; MIN_ODDS confirmed at 1.19.
+
+## Validation
+- New `goalsMarketsActivation.test.ts` (8 regression tests) — green.
+- Engine **1146/1146**, runtime **782/782**; all dists rebuilt clean.
+- Slate re-run (worker parity): **39 of 84 viable**; 19 goals/DC-family picks
+  (over25/over35, btts, sh_dc either-half ×7, DC&O2.5 combos, pure dc_x2) +
+  honestly-priced AH insurance (EV 2-5%). Phantom edges gone (Milan AH +1.0
+  EV 17.5% → AH +2.0 @1.32 EV 2.1%).
+
+## Delivery
+- `top39_runner.mjs` now honors `ORACLE_NOW_UTC` (past-date cards re-analyze
+  instead of returning an empty Top-39 — both slate calls patched).
+- Fresh report rendered: `.tmp/reports/oracle-top39-bets-2026-08-28.html`
+  (39 candidates, QC pass). Telegram resend: send script at
+  `.tmp/send_report.py` — **local egress to api.telegram.org times out**
+  (same network limitation as results/HT scraping). TCP:443 reachable but
+  TLS hangs; retry from a connected network or let the Railway worker deliver.
+
+## Remaining (documented — do NOT change without owner approval)
+- **B6** player-props catalogue mapping (shots/SOT/passes — the biggest remaining
+  market-universe expansion; own dedicated pass + tests).
+- **A1** physical deletion of `evGate.ts`/`absoluteSelection.ts`/`fixtureAnalysisPanel.ts`
+  (~48 tests + legacy pricer still import them; deleting breaks the build).
+- **A2** `fixtureWorkbook.ts` `summarizeGreenFlags` calls are presentation-only
+  (single-engine analysis already confirmed at `server.ts:240`) — optional.
+- **A7/D3** calibration-auto-tighten + weekly ledger factor job; **B9** news_v2
+  enrichment-prompt rewrite; **C1** STE100 full pass; **C3** #40-just-outside;
+  **D1** one clean full `turbo` hook run.
+
+---
+
+# 2026-08-28: SYSTEMATIC LOOP BATCH #2 (PR #120, B4/B5 merged)
+
+> Batch #1 (B1/B2/B7/B8/A6) merged in PR #119.
 > This batch activates corner + card data consumption in the engine.
+
 
 ## What shipped (PR #120, `feat/corners-cards-consumption`)
 1. **B4 — corners consumed**: `toOracleEngineFixture` now threads `recentCorners` +
