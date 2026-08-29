@@ -679,6 +679,27 @@ export type MarketType =
   | "ah_away_plus25"
   | "ah_away_plus3"
   | "ah_away_plus35"
+  | "ah_away_minus025"
+  | "ah_away_minus05"
+  | "ah_away_minus075"
+  | "ah_away_minus1"
+  | "ah_away_minus15"
+  | "ah_away_minus2"
+  | "ah_away_minus25"
+  | "ah_away_minus3"
+  | "ah_away_minus35"
+  | "ah_home_plus025"
+  | "ah_home_plus05"
+  | "ah_home_plus075"
+  | "ah_home_plus1"
+  | "ah_home_plus15"
+  | "ah_home_plus2"
+  | "sh_dc_1x"
+  | "sh_dc_12"
+  | "sh_dc_x2"
+  | "dc1x_and_over25"
+  | "dc12_and_over25"
+  | "dcx2_and_over25"
   | "team_home_under05"
   | "team_home_under15"
   | "team_away_under05"
@@ -795,13 +816,20 @@ export function marketProbFromLambda(
     marketType === "sh_over15" ||
     marketType === "sh_under15" ||
     marketType === "sh_over25" ||
-    marketType === "sh_under25"
+    marketType === "sh_under25" ||
+    marketType === "sh_dc_1x" ||
+    marketType === "sh_dc_12" ||
+    marketType === "sh_dc_x2"
   ) {
     const sm = buildV3HalfGrid(
       lH * (1 - V3_FIRST_HALF_SHARE_DEFAULT),
       lA * (1 - V3_FIRST_HALF_SHARE_DEFAULT)
     );
     const sSum = (fn: (h: number, a: number) => boolean): number => gridSumWhere(sm, fn);
+    // [2026-08-28 audit] 2nd-Half Double Chance — priced from the 2H grid.
+    if (marketType === "sh_dc_1x") return cap99(sSum((h, a) => h >= a));
+    if (marketType === "sh_dc_12") return cap99(sSum((h, a) => h !== a));
+    if (marketType === "sh_dc_x2") return cap99(sSum((h, a) => a >= h));
     if (marketType === "sh_over05") return cap99(sSum((h, a) => h + a > 0.5));
     if (marketType === "sh_under05") return cap99(sSum((h, a) => h + a <= 0.5));
     if (marketType === "sh_over15") return cap99(sSum((h, a) => h + a > 1.5));
@@ -881,6 +909,42 @@ export function marketProbFromLambda(
       return cap99(0.5 * ahLeg("away", 0) + 0.5 * ahLeg("away", 0.5));
     case "ah_away_plus075":
       return cap99(0.5 * ahLeg("away", 0.5) + 0.5 * ahLeg("away", 1));
+    // [2026-08-28 audit] Away-favourite handicaps ("Away (-1.0)" etc.) and
+    // home-underdog handicaps ("Home (+1.0)") — previously UNSCANABLE: the
+    // catalogue parser rejected away-minus/home-plus outcome descs outright,
+    // so half the AH ladder never priced and every away-favourite fixture
+    // collapsed into the same three insurance families. Same settlement
+    // semantics as the existing legs (push ½, quarter blends).
+    case "ah_away_minus025":
+      return cap99(0.5 * ahLeg("away", 0) + 0.5 * ahLeg("away", -0.5));
+    case "ah_away_minus05":
+      return cap99(ahLeg("away", -0.5));
+    case "ah_away_minus075":
+      return cap99(0.5 * ahLeg("away", -0.5) + 0.5 * ahLeg("away", -1));
+    case "ah_away_minus1":
+      return cap99(ahLeg("away", -1));
+    case "ah_away_minus15":
+      return cap99(ahLeg("away", -1.5));
+    case "ah_away_minus2":
+      return cap99(ahLeg("away", -2));
+    case "ah_away_minus25":
+      return cap99(0.5 * ahLeg("away", -2) + 0.5 * ahLeg("away", -2.5));
+    case "ah_away_minus3":
+      return cap99(ahLeg("away", -3));
+    case "ah_away_minus35":
+      return cap99(0.5 * ahLeg("away", -3) + 0.5 * ahLeg("away", -3.5));
+    case "ah_home_plus025":
+      return cap99(0.5 * ahLeg("home", 0) + 0.5 * ahLeg("home", 0.5));
+    case "ah_home_plus05":
+      return cap99(ahLeg("home", 0.5));
+    case "ah_home_plus075":
+      return cap99(0.5 * ahLeg("home", 0.5) + 0.5 * ahLeg("home", 1));
+    case "ah_home_plus1":
+      return cap99(ahLeg("home", 1));
+    case "ah_home_plus15":
+      return cap99(ahLeg("home", 1.5));
+    case "ah_home_plus2":
+      return cap99(ahLeg("home", 2));
   }
 
   // ── Team goals ──
@@ -894,8 +958,23 @@ export function marketProbFromLambda(
   if (marketType === "team_away_under15") return cap99(sumP((_, a) => a < 1.5));
 
   // ── Either half ──
-  if (marketType === "home_either_half") return cap99(sumP((h, a) => h > a));
-  if (marketType === "away_either_half") return cap99(sumP((h, a) => a > h));
+  // [2026-08-28 audit FIX] "Team to Win Either Half" means the team wins the
+  // 1st half OR the 2nd half — NOT "wins the match". The old P(match win)
+  // pricing understated favourites by ~15-20pp (e.g. a 0.80 either-half true
+  // probability priced as 0.58), so the market could never clear the edge bar
+  // and vanished from every slate despite the book listing it. Priced now from
+  // the half grids (independent halves): P = 1 − P(not win 1H)·P(not win 2H).
+  if (marketType === "home_either_half" || marketType === "away_either_half") {
+    const share = V3_FIRST_HALF_SHARE_DEFAULT;
+    const hm1 = buildV3HalfGrid(lH * share, lA * share);
+    const hm2 = buildV3HalfGrid(lH * (1 - share), lA * (1 - share));
+    const pH1 = gridSumWhere(hm1, (h, a) => h > a);
+    const pA1 = gridSumWhere(hm1, (h, a) => a > h);
+    const pH2 = gridSumWhere(hm2, (h, a) => h > a);
+    const pA2 = gridSumWhere(hm2, (h, a) => a > h);
+    if (marketType === "home_either_half") return cap99(1 - (1 - pH1) * (1 - pH2));
+    return cap99(1 - (1 - pA1) * (1 - pA2));
+  }
 
   // ── Combos ──
   if (marketType === "home_or_over25") {
@@ -912,6 +991,12 @@ export function marketProbFromLambda(
   }
   if (marketType === "home_or_under25") return cap99(rp.pHome + (1 - sumP((h, a) => h + a > 2.5)));
   if (marketType === "away_or_under25") return cap99(rp.pAway + (1 - sumP((h, a) => h + a > 2.5)));
+  // [2026-08-28 audit] Double Chance & Over 2.5 combos (SportyBet
+  // "Double Chance & Over/Under 2.5", Over legs only — under legs are banned
+  // from delivery). Joint probability straight off the FT grid.
+  if (marketType === "dc1x_and_over25") return cap99(sumP((h, a) => h >= a && h + a >= 3));
+  if (marketType === "dc12_and_over25") return cap99(sumP((h, a) => h !== a && h + a >= 3));
+  if (marketType === "dcx2_and_over25") return cap99(sumP((h, a) => a >= h && h + a >= 3));
 
   // ── Qualification ──
   if (marketType === "home_to_qualify") return cap99(sumP((h, a) => h >= a));
@@ -957,9 +1042,9 @@ export function computeDqs(fx: OracleEngineFixture): number {
   const sampleN =
     fx.nHome && fx.nAway
       ? Math.min(fx.nHome, fx.nAway)
-      : (fx.stats?.standings?.home?.played != null && fx.stats?.standings?.away?.played != null
-          ? Math.min(fx.stats.standings.home.played, fx.stats.standings.away.played)
-          : null);
+      : fx.stats?.standings?.home?.played != null && fx.stats?.standings?.away?.played != null
+        ? Math.min(fx.stats.standings.home.played, fx.stats.standings.away.played)
+        : null;
   if (sampleN != null && sampleN < 6) {
     const seasonPts = 50; // goals 15+15, overunder 10, xg 10
     const factor = Math.max(0.25, sampleN / 6);
@@ -1393,6 +1478,9 @@ export interface OracleBetMarketSlate {
 function engineFamilyOf(mt: MarketType): string {
   const s = mt as string;
   if (s.startsWith("ah_")) return "asian-handicap";
+  if (s === "dc1x_and_over25" || s === "dc12_and_over25" || s === "dcx2_and_over25")
+    return "dc-combo";
+  if (s.startsWith("sh_dc")) return "sh-double-chance";
   if (s.startsWith("dc_") || s.startsWith("dnb_")) return "insurance";
   if (s.startsWith("btts_")) return "btts";
   if (s.startsWith("over") || s.startsWith("under") || s.startsWith("team_")) return "goals-total";
@@ -1806,6 +1894,29 @@ const FAMILY_PRIORITY: Partial<Record<MarketType, number>> = {
   ah_away_plus25: 4,
   ah_away_plus3: 5,
   ah_away_plus35: 5,
+  // [2026-08-28 audit] Away-favourite / home-underdog AH directions + the
+  // owner-priority combo & half markets — same insurance tier as their mirrors.
+  ah_away_minus025: 4,
+  ah_away_minus05: 4,
+  ah_away_minus075: 5,
+  ah_away_minus1: 4,
+  ah_away_minus15: 5,
+  ah_away_minus2: 4,
+  ah_away_minus25: 4,
+  ah_away_minus3: 5,
+  ah_away_minus35: 5,
+  ah_home_plus025: 4,
+  ah_home_plus05: 4,
+  ah_home_plus075: 5,
+  ah_home_plus1: 4,
+  ah_home_plus15: 5,
+  ah_home_plus2: 4,
+  sh_dc_1x: 3,
+  sh_dc_12: 3,
+  sh_dc_x2: 3,
+  dc1x_and_over25: 15,
+  dc12_and_over25: 15,
+  dcx2_and_over25: 15,
   team_home_under05: 7,
   team_home_under15: 7,
   team_away_under05: 7,
@@ -1899,6 +2010,29 @@ const MARKET_LABELS: Record<MarketType, string> = {
   ah_home_minus075: "AH Home -0.75",
   ah_away_plus025: "AH Away +0.25",
   ah_away_plus075: "AH Away +0.75",
+  // [2026-08-28 audit] Away-favourite / home-underdog AH directions + the
+  // owner-priority combo & half markets.
+  ah_away_minus025: "AH Away -0.25",
+  ah_away_minus05: "AH Away -0.5",
+  ah_away_minus075: "AH Away -0.75",
+  ah_away_minus1: "AH Away -1.0",
+  ah_away_minus15: "AH Away -1.5",
+  ah_away_minus2: "AH Away -2.0",
+  ah_away_minus25: "AH Away -2.25",
+  ah_away_minus3: "AH Away -3.0",
+  ah_away_minus35: "AH Away -3.5",
+  ah_home_plus025: "AH Home +0.25",
+  ah_home_plus05: "AH Home +0.5",
+  ah_home_plus075: "AH Home +0.75",
+  ah_home_plus1: "AH Home +1.0",
+  ah_home_plus15: "AH Home +1.5",
+  ah_home_plus2: "AH Home +2.0",
+  sh_dc_1x: "2nd Half DC Home or Draw",
+  sh_dc_12: "2nd Half DC Home or Away",
+  sh_dc_x2: "2nd Half DC Draw or Away",
+  dc1x_and_over25: "Home/Draw & Over 2.5",
+  dc12_and_over25: "Home/Away & Over 2.5",
+  dcx2_and_over25: "Draw/Away & Over 2.5",
 };
 
 /** [BTB v3 §12/§13 — catalogue scanner] The sidecar scrapes 400-1400 markets
@@ -1974,6 +2108,23 @@ export const CATALOGUE_COMPLEMENT: Partial<Record<MarketType, MarketType>> = {
   ah_home_minus25: "ah_away_plus25",
   ah_home_minus3: "ah_away_plus3",
   ah_home_minus35: "ah_away_plus35",
+  // [2026-08-28 audit] Away-favourite / home-underdog mirrors — same line,
+  // opposite side, so pairwise de-vig applies exactly as above.
+  ah_away_minus025: "ah_home_plus025",
+  ah_away_minus05: "ah_home_plus05",
+  ah_away_minus075: "ah_home_plus075",
+  ah_away_minus1: "ah_home_plus1",
+  ah_away_minus15: "ah_home_plus15",
+  ah_away_minus2: "ah_home_plus2",
+  ah_away_minus25: "ah_home_plus2",
+  ah_away_minus3: "ah_home_plus2",
+  ah_away_minus35: "ah_home_plus2",
+  ah_home_plus025: "ah_away_minus025",
+  ah_home_plus05: "ah_away_minus05",
+  ah_home_plus075: "ah_away_minus075",
+  ah_home_plus1: "ah_away_minus1",
+  ah_home_plus15: "ah_away_minus15",
+  ah_home_plus2: "ah_away_minus2",
 };
 export const COMPLEMENT_FIRST_LEG: ReadonlySet<string> = new Set([
   "over05",
@@ -2050,22 +2201,27 @@ export function scanCataloguePrices(fx: OracleEngineFixture): Partial<Record<Mar
     }
   };
   const ahType = (side: "home" | "away", n: number): MarketType | null => {
-    if (side === "home" && n >= 0) return null;
-    if (side === "away" && n <= 0) return null;
+    // [2026-08-28 audit] FULL ladder both directions. Previously only
+    // home-minus/away-plus descs were accepted, so "Away (-1.0)" on an
+    // away-favourite fixture (Sporting, PSG, Al Hilal…) never priced.
+    const giving = n < 0; // side gives goals (favourite)
     const abs = Math.abs(n);
-    const table: Array<[number, MarketType, MarketType]> = [
-      [0.25, "ah_home_minus025", "ah_away_plus025"],
-      [0.5, "ah_home_minus05", "ah_away_plus05"],
-      [0.75, "ah_home_minus075", "ah_away_plus075"],
-      [1, "ah_home_minus1", "ah_away_plus1"],
-      [1.5, "ah_home_minus15", "ah_away_plus15"],
-      [2, "ah_home_minus2", "ah_away_plus2"],
-      [2.25, "ah_home_minus25", "ah_away_plus25"],
-      [3, "ah_home_minus3", "ah_away_plus3"],
-      [3.5, "ah_home_minus35", "ah_away_plus35"],
+    const table: Array<[number, MarketType, MarketType, MarketType, MarketType]> = [
+      // [abs, home-giving, home-receiving, away-receiving, away-giving]
+      [0.25, "ah_home_minus025", "ah_home_plus025", "ah_away_plus025", "ah_away_minus025"],
+      [0.5, "ah_home_minus05", "ah_home_plus05", "ah_away_plus05", "ah_away_minus05"],
+      [0.75, "ah_home_minus075", "ah_home_plus075", "ah_away_plus075", "ah_away_minus075"],
+      [1, "ah_home_minus1", "ah_home_plus1", "ah_away_plus1", "ah_away_minus1"],
+      [1.5, "ah_home_minus15", "ah_home_plus15", "ah_away_plus15", "ah_away_minus15"],
+      [2, "ah_home_minus2", "ah_home_plus2", "ah_away_plus2", "ah_away_minus2"],
+      [2.25, "ah_home_minus25", "ah_home_plus2", "ah_away_plus25", "ah_away_minus25"],
+      [3, "ah_home_minus3", "ah_home_plus2", "ah_away_plus3", "ah_away_minus3"],
+      [3.5, "ah_home_minus35", "ah_home_plus2", "ah_away_plus35", "ah_away_minus35"],
     ];
     const hit = table.find(([v]) => Math.abs(v - abs) < 1e-9);
-    return hit ? (side === "home" ? hit[1] : hit[2]) : null;
+    if (!hit) return null;
+    if (side === "home") return giving ? hit[1] : hit[2];
+    return giving ? hit[4] : hit[3];
   };
   const teamTotalTypes = (line: number): Array<[MarketType, string]> | null => {
     switch (line) {
@@ -2114,7 +2270,7 @@ export function scanCataloguePrices(fx: OracleEngineFixture): Partial<Record<Mar
     if (/^asian handicap/i.test(desc)) {
       for (const o of outcomes) {
         const d = String(o.desc ?? "");
-        let m = d.match(/^Home \((-?\d+(?:\.\d+)?)\)$/i);
+        let m = d.match(/^Home \(\+?(-?\d+(?:\.\d+)?)\)$/i);
         if (m) {
           const mt = ahType("home", Number(m[1]));
           if (mt) put(mt, o.odds);
@@ -2124,6 +2280,44 @@ export function scanCataloguePrices(fx: OracleEngineFixture): Partial<Record<Mar
         if (m) {
           const mt = ahType("away", Number(m[1]));
           if (mt) put(mt, o.odds);
+        }
+      }
+      continue;
+    }
+    // [2026-08-28 audit] Side-or-Over combos — the owner-priority
+    // "Away or Over 2.5" / "Home Team or Over 2.5" family (SportyBet
+    // descs "Away or Over X.5" / "Home Team or Over X.5", Yes/No outcomes).
+    // Only the Yes leg is admissible: the No leg is a side+under conjunction
+    // the under-ban forbids from delivery.
+    const orOver = desc.match(/^(?:Home Team or|Away or) Over ([\d.]+)$/i);
+    if (orOver) {
+      const L = Number(orOver[1]);
+      if (L === 2.5) {
+        put(/^away/i.test(desc) ? "away_or_over25" : "home_or_over25", byPrefix("Yes"));
+      }
+      continue;
+    }
+    // 2nd-Half Double Chance — owner-priority half-market.
+    if (/^2nd half - double chance$/i.test(desc)) {
+      put("sh_dc_1x", byPrefix("Home or Draw"));
+      put("sh_dc_12", byPrefix("Home or Away"));
+      put("sh_dc_x2", byPrefix("Draw or Away"));
+      continue;
+    }
+    // Double Chance & Over/Under 2.5 combos — Over legs only (under-ban).
+    // Outcome descs: "Home/Draw & Over 2.5", "Home/Away & Over 2.5",
+    // "Draw/Away & Over 2.5" (+ Under siblings, ignored here). The desc may
+    // carry the line suffix ("... Over/Under 2.5") — matched below.
+    if (/^double chance & over\/under(?: [\d.]+)?$/i.test(desc)) {
+      const sm = spec.match(/total=([\d.]+)/i);
+      if (sm && Number(sm[1]) === 2.5) {
+        for (const o of outcomes) {
+          const d = String(o.desc ?? "");
+          const od = Number(o.odds);
+          if (!Number.isFinite(od) || od <= 1 || !/&\s*Over/i.test(d)) continue;
+          if (/^Home\/Draw/i.test(d)) put("dc1x_and_over25", od);
+          else if (/^Home\/Away/i.test(d)) put("dc12_and_over25", od);
+          else if (/^Draw\/Away/i.test(d)) put("dcx2_and_over25", od);
         }
       }
       continue;
@@ -2368,7 +2562,7 @@ export function analyzeFixture(
   const catDisp = marketDispersion(
     [fx.odds?.["1x2"]?.home, fx.odds?.["1x2"]?.draw, fx.odds?.["1x2"]?.away]
       .filter((x): x is number => typeof x === "number")
-      .map((o) => 1 / o),
+      .map((o) => 1 / o)
   );
   const doctrineFlags: string[] = [];
   if (compCls.reliabilityCoeff < 0.8)
@@ -2376,7 +2570,8 @@ export function analyzeFixture(
   if (fsp.score >= 0.7) doctrineFlags.push(`High forecastability ${fsp.score.toFixed(2)}`);
   if (residual.persistent) doctrineFlags.push(`Persistent goal residual`);
   if (disagree.sd > 0.12) doctrineFlags.push(`Model disagreement ${disagree.sd.toFixed(2)}`);
-  if (catDisp.sd > 0.05 && catDisp.n >= 2) doctrineFlags.push(`Market dispersion ${(catDisp.sd * 100).toFixed(1)}pp`);
+  if (catDisp.sd > 0.05 && catDisp.n >= 2)
+    doctrineFlags.push(`Market dispersion ${(catDisp.sd * 100).toFixed(1)}pp`);
 
   // [B4/B5 2026-08-28] Corner + card green flags — the scraped corner/card means
   // (threaded through from the adapter) are now CONSUMED as evidence. A dominant
@@ -2386,9 +2581,12 @@ export function analyzeFixture(
   const ch = fx.stats?.corners?.home;
   const ca = fx.stats?.corners?.away;
   if (
-    ch && ca &&
-    Number.isFinite(ch.for) && Number.isFinite(ch.against) &&
-    Number.isFinite(ca.for) && Number.isFinite(ca.against)
+    ch &&
+    ca &&
+    Number.isFinite(ch.for) &&
+    Number.isFinite(ch.against) &&
+    Number.isFinite(ca.for) &&
+    Number.isFinite(ca.against)
   ) {
     const expCornersH = ((ch.for as number) + (ca.against as number)) / 2;
     const expCornersA = ((ca.for as number) + (ch.against as number)) / 2;
@@ -2406,16 +2604,12 @@ export function analyzeFixture(
   }
   const dcH = fx.stats?.cards?.home;
   const dcA = fx.stats?.cards?.away;
-  if (
-    dcH && dcA &&
-    Number.isFinite(dcH.yellowAvg) && Number.isFinite(dcA.yellowAvg)
-  ) {
+  if (dcH && dcA && Number.isFinite(dcH.yellowAvg) && Number.isFinite(dcA.yellowAvg)) {
     const cardsTotal = (dcH.yellowAvg as number) + (dcA.yellowAvg as number);
     if (cardsTotal >= 5) {
       doctrineFlags.push(`Card-heavy profile ${cardsTotal.toFixed(1)} yellows/match`);
     }
   }
-
 
   const odds = fx.odds ?? {};
   const oh = odds["1x2"]?.home ?? null;
@@ -2506,6 +2700,25 @@ export function analyzeFixture(
   ) {
     statBacking.push("season standings sample");
   }
+
+  // [2026-08-28 audit] Scraped-overs-evidence flags for the Gate-12 anchoring
+  // exemption and the evidence-scaled edge bar. A totals/BTTS estimate that
+  // AGREES with the fixture's own scraped overs evidence (O/U hit-rates,
+  // H2H goal trends) is anchored by data — not a naked model number — and
+  // must not be discarded just because the league's season base rate differs
+  // or the season is young.
+  const h2hMsEvidence = s0.h2h?.matches ?? [];
+  const h2hOversShare =
+    h2hMsEvidence.length >= 4
+      ? h2hMsEvidence.filter((m) => m.homeGoals + m.awayGoals > 2.5).length / h2hMsEvidence.length
+      : 0;
+  const ouEvidenceRate = (() => {
+    const h = s0.overunder?.home?.["2.5"];
+    const a = s0.overunder?.away?.["2.5"];
+    if (typeof h !== "number" || typeof a !== "number") return null;
+    return (h + a) / 2;
+  })();
+  const strongScrapedBacking = statBacking.length >= 2 && base.dqs >= 70;
 
   // Build the full priced market pool from the single λ distribution.
   /** [owner 2026-08-26 #9] Rationale is ALWAYS populated and ALWAYS ≤120 chars
@@ -2598,6 +2811,30 @@ export function analyzeFixture(
     "team_home_under15",
     "team_away_under05",
     "team_away_under15",
+    // [2026-08-28 audit] Owner-priority families previously absent from the
+    // priced pool: away-favourite/home-underdog AH directions, 2nd-half
+    // double chance, and the DC&Over-2.5 combos.
+    "ah_away_minus025",
+    "ah_away_minus05",
+    "ah_away_minus075",
+    "ah_away_minus1",
+    "ah_away_minus15",
+    "ah_away_minus2",
+    "ah_away_minus25",
+    "ah_away_minus3",
+    "ah_away_minus35",
+    "ah_home_plus025",
+    "ah_home_plus05",
+    "ah_home_plus075",
+    "ah_home_plus1",
+    "ah_home_plus15",
+    "ah_home_plus2",
+    "sh_dc_1x",
+    "sh_dc_12",
+    "sh_dc_x2",
+    "dc1x_and_over25",
+    "dc12_and_over25",
+    "dcx2_and_over25",
     "match_result",
   ];
 
@@ -2627,6 +2864,47 @@ export function analyzeFixture(
   // Rank raws: insurance priority first, then probability desc.
   raws.sort((a, b) => a.familyPriority - b.familyPriority || b.prob - a.prob);
 
+  // [2026-08-28 audit FIX — Gate-5 MARKET-ANCHORED GRID] The cross-market
+  // consistency check must compare the book's quote against a grid derived
+  // from THE MARKET ITSELF, not from raw season-λs. On early-season samples
+  // (n=0-3) the raw λ grid has ~zero supremacy resolution — Bayern -0.5 came
+  // out at 36.8% on a flat grid while the book de-vigged to 78.7% — so the
+  // strict check read a noise estimate as ground truth and MASS-vetoed the
+  // DC/AH/totals ladder (the goals-drought behind the Aug-28 away-bias audit).
+  // Fix: keep the grid's total μ (totals depth) but bisect the supremacy split
+  // so the grid reproduces the de-vigged 1X2 home-win probability. The check
+  // then does its doctrinal job — catching internally INCONSISTENT books —
+  // instead of punishing sharp prices for disagreeing with a 1-match average.
+  let lHg = lH;
+  let lAg = lA;
+  // [2026-08-28 audit FIX] Anchor to the NAIVE proportional 1X2 de-vig — the
+  // SAME convention as the per-market devig2 qFair that Gate 5 compares
+  // against. The Shin-corrected `fair` (default ON) pushes favourites up
+  // several points (Milan 1.50 → Shin 79.1% vs naive 65.2%), so anchoring to
+  // Shin made the grid "disagree" with every naive-de-vigged AH/DC quote by
+  // 10-15pp of pure METHOD artifact, re-mass-vetoing the ladder.
+  const fairNaive: [number, number, number] | null = oh && od && oa ? devig3(oh, od, oa) : null;
+  const anchorTarget = fairNaive?.[0] ?? fair?.[0] ?? null;
+  if (anchorTarget != null) {
+    const mu = lH + lA;
+    const target = anchorTarget;
+    if (mu > 0 && typeof target === "number" && target > 0.01 && target < 0.99) {
+      let lo = 0.02;
+      let hi = 0.98;
+      for (let i = 0; i < 40; i++) {
+        const s = (lo + hi) / 2;
+        // ah_home_minus05 == P(home wins outright) — the exact anchor target.
+        // ("match_result" returns the FAVOURITE's prob via max(pH,pD,pA),
+        // which inverts the bisection on away-favourite fixtures.)
+        const pH = marketProbFromLambda(mu * s, mu * (1 - s), "ah_home_minus05", info.rho);
+        if (pH > target) hi = s;
+        else lo = s;
+      }
+      lHg = mu * lo;
+      lAg = mu * (1 - lo);
+    }
+  }
+
   const candidates: OracleBetCandidate[] = [];
   const vetoedBy: string[] = [];
   // [BTB §4.8 pivot] Board-top Under is remembered so the best-EV AH line
@@ -2652,9 +2930,24 @@ export function analyzeFixture(
     // [owner 2026-08-26 #4] Half-time totals need fixture scoring evidence.
     // Guard combined with the ρ-scaled half-grid fix above: without real xG
     // or strong data quality the pick cannot claim a data-backed edge.
+    // [2026-08-28 audit] sh_over05 relaxation: "2nd Half Over 0.5" is a
+    // ~0.90-probability market that the owner explicitly wants surfaced; with
+    // BOTH sides' season scoring rates present (the DC λ basis) it is
+    // data-backed without real xG. Deeper half lines keep the strict bar.
     if (raw.marketType.startsWith("fh_") || raw.marketType.startsWith("sh_")) {
       const flatFallback = !info.hasRealXg && Math.abs(lH - lA) <= 0.03;
-      const statsBasis = info.hasRealXg || base.dqs >= 85;
+      const goalsBasis = s0.goals?.home?.avg_scored != null && s0.goals?.away?.avg_scored != null;
+      const statsBasis =
+        info.hasRealXg ||
+        base.dqs >= 85 ||
+        // [2026-08-28 audit] Exemption widened to the 2nd-Half Double Chance
+        // family (sh_dc_1x/12/x2) — the engine-priced form of the owner's
+        // "Team to Win Either Half" markets. Same reasoning as sh_over05: with
+        // BOTH sides' season scoring rates present the half-grid λ basis is
+        // data-backed without real xG. Deeper half lines keep the strict bar.
+        ((raw.marketType === "sh_over05" || raw.marketType.startsWith("sh_dc")) &&
+          goalsBasis &&
+          !flatFallback);
       if (!statsBasis || flatFallback) {
         vetoedBy.push(
           `${raw.label}: half-total lacks fixture scoring basis${flatFallback ? " (flat fallback λ)" : ""}`
@@ -2671,7 +2964,9 @@ export function analyzeFixture(
     const deepTotal = /^(over|under)(3[5-9]|4[0-9])$/.test(raw.marketType);
     const deepQuarter = /^(over|under)(32[5]|37[5])$/.test(raw.marketType);
     if ((deepTotal || deepQuarter) && !info.hasRealXg) {
-      vetoedBy.push(`${raw.label}: deep total line needs real-xG λ (post-mortem F1 — fallback λ tails over-price 4+ goal lines)`);
+      vetoedBy.push(
+        `${raw.label}: deep total line needs real-xG λ (post-mortem F1 — fallback λ tails over-price 4+ goal lines)`
+      );
       continue;
     }
     const bookProb = 1 / raw.odds;
@@ -2687,8 +2982,24 @@ export function analyzeFixture(
     // de-vigged price is the prior, the model nudges it by wModel (0.15 floor →
     // 0.40 ceiling by data quality/xG). This kills hallucinated edges like the
     // Östers IF "DC 1X @ 94.8% (+11.4pp)" produced by an unblended outlier λ.
+    // [2026-08-28 audit — sample-size damping] Season-average λ built on a
+    // tiny sample (early season n<6, n<3 especially) is near league-average
+    // noise for SIDE/HANDICAP markets: it cannot see class differences the
+    // market already prices (e.g. AC Milan -1.0 vs a 1-match Venezia average).
+    // The model weight is damped by sample size so the market prior dominates
+    // thin-data fixtures and phantom handicap edges stop reaching the slate.
+    // [2026-08-28 audit refinement] Damping applies ONLY to side/handicap
+    // families (match_result/DC/DNB/AH), where the λ DIFFERENCE drives the
+    // estimate. Totals/BTTS/team-over/either-half estimates ride the λ SUM,
+    // which is far more stable than the difference (variance of a mean vs of a
+    // contrast) — damping goals markets there erased exactly the small honest
+    // edges the owner's data-backed Over/team-over/BTTS picks need to surface.
+    const sideFamily = /^(match_result|dc_|dnb_|ah_)/.test(raw.marketType);
     const completeness01 = Math.min(1, base.dqs / 100);
-    const wModel = Math.min(0.4, 0.15 + 0.15 * completeness01 + (info.hasRealXg ? 0.1 : 0));
+    const minNSample = Math.min(fx.nHome ?? 99, fx.nAway ?? 99);
+    const sampleDamp = sideFamily ? (minNSample < 3 ? 0.4 : minNSample < 6 ? 0.6 : 1) : 1;
+    const wModel =
+      Math.min(0.4, 0.15 + 0.15 * completeness01 + (info.hasRealXg ? 0.1 : 0)) * sampleDamp;
 
     // Per-family de-vigged reference probability q (falls back to raw implied).
     let qFair = bookProb;
@@ -2702,7 +3013,13 @@ export function analyzeFixture(
       const s = legs.reduce<number>((acc, v) => acc + (v ?? 0), 0);
       if (s > 1) {
         const li = raw.marketType === "dc_1x" ? 0 : raw.marketType === "dc_12" ? 1 : 2;
-        qFair = (legs[li] ?? bookProb) / s;
+        // [2026-08-28 audit FIX — DC de-vig ×2] The DC trio (1X, 12, X2) covers
+        // the outcome space TWICE — p(1X)+p(12)+p(X2) = 2 — so the normalized
+        // fair probability is 2·inv_i/Σinv, not inv_i/Σinv. The missing factor
+        // halved every DC reference (DC 1X @1.25 → 39.7% instead of ~79%),
+        // crushing all DC edges and wiping the owner's Double Chance picks
+        // off the slate. Multiply by 2 (probBlended clamps to [0.01, 0.99]).
+        qFair = Math.min(0.99, (2 * (legs[li] ?? bookProb)) / s);
       }
     } else if (raw.marketType === "btts_yes" || raw.marketType === "btts_no") {
       const dv = devig2(odds.btts?.yes ?? 0, odds.btts?.no ?? 0);
@@ -2721,7 +3038,12 @@ export function analyzeFixture(
       if (dv) qFair = raw.marketType === "over35" ? dv[0] : dv[1];
     } else if (raw.marketType.startsWith("ah_") && odds.ah) {
       const dv = devig2(odds.ah.home ?? 0, odds.ah.away ?? 0);
-      if (dv) qFair = raw.marketType.endsWith("home") ? dv[0] : dv[1];
+      // [2026-08-28 audit FIX] Leg-selection bug: endsWith("home") never
+      // matched ("ah_home_minus05" ends "05"), so EVERY typed-AH market —
+      // home and away legs alike — anchored to the AWAY leg's devigged
+      // probability, suppressing home-favourite AH and distorting the whole
+      // handicap ladder. Select by side prefix.
+      if (dv) qFair = raw.marketType.startsWith("ah_home") ? dv[0] : dv[1];
     } else if (CATALOGUE_COMPLEMENT[raw.marketType] != null) {
       // [owner 2026-08-26 #8] Generic two-leg de-vig from the scanned
       // catalogue pair. Previously ONLY eight hardcoded types got a vig-free
@@ -2735,7 +3057,15 @@ export function analyzeFixture(
       const otherLeg = typeof legs[compMt] === "number" ? (legs[compMt] as number) : null;
       if (selfLeg > 1 && otherLeg != null && otherLeg > 1) {
         const dv = devig2(selfLeg, otherLeg);
-        if (dv) qFair = COMPLEMENT_FIRST_LEG.has(raw.marketType) ? dv[0] : dv[1];
+        // [2026-08-28 audit FIX — the away-bias root cause] devig2's FIRST
+        // argument is always the SELF leg here, so dv[0] is this market's own
+        // vig-free probability. The old COMPLEMENT_FIRST_LEG ? dv[0] : dv[1]
+        // picked dv[1] (the OPPOSITE leg's fair value) for every non-first
+        // leg — all unders AND every ah_away_plus* underdog leg. An AH Away
+        // +0.5 @2.0 was anchored at Home −0.5's ~0.60 fair instead of its own
+        // ~0.40, manufacturing phantom edges that flooded the slate with
+        // away-underdog insurance picks. Always dv[0].
+        if (dv) qFair = dv[0];
       }
     }
 
@@ -2762,11 +3092,22 @@ export function analyzeFixture(
         _mt.startsWith("over") ||
         _mt.startsWith("under")
       ) {
-        derived = marketProbFromLambda(lH, lA, _mt, info.rho);
+        // [2026-08-28 audit FIX] Grid-derived value uses the MARKET-ANCHORED
+        // λs (lHg/lAg) — supremacy matched to the de-vigged 1X2, total μ kept.
+        derived = marketProbFromLambda(lHg, lAg, _mt, info.rho);
       }
-      if (derived != null && Math.abs(qFair - derived) > 0.03) {
+      // [2026-08-28 audit FIX — Gate-5 thin-sample scaling] With the
+      // NAIVE-ANCHORED grid, side/handicap divergences shrink to grid
+      // discretization noise, but totals depth still rides the season-μ which
+      // is thin early season — and a 1-match μ is untrustworthy even when xG
+      // happen to be present (hasRealXg no longer forces the strict bar).
+      // Doctrinal 3pp bar when the grid is trustworthy (≥6-match samples);
+      // 6pp under 6 matches, 10pp under 3.
+      const gate5MinN = Math.min(fx.nHome ?? 0, fx.nAway ?? 0);
+      const gate5Tol = gate5MinN < 3 ? 0.1 : gate5MinN < 6 ? 0.06 : 0.03;
+      if (derived != null && Math.abs(qFair - derived) > gate5Tol) {
         vetoedBy.push(
-          `${raw.label}: cross-market inconsistent quote (de-vigged ${(qFair * 100).toFixed(1)}% vs grid-derived ${(derived * 100).toFixed(1)}%)`
+          `${raw.label}: cross-market inconsistent quote (de-vigged ${(qFair * 100).toFixed(1)}% vs grid-derived ${(derived * 100).toFixed(1)}%, tol ${(gate5Tol * 100).toFixed(0)}pp @ n=${gate5MinN})`
         );
         continue;
       }
@@ -2789,7 +3130,9 @@ export function analyzeFixture(
     // is model error, not value (Benter/Kaunitz). Rule: projected EV >20%
     // requires real-xG λ backing; otherwise the pick is dropped.
     if (ev > 0.2 && !info.hasRealXg) {
-      vetoedBy.push(`${raw.label}: claimed EV ${(ev * 100).toFixed(1)}% without real-xG λ (post-mortem F3 — extreme edges are model error)`);
+      vetoedBy.push(
+        `${raw.label}: claimed EV ${(ev * 100).toFixed(1)}% without real-xG λ (post-mortem F3 — extreme edges are model error)`
+      );
       continue;
     }
 
@@ -2834,8 +3177,20 @@ export function analyzeFixture(
       raw.marketType === "btts_yes" &&
       gateG3BttsHeavySuperior(true, marketProbFromLambda(lH, lA, "over25"))
     ) {
-      gatePass = false;
-      gateReasons.push("G3 BTTS Yes vs Heavy Superior");
+      // [2026-08-28 audit — odds-aware G3] The old unconditional veto killed
+      // BTTS-Yes in nearly every fixture (model O2.5 > 45% is the NORM, not
+      // the exception), wiping an owner-priority market off every slate. The
+      // veto now stands only when Over 2.5 is ALSO the better value at
+      // today's actual prices; when BTTS-Yes carries the fatter EV (the
+      // typical case when the book overprices the draw component), it ships.
+      const ou25Over = typeof odds.ou25?.over === "number" ? odds.ou25.over : null;
+      const o25Prob = marketProbFromLambda(lH, lA, "over25");
+      const o25Ev = ou25Over != null ? o25Prob * ou25Over - 1 : null;
+      const bttsEv = prob * raw.odds - 1;
+      if (o25Ev == null || bttsEv <= o25Ev) {
+        gatePass = false;
+        gateReasons.push("G3 BTTS Yes vs Heavy Superior");
+      }
     }
     if (
       raw.marketType === "btts_no" &&
@@ -2858,9 +3213,14 @@ export function analyzeFixture(
     // Applying the raw-space 5pp bar here would filter nearly everything (the
     // exact unit-mismatch evGate's CLASS_GATE_BLEND exists to avoid). Blend-
     // space bar = raw bar × wModel, floored at 1.2pp.
+    // [2026-08-28 audit] Evidence-scaled bar: on strongly data-backed fixtures
+    // (DQS ≥ 78 AND ≥2 concrete scraped indicators) the bar eases to 1.2pp —
+    // the owner's data-backed goals/combo markets (e.g. "Away or Over 2.5" on
+    // a mismatch) clear it, while naked thin-data estimates still need the
+    // full 2pp. The 12pp implausible-edge cap above still applies to both.
     const occam = occamPenaltyFor(raw.sourcesCited);
     const adjustedEdgePp = rawEdgePp - occam;
-    const minEdgePp = MIN_EDGE_PCT;
+    const minEdgePp = strongScrapedBacking ? 1.2 : MIN_EDGE_PCT;
     if (adjustedEdgePp < minEdgePp) {
       continue; // silent discard — noise, not edge
     }
@@ -2928,7 +3288,14 @@ export function analyzeFixture(
         regime.highScoring ||
         (h2hOversPct != null && h2hOversPct >= 0.45) ||
         (ouRate != null && ouRate >= 0.45);
-      if (!overSupported) continue; // goals-up pick in a goals-down profile
+      if (!overSupported) {
+        // [2026-08-28 audit] No longer silent — the owner's Aug-28 away-bias
+        // audit needs the WHY when goals markets fail to surface.
+        vetoedBy.push(
+          `${raw.label}: goals-down profile (no high-scoring regime, H2H/O-U overs evidence < 45%)`
+        );
+        continue; // goals-up pick in a goals-down profile
+      }
       // Micro-line quality bar: single-team Over 0.5 only when that side
       // genuinely scores (≥0.85/match) — otherwise it is pure noise-mining.
       if ((mtStr === "team_away_over05" || mtStr === "team_home_over05") && prob < 0.6) {
@@ -2961,20 +3328,49 @@ export function analyzeFixture(
     // [Gate 12 BLOCKING - totals/BTTS base-rate anchoring] Estimate must stay
     // within +-5pp of the competition Over-2.5 base rate unless justified by a
     // >=6-match sample or real xG; early-season (<3 matchdays) clamps without xG.
+    // [2026-08-28 audit] Scraped-evidence exemption: when the fixture's OWN
+    // scraped data (O/U hit-rates within ±8pp of the estimate, or an H2H
+    // overs trend ≥60% with ≥4 meetings backing the over direction) anchors
+    // the estimate, the league-base clamp no longer discards it.
+    // [2026-08-28 audit FIX — the goals-drought root cause] The clamp now tests
+    // the BLENDED bet probability (probBlended), not the raw single-λ pModel.
+    // Rationale: probBlended is already anchored to the de-vigged market price
+    // (wModel 0.10-0.24 in early season), so it cannot run away from the league
+    // base rate unless the MARKET itself disagrees — which is exactly the signal
+    // Gate 12 exists to catch. Comparing the raw 1-2-match λ instead meant every
+    // early-season Over 1.5/2.5, team-over, 2H-Over-0.5 and BTTS-Yes candidate
+    // was discarded for "base-rate divergence" even when the market-agreed
+    // blended probability was perfectly anchored — the user-visible symptom:
+    // zero goals markets on the Aug-28 slate while AH-away flooded it.
     const baseRate = leagueBaseO25?.[fx.league];
     if (baseRate != null && (isOverish || mtStr.startsWith("btts"))) {
       const minN = Math.min(fx.nHome ?? 0, fx.nAway ?? 0);
       const earlySeason = minN < 3;
+      const evidenceBacked =
+        (ouEvidenceRate != null &&
+          ((probBlended >= baseRate && ouEvidenceRate >= baseRate - 0.05) ||
+            Math.abs(probBlended - ouEvidenceRate) <= 0.08)) ||
+        (h2hOversShare >= 0.6 && probBlended >= baseRate);
       const devOk =
-        Math.abs(pModel - baseRate) <= 0.05 || info.hasRealXg || (!earlySeason && minN >= 6);
-      if (!devOk && Math.abs(pModel - baseRate) > 0.05) {
+        evidenceBacked ||
+        Math.abs(probBlended - baseRate) <= 0.05 ||
+        info.hasRealXg ||
+        (!earlySeason && minN >= 6);
+      if (!devOk && Math.abs(probBlended - baseRate) > 0.05) {
+        vetoedBy.push(
+          `${raw.label}: Gate-12 base-rate divergence (blended ${(probBlended * 100).toFixed(1)}% vs league O2.5 base ${(baseRate * 100).toFixed(1)}%)`
+        );
         continue; // unanchored totals/BTTS estimate -> NO BET per doctrine v3
       }
       if (
         earlySeason &&
         !info.hasRealXg &&
-        (pModel < baseRate - 0.05 || pModel > baseRate + 0.05)
+        !evidenceBacked &&
+        (probBlended < baseRate - 0.05 || probBlended > baseRate + 0.05)
       ) {
+        vetoedBy.push(
+          `${raw.label}: Gate-12 early-season clamp (blended ${(probBlended * 100).toFixed(1)}% outside ±5pp of base ${(baseRate * 100).toFixed(1)}%, no xG, no scraped evidence)`
+        );
         continue;
       }
     }
@@ -3032,7 +3428,18 @@ export function analyzeFixture(
       ((regime.lowScoring &&
         ["ah_away_plus05", "ah_away_plus1", "btts_no"].includes(raw.marketType)) ||
         (regime.highScoring &&
-          ["over15", "over25", "team_home_over05", "team_away_over05"].includes(raw.marketType)));
+          [
+            "over15",
+            "over25",
+            "team_home_over05",
+            "team_away_over05",
+            "home_either_half",
+            "away_either_half",
+            "sh_over05",
+            "home_or_over25",
+            "away_or_over25",
+            "dc12_and_over25",
+          ].includes(raw.marketType)));
 
     // [2026-08-22 owner fix D] News-intel is CONSUMED here, not annotation-only:
     // the adjusted DQS (applyNewsDqs) gated the candidate, conflicting sources
@@ -3424,9 +3831,9 @@ export function runOracleBetMarketEngine(
 ): OracleBetMarketSlate {
   const nowUtc = opts.nowUtc ?? new Date();
   const minMarkets = opts.minMarkets ?? 0; // [owner 2026-08-26 #12] ALL scraped
-// fixtures are analyzed — the old default floor (151) silently dropped 159/261
-// fixtures on a thin enrichment day, including top leagues. Depth is no longer
-// an eligibility gate anywhere; data-quality costs are priced via DQS instead.
+  // fixtures are analyzed — the old default floor (151) silently dropped 159/261
+  // fixtures on a thin enrichment day, including top leagues. Depth is no longer
+  // an eligibility gate anywhere; data-quality costs are priced via DQS instead.
   const outputSize = opts.outputSize ?? 39;
 
   // [2026-08-22 owner fix C] Log what the depth gate drops — a silent

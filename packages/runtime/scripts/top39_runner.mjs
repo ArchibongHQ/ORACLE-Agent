@@ -519,6 +519,10 @@ async function main() {
     date: DATE,
     newsByTeam,
     lakeBaselines,
+    // [2026-08-28 owner resend] Allow a deterministic analysis clock — without
+    // this, re-running a past date's card after kickoff filters every fixture
+    // out (the engine drops started/finished matches) and the pool comes back 0.
+    ...(process.env.ORACLE_NOW_UTC ? { nowUtc: new Date(process.env.ORACLE_NOW_UTC) } : {}),
     ...(consensusByEvent.size > 0 ? { consensusByEvent } : {}),
     ...(platformByFixture.size > 0 ? { platformByFixture } : {}),
   });
@@ -625,6 +629,10 @@ async function main() {
     outputSize: 39,
     newsByTeam: newsByTeam2,
     lakeBaselines: lakeBaselines2,
+    // [2026-08-28 owner resend] Same deterministic clock override as above —
+    // re-running a past date's card after kickoff otherwise filters every
+    // fixture out and the merged Top-39 comes back empty.
+    ...(process.env.ORACLE_NOW_UTC ? { nowUtc: new Date(process.env.ORACLE_NOW_UTC) } : {}),
     ...(consensus2.size > 0 ? { consensusByEvent: consensus2 } : {}),
     ...(platformByFixture2.size > 0 ? { platformByFixture: platformByFixture2 } : {}),
   });

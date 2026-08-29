@@ -469,3 +469,19 @@ export {
   RESOLUTION_SCHEMA_VERSION,
   RUN_MANIFEST_SCHEMA_VERSION,
 } from "./types.js";
+
+// [BTB-doctrine trust/calibration/research layer — 2025/2026 architecture §5-§16]
+export {
+  calibrationMetrics,
+  classifyCompetition,
+  type CompetitionClass,
+  type CompetitionType,
+  computeResidual,
+  deVigResearch,
+  forecastabilityScore,
+  leakAdmissible,
+  marketDispersion,
+  modelDisagreement,
+  predictionFreezeDiff,
+  type Reliability,
+} from "./marketsV3/doctrineLayer.js";
