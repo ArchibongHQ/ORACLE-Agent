@@ -1907,6 +1907,68 @@ def _parse_recent_form_goals(
     }
 
 
+def _parse_recent_match_details(lastx_data: dict, n: int = 5) -> Optional[list]:
+    """[2026-08-30 W2] Per-match last-N details from stats_team_lastxextended —
+    the data behind the BTB Loop's doc-exact DRI (clean-sheet rate last-5
+    home/away) and the recency-weighted λ (W = [0.40,0.25,0.15,0.12,0.08]).
+
+    Live shape (probe 2026-08-30, real fixture): each match carries
+      result  = {home, away, winner}   (venue-keyed scoreline)
+      periods = {ft: {home, away}, p1: {home, away}}   (p1 = half-time score)
+      time    = {date: "dd/mm/yy", uts}
+      teams   = {home: {_id}, away: {_id}}
+
+    Returns a list ordered MOST-RECENT-FIRST:
+      [{venue: "home"|"away", gf, ga, htGf, htGa, date}]
+    htGf/htGa are None when the match's periods doc lacks p1 (older matches).
+    Empty/None when no countable matches — callers degrade gracefully.
+    """
+    if not lastx_data:
+        return None
+    team_id = (lastx_data.get("team") or {}).get("_id")
+    matches = lastx_data.get("matches")
+    if not isinstance(matches, list) or team_id is None:
+        return None
+    out: list = []
+    for m in matches[:n]:
+        if not isinstance(m, dict) or m.get("postponed") or m.get("canceled"):
+            continue
+        res = m.get("result")
+        teams = m.get("teams") or {}
+        if not isinstance(res, dict):
+            continue
+        h, a = res.get("home"), res.get("away")
+        if not (isinstance(h, (int, float)) and isinstance(a, (int, float))):
+            continue
+        if (teams.get("home") or {}).get("_id") == team_id:
+            venue, gf, ga = "home", float(h), float(a)
+        elif (teams.get("away") or {}).get("_id") == team_id:
+            venue, gf, ga = "away", float(a), float(h)
+        else:
+            continue
+        periods = m.get("periods") or {}
+        p1 = periods.get("p1") or {}
+        ht_gf = ht_ga = None
+        if (teams.get("home") or {}).get("_id") == team_id:
+            ht_gf, ht_ga = p1.get("home"), p1.get("away")
+        else:
+            ht_gf, ht_ga = p1.get("away"), p1.get("home")
+        entry: dict = {
+            "venue": venue,
+            "gf": gf,
+            "ga": ga,
+            "htGf": ht_gf if isinstance(ht_gf, (int, float)) else None,
+            "htGa": ht_ga if isinstance(ht_ga, (int, float)) else None,
+        }
+        tdate = ((m.get("time") or {}).get("date")) or ""
+        if tdate:
+            entry["date"] = tdate
+        out.append(entry)
+        if len(out) >= n:
+            break
+    return out or None
+
+
 def _parse_scoring_conceding(scyc_data: dict, venue: str) -> Optional[dict]:
     """Extract season scoring/conceding profile from stats_season_teamscoringconceding.
 
@@ -2342,6 +2404,18 @@ def _fetch_fixture_detail(
     if a_rg is not None:
         recent_goals["away"] = a_rg
 
+    # 11b2. [2026-08-30 W2] Per-match last-5 details (venue, gf, ga, HT scores,
+    # date) — reuses the SAME lastxextended docs (no extra fetch). Feeds the
+    # doc-exact DRI (clean-sheet rate last-5 home/away) and the recency-weighted
+    # λ W=[0.40,0.25,0.15,0.12,0.08] in the engine.
+    recent_matches: dict[str, list] = {}
+    h_rm = _parse_recent_match_details(home_lastx)
+    a_rm = _parse_recent_match_details(away_lastx)
+    if h_rm:
+        recent_matches["home"] = h_rm
+    if a_rm:
+        recent_matches["away"] = a_rm
+
     # 11c. Scoring & Conceding profile (stats_season_teamscoringconceding) — the
     # richest pre-match goals subtab: BTTS rate, failed-to-score rate, half-time
     # scoring, venue-split goal averages. Keyed by uid + seasonid + limit (verified
@@ -2450,6 +2524,8 @@ def _fetch_fixture_detail(
         stats["recentCornersAgainst"] = recent_corners_against
     if recent_goals:
         stats["recentGoals"] = recent_goals
+    if recent_matches:
+        stats["recentMatchDetails"] = recent_matches
     if scoring_conceding:
         stats["scoringConceding"] = scoring_conceding
     if disciplinary:

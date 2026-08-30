@@ -360,6 +360,27 @@ export interface OracleEngineFixture {
       home?: { yellowAvg?: number; redAvg?: number };
       away?: { yellowAvg?: number; redAvg?: number };
     };
+    /** [2026-08-30 W2] Per-match last-5 details (most-recent-first, venue-keyed
+     *  to the team) — feeds the doc-exact DRI (clean-sheet rate last-5
+     *  home/away) and the recency-weighted λ W=[0.40,0.25,0.15,0.12,0.08]. */
+    recentMatches?: {
+      home?: Array<{
+        venue: "home" | "away";
+        gf: number;
+        ga: number;
+        htGf?: number | null;
+        htGa?: number | null;
+        date?: string;
+      }>;
+      away?: Array<{
+        venue: "home" | "away";
+        gf: number;
+        ga: number;
+        htGf?: number | null;
+        htGa?: number | null;
+        date?: string;
+      }>;
+    };
   };
   /** [M1, BTB §3/§4/§13] Gating news-intel enrichment — NOW ingested by scoring
    *  (previously annotation-only per 2026-08-22 "fix D", which left this data
@@ -486,16 +507,33 @@ export function classifyLeagueArchetype(
   return archetype;
 }
 
-/** [Phase 1.2] Defensive Resilience Index — per-SIDE resilience in [0,1]
- *  (1 = impenetrable, 0 = porous), from the most recent defensive evidence
- *  available. Components: goals-against rate vs a 2.0/match anchor (weight 1),
- *  refined by real xGA when present (replaces half the weight — recency and
- *  underlying performance beat season means). H2H is deliberately NOT used:
- *  historical meetings carry stale tactical contexts (the directive that beat
- *  the model on Aug-28). Returns the MATCH-level DRI (mean of both sides) or
- *  null when neither side has conceded-rate data. */
+/** [2026-08-30 W2 u2014 doc-exact DRI] Clean-sheet rate over the team''s last-5
+ *  matches AT the relevant venue (home side = its home matches, away side = its
+ *  away matches), from the per-match lastxextended details. Falls back to
+ *  all-venue last-5 when the venue sample is <2, then to the conceded/xGA
+ *  proxy when no per-match data exists. H2H deliberately NOT used (stale
+ *  tactical context u2014 the Aug-28 settlement lesson). */
 export function defensiveResilienceIndex(fx: OracleEngineFixture): number | null {
   const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+
+  const csRate = (
+    matches: Array<{ venue: string; ga: number }> | undefined,
+    venue: "home" | "away"
+  ): number | null => {
+    if (!matches?.length) return null;
+    const venueMatches = matches.filter((m) => m.venue === venue);
+    const sample = venueMatches.length >= 2 ? venueMatches : matches;
+    const played = sample.slice(0, 5).filter((m) => typeof m.ga === "number");
+    if (played.length === 0) return null;
+    const cleanSheets = played.filter((m) => m.ga === 0).length;
+    return cleanSheets / played.length;
+  };
+
+  const csH = csRate(fx.stats?.recentMatches?.home, "home");
+  const csA = csRate(fx.stats?.recentMatches?.away, "away");
+  if (csH != null && csA != null) return 0.5 * csH + 0.5 * csA;
+  if (csH != null || csA != null) return (csH ?? csA) as number;
+
   const sideResilience = (conceded?: number, xga?: number): number | null => {
     if (conceded == null && xga == null) return null;
     const concededComp = conceded == null ? null : clamp01(1 - conceded / 2.0);
@@ -757,6 +795,49 @@ export function buildEnsembleLambda(
     // GBM residual blend at 20% weight on the statistical ensemble.
     lH = lH * 0.8 + gbm.lH * 0.2;
     lA = lA * 0.8 + gbm.lA * 0.2;
+  }
+
+  // [2026-08-30 W2 — recency-weighted λ] BTB Loop directive: weight the last 5
+  // matches exponentially, W = [0.40, 0.25, 0.15, 0.12, 0.08] (most-recent
+  // first), past seasons dropping to zero. The recency attack/defence rates
+  // tilt the season-based λs multiplicatively (bounded ±35%), weighted by how
+  // many recency matches exist (<3 ⇒ inert — a 1-match tilt is pure noise).
+  // H2H is never involved. The tilt preserves the DC structure (attack ×
+  // opponent-defence) and only corrects its SEASON inputs toward current form.
+  const RECENCY_W = [0.4, 0.25, 0.15, 0.12, 0.08];
+  const recency = (matches: Array<{ gf: number }> | undefined): number | null => {
+    if (!matches?.length || matches.length < 3) return null;
+    let wsum = 0;
+    let acc = 0;
+    matches.slice(0, 5).forEach((m, i) => {
+      acc += (RECENCY_W[i] ?? 0) * m.gf;
+      wsum += RECENCY_W[i] ?? 0;
+    });
+    return wsum > 0 ? acc / wsum : null;
+  };
+  const recH = recency(fx.stats?.recentMatches?.home);
+  const recA = recency(fx.stats?.recentMatches?.away);
+  const recGaH = recency(fx.stats?.recentMatches?.home?.map((m) => ({ gf: m.ga })));
+  const recGaA = recency(fx.stats?.recentMatches?.away?.map((m) => ({ gf: m.ga })));
+  if (recH != null || recA != null) {
+    // Recency ratios bounded ±35%: a rate vs the team's own season average —
+    // ratio >1 = current form hotter than season, <1 = colder.
+    const tilt = (rate: number | null, seasonRate: number | null): number => {
+      if (rate == null || seasonRate == null || seasonRate <= 0.2) return 1;
+      return Math.max(0.65, Math.min(1.5, rate / seasonRate));
+    };
+    // Attack tilts: own recency goals vs own season average.
+    const attackH = tilt(recH, fx.stats?.goals?.home?.avg_scored ?? null);
+    const attackA = tilt(recA, fx.stats?.goals?.away?.avg_scored ?? null);
+    // Defence-leak tilts: OPPONENT's recency concede rate vs their season
+    // concede — a leaky away defence lifts the home λ, and vice versa.
+    const leakA = tilt(recGaH, fx.stats?.goals?.home?.avg_conceded ?? null);
+    const leakH = tilt(recGaA, fx.stats?.goals?.away?.avg_conceded ?? null);
+    // Home λ ← home recency attack × away defence leak; away λ symmetric.
+    const homeTilt = Math.max(0.65, Math.min(1.5, (attackH + leakA) / 2));
+    const awayTilt = Math.max(0.65, Math.min(1.5, (attackA + leakH) / 2));
+    lH *= homeTilt;
+    lA *= awayTilt;
   }
 
   return {

@@ -339,6 +339,29 @@ export function toOracleEngineFixture(
                   : undefined,
               }
             : undefined,
+          // [2026-08-30 W2] Per-match last-5 details (scraper's
+          // recentMatchDetails) — feeds the doc-exact DRI (clean-sheet rate
+          // last-5 home/away) + the recency-weighted λ W=[0.40,0.25,0.15,0.12,0.08].
+          recentMatches: s.recentMatchDetails
+            ? {
+                home: (s.recentMatchDetails.home ?? []).map((m) => ({
+                  venue: m.venue === "away" ? "away" : "home",
+                  gf: num(m.gf) ?? 0,
+                  ga: num(m.ga) ?? 0,
+                  htGf: m.htGf != null ? num(m.htGf) : null,
+                  htGa: m.htGa != null ? num(m.htGa) : null,
+                  ...(m.date ? { date: String(m.date) } : {}),
+                })),
+                away: (s.recentMatchDetails.away ?? []).map((m) => ({
+                  venue: m.venue === "away" ? "away" : "home",
+                  gf: num(m.gf) ?? 0,
+                  ga: num(m.ga) ?? 0,
+                  htGf: m.htGf != null ? num(m.htGf) : null,
+                  htGa: m.htGa != null ? num(m.htGa) : null,
+                  ...(m.date ? { date: String(m.date) } : {}),
+                })),
+              }
+            : undefined,
         }
       : undefined,
   };

@@ -341,6 +341,28 @@ export interface SportyBetStats {
     home?: { scored_avg?: number; conceded_avg?: number; n?: number } | null;
     away?: { scored_avg?: number; conceded_avg?: number; n?: number } | null;
   } | null;
+  /** [2026-08-30 W2] Per-match last-5 details (most-recent-first, venue-keyed
+   *  to the team) from stats_team_lastxextended — the same docs as recentGoals.
+   *  Feeds the doc-exact DRI (clean-sheet rate last-5 home/away) and the
+   *  recency-weighted λ W=[0.40,0.25,0.15,0.12,0.08]. */
+  recentMatchDetails?: {
+    home?: Array<{
+      venue: "home" | "away";
+      gf: number;
+      ga: number;
+      htGf?: number | null;
+      htGa?: number | null;
+      date?: string;
+    }> | null;
+    away?: Array<{
+      venue: "home" | "away";
+      gf: number;
+      ga: number;
+      htGf?: number | null;
+      htGa?: number | null;
+      date?: string;
+    }> | null;
+  } | null;
   /** Season "Scoring & Conceding" profile (stats_season_teamscoringconceding) —
    *  venue-split goal rates, BTTS/failed-to-score rates, half-time scoring. The
    *  richest pre-match goals subtab SportyBet exposes; home team carries its home

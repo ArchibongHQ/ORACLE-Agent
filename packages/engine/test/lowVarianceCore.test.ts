@@ -39,6 +39,42 @@ describe("Phase 1.1 — league archetype classification", () => {
 });
 
 describe("Phase 1.2 — Defensive Resilience Index", () => {
+  it("uses the DOC-EXACT clean-sheet rate from per-match details (venue-filtered)", () => {
+    // Home team: 2 home clean sheets in 3 home matches → CS rate 0.67.
+    // Away team: 1 away clean sheet in 2 away matches → 0.5.
+    const fxCS = fx({
+      recentMatches: {
+        home: [
+          { venue: "home", gf: 2, ga: 0 },
+          { venue: "home", gf: 1, ga: 0 },
+          { venue: "away", gf: 0, ga: 2 },
+          { venue: "home", gf: 1, ga: 1 },
+        ],
+        away: [
+          { venue: "away", gf: 1, ga: 0 },
+          { venue: "away", gf: 2, ga: 1 },
+          { venue: "home", gf: 0, ga: 0 },
+        ],
+      },
+    });
+    const dri = defensiveResilienceIndex(fxCS);
+    expect(dri).toBeCloseTo((2 / 3 + 1 / 2) / 2, 2); // 0.583
+  });
+
+  it("accepts a single CS sample on one side without fabricating the other", () => {
+    const fxOne = fx({
+      recentMatches: { home: [{ venue: "home", gf: 1, ga: 0 }] },
+    });
+    const dri = defensiveResilienceIndex(fxOne);
+    expect(dri).toBe(1); // 1/1 clean sheets, no away data → single-sided fallback
+  });
+
+  it("falls back to the conceded-rate proxy when no per-match details exist", () => {
+    const porous = defensiveResilienceIndex(
+      fx({ goals: { home: { avg_conceded: 1.9 }, away: { avg_conceded: 2.0 } } })
+    );
+    expect(porous).toBeLessThan(0.2);
+  });
   it("returns high DRI for two solid defences and low for porous ones", () => {
     const solid = defensiveResilienceIndex(
       fx({ goals: { home: { avg_conceded: 0.6 }, away: { avg_conceded: 0.7 } } })
