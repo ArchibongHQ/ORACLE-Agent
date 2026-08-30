@@ -453,6 +453,211 @@ function resolveRhoForLeague(league: string): number {
   return -0.13;
 }
 
+// ── [2026-08-29 Phase 1 — Low-Variance Core] Post-mortem 2026-08-28 (13/31
+// settled picks) exposed three structural biases: away-support over-reliance,
+// Over-2.5 combo inflation, and EV-vs-probability confusion. The Low-Variance
+// framework answers all three: classify the league's goal/card environment,
+// measure each side's defensive resilience, volatility-adjust the bet
+// probability, and systematically evaluate the high-probability structural
+// markets African bookmaking actually prices (O1.5, DC 12, DNB, win-either-
+// half, No-BTTS, team O0.5). Every function here is honest — null/undefined
+// when the underlying data is absent, never fabricated.
+
+export type LeagueArchetype = "defensive" | "balanced" | "chaotic";
+
+/** [Phase 1.1] League archetype from the goal environment (league O2.5 base
+ *  rate — the lake baselines' byName map) and the fixture's card-rate proxy
+ *  (mean of both sides' yellow averages + 2× red, when scraped). Bands:
+ *  O2.5 base < 0.47 → defensive; > 0.56 → chaotic; else balanced. A card-heavy
+ *  fixture environment (≥ 4.5 cards/match) escalates balanced → chaotic
+ *  (game-state volatility: red cards collapse defensive blocks — the Stade
+ *  Nyonnais lesson). Unknown league + no cards ⇒ balanced (inert default). */
+export function classifyLeagueArchetype(
+  league: string,
+  lakeBaselines?: Record<string, number>,
+  fixtureCardsAvg?: number | null
+): LeagueArchetype {
+  const o25 = lakeBaselines?.[league] ?? V3_LEAGUE_BASELINES[league];
+  let archetype: LeagueArchetype =
+    o25 == null ? "balanced" : o25 < 0.47 ? "defensive" : o25 > 0.56 ? "chaotic" : "balanced";
+  const cards = fixtureCardsAvg ?? null;
+  if (cards != null && cards >= 4.5 && archetype === "balanced") archetype = "chaotic";
+  if (cards != null && cards >= 5.0) archetype = "chaotic";
+  return archetype;
+}
+
+/** [Phase 1.2] Defensive Resilience Index — per-SIDE resilience in [0,1]
+ *  (1 = impenetrable, 0 = porous), from the most recent defensive evidence
+ *  available. Components: goals-against rate vs a 2.0/match anchor (weight 1),
+ *  refined by real xGA when present (replaces half the weight — recency and
+ *  underlying performance beat season means). H2H is deliberately NOT used:
+ *  historical meetings carry stale tactical contexts (the directive that beat
+ *  the model on Aug-28). Returns the MATCH-level DRI (mean of both sides) or
+ *  null when neither side has conceded-rate data. */
+export function defensiveResilienceIndex(fx: OracleEngineFixture): number | null {
+  const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+  const sideResilience = (conceded?: number, xga?: number): number | null => {
+    if (conceded == null && xga == null) return null;
+    const concededComp = conceded == null ? null : clamp01(1 - conceded / 2.0);
+    const xgaComp = xga == null ? null : clamp01(1 - xga / 2.0);
+    if (concededComp != null && xgaComp != null) return 0.5 * concededComp + 0.5 * xgaComp;
+    return concededComp ?? xgaComp ?? null;
+  };
+  const home = sideResilience(fx.stats?.goals?.home?.avg_conceded, fx.stats?.xg?.home?.xga);
+  const away = sideResilience(fx.stats?.goals?.away?.avg_conceded, fx.stats?.xg?.away?.xga);
+  if (home == null && away == null) return null;
+  if (home == null) return away;
+  if (away == null) return home;
+  return 0.5 * home + 0.5 * away;
+}
+
+/** [Phase 1.2] Blocking gate: DRI > 0.40 vetoes Over 2.5 / BTTS-Yes picks —
+ *  BUT only when the model's own total μ agrees the match is low-scoring
+ *  (μ < 2.6). A high-λ fixture with solid defences that cancel out still
+ *  prices Over honestly; the veto exists to catch the "clean-sheet home win"
+ *  pattern the Aug-28 settlement exposed (Cobresal 2-0, Alavés 1-0, CSKA 2-0). */
+export function gateDriOverBtts(
+  dri: number | null,
+  lH: number,
+  lA: number,
+  marketType: string
+): boolean {
+  if (dri == null || dri <= 0.4) return false;
+  if (lH + lA >= 2.6) return false; // model total disagrees — not a low-scoring spot
+  return marketType === "over25" || marketType === "btts_yes";
+}
+
+/** [Phase 1.3] Volatility-adjusted probability. P_adj = P_blend × (1 − σ_model)
+ *  × cardFactor, where σ_model = ½|pModel − qFair| capped at 0.2 (model-vs-
+ *  prior disagreement — the honest uncertainty proxy this single-λ engine
+ *  exposes) and cardFactor = clamp(1 − (C − 4.0)/10, 0.85, 1.10) from the
+ *  fixture's card-rate proxy (absent cards ⇒ 1, inert). Returns the P_adj the
+ *  candidate loop bets on. */
+export function volatilityAdjustedProb(
+  probBlended: number,
+  pModel: number,
+  qFair: number,
+  fixtureCardsAvg?: number | null
+): { pAdj: number; sigmaModel: number; cardFactor: number } {
+  const sigmaModel = Math.min(0.2, 0.5 * Math.abs(pModel - qFair));
+  let cardFactor = 1;
+  if (fixtureCardsAvg != null && fixtureCardsAvg > 0) {
+    cardFactor = Math.min(1.1, Math.max(0.85, 1 - (fixtureCardsAvg - 4.0) / 10));
+  }
+  const pAdj = Math.min(0.99, Math.max(0.01, probBlended * (1 - sigmaModel) * cardFactor));
+  return { pAdj, sigmaModel, cardFactor };
+}
+
+/** [Phase 1.4] The Low-Variance Market Matrix — the high-probability
+ *  structural family African bookmaking prices and the Aug-28 settlement
+ *  proved decisive (DC 12 hit 83.3% across the settled fixtures; O1.5 77.8%). */
+export const LOW_VARIANCE_TYPES: ReadonlySet<string> = new Set([
+  "over15",
+  "dc_1x",
+  "dc_12",
+  "dc_x2",
+  "dnb_home",
+  "dnb_away",
+  "home_either_half",
+  "away_either_half",
+  "sh_dc_1x",
+  "sh_dc_12",
+  "sh_dc_x2",
+  "team_home_over05",
+  "team_away_over05",
+  "btts_no",
+]);
+
+/** [Phase 1.4] Tier boost for qualifying low-variance picks: probability
+ *  ≥ 0.75, positive EV, non-chaotic archetype, and real data quality (DQS ≥ 65)
+ *  move the tier up one step (never above A). Chaotic leagues never boost —
+ *  that is exactly the high-variance trap the post-mortem flagged. */
+export function lowVarianceTierBoost(
+  currentTier: "A" | "B" | "C" | "D" | "E",
+  opts: { prob: number; ev: number; archetype: LeagueArchetype; dqs: number }
+): "A" | "B" | "C" | "D" | "E" {
+  if (opts.prob < 0.75 || opts.ev <= 0) return currentTier;
+  if (opts.archetype === "chaotic" || opts.dqs < 65) return currentTier;
+  const order = ["E", "D", "C", "B", "A"] as const;
+  const idx = order.indexOf(currentTier);
+  return order[Math.min(order.length - 1, idx + 1)];
+}
+
+/** [Phase 1.5] Combo-decoupling gate. The Aug-28 settlement's recurring loss:
+ *  "Home/Draw & Over 2.5" where the safe side landed but the goal leg died
+ *  (Cobresal 2-0, Alavés 1-0, Shenzhen 0-1). A DC/or-side + goals combo ships
+ *  ONLY when BOTH legs independently carry non-negative model edge vs their
+ *  own de-vigged references (2pp tolerance); otherwise the combo is vetoed and
+ *  the surviving single leg (priced separately in the same raws pool) competes
+ *  on its own merit. Fail-closed: an unverifiable leg (no de-vig reference)
+ *  vetoes the combo — never ship a blind parlay. */
+export function comboLegsQualify(
+  marketType: string,
+  lHg: number,
+  lAg: number,
+  rho: number,
+  fairNaive: [number, number, number] | null,
+  catalogue: Record<string, number | undefined>
+): { ok: boolean; leg: string | null } {
+  const legPairs: Record<string, Array<[string, string]>> = {
+    dc1x_and_over25: [
+      ["dc_1x", "side"],
+      ["over25", "over"],
+    ],
+    dc12_and_over25: [
+      ["dc_12", "side"],
+      ["over25", "over"],
+    ],
+    dcx2_and_over25: [
+      ["dc_x2", "side"],
+      ["over25", "over"],
+    ],
+    home_or_over25: [
+      ["home", "side"],
+      ["over25", "over"],
+    ],
+    away_or_over25: [
+      ["away", "side"],
+      ["over25", "over"],
+    ],
+  };
+  const legs = legPairs[marketType];
+  if (!legs) return { ok: true, leg: null }; // not a gated combo — pass through
+
+  for (const [legType] of legs) {
+    let legProb: number;
+    let legFair: number | null = null;
+    if (legType === "over25") {
+      legProb = marketProbFromLambda(lHg, lAg, "over25", rho);
+      const over = catalogue["over25"];
+      const under = catalogue["under25"];
+      if (typeof over === "number" && over > 1 && typeof under === "number" && under > 1) {
+        const dv = devig2(over, under);
+        if (dv) legFair = dv[0];
+      }
+    } else if (legType === "dc_1x" || legType === "dc_12" || legType === "dc_x2") {
+      legProb = marketProbFromLambda(lHg, lAg, legType, rho);
+      // DC trio covers the space twice — ×2 normalisation (audit FIX).
+      const dcLegs = [catalogue["dc_1x"], catalogue["dc_12"], catalogue["dc_x2"]].map((v) =>
+        typeof v === "number" && v > 1 ? 1 / v : null
+      );
+      const s = dcLegs.reduce<number>((acc, v) => acc + (v ?? 0), 0);
+      const li = legType === "dc_1x" ? 0 : legType === "dc_12" ? 1 : 2;
+      if (s > 0 && dcLegs[li] != null) legFair = Math.min(0.99, (2 * (dcLegs[li] as number)) / s);
+    } else if (legType === "home") {
+      legProb = marketProbFromLambda(lHg, lAg, "ah_home_minus05", rho);
+      legFair = fairNaive ? fairNaive[0] : null;
+    } else {
+      legProb = marketProbFromLambda(lHg, lAg, "ah_away_minus05", rho);
+      legFair = fairNaive ? fairNaive[2] : null;
+    }
+    // Fair unavailable ⇒ leg unverifiable ⇒ fail closed (never ship blind).
+    if (legFair == null) return { ok: false, leg: legType };
+    if (legProb < legFair - 0.02) return { ok: false, leg: legType };
+  }
+  return { ok: true, leg: null };
+}
+
 export function buildEnsembleLambda(
   fx: OracleEngineFixture,
   lakeBaselines?: Record<string, number>
@@ -1386,6 +1591,24 @@ export interface OracleBetCandidate {
    *  "League O2.5 base X% → model Y% (Δ…) — anchored by real xG / ≥6-match
    *  sample / ±5pp doctrine band". Rendered verbatim in the report. */
   baseRateChain?: string;
+  /** [2026-08-29 Phase 1 — Low-Variance Core] League archetype classification
+   *  ("defensive" | "balanced" | "chaotic") from the league goal environment +
+   *  card rates. Drives archetype-specific market restrictions. */
+  leagueArchetype?: LeagueArchetype;
+  /** [Phase 1] Match-level Defensive Resilience Index in [0,1] (1 = both sides
+   *  defensively solid on recency evidence). Blocking gate: DRI > 0.40 with
+   *  model total μ < 2.6 vetoes Over 2.5 / BTTS-Yes. Null when no conceded-rate
+   *  data exists (never fabricated). */
+  dri?: number | null;
+  /** [Phase 1] True when this market belongs to the Low-Variance Market Matrix
+   *  (O1.5, DC, DNB, win-either-half, No-BTTS, team O0.5) — high-probability,
+   *  low-risk structural picks. Qualifying candidates (p ≥ 0.75, +EV, non-chaotic
+   *  archetype) receive a one-step tier boost. */
+  lowVariance?: boolean;
+  /** [Phase 1] Volatility-adjusted probability actually used for EV/staking:
+   *  P_adj = P_blend × (1 − σ_model) × cardFactor. Damped from probBlended when
+   *  model-market disagreement (σ) or card-heavy volatility applies. */
+  pAdj?: number;
 }
 
 export interface FixtureAnalysis {
@@ -2905,6 +3128,19 @@ export function analyzeFixture(
     }
   }
 
+  // [2026-08-29 Phase 1 — Low-Variance Core] Per-fixture context: league
+  // archetype, Defensive Resilience Index, and the card-rate proxy. All
+  // honest-null when the underlying data is absent; each feeds the gates and
+  // annotations downstream (DRI veto, P_adj damping, tier boost, combo gate).
+  const cardsProxy =
+    fx.stats?.cards?.home?.yellowAvg != null || fx.stats?.cards?.away?.yellowAvg != null
+      ? ((fx.stats?.cards?.home?.yellowAvg ?? 2.0) + (fx.stats?.cards?.away?.yellowAvg ?? 2.0)) /
+          2 +
+        (((fx.stats?.cards?.home?.redAvg ?? 0) + (fx.stats?.cards?.away?.redAvg ?? 0)) as number)
+      : null;
+  const leagueArchetype = classifyLeagueArchetype(fx.league, lakeBaselines, cardsProxy);
+  const dri = defensiveResilienceIndex(fx);
+
   const candidates: OracleBetCandidate[] = [];
   const vetoedBy: string[] = [];
   // [BTB §4.8 pivot] Board-top Under is remembered so the best-EV AH line
@@ -3112,7 +3348,71 @@ export function analyzeFixture(
         continue;
       }
     }
-    const prob = probBlended;
+    // [2026-08-29 Phase 1.2 — DRI blocking gate] Defensive Resilience Index
+    // > 0.40 with a low-scoring model total vetoes Over 2.5 / BTTS-Yes: the
+    // "clean-sheet home win" trap from the Aug-28 settlement (Cobresal 2-0,
+    // Alavés 1-0, CSKA 2-0 — outcome on track, goal leg killed the ticket).
+    const mtStr = raw.marketType as string;
+    if (gateDriOverBtts(dri, lH, lA, raw.marketType)) {
+      vetoedBy.push(
+        `${raw.label}: DRI veto (defensive resilience ${(dri! * 100).toFixed(0)}, model μ ${(lH + lA).toFixed(2)} < 2.6 — low-scoring spot)`
+      );
+      continue;
+    }
+
+    // [2026-08-29 Phase 1.1 — archetype market restrictions] League profiling:
+    // defensive archetypes (Colombia B, Ligue 2, Parva Liga — 87.5% Under/clean
+    // sheet in the settled set) block goals-up markets unless real evidence
+    // backs them; chaotic archetypes (Eerste Divisie, Swiss Challenge — card-
+    // heavy, game-state volatile) block deep handicap nets where a single red
+    // card collapses the defensive block (Stade Nyonnais 0-3 lesson).
+    if (
+      leagueArchetype === "defensive" &&
+      /^(over25|over275|over3|over325|over35|over4|btts_yes)$/.test(mtStr) &&
+      !info.hasRealXg &&
+      !strongScrapedBacking
+    ) {
+      vetoedBy.push(
+        `${raw.label}: archetype filter — defensive league blocks goals-up markets without xG or strong scraped evidence`
+      );
+      continue;
+    }
+    if (
+      leagueArchetype === "chaotic" &&
+      /^ah_(home_minus|away_plus)(15|2|25|3|35)$/.test(mtStr) &&
+      !info.hasRealXg
+    ) {
+      vetoedBy.push(
+        `${raw.label}: archetype filter — chaotic league blocks deep handicap nets (red-card collapse risk)`
+      );
+      continue;
+    }
+
+    // [2026-08-29 Phase 1.5 — combo-decoupling gate] DC/or-side + goals combos
+    // ship ONLY when BOTH legs independently carry non-negative model edge.
+    // The settlement's recurring loss: safe side landed, goal leg died.
+    const _mtCombo = raw.marketType as string;
+    if (
+      /^(dc1x_and_over25|dc12_and_over25|dcx2_and_over25|home_or_over25|away_or_over25)$/.test(
+        _mtCombo
+      )
+    ) {
+      const catalogue = scanCataloguePrices(fx);
+      const legCheck = comboLegsQualify(_mtCombo, lHg, lAg, info.rho, fairNaive, catalogue);
+      if (!legCheck.ok) {
+        vetoedBy.push(
+          `${raw.label}: combo decoupled — "${legCheck.leg}" leg fails its own edge test (ship the single leg instead)`
+        );
+        continue;
+      }
+    }
+
+    // [2026-08-29 Phase 1.3 — volatility-adjusted probability] P_adj is the
+    // number actually bet: the market-anchored blend damped by model-market
+    // disagreement (σ) and card-environment volatility. Without cards data the
+    // card factor is inert; σ is bounded at 0.2 so damping is never destructive.
+    const vol = volatilityAdjustedProb(probBlended, pModel, qFair, cardsProxy);
+    const prob = vol.pAdj;
 
     const ev = prob * raw.odds - 1;
     const edge = prob - bookProb;
@@ -3263,7 +3563,7 @@ export function analyzeFixture(
     // [Owner fix] DIRECTION-AWARE SUPPORT — the cited stats must actually
     // point the same way as the pick. An "Away Over 0.5" backed by an H2H
     // UNDERS trend is a contradiction, not corroboration.
-    const mtStr = raw.marketType as string;
+    // (mtStr hoisted above — Phase 1 gates use it before this point.)
     const isOverish =
       mtStr.startsWith("over") ||
       (mtStr.startsWith("team_") && mtStr.includes("over")) ||
@@ -3373,6 +3673,36 @@ export function analyzeFixture(
         );
         continue;
       }
+    }
+
+    // [2026-08-29 Phase 2 — Devil's Advocate QUANTITATIVE veto] The Aug-28
+    // settlement showed the DA text accurately naming failure modes yet the
+    // pick shipping anyway (Ind. Valle, CSKA 1948, Rio Ave). The counter-case
+    // is now scored: ≥3 risk flags on a totals/BTTS candidate → VETO when the
+    // adjusted edge is < 5pp, otherwise the stake is halved (REDUCE_STAKE).
+    // Flags are data-computed, never narrative: thin sample, no xG backing,
+    // league-base divergence, flat fallback λ.
+    let daStakeFactor = 1;
+    let daVetoReason: string | null = null;
+    if (isOverish || mtStr.startsWith("btts")) {
+      const daFlags: string[] = [];
+      const daMinN = Math.min(fx.nHome ?? 0, fx.nAway ?? 0);
+      if (daMinN < 6) daFlags.push("small sample");
+      if (!info.hasRealXg) daFlags.push("no real-xG backing");
+      if (baseRate != null && Math.abs(prob - baseRate) > 0.03)
+        daFlags.push("league-base divergence");
+      if (!info.hasRealXg && Math.abs(lH - lA) <= 0.03) daFlags.push("flat fallback λ");
+      if (daFlags.length >= 3) {
+        if (edge < 0.05) {
+          daVetoReason = `${raw.label}: DA quantitative veto — ${daFlags.length} risk flags (${daFlags.join(", ")}) with edge ${(edge * 100).toFixed(1)}pp < 5pp`;
+        } else {
+          daStakeFactor = 0.5;
+        }
+      }
+    }
+    if (daVetoReason) {
+      vetoedBy.push(daVetoReason);
+      continue;
     }
 
     const stabilityPp = lineSensitivity(lH, lA, raw.marketType);
@@ -3486,18 +3816,28 @@ export function analyzeFixture(
       consensus,
       overallScore,
       classification: cls,
-      tier: newsTierShift(
-        fx,
-        cls === "STRONGLY Recommended"
-          ? "A"
-          : cls === "Recommended"
-            ? "B"
-            : cls === "Viable / Conservative"
-              ? "C"
-              : cls === "Consider"
-                ? "D"
-                : "E"
+      // [2026-08-29 Phase 1.4] Low-variance tier boost: qualifying structural
+      // picks (p ≥ 0.75, +EV, non-chaotic, DQS ≥ 65) move up one tier step.
+      tier: lowVarianceTierBoost(
+        newsTierShift(
+          fx,
+          cls === "STRONGLY Recommended"
+            ? "A"
+            : cls === "Recommended"
+              ? "B"
+              : cls === "Viable / Conservative"
+                ? "C"
+                : cls === "Consider"
+                  ? "D"
+                  : "E"
+        ) as "A" | "B" | "C" | "D" | "E",
+        { prob, ev, archetype: leagueArchetype, dqs: base.dqs }
       ),
+      // [2026-08-29 Phase 1] Low-Variance Core annotations.
+      leagueArchetype,
+      dri,
+      lowVariance: LOW_VARIANCE_TYPES.has(raw.marketType as string),
+      pAdj: prob,
       occamPenalty: occam,
       regime: regimeTag,
       rationale: clampRationale(
@@ -3521,6 +3861,10 @@ export function analyzeFixture(
       // Scaled by tier conviction (A 1.0 → E 0.25) and capped at 2% bankroll
       // per pick so a single slate bet can never dominate the bankroll.
       stakePct: (() => {
+        // [2026-08-29 Phase 2 — strict volatility veto] P_adj < 0.50 with odds
+        // > 3.00 is exactly the "EV illusion" trap: a +5pp edge on a 30%-true
+        // bet still loses 70% of the time. Zero stake, honest EV reporting.
+        if (prob < 0.5 && raw.odds > 3.0) return 0;
         const fullKelly = raw.odds > 1 ? ev / (raw.odds - 1) : 0;
         if (!(fullKelly > 0)) return 0;
         const tierMult =
@@ -3533,7 +3877,7 @@ export function analyzeFixture(
                 : cls === "Consider"
                   ? 0.25
                   : 0;
-        const quarterKelly = fullKelly * 0.25 * tierMult;
+        const quarterKelly = fullKelly * 0.25 * tierMult * daStakeFactor;
         return Math.round(Math.min(2, Math.max(0, quarterKelly)) * 10000) / 100; // % of bankroll, 2dp
       })(),
     });
@@ -3541,7 +3885,21 @@ export function analyzeFixture(
 
   // Keep at most the best 3 candidates per fixture (diversity across slate).
   candidates.sort((a, b) => b.consensus - a.consensus);
-  const top = candidates.slice(0, 3);
+  let top = candidates.slice(0, 3);
+
+  // [2026-08-29 Phase 2 — DNB-over-+0.5 preference] The settlement directive:
+  // for away (or home) underdogs, DNB is the capital-protected form of the
+  // same side's draw protection. When BOTH cleared, the +0.5 handicap drops —
+  // the draw that turns +0.5 into a win is precisely where its price
+  // overextends (Rio Ave, Aarau, Kriens all lost +0.5/+1.5 to decisive homes).
+  const hasType = (mt: string) => top.some((c) => c.marketType === mt);
+  top = top.filter(
+    (c) =>
+      !(
+        (c.marketType === "ah_away_plus05" && hasType("dnb_away")) ||
+        (c.marketType === "ah_home_plus05" && hasType("dnb_home"))
+      )
+  );
 
   // [F3] Status semantics: `GATE_VETOED` is reserved for explicit hard vetoes
   // (news conflicts, gate failures). When every candidate was merely dropped

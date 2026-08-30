@@ -90,6 +90,27 @@ function loadConsensusByEvent() {
   }
 }
 
+// [2026-08-29 D3 — Benter pillar 4] Auto-load the weekly calibration factor
+// recomputed by tools/compute_calibration.py from the settled-picks ledger.
+// Consumed ONLY when the job's acceptance gate passed (n >= 30, factor in
+// [0.7, 1.0], Brier improved); otherwise inert — never guess a correction.
+function loadCalibrationFactor() {
+  const f = join(ROOT, ".tmp/oracle-store/calibration_factor.json");
+  if (!existsSync(f)) return undefined;
+  try {
+    const j = JSON.parse(readFileSync(f, "utf8"));
+    if (j?.accepted === true && typeof j.factor === "number" && j.factor > 0) {
+      console.log(
+        `[calibration] factor ${j.factor} (n=${j.n}, Brier ${j.brierBefore?.toFixed?.(4)}->${j.brierAfter?.toFixed?.(4)})`
+      );
+      return j.factor;
+    }
+  } catch {
+    // malformed — inert
+  }
+  return undefined;
+}
+
 // --- Optional preselected targets (fixture, market) -------------------------
 // Loaded from .tmp/top39_targets.json if present:
 //   [["Home","Away","Market Label","kind",{"line":2.5}], ...]
@@ -514,6 +535,7 @@ async function main() {
   const newsByTeam = await buildNewsByTeam(events, DATE);
   const lakeBaselines = await loadLakeBaselines();
   const consensusByEvent = loadConsensusByEvent();
+  const calibrationFactor = loadCalibrationFactor();
   const platformByFixture = loadPlatformByFixture(ROOT, DATE);
   const engineSlate = runOracleBetMarketSlate(events, {
     date: DATE,
@@ -525,6 +547,7 @@ async function main() {
     ...(process.env.ORACLE_NOW_UTC ? { nowUtc: new Date(process.env.ORACLE_NOW_UTC) } : {}),
     ...(consensusByEvent.size > 0 ? { consensusByEvent } : {}),
     ...(platformByFixture.size > 0 ? { platformByFixture } : {}),
+    ...(calibrationFactor != null ? { calibrationFactor } : {}),
   });
   const pool = engineSlate.candidates;
   const poolCandidates = pool
@@ -635,6 +658,7 @@ async function main() {
     ...(process.env.ORACLE_NOW_UTC ? { nowUtc: new Date(process.env.ORACLE_NOW_UTC) } : {}),
     ...(consensus2.size > 0 ? { consensusByEvent: consensus2 } : {}),
     ...(platformByFixture2.size > 0 ? { platformByFixture: platformByFixture2 } : {}),
+    ...(calibrationFactor != null ? { calibrationFactor } : {}),
   });
 
   // Merge the engine's ranked pool with this run's preselected targets into a
@@ -663,6 +687,24 @@ async function main() {
       (b.consensus ?? 0) - (a.consensus ?? 0) || (b.overallScore ?? 0) - (a.overallScore ?? 0)
   );
   const top39 = mergedPool.slice(0, 39);
+  // [2026-08-29 C3 — #40-just-outside reserves] When viable > 39, the next 3-5
+  // ranked candidates ship as labeled reserves so the owner sees the full-depth
+  // analysis queue directly beneath the Top-39 (what missed and by how much).
+  const RESERVES_N = 5;
+  const reserves = mergedPool
+    .slice(top39.length, top39.length + RESERVES_N)
+    .map((c) => ({ ...c, odds: c.bookOdds ?? c.odds ?? 0 }));
+  if (reserves.length > 0) {
+    console.log(
+      `\n=== RESERVES (#${top39.length + 1}-#${top39.length + reserves.length}, just outside) ===`
+    );
+    reserves.forEach((c, i) => {
+      const odds = c.bookOdds ?? c.odds ?? 0;
+      console.log(
+        `R${i + 1}. ${c.home} v ${c.away} | ${c.market} @ ${odds.toFixed(2)} | EV ${((c.ev ?? 0) * 100).toFixed(1)}%`
+      );
+    });
+  }
 
   console.log(`\n=== MERGED ENGINE TOP ${top39.length} (consensus ranked) ===`);
   top39.forEach((c, i) => {
@@ -694,6 +736,9 @@ async function main() {
         viableCount: slate.viableCount,
         top39: rendererRows,
         selectedTop39: rendererRows,
+        // [2026-08-29 C3] Labeled just-outside reserves (#40+) for full-depth
+        // visibility when viable > 39. Empty list ⇒ renderer omits the section.
+        reserves,
         verdictTable: slate.verdictTable,
         verdictSummary: slate.verdictSummary,
         sanityGates: slate.sanityGates,

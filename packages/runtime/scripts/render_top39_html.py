@@ -14,6 +14,7 @@ shape and renders the appropriate columns.
 import json
 import html
 import os
+import re
 import sys
 from datetime import datetime, timezone
 
@@ -37,6 +38,18 @@ def main():
     verdict_table = data.get('verdictTable') or []
     validation = data.get('validationChecks') or {}
     analysis_version = data.get('analysisVersion', 'deterministic')
+
+    # [2026-08-29 D4 — pickGroup cross-links] Every pick row links to its
+    # fixture's analysis block below. Anchors are slugs of the engine's
+    # "Home v Away" fixture name; the same slug is derivable from any pick row.
+    def fx_slug(name):
+        return re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
+
+    fr_anchor_slugs = {
+        fx_slug(fr.get('fixture', ''))
+        for fr in (data.get('fixtureReports') or [])
+        if fr.get('fixture')
+    }
 
     # [BTB §8a/8b] AH quarter-line & Asian-totals settlement descriptions.
     SETTLEMENT = {
@@ -157,10 +170,19 @@ def main():
                     if span > 1
                     else ''
                 )
+                # [2026-08-29 D4] Cross-link to the fixture's analysis block
+                # below (same slug both sides). Inert when the fixture has no
+                # report block (defensive — never a dead link).
+                _fx_slug = fx_slug(f'{first.get("home", "")} v {first.get("away", "")}')
+                fx_link = (
+                    f'<a class="fx-link" href="#fxr-{_fx_slug}">analysis ↓</a>'
+                    if _fx_slug in fr_anchor_slugs
+                    else ''
+                )
                 fx_cell = (
                     f'<td class="tp-fx" rowspan="{span}">'
                     f'{esc(first.get("home",""))} v {esc(first.get("away",""))}'
-                    f'<span class="tp-lg">{esc(first.get("league",""))}</span>{multi}</td>'
+                    f'<span class="tp-lg">{esc(first.get("league",""))}</span>{multi}{fx_link}</td>'
                 )
                 rank_cell = f'<td class="tp-rank" rowspan="{span}">{rank}</td>'
             else:
@@ -201,6 +223,34 @@ def main():
     # Data comes from the single engine's slate (fixtureReports + gapManifest).
     fixture_reports = data.get('fixtureReports') or []
     gap_manifest = {g.get('key'): g for g in (data.get('gapManifest') or [])}
+
+    # [2026-08-29 C3 — #40-just-outside reserves] Full-depth visibility: the
+    # next ranked candidates that missed the Top-39 cut ship as a labeled
+    # collapsed section, so the owner sees what missed and by how much.
+    reserves = data.get('reserves') or []
+    reserves_section = ''
+    if reserves:
+        rrows = []
+        for i, r in enumerate(reserves):
+            r_ev = r.get('ev', 0) or 0
+            rrows.append(
+                f'<tr><td class="tp-rank">#{len(top39) + i + 1}</td>'
+                f'<td class="tp-fx">{esc(r.get("home", ""))} v {esc(r.get("away", ""))}'
+                f'<span class="tp-lg">{esc(r.get("league", ""))}</span></td>'
+                f'<td class="tp-mkt">{esc(r.get("market", ""))}</td>'
+                f'<td class="tp-odds">{(r.get("odds", 0) or 0):.2f}</td>'
+                f'<td class="tp-prob">{(r.get("modelProb", 0) or 0) * 100:.1f}%</td>'
+                f'<td class="tp-ev {("pos" if r_ev > 0 else "neg")}">{"+" if r_ev >= 0 else ""}{r_ev * 100:.1f}%</td>'
+                f'<td class="tp-dqs">{r.get("dqs", 0)}</td></tr>'
+            )
+        reserves_section = (
+            f'<details class="fr-qc"><summary>🪑 Just outside the Top-39 — '
+            f'{len(reserves)} reserve pick(s) (full-depth analysis ran on these)</summary>'
+            f'<div class="tblwrap"><table>'
+            f'<thead><tr><th>#</th><th>Fixture</th><th>Market</th><th>Odds</th>'
+            f'<th>Model Prob</th><th>EV</th><th>DQS</th></tr></thead>'
+            f'<tbody>{"".join(rrows)}</tbody></table></div></details>'
+        )
     GAP_LABELS = {
         'xg': 'xG prior', 'form': 'last-5 form', 'h2h': 'head-to-head',
         'venueSplit': 'venue-split xG', 'newsIntel': 'news intelligence',
@@ -315,8 +365,10 @@ def main():
             qc_html = f'<details class="fr-qc"><summary>🧪 Evidenced QC ({sum(1 for q in qc_rows if q.get("ok"))}/{len(qc_rows)} pass)</summary>{qcells}</details>'
 
         flags_block = f'<div class="fr-flags">{flag_chips}</div>' if flag_chips else ''
+        # [2026-08-29 D4] Anchor id the pick-row cross-links target.
+        anchor = fx_slug(fr.get('fixture', ''))
         return (
-            f'<details class="fr"><summary>{esc(fr.get("fixture", ""))}'
+            f'<details class="fr" id="fxr-{anchor}"><summary>{esc(fr.get("fixture", ""))}'
             f'<span class="fr-tier">T{fr.get("tier", "?")}</span>'
             f'<span class="fr-status">{esc(str(fr.get("status", "")))}</span></summary>'
             f'{flags_block}'
@@ -416,6 +468,8 @@ tbody tr:hover{{background:var(--surface)}}
 .tp-rank{{text-align:center;font-weight:700;color:var(--accent);width:36px}}
 .tp-fx{{font-weight:600;white-space:nowrap}}
 .tp-lg{{color:var(--dim);font-weight:400;font-size:11px;margin-left:6px}}
+.fx-link{{display:block;color:var(--accent,#4a9eff);font-size:10px;margin-top:2px;text-decoration:none}}
+.fx-link:hover{{text-decoration:underline}}
 .tp-mkt{{white-space:nowrap}}
 .tp-tier{{display:inline-block;font-size:9px;padding:1px 6px;border-radius:999px;border:1px solid var(--border);color:var(--dim);margin-left:5px;vertical-align:middle;white-space:nowrap}}
 .tp-cls{{display:inline-block;font-size:9px;padding:1px 6px;border-radius:999px;margin-left:5px;vertical-align:middle;white-space:nowrap;font-weight:700}}
@@ -521,6 +575,8 @@ tbody tr:hover{{background:var(--surface)}}
   <thead><tr><th>#</th><th>Fixture</th><th>Market</th><th>Odds</th><th>Model vs Market</th><th>Edge</th><th>EV</th><th>Flags</th><th>DQS</th>{'<th>Score</th>' if is_holistic else ''}</tr></thead>
   <tbody>{rows_html}</tbody>
 </table></div>
+
+{reserves_section}
 
 {fixtures_section}
 

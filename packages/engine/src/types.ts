@@ -681,7 +681,7 @@ export interface AnalysisRecord {
 }
 
 /** Increment when ResolutionRecord shape changes — write-once per record. */
-export const RESOLUTION_SCHEMA_VERSION = 2;
+export const RESOLUTION_SCHEMA_VERSION = 3;
 
 /** Resolution record written after the match result is known (PRD §10, Appendix B). */
 export interface ResolutionRecord {
@@ -691,6 +691,11 @@ export interface ResolutionRecord {
   actualResult: "home" | "draw" | "away";
   homeGoals: number;
   awayGoals: number;
+  /** [2026-08-29 B1] Half-time scoreline when the results source captured it —
+   *  unblocks settling the FH/SH market family (~36% of the slate) from real
+   *  HT scorelines instead of failing them as unsettled. Schema version 3. */
+  homeGoalsHt: number | null;
+  awayGoalsHt: number | null;
   realisedCLV: number | null; // null when liquidityTag !== CLV_ELIGIBLE
   clvSourceQuality: ClvSourceQuality; // provenance tag for the closing-odds proxy (PRD §8.3)
   /** Real home-side odds velocity (1/snapshotOdds - 1/frozenOddsAtAnalysis), from

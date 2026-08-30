@@ -67,6 +67,10 @@ interface FDTeam {
 
 interface FDScore {
   fullTime: { home: number | null; away: number | null };
+  // [2026-08-29 B1] football-data.org v4 always returns halfTime alongside
+  // fullTime for FINISHED matches — capturing it unblocks settling the FH/SH
+  // market family (~36% of the slate) from real HT scorelines.
+  halfTime?: { home: number | null; away: number | null } | null;
 }
 
 interface FDMatch {
@@ -438,6 +442,9 @@ async function resolveRecord(
     actualResult,
     homeGoals: hGoals,
     awayGoals: aGoals,
+    // [2026-08-29 B1] HT scoreline straight off the FD match record.
+    homeGoalsHt: match.score.halfTime?.home ?? null,
+    awayGoalsHt: match.score.halfTime?.away ?? null,
     realisedCLV,
     clvSourceQuality,
     realisedSteamVelocity,
@@ -566,6 +573,10 @@ interface WebSearchResultPayload {
   date: string;
   home_goals: number;
   away_goals: number;
+  // [2026-08-29 B1] Optional HT scoreline — present when the gap-fill agent
+  // sourced it; null-tolerant so legacy cache files keep parsing.
+  home_goals_ht?: number | null;
+  away_goals_ht?: number | null;
   actual_result: "home" | "draw" | "away";
   confidence: number;
   agreeing_sources: number;
@@ -659,6 +670,9 @@ export async function resolveUnmatchedViaWebSearch(
         actualResult: payload.actual_result,
         homeGoals: payload.home_goals,
         awayGoals: payload.away_goals,
+        // [2026-08-29 B1] HT from the web-search payload when present.
+        homeGoalsHt: payload.home_goals_ht ?? null,
+        awayGoalsHt: payload.away_goals_ht ?? null,
         realisedCLV: null, // web-search results carry no closing-odds proxy
         clvSourceQuality: "UNKNOWN",
         realisedSteamVelocity: null, // no snapshot lookup on the web-search fallback path
