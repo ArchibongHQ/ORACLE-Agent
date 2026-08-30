@@ -1723,6 +1723,10 @@ export interface OracleBetMarketSlate {
   viableCount: number;
   candidates: OracleBetCandidate[];
   selectedTop39: OracleBetCandidate[];
+  /** [2026-08-30 Issue 1] The "39" contract: DISTINCT fixtures selected (a
+   *  fixture with N qualifying markets counts once). selectedTop39 may carry
+   *  more rows than this when fixtures ship multiple +EV markets. */
+  fixtureCount: number;
   verdictTable: Array<{
     rank: number;
     market: string;
@@ -2793,6 +2797,16 @@ function lineSensitivity(lH: number, lA: number, mt: MarketType): number {
   ];
   const avg = shifts.reduce((s, p) => s + Math.abs(p - base), 0) / shifts.length;
   return avg * 100; // pp
+}
+
+/** [2026-08-30 Issue 2] Low-ceiling goals-market family: Over 0.5-4.5, team
+ *  overs, BTTS-Yes, FH/SH overs, 2H-DC, win-either-half, home/away-or-Over. */
+export function isGoalsFamilyMarket(mt: string): boolean {
+  return (
+    /^(over\d|team_(home|away)_over\d|btts_yes|fh_over\d|sh_over\d|sh_dc_\d|home_either_half|away_either_half)/.test(
+      mt
+    ) || /^(home|away)_or_over\d/.test(mt)
+  );
 }
 
 export function analyzeFixture(
@@ -3964,9 +3978,9 @@ export function analyzeFixture(
     });
   }
 
-  // Keep at most the best 3 candidates per fixture (diversity across slate).
+  // Keep at most the best 4 candidates per fixture (diversity across slate).
   candidates.sort((a, b) => b.consensus - a.consensus);
-  let top = candidates.slice(0, 3);
+  let top = candidates.slice(0, 4);
 
   // [2026-08-29 Phase 2 — DNB-over-+0.5 preference] The settlement directive:
   // for away (or home) underdogs, DNB is the capital-protected form of the
@@ -3981,6 +3995,23 @@ export function analyzeFixture(
         (c.marketType === "ah_home_plus05" && hasType("dnb_home"))
       )
   );
+
+  // [2026-08-30 Issue 2 — goals-market guarantee] Standing low-ceiling policy
+  // (owner directive: Over 1.5/2.5, Team Over 0.5/1.5, BTTS/GG-Yes, 2H Over
+  // 0.5, Home/Away to Win Either Half must appear where data backs them):
+  // if any +EV goals-family candidate cleared every gate for this fixture but
+  // the consensus cut dropped it, it is restored into the fixture's picks
+  // alongside the best overall candidate. Never fabricate — only candidates
+  // that already passed all gates and are +EV qualify.
+  if (!top.some((c) => isGoalsFamilyMarket(c.marketType))) {
+    const goalsPick = candidates.find(
+      (c) => isGoalsFamilyMarket(c.marketType) && c.ev > 0 && c.gatePass && !top.includes(c)
+    );
+    if (goalsPick) {
+      top.push(goalsPick);
+      top = top.slice(0, 4);
+    }
+  }
 
   // [F3] Status semantics: `GATE_VETOED` is reserved for explicit hard vetoes
   // (news conflicts, gate failures). When every candidate was merely dropped
@@ -4371,11 +4402,17 @@ export function runOracleBetMarketEngine(
     c.consensus + (consensusBoost[leagueTier(c.league)] ?? 0);
   deduped.sort((a, b) => consensusOf(b) - consensusOf(a) || b.overallScore - a.overallScore);
 
-  // Tiered selection to exactly N (or all viable when fewer).
+  // Tiered selection to exactly N FIXTURES (or all viable when fewer).
+  // [2026-08-30 Issue 1 — the "39" is 39 FIXTURES, not 39 markets] A fixture
+  // carrying 3 qualifying +EV markets still counts ONCE toward the 39; all its
+  // qualifying markets ship grouped under it (family-deduped). The promise is
+  // 39 distinct fixtures with their best markets, never 20 fixtures spanning 39
+  // rows.
   // [F4] Per-fixture market-family diversity: at most ONE market per family
   // per fixture (no more DC1X + DC12 double-listing from the same match).
   const tierOrder = ["A", "B", "C", "D", "E"];
   const selected: OracleBetCandidate[] = [];
+  const selectedFixtures = new Set<string>();
   const familyUsedPerFixture = new Map<string, Set<string>>();
   // [BTB v3 §6] Market-type cap REMOVED by doctrine: rank purely by
   // risk-adjusted EV — a slate dominated by one type is correct when the
@@ -4385,7 +4422,7 @@ export function runOracleBetMarketEngine(
   // informational (quarter-Kelly per pick); it never gates selection.
   for (const t of tierOrder) {
     for (const c of deduped) {
-      if (selected.length >= outputSize) break;
+      if (selectedFixtures.size >= outputSize) break;
       if (c.tier !== t || selected.includes(c)) continue;
       const fxKey = `${c.home.toLowerCase()}|${c.away.toLowerCase()}`;
       let fams = familyUsedPerFixture.get(fxKey);
@@ -4402,9 +4439,10 @@ export function runOracleBetMarketEngine(
       if (compMt && fams.has(`pair:${compMt}`)) continue;
       fams.add(fam);
       fams.add(`pair:${String(c.marketType)}`);
+      selectedFixtures.add(fxKey);
       selected.push(c);
     }
-    if (selected.length >= outputSize) break;
+    if (selectedFixtures.size >= outputSize) break;
   }
 
   // Slate sanity gates (v4 §4.5).
@@ -4581,6 +4619,7 @@ export function runOracleBetMarketEngine(
     viableCount: deduped.length,
     candidates: deduped,
     selectedTop39: selected,
+    fixtureCount: selectedFixtures.size,
     verdictTable,
     verdictSummary,
     sanityGates: {

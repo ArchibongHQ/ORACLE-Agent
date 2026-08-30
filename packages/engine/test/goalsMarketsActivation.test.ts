@@ -5,7 +5,9 @@
 import { describe, expect, it } from "vitest";
 import {
   analyzeFixture,
+  isGoalsFamilyMarket,
   marketProbFromLambda,
+  runOracleBetMarketEngine,
   scanCataloguePrices,
   type OracleEngineFixture,
 } from "../src/index.js";
@@ -184,5 +186,56 @@ describe("odds-aware G3: BTTS-Yes survives when it is the better value", () => {
     // With model O2.5 > 45% (balanced attacking sides) the old gate always
     // vetoed; now a fatter BTTS EV survives.
     if (btts) expect(btts.ev).toBeGreaterThan(0);
+  });
+});
+
+describe("[2026-08-30 Issue 1 — the '39' is 39 FIXTURES]", () => {
+  it("fixtureCount counts DISTINCT fixtures, selectedTop39 can carry more rows", () => {
+    // 12 fixtures, each goal-rich so several +EV markets qualify per fixture.
+    const fixtures: OracleEngineFixture[] = [];
+    for (let i = 0; i < 12; i++) {
+      fixtures.push(
+        fx({
+          home: `Home ${i}`,
+          away: `Away ${i}`,
+          league: "Eredivisie", // goal-rich, balanced archetype
+          kickoffUtc: `2026-08-30T2${i}:00:00Z`,
+        })
+      );
+    }
+    const slate = runOracleBetMarketEngine(fixtures, { date: "2026-08-30" });
+    expect(slate.fixtureCount).toBeLessThanOrEqual(12);
+    // Every selected row belongs to a DISTINCT fixture (fixture-only diversity).
+    const keys = new Set(
+      slate.selectedTop39.map((c) => `${c.home.toLowerCase()}|${c.away.toLowerCase()}`)
+    );
+    expect(keys.size).toBe(slate.fixtureCount);
+    expect(keys.size).toBeLessThanOrEqual(12);
+    // With N < 39 fixtures, the slate never invents more fixtures.
+    expect(slate.fixtureCount).toBe(keys.size);
+  });
+});
+
+describe("[2026-08-30 Issue 2 — goals markets survive the cut]", () => {
+  it("classifies the low-ceiling goals family correctly (the restore gate)", () => {
+    // The standing policy family — Over 0.5-4.5, team overs, BTTS-Yes, FH/SH
+    // overs, 2H-DC, win-either-half, home/away-or-Over — is what the engine's
+    // per-fixture restore preserves. Every member must classify TRUE; an AH/DC
+    // handicap must not.
+    expect(isGoalsFamilyMarket("over15")).toBe(true);
+    expect(isGoalsFamilyMarket("over25")).toBe(true);
+    expect(isGoalsFamilyMarket("over35")).toBe(true);
+    expect(isGoalsFamilyMarket("team_home_over05")).toBe(true);
+    expect(isGoalsFamilyMarket("team_away_over15")).toBe(true);
+    expect(isGoalsFamilyMarket("btts_yes")).toBe(true);
+    expect(isGoalsFamilyMarket("fh_over15")).toBe(true);
+    expect(isGoalsFamilyMarket("sh_over05")).toBe(true);
+    expect(isGoalsFamilyMarket("sh_dc_12")).toBe(true);
+    expect(isGoalsFamilyMarket("home_either_half")).toBe(true);
+    expect(isGoalsFamilyMarket("away_or_over25")).toBe(true);
+    // Non-goals markets must never be treated as the goals family.
+    expect(isGoalsFamilyMarket("dc_x2")).toBe(false);
+    expect(isGoalsFamilyMarket("ah_away_plus05")).toBe(false);
+    expect(isGoalsFamilyMarket("dnb_away")).toBe(false);
   });
 });

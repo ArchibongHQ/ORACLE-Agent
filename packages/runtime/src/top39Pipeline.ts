@@ -133,6 +133,7 @@ export async function runTop39Pipeline(
     analysisVersion: slate.analysisVersion,
     fixturesAnalyzed: slate.fixturesAnalyzed,
     viableCount: slate.viableCount,
+    fixtureCount: slate.fixtureCount ?? selectedSet.size,
     top39: rendererRows,
     selectedTop39: rendererRows,
     reserves,
@@ -173,6 +174,6 @@ export async function runTop39Pipeline(
     archivePath,
     htmlPath,
     viableCount: slate.viableCount,
-    selectedCount: rendererRows.length,
+    selectedCount: slate.fixtureCount ?? rendererRows.length,
   };
 }

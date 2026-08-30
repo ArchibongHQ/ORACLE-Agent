@@ -35,6 +35,11 @@ def main():
     # Detect shape: holistic (analyze_bets.py) vs deterministic (top39_runner.mjs)
     is_holistic = 'selectedTop39' in data or 'verdictTable' in data
     top39 = data.get('selectedTop39') or data.get('top39') or []
+    # [2026-08-30 Issue 1] Distinct-fixture count from the engine slate;
+    # fallback = unique home|away pairs (defensive — both read the same rows).
+    fixture_count = data.get('fixtureCount')
+    if not isinstance(fixture_count, int) or fixture_count <= 0:
+        fixture_count = len({f"{c.get('home','')}|{c.get('away','')}" for c in top39})
     verdict_table = data.get('verdictTable') or []
     validation = data.get('validationChecks') or {}
     analysis_version = data.get('analysisVersion', 'deterministic')
@@ -597,7 +602,7 @@ tbody tr:hover{{background:var(--surface)}}
 
 <div class="summary">
   <h2>Exec Summary</h2>
-  <p><b>{len(top39)} candidates</b> ranked best-to-worst from the {date} SportyBet slate. Model probabilities come from the ORACLE engine's market-blended analysis panel; the bookmaker price is the primary calibrator, and sidecar green flags corroborate (never override) the book.</p>
+  <p><b>{len(top39)} markets on {fixture_count} distinct fixtures</b> ranked best-to-worst from the {date} SportyBet slate. The "Top 39" guarantee is 39 FIXTURES (a fixture with several qualifying +EV markets counts once and ships them grouped); when fewer than 39 fixtures qualify, the engine delivers all of them. Model probabilities come from the ORACLE engine's market-blended analysis panel; the bookmaker price is the primary calibrator, and sidecar green flags corroborate (never override) the book.</p>
   <p>Post-mortem gates (v2, 2026-08-07) applied: model-market divergence ≤15pp, 1X2 model >50%, BTTS-Yes vetoed on Heavy Superior, BTTS-No vetoed on high Over 2.5, DC-12 vetoed on high draw, Away-Win draw-risk floor. Each row shows its tier badge and any gate flags.</p>
   <p><b>Occam's razor:</b> single-λ markets (1X2, DC, DNB, AH, O/U) outrank multi-leg combos — a variable-count penalty is applied to candidates citing >1 independent data source. <b>Insurance-market focus:</b> DC/DNB/AH priority; Under goals structurally excluded (pivot to positive Asian Handicap).</p>
   <div class="kpi">

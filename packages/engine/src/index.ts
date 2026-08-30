@@ -306,6 +306,7 @@ export {
   HIGH_LEAGUE_AVG_MIN,
   HOME_FAVOURITE_MAX_ODDS,
   impliedQ,
+  isGoalsFamilyMarket,
   isPriorityLeague,
   leagueTier,
   MARKET_DEPTH_MIN,
