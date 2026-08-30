@@ -1164,7 +1164,11 @@ def _injuries_for(
 def _sb_get(url: str) -> Optional[dict]:
     try:
         req = urllib.request.Request(url, headers=_SB_HDR)
-        with urllib.request.urlopen(req, timeout=15) as r:
+        # [2026-08-30 stall-proof] 15s timeout allowed a single stalled socket to
+        # hang a worker for the full window × 12 requests × 289 fixtures = the
+        # multi-hour enrichment stall. Sportradar answers in 1-3s normally; 8s
+        # bounds a dead socket without cutting healthy ones.
+        with urllib.request.urlopen(req, timeout=8) as r:
             return json.load(r)
     except Exception:
         return None
@@ -2546,7 +2550,9 @@ def _fetch_fixture_detail(
     }
 
 
-def enrich_sportybet_events(events: list[dict], max_workers: Optional[int] = None) -> list[dict]:
+def enrich_sportybet_events(
+    events: list[dict], max_workers: Optional[int] = None, date: Optional[str] = None
+) -> list[dict]:
     """
     Add per-fixture odds/stats to the sidecar event list (sidecar v2).
 
@@ -2637,10 +2643,35 @@ def enrich_sportybet_events(events: list[dict], max_workers: Optional[int] = Non
             }
 
     enriched: list[dict] = [{}] * len(events)
+    # [2026-08-30 stall-proof] Wall-clock budget + progress watchdog. A single
+    # stalled socket (SSL egress) can otherwise hang the enrichment for hours
+    # (observed live: 289 fixtures stalled at 100/289). ENRICH_BUDGET_SEC bounds
+    # the whole pass — any fixture not finished inside the budget ships UN-
+    # enriched (stats/odds None) rather than blocking the daily. The watchdog
+    # also force-unblocks a stall where NO future completed for > WATCHDOG_SILENCE.
+    import time as _wall
+    from concurrent.futures import as_completed as _as_completed
+
+    _enrich_start = _wall.time()
+    ENRICH_BUDGET_SEC = 1800  # 30 min wall-clock cap (healthy pass: ~10-15 min at 8-way)
+    WATCHDOG_SILENCE = 180  # force-stop if no fixture finished in 3 min
+    _last_progress_at = _wall.time()
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
         futures = {pool.submit(_worker, ev): i for i, ev in enumerate(events)}
         done = 0
         for fut in as_completed(futures):
+            # [2026-08-30] Budget + watchdog INSIDE the loop: stop pulling when
+            # the wall-clock budget is spent OR no fixture finished for
+            # WATCHDOG_SILENCE seconds. Anything uncompleted ships un-enriched.
+            if _wall.time() - _enrich_start > ENRICH_BUDGET_SEC or (
+                _wall.time() - _last_progress_at > WATCHDOG_SILENCE and done > 0
+            ):
+                print(
+                    f"[enrich] stopping early ({_wall.time()-_enrich_start:.0f}s, {done}/{len(events)} done) "
+                    f"— budget/watchdog fired; completing {len(events)-done} fixtures un-enriched",
+                    flush=True,
+                )
+                break
             idx = futures[fut]
             try:
                 enriched[idx] = fut.result()
@@ -2655,8 +2686,26 @@ def enrich_sportybet_events(events: list[dict], max_workers: Optional[int] = Non
                     "liveInjuries": _injuries_block(events[idx]),
                 }
             done += 1
+            _last_progress_at = _wall.time()
+            # [2026-08-30] Incremental sidecar write every 50 fixtures — a stall
+            # can never destroy today's data; the analysis runs on whatever was
+            # enriched before the budget/watchdog stops the pass.
             if done % 50 == 0:
                 print(f"[enrich] {done}/{len(events)} fixtures enriched", flush=True)
+                write_sportybet_sidecar(date or "", [e for e in enriched if e.get("eventId")])
+
+    # Fill any un-enriched {} slots with the base event + None stats.
+    for i, row in enumerate(enriched):
+        if not row:
+            enriched[i] = {
+                **events[i],
+                "odds": None, "stats": None, "statscoverage": None,
+                "xg": _xg_block(events[i]),
+                "availability": _availability_block(events[i]),
+                "weather": _weather_block(events[i]),
+                "referee": _referee_block(events[i]),
+                "liveInjuries": _injuries_block(events[i]),
+            }
 
     print(f"[enrich] done — {len(enriched)} fixtures enriched with odds+stats", flush=True)
     return enriched
@@ -3049,7 +3098,7 @@ def run_acquisition(
         if sportybet_events:
             print(f"[enrich] enriching {len(sportybet_events)} SportyBet fixtures with odds+stats …", flush=True)
             t_enrich_start = time.perf_counter()
-            sportybet_events = enrich_sportybet_events(sportybet_events)
+            sportybet_events = enrich_sportybet_events(sportybet_events, date=date_str)
             t_enrich = time.perf_counter() - t_enrich_start
             print(f"[timing] enrichment={t_enrich:.1f}s ({len(sportybet_events)} fixtures)", flush=True)
         write_sportybet_sidecar(date_str, sportybet_events)
