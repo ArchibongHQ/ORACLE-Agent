@@ -755,6 +755,14 @@ async function main() {
       2
     )
   );
+  // [2026-08-29 Phase 3] Immutable archive — re-running a date overwrites
+  // top39_final_{date}.json, which destroyed the pre-settlement artifact and
+  // made the Aug-28 ledger seed impossible. Every run now also archives a
+  // timestamped copy the settlement seeder can join against later.
+  const archiveDir = join(ROOT, ".tmp", "reports", "archive");
+  mkdirSync(archiveDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  writeFileSync(join(archiveDir, `top39_final_${DATE}_${stamp}.json`), readFileSync(outPath));
   console.log(`\nSaved to ${outPath}`);
 }
 
