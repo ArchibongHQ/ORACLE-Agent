@@ -37,7 +37,7 @@ export interface PlatformPrediction {
  *  or malformed cache ⇒ empty map (stage honestly reports UNAVAILABLE). */
 export function loadPlatformByFixture(
   rootDir: string,
-  date: string,
+  date: string
 ): Map<string, PlatformPrediction[]> {
   const out = new Map<string, PlatformPrediction[]>();
   const candidates = [
@@ -143,7 +143,7 @@ export function toNewsRowsV2(
 export function toOracleEngineFixture(
   e: SportyBetEvent,
   newsByTeam?: Map<string, NewsRow[]>,
-  platformByFixture?: Map<string, PlatformPrediction[]>,
+  platformByFixture?: Map<string, PlatformPrediction[]>
 ): OracleEngineFixture {
   const d = e.detail;
   const s = d?.stats ?? null;
@@ -217,9 +217,7 @@ export function toOracleEngineFixture(
       : {}),
     ...(platformByFixture
       ? (() => {
-          const preds = platformByFixture.get(
-            `${teamSlugOf(e.home)}|${teamSlugOf(e.away)}`,
-          );
+          const preds = platformByFixture.get(`${teamSlugOf(e.home)}|${teamSlugOf(e.away)}`);
           return preds && preds.length > 0 ? { platformPredictions: preds } : {};
         })()
       : {}),
@@ -309,21 +307,35 @@ export function toOracleEngineFixture(
           corners:
             s.recentCorners && s.recentCornersAgainst
               ? {
-                  home: s.recentCorners.home != null && s.recentCornersAgainst.home != null
-                    ? { for: num(s.recentCorners.home), against: num(s.recentCornersAgainst.home) }
-                    : undefined,
-                  away: s.recentCorners.away != null && s.recentCornersAgainst.away != null
-                    ? { for: num(s.recentCorners.away), against: num(s.recentCornersAgainst.away) }
-                    : undefined,
+                  home:
+                    s.recentCorners.home != null && s.recentCornersAgainst.home != null
+                      ? {
+                          for: num(s.recentCorners.home),
+                          against: num(s.recentCornersAgainst.home),
+                        }
+                      : undefined,
+                  away:
+                    s.recentCorners.away != null && s.recentCornersAgainst.away != null
+                      ? {
+                          for: num(s.recentCorners.away),
+                          against: num(s.recentCornersAgainst.away),
+                        }
+                      : undefined,
                 }
               : undefined,
           cards: s.disciplinary
             ? {
                 home: s.disciplinary.home
-                  ? { yellowAvg: num(s.disciplinary.home.yellow_avg), redAvg: num(s.disciplinary.home.red_avg) }
+                  ? {
+                      yellowAvg: num(s.disciplinary.home.yellow_avg),
+                      redAvg: num(s.disciplinary.home.red_avg),
+                    }
                   : undefined,
                 away: s.disciplinary.away
-                  ? { yellowAvg: num(s.disciplinary.away.yellow_avg), redAvg: num(s.disciplinary.away.red_avg) }
+                  ? {
+                      yellowAvg: num(s.disciplinary.away.yellow_avg),
+                      redAvg: num(s.disciplinary.away.red_avg),
+                    }
                   : undefined,
               }
             : undefined,
@@ -352,6 +364,12 @@ export interface SlateRunOptions {
    * ENGINE consumes closing-line data during gating (consensus edge test).
    */
   consensusByEvent?: Map<string, { home?: number; draw?: number; away?: number }>;
+  /** [W3 2026-08-29] Lake goal baselines (Gate-12 base rates) — was only
+   *  reachable from the worker path before; the unified pipeline passes it. */
+  lakeBaselines?: Record<string, number>;
+  /** [D3 2026-08-29] Weekly calibration factor (compute_calibration.py output)
+   *  — consumed only when the job's acceptance gate passed. */
+  calibrationFactor?: number;
 }
 
 /** Run the merged engine over today's sidecar events. */
@@ -359,7 +377,9 @@ export function runOracleBetMarketSlate(
   events: SportyBetEvent[],
   opts: SlateRunOptions
 ): OracleBetMarketSlate {
-  const fixtures = events.map((e) => toOracleEngineFixture(e, opts.newsByTeam, opts.platformByFixture));
+  const fixtures = events.map((e) =>
+    toOracleEngineFixture(e, opts.newsByTeam, opts.platformByFixture)
+  );
   // [F7] Attach consensus reference prices so the ENGINE consumes closing-line
   // data (consensus edge gate on 1X2). Keyed by SportyBet event id; fixtures
   // without a snapshot simply have no consensus intake (gate inert).
@@ -378,5 +398,7 @@ export function runOracleBetMarketSlate(
     ...(opts.minMarkets != null ? { minMarkets: opts.minMarkets } : {}),
     ...(opts.leagueBaseO25 ? { leagueBaseO25: opts.leagueBaseO25 } : {}),
     ...(opts.outputSize != null ? { outputSize: opts.outputSize } : {}),
+    ...(opts.lakeBaselines ? { lakeBaselines: opts.lakeBaselines } : {}),
+    ...(opts.calibrationFactor != null ? { calibrationFactor: opts.calibrationFactor } : {}),
   });
 }

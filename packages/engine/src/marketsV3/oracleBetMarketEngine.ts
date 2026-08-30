@@ -4457,6 +4457,23 @@ export function runOracleBetMarketEngine(
       greenFlags,
       absoluteSelection,
       panel,
+      // [2026-08-29 W1 — ISSUES-4 #2] The actual news-intel rows this fixture's
+      // analysis consumed (DQS/gating inputs), verbatim — the report must show
+      // the data behind the analysis, not just counts.
+      newsIntel: {
+        home: (fx.newsIntel?.home ?? []).slice(0, 8).map((r) => ({
+          source: r.source ?? "",
+          date: r.sourceDateUtc ?? r.claimedAtUtc ?? "",
+          summary: r.summary ?? "",
+          polarity: r.polarity ?? "",
+        })),
+        away: (fx.newsIntel?.away ?? []).slice(0, 8).map((r) => ({
+          source: r.source ?? "",
+          date: r.sourceDateUtc ?? r.claimedAtUtc ?? "",
+          summary: r.summary ?? "",
+          polarity: r.polarity ?? "",
+        })),
+      },
       status: a.status,
       league: fx.league,
       stats: buildEngineStatsBlock(fx),

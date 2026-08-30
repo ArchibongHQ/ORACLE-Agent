@@ -323,3 +323,11 @@ export {
   summarizeTopPicks,
   TOP_BANKERS_COUNT,
 } from "./topBankers.js";
+
+// [2026-08-29 W3 — ONE orchestration] The single Top-39 pipeline (worker cron
+// AND CLI shim both call this; the engine remains the only analyst).
+export {
+  runTop39Pipeline,
+  type Top39PipelineOpts,
+  type Top39PipelineResult,
+} from "./top39Pipeline.js";

@@ -313,10 +313,62 @@ def main():
                 + f'</tbody></table><div class="fr-ou">{ou_cells}</div>'
             )
         news = panel.get('newsIntel') or {}
+        # [2026-08-29 W1 — ISSUES-4 #2] Render the ACTUAL news-intel rows the
+        # engine consumed (source + date + summary), not just counts.
+        ni = fr.get('newsIntel') or {}
+        news_rows = []
+        for side in ('home', 'away'):
+            for r in (ni.get(side) or []):
+                pol = str(r.get('polarity', '') or '')
+                pol_badge = {'positive': '🟢', 'negative': '🔴'}.get(pol, '⚪')
+                news_rows.append(
+                    f'<div class="fr-news-row">{pol_badge} [{esc(side)}] '
+                    f'<b>{esc(str(r.get("source", "")))}</b> '
+                    f'{esc(str(r.get("date", ""))[:10])} — {esc(str(r.get("summary", ""))[:220])}</div>'
+                )
         news_html = (
             f'<div class="fr-news">📰 News intelligence: home ×{news.get("home", 0)}, '
-            f'away ×{news.get("away", 0)} — {"consumed by gating (DQS/tier/GEM/NO-BET)" if (news.get("home", 0) + news.get("away", 0)) else "none acquired for this fixture"}</div>'
+            f'away ×{news.get("away", 0)} — consumed by gating (DQS/tier/GEM/NO-BET)</div>'
+            + ''.join(news_rows)
+            if news_rows
+            else f'<div class="fr-news">📰 News intelligence: none acquired for this fixture (gap-fill covers it)</div>'
         )
+        # [2026-08-29 W1 — ISSUES-4 #1] The per-fixture SCRAPED STATS block the
+        # engine has always emitted — form, goals, xG, standings, H2H, market
+        # depth. Previously computed but never rendered.
+        st = fr.get('stats') or {}
+
+        def _n(v, fmt='{:.2f}'):
+            return fmt.format(v) if isinstance(v, (int, float)) else '—'
+
+        _sg = st.get('goals') or {}
+        _sx = st.get('xg') or {}
+        _sstd = st.get('standings') or {}
+        _sfm = st.get('form') or {}
+        _sh2h = st.get('h2h') or {}
+        stats_pairs = [
+            ('Form (last 5)', f"H {_sfm.get('home') or '—'} · A {_sfm.get('away') or '—'}"),
+            (
+                'Goals scored/conceded',
+                f"H {_n(_sg.get('homeScored'))}/{_n(_sg.get('homeConceded'))} · "
+                f"A {_n(_sg.get('awayScored'))}/{_n(_sg.get('awayConceded'))}",
+            ),
+            (
+                'xG for/against',
+                f"H {_n(_sx.get('homeXgf'))}/{_n(_sx.get('homeXga'))} · "
+                f"A {_n(_sx.get('awayXgf'))}/{_n(_sx.get('awayXga'))}",
+            ),
+            (
+                'Standings P/Pts',
+                f"H {_n(_sstd.get('homePlayed'), '{:.0f}')}/{_n(_sstd.get('homePoints'), '{:.0f}')} · "
+                f"A {_n(_sstd.get('awayPlayed'), '{:.0f}')}/{_n(_sstd.get('awayPoints'), '{:.0f}')}",
+            ),
+            ('H2H meetings', str(_sh2h.get('total') or 0)),
+            ('Market depth', str(st.get('marketDepth') or 0)),
+        ]
+        stats_html = '<div class="fr-stats"><b>📊 Scraped fixture data</b>' + ''.join(
+            f'<div class="fr-stats-row"><span>{esc(k)}:</span> {esc(v)}</div>' for k, v in stats_pairs
+        ) + '</div>'
         # [Phase 3] Cross-market consistency prompts + movement/CLV honesty.
         cons = fr.get('consistency') or {}
         prompts = cons.get('prompts') or []
@@ -371,8 +423,7 @@ def main():
             f'<details class="fr" id="fxr-{anchor}"><summary>{esc(fr.get("fixture", ""))}'
             f'<span class="fr-tier">T{fr.get("tier", "?")}</span>'
             f'<span class="fr-status">{esc(str(fr.get("status", "")))}</span></summary>'
-            f'{flags_block}'
-            f'{sel_html}{panel_html}{news_html}{cons_html}{mv_html}{h2h_html}{ce_html}{qc_html}'
+            f'{flags_block}{stats_html}{sel_html}{panel_html}{news_html}{cons_html}{mv_html}{h2h_html}{ce_html}{qc_html}'
             f'<div class="fr-gaps">Gap-fill provenance: {gap_chips}</div>'
             f'</details>'
         )
@@ -526,6 +577,9 @@ tbody tr:hover{{background:var(--surface)}}
 .fr-panel th:first-child,.fr-panel td:first-child{{text-align:left;font-family:inherit}}
 .fr-ou{{color:var(--dim);font-size:11px;font-family:ui-monospace,Consolas,monospace}}
 .fr-news,.fr-h2h{{font-size:11.5px;color:var(--dim);margin:4px 0}}
+.fr-news-row{{font-size:11px;color:var(--dim);margin:2px 0 2px 10px;line-height:1.35}}
+.fr-stats{{font-size:11.5px;margin:6px 0;border-left:3px solid var(--accent,#4a9eff);padding-left:8px}}
+.fr-stats-row{{margin:2px 0}}.fr-stats-row span{{color:var(--dim);display:inline-block;min-width:150px}}
 .fr-cons{{font-size:11.5px;color:#e67e22;margin:4px 0}}
 .fr-ce{{font-size:11.5px;color:#8e44ad;margin:6px 0;line-height:1.4;border-left:3px solid #8e44ad;padding-left:8px}}
 .fr-qc{{margin:6px 0;font-size:11px}}

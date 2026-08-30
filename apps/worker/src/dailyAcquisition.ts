@@ -19,6 +19,7 @@ import {
   LEAGUE_TO_SPORT,
   loadSportyBetIndex,
   runOracleBetMarketSlate,
+  runTop39Pipeline,
   SHARP_ODDS_STORAGE_KEY,
   type SharpOddsRecord,
   sharpOddsRecordId,
@@ -275,6 +276,72 @@ export async function sendDailyFixtureReport(): Promise<void> {
       `[fixture-report] skip — already delivered for ${today} (${deliveredState.deliveredDate})\n`
     );
     return;
+  }
+  // [2026-08-29 W0 — delivery diagnostics + W3 unified pipeline] Every run
+  // stamps an ATTEMPT heartbeat (outcome+reason on every exit path) — the
+  // Aug-29/30 silent non-delivery was invisible because this function only
+  // heartbeat DELIVERED. Primary path: the ONE Top-39 pipeline (engine report
+  // with per-fixture stats + news intel + gap provenance embedded). The
+  // workbook flow below stays as the fail-safe fallback so delivery can never
+  // regress, but it is no longer the daily analysis report.
+  writeHeartbeat("fixtureReportAttempt", {
+    at: new Date().toISOString(),
+    date: today,
+    path: "top39-pipeline",
+  });
+  try {
+    const pipeline = await runTop39Pipeline({ date: today, root: ROOT, pythonBin: PYTHON_BIN });
+    if (pipeline?.htmlPath && hasCreds) {
+      const total = 1;
+      let succeeded = 0;
+      const ok = await sendTelegramDocument(
+        env.TELEGRAM_BOT_TOKEN as string,
+        env.TELEGRAM_CHAT_ID as string,
+        pipeline.htmlPath,
+        truncateCaption(
+          `ORACLE — Low-Variance Top-39 (${pipeline.selectedCount} picks, ${pipeline.viableCount} viable) — ${today}. Full per-fixture stats, news intel and gap provenance inside the report.`
+        )
+      );
+      if (ok) succeeded = 1;
+      if (succeeded === total) {
+        writeHeartbeat("fixtureReportDelivered", {
+          at: new Date().toISOString(),
+          date: today,
+          path: "top39-pipeline",
+          picks: pipeline.selectedCount,
+          viable: pipeline.viableCount,
+        });
+        process.stdout.write(
+          `[fixture-report] DELIVERED engine top39 report for ${today} (${pipeline.selectedCount} picks / ${pipeline.viableCount} viable)\n`
+        );
+        return;
+      }
+      process.stdout.write(
+        `[fixture-report] engine-report send failed (${succeeded}/${total}) — falling back to workbook flow\n`
+      );
+      writeHeartbeat("fixtureReportAttempt", {
+        at: new Date().toISOString(),
+        date: today,
+        path: "workbook-fallback",
+        reason: "pipeline-send-failed",
+      });
+    } else if (pipeline && !pipeline.htmlPath) {
+      process.stdout.write(
+        "[fixture-report] pipeline produced JSON but no HTML (renderer missing?) — falling back to workbook flow\n"
+      );
+    }
+    // pipeline === null → no fixtures: fall through to the legacy no-fixtures
+    // branch below (it owns the placeholder/UX for that state).
+  } catch (pipelineErr) {
+    process.stdout.write(
+      `[fixture-report] top39-pipeline failed: ${pipelineErr instanceof Error ? pipelineErr.message : String(pipelineErr)} — falling back to workbook flow\n`
+    );
+    writeHeartbeat("fixtureReportAttempt", {
+      at: new Date().toISOString(),
+      date: today,
+      path: "workbook-fallback",
+      reason: "pipeline-throw",
+    });
   }
   try {
     // Spreadsheets (.xlsx) replace the old HTML report — a small Fixtures file
