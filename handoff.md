@@ -52,6 +52,24 @@ Deferred by design: D2 (human-gated graduation), B10 (data-adoption dependent),
 A5 (P1-1 movement reporting exists; explicit stage = future enhancement).
 Still open: **B6 player-props family**, **C1 STE100 editorial sweep**.
 
+## W2 endpoint audit (live-probed 2026-08-30) — the DRI/recency data path
+- `stats_match_form` entries carry ONLY `{"type":"W/D/L"}` — no per-match goals.
+- **No clean-sheet gismo endpoint exists** (probed `stats_season_cleansheets`,
+  `_cleansheet`, `_team_cleansheets`, `_defence` — all return exception docs).
+- **`stats_season_fixtures` (already fetched for congestion) carries per-match
+  `result: {home, away, winner}` AND `periods: {ft: {...}, p1: {...}}`** for
+  every played match (verified live: season 140756, `RESULT {"home":3,"away":0}`,
+  `PERIODS {"ft":{"home":3,"away":0},"p1":{"home":2,"away":0}}`).
+- ⇒ The doc-exact DRI (clean-sheet rate last-5 home/away), the recency-weighted
+  λ `W=[0.40,0.25,0.15,0.12,0.08]`, and last-5 HT scores are ALL derivable from
+  this one endpoint. **Implementation (next loop)**: extend
+  `_parse_season_fixtures` (scrape_fixtures.py ~line 1736) to also extract the
+  last-5 played scorelines per team (venue-filtered) → sidecar `stats.form`
+  gains `last5Results:[{goalsFor,goalsAgainst,htHome,htAway}]` → adapter threads
+  them → engine upgrades `defensiveResilienceIndex` to the doc formula and
+  implements the recency-weighted λ. xG itself has NO SportyBet source
+  (live-probed 2026-06-23) — FotMob xG table remains the xG feed.
+
 ## Remaining (do NOT change without owner approval)
 - **B6** player-props catalogue mapping (shots/SOT/passes — own dedicated pass + tests).
 - **C1** ASD-STE100 full conformance pass on ALL engine-emitted strings.
