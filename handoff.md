@@ -56,19 +56,34 @@ Still open: **B6 player-props family**, **C1 STE100 editorial sweep**.
 - `stats_match_form` entries carry ONLY `{"type":"W/D/L"}` — no per-match goals.
 - **No clean-sheet gismo endpoint exists** (probed `stats_season_cleansheets`,
   `_cleansheet`, `_team_cleansheets`, `_defence` — all return exception docs).
-- **`stats_season_fixtures` (already fetched for congestion) carries per-match
-  `result: {home, away, winner}` AND `periods: {ft: {...}, p1: {...}}`** for
-  every played match (verified live: season 140756, `RESULT {"home":3,"away":0}`,
-  `PERIODS {"ft":{"home":3,"away":0},"p1":{"home":2,"away":0}}`).
-- ⇒ The doc-exact DRI (clean-sheet rate last-5 home/away), the recency-weighted
-  λ `W=[0.40,0.25,0.15,0.12,0.08]`, and last-5 HT scores are ALL derivable from
-  this one endpoint. **Implementation (next loop)**: extend
-  `_parse_season_fixtures` (scrape_fixtures.py ~line 1736) to also extract the
-  last-5 played scorelines per team (venue-filtered) → sidecar `stats.form`
-  gains `last5Results:[{goalsFor,goalsAgainst,htHome,htAway}]` → adapter threads
-  them → engine upgrades `defensiveResilienceIndex` to the doc formula and
-  implements the recency-weighted λ. xG itself has NO SportyBet source
-  (live-probed 2026-06-23) — FotMob xG table remains the xG feed.
+- **`stats_team_lastxextended` (already fetched for corners/goals) carries per-match
+  `result: {home, away, winner}`, `periods: {ft, p1}` (p1 = HT scores), `corners`,
+  and `time: {date}`** — verified live 2026-08-30.
+- ⇒ IMPLEMENTED (commit `285cb6b`): `_parse_recent_match_details` extracts last-5
+  {venue, gf, ga, htGf, htGa, date}; adapter threads `stats.recentMatchDetails`;
+  engine `defensiveResilienceIndex` is now the DOC-EXACT clean-sheet rate (last-5
+  at venue, home side uses home matches / away uses away matches, ≥2 venue sample
+  else all-venue, fallback = conceded/xGA proxy); engine `buildEnsembleLambda`
+  applies the recency-weighted λ `W=[0.40,0.25,0.15,0.12,0.08]` (attack ×
+  opponent-defence-leak tilt, ±35%, inert <3 matches). Tests +3 (DRI), engine
+  1164/1164.
+- xG has NO SportyBet source — FotMob xG table remains the xG feed.
+
+## 2026-08-30 delivery + stall-proof lesson (commits `d187bfe`, `8b91e84`)
+- **Why nothing was sent**: today's (08-30) scrape was never triggered; manual
+  acquire_daily started but its enrichment stalled at 100/289 on the environment's
+  SSL egress (Sportradar gismo down/blocked — Test-NetConnection hangs, same
+  blocker as results/HT/TLS).
+- **Delivered**: the 08-29 enriched card analysed by the NEW W2 engine → 39 picks /
+  232 viable → report sent to Telegram (msg 1918). 38/39 picks carry the doc-exact
+  DRI; 21/39 tagged low-variance; goals markets + DC + both-side AH mix (no away
+  monoculture).
+- **Stall-proofing (tomorrow's lesson)**: `_sb_get` timeout 15→8s; enrichment has a
+  30-min wall-clock budget + 3-min no-progress watchdog INSIDE the as_completed
+  loop (uncompleted fixtures ship un-enriched); incremental
+  `write_sportybet_sidecar` every 50 fixtures. A dead socket can never hang the
+  daily or destroy today's data; the analysis+delivery fire on whatever was
+  enriched.
 
 ## Remaining (do NOT change without owner approval)
 - **B6** player-props catalogue mapping (shots/SOT/passes — own dedicated pass + tests).
