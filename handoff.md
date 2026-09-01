@@ -1,5 +1,59 @@
 # ⭐ CURRENT — 2026-08-31: GOALS-MARKET & DATA-BACKING AUDIT (G1–G8 fixes + RSS)
 
+## 📌 NEXT-SESSION KICKOFF (paste this to a new session to resume)
+
+> Fork of `https://github.com/ArchibongHQ/ORACLE-Agent` (branch `main`), peer
+> C:\Users\HP PC\Documents\ORACLE\ORACLE Agent. ORACLE scrapes SportyBet
+> fixtures + stats daily, runs the Bet Market & Deterministic Engine
+> (packages/engine/src/marketsV3/oracleBetMarketEngine.ts + manualMethodLayer.ts
+> + ownerOverrides.ts) → Top-39 HTML → Telegram. This session's G1–G8 + H1–H5 +
+> O1–O5 work is COMMITTED and PUSHED (`4857a1c`..`bfde8a2`); tree is clean.
+> Engine 1173/1173, runtime 782/782.
+
+### Mission (in order)
+1. **Fresh-odds re-verification pass on today's card** — run
+   `ORACLE_NOW_UTC=<11:30Z> node packages/runtime/scripts/top39_runner.mjs <date>`
+   then re-pull current 1X2/goals (sharps feed/`fetch_live_odds.py`, sidecar)
+   for every shipped pick; drop any pick whose EV died; send a Telegram delta
+   (kept/dropped/new) via `node packages/runtime/scripts/send_top39_telegram.mjs`.
+2. **RSS-P1 — scraper network capture**: add `--capture-network` to
+   `tools/scrape_fixtures.py` (`page.on("response")`, JSON only, in-memory
+   noise filter, async write queue) → `.tmp/api_discovery/network_log_{ts}.jsonl`.
+   Then run `python tools/llm_fallback.py map`.
+3. **RSS-P3 — direct API client** `tools/fetch_sportybet_api.py` (hybrid, HTML
+   scraper permanent fallback; curl_cffi TLS only where egress allows; rate-
+   limited + cached).
+4. **RSS-P4 — feed builder** `tools/build_fixture_feed.py` (RSS 2.0 + JSON
+   Feed; oracle-fixtures + oracle-picks back-stream; diff-based delta writes).
+5. **RSS-P5 — pipeline integration** (`loadSportyBetIndex` preference
+   API→feed→scraper; feed health surfaced in the report).
+6. **Fabric A+B — CDM & reconciliation**:
+   - `packages/engine/src/cdm/canonicalFields.ts` — the 100+ field appendix
+     (match performance, attacking, defensive, goal timing, set pieces,
+     tactical, squad availability, match context, betting market) as a typed
+     schema + Verification Log (source / retrievedUtc / value / status).
+   - `tools/source_registry.json` — field → primary/fallback/priority/TTL.
+   - `tools/reconcile_sources.py` — per-field merge by the BTB priority
+     (official → xG-grade → market → prediction platforms), writes
+     Verified/Conflicting; feed into `computeDqs` so DQS tells per-field truth.
+7. **Post-match calibration** — `resolveYesterday` + Brier/ECE on the new
+   classifier tags (`methodTag`) + O1–O5 overrides vs base rates.
+
+### Standing rules (BINDING)
+- Full engine+runtime suites + enriched-card check BEFORE any change; web-research
+  before methodology changes; tests after EVERY change; rebuild dists before any
+  delivery; send the fresh HTML to Telegram and VERIFY delivery; append any new
+  section to this handoff's CURRENT block with evidence. No commit/push/merge
+  without owner review unless explicitly approved.
+- This environment's egress HANGS on Understat/ClubElo/API-football TLS —
+  `tools/llm_fallback.py` marks them Not-Publicly-Available/Pending and always
+  emits its snapshot; BBC/Sky RSS and ClubElo-page fetches DO work here.
+- Deterministic re-runs: `ORACLE_NOW_UTC=2026-08-31T11:30:00Z` reproduces the
+  fixed 08-31 card (Villa killed, Djurgardens LOW-CEILING, Braga v Guimarães
+  derby pivot AH Away +1.0, 0 × −1.5 AH rows).
+
+---
+
 > **Supersedes all sections below.** Owner audit of the 2026-08-31 Top-39 found
 > systemic engine defects: (RC1) Gate-5 used the model λ-grid as "ground truth"
 > and vetoed 652 PLAIN goals markets slate-wide (the divergence IS the edge —
@@ -21,32 +75,56 @@
   here is ticked with evidence.
 - Progress appended to THIS section as each fix lands.
 
-## Live checklist (tick with evidence as completed)
-- [x] G0 — baseline: engine 1166/1166 (1 flake `execution.test.ts` under parallel load — 34/34 in isolation), runtime 782/782, card verified (✅ pre-audit: 251/251 detail.odds, 241 ou25, 244 stats, 204 h2h)
-- [x] G1 — Gate-5 re-anchor (book-internal consistency; λ-grid → 15pp stale detector) + regression test (Djurgardens O2.5 @1.54 survives). EVIDENCE: gate5-grid vetoes 983 → 195 slate-wide; plain-goals resurrection verified (team_home_over15 +3.6pp back on Djurgardens; post-blend its plain O2.5 is honestly −EV and traced, not silent)
-- [x] G2 — engineFamilyOf granular families (goals-ou / team-totals / fh-totals / sh-totals / or-side / dc-combo / insurance / ah / result) + plain-beats-proxy via family separation + tests (1166/1166 green)
-- [x] G3 — side-conflict guard (`sideOfMarket` home/away/neutral; opposing-side co-ship blocked in selection). EVIDENCE: engine-classified conflicts in final slate = 0 (was ≥1 on Djurgardens: dc1x_and_over25 + away_or_over25)
-- [x] G4 — data-backing hardening (lambdaBasis xg-ensemble/scoring-rates/league-baseline surfaced on every candidate + rationale; DQS λ-basis cap: league-baseline ≤60, scoring-rates ≤85; ≥2-corroboration rule for plain goals/BTTS-Yes on fallback λ — 944 slate-wide vetoes recorded; goals-rich boost gated on dataBacked). EVIDENCE: final slate λ-basis = 66 scoring-rates / 7 xg-ensemble / 1 league-baseline, 0 unbacked goals-rich; DQS ≥90 rows 0 (was ~all)
-- [x] G5 — kickoff-tradability buffer (ORACLE_TRADABILITY_BUFFER_MIN default 45 → SKIPPED_STARTED "kickoff inside buffer") + tests green
-- [x] G6 — shortfall surfacing (min-edge / EV-floor / zero-corroboration discards now traced in vetoedBy; per-fixture `topVetoes` in fixtureReports; slate `vetoCensus` {total, byCategory, samples} in JSON + rendered HTML section). EVIDENCE: census total 7048 across 14 categories
-- [x] G7 — news-intel enrichment run (`enrich_news.py --date 2026-08-31 --no-perplexity`): 233 rows / 500 teams (Transfermarkt 225, RSS 8; browser sources skipped by memory health gate — by design). fixtureReports with newsIntel 56 → 163/251
-- [x] G8 — full re-run ×2 (post-news: 217 viable → 39 fixtures / 74 rows), re-render (QC pass), Telegram delivery VERIFIED (document delivered: true, 6 text sections). Final slate: 30 plain-goals rows (was ~15), goals-rich 7 all data-backed, λ-basis on every row
-- [~] RSS-P1..P5 — NOT STARTED this session (engine truth fixes took priority; scoped plan in handoff section below)
-- [ ] RSS-P2 — agent endpoint map (`.tmp/api_discovery/sportybet_endpoint_map.json`)
-- [ ] RSS-P3 — direct API client `tools/fetch_sportybet_api.py` (hybrid, scraper fallback)
-- [ ] RSS-P4 — feed builder `tools/build_fixture_feed.py` (RSS 2.0 + JSON Feed, oracle-fixtures + oracle-picks back-stream)
-- [ ] RSS-P5 — pipeline integration (API→feed→scraper preference; feed health surfaced)
-- [x] H1 — RC9 fix: per-team H2H end-to-end. Adapter preserves `home_team/away_team/winner` → engine `h2hSideRecord()` resolves each past meeting to the CURRENT fixture's sides by normalized name matching. EVIDENCE (real card, ORACLE_NOW_UTC=11:30Z): h2hRecord on 70/71 shipped rows; Villa-Arsenal reads 3-1-6 (Arsenal 6W); Djurgardens 3-3-4 with overs 2/10 → re-classified LOW-CEILING (was phantom "high-scoring λ 3.63")
-- [x] H2 — market-contradiction guard: strong-fav veto (win-required market opposite a ≥60% de-vig favourite) + longshot-contradiction gate (underdog side, p<0.40, odds>3.0 → veto unless per-team H2H ≥45% backing, n≥6). EVIDENCE: "Aston Villa Home Over 1.5 @4.4" no longer ships (0 rows); new vetoes traced in census
-- [x] H3 — Manual-Method Layer (`manualMethodLayer.ts`): formPPG / seasonPPG / strengthEdge (form .35 / season-PPG .25 / venue scoring .2 / H2H dominance .2 sample-scaled) / goalsEnvironment / classifyFixture → GOALS-RICH | STRONG-NONGOALS | LOW-CEILING | LEAN | AVOID, with H2H-unders override (Djurgardens rule). Attached as `methodVerdict` on every FixtureAnalysis + `methodTag`/`methodPick` on every candidate + fixtureReports
-- [x] H4 — longshot ledger: `freshOddsRecheck: true` on any pick with modelProb < 35%; tradability buffer verified live (real-clock run at 23:36 → 0 viable, correct: all matches kicked off)
-- [x] H5 — regression lock: `test/manualMethodAudit.test.ts` (7 tests — Villa-Arsenal H2H 6-1-3 resolution, contradiction classification, Djurgardens LOW-CEILING, Sirius GOALS-RICH, PPG honesty). Full suites: engine 1173/1173, runtime pending-check; dists rebuilt; slate re-run (206 viable → 39 fixtures/71 rows); Telegram delivered (document: true)
-- [x] COMMIT — DONE. Session work committed + pushed to `origin/main`:
-  - `4857a1c` — 08-31 audit overhaul (G1–G8 + H1–H3: Gate-5 re-anchor, per-team H2H, manual-method layer, data backing, veto census, tradability buffer)
-  - `146ab86` — owner mandatory overrides O1–O4 (handicap-risk −1.5 filter, derby deflator 20%, lower-league variance + travelling-favourite >40% CS rule, total-conflict management) + O5 confidence folding + census categories
-  - `fa0c76d` — tools/llm_fallback.py (deterministic LLM-free P2 map / news RSS / gapfill CDM snapshot; news validated live 8 rows; gapfill bounded 20s subprocess)
-  - `1735cae` — chore: gitignore generated artifacts (tools/out, .tmp/fabric)
-  - Verified: engine 1173/1173, runtime 782/782, real-card run (Villa killed, Djurgardens LOW-CEILING, Braga-v-Guimarães derby pivot AH Away +1.0, 0 × −1.5 AH rows), Telegram delivered.
+## ✅ DONE this session (all committed + pushed to `origin/main`)
+
+### Engine truth fixes (G1–G8)
+- [x] G0 — baseline: engine 1166/1166, runtime 782/782, card verified (251/251 detail.odds, 241 ou25, 244 stats, 204 h2h)
+- [x] G1 — Gate-5 re-anchor: book-internal consistency only; λ-grid demoted to 15pp stale detector. gate5-grid vetoes 983 → 195 slate-wide; plain-goals ladder resurrected (Djurgardens O2.5 now competes honestly)
+- [x] G2 — `engineFamilyOf` granular families (goals-ou / team-totals / fh-totals / sh-totals / or-side / dc-combo / insurance / ah / result)
+- [x] G3 — side-conflict guard (`sideOfMarket`); engine-classified conflicts in final slate = 0
+- [x] G4 — data-backing: `lambdaBasis` on every candidate; DQS caps (league-baseline ≤60, scoring-rates ≤85); ≥2-corroboration rule for plain goals/BTTS on fallback λ (944 vetoes recorded); goals-rich boost data-gated
+- [x] G5 — kickoff-tradability buffer (`ORACLE_TRADABILITY_BUFFER_MIN`, default 45)
+- [x] G6 — shortfall surfacing: min-edge/EV-floor/zero-corroboration now traced in `vetoedBy`; per-fixture `topVetoes`; slate `vetoCensus` (JSON + HTML)
+- [x] G7 — news-intel: 233 rows / 500 teams; newsIntel on fixtureReports 56 → 163/251
+- [x] G8 — re-run ×2 + re-render + Telegram delivery VERIFIED
+
+### Independent-method parity (H1–H5)
+- [x] H1 — RC9: per-team H2H end-to-end (`h2hSideRecord`); adapter preserves team names. Real card: Villa-Arsenal reads 3-1-6 (Arsenal 6W); Djurgardens re-classified LOW-CEILING (overs 2/10)
+- [x] H2 — market-contradiction guard (strong-fav veto + longshot gate, H2H ≥45% exception). "Aston Villa Home Over 1.5 @4.4" no longer ships
+- [x] H3 — `manualMethodLayer.ts` (formPPG/seasonPPG/strengthEdge/goalsEnvironment/classifyFixture) → `methodVerdict`/`methodTag`/`methodPick`
+- [x] H4 — longshot ledger `freshOddsRecheck`; tradability buffer verified live (real-clock 23:36 → 0 viable, correct)
+- [x] H5 — regression `manualMethodAudit.test.ts` (7 tests). Engine 1173/1173, runtime 782/782
+
+### Owner mandatory overrides (O1–O5)
+- [x] O1 — handicap-risk −1.5 filter (`handicapRiskVetoReason`): low-block/opponent-concedes<1.5 + control-not-blowout profile → −1.5 vetoed, siblings −1.25/−1.0 compete. Real card: 0 rows × −1.5 AH
+- [x] O2 — derby deflator (`detectHighStakes` rivalry list + top-4 clash + `HIGH_STAKES_ENV_DEFLATOR` 0.8): Over/BTTS pivot when env-cut reclassifies. Real card: Braga v Guimarães → "rivalry pair" flagged, AH Away +1.0 STRONG-NONGOALS
+- [x] O3 — lower-league variance: −15% confidence (`variancePenalty` 0.85) on short-rest heavy favs; travelling-favourite −0.5 requires >40% away CS (`awayCleanSheetRate`) else pivot Over/BTTS/DNB
+- [x] O4 — total-conflict: LOW-CEILING/high-stakes fixtures never ship dc-combo/or-side (Villa + Atalanta pinned)
+- [x] O5 — confidence folding (`foldConfidence` → `methodConfidence`, `highStakes` flag)
+- [x] O-regression — 6 override tests; census categories added. Engine 1173/1173 (13 tests in manualMethodAudit.test.ts)
+
+### LLM-free fallback (research-verified sources)
+- [x] `tools/llm_fallback.py` — `map` (deterministic URL-template+SHA endpoint map, `needsLLM` only on drift) / `news` (BBC/Sky RSS → lake rows, **validated live: 8 rows**) / `gapfill` (Understat table + ClubElo API → CDM snapshot, bounded 20s subprocess so the snapshot ALWAYS emits with a Verification Log)
+- [x] Research log: Understat (live 2026/27, first-party CSV/JSON export), football-data.co.uk (2026/27 CSVs live), ClubElo API (live, free CSV), TheOddsAPI free tier 500 credits/mo, football-data.org & API-Football keys in `.env` (runtime-verified; pages 403/404 from this environment)
+
+### Commits
+- `4857a1c` — 08-31 audit overhaul (G1–G8 + H1–H3)
+- `146ab86` — owner mandatory overrides O1–O5
+- `fa0c76d` — tools/llm_fallback.py
+- `1735cae` — gitignore artifacts
+- `bfde8a2` — handoff close-out
+- Tree clean at end of session.
+
+## ⏳ PENDING (next session — in priority order)
+
+1. **Fresh-odds re-verification pass** — re-pull current 1X2/goals for the next card's picks; drop dead-EV; Telegram delta. (BTB between-iteration check — highest immediate value.)
+2. **RSS-P1 — scraper network capture** — `--capture-network` mode in `tools/scrape_fixtures.py` (`page.on("response")`, JSON only, noise-filtered, async queue) → `.tmp/api_discovery/network_log_{ts}.jsonl`. Then `python tools/llm_fallback.py map` consumes it.
+3. **RSS-P3 — direct API client** — `tools/fetch_sportybet_api.py` hybrid with HTML-scraper fallback (curl_cffi TLS per research when environment egress allows).
+4. **RSS-P4 — feed builder** — `tools/build_fixture_feed.py` (RSS 2.0 + JSON Feed; oracle-fixtures + oracle-picks back-stream).
+5. **RSS-P5 — pipeline integration** — `loadSportyBetIndex` source preference API→feed→scraper; feed health surfaced.
+6. **Fabric Phases A+B — CDM & reconciliation** — `packages/engine/src/cdm/canonicalFields.ts` (the full 100+ field appendix) + `tools/source_registry.json` (field→primary/fallback/priority/TTL) + `tools/reconcile_sources.py` (per-field Verified/Conflicting status → `computeDqs` provenance hook). This is the biggest remaining truth-win (feeds `lambdaBasis`/DQS honestly).
+7. **Post-match calibration loop** — `resolveYesterday` → Brier/ECE on the new classifier tags + overrides; goals-rich/override performance measured vs base rates.
+8. **Known limitation** — Understat/ClubElo HTTP egress hangs in THIS environment (TLS block pattern). `llm_fallback.py` marks them Not-Publicly-Available/Pending and always emits the snapshot; needs a network where those resolve to populate real xG/Elos. All other sources (including RSS) work here.
 
 ## Web-research log (documented before implementation)
 - G1: Kaunitz et al. 2017 (arXiv:1710.02824) §2–3 — de-vig consensus as the
