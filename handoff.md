@@ -41,7 +41,12 @@
 - [x] H3 — Manual-Method Layer (`manualMethodLayer.ts`): formPPG / seasonPPG / strengthEdge (form .35 / season-PPG .25 / venue scoring .2 / H2H dominance .2 sample-scaled) / goalsEnvironment / classifyFixture → GOALS-RICH | STRONG-NONGOALS | LOW-CEILING | LEAN | AVOID, with H2H-unders override (Djurgardens rule). Attached as `methodVerdict` on every FixtureAnalysis + `methodTag`/`methodPick` on every candidate + fixtureReports
 - [x] H4 — longshot ledger: `freshOddsRecheck: true` on any pick with modelProb < 35%; tradability buffer verified live (real-clock run at 23:36 → 0 viable, correct: all matches kicked off)
 - [x] H5 — regression lock: `test/manualMethodAudit.test.ts` (7 tests — Villa-Arsenal H2H 6-1-3 resolution, contradiction classification, Djurgardens LOW-CEILING, Sirius GOALS-RICH, PPG honesty). Full suites: engine 1173/1173, runtime pending-check; dists rebuilt; slate re-run (206 viable → 39 fixtures/71 rows); Telegram delivered (document: true)
-- [ ] COMMIT — still owner-held (all G1–G8 + H1–H5 changes staged uncommitted)
+- [x] COMMIT — DONE. Session work committed + pushed to `origin/main`:
+  - `4857a1c` — 08-31 audit overhaul (G1–G8 + H1–H3: Gate-5 re-anchor, per-team H2H, manual-method layer, data backing, veto census, tradability buffer)
+  - `146ab86` — owner mandatory overrides O1–O4 (handicap-risk −1.5 filter, derby deflator 20%, lower-league variance + travelling-favourite >40% CS rule, total-conflict management) + O5 confidence folding + census categories
+  - `fa0c76d` — tools/llm_fallback.py (deterministic LLM-free P2 map / news RSS / gapfill CDM snapshot; news validated live 8 rows; gapfill bounded 20s subprocess)
+  - `1735cae` — chore: gitignore generated artifacts (tools/out, .tmp/fabric)
+  - Verified: engine 1173/1173, runtime 782/782, real-card run (Villa killed, Djurgardens LOW-CEILING, Braga-v-Guimarães derby pivot AH Away +1.0, 0 × −1.5 AH rows), Telegram delivered.
 
 ## Web-research log (documented before implementation)
 - G1: Kaunitz et al. 2017 (arXiv:1710.02824) §2–3 — de-vig consensus as the
