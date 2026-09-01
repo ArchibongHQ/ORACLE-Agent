@@ -142,6 +142,9 @@ export async function runTop39Pipeline(
     sanityGates: slate.sanityGates,
     noBet: slate.noBet,
     validationChecks: slate.validationChecks,
+    // [2026-08-31 RC5 fix] Veto Census + per-fixture topVetoes — the WHY behind
+    // every missing market ships inside the delivered artifact.
+    vetoCensus: slate.vetoCensus,
     fixtureReports: slate.fixtureReports ?? [],
     gapManifest: slate.gapManifest ?? [],
   };

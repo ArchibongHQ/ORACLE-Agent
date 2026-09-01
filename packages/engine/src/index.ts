@@ -218,6 +218,22 @@ export {
 } from "./marketsV3/grid.js";
 // BTB §26 Absolute Selection Rule (audit 2026-08) — consolidated BEST BET / ALTERNATIVE /
 // AH / ASIAN TOTAL / GEM / AVOID / NO BET block. See docs/audit/AUDIT_REPORT_2026-08.md §5.
+// [2026-08-31 H3] Manual-Method Layer — the owner-approved independent
+// analysis methodology (form/season PPG, strength edge, goals environment,
+// fixture classification) as a permanent engine module.
+export {
+  classifyFixture,
+  formPPG,
+  goalsEnvironment,
+  seasonPPG,
+  strengthEdge,
+} from "./marketsV3/manualMethodLayer.js";
+export type {
+  ManualMethodInput,
+  MethodTag,
+  ManualMethodVerdict,
+} from "./marketsV3/manualMethodLayer.js";
+
 // ── Oracle Bet Market & Deterministic Engine (merged 2026-08-21) ────────────
 // The single holistic deterministic bet-market engine: absorbs analyze_bets.py
 // (retired), goals-prompt-v4 corrections, and the risk-adjusted +EV discovery
@@ -245,6 +261,7 @@ export type {
   FixtureAnalysisPanel,
   GateResult,
   GoalsLine,
+  GoalRichAssessment,
   LeagueTier,
   MatchRegime,
   ModelVsMarket,
@@ -302,6 +319,14 @@ export {
   gateG4BttsNoWhenOver25High,
   gateG5Dc12DrawProb,
   gateG6AwayWinLongPrice,
+  goalRichTierBoost,
+  GOAL_RICH_ALIGNMENT_BAR,
+  GOAL_RICH_CONSENSUS_WEIGHT,
+  GOAL_RICH_MAX_ODDS,
+  GOAL_RICH_MIN_MU,
+  GOAL_RICH_MIN_PROB,
+  GOAL_RICH_TYPES,
+  assessGoalRich,
   HFA_DEFAULT,
   HIGH_LEAGUE_AVG_MIN,
   HOME_FAVOURITE_MAX_ODDS,
@@ -322,6 +347,7 @@ export {
   RELATIVE_CAP_RATIO_X,
   rankMarket,
   runOracleBetMarketEngine,
+  sideOfMarket,
   SHIN_Z_MAX,
   STREAK_MIN,
   scanCataloguePrices,

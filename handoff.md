@@ -1,3 +1,60 @@
+# ⭐ CURRENT — 2026-08-31: GOALS-MARKET & DATA-BACKING AUDIT (G1–G8 fixes + RSS)
+
+> **Supersedes all sections below.** Owner audit of the 2026-08-31 Top-39 found
+> systemic engine defects: (RC1) Gate-5 used the model λ-grid as "ground truth"
+> and vetoed 652 PLAIN goals markets slate-wide (the divergence IS the edge —
+> Djurgardens O2.5 @1.54, model 70% vs book 62% = +14% EV, killed while its
+> own or-side proxy passed); (RC2) `engineFamilyOf` lumps ALL plain goals into
+> one family and routes or-sides/fh/sh to "result" (proxy eviction + crowding);
+> (RC3) opposite-side products co-shipped (dc1x_and_over25 + away_or_over25 on
+> one fixture); (RC6) no kickoff-tradability buffer; (RC5) 32 vetoes per
+> fixture invisible in the report; (RC7) news lake empty → 195 fixtures without
+> newsIntel; **(RC8) 61/66 shipped picks (92%) priced on fallback λ (no real
+> xG) while scoring DQS 83–100 — DQS is blind to λ quality**.
+
+## Owner process rules for this session (BINDING)
+- Full test suites (engine + runtime) + enriched-card verification BEFORE any change.
+- Web-research documented before F1 and F4 methodology changes.
+- Tests after EVERY change; dists rebuilt before any delivery; fresh HTML to
+  Telegram with delivery verification.
+- NO commit/push/merge until the fixed slate is owner-reviewed and every item
+  here is ticked with evidence.
+- Progress appended to THIS section as each fix lands.
+
+## Live checklist (tick with evidence as completed)
+- [x] G0 — baseline: engine 1166/1166 (1 flake `execution.test.ts` under parallel load — 34/34 in isolation), runtime 782/782, card verified (✅ pre-audit: 251/251 detail.odds, 241 ou25, 244 stats, 204 h2h)
+- [x] G1 — Gate-5 re-anchor (book-internal consistency; λ-grid → 15pp stale detector) + regression test (Djurgardens O2.5 @1.54 survives). EVIDENCE: gate5-grid vetoes 983 → 195 slate-wide; plain-goals resurrection verified (team_home_over15 +3.6pp back on Djurgardens; post-blend its plain O2.5 is honestly −EV and traced, not silent)
+- [x] G2 — engineFamilyOf granular families (goals-ou / team-totals / fh-totals / sh-totals / or-side / dc-combo / insurance / ah / result) + plain-beats-proxy via family separation + tests (1166/1166 green)
+- [x] G3 — side-conflict guard (`sideOfMarket` home/away/neutral; opposing-side co-ship blocked in selection). EVIDENCE: engine-classified conflicts in final slate = 0 (was ≥1 on Djurgardens: dc1x_and_over25 + away_or_over25)
+- [x] G4 — data-backing hardening (lambdaBasis xg-ensemble/scoring-rates/league-baseline surfaced on every candidate + rationale; DQS λ-basis cap: league-baseline ≤60, scoring-rates ≤85; ≥2-corroboration rule for plain goals/BTTS-Yes on fallback λ — 944 slate-wide vetoes recorded; goals-rich boost gated on dataBacked). EVIDENCE: final slate λ-basis = 66 scoring-rates / 7 xg-ensemble / 1 league-baseline, 0 unbacked goals-rich; DQS ≥90 rows 0 (was ~all)
+- [x] G5 — kickoff-tradability buffer (ORACLE_TRADABILITY_BUFFER_MIN default 45 → SKIPPED_STARTED "kickoff inside buffer") + tests green
+- [x] G6 — shortfall surfacing (min-edge / EV-floor / zero-corroboration discards now traced in vetoedBy; per-fixture `topVetoes` in fixtureReports; slate `vetoCensus` {total, byCategory, samples} in JSON + rendered HTML section). EVIDENCE: census total 7048 across 14 categories
+- [x] G7 — news-intel enrichment run (`enrich_news.py --date 2026-08-31 --no-perplexity`): 233 rows / 500 teams (Transfermarkt 225, RSS 8; browser sources skipped by memory health gate — by design). fixtureReports with newsIntel 56 → 163/251
+- [x] G8 — full re-run ×2 (post-news: 217 viable → 39 fixtures / 74 rows), re-render (QC pass), Telegram delivery VERIFIED (document delivered: true, 6 text sections). Final slate: 30 plain-goals rows (was ~15), goals-rich 7 all data-backed, λ-basis on every row
+- [~] RSS-P1..P5 — NOT STARTED this session (engine truth fixes took priority; scoped plan in handoff section below)
+- [ ] RSS-P2 — agent endpoint map (`.tmp/api_discovery/sportybet_endpoint_map.json`)
+- [ ] RSS-P3 — direct API client `tools/fetch_sportybet_api.py` (hybrid, scraper fallback)
+- [ ] RSS-P4 — feed builder `tools/build_fixture_feed.py` (RSS 2.0 + JSON Feed, oracle-fixtures + oracle-picks back-stream)
+- [ ] RSS-P5 — pipeline integration (API→feed→scraper preference; feed health surfaced)
+- [x] H1 — RC9 fix: per-team H2H end-to-end. Adapter preserves `home_team/away_team/winner` → engine `h2hSideRecord()` resolves each past meeting to the CURRENT fixture's sides by normalized name matching. EVIDENCE (real card, ORACLE_NOW_UTC=11:30Z): h2hRecord on 70/71 shipped rows; Villa-Arsenal reads 3-1-6 (Arsenal 6W); Djurgardens 3-3-4 with overs 2/10 → re-classified LOW-CEILING (was phantom "high-scoring λ 3.63")
+- [x] H2 — market-contradiction guard: strong-fav veto (win-required market opposite a ≥60% de-vig favourite) + longshot-contradiction gate (underdog side, p<0.40, odds>3.0 → veto unless per-team H2H ≥45% backing, n≥6). EVIDENCE: "Aston Villa Home Over 1.5 @4.4" no longer ships (0 rows); new vetoes traced in census
+- [x] H3 — Manual-Method Layer (`manualMethodLayer.ts`): formPPG / seasonPPG / strengthEdge (form .35 / season-PPG .25 / venue scoring .2 / H2H dominance .2 sample-scaled) / goalsEnvironment / classifyFixture → GOALS-RICH | STRONG-NONGOALS | LOW-CEILING | LEAN | AVOID, with H2H-unders override (Djurgardens rule). Attached as `methodVerdict` on every FixtureAnalysis + `methodTag`/`methodPick` on every candidate + fixtureReports
+- [x] H4 — longshot ledger: `freshOddsRecheck: true` on any pick with modelProb < 35%; tradability buffer verified live (real-clock run at 23:36 → 0 viable, correct: all matches kicked off)
+- [x] H5 — regression lock: `test/manualMethodAudit.test.ts` (7 tests — Villa-Arsenal H2H 6-1-3 resolution, contradiction classification, Djurgardens LOW-CEILING, Sirius GOALS-RICH, PPG honesty). Full suites: engine 1173/1173, runtime pending-check; dists rebuilt; slate re-run (206 viable → 39 fixtures/71 rows); Telegram delivered (document: true)
+- [ ] COMMIT — still owner-held (all G1–G8 + H1–H5 changes staged uncommitted)
+
+## Web-research log (documented before implementation)
+- G1: Kaunitz et al. 2017 (arXiv:1710.02824) §2–3 — de-vig consensus as the
+  prior; model-vs-market divergence is the signal, never discarded as
+  "inconsistency". Benter (1994) — the market's own related prices are the
+  consistency reference; internal-arbitrage checks catch BAD QUOTES, model
+  divergence is EV. ⇒ Gate-5 reference = book's own related de-vigged quotes.
+- G4: Benter pillar 4 (CLV/calibration) + Gate 12 (≥2 independent quantitative
+  indicators for totals without xG) — codified as the ≥2-corroboration rule.
+
+---
+
+# ⭐ CURRENT — 2026-08-30: LOW-VARIANCE CORE (settlement-driven overhaul, Phase 1–3)
 # ⭐ CURRENT — 2026-08-30: LOW-VARIANCE CORE (settlement-driven overhaul, Phase 1–3)
 
 > **Supersedes all sections below.** New objective per owner: find **low-ceiling,

@@ -269,8 +269,16 @@ export function toOracleEngineFixture(
             ? {
                 total: num(s.h2h.total),
                 matches: (s.h2h.matches ?? []).map((m) => ({
-                  homeGoals: m.home_goals ?? 0,
-                  awayGoals: m.away_goals ?? 0,
+                  homeGoals: num(m.home_goals) ?? 0,
+                  awayGoals: num(m.away_goals) ?? 0,
+                  // [2026-08-31 RC9 fix] Preserve team names + winner so the
+                  // engine can resolve PER-TEAM H2H dominance (e.g. Arsenal
+                  // 6W-1D-3L vs Villa). Without these the engine could never
+                  // tell which side of a past match the current home/away
+                  // team was — H2H dominance was structurally unreadable.
+                  homeTeam: typeof m.home_team === "string" ? m.home_team : undefined,
+                  awayTeam: typeof m.away_team === "string" ? m.away_team : undefined,
+                  winner: typeof m.winner === "string" ? m.winner : undefined,
                 })),
               }
             : undefined,

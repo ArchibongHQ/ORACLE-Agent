@@ -51,6 +51,7 @@
 
 // [Phase 2] imports for the absorbed modules below (absoluteSelection /
 // fixtureAnalysisPanel / evGate) — deduplicated across all three sources.
+import { classifyFixture, type ManualMethodVerdict, type MethodTag } from "./manualMethodLayer.js";
 import {
   V3_EDGE_CAP_DEFAULT,
   V3_NOISE_GATE_DEFAULT,
@@ -338,7 +339,19 @@ export interface OracleEngineFixture {
     };
     overunder?: { home?: Record<string, number>; away?: Record<string, number> };
     xg?: { home?: { xgf?: number; xga?: number }; away?: { xgf?: number; xga?: number } };
-    h2h?: { total?: number; matches?: Array<{ homeGoals: number; awayGoals: number }> };
+    h2h?: {
+      total?: number;
+      matches?: Array<{
+        homeGoals: number;
+        awayGoals: number;
+        /** [2026-08-31 RC9 fix] Team names + winner from the sidecar — without
+         *  these, per-team H2H dominance (e.g. Arsenal 6W-1D-3L vs Villa) is
+         *  structurally unreadable and the engine's H2H signals run blind. */
+        homeTeam?: string;
+        awayTeam?: string;
+        winner?: string;
+      }>;
+    };
     availability?: { home?: unknown; away?: unknown };
     congestion?: { home?: { rest_days?: number }; away?: { rest_days?: number } };
     squadAverages?: { home?: unknown; away?: unknown };
@@ -443,6 +456,12 @@ export interface EnsembleInfo {
   lHDc: number;
   lADc: number;
   hasRealXg: boolean;
+  /** [2026-08-31 RC8 fix] Which data class actually priced this λ:
+   *  "xg-ensemble" (real xG blended), "scoring-rates" (scraped goals
+   *  for/against + form), or "league-baseline" (generic league average — the
+   *  weakest basis; DQS is capped and goals markets face the
+   *  ≥2-corroboration rule). Surfaced on every candidate (BTB §8). */
+  lambdaBasis: "xg-ensemble" | "scoring-rates" | "league-baseline";
   formMultiplier: number;
   shrinkageFactor: number;
   nHome: number;
@@ -610,12 +629,167 @@ export const LOW_VARIANCE_TYPES: ReadonlySet<string> = new Set([
  *  ≥ 0.75, positive EV, non-chaotic archetype, and real data quality (DQS ≥ 65)
  *  move the tier up one step (never above A). Chaotic leagues never boost —
  *  that is exactly the high-variance trap the post-mortem flagged. */
+/* ══ [2026-08-31 OWNER DIRECTIVE — GOALS-RICH / LOW-CEILING EMPHASIS] ════════
+ * The Top-39 must prioritize LOW-CEILING (odds-capped, high-probability),
+ * GOALS-RICH goal markets — Over 1.5/2.5, BTTS-Yes, team overs — that are
+ * STRONGLY BACKED BY DATA (real xG, league goal environment, match regime),
+ * PLAYER VALUE (news-intel corroboration: availability/attacking returns)
+ * and MATCH CONTEXT (regime, H2H overs trend, defensive-resilience absence).
+ *
+ * Doctrine compliance (an owner ranking preference, NOT an EV bypass):
+ *  - Value discipline first: EV ≤ 0 is NEVER aligned; the boost only re-orders
+ *    already-qualifying candidates (Gate 10 min-edge, de-vig gates and the
+ *    Under-goals ban all still apply untouched).
+ *  - High-probability / low-ceiling only: prob ≥ GOAL_RICH_MIN_PROB and odds
+ *    ≤ GOAL_RICH_MAX_ODDS — no longshot goal-fishing.
+ *  - Goals context MANDATORY: without ≥1 independent goals-environment signal
+ *    (high-scoring regime, μ ≥ GOAL_RICH_MIN_MU, or goal-rich league baseline)
+ *    the market is never aligned, however clean the price.
+ *  - Evidence-weighted alignment in [0,1]: regime, λ total, league baseline,
+ *    DRI, real xG, DQS, H2H overs trend, news support. Occam-compliant.
+ *  - The Under-goals ban is untouched: low-ceiling emphasis is delivered via
+ *    the HIGH-PROBABILITY side of goal markets (O1.5, team O0.5, BTTS-Yes),
+ *    never by recommending Unders. */
+export const GOAL_RICH_TYPES: ReadonlySet<string> = new Set([
+  "over05",
+  "over15",
+  "over175",
+  "over25",
+  "over225",
+  "over275",
+  "over325",
+  "over35",
+  "team_home_over05",
+  "team_home_over15",
+  "team_away_over05",
+  "team_away_over15",
+  "btts_yes",
+  "fh_over05",
+  "fh_over15",
+  "home_or_over25",
+  "away_or_over25",
+]);
+
+export const GOAL_RICH_MIN_PROB = 0.7;
+export const GOAL_RICH_MAX_ODDS = 2.0;
+export const GOAL_RICH_MIN_MU = 2.75;
+/** Alignment bar for "aligned" status: ≥0.45 means ≥2-3 independent signals. */
+export const GOAL_RICH_ALIGNMENT_BAR = 0.45;
+/** Consensus bonus ceiling for a fully-aligned goal-rich pick (consensus scale
+ *  is ~4–10; 0.9 max keeps the bonus meaningful but never EV-decisive). */
+export const GOAL_RICH_CONSENSUS_WEIGHT = 0.9;
+
+export interface GoalRichAssessment {
+  aligned: boolean;
+  /** Evidence-weighted alignment in [0,1] — the consensus-bonus multiplier. */
+  alignment: number;
+  profile: "goals-rich" | "neutral";
+  reasons: string[];
+}
+
+/** Pure classification of a candidate against the goals-rich/low-ceiling
+ *  directive. Neutral for non-goal markets, negative-EV rows, or goal markets
+ *  priced beyond the low-ceiling band. */
+export function assessGoalRich(input: {
+  marketType: string;
+  prob: number;
+  ev: number;
+  odds: number;
+  lH: number;
+  lA: number;
+  dri: number | null;
+  hasRealXg: boolean;
+  /** [2026-08-31 RC8 fix] true when the λ basis is real xG OR the fixture
+   *  carries ≥2 quantitative goal corroborations — the boost never rewards
+   *  picks the data cannot back. */
+  dataBacked: boolean;
+  dqs: number;
+  leagueGoals: number | null;
+  highScoringRegime: boolean;
+  newsSupports: boolean;
+  h2hOversTrend: boolean;
+}): GoalRichAssessment {
+  const neutral: GoalRichAssessment = {
+    aligned: false,
+    alignment: 0,
+    profile: "neutral",
+    reasons: [],
+  };
+  if (!GOAL_RICH_TYPES.has(input.marketType)) return neutral;
+  if (input.ev <= 0) return neutral; // value discipline — never boost a -EV row
+  if (input.prob < GOAL_RICH_MIN_PROB || input.odds > GOAL_RICH_MAX_ODDS) return neutral;
+  if (!input.dataBacked) return neutral; // data-backing gate — RC8
+
+  const mu = input.lH + input.lA;
+  const reasons: string[] = [];
+  // Mandatory goals-context gate: ≥1 independent goals-environment signal.
+  const envSignals: string[] = [];
+  if (input.highScoringRegime) envSignals.push("high-scoring regime");
+  if (mu >= GOAL_RICH_MIN_MU) envSignals.push(`μ ${mu.toFixed(2)}`);
+  if (input.leagueGoals != null && input.leagueGoals >= 2.8)
+    envSignals.push(`league ${input.leagueGoals.toFixed(2)} gpg`);
+  if (envSignals.length === 0) return neutral;
+  reasons.push(...envSignals);
+
+  let alignment = 0.15; // base for a +EV, low-ceiling goal market with goals context
+  if (mu >= GOAL_RICH_MIN_MU) alignment += 0.15;
+  if (input.highScoringRegime) alignment += 0.2;
+  if (input.leagueGoals != null && input.leagueGoals >= 2.8) alignment += 0.15;
+  if (input.dri == null || input.dri <= 0.4) alignment += 0.1;
+  else reasons.push(`DRI ${input.dri.toFixed(2)} opposes goals`); // honest counter-signal
+  if (input.hasRealXg) {
+    alignment += 0.2;
+    reasons.push("real xG");
+  }
+  if (input.dqs >= 65) {
+    alignment += 0.1;
+    reasons.push(`DQS ${Math.round(input.dqs)}`);
+  }
+  if (input.h2hOversTrend) {
+    alignment += 0.1;
+    reasons.push("H2H overs trend");
+  }
+  if (input.newsSupports) {
+    alignment += 0.1;
+    reasons.push("news-supported");
+  }
+  alignment = Math.min(1, alignment);
+  const aligned = alignment >= GOAL_RICH_ALIGNMENT_BAR;
+  return { aligned, alignment, profile: aligned ? "goals-rich" : "neutral", reasons };
+}
+
+/** [Phase 1.4] Tier boost for qualifying low-variance picks: probability
+ *  ≥ 0.75, positive EV, non-chaotic archetype, and real data quality (DQS ≥ 65)
+ *  move the tier up one step (never above A). Chaotic leagues never boost —
+ *  that is exactly the high-variance trap the post-mortem flagged. */
 export function lowVarianceTierBoost(
   currentTier: "A" | "B" | "C" | "D" | "E",
   opts: { prob: number; ev: number; archetype: LeagueArchetype; dqs: number }
 ): "A" | "B" | "C" | "D" | "E" {
   if (opts.prob < 0.75 || opts.ev <= 0) return currentTier;
   if (opts.archetype === "chaotic" || opts.dqs < 65) return currentTier;
+  const order = ["E", "D", "C", "B", "A"] as const;
+  const idx = order.indexOf(currentTier);
+  return order[Math.min(order.length - 1, idx + 1)];
+}
+
+/** [Owner directive] One-step tier boost for a fully-aligned goals-rich pick:
+ *  requires alignment, prob ≥ 0.75, +EV, real-xG backing, DQS ≥ 65 and a
+ *  non-chaotic archetype (chaotic leagues are the high-variance trap the
+ *  post-mortem flagged — never boosted). Never above A. */
+export function goalRichTierBoost(
+  currentTier: "A" | "B" | "C" | "D" | "E",
+  opts: {
+    aligned: boolean;
+    prob: number;
+    ev: number;
+    archetype: LeagueArchetype;
+    dqs: number;
+    hasRealXg: boolean;
+  }
+): "A" | "B" | "C" | "D" | "E" {
+  if (!opts.aligned || opts.prob < 0.75 || opts.ev <= 0) return currentTier;
+  if (opts.archetype === "chaotic" || opts.dqs < 65 || !opts.hasRealXg) return currentTier;
   const order = ["E", "D", "C", "B", "A"] as const;
   const idx = order.indexOf(currentTier);
   return order[Math.min(order.length - 1, idx + 1)];
@@ -840,6 +1014,13 @@ export function buildEnsembleLambda(
     lA *= awayTilt;
   }
 
+  // [2026-08-31 RC8 fix] Honest λ-basis label: which data class priced this λ.
+  const lambdaBasis: EnsembleInfo["lambdaBasis"] = hasRealXg
+    ? "xg-ensemble"
+    : stats.goals?.home?.avg_scored != null || stats.goals?.away?.avg_scored != null
+      ? "scoring-rates"
+      : "league-baseline";
+
   return {
     lH,
     lA,
@@ -847,6 +1028,7 @@ export function buildEnsembleLambda(
       lHDc,
       lADc,
       hasRealXg,
+      lambdaBasis,
       formMultiplier,
       shrinkageFactor,
       nHome,
@@ -1690,11 +1872,31 @@ export interface OracleBetCandidate {
    *  P_adj = P_blend × (1 − σ_model) × cardFactor. Damped from probBlended when
    *  model-market disagreement (σ) or card-heavy volatility applies. */
   pAdj?: number;
+  /** [2026-08-31 owner directive — goals-rich / low-ceiling emphasis] Profile
+   *  of this candidate vs the directive: "goals-rich" when the market is a
+   *  high-probability (odds ≤ 2.0, prob ≥ 0.70) +EV goal market with ≥1
+   *  goals-environment signal and alignment ≥ 0.45; else "neutral". */
+  goalProfile?: "goals-rich" | "neutral";
+  /** Evidence-weighted alignment in [0,1]; present only when aligned. */
+  goalRichAlignment?: number;
+  /** [2026-08-31 RC8 fix] Which data class priced this candidate's λ:
+   *  "xg-ensemble" | "scoring-rates" | "league-baseline". */
+  lambdaBasis?: "xg-ensemble" | "scoring-rates" | "league-baseline";
+  /** [2026-08-31 RC9 fix] Per-team H2H record, e.g. "6-1-3 (n10, overs 6/10)". */
+  h2hRecord?: string;
+  /** [2026-08-31 H4 fix] True for longshots (prob < 35%) — must be
+   *  re-verified against fresh odds before staking. */
+  freshOddsRecheck?: boolean;
+  /** [2026-08-31 H3] Manual-method classification of this fixture. */
+  methodTag?: MethodTag;
+  methodPick?: string;
 }
 
 export interface FixtureAnalysis {
   fixture: OracleEngineFixture;
   status: "ANALYZED" | "GATE_VETOED" | "SKIPPED_STARTED" | "INSUFFICIENT_DATA";
+  /** [2026-08-31 H3] Manual-method classification (GLM methodology). */
+  methodVerdict?: ManualMethodVerdict;
   lH: number;
   lA: number;
   ensemble: EnsembleInfo;
@@ -1747,6 +1949,15 @@ export interface OracleBetMarketSlate {
   /** [Phase 5] Per-fixture gap manifest (BTB "data is never a blocker") — the
    *  worker reads this to run a second-pass gap-fill before final analysis. */
   gapManifest: Array<{ key: string; fixture: string; missing: string[] }>;
+  /** [2026-08-31 RC5 fix — Veto Census] Slate-wide tally of WHY candidates
+   *  died, by category. The report renders it so "why is X missing?" is
+   *  answerable from the delivered artifact, never from re-running the engine. */
+  vetoCensus: {
+    total: number;
+    byCategory: Record<string, number>;
+    /** Most informative vetoes per category (bounded, deduped by label). */
+    samples: Record<string, string[]>;
+  };
   /** [Phase 2/3] Per-fixture producers (single-source-of-truth): green flags,
    *  absolute-selection block, and the model-vs-market panel for the report.
    *  The engine is now the ONLY producer of these — the runtime/worker no
@@ -1759,6 +1970,12 @@ export interface OracleBetMarketSlate {
     absoluteSelection: EngineAbsoluteSelection;
     panel?: EnginePanel;
     status: FixtureAnalysis["status"];
+    /** [2026-08-31 RC5 fix] Top vetoes for this fixture — WHY markets are missing. */
+    topVetoes: string[];
+    /** [2026-08-31 H3] Manual-method classification (GLM methodology). */
+    methodVerdict: ManualMethodVerdict | null;
+    /** One-line summary: "TAG: pick (conf X%, env Y)". */
+    h2hRecord: string | null;
     league: string;
     stats: EngineStatsBlock;
     qc: Array<{ check: string; ok: boolean; evidence: string }>;
@@ -1785,14 +2002,169 @@ export interface OracleBetMarketSlate {
 
 function engineFamilyOf(mt: MarketType): string {
   const s = mt as string;
+  // [2026-08-31 RC2 fix — granular families] Previously ALL plain goals
+  // (over*/under*/team_*) collapsed into ONE "goals-total" family, so O0.5,
+  // O1.5, O2.5 and team-totals cannibalized each other (only one could ship
+  // per fixture), while or-side proxies (home_or_over25/away_or_over25) and
+  // fh/sh half-totals routed to "result", escaping the goals competition
+  // entirely. Now: totals, team-totals, fh/sh half-totals and or-side proxies
+  // each get their own family — plain markets compete fairly, proxies can no
+  // longer evict them, and the side-conflict guard (RC3) governs proxies.
   if (s.startsWith("ah_")) return "asian-handicap";
   if (s === "dc1x_and_over25" || s === "dc12_and_over25" || s === "dcx2_and_over25")
     return "dc-combo";
   if (s.startsWith("sh_dc")) return "sh-double-chance";
   if (s.startsWith("dc_") || s.startsWith("dnb_")) return "insurance";
   if (s.startsWith("btts_")) return "btts";
-  if (s.startsWith("over") || s.startsWith("under") || s.startsWith("team_")) return "goals-total";
+  if (s.startsWith("team_")) return "team-totals";
+  if (s.startsWith("fh_")) return "fh-totals";
+  if (s.startsWith("sh_")) return "sh-totals";
+  if (s === "home_or_over25" || s === "away_or_over25") return "or-side";
+  if (s.startsWith("over") || s.startsWith("under")) return "goals-ou";
   return "result";
+}
+
+/** [2026-08-31 RC3 fix — side-conflict guard] Core-side classification for the
+ *  slate's delivery invariant: a fixture can never ship products on OPPOSITE
+ *  core sides (e.g. "Home/Draw & Over 2.5" alongside "Away or Over 2.5" — the
+ *  08-31 owner audit found exactly this contradictory pairing on
+ *  Djurgardens). Not mathematical complementarity — OPPOSING ADVICE: the
+ *  slate cannot simultaneously back the home side and the away side of one
+ *  match. Totals/BTTS/fh/sh/both-sides products are neutral. */
+export function sideOfMarket(mt: string): "home" | "away" | "neutral" {
+  const s = mt as string;
+  if (
+    s === "dc_1x" ||
+    s === "dc1x_and_over25" ||
+    s === "dnb_home" ||
+    s.startsWith("ah_home_") ||
+    s.startsWith("team_home_") ||
+    s === "home_either_half" ||
+    s === "home_or_over25" ||
+    s === "home_or_under25" ||
+    s === "home_to_qualify" ||
+    s === "htft_home_home" ||
+    s === "htft_draw_home" ||
+    s === "sh_dc_1x"
+  )
+    return "home";
+  if (
+    s === "dc_x2" ||
+    s === "dcx2_and_over25" ||
+    s === "dnb_away" ||
+    s.startsWith("ah_away_") ||
+    s.startsWith("team_away_") ||
+    s === "away_either_half" ||
+    s === "away_or_over25" ||
+    s === "away_or_under25" ||
+    s === "away_to_qualify" ||
+    s === "htft_away_away" ||
+    s === "htft_draw_away" ||
+    s === "sh_dc_x2"
+  )
+    return "away";
+  return "neutral";
+}
+
+/** [2026-08-31 RC9 fix — per-team H2H record] Resolves each past meeting to
+ *  the CURRENT fixture's sides via normalized team-name matching (the sidecar
+ *  stores each match's own home/away, which is NOT the current fixture's).
+ *  This is the exact manual-method resolution the owner's independent audit
+ *  used (Arsenal 6W-1D-3L vs Villa) — previously structurally impossible in
+ *  the engine because team names were dropped at the adapter. */
+export interface H2HSideRecord {
+  homeWins: number;
+  draws: number;
+  awayWins: number;
+  /** Meetings with 3+ goals / resolved meetings. */
+  overs: number;
+  sample: number;
+  /** Per-team win share — only when the sample is doctrine-usable (≥6). */
+  homeShare: number | null;
+  awayShare: number | null;
+  /** True when that side's H2H win share ≥ 45% on a ≥6 sample. */
+  h2hBackedHome: boolean;
+  h2hBackedAway: boolean;
+}
+
+export function h2hSideRecord(fx: OracleEngineFixture): H2HSideRecord {
+  const matches = fx.stats?.h2h?.matches ?? [];
+  const norm = (t: string | undefined): string => (t ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const homeN = norm(fx.home);
+  const awayN = norm(fx.away);
+  let homeWins = 0;
+  let draws = 0;
+  let awayWins = 0;
+  let overs = 0;
+  let sample = 0;
+  for (const m of matches) {
+    const hg = m.homeGoals;
+    const ag = m.awayGoals;
+    if (!Number.isFinite(hg) || !Number.isFinite(ag)) continue;
+    sample += 1;
+    if ((hg as number) + (ag as number) > 2.5) overs += 1;
+    const mh = norm(m.homeTeam);
+    const ma = norm(m.awayTeam);
+    let curHomeIsFixtureHome: boolean | null = null;
+    if (homeN && mh && (mh.includes(homeN) || homeN.includes(mh))) curHomeIsFixtureHome = true;
+    else if (homeN && ma && (ma.includes(homeN) || homeN.includes(ma)))
+      curHomeIsFixtureHome = false;
+    else if (awayN && mh && (mh.includes(awayN) || awayN.includes(mh)))
+      curHomeIsFixtureHome = false;
+    else if (awayN && ma && (ma.includes(awayN) || awayN.includes(ma))) curHomeIsFixtureHome = true;
+    if (curHomeIsFixtureHome == null) continue;
+    const fixtureHomeGoals = curHomeIsFixtureHome ? (hg as number) : (ag as number);
+    const fixtureAwayGoals = curHomeIsFixtureHome ? (ag as number) : (hg as number);
+    if (fixtureHomeGoals > fixtureAwayGoals) homeWins += 1;
+    else if (fixtureHomeGoals < fixtureAwayGoals) awayWins += 1;
+    else draws += 1;
+  }
+  const homeShare = sample >= 6 ? homeWins / sample : null;
+  const awayShare = sample >= 6 ? awayWins / sample : null;
+  return {
+    homeWins,
+    draws,
+    awayWins,
+    overs,
+    sample,
+    homeShare,
+    awayShare,
+    h2hBackedHome: homeShare != null && homeShare >= 0.45,
+    h2hBackedAway: awayShare != null && awayShare >= 0.45,
+  };
+}
+
+/** [2026-08-31 H2 fix] Markets whose payout REQUIRES the named side to win /
+ *  not-lose (AH +lines are insurance and deliberately excluded). Used by the
+ *  market-contradiction guard: these are hard-vetoed on the side OPPOSITE a
+ *  ≥60% de-vigged market favourite. */
+export function winRequiredSideOf(mt: string): "home" | "away" | null {
+  const s = mt as string;
+  if (
+    s === "dc_1x" ||
+    s === "dc1x_and_over25" ||
+    s === "dnb_home" ||
+    s === "home_either_half" ||
+    s === "home_to_qualify" ||
+    s === "htft_home_home" ||
+    s === "htft_draw_home" ||
+    s === "sh_dc_1x" ||
+    s.startsWith("ah_home_minus")
+  )
+    return "home";
+  if (
+    s === "dc_x2" ||
+    s === "dcx2_and_over25" ||
+    s === "dnb_away" ||
+    s === "away_either_half" ||
+    s === "away_to_qualify" ||
+    s === "htft_away_away" ||
+    s === "htft_draw_away" ||
+    s === "sh_dc_x2" ||
+    s.startsWith("ah_away_minus")
+  )
+    return "away";
+  return null;
 }
 
 /** Derive engine green flags from a completed fixture analysis. */
@@ -2840,10 +3212,26 @@ export function analyzeFixture(
   };
 
   // Pre-match only — never recommend on a started/finished fixture.
+  // [2026-08-31 RC6 fix — tradability buffer] Additionally skip fixtures
+  // kicking off within ORACLE_TRADABILITY_BUFFER_MIN (default 45): a pick
+  // delivered minutes before kickoff cannot be acted on at the analyzed
+  // price — untradable-by-construction, so it never ships.
   try {
     const ko = new Date(fx.kickoffUtc);
     if (Number.isFinite(ko.getTime()) && ko.getTime() <= nowUtc.getTime()) {
       return { ...base, status: "SKIPPED_STARTED", skipReason: "kickoff passed" };
+    }
+    const bufferMin = Number(process.env.ORACLE_TRADABILITY_BUFFER_MIN ?? 45);
+    if (
+      Number.isFinite(bufferMin) &&
+      bufferMin > 0 &&
+      ko.getTime() - nowUtc.getTime() < bufferMin * 60 * 1000
+    ) {
+      return {
+        ...base,
+        status: "SKIPPED_STARTED",
+        skipReason: `kickoff inside ${bufferMin}min tradability buffer`,
+      };
     }
   } catch {
     /* unparseable kickoff — proceed (sidecar is pre-match by construction) */
@@ -2868,6 +3256,16 @@ export function analyzeFixture(
   }
 
   const { lH, lA, info } = buildEnsembleLambda(fx, lakeBaselines);
+  // [2026-08-31 RC8 fix — DQS λ-basis cap] DQS measures stats-spec completeness,
+  // NOT λ quality: the audit found fallback-λ fixtures scoring DQS 83–100 while
+  // 92% of shipped picks were priced WITHOUT real xG. The DQS a candidate
+  // reports must reflect the data class that actually priced it:
+  //   market-implied/league-baseline λ → capped at 60 (weak-data edge is
+  //     graded down, never silently treated as strong-data — BTB §3);
+  //   scoring-rates λ → capped at 85;
+  //   real-xG ensemble → uncapped.
+  if (info.lambdaBasis === "league-baseline") base.dqs = Math.min(base.dqs, 60);
+  else if (info.lambdaBasis === "scoring-rates") base.dqs = Math.min(base.dqs, 85);
   const mat = buildMatrix(lH, lA, info.rho);
   const { pHome, pDraw, pAway } = resultProbs(mat);
 
@@ -2963,6 +3361,75 @@ export function analyzeFixture(
 
   const regime = detectRegime(lH, lA, fx, fair);
 
+  // [2026-08-31 RC8 fix] Goal corroboration inventory — the fixture's own
+  // scraped QUANTITATIVE goals indicators (Gate 12: narratives alone never
+  // produce a totals pick). Counted once per fixture; goals markets priced on
+  // fallback λ need ≥2 of these to ship (rule below), and the goals-rich
+  // consensus boost requires the same data backing.
+  const goalCorroborationNotes: string[] = [];
+  if (regime.highScoring) goalCorroborationNotes.push("high-scoring regime");
+  if (getLeagueParams(fx.league, lakeBaselines) >= 2.8)
+    goalCorroborationNotes.push("league ≥2.8 gpg");
+  {
+    const ms = fx.stats?.h2h?.matches ?? [];
+    if ((fx.stats?.h2h?.total ?? 0) >= 3 && ms.length > 0) {
+      const overs = ms.filter((m) => m.homeGoals + m.awayGoals > 2.5).length;
+      if (overs / ms.length >= 0.6) goalCorroborationNotes.push("H2H overs trend");
+    }
+  }
+  {
+    const ouH = fx.stats?.overunder?.home;
+    const ouA = fx.stats?.overunder?.away;
+    const avgRate = (ou: unknown): number | null => {
+      if (!ou || typeof ou !== "object") return null;
+      const vals = Object.values(ou as Record<string, unknown>).filter(
+        (v): v is number => typeof v === "number"
+      );
+      if (!vals.length) return null;
+      const scale = Math.max(...vals) > 1.5 ? 100 : 1;
+      return vals.reduce((s, v) => s + v / scale, 0) / vals.length;
+    };
+    const rH = avgRate(ouH);
+    const rA = avgRate(ouA);
+    if (rH != null && rA != null && (rH + rA) / 2 > 0.6)
+      goalCorroborationNotes.push("O/U hit-rates >60%");
+  }
+  {
+    const rec = fx.stats?.recentMatches;
+    const sides = [rec?.home ?? [], rec?.away ?? []];
+    const withGoals = sides.filter((arr) => Array.isArray(arr) && arr.length >= 3);
+    if (withGoals.length === 2) {
+      const avg = (arr: Array<{ gf: number; ga: number }>): number =>
+        arr.reduce((s, m) => s + (m.gf ?? 0) + (m.ga ?? 0), 0) / arr.length;
+      const combined =
+        (avg(withGoals[0] as Array<{ gf: number; ga: number }>) +
+          avg(withGoals[1] as Array<{ gf: number; ga: number }>)) /
+        2;
+      if (combined >= 2.5)
+        goalCorroborationNotes.push(`recency goals ${combined.toFixed(1)}/match`);
+    }
+  }
+  const goalCorroborations = goalCorroborationNotes.length;
+
+  // [2026-08-31 RC9 fix] Per-team H2H record — now functional end-to-end
+  // (adapter preserves team names; this resolves them to the fixture's sides).
+  const h2hRec = h2hSideRecord(fx);
+
+  // [2026-08-31 H3] Manual-Method verdict — the owner-approved independent
+  // analysis methodology, computed per fixture and shipped on every candidate
+  // + the fixture report. Market de-vig is the sanity anchor; `fair` may be
+  // null (no 1X2) → neutral market so side tags degrade to LEAN at most.
+  const methodVerdict = classifyFixture({
+    goalsHome: s0.goals?.home,
+    goalsAway: s0.goals?.away,
+    formHome: s0.form?.home?.last5,
+    formAway: s0.form?.away?.last5,
+    standingsHome: s0.standings?.home,
+    standingsAway: s0.standings?.away,
+    h2h: h2hRec,
+    market: fair ?? [1 / 3, 1 / 3, 1 / 3],
+  });
+
   // [M1, BTB §6 NO-BET trigger] Material conflicting news sources → do not
   // recommend anything for this fixture (the edge rests on an evidence chain
   // a source conflict breaks). Non-gating annotation is NOT enough here: news
@@ -2999,6 +3466,16 @@ export function analyzeFixture(
         ? `H2H overs ${overs}/${ms.length}`
         : `H2H unders ${ms.length - overs}/${ms.length}`
     );
+    // [2026-08-31 RC9 fix] Per-team H2H dominance is now a citable stat.
+    if (h2hRec.sample >= 6) {
+      const leader =
+        h2hRec.homeWins > h2hRec.awayWins
+          ? `home leads ${h2hRec.homeWins}-${h2hRec.awayWins}`
+          : h2hRec.awayWins > h2hRec.homeWins
+            ? `away leads ${h2hRec.awayWins}-${h2hRec.homeWins}`
+            : "level";
+      statBacking.push(`H2H dominance: ${leader} (${h2hRec.sample} meetings)`);
+    }
   }
   if (s0.form?.home?.last5 && s0.form?.away?.last5) {
     const wins = (s: string | undefined): number => (s?.toUpperCase().match(/W/g) ?? []).length;
@@ -3402,27 +3879,30 @@ export function analyzeFixture(
 
     // Blended probability — the number that is actually bet.
     const probBlended = Math.max(0.01, Math.min(0.99, (1 - wModel) * qFair + wModel * pModel));
-    // [Gate 5 HARD] Mechanical derived markets (DC/DNB/AH +/-0.5) must be
-    // internally consistent with our own raw 1X2 grid. A quoted de-vigged
-    // price implying >3pp divergence from the 1X2-derived value is presumed
-    // erroneous -> discard (owner doctrine v3, blocking).
+    // [Gate 5 HARD — re-anchored 2026-08-31, RC1 fix] Doctrine (Benter 1994;
+    // Kaunitz arXiv:1710.02824): a book-INTERNAL consistency check catches
+    // erroneous quotes; model-vs-market divergence is the EDGE and belongs to
+    // the EV pipeline, never to a veto. Mechanical 1X2 derivatives (DC, DNB,
+    // AH) are checked against the market-anchored grid whose supremacy is
+    // reproduced from the book's OWN de-vigged 1X2 — a book-internal test at
+    // the sample-scaled bar. TOTALS markets (over/under/team/fh/sh) are NOT
+    // mechanically derivable from the 1X2: the old check anchored the grid's
+    // total to the MODEL's μ and thereby vetoed the model's own disagreement
+    // with the book — killing 652 plain-goals candidates on the 08-31 card
+    // (Djurgardens O2.5 @1.54: model 70% vs book 62% = +14% EV, vetoed while
+    // its or-side proxy passed). Totals now get ONLY a wide 15pp stale-quote
+    // detector (trustworthy real-xG λ required) — mispricings below that bar
+    // are harvested as EV, exactly as the doctrine demands.
     if (qFair !== bookProb) {
       let derived: number | null = null;
       const _mt = raw.marketType;
-      // [BTB §4 Gate 5 + v3 §6d] Every MECHANICAL derivative (DC, DNB,
-      // all AH lines incl. quarter-lines, Asian-totals quarter-lines) must
-      // agree with the value implied by OUR OWN scoreline grid. A quoted
-      // de-vigged price implying >3pp divergence is presumed erroneous.
-      if (
-        _mt.startsWith("dc_") ||
-        _mt.startsWith("dnb_") ||
-        _mt.startsWith("ah_") ||
-        _mt.startsWith("fh_") ||
-        _mt.startsWith("sh_") ||
-        _mt.startsWith("team_") ||
+      const isTotalsFamily =
         _mt.startsWith("over") ||
-        _mt.startsWith("under")
-      ) {
+        _mt.startsWith("under") ||
+        _mt.startsWith("team_") ||
+        _mt.startsWith("fh_") ||
+        _mt.startsWith("sh_");
+      if (_mt.startsWith("dc_") || _mt.startsWith("dnb_") || _mt.startsWith("ah_")) {
         // [2026-08-28 audit FIX] Grid-derived value uses the MARKET-ANCHORED
         // λs (lHg/lAg) — supremacy matched to the de-vigged 1X2, total μ kept.
         derived = marketProbFromLambda(lHg, lAg, _mt, info.rho);
@@ -3433,7 +3913,8 @@ export function analyzeFixture(
       // is thin early season — and a 1-match μ is untrustworthy even when xG
       // happen to be present (hasRealXg no longer forces the strict bar).
       // Doctrinal 3pp bar when the grid is trustworthy (≥6-match samples);
-      // 6pp under 6 matches, 10pp under 3.
+      // 6pp under 6 matches, 10pp under 3. [2026-08-31] applies to the
+      // book-internal DC/DNB/AH check ONLY.
       const gate5MinN = Math.min(fx.nHome ?? 0, fx.nAway ?? 0);
       const gate5Tol = gate5MinN < 3 ? 0.1 : gate5MinN < 6 ? 0.06 : 0.03;
       if (derived != null && Math.abs(qFair - derived) > gate5Tol) {
@@ -3441,6 +3922,18 @@ export function analyzeFixture(
           `${raw.label}: cross-market inconsistent quote (de-vigged ${(qFair * 100).toFixed(1)}% vs grid-derived ${(derived * 100).toFixed(1)}%, tol ${(gate5Tol * 100).toFixed(0)}pp @ n=${gate5MinN})`
         );
         continue;
+      }
+      // [2026-08-31 RC1 fix] Totals stale-quote detector — 15pp wide bar,
+      // real-xG λ only. A divergence this large from a trustworthy λ is
+      // presumptively a broken/stale quote, not a harvestable edge.
+      if (isTotalsFamily && info.hasRealXg) {
+        const gridTotals = marketProbFromLambda(lHg, lAg, _mt, info.rho);
+        if (Math.abs(qFair - gridTotals) > 0.15) {
+          vetoedBy.push(
+            `${raw.label}: totals quote diverges ${(Math.abs(qFair - gridTotals) * 100).toFixed(1)}pp from real-xG grid (stale/error bar 15pp @ n=${gate5MinN})`
+          );
+          continue;
+        }
       }
     }
     // [2026-08-29 Phase 1.2 — DRI blocking gate] Defensive Resilience Index
@@ -3479,6 +3972,22 @@ export function analyzeFixture(
     ) {
       vetoedBy.push(
         `${raw.label}: archetype filter — chaotic league blocks deep handicap nets (red-card collapse risk)`
+      );
+      continue;
+    }
+
+    // [2026-08-31 RC8 fix — ≥2-corroboration rule, Gate-12 doctrine] A plain
+    // goals/BTTS-Yes pick priced on FALLBACK λ (no real xG) must be backed by
+    // ≥2 INDEPENDENT quantitative corroborations from the fixture's own scraped
+    // data; narrative signals alone can never produce a goals pick. Otherwise
+    // NO BET — recorded in vetoedBy (never silently dropped).
+    const isPlainGoals =
+      /^(over05|over15|over175|over25|team_(home|away)_over05|team_(home|away)_over15|btts_yes)$/.test(
+        mtStr
+      );
+    if (isPlainGoals && !info.hasRealXg && goalCorroborations < 2) {
+      vetoedBy.push(
+        `${raw.label}: insufficient data backing — fallback λ (${info.lambdaBasis}) with ${goalCorroborations}/2 quantitative corroborations (need ≥2: ${goalCorroborationNotes.join(", ") || "none"})`
       );
       continue;
     }
@@ -3617,7 +4126,12 @@ export function analyzeFixture(
     const adjustedEdgePp = rawEdgePp - occam;
     const minEdgePp = strongScrapedBacking ? 1.2 : MIN_EDGE_PCT;
     if (adjustedEdgePp < minEdgePp) {
-      continue; // silent discard — noise, not edge
+      // [2026-08-31 RC5 fix] No longer silent — the report must answer
+      // "why is this market missing?" (the 08-31 audit's unanswerable question).
+      vetoedBy.push(
+        `${raw.label}: below min-edge (${adjustedEdgePp.toFixed(1)}pp < ${minEdgePp}pp bar)`
+      );
+      continue;
     }
 
     // [Phase 7 #4] True-EV floor at the OFFERED price (evGate.ts's
@@ -3629,7 +4143,11 @@ export function analyzeFixture(
     // is computed from the REAL joined odds (findBookOdds), not de-vigged
     // fair-price proxies — exactly the "EV from real joined odds" defect fix.
     if (!(ev > V3_EV_FLOOR_DEFAULT)) {
-      continue; // negative/zero true EV at the real price — never bet
+      // [2026-08-31 RC5 fix] Traced, not silent.
+      vetoedBy.push(
+        `${raw.label}: negative true EV at offered price (${(ev * 100).toFixed(1)}%) after market-prior blend`
+      );
+      continue;
     }
 
     // [Benter/Kaunitz] Consensus edge gate: for plain 1X2, model must ALSO beat
@@ -3652,7 +4170,9 @@ export function analyzeFixture(
     // the direct fix for "no corroborating flags" picks reaching the Top-39.
     const corroboration = [...new Set([...regime.signals, ...statBacking, ...doctrineFlags])];
     if (corroboration.length === 0) {
-      continue; // unsupported by any scraped signal — not analyzable for value
+      // [2026-08-31 RC5 fix] Traced, not silent.
+      vetoedBy.push(`${raw.label}: no corroborating scraped signal`);
+      continue;
     }
 
     // [Owner fix] DIRECTION-AWARE SUPPORT — the cited stats must actually
@@ -3718,6 +4238,39 @@ export function analyzeFixture(
       // must at least be direction-supported by the low-scoring regime.
       // [v3 §6c] Covers under15/25/35 plus quarter-lines and FH unders.
       if (!regime.lowScoring) continue;
+    }
+
+    // [2026-08-31 H2 fix — market-contradiction guard] Two invariant checks
+    // against the fixture's own de-vigged 1X2 (`fair`):
+    //  1. STRONG-FAV VETO: a win-required market (DC-1X, DNB, AH −lines,
+    //     either-half, HT/FT, DC+O2.5) on the side OPPOSITE a ≥60% de-vigged
+    //     favourite is contradictory advice — vetoed.
+    //  2. LONGSHOT-CONTRADICTION GATE: an underdog-side candidate with
+    //     modelProb < 40% and odds > 3.0 is vetoed UNLESS the per-team H2H
+    //     record (now functional — RC9) backs that side at ≥45% wins on a
+    //     ≥6 sample. This is the manual-method discipline that killed
+    //     "Aston Villa Home Over 1.5 @4.4" against Arsenal's 6-1-3 H2H
+    //     while keeping legitimate H2H-backed underdogs (Ajax +0.5, Dila).
+    if (fair) {
+      const favSide = fair[0] >= 0.6 ? "home" : fair[2] >= 0.6 ? "away" : null;
+      if (favSide) {
+        const wr = winRequiredSideOf(mtStr);
+        if (wr && wr !== favSide) {
+          vetoedBy.push(
+            `${raw.label}: contradicts the de-vigged market favourite (${favSide} at ${(Math.max(fair[0], fair[2]) * 100).toFixed(1)}%) — win-required market on the opposing side`
+          );
+          continue;
+        }
+        const candSide = sideOfMarket(mtStr);
+        const underdogSide = favSide === "home" ? "away" : "home";
+        const h2hBacked = favSide === "home" ? h2hRec.h2hBackedAway : h2hRec.h2hBackedHome;
+        if (candSide === underdogSide && prob < 0.4 && raw.odds > 3.0 && !h2hBacked) {
+          vetoedBy.push(
+            `${raw.label}: longshot contradicts market favourite (${favSide}) — underdog H2H ${h2hRec.homeWins}-${h2hRec.draws}-${h2hRec.awayWins} @ n=${h2hRec.sample} (no ≥45% backing)`
+          );
+          continue;
+        }
+      }
     }
 
     // [Gate 12 BLOCKING - totals/BTTS base-rate anchoring] Estimate must stay
@@ -3825,6 +4378,31 @@ export function analyzeFixture(
     if (cls === "Recommended" && prob <= 0.55) cls = "Viable / Conservative";
 
     const flagCount = 7 - gateReasons.length;
+    // [2026-08-31 OWNER DIRECTIVE — goals-rich / low-ceiling alignment]
+    const goalRich = assessGoalRich({
+      marketType: raw.marketType as string,
+      prob,
+      ev,
+      odds: raw.odds,
+      lH,
+      lA,
+      dri,
+      hasRealXg: info.hasRealXg,
+      dataBacked: info.hasRealXg || goalCorroborations >= 2,
+      dqs: base.dqs,
+      leagueGoals: getLeagueParams(fx.league, lakeBaselines),
+      highScoringRegime: regime.highScoring,
+      newsSupports: news.supportsRecommendation,
+      h2hOversTrend:
+        (fx.stats?.h2h?.total ?? 0) >= 3 &&
+        (() => {
+          const ms = fx.stats?.h2h?.matches ?? [];
+          return (
+            ms.length > 0 &&
+            ms.filter((m) => m.homeGoals + m.awayGoals > 2.5).length / ms.length >= 0.6
+          );
+        })(),
+    });
     const consensus =
       flagCount +
       (base.dqs / 100) * 3 +
@@ -3832,7 +4410,11 @@ export function analyzeFixture(
       // [BTB-doctrine] Reward forecastable, high-reliability fixtures (never
       // hard-code league labels); slight penalty for low-reliability comps.
       (compCls.reliabilityCoeff - 0.8) * 1.5 +
-      fsp.score * 0.6;
+      fsp.score * 0.6 +
+      // [2026-08-31 owner directive] Re-order qualifying candidates toward
+      // goal-rich, low-ceiling, data-backed goal markets. Re-ranking only —
+      // the EV gate, min-edge bar and Under ban are untouched upstream.
+      (goalRich.aligned ? GOAL_RICH_CONSENSUS_WEIGHT * goalRich.alignment : 0);
 
     // GEM detection (+EV prompt §13/§30): non-obvious family with positive EV,
     // supported by regime agreement + adequate data quality. [M1] News-intel
@@ -3913,30 +4495,58 @@ export function analyzeFixture(
       classification: cls,
       // [2026-08-29 Phase 1.4] Low-variance tier boost: qualifying structural
       // picks (p ≥ 0.75, +EV, non-chaotic, DQS ≥ 65) move up one tier step.
-      tier: lowVarianceTierBoost(
-        newsTierShift(
-          fx,
-          cls === "STRONGLY Recommended"
-            ? "A"
-            : cls === "Recommended"
-              ? "B"
-              : cls === "Viable / Conservative"
-                ? "C"
-                : cls === "Consider"
-                  ? "D"
-                  : "E"
-        ) as "A" | "B" | "C" | "D" | "E",
-        { prob, ev, archetype: leagueArchetype, dqs: base.dqs }
+      // [2026-08-31 owner directive] Goals-rich aligned picks get the same
+      // one-step opportunity (extra real-xG requirement) — never stacked above A.
+      tier: goalRichTierBoost(
+        lowVarianceTierBoost(
+          newsTierShift(
+            fx,
+            cls === "STRONGLY Recommended"
+              ? "A"
+              : cls === "Recommended"
+                ? "B"
+                : cls === "Viable / Conservative"
+                  ? "C"
+                  : cls === "Consider"
+                    ? "D"
+                    : "E"
+          ) as "A" | "B" | "C" | "D" | "E",
+          { prob, ev, archetype: leagueArchetype, dqs: base.dqs }
+        ),
+        {
+          aligned: goalRich.aligned,
+          prob,
+          ev,
+          archetype: leagueArchetype,
+          dqs: base.dqs,
+          hasRealXg: info.hasRealXg,
+        }
       ),
       // [2026-08-29 Phase 1] Low-Variance Core annotations.
       leagueArchetype,
       dri,
       lowVariance: LOW_VARIANCE_TYPES.has(raw.marketType as string),
       pAdj: prob,
+      // [2026-08-31 owner directive — goals-rich / low-ceiling annotations]
+      goalProfile: goalRich.profile,
+      ...(goalRich.aligned ? { goalRichAlignment: Number(goalRich.alignment.toFixed(2)) } : {}),
       occamPenalty: occam,
       regime: regimeTag,
+      lambdaBasis: info.lambdaBasis,
+      // [2026-08-31 RC9 fix] Per-team H2H record shipped on every row.
+      ...(h2hRec.sample > 0
+        ? {
+            h2hRecord: `${h2hRec.homeWins}-${h2hRec.draws}-${h2hRec.awayWins} (n${h2hRec.sample}, overs ${h2hRec.overs}/${h2hRec.sample})`,
+          }
+        : {}),
+      // [2026-08-31 H4 fix] Longshot ledger — low-probability picks are
+      // flagged for mandatory fresh-odds re-verification before staking.
+      ...(prob < 0.35 ? { freshOddsRecheck: true } : {}),
+      // [2026-08-31 H3] Manual-method classification.
+      methodTag: methodVerdict.tag,
+      methodPick: methodVerdict.pick,
       rationale: clampRationale(
-        `single-λ (${lH.toFixed(2)}–${lA.toFixed(2)}) ${regimeTag}; DQS ${base.dqs}${info.hfaApplied ? "; HFA 1.10" : "; venue-split"}${info.hasRealXg ? "; real xG" : ""}${newsNote}`
+        `single-λ (${lH.toFixed(2)}–${lA.toFixed(2)}) ${regimeTag}; DQS ${base.dqs}; λ-basis ${info.lambdaBasis}${info.hfaApplied ? "; HFA 1.10" : "; venue-split"}${info.hasRealXg ? "; real xG" : `; ${goalCorroborations} goal corroboration(s)`}${newsNote}${goalRich.aligned ? `; GOALS-RICH aligned ${(goalRich.alignment * 100).toFixed(0)}% (${goalRich.reasons.slice(0, 4).join(", ")})` : ""}`
       ),
       source: "holistic",
       gem,
@@ -4032,6 +4642,8 @@ export function analyzeFixture(
     pDraw,
     pAway,
     regime,
+    // [2026-08-31 H3] Manual-method classification shipped on the analysis.
+    methodVerdict,
     candidates: top,
     vetoedBy,
   };
@@ -4437,7 +5049,12 @@ export function runOracleBetMarketEngine(
       // GG and NG sides…). Anti-hallucination delivery invariant.
       const compMt = CATALOGUE_COMPLEMENT[c.marketType];
       if (compMt && fams.has(`pair:${compMt}`)) continue;
+      // [2026-08-31 RC3 fix — side-conflict guard] A fixture can never carry
+      // products on OPPOSITE core sides (home-side vs away-side advice).
+      const side = sideOfMarket(c.marketType as string);
+      if (side !== "neutral" && fams.has(`side:${side === "home" ? "away" : "home"}`)) continue;
       fams.add(fam);
+      if (side !== "neutral") fams.add(`side:${side}`);
       fams.add(`pair:${String(c.marketType)}`);
       selectedFixtures.add(fxKey);
       selected.push(c);
@@ -4594,6 +5211,15 @@ export function runOracleBetMarketEngine(
         })),
       },
       status: a.status,
+      // [2026-08-31 RC5 fix] Top vetoes per fixture — the WHY behind every
+      // missing market, surfaced in the report instead of hidden in the engine.
+      topVetoes: a.vetoedBy.slice(0, 5),
+      // [2026-08-31 H3] Manual-method classification + H2H record.
+      methodVerdict: a.methodVerdict ?? null,
+      h2hRecord:
+        a.status === "ANALYZED" && a.methodVerdict
+          ? `${a.methodVerdict.tag}: ${a.methodVerdict.pick} (conf ${Math.round(a.methodVerdict.confidence * 100)}%, env ${a.methodVerdict.environment.toFixed(2)})`
+          : null,
       league: fx.league,
       stats: buildEngineStatsBlock(fx),
       qc: buildEngineQc(a),
@@ -4612,6 +5238,39 @@ export function runOracleBetMarketEngine(
     };
   });
 
+  // [2026-08-31 RC5 fix — Veto Census] Tally every veto by category across the
+  // slate so the report can show WHY markets are missing. Categories match the
+  // engine's own veto strings; "other" catches anything unrecognized.
+  const vetoCensusSamples: Record<string, string[]> = {};
+  const categorizeVeto = (v: string): string => {
+    if (v.includes("under-ban")) return "under-ban (owner rule)";
+    if (v.includes("cross-market inconsistent")) return "gate5 book-internal check";
+    if (v.includes("stale/error bar")) return "totals stale-quote detector";
+    if (v.includes("below min-edge")) return "min-edge bar";
+    if (v.includes("negative true EV")) return "EV floor";
+    if (v.includes("insufficient data backing")) return "data-backing (≥2 corroboration)";
+    if (v.includes("archetype filter")) return "league archetype";
+    if (v.includes("combo decoupled")) return "combo leg edge";
+    if (v.includes("deep total")) return "deep-total λ guard";
+    if (v.includes("DRI veto")) return "defensive resilience";
+    if (v.includes("goals-down profile")) return "goals-down profile";
+    if (v.includes("no corroborating scraped signal")) return "zero corroboration";
+    if (v.includes("capped")) return "implausible-edge cap";
+    if (v.includes("NO BET (news)")) return "news conflict";
+    return "other";
+  };
+  const vetoCensusByCategory: Record<string, number> = {};
+  let vetoCensusTotal = 0;
+  for (const a of analyses) {
+    for (const v of a.vetoedBy) {
+      vetoCensusTotal += 1;
+      const cat = categorizeVeto(v);
+      vetoCensusByCategory[cat] = (vetoCensusByCategory[cat] ?? 0) + 1;
+      const bucket = (vetoCensusSamples[cat] ??= []);
+      if (bucket.length < 3 && !bucket.includes(v)) bucket.push(v);
+    }
+  }
+
   return {
     date: opts.date,
     analysisVersion: "3.0-oracle-bet-market-engine",
@@ -4620,6 +5279,11 @@ export function runOracleBetMarketEngine(
     candidates: deduped,
     selectedTop39: selected,
     fixtureCount: selectedFixtures.size,
+    vetoCensus: {
+      total: vetoCensusTotal,
+      byCategory: vetoCensusByCategory,
+      samples: vetoCensusSamples,
+    },
     verdictTable,
     verdictSummary,
     sanityGates: {

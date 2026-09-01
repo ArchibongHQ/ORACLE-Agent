@@ -493,6 +493,26 @@ def main():
   <ul class="validation">{items}</ul>
 </div>"""
 
+    # [2026-08-31 RC5 fix — Veto Census + per-fixture topVetoes] The report must
+    # answer "why is market X missing?" from the artifact itself.
+    census = data.get('vetoCensus') or {}
+    census_total = census.get('total') or 0
+    census_rows = ''.join(
+        f"<tr><td>{esc(cat)}</td><td>{cnt}</td></tr>"
+        for cat, cnt in sorted((census.get('byCategory') or {}).items(), key=lambda kv: -kv[1])
+    )
+    census_samples = ''.join(
+        f"<li><b>{esc(cat)}:</b> {esc(s)}</li>"
+        for cat, samples in sorted((census.get('samples') or {}).items())
+        for s in samples[:1]
+    )
+    veto_census_html = f"""<div class="summary">
+  <h2>Veto Census — why markets are missing ({census_total} vetoes)</h2>
+  <table><thead><tr><th>Category</th><th>Count</th></tr></thead><tbody>{census_rows}</tbody></table>
+  <p><b>Representative vetoes (one per category):</b></p>
+  <ul>{census_samples}</ul>
+</div>"""
+
     html_doc = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -640,6 +660,8 @@ tbody tr:hover{{background:var(--surface)}}
 {fixtures_section}
 
 {validation_html}
+
+{veto_census_html}
 
 <p class="meta">Sources: SportyBet sidecar (.tmp/fixtures/sportybet_today.json) + the single ORACLE Bet Market &amp; Deterministic Engine (packages/engine/src/marketsV3/oracleBetMarketEngine.ts) — one deterministic pass produces the Top-39, per-fixture green flags, absolute-selection blocks, model-vs-market panels, news-intelligence gating and the data-gap manifest. Consensus methodology per the oracle-bet-candidates skill (v2 post-mortem 2026-08-07; engine-consolidation 2026-08-25).</p>
 </div></body></html>"""
