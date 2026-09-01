@@ -61,7 +61,6 @@ export interface ForecastFixture {
   nAway?: number;
 }
 
-
 /** §7 — competition-type classifier + reliability coefficient. */
 export function classifyCompetition(league: string): CompetitionClass {
   const l = league ?? "";
@@ -106,14 +105,17 @@ export function classifyCompetition(league: string): CompetitionClass {
 /** §8 — Forecastability Score F (never hard-code "best league" labels only). */
 export function forecastabilityScore(
   fx: ForecastFixture,
-  opts?: { calibration?: number; liquidity?: number },
+  opts?: { calibration?: number; liquidity?: number }
 ): { score: number; components: Record<string, number> } {
   const stats = fx.stats ?? {};
   const marketCount = (fx.odds?.allMarkets?.length ?? 0) / 400;
   const hasRealXg =
     typeof stats.xg?.home?.xgf === "number" && typeof stats.xg?.away?.xgf === "number";
   const n = Math.max(fx.nHome ?? 0, fx.nAway ?? 0, 0);
-  const dataCoverage = Math.min(1, 0.35 * (hasRealXg ? 1 : 0) + 0.25 * (n > 6 ? 1 : n / 6) + 0.4 * Math.min(1, marketCount));
+  const dataCoverage = Math.min(
+    1,
+    0.35 * (hasRealXg ? 1 : 0) + 0.25 * (n > 6 ? 1 : n / 6) + 0.4 * Math.min(1, marketCount)
+  );
   const lineupReliability = stats.lineups?.home && stats.lineups?.away ? 1 : 0.55;
   const liquidity = Math.min(1, marketCount * (opts?.liquidity ?? 1));
   const historicalSample = Math.min(1, n / 12);
@@ -128,11 +130,18 @@ export function forecastabilityScore(
       w.liw * liquidity +
       w.hw * historicalSample +
       w.cw * modelCalibration -
-      w.vw * squadVolatility,
+      w.vw * squadVolatility
   );
   return {
     score,
-    components: { dataCoverage, lineupReliability, liquidity, historicalSample, modelCalibration, squadVolatility },
+    components: {
+      dataCoverage,
+      lineupReliability,
+      liquidity,
+      historicalSample,
+      modelCalibration,
+      squadVolatility,
+    },
   };
 }
 
@@ -142,7 +151,7 @@ export function forecastabilityScore(
 export function computeResidual(
   fx: ForecastFixture,
   lH: number,
-  lA: number,
+  lA: number
 ): { residualHome: number | null; residualAway: number | null; persistent: boolean } {
   const stats = fx.stats ?? {};
   // [Bug fix 2026-08-27] last5 entries are "W3-1" (for-against) pairs. The old
@@ -154,8 +163,12 @@ export function computeResidual(
   };
   const homeGoals = parseGoalsFor(String(stats.form?.home?.last5 ?? ""));
   const awayGoals = parseGoalsFor(String(stats.form?.away?.last5 ?? ""));
-  const residualHome = homeGoals.length ? homeGoals.reduce((a, b) => a + b, 0) / homeGoals.length - lH : null;
-  const residualAway = awayGoals.length ? awayGoals.reduce((a, b) => a + b, 0) / awayGoals.length - lA : null;
+  const residualHome = homeGoals.length
+    ? homeGoals.reduce((a, b) => a + b, 0) / homeGoals.length - lH
+    : null;
+  const residualAway = awayGoals.length
+    ? awayGoals.reduce((a, b) => a + b, 0) / awayGoals.length - lA
+    : null;
   const persistent =
     (residualHome != null && Math.abs(residualHome) > 0.6) ||
     (residualAway != null && Math.abs(residualAway) > 0.6);
@@ -183,9 +196,12 @@ export function marketDispersion(probs: number[]): { sd: number; n: number } {
 /** §10 — de-vig research: raw implied vs proportional vs power-method
  *  (favourite–longshot-corrected) normalization, plus the max method
  *  difference between them. A vig-free book yields methodDiff = 0. */
-export function deVigResearch(
-  odds: Array<number | null | undefined>,
-): { raw: number[]; normalized: number[]; power: number[]; methodDiff: number } {
+export function deVigResearch(odds: Array<number | null | undefined>): {
+  raw: number[];
+  normalized: number[];
+  power: number[];
+  methodDiff: number;
+} {
   const raw = odds.map((o) => (typeof o === "number" && o > 1 ? 1 / o : 0));
   const s = raw.reduce((a, b) => a + b, 0);
   const normalized = s > 0 ? raw.map((v) => v / s) : raw;
@@ -208,20 +224,28 @@ export function deVigResearch(
 }
 
 /** §15 — leakage detector. featureTs <= predictionTs is a hard constraint. */
-export function leakAdmissible(featureTs: number | null | undefined, predictionTs: number): boolean {
+export function leakAdmissible(
+  featureTs: number | null | undefined,
+  predictionTs: number
+): boolean {
   return featureTs == null || featureTs <= predictionTs;
 }
 
 /** §16 — prediction-freeze diff (research): information arriving between snapshots. */
-export function predictionFreezeDiff(earlyProb: number, currentProb: number): { delta: number; magnitude: number } {
+export function predictionFreezeDiff(
+  earlyProb: number,
+  currentProb: number
+): { delta: number; magnitude: number } {
   const delta = currentProb - earlyProb;
   return { delta, magnitude: Math.abs(delta) };
 }
 
 /** §13 — Brier score + Expected Calibration Error over (prob, outcome) pairs. */
-export function calibrationMetrics(
-  pairs: Array<{ prob: number; outcome: 0 | 1 }>,
-): { brier: number; ece: number; n: number } {
+export function calibrationMetrics(pairs: Array<{ prob: number; outcome: 0 | 1 }>): {
+  brier: number;
+  ece: number;
+  n: number;
+} {
   if (!pairs.length) return { brier: 0, ece: 0, n: 0 };
   let brier = 0;
   for (const p of pairs) brier += (p.prob - p.outcome) ** 2;
@@ -239,4 +263,3 @@ export function calibrationMetrics(
   }
   return { brier, ece, n };
 }
-

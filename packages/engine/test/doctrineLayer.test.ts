@@ -70,7 +70,12 @@ describe("doctrine §8 — forecastability score", () => {
       stats: { xg: { home: { xgf: 1.8 }, away: { xgf: 1.2 } }, lineups: { home: {}, away: {} } },
       odds: { allMarkets: new Array(600) },
     });
-    const poor = forecastabilityScore({ league: "Reserve League", nHome: 1, nAway: 1, odds: { allMarkets: [] } });
+    const poor = forecastabilityScore({
+      league: "Reserve League",
+      nHome: 1,
+      nAway: 1,
+      odds: { allMarkets: [] },
+    });
     expect(rich.score).toBeGreaterThan(poor.score);
   });
   it("never hard-codes league labels — a data-rich weaker league wins", () => {
@@ -81,7 +86,12 @@ describe("doctrine §8 — forecastability score", () => {
       stats: { xg: { home: { xgf: 1.6 }, away: { xgf: 1.4 } }, lineups: { home: {}, away: {} } },
       odds: { allMarkets: new Array(800) },
     });
-    const elitePoor = forecastabilityScore({ league: "Premier League", nHome: 1, nAway: 1, odds: { allMarkets: [] } });
+    const elitePoor = forecastabilityScore({
+      league: "Premier League",
+      nHome: 1,
+      nAway: 1,
+      odds: { allMarkets: [] },
+    });
     expect(weakRich.score).toBeGreaterThan(elitePoor.score);
   });
 });

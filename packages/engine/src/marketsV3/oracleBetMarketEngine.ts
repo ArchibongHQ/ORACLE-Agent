@@ -53,6 +53,14 @@
 // fixtureAnalysisPanel / evGate) — deduplicated across all three sources.
 import { classifyFixture, type ManualMethodVerdict, type MethodTag } from "./manualMethodLayer.js";
 import {
+  awayCleanSheetRate,
+  detectHighStakes,
+  foldConfidence,
+  handicapRiskVetoReason,
+  HIGH_STAKES_ENV_DEFLATOR,
+  isHighVarianceLeague,
+} from "./ownerOverrides.js";
+import {
   V3_EDGE_CAP_DEFAULT,
   V3_NOISE_GATE_DEFAULT,
   type V3PenaltyFlags,
@@ -1890,6 +1898,10 @@ export interface OracleBetCandidate {
   /** [2026-08-31 H3] Manual-method classification of this fixture. */
   methodTag?: MethodTag;
   methodPick?: string;
+  /** [O5] Manual-method confidence after variance/derby folding (0–1). */
+  methodConfidence?: number;
+  /** [O2] Present when the fixture is a detected derby/high-stakes match. */
+  highStakes?: string;
 }
 
 export interface FixtureAnalysis {
@@ -3415,6 +3427,16 @@ export function analyzeFixture(
   // (adapter preserves team names; this resolves them to the fixture's sides).
   const h2hRec = h2hSideRecord(fx);
 
+  // [O2 derby deflator] detect high-stakes fixtures; env cut 20% at source.
+  const stakes = detectHighStakes(fx, s0.standings);
+
+  // [O3 lower-league variance] tier + short-rest/congestion confidence penalty.
+  const tier = leagueTier(fx.league);
+  const restDaysH = s0.congestion?.home?.rest_days ?? null;
+  const restDaysA = s0.congestion?.away?.rest_days ?? null;
+  const shortRest = (restDaysH != null && restDaysH <= 3) || (restDaysA != null && restDaysA <= 3);
+  const variancePenalty = isHighVarianceLeague(tier) && shortRest ? 0.85 : 1;
+
   // [2026-08-31 H3] Manual-Method verdict — the owner-approved independent
   // analysis methodology, computed per fixture and shipped on every candidate
   // + the fixture report. Market de-vig is the sanity anchor; `fair` may be
@@ -3428,7 +3450,12 @@ export function analyzeFixture(
     standingsAway: s0.standings?.away,
     h2h: h2hRec,
     market: fair ?? [1 / 3, 1 / 3, 1 / 3],
+    ...(stakes.highStakes ? { envDeflator: HIGH_STAKES_ENV_DEFLATOR } : {}),
   });
+  // [O5 confidence folding] variance penalty + derby deflation flag fold in.
+  if (variancePenalty !== 1) {
+    methodVerdict.confidence = foldConfidence(methodVerdict.confidence, [variancePenalty]);
+  }
 
   // [M1, BTB §6 NO-BET trigger] Material conflicting news sources → do not
   // recommend anything for this fixture (the edge rests on an evidence chain
@@ -4270,7 +4297,52 @@ export function analyzeFixture(
           );
           continue;
         }
+        // [O1 handicap risk] -1.5 AH on a low-block/leaky-opponent favourite
+        // downgrades to -1.25/-1.0 (siblings ship from the same ladder).
+        if (raw.marketType === "ah_home_minus15" || raw.marketType === "ah_away_minus15") {
+          const pickSide = raw.marketType === "ah_home_minus15" ? "home" : "away";
+          const oppGoals =
+            pickSide === "home" ? (s0.goals?.away ?? null) : (s0.goals?.home ?? null);
+          const favProb = pickSide === "home" ? fair[0] : fair[2];
+          const vetoReason = handicapRiskVetoReason({
+            marketType: raw.marketType,
+            favProb,
+            oppConceded: oppGoals?.avg_conceded ?? null,
+            oppScored: oppGoals?.avg_scored ?? null,
+          });
+          if (vetoReason) {
+            vetoedBy.push(`${raw.label}: ${vetoReason}`);
+            continue;
+          }
+        }
+        // [O3 travelling favourite] straight -0.5 away in a high-variance
+        // league requires >40% away clean-sheet rate (fail-closed on thin
+        // samples — the owner rule is unconditional). Leaky → pivot to
+        // Over/BTTS/DNB, which ship from the same ladder.
+        if (isHighVarianceLeague(tier) && raw.marketType === "ah_away_minus05" && fair[2] >= 0.5) {
+          const csRate = awayCleanSheetRate(fx);
+          if (csRate == null || csRate <= 0.4) {
+            vetoedBy.push(
+              `${raw.label}: travelling favourite on straight -0.5 in high-variance league — away clean-sheet rate ${csRate == null ? "insufficient sample" : (csRate * 100).toFixed(0) + "%"} (needs >40%); pivot Over/BTTS/DNB`
+            );
+            continue;
+          }
+        }
       }
+    }
+    // [O2 derby deflator — pivot] Over/BTTS-Yes on high-stakes fixtures ship
+    // ONLY if the fixture is STILL goals-rich after the 20% environment cut
+    // (methodVerdict already consumes the deflated env). Otherwise the pivot
+    // goes to Unders-pivots (AH+) or Moneyline/DNB per the owner rule.
+    if (
+      stakes.highStakes &&
+      /^(over25|over225|over275|btts_yes)$/.test(mtStr) &&
+      methodVerdict.tag !== "GOALS-RICH"
+    ) {
+      vetoedBy.push(
+        `${raw.label}: high-stakes deflator (${stakes.reason}) — environment cut 20%, fixture re-classified ${methodVerdict.tag}; Over/BTTS pivot to DNB/AH+`
+      );
+      continue;
     }
 
     // [Gate 12 BLOCKING - totals/BTTS base-rate anchoring] Estimate must stay
@@ -4545,6 +4617,9 @@ export function analyzeFixture(
       // [2026-08-31 H3] Manual-method classification.
       methodTag: methodVerdict.tag,
       methodPick: methodVerdict.pick,
+      // [O2/O5] high-stakes flag + folded confidence (variance/derby).
+      ...(stakes.highStakes && stakes.reason ? { highStakes: stakes.reason } : {}),
+      methodConfidence: Number(methodVerdict.confidence.toFixed(2)),
       rationale: clampRationale(
         `single-λ (${lH.toFixed(2)}–${lA.toFixed(2)}) ${regimeTag}; DQS ${base.dqs}; λ-basis ${info.lambdaBasis}${info.hfaApplied ? "; HFA 1.10" : "; venue-split"}${info.hasRealXg ? "; real xG" : `; ${goalCorroborations} goal corroboration(s)`}${newsNote}${goalRich.aligned ? `; GOALS-RICH aligned ${(goalRich.alignment * 100).toFixed(0)}% (${goalRich.reasons.slice(0, 4).join(", ")})` : ""}`
       ),
@@ -5044,6 +5119,16 @@ export function runOracleBetMarketEngine(
       }
       const fam = engineFamilyOf(c.marketType);
       if (fams.has(fam)) continue; // one market per family per fixture
+      // [O4 total conflict management] A LOW-CEILING / high-stakes fixture
+      // never ships side+goals combos (DC&O2.5 / X&O2.5 / or-side): the safe
+      // side and the goals leg contradict the fixture's own environment.
+      // Singles ship; if only combos cleared EV, the fixture passes.
+      if (
+        (c.methodTag === "LOW-CEILING" || c.highStakes) &&
+        (fam === "dc-combo" || fam === "or-side")
+      ) {
+        continue;
+      }
       // [owner 2026-08-26 #2/#14] Conflict guard — a fixture can NEVER carry
       // both legs of one complement pair (over X + under X, AH −N and +N,
       // GG and NG sides…). Anti-hallucination delivery invariant.
@@ -5244,6 +5329,9 @@ export function runOracleBetMarketEngine(
   const vetoCensusSamples: Record<string, string[]> = {};
   const categorizeVeto = (v: string): string => {
     if (v.includes("under-ban")) return "under-ban (owner rule)";
+    if (v.includes("handicap risk")) return "O1 handicap risk (-1.5 downgrade)";
+    if (v.includes("high-stakes deflator")) return "O2 derby deflator pivot";
+    if (v.includes("travelling favourite")) return "O3 travelling-favourite guard";
     if (v.includes("cross-market inconsistent")) return "gate5 book-internal check";
     if (v.includes("stale/error bar")) return "totals stale-quote detector";
     if (v.includes("below min-edge")) return "min-edge bar";

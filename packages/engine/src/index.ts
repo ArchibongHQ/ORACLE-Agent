@@ -233,6 +233,16 @@ export type {
   MethodTag,
   ManualMethodVerdict,
 } from "./marketsV3/manualMethodLayer.js";
+// [O1–O4 owner overrides]
+export {
+  awayCleanSheetRate,
+  detectHighStakes,
+  foldConfidence,
+  handicapRiskVetoReason,
+  HIGH_STAKES_ENV_DEFLATOR,
+  isHighVarianceLeague,
+  RIVALRY_PAIRS,
+} from "./marketsV3/ownerOverrides.js";
 
 // ── Oracle Bet Market & Deterministic Engine (merged 2026-08-21) ────────────
 // The single holistic deterministic bet-market engine: absorbs analyze_bets.py

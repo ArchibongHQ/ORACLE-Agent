@@ -125,3 +125,60 @@ describe("H3 — manual-method classifier on the real card", () => {
     expect(seasonPPG({ points: 9, played: 2 })).toBeNull(); // <5 sample
   });
 });
+
+import { detectHighStakes, handicapRiskVetoReason } from "../src/marketsV3/ownerOverrides.js";
+
+describe("O1-O2 owner overrides", () => {
+  it("O1 downgrades -1.5 vs a low-block opponent (concedes <1.5/gm)", () => {
+    const r = handicapRiskVetoReason({
+      marketType: "ah_home_minus15",
+      favProb: 0.72,
+      oppConceded: 1.2,
+      oppScored: 1.4,
+    });
+    expect(r).toMatch(/downgrade -1.5/);
+  });
+  it("O1 flags the control-not-blowout profile structurally (no team names)", () => {
+    const r = handicapRiskVetoReason({
+      marketType: "ah_home_minus15",
+      favProb: 0.8,
+      oppConceded: 2.0,
+      oppScored: 0.6,
+    });
+    expect(r).toMatch(/control-not-blowout/);
+  });
+  it("O1 keeps -1.5 when the opponent is neither a low block nor sterile", () => {
+    expect(
+      handicapRiskVetoReason({
+        marketType: "ah_home_minus15",
+        favProb: 0.7,
+        oppConceded: 1.9,
+        oppScored: 1.6,
+      })
+    ).toBeNull();
+  });
+  it("O2 detects the Braga v Guimaraes rivalry structurally", () => {
+    const s = detectHighStakes({
+      home: "Braga",
+      away: "Vitoria SC Guimaraes",
+      league: "Liga Portugal",
+      kickoffUtc: "2026-08-31T00:00:00Z",
+    });
+    expect(s.highStakes).toBe(true);
+    expect(s.reason).toBe("rivalry pair");
+  });
+  it("O2 top-4 clash with PPG gap <=0.5 is high-stakes", () => {
+    const s = detectHighStakes(
+      { home: "A", away: "B", league: "X", kickoffUtc: "2026-08-31T00:00:00Z" },
+      { home: { pos: 1, points: 30, played: 10 }, away: { pos: 3, points: 28, played: 10 } }
+    );
+    expect(s.highStakes).toBe(true);
+  });
+  it("O2 mid-table mismatch is not high-stakes", () => {
+    const s = detectHighStakes(
+      { home: "A", away: "B", league: "X", kickoffUtc: "2026-08-31T00:00:00Z" },
+      { home: { pos: 6, points: 15, played: 10 }, away: { pos: 14, points: 8, played: 10 } }
+    );
+    expect(s.highStakes).toBe(false);
+  });
+});

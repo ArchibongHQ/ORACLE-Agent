@@ -24,6 +24,8 @@ export interface ManualMethodInput {
   h2h: { homeWins: number; draws: number; awayWins: number; overs: number; sample: number };
   /** De-vigged 1X2 home/draw/away — market sanity anchor. */
   market: [number, number, number];
+  /** [O2 derby deflator] multiplies the goals environment (0.8 = -20%). */
+  envDeflator?: number;
 }
 
 export interface ManualMethodVerdict {
@@ -90,7 +92,8 @@ export function goalsEnvironment(input: ManualMethodInput): number {
 }
 
 export function classifyFixture(input: ManualMethodInput): ManualMethodVerdict {
-  const env = goalsEnvironment(input);
+  // [O2 derby deflator] high-stakes fixtures get the environment cut at source.
+  const env = goalsEnvironment(input) * (input.envDeflator ?? 1);
   const edge = strengthEdge(input);
   const h2h = input.h2h;
   const oversRate = h2h.sample >= 4 ? h2h.overs / h2h.sample : null;
