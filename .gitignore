@@ -45,3 +45,8 @@ _tmp_*
 # gstack local session/security-report state (machine-local, never shared)
 .gstack/
 .vitest-reports/ 
+
+# generated fallback artifacts
+tools/out/
+.tmp/fabric/
+
