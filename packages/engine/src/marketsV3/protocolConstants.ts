@@ -80,6 +80,13 @@ export const VL = {
   /** VL-8 market-agreement: model vs de-vigged market must agree within this
    *  many probability points, else the candidate is flagged (not dropped). */
   v8AgreementMaxPp: num("VL8_AGREEMENT_PP", 12, 0, 40),
+  /** VL-8 audit-flag threshold: the candidate's bookProb is the RAW implied
+   *  probability (1/odds, vig included), so a value pick ALWAYS has
+   *  modelProb > bookProb by design. VL-8 must NEVER drop on that gap — it
+   *  only records an audit note when the divergence is pathologically extreme
+   *  (>= this many pp). Kept high on purpose: dropping here re-kills the edge
+   *  the engine exists to find (the 09-06 incident). */
+  v8AuditFlagPp: num("VL8_AUDIT_FLAG_PP", 30, 0, 60),
 } as const;
 
 /** Post-gate ship floor — a candidate under this model probability never ships. */

@@ -5023,9 +5023,11 @@ export function analyzeFixture(
   // <= VL-5 stress λ) must carry modelProb >= VL-5 min-p — a side priced off a
   // 2.0-total environment is one λ-point from collapsing, so a marginal side
   // pick there is dropped rather than shipped.
-  // VL-8 market-agreement: a candidate whose model probability diverges from
-  // the de-vigged market by more than VL-8's pp bar is a model-vs-market
-  // disagreement — the deterministic shop does not trade that gap.
+  // VL-8 market-agreement: the candidate's bookProb is the RAW implied
+  // probability (1/odds, vig included) — the engine's edge IS modelProb minus
+  // bookProb, so a large gap is EXPECTED on value picks and must NEVER drop
+  // one. VL-8 is therefore AUDIT-ONLY: it flags a pathologically extreme
+  // model-vs-raw-market divergence (>= 30pp) on gateReasons, never a drop.
   const v5Active =
     protocol.envTotal != null &&
     protocol.envTotal <= VL_CONSTS.v5StressLambda &&
@@ -5036,18 +5038,18 @@ export function analyzeFixture(
       const isSide = sideOfMarket(c.marketType) !== "neutral" && !isGoalsFamilyMarket(c.marketType);
       if (isSide && c.modelProb < VL_CONSTS.v5StressMinP) return false;
     }
-    // VL-8: |model − market| beyond the bar → disagreement, no ship.
     if (c.gatePass && c.ev > 0 && c.bookProb > 0 && c.modelProb > 0) {
       const gapPp = Math.abs(c.modelProb - c.bookProb) * 100;
-      if (gapPp > VL_CONSTS.v8AgreementMaxPp) {
-        c.gateReasons.push(`VL-8 market disagreement (${gapPp.toFixed(0)}pp > ${VL_CONSTS.v8AgreementMaxPp}pp)`);
-        return false;
+      if (gapPp >= VL_CONSTS.v8AuditFlagPp) {
+        c.gateReasons.push(
+          `VL-8 audit: model ${(c.modelProb * 100).toFixed(0)}% vs raw market ${(c.bookProb * 100).toFixed(0)}% (${gapPp.toFixed(0)}pp) — flagged, not dropped`,
+        );
       }
     }
     return true;
   });
   if (top.length < before5) {
-    vetoedBy.push(`protocol VL-5/VL-8 candidate gates (${before5 - top.length} dropped)`);
+    vetoedBy.push(`protocol VL-5 low-λ side-pick gate (${before5 - top.length} dropped)`);
   }
 
   // O5 fold: the VL-2 early-season deflator multiplies method confidence.

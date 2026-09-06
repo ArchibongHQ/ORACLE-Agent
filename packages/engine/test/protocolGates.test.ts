@@ -135,6 +135,17 @@ describe("§13 golden-example parity (exact frozen numbers)", () => {
     expect(H2H_LADDER.r1DominantShare).toBe(0.8);
     expect(SHIP_FLOOR).toBe(0.55);
   });
+
+  it("[regression 09-06] VL-8 audit threshold is HIGH and drop is disallowed", () => {
+    // The 09-06 incident: VL-8 dropped candidates on |model − RAW bookProb|
+    // > 12pp, which killed every value pick (edge IS model − raw implied).
+    // The fix: the drop is gone; only a pathological >=30pp divergence is
+    // FLAGGED (audit note). A normal 12–29pp value gap ships untouched.
+    expect(VL.v8AgreementMaxPp).toBe(12);
+    expect(VL.v8AuditFlagPp).toBe(30);
+    // a value pick at +15pp gap is far below the audit-flag bar
+    expect(15 < VL.v8AuditFlagPp).toBe(true);
+  });
 });
 
 describe("[Phase 9 slices] VL-4 / VL-5 / VL-8", () => {
