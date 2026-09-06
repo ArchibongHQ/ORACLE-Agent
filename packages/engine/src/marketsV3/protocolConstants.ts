@@ -95,6 +95,20 @@ export const VL = {
    *  (>= this many pp). Kept high on purpose: dropping here re-kills the edge
    *  the engine exists to find (the 09-06 incident). */
   v8AuditFlagPp: num("VL8_AUDIT_FLAG_PP", 30, 0, 60),
+  /** [2026-09-06 — selection-objective fix, owner card review] A candidate
+   *  whose MODEL probability is below this floor is never SELECTED into the
+   *  slate (the longshot bias: ranking by |edge| rewards 23%-probability
+   *  underdogs priced at 5.20 because their arithmetic edge is huge, but that
+   *  edge is mostly model noise — Thaler–Ziemba favourite–longshot bias).
+   *  The existing SHIP_FLOOR (0.55) was TRACE-ONLY (never enforced); this is
+   *  the enforced selection floor. Distinct from SHIP_FLOOR so the two can
+   *  diverge without a trace-only constant silently gating. */
+  minModelProb: num("VL_MIN_MODEL_PROB", 0.35, 0, 0.9),
+  /** [2026-09-06 — selection-objective fix] A candidate needs at least this
+   *  DQS (data-quality score 0-100) to enter the slate. Tonight's card
+   *  shipped a DQS-13 pick in a tier-D chaotic league — the engine had the
+   *  guardrail but never required it for selection. */
+  minDqsForSlate: num("VL_MIN_DQS_SLATE", 40, 0, 100),
 } as const;
 
 /** Post-gate ship floor — a candidate under this model probability never ships. */

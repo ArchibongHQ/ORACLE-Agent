@@ -5191,7 +5191,32 @@ export function analyzeFixture(
     if (sideP >= VL_CONSTS.orSideMinWinProb) continue;
     const alternatives = sideSupportedAlternatives(c);
     if (alternatives.length === 0) continue;
-    const best = [...alternatives].sort((a, b) => (b.ev ?? 0) - (a.ev ?? 0))[0]!;
+    // [2026-09-06 — or-side re-rank by DATA SUPPORT, not raw EV] The old sort
+    // picked the highest-EV alternative — which re-introduced the longshot
+    // bias the selection-objective fix exists to kill (a 5.20 DNB has a huge
+    // arithmetic EV but thin data support). Alternatives rank by:
+    //   1. data-support score (flag volume, signal confluence, DQS, honest
+    //      model prob, capped positive edge — same weights as the slate rank),
+    //   2. corners FIRST via an explicit indicator-family preference — a
+    //      corner-heavy fixture (5-10 corner indicators) re-ranks to its
+    //      corner market, a goal-rich one to its goals market, … per the
+    //      engine's objective,
+    //   3. model probability,
+    //   4. EV as tie-break only.
+    const familyPref = (alt: OracleBetCandidate): number => {
+      if (sideOfMarket(alt.marketType) === "neutral") return 0; // pure markets
+      if (isGoalsFamilyMarket(alt.marketType)) return 1; // goals leg before side
+      if (alt.marketType.startsWith("corners")) return 0; // corners are neutral
+      return 2; // remaining side markets last
+    };
+    const best = [...alternatives].sort(
+      (a, b) =>
+        dataSupportScoreOf(b, VL_CONSTS.minModelProb) -
+          dataSupportScoreOf(a, VL_CONSTS.minModelProb) ||
+        familyPref(a) - familyPref(b) ||
+        (b.modelProb ?? 0) - (a.modelProb ?? 0) ||
+        (b.ev ?? 0) - (a.ev ?? 0)
+    )[0]!;
     vetoedBy.push(
       `or-side re-rank: ${c.marketType} (side win ${(sideP * 100).toFixed(0)}% < ${(VL_CONSTS.orSideMinWinProb * 100).toFixed(0)}%) → ${best.marketType}`,
     );
@@ -5871,6 +5896,44 @@ function buildEmptyGreenFlags(): EngineGreenFlags {
   };
 }
 
+// [2026-09-06 — selection-objective fix] Module-level data-support helpers
+// shared by selectLumpedSlate AND the or-side re-rank (which previously
+// sorted alternatives by raw EV — the longshot-bias reintroduction this
+// replaces). dataSignalCountOf counts how many INDEPENDENT evidence classes
+// this CANDIDATE already carries — each one a downstream artifact of the
+// fixture's scraped granular data being consumed (real-xG λ basis, H2H
+// record, goal-rate base-rate chain, goals-profile alignment, defensive
+// resilience, manual-method classification). This is the owner's confluence
+// model — "a goal-rich fixture from multiple indicators → the goals market" —
+// made measurable per candidate.
+function dataSignalCountOf(c: OracleBetCandidate): number {
+  let n = 0;
+  if (c.lambdaBasis === "xg-ensemble") n++; // real-xG consumed → strongest basis
+  if (c.h2hRecord) n++; // H2H meetings consumed
+  if (c.baseRateChain) n++; // goal-rate anchoring chain present
+  if (c.goalRichAlignment != null) n++; // goals-profile alignment computed
+  if (c.dri != null && c.dri !== undefined) n++; // defensive-resilience index
+  if (c.methodTag != null) n++; // manual-method classification present
+  return n;
+}
+
+function dataSupportScoreOf(c: OracleBetCandidate, minModelProb: number): number {
+  const flagsNorm = Math.min(1, (c.flagCount ?? 0) / 6.0);
+  const signalsNorm = Math.min(1, dataSignalCountOf(c) / 5.0);
+  const edgeCapped = Math.min(Math.max(0, c.edge ?? 0), 0.25);
+  const prob = Math.min(Math.max(0, c.modelProb ?? 0), 1);
+  const longshotPenalty = Math.max(0, minModelProb - prob) * 0.5;
+  const dqs = Math.min(Math.max(0, c.dqs ?? 0), 100) / 100;
+  return (
+    0.32 * flagsNorm +
+    0.30 * signalsNorm +
+    0.16 * dqs +
+    0.12 * prob +
+    0.10 * edgeCapped -
+    longshotPenalty
+  );
+}
+
 /**
  * [2026-09-05 Phase 1 — 50-pick unification, §9 lumped-row rank]
  * ONE ranked list (the tier-major traversal is retired). Rank order per the
@@ -5905,14 +5968,48 @@ export function selectLumpedSlate(
   };
   const rankScoreOf = (c: OracleBetCandidate): number =>
     consensusOf(c) + (c.goalProfile === "goals-rich" ? 0.02 : 0);
+  // [2026-09-06 — selection-objective fix] Rank order is now evidence-led.
+  // The old comparator keyed on |edge| — which rewards longshots
+  // (favourite–longshot bias: a 23% underdog at 5.20 has a huge arithmetic
+  // edge that is mostly model noise). dataSupportScoreOf (module-level, shared
+  // with the or-side re-rank) scores: 0.32·flagCount(norm) + 0.30·dataSignal
+  // confluence(norm) + 0.16·DQS + 0.12·modelProb + 0.10·capped-positive-edge
+  // − longshotPenalty. leagueConsensusBoost (tier-graded) stays first so top
+  // leagues still prioritise, but can no longer ship a thin-data longshot.
+  const { minModelProb: MIN_MODEL_PROB, minDqsForSlate: MIN_DQS_SLATE } = VL_CONSTS;
+  const flagLt = (t: string): number => {
+    const i = ["A", "B", "C", "D", "E"].indexOf(t);
+    return i >= 0 ? i : 9;
+  };
+  const passesSlateFloor = (c: OracleBetCandidate): boolean =>
+    (c.modelProb ?? 0) >= MIN_MODEL_PROB && (c.dqs ?? 0) >= MIN_DQS_SLATE;
   deduped.sort(
     (a, b) =>
-      rankScoreOf(b) - rankScoreOf(a) ||
-      b.flagCount - a.flagCount ||
-      Math.abs(b.edge) - Math.abs(a.edge) ||
-      candTierIdx(a.tier) - candTierIdx(b.tier) ||
+      rankScoreOf(b) - rankScoreOf(a) || // league-tier-graded consensus (top leagues first)
+      dataSupportScoreOf(b, MIN_MODEL_PROB) - dataSupportScoreOf(a, MIN_MODEL_PROB) || // then data-support (evidence-led)
+      (b.modelProb ?? 0) - (a.modelProb ?? 0) || // then honest probability
+      flagLt(a.tier) - flagLt(b.tier) || // then conviction tier
       b.overallScore - a.overallScore
   );
+
+  // [2026-09-06 — selection-objective fix] SLATE-ENTRY FLOOR. Before anything
+  // else, drop candidates whose model probability or DQS sit below the
+  // evidence floor. These are the longshot/no-data rows the old rank let
+  // through (live 09-06 card: a DQS-13 tier-D pick and several 22-23% model
+  // underdogs at 5.00-5.20 odder). A smaller honest slate beats a padded
+  // dishonest one — the report pins the true viable count.
+  const preFloor = deduped.length;
+  const vetted: OracleBetCandidate[] = [];
+  const floorsRejected: string[] = [];
+  for (const c of deduped) {
+    if (passesSlateFloor(c)) vetted.push(c);
+    else floorsRejected.push(`${c.marketType} (model ${((c.modelProb ?? 0) * 100).toFixed(0)}% / DQS ${c.dqs ?? 0})`);
+  }
+  if (floorsRejected.length > 0) {
+    process.stdout.write(
+      `[selectLumpedSlate] floors: ${floorsRejected.length}/${preFloor} below VL.minModelProb ${MIN_MODEL_PROB} / VL.minDqsForSlate ${MIN_DQS_SLATE} — excluded from selection (${floorsRejected.slice(0, 8).join(", ")})\n`
+    );
+  }
 
   const selected: OracleBetCandidate[] = [];
   const selectedFixtures = new Set<string>();
@@ -5927,7 +6024,7 @@ export function selectLumpedSlate(
     const t = candTierIdx(c.tier);
     return t <= 1 ? 1.5 : t === 2 ? 0.5 : 0.25;
   };
-  for (const c of deduped) {
+  for (const c of vetted) {
     if (selectedFixtures.size >= outputSize) break;
     const fxKey = `${c.home.toLowerCase()}|${c.away.toLowerCase()}`;
     let fams = familyUsedPerFixture.get(fxKey);

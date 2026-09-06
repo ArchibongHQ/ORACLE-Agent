@@ -37,9 +37,69 @@ export function fuzzyMatch(query: string, candidate: string): boolean {
   return words.every((w) => norm.includes(w));
 }
 
+/** [2026-09-06 — rawOutcome fix (owner booking complaint, live-verified)]
+ *  The UNIFIED engine rows carry the outcome INSIDE the market display label
+ *  ("DNB Away", "AH Away +1.5", "Over 2.5 Goals", "Double Chance 1X",
+ *  "Draw/Away & Over 2.5") and have no separate side field. The runner/runtime
+ *  pick for such a row is { market: <combined label>, side: null } — and with
+ *  side null, mapMarket's hand-rolled families all fell through and returned
+ *  null → "Booking: unavailable (no picks could be mapped)". This splits a
+ *  combined label into the (cat, side) pair mapMarket's existing branches
+ *  already understand. Operates on the RAW label (before normalise strips the
+ *  decimal point) so AH/goal lines survive. Combo labels are kept UNSHARED:
+ *  the caller's isCombo branch must still see them so it binds the EXACT
+ *  combined catalogue market (owner decision 2), never a decomposed pair.
+ *  Returns null when the label isn't a recognized combined form — the caller
+ *  then falls through to the pre-existing behavior. */
+export function splitUnifiedLabel(
+  raw: string
+): { cat: string; side: string } | null {
+  const m = (raw ?? "").trim();
+  if (!m) return null;
+  // Combo/or-side first — must NOT be split (decision 2 exact-combo bind).
+  if (/&.*over/i.test(m) || /\bor\s+over\s*\d/i.test(m) || /\b(and|or)\s+under/i.test(m)) {
+    return { cat: "Double Chance & Over/Under", side: m };
+  }
+  if (/^DNB\s+/i.test(m))
+    return { cat: "Draw No Bet", side: m.replace(/^DNB\s+/i, "") };
+  if (/^Draw No Bet\s+/i.test(m))
+    return { cat: "Draw No Bet", side: m.replace(/^Draw No Bet\s+/i, "") };
+  if (/^Double Chance\s+/i.test(m))
+    return { cat: "Double Chance", side: m.replace(/^Double Chance\s+/i, "") };
+  if (/^AH\s+/i.test(m))
+    return { cat: "Asian Handicap", side: m.replace(/^AH\s+/i, "") };
+  if (/^Asian Handicap\s+/i.test(m))
+    return { cat: "Asian Handicap", side: m.replace(/^Asian Handicap\s+/i, "") };
+  if (/^1X2\s+/i.test(m) || /^Match Result\s+/i.test(m))
+    return { cat: "1X2", side: m.replace(/^(1X2|Match Result)\s+/i, "") };
+  if (/^Over\s+\d/i.test(m) || /^Under\s+\d/i.test(m))
+    return { cat: "Goals Over/Under", side: `${m.startsWith("U") ? "Under" : "Over"} ${m.match(/\d+(?:\.\d+)?/)?.[0] ?? ""}`.trim() };
+  if (/^BTTS\s+/i.test(m))
+    return { cat: "Both Teams to Score", side: /yes|gg/i.test(m) ? "Yes" : "No" };
+  if (/^Home\s+(Over|Under)\s*\d/i.test(m))
+    return { cat: "Home Team Total", side: m.replace(/^Home\s+/i, "") };
+  if (/^Away\s+(Over|Under)\s*\d/i.test(m))
+    return { cat: "Away Team Total", side: m.replace(/^Away\s+/i, "") };
+  return null;
+}
+
 /** Map an ORACLE (cat, side) pair to a SportyBet market+selection string.
  *  Returns null when no mapping exists — caller adds pick to unmatched[]. */
 export function mapMarket(cat: string, side: string | null): MarketMapping | null {
+  // [2026-09-06 — rawOutcome fix] Unified engine rows carry the outcome inside
+  // the label with side:null — split the combined label into (cat, side) so
+  // every hand-rolled family + the PR-15 catalog fallback below can parse it.
+  // Live-verified roots: "DNB Away"→(Draw No Bet, Away), "AH Away +1.5"→(Asian
+  // Handicap, Away +1.5), "Over 2.5 Goals"→(Goals Over/Under, Over 2.5),
+  // "Double Chance 1X"→(Double Chance, 1X). Combos ("Draw/Away & Over 2.5")
+  // stay intact for the isCombo exact-bind path (decision 2).
+  if (!(side ?? "").trim() && cat?.trim()) {
+    const split = splitUnifiedLabel(cat);
+    if (split) {
+      cat = split.cat;
+      side = split.side;
+    }
+  }
   const c = normalise(cat);
   const s = normalise(side ?? "");
   // Goal/handicap LINES must come from the RAW side — normalise() strips the
@@ -174,8 +234,13 @@ export function mapMarket(cat: string, side: string | null): MarketMapping | nul
 
   // ── Asian Handicap ────────────────────────────────────────────────────────
   if (c.includes("asian") || c.includes("handicap") || c.includes("ah")) {
-    const lineMatch = s.match(/([+-]?[\d.]+)/);
-    const line = lineMatch ? lineMatch[1] : "0";
+    // [2026-09-06 rawOutcome-fix hardening] The line MUST come from the RAW
+    // side (lineFrom preserves the decimal point) like the team-total/goals
+    // branches already do — the old code regex'd normalise(side), so
+    // "Away +1.5" → s "away 15" → line 15 (not 1.5), producing a selection
+    // that could never bind. This is exactly what made the late-listing AH
+    // legs fail intermittently.
+    const line = lineFrom(side) ?? "0";
     if (s.includes("home") || s.includes("ah home"))
       return {
         sportyMarket: "Asian Handicap",

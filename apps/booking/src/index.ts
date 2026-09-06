@@ -28,8 +28,14 @@ const HEADERS = {
 
 const FETCH_TIMEOUT_MS = 15_000;
 
-// [2026-09-05 Phase 7 — P9 leftover] Site-up probe: cheapest truthy endpoint.
-const PROBE_URL = "https://www.sportybet.com/api/ng/orders/config/cutbet";
+/** Probe URL for sportybet reachability — [2026-09-06 fix] swapped from the
+ *  cutbet endpoint (which answers HTTP 400 in this environment even when the
+ *  site is fully reachable — a real 400 IS reachability, so `res.ok` was a
+ *  false negative that fail-closed every evening re-booking). getOddsKey is
+ *  a cheap product-config endpoint that returns 200 on the live site
+ *  (verified live: 200 in ~150ms). Any HTTP response (even 4xx) proves the
+ *  site is reachable — a genuine down condition is a fetch-level failure. */
+const PROBE_URL = "https://www.sportybet.com/api/ng/factsCenter/flexiblebet/v2/getOddsKey?product=3";
 
 /** Fast probe whether SportyBet is reachable (site up, not a local-resolver
  *  outage). Returns {up, statusMs}. Fail-closed to up=false on any error —

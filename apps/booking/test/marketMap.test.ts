@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mapMarket } from "../src/marketMap.js";
+import { mapMarket, splitUnifiedLabel } from "../src/marketMap.js";
 
 describe("mapMarket — team total", () => {
   it("routes Home Total Over 0.5 to the team-total market, not match-total", () => {
@@ -234,5 +234,76 @@ describe("mapMarket — DC&OU combos (2026-09-05 Phase 5, owner decision 2)", ()
 
   it("combo without a parseable line stays unmatched (never guessed)", () => {
     expect(mapMarket("Combo", "Home/Draw & Over")).toBeNull();
+  });
+});
+
+describe("mapMarket — unified combined labels (rawOutcome fix, side=null)", () => {
+  // The unified engine rows carry the outcome INSIDE the market display label
+  // and have no separate side field — mapMarket(label, null) previously
+  // returned null for every one of them → "Booking: unavailable (no picks
+  // could be mapped)" on the runner path. These are the live 09-06 evening
+  // card's exact labels.
+  it("splits DNB Away / DNB Home into the Draw No Bet family", () => {
+    expect(mapMarket("DNB Away", null)).toEqual({
+      sportyMarket: "Draw No Bet",
+      sportySelection: "Away",
+      family: "dnb",
+    });
+    expect(mapMarket("DNB Home", null)).toEqual({
+      sportyMarket: "Draw No Bet",
+      sportySelection: "Home",
+      family: "dnb",
+    });
+  });
+
+  it("splits AH Away +1.5 preserving the DECIMAL (line 1.5, not 15)", () => {
+    expect(mapMarket("AH Away +1.5", null)).toEqual({
+      sportyMarket: "Asian Handicap",
+      sportySelection: "Away 1.5",
+      line: 1.5,
+      family: "asian_handicap",
+    });
+  });
+
+  it("splits Double Chance 1X / X2 / 12", () => {
+    expect(mapMarket("Double Chance 1X", null)).toEqual({
+      sportyMarket: "Double Chance",
+      sportySelection: "1X",
+      family: "double_chance",
+    });
+    expect(mapMarket("Double Chance X2", null)).toEqual({
+      sportyMarket: "Double Chance",
+      sportySelection: "X2",
+      family: "double_chance",
+    });
+  });
+
+  it("splits Over 2.5 Goals into the match Over/Under market", () => {
+    expect(mapMarket("Over 2.5 Goals", null)).toEqual({
+      sportyMarket: "Over/Under",
+      sportySelection: "Over 2.5",
+      line: 2.5,
+      family: "goals_ou",
+    });
+  });
+
+  it("keeps a combo (Draw/Away & Over 2.5) intact for the exact-combo bind", () => {
+    const m = mapMarket("Draw/Away & Over 2.5", null);
+    expect(m).not.toBeNull();
+    expect(m!.family).toBe("combo");
+    expect(m!.sportySelection).toBe("Draw/Away & Over 2.5");
+  });
+
+  it("leaves an unrecognized label with side null truly unhandled", () => {
+    // splitUnifiedLabel("Odd/Even") → null → existing semantics preserved.
+    expect(mapMarket("Odd/Even", null)).toBeNull();
+  });
+
+  it("splitUnifiedLabel primitive cases", () => {
+    expect(splitUnifiedLabel("AH Away +1.5")).toEqual({ cat: "Asian Handicap", side: "Away +1.5" });
+    expect(splitUnifiedLabel("Over 2.5 Goals")).toEqual({ cat: "Goals Over/Under", side: "Over 2.5" });
+    expect(splitUnifiedLabel("Draw/Away & Over 2.5")?.cat).toBe("Double Chance & Over/Under");
+    expect(splitUnifiedLabel("Odd/Even")).toBeNull();
+    expect(splitUnifiedLabel("")).toBeNull();
   });
 });

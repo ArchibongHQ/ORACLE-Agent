@@ -194,6 +194,76 @@ export async function runTop39Pipeline(
     }
   }
 
+  // [2026-09-06 — runner-path auto-booking (owner contract: analyze → book →
+  // send code + HTML TOGETHER)] The worker cron path already books; the CLI
+  // runner did NOT, so manual evening re-runs shipped a card whose caption
+  // said "Booking: pending". This fires the SAME bookAccumulator the worker
+  // uses (Tier① rows only, banned-gate pre-filter, ENABLE_SPORTYBET_BOOKING
+  // kill-switch) and persists .tmp/booking_{date}.json so send_top39_telegram
+  // carries the fresh code in the same message. The unified rows carry the
+  // outcome inside `market` with no side — mapMarket now splits combined
+  // labels (the rawOutcome fix), so side stays null here.
+  const bookingEnabled = process.env.ENABLE_SPORTYBET_BOOKING !== "false";
+  if (bookingEnabled && rendererRows.length > 0) {
+    try {
+      const { isBannedEventId } = await import("@oracle/runtime");
+      const { bookAccumulator } = await import("@oracle/booking");
+      const picks = rendererRows
+        .map((c) => ({
+          home: c.home,
+          away: c.away,
+          league: c.league ?? "",
+          kickoff: c.kickoffUtc ?? "",
+          market: c.market,
+          side: null,
+          odds: c.bookOdds ?? c.odds ?? 0,
+          stakePct: c.stakePct ?? 0,
+          confidence: c.modelProb ?? 0,
+          tier: "qualified" as const,
+          ...(c.eventId ? { eventId: c.eventId } : {}),
+        }))
+        .filter((p) => !(p.eventId && isBannedEventId(p.eventId)));
+      if (picks.length > 0) {
+        const booking = await bookAccumulator(picks);
+        try {
+          const bookingDir = join(root, ".tmp");
+          mkdirSync(bookingDir, { recursive: true });
+          writeFileSync(
+            join(bookingDir, `booking_${date}.json`),
+            JSON.stringify(
+              {
+                date,
+                code: booking.code,
+                loadUrl: booking.loadUrl,
+                totalOdds: booking.totalOdds,
+                bookedLegs: booking.bookedLegs.length,
+                unmatched: booking.unmatched.length,
+                error: booking.code ? undefined : (booking.error ?? "no code returned"),
+                bookedAt: booking.bookedAt,
+              },
+              null,
+              2
+            )
+          );
+          if (booking.code) {
+            process.stdout.write(
+              `[pipeline] booked ${booking.bookedLegs.length} legs (${booking.unmatched.length} unmatched) → code ${booking.code}\n`
+            );
+          } else if (booking.error) {
+            process.stderr.write(`[pipeline] booking unavailable: ${booking.error}\n`);
+          }
+        } catch (writeErr) {
+          // Booking itself succeeded but the artifact write failed — never
+          // block report delivery for a sidecar file.
+          process.stderr.write(`[pipeline] booking artifact write failed: ${String(writeErr)}\n`);
+        }
+      }
+    } catch (bookingErr) {
+      // Booking must never break the pipeline — the card still ships.
+      process.stderr.write(`[pipeline] booking skip (${String(bookingErr)})\n`);
+    }
+  }
+
   return {
     date,
     jsonPath,
