@@ -733,6 +733,66 @@ describe("loadSportyBetIndex", () => {
     expect(idx).not.toBeNull();
     expect(idx?.byKey.get(sidecarKey("Arsenal FC", "Chelsea FC"))).toBe(42);
   });
+
+  it("[2026-09-06 evening-run fix] appends sidecar-only fixtures the lake partition never contained (late-listing intake)", async () => {
+    // Evening re-run scenario: the day's listing has shrunk to the remaining
+    // fixtures — late-night games the 09:35 lake scrape never saw. Before the
+    // fix the overlay only FILLED odds on existing lake rows, so sidecar-only
+    // fixtures were silently dropped (live 09-06: 28 of 34 fresh fixtures
+    // dropped → engine analyzed a dead morning slate → 1 viable pick).
+    vi.mocked(queryParquetRows)
+      .mockResolvedValueOnce([
+        {
+          event_id: "sr:match:1",
+          home: "Arsenal FC",
+          away: "Chelsea FC",
+          league: null,
+          league_id: null,
+          kickoff_utc: null,
+          market_count: 42,
+        },
+      ])
+      .mockResolvedValueOnce([]) // odds
+      .mockResolvedValueOnce([]); // stats
+
+    const p = join(dir, "sidecar.json");
+    await writeFile(
+      p,
+      JSON.stringify({
+        date: TODAY,
+        events: [
+          {
+            home: "Arsenal FC",
+            away: "Chelsea FC",
+            marketCount: 999,
+            eventId: "sr:match:1",
+            odds: { allMarkets: [{ id: "1", name: "Match Result" }] },
+          },
+          {
+            // sidecar-only late fixture — must be APPENDED, not dropped
+            home: "CF Cruz Azul",
+            away: "Club Santos Laguna",
+            marketCount: 187,
+            eventId: "sr:match:99",
+            kickoff_utc: `${TODAY}T03:00:00Z`,
+            league: "Liga MX",
+          },
+        ],
+      }),
+      "utf8"
+    );
+
+    const idx = await loadSportyBetIndex(TODAY, p);
+    expect(idx).not.toBeNull();
+    // lake fixture survives with lake marketCount (overlay doesn't overwrite it)
+    expect(idx?.byKey.get(sidecarKey("Arsenal FC", "Chelsea FC"))).toBe(42);
+    // sidecar-only fixture appended with its sidecarKey + detail
+    const cruzKey = sidecarKey("CF Cruz Azul", "Club Santos Laguna");
+    expect(idx?.byKey.get(cruzKey)).toBe(187);
+    expect(idx?.events.some((e) => e.home === "CF Cruz Azul" && e.away === "Club Santos Laguna")).toBe(true);
+    expect(idx?.detailByKey.get(cruzKey)?.eventId).toBe("sr:match:99");
+    expect(idx?.events).toHaveLength(2);
+  });
 });
 
 describe("computeH2hAggregate", () => {

@@ -686,6 +686,91 @@ export function findSidecarDetail(
  *  catalogue once it lands, without giving up the lake's faster typed-odds
  *  path for everything else. Best-effort: any failure leaves the lake index
  *  untouched (sidecar missing/corrupt just means no overlay, not an error). */
+/** Parse one raw sidecar event (scraper v2 shape) into the canonical
+ *  SportyBetEvent + its sidecarKey. Fail-safe: a malformed enrichment block
+ *  degrades to an event without detail; a nameless event degrades to null.
+ *  Factored [2026-09-06 evening-run fix] from the sidecar tier's inline loop
+ *  so the lake-branch overlay can ALSO construct brand-new events for
+ *  fixtures that exist only in the fresh sidecar (see
+ *  overlayAllMarketsFromSidecar — an evening re-run's listing carries
+ *  late-night fixtures the 09:35 lake partition never saw). */
+function parseSidecarEvent(
+  ev: Record<string, unknown>
+): { event: SportyBetEvent; key: string; detail?: SportyBetEventDetail } | null {
+  if (!ev || typeof ev !== "object") return null;
+  const home = typeof ev.home === "string" ? ev.home : "";
+  const away = typeof ev.away === "string" ? ev.away : "";
+  if (!home.trim() || !away.trim()) return null;
+  const mc =
+    typeof ev.marketCount === "number" && Number.isFinite(ev.marketCount) && ev.marketCount > 0
+      ? ev.marketCount
+      : 0;
+  const key = sidecarKey(home, away);
+  // Parse v2 enrichment fields — fail-safe: a malformed block degrades to null
+  let detail: SportyBetEventDetail | undefined;
+  if (typeof ev.eventId === "string" && ev.eventId) {
+    try {
+      const baseStats = (ev.stats as SportyBetStats | null) ?? null;
+      const xgBlock = ev.xg as
+        | {
+            home?: SportyBetXgEntry | null;
+            away?: SportyBetXgEntry | null;
+          }
+        | null
+        | undefined;
+      const availabilityBlock = ev.availability as
+        | {
+            home?: SportyBetAvailabilityEntry | null;
+            away?: SportyBetAvailabilityEntry | null;
+          }
+        | null
+        | undefined;
+      const weatherBlock = ev.weather as SportyBetWeatherEntry | null | undefined;
+      const refereeBlock = ev.referee as SportyBetRefereeEntry | null | undefined;
+      const liveInjuriesBlock = ev.liveInjuries as
+        | {
+            home?: SportyBetLiveInjuriesEntry | null;
+            away?: SportyBetLiveInjuriesEntry | null;
+          }
+        | null
+        | undefined;
+      const stats: SportyBetStats | null =
+        baseStats != null ||
+        xgBlock != null ||
+        availabilityBlock != null ||
+        weatherBlock != null ||
+        refereeBlock != null ||
+        liveInjuriesBlock != null
+          ? {
+              ...(baseStats ?? {}),
+              ...(xgBlock != null ? { xg: xgBlock } : {}),
+              ...(availabilityBlock != null ? { availability: availabilityBlock } : {}),
+              ...(weatherBlock != null ? { weather: weatherBlock } : {}),
+              ...(refereeBlock != null ? { referee: refereeBlock } : {}),
+              ...(liveInjuriesBlock != null ? { liveInjuries: liveInjuriesBlock } : {}),
+            }
+          : null;
+      detail = {
+        eventId: ev.eventId,
+        odds: (ev.odds as SportyBetOdds | null) ?? null,
+        stats,
+        statscoverage: (ev.statscoverage as Record<string, unknown> | null) ?? null,
+      };
+    } catch {
+      // malformed detail — keep the event but without enrichment
+    }
+  }
+  const league = typeof ev.league === "string" ? ev.league : undefined;
+  const leagueId = typeof ev.leagueId === "string" && ev.leagueId ? ev.leagueId : undefined;
+  const kickoff_utc = typeof ev.kickoff_utc === "string" ? ev.kickoff_utc : undefined;
+  const eventId = typeof ev.eventId === "string" && ev.eventId ? ev.eventId : undefined;
+  return {
+    event: { home, away, marketCount: mc, league, leagueId, kickoff_utc, detail, eventId },
+    key,
+    detail,
+  };
+}
+
 async function overlayAllMarketsFromSidecar(
   index: SportyBetIndex,
   today: string,
@@ -694,12 +779,12 @@ async function overlayAllMarketsFromSidecar(
   try {
     const raw = JSON.parse(await readFile(path, "utf8")) as {
       date?: string;
-      events?: Array<{ home?: string; away?: string; odds?: { allMarkets?: unknown } }>;
+      events?: Array<Record<string, unknown>>;
     };
     if (raw?.date !== today || !Array.isArray(raw.events)) return index;
     const allMarketsByKey = new Map<string, SportyBetOdds["allMarkets"]>();
     for (const ev of raw.events) {
-      const am = ev?.odds?.allMarkets;
+      const am = (ev?.odds as { allMarkets?: unknown } | null | undefined)?.allMarkets;
       if (
         typeof ev?.home === "string" &&
         typeof ev?.away === "string" &&
@@ -720,6 +805,29 @@ async function overlayAllMarketsFromSidecar(
         odds: { ...(e.detail.odds ?? {}), allMarkets: am } as SportyBetOdds,
       };
       index.detailByKey.set(sidecarKey(e.home, e.away), e.detail);
+    }
+    // [2026-09-06 evening-run fix — late-listing intake] The overlay above only
+    // FILLS odds on rows the lake already has. On an evening re-run the day's
+    // listing has shrunk to the remaining fixtures — many of which (late-night
+    // Latin American games etc.) the 09:35 lake partition NEVER contained — so
+    // a populated lake silently hid the remainder of the day's slate from the
+    // engine (live 09-06: 28 of 34 fresh sidecar fixtures dropped → 1 viable
+    // pick). Append sidecar-only fixtures as new events: the sidecar is the
+    // freshest scraper tier and the lake's own write-guard (≥50% replace
+    // threshold) refuses evening partitions by design.
+    let appended = 0;
+    for (const ev of raw.events) {
+      const parsed = parseSidecarEvent(ev);
+      if (!parsed || index.byKey.has(parsed.key)) continue;
+      index.events.push(parsed.event);
+      index.byKey.set(parsed.key, parsed.event.marketCount);
+      if (parsed.detail) index.detailByKey.set(parsed.key, parsed.detail);
+      appended++;
+    }
+    if (appended > 0) {
+      process.stdout.write(
+        `[selectFixtures] overlay: appended ${appended} sidecar-only fixture(s) missing from the lake\n`
+      );
     }
     return index;
   } catch {
@@ -932,83 +1040,13 @@ export async function loadSportyBetIndex(
     const byKey = new Map<string, number>();
     const detailByKey = new Map<string, SportyBetEventDetail>();
     for (const ev of raw.events) {
-      if (!ev || typeof ev.home !== "string" || typeof ev.away !== "string") continue;
-      if (!ev.home.trim() || !ev.away.trim()) continue;
-      const mc =
-        typeof ev.marketCount === "number" && Number.isFinite(ev.marketCount) && ev.marketCount > 0
-          ? ev.marketCount
-          : 0;
-      const key = sidecarKey(ev.home, ev.away);
-      // Parse v2 enrichment fields — fail-safe: a malformed block degrades to null
-      let detail: SportyBetEventDetail | undefined;
-      if (typeof ev.eventId === "string" && ev.eventId) {
-        try {
-          const baseStats = (ev.stats as SportyBetStats | null) ?? null;
-          const xgBlock = ev.xg as
-            | {
-                home?: SportyBetXgEntry | null;
-                away?: SportyBetXgEntry | null;
-              }
-            | null
-            | undefined;
-          const availabilityBlock = ev.availability as
-            | {
-                home?: SportyBetAvailabilityEntry | null;
-                away?: SportyBetAvailabilityEntry | null;
-              }
-            | null
-            | undefined;
-          const weatherBlock = ev.weather as SportyBetWeatherEntry | null | undefined;
-          const refereeBlock = ev.referee as SportyBetRefereeEntry | null | undefined;
-          const liveInjuriesBlock = ev.liveInjuries as
-            | {
-                home?: SportyBetLiveInjuriesEntry | null;
-                away?: SportyBetLiveInjuriesEntry | null;
-              }
-            | null
-            | undefined;
-          const stats: SportyBetStats | null =
-            baseStats != null ||
-            xgBlock != null ||
-            availabilityBlock != null ||
-            weatherBlock != null ||
-            refereeBlock != null ||
-            liveInjuriesBlock != null
-              ? {
-                  ...(baseStats ?? {}),
-                  ...(xgBlock != null ? { xg: xgBlock } : {}),
-                  ...(availabilityBlock != null ? { availability: availabilityBlock } : {}),
-                  ...(weatherBlock != null ? { weather: weatherBlock } : {}),
-                  ...(refereeBlock != null ? { referee: refereeBlock } : {}),
-                  ...(liveInjuriesBlock != null ? { liveInjuries: liveInjuriesBlock } : {}),
-                }
-              : null;
-          detail = {
-            eventId: ev.eventId,
-            odds: (ev.odds as SportyBetOdds | null) ?? null,
-            stats,
-            statscoverage: (ev.statscoverage as Record<string, unknown> | null) ?? null,
-          };
-        } catch {
-          // malformed detail — keep the event but without enrichment
-        }
-      }
-      const league = typeof ev.league === "string" ? ev.league : undefined;
-      const leagueId = typeof ev.leagueId === "string" && ev.leagueId ? ev.leagueId : undefined;
-      const kickoff_utc = typeof ev.kickoff_utc === "string" ? ev.kickoff_utc : undefined;
-      const eventId = typeof ev.eventId === "string" && ev.eventId ? ev.eventId : undefined;
-      events.push({
-        home: ev.home,
-        away: ev.away,
-        marketCount: mc,
-        league,
-        leagueId,
-        kickoff_utc,
-        detail,
-        eventId,
-      });
-      byKey.set(key, mc);
-      if (detail) detailByKey.set(key, detail);
+      // [2026-09-06] parse factored into parseSidecarEvent() so the lake-branch
+      // overlay can construct sidecar-only events with the identical rules.
+      const parsed = parseSidecarEvent(ev);
+      if (!parsed) continue;
+      events.push(parsed.event);
+      byKey.set(parsed.key, parsed.event.marketCount);
+      if (parsed.detail) detailByKey.set(parsed.key, parsed.detail);
     }
     return await mergeGapFillCache({
       date: raw.date,
