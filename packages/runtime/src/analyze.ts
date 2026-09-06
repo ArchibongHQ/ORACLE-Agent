@@ -378,6 +378,10 @@ export interface ResolveDayResult extends ResolveResult {
    *  toward 1x2-derivable families instead of hiding it behind ledgerAppended's
    *  one aggregate number. */
   ledgerByFamily?: SettlementFamilyBreakdown;
+  /** [2026-09-05 Phase 9 — §12.4] S-tags (S1/S9/S10/S11) stamped on unmatched
+   *  AnalysisRecords this resolve run, keyed by fixtureId — advisory audit
+   *  trail (never invented; only observable failure classes are stamped). */
+  failureTags?: Record<string, string>;
 }
 
 /** Resolve all analysis records whose kickoff falls on `date` (YYYY-MM-DD).
@@ -456,6 +460,33 @@ export async function resolveDay(
     await storage.bulkWrite(STORAGE_KEYS.resolutionRecords, resolved);
   }
 
+  // ── [2026-09-05 Phase 9 — §12.4] S-tag stamping on unmatched records ────────
+  // The failure taxonomy (engine protocolConstants FAILURE_TAGS S1–S11) is
+  // stamped onto the AnalysisRecord VERBATIM when the failure class is
+  // observable at resolve time, so calibrationFeed's failureTagOf picks it up
+  // if that fixture ever reaches the ledger — and the analysis snapshot
+  // itself carries the tag for audit. Only three sites are safely observable
+  // from this call: S1 (SportyBet site unreachable per the booking probe),
+  // S10 (the resolve API chain threw), S11 (ledger write failed — stamped on
+  // the MAIN day shelf, not fabricated from resolved picks).
+  const failureTags = new Map<string, string>(); // fixtureId -> S-tag
+  const siteProbe =
+    unmatched.length > 0
+      ? await import("@oracle/booking").then(
+          (b) => b.isSiteUp().catch(() => ({ up: true })),
+          () => ({ up: true }),
+        )
+      : null;
+  if (siteProbe && !siteProbe.up) {
+    // S1 — SportyBet upstream unreachable at resolve time; the no-result is
+    // an upstream cause, not a fixture/analysis defect.
+    for (const fid of unmatched) failureTags.set(fid, "S1");
+  } else if (unmatched.length > 0) {
+    // S9 — every source (API chains + web-search fallback) exhausted and the
+    // fixture still has no delivered resolution this run. Advisory only.
+    for (const fid of unmatched) failureTags.set(fid, "S9"); // no result delivered for the fixture
+  }
+
   // PR-7 write side: settle each resolved pick into the calibration ledger. Active
   // in shadow+on (only explicit "off" disables the write). Non-fatal — a ledger
   // failure must never abort the resolve run.
@@ -473,11 +504,28 @@ export async function resolveDay(
       calibrationMetrics = r.metrics;
       ledgerByFamily = r.byFamily;
     } catch (err) {
+      // [Phase 9 §12.4] S11 — the ledger write itself failed (the observable
+      // branch the taxonomy names for exactly this class).
+      for (const fid of resolved.map((r) => r.fixtureId)) {
+        if (!failureTags.has(fid)) failureTags.set(fid, "S11");
+      }
       process.stderr.write(
         `[calibration] WARN: ledger append failed (non-fatal): ${
           err instanceof Error ? err.message : String(err)
         }\n`
       );
+    }
+  }
+
+  // Persist the S-tags onto the AnalysisRecord shelf (verbatim; never invented).
+  if (failureTags.size > 0) {
+    const tagged = allRecords.map((r) =>
+      failureTags.has(r.fixtureId) ? { ...r, failureTag: failureTags.get(r.fixtureId) } : r,
+    );
+    try {
+      await storage.set(STORAGE_KEYS.analysisRecords, tagged);
+    } catch {
+      /* non-fatal — tags are advisory */
     }
   }
 
@@ -532,6 +580,7 @@ export async function resolveDay(
     candidates: dayRecords.length,
     resolved,
     unmatched,
+    failureTags: Object.fromEntries(failureTags),
     ledgerAppended,
     calibrationMetrics,
     ledgerByFamily,

@@ -225,6 +225,57 @@ function injurySweepToSoftContext(
  *  "cloud_news" rows (written by tools/sync_cloud_news.py from the daily
  *  cloud routine) carry the same structured shape and parse identically. A
  *  malformed/unparseable row degrades to []. */
+/** [2026-09-05 Phase 6 — news cleanup] Entity-decode ONCE: some lake writers
+ *  store HTML-escaped text (double-encoded feeds arrive as "&amp;amp;" after
+ *  the XML parse). Decoding here means downstream consumers (engine soft
+ *  context, the report's esc()) never re-escape on top of an already-escaped
+ *  string — the classic "&amp;amp;" double-escape is structurally impossible
+ *  after this point. Covers the five XML core entities plus numeric/apostrophe
+ *  forms; plain "&" text passes through untouched. */
+function decodeEntitiesOnce(text: string): string {
+  return text
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#0*39;|&apos;|&#x0*27;/gi, "'");
+}
+
+/** [2026-09-05 Phase 6 — news cleanup] The RSS-style lake writers join
+ *  MULTIPLE headlines into one summary with " | " (tools/enrich_news.py's
+ *  " | ".join(...)). One softContext item per headline — the engine's gating
+ *  consumes individual claims, not a concatenated blob. Splits on the join
+ *  separator, trims, drops empties and exact duplicates (feeds repeat the
+ *  same story across sub-feeds), preserving first-seen order. */
+function splitHeadlines(summary: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of summary.split(/\s*\|\s*/)) {
+    const headline = part.trim();
+    if (!headline) continue;
+    const key = headline.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(headline);
+    }
+  }
+  return out;
+}
+
+/** One SoftContextItem per decoded headline from a lake row's joined summary. */
+function headlineItems(
+  kind: SoftContextItem["kind"],
+  row: { summary: string; scrapedAt: string },
+  source: string
+): SoftContextItem[] {
+  return splitHeadlines(decodeEntitiesOnce(row.summary)).map((text) => ({
+    kind,
+    text,
+    source,
+    observedAt: row.scrapedAt,
+  }));
+}
+
 function lakeRowToSoftContext(row: {
   source: string;
   summary: string;
@@ -263,43 +314,33 @@ function lakeRowToSoftContext(row: {
       { kind: "news", text: row.summary, source: "google-ai-mode-lake", observedAt: row.scrapedAt },
     ];
   }
+  // [2026-09-05 Phase 6] All RSS-style headline sources emit ONE item per
+  // headline (split the enrich_news " | " join, entity-decoded once) — the
+  // engine consumes individual claims, and the report renders one row each.
   if (row.source === "rss_news" && row.summary) {
-    return [{ kind: "news", text: row.summary, source: "rss-lake", observedAt: row.scrapedAt }];
+    return headlineItems("news", row, "rss-lake");
   }
   // OneFootball — confirmed/predicted lineups: the goals model cares most about
   // attacker availability, so route to the "lineup" kind (STEP 2 of the arbiter).
   if (row.source === "onefootball" && row.summary) {
-    return [
-      { kind: "lineup", text: row.summary, source: "onefootball-lake", observedAt: row.scrapedAt },
-    ];
+    return headlineItems("lineup", row, "onefootball-lake");
   }
   // Evening Standard — World Cup squad / injury news (general reportage).
   if (row.source === "evening_standard" && row.summary) {
-    return [
-      {
-        kind: "news",
-        text: row.summary,
-        source: "evening-standard-lake",
-        observedAt: row.scrapedAt,
-      },
-    ];
+    return headlineItems("news", row, "evening-standard-lake");
   }
   // Guardian Football — high-quality injury/squad/tactical reportage.
   if (row.source === "guardian_football" && row.summary) {
-    return [
-      { kind: "news", text: row.summary, source: "guardian-lake", observedAt: row.scrapedAt },
-    ];
+    return headlineItems("news", row, "guardian-lake");
   }
   // Olé Internacional — La Liga/Serie A/Bundesliga from South American lens;
   // useful for motivation/Copa America hangover signals.
   if (row.source === "ole_internacional" && row.summary) {
-    return [{ kind: "news", text: row.summary, source: "ole-lake", observedAt: row.scrapedAt }];
+    return headlineItems("news", row, "ole-lake");
   }
   // FootballCritic — wide global club/transfer/injury headline coverage.
   if (row.source === "footballcritic" && row.summary) {
-    return [
-      { kind: "news", text: row.summary, source: "footballcritic-lake", observedAt: row.scrapedAt },
-    ];
+    return headlineItems("news", row, "footballcritic-lake");
   }
   if (
     (row.source === "transfermarkt" || row.source === "fotmob" || row.source === "sofascore") &&
@@ -313,11 +354,10 @@ function lakeRowToSoftContext(row: {
   // unrecognised source is surfaced as news, tagged "<source>-lake". This
   // permanently closes the "7th source" gap class — a new Python lake writer is
   // visible to the decision layer with zero TS changes here. Empty-summary rows
-  // still drop.
+  // still drop. [Phase 6] Split per headline + entity-decode once, same as the
+  // named RSS sources (a new writer using the " | " join renders correctly).
   if (row.summary) {
-    return [
-      { kind: "news", text: row.summary, source: `${row.source}-lake`, observedAt: row.scrapedAt },
-    ];
+    return headlineItems("news", row, `${row.source}-lake`);
   }
   return [];
 }

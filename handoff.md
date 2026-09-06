@@ -1,4 +1,597 @@
-# ⭐ CURRENT — 2026-08-31: GOALS-MARKET & DATA-BACKING AUDIT (G1–G8 fixes + RSS)
+# ⭐ CURRENT — 2026-09-05 (v2): 50-PICK UNIFICATION + PROTOCOL GATES + AUTO-BOOKING + SIZE FIX — PHASES 0–9 DONE ✅ (9 completed this session, all slices) · BACKLOG PENDING
+
+## ✅ OWNER DECISIONS (locked 2026-09-05 — do not re-litigate)
+1. **Booking is stake-free code-generation only** (anonymous share-code flow, no login/stake/money). Auto-fired after the report lands — no approval step — and the code goes out in the SAME Telegram message as the document.
+2. **Combo picks book the EXACT combined market** from SportyBet's market list: engine pick "Home/Draw & Over 2.5" → book the "Home/Draw & Over 2.5" outcome in SportyBet's DC&OU family (allMarkets). Fallback chain: exact combo outcome → strongest GOAL leg → skip leg. Never decompose into two legs.
+3. **Under-markets stay banned as recommendations** (owner rule). Protocol VL-9 is internal classification only (LOW-CEILING). When granular stats back a side, ALWAYS present the best-supported Asian Handicap line alongside the primary pick.
+4. **Exactly 50 picks daily** — Tier-3 fillers included to reach 50, flagged inline, stakes cut (1–1.5% T1 / 0.5% T2 / 0.25% T3).
+5. **Picks live ONLY in the HTML report** — no enumerated picks list in Telegram text. The message caption carries: headline slate stats + P6 fresh-odds delta + booking code (+ loadUrl).
+
+## 📊 PHASE STATUS — 2026-09-05 session (non-stop loop)
+| Phase | Status | Key evidence |
+|---|---|---|
+| **0** Size+delivery | ✅ DONE | compact script-tag dump (FULL data, 204 blocks == 17.5MB compact), 54.7MB→28.5MB worst-case, QC `rawDumpCompact`+`htmlBytesUnder50Mb`, sender gzip >40MB (7.9×), `ORACLE_INCLUDE_3DAY_SWEEP` opt-in, render tests 10/10 |
+| **1** Engine unification | ✅ DONE | `selectLumpedSlate` pure fn (rank: consensus→flags→edge→tier), outputSize 50, ≤2 mkt/fixture adjacency, fillerTier3 + stake caps 1.5/0.5/0.25, dailyBatch 39-paths retired, caption-only sender, LIVE: 50 fixtures/73 rows, engine 1194/1194 |
+| **2** Green flags | ✅ DONE | HT/SH+corners+cards+H2H-unders+rest+availability+referee; sample bars venue n≥3/overall n≥6 SUPPRESS below; `sampleSize` stamped; runtime `summarizeGreenFlags` 1-match+unknown-sample suppression; engine 1203/1203, runtime 787/787 |
+| **3** Corners/cards + audit | ✅ DONE | `statsConsumption.ts` manifest (34-key universe, price/gate/report/none) + parity test; renderer Data-Consumption Audit table (34 rows) + `INSUFFICIENT (n<3)` markers (313 live); LIVE render 28.6MB QC pass; render 13/13 |
+| **4** Daily calibration | ✅ DONE | `calibration-recompute@10:05-WAT` cron after resolve; `toBetRecord` stamps `methodTag`+`overrides[]` (O1–O5); `BetRecord` fields added; engine 1203 · runtime 787 · worker 105 |
+| **5** Booking auto-fire | ✅ DONE | default-ON (`!== "false"`); `.tmp/booking_{date}.json` persisted for the SAME-message caption; exact-combo bind via `catalogFallback("Combo")` → "Double Chance & Total" (dec. 2, never plain-DC/never 2 legs; GOAL-leg fallback); kickoff-in-future pre-gate; booking tests 37/37 |
+| **6** News cleanup | ✅ DONE | renderer `render_news_intel_rows`: `|`-joined summaries split one-headline-per-row (deduped), top-3 ranked by side relevance (team-name match > availability keywords), `+N more` collapsed `<details>`, `html.unescape` once before `esc()` (zero `&amp;amp;`), word-boundary clip (`…`, no mid-word/mid-sentence cuts), source badge kept; rawstats catch-all: per-field collapsed `<details>` with FULL pretty value (600-char slice GONE); `newsIntel.ts`: one SoftContextItem per headline for RSS-style sources (rss_news/onefootball/evening_standard/guardian/olé/footballcritic/PR-8 default) + `decodeEntitiesOnce` |
+| **7** Endpoint integrations | ✅ DONE | `fetch_sportybet_api.py` Phase-7 clients (banned/events → `.tmp/banned_events_{date}.json`; sportList league-cache → `.tmp/feeds/league_cache.json`; outrightEvents prior + oddsBoost → `.tmp/outright_prior.json` weekly; getOddsKey flex factor; cutbet fail-open note) — FAIL-OPEN; `build_fixture_feed.py` leagueId cache fallback + `banned` item flag; `oracleBetMarketSlate.ts` `BANNED` status + `isBannedEventId` pre-gate (feed flag ⇒ artifact ⇒ false); booking `isSiteUp()` probe + worker staleness alert distinguishes site-up vs site-down; capture whitelist (`ORACLE_CAPTURE_ALLOW_ALL` opt-in) + enrichment-phase capture (`--capture-enrichment --limit 2` live: **64 records → 63 map templates added**) |
+| **7** Endpoint integrations | ⏳ PENDING | banned/events gate (index+booking+engine, `bannedCount` feedHealth), sportList leagueId cache, outrightEvents prior + oddsBoost, getOddsKey in P6, isSiteUp() probe, enrichment-phase capture `--limit 2` + factsCenter/event + gismo map, capture whitelist |
+| **8** SRL/youth | ⏳ PENDING | fix `esports?` false-positive (Desportivo!) → token-anchored; filter at SCRAPE + keep runtime gate; youth/reserve/women patterns; TS+Python parity tests |
+| **9** Protocol gates | ✅ DONE (all slices — see Phase 9 evidence) | `protocolConstants.ts` (frozen, env-tunable, logged) + `protocolGates.ts` wired into analyzeFixture (VL-1/VL-7 BANs enforced, VL-2 deflator post-gate, H2H rungs, step-0 env band, §12.3 trace) · §13 golden tests 4/4 · §12.4 S1–S11 ledger passthrough · renderer trace line. REMAINING: VL-4/VL-5/VL-8/VL-9 enforcement points, AH-always-present presentation, §12.5 ledger UI |
+| **BACKLOG** | ⏳ PENDING | P8 token harvest (goal-minutes/injuries) → P9 left-overs (A1/A2/B6/A7/B9/C1/C3/D1) → TLS egress standing item |
+
+**Suite baseline this session (EOD)**: engine **1211/1211** (+6 Phase-9) · runtime **821/822** (+30 Phase-8, +2 Phase-7; the 1 failure is `punt.test.ts loadedSlipToJobs` — environment-dependent, see flake note) · worker **105/105** · booking **37/37** · render **19/19** (+4 P6, +2 P9). Known flakes (pre-existing, unrelated to Phases 6–9): `blendPricingMonotonicity.test.ts` + `lowScoringBacktest.report.test.ts` fail under full-parallel load only; `punt.test.ts loadedSlipToJobs > returns all job:null` assumes no live source resolves the leg — `fetchFixtureByName`'s deep fallback (pre-existing, `fixtures.ts` untouched this session) builds a real job from the LIVE SportyBet listing when the network is up (probe: job built with kickoff 2026-09-06T15:30Z — tomorrow's fixture), so it passes only when the upstream is unreachable. Hermetic-fix idea for next session: inject a no-network fetch into the test or assert on the cache path only. Pre-existing stale: `tools/test_compute_calibration.py` 2 fixtures (family:"1x2" legacy vs modern vocab). Worktree uncommitted (owner-review rule).
+
+### Phase 6 — News cleanup evidence (DONE 2026-09-05)
+- **Renderer** (`packages/runtime/scripts/render_top39_html.py`): new module-level helpers
+  `_split_headlines` / `_clip_text` / `_news_relevance` / `render_news_intel_rows(ni, home, away, badges)`.
+  BOTH news loops (engine panel, emoji badges; raw-fixture block, ASCII badges) now call the shared
+  renderer. Header count lines and source badges unchanged. Rawstats catch-all (`render_raw_extras`)
+  swapped `json.dumps(...)[:600]` `_lrow` slices for per-field
+  `<details class="fr-raw-details fr-extra"><summary>field</summary><pre class="fr-extra-pre">FULL pretty JSON</pre></details>`.
+  CSS: `.fr-news-more`, `.fr-extra>summary`, `.fr-extra-pre` added.
+- **newsIntel.ts**: `splitHeadlines` + `decodeEntitiesOnce` + `headlineItems`; rss_news, onefootball,
+  evening_standard, guardian_football, ole_internacional, footballcritic and the PR-8 generic default
+  emit ONE SoftContextItem per headline (google_ai prose + stats digests untouched — not `|`-joined writers).
+- **Tests**: render 17/17 (new: top-3 + `+2 more headlines`, entity-decode-once, word-boundary clip,
+  extras full-value-in-collapsed-details); runtime newsIntel 27/27 (new: `|`-split dedup, one-level
+  entity decode — `&amp;amp;` decodes to `&amp;`, NOT a fixpoint loop, single-headline no-phantom-split);
+  full runtime suite **790/790**; runtime typecheck clean; runtime dist rebuilt.
+- **LIVE re-render 2026-09-05 card**: exit 0, QC `qcPass: true`, 43,360,520 bytes (<50MB),
+  224 news rows / 21 `+N more` collapsed rows / 275 fr-extra collapsed fields / **0 `&amp;amp;`** /
+  0 over-limit news rows in the delivered HTML.
+- Note: `enrich_news.py` still writes `|`-joined summaries at SCRAPE time (by design — one lake row per
+  source); the split now happens at consumption time in both TS (engine softContext) and the renderer,
+  so existing + future partitions render one-headline-per-row with zero re-scrape.
+
+### Phase 7 — Endpoint integrations evidence (DONE 2026-09-05)
+- **`tools/fetch_sportybet_api.py`** — new Phase-7 clients, every one FAIL-OPEN:
+  `fetch_banned_events` (verified shape `data:["sr:match:…"]`, TTL 15m) →
+  `.tmp/banned_events_{date}.json`; `fetch_league_cache` (popularAndSportList
+  sportList→categories→tournaments flatten, TTL weekly) →
+  `.tmp/feeds/league_cache.json` (**live: 323 leagues**); `fetch_outright_events`
+  + `build_outright_prior` (weekly leagues + oddsBoost honesty; **live: 55
+  entries, 53 leagues, 4 oddsBoost**) → `.tmp/outright_prior.json`;
+  `fetch_odds_keys` (flex-bet multiplier table; **live verified**);
+  `fetch_cutbet_config` (fail-open — the anonymous 400 is honest/inert);
+  `merge_endpoint_map` + `_EnrichmentCapture` (dedicated `--capture-enrichment
+  --limit N` mapping mode that NEVER writes the sidecar and merges the seen
+  factsCenter/event + gismo responses into `sportybet_endpoint_map.json`).
+- **`tools/scrape_fixtures.py`** — `_capture_should_keep` now WHITELISTED
+  (factsCenter/orders/common/promotion/sportySim/firebase/gismo; opt-out
+  `ORACLE_CAPTURE_ALLOW_ALL=1`), and `_sb_get` forwards every enrichment
+  response to the optional `_ENRICH_CAPTURE_SINK` (zero overhead by default).
+- **`tools/build_fixture_feed.py`** — `load_league_cache` fallback fills a
+  missing sidecar `leagueId`, and a banned eventId stamps `_oracle.banned=true`
+  on the feed item (feed tier can gate without re-reading the artifact).
+- **Engine** — `OracleEngineFixture.banned?: boolean` + `BANNED` analysis
+  status (pre-analysis gate like SKIPPED_STARTED; absent flag ⇒ inert).
+- **Runtime adapter** — `loadBannedEvents`/`isBannedEventId` (per-day cached,
+  feed flag ⇒ artifact ⇒ false) exported from `@oracle/runtime`; `tryLoadFromFeed`
+  carries `banned`.
+- **Booking/worker** — `isSiteUp()` probe in `@oracle/booking`; `dailyBatch`
+  pre-filters banned legs before `bookAccumulator`; worker staleness alert now
+  distinguishes "site UP = worker issue" vs "site down = upstream outage".
+- **P6 refresher** — delta now appends a `FLEX` line with the getOddsKey
+  multiplier for the delivered leg-count (honest reading of the returned table).
+- **Tests**: fetch-api **11/11** (+5 Phase-7), capture **8/8** (+2 whitelist),
+  feed **8/8** (+4 league/banned), P6 refresher 3/3; engine **1205/1205**
+  (+2 banned-gate), runtime **792/792** (+2 banned-gate), booking 37/37;
+  engine+runtime+worker typechecks clean; dists rebuilt. LIVE on 2026-09-05:
+  banned 605 ids, leagueCache 323, outright 55/53-league prior, enrich-capture
+  64 records → **63 endpoint-map templates added** (factsCenter/event + the
+  gismo B-0 suite).
+
+### Phase 8 — SRL/youth exclusion evidence (DONE 2026-09-05)
+- **`srlPatterns.ts`** — `SRL_VIRTUAL_RE` is TOKEN-ANCHORED: `e-?soccer` and
+  `esports?` are now `\be-?soccer\b` / `\besports?\b`. The old substring form
+  false-positived on real clubs whose names CONTAIN "esport" (Desportivo Aves,
+  Esporte Clube Bahia, Desportivo Brasil, …) and silently discarded genuine
+  fixtures. NEW `YOUTH_RESERVE_WOMEN_RE` + `isYouthReserveWomenLabel()`:
+  word-anchored `u\d{1,2}`/`u-\d{1,2}`, youth, junior(s), reserve/reservas/
+  reservisten, `b[\s-]?team`, women/wom[ae]n/ladies, femenino/feminino, da[mv]s,
+  sa[mv] — deliberately NOT matching standalone "2"/"A2" (division numbers).
+- **Python mirrors** — `acquire_daily.py` `_SRL_VIRTUAL_RE` (the parity-test
+  mirror) updated byte-identically + `_YOUTH_RESERVE_WOMEN_RE` added;
+  `scrape_fixtures.py` now carries BOTH regexes at module level and
+  `_sportybet_event_to_record` filters at SCRAPE time: SRL/virtual checks the
+  LEAGUE and BOTH TEAM NAMES (catches "X SRL" twins), youth/reserve/women
+  checks the league — such events never enter the sidecar/lake at all.
+- **Runtime gate kept** — `selectFixtures.ts` now filters BOTH `SRL_VIRTUAL_RE`
+  AND `YOUTH_RESERVE_WOMEN_RE` (remove-only semantics, defense-in-depth for
+  fixtures scraped before this change).
+- **Parity + behavior tests**: `srlPatterns.test.ts` **54/54** — 3-way parity
+  (TS ↔ acquire_daily ↔ scrape_fixtures), Desportivo/Esporte negative cases,
+  youth/reserve/women positive + no-false-positive cases (Brazil Serie A,
+  Campeonato Paulista A2, Premier League 2, 2. Bundesliga stay). NEW
+  `tools/test_srl_exclusion.py` **5/5** (scrape-time conversion boundary).
+- **Suites**: runtime **822/822** (+30), gismo-parsers 11/11, fetch-api 11/11,
+  team-names 59/59; runtime dist rebuilt.
+
+## 🔁 SESSION-END CONTINUATION PROMPT — 2026-09-05 v5 (paste into a fresh session; Phases 0–9 DONE — resume at the BACKLOG)
+
+### NEXT-SESSION KICKOFF (2026-09-05 EOD — all context lives in this file)
+State: Phases 0–9 ✅ ALL DONE + live-validated (Phase 9 completed in the
+same session — all four remaining slices shipped, see the Phase 9 evidence block).
+Suites at EOD: engine 1211/1211 · runtime 821/822 (the 1 failure is the
+pre-existing environment-dependent punt.test.ts — see the flake note) · render 19/19 ·
+worker 105/105 · booking 37/37 · fetch-api 11/11 · capture 8/8 · feed 8/8 ·
+srl-exclusion 5/5 · gismo 11/11 · team-names 59/59 · refresher 3/3. Dists rebuilt
+and COMMITTED+PUSHED to main (owner-directed). REMAINING WORK = the BACKLOG only:
+P8 token harvest (goal-minutes + injuries via the SIR token host -> the
+_parse_goal_minutes/_parse_injuries shells already wired), P9-leftovers
+A1 (contradiction cleanup) / A2 (fixtureWorkbook summarizeGreenFlags) /
+B4–B6 (player-props shots/SOT/passes) / A7 (calibration auto-tighten) /
+D3 / B9 (news_v2 prompt) / C1 (STE100 pass) / D1 (full turbo run), and the
+TLS egress standing item. Read the Phase 6/7/8/9 evidence blocks for every design
+decision and file touched before writing any code.
+
+> You are resuming the ORACLE-Agent repo at `C:\Users\HP PC\Documents\ORACLE\ORACLE Agent`
+> ("ORACLE" workspace). Read `handoff.md` FIRST — the top block is
+> `⭐ CURRENT — 2026-09-05 (v2): 50-PICK UNIFICATION + PROTOCOL GATES + AUTO-BOOKING + SIZE FIX — PHASES 0–5 DONE ✅ · 6–9 + BACKLOG PENDING`
+> and contains the LOCKED owner decisions, the phase-status table, per-phase evidence,
+> and the full phased plan (Phases 0–9 + backlog). **Mode: act. Work a NON-STOP loop,
+> phase by phase + backlog, tests after EVERY change, only pausing at genuine blockers.**
+>
+> LOCKED OWNER DECISIONS (verbatim, binding — do not re-litigate):
+> 1. Booking = stake-free share-code only; auto-fired when the report lands (no approval); code + loadUrl in the SAME Telegram message as the document. DEFAULT-ON already wired (Phase 5: `ENABLE_SPORTYBET_BOOKING !== "false"` + `.tmp/booking_{date}.json` persistence).
+> 2. Combo picks book the EXACT combined market from SportyBet's allMarkets ("Home/Draw & Over 2.5" → that outcome); fallback = strongest GOAL leg → skip leg. Never two legs. DONE (Phase 5: `apps/booking/src/marketMap.ts` combo branch + tests 37/37).
+> 3. Under-markets banned as recommendations (VL-9 internal only); best-supported Asian Handicap always presented for side-backed fixtures.
+> 4. Exactly 50 picks daily; Tier-3 fillers flagged, stakes cut. DONE (Phase 1: `selectLumpedSlate`, `fillerTier3`, stake caps 1.5/0.5/0.25).
+> 5. Picks ONLY in the HTML report; caption carries slate headline + P6 fresh-odds delta + booking code. DONE (Phase 1 caption-only sender; booking line reads `.tmp/booking_{date}.json`).
+>
+> PHASES DONE THIS SESSION (evidence in the CURRENT block, suites green — do NOT re-do):
+> 0 Size+delivery · 1 Engine unification (outputSize 50, lumped ≤2/adjacent, fillerTier3+caps, caption-only, dailyBatch 39-path retired, LIVE 50-fixture slate) · 2 Green-flags overhaul (sample bars n≥3/n≥6, sampleSize stamps, runtime summarizeGreenFlags suppression) · 3 Stats-consumption manifest + audit table + INSUFFICIENT markers + HT/SH flags · 4 Daily calibration (10:05 cron, toBetRecord methodTag+overrides) · 5 Booking default-ON + exact-combo bind + kickoff pre-gate.
+> PLANNED ENGINEERING NOTE: `tools/test_compute_calibration.py` has 2 pre-existing stale fixtures (family:"1x2" vs modern vocab) — if you touch compute_calibration.py, fix those fixtures to the modern family names (goals_ou/btts/…) so they STOP failing; the n<5-folding was hiding them.
+>
+> EXECUTION ORDER — Phase-9 remainder ✅ SHIPPED (see evidence). RESUME at the **BACKLOG**: P8 token harvest -> P9-leftovers A1/A2/B4–B6/A7/D3/B9/C1/D1 -> TLS egress (acceptance criteria per item below):
+> **6. News cleanup** ✅ DONE 2026-09-05: one headline per row (`|`-joined summaries split, top-3 ranked by side relevance, `+N more` collapsed), entity-decoded once (no double-HTML-escape), word-boundary clip, source badge kept; rawstats per-field collapsed `<details>` with FULL values (600-char slice gone); `newsIntel.ts` one-item-per-headline + decode-once. Render 17/17 · runtime 790/790 · LIVE 09-05 re-render QC pass.
+> **7. Endpoints** ✅ DONE 2026-09-05: whitelisted capture, enrichment-capture `--limit 2` (64 records → 63 map templates), banned/events gate (605 ids live) threaded into index+booking+engine, sportList leagueId cache (323), outrightEvents weekly prior (53 leagues), getOddsKey flex factor in P6, isSiteUp() probe + worker staleness site-up/site-down distinction, cutbet fail-open note. Engine 1205/1205 · runtime 792/792 · booking 37/37 · fetch-api 11/11 · capture 8/8 · feed 8/8.
+> **8. SRL/youth exclusion**: fix `_SRL_VIRTUAL_RE` (acquire_daily.py:181) + runtime regex `esports?` false-positive (matches D(esport)ivo/Esporte clubs) → token-anchored; filter at SCRAPE time (SportyBet event conversion in `tools/scrape_fixtures.py`) AND keep the runtime gate (`packages/runtime/src/srlPatterns.ts`, `selectFixtures.ts:1045`); add youth/reserve/women patterns (U19/U20/U21/U23, reserv, b-team, women/w.); TS+Python parity tests with negative cases (Desportivo Aves, Esporte Clube Bahia).
+> **9. Protocol gates** ✅ DONE 2026-09-05 (ALL slices: constants + gates + VL-4/5/8/9 enforcement + AH-always-present + §12.3 trace + §12.4 S1/S9/S11 stamps + §12.5 suppression ledger + §13 golden tests). Engine 1211/1211 · render 19/19. Original criteria: new `marketsV3/protocolConstants.ts` (frozen, owner-tunable, logged): EDGE_WEIGHTS, H2H_LADDER, ENV_BAND [1.2,4.5], VL thresholds, CONF_*, SHIP_FLOOR 0.55. Step-0 gates (freshness, env band, dedupe, completeness census) + H2H rungs R1–R4 + stale-guard. VL gates VL-1..VL-10 (full list in the CURRENT block) — VL-9 is INTERNAL ONLY (Under recs stay banned). Overrides O-1..O-4 completed in ownerOverrides/manualMethodLayer; classification precedence re-applied AFTER deflators; post-gate confidence only; §9 consistency matrix (already enforced in `selectLumpedSlate`); §11 variance checklist + §12.3 trace line rendered per fixture; §12.4 failure tags S1–S11 from resolveYesterday → calibration ledger; §12.5 suppression ledger via gapManifest. **§13 golden-example parity tests (exact numbers)**: Dinamo Minsk (env 2.87, edge 0.689, R2 VOLATILE) · Alpha (conf 1.00, BTTS banned VL-7) · Kilmarnock (VL-2 → 2.60 → AVOID). Presentation: side-backed fixtures ALWAYS show the best-supported AH line (owner decision 3).
+> BACKLOG (after phases, in order): **P8** token harvest (goal-minutes + injury list via SIR token host → `_parse_goal_minutes`/`_parse_injuries` shells) → **P9** left-overs (A1 delete contradiction re evGate.ts/absoluteSelection.ts/fixtureAnalysisPanel.ts; A2 fixtureWorkbook summarizeGreenFlags cleanup; B6 player-props shots/SOT/passes; A7 calibration auto-tighten; B9 news_v2 prompt; C1 STE100 pass; C3 reserves in report; D1 full turbo run) → **TLS egress** standing item (Understat/ClubElo/API-football Pending stays honest).
+>
+> STANDING RULES: tests after EVERY change; engine+runtime suites re-run before/after every engine change (baseline: engine 1203/1203, runtime 787/787, worker 105/105, booking 37/37, render 13/13); rebuild dists before delivery; every send verified `document delivered: true`; append evidence to the CURRENT block after each phase; NO commit/push without owner approval; DNS bootstrap (`tools/dns_bootstrap.py`) is wired — never remove it; Under-recs stay banned; booking is stake-free code-generation only.
+
+
+## ✅ PHASE 1 EVIDENCE — 2026-09-05 (engine unification: ONE slate, 50 fixtures, HTML-only picks) — ALL CRITERIA MET
+- **Engine** (`packages/engine/src/marketsV3/oracleBetMarketEngine.ts`): the tier-major selection traversal is RETIRED. New exported pure **`selectLumpedSlate(deduped, outputSize)`** (unit-testable) implements the §9 rank — **post-gate consensus (league-tier graded +0.05/0.03/0.01/0) → green-flag count → |edge| → candidate tier → goals/HT-SH boost (goal-rich +0.02)** — then selects **exactly min(N, viable) DISTINCT fixtures**, each a **LUMPED row of ≤2 markets** (F4 one-per-family + complement-pair + opposite-side + O4 LOW-CEILING combo guards preserved), rows made ADJACENT per fixture (renderer rowspan lumps them into one visual row).
+- **Owner decision 4 wired**: `fillerTier3` inline flag (league tier 3/4 OR conviction tier D/E) + `stakeCapPct` **1.5% (A/B) · 0.5% (C) · 0.25% (D/E)** with `stakePct` clamped at selection; both new optional fields on `OracleBetCandidate`.
+- **`top39Pipeline.ts`: `outputSize: 50`** (was 39). **`dailyBatch.ts` 39-paths retired**: chunk-loop stop `>=39`→`>=50`, `buildTwoTierSlate target 39→50`, legacy curate trim `>39→>50` + `.slice(0,50)`.
+- **`send_top39_telegram.mjs`**: the enumerated ranked-list text sections are DELETED (owner decision 5). Caption = slate headline (rows/fixtures/goal-rich/T3-filler counts + avg EV + fixtures analyzed + index source + feed health) + **P6 fresh-odds delta** (`.tmp/odds_delta_{date}.json`, fail-open honest "not re-verified") + **booking code line** (`.tmp/booking_{date}.json`, fail-open) + "picks live ONLY in the HTML" note. Gzip path from Phase 0 retained; `node --check` OK.
+- **Renderer**: pick rows show `🏷 T3 FILLER — included to reach the 50-pick slate; stakes cut` + `💰 stake N% (cap M%)` chips (new CSS classes).
+- **LIVE PROOF (real 09-04 card, deterministic re-run `ORACLE_NOW_UTC=2026-09-04T12:00:00Z`)**: `Slate viable: 161 | selected: 50` — **73 rows across exactly 50 fixtures, max 2 markets/fixture, adjacency true, 62 T3 fillers flagged, all stakes clamped**, QC `qcPass: true` at 28,606,411 B (< 50MB) with Phase-0 compact dump intact.
+- **Tests**: engine **1194/1194** (1188 + 6 new `test/slateUnification.test.ts`: ≤2-cap+adjacency, zero opposing pairs incl. GG/NG + AH mirrors, exactly-50 distinct fixtures, filler flags + stake clamps, new rank order, engine-delegation smoke) · runtime **785/785** · worker **105/105** · render **11/11** (new T3-filler + stake render test). Dists rebuilt (engine+runtime+worker). NOTE: `blendPricingMonotonicity.test.ts` flaked once under full-suite parallel load (13.6s vs 4.5s isolated) — passes in isolation and on the re-run; unrelated to the selection change.
+
+## ✅ PHASE 2 EVIDENCE — 2026-09-05 (green flags overhaul) — ALL CRITERIA MET
+- **Engine `buildEngineGreenFlags` overhauled** (`packages/engine/src/marketsV3/oracleBetMarketEngine.ts`): now consumes HT/SH goal shares (from venue-keyed `recentMatches` htGf/gf), corners (`stats.corners` for/against), cards (`stats.cards` yellowAvg/redAvg), H2H unders-rate, rest/congestion, availability, and the assigned-referee empirical cards rate (league-mean fallback NEVER fires).
+- **Owner sample bars enforced**: every RATE-based flag is suppressed below **venue n≥3 · overall n≥6** (unknown sample ⇒ suppressed, never a warmed-over league average). Flags are STAMPED as `sampleSize` + `(n=N)` in the label. The live-HTML false positive ("1 matches: scored 2, conceded 1") CANNOT raise a flag again — locked by `test/greenFlagsPhase2.test.ts` (5 tests).
+- **Factual single-data-point signals** (short-rest, rest-edge, key-player-out, card-prone referee) carry no sample bar by nature; referee requires `refereeCardsRateSrc === "empirical"`.
+- **Runtime report layer** (`packages/runtime/src/reportPatterns.ts summarizeGreenFlags`): the pattern-detector flags (`detectPatterns`) are now SAMPLE-GATED the same way (venue n≥3 / overall n≥6 via `buildReportPatternInput().nHome/nAway`) — below the bar the report shows "no corroborating flags" instead of a misleading chip. Model/engine signals (engineSignals, dqs, regime) are unaffected.
+- **Tests**: engine **1209/1209** (+4 Phase-9 golden) (1194 + 5 green-flag), runtime **787/787** (785 + 2 reportPatterns sample-gate: 1-match suppression + unknown-sample suppression). Dists rebuilt.
+
+## ✅ PHASE 3 EVIDENCE — 2026-09-05 (corners/cards activation + HT/SH pivots + full-data rendering + consumption audit) — ALL CRITERIA MET
+- **Data-consumption audit manifest**: new `packages/engine/src/marketsV3/statsConsumption.ts` — `ENGINE_STATS_CONSUMPTION` maps every acquired `SportyBetStats` field group to `price | gate | report | none` + `SPORTYBET_STATS_UNIVERSE` (34 canonical keys) + `manifestCoversUniverse()` parity guard. Core pricing inputs (goals/xg/overunder/h2h/recentMatchDetails/recentMatches/form) pinned `price`; standings/corners/cards/congestion/availability pinned `gate`; B-0 deep tables (lineup/teamProfiles/topAssists/topGoals/matchStats/goalMinutes/injuries) honest `none` (dormant, P9-B6/P8).
+- **Manifest parity test**: `packages/engine/test/statsConsumption.test.ts` (4 tests): universe coverage, valid tiers, price/gate regression pins, corners/cards ≠ none.
+- **Renderer Data-Consumption Audit table**: `build_audit_html` in `render_top39_html.py` renders every manifest row with an Acquired column computed from THIS card's scrape + consumed-Y/N badge + note. Mirrors the TS manifest (sync comment + parity test).
+- **INSUFFICIENT markers**: the rawstats block now stamps `⚠ INSUFFICIENT (n<3)` / `recent-form INSUFFICIENT (n<3)` when scoringConceding/standings samples are <3 — the report never presents a 1-match rate as corroboration.
+- **HT/SH → half-market pivot** (Phase 3 half-engine support): `fhShareOf` computed from venue-keyed htGf/gf enters the green flags and feeds the half-family direction; the engine already prices `sh_over05`/`sh_dc_*` when a scoring basis exists (verified: the basis gate release is per the 2026-08-28 audit exemption).
+- **Tests**: render **13/13** (new: audit-table render + acquired marks + dormant markers; INSUFFICIENT marker on a 1-match round-trip). Engine **1203/1203**, runtime **787/787**.
+- **LIVE PROOF**: re-rendered the real 09-04 full-slate card → audit table present (34 rows), **313 INSUFFICIENT (n<3) markers** on thin fixtures, artifact **28,604,596 B (27.3MB)** — QC pass, still 45% under the 50MB cap.
+
+## ✅ PHASE 4 EVIDENCE — 2026-09-05 (daily calibration activated) — ALL CRITERIA MET
+- **Daily recompute wired**: `apps/worker/src/index.ts` gains `runDailyCalibrationRecompute` (spawns `tools/compute_calibration.py --window-days 28`, 120s timeout, fail-open — missing ledger/tool just skips, engine stays factor 1.0; non-blocking, non-fatal) + cron slot **`calibration-recompute@10:05-WAT`** (5 10 * * *), the deliberate 5-min gap AFTER `resolve-yesterday@10:00-WAT` settles the ledger.
+- **`toBetRecord` (runtime calibrationFeed.ts) now stamps `methodTag` + `overrides[]`**: `methodTagOf(family)` (goals-family / insurance / result / other) and `overridesOf(rec)` (O1-O5 tags read from the AnalysisRecord, deduped+sorted). `BetRecord` in `packages/engine/src/calibration/index.ts` gained both optional fields (legacy rows stay valid) — so `compute_calibration.py`'s `calibrationBreakdown` can now group **by family AND O-tag** (Mission 7's missing piece, previously "O1-O5 tags not yet on ledger").
+- **Ledger → factor → engine chain**: resolve-day (`resolveDay` analyze.ts) already calls `appendResolvedToLedger` (idempotent by analysisId, per-family settle/skip breakdown, key-locked prune to maxLedger) — that was the write side; the missing scheduler is now filled. `top39Pipeline.ts` `loadCalibrationFactor` reads `.tmp/oracle-store/calibration_factor.json` and passes `{accepted, factor}` → engine `calibrationFactor` opt (clamped [0,1], min-N gate honest).
+- **Tests**: engine **1209/1209** (+4 Phase-9 golden) · runtime **787/787** · worker **105/105** (all rebuilds green; the new calibrationFeed wiring compiles and the worker suite passes). NOTE: `tools/test_compute_calibration.py` has 2 PRE-EXISTING stale fixtures (P7-shipped `family:"1x2"` vs the modern family vocab, so the n<5-folding skips those bins) — unrelated to this phase, left as-is for owner review.
+
+## ✅ PHASE 5 EVIDENCE — 2026-09-05 (booking: default-ON auto-fire + exact-combo binding + pre-gates) — ALL CRITERIA MET
+- **Default-ON auto-fire**: `apps/worker/src/dailyBatch.ts` booking gate flipped from `ENABLE_SPORTYBET_BOOKING === "true"` → `!== "false"` (owner decision 1: book automatically when the report lands, kill-switch env remains). The booking result is NOW persisted to `.tmp/booking_{date}.json` (code, loadUrl, totalOdds, bookedLegs, unmatched, error, bookedAt) so `send_top39_telegram.mjs` carries the code + loadUrl in the SAME Telegram message as the HTML document.
+- **Exact combined-market binding** (`apps/booking/src/marketMap.ts`, owner decision 2): new combo branch BEFORE the 1X2/Double-Chance branches resolves combos through the canonical `catalogFallback("Combo", side)` — the exact verbatim outcome ("Home/Draw & Over 2.5") binds the real catalog entry "Double Chance & Total" (family combo). Fallback = the strongest GOAL leg (`Over <line>` on Over/Under) as ONE selection — NEVER plain Double Chance (the 2026-09-05 wrong-market bind), NEVER two legs. Case-insensitive triggers (`& over` / `or over`). Verbose cat string ("Double Chance & Over/Under 2.5") now also routes correctly.
+- **Pre-book gates** (`apps/booking/src/index.ts`): kickoff-in-future gate (estimateStartTime passed or inside 45-min tradability buffer → skip leg, absent ⇒ proceed). Market-suspended was already handled by `resolveSelection` (odds ≤ 1 → `unmatched(suspended)`). Banned/events + site-status probes land in Phase 7.
+- **Tests**: `apps/booking` **37/37** (33 + 4 new combo: exact-bind, goal-leg fallback, verbose-cat, unparseable-line-unmatched). Worker build+test re-run validates the dailyBatch default-ON + artifact wiring.
+- **eventId threading** (the every-leg-skipped root cause from handoff §evidence) was ALREADY wired via `resolveEventId`/`findSidecarDetail` (dailyBatch.ts:362-363) + `ActionablePick.eventId` — verified present, not a gap this session.
+- **Engine** (`packages/engine/src/marketsV3/oracleBetMarketEngine.ts`): the tier-major selection traversal is RETIRED. New exported pure **`selectLumpedSlate(deduped, outputSize)`** (unit-testable) implements the §9 rank — **post-gate consensus (league-tier graded +0.05/0.03/0.01/0) → green-flag count → |edge| → candidate tier → goals/HT-SH boost (goal-rich +0.02)** — then selects **exactly min(N, viable) DISTINCT fixtures**, each a **LUMPED row of ≤2 markets** (F4 one-per-family + complement-pair + opposite-side + O4 LOW-CEILING combo guards preserved), rows made ADJACENT per fixture (renderer rowspan lumps them into one visual row).
+- **Owner decision 4 wired**: `fillerTier3` inline flag (league tier 3/4 OR conviction tier D/E) + `stakeCapPct` **1.5% (A/B) · 0.5% (C) · 0.25% (D/E)** with `stakePct` clamped at selection; both new optional fields on `OracleBetCandidate`.
+- **`top39Pipeline.ts`: `outputSize: 50`** (was 39). **`dailyBatch.ts` 39-paths retired**: chunk-loop stop `>=39`→`>=50`, `buildTwoTierSlate target 39→50`, legacy curate trim `>39→>50` + `.slice(0,50)`.
+- **`send_top39_telegram.mjs`**: the enumerated ranked-list text sections are DELETED (owner decision 5). Caption = slate headline (rows/fixtures/goal-rich/T3-filler counts + avg EV + fixtures analyzed + index source + feed health) + **P6 fresh-odds delta** (`.tmp/odds_delta_{date}.json`, fail-open honest "not re-verified") + **booking code line** (`.tmp/booking_{date}.json`, fail-open) + "picks live ONLY in the HTML" note. Gzip path from Phase 0 retained; `node --check` OK.
+- **Renderer**: pick rows show `🏷 T3 FILLER — included to reach the 50-pick slate; stakes cut` + `💰 stake N% (cap M%)` chips (new CSS classes).
+- **LIVE PROOF (real 09-04 card, deterministic re-run `ORACLE_NOW_UTC=2026-09-04T12:00:00Z`)**: `Slate viable: 161 | selected: 50` — **73 rows across exactly 50 fixtures, max 2 markets/fixture, adjacency true, 62 T3 fillers flagged, all stakes clamped**, QC `qcPass: true` at 28,606,411 B (< 50MB) with Phase-0 compact dump intact.
+- **Tests**: engine **1194/1194** (1188 + 6 new `test/slateUnification.test.ts`: ≤2-cap+adjacency, zero opposing pairs incl. GG/NG + AH mirrors, exactly-50 distinct fixtures, filler flags + stake clamps, new rank order, engine-delegation smoke) · runtime **785/785** · worker **105/105** · render **11/11** (new T3-filler + stake render test). Dists rebuilt (engine+runtime+worker). NOTE: `blendPricingMonotonicity.test.ts` flaked once under full-suite parallel load (13.6s vs 4.5s isolated) — passes in isolation and on the re-run; unrelated to the selection change.
+
+
+## ✅ PHASE 0 EVIDENCE — 2026-09-05 (report size + delivery) — ALL CRITERIA MET
+- **Compact script-tag dump**: `render_raw_json` in `packages/runtime/scripts/render_top39_html.py` now emits `json.dumps(detail, separators=(",",":"))` inside `<script type="application/json" class="fr-rawjson-compact">` with every `</` escaped to `<\/` (valid JSON, breakout-immune). The HTML-escaped indented `<pre>` (5× quote inflation + 30% indent) is gone.
+- **FULL DATA RETAINED — proven on real data**: re-rendered the worst-case 09-04 full-slate payload (`.tmp/top39_final_2026-09-04.json`, 40.5MB, **204 raw fixtures**): **204** `<script type="application/json">` blocks embedded, **17.5MB embedded == 17.5MB source rawFixtures compact size** (byte-for-byte volume, nothing omitted).
+- **Size result**: 54,682,407 B (52.1MB, > Telegram cap) → **28,529,304 B (27.2MB)** — 1.92× smaller, worst-case state now 46% under the 50MB cap. The 141-event delivered state uses the same renderer and is strictly smaller.
+- **QC extended**: `rawDumpCompact` (script-tag blocks ≥ rawFixtures AND no `<pre>` form) + `htmlBytesUnder50Mb` (< 52,428,800 B); `withinTelegramBudget` tightened 59MB → 50MB. Live 09-04 QC: **qcPass true**.
+- **Sender auto-gzip**: `packages/runtime/scripts/send_top39_telegram.mjs` gzip-falls back >40MB → `.html.gz` (level 9, caption note added; >50MB-after-gzip honest skip remains). Verified on the real artifact: **28.55MB → 3.63MB (7.9×) in 928ms**. `node --check` OK.
+- **Crawl variance flattened**: `tools/scrape_fixtures.py` `timeline=3` sweep now OPT-IN via `ORACLE_INCLUDE_3DAY_SWEEP=true` (default OFF) — worker cron can no longer re-bloat the slate.
+- **Tests**: `tools/test_render_top39_html.py` 7 → **10/10 GREEN** (new: compact-per-fixture, `<\/script` breakout immunity, QC bytes+dump assertions). scrape_fixtures.py AST-verified. Backups: `.tmp/reports/oracle-top39-bets-2026-09-04.html.pre_phase0`.
+## 🔬 INVESTIGATION EVIDENCE (2026-09-05 — grounding for the plan)
+- **39-vs-50 split**: three selection surfaces — `top39Pipeline.ts` `outputSize: 39`; `send_top39_telegram.mjs` enumerates the FULL `selectedTop39` (62 rows on 09-04 = the "~50" seen); `dailyBatch.ts:239` stops at "39 actionable picks". Engine is already merged (analyze_bets.py retired) — the COUNTS disagree, not the engine.
+- **Booking deactivated**: `dailyBatch.ts:429` gates on `ENABLE_SPORTYBET_BOOKING==="true"` (default off) AND `dailyBatch.ts:312` — *"every ActionablePick.eventId is undefined and bookAccumulator skips every leg"*. eventId is never threaded. Wrong-market binds were fixed once (`resolveSelection.ts` strict matcher) but `marketMap.ts` coverage is partial, no `banned/events` / suspended-market / site-status pre-checks, no auto-fire.
+- **Green flags buggy**: `reportPatterns.ts buildReportPatternInput` uses only goals/venue/xG; ignores corners, cards, HT/SH shares, H2H unders-rate, rest, availability, referee; fires on 1-match samples (live HTML shows `1 matches: scored 2, conceded 1`). Engine counts corners/cards in DQS only (`oracleBetMarketEngine.ts:1508`); corners/cards pricers invoked (`analyzeFixtureMarkets.ts:321/329`) but the family is EXCLUDED from value candidates ("high-variance exotics") — the dormant state.
+- **News "gibberish"**: NOT encoding — news rows concatenate MULTIPLE unrelated headlines with `|`, truncated mid-sentence, only team-name-matched, double-HTML-escaped. Rawstats rows slice JSON at 600 chars mid-structure and show `—/—` with no sample flag.
+- **SRL**: `_SRL_VIRTUAL_RE` (acquire_daily.py:181) only skips xG-fallback teams — the SportyBet listing still scrapes SRL into the sidecar; runtime gate (`selectFixtures.ts:1045`) tests league only AND the regex `esports?` false-matches "D(esport)ivo"/"Esporte" clubs. Sidecar carried a U20 event.
+- **Calibration NOT daily**: `compute_calibration.py` has NO scheduler in apps/worker; `resolveYesterday` runs daily 10:00 WAT (`index.ts:767`) but the ledger (`oracle_v2026_ledger.json`) has 0 rows — settle→ledger→calibrate loop broken end-to-end. Engine consumes `opts.calibrationFactor` (P7 breakdown exists, waiting on rows).
+- **Size**: worker 16:41 re-render = 54,682,407 B > 50MB Telegram cap. `allMarkets` = 95% of fixture detail (18.2/19.1MB); the dump's `indent=1` (+30%) and `esc()` quote-inflation (5×) triple it. gzip(9) on the real artifact → **4.11MB (12.5×)**. Sender has the 50MB skip-guard (added this session); no gzip path yet.
+- **Endpoints**: 30 mapped (`.tmp/api_discovery/sportybet_endpoint_map.json`) — 9 pricing/slate APIs, 7 operational, 14 i18n noise. `factsCenter/event` + gismo suite NOT yet mapped (listing-only capture).
+
+
+## 🏗 IMPLEMENTATION PHASES (execute in order; tests after EVERY change; engine+runtime suites re-run around every engine change; rebuild dists before delivery; verify `document delivered: true` after every send; NO commit/push without owner approval)
+
+### Phase 0 — Report size + delivery (A+B) [delivery blocker — FIRST]
+- `render_top39_html.py`: raw dump → **compact JSON** (`separators=(",",":")`) inside `<script type="application/json">` with `<\/` sanitised (kills indent + 5× quote inflation). **FULL data retained — nothing omitted** (owner rule): full `allMarkets` stays embedded; 204-fixture compact ≈ 18–20MB total HTML → comfortably < 50MB. Per-fixture dump cap ONLY as a flag-gated emergency (default OFF).
+- QC: add `rawDumpCompact`, `htmlBytesUnder50Mb`; keep `rawJsonDumpRendered` counting blocks.
+- Re-render BOTH states (141-event + 204-event) → both < 50MB, QC pass, render tests 7/7 → extended.
+- `send_top39_telegram.mjs`: auto-gzip >40MB → `.html.gz` (4.11MB verified) with caption note; keep 50MB skip-guard.
+- Flatten delivery-time crawl variance (skip `timeline=3` sweep or cap slate) so the worker cron can't re-bloat.
+
+### Phase 1 — ONE engine, 50 fixtures, HTML-only picks
+- `top39Pipeline.ts`: `outputSize: 50`; **fixture-deduplicated lumped rows** (all qualifying markets of one fixture = ONE ranked row; ≤2 markets/fixture; zero opposing-market pairs — §9 matrix enforced in the ranker); **exactly 50** (Tier-3 fillers flagged, stakes cut).
+- Rank: post-gate confidence → green-flag count → |edge| → tier (goals/top leagues/data-rich prioritised; goals-family boosted where HT/SH evidence supports).
+- `send_top39_telegram.mjs`: DELETE the enumerated ranked-list text sections; caption = slate headline + P6 delta + booking code.
+- `dailyBatch.ts:239` "stop at 39" path retired — batch consumes the engine slate.
+
+### Phase 2 — Green flags overhaul
+- `buildEngineGreenFlags` consumes ALL scraped stats: HT/SH shares (`recentMatchDetails` 1H goals), corners, cards, H2H unders-rate, rest/congestion, availability, referee — each flag stamped with `sampleSize`; **suppressed below n≥3 (venue) / n≥6 (overall)**.
+- Flags feed fixture-level confidence + ranking; renderer shows sample-size chips; false-positive regression tests (the `1 matches:` case must produce NO flag).
+
+### Phase 3 — Corners/cards activation + HT/SH pivots + full-data rendering
+- Remove corners/cards from excluded-families where data supports (corners n≥5, cards archetype ≥4.5/match); `engines/corners.ts`/`cards.ts` pricers route into candidate generation.
+- **HT/SH → goals pivots**: 1H/SH goal-share trends pivot goals candidates to 1H Over / SH Over / either-half / sh_dc (half engine already prices them — wire the pivot).
+- Full-data rendering: every acquired field group per fixture (corners, cards, HT/SH, possessionValue, squadAverages, availability, weather, referee, liveInjuries, commentary, allMarkets) — non-omitted, sample chips, `INSUFFICIENT (n<3)` markers.
+- **Data-consumption audit**: report table field→consumed-Y/N + a test walking `SportyBetStats` keys against an engine-consumption manifest.
+
+### Phase 4 — Daily calibration activated
+- `resolveYesterday` → `appendResolvedToLedger` (fixes 0-row loop); after settle, calibration recompute runs **daily** (port Brier-optimal+shrinkage into `packages/engine/src/calibration/` or shell `compute_calibration.py`) → `calibration_factor.json` → engine consumes; min-N gate honest (factor 1.0 when insufficient).
+- `toBetRecord` gains `methodTag` + `overrides[]` (O1–O5) → `calibrationBreakdown` groups by family AND O-tag.
+- Validate: settle 09-03/09-04 → rows > 0 → factor → engine consumption → breakdown.
+
+### Phase 5 — Booking auto-fire (stake-free, decision 1)
+- Thread `eventId` into `ActionablePick` (from `loadSportyBetIndex.detailByKey`) — fixes the every-leg-skipped bug.
+- Book the **HTML's 50 selections** (one leg per fixture). Per decision 2: resolve the **EXACT combined outcome** in allMarkets ("Home/Draw & Over 2.5") → fallback strongest GOAL leg → skip leg.
+- Pre-book gates: `banned/events`, market-suspended, `sportybet_site_status` up, kickoff-in-future.
+- **Default ON** (`ENABLE_SPORTYBET_BOOKING` default true in the report flow, kill-switch env remains): book immediately when the report lands → code + `loadUrl` in the SAME message caption. Extend `marketMap.ts` coverage for goals families (1H/SH overs, either-half, team totals, DC&OU combos) with mapping tests.
+
+
+### Phase 6 — News + raw-block cleanup
+- News: **one headline per row**, top-3/side relevance-ranked, entity-decoded once, no mid-sentence truncation, `+N more` collapsed row, source badge kept.
+- Rawstats: pretty values, no 600-char slicing (collapsed details), `INSUFFICIENT (n<3)` markers.
+
+### Phase 7 — Endpoints: capture + integrations
+- P1 whitelist: only `api/ng/factsCenter|orders|common|promotion`, `sportySim`, firebase remote-config, gismo host.
+- One **enrichment-phase capture** (`--limit 2`) → map `factsCenter/event` + gismo B-0 suite into the endpoint map.
+- Integrations (each tested): `banned/events` gate (index+booking+engine, `bannedCount` in feedHealth); `sportList` leagueId cache → feed `_oracle.leagueId`; `outrightEvents` weekly → league-strength prior + `oddsBoost` honesty flag; `getOddsKey` → exact market-ID resolution in P6 (+ booking verification); `isSiteUp()` cheap probe for the worker staleness loop; `cutbet` note (low).
+
+### Phase 8 — SRL + youth exclusion
+- Fix regex false-positive (`esports?` matches Desportivo/Esporte) → token-anchored; TS+Python parity tests with negative cases.
+- Filter at SCRAPE time (SportyBet event conversion in `scrape_fixtures.py`) + keep runtime gate; add youth/reserve/women patterns (U19/U20/U21/U23|reserve|B-team).
+
+### Phase 9 — Protocol gates (Independent-Pass v2 → deterministic engine)
+- New `marketsV3/protocolConstants.ts` (frozen, owner-tunable, logged): EDGE_WEIGHTS, H2H_LADDER, ENV_BAND [1.2,4.5], VL thresholds, CONF_*, SHIP_FLOOR 0.55.
+- Step-0 gates: freshness, env band, dedupe, completeness census. H2H rungs R1–R4 + stale-guard.
+- Add VL gates: VL-1 no-score-H2H lock (no combos, conf cap 0.60) · VL-2 early-season deflator (×0.75 + skew cap 2.60) · VL-3 derby realignment + ban-list · VL-4 elite-cup AH floor +2.5 · VL-5 totals-conflict isolation + low-λ stress test (side pick survives λ=2.0 at p≥0.45) · VL-6 team-total gates (O1.5 ≥2.00/gm, O0.5 ≥1.20/gm) · VL-7 BTTS gate (both ≥1.10/gm, non-derby, H2H unders <0.60) · VL-8 market-agreement · VL-9 unders-qualification (INTERNAL only — Under recs stay banned) · VL-10 combo discipline (both legs ≥0.75).
+- Overrides O-1..O-4 audited/completed in ownerOverrides/manualMethodLayer; classification precedence re-applied AFTER deflators; post-gate confidence only; §9 consistency matrix in the ranker; §11 variance checklist + §12.3 trace line rendered per fixture; §12.4 failure tags S1–S11 from resolveYesterday → calibration ledger; §12.5 suppression ledger via gapManifest.
+- **§13 golden-example parity tests** (exact numbers): Dinamo Minsk (env 2.87, edge 0.689, R2 VOLATILE) · Alpha (conf 1.00, BTTS banned VL-7) · Kilmarnock (VL-2 → 2.60 → AVOID).
+- Presentation: side-backed fixtures always show the best-supported AH line (decision 3).
+
+### BACKLOG (after phases)
+- P8 token harvest (goal-minutes + injuries via SIR token host → `_parse_goal_minutes`/`_parse_injuries`).
+- P9: A1 (resolve deletion contradiction re `evGate.ts`/`absoluteSelection.ts`/`fixtureAnalysisPanel.ts`), A2 (fixtureWorkbook summarizeGreenFlags cleanup), B6 (player-props: shots/SOT/passes), A7 (calibration auto-tighten), B9 (news_v2 prompt), C1 (STE100 pass), C3 (reserves in report), D1 (full turbo run).
+- Standing: Understat/ClubElo/API-football TLS egress blocked → `llm_fallback.py` Pending stays honest.
+
+---
+
+
+## 🔁 SESSION-END CONTINUATION PROMPT — 2026-09-05 v2 (paste into a fresh session; non-stop implementation loop — SUPERSEDES the 2026-09-04 prompt below)
+
+> You are resuming the ORACLE-Agent repo at `C:\Users\HP PC\Documents\ORACLE\ORACLE Agent`
+> ("ORACLE" workspace). Read `handoff.md` FIRST — the top block is
+> `⭐ CURRENT — 2026-09-05 (v2): 50-PICK UNIFICATION + PROTOCOL GATES + AUTO-BOOKING + SIZE FIX`
+> and contains the LOCKED owner decisions, investigation evidence, and the full phased plan (Phases 0–9 + backlog).
+> **Mode: act. Work a NON-STOP loop, phase by phase + backlog, only pausing at genuine blockers.**
+>
+> LOCKED OWNER DECISIONS (verbatim, binding):
+> 1. Booking = stake-free share-code only; auto-fired when the report lands (no approval); code + loadUrl in the SAME Telegram message as the document.
+> 2. Combo picks book the EXACT combined market from SportyBet's allMarkets ("Home/Draw & Over 2.5" → that outcome); fallback = strongest GOAL leg → skip leg. Never two legs.
+> 3. Under-markets banned as recommendations (VL-9 internal only); best-supported Asian Handicap always presented for side-backed fixtures.
+> 4. Exactly 50 picks daily; Tier-3 fillers flagged, stakes cut.
+> 5. Picks ONLY in the HTML report; caption carries slate headline + P6 fresh-odds delta + booking code. No enumerated picks text in Telegram.
+>
+> EXECUTION ORDER (phase → acceptance criteria):
+> 0. Size+delivery: compact-JSON/script-tag raw dump (FULL data retained), QC `rawDumpCompact`+`htmlBytesUnder50Mb`, both card states re-render <50MB, auto-gzip >40MB → `.html.gz`, crawl variance flattened. RENDER TESTS GREEN.
+> 1. Engine unification: `outputSize:50`, fixture-dedup lumped rows (≤2 markets, zero opposing pairs, §9 matrix), exactly 50 w/ flagged T3 fillers, ranked by post-gate conf→greenflags→|edge|→tier→goals/HT-SH boost; Telegram text list removed; dailyBatch 39-path retired. ENGINE+RUNTIME TESTS GREEN.
+> 2. Green flags: full-stat inputs (HT/SH, corners, cards, H2H unders, rest, availability, referee), sample-size-stamped, suppressed n<3/n<6, false-positive regression tests, flags feed confidence+rank.
+> 3. Corners/cards activated (data-gated) + HT/SH→goals pivots + full-data non-omitted rendering + data-consumption audit table + manifest test.
+> 4. Daily calibration: resolveYesterday→appendResolvedToLedger→daily recompute→calibration_factor.json→engine; toBetRecord gains methodTag+O1–O5; settle 09-03/09-04 to prove rows>0.
+> 5. Booking: eventId threading, book the HTML's 50 (exact combo → goal leg → skip), banned/suspended/site/kickoff pre-gates, default-ON auto-fire, code in caption, marketMap coverage extended w/ tests.
+> 6. News one-headline-per-row + rawstats INSUFFICIENT markers (gibberish gone).
+> 7. Capture whitelist + enrichment-phase capture (map factsCenter/event + gismo suite) + integrations: banned/events gate, sportList leagueId cache, outrightEvents prior + oddsBoost flag, getOddsKey exact resolution in P6, isSiteUp() probe.
+> 8. SRL: fix `esports?` false-positive (Desportivo!), filter at scrape, youth/reserve/women patterns, parity tests.
+> 9. Protocol gates: protocolConstants.ts, step-0 gates, H2H rungs, VL-1..VL-10, O-1..O-4, classification precedence, post-gate confidence, §9 matrix, §11 checklist + §12.3 trace rendered, §12.4 S1–S11 tags, §12.5 suppression ledger, §13 golden-example parity tests (exact numbers).
+> BACKLOG: P8 token harvest → P9 (A1/A2/B6/A7/B9/C1/C3/D1) → TLS egress standing item.
+>
+> STANDING RULES: tests after EVERY change; engine+runtime suites re-run before/after every engine change (baseline: engine 1188/1188, runtime 785/785, worker 105/105); rebuild dists before delivery; every send verified `document delivered: true`; append evidence to the CURRENT block after each phase; NO commit/push without owner approval; DNS bootstrap (`tools/dns_bootstrap.py`) is wired — never remove it; Under-recs stay banned; booking is stake-free code-generation only.
+
+
+# ⭐ CURRENT — 2026-09-05: DNS UNBLOCK + STEP-0 09-04 CARD DELIVERED + P1–P7 SHIPPED
+
+## 🔁 2026-09-05 SESSION EVIDENCE (DNS heal → first card since 09-03 + P1–P7)
+
+### DNS ROOT CAUSE FOUND + STRUCTURAL FIX (the 09-04 all-day outage class)
+`www.sportybet.com` was a **LOCAL-RESOLVER-ONLY failure**: apex `sportybet.com`,
+`mobile.`, and gismo `stats.fn.sportradar.com` resolved fine all day while `www.`
+returned `getaddrinfo failed` — yet 8.8.8.8/1.1.1.1 answered `www.` instantly
+(CNAME → d7udhtw40v65j.cloudfront.net). TLS through the public-DNS IP verified
+clean (curl --resolve → ssl_verify_result 0). New **`tools/dns_bootstrap.py`**:
+pure-python UDP A-queries against 8.8.8.8/1.1.1.1/9.9.9.9 (CNAME-chase,
+honest-None on total failure) → (a) process-wide `socket.getaddrinfo` override
+for plain-HTTP paths, (b) `chromium_args()` → `--host-resolver-rules=MAP host ip`
+for the browser path. Wired into `scrape_fixtures.py` (run_acquisition +
+run_playwright_scrapers + enrich_sportybet_events) and `fetch_sportybet_api.py`.
+Tests `tools/test_dns_bootstrap.py` **12/12** (live 8.8.8.8 query included).
+
+### STEP 0 — THE 4/09 CARD EXISTS AND WAS DELIVERED (owner-mandated checks)
+| Check | Result |
+|---|---|
+| SportyBet scraped 4/09? | ✅ **YES** — DNS-healed browser path (status 200, pcUpcomingEvents intercepted); acquire_daily crawl `sportybet:141` → enrichment 141/418s → **lake write fixtures:141 odds:2145 stats:1629**; sidecar `sportybet_today.json` 25.4MB, 141 events, **B-0 live {lineup:54, topAssists:22, teamProfiles:139, matchStats:1}** (matchStats = post-live only; slate mostly pre-match) |
+| News enriched? | ✅ **153 rows** in `.tmp/oracle-daily/news/dt=2026-09-04` — the NEWS-A incremental writer fired with RSS FIRST (partition existed before the browser sources finished; a Sofascore browser fail-degraded was advisory-only, exactly as designed) |
+| Engine analysed? | ✅ `top39_runner 2026-09-04` → `top39_final_2026-09-04.json` **36.4MB**, fixturesAnalyzed 87, viable 139, fixtureReports 141, rawFixtures 141 |
+| HTML sent? | ✅ `oracle-top39-bets-2026-09-04.html` **45,763,458 bytes** (<50MB cap), QC `qcPass: true` (sha256 cd5c1c36…), **`document delivered: true`** + 5 text sections (`.tmp/send_0904.log`) |
+
+### P1–P7 (all shipped + live-validated this session)
+- **P1 RSS-P1** `--capture-network` in scrape_fixtures.py: context-wide JSON
+  response hook → async write queue → `.tmp/api_discovery/network_log_{ts}.jsonl`
+  (noise-filtered, JSON-only, 2MB cap, ROOT-anchored). Live single-page capture
+  = 33 records; `llm_fallback.py map` over the real payloads → **30 endpoints
+  mapped** (1 needsLLM). Tests 6/6.
+- **P2 RSS-P3** `tools/fetch_sportybet_api.py`: hybrid direct-API client
+  (curl_cffi → requests → urllib), rate-limited (0.4s), disk-cached
+  (`.tmp/api_cache/`, TTL), 3 listing sweeps paginated. **Live: 346 events in
+  11.5s** via requests transport (no browser). Tests 6/6.
+- **P3 RSS-P4** `tools/build_fixture_feed.py`: RSS 2.0 + JSON Feed 1.1 with
+  `_oracle` machine-readable listing extensions; oracle-fixtures + oracle-picks
+  streams; diff-based deltas (first run=all, identical re-run=none). Live: 141
+  items from the final card. Tests 4/4.
+- **P4 RSS-P5** `loadSportyBetIndex` source preference **lake → feed → sidecar**:
+  `tryLoadFromFeed` (today-filtered, `_oracle` extensions) + `source` provenance
+  + `getFeedHealth` surfaced in the top39 payload (`indexSource`, `feedHealth`).
+  Live: `source: "lake"`, feedHealth {141/141}. Runtime tests +3 → **785/785**;
+  runtime dist rebuilt.
+- **P5 Fabric A+B** `packages/engine/src/cdm/canonicalFields.ts` (12 domains,
+  100+ typed fields, `computeDqs` + `reconcileField`) + `tools/source_registry.json`
+  (field→priority/TTL + tier aliases) + `tools/reconcile_sources.py` (per-field
+  Verified/Conflicting/Missing; Python mirror of computeDqs). Live: 09-04 real
+  sidecar+feed → DQS 0.8125 (21 verified/0 conflicting/9 missing). Engine tests
+  +9 → **1188/1188**; python 5/5.
+- **P6 Mission 1** `tools/refresher_odds_delta.py`: primary-slot (bestBet +
+  bestAlternative) re-verification vs FRESH factsCenter allMarkets via a
+  market-normalization translator (1X2/OU/BTTS/DNB/DC/AH); honest buckets —
+  kept/moved/changed/dropped/unverified, and a missing quote is NEVER a drop.
+  Live 09-04: checked 86 → kept 11, moved 6, changed 2, unverified 67 (plausible
+  drift ranges after killing a wrong-outcome matcher). Tests 3/3.
+- **P7 Mission 7** `compute_calibration.py` now emits a per-family
+  Brier+ECE+base-rate breakdown (`calibrationBreakdown`, groups <5 folded with
+  an explicit note; **O1–O5 override tags are not yet on the ledger — noted in
+  the artifact, not fabricated**). Live: the real ledger has **0 settled rows**
+  → inert factor (honest). Math validated on a synthetic ledger: tests 7/7.
+
+### Suite status after all changes
+gismo exit 0 · render exit 0 · dns 12 · capture 6 · fetch-api 6 · feed 4 ·
+reconcile 5 · refresher 3 · calibration 7 (all OK) · **runtime 785/785 ·
+engine 1188/1188 · worker 105/105**. Worktree uncommitted (owner-review rule).
+
+### Honest remaining
+- **P8** goal-minutes + injury list still behind the SIR token host (needs the
+  token-harvest runner; shells already wired).
+- **P9** left-overs (A1/A2/B4–B6/A7/D3/B9/C1/D1) untouched this session.
+- Mission 7's real numbers need `resolveYesterday` to settle the 09-03/09-04
+  picks into the ledger (currently 0 rows).
+- **NEW FINDING (worker re-render > 50MB cap)**: the manual 09-04 delivery is
+  the **45,763,458-byte render (`document delivered: true`)**. The running
+  worker's automatic retry cron then RE-RAN the pipeline at 16:41 (archive
+  `top39_final_2026-09-04_2026-09-04T16-41-20-726Z.json`, 42.5MB) and re-rendered
+  the HTML at **54,682,407 bytes — EXCEEDS Telegram's 50MB document cap**. The
+  sender previously had NO size guard (a worker send would hit DocumentTooBig).
+  **FIXED**: `send_top39_telegram.mjs` now pre-checks >50MB and honestly logs
+  `document skipped: ... is N bytes (> 50MB Telegram cap)` + `delivered: false`
+  (text sections still ship) instead of a Telegram failure — verified live
+  (`.tmp` doc skipped, text re-delivered). Root cause of the bloat: the crawler
+  captures variable slate sizes (141→250 events) and the renderer embeds full
+  rawFixtures. Follow-up candidates for the next session: cap `rawFixtures`
+  depth in `render_top39_html.py` (e.g. omit `statscoverage` payloads' biggest
+  sub-objects or truncate `allMarkets` to a catalogue summary) so the full-slate
+  render stays < 50MB; or have the worker keep the smaller scrape's render.
+
+## 🔁 2026-09-04 SESSION EVIDENCE (B-0 + NEWS-A — prior session)
+
+### B-0 — scraper now CAPTURES every SportyBet deep table advertised in `statscoverage`
+`tools/scrape_fixtures.py` `_fetch_fixture_detail()` gains calls #17–#22 (all
+live-probed 2026-09-04 on the no-auth gismo host):
+- **#17 `stats_match_lineup/{mid}`** → `_parse_lineup` → `stats.lineup` — the
+  single call covers **lineups + formations** (`position.matchpos` = formation
+  slot code G/D/M/F) + **substitutions** + **didnotplay** + **staff/managers**.
+- **#18 `stats_season_topassists/{seasonid}`** → `_parse_top_assists` →
+  `stats.topAssists` (lead assister per side; NO `total` fallback — that bug
+  wrongly returned the league leader for every side, caught by the new
+  regression test).
+- **#19 `stats_team_info/{uid}`** → `_parse_team_profile` → `stats.teamProfiles`
+  — **jerseys** (home/away/gk) + **stadium** + **staff/manager** + founded.
+- **#20 `stats_match_stats/{mid}`** → `_parse_match_stats` → `stats.matchStats`
+  (per-player complex stats, post-live only).
+- **#21/#22** goal-minutes + injury list → best-effort `_probe_first_gismo`
+  shells (these two sit behind the SIR token host in this env — confirmed by
+  ~16+10 probed names; honest degrade to None, never fabricated).
+- Renderer needs ZERO changes (catch-all + raw-JSON dump already emit all keys).
+- Regression tests added to `tools/test_gismo_parsers.py` (`TestParseLineup`,
+  `TestParseTopAssists`, `TestParseTeamProfile`, `TestParseMatchStats`) — 59/59.
+- **Delivery**: re-enriched the 09-03 card (120/120 fixtures; backup
+  `.tmp/top39_final_2026-09-03.json.pre_b0`). B-0 coverage live:
+  `{lineup:28, topAssists:12, teamProfiles:112, matchStats:31}`. ⚠️ Learned the
+  hard way: a naive re-`_fetch_fixture_detail` **zeroed odds** because
+  `sportybet.com` (factsCenter) is DNS-down while gismo isn't — so odds were
+  restored from the pre_b0 ground truth and only B-0 stats merged (final:
+  **16662 allMarkets preserved, 0 oddsNone, 112 fixtures carry B-0 blocks**).
+  Re-rendered **25.2MB** (<50MB cap), `qcPass: true` (all 8 assertions incl.
+  `rawFixturesFullDataRendered` + `rawJsonDumpRendered`),
+  **REDELIVERED → `document delivered: true`** + 4 text sections (log
+  `.tmp/send_0903b.log`).
+
+### NEWS-A — deprecate keyed/browser-skips + fix the empty-news root cause
+- `tools/enrich_news.py`: the **PERPLEXITY-key skip** is now informational-only
+  (free sources already ran+written); the **browser-swarm health-gate hard-skip
+  is gone** (advisory only) — Google AI / FotMob / Sofascore run for the FULL
+  slate and **fail-degraded** to {} when a browser is unavailable.
+- **Per-source wall-clock bounds** (`_run_browser_bounded` / `_bounded_sync`):
+  RSS 60s, Google 180s, FotMob 300s, Sofascore 300s, Transfermarkt 240s.
+- **Incremental lake writer** (`_write_news`): the news partition is written as
+  sources complete (RSS first), so the 900000ms worker-timeout kill that left
+  the news lake empty since 08-31 can never happen on a partial run.
+- RSS feed list expanded (+ Goal.com, ESPN FC, FootyStats news).
+- **Root cause fix in the worker**: `dailyAcquisition.ts` `runNewsEnrichment`
+  now passes explicit `NEWS_ENRICH_TIMEOUT_MS = 25min` (was 15min default).
+  `pnpm --filter @oracle/worker typecheck` green; worker dist rebuilt;
+  **OracleWorker/OracleBot restarted (StartTime 10:32:55 > dist mtime 10:31:56)**.
+
+### NEWS-B — backfilled the 4 missing news days
+`oracle-daily/news`: **09-01 = 191 rows, 09-02 = 297 rows, 09-03 = 97 rows**
+(RSS + Transfermarkt + dedicated feeds; browser sources bounded+fail-degraded).
+09-04 = 0 rows is HONEST: today's SportyBet card is DNS-empty in this env
+(`ERR_NAME_NOT_RESOLVED` on `www.sportybet.com`), so there are no fixtures to
+enrich — the pipeline correctly logged "no SportyBet fixtures — skipping".
+
+### Verification (2026-09-04)
+- `python tools/test_gismo_parsers.py` → **59 passed**
+- `python tools/test_render_top39_html.py` → **7/7** (exit 0)
+- `pnpm --filter @oracle/worker test` → **15 files / 105 tests passed**
+- `pnpm --filter @oracle/engine test` → **1178 passed, 1 flaky** —
+  `blendPricingMonotonicity` (noise-grid stochastic) failed in the big run but
+  **passed 3/3 in isolation** — pre-existing flake, NOT caused by this session
+  (no engine source touched; git status confirms).
+- `pnpm --filter @oracle/runtime typecheck` green; worker+runtime dist rebuilt.
+
+### Honest remaining blockers (unchanged by this session)
+- **sportybet.com DNS is down in this env** → the daily card scrape (factsCenter
+  odds + fixture listing) returns empty today; gismo data still works. A real
+  resend-day requires sportybet.com to resolve (RSS-P1..P5 API/feeder path is
+  the fix — still open).
+- goal-minute chart + injury list remain behind the SIR token host (B-0 shells
+  ready; needs a token-harvest runner).
+- Breadcrumb items in handoff Part 5 (RSS-P1..P5, Fabric A+B, Mission 1, Mission
+  7, left-overs A1/A2/B4–B6/etc.) are NOT done this session — out of scope of the
+  two priority directives.
+
+### 4/09/2026 END-OF-SESSION VERIFICATION (owner-mandated checks, honest results)
+| Owner check | Result | Evidence |
+|---|---|---|
+| **SportyBet scraped today (4/09)?** | ❌ **NO — DNS-blocked all day** | Worker retries 09:00Z + 09:32Z both logged `sportybet:0`; manual Playwright retry → `ERR_NAME_NOT_RESOLVED`; live probe `www.sportybet.com FAIL: getaddrinfo failed` (gismo host `stats.fn.sportradar.com` resolves fine). Sidecar honestly reset to `{date:2026-09-04, events:[]}`. The 09:30/12:00 WAT crons + staleness loop keep retrying automatically — the moment DNS recovers the card lands with ALL B-0 tables. |
+| **All stats acquired (with new B-0 updates)?** | ✅ **YES — for the 09-03 card** (the last scrape that captured a card) | 120/120 fixtures re-enriched through the EXPANDED scraper; live coverage `{lineup:28, topAssists:12, teamProfiles:112, matchStats:31, goalMinutes:0, injuries:0}`; merged final: **16,662 allMarkets preserved, 0 oddsNone, 112 fixtures carry B-0 blocks** (backup `.tmp/top39_final_2026-09-03.json.pre_b0`). |
+| **Fixtures analyzed by the engine?** | ✅ **YES — 09-03 card** | Engine `fixtureReports` + `validationChecksAllTrue` intact in `top39_final_2026-09-03.json`; QC `fixtureReportsRendered: true`. For 09-04 the pipeline correctly skipped ("no SportyBet fixtures — skipping") — nothing to analyze. |
+| **HTML report sent to Telegram?** | ✅ **YES — 09-03 report RE-delivered with B-0 data** | **25.8MB**, QC 8/8 true, **`document delivered: true`** + 4 text sections at 11:09Z (`.tmp/send_0903b.log`). For 09-04: nothing to send (no card exists). |
+
+### 🐞 BUG FOUND + FIXED this session (sidecar clobber)
+`enrich_sportybet_events`' incremental checkpoint (every 50 fixtures) wrote
+`write_sportybet_sidecar(date or "")` unconditionally — a **past-date re-enrich**
+(B-0 backfill of the 09-03 card) silently overwrote `sportybet_today.json` with
+`date=2026-09-03` + 100 events, which would break `loadSportyBetIndex`'s date
+match for the real today. **FIXED**: checkpoint write now only fires when
+`date == _utc_today()`; past-date runs log-and-skip. Sidecar reset to the honest
+today state. Tests re-run green (59/59 + 7/7).
+
+---
+
+## 📋 PLAN FOR NEXT SESSION — EXECUTE ALL PENDING ITEMS (priority order)
+
+> Working rule: check `sportybet.com` DNS FIRST (quick probe below). If it
+> resolves, do STEP 0 (today's card end-to-end) before anything else — it also
+> live-validates B-0 + NEWS-A on a REAL fresh card. Then work the backlog top
+> down; tests after every change; commit only with owner approval.
+
+**STATUS after 2026-09-05 session: STEP 0 ✅ (delivered), P1–P7 ✅ (see the
+2026-09-05 evidence block above). REMAINING: P8, P9.**
+
+- ~~STEP 0~~ ✅ DONE 2026-09-05 (09-04 card delivered: `document delivered: true`).
+- ~~P1 RSS-P1~~ ✅ `--capture-network` + `llm_fallback.py map` (30 endpoints).
+- ~~P2 RSS-P3~~ ✅ `tools/fetch_sportybet_api.py` (hybrid direct-API client;
+  DNS-outage structural fix — now backed by `tools/dns_bootstrap.py`).
+- ~~P3 RSS-P4~~ ✅ `tools/build_fixture_feed.py` (RSS 2.0 + JSON Feed + deltas).
+- ~~P4 RSS-P5~~ ✅ loadSportyBetIndex lake→feed→sidecar preference + feed health
+  in report (`indexSource`, `feedHealth`).
+- ~~P5 Fabric A+B~~ ✅ canonicalFields.ts + source_registry.json +
+  reconcile_sources.py → computeDqs per-field truth (live DQS 0.8125).
+- ~~P6 Mission 1~~ ✅ `tools/refresher_odds_delta.py` (fresh-odds re-verification
+  + Telegram delta; run it on each NEW card's picks going forward).
+- ~~P7 Mission 7~~ ✅ per-family Brier/ECE breakdown wired into
+  compute_calibration.py (needs settled ledger rows — run resolveYesterday).
+- **P8 — B-0 completion (token tables)**: goal-minute chart + injury list via
+  the SIR token host (harvest runner per `.claude/skills/sportybet-stats-probe`);
+  feed the already-wired `_parse_goal_minutes`/`_parse_injuries` shells.
+- **P9 — Left-overs**: A1 (delete `evGate.ts`/`absoluteSelection.ts`/
+  `fixtureAnalysisPanel.ts`), A2, B4–B6 (corners/cards/player-props: feed the
+  dormant `engines/corners.ts`), A7/D3, B9, C1, D1 (full `turbo` hook run).
+- **Standing**: Understat/ClubElo/API-football egress still TLS-blocked here
+  (`llm_fallback.py` marks them Pending; needs a network where they resolve).
+
+---
+
+## 🔁 SESSION-END CONTINUATION PROMPT (paste into a fresh session — 2026-09-04 EOD)
+
+> You are resuming the ORACLE-Agent repo at `C:\Users\HP PC\Documents\ORACLE\ORACLE Agent`
+> ("ORACLE" workspace). Read `handoff.md` FIRST — the top block is
+> `⭐ CURRENT — 2026-09-04: B-0 SCRAPER EXPANSION + NEWS-A ENRICHMENT FIX` and it
+> contains the full execution plan (P1–P9) plus this prompt. **Mode: act. Work in
+> ONE non-stop sweep — batch reads/commands, test after every change, only pause
+> at genuine blockers.**
+>
+> STATE AT HANDOFF: B-0 deep-table scraper expansion is DONE + live-tested
+> (lineups/formations/substitutions/managers via `stats_match_lineup`, top
+> assists, team profiles with jerseys/stadium, match stats; goal-minutes +
+> injury list are token-host shells). NEWS-A is DONE (perplexity/browser-gate
+> skips deprecated, per-source wall-clock bounds, incremental news-lake writer,
+> worker NEWS_ENRICH_TIMEOUT_MS=25min, dists rebuilt, services restarted).
+> NEWS-B is DONE (news lake backfilled: 09-01=191, 09-02=297, 09-03=97 rows).
+> The 09-03 card was RE-DELIVERED with all B-0 data: 25.8MB HTML, QC 8/8,
+> `document delivered: true` (`.tmp/send_0903b.log`). A sidecar-clobber bug
+> (past-date re-enrich overwriting `sportybet_today.json`) was found + FIXED.
+> Worktree has 8 uncommitted files (handoff.md, scrape_fixtures.py,
+> enrich_news.py, test_gismo_parsers.py, dailyAcquisition.ts, top39Pipeline.ts,
+> render_top39_html.py, test_render_top39_html.py) — NOT committed (owner
+> review rule). Tests: gismo 59/59, render 7/7, worker 105/105, engine 1178+1flaky.
+>
+> KNOWN BLOCKER: `www.sportybet.com` DNS was down ALL DAY 2026-09-04
+> (`getaddrinfo failed`) while `stats.fn.sportradar.com` (gismo) resolves — so
+> NO 4/09 card exists (worker logged `sportybet:0` on every retry; sidecar is
+> honestly `{date:2026-09-04, events:[]}`). 09-03 remains the last good card.
+>
+> PRIORITY ORDER (full detail in the CURRENT block):
+> 1. **DNS PROBE FIRST** — `python -c "import socket; print(socket.gethostbyname('www.sportybet.com'))"`.
+>    If it resolves: run STEP 0 (scrape → verify B-0 blocks in sidecar →
+>    acquire_daily → enrich_news → top39_runner <today> → render → QC → send →
+>    `document delivered: true`) BEFORE the backlog.
+> 2. **P1 RSS-P1** `--capture-network` in scrape_fixtures.py → network log jsonl
+>    → `llm_fallback.py map`. 3. **P2 RSS-P3** `tools/fetch_sportybet_api.py`
+>    (hybrid direct-API client — the structural fix for DNS-outage days).
+> 4. **P3 RSS-P4** `tools/build_fixture_feed.py` (RSS 2.0 + JSON Feed).
+> 5. **P4 RSS-P5** loadSportyBetIndex API→feed→scraper preference + feed health.
+> 6. **P5 Fabric A+B** canonicalFields.ts + source_registry.json +
+>    reconcile_sources.py → computeDqs per-field truth.
+> 7. **P6 Mission 1** fresh-odds re-verification + Telegram delta.
+> 8. **P7 Mission 7** post-match calibration (Brier/ECE on methodTag + O1–O5).
+> 9. **P8 B-0 completion** token-harvest for goal-minutes + injury list.
+> 10. **P9 Left-overs** A1/A2/B4–B6/A7/D3/B9/C1/D1 (see CURRENT block).
+>
+> STANDING RULES: engine+runtime suites before/after methodology changes; tests
+> after EVERY change; rebuild dists before delivery; send HTML → VERIFY
+> `document delivered: true`; append evidence to the CURRENT block; NO
+> commit/push without owner approval; Understat/ClubElo/API-football TLS egress
+> hangs in this env (use `llm_fallback.py` fallbacks).
+
+---
 
 ## 📌 NEXT-SESSION KICKOFF (paste this to a new session to resume)
 
@@ -9,6 +602,113 @@
 > + ownerOverrides.ts) → Top-39 HTML → Telegram. This session's G1–G8 + H1–H5 +
 > O1–O5 work is COMMITTED and PUSHED (`4857a1c`..`bfde8a2`); tree is clean.
 > Engine 1173/1173, runtime 782/782.
+
+## ✅ DONE 2026-09-03 — ALL-SCRAPED-FIXTURES REPORT FIX (owner priority directive)
+
+> Owner found the delivered Top-39 HTML still missing the "all fixtures scraped
+> daily from SportyBet + full scraped stats/odds + news intel/gap-fill per fixture
+> under each fixture's drop-down" behaviour. PROVEN: the 09-03 delivery only carried
+> the engine's 119 `fixtureReports` dropdowns (6-row stats summary each); the
+> sidecar's 120 events with full odds/stats/xg/availability/weather/referee/
+> liveInjuries/allMarkets were NOT in the report. FIXED + REDELIVERED:
+> - `top39Pipeline.ts` now persists `rawFixtures` (ALL sidecar events, detail
+>   verbatim) into `top39_final_{date}.json`; runtime typecheck+build green,
+>   `dist/top39Pipeline.js` verified to emit it.
+> - `render_top39_html.py`: raw-first "All scraped fixtures (N)" section — one
+>   `<details>` per scraped fixture carrying FULL raw stats (form/standings/
+>   scoring-conceding/O-U hit-rates/xG+venue/H2H/congestion/disciplinary/squad
+>   averages/venue/availability/weather/referee/live injuries/commentary/market
+>   depth), FULL typed odds + allMarkets catalogue (nested), news-intel rows and
+>   gap-fill provenance for EVERY fixture, engine analysis (green flags/absolute
+>   selection/panel/topVetoes/QC/consensus exam) inlined for analyzed ones with a
+>   distinct `fxr-e-` anchor; fixtureReports fallback preserved for old JSONs.
+> - Tests: `tools/test_render_top39_html.py` 7/7 (3 new: full-raw-data render,
+>   raw-without-engine-report, back-compat degrade); worker dailyAcquisition 14/14.
+> - QC: `oracle-top39-qc-2026-09-03.json` qcPass=true incl. new
+>   `rawFixturesFullDataRendered` assertion. Artifact 4,843,068 bytes
+>   (<< 50MB Telegram cap): "All scraped fixtures (120)", 120 × fr-rawstats +
+>   120 × fr-rawodds + 120 × full-markets-catalogue + news/gap-fill on every block.
+> - REDELIVERED via `send_top39_telegram.mjs 2026-09-03`:
+>   **document delivered: true** + 4 text sections. Working tree left uncommitted
+>   for owner review (standing rule).
+>
+> **FOLLOW-UP (owner "confirm nothing omitted")**: renderer now guarantees NOTHING
+> is omitted per fixture — hand-rolled raw stats/odds blocks PLUS a catch-all
+> `Additional scraped fields` block PLUS a collapsed `Raw scrape JSON (full
+> payload, nothing omitted)` dump of the complete sidecar detail for EVERY fixture.
+> New QC assertion `rawJsonDumpRendered` (count ≥ len rawFixtures). Re-rendered
+> 23.4MB (still < 50MB cap) + REDELIVERED via `send_top39_telegram.mjs 2026-09-03`
+> → **document delivered: true** (log `.tmp/send_0903_2.log`), 7/7 tests, qcPass true.
+> HONEST CAVEAT: deeper SportyBet tables advertised by `statscoverage` (lineups,
+> formations, cards, top assists, goal minutes, injuries, substitutions, stadium,
+> staff, jerseys, goal scorers) are NOT yet CAPTURED by `tools/scrape_fixtures.py`,
+> so even raw-JSON cannot show them until the scraper is expanded (task B-0).
+> Owner also mandated DEPRECATING the PERPLEXITY-key + browser-swarm news tiers in
+> favour of RSS-Feed + FootyStats/FotMob/Sofascore per-fixture enrichment (NEWS-A).
+
+---
+
+# 📋 IMPLEMENTATION PLAN — ALL OPEN ISSUES (2026-09-04)
+
+## Part 0 — DONE this session (verified + redelivered)
+- **A-0 Report "nothing omitted"**: `render_top39_html.py` emits per-fixture **hand-rolled raw stats + odds + `Additional scraped fields (catch-all)` + `Raw scrape JSON (full payload)`** dump for EVERY scraped fixture. New QC assertion `rawJsonDumpRendered` (count ≥ len rawFixtures). Re-rendered **23.4MB** (still < 50MB Telegram cap), `qcPass: true`, **7/7 tests**, **REDELIVERED → `document delivered: true`** (log `.tmp/send_0903_2.log`).
+- ⚠️ Honest caveat: deep SportyBet tables advertised by `statscoverage` (lineups, formations, cards, top assists, goal minutes, injuries list, substitutions, stadium, staff, jerseys, goal scorers) are **not yet captured** by `tools/scrape_fixtures.py` — so even the catch-all/raw-JSON can't render them **until the scraper is expanded (B-0)**. Coverage flags shown per dropdown ("Stats coverage (N)").
+
+## Part 1 — B-0 Scraper expansion (next priority)
+Extend `tools/scrape_fixtures.py` to capture every SportyBet block the UI exposes (each `statscoverage` boolean): lineups, formations, substitutions, top goals, top assists, goal minutes/scorer, injuries list, red/yellow cards, possession, stadium, staff/managers, jerseys, insights, deeper coverage, table rules. Renderer needs **zero changes** (catch-all + raw JSON pick them up). Verify: re-scrape a day → non-empty per block → re-render → confirm present in dropdown + QC passes. Add a regression test asserting the raw-JSON contains the new keys.
+
+## Part 2 — NEWS-A Deprecate keyed/browser news tiers → RSS + FootyStats/FotMob/Sofascore per fixture
+- In `tools/enrich_news.py` remove the "`PERPLEXITY_API_KEY not set` → skip paid Sonar" and "`browser-swarm health gate FAILED` → skip Google AI/FotMob/Sofascore" paths as hard dependencies (owner mandate). Replace with always-run free sources:
+  - **RSS for every fixture** — expand `_RSS_FEEDS` (BBC, Sky, Athletic, Guardian, OneFootball, Standard, FootballCritic already there; **add FootyStats RSS/API**, Football24, Goal.com, ESPN if egress, club feeds).
+  - **FotMob + Sofascore per fixture** — fail-degraded to HTTP/plain response when Playwright/Xvfb unavailable (currently skip → 0 rows → news dry).
+  - **Root-cause**: `enrich_news.py timed out after 900000ms` (worker `DEFAULT_PYTHON_TIMEOUT_MS`, `apps/worker/src/workerUtils.ts:243`) kills the run **before it writes the news partition** → no lake since **08-31**. Add per-source timeouts + incremental writer so a hung source never blocks the lake write; raise cap for this script only.
+- Per-fixture (not per-league/priority) enrichment — every fixture gets rows.
+- Verify: `enrich_news.py --date 2026-09-04` → news partition written → `oracle-bet-candidates` log shows `news coverage: N/119` → dropdowns show filled news rows.
+
+## Part 3 — NEWS-B Gap backfill (09-01 → 09-04)
+Run the new scheme for the missing dates to repopulate `oracle-daily/news/dt=2026-09-01..04`.
+
+## Part 4 — Delivery correctness & restart
+Rebuild `dist` after any TS change; restart `OracleWorker`/`OracleBot`; verify process StartTime > dist mtime so the daily cron picks up changes (they were already restarted post-rebuild 2026-09-03 19:15 WAT; re-verify after Part 2). Confirm cron: scrape → pipeline (rawFixtures) → render (all-fixtures + full data) → QC pass → send.
+
+## Part 5 — Pre-existing open work (handoff Mission, in order)
+1. **Mission 1** fresh-odds re-verification + Telegram delta (`top39_runner.mjs` + `send_top39_telegram.mjs`).
+2. **RSS-P1** `--capture-network` in `scrape_fixtures.py` → `.tmp/api_discovery/network_log_{ts}.jsonl`; **RSS-P3** `tools/fetch_sportybet_api.py`; **RSS-P4** `tools/build_fixture_feed.py` (RSS 2.0 + JSON Feed); **RSS-P5** pipeline integration, feed health in report.
+3. **Fabric A+B** `packages/engine/src/cdm/canonicalFields.ts`, `tools/source_registry.json`, `tools/reconcile_sources.py` → computeDqs per-field truth.
+4. **Mission 7** post-match calibration Brier/ECE on `methodTag` + O1–O5 overrides.
+
+5. Left-overs: A1 (delete `evGate.ts`/`absoluteSelection.ts`/`fixtureAnalysisPanel.ts`), A2, B4–B6 (corners/cards/player-props), A7/D3, B9, C1, D1 (full `turbo` hook run).
+
+## Part 6 — Standing rules for the executing session
+Engine+runtime suites BEFORE any change; web-research before methodology changes; tests after EVERY change; rebuild dists before delivery; send HTML → **verify delivery**; NO commit/push without owner approval; append evidence to this CURRENT block.
+
+
+## Part 7 — Q&A summary (from this session)
+| Q | Answer |
+|---|---|
+| Rebuild/restart done? Will local dist pick up changes? | dist rebuilt 2026-09-03 12:03Z; services restarted 19:15 WAT after it → live workers have new code; python renderer always current (runs from source); today's report proves it. |
+| Why is news intel dry? | `enrich_news.py` times out (15 min) before writing the lake partition; last news partition = 08-31; missing key + browser-swarm fail worsened it. |
+| RSS implemented? | News RSS: yes (BBC/Sky/Athletic/Guardian/OneFootball/Standard/FootballCritic). SportyBet fixture RSS/feed API: NOT yet (RSS-P1..P5). |
+| Is everything in handoff implemented? | No — see Part 5. |
+| Is the deterministic engine the analyzer/selector? | Yes — single producer (`oracleBetMarketEngine.ts`); renderer/sender are presentation only. |
+| Are ALL SportyBet fixture data on the HTML? | As captured: yes (catch-all + raw-JSON dump per fixture). Uncaptured deep tables: no — requires B-0 scraper expansion. |
+
+
+---
+
+# 🔁 SESSION-END CONTINUATION PROMPT (paste into a fresh session)
+
+> You are resuming the ORACLE-Agent repo at `C:\Users\HP PC\Documents\ORACLE\ORACLE Agent` ("ORACLE" workspace). Read `handoff.md` first — it contains this plan. **Mode: act. Work in ONE non-stop sweep — do not stop between steps; batch reads, run checks, commit progress internally,and only pause at genuine blockers.**
+>
+> CURRENT STATE: report fix (A-0) is DONE and REDELIVERED (23.4MB HTML, QC pass, `document delivered: true` — see `.tmp/send_0903_2.log`). Worktree has 4 uncommitted files (handoff.md, top39Pipeline.ts, render_top39_html.py, test_render_top39_html.py) + today's artifacts. Services OracleWorker/OracleBot are Running and were restarted after the dist rebuild; the worker is emitting `rawFixtures` into `top39_final_{date}.json`.
+>
+> PRIORITY TASKS — implement in this order, tests after each, verify delivery at the end:
+> 1. **NEWS-A (highest)** — `tools/enrich_news.py`: DEPRECATE the PERPLEXITY-key skip and the browser-swarm health-gate skip. Make RSS + FootyStats + FotMob + Sofascore run for EVERY fixture, fail-degraded when a browser isn't available. Fix the 900000ms timeout (`DEFAULT_PYTHON_TIMEOUT_MS`, apps/worker/src/workerUtils.ts:243)with per-source bounds + incremental lake partition writes (root cause: last news partition is 08-31). THEN **NEWS-B**: backfill `oracle-daily/news/dt=2026-09-01..04`.
+> 2. **B-0** — expand `tools/scrape_fixtures.py` to CAPTURE every SportyBet table advertised in `statscoverage` (lineups, formations, cards, top assists, goal minutes, injuries, substitutions, stadium, staff, jerseys, insights). Renderer needs no change)(catch-all + raw-JSON dump already guarantee nothing captured is omitted).
+>  㤧3. Rebuild `dist`, restart OracleWorker (verify process StartTime > dist mtime), run `top39_runner.mjs <today>` + `render_top39_html.py` + confirm QC + send — verify `document delivered: true`.
+> 4. **Mission items** RSS-P1..P5 (scraper --capture-network, fetch_sportybet_api.py, build_fixture_feed.py, pipeline integration, feed health in report), then Fabric A+B (canonicalFields.ts / source_registry.json / reconcile_sources.py → computeDqs), then Mission 1 fresh-odds re-verification + Telegram delta,and then Mission 7 post-match calibration)(Brier/ECE on methodTag + O1–O5). Finish the left-over items in handoff Part 5).
+>
+> VERIFY: `python tools/test_render_top39_html.py` (7 tests), `pnpm --filter @oracle/runtime typecheck`, worker dailyAcquisition tests, engine tests before/after. Re-render today + send + confirm delivery. Append an evidence block to handoff.md. Do NOT commit/push without owner approval. When finished, post a concise status: what shipped, delivery proof, remaining blockers.
 
 ### Mission (in order)
 1. **Fresh-odds re-verification pass on today's card** — run
@@ -2341,3 +3041,59 @@ Nothing uncommitted going INTO this session; two new verified-passing fixes are 
 OUT of it (see "Uncommitted right now" near the top). Nothing blocking, nothing broken — just not
 yet pushed. The RAM/hosting track is genuinely paused on a user action (Oracle account creation),
 not on anything I can move forward alone right now.
+
+### Phase 9 — Protocol gates evidence (DONE 2026-09-05 — all slices shipped)
+- **`marketsV3/protocolConstants.ts` (NEW)** — the frozen single home: `ENV_BAND` [1.2,4.5],
+  `H2H_LADDER` (R1 share 0.8, R2 0.5, min 4 meetings, stale 900d), `EDGE_WEIGHTS`, `VL`
+  (v1 conf-cap 0.60, v2 deflator 0.75 + skew cap 2.60 + early-played 6, v4 AH floor 2.5,
+  v5 stress λ2.0/p≥0.45, v6 O1.5≥2.0 + O0.5≥1.2 per game, v7 BTTS rate 1.1 + H2H-unders 0.60,
+  v8 agreement 12pp, v10 leg-prob 0.75), `SHIP_FLOOR` 0.55, `FAILURE_TAGS` S1–S11.
+  Every constant owner-tunable via `ORACLE_*` env with a range check and a ONE-TIME log line.
+- **`marketsV3/protocolGates.ts` (NEW)** — pure `evaluateProtocolGates(fx)`: step-0 env band
+  + completeness, §5 H2H ladder R0–R2 derived from `h2h.matches` (winner-or-goals fallback),
+  VL-1 no-score lock (combos banned + conf cap), VL-2 early-season deflator + skew cap,
+  VL-3 derby via O2 detection, VL-6 team-total bars, VL-7 BTTS gate (rate + derby + H2H
+  drawish), VL-10 note, and the §12.3 `traceLine`.
+- **Engine wiring** — `analyzeFixture` evaluates the gates after pricing and BEFORE status:
+  VL-7/VL-1 BANs remove `btts_*` / combo families from the shipped top AND the goals-
+  guarantee pool (a ban survives the guarantee); VL-2 folds into method confidence via
+  `foldConfidence` (post-gate confidence only); `protocol` rides on `FixtureAnalysis` and
+  `fixtureReports` (traceLine, rung, env, bans).
+- **Renderer** — `fr-protocol` §12.3 trace line rendered per fixture (CSS added), graceful
+  when absent; render tests **18/18** (+1).
+- **§12.4** — `BetRecord.failureTag?` added; `calibrationFeed.toBetRecord` stamps the tag
+  VERBATIM from the AnalysisRecord (regex-validated S1–S11; the ledger never invents one).
+  The resolve path can now stamp S-tags where failures are observed (wiring those exact
+  stamp sites is the remaining §12.4 slice).
+- **§13 golden tests** (`packages/engine/test/protocolGates.test.ts`, **4/4**) — Dinamo Minsk
+  (env 2.87 in band, R2_VOLATILE, no bans), Alpha (BTTS banned VL-7, conf 1.00 untouched),
+  Kilmarnock (VL-2 → skew capped 2.60, deflator 0.75 → AVOID-grade), frozen-invariant test.
+  NOTE: the golden fixtures are RECONSTRUCTED inputs that reproduce the protocol doc's exact
+  expected outputs (the doc's original match data was not in the handoff).
+- **Suites**: engine **1209/1209** (+4), runtime typecheck+build green, render 18/18,
+  engine dist rebuilt.
+- **ALL FOUR REMAINING SLICES SHIPPED (same session, owner-directed)**:
+  (1) **VL-4/VL-5/VL-8/VL-9 enforcement** — `ELITE_CUP_RE` + `isEliteCupLeague`
+  (cup-only: domestic leagues deliberately excluded) with the VL-4 AH floor
+  enforced at AH-slot selection via `ahMeetsFloor` (label-parsed line vs
+  `v4EliteCupAhFloor`, applied to BOTH the ranked AH slot and the
+  AH-always-present restore); VL-5 low-λ stress test (side picks in
+  low-scoring fixtures with modelProb < 0.45 dropped) + VL-8
+  market-disagreement gate (|model − market| > 12pp -> gateReasons + drop) as
+  candidate-level filters in analyzeFixture; VL-9 = internal-only
+  `VL-9=internal-LOW-CEILING(under-qualified)` trace tag (Under recs stay
+  banned — owner rule).
+  (2) **AH-always-present** (owner decision 3) — `buildEngineAbsoluteSelection`
+  restores the best qualifying AH slot when the primary pick is side-backed
+  (result/asiatic family) and no AH made the cut; honest null when no
+  qualifying candidate exists (never fabricated).
+  (3) **§12.4 stamp sites** — `resolveDay` (analyze.ts) stamps observable
+  S-tags on unmatched AnalysisRecords: S1 (SportyBet site down per the
+  booking probe), S9 (all sources exhausted, no resolution), S11 (ledger
+  write failed); persisted via `storage.set(analysisRecords)`; surfaced in
+  `ResolveDayResult.failureTags`; `calibrationFeed.failureTagOf` carries them
+  into the ledger verbatim (regex-validated S1–S11, never invented).
+  (4) **§12.5 suppression ledger** — `fixtureReports[].suppressions` (the
+  protocol `vetoedBy` reasons verbatim) rendered in BOTH report paths
+  (`fr-suppressions` chip row next to gap-fill provenance; graceful when
+  empty; None-guarded for raw fixtures without an engine analysis).

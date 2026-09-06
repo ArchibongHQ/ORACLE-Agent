@@ -104,7 +104,7 @@ export async function runTop39Pipeline(
 
   const slate = runOracleBetMarketSlate(index.events, {
     date,
-    outputSize: 39,
+    outputSize: 50, // [2026-09-05 Phase 1 — owner decision 4: exactly 50 picks]
     newsByTeam,
     lakeBaselines,
     ...(process.env.ORACLE_NOW_UTC || opts.nowUtc
@@ -127,6 +127,10 @@ export async function runTop39Pipeline(
 
   mkdirSync(join(root, ".tmp"), { recursive: true });
   const jsonPath = join(root, ".tmp", `top39_final_${date}.json`);
+  // [P4 RSS-P5] Source provenance + feed health — the report shows which tier
+  // (lake → feed → scraper sidecar) served the card and the feed's shape.
+  const { getFeedHealth } = await import("./selectFixtures.js");
+  const feedHealth = await getFeedHealth(date);
   const payload = {
     date,
     generatedAt: new Date().toISOString(),
@@ -134,6 +138,8 @@ export async function runTop39Pipeline(
     fixturesAnalyzed: slate.fixturesAnalyzed,
     viableCount: slate.viableCount,
     fixtureCount: slate.fixtureCount ?? selectedSet.size,
+    indexSource: index.source ?? "sidecar",
+    feedHealth,
     top39: rendererRows,
     selectedTop39: rendererRows,
     reserves,
@@ -147,6 +153,23 @@ export async function runTop39Pipeline(
     vetoCensus: slate.vetoCensus,
     fixtureReports: slate.fixtureReports ?? [],
     gapManifest: slate.gapManifest ?? [],
+    // [2026-09-03 owner directive] ALL fixtures scraped daily from SportyBet ship
+    // in the report, alongside the full scraped stats/odds data and news intel/gap-fill.
+    // Persist the raw sidecar events verbatim (home/away/league/kickoff/marketCount
+    // + the full enriched detail: odds, stats (+xg/availability/weather/referee/
+    // liveInjuries merged), statscoverage). The renderer shows every single one under
+    // a per-fixture dropdown — engine status is irrelevant here, nothing is dropped.
+    rawFixtures: index.events.map((e) => ({
+      key: e.eventId ?? `${e.home}-${e.away}`,
+      eventId: e.eventId ?? null,
+      home: e.home,
+      away: e.away,
+      league: e.league ?? null,
+      leagueId: e.leagueId ?? null,
+      kickoff_utc: e.kickoff_utc ?? null,
+      marketCount: e.marketCount ?? 0,
+      detail: e.detail ?? null,
+    })),
   };
   writeFileSync(jsonPath, JSON.stringify(payload, null, 2));
 

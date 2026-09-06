@@ -659,30 +659,45 @@ export function summarizeGreenFlags(
     const built = buildReportPatternInput(event);
     if (!built) return empty;
     const report = detectPatterns(built.input);
-    const flags: GreenFlagChip[] = report.patterns.map((p) => ({
-      kind: p.kind,
-      label: `${KIND_LABEL[p.kind]}${p.side ? ` (${p.side})` : ""}`,
-      basis: built.basis,
-      score: p.score,
-      rationale: p.rationale,
-      meaning: KIND_MEANING[p.kind],
-    }));
+    // [2026-09-05 Phase 2 — sample gate] Pattern flags are RATE evidence and
+    // only count when the rate's sample meets the owner bars: venue basis
+    // n≥3 (min of the two sides), overall basis n≥6. Below the bar — or when
+    // the sample is unknown — the pattern flags are SUPPRESSED entirely (the
+    // live-HTML "1 matches: scored 2, conceded 1" false positive regression),
+    // not merely discounted. Model/engine flags (engineSignals, dqs, regime)
+    // are unaffected; the report layer shows "no corroborating flags".
+    const nHome = built.input.nHome;
+    const nAway = built.input.nAway;
+    const minN =
+      nHome == null && nAway == null ? 0 : Math.min(nHome ?? Number.MAX_SAFE_INTEGER, nAway ?? Number.MAX_SAFE_INTEGER);
+    const basisBar = built.basis === "venue" ? 3 : 6;
+    const sampleOk = minN >= basisBar;
+    const flags: GreenFlagChip[] = sampleOk
+      ? report.patterns.map((p) => ({
+          kind: p.kind,
+          label: `${KIND_LABEL[p.kind]}${p.side ? ` (${p.side})` : ""}`,
+          basis: built.basis,
+          score: p.score,
+          rationale: p.rationale,
+          meaning: KIND_MEANING[p.kind],
+        }))
+      : [];
     const marketEvidence =
-      report.recommendedFamily && report.recommendedSide
+      sampleOk && report.recommendedFamily && report.recommendedSide
         ? matchMarketEvidence(event, report.recommendedFamily, report.recommendedSide)
         : null;
     return {
       flags,
       flagCount: flags.length,
-      strength: report.strength,
+      strength: sampleOk ? report.strength : 0,
       completeness: built.completeness,
       basis: built.basis,
-      sentence: sentence(report, built.basis),
-      trapWarning: report.trapWarning,
-      trapFlags: report.trapFlags,
-      trapMeanings: report.trapFlags.map((t: TrapFlag) => TRAP_MEANING[t.kind as TrapKind]),
+      sentence: sampleOk ? sentence(report, built.basis) : null,
+      trapWarning: sampleOk ? report.trapWarning : null,
+      trapFlags: sampleOk ? report.trapFlags : [],
+      trapMeanings: sampleOk ? report.trapFlags.map((t: TrapFlag) => TRAP_MEANING[t.kind as TrapKind]) : [],
       recommended:
-        report.recommendedFamily && report.recommendedSide
+        sampleOk && report.recommendedFamily && report.recommendedSide
           ? `${report.recommendedFamily} ${report.recommendedSide}`
           : null,
       engineSignals: deriveEngineSignals(engine),

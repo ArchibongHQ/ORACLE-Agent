@@ -8,12 +8,15 @@ import { readdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FixtureJob } from "@oracle/engine";
-import { SRL_VIRTUAL_RE } from "./srlPatterns.js";
+import { SRL_VIRTUAL_RE, YOUTH_RESERVE_WOMEN_RE } from "./srlPatterns.js";
 import { namesMatch, resolveAlias } from "./teamNames.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dir, "../../..");
 export const SPORTYBET_SIDECAR_PATH = join(ROOT, ".tmp/fixtures/sportybet_today.json");
+/** [P4 RSS-P5] JSON Feed artifact written by tools/build_fixture_feed.py —
+ *  the middle tier of the API→feed→scraper source preference. */
+export const ORACLE_FIXTURE_FEED_PATH = join(ROOT, ".tmp/feeds/oracle-fixtures.json");
 
 export const DEFAULT_MAX_FIXTURES_PER_RUN = 50;
 
@@ -596,6 +599,10 @@ export interface SportyBetEvent {
   /** Sportradar/SportyBet event ID (e.g. "sr:match:66456926") — present when the
    *  sidecar scrape includes it. Used by the booking agent for direct URL navigation. */
   eventId?: string;
+  /** [2026-09-05 Phase 7] True when this event is on SportyBet's banned/events
+   *  list (barred from coupon activity). Populated from the feed's _oracle
+   *  flag or the daily banned artifact. */
+  banned?: boolean;
 }
 
 export interface SportyBetIndex {
@@ -603,6 +610,22 @@ export interface SportyBetIndex {
   byKey: Map<string, number>; // sidecarKey(home, away) → marketCount
   detailByKey: Map<string, SportyBetEventDetail>; // sidecarKey → enriched detail
   events: SportyBetEvent[]; // kept for namesMatch fallback scans
+  /** [P4 RSS-P5] Which tier served this index — provenance for report health. */
+  source?: "lake" | "feed" | "sidecar";
+  /** [P4 RSS-P5] Feed-tier health (populated when the feed was consulted). */
+  feedHealth?: FeedHealth;
+}
+
+/** [P4 RSS-P5] Health of the P3 fixture-feed tier (oracle-fixtures.json) —
+ *  surfaced in reports so an API→feed→scraper degradation is visible, not
+ *  silent. itemCount counts the whole feed; todayCount only items whose
+ *  _oracle.kickoff_utc is on `today`. */
+export interface FeedHealth {
+  exists: boolean;
+  generatedAt?: string;
+  itemCount: number;
+  todayCount: number;
+  source?: "lake" | "feed" | "sidecar";
 }
 
 /** Canonical index key — the contract between loadSportyBetIndex and selectFixtures. */
@@ -772,6 +795,105 @@ async function mergeGapFillCache(index: SportyBetIndex): Promise<SportyBetIndex>
  *  The JSON sidecar is scraped web content: each event is shape-validated so
  *  one malformed record degrades to a skip, not a fail-open of the whole
  *  index. */
+/** [P4 RSS-P5] Try the P3 fixture feed (JSON Feed 1.1 with `_oracle` listing
+ *  extensions). Returns a detail-poor index (listing fields + 1X2 odds when
+ *  present) for `today`, or null when the feed is missing/empty/stale — a
+ *  null MUST fall through to the scraper sidecar, never shadow it.
+ *  Exported for tests (feedPath injectable); production callers go through
+ *  loadSportyBetIndex's preference chain. */
+export async function tryLoadFromFeed(
+  today: string,
+  feedPath: string
+): Promise<SportyBetIndex | null> {
+  let feed: {
+    items?: Array<{
+      _oracle?: {
+        eventId?: string;
+        home?: string;
+        away?: string;
+        league?: string;
+        leagueId?: string;
+        kickoff_utc?: string;
+        marketCount?: number;
+        odds?: Record<string, number>;
+        /** [Phase 7] banned/events flag carried by the feed builder. */
+        banned?: boolean;
+      };
+    }>;
+  };
+  try {
+    feed = JSON.parse(await readFile(feedPath, "utf8"));
+  } catch {
+    return null;
+  }
+  const items = Array.isArray(feed?.items) ? feed.items : [];
+  const events: SportyBetEvent[] = [];
+  const byKey = new Map<string, number>();
+  const detailByKey = new Map<string, SportyBetEventDetail>();
+  for (const item of items) {
+    const o = item?._oracle;
+    if (
+      !o ||
+      typeof o.home !== "string" ||
+      typeof o.away !== "string" ||
+      !o.home.trim() ||
+      !o.away.trim() ||
+      typeof o.kickoff_utc !== "string" ||
+      !o.kickoff_utc.startsWith(today)
+    ) {
+      continue;
+    }
+    const mc =
+      typeof o.marketCount === "number" && Number.isFinite(o.marketCount) && o.marketCount > 0
+        ? o.marketCount
+        : 0;
+    const key = sidecarKey(o.home, o.away);
+    const detail: SportyBetEventDetail | undefined =
+      typeof o.eventId === "string" && o.eventId
+        ? { eventId: o.eventId, odds: (o.odds as SportyBetOdds | undefined) ?? null, stats: null, statscoverage: null }
+        : undefined;
+    events.push({
+      home: o.home,
+      away: o.away,
+      marketCount: mc,
+      league: typeof o.league === "string" ? o.league : undefined,
+      leagueId: typeof o.leagueId === "string" && o.leagueId ? o.leagueId : undefined,
+      kickoff_utc: o.kickoff_utc,
+      // [Phase 7] banned/events flag from the feed item (fail-open false)
+      banned: o.banned === true || undefined,
+      detail,
+      eventId: detail?.eventId,
+    });
+    byKey.set(key, mc);
+    if (detail) detailByKey.set(key, detail);
+  }
+  if (events.length === 0) return null;
+  const health = await getFeedHealth(today, feedPath);
+  return { date: today, byKey, detailByKey, events, source: "feed", feedHealth: health };
+}
+
+/** [P4 RSS-P5] Feed-tier health probe — safe to call even when the feed
+ *  doesn't exist (exists:false). Used by reports to surface degradation. */
+export async function getFeedHealth(
+  today: string,
+  feedPath: string = ORACLE_FIXTURE_FEED_PATH
+): Promise<FeedHealth> {
+  try {
+    const feed = JSON.parse(await readFile(feedPath, "utf8")) as {
+      items?: Array<{ _oracle?: { kickoff_utc?: string } }>;
+    };
+    const items = Array.isArray(feed?.items) ? feed.items : [];
+    return {
+      exists: true,
+      itemCount: items.length,
+      todayCount: items.filter((i) => i?._oracle?.kickoff_utc?.startsWith(today)).length,
+      source: "feed",
+    };
+  } catch {
+    return { exists: false, itemCount: 0, todayCount: 0, source: "feed" };
+  }
+}
+
 export async function loadSportyBetIndex(
   today: string,
   path: string = SPORTYBET_SIDECAR_PATH
@@ -783,10 +905,22 @@ export async function loadSportyBetIndex(
     // scrape hasn't landed yet) must NOT shadow a good JSON sidecar; only an
     // actual populated lake read short-circuits the fallback below.
     if (fromLake && fromLake.events.length > 0) {
-      return await mergeGapFillCache(await overlayAllMarketsFromSidecar(fromLake, today, path));
+      const merged = await mergeGapFillCache(
+        await overlayAllMarketsFromSidecar(fromLake, today, path)
+      );
+      return { ...merged, source: "lake" };
     }
   } catch {
     // dailyStore unavailable (native DuckDB load failure, etc.) — fall through to JSON.
+  }
+  // [P4 RSS-P5] Feed tier: build_fixture_feed.py's JSON Feed carries the
+  // machine-readable slate; only a feed that actually has TODAY's fixtures
+  // may serve (otherwise the scraper sidecar below stays authoritative).
+  try {
+    const fromFeed = await tryLoadFromFeed(today, ORACLE_FIXTURE_FEED_PATH);
+    if (fromFeed) return fromFeed;
+  } catch {
+    // feed corrupt/unreadable — fall through to the sidecar (scraper tier)
   }
   try {
     const raw = JSON.parse(await readFile(path, "utf8")) as {
@@ -876,7 +1010,13 @@ export async function loadSportyBetIndex(
       byKey.set(key, mc);
       if (detail) detailByKey.set(key, detail);
     }
-    return await mergeGapFillCache({ date: raw.date, byKey, detailByKey, events });
+    return await mergeGapFillCache({
+      date: raw.date,
+      byKey,
+      detailByKey,
+      events,
+      source: "sidecar",
+    });
   } catch {
     return null;
   }
@@ -1135,6 +1275,12 @@ export function selectFixtures(
   // only exclude a strict superset of leagues the old pattern already excluded
   // — the intended direction for this call site.
   gated = gated.filter((c) => !SRL_VIRTUAL_RE.test(c.job.league));
+  // [2026-09-05 Phase 8] Youth/reserve/women leagues are REAL football but
+  // outside the daily senior-football slate — thin SportyBet market depth,
+  // volatile senior squads, and no first-team injury/lineup signal. Same
+  // remove-only semantics as the SRL filter above. Token-anchored, so common
+  // "ground"/"ii" substrings never catch a senior fixture.
+  gated = gated.filter((c) => !YOUTH_RESERVE_WOMEN_RE.test(c.job.league));
 
   const droppedBulkOdds = failOpen
     ? 0

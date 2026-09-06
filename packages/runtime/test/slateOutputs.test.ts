@@ -11,6 +11,7 @@ import type {
   V3OutputRow,
 } from "@oracle/engine";
 import { describe, expect, it } from "vitest";
+import { tmpdir } from "node:os";
 import {
   buildManifestMarketCoverage,
   buildMarketsV3SlateOutputs,
@@ -55,6 +56,35 @@ function job(
     ...rest,
   } as unknown as FixtureJobSuccess;
 }
+
+// ── [2026-09-05 Phase 7] banned/events gate (filesystem-free) ─────────────────
+import { loadBannedEvents } from "../src/oracleBetMarketSlate.js";
+import * as slateMod from "../src/oracleBetMarketSlate.js";
+
+describe("banned/events gate (Phase 7)", () => {
+  it("loadBannedEvents fails open (empty set) when no artifact exists", () => {
+    const prevCwd = process.cwd();
+    try {
+      process.chdir(tmpdir()); // real but empty dir — no banned artifact
+      const res = loadBannedEvents("2099-01-01");
+      expect(res.read).toBe(false);
+      expect(res.set.size).toBe(0);
+    } finally {
+      process.chdir(prevCwd);
+    }
+  });
+
+  it("exposes a cached per-day isBannedEventId that stays false on absence", () => {
+    const prevCwd = process.cwd();
+    try {
+      process.chdir(tmpdir());
+      // unique date so the per-day cache can't have been populated elsewhere
+      expect(slateMod.isBannedEventId("sr:match:none-20990102")).toBe(false);
+    } finally {
+      process.chdir(prevCwd);
+    }
+  });
+});
 
 describe("buildMarketsV3SlateOutputs", () => {
   it("assembles pool/outputA/B/C/D from a handful of FixtureJobSuccess-shaped jobs, dropping fixtures with no v3Best", () => {

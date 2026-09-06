@@ -243,6 +243,23 @@ export {
   isHighVarianceLeague,
   RIVALRY_PAIRS,
 } from "./marketsV3/ownerOverrides.js";
+// [2026-09-05 Phase 9 — Independent-Pass v2 protocol gates]
+export {
+  EDGE_WEIGHTS,
+  ENV_BAND,
+  FAILURE_TAGS,
+  H2H_LADDER,
+  SHIP_FLOOR,
+  VL,
+  type FailureTag,
+} from "./marketsV3/protocolConstants.js";
+export {
+  evaluateProtocolGates,
+  protocolEdgeWeightSum,
+  type H2HRung,
+  type ProtocolEvaluation,
+  type ProtocolGateVerdict,
+} from "./marketsV3/protocolGates.js";
 
 // ── Oracle Bet Market & Deterministic Engine (merged 2026-08-21) ────────────
 // The single holistic deterministic bet-market engine: absorbs analyze_bets.py
@@ -357,6 +374,7 @@ export {
   RELATIVE_CAP_RATIO_X,
   rankMarket,
   runOracleBetMarketEngine,
+  selectLumpedSlate,
   sideOfMarket,
   SHIN_Z_MAX,
   STREAK_MIN,
@@ -424,6 +442,12 @@ export {
   goalsSlateSanityChecks,
   slateSanityChecks,
 } from "./marketsV3/sanity.js";
+export {
+  ENGINE_STATS_CONSUMPTION,
+  SPORTYBET_STATS_UNIVERSE,
+  manifestCoversUniverse,
+  type StatsConsumption,
+} from "./marketsV3/statsConsumption.js";
 export type { SkewShrinkCandidate, SkewShrinkResult } from "./marketsV3/skewShrink.js";
 export {
   formatSkewShrinkShadow,

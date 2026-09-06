@@ -137,6 +137,41 @@ export function settlePick(
   }
 }
 
+// ── [2026-09-05 Phase 4] methodTag + O1-O5 override taxonomy ─────────────────
+// Mirrors the calibration Breakdown grouping: family → method tag; the
+// O1-O5 override strings are read from the AnalysisRecord when present.
+function methodTagOf(family: string | undefined): string {
+  switch (family) {
+    case "goals_ou":
+    case "team_total":
+    case "btts":
+    case "half":
+      return "goals-family";
+    case "double_chance":
+    case "dnb":
+    case "asian_handicap":
+      return "insurance";
+    case "match_result":
+      return "result";
+    default:
+      return "other";
+  }
+}
+
+/** [2026-09-05 Phase 9 - SS12.4] The resolve-failure tag (S1-S11, engine's
+ * FAILURE_TAGS taxonomy) stamped by the resolve path when the pick could not
+ * be resolved for an observable reason. Read off the AnalysisRecord (same
+ * opt-in pattern as overridesOf) - the ledger records it verbatim, never
+ * invents one. Undefined when the pick resolved normally. */
+function failureTagOf(rec: AnalysisRecord): string | undefined {
+  const t = (rec as unknown as { failureTag?: string }).failureTag;
+  return typeof t === "string" && /^S([1-9]|1[01])$/.test(t) ? t : undefined;
+}
+function overridesOf(rec: AnalysisRecord): string[] | undefined {
+  const o = (rec as unknown as { overrides?: string[] }).overrides;
+  return Array.isArray(o) && o.length > 0 ? [...new Set(o)].sort() : undefined;
+}
+
 /** Build a resolved BetRecord from an analysis record + its resolution, or null
  *  when the pick's family can't be settled. `id = analysisId` makes re-resolving
  *  the same fixture idempotent (upsert, never duplicate). */
@@ -166,6 +201,9 @@ function toBetRecord(rec: AnalysisRecord, res: ResolutionRecord): BetRecord | nu
     },
     marketType: pick.cat,
     family: pick.family,
+    methodTag: methodTagOf(pick.family),
+    ...(overridesOf(rec) ? { overrides: overridesOf(rec) } : {}),
+    ...(failureTagOf(rec) ? { failureTag: failureTagOf(rec) } : {}),
     resolvedAt: res.resolvedAt,
     loggedAt: rec.analysedAt,
     // [Wave 2, WS2-A] segmentKey + epoch for calculate()'s per-segment

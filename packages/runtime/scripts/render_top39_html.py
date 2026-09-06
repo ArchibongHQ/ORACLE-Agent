@@ -20,6 +20,114 @@ from datetime import datetime, timezone
 
 def esc(v):
     return html.escape(str(v) if v is not None else '')
+def esc(v):
+    return html.escape(str(v) if v is not None else '')
+
+
+# ── [2026-09-05 Phase 6 — news cleanup] one headline per row ────────────────────
+# The RSS-style lake writers (tools/enrich_news.py) join MULTIPLE headlines into
+# one summary with " | ". The report renders ONE headline per row: split on the
+# join separator, de-duplicate, rank by relevance to the fixture side, show the
+# top 3 and collapse the rest behind a single "+N more" row. Source badges stay.
+NEWS_TOP_N = 3
+
+_NEWS_AVAILABILITY_KEYWORDS = (
+    'injur', 'suspend', 'banned', 'doubt', 'ruled out', 'out for', 'blow',
+    'lineup', 'line-up', 'starting xi', 'recall', 'return', 'fitness',
+    'signing', 'transfer', 'deal', 'squad',
+)
+
+
+def _split_headlines(summary):
+    """Split an enrich_news-style joined summary into individual headlines,
+    preserving first-seen order and dropping exact duplicates (feeds repeat
+    the same story across their own sub-feeds)."""
+    parts = [p.strip() for p in re.split(r'\s*\|\s*', str(summary or '')) if p.strip()]
+    seen = set()
+    out = []
+    for p in parts:
+        k = p.casefold()
+        if k not in seen:
+            seen.add(k)
+            out.append(p)
+    return out
+
+
+def _clip_text(text, limit=220):
+    """Word-boundary truncation — the old [:220] slice chopped words in half.
+    Clips back to the last whole word and appends an ellipsis; short text
+    passes through untouched (no mid-sentence/mid-word cuts without one)."""
+    text = text.strip()
+    if len(text) <= limit:
+        return text
+    cut = text[: limit - 1].rsplit(' ', 1)[0].rstrip(' ,;:-')
+    return f'{cut}…'
+
+
+def _news_relevance(headline, side_team):
+    """Rank a headline by relevance to ONE fixture side: team-name mentions
+    first (full name > every name-token > any token), then availability
+    keywords (injuries/lineups/transfers — the signals gating consumes)."""
+    h = headline.lower()
+    score = 0
+    team_l = (side_team or '').strip().lower()
+    if team_l:
+        if team_l in h:
+            score += 4
+        else:
+            toks = [t for t in re.split(r'[^a-z0-9]+', team_l) if len(t) >= 4]
+            hits = sum(1 for t in toks if t in h)
+            if toks and hits == len(toks):
+                score += 3
+            elif hits:
+                score += 1
+    for kw in _NEWS_AVAILABILITY_KEYWORDS:
+        if kw in h:
+            score += 1
+    return score
+
+
+def render_news_intel_rows(ni, home, away, badges):
+    """[Phase 6] The per-fixture news-intel rows: one headline per row, top-3
+    ranked by side relevance, overflow collapsed behind one '+N more' row.
+    `ni` is the engine's {home: [...], away: [...]} row map; `badges` maps
+    polarity → inline badge (emoji variant for the engine panel, ASCII for the
+    raw-fixture blocks). Entity-decodes ONCE here — esc() below re-escapes for
+    HTML, so a stored "&amp;" displays as "&" and never as "&amp;amp;"."""
+    top_rows = []
+    more_rows = []
+    for side, team in (('home', home), ('away', away)):
+        entries = []
+        for r in (ni.get(side) or []):
+            pol = str(r.get('polarity', '') or '')
+            badge = badges.get(pol, badges.get('', ''))
+            source = str(r.get('source', '') or '')
+            date_s = str(r.get('date', '') or '')[:10]
+            for headline in _split_headlines(html.unescape(str(r.get('summary', '') or ''))):
+                entries.append(
+                    (_news_relevance(headline, team), headline, badge, source, date_s)
+                )
+        # stable relevance sort: high score first, original order on ties
+        order = sorted(range(len(entries)), key=lambda i: -entries[i][0])
+        for pos, i in enumerate(order):
+            _score, headline, badge, source, date_s = entries[i]
+            row = (
+                f'<div class="fr-news-row">{badge} [{esc(side)}] '
+                f'<b>{esc(source)}</b> '
+                f'{esc(date_s)} — {esc(_clip_text(headline))}</div>'
+            )
+            if pos < NEWS_TOP_N:
+                top_rows.append(row)
+            else:
+                more_rows.append(row)
+    more_html = ''
+    if more_rows:
+        more_html = (
+            f'<details class="fr-news-more"><summary>+{len(more_rows)} more headlines</summary>'
+            + ''.join(more_rows)
+            + '</details>'
+        )
+    return ''.join(top_rows) + more_html
 
 def main():
     date = sys.argv[1] if len(sys.argv) > 1 else datetime.now(timezone.utc).strftime('%Y-%m-%d')
@@ -43,6 +151,11 @@ def main():
     verdict_table = data.get('verdictTable') or []
     validation = data.get('validationChecks') or {}
     analysis_version = data.get('analysisVersion', 'deterministic')
+    # [2026-09-03 owner directive] ALL fixtures scraped daily from SportyBet ship
+    # in the report — the raw sidecar events (full odds/stats/xg/availability/weather/referee/
+    # liveInjuries) persisted by the pipeline (top39Pipeline.mjs rawFixtures). Old JSONs
+    # degrade gracefully (no rawFixtures ⇒ fall back to the engine fixtureReports section).
+    raw_fixtures = data.get('rawFixtures') or []
 
     # [2026-08-29 D4 — pickGroup cross-links] Every pick row links to its
     # fixture's analysis block below. Anchors are slugs of the engine's
@@ -55,6 +168,14 @@ def main():
         for fr in (data.get('fixtureReports') or [])
         if fr.get('fixture')
     }
+    # [2026-09-03] Raw-fixture anchors too — pick rows link to EVERY scraped
+    # fixture's dropdown, not just engine-analyzed ones (nothing is dropped from the
+    # delivered artifact anymore).
+    fr_anchor_slugs.update(
+        fx_slug(f"{rf.get('home','')} v {rf.get('away','')}")
+        for rf in raw_fixtures
+        if rf.get('home') or rf.get('away')
+    )
 
     # [BTB §8a/8b] AH quarter-line & Asian-totals settlement descriptions.
     SETTLEMENT = {
@@ -136,6 +257,22 @@ def main():
             chips = ''.join(f'<span class="tp-flag">{esc(f)}</span>' for f in flags[:6])
             if not chips:
                 chips = '<span class="tp-flag muted">no corroborating flags</span>'
+            # [2026-09-05 Phase 1 — owner decision 4] T3 fillers flagged inline;
+            # stake shown with its conviction-tier cap (1.5/0.5/0.25%).
+            filler_note = ''
+            if c.get('fillerTier3'):
+                filler_note = (
+                    '<div class="filler-note">🏷 T3 FILLER — included to reach the '
+                    '50-pick slate; stakes cut</div>'
+                )
+            stake = c.get('stakePct')
+            stake_cap = c.get('stakeCapPct')
+            stake_note = ''
+            if isinstance(stake, (int, float)) and stake > 0:
+                cap_txt = (
+                    f' (cap {stake_cap:g}%)' if isinstance(stake_cap, (int, float)) else ''
+                )
+                stake_note = f'<div class="stake-note">💰 stake {stake:.2f}%{cap_txt}</div>'
             tier_badge = f'<span class="tp-tier">{esc(tier)}</span>' if tier else ''
             dqs_ok = 'ok' if dqs >= 75 else 'warn'
             gate_note = ''
@@ -201,7 +338,7 @@ def main():
       <td class="tp-prob">{model_pct:.1f}% <span class="tp-vs">vs {book_pct:.1f}%</span></td>
       <td class="tp-edge">{c.get('edge', 0)*100:+.1f}pp</td>
       <td class="tp-ev {ev_cls}">{ev_sign}{ev*100:.1f}%</td>
-      <td class="tp-flags">{chips}{gate_note}{occam_note}{settle_note}{chain_note}{da_note}</td>
+      <td class="tp-flags">{chips}{filler_note}{stake_note}{gate_note}{occam_note}{settle_note}{chain_note}{da_note}</td>
       <td class="tp-dqs {dqs_ok}">{dqs}</td>
       {score_cell}
     </tr>""")
@@ -228,6 +365,33 @@ def main():
     # Data comes from the single engine's slate (fixtureReports + gapManifest).
     fixture_reports = data.get('fixtureReports') or []
     gap_manifest = {g.get('key'): g for g in (data.get('gapManifest') or [])}
+
+    # [2026-09-03] Lookup maps to join raw sidecar fixtures → engine fixtureReports/
+    # gapManifest entries. The engine's keys are `eventId ?? home-away` while raw keys are
+    # eventId — fallible, so ALSO match by normalized fixture slug (covers the
+    # eventId-less engine fixtures e.g. "AL Ahly SC (EGY)-Smouha SC"(.
+    fixture_reports_by_key = {fr.get('key'): fr for fr in fixture_reports if fr.get('key')}
+    fixture_reports_by_slug = {
+        fx_slug(fr.get('fixture', '')): fr for fr in fixture_reports if fr.get('fixture')
+    }
+    gap_manifest_by_key = {g.get('key'): g for g in (data.get('gapManifest') or []) if g.get('key')}
+    gap_manifest_by_slug = {
+        fx_slug(g.get('fixture', '')): g for g in (data.get('gapManifest') or []) if g.get('fixture')
+    }
+
+    def fr_for_raw(raw):
+        k = raw.get('key')
+        if k and k in fixture_reports_by_key:
+            return fixture_reports_by_key[k]
+        slug = fx_slug(f"{raw.get('home','')} v {raw.get('away','')}")
+        return fixture_reports_by_slug.get(slug)
+
+    def gaps_for_raw(raw):
+        k = raw.get('key')
+        if k and k in gap_manifest_by_key:
+            return gap_manifest_by_key[k].get('missing') or []
+        slug = fx_slug(f"{raw.get('home','')} v {raw.get('away','')}")
+        return (gap_manifest_by_slug.get(slug) or {}).get('missing') or []
 
     # [2026-08-29 C3 — #40-just-outside reserves] Full-depth visibility: the
     # next ranked candidates that missed the Top-39 cut ship as a labeled
@@ -291,6 +455,20 @@ def main():
             sel_row('BEST GEM', ab.get('bestGem')),
             sel_row('AVOID', ab.get('avoid')),
         ])) or f'<div class="fr-sel muted">{esc(ab.get("verdict", "NO BET"))}</div>'
+        # [2026-09-05 Phase 9 §12.3] Protocol trace line — the gate trail
+        # (env band, H2H rung, VL bans, ship floor) shipped verbatim per fixture.
+        _proto = fr.get('protocol') or {}
+        _trace = _proto.get('traceLine')
+        proto_html = (
+            f'<div class="fr-protocol">{esc(_trace)}</div>' if _trace else ''
+        )
+        # [2026-09-05 Phase 9 - §12.5] suppression ledger in the engine path too
+        _psups = fr.get('suppressions') or []
+        psups_html = (
+            '<div class="fr-gaps fr-suppressions">Suppression ledger: '
+            + ' · '.join(f'<span class="fr-gap">{esc(s)}</span>' for s in _psups)
+            + '</div>'
+        ) if _psups else ''
 
         p1x2 = panel.get('result1x2') or []
         p_btts = panel.get('btts') or []
@@ -320,21 +498,20 @@ def main():
         news = panel.get('newsIntel') or {}
         # [2026-08-29 W1 — ISSUES-4 #2] Render the ACTUAL news-intel rows the
         # engine consumed (source + date + summary), not just counts.
+        # [2026-09-05 Phase 6] one headline per row, top-3 by side relevance,
+        # +N more collapsed; entity-decoded once; no mid-sentence cuts.
         ni = fr.get('newsIntel') or {}
-        news_rows = []
-        for side in ('home', 'away'):
-            for r in (ni.get(side) or []):
-                pol = str(r.get('polarity', '') or '')
-                pol_badge = {'positive': '🟢', 'negative': '🔴'}.get(pol, '⚪')
-                news_rows.append(
-                    f'<div class="fr-news-row">{pol_badge} [{esc(side)}] '
-                    f'<b>{esc(str(r.get("source", "")))}</b> '
-                    f'{esc(str(r.get("date", ""))[:10])} — {esc(str(r.get("summary", ""))[:220])}</div>'
-                )
+        _fx_parts = (fr.get('fixture', '') or '').split(' v ', 1)
+        _fx_home = _fx_parts[0] if _fx_parts else ''
+        _fx_away = _fx_parts[1] if len(_fx_parts) > 1 else ''
+        news_rows = render_news_intel_rows(
+            ni, _fx_home, _fx_away,
+            {'positive': '🟢', 'negative': '🔴', '': '⚪'},
+        )
         news_html = (
             f'<div class="fr-news">📰 News intelligence: home ×{news.get("home", 0)}, '
             f'away ×{news.get("away", 0)} — consumed by gating (DQS/tier/GEM/NO-BET)</div>'
-            + ''.join(news_rows)
+            + news_rows
             if news_rows
             else f'<div class="fr-news">📰 News intelligence: none acquired for this fixture (gap-fill covers it)</div>'
         )
@@ -428,21 +605,425 @@ def main():
             f'<details class="fr" id="fxr-{anchor}"><summary>{esc(fr.get("fixture", ""))}'
             f'<span class="fr-tier">T{fr.get("tier", "?")}</span>'
             f'<span class="fr-status">{esc(str(fr.get("status", "")))}</span></summary>'
-            f'{flags_block}{stats_html}{sel_html}{panel_html}{news_html}{cons_html}{mv_html}{h2h_html}{ce_html}{qc_html}'
+            f'{flags_block}{stats_html}{sel_html}{proto_html}{psups_html}{panel_html}{news_html}{cons_html}{mv_html}{h2h_html}{ce_html}{qc_html}'
             f'<div class="fr-gaps">Gap-fill provenance: {gap_chips}</div>'
             f'</details>'
         )
 
+    # ── [2026-09-03 owner directive] FULL scraped per-fixture data ──────────────
+    # Every SportyBet-listed fixture ships in the report, each under its own
+    # <details> dropdown carrying the COMPLETE raw scraped payload (odds, stats,
+    # xG, availability, weather, referee, live injuries, even the full
+    # allMarkets catalogue( plus news intel and gap-fill provenance — nothing that
+    # the daily scrape captured is omitted from the delivered HTML anymore.
+
+    def _fmt(v):
+        return '—' if v is None else esc(v)
+
+    def _row(label, home, away):
+        if home is None and away is None:
+            return ''
+        return f'<div class="fr-rawstats-row"><span>{esc(label)}:</span> {_fmt(home)} / {_fmt(away)}</div>'
+
+    def _lrow(label, value):
+        if value is None:
+            return ''
+        return f'<div class="fr-rawstats-row"><span>{esc(label)}:</span> {_fmt(value)}</div>'
+
+    def render_full_raw_stats(stats):
+        if not stats:
+            return ('<div class="fr-rawstats"><b>📊 Full scraped stats</b>'
+                    '<div class="fr-rawstats-row"><span>Coverage:</span> none captured</div></div>')
+        out = ['<div class="fr-rawstats"><b>📊 Full scraped stats</b>']
+        f = stats.get('form') or {}
+        out.append(_row('Form (last 5)', (f.get('home') or {}).get('last5'), (f.get('away') or {}).get('last5')))
+        out.append(_row('Form streak', (f.get('home') or {}).get('streak'), (f.get('away') or {}).get('streak')))
+        st = stats.get('standings') or {}
+
+        def _std(side):
+            d = st.get(side) or {}
+            if not d:
+                return None
+            return (f'pos {d.get("pos", "?")}, pts {d.get("points", "?")}, '
+                    f'W/D/L {d.get("w", "?")}/{d.get("d", "?")}/{d.get("l", "?")}, '
+                    f'GF/GA {d.get("gf", "?")}/{d.get("ga", "?")} (diff {d.get("diff", "?")})')
+        out.append(_row('Standings', _std('home'), _std('away')))
+        g = stats.get('goals') or {}
+        out.append(_row('Season goals scored/conceded',
+                        f'{_fmt(g.get("homeScored"))}/{_fmt(g.get("homeConceded"))}',
+                        f'{_fmt(g.get("awayScored"))}/{_fmt(g.get("awayConceded"))}'))
+        sc = stats.get('scoringConceding') or {}
+
+        def _sc(side):
+            d = sc.get(side) or {}
+            if not d:
+                return None
+            return (f'{d.get("matches", "?")} matches: scored {_fmt(d.get("scored_avg"))}, '
+                    f'conceded {_fmt(d.get("conceded_avg"))}, BTTS {_fmt(d.get("btts_rate"))}, '
+                    f'failed-to-score {_fmt(d.get("failed_to_score_rate"))}, '
+                    f'1H scoring {_fmt(d.get("scoring_1h_rate"))}, 1H goals {_fmt(d.get("goals_1h_avg"))}, '
+                    f'clean-sheet {_fmt(d.get("clean_sheet_rate"))}')
+        out.append(_row('Scoring/conceding', _sc('home'), _sc('away')))
+        # [2026-09-05 Phase 3] Sample-size honesty: rate rows backed by fewer
+        # than 3 matches (or an unknown sample) carry an INSUFFICIENT marker —
+        # the report never presents a 1-match rate as corroboration.
+        insuf = []
+        sc_n = [ (sc.get('home') or {}).get('matches'), (sc.get('away') or {}).get('matches') ]
+        st_n = [ (stats.get('standings') or {}).get('home', {}).get('played'),
+                 (stats.get('standings') or {}).get('away', {}).get('played') ]
+        samples = [n for n in (sc_n + st_n) if isinstance(n, (int, float))]
+        if not samples or min(samples) < 3:
+            insuf.append('INSUFFICIENT (n<3)')
+        rm = stats.get('recentMatchDetails') or {}
+        rm_n = [len(rm.get('home') or []), len(rm.get('away') or [])]
+        if min(rm_n) < 3:
+            insuf.append('recent-form INSUFFICIENT (n<3)')
+        if insuf:
+            out.append('<div class="fr-insufficient">⚠ ' + ' · '.join(insuf) + '</div>')
+        ou = stats.get('overunder') or {}
+
+        def _ou(side):
+            d = ou.get(side) or {}
+            if not d:
+                return None
+            return ('O1.5 ' + _fmt(d.get('over15_pct')) + ' · O2.5 ' + _fmt(d.get('over25_pct')) +
+                    ' · O3.5 ' + _fmt(d.get('over35_pct')) + ' · HT O0.5 ' + _fmt(d.get('ht_over05_pct')) +
+                    ' · HT O1.5 ' + _fmt(d.get('ht_over15_pct')))
+        out.append(_row('O/U hit-rate', _ou('home'), _ou('away')))
+        xg = stats.get('xg') or {}
+
+        def _xg(side):
+            d = xg.get(side) or {}
+            if not d:
+                return None
+            tag = f' ({d.get("src")})' if d.get('src') else ''
+            v = f'xGF {_fmt(d.get("xgf"))}, xGA {_fmt(d.get("xga"))}{tag}'
+            if d.get('venueN'):
+                v += f' · venue xGF {_fmt(d.get("venueXgf"))}, xGA {_fmt(d.get("venueXga"))} (n{d.get("venueN")})'
+            if d.get('npxgf') is not None:
+                v += f' · npxGF {_fmt(d.get("npxgf"))}'
+            if d.get('xagf') is not None:
+                v += f' · xagF {_fmt(d.get("xagf"))}'
+            return v
+        out.append(_row('xG', _xg('home'), _xg('away')))
+
+        h2h = stats.get('h2h') or {}
+        h2h_txt = None
+        if h2h.get('total'):
+            h2h_txt = f'last {h2h.get("total")} — home wins {h2h.get("home_wins", 0)} / away wins {h2h.get("away_wins", 0)} / draws {h2h.get("draws", 0)}'
+            if h2h.get('recent'):
+                h2h_txt += ' · recent: ' + ', '.join(str(r) for r in h2h.get('recent'))
+        out.append(_lrow('H2H', h2h_txt))
+        cong = stats.get('congestion') or {}
+        out.append(_row('Rest days', (cong.get('home') or {}).get('rest_days'), (cong.get('away') or {}).get('rest_days')))
+        out.append(_row('Next match in (days)', (cong.get('home') or {}).get('next_days'), (cong.get('away') or {}).get('next_days')))
+        rc = stats.get('recentCorners') or {}
+        if rc:
+            out.append(_lrow('Recent corners', ', '.join(str(x) for x in rc) if isinstance(rc, list) else str(rc)))
+        rg = stats.get('recentGoals') or {}
+        if rg:
+            out.append(_lrow('Recent goals', ', '.join(str(x) for x in rg) if isinstance(rg, list) else str(rg)))
+        disc = stats.get('disciplinary') or {}
+
+        def _disc(side):
+            d = disc.get(side) or {}
+            if not d:
+                return None
+            return f'Y {_fmt(d.get("yellow_avg"))}, R {_fmt(d.get("red_avg"))}, total {_fmt(d.get("total_avg"))}'
+        out.append(_row('Disciplinary', _disc('home'), _disc('away')))
+        sq = stats.get('squadAverages') or {}
+
+        def _sq(side):
+            d = sq.get(side) or {}
+            if not d:
+                return None
+            return f'age {_fmt(d.get("avg_age"))}, height {_fmt(d.get("avg_height_cm"))}cm, weight {_fmt(d.get("avg_weight_kg"))}kg'
+        out.append(_row('Squad averages', _sq('home'), _sq('away')))
+        ph = stats.get('positionHistory') or {}
+        if ph:
+            out.append(_lrow('Position history', ', '.join(str(x) for x in ph) if isinstance(ph, list) else str(ph)))
+        tg = stats.get('topGoals') or {}
+        if tg:
+            out.append(_lrow('Top goals', ', '.join(str(x) for x in tg) if isinstance(tg, list) else str(tg)))
+        pv = stats.get('possessionValue') or {}
+        if pv:
+            out.append(_lrow('Possession value', ', '.join(str(x) for x in pv) if isinstance(pv, list) else str(pv)))
+        ven = stats.get('venue') or {}
+        if ven and (ven.get('name') or ven.get('city') or ven.get('country') or ven.get('capacity') is not None):
+            vparts = [str(x) for x in [ven.get('name'), ven.get('city'), ven.get('country')] if x is not None and str(x) != '']
+            if isinstance(ven.get('capacity'), (int, float)):
+                vparts.append(f'cap. {ven.get("capacity"):,.0f}')
+            out.append(_lrow('Venue', ', '.join(vparts)))
+        av = stats.get('availability') or {}
+
+        def _av(side):
+            d = av.get(side) or {}
+            if not d:
+                return None
+            return f'idx {_fmt(d.get("idx"))}, key-player {_fmt(d.get("keyPlayerPresent"))}'
+        out.append(_row('Squad availability', _av('home'), _av('away')))
+        wx = stats.get('weather') or {}
+        if wx:
+            out.append(_lrow('Weather', str(wx)[:300]))
+        ref = stats.get('referee') or {}
+        if ref:
+            out.append(_lrow('Referee', str(ref)[:200]))
+        li = stats.get('liveInjuries') or {}
+        if li:
+            out.append(_lrow('Live injuries', ', '.join(str(x) for x in li) if isinstance(li, list) else str(li)[:300]))
+        cm = stats.get('commentary') or []
+        if cm:
+            out.append(_lrow('Commentary', ' | '.join(str(c for c in cm[:5]))))
+        out.append(_lrow('Market depth', stats.get('marketDepth')))
+        out.append(_lrow('Venue-split used', stats.get('venueSplitUsed')))
+        return ''.join(out + ['</div>'])
+
+    def _odds_value(v):
+        return '—' if v is None or str(v) == '' else esc(v)
+    def _odds_row(label, v):
+        if v is None or v == {}:
+            return ''
+        return f'<div class="fr-rawstats-row"><span>{esc(label)}:</span> {_odds_value(v)}</div>'
+
+    def render_full_raw_odds(odds):
+        if not odds:
+            return ('<div class="fr-rawodds"><b>Full scraped odds</b>'
+                    '<div class="fr-rawstats-row"><span>Coverage:</span> none captured</div></div>')
+        out = ['<div class="fr-rawodds"><b>Full scraped odds</b>']
+        d = odds.get('1x2') or {}
+        if d:
+            out.append(_odds_row('1X2', f'H {_fmt(d.get("home"))} / D {_fmt(d.get("draw"))} / A {_fmt(d.get("away"))}'))
+        for key, lbl in (('ou15', 'O/U 1.5'), ('ou25', 'O/U 2.5'), ('ou35', 'O/U 3.5')):
+            d = odds.get(key) or {}
+            if d:
+                out.append(_odds_row(lbl, f'O {_fmt(d.get("over"))} / U {_fmt(d.get("under"))}'))
+        for key, lbl in (('tt_home_05', 'Home total O/U 0.5'), ('tt_away_05', 'Away total O/U 0.5')):
+            d = odds.get(key) or {}
+            if d:
+                out.append(_odds_row(lbl, f'O {_fmt(d.get("over"))} / U {_fmt(d.get("under"))}'))
+        d = odds.get('btts') or {}
+        if d:
+            out.append(_odds_row('BTTS', f'Yes {_fmt(d.get("yes"))} / No {_fmt(d.get("no"))}'))
+        d = odds.get('dc') or {}
+        if d:
+            out.append(_odds_row('Double Chance', f'1X {_fmt(d.get("1x"))} / 12 {_fmt(d.get("12"))} / X2 {_fmt(d.get("x2"))}'))
+        d = odds.get('dnb') or {}
+        if d:
+            out.append(_odds_row('DNB', f'H {_fmt(d.get("home"))} / A {_fmt(d.get("away"))}'))
+        d = odds.get('ah') or {}
+        if d:
+            out.append(_odds_row('Asian Handicap', f'{_fmt(d.get("line"))}: H {_fmt(d.get("home"))} / A {_fmt(d.get("away"))}'))
+        half = odds.get('half') or {}
+        if half:
+            weh = half.get('win_either_half') or {}
+            if weh:
+                hh = weh.get('home') or {}
+                aa = weh.get('away') or {}
+                if hh or aa:
+                    out.append(_odds_row('Win either half', f'H yes {_fmt(hh.get("yes"))} / no {_fmt(hh.get("no"))} - A yes {_fmt(aa.get("yes"))} / no {_fmt(aa.get("no"))}'))
+            for hk, lbl in (('ht_ou', '1st-half O/U'), ('h2_ou', '2nd-half O/U')):
+                ho = half.get(hk) or {}
+                if ho:
+                    parts = [f'{ln2}: O {_fmt(v.get("over"))} / U {_fmt(v.get("under"))}' for ln2, v in sorted(ho.items())]
+                    out.append(_odds_row(lbl, ' - '.join(parts)))
+            for hk, lbl in (('ht_team_ou', '1st-half team O/U'), ('h2_team_ou', '2nd-half team O/U')):
+                t = half.get(hk) or {}
+                for side_key in ('home', 'away'):
+                    d2 = t.get(side_key) or {}
+                    if d2:
+                        parts = [f'{ln2}: O {_fmt(v.get("over"))} / U {_fmt(v.get("under"))}' for ln2, v in sorted(d2.items())]
+                        out.append(_odds_row(f'{lbl} ({side_key})', ' - '.join(parts)))
+            bho = half.get('both_halves_ou') or {}
+            if bho:
+                parts = [f'{ln2}: O {_fmt(v.get("over"))} / U {_fmt(v.get("under"))}' for ln2, v in sorted(bho.items())]
+                out.append(_odds_row('Both halves O/U', ' - '.join(parts)))
+        combo = odds.get('combo') or {}
+        if combo:
+            c = combo.get('1x2_btts') or {}
+            if c:
+                out.append(_odds_row('1X2+BTTS', ' - '.join(f'{k} {_fmt(v)}' for k, v in c.items())))
+            c = combo.get('1x2_ou') or {}
+            if c:
+                for ln2, v2 in sorted(c.items()):
+                    out.append(_odds_row(f'1X2+O/U {ln2}', ' - '.join(f'{k} {_fmt(v)}' for k, v in v2.items())))
+            c = combo.get('ou_btts') or {}
+            if c:
+                for ln2, v2 in sorted(c.items()):
+                    out.append(_odds_row(f'O/U+BTTS {ln2}', ' - '.join(f'{k} {_fmt(v)}' for k, v in v2.items())))
+        am = odds.get('allMarkets') or []
+        if am:
+            rows2 = []
+            for m in am:
+                label = esc(m.get('desc') or m.get('name') or m.get('id'))
+                group = f' <span class="fr-meta">[{esc(m.get("group"))}]</span>' if m.get('group') else ''
+                spec = f' <span class="fr-meta">({esc(m.get("specifier"))})</span>' if m.get('specifier') else ''
+                outs = ' | '.join(f'{esc(o.get("desc") or o.get("id"))}: {_fmt(o.get("odds"))}' for o in (m.get('outcomes') or []))
+                rows2.append(f'<div class="fr-market-row">{label}{group}{spec} - {outs}</div>')
+            out.append(f'<details class="fr-raw-details"><summary>Full markets catalogue ({len(am)})</summary>{"".join(rows2)}</details>')
+        return ''.join(out + ['</div>'])
+
+
+    HAND_RENDERED_STATS = {
+        'form', 'standings', 'goals', 'scoringConceding', 'overunder', 'xg',
+        'h2h', 'congestion', 'recentCorners', 'recentGoals', 'disciplinary',
+        'squadAverages', 'positionHistory', 'topGoals', 'possessionValue',
+        'venue', 'availability', 'weather', 'referee', 'liveInjuries',
+        'commentary', 'marketDepth', 'venueSplitUsed', 'statscoverage',
+    }
+
+    def render_raw_extras(stats):
+        """Catch-all: every scraped stats field NOT hand-rolled above still ships
+        (the nothing-omitted guarantee). Future scraper additions render here with
+        zero renderer changes.
+
+        [2026-09-05 Phase 6] Each field renders as its own collapsed <details>
+        carrying the FULL pretty-printed value — the old json.dumps(...)[:600]
+        slice silently dropped data and produced unreadable gibberish rows.
+        (The machine-readable compact dump below always carried everything;
+        the pretty layer now keeps it too.)"""
+        extras = {k: v for k, v in (stats or {}).items() if k not in HAND_RENDERED_STATS and v not in (None, {}, [], '')}
+        if not extras:
+            return ''
+        out = ['<div class="fr-rawstats"><b>Additional scraped fields (catch-all)</b>']
+        for k in sorted(extras):
+            v = extras[k]
+            if isinstance(v, (dict, list)):
+                try:
+                    pretty = json.dumps(v, indent=2, ensure_ascii=False, default=str)
+                except Exception:
+                    pretty = str(v)
+            else:
+                pretty = str(v)
+            out.append(
+                f'<details class="fr-raw-details fr-extra"><summary>{esc(k)}</summary>'
+                f'<pre class="fr-extra-pre">{esc(pretty)}</pre></details>'
+            )
+        out.append('</div>')
+        return ''.join(out)
+
+    def render_raw_json(detail):
+        """The literal nothing-omitted guarantee: the COMPLETE raw scrape payload
+        (odds incl. allMarkets + stats + statscoverage) embedded per fixture.
+
+        [2026-09-05 Phase 0 — size fix] The dump is now COMPACT JSON
+        (separators=(",",":")) inside a <script type="application/json"> block
+        instead of an HTML-escaped indented <pre>: html.escape inflated quotes
+        5× and indent=1 added ~30% — together they tripled the artifact
+        (54.7MB > the 50MB Telegram cap on full-slate days). Each LESS-THAN
+        + SOLIDUS sequence is escaped (a legal JSON escape) and immune to
+        script/details breakout. FULL data is retained -- nothing is
+        omitted; the payload is machine-readable in the delivered artifact.
+        """
+        if not detail:
+            return ''
+        try:
+            dump = json.dumps(detail, ensure_ascii=False, separators=(',', ':'), default=str)
+        except Exception:
+            dump = str(detail)
+        # Sanitise for <script> embedding: "<\/" is valid JSON and cannot close
+        # the script element. (Also covers the literal "</script" case.)
+        dump = dump.replace('</', '<\\/')
+        return (
+            '<details class="fr-raw-details"><summary>Raw scrape JSON (full payload, nothing omitted)</summary>'
+            f'<script type="application/json" class="fr-rawjson-compact">{dump}</script>'
+            '</details>'
+        )
+
+
+    def render_raw_fixture_block(raw):
+        fr = fr_for_raw(raw)
+        gaps = gaps_for_raw(raw)
+        detail = raw.get('detail') or {}
+        stats = detail.get('stats') or {}
+        odds = detail.get('odds') or {}
+        statscov = detail.get('statscoverage') or {}
+        home = raw.get('home', '')
+        away = raw.get('away', '')
+        anchor = fx_slug(f'{home} v {away}')
+        bits = []
+        if raw.get('league'):
+            bits.append(f'<span class="fr-tier">{esc(raw.get("league"))}</span>')
+        koff = str(raw.get('kickoff_utc') or '')
+        if koff:
+            bits.append(f'<span class="fr-meta">{esc(koff.replace("T", " ")[:16])}</span>')
+        if raw.get('marketCount') is not None:
+            bits.append(f'<span class="fr-meta">{int(raw.get("marketCount")):,} markets</span>')
+        if fr:
+            bits.append(f'<span class="fr-status">{esc(str(fr.get("status")))}</span>')
+        summary = f'<summary>{esc(home)} v {esc(away)}{"".join(bits)}</summary>'
+        rawstats_html = render_full_raw_stats(stats)
+        rawodds_html = render_full_raw_odds(odds)
+        extras_html = render_raw_extras(stats)
+        rawjson_html = render_raw_json(detail)
+        scov_html = ''
+        if statscov:
+            true_flags = [k for k, v in statscov.items() if v]
+            scov_chips = ''.join(
+                '<span class="fr-gap">' + esc(f) + '</span>' for f in true_flags
+            )
+            scov_html = (
+                f'<details class="fr-raw-details"><summary>Stats coverage ({len(true_flags)} flags)</summary>'
+                + '<div class="fr-rawstats-row wrap">' + scov_chips + '</div></details>'
+            )
+        ni = (fr or {}).get('newsIntel') or {}
+        n_home = len((ni.get('home') or []))
+        n_away = len((ni.get('away') or []))
+        # [2026-09-05 Phase 6] shared one-headline-per-row renderer (ASCII badges)
+        news_rows = render_news_intel_rows(
+            ni, home, away, {'positive': '+', 'negative': '-', '': ''},
+        )
+        news_html = (
+            f'<div class="fr-news">News intelligence: home x{n_home}, away x{n_away} - consumed by gating (DQS/tier/GEM/NO-BET)</div>'
+            + news_rows
+            if news_rows
+            else '<div class="fr-news">News intelligence: none acquired for this fixture (gap-fill covers it)</div>'
+        )
+        gap_chips = ''.join(
+            f'<span class="fr-gap">{esc(GAP_LABELS.get(m, m))}</span>' for m in gaps
+        ) or '<span class="fr-gap ok">complete - no gaps</span>'
+        gaps_html = f'<div class="fr-gaps">Gap-fill provenance: {gap_chips}</div>'
+        # [2026-09-05 Phase 9 - §12.5] Suppression ledger — every protocol
+        # suppression recorded for this fixture (VL family bans / candidate
+        # drops / VL-2 deflation), rendered so the report explains WHY a market
+        # family is absent, alongside the field-level gap chips above.
+        _sups = (fr or {}).get('suppressions') or []
+        sups_html = ''
+        if _sups:
+            sups_html = (
+                '<div class="fr-gaps fr-suppressions">Suppression ledger: '
+                + ' · '.join(f'<span class="fr-gap">{esc(s)}</span>' for s in _sups)
+                + '</div>'
+            )
+        if fr:
+            eng_inner = render_fixture_report(fr)
+            eng_inner = re.sub(r'id="fxr-', 'id="fxr-e-', eng_inner, count=1)
+            eng = f'<div class="fr-engine"><b>Engine analysis</b>{eng_inner}</div>'
+        else:
+            eng = ('<div class="fr-engine muted"><b>Engine analysis</b> '
+                    'No engine analysis - fixture not analyzed (raw scraped data, news intel and gap-fill below(.</div>')
+        return (
+            f'<details class="fr" id="fxr-{anchor}">{summary}'
+            f'{rawstats_html}{extras_html}{scov_html}{rawodds_html}{news_html}{gaps_html}{sups_html}{eng}{rawjson_html}'
+            f'</details>'
+        )
+
     fixtures_section = ''
-    if fixture_reports:
-        frs = [render_fixture_report(fr) for fr in fixture_reports]
+    if raw_fixtures:
+        frs = [render_raw_fixture_block(raw) for raw in raw_fixtures]
         fixtures_section = (
             f'<details class="fr-all"><summary><b>All scraped fixtures ({len(frs)})</b> '
-            f'— expand for per-fixture analysis, news intel &amp; gap-fill provenance</summary>'
+            f'- expand for per-fixture FULL scraped stats + odds, news intel and gap-fill provenance</summary>'
             + ''.join(frs)
             + '</details>'
         )
-
+    elif fixture_reports:
+        frs = [render_fixture_report(fr) for fr in fixture_reports]
+        fixtures_section = (
+            f'<details class="fr-all"><summary><b>All scraped fixtures ({len(frs)})</b> '
+            f'- expand for per-fixture analysis, news intel and gap-fill provenance</summary>'
+            + ''.join(frs)
+            + '</details>'
+        )
 
     n_flags3 = sum(1 for c in top39 if c.get('flagCount', 0) >= 3)
     n_dqs75 = sum(1 for c in top39 if c.get('dqs', 0) >= 75)
@@ -513,6 +1094,82 @@ def main():
   <ul>{census_samples}</ul>
 </div>"""
 
+    # ── [2026-09-05 Phase 3] Data-Consumption Audit ──────────────────────────────
+    # Answers the owner's standing question "which scraped fields does the
+    # engine actually consume?" from the artifact itself. AUDIT_ROWS mirrors
+    # packages/engine/src/marketsV3/statsConsumption.ts's ENGINE_STATS_CONSUMPTION
+    # (parity locked by packages/engine/test/statsConsumption.test.ts + the
+    # renderer audit test below — keep the two in sync).
+    AUDIT_ROWS = [
+        ('goals', 'price', 'ensemble λ (season scored/conceded)'),
+        ('xg', 'price', 'real-xG ensemble λ'),
+        ('overunder', 'price', 'O/U hit-rates → regime + Gate-12 base rates'),
+        ('h2h', 'price', 'H2H meetings → λ corroboration + dominance'),
+        ('recentMatchDetails', 'price', 'last-5 details → recency λ + HT/SH share'),
+        ('recentMatches', 'price', 'engine form of recentMatchDetails'),
+        ('form', 'price', 'last-5 blend + streak gates'),
+        ('standings', 'gate', 'played sample → nHome/nAway damping'),
+        ('corners', 'gate', 'corner means → DQS + corner flags'),
+        ('cards', 'gate', 'card means → archetype + P_adj factor'),
+        ('congestion', 'gate', 'rest days → variance penalty'),
+        ('availability', 'gate', 'key-player proxy gating'),
+        ('scoringConceding', 'report', 'venue splits → pattern path + rawstats'),
+        ('recentCorners', 'report', 'per-side corner averages'),
+        ('recentCornersAgainst', 'report', 'opponent corner concession'),
+        ('recentGoals', 'report', 'recent scored_avg display'),
+        ('disciplinary', 'report', 'consumed via the adapter cards mapping'),
+        ('referee', 'report', 'assignment + empirical cards rate (shadow)'),
+        ('marketDepth', 'report', 'catalogue depth annotation'),
+        ('possessionValue', 'report', 'PV payload → rawstats'),
+        ('squadAverages', 'report', 'age/height → rawstats'),
+        ('venue', 'report', 'stadium/capacity'),
+        ('weather', 'report', 'temp/conditions'),
+        ('liveInjuries', 'report', 'injury rows'),
+        ('commentary', 'report', 'insight strings'),
+        ('positionHistory', 'report', 'past-season position'),
+        ('statscoverage', 'none', 'scraper capability flags'),
+        ('lineup', 'none', 'B-0 — raw render only (P9 B6 will consume)'),
+        ('teamProfiles', 'none', 'B-0 — raw render only'),
+        ('topAssists', 'none', 'B-0 — raw render only (P9 B6 will consume)'),
+        ('topGoals', 'none', 'B-0 — raw render only (P9 B6 will consume)'),
+        ('matchStats', 'none', 'B-0 — raw render only'),
+        ('goalMinutes', 'none', 'SIR-token shell (P8)'),
+        ('injuries', 'none', 'SIR-token shell (P8)'),
+    ]
+    TIER_BADGE = {
+        'price': ('YES — prices markets', 'ok'),
+        'gate': ('YES — gates/vetoes/DQS', 'ok'),
+        'report': ('report only', 'warn'),
+        'none': ('NO — dormant', 'no'),
+    }
+
+    def build_audit_html(raw_fixtures):
+        """Field → consumed Y/N table over the manifest, with an Acquired column
+        computed from what THIS card actually captured."""
+        acquired = set()
+        for rf in raw_fixtures or []:
+            st = ((rf.get('detail') or {}).get('stats')) or {}
+            acquired.update(st.keys())
+        rows = []
+        for key, tier, note in AUDIT_ROWS:
+            yes, cls = TIER_BADGE[tier]
+            acq = '✅' if key in acquired else '—'
+            rows.append(
+                f'<tr><td>{esc(key)}</td><td>{acq}</td>'
+                f'<td class="audit-{cls}">{esc(yes)}</td><td>{esc(note)}</td></tr>'
+            )
+        consumed_n = sum(1 for _, t, _ in AUDIT_ROWS if t in ('price', 'gate'))
+        return (
+            '<div class="summary"><h2>Data-Consumption Audit — scraped field → engine use</h2>'
+            f'<p><b>{consumed_n}/{len(AUDIT_ROWS)}</b> acquired field groups are consumed '
+            'computationally (pricing or gating); the rest render report-only or are honest '
+            'dormant states. Acquired = present in THIS card\'s scrape.</p>'
+            '<table><thead><tr><th>Field</th><th>Acquired</th><th>Engine consumption</th><th>Note</th></tr></thead>'
+            f'<tbody>{"".join(rows)}</tbody></table></div>'
+        )
+
+    audit_html = build_audit_html(raw_fixtures)
+
     html_doc = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -566,6 +1223,12 @@ tbody tr:hover{{background:var(--surface)}}
 .tp-multi{{display:block;font-size:9.5px;color:var(--blue);margin-top:3px;font-weight:700}}
 .tp-flag.muted{{color:var(--dim);font-style:italic}}
 .gate-note{{font-size:10px;color:var(--red);margin-top:3px}}
+.filler-note{{font-size:10px;color:var(--blue);margin-top:3px;font-weight:700}}
+.stake-note{{font-size:10px;color:var(--dim);margin-top:3px;font-family:ui-monospace,Consolas,monospace}}
+.audit-ok{{color:var(--accent);font-weight:700}}
+.audit-warn{{color:var(--amber)}}
+.audit-no{{color:var(--red);font-weight:700}}
+.fr-insufficient{{margin:6px 0;font-size:10.5px;color:var(--amber);font-family:ui-monospace,Consolas,monospace}}
 .occam-note{{font-size:10px;color:var(--amber);margin-top:2px}}
 .settle-note{{font-size:10px;color:var(--blue);margin-top:3px;font-family:ui-monospace,Consolas,monospace}}
 .chain-note{{font-size:10px;color:#16a085;margin-top:3px}}
@@ -603,6 +1266,11 @@ tbody tr:hover{{background:var(--surface)}}
 .fr-ou{{color:var(--dim);font-size:11px;font-family:ui-monospace,Consolas,monospace}}
 .fr-news,.fr-h2h{{font-size:11.5px;color:var(--dim);margin:4px 0}}
 .fr-news-row{{font-size:11px;color:var(--dim);margin:2px 0 2px 10px;line-height:1.35}}
+.fr-protocol{{font-size:10.5px;color:var(--dim);font-family:ui-monospace,Consolas,monospace;margin:3px 0;border-left:2px solid var(--dim);padding-left:6px}}
+.fr-suppressions{{margin:3px 0;font-size:10.5px;border-left:2px solid var(--red,#e05555);padding-left:6px}}
+.fr-news-more{{margin:2px 0 2px 10px;font-size:10.5px}}
+.fr-news-more>summary{{cursor:pointer;color:var(--dim)}}
+.fr-news-more .fr-news-row{{color:var(--dim)}}
 .fr-stats{{font-size:11.5px;margin:6px 0;border-left:3px solid var(--accent,#4a9eff);padding-left:8px}}
 .fr-stats-row{{margin:2px 0}}.fr-stats-row span{{color:var(--dim);display:inline-block;min-width:150px}}
 .fr-cons{{font-size:11.5px;color:#e67e22;margin:4px 0}}
@@ -616,6 +1284,18 @@ tbody tr:hover{{background:var(--surface)}}
 .fr-gaps{{font-size:11.5px;margin-top:5px}}
 .fr-gap{{display:inline-block;background:rgba(231,76,60,.15);color:#e74c3c;border-radius:4px;padding:1px 6px;margin:0 4px 2px 0;font-size:11px}}
 .fr-gap.ok{{background:rgba(46,204,113,.15);color:#27ae60}}
+.fr-meta{{color:var(--dim);font-size:10.5px;margin-left:8px;font-family:ui-monospace,Consolas,monospace}}
+.fr-rawstats,.fr-rawodds{{font-size:11.5px;margin:6px 0;border-left:3px solid var(--amber);padding-left:8px}}
+.fr-rawstats-row{{margin:2px 0;line-height:1.4}}
+.fr-rawstats-row span{{color:var(--dim);display:inline-block;min-width:170px}}
+.fr-raw-details{{margin:6px 0;font-size:10.5px}}
+.fr-raw-details>summary{{cursor:pointer;color:var(--amber)}}
+.fr-extra>summary{{color:var(--dim)}}
+.fr-extra-pre{{white-space:pre-wrap;word-break:break-word;font-size:10px;line-height:1.4;margin:4px 0;max-height:280px;overflow-y:auto}}
+.fr-market-row{{padding:2px 0 2px 14px;border-bottom:1px solid var(--border);line-height:1.35}}
+.fr-rawjson pre{{white-space:pre-wrap;word-break:break-word;background:var(--surface2);padding:6px;border-radius:4px;margin:4px 0;font-size:10px;max-height:500px;overflow:auto}}
+.fr-engine{{margin:8px 0 0;border-left:3px solid var(--blue);padding-left:8px}}
+.fr-engine.muted{{border-left-color:var(--border);color:var(--dim);font-size:11px}}
 </style></head><body><div class="wrap">
 <h1>ORACLE — Top 39 Value Picks</h1>
 <p class="sub">{date} · generated {now} · consensus ranking: flagCount + (DQS/100×3) + min(1, EV×3) · analysis v{esc(analysis_version)}</p>
@@ -645,6 +1325,8 @@ tbody tr:hover{{background:var(--surface)}}
 </div>
 
 {verdict_table_html}
+
+{audit_html}
 
 <div class="caveat">
   ⚠️ <b>Caveat:</b> this is a data-driven screening tool, not a guarantee. Odds move in real time — verify current prices on SportyBet before acting. Weather and xG coverage for lower-tier slates is often 0/39; the analysis relies on the sidecar's rich form / scoring-conceding / over-under / H2H / congestion stats, plus the 07:00 stats gap-fill (Deepseek/Cline chain) where available. Near-fair Tier E rows carry no independent edge and are listed for completeness, not as value.
@@ -686,8 +1368,19 @@ tbody tr:hover{{background:var(--surface)}}
             'verdictTablePresent': bool(verdict_table) or len(top39) == 0,
             'validationChecksAllTrue': all(v is True for v in validation.values()) if validation else False,
             'fixtureReportsRendered': (len(fixture_reports) == 0) or ('All scraped fixtures' in html_doc),
+            'rawFixturesFullDataRendered': (len(raw_fixtures) == 0) or ('fr-rawstats' in html_doc and html_doc.count('class="fr"') >= len(raw_fixtures)),
+            'rawJsonDumpRendered': (len(raw_fixtures) == 0) or (html_doc.count('Raw scrape JSON') >= len(raw_fixtures)),
+            # [2026-09-05 Phase 0] every raw dump is a compact <script
+            # type="application/json"> block (no indented <pre> inflation).
+            'rawDumpCompact': (len(raw_fixtures) == 0) or (
+                html_doc.count('type="application/json"') >= len(raw_fixtures)
+                and '<div class="fr-rawjson"><pre>' not in html_doc
+            ),
+            # [2026-09-05 Phase 0] the artifact itself must fit Telegram's 50MB
+            # document cap (the sender additionally gzip-falls back >40MB).
+            'htmlBytesUnder50Mb': len(html_doc.encode('utf-8')) < 50 * 1024 * 1024,
             'gapManifestPresent': 'gapManifest' in data,
-            'withinTelegramBudget': len(html_doc.encode('utf-8')) < 59_000_000,
+            'withinTelegramBudget': len(html_doc.encode('utf-8')) < 50 * 1024 * 1024,
         },
     }
     qc['qcPass'] = all(qc['assertions'].values())

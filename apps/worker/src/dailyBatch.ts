@@ -236,10 +236,10 @@ export async function runDailyBatch(
 
   // Priority-ordered chunk loop: jobs are already sorted by selectFixtures (tier 0
   // priority leagues first, then tier 1, then by data-completeness + score within tier).
-  // Analyze in chunks of ANALYSIS_CHUNK_SIZE; stop as soon as 39 actionable picks
+  // Analyze in chunks of ANALYSIS_CHUNK_SIZE; stop as soon as 50 actionable picks
   // accumulate — avoids wasting Claude calls on low-priority fixtures when top leagues
-  // already deliver enough edges. Safety net (the 39-curation block below) trims any
-  // overshoot when a single chunk yields more than 39 actionable.
+  // already deliver enough edges. Safety net (the 50-curation block below) trims any
+  // overshoot when a single chunk yields more than 50 actionable.
   const batchChunks: BatchResult[] = [];
   const allRecords: unknown[] = [];
   let finalReportPath: string | undefined;
@@ -288,10 +288,10 @@ export async function runDailyBatch(
         `${chunkBatch.actionableCount} actionable this chunk, ${cumulativeActionable} total\n`
     );
 
-    if (cumulativeActionable >= 39) {
+    if (cumulativeActionable >= 50) {
       const done = batchChunks.reduce((s, c) => s + c.completedCount, 0);
       process.stdout.write(
-        `[batch] 39 actionable reached after ${done}/${gatedJobs.length} fixtures — stopping early\n`
+        `[batch] 50 actionable reached after ${done}/${gatedJobs.length} fixtures — stopping early\n`
       );
       break;
     }
@@ -356,12 +356,12 @@ export async function runDailyBatch(
     // [Phase 2, two-tier slate] Single selection path: delivered slate = the
     // cross-fixture pattern-aware pool, default "on". config.unifiedSlate
     // defaults "on" at the env.ts layer — "legacy" is the byte-identical
-    // escape hatch (curateActionableByV3Outputs' dead >39 branch below,
+    // escape hatch (curateActionableByV3Outputs' dead >50 branch below,
     // unchanged) that restores summarizeBatch's per-fixture-decision output.
     if (config.unifiedSlate !== "legacy") {
       const resolveEventId = (home: string, away: string) =>
         sportyIndex ? findSidecarDetail(sportyIndex.detailByKey, home, away)?.eventId : undefined;
-      const { tier1, tier2 } = buildTwoTierSlate(successJobs, { target: 39 });
+      const { tier1, tier2 } = buildTwoTierSlate(successJobs, { target: 50 });
       // Sidecar-unmapped fixtures (v3 didn't run, or nothing on either tier
       // for this fixture) fall back to their legacy per-fixture pick,
       // watchlist-only — design decision 1 (single-engine purity: an
@@ -387,8 +387,8 @@ export async function runDailyBatch(
         `[slate] tier1:${tier1.length} tier2:${tier2.length} delivered:${summary.actionable.length + summary.watchlist.length}\n`
       );
       deliveredSlateCounts = { tier1: tier1.length, tier2: tier2.length };
-    } else if (summary.actionable.length > 39) {
-      summary.actionable = curateActionableByV3Outputs(summary.actionable, v3Outputs.outputA, 39);
+    } else if (summary.actionable.length > 50) {
+      summary.actionable = curateActionableByV3Outputs(summary.actionable, v3Outputs.outputA, 50);
       summary.actionableCount = summary.actionable.length;
     }
     // BatchSummary (packages/notify) has no dedicated mini-ACCA field — reusing
@@ -410,13 +410,13 @@ export async function runDailyBatch(
         summary.marketCoverageNote = note;
       }
     }
-  } else if (summary.actionable.length > 39) {
+  } else if (summary.actionable.length > 50) {
     // Legacy trim — BYTE-IDENTICAL to pre-PR-5b. Only path when v3 outputs
     // are off or v3 isn't live ("on") — this is the regression pin.
     const tierOf = (league: string) => (ORACLE_PRIORITY_LEAGUES.has(league) ? 0 : 1);
     summary.actionable = [...summary.actionable]
       .sort((a, b) => tierOf(a.league) - tierOf(b.league) || b.confidence - a.confidence)
-      .slice(0, 39);
+      .slice(0, 50);
     summary.actionableCount = summary.actionable.length;
   }
 
@@ -426,10 +426,26 @@ export async function runDailyBatch(
   // mode summary.actionable is exactly Tier①, so this line already satisfies
   // the plan's "booking books Tier① only" requirement structurally, not via
   // an extra filter. Do not change this call to pass watchlist rows.
-  if (env.ENABLE_SPORTYBET_BOOKING === "true" && summary.actionable.length > 0) {
+  //
+  // [2026-09-05 Phase 5 — owner decision 1] Booking is DEFAULT-ON: auto-fired
+  // when the report lands (no approval step), stake-free share-code only.
+  // The kill-switch env remains: ENABLE_SPORTYBET_BOOKING=false disables.
+  // The result is persisted to .tmp/booking_{date}.json so the Telegram
+  // document caption (send_top39_telegram.mjs) carries the code + loadUrl in
+  // the SAME message as the HTML.
+  if (env.ENABLE_SPORTYBET_BOOKING !== "false" && summary.actionable.length > 0) {
     try {
       const { bookAccumulator } = await import("@oracle/booking");
-      const booking = await bookAccumulator(summary.actionable);
+      // [2026-09-05 Phase 7] banned/events gate: never attempt to book a leg
+      // whose eventId is on SportyBet's banned list — the coupon request would
+      // fail anyway, and the pick must never ship as a bindable selection.
+      const { isBannedEventId } = await import("@oracle/runtime");
+      const preGate = summary.actionable.filter((p) => !(p.eventId && isBannedEventId(p.eventId)));
+      const bannedSkipped = summary.actionable.length - preGate.length;
+      const booking = await bookAccumulator(preGate);
+      if (bannedSkipped > 0) {
+        process.stdout.write(`[booking] skipped ${bannedSkipped} banned/events leg(s)\n`);
+      }
       if (booking.code) {
         summary.bookingCode = booking.code;
         summary.bookingLoadUrl = booking.loadUrl ?? undefined;
@@ -442,6 +458,32 @@ export async function runDailyBatch(
           );
       } else {
         summary.bookingError = booking.error ?? "no code returned";
+      }
+      // Persist for the Telegram caption (same-message contract, decision 1).
+      try {
+        const { writeFileSync, mkdirSync } = await import("node:fs");
+        const { join } = await import("node:path");
+        const dir = join(ROOT, ".tmp");
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(
+          join(dir, `booking_${new Date().toISOString().slice(0, 10)}.json`),
+          JSON.stringify(
+            {
+              date: new Date().toISOString().slice(0, 10),
+              code: booking.code,
+              loadUrl: booking.loadUrl,
+              totalOdds: booking.totalOdds,
+              bookedLegs: booking.bookedLegs.length,
+              unmatched: booking.unmatched.length,
+              error: booking.code ? undefined : (booking.error ?? "no code returned"),
+              bookedAt: booking.bookedAt,
+            },
+            null,
+            2
+          )
+        );
+      } catch {
+        /* non-fatal — caption falls back to "Booking: pending" */
       }
     } catch (err) {
       summary.bookingError = err instanceof Error ? err.message : String(err);

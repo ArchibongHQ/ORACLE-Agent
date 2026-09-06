@@ -1,0 +1,175 @@
+/** [2026-09-05 Phase 1 — 50-pick unification regression tests]
+ *  Locks the owner-decision invariants so they cannot silently regress:
+ *    1. Lumped rows: a fixture's qualifying markets ship ADJACENT (one visual
+ *       row) and never exceed TWO markets per fixture (§9 matrix).
+ *    2. Zero opposing pairs inside one fixture (complement + side guards).
+ *    3. Exactly min(outputSize, viable) DISTINCT fixtures — 50 via the pipeline.
+ *    4. Tier-3 fillers flagged inline (fillerTier3) + stake caps
+ *       (A/B ≤1.5 · C ≤0.5 · D/E ≤0.25) with stakePct clamped.
+ *    5. Rank order: post-gate consensus → green-flag count → |edge| → tier.
+ *  Exercises the exported pure `selectLumpedSlate` with synthetic candidates —
+ *  the same function the engine's runOracleBetMarketEngine delegates to.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  runOracleBetMarketEngine,
+  selectLumpedSlate,
+  type MarketType,
+  type OracleBetCandidate,
+} from "../src/index.js";
+
+const fxKey = (c: { home: string; away: string }): string =>
+  `${c.home.toLowerCase()}|${c.away.toLowerCase()}`;
+
+let seq = 0;
+function mk(overrides: Partial<OracleBetCandidate> = {}): OracleBetCandidate {
+  seq += 1;
+  const i = seq;
+  return {
+    home: `Home ${i}`,
+    away: `Away ${i}`,
+    league: "Premier League", // league tier 1 — NOT a filler by league
+    kickoffUtc: "2026-09-05T20:00:00Z",
+    market: "Over 2.5 Goals",
+    marketType: "over25" as MarketType,
+    bookOdds: 1.9,
+    modelProb: 0.6,
+    bookProb: 0.52,
+    fairOdds: 1.92,
+    ev: 0.08,
+    edge: 0.08,
+    flagCount: 3,
+    flags: ["x"],
+    gateReasons: [],
+    gatePass: true,
+    dqs: 80,
+    consensus: 5,
+    overallScore: 70,
+    classification: "Recommended",
+    tier: "B",
+    occamPenalty: 0,
+    regime: "balanced",
+    rationale: "synthetic",
+    source: "holistic",
+    gem: false,
+    ...overrides,
+  } as OracleBetCandidate;
+}
+
+describe("[Phase 1] selectLumpedSlate — lumped-row invariants", () => {
+  it("caps a fixture at TWO selected markets and ships them ADJACENT", () => {
+    const deduped = [
+      mk({ home: "F1", away: "F2", marketType: "over25", consensus: 9 }),
+      mk({ home: "F3", away: "F4", marketType: "over15", consensus: 8 }),
+      mk({ home: "F1", away: "F2", marketType: "btts_yes", consensus: 8.5 }),
+      mk({ home: "F1", away: "F2", marketType: "over35", consensus: 8 }), // 3rd market of F1|F2
+      mk({ home: "F5", away: "F6", marketType: "dc_1x", consensus: 7 }),
+    ];
+    const { selected, selectedFixtures } = selectLumpedSlate(deduped, 50);
+    const perFixture = new Map<string, number>();
+    const runs: string[] = [];
+    let lastKey = "";
+    for (const c of selected) {
+      const k = fxKey(c);
+      perFixture.set(k, (perFixture.get(k) ?? 0) + 1);
+      if (k !== lastKey) runs.push(k);
+      lastKey = k;
+    }
+    expect(selected.length).toBe(4); // F1×2 + F3 + F5 (F1's 3rd market dropped)
+    for (const [, n] of perFixture) expect(n).toBeLessThanOrEqual(2);
+    // adjacency: each fixture's rows are consecutive — distinct keys appear once
+    expect(new Set(runs).size).toBe(runs.length);
+    expect(selectedFixtures.size).toBe(3);
+  });
+
+  it("never carries both legs of a complement pair or opposite sides", () => {
+    const deduped = [
+      mk({ home: "C1", away: "C2", marketType: "over25", consensus: 9 }),
+      mk({ home: "C1", away: "C2", marketType: "under25", consensus: 8 }), // complement
+      mk({ home: "C3", away: "C4", marketType: "ah_home_minus05", consensus: 9 }),
+      mk({ home: "C3", away: "C4", marketType: "ah_away_plus05", consensus: 8 }), // mirror
+      mk({ home: "C5", away: "C6", marketType: "btts_yes", consensus: 9 }),
+      mk({ home: "C5", away: "C6", marketType: "btts_no", consensus: 8 }), // GG/NG
+    ];
+    const { selected } = selectLumpedSlate(deduped, 50);
+    const perFixture = new Map<string, Set<string>>();
+    for (const c of selected) {
+      const k = fxKey(c);
+      const set = perFixture.get(k) ?? new Set<string>();
+      set.add(String(c.marketType));
+      perFixture.set(k, set);
+    }
+    for (const [, types] of perFixture) {
+      expect(types.has("over25") && types.has("under25")).toBe(false);
+      expect(types.has("ah_home_minus05") && types.has("ah_away_plus05")).toBe(false);
+      expect(types.has("btts_yes") && types.has("btts_no")).toBe(false);
+    }
+  });
+
+  it("delivers exactly outputSize DISTINCT fixtures when the pool allows", () => {
+    const deduped: OracleBetCandidate[] = [];
+    for (let i = 0; i < 60; i++) {
+      deduped.push(
+        mk({
+          home: `Club ${i}`,
+          away: `Rival ${i}`,
+          marketType: i % 2 === 0 ? "over25" : "dc_1x",
+        })
+      );
+    }
+    const { selected, selectedFixtures } = selectLumpedSlate(deduped, 50);
+    const distinct = new Set(selected.map(fxKey));
+    expect(selectedFixtures.size).toBe(50);
+    expect(distinct.size).toBe(50);
+    expect(selected.length).toBe(50);
+  });
+
+  it("flags Tier-3 fillers and clamps stakes to the conviction-tier caps", () => {
+    const deduped = [
+      // top-league tier-A pick: cap 1.5, NOT a filler
+      mk({ home: "T1", away: "T2", tier: "A", stakePct: 2.0 }),
+      // tier-C pick: cap 0.5
+      mk({ home: "T3", away: "T4", tier: "C", stakePct: 0.9 }),
+      // tier-3-league tier-B pick: filler by league, cap still 1.5
+      mk({ home: "T5", away: "T6", tier: "B", league: "Scottish Premiership", stakePct: 1.2 }),
+      // tier-E pick: filler + cap 0.25
+      mk({ home: "T7", away: "T8", tier: "E", stakePct: 0.4 }),
+    ];
+    const { selected } = selectLumpedSlate(deduped, 50);
+    const byKey = new Map(selected.map((c) => [fxKey(c), c]));
+    expect(byKey.get("t1|t2")?.stakeCapPct).toBe(1.5);
+    expect(byKey.get("t1|t2")?.stakePct).toBe(1.5); // clamped from 2.0
+    expect(byKey.get("t1|t2")?.fillerTier3).toBeUndefined();
+    expect(byKey.get("t3|t4")?.stakeCapPct).toBe(0.5);
+    expect(byKey.get("t3|t4")?.stakePct).toBe(0.5);
+    expect(byKey.get("t5|t6")?.fillerTier3).toBe(true);
+    expect(byKey.get("t5|t6")?.stakeCapPct).toBe(1.5);
+    expect(byKey.get("t7|t8")?.fillerTier3).toBe(true);
+    expect(byKey.get("t7|t8")?.stakeCapPct).toBe(0.25);
+    expect(byKey.get("t7|t8")?.stakePct).toBe(0.25);
+  });
+
+  it("ranks by consensus → flagCount → |edge| → tier (not tier-major)", () => {
+    const deduped = [
+      // tier-C high-consensus beats tier-A low-consensus under the new rank
+      mk({ home: "R1", away: "R2", tier: "C", consensus: 9, flagCount: 2, edge: 0.02 }),
+      mk({ home: "R3", away: "R4", tier: "A", consensus: 5, flagCount: 2, edge: 0.02 }),
+      // same consensus: more green flags win even with a smaller edge
+      mk({ home: "R5", away: "R6", tier: "B", consensus: 7, flagCount: 5, edge: 0.02 }),
+      mk({ home: "R7", away: "R8", tier: "B", consensus: 7, flagCount: 1, edge: 0.5 }),
+    ];
+    const { selected } = selectLumpedSlate(deduped, 50);
+    expect(selected.map(fxKey)).toEqual([
+      "r1|r2", // consensus 9 (+0.05 league-1 boost)
+      "r5|r6", // consensus 7, 5 flags — beats 1 flag despite smaller edge
+      "r7|r8",
+      "r3|r4", // consensus 5 despite tier A
+    ]);
+  });
+
+  it("runOracleBetMarketEngine delegates to the same selection (smoke)", () => {
+    const slate = runOracleBetMarketEngine([], { date: "2026-09-05", outputSize: 50 });
+    expect(slate.selectedTop39.length).toBe(0);
+    expect(slate.fixtureCount).toBe(0);
+  });
+});

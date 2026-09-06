@@ -39,7 +39,23 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
+
+# [2026-09-05 Phase 8] SRL/virtual + youth/reserve/women exclusion at SCRAPE
+# time. These mirror packages/runtime/src/srlPatterns.ts's SRL_VIRTUAL_RE and
+# YOUTH_RESERVE_WOMEN_RE (and tools/acquire_daily.py's _SRL_VIRTUAL_RE /
+# _YOUTH_RESERVE_WOMEN_RE) — TOKEN-anchored so real clubs whose names CONTAIN
+# "esport" (Desportivo Aves, Esporte Clube Bahia, Desportivo Brasil) are NOT
+# misclassified as e-sports. The TS/Python parity test asserts the three
+# sources stay byte-equivalent.
+_SRL_VIRTUAL_RE = re.compile(
+    r"simulated\s*reality|\bsrl\b|\be-?soccer\b|\besports?\b|virtual\s*(football|soccer|sport)?",
+    re.IGNORECASE,
+)
+_YOUTH_RESERVE_WOMEN_RE = re.compile(
+    r"\b(u\d{1,2}|u-\d{1,2}|youth|junior|juniors|reserves?|reservas?|reservisten?\b|b[\s-]?team|women|womens|wom[ae]n|ladies|femenino|feminino|da[mv]s|sa[mv]\b)",
+    re.IGNORECASE,
+)
 
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
@@ -55,6 +71,8 @@ try:
     HAS_PLAYWRIGHT = True
 except ImportError:
     HAS_PLAYWRIGHT = False
+
+import dns_bootstrap  # local-resolver outage heal — see tools/dns_bootstrap.py docstring
 
 # ── Config ────────────────────────────────────────────────────────────────────
 
@@ -774,11 +792,21 @@ class BetExplorerScraper:
 # todayGames=true limits to today; pageSize=100 with pagination covers all matches.
 
 def _sportybet_event_to_record(ev: dict, league: str, league_id: str = "") -> Optional[dict]:
-    """Map a pcUpcomingEvents event to a sidecar record, or None if malformed."""
+    """Map a pcUpcomingEvents event to a sidecar record, or None if malformed
+    OR if the fixture is SRL/virtual OR youth/reserve/women (Phase 8 — those
+    are filtered at SCRAPE time so they never enter the sidecar/lake at all)."""
     home = ev.get("homeTeamName", "")
     away = ev.get("awayTeamName", "")
     ts_ms = ev.get("estimateStartTime")
     if not (home and away and ts_ms):
+        return None
+    # [2026-09-05 Phase 8] Token-anchored SRL/virtual + youth/reserve/women
+    # exclusion at the conversion boundary — the very start of the pipeline.
+    # The old "esports?" substring classed D(esport)ivo Aves / (Esport)e Clube
+    # Bahia / Desportivo Brasil as e-sports and silently dropped real fixtures.
+    if _SRL_VIRTUAL_RE.search(league) or _SRL_VIRTUAL_RE.search(home) or _SRL_VIRTUAL_RE.search(away):
+        return None
+    if _YOUTH_RESERVE_WOMEN_RE.search(league):
         return None
     try:
         kickoff = datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc).strftime(
@@ -1169,7 +1197,10 @@ def _sb_get(url: str) -> Optional[dict]:
         # multi-hour enrichment stall. Sportradar answers in 1-3s normally; 8s
         # bounds a dead socket without cutting healthy ones.
         with urllib.request.urlopen(req, timeout=8) as r:
-            return json.load(r)
+            data = json.load(r)
+        # [2026-09-05 Phase 7] enrichment-phase capture (best-effort, off by default)
+        _capture_enrichment_response(url, data)
+        return data
     except Exception:
         return None
 
@@ -2182,6 +2213,229 @@ def _parse_squad_averages(squad_data: dict) -> Optional[dict]:
     return out or None
 
 
+def _parse_top_assists(ta_data: dict, team_id: Optional[int], team_uid: Optional[int]) -> Optional[dict]:
+    """Top-assister concentration from stats_season_topassists/{seasonid}.
+
+    [B-0 2026-09-04] Live-probed confirmed no-auth endpoint (Real Sociedad season
+    142176): response is `{season, players[], teams{}}`, mirroring
+    stats_season_topgoals. Each `players[]` entry carries `player.name`,
+    `teams{<uid>: {assists, matches, minutes_played, substituted_in}}` and a
+    `total{assists,...}`. Mirrors `_parse_top_goals`: returns this fixture's
+    team's lead assister (team concentration → creative-absence fragility).
+    """
+    if not ta_data:
+        return None
+    entries = ta_data.get("topassists") or ta_data.get("players")
+    if not isinstance(entries, list) or not entries:
+        return None
+    for p in entries:
+        if not isinstance(p, dict):
+            continue
+        # teams dict keyed by the team's id string (uid-like). Match ONLY the
+        # fixture's own team — no `total` fallback (that would wrongly return the
+        # league's overall top assister for every side, see oracle_gismo_parsers).
+        teams = p.get("teams")
+        assists: Optional[float] = None
+        if isinstance(teams, dict):
+            for key, rec in teams.items():
+                if not isinstance(rec, dict):
+                    continue
+                if (team_uid is not None and str(key) == str(team_uid)) or (
+                    team_id is not None and str(key) == str(team_id)
+                ):
+                    a = rec.get("assists")
+                    if isinstance(a, (int, float)):
+                        assists = float(a)
+                    break
+        if assists is None:
+            continue
+        name = "?"
+        pobj = p.get("player")
+        if isinstance(pobj, dict) and pobj.get("name"):
+            name = pobj.get("name")
+        elif p.get("name"):
+            name = p.get("name")
+        return {
+            "top_assister_assists": int(assists),
+            "top_assister_name": str(name),
+        }
+    return None
+
+
+def _parse_lineup(lu_data: dict) -> Optional[dict]:
+    """Per-team match lineups from stats_match_lineup/{mid}.
+
+    [B-0 2026-09-04] Live-probed confirmed no-auth endpoint (match 72478584):
+    `{teams{home,away}, players{home[],away[]}, substitutes{home[],away[]},
+    didnotplay{home[],away[]}, managers{home,away}}`. Each lineup player carries
+    `{player{name,_id}, team, substitute, shirtnumber, position{name,matchpos},
+    minutesplayed}` — the `position.matchpos` string IS the formation slot code
+    (G=GK, D/M/F for defenders/midfielders/forwards etc.), so this single call
+    covers the **lineups**, **formations**, **substitutions** and
+    **staff/managers** tables advertised in `statscoverage`. Compacted to
+    report-friendly summaries; the full payload lives verbatim in the sidecar's
+    raw catch-all + raw-JSON dump.
+    """
+    if not lu_data or not isinstance(lu_data.get("teams"), dict):
+        return None
+    managers = lu_data.get("managers") if isinstance(lu_data.get("managers"), dict) else {}
+
+    def compact(entries):
+        players = []
+        for e in entries or []:
+            if not isinstance(e, dict):
+                continue
+            p = e.get("player")
+            pos = e.get("position") or {}
+            players.append({
+                "name": p.get("name") if isinstance(p, dict) and p.get("name") else "?",
+                "shirtnumber": e.get("shirtnumber"),
+                "position": pos.get("name"),
+                "formation_code": pos.get("matchpos"),
+                "substitute": bool(e.get("substitute")),
+                "minutesplayed": e.get("minutesplayed"),
+            })
+        return players
+
+    sides = {}
+    for side in ("home", "away"):
+        sides[side] = {
+            "count": len((lu_data.get("players", {}) or {}).get(side) or []),
+            "players": compact((lu_data.get("players", {}) or {}).get(side)),
+            "manager": managers.get(side, {}).get("name") if isinstance(managers.get(side), dict) else None,
+        }
+    return {
+        "home": sides["home"],
+        "away": sides["away"],
+        "substitutes": (lu_data.get("substitutes") or {}),
+        "didnotplay": (lu_data.get("didnotplay") or {}),
+    }
+
+
+def _parse_team_profile(ti_data: dict) -> Optional[dict]:
+    """Team identity/kit/staff from stats_team_info/{uid}.
+
+    [B-0 2026-09-04] Live-probed confirmed no-auth endpoint: `{team{name,
+    founded}, homejersey, awayjersey, awayjersey2, gkjersey, stadium, manager,
+    matchup, twitter, hashtag}`. Covers the **jerseys**, **stadium** and
+    **staff/managers** tables advertised in `statscoverage` for each fixture
+    side. Report-only descriptive context (kit/founding) — not a pricing signal.
+    """
+    if not ti_data:
+        return None
+    out: dict = {}
+    tm = ti_data.get("team") or {}
+    if isinstance(tm, dict):
+        if tm.get("name"):
+            out["name"] = tm.get("name")
+        if tm.get("founded"):
+            out["founded"] = tm.get("founded")
+    for key in ("homejersey", "awayjersey", "awayjersey2", "gkjersey"):
+        j = ti_data.get(key)
+        if isinstance(j, dict) and j.get("base"):
+            out[key] = {"base": j.get("base"), "type": j.get("type"), "real": bool(j.get("real"))}
+    m = ti_data.get("manager")
+    if isinstance(m, dict) and m.get("name"):
+        out["manager"] = m.get("name")
+    elif isinstance(m, str) and m:
+        out["manager"] = m
+    st = ti_data.get("stadium")
+    if isinstance(st, dict) and st.get("name"):
+        out["stadium"] = {"name": st.get("name"), "city": st.get("city"), "capacity": st.get("capacity")}
+    for k in ("twitter", "hashtag", "matchup"):
+        v = ti_data.get(k)
+        if isinstance(v, str) and v:
+            out[k] = v
+    return out or None
+
+
+def _parse_match_stats(ms_data: dict) -> Optional[dict]:
+    """Per-player match statistics from stats_match_stats/{mid}.
+
+    [B-0 2026-09-04] Live-probed confirmed no-auth endpoint: match-level
+    `complexstat` — each side's `players{<pid>: {position, stats{minutes,
+    shots_on_goal, shots_off_goal, saves, starting}}}`. Only populated after the
+    match is live/completed (pre-match fixtures return nothing), so this is a
+    post-match/matchdetails capture — not a pre-match signal.
+    """
+    if not ms_data:
+        return None
+    match = ms_data.get("match") or {}
+    teams = match.get("teams") or {}
+    out: dict = {}
+    for side in ("home", "away"):
+        t = teams.get(side)
+        if not isinstance(t, dict):
+            continue
+        players = []
+        for pid, rec in (t.get("players") or {}).items():
+            if not isinstance(rec, dict):
+                continue
+            pos = rec.get("position") or {}
+            stats = rec.get("stats") or {}
+            row = {"name": rec.get("name"), "position": pos.get("name")}
+            for skey in ("minutes", "shots_on_goal", "shots_off_goal", "saves", "starting"):
+                branch = stats.get(skey)
+                sv = (branch or {}).get("value", {}).get("total") if isinstance(branch, dict) else None
+                if sv is not None:
+                    row[skey] = sv
+            players.append(row)
+        if players:
+            out[side] = players
+    return out or None
+
+
+def _probe_first_gismo(candidates: list[str]) -> Optional[dict]:
+    """Return the first gismo doc whose query resolves (non-exception), else None.
+
+    [B-0 2026-09-04] Used for the two `statscoverage` tables (goal minutes, injury
+    list) that DID NOT resolve on the no-auth host under any probed name — they
+    sit behind the SIR token host (see oracle_gismo_parsers). This helper keeps a
+    best-effort probe list live so a renamed/newly-exposed no-auth equivalent is
+    captured with zero config change, degrading safely to None otherwise.
+    """
+    for q in candidates:
+        data = _gismo_doc(q)
+        if data:
+            return data
+    return None
+
+
+def _parse_goal_minutes(gm_data: dict) -> Optional[dict]:
+    """Best-effort goal-minute chart (scored goals binned by minute).
+
+    [B-0 2026-09-04] The `goalminute`/`goalminscorer` tables did not resolve on
+    the no-auth host under ~16 probed names (stats_match_goalminutes,
+    stats_team_goalminutes/{uid}, stats_season_goalminutes, stats_tabdata_* etc.)
+    — they are behind the SIR token host. This parser accepts whatever shape
+    resolves and normalises to `{home:[...], away:[...]}` or a raw list, returning
+    None (degrade) on any shape mismatch. Record shell for a future
+    token-harvested capture — never fabricates.
+    """
+    if not gm_data:
+        return None
+    out: dict = {}
+    raw = gm_data.get("goalsminute") or gm_data.get("minutes")
+    for side in ("home", "away"):
+        rec = gm_data.get(side) or raw
+        if isinstance(rec, list):
+            out[side] = rec
+    return out or gm_data
+
+
+def _parse_injuries(inj_data: dict) -> Optional[dict]:
+    """Best-effort injury-list capture.
+
+    [B-0 2026-09-04] `injurylist` did not resolve on the no-auth host under
+    ~10 probed names (stats_team_injurylist, stats_team_injuries, stats_match_*,
+    stats_tabdata_*). Record shell for a future token-harvested capture; returns
+    the raw doc structure as captured or None (degrade) on absence — never
+    fabricates. No team-name → player mapping is attempted here (that belongs to
+    the reconcile layer).
+    """
+    return inj_data if inj_data else None
+
+
 def _parse_venue(mi_data: dict) -> Optional[dict]:
     """Stadium name/city/country/capacity from match_info's embedded `stadium`
     object — report-only descriptive context, NOT a pricing signal.
@@ -2505,6 +2759,87 @@ def _fetch_fixture_detail(
     # request. Report-only descriptive context; see _parse_venue for the shape.
     venue = _parse_venue(mi_data)
 
+    # 17. [B-0 2026-09-04] Match lineups + formations + substitutes + managers —
+    # stats_match_lineup/{mid} (live-probed confirmed no-auth endpoint, match
+    # 72478584). Players carry `position.matchpos` = formation slot code and a
+    # `substitute` flag; substitutes[]/didnotplay[]/managers{} complete the
+    # lineups/formations/substitutions/staff tables advertised in statscoverage.
+    lineup: Optional[dict] = None
+    if mi_data:
+        _time.sleep(_SB_PACE)
+        lu_data = _gismo_doc(f"stats_match_lineup/{mid}")
+        lineup = _parse_lineup(lu_data)
+
+    # 18. [B-0 2026-09-04] Top assists — stats_season_topassists/{seasonid}
+    # (live-probed confirmed no-auth endpoint, season 142176). Mirror of
+    # stats_season_topgoals (#15): lead assister per side.
+    top_assists: dict[str, dict] = {}
+    if season_id:
+        _time.sleep(_SB_PACE)
+        ta_data = _gismo_doc(f"stats_season_topassists/{season_id}")
+        h_ta = _parse_top_assists(ta_data, home_id, home_uid)
+        a_ta = _parse_top_assists(ta_data, away_id, away_uid)
+        if h_ta:
+            top_assists["home"] = h_ta
+        if a_ta:
+            top_assists["away"] = a_ta
+
+    # 19. [B-0 2026-09-04] Team profiles — jerseys/stadium/manager/founded from
+    # stats_team_info/{uid} (live-probed confirmed no-auth endpoint, Real
+    # Sociedad uid 2824). Covers the jerseys + stadium + staff/managers tables.
+    team_profiles: dict[str, dict] = {}
+    if home_uid:
+        _time.sleep(_SB_PACE)
+        h_ti = _gismo_doc(f"stats_team_info/{home_uid}")
+        parsed = _parse_team_profile(h_ti)
+        if parsed:
+            team_profiles["home"] = parsed
+    if away_uid:
+        _time.sleep(_SB_PACE)
+        a_ti = _gismo_doc(f"stats_team_info/{away_uid}")
+        parsed = _parse_team_profile(a_ti)
+        if parsed:
+            team_profiles["away"] = parsed
+
+    # 20. [B-0 2026-09-04] Match-level complex stats — stats_match_stats/{mid}.
+    # Only populated post-live (pre-match fixtures return nothing); best-effort.
+    match_stats: Optional[dict] = None
+    if mi_data:
+        _time.sleep(_SB_PACE)
+        ms_data = _gismo_doc(f"stats_match_stats/{mid}")
+        match_stats = _parse_match_stats(ms_data)
+
+    # 21. [B-0 2026-09-04] Goal-minute chart — behind the SIR token host in this
+    # fixture's probe batch; `_probe_first_gismo` keeps a best-effort no-auth
+    # candidate list live, degrading to None when nothing resolves.
+    goal_minutes: Optional[dict] = None
+    if season_id and home_uid:
+        _time.sleep(_SB_PACE)
+        gm_data = _probe_first_gismo([
+            f"stats_match_goalminutes/{mid}",
+            f"stats_team_goalminutes/{season_id}/{home_uid}",
+            f"stats_season_goalminutes/{season_id}",
+        ])
+        goal_minutes = _parse_goal_minutes(gm_data)
+
+    # 22. [B-0 2026-09-04] Injury list — same token-host status as goal minutes.
+    injurylist: Optional[dict] = None
+    if home_uid:
+        _time.sleep(_SB_PACE)
+        inj_data = _probe_first_gismo([
+            f"stats_team_injurylist/{home_uid}",
+            f"stats_team_injuries/{home_uid}",
+            f"stats_season_injurylist/{season_id}" if season_id else "",
+        ])
+        injurylist = _parse_injuries(inj_data)
+    if injurylist is not None and away_uid:
+        _time.sleep(_SB_PACE)
+        inj_data2 = _probe_first_gismo([
+            f"stats_team_injurylist/{away_uid}",
+            f"stats_team_injuries/{away_uid}",
+        ])
+        injurylist["away"] = _parse_injuries(inj_data2)
+
     stats: dict = {}
     if form:
         stats["form"] = form
@@ -2542,6 +2877,18 @@ def _fetch_fixture_detail(
         stats["squadAverages"] = squad_averages
     if venue:
         stats["venue"] = venue
+    if lineup:
+        stats["lineup"] = lineup
+    if top_assists:
+        stats["topAssists"] = top_assists
+    if team_profiles:
+        stats["teamProfiles"] = team_profiles
+    if match_stats:
+        stats["matchStats"] = match_stats
+    if goal_minutes:
+        stats["goalMinutes"] = goal_minutes
+    if injurylist:
+        stats["injuries"] = injurylist
 
     return {
         "odds": odds,
@@ -2566,6 +2913,9 @@ def enrich_sportybet_events(
     Each event record gains: odds, stats, statscoverage keys.
     A fetch failure degrades that record's fields to None; the event is not dropped.
     """
+    # DNS bootstrap (idempotent) — covers enrichment-only callers that bypass
+    # run_acquisition (factsCenter odds + gismo stats are plain HTTP here).
+    dns_bootstrap.ensure(["www.sportybet.com"])
     import time as _time
 
     try:
@@ -2690,9 +3040,22 @@ def enrich_sportybet_events(
             # [2026-08-30] Incremental sidecar write every 50 fixtures — a stall
             # can never destroy today's data; the analysis runs on whatever was
             # enriched before the budget/watchdog stops the pass.
+            # [2026-09-04 guard] Only clobber the LIVE sidecar when enriching
+            # TODAY's card. A past-date re-enrich (B-0 backfill of top39_final)
+            # writes checkpoints with ITS OWN date — overwriting
+            # sportybet_today.json with another day's events silently breaks
+            # loadSportyBetIndex's date match for the real today (observed live:
+            # a 2026-09-03 re-enrich left date=2026-09-03/100 events in the
+            # sidecar on the 4th). Past-date runs skip the checkpoint write.
             if done % 50 == 0:
                 print(f"[enrich] {done}/{len(events)} fixtures enriched", flush=True)
-                write_sportybet_sidecar(date or "", [e for e in enriched if e.get("eventId")])
+                if (date or _utc_today()) == _utc_today():
+                    write_sportybet_sidecar(date or _utc_today(), [e for e in enriched if e.get("eventId")])
+                else:
+                    print(
+                        f"[enrich] skipping incremental sidecar write (past-date re-enrich: {date})",
+                        flush=True,
+                    )
 
     # Fill any un-enriched {} slots with the base event + None stats.
     for i, row in enumerate(enriched):
@@ -2793,10 +3156,18 @@ class SportyBetScraper:
             # fixtures that the todayGames=true endpoint omits (e.g. World Cup groups
             # served under separate tournament headers on SportyBet).
             # Same 3–7 s random throttle between pages applies to each sweep.
-            for sweep_label, sweep_base, sweep_max_pages in [
-                ("upcoming-1d", self.API_BASE_UPCOMING, 5),
-                ("upcoming-3d", self.API_BASE_3DAY, 5),
-            ]:
+            # [2026-09-05 Phase 0 — crawl-variance flattening] The timeline=3
+            # sweep pulls the full 3-day slate (141→250+ events). Because the
+            # renderer embeds every scraped fixture's complete payload, a
+            # cron retry on a fat day re-rendered 54.7MB — over Telegram's
+            # 50MB cap. The 3-day sweep is now OPT-IN
+            # (ORACLE_INCLUDE_3DAY_SWEEP=true) so the daily worker artifact
+            # stays flat; the todayGames=true + timeline=1 sweeps still cover
+            # WC/tournament fixtures for the requested date.
+            sweeps = [("upcoming-1d", self.API_BASE_UPCOMING, 5)]
+            if os.environ.get("ORACLE_INCLUDE_3DAY_SWEEP", "").strip().lower() == "true":
+                sweeps.append(("upcoming-3d", self.API_BASE_3DAY, 5))
+            for sweep_label, sweep_base, sweep_max_pages in sweeps:
                 sweep_pages: list[dict] = []
                 try:
                     await asyncio.sleep(random.uniform(3, 7))
@@ -2898,7 +3269,131 @@ class WhoScoredScraper:
 
 # ── Playwright runner ─────────────────────────────────────────────────────────
 
-async def run_playwright_scrapers(date_str: str) -> tuple[list[Fixture], list[dict]]:
+# ── P1 RSS-P1: network capture mode (endpoint discovery for llm_fallback.map) ─
+# When --capture-network is set, every JSON response seen by ANY page in the
+# browser context is appended (async write queue, never blocks the crawl) to
+# .tmp/api_discovery/network_log_{ts}.jsonl as {"ts","status","contentType",
+# "url","body"} lines — the exact record shape tools/llm_fallback.py map
+# consumes to build the deterministic endpoint map. JSON-only + noise-filtered
+# + 2MB body cap keeps the log to API payloads (not asset sludge).
+CAPTURE_NOISE_RE = re.compile(
+    r"telemetry|analytics|doubleclick|google-analytics|googletagmanager|"
+    r"facebook|hotjar|sentry|adservice|gtm|\.png|\.jpe?g|\.gif|\.svg|\.webp|"
+    r"\.woff2?|\.ttf|\.mp4|\.ico|\.css|\.js(?:\?|$)",
+    re.I,
+)
+CAPTURE_MAX_BODY = 2_000_000  # bytes — skip/retruncate larger payloads
+
+# [2026-09-05 Phase 7] Capture whitelist — only the endpoint families the
+# pipeline actually consumes are logged: factsCenter / orders / common /
+# promotion, sportySim, the firebase installation + remote-config hosts, and
+# the gismo (Sportradar stats) host. The 09-04 discovery capture mapped 30
+# endpoints, most of them one-shot CMS text tables (getPages, common_bet_ways,
+# …) that no consumer ever reads — the whitelist keeps the jsonl to the API
+# families that feed the pipeline while still letting a fresh capture map
+# factsCenter/event + the gismo B-0 suite. ORACLE_CAPTURE_ALLOW_ALL=1 lifts
+# the whitelist for ad-hoc discovery runs (deliberate opt-in, logged).
+CAPTURE_ALLOWLIST_RE = re.compile(
+    r"sportybet\.com/api/ng/(?:factsCenter|orders|common|promotion|sportySim)/|"
+    r"firebaseinstallations\.googleapis\.com|"
+    r"firebaseremoteconfig\.googleapis\.com|"
+    r"stats\.fn\.sportradar\.com",
+    re.I,
+)
+
+
+# [2026-09-05 Phase 7] Enrichment-phase capture sink — fetch_sportybet_api's
+# --capture-enrichment installs a callable here so every factsCenter/event +
+# gismo B-0 response seen during enrichment (_sb_get is the single HTTP funnel
+# for that phase) can be logged for endpoint mapping. Default None = zero
+# overhead, zero behavior change.
+_ENRICH_CAPTURE_SINK: Optional[Callable[[str, dict], None]] = None
+
+
+def set_enrichment_capture_sink(sink: Optional[Callable[[str, dict], None]]) -> None:
+    """Install (or, with None, remove) the enrichment-phase capture sink."""
+    global _ENRICH_CAPTURE_SINK
+    _ENRICH_CAPTURE_SINK = sink
+
+
+def _capture_enrichment_response(url: str, payload: dict) -> None:
+    """Best-effort sink dispatch — capture must never break enrichment."""
+    sink = _ENRICH_CAPTURE_SINK
+    if sink is None:
+        return
+    try:
+        sink(url, payload)
+    except Exception:
+        pass
+
+
+def _capture_log_path() -> Path:
+    # Anchor to the repo root regardless of process CWD, so llm_fallback.map's
+    # ROOT/.tmp/api_discovery scan always finds the log (cron/engine launches
+    # can run from any directory).
+    out_dir = Path(__file__).resolve().parents[1] / ".tmp" / "api_discovery"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    return out_dir / f"network_log_{ts}.jsonl"
+
+
+async def _capture_writer_task(queue: "asyncio.Queue", path: Path) -> None:
+    """Append capture records to the jsonl log; exits on the None sentinel."""
+    with path.open("a", encoding="utf-8") as f:
+        while True:
+            rec = await queue.get()
+            if rec is None:
+                break
+            try:
+                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                f.flush()
+            except (OSError, ValueError, TypeError):
+                pass
+
+
+def _capture_should_keep(url: str, content_type: str) -> bool:
+    """JSON-only + noise-filtered + WHITELISTED predicate for the P1 network
+    capture (whitelist added Phase 7 — see CAPTURE_ALLOWLIST_RE above)."""
+    if not url.startswith("http") or CAPTURE_NOISE_RE.search(url):
+        return False
+    bare = url.split("?", 1)[0]
+    if not ("json" in content_type or bare.endswith(".json")):
+        return False
+    if os.environ.get("ORACLE_CAPTURE_ALLOW_ALL", "").strip().lower() in ("1", "true", "yes"):
+        return True
+    return bool(CAPTURE_ALLOWLIST_RE.search(url))
+
+
+def _attach_capture(ctx: "BrowserContext", queue: "asyncio.Queue") -> None:
+    """Wire a context-wide response hook: JSON-only, noise-filtered, bounded."""
+
+    async def on_response(resp: "Page") -> None:
+        try:
+            url = resp.url
+            ct = (resp.headers or {}).get("content-type", "")
+            if not _capture_should_keep(url, ct):
+                return
+            body = await resp.text()
+            if len(body) > CAPTURE_MAX_BODY:
+                body = body[:CAPTURE_MAX_BODY]
+            queue.put_nowait({
+                "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "status": resp.status,
+                "contentType": ct,
+                "url": url,
+                "body": body,
+            })
+        except asyncio.QueueFull:
+            pass  # capture must never slow down or break the crawl
+        except Exception:
+            pass
+
+    ctx.on("response", lambda r: asyncio.ensure_future(on_response(r)))
+
+
+async def run_playwright_scrapers(
+    date_str: str, capture_network: bool = False
+) -> tuple[list[Fixture], list[dict]]:
     if not HAS_PLAYWRIGHT:
         _warn("Playwright not installed — skipping JS scrapers. "
               "Run: pip install playwright && python -m playwright install chromium")
@@ -2924,6 +3419,9 @@ async def run_playwright_scrapers(date_str: str) -> tuple[list[Fixture], list[di
     _pw_args = ["--no-sandbox", "--disable-blink-features=AutomationControlled"]
     if _is_local_windows:
         _pw_args += ["--disable-gpu", "--disable-dev-shm-usage", "--disable-software-rasterizer"]
+    # DNS bootstrap (idempotent): Chromium bypasses socket.getaddrinfo, so the
+    # browser path needs --host-resolver-rules pinning hosts to public-DNS IPs.
+    _pw_args += dns_bootstrap.chromium_args()
 
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(
@@ -2940,6 +3438,16 @@ async def run_playwright_scrapers(date_str: str) -> tuple[list[Fixture], list[di
         await ctx.add_init_script(
             "Object.defineProperty(navigator,'webdriver',{get:()=>undefined})"
         )
+
+        # P1 network capture: context-wide JSON response log for endpoint mapping
+        cap_queue: "asyncio.Queue" = asyncio.Queue(maxsize=2000)
+        cap_task = None
+        cap_path = None
+        if capture_network:
+            cap_path = _capture_log_path()
+            cap_task = asyncio.ensure_future(_capture_writer_task(cap_queue, cap_path))
+            _attach_capture(ctx, cap_queue)
+            _warn(f"capture-network ON -> {cap_path}")
 
         # Run scrapers concurrently — each opens its own ctx.new_page(), so the
         # shared context is safe to fan out. A semaphore caps simultaneous pages so
@@ -2965,6 +3473,21 @@ async def run_playwright_scrapers(date_str: str) -> tuple[list[Fixture], list[di
             results.extend(fx)
 
         await browser.close()
+
+    # P1 capture teardown: drain the queue and close the jsonl log cleanly
+    if capture_network and cap_task is not None:
+        try:
+            cap_queue.put_nowait(None)
+            await asyncio.wait_for(cap_task, timeout=10)
+        except Exception:
+            pass
+        n_lines = -1
+        if cap_path is not None:
+            try:
+                n_lines = sum(1 for _ in cap_path.open("r", encoding="utf-8"))
+            except OSError:
+                pass
+            _warn(f"capture-network log closed: {cap_path} ({n_lines} records)")
 
     if counts:
         summary = " ".join(f"{k.lower().replace(' ','')}:{v}" for k, v in counts.items())
@@ -3047,6 +3570,7 @@ def run_acquisition(
     quiet: bool = False,
     no_playwright: bool = False,
     dry_run: bool = False,
+    capture_network: bool = False,
 ) -> tuple[list[str], list[dict]]:
     """Run the full fixture-list + SportyBet sidecar acquisition for one date.
 
@@ -3057,6 +3581,11 @@ def run_acquisition(
     empty when no_playwright is set or Playwright isn't installed.
     """
     t_other_start = time.perf_counter()
+    # DNS bootstrap FIRST (idempotent): heals local-resolver outages (e.g.
+    # www.sportybet.com getaddrinfo-failed all day 2026-09-04) via public DNS
+    # for the plain-HTTP path; the Chromium path gets host-resolver-rules in
+    # run_playwright_scrapers below.
+    dns_bootstrap.ensure(["www.sportybet.com"])
     espn_fixtures      = ESPNScraper().fetch_all(date_str)
     sky_fixtures       = SkySportsScraper().fetch(date_str)
     livescore_fixtures = LiveScoreScraper().fetch(date_str)
@@ -3068,7 +3597,9 @@ def run_acquisition(
         t_playwright = 0.0
     else:
         t_pw_start = time.perf_counter()
-        pw_fixtures, sportybet_events = asyncio.run(run_playwright_scrapers(date_str))
+        pw_fixtures, sportybet_events = asyncio.run(
+            run_playwright_scrapers(date_str, capture_network=capture_network)
+        )
         t_playwright = time.perf_counter() - t_pw_start
         pw_ran = HAS_PLAYWRIGHT
 
@@ -3112,10 +3643,15 @@ def main() -> None:
     parser.add_argument("--quiet", action="store_true", help="Suppress output")
     parser.add_argument("--no-playwright", action="store_true",
                         help="Skip all Playwright scrapers (faster, ESPN+Sky+BBC only)")
+    parser.add_argument("--capture-network", action="store_true",
+                        help="P1: log every JSON API response to "
+                             ".tmp/api_discovery/network_log_{ts}.jsonl for "
+                             "llm_fallback.py map endpoint discovery")
     args = parser.parse_args()
 
     date_str = args.date or _utc_today()
-    run_acquisition(date_str, quiet=args.quiet, no_playwright=args.no_playwright, dry_run=args.dry_run)
+    run_acquisition(date_str, quiet=args.quiet, no_playwright=args.no_playwright,
+                    dry_run=args.dry_run, capture_network=args.capture_network)
 
 
 if __name__ == "__main__":

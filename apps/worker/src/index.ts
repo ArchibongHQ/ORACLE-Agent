@@ -310,6 +310,58 @@ function resolveYesterdayWithTimeout(): Promise<void> {
   });
 }
 
+// [2026-09-05 Phase 4 — daily calibration activated] After resolve-yesterday
+// has settled the previous day's picks into the ledger, recompute the
+// calibration_factor.json (engine's calibrationFactor opt) DAILY — not just
+// weekly/manually. Same tool the pipeline consumed all along:
+// tools/compute_calibration.py reads .tmp/oracle-store/oracle_v2026_ledger.json
+// and writes .tmp/oracle-store/calibration_factor.json. Fail-open: any missing
+// ledger/tool just leaves the factor stale/inert (engine stays at factor 1.0);
+// never blocks the resolve or batch path.
+const CALIBRATION_RECOMPUTE_TIMEOUT_MS = 120_000;
+async function runDailyCalibrationRecompute(): Promise<void> {
+  const { spawn } = await import("node:child_process");
+  const { existsSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const root = process.env.ORACLE_ROOT ?? join(process.cwd(), "..");
+  const ledger = join(root, ".tmp", "oracle-store", "oracle_v2026_ledger.json");
+  const script = join(root, "tools", "compute_calibration.py");
+  if (!existsSync(ledger) || !existsSync(script)) {
+    process.stdout.write("[calibration] skip — ledger or compute_calibration.py missing\n");
+    return;
+  }
+  await new Promise<void>((resolve) => {
+    const py = process.env.PYTHON_BIN ?? "python";
+    const child = spawn(py, [script, "--window-days", "28"], {
+      cwd: rootExists(root) ? root : undefined,
+      stdio: "inherit",
+      env: { ...process.env, PYTHONIOENCODING: "utf-8" },
+    });
+    const timer = setTimeout(() => {
+      process.stderr.write("[calibration] recompute timed out — leaving factor stale\n");
+      child.kill();
+      resolve();
+    }, CALIBRATION_RECOMPUTE_TIMEOUT_MS);
+    child.on("close", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    child.on("error", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
+// Tiny helper — root may not exist relative to cwd in every entrypoint.
+function rootExists(p: string): boolean {
+  try {
+    return require("node:fs").existsSync(p);
+  } catch {
+    return false;
+  }
+}
+
 // Lake-staleness back-online trigger: unlike the alert above, this actively
 // re-runs acquisition rather than just notifying — so a daemon that was down
 // across 09:30 WAT catches up as soon as it restarts, instead of waiting for
@@ -483,13 +535,27 @@ async function checkHeartbeatFreshness(): Promise<void> {
 
   const notifiers = buildNotifiers(env);
   if (!notifiers.length) return;
+  // [2026-09-05 Phase 7] Distinguish failure modes in the alert: SportyBet
+  // site-up probe (cheap endpoint) vs a genuinely-down worker. A site-up +
+  // batch-stale is a scheduler/worker problem; site-down + batch-stale is an
+  // upstream outage the back-online triggers will resolve when the site heals.
+  let siteUp = true;
+  try {
+    const { isSiteUp } = await import("@oracle/booking");
+    siteUp = (await isSiteUp()).up;
+  } catch {
+    // fail-open: booking package unloaded — keep the alert generic
+  }
   const alertSummary: BatchSummary = {
     date: watDateString(),
     analysed: 0,
     actionableCount: 0,
     errors: 0,
     actionable: [],
-    alertText: `daily batch hasn't run in ${ageHours}h (last: ${lastBatchAt}) — worker may be down`,
+    alertText: `daily batch hasn't run in ${ageHours}h (last: ${lastBatchAt}) — ` +
+      (siteUp
+        ? `worker may be down (SportyBet site is UP)`
+        : `SportyBet site unreachable — likely an upstream outage`),
   };
   await notifyAll(notifiers, alertSummary);
 }
@@ -765,6 +831,14 @@ if (!IS_ONE_SHOT) {
   cron.schedule(
     "0 10 * * *",
     () => logJob("resolve-yesterday@10:00-WAT", resolveYesterdayWithTimeout),
+    { timezone: WAT_TZ }
+  );
+  // [2026-09-05 Phase 4] Daily calibration recompute — 10:05 WAT, AFTER resolve
+  // settles yesterday's ledger rows. Fail-open (missing ledger/tool just skips);
+  // never waits on resolve's completion (independent, non-blocking).
+  cron.schedule(
+    "5 10 * * *",
+    () => logJob("calibration-recompute@10:05-WAT", runDailyCalibrationRecompute),
     { timezone: WAT_TZ }
   );
 

@@ -67,6 +67,8 @@ import asyncio
 import json
 import os
 import sys
+import threading
+import time as _time
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -141,15 +143,19 @@ _RSS_FEEDS: dict[str, str] = {
     "ole_internacional": "http://www.ole.com.ar/rss/futbol-internacional/",
 }
 
-# Dedicated lineup/squad-news feeds written under their OWN source names (not the
-# generic "rss_news"), so newsIntel.ts can route them precisely: OneFootball →
-# kind "lineup" (confirmed/predicted XI — the goals model cares about attacker
-# availability), Evening Standard → kind "news" (World Cup squad / injury reportage).
-# FootballCritic → kind "news" (global club/transfer/injury headlines, wide coverage).
+# [NEWS-A 2026-09-04] Additional free no-auth RSS/API feeds so RSS runs for the full
+# slate even when paid/anti-bot sources are unavailable. FootyStats has no first-class
+# RSS; the endpoints below expose plain-XML headline feeds (best-effort — any
+# unreachable feed degrades to [] inside _fetch_rss, never blocks). Goal.com and
+# ESPN FC are included but may be bot-mitigated (ESPN RSS historically returns an
+# empty 202); failures are silent per the additive-source convention.
 _DEDICATED_NEWS_FEEDS: dict[str, str] = {
     "onefootball": "https://onefootball.com/en/rss",
     "evening_standard": "https://www.standard.co.uk/sport/football/rss",
     "footballcritic": "https://www.footballcritic.com/rss",
+    "goal": "https://www.goal.com/en/feeds/edition/103579",
+    "espn_fc": "http://www.espn.com/espn/rss/news",
+    "footystats_news": "https://www.footystats.org/news/rss.xml",
 }
 _RSS_HDR = {
     "User-Agent": (
@@ -157,6 +163,101 @@ _RSS_HDR = {
         "(KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"
     )
 }
+
+# [NEWS-A 2026-09-04] Per-source wall-clock bounds so a single hung source (or an
+# absent/broken browser) can NEVER block the (incremental) lake partition write —
+# the 2026-09 root cause was enrich_news.py being killed by the worker's 900000ms
+# DEFAULT_PYTHON_TIMEOUT_MS before its single terminal ds.write_table() ran, leaving
+# the news partition empty/absent since 08-31. RSS always runs first and is written
+# incrementally so the news table is ALWAYS populated for the day.
+_RSS_SOURCE_BUDGET_S = 60         # all RSS feeds combined
+_GOOGLE_BUDGET_S = 180            # Google AI Mode browser batch
+_FOTMOB_BUDGET_S = 300            # FotMob browser batch
+_SOFASCORE_BUDGET_S = 300         # Sofascore NON-headless browser batch
+_TRANSFERMARKT_BUDGET_S = 240     # plain-HTTP squad swarm
+
+
+async def _run_browser_bounded(
+    team_names: list[str], date_str: str, quiet: bool
+) -> dict[str, dict]:
+    """Run Google AI + FotMob + Sofascore on ONE event loop, each bounded by its
+    own wall-clock budget. A missing/unhealthy browser or a hung site degrades
+    that source to {} (its handlers already catch per-team failures) — never blocks
+    the loop from reaching the incremental lake write."""
+    out: dict[str, dict] = {}
+    try:
+        out["google"] = await asyncio.wait_for(
+            _fetch_google_ai_batch(team_names, date_str), timeout=_GOOGLE_BUDGET_S
+        )
+    except Exception as exc:
+        out["google"] = {}
+        if not quiet:
+            print(f"[enrich_news] google_ai bounded-timeout/failed: {exc}", file=sys.stderr)
+    try:
+        out["fotmob"] = await asyncio.wait_for(
+            _fotmob.fetch_fotmob_batch(team_names), timeout=_FOTMOB_BUDGET_S
+        )
+    except Exception as exc:
+        out["fotmob"] = {}
+        if not quiet:
+            print(f"[enrich_news] fotmob bounded-timeout/failed: {exc}", file=sys.stderr)
+    try:
+        out["sofascore"] = await asyncio.wait_for(
+            _sofascore.fetch_sofascore_batch(team_names), timeout=_SOFASCORE_BUDGET_S
+        )
+    except Exception as exc:
+        out["sofascore"] = {}
+        if not quiet:
+            print(f"[enrich_news] sofascore bounded-timeout/failed: {exc}", file=sys.stderr)
+    return out
+
+
+def _bounded_sync(fn, timeout_s: float, default: dict) -> dict:
+    """Run a sync callable on a daemon thread with a wall-clock bound. Returns
+    `default` (fail-degraded) if it does not finish inside timeout_s — used for
+    plain-HTTP sources (Transfermarkt swarm), never for browser/Playwright work."""
+    box: dict = {"done": False, "value": default}
+
+    def _run() -> None:
+        try:
+            box["value"] = fn() or default
+        except Exception:
+            box["value"] = default
+        finally:
+            box["done"] = True
+
+    t = threading.Thread(target=_run, daemon=True)
+    t.start()
+    t.join(timeout_s)
+    if box.get("done"):
+        return box.get("value") or default
+    return default
+
+
+def _write_news(date_str: str, rows: list[dict]) -> None:
+    """Incremental lake writer — REPLACES the daily news partition with the rows
+    built so far (daily_store.write_table semantics), so any downstream kill (worker
+    timeout, crash) still leaves a valid, current partition on disk instead of the
+    single-terminal-write loss seen 08-31..09-04. Never raises."""
+    try:
+        ds.write_table("news", date_str, rows)
+    except Exception as exc:
+        import sys as _sys
+        print(f"[enrich_news] incremental news write failed: {exc}", file=_sys.stderr)
+
+# [NEWS-A 2026-09-04] Per-source wall-clock bounds so a single hung source (or a
+# absent/broken browser) can NEVER block the (incremental) lake partition write —
+# the 2026-09 root cause was enrich_news.py timing out (900000ms worker cap) before
+# the single terminal ds.write_table() ran, leaving the news partition empty/absent
+# since 08-31. Every browser/network source is bounded; RSS always runs first and is
+# written incrementally so the news table is ALWAYS populated for the day.
+_RSS_SOURCE_BUDGET_S = 60          # all RSS feeds combined
+_GOOGLE_BUDGET_S = 180             # Google AI Mode browser batch
+_FOTMOB_BUDGET_S = 300             # FotMob browser batch
+_SOFASCORE_BUDGET_S = 300          # Sofascore NON-headless browser batch
+_TRANSFERMARKT_BUDGET_S = 240      # plain-HTTP squad swarm
+
+
 
 
 def _load_env() -> dict[str, str]:
@@ -468,49 +569,31 @@ def enrich(
         teams = teams[:limit]
     team_names = [t[0] for t in teams]
 
-    # Pre-run machine-health gate (owner instruction): before launching ANY
-    # browser-page swarm (Google AI / FotMob / Sofascore), confirm the local box
-    # is healthy enough. On an unhealthy/loaded local Windows machine we skip the
-    # browser tier entirely (degrade to RSS + Transfermarkt thin-HTTP) rather than
-    # risk the GPU-driver crash. On VPS the gate always passes. The thin-HTTP and
-    # RSS sources are unaffected — only the three browser sources are gated.
+    # [NEWS-A 2026-09-04] Machine-health gate is now ADVISORY ONLY (deprecated as a
+    # hard dependency per owner mandate): a failed gate no longer disables Google AI
+    # / FotMob / Sofascore — those sources run for the FULL slate and fail-degraded
+    # to {} when the browser/display is genuinely unavailable. Every source is
+    # wall-clock bounded (_run_browser_bounded/_bounded_sync) and the lake partition
+    # is written incrementally, so a hung source can never again leave the news
+    # table empty (the 08-31..09-04 dry-news root cause).
     browser_ok, browser_reason = _swarm.browser_workload_health_gate()
-    if not browser_ok:
-        if not quiet:
-            print(
-                f"[enrich_news] browser-swarm health gate FAILED — {browser_reason}; "
-                "skipping Google AI / FotMob / Sofascore this run",
-                file=sys.stderr,
-            )
-        use_google = False
-        use_fotmob = False
-        use_sofascore = False
+    if not browser_ok and not quiet:
+        print(
+            f"[enrich_news] browser-swarm health gate advisory — {browser_reason}; "
+            "browser sources still run (fail-degraded), bounded per source",
+            file=sys.stderr,
+        )
     elif not quiet:
         print(f"[enrich_news] browser-swarm health gate ok — {browser_reason}", flush=True)
 
     scraped_at = ds.utc_now_stamp()
     rows: list[dict] = []
 
-    # Google AI Mode — free, full slate, one shared browser context.
-    google_results: dict[str, dict] = {}
-    if use_google:
-        try:
-            google_results = asyncio.run(_fetch_google_ai_batch(team_names, date_str))
-        except Exception as exc:
-            if not quiet:
-                print(f"[enrich_news] google_ai batch failed: {exc}", file=sys.stderr)
-    for team, scraped in google_results.items():
-        rows.append({
-            "dt": date_str, "team_slug": slug(team), "source": "google_ai",
-            "summary": (scraped.get("text") or "")[:1000],
-            "raw_json": json.dumps(scraped, ensure_ascii=False),
-            "scraped_at": scraped_at,
-        })
-
-    # RSS headline scan (BBC Sport / Sky Sports / The Athletic) — free, no auth,
-    # one fetch per feed for the whole slate, then matched per team client-side.
+    # RSS headline scan (BBC / Sky / Athletic / Guardian / Olé) — free, no auth,
+    # ALWAYS runs first for the full slate and is written to the lake immediately:
+    # even if every later source hangs/dies, today's news partition exists.
     if use_rss:
-        feeds = _fetch_all_rss_feeds()
+        feeds = _bounded_sync(_fetch_all_rss_feeds, _RSS_SOURCE_BUDGET_S, {})
         rss_hits = 0
         for team in team_names:
             headlines = _rss_headlines_for_team(team, feeds)
@@ -525,15 +608,18 @@ def enrich(
             })
         if not quiet:
             print(f"[enrich_news] rss feeds:{len(feeds)}/{len(_RSS_FEEDS)} teams_matched:{rss_hits}", flush=True)
+        # FIRST incremental lake write — guarantees the partition exists.
+        if rows:
+            _write_news(date_str, rows)
 
-    # Dedicated lineup/squad-news feeds (OneFootball, Evening Standard) — free,
-    # no-auth RSS, one fetch per feed for the whole slate, matched per team. Written
-    # under their OWN source name so newsIntel.ts routes them (OneFootball→lineup,
-    # Evening Standard→news). Reuses the same RSS fetch + team-matcher as the
-    # generic headline scan; a dead feed degrades to no rows, never blocks.
+    # Dedicated lineup/squad-news feeds (OneFootball, Evening Standard, FootyStats,
+    # Goal, ESPN FC) — free, no-auth RSS, one fetch per feed for the whole slate,
+    # matched per team. Written under their OWN source name so newsIntel.ts routes
+    # them (OneFootball→lineup, others→news). A dead feed degrades to no rows,
+    # never blocks. [NEWS-A 2026-09-04] added FootyStats/Goal/ESPN-FC feeds.
     if use_dedicated_news:
         for source_name, url in _DEDICATED_NEWS_FEEDS.items():
-            items = _fetch_rss(url)
+            items = _bounded_sync(lambda u=url: _fetch_rss(u), 20, [])
             if not items:
                 if not quiet:
                     print(f"[enrich_news] {source_name} feed empty/unreachable", file=sys.stderr)
@@ -553,16 +639,17 @@ def enrich(
                 })
             if not quiet:
                 print(f"[enrich_news] {source_name} teams_matched:{matched}/{len(team_names)}", flush=True)
+        if rows:
+            _write_news(date_str, rows)
 
     # Transfermarkt — free, plain HTTP, full slate, thin-HTTP swarm cap
     # (genuinely zero browser footprint — see scrape_transfermarkt_live.py).
+    # [NEWS-A 2026-09-04] bounded by _TRANSFERMARKT_BUDGET_S (fail-degraded).
     if use_transfermarkt:
-        try:
-            tm_results = _transfermarkt.fetch_transfermarkt_batch(team_names)
-        except Exception as exc:
-            tm_results = {}
-            if not quiet:
-                print(f"[enrich_news] transfermarkt batch failed: {exc}", file=sys.stderr)
+        tm_results = _bounded_sync(
+            lambda: _transfermarkt.fetch_transfermarkt_batch(team_names),
+            _TRANSFERMARKT_BUDGET_S, {},
+        )
         for team, result in tm_results.items():
             rows.append({
                 "dt": date_str, "team_slug": slug(team), "source": "transfermarkt",
@@ -573,16 +660,32 @@ def enrich(
         if not quiet:
             print(f"[enrich_news] transfermarkt teams_matched:{len(tm_results)}/{len(team_names)}", flush=True)
 
-    # FotMob — free, Playwright headless response-interception, full slate,
-    # browser-page swarm cap (one shared browser context — see fetch_fotmob.py).
-    if use_fotmob:
+    # [NEWS-A 2026-09-04] Google AI + FotMob + Sofascore — ONE bounded event loop,
+    # each with its own budget. These run for the FULL slate whenever their flags
+    # allow (the old health-gate hard-skip is gone); a missing browser or hung site
+    # degrades that source to {} instead of disabling it or blocking the lake write.
+    browser_results: dict[str, dict] = {"google": {}, "fotmob": {}, "sofascore": {}}
+    if use_google or use_fotmob or use_sofascore:
         try:
-            fm_results = asyncio.run(_fotmob.fetch_fotmob_batch(team_names))
+            browser_results = asyncio.run(_run_browser_bounded(team_names, date_str, quiet))
         except Exception as exc:
-            fm_results = {}
             if not quiet:
-                print(f"[enrich_news] fotmob batch failed: {exc}", file=sys.stderr)
-        for team, result in fm_results.items():
+                print(f"[enrich_news] browser batch failed: {exc}", file=sys.stderr)
+
+    if use_google:
+        for team, scraped in (browser_results.get("google") or {}).items():
+            rows.append({
+                "dt": date_str, "team_slug": slug(team), "source": "google_ai",
+                "summary": (scraped.get("text") or "")[:1000],
+                "raw_json": json.dumps(scraped, ensure_ascii=False),
+                "scraped_at": scraped_at,
+            })
+        if not quiet:
+            g = browser_results.get("google") or {}
+            print(f"[enrich_news] google_ai teams_matched:{len(g)}/{len(team_names)}", flush=True)
+
+    if use_fotmob:
+        for team, result in (browser_results.get("fotmob") or {}).items():
             rows.append({
                 "dt": date_str, "team_slug": slug(team), "source": "fotmob",
                 "summary": _summary_from_fotmob(result),
@@ -590,20 +693,11 @@ def enrich(
                 "scraped_at": scraped_at,
             })
         if not quiet:
-            print(f"[enrich_news] fotmob teams_matched:{len(fm_results)}/{len(team_names)}", flush=True)
+            fm = browser_results.get("fotmob") or {}
+            print(f"[enrich_news] fotmob teams_matched:{len(fm)}/{len(team_names)}", flush=True)
 
-    # Sofascore — free, Playwright NON-headless (this site specifically fails
-    # the TLS/JS fingerprint check in headless mode — see fetch_sofascore.py),
-    # full slate, browser-page swarm cap. Needs a real display; degrades to {}
-    # on a VPS without a virtual display (Xvfb) configured — never blocks.
     if use_sofascore:
-        try:
-            sf_results = asyncio.run(_sofascore.fetch_sofascore_batch(team_names))
-        except Exception as exc:
-            sf_results = {}
-            if not quiet:
-                print(f"[enrich_news] sofascore batch failed: {exc}", file=sys.stderr)
-        for team, result in sf_results.items():
+        for team, result in (browser_results.get("sofascore") or {}).items():
             rows.append({
                 "dt": date_str, "team_slug": slug(team), "source": "sofascore",
                 "summary": _summary_from_sofascore(result),
@@ -611,9 +705,16 @@ def enrich(
                 "scraped_at": scraped_at,
             })
         if not quiet:
-            print(f"[enrich_news] sofascore teams_matched:{len(sf_results)}/{len(team_names)}", flush=True)
+            sf = browser_results.get("sofascore") or {}
+            print(f"[enrich_news] sofascore teams_matched:{len(sf)}/{len(team_names)}", flush=True)
+        if rows:
+            _write_news(date_str, rows)
 
     # Perplexity — paid, cost-gated to priority leagues / high market depth by default.
+    # [NEWS-A 2026-09-04] DEPRECATED as a hard dependency: a missing
+    # PERPLEXITY_API_KEY no longer degrades the run (the free RSS/FootyStats/
+    # FotMob/Sofascore/Transfermarkt sources above already ran and were written
+    # incrementally) — it is logged as informational only.
     if use_perplexity and api_key:
         eligible = [
             (team, league, mc) for team, league, mc in teams
@@ -622,7 +723,6 @@ def enrich(
         for i, (team, _league, _mc) in enumerate(eligible):
             structured = fetch_perplexity(team, date_str, api_key, kimi_api_key)
             if i > 0:
-                import time as _time
                 _time.sleep(PERPLEXITY_PACE)
             if structured:
                 rows.append({
@@ -634,9 +734,15 @@ def enrich(
         if not quiet:
             print(f"[enrich_news] perplexity eligible:{len(eligible)}/{len(teams)} teams", flush=True)
     elif use_perplexity and not api_key and not quiet:
-        print("[enrich_news] PERPLEXITY_API_KEY not set — skipping Perplexity, Google AI only", file=sys.stderr)
+        print(
+            "[enrich_news] PERPLEXITY_API_KEY not set — paid Sonar tier skipped "
+            "(informational; free RSS/FootyStats/FotMob/Sofascore already enriched + written)",
+            file=sys.stderr,
+        )
 
-    ds.write_table("news", date_str, rows)
+    # Final incremental write (covers the perplexity rows added above; earlier
+    # source groups were already written as they completed).
+    _write_news(date_str, rows)
     if not quiet:
         print(f"[enrich_news] teams:{len(teams)} rows:{len(rows)}", flush=True)
     return rows

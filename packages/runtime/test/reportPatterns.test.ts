@@ -289,6 +289,55 @@ describe("summarizeGreenFlags", () => {
     expect(() => summarizeGreenFlags(event)).not.toThrow();
     expect(summarizeGreenFlags(event).flagCount).toBe(0);
   });
+
+  it("SUPPRESSES pattern flags on a 1-match venue sample (the live-HTML false positive)", () => {
+    // The exact profile that produced the buggy live chip: scoringConceding
+    // with matches:1 and a flattering rate. Pattern flags are RATE evidence —
+    // below the venue n≥3 bar they must NOT fire, no matter how loud the rate.
+    const event = arsenalChelseaEvent({
+      detail: {
+        eventId: "evt-1m",
+        odds: {},
+        stats: {
+          scoringConceding: {
+            home: { matches: 1, scored_avg: 2.0, conceded_avg: 1.0 },
+            away: { matches: 1, scored_avg: 3.0, conceded_avg: 0.0 },
+          },
+          form: {
+            home: { last5: "WWWWW", streak: 5 },
+            away: { last5: "LLLLL", streak: -5 },
+          },
+        },
+        statscoverage: {},
+      },
+    });
+    const summary = summarizeGreenFlags(event);
+    expect(summary.flagCount).toBe(0);
+    expect(summary.basis).toBe("venue");
+    expect(summary.flags).toEqual([]);
+  });
+
+  it("SUPPRESSES pattern flags when the venue sample is unknown (unverifiable rate)", () => {
+    const event = arsenalChelseaEvent({
+      detail: {
+        eventId: "evt-nn",
+        odds: {},
+        stats: {
+          scoringConceding: {
+            home: { scored_avg: 2.4, conceded_avg: 0.6 },
+            away: { scored_avg: 0.8, conceded_avg: 2.2 },
+          },
+          form: {
+            home: { last5: "WWWWD", streak: 4 },
+            away: { last5: "LLDLL", streak: -2 },
+          },
+        },
+        statscoverage: {},
+      },
+    });
+    const summary = summarizeGreenFlags(event);
+    expect(summary.flagCount).toBe(0);
+  });
 });
 
 describe("compareGreenFlagSummaries", () => {

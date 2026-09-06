@@ -21,6 +21,48 @@ import { runOracleBetMarketEngine } from "@oracle/engine";
 import { validateNewsItem } from "./newsV2.js";
 import type { SportyBetEvent } from "./selectFixtures.js";
 
+// ── [2026-09-05 Phase 7] banned/events gate ───────────────────────────────────
+export interface BannedEvents {
+  read: boolean;
+  set: Set<string>;
+}
+
+/** Read the daily banned/events artifact written by fetch_sportybet_api
+ *  (banned_events_{date}.json → eventIds). Fail-open: absent ⇒ empty set. */
+export function loadBannedEvents(date: string): BannedEvents {
+  const candidates = [
+    join(process.cwd(), ".tmp", `banned_events_${date}.json`),
+    join(process.cwd(), ".tmp", `banned_events_today.json`),
+  ];
+  for (const p of candidates) {
+    try {
+      if (!existsSync(p)) continue;
+      const raw = JSON.parse(readFileSync(p, "utf8")) as { eventIds?: string[] };
+      const ids = raw.eventIds;
+      if (Array.isArray(ids)) {
+        return { read: true, set: new Set(ids.map(String)) };
+      }
+    } catch {
+      // try the next candidate
+    }
+  }
+  return { read: false, set: new Set() };
+}
+
+const _bannedCache = new Map<string, BannedEvents>();
+
+/** Whether an eventId is currently on the banned list (cached per-day; the
+ *  artifact's 15-min TTL bounds staleness — fail-open to false). */
+export function isBannedEventId(eventId: string): boolean {
+  const date = new Date().toISOString().slice(0, 10);
+  let entry = _bannedCache.get(date);
+  if (!entry) {
+    entry = loadBannedEvents(date);
+    _bannedCache.set(date, entry);
+  }
+  return entry.set.has(eventId);
+}
+
 /** [BTB v3 Stage 18] One named platform's pre-match prediction — matches the
  *  engine's Consensus Cross-Examination intake exactly. */
 export interface PlatformPrediction {
@@ -154,6 +196,11 @@ export function toOracleEngineFixture(
     away: e.away,
     league: e.league ?? "",
     kickoffUtc: e.kickoff_utc ?? "",
+    // [2026-09-05 Phase 7] banned/events gate input — the feed/event's own
+    // flag wins; fall back to the daily banned artifact lookup by eventId.
+    ...(e.eventId
+      ? { banned: e.banned === true || isBannedEventId(e.eventId) }
+      : {}),
     // [M2 fix] venueSplitUsed is DERIVED from real venue-tagged xG data — no
     // longer hard-coded false. A genuine home/away venue split (both sides have
     // ≥1 venue-conditioned xG match) means the season averages already carry the

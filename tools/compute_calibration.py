@@ -36,6 +36,44 @@ OUT = ROOT / ".tmp/oracle-store/calibration_factor.json"
 N0 = 50.0  # shrinkage pseudo-count (Benter-style prior strength)
 
 
+def compute_ece(rows: list[tuple[float, float]], k: int = 10) -> float:
+    """Expected Calibration Error: bin predictions into k bins; for each bin
+    |mean predicted prob (confidence) - mean outcome (accuracy)| weighted by
+    the bin's share. Bins are merged away when empty so small ledgers don't
+    fabricate a false ECE."""
+    if not rows:
+        return 0.0
+    k = min(k, len(rows))
+    if k < 2:
+        return 0.0
+    width = 1.0 / k
+    n_tot = len(rows)
+    ece = 0.0
+    for i in range(k):
+        bin_lo = i * width
+        bin_hi = (i + 1) * width if i < k - 1 else 1.0 + 1e-9
+        bin_rows = [(mp, o) for mp, o in rows if bin_lo <= mp < bin_hi]
+        if not bin_rows:
+            continue
+        conf = sum(mp for mp, _ in bin_rows) / len(bin_rows)   # mean predicted
+        acc = sum(o for _, o in bin_rows) / len(bin_rows)      # mean outcome
+        ece += abs(conf - acc) * (len(bin_rows) / n_tot)
+    return ece
+
+
+def group_metrics(rows: list[tuple[float, float]]) -> dict:
+    """Brier + ECE + base rate for one group of (mp, outcome) rows."""
+    if not rows:
+        return {"n": 0, "wins": 0, "baseRate": None, "brier": None, "ece": None}
+    n = len(rows)
+    brier = sum((mp - o) ** 2 for mp, o in rows) / n
+    return {"n": n, "wins": sum(1 for _, o in rows if o == 1.0),
+            "baseRate": round(sum(o for _, o in rows) / n, 4),
+            "brier": round(brier, 5),
+            "ece": round(compute_ece(rows), 5)}
+
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--min-n", type=int, default=30, help="minimum resolved records to accept the factor")
@@ -82,7 +120,8 @@ def main() -> int:
                     continue
             except ValueError:
                 pass  # undecidable date — keep (ledger discipline is upstream)
-        usable.append((float(mp), 1.0 if outcome == "win" else 0.0))
+        family = str(r.get("family") or "").strip() or "untyped"
+        usable.append((float(mp), 1.0 if outcome == "win" else 0.0, family))
 
     n = len(usable)
     now = datetime.now(timezone.utc).isoformat()
@@ -93,17 +132,32 @@ def main() -> int:
                                    "computedAt": now}, indent=2))
         return 0
 
-    sum_po = sum(mp * o for mp, o in usable)
-    sum_p2 = sum(mp * mp for mp, _ in usable)
+    sum_po = sum(mp * o for mp, o, _ in usable)
+    sum_p2 = sum(mp * mp for mp, _, _ in usable)
     f_star = (sum_po / sum_p2) if sum_p2 > 0 else 1.0
     shrink = n / (n + N0)
     factor = 1.0 + (f_star - 1.0) * shrink
 
     def brier(f):
-        return sum((min(1.0, max(1e-6, mp * f)) - o) ** 2 for mp, o in usable) / n
+        return sum((min(1.0, max(1e-6, mp * f)) - o) ** 2 for mp, o, _ in usable) / n
 
     b_before, b_after = brier(1.0), brier(factor)
     accepted = 0.7 <= factor <= 1.0 and b_after < b_before
+
+    # [P7 Mission 7] Per-family Brier/ECE + base-rate breakdown (the available
+    # methodTag-like segmentation on the ledger — O1–O5 override tags need
+    # ledger wiring upstream, noted honestly below). Groups smaller than 5 fold
+    # into overall so tiny samples never fabricate a family-level ECE.
+    from collections import defaultdict
+    families: dict[str, list[tuple[float, float]]] = defaultdict(list)
+    for mp, o, fam in usable:
+        families[fam].append((mp, o))
+    breakdown = {fam: group_metrics(rows) for fam, rows in
+                 sorted(families.items())}
+    small = {fam: m for fam, m in breakdown.items() if m["n"] < 5}
+    for fam in small:
+        breakdown[fam]["note"] = "n<5 — folded into overall, not trusted"
+    breakdown["all"] = group_metrics([(mp, o) for mp, o, _ in usable])
 
     out = {
         "factor": round(factor, 4),
@@ -116,11 +170,17 @@ def main() -> int:
         "minN": args.min_n,
         "windowDays": args.window_days,
         "method": "brier-optimal-multiplicative-shrunk",
+        "calibrationBreakdown": breakdown,
+        "calibrationMethod": "brier+ece-per-family (Mission 7; O1-O5 tags not yet on ledger)",
         "computedAt": now,
     }
     OUT.write_text(json.dumps(out, indent=2))
     print(f"calibration factor: {out['factor']} (n={n}, accepted={accepted}, "
           f"Brier {b_before:.4f} -> {b_after:.4f})")
+    for fam, m in breakdown.items():
+        if m["brier"] is not None:
+            print(f"  [{fam}] n={m['n']} baseRate={m['baseRate']} "
+                  f"brier={m['brier']} ece={m['ece']}")
     return 0 if accepted else 0  # non-acceptance is honest reporting, not failure
 
 

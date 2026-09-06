@@ -179,7 +179,16 @@ def _fotmob_xg_has_teams(tools_dir: Path) -> bool:
 # too). packages/runtime/test/srlPatterns.test.ts cross-checks the two
 # source files' regex literals for parity on every test run.
 _SRL_VIRTUAL_RE = re.compile(
-    r"simulated\s*reality|\bsrl\b|e-?soccer|esports?|virtual\s*(football|soccer|sport)?",
+    r"simulated\s*reality|\bsrl\b|\be-?soccer\b|\besports?\b|virtual\s*(football|soccer|sport)?",
+    re.IGNORECASE,
+)
+
+# [2026-09-05 Phase 8] Youth/reserve/women detection — REAL football but outside
+# the daily senior-football slate (thin SportyBet markets). Token-anchored so
+# "ground"/"Penn State"/"Oulu" never false-positive. Must stay byte-equivalent
+# to packages/runtime/src/srlPatterns.ts's YOUTH_RESERVE_WOMEN_RE.
+_YOUTH_RESERVE_WOMEN_RE = re.compile(
+    r"\b(u\d{1,2}|u-\d{1,2}|youth|junior|juniors|reserves?|reservas?|reservisten?\b|b[\s-]?team|women|womens|wom[ae]n|ladies|femenino|feminino|da[mv]s|sa[mv]\b)",
     re.IGNORECASE,
 )
 

@@ -28,6 +28,25 @@ const HEADERS = {
 
 const FETCH_TIMEOUT_MS = 15_000;
 
+// [2026-09-05 Phase 7 — P9 leftover] Site-up probe: cheapest truthy endpoint.
+const PROBE_URL = "https://www.sportybet.com/api/ng/orders/config/cutbet";
+
+/** Fast probe whether SportyBet is reachable (site up, not a local-resolver
+ *  outage). Returns {up, statusMs}. Fail-closed to up=false on any error —
+ *  a distinct cause from "lake stale/batch missing". */
+export async function isSiteUp(timeoutMs = 6_000): Promise<{ up: boolean; statusMs: number }> {
+  const t0 = Date.now();
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    const res = await fetch(PROBE_URL, { signal: ctrl.signal });
+    clearTimeout(timer);
+    return { up: res.ok, statusMs: Date.now() - t0 };
+  } catch {
+    return { up: false, statusMs: Date.now() - t0 };
+  }
+}
+
 function fetchWithTimeout(url: string, opts: RequestInit = {}): Promise<Response> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
@@ -104,6 +123,24 @@ export async function bookAccumulator(picks: ActionablePick[]): Promise<BookingR
       );
       unmatched.push(pick);
       continue;
+    }
+
+    // [2026-09-05 Phase 5] Kickoff-in-future pre-gate: the SportyBet event
+    // carries estimateStartTime (epoch ms). A kickoff that already passed (or
+    // is inside the 45-min tradability buffer) is untradable — skip the leg
+    // rather than bind at a stale price. Absent/undecodable time ⇒ proceed
+    // (the sidecar is pre-match by construction).
+    const estStart = eventData.estimateStartTime;
+    if (typeof estStart === "number" && Number.isFinite(estStart)) {
+      const kickoffMs =
+        estStart > 1e12 ? estStart : estStart * 1000; // epoch-ms vs epoch-s
+      if (Number.isFinite(kickoffMs) && kickoffMs - Date.now() < 45 * 60 * 1000) {
+        process.stderr.write(
+          `[booking] ${pick.home} vs ${pick.away}: kickoff passed or inside 45-min buffer — skipping leg\n`
+        );
+        unmatched.push(pick);
+        continue;
+      }
     }
 
     const mapping = mapMarket(pick.market, pick.side);

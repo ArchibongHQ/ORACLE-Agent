@@ -196,3 +196,43 @@ describe("mapMarket — catalog fallback (PR-15)", () => {
     expect(m?.sportySelection).toBe("Yes");
   });
 });
+
+describe("mapMarket — DC&OU combos (2026-09-05 Phase 5, owner decision 2)", () => {
+  it("books the EXACT combined market when the catalogue carries it — never plain Double Chance", () => {
+    // "Combo" catalog entry "Double Chance & Total" has the verbatim outcome
+    // "Home/Draw & Over 2.5" → the exact DC&O2.5 market wins.
+    const m = mapMarket("Combo", "Home/Draw & Over 2.5");
+    expect(m).not.toBeNull();
+    expect(m!.sportySelection).toBe("Home/Draw & Over 2.5");
+    expect(m!.sportyMarket).toBe("Double Chance & Total");
+    expect(m!.family).toBe("combo");
+    // case-insensitive side regex — "& Over" (capital O) must still match
+    expect(m!.sportyMarket).not.toBe("Double Chance");
+    expect(m!.sportyMarket).not.toBe("1X2");
+  });
+
+  it("falls back to the GOAL leg as ONE selection when the catalogue has no exact combo", () => {
+    // "Home or Over 2.5" has no catalogued combo outcome → the Over component
+    // as a single Over/Under selection, never a plain-DC substitute, never two legs.
+    const m = mapMarket("Combo", "Home or Over 2.5");
+    expect(m).not.toBeNull();
+    expect(m!.sportySelection).toBe("Over 2.5");
+    expect(m!.sportyMarket).toBe("Over/Under");
+    expect(m!.line).toBe(2.5);
+    expect(m!.family).toBe("goals_ou");
+  });
+
+  it("exact combined market wins when the catalogue carries it (verbose cat too)", () => {
+    for (const cat of ["Combo", "Double Chance & Over/Under 2.5"]) {
+      const m = mapMarket(cat, "Home/Draw & Over 2.5");
+      expect(m).not.toBeNull();
+      expect(m!.sportySelection).toBe("Home/Draw & Over 2.5");
+      expect(m!.sportyMarket).toBe("Double Chance & Total");
+      expect(m!.family).toBe("combo");
+    }
+  });
+
+  it("combo without a parseable line stays unmatched (never guessed)", () => {
+    expect(mapMarket("Combo", "Home/Draw & Over")).toBeNull();
+  });
+});

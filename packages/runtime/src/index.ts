@@ -218,6 +218,9 @@ export {
   runOracleBetMarketSlate,
   toOracleEngineFixture,
   loadPlatformByFixture,
+  // [2026-09-05 Phase 7] banned/events gate helper — worker pre-filters
+  // booking legs, runtime checks before the engine
+  isBannedEventId,
 } from "./oracleBetMarketSlate.js";
 export type { CounterLeg, LegVerdict, PuntLeg } from "./punt.js";
 export {

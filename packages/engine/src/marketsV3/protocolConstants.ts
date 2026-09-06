@@ -1,0 +1,112 @@
+/** [2026-09-05 Phase 9 — Independent-Pass v2 protocol constants]
+ *
+ *  THE single frozen home for every protocol threshold the VL gates, the H2H
+ *  ladder, the step-0 checks and the ship floor read. Owner-tunable via env
+ *  vars (each override is logged ONCE at first read — a silent re-tune is
+ *  exactly what this module exists to prevent). No I/O beyond the env log.
+ *
+ *  Consumers: marketsV3/protocolGates.ts (the gate evaluator), the engine's
+ *  analyzeFixture wiring, and the §13 golden-parity tests which assert the
+ *  EXACT frozen numbers the owner signed off on. */
+
+function num(name: string, def: number, lo: number, hi: number): number {
+  const raw = process.env[`ORACLE_${name}`];
+  if (raw === undefined || raw === "") return def;
+  const v = Number(raw);
+  if (!Number.isFinite(v) || v < lo || v > hi) {
+    process.stderr.write(
+      `[protocol] ORACLE_${name}=${raw} out of range [${lo},${hi}] — frozen default ${def} kept\n`,
+    );
+    return def;
+  }
+  process.stderr.write(`[protocol] ORACLE_${name}=${v} (owner override, default ${def})\n`);
+  return v;
+}
+
+/** §6 environment band — a fixture whose goals environment falls outside the
+ *  band is a step-0 exclusion (unscoreable slate context, not a pick). */
+export const ENV_BAND = {
+  min: num("ENV_BAND_MIN", 1.2, 0, 10),
+  max: num("ENV_BAND_MAX", 4.5, 0, 10),
+} as const;
+
+/** §5 H2H ladder rungs R1–R4 (dominance → volatility classification). */
+export const H2H_LADDER = {
+  /** R1 DOMINANT: one side won >= this share of the last-N meetings. */
+  r1DominantShare: num("H2H_R1_SHARE", 0.8, 0.5, 1),
+  /** R2 VOLATILE: no rung-1 dominance and results split — favourites priced
+   *  off H2H alone carry reduced confidence. */
+  r2VolatileShare: num("H2H_R2_SHARE", 0.5, 0.3, 0.8),
+  /** Minimum meetings for ANY rung classification (below → R0 UNKNOWN). */
+  minMeetings: num("H2H_MIN_MEETINGS", 4, 2, 10),
+  /** Stale-guard: meetings older than this many days are excluded from the ladder. */
+  staleDays: num("H2H_STALE_DAYS", 900, 100, 3000),
+} as const;
+
+/** §7 variance-checklist edge weights (the ranker's tie-break contribution). */
+export const EDGE_WEIGHTS = {
+  consensus: num("EDGE_W_CONSENSUS", 1.0, 0, 5),
+  greenFlags: num("EDGE_W_GREENFLAGS", 0.6, 0, 5),
+  edge: num("EDGE_W_EDGE", 0.8, 0, 5),
+  tier: num("EDGE_W_TIER", 0.4, 0, 5),
+  goalsBoost: num("EDGE_W_GOALSBOOST", 0.02, 0, 0.2),
+} as const;
+
+/** VL gate thresholds (each gate's exact bar, all frozen numbers). */
+export const VL = {
+  /** VL-1 no-score H2H lock: meetings with 0 goals for either side lock the
+   *  fixture to singles and cap post-gate confidence. */
+  v1NoScoreConfCap: num("VL1_CONF_CAP", 0.6, 0, 1),
+  /** VL-2 early-season deflator (played < threshold matches). */
+  v2EarlySeasonPlayed: num("VL2_EARLY_PLAYED", 6, 1, 20),
+  v2EarlySeasonDeflator: num("VL2_DEFLATOR", 0.75, 0, 1),
+  /** VL-2's λ-skew cap — a goals environment above this is capped (Kilmarnock §13). */
+  v2SkewCap: num("VL2_SKEW_CAP", 2.6, 1, 8),
+  /** VL-4 elite-cup Asian Handicap floor (line must be at least this). */
+  v4EliteCupAhFloor: num("VL4_AH_FLOOR", 2.5, 0, 5),
+  /** VL-5 low-λ stress test: a side pick must survive λ_home+λ_away = 2.0 with
+   *  p >= this to ship out of a totals-conflict fixture. */
+  v5StressLambda: num("VL5_STRESS_LAMBDA", 2.0, 0, 6),
+  v5StressMinP: num("VL5_STRESS_MIN_P", 0.45, 0, 1),
+  /** VL-6 team-total gates (per-game rates). */
+  v6Over15PerGame: num("VL6_O15_RATE", 2.0, 0, 6),
+  v6Over05PerGame: num("VL6_O05_RATE", 1.2, 0, 6),
+  /** VL-7 BTTS gate: both sides must score >= this rate, non-derby, and the
+   *  H2H unders share must be below the bar. */
+  v7BttsMinRate: num("VL7_BTTS_RATE", 1.1, 0, 6),
+  v7H2hUndersMax: num("VL7_H2H_UNDERS", 0.6, 0, 1),
+  /** VL-10 combo discipline: every combo leg must carry at least this model prob. */
+  v10ComboMinLegProb: num("VL10_LEG_PROB", 0.75, 0, 1),
+  /** VL-8 market-agreement: model vs de-vigged market must agree within this
+   *  many probability points, else the candidate is flagged (not dropped). */
+  v8AgreementMaxPp: num("VL8_AGREEMENT_PP", 12, 0, 40),
+} as const;
+
+/** Post-gate ship floor — a candidate under this model probability never ships. */
+export const SHIP_FLOOR = num("SHIP_FLOOR", 0.55, 0, 1);
+
+/** §12.4 resolve-failure taxonomy S1–S11 — stamped on BetRecords by the
+ *  resolve/calibration path so the ledger can separate OUR failure modes
+ *  from upstream ones. Order is the canonical precedence (first match wins). */
+export const FAILURE_TAGS = {
+  S1: "sportybet site unreachable (probe down)",
+  S2: "scrape produced 0 usable events",
+  S3: "odds snapshot missing for pick",
+  S4: "kickoff passed before resolution window",
+  S5: "fixture/event on banned list at resolve time",
+  S6: "market not quoted at fresh-odds re-check",
+  S7: "engine gate vetoed the pick pre-ship",
+  S8: "booking could not match the selection",
+  S9: "report not delivered (send failure)",
+  S10: "resolve job errored (exception)",
+  S11: "ledger write failed after resolution",
+} as const;
+
+export type FailureTag = keyof typeof FAILURE_TAGS;
+
+/** Guard: the frozen object must not be mutated at runtime. */
+Object.freeze(ENV_BAND);
+Object.freeze(H2H_LADDER);
+Object.freeze(EDGE_WEIGHTS);
+Object.freeze(VL);
+Object.freeze(FAILURE_TAGS);

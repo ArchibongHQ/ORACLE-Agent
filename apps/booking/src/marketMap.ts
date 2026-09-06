@@ -48,6 +48,43 @@ export function mapMarket(cat: string, side: string | null): MarketMapping | nul
   const lineFrom = (raw: string | null): string | null =>
     raw?.match(/(\d+(?:\.\d+)?)/)?.[1] ?? null;
 
+  // ── DC&OU / or-side combos [2026-09-05 Phase 5, owner decision 2] ─────────
+  // MUST precede the 1x2/DC branches: "Home/Draw & Over 2.5" contains "draw"
+  // and "Double Chance & Over 2.5" contains "double chance", and either would
+  // misroute into the plain-DC branch — a wrong-market bind (booking DC when
+  // the pick is DC&O2.5). Per decision 2, a combo books the EXACT combined
+  // market when the catalogue carries it (real scraped SportyBet names via
+  // catalogFallback — "Double Chance & Over/Under 2.5" with outcome
+  // "Home/Draw & Over 2.5"); the fallback is the strongest GOAL leg (the
+  // Over component) as ONE selection — NEVER decomposed into two legs.
+  const isCombo =
+    /&\s*over/i.test(side ?? "") ||
+    /\bor\s+over\s*\d/i.test(side ?? "") ||
+    (c.includes("combo") && /over\s*\d/.test(s));
+  if (isCombo) {
+    // EXACT combined market first: resolve through the canonical "Combo"
+    // FamilyLabel (NOT the raw cat — a verbose cat like "Double Chance &
+    // Over/Under 2.5" isn't a FamilyLabel and its loose name search can bind
+    // a PLAIN Double Chance entry, the exact wrong-market bind decision 2
+    // forbids). The family-narrowed search matches the verbatim scraped
+    // outcome ("Home/Draw & Over 2.5") on the real "Double Chance & Total"
+    // catalog entry when the book carries it.
+    const exact = catalogFallback("Combo", side);
+    if (exact && exact.family === "combo") return exact;
+    // Fallback: the strongest GOAL leg (the Over component) as ONE selection —
+    // never decomposed into two legs, never a plain-DC substitute.
+    const line = lineFrom(side);
+    if (line) {
+      return {
+        sportyMarket: "Over/Under",
+        sportySelection: `Over ${line}`,
+        line: parseFloat(line),
+        family: "goals_ou",
+      };
+    }
+    return null;
+  }
+
   // ── 1x2 / Match Result ───────────────────────────────────────────────────
   if (c.includes("1x2") || c.includes("match result") || c.includes("full time result")) {
     if (s.includes("home") || s.includes("1"))

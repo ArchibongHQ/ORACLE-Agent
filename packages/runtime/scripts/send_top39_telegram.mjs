@@ -9,10 +9,18 @@
  *  Usage (from repo root or packages/runtime):
  *    node packages/runtime/scripts/send_top39_telegram.mjs 2026-08-31
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { gzipSync as gzipFileSync } from "node:zlib";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { sendTelegramDocument, sendTelegramText } from "@oracle/notify";
+import { sendTelegramDocument } from "@oracle/notify";
+
+/** gzip file→file at a fixed level (zlib.gzipSync only accepts buffers). */
+function gzipSync(src, dest, level) {
+  const buf = readFileSync(src);
+  const zipped = gzipFileSync(buf, { level });
+  writeFileSync(dest, zipped);
+}
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dir, "../../..");
@@ -46,57 +54,91 @@ if (!rows.length) {
 }
 const goalRich = rows.filter((c) => c.goalProfile === "goals-rich");
 
-const fmt = (c, i) =>
-  `${String(i).padStart(2, "0")}. ${c.home} v ${c.away} — ${c.market} @ ` +
-  `${(c.bookOdds ?? c.odds ?? 0).toFixed(2)} | p${Math.round((c.modelProb ?? 0) * 100)}% ` +
-  `EV +${((c.ev ?? 0) * 100 || 0).toFixed(1)}pp | ${c.tier ?? "?"}` +
-  (c.lambdaBasis ? ` λ:${c.lambdaBasis}` : "") +
-  (c.goalProfile === "goals-rich" ? " ⚽" : "");
-
 // ── Caption (≤1024 chars) on the document itself ─────────────────────────────
+// [2026-09-05 Phase 1 — owner decision 5] Picks live ONLY in the HTML report.
+// The caption carries the slate headline + P6 fresh-odds delta + booking code.
+// NO enumerated picks list in Telegram text.
 const grCount = goalRich.length;
 const avgEv = (rows.reduce((s, c) => s + (c.ev ?? 0), 0) / rows.length) * 100;
-const caption =
-  `🏆 ORACLE Top-39 — ${date} (engine v3 re-run, BTB doctrine)\n` +
-  `⚽ Goal-rich aligned: ${grCount}/${rows.length} picks · avg EV +${avgEv.toFixed(1)}pp · ` +
-  `${payload.fixturesAnalyzed ?? "?"} fixtures analyzed\n` +
-  `De-vigged market prior + G1–G7 gates + base-rate anchoring (Gate 12) + ` +
-  `Devil's-Advocate pass. Under-goals ban enforced. ⚽ = goals-rich pick.\n` +
-  `Top 5:\n` +
-  rows
-    .slice(0, 5)
-    .map((c, i) => fmt(c, i + 1))
-    .join("\n");
+const fixtureCount = payload.fixtureCount ?? new Set(rows.map((c) => `${c.home}|${c.away}`)).size;
+const fillerCount = rows.filter((c) => c.fillerTier3).length;
 
-// ── Full ranked list as text message(s), goals-rich section first ───────────
-const sections = [];
-if (goalRich.length) {
-  sections.push(
-    `⚽ GOALS-RICH PICKS (${grCount}) — high-probability, data-backed goal markets:\n` +
-      goalRich.map((c) => fmt(c, rows.indexOf(c) + 1)).join("\n")
-  );
+// [P6 Mission 1] Fresh-odds delta (written by tools/refresher_odds_delta.py).
+// Fail-open: absent artifact → honest "not run" line, never fabricated.
+let deltaLine = "Fresh-odds delta: not re-verified this run";
+try {
+  const deltaPath = join(ROOT, ".tmp", `odds_delta_${date}.json`);
+  if (existsSync(deltaPath)) {
+    const d = JSON.parse(readFileSync(deltaPath, "utf8"));
+    deltaLine =
+      `Fresh-odds delta: kept ${d.kept ?? 0} · moved ${d.moved ?? 0} · changed ${d.changed ?? 0}` +
+      ` · dropped ${d.dropped ?? 0} · unverified ${d.unverified ?? 0}`;
+  }
+} catch {
+  /* fail-open */
 }
-const rest = rows.filter((c) => c.goalProfile !== "goals-rich");
-for (let i = 0; i < rest.length; i += 14) {
-  sections.push(
-    `📋 FULL RANKED LIST (${i + 1}–${Math.min(i + 14, rest.length)} of ${rest.length} non-goal picks):\n` +
-      rest
-        .slice(i, i + 14)
-        .map((c) => fmt(c, rows.indexOf(c) + 1))
-        .join("\n")
-  );
+
+// [Phase 5] Stake-free booking code (auto-fired when the report lands; written
+// to .tmp/booking_{date}.json). Fail-open: absent → the code ships when ready.
+let bookingLine = "Booking: pending";
+try {
+  const bookingPath = join(ROOT, ".tmp", `booking_${date}.json`);
+  if (existsSync(bookingPath)) {
+    const b = JSON.parse(readFileSync(bookingPath, "utf8"));
+    if (b.code) {
+      bookingLine = `Booking code: ${b.code}${b.loadUrl ? `\n🔗 ${b.loadUrl}` : ""}`;
+    } else if (b.error) {
+      bookingLine = `Booking: unavailable (${b.error})`;
+    }
+  }
+} catch {
+  /* fail-open */
 }
+
+const caption =
+  `🏆 ORACLE daily slate — ${date} (engine v3, 50-pick unification)\n` +
+  `⚽ Picks: ${rows.length} rows across ${fixtureCount} fixtures ` +
+  `(${grCount} goal-rich, ${fillerCount} T3 fillers flagged) · avg EV +${avgEv.toFixed(1)}pp\n` +
+  `📊 ${payload.fixturesAnalyzed ?? "?"} fixtures analyzed · ` +
+  `index source: ${payload.indexSource ?? "sidecar"} · feed today ` +
+  `${payload.feedHealth?.todayCount ?? "?"}/${payload.feedHealth?.itemCount ?? "?"}\n` +
+  `${deltaLine}\n${bookingLine}\n` +
+  `📌 Full ranked picks live ONLY in the attached HTML report — nothing enumerated here.`;
 
 let okDoc = false;
 if (existsSync(htmlPath)) {
-  okDoc = await sendTelegramDocument(TOKEN, CHAT, htmlPath, caption);
-}
-console.log(`document delivered: ${okDoc}`);
-
-for (const s of sections) {
-  // Telegram hard cap 4096 chars per message.
-  for (let i = 0; i < s.length; i += 3900) {
-    await sendTelegramText(TOKEN, CHAT, s.slice(i, i + 3900));
+  // [2026-09-05 Phase 0] Telegram documents >50MB are rejected (DocumentTooBig).
+  // >40MB → auto-gzip (level 9) to a .html.gz sibling and send THAT instead —
+  // gzip on the real 09-04 full-slate artifact measured 12.5× (54.7MB → 4.1MB).
+  // A gzipped card still exceeds 50MB (pathological, near-incompressible) is
+  // logged honestly and skipped — no Telegram failure recorded.
+  const size = statSync(htmlPath).size;
+  const GZIP_THRESHOLD_BYTES = 40 * 1024 * 1024;
+  const MAX_DOCUMENT_BYTES = 50 * 1024 * 1024;
+  let sendPath = htmlPath;
+  let captionExtra = "";
+  if (size > GZIP_THRESHOLD_BYTES) {
+    const gzPath = `${htmlPath}.gz`;
+    gzipSync(htmlPath, gzPath, 9);
+    const gzSize = statSync(gzPath).size;
+    console.log(
+      `document gzip: ${size} bytes → ${gzPath} (${gzSize} bytes, ${(size / gzSize).toFixed(1)}× smaller)`
+    );
+    sendPath = gzPath;
+    captionExtra = `\n📦 HTML is ${size} bytes (>40MB) — shipped gzipped as ${gzPath.split(/[\\/]/).pop()} (${gzSize} bytes).`;
+    if (gzSize > MAX_DOCUMENT_BYTES) {
+      console.log(
+        `document skipped: ${gzPath} is ${gzSize} bytes (gzip still > 50MB Telegram cap)`
+      );
+      sendPath = null;
+    }
+  } else if (size > MAX_DOCUMENT_BYTES) {
+    console.log(`document skipped: ${htmlPath} is ${size} bytes (> 50MB Telegram cap)`);
+    sendPath = null;
+  }
+  if (sendPath) {
+    okDoc = await sendTelegramDocument(TOKEN, CHAT, sendPath, caption + captionExtra);
   }
 }
-console.log(`delivered ${sections.length} text section(s) + document for ${date}`);
+console.log(`document delivered: ${okDoc}`);
+console.log(`caption-only delivery for ${date} — picks live in the HTML (owner decision 5)`);

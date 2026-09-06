@@ -150,11 +150,23 @@ export function acquireDaily(): Promise<number> {
 // enrich_news.py populates the lake/file cache for ALL scraped fixtures here, so
 // downstream analysis (the goals pipeline runs cacheOnly) reads pre-enriched data
 // and never launches per-fixture live scraping mid-analysis.
+//
+// [NEWS-A 2026-09-04] Explicit 25-minute timeoutMs (was the 15-minute
+// DEFAULT_PYTHON_TIMEOUT_MS — the 900000ms kill that fired before the news
+// partition write ran, leaving the news lake empty since 08-31). Paired with
+// enrich_news.py's own per-source wall-clock bounds + incremental lake writes,
+// so even a still-expiring run now leaves a valid partial partition on disk
+// instead of none at all.
+export const NEWS_ENRICH_TIMEOUT_MS = 25 * 60 * 1000; // 25 min
+
 export function runNewsEnrichment(): Promise<void> {
   if (!config.enableNewsIntel) return Promise.resolve();
   const python = PYTHON_BIN;
   const script = join(ROOT, "tools", "enrich_news.py");
-  return runPythonScript(python, script, [], { cwd: ROOT }).then(({ err, stdout, stderr }) => {
+  return runPythonScript(python, script, [], {
+    cwd: ROOT,
+    timeoutMs: NEWS_ENRICH_TIMEOUT_MS,
+  }).then(({ err, stdout, stderr }) => {
     if (stdout) process.stdout.write(stdout);
     if (stderr) process.stderr.write(stderr);
     if (err) process.stderr.write(`enrich_news error: ${err.message}\n`);

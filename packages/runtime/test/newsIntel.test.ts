@@ -555,3 +555,81 @@ describe("enrichWithNewsIntelReport — keyless mode", () => {
     warnSpy.mockRestore();
   });
 });
+
+// ── [2026-09-05 Phase 6 — news cleanup] one headline per row + entity-decode-once
+describe("lakeRowToSoftContext — Phase 6 headline split", () => {
+  it("splits an rss_news '|'-joined summary into one softContext item per headline (deduped, order kept)", async () => {
+    vi.mocked(loadDailyNews).mockImplementation(async (_dt: string, slug: string) => {
+      if (slug === "arsenal") {
+        return [
+          {
+            source: "rss_news",
+            summary: "Headline one | Headline two | Headline one | Headline three",
+            rawJson: "[]",
+            scrapedAt: "2026-06-21T00:00:00Z",
+          },
+        ];
+      }
+      return [];
+    });
+    const jobs = [job("Arsenal", "Chelsea")];
+    const result = await enrichWithNewsIntel(jobs, {});
+    const soft = result[0]?.state?.telemetry?.softContext as Array<{
+      kind: string;
+      text: string;
+      source: string;
+    }>;
+    // the duplicate "Headline one" is dropped; one item per headline remains
+    expect(soft.map((s) => s.text)).toEqual(["Headline one", "Headline two", "Headline three"]);
+    expect(soft.every((s) => s.kind === "news")).toBe(true);
+    expect(soft.every((s) => s.source === "rss-lake")).toBe(true);
+  });
+
+  it("entity-decodes a stored escaped summary exactly once (no '&amp;amp;' leak)", async () => {
+    vi.mocked(loadDailyNews).mockImplementation(async (_dt: string, slug: string) => {
+      if (slug === "arsenal") {
+        return [
+          {
+            source: "rss_news",
+            summary: "Chiesa &amp; Endo left out",
+            rawJson: "[]",
+            scrapedAt: "2026-06-21T00:00:00Z",
+          },
+        ];
+      }
+      return [];
+    });
+    const jobs = [job("Arsenal", "Chelsea")];
+    const result = await enrichWithNewsIntel(jobs, {});
+    const soft = result[0]?.state?.telemetry?.softContext as Array<{ text: string }>;
+    expect(soft).toHaveLength(1);
+    // ONE decode level: the stored "&amp;" reads as a literal "&" downstream,
+    // so the report's esc() can never produce a "&amp;amp;" double-escape.
+    expect(soft[0]?.text).toBe("Chiesa & Endo left out");
+  });
+
+  it("leaves a single-headline summary untouched (no phantom split)", async () => {
+    vi.mocked(loadDailyNews).mockImplementation(async (_dt: string, slug: string) => {
+      if (slug === "arsenal") {
+        return [
+          {
+            source: "onefootball",
+            summary: "Saka starts; Martinelli doubtful",
+            rawJson: "[]",
+            scrapedAt: "2026-06-21T00:00:00Z",
+          },
+        ];
+      }
+      return [];
+    });
+    const jobs = [job("Arsenal", "Chelsea")];
+    const result = await enrichWithNewsIntel(jobs, {});
+    const soft = result[0]?.state?.telemetry?.softContext as Array<{
+      kind: string;
+      text: string;
+    }>;
+    expect(soft).toHaveLength(1);
+    expect(soft[0]?.kind).toBe("lineup");
+    expect(soft[0]?.text).toBe("Saka starts; Martinelli doubtful");
+  });
+});

@@ -52,6 +52,8 @@
 // [Phase 2] imports for the absorbed modules below (absoluteSelection /
 // fixtureAnalysisPanel / evGate) — deduplicated across all three sources.
 import { classifyFixture, type ManualMethodVerdict, type MethodTag } from "./manualMethodLayer.js";
+import { evaluateProtocolGates, type ProtocolEvaluation } from "./protocolGates.js";
+import { VL as VL_CONSTS } from "./protocolConstants.js";
 import {
   awayCleanSheetRate,
   detectHighStakes,
@@ -420,6 +422,10 @@ export interface OracleEngineFixture {
    *  false in the runtime adapter, so the HFA 1.10-vs-venue-split branch of
    *  buildEnsembleLambda is correct instead of always forcing HFA. */
   venueSplitUsed?: boolean;
+  /** [2026-09-05 Phase 7 — banned/events gate] True when the fixture's eventId
+   *  is on SportyBet's banned/events list (barred from coupon activity).
+   *  Populated upstream from the daily banned artifact; absent ⇒ inert. */
+  banned?: boolean;
   /** Sample sizes backing the season averages (Bayesian shrinkage). */
   nHome?: number;
   nAway?: number;
@@ -1847,6 +1853,14 @@ export interface OracleBetCandidate {
   /** [Benter pillar 4] Raw model probability before the calibration factor
    *  was applied — present only when a factor is active (transparency). */
   preCalibrationProb?: number;
+  /** [2026-09-05 Phase 1 — owner decision 4] True when this fixture is a
+   *  Tier-3 filler (league tier 3/4 or candidate tier D/E) included to reach
+   *  the exactly-50 slate. Flagged inline in the report. */
+  fillerTier3?: boolean;
+  /** [2026-09-05 Phase 1 — owner decision 4] Stake cap for this pick:
+   *  1.5% (tier A/B) · 0.5% (tier C) · 0.25% (tier D/E fillers). stakePct is
+   *  clamped to this cap at selection time. */
+  stakeCapPct?: number;
   /** [Benter framework] Fractional Kelly staking — % of bankroll for this pick.
    *  Quarter-Kelly (full-Kelly × 0.25, the professional default to absorb model
    *  error), multiplied by the tier's conviction multiplier and capped at 2%.
@@ -1906,7 +1920,7 @@ export interface OracleBetCandidate {
 
 export interface FixtureAnalysis {
   fixture: OracleEngineFixture;
-  status: "ANALYZED" | "GATE_VETOED" | "SKIPPED_STARTED" | "INSUFFICIENT_DATA";
+  status: "ANALYZED" | "GATE_VETOED" | "SKIPPED_STARTED" | "INSUFFICIENT_DATA" | "BANNED";
   /** [2026-08-31 H3] Manual-method classification (GLM methodology). */
   methodVerdict?: ManualMethodVerdict;
   lH: number;
@@ -1920,6 +1934,9 @@ export interface FixtureAnalysis {
   candidates: OracleBetCandidate[];
   vetoedBy: string[];
   skipReason?: string;
+  /** [2026-09-05 Phase 9] Independent-Pass v2 protocol-gate evaluation for
+   *  this fixture — the §12.3 trace line rides in here for the report. */
+  protocol?: ProtocolEvaluation;
 }
 
 export interface SanityGateReport {
@@ -2179,10 +2196,39 @@ export function winRequiredSideOf(mt: string): "home" | "away" | null {
   return null;
 }
 
-/** Derive engine green flags from a completed fixture analysis. */
+/** Derive engine green flags from a completed fixture analysis.
+ *
+ *  [2026-09-05 Phase 2 — green flags overhaul] Consumes ALL the scraped stat
+ *  groups — HT/SH goal shares, corners, cards, H2H unders-rate, rest/congestion,
+ *  availability, referee — not just goals/xG. Every RATE-based flag is stamped
+ *  with `sampleSize` and SUPPRESSED below the owner sample bars
+ *  (venue n≥3 · overall n≥6), so a "1 matches: scored 2, conceded 1" profile
+ *  can never raise a flag again (the 2026-09-05 live-HTML false positive).
+ *  Factual single-data-point signals (rest days, availability, referee
+ *  assignment, real-xG provenance) carry no sample bar by nature.
+ *  Flags feed fixture-level confidence + the §9 rank (flagCount is a rank key
+ *  in selectLumpedSlate). */
 export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
   const r = a.regime;
   const flags: EngineGreenFlag[] = [];
+  const stats = a.fixture.stats ?? {};
+  // Sample context — the engine fixture carries OVERALL season samples on the
+  // fixture top-level (adapter: standings played) and per-side recentMatchDetails
+  // (venue-keyed) for the HT/SH split. Both are real scraped counts.
+  const fhMh = (a.fixture.stats?.recentMatches?.home ?? []).length;
+  const fhMa = (a.fixture.stats?.recentMatches?.away ?? []).length;
+  const venueN =
+    fhMh > 0 && fhMa > 0 ? Math.min(fhMh, fhMa) : undefined;
+  const overallN =
+    a.fixture.nHome != null && a.fixture.nAway != null
+      ? Math.min(a.fixture.nHome, a.fixture.nAway)
+      : undefined;
+  // Owner bars: venue n≥3 · overall n≥6. Unknown sample ⇒ suppressed for
+  // rate-based flags (an unverifiable rate is not evidence).
+  const venueRateOk = venueN != null && venueN >= 3;
+  const overallRateOk = overallN != null && overallN >= 6;
+  const stamp = (label: string, n?: number): string => (n != null ? `${label} (n=${n})` : label);
+
   const labels: Array<[boolean, string]> = [
     [r.lowScoring, "Low-scoring signal"],
     [r.highScoring, "High-scoring signal"],
@@ -2195,45 +2241,234 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
     if (on) flags.push({ kind: "regime", label, basis: "model", strength: "signal" });
   if (a.ensemble.hasRealXg)
     flags.push({ kind: "xg", label: "Real xG", basis: "xg", strength: "data" });
+
   // [BTB §4.3/§4.4 + directive: stats-driven green flags] Goals profile and
   // one-side dominance cited from the fixture's OWN scraped numbers — never
-  // generic. Each label carries the value (source transparency, BTB §8).
-  const gh = a.fixture.stats?.goals?.home;
-  const ga = a.fixture.stats?.goals?.away;
-  if (gh?.avg_scored != null && ga?.avg_conceded != null) {
+  // generic. OVERALL season rates: stamped n=overallN, suppressed n<6.
+  const gh = stats.goals?.home;
+  const ga = stats.goals?.away;
+  if (overallRateOk && gh?.avg_scored != null && ga?.avg_conceded != null) {
     const homeAttack = (gh.avg_scored ?? 0) + (ga.avg_conceded ?? 0);
     if (homeAttack >= 2.8)
       flags.push({
         kind: "stats",
-        label: `High home attack (${(gh.avg_scored ?? 0).toFixed(2)}+${(ga.avg_conceded ?? 0).toFixed(2)} = ${homeAttack.toFixed(2)} g/m)`,
+        label: stamp(
+          `High home attack (${(gh.avg_scored ?? 0).toFixed(2)}+${(ga.avg_conceded ?? 0).toFixed(2)} = ${homeAttack.toFixed(2)} g/m)`,
+          overallN
+        ),
         basis: "stats",
         strength: "signal",
+        sampleSize: overallN,
       });
     if (homeAttack <= 1.6)
       flags.push({
         kind: "stats",
-        label: `Low home goal env (${homeAttack.toFixed(2)} g/m)`,
+        label: stamp(`Low home goal env (${homeAttack.toFixed(2)} g/m)`, overallN),
         basis: "stats",
         strength: "signal",
+        sampleSize: overallN,
       });
   }
-  if (ga?.avg_scored != null && gh?.avg_conceded != null) {
+  if (overallRateOk && ga?.avg_scored != null && gh?.avg_conceded != null) {
     const awayAttack = (ga.avg_scored ?? 0) + (gh.avg_conceded ?? 0);
     if (awayAttack >= 2.8)
       flags.push({
         kind: "stats",
-        label: `High away attack (${awayAttack.toFixed(2)} g/m)`,
+        label: stamp(`High away attack (${awayAttack.toFixed(2)} g/m)`, overallN),
         basis: "stats",
         strength: "signal",
+        sampleSize: overallN,
       });
     if (awayAttack <= 1.6)
       flags.push({
         kind: "stats",
-        label: `Low away goal env (${awayAttack.toFixed(2)} g/m)`,
+        label: stamp(`Low away goal env (${awayAttack.toFixed(2)} g/m)`, overallN),
+        basis: "stats",
+        strength: "signal",
+        sampleSize: overallN,
+      });
+  }
+  // [Phase 2] HT/SH goal share — fast/slow-starter signal from the venue-keyed
+  // recent-match details (htGf/gf per side). VENUE rate: n≥3 bar.
+  if (venueRateOk) {
+    const fhShareOf = (
+      ms: Array<{ gf?: number; ga?: number; htGf?: number | null }> | undefined
+    ): number | null => {
+      if (!ms || ms.length === 0) return null;
+      const shares: number[] = [];
+      for (const m of ms) {
+        const total = typeof m.gf === "number" ? m.gf : 0;
+        const fh = typeof m.htGf === "number" ? m.htGf : null;
+        if (fh != null && total > 0) shares.push(fh / total);
+      }
+      if (shares.length === 0) return null;
+      return shares.reduce((s, v) => s + v, 0) / shares.length;
+    };
+    const sH = fhShareOf(a.fixture.stats?.recentMatches?.home);
+    const sA = fhShareOf(a.fixture.stats?.recentMatches?.away);
+    if (sH != null && sA != null) {
+      const avg1h = (sH + sA) / 2;
+      if (avg1h >= 0.6)
+        flags.push({
+          kind: "stats",
+          label: stamp(`Fast starters (${(avg1h * 100).toFixed(0)}% of goals in 1H)`, venueN),
+          basis: "stats",
+          strength: "signal",
+          sampleSize: venueN,
+        });
+      if (avg1h <= 0.35)
+        flags.push({
+          kind: "stats",
+          label: stamp(`Second-half sides (${(avg1h * 100).toFixed(0)}% of goals in 1H)`, venueN),
+          basis: "stats",
+          strength: "signal",
+          sampleSize: venueN,
+        });
+    }
+  }
+
+  // [Phase 2] Corners environment — corner rates combined across the fixture
+  // (home-for + away-against, and vice versa). Overall n≥6 bar.
+  {
+    const cfH = stats.corners?.home?.for;
+    const caH = stats.corners?.home?.against;
+    const cfA = stats.corners?.away?.for;
+    const caA = stats.corners?.away?.against;
+    const c1 = typeof cfH === "number" && typeof caA === "number" ? (cfH + caA) / 2 : null;
+    const c2 = typeof cfA === "number" && typeof caH === "number" ? (cfA + caH) / 2 : null;
+    if (c1 != null && c2 != null && overallRateOk) {
+      const corners = (c1 + c2) / 2;
+      if (corners >= 11)
+        flags.push({
+          kind: "stats",
+          label: stamp(`Corner-heavy fixture (${corners.toFixed(1)}/match)`, overallN),
+          basis: "stats",
+          strength: "signal",
+          sampleSize: overallN,
+        });
+      if (corners <= 8.5)
+        flags.push({
+          kind: "stats",
+          label: stamp(`Low-corner fixture (${corners.toFixed(1)}/match)`, overallN),
+          basis: "stats",
+          strength: "signal",
+          sampleSize: overallN,
+        });
+    }
+  }
+
+  // [Phase 2] Cards archetype — season disciplinary rates. Overall n≥6 bar.
+  {
+    const cardRateOf = (d: { yellowAvg?: number; redAvg?: number } | null | undefined) => {
+      const y = d?.yellowAvg;
+      const rr = d?.redAvg;
+      if (typeof y !== "number") return null;
+      return y + (typeof rr === "number" ? rr : 0);
+    };
+    const cH = cardRateOf(stats.cards?.home);
+    const cA = cardRateOf(stats.cards?.away);
+    if (cH != null && cA != null && overallRateOk) {
+      const cards = (cH + cA) / 2;
+      if (cards >= 4.5)
+        flags.push({
+          kind: "stats",
+          label: stamp(`Card-heavy fixture (${cards.toFixed(1)}/match)`, overallN),
+          basis: "stats",
+          strength: "signal",
+          sampleSize: overallN,
+        });
+      if (cards <= 3.0)
+        flags.push({
+          kind: "stats",
+          label: stamp(`Clean fixture (${cards.toFixed(1)} cards/match)`, overallN),
+          basis: "stats",
+          strength: "signal",
+          sampleSize: overallN,
+        });
+    }
+  }
+
+  // [Phase 2] H2H unders-rate — the VL-9 (internal LOW-CEILING) evidence class.
+  // Never a recommendation flag; informs regime + combo discipline. n≥3 bar.
+  const h2hTotal = stats.h2h?.total ?? 0;
+  const h2hMatches = stats.h2h?.matches ?? [];
+  if (h2hTotal >= 3 && h2hMatches.length >= 3) {
+    const unders = h2hMatches.filter((m) => (m.homeGoals ?? 0) + (m.awayGoals ?? 0) < 2.5).length;
+    const undersRate = unders / h2hMatches.length;
+    if (undersRate >= 0.6)
+      flags.push({
+        kind: "stats",
+        label: stamp(
+          `H2H unders trend (${unders}/${h2hMatches.length} under 2.5)`,
+          h2hMatches.length
+        ),
+        basis: "stats",
+        strength: "signal",
+        sampleSize: h2hMatches.length,
+      });
+  }
+
+  // [Phase 2] Rest/congestion — factual matchday facts, no sample bar.
+  const restH = stats.congestion?.home?.rest_days;
+  const restA = stats.congestion?.away?.rest_days;
+  if (typeof restH === "number" && typeof restA === "number") {
+    if (Math.min(restH, restA) <= 3)
+      flags.push({
+        kind: "stats",
+        label: `Short rest (${Math.min(restH, restA).toFixed(1)}d minimum)`,
+        basis: "stats",
+        strength: "signal",
+      });
+    if (restH - restA >= 3)
+      flags.push({
+        kind: "stats",
+        label: `Rest edge home (+${(restH - restA).toFixed(1)}d)`,
+        basis: "stats",
+        strength: "signal",
+      });
+    else if (restA - restH >= 3)
+      flags.push({
+        kind: "stats",
+        label: `Rest edge away (+${(restA - restH).toFixed(1)}d)`,
         basis: "stats",
         strength: "signal",
       });
   }
+
+  // [Phase 2] Availability — factual matchday proxy (0 = key player absent).
+  const availHome = (stats.availability?.home ?? {}) as { keyPlayerPresent?: number };
+  const availAway = (stats.availability?.away ?? {}) as { keyPlayerPresent?: number };
+  if (availHome.keyPlayerPresent === 0)
+    flags.push({
+      kind: "stats",
+      label: "Key player out (home)",
+      basis: "stats",
+      strength: "signal",
+    });
+  if (availAway.keyPlayerPresent === 0)
+    flags.push({
+      kind: "stats",
+      label: "Key player out (away)",
+      basis: "stats",
+      strength: "signal",
+    });
+
+  // [Phase 2] Assigned referee — external lake-computed cards rate (PR-25,
+  // runtime-threaded via the worker's refereeCardsRate shadow). Factual
+  // assignment data; empirical provenance only (never league-mean fallback —
+  // that would fabricate a referee trait).
+  const ref = a.fixture as unknown as {
+    refereeCardsRate?: number;
+    refereeCardsRateSrc?: "empirical" | "league_mean_fallback";
+  };
+  if (ref.refereeCardsRate != null && ref.refereeCardsRateSrc === "empirical" && ref.refereeCardsRate >= 4.5)
+    flags.push({
+      kind: "stats",
+      label: `Card-prone referee (${ref.refereeCardsRate.toFixed(1)}/match)`,
+      basis: "stats",
+      strength: "signal",
+    });
+
   const domSide =
     a.pHome >= 0.6
       ? `HOME dominant (${(a.pHome * 100).toFixed(0)}% model)`
@@ -2310,7 +2545,54 @@ export function buildEngineAbsoluteSelection(a: FixtureAnalysis): EngineAbsolute
   );
   const bestAlternative = altPool.length ? [...altPool].sort(byEv)[0] : null;
   const bestAsianHandicap =
-    qualifying.filter((r) => r.family === "asian-handicap").sort(byEv)[0] ?? null;
+    qualifying
+      .filter((r) => r.family === "asian-handicap" && ahMeetsFloor(r.market, a))
+      .sort(byEv)[0] ?? null;
+
+  // [2026-09-05 Phase 9 — VL-4] Parse the AH line from the market label and
+  // enforce the elite-cup floor when the protocol flagged an elite cup.
+  function ahMeetsFloor(market: string, an: FixtureAnalysis): boolean {
+    if (!an.protocol?.eliteCup) return true;
+    const m = market.match(/([+-]?\d+(?:\.\d+)?)/);
+    if (!m) return false; // unparseable AH label in an elite cup — drop it
+    const line = Math.abs(parseFloat(m[1]!));
+    return line >= VL_CONSTS.v4EliteCupAhFloor;
+  }
+
+  // [2026-09-05 Phase 9 — owner decision 3] AH-ALWAYS-PRESENT for side-backed
+  // fixtures. When the primary pick is a SIDE market (result/asiatic/DNB/DC)
+  // but NO qualifying AH sibling reached the slate, restore the best AH
+  // candidate's slot (even if it barely missed the <=4 cut) so the report
+  // always shows the best-supported Asian Handicap line alongside the primary
+  // pick. Never fabricated — only a candidate that passed every gate AND is
+  // +EV qualifies; absent any such candidate the slot stays null (the report
+  // honestly shows nothing).
+  let bestAsianHandicapSlot = slot(bestAsianHandicap);
+  if (!bestAsianHandicapSlot && bestBet && !isGoalsFamilyMarket(bestBet.market)) {
+    const sideBacked = bestBet.family === "match_result" || bestBet.family === "asiatic";
+    if (sideBacked) {
+      const ahCandidate = a.candidates
+        .filter(
+          (c) =>
+            c.gatePass &&
+            c.ev > 0 &&
+            c.marketType.startsWith("ah_") &&
+            ahMeetsFloor(c.market, a)
+        )
+        .sort((x, y) => y.ev - x.ev)[0];
+      if (ahCandidate) {
+        bestAsianHandicapSlot = slot({
+          market: ahCandidate.market,
+          odds: ahCandidate.bookOdds,
+          ev: ahCandidate.ev,
+          modelProb: ahCandidate.modelProb,
+          family: "asian-handicap",
+          reason: ahCandidate.rationale,
+          gatePass: true,
+        });
+      }
+    }
+  }
   const bestAsianTotal = qualifying.filter((r) => r.family === "goals-total").sort(byEv)[0] ?? null;
   const gem = a.candidates
     .filter((c) => c.gem && c.gatePass && c.ev > 0)
@@ -2320,7 +2602,7 @@ export function buildEngineAbsoluteSelection(a: FixtureAnalysis): EngineAbsolute
   return {
     bestBet: slot(bestBet),
     bestAlternative: slot(bestAlternative),
-    bestAsianHandicap: slot(bestAsianHandicap),
+    bestAsianHandicap: bestAsianHandicapSlot,
     bestAsianTotal: slot(bestAsianTotal),
     bestGem: gem
       ? slot({
@@ -2347,6 +2629,12 @@ export interface EngineGreenFlag {
   label: string;
   basis: string;
   strength: string;
+  /** [2026-09-05 Phase 2] Sample size backing this rate-based flag — venue
+   *  matches for venue-conditioned rates, season played for overall rates,
+   *  H2H meetings for H2H trends. Undefined for factual single-data-point
+   *  signals (rest, availability, referee assignment). Rate flags below the
+   *  owner bars (venue n≥3 · overall n≥6) are SUPPRESSED, never emitted. */
+  sampleSize?: number;
 }
 
 export interface EngineGreenFlags {
@@ -3222,6 +3510,15 @@ export function analyzeFixture(
     candidates: [],
     vetoedBy: [],
   };
+
+  // [2026-09-05 Phase 7 — banned/events gate] A fixture on SportyBet's banned
+  // list is barred from coupon activity — it cannot be booked, so it must
+  // never ship as a pick. The BANNED status (like SKIPPED_STARTED) is gating
+  // and not an analysis verdict. Honest: when the flag is absent nothing
+  // changes — the gate is opt-in.
+  if (fx.banned === true) {
+    return { ...base, status: "BANNED", skipReason: "on SportyBet banned/events list" };
+  }
 
   // Pre-match only — never recommend on a started/finished fixture.
   // [2026-08-31 RC6 fix — tradability buffer] Additionally skip fixtures
@@ -4698,6 +4995,70 @@ export function analyzeFixture(
     }
   }
 
+  // ── [2026-09-05 Phase 9] Independent-Pass v2 protocol gates ────────────────
+  // Evaluated ONCE per fixture after candidate pricing, BEFORE status
+  // determination: gate BANs remove banned families from the shipped set AND
+  // from the goals-guarantee pool (a ban must survive the guarantee), the
+  // VL-2 early-season deflator folds into the manual-method confidence, and
+  // the §12.3 trace line rides on the analysis for the report.
+  const protocol = evaluateProtocolGates(fx);
+  if (protocol.bttsBanned || protocol.combosBanned) {
+    const isBannedFamily = (mt: string): boolean =>
+      (protocol.bttsBanned && /^btts_/.test(mt)) ||
+      (protocol.combosBanned && /and_(over|under|btts)/.test(mt));
+    const before = top.length;
+    top = top.filter((c) => !isBannedFamily(c.marketType));
+    if (top.length < before) {
+      vetoedBy.push(
+        protocol.combosBanned
+          ? `protocol VL-1 no-score H2H lock: combos banned (capped)`
+          : `protocol VL-7 BTTS gate failed (capped)`,
+      );
+    }
+  }
+
+
+  // ── [2026-09-05 Phase 9] VL-5 + VL-8 candidate-level gates ─────────────────
+  // VL-5 low-λ stress test: a SIDE pick in a low-scoring fixture (env total
+  // <= VL-5 stress λ) must carry modelProb >= VL-5 min-p — a side priced off a
+  // 2.0-total environment is one λ-point from collapsing, so a marginal side
+  // pick there is dropped rather than shipped.
+  // VL-8 market-agreement: a candidate whose model probability diverges from
+  // the de-vigged market by more than VL-8's pp bar is a model-vs-market
+  // disagreement — the deterministic shop does not trade that gap.
+  const v5Active =
+    protocol.envTotal != null &&
+    protocol.envTotal <= VL_CONSTS.v5StressLambda &&
+    !protocol.combosBanned;
+  const before5 = top.length;
+  top = top.filter((c) => {
+    if (c.gatePass && c.ev > 0 && v5Active) {
+      const isSide = sideOfMarket(c.marketType) !== "neutral" && !isGoalsFamilyMarket(c.marketType);
+      if (isSide && c.modelProb < VL_CONSTS.v5StressMinP) return false;
+    }
+    // VL-8: |model − market| beyond the bar → disagreement, no ship.
+    if (c.gatePass && c.ev > 0 && c.bookProb > 0 && c.modelProb > 0) {
+      const gapPp = Math.abs(c.modelProb - c.bookProb) * 100;
+      if (gapPp > VL_CONSTS.v8AgreementMaxPp) {
+        c.gateReasons.push(`VL-8 market disagreement (${gapPp.toFixed(0)}pp > ${VL_CONSTS.v8AgreementMaxPp}pp)`);
+        return false;
+      }
+    }
+    return true;
+  });
+  if (top.length < before5) {
+    vetoedBy.push(`protocol VL-5/VL-8 candidate gates (${before5 - top.length} dropped)`);
+  }
+
+  // O5 fold: the VL-2 early-season deflator multiplies method confidence.
+  const methodConfPostGates =
+    methodVerdict && protocol.earlySeasonDeflator < 1
+      ? {
+          ...methodVerdict,
+          confidence: foldConfidence(methodVerdict.confidence, [protocol.earlySeasonDeflator]),
+        }
+      : methodVerdict;
+
   // [F3] Status semantics: `GATE_VETOED` is reserved for explicit hard vetoes
   // (news conflicts, gate failures). When every candidate was merely dropped
   // for noise/caps/divergence — i.e. the fixture is fine but nothing cleared
@@ -4718,9 +5079,11 @@ export function analyzeFixture(
     pAway,
     regime,
     // [2026-08-31 H3] Manual-method classification shipped on the analysis.
-    methodVerdict,
+    // [Phase 9] confidence is POST-GATE: the VL-2 deflator folded in above.
+    methodVerdict: methodConfPostGates,
     candidates: top,
     vetoedBy,
+    protocol,
   };
 }
 
@@ -5078,74 +5441,10 @@ export function runOracleBetMarketEngine(
     deduped.push(c);
   }
 
-  // Consensus ranking (skill formula, byte-identical), then overallScore tiebreak.
-  // [2026-08-22 owner fix C] Top-league candidates get a small consensus boost.
-  // [Phase 4] Boost is now TIER-graded: T1 (UPF) +0.05, T2 +0.03, T3 +0.01,
-  // T4 +0 — so priority leagues dominate the Top-39 in the owner's preferred
-  // order (top-5 Europe + UEFA first, then Championship/Eredivisie/Primeira/
-  // Süper Lig, then the broader senior set, before youth/women/cup/lower).
-  const consensusBoost: Record<LeagueTier, number> = { 1: 0.05, 2: 0.03, 3: 0.01, 4: 0 };
-  const consensusOf = (c: OracleBetCandidate): number =>
-    c.consensus + (consensusBoost[leagueTier(c.league)] ?? 0);
-  deduped.sort((a, b) => consensusOf(b) - consensusOf(a) || b.overallScore - a.overallScore);
-
-  // Tiered selection to exactly N FIXTURES (or all viable when fewer).
-  // [2026-08-30 Issue 1 — the "39" is 39 FIXTURES, not 39 markets] A fixture
-  // carrying 3 qualifying +EV markets still counts ONCE toward the 39; all its
-  // qualifying markets ship grouped under it (family-deduped). The promise is
-  // 39 distinct fixtures with their best markets, never 20 fixtures spanning 39
-  // rows.
-  // [F4] Per-fixture market-family diversity: at most ONE market per family
-  // per fixture (no more DC1X + DC12 double-listing from the same match).
-  const tierOrder = ["A", "B", "C", "D", "E"];
-  const selected: OracleBetCandidate[] = [];
-  const selectedFixtures = new Set<string>();
-  const familyUsedPerFixture = new Map<string, Set<string>>();
-  // [BTB v3 §6] Market-type cap REMOVED by doctrine: rank purely by
-  // risk-adjusted EV — a slate dominated by one type is correct when the
-  // data supports it. Per-fixture family dedupe stays (no true duplicates).
-  // [BTB v3 §5, directive 2026-08-26] NO CAPS of any kind: rank purely by
-  // risk-adjusted EV and deliver min(outputSize, viable). Stake guidance is
-  // informational (quarter-Kelly per pick); it never gates selection.
-  for (const t of tierOrder) {
-    for (const c of deduped) {
-      if (selectedFixtures.size >= outputSize) break;
-      if (c.tier !== t || selected.includes(c)) continue;
-      const fxKey = `${c.home.toLowerCase()}|${c.away.toLowerCase()}`;
-      let fams = familyUsedPerFixture.get(fxKey);
-      if (!fams) {
-        fams = new Set();
-        familyUsedPerFixture.set(fxKey, fams);
-      }
-      const fam = engineFamilyOf(c.marketType);
-      if (fams.has(fam)) continue; // one market per family per fixture
-      // [O4 total conflict management] A LOW-CEILING / high-stakes fixture
-      // never ships side+goals combos (DC&O2.5 / X&O2.5 / or-side): the safe
-      // side and the goals leg contradict the fixture's own environment.
-      // Singles ship; if only combos cleared EV, the fixture passes.
-      if (
-        (c.methodTag === "LOW-CEILING" || c.highStakes) &&
-        (fam === "dc-combo" || fam === "or-side")
-      ) {
-        continue;
-      }
-      // [owner 2026-08-26 #2/#14] Conflict guard — a fixture can NEVER carry
-      // both legs of one complement pair (over X + under X, AH −N and +N,
-      // GG and NG sides…). Anti-hallucination delivery invariant.
-      const compMt = CATALOGUE_COMPLEMENT[c.marketType];
-      if (compMt && fams.has(`pair:${compMt}`)) continue;
-      // [2026-08-31 RC3 fix — side-conflict guard] A fixture can never carry
-      // products on OPPOSITE core sides (home-side vs away-side advice).
-      const side = sideOfMarket(c.marketType as string);
-      if (side !== "neutral" && fams.has(`side:${side === "home" ? "away" : "home"}`)) continue;
-      fams.add(fam);
-      if (side !== "neutral") fams.add(`side:${side}`);
-      fams.add(`pair:${String(c.marketType)}`);
-      selectedFixtures.add(fxKey);
-      selected.push(c);
-    }
-    if (selectedFixtures.size >= outputSize) break;
-  }
+  // [2026-09-05 Phase 1 — 50-pick unification] One ranked list, lumped rows,
+  // exactly N fixtures. The rank + selection live in the exported pure
+  // `selectLumpedSlate` so the §9 invariants are unit-testable directly.
+  const { selected, selectedFixtures } = selectLumpedSlate(deduped, outputSize);
 
   // Slate sanity gates (v4 §4.5).
   const cappedCount = analyses.reduce(
@@ -5275,6 +5574,28 @@ export function runOracleBetMarketEngine(
       key,
       fixture: `${fx.home} v ${fx.away}`,
       tier: leagueTier(fx.league),
+      // [2026-09-05 Phase 9 — §12.5] Suppression ledger: every protocol-driven
+      // suppression this fixture's analysis recorded (VL-1/VL-7 family bans,
+      // VL-5/VL-8 candidate drops, VL-2 deflation), verbatim — the report's
+      // gap-fill provenance shows WHY a market family is absent, not just
+      // which fields were missing. Never invented — derived from vetoedBy.
+      suppressions: a.vetoedBy.filter((v) => v.startsWith("protocol")),
+      // [2026-09-05 Phase 9] §12.3 protocol trace — rendered per fixture so
+      // every gate decision is replayable from the delivered artifact.
+      ...(a.protocol
+        ? {
+            protocol: {
+              traceLine: a.protocol.traceLine,
+              h2hRung: a.protocol.h2hRung,
+              envTotal: a.protocol.envTotal,
+              envInBand: a.protocol.envInBand,
+              eliteCup: a.protocol.eliteCup,
+              bttsBanned: a.protocol.bttsBanned,
+              combosBanned: a.protocol.combosBanned,
+              step0Excluded: a.protocol.step0Excluded,
+            },
+          }
+        : {}),
       greenFlags,
       absoluteSelection,
       panel,
@@ -5398,6 +5719,118 @@ function buildEmptyGreenFlags(): EngineGreenFlags {
     dqs: 0,
     recommended: null,
   };
+}
+
+/**
+ * [2026-09-05 Phase 1 — 50-pick unification, §9 lumped-row rank]
+ * ONE ranked list (the tier-major traversal is retired). Rank order per the
+ * execution order: post-gate confidence (league-tier graded so top leagues
+ * still prioritise) → green-flag count → |edge| → candidate tier →
+ * goals/HT-SH boost (goal-rich aligned picks).
+ *
+ * Lumped-row selection to exactly `outputSize` FIXTURES (or all viable when
+ * fewer). [2026-08-30 Issue 1 — the count is FIXTURES, not markets] A fixture's
+ * qualifying +EV markets LUMP into ONE ranked row. [Phase 1] the row carries at
+ * most TWO markets (best-ranked first) — one visual row per fixture, never a
+ * fixture spanning many rows. [F4] at most ONE market per family per fixture.
+ *
+ * [owner decision 4 — exactly 50, Tier-3 fillers flagged, stakes cut] Stake
+ * caps by conviction tier: A/B 1.5% · C 0.5% · D/E 0.25%. Fillers (league tier
+ * 3/4 or candidate tier D/E) carry `fillerTier3` inline.
+ *
+ * Pure (module-level helpers only) so the §9 invariants are unit-testable.
+ * Sorts `deduped` in place (same as the pre-refactor behavior — downstream
+ * `verdictTable`/`viableCount` read the ranked order).
+ */
+export function selectLumpedSlate(
+  deduped: OracleBetCandidate[],
+  outputSize: number
+): { selected: OracleBetCandidate[]; selectedFixtures: Set<string> } {
+  const consensusBoost: Record<LeagueTier, number> = { 1: 0.05, 2: 0.03, 3: 0.01, 4: 0 };
+  const consensusOf = (c: OracleBetCandidate): number =>
+    c.consensus + (consensusBoost[leagueTier(c.league)] ?? 0);
+  const candTierIdx = (t: string): number => {
+    const i = ["A", "B", "C", "D", "E"].indexOf(t);
+    return i >= 0 ? i : 9;
+  };
+  const rankScoreOf = (c: OracleBetCandidate): number =>
+    consensusOf(c) + (c.goalProfile === "goals-rich" ? 0.02 : 0);
+  deduped.sort(
+    (a, b) =>
+      rankScoreOf(b) - rankScoreOf(a) ||
+      b.flagCount - a.flagCount ||
+      Math.abs(b.edge) - Math.abs(a.edge) ||
+      candTierIdx(a.tier) - candTierIdx(b.tier) ||
+      b.overallScore - a.overallScore
+  );
+
+  const selected: OracleBetCandidate[] = [];
+  const selectedFixtures = new Set<string>();
+  const familyUsedPerFixture = new Map<string, Set<string>>();
+  const marketsPerFixture = new Map<string, number>();
+  const stakeCapOf = (c: OracleBetCandidate): number => {
+    const t = candTierIdx(c.tier);
+    return t <= 1 ? 1.5 : t === 2 ? 0.5 : 0.25;
+  };
+  for (const c of deduped) {
+    if (selectedFixtures.size >= outputSize) break;
+    const fxKey = `${c.home.toLowerCase()}|${c.away.toLowerCase()}`;
+    let fams = familyUsedPerFixture.get(fxKey);
+    if (!fams) {
+      fams = new Set();
+      familyUsedPerFixture.set(fxKey, fams);
+    }
+    const fam = engineFamilyOf(c.marketType);
+    if (fams.has(fam)) continue; // one market per family per fixture
+    // [O4 total conflict management] A LOW-CEILING / high-stakes fixture
+    // never ships side+goals combos (DC&O2.5 / X&O2.5 / or-side): the safe
+    // side and the goals leg contradict the fixture's own environment.
+    // Singles ship; if only combos cleared EV, the fixture passes.
+    if (
+      (c.methodTag === "LOW-CEILING" || c.highStakes) &&
+      (fam === "dc-combo" || fam === "or-side")
+    ) {
+      continue;
+    }
+    // [owner 2026-08-26 #2/#14] Conflict guard — a fixture can NEVER carry
+    // both legs of one complement pair (over X + under X, AH −N and +N,
+    // GG and NG sides…). Anti-hallucination delivery invariant.
+    const compMt = CATALOGUE_COMPLEMENT[c.marketType];
+    if (compMt && fams.has(`pair:${compMt}`)) continue;
+    // [2026-08-31 RC3 fix — side-conflict guard] A fixture can never carry
+    // products on OPPOSITE core sides (home-side vs away-side advice).
+    const side = sideOfMarket(c.marketType as string);
+    if (side !== "neutral" && fams.has(`side:${side === "home" ? "away" : "home"}`)) continue;
+    const used = marketsPerFixture.get(fxKey) ?? 0;
+    if (used >= 2) continue; // ≤2 markets per fixture (lumped-row cap)
+    fams.add(fam);
+    if (side !== "neutral") fams.add(`side:${side}`);
+    fams.add(`pair:${String(c.marketType)}`);
+    marketsPerFixture.set(fxKey, used + 1);
+    selectedFixtures.add(fxKey);
+    const lt = leagueTier(c.league);
+    const cap = stakeCapOf(c);
+    selected.push({
+      ...c,
+      ...(lt >= 3 || candTierIdx(c.tier) >= 3 ? { fillerTier3: true } : {}),
+      stakeCapPct: cap,
+      ...(c.stakePct != null ? { stakePct: Math.min(c.stakePct, cap) } : {}),
+    });
+  }
+  // Lump adjacency: same-fixture rows ship together (one visual row), in each
+  // fixture's first-appearance rank; the fixture's own rows keep rank order.
+  const fixtureOrder: string[] = [];
+  const rowsByFixture = new Map<string, OracleBetCandidate[]>();
+  for (const c of selected) {
+    const k = `${c.home.toLowerCase()}|${c.away.toLowerCase()}`;
+    if (!rowsByFixture.has(k)) {
+      rowsByFixture.set(k, []);
+      fixtureOrder.push(k);
+    }
+    rowsByFixture.get(k)!.push(c);
+  }
+  const lumped = fixtureOrder.flatMap((k) => rowsByFixture.get(k)!);
+  return { selected: lumped, selectedFixtures };
 }
 
 function buildEmptyAbsoluteSelection(): EngineAbsoluteSelection {

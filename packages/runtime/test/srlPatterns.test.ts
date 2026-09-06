@@ -22,6 +22,7 @@ import { describe, expect, it } from "vitest";
 import {
   isSrlTeamName,
   isSrlVirtualLabel,
+  isYouthReserveWomenLabel,
   SRL_TEAM_SUFFIX_RE,
   stripSrlSuffix,
 } from "../src/srlPatterns.js";
@@ -31,6 +32,7 @@ const __dir = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(__dir, "../../..");
 const TS_SOURCE_PATH = join(REPO_ROOT, "packages/runtime/src/srlPatterns.ts");
 const PY_SOURCE_PATH = join(REPO_ROOT, "tools/acquire_daily.py");
+const SF_SOURCE_PATH = join(REPO_ROOT, "tools/scrape_fixtures.py");
 
 function extractTsPattern(src: string): { body: string; flags: string } {
   const m = src.match(/SRL_VIRTUAL_RE\s*=\s*\/((?:\\.|[^/\\])+)\/([a-zA-Z]*)/);
@@ -65,6 +67,14 @@ describe("SRL_VIRTUAL_RE cross-language parity (TS vs Python mirror)", () => {
     expect(ts.flags).toContain("i");
     expect(py.caseInsensitive).toBe(true);
   });
+
+  it("[Phase 8] scrape_fixtures.py's mirror matches the TS body too", () => {
+    const sfSrc = readFileSync(SF_SOURCE_PATH, "utf8");
+    const m = sfSrc.match(/_SRL_VIRTUAL_RE\s*=\s*re\.compile\(\s*r"([^"]*)"/);
+    if (m) {
+      expect(m[1]).toBe(ts.body);
+    }
+  });
 });
 
 describe("SRL_VIRTUAL_RE / isSrlVirtualLabel behavioral spot checks", () => {
@@ -90,9 +100,56 @@ describe("SRL_VIRTUAL_RE / isSrlVirtualLabel behavioral spot checks", () => {
     expect(isSrlVirtualLabel(label)).toBe(expected);
   });
 
+  // [2026-09-05 Phase 8] the esports? substring FALSE-POSITIVE class — real
+  // football clubs whose names merely CONTAIN "esport" — must now be KEPT
+  it.each([
+    "Desportivo Aves",
+    "Esporte Clube Bahia",
+    "Desportivo Brasil",
+    "Desportivo de Chaves",
+    "C.D. Nacional",
+    "Esporte Clube São Bento",
+    "Tondela",
+    "CD Feirense",
+  ])("isSrlVirtualLabel(%j) === false (Phase 8 esport-token fix)", (label) => {
+    expect(isSrlVirtualLabel(label)).toBe(false);
+  });
+
+  it.each([
+    "U20 International",
+    "U-21 Premier League Cup",
+    "U19 Bundesliga",
+    "U23 National League",
+    "Reserve League",
+    "Reservas Division",
+    "Women's Super League",
+    "Ladies' Championship",
+    "Primera Division Femenino",
+    "B Team League",
+    "Liga Reservisten",
+  ])("isYouthReserveWomenLabel(%j) === true (Phase 8)", (label) => {
+    expect(isYouthReserveWomenLabel(label)).toBe(true);
+  });
+
+  it.each([
+    "Premier League",
+    "La Liga",
+    "Ipswich Town",
+    "Manchester United",
+    "Southampton",
+    "Kilmarnock",
+    "Bundesliga",
+    "Brazil Serie A",
+    "Campeonato Paulista A2",  // "A2" is a division, not a youth age-group
+    "Premier League 2",        // "2" is not an age-group token
+  ])("isYouthReserveWomenLabel(%j) === false (no false-positive)", (label) => {
+    expect(isYouthReserveWomenLabel(label)).toBe(false);
+  });
+
   it("returns false for null/undefined (fail-open on missing labels)", () => {
     expect(isSrlVirtualLabel(null)).toBe(false);
     expect(isSrlVirtualLabel(undefined)).toBe(false);
+    expect(isYouthReserveWomenLabel(null)).toBe(false);
   });
 });
 

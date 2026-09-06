@@ -4,6 +4,8 @@
 
 import {
   type AllMarketEntry,
+  type OracleEngineFixture,
+  analyzeFixture,
   blendEmpirical,
   buildV3Grid,
   buildV3HalfGrid,
@@ -65,6 +67,42 @@ describe("grid (§3.1/§3.4)", () => {
     let total = 0;
     for (const row of mat) for (const p of row) total += p;
     expect(total).toBeCloseTo(1, 2);
+  });
+});
+
+// ── [2026-09-05 Phase 7] banned/events gate ───────────────────────────────────
+
+describe("banned/events gate (Phase 7)", () => {
+  it("returns BANNED (not an analysis verdict) when the fixture is banned", () => {
+    const fx: OracleEngineFixture = {
+      home: "Arsenal",
+      away: "Chelsea",
+      league: "Premier League",
+      kickoffUtc: new Date(Date.now() + 3600_000).toISOString(),
+      banned: true,
+      stats: {
+        goals: { home: { avg_scored: 1.8, avg_conceded: 0.9 },
+                 away: { avg_scored: 1.4, avg_conceded: 1.1 } },
+      },
+    };
+    const a = analyzeFixture(fx, new Date());
+    expect(a.status).toBe("BANNED");
+    expect(a.candidates).toHaveLength(0);
+  });
+
+  it("is inert when the banned flag is absent (analyzes normally)", () => {
+    const fx: OracleEngineFixture = {
+      home: "Arsenal",
+      away: "Chelsea",
+      league: "Premier League",
+      kickoffUtc: new Date(Date.now() + 3600_000).toISOString(),
+      stats: {
+        goals: { home: { avg_scored: 1.8, avg_conceded: 0.9 },
+                 away: { avg_scored: 1.4, avg_conceded: 1.1 } },
+      },
+    };
+    const a = analyzeFixture(fx, new Date());
+    expect(a.status).not.toBe("BANNED");
   });
 });
 

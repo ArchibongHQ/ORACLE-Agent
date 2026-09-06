@@ -13,6 +13,7 @@ inside pytest tmp_path, so nothing here touches the repo's real .tmp/ state.
 """
 import json
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -146,3 +147,351 @@ def test_reserves_section_omitted_when_empty(tmp_path):
     payload["reserves"] = []
     html = _render(tmp_path, payload)
     assert "Just outside the Top-39" not in html
+
+
+# ── [2026-09-03 owner directive] Full raw scraped data per fixture ──────────────
+
+def _raw_fixture(home, away, league="Test League", markets=100):
+    key = f"sr:match:{home[:4].lower()}"
+    return {
+        "key": key,
+        "eventId": key,
+        "home": home,
+        "away": away,
+        "league": league,
+        "leagueId": None,
+        "kickoff_utc": "2026-01-15T19:00:00Z",
+        "marketCount": markets,
+        "detail": {
+            "eventId": key,
+            "odds": {
+                "1x2": {"home": "1.92", "draw": "3.78", "away": "4.26"},
+                "ou25": {"over": "1.90", "under": "1.95"},
+                "btts": {"yes": None, "no": None},
+                "allMarkets": [
+                    {
+                        "id": "m1",
+                        "desc": "Both halves over 1.5",
+                        "group": "g1",
+                        "specifier": None,
+                        "outcomes": [{"id": "o1", "desc": "Over", "odds": "5.5"}],
+                    }
+                ],
+            },
+            "stats": {
+                "form": {"home": {"last5": "WWLWW", "streak": 2}, "away": {"last5": "DLLLL", "streak": 0}},
+                "standings": {
+                    "home": {"pos": 1, "points": 30, "w": 9, "d": 3, "l": 2, "gf": 20, "ga": 10, "diff": 10},
+                    "away": {"pos": 5, "points": 18, "w": 5, "d": 3, "l": 6, "gf": 14, "ga": 16, "diff": -2},
+                },
+                "goals": {"homeScored": 2.0, "homeConceded": 1.0, "awayScored": 1.4, "awayConceded": 1.6},
+                "overunder": {
+                    "home": {"over15_pct": 0.8, "over25_pct": 0.6, "over35_pct": 0.0, "ht_over05_pct": 0.6, "ht_over15_pct": 0.2},
+                    "away": {"over15_pct": 0.4, "over25_pct": 0.2, "over35_pct": 0.0, "ht_over05_pct": 0.4, "ht_over15_pct": 0.2},
+                },
+                "xg": {
+                    "home": {"xgf": 1.3687, "xga": 1.4092, "src": "understat", "venueXgf": 1.4, "venueXga": 0.9, "venueN": 8},
+                    "away": {"xgf": 1.8, "xga": 1.7, "src": "understat"},
+                },
+                "h2h": {"total": 10, "home_wins": 5, "away_wins": 3, "draws": 2, "recent": ["0-1", "1-0"]},
+                "congestion": {"home": {"rest_days": 5.08, "next_days": 4.02}, "away": {"rest_days": 3.98, "next_days": 3.92}},
+                "scoringConceding": {
+                    "home": {"matches": 1, "scored_avg": 2.0, "conceded_avg": 1.0, "btts_rate": 1.0, "failed_to_score_rate": 0.0, "scoring_1h_rate": 1.0, "goals_1h_avg": 1.0, "clean_sheet_rate": 0.0},
+                    "away": {"matches": 1, "scored_avg": 0.0, "conceded_avg": 0.0, "btts_rate": 0.0, "failed_to_score_rate": 1.0, "scoring_1h_rate": 0.0, "goals_1h_avg": 0.0, "clean_sheet_rate": 1.0},
+                },
+                "disciplinary": {"home": {"yellow_avg": 2.0, "red_avg": 0.0, "total_avg": 2.0}, "away": {"yellow_avg": 3.0, "red_avg": 0.0, "total_avg": 3.0}},
+                "squadAverages": {"home": {"avg_age": 24.7, "avg_height_cm": 181.6, "avg_weight_kg": 74.7}, "away": {"avg_age": 26.2, "avg_height_cm": 181.4, "avg_weight_kg": 75.3}},
+                "venue": {"name": "Reale Arena", "city": "San Sebastian", "country": "Spain", "capacity": 32000},
+                "availability": {"home": {"idx": 0.47, "keyPlayerPresent": 1}, "away": {"idx": 0.34, "keyPlayerPresent": 1}},
+                "weather": {"tempC": 21},
+                "referee": {"name": "Ref R"},
+                "liveInjuries": [{"team": "home"}],
+                "commentary": ["Celta have lost none of their last 5 away matches."],
+                "marketDepth": 1386,
+                "venueSplitUsed": True,
+                "topAssists": [{"player": "Play Er", "assists": 5}],
+            },
+            "statscoverage": {"complexstat": True, "livetable": False, "headtohead": True},
+        },
+    }
+
+
+def _payload_with_raw():
+    payload = _payload()
+    payload["rawFixtures"] = [
+        _raw_fixture("Arsenal", "Chelsea"),
+        _raw_fixture("Everton", "Brighton"),
+    ]
+    return payload
+
+
+def test_all_scraped_fixtures_render_full_raw_data(tmp_path):
+    html = _render(tmp_path, _payload_with_raw())
+    assert "All scraped fixtures (2)" in html
+    assert "fr-rawstats" in html and "fr-rawodds" in html
+    for label in (
+        "Scoring/conceding",
+        "Disciplinary",
+        "Squad averages",
+        "Venue",
+        "Squad availability",
+        "Weather",
+        "Referee",
+        "Live injuries",
+        "O/U hit-rate",
+        "Rest days",
+        "Stats coverage",
+        "Full markets catalogue",
+        "Raw scrape JSON (full payload, nothing omitted)",
+        "Additional scraped fields (catch-all)",
+    ):
+        assert label in html
+    # every scraped fixture gets its own dropdown, engine-analyzed or not
+    assert html.count('class="fr"') >= 2
+    assert "Everton v Brighton" in html
+
+
+def test_raw_fixture_without_engine_report_still_renders(tmp_path):
+    payload = _payload_with_raw()
+    payload["rawFixtures"].append(_raw_fixture("Rouen", "Valenciennes", league="Ligue 3"))
+    html = _render(tmp_path, payload)
+    assert "Rouen v Valenciennes" in html
+    assert "No engine analysis" in html
+    assert "News intelligence: none acquired" in html
+    assert "All scraped fixtures (3)" in html
+
+
+def test_old_payload_without_raw_fixtures_degrades(tmp_path):
+    html = _render(tmp_path)
+    assert "All scraped fixtures (2)" in html
+    # the CSS defines the class; the RENDERED raw-stats div must be absent
+    assert '<div class="fr-rawstats">' not in html
+
+
+# ── [2026-09-05 Phase 0 — size + delivery] compact script-tag raw dump ─────────
+
+QC_PATH = f".tmp/reports/oracle-top39-qc-{DATE}.json"
+
+
+def _render_with_qc(tmp_path, payload=None):
+    """Render and also return the machine-readable QC artifact."""
+    payload = payload if payload is not None else _payload()
+    base = tmp_path / ".tmp"
+    base.mkdir(parents=True, exist_ok=True)
+    (base / f"top39_final_{DATE}.json").write_text(json.dumps(payload), encoding="utf-8")
+    proc = subprocess.run(
+        [sys.executable, str(SCRIPT), DATE],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode == 0, f"renderer failed: {proc.stdout}\n{proc.stderr}"
+    html = (tmp_path / ".tmp" / "reports" / f"oracle-top39-bets-{DATE}.html").read_text(
+        encoding="utf-8"
+    )
+    qc = json.loads((tmp_path / QC_PATH).read_text(encoding="utf-8"))
+    return html, qc
+
+
+def test_raw_dump_is_compact_script_tag_per_fixture(tmp_path):
+    html, qc = _render_with_qc(tmp_path, _payload_with_raw())
+    # every scraped fixture's dump is a compact <script type="application/json">
+    assert html.count('type="application/json"') >= 2
+    # the 5×-quote-inflating HTML-escaped <pre> form is GONE
+    assert '<div class="fr-rawjson"><pre>' not in html
+    # compact separators: the embedded payload has no pretty-print line breaks
+    for block in re.findall(
+        r'<script type="application/json"[^>]*>(.*?)</script>', html, re.DOTALL
+    ):
+        assert "\n " not in block and "\n}" not in block
+    assert qc["assertions"]["rawDumpCompact"] is True
+
+
+def test_raw_dump_is_valid_json_immune_to_script_breakout(tmp_path):
+    payload = _payload_with_raw()
+    # a scraped payload that literally contains a </script> sequence must not
+    # break the embedding — "<\/" is valid JSON and cannot close the element
+    payload["rawFixtures"][0]["detail"]["odds"]["allMarkets"][0]["desc"] = (
+        "Evil </script> market"
+    )
+    html, qc = _render_with_qc(tmp_path, payload)
+    assert "<\\/script>" in html
+    # exactly one REAL closing tag per embedded block (2 fixtures → 2 scripts,
+    # none injected by payload content)
+    assert html.count("</script>") <= html.count('<script type="application/json"')
+    assert qc["assertions"]["rawDumpCompact"] is True
+
+
+def test_qc_reports_html_bytes_under_50mb(tmp_path):
+    _, qc = _render_with_qc(tmp_path, _payload_with_raw())
+    assert qc["assertions"]["htmlBytesUnder50Mb"] is True
+    assert qc["assertions"]["withinTelegramBudget"] is True
+    assert qc["qcPass"] is True
+    # the full data is still embedded per fixture (nothing-omitted, owner rule)
+    assert qc["assertions"]["rawJsonDumpRendered"] is True
+
+
+# ── [2026-09-05 Phase 1 — owner decision 4] T3 fillers + stake caps ────────────
+
+def test_t3_filler_flag_and_stake_render_inline(tmp_path):
+    payload = _payload()
+    payload["selectedTop39"][0]["fillerTier3"] = True
+    payload["selectedTop39"][0]["stakePct"] = 0.25
+    payload["selectedTop39"][0]["stakeCapPct"] = 0.25
+    html = _render(tmp_path, payload)
+    assert "T3 FILLER" in html
+    assert "stake 0.25%" in html and "(cap 0.25%)" in html
+
+
+# ── [2026-09-05 Phase 3] renderer audit + INSUFFICIENT markers ─────────────────
+
+def test_data_consumption_audit_renders_and_acquired_marks_present(tmp_path):
+    payload = _payload_with_raw()  # 2 raw fixtures with goals/scoringConceding/etc
+    html, _ = _render_with_qc(tmp_path, payload)
+    assert "Data-Consumption Audit" in html
+    assert "scraped field → engine use" in html
+    # the audit rows must contain the manifest markers + the acquired marks
+    assert "prices markets" in html or "gates/vetoes/DQS" in html
+    assert "✅" in html
+    assert "NO — dormant" in html
+    # the key pricing inputs appear
+    assert "goals" in html and "corners" in html and "cards" in html
+
+
+def test_thin_sample_round_trip_render_marks_insufficient(tmp_path):
+    payload = _payload_with_raw()
+    # force the raw fixture's scoringConceding to a 1-match sample
+    st = payload["rawFixtures"][0]["detail"]["stats"]
+    st["scoringConceding"]["home"]["matches"] = 1
+    st["scoringConceding"]["away"]["matches"] = 1
+    st["standings"] = {"home": {"played": 1}, "away": {"played": 1}}
+    st["recentMatchDetails"] = {"home": [], "away": []}
+    html = _render(tmp_path, payload)
+    assert "INSUFFICIENT (n<3)" in html
+
+
+# ── [2026-09-05 Phase 6 — news cleanup] one headline per row ────────────────────
+
+def _news_payload():
+    """A 5-headline enrich_news-style joined summary (" | " separator) on the
+    engine's fixtureReports[0].newsIntel.home row."""
+    payload = _payload()
+    payload["fixtureReports"][0]["newsIntel"] = {
+        "home": [
+            {
+                "source": "rss-lake",
+                "date": "2026-01-15T08:00:00Z",
+                "polarity": "negative",
+                "summary": (
+                    "Arsenal star ruled out of Chelsea clash with hamstring injury"
+                    " | Transfer wrap: Arsenal chase January signing"
+                    " | Premier League: 10 talking points"
+                    " | Arsenal boss confirms double injury boost"
+                    " | Match preview: Arsenal v Chelsea"
+                ),
+            }
+        ],
+        "away": [],
+    }
+    return payload
+
+
+def test_news_rows_render_one_headline_per_row_top3(tmp_path):
+    html = _render(tmp_path, _news_payload())
+    # 5 joined headlines → 5 rendered rows: 3 open (top-3 ranked) + 2 collapsed
+    assert html.count('class="fr-news-row"') == 5
+    # the most side-relevant headline (team name + availability keywords) leads
+    assert "ruled out of Chelsea clash with hamstring injury" in html
+    # the overflow is collapsed behind a single +N more row
+    assert "+2 more headlines" in html
+    assert "fr-news-more" in html
+    # the joined blob never survives as one row
+    assert "injury | Transfer wrap" not in html
+    # the source badge is kept on every row
+    assert "<b>rss-lake</b>" in html
+
+
+def test_news_entity_decoded_once_no_double_escape(tmp_path):
+    payload = _news_payload()
+    payload["fixtureReports"][0]["newsIntel"]["home"][0]["summary"] = (
+        "Chiesa &amp; Endo left out of the squad"
+    )
+    html = _render(tmp_path, payload)
+    # the stored entity decodes exactly once — esc() re-escapes for HTML, so
+    # the reader sees "&" and the markup never contains "&amp;amp;"
+    assert "Chiesa &amp; Endo" in html
+    assert "&amp;amp;" not in html
+
+
+def test_news_long_headline_never_truncates_mid_word(tmp_path):
+    payload = _news_payload()
+    # 40 words of exactly 10 letters → any mid-word cut would leave a partial
+    # token; the word-boundary clip must end on a whole word + ellipsis
+    long_headline = " ".join(["abcdefghij"] * 40)
+    payload["fixtureReports"][0]["newsIntel"]["home"][0]["summary"] = long_headline
+    html = _render(tmp_path, payload)
+    row = re.search(r'<div class="fr-news-row">(.*?)</div>', html, re.DOTALL)
+    assert row, "no rendered news row found"
+    text = re.sub(r"<[^>]+>", "", row.group(1))
+    headline = text.split("— ", 1)[1].strip()
+    assert headline.endswith("…")
+    tokens = headline[:-1].strip().split()
+    assert tokens, "clipped headline is empty"
+    assert all(len(t) == 10 for t in tokens), f"mid-word cut: {tokens[-1]}"
+
+
+# -- [2026-09-05 Phase 9 SS12.3] protocol trace line renders per fixture ----------
+
+def test_protocol_trace_line_renders(tmp_path):
+    payload = _payload()
+    payload["fixtureReports"][0]["protocol"] = {
+        "traceLine": "PROTOCOL env=2.87 · band=in · h2h=R2_VOLATILE · ship>=0.55",
+        "h2hRung": "R2_VOLATILE",
+        "envTotal": 2.87,
+        "envInBand": True,
+        "bttsBanned": False,
+        "combosBanned": False,
+        "step0Excluded": False,
+    }
+    html = _render(tmp_path, payload)
+    assert "fr-protocol" in html
+    assert "PROTOCOL env=2.87" in html
+    assert "h2h=R2_VOLATILE" in html
+    # fixtures WITHOUT a protocol block render nothing (graceful)
+    html2 = _render(tmp_path, _payload())
+    assert '<div class="fr-protocol">' not in html2
+
+
+def test_protocol_suppression_ledger_renders(tmp_path):
+    payload = _payload()
+    payload["fixtureReports"][0]["suppressions"] = [
+        "protocol VL-7 BTTS gate failed (capped)",
+        "protocol VL-5/VL-8 candidate gates (2 dropped)",
+    ]
+    html = _render(tmp_path, payload)
+    assert "Suppression ledger" in html
+    assert "VL-7 BTTS gate failed" in html
+    assert "VL-5/VL-8 candidate gates" in html
+    # fixtures without suppressions render nothing (graceful)
+    html2 = _render(tmp_path, _payload())
+    assert '<div class="fr-gaps fr-suppressions">' not in html2
+
+def test_raw_extras_render_full_value_in_collapsed_details(tmp_path):
+    payload = _payload_with_raw()
+    payload["rawFixtures"][0]["detail"]["stats"]["someNewField"] = {
+        "rows": ["abcdefghij"] * 12
+    }
+    html = _render(tmp_path, payload)
+    assert "someNewField" in html
+    # per-field collapsed <details> carrying the FULL pretty value — the old
+    # json.dumps(...)[:600] slice would have kept only ~2 of the 12 elements
+    m = re.search(
+        r'<details class="fr-raw-details fr-extra"><summary>someNewField</summary>'
+        r'<pre class="fr-extra-pre">(.*?)</pre></details>',
+        html,
+        re.DOTALL,
+    )
+    assert m, "extras field did not render as a collapsed details block"
+    assert m.group(1).count("&quot;abcdefghij&quot;") == 12
+    assert "…" not in m.group(1)

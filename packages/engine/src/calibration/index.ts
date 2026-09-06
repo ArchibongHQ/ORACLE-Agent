@@ -105,6 +105,16 @@ export interface BetRecord {
    *  a representative sample or silently biased toward 1x2-derivable
    *  families (calibrationFeed.ts only settles a subset; see its docstring). */
   family?: MarketFamily;
+  /** [2026-09-05 Phase 4] Method tag for the calibration Breakdown grouping —
+   *  the deterministic methodology that priced this pick (goals-family /
+   *  insurance / result / half). Mirrors ALPHA's methodTag taxonomy. Optional
+   *  so legacy ledger rows stay valid. */
+  methodTag?: string;
+  /** [2026-09-05 Phase 4] Override tags O1-O5 that fired on this pick
+   *  (ownerOverrides/manualMethodLayer), e.g. ["O2"] for a derby-deflator
+   *  pivot. Lets compute_calibration.py group factor accumulation by override
+   *  class. Absent when none fired. */
+  overrides?: string[];
   predictedClv?: number;
   loggedAt?: string;
   resolvedAt?: string;
@@ -128,6 +138,11 @@ export interface BetRecord {
    *  as "no CLV data" for coverage purposes — the distinction matters for future
    *  debugging, not for this aggregate). */
   sharpClv?: number | null;
+  /** [2026-09-05 Phase 9 - SS12.4] Resolve-failure tag (S1-S11, see
+   *  marketsV3/protocolConstants.ts FAILURE_TAGS) stamped by the resolve path
+   *  when the pick could not be resolved for an observable reason. Absent =
+   *  resolved normally / predates the taxonomy. */
+  failureTag?: string;
 }
 
 export interface CalibrationRecord {

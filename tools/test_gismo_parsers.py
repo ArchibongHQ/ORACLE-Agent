@@ -542,3 +542,191 @@ class TestParseVenue:
     def test_capacity_as_native_int_also_accepted(self):
         out = _parse_venue({"stadium": {"name": "X", "capacity": 40000}})
         assert out["capacity"] == 40000
+
+# ── [B-0 2026-09-04] Deep-table captures (lineups/formations/substitutions/
+#    staff-managers, top assists, team profile: jerseys/stadium/manager) ──────
+# Fixture shapes are trimmed copies of REAL gismo responses captured live from the
+# no-auth host: stats_match_lineup/72478584 (Real Sociedad vs Celta, LaLiga season
+# 142176) and stats_season_topassists/142176 / stats_team_info/2824.
+
+HOME_ID_B0 = 5134  # Real Sociedad (team doctype _id)
+HOME_UID_B0 = 2824
+AWAY_ID_B0 = 5201  # Celta
+AWAY_UID_B0 = 2821
+
+LINEUP_DOC = {
+    "teams": {
+        "home": {"_id": HOME_ID_B0, "uid": HOME_UID_B0, "name": "Real Sociedad"},
+        "away": {"_id": AWAY_ID_B0, "uid": AWAY_UID_B0, "name": "Celta"},
+    },
+    "players": {
+        "home": [
+            {
+                "_doc": "matchplayer",
+                "player": {"_id": 791759, "name": "Remiro, Alex"},
+                "team": "home",
+                "substitute": False,
+                "shirtnumber": "1",
+                "position": {"_id": 1, "name": "Goalkeeper", "matchpos": "G", "shortname": "GK"},
+                "minutesplayed": 90,
+            },
+            {
+                "_doc": "matchplayer",
+                "player": {"_id": 1, "name": "Oyarzabal, Mikel"},
+                "team": "home",
+                "substitute": False,
+                "shirtnumber": "10",
+                "position": {"_id": 8, "name": "Forward", "matchpos": "F"},
+                "minutesplayed": 82,
+            },
+        ],
+        "away": [
+            {
+                "_doc": "matchplayer",
+                "player": {"_id": 2, "name": "Roman Gonzalez, Miguel"},
+                "team": "away",
+                "substitute": True,
+                "shirtnumber": "7",
+                "position": {"_id": 6, "name": "Midfielder", "matchpos": "M"},
+                "minutesplayed": 30,
+            },
+        ],
+    },
+    "substitutes": {
+        "home": [{"player": {"name": "Bench, Home"}}],
+        "away": [{"player": {"name": "Bench, Away"}}],
+    },
+    "didnotplay": {"home": [], "away": []},
+    "managers": {
+        "home": {"_id": 4556, "name": "Matarazzo, Pellegrino"},
+        "away": {"_id": 259573, "name": "Giraldez, Claudio"},
+    },
+}
+
+TOPASSISTS_DOC = {
+    "season": {"_id": 142176},
+    "players": [
+        {
+            "_doc": "toplistentry",
+            "player": {"_id": 1, "name": "Oyarzabal, Mikel"},
+            "teams": {str(HOME_UID_B0): {"assists": 2, "matches": 3}},
+            "total": {"assists": 2},
+        },
+        {
+            "_doc": "toplistentry",
+            "player": {"_id": 2, "name": "Roman Gonzalez, Miguel"},
+            "teams": {str(AWAY_UID_B0): {"assists": 1, "matches": 3}},
+            "total": {"assists": 1},
+        },
+        # A league-wide leader for an unrelated club — must NOT be matched
+        {"_doc": "toplistentry", "player": {"_id": 3, "name": "League Leader"}, "teams": {"9999": {"assists": 9}}},
+    ],
+    "teams": {},
+}
+
+TEAMINFO_DOC = {
+    "team": {"_id": HOME_UID_B0, "name": "Real Sociedad", "founded": "1909"},
+    "homejersey": {"base": "ffffff", "sleeve": "1e68bf", "type": "short_sleeves", "real": True},
+    "awayjersey": {"base": "141414", "type": "short_sleeves", "real": True},
+    "gkjersey": {"base": "4cc7ce", "type": "short_sleeves", "real": True},
+    "manager": {"_id": 4556, "name": "Matarazzo, Pellegrino"},
+    "stadium": {"name": "Reale Arena", "city": "San Sebastian", "capacity": "32000"},
+    "twitter": "RealSociedad",
+    "hashtag": "#RealSociedad",
+}
+
+MATCHSTATS_DOC = {
+    "match": {
+        "_id": 72478584,
+        "teams": {
+            "home": {
+                "_id": HOME_ID_B0,
+                "players": {
+                    "791759": {
+                        "name": "Remiro, Alex",
+                        "position": {"name": "Goalkeeper"},
+                        "stats": {
+                            "minutes": {"value": {"total": "90"}},
+                            "saves": {"value": {"total": "2"}},
+                            "starting": {"value": {"total": "1"}},
+                        },
+                    },
+                },
+            },
+        },
+    }
+}
+
+
+class TestParseLineup:
+    def test_full_shape_captured(self):
+        from scrape_fixtures import _parse_lineup
+        out = _parse_lineup(LINEUP_DOC)
+        assert out is not None
+        assert out["home"]["count"] == 2
+        p0 = out["home"]["players"][0]
+        assert p0["name"] == "Remiro, Alex"
+        assert p0["formation_code"] == "G"  # position.matchpos = formation slot
+        assert p0["substitute"] is False
+        assert out["away"]["players"][0]["substitute"] is True
+        assert out["home"]["manager"] == "Matarazzo, Pellegrino"
+        assert out["away"]["manager"] == "Giraldez, Claudio"
+        assert out["substitutes"]["home"] == [{"player": {"name": "Bench, Home"}}]
+
+    def test_degrades_on_missing_teams(self):
+        from scrape_fixtures import _parse_lineup
+        assert _parse_lineup(None) is None
+        assert _parse_lineup({"players": {"home": []}}) is None
+
+
+class TestParseTopAssists:
+    def test_matches_only_fixture_teams_no_total_fallback(self):
+        from scrape_fixtures import _parse_top_assists
+        h = _parse_top_assists(TOPASSISTS_DOC, HOME_ID_B0, HOME_UID_B0)
+        a = _parse_top_assists(TOPASSISTS_DOC, AWAY_ID_B0, AWAY_UID_B0)
+        assert h == {"top_assister_assists": 2, "top_assister_name": "Oyarzabal, Mikel"}
+        assert a == {"top_assister_assists": 1, "top_assister_name": "Roman Gonzalez, Miguel"}
+
+    def test_unrelated_team_returns_none_never_league_leader(self):
+        # The regression: falling back to `total` returned the LEAGUE's top assister
+        # (a Real Sociedad player) for the AWAY side — must return None instead.
+        from scrape_fixtures import _parse_top_assists
+        assert _parse_top_assists(TOPASSISTS_DOC, 999, 888) is None
+
+    def test_degrades_on_empty(self):
+        from scrape_fixtures import _parse_top_assists
+        assert _parse_top_assists(None, HOME_ID_B0, HOME_UID_B0) is None
+        assert _parse_top_assists({"players": []}, HOME_ID_B0, HOME_UID_B0) is None
+
+
+class TestParseTeamProfile:
+    def test_jerseys_manager_stadium_captured(self):
+        from scrape_fixtures import _parse_team_profile
+        out = _parse_team_profile(TEAMINFO_DOC)
+        assert out["name"] == "Real Sociedad"
+        assert out["founded"] == "1909"
+        assert out["homejersey"]["base"] == "ffffff"
+        assert out["gkjersey"]["base"] == "4cc7ce"
+        assert out["manager"] == "Matarazzo, Pellegrino"
+        assert out["stadium"]["name"] == "Reale Arena"
+        assert out["twitter"] == "RealSociedad"
+
+    def test_degrades_on_missing(self):
+        from scrape_fixtures import _parse_team_profile
+        assert _parse_team_profile(None) is None
+        assert _parse_team_profile({}) is None
+
+
+class TestParseMatchStats:
+    def test_player_rows_captured(self):
+        from scrape_fixtures import _parse_match_stats
+        out = _parse_match_stats(MATCHSTATS_DOC)
+        assert out is not None
+        assert out["home"][0]["name"] == "Remiro, Alex"
+        assert out["home"][0]["minutes"] == "90"
+        assert out["home"][0]["saves"] == "2"
+
+    def test_degrades(self):
+        from scrape_fixtures import _parse_match_stats
+        assert _parse_match_stats(None) is None
+        assert _parse_match_stats({"match": {}}) is None
