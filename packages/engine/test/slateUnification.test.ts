@@ -56,8 +56,8 @@ function mk(overrides: Partial<OracleBetCandidate> = {}): OracleBetCandidate {
   } as OracleBetCandidate;
 }
 
-describe("[Phase 1] selectLumpedSlate — lumped-row invariants", () => {
-  it("caps a fixture at TWO selected markets and ships them ADJACENT", () => {
+describe("[Phase 1] selectLumpedSlate — one-row-per-fixture invariants", () => {
+  it("[2026-09-06] one ranked row per fixture; the 2nd market is a companionPick", () => {
     const deduped = [
       mk({ home: "F1", away: "F2", marketType: "over25", consensus: 9 }),
       mk({ home: "F3", away: "F4", marketType: "over15", consensus: 8 }),
@@ -75,11 +75,16 @@ describe("[Phase 1] selectLumpedSlate — lumped-row invariants", () => {
       if (k !== lastKey) runs.push(k);
       lastKey = k;
     }
-    expect(selected.length).toBe(4); // F1×2 + F3 + F5 (F1's 3rd market dropped)
-    for (const [, n] of perFixture) expect(n).toBeLessThanOrEqual(2);
-    // adjacency: each fixture's rows are consecutive — distinct keys appear once
+    // [2026-09-06 — owner contract] ONE row per fixture: F1's over25 is the
+    // primary; btts_yes (2nd) attaches as companionPick; over35 (3rd) dropped.
+    expect(selected.length).toBe(3); // F1 + F3 + F5 — one row each
+    for (const [, n] of perFixture) expect(n).toBe(1);
     expect(new Set(runs).size).toBe(runs.length);
     expect(selectedFixtures.size).toBe(3);
+    // the companion (btts_yes) rides on F1's row, never a second ranked row
+    const f1 = selected.find((c) => fxKey(c) === "f1|f2");
+    expect(f1?.companionPick?.marketType).toBe("btts_yes");
+    expect(f1?.companionPick?.family).toBeDefined();
   });
 
   it("never carries both legs of a complement pair or opposite sides", () => {

@@ -212,9 +212,17 @@ describe("counterSlip", () => {
 
 describe("loadedSlipToJobs", () => {
   it("returns all job:null when no odds key and nothing in cache", async () => {
+    // [2026-09-06 fix] Both legs use FICTIONAL fixtures. The original used the
+    // rawLeg() default (Arsenal v Chelsea, PL) — a real fixture that IS in the
+    // live scraped sidecar on matchdays, so jobFromSidecar built a real job and
+    // the job:null assertion failed on live data. The sibling test below already
+    // established the fictional-fixture convention for exactly this reason.
     const slip = {
       code: "X",
-      legs: [rawLeg(), rawLeg({ home: "Spurs", away: "Everton" })],
+      legs: [
+        rawLeg({ home: "Fictional FC", away: "Made Up United", league: "Nowhere League" }),
+        rawLeg({ home: "Test Town", away: "Mock City", league: "Nowhere League" }),
+      ],
       totalOdds: 4,
       loadedAt: "",
     };

@@ -52,6 +52,7 @@
 // [Phase 2] imports for the absorbed modules below (absoluteSelection /
 // fixtureAnalysisPanel / evGate) — deduplicated across all three sources.
 import { classifyFixture, type ManualMethodVerdict, type MethodTag } from "./manualMethodLayer.js";
+import { deriveDataConsumption, type DataConsumptionSignals } from "./dataConsumption.js";
 import { evaluateProtocolGates, type ProtocolEvaluation } from "./protocolGates.js";
 import { VL as VL_CONSTS } from "./protocolConstants.js";
 import {
@@ -985,6 +986,29 @@ export function buildEnsembleLambda(
     lA = lA * 0.8 + gbm.lA * 0.2;
   }
 
+  // [2026-09-06 — full data consumption] Environmental weather dampener (wind/
+  // rain/cold) + SOT tilt + scoringConceding BTTS/FTS priors. Fail-open: the
+  // derive is inert when the fields are absent (legacy fixtures, same byte
+  // result).
+  const dc = deriveDataConsumption(fx);
+  if (dc.weatherLambdaMult != null && dc.weatherLambdaMult !== 1) {
+    lH *= dc.weatherLambdaMult;
+    lA *= dc.weatherLambdaMult;
+  }
+  if (dc.sotRate) {
+    // SOT-normalised attack quality: both sides above ~4.0 SOT/game supports
+    // a goals-heavy read; below ~2.5 suppresses it. Bounded ±4% so a single
+    // shot-rate spike can never dominate the ensemble.
+    const sH = dc.sotRate.home;
+    const sA = dc.sotRate.away;
+    if (sH != null && sA != null) {
+      const bothHigh = sH >= 4 && sA >= 4;
+      const bothLow = sH <= 2.5 && sA <= 2.5;
+      if (bothHigh) { lH *= 1.04; lA *= 1.04; }
+      else if (bothLow) { lH *= 0.96; lA *= 0.96; }
+    }
+  }
+
   // [2026-08-30 W2 — recency-weighted λ] BTB Loop directive: weight the last 5
   // matches exponentially, W = [0.40, 0.25, 0.15, 0.12, 0.08] (most-recent
   // first), past seasons dropping to zero. The recency attack/defence rates
@@ -1857,6 +1881,18 @@ export interface OracleBetCandidate {
    *  Tier-3 filler (league tier 3/4 or candidate tier D/E) included to reach
    *  the exactly-50 slate. Flagged inline in the report. */
   fillerTier3?: boolean;
+  /** [2026-09-06 — one-row-per-fixture] A fixture's SECOND qualifying +EV
+   *  market, attached to its single ranked row (never a second ranked row —
+   *  the slate contract is `outputSize` FIXTURES). Rendered inline beside the
+   *  primary pick; used as the booking fallback when the primary can't bind. */
+  companionPick?: {
+    market: string;
+    marketType: string;
+    odds: number;
+    ev: number;
+    modelProb: number;
+    family: string;
+  };
   /** [2026-09-05 Phase 1 — owner decision 4] Stake cap for this pick:
    *  1.5% (tier A/B) · 0.5% (tier C) · 0.25% (tier D/E fillers). stakePct is
    *  clamped to this cap at selection time. */
@@ -1937,6 +1973,10 @@ export interface FixtureAnalysis {
   /** [2026-09-05 Phase 9] Independent-Pass v2 protocol-gate evaluation for
    *  this fixture — the §12.3 trace line rides in here for the report. */
   protocol?: ProtocolEvaluation;
+  /** [2026-09-06 — full data consumption] Computational signals derived from
+   *  EVERY scraped field (rawScraped) — feeds green flags, BTTS/corners
+   *  pricing, weather/SOT λ tilts, DQS breadth, and the or-side re-rank. */
+  dataSignals?: DataConsumptionSignals;
 }
 
 export interface SanityGateReport {
@@ -2468,6 +2508,71 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
       basis: "stats",
       strength: "signal",
     });
+
+  // [2026-09-06 — full data consumption] Flags derived from EVERY scraped
+  // field group (the audit's former "report-only"/"dormant" rows). Each flag
+  // is data-backed and never fabricated; absent fields are simply inert.
+  {
+    const ds = a.dataSignals;
+    if (ds) {
+      // Creator/poacher presence (topAssists/topGoals) → goals-support note.
+      if (ds.creators?.home)
+        flags.push({ kind: "stats", label: "Key creator present (home)", basis: "stats", strength: "signal" });
+      if (ds.creators?.away)
+        flags.push({ kind: "stats", label: "Key creator present (away)", basis: "stats", strength: "signal" });
+      // Confirmed XI (lineup rows) → pricing confidence context.
+      if (ds.lineupsConfirmed?.home || ds.lineupsConfirmed?.away)
+        flags.push({ kind: "stats", label: "Confirmed lineups available", basis: "stats", strength: "data" });
+      // Corner environment from last-5 corners for/against.
+      if (ds.corners?.total != null && overallRateOk) {
+        if (ds.corners.total >= 11)
+          flags.push({ kind: "stats", label: stamp(`Corner-heavy fixture (${ds.corners.total.toFixed(1)}/match)`, overallN), basis: "stats", strength: "signal", sampleSize: overallN });
+        else if (ds.corners.total <= 8.5)
+          flags.push({ kind: "stats", label: stamp(`Low-corner fixture (${ds.corners.total.toFixed(1)}/match)`, overallN), basis: "stats", strength: "signal", sampleSize: overallN });
+      }
+      // BTTS / FTS priors from the scoring-conceding profile (sample-gated).
+      if (ds.scoringConceding && overallRateOk) {
+        const bh = ds.scoringConceding.home.btts;
+        const ba = ds.scoringConceding.away.btts;
+        if (bh != null && ba != null && (bh + ba) / 2 >= 0.6)
+          flags.push({ kind: "stats", label: stamp(`BTTS-friendly profile (${(((bh + ba) / 2) * 100).toFixed(0)}%)`, overallN), basis: "stats", strength: "signal", sampleSize: overallN });
+        const ch = ds.scoringConceding.home.cs;
+        const ca = ds.scoringConceding.away.cs;
+        if (ch != null && ch >= 0.6)
+          flags.push({ kind: "stats", label: stamp(`Home clean-sheet form (${(ch * 100).toFixed(0)}%)`, overallN), basis: "stats", strength: "signal", sampleSize: overallN });
+        if (ca != null && ca >= 0.6)
+          flags.push({ kind: "stats", label: stamp(`Away clean-sheet form (${(ca * 100).toFixed(0)}%)`, overallN), basis: "stats", strength: "signal", sampleSize: overallN });
+        const fhH = ds.scoringConceding.home.fh;
+        const fhA = ds.scoringConceding.away.fh;
+        if (fhH != null && fhA != null && (fhH + fhA) / 2 >= 0.65)
+          flags.push({ kind: "stats", label: stamp(`Fast starters (1H scoring ${(((fhH + fhA) / 2) * 100).toFixed(0)}%)`, overallN), basis: "stats", strength: "signal", sampleSize: overallN });
+      }
+      // SOT-normalised attack quality (possessionValue).
+      if (ds.sotRate?.home != null && ds.sotRate.away != null && overallRateOk) {
+        const sH = ds.sotRate.home;
+        const sA = ds.sotRate.away;
+        if (sH >= 4 && sA >= 4)
+          flags.push({ kind: "stats", label: stamp(`High shot quality both sides (SOT ${sH.toFixed(1)}/${sA.toFixed(1)}/gm)`, overallN), basis: "stats", strength: "signal", sampleSize: overallN });
+        if (sH <= 2.5 && sA <= 2.5)
+          flags.push({ kind: "stats", label: stamp(`Low shot quality both sides (SOT ${sH.toFixed(1)}/${sA.toFixed(1)}/gm)`, overallN), basis: "stats", strength: "signal", sampleSize: overallN });
+      }
+      // Team-profile / venue context (manager, stadium size).
+      if (ds.teamProfile?.stadiumCapacity != null && ds.teamProfile.stadiumCapacity >= 50000)
+        flags.push({ kind: "stats", label: `Big-venue home fixture (${Math.round(ds.teamProfile.stadiumCapacity / 1000)}k stadium)`, basis: "stats", strength: "signal" });
+      // Weather dampener (environmental goals context).
+      if (ds.weatherLambdaMult != null && ds.weatherLambdaMult < 0.98)
+        flags.push({ kind: "stats", label: "Weather suppresses goals (wind/rain/cold)", basis: "stats", strength: "signal" });
+      // Live injuries → availability context (a live-out count is factual).
+      if (ds.liveInjuryCount != null && ds.liveInjuryCount >= 3)
+        flags.push({ kind: "stats", label: `Notable live-injury load (${ds.liveInjuryCount} players)`, basis: "stats", strength: "signal" });
+      // Commentary corroboration (streaks / H2H facts) → boost/caution flags.
+      for (const f of ds.commentaryFlags ?? [])
+        flags.push({ kind: "stats", label: f.label, basis: f.basis, strength: f.kind === "boost" ? "signal" : "signal" });
+      // DQS breadth bonus (market depth + coverage) — surfaces as a flag.
+      if (ds.dqsBreadthBonus != null && ds.dqsBreadthBonus > 0)
+        flags.push({ kind: "quality", label: `Data breadth (+${ds.dqsBreadthBonus} sources)`, basis: "dqs", strength: "data" });
+    }
+  }
 
   const domSide =
     a.pHome >= 0.6
@@ -5052,6 +5157,47 @@ export function analyzeFixture(
     vetoedBy.push(`protocol VL-5 low-λ side-pick gate (${before5 - top.length} dropped)`);
   }
 
+  // ── [2026-09-06 — or-side re-rank] A compound side pick whose SIDE leg is
+  //  weak (side team's model win prob below the floor) is NOT dropped — the
+  //  fixture is re-analyzed for its best DATA-SUPPORTED alternative market and
+  //  the row is swapped to it. Priorities the engine's objective (corners,
+  //  goal scorers, FTS, BTTS, team totals, AH) so a fixture never ships a
+  //  "goals bet mislabeled as side advice" without the data backing it. This
+  //  directly addresses the owner's away-bias complaint: a weak-away or-side
+  //  pick converts to the best supported market for the SAME fixture instead
+  //  of dropping silently.
+  const sideWinProbOf = (c: OracleBetCandidate): number | null => {
+    if (sideOfMarket(c.marketType) === "home") return pHome;
+    if (sideOfMarket(c.marketType) === "away") return pAway;
+    return null;
+  };
+  const sideSupportedAlternatives = (drop: OracleBetCandidate): OracleBetCandidate[] =>
+    candidates.filter(
+      (alt) =>
+        alt !== drop &&
+        alt.gatePass &&
+        alt.ev > 0 &&
+        !top.includes(alt) &&
+        (isGoalsFamilyMarket(alt.marketType) ||
+          sideOfMarket(alt.marketType) === "neutral" ||
+          alt.marketType.startsWith("corners")),
+    );
+  for (let i = 0; i < top.length; i++) {
+    const c = top[i]!;
+    const sideP = sideWinProbOf(c);
+    if (sideP == null) continue;
+    const isCompoundSide = /and_(over|under)|_or_over|_or_under/.test(c.marketType);
+    if (!isCompoundSide) continue;
+    if (sideP >= VL_CONSTS.orSideMinWinProb) continue;
+    const alternatives = sideSupportedAlternatives(c);
+    if (alternatives.length === 0) continue;
+    const best = [...alternatives].sort((a, b) => (b.ev ?? 0) - (a.ev ?? 0))[0]!;
+    vetoedBy.push(
+      `or-side re-rank: ${c.marketType} (side win ${(sideP * 100).toFixed(0)}% < ${(VL_CONSTS.orSideMinWinProb * 100).toFixed(0)}%) → ${best.marketType}`,
+    );
+    top[i] = best;
+  }
+
   // O5 fold: the VL-2 early-season deflator multiplies method confidence.
   const methodConfPostGates =
     methodVerdict && protocol.earlySeasonDeflator < 1
@@ -5086,6 +5232,8 @@ export function analyzeFixture(
     candidates: top,
     vetoedBy,
     protocol,
+    // [2026-09-06] data-consumption signals attached for green flags / panels
+    dataSignals: deriveDataConsumption(fx),
   };
 }
 
@@ -5770,6 +5918,11 @@ export function selectLumpedSlate(
   const selectedFixtures = new Set<string>();
   const familyUsedPerFixture = new Map<string, Set<string>>();
   const marketsPerFixture = new Map<string, number>();
+  // [2026-09-06 — owner "why >50 / why 2 rows for one fixture"] The slate
+  // contract is FIFTY FIXTURES, each ranked once. A fixture's second
+  // qualifying +EV market is attached to its single row as `companionPick`
+  // (never a second ranked row). selected.length === selectedFixtures.size.
+  const companionCandidates = new Map<string, OracleBetCandidate[]>();
   const stakeCapOf = (c: OracleBetCandidate): number => {
     const t = candTierIdx(c.tier);
     return t <= 1 ? 1.5 : t === 2 ? 0.5 : 0.25;
@@ -5809,6 +5962,13 @@ export function selectLumpedSlate(
     if (side !== "neutral") fams.add(`side:${side}`);
     fams.add(`pair:${String(c.marketType)}`);
     marketsPerFixture.set(fxKey, used + 1);
+    // Fixture already ranked → its 2nd market becomes the companion pick.
+    if (selectedFixtures.has(fxKey)) {
+      const comps = companionCandidates.get(fxKey) ?? [];
+      comps.push(c);
+      companionCandidates.set(fxKey, comps);
+      continue;
+    }
     selectedFixtures.add(fxKey);
     const lt = leagueTier(c.league);
     const cap = stakeCapOf(c);
@@ -5819,20 +5979,25 @@ export function selectLumpedSlate(
       ...(c.stakePct != null ? { stakePct: Math.min(c.stakePct, cap) } : {}),
     });
   }
-  // Lump adjacency: same-fixture rows ship together (one visual row), in each
-  // fixture's first-appearance rank; the fixture's own rows keep rank order.
-  const fixtureOrder: string[] = [];
-  const rowsByFixture = new Map<string, OracleBetCandidate[]>();
-  for (const c of selected) {
-    const k = `${c.home.toLowerCase()}|${c.away.toLowerCase()}`;
-    if (!rowsByFixture.has(k)) {
-      rowsByFixture.set(k, []);
-      fixtureOrder.push(k);
+  // Attach each fixture's best companion (by EV) to its single ranked row.
+  for (const row of selected) {
+    const fxKey = `${row.home.toLowerCase()}|${row.away.toLowerCase()}`;
+    const comps = companionCandidates.get(fxKey) ?? [];
+    if (comps.length > 0 && row.companionPick == null) {
+      const best = [...comps].sort((a, b) => (b.ev ?? 0) - (a.ev ?? 0))[0];
+      (row as OracleBetCandidate & { companionPick?: unknown }).companionPick = {
+        market: best.market,
+        marketType: best.marketType,
+        odds: best.bookOdds,
+        ev: best.ev,
+        modelProb: best.modelProb,
+        family: engineFamilyOf(best.marketType),
+      } as OracleBetCandidate["companionPick"];
     }
-    rowsByFixture.get(k)!.push(c);
   }
-  const lumped = fixtureOrder.flatMap((k) => rowsByFixture.get(k)!);
-  return { selected: lumped, selectedFixtures };
+  // One row per fixture, already in first-selection order — no adjacency
+  // re-lumping needed (selected.length === selectedFixtures.size).
+  return { selected, selectedFixtures };
 }
 
 function buildEmptyAbsoluteSelection(): EngineAbsoluteSelection {

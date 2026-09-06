@@ -269,8 +269,8 @@ export function toOracleEngineFixture(
         })()
       : {}),
     stats: s
-      ? {
-          form: s.form
+          ? {
+              form: s.form
             ? {
                 home: s.form.home ? { last5: s.form.home.last5 } : undefined,
                 away: s.form.away ? { last5: s.form.away.last5 } : undefined,
@@ -419,6 +419,14 @@ export function toOracleEngineFixture(
             : undefined,
         }
       : undefined,
+    // [2026-09-06 — full data consumption] Forward the COMPLETE scraped detail
+    // (every stats sub-block + top-level enrichment: weather/referee/
+    // liveInjuries/availability/statscoverage/lineup/teamProfiles/topAssists/
+    // topGoals/possessionValue/recentCorners/…) so the engine's
+    // dataConsumption layer can compute signals from fields that used to be
+    // "report-only". This is the root fix for the audit's dormant rows: the
+    // engine now SEES everything the scraper captured.
+    rawScraped: d != null ? (d as unknown as Record<string, unknown>) : undefined,
   };
 }
 

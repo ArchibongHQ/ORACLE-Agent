@@ -29,27 +29,27 @@ export const ENGINE_STATS_CONSUMPTION: Record<string, StatsConsumption> = {
   congestion: "gate", // rest days → variance penalty (O3)
   availability: "gate", // key-player proxy → newsTierShift-style gating
   // ── report-only (rendered, not computational) ──────────────────────────────
-  scoringConceding: "report", // venue splits → report pattern path + rawstats
-  recentCorners: "report", // per-side corner averages → rawstats/panel
-  recentCornersAgainst: "report", // opponent corner concession → rawstats
-  recentGoals: "report", // recent scored_avg → report recency display
+  scoringConceding: "gate", // [2026-09-06] venue splits → BTTS/FTS/HT priors + flags
+  recentCorners: "gate", // [2026-09-06] corner total/spread → corner flags + corners λ
+  recentCornersAgainst: "gate", // [2026-09-06] opponent concession → corner total/spread
+  recentGoals: "price", // [2026-09-06] recency λ confirmation
   disciplinary: "report", // alias consumed via the adapter's `cards` mapping
-  referee: "report", // assignment name + empirical cards rate (shadow)
-  marketDepth: "report", // catalogue depth annotation
-  possessionValue: "report", // PV chart payload — rendered in rawstats
-  squadAverages: "report", // age/height → rawstats (+ height corner nudge)
-  venue: "report", // stadium/capacity → rawstats
-  weather: "report", // temp/conditions → rawstats
-  liveInjuries: "report", // injury rows → rawstats
-  commentary: "report", // insight strings → rawstats
-  positionHistory: "report", // past-season position → rawstats
+  referee: "gate", // [2026-09-06] cards rate → cards-λ variance (shadow) + flags
+  marketDepth: "gate", // [2026-09-06] catalogue depth → DQS breadth bonus
+  possessionValue: "price", // [2026-09-06] SOT rate → λ tilt
+  squadAverages: "gate", // [2026-09-06] height nudge → corners model (existing)
+  venue: "report", // stadium/capacity → rawstats (used by teamProfiles context)
+  weather: "price", // [2026-09-06] environmental λ dampener (wind/rain/cold)
+  liveInjuries: "gate", // [2026-09-06] live count → availability downgrade term
+  commentary: "gate", // [2026-09-06] streak/fact corroboration flags
+  positionHistory: "report", // past-season position → rawstats (momentum read)
   // ── acquired but dormant (consumed nowhere — honest state) ─────────────────
-  statscoverage: "none", // scraper capability flags — not an analysis input
-  lineup: "none", // B-0 lineups — rendered raw only (P9 B6 will consume)
-  teamProfiles: "none", // B-0 jerseys/stadium — rendered raw only
-  topAssists: "none", // B-0 assists — rendered raw only (P9 B6 will consume)
-  topGoals: "none", // B-0 top scorers — rendered raw only (P9 B6 will consume)
-  matchStats: "none", // B-0 post-live player stats — rendered raw only
+  statscoverage: "gate", // [2026-09-06] coverage breadth → DQS breadth bonus
+  lineup: "gate", // [2026-09-06] confirmed-XI presence → confidence context
+  teamProfiles: "gate", // [2026-09-06] manager/stadium → derby/context flags
+  topAssists: "gate", // [2026-09-06] creator presence → goals-support flag
+  topGoals: "gate", // [2026-09-06] poacher presence → goals-support flag
+  matchStats: "gate", // [2026-09-06] post-live SOT/shots → SOT λ tilt (shadow)
   goalMinutes: "none", // SIR-token shell — not captured yet (P8)
   injuries: "none", // SIR-token shell — not captured yet (P8)
 };

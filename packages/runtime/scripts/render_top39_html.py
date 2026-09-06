@@ -303,6 +303,20 @@ def main():
             # [BTB §8d] Devil's Advocate counter-case per pick.
             da = c.get('devilsAdvocate')
             da_note = f'<div class="da-note">😈 <b>Devil’s Advocate:</b> {esc(da)}</div>' if da else ''
+            # [2026-09-06 — one-row-per-fixture] The fixture's second qualifying
+            # +EV market rides inline on the primary's row (never a second
+            # ranked row — the slate contract is outputSize FIXTURES).
+            comp = c.get('companionPick') or {}
+            comp_note = ''
+            if comp.get('market'):
+                comp_note = (
+                    f'<div class="comp-note">➕ <b>Companion:</b> '
+                    f'{esc(str(comp.get("market","")))} '
+                    f'@ {(comp.get("odds") or 0):.2f} · '
+                    f'EV {(comp.get("ev") or 0)*100:+.1f}% · '
+                    f'model {(comp.get("modelProb") or 0)*100:.1f}%'
+                    f' <span class="tp-vs">({esc(str(comp.get("family","")))})</span></div>'
+                )
             score_cell = ''
             if overall_score is not None:
                 score_cell = f'<td class="tp-score">{overall_score:.0f}</td>'
@@ -338,7 +352,7 @@ def main():
       <td class="tp-prob">{model_pct:.1f}% <span class="tp-vs">vs {book_pct:.1f}%</span></td>
       <td class="tp-edge">{c.get('edge', 0)*100:+.1f}pp</td>
       <td class="tp-ev {ev_cls}">{ev_sign}{ev*100:.1f}%</td>
-      <td class="tp-flags">{chips}{filler_note}{stake_note}{gate_note}{occam_note}{settle_note}{chain_note}{da_note}</td>
+      <td class="tp-flags">{chips}{filler_note}{stake_note}{gate_note}{occam_note}{settle_note}{chain_note}{da_note}{comp_note}</td>
       <td class="tp-dqs {dqs_ok}">{dqs}</td>
       {score_cell}
     </tr>""")
@@ -1233,6 +1247,7 @@ tbody tr:hover{{background:var(--surface)}}
 .settle-note{{font-size:10px;color:var(--blue);margin-top:3px;font-family:ui-monospace,Consolas,monospace}}
 .chain-note{{font-size:10px;color:#16a085;margin-top:3px}}
 .da-note{{font-size:10.5px;color:var(--amber);margin-top:3px;line-height:1.35}}
+.comp-note{{font-size:10.5px;color:#5dade2;margin-top:3px;line-height:1.35}}
 .tp-dqs{{text-align:center;font-family:ui-monospace,Consolas,monospace;font-weight:600}}
 .tp-dqs.ok{{color:var(--accent)}}
 .tp-dqs.warn{{color:var(--amber)}}

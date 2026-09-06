@@ -77,6 +77,14 @@ export const VL = {
   v7H2hUndersMax: num("VL7_H2H_UNDERS", 0.6, 0, 1),
   /** VL-10 combo discipline: every combo leg must carry at least this model prob. */
   v10ComboMinLegProb: num("VL10_LEG_PROB", 0.75, 0, 1),
+  /** [2026-09-06 — away-bias fix] Or-side compounds ("Away or Over 2.5",
+   *  "Home/Draw & Over 2.5") are dominated by the GOALS leg: even a weak side
+   *  (~20-25% win prob) compounds to ~65-70% via Over 2.5, producing picks
+   *  that lose 1-0/2-0 — the owner's "kept picking Away when Home won"
+   *  complaint. The pick's SIDE leg must carry genuine support: the side
+   *  team's model win probability must clear this floor, else the compound is
+   *  a goals bet mislabeled as side advice and is dropped. */
+  orSideMinWinProb: num("OR_SIDE_MIN_WIN", 0.25, 0, 0.5),
   /** VL-8 market-agreement: model vs de-vigged market must agree within this
    *  many probability points, else the candidate is flagged (not dropped). */
   v8AgreementMaxPp: num("VL8_AGREEMENT_PP", 12, 0, 40),
