@@ -834,7 +834,7 @@ def main():
             out.append(_lrow('Live injuries', ', '.join(str(x) for x in li) if isinstance(li, list) else str(li)[:300]))
         cm = stats.get('commentary') or []
         if cm:
-            out.append(_lrow('Commentary', ' | '.join(str(c for c in cm[:5]))))
+            out.append(_lrow('Commentary', ' | '.join(str(c) for c in cm[:5])))
         out.append(_lrow('Market depth', stats.get('marketDepth')))
         out.append(_lrow('Venue-split used', stats.get('venueSplitUsed')))
         return ''.join(out + ['</div>'])

@@ -378,6 +378,19 @@ export function toOracleEngineFixture(
                       : undefined,
                 }
               : undefined,
+          // [2026-09-07 — B6] Shots-on-target means → the engine's shots O/U
+          // family (fixtureShotsMeans prices off these; absent → family
+          // honestly dormant, never priced off the goals grid).
+          possessionValue: s.possessionValue
+            ? {
+                home: s.possessionValue.home
+                  ? { shots_on_target_avg: num(s.possessionValue.home.shots_on_target_avg) }
+                  : undefined,
+                away: s.possessionValue.away
+                  ? { shots_on_target_avg: num(s.possessionValue.away.shots_on_target_avg) }
+                  : undefined,
+              }
+            : undefined,
           cards: s.disciplinary
             ? {
                 home: s.disciplinary.home

@@ -85,6 +85,8 @@ import {
   nbTailUnder,
 } from "./engines/corners.js";
 import type { V3CornersMeans } from "./engines/corners.js";
+import { shotsMeans } from "./engines/shots.js";
+import type { V3ShotsMeans } from "./engines/shots.js";
 import { V3_FIRST_HALF_SHARE_DEFAULT } from "./engines/half.js";
 import {
   buildV3Grid,
@@ -379,6 +381,15 @@ export interface OracleEngineFixture {
     corners?: {
       home?: { for?: number; against?: number };
       away?: { for?: number; against?: number };
+    };
+    /** [B6 2026-09-07] Shots-on-target means — scraped
+     *  possessionValue.{home,away}.shots_on_target_avg (SOT attack rates the
+     *  data-consumption layer already reads for its SOT λ tilt). Now also
+     *  threaded through the slate path so the shots-on-target O/U family can be
+     *  priced from real shots data — never off the goals grid. */
+    possessionValue?: {
+      home?: { shots_on_target_avg?: number };
+      away?: { shots_on_target_avg?: number };
     };
     /** [B5 2026-08-28] Card means (disciplinary yellow/red) — feeds the cards
      *  Poisson model / a card-rate green flag. */
@@ -1240,6 +1251,31 @@ export type MarketType =
   | "corners_under_9_5"
   | "corners_under_10_5"
   | "corners_under_11_5"
+  // [2026-09-07 — B6 shots wiring] Match-total shots-on-target lines
+  // (SportyBet "Shots on Target Over/Under", specifier total=X.5, live
+  // catalogue 4.5-13.5). Same owner rule ② as corners: over legs
+  // only enter the DELIVERY pool; the under types exist for the de-vig pair,
+  // never as candidates.
+  | "shots_over_4_5"
+  | "shots_over_5_5"
+  | "shots_over_6_5"
+  | "shots_over_7_5"
+  | "shots_over_8_5"
+  | "shots_over_9_5"
+  | "shots_over_10_5"
+  | "shots_over_11_5"
+  | "shots_over_12_5"
+  | "shots_over_13_5"
+  | "shots_under_4_5"
+  | "shots_under_5_5"
+  | "shots_under_6_5"
+  | "shots_under_7_5"
+  | "shots_under_8_5"
+  | "shots_under_9_5"
+  | "shots_under_10_5"
+  | "shots_under_11_5"
+  | "shots_under_12_5"
+  | "shots_under_13_5"
   | "match_result";
 
 export function marketProbFromLambda(
@@ -3098,6 +3134,19 @@ const FAMILY_PRIORITY: Partial<Record<MarketType, number>> = {
   corners_over_9_5: 19,
   corners_over_10_5: 19,
   corners_over_11_5: 19,
+  // [2026-09-07 — B6] Shots-on-target totals: same mid-band priority as
+  // corners — enter the pool only when real SOT data exists and the book
+  // lists the line, so priority is a tie-break, not a gate.
+  shots_over_4_5: 19,
+  shots_over_5_5: 19,
+  shots_over_6_5: 19,
+  shots_over_7_5: 19,
+  shots_over_8_5: 19,
+  shots_over_9_5: 19,
+  shots_over_10_5: 19,
+  shots_over_11_5: 19,
+  shots_over_12_5: 19,
+  shots_over_13_5: 19,
   htft_home_home: 16,
   htft_draw_home: 17,
   htft_draw_draw: 17,
@@ -3300,6 +3349,27 @@ const MARKET_LABELS: Record<MarketType, string> = {
   corners_under_9_5: "Total Corners Under 9.5",
   corners_under_10_5: "Total Corners Under 10.5",
   corners_under_11_5: "Total Corners Under 11.5",
+  // [2026-09-07 — B6] Shots-on-target labels (match-total O/U family).
+  shots_over_4_5: "Shots on Target Over 4.5",
+  shots_over_5_5: "Shots on Target Over 5.5",
+  shots_over_6_5: "Shots on Target Over 6.5",
+  shots_over_7_5: "Shots on Target Over 7.5",
+  shots_over_8_5: "Shots on Target Over 8.5",
+  shots_over_9_5: "Shots on Target Over 9.5",
+  shots_over_10_5: "Shots on Target Over 10.5",
+  shots_over_11_5: "Shots on Target Over 11.5",
+  shots_over_12_5: "Shots on Target Over 12.5",
+  shots_over_13_5: "Shots on Target Over 13.5",
+  shots_under_4_5: "Shots on Target Under 4.5",
+  shots_under_5_5: "Shots on Target Under 5.5",
+  shots_under_6_5: "Shots on Target Under 6.5",
+  shots_under_7_5: "Shots on Target Under 7.5",
+  shots_under_8_5: "Shots on Target Under 8.5",
+  shots_under_9_5: "Shots on Target Under 9.5",
+  shots_under_10_5: "Shots on Target Under 10.5",
+  shots_under_11_5: "Shots on Target Under 11.5",
+  shots_under_12_5: "Shots on Target Under 12.5",
+  shots_under_13_5: "Shots on Target Under 13.5",
 };
 
 /** [2026-09-06 — P1.3 corners wiring] Line-string → MarketType lookup for the
@@ -3328,6 +3398,55 @@ function cornersLineOf(mt: MarketType): number | null {
   const m = (mt as string).match(/^corners_(over|under)_(\d+)_(\d+)$/);
   if (!m) return null;
   return Number(`${m[2]}.${m[3]}`);
+}
+
+/** [2026-09-07 — B6] Line-string → MarketType lookup for the SportyBet
+ *  "Shots on Target Over/Under" catalogue family (specifier total=X.5, live
+ *  lines 4.5-13.5). Same contract as CORNERS_LINE_TO_TYPE: raw specifier
+ *  verbatim, over legs become candidates, unders serve the de-vig pair only. */
+const SHOTS_LINE_TO_TYPE: Record<string, MarketType> = {
+  "over_4.5": "shots_over_4_5",
+  "over_5.5": "shots_over_5_5",
+  "over_6.5": "shots_over_6_5",
+  "over_7.5": "shots_over_7_5",
+  "over_8.5": "shots_over_8_5",
+  "over_9.5": "shots_over_9_5",
+  "over_10.5": "shots_over_10_5",
+  "over_11.5": "shots_over_11_5",
+  "over_12.5": "shots_over_12_5",
+  "over_13.5": "shots_over_13_5",
+  "under_4.5": "shots_under_4_5",
+  "under_5.5": "shots_under_5_5",
+  "under_6.5": "shots_under_6_5",
+  "under_7.5": "shots_under_7_5",
+  "under_8.5": "shots_under_8_5",
+  "under_9.5": "shots_under_9_5",
+  "under_10.5": "shots_under_10_5",
+  "under_11.5": "shots_under_11_5",
+  "under_12.5": "shots_under_12_5",
+  "under_13.5": "shots_under_13_5",
+};
+
+/** Parse the numeric line out of a shots MarketType ("shots_over_8_5" → 8.5).
+ *  Returns null for non-shots types. */
+function shotsLineOf(mt: MarketType): number | null {
+  const m = (mt as string).match(/^shots_(over|under)_(\d+)_(\d+)$/);
+  if (!m) return null;
+  return Number(`${m[2]}.${m[3]}`);
+}
+
+/** [2026-09-07 — B6] Build the fixture's shots-on-target means (negative
+ *  binomial, reusing the corners NB primitives) from the TYPED stats the
+ *  adapter forwards: possessionValue.{home,away}.shots_on_target_avg — the
+ *  same SOT attack rates the data-consumption layer already reads for its
+ *  SOT λ tilt. Returns null when either side's rate is absent — the market
+ *  is then skipped honestly, NEVER priced off the goals grid. */
+export function fixtureShotsMeans(fx: OracleEngineFixture): V3ShotsMeans | null {
+  const pv = fx.stats?.possessionValue;
+  const h = pv?.home?.shots_on_target_avg;
+  const a = pv?.away?.shots_on_target_avg;
+  if (h == null || a == null || !Number.isFinite(h) || !Number.isFinite(a)) return null;
+  return shotsMeans({ sotForH: h, sotForA: a });
 }
 
 /** [2026-09-06 — P1.3] Build the fixture's corners means (negative-binomial)
@@ -3421,6 +3540,28 @@ export const CATALOGUE_COMPLEMENT: Partial<Record<MarketType, MarketType>> = {
   corners_under_10_5: "corners_over_10_5",
   corners_over_11_5: "corners_under_11_5",
   corners_under_11_5: "corners_over_11_5",
+  // [2026-09-07 — B6] Shots-on-target totals de-vig pairs (same-line over/
+  // under out of the "Shots on Target Over/Under" catalogue family).
+  shots_over_4_5: "shots_under_4_5",
+  shots_under_4_5: "shots_over_4_5",
+  shots_over_5_5: "shots_under_5_5",
+  shots_under_5_5: "shots_over_5_5",
+  shots_over_6_5: "shots_under_6_5",
+  shots_under_6_5: "shots_over_6_5",
+  shots_over_7_5: "shots_under_7_5",
+  shots_under_7_5: "shots_over_7_5",
+  shots_over_8_5: "shots_under_8_5",
+  shots_under_8_5: "shots_over_8_5",
+  shots_over_9_5: "shots_under_9_5",
+  shots_under_9_5: "shots_over_9_5",
+  shots_over_10_5: "shots_under_10_5",
+  shots_under_10_5: "shots_over_10_5",
+  shots_over_11_5: "shots_under_11_5",
+  shots_under_11_5: "shots_over_11_5",
+  shots_over_12_5: "shots_under_12_5",
+  shots_under_12_5: "shots_over_12_5",
+  shots_over_13_5: "shots_under_13_5",
+  shots_under_13_5: "shots_over_13_5",
   fh_over15: "fh_under15",
   fh_under15: "fh_over15",
   fh_over25: "fh_under25",
@@ -3618,6 +3759,22 @@ export function scanCataloguePrices(fx: OracleEngineFixture): Partial<Record<Mar
       if (m) {
         const overMt = CORNERS_LINE_TO_TYPE[`over_${String(m[1])}`];
         const underMt = CORNERS_LINE_TO_TYPE[`under_${String(m[1])}`];
+        if (overMt && underMt) {
+          put(overMt, byPrefix(`Over ${m[1]}`));
+          put(underMt, byPrefix(`Under ${m[1]}`));
+        }
+      }
+      continue;
+    }
+    // [2026-09-07 — B6 shots wiring] SportyBet "Shots on Target Over/Under"
+    // (specifier total=X.5, outcomes "Over 8.5"/"Under 8.5" — same shape as
+    // corners). Both legs stored: overs become candidates, unders serve the
+    // CATALOGUE_COMPLEMENT de-vig pair. Lines outside 4.5-13.5 skip honestly.
+    if (/^shots on target\s*-?\s*over\/under$/i.test(desc)) {
+      const m = spec.match(/total=([\d.]+)/i);
+      if (m) {
+        const overMt = SHOTS_LINE_TO_TYPE[`over_${String(m[1])}`];
+        const underMt = SHOTS_LINE_TO_TYPE[`under_${String(m[1])}`];
         if (overMt && underMt) {
           put(overMt, byPrefix(`Over ${m[1]}`));
           put(underMt, byPrefix(`Under ${m[1]}`));
@@ -4346,6 +4503,18 @@ export function analyzeFixture(
     "corners_over_9_5",
     "corners_over_10_5",
     "corners_over_11_5",
+    // [2026-09-07 — B6] Shots-on-target overs (delivery pool). Unders are NOT
+    // pooled — de-vig pair only, stripped at delivery by the under-ban.
+    "shots_over_4_5",
+    "shots_over_5_5",
+    "shots_over_6_5",
+    "shots_over_7_5",
+    "shots_over_8_5",
+    "shots_over_9_5",
+    "shots_over_10_5",
+    "shots_over_11_5",
+    "shots_over_12_5",
+    "shots_over_13_5",
     "match_result",
   ];
 
@@ -4358,6 +4527,10 @@ export function analyzeFixture(
   // recentCorners stats. Null → every corners_ pool type is skipped honestly
   // below (never priced off the goals grid, never fabricated).
   const cornersM = fixtureCornersMeans(fx);
+  // [2026-09-07 — B6] Shots-on-target means built ONCE per fixture from the
+  // typed possessionValue SOT averages. Null → every shots_ pool type is
+  // skipped honestly below (never priced off the goals grid).
+  const shotsM = fixtureShotsMeans(fx);
   for (const mt of poolTypes) {
     let prob: number;
     if (mt.startsWith("corners_over_")) {
@@ -4366,6 +4539,12 @@ export function analyzeFixture(
       // marketProbFromLambda's goals grid has NO meaning for corners.
       if (!cornersM) continue;
       prob = nbTailOver(cornersLineOf(mt) ?? 7.5, cornersM.total, cornersM.r);
+    } else if (mt.startsWith("shots_over_")) {
+      // [2026-09-07 — B6] Shots totals price off the negative-binomial shots
+      // engine on the matchup SOT total mean — the goals grid has NO meaning
+      // for shots, exactly like corners.
+      if (!shotsM) continue;
+      prob = nbTailOver(shotsLineOf(mt) ?? 4.5, shotsM.total, shotsM.r);
     } else if (mt === "btts_yes" || mt === "btts_no") {
       prob = marketProbFromLambda(split.lambdaHome, split.lambdaAway, mt);
     } else {
@@ -5545,8 +5724,14 @@ export function analyzeFixture(
   // (news conflicts, gate failures). When every candidate was merely dropped
   // for noise/caps/divergence — i.e. the fixture is fine but nothing cleared
   // the bars — the honest label is INSUFFICIENT_DATA, not "vetoed".
+  // [2026-09-07 owner fix] "below min-edge" is a SOFT drop — the fixture is
+  // fine but no candidate cleared the value bar — so it must NOT flip the
+  // status to GATE_VETOED (that label is reserved for evidence-chain vetoes:
+  // news conflicts, cross-market inconsistencies, archetype bans). Otherwise
+  // goal/AH-rich fixtures with a tight book get mislabeled as vetoed.
+  const SOFT_VETO_MARKERS = ["capped", "divergence", "below min-edge"];
   const hardVeto =
-    vetoedBy.length > 0 && vetoedBy.some((v) => !v.includes("capped") && !v.includes("divergence"));
+    vetoedBy.length > 0 && vetoedBy.some((v) => !SOFT_VETO_MARKERS.some((m) => v.includes(m)));
   const status: FixtureAnalysis["status"] =
     top.length > 0 ? "ANALYZED" : hardVeto ? "GATE_VETOED" : "INSUFFICIENT_DATA";
 

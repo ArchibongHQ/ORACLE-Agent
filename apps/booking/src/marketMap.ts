@@ -91,6 +91,10 @@ export function splitUnifiedLabel(raw: string): { cat: string; side: string } | 
   // the generic Over/Under rule only fires on labels STARTING with Over/Under.
   if (/^Total Corners\s+/i.test(m))
     return { cat: "Total Corners", side: m.replace(/^Total Corners\s+/i, "") };
+  // [2026-09-07 — B6] Shots-on-target totals: "Shots on Target Over 7.5" →
+  // (Shots on Target, "Over 7.5") so the mapMarket family branch routes it.
+  if (/^Shots on Target\s+/i.test(m))
+    return { cat: "Shots on Target", side: m.replace(/^Shots on Target\s+/i, "") };
   return null;
 }
 
@@ -170,6 +174,22 @@ export function mapMarket(cat: string, side: string | null): MarketMapping | nul
         sportySelection: `Over ${line}`,
         line: parseFloat(line),
         family: "corners",
+      };
+    return null;
+  }
+
+  // ── Shots on Target [2026-09-07 — B6] ───────────────────────────────────
+  // Same defensive placement as Total Corners (before the generic goals
+  // branches). Overs only: the engine never selects shots unders (owner rule
+  // ②), and a shots-under label here is refused, not re-routed.
+  if (c.includes("shots on target")) {
+    const line = lineFrom(side);
+    if (/^over/i.test(s) && line)
+      return {
+        sportyMarket: "Shots on Target Over/Under",
+        sportySelection: `Over ${line}`,
+        line: parseFloat(line),
+        family: "shots",
       };
     return null;
   }
@@ -553,6 +573,22 @@ export function resolvePageTarget(
       return {
         headerMatches: (headerText) =>
           /corner/i.test(headerText) && /over\s*\/\s*under/i.test(headerText),
+        labelMatches: exact(sportySelection),
+        lineFilter: lineTxt ? (blockText) => blockText.includes(lineTxt) : undefined,
+      };
+    }
+
+    case "Shots on Target Over/Under": {
+      // [2026-09-07 — B6] Header NOT yet live-verified on a rendered detail
+      // page (same basis as Corners Over/Under: catalogue scraper's observed
+      // SportyBet structure, catalog id 900393). Tolerant header match on any
+      // shots Over/Under block; the outcome label carries the line, and
+      // lineFilter disambiguates repeated blocks.
+      const lineTxt =
+        mapping.line != null && Number.isFinite(mapping.line) ? mapping.line.toFixed(1) : null;
+      return {
+        headerMatches: (headerText) =>
+          /shots?\s+on\s+target/i.test(headerText) && /over\s*\/\s*under/i.test(headerText),
         labelMatches: exact(sportySelection),
         lineFilter: lineTxt ? (blockText) => blockText.includes(lineTxt) : undefined,
       };

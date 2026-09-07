@@ -216,6 +216,20 @@ export async function runTop39Pipeline(
   // labels (the rawOutcome fix), so side stays null here.
   const bookingEnabled = process.env.ENABLE_SPORTYBET_BOOKING !== "false";
   if (bookingEnabled && rendererRows.length > 0) {
+    // [2026-09-07 owner fix] The engine candidates carry NO eventId (they are
+    // ranked rows, not SportyBet events) — resolve it from the loaded index by
+    // team-name match so bookAccumulator can open the event page. Without this
+    // every leg was skipped "no eventId" and the card shipped no booking code.
+    const eventIdByKey = new Map<string, string>();
+    const norm = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    for (const ev of index.events ?? []) {
+      // [2026-09-07 v2] The SportyBet event's eventId lives on detail.eventId,
+      // NOT the event row (probe: 130/130 have detail.eventId, 0 on the event).
+      const id = ev.eventId ?? ev.detail?.eventId;
+      if (!id || !ev.home || !ev.away) continue;
+      eventIdByKey.set(`${norm(ev.home)}|${norm(ev.away)}`, id);
+      eventIdByKey.set(`${norm(ev.away)}|${norm(ev.home)}`, id);
+    }
     try {
       const { isBannedEventId } = await import("@oracle/runtime");
       const { bookAccumulator } = await import("@oracle/booking");
@@ -231,7 +245,7 @@ export async function runTop39Pipeline(
           stakePct: c.stakePct ?? 0,
           confidence: c.modelProb ?? 0,
           tier: "qualified" as const,
-          ...(c.eventId ? { eventId: c.eventId } : {}),
+          ...(c.eventId ? { eventId: c.eventId } : { eventId: eventIdByKey.get(`${norm(c.home)}|${norm(c.away)}`) }),
         }))
         .filter((p) => !(p.eventId && isBannedEventId(p.eventId)));
       if (picks.length > 0) {
