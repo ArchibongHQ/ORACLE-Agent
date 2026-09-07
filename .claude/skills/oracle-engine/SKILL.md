@@ -36,7 +36,7 @@ against current code before trusting a line number.
 | `execution/index.ts` (2375 lines) | Live — `ExecutionEngine.scanMarkets()`, legacy per-market pricing, Monte Carlo sensitivity analysis, hosts the safety-layer call sites (§5) | Partial — no dedicated doc; large/legacy |
 | `decision/index.ts`, `decision/marketExecutor.ts` | Live — LLM cascade (Opus→Gemini→OpenRouter→deterministic fallback) + arbiter + `validateSelection()` hard gates | `workflows/oracle_decision_rubric.md` |
 | `goalsV3/` (`lambda.ts`, `matchShape.ts`, `edgeGate.ts`, `analyzeFixture.ts`) | Live — deterministic goals-only pipeline; `computeV3Lambdas` at `lambda.ts:211` | `workflows/markets_v3.md` |
-| `marketsV3/` (`grid.ts`, `evGate.ts`, `classes.ts`, `engines/*`, etc.) | Live — all-markets v3 engine, shared Poisson/DC grid, per-class EV gate (§4) | `workflows/markets_v3.md` |
+| `marketsV3/` (`oracleBetMarketEngine.ts` — **the merged engine**, single source of truth; standalone `evGate.ts`/`absoluteSelection.ts`/`fixtureAnalysisPanel.ts` were merged here and deleted — A1) | Live — all-markets v3 engine, shared Poisson/DC grid, per-class EV gate (§4) | `workflows/markets_v3.md` |
 | `math/index.ts` (1902 lines) | Live — core stats library, the whole engine's formula source | No dedicated doc — see §3 below |
 | `calibration/index.ts` | Live — Brier/RPS/ECE/log-loss, isotonic PAVA, Platt scaling, bootstrap significance gate | `workflows/backtest.md` (verified accurate 2026-07-08) |
 | `safety/index.ts` (1211 lines) | Live — `ConvergenceScorer`, `MLSafetyFilter`, `AntiSycophancyCircuit`; instantiated in `execution/index.ts:2200/2204/2207/2229` | **Documented here — §5, first coverage anywhere** |
@@ -93,7 +93,9 @@ applied afterward on top of whatever `optimizedKelly` already returned
 ## 4. EV gate — per-class, not a single number
 
 `oracle_decision_rubric.md` historically stated a blanket `ev > 0.04` gate. The
-actual gate in `marketsV3/evGate.ts:61-69` (`CLASS_GATE`) is per market class:
+actual gate (exported from `marketsV3/oracleBetMarketEngine.ts` after the
+standalone `evGate.ts` was merged+deleted — A1) is per market class
+(`CLASS_GATE`):
 
 | Class | `minAdjEdge` | `minAdjEvPct` | `maxOdds` |
 |---|---|---|---|
@@ -102,9 +104,9 @@ actual gate in `marketsV3/evGate.ts:61-69` (`CLASS_GATE`) is per market class:
 | L | 0.06 | 0.15 | — |
 | X | 0.06 | 0.20 | 15 |
 
-A stricter v4 "heightened" variant exists at `evGate.ts:73-81`
-(`CLASS_GATE_HEIGHTENED`) — S/M/L bars raised, X excluded entirely. See
-`marketsV3/evGate.ts:1-24`'s header comment for the full penalty/cap model
+A stricter v4 "heightened" variant exists (`CLASS_GATE_HEIGHTENED`, merged into
+`marketsV3/oracleBetMarketEngine.ts`) — S/M/L bars raised, X excluded entirely.
+See the same file's header comment for the full penalty/cap model
 (§5.2–§5.4 of the spec it implements). `workflows/oracle_decision_rubric.md`
 lines 24/82 were corrected to point here rather than restate a single number
 (see that file's own changelog for the date).

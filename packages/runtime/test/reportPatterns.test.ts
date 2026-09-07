@@ -10,8 +10,10 @@ import {
   compareGreenFlagSummaries,
   slateGreenFlagProfile,
   summarizeGreenFlags,
+  type EngineSignalChip,
 } from "../src/reportPatterns.js";
 import type { SportyBetEvent } from "../src/selectFixtures.js";
+import type { FixtureAnalysis } from "@oracle/engine";
 
 function arsenalChelseaEvent(overrides: Partial<SportyBetEvent> = {}): SportyBetEvent {
   return {
@@ -677,5 +679,42 @@ describe("buildFixtureDataAnalysis", () => {
     const panel = buildFixtureDataAnalysis(event);
     expect(panel).not.toBeNull();
     expect(panel?.cornersOU).toEqual([]);
+  });
+});
+
+describe("[2026-09-07 — A2] engine green flags surface in the workbook summary", () => {
+  // A minimal ANALYZED FixtureAnalysis: the merged engine's own
+  // buildEngineGreenFlags runs off regime + ensemble + fixture stats. With an
+  // empty fixture the ONLY flags are the regime-classification signals, so an
+  // engine chip must appear (regime kind / "signal" strength) — proving the
+  // engine single-source flags ride into the report instead of a duplicated
+  // re-derivation for analysed fixtures.
+  const analyzed = {
+    status: "ANALYZED",
+    regime: {
+      lowScoring: false,
+      highScoring: true,
+      drawHeavy: false,
+      homeDominant: false,
+      awayDominant: false,
+      balanced: false,
+      signals: ["λ above league baseline"],
+    },
+    ensemble: { hasRealXg: false },
+    fixture: { home: "Arsenal", away: "Chelsea", stats: {}, nHome: 8, nAway: 8 },
+    candidates: [],
+  } as unknown as FixtureAnalysis;
+
+  it("includes the engine's own green flags as engine chips", () => {
+    const s = summarizeGreenFlags(arsenalChelseaEvent(), analyzed);
+    const engineChips: EngineSignalChip[] = s.engineSignals;
+    expect(engineChips.some((c) => c.detail.startsWith("engine "))).toBe(true);
+    // the engine's high-scoring regime flag must be present verbatim
+    expect(engineChips.some((c) => c.label === "High-scoring signal")).toBe(true);
+  });
+
+  it("keeps the pattern-detector fallback for fixtures without an engine", () => {
+    const s = summarizeGreenFlags(arsenalChelseaEvent(), null);
+    expect(s.engineSignals).toEqual([]);
   });
 });

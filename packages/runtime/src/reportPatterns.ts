@@ -46,6 +46,7 @@
  *  presence, never from the feed's own statscoverage self-assessment
  *  (sidecar data contract, PR #74). */
 import {
+  buildEngineGreenFlags,
   detectPatterns,
   buildFixtureAnalysisPanel as engineBuildFixtureAnalysisPanel,
   type FixtureAnalysis,
@@ -602,6 +603,26 @@ export function deriveEngineSignals(
         "The engine flagged a less-obvious mispriced market ('gem') on this fixture: positive EV outside the obvious DC/DNB families, supported by regime agreement and adequate data quality.",
     });
   }
+  // [2026-09-07 — A2] Engine green flags — merged-engine single source of
+  // truth. For an ANALYZED fixture the engine's OWN sample-bar-suppressed
+  // green flags (buildEngineGreenFlags) are surfaced verbatim as engine
+  // chips — the exact flags the engine's fixture report renders (regime,
+  // real xG, stats-driven flags, availability, referee, …). This removes the
+  // workbook's observed pattern-detector duplication for analysed fixtures:
+  // the engine is the ONLY producer; the pattern detector (detectPatterns)
+  // remains solely the FALLBACK for sidecar-only fixtures the engine did not
+  // analyse. Additive + display-only: never feeds detectPatterns or ranking.
+  if (analysis.status === "ANALYZED") {
+    const gf = buildEngineGreenFlags(analysis);
+    for (const f of gf.flags) {
+      chips.push({
+        label: f.label,
+        detail: `engine ${f.kind}/${f.basis}${f.sampleSize != null ? ` (n=${f.sampleSize})` : ""}`,
+        meaning:
+          "Engine green flag — the engine's own single-source flag for this fixture (sample-bar suppressed by the owner bars). Distinct from the pattern-detector chips below.",
+      });
+    }
+  }
   if (analysis.dqs < 50) {
     chips.push({
       label: "Thin Data",
@@ -669,7 +690,9 @@ export function summarizeGreenFlags(
     const nHome = built.input.nHome;
     const nAway = built.input.nAway;
     const minN =
-      nHome == null && nAway == null ? 0 : Math.min(nHome ?? Number.MAX_SAFE_INTEGER, nAway ?? Number.MAX_SAFE_INTEGER);
+      nHome == null && nAway == null
+        ? 0
+        : Math.min(nHome ?? Number.MAX_SAFE_INTEGER, nAway ?? Number.MAX_SAFE_INTEGER);
     const basisBar = built.basis === "venue" ? 3 : 6;
     const sampleOk = minN >= basisBar;
     const flags: GreenFlagChip[] = sampleOk
@@ -695,7 +718,9 @@ export function summarizeGreenFlags(
       sentence: sampleOk ? sentence(report, built.basis) : null,
       trapWarning: sampleOk ? report.trapWarning : null,
       trapFlags: sampleOk ? report.trapFlags : [],
-      trapMeanings: sampleOk ? report.trapFlags.map((t: TrapFlag) => TRAP_MEANING[t.kind as TrapKind]) : [],
+      trapMeanings: sampleOk
+        ? report.trapFlags.map((t: TrapFlag) => TRAP_MEANING[t.kind as TrapKind])
+        : [],
       recommended:
         sampleOk && report.recommendedFamily && report.recommendedSide
           ? `${report.recommendedFamily} ${report.recommendedSide}`

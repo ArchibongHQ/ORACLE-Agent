@@ -314,7 +314,7 @@ def is_perplexity_eligible(league: Optional[str], market_count: int) -> bool:
 
 def _build_prompt(team: str, date_str: str) -> str:
     return f"""Find confirmed pre-match team news for: {team}, ahead of their next match on or after {date_str}.
-Report only facts confirmed by reputable sources within 48h of the match.
+Report only facts confirmed by reputable sources.
 Return ONLY this JSON shape (news_v2 structured schema):
 {{
   "items": [
@@ -334,12 +334,23 @@ Return ONLY this JSON shape (news_v2 structured schema):
   ],
   "confidence": 0.0
 }}
-side: "home" for this team ("away" only if the item concerns the opponent).
+side: "home" for this team ("away" only if the item concerns the opponent,
+"both" only if it changes both teams).
 category: one of injury|suspension|lineup|tactics|squad|confidence|context|other.
 polarity: positive (player available/returning), negative (unavailable/doubt),
 neutral otherwise.
 sourceDateUtc: MANDATORY for every item — Gate 2 discards undated claims.
-verified: true ONLY when a second independent source corroborates the claim.
+NEVER guess or invent sourceDateUtc/claimedAtUtc: use the ACTUAL publication
+date shown by the source. If the publication date is not visible, omit the
+field — an omitted date is discarded honestly by the engine, a guessed date
+would be trusted.
+Items older than 48h before the match: include them with their TRUE date (the
+engine's Gate 2 applies the 48-hour rule itself) — do not silently drop the
+context and do not backdate or forward-date to make them pass.
+verified: true ONLY when a second independent source corroborates the claim;
+otherwise leave false. Never mark an item verified on a single source.
+Exclude transfer rumours, contract news, and unrelated club news that does not
+affect the upcoming match.
 confidence: 0.0 if no relevant news found, up to 1.0 if multiple confirmed
 reports. An empty items array is fine."""
 
