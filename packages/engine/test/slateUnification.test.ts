@@ -12,8 +12,10 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  greenFlagScoreOf,
   runOracleBetMarketEngine,
   selectLumpedSlate,
+  type EngineGreenFlags,
   type MarketType,
   type OracleBetCandidate,
 } from "../src/index.js";
@@ -24,6 +26,69 @@ import {
  *  half-grid probability takes the primary from a data-support-favoured
  *  full-match candidate; weak-prob, under, and thin-confluence FH picks do
  *  not earn the seat. */
+describe("[2026-09-07 — P3/P5] green-flag + news-gate evidence scoring", () => {
+  const gfHeavy: EngineGreenFlags = {
+    flags: [
+      { kind: "stats", label: "High home attack", basis: "stats", strength: "data" },
+      { kind: "stats", label: "Corner history", basis: "stats", strength: "data" },
+      { kind: "xg", label: "Real xG", basis: "xg", strength: "data" },
+      { kind: "regime", label: "High-scoring signal", basis: "model", strength: "signal" },
+    ],
+    flagCount: 4,
+    strength: 3.5,
+    completeness: 1,
+    regime: "high-scoring",
+    dqs: 85,
+    recommended: null,
+  };
+
+  it("weights data-strength flags 1, signal flags 0.5, capped at 1", () => {
+    // 3 data + 1 signal = 3.5 → 3.5/6 ≈ 0.583
+    expect(greenFlagScoreOf(gfHeavy)).toBeCloseTo(3.5 / 6, 6);
+    expect(greenFlagScoreOf({ ...gfHeavy, flags: [] })).toBe(0);
+    // 12 data flags saturate at 1
+    const many: EngineGreenFlags = {
+      ...gfHeavy,
+      flags: Array.from({ length: 12 }, (_, i) => ({
+        kind: "stats",
+        label: `f${i}`,
+        basis: "stats",
+        strength: "data",
+      })),
+    };
+    expect(greenFlagScoreOf(many)).toBe(1);
+  });
+
+  it("a green-flag/news-backed pick outranks an equal gate-count pick", () => {
+    const deduped = [
+      // Higher gate flags + edge, but NO green flags and NO news evidence
+      mk({ home: "G1", away: "G2", marketType: "over25", consensus: 8, flagCount: 4, edge: 0.1 }),
+      // Equal consensus; verified green flags + confirmed news evidence class
+      mk({
+        home: "G1",
+        away: "G2",
+        marketType: "btts_yes",
+        consensus: 8,
+        flagCount: 4,
+        greenFlagScore: greenFlagScoreOf(gfHeavy),
+        newsEvidence: { count: 4, conflicts: 0, stale: 0, unverified: 0, supported: true },
+      }),
+    ];
+    const { selected } = selectLumpedSlate(deduped, 50);
+    expect(selected[0]?.marketType).toBe("btts_yes");
+  });
+
+  it("absent greenFlagScore/newsEvidence changes nothing (fail-open)", () => {
+    const deduped = [
+      mk({ home: "G3", away: "G4", marketType: "over25", consensus: 8, flagCount: 4, edge: 0.1 }),
+      mk({ home: "G3", away: "G4", marketType: "btts_yes", consensus: 8, flagCount: 4 }),
+    ];
+    const { selected } = selectLumpedSlate(deduped, 50);
+    // edge-capped term decides: over25 (0.1) beats btts_yes (0.08 default)
+    expect(selected[0]?.marketType).toBe("over25");
+  });
+});
+
 describe("[2026-09-07 — HT seat directive] selectLumpedSlate", () => {
   const fhHeavy = { count: 3, detail: ["FH share ≥55%", "FH both ≥45%", "home FT×FH"] };
 

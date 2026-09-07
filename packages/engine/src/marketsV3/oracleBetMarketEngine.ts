@@ -1985,6 +1985,26 @@ export interface OracleBetCandidate {
    *  detail — drives the HT seat ("heavy strong HF Over 0.5/1.5 → HT bet
    *  market"). Stamped per-fixture like goalConfluence/cornerConfluence. */
   fhConfluence?: { count: number; detail: string[] };
+  /** [2026-09-07 — P3 green-flag scoring] Quality-weighted green-flag score
+   *  (0..1) from the fixture's sample-bar-suppressed EngineGreenFlags:
+   *  data-strength flags weigh 1, model-signal flags 0.5, normalized by 6.
+   *  Folds into dataSupportScoreOf's flag term (60% gate-flags / 40% green
+   *  flags) so the slate rank rewards VERIFIED data-backed flags, not raw
+   *  gate-survival counts. Absent ⇒ 0 contribution (never fabricated). */
+  greenFlagScore?: number;
+  /** [2026-09-07 — P5 news-gate evidence] Summary of the fixture's consumed
+   *  news-intel (evaluateNewsIntel): row count, conflict/stale/unverified
+   *  gate hits, and whether news is a CONFIRMED independent evidence class
+   *  (concrete ≥2 rows, no conflicts/stale/unverified). Confirmed news counts
+   *  as one data signal in the evidence score; conflicts/stale already
+   *  penalise DQS via applyNewsDqs — no double penalty here. */
+  newsEvidence?: {
+    count: number;
+    conflicts: number;
+    stale: number;
+    unverified: number;
+    supported: boolean;
+  };
   /** [2026-09-06 — owner confluence directive] Fixture data-dominant side
    *  ("if Home is to Win too") — goals-scored differential + H2H share.
    *  "home"/"away" when a side leads by ≥ the bar, else null. */
@@ -5530,7 +5550,7 @@ export function analyzeFixture(
   const status: FixtureAnalysis["status"] =
     top.length > 0 ? "ANALYZED" : hardVeto ? "GATE_VETOED" : "INSUFFICIENT_DATA";
 
-  return {
+  const built: FixtureAnalysis = {
     ...base,
     status,
     lH,
@@ -5549,6 +5569,29 @@ export function analyzeFixture(
     // [2026-09-06] data-consumption signals attached for green flags / panels
     dataSignals: deriveDataConsumption(fx),
   };
+
+  // [2026-09-07 — P3 green-flag scoring + P5 news-gate evidence] Stamp every
+  // surviving candidate with (a) the fixture's quality-weighted green-flag
+  // score — computed from the SAME sample-bar-suppressed EngineGreenFlags the
+  // report renders, so the rank and the report can never disagree — and
+  // (b) the news-gate evidence summary (evaluateNewsIntel, already consumed
+  // via applyNewsDqs/conflict vetoes) so the slate rank and the card chips
+  // show the news evidence verbatim. Stamped on the shared candidate objects
+  // BEFORE selectLumpedSlate ranks them.
+  const greenFlags = buildEngineGreenFlags(built);
+  const gfs = greenFlagScoreOf(greenFlags);
+  const newsStamp = {
+    count: news.home + news.away,
+    conflicts: news.conflicting.length,
+    stale: news.stale.length,
+    unverified: news.unverified,
+    supported: news.supportsRecommendation,
+  };
+  for (const c of top) {
+    c.greenFlagScore = gfs;
+    c.newsEvidence = newsStamp;
+  }
+  return built;
 }
 
 // ── Slate orchestration ─────────────────────────────────────────────────────
@@ -6203,16 +6246,43 @@ function dataSignalCountOf(c: OracleBetCandidate): number {
   if (c.goalRichAlignment != null) n++; // goals-profile alignment computed
   if (c.dri != null && c.dri !== undefined) n++; // defensive-resilience index
   if (c.methodTag != null) n++; // manual-method classification present
+  if (c.newsEvidence?.supported) n++; // [P5] confirmed news evidence class
   return n;
 }
 
+/**
+ * [2026-09-07 — P3 green-flag scoring] Quality-weighted green-flag score from
+ * the fixture's EngineGreenFlags (the SAME sample-bar-suppressed flags the
+ * report renders — rank and report can never disagree). Data-strength flags
+ * (real scraped rates, real xG, availability) weigh 1; model-signal flags
+ * (regime classifications) weigh 0.5; normalized by 6 into [0,1]. The
+ * builder already suppresses rate flags below the owner sample bars, so no
+ * further sample gating is needed here.
+ */
+export function greenFlagScoreOf(gf: EngineGreenFlags): number {
+  let score = 0;
+  for (const f of gf.flags) {
+    if (f.strength === "data") score += 1;
+    else if (f.strength === "signal") score += 0.5;
+    // unknown strengths contribute 0 — never fabricate weight
+  }
+  return Math.min(1, score / 6);
+}
+
 function dataSupportScoreOf(c: OracleBetCandidate, minModelProb: number): number {
-  const flagsNorm = Math.min(1, (c.flagCount ?? 0) / 6.0);
   const signalsNorm = Math.min(1, dataSignalCountOf(c) / 5.0);
   const edgeCapped = Math.min(Math.max(0, c.edge ?? 0), 0.25);
   const prob = Math.min(Math.max(0, c.modelProb ?? 0), 1);
   const longshotPenalty = Math.max(0, minModelProb - prob) * 0.5;
   const dqs = Math.min(Math.max(0, c.dqs ?? 0), 100) / 100;
+  // [2026-09-07 — P3] The flag term now blends gate-survival flags (60%)
+  // with the fixture's quality-weighted green-flag score (40%) — a pick
+  // backed by verified data flags outranks an equal gate-count pick whose
+  // flags are merely absence-of-vetoes.
+  const flagsNorm = Math.min(
+    1,
+    0.6 * Math.min(1, (c.flagCount ?? 0) / 6.0) + 0.4 * (c.greenFlagScore ?? 0)
+  );
   // [2026-09-07 — P2.1] modelProb enters the score in LOG-ODDS, not linearly.
   // Evidence strength is additive in log-odds, and the light-touch standard
   // for recalibrating football probabilities is affine-in-logit (Platt

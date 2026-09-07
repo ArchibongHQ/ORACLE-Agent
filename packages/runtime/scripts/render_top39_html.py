@@ -264,6 +264,8 @@ def main():
             # the counters' max independent indicators (goals 6, corners 5).
             gc = c.get('goalConfluence') or {}
             cc = c.get('cornerConfluence') or {}
+            fc = c.get('fhConfluence') or {}
+            ne = c.get('newsEvidence') or {}
             conf_chips = ''
             if gc.get('count'):
                 g_detail = '; '.join(gc.get('detail') or [])
@@ -277,6 +279,31 @@ def main():
                     f'<span class="tp-conf corners" title="{esc(c_detail)}">'
                     f'⚑ corners {cc["count"]}/5</span> '
                 )
+            # [2026-09-07 — P6] HT + news chips. HT: the first-half confluence
+            # counter behind the HT seat (Batch 3) — max 3 independent
+            # indicators. News: the news-gate evidence the engine consumed
+            # (P5 stamp) — count + confirmed-evidence check-mark, or an
+            # explicit CONFLICT chip (conflicting sources are DQS-penalised
+            # and gate-vetoed upstream, so the chip must never read as
+            # neutral). Absent fields render nothing.
+            if fc.get('count'):
+                f_detail = '; '.join(fc.get('detail') or [])
+                conf_chips += (
+                    f'<span class="tp-conf fh" title="{esc(f_detail)}">'
+                    f'⏱ HT {fc["count"]}/3</span> '
+                )
+            if ne.get('count'):
+                if ne.get('conflicts'):
+                    conf_chips += (
+                        '<span class="tp-conf news warn" '
+                        'title="conflicting news sources — DQS penalised">'
+                        f'📰 news ×{ne["count"]} CONFLICT</span> '
+                    )
+                else:
+                    mark = ' ✓' if ne.get('supported') else ''
+                    conf_chips += (
+                        f'<span class="tp-conf news">📰 news ×{ne["count"]}{mark}</span> '
+                    )
             # [2026-09-05 Phase 1 — owner decision 4] T3 fillers flagged inline;
             # stake shown with its conviction-tier cap (1.5/0.5/0.25%).
             filler_note = ''
@@ -1267,6 +1294,9 @@ tbody tr:hover{{background:var(--surface)}}
 .tp-conf{{display:inline-block;font-size:10px;padding:1px 6px;border-radius:999px;margin:1px;font-weight:700;cursor:help}}
 .tp-conf.goals{{color:var(--accent);border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}}
 .tp-conf.corners{{color:var(--blue);border:1px solid var(--blue);background:color-mix(in srgb,var(--blue) 12%,transparent)}}
+.tp-conf.fh{{color:var(--accent);border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}}
+.tp-conf.news{{color:var(--dim);border:1px solid var(--border);background:var(--surface2)}}
+.tp-conf.news.warn{{color:var(--red);border:1px solid var(--red);background:color-mix(in srgb,var(--red) 12%,transparent)}}
 .tp-multi{{display:block;font-size:9.5px;color:var(--blue);margin-top:3px;font-weight:700}}
 .tp-flag.muted{{color:var(--dim);font-style:italic}}
 .gate-note{{font-size:10px;color:var(--red);margin-top:3px}}

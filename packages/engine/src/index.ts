@@ -347,6 +347,7 @@ export {
   gateG5Dc12DrawProb,
   gateG6AwayWinLongPrice,
   goalRichTierBoost,
+  greenFlagScoreOf,
   GOAL_RICH_ALIGNMENT_BAR,
   GOAL_RICH_CONSENSUS_WEIGHT,
   GOAL_RICH_MAX_ODDS,

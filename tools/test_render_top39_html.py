@@ -396,6 +396,44 @@ def test_confluence_chips_omitted_when_counters_absent(tmp_path):
     assert "corners 0/5" not in html
 
 
+def test_ht_and_news_chips_render(tmp_path):
+    # [2026-09-07 — P6] HT confluence chip (Batch 3 counter, max 3 indicators)
+    # and news-evidence chips (P5 stamp): confirmed news shows the ✓ mark; a
+    # conflicting source shows an explicit CONFLICT chip, never neutral.
+    payload = _payload()
+    payload["selectedTop39"][0]["fhConfluence"] = {
+        "count": 3,
+        "detail": ["FH share ≥55%", "FH both ≥45%", "home FT×FH"],
+    }
+    payload["selectedTop39"][0]["newsEvidence"] = {
+        "count": 4,
+        "conflicts": 0,
+        "stale": 0,
+        "unverified": 0,
+        "supported": True,
+    }
+    payload["selectedTop39"][1]["newsEvidence"] = {
+        "count": 3,
+        "conflicts": 1,
+        "stale": 0,
+        "unverified": 0,
+        "supported": False,
+    }
+    html = _render(tmp_path, payload)
+    assert "⏱ HT 3/3" in html
+    assert "FH share ≥55%" in html  # tooltip evidence, verbatim
+    assert "📰 news ×4 ✓" in html
+    assert "📰 news ×3 CONFLICT" in html
+
+
+def test_news_chips_omitted_when_news_absent(tmp_path):
+    # No newsEvidence → no candidate news chip; the fixture-report section has
+    # its own "News intelligence" block (pre-existing), so scope to the card.
+    html = _render(tmp_path)
+    assert "📰 news ×" not in html
+    assert "⏱ HT" not in html
+
+
 def test_raw_dump_compact_no_pretty_print(tmp_path):
     html, qc = _render_with_qc(tmp_path, _payload_with_raw())
     # the 5×-quote-inflating HTML-escaped <pre> form is GONE
