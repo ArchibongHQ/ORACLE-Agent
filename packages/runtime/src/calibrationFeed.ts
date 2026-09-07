@@ -356,3 +356,84 @@ export function formatSettlementBreakdown(byFamily: SettlementFamilyBreakdown): 
   });
   return `Settlement by family (settled/total): ${parts.join(", ")}`;
 }
+
+// ── [2026-09-07 — A4 side-bias audit] ────────────────────────────────────────
+// Report-only class-specific reliability audit over the calibration ledger.
+// The classic football-modelling side bias is class-shaped: a model can look
+// well-calibrated in aggregate while systematically overstating home chances
+// (or understating draws). The published benchmark this audit follows
+// (Football Proof AI, 1,900 EPL matches) makes the same methodological point:
+// "one aggregate can hide class-specific failure" — read home/draw/away
+// reliability SEPARATELY. Each row: mean predicted probability for the class,
+// observed frequency of the class, and bias = observed − predicted (positive
+// ⇒ the model UNDERSTATES the class; negative ⇒ overstates). This is an
+// AUDIT, not a correction: nothing here feeds back into pricing until the
+// owner decides, and small samples are labelled, never hidden.
+
+export interface SideBiasRow {
+  n: number;
+  meanProb: number;
+  observed: number;
+  bias: number;
+}
+
+export interface SideBiasAudit {
+  totalN: number;
+  classes: {
+    home: SideBiasRow | null;
+    draw: SideBiasRow | null;
+    away: SideBiasRow | null;
+  };
+}
+
+/** Pure: per-class (home/draw/away) reliability rows from settled ledger bets.
+ *  Only bets with numeric 1x2 probabilities AND final scores contribute — an
+ *  absent field never contributes (same fail-open rule as the whole feed). */
+export function sideBiasAudit(bets: BetRecord[]): SideBiasAudit {
+  const acc: Record<"home" | "draw" | "away", { n: number; sum: number; hits: number }> = {
+    home: { n: 0, sum: 0, hits: 0 },
+    draw: { n: 0, sum: 0, hits: 0 },
+    away: { n: 0, sum: 0, hits: 0 },
+  };
+  for (const b of bets) {
+    const h = typeof b.fp?.home === "number" ? b.fp.home : null;
+    const d = typeof b.fp?.draw === "number" ? b.fp.draw : null;
+    const a = typeof b.fp?.away === "number" ? b.fp.away : null;
+    const hg = typeof b.homeGoals === "number" ? b.homeGoals : null;
+    const ag = typeof b.awayGoals === "number" ? b.awayGoals : null;
+    if (h == null || d == null || a == null || hg == null || ag == null) continue;
+    const actual: "home" | "draw" | "away" = hg > ag ? "home" : hg < ag ? "away" : "draw";
+    for (const cls of ["home", "draw", "away"] as const) {
+      const p = cls === "home" ? h : cls === "draw" ? d : a;
+      acc[cls].n += 1;
+      acc[cls].sum += p;
+      if (actual === cls) acc[cls].hits += 1;
+    }
+  }
+  const row = (x: { n: number; sum: number; hits: number }): SideBiasRow | null => {
+    if (x.n === 0) return null;
+    const meanProb = x.sum / x.n;
+    const observed = x.hits / x.n;
+    return { n: x.n, meanProb, observed, bias: observed - meanProb };
+  };
+  return {
+    totalN: acc.home.n,
+    classes: { home: row(acc.home), draw: row(acc.draw), away: row(acc.away) },
+  };
+}
+
+/** One-line human-readable side-bias block for the resolve report. Returns
+ *  null when the ledger has no settleable bets. Classes with fewer than
+ *  `minN` observations carry an explicit small-sample tag instead of a
+ *  confident number — bias on n=8 is noise, and saying so IS the report. */
+export function formatSideBiasAudit(a: SideBiasAudit, minN = 30): string | null {
+  if (a.totalN === 0) return null;
+  const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
+  const cell = (cls: string, r: SideBiasRow | null): string => {
+    if (!r) return `${cls}=n/a`;
+    const small = r.n < minN ? " (small n)" : "";
+    const dir = r.bias >= 0 ? "under" : "over";
+    return `${cls}: pred ${pct(r.meanProb)} vs obs ${pct(r.observed)} (bias ${pct(r.bias)}, ${dir}stated, n=${r.n}${small})`;
+  };
+  return `Side-bias audit — ${cell("home", a.classes.home)}; ${cell("draw", a.classes.draw)}; ${cell("away", a.classes.away)}`;
+}

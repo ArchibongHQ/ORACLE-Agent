@@ -10,10 +10,13 @@ export {
   DEFAULT_LEDGER_MAX,
   formatCalibrationMetrics,
   formatSettlementBreakdown,
+  formatSideBiasAudit,
   loadLedgerState,
   rollupSegmentClv,
   settlePick,
+  sideBiasAudit,
 } from "./calibrationFeed.js";
+export type { SideBiasAudit, SideBiasRow } from "./calibrationFeed.js";
 export { CLINE_MODEL_CHAIN, isClineAvailable, runClineAgent } from "./clineAgent.js";
 // [Benter framework] CLV ledger — the honest long-run edge KPI.
 export {

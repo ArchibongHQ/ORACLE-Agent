@@ -7,7 +7,10 @@ import {
   DEFAULT_LEDGER_MAX,
   formatCalibrationMetrics,
   formatSettlementBreakdown,
+  formatSideBiasAudit,
+  loadLedgerState,
   resolveDay,
+  sideBiasAudit,
 } from "@oracle/runtime";
 import { MemoryAdapter } from "@oracle/storage";
 import { config, STORE_PATH } from "./workerContext.js";
@@ -62,6 +65,14 @@ export async function resolveYesterdayFixtures(): Promise<void> {
   if (ledgerByFamily) {
     const line = formatSettlementBreakdown(ledgerByFamily);
     if (line) process.stdout.write(`[calibration] ${line}\n`);
+  }
+  // [2026-09-07 — A4 side-bias audit] class-specific reliability over the
+  // whole ledger (home/draw/away predicted-vs-observed). Report-only —
+  // surfaces a home/draw/away bias the aggregate ECE would hide.
+  const ledgerState = await loadLedgerState(storage);
+  if (ledgerState && ledgerState.bets.length > 0) {
+    const biasLine = formatSideBiasAudit(sideBiasAudit(ledgerState.bets));
+    if (biasLine) process.stdout.write(`[calibration] ${biasLine}\n`);
   }
 
   writeHeartbeat("lastResolve", {
