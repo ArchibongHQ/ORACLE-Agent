@@ -1,0 +1,90 @@
+/** [2026-09-06 — owner confluence directive] Data-consumption confluence tests:
+ *  the fixture-level goal-richness / corner-richness independent-indicator
+ *  counters and the data-dominant side that drive the goals-family seat and
+ *  (Batch-2) corners-family seat. Locks the counters themselves so the seat
+ *  directive never operates on fabricated confluence.
+ */
+import { describe, expect, it } from "vitest";
+import { deriveDataConsumption } from "../src/marketsV3/dataConsumption.js";
+import type { OracleEngineFixture } from "../src/marketsV3/oracleBetMarketEngine.js";
+
+function mk(rawScraped: Record<string, unknown>): OracleEngineFixture {
+  return {
+    home: "Home",
+    away: "Away",
+    league: "Premier League",
+    kickoffUtc: "2026-09-06T20:00:00Z",
+    rawScraped,
+  } as OracleEngineFixture;
+}
+
+const goalRichStats = {
+  stats: {
+    goals: { home: { avg_scored: 2.2, avg_conceded: 0.9 }, away: { avg_scored: 1.9, avg_conceded: 1.1 } },
+    recentGoals: { home: { scored_avg: 3.1 }, away: { scored_avg: 2.6 } },
+    scoringConceding: {
+      home: { btts_rate: 0.6, failed_to_score_rate: 0.1, clean_sheet_rate: 0.3, scoring_1h_rate: 0.4 },
+      away: { btts_rate: 0.55, failed_to_score_rate: 0.15, clean_sheet_rate: 0.2, scoring_1h_rate: 0.35 },
+    },
+    possessionValue: { home: { shots_on_target_avg: 4.1 }, away: { shots_on_target_avg: 2.1 } },
+    xg: {
+      home: { xgf: 1.9, xga: 1.0, xg_confidence: "high" },
+      away: { xgf: 1.6, xga: 1.2, xg_confidence: "high" },
+    },
+    overunder: { home: { over_2_5: 0.62 }, away: { over_2_5: 0.58 } },
+  },
+};
+
+const cornerRichStats = {
+  stats: {
+    recentCorners: { home: 6.2, away: 5.4 },
+    recentCornersAgainst: { home: 4.0, away: 3.6 },
+    squadAverages: { home: { height_cm: 184 }, away: { height_cm: 182 } },
+  },
+};
+
+describe("[2026-09-06] data-consumption confluence counters", () => {
+  it("counts ≥3 independent goal-richness indicators + dominant side from stats", () => {
+    const ds = deriveDataConsumption(mk(goalRichStats as Record<string, unknown>));
+    expect(ds.goalConfluence).toBeDefined();
+    expect(ds.goalConfluence!.count).toBeGreaterThanOrEqual(3);
+    // real xG + FT trend + BTTS + SOT + O2.5 baseline all present
+    expect(ds.goalConfluence!.detail).toContain("real xG");
+    expect(ds.goalConfluence!.detail.some((d) => d.startsWith("FT"))).toBe(true);
+    expect(ds.goalConfluence!.detail).toContain("BTTS rates");
+    expect(ds.goalConfluence!.detail).toContain("SOT attack");
+    expect(ds.goalConfluence!.detail).toContain("O2.5 base");
+    // dominant side: home avg_scored 2.2 vs away 1.9 → Δ 0.3 < 0.35 bar → null
+    expect(ds.dominantSide).toBeNull();
+  });
+
+  it("sets dominant side when one side out-scores by ≥ the differential bar", () => {
+    const ds = deriveDataConsumption(
+      mk({
+        stats: {
+          goals: { home: { avg_scored: 2.4 }, away: { avg_scored: 1.6 } },
+          recentGoals: { home: { scored_avg: 2.9 } },
+        },
+      } as Record<string, unknown>)
+    );
+    expect(ds.dominantSide).toBe("home");
+  });
+
+  it("counts the corners family from corner history + squad height", () => {
+    const ds = deriveDataConsumption(mk(cornerRichStats as Record<string, unknown>));
+    expect(ds.corners).toBeDefined();
+    expect(ds.cornerConfluence).toBeDefined();
+    // total ≈ (6.2+3.6)/2 + (5.4+4.0)/2 = 4.9 + 4.7 = 9.6 → ≥9.5 indicator fires
+    expect(ds.cornerConfluence!.count).toBeGreaterThanOrEqual(2);
+    expect(ds.cornerConfluence!.detail.some((d) => d.startsWith("total"))).toBe(true);
+    expect(ds.cornerConfluence!.detail).toContain("corner history");
+    expect(ds.cornerConfluence!.detail).toContain("squad height");
+  });
+
+  it("reports zero confluence for an empty scrape (never fabricates)", () => {
+    const ds = deriveDataConsumption(mk({ stats: {} }));
+    expect(ds.goalConfluence).toBeUndefined();
+    expect(ds.cornerConfluence).toBeUndefined();
+    expect(ds.dominantSide).toBeNull();
+  });
+});

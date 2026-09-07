@@ -1110,47 +1110,56 @@ def main():
 
     # ── [2026-09-05 Phase 3] Data-Consumption Audit ──────────────────────────────
     # Answers the owner's standing question "which scraped fields does the
-    # engine actually consume?" from the artifact itself. AUDIT_ROWS mirrors
-    # packages/engine/src/marketsV3/statsConsumption.ts's ENGINE_STATS_CONSUMPTION
-    # (parity locked by packages/engine/test/statsConsumption.test.ts + the
-    # renderer audit test below — keep the two in sync).
-    AUDIT_ROWS = [
-        ('goals', 'price', 'season scored/conceded → ensemble λ'),
-        ('xg', 'price', 'real-xG ensemble λ (highest quality basis)'),
-        ('overunder', 'price', 'O/U hit-rates → regime + Gate-12 base rates'),
-        ('h2h', 'price', 'H2H meetings → λ corroboration + dominance signals'),
-        ('recentMatchDetails', 'price', 'sidecar source of engine recentMatches'),
-        ('recentMatches', 'price', 'last-5 details → recency-weighted λ + DRI'),
-        ('form', 'price', 'last-5 string → recency blend + streak gates'),
-        ('standings', 'gate', 'played sample → nHome/nAway + sample damping'),
-        ('corners', 'gate', 'corner means → DQS term + corner flags (B4)'),
-        ('cards', 'gate', 'card means → archetype escalation + P_adj factor (B5)'),
-        ('congestion', 'gate', 'rest days → variance penalty (O3)'),
-        ('availability', 'gate', 'key-player proxy → newsTierShift-style gating'),
-        # ── [2026-09-06 full data consumption] previously report-only/dormant ──
-        ('scoringConceding', 'gate', 'venue splits → BTTS/FTS/HT priors + flags'),
-        ('recentCorners', 'gate', 'corner total/spread → corner flags + corners λ'),
-        ('recentCornersAgainst', 'gate', 'opponent concession → corner total/spread'),
-        ('recentGoals', 'price', 'recency λ confirmation'),
-        ('disciplinary', 'report', 'consumed via the adapter cards mapping'),
-        ('referee', 'gate', 'cards rate → cards-λ variance (shadow) + flags'),
-        ('marketDepth', 'gate', 'catalogue depth → DQS breadth bonus'),
-        ('possessionValue', 'price', 'SOT rate → λ tilt'),
-        ('squadAverages', 'gate', 'height nudge → corners model (existing)'),
-        ('venue', 'report', 'stadium/capacity → rawstats (teamProfiles context)'),
-        ('weather', 'price', 'environmental λ dampener (wind/rain/cold)'),
-        ('liveInjuries', 'gate', 'live count → availability downgrade term'),
-        ('commentary', 'gate', 'streak/fact corroboration flags'),
-        ('positionHistory', 'report', 'past-season position → rawstats (momentum read)'),
-        ('statscoverage', 'gate', 'coverage breadth → DQS breadth bonus'),
-        ('lineup', 'gate', 'confirmed-XI presence → confidence context'),
-        ('teamProfiles', 'gate', 'manager/stadium → derby/context flags'),
-        ('topAssists', 'gate', 'creator presence → goals-support flag'),
-        ('topGoals', 'gate', 'poacher presence → goals-support flag'),
-        ('matchStats', 'gate', 'post-live SOT/shots → SOT λ tilt (shadow)'),
-        ('goalMinutes', 'none', 'SIR-token shell (P8) — not captured yet'),
-        ('injuries', 'none', 'SIR-token shell (P8) — not captured yet'),
-    ]
+    # engine actually consume?" from the artifact itself. The manifest (tiers)
+    # is the SINGLE source of truth: engine_stats_consumption.json is exported
+    # from packages/engine/src/marketsV3/statsConsumption.ts by
+    # packages/runtime/scripts/export_engine_stats.mjs (run at build/export
+    # time). Parity is locked BOTH ways — the TS test asserts the JSON equals
+    # ENGINE_STATS_CONSUMPTION, and the renderer only ever reads THIS file, so
+    # the card's audit table can never drift from the manifest again (C10b/D16).
+    _audit_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               'engine_stats_consumption.json')
+    with open(_audit_path, encoding='utf-8') as _af:
+        _AUDIT_TIERS = json.load(_af)
+    # Illustrative (non-authoritative) notes — the tier is what's locked; the
+    # note only describes what the computational consumption does.
+    _AUDIT_NOTES = {
+        'goals': 'season scored/conceded → ensemble λ',
+        'xg': 'real-xG ensemble λ (highest quality basis)',
+        'overunder': 'O/U hit-rates → regime + Gate-12 base rates',
+        'h2h': 'H2H meetings → λ corroboration + dominance signals',
+        'recentMatchDetails': 'sidecar source of engine recentMatches',
+        'recentMatches': 'last-5 details → recency-weighted λ + DRI',
+        'form': 'last-5 string → recency blend + streak gates',
+        'standings': 'played sample → nHome/nAway + sample damping',
+        'corners': 'corner means → DQS term + corner flags (B4)',
+        'cards': 'card means → archetype escalation + P_adj factor (B5)',
+        'congestion': 'rest days → variance penalty (O3)',
+        'availability': 'key-player proxy → newsTierShift-style gating',
+        'scoringConceding': 'venue splits → BTTS/FTS/HT priors + flags',
+        'recentCorners': 'corner total/spread → corner flags + corners λ',
+        'recentCornersAgainst': 'opponent concession → corner total/spread',
+        'recentGoals': 'recency λ confirmation',
+        'disciplinary': 'consumed via the adapter cards mapping',
+        'referee': 'cards rate → cards-λ variance (shadow) + flags',
+        'marketDepth': 'catalogue depth → DQS breadth bonus',
+        'possessionValue': 'SOT rate → λ tilt',
+        'squadAverages': 'height nudge → corners model (existing)',
+        'venue': 'stadium/capacity → rawstats (teamProfiles context)',
+        'weather': 'environmental λ dampener (wind/rain/cold)',
+        'liveInjuries': 'live count → availability downgrade term',
+        'commentary': 'streak/fact corroboration flags',
+        'positionHistory': 'past-season position → rawstats (momentum read)',
+        'statscoverage': 'coverage breadth → DQS breadth bonus',
+        'lineup': 'confirmed-XI presence → confidence context',
+        'teamProfiles': 'manager/stadium → derby/context flags',
+        'topAssists': 'creator presence → goals-support flag',
+        'topGoals': 'poacher presence → goals-support flag',
+        'matchStats': 'post-live SOT/shots → SOT λ tilt (shadow)',
+        'goalMinutes': 'SIR-token shell (P8) — not captured yet',
+        'injuries': 'SIR-token shell (P8) — not captured yet',
+    }
+    AUDIT_ROWS = [(k, t, _AUDIT_NOTES.get(k, '')) for k, t in sorted(_AUDIT_TIERS.items())]
     TIER_BADGE = {
         'price': ('YES — prices markets', 'ok'),
         'gate': ('YES — gates/vetoes/DQS', 'ok'),

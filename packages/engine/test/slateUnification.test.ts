@@ -177,4 +177,80 @@ describe("[Phase 1] selectLumpedSlate — one-row-per-fixture invariants", () =>
     expect(slate.selectedTop39.length).toBe(0);
     expect(slate.fixtureCount).toBe(0);
   });
+
+  // ── [2026-09-06 — owner confluence directive] goals-family seat ─────────────
+  it("seats the goals family for a goal-rich fixture with a dominant side", () => {
+    const deduped = [
+      // goal-rich fixture (5/6 indicators) with a data-dominant HOME side:
+      // the raw DNB Away longshot must NOT become the primary — the home or-over
+      // market earns the SEAT (owner: "if Home is to Win too → Home or Over 2.5").
+      mk({
+        home: "Seat1", away: "Seat2",
+        marketType: "dnb_away", modelProb: 0.38, ev: 0.30, flagCount: 2, dqs: 55,
+        goalConfluence: { count: 5, detail: ["real xG", "FT 3.1 avg", "BTTS rates", "SOT attack", "O2.5 base"] },
+        dominantSide: "home",
+      }),
+      mk({
+        home: "Seat1", away: "Seat2",
+        marketType: "home_or_over25", modelProb: 0.58, ev: 0.06, flagCount: 3, dqs: 70,
+        goalConfluence: { count: 5, detail: ["real xG", "FT 3.1 avg", "BTTS rates", "SOT attack", "O2.5 base"] },
+        dominantSide: "home",
+      }),
+      // unrelated fixture — must be unaffected by Seat1's confluence
+      mk({ home: "Seat3", away: "Seat4", marketType: "over25", consensus: 8 }),
+    ];
+    const { selected } = selectLumpedSlate(deduped, 50);
+    const seat1 = selected.find((c) => fxKey(c) === "seat1|seat2");
+    expect(seat1?.marketType).toBe("home_or_over25"); // seats the goals-family pick
+    expect(seat1?.bookOdds).toBeDefined();
+    // the DNB away is not the primary; it can ride as companion at most
+    const dnbPrimary = selected.find((c) => fxKey(c) === "seat1|seat2" && c.marketType === "dnb_away");
+    const seat1row = selected.find((c) => fxKey(c) === "seat1|seat2");
+    expect(dnbPrimary).toBeUndefined(); // never the primary
+    expect(seat1row?.companionPick?.marketType).not.toBe("dnb_away");
+  });
+
+  it("seats Over 2.5 as the goals family when no side dominates", () => {
+    const deduped = [
+      // goal-rich, no dominant side → Over 2.5 seats over the raw side pick
+      mk({
+        home: "Seat5", away: "Seat6",
+        marketType: "dc_x2", modelProb: 0.42, ev: 0.20, flagCount: 2, dqs: 55,
+        goalConfluence: { count: 4, detail: ["real xG", "FT 2.9 avg", "BTTS rates", "O2.5 base"] },
+        dominantSide: null,
+      }),
+      mk({
+        home: "Seat5", away: "Seat6",
+        marketType: "over25", modelProb: 0.55, ev: 0.05, flagCount: 3, dqs: 70,
+        goalConfluence: { count: 4, detail: ["real xG", "FT 2.9 avg", "BTTS rates", "O2.5 base"] },
+        dominantSide: null,
+      }),
+    ];
+    const { selected } = selectLumpedSlate(deduped, 50);
+    const row = selected.find((c) => fxKey(c) === "seat5|seat6");
+    expect(row?.marketType).toBe("over25");
+  });
+
+  it("does NOT force a goals seat below the confluence threshold (N−1)", () => {
+    const deduped = [
+      // only 2 indicators (< VL.goalRichConfluenceMin=3) — the seat must NOT fire
+      mk({
+        home: "Seat7", away: "Seat8",
+        marketType: "dnb_away", modelProb: 0.5, ev: 0.10, flagCount: 4, dqs: 80,
+        goalConfluence: { count: 2, detail: ["real xG", "season goals"] },
+        dominantSide: null,
+      }),
+      mk({
+        home: "Seat7", away: "Seat8",
+        marketType: "over25", modelProb: 0.51, ev: 0.02, flagCount: 2, dqs: 60,
+        goalConfluence: { count: 2, detail: ["real xG", "season goals"] },
+        dominantSide: null,
+      }),
+    ];
+    const { selected } = selectLumpedSlate(deduped, 50);
+    const row = selected.find((c) => fxKey(c) === "seat7|seat8");
+    // below the threshold: normal data-support ranking applies (dnb wins on
+    // flags/EV, no forced goals seat)
+    expect(row?.marketType).toBe("dnb_away");
+  });
 });

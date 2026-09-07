@@ -1950,6 +1950,18 @@ export interface OracleBetCandidate {
   methodPick?: string;
   /** [O5] Manual-method confidence after variance/derby folding (0–1). */
   methodConfidence?: number;
+  /** [2026-09-06 — owner confluence directive] Fixture-level goal-richness
+   *  confluence count + detail (computed once per fixture in
+   *  deriveDataConsumption, stamped onto every candidate of that fixture).
+   *  count ≥ VL.goalRichConfluenceMin forces the goals-family seat directive. */
+  goalConfluence?: { count: number; detail: string[] };
+  /** [2026-09-06 — owner confluence directive] Corners-family confluence count
+   *  + detail — drives the corners seat directive (B4/Batch-2 wiring). */
+  cornerConfluence?: { count: number; detail: string[] };
+  /** [2026-09-06 — owner confluence directive] Fixture data-dominant side
+   *  ("if Home is to Win too") — goals-scored differential + H2H share.
+   *  "home"/"away" when a side leads by ≥ the bar, else null. */
+  dominantSide?: "home" | "away" | null;
   /** [O2] Present when the fixture is a detected derby/high-stakes match. */
   highStakes?: string;
 }
@@ -3616,6 +3628,12 @@ export function analyzeFixture(
     vetoedBy: [],
   };
 
+  // [2026-09-06 — owner confluence directive] Compute the fixture's derived
+  // data-consumption signals ONCE per fixture (shared with the analysis's
+  // dataSignals; stamped onto candidates so selectLumpedSlate can enforce the
+  // goals-family seat directive). Pure + fail-open: absent fields ⇒ inert.
+  const ds = deriveDataConsumption(fx);
+
   // [2026-09-05 Phase 7 — banned/events gate] A fixture on SportyBet's banned
   // list is barred from coupon activity — it cannot be booked, so it must
   // never ship as a pick. The BANNED status (like SKIPPED_STARTED) is gating
@@ -5021,6 +5039,18 @@ export function analyzeFixture(
       methodPick: methodVerdict.pick,
       // [O2/O5] high-stakes flag + folded confidence (variance/derby).
       ...(stakes.highStakes && stakes.reason ? { highStakes: stakes.reason } : {}),
+      // [2026-09-06 — owner confluence directive] Stamp the fixture's
+      // confluence counts + dominant side onto EVERY candidate of this
+      // fixture (computed once per fixture in deriveDataConsumption `ds`).
+      // selectLumpedSlate enforces the goals-family seat: a goal-rich fixture
+      // (≥ VL.goalRichConfluenceMin independent indicators) with a
+      // data-dominant side seats its primary pick in the dominant side's or-
+      // over market or the goals family — never a longshot coordinated with
+      // thin data (owner: "the market the data supports most, not the largest
+      // arithmetic EV").
+      ...(ds.goalConfluence ? { goalConfluence: ds.goalConfluence } : {}),
+      ...(ds.cornerConfluence ? { cornerConfluence: ds.cornerConfluence } : {}),
+      ...(ds.dominantSide ? { dominantSide: ds.dominantSide } : {}),
       methodConfidence: Number(methodVerdict.confidence.toFixed(2)),
       rationale: clampRationale(
         `single-λ (${lH.toFixed(2)}–${lA.toFixed(2)}) ${regimeTag}; DQS ${base.dqs}; λ-basis ${info.lambdaBasis}${info.hfaApplied ? "; HFA 1.10" : "; venue-split"}${info.hasRealXg ? "; real xG" : `; ${goalCorroborations} goal corroboration(s)`}${newsNote}${goalRich.aligned ? `; GOALS-RICH aligned ${(goalRich.alignment * 100).toFixed(0)}% (${goalRich.reasons.slice(0, 4).join(", ")})` : ""}`
@@ -5983,9 +6013,56 @@ export function selectLumpedSlate(
   };
   const passesSlateFloor = (c: OracleBetCandidate): boolean =>
     (c.modelProb ?? 0) >= MIN_MODEL_PROB && (c.dqs ?? 0) >= MIN_DQS_SLATE;
+  // [2026-09-06 — owner confluence directive] Fixture-level goals-family seat —
+  // a goal-rich fixture (≥ VL.goalRichConfluenceMin independent indicators)
+  // must seat its PRIMARY pick in a goals-family market (dominant side's
+  // or-over, else Over 2.5/BTTS) over a raw side longshot: the market the
+  // data supports most, not the largest arithmetic EV. Confluence earns the
+  // SEAT; evidence still wins the RANK among goals-family candidates; floors
+  // still gate every candidate. Implemented as a global-sort lien: the seat
+  // comparison runs inside the deduped.sort comparator so a goal-rich
+  // fixture's goals-family candidates rank ahead of its raw-side candidates
+  // (dominant-side or-over first).
+  const goalSeatBar = VL_CONSTS.goalRichConfluenceMin;
+  const seatKey = (c: OracleBetCandidate): string =>
+    `${c.home.toLowerCase()}|${c.away.toLowerCase()}`;
+
+  // Seat comparison applied ACROSS fixtures only when both candidates belong
+  // to the same goal-rich fixture — never leaks between unrelated rows.
+  const seatInSameFx = (a: OracleBetCandidate, b: OracleBetCandidate): boolean =>
+    seatKey(a) === seatKey(b);
+  const seatApplies = (c: OracleBetCandidate): boolean =>
+    !!c.goalConfluence && c.goalConfluence.count >= goalSeatBar;
+  // Within a goal-rich fixture: goals-family before raw-side; dominant-side
+  // or-over first within the goals family.
+  const seatLien = (a: OracleBetCandidate, b: OracleBetCandidate): number => {
+    const aA = seatApplies(a);
+    const bA = seatApplies(b);
+    if (aA !== bA) return aA ? -1 : 1;
+    if (aA && bA) {
+      const aG = isGoalsFamilyMarket(a.marketType) || a.marketType === "over25" || a.marketType === "btts_yes";
+      const bG = isGoalsFamilyMarket(b.marketType) || b.marketType === "over25" || b.marketType === "btts_yes";
+      if (aG !== bG) return aG ? -1 : 1;
+      const aOr = a.marketType === "home_or_over25" || a.marketType === "away_or_over25";
+      const bOr = b.marketType === "home_or_over25" || b.marketType === "away_or_over25";
+      if (aOr !== bOr) return aOr ? -1 : 1;
+      const aDom = a.dominantSide ? a.marketType.startsWith(a.dominantSide) : false;
+      const bDom = b.dominantSide ? b.marketType.startsWith(b.dominantSide) : false;
+      if (aDom !== bDom) return aDom ? -1 : 1;
+    }
+    return 0;
+  };
+
   deduped.sort(
     (a, b) =>
       rankScoreOf(b) - rankScoreOf(a) || // league-tier-graded consensus (top leagues first)
+      // [2026-09-06 — owner confluence directive] Goals-family seat lien. When
+      // the two candidates are for the SAME goal-rich fixture, the goals-family
+      // market ranks before the raw-side market (dominant-side or-over first) —
+      // so a goal-rich fixture's PRIMARY becomes the market its data supports
+      // most, not the largest arithmetic EV. Confluence earns the seat; the
+      // data-support/EV/margin keys still decide among goals-family picks.
+      (seatInSameFx(a, b) ? seatLien(a, b) : 0) ||
       dataSupportScoreOf(b, MIN_MODEL_PROB) - dataSupportScoreOf(a, MIN_MODEL_PROB) || // then data-support (evidence-led)
       (b.modelProb ?? 0) - (a.modelProb ?? 0) || // then honest probability
       flagLt(a.tier) - flagLt(b.tier) || // then conviction tier

@@ -186,6 +186,17 @@ export async function runTop39Pipeline(
   if (!opts.skipRender) {
     const script = join(root, "packages", "runtime", "scripts", "render_top39_html.py");
     if (existsSync(script)) {
+      // [2026-09-06 — C10b/D16 parity lock] Refresh the engine's
+      // engine_stats_consumption.json manifest export from the freshly built
+      // engine dist BEFORE rendering, so the card's Data-Consumption Audit
+      // always mirrors the current ENGINE_STATS_CONSUMPTION (the old
+      // hand-maintained AUDIT_ROWS mirror rotted; the renderer now reads only
+      // this JSON). Also guarded in-reverse by statsConsumption.test.ts.
+      const exportScript = join(root, "packages", "runtime", "scripts", "export_engine_stats.mjs");
+      if (existsSync(exportScript)) {
+        const exRes = spawn(process.execPath, [exportScript], { cwd: root, stdio: "ignore" });
+        await new Promise<void>((resolve) => exRes.on("close", () => resolve()));
+      }
       const py = opts.pythonBin ?? process.env.PYTHON_BIN ?? "python";
       const res = spawn(py, [script, date], { cwd: root, stdio: "ignore" });
       await new Promise<void>((resolve) => res.on("close", () => resolve()));

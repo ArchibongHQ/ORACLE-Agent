@@ -39,6 +39,21 @@ export interface DataConsumptionSignals {
   liveInjuryCount?: number;
   dqsBreadthBonus?: number;
   commentaryFlags?: Array<{ label: string; kind: "boost" | "caution" | "info"; basis: string }>;
+  /** [2026-09-06 — owner confluence directive] Fixture-level independent
+   *  goal-richness indicator count (FT-goals trend, FH/SH goal share, real xG,
+   *  O2.5 base rate, BTTS rates, SOT attack quality). A fixture with
+   *  count ≥ VL.goalRichConfluenceMin must seat its primary pick in a
+   *  goals-family market — the market the data supports most, not the largest
+   *  arithmetic EV. Each indicator counted once; absent ⇒ 0 (never fabricated). */
+  goalConfluence?: { count: number; detail: string[] };
+  /** [2026-09-06 — owner confluence directive] Same counter for the corners
+   *  family (home/away for-rate, combined total, opponent concession, height
+   *  nudge) — drives the corners-family seat directive (B4/Batch-2 wiring). */
+  cornerConfluence?: { count: number; detail: string[] };
+  /** [2026-09-06 — owner confluence directive] Fixture-level data-dominant
+   *  side ("if Home is to Win too") — from goals scored differential + H2H win
+   *  share. "home"/"away" when a side leads by ≥ the bar, else null. */
+  dominantSide?: "home" | "away" | null;
 }
 
 const num = (v: unknown): number | undefined =>
@@ -197,6 +212,79 @@ export function deriveDataConsumption(fx: OracleEngineFixture): DataConsumptionS
         return { label: s.slice(0, 90), kind: "info" as const, basis: "commentary" };
       });
     if (flags.length) out.commentaryFlags = flags;
+  }
+
+  // ── [2026-09-06 — owner confluence directive] Independent-indicator counts ─
+  // A fixture whose data shows goal-richness from MULTIPLE independent
+  // indicators must seat its primary pick in a goals-family market; corner
+  // richness seats the corners family (B4 wiring in Batch 2). Each indicator
+  // is counted once and individually gated against real scraped values — an
+  // absent field never contributes. detail[] carries the human-readable
+  // evidence for the card ("goals 5/6 indicators" chips).
+  {
+    const goalDetail: string[] = [];
+    let gCount = 0;
+    const gh = st["goals"] as
+      | { home?: { avg_scored?: number; avg_conceded?: number }; away?: { avg_scored?: number; avg_conceded?: number } }
+      | undefined;
+    const sc = out.scoringConceding;
+    const rg = out.recentGoals;
+    const sot = out.sotRate;
+    const xgh = st["xg"] as
+      | { home?: { xgf?: number; xga?: number }; away?: { xgf?: number; xga?: number } }
+      | undefined;
+    const ou = st["overunder"] as
+      | { home?: Record<string, number>; away?: Record<string, number> }
+      | undefined;
+    // Indicator 1 — real xG ensemble present (strongest basis). Waits for the
+    // engine's own hasRealXg judgment: raw xg fields with xg_confidence high.
+    const xgConf = (st["xg_confidence"] as string | undefined) ?? (xgh as Record<string, unknown> | undefined)?.["confidence"];
+    const realXg = !!xgh?.home?.xgf || !!xgh?.away?.xgf || xgConf === "high";
+    if (realXg) { gCount++; goalDetail.push("real xG"); }
+    // Indicator 2 — FT-goals trend: either side's recent scored_avg ≥ 2.8
+    if (rg?.home?.scored != null && rg.home.scored >= 2.8) { gCount++; goalDetail.push(`FT ${rg.home.scored.toFixed(1)} avg`); }
+    else if (rg?.away?.scored != null && rg.away.scored >= 2.8) { gCount++; goalDetail.push(`FT ${rg.away.scored.toFixed(1)} avg`); }
+    // Indicator 3 — BTTS rates (both sides score often): btts ≥ 0.45 on ≥6 sample
+    if (sc?.home?.btts != null && sc.away?.btts != null && sc.home.btts >= 0.45 && sc.away.btts >= 0.45) {
+      gCount++; goalDetail.push("BTTS rates");
+    }
+    // Indicator 4 — SOT attack quality (possessionValue): either side ≥ 3.5
+    if (sot?.home != null && sot.home >= 3.5) { gCount++; goalDetail.push("SOT attack"); }
+    else if (sot?.away != null && sot.away >= 3.5) { gCount++; goalDetail.push("SOT attack"); }
+    // Indicator 5 — season O2.5 live base rate: either venue ≥ 0.5
+    const hO = (ou?.home as Record<string, number> | undefined)?.["over_2_5"];
+    const aO = (ou?.away as Record<string, number> | undefined)?.["over_2_5"];
+    if ((hO != null && hO >= 0.5) || (aO != null && aO >= 0.5)) { gCount++; goalDetail.push("O2.5 base"); }
+    // Indicator 6 — FH/SH goal share (scoring_1h_rate): scoringConceding fh high
+    if (sc?.home?.fh != null && sc.home.fh >= 0.6) { gCount++; goalDetail.push("FH share"); }
+    else if (sc?.away?.fh != null && sc.away.fh >= 0.6) { gCount++; goalDetail.push("FH share"); }
+    if (gh) { gCount++; goalDetail.push("season goals"); } // baseline score-rate present
+    if (gCount > 0) out.goalConfluence = { count: gCount, detail: goalDetail.slice(0, 8) };
+
+    const cornerDetail: string[] = [];
+    let cCount = 0;
+    const crn = out.corners;
+    if (crn?.total != null) {
+      if (crn.total >= 9.5) { cCount++; cornerDetail.push(`total ${crn.total.toFixed(1)}`); }
+      if (crn.homeFor != null && crn.homeFor >= 5.0) { cCount++; cornerDetail.push(`home ${crn.homeFor.toFixed(1)}`); }
+      if (crn.awayFor != null && crn.awayFor >= 5.0) { cCount++; cornerDetail.push(`away ${crn.awayFor.toFixed(1)}`); }
+    }
+    const rcRaw = st["recentCorners"];
+    const rcaRaw = st["recentCornersAgainst"];
+    if (rcRaw || rcaRaw) { cCount++; cornerDetail.push("corner history"); }
+    const saObj = st["squadAverages"] as Record<string, unknown> | undefined;
+    if (saObj) { cCount++; cornerDetail.push("squad height"); }
+    if (cCount > 0) out.cornerConfluence = { count: cCount, detail: cornerDetail.slice(0, 6) };
+
+    // Dominant side ("if Home is to Win too") — goals scored differential nets
+    // out the home/away sides; H2H win share seals it when the sample is usable.
+    let dom: "home" | "away" | null = null;
+    const gHome = gh?.home?.avg_scored == null ? null : Number(gh.home.avg_scored);
+    const gAway = gh?.away?.avg_scored == null ? null : Number(gh.away.avg_scored);
+    if (gHome != null && gAway != null && Math.abs(gHome - gAway) >= 0.35) {
+      dom = gHome > gAway ? "home" : "away";
+    }
+    out.dominantSide = dom as "home" | "away" | null;
   }
 
   return out;

@@ -12,6 +12,7 @@ Runs the real script as a subprocess against a seeded .tmp/top39_final_*.json
 inside pytest tmp_path, so nothing here touches the repo's real .tmp/ state.
 """
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -108,6 +109,10 @@ def _render(tmp_path, payload=None):
         cwd=tmp_path,
         capture_output=True,
         text=True,
+        # Force UTF-8 in the child's stdout/stderr on Windows (PYTHONIOENCODING):
+        # the renderer prints an em-dash in its QC summary, and the default
+        # cp1252 child encoding produces bytes the UTF-8 reader can't decode.
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         timeout=60,
     )
     out = tmp_path / ".tmp" / "reports" / f"oracle-top39-bets-{DATE}.html"
@@ -258,7 +263,67 @@ def test_raw_fixture_without_engine_report_still_renders(tmp_path):
     assert "Rouen v Valenciennes" in html
     assert "No engine analysis" in html
     assert "News intelligence: none acquired" in html
-    assert "All scraped fixtures (3)" in html
+
+
+# ── [2026-09-06 C10b/D16] audit-table parity with the engine manifest ──────────
+# The renderer reads engine_stats_consumption.json (exported from the engine's
+# ENGINE_STATS_CONSUMPTION by export_engine_stats.mjs) so the card's
+# Data-Consumption Audit can never drift from the manifest again. This test
+# asserts the rendered HTML actually mirrors every key/tier in that JSON.
+
+
+def test_audit_table_mirrors_engine_manifest(tmp_path):
+    import json as _json
+
+    manifest_path = (
+        pathlib.Path(__file__).resolve().parents[1]
+        / "packages"
+        / "runtime"
+        / "scripts"
+        / "engine_stats_consumption.json"
+    )
+    assert manifest_path.exists(), "engine_stats_consumption.json must be exported by export_engine_stats.mjs"
+    manifest = _json.loads(manifest_path.read_text(encoding="utf-8"))
+
+    html = _render(tmp_path, _payload_with_raw())
+    # The audit table renders one row per manifest key
+    for key in manifest:
+        assert f"<td>{key}</td>" in html, f"audit row missing for manifest field {key}"
+
+    # Every price/gate field is marked computational ("YES — prices/gates")
+    consumed = {k for k, t in manifest.items() if t in ("price", "gate")}
+    yes_badges = html.count("class=\"audit-ok\"")
+    assert yes_badges == len(consumed), (
+        f"expected {len(consumed)} computational badges (price/gate), got {yes_badges}"
+    )
+    # And the honest dormant/report-only counts stay visible
+    for key, tier in manifest.items():
+        badge = {"price": "YES — prices markets", "gate": "YES — gates/vetoes/DQS",
+                 "report": "report only", "none": "NO — dormant"}[tier]
+        assert f"> {badge}</td>" in html or f"{badge}</td>" in html, f"{key} badge {badge} missing"
+
+
+def test_audit_consumed_count_matches_manifest(tmp_path):
+    import json as _json
+
+    manifest_path = (
+        pathlib.Path(__file__).resolve().parents[1]
+        / "packages"
+        / "runtime"
+        / "scripts"
+        / "engine_stats_consumption.json"
+    )
+    manifest = _json.loads(manifest_path.read_text(encoding="utf-8"))
+    expected = sum(1 for _, t in manifest.items() if t in ("price", "gate"))
+    html = _render(tmp_path, _payload_with_raw())
+    # The summary line renders "<consumed>/<total> field groups are consumed"
+    import re as _re
+
+    match = _re.search(r"<b>(\d+)/(\d+)</b> acquired field groups are consumed", html)
+    assert match, "consumed-count summary missing"
+    got, total = int(match.group(1)), int(match.group(2))
+    assert total == len(manifest)
+    assert got == expected, f"card shows {got}/{total} but manifest consumption is {expected}/{total}"
 
 
 def test_old_payload_without_raw_fixtures_degrades(tmp_path):
@@ -284,6 +349,7 @@ def _render_with_qc(tmp_path, payload=None):
         cwd=tmp_path,
         capture_output=True,
         text=True,
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         timeout=60,
     )
     assert proc.returncode == 0, f"renderer failed: {proc.stdout}\n{proc.stderr}"

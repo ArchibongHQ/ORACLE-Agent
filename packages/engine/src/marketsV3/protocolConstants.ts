@@ -109,6 +109,19 @@ export const VL = {
    *  shipped a DQS-13 pick in a tier-D chaotic league — the engine had the
    *  guardrail but never required it for selection. */
   minDqsForSlate: num("VL_MIN_DQS_SLATE", 40, 0, 100),
+  /** [2026-09-06 — owner confluence directive] A fixture whose data shows
+   *  goal-richness from at least this many INDEPENDENT indicators (FT-goals
+   *  trend, FH/SH goal share, real xG, O2.5 base rate, BTTS rates, SOT attack
+   *  quality) must seat its primary pick in a goals-family market (Over 2.5 /
+   *  BTTS / dominant-side or-market) rather than a raw side pick — the market
+   *  the data supports most, not the largest arithmetic EV. Confluence earns
+   *  the SEAT; evidence still wins the RANK within it; floors still gate. */
+  goalRichConfluenceMin: num("GOAL_CONFLUENCE_MIN", 3, 1, 7),
+  /** [2026-09-06 — owner confluence directive] Same seat directive for the
+   *  corners family (corner-rich fixture → Total Corners Over 7.5). Counter is
+   *  computed now (deriveDataConsumption); the corners candidate wiring is
+   *  the Batch-2/B4 item. */
+  cornerRichConfluenceMin: num("CORNER_CONFLUENCE_MIN", 3, 1, 7),
 } as const;
 
 /** Post-gate ship floor — a candidate under this model probability never ships. */
