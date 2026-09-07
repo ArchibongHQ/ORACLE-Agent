@@ -257,6 +257,26 @@ def main():
             chips = ''.join(f'<span class="tp-flag">{esc(f)}</span>' for f in flags[:6])
             if not chips:
                 chips = '<span class="tp-flag muted">no corroborating flags</span>'
+            # [2026-09-07 — P4.1] Confluence indicator chips — the evidence volume
+            # behind the pick, visible on the card (owner directive: "the market
+            # the data supports most"). Tooltip carries the per-indicator
+            # evidence verbatim from the confluence counter. Denominators are
+            # the counters' max independent indicators (goals 6, corners 5).
+            gc = c.get('goalConfluence') or {}
+            cc = c.get('cornerConfluence') or {}
+            conf_chips = ''
+            if gc.get('count'):
+                g_detail = '; '.join(gc.get('detail') or [])
+                conf_chips += (
+                    f'<span class="tp-conf goals" title="{esc(g_detail)}">'
+                    f'🎯 goals {gc["count"]}/6</span> '
+                )
+            if cc.get('count'):
+                c_detail = '; '.join(cc.get('detail') or [])
+                conf_chips += (
+                    f'<span class="tp-conf corners" title="{esc(c_detail)}">'
+                    f'⚑ corners {cc["count"]}/5</span> '
+                )
             # [2026-09-05 Phase 1 — owner decision 4] T3 fillers flagged inline;
             # stake shown with its conviction-tier cap (1.5/0.5/0.25%).
             filler_note = ''
@@ -352,7 +372,7 @@ def main():
       <td class="tp-prob">{model_pct:.1f}% <span class="tp-vs">vs {book_pct:.1f}%</span></td>
       <td class="tp-edge">{c.get('edge', 0)*100:+.1f}pp</td>
       <td class="tp-ev {ev_cls}">{ev_sign}{ev*100:.1f}%</td>
-      <td class="tp-flags">{chips}{filler_note}{stake_note}{gate_note}{occam_note}{settle_note}{chain_note}{da_note}{comp_note}</td>
+      <td class="tp-flags">{conf_chips}{chips}{filler_note}{stake_note}{gate_note}{occam_note}{settle_note}{chain_note}{da_note}{comp_note}</td>
       <td class="tp-dqs {dqs_ok}">{dqs}</td>
       {score_cell}
     </tr>""")
@@ -1244,6 +1264,9 @@ tbody tr:hover{{background:var(--surface)}}
 .tp-ev.neg{{color:var(--red)}}
 .tp-flags{{max-width:230px}}
 .tp-flag{{display:inline-block;font-size:10px;padding:1px 6px;border-radius:999px;border:1px solid var(--border);background:var(--surface2);margin:1px}}
+.tp-conf{{display:inline-block;font-size:10px;padding:1px 6px;border-radius:999px;margin:1px;font-weight:700;cursor:help}}
+.tp-conf.goals{{color:var(--accent);border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}}
+.tp-conf.corners{{color:var(--blue);border:1px solid var(--blue);background:color-mix(in srgb,var(--blue) 12%,transparent)}}
 .tp-multi{{display:block;font-size:9.5px;color:var(--blue);margin-top:3px;font-weight:700}}
 .tp-flag.muted{{color:var(--dim);font-style:italic}}
 .gate-note{{font-size:10px;color:var(--red);margin-top:3px}}

@@ -364,6 +364,40 @@ def test_raw_dump_is_compact_script_tag_per_fixture(tmp_path):
     html, qc = _render_with_qc(tmp_path, _payload_with_raw())
     # every scraped fixture's dump is a compact <script type="application/json">
     assert html.count('type="application/json"') >= 2
+
+
+def test_confluence_indicator_chips_render_with_evidence_tooltip(tmp_path):
+    # [2026-09-07 — P4.1] The confluence counters ride on the candidate; the
+    # card must show the evidence volume ("goals 5/6", "corners 4/5") with the
+    # per-indicator evidence verbatim in the tooltip.
+    payload = _payload()
+    payload["selectedTop39"][0]["goalConfluence"] = {
+        "count": 5,
+        "detail": ["real xG", "FT 3.1 avg", "BTTS rates", "SOT attack", "O2.5 base"],
+    }
+    payload["selectedTop39"][0]["cornerConfluence"] = {
+        "count": 4,
+        "detail": ["total 10.2", "home 6.2", "away 5.4", "corner history"],
+    }
+    html = _render(tmp_path, payload)
+    assert "🎯 goals 5/6" in html
+    assert "⚑ corners 4/5" in html
+    assert "real xG" in html  # tooltip evidence, verbatim
+    assert "corner history" in html
+
+
+def test_confluence_chips_omitted_when_counters_absent(tmp_path):
+    # No confluence fields → no chips (and no fabricated "0/6" rows). The CSS
+    # class string exists in the stylesheet regardless — assert on the
+    # rendered chip markup, not the class name.
+    html = _render(tmp_path)
+    assert 'class="tp-conf' not in html
+    assert "goals 0/6" not in html
+    assert "corners 0/5" not in html
+
+
+def test_raw_dump_compact_no_pretty_print(tmp_path):
+    html, qc = _render_with_qc(tmp_path, _payload_with_raw())
     # the 5×-quote-inflating HTML-escaped <pre> form is GONE
     assert '<div class="fr-rawjson"><pre>' not in html
     # compact separators: the embedded payload has no pretty-print line breaks

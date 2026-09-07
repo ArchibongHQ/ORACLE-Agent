@@ -254,3 +254,125 @@ describe("[Phase 1] selectLumpedSlate — one-row-per-fixture invariants", () =>
     expect(row?.marketType).toBe("dnb_away");
   });
 });
+
+// ── [2026-09-07 — P1.4 corner seat + P1.3 corners delivery pool] ─────────────
+import {
+  CATALOGUE_COMPLEMENT,
+  fixtureCornersMeans,
+} from "../src/marketsV3/oracleBetMarketEngine.js";
+import { nbTailOver, cornersMeans } from "../src/marketsV3/engines/corners.js";
+
+describe("[2026-09-07 — P1.3/P1.4] corners delivery pool + corner-rich seat", () => {
+  const cornerConf = (n: number) => ({
+    count: n,
+    detail: ["home corners 6.2/4.0", "away corners 5.4/3.6", "league rate high", "height edge", "PV corners 10.8", "recent trend up"].slice(0, n),
+  });
+
+  it("CATALOGUE_COMPLEMENT carries all five corner over/under pairs (both directions)", () => {
+    for (const l of ["7_5", "8_5", "9_5", "10_5", "11_5"]) {
+      const over = `corners_over_${l}` as MarketType;
+      const under = `corners_under_${l}` as MarketType;
+      expect(CATALOGUE_COMPLEMENT[over]).toBe(under);
+      expect(CATALOGUE_COMPLEMENT[under]).toBe(over);
+    }
+  });
+
+  it("fixtureCornersMeans: null without corner data; matchup-blended means with it", () => {
+    const noData = { home: "H", away: "A", league: "L", kickoffUtc: "x" } as unknown as OracleBetCandidate;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(fixtureCornersMeans(noData as any)).toBeNull();
+    const means = cornersMeans({
+      cornersForH: 6.2,
+      cornersAgainstH: 4.0,
+      cornersForA: 5.4,
+      cornersAgainstA: 3.6,
+      dispersion: 10,
+    });
+    expect(means).not.toBeNull();
+    // blended home ≈ avg(6.2, 3.6), away ≈ avg(5.4, 4.0) → total ≈ 9.6
+    expect(means!.total).toBeGreaterThan(9);
+    expect(means!.total).toBeLessThan(10.5);
+    // negative-binomial tail is monotone in the line and sane at 7.5-11.5
+    const p75 = nbTailOver(7.5, means!.total, means!.r);
+    const p115 = nbTailOver(11.5, means!.total, means!.r);
+    expect(p75).toBeGreaterThan(p115);
+    expect(p75).toBeLessThan(1);
+    expect(p115).toBeGreaterThan(0);
+  });
+
+  it("seats Total Corners Over 8.5 for a corner-rich fixture over a raw side longshot", () => {
+    const deduped = [
+      mk({
+        home: "Cor1", away: "Cor2",
+        marketType: "dnb_away", market: "DNB Away", modelProb: 0.42, ev: 0.25, flagCount: 2, dqs: 55,
+      }),
+      mk({
+        home: "Cor1", away: "Cor2",
+        marketType: "corners_over_8_5", market: "Total Corners Over 8.5",
+        modelProb: 0.58, ev: 0.07, flagCount: 4, dqs: 72,
+        cornerConfluence: cornerConf(6),
+      }),
+      mk({ home: "Cor3", away: "Cor4", marketType: "over25", consensus: 8 }),
+    ];
+    const { selected } = selectLumpedSlate(deduped, 50);
+    const row = selected.find((c) => fxKey(c) === "cor1|cor2");
+    expect(row?.marketType).toBe("corners_over_8_5");
+    const dnbPrimary = selected.find((c) => fxKey(c) === "cor1|cor2" && c.marketType === "dnb_away");
+    expect(dnbPrimary).toBeUndefined();
+  });
+
+  it("does NOT force the corner seat below the confluence threshold (N−1)", () => {
+    const deduped = [
+      mk({
+        home: "Cor5", away: "Cor6",
+        marketType: "dnb_away", market: "DNB Away", modelProb: 0.5, ev: 0.10, flagCount: 4, dqs: 80,
+      }),
+      mk({
+        home: "Cor5", away: "Cor6",
+        marketType: "corners_over_8_5", market: "Total Corners Over 8.5",
+        modelProb: 0.52, ev: 0.03, flagCount: 2, dqs: 60,
+        cornerConfluence: cornerConf(4), // < VL.cornerConfluenceMin = 5
+      }),
+    ];
+    const { selected } = selectLumpedSlate(deduped, 50);
+    const row = selected.find((c) => fxKey(c) === "cor5|cor6");
+    expect(row?.marketType).toBe("dnb_away");
+  });
+
+  it("goals seat outranks the corner seat on a fixture rich in BOTH signals", () => {
+    const conf = cornerConf(6);
+    const deduped = [
+      mk({
+        home: "Both1", away: "Both2",
+        marketType: "corners_over_8_5", market: "Total Corners Over 8.5",
+        modelProb: 0.58, ev: 0.07, flagCount: 4, dqs: 72,
+        goalConfluence: { count: 5, detail: ["real xG", "FT 3.1 avg", "BTTS rates", "SOT attack", "O2.5 base"] },
+        cornerConfluence: conf,
+        dominantSide: "home",
+      }),
+      mk({
+        home: "Both1", away: "Both2",
+        marketType: "home_or_over25", market: "Home or Over 2.5",
+        modelProb: 0.58, ev: 0.06, flagCount: 3, dqs: 70,
+        goalConfluence: { count: 5, detail: ["real xG", "FT 3.1 avg", "BTTS rates", "SOT attack", "O2.5 base"] },
+        cornerConfluence: conf,
+        dominantSide: "home",
+      }),
+    ];
+    const { selected } = selectLumpedSlate(deduped, 50);
+    const row = selected.find((c) => fxKey(c) === "both1|both2");
+    expect(row?.marketType).toBe("home_or_over25");
+  });
+
+  it("never ships both legs of a corner over/under pair (complement guard)", () => {
+    const deduped = [
+      mk({ home: "Pair1", away: "Pair2", marketType: "corners_over_8_5", market: "Total Corners Over 8.5", consensus: 9 }),
+      mk({ home: "Pair1", away: "Pair2", marketType: "corners_under_8_5", market: "Total Corners Under 8.5", consensus: 8 }),
+    ];
+    const { selected } = selectLumpedSlate(deduped, 50);
+    const types = selected.filter((c) => fxKey(c) === "pair1|pair2").map((c) => c.marketType);
+    expect(types).not.toContain("corners_under_8_5");
+    const cornersCount = types.filter((t) => String(t).startsWith("corners_")).length;
+    expect(cornersCount).toBeLessThanOrEqual(1);
+  });
+});

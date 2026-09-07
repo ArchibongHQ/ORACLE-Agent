@@ -117,6 +117,11 @@ export const VL = {
    *  the data supports most, not the largest arithmetic EV. Confluence earns
    *  the SEAT; evidence still wins the RANK within it; floors still gate. */
   goalRichConfluenceMin: num("GOAL_CONFLUENCE_MIN", 3, 1, 7),
+  // [2026-09-07 — P1.4 corner seat] Independent corner-indicator threshold for
+  // the corner-family seat (owner directive: "a fixture with 5-10 corner
+  // indicators gets Total Corners Over 7.5"). Env-tunable per the frozen-
+  // constants pattern; logged with the rest of VL_CONSTS at boot.
+  cornerConfluenceMin: num("CORNER_CONFLUENCE_MIN", 5, 1, 10),
   /** [2026-09-06 — owner confluence directive] Same seat directive for the
    *  corners family (corner-rich fixture → Total Corners Over 7.5). Counter is
    *  computed now (deriveDataConsumption); the corners candidate wiring is

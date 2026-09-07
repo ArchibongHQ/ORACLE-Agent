@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mapMarket, splitUnifiedLabel } from "../src/marketMap.js";
+import { mapMarket, resolvePageTarget, splitUnifiedLabel } from "../src/marketMap.js";
 
 describe("mapMarket — team total", () => {
   it("routes Home Total Over 0.5 to the team-total market, not match-total", () => {
@@ -305,5 +305,60 @@ describe("mapMarket — unified combined labels (rawOutcome fix, side=null)", ()
     expect(splitUnifiedLabel("Draw/Away & Over 2.5")?.cat).toBe("Double Chance & Over/Under");
     expect(splitUnifiedLabel("Odd/Even")).toBeNull();
     expect(splitUnifiedLabel("")).toBeNull();
+  });
+});
+
+describe("mapMarket — total corners [2026-09-07 P1.5]", () => {
+  it("splits the unified corner label", () => {
+    expect(splitUnifiedLabel("Total Corners Over 7.5")).toEqual({ cat: "Total Corners", side: "Over 7.5" });
+    expect(splitUnifiedLabel("Total Corners Under 9.5")).toEqual({ cat: "Total Corners", side: "Under 9.5" });
+  });
+
+  it("routes a sideless unified corner label to the CORNERS market, not match-total", () => {
+    // Regression guard: cat "Total Corners Over 8.5" contains "total" — before
+    // the dedicated branch it would have misrouted into the generic Over/Under
+    // (goals) branch, booking goals instead of corners.
+    const m = mapMarket("Total Corners Over 8.5", null);
+    expect(m).toEqual({
+      sportyMarket: "Corners Over/Under",
+      sportySelection: "Over 8.5",
+      line: 8.5,
+      family: "corners",
+    });
+    expect(m?.sportyMarket).not.toBe("Over/Under");
+  });
+
+  it("accepts an explicit (cat, side) pair too", () => {
+    expect(mapMarket("Total Corners", "Over 7.5")).toEqual({
+      sportyMarket: "Corners Over/Under",
+      sportySelection: "Over 7.5",
+      line: 7.5,
+      family: "corners",
+    });
+  });
+
+  it("refuses corner unders (owner rule ②) instead of re-routing them", () => {
+    expect(mapMarket("Total Corners Under 9.5", null)).toBeNull();
+    expect(mapMarket("Total Corners", "Under 9.5")).toBeNull();
+  });
+
+  it("returns null when there is no numeric line", () => {
+    expect(mapMarket("Total Corners", "Over")).toBeNull();
+  });
+
+  it("resolves a page target with the corners header/label predicates", () => {
+    const m = mapMarket("Total Corners Over 7.5", null);
+    expect(m).not.toBeNull();
+    const t = resolvePageTarget(m!, { home: "Arsenal", away: "Chelsea" });
+    expect(t).not.toBeNull();
+    // Tolerant header: any corners Over/Under block matches; plain goals O/U does not.
+    expect(t!.headerMatches("Corners - Over/Under")).toBe(true);
+    expect(t!.headerMatches("Corners Over/Under")).toBe(true);
+    expect(t!.headerMatches("Over/Under")).toBe(false);
+    expect(t!.labelMatches("Over 7.5")).toBe(true);
+    expect(t!.labelMatches("Over 8.5")).toBe(false);
+    // lineFilter disambiguates repeated same-header blocks per line
+    expect(t!.lineFilter?.("Corners - Over/Under total=7.5")).toBe(true);
+    expect(t!.lineFilter?.("Corners - Over/Under total=9.5")).toBe(false);
   });
 });

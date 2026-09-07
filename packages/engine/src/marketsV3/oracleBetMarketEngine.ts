@@ -80,9 +80,11 @@ import { buildConsensusExam, buildEngineQc, buildEngineStatsBlock } from "./engi
 import {
   CORNERS_R_DEFAULT,
   clampCornersDispersion,
+  cornersMeans,
   nbTailOver,
   nbTailUnder,
 } from "./engines/corners.js";
+import type { V3CornersMeans } from "./engines/corners.js";
 import { V3_FIRST_HALF_SHARE_DEFAULT } from "./engines/half.js";
 import {
   buildV3Grid,
@@ -1217,6 +1219,22 @@ export type MarketType =
   | "dc_x2"
   | "dnb_home"
   | "dnb_away"
+  // [2026-09-06 — P1.3 corners wiring, owner confluence directive] Match-total
+  // corner lines (SportyBet "Corners - Over/Under", specifier total=X.5, live
+  // catalogue 7.5-12.5). Over legs only enter the DELIVERY pool (owner-locked
+  // rule ② — no Under ever ships); the under types exist for the
+  // CATALOGUE_COMPLEMENT de-vig pair (the vig-free reference the EV pipeline
+  // needs), never as candidates.
+  | "corners_over_7_5"
+  | "corners_over_8_5"
+  | "corners_over_9_5"
+  | "corners_over_10_5"
+  | "corners_over_11_5"
+  | "corners_under_7_5"
+  | "corners_under_8_5"
+  | "corners_under_9_5"
+  | "corners_under_10_5"
+  | "corners_under_11_5"
   | "match_result";
 
 export function marketProbFromLambda(
@@ -2101,6 +2119,9 @@ function engineFamilyOf(mt: MarketType): string {
   if (s.startsWith("fh_")) return "fh-totals";
   if (s.startsWith("sh_")) return "sh-totals";
   if (s === "home_or_over25" || s === "away_or_over25") return "or-side";
+  // [2026-09-07 — P1.3] Corner totals are their OWN family: they compete as a
+  // unit (one corner line per fixture) and never against the goals ladder.
+  if (s.startsWith("corners_")) return "corners";
   if (s.startsWith("over") || s.startsWith("under")) return "goals-ou";
   return "result";
 }
@@ -2940,6 +2961,14 @@ const FAMILY_PRIORITY: Partial<Record<MarketType, number>> = {
   away_either_half: 14,
   home_or_over25: 15,
   away_or_over25: 15,
+  // [2026-09-07 — P1.3] Corner totals: one mid-band priority — they enter the
+  // pool only when the corners engine has real per-side data and the book
+  // lists the line, so priority is a tie-break, not a gate.
+  corners_over_7_5: 19,
+  corners_over_8_5: 19,
+  corners_over_9_5: 19,
+  corners_over_10_5: 19,
+  corners_over_11_5: 19,
   htft_home_home: 16,
   htft_draw_home: 17,
   htft_draw_draw: 17,
@@ -3130,7 +3159,78 @@ const MARKET_LABELS: Record<MarketType, string> = {
   dc1x_and_over25: "Home/Draw & Over 2.5",
   dc12_and_over25: "Home/Away & Over 2.5",
   dcx2_and_over25: "Draw/Away & Over 2.5",
+  // [2026-09-06 — P1.3] Total-corners lines (delivery: overs only per the
+  // owner-locked under-ban; unders exist for the de-vig complement pair).
+  corners_over_7_5: "Total Corners Over 7.5",
+  corners_over_8_5: "Total Corners Over 8.5",
+  corners_over_9_5: "Total Corners Over 9.5",
+  corners_over_10_5: "Total Corners Over 10.5",
+  corners_over_11_5: "Total Corners Over 11.5",
+  corners_under_7_5: "Total Corners Under 7.5",
+  corners_under_8_5: "Total Corners Under 8.5",
+  corners_under_9_5: "Total Corners Under 9.5",
+  corners_under_10_5: "Total Corners Under 10.5",
+  corners_under_11_5: "Total Corners Under 11.5",
 };
+
+/** [2026-09-06 — P1.3 corners wiring] Line-string → MarketType lookup for the
+ *  SportyBet "Corners - Over/Under" catalogue family (specifier total=X.5).
+ *  Keys are the raw specifier value verbatim ("7.5") so the scanner never
+ *  re-parses floats. Over legs enter the delivery pool; under legs serve the
+ *  CATALOGUE_COMPLEMENT de-vig pair only (owner-locked rule ②: no Under ever
+ *  ships — including corner unders, which isUnderDesc's number-anchored
+ *  pattern also strips at delivery). */
+const CORNERS_LINE_TO_TYPE: Record<string, MarketType> = {
+  "over_7.5": "corners_over_7_5",
+  "over_8.5": "corners_over_8_5",
+  "over_9.5": "corners_over_9_5",
+  "over_10.5": "corners_over_10_5",
+  "over_11.5": "corners_over_11_5",
+  "under_7.5": "corners_under_7_5",
+  "under_8.5": "corners_under_8_5",
+  "under_9.5": "corners_under_9_5",
+  "under_10.5": "corners_under_10_5",
+  "under_11.5": "corners_under_11_5",
+};
+
+/** Parse the numeric line out of a corners MarketType ("corners_over_8_5" →
+ *  8.5). Returns null for non-corner types. */
+function cornersLineOf(mt: MarketType): number | null {
+  const m = (mt as string).match(/^corners_(over|under)_(\d+)_(\d+)$/);
+  if (!m) return null;
+  return Number(`${m[2]}.${m[3]}`);
+}
+
+/** [2026-09-06 — P1.3] Build the fixture's corners means (negative-binomial)
+ *  from the TYPED stats the adapter forwards: recentCorners for/against per
+ *  side plus the squad-height nudge (the same corners.ts engine the report
+ *  panel and B4 flags already use). Returns null when any corner rate is
+ *  absent — the market is then skipped honestly, NEVER priced off the goals
+ *  grid. Fail-open by construction. */
+export function fixtureCornersMeans(fx: OracleEngineFixture): V3CornersMeans | null {
+  const c = fx.stats?.corners;
+  const forH = c?.home?.for;
+  const againstH = c?.home?.against;
+  const forA = c?.away?.for;
+  const againstA = c?.away?.against;
+  if (forH == null || againstH == null || forA == null || againstA == null) return null;
+  const sq = fx.stats?.squadAverages as
+    | { home?: Record<string, unknown>; away?: Record<string, unknown> }
+    | undefined;
+  const heightOf = (s?: Record<string, unknown>): number | undefined => {
+    const v = s?.["avg_height_cm"] ?? s?.["height_cm"] ?? s?.["heightCm"] ?? s?.["avg_height"];
+    return typeof v === "number" && Number.isFinite(v) ? v : undefined;
+  };
+  return cornersMeans({
+    cornersForH: forH,
+    cornersAgainstH: againstH,
+    cornersForA: forA,
+    cornersAgainstA: againstA,
+    squadHeightH: heightOf(sq?.home),
+    squadHeightA: heightOf(sq?.away),
+    dispersion: CORNERS_R_DEFAULT,
+  });
+}
 
 /** [BTB v3 §12/§13 — catalogue scanner] The sidecar scrapes 400-1400 markets
  *  per fixture as specifier-keyed groups (`Over/Under`+`total=N`,
@@ -3178,6 +3278,20 @@ export const CATALOGUE_COMPLEMENT: Partial<Record<MarketType, MarketType>> = {
   under45: "over45",
   fh_over05: "fh_under05",
   fh_under05: "fh_over05",
+  // [2026-09-07 — P1.3] Corner totals de-vig pairs (same-line over/under out of
+  // the "Corners - Over/Under" catalogue family). Gives corner overs the same
+  // vig-free reference every other two-leg catalogue market gets — and doubles
+  // as the conflict-family pair (a fixture can never carry both legs).
+  corners_over_7_5: "corners_under_7_5",
+  corners_under_7_5: "corners_over_7_5",
+  corners_over_8_5: "corners_under_8_5",
+  corners_under_8_5: "corners_over_8_5",
+  corners_over_9_5: "corners_under_9_5",
+  corners_under_9_5: "corners_over_9_5",
+  corners_over_10_5: "corners_under_10_5",
+  corners_under_10_5: "corners_over_10_5",
+  corners_over_11_5: "corners_under_11_5",
+  corners_under_11_5: "corners_over_11_5",
   fh_over15: "fh_under15",
   fh_under15: "fh_over15",
   fh_over25: "fh_under25",
@@ -3363,6 +3477,24 @@ export function scanCataloguePrices(fx: OracleEngineFixture): Partial<Record<Mar
         }
         continue;
       }
+    }
+    // [2026-09-06 — P1.3 corners wiring] SportyBet "Corners - Over/Under"
+    // (specifier total=X.5, outcomes "Over 8.5"/"Under 8.5" — the line rides
+    // the OUTCOME desc, unlike goals where outcomes are bare Over/Under).
+    // Both legs stored: overs become candidates, unders serve the
+    // CATALOGUE_COMPLEMENT de-vig pair. Lines outside 7.5-11.5 are skipped
+    // honestly (the pool has no market type for them).
+    if (/^corners\s*-\s*over\/under$/i.test(desc)) {
+      const m = spec.match(/total=([\d.]+)/i);
+      if (m) {
+        const overMt = CORNERS_LINE_TO_TYPE[`over_${String(m[1])}`];
+        const underMt = CORNERS_LINE_TO_TYPE[`under_${String(m[1])}`];
+        if (overMt && underMt) {
+          put(overMt, byPrefix(`Over ${m[1]}`));
+          put(underMt, byPrefix(`Under ${m[1]}`));
+        }
+      }
+      continue;
     }
     if (/^asian handicap/i.test(desc)) {
       for (const o of outcomes) {
@@ -4077,6 +4209,14 @@ export function analyzeFixture(
     "dc1x_and_over25",
     "dc12_and_over25",
     "dcx2_and_over25",
+    // [2026-09-07 — P1.3] Corner overs (delivery pool). Unders are NOT pooled —
+    // they exist in the type union only for the CATALOGUE_COMPLEMENT de-vig
+    // pair, and isUnderDesc's number-anchored ban would strip them anyway.
+    "corners_over_7_5",
+    "corners_over_8_5",
+    "corners_over_9_5",
+    "corners_over_10_5",
+    "corners_over_11_5",
     "match_result",
   ];
 
@@ -4085,9 +4225,19 @@ export function analyzeFixture(
   const split = deriveOddsConsistentSplit(mu, fair);
 
   const raws: RawCandidate[] = [];
+  // [2026-09-07 — P1.3] Corner means built ONCE per fixture from the typed
+  // recentCorners stats. Null → every corners_ pool type is skipped honestly
+  // below (never priced off the goals grid, never fabricated).
+  const cornersM = fixtureCornersMeans(fx);
   for (const mt of poolTypes) {
     let prob: number;
-    if (mt === "btts_yes" || mt === "btts_no") {
+    if (mt.startsWith("corners_over_")) {
+      // [2026-09-07 — P1.3] Corner totals price off the negative-binomial
+      // corners engine (nbTailOver on the matchup-adjusted total mean) —
+      // marketProbFromLambda's goals grid has NO meaning for corners.
+      if (!cornersM) continue;
+      prob = nbTailOver(cornersLineOf(mt) ?? 7.5, cornersM.total, cornersM.r);
+    } else if (mt === "btts_yes" || mt === "btts_no") {
       prob = marketProbFromLambda(split.lambdaHome, split.lambdaAway, mt);
     } else {
       prob = marketProbFromLambda(lH, lA, mt, info.rho);
@@ -6033,22 +6183,44 @@ export function selectLumpedSlate(
     seatKey(a) === seatKey(b);
   const seatApplies = (c: OracleBetCandidate): boolean =>
     !!c.goalConfluence && c.goalConfluence.count >= goalSeatBar;
+  // [2026-09-07 — P1.4 corner seat] A corner-rich fixture (≥
+  // VL.cornerConfluenceMin independent corner indicators) seats its PRIMARY in
+  // the corners family (Total Corners Over 7.5-11.5). Applies ONLY when the
+  // fixture is not ALSO goal-rich — the goals directive outranks (a fixture
+  // rich in both still seats goals first; the corners line then competes
+  // normally for the companion slot). Seat can only REORDER existing
+  // candidates; it never fabricates one — if no corner line survives the
+  // gates, the fixture's best data-supported candidate ships as usual.
+  const cornerSeatBar = VL_CONSTS.cornerConfluenceMin;
+  const cornerSeatApplies = (c: OracleBetCandidate): boolean =>
+    !seatApplies(c) && !!c.cornerConfluence && c.cornerConfluence.count >= cornerSeatBar;
+  const isCornersFamilyMarket = (mt: MarketType): boolean =>
+    (mt as string).startsWith("corners_over");
   // Within a goal-rich fixture: goals-family before raw-side; dominant-side
-  // or-over first within the goals family.
+  // or-over first within the goals family. Within a corner-rich fixture:
+  // corners-family before everything else.
   const seatLien = (a: OracleBetCandidate, b: OracleBetCandidate): number => {
-    const aA = seatApplies(a);
-    const bA = seatApplies(b);
-    if (aA !== bA) return aA ? -1 : 1;
-    if (aA && bA) {
-      const aG = isGoalsFamilyMarket(a.marketType) || a.marketType === "over25" || a.marketType === "btts_yes";
-      const bG = isGoalsFamilyMarket(b.marketType) || b.marketType === "over25" || b.marketType === "btts_yes";
-      if (aG !== bG) return aG ? -1 : 1;
+    const aG = seatApplies(a);
+    const bG = seatApplies(b);
+    if (aG !== bG) return aG ? -1 : 1;
+    const aC = cornerSeatApplies(a);
+    const bC = cornerSeatApplies(b);
+    if (aC !== bC) return aC ? -1 : 1;
+    if (aG && bG) {
+      const aGm = isGoalsFamilyMarket(a.marketType) || a.marketType === "over25" || a.marketType === "btts_yes";
+      const bGm = isGoalsFamilyMarket(b.marketType) || b.marketType === "over25" || b.marketType === "btts_yes";
+      if (aGm !== bGm) return aGm ? -1 : 1;
       const aOr = a.marketType === "home_or_over25" || a.marketType === "away_or_over25";
       const bOr = b.marketType === "home_or_over25" || b.marketType === "away_or_over25";
       if (aOr !== bOr) return aOr ? -1 : 1;
       const aDom = a.dominantSide ? a.marketType.startsWith(a.dominantSide) : false;
       const bDom = b.dominantSide ? b.marketType.startsWith(b.dominantSide) : false;
       if (aDom !== bDom) return aDom ? -1 : 1;
+    }
+    if (aC && bC) {
+      const aF = isCornersFamilyMarket(a.marketType);
+      const bF = isCornersFamilyMarket(b.marketType);
+      if (aF !== bF) return aF ? -1 : 1;
     }
     return 0;
   };

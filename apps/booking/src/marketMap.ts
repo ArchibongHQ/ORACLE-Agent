@@ -80,6 +80,11 @@ export function splitUnifiedLabel(
     return { cat: "Home Team Total", side: m.replace(/^Home\s+/i, "") };
   if (/^Away\s+(Over|Under)\s*\d/i.test(m))
     return { cat: "Away Team Total", side: m.replace(/^Away\s+/i, "") };
+  // [2026-09-07 — P1.5] Corner totals: "Total Corners Over 7.5" →
+  // (Total Corners, "Over 7.5"). Must precede nothing that would swallow it —
+  // the generic Over/Under rule only fires on labels STARTING with Over/Under.
+  if (/^Total Corners\s+/i.test(m))
+    return { cat: "Total Corners", side: m.replace(/^Total Corners\s+/i, "") };
   return null;
 }
 
@@ -142,6 +147,24 @@ export function mapMarket(cat: string, side: string | null): MarketMapping | nul
         family: "goals_ou",
       };
     }
+    return null;
+  }
+
+  // ── Total Corners [2026-09-07 — P1.5] ────────────────────────────────────
+  // MUST precede the generic goals/total branches: normalised cat "total
+  // corners" contains "total" and would otherwise misroute into the
+  // match-total market — booking goals, not corners (wrong-market bind).
+  // Overs only: the engine never selects corner unders (owner rule ②), and a
+  // corner-under label here is refused, not re-routed.
+  if (c.includes("total corners")) {
+    const line = lineFrom(side);
+    if (/^over/i.test(s) && line)
+      return {
+        sportyMarket: "Corners Over/Under",
+        sportySelection: `Over ${line}`,
+        line: parseFloat(line),
+        family: "corners",
+      };
     return null;
   }
 
@@ -511,6 +534,22 @@ export function resolvePageTarget(
         headerMatches: exact("1st Half - Over/Under"),
         labelMatches: exact(sportySelection),
       };
+
+    case "Corners Over/Under": {
+      // [2026-09-07 — P1.5] Header NOT yet live-verified on a rendered detail
+      // page: the mapping is built from the catalogue scraper's observed
+      // SportyBet structure ("Corners - Over/Under", specifier total=X.5,
+      // outcomes "Over X.5"/"Under X.5" — the line rides the OUTCOME desc).
+      // Tolerant header match on any corners Over/Under block; the outcome
+      // label carries the line, and lineFilter disambiguates repeated blocks.
+      const lineTxt = mapping.line != null && Number.isFinite(mapping.line) ? mapping.line.toFixed(1) : null;
+      return {
+        headerMatches: (headerText) =>
+          /corner/i.test(headerText) && /over\s*\/\s*under/i.test(headerText),
+        labelMatches: exact(sportySelection),
+        lineFilter: lineTxt ? (blockText) => blockText.includes(lineTxt) : undefined,
+      };
+    }
 
     case "Asian Total Goals":
       // NOT FOUND live: probed Premier League (Arsenal v Coventry City) + two World
