@@ -20,11 +20,24 @@ function mk(rawScraped: Record<string, unknown>): OracleEngineFixture {
 
 const goalRichStats = {
   stats: {
-    goals: { home: { avg_scored: 2.2, avg_conceded: 0.9 }, away: { avg_scored: 1.9, avg_conceded: 1.1 } },
+    goals: {
+      home: { avg_scored: 2.2, avg_conceded: 0.9 },
+      away: { avg_scored: 1.9, avg_conceded: 1.1 },
+    },
     recentGoals: { home: { scored_avg: 3.1 }, away: { scored_avg: 2.6 } },
     scoringConceding: {
-      home: { btts_rate: 0.6, failed_to_score_rate: 0.1, clean_sheet_rate: 0.3, scoring_1h_rate: 0.4 },
-      away: { btts_rate: 0.55, failed_to_score_rate: 0.15, clean_sheet_rate: 0.2, scoring_1h_rate: 0.35 },
+      home: {
+        btts_rate: 0.6,
+        failed_to_score_rate: 0.1,
+        clean_sheet_rate: 0.3,
+        scoring_1h_rate: 0.4,
+      },
+      away: {
+        btts_rate: 0.55,
+        failed_to_score_rate: 0.15,
+        clean_sheet_rate: 0.2,
+        scoring_1h_rate: 0.35,
+      },
     },
     possessionValue: { home: { shots_on_target_avg: 4.1 }, away: { shots_on_target_avg: 2.1 } },
     xg: {
@@ -85,6 +98,43 @@ describe("[2026-09-06] data-consumption confluence counters", () => {
     const ds = deriveDataConsumption(mk({ stats: {} }));
     expect(ds.goalConfluence).toBeUndefined();
     expect(ds.cornerConfluence).toBeUndefined();
+    expect(ds.fhConfluence).toBeUndefined();
     expect(ds.dominantSide).toBeNull();
+  });
+
+  it("[2026-09-07 — HT seat] counts the first-half family from FH-share signals", () => {
+    // home scoring_1h_rate 0.62 → indicator 1 (≥0.55); both ≥0.45 → indicator
+    // 2; home recent FT trend 2.4 ≥2.2 with fh ≥0.5 → indicator 3.
+    const ds = deriveDataConsumption(
+      mk({
+        stats: {
+          recentGoals: { home: { scored_avg: 2.4 }, away: { scored_avg: 1.6 } },
+          scoringConceding: {
+            home: { scoring_1h_rate: 0.62 },
+            away: { scoring_1h_rate: 0.5 },
+          },
+        },
+      } as Record<string, unknown>)
+    );
+    expect(ds.fhConfluence).toBeDefined();
+    expect(ds.fhConfluence!.count).toBe(3);
+    expect(ds.fhConfluence!.detail).toContain("FH share ≥55%");
+    expect(ds.fhConfluence!.detail).toContain("FH both ≥45%");
+    expect(ds.fhConfluence!.detail).toContain("home FT×FH");
+  });
+
+  it("[2026-09-07 — HT seat] league-norm FH shares (~0.45) never fabricate confluence", () => {
+    const ds = deriveDataConsumption(
+      mk({
+        stats: {
+          recentGoals: { home: { scored_avg: 1.2 }, away: { scored_avg: 1.1 } },
+          scoringConceding: {
+            home: { scoring_1h_rate: 0.44 },
+            away: { scoring_1h_rate: 0.4 },
+          },
+        },
+      } as Record<string, unknown>)
+    );
+    expect(ds.fhConfluence).toBeUndefined();
   });
 });

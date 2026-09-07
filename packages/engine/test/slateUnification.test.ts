@@ -18,6 +18,108 @@ import {
   type OracleBetCandidate,
 } from "../src/index.js";
 
+/** [2026-09-07 — HT seat directive] "A fixture with heavy strong HF Over 0.5
+ *  or 1.5 should get a HT bet market." Locks the seat differential: equal
+ *  consensus, the FH-over candidate with heavy fhConfluence + strong
+ *  half-grid probability takes the primary from a data-support-favoured
+ *  full-match candidate; weak-prob, under, and thin-confluence FH picks do
+ *  not earn the seat. */
+describe("[2026-09-07 — HT seat directive] selectLumpedSlate", () => {
+  const fhHeavy = { count: 3, detail: ["FH share ≥55%", "FH both ≥45%", "home FT×FH"] };
+
+  it("seats a heavy strong FH Over fixture's primary in the HT market", () => {
+    const deduped = [
+      // Full-match candidate: equal consensus, HIGHER data support — would win
+      // the primary on the ordinary keys. The FH seat must outrank it.
+      mk({
+        home: "HTA",
+        away: "HTB",
+        marketType: "over25",
+        consensus: 8,
+        modelProb: 0.75,
+        flagCount: 4,
+        dqs: 85,
+        edge: 0.1,
+      }),
+      mk({
+        home: "HTA",
+        away: "HTB",
+        marketType: "fh_over05",
+        consensus: 8,
+        modelProb: 0.7, // strong (≥ 0.55)
+        fhConfluence: fhHeavy, // heavy (3 ≥ bar 2)
+      }),
+    ];
+    const { selected } = selectLumpedSlate(deduped, 50);
+    expect(selected[0]?.marketType).toBe("fh_over05");
+    expect(selected[0]?.companionPick?.marketType).toBe("over25");
+  });
+
+  it("does NOT seat weak-prob, under, or thin-confluence FH picks", () => {
+    const weak = [
+      // not strong: modelProb 0.4 < 0.55 (also note: still above the 0.35 floor)
+      mk({
+        home: "W1",
+        away: "W2",
+        marketType: "fh_over05",
+        consensus: 8,
+        modelProb: 0.4,
+        fhConfluence: fhHeavy,
+      }),
+      mk({
+        home: "W1",
+        away: "W2",
+        marketType: "over25",
+        consensus: 8,
+        modelProb: 0.7,
+        flagCount: 4,
+        dqs: 85,
+      }),
+      // under: FH unders are never owner-directed
+      mk({
+        home: "W3",
+        away: "W4",
+        marketType: "fh_under15",
+        consensus: 8,
+        modelProb: 0.8,
+        fhConfluence: fhHeavy,
+      }),
+      mk({
+        home: "W3",
+        away: "W4",
+        marketType: "over25",
+        consensus: 8,
+        modelProb: 0.7,
+        flagCount: 4,
+        dqs: 85,
+      }),
+      // thin: 1 indicator < FH_CONFLUENCE_MIN 2
+      mk({
+        home: "W5",
+        away: "W6",
+        marketType: "fh_over05",
+        consensus: 8,
+        modelProb: 0.7,
+        fhConfluence: { count: 1, detail: ["FH share ≥55%"] },
+      }),
+      mk({
+        home: "W5",
+        away: "W6",
+        marketType: "over25",
+        consensus: 8,
+        modelProb: 0.7,
+        flagCount: 4,
+        dqs: 85,
+      }),
+    ];
+    const { selected } = selectLumpedSlate(weak, 50);
+    const primaries = new Map(selected.map((c) => [fxKey(c), c.marketType]));
+    expect(primaries.get("w1|w2")).toBe("over25");
+    expect(primaries.get("w3|w4")).toBe("over25");
+    expect(primaries.get("w5|w6")).toBe("over25");
+  });
+});
+
 const fxKey = (c: { home: string; away: string }): string =>
   `${c.home.toLowerCase()}|${c.away.toLowerCase()}`;
 
@@ -185,15 +287,31 @@ describe("[Phase 1] selectLumpedSlate — one-row-per-fixture invariants", () =>
       // the raw DNB Away longshot must NOT become the primary — the home or-over
       // market earns the SEAT (owner: "if Home is to Win too → Home or Over 2.5").
       mk({
-        home: "Seat1", away: "Seat2",
-        marketType: "dnb_away", modelProb: 0.38, ev: 0.30, flagCount: 2, dqs: 55,
-        goalConfluence: { count: 5, detail: ["real xG", "FT 3.1 avg", "BTTS rates", "SOT attack", "O2.5 base"] },
+        home: "Seat1",
+        away: "Seat2",
+        marketType: "dnb_away",
+        modelProb: 0.38,
+        ev: 0.3,
+        flagCount: 2,
+        dqs: 55,
+        goalConfluence: {
+          count: 5,
+          detail: ["real xG", "FT 3.1 avg", "BTTS rates", "SOT attack", "O2.5 base"],
+        },
         dominantSide: "home",
       }),
       mk({
-        home: "Seat1", away: "Seat2",
-        marketType: "home_or_over25", modelProb: 0.58, ev: 0.06, flagCount: 3, dqs: 70,
-        goalConfluence: { count: 5, detail: ["real xG", "FT 3.1 avg", "BTTS rates", "SOT attack", "O2.5 base"] },
+        home: "Seat1",
+        away: "Seat2",
+        marketType: "home_or_over25",
+        modelProb: 0.58,
+        ev: 0.06,
+        flagCount: 3,
+        dqs: 70,
+        goalConfluence: {
+          count: 5,
+          detail: ["real xG", "FT 3.1 avg", "BTTS rates", "SOT attack", "O2.5 base"],
+        },
         dominantSide: "home",
       }),
       // unrelated fixture — must be unaffected by Seat1's confluence
@@ -204,7 +322,9 @@ describe("[Phase 1] selectLumpedSlate — one-row-per-fixture invariants", () =>
     expect(seat1?.marketType).toBe("home_or_over25"); // seats the goals-family pick
     expect(seat1?.bookOdds).toBeDefined();
     // the DNB away is not the primary; it can ride as companion at most
-    const dnbPrimary = selected.find((c) => fxKey(c) === "seat1|seat2" && c.marketType === "dnb_away");
+    const dnbPrimary = selected.find(
+      (c) => fxKey(c) === "seat1|seat2" && c.marketType === "dnb_away"
+    );
     const seat1row = selected.find((c) => fxKey(c) === "seat1|seat2");
     expect(dnbPrimary).toBeUndefined(); // never the primary
     expect(seat1row?.companionPick?.marketType).not.toBe("dnb_away");
@@ -214,14 +334,24 @@ describe("[Phase 1] selectLumpedSlate — one-row-per-fixture invariants", () =>
     const deduped = [
       // goal-rich, no dominant side → Over 2.5 seats over the raw side pick
       mk({
-        home: "Seat5", away: "Seat6",
-        marketType: "dc_x2", modelProb: 0.42, ev: 0.20, flagCount: 2, dqs: 55,
+        home: "Seat5",
+        away: "Seat6",
+        marketType: "dc_x2",
+        modelProb: 0.42,
+        ev: 0.2,
+        flagCount: 2,
+        dqs: 55,
         goalConfluence: { count: 4, detail: ["real xG", "FT 2.9 avg", "BTTS rates", "O2.5 base"] },
         dominantSide: null,
       }),
       mk({
-        home: "Seat5", away: "Seat6",
-        marketType: "over25", modelProb: 0.55, ev: 0.05, flagCount: 3, dqs: 70,
+        home: "Seat5",
+        away: "Seat6",
+        marketType: "over25",
+        modelProb: 0.55,
+        ev: 0.05,
+        flagCount: 3,
+        dqs: 70,
         goalConfluence: { count: 4, detail: ["real xG", "FT 2.9 avg", "BTTS rates", "O2.5 base"] },
         dominantSide: null,
       }),
@@ -235,14 +365,24 @@ describe("[Phase 1] selectLumpedSlate — one-row-per-fixture invariants", () =>
     const deduped = [
       // only 2 indicators (< VL.goalRichConfluenceMin=3) — the seat must NOT fire
       mk({
-        home: "Seat7", away: "Seat8",
-        marketType: "dnb_away", modelProb: 0.5, ev: 0.10, flagCount: 4, dqs: 80,
+        home: "Seat7",
+        away: "Seat8",
+        marketType: "dnb_away",
+        modelProb: 0.5,
+        ev: 0.1,
+        flagCount: 4,
+        dqs: 80,
         goalConfluence: { count: 2, detail: ["real xG", "season goals"] },
         dominantSide: null,
       }),
       mk({
-        home: "Seat7", away: "Seat8",
-        marketType: "over25", modelProb: 0.51, ev: 0.02, flagCount: 2, dqs: 60,
+        home: "Seat7",
+        away: "Seat8",
+        marketType: "over25",
+        modelProb: 0.51,
+        ev: 0.02,
+        flagCount: 2,
+        dqs: 60,
         goalConfluence: { count: 2, detail: ["real xG", "season goals"] },
         dominantSide: null,
       }),
@@ -265,7 +405,14 @@ import { nbTailOver, cornersMeans } from "../src/marketsV3/engines/corners.js";
 describe("[2026-09-07 — P1.3/P1.4] corners delivery pool + corner-rich seat", () => {
   const cornerConf = (n: number) => ({
     count: n,
-    detail: ["home corners 6.2/4.0", "away corners 5.4/3.6", "league rate high", "height edge", "PV corners 10.8", "recent trend up"].slice(0, n),
+    detail: [
+      "home corners 6.2/4.0",
+      "away corners 5.4/3.6",
+      "league rate high",
+      "height edge",
+      "PV corners 10.8",
+      "recent trend up",
+    ].slice(0, n),
   });
 
   it("CATALOGUE_COMPLEMENT carries all five corner over/under pairs (both directions)", () => {
@@ -278,7 +425,12 @@ describe("[2026-09-07 — P1.3/P1.4] corners delivery pool + corner-rich seat", 
   });
 
   it("fixtureCornersMeans: null without corner data; matchup-blended means with it", () => {
-    const noData = { home: "H", away: "A", league: "L", kickoffUtc: "x" } as unknown as OracleBetCandidate;
+    const noData = {
+      home: "H",
+      away: "A",
+      league: "L",
+      kickoffUtc: "x",
+    } as unknown as OracleBetCandidate;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect(fixtureCornersMeans(noData as any)).toBeNull();
     const means = cornersMeans({
@@ -303,13 +455,24 @@ describe("[2026-09-07 — P1.3/P1.4] corners delivery pool + corner-rich seat", 
   it("seats Total Corners Over 8.5 for a corner-rich fixture over a raw side longshot", () => {
     const deduped = [
       mk({
-        home: "Cor1", away: "Cor2",
-        marketType: "dnb_away", market: "DNB Away", modelProb: 0.42, ev: 0.25, flagCount: 2, dqs: 55,
+        home: "Cor1",
+        away: "Cor2",
+        marketType: "dnb_away",
+        market: "DNB Away",
+        modelProb: 0.42,
+        ev: 0.25,
+        flagCount: 2,
+        dqs: 55,
       }),
       mk({
-        home: "Cor1", away: "Cor2",
-        marketType: "corners_over_8_5", market: "Total Corners Over 8.5",
-        modelProb: 0.58, ev: 0.07, flagCount: 4, dqs: 72,
+        home: "Cor1",
+        away: "Cor2",
+        marketType: "corners_over_8_5",
+        market: "Total Corners Over 8.5",
+        modelProb: 0.58,
+        ev: 0.07,
+        flagCount: 4,
+        dqs: 72,
         cornerConfluence: cornerConf(6),
       }),
       mk({ home: "Cor3", away: "Cor4", marketType: "over25", consensus: 8 }),
@@ -317,20 +480,33 @@ describe("[2026-09-07 — P1.3/P1.4] corners delivery pool + corner-rich seat", 
     const { selected } = selectLumpedSlate(deduped, 50);
     const row = selected.find((c) => fxKey(c) === "cor1|cor2");
     expect(row?.marketType).toBe("corners_over_8_5");
-    const dnbPrimary = selected.find((c) => fxKey(c) === "cor1|cor2" && c.marketType === "dnb_away");
+    const dnbPrimary = selected.find(
+      (c) => fxKey(c) === "cor1|cor2" && c.marketType === "dnb_away"
+    );
     expect(dnbPrimary).toBeUndefined();
   });
 
   it("does NOT force the corner seat below the confluence threshold (N−1)", () => {
     const deduped = [
       mk({
-        home: "Cor5", away: "Cor6",
-        marketType: "dnb_away", market: "DNB Away", modelProb: 0.5, ev: 0.10, flagCount: 4, dqs: 80,
+        home: "Cor5",
+        away: "Cor6",
+        marketType: "dnb_away",
+        market: "DNB Away",
+        modelProb: 0.5,
+        ev: 0.1,
+        flagCount: 4,
+        dqs: 80,
       }),
       mk({
-        home: "Cor5", away: "Cor6",
-        marketType: "corners_over_8_5", market: "Total Corners Over 8.5",
-        modelProb: 0.52, ev: 0.03, flagCount: 2, dqs: 60,
+        home: "Cor5",
+        away: "Cor6",
+        marketType: "corners_over_8_5",
+        market: "Total Corners Over 8.5",
+        modelProb: 0.52,
+        ev: 0.03,
+        flagCount: 2,
+        dqs: 60,
         cornerConfluence: cornerConf(4), // < VL.cornerConfluenceMin = 5
       }),
     ];
@@ -343,18 +519,34 @@ describe("[2026-09-07 — P1.3/P1.4] corners delivery pool + corner-rich seat", 
     const conf = cornerConf(6);
     const deduped = [
       mk({
-        home: "Both1", away: "Both2",
-        marketType: "corners_over_8_5", market: "Total Corners Over 8.5",
-        modelProb: 0.58, ev: 0.07, flagCount: 4, dqs: 72,
-        goalConfluence: { count: 5, detail: ["real xG", "FT 3.1 avg", "BTTS rates", "SOT attack", "O2.5 base"] },
+        home: "Both1",
+        away: "Both2",
+        marketType: "corners_over_8_5",
+        market: "Total Corners Over 8.5",
+        modelProb: 0.58,
+        ev: 0.07,
+        flagCount: 4,
+        dqs: 72,
+        goalConfluence: {
+          count: 5,
+          detail: ["real xG", "FT 3.1 avg", "BTTS rates", "SOT attack", "O2.5 base"],
+        },
         cornerConfluence: conf,
         dominantSide: "home",
       }),
       mk({
-        home: "Both1", away: "Both2",
-        marketType: "home_or_over25", market: "Home or Over 2.5",
-        modelProb: 0.58, ev: 0.06, flagCount: 3, dqs: 70,
-        goalConfluence: { count: 5, detail: ["real xG", "FT 3.1 avg", "BTTS rates", "SOT attack", "O2.5 base"] },
+        home: "Both1",
+        away: "Both2",
+        marketType: "home_or_over25",
+        market: "Home or Over 2.5",
+        modelProb: 0.58,
+        ev: 0.06,
+        flagCount: 3,
+        dqs: 70,
+        goalConfluence: {
+          count: 5,
+          detail: ["real xG", "FT 3.1 avg", "BTTS rates", "SOT attack", "O2.5 base"],
+        },
         cornerConfluence: conf,
         dominantSide: "home",
       }),
@@ -366,8 +558,20 @@ describe("[2026-09-07 — P1.3/P1.4] corners delivery pool + corner-rich seat", 
 
   it("never ships both legs of a corner over/under pair (complement guard)", () => {
     const deduped = [
-      mk({ home: "Pair1", away: "Pair2", marketType: "corners_over_8_5", market: "Total Corners Over 8.5", consensus: 9 }),
-      mk({ home: "Pair1", away: "Pair2", marketType: "corners_under_8_5", market: "Total Corners Under 8.5", consensus: 8 }),
+      mk({
+        home: "Pair1",
+        away: "Pair2",
+        marketType: "corners_over_8_5",
+        market: "Total Corners Over 8.5",
+        consensus: 9,
+      }),
+      mk({
+        home: "Pair1",
+        away: "Pair2",
+        marketType: "corners_under_8_5",
+        market: "Total Corners Under 8.5",
+        consensus: 8,
+      }),
     ];
     const { selected } = selectLumpedSlate(deduped, 50);
     const types = selected.filter((c) => fxKey(c) === "pair1|pair2").map((c) => c.marketType);

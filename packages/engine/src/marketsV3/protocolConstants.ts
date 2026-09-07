@@ -15,7 +15,7 @@ function num(name: string, def: number, lo: number, hi: number): number {
   const v = Number(raw);
   if (!Number.isFinite(v) || v < lo || v > hi) {
     process.stderr.write(
-      `[protocol] ORACLE_${name}=${raw} out of range [${lo},${hi}] — frozen default ${def} kept\n`,
+      `[protocol] ORACLE_${name}=${raw} out of range [${lo},${hi}] — frozen default ${def} kept\n`
     );
     return def;
   }
@@ -127,6 +127,13 @@ export const VL = {
    *  computed now (deriveDataConsumption); the corners candidate wiring is
    *  the Batch-2/B4 item. */
   cornerRichConfluenceMin: num("CORNER_CONFLUENCE_MIN", 3, 1, 7),
+  // [2026-09-07 — HT seat] First-half independent-indicator bar for the HT
+  // seat ("a fixture with heavy strong HF Over 0.5/1.5 should get a HT bet
+  // market"). Deliberately LOW (2 of 3): the HT Over 0.5 base rate is ~85%
+  // league-wide, so the seat's discriminating power comes from the tail
+  // thresholds in the counter + the strong-prob gate (FH_STRONG_PROB), not
+  // from a rare confluence.
+  fhConfluenceMin: num("FH_CONFLUENCE_MIN", 2, 1, 6),
 } as const;
 
 /** Post-gate ship floor — a candidate under this model probability never ships. */

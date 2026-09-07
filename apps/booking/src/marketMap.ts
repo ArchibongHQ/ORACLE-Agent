@@ -51,35 +51,41 @@ export function fuzzyMatch(query: string, candidate: string): boolean {
  *  combined catalogue market (owner decision 2), never a decomposed pair.
  *  Returns null when the label isn't a recognized combined form — the caller
  *  then falls through to the pre-existing behavior. */
-export function splitUnifiedLabel(
-  raw: string
-): { cat: string; side: string } | null {
+export function splitUnifiedLabel(raw: string): { cat: string; side: string } | null {
   const m = (raw ?? "").trim();
   if (!m) return null;
   // Combo/or-side first — must NOT be split (decision 2 exact-combo bind).
   if (/&.*over/i.test(m) || /\bor\s+over\s*\d/i.test(m) || /\b(and|or)\s+under/i.test(m)) {
     return { cat: "Double Chance & Over/Under", side: m };
   }
-  if (/^DNB\s+/i.test(m))
-    return { cat: "Draw No Bet", side: m.replace(/^DNB\s+/i, "") };
+  if (/^DNB\s+/i.test(m)) return { cat: "Draw No Bet", side: m.replace(/^DNB\s+/i, "") };
   if (/^Draw No Bet\s+/i.test(m))
     return { cat: "Draw No Bet", side: m.replace(/^Draw No Bet\s+/i, "") };
   if (/^Double Chance\s+/i.test(m))
     return { cat: "Double Chance", side: m.replace(/^Double Chance\s+/i, "") };
-  if (/^AH\s+/i.test(m))
-    return { cat: "Asian Handicap", side: m.replace(/^AH\s+/i, "") };
+  if (/^AH\s+/i.test(m)) return { cat: "Asian Handicap", side: m.replace(/^AH\s+/i, "") };
   if (/^Asian Handicap\s+/i.test(m))
     return { cat: "Asian Handicap", side: m.replace(/^Asian Handicap\s+/i, "") };
   if (/^1X2\s+/i.test(m) || /^Match Result\s+/i.test(m))
     return { cat: "1X2", side: m.replace(/^(1X2|Match Result)\s+/i, "") };
   if (/^Over\s+\d/i.test(m) || /^Under\s+\d/i.test(m))
-    return { cat: "Goals Over/Under", side: `${m.startsWith("U") ? "Under" : "Over"} ${m.match(/\d+(?:\.\d+)?/)?.[0] ?? ""}`.trim() };
+    return {
+      cat: "Goals Over/Under",
+      side: `${m.startsWith("U") ? "Under" : "Over"} ${m.match(/\d+(?:\.\d+)?/)?.[0] ?? ""}`.trim(),
+    };
   if (/^BTTS\s+/i.test(m))
     return { cat: "Both Teams to Score", side: /yes|gg/i.test(m) ? "Yes" : "No" };
   if (/^Home\s+(Over|Under)\s*\d/i.test(m))
     return { cat: "Home Team Total", side: m.replace(/^Home\s+/i, "") };
   if (/^Away\s+(Over|Under)\s*\d/i.test(m))
     return { cat: "Away Team Total", side: m.replace(/^Away\s+/i, "") };
+  // [2026-09-07 — HT seat] Engine FH-overs labels: "FH Over 0.5"/"FH Under
+  // 1.5" (MARKET_LABELS fh_*) → (First Half, "Over 0.5") so the existing
+  // c.includes("first half") branch routes to "1st Half Goals" — which
+  // resolves to the live "1st Half - Over/Under" catalogue block with
+  // outcome "Over 0.5"/"Under 0.5" (specifier total=X.5).
+  if (/^(?:FH|First Half)\s+/i.test(m))
+    return { cat: "First Half", side: m.replace(/^(?:FH|First Half)\s+/i, "") };
   // [2026-09-07 — P1.5] Corner totals: "Total Corners Over 7.5" →
   // (Total Corners, "Over 7.5"). Must precede nothing that would swallow it —
   // the generic Over/Under rule only fires on labels STARTING with Over/Under.
@@ -542,7 +548,8 @@ export function resolvePageTarget(
       // outcomes "Over X.5"/"Under X.5" — the line rides the OUTCOME desc).
       // Tolerant header match on any corners Over/Under block; the outcome
       // label carries the line, and lineFilter disambiguates repeated blocks.
-      const lineTxt = mapping.line != null && Number.isFinite(mapping.line) ? mapping.line.toFixed(1) : null;
+      const lineTxt =
+        mapping.line != null && Number.isFinite(mapping.line) ? mapping.line.toFixed(1) : null;
       return {
         headerMatches: (headerText) =>
           /corner/i.test(headerText) && /over\s*\/\s*under/i.test(headerText),

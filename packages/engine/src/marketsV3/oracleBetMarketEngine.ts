@@ -1006,8 +1006,13 @@ export function buildEnsembleLambda(
     if (sH != null && sA != null) {
       const bothHigh = sH >= 4 && sA >= 4;
       const bothLow = sH <= 2.5 && sA <= 2.5;
-      if (bothHigh) { lH *= 1.04; lA *= 1.04; }
-      else if (bothLow) { lH *= 0.96; lA *= 0.96; }
+      if (bothHigh) {
+        lH *= 1.04;
+        lA *= 1.04;
+      } else if (bothLow) {
+        lH *= 0.96;
+        lA *= 0.96;
+      }
     }
   }
 
@@ -1976,6 +1981,10 @@ export interface OracleBetCandidate {
   /** [2026-09-06 — owner confluence directive] Corners-family confluence count
    *  + detail — drives the corners seat directive (B4/Batch-2 wiring). */
   cornerConfluence?: { count: number; detail: string[] };
+  /** [2026-09-07 — HT seat directive] First-half scoring confluence count +
+   *  detail — drives the HT seat ("heavy strong HF Over 0.5/1.5 → HT bet
+   *  market"). Stamped per-fixture like goalConfluence/cornerConfluence. */
+  fhConfluence?: { count: number; detail: string[] };
   /** [2026-09-06 — owner confluence directive] Fixture data-dominant side
    *  ("if Home is to Win too") — goals-scored differential + H2H share.
    *  "home"/"away" when a side leads by ≥ the bar, else null. */
@@ -2290,8 +2299,7 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
   // (venue-keyed) for the HT/SH split. Both are real scraped counts.
   const fhMh = (a.fixture.stats?.recentMatches?.home ?? []).length;
   const fhMa = (a.fixture.stats?.recentMatches?.away ?? []).length;
-  const venueN =
-    fhMh > 0 && fhMa > 0 ? Math.min(fhMh, fhMa) : undefined;
+  const venueN = fhMh > 0 && fhMa > 0 ? Math.min(fhMh, fhMa) : undefined;
   const overallN =
     a.fixture.nHome != null && a.fixture.nAway != null
       ? Math.min(a.fixture.nHome, a.fixture.nAway)
@@ -2534,7 +2542,11 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
     refereeCardsRate?: number;
     refereeCardsRateSrc?: "empirical" | "league_mean_fallback";
   };
-  if (ref.refereeCardsRate != null && ref.refereeCardsRateSrc === "empirical" && ref.refereeCardsRate >= 4.5)
+  if (
+    ref.refereeCardsRate != null &&
+    ref.refereeCardsRateSrc === "empirical" &&
+    ref.refereeCardsRate >= 4.5
+  )
     flags.push({
       kind: "stats",
       label: `Card-prone referee (${ref.refereeCardsRate.toFixed(1)}/match)`,
@@ -2550,60 +2562,160 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
     if (ds) {
       // Creator/poacher presence (topAssists/topGoals) → goals-support note.
       if (ds.creators?.home)
-        flags.push({ kind: "stats", label: "Key creator present (home)", basis: "stats", strength: "signal" });
+        flags.push({
+          kind: "stats",
+          label: "Key creator present (home)",
+          basis: "stats",
+          strength: "signal",
+        });
       if (ds.creators?.away)
-        flags.push({ kind: "stats", label: "Key creator present (away)", basis: "stats", strength: "signal" });
+        flags.push({
+          kind: "stats",
+          label: "Key creator present (away)",
+          basis: "stats",
+          strength: "signal",
+        });
       // Confirmed XI (lineup rows) → pricing confidence context.
       if (ds.lineupsConfirmed?.home || ds.lineupsConfirmed?.away)
-        flags.push({ kind: "stats", label: "Confirmed lineups available", basis: "stats", strength: "data" });
+        flags.push({
+          kind: "stats",
+          label: "Confirmed lineups available",
+          basis: "stats",
+          strength: "data",
+        });
       // Corner environment from last-5 corners for/against.
       if (ds.corners?.total != null && overallRateOk) {
         if (ds.corners.total >= 11)
-          flags.push({ kind: "stats", label: stamp(`Corner-heavy fixture (${ds.corners.total.toFixed(1)}/match)`, overallN), basis: "stats", strength: "signal", sampleSize: overallN });
+          flags.push({
+            kind: "stats",
+            label: stamp(`Corner-heavy fixture (${ds.corners.total.toFixed(1)}/match)`, overallN),
+            basis: "stats",
+            strength: "signal",
+            sampleSize: overallN,
+          });
         else if (ds.corners.total <= 8.5)
-          flags.push({ kind: "stats", label: stamp(`Low-corner fixture (${ds.corners.total.toFixed(1)}/match)`, overallN), basis: "stats", strength: "signal", sampleSize: overallN });
+          flags.push({
+            kind: "stats",
+            label: stamp(`Low-corner fixture (${ds.corners.total.toFixed(1)}/match)`, overallN),
+            basis: "stats",
+            strength: "signal",
+            sampleSize: overallN,
+          });
       }
       // BTTS / FTS priors from the scoring-conceding profile (sample-gated).
       if (ds.scoringConceding && overallRateOk) {
         const bh = ds.scoringConceding.home.btts;
         const ba = ds.scoringConceding.away.btts;
         if (bh != null && ba != null && (bh + ba) / 2 >= 0.6)
-          flags.push({ kind: "stats", label: stamp(`BTTS-friendly profile (${(((bh + ba) / 2) * 100).toFixed(0)}%)`, overallN), basis: "stats", strength: "signal", sampleSize: overallN });
+          flags.push({
+            kind: "stats",
+            label: stamp(
+              `BTTS-friendly profile (${(((bh + ba) / 2) * 100).toFixed(0)}%)`,
+              overallN
+            ),
+            basis: "stats",
+            strength: "signal",
+            sampleSize: overallN,
+          });
         const ch = ds.scoringConceding.home.cs;
         const ca = ds.scoringConceding.away.cs;
         if (ch != null && ch >= 0.6)
-          flags.push({ kind: "stats", label: stamp(`Home clean-sheet form (${(ch * 100).toFixed(0)}%)`, overallN), basis: "stats", strength: "signal", sampleSize: overallN });
+          flags.push({
+            kind: "stats",
+            label: stamp(`Home clean-sheet form (${(ch * 100).toFixed(0)}%)`, overallN),
+            basis: "stats",
+            strength: "signal",
+            sampleSize: overallN,
+          });
         if (ca != null && ca >= 0.6)
-          flags.push({ kind: "stats", label: stamp(`Away clean-sheet form (${(ca * 100).toFixed(0)}%)`, overallN), basis: "stats", strength: "signal", sampleSize: overallN });
+          flags.push({
+            kind: "stats",
+            label: stamp(`Away clean-sheet form (${(ca * 100).toFixed(0)}%)`, overallN),
+            basis: "stats",
+            strength: "signal",
+            sampleSize: overallN,
+          });
         const fhH = ds.scoringConceding.home.fh;
         const fhA = ds.scoringConceding.away.fh;
         if (fhH != null && fhA != null && (fhH + fhA) / 2 >= 0.65)
-          flags.push({ kind: "stats", label: stamp(`Fast starters (1H scoring ${(((fhH + fhA) / 2) * 100).toFixed(0)}%)`, overallN), basis: "stats", strength: "signal", sampleSize: overallN });
+          flags.push({
+            kind: "stats",
+            label: stamp(
+              `Fast starters (1H scoring ${(((fhH + fhA) / 2) * 100).toFixed(0)}%)`,
+              overallN
+            ),
+            basis: "stats",
+            strength: "signal",
+            sampleSize: overallN,
+          });
       }
       // SOT-normalised attack quality (possessionValue).
       if (ds.sotRate?.home != null && ds.sotRate.away != null && overallRateOk) {
         const sH = ds.sotRate.home;
         const sA = ds.sotRate.away;
         if (sH >= 4 && sA >= 4)
-          flags.push({ kind: "stats", label: stamp(`High shot quality both sides (SOT ${sH.toFixed(1)}/${sA.toFixed(1)}/gm)`, overallN), basis: "stats", strength: "signal", sampleSize: overallN });
+          flags.push({
+            kind: "stats",
+            label: stamp(
+              `High shot quality both sides (SOT ${sH.toFixed(1)}/${sA.toFixed(1)}/gm)`,
+              overallN
+            ),
+            basis: "stats",
+            strength: "signal",
+            sampleSize: overallN,
+          });
         if (sH <= 2.5 && sA <= 2.5)
-          flags.push({ kind: "stats", label: stamp(`Low shot quality both sides (SOT ${sH.toFixed(1)}/${sA.toFixed(1)}/gm)`, overallN), basis: "stats", strength: "signal", sampleSize: overallN });
+          flags.push({
+            kind: "stats",
+            label: stamp(
+              `Low shot quality both sides (SOT ${sH.toFixed(1)}/${sA.toFixed(1)}/gm)`,
+              overallN
+            ),
+            basis: "stats",
+            strength: "signal",
+            sampleSize: overallN,
+          });
       }
       // Team-profile / venue context (manager, stadium size).
       if (ds.teamProfile?.stadiumCapacity != null && ds.teamProfile.stadiumCapacity >= 50000)
-        flags.push({ kind: "stats", label: `Big-venue home fixture (${Math.round(ds.teamProfile.stadiumCapacity / 1000)}k stadium)`, basis: "stats", strength: "signal" });
+        flags.push({
+          kind: "stats",
+          label: `Big-venue home fixture (${Math.round(ds.teamProfile.stadiumCapacity / 1000)}k stadium)`,
+          basis: "stats",
+          strength: "signal",
+        });
       // Weather dampener (environmental goals context).
       if (ds.weatherLambdaMult != null && ds.weatherLambdaMult < 0.98)
-        flags.push({ kind: "stats", label: "Weather suppresses goals (wind/rain/cold)", basis: "stats", strength: "signal" });
+        flags.push({
+          kind: "stats",
+          label: "Weather suppresses goals (wind/rain/cold)",
+          basis: "stats",
+          strength: "signal",
+        });
       // Live injuries → availability context (a live-out count is factual).
       if (ds.liveInjuryCount != null && ds.liveInjuryCount >= 3)
-        flags.push({ kind: "stats", label: `Notable live-injury load (${ds.liveInjuryCount} players)`, basis: "stats", strength: "signal" });
+        flags.push({
+          kind: "stats",
+          label: `Notable live-injury load (${ds.liveInjuryCount} players)`,
+          basis: "stats",
+          strength: "signal",
+        });
       // Commentary corroboration (streaks / H2H facts) → boost/caution flags.
       for (const f of ds.commentaryFlags ?? [])
-        flags.push({ kind: "stats", label: f.label, basis: f.basis, strength: f.kind === "boost" ? "signal" : "signal" });
+        flags.push({
+          kind: "stats",
+          label: f.label,
+          basis: f.basis,
+          strength: f.kind === "boost" ? "signal" : "signal",
+        });
       // DQS breadth bonus (market depth + coverage) — surfaces as a flag.
       if (ds.dqsBreadthBonus != null && ds.dqsBreadthBonus > 0)
-        flags.push({ kind: "quality", label: `Data breadth (+${ds.dqsBreadthBonus} sources)`, basis: "dqs", strength: "data" });
+        flags.push({
+          kind: "quality",
+          label: `Data breadth (+${ds.dqsBreadthBonus} sources)`,
+          basis: "dqs",
+          strength: "data",
+        });
     }
   }
 
@@ -2712,10 +2824,7 @@ export function buildEngineAbsoluteSelection(a: FixtureAnalysis): EngineAbsolute
       const ahCandidate = a.candidates
         .filter(
           (c) =>
-            c.gatePass &&
-            c.ev > 0 &&
-            c.marketType.startsWith("ah_") &&
-            ahMeetsFloor(c.market, a)
+            c.gatePass && c.ev > 0 && c.marketType.startsWith("ah_") && ahMeetsFloor(c.market, a)
         )
         .sort((x, y) => y.ev - x.ev)[0];
       if (ahCandidate) {
@@ -5200,6 +5309,7 @@ export function analyzeFixture(
       // arithmetic EV").
       ...(ds.goalConfluence ? { goalConfluence: ds.goalConfluence } : {}),
       ...(ds.cornerConfluence ? { cornerConfluence: ds.cornerConfluence } : {}),
+      ...(ds.fhConfluence ? { fhConfluence: ds.fhConfluence } : {}),
       ...(ds.dominantSide ? { dominantSide: ds.dominantSide } : {}),
       methodConfidence: Number(methodVerdict.confidence.toFixed(2)),
       rationale: clampRationale(
@@ -5297,11 +5407,10 @@ export function analyzeFixture(
       vetoedBy.push(
         protocol.combosBanned
           ? `protocol VL-1 no-score H2H lock: combos banned (capped)`
-          : `protocol VL-7 BTTS gate failed (capped)`,
+          : `protocol VL-7 BTTS gate failed (capped)`
       );
     }
   }
-
 
   // ── [2026-09-05 Phase 9] VL-5 + VL-8 candidate-level gates ─────────────────
   // VL-5 low-λ stress test: a SIDE pick in a low-scoring fixture (env total
@@ -5327,7 +5436,7 @@ export function analyzeFixture(
       const gapPp = Math.abs(c.modelProb - c.bookProb) * 100;
       if (gapPp >= VL_CONSTS.v8AuditFlagPp) {
         c.gateReasons.push(
-          `VL-8 audit: model ${(c.modelProb * 100).toFixed(0)}% vs raw market ${(c.bookProb * 100).toFixed(0)}% (${gapPp.toFixed(0)}pp) — flagged, not dropped`,
+          `VL-8 audit: model ${(c.modelProb * 100).toFixed(0)}% vs raw market ${(c.bookProb * 100).toFixed(0)}% (${gapPp.toFixed(0)}pp) — flagged, not dropped`
         );
       }
     }
@@ -5360,7 +5469,7 @@ export function analyzeFixture(
         !top.includes(alt) &&
         (isGoalsFamilyMarket(alt.marketType) ||
           sideOfMarket(alt.marketType) === "neutral" ||
-          alt.marketType.startsWith("corners")),
+          alt.marketType.startsWith("corners"))
     );
   for (let i = 0; i < top.length; i++) {
     const c = top[i]!;
@@ -5398,7 +5507,7 @@ export function analyzeFixture(
         (b.ev ?? 0) - (a.ev ?? 0)
     )[0]!;
     vetoedBy.push(
-      `or-side re-rank: ${c.marketType} (side win ${(sideP * 100).toFixed(0)}% < ${(VL_CONSTS.orSideMinWinProb * 100).toFixed(0)}%) → ${best.marketType}`,
+      `or-side re-rank: ${c.marketType} (side win ${(sideP * 100).toFixed(0)}% < ${(VL_CONSTS.orSideMinWinProb * 100).toFixed(0)}%) → ${best.marketType}`
     );
     top[i] = best;
   }
@@ -6104,12 +6213,26 @@ function dataSupportScoreOf(c: OracleBetCandidate, minModelProb: number): number
   const prob = Math.min(Math.max(0, c.modelProb ?? 0), 1);
   const longshotPenalty = Math.max(0, minModelProb - prob) * 0.5;
   const dqs = Math.min(Math.max(0, c.dqs ?? 0), 100) / 100;
+  // [2026-09-07 — P2.1] modelProb enters the score in LOG-ODDS, not linearly.
+  // Evidence strength is additive in log-odds, and the light-touch standard
+  // for recalibrating football probabilities is affine-in-logit (Platt
+  // scaling); measured closing 1X2 markets show ECE ≈ 2% with class-specific
+  // sigmoidal (not linear) distortion. Normalised into the
+  // [minModelProb, 0.95] logit window so the 0.12 weight keeps its old
+  // scale; clamped so extreme probabilities saturate instead of dominating.
+  const lo = (p: number): number => Math.log(p / (1 - p));
+  const zLo = lo(Math.max(minModelProb, 0.01));
+  const zHi = lo(0.95);
+  const probLO = Math.min(
+    Math.max((lo(Math.min(Math.max(prob, 0.005), 0.995)) - zLo) / (zHi - zLo), 0),
+    1
+  );
   return (
     0.32 * flagsNorm +
-    0.30 * signalsNorm +
+    0.3 * signalsNorm +
     0.16 * dqs +
-    0.12 * prob +
-    0.10 * edgeCapped -
+    0.12 * probLO +
+    0.1 * edgeCapped -
     longshotPenalty
   );
 }
@@ -6194,12 +6317,34 @@ export function selectLumpedSlate(
   const cornerSeatBar = VL_CONSTS.cornerConfluenceMin;
   const cornerSeatApplies = (c: OracleBetCandidate): boolean =>
     !seatApplies(c) && !!c.cornerConfluence && c.cornerConfluence.count >= cornerSeatBar;
+  // [2026-09-07 — HT seat directive] "A fixture with heavy strong HF Over 0.5
+  // or 1.5 should get a HT bet market." Heavy = ≥ VL.fhConfluenceMin
+  // independent first-half scoring indicators (deriveDataConsumption
+  // fhConfluence); strong = the ρ-scaled half-grid Poisson probability of the
+  // HT line itself ≥ FH_STRONG_PROB — model evidence, not arithmetic EV.
+  // OVERS only (fh_over05/fh_over15): a first-half UNDER is never
+  // owner-directed. Independent of the goals/corners seats — when it fires it
+  // is the MOST data-supported goals market (a strict subset of the match),
+  // so its lien runs FIRST inside the same-fixture comparison.
+  const FH_STRONG_PROB = 0.55;
+  const fhSeatBar = VL_CONSTS.fhConfluenceMin;
+  const isFhOverSeatMarket = (mt: MarketType): boolean => mt === "fh_over05" || mt === "fh_over15";
+  const fhSeatApplies = (c: OracleBetCandidate): boolean =>
+    !!c.fhConfluence &&
+    c.fhConfluence.count >= fhSeatBar &&
+    isFhOverSeatMarket(c.marketType) &&
+    (c.modelProb ?? 0) >= FH_STRONG_PROB;
   const isCornersFamilyMarket = (mt: MarketType): boolean =>
     (mt as string).startsWith("corners_over");
   // Within a goal-rich fixture: goals-family before raw-side; dominant-side
   // or-over first within the goals family. Within a corner-rich fixture:
   // corners-family before everything else.
   const seatLien = (a: OracleBetCandidate, b: OracleBetCandidate): number => {
+    // [2026-09-07 — HT seat] FH-overs seat outranks everything else within the
+    // same fixture (most data-supported goals market when it fires).
+    const aFh = fhSeatApplies(a);
+    const bFh = fhSeatApplies(b);
+    if (aFh !== bFh) return aFh ? -1 : 1;
     const aG = seatApplies(a);
     const bG = seatApplies(b);
     if (aG !== bG) return aG ? -1 : 1;
@@ -6207,8 +6352,14 @@ export function selectLumpedSlate(
     const bC = cornerSeatApplies(b);
     if (aC !== bC) return aC ? -1 : 1;
     if (aG && bG) {
-      const aGm = isGoalsFamilyMarket(a.marketType) || a.marketType === "over25" || a.marketType === "btts_yes";
-      const bGm = isGoalsFamilyMarket(b.marketType) || b.marketType === "over25" || b.marketType === "btts_yes";
+      const aGm =
+        isGoalsFamilyMarket(a.marketType) ||
+        a.marketType === "over25" ||
+        a.marketType === "btts_yes";
+      const bGm =
+        isGoalsFamilyMarket(b.marketType) ||
+        b.marketType === "over25" ||
+        b.marketType === "btts_yes";
       if (aGm !== bGm) return aGm ? -1 : 1;
       const aOr = a.marketType === "home_or_over25" || a.marketType === "away_or_over25";
       const bOr = b.marketType === "home_or_over25" || b.marketType === "away_or_over25";
@@ -6252,7 +6403,10 @@ export function selectLumpedSlate(
   const floorsRejected: string[] = [];
   for (const c of deduped) {
     if (passesSlateFloor(c)) vetted.push(c);
-    else floorsRejected.push(`${c.marketType} (model ${((c.modelProb ?? 0) * 100).toFixed(0)}% / DQS ${c.dqs ?? 0})`);
+    else
+      floorsRejected.push(
+        `${c.marketType} (model ${((c.modelProb ?? 0) * 100).toFixed(0)}% / DQS ${c.dqs ?? 0})`
+      );
   }
   if (floorsRejected.length > 0) {
     process.stdout.write(

@@ -50,6 +50,14 @@ export interface DataConsumptionSignals {
    *  family (home/away for-rate, combined total, opponent concession, height
    *  nudge) — drives the corners-family seat directive (B4/Batch-2 wiring). */
   cornerConfluence?: { count: number; detail: string[] };
+  /** [2026-09-07 — HT seat directive] Fixture-level independent FIRST-HALF
+   *  scoring indicator count (FH goal share, both-sides-early, FT-trend×FH).
+   *  Drives the HT seat: "a fixture with heavy strong HF Over 0.5/1.5 should
+   *  get a HT bet market". Base-rate discipline (MatchPulse 2025/26, 390
+   *  teams/40+ leagues): HT Over 0.5 hits ~85% league-wide, so the counter's
+   *  thresholds sit in the discriminating tail (FH share ≥ 0.55 vs the ~0.45
+   *  norm), never on the base rate itself. */
+  fhConfluence?: { count: number; detail: string[] };
   /** [2026-09-06 — owner confluence directive] Fixture-level data-dominant
    *  side ("if Home is to Win too") — from goals scored differential + H2H win
    *  share. "home"/"away" when a side leads by ≥ the bar, else null. */
@@ -144,7 +152,10 @@ export function deriveDataConsumption(fx: OracleEngineFixture): DataConsumptionS
 
   // ── lineup (XI rows) → confirmed-XI context ───────────────────────────────
   const luObj = st["lineup"] as
-    | { home?: { players?: unknown[]; count?: number }; away?: { players?: unknown[]; count?: number } }
+    | {
+        home?: { players?: unknown[]; count?: number };
+        away?: { players?: unknown[]; count?: number };
+      }
     | undefined;
   if (luObj) {
     out.lineupsConfirmed = {
@@ -159,14 +170,18 @@ export function deriveDataConsumption(fx: OracleEngineFixture): DataConsumptionS
     | undefined;
   if (tpObj) {
     out.teamProfile = {
-      homeManager: typeof tpObj.home?.manager === "string" ? (tpObj.home.manager as string) : undefined,
-      awayManager: typeof tpObj.away?.manager === "string" ? (tpObj.away.manager as string) : undefined,
+      homeManager:
+        typeof tpObj.home?.manager === "string" ? (tpObj.home.manager as string) : undefined,
+      awayManager:
+        typeof tpObj.away?.manager === "string" ? (tpObj.away.manager as string) : undefined,
       stadiumCapacity: num((tpObj.home?.stadium as Record<string, unknown>)?.capacity) ?? undefined,
     };
   }
 
   // ── referee cards rate (shadow variance) ──────────────────────────────────
-  const rfObj = (safe["referee"] ?? st["referee"]) as { cardsPerGame?: number; cards_avg?: number } | undefined;
+  const rfObj = (safe["referee"] ?? st["referee"]) as
+    | { cardsPerGame?: number; cards_avg?: number }
+    | undefined;
   if (rfObj) out.refereeCardsPerGame = num(rfObj.cardsPerGame) ?? num(rfObj.cards_avg) ?? undefined;
 
   // ── weather → environmental λ dampener ────────────────────────────────────
@@ -194,7 +209,9 @@ export function deriveDataConsumption(fx: OracleEngineFixture): DataConsumptionS
   let breadth = 0;
   if (mdObj != null) breadth += 1;
   if (scovObj && typeof scovObj === "object") {
-    const trueFlags = Object.entries(scovObj as Record<string, unknown>).filter(([, v]) => v === true).length;
+    const trueFlags = Object.entries(scovObj as Record<string, unknown>).filter(
+      ([, v]) => v === true
+    ).length;
     if (trueFlags >= 10) breadth += 1;
   }
   if (breadth > 0) out.dqsBreadthBonus = breadth;
@@ -206,7 +223,8 @@ export function deriveDataConsumption(fx: OracleEngineFixture): DataConsumptionS
       .filter((x): x is string => typeof x === "string")
       .slice(0, 4)
       .map((s) => {
-        if (/haven'?t lost/i.test(s)) return { label: s.slice(0, 90), kind: "boost" as const, basis: "commentary" };
+        if (/haven'?t lost/i.test(s))
+          return { label: s.slice(0, 90), kind: "boost" as const, basis: "commentary" };
         if (/haven'?t (won|conceded|scored)/i.test(s))
           return { label: s.slice(0, 90), kind: "caution" as const, basis: "commentary" };
         return { label: s.slice(0, 90), kind: "info" as const, basis: "commentary" };
@@ -225,7 +243,10 @@ export function deriveDataConsumption(fx: OracleEngineFixture): DataConsumptionS
     const goalDetail: string[] = [];
     let gCount = 0;
     const gh = st["goals"] as
-      | { home?: { avg_scored?: number; avg_conceded?: number }; away?: { avg_scored?: number; avg_conceded?: number } }
+      | {
+          home?: { avg_scored?: number; avg_conceded?: number };
+          away?: { avg_scored?: number; avg_conceded?: number };
+        }
       | undefined;
     const sc = out.scoringConceding;
     const rg = out.recentGoals;
@@ -238,43 +259,124 @@ export function deriveDataConsumption(fx: OracleEngineFixture): DataConsumptionS
       | undefined;
     // Indicator 1 — real xG ensemble present (strongest basis). Waits for the
     // engine's own hasRealXg judgment: raw xg fields with xg_confidence high.
-    const xgConf = (st["xg_confidence"] as string | undefined) ?? (xgh as Record<string, unknown> | undefined)?.["confidence"];
+    const xgConf =
+      (st["xg_confidence"] as string | undefined) ??
+      (xgh as Record<string, unknown> | undefined)?.["confidence"];
     const realXg = !!xgh?.home?.xgf || !!xgh?.away?.xgf || xgConf === "high";
-    if (realXg) { gCount++; goalDetail.push("real xG"); }
+    if (realXg) {
+      gCount++;
+      goalDetail.push("real xG");
+    }
     // Indicator 2 — FT-goals trend: either side's recent scored_avg ≥ 2.8
-    if (rg?.home?.scored != null && rg.home.scored >= 2.8) { gCount++; goalDetail.push(`FT ${rg.home.scored.toFixed(1)} avg`); }
-    else if (rg?.away?.scored != null && rg.away.scored >= 2.8) { gCount++; goalDetail.push(`FT ${rg.away.scored.toFixed(1)} avg`); }
+    if (rg?.home?.scored != null && rg.home.scored >= 2.8) {
+      gCount++;
+      goalDetail.push(`FT ${rg.home.scored.toFixed(1)} avg`);
+    } else if (rg?.away?.scored != null && rg.away.scored >= 2.8) {
+      gCount++;
+      goalDetail.push(`FT ${rg.away.scored.toFixed(1)} avg`);
+    }
     // Indicator 3 — BTTS rates (both sides score often): btts ≥ 0.45 on ≥6 sample
-    if (sc?.home?.btts != null && sc.away?.btts != null && sc.home.btts >= 0.45 && sc.away.btts >= 0.45) {
-      gCount++; goalDetail.push("BTTS rates");
+    if (
+      sc?.home?.btts != null &&
+      sc.away?.btts != null &&
+      sc.home.btts >= 0.45 &&
+      sc.away.btts >= 0.45
+    ) {
+      gCount++;
+      goalDetail.push("BTTS rates");
     }
     // Indicator 4 — SOT attack quality (possessionValue): either side ≥ 3.5
-    if (sot?.home != null && sot.home >= 3.5) { gCount++; goalDetail.push("SOT attack"); }
-    else if (sot?.away != null && sot.away >= 3.5) { gCount++; goalDetail.push("SOT attack"); }
+    if (sot?.home != null && sot.home >= 3.5) {
+      gCount++;
+      goalDetail.push("SOT attack");
+    } else if (sot?.away != null && sot.away >= 3.5) {
+      gCount++;
+      goalDetail.push("SOT attack");
+    }
     // Indicator 5 — season O2.5 live base rate: either venue ≥ 0.5
     const hO = (ou?.home as Record<string, number> | undefined)?.["over_2_5"];
     const aO = (ou?.away as Record<string, number> | undefined)?.["over_2_5"];
-    if ((hO != null && hO >= 0.5) || (aO != null && aO >= 0.5)) { gCount++; goalDetail.push("O2.5 base"); }
+    if ((hO != null && hO >= 0.5) || (aO != null && aO >= 0.5)) {
+      gCount++;
+      goalDetail.push("O2.5 base");
+    }
     // Indicator 6 — FH/SH goal share (scoring_1h_rate): scoringConceding fh high
-    if (sc?.home?.fh != null && sc.home.fh >= 0.6) { gCount++; goalDetail.push("FH share"); }
-    else if (sc?.away?.fh != null && sc.away.fh >= 0.6) { gCount++; goalDetail.push("FH share"); }
-    if (gh) { gCount++; goalDetail.push("season goals"); } // baseline score-rate present
+    if (sc?.home?.fh != null && sc.home.fh >= 0.6) {
+      gCount++;
+      goalDetail.push("FH share");
+    } else if (sc?.away?.fh != null && sc.away.fh >= 0.6) {
+      gCount++;
+      goalDetail.push("FH share");
+    }
+    if (gh) {
+      gCount++;
+      goalDetail.push("season goals");
+    } // baseline score-rate present
     if (gCount > 0) out.goalConfluence = { count: gCount, detail: goalDetail.slice(0, 8) };
 
     const cornerDetail: string[] = [];
     let cCount = 0;
     const crn = out.corners;
     if (crn?.total != null) {
-      if (crn.total >= 9.5) { cCount++; cornerDetail.push(`total ${crn.total.toFixed(1)}`); }
-      if (crn.homeFor != null && crn.homeFor >= 5.0) { cCount++; cornerDetail.push(`home ${crn.homeFor.toFixed(1)}`); }
-      if (crn.awayFor != null && crn.awayFor >= 5.0) { cCount++; cornerDetail.push(`away ${crn.awayFor.toFixed(1)}`); }
+      if (crn.total >= 9.5) {
+        cCount++;
+        cornerDetail.push(`total ${crn.total.toFixed(1)}`);
+      }
+      if (crn.homeFor != null && crn.homeFor >= 5.0) {
+        cCount++;
+        cornerDetail.push(`home ${crn.homeFor.toFixed(1)}`);
+      }
+      if (crn.awayFor != null && crn.awayFor >= 5.0) {
+        cCount++;
+        cornerDetail.push(`away ${crn.awayFor.toFixed(1)}`);
+      }
     }
     const rcRaw = st["recentCorners"];
     const rcaRaw = st["recentCornersAgainst"];
-    if (rcRaw || rcaRaw) { cCount++; cornerDetail.push("corner history"); }
+    if (rcRaw || rcaRaw) {
+      cCount++;
+      cornerDetail.push("corner history");
+    }
     const saObj = st["squadAverages"] as Record<string, unknown> | undefined;
-    if (saObj) { cCount++; cornerDetail.push("squad height"); }
+    if (saObj) {
+      cCount++;
+      cornerDetail.push("squad height");
+    }
     if (cCount > 0) out.cornerConfluence = { count: cCount, detail: cornerDetail.slice(0, 6) };
+
+    // ── [2026-09-07 — HT seat directive] First-half confluence counter ──────
+    // Independent HT indicators, each gated on real scraped values (absent ⇒
+    // 0, never fabricated). A fixture with a heavy FH signal must be able to
+    // seat its primary in the HT goals market (fh_over05/fh_over15) when the
+    // model's ρ-scaled half-grid probability is also strong.
+    {
+      const fhDetail: string[] = [];
+      let fCount = 0;
+      const fhH = sc?.home?.fh ?? null;
+      const fhA = sc?.away?.fh ?? null;
+      // Indicator 1 — FH goal share ≥ 0.55 on either side (scoring_1h_rate).
+      // The ~0.45 share is the league norm; ≥ 0.55 is the early-heavy tail.
+      if ((fhH != null && fhH >= 0.55) || (fhA != null && fhA >= 0.55)) {
+        fCount++;
+        fhDetail.push("FH share ≥55%");
+      }
+      // Indicator 2 — BOTH sides early (fh ≥ 0.45 each): first-half goals
+      // don't depend on one team only; this is the BTTS-style HT signal.
+      if (fhH != null && fhA != null && fhH >= 0.45 && fhA >= 0.45) {
+        fCount++;
+        fhDetail.push("FH both ≥45%");
+      }
+      // Indicator 3 — early-heavy attack: recent FT scoring trend ≥ 2.2 on
+      // the SAME side whose FH share ≥ 0.5 (goal volume arriving early).
+      if (rg?.home?.scored != null && rg.home.scored >= 2.2 && fhH != null && fhH >= 0.5) {
+        fCount++;
+        fhDetail.push("home FT×FH");
+      } else if (rg?.away?.scored != null && rg.away.scored >= 2.2 && fhA != null && fhA >= 0.5) {
+        fCount++;
+        fhDetail.push("away FT×FH");
+      }
+      if (fCount > 0) out.fhConfluence = { count: fCount, detail: fhDetail };
+    }
 
     // Dominant side ("if Home is to Win too") — goals scored differential nets
     // out the home/away sides; H2H win share seals it when the sample is usable.

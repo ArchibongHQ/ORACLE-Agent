@@ -1,6 +1,27 @@
 import { describe, expect, it } from "vitest";
 import { mapMarket, resolvePageTarget, splitUnifiedLabel } from "../src/marketMap.js";
 
+describe("[2026-09-07 — HT seat] FH-overs label routing", () => {
+  it("splits the unified FH Over label and routes to 1st Half Goals", () => {
+    expect(splitUnifiedLabel("FH Over 0.5")).toEqual({ cat: "First Half", side: "Over 0.5" });
+    expect(mapMarket("FH Over 0.5", null)).toEqual({
+      sportyMarket: "1st Half Goals",
+      sportySelection: "Over 0.5",
+      line: 0.5,
+      family: "half",
+    });
+  });
+
+  it("routes FH Under with the line intact (normalise strips decimals — raw side wins)", () => {
+    expect(mapMarket("FH Under 1.5", null)?.sportySelection).toBe("Under 1.5");
+    expect(mapMarket("FH Under 1.5", null)?.line).toBe(1.5);
+  });
+
+  it("still routes explicit First Half labels", () => {
+    expect(mapMarket("First Half Over 0.5", null)?.sportyMarket).toBe("1st Half Goals");
+  });
+});
+
 describe("mapMarket — team total", () => {
   it("routes Home Total Over 0.5 to the team-total market, not match-total", () => {
     // Regression: cat "Team Total" contains "total" and previously fell through
@@ -301,7 +322,10 @@ describe("mapMarket — unified combined labels (rawOutcome fix, side=null)", ()
 
   it("splitUnifiedLabel primitive cases", () => {
     expect(splitUnifiedLabel("AH Away +1.5")).toEqual({ cat: "Asian Handicap", side: "Away +1.5" });
-    expect(splitUnifiedLabel("Over 2.5 Goals")).toEqual({ cat: "Goals Over/Under", side: "Over 2.5" });
+    expect(splitUnifiedLabel("Over 2.5 Goals")).toEqual({
+      cat: "Goals Over/Under",
+      side: "Over 2.5",
+    });
     expect(splitUnifiedLabel("Draw/Away & Over 2.5")?.cat).toBe("Double Chance & Over/Under");
     expect(splitUnifiedLabel("Odd/Even")).toBeNull();
     expect(splitUnifiedLabel("")).toBeNull();
@@ -310,8 +334,14 @@ describe("mapMarket — unified combined labels (rawOutcome fix, side=null)", ()
 
 describe("mapMarket — total corners [2026-09-07 P1.5]", () => {
   it("splits the unified corner label", () => {
-    expect(splitUnifiedLabel("Total Corners Over 7.5")).toEqual({ cat: "Total Corners", side: "Over 7.5" });
-    expect(splitUnifiedLabel("Total Corners Under 9.5")).toEqual({ cat: "Total Corners", side: "Under 9.5" });
+    expect(splitUnifiedLabel("Total Corners Over 7.5")).toEqual({
+      cat: "Total Corners",
+      side: "Over 7.5",
+    });
+    expect(splitUnifiedLabel("Total Corners Under 9.5")).toEqual({
+      cat: "Total Corners",
+      side: "Under 9.5",
+    });
   });
 
   it("routes a sideless unified corner label to the CORNERS market, not match-total", () => {
