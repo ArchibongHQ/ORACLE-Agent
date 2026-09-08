@@ -95,6 +95,13 @@ export function splitUnifiedLabel(raw: string): { cat: string; side: string } | 
   // (Shots on Target, "Over 7.5") so the mapMarket family branch routes it.
   if (/^Shots on Target\s+/i.test(m))
     return { cat: "Shots on Target", side: m.replace(/^Shots on Target\s+/i, "") };
+  // [2026-09-08 — owner allowed-markets] "Goal Bounds - Away 1-3" →
+  // (Goal Bounds, "Away 1-3") — side + band ride together.
+  if (/^Goal Bounds\s+/i.test(m))
+    return { cat: "Goal Bounds", side: m.replace(/^Goal Bounds\s*-\s*/i, "") };
+  // "Both Halves Under 1.5 - No" → (Both Halves Under 1.5, "No").
+  if (/^Both Halves\s+/i.test(m))
+    return { cat: "Both Halves Under 1.5", side: /\bno\b/i.test(m) ? "No" : "Yes" };
   return null;
 }
 
@@ -190,6 +197,35 @@ export function mapMarket(cat: string, side: string | null): MarketMapping | nul
         sportySelection: `Over ${line}`,
         line: parseFloat(line),
         family: "shots",
+      };
+    return null;
+  }
+
+  // ── Goal Bounds [2026-09-08 — owner allowed-markets] ─────────────────────
+  // Team-goals bands: "Goal Bounds - Away 1-3" → SportyBet "Goal Bounds"
+  // block, outcome "Away 1-3+". Placed before the generic goals branches;
+  // the strict resolver refuses a wrong bind fail-closed.
+  if (c.includes("goal bounds")) {
+    const sm = (side ?? "").match(/(home|away)\s+(\d+)\s*-\s*(\d+)/i);
+    if (sm)
+      return {
+        sportyMarket: "Goal Bounds",
+        sportySelection: `${sm[1][0].toUpperCase()}${sm[1].slice(1).toLowerCase()} ${sm[2]}-${sm[3]}+`,
+        line: Number(sm[3]),
+        family: "multigoals", // SportyBet's family for goals-band markets (0-1/2-3/1-3+…)
+      };
+    return null;
+  }
+
+  // ── Both Halves Under 1.5 [2026-09-08 — owner allowed-markets] ───────────
+  // Only the NO leg ships (goals-side: at least one half with 2+ goals); a
+  // Yes/under label here is refused, not re-routed.
+  if (c.includes("both halves")) {
+    if (/\bno\b/i.test(s))
+      return {
+        sportyMarket: "Both Halves Under 1.5",
+        sportySelection: "No",
+        family: "half",
       };
     return null;
   }
@@ -593,6 +629,29 @@ export function resolvePageTarget(
         lineFilter: lineTxt ? (blockText) => blockText.includes(lineTxt) : undefined,
       };
     }
+
+    case "Goal Bounds": {
+      // [2026-09-08 — owner allowed-markets] Header NOT yet live-verified on a
+      // rendered detail page (catalogue scraper's observed "Goal Bounds - Away"
+      // block shape, outcome "1-3+"). Tolerant header match on any Goal Bounds
+      // block; the outcome label carries side+band.
+      return {
+        headerMatches: (headerText) => /goal\s+bounds/i.test(headerText),
+        labelMatches: (labelText) =>
+          new RegExp(sportySelection.replace(/([+])/g, "\\$1").replace(/\s+/g, "\\s*"), "i").test(
+            labelText
+          ),
+      };
+    }
+
+    case "Both Halves Under 1.5":
+      // [2026-09-08 — owner allowed-markets] Tolerant header match (line rides
+      // the header per the scraper's id-59 note); the No outcome is the pick.
+      return {
+        headerMatches: (headerText) =>
+          /both\s+halves/i.test(headerText) && /under/i.test(headerText),
+        labelMatches: exact(sportySelection),
+      };
 
     case "Asian Total Goals":
       // NOT FOUND live: probed Premier League (Arsenal v Coventry City) + two World

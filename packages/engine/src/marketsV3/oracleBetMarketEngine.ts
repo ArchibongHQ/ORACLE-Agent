@@ -1309,6 +1309,22 @@ export type MarketType =
   | "shots_under_11_5"
   | "shots_under_12_5"
   | "shots_under_13_5"
+  // [2026-09-08 — owner allowed-markets] "Both Halves Under 1.5" (SportyBet
+  // id 59, Yes/No outcomes). The NO leg (≥1 half with 2+ goals) is the
+  // admissible goals-side form; Yes exists for the de-vig complement.
+  | "bh_under15_yes"
+  | "bh_under15_no"
+  // [2026-09-08 — owner allowed-markets] "Goal Bounds" team-goals bands
+  // ("Goal Bounds - Away", outcome "1-3+"). Side-markets — governed by the
+  // side-data gate like DNB/AH.
+  | "gb_home_0_1"
+  | "gb_home_1_3"
+  | "gb_home_2_4"
+  | "gb_home_3_5"
+  | "gb_away_0_1"
+  | "gb_away_1_3"
+  | "gb_away_2_4"
+  | "gb_away_3_5"
   | "match_result";
 
 export function marketProbFromLambda(
@@ -1405,6 +1421,37 @@ export function marketProbFromLambda(
     if (marketType === "fh_under15") return cap99(hSum((h, a) => h + a <= 1.5));
     if (marketType === "fh_over25") return cap99(hSum((h, a) => h + a > 2.5));
     return cap99(hSum((h, a) => h + a <= 2.5));
+  }
+
+  // ── [2026-09-08 owner allowed-markets] Goal Bounds — team-goals BANDS
+  // priced from the FT grid's team marginal (row/column sums of the SAME
+  // Dixon-Coles grid every other market uses — never an independent guess).
+  if (marketType.startsWith("gb_")) {
+    const m = (marketType as string).match(/^gb_(home|away)_(\d+)_(\d+)$/);
+    if (!m) return cap99(0.01);
+    const lo = Number(m[2]);
+    const hi = Number(m[3]);
+    const band =
+      m[1] === "home"
+        ? sumWhere(mat, (h) => h >= lo && h <= hi)
+        : sumWhere(mat, (_h, a) => a >= lo && a <= hi);
+    return cap99(band);
+  }
+
+  // ── [2026-09-08 owner allowed-markets] Both Halves Under 1.5 — Yes = BOTH
+  // halves carry ≤1 goal (independent half-grids, each already ρ-scaled);
+  // No = at least one half with 2+ goals — a GOALS-side form the under-ban
+  // explicitly permits (it bets ON goals happening).
+  if (marketType === "bh_under15_yes" || marketType === "bh_under15_no") {
+    const fh = buildV3HalfGrid(lH * V3_FIRST_HALF_SHARE_DEFAULT, lA * V3_FIRST_HALF_SHARE_DEFAULT);
+    const sh = buildV3HalfGrid(
+      lH * (1 - V3_FIRST_HALF_SHARE_DEFAULT),
+      lA * (1 - V3_FIRST_HALF_SHARE_DEFAULT)
+    );
+    const low = (g: ReturnType<typeof buildV3HalfGrid>): number =>
+      gridSumWhere(g, (h, a) => h + a <= 1.5);
+    const both = low(fh) * low(sh);
+    return marketType === "bh_under15_yes" ? cap99(both) : cap99(1 - both);
   }
 
   // ── Second-half totals — same principle, complementary share (1−ρ). ──
@@ -2123,6 +2170,14 @@ export interface SanityGateReport {
   capRateTripped: boolean;
   directionSkew: number;
   directionSkewTripped: boolean;
+  /** [2026-09-08 — side-skew tripwire] Share of side-bearing picks on the
+   *  more-represented side (0 when < 8 side rows). The per-fixture side-data
+   *  gate enforces data-backed sides; this records a systemic one-sided flood
+   *  at the slate level so the delivered artifact shows it. */
+  sideSkew: number;
+  sideSkewTripped: boolean;
+  sideAwayCount: number;
+  sideHomeCount: number;
   note: string;
 }
 
@@ -2219,6 +2274,10 @@ function engineFamilyOf(mt: MarketType): string {
   // each get their own family — plain markets compete fairly, proxies can no
   // longer evict them, and the side-conflict guard (RC3) governs proxies.
   if (s.startsWith("ah_")) return "asian-handicap";
+  // [2026-09-08 — owner allowed-markets] niches: goal-bounds bands (side
+  // markets, one band per fixture) and the both-halves goals form.
+  if (s.startsWith("gb_")) return "goal-bounds";
+  if (s === "bh_under15_yes" || s === "bh_under15_no") return "both-halves";
   if (s === "dc1x_and_over25" || s === "dc12_and_over25" || s === "dcx2_and_over25")
     return "dc-combo";
   if (s.startsWith("sh_dc")) return "sh-double-chance";
@@ -2256,7 +2315,8 @@ export function sideOfMarket(mt: string): "home" | "away" | "neutral" {
     s === "home_to_qualify" ||
     s === "htft_home_home" ||
     s === "htft_draw_home" ||
-    s === "sh_dc_1x"
+    s === "sh_dc_1x" ||
+    s.startsWith("gb_home_")
   )
     return "home";
   if (
@@ -2271,7 +2331,8 @@ export function sideOfMarket(mt: string): "home" | "away" | "neutral" {
     s === "away_to_qualify" ||
     s === "htft_away_away" ||
     s === "htft_draw_away" ||
-    s === "sh_dc_x2"
+    s === "sh_dc_x2" ||
+    s.startsWith("gb_away_")
   )
     return "away";
   return "neutral";
@@ -3265,6 +3326,13 @@ const FAMILY_PRIORITY: Partial<Record<MarketType, number>> = {
   dc1x_and_over25: 15,
   dc12_and_over25: 15,
   dcx2_and_over25: 15,
+  // [2026-09-08 — owner allowed-markets] near the combo tier: evidence-led
+  // bands and the both-halves goals form are owner-priority niches.
+  bh_under15_no: 16,
+  gb_home_1_3: 14,
+  gb_away_1_3: 14,
+  gb_home_3_5: 17,
+  gb_away_3_5: 17,
   team_home_under05: 7,
   team_home_under15: 7,
   team_away_under05: 7,
@@ -3315,6 +3383,17 @@ const MARKET_LABELS: Record<MarketType, string> = {
   fh_under15: "FH Under 1.5",
   fh_over25: "FH Over 2.5",
   fh_under25: "FH Under 2.5",
+  // [2026-09-08 — owner allowed-markets]
+  bh_under15_no: "Both Halves Under 1.5 - No",
+  bh_under15_yes: "Both Halves Under 1.5 - Yes",
+  gb_home_1_3: "Goal Bounds - Home 1-3",
+  gb_away_1_3: "Goal Bounds - Away 1-3",
+  gb_home_3_5: "Goal Bounds - Home 3-5",
+  gb_away_3_5: "Goal Bounds - Away 3-5",
+  gb_home_0_1: "Goal Bounds - Home 0-1",
+  gb_away_0_1: "Goal Bounds - Away 0-1",
+  gb_home_2_4: "Goal Bounds - Home 2-4",
+  gb_away_2_4: "Goal Bounds - Away 2-4",
   sh_over05: "SH Over 0.5",
   sh_under05: "SH Under 0.5",
   sh_over15: "SH Over 1.5",
@@ -3606,6 +3685,11 @@ export const CATALOGUE_COMPLEMENT: Partial<Record<MarketType, MarketType>> = {
   shots_under_12_5: "shots_over_12_5",
   shots_over_13_5: "shots_under_13_5",
   shots_under_13_5: "shots_over_13_5",
+  // [2026-09-08 — owner allowed-markets] Both-Halves-Under-1.5 Yes/No pair:
+  // the No leg (goals-side) ships; Yes exists for the de-vig reference and
+  // the conflict guard (a fixture can never carry both).
+  bh_under15_yes: "bh_under15_no",
+  bh_under15_no: "bh_under15_yes",
   fh_over15: "fh_under15",
   fh_under15: "fh_over15",
   fh_over25: "fh_under25",
@@ -3684,6 +3768,19 @@ export const COMPLEMENT_FIRST_LEG: ReadonlySet<string> = new Set([
   "ah_home_minus25",
   "ah_home_minus3",
   "ah_home_minus35",
+]);
+
+/** [2026-09-08 — owner allowed-markets] Goal Bounds band types the scanner may
+ *  bind. Bands outside this table skip honestly (never guessed). */
+const GOAL_BOUNDS_TYPES: ReadonlySet<string> = new Set([
+  "gb_home_0_1",
+  "gb_home_1_3",
+  "gb_home_2_4",
+  "gb_home_3_5",
+  "gb_away_0_1",
+  "gb_away_1_3",
+  "gb_away_2_4",
+  "gb_away_3_5",
 ]);
 
 export function scanCataloguePrices(fx: OracleEngineFixture): Partial<Record<MarketType, number>> {
@@ -3943,6 +4040,26 @@ export function scanCataloguePrices(fx: OracleEngineFixture): Partial<Record<Mar
           put(pair[0], byPrefix("Over"));
           put(pair[1], byPrefix("Under"));
         }
+      }
+    } else if (/^both halves under/i.test(desc) && /1\.5/.test(`${desc} ${spec}`)) {
+      // [2026-09-08 owner allowed-markets] "Both Halves Under 1.5" — the NO
+      // leg (≥1 half with 2+ goals) is the admissible goals-side form; Yes
+      // exists for the CATALOGUE_COMPLEMENT de-vig pair only.
+      put("bh_under15_yes", byPrefix("Yes"));
+      put("bh_under15_no", byPrefix("No"));
+    } else if (/^goal bounds/i.test(desc)) {
+      // [2026-09-08 owner allowed-markets] Goal Bounds — team-goals bands
+      // ("Goal Bounds - Home/Away", outcomes "1-3+", "3-5+"…). The side rides
+      // the block desc (or the outcome prefix); the band rides the outcome.
+      const blockSide = /home/i.test(desc) ? "home" : /away/i.test(desc) ? "away" : null;
+      for (const o of outcomes) {
+        const d = String(o.desc ?? "");
+        const om = d.match(/^(?:(home|away)\s+)?(\d+)\s*-\s*(\d+)\+?$/i);
+        if (!om) continue;
+        const s = (om[1]?.toLowerCase() as "home" | "away" | undefined) ?? blockSide;
+        if (!s) continue;
+        const mt = `gb_${s}_${om[2]}_${om[3]}` as MarketType;
+        if (GOAL_BOUNDS_TYPES.has(mt)) put(mt, o.odds);
       }
     }
   }
@@ -4581,6 +4698,15 @@ export function analyzeFixture(
     "shots_over_11_5",
     "shots_over_12_5",
     "shots_over_13_5",
+    // [2026-09-08 — owner allowed-markets] Both-Halves-Under-1.5 NO leg (the
+    // goals-side form: at least one half with 2+ goals) and the Goal Bounds
+    // bands the owner's list carries (1-3, 3-5). Yes/other bands stay
+    // scanner-only for the de-vig pair / honest skips.
+    "bh_under15_no",
+    "gb_home_1_3",
+    "gb_away_1_3",
+    "gb_home_3_5",
+    "gb_away_3_5",
     "match_result",
   ];
 
@@ -6559,6 +6685,23 @@ export function runOracleBetMarketEngine(
     }
   }
 
+  // [2026-09-08 — owner "AWAY-only selections" permanent fix] Side-skew
+  // tripwire. The side-data gate (per-fixture) is the ENFORCEMENT; this is the
+  // SLATE-LEVEL tripwire: if side-bearing picks are overwhelmingly one-sided
+  // (≥70% of side rows on the same side, ≥8 side rows), the card's sanity
+  // gates record it — a systemic pricing/ranking fault becomes visible in the
+  // delivered artifact instead of shipping silently. Mirrors directionSkew.
+  const sideRows = selected.filter((r) => sideOfMarket(r.marketType) !== "neutral");
+  const sideAway = sideRows.filter((r) => sideOfMarket(r.marketType) === "away").length;
+  const sideHome = sideRows.length - sideAway;
+  const sideSkew = sideRows.length >= 8 ? Math.max(sideAway, sideHome) / sideRows.length : 0;
+  const sideSkewTripped = sideSkew > 0.7;
+  if (sideSkewTripped) {
+    process.stdout.write(
+      `[selectLumpedSlate] SIDE-SKEW TRIPPED: ${sideAway} away / ${sideHome} home of ${sideRows.length} side rows (${(sideSkew * 100).toFixed(0)}% one-sided) — inspect market anchoring/side gates\n`
+    );
+  }
+
   return {
     date: opts.date,
     analysisVersion: "3.0-oracle-bet-market-engine",
@@ -6579,10 +6722,18 @@ export function runOracleBetMarketEngine(
       capRateTripped: capRate > 0.25,
       directionSkew,
       directionSkewTripped: directionSkew > 0.7,
+      sideSkew,
+      sideSkewTripped,
+      sideAwayCount: sideAway,
+      sideHomeCount: sideHome,
       note: sanityNotes.join("; ") || "clean",
     },
     noBet: selected.length === 0,
-    validationChecks,
+    validationChecks: {
+      ...validationChecks,
+      // [2026-09-08] Tripwire surfaces in the delivered artifact's checks.
+      "Side picks data-backed (no single-side flood)": !sideSkewTripped,
+    },
     gapManifest,
     fixtureReports,
   };
@@ -6806,8 +6957,12 @@ export function selectLumpedSlate(
       const aOr = a.marketType === "home_or_over25" || a.marketType === "away_or_over25";
       const bOr = b.marketType === "home_or_over25" || b.marketType === "away_or_over25";
       if (aOr !== bOr) return aOr ? -1 : 1;
-      const aDom = a.dominantSide ? a.marketType.startsWith(a.dominantSide) : false;
-      const bDom = b.dominantSide ? b.marketType.startsWith(b.dominantSide) : false;
+      // [2026-09-08 — owner directive fix] Side affinity via sideOfMarket, NOT
+      // marketType.startsWith(dominantSide): "dnb_away" starts with "dnb" and
+      // "ah_away_plus05" starts with "ah" — the prefix matcher matched NOTHING,
+      // so dominant-side affinity never influenced the seat comparison.
+      const aDom = a.dominantSide ? sideOfMarket(a.marketType) === a.dominantSide : false;
+      const bDom = b.dominantSide ? sideOfMarket(b.marketType) === b.dominantSide : false;
       if (aDom !== bDom) return aDom ? -1 : 1;
     }
     if (aC && bC) {
@@ -6820,15 +6975,24 @@ export function selectLumpedSlate(
 
   deduped.sort(
     (a, b) =>
-      rankScoreOf(b) - rankScoreOf(a) || // league-tier-graded consensus (top leagues first)
-      // [2026-09-06 — owner confluence directive] Goals-family seat lien. When
-      // the two candidates are for the SAME goal-rich fixture, the goals-family
-      // market ranks before the raw-side market (dominant-side or-over first) —
-      // so a goal-rich fixture's PRIMARY becomes the market its data supports
-      // most, not the largest arithmetic EV. Confluence earns the seat; the
-      // data-support/EV/margin keys still decide among goals-family picks.
+      // [2026-09-08 — OWNER DIRECTIVE, single objective] "The pick should be the
+      // market the data supports most, not the market with the largest
+      // arithmetic EV." The sort order IS the objective, so it must read exactly
+      // like it:
+      //   1. CONFLUENCE SEATS (within the same fixture): goal-rich ≥ bar → goals
+      //      family; corner-rich ≥ bar → corners; FH-heavy ≥ bar → HT overs.
+      //      Confluence earns the seat — the family the fixture's own scraped
+      //      indicators point to takes the primary slot.
+      //   2. DATA SUPPORT (across fixtures): dataSupportScoreOf — green flags,
+      //      signal confluence, DQS, honest modelProb, capped edge. A pick with
+      //      more independent scraped-data corroboration outranks one with less,
+      //      regardless of league prestige.
+      //   3. Consensus/tier-boost is now a TIE-BREAK among near-equal evidence,
+      //      not the decider (the old primary key let thin-data top-league rows
+      //      outrank evidence-heavy ones — the door the away-flood used).
       (seatInSameFx(a, b) ? seatLien(a, b) : 0) ||
-      dataSupportScoreOf(b, MIN_MODEL_PROB) - dataSupportScoreOf(a, MIN_MODEL_PROB) || // then data-support (evidence-led)
+      dataSupportScoreOf(b, MIN_MODEL_PROB) - dataSupportScoreOf(a, MIN_MODEL_PROB) || // evidence-led
+      rankScoreOf(b) - rankScoreOf(a) || // league-tier-graded consensus (tie-break)
       (b.modelProb ?? 0) - (a.modelProb ?? 0) || // then honest probability
       flagLt(a.tier) - flagLt(b.tier) || // then conviction tier
       b.overallScore - a.overallScore

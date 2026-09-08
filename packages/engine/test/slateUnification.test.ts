@@ -6,7 +6,9 @@
  *    3. Exactly min(outputSize, viable) DISTINCT fixtures — 50 via the pipeline.
  *    4. Tier-3 fillers flagged inline (fillerTier3) + stake caps
  *       (A/B ≤1.5 · C ≤0.5 · D/E ≤0.25) with stakePct clamped.
- *    5. Rank order: post-gate consensus → green-flag count → |edge| → tier.
+ *    5. Rank order (2026-09-08 owner directive): confluence seats (same
+ *       fixture) → dataSupportScoreOf (evidence across fixtures) →
+ *       consensus/tier tie-breaks → modelProb → tier → overallScore.
  *  Exercises the exported pure `selectLumpedSlate` with synthetic candidates —
  *  the same function the engine's runOracleBetMarketEngine delegates to.
  */
@@ -185,6 +187,86 @@ describe("[2026-09-07 — HT seat directive] selectLumpedSlate", () => {
   });
 });
 
+// [2026-09-08 — OWNER DIRECTIVE locked] "The pick should be the market the
+// data supports most, not the market with the largest arithmetic EV."
+// The slate sort order IS the objective: confluence seats (same fixture) →
+// dataSupportScoreOf (across fixtures) → consensus/tier tie-breaks. These
+// tests pin each layer so the away-flood regression cannot return.
+describe("[2026-09-08 — evidence-led slate order (owner directive)]", () => {
+  it("evidence-heavy pick outranks a thin-data tier-1 consensus pick (across fixtures)", () => {
+    const deduped = [
+      // Top-league, high method-consensus — but thin scraped data: 1 flag,
+      // no green flags, DQS 50, no evidence signals. OLD order (consensus
+      // primary) shipped this first; the directive says data support decides.
+      mk({
+        home: "Thin1",
+        away: "Thin2",
+        league: "Premier League",
+        marketType: "over25",
+        consensus: 9,
+        tier: "A",
+        flagCount: 1,
+        dqs: 50,
+        modelProb: 0.5,
+        edge: 0.1,
+      }),
+      // Tier-2 league, modest consensus — but heavy independent evidence:
+      // 6 data flags, strong green-flag score, real-xG λ basis, H2H record,
+      // manual-method tag, DQS 90, honest modelProb.
+      mk({
+        home: "Rich1",
+        away: "Rich2",
+        league: "Championship",
+        marketType: "over25",
+        consensus: 5,
+        tier: "B",
+        flagCount: 6,
+        greenFlagScore: 0.9,
+        dqs: 90,
+        modelProb: 0.75,
+        edge: 0.06,
+        lambdaBasis: "xg-ensemble",
+        h2hRecord: "3W-1D-1L",
+        methodTag: "MANUAL",
+      }),
+    ];
+    const { selected } = selectLumpedSlate(deduped, 50);
+    expect(fxKey(selected[0]!)).toBe("rich1|rich2");
+  });
+
+  it("dominant-side affinity (sideOfMarket, not startsWith) orders goal-seated side candidates", () => {
+    const dom = { count: 4, detail: ["home goals diff +9", "H2H 3W/5", "form +2", "xG tilt"] };
+    const deduped = [
+      // Same goal-rich fixture, both goal-seated (≥ bar). The data side is
+      // HOME for the fixture; the AWAY-side DNB must NOT take the primary
+      // from the home-side DNB via arithmetic keys alone.
+      mk({
+        home: "Aff1",
+        away: "Aff2",
+        marketType: "dnb_away",
+        dominantSide: "home",
+        goalConfluence: dom,
+        modelProb: 0.62,
+        edge: 0.12,
+      }),
+      mk({
+        home: "Aff1",
+        away: "Aff2",
+        marketType: "dnb_home",
+        dominantSide: "home",
+        goalConfluence: dom,
+        modelProb: 0.58,
+        edge: 0.05,
+      }),
+    ];
+    const { selected } = selectLumpedSlate(deduped, 50);
+    // Both ship (one per fixture; 2nd may be companion) — but the fixture's
+    // PRIMARY must be the data-side (home) market.
+    const primary = selected.find((c) => fxKey(c) === "aff1|aff2");
+    expect(primary?.marketType).toBe("dnb_home");
+  });
+});
+
 const fxKey = (c: { home: string; away: string }): string =>
   `${c.home.toLowerCase()}|${c.away.toLowerCase()}`;
 
@@ -321,21 +403,39 @@ describe("[Phase 1] selectLumpedSlate — one-row-per-fixture invariants", () =>
     expect(byKey.get("t7|t8")?.stakePct).toBe(0.25);
   });
 
-  it("ranks by consensus → flagCount → |edge| → tier (not tier-major)", () => {
+  it("[2026-09-08 directive] ranks by data support first; consensus is the tie-break", () => {
     const deduped = [
-      // tier-C high-consensus beats tier-A low-consensus under the new rank
-      mk({ home: "R1", away: "R2", tier: "C", consensus: 9, flagCount: 2, edge: 0.02 }),
-      mk({ home: "R3", away: "R4", tier: "A", consensus: 5, flagCount: 2, edge: 0.02 }),
-      // same consensus: more green flags win even with a smaller edge
-      mk({ home: "R5", away: "R6", tier: "B", consensus: 7, flagCount: 5, edge: 0.02 }),
-      mk({ home: "R7", away: "R8", tier: "B", consensus: 7, flagCount: 1, edge: 0.5 }),
+      // tier-C high-consensus but THIN data (1 flag, DQS 55)…
+      mk({ home: "R1", away: "R2", tier: "C", consensus: 9, flagCount: 1, dqs: 55, edge: 0.02 }),
+      // …loses to equal-ish evidence: same flag/DQS, slightly lower consensus,
+      // but a tier-A league boost cannot rescue the thin-data row.
+      mk({ home: "R3", away: "R4", tier: "A", consensus: 5, flagCount: 1, dqs: 55, edge: 0.02 }),
+      // same evidence family, more flags beat fewer even with a smaller edge
+      mk({ home: "R5", away: "R6", tier: "B", consensus: 7, flagCount: 5, dqs: 55, edge: 0.02 }),
+      mk({ home: "R7", away: "R8", tier: "B", consensus: 7, flagCount: 1, dqs: 55, edge: 0.5 }),
+      // evidence-heavy row beats the high-consensus thin rows outright
+      mk({
+        home: "R9",
+        away: "R10",
+        tier: "B",
+        consensus: 5,
+        flagCount: 6,
+        greenFlagScore: 0.9,
+        dqs: 90,
+        modelProb: 0.75,
+        edge: 0.06,
+        lambdaBasis: "xg-ensemble",
+        h2hRecord: "3W-1D-1L",
+        methodTag: "MANUAL",
+      }),
     ];
     const { selected } = selectLumpedSlate(deduped, 50);
     expect(selected.map(fxKey)).toEqual([
-      "r1|r2", // consensus 9 (+0.05 league-1 boost)
-      "r5|r6", // consensus 7, 5 flags — beats 1 flag despite smaller edge
-      "r7|r8",
-      "r3|r4", // consensus 5 despite tier A
+      "r9|r10", // heavy independent evidence — the directive's #1 key
+      "r5|r6", // 5 data flags beat 1 flag despite the smaller edge
+      "r7|r8", // 1 flag but a large capped edge → still above the thin rows
+      "r1|r2", // equal thin evidence with R3: consensus 9 (tie-break) wins
+      "r3|r4", // tier-A boost does NOT rescue the thin-data row
     ]);
   });
 

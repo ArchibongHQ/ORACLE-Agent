@@ -392,3 +392,31 @@ describe("mapMarket — total corners [2026-09-07 P1.5]", () => {
     expect(t!.lineFilter?.("Corners - Over/Under total=9.5")).toBe(false);
   });
 });
+
+describe("[2026-09-08 — owner allowed-markets booking labels]", () => {
+  it("splits and maps Goal Bounds labels with side+band intact", () => {
+    expect(splitUnifiedLabel("Goal Bounds - Away 1-3")).toEqual({
+      cat: "Goal Bounds",
+      side: "Away 1-3",
+    });
+    const m = mapMarket("Goal Bounds - Away 1-3", null);
+    expect(m).not.toBeNull();
+    expect(m?.sportyMarket).toBe("Goal Bounds");
+    expect(m?.sportySelection).toBe("Away 1-3+");
+    expect(m?.family).toBe("multigoals");
+    const home = mapMarket("Goal Bounds - Home 3-5", null);
+    expect(home?.sportySelection).toBe("Home 3-5+");
+  });
+
+  it("maps Both Halves Under 1.5 - No and refuses the Yes/under leg", () => {
+    expect(splitUnifiedLabel("Both Halves Under 1.5 - No")).toEqual({
+      cat: "Both Halves Under 1.5",
+      side: "No",
+    });
+    const m = mapMarket("Both Halves Under 1.5 - No", null);
+    expect(m?.sportyMarket).toBe("Both Halves Under 1.5");
+    expect(m?.sportySelection).toBe("No");
+    expect(m?.family).toBe("half");
+    expect(mapMarket("Both Halves Under 1.5 - Yes", null)).toBeNull();
+  });
+});
