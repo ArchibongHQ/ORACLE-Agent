@@ -806,8 +806,11 @@ def _sportybet_event_to_record(ev: dict, league: str, league_id: str = "") -> Op
     # Bahia / Desportivo Brasil as e-sports and silently dropped real fixtures.
     if _SRL_VIRTUAL_RE.search(league) or _SRL_VIRTUAL_RE.search(home) or _SRL_VIRTUAL_RE.search(away):
         return None
-    if _YOUTH_RESERVE_WOMEN_RE.search(league):
-        return None
+    # [2026-09-07 owner — Step 4] U21/U23/youth/reserve/women leagues are REAL
+    # fixtures with REAL scraped data — NEVER dropped at scrape time. The engine
+    # pivots their candidate pool to goals-markets only (shouldPivotGoalsOnly).
+    # The old `return None` here was what silently removed Damac U21, AL Taawoun
+    # U21, AL Wahda U23 etc. from the lake despite 900+ markets of real data.
     try:
         kickoff = datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc).strftime(
             "%Y-%m-%dT%H:%M:%SZ"

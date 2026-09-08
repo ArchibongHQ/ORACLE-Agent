@@ -710,9 +710,11 @@ def main():
                     f'GF/GA {d.get("gf", "?")}/{d.get("ga", "?")} (diff {d.get("diff", "?")})')
         out.append(_row('Standings', _std('home'), _std('away')))
         g = stats.get('goals') or {}
+        hg = g.get('home') or {}
+        ag = g.get('away') or {}
         out.append(_row('Season goals scored/conceded',
-                        f'{_fmt(g.get("homeScored"))}/{_fmt(g.get("homeConceded"))}',
-                        f'{_fmt(g.get("awayScored"))}/{_fmt(g.get("awayConceded"))}'))
+                        f'{_fmt(hg.get("avg_scored"))}/{_fmt(hg.get("avg_conceded"))}',
+                        f'{_fmt(ag.get("avg_scored"))}/{_fmt(ag.get("avg_conceded"))}'))
         sc = stats.get('scoringConceding') or {}
 
         def _sc(side):

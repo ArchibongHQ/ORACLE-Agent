@@ -490,6 +490,9 @@ export interface EnsembleInfo {
    *  weakest basis; DQS is capped and goals markets face the
    *  ≥2-corroboration rule). Surfaced on every candidate (BTB §8). */
   lambdaBasis: "xg-ensemble" | "scoring-rates" | "league-baseline";
+  /** [2026-09-07 owner — Step 2] True when the ensemble λ SPLIT was
+   *  market-anchored (thin per-team sample + 1X2 present). */
+  marketAnchored?: boolean;
   formMultiplier: number;
   shrinkageFactor: number;
   nHome: number;
@@ -969,6 +972,35 @@ export function buildEnsembleLambda(
     lA = lA * (1 - shrinkageFactor) + leagueLambda * shrinkageFactor;
   }
 
+  // [2026-09-07 owner — Step 2: market-anchored λ re-centering]
+  // With thin per-team samples the 1-2 match λ carries almost no supremacy
+  // resolution: the model prices sides as near-coin-flips while the book's
+  // de-vigged 1X2 reflects real team quality (lineups, travel, motivation).
+  // Ranked by edge, that produced the away-underdog flood — every away leg
+  // looked +EV against a home-shaded book. When samples <
+  // VL.marketAnchorMinSamples AND the book lists a 1X2, blend the SPLIT (not
+  // the total; totals depth still rides the model) toward the market-implied
+  // split via deriveOddsConsistentSplit. Benter: on thin data the de-vigged
+  // market is a better prior than a 1-match average.
+  let marketAnchored = false;
+  const anchorMin = VL_CONSTS.marketAnchorMinSamples;
+  const anchorW = VL_CONSTS.marketAnchorWeight;
+  const oh1 = fx.odds?.["1x2"]?.home ?? null;
+  const od1 = fx.odds?.["1x2"]?.draw ?? null;
+  const oa1 = fx.odds?.["1x2"]?.away ?? null;
+  if (n < anchorMin && oh1 && od1 && oa1) {
+    const useShinAnchor = String(process.env.ORACLE_SHIN_DEVIG ?? "on").toLowerCase() !== "off";
+    const fair1 = useShinAnchor
+      ? (shinDevig3(oh1, od1, oa1) ?? devig3(oh1, od1, oa1))
+      : devig3(oh1, od1, oa1);
+    if (fair1) {
+      const split1 = deriveOddsConsistentSplit(lH + lA, fair1);
+      lH = lH * (1 - anchorW) + split1.lambdaHome * anchorW;
+      lA = lA * (1 - anchorW) + split1.lambdaAway * anchorW;
+      marketAnchored = true;
+    }
+  }
+
   // Cap at sane bounds.
   lH = Math.max(0.3, Math.min(5.0, lH));
   lA = Math.max(0.3, Math.min(5.0, lA));
@@ -1085,6 +1117,7 @@ export function buildEnsembleLambda(
       lADc,
       hasRealXg,
       lambdaBasis,
+      marketAnchored,
       formMultiplier,
       shrinkageFactor,
       nHome,
@@ -2072,6 +2105,17 @@ export interface FixtureAnalysis {
    *  EVERY scraped field (rawScraped) — feeds green flags, BTTS/corners
    *  pricing, weather/SOT λ tilts, DQS breadth, and the or-side re-rank. */
   dataSignals?: DataConsumptionSignals;
+  /** [2026-09-07 owner — Step 1 seatCarry] goals-family candidates carried
+   *  through the min-edge / EV bars on a goal-rich fixture (the Al Hilal case:
+   *  data carries the fixture, the book is efficient — the goals market still
+   *  ships at slim/zero edge rather than the fixture dying to side underdogs). */
+  seatCarryNotes?: string[];
+  /** [2026-09-07 owner — Step 2] True when the ensemble λ split was
+   *  market-anchored (thin per-team sample + 1X2 present) — the fix for the
+   *  Al Hilal veto cascade: thin-data model λ diverged from the market, so
+   *  every side derivative was cross-market-vetoed before a goals market could
+   *  surface. */
+  lambdaMarketAnchored?: boolean;
 }
 
 export interface SanityGateReport {
@@ -4016,6 +4060,19 @@ export function isGoalsFamilyMarket(mt: string): boolean {
   );
 }
 
+// [2026-09-07 owner — Step 4] U21/U23/youth/reserve/women leagues are REAL
+// fixtures with REAL scraped data — they are NEVER dropped. But the
+// side/deterministic read there is thin, so their candidate pool is pivoted to
+// GOALS-family markets only (Over/Under totals, BTTS, team totals, HT/SH).
+// Mirrors the runtime srlPatterns YOUTH_RESERVE_WOMEN_RE shape — the engine
+// cannot import @oracle/runtime (layering); the srlPatterns parity test keeps
+// the two literals in lock-step.
+const PIVOT_GOALS_ONLY_RE =
+  /\b(u\d{1,2}|u-\d{1,2}|youth|junior|juniors|reserves?|reservas?|reservisten?\b|b[\s-]?team|women|womens|wom[ae]n|ladies|femenino|feminino|da[mv]s|sa[mv]\b)/i;
+export function shouldPivotGoalsOnly(league: string | null | undefined): boolean {
+  return !!league && PIVOT_GOALS_ONLY_RE.test(league);
+}
+
 export function analyzeFixture(
   fx: OracleEngineFixture,
   nowUtc: Date,
@@ -4259,7 +4316,13 @@ export function analyzeFixture(
         goalCorroborationNotes.push(`recency goals ${combined.toFixed(1)}/match`);
     }
   }
-  const goalCorroborations = goalCorroborationNotes.length;
+  // [2026-09-07 owner — Step 2/3] A market-anchored λ split (thin sample +
+  // book 1X2 present) IS quantitative corroboration for the goals read — it
+  // reproduces the market's own probability split (Benter: the de-vigged
+  // market is the best estimate when the model sample is thin). Count it so
+  // fallback-λ goals markets on efficient-book fixtures (Al Hilal: 2.75 gpg,
+  // 1002 markets) pass the ≥2 corroboration bar instead of being vetoed.
+  const goalCorroborations = goalCorroborationNotes.length + (info.marketAnchored === true ? 1 : 0);
 
   // [2026-08-31 RC9 fix] Per-team H2H record — now functional end-to-end
   // (adapter preserves team names; this resolves them to the fixture's sides).
@@ -4313,6 +4376,9 @@ export function analyzeFixture(
   // of these; a fixture with zero corroboration produces zero candidates
   // ("no corroborating flags" can no longer reach the Top-39).
   const statBacking: string[] = [];
+  // [2026-09-07 owner — Step 1 seatCarry] Fixture-level notes for goals-family
+  // candidates carried through the min-edge / EV bars on goal-rich fixtures.
+  const seatCarryNotes: string[] = [];
   if (info.hasRealXg) statBacking.push("real xG data");
   if (
     s0.goals?.home?.avg_scored != null &&
@@ -4822,9 +4888,17 @@ export function analyzeFixture(
       // book-internal DC/DNB/AH check ONLY.
       const gate5MinN = Math.min(fx.nHome ?? 0, fx.nAway ?? 0);
       const gate5Tol = gate5MinN < 3 ? 0.1 : gate5MinN < 6 ? 0.06 : 0.03;
-      if (derived != null && Math.abs(qFair - derived) > gate5Tol) {
+      // [2026-09-07 owner — Step 3] When the ensemble λ split was
+      // market-anchored, the market-anchored grid (lHg/lAg) reproduces the
+      // book's own de-vigged 1X2 by construction — a residual gap against an
+      // AH/DC quote is discretization noise, not book-internal inconsistency.
+      // Widen the tolerance to 20pp so the fixture's side derivatives survive
+      // to be re-ranked by the side-data gate (the objective: gates must not
+      // blind the analysis to the fixture's granular data).
+      const gate5EffectiveTol = info.marketAnchored === true ? 0.2 : gate5Tol;
+      if (derived != null && Math.abs(qFair - derived) > gate5EffectiveTol) {
         vetoedBy.push(
-          `${raw.label}: cross-market inconsistent quote (de-vigged ${(qFair * 100).toFixed(1)}% vs grid-derived ${(derived * 100).toFixed(1)}%, tol ${(gate5Tol * 100).toFixed(0)}pp @ n=${gate5MinN})`
+          `${raw.label}: cross-market inconsistent quote (de-vigged ${(qFair * 100).toFixed(1)}% vs grid-derived ${(derived * 100).toFixed(1)}%, tol ${(gate5EffectiveTol * 100).toFixed(0)}pp @ n=${gate5MinN})`
         );
         continue;
       }
@@ -5029,14 +5103,32 @@ export function analyzeFixture(
     // full 2pp. The 12pp implausible-edge cap above still applies to both.
     const occam = occamPenaltyFor(raw.sourcesCited);
     const adjustedEdgePp = rawEdgePp - occam;
+    // [2026-09-07 owner — Step 1 seatCarry] The engine's objective is the
+    // market the fixture's DATA supports most, not the largest arithmetic edge.
+    // A goal-rich fixture (confluence >= bar) whose goals-family candidate is
+    // priced at a fair/slim market (efficient book — exactly Al Hilal @ 2.75
+    // gpg, 1002 markets) must still carry its goals market rather than dying on
+    // the min-edge bar and leaving the fixture to side underdogs. SeatCarry:
+    // goals-family pick on a goal-rich fixture sails through the min-edge bar
+    // at zero/slim edge and the EV floor at >= -0.5pp (never meaningfully -EV),
+    // flagged in gateReasons so the trade is visible.
+    const seatCarry =
+      ds.goalConfluence != null &&
+      ds.goalConfluence.count >= VL_CONSTS.goalRichConfluenceMin &&
+      isGoalsFamilyMarket(raw.marketType);
     const minEdgePp = strongScrapedBacking ? 1.2 : MIN_EDGE_PCT;
-    if (adjustedEdgePp < minEdgePp) {
+    if (adjustedEdgePp < minEdgePp && !seatCarry) {
       // [2026-08-31 RC5 fix] No longer silent — the report must answer
       // "why is this market missing?" (the 08-31 audit's unanswerable question).
       vetoedBy.push(
         `${raw.label}: below min-edge (${adjustedEdgePp.toFixed(1)}pp < ${minEdgePp}pp bar)`
       );
       continue;
+    }
+    if (seatCarry && adjustedEdgePp < minEdgePp) {
+      seatCarryNotes.push(
+        `${raw.label}: SEAT-CARRY goal-rich (${ds.goalConfluence?.count ?? 0}/${VL_CONSTS.goalRichConfluenceMin}) — edge ${adjustedEdgePp.toFixed(1)}pp below the ${minEdgePp}pp bar carried`
+      );
     }
 
     // [Phase 7 #4] True-EV floor at the OFFERED price (evGate.ts's
@@ -5047,7 +5139,10 @@ export function analyzeFixture(
     // S-class gate at 3.17pts/4.7% while true EV = p*odds-1 = -1.16%). EV here
     // is computed from the REAL joined odds (findBookOdds), not de-vigged
     // fair-price proxies — exactly the "EV from real joined odds" defect fix.
-    if (!(ev > V3_EV_FLOOR_DEFAULT)) {
+    // seatCarry relaxes the floor to -0.5pp (rounded-fair efficient market)
+    // but NEVER allows a meaningfully negative-EV recommendation.
+    const evFloor = seatCarry ? -0.005 : V3_EV_FLOOR_DEFAULT;
+    if (!(ev > evFloor)) {
       // [2026-08-31 RC5 fix] Traced, not silent.
       vetoedBy.push(
         `${raw.label}: negative true EV at offered price (${(ev * 100).toFixed(1)}%) after market-prior blend`
@@ -5143,6 +5238,19 @@ export function analyzeFixture(
       // must at least be direction-supported by the low-scoring regime.
       // [v3 §6c] Covers under15/25/35 plus quarter-lines and FH unders.
       if (!regime.lowScoring) continue;
+    }
+
+    // [2026-09-07 owner — Step 4] Youth/reserve/women league pivot: this is a
+    // REAL fixture (kept — never dropped at scrape or analysis), but only
+    // GOALS-family markets ship from it. Side marks (DNB/AH/DC-1X/DC-X2/
+    // either-half/qualify/HT-FT win-required) are skipped with a clear reason —
+    // the thin deterministic read there must not produce junk side picks.
+    if (shouldPivotGoalsOnly(fx.league)) {
+      const pureSidePivot = sideOfMarket(mtStr) !== "neutral" && !isGoalsFamilyMarket(mtStr);
+      if (pureSidePivot) {
+        vetoedBy.push(`${raw.label}: youth/reserve/women league pivot — goals-market only`);
+        continue;
+      }
     }
 
     // [2026-08-31 H2 fix — market-contradiction guard] Two invariant checks
@@ -5711,6 +5819,77 @@ export function analyzeFixture(
     top[i] = best;
   }
 
+  // ── [2026-09-07 owner — Step 1: side-data-support gate] ────────────────────
+  // The delivered card drifted to AWAY UNDERDOGS because pure side markets
+  // (DNB / AH / DC-1X / DC-X2 / HT-FT / qualify) shipped on arithmetic edge
+  // alone: thin-data λ prices sides as near-coin-flips while the book shades
+  // the home favourite (lineups, travel, motivation), so every away leg looked
+  // +EV. THE OBJECTIVE IS THE OPPOSITE — the pick must be the market the
+  // fixture's OWN scraped data supports most. This gate re-ranks any top-side
+  // candidate whose side is unsupported (no data side) OR contradicted by the
+  // data side (dominantSide goals differential, else H2H win share >=60% on
+  // >=3 meetings, else recent-form differential >= +2). No data side → NO side
+  // bet: re-rank to the best goals/corners/neutral alternative; only when
+  // nothing better exists does the side pick get dropped outright.
+  const dataSideOf = (): "home" | "away" | null => {
+    if (ds.dominantSide) return ds.dominantSide;
+    if ((s0.h2h?.total ?? 0) >= 3 && h2hRec.sample >= 3) {
+      const wh = h2hRec.homeWins;
+      const wa = h2hRec.awayWins;
+      const dr = h2hRec.draws;
+      const tot = wh + wa + dr;
+      if (tot >= 3 && wh / tot >= 0.6) return "home";
+      if (tot >= 3 && wa / tot >= 0.6) return "away";
+    }
+    const fh5 = (s0.form?.home?.last5 ?? "").toUpperCase();
+    const fa5 = (s0.form?.away?.last5 ?? "").toUpperCase();
+    const wd = (s: string): number => (s.match(/W/g) ?? []).length - (s.match(/L/g) ?? []).length;
+    if (fh5.length > 0 && fa5.length > 0) {
+      const d = wd(fh5) - wd(fa5);
+      if (d >= 2) return "home";
+      if (d <= -2) return "away";
+    }
+    return null;
+  };
+  const dataSide = dataSideOf();
+  const gateFamilyPref = (alt: OracleBetCandidate): number => {
+    if (sideOfMarket(alt.marketType) === "neutral") return 0; // pure markets
+    if (isGoalsFamilyMarket(alt.marketType)) return 1; // goals leg before side
+    if (alt.marketType.startsWith("corners")) return 0; // corners are neutral
+    return 2; // remaining side markets last
+  };
+  for (let i = 0; i < top.length; i++) {
+    const c = top[i]!;
+    const cSide = sideOfMarket(c.marketType);
+    if (cSide === "neutral") continue;
+    if (isGoalsFamilyMarket(c.marketType)) continue; // goals/HT/either-half = GOALS carry, not a side bet
+    if (/and_(over|under)|_or_over|_or_under/.test(c.marketType)) continue; // compounds handled above
+    if (dataSide != null && cSide === dataSide) continue; // data backs this side — ships
+    const alternatives = sideSupportedAlternatives(c);
+    if (alternatives.length === 0) {
+      top.splice(i, 1);
+      i--;
+      vetoedBy.push(
+        `side-data gate: ${c.marketType} side ${cSide} unsupported (data side ${dataSide ?? "none"}) — dropped, no data-backed alternative`
+      );
+      continue;
+    }
+    const best = [...alternatives].sort(
+      (a, b) =>
+        dataSupportScoreOf(b, VL_CONSTS.minModelProb) -
+          dataSupportScoreOf(a, VL_CONSTS.minModelProb) ||
+        gateFamilyPref(a) - gateFamilyPref(b) ||
+        (b.modelProb ?? 0) - (a.modelProb ?? 0) ||
+        (b.ev ?? 0) - (a.ev ?? 0)
+    )[0]!;
+    vetoedBy.push(
+      dataSide == null
+        ? `side-data gate: ${c.marketType} (no data side) → ${best.marketType}`
+        : `side-data gate: ${c.marketType} on ${cSide} contradicts data side ${dataSide} → ${best.marketType}`
+    );
+    top[i] = best;
+  }
+
   // O5 fold: the VL-2 early-season deflator multiplies method confidence.
   const methodConfPostGates =
     methodVerdict && protocol.earlySeasonDeflator < 1
@@ -5737,10 +5916,15 @@ export function analyzeFixture(
 
   const built: FixtureAnalysis = {
     ...base,
+    // [2026-09-07 owner — Step 1] goal-rich seat-carry notes for the report.
+    ...(seatCarryNotes.length > 0 ? { seatCarryNotes: [...seatCarryNotes] } : {}),
     status,
     lH,
     lA,
     ensemble: info,
+    // [2026-09-07 owner — Step 2] expose whether the lambda split was
+    // market-anchored (thin samples + 1X2 present) for the report/panel.
+    lambdaMarketAnchored: info.marketAnchored === true,
     pHome,
     pDraw,
     pAway,
@@ -6358,6 +6542,9 @@ export function runOracleBetMarketEngine(
     if (v.includes("no corroborating scraped signal")) return "zero corroboration";
     if (v.includes("capped")) return "implausible-edge cap";
     if (v.includes("NO BET (news)")) return "news conflict";
+    if (v.includes("youth/reserve/women league pivot")) return "youth/women goals-pivot";
+    if (v.includes("side-data gate")) return "side-data support";
+    if (v.includes("or-side re-rank")) return "or-side re-rank";
     return "other";
   };
   const vetoCensusByCategory: Record<string, number> = {};

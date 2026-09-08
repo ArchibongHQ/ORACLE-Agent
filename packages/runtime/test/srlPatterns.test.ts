@@ -33,6 +33,10 @@ const REPO_ROOT = join(__dir, "../../..");
 const TS_SOURCE_PATH = join(REPO_ROOT, "packages/runtime/src/srlPatterns.ts");
 const PY_SOURCE_PATH = join(REPO_ROOT, "tools/acquire_daily.py");
 const SF_SOURCE_PATH = join(REPO_ROOT, "tools/scrape_fixtures.py");
+const ENGINE_SOURCE_PATH = join(
+  REPO_ROOT,
+  "packages/engine/src/marketsV3/oracleBetMarketEngine.ts"
+);
 
 function extractTsPattern(src: string): { body: string; flags: string } {
   const m = src.match(/SRL_VIRTUAL_RE\s*=\s*\/((?:\\.|[^/\\])+)\/([a-zA-Z]*)/);
@@ -74,6 +78,29 @@ describe("SRL_VIRTUAL_RE cross-language parity (TS vs Python mirror)", () => {
     if (m) {
       expect(m[1]).toBe(ts.body);
     }
+  });
+});
+
+describe("[2026-09-07 Step 4] youth/reserve/women — REAL fixtures, never dropped; engine PIVOT_GOALS_ONLY_RE parity", () => {
+  const tsSrc = readFileSync(TS_SOURCE_PATH, "utf8");
+  const engineSrc = readFileSync(ENGINE_SOURCE_PATH, "utf8");
+  const tsM = tsSrc.match(/YOUTH_RESERVE_WOMEN_RE\s*=\s*\/((?:\\.|[^/\\])+)\/[a-z]*/);
+  const engM = engineSrc.match(/PIVOT_GOALS_ONLY_RE\s*=\s*\/((?:\\.|[^/\\])+)\/[a-z]*/);
+  if (!tsM || !engM) throw new Error("regex literals not located");
+
+  it("engine PIVOT_GOALS_ONLY_RE body is byte-identical to YOUTH_RESERVE_WOMEN_RE", () => {
+    expect(engM[1]).toBe(tsM[1]);
+  });
+
+  it("user-visible leagues that were dropped now PARSE as pivot (not vetoed fixture)", () => {
+    const re = new RegExp(tsM[1]!, "i");
+    expect(re.test("Saudi Arabia U21 League")).toBe(true);
+    expect(re.test("UAE U23")).toBe(true);
+    expect(re.test("Reserve League")).toBe(true);
+    expect(re.test("Women's Championship")).toBe(true);
+    // Real clubs whose names merely contain tokens must NOT falsely pivot.
+    expect(re.test("Saudi Pro League")).toBe(false);
+    expect(re.test("Premier League")).toBe(false);
   });
 });
 
@@ -140,8 +167,8 @@ describe("SRL_VIRTUAL_RE / isSrlVirtualLabel behavioral spot checks", () => {
     "Kilmarnock",
     "Bundesliga",
     "Brazil Serie A",
-    "Campeonato Paulista A2",  // "A2" is a division, not a youth age-group
-    "Premier League 2",        // "2" is not an age-group token
+    "Campeonato Paulista A2", // "A2" is a division, not a youth age-group
+    "Premier League 2", // "2" is not an age-group token
   ])("isYouthReserveWomenLabel(%j) === false (no false-positive)", (label) => {
     expect(isYouthReserveWomenLabel(label)).toBe(false);
   });
