@@ -308,6 +308,39 @@ export function deriveDataConsumption(fx: OracleEngineFixture): DataConsumptionS
       gCount++;
       goalDetail.push("FH share");
     }
+    // Indicator 7 — goals-per-minute density (goalMinutes histogram, B-0/P8
+    // token-host shell — fires only once the scraper actually captures it).
+    // Tolerant shape: {home:[{minute,n}|counts], away:[...]} or a raw list.
+    // Counts a goal every time the binned histogram sums to ≥ 3 on either
+    // side — the directive's "per minutes goal" evidence input. Fail-open:
+    // absent goalMinutes (today's lake) adds nothing, exactly like every
+    // other indicator here.
+    {
+      const gmObj = st["goalMinutes"] as Record<string, unknown> | undefined;
+      if (gmObj) {
+        const binTotal = (side: unknown): number => {
+          if (!Array.isArray(side)) return 0;
+          let total = 0;
+          for (const bin of side) {
+            if (typeof bin === "number") total += bin;
+            else if (bin && typeof bin === "object") {
+              const v =
+                (bin as Record<string, unknown>)["n"] ??
+                (bin as Record<string, unknown>)["goals"] ??
+                (bin as Record<string, unknown>)["count"];
+              if (typeof v === "number") total += v;
+            }
+          }
+          return total;
+        };
+        const homeGoals = binTotal(gmObj["home"]);
+        const awayGoals = binTotal(gmObj["away"]);
+        if (homeGoals >= 3 || awayGoals >= 3) {
+          gCount++;
+          goalDetail.push(`per-min goals ${Math.max(homeGoals, awayGoals)}`);
+        }
+      }
+    }
     if (gh) {
       gCount++;
       goalDetail.push("season goals");

@@ -137,4 +137,39 @@ describe("[2026-09-06] data-consumption confluence counters", () => {
     );
     expect(ds.fhConfluence).toBeUndefined();
   });
+
+  it("[2026-09-09 — P8 wiring] goals-per-minute histogram feeds the goal confluence (Indicator 7)", () => {
+    // goalMinutes is a B-0/P8 token-host shell: the scraper does NOT capture it
+    // yet (today's lake is 0/202), so this must fire ONLY when the histogram is
+    // actually present and dense (side sum ≥ 3) — and stay inert otherwise.
+    const dense = deriveDataConsumption(
+      mk({
+        stats: {
+          goalMinutes: {
+            home: [
+              { minute: 12, n: 1 },
+              { minute: 34, n: 1 },
+              { minute: 51, n: 1 },
+              { minute: 78, n: 1 },
+            ],
+            away: [{ minute: 23, n: 1 }],
+          },
+        },
+      } as Record<string, unknown>)
+    );
+    // home sums to 4 ≥ 3 → the indicator fires
+    expect(dense.goalConfluence).toBeDefined();
+    expect(dense.goalConfluence!.detail.some((d) => d.startsWith("per-min goals"))).toBe(true);
+
+    const sparse = deriveDataConsumption(
+      mk({
+        stats: { goalMinutes: { home: [{ minute: 12, n: 1 }], away: [] } },
+      } as Record<string, unknown>)
+    );
+    // sums are 1 and 0 — never fabricate above the 3-goal bar
+    expect(sparse.goalConfluence).toBeUndefined();
+
+    const absent = deriveDataConsumption(mk({ stats: {} }));
+    expect(absent.goalConfluence).toBeUndefined();
+  });
 });

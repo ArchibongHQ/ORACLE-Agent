@@ -1205,7 +1205,7 @@ def main():
         'topAssists': 'creator presence → goals-support flag',
         'topGoals': 'poacher presence → goals-support flag',
         'matchStats': 'post-live SOT/shots → SOT λ tilt (shadow)',
-        'goalMinutes': 'SIR-token shell (P8) — not captured yet',
+        'goalMinutes': 'per-min goals histogram → goal confluence Indicator 7 (data-gated)',
         'injuries': 'SIR-token shell (P8) — not captured yet',
     }
     AUDIT_ROWS = [(k, t, _AUDIT_NOTES.get(k, '')) for k, t in sorted(_AUDIT_TIERS.items())]
