@@ -34,12 +34,20 @@ class TestScrapePh8Exclusion(unittest.TestCase):
                 _ev("A", "B", league), league)
             self.assertIsNone(rec, f"{league} should drop")
 
-    def test_youth_reserve_women_dropped(self):
+    def test_youth_reserve_women_KEPT_owner_step4(self):
+        # [2026-09-07 owner — Step 4, commit c0cbc86] U21/U23/youth/reserve/women
+        # leagues are REAL fixtures with REAL scraped data (900+ markets) — they
+        # must NOT be dropped at scrape time. The engine pivots their candidate
+        # pool to goals-markets only (shouldPivotGoalsOnly) downstream. The old
+        # Phase-8 `return None` here silently removed Damac U21 v AL Riyadh U21,
+        # AL Wahda v AL Dhafra U23, Molde FK 2 v Aalesund 2 — all of which appear
+        # on the owner's delivered cards. The TS runtime gate (selectFixtures.ts)
+        # was simultaneously retired for this class.
         for league in ("U19 Bundesliga", "Women's Super League",
                        "Reserve League", "Liga Reservisten",
                        "Primera Division Femenino", "B Team League"):
             rec = sf._sportybet_event_to_record(_ev("A", "B", league), league)
-            self.assertIsNone(rec, f"{league} should drop")
+            self.assertIsNotNone(rec, f"{league} should be KEPT (owner Step 4)")
 
     def test_senior_leagues_keep(self):
         # "Premier League 2" is NOT covered (standalone number, no age-group);

@@ -730,3 +730,138 @@ class TestParseMatchStats:
         from scrape_fixtures import _parse_match_stats
         assert _parse_match_stats(None) is None
         assert _parse_match_stats({"match": {}}) is None
+
+
+# ── [2026-09-09] Id-keying drift + cross-sport collision regression tests ─────
+# Fixtures are trimmed copies of LIVE 2026-09-09 responses (AEK Athens, uid 3250 /
+# _id 122668, season 140786). They pin the root-cause fixes for the 0/202
+# granular coverage in the 2026-09-08 lake: lastxextended fetched by `_id`
+# silently returned a TENNIS player's doc (uid 122668 is a tennis player),
+# possession_value was keyed by uid while the parser only tried `_id`, and
+# topgoals entries moved to a `teams: {uid: {...}}` shape.
+
+
+def _uid_lastx_doc():
+    """Football doc as returned by stats_team_lastxextended/3250 (uid-keyed)."""
+    return {
+        "team": {"_doc": "team", "_id": 3250, "name": "AEK Athens"},
+        "matches": [
+            {
+                "_sid": 1,
+                "result": {"home": 1, "away": 0, "winner": "home"},
+                "periods": {"ft": {"home": 1, "away": 0}, "p1": {"home": 1, "away": 0}},
+                "corners": {"home": 7, "away": 3},
+                "teams": {
+                    "home": {"_id": 122668, "uid": 3250, "name": "AEK Athens"},
+                    "away": {"_id": 999, "uid": 888, "name": "Opponent"},
+                },
+            },
+            {
+                "_sid": 1,
+                "result": {"home": 0, "away": 2, "winner": "away"},
+                "periods": {"ft": {"home": 0, "away": 2}, "p1": {"home": 0, "away": 1}},
+                "corners": {"away": 3, "home": 3},
+                "teams": {
+                    "home": {"_id": 777, "uid": 666, "name": "Other"},
+                    "away": {"_id": 122668, "uid": 3250, "name": "AEK Athens"},
+                },
+            },
+        ],
+    }
+
+
+def _tennis_lastx_doc():
+    """What stats_team_lastxextended/122668 ACTUALLY returned (cross-sport collision)."""
+    return {
+        "team": {"_doc": "team", "_id": 6857681, "name": "Daniel, Jaeda"},
+        "matches": [
+            {"_doctype": "tennis", "_sid": 5, "teams": {"home": {"_id": 6857681, "uid": 122668},
+                                                        "away": {"_id": 10218268, "uid": 777}}},
+        ],
+    }
+
+
+class TestUidKeyedLastxParsers:
+    def test_corners_matched_by_uid_when_doc_fetched_by_uid(self):
+        from scrape_fixtures import _parse_recent_form_corners
+        d = _uid_lastx_doc()
+        # home = 7 (venue home, queried team is home) + 3 (venue away, queried is away)
+        assert _parse_recent_form_corners(d, "home") == 5.0
+        # against: 3 + 3
+        assert _parse_recent_form_corners(d, "home", conceded=True) == 3.0
+
+    def test_recent_goals_matched_by_uid(self):
+        from scrape_fixtures import _parse_recent_form_goals
+        out = _parse_recent_form_goals(_uid_lastx_doc())
+        assert out == {"scored_avg": 1.5, "conceded_avg": 0.0, "n": 2}
+
+    def test_match_details_ht_by_uid(self):
+        from scrape_fixtures import _parse_recent_match_details
+        out = _parse_recent_match_details(_uid_lastx_doc())
+        assert out is not None and len(out) == 2
+        assert out[0] == {"venue": "home", "gf": 1.0, "ga": 0.0, "htGf": 1, "htGa": 0}
+        assert out[1]["venue"] == "away"
+        assert out[1]["gf"] == 2.0 and out[1]["htGf"] == 1
+
+    def test_tennis_doc_yields_none_not_wrong_data(self):
+        from scrape_fixtures import _parse_recent_form_corners
+        from scrape_fixtures import _parse_recent_form_goals
+        t = _tennis_lastx_doc()
+        assert _parse_recent_form_corners(t, "home") is None
+        assert _parse_recent_form_goals(t) is None
+
+
+class TestPossessionValueDualKey:
+    def _doc(self):
+        return {"stats": {"uniqueteams": {
+            "3250": {  # uid-keyed (live 2026-09-09 regime)
+                "shots_on_goal": {"average": 3.67},
+                "corner_kicks": {"average": 5.0},
+                "ball_possession": {"average": 48.0},
+            },
+        }}}
+
+    def test_uid_key_resolves_home_side(self):
+        from scrape_fixtures import _parse_possession_value
+        out = _parse_possession_value(self._doc(), 122668, None, 3250, None)
+        assert out is not None and "home" in out
+        assert out["home"]["corners_avg"] == 5.0
+
+    def test_id_key_still_resolves_when_uid_keying_absent(self):
+        from scrape_fixtures import _parse_possession_value
+        doc = {"stats": {"uniqueteams": {
+            "122668": {"corner_kicks": {"average": 4.0}},
+        }}}
+        out = _parse_possession_value(doc, 122668, None, None, None)
+        assert out is not None and out["home"]["corners_avg"] == 4.0
+
+    def test_neither_key_gives_none(self):
+        from scrape_fixtures import _parse_possession_value
+        assert _parse_possession_value(self._doc(), 1, 2, 3, 4) is None
+
+
+class TestTopGoalsTeamsDictShape:
+    def test_uid_keyed_teams_dict_matches(self):
+        from scrape_fixtures import _parse_top_goals
+        doc = {"players": [
+            {"player": {"name": "Other Guy"}, "teams": {"42": {"goals": 9}}},
+            {"player": {"name": "Marin, Razvan"}, "teams": {"3250": {"goals": 1}}},
+        ]}
+        assert _parse_top_goals(doc, 122668, 3250) == {
+            "top_scorer_goals": 1, "top_scorer_name": "Marin, Razvan"}
+
+    def test_no_total_fallback(self):
+        from scrape_fixtures import _parse_top_goals
+        doc = {"players": [
+            {"player": {"name": "League Leader"}, "teams": {"42": {"goals": 9}},
+             "total": {"goals": 9}},
+        ]}
+        assert _parse_top_goals(doc, 122668, 3250) is None
+
+    def test_legacy_flat_shape_still_works(self):
+        from scrape_fixtures import _parse_top_goals
+        doc = {"players": [
+            {"player": {"name": "Legacy"}, "team": {"_id": 122668}, "goals": 4},
+        ]}
+        assert _parse_top_goals(doc, 122668, 3250) == {
+            "top_scorer_goals": 4, "top_scorer_name": "Legacy"}

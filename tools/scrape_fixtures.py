@@ -1817,7 +1817,11 @@ def _parse_rest_congestion(
 
 
 def _parse_possession_value(
-    uniqueteamstats_data: dict, home_id: Optional[int], away_id: Optional[int]
+    uniqueteamstats_data: dict,
+    home_id: Optional[int],
+    away_id: Optional[int],
+    home_uid: Optional[int] = None,
+    away_uid: Optional[int] = None,
 ) -> Optional[dict]:
     """Extract season-aggregate shots/corners/possession per team from
     stats_season_uniqueteamstats — the possession-value proxy feeding the engine's
@@ -1825,10 +1829,13 @@ def _parse_possession_value(
     API, confirmed live-probed 2026-06-23; shots_on_goal + shots_off_goal is the
     closest available shot-volume proxy).
 
-    Live gismo shape: stats.uniqueteams is keyed by the "uniqueteam" doctype id,
-    which equals the team's match_info `_id` (NOT the `uid` that stats_season_overunder
-    uses — verified live 2026-06-23 against sr:match:66457034). Each stat is
-    {average, total, matches} over the season; `average` is what feeds the model.
+    [2026-09-09 id-keying drift fix] The doc's `stats.uniqueteams` dict was
+    verified 2026-06-23 to key by the team's match_info `_id`; live re-probe
+    2026-09-09 (AEK Athens uid 3250 / _id 122668, season 140786) shows it is now
+    keyed by the **uid** — the `_id` key missed entirely (home half silently
+    absent). The parser now tries uid FIRST then `_id` per side, so both keying
+    regimes resolve. Each stat is {average, total, matches} over the season;
+    `average` is what feeds the model.
     """
     if not uniqueteamstats_data:
         return None
@@ -1836,8 +1843,15 @@ def _parse_possession_value(
     if not isinstance(teams, dict):
         return None
     result: dict[str, dict] = {}
-    for label, tid in (("home", home_id), ("away", away_id)):
-        entry = teams.get(str(tid)) if tid is not None else None
+    for label, tid, tuid in (
+        ("home", home_id, home_uid),
+        ("away", away_id, away_uid),
+    ):
+        entry = None
+        for cand in (tuid, tid):  # uid-first: the live keying regime
+            entry = teams.get(str(cand)) if cand is not None else None
+            if isinstance(entry, dict):
+                break
         if not isinstance(entry, dict):
             continue
         out: dict[str, float] = {}
@@ -1856,6 +1870,45 @@ def _parse_possession_value(
     return result or None
 
 
+def _lastx_doc_for(
+    team_uid: Optional[int], team_id: Optional[int]
+) -> Optional[dict]:
+    """Fetch stats_team_lastxextended for one team, uid-first, with ownership
+    validation and cross-sport fallback.
+
+    [2026-09-09 root-cause fix — cross-sport id collision] This endpoint is keyed
+    by the team's uniqueteam `uid`, NOT the `_id` — but the two id spaces
+    COLLIDE across sports: live probe 2026-09-09 (AEK Athens, uid 3250 / _id
+    122668) showed `stats_team_lastxextended/122668` resolving to a **tennis
+    player** ("Daniel, Jaeda") whose uid happens to be 122668 — a 384KB doc of
+    tennis matches that parses to None and silently dropped the entire
+    recentCorners/recentGoals/recentMatchDetails family for every fixture in the
+    2026-09-08 lake (0/202 coverage). The correct football doc lives under the
+    uid (43KB, 30 football matches with corners/result/periods).
+
+    Validation: a doc is accepted only when its `team._id`/`team.uid` matches one
+    of the caller's ids — so a cross-sport collision can never be mistaken for
+    this team's data. uid is tried first (the live keying), `_id` second.
+    """
+    for q in (
+        f"stats_team_lastxextended/{team_uid}" if team_uid is not None else None,
+        f"stats_team_lastxextended/{team_id}" if team_id is not None else None,
+    ):
+        if not q:
+            continue
+        d = _gismo_doc(q)
+        if not d:
+            continue
+        team = d.get("team") or {}
+        doc_ids = {team.get("_id"), team.get("uid")}
+        if team_uid is not None and team_uid in doc_ids:
+            return d
+        if team_id is not None and team_id in doc_ids:
+            return d
+    return None
+
+
+
 def _parse_recent_form_corners(
     lastx_data: dict, side: str, n: int = 5, conceded: bool = False
 ) -> Optional[float]:
@@ -1869,12 +1922,20 @@ def _parse_recent_form_corners(
     `corners` is {home, away} keyed by venue, not by which side is the queried
     team — must match against `teams.home/away._id` per match to pick the right
     side (verified live 2026-06-23 against sr:match:66457034, team uid 4704/4723).
+
+    [2026-09-09 id-matching fix] The uid-fetched doc's `team._id` carries the
+    uniqueteam id, while each match's `teams.home/away` carry BOTH `_id` and
+    `uid` (uid==team._id of the doc) — so the queried team must be matched
+    against per-match teams by `_id` OR `uid` (matching `_id` alone returned
+    None for every match when the doc was fetched by uid, live-verified
+    2026-09-09). `n`-match averaging retained.
     """
     if not lastx_data:
         return None
-    team_id = (lastx_data.get("team") or {}).get("_id")
+    team = lastx_data.get("team") or {}
+    team_ids = {v for v in (team.get("_id"), team.get("uid")) if v is not None}
     matches = lastx_data.get("matches")
-    if not isinstance(matches, list) or team_id is None:
+    if not isinstance(matches, list) or not team_ids:
         return None
     vals: list[float] = []
     for m in matches[:n]:
@@ -1884,9 +1945,11 @@ def _parse_recent_form_corners(
         teams = m.get("teams") or {}
         if not isinstance(corners, dict):
             continue
-        if (teams.get("home") or {}).get("_id") == team_id:
+        home = teams.get("home") or {}
+        away = teams.get("away") or {}
+        if home.get("_id") in team_ids or home.get("uid") in team_ids:
             v = corners.get("away" if conceded else "home")
-        elif (teams.get("away") or {}).get("_id") == team_id:
+        elif away.get("_id") in team_ids or away.get("uid") in team_ids:
             v = corners.get("home" if conceded else "away")
         else:
             continue
@@ -1914,9 +1977,10 @@ def _parse_recent_form_goals(
     """
     if not lastx_data:
         return None
-    team_id = (lastx_data.get("team") or {}).get("_id")
+    team = lastx_data.get("team") or {}
+    team_ids = {v for v in (team.get("_id"), team.get("uid")) if v is not None}
     matches = lastx_data.get("matches")
-    if not isinstance(matches, list) or team_id is None:
+    if not isinstance(matches, list) or not team_ids:
         return None
     scored: list[float] = []
     conceded: list[float] = []
@@ -1930,10 +1994,12 @@ def _parse_recent_form_goals(
         h, a = res.get("home"), res.get("away")
         if not (isinstance(h, (int, float)) and isinstance(a, (int, float))):
             continue
-        if (teams.get("home") or {}).get("_id") == team_id:
+        home = teams.get("home") or {}
+        away = teams.get("away") or {}
+        if home.get("_id") in team_ids or home.get("uid") in team_ids:
             scored.append(float(h))
             conceded.append(float(a))
-        elif (teams.get("away") or {}).get("_id") == team_id:
+        elif away.get("_id") in team_ids or away.get("uid") in team_ids:
             scored.append(float(a))
             conceded.append(float(h))
     if not scored:
@@ -1963,9 +2029,10 @@ def _parse_recent_match_details(lastx_data: dict, n: int = 5) -> Optional[list]:
     """
     if not lastx_data:
         return None
-    team_id = (lastx_data.get("team") or {}).get("_id")
+    team = lastx_data.get("team") or {}
+    team_ids = {v for v in (team.get("_id"), team.get("uid")) if v is not None}
     matches = lastx_data.get("matches")
-    if not isinstance(matches, list) or team_id is None:
+    if not isinstance(matches, list) or not team_ids:
         return None
     out: list = []
     for m in matches[:n]:
@@ -1978,16 +2045,17 @@ def _parse_recent_match_details(lastx_data: dict, n: int = 5) -> Optional[list]:
         h, a = res.get("home"), res.get("away")
         if not (isinstance(h, (int, float)) and isinstance(a, (int, float))):
             continue
-        if (teams.get("home") or {}).get("_id") == team_id:
+        home = teams.get("home") or {}
+        away = teams.get("away") or {}
+        if home.get("_id") in team_ids or home.get("uid") in team_ids:
             venue, gf, ga = "home", float(h), float(a)
-        elif (teams.get("away") or {}).get("_id") == team_id:
+        elif away.get("_id") in team_ids or away.get("uid") in team_ids:
             venue, gf, ga = "away", float(a), float(h)
         else:
             continue
         periods = m.get("periods") or {}
         p1 = periods.get("p1") or {}
-        ht_gf = ht_ga = None
-        if (teams.get("home") or {}).get("_id") == team_id:
+        if home.get("_id") in team_ids or home.get("uid") in team_ids:
             ht_gf, ht_ga = p1.get("home"), p1.get("away")
         else:
             ht_gf, ht_ga = p1.get("away"), p1.get("home")
@@ -2142,25 +2210,58 @@ def _parse_top_goals(tg_data: dict, team_id: Optional[int], team_uid: Optional[i
     Key-player-absence signal when paired with news intel: a team whose goals are
     concentrated in one scorer is more fragile to that player's absence. Returns
     {top_scorer_goals, top_scorer_name} for this fixture's team. Defensive parse.
+
+    [2026-09-09 shape-drift fix] Live re-probe (season 140786): entries are
+    `_doc: toplistentry` with `teams: {<uid>: {goals, matches, ...}}` — a
+    per-team dict keyed by uid string — NOT the flat `team: {_id, uid}` +
+    top-level `goals` shape the original parse assumed (which returned None for
+    every fixture, dropping topGoals to 0/202 in the 2026-09-08 lake). Both
+    shapes are handled; the uid-keyed dict is matched by uid OR _id string.
+    NO `total` fallback (that would wrongly return the league's overall top
+    scorer for every side — same rule as _parse_top_assists).
     """
     if not tg_data:
         return None
     players = tg_data.get("topgoals") or tg_data.get("players")
     if not isinstance(players, list) or not players:
         return None
+    id_strs = {str(v) for v in (team_id, team_uid) if v is not None}
     for p in players:
         if not isinstance(p, dict):
             continue
-        team = p.get("team") or {}
-        tid = team.get("_id") if isinstance(team, dict) else None
-        tuid = team.get("uid") if isinstance(team, dict) else None
-        if (team_id and tid == team_id) or (team_uid and tuid == team_uid):
-            goals = p.get("goals")
-            if isinstance(goals, (int, float)):
-                return {
-                    "top_scorer_goals": int(goals),
-                    "top_scorer_name": str(p.get("name") or p.get("playername") or "?"),
-                }
+        goals: Optional[float] = None
+        # New shape: teams is a dict keyed by team-id string.
+        teams = p.get("teams")
+        if isinstance(teams, dict):
+            for key, rec in teams.items():
+                if not isinstance(rec, dict):
+                    continue
+                if str(key) in id_strs:
+                    g = rec.get("goals")
+                    if isinstance(g, (int, float)):
+                        goals = float(g)
+                    break
+        # Legacy shape: flat team object + top-level goals.
+        if goals is None:
+            team = p.get("team") or {}
+            tid = team.get("_id") if isinstance(team, dict) else None
+            tuid = team.get("uid") if isinstance(team, dict) else None
+            if (team_id and tid == team_id) or (team_uid and tuid == team_uid):
+                g = p.get("goals")
+                if isinstance(g, (int, float)):
+                    goals = float(g)
+        if goals is None:
+            continue
+        pobj = p.get("player")
+        name = "?"
+        if isinstance(pobj, dict) and pobj.get("name"):
+            name = pobj.get("name")
+        elif p.get("name"):
+            name = p.get("name")
+        return {
+            "top_scorer_goals": int(goals),
+            "top_scorer_name": str(name),
+        }
     return None
 
 
@@ -2625,16 +2726,22 @@ def _fetch_fixture_detail(
     commentary = _parse_funfacts(funfacts_data)
 
     # 10. Possession-value proxy: season-aggregate shots/corners/possession
-    # (stats_season_uniqueteamstats, keyed by team _id — not uid, see docstring).
+    # (stats_season_uniqueteamstats — [2026-09-09] uid-keyed, pass BOTH id
+    # candidates so the parser can resolve either keying regime).
     _time.sleep(_SB_PACE)
     uts_data = _gismo_doc(f"stats_season_uniqueteamstats/{season_id}") if season_id else None
-    possession_value = _parse_possession_value(uts_data, home_id, away_id)
+    possession_value = _parse_possession_value(
+        uts_data, home_id, away_id, home_uid, away_uid
+    )
 
     # 11. Recent-form corners (last 5 matches per team), recency complement to #10.
+    # [2026-09-09] _lastx_doc_for: uid-first fetch + ownership validation — the
+    # old `_id` fetch silently returned ANOTHER SPORT's doc (cross-sport id
+    # collision), zeroing the whole recentCorners/recentGoals family.
     _time.sleep(_SB_PACE)
-    home_lastx = _gismo_doc(f"stats_team_lastxextended/{home_id}") if home_id else None
+    home_lastx = _lastx_doc_for(home_uid, home_id)
     _time.sleep(_SB_PACE)
-    away_lastx = _gismo_doc(f"stats_team_lastxextended/{away_id}") if away_id else None
+    away_lastx = _lastx_doc_for(away_uid, away_id)
     recent_corners: dict[str, float] = {}
     h_corners = _parse_recent_form_corners(home_lastx, "home")
     a_corners = _parse_recent_form_corners(away_lastx, "away")
@@ -2842,6 +2949,32 @@ def _fetch_fixture_detail(
             f"stats_team_injuries/{away_uid}",
         ])
         injurylist["away"] = _parse_injuries(inj_data2)
+
+    # [2026-09-09 granular-fetch telemetry] Stamp WHICH granular families
+    # resolved for THIS fixture into statscoverage — the report/data-health can
+    # then show honest per-fixture coverage instead of silent absence (the
+    # 2026-09-08 lake had corners/goals/pv at 0/202 with no trace of why).
+    # Additive + fail-open: consumers treat statscoverage as a loose dict.
+    granular_flags = {
+        "possessionValue": bool(possession_value),
+        "recentCorners": bool(recent_corners),
+        "recentCornersAgainst": bool(recent_corners_against),
+        "recentGoals": bool(recent_goals),
+        "recentMatchDetails": bool(recent_matches),
+        "scoringConceding": bool(scoring_conceding),
+        "topGoals": bool(top_goals),
+        "goalMinutes": bool(goal_minutes),
+        "injuries": bool(injurylist),
+    }
+    try:
+        statscoverage = statscoverage or {}
+        statscoverage["granular"] = granular_flags
+        statscoverage["granularTs"] = int(time.time())
+    except Exception:
+        pass
+    if not all(granular_flags.values()):
+        missing = [k for k, v in granular_flags.items() if not v]
+        print(f"[enrich-granular] {mid} missing: {','.join(missing)}", flush=True)
 
     stats: dict = {}
     if form:
