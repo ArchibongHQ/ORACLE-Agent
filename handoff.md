@@ -3143,4 +3143,33 @@ not on anything I can move forward alone right now.
 - **Owner allowed-markets families added**: Goal Bounds (`gb_(home|away)_(0_1|1_3|2_4|3_5)`) priced from FT-grid team marginals; Both Halves Under 1.5 (`bh_under15_no` = ≥1 half with 2+ goals, goals-side form; Yes = de-vig pair only). Scanner branches, pool, labels, FAMILY_PRIORITY, engineFamilyOf (`goal-bounds`/`both-halves`), sideOfMarket (gb→side), CATALOGUE_COMPLEMENT pair; booking split+map+resolvePageTarget (family: multigoals/half). Tests: engine `marketsV3GoalBounds.test.ts` 4/4 + slateUnification directive tests (evidence-led order + affinity); booking marketMap 41/41. Engine suite 1239/1239.
 - **Directive regression tests**: thin-data tier-1 consensus pick now LOSES to evidence-heavy tier-2 pick; dominant-side affinity orders goal-seated side candidates.
 - **Delivered**: `oracle-top39-bets-2026-09-08.html` re-rendered 15:07Z → `document delivered: true`; daemons restarted 15:14 (StartTime > dist mtime).
-- **Still open**: Goal Bounds/BH headers NOT live-verified on a rendered SportyBet page (tolerant matchers, fail-closed resolver); Step 6 endpoint matrix; Step 7 owner 39-fixture report; P8 token harvest; TLS egress.
+- **Still open**: Goal Bounds/BH headers NOT live-verified on a rendered SportyBet page (tolerant ma
+tchers, fail-closed resolver); Step 6 endpoint matrix; Step 7 owner 39-fixture report; P8 token harvest; TLS egress.
+
+## ⏳ PENDING ISSUES — NEXT SESSION PICKS UP HERE (2026-09-08b EOD, execute in this order)
+
+1. **Goal Bounds / Both-Halves page-header live verification (DO FIRST — the booking path for two shipped families is not properly fixed until this lands).**
+   The engine prices `gb_*` / `bh_under15_no` and `marketMap` maps them, but the SportyBet detail-page
+   header strings ("Goal Bounds - Away" / "Both Halves Under 1.5") are UNVERIFIED guesses from the
+   catalogue scraper's shape — resolvePageTarget uses tolerant regex matchers, and the strict resolver
+   fail-closes on a wrong bind, so a pick in these families would ship UNMATCHED (unbookable) until the
+   real header text is captured. Fix: capture the rendered detail page of any fixture listing these
+   blocks (Phase-7 capture tooling, `--limit 2` enrichment capture or one manual probe), copy the EXACT
+   header + outcome strings into resolvePageTarget (mirroring the Corners/Shots case pattern), add the
+   captured fixtures as booking-map test fixtures, and re-mark the code note from "NOT yet live-verified"
+   to verified. Watch the first live Goal Bounds/BH pick end-to-end (bind → code → settlement).
+2. **Step 6 — endpoint-coverage audit matrix**: 93 captured endpoint templates → subtab scraped today →
+   adapter-forwarded → engine-consumed (from `.tmp/api_discovery/sportybet_endpoint_map.json` vs lake +
+   adapter + dataConsumption.ts). Fill every gap; each filled gap gets a manifest row + parity lock.
+3. **Step 7 — owner 39-fixture report**: assert each of the owner's 39 manual picks is analyzed; engine
+   pick matches the manual market or is overridden to a more data-aligned market WITH the data reason
+   shown; deliver the per-fixture comparison as text (owner pick vs engine pick, agree/override, evidence).
+4. **P8 token harvest** — goalMinutes + injuries SIR-token payloads (scraper-side); unlocks a real H2H
+   first-half HT indicator + availability term; manifest rows + parity lock.
+5. **TLS egress standing item** — api.telegram.org hangs killed the daemon's own 10:16 send (silent);
+   retry/proxy approach or Railway worker fallback must be implemented so the scheduled send never
+   silently dies again (manual resend was required twice this week).
+6. **Side-skew watch** (report-only): `sanityGates.sideSkew` tripped 9/12 away (all data-backed) — if the
+   skew persists across days, feed it into the A4 side-bias audit as a calibration input, not a gate.
+7. **Backlog (unchanged)**: A7 calibration auto-tighten · C1 STE100 pass · C3 · D1 full turbo hook run ·
+   B5 cards pricing · player-props beyond shots · F1 cancel/CLV (Benter CLV ledger, behind coverage bar).
