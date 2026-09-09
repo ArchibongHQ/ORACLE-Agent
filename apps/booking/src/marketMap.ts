@@ -102,6 +102,20 @@ export function splitUnifiedLabel(raw: string): { cat: string; side: string } | 
   // "Both Halves Under 1.5 - No" → (Both Halves Under 1.5, "No").
   if (/^Both Halves\s+/i.test(m))
     return { cat: "Both Halves Under 1.5", side: /\bno\b/i.test(m) ? "No" : "Yes" };
+  // [2026-09-09 — Phase C booking fix] 2nd-half engine labels. The 2026-09-08
+  // run booked only 7/31 legs; "2nd Half DC Home or Away" and "SH Over 0.5"
+  // were "no market mapping" (no branch at all). Live-verified on a rendered
+  // detail page (Aston Villa v Nottingham Forest, sr:match:72221252):
+  // headers "2nd Half - Double Chance" (outcomes "Home or Draw"/"Home or
+  // Away"/"Draw or Away") and "2nd Half - Over/Under" (outcomes "Over 1",
+  // "Over 0.5" — integer lines render WITHOUT ".0").
+  if (/^2nd Half DC\s+/i.test(m) || /^2nd Half Double Chance\s+/i.test(m))
+    return {
+      cat: "2nd Half Double Chance",
+      side: m.replace(/^2nd Half (?:DC|Double Chance)\s+/i, ""),
+    };
+  if (/^(?:SH|2nd Half)\s+(?:Over|Under)\s*\d/i.test(m))
+    return { cat: "2nd Half Over/Under", side: m.replace(/^(?:SH|2nd Half)\s+/i, "") };
   return null;
 }
 
@@ -288,6 +302,43 @@ export function mapMarket(cat: string, side: string | null): MarketMapping | nul
       };
   }
 
+  // ── 2nd Half markets [2026-09-09 Phase C — live-verified] ─────────────────
+  // Must precede the generic Goals Over/Under branch below: normalised
+  // "2nd Half Over/Under" contains "over under" and would be misrouted to the
+  // match-total market. Headers/labels live-verified (sr:match:72221252).
+  if (c.includes("2nd half")) {
+    if (c.includes("double chance") || c.includes("dc")) {
+      if (s.includes("1x") || (s.includes("home") && s.includes("draw")))
+        return {
+          sportyMarket: "2nd Half - Double Chance",
+          sportySelection: "Home or Draw",
+          family: "half",
+        };
+      if (s.includes("x2") || (s.includes("draw") && s.includes("away")))
+        return {
+          sportyMarket: "2nd Half - Double Chance",
+          sportySelection: "Draw or Away",
+          family: "half",
+        };
+      if (s.includes("12") || (s.includes("home") && s.includes("away")))
+        return {
+          sportyMarket: "2nd Half - Double Chance",
+          sportySelection: "Home or Away",
+          family: "half",
+        };
+    }
+    const shLine = lineFrom(side);
+    if (shLine && (s.includes("over") || s.includes("under"))) {
+      const dir = s.includes("under") ? "Under" : "Over";
+      return {
+        sportyMarket: "2nd Half - Over/Under",
+        sportySelection: `${dir} ${shLine}`,
+        line: parseFloat(shLine),
+        family: "half",
+      };
+    }
+  }
+
   // ── Goals Over/Under ─────────────────────────────────────────────────────
   if (c.includes("goal") || c.includes("o/u") || c.includes("over under") || c.includes("total")) {
     const line = lineFrom(side);
@@ -325,7 +376,11 @@ export function mapMarket(cat: string, side: string | null): MarketMapping | nul
     // "Away +1.5" → s "away 15" → line 15 (not 1.5), producing a selection
     // that could never bind. This is exactly what made the late-listing AH
     // legs fail intermittently.
-    const line = lineFrom(side) ?? "0";
+    // [2026-09-09 Phase C] lineFrom() still drops the SIGN — the engine emits
+    // signed AH lines ("AH Away +1.0" AND "AH Home +0.5"; a home-side line may
+    // be negative), and dropping the sign silently flipped a "Home -0.5" pick
+    // into a "Home 0.5" bind (wrong line, wrong market). Preserve it.
+    const line = side?.match(/(-?\d+(?:\.\d+)?)/)?.[1] ?? "0";
     if (s.includes("home") || s.includes("ah home"))
       return {
         sportyMarket: "Asian Handicap",
@@ -505,10 +560,27 @@ export function resolvePageTarget(
       return { headerMatches: exact("1X2"), labelMatches: exact(sportySelection) };
 
     case "Over/Under": {
-      // sportySelection is "Over {line}" / "Under {line}" — line carries the literal
-      // .5, so match the label exactly; the header "Over/Under" repeats per line,
-      // so the caller must scan all matching blocks for the one with this label.
-      return { headerMatches: exact("Over/Under"), labelMatches: exact(sportySelection) };
+      // sportySelection is "Over {line}" / "Under {line}" — the header
+      // "Over/Under" repeats per line, so the caller must scan all matching
+      // blocks for the one with this label. [2026-09-09 Phase C] Integer lines
+      // render on the page WITHOUT ".0" ("Over 3", not "Over 3.0" — the exact
+      // match made "Over 3.0 Goals" legs fail no_outcome), so compare the line
+      // NUMERICALLY and the direction case-insensitively.
+      const om = sportySelection.match(/^(Over|Under)\s+(\d+(?:\.\d+)?)$/i);
+      if (!om) return { headerMatches: exact("Over/Under"), labelMatches: exact(sportySelection) };
+      const line = parseFloat(om[2] ?? "0");
+      const dir = (om[1] ?? "").toLowerCase();
+      return {
+        headerMatches: exact("Over/Under"),
+        labelMatches: (labelText) => {
+          const lm = labelText.match(/^(Over|Under)\s+(\d+(?:\.\d+)?)$/i);
+          return (
+            !!lm &&
+            (lm[1] ?? "").toLowerCase() === dir &&
+            Math.abs(parseFloat(lm[2] ?? "0") - line) < 1e-6
+          );
+        },
+      };
     }
 
     case "Both Teams to Score":
@@ -525,17 +597,26 @@ export function resolvePageTarget(
       const side = (m[1] ?? "").toLowerCase();
       const lineNum = parseFloat(m[2] ?? "0");
       const homeLine = side === "home" ? lineNum : -lineNum;
-      // Header line text has no redundant leading "+" (e.g. "Asian Handicap 0.5",
-      // not "Asian Handicap +0.5") but keeps "-" — `${homeLine}` already does this.
+      // [2026-09-09 Phase C] Numeric header match, not byte-exact: the page
+      // renders integer lines as "-1"/"1" (no ".0" — live-verified:
+      // "Asian Handicap -1" pairs "Home (-1.0)"/"Away (+1.0)"), and any
+      // formatting drift (unicode minus, stray spaces) made the old
+      // exact("Asian Handicap ${homeLine}") fail no_market_header on ~20 legs
+      // of the 2026-09-08 card. Compare the parsed header line to homeLine.
       return {
-        headerMatches: exact(`Asian Handicap ${homeLine}`),
+        headerMatches: (headerText) => {
+          const hm = headerText.match(/^Asian\s+Handicap\s+([+\-−–]?\d+(?:\.\d+)?)\s*$/i);
+          if (!hm) return false;
+          const v = parseFloat((hm[1] ?? "0").replace(/[−–]/g, "-"));
+          return Math.abs(v - homeLine) < 1e-6;
+        },
         // Cell label is "Home (-0.5)" / "Away (+0.5)" — match by side + numeric line,
         // tolerant of the page's fixed one-decimal formatting (e.g. "(-1.0)" vs "-1").
         labelMatches: (labelText) => {
-          const lm = labelText.match(/^(Home|Away)\s*\(([+-]?\d+(?:\.\d+)?)\)/i);
+          const lm = labelText.match(/^(Home|Away)\s*\(([+\-−–]?\d+(?:\.\d+)?)\)/i);
           if (!lm) return false;
           const lSide = (lm[1] ?? "").toLowerCase();
-          const lLine = parseFloat(lm[2] ?? "0");
+          const lLine = parseFloat((lm[2] ?? "0").replace(/[−–]/g, "-"));
           return lSide === side && Math.abs(lLine - lineNum) < 1e-6;
         },
       };
@@ -573,6 +654,46 @@ export function resolvePageTarget(
       return { headerMatches: exact("Double Chance"), labelMatches: exact(realLabel) };
     }
 
+    case "2nd Half - Double Chance": {
+      // [2026-09-09 Phase C — live-verified] Header "2nd Half - Double Chance",
+      // outcomes "Home or Draw"/"Home or Away"/"Draw or Away" (same label set
+      // as the full-match Double Chance blocks).
+      const labelBySelection: Record<string, string> = {
+        "1x": "Home or Draw",
+        x2: "Draw or Away",
+        "12": "Home or Away",
+        "home or draw": "Home or Draw",
+        "draw or away": "Draw or Away",
+        "home or away": "Home or Away",
+      };
+      const realLabel = labelBySelection[sel];
+      if (!realLabel) return null;
+      return {
+        headerMatches: exact("2nd Half - Double Chance"),
+        labelMatches: exact(realLabel),
+      };
+    }
+
+    case "2nd Half - Over/Under": {
+      // [2026-09-09 Phase C — live-verified] Header "2nd Half - Over/Under"
+      // repeats per line; integer lines render as "Over 1"/"Under 3" (no ".0").
+      const om = sportySelection.match(/^(Over|Under)\s+(\d+(?:\.\d+)?)$/i);
+      if (!om) return null;
+      const line = parseFloat(om[2] ?? "0");
+      const dir = (om[1] ?? "").toLowerCase();
+      return {
+        headerMatches: exact("2nd Half - Over/Under"),
+        labelMatches: (labelText) => {
+          const lm = labelText.match(/^(Over|Under)\s+(\d+(?:\.\d+)?)$/i);
+          return (
+            !!lm &&
+            (lm[1] ?? "").toLowerCase() === dir &&
+            Math.abs(parseFloat(lm[2] ?? "0") - line) < 1e-6
+          );
+        },
+      };
+    }
+
     case "Draw No Bet":
       // Decoys "1st Half - Draw No Bet"/"2nd Half - Draw No Bet" are full separate
       // strings, not substrings of "Draw No Bet" — exact match is safe.
@@ -591,11 +712,26 @@ export function resolvePageTarget(
       // presumably Home/Draw/Away like match 1X2 (not independently re-probed).
       return { headerMatches: exact("1st Half - 1X2"), labelMatches: exact(sportySelection) };
 
-    case "1st Half Goals":
-      return {
-        headerMatches: exact("1st Half - Over/Under"),
-        labelMatches: exact(sportySelection),
-      };
+    case "1st Half Goals": // [2026-09-09 Phase C] Same integer-line tolerance as the match-total
+      // Over/Under case — the live detail page renders "Over 1"/"Under 3"
+      // (no ".0") across the half blocks too (live-verified, sr:match:72221252).
+      {
+        const om = sportySelection.match(/^(Over|Under)\s+(\d+(?:\.\d+)?)$/i);
+        if (!om) return null;
+        const line = parseFloat(om[2] ?? "0");
+        const dir = (om[1] ?? "").toLowerCase();
+        return {
+          headerMatches: exact("1st Half - Over/Under"),
+          labelMatches: (labelText) => {
+            const lm = labelText.match(/^(Over|Under)\s+(\d+(?:\.\d+)?)$/i);
+            return (
+              !!lm &&
+              (lm[1] ?? "").toLowerCase() === dir &&
+              Math.abs(parseFloat(lm[2] ?? "0") - line) < 1e-6
+            );
+          },
+        };
+      }
 
     case "Corners Over/Under": {
       // [2026-09-07 — P1.5] Header NOT yet live-verified on a rendered detail

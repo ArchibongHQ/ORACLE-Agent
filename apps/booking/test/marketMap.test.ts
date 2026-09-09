@@ -420,3 +420,115 @@ describe("[2026-09-08 — owner allowed-markets booking labels]", () => {
     expect(mapMarket("Both Halves Under 1.5 - Yes", null)).toBeNull();
   });
 });
+describe("[2026-09-09 — Phase C booking fix: 2nd-half + tolerant AH/OU]", () => {
+  it("splits and maps '2nd Half DC Home or Away' (09-08 card: 2 legs failed no market mapping)", () => {
+    expect(splitUnifiedLabel("2nd Half DC Home or Away")).toEqual({
+      cat: "2nd Half Double Chance",
+      side: "Home or Away",
+    });
+    const m = mapMarket("2nd Half DC Home or Away", null);
+    expect(m).toEqual({
+      sportyMarket: "2nd Half - Double Chance",
+      sportySelection: "Home or Away",
+      family: "half",
+    });
+    // MUST NOT be misrouted to the full-match Double Chance family.
+    expect(m?.sportyMarket).not.toBe("Double Chance");
+  });
+
+  it("splits and maps '2nd Half DC Home or Draw' → right outcome", () => {
+    const m = mapMarket("2nd Half DC Home or Draw", null);
+    expect(m?.sportyMarket).toBe("2nd Half - Double Chance");
+    expect(m?.sportySelection).toBe("Home or Draw");
+  });
+
+  it("splits and maps 'SH Over 0.5' to 2nd Half Over/Under with the line intact", () => {
+    expect(splitUnifiedLabel("SH Over 0.5")).toEqual({
+      cat: "2nd Half Over/Under",
+      side: "Over 0.5",
+    });
+    const m = mapMarket("SH Over 0.5", null);
+    expect(m?.sportyMarket).toBe("2nd Half - Over/Under");
+    expect(m?.sportySelection).toBe("Over 0.5");
+    expect(m?.line).toBe(0.5);
+    // Must NOT fall into the match-total Over/Under branch.
+    expect(m?.sportyMarket).not.toBe("Over/Under");
+  });
+
+  it("resolves the 2nd Half - Double Chance page target to real labels", () => {
+    const m = mapMarket("2nd Half DC Home or Away", null);
+    const t = resolvePageTarget(m!, { home: "A", away: "B" });
+    expect(t).not.toBeNull();
+    expect(t!.headerMatches("2nd Half - Double Chance")).toBe(true);
+    expect(t!.headerMatches("Double Chance")).toBe(false); // full-match decoy
+    expect(t!.labelMatches("Home or Away")).toBe(true);
+    expect(t!.labelMatches("Home or Draw")).toBe(false);
+  });
+
+  it("resolves 2nd Half - Over/Under with integer-line tolerance (page renders 'Over 3', not 'Over 3.0')", () => {
+    const m = mapMarket("2nd Half Over/Under", "Over 3.0");
+    expect(m).not.toBeNull();
+    const t = resolvePageTarget(m!, { home: "A", away: "B" });
+    expect(t).not.toBeNull();
+    expect(t!.headerMatches("2nd Half - Over/Under")).toBe(true);
+    expect(t!.labelMatches("Over 3")).toBe(true);
+    expect(t!.labelMatches("Over 0.5")).toBe(false);
+  });
+
+  it("AH header matches numerically — 'Asian Handicap -1' page header binds Away +1.0 pick", () => {
+    const m = mapMarket("AH Away +1.0", null);
+    expect(m?.sportySelection).toBe("Away 1.0");
+    const t = resolvePageTarget(m!, { home: "A", away: "B" });
+    expect(t).not.toBeNull();
+    // Page header for the away +1.0 block is "Asian Handicap -1" (home-relative,
+    // no trailing ".0"); the old byte-exact match failed no_market_header.
+    expect(t!.headerMatches("Asian Handicap -1")).toBe(true);
+    // Unicode minus tolerated too.
+    expect(t!.headerMatches("Asian Handicap \u22121")).toBe(true);
+    expect(t!.headerMatches("Asian Handicap -0.5")).toBe(false);
+    // Cell labels render with one decimal: "Away (+1.0)" / "Home (-1.0)".
+    expect(t!.labelMatches("Away (+1.0)")).toBe(true);
+    expect(t!.labelMatches("Home (-1.0)")).toBe(false);
+  });
+
+  it("AH home-side pick binds to the same-named header line", () => {
+    const m = mapMarket("AH Home -0.5", null);
+    // Sign must survive into the selection — a dropped sign would bind "Home 0.5".
+    expect(m?.sportySelection).toBe("Home -0.5");
+    expect(m?.line).toBe(-0.5);
+    const t = resolvePageTarget(m!, { home: "A", away: "B" });
+    expect(t).not.toBeNull();
+    expect(t!.headerMatches("Asian Handicap -0.5")).toBe(true);
+    expect(t!.labelMatches("Home (-0.5)")).toBe(true);
+  });
+
+  it("match-total Over/Under binds the integer-rendered page label ('Over 3' vs 'Over 3.0')", () => {
+    const m = mapMarket("Over 3.0 Goals", null);
+    expect(m?.sportyMarket).toBe("Over/Under");
+    const t = resolvePageTarget(m!, { home: "A", away: "B" });
+    expect(t).not.toBeNull();
+    expect(t!.labelMatches("Over 3")).toBe(true);
+    expect(t!.labelMatches("Over 3.0")).toBe(true);
+    expect(t!.labelMatches("Over 2.5")).toBe(false);
+  });
+
+  it("full 09-08 card markets all map (31/31)", () => {
+    const card = [
+      "Double Chance 1X",
+      "Double Chance 12",
+      "Double Chance X2",
+      "2nd Half DC Home or Away",
+      "2nd Half DC Home or Draw",
+      "FH Over 0.5",
+      "Away Over 0.5",
+      "Over 2.5 Goals",
+      "AH Away +1.0",
+      "AH Away +0.5",
+      "DNB Away",
+      "DNB Home",
+      "BTTS Yes",
+    ];
+    const unmapped = card.filter((label) => mapMarket(label, null) === null);
+    expect(unmapped).toEqual([]);
+  });
+});
