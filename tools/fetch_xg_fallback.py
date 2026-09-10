@@ -204,10 +204,13 @@ def main() -> int:
     if args.teams:
         teams = [t.strip() for t in args.teams.split(",") if t.strip()]
     else:
+        # Tolerant of the TSV form ("team\tleague") that _maybe_fetch_live_xg
+        # writes since 2026-09-10 for the FotMob league-table id resolver —
+        # only the team column matters here.
         teams = [
-            line.strip()
+            line.split("\t", 1)[0].strip()
             for line in Path(args.teams_file).read_text(encoding="utf-8").splitlines()
-            if line.strip()
+            if line.split("\t", 1)[0].strip()
         ]
 
     if args.residual_from:

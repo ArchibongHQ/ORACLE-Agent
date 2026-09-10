@@ -83,7 +83,9 @@ def _maybe_fetch_squad_availability(quiet: bool = False) -> None:
             print(f"[acquire_daily] fetch_squad_availability skipped: {exc}", flush=True)
 
 
-def _maybe_fetch_live_xg(events: list[dict], quiet: bool = False) -> None:
+def _maybe_fetch_live_xg(
+    events: list[dict], quiet: bool = False, date_str: str | None = None
+) -> None:
     """Refresh the rolling team-xG prior from live FotMob xG when
     ORACLE_FETCH_LIVE_XG=on (default ON as of PR-7 — see run_live_xg_refresh's
     docstring for why the swarm-collision risk this was originally gated
@@ -100,6 +102,12 @@ def _maybe_fetch_live_xg(events: list[dict], quiet: bool = False) -> None:
     enriches each team's NEXT scrape, not retroactively the fixtures `events`
     came from (irrelevant whether those are today's live-acquired events or a
     prior day's sidecar read back from disk, per run_live_xg_refresh).
+
+    [2026-09-10] `date_str` (YYYY-MM-DD, the sidecar's fixture-card date) pins
+    fetch_fotmob_xg.py's matches-payload team-id resolver to that day's
+    fixtures — the consent-walled search-page resolver it replaces matched
+    only 77/389 teams against the UN-pinned (today) matches payload, live
+    probe 2026-09-10 00:21. Absent/unknown → FotMob's own "today".
 
     After the FotMob+rebuild pass, PR-19 additionally runs the Google-AI-Mode
     xG fallback (tools/fetch_xg_fallback.py) over whatever teams are STILL
@@ -122,17 +130,40 @@ def _maybe_fetch_live_xg(events: list[dict], quiet: bool = False) -> None:
         return
     tools_dir = Path(__file__).resolve().parent
     teams_file = tools_dir.parent / ".tmp" / "xg" / "teams_today.txt"
+    # [2026-09-10] TSV "team\tleague" — the league column fuels fetch_fotmob_xg's
+    # tier-2 league-table id resolver (one page per league instead of per team).
+    # fetch_xg_fallback's --teams-file reader is tab-tolerant.
+    team_league: dict[str, str] = {}
+    for ev in events:
+        lg = (ev.get("league") or "").strip()
+        for side in ("home", "away"):
+            t = (ev.get(side) or "").strip()
+            if t and lg:
+                team_league.setdefault(t, lg)
+    lines = [
+        f"{t}\t{team_league[t]}" if team_league.get(t) else t
+        for t in teams
+    ]
     try:
         teams_file.parent.mkdir(parents=True, exist_ok=True)
-        teams_file.write_text("\n".join(teams), encoding="utf-8")
+        teams_file.write_text("\n".join(lines), encoding="utf-8")
     except OSError as exc:
         if not quiet:
             print(f"[acquire_daily] live-xg skipped (teams-file write): {exc}", flush=True)
         return
     # 1. FotMob live xG for the slate (headless, own browser-page cap). Bounded
     #    timeout so a hung browser can never stall the caller.
+    #    [2026-09-10] --date pins the matches-payload team-id resolver to the
+    #    sidecar card's date (covers the slate's own fixtures in ONE page load
+    #    instead of per-team consent-walled search pages).
+    xg_args = ["--teams-file", str(teams_file)]
+    if date_str:
+        xg_args.extend(["--date", date_str])
     for label, script, args, timeout in (
-        ("fetch_fotmob_xg", "fetch_fotmob_xg.py", ["--teams-file", str(teams_file)], 1200),
+        # [2026-09-10] 1200→1500s: the tiered id resolver (matches page + up to
+        # 40 league-table pages) plus bounded-parallel captures on a ~400-team
+        # slate measured ~13 min end-to-end live; 1200s left too little headroom.
+        ("fetch_fotmob_xg", "fetch_fotmob_xg.py", xg_args, 1500),
         # 2. Re-merge Understat/FBref CSVs + the fresh fotmob_xg.json into the prior.
         ("build_xg_table", "build_xg_table.py", [], 180),
     ):
@@ -326,10 +357,17 @@ def run_live_xg_refresh(quiet: bool = False) -> None:
         events = payload.get("events") if isinstance(payload, dict) else None
         events = events if isinstance(events, list) else []
     except (OSError, ValueError):
+        payload = None
         events = []
+    # [2026-09-10] Forward the sidecar's own card date so the FotMob
+    # matches-payload id resolver pins THIS slate's fixtures — an off-peak
+    # refresh running at 00:30 WAT must resolve 09-09's teams, not 09-10's
+    # (live probe: un-pinned matched only 77/389 of the card's teams).
+    card_date = payload.get("date") if isinstance(payload, dict) else None
+    card_date = card_date if isinstance(card_date, str) and card_date.strip() else None
     if not events and not quiet:
         print("[acquire_daily] live-xg-refresh: no sidecar on disk yet — skipping", flush=True)
-    _maybe_fetch_live_xg(events, quiet=quiet)
+    _maybe_fetch_live_xg(events, quiet=quiet, date_str=card_date)
 
 
 def _flatten_odds(event_id: str, date_str: str, odds: Optional[dict], scraped_at: str) -> list[dict]:

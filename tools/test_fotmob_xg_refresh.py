@@ -15,9 +15,10 @@ except ImportError:  # repo root on sys.path instead of tools/
 
 
 def _stub_maybe_fetch_live_xg(monkeypatch, captured):
-    def fake(events, quiet=False):
+    def fake(events, quiet=False, date_str=None):
         captured["events"] = events
         captured["quiet"] = quiet
+        captured["date_str"] = date_str
     monkeypatch.setattr(ad, "_maybe_fetch_live_xg", fake)
 
 
@@ -35,6 +36,24 @@ def test_reads_events_from_the_sidecar_and_forwards_them(tmp_path, monkeypatch):
 
     assert captured["events"] == [{"home": "Arsenal", "away": "Chelsea"}]
     assert captured["quiet"] is True
+
+
+def test_sidecar_card_date_is_forwarded_to_the_xg_refresh(tmp_path, monkeypatch):
+    # [2026-09-10] The off-peak refresh may run at 00:30 WAT for a 09-09 card —
+    # the card date must reach _maybe_fetch_live_xg so the FotMob tiered
+    # team-id resolver pins THAT date, not the clock's "today".
+    sidecar = tmp_path / "sportybet_today.json"
+    sidecar.write_text(
+        json.dumps({"date": "2026-09-09", "events": [{"home": "A", "away": "B"}]}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(ad.sf, "SPORTYBET_SIDECAR", sidecar)
+    captured: dict = {}
+    _stub_maybe_fetch_live_xg(monkeypatch, captured)
+
+    ad.run_live_xg_refresh(quiet=True)
+
+    assert captured["date_str"] == "2026-09-09"
 
 
 def test_missing_sidecar_degrades_to_an_empty_events_list(tmp_path, monkeypatch):
