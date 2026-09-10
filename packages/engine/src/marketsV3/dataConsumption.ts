@@ -40,11 +40,16 @@ export interface DataConsumptionSignals {
   dqsBreadthBonus?: number;
   commentaryFlags?: Array<{ label: string; kind: "boost" | "caution" | "info"; basis: string }>;
   /** [2026-09-06 — owner confluence directive] Fixture-level independent
-   *  goal-richness indicator count (FT-goals trend, FH/SH goal share, real xG,
-   *  O2.5 base rate, BTTS rates, SOT attack quality). A fixture with
+   *  goal-richness indicator count (real xG, FT recent scored_avg, BTTS rates,
+   *  SOT attack, season O2.5 base rate, FH goal share, per-minute density,
+   *  H2H overs rate, SH goal volume). A fixture with
    *  count ≥ VL.goalRichConfluenceMin must seat its primary pick in a
    *  goals-family market — the market the data supports most, not the largest
-   *  arithmetic EV. Each indicator counted once; absent ⇒ 0 (never fabricated). */
+   *  arithmetic EV. Each indicator counted once; absent ⇒ 0 (never fabricated).
+   *  [2026-09-10 Phase D] +Ind 8 (H2H overs) and +Ind 9 (SH goal volume) —
+   *  the directive's explicit "H2H overs" / "SH goals" evidence inputs,
+   *  derived from the sidecar's h2h.matches scorelines and the recent-match
+   *  half-time (htGf/htGa) columns. Both fail-open like every other indicator. */
   goalConfluence?: { count: number; detail: string[] };
   /** [2026-09-06 — owner confluence directive] Same counter for the corners
    *  family (home/away for-rate, combined total, opponent concession, height
@@ -339,6 +344,67 @@ export function deriveDataConsumption(fx: OracleEngineFixture): DataConsumptionS
           gCount++;
           goalDetail.push(`per-min goals ${Math.max(homeGoals, awayGoals)}`);
         }
+      }
+    }
+    // Indicator 8 — [2026-09-10 Phase D — H2H overs rate] The directive
+    // explicitly names "H2H overs" as an independent goal-richness indicator:
+    // a fixture whose head-to-head meetings regularly clear 2.5 total goals
+    // (scoreline sum ≥ 3) is betting-consistent with a goals market. Gated on
+    // n ≥ 3 and a rate ≥ 0.6 — a single 4-3 meeting is not evidence (mirrors
+    // the MIN_H2H_SAMPLE discipline used for H2H win-share elsewhere).
+    {
+      const h2hObj = st["h2h"] as
+        | { total?: number; matches?: Array<{ home_goals?: number; away_goals?: number }> }
+        | undefined;
+      const meetings = h2hObj?.matches;
+      if (Array.isArray(meetings) && (h2hObj?.total ?? meetings.length) >= 3) {
+        let overs = 0;
+        for (const mtg of meetings) {
+          const hg = num(mtg.home_goals);
+          const ag = num(mtg.away_goals);
+          if (hg != null && ag != null && hg + ag >= 3) overs++;
+        }
+        const rate = meetings.length > 0 ? overs / meetings.length : 0;
+        if (rate >= 0.6) {
+          gCount++;
+          goalDetail.push(`H2H overs ${overs}/${meetings.length}`);
+        }
+      }
+    }
+    // Indicator 9 — [2026-09-10 Phase D — SH goal volume] Second-half observed
+    // goal env derived from the LAST-5 match details (per-match htGf/htGa half
+    // goals): SH_scored = gf − htGf. Either side averaging ≥ 1.5 second-half
+    // goals scored across the recent window is an independent goal-richness
+    // tail (the directive's "SH goals") — distinct from the FT average
+    // (Ind 2) and from the FH share (Ind 6/fhConfluence) because it isolates
+    // the late-game volume, which is exactly what 2nd-half + FH/FH-Over
+    // markets price off.
+    {
+      const rmd = st["recentMatchDetails"] as
+        | {
+            home?: Array<{ gf?: number; htGf?: number }>;
+            away?: Array<{ gf?: number; htGf?: number }>;
+          }
+        | undefined;
+      const shAvg = (side: Array<{ gf?: number; htGf?: number }> | undefined): number | null => {
+        if (!Array.isArray(side) || side.length === 0) return null;
+        let sum = 0;
+        let n = 0;
+        for (const m of side) {
+          const gf = num(m.gf);
+          const ht = num(m.htGf);
+          if (gf != null && ht != null) {
+            sum += Math.max(0, gf - ht);
+            n++;
+          }
+        }
+        return n > 0 ? sum / n : null;
+      };
+      const shH = shAvg(rmd?.home);
+      const shA = shAvg(rmd?.away);
+      if ((shH != null && shH >= 1.5) || (shA != null && shA >= 1.5)) {
+        gCount++;
+        goalDetail.push(`SH ${Math.max(shH ?? 0, shA ?? 0).toFixed(1)} avg`);
       }
     }
     if (gh) {

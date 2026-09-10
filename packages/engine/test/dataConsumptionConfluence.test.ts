@@ -172,4 +172,72 @@ describe("[2026-09-06] data-consumption confluence counters", () => {
     const absent = deriveDataConsumption(mk({ stats: {} }));
     expect(absent.goalConfluence).toBeUndefined();
   });
+
+  it("[2026-09-10 Phase D] H2H overs rate feeds goal confluence (Indicator 8)", () => {
+    // 5 meetings, 4 of them ≥ 3 total goals (5-2, 4-2, 6-2, 3-0) → overs 4/5 =
+    // 0.8 ≥ 0.6 with n ≥ 3 → an independent goal-richness indicator.
+    const ds = deriveDataConsumption(
+      mk({
+        stats: {
+          h2h: {
+            total: 5,
+            matches: [
+              { home_goals: 5, away_goals: 2 },
+              { home_goals: 4, away_goals: 2 },
+              { home_goals: 6, away_goals: 2 },
+              { home_goals: 3, away_goals: 0 },
+              { home_goals: 1, away_goals: 0 },
+            ],
+          },
+        },
+      } as Record<string, unknown>)
+    );
+    expect(ds.goalConfluence).toBeDefined();
+    expect(ds.goalConfluence!.detail.some((d) => d.startsWith("H2H overs 4/5"))).toBe(true);
+
+    // A single big meeting is not evidence (n < 3) — stays inert.
+    const thin = deriveDataConsumption(
+      mk({ stats: { h2h: { matches: [{ home_goals: 4, away_goals: 3 }] } } } as Record<string, unknown>)
+    );
+    expect(thin.goalConfluence?.detail.some((d) => d.startsWith("H2H overs")) ?? false).toBe(false);
+  });
+
+  it("[2026-09-10 Phase D] SH goal volume from recent-match half times feeds goal confluence (Indicator 9)", () => {
+    // recentMatchDetails: gf vs htGf per side. Home: (4-1, 3-1, 4-0) → SH 3,2,4
+    // avg 3.0 ≥ 1.5 → the independent SH-goals indicator fires.
+    const ds = deriveDataConsumption(
+      mk({
+        stats: {
+          recentMatchDetails: {
+            home: [
+              { gf: 4, htGf: 1 },
+              { gf: 3, htGf: 1 },
+              { gf: 4, htGf: 0 },
+            ],
+            away: [
+              { gf: 1, htGf: 0 },
+              { gf: 2, htGf: 1 },
+            ],
+          },
+        },
+      } as Record<string, unknown>)
+    );
+    expect(ds.goalConfluence).toBeDefined();
+    expect(ds.goalConfluence!.detail.some((d) => d.startsWith("SH 3.0 avg"))).toBe(true);
+
+    // Late-game-low recent matches (both halves roughly equal) never fabricate.
+    const quiet = deriveDataConsumption(
+      mk({
+        stats: {
+          recentMatchDetails: {
+            home: [
+              { gf: 1, htGf: 1 },
+              { gf: 0, htGf: 0 },
+            ],
+          },
+        },
+      } as Record<string, unknown>)
+    );
+    expect(quiet.goalConfluence?.detail.some((d) => d.startsWith("SH")) ?? false).toBe(false);
+  });
 });

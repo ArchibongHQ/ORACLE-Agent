@@ -1,3 +1,9 @@
+import {
+  deriveDataConsumption,
+  hasDataSignals,
+  type DataConsumptionSignals,
+} from "./marketsV3/dataConsumption.js";
+export { deriveDataConsumption, hasDataSignals, type DataConsumptionSignals };
 export type {
   BatchJobResult,
   BatchOptions,
