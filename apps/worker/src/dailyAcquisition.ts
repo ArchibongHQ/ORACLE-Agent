@@ -749,6 +749,45 @@ export function runFotmobXgRefresh(): Promise<void> {
   );
 }
 
+// ── Daily catalog-diff refresh (09:50 WAT, [2026-09-10 data-health]) ────────
+
+/** Daily catalog-diff refresh — the overlay artifact
+ *  (MARKET_CATALOG_OVERLAY_PATH) previously only updated inside the weekly
+ *  kaggle-refresh chain (Sat 04:00), and that chain's run was swallowed by the
+ *  worker's crash-loop, leaving the health line at "catalog-overlay 3 (4.9d
+ *  old)". The diff is cheap (reads the on-disk sidecar, writes --json-out
+ *  even when the diff is empty) so it now runs DAILY after the 09:30
+ *  acquisition lands. Same non-fatal execFile pattern as runFotmobXgRefresh —
+ *  a failure here must never take down the worker daemon. */
+export function runCatalogDiffRefresh(): Promise<void> {
+  const python = PYTHON_BIN;
+  const script = join(ROOT, "tools", "build_market_catalog.py");
+  const start = Date.now();
+  return runPythonScript(
+    python,
+    script,
+    [
+      "--in",
+      ".tmp/fixtures/sportybet_today.json",
+      "--out",
+      "packages/engine/src/markets/catalog.generated.ts",
+      "--diff-only",
+      "--json-out",
+      MARKET_CATALOG_OVERLAY_PATH,
+    ],
+    { cwd: ROOT }
+  ).then(({ err, stdout, stderr }) => {
+    if (stdout) process.stdout.write(stdout);
+    if (stderr) process.stderr.write(stderr);
+    const elapsed = ((Date.now() - start) / 1000).toFixed(1);
+    if (err) {
+      process.stderr.write(`[catalog-diff] FAILED after ${elapsed}s — ${err.message}\n`);
+    } else {
+      process.stdout.write(`[catalog-diff] done in ${elapsed}s\n`);
+    }
+  });
+}
+
 // ── Sharp-reference fair-price capture — sharp_fair_at_pick (P1-4, Wave 2) ──
 // fetchSharpFairPrice's capture PRIMITIVE for the moment a pick's price is
 // first known. NOT wired into the real decision path from this file — the

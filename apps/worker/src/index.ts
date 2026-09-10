@@ -24,6 +24,7 @@ import {
   acquireDailyJob,
   awaitAcquireDailyJobOrTimeout,
   closingOddsSweepJob,
+  runCatalogDiffRefresh,
   runFotmobXgRefresh,
   runWeeklyKaggleRefresh,
   sendDailyFixtureReport,
@@ -863,6 +864,15 @@ if (!IS_ONE_SHOT) {
 
   // 6. Weekly Kaggle refresh — Saturday 04:00 WAT.
   cron.schedule("0 4 * * 6", () => logJob("kaggle-refresh", runWeeklyKaggleRefresh), {
+    timezone: WAT_TZ,
+  });
+
+  // 6b. Daily catalog-diff refresh — 09:50 WAT ([2026-09-10 data-health]).
+  //  The overlay artifact previously only updated in the Saturday weekly
+  //  chain; a swallowed run left it 4.9d stale on the health line. Cheap
+  //  (--diff-only, reads the sidecar already on disk), so it now runs daily
+  //  after the 09:30 acquisition. Also still runs in the weekly chain.
+  cron.schedule("50 9 * * *", () => logJob("catalog-diff@09:50-WAT", runCatalogDiffRefresh), {
     timezone: WAT_TZ,
   });
 
