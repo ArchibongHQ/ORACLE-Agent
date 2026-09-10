@@ -63,6 +63,14 @@ export interface BookedLeg {
   pick: ActionablePick;
   selectionLabel: string;
   odds: string;
+  /** [2026-09-10 Phase E — booking-slip rendering] SportyBet-facing market
+   *  name + selection from the mapMarket mapping (e.g. "Asian Handicap -1" /
+   *  "Away (+1.0)", "Corners - Over/Under" / "Over 7.5", "GG/NG" / "Yes") —
+   *  the HTML booking-slip section renders the owner's 4-line block format
+   *  (selection / fixture / market / odds) straight from these. */
+  sportyMarket: string;
+  sportySelection: string;
+  line?: number;
 }
 
 export interface BookingResult {
@@ -173,7 +181,14 @@ export async function bookAccumulator(picks: ActionablePick[]): Promise<BookingR
     }
 
     const sel = resolution.selection;
-    bookedLegs.push({ pick, selectionLabel: sel.label, odds: String(sel.odds) });
+    bookedLegs.push({
+      pick,
+      selectionLabel: sel.label,
+      odds: String(sel.odds),
+      sportyMarket: mapping.sportyMarket,
+      sportySelection: mapping.sportySelection,
+      ...(mapping.line != null ? { line: mapping.line } : {}),
+    });
     selections.push({
       eventId: pick.eventId,
       gameId: String(eventData.gameId),

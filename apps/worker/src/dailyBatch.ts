@@ -475,6 +475,20 @@ export async function runDailyBatch(
               totalOdds: booking.totalOdds,
               bookedLegs: booking.bookedLegs.length,
               unmatched: booking.unmatched.length,
+              // [2026-09-10 Phase E — booking-slip legs] Per-leg SportyBet
+              // naming (selection / fixture / market / odds) so the HTML
+              // report's BOOKING SLIP section renders the owner's 4-line
+              // block format straight from the artifact — selections live in
+              // the HTML document, never in the truncated Telegram text.
+              legs: booking.bookedLegs.map((l) => ({
+                selection: l.selectionLabel,
+                fixture: `${l.pick.home} v ${l.pick.away}`,
+                market: l.sportyMarket,
+                odds: l.odds,
+                ...(l.line != null ? { line: l.line } : {}),
+                league: l.pick.league ?? "",
+                kickoff: l.pick.kickoff ?? "",
+              })),
               error: booking.code ? undefined : (booking.error ?? "no code returned"),
               bookedAt: booking.bookedAt,
             },

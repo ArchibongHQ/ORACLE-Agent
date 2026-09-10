@@ -633,3 +633,49 @@ def test_raw_extras_render_full_value_in_collapsed_details(tmp_path):
     assert m, "extras field did not render as a collapsed details block"
     assert m.group(1).count("&quot;abcdefghij&quot;") == 12
     assert "…" not in m.group(1)
+
+
+# ── [2026-09-10 Phase E — booking slip] ───────────────────────────────────────
+def _booking_artifact(legs, code="ABC123"):
+    return {
+        "date": DATE,
+        "code": code,
+        "loadUrl": f"http://www.sportybet.com/ng/?shareCode={code}",
+        "totalOdds": 7.42,
+        "bookedLegs": len(legs),
+        "unmatched": 0,
+        "error": None,
+        "bookedAt": "2026-01-15T11:00:00Z",
+        "legs": legs,
+    }
+
+def test_booking_slip_renders_selection_fixture_market_odds(tmp_path):
+    # Seed the booking artifact in the same .tmp/ the renderer reads (cwd=tmp_path).
+    base = tmp_path / ".tmp"
+    base.mkdir(parents=True, exist_ok=True)
+    (base / f"booking_{DATE}.json").write_text(
+        json.dumps(
+            _booking_artifact([
+                {"selection": "Away (+1.0)", "fixture": "Getafe v Celta",
+                 "market": "Asian Handicap -1", "odds": "1.20",
+                 "league": "LaLiga", "kickoff": "2026-01-15T19:00:00Z"},
+                {"selection": "Over 7.5", "fixture": "Elche CF v Real Sociedad",
+                 "market": "Corners - Over/Under", "odds": "1.37",
+                 "league": "LaLiga", "kickoff": "2026-01-15T20:00:00Z"},
+            ])
+        ),
+        encoding="utf-8",
+    )
+    html = _render(tmp_path)
+    assert "Booking Slip" in html
+    assert "Booking code:" in html and "ABC123" in html
+    # The owner's 4-line block content — selection / fixture / market / odds
+    assert "Away (+1.0)" in html and "Getafe v Celta" in html
+    assert "Asian Handicap -1" in html and "1.20" in html
+    assert "Over 7.5" in html and "Elche CF v Real Sociedad" in html
+    assert "Corners - Over/Under" in html and "1.37" in html
+
+def test_no_booking_artifact_renders_no_slip_section(tmp_path):
+    # No .tmp/booking_<date>.json seeded — no slip section, no crash.
+    html = _render(tmp_path)
+    assert "Booking Slip" not in html

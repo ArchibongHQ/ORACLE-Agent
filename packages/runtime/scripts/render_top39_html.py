@@ -157,6 +157,83 @@ def main():
     # degrade gracefully (no rawFixtures ⇒ fall back to the engine fixtureReports section).
     raw_fixtures = data.get('rawFixtures') or []
 
+    # [2026-09-10 Phase E — booking slip] The pipeline now books BEFORE render
+    # and persists per-leg SportyBet naming (selection / fixture / market /
+    # odds) to .tmp/booking_{date}.json — the HTML document carries the full
+    # slip (never the truncated Telegram text). Old artifacts (or a no-booking
+    # run) degrade to an empty section, and the booking CODE + loadUrl still
+    # surface in their own banner.
+    booking_legs = []
+    booking_code = ''
+    booking_load = ''
+    booking_total = ''
+    booking_err = ''
+    try:
+        _bpath = f'.tmp/booking_{date}.json'
+        if os.path.exists(_bpath):
+            _b = json.load(open(_bpath, encoding='utf-8'))
+            booking_code = _b.get('code') or ''
+            booking_load = _b.get('loadUrl') or ''
+            booking_total = _b.get('totalOdds') or ''
+            booking_err = _b.get('error') or ''
+            _legs = _b.get('legs') or []
+            if isinstance(_legs, list):
+                booking_legs = [
+                    l for l in _legs
+                    if isinstance(l, dict) and l.get('selection')
+                ]
+    except Exception:
+        pass  # missing/corrupt booking artifact — empty slip, never fatal
+
+    def render_booking_slip(legs, code, load, total, err):
+        if not legs and not code and not err:
+            return ''
+        rows = []
+        for l in legs:
+            fixture = esc(l.get('fixture', ''))
+            market = esc(l.get('market', ''))
+            selection = esc(l.get('selection', ''))
+            odds = esc(str(l.get('odds', '')))
+            kickoff = esc(str(l.get('kickoff', '')))
+            meta = f'<span class="fr-meta">{esc(l.get("league", "") or "")} · {kickoff}</span>'
+            rows.append(
+                '<div class="slip-leg">'
+                f'<code>{selection}</code>'
+                f'<b>{fixture}</b>{meta}'
+                f'<span>{market}</span>'
+                f'<em>{odds}</em>'
+                '</div>'
+            )
+        code_html = ''
+        if code:
+            code_html = (
+                '<p class="slip-code"><b>Booking code:</b> '
+                f'<code>{esc(code)}</code>'
+                + (f' · <a href="{esc(load)}" rel="noopener">open slip</a>' if load else '')
+                + (f' · total {esc(str(total))}' if total else '')
+                + '</p>'
+            )
+        err_html = (
+            f'<p class="slip-err">Booking unavailable: {esc(err)}</p>'
+            if err and not code
+            else ''
+        )
+        return (
+            '<div class="summary slip">'
+            '<h2>Booking Slip — selections (as they will settle on SportyBet)</h2>'
+            f'<p class="slip-note">The slip ships INSIDE this HTML document — the '
+            f'Telegram message only carries the file, a short caption and the booking '
+            f'code. Each leg renders as selection / fixture / market / odds — the same '
+            f'4-line per-leg block that appears on the SportyBet accumulator page.</p>'
+            + code_html + err_html
+            + ''.join(rows)
+            + '</div>'
+        )
+
+    booking_slip_html = render_booking_slip(
+        booking_legs, booking_code, booking_load, booking_total, booking_err
+    )
+
     # [2026-08-29 D4 — pickGroup cross-links] Every pick row links to its
     # fixture's analysis block below. Anchors are slugs of the engine's
     # "Home v Away" fixture name; the same slug is derivable from any pick row.
@@ -1376,9 +1453,20 @@ tbody tr:hover{{background:var(--surface)}}
 .fr-rawjson pre{{white-space:pre-wrap;word-break:break-word;background:var(--surface2);padding:6px;border-radius:4px;margin:4px 0;font-size:10px;max-height:500px;overflow:auto}}
 .fr-engine{{margin:8px 0 0;border-left:3px solid var(--blue);padding-left:8px}}
 .fr-engine.muted{{border-left-color:var(--border);color:var(--dim);font-size:11px}}
+.slip{{margin:10px 0}}
+.slip-note{{font-size:11.5px;color:var(--dim)}}
+.slip-code{{font-size:12px;margin:6px 0}}
+.slip-leg{{display:grid;grid-template-columns:220px 1fr 190px 70px;gap:8px;padding:5px 10px;border-bottom:1px solid var(--border);line-height:1.3}}
+.slip-leg code{{font-weight:600;color:var(--blue)}}
+.slip-leg b{{font-weight:600}}
+.slip-leg span{{color:var(--dim);font-family:ui-monospace,Consolas,monospace}}
+.slip-leg em{{font-family:ui-monospace,Consolas,monospace;text-align:right}}
+.slip-err{{color:#e74c3c;font-size:11.5px}}
 </style></head><body><div class="wrap">
 <h1>ORACLE — Top 39 Value Picks</h1>
 <p class="sub">{date} · generated {now} · consensus ranking: flagCount + (DQS/100×3) + min(1, EV×3) · analysis v{esc(analysis_version)}</p>
+
+{booking_slip_html}
 
 <div class="summary">
   <h2>Exec Summary</h2>

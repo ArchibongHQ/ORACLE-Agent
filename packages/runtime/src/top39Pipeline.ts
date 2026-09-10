@@ -183,27 +183,11 @@ export async function runTop39Pipeline(
 
   // Render the HTML report (Python renderer) unless skipped.
   let htmlPath: string | null = null;
-  if (!opts.skipRender) {
-    const script = join(root, "packages", "runtime", "scripts", "render_top39_html.py");
-    if (existsSync(script)) {
-      // [2026-09-06 — C10b/D16 parity lock] Refresh the engine's
-      // engine_stats_consumption.json manifest export from the freshly built
-      // engine dist BEFORE rendering, so the card's Data-Consumption Audit
-      // always mirrors the current ENGINE_STATS_CONSUMPTION (the old
-      // hand-maintained AUDIT_ROWS mirror rotted; the renderer now reads only
-      // this JSON). Also guarded in-reverse by statsConsumption.test.ts.
-      const exportScript = join(root, "packages", "runtime", "scripts", "export_engine_stats.mjs");
-      if (existsSync(exportScript)) {
-        const exRes = spawn(process.execPath, [exportScript], { cwd: root, stdio: "ignore" });
-        await new Promise<void>((resolve) => exRes.on("close", () => resolve()));
-      }
-      const py = opts.pythonBin ?? process.env.PYTHON_BIN ?? "python";
-      const res = spawn(py, [script, date], { cwd: root, stdio: "ignore" });
-      await new Promise<void>((resolve) => res.on("close", () => resolve()));
-      const candidate = join(root, ".tmp", "reports", `oracle-top39-bets-${date}.html`);
-      if (existsSync(candidate)) htmlPath = candidate;
-    }
-  }
+  // [2026-09-10 Phase E] The render block moved AFTER booking (see the
+  // booking section below, now directly before the return): the renderer
+  // reads .tmp/booking_{date}.json for the HTML BOOKING SLIP section —
+  // selections ship inside the HTML document (never the truncated Telegram
+  // text), so booking must land before render.
 
   // [2026-09-06 — runner-path auto-booking (owner contract: analyze → book →
   // send code + HTML TOGETHER)] The worker cron path already books; the CLI
@@ -263,6 +247,18 @@ export async function runTop39Pipeline(
                 totalOdds: booking.totalOdds,
                 bookedLegs: booking.bookedLegs.length,
                 unmatched: booking.unmatched.length,
+                // [2026-09-10 Phase E — booking-slip legs] Same per-leg shape
+                // the worker path persists: SportyBet naming (selection /
+                // fixture / market / odds) for the HTML BOOKING SLIP section.
+                legs: booking.bookedLegs.map((l) => ({
+                  selection: l.selectionLabel,
+                  fixture: `${l.pick.home} v ${l.pick.away}`,
+                  market: l.sportyMarket,
+                  odds: l.odds,
+                  ...(l.line != null ? { line: l.line } : {}),
+                  league: l.pick.league ?? "",
+                  kickoff: l.pick.kickoff ?? "",
+                })),
                 error: booking.code ? undefined : (booking.error ?? "no code returned"),
                 bookedAt: booking.bookedAt,
               },
@@ -286,6 +282,34 @@ export async function runTop39Pipeline(
     } catch (bookingErr) {
       // Booking must never break the pipeline — the card still ships.
       process.stderr.write(`[pipeline] booking skip (${String(bookingErr)})\n`);
+    }
+  }
+
+  // ── [2026-09-10 Phase E] Render AFTER booking ─────────────────────────────
+  // The renderer reads .tmp/booking_{date}.json for the HTML BOOKING SLIP
+  // section (the owner's 4-line per-leg block: selection / fixture / market /
+  // odds). Selections live INSIDE the HTML document — Telegram only ever
+  // receives the HTML file + a short caption + the booking code, never the
+  // truncated selection list.
+  if (!opts.skipRender) {
+    const script = join(root, "packages", "runtime", "scripts", "render_top39_html.py");
+    if (existsSync(script)) {
+      // [2026-09-06 — C10b/D16 parity lock] Refresh the engine's
+      // engine_stats_consumption.json manifest export from the freshly built
+      // engine dist BEFORE rendering, so the card's Data-Consumption Audit
+      // always mirrors the current ENGINE_STATS_CONSUMPTION (the old
+      // hand-maintained AUDIT_ROWS mirror rotted; the renderer now reads only
+      // this JSON). Also guarded in-reverse by statsConsumption.test.ts.
+      const exportScript = join(root, "packages", "runtime", "scripts", "export_engine_stats.mjs");
+      if (existsSync(exportScript)) {
+        const exRes = spawn(process.execPath, [exportScript], { cwd: root, stdio: "ignore" });
+        await new Promise<void>((resolve) => exRes.on("close", () => resolve()));
+      }
+      const py = opts.pythonBin ?? process.env.PYTHON_BIN ?? "python";
+      const res = spawn(py, [script, date], { cwd: root, stdio: "ignore" });
+      await new Promise<void>((resolve) => res.on("close", () => resolve()));
+      const candidate = join(root, ".tmp", "reports", `oracle-top39-bets-${date}.html`);
+      if (existsSync(candidate)) htmlPath = candidate;
     }
   }
 
