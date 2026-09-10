@@ -194,15 +194,16 @@ def main():
             market = esc(l.get('market', ''))
             selection = esc(l.get('selection', ''))
             odds = esc(str(l.get('odds', '')))
-            kickoff = esc(str(l.get('kickoff', '')))
-            meta = f'<span class="fr-meta">{esc(l.get("league", "") or "")} · {kickoff}</span>'
+            # [2026-09-10 owner format] ONE line per leg:
+            #   "Getafe v Celta - Away (+1.0) - Odds: 1.20"
+            # The SportyBet market stays accessible on hover (title) and in the
+            # code below — it never appears as a separate visual line.
+            line = (
+                f'<span class="slip-selection">{selection}</span>'
+                f'<span class="slip-odds">Odds: {odds}</span>'
+            )
             rows.append(
-                '<div class="slip-leg">'
-                f'<code>{selection}</code>'
-                f'<b>{fixture}</b>{meta}'
-                f'<span>{market}</span>'
-                f'<em>{odds}</em>'
-                '</div>'
+                f'<div class="slip-leg" title="{market}">{fixture} &mdash; {line}</div>'
             )
         code_html = ''
         if code:
@@ -223,8 +224,8 @@ def main():
             '<h2>Booking Slip — selections (as they will settle on SportyBet)</h2>'
             f'<p class="slip-note">The slip ships INSIDE this HTML document — the '
             f'Telegram message only carries the file, a short caption and the booking '
-            f'code. Each leg renders as selection / fixture / market / odds — the same '
-            f'4-line per-leg block that appears on the SportyBet accumulator page.</p>'
+            f'code. Each leg is one line: fixture &mdash; selection &mdash; odds, the '
+            f'same format as the SportyBet accumulator page.</p>'
             + code_html + err_html
             + ''.join(rows)
             + '</div>'
@@ -1456,11 +1457,9 @@ tbody tr:hover{{background:var(--surface)}}
 .slip{{margin:10px 0}}
 .slip-note{{font-size:11.5px;color:var(--dim)}}
 .slip-code{{font-size:12px;margin:6px 0}}
-.slip-leg{{display:grid;grid-template-columns:220px 1fr 190px 70px;gap:8px;padding:5px 10px;border-bottom:1px solid var(--border);line-height:1.3}}
-.slip-leg code{{font-weight:600;color:var(--blue)}}
-.slip-leg b{{font-weight:600}}
-.slip-leg span{{color:var(--dim);font-family:ui-monospace,Consolas,monospace}}
-.slip-leg em{{font-family:ui-monospace,Consolas,monospace;text-align:right}}
+.slip-leg{{padding:4px 2px;border-bottom:1px solid var(--border);line-height:1.4;cursor:help}}
+.slip-selection{{font-weight:600}}
+.slip-odds{{color:var(--blue);font-family:ui-monospace,Consolas,monospace}}
 .slip-err{{color:#e74c3c;font-size:11.5px}}
 </style></head><body><div class="wrap">
 <h1>ORACLE — Top 39 Value Picks</h1>

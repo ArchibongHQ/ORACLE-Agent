@@ -669,11 +669,14 @@ def test_booking_slip_renders_selection_fixture_market_odds(tmp_path):
     html = _render(tmp_path)
     assert "Booking Slip" in html
     assert "Booking code:" in html and "ABC123" in html
-    # The owner's 4-line block content — selection / fixture / market / odds
-    assert "Away (+1.0)" in html and "Getafe v Celta" in html
-    assert "Asian Handicap -1" in html and "1.20" in html
-    assert "Over 7.5" in html and "Elche CF v Real Sociedad" in html
-    assert "Corners - Over/Under" in html and "1.37" in html
+    # The owner's ONE-LINE per-leg format: fixture — selection — Odds: x.xx
+    assert "Getafe v Celta &mdash; <span class=\"slip-selection\">Away (+1.0)</span><span class=\"slip-odds\">Odds: 1.20</span>" in html
+    assert "Elche CF v Real Sociedad &mdash; <span class=\"slip-selection\">Over 7.5</span><span class=\"slip-odds\">Odds: 1.37</span>" in html
+    # market accessible on hover (title), not a separate visual line
+    assert 'title="Asian Handicap -1"' in html
+    assert 'title="Corners - Over/Under"' in html
+    # each leg is exactly one slip-leg div
+    assert html.count('class="slip-leg"') == 2
 
 def test_no_booking_artifact_renders_no_slip_section(tmp_path):
     # No .tmp/booking_<date>.json seeded — no slip section, no crash.
