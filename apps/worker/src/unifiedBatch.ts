@@ -43,8 +43,21 @@ let _unifiedBatchInFlight: Promise<void> | null = null;
  *  SAME promise instead of starting a duplicate run; the freshness check
  *  (read fresh from the heartbeat file on every call, not cached) makes a
  *  later caller — once today's batch already completed via an earlier
- *  trigger — a fast no-op instead of a redundant re-run. */
-export function runUnifiedBatchOnce(trigger: UnifiedBatchTrigger): Promise<void> {
+ *  trigger — a fast no-op instead of a redundant re-run.
+ *
+ *  [2026-09-12 — auto-send fix] `afterBatch` (optional) fires once the batch
+ *  completes. The fixture report (booking → render → Telegram) used to be
+ *  chained ONLY behind acquireDailyJob's completion at each cron site — on a
+ *  slow/hung acquire (09-12: "acquire-daily still running after 20min —
+ *  proceeding anyway") the report never fired even after the analysis
+ *  completed and wrote the HTML. runUnifiedBatchOnce is THE single completion
+ *  point for the day's analysis, so the worker passes its fixture-report
+ *  trigger here: the HTML + booking code ship the moment analysis lands,
+ *  independent of how long the scrape took. */
+export function runUnifiedBatchOnce(
+  trigger: UnifiedBatchTrigger,
+  afterBatch?: () => Promise<void> | void
+): Promise<void> {
   if (_unifiedBatchInFlight) {
     process.stdout.write(`[unified-batch] skip (${trigger}) — already running\n`);
     return _unifiedBatchInFlight;
@@ -57,9 +70,15 @@ export function runUnifiedBatchOnce(trigger: UnifiedBatchTrigger): Promise<void>
   const run = (async () => {
     await awaitAcquireDailyJobOrTimeout(ACQUIRE_CHAIN_TIMEOUT_MS);
     // [issue #2] The 09:35 unified-batch body is now the oracle-bet-candidates
-    // flow (Output A Top 39 + Output B Top 5 Bankers) — replaces the legacy
+    // flow (Output A Top 50 + Output B Top 5 Bankers) — replaces the legacy
     // runDailyBatch + runGoalsBatch sequence. Outputs C & D are dropped.
     await runOracleBetCandidatesBatch();
+    // [2026-09-12 — auto-send fix] Fire the post-batch fixture-report hook
+    // (fire-and-forget: sendDailyFixtureReport has its own in-flight guard, so
+    // a concurrent cron-site trigger is a fast no-op). The report (booking →
+    // render → Telegram) must ship the moment the day's analysis lands, never
+    // gated on the scrape chain that feeds it.
+    if (afterBatch) void afterBatch();
   })().finally(() => {
     _unifiedBatchInFlight = null;
   });

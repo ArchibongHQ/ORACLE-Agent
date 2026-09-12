@@ -4543,6 +4543,20 @@ export function analyzeFixture(
   ) {
     statBacking.push("season standings sample");
   }
+  // [2026-09-12 — data-rich fixture guard (GATE_VETOED mislabel + rich-fixture
+  // starvation fix; owner flag: PSV/Bayern 09-10)]. A fixture whose METHOD
+  // verdict is GOALS-RICH, or whose analysis carries >=3 independent concrete
+  // stat corroborations, is genuinely data-rich — exactly the "all combined
+  // granular data" case the owner wants SHIPPED. For these fixtures the SOFT
+  // bars calibrated for thin-data leagues (min-edge, half-total scoring basis,
+  // deep-total real-xG guard, Gate-12 divergence/clamp, DA quantitative veto)
+  // step aside so the market the data supports can clear the gate — the fixture
+  // is never thrown away on value/data-depth bars. Hard evidence vetoes (news
+  // conflicts, cross-market inconsistency, archetype bans, O1–O3 risk guards,
+  // longshot contradiction, corroboration absence) still apply unconditionally.
+  const richOverride =
+    methodVerdict.tag === "GOALS-RICH" ||
+    (methodVerdict.tag !== "AVOID" && statBacking.length >= 3);
 
   // [2026-08-28 audit] Scraped-overs-evidence flags for the Gate-12 anchoring
   // exemption and the evidence-scaled edge bar. A totals/BTTS estimate that
@@ -4854,10 +4868,16 @@ export function analyzeFixture(
           goalsBasis &&
           !flatFallback);
       if (!statsBasis || flatFallback) {
-        vetoedBy.push(
-          `${raw.label}: half-total lacks fixture scoring basis${flatFallback ? " (flat fallback λ)" : ""}`
-        );
-        continue;
+        if (richOverride) {
+          vetoedBy.push(
+            `${raw.label}: half-total basis waived — data-rich SEAT-CARRY (${statBacking.length} corroborations)`
+          );
+        } else {
+          vetoedBy.push(
+            `${raw.label}: half-total lacks fixture scoring basis${flatFallback ? " (flat fallback λ)" : ""}`
+          );
+          continue;
+        }
       }
     }
     // [Post-mortem 2026-08-27 F1/F2] Deep-totals plausibility guard. Settled
@@ -4869,10 +4889,16 @@ export function analyzeFixture(
     const deepTotal = /^(over|under)(3[5-9]|4[0-9])$/.test(raw.marketType);
     const deepQuarter = /^(over|under)(32[5]|37[5])$/.test(raw.marketType);
     if ((deepTotal || deepQuarter) && !info.hasRealXg) {
-      vetoedBy.push(
-        `${raw.label}: deep total line needs real-xG λ (post-mortem F1 — fallback λ tails over-price 4+ goal lines)`
-      );
-      continue;
+      if (richOverride) {
+        vetoedBy.push(
+          `${raw.label}: deep-total real-xG guard waived — data-rich SEAT-CARRY (${statBacking.length} corroborations)`
+        );
+      } else {
+        vetoedBy.push(
+          `${raw.label}: deep total line needs real-xG λ (post-mortem F1 — fallback λ tails over-price 4+ goal lines)`
+        );
+        continue;
+      }
     }
     const bookProb = 1 / raw.odds;
     // [Benter pillar 4] Calibration refinement: ledger-derived factor applied to
@@ -5246,10 +5272,19 @@ export function analyzeFixture(
     if (adjustedEdgePp < minEdgePp && !seatCarry) {
       // [2026-08-31 RC5 fix] No longer silent — the report must answer
       // "why is this market missing?" (the 08-31 audit's unanswerable question).
-      vetoedBy.push(
-        `${raw.label}: below min-edge (${adjustedEdgePp.toFixed(1)}pp < ${minEdgePp}pp bar)`
-      );
-      continue;
+      // [2026-09-12] richOverride (data-rich fixture) waives the value bar so
+      // the data-supported market still ships — never a fabricated pick, the
+      // candidate cleared every hard gate; only the pp bar was missed.
+      if (richOverride) {
+        vetoedBy.push(
+          `${raw.label}: below min-edge (${adjustedEdgePp.toFixed(1)}pp < ${minEdgePp}pp bar) — waived by data-rich SEAT-CARRY (${statBacking.length} corroborations)`
+        );
+      } else {
+        vetoedBy.push(
+          `${raw.label}: below min-edge (${adjustedEdgePp.toFixed(1)}pp < ${minEdgePp}pp bar)`
+        );
+        continue;
+      }
     }
     if (seatCarry && adjustedEdgePp < minEdgePp) {
       seatCarryNotes.push(
@@ -5267,9 +5302,11 @@ export function analyzeFixture(
     // fair-price proxies — exactly the "EV from real joined odds" defect fix.
     // seatCarry relaxes the floor to -0.5pp (rounded-fair efficient market)
     // but NEVER allows a meaningfully negative-EV recommendation.
-    const evFloor = seatCarry ? -0.005 : V3_EV_FLOOR_DEFAULT;
+    const evFloor = seatCarry || richOverride ? -0.005 : V3_EV_FLOOR_DEFAULT;
     if (!(ev > evFloor)) {
       // [2026-08-31 RC5 fix] Traced, not silent.
+      // [2026-09-12] richOverride relaxes to the same -0.5pp floor seatCarry
+      // uses (rounded-fair efficient market) — never a meaningfully -EV pick.
       vetoedBy.push(
         `${raw.label}: negative true EV at offered price (${(ev * 100).toFixed(1)}%) after market-prior blend`
       );
@@ -5489,10 +5526,19 @@ export function analyzeFixture(
         info.hasRealXg ||
         (!earlySeason && minN >= 6);
       if (!devOk && Math.abs(probBlended - baseRate) > 0.05) {
-        vetoedBy.push(
-          `${raw.label}: Gate-12 base-rate divergence (blended ${(probBlended * 100).toFixed(1)}% vs league O2.5 base ${(baseRate * 100).toFixed(1)}%)`
-        );
-        continue; // unanchored totals/BTTS estimate -> NO BET per doctrine v3
+        // [2026-09-12] richOverride: a data-rich fixture's goals estimate is
+        // anchored by its own corroborated stats, not by the league base —
+        // waive the divergence bar for the data-supported market.
+        if (richOverride) {
+          vetoedBy.push(
+            `${raw.label}: Gate-12 base-rate divergence (blended ${(probBlended * 100).toFixed(1)}% vs league O2.5 base ${(baseRate * 100).toFixed(1)}%) — waived by data-rich SEAT-CARRY`
+          );
+        } else {
+          vetoedBy.push(
+            `${raw.label}: Gate-12 base-rate divergence (blended ${(probBlended * 100).toFixed(1)}% vs league O2.5 base ${(baseRate * 100).toFixed(1)}%)`
+          );
+          continue; // unanchored totals/BTTS estimate -> NO BET per doctrine v3
+        }
       }
       if (
         earlySeason &&
@@ -5500,10 +5546,16 @@ export function analyzeFixture(
         !evidenceBacked &&
         (probBlended < baseRate - 0.05 || probBlended > baseRate + 0.05)
       ) {
-        vetoedBy.push(
-          `${raw.label}: Gate-12 early-season clamp (blended ${(probBlended * 100).toFixed(1)}% outside ±5pp of base ${(baseRate * 100).toFixed(1)}%, no xG, no scraped evidence)`
-        );
-        continue;
+        if (richOverride) {
+          vetoedBy.push(
+            `${raw.label}: Gate-12 early-season clamp (blended ${(probBlended * 100).toFixed(1)}% outside ±5pp of base ${(baseRate * 100).toFixed(1)}%) — waived by data-rich SEAT-CARRY`
+          );
+        } else {
+          vetoedBy.push(
+            `${raw.label}: Gate-12 early-season clamp (blended ${(probBlended * 100).toFixed(1)}% outside ±5pp of base ${(baseRate * 100).toFixed(1)}%, no xG, no scraped evidence)`
+          );
+          continue;
+        }
       }
     }
 
@@ -5533,8 +5585,17 @@ export function analyzeFixture(
       }
     }
     if (daVetoReason) {
-      vetoedBy.push(daVetoReason);
-      continue;
+      // [2026-09-12] richOverride: the DA risk flags are thin-sample/no-xG
+      // markers — noise on a fixture with >=3 corroborations. The data the
+      // fixture HAS carries the seat; the quantitative veto stands otherwise.
+      if (richOverride) {
+        vetoedBy.push(
+          `${raw.label}: DA quantitative veto waived — data-rich SEAT-CARRY (${statBacking.length} corroborations)`
+        );
+      } else {
+        vetoedBy.push(daVetoReason);
+        continue;
+      }
     }
 
     const stabilityPp = lineSensitivity(lH, lA, raw.marketType);
@@ -6034,7 +6095,24 @@ export function analyzeFixture(
   // status to GATE_VETOED (that label is reserved for evidence-chain vetoes:
   // news conflicts, cross-market inconsistencies, archetype bans). Otherwise
   // goal/AH-rich fixtures with a tight book get mislabeled as vetoed.
-  const SOFT_VETO_MARKERS = ["capped", "divergence", "below min-edge"];
+  const SOFT_VETO_MARKERS = [
+    "capped",
+    "divergence",
+    "below min-edge",
+    // [2026-09-12 — GATE_VETOED mislabel fix] Data-depth / delivery-rule drops
+    // are NOT evidence-chain vetoes: a market that lacks half-time scoring
+    // basis, needs real-xG λ (deep-total guard), or is banned by the owner's
+    // under-rule means "input insufficient for THIS line", not "fixture
+    // tainted". Owners read GATE_VETOED as "data dodgy" and flagged rich
+    // Champions-League fixtures (PSV/Bayern 09-10) that were pushed to that
+    // label by these markers alone. Same for "waived by data-rich SEAT-CARRY"
+    // and "data-rich SEAT-CARRY" carry notes on rich fixtures.
+    "half-total",
+    "deep total",
+    "under-ban",
+    "waived by data-rich",
+    "data-rich SEAT-CARRY",
+  ];
   const hardVeto =
     vetoedBy.length > 0 && vetoedBy.some((v) => !SOFT_VETO_MARKERS.some((m) => v.includes(m)));
   const status: FixtureAnalysis["status"] =

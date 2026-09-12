@@ -1152,12 +1152,14 @@ export async function writeFixturesMarketsPageAsync(
 }
 
 /** Telegram sendDocument hard limit is 50MB — a fully-enriched slate's HTML
- *  page blows past it (confirmed live 2026-08-22: 59MB, delivery rejected).
- *  Split at <details> fixture boundaries into self-contained part files, each
- *  carrying the same <head>/CSS so every part opens standalone in a browser. */
+ *  page blows past it (confirmed live 2026-08-22: 59MB, delivery rejected;
+ *  2026-09-12: the Top-50 report with full rawFixtures was 81.6MB → 413 →
+ *  workbook fallback, the user-visible "HTML never sent" bug). Split at
+ *  <details> fixture boundaries into self-contained part files, each carrying
+ *  the same <head>/CSS so every part opens standalone in a browser. */
 export const TELEGRAM_HTML_BUDGET_BYTES = 45 * 1024 * 1024;
 
-function splitHtmlIntoParts(html: string, budgetBytes: number): string[] {
+export function splitHtmlIntoParts(html: string, budgetBytes: number): string[] {
   const byteLen = (s: string): number => Buffer.byteLength(s, "utf8");
   if (byteLen(html) <= budgetBytes) return [html];
   const bodyOpen = html.indexOf("<body>");
@@ -1167,10 +1169,14 @@ function splitHtmlIntoParts(html: string, budgetBytes: number): string[] {
   const body = html.slice(bodyOpen + "<body>".length, bodyClose);
   const suffix = html.slice(bodyClose);
   const markers: number[] = [0];
-  let idx = body.indexOf("<details>");
+  // [2026-09-12] Broadened from "<details>" to "<details" — the Top-50 page's
+  // fixture blocks are tagged (`<details class="fr" ...>`, nested
+  // fr-raw-details etc.); every "<details>" also contains "<details", so the
+  // workbook path is unaffected.
+  let idx = body.indexOf("<details");
   while (idx !== -1) {
     markers.push(idx);
-    idx = body.indexOf("<details>", idx + 1);
+    idx = body.indexOf("<details", idx + 1);
   }
   markers.push(body.length);
   const parts: string[] = [];

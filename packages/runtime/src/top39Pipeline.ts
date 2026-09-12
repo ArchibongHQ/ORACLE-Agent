@@ -18,7 +18,7 @@
  *   5. render the HTML report (render_top39_html.py) and return its path
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   buildNewsByTeam,
@@ -27,12 +27,17 @@ import {
   loadSportyBetIndex,
   runOracleBetMarketSlate,
 } from "./index.js";
+import { splitHtmlIntoParts, TELEGRAM_HTML_BUDGET_BYTES } from "./fixtureWorkbook.js";
 
 export interface Top39PipelineResult {
   date: string;
   jsonPath: string;
   archivePath: string | null;
   htmlPath: string | null;
+  /** [2026-09-12 — 413 delivery fix] Deliverable HTML paths — [htmlPath] when
+   *  the page fits the Telegram budget, else the -part{i}of{n} split files
+   *  (never the oversized primary). Sender loops these instead of one file. */
+  htmlPartPaths: string[];
   viableCount: number;
   selectedCount: number;
 }
@@ -205,7 +210,11 @@ export async function runTop39Pipeline(
     // team-name match so bookAccumulator can open the event page. Without this
     // every leg was skipped "no eventId" and the card shipped no booking code.
     const eventIdByKey = new Map<string, string>();
-    const norm = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const norm = (s: string): string =>
+      s
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, " ")
+        .trim();
     for (const ev of index.events ?? []) {
       // [2026-09-07 v2] The SportyBet event's eventId lives on detail.eventId,
       // NOT the event row (probe: 130/130 have detail.eventId, 0 on the event).
@@ -229,7 +238,9 @@ export async function runTop39Pipeline(
           stakePct: c.stakePct ?? 0,
           confidence: c.modelProb ?? 0,
           tier: "qualified" as const,
-          ...(c.eventId ? { eventId: c.eventId } : { eventId: eventIdByKey.get(`${norm(c.home)}|${norm(c.away)}`) }),
+          ...(c.eventId
+            ? { eventId: c.eventId }
+            : { eventId: eventIdByKey.get(`${norm(c.home)}|${norm(c.away)}`) }),
         }))
         .filter((p) => !(p.eventId && isBannedEventId(p.eventId)));
       if (picks.length > 0) {
@@ -291,6 +302,7 @@ export async function runTop39Pipeline(
   // odds). Selections live INSIDE the HTML document — Telegram only ever
   // receives the HTML file + a short caption + the booking code, never the
   // truncated selection list.
+  const htmlPartPaths: string[] = [];
   if (!opts.skipRender) {
     const script = join(root, "packages", "runtime", "scripts", "render_top39_html.py");
     if (existsSync(script)) {
@@ -313,11 +325,37 @@ export async function runTop39Pipeline(
     }
   }
 
+  // [2026-09-12 — 413 delivery fix] A fully-enriched Top-50 page with the
+  // complete raw payload easily exceeds Telegram's 50MB sendDocument limit
+  // (09-12: 81.6MB → 413 → workbook fallback → "HTML never sent"). Split the
+  // rendered page at <details> fixture boundaries into self-contained part
+  // files under TELEGRAM_HTML_BUDGET_BYTES; the sender delivers the parts.
+  if (htmlPath) {
+    const byteSize = statSync(htmlPath).size;
+    if (byteSize > TELEGRAM_HTML_BUDGET_BYTES) {
+      const html = readFileSync(htmlPath, "utf8");
+      const parts = splitHtmlIntoParts(html, TELEGRAM_HTML_BUDGET_BYTES);
+      const base = htmlPath.replace(/\.html$/i, "");
+      const n = parts.length;
+      process.stdout.write(
+        `[pipeline] report ${Math.round(byteSize / 1024 / 1024)}MB exceeds the Telegram budget — splitting into ${n} parts\n`
+      );
+      for (let i = 0; i < n; i++) {
+        const p = `${base}-part${i + 1}of${n}.html`;
+        writeFileSync(p, parts[i]!, "utf8");
+        htmlPartPaths.push(p);
+      }
+    } else {
+      htmlPartPaths.push(htmlPath);
+    }
+  }
+
   return {
     date,
     jsonPath,
     archivePath,
     htmlPath,
+    htmlPartPaths,
     viableCount: slate.viableCount,
     selectedCount: slate.fixtureCount ?? rendererRows.length,
   };

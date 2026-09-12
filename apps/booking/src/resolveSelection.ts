@@ -181,6 +181,12 @@ interface Candidate {
   outcomeId: string;
   odds: number;
   label: string;
+  /** Raw market header the candidate came from ("Over/Under - Early Goals" vs
+   *  "Over/Under") — used by the canonical-market tie-break below. */
+  header: string;
+  /** Whether the line gate passed on the SPECIFIER itself (vs only the
+   *  outcome-desc fallback) — an exact-λ block outranks a desc-only guess. */
+  specMatch: boolean;
 }
 
 /** Resolve one mapped pick target against one event's real market list.
@@ -233,6 +239,11 @@ export function resolveSelection(
         outcomeId: outcome.id,
         odds: oddsNum,
         label: outcome.desc ?? mapping.sportySelection,
+        header: mkt.name ?? mkt.desc ?? "",
+        specMatch:
+          mapping.line === undefined
+            ? !specifierHasLine(spec)
+            : specifierLineMatches(spec, mapping.line),
       });
     }
   }
@@ -242,10 +253,60 @@ export function resolveSelection(
   const distinct = new Map<string, Candidate>();
   for (const c of candidates) distinct.set(`${c.marketId}:${c.outcomeId}`, c);
 
+  const toSelection = (c: Candidate): ResolvedSelection => ({
+    marketId: c.marketId,
+    specifier: c.specifier,
+    outcomeId: c.outcomeId,
+    odds: c.odds,
+    label: c.label,
+  });
+
   if (distinct.size === 0) {
     return { matched: false, unmatched: { reason: sawSuspended ? "suspended" : "no_outcome" } };
   }
-  if (distinct.size > 1) return { matched: false, unmatched: { reason: "ambiguous" } };
+  if (distinct.size > 1) {
+    // [2026-09-12 — canonical-market tie-break] SportyBet publishes the SAME
+    // ladder as several header variants — the bare "Over/Under" plus suffixed
+    // qualifiers ("Over/Under - Early Goals", "Over/Under & GG/NG", team-side
+    // "… Over/Under") — all priced at the same total=λ. Before declaring
+    // ambiguous, deterministically prefer the CANONICAL market: (1) the block
+    // whose SPECIFIER carries the exact picked line (an exact-λ block over a
+    // desc-only guess), (2) the FEWEST header words (bare "Over/Under" over
+    // "Over/Under - Early Goals"), (3) lexicographic header order as a final
+    // deterministic key. A genuine tie on ALL three keys (two identical
+    // duplicate blocks — the 2026-08-26 wrong-market incident shape) is still
+    // ambiguous: never guess. This kills the daily "Over 1.5 Goals →
+    // ambiguous" flood without loosening the exact-match discipline.
+    const all = [...distinct.values()].map((c) => ({
+      c,
+      spec: c.specMatch ? 0 : 1,
+      words: normalise(c.header ?? "")
+        .split(" ")
+        .filter(Boolean).length,
+      header: normalise(c.header ?? ""),
+    }));
+    all.sort((a, b) =>
+      a.spec !== b.spec
+        ? a.spec - b.spec
+        : a.words !== b.words
+          ? a.words - b.words
+          : a.header.localeCompare(b.header)
+    );
+    const best = all[0]!;
+    const tie = all.find(
+      (s) =>
+        s !== best && s.spec === best.spec && s.words === best.words && s.header === best.header
+    );
+    if (tie) return { matched: false, unmatched: { reason: "ambiguous" } };
+    // Fall through to the SAME odds guard as the single-candidate path — a
+    // canonical winner still must clear the price sanity check.
+    const onlyCanon = best.c;
+    const relDiffCanon = Math.abs(onlyCanon.odds - targetOdds) / targetOdds;
+    if (!(relDiffCanon <= ODDS_MISMATCH_TOLERANCE)) {
+      return { matched: false, unmatched: { reason: "odds_mismatch" } };
+    }
+    return { matched: true, selection: toSelection(onlyCanon) };
+  }
 
   // distinct.size === 1 here (checked above), so this always has a value —
   // the fallback branch is a type-narrowing safety net, not reachable logic.
@@ -257,5 +318,5 @@ export function resolveSelection(
     return { matched: false, unmatched: { reason: "odds_mismatch" } };
   }
 
-  return { matched: true, selection: only };
+  return { matched: true, selection: toSelection(only) };
 }

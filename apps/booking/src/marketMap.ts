@@ -426,15 +426,22 @@ export function mapMarket(cat: string, side: string | null): MarketMapping | nul
   }
 
   // ── First Half (e.g. "FH Under 1.5 Goals" / "FH Draw") ───────────────────
-  // NOTE: label unverified live — see Asian 2 Goals note above.
+  // [2026-09-12 — no_market_header fix, live-verified on the 09-12 card: every
+  // "FH Over 0.5" leg failed with no_market_header] The live SportyBet headers
+  // for this family are "1st Half - Over/Under" (goals ladder, specifier
+  // total=X, outcomes "Over 0.5"/"Under 0.5") and "1st Half - 1X2" (result).
+  // The OLD strings ("1st Half Goals"/"1st Half Result") never appear on the
+  // event API, so the strict anchored matcher could never bind → the strict
+  // header rule correctly refused a wrong bind, but the map was wrong. Family
+  // stays "half".
   if (c.includes("first half")) {
     if (s.includes("draw"))
-      return { sportyMarket: "1st Half Result", sportySelection: "X", family: "half" };
+      return { sportyMarket: "1st Half - 1X2", sportySelection: "X", family: "half" };
     const line = lineFrom(side);
     if (line && (s.includes("over") || s.includes("under"))) {
       const dir = s.includes("under") ? "Under" : "Over";
       return {
-        sportyMarket: "1st Half Goals",
+        sportyMarket: "1st Half - Over/Under",
         sportySelection: `${dir} ${line}`,
         line: parseFloat(line),
         family: "half",

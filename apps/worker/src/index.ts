@@ -403,7 +403,12 @@ const dailyBatchTriggerGate = new TriggerGate({
 // finished today's run — never a duplicate.
 function onScrapeComplete(count: number): void {
   if (count > 0)
-    logJob("unified-batch@scrape-complete", () => runUnifiedBatchOnce("scrape-complete"));
+    logJob("unified-batch@scrape-complete", () =>
+      // [2026-09-12 — auto-send fix] post-batch hook: fire the fixture report
+      // (booking → render → Telegram) the moment analysis completes, instead
+      // of leaving it chained behind the (possibly slow/hung) acquire job.
+      runUnifiedBatchOnce("scrape-complete", () => sendDailyFixtureReport())
+    );
 }
 
 async function checkHeartbeatFreshness(): Promise<void> {
@@ -482,7 +487,11 @@ async function checkHeartbeatFreshness(): Promise<void> {
     // in-flight guard + fresh freshness re-check decide whether the attempt
     // actually does anything (a no-op if onScrapeComplete already covered
     // today, e.g. the lake/acquire trigger above just fired it).
-    logJob("unified-batch@back-online", () => runUnifiedBatchOnce("back-online"));
+    logJob("unified-batch@back-online", () =>
+      // [2026-09-12 — auto-send fix] post-batch hook: fire the fixture report
+      // once the back-online analysis lands (see runUnifiedBatchOnce).
+      runUnifiedBatchOnce("back-online", () => sendDailyFixtureReport())
+    );
   }
 
   // Fixture-report enrichment follow-up: sendDailyFixtureReport() sent today's
@@ -553,7 +562,8 @@ async function checkHeartbeatFreshness(): Promise<void> {
     actionableCount: 0,
     errors: 0,
     actionable: [],
-    alertText: `daily batch hasn't run in ${ageHours}h (last: ${lastBatchAt}) — ` +
+    alertText:
+      `daily batch hasn't run in ${ageHours}h (last: ${lastBatchAt}) — ` +
       (siteUp
         ? `worker may be down (SportyBet site is UP)`
         : `SportyBet site unreachable — likely an upstream outage`),
@@ -824,7 +834,12 @@ if (!IS_ONE_SHOT) {
   // cron tick becomes a fast no-op logged as "already fresh for today."
   cron.schedule(
     "35 9 * * *",
-    () => logJob("unified-batch@09:35-WAT", () => runUnifiedBatchOnce("cron")),
+    () =>
+      logJob("unified-batch@09:35-WAT", () =>
+        // [2026-09-12 — auto-send fix] post-batch hook: fire the fixture report
+        // once the 09:35 analysis lands (see runUnifiedBatchOnce).
+        runUnifiedBatchOnce("cron", () => sendDailyFixtureReport())
+      ),
     { timezone: WAT_TZ }
   );
 

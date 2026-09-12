@@ -304,17 +304,29 @@ export async function sendDailyFixtureReport(): Promise<void> {
   try {
     const pipeline = await runTop39Pipeline({ date: today, root: ROOT, pythonBin: PYTHON_BIN });
     if (pipeline?.htmlPath && hasCreds) {
-      const total = 1;
+      // [2026-09-12 — 413 delivery fix] The report may exceed Telegram's 50MB
+      // sendDocument limit (09-12: 81.6MB → 413 → workbook fallback). The
+      // pipeline now pre-splits oversized HTML into -part{i}of{n} files under
+      // the budget; deliver every part. Absent htmlPartPaths (older dist),
+      // fall back to the single file.
+      const partPaths =
+        pipeline.htmlPartPaths?.length && pipeline.htmlPartPaths.length > 0
+          ? pipeline.htmlPartPaths
+          : [pipeline.htmlPath];
+      const total = partPaths.length;
       let succeeded = 0;
-      const ok = await sendTelegramDocument(
-        env.TELEGRAM_BOT_TOKEN as string,
-        env.TELEGRAM_CHAT_ID as string,
-        pipeline.htmlPath,
-        truncateCaption(
-          `ORACLE — Low-Variance Top-39 (${pipeline.selectedCount} picks, ${pipeline.viableCount} viable) — ${today}. Full per-fixture stats, news intel and gap provenance inside the report.`
-        )
-      );
-      if (ok) succeeded = 1;
+      for (let i = 0; i < total; i++) {
+        const partSuffix = total > 1 ? ` [file ${i + 1}/${total}]` : "";
+        const ok = await sendTelegramDocument(
+          env.TELEGRAM_BOT_TOKEN as string,
+          env.TELEGRAM_CHAT_ID as string,
+          partPaths[i] as string,
+          truncateCaption(
+            `ORACLE — Low-Variance Top-50 (${pipeline.selectedCount} picks, ${pipeline.viableCount} viable) — ${today}. Full per-fixture stats, news intel and gap provenance inside the report.${partSuffix}`
+          )
+        );
+        if (ok) succeeded++;
+      }
       if (succeeded === total) {
         writeHeartbeat("fixtureReportDelivered", {
           at: new Date().toISOString(),

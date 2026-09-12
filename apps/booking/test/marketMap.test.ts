@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { mapMarket, resolvePageTarget, splitUnifiedLabel } from "../src/marketMap.js";
 
 describe("[2026-09-07 — HT seat] FH-overs label routing", () => {
-  it("splits the unified FH Over label and routes to 1st Half Goals", () => {
+  it("splits the unified FH Over label and routes to 1st Half - Over/Under", () => {
     expect(splitUnifiedLabel("FH Over 0.5")).toEqual({ cat: "First Half", side: "Over 0.5" });
     expect(mapMarket("FH Over 0.5", null)).toEqual({
-      sportyMarket: "1st Half Goals",
+      sportyMarket: "1st Half - Over/Under",
       sportySelection: "Over 0.5",
       line: 0.5,
       family: "half",
@@ -18,7 +18,7 @@ describe("[2026-09-07 — HT seat] FH-overs label routing", () => {
   });
 
   it("still routes explicit First Half labels", () => {
-    expect(mapMarket("First Half Over 0.5", null)?.sportyMarket).toBe("1st Half Goals");
+    expect(mapMarket("First Half Over 0.5", null)?.sportyMarket).toBe("1st Half - Over/Under");
   });
 });
 
@@ -133,18 +133,18 @@ describe("mapMarket — Win Either Half", () => {
 describe("mapMarket — First Half", () => {
   // Regression: no branch matched "first half" at all, so every pick in
   // this category returned null before reaching fixture/team matching.
-  it("routes FH Under 1.5 Goals to 1st Half Goals", () => {
+  it("routes FH Under 1.5 Goals to 1st Half - Over/Under", () => {
     expect(mapMarket("First Half", "FH Under 1.5 Goals")).toEqual({
-      sportyMarket: "1st Half Goals",
+      sportyMarket: "1st Half - Over/Under",
       sportySelection: "Under 1.5",
       line: 1.5,
       family: "half",
     });
   });
 
-  it("routes FH Draw to 1st Half Result", () => {
+  it("routes FH Draw to 1st Half - 1X2", () => {
     expect(mapMarket("First Half", "FH Draw")).toEqual({
-      sportyMarket: "1st Half Result",
+      sportyMarket: "1st Half - 1X2",
       sportySelection: "X",
       family: "half",
     });

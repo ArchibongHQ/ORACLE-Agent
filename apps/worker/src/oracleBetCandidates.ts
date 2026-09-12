@@ -41,8 +41,12 @@ const execFileAsync = promisify(execFile);
 const __dir = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dir, "../../..");
 
-/** Output A size — the Top 39 value picks. */
-export const OUTPUT_A_MAX = 39;
+/** Output A size — the Top 50 value picks. [2026-09-12 — owner "why only N < 50"
+ *  directive] The engine was capped at 39 on the batch path while the send path
+ *  used 50 — a two-producer drift that shipped a 39-row card even when the
+ *  engine had 50 qualifying picks. The owner contract is FIFTY fixtures per
+ *  card: this producer now targets the same 50 the send path honors. */
+export const OUTPUT_A_MAX = 50;
 
 /** [2026-08-21, merged-engine] The holistic layer is no longer a separate
  *  Python post-processing step. analyze_bets.py is RETIRED — its full
@@ -108,6 +112,10 @@ export async function buildOracleBetCandidates(): Promise<{
   topPicksSummary: string;
   topBankersSummary: string;
   fixtureCount: number;
+  /** [2026-09-12 — raw-scrape-in-HTML fix] Sidecar events verbatim, so the
+   *  batch producer can persist rawFixtures (full scraped details) into the
+   *  top39_final JSON the renderer turns into per-fixture raw sections. */
+  index: NonNullable<Awaited<ReturnType<typeof loadSportyBetIndex>>>;
 } | null> {
   const today = watDateString();
   const index = await loadSportyBetIndex(today);
@@ -210,6 +218,13 @@ export async function buildOracleBetCandidates(): Promise<{
     topPicksSummary,
     topBankersSummary: formatTopBankers(outputB),
     fixtureCount: index.events.length,
+    // [2026-09-12 — raw-scrape-in-HTML fix] The unified-batch producer must
+    // persist the raw sidecar payload VERBATIM (home/away/kickoff/marketCount +
+    // the full enriched detail incl. odds/allMarkets, stats, statscoverage)
+    // exactly like the send-path producer (top39Pipeline.mjs) does — without
+    // it the rendered HTML ships ZERO per-fixture raw-detail sections and the
+    // QC check degrades to an empty-vacuous pass.
+    index,
   };
 }
 
@@ -303,6 +318,24 @@ export async function deliverOracleBetCandidates(): Promise<void> {
         odds: c.bookOdds,
         kickoff: c.kickoffUtc,
         stakePct: c.stakePct ?? 0,
+      })),
+      // [2026-09-12 — raw-scrape-in-HTML fix] Persist the COMPLETE scraped
+      // payload per fixture so render_top39_html.py's per-fixture raw section
+      // (Raw scrape JSON full dump + every statscoverage area + full markets
+      // catalogue) renders for EVERY fixture. Nothing omitted, engine status
+      // irrelevant — this is exactly what the send path's producer persists.
+      // 09-10/09-11 evening artifacts lacked this on the batch path and the
+      // HTML silently shipped zero raw sections (QC vacuously passed on len 0).
+      rawFixtures: (slate.index?.events ?? []).map((e) => ({
+        key: e.eventId ?? `${e.home}-${e.away}`,
+        eventId: e.eventId ?? null,
+        home: e.home,
+        away: e.away,
+        league: e.league ?? null,
+        leagueId: e.leagueId ?? null,
+        kickoff_utc: e.kickoff_utc ?? null,
+        marketCount: e.marketCount ?? 0,
+        detail: e.detail ?? null,
       })),
     };
     writeFileSync(jsonPath, JSON.stringify(slateJson, null, 2), "utf8");

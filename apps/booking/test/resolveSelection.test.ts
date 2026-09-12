@@ -223,6 +223,60 @@ describe("resolveSelection — ambiguous duplicate (d)", () => {
   });
 });
 
+describe("resolveSelection — canonical-market tie-break [2026-09-12]", () => {
+  // Live 09-12 regression: every "Over 1.5 Goals" pick came back ambiguous
+  // because the event carries the SAME ladder under a bare "Over/Under" block
+  // AND suffixed qualifiers ("Over/Under - Early Goals") priced at the same
+  // total=1.5. They are the same line, but only the bare header is the
+  // full-match market the engine priced — deterministically prefer the
+  // CANONICAL (fewest-header-words) market; never guess between genuinely
+  // identical duplicates (test (d) above).
+  it('"Over 1.5" prefers the canonical "Over/Under" over "Over/Under - Early Goals"', () => {
+    const mapping = mapMarket("Goals O/U", "Over 1.5");
+    const data = event([
+      {
+        id: "early",
+        name: "Over/Under - Early Goals",
+        specifier: "minsnr=10|total=1.5",
+        outcomes: [{ id: "early-over", desc: "Over 1.5", odds: "1.79" }],
+      },
+      {
+        id: "main",
+        name: "Over/Under",
+        specifier: "total=1.5",
+        outcomes: [{ id: "main-over", desc: "Over 1.5", odds: "1.81" }],
+      },
+    ]);
+    const res = resolveSelection(data, { mapping: mapping!, odds: 1.8 });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("expected canonical match");
+    expect(res.selection.marketId).toBe("main");
+    expect(res.selection.outcomeId).toBe("main-over");
+  });
+
+  it("still refuses when the canonical tie is between IDENTICAL duplicates", () => {
+    const mapping = mapMarket("Goals O/U", "Over 1.5");
+    const data = event([
+      {
+        id: "a",
+        name: "Over/Under",
+        specifier: "total=1.5",
+        outcomes: [{ id: "a-over", desc: "Over 1.5", odds: "1.80" }],
+      },
+      {
+        id: "b",
+        name: "Over/Under",
+        specifier: "total=1.5",
+        outcomes: [{ id: "b-over", desc: "Over 1.5", odds: "1.80" }],
+      },
+    ]);
+    const res = resolveSelection(data, { mapping: mapping!, odds: 1.8 });
+    expect(res.matched).toBe(false);
+    if (res.matched) throw new Error("expected unmatched");
+    expect(res.unmatched.reason).toBe("ambiguous");
+  });
+});
+
 describe("resolveSelection — odds guard (e)", () => {
   it("resolved odds 3x off the engine's priced odds ⇒ unmatched(odds_mismatch)", () => {
     const mapping = mapMarket("1x2", "Home");

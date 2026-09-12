@@ -552,7 +552,7 @@ def main():
                 f'<td class="tp-dqs">{r.get("dqs", 0)}</td></tr>'
             )
         reserves_section = (
-            f'<details class="fr-qc"><summary>🪑 Just outside the Top-39 — '
+            f'<details class="fr-qc"><summary>🪑 Just outside the Top-50 — '
             f'{len(reserves)} reserve pick(s) (full-depth analysis ran on these)</summary>'
             f'<div class="tblwrap"><table>'
             f'<thead><tr><th>#</th><th>Fixture</th><th>Market</th><th>Odds</th>'
@@ -1098,13 +1098,30 @@ def main():
         rawjson_html = render_raw_json(detail)
         scov_html = ''
         if statscov:
-            true_flags = [k for k, v in statscov.items() if v]
+            # [2026-09-12 — raw-details expansion] `statscoverage` is a flat
+            # dict of ~44 boolean area flags PLUS a `granular` sub-map (the
+            # per-area enriched chips, e.g. recentCorners/recentGoals/… true).
+            # Chips render the boolean areas only; the granular map renders as
+            # its own value row so the owner sees WHICH granular areas are live.
+            flag_keys = [
+                k for k, v in statscov.items() if v and k not in ("granular", "granularTs")
+            ]
             scov_chips = ''.join(
-                '<span class="fr-gap">' + esc(f) + '</span>' for f in true_flags
+                '<span class="fr-gap">' + esc(f) + '</span>' for f in flag_keys
             )
+            gran_rows = ''
+            _gran = statscov.get("granular") if isinstance(statscov, dict) else None
+            if isinstance(_gran, dict) and _gran:
+                gran_chips = ''.join(
+                    f'<span class="fr-gap">{esc(k)}: <b>{esc(str(v))}</b></span>'
+                    for k, v in sorted(_gran.items())
+                )
+                gran_rows = f'<div class="fr-rawstats-row wrap">granular: {gran_chips}</div>'
             scov_html = (
-                f'<details class="fr-raw-details"><summary>Stats coverage ({len(true_flags)} flags)</summary>'
-                + '<div class="fr-rawstats-row wrap">' + scov_chips + '</div></details>'
+                f'<details class="fr-raw-details"><summary>Stats coverage ({len(flag_keys)} flags)</summary>'
+                + '<div class="fr-rawstats-row wrap">' + scov_chips + '</div>'
+                + gran_rows
+                + '</details>'
             )
         ni = (fr or {}).get('newsIntel') or {}
         n_home = len((ni.get('home') or []))
@@ -1324,7 +1341,7 @@ def main():
     html_doc = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ORACLE Top-39 Value Picks — {date}</title>
+<title>ORACLE Top-50 Value Picks — {date}</title>
 <style>
 :root{{--bg:#0f1512;--surface:#161f1b;--surface2:#1c2620;--border:#26332c;--text:#e8efe9;--dim:#8ea69c;--accent:#57d8b4;--amber:#f0a94e;--red:#c2453a;--blue:#5aa9e6}}
 @media(prefers-color-scheme:light){{:root{{--bg:#eef1ef;--surface:#fff;--surface2:#e3e9e6;--border:#c7d1cc;--text:#132420;--dim:#51655d;--accent:#0b7f68;--amber:#a8650c;--red:#b23a30;--blue:#1a6fb5}}}}
@@ -1462,14 +1479,14 @@ tbody tr:hover{{background:var(--surface)}}
 .slip-odds{{color:var(--blue);font-family:ui-monospace,Consolas,monospace}}
 .slip-err{{color:#e74c3c;font-size:11.5px}}
 </style></head><body><div class="wrap">
-<h1>ORACLE — Top 39 Value Picks</h1>
+<h1>ORACLE — Top 50 Value Picks</h1>
 <p class="sub">{date} · generated {now} · consensus ranking: flagCount + (DQS/100×3) + min(1, EV×3) · analysis v{esc(analysis_version)}</p>
 
 {booking_slip_html}
 
 <div class="summary">
   <h2>Exec Summary</h2>
-  <p><b>{len(top39)} markets on {fixture_count} distinct fixtures</b> ranked best-to-worst from the {date} SportyBet slate. The "Top 39" guarantee is 39 FIXTURES (a fixture with several qualifying +EV markets counts once and ships them grouped); when fewer than 39 fixtures qualify, the engine delivers all of them. Model probabilities come from the ORACLE engine's market-blended analysis panel; the bookmaker price is the primary calibrator, and sidecar green flags corroborate (never override) the book.</p>
+  <p><b>{len(top39)} markets on {fixture_count} distinct fixtures</b> ranked best-to-worst from the {date} SportyBet slate. The "Top 50" guarantee is 50 FIXTURES (a fixture with several qualifying +EV markets counts once and ships them grouped); when fewer than 50 fixtures qualify, the engine delivers all of them. Model probabilities come from the ORACLE engine's market-blended analysis panel; the bookmaker price is the primary calibrator, and sidecar green flags corroborate (never override) the book.</p>
   <p>Post-mortem gates (v2, 2026-08-07) applied: model-market divergence ≤15pp, 1X2 model >50%, BTTS-Yes vetoed on Heavy Superior, BTTS-No vetoed on high Over 2.5, DC-12 vetoed on high draw, Away-Win draw-risk floor. Each row shows its tier badge and any gate flags.</p>
   <p><b>Occam's razor:</b> single-λ markets (1X2, DC, DNB, AH, O/U) outrank multi-leg combos — a variable-count penalty is applied to candidates citing >1 independent data source. <b>Insurance-market focus:</b> DC/DNB/AH priority; Under goals structurally excluded (pivot to positive Asian Handicap).</p>
   <div class="kpi">
