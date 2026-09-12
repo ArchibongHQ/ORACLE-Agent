@@ -330,6 +330,10 @@ export async function runTop39Pipeline(
   // (09-12: 81.6MB → 413 → workbook fallback → "HTML never sent"). Split the
   // rendered page at <details> fixture boundaries into self-contained part
   // files under TELEGRAM_HTML_BUDGET_BYTES; the sender delivers the parts.
+  // NOTE: the split runs fresh on every invocation (no on-disk reuse — a
+  // re-rendered page is byte-different from older part files), and Node's
+  // writeFileSync(string, "utf8") writes exact bytes (no CRLF translation —
+  // that drift mode is Python text-mode only, fixed renderer-side).
   if (htmlPath) {
     const byteSize = statSync(htmlPath).size;
     if (byteSize > TELEGRAM_HTML_BUDGET_BYTES) {

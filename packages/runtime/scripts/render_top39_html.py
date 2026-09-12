@@ -1533,8 +1533,14 @@ tbody tr:hover{{background:var(--surface)}}
 </div></body></html>"""
 
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    with open(out, 'w', encoding='utf-8') as f:
-        f.write(html_doc)
+    # [2026-09-12 — CRLF drift fix] Windows text-mode write translates \n →
+    # \r\n, so the bytes on disk (what Telegram actually sends) were ~29KB
+    # larger than the in-memory html_doc the QC hashed/measured — the recorded
+    # sha256/artifactBytes never matched the file. Write BYTES explicitly so
+    # disk == memory == QC, deterministically on every platform.
+    _html_bytes = html_doc.encode('utf-8')
+    with open(out, 'wb') as f:
+        f.write(_html_bytes)
 
     # ── [Phase 7 #7] Machine-readable QC assertion (BTB §34 / roadmap P1-4) ────
     # The rendered artifact must match the engine slate it was built from.
