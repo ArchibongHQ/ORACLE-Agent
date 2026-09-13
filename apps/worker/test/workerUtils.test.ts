@@ -16,11 +16,11 @@
  *  ./workerContext.js is mocked (same reasoning as dailyAcquisition.test.ts):
  *  the real module runs loadEnv()/buildConfig() at import time, which this
  *  unit test must not depend on. workerUtils.ts only imports ROOT from it. */
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../src/workerContext.js", () => ({ ROOT: "." }));
 
-const { runPythonScript } = await import("../src/workerUtils.js");
+const { allowPicksText, runPythonScript } = await import("../src/workerUtils.js");
 
 describe("runPythonScript — timeout bound", () => {
   it("kills a hung subprocess and resolves a timeout error instead of hanging forever", async () => {
@@ -58,5 +58,36 @@ describe("runPythonScript — timeout bound", () => {
 
     expect(result.err).toBeNull();
     expect(result.stdout).toBe("ok");
+  });
+});
+
+describe("allowPicksText — SINGLE-DELIVERY LAW gate", () => {
+  const OLD_ENV = process.env;
+
+  beforeEach(() => {
+    process.env = { ...OLD_ENV };
+    delete process.env.ORACLE_ALLOW_PICKS_TEXT;
+  });
+
+  afterEach(() => {
+    process.env = OLD_ENV;
+  });
+
+  it("is OFF by default — the HTML report document is the one daily picks delivery", () => {
+    expect(allowPicksText()).toBe(false);
+  });
+
+  it("is ON only for the exact value 'on'", () => {
+    process.env.ORACLE_ALLOW_PICKS_TEXT = "on";
+    expect(allowPicksText()).toBe(true);
+  });
+
+  it("treats any other value (including empty) as OFF", () => {
+    process.env.ORACLE_ALLOW_PICKS_TEXT = "";
+    expect(allowPicksText()).toBe(false);
+    process.env.ORACLE_ALLOW_PICKS_TEXT = "1";
+    expect(allowPicksText()).toBe(false);
+    process.env.ORACLE_ALLOW_PICKS_TEXT = "true";
+    expect(allowPicksText()).toBe(false);
   });
 });

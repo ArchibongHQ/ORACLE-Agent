@@ -3199,3 +3199,110 @@ tchers, fail-closed resolver); Step 6 endpoint matrix; Step 7 owner 39-fixture r
    skew persists across days, feed it into the A4 side-bias audit as a calibration input, not a gate.
 7. **Backlog (unchanged)**: A7 calibration auto-tighten · C1 STE100 pass · C3 · D1 full turbo hook run ·
    B5 cards pricing · player-props beyond shots · F1 cancel/CLV (Benter CLV ledger, behind coverage bar).
+
+## 🚀 SESSION 2026-09-13 (pm) — SINGLE-DELIVERY FIX + v3 PROMPT FROZEN + Part-B PLAN — DELIVERED ✅ / PENDING ⏳
+
+### A. SINGLE-DELIVERY LAW — delivery bug FOUND + FIXED ✅ (A1–A5 done, typecheck+build+tests green)
+- **Verification (owner's first question): YES — the deterministic engine produces the HTML selections.** Chain: 09:35 cron → `runUnifiedBatchOnce` → `runOracleBetCandidatesBatch` → merged in-process engine (`oracleBetMarketEngine.ts`, `analyze_bets.py` retired 2026-08-21) → `top39_final_{date}.json` → fixture-report chain (`sendDailyFixtureReport` → `runTop39Pipeline`) renders + sends the ONE HTML document. Goals workbook = disk-only (`/goals` + LLM feed).
+- **Root cause of the "two analyses" incident (09-13: text @08:55Z + HTML @08:58Z):** the 2026-08-26 #11 law removed the *second document* sender but LEFT the picks-`notifyAll()` text call live in `deliverOracleBetCandidates()` (50-pick sendMessage wall, truncated at 4096 chars). Same latent defect in `sendGoalsSlip` (goals text) + unconditional text in legacy `runDailyBatch` (`--run-now` path).
+- **Fix (8 files + 1 new test, UNCOMMITTED on `main`, HEAD `2b65f75`):** shared `allowPicksText()` gate in `workerUtils.ts` (OFF unless `ORACLE_ALLOW_PICKS_TEXT=on`); gated all three senders (`oracleBetCandidates.ts`, `goalsAccumulator.ts`, `dailyBatch.ts`); new `test/singleDelivery.test.ts` (real gate, both branches) + extended `workerUtils.test.ts` gate cases; A5 doc updates (`index.ts` header, `daily_run.md`, `integrations.md`). **A3 verdict: NO second renderer exists — `runTop39Pipeline` is already the single render+send owner; no change needed.**
+- **Validation:** `typecheck` clean · `build` clean (dist rebuilt for the 09:30 slot) · **full worker suite 16 files / 110 tests green**. Operational alerts (no-fixtures/markets-empty/delivery-failure) intentionally bypass the gate. Rollback = `ORACLE_ALLOW_PICKS_TEXT=on`. Expected traffic tomorrow: exactly ONE HTML document.
+- ⚠️ **COMMIT + PUSH + DAEMON RESTART STILL REQUIRED BEFORE the 09:30 WAT slot** or the fix doesn't take (build-freshness watchdog will flag stale dist otherwise). Changed: M `dailyBatch.ts`, `goalsAccumulator.ts`, `index.ts`, `oracleBetCandidates.ts`, `workerUtils.ts`, `workerUtils.test.ts`, `daily_run.md`, `integrations.md`; ?? `singleDelivery.test.ts`.
+
+### B. ORACLE PROMPT v3 — FROZEN ✅ (`C:\Users\HP PC\Documents\ORACLE\oracle-prompt-v3.md`, 224 lines / ~31KB)
+- Consolidated from the 09-13 slate post-mortem (12 defects → hard rules): A-10 scoring-row normaliser, A-11 single-pass price patterns, A-13 em-dash/BOM hardening, F-7 family-fallback ladder, D-6 auto-half stakes, H-5 pivot value guard, H-6 C3 tightening, H-7 corroboration modifiers, G-10 validation harness (V-1/V-2/V-3), P web-gate (try-order + BLOCKED protocol + fabrication ban), B-6 dual view + X confidence grades, R10 normaliser precedence. Untagged text = v2 carried over.
+
+### C. Part-B ENGINE UPGRADE — PENDING ⏳ (sequenced, shadow-flagged; start with A-10)
+1. **A-10 scoring-row normaliser** (highest leverage — the bug that silently zeroed G5/H2/H3/FTS on decimal-rate rows): port to engine BTTS/1H/Scoring-conceding consumers + unit fixture for both formats.
+2. **F-7 family-fallback ladder** (GOALS → SUPPRESSION+pivot → HT → CORNERS → DIRECTIONAL → PASS, inline `G#/H#/C#` provenance, one family/fixture).
+3. **H-5/H-6/H-7** (pivot ≥1.30/≥1.15 gates; C3 6-field shot assert or real H2H corner stats; top-scorer/squad/disciplinary adjust grade only).
+4. **W web-gate** (platform check with BLOCKED protocol + fabrication ban) + **B-6/X** (per-row A/B/C grades + Strength Index in the HTML).
+5. **B2 acceptance:** run upgraded engine against `evid/` artefacts (`tally2.txt`, `sum/`, `scans/prices_*`) — must reproduce the independent 39-board row-for-row, prices verbatim; then fresh-payload harness (K-runbook order) at the next session.
+- Stage behind `ORACLE_V3_TALLY=shadow` (compare before flipping); daily run stays on the untouched engine until each stage passes B2.
+
+### D. OWNER QUESTION PENDING ⏳
+- Whether the legacy text pick-message was ever useful (defaults OFF under A1). If a permanent text summary is wanted, build it as an explicit optional caption/thread — not a second analysis message.
+
+
+### E. Part-B IMPLEMENTATION DETAIL — v3 rule → engine file → change → unit-test expectation (ALL PENDING ⏳)
+
+Conventions: implement behind `ORACLE_V3_TALLY=shadow` (shadow computes + logs, live path byte-identical until flipped); daily run stays on the untouched engine until B2 passes; every change ships with a named vitest file; acceptance = full `engine` + `worker` suites green. Cross-cutting: the engine consumes sidecar JSON (`OracleEngineFixture.rawScraped`), NOT the HTML `fr-market-row` payload — v3 HTML-regex rules (A-11/G-6) port as *input-shape logic*, not regexes.
+
+**E1. A-10 scoring-row normaliser — HIGHEST LEVERAGE, do first.**
+- *v3 demands:* `Scoring/conceding` rows come in TWO formats — (a) integer counts (`2 matches: scored 3` → divide by n) vs (b) per-match decimal rates (`5 matches: scored 1.6` → use as-is). Discriminator: both `scored` AND `conceded` integers AND `scored > matches` ⇒ counts. Every consumer (G2, G5/BTTS, H2, H3, FTS, clean-sheet) routes through the normaliser. Session proof: raw regex on decimal rates read `0.67` as `0`, zeroing G5/H2/H3/FTS on half the slate.
+- *Current engine:* `dataConsumption.ts:101-114` reads `btts_rate/failed_to_score_rate/clean_sheet_rate/scoring_1h_rate` via `pct()` — ASSUMES sidecar rates already normalised. Scraper (`scrape_fixtures.py:2079-2117`) averages gismo `…average` fields so sidecar *should* be rates — but nothing validates it and no integer-counts path exists. Any count-shaped feed silently misfires every downstream counter exactly as in the session.
+- *Implement:* new pure export `normaliseScoringSide(d, matches)` in `dataConsumption.ts`: A-10 discriminator per side (thread `n` from the sidecar profile; `n` absent ⇒ fail-open current behaviour + `SC-NO-N` diagnostic flag, never silent assumption); divide count-shaped fields by n; clamp to [0,1]. Route ALL scoringConceding reads through it. R10-equivalent: post-normalisation out-of-range ⇒ null + flag, never cast.
+- *Tests (`test/scoringNormaliser.test.ts`, NEW):* (1) counts (`2 matches: scored 3…`) ⇒ 1.5/0.5/0.5, n=2; (2) rates passthrough byte-identical; (3) mixed home-counts/away-rates ⇒ each side correct; (4) missing n ⇒ fail-open + flag; (5) out-of-range ⇒ null, never throw.
+- *Improvement:* G5/H2/H3/FTS/suppression trustworthy on every feed shape; largest silent-error class eliminated.
+
+**E2. A-13 token validation / em-dash hardening.**
+- *v3 demands:* numeric parse only after `^[\d.]+$` on the trimmed token; failures ⇒ documented fallback (G1→table→NA), never cast, never silent 0. Covers `Season goals —/—` and partial `—/1.667`.
+- *Current engine:* derive layer largely hardened (`num()` at `dataConsumption.ts:72-73` rejects non-numbers; `pct()` clamps). GAP: λ inputs (`homeScoredPer90`…) and `sportyBetStats.ts` `??`-fallback chains have NO range validation — `NaN`/negative/`"—"` propagates into λ math instead of triggering fallback.
+- *Implement:* shared `validRate(v)`/`validPer90(v)` guard (finite, ≥0, rates ≤1) in `dataConsumption.ts`; reuse at every `??`-chain consumer in `sportyBetStats.ts` λ fallbacks and `analyzeFixtureMarkets.ts` input construction. String tokens ⇒ invalid ⇒ next fallback.
+- *Tests (new `test/tokenValidation.test.ts`):* `"—"`/`""`/`NaN`/`-1`/`Infinity` ⇒ fallback taken; partial placeholder ⇒ valid side used, other NA.
+- *Improvement:* thin-data fixtures degrade gracefully instead of poisoning λ or crashing.
+
+**E3. F-7 family-fallback ladder — structural centrepiece.**
+- *v3 demands:* ship-family = highest verified count of {GOALS, SUPPRESSION, HT, CORNERS}; leader failing its bar (GOALS G≥4 T1/T2 or G≥3+corr T3; HT H=3; CORNERS C=3+priced row) ⇒ descend GOALS → SUPPRESSION → HT → CORNERS → DIRECTIONAL (half-stake) → PASS. No below-bar picks. Trail recorded (`G3.5↓C3→corners`).
+- *Current engine:* PARTIAL. Counters exist (`goalConfluence/cornerConfluence/fhConfluence/dominantSide`, `dataConsumption.ts:240-489`; bars in `protocolConstants.ts:119-136`) BUT thresholds differ (engine ≥3 vs v3 G≥4), SUPPRESSION has NO counter, NO arbitration exists (two families can both "win"), NO descent provenance emitted.
+- *Implement:* new pure `marketsV3/familyLadder.ts`: in `{G,H,C,suppression,tier,corroboration,pricedRows}` ⇒ out `{family, descentTrail}` with exact v3 bars. Wire AFTER per-fixture `best`: ladder RE-SEATS the shipped family (evidence wins seat; EV wins rank within it). Emit trail into `fixtureReports` for inline render. Gate on `ORACLE_V3_TALLY=shadow` first (log seat-vs-EV disagreements), flip per B2.
+- *Tests (`test/familyLadder.test.ts`, NEW, table-driven):* (G6)→GOALS; (G3.5-fail, C3+priced)→CORNERS + trail; (G2,H1,C1,supp2+priced)→SUPPRESSION; (all fail)→PASS/null; C3 + zero priced rows ⇒ descended past (Niger Tornadoes precedent).
+- *Improvement:* same data ⇒ same family, deterministically; below-bar picks structurally impossible; every seat auditable.
+
+
+
+**E4. D-6/F-8 auto-half stakes on n≤2 + R10 normaliser precedence.**
+- *v3 demands:* scoring rows n≤2 ⇒ half tier stake automatically; n=1 ⇒ family capped, never quoted as a rate. R10: un-normalised-rate verdicts void.
+- *Current engine:* adjacent, not equivalent. `greenFlagsPhase2` suppresses RATE flags below venue n≥3/overall n≥6, `lambda.ts` SHRINK_N=8 shrinks λ — but NOTHING halves *stakes* on thin samples; Kelly/stake caps are sample-blind.
+- *Implement:* in the staking path (Kelly `stakePct` via runtime staker): ×0.5 when either side's scoring n≤2 (same `n` threading as E1); stamp `thin-sample` flag. n=1 ⇒ family cap per F-7 (no goals-family primary above min-stake).
+- *Tests (extend staking tests):* identical-EV fixtures at n=1/n=2/n=3 ⇒ 0.25×/0.5×/1× tier + flag present/absent.
+- *Improvement:* thin rows (Mantova/Man Utd-City/Le Mans-Lens type) can ship but never at full risk.
+
+**E5. H-5 pivot value guard (+ the Under→AH pivot itself).**
+- *v3 demands:* pivot ships only if +1.0 ≥1.30, or +1.5 ≥1.15 AND win-or-draw ≥60%; else KEEP the Under. Record `AH-pivot(price)`.
+- *Current engine:* has the Under→AH *strip* (`analyzeFixtureMarkets.ts:805-842` unconditional splice; `underAhPivot.test.ts`; `safety/underBan.ts` choke points) — Unders never ship. MISSING: v3's *replacement-leg selection* (concede ≤1.2/m + H2H-defeats ≤50% + W-or-D ≥60% + priced ±1.0/±1.5) — the strip merely lets next-best EV surface with no value check, so a 1.15 AH leg can ship where v3 would flag-review.
+- *Implement:* after the strip, when the stripped Under was board-top (provenance `pivotedFrom` at `oracleBetMarketEngine.ts:2047-2049,4829-4843` already tracks this): evaluate the v3 pivot leg explicitly; H-5 fail ⇒ demote surfaced AH (cap confidence + `pivot-value-fail` flag), never a clean ship. Respects the Under ban while importing v3 value discipline.
+- *Tests (extend `test/underAhPivot.test.ts`):* board-top Under + surfaced AH 1.14 ⇒ demoted; 1.35 ⇒ clean; +1.5 at 1.16 with W-or-D 65% ⇒ ship; with 50% ⇒ demoted.
+- *Improvement:* no 1.15 insurance legs shipping as clean value.
+
+**E6. H-6 C3 tightening (shot-volume assert + real H2H corner stats).**
+- *v3 demands:* C3 = (a) combined SOT+SOF+blocked ≥15 with 6 numbers proven, or (b) H2H row with ACTUAL numeric corner fields (substring "corner" ≠ evidence), or (c) league corner baseline. Else `C3-PARSE`.
+- *Current engine:* WEAK. `dataConsumption.ts:416-444`: total ≥9.5 / home ≥5.0 / away ≥5.0 are fine, BUT `if (rcRaw || rcaRaw) +1 "corner history"` rewards mere blob PRESENCE, and `if (saObj) +1 "squad height"` rewards mere squad-average presence. No cross-team shot-volume sum exists (SOT read at :117-124 is single-side only). No H2H-corner-stat check exists.
+- *Implement:* replace the two presence-bonuses with (a) `shotVolume` = SOT+SOF+blocked summed over BOTH sides from `possessionValue` (verify adapter forwards `shots_off_target_avg` + `shots_blocked_avg`; absent ⇒ C3-PARSE-style flag, not silent skip); (b) H2H numeric-corner-fields check on `stats.h2h`. Keep rate indicators as-is. Each counted once.
+- *Tests (extend `test/cornersDqs.test.ts` + `test/dataConsumptionConfluence.test.ts`):* empty `{}` blobs ⇒ +0 (regression pin on current weakness); 6-field sum ≥15 ⇒ +1; scorelines-only H2H ⇒ +0; H2H with corner fields ⇒ +1.
+- *Improvement:* corner seats rest on measured volume, not on data merely existing.
+
+**E7. H-7 corroboration modifiers (grade-only, never counts).**
+- *v3 demands:* top-scorer, squad-availability/key-player, disciplinary, commentary streaks adjust CONFIDENCE GRADE only; a negative modifier caps at C.
+- *Current engine:* CLOSEST TO DONE. `creators` (:150-156), `liveInjuryCount` (:205-209), `refereeCardsPerGame` (:186-190), `commentaryFlags` (:224-238) all derived. MISSING: grade-cap semantics — they feed DQS/flags unboundedly instead of capping a grade.
+- *Implement:* in X-grade computation (E9): negative modifier on the picked side (key out, top scorer absent, red-heavy ref on an overs pick) ⇒ grade capped at C regardless of count. Positives document support only, never raise.
+- *Tests (in E9 grade tests):* A-count + key-player-out ⇒ C; same fixture clean ⇒ A.
+- *Improvement:* qualitative risks visibly bound stake via grade instead of hiding inside DQS.
+
+
+**E8. W web-gate (BLOCKED protocol + fabrication ban).**
+- *v3 demands:* try-order direct match URLs → search APIs; ALL fail ⇒ `WEB-GATE: BLOCKED` in audit + deviation-risk list (away handicaps, AH-pivots, corner-overs, integer-line overs); never synthesise predictions; web opinion alone never overrides captured data.
+- *Current engine:* reads `platformByFixture` consensus when present but has NO fetch procedure, NO blocked-state, and no ban on missing platform data being treated as neutral.
+- *Implement (worker/runtime-side, not engine math):* extend the `loadPlatformByFixture` seam — add `webGateStatus: VERIFIED | PARTIAL(n/8) | BLOCKED` to the pipeline result; on BLOCKED attach the deviation-risk list (derived from shipped families) to the HTML audit header. Engine-side: platform-consensus weight ⇒ 0 when BLOCKED (explicit, logged), never silent neutral.
+- *Tests (runtime `test/webGate.test.ts`, NEW):* all-providers-403 ⇒ BLOCKED + risk list contains the corner-over row but not the plain home-over; consensus weight zeroed + logged.
+- *Improvement:* a blocked web check becomes a visible handled state (today's 402/403 session is the exact fixture) instead of a silent evidence hole.
+
+**E9. B-6/X grades + Strength Index.**
+- *v3 demands:* computed A/B/C per row — A: ≥5 indicators, all n≥3, T1, price ≈ fair, no conflicts/modifiers; B: 4–5 indicators, n≥2 or one soft flag; C: at bar / any n=1 / GATE_VETOED / descent / negative modifier — plus best-first Strength Index after the audit; section order kept.
+- *Current engine:* has confidence tiers/classes (S/M/L/X) + DQS but NOTHING mapping tally-count + sample-depth + flags ⇒ one stake-binding grade, and no best-first index output.
+- *Implement (runtime report layer, owns stakes display):* pure `gradeRow({count, nHome, nAway, tier, flags, modifiers, priceVsFair}) ⇒ A|B|C` + `strengthIndex(rows)` sort (grade ⇒ count desc ⇒ stake desc ⇒ price asc). Renderer: per-row `Conf` column + Strength Index block. Stake binding: A⇒full tier (max 1.5% zero-flags), B⇒tier, C⇒≤0.5% (corners ≤0.25%); reconcile with E4 halving (apply min of both).
+- *Tests (runtime `test/confidenceGrade.test.ts`, NEW):* grade-boundary table (5-count/n≥3/T1/clean⇒A; same + key-out⇒C; 4-count/n2⇒B; C3-corner⇒C + 0.25% cap); sort-order test.
+- *Improvement:* "what is best?" gets one computed answer; stakes trace to evidence mechanically.
+
+**E10. G-10 validation harness V-1/V-2/V-3 (gates the board).**
+- *v3 demands:* V-1 two-path tally re-run on 5 sampled fixtures (exact match); V-2 invariant asserts (rates ∈[0,1], n>0 where quoted, G≤6.5/H≤3/C≤3, supp ≤4, every price verbatim in scans, every id legal + KO>cut); V-3 three-fixture hand spot-check; `V-HARNESS: PASS/FAIL` in audit header, FAIL blocks the board.
+- *Current engine:* golden/parity tests (`golden/promptDocParity/slateUnification`) + renderer QC exist — but NO pre-ship harness combining re-computation + invariants + spot-check with a blocking verdict.
+- *Implement (`top39Pipeline.ts` post-slate, pre-render):* V-1 re-derive confluence counters via an INDEPENDENT code path over `rawScraped` (not a re-call) on 5 deterministic-sampled fixtures; V-2 assert battery (price strings ⊆ catalogue rows; ids ∈ index; KO > cut); V-3 persistent checklist artifact (analyst initials + 3 fixture ids + outcome) required non-empty. Any FAIL ⇒ no render, `fixtureReportPlaceholder(reason: harness-fail)` + operational Telegram alert (bypasses picks gate).
+- *Tests:* harness tests with deliberately corrupted slates (price not in catalogue; rate 1.4; phantom id) ⇒ each V-2 rule fires with the right code. Rationale: mutate to prove it catches.
+- *Improvement:* corrupted boards (wrong prices, phantom fixtures, out-of-range rates) cannot ship; the header proves it daily.
+
+**E11. B2 acceptance procedure (the gate everything above must pass).**
+1. Freeze `evid/` (09-13 artefacts: `tally2.txt`, `sum/`, `scans/prices_*`, `index.txt`) as the read-only regression corpus.
+2. Per stage (E1→E10 order): run upgraded engine over the corpus sidecars; diff vs independent tally board — family per fixture must match F-7's expected seat; prices byte-identical catalogue rows; any drift = engine bug, fix before proceeding.
+3. Flip `ORACLE_V3_TALLY` shadow⇒live per stage only after (2) passes + full suites green.
+4. Fresh-payload K-runbook rehearsal at the next session (split ⇒ tally ⇒ price scan ⇒ board ⇒ adjudication ⇒ web-gate ⇒ delivery) before the live slot.

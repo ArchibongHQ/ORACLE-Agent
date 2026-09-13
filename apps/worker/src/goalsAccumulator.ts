@@ -13,12 +13,13 @@
  *  (buildMarketsV3SlateOutputs in slateOutputs.ts only ever sees fixtures the
  *  daily batch itself analyzed, never this funnel's full-SportyBet-pool scan
  *  — see runGoalsBatch's docstring below), so its content is NOT redundant
- *  with the unified daily message and still needs its own delivery. It's now
- *  ONE consolidated "goals supplement" send instead of five: the lottery legs
- *  (the fullest surviving pool) as the message body, with mini-ACCA/Output B/
- *  Output C folded in as an informational appendix note (they're near-total
- *  subsets of the same pool, not disjoint content — see selectGoals.ts). The
- *  full breakdown (all five views) is still persisted via writeGoalsArtifact
+ *  with the unified daily message. Per the SINGLE-DELIVERY LAW (owner
+ *  2026-08-26 #11, hardened 2026-09-13) the goals supplement is a DISK-ONLY
+ *  artifact: its workbook + this module's writeGoalsArtifact persist all five
+ *  views (top picks / 39-leg lottery / mini-ACCA / Output B / Output C) and
+ *  the ONE daily picks delivery is the consolidated HTML report. sendGoalsSlip
+ *  no longer pushes a Telegram TEXT message unless ORACLE_ALLOW_PICKS_TEXT=on.
+ *  The full breakdown (all five views) is still persisted via writeGoalsArtifact
  *  for apps/web's /goals route.
  *
  *  sendGoalsSlip/finalizeGoalsSelection are the shared notify/booking tail
@@ -63,7 +64,13 @@ import {
   ROOT,
   STORE_PATH,
 } from "./workerContext.js";
-import { mergeBatchChunks, runPythonScript, watDateString, writeHeartbeat } from "./workerUtils.js";
+import {
+  allowPicksText,
+  mergeBatchChunks,
+  runPythonScript,
+  watDateString,
+  writeHeartbeat,
+} from "./workerUtils.js";
 
 // ── News-intel yield telemetry ──────────────────────────────────────────────
 /** Renders the news-intel coverage line for a goals slip from the real
@@ -279,10 +286,20 @@ export async function sendGoalsSlip(
     }
   }
 
-  // Notify — even with 0 legs (sends a "no goals slip today" note; never books empty).
-  const notifiers = buildNotifiers(env);
-  if (notifiers.length) {
-    await notifyAll(notifiers, summary);
+  // [2026-09-13 — SINGLE-DELIVERY LAW] Goals picks are NOT pushed as a Telegram
+  // TEXT message: the ONE daily picks delivery is the HTML report document. The
+  // goals supplement stays on disk (workbook + heartbeat + writeGoalsArtifact);
+  // restore the legacy goals text ONLY via ORACLE_ALLOW_PICKS_TEXT=on (debug).
+  if (allowPicksText()) {
+    // Notify — even with 0 legs (sends a "no goals slip today" note; never books empty).
+    const notifiers = buildNotifiers(env);
+    if (notifiers.length) {
+      await notifyAll(notifiers, summary);
+    }
+  } else {
+    process.stdout.write(
+      `[${logPrefix}] SINGLE-DELIVERY: goals supplement text suppressed — disk-only artifact (set ORACLE_ALLOW_PICKS_TEXT=on to restore)\n`
+    );
   }
 
   return summary;

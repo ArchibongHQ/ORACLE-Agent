@@ -39,6 +39,7 @@ import { acquireDaily } from "./dailyAcquisition.js";
 import { buildGoalsCrossCheckHook } from "./goalsV3Pipeline.js";
 import { ANALYSIS_CHUNK_SIZE, config, env, PYTHON_BIN, ROOT, STORE_PATH } from "./workerContext.js";
 import {
+  allowPicksText,
   isLakeFreshForToday,
   logMemoryUsage,
   mergeBatchChunks,
@@ -504,10 +505,21 @@ export async function runDailyBatch(
     }
   }
 
-  // Push actionable picks (+ booking code if available) to configured channels
-  const notifiers = buildNotifiers(env);
-  if (notifiers.length) {
-    await notifyAll(notifiers, summary);
+  // [2026-09-13 — SINGLE-DELIVERY LAW] Picks-as-TEXT stays suppressed unless
+  // ORACLE_ALLOW_PICKS_TEXT=on (debug/opt-in). The legacy manual --run-now
+  // path used to push the full picks list via Telegram sendMessage; the ONE
+  // daily picks delivery is the HTML report document.
+  if (allowPicksText()) {
+    // Push actionable picks (+ booking code if available) to configured channels
+    const notifiers = buildNotifiers(env);
+    if (notifiers.length) {
+      await notifyAll(notifiers, summary);
+    }
+  } else {
+    process.stdout.write(
+      "[daily-batch] SINGLE-DELIVERY: picks text suppressed — the HTML report document is the one daily picks delivery " +
+        "(set ORACLE_ALLOW_PICKS_TEXT=on to restore the legacy text summary)\n"
+    );
   }
 
   writeHeartbeat("lastBatch", {

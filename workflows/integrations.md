@@ -43,6 +43,13 @@ The worker calls `buildNotifiers(env)` + `notifyAll(notifiers, summarizeBatch(ba
 daily batch (`apps/worker/src/index.ts`). `notifyAll` uses `Promise.allSettled` — one channel
 failing never blocks the others or the batch.
 
+> **SINGLE-DELIVERY LAW (2026-09-13):** notifications via `notifyAll` carry **picks only when
+> `ORACLE_ALLOW_PICKS_TEXT=on`** (debug/opt-in). On the daily path the ONE picks delivery is the
+> HTML report document (`sendDailyFixtureReport` → `runTop39Pipeline` → `sendTelegramDocument`).
+> The `notifyAll` text summaries from oracle-bet-candidates and the goals supplement are gated by
+> `workerUtils.allowPicksText()`; operational alerts (no-fixtures / markets-empty / delivery
+> failure) bypass the gate and always send.
+
 ## Test locally
 
 ```bash

@@ -14,11 +14,9 @@
  *  low-variance market suite, builds Output A + Output B, and delivers via
  *  the existing notify pipeline. It does NOT invoke Claude/Cline — the
  *  ranking math is deterministic (the skill's consensus methodology). */
-import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import type { ClosingOddsSnapshot, OracleBetCandidate, OracleBetMarketSlate } from "@oracle/engine";
 import type { BatchSummary } from "@oracle/notify";
 import { buildNotifiers, notifyAll } from "@oracle/notify";
@@ -34,10 +32,9 @@ import {
   runOracleBetMarketSlate,
   teamSlug,
 } from "@oracle/runtime";
-import { env, PYTHON_BIN as PYTHON, STORE_PATH } from "./workerContext.js";
-import { watDateString, writeHeartbeat } from "./workerUtils.js";
+import { env, STORE_PATH } from "./workerContext.js";
+import { allowPicksText, watDateString, writeHeartbeat } from "./workerUtils.js";
 
-const execFileAsync = promisify(execFile);
 const __dir = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dir, "../../..");
 
@@ -352,49 +349,12 @@ export async function deliverOracleBetCandidates(): Promise<void> {
   // by a later empty re-run (see preserveGoodSlate above).
   preserveGoodSlate(top39JsonPath(today));
 
-  // [2026-08-18, report-delivery] Render + send the Top-39 dashboard HTML.
-  // The holistic analysis writes .tmp/top39_final_{date}.json; render it to
-  // .tmp/reports/oracle-top39-bets-{date}.html and ship it to Telegram so the
-  // dashboard actually reaches the chat daily (previously the JSON was written
-  // but nothing rendered/sent it). Best-effort: any failure logs and the
-  // summary message still delivers.
-  try {
-    const renderScript = join(ROOT, "packages", "runtime", "scripts", "render_top39_html.py");
-    const top39Html = join(ROOT, ".tmp", "reports", `oracle-top39-bets-${today}.html`);
-    // [bugfix 2026-08-21] Re-render whenever the candidate JSON is NEWER than
-    // the rendered HTML — the old `!existsSync(top39Html)` guard meant a
-    // re-run with fresh analysis data silently re-sent the STALE earlier
-    // dashboard instead of the updated one.
-    const jsonPath = top39JsonPath(today);
-    let needsRender = true;
-    try {
-      const htmlMtime = statSync(top39Html).mtimeMs;
-      const jsonMtime = statSync(jsonPath).mtimeMs;
-      needsRender = jsonMtime >= htmlMtime;
-    } catch {
-      needsRender = true; // either file missing — render
-    }
-    if (existsSync(renderScript) && needsRender) {
-      const { stdout: renderOut, stderr: renderErr } = await execFileAsync(
-        PYTHON,
-        [renderScript, today],
-        { cwd: ROOT, timeout: 30_000 }
-      );
-      if (renderOut) process.stdout.write(renderOut);
-      if (renderErr) process.stderr.write(renderErr);
-    }
-    // [owner 2026-08-26 #11] SINGLE-DELIVERY LAW: this batch no longer renders
-    // or sends its own Telegram document. The one daily HTML report is delivered
-    // by dailyAcquisition.ts's fixture-report chain (which already embeds the
-    // Top-39 summary + Top-5 Bankers in its caption). Removing this second
-    // sender eliminates the duplicate delivery the owner observed daily.
-    void top39Html;
-    void needsRender;
-  } catch (err) {
-    process.stderr.write(
-      `[oracle-bet-candidates] WARN Top-39 HTML render/send failed: ${String(err)}\n`
-    );
-  }
+  // [2026-08-26 #11 / 2026-09-13] SINGLE-DELIVERY LAW — single-render: the one
+  // daily HTML report is rendered AND sent exclusively by the fixture-report
+  // chain (sendDailyFixtureReport → runTop39Pipeline, which owns the
+  // freshness/re-render logic). This batch writes ONLY the top39_final JSON;
+  // a second render here would duplicate work and a second send here would
+  // duplicate the daily Telegram delivery.
 
   const summary: BatchSummary = {
     date: today,
@@ -418,9 +378,22 @@ export async function deliverOracleBetCandidates(): Promise<void> {
     sanityNote: [slate.topPicksSummary, slate.topBankersSummary].filter(Boolean).join("\n\n"),
   };
 
-  const notifiers = buildNotifiers(env);
-  if (notifiers.length) {
-    await notifyAll(notifiers, summary);
+  // [2026-08-26 #11, hardened 2026-09-13] SINGLE-DELIVERY LAW — picks TEXT is
+  // off unless explicitly opted in. The ONE daily picks delivery is the HTML
+  // report document sent by the fixture-report chain moments later; this
+  // BatchSummary previously pushed the full picks list as a Telegram
+  // sendMessage wall (truncated at 4096 chars), duplicating the report. Picks
+  // text returns ONLY via ORACLE_ALLOW_PICKS_TEXT=on (debug/opt-in).
+  if (allowPicksText()) {
+    const notifiers = buildNotifiers(env);
+    if (notifiers.length) {
+      await notifyAll(notifiers, summary);
+    }
+  } else {
+    process.stdout.write(
+      "[oracle-bet-candidates] SINGLE-DELIVERY: picks text suppressed — the HTML report document is the one daily picks delivery " +
+        "(set ORACLE_ALLOW_PICKS_TEXT=on to restore the legacy text summary)\n"
+    );
   }
 
   // [bugfix 2026-08-21] Write "lastBatch" — the key isDailyBatchFreshForToday()

@@ -1,14 +1,14 @@
 /** ORACLE scheduled worker — thin cron shell.
  *  node-cron, single morning sequence (WAT = UTC+1): acquire-daily + fixture
- *  report @09:30 WAT -> unified batch @09:35 WAT (main all-markets batch,
- *  delivering the v5 Phase 7 four-output message + mini-ACCA appendix, then
- *  the goals-only discovery funnel over the full SportyBet pool, delivering
- *  its own single consolidated "goals supplement" message) -> resolve-
+ *  report @09:30 WAT -> unified batch @09:35 WAT (the deterministic engine's
+ *  all-markets slate — oracle-bet-candidates OUTPUT-A Top-50 + OUTPUT-B Top-5
+ *  Bankers — delivered as the ONE daily HTML report document by the
+ *  fixture-report chain, per the SINGLE-DELIVERY LAW; the legacy
+ *  runDailyBatch + runGoalsBatch text-message sequence is retired) -> resolve-
  *  yesterday + punt prompt @10:00 WAT (retries @12:00/13:00 WAT). The two
- *  09:35/09:40 slots were merged 2026-07-10 — daily and goals now run
- *  sequentially in one job instead of two clock-adjacent cron slots, making
- *  the goals pipeline's cross-batch-veto ordering dependency on the daily
- *  batch's RunManifests structural rather than a five-minute clock assumption.
+ *  09:35/09:40 slots were merged 2026-07-10 so the goals pipeline's
+ *  cross-batch-veto ordering dependency on the daily batch's RunManifests is
+ *  structural rather than a five-minute clock assumption.
  *  All analysis/fixture/report logic lives in @oracle/runtime; this file only schedules. */
 
 import { readFileSync, renameSync, writeFileSync } from "node:fs";

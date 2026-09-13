@@ -60,6 +60,17 @@ export function watMinutesSinceMidnight(d: Date = new Date()): number {
   return watDate.getUTCHours() * 60 + watDate.getUTCMinutes();
 }
 
+/** [2026-09-13 — SINGLE-DELIVERY LAW] Picks-TEXT gate shared by every pick
+ *  producer (oracle-bet-candidates batch summary, goals supplement). The ONE
+ *  daily picks delivery is the HTML report document (rendered + sent by the
+ *  fixture-report chain); the legacy Telegram TEXT pick summaries are OFF by
+ *  default and restored only via ORACLE_ALLOW_PICKS_TEXT=on (debug/opt-in).
+ *  Operational alerts (no-fixtures, markets-empty, delivery failure) never
+ *  pass through this gate — they call sendTelegramText directly. */
+export function allowPicksText(): boolean {
+  return process.env.ORACLE_ALLOW_PICKS_TEXT === "on";
+}
+
 // ── Job logging + heartbeat ───────────────────────────────────────────────────
 // Every cron job runs through logJob (index.ts) so a failure is always visible
 // in the log, and successful batch/resolve runs stamp .tmp/worker_heartbeat.json
