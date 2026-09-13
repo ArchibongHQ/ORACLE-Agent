@@ -195,3 +195,31 @@ function finish(
 ): FamilyLadderResult {
   return { family, descentTrail: trail.join("↓"), stakeTier, rungs };
 }
+
+/** [2026-09-13 E3-wiring] ORACLE_V3_TALLY tri-state — the B2 shadow→live flag.
+ *
+ * "live"   — the ladder RE-SEATS the shipped family (tally supremacy: evidence
+ *            wins the seat, EV wins the rank within it; ladder PASS drops the
+ *            fixture — never a below-bar pick).
+ * "shadow" — DEFAULT. The engine ships exactly as before; every seat-vs-EV
+ *            disagreement is logged so the B2 corpus replay can diff before
+ *            any flip.
+ * "off"    — no wiring at all (rollback).
+ *
+ * Unrecognised/unset values fall back to the SAFE shadow default with a stderr
+ * note (a typo can never silently go live). This is the single parse point for
+ * the flag — the engine (selectLumpedSlate) and any runtime consumers import
+ * it rather than re-parsing env (the protocolConstants frozen-default law). */
+export type V3TallyMode = "live" | "shadow" | "off";
+
+export function parseV3TallyMode(raw: string | undefined): V3TallyMode {
+  const v = (raw ?? "").trim().toLowerCase();
+  if (v === "live") return "live";
+  if (v === "off") return "off";
+  if (raw !== undefined && raw !== "" && v !== "shadow") {
+    process.stderr.write(
+      `[familyLadder] ORACLE_V3_TALLY=${raw} unrecognised — safe default shadow kept (live requires =live)\n`
+    );
+  }
+  return "shadow";
+}

@@ -212,6 +212,8 @@ export {
   LADDER_ORDER,
   type LadderFamily,
   type LadderRung,
+  type V3TallyMode,
+  parseV3TallyMode,
 } from "./marketsV3/familyLadder.js";
 export type {
   RouteCoverage,

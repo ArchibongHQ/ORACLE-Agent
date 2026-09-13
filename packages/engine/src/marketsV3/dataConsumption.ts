@@ -74,6 +74,17 @@ export interface DataConsumptionSignals {
    *  legal domain ⇒ null, never clamped/cast — R10). Absent ⇒ every row was a
    *  clean per-match-rate feed. One entry per side, prefixed home:/away:. */
   scoringNormalisationFlags?: string[];
+  /** [2026-09-13 E3-wiring — v3 F-7] SUPPRESSION rule counter (0–4): any TWO
+   *  of bothO25≤.45 · bothO35≤.35 · combined FTS ≥1.0 · both 1H ≤.3/m seat the
+   *  suppression family (the Under itself is banned — the family ships via the
+   *  priced ±1.0/±1.5 AH pivot leg, H-5-gated). Every input is an A-10/E1
+   *  normalised value; absent fields never contribute. */
+  suppressionConfluence?: { count: number; detail: string[] };
+  /** [2026-09-13 E3-wiring — v3 H] HT-INEL marker: the scoring row is PRESENT
+   *  but the 1H rate is a placeholder ("—") ⇒ the HT family is INELIGIBLE,
+   *  not zero-evidence. Kept as a marker (familyLadder consumes it), never
+   *  cast to 0. */
+  htIneligible?: boolean;
 }
 
 const num = (v: unknown): number | undefined =>
@@ -598,6 +609,64 @@ export function deriveDataConsumption(fx: OracleEngineFixture): DataConsumptionS
         fhDetail.push("away FT×FH");
       }
       if (fCount > 0) out.fhConfluence = { count: fCount, detail: fhDetail };
+    }
+
+    // ── [2026-09-13 E3-wiring — v3 F-7] SUPPRESSION counter + HT-INEL marker ─
+    // The v3 Supp rules (frozen prompt §H, verbatim semantics): any TWO of
+    //   both O2.5 ≤ 0.45 · both O3.5 ≤ 0.35 · combined FTS ≥ 1.0 ·
+    //   both 1H goals ≤ 0.3/m   (all normalised, A-10 — sc/ou are).
+    // Each rule counted once, gated on BOTH sides' real values (an absent
+    // field never contributes — fail-open like every other counter).
+    {
+      const suppDetail: string[] = [];
+      let suppCount = 0;
+      const hO25 = (ou?.home as Record<string, number> | undefined)?.["over_2_5"];
+      const aO25 = (ou?.away as Record<string, number> | undefined)?.["over_2_5"];
+      const hO35 = (ou?.home as Record<string, number> | undefined)?.["over_3_5"];
+      const aO35 = (ou?.away as Record<string, number> | undefined)?.["over_3_5"];
+      if (hO25 != null && aO25 != null && hO25 <= 0.45 && aO25 <= 0.45) {
+        suppCount++;
+        suppDetail.push("both O2.5 ≤.45");
+      }
+      if (hO35 != null && aO35 != null && hO35 <= 0.35 && aO35 <= 0.35) {
+        suppCount++;
+        suppDetail.push("both O3.5 ≤.35");
+      }
+      if (
+        sc?.home?.fts != null &&
+        sc?.away?.fts != null &&
+        (sc.home.fts as number) + (sc.away.fts as number) >= 1.0
+      ) {
+        suppCount++;
+        suppDetail.push(
+          `FTS ${((sc.home.fts as number) + (sc.away.fts as number)).toFixed(2)} ≥1.0`
+        );
+      }
+      if (
+        sc?.home?.fh != null &&
+        sc?.away?.fh != null &&
+        (sc.home.fh as number) <= 0.3 &&
+        (sc.away.fh as number) <= 0.3
+      ) {
+        suppCount++;
+        suppDetail.push("both 1H ≤.3");
+      }
+      if (suppCount > 0) out.suppressionConfluence = { count: suppCount, detail: suppDetail };
+
+      // HT-INEL (v3 H: "HT rates `—` → H = INELIGIBLE (not 0)"): detected on
+      // the RAW scoringConceding row — the E1 normaliser correctly yields null
+      // for a placeholder 1H rate; this marker preserves WHY it is null. Any
+      // side carrying the placeholder makes the HT family ineligible (H2/H3
+      // need both sides' rates). Present-but-invalid ≠ absent.
+      const scRawInel = st["scoringConceding"] as Record<string, unknown> | undefined;
+      const inelSide = (k: "home" | "away"): boolean => {
+        const d = (scRawInel?.[k] ?? {}) as Record<string, unknown>;
+        const v = d["scoring_1h_rate"];
+        return v != null && num(v) == null; // present but not a valid number
+      };
+      if ((scRawInel?.home || scRawInel?.away) && (inelSide("home") || inelSide("away"))) {
+        out.htIneligible = true;
+      }
     }
 
     // Dominant side ("if Home is to Win too") — goals scored differential nets

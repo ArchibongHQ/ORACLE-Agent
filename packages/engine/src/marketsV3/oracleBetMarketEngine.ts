@@ -53,6 +53,12 @@
 // fixtureAnalysisPanel / evGate) — deduplicated across all three sources.
 import { classifyFixture, type ManualMethodVerdict, type MethodTag } from "./manualMethodLayer.js";
 import { deriveDataConsumption, type DataConsumptionSignals } from "./dataConsumption.js";
+import {
+  familyLadder,
+  parseV3TallyMode,
+  type FamilyLadderResult,
+  type LadderFamily,
+} from "./familyLadder.js";
 import { evaluateProtocolGates, type ProtocolEvaluation } from "./protocolGates.js";
 import { VL as VL_CONSTS } from "./protocolConstants.js";
 import {
@@ -2101,6 +2107,16 @@ export interface OracleBetCandidate {
    *  detail — drives the HT seat ("heavy strong HF Over 0.5/1.5 → HT bet
    *  market"). Stamped per-fixture like goalConfluence/cornerConfluence. */
   fhConfluence?: { count: number; detail: string[] };
+  /** [2026-09-13 E3-wiring — v3 F-7] Suppression rule count (0–4,
+   *  deriveDataConsumption suppressionConfluence — v3 Supp rules, all
+   *  A-10-normalised). Stamped per-fixture; feeds the family ladder. */
+  suppressionConfluence?: { count: number; detail: string[] };
+  /** [2026-09-13 E3-wiring — v3 F-7] Per-fixture family-ladder verdict (slim —
+   *  family / descentTrail / stakeTier; the full rung audit rides on
+   *  FixtureAnalysis). Stamped on every surviving candidate so
+   *  selectLumpedSlate can re-seat off it: evidence wins the SEAT, EV wins
+   *  the RANK within it (ORACLE_V3_TALLY: shadow logs, live re-seats). */
+  familyLadder?: { family: string; descentTrail: string; stakeTier: string };
   /** [2026-09-07 — P3 green-flag scoring] Quality-weighted green-flag score
    *  (0..1) from the fixture's sample-bar-suppressed EngineGreenFlags:
    *  data-strength flags weigh 1, model-signal flags 0.5, normalized by 6.
@@ -2152,6 +2168,12 @@ export interface FixtureAnalysis {
    *  EVERY scraped field (rawScraped) — feeds green flags, BTTS/corners
    *  pricing, weather/SOT λ tilts, DQS breadth, and the or-side re-rank. */
   dataSignals?: DataConsumptionSignals;
+  /** [2026-09-13 E3-wiring — v3 F-7] Family-ladder verdict for this fixture
+   *  (family / descentTrail / stakeTier / rungs) — the F-7 seat arbitration
+   *  computed once per fixture from the SAME deriveDataConsumption signals
+   *  every other confluence counter reads. selectLumpedSlate re-seats off the
+   *  slim stamp on candidates; the report renders the trail. */
+  familyLadder?: FamilyLadderResult;
   /** [2026-09-07 owner — Step 1 seatCarry] goals-family candidates carried
    *  through the min-edge / EV bars on a goal-rich fixture (the Al Hilal case:
    *  data carries the fixture, the book is efficient — the goals market still
@@ -2254,6 +2276,10 @@ export interface OracleBetMarketSlate {
     /** [Phase 3 / P1-1] Verifiable opening→current movement + CLV honesty. */
     movement?: OddsMovement;
     clvNote: string;
+    /** [2026-09-13 E3-wiring — v3 F-7] Family-ladder verdict (family /
+     *  descentTrail / stakeTier) — the inline descent provenance F-7 demands.
+     *  Rendered in shadow AND live (the trail is evidence, not a behavior). */
+    familyLadder?: { family: string; descentTrail: string; stakeTier: string };
   }>;
 }
 
@@ -5804,6 +5830,7 @@ export function analyzeFixture(
       ...(ds.goalConfluence ? { goalConfluence: ds.goalConfluence } : {}),
       ...(ds.cornerConfluence ? { cornerConfluence: ds.cornerConfluence } : {}),
       ...(ds.fhConfluence ? { fhConfluence: ds.fhConfluence } : {}),
+      ...(ds.suppressionConfluence ? { suppressionConfluence: ds.suppressionConfluence } : {}),
       ...(ds.dominantSide ? { dominantSide: ds.dominantSide } : {}),
       methodConfidence: Number(methodVerdict.confidence.toFixed(2)),
       rationale: clampRationale(
@@ -6118,6 +6145,43 @@ export function analyzeFixture(
   const status: FixtureAnalysis["status"] =
     top.length > 0 ? "ANALYZED" : hardVeto ? "GATE_VETOED" : "INSUFFICIENT_DATA";
 
+  // ── [2026-09-13 E3-wiring — v3 F-7] Family ladder (the seat arbitration) ──
+  // ONE verdict per fixture: which FAMILY the evidence seats, in the frozen
+  // descent order, with an auditable trail. Input mapping onto the corpus
+  // grammar: G/H/C = the deriveDataConsumption confluence counters; S = the
+  // NEW suppressionConfluence counter (v3 Supp rules); pricedRows = priced
+  // corners O/U rows + AH ±1.0/±1.5 pivot legs (raws carry odds only when the
+  // book quotes them — zero priced voids the CORNERS and SUPPRESSION seats);
+  // tier = the fixture's league tier (T3 = the broad-leagues min-stake arm;
+  // tier-4 youth/women/cup-final leagues ⇒ 5 = below every arm);
+  // corroboration = the H2H-overs indicator (venue/H2H corroboration — the T3
+  // goals arm's unlock); directional = dominant side + availability (v3 J.5);
+  // htIneligible = the "—" 1H-rate marker (H-INEL, never cast to 0).
+  const pricedCornerRows = raws.filter(
+    (r) => (r.marketType as string).startsWith("corners_over") && r.odds != null
+  ).length;
+  const pricedPivotLegs = raws.filter(
+    (r) =>
+      r.odds != null &&
+      (/^ah_(home|away)_(plus|minus)1$/.test(r.marketType as string) ||
+        /^ah_(home|away)_(plus|minus)15$/.test(r.marketType as string))
+  ).length;
+  const fixtureLadderTier = (() => {
+    const lt = leagueTier(fx.league);
+    return lt === 4 ? 5 : lt;
+  })();
+  const ladder: FamilyLadderResult = familyLadder({
+    goals: ds.goalConfluence?.count ?? 0,
+    ht: ds.fhConfluence?.count ?? 0,
+    corners: ds.cornerConfluence?.count ?? 0,
+    suppression: ds.suppressionConfluence?.count ?? 0,
+    tier: fixtureLadderTier,
+    corroboration: (ds.goalConfluence?.detail ?? []).some((d) => d.startsWith("H2H overs")),
+    pricedRows: pricedCornerRows + pricedPivotLegs,
+    directional: (ds.dominantSide != null ? 1 : 0) + ((ds.liveInjuryCount ?? 0) > 0 ? 1 : 0),
+    htIneligible: ds.htIneligible === true,
+  });
+
   const built: FixtureAnalysis = {
     ...base,
     // [2026-09-07 owner — Step 1] goal-rich seat-carry notes for the report.
@@ -6141,6 +6205,9 @@ export function analyzeFixture(
     protocol,
     // [2026-09-06] data-consumption signals attached for green flags / panels
     dataSignals: deriveDataConsumption(fx),
+    // [2026-09-13 E3-wiring — v3 F-7] Family-ladder verdict (the seat
+    // arbitration selectLumpedSlate re-seats off; the trail renders inline).
+    familyLadder: ladder,
   };
 
   // [2026-09-07 — P3 green-flag scoring + P5 news-gate evidence] Stamp every
@@ -6163,6 +6230,14 @@ export function analyzeFixture(
   for (const c of top) {
     c.greenFlagScore = gfs;
     c.newsEvidence = newsStamp;
+    // [2026-09-13 E3-wiring — v3 F-7] Slim ladder verdict stamped on every
+    // surviving candidate — selectLumpedSlate re-seats off it (shadow logs,
+    // live re-seats); the full rung audit rides on the FixtureAnalysis.
+    c.familyLadder = {
+      family: ladder.family,
+      descentTrail: ladder.descentTrail,
+      stakeTier: ladder.stakeTier,
+    };
   }
   return built;
 }
@@ -6721,6 +6796,18 @@ export function runOracleBetMarketEngine(
             })
           : undefined,
       clvNote: CLV_HONESTY_NOTE,
+      // [2026-09-13 E3-wiring — v3 F-7] Family-ladder verdict — the inline
+      // descent provenance F-7 demands (rendered in shadow AND live; the
+      // trail is evidence, not a behavior).
+      ...(a.familyLadder
+        ? {
+            familyLadder: {
+              family: a.familyLadder.family,
+              descentTrail: a.familyLadder.descentTrail,
+              stakeTier: a.familyLadder.stakeTier,
+            },
+          }
+        : {}),
     };
   });
 
@@ -7181,6 +7268,91 @@ export function selectLumpedSlate(
   }
   // One row per fixture, already in first-selection order — no adjacency
   // re-lumping needed (selected.length === selectedFixtures.size).
+
+  // ── [2026-09-13 E3-wiring — v3 F-7] Ladder re-seat (ORACLE_V3_TALLY) ──────
+  // TALLY SUPREMACY (frozen prompt): the ladder's first passing rung IS the
+  // shipped family — evidence wins the SEAT, EV wins the RANK within it.
+  //   shadow (default): log every seat-vs-EV disagreement, never mutate —
+  //     the B2 corpus replay diffs these logs before any flip.
+  //   live: re-seat the row to the ladder family's best data-supported
+  //     candidate of the SAME fixture (same floors, same family-conflict
+  //     guard); ladder PASS drops the fixture (never a below-bar pick).
+  //   off: no wiring (rollback). Candidates without a stamped ladder verdict
+  //     (synthetic/legacy inputs) are skipped — fail-open.
+  const v3Tally = parseV3TallyMode(process.env.ORACLE_V3_TALLY);
+  if (v3Tally !== "off") {
+    // Engine market → ladder family (the seat grammar): corners_* → CORNERS;
+    // fh_* → HT; an AH leg carrying pivotedFrom (it replaced a banned Under)
+    // → SUPPRESSION; other AH/DC/DNB/side markets → DIRECTIONAL;
+    // bh_under15_yes → SUPPRESSION (the both-halves-under form); every
+    // goals-shaped market (totals, BTTS, team totals, SH, or-side,
+    // goal-bounds, bh_no, DC&O combos) → GOALS.
+    const ladderFamilyOf = (c: OracleBetCandidate): LadderFamily => {
+      const s = c.marketType as string;
+      if (s.startsWith("corners")) return "CORNERS";
+      if (s.startsWith("fh_")) return "HT";
+      if (s === "bh_under15_yes") return "SUPPRESSION";
+      if (s.startsWith("ah_")) return c.pivotedFrom != null ? "SUPPRESSION" : "DIRECTIONAL";
+      if (s.startsWith("dc_") || s.startsWith("dnb_")) return "DIRECTIONAL";
+      if (sideOfMarket(s) !== "neutral" && !isGoalsFamilyMarket(s)) return "DIRECTIONAL";
+      return "GOALS";
+    };
+    for (let i = 0; i < selected.length; i++) {
+      const row = selected[i]!;
+      const ladderVerdict = row.familyLadder;
+      if (!ladderVerdict) continue;
+      const engineFam = ladderFamilyOf(row);
+      if (engineFam === ladderVerdict.family) continue;
+      const fxKey = `${row.home.toLowerCase()}|${row.away.toLowerCase()}`;
+      if (v3Tally === "shadow") {
+        process.stdout.write(
+          `[familyLadder] SHADOW seat-vs-EV: ${row.home} v ${row.away} engine=${engineFam} ladder=${ladderVerdict.family} (${ladderVerdict.descentTrail})\n`
+        );
+        continue;
+      }
+      if (ladderVerdict.family === "PASS") {
+        selected.splice(i, 1);
+        i--;
+        selectedFixtures.delete(fxKey);
+        process.stdout.write(
+          `[familyLadder] LIVE re-seat: ${row.home} v ${row.away} ${engineFam}→PASS (dropped — never a below-bar pick; ${ladderVerdict.descentTrail})\n`
+        );
+        continue;
+      }
+      const familyCandidates = vetted.filter(
+        (c) =>
+          c !== row &&
+          !selected.includes(c) &&
+          `${c.home.toLowerCase()}|${c.away.toLowerCase()}` === fxKey &&
+          passesSlateFloor(c) &&
+          c.gatePass &&
+          (c.ev ?? 0) > 0 &&
+          ladderFamilyOf(c) === ladderVerdict.family
+        // NOTE: no familyUsedPerFixture guard — the ladder family's best
+        // candidate is typically this row's own COMPANION (the fixture's
+        // 2nd market). The row being replaced is the fixture's ONLY ranked
+        // row, so re-seating to the companion is exactly the F-7 intent;
+        // the selection loop's family bookkeeping governs new attaches.
+      );
+      if (familyCandidates.length === 0) {
+        process.stdout.write(
+          `[familyLadder] LIVE re-seat impossible: no ${ladderVerdict.family} candidate for ${row.home} v ${row.away} — engine row kept (${ladderVerdict.descentTrail})\n`
+        );
+        continue;
+      }
+      const reSeat = [...familyCandidates].sort(
+        (a, b) =>
+          dataSupportScoreOf(b, MIN_MODEL_PROB) - dataSupportScoreOf(a, MIN_MODEL_PROB) ||
+          (b.modelProb ?? 0) - (a.modelProb ?? 0) ||
+          (b.ev ?? 0) - (a.ev ?? 0)
+      )[0]!;
+      selected[i] = reSeat;
+      process.stdout.write(
+        `[familyLadder] LIVE re-seat: ${row.home} v ${row.away} ${engineFam}→${ladderVerdict.family} (${reSeat.marketType}; ${ladderVerdict.descentTrail})\n`
+      );
+    }
+  }
+
   return { selected, selectedFixtures };
 }
 
