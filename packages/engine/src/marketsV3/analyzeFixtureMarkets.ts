@@ -363,7 +363,10 @@ function impliedQFor(
 }
 
 function isFiniteNum(v: number | null | undefined): v is number {
-  return typeof v === "number" && Number.isFinite(v);
+  // [2026-09-13 E2 — v3 A-13] A negative Per90 rate is never a legal λ input:
+  // reject it here so buildFixturePatternInput skips cleanly (null) instead of
+  // fabricating a pattern signal on a poisoned token. Same narrowing shape.
+  return typeof v === "number" && Number.isFinite(v) && v >= 0;
 }
 
 /** [patterns-engine Wave 2] Best-effort clean 1X2 raw odds straight off the

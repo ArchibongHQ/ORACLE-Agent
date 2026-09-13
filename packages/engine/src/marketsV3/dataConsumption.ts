@@ -185,6 +185,23 @@ export function normaliseScoringSide(
   };
 }
 
+/** [2026-09-13 E2 — v3 A-13] Shared token guards for every ??-fallback chain
+ *  feeding λ math (sportyBetStats λ inputs, analyzeFixtureMarkets input
+ *  construction). A hostile token — "—", "", "—/1.667", BOM-prefixed numeric
+ *  strings, NaN, -1, Infinity — must fall through to the NEXT source, never
+ *  propagate into λ: `??` alone only falls on null/undefined, so each chain
+ *  operand is wrapped. VALUE-RETURNING (number | undefined), not boolean — a
+ *  boolean predicate would return false, and `false ?? next` does NOT fall
+ *  through, re-creating the exact poisoning these guards exist to kill. */
+export function validPer90(v: unknown): number | undefined {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined;
+}
+
+/** Rate-domain guard: validPer90 AND ≤ 1 (BTTS/FTS/CS/FH/O2.5-style rates). */
+export function validRate(v: unknown): number | undefined {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1 ? v : undefined;
+}
+
 /** Root stats blob — the adapter forwards it either at rawScraped.stats or
  *  flattened. Sources each field from BOTH locations defensively. */
 function statsOf(raw: Record<string, unknown>): Record<string, unknown> {

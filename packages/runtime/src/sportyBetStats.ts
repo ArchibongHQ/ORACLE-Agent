@@ -15,7 +15,12 @@
  *  Pure functions — no I/O. Called from fixtures.ts at injection time, where
  *  the sidecar detail is already in memory (no extra fetch). */
 
-import { applyTemporalDecay, type RecentMatch, type SoftContextItem } from "@oracle/engine";
+import {
+  applyTemporalDecay,
+  type RecentMatch,
+  type SoftContextItem,
+  validPer90,
+} from "@oracle/engine";
 import {
   computeH2hAggregate,
   type ScoringConcedingProfile,
@@ -418,18 +423,26 @@ export function buildStatsOverride(
   // this only improves the season-aggregate INPUT quality feeding lambda.
   const homeScoringOk = scOk(stats.scoringConceding?.home);
   const awayScoringOk = scOk(stats.scoringConceding?.away);
+  // [2026-09-13 E2 — v3 A-13] Every ?? operand is wrapped in validPer90: a
+  // hostile first token ("—"/NaN/-1/Infinity/BOM-string) falls through to the
+  // next source instead of propagating into λ — ?? alone only falls on
+  // null/undefined, which is exactly how a "—" poisoned the chain before.
   const gScoredH = homeScoringOk
-    ? (stats.scoringConceding?.home?.scored_avg ?? stats.goals?.home?.avg_scored)
-    : stats.goals?.home?.avg_scored;
+    ? (validPer90(stats.scoringConceding?.home?.scored_avg) ??
+      validPer90(stats.goals?.home?.avg_scored))
+    : validPer90(stats.goals?.home?.avg_scored);
   const gConcededH = homeScoringOk
-    ? (stats.scoringConceding?.home?.conceded_avg ?? stats.goals?.home?.avg_conceded)
-    : stats.goals?.home?.avg_conceded;
+    ? (validPer90(stats.scoringConceding?.home?.conceded_avg) ??
+      validPer90(stats.goals?.home?.avg_conceded))
+    : validPer90(stats.goals?.home?.avg_conceded);
   const gScoredA = awayScoringOk
-    ? (stats.scoringConceding?.away?.scored_avg ?? stats.goals?.away?.avg_scored)
-    : stats.goals?.away?.avg_scored;
+    ? (validPer90(stats.scoringConceding?.away?.scored_avg) ??
+      validPer90(stats.goals?.away?.avg_scored))
+    : validPer90(stats.goals?.away?.avg_scored);
   const gConcededA = awayScoringOk
-    ? (stats.scoringConceding?.away?.conceded_avg ?? stats.goals?.away?.avg_conceded)
-    : stats.goals?.away?.avg_conceded;
+    ? (validPer90(stats.scoringConceding?.away?.conceded_avg) ??
+      validPer90(stats.goals?.away?.avg_conceded))
+    : validPer90(stats.goals?.away?.avg_conceded);
   // Recency-blend the scored side only (mirrors the xH/xA decay below, which
   // has never applied to these v3-specific fields — goalsV3/marketsV3 lambdas
   // ran on flat season averages with zero recency weighting until now).
@@ -582,9 +595,11 @@ export function buildStatsOverride(
     // team's home-conceded, away team's away-conceded; the sharpest defensive
     // figure) over the venue-agnostic season goals.avg_conceded.
     const awayConceded =
-      stats.scoringConceding?.away?.conceded_avg ?? stats.goals?.away?.avg_conceded;
+      validPer90(stats.scoringConceding?.away?.conceded_avg) ??
+      validPer90(stats.goals?.away?.avg_conceded);
     const homeConceded =
-      stats.scoringConceding?.home?.conceded_avg ?? stats.goals?.home?.avg_conceded;
+      validPer90(stats.scoringConceding?.home?.conceded_avg) ??
+      validPer90(stats.goals?.home?.avg_conceded);
     if (finite(awayConceded)) override.oppGA_A = awayConceded;
     if (finite(homeConceded)) override.oppGA_H = homeConceded;
   }

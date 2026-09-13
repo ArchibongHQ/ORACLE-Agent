@@ -785,3 +785,82 @@ describe("buildMotivation", () => {
     expect(buildMotivation(d).soft?.text).toContain("W8D9L8");
   });
 });
+
+describe("buildStatsOverride — [2026-09-13 E2 / v3 A-13] hostile-token ??-chain fallbacks", () => {
+  // The pre-E2 defect: `a ?? b` only falls on null/undefined, so a hostile
+  // FIRST operand ("—"/NaN/-1/Infinity from a `Season goals —/—`-style row)
+  // propagated into the §3.1 λ inputs instead of triggering the fallback.
+  // Every chain operand is now validPer90-guarded; these pin the real chains.
+  const hostile = (v: unknown) => v; // cast helper for string tokens
+
+  it('a hostile scoringConceding scored_avg ("—") falls through to goals.avg_scored', () => {
+    const d = detail({
+      scoringConceding: {
+        home: { matches: 10, scored_avg: hostile("—") as unknown as number, conceded_avg: 1.1 },
+        away: { matches: 10, scored_avg: 1.4, conceded_avg: 1.2 },
+      },
+      goals: {
+        home: { avg_scored: 1.2, avg_conceded: 1.1 },
+        away: { avg_scored: 0.9, avg_conceded: 1.3 },
+      },
+    });
+    const override = buildStatsOverride(d);
+    expect(override).not.toBeNull();
+    expect(override!.scoredPer90H).toBe(1.2); // fell through — NOT "—"
+    expect(override!.scoredPer90A).toBe(1.4); // valid first operand wins
+  });
+
+  it("both sources hostile ⇒ the λ input is simply absent (engine falls back), never a cast", () => {
+    const d = detail({
+      scoringConceding: {
+        home: { matches: 10, scored_avg: hostile("—") as unknown as number, conceded_avg: 1.1 },
+        away: { matches: 10, scored_avg: NaN, conceded_avg: 1.2 },
+      },
+      goals: {
+        home: { avg_scored: NaN, avg_conceded: 1.1 },
+        away: { avg_scored: -1, avg_conceded: 1.3 },
+      },
+    });
+    const override = buildStatsOverride(d);
+    expect(override).not.toBeNull();
+    expect(override!.scoredPer90H).toBeUndefined();
+    expect(override!.scoredPer90A).toBeUndefined();
+  });
+
+  it("partial placeholder row: the valid side ships, the poisoned side is NA", () => {
+    const d = detail({
+      scoringConceding: {
+        home: { matches: 10, scored_avg: 1.6, conceded_avg: 0.9 },
+        away: {
+          matches: 10,
+          scored_avg: hostile("—/1.667") as unknown as number,
+          conceded_avg: 1.2,
+        },
+      },
+      goals: {
+        home: { avg_scored: 1.5, avg_conceded: 0.9 },
+        away: { avg_scored: 1.1, avg_conceded: 1.2 },
+      },
+    });
+    const override = buildStatsOverride(d);
+    expect(override!.scoredPer90H).toBe(1.6);
+    expect(override!.scoredPer90A).toBe(1.1); // away fell through to goals
+  });
+
+  it("SoS conceded chains fall through on a hostile first operand too", () => {
+    const d = detail({
+      standings: { home: { played: 10 }, away: { played: 8 } },
+      scoringConceding: {
+        home: { matches: 10, scored_avg: 1.5, conceded_avg: hostile("—") as unknown as number },
+        away: { matches: 10, scored_avg: 1.2, conceded_avg: Infinity },
+      },
+      goals: {
+        home: { avg_scored: 1.5, avg_conceded: 1.1 },
+        away: { avg_scored: 1.2, avg_conceded: 1.3 },
+      },
+    });
+    const override = buildStatsOverride(d);
+    expect(override!.oppGA_H).toBe(1.1); // "—" fell through to goals.avg_conceded
+    expect(override!.oppGA_A).toBe(1.3); // Infinity fell through likewise
+  });
+});

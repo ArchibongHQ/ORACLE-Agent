@@ -1,9 +1,11 @@
 import {
+  type DataConsumptionSignals,
   deriveDataConsumption,
   hasDataSignals,
-  type DataConsumptionSignals,
+  validPer90,
+  validRate,
 } from "./marketsV3/dataConsumption.js";
-export { deriveDataConsumption, hasDataSignals, type DataConsumptionSignals };
+
 export type {
   BatchJobResult,
   BatchOptions,
@@ -142,6 +144,21 @@ export {
   STRUCTURAL_X_FAMILIES,
 } from "./marketsV3/classes.js";
 export { dcCovers, dirOfDesc, lineOfDesc, sideOfDesc } from "./marketsV3/descParse.js";
+// [BTB-doctrine trust/calibration/research layer — 2025/2026 architecture §5-§16]
+export {
+  type CompetitionClass,
+  type CompetitionType,
+  calibrationMetrics,
+  classifyCompetition,
+  computeResidual,
+  deVigResearch,
+  forecastabilityScore,
+  leakAdmissible,
+  marketDispersion,
+  modelDisagreement,
+  predictionFreezeDiff,
+  type Reliability,
+} from "./marketsV3/doctrineLayer.js";
 export type { ConsensusExamResult, QcCheck } from "./marketsV3/engineReportBlocks.js";
 export type { V3CardsInput, V3CardsMeans } from "./marketsV3/engines/cards.js";
 export {
@@ -222,6 +239,11 @@ export {
   V3_GRID_MAX_GOALS,
   winPushSplit,
 } from "./marketsV3/grid.js";
+export type {
+  ManualMethodInput,
+  ManualMethodVerdict,
+  MethodTag,
+} from "./marketsV3/manualMethodLayer.js";
 // BTB §26 Absolute Selection Rule (audit 2026-08) — consolidated BEST BET / ALTERNATIVE /
 // AH / ASIAN TOTAL / GEM / AVOID / NO BET block. See docs/audit/AUDIT_REPORT_2026-08.md §5.
 // [2026-08-31 H3] Manual-Method Layer — the owner-approved independent
@@ -234,39 +256,6 @@ export {
   seasonPPG,
   strengthEdge,
 } from "./marketsV3/manualMethodLayer.js";
-export type {
-  ManualMethodInput,
-  MethodTag,
-  ManualMethodVerdict,
-} from "./marketsV3/manualMethodLayer.js";
-// [O1–O4 owner overrides]
-export {
-  awayCleanSheetRate,
-  detectHighStakes,
-  foldConfidence,
-  handicapRiskVetoReason,
-  HIGH_STAKES_ENV_DEFLATOR,
-  isHighVarianceLeague,
-  RIVALRY_PAIRS,
-} from "./marketsV3/ownerOverrides.js";
-// [2026-09-05 Phase 9 — Independent-Pass v2 protocol gates]
-export {
-  EDGE_WEIGHTS,
-  ENV_BAND,
-  FAILURE_TAGS,
-  H2H_LADDER,
-  SHIP_FLOOR,
-  VL,
-  type FailureTag,
-} from "./marketsV3/protocolConstants.js";
-export {
-  evaluateProtocolGates,
-  protocolEdgeWeightSum,
-  type H2HRung,
-  type ProtocolEvaluation,
-  type ProtocolGateVerdict,
-} from "./marketsV3/protocolGates.js";
-
 // ── Oracle Bet Market & Deterministic Engine (merged 2026-08-21) ────────────
 // The single holistic deterministic bet-market engine: absorbs analyze_bets.py
 // (retired), goals-prompt-v4 corrections, and the risk-adjusted +EV discovery
@@ -293,8 +282,8 @@ export type {
   FixtureAnalysis,
   FixtureAnalysisPanel,
   GateResult,
-  GoalsLine,
   GoalRichAssessment,
+  GoalsLine,
   LeagueTier,
   MatchRegime,
   ModelVsMarket,
@@ -317,6 +306,7 @@ export {
   allMarketsPenaltyPts,
   analyzeFixture,
   applyNewsDqs,
+  assessGoalRich,
   buildAbsoluteSelection,
   buildEngineAbsoluteSelection,
   buildEngineGreenFlags,
@@ -345,6 +335,12 @@ export {
   evaluateNewsIntel,
   expectedGoals,
   familyOfMarketType,
+  GOAL_RICH_ALIGNMENT_BAR,
+  GOAL_RICH_CONSENSUS_WEIGHT,
+  GOAL_RICH_MAX_ODDS,
+  GOAL_RICH_MIN_MU,
+  GOAL_RICH_MIN_PROB,
+  GOAL_RICH_TYPES,
   gateAllMarkets,
   gateG1ModelMarketDivergence,
   gateG2ModelThreshold,
@@ -354,13 +350,6 @@ export {
   gateG6AwayWinLongPrice,
   goalRichTierBoost,
   greenFlagScoreOf,
-  GOAL_RICH_ALIGNMENT_BAR,
-  GOAL_RICH_CONSENSUS_WEIGHT,
-  GOAL_RICH_MAX_ODDS,
-  GOAL_RICH_MIN_MU,
-  GOAL_RICH_MIN_PROB,
-  GOAL_RICH_TYPES,
-  assessGoalRich,
   HFA_DEFAULT,
   HIGH_LEAGUE_AVG_MIN,
   HOME_FAVOURITE_MAX_ODDS,
@@ -381,13 +370,13 @@ export {
   RELATIVE_CAP_RATIO_X,
   rankMarket,
   runOracleBetMarketEngine,
-  selectLumpedSlate,
-  sideOfMarket,
   SHIN_Z_MAX,
   STREAK_MIN,
   scanCataloguePrices,
   scoreV3Priority,
+  selectLumpedSlate,
   shinDevig3,
+  sideOfMarket,
   sortFixturesByPriority as sortByV3Priority,
   tierMinMarkets,
   toAbsoluteSelectionRows,
@@ -428,6 +417,16 @@ export {
   OUTPUT_D_MIN_ODDS,
   RESPONSIBLE_GAMBLING_NOTE,
 } from "./marketsV3/outputs.js";
+// [O1–O4 owner overrides]
+export {
+  awayCleanSheetRate,
+  detectHighStakes,
+  foldConfidence,
+  HIGH_STAKES_ENV_DEFLATOR,
+  handicapRiskVetoReason,
+  isHighVarianceLeague,
+  RIVALRY_PAIRS,
+} from "./marketsV3/ownerOverrides.js";
 export type {
   H2hMeeting,
   PatternHit,
@@ -438,6 +437,23 @@ export type {
   TrapKind,
 } from "./marketsV3/patterns.js";
 export { detectPatterns, PATTERN_THRESHOLDS } from "./marketsV3/patterns.js";
+// [2026-09-05 Phase 9 — Independent-Pass v2 protocol gates]
+export {
+  EDGE_WEIGHTS,
+  ENV_BAND,
+  FAILURE_TAGS,
+  type FailureTag,
+  H2H_LADDER,
+  SHIP_FLOOR,
+  VL,
+} from "./marketsV3/protocolConstants.js";
+export {
+  evaluateProtocolGates,
+  type H2HRung,
+  type ProtocolEvaluation,
+  type ProtocolGateVerdict,
+  protocolEdgeWeightSum,
+} from "./marketsV3/protocolGates.js";
 export type {
   AllMarketsSanityInput,
   GoalsSanityInput,
@@ -449,12 +465,6 @@ export {
   goalsSlateSanityChecks,
   slateSanityChecks,
 } from "./marketsV3/sanity.js";
-export {
-  ENGINE_STATS_CONSUMPTION,
-  SPORTYBET_STATS_UNIVERSE,
-  manifestCoversUniverse,
-  type StatsConsumption,
-} from "./marketsV3/statsConsumption.js";
 export type { SkewShrinkCandidate, SkewShrinkResult } from "./marketsV3/skewShrink.js";
 export {
   formatSkewShrinkShadow,
@@ -463,6 +473,12 @@ export {
 } from "./marketsV3/skewShrink.js";
 export type { DualSplit } from "./marketsV3/split.js";
 export { deriveDualSplit, SHAPE_DISAGREEMENT_DELTA } from "./marketsV3/split.js";
+export {
+  ENGINE_STATS_CONSUMPTION,
+  manifestCoversUniverse,
+  SPORTYBET_STATS_UNIVERSE,
+  type StatsConsumption,
+} from "./marketsV3/statsConsumption.js";
 export type { UnpricedByDesignEntry } from "./marketsV3/unpriced.js";
 export {
   isMarketIdRegistered,
@@ -537,19 +553,10 @@ export {
   RESOLUTION_SCHEMA_VERSION,
   RUN_MANIFEST_SCHEMA_VERSION,
 } from "./types.js";
-
-// [BTB-doctrine trust/calibration/research layer — 2025/2026 architecture §5-§16]
 export {
-  calibrationMetrics,
-  classifyCompetition,
-  type CompetitionClass,
-  type CompetitionType,
-  computeResidual,
-  deVigResearch,
-  forecastabilityScore,
-  leakAdmissible,
-  marketDispersion,
-  modelDisagreement,
-  predictionFreezeDiff,
-  type Reliability,
-} from "./marketsV3/doctrineLayer.js";
+  type DataConsumptionSignals,
+  deriveDataConsumption,
+  hasDataSignals,
+  validPer90,
+  validRate,
+};
