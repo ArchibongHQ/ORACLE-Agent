@@ -223,3 +223,122 @@ export function parseV3TallyMode(raw: string | undefined): V3TallyMode {
   }
   return "shadow";
 }
+
+/** [2026-09-14 E5 — v3 H-5] Pivot value guard (frozen prompt §H.5, verbatim
+ *  bars): the Under→AH pivot ships only if the received +1.0 leg is priced
+ *  ≥1.30, or the +1.5 fallback is priced ≥1.15 AND the pivot side's recent
+ *  win-or-draw rate is ≥60%. Any other surfaced line is not the v3 pivot
+ *  form. A null winOrDrawRate (no form row) leaves the 60% bar unevidenced
+ *  ⇒ fail (never a clean ship on missing evidence). Pure, never throws. */
+export interface PivotValueGuardInput {
+  /** The received leg: "+1.0" | "+1.5" | any other surfaced line. */
+  leg: string;
+  /** The leg's captured price. */
+  price: number;
+  /** Pivot side's recent win-or-draw rate in [0,1]; null = unverifiable. */
+  winOrDrawRate: number | null;
+}
+
+export interface PivotValueGuardResult {
+  ok: boolean;
+  /** The inline `AH-pivot(price)` / H-5 failure reason (audit verbatim). */
+  reason?: string;
+}
+
+export function pivotValueGuard(input: PivotValueGuardInput): PivotValueGuardResult {
+  const price = Number.isFinite(input.price) ? input.price : 0;
+  if (input.leg === "+1.0") {
+    if (price >= 1.3) return { ok: true };
+    return {
+      ok: false,
+      reason: `H-5 pivot-value-fail: received +1.0 at ${price.toFixed(2)} < 1.30`,
+    };
+  }
+  if (input.leg === "+1.5") {
+    if (price < 1.15) {
+      return {
+        ok: false,
+        reason: `H-5 pivot-value-fail: +1.5 fallback at ${price.toFixed(2)} < 1.15`,
+      };
+    }
+    if (input.winOrDrawRate == null) {
+      return {
+        ok: false,
+        reason:
+          "H-5 pivot-value-fail: +1.5 fallback W-or-D unverifiable (no form row) — 60% bar unevidenced",
+      };
+    }
+    if (input.winOrDrawRate < 0.6) {
+      return {
+        ok: false,
+        reason: `H-5 pivot-value-fail: +1.5 fallback W-or-D ${(input.winOrDrawRate * 100).toFixed(0)}% < 60%`,
+      };
+    }
+    return { ok: true };
+  }
+  return {
+    ok: false,
+    reason: `H-5 pivot-value-fail: surfaced ${input.leg} is not a received +1.0/+1.5 pivot leg`,
+  };
+}
+
+/** [2026-09-14 E5 — v3 H-5] Candidate-level application of the pivot guard.
+ *
+ * Mutates the surfaced AH candidates that carry `pivotedFrom` (they replaced
+ * a banned board-top Under): on guard FAIL the candidate gets
+ * `pivotValueFail` + a gateReason ALWAYS (audit), and its tier is demoted one
+ * step (A→B→…→E, E floors) only under mode "live" — shadow never mutates the
+ * tier (the B2 gate). The Under ban itself is never lifted (owner rule ②).
+ * The win-or-draw rate is derived from the pivot side's form row (W/D chars
+ * over the sample); a missing row leaves the +1.5 arm's 60% bar unevidenced.
+ * Writable log lines go to stdout so the ops trail matches the engine's. */
+export interface PivotGuardCandidate {
+  home: string;
+  away: string;
+  marketType: string;
+  bookOdds: number;
+  pivotedFrom?: string;
+  tier?: string;
+  gateReasons: string[];
+  pivotValueFail?: string;
+}
+
+export function applyPivotValueGuard(
+  candidates: PivotGuardCandidate[],
+  form: { home?: string | null; away?: string | null },
+  mode: V3TallyMode
+): void {
+  const demoteOneTier = (t: string): string =>
+    t === "A" ? "B" : t === "B" ? "C" : t === "C" ? "D" : t === "D" ? "E" : "E";
+  for (const c of candidates) {
+    if (c.pivotedFrom == null) continue;
+    const s = c.marketType;
+    const leg =
+      s === "ah_home_plus1" || s === "ah_away_plus1"
+        ? "+1.0"
+        : s === "ah_home_plus15" || s === "ah_away_plus15"
+          ? "+1.5"
+          : s;
+    const side = s.startsWith("ah_home") ? "home" : s.startsWith("ah_away") ? "away" : "neutral";
+    const last5 = side === "home" ? form.home : side === "away" ? form.away : null;
+    const wod =
+      typeof last5 === "string" && last5.length > 0
+        ? (last5.match(/[WDwd]/g) ?? []).length / last5.length
+        : null;
+    const verdict = pivotValueGuard({ leg, price: c.bookOdds, winOrDrawRate: wod });
+    if (verdict.ok) continue;
+    const fail = verdict.reason ?? "H-5 pivot-value-fail";
+    c.pivotValueFail = fail;
+    c.gateReasons.push(fail);
+    if (mode === "live") {
+      if (c.tier != null) c.tier = demoteOneTier(c.tier);
+      process.stdout.write(
+        `[familyLadder] LIVE pivot-demote: ${c.home} v ${c.away} ${s} (${fail}; from ${c.pivotedFrom})\n`
+      );
+    } else {
+      process.stdout.write(
+        `[familyLadder] SHADOW pivot-flag: ${c.home} v ${c.away} ${s} (${fail}; from ${c.pivotedFrom})\n`
+      );
+    }
+  }
+}

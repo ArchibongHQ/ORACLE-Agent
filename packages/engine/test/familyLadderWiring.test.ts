@@ -8,13 +8,16 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  applyPivotValueGuard,
   deriveDataConsumption,
   parseV3TallyMode,
+  pivotValueGuard,
   runOracleBetMarketEngine,
   selectLumpedSlate,
   type MarketType,
   type OracleBetCandidate,
   type OracleEngineFixture,
+  type PivotGuardCandidate,
 } from "../src/index.js";
 
 function mkSignals(rawScraped: Record<string, unknown>): OracleEngineFixture {
@@ -466,5 +469,100 @@ describe("[E4-wiring] thinSample stakes — scoringN + 0.25×/0.5×/1× ladder",
     expect(n1.thin).toBe(true);
     expect(n2.thin).toBe(true);
     expect(n3.thin).toBe(false);
+  });
+});
+
+// ── 7. E5 — v3 H-5 pivot value guard on surfaced AH legs ────────────────────
+describe("[E5-wiring] pivotValueGuard — v3 H-5 truth table (verbatim bars)", () => {
+  it("+1.0 received: 1.14 fails, 1.30 passes, 1.35 clean", () => {
+    expect(pivotValueGuard({ leg: "+1.0", price: 1.14, winOrDrawRate: 0.8 })).toEqual({
+      ok: false,
+      reason: "H-5 pivot-value-fail: received +1.0 at 1.14 < 1.30",
+    });
+    expect(pivotValueGuard({ leg: "+1.0", price: 1.3, winOrDrawRate: null }).ok).toBe(true);
+    expect(pivotValueGuard({ leg: "+1.0", price: 1.35, winOrDrawRate: 0.5 }).ok).toBe(true);
+  });
+
+  it("+1.5 fallback: 1.16 + W-or-D 65% ships; 1.16 + 50% fails; 1.14 fails; unverifiable fails", () => {
+    expect(pivotValueGuard({ leg: "+1.5", price: 1.16, winOrDrawRate: 0.65 }).ok).toBe(true);
+    expect(pivotValueGuard({ leg: "+1.5", price: 1.16, winOrDrawRate: 0.5 })).toEqual({
+      ok: false,
+      reason: "H-5 pivot-value-fail: +1.5 fallback W-or-D 50% < 60%",
+    });
+    expect(pivotValueGuard({ leg: "+1.5", price: 1.14, winOrDrawRate: 0.8 }).reason).toContain(
+      "1.14 < 1.15"
+    );
+    expect(pivotValueGuard({ leg: "+1.5", price: 1.16, winOrDrawRate: null }).reason).toContain(
+      "unverifiable"
+    );
+  });
+
+  it("any other surfaced line is not the v3 pivot form", () => {
+    expect(
+      pivotValueGuard({ leg: "ah_home_minus05", price: 1.9, winOrDrawRate: 0.9 }).reason
+    ).toContain("not a received +1.0/+1.5 pivot leg");
+  });
+});
+
+describe("[E5-wiring] applyPivotValueGuard — surfaced pivotedFrom legs (candidate level)", () => {
+  const savedTally = process.env.ORACLE_V3_TALLY;
+  afterEach(() => {
+    if (savedTally === undefined) delete process.env.ORACLE_V3_TALLY;
+    else process.env.ORACLE_V3_TALLY = savedTally;
+  });
+
+  const leg = (marketType: string, bookOdds: number): PivotGuardCandidate => ({
+    home: "Guarded FC",
+    away: "Pivot United",
+    marketType,
+    bookOdds,
+    pivotedFrom: "Under 2.5 Goals", // the banned board-top Under it replaced
+    tier: "B",
+    gateReasons: [],
+  });
+
+  it("board-top Under + surfaced AH +1.0 at 1.14 ⇒ flagged + live tier demoted; 1.35 ⇒ clean", () => {
+    process.env.ORACLE_V3_TALLY = "live";
+    const cheap = leg("ah_away_plus1", 1.14);
+    applyPivotValueGuard([cheap], { home: "LLDLL", away: "WWDWW" }, "live");
+    expect(cheap.pivotValueFail).toContain("+1.0 at 1.14 < 1.30");
+    expect(cheap.gateReasons.some((g) => g.includes("H-5 pivot-value-fail"))).toBe(true);
+    expect(cheap.tier).toBe("C"); // demoted one step — never a clean ship
+
+    const fair = leg("ah_away_plus1", 1.35);
+    applyPivotValueGuard([fair], { home: "LLDLL", away: "WWDWW" }, "live");
+    expect(fair.pivotValueFail).toBeUndefined();
+    expect(fair.tier).toBe("B"); // clean value — original tier kept
+  });
+
+  it("+1.5 at 1.16 with W-or-D 65% ⇒ ships; with 50% ⇒ flagged + demoted", () => {
+    const solid = leg("ah_away_plus15", 1.16);
+    applyPivotValueGuard([solid], { home: "LLDLL", away: "WWDDW" }, "live"); // 4/5 = 80% ≥ 60%
+    expect(solid.pivotValueFail).toBeUndefined();
+
+    const shaky = leg("ah_away_plus15", 1.16);
+    applyPivotValueGuard([shaky], { home: "LLDLL", away: "WLLLL" }, "live"); // 1/5 = 20%
+    expect(shaky.pivotValueFail).toContain("W-or-D 20% < 60%");
+    expect(shaky.tier).toBe("C");
+  });
+
+  it("shadow flags but NEVER demotes the tier (B2 gate); non-pivot legs untouched", () => {
+    delete process.env.ORACLE_V3_TALLY;
+    const cheap = leg("ah_away_plus1", 1.14);
+    applyPivotValueGuard([cheap], { home: "LLDLL", away: "WWDWW" }, "shadow");
+    expect(cheap.pivotValueFail).toContain("< 1.30");
+    expect(cheap.tier).toBe("B"); // shadow never mutates
+
+    const plain = leg("ah_away_plus1", 1.35);
+    delete plain.pivotedFrom; // an ordinary AH candidate — guard skips it
+    applyPivotValueGuard([plain], { home: "LLDLL", away: "WWDWW" }, "live");
+    expect(plain.pivotValueFail).toBeUndefined();
+    expect(plain.gateReasons).toEqual([]);
+  });
+
+  it("non-received surfaced lines carrying pivotedFrom are flagged as not the v3 pivot form", () => {
+    const structural = leg("ah_home_minus05", 1.9);
+    applyPivotValueGuard([structural], { home: "WWDWW", away: "LLDLL" }, "shadow");
+    expect(structural.pivotValueFail).toContain("not a received +1.0/+1.5 pivot leg");
   });
 });

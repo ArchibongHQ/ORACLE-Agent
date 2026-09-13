@@ -54,6 +54,7 @@
 import { classifyFixture, type ManualMethodVerdict, type MethodTag } from "./manualMethodLayer.js";
 import { deriveDataConsumption, type DataConsumptionSignals } from "./dataConsumption.js";
 import {
+  applyPivotValueGuard,
   familyLadder,
   parseV3TallyMode,
   type FamilyLadderResult,
@@ -2123,6 +2124,14 @@ export interface OracleBetCandidate {
    *  ORACLE_V3_TALLY=live; the flag always rides for the report (a thin row
    *  can ship but never at full risk, and is never quoted as a rate). */
   thinSample?: boolean;
+  /** [2026-09-14 E5 — v3 H-5] Set on a surfaced AH candidate carrying
+   *  pivotedFrom (it replaced a banned board-top Under) when the pivot-leg
+   *  value guard FAILS: the received +1.0 leg priced <1.30, or the +1.5
+   *  fallback <1.15 / its side's recent win-or-draw rate <60% (or
+   *  unverifiable), or the surfaced leg is not a received ±1.0/±1.5 leg at
+   *  all. Under ORACLE_V3_TALLY=live the row's tier is demoted one step —
+   *  never a clean ship; the Under ban itself stays intact (owner rule ②). */
+  pivotValueFail?: string;
   /** [2026-09-07 — P3 green-flag scoring] Quality-weighted green-flag score
    *  (0..1) from the fixture's sample-bar-suppressed EngineGreenFlags:
    *  data-strength flags weigh 1, model-signal flags 0.5, normalized by 6.
@@ -5904,6 +5913,18 @@ export function analyzeFixture(
       })(),
     });
   }
+
+  // ── [2026-09-14 E5 — v3 H-5] Pivot value guard on surfaced AH legs ────────
+  // The Under→AH strip (owner rule ②: no Under ever ships) lets the best-EV
+  // AH line surface with NO value check — a 1.14 insurance leg could ship
+  // clean where v3 would keep the Under. applyPivotValueGuard (pure, in
+  // familyLadder.ts — unit-tested with the exact v3 bars) flags/demotes the
+  // pivotedFrom legs; the Under ban itself is never lifted.
+  applyPivotValueGuard(
+    candidates,
+    { home: fx.stats?.form?.home?.last5, away: fx.stats?.form?.away?.last5 },
+    v3TallyMode
+  );
 
   // Keep at most the best 4 candidates per fixture (diversity across slate).
   candidates.sort((a, b) => b.consensus - a.consensus);

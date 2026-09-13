@@ -212,6 +212,11 @@ export {
   LADDER_ORDER,
   type LadderFamily,
   type LadderRung,
+  type PivotGuardCandidate,
+  type PivotValueGuardInput,
+  type PivotValueGuardResult,
+  applyPivotValueGuard,
+  pivotValueGuard,
   type V3TallyMode,
   parseV3TallyMode,
 } from "./marketsV3/familyLadder.js";
