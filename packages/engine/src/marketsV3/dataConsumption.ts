@@ -67,6 +67,13 @@ export interface DataConsumptionSignals {
    *  side ("if Home is to Win too") — from goals scored differential + H2H win
    *  share. "home"/"away" when a side leads by ≥ the bar, else null. */
   dominantSide?: "home" | "away" | null;
+  /** [2026-09-13 E1 — v3 A-10/R10] Diagnostics from the scoring-row normaliser
+   *  (normaliseScoringSide): "SC-COUNTS/n=<n>" (integer-counts row divided by
+   *  n), "SC-NO-N" (matches absent ⇒ fail-open, values used as-is), and
+   *  "SC-OUT-OF-RANGE:<field>=<raw>" (post-normalisation value outside its
+   *  legal domain ⇒ null, never clamped/cast — R10). Absent ⇒ every row was a
+   *  clean per-match-rate feed. One entry per side, prefixed home:/away:. */
+  scoringNormalisationFlags?: string[];
 }
 
 const num = (v: unknown): number | undefined =>
@@ -86,6 +93,98 @@ function pct(v: unknown): number | null {
   return n == null ? null : Math.max(0, Math.min(1, n));
 }
 
+/** [2026-09-13 E1 — v3 A-10 + R10] Scoring-row normaliser.
+ *
+ * `scoringConceding` side rows arrive in TWO shapes (verified on the live
+ * 2026-09-13 sidecar: 195 of 205 side-rows were count-shaped):
+ *   (a) per-match decimal RATES — the scraper's avg() of the gismo "…average"
+ *       fields (scored_avg 1.6 over 5 matches) — used as-is;
+ *   (b) integer COUNTS — season totals (scored_avg 5, conceded_avg 0 over
+ *       matches 2) — must be divided by n before any rate comparison.
+ * Discriminator (v3 A-10): BOTH scored AND conceded are non-negative integers
+ * AND scored > matches ⇒ counts. Anything else is treated as rates — the
+ * `scored > matches` guard is what keeps a legitimate per-match 2.0 average on
+ * a 5-match sample (2 > 5 is false) on the rates path.
+ *
+ * R10 semantics: a value outside its legal domain AFTER normalisation (rates
+ * outside [0,1]; per-match goal averages negative) returns null with a
+ * diagnostic flag — never clamped, never cast, never silently 0 (the exact
+ * defect class that zeroed G5/H2/H3/FTS on the 09-13 independent tally).
+ * `matches` absent/invalid ⇒ fail-open: values are used as-is (the prior
+ * behaviour) and the row is stamped "SC-NO-N" — a documented assumption,
+ * never a silent one. Pure + never throws. */
+export interface NormalisedScoringSide {
+  /** Per-match goals scored average (NOT bounded by 1 — a 2.5/match attack is
+   *  legitimate); null when absent or negative after normalisation. */
+  scored: number | null;
+  /** Per-match goals conceded average; same domain rules as `scored`. */
+  conceded: number | null;
+  /** BTTS rate in [0,1]; null when absent or out-of-range post-normalisation. */
+  btts: number | null;
+  /** Failed-to-score rate in [0,1]; same rules as `btts`. */
+  fts: number | null;
+  /** Clean-sheet rate in [0,1]; same rules as `btts`. */
+  cs: number | null;
+  /** First-half-scoring rate in [0,1]; same rules as `btts`. */
+  fh: number | null;
+  /** Diagnostics: "SC-COUNTS/n=<n>", "SC-NO-N", "SC-OUT-OF-RANGE:<field>=<raw>". */
+  flags: string[];
+}
+
+const nonNegInt = (v: unknown): v is number =>
+  typeof v === "number" && Number.isInteger(v) && v >= 0;
+
+/** Normalise ONE side's scoringConceding row (see NormalisedScoringSide). */
+export function normaliseScoringSide(
+  d: Record<string, unknown> | undefined | null,
+  matches?: unknown
+): NormalisedScoringSide {
+  const dd = (d && typeof d === "object" ? d : {}) as Record<string, unknown>;
+  const flags: string[] = [];
+  const n = num(matches);
+  const scoredRaw = num(dd.scored_avg);
+  const concededRaw = num(dd.conceded_avg);
+  const countsShaped =
+    n != null &&
+    n > 0 &&
+    nonNegInt(scoredRaw) &&
+    nonNegInt(concededRaw) &&
+    (scoredRaw as number) > n;
+  if (countsShaped) flags.push(`SC-COUNTS/n=${n}`);
+  else if (n == null || n <= 0) flags.push("SC-NO-N");
+  const div = countsShaped ? (n as number) : 1;
+
+  const goalAvg = (raw: number | null | undefined, key: string): number | null => {
+    if (raw == null) return null;
+    const v = raw / div;
+    if (v < 0) {
+      flags.push(`SC-OUT-OF-RANGE:${key}=${raw}`);
+      return null;
+    }
+    return v;
+  };
+  const rate = (key: string): number | null => {
+    const raw = num(dd[key]);
+    if (raw == null) return null;
+    const v = raw / div;
+    if (v < 0 || v > 1) {
+      flags.push(`SC-OUT-OF-RANGE:${key}=${raw}`);
+      return null;
+    }
+    return v;
+  };
+
+  return {
+    scored: goalAvg(scoredRaw, "scored_avg"),
+    conceded: goalAvg(concededRaw, "conceded_avg"),
+    btts: rate("btts_rate"),
+    fts: rate("failed_to_score_rate"),
+    cs: rate("clean_sheet_rate"),
+    fh: rate("scoring_1h_rate"),
+    flags,
+  };
+}
+
 /** Root stats blob — the adapter forwards it either at rawScraped.stats or
  *  flattened. Sources each field from BOTH locations defensively. */
 function statsOf(raw: Record<string, unknown>): Record<string, unknown> {
@@ -101,16 +200,23 @@ export function deriveDataConsumption(fx: OracleEngineFixture): DataConsumptionS
   // ── scoringConceding (richest pre-match goals subtab) ─────────────────────
   const scObj = st["scoringConceding"] as Record<string, unknown> | undefined;
   if (scObj?.home || scObj?.away) {
+    // [2026-09-13 E1 — v3 A-10/R10] Every scoringConceding read routes through
+    // normaliseScoringSide: integer-counts rows are divided by n, out-of-domain
+    // values become null+flag instead of pct()'s silent clamp, and a missing n
+    // is a documented SC-NO-N fail-open (values as-is) — never a silent
+    // assumption. This is the single derivation every downstream consumer
+    // (BTTS/FTS/CS priors, FH share, goal confluence) reads.
+    const scFlags: string[] = [];
     const side = (k: "home" | "away") => {
       const d = (scObj[k] ?? {}) as Record<string, unknown>;
-      return {
-        btts: pct(d.btts_rate),
-        fts: pct(d.failed_to_score_rate),
-        cs: pct(d.clean_sheet_rate),
-        fh: pct(d.scoring_1h_rate),
-      };
+      const norm = normaliseScoringSide(d, d.matches);
+      for (const f of norm.flags) scFlags.push(`${k}:${f}`);
+      return { btts: norm.btts, fts: norm.fts, cs: norm.cs, fh: norm.fh };
     };
-    out.scoringConceding = { home: side("home"), away: side("away") };
+    const home = side("home");
+    const away = side("away");
+    out.scoringConceding = { home, away };
+    if (scFlags.length > 0) out.scoringNormalisationFlags = scFlags;
   }
 
   // ── possessionValue → SOT (goals-adjacent attack quality) ─────────────────
