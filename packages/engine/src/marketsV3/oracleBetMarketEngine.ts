@@ -2117,6 +2117,12 @@ export interface OracleBetCandidate {
    *  selectLumpedSlate can re-seat off it: evidence wins the SEAT, EV wins
    *  the RANK within it (ORACLE_V3_TALLY: shadow logs, live re-seats). */
   familyLadder?: { family: string; descentTrail: string; stakeTier: string };
+  /** [2026-09-14 E4 — v3 D-6/F-8] True when either side's scoringConceding
+   *  row has sample depth n≤2 (deriveDataConsumption scoringN) — the row's
+   *  stake is auto-halved (n=1 ⇒ family-capped at min-stake) under
+   *  ORACLE_V3_TALLY=live; the flag always rides for the report (a thin row
+   *  can ship but never at full risk, and is never quoted as a rate). */
+  thinSample?: boolean;
   /** [2026-09-07 — P3 green-flag scoring] Quality-weighted green-flag score
    *  (0..1) from the fixture's sample-bar-suppressed EngineGreenFlags:
    *  data-strength flags weigh 1, model-signal flags 0.5, normalized by 6.
@@ -4252,6 +4258,19 @@ export function analyzeFixture(
   // goals-family seat directive). Pure + fail-open: absent fields ⇒ inert.
   const ds = deriveDataConsumption(fx);
 
+  // [2026-09-14 E4 — v3 D-6/F-8] Thin-sample stake discipline. Either side's
+  // scoring row at n≤2 ⇒ the row's tier stake is auto-halved; n=1 ⇒ family
+  // capped at min-stake (never quoted as a rate — R10/E1 already null
+  // out-of-domain values). Absent rows (n=null) are NOT thin — fail-open, a
+  // missing row never halves a stake. Stakes mutate only under
+  // ORACLE_V3_TALLY=live (B2 gate); the `thinSample` flag always rides so
+  // the report shows the risk class in shadow too.
+  const v3TallyMode = parseV3TallyMode(process.env.ORACLE_V3_TALLY);
+  const scThinN = ds.scoringN;
+  const thinSample =
+    (scThinN?.home != null && scThinN.home <= 2) || (scThinN?.away != null && scThinN.away <= 2);
+  const n1Sample = scThinN?.home === 1 || scThinN?.away === 1;
+
   // [2026-09-05 Phase 7 — banned/events gate] A fixture on SportyBet's banned
   // list is barred from coupon activity — it cannot be booked, so it must
   // never ship as a pick. The BANNED status (like SKIPPED_STARTED) is gating
@@ -5831,6 +5850,7 @@ export function analyzeFixture(
       ...(ds.cornerConfluence ? { cornerConfluence: ds.cornerConfluence } : {}),
       ...(ds.fhConfluence ? { fhConfluence: ds.fhConfluence } : {}),
       ...(ds.suppressionConfluence ? { suppressionConfluence: ds.suppressionConfluence } : {}),
+      ...(thinSample ? { thinSample: true } : {}),
       ...(ds.dominantSide ? { dominantSide: ds.dominantSide } : {}),
       methodConfidence: Number(methodVerdict.confidence.toFixed(2)),
       rationale: clampRationale(
@@ -5870,7 +5890,16 @@ export function analyzeFixture(
                 : cls === "Consider"
                   ? 0.25
                   : 0;
-        const quarterKelly = fullKelly * 0.25 * tierMult * daStakeFactor;
+        let quarterKelly = fullKelly * 0.25 * tierMult * daStakeFactor;
+        // [2026-09-14 E4 — v3 D-6/F-8] Thin-sample discipline (live only —
+        // the B2 gate keeps the daily run's stakes untouched in shadow):
+        // n≤2 on either side ⇒ ×0.5; n=1 ⇒ halved AND family-capped at the
+        // min-stake 0.25% of bankroll (quarterKelly is a FRACTION here —
+        // stakePct = qk×100 — so the cap is 0.0025, never 0.25).
+        if (v3TallyMode === "live") {
+          if (n1Sample) quarterKelly = Math.min(quarterKelly * 0.5, 0.0025);
+          else if (thinSample) quarterKelly *= 0.5;
+        }
         return Math.round(Math.min(2, Math.max(0, quarterKelly)) * 10000) / 100; // % of bankroll, 2dp
       })(),
     });

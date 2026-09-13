@@ -271,13 +271,29 @@ describe("[E3-wiring] runOracleBetMarketEngine — trail emission", () => {
       away: "Beta United",
       league: "Premier League",
       kickoffUtc: "2026-09-13T19:00:00Z",
-      // F5 stats-sufficiency: real scoring inputs so the fixture is ANALYZED
-      // (low-scoring profile, consistent with the suppression rawScraped).
+      // F5 stats-sufficiency + data-backing: real scoring inputs, xG basis
+      // and overs evidence so the fixture is ANALYZED with a live candidate
+      // (the rawScraped below stays SUPPRESSION-shaped for the ladder).
       stats: {
         goals: {
-          home: { avg_scored: 1.2, avg_conceded: 0.8 },
-          away: { avg_scored: 0.9, avg_conceded: 1.1 },
+          home: { avg_scored: 1.8, avg_conceded: 1.2 },
+          away: { avg_scored: 1.7, avg_conceded: 1.4 },
         },
+        xg: {
+          home: { xgf: 1.9, xga: 1.1, xg_confidence: "high" },
+          away: { xgf: 1.8, xga: 1.3, xg_confidence: "high" },
+        },
+        overunder: { home: { over_2_5: 0.62 }, away: { over_2_5: 0.58 } },
+        h2h: {
+          total: 4,
+          matches: [
+            { homeGoals: 3, awayGoals: 1 },
+            { homeGoals: 2, awayGoals: 2 },
+            { homeGoals: 3, awayGoals: 2 },
+            { homeGoals: 2, awayGoals: 1 },
+          ],
+        },
+        form: { home: { last5: "WWDWW" }, away: { last5: "DWLLW" } },
       },
       odds: {
         allMarkets: [
@@ -319,5 +335,136 @@ describe("[E3-wiring] runOracleBetMarketEngine — trail emission", () => {
       expect(c.familyLadder!.family).toBe("SUPPRESSION");
       expect(c.suppressionConfluence?.count).toBe(4);
     }
+  });
+});
+
+// ── 6. E4 — v3 D-6/F-8 thin-sample stake discipline ─────────────────────────
+describe("[E4-wiring] thinSample stakes — scoringN + 0.25×/0.5×/1× ladder", () => {
+  const savedTally = process.env.ORACLE_V3_TALLY;
+  afterEach(() => {
+    if (savedTally === undefined) delete process.env.ORACLE_V3_TALLY;
+    else process.env.ORACLE_V3_TALLY = savedTally;
+  });
+
+  it("deriveDataConsumption exposes per-side scoringN (absent row ⇒ null, fail-open)", () => {
+    const ds = deriveDataConsumption(
+      mkSignals({
+        stats: {
+          scoringConceding: {
+            home: { matches: 2, scored_avg: 4, conceded_avg: 2 },
+            away: { matches: 5, btts_rate: 0.3 },
+          },
+        },
+      } as Record<string, unknown>)
+    );
+    expect(ds.scoringN).toEqual({ home: 2, away: 5 });
+    const none = deriveDataConsumption(mkSignals({ stats: {} }));
+    expect(none.scoringN).toBeUndefined();
+  });
+
+  const mkMkt = (desc: string, spec: string | null, outcomes: Array<[string, number]>) => ({
+    id: desc,
+    name: desc,
+    desc,
+    specifier: spec,
+    outcomes: outcomes.map(([d, o]) => ({ id: d, desc: d, odds: String(o) })),
+  });
+  /** Twin fixture identical in λ basis (fx.stats) + odds; ONLY the raw
+   *  scoring-row sample depth differs (counts rows normalising to the SAME
+   *  2.0/1.0 rates — E1 — so EV is identical across twins). */
+  const twin = (tag: string, homeN: number) =>
+    ({
+      eventId: `thin-${tag}`,
+      home: `${tag} FC`,
+      away: `${tag} United`,
+      league: "Premier League",
+      kickoffUtc: "2026-09-13T19:00:00Z",
+      stats: {
+        goals: {
+          // attacking profile — μ≈3.0 so Over 2.5 @2.9 clears the +EV bar
+          // (a defensive twin prices Over negative and no candidate exists)
+          home: { avg_scored: 1.8, avg_conceded: 1.2 },
+          away: { avg_scored: 1.7, avg_conceded: 1.4 },
+        },
+        // real-xG λ basis + ≥2 corroborations + overs evidence — without
+        // these the Over dies to the data-backing / goals-down vetoes
+        xg: {
+          home: { xgf: 1.9, xga: 1.1, xg_confidence: "high" },
+          away: { xgf: 1.8, xga: 1.3, xg_confidence: "high" },
+        },
+        overunder: { home: { over_2_5: 0.62 }, away: { over_2_5: 0.58 } },
+        h2h: {
+          total: 4,
+          matches: [
+            { homeGoals: 3, awayGoals: 1 },
+            { homeGoals: 2, awayGoals: 2 },
+            { homeGoals: 3, awayGoals: 2 },
+            { homeGoals: 2, awayGoals: 1 },
+          ],
+        },
+        form: { home: { last5: "WWDWW" }, away: { last5: "DWLLW" } },
+      },
+      odds: {
+        allMarkets: [
+          mkMkt("1X2", null, [
+            ["Home", 2.4],
+            ["Draw", 3.4],
+            ["Away", 2.9],
+          ]),
+          mkMkt("Over/Under", "total=2.5", [
+            ["Over 2.5", 2.9],
+            ["Under 2.5", 1.35],
+          ]),
+          mkMkt("Asian Handicap -1", "hcp=-1", [
+            ["Home (-1.0)", 3.1],
+            ["Away (+1.0)", 1.38],
+          ]),
+        ],
+      },
+      rawScraped: {
+        stats: {
+          scoringConceding: {
+            // counts-shaped: scored 2n > n ⇒ ÷n ⇒ identical rates for every n
+            home: { matches: homeN, scored_avg: 2 * homeN, conceded_avg: homeN },
+          },
+        },
+      },
+    }) as unknown as OracleEngineFixture;
+
+  const overStake = (fx: OracleEngineFixture) => {
+    const slate = runOracleBetMarketEngine([fx], {
+      outputSize: 50,
+      nowUtc: new Date("2026-09-13T18:00:00Z"),
+    });
+    const over = slate.candidates.find((c) => c.marketType === "over25");
+    return { stake: over?.stakePct ?? 0, thin: over?.thinSample === true };
+  };
+
+  it("live: n=1 ⇒ min-stake cap · n=2 ⇒ ×0.5 · n=3 ⇒ full tier; flags ride", () => {
+    process.env.ORACLE_V3_TALLY = "live";
+    const n3 = overStake(twin("Deep", 3));
+    const n2 = overStake(twin("Thin", 2));
+    const n1 = overStake(twin("One", 1));
+    // identical λ/EV twins — the sample depth is the ONLY stake input
+    expect(n3.stake).toBeGreaterThan(0);
+    expect(n2.stake).toBeCloseTo(n3.stake / 2, 1);
+    expect(n1.stake).toBeLessThanOrEqual(0.25);
+    expect(n1.stake).toBeLessThanOrEqual(n2.stake);
+    // the thin rows can ship but never at full risk — flag always rides
+    expect(n3.thin).toBe(false);
+    expect(n2.thin).toBe(true);
+    expect(n1.thin).toBe(true);
+  });
+
+  it("shadow (default): stakes UNTOUCHED across n=1/n=2/n=3 (B2 gate), flags ride", () => {
+    delete process.env.ORACLE_V3_TALLY;
+    const n3 = overStake(twin("DeepS", 3));
+    const n2 = overStake(twin("ThinS", 2));
+    const n1 = overStake(twin("OneS", 1));
+    expect(n1.stake).toBe(n3.stake);
+    expect(n2.stake).toBe(n3.stake);
+    expect(n1.thin).toBe(true);
+    expect(n2.thin).toBe(true);
+    expect(n3.thin).toBe(false);
   });
 });

@@ -85,6 +85,11 @@ export interface DataConsumptionSignals {
    *  not zero-evidence. Kept as a marker (familyLadder consumes it), never
    *  cast to 0. */
   htIneligible?: boolean;
+  /** [2026-09-14 E4 — v3 D-6/F-8] Per-side scoring-row sample depth (the raw
+   *  `matches` field). null when the side has no scoring row — absent ≠ thin
+   *  (fail-open: no row never halves a stake). Drives thin-sample staking:
+   *  either side n≤2 ⇒ half tier stake; n=1 ⇒ family capped at min-stake. */
+  scoringN?: { home: number | null; away: number | null };
 }
 
 const num = (v: unknown): number | undefined =>
@@ -244,6 +249,12 @@ export function deriveDataConsumption(fx: OracleEngineFixture): DataConsumptionS
     const home = side("home");
     const away = side("away");
     out.scoringConceding = { home, away };
+    // [2026-09-14 E4 — v3 D-6/F-8] Per-side sample depth for thin-sample
+    // staking: the raw `matches` field, null when the side has no row.
+    out.scoringN = {
+      home: num(((scObj.home ?? {}) as Record<string, unknown>).matches) ?? null,
+      away: num(((scObj.away ?? {}) as Record<string, unknown>).matches) ?? null,
+    };
     if (scFlags.length > 0) out.scoringNormalisationFlags = scFlags;
   }
 
