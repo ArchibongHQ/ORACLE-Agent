@@ -2116,8 +2116,18 @@ export interface OracleBetCandidate {
    *  family / descentTrail / stakeTier; the full rung audit rides on
    *  FixtureAnalysis). Stamped on every surviving candidate so
    *  selectLumpedSlate can re-seat off it: evidence wins the SEAT, EV wins
-   *  the RANK within it (ORACLE_V3_TALLY: shadow logs, live re-seats). */
-  familyLadder?: { family: string; descentTrail: string; stakeTier: string };
+   *  the RANK within it (ORACLE_V3_TALLY: shadow logs, live re-seats).
+   *  firstRung: true when the seated family IS the first (GOALS) rung —
+   *  false ⇒ the row shipped via a DESCENT (an E9 grade-C condition). */
+  familyLadder?: {
+    family: string;
+    descentTrail: string;
+    stakeTier: string;
+    firstRung?: boolean;
+  };
+  /** [2026-09-14 E6] Per-side scoring-row sample depth (raw `matches`) —
+   *  feeds the E9 grade (all scoring rows n≥3 for an A; any n=1 ⇒ C). */
+  scoringN?: { home: number | null; away: number | null };
   /** [2026-09-14 E4 — v3 D-6/F-8] True when either side's scoringConceding
    *  row has sample depth n≤2 (deriveDataConsumption scoringN) — the row's
    *  stake is auto-halved (n=1 ⇒ family-capped at min-stake) under
@@ -5859,6 +5869,7 @@ export function analyzeFixture(
       ...(ds.cornerConfluence ? { cornerConfluence: ds.cornerConfluence } : {}),
       ...(ds.fhConfluence ? { fhConfluence: ds.fhConfluence } : {}),
       ...(ds.suppressionConfluence ? { suppressionConfluence: ds.suppressionConfluence } : {}),
+      ...(ds.scoringN ? { scoringN: ds.scoringN } : {}),
       ...(thinSample ? { thinSample: true } : {}),
       ...(ds.dominantSide ? { dominantSide: ds.dominantSide } : {}),
       methodConfidence: Number(methodVerdict.confidence.toFixed(2)),
@@ -6287,6 +6298,7 @@ export function analyzeFixture(
       family: ladder.family,
       descentTrail: ladder.descentTrail,
       stakeTier: ladder.stakeTier,
+      firstRung: ladder.rungs[0]?.family === ladder.family && ladder.rungs[0]?.seated === true,
     };
   }
   return built;

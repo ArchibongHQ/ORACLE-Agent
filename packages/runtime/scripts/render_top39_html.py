@@ -399,6 +399,15 @@ def main():
                 )
                 stake_note = f'<div class="stake-note">💰 stake {stake:.2f}%{cap_txt}</div>'
             tier_badge = f'<span class="tp-tier">{esc(tier)}</span>' if tier else ''
+            # [2026-09-14 E7+E9 — v3 X] Computed Confidence grade — never
+            # narrated: A (strong evidence, full tier) / B (tier stake) /
+            # C (at-bar, descent, n=1, corner or negative-modifier rows).
+            # The engine's gradeStakePct (grade-bound stake) rides alongside.
+            conf_grade = c.get('conf')
+            grad_badge = ''
+            if conf_grade in ('A', 'B', 'C'):
+                grad_cls = {'A': 'strong', 'B': 'rec'}.get(conf_grade, 'consider')
+                grad_badge = f'<span class="tp-cls {grad_cls}">Conf {conf_grade}</span>'
             dqs_ok = 'ok' if dqs >= 75 else 'warn'
             gate_note = ''
             if gate_reasons:
@@ -472,7 +481,7 @@ def main():
             rows.append(f"""<tr>
       {rank_cell}
       {fx_cell}
-      <td class="tp-mkt"><b>{esc(c.get('market',''))}</b>{tier_badge}{cls_badge}</td>
+      <td class="tp-mkt"><b>{esc(c.get('market',''))}</b>{tier_badge}{grad_badge}{cls_badge}</td>
       <td class="tp-odds">{c.get('odds', 0):.2f}</td>
       <td class="tp-prob">{model_pct:.1f}% <span class="tp-vs">vs {book_pct:.1f}%</span></td>
       <td class="tp-edge">{c.get('edge', 0)*100:+.1f}pp</td>
@@ -536,6 +545,32 @@ def main():
     # next ranked candidates that missed the Top-39 cut ship as a labeled
     # collapsed section, so the owner sees what missed and by how much.
     reserves = data.get('reserves') or []
+    # [2026-09-14 E7+E9 — v3 B-6/X] Strength Index — the best-first re-sorted
+    # board (grade ⇒ count ⇒ stake ⇒ price) so ranking and section order are
+    # both explicit; ranks already numbered by the pipeline.
+    strength_rows = data.get('strengthIndex') or []
+    strength_section = ''
+    if strength_rows:
+        srows_html = '\n'.join(
+            ''.join([
+                f'<td class="tp-rank">{r.get("rank")}</td>',
+                f'<td class="tp-fx">{esc(str(r.get("home", "")))} v {esc(str(r.get("away", "")))}</td>',
+                f'<td class="tp-mkt"><b>{esc(str(r.get("market", "")))}</b>'
+                f'<span class="tp-cls strong">Conf {esc(str(r.get("grade", "")))}</span></td>',
+                f'<td class="tp-dqs">{r.get("indicatorCount", 0)}</td>',
+                f'<td class="tp-odds">{r.get("stakePct", 0) or 0:.2f}%</td>',
+                f'<td class="tp-odds">{r.get("bookOdds", 0) or 0:.2f}</td>',
+            ])
+            for r in strength_rows
+        )
+        strength_section = (
+            '<details open class="fr-qc"><summary>🎯 STRENGTH INDEX — '
+            'best-first (grade ⇒ indicators ⇒ stake ⇒ price)</summary>'
+            '<div class="tblwrap"><table>'
+            '<thead><tr><th>#</th><th>Fixture</th><th>Market</th>'
+            '<th>Indicators</th><th>Stake %</th><th>Odds</th></tr></thead>'
+            f'<tbody>{srows_html}</tbody></table></div></details>'
+        )
     reserves_section = ''
     if reserves:
         rrows = []
@@ -1520,6 +1555,8 @@ tbody tr:hover{{background:var(--surface)}}
   <thead><tr><th>#</th><th>Fixture</th><th>Market</th><th>Odds</th><th>Model vs Market</th><th>Edge</th><th>EV</th><th>Flags</th><th>DQS</th>{'<th>Score</th>' if is_holistic else ''}</tr></thead>
   <tbody>{rows_html}</tbody>
 </table></div>
+
+{strength_section}
 
 {reserves_section}
 

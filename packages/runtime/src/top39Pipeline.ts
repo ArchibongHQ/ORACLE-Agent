@@ -28,6 +28,7 @@ import {
   runOracleBetMarketSlate,
 } from "./index.js";
 import { splitHtmlIntoParts, TELEGRAM_HTML_BUDGET_BYTES } from "./fixtureWorkbook.js";
+import { bindStakeGrade, gradeRow, strengthIndex } from "./confidenceGrade.js";
 
 export interface Top39PipelineResult {
   date: string;
@@ -122,7 +123,66 @@ export async function runTop39Pipeline(
 
   const selected = slate.selectedTop39 ?? [];
   const selectedSet = new Set(selected);
-  const rendererRows = selected.map((c) => ({ ...c, odds: c.bookOdds ?? 0 }));
+  // ── [2026-09-14 E7+E9 — v3 X/H-7/B-6] Computed Confidence grade + Strength
+  // Index. One computed answer for "what is best?": every row is graded
+  // (A/B/C) from the seated family's tally count, the scoring-row sample
+  // depth, the conviction tier, the price-vs-fair divergence, any negative
+  // H-7 modifier (pivotValueFail caps at C) and its ladder descent — and the
+  // Strength Index re-sorts the board best-first (grade ⇒ count ⇒ stake ⇒
+  // price). DISPLAY-ONLY this slice (B2 shadow): the grades + the bound
+  // stake ride the artifact; the engine's own stakePct is untouched.
+  const graded = selected.map((c) => {
+    const ladder = c.familyLadder;
+    const family = ladder?.family ?? "GOALS";
+    const indicatorCount =
+      family === "CORNERS"
+        ? (c.cornerConfluence?.count ?? 0)
+        : family === "HT"
+          ? (c.fhConfluence?.count ?? 0)
+          : family === "SUPPRESSION"
+            ? (c.suppressionConfluence?.count ?? 0)
+            : (c.goalConfluence?.count ?? 0);
+    const odds = c.bookOdds ?? 0;
+    const modelProb = c.modelProb ?? 0;
+    const fair = modelProb > 0 ? 1 / modelProb : null;
+    const priceVsFair = fair != null && odds > 0 ? Math.abs(odds - fair) / fair : null;
+    const isCorners = (c.marketType as string).startsWith("corners");
+    const descent = ladder != null && ladder.family !== "PASS" && ladder.firstRung !== true;
+    const grade = gradeRow({
+      indicatorCount,
+      nHome: c.scoringN?.home ?? null,
+      nAway: c.scoringN?.away ?? null,
+      tier: c.tier ?? "E",
+      negativeModifier: c.pivotValueFail ?? null,
+      descent,
+      priceVsFair,
+      isCorners,
+    });
+    return {
+      row: c,
+      grade,
+      gradeStakePct: bindStakeGrade(grade, c.stakePct, isCorners),
+      indicatorCount,
+    };
+  });
+  const gradeByRow = new Map(graded.map((g) => [g.row, g]));
+  const rendererRows = selected.map((c) => {
+    const g = gradeByRow.get(c);
+    return { ...c, odds: c.bookOdds ?? 0, conf: g?.grade, gradeStakePct: g?.gradeStakePct };
+  });
+  // v3 B-6/X: the Strength Index — best-first re-sort so ranking and section
+  // order are both explicit (never narrated).
+  const strengthIndexList = strengthIndex(
+    graded.map((g) => ({
+      home: g.row.home,
+      away: g.row.away,
+      market: g.row.market,
+      grade: g.grade,
+      indicatorCount: g.indicatorCount,
+      stakePct: g.row.stakePct,
+      bookOdds: g.row.bookOdds ?? 0,
+    }))
+  ).map((r, i) => ({ rank: i + 1, ...r }));
   // [C3] Just-outside reserves — next 5 ranked candidates not selected.
   const reserves = (slate.candidates ?? [])
     .filter((c) => !selectedSet.has(c))
@@ -147,6 +207,9 @@ export async function runTop39Pipeline(
     feedHealth,
     top39: rendererRows,
     selectedTop39: rendererRows,
+    // [2026-09-14 E7+E9 — v3 X] Per-row Confidence grades (renderer Conf
+    // column) + the best-first Strength Index (B-6: ranking made explicit).
+    strengthIndex: strengthIndexList,
     reserves,
     verdictTable: slate.verdictTable,
     verdictSummary: slate.verdictSummary,

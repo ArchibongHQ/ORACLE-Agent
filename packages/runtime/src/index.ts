@@ -337,3 +337,12 @@ export {
   type Top39PipelineOpts,
   type Top39PipelineResult,
 } from "./top39Pipeline.js";
+// [2026-09-14 E7+E9 — v3 X/H-7] Computed Confidence grade + Strength Index.
+export {
+  bindStakeGrade,
+  gradeRow,
+  strengthIndex,
+  type ConfidenceGrade,
+  type GradeRowInput,
+  type StrengthRow,
+} from "./confidenceGrade.js";
