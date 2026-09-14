@@ -83,15 +83,95 @@ describe("[2026-09-06] data-consumption confluence counters", () => {
     expect(ds.dominantSide).toBe("home");
   });
 
-  it("counts the corners family from corner history + squad height", () => {
+  it("[2026-09-14 E6 — v3 H-6] corner means count; blob PRESENCE never does", () => {
     const ds = deriveDataConsumption(mk(cornerRichStats as Record<string, unknown>));
     expect(ds.corners).toBeDefined();
     expect(ds.cornerConfluence).toBeDefined();
     // total ≈ (6.2+3.6)/2 + (5.4+4.0)/2 = 4.9 + 4.7 = 9.6 → ≥9.5 indicator fires
-    expect(ds.cornerConfluence!.count).toBeGreaterThanOrEqual(2);
     expect(ds.cornerConfluence!.detail.some((d) => d.startsWith("total"))).toBe(true);
-    expect(ds.cornerConfluence!.detail).toContain("corner history");
-    expect(ds.cornerConfluence!.detail).toContain("squad height");
+    // [E6 regression pin — flipped from the presence-bonus era] recentCorners
+    // + squadAverages blobs exist here but carry NO shot volume / H2H corner
+    // stats ⇒ they add NOTHING: count is exactly the mean indicators (1).
+    expect(ds.cornerConfluence!.count).toBe(1);
+    expect(ds.cornerConfluence!.detail).not.toContain("corner history");
+    expect(ds.cornerConfluence!.detail).not.toContain("squad height");
+  });
+
+  it("[2026-09-14 E6] 6-field shot volume ≥15 counts once; <6 fields flags C3-PARSE (never silent)", () => {
+    const shots = (h: Array<[number, number, number]>, a: Array<[number, number, number]>) => ({
+      stats: {
+        possessionValue: {
+          home: {
+            shots_on_target_avg: h[0][0],
+            shots_off_target_avg: h[0][1],
+            shots_blocked_avg: h[0][2],
+          },
+          away: {
+            shots_on_target_avg: a[0][0],
+            shots_off_target_avg: a[0][1],
+            shots_blocked_avg: a[0][2],
+          },
+        },
+      },
+    });
+    // 4.5+4.0+3.5 home + 3.0+2.5+2.0 away = 19.5 ≥ 15, all 6 fields proven
+    const full = deriveDataConsumption(
+      mk(shots([[4.5, 4.0, 3.5]], [[3.0, 2.5, 2.0]]) as Record<string, unknown>)
+    );
+    expect(full.cornerConfluence).toBeDefined();
+    expect(full.cornerConfluence!.count).toBe(1);
+    expect(full.cornerConfluence!.detail).toContain("shot volume 19.5 (6 fields)");
+
+    // 5 fields only (away blocked absent) ⇒ the C3-PARSE flag rides at
+    // count 0 — a VISIBLE handled state, never a silent skip.
+    const partial = deriveDataConsumption(
+      mk({
+        stats: {
+          possessionValue: {
+            home: { shots_on_target_avg: 4.5, shots_off_target_avg: 4.0, shots_blocked_avg: 3.5 },
+            away: { shots_on_target_avg: 3.0, shots_off_target_avg: 2.5 },
+          },
+        },
+      } as Record<string, unknown>)
+    );
+    expect(partial.cornerConfluence).toBeDefined();
+    expect(partial.cornerConfluence!.count).toBe(0); // no counted indicator…
+    expect(partial.cornerConfluence!.detail.some((d) => d.startsWith("C3-PARSE: 5/6"))).toBe(true); // …but the flag is visible
+  });
+
+  it("[2026-09-14 E6] H2H corner stats count; scorelines-only H2H never does", () => {
+    const withCorners = deriveDataConsumption(
+      mk({
+        stats: {
+          h2h: {
+            total: 2,
+            matches: [
+              { home_goals: 2, away_goals: 1, home_corners: 7, away_corners: 4 },
+              { home_goals: 1, away_goals: 1, home_corners: 5, away_corners: 6 },
+            ],
+          },
+        },
+      } as Record<string, unknown>)
+    );
+    expect(withCorners.cornerConfluence).toBeDefined();
+    expect(withCorners.cornerConfluence!.count).toBe(1);
+    expect(withCorners.cornerConfluence!.detail).toContain("H2H corner stats");
+
+    // scorelines only — a "corner" substring or bare scoreline is NOT evidence
+    const scorelinesOnly = deriveDataConsumption(
+      mk({
+        stats: {
+          h2h: {
+            total: 2,
+            matches: [
+              { home_goals: 2, away_goals: 1 },
+              { home_goals: 1, away_goals: 1 },
+            ],
+          },
+        },
+      } as Record<string, unknown>)
+    );
+    expect(scorelinesOnly.cornerConfluence).toBeUndefined();
   });
 
   it("reports zero confluence for an empty scrape (never fabricates)", () => {
@@ -197,7 +277,10 @@ describe("[2026-09-06] data-consumption confluence counters", () => {
 
     // A single big meeting is not evidence (n < 3) — stays inert.
     const thin = deriveDataConsumption(
-      mk({ stats: { h2h: { matches: [{ home_goals: 4, away_goals: 3 }] } } } as Record<string, unknown>)
+      mk({ stats: { h2h: { matches: [{ home_goals: 4, away_goals: 3 }] } } } as Record<
+        string,
+        unknown
+      >)
     );
     expect(thin.goalConfluence?.detail.some((d) => d.startsWith("H2H overs")) ?? false).toBe(false);
   });

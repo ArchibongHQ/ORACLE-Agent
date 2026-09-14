@@ -577,16 +577,69 @@ export function deriveDataConsumption(fx: OracleEngineFixture): DataConsumptionS
     }
     const rcRaw = st["recentCorners"];
     const rcaRaw = st["recentCornersAgainst"];
-    if (rcRaw || rcaRaw) {
-      cCount++;
-      cornerDetail.push("corner history");
+    // [2026-09-14 E6 — v3 H-6] C3 TIGHTENED: mere blob PRESENCE (recentCorners
+    // exists / squadAverages exists) is NOT corner evidence — the two old
+    // presence bonuses are REMOVED. The C3 corroborator is now exactly one
+    // of: (a) combined shot volume — SOT+SOF+blocked summed over BOTH sides
+    // ≥15 with ALL 6 fields proven (fewer ⇒ the `C3-PARSE` flag rides the
+    // detail, never a silent skip); (b) an H2H row with ACTUAL numeric corner
+    // fields (a "corner" substring is not evidence). (c) a league
+    // corner-baseline row is an analyst-side input the engine does not
+    // derive — documented, not fabricated. The rate indicators above
+    // (total/home/away means) are unchanged.
+    void rcRaw;
+    void rcaRaw;
+    {
+      const pv = st["possessionValue"] as Record<string, unknown> | undefined;
+      if (pv?.home || pv?.away) {
+        const sideShots = (k: "home" | "away"): { sum: number; present: number } => {
+          const d = (pv?.[k] ?? {}) as Record<string, unknown>;
+          const sot = num(d.shots_on_target_avg);
+          const sof = num(d.shots_off_target_avg);
+          const blk = num(d.shots_blocked_avg);
+          return {
+            sum: (sot ?? 0) + (sof ?? 0) + (blk ?? 0),
+            present: [sot, sof, blk].filter((v) => v != null).length,
+          };
+        };
+        const hShots = sideShots("home");
+        const aShots = sideShots("away");
+        const fieldsProven = hShots.present + aShots.present;
+        const shotVolume = hShots.sum + aShots.sum;
+        if (fieldsProven === 6 && shotVolume >= 15) {
+          cCount++;
+          cornerDetail.push(`shot volume ${shotVolume.toFixed(1)} (6 fields)`);
+        } else if (fieldsProven < 6) {
+          // the flag, not a count — the analyst-side C3-PARSE marker
+          cornerDetail.push(`C3-PARSE: ${fieldsProven}/6 shot fields`);
+        }
+      }
+      const h2hObj = st["h2h"] as Record<string, unknown> | undefined;
+      const h2hMatches = h2hObj?.matches;
+      if (Array.isArray(h2hMatches) && h2hMatches.length > 0) {
+        const hasNumericCorners = h2hMatches.some((m) => {
+          const r = (m ?? {}) as Record<string, unknown>;
+          return (
+            num(r.home_corners) != null ||
+            num(r.away_corners) != null ||
+            num(r.corners) != null ||
+            num(r.homeCorners) != null ||
+            num(r.awayCorners) != null
+          );
+        });
+        if (hasNumericCorners) {
+          cCount++;
+          cornerDetail.push("H2H corner stats");
+        }
+      }
     }
     const saObj = st["squadAverages"] as Record<string, unknown> | undefined;
-    if (saObj) {
-      cCount++;
-      cornerDetail.push("squad height");
-    }
-    if (cCount > 0) out.cornerConfluence = { count: cCount, detail: cornerDetail.slice(0, 6) };
+    void saObj;
+    // [E6] emit when ANY indicator counted OR a C3-PARSE flag rides the
+    // detail — a partial shot-volume payload is a visible handled state,
+    // never a silent skip.
+    if (cCount > 0 || cornerDetail.length > 0)
+      out.cornerConfluence = { count: cCount, detail: cornerDetail.slice(0, 6) };
 
     // ── [2026-09-07 — HT seat directive] First-half confluence counter ──────
     // Independent HT indicators, each gated on real scraped values (absent ⇒
