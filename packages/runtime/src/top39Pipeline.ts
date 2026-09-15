@@ -29,6 +29,17 @@ import {
 } from "./index.js";
 import { splitHtmlIntoParts, TELEGRAM_HTML_BUDGET_BYTES } from "./fixtureWorkbook.js";
 import { bindStakeGrade, gradeRow, strengthIndex } from "./confidenceGrade.js";
+import { deviationRiskRows, webGateStatus, type WebGateResult } from "./webGate.js";
+
+/** Mirrors oracleBetMarketSlate's teamSlugOf — the platform_preds sidecar
+ *  keys are slug|slug, so coverage lookups must match exactly. */
+function teamSlugOf(team: string): string {
+  const lowered = team.toLowerCase().trim();
+  let s = "";
+  for (const ch of lowered) s += /[\p{L}\p{N}]/u.test(ch) ? ch : "_";
+  while (s.includes("__")) s = s.replace(/__/g, "_");
+  return s.replace(/^_+|_+$/g, "");
+}
 
 export interface Top39PipelineResult {
   date: string;
@@ -41,6 +52,16 @@ export interface Top39PipelineResult {
   htmlPartPaths: string[];
   viableCount: number;
   selectedCount: number;
+  /** [2026-09-14 E8 — v3 W] Web-gate status (VERIFIED / PARTIAL(n/m) /
+   *  BLOCKED) + the unverified deviation-risk rows the audit header lists. */
+  webGate?: WebGateResult;
+  deviationRiskRows?: Array<{
+    home: string;
+    away: string;
+    market: string;
+    risk: string;
+    basis: string;
+  }>;
 }
 
 function loadCalibrationFactor(root: string): number | undefined {
@@ -106,6 +127,11 @@ export async function runTop39Pipeline(
   const lakeBaselines = loadLakeBaselines();
   const consensusByEvent = loadConsensusByEvent(root);
   const platformByFixture = loadPlatformByFixture(root, date);
+  // [2026-09-14 E8 — v3 W] An EMPTY platform sidecar is the concrete
+  // all-providers-failed state (the fetcher writes nothing on 402/403/off):
+  // the engine must NOT lean on unified-platform consensus this run — pass
+  // the BLOCKED flag into the slate (consensus zeroed, logged engine-side).
+  const webGateBlocked = platformByFixture.size === 0;
   const calibrationFactor = loadCalibrationFactor(root);
 
   const slate = runOracleBetMarketSlate(index.events, {
@@ -118,6 +144,7 @@ export async function runTop39Pipeline(
       : {}),
     ...(consensusByEvent.size > 0 ? { consensusByEvent } : {}),
     ...(platformByFixture.size > 0 ? { platformByFixture } : {}),
+    ...(webGateBlocked ? { webGateBlocked } : {}),
     ...(calibrationFactor != null ? { calibrationFactor } : {}),
   });
 
@@ -183,6 +210,18 @@ export async function runTop39Pipeline(
       bookOdds: g.row.bookOdds ?? 0,
     }))
   ).map((r, i) => ({ rank: i + 1, ...r }));
+
+  // ── [2026-09-14 E8 — v3 W] Web-gate status + deviation-risk list ───────────
+  // Status from a BLOCKED fetch (empty sidecar) through PARTIAL/VERIFIED per
+  // selected-fixture coverage; the risk list rides the audit header when
+  // BLOCKED so the owner can manual-check the unverified families. External
+  // predictions are never synthesised (v3 fabrication ban).
+  const coveredSelected = selected.filter((c) => {
+    const k1 = `${teamSlugOf(c.home)}|${teamSlugOf(c.away)}`;
+    const k2 = `${teamSlugOf(c.away)}|${teamSlugOf(c.home)}`;
+    return platformByFixture.has(k1) || platformByFixture.has(k2);
+  }).length;
+  const webGate: WebGateResult = webGateStatus(coveredSelected, selected.length);
   // [C3] Just-outside reserves — next 5 ranked candidates not selected.
   const reserves = (slate.candidates ?? [])
     .filter((c) => !selectedSet.has(c))
@@ -200,6 +239,10 @@ export async function runTop39Pipeline(
     date,
     generatedAt: new Date().toISOString(),
     analysisVersion: slate.analysisVersion,
+    // [2026-09-14 E8 — v3 W] WEB-GATE status + deviation-risk rows (audit
+    // header + JSON artifact; the renderer lists them when BLOCKED).
+    webGate,
+    deviationRisk: webGate.status === "BLOCKED" ? deviationRiskRows(rendererRows) : [],
     fixturesAnalyzed: slate.fixturesAnalyzed,
     viableCount: slate.viableCount,
     fixtureCount: slate.fixtureCount ?? selectedSet.size,
@@ -381,8 +424,24 @@ export async function runTop39Pipeline(
         await new Promise<void>((resolve) => exRes.on("close", () => resolve()));
       }
       const py = opts.pythonBin ?? process.env.PYTHON_BIN ?? "python";
-      const res = spawn(py, [script, date], { cwd: root, stdio: "ignore" });
+      // [2026-09-14 E8 — render robustness] stdio "ignore" made render crashes
+      // SILENT (09-14: the pipeline logged "no HTML" with zero explanation).
+      // Capture stderr + log a line on nonzero exit — the next failure is
+      // diagnosable from the worker log without a manual re-run.
+      let renderErr = "";
+      const res = spawn(py, [script, date], {
+        cwd: root,
+        stdio: ["ignore", "ignore", "pipe"],
+      });
+      res.stderr.on("data", (d: Buffer) => {
+        renderErr += d.toString();
+      });
       await new Promise<void>((resolve) => res.on("close", () => resolve()));
+      if (res.exitCode !== 0 && res.exitCode != null) {
+        process.stdout.write(
+          `[pipeline] render_exit=${res.exitCode} ${renderErr.slice(0, 2000).trim()}\n`
+        );
+      }
       const candidate = join(root, ".tmp", "reports", `oracle-top39-bets-${date}.html`);
       if (existsSync(candidate)) htmlPath = candidate;
     }
@@ -425,5 +484,9 @@ export async function runTop39Pipeline(
     htmlPartPaths,
     viableCount: slate.viableCount,
     selectedCount: slate.fixtureCount ?? rendererRows.length,
+    ...(webGate != null ? { webGate } : {}),
+    ...(webGate?.status === "BLOCKED"
+      ? { deviationRiskRows: deviationRiskRows(rendererRows) }
+      : {}),
   };
 }

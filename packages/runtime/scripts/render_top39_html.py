@@ -1267,8 +1267,34 @@ def main():
   <ul class="validation">{items}</ul>
 </div>"""
 
-    # [2026-08-31 RC5 fix — Veto Census + per-fixture topVetoes] The report must
-    # answer "why is market X missing?" from the artifact itself.
+    # [2026-09-14 E8 — v3 W] Web-gate status + deviation-risk list (audit
+    # header). A BLOCKED gate is a VISIBLE handled state: the card tells the
+    # owner external predictions were never fetched (never synthesised) and
+    # lists the unverified deviation-risk families for manual check.
+    wg = data.get('webGate') or {}
+    wg_status = wg.get('status', '')
+    wg_badge = ''
+    if wg_status:
+        wg_cls = {'VERIFIED': 'ok', 'PARTIAL': 'warn'}.get(wg_status, 'fail')
+        wg_badge = (
+            f'<div class="summary"><h2>WEB-GATE: {esc(wg.get("label", wg_status))}</h2>'
+            f'<p>{esc(wg.get("reason", ""))}</p></div>'
+        )
+    dev_risk = data.get('deviationRisk') or []
+    dev_html = ''
+    if dev_risk:
+        dev_rows = ''.join(
+            f'<tr><td>{esc(r.get("risk", ""))}</td>'
+            f'<td>{esc(str(r.get("home", "")))} v {esc(str(r.get("away", "")))}</td>'
+            f'<td>{esc(str(r.get("market", "")))}</td></tr>'
+            for r in dev_risk
+        )
+        dev_html = (
+            '<div class="summary"><h3>Deviation-risk rows (unverified — owner '
+            'manual check)</h3><table><thead><tr><th>Risk</th><th>Fixture</th>'
+            f'<th>Market</th></tr></thead><tbody>{dev_rows}</tbody></table></div>'
+        )
+    web_gate_html = wg_badge + dev_html
     census = data.get('vetoCensus') or {}
     census_total = census.get('total') or 0
     census_rows = ''.join(
@@ -1561,6 +1587,8 @@ tbody tr:hover{{background:var(--surface)}}
 {reserves_section}
 
 {fixtures_section}
+
+{web_gate_html}
 
 {validation_html}
 

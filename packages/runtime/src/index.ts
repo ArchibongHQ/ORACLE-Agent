@@ -346,3 +346,12 @@ export {
   type GradeRowInput,
   type StrengthRow,
 } from "./confidenceGrade.js";
+// [2026-09-14 E8 — v3 W] Web-gate status + deviation-risk derivation.
+export {
+  WEB_GATE_PROVIDERS,
+  deviationRiskRows,
+  webGateStatus,
+  type DeviationRiskRow,
+  type WebGateResult,
+  type WebGateStatus,
+} from "./webGate.js";

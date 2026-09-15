@@ -6323,6 +6323,12 @@ export interface EngineOptions {
    *  (sourced from football-data.co.uk CSVs by the gap-fill job).
    *  Absent league => anchoring skipped for that fixture (never assumed). */
   leagueBaseO25?: Record<string, number>;
+  /** [2026-09-14 E8 — v3 W] True when the runtime web-gate is BLOCKED (all
+   *  external prediction providers failed/absent). External predictions are
+   *  NEVER synthesised, and when they cannot be fetched unified-platform
+   *  consensus is no longer evidence: every candidate's consensus is zeroed
+   *  BEFORE the slate sort (logged once, explicit, never a silent neutral). */
+  webGateBlocked?: boolean;
 }
 
 /** Scraped-markets depth floor (owner rule: only fixtures with >150 scraped
@@ -6647,6 +6653,23 @@ export function runOracleBetMarketEngine(
   const viable = allCandidates.filter(
     (c) => c.gatePass && c.classification !== "Avoid / Insufficient Evidence"
   );
+
+  // [E8 — v3 W] BLOCKED web-gate ⇒ unified-platform consensus stops being
+  // evidence: zero every candidate's consensus BEFORE the slate sort so the
+  // rank cannot lean on fetched external predictions that were never
+  // verifiable this run. Explicit + logged (never a silent neutral).
+  if (opts.webGateBlocked === true) {
+    let zeroed = 0;
+    for (const c of viable) {
+      if ((c.consensus ?? 0) > 0) {
+        c.consensus = 0;
+        zeroed += 1;
+      }
+    }
+    process.stdout.write(
+      `[oracle-bet-engine] WEB-GATE BLOCKED — external predictions absent (never synthesised); consensus zeroed on ${zeroed} viable candidate(s), rank is data-only\n`
+    );
+  }
 
   // Dedup by home|away|market (case-insensitive).
   const seen = new Set<string>();
