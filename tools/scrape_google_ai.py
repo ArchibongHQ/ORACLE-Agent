@@ -38,6 +38,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+from atomic_io import atomic_replace_with_retry  # WinError 32 lock-resilient os.replace
+
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
 
@@ -195,7 +197,7 @@ def main() -> int:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = out_path.with_suffix(out_path.suffix + ".tmp")
         tmp.write_text(out_json, encoding="utf-8")
-        os.replace(tmp, out_path)
+        atomic_replace_with_retry(tmp, out_path)
         print(f"[scrape-ai] wrote {out_path} (ok={payload['ok']})", flush=True)
     else:
         print(out_json)

@@ -73,6 +73,7 @@ except ImportError:
     HAS_PLAYWRIGHT = False
 
 import dns_bootstrap  # local-resolver outage heal — see tools/dns_bootstrap.py docstring
+from atomic_io import atomic_replace_with_retry  # WinError 32 lock-resilient os.replace
 
 # ── Config ────────────────────────────────────────────────────────────────────
 
@@ -3663,7 +3664,10 @@ def write_sportybet_sidecar(date_str: str, events: list[dict]) -> None:
     }
     tmp = SPORTYBET_SIDECAR.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, SPORTYBET_SIDECAR)
+    # [2026-09-15] Bounded retry on WinError 32/33 — the destination is briefly
+    # held open by a concurrent process (Defender scan / bot service reader) and
+    # a bare os.replace killed the 09:30-WAT acquire that day.
+    atomic_replace_with_retry(tmp, SPORTYBET_SIDECAR)
 
 
 def parse_existing_line(line: str) -> Optional[tuple[str, str, str]]:

@@ -35,6 +35,8 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Any, Optional
 
+from atomic_io import atomic_replace_with_retry  # WinError 32 lock-resilient os.replace
+
 import pyarrow as pa
 import pyarrow.parquet as pq
 
@@ -175,7 +177,7 @@ def write_table(table: str, date_str: str, rows: list[dict[str, Any]]) -> Path:
     final = out_dir / "part.parquet"
     tmp = out_dir / "part.parquet.tmp"
     pq.write_table(pa_table, tmp, compression="snappy")
-    os.replace(tmp, final)
+    atomic_replace_with_retry(tmp, final)
     return final
 
 
