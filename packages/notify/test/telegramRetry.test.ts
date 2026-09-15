@@ -81,4 +81,39 @@ describe("TelegramNotifier retry (PR-10)", () => {
     await expect(new TelegramNotifier("T", "C").notify(summary)).rejects.toThrow(/HTTP 403/);
     expect(httpsRequestMock).not.toHaveBeenCalled();
   });
+
+  // [TODO-15] 429 handling: Telegram throttles a chat at ~1 msg/s (and ~20/min
+  // per group) and answers 429 + Retry-After. Previously that response fell
+  // into the generic non-ok path and the message was dropped.
+  it("honours Retry-After on a 429 and re-sends successfully", async () => {
+    let calls = 0;
+    fetchMock.mockImplementation(async () => {
+      calls++;
+      if (calls === 1) {
+        return {
+          ok: false,
+          status: 429,
+          text: async () => "Too Many Requests: retry after 1",
+          headers: { get: (name: string) => (name === "retry-after" ? "1" : null) },
+        };
+      }
+      return { ok: true, status: 200, text: async () => "", headers: { get: () => null } };
+    });
+
+    await new TelegramNotifier("T", "C").notify(summary);
+
+    expect(calls).toBe(2); // throttled once, then delivered
+    expect(httpsRequestMock).not.toHaveBeenCalled();
+  }, 10_000);
+
+  it("gives up with a 429 error after the bounded throttle retries", async () => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 429,
+      text: async () => "Too Many Requests",
+      headers: { get: () => null },
+    });
+
+    await expect(new TelegramNotifier("T", "C").notify(summary)).rejects.toThrow(/429/);
+  }, 15_000);
 });

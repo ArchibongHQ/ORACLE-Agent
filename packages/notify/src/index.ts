@@ -6,7 +6,24 @@ export { EmailNotifier } from "./email.js";
 export { OpenClawNotifier } from "./openclaw.js";
 export { SlackNotifier } from "./slack.js";
 export { TelegramNotifier } from "./telegram.js";
-export { mimeForFile, sendTelegramDocument, sendTelegramText } from "./telegramDocument.js";
+export {
+  buildMultipart,
+  mimeForFile,
+  openProxyTunnel,
+  sendTelegramDocument,
+  sendTelegramText,
+  telegramProxyUrl,
+} from "./telegramDocument.js";
+export type { TelegramSendOptions } from "./telegramDocument.js";
+export {
+  lastTelegramFailure,
+  parseRetryAfter,
+  retryDelayMs,
+  isRetriableStatus,
+  TG_BACKOFF_CAP_MS,
+  TG_MAX_ATTEMPTS,
+} from "./telegramRetryPolicy.js";
+export type { SendOutcome, TelegramSendFailure } from "./telegramRetryPolicy.js";
 export type { ActionablePick, BatchSummary, Notifier } from "./types.js";
 export {
   buildAnalysisModelNote,

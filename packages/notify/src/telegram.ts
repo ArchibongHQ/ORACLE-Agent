@@ -4,12 +4,34 @@ import { request as httpsRequest } from "node:https";
 import { isRetriableNetworkError, withRetry } from "@oracle/engine";
 import type { BatchSummary, Notifier } from "./types.js";
 import { formatSummaryText } from "./types.js";
+import {
+  TG_MAX_ATTEMPTS,
+  defaultSleep,
+  parseRetryAfter,
+  retryDelayMs,
+} from "./telegramRetryPolicy.js";
 
 /** Minimal { ok, status, text() } shape so the notify() logic is transport-agnostic. */
 interface SendResponse {
   ok: boolean;
   status: number;
   text(): Promise<string>;
+  /** [TODO-15] Present when the transport exposes response headers (both fetch
+   *  and the node:https fallback do) so a 429's Retry-After can be honoured. */
+  headers?: { get(name: string): string | null };
+}
+
+/** [TODO-15] Thrown when Telegram answers 429 — carries the server's own
+ *  Retry-After so the caller waits exactly as long as it was told to
+ *  (core.telegram.org/bots/faq: ~1 msg/s per chat, ~20/min per group). */
+class TelegramThrottleError extends Error {
+  constructor(
+    message: string,
+    readonly retryAfterMs: number | undefined
+  ) {
+    super(message);
+    this.name = "TelegramThrottleError";
+  }
 }
 
 /** Telegram's sendMessage hard limit is 4096 characters. The oracle-bet-candidates
@@ -83,7 +105,14 @@ ${text}`)
         body,
         signal: AbortSignal.timeout(20_000),
       });
-      return { ok: res.ok, status: res.status, text: () => res.text() };
+      return {
+        ok: res.ok,
+        status: res.status,
+        text: () => res.text(),
+        // [TODO-15] surface Retry-After so a 429 throttle is honoured. Read
+        // defensively: a mocked/partial transport may omit headers entirely.
+        headers: { get: (name: string) => res.headers?.get(name) ?? null },
+      };
     } catch {
       // fetch threw (transport error, not an HTTP status) — retry via node:https.
       return this.postViaHttps(url, body);
@@ -114,6 +143,14 @@ ${text}`)
               ok: status >= 200 && status < 300,
               status,
               text: () => Promise.resolve(data),
+              // [TODO-15] node:https headers arrive as string | string[].
+              headers: {
+                get: (name: string) => {
+                  const raw = res.headers[name.toLowerCase()];
+                  if (raw === undefined) return null;
+                  return Array.isArray(raw) ? (raw[0] ?? null) : raw;
+                },
+              },
             });
           });
         }
@@ -151,6 +188,28 @@ ${text}`)
   }
 
   private async sendNotify(url: string, text: string): Promise<void> {
+    // [TODO-15] A 429 is a throttle, not a failure: honour Telegram's Retry-After
+    // and re-send, bounded by TG_MAX_ATTEMPTS. Before this a throttled summary
+    // (several picks in one run, or a poller sharing the chat) was simply lost.
+    for (let throttle = 0; ; throttle++) {
+      try {
+        await this.sendOnce(url, text);
+        return;
+      } catch (err) {
+        if (!(err instanceof TelegramThrottleError)) throw err;
+        if (throttle === TG_MAX_ATTEMPTS - 1) {
+          throw new Error(
+            `${err.message} (throttled: gave up after ${TG_MAX_ATTEMPTS} attempts honouring Retry-After)`
+          );
+        }
+        await defaultSleep(retryDelayMs(throttle, err.retryAfterMs));
+      }
+    }
+  }
+
+  /** One send: Markdown attempt, plain-text 400 "can't parse entities" fallback.
+   *  Throws TelegramThrottleError on 429 so sendNotify can wait and retry. */
+  private async sendOnce(url: string, text: string): Promise<void> {
     const send = (useMarkdown: boolean): Promise<SendResponse> =>
       this.post(
         url,
@@ -165,6 +224,12 @@ ${text}`)
       const res = await send(true);
       if (res.ok) return;
       const errBody = await res.text().catch(() => "");
+      if (res.status === 429) {
+        throw new TelegramThrottleError(
+          `Telegram sendMessage failed: HTTP 429${errBody ? ` — ${errBody.slice(0, 200)}` : ""}`,
+          parseRetryAfter(res.headers?.get("retry-after") ?? null) ?? undefined
+        );
+      }
       // Telegram rejects malformed Markdown (an unbalanced _ * [ ` from dynamic
       // content like team names, error strings, or file paths) with HTTP 400
       // "can't parse entities". Resend once as plain text so the message — often
