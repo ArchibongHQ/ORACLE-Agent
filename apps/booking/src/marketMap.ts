@@ -774,22 +774,47 @@ export function resolvePageTarget(
     }
 
     case "Goal Bounds": {
-      // [2026-09-08 — owner allowed-markets] Header NOT yet live-verified on a
-      // rendered detail page (catalogue scraper's observed "Goal Bounds - Away"
-      // block shape, outcome "1-3+"). Tolerant header match on any Goal Bounds
-      // block; the outcome label carries side+band.
+      // [2026-09-17 TODO-1b — LIVE-VERIFIED, Brentford v Chelsea
+      // (sr:match:72221274), full header+outcome capture in .tmp/_gbbh.txt]
+      // Rendered headers: "Goal Bounds" (BARE = the total-goals band market) ·
+      // "Goal Bounds - Home" · "Goal Bounds - Away" · "Goal Bounds - 1st Half".
+      // The SIDE rides the HEADER; the outcome label is the BARE band:
+      //   Goal Bounds        → 0-1 0-2 0-3 0-4 1-2 1-3 1-4 1-5+ 2-3 2-4 2-5+ 3-4 3-5+ 4-5+
+      //   Goal Bounds - Home → 0-1 0-2 1-2 1-3+ 2-3+ 3+
+      //   Goal Bounds - Away → 0-1 0-2 1-2 1-3+ 2-3+ 3+
+      //   Goal Bounds - 1st Half → 0-1 0-2 1-2 1-3+ 2-3+ 3+
+      // sportySelection is "Away 1-3+" (side + band + open-end "+"), so the side
+      // must move OFF the label matcher and onto the HEADER: the previous
+      // /Away\s*1-3\+/ label regex could never match the rendered "1-3+", so
+      // every band leg fail-closed to no_outcome (the gb_* legs never bound),
+      // and the unqualified /goal\s+bounds/i header could bind an AWAY band to
+      // the HOME block. Both are fixed here; the capture is pinned in the test.
+      const gbm = sportySelection.match(/^\s*(Home|Away)\s+(\d+)\s*-\s*(\d+)\s*\+?\s*$/i);
+      if (!gbm) return null;
+      const gbSide = (gbm[1] ?? "").toLowerCase();
+      const gbLo = gbm[2] ?? "";
+      const gbHi = gbm[3] ?? "";
+      // Side-qualified header. The bare "Goal Bounds" block is NOT a side market
+      // and is deliberately not matched (its bands mean total goals, not team goals).
+      const sideHeader = new RegExp(`goal\\s+bounds\\s*-\\s*${gbSide}\\b`, "i");
+      // Band label: "1-3+" / "1-3", plus the open-ended top band form ("3+").
+      const bandLabel = new RegExp(`^\\s*${gbLo}\\s*-\\s*${gbHi}\\s*\\+?\\s*$`, "i");
+      const topBandLabel = new RegExp(`^\\s*${gbLo}\\s*\\+\\s*$`, "i");
       return {
-        headerMatches: (headerText) => /goal\s+bounds/i.test(headerText),
-        labelMatches: (labelText) =>
-          new RegExp(sportySelection.replace(/([+])/g, "\\$1").replace(/\s+/g, "\\s*"), "i").test(
-            labelText
-          ),
+        headerMatches: (headerText) => sideHeader.test(headerText),
+        labelMatches: (labelText) => bandLabel.test(labelText) || topBandLabel.test(labelText),
       };
     }
 
     case "Both Halves Under 1.5":
-      // [2026-09-08 — owner allowed-markets] Tolerant header match (line rides
-      // the header per the scraper's id-59 note); the No outcome is the pick.
+      // [2026-09-17 TODO-1b — LIVE-VERIFIED, same capture] Header renders as
+      // "Both Halves Under 1.5" with outcomes "Yes" / "No" (the No leg is the
+      // pick). The over/under pair shares vocabulary, so the "under" test is
+      // load-bearing: "Both Halves Over 1.5" must NOT match. Decoys carrying
+      // "both halves" without "under" are excluded by the same test:
+      // "Home/Away Team to Win Both Halves" · "Home/Away Team to Score In Both
+      // Halves" · "Both Teams to Score in Both Halves Yes/No" · "Player to score
+      // in both halves".
       return {
         headerMatches: (headerText) =>
           /both\s+halves/i.test(headerText) && /under/i.test(headerText),

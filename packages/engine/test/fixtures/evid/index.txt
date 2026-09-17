@@ -1,0 +1,121 @@
+﻿id | tier | KO | status | markets | BLEN
+fxr-ac-goianiense-go-v-criciuma-ec-sc | Brasileiro Serie B | 2026-09-13 19:00 | ANALYZED | 266 | 167211
+fxr-albirex-niigata-v-montedio-yamagata | J2 League | 2026-09-13 09:00 | SKIPPED_STARTED | 236 | 133874
+fxr-amed-sportif-faaliyetler-v-istanbul-bb | Super Lig | 2026-09-13 17:00 | ANALYZED | 541 | 318495
+fxr-argentinos-juniors-v-gimnasia-y-esgrima-la-plata | Primera LPF | 2026-09-13 20:00 | GATE_VETOED | 964 | 605165
+fxr-atletico-nacional-v-aguilas-doradas-rionegro | Liga DIMAYOR | 2026-09-13 21:05 | GATE_VETOED | 318 | 173732
+fxr-barau-fc-v-ranchers-bees | Premier League | 2026-09-13 15:00 | ANALYZED | 37 | 26268
+fxr-benfica-v-gil-vicente-barcelos | Liga Portugal | 2026-09-13 17:00 | ANALYZED | 1,178 | 646646
+fxr-brest-v-psg | Ligue 1 | 2026-09-13 18:45 | ANALYZED | 1,283 | 663591
+fxr-ca-independiente-avellaneda-v-ca-san-lorenzo-de-almagro | Primera LPF | 2026-09-13 22:15 | GATE_VETOED | 928 | 593167
+fxr-ca-sarmiento-junin-v-ca-belgrano-de-cordoba | Primera LPF | 2026-09-13 17:45 | GATE_VETOED | 962 | 572128
+fxr-ca-tigre-v-ca-rosario-central | Primera LPF | 2026-09-13 17:45 | GATE_VETOED | 960 | 628314
+fxr-canberra-croatia-fc-v-tigers-fc | Capital NPL 1 | 2026-09-13 09:00 | SKIPPED_STARTED | 74 | 44949
+fxr-caracas-fc-v-monagas-sc | Primera Division | 2026-09-13 21:30 | GATE_VETOED | 85 | 50509
+fxr-cd-once-caldas-v-deportivo-cali | Liga DIMAYOR | 2026-09-13 23:10 | GATE_VETOED | 313 | 169473
+fxr-cd-santurtzi-ke-v-scd-durango | Tercera Federacion, Group 4 | 2026-09-13 09:15 | SKIPPED_STARTED | 30 | 27368
+fxr-celta-v-malaga-cf | LaLiga | 2026-09-13 12:00 | ANALYZED | 1,474 | 809765
+fxr-cerezo-osaka-sakai-ladies-v-chifure-as-elfen-saitama | WE League Cup, Women | 2026-09-13 09:00 | SKIPPED_STARTED | 30 | 26785
+fxr-chicago-fire-v-new-england-revolution | MLS | 2026-09-13 21:30 | ANALYZED | 1,214 | 732677
+fxr-club-brugge-v-royal-antwerp-fc | Pro League | 2026-09-13 11:30 | ANALYZED | 1,024 | 742371
+fxr-club-s-hammam-lif-v-esperance-sportive-de-tunis | Ligue 1 | 2026-09-13 15:00 | ANALYZED | 95 | 54912
+fxr-coventry-city-v-brighton | Premier League | 2026-09-13 13:00 | ANALYZED | 1,373 | 1093641
+fxr-cr-flamengo-rj-v-sc-corinthians-sp | Brasileiro Serie A | 2026-09-13 20:30 | ANALYZED | 1,312 | 825751
+fxr-cs-sfaxien-v-shooting-stars | CAF Confederations Cup | 2026-09-13 17:00 | GATE_VETOED | 60 | 35788
+fxr-deportivo-pereira-fc-sa-v-ca-bucaramanga | Liga DIMAYOR | 2026-09-13 19:00 | GATE_VETOED | 327 | 176604
+fxr-deportivo-rayo-zuliano-v-portuguesa-fc | Primera Division | 2026-09-13 19:30 | GATE_VETOED | 91 | 51632
+fxr-dh-van-hien-v-becamex-ho-chi-minh-city | V-League 2 | 2026-09-13 09:00 | SKIPPED_STARTED | 81 | 43531
+fxr-ec-juventude-rs-v-athletic-club-sjdr-mg | Brasileiro Serie B | 2026-09-13 21:00 | ANALYZED | 261 | 153831
+fxr-excelsior-rotterdam-v-fc-utrecht | Eredivisie | 2026-09-13 10:15 | ANALYZED | 1,218 | 696650
+fxr-fc-arouca-v-santa-clara-azores | Liga Portugal | 2026-09-13 17:00 | ANALYZED | 1,163 | 649067
+fxr-fc-banik-ostrava-v-fk-pardubice | 1. Liga | 2026-09-13 11:00 | ANALYZED | 872 | 500196
+fxr-fc-barcelona-b-v-real-union-de-tenerife-santa-cruz | Primera Federacion, Women | 2026-09-13 09:00 | SKIPPED_STARTED | 75 | 39296
+fxr-fc-famalicao-v-sporting | Liga Portugal | 2026-09-13 19:30 | ANALYZED | 1,185 | 852529
+fxr-fc-luzern-v-basel | Super League | 2026-09-13 14:30 | ANALYZED | 262 | 147516
+fxr-fc-ordino-v-ce-casa-de-portugal | Primera Divisio | 2026-09-13 09:00 | SKIPPED_STARTED | 38 | 28850
+fxr-fc-polissya-zhytomyr-v-fc-livyi-bereh-kyiv | Premier League | 2026-09-13 12:30 | ANALYZED | 263 | 150495
+fxr-fc-ryukyu-v-kamatamare-sanuki | J3 League | 2026-09-13 09:00 | SKIPPED_STARTED | 188 | 110895
+fxr-fc-zlin-v-fc-hradec-kralove | 1. Liga | 2026-09-13 13:00 | ANALYZED | 876 | 491941
+fxr-fc-zurich-v-fc-vaduz | Super League | 2026-09-13 12:00 | ANALYZED | 266 | 149893
+fxr-fk-krasnodar-v-fk-akron-tolyatti | Premier League | 2026-09-13 16:30 | ANALYZED | 281 | 155103
+fxr-fk-spartak-moscow-v-fk-rostov | Premier League | 2026-09-13 14:00 | ANALYZED | 291 | 159564
+fxr-fk-teplice-v-slavia-prague | 1. Liga | 2026-09-13 16:00 | ANALYZED | 873 | 516761
+fxr-fortaleza-ec-ce-v-ceara-sc-ce | Brasileiro Serie B | 2026-09-13 21:30 | ANALYZED | 262 | 165919
+fxr-fredrikstad-fk-v-sarpsborg-08 | Eliteserien | 2026-09-13 17:15 | ANALYZED | 422 | 217096
+fxr-fsc-bukovyna-chernivtsi-v-fc-zorya-luhansk | Premier League | 2026-09-13 15:00 | ANALYZED | 281 | 159305
+fxr-galatasaray-istanbul-v-kocaelispor | Super Lig | 2026-09-13 17:00 | ANALYZED | 537 | 315900
+fxr-genclerbirligi-sk-v-kasimpasa-istanbul | Super Lig | 2026-09-13 14:00 | ANALYZED | 548 | 323420
+fxr-genk-v-gent | Pro League | 2026-09-13 14:00 | ANALYZED | 1,034 | 772295
+fxr-getafe-v-rc-deportivo-de-a-coruna | LaLiga | 2026-09-13 16:30 | ANALYZED | 1,336 | 821062
+fxr-gremio-novorizontino-sp-v-cuiaba-ec-mt | Brasileiro Serie B | 2026-09-13 21:30 | ANALYZED | 261 | 168562
+fxr-gwangju-fc-v-fc-anyang | K-League 1 | 2026-09-13 10:00 | ANALYZED | 270 | 150690
+fxr-hamkam-v-molde | Eliteserien | 2026-09-13 15:00 | ANALYZED | 428 | 215549
+fxr-hammarby-if-v-if-brommapojkarna | Allsvenskan | 2026-09-13 12:00 | ANALYZED | 417 | 215318
+fxr-hebc-hamburg-v-sc-victoria-hamburg-1895 | Oberliga Hamburg | 2026-09-13 08:45 | SKIPPED_STARTED | 2 | 16589
+fxr-heidenheim-v-holstein-kiel | 2. Bundesliga | 2026-09-13 11:30 | ANALYZED | 688 | 272117
+fxr-hnk-hajduk-split-v-nk-slaven-belupo | HNL | 2026-09-13 18:00 | ANALYZED | 283 | 159015
+fxr-if-elfsborg-v-kalmar-ff | Allsvenskan | 2026-09-13 12:00 | ANALYZED | 422 | 214599
+fxr-ik-start-v-sk-brann | Eliteserien | 2026-09-13 15:00 | ANALYZED | 421 | 214651
+fxr-inter-lagos-fc-v-sporting-lagos-fc | Premier League | 2026-09-13 15:00 | GATE_VETOED | 38 | 26342
+fxr-karlsruher-sc-v-energie-cottbus | 2. Bundesliga | 2026-09-13 11:30 | ANALYZED | 695 | 273656
+fxr-kfum-oslo-v-aalesunds-fk | Eliteserien | 2026-09-13 15:00 | ANALYZED | 425 | 215626
+fxr-lausanne-sport-v-servette-geneva | Super League | 2026-09-13 14:30 | ANALYZED | 262 | 148503
+fxr-le-mans-fc-v-lens | Ligue 1 | 2026-09-13 15:15 | ANALYZED | 1,295 | 659312
+fxr-lecce-v-monza | Serie A | 2026-09-13 13:00 | ANALYZED | 1,372 | 762222
+fxr-levante-v-barcelona | LaLiga | 2026-09-13 14:15 | ANALYZED | 1,415 | 767745
+fxr-lille-v-troyes | Ligue 1 | 2026-09-13 13:00 | ANALYZED | 1,315 | 915861
+fxr-lyngby-bk-v-sonderjyske | Superliga | 2026-09-13 12:00 | ANALYZED | 418 | 213521
+fxr-mallorca-v-ce-sabadell-fc | LALIGA HYPERMOTION | 2026-09-13 16:30 | ANALYZED | 901 | 240392
+fxr-malmo-v-orgryte-is | Allsvenskan | 2026-09-13 14:30 | ANALYZED | 429 | 215512
+fxr-man-utd-v-man-city | Premier League | 2026-09-13 15:30 | ANALYZED | 1,482 | 940231
+fxr-mantova-1911-v-sampdoria-genoa | Serie B | 2026-09-13 15:15 | ANALYZED | 650 | 288376
+fxr-matsumoto-yamaga-fc-v-sc-sagamihara | J3 League | 2026-09-13 09:00 | SKIPPED_STARTED | 188 | 111861
+fxr-mirassol-fc-sp-v-ec-vitoria-ba | Brasileiro Serie A | 2026-09-13 19:00 | ANALYZED | 1,301 | 823704
+fxr-napoli-v-bologna | Serie A | 2026-09-13 16:00 | ANALYZED | 1,319 | 935878
+fxr-nations-fc-v-fc-diarra | CAF Confederations Cup | 2026-09-13 15:00 | INSUFFICIENT_DATA | 51 | 30509
+fxr-niger-tornadoes-fc-v-plateau-united | Premier League | 2026-09-13 15:00 | ANALYZED | 37 | 31900
+fxr-nk-istra-1961-v-nk-rudes-zagreb | HNL | 2026-09-13 15:00 | ANALYZED | 283 | 158806
+fxr-nordsjaelland-v-agf-aarhus | Superliga | 2026-09-13 16:00 | ANALYZED | 431 | 217988
+fxr-paok-thessaloniki-v-aris | U19 Super League | 2026-09-13 09:00 | SKIPPED_STARTED | 31 | 29417
+fxr-pec-zwolle-v-feyenoord | Eredivisie | 2026-09-13 14:45 | ANALYZED | 1,262 | 731020
+fxr-psv-eindhoven-v-sparta-rotterdam | Eredivisie | 2026-09-13 18:00 | ANALYZED | 1,233 | 924617
+fxr-pyramids-fc-v-gor-mahia-fc | CAF Champions League | 2026-09-13 17:00 | GATE_VETOED | 15 | 20551
+fxr-raal-la-louviere-v-kv-kortrijk | Pro League | 2026-09-13 17:15 | ANALYZED | 1,023 | 531730
+fxr-radnicki-obrenovac-v-pkb-padinska-skela | Srpska Liga | 2026-09-13 09:00 | SKIPPED_STARTED | 3 | 13186
+fxr-randers-fc-v-odense-boldklub | Superliga | 2026-09-13 14:00 | ANALYZED | 428 | 217659
+fxr-rangers-v-celtic | League Cup | 2026-09-13 11:00 | ANALYZED | 391 | 198575
+fxr-rb-leipzig-v-hamburger-sv | Bundesliga | 2026-09-13 13:30 | ANALYZED | 1,370 | 993477
+fxr-rb-omiya-ardija-v-ac-nagano-parceiro | WE League Cup, Women | 2026-09-13 09:00 | SKIPPED_STARTED | 31 | 30665
+fxr-real-sociedad-san-sebastian-b-v-cacereno-femenino | Primera Federacion, Women | 2026-09-13 09:00 | SKIPPED_STARTED | 75 | 36965
+fxr-real-sociedad-v-atletico-madrid | LaLiga | 2026-09-13 19:00 | ANALYZED | 1,388 | 822836
+fxr-rfk-akhmat-grozny-v-fc-dynamo-makhachkala | Premier League | 2026-09-13 11:30 | ANALYZED | 281 | 157018
+fxr-rivers-united-fc-v-fc-san-pedro | CAF Champions League | 2026-09-13 15:00 | GATE_VETOED | 104 | 56498
+fxr-rochedale-rovers-v-moreton-city-excelsior-u23 | U23 Queensland NPL | 2026-09-13 09:00 | SKIPPED_STARTED | 72 | 42613
+fxr-sassuolo-v-juventus | Serie A | 2026-09-13 18:45 | ANALYZED | 1,340 | 790289
+fxr-sc-heerenveen-v-sc-telstar | Eredivisie | 2026-09-13 12:30 | ANALYZED | 1,254 | 671642
+fxr-sc-rothis-v-fc-dornbirn | Regionalliga West | 2026-09-13 09:00 | SKIPPED_STARTED | 10 | 21746
+fxr-sfc-minerva-v-fc-cartagena-b | Tercera Federacion, Group 13 | 2026-09-13 09:00 | SKIPPED_STARTED | 29 | 28389
+fxr-sheffield-united-v-wolves | Championship | 2026-09-13 11:00 | ANALYZED | 1,086 | 658567
+fxr-silkeborg-if-v-viborg-ff | Superliga | 2026-09-13 12:00 | ANALYZED | 425 | 215935
+fxr-simba-sc-v-mighty-wanderers-fc | CAF Champions League | 2026-09-13 13:00 | GATE_VETOED | 115 | 61825
+fxr-slavia-tu-kosice-v-fk-poprad | 3. Liga | 2026-09-13 09:00 | SKIPPED_STARTED | 10 | 20950
+fxr-sporting-gijon-v-club-deportivo-eldense | LALIGA HYPERMOTION | 2026-09-13 12:00 | ANALYZED | 931 | 543151
+fxr-stade-malien-de-bamako-v-colombe-sportive-du-dja-et-lobo | CAF Champions League | 2026-09-13 16:00 | GATE_VETOED | 113 | 61302
+fxr-sv-07-elversberg-v-bayern-munich | Bundesliga | 2026-09-13 15:30 | ANALYZED | 1,379 | 788067
+fxr-sv-burmoos-v-union-henndorf | Salzburger Liga | 2026-09-13 09:00 | SKIPPED_STARTED | 10 | 17654
+fxr-sv-zulte-waregem-v-royal-charleroi-sc | Pro League | 2026-09-13 16:30 | ANALYZED | 1,023 | 531781
+fxr-tenerife-cd-v-leganes | LALIGA HYPERMOTION | 2026-09-13 19:00 | ANALYZED | 928 | 502103
+fxr-teungueth-fc-v-fc-canchungo | CAF Champions League | 2026-09-13 17:00 | GATE_VETOED | 104 | 53680
+fxr-tokyo-verdy-v-jef-united-chiba | J1 League | 2026-09-13 09:00 | SKIPPED_STARTED | 419 | 290614
+fxr-tsv-sasel-1925-v-niendorfer-tsv-1919 | Oberliga Hamburg | 2026-09-13 09:00 | SKIPPED_STARTED | 2 | 15803
+fxr-ucam-murcia-v-valencia-cf-mestalla | Segunda Federacion | 2026-09-13 09:00 | SKIPPED_STARTED | 18 | 23464
+fxr-unam-fc-windhoek-v-kabuscorp-scp | CAF Confederations Cup | 2026-09-13 15:00 | GATE_VETOED | 52 | 31779
+fxr-urawa-red-diamonds-v-fagiano-okayama | J1 League | 2026-09-13 09:30 | SKIPPED_STARTED | 408 | 287955
+fxr-us-avellino-v-palermo-fc | Serie B | 2026-09-13 15:15 | ANALYZED | 653 | 272691
+fxr-valladolid-v-real-oviedo | LALIGA HYPERMOTION | 2026-09-13 14:15 | ANALYZED | 927 | 545887
+fxr-vancouver-whitecaps-fc-v-austin-fc | MLS | 2026-09-13 22:30 | ANALYZED | 1,217 | 709262
+fxr-vegalta-sendai-v-hokkaido-consadole-sapporo | J2 League | 2026-09-13 09:00 | SKIPPED_STARTED | 233 | 134249
+fxr-vfl-1899-osnabruck-v-hertha | 2. Bundesliga | 2026-09-13 11:30 | ANALYZED | 695 | 267880
+fxr-viking-fk-v-kristiansund-bk | Eliteserien | 2026-09-13 12:30 | ANALYZED | 411 | 218129
+fxr-viktoria-plzen-v-sk-sigma-olomouc | 1. Liga | 2026-09-13 13:00 | ANALYZED | 879 | 572486
+fxr-zamora-fc-v-trujillanos-fc | Primera Division | 2026-09-13 20:00 | GATE_VETOED | 88 | 52034

@@ -35,7 +35,8 @@ const FETCH_TIMEOUT_MS = 15_000;
  *  a cheap product-config endpoint that returns 200 on the live site
  *  (verified live: 200 in ~150ms). Any HTTP response (even 4xx) proves the
  *  site is reachable — a genuine down condition is a fetch-level failure. */
-const PROBE_URL = "https://www.sportybet.com/api/ng/factsCenter/flexiblebet/v2/getOddsKey?product=3";
+const PROBE_URL =
+  "https://www.sportybet.com/api/ng/factsCenter/flexiblebet/v2/getOddsKey?product=3";
 
 /** Fast probe whether SportyBet is reachable (site up, not a local-resolver
  *  outage). Returns {up, statusMs}. Fail-closed to up=false on any error —
@@ -146,8 +147,7 @@ export async function bookAccumulator(picks: ActionablePick[]): Promise<BookingR
     // (the sidecar is pre-match by construction).
     const estStart = eventData.estimateStartTime;
     if (typeof estStart === "number" && Number.isFinite(estStart)) {
-      const kickoffMs =
-        estStart > 1e12 ? estStart : estStart * 1000; // epoch-ms vs epoch-s
+      const kickoffMs = estStart > 1e12 ? estStart : estStart * 1000; // epoch-ms vs epoch-s
       if (Number.isFinite(kickoffMs) && kickoffMs - Date.now() < 45 * 60 * 1000) {
         process.stderr.write(
           `[booking] ${pick.home} vs ${pick.away}: kickoff passed or inside 45-min buffer — skipping leg\n`

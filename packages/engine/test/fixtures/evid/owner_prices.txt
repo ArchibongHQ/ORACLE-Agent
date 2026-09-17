@@ -1,0 +1,41 @@
+==== fxr-pec-zwolle-v-feyenoord ====
+
+==== fxr-mantova-1911-v-sampdoria-genoa ====
+Over/Under [Main] (total=2) - Over 2: 1.56 | Under 2: 2.40
+==== fxr-us-avellino-v-palermo-fc ====
+Over/Under [Main] (total=2) - Over 2: 1.51 | Under 2: 2.50
+==== fxr-gremio-novorizontino-sp-v-cuiaba-ec-mt ====
+Home Team to Win Either Half [Half] - Yes: 1.38 | No: 2.65
+==== fxr-hamkam-v-molde ====
+Away Team to Win Either Half [Half] - Yes: 1.34 | No: 3.00
+==== fxr-nordsjaelland-v-agf-aarhus ====
+Home Team to Win Either Half [Half] - Yes: 1.40 | No: 2.65
+==== fxr-hnk-hajduk-split-v-nk-slaven-belupo ====
+
+==== SLATE-ABSENCE GREP ====
+sturm => NOT FOUND on slate
+lask => NOT FOUND on slate
+zira => NOT FOUND on slate
+qarabag => NOT FOUND on slate
+pacific => NOT FOUND on slate
+cavalry => NOT FOUND on slate
+kalamata => NOT FOUND on slate
+volos => NOT FOUND on slate
+panathinaikos => NOT FOUND on slate
+panaitolikos => NOT FOUND on slate
+reykjavik => NOT FOUND on slate
+akranes => NOT FOUND on slate
+stjarnan => NOT FOUND on slate
+ibv => NOT FOUND on slate
+petah => NOT FOUND on slate
+beer => NOT FOUND on slate
+legia => NOT FOUND on slate
+widzew => NOT FOUND on slate
+fk-bor => NOT FOUND on slate
+borac => NOT FOUND on slate
+frankfurt => NOT FOUND on slate
+hoffenheim => NOT FOUND on slate
+freiburg => NOT FOUND on slate
+mainz => NOT FOUND on slate
+inter-toronto => NOT FOUND on slate
+langley => NOT FOUND on slate

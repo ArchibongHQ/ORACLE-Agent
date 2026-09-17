@@ -419,6 +419,79 @@ describe("[2026-09-08 — owner allowed-markets booking labels]", () => {
     expect(m?.family).toBe("half");
     expect(mapMarket("Both Halves Under 1.5 - Yes", null)).toBeNull();
   });
+
+  it("[TODO-1b] Goal Bounds resolvePageTarget binds side from HEADER + bare band from LABEL (live capture)", () => {
+    // [2026-09-17 TODO-1b — LIVE-VERIFIED] Captured from the rendered detail page
+    // Brentford v Chelsea (sr:match:72221274):
+    //   header "Goal Bounds - Away" → outcomes 0-1 0-2 1-2 1-3+ 2-3+ 3+
+    //   header "Goal Bounds - Home" → outcomes 0-1 0-2 1-2 1-3+ 2-3+ 3+
+    //   header "Goal Bounds" (bare) → 0-1 0-2 0-3 0-4 1-2 1-3 1-4 1-5+ 2-3 …
+    // The pre-fix matcher built /Away\s*1-3\+/ against the label and never
+    // matched, so every band leg fail-closed to no_outcome (gb_* never bound).
+    const away = mapMarket("Goal Bounds - Away 1-3", null);
+    expect(away?.sportySelection).toBe("Away 1-3+");
+    const awayT = resolvePageTarget(away!, { home: "Brentford", away: "Chelsea" });
+    expect(awayT).not.toBeNull();
+
+    // Side lives on the header — and must be SIDE-QUALIFIED (the old tolerant
+    // /goal\s+bounds/i could bind an Away band to the Home block).
+    expect(awayT!.headerMatches("Goal Bounds - Away")).toBe(true);
+    expect(awayT!.headerMatches("Goal Bounds - Home")).toBe(false);
+    expect(awayT!.headerMatches("Goal Bounds - 1st Half")).toBe(false);
+    expect(awayT!.headerMatches("Goal Bounds")).toBe(false);
+
+    // The label is the BARE band exactly as rendered.
+    expect(awayT!.labelMatches("1-3+")).toBe(true);
+    expect(awayT!.labelMatches(" 1-3+ ")).toBe(true);
+    expect(awayT!.labelMatches("1-3")).toBe(true);
+    // Neighbouring bands and the side-prefixed form must not false-positive.
+    expect(awayT!.labelMatches("2-3+")).toBe(false);
+    expect(awayT!.labelMatches("0-1")).toBe(false);
+    expect(awayT!.labelMatches("Away 1-3+")).toBe(false);
+
+    // Home band mirrors the same shape.
+    const home = mapMarket("Goal Bounds - Home 3-5", null);
+    expect(home?.sportySelection).toBe("Home 3-5+");
+    const homeT = resolvePageTarget(home!, { home: "Brentford", away: "Chelsea" });
+    expect(homeT!.headerMatches("Goal Bounds - Home")).toBe(true);
+    expect(homeT!.headerMatches("Goal Bounds - Away")).toBe(false);
+    expect(homeT!.labelMatches("3-5+")).toBe(true);
+    expect(homeT!.labelMatches("1-3+")).toBe(false);
+
+    // The open-ended top band renders as "3+" (digits then '+', no dash).
+    const top = mapMarket("Goal Bounds - Home 3-5", null);
+    const topT = resolvePageTarget(top!, { home: "Brentford", away: "Chelsea" });
+    expect(topT!.labelMatches("3+")).toBe(true);
+
+    // A side-less Goal Bounds label cannot resolve (the bare block is a
+    // total-goals market, never a team band) — fail-closed, not guessed.
+    const bare = mapMarket("Goal Bounds 1-3", null);
+    if (bare) expect(resolvePageTarget(bare, { home: "Brentford", away: "Chelsea" })).toBeNull();
+  });
+
+  it("[TODO-1b] Both Halves Under 1.5 binds Under only, excluding every both-halves decoy (live capture)", () => {
+    // [2026-09-17 TODO-1b — LIVE-VERIFIED] header "Both Halves Under 1.5",
+    // outcomes "Yes" (3.60) / "No" (1.29); the No leg is the pick.
+    const m = mapMarket("Both Halves Under 1.5 - No", null);
+    const t = resolvePageTarget(m!, { home: "Brentford", away: "Chelsea" });
+    expect(t).not.toBeNull();
+    expect(t!.headerMatches("Both Halves Under 1.5")).toBe(true);
+    expect(t!.labelMatches("No")).toBe(true);
+    expect(t!.labelMatches("Yes")).toBe(false);
+    // The over/under pair shares vocabulary — "under" is load-bearing.
+    expect(t!.headerMatches("Both Halves Over 1.5")).toBe(false);
+    // Every captured decoy carries "both halves" but is NOT the Under market.
+    for (const decoy of [
+      "Home Team to Win Both Halves",
+      "Away Team to Win Both Halves",
+      "Home Team to Score In Both Halves",
+      "Away Team to Score In Both Halves",
+      "Both Teams to Score in Both Halves Yes/No",
+      "Player to score in both halves",
+    ]) {
+      expect(t!.headerMatches(decoy), `decoy must not match: ${decoy}`).toBe(false);
+    }
+  });
 });
 describe("[2026-09-09 — Phase C booking fix: 2nd-half + tolerant AH/OU]", () => {
   it("splits and maps '2nd Half DC Home or Away' (09-08 card: 2 legs failed no market mapping)", () => {

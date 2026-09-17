@@ -1,0 +1,15 @@
+# [E11 / 2026-09-17] Frozen expectation artifacts for the E11 B2 acceptance replay.
+# Source of truth: C:\Users\HP PC\Documents\ORACLE\evid (OUTSIDE the repo, 52.7 MB).
+# Split decision (owner: "you decide", repo-convention-grounded): the SMALL expectation
+# artifacts live in-repo here; sum/ cats/ dec/ scans/ fx/ (120 fixtures each) stay
+# OUT of the repo behind ORACLE_EVID_DIR, sha256-verified by loadEvidCorpus.ts.
+#
+# Format: <sha256>  <filename>   (sha256sum-compatible, two space separator)
+# Regenerate:  python -c "import hashlib,os;d='packages/engine/test/fixtures/evid';[print(hashlib.sha256(open(os.path.join(d,f),'rb').read()).hexdigest(),' '+f) for f in sorted(os.listdir(d)) if f!='MANIFEST.sha256']"
+# Any drift below = the corpus changed; that is an EXPLICIT event, never a silent one.
+df928ceae0ba21e59f081b8d11e8d41aa903be0f2d3a7cb879b3c88234502650  index.txt
+e8b6621591752fcb5d3b4ca044248ddb976d2c6dc79e7b59dc42e17287db4a4d  owner_prices.txt
+c917f3c8f73612b548f684e96dc3ad07fc33d2f84c2d2e528d2938c329733ea4  prices_sel.txt
+4360f75b92567406355b7754f4250e4a78f5d27ca2d85784f497e6c493828fa9  prices_sel2.txt
+1db2e85aeb34c710d6725cfc13d4b80c9a9e5b25e29d7dc26b7f990e7e4e385c  tally2.txt
+44f62794a6a326eafaeb1b91aea6a03e934b0ca28517308f55a7a1b688c64d3f  tally2_board.txt

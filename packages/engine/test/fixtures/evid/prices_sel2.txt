@@ -1,0 +1,47 @@
+==== fxr-fk-krasnodar-v-fk-akron-tolyatti ====
+Over/Under [Main] (total=2.5) - Over 2.5: 1.53 | Under 2.5: 2.45
+Over/Under [Main] (total=3.5) - Over 3.5: 2.30 | Under 3.5: 1.59
+GG/NG [Main] - Yes: 1.82 | No: 1.92
+==== fxr-fk-spartak-moscow-v-fk-rostov ====
+Over/Under [Main] (total=2.5) - Over 2.5: 1.92 | Under 2.5: 1.86
+Over/Under [Main] (total=3.5) - Over 3.5: 3.25 | Under 3.5: 1.33
+GG/NG [Main] - Yes: 1.89 | No: 1.85
+==== fxr-us-avellino-v-palermo-fc ====
+Over/Under [Main] (total=2.5) - Over 2.5: 2.00 | Under 2.5: 1.78
+Over/Under [Main] (total=3.5) - Over 3.5: 3.40 | Under 3.5: 1.30
+GG/NG [Main] - Yes: 1.79 | No: 1.92
+1st Half - Over/Under [Half] (total=0.5) - Over 0.5: 1.41 | Under 0.5: 2.80
+==== fxr-randers-fc-v-odense-boldklub ====
+Over/Under [Main] (total=2.5) - Over 2.5: 1.59 | Under 2.5: 2.30
+Over/Under [Main] (total=3.5) - Over 3.5: 2.40 | Under 3.5: 1.55
+Asian Handicap -1.5 [Main] (hcp=-1.5) - Home (-1.5): 3.60 | Away (+1.5): 1.27
+Asian Handicap -1 [Main] (hcp=-1) - Home (-1.0): 2.95 | Away (+1.0): 1.39
+==== fxr-ca-independiente-avellaneda-v-ca-san-lorenzo-de-almagro ====
+Over/Under [Main] (total=2.5) - Over 2.5: 2.80 | Under 2.5: 1.42
+Over/Under [Main] (total=3.5) - Over 3.5: 5.50 | Under 3.5: 1.14
+Asian Handicap -1.5 [Main] (hcp=-1.5) - Home (-1.5): 4.20 | Away (+1.5): 1.21
+1st Half - Over/Under [Half] (total=0.5) - Over 0.5: 1.60 | Under 0.5: 2.20
+==== fxr-deportivo-pereira-fc-sa-v-ca-bucaramanga ====
+Over/Under [Main] (total=2.5) - Over 2.5: 2.25 | Under 2.5: 1.63
+Over/Under [Main] (total=3.5) - Over 3.5: 4.10 | Under 3.5: 1.23
+==== fxr-ec-juventude-rs-v-athletic-club-sjdr-mg ====
+Over/Under [Main] (total=2.5) - Over 2.5: 2.40 | Under 2.5: 1.55
+Over/Under [Main] (total=3.5) - Over 3.5: 4.50 | Under 3.5: 1.19
+Asian Handicap -1.5 [Main] (hcp=-1.5) - Home (-1.5): 3.00 | Away (+1.5): 1.36
+Asian Handicap -1 [Main] (hcp=-1) - Home (-1.0): 2.25 | Away (+1.0): 1.59
+==== fxr-viktoria-plzen-v-sk-sigma-olomouc ====
+Over/Under [Main] (total=2.5) - Over 2.5: 1.61 | Under 2.5: 2.30
+==== fxr-fc-zurich-v-fc-vaduz ====
+Over/Under [Main] (total=2.5) - Over 2.5: 1.39 | Under 2.5: 2.90
+==== fxr-psv-eindhoven-v-sparta-rotterdam ====
+Over/Under [Main] (total=2.5) - Over 2.5: 1.19 | Under 2.5: 5.10
+==== fxr-mantova-1911-v-sampdoria-genoa ====
+Over/Under [Main] (total=2.5) - Over 2.5: 2.10 | Under 2.5: 1.72
+==== fxr-nk-istra-1961-v-nk-rudes-zagreb ====
+Over/Under [Main] (total=2.5) - Over 2.5: 1.57 | Under 2.5: 2.35
+==== fxr-pec-zwolle-v-feyenoord ====
+Over/Under [Main] (total=2.5) - Over 2.5: 1.38 | Under 2.5: 3.20
+==== fxr-hammarby-if-v-if-brommapojkarna ====
+Over/Under [Main] (total=2.5) - Over 2.5: 1.31 | Under 2.5: 3.40
+==== fxr-hnk-hajduk-split-v-nk-slaven-belupo ====
+Over/Under [Main] (total=2.5) - Over 2.5: 1.36 | Under 2.5: 3.10
