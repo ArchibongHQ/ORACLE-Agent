@@ -334,6 +334,31 @@ export async function sendDailyFixtureReport(): Promise<void> {
       }
       return;
     }
+    // [2026-09-17 E10b — QUARANTINE rollout, owner Option B] A ROW-scope
+    // failure does NOT block the board: the card must always arrive. The
+    // withheld rows are already excluded from the HTML table, the Strength
+    // Index and the booking slip, and the report's own QUARANTINE section
+    // accounts for each one. No extra Telegram message is sent — the
+    // single-delivery law allows exactly ONE document per day and the card
+    // carries the full detail — but the worker log + heartbeat record the
+    // count so a rising quarantine rate is visible without opening the report.
+    const quarantined = pipeline?.harness?.quarantine ?? [];
+    if (quarantined.length > 0) {
+      const quarantinedEnforced = Boolean(pipeline?.harness?.quarantineEnforced);
+      process.stderr.write(
+        `[fixture-report] V-HARNESS: PARTIAL for ${today} — ${quarantined.length} row(s) ` +
+          `${quarantinedEnforced ? "WITHHELD" : "detected (advisory — nothing withheld)"}: ` +
+          `${quarantined
+            .slice(0, 8)
+            .map((q) => `${q.key} ${q.market} [${q.codes.join("+")}]`)
+            .join("; ")}\n`
+      );
+      writeHeartbeat("validationQuarantine", {
+        date: today,
+        count: quarantined.length,
+        enforced: quarantinedEnforced,
+      });
+    }
     if (pipeline?.htmlPath && hasCreds) {
       // [2026-09-12 — 413 delivery fix] The report may exceed Telegram's 50MB
       // sendDocument limit (09-12: 81.6MB → 413 → workbook fallback). The

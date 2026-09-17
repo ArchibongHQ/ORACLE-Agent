@@ -72,10 +72,12 @@ export interface Top39PipelineResult {
     risk: string;
     basis: string;
   }>;
-  /** [2026-09-17 E10 — v3 G-10] Validation-harness verdict (shadow reports,
-   *  live FAIL blocks the render) + whether the board was blocked. */
+  /** [2026-09-17 E10 — v3 G-10] Validation-harness verdict (shadow reports;
+   *  live board-scope FAIL blocks the render, row-scope failures quarantine). */
   harness?: HarnessResult;
   harnessFailed?: boolean;
+  /** [2026-09-17 E10b] Rows withheld by the quarantine (0 unless enforced). */
+  quarantinedCount?: number;
 }
 
 function loadCalibrationFactor(root: string): number | undefined {
@@ -211,19 +213,13 @@ export async function runTop39Pipeline(
     const g = gradeByRow.get(c);
     return { ...c, odds: c.bookOdds ?? 0, conf: g?.grade, gradeStakePct: g?.gradeStakePct };
   });
-  // v3 B-6/X: the Strength Index — best-first re-sort so ranking and section
-  // order are both explicit (never narrated).
-  const strengthIndexList = strengthIndex(
-    graded.map((g) => ({
-      home: g.row.home,
-      away: g.row.away,
-      market: g.row.market,
-      grade: g.grade,
-      indicatorCount: g.indicatorCount,
-      stakePct: g.row.stakePct,
-      bookOdds: g.row.bookOdds ?? 0,
-    }))
-  ).map((r, i) => ({ rank: i + 1, ...r }));
+  // [2026-09-17 E10b — QUARANTINE] The row identity the harness quarantines
+  // and the pipeline withholds. Market-level, so a bad price on ONE market
+  // never removes a clean sibling market row of the same fixture.
+  const rowIdOf = (c: { home: string; away: string; market: string }): string =>
+    `${c.home}|${c.away}::${c.market}`;
+  // v3 B-6/X: the Strength Index is computed AFTER the harness block below, so
+  // a quarantined row can never appear in the best-first ranking.
 
   // ── [2026-09-14 E8 — v3 W] Web-gate status + deviation-risk list ───────────
   // Status from a BLOCKED fetch (empty sidecar) through PARTIAL/VERIFIED per
@@ -280,6 +276,8 @@ export async function runTop39Pipeline(
       const sn = cr.scoringN as { home?: number | null; away?: number | null } | undefined;
       return {
         key: `${home}|${away}`,
+        // [2026-09-17 E10b] Market-level row identity = the quarantine unit.
+        rowId: rowIdOf({ home, away, market: cr.market as string }),
         market: cr.market as string,
         odds: (cr.bookOdds as number | undefined) ?? (cr.odds as number | undefined) ?? 0,
         modelProb: (cr.modelProb as number | undefined) ?? null,
@@ -323,23 +321,80 @@ export async function runTop39Pipeline(
       fixtureReports: (slate.fixtureReports ?? []) as Array<{ status?: string | null }>,
       fixturesScraped: (index.events ?? []).length,
       checklist: loadHarnessChecklist(root),
-      v3Blocking: harnessMode === "live",
+      // [2026-09-17 E10b] V-3 is its OWN gate, default OFF: a missing human
+      // spot-check must never withhold the owner's card. The harness mode only
+      // decides ENFORCEMENT (board-scope fail-closed + row quarantine).
+      v3Blocking: process.env.ORACLE_V3_CHECKLIST_REQUIRED === "true",
+      enforce: harnessMode === "live",
     });
-    harnessFailed = harnessMode === "live" && harness.verdict === "FAIL";
+    harnessFailed = harnessMode === "live" && harness.boardBlocked;
     process.stdout.write(
       `[pipeline] V-HARNESS: ${harness.verdict} (mode=${harness.mode}, ` +
-        `V-1 ${harness.v1.matched}/${harness.v1.sampled} matched · ${harness.v1.skipped} skipped, V-3 ${harness.v3})\n`
+        `V-1 ${harness.v1.matched}/${harness.v1.sampled} matched · ${harness.v1.skipped} skipped, ` +
+        `V-3 ${harness.v3}, quarantine ${harness.quarantine.length}` +
+        `${harness.quarantineEnforced ? " ENFORCED" : " advisory"})\n`
     );
     if (harnessFailed) {
+      // BOARD-scope only: the counting itself is suspect ⇒ fail-closed.
       process.stdout.write(
-        `[pipeline] V-HARNESS FAIL — board BLOCKED: ${harness.checks
-          .filter((c) => !c.ok)
+        `[pipeline] V-HARNESS FAIL — board BLOCKED (board-scope): ${harness.checks
+          .filter((c) => !c.ok && c.scope !== "row")
           .map((c) => `${c.code}(${c.detail})`)
           .join("; ")
           .slice(0, 1500)}\n`
       );
     }
+    if (harness.quarantine.length > 0) {
+      process.stdout.write(
+        `[pipeline] V-HARNESS quarantine${harness.quarantineEnforced ? " (WITHHELD)" : " (advisory)"}: ` +
+          `${harness.quarantine
+            .slice(0, 12)
+            .map((q) => `${q.key} · ${q.market} [${q.codes.join("+")}]`)
+            .join("; ")}\n`
+      );
+    }
   }
+
+  // ── [2026-09-17 E10b — QUARANTINE rollout (owner Option B)] ──────────────
+  // The owner's rule: the card must ALWAYS arrive. So a corrupt ROW is
+  // withheld instead of the whole board: quarantined rows never reach the HTML
+  // table, the Strength Index ranking or the booking slip — every clean row
+  // still ships, and the report's QUARANTINE section names exactly what was
+  // withheld and why (code + human detail). A BOARD-scope failure is the one
+  // case that still withholds the board (above), because a broken counter
+  // makes every row's evidence suspect.
+  // Shadow mode reports the same list WITHOUT withholding — a board mutation
+  // stays behind the flag until the E11 corpus replay clears it.
+  const quarantinedRowIds = new Set(
+    harness != null && harness.quarantineEnforced ? harness.quarantinedRowIds : []
+  );
+  const boardRows = rendererRows.filter((c) => !quarantinedRowIds.has(rowIdOf(c)));
+  const quarantinedRows = rendererRows.filter((c) => quarantinedRowIds.has(rowIdOf(c)));
+  // The log reports the DISCOVERED set (shadow discovers without withholding,
+  // so the enforced partition above is empty there).
+  const discovered = harness?.quarantine ?? [];
+  if (discovered.length > 0) {
+    process.stdout.write(
+      `[pipeline] quarantine${harness?.quarantineEnforced ? " (WITHHELD)" : " (advisory — not withheld)"}: ` +
+        `${discovered.length} row(s) of ${rendererRows.length}\n`
+    );
+  }
+
+  // ── [2026-09-14 E7+E9 — v3 X/H-7/B-6] Strength Index (best-first) ────────
+  // Computed AFTER the harness so a withheld row can never be recommended.
+  const strengthIndexList = strengthIndex(
+    graded
+      .filter((g) => !quarantinedRowIds.has(rowIdOf(g.row)))
+      .map((g) => ({
+        home: g.row.home,
+        away: g.row.away,
+        market: g.row.market,
+        grade: g.grade,
+        indicatorCount: g.indicatorCount,
+        stakePct: g.row.stakePct,
+        bookOdds: g.row.bookOdds ?? 0,
+      }))
+  ).map((r, i) => ({ rank: i + 1, ...r }));
 
   // [C3] Just-outside reserves — next 5 ranked candidates not selected.
   const reserves = (slate.candidates ?? [])
@@ -361,16 +416,22 @@ export async function runTop39Pipeline(
     // [2026-09-14 E8 — v3 W] WEB-GATE status + deviation-risk rows (audit
     // header + JSON artifact; the renderer lists them when BLOCKED).
     webGate,
-    deviationRisk: webGate.status === "BLOCKED" ? deviationRiskRows(rendererRows) : [],
+    deviationRisk: webGate.status === "BLOCKED" ? deviationRiskRows(boardRows) : [],
     // [2026-09-17 E10 — v3 G-10] Harness verdict rides the artifact (audit
     // provenance); in shadow mode a FAIL is visible without blocking.
     ...(harness ? { validationHarness: harness } : {}),
+    // [2026-09-17 E10b — quarantine rollout] Top-level alias of
+    // validationHarness.quarantine: the withheld rows with every reason code,
+    // so the renderer's QUARANTINE section reads one obvious key. In shadow
+    // mode the identical list ships as ADVISORY (nothing was withheld).
+    ...(harness ? { quarantine: harness.quarantine } : {}),
     // [2026-09-17 TODO-C prep] Board-count facts for the owner's 44/42/39
     // confirmation: the board ships MARKET rows (outputSize 50) while the
     // tally board counts FIXTURES (44 rows / 42 seated on the 09-13 corpus).
     // E10/E11 assert the per-fixture ladder CONTRACT, not a row count.
     boardCounts: {
-      selectedRows: rendererRows.length,
+      selectedRows: boardRows.length,
+      quarantinedRows: quarantinedRows.length,
       fixtureReports: (slate.fixtureReports ?? []).length,
       statusMix: Object.entries(
         (slate.fixtureReports ?? []).reduce<Record<string, number>>((acc, fr) => {
@@ -385,8 +446,8 @@ export async function runTop39Pipeline(
     fixtureCount: slate.fixtureCount ?? selectedSet.size,
     indexSource: index.source ?? "sidecar",
     feedHealth,
-    top39: rendererRows,
-    selectedTop39: rendererRows,
+    top39: boardRows,
+    selectedTop39: boardRows,
     // [2026-09-14 E7+E9 — v3 X] Per-row Confidence grades (renderer Conf
     // column) + the best-first Strength Index (B-6: ranking made explicit).
     strengthIndex: strengthIndexList,
@@ -447,7 +508,7 @@ export async function runTop39Pipeline(
   // outcome inside `market` with no side — mapMarket now splits combined
   // labels (the rawOutcome fix), so side stays null here.
   const bookingEnabled = process.env.ENABLE_SPORTYBET_BOOKING !== "false";
-  if (bookingEnabled && rendererRows.length > 0) {
+  if (bookingEnabled && boardRows.length > 0) {
     // [2026-09-07 owner fix] The engine candidates carry NO eventId (they are
     // ranked rows, not SportyBet events) — resolve it from the loaded index by
     // team-name match so bookAccumulator can open the event page. Without this
@@ -469,7 +530,9 @@ export async function runTop39Pipeline(
     try {
       const { isBannedEventId } = await import("@oracle/runtime");
       const { bookAccumulator } = await import("@oracle/booking");
-      const picks = rendererRows
+      // [2026-09-17 E10b] Only the SHIPPED rows are booked — a quarantined row
+      // must never reach the booking slip (its price/legality is unverified).
+      const picks = boardRows
         .map((c) => ({
           home: c.home,
           away: c.away,
@@ -620,11 +683,11 @@ export async function runTop39Pipeline(
     htmlPath: harnessFailed ? null : htmlPath,
     htmlPartPaths,
     viableCount: slate.viableCount,
-    selectedCount: slate.fixtureCount ?? rendererRows.length,
+    selectedCount: slate.fixtureCount ?? boardRows.length,
+    /** [2026-09-17 E10b] Rows withheld by the quarantine (0 unless enforced). */
+    quarantinedCount: quarantinedRows.length,
     ...(webGate != null ? { webGate } : {}),
-    ...(webGate?.status === "BLOCKED"
-      ? { deviationRiskRows: deviationRiskRows(rendererRows) }
-      : {}),
+    ...(webGate?.status === "BLOCKED" ? { deviationRiskRows: deviationRiskRows(boardRows) } : {}),
     ...(harness ? { harness } : {}),
     ...(harnessFailed ? { harnessFailed: true } : {}),
   };

@@ -19,17 +19,33 @@
  *        reconciling with the scraped-fixture count over the known status set.
  *   V-3  the persistent hand spot-check checklist artifact
  *        (.tmp/v3_harness_checklist.json: analyst initials + ≥3 fixture ids
- *        + outcome) must be present-and-valid when the harness runs in
- *        blocking mode; advisory mode records PENDING without failing.
+ *        + outcome) must be present-and-valid when ORACLE_V3_CHECKLIST_REQUIRED
+ *        is on; advisory otherwise (the badge shows V-3 PENDING).
  *
  * MODE (ORACLE_V3_HARNESS — same tri-state law as ORACLE_V3_TALLY):
- *   "shadow"  DEFAULT. Run + report in the payload + log; NEVER blocks.
- *   "live"    FAIL blocks the board (no render) + the worker fires the
- *             operational alert. Flip only after the E11 corpus replay shows
- *             zero false-FAILs on the 09-13 artefacts.
+ *   "shadow"  DEFAULT. Run + report in the payload + log; NEVER blocks and
+ *             NEVER withholds a row (the payload lists what WOULD be
+ *             quarantined so the owner can see the gate working).
+ *   "live"    ENFORCE. A BOARD-scope failure blocks the board (no render) +
+ *             the worker fires the operational alert; ROW-scope failures
+ *             quarantine just those rows — the clean board still ships with a
+ *             `QUARANTINE` section + `V-HARNESS: PARTIAL` badge (owner
+ *             directive 2026-09-17: the card must always arrive).
  *   "off"     no harness at all (rollback).
  * An unrecognised value falls back to the SAFE shadow default (a typo can
  * never silently go live). Pure core; the only IO is the checklist loader.
+ *
+ * V-3 is INDEPENDENT of the mode: ORACLE_V3_CHECKLIST_REQUIRED=true makes a
+ * missing hand spot-check a board-scope failure; otherwise V-3 reports PENDING
+ * in the badge without ever withholding the owner's card.
+ *
+ * VERDICT (2026-09-17 E10b — quarantine rollout, owner Option B):
+ *   PASS     nothing tripped.
+ *   PARTIAL  ROW-scope failures only ⇒ those rows are withheld and listed in
+ *            the report's QUARANTINE section; every clean row still ships.
+ *   FAIL     BOARD-scope failure (V-1 tally divergence / status mix / required
+ *            checklist) ⇒ the counting itself is suspect, so the whole board is
+ *            withheld — a clean row cannot be trusted when the counter is broken.
  */
 
 import { existsSync, readFileSync } from "node:fs";
@@ -361,7 +377,31 @@ export interface HarnessCheck {
   code: string;
   ok: boolean;
   detail: string;
+  /** [2026-09-17 E10b — QUARANTINE rollout] Blast radius of a failure.
+   *  "board" (DEFAULT when omitted ⇒ fail-closed) — the COUNTING itself is
+   *  suspect (V-1 two-path tally divergence, status-mix reconciliation) or a
+   *  required human gate is missing ⇒ the whole board is withheld.
+   *  "row"   — one board row is LOCALLY corrupt (phantom fixture, price not in
+   *  the captured odds payload, out-of-range rate/n/counter, illegal id, stale
+   *  kickoff) ⇒ only THAT row is quarantined and withheld; the clean rows of
+   *  the same fixture and every other row still ship (owner directive
+   *  2026-09-17: the card must always arrive). */
+  scope?: "board" | "row";
+  /** Row identity `${home}|${away}::${market}` for scope="row" failures. */
+  rowId?: string;
 }
+
+/** One withheld board row + every reason code that tripped it. */
+export interface QuarantineEntry {
+  rowId: string;
+  key: string;
+  market: string;
+  odds: number;
+  codes: string[];
+  reasons: string[];
+}
+
+export type HarnessVerdict = "PASS" | "PARTIAL" | "FAIL";
 
 /** Per-family counter caps. The v3 grammar quoted G≤6.5/H≤3/C≤3 against its
  *  tally rules; the engine's indicator set has grown (E6 shot-volume, Phase-D
@@ -380,7 +420,11 @@ export interface HarnessSample {
 }
 
 export interface HarnessRow {
+  /** Fixture identity `${home}|${away}`. */
   key: string;
+  /** ROW identity `${home}|${away}::${market}` — the quarantine unit (a bad
+   *  price on one market must not withhold a clean sibling market row). */
+  rowId: string;
   market: string;
   odds: number;
   modelProb: number | null;
@@ -415,17 +459,35 @@ export interface HarnessInput {
    *  engine emits one report per scraped fixture, incl. skipped/vetoed rows). */
   fixturesScraped: number;
   checklist: HarnessChecklist | null;
-  /** live ⇒ V-3 missing/invalid and any check failure block the board. */
+  /** The V-3 hand spot-check checklist is REQUIRED (own env,
+   *  ORACLE_V3_CHECKLIST_REQUIRED): a missing/invalid artifact is a
+   *  board-scope failure. Independent of `enforce` so the owner's card is
+   *  never withheld merely because a human box is unticked — it shows
+   *  `V-3 PENDING` in the badge instead. */
   v3Blocking: boolean;
+  /** [2026-09-17 E10b] live ⇒ ENFORCE: board-scope failures block the render
+   *  and the quarantined rows are withheld from the shipped board. Shadow ⇒
+   *  report only (the payload lists what WOULD be withheld). Defaults to
+   *  `v3Blocking` when omitted (a blocking checklist implies live). */
+  enforce?: boolean;
 }
 
 export interface HarnessResult {
   mode: "live" | "shadow";
-  verdict: "PASS" | "FAIL";
+  /** PASS = nothing tripped · PARTIAL = row-local quarantines only (the board
+   *  still ships without those rows) · FAIL = board-scope failure. */
+  verdict: HarnessVerdict;
   checks: HarnessCheck[];
   v1: { sampled: number; matched: number; skipped: number; mismatches: string[] };
   v3: "PASS" | "PENDING" | "FAIL";
   ranAt: string;
+  /** Board-scope failure present ⇒ fail-closed (render withheld in live mode). */
+  boardBlocked: boolean;
+  /** Row-local failures, grouped one entry per row (all codes that tripped it). */
+  quarantine: QuarantineEntry[];
+  quarantinedRowIds: string[];
+  /** True in live mode: the quarantined rows are withheld from the board. */
+  quarantineEnforced: boolean;
 }
 
 /** Even-spacing deterministic sample of up to `n` items (no RNG — re-runs
@@ -476,6 +538,9 @@ export function runValidationHarness(input: HarnessInput): HarnessResult {
       checks.push({
         code: "V1-MISMATCH",
         ok: false,
+        // BOARD scope: the two independent counters disagree ⇒ the counting
+        // path itself is suspect, so no row on this board can be trusted.
+        scope: "board",
         detail: `independent re-derivation disagrees with the engine for ${s.key}`,
       });
     }
@@ -491,6 +556,11 @@ export function runValidationHarness(input: HarnessInput): HarnessResult {
 
   // ── V-2 invariant battery over the selected board ──
   for (const r of input.rows) {
+    // [2026-09-17 E10b — QUARANTINE rollout] Every check this row's battery
+    // pushes is ROW scope (the post-pass at the end of this loop stamps scope
+    // + rowId): the corruption is local, so only this row is withheld while
+    // the rest of the board ships.
+    const rowCheckStart = checks.length;
     if (!r.inIndex) {
       checks.push({ code: "V2-PHANTOM", ok: false, detail: `${r.key} not in the scraped index` });
     } else if (r.catalogue.length === 0) {
@@ -558,6 +628,14 @@ export function runValidationHarness(input: HarnessInput): HarnessResult {
         });
       }
     }
+    // [2026-09-17 E10b] Stamp this row's invariant failures as ROW-scoped.
+    for (let i = rowCheckStart; i < checks.length; i++) {
+      const c = checks[i];
+      if (c) {
+        c.scope = "row";
+        c.rowId = r.rowId;
+      }
+    }
   }
   // Status-mix reconciliation. fixtureReports carry one row per SCRAPED
   // fixture (the engine emits SKIPPED/GATE_VETOED rows too), so the total
@@ -609,6 +687,10 @@ export function runValidationHarness(input: HarnessInput): HarnessResult {
     checks.push({
       code: "V3-CHECKLIST",
       ok: !input.v3Blocking,
+      // BOARD scope: a required human gate is missing ⇒ explicit board-scope
+      // failure (only when ORACLE_V3_CHECKLIST_REQUIRED is on — otherwise this
+      // stays advisory and the badge shows V-3 PENDING).
+      scope: "board",
       detail: input.v3Blocking
         ? "checklist missing/invalid in blocking mode — hand spot-check not evidenced"
         : "checklist pending (advisory mode — run the 3-fixture hand spot-check)",
@@ -616,9 +698,37 @@ export function runValidationHarness(input: HarnessInput): HarnessResult {
   }
 
   const failed = checks.filter((c) => !c.ok);
+  // [2026-09-17 E10b — QUARANTINE rollout] Split the failures by blast radius:
+  // board-scope ⇒ fail-closed (counting suspect / required gate missing);
+  // row-scope ⇒ withhold THAT row, ship the rest of the board.
+  const boardFailures = failed.filter((c) => c.scope !== "row");
+  const rowFailures = failed.filter((c) => c.scope === "row");
+  const rowById = new Map(input.rows.map((r) => [r.rowId, r]));
+  const grouped = new Map<string, QuarantineEntry>();
+  for (const c of rowFailures) {
+    const id = c.rowId ?? c.detail;
+    let e = grouped.get(id);
+    if (!e) {
+      const r = c.rowId != null ? rowById.get(c.rowId) : undefined;
+      e = {
+        rowId: id,
+        key: r?.key ?? id,
+        market: r?.market ?? "",
+        odds: r?.odds ?? 0,
+        codes: [],
+        reasons: [],
+      };
+      grouped.set(id, e);
+    }
+    e.codes.push(c.code);
+    e.reasons.push(c.detail);
+  }
+  const quarantine = [...grouped.values()];
+  const boardBlocked = boardFailures.length > 0;
+  const enforce = input.enforce ?? input.v3Blocking;
   return {
-    mode: input.v3Blocking ? "live" : "shadow",
-    verdict: failed.length === 0 ? "PASS" : "FAIL",
+    mode: enforce ? "live" : "shadow",
+    verdict: boardBlocked ? "FAIL" : quarantine.length > 0 ? "PARTIAL" : "PASS",
     checks,
     v1: {
       sampled: input.samples.length,
@@ -628,6 +738,10 @@ export function runValidationHarness(input: HarnessInput): HarnessResult {
     },
     v3,
     ranAt: new Date().toISOString(),
+    boardBlocked,
+    quarantine,
+    quarantinedRowIds: quarantine.map((q) => q.rowId),
+    quarantineEnforced: enforce,
   };
 }
 

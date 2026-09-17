@@ -91,7 +91,7 @@ function harnessInput(overrides?: Partial<HarnessInput>): HarnessInput {
 }
 
 function harnessRow(overrides?: Partial<HarnessRow>): HarnessRow {
-  return {
+  const base = {
     key: "Alpha|Beta",
     market: "over_2_5",
     odds: 1.85,
@@ -108,6 +108,12 @@ function harnessRow(overrides?: Partial<HarnessRow>): HarnessRow {
     catalogue: ["1.85", "2.1"],
     ...overrides,
   };
+  // [2026-09-17 E10b] rowId is the quarantine unit — derive it from key+market
+  // unless a case overrides it explicitly.
+  return {
+    ...base,
+    rowId: overrides?.rowId ?? `${base.key}::${base.market}`,
+  } as HarnessRow;
 }
 
 describe("validationHarness — E10 v3 G-10", () => {
@@ -140,7 +146,10 @@ describe("validationHarness — E10 v3 G-10", () => {
         ],
       })
     );
+    // BOARD-scope: a two-path tally divergence makes every row suspect.
     expect(res.verdict).toBe("FAIL");
+    expect(res.boardBlocked).toBe(true);
+    expect(res.quarantine).toEqual([]);
     expect(res.checks.some((c) => c.code === "V1-MISMATCH" && !c.ok)).toBe(true);
     expect(res.v1.mismatches[0]).toContain("Alpha|Beta");
   });
@@ -192,7 +201,83 @@ describe("validationHarness — E10 v3 G-10", () => {
     expect(codes).toContain("V2-CAP-SUPPRESSION");
     expect(codes).toContain("V2-ID");
     expect(codes).toContain("V2-KO");
-    expect(res.verdict).toBe("FAIL");
+    // [2026-09-17 E10b] ROW-scope failures QUARANTINE instead of blocking the
+    // board: the clean rows still ship, the bad rows are withheld.
+    expect(res.verdict).toBe("PARTIAL");
+    expect(res.boardBlocked).toBe(false);
+    expect(res.quarantinedRowIds).toHaveLength(7);
+    expect(res.quarantinedRowIds).toContain("Ghost|Row::over_2_5");
+  });
+
+  it("E10b quarantine: codes group per row; the clean row is never listed", () => {
+    const res = runValidationHarness(
+      harnessInput({
+        rows: [
+          harnessRow({ key: "Clean|Row" }),
+          harnessRow({
+            key: "Bad|Row",
+            odds: 9.99,
+            catalogue: ["1.85"],
+            modelProb: 1.4,
+            nHome: 0,
+          }),
+        ],
+      })
+    );
+    expect(res.verdict).toBe("PARTIAL");
+    expect(res.quarantinedRowIds).toEqual(["Bad|Row::over_2_5"]);
+    const entry = res.quarantine[0]!;
+    expect(entry.codes).toContain("V2-PRICE");
+    expect(entry.codes).toContain("V2-RATE");
+    expect(entry.codes).toContain("V2-N");
+    expect(entry.odds).toBe(9.99);
+    expect(entry.reasons.length).toBe(entry.codes.length);
+  });
+
+  it("E10b quarantine is MARKET-level: a bad market never removes a clean sibling market row", () => {
+    const res = runValidationHarness(
+      harnessInput({
+        rows: [
+          harnessRow({ key: "Same|Fixture", market: "over_2_5" }),
+          harnessRow({ key: "Same|Fixture", market: "btts", odds: 7.77, catalogue: ["1.85"] }),
+        ],
+      })
+    );
+    expect(res.quarantinedRowIds).toEqual(["Same|Fixture::btts"]);
+    expect(res.quarantine[0]!.market).toBe("btts");
+    expect(res.verdict).toBe("PARTIAL");
+  });
+
+  it("E10b enforce law: shadow discovers without withholding; live enforces but still ships a row-scope board", () => {
+    const rows = [harnessRow({ key: "Bad|Row", odds: 9.99, catalogue: ["1.85"] })];
+    const shadow = runValidationHarness(harnessInput({ rows, enforce: false }));
+    expect(shadow.mode).toBe("shadow");
+    expect(shadow.verdict).toBe("PARTIAL");
+    expect(shadow.quarantineEnforced).toBe(false);
+    expect(shadow.quarantine).toHaveLength(1);
+    expect(shadow.boardBlocked).toBe(false);
+
+    const live = runValidationHarness(harnessInput({ rows, enforce: true }));
+    expect(live.mode).toBe("live");
+    expect(live.quarantineEnforced).toBe(true);
+    expect(live.verdict).toBe("PARTIAL");
+    expect(live.boardBlocked).toBe(false);
+    expect(live.quarantinedRowIds).toEqual(["Bad|Row::over_2_5"]);
+  });
+
+  it("E10b V-3 is its OWN gate: a missing checklist never blocks unless required", () => {
+    const live = runValidationHarness(
+      harnessInput({ enforce: true, v3Blocking: false, checklist: null })
+    );
+    expect(live.mode).toBe("live");
+    expect(live.v3).toBe("PENDING");
+    expect(live.verdict).toBe("PASS");
+    expect(live.boardBlocked).toBe(false);
+    const required = runValidationHarness(
+      harnessInput({ enforce: true, v3Blocking: true, checklist: null })
+    );
+    expect(required.verdict).toBe("FAIL");
+    expect(required.boardBlocked).toBe(true);
   });
 
   it("V-2: a clean row PASSes and the status mix reconciles", () => {
