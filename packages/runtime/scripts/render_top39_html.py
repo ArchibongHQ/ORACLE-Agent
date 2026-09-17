@@ -1295,6 +1295,69 @@ def main():
             f'<th>Market</th></tr></thead><tbody>{dev_rows}</tbody></table></div>'
         )
     web_gate_html = wg_badge + dev_html
+
+    # [2026-09-17 E10b — v3 G-10 quarantine rollout] V-HARNESS verdict badge +
+    # the QUARANTINE section. Owner Option B: a corrupt ROW is withheld, never
+    # the whole board, so the card ALWAYS arrives with a visible account of
+    # what was held back and why. A board-scope failure still withholds the
+    # board entirely (no HTML is rendered at all in that case), therefore
+    # anything rendered here is PASS, PARTIAL (rows withheld) or an advisory
+    # list recorded in shadow mode.
+    vh = data.get('validationHarness') or {}
+    vh_verdict = str(vh.get('verdict') or '')
+    quar = data.get('quarantine') or vh.get('quarantine') or []
+    vh_html = ''
+    if vh_verdict:
+        vh_mark = {'PASS': '✅', 'PARTIAL': '⚠️'}.get(vh_verdict, '❌')
+        v1 = vh.get('v1') or {}
+        vh_enforced = bool(vh.get('quarantineEnforced'))
+        board_scope_fails = [
+            c for c in (vh.get('checks') or [])
+            if (not c.get('ok')) and c.get('scope') != 'row'
+        ]
+        vh_html = (
+            f'<div class="summary"><h2>{vh_mark} V-HARNESS: {esc(vh_verdict)} — '
+            f'mode={esc(str(vh.get("mode", "")))}'
+            f'{" (ENFORCED)" if vh_enforced else " (advisory)"}</h2>'
+            '<p>V-1 independent two-path tally re-run: '
+            f'{v1.get("matched", 0)}/{v1.get("sampled", 0)} exact-matched, '
+            f'{v1.get("skipped", 0)} skipped (no raw stats). '
+            f'V-2 board-scope failures: {len(board_scope_fails)}. '
+            f'V-2 row-scope quarantines: {len(quar)}. '
+            f'V-3 hand spot-check: {esc(str(vh.get("v3", "")))}.</p></div>'
+        )
+    if quar:
+        q_enforced = bool(vh.get('quarantineEnforced'))
+        qrows = ''.join(
+            f'<tr><td>{esc(str(q.get("key", "")))}</td>'
+            f'<td>{esc(str(q.get("market", "")))}</td>'
+            f'<td>{esc(str(q.get("odds", "")))}</td>'
+            f'<td><b>{esc(", ".join(str(c) for c in (q.get("codes") or [])))}</b></td>'
+            f'<td>{esc(" · ".join(str(r) for r in (q.get("reasons") or [])))}</td></tr>'
+            for q in quar
+        )
+        q_state = (
+            'WITHHELD from this card'
+            if q_enforced
+            else 'detected — advisory only (shadow mode withheld nothing)'
+        )
+        q_effect = (
+            'excluded from the table above, the Strength Index and the booking '
+            'slip — a withheld row is never booked'
+            if q_enforced
+            else 'reported for inspection; nothing was withheld'
+        )
+        harness_html = vh_html + (
+            '<div class="summary"><h3>🚫 QUARANTINE — '
+            f'{len(quar)} row(s) {esc(q_state)}</h3>'
+            f'<p>These rows failed a row-level integrity rule, so they are {q_effect}. '
+            'Clean rows of the same fixture and the rest of the board shipped '
+            'normally.</p>'
+            '<table><thead><tr><th>Fixture</th><th>Market</th><th>Odds</th>'
+            f'<th>Reason code(s)</th><th>Detail</th></tr></thead><tbody>{qrows}</tbody></table></div>'
+        )
+    else:
+        harness_html = vh_html
     census = data.get('vetoCensus') or {}
     census_total = census.get('total') or 0
     census_rows = ''.join(
@@ -1587,6 +1650,8 @@ tbody tr:hover{{background:var(--surface)}}
 {reserves_section}
 
 {fixtures_section}
+
+{harness_html}
 
 {web_gate_html}
 
