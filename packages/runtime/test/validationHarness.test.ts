@@ -1,0 +1,266 @@
+/**
+ * [2026-09-17 E10 — v3 G-10] Validation-harness tests. The V-1 parity case is
+ * the load-bearing one: the independent re-derivation must EXACTLY match the
+ * engine's deriveDataConsumption counters on a stats blob that exercises
+ * every indicator (10 GOALS · 3 FH · 5 CORNERS · 4 SUPPRESSION + HT-INEL).
+ * The mutation cases then prove each V-2 rule catches its corruption.
+ */
+
+import { deriveDataConsumption } from "@oracle/engine";
+import { describe, expect, it } from "vitest";
+import {
+  deterministicSample,
+  extractPriceCatalogue,
+  type HarnessInput,
+  type HarnessRow,
+  parseHarnessMode,
+  rederiveConfluence,
+  runValidationHarness,
+} from "../src/validationHarness.js";
+
+// A stats blob exercising every indicator. HOME is counts-shaped (A-10: 10>5),
+// AWAY is rate-shaped, away's scoring_1h_rate is "—" (HT-INEL marker).
+const richStats: Record<string, unknown> = {
+  stats: {
+    xg: { home: { xgf: 2.1 }, away: { xgf: 0.9 } },
+    goals: { home: { avg_scored: 2.0 }, away: { avg_scored: 1.4 } },
+    scoringConceding: {
+      home: {
+        scored_avg: 10,
+        conceded_avg: 4,
+        matches: 5,
+        btts_rate: 3, // ÷5 ⇒ 0.6
+        failed_to_score_rate: 0.5, // ÷5 ⇒ 0.1
+        clean_sheet_rate: 5, // ÷5 ⇒ 1.0
+        scoring_1h_rate: 3.1, // ÷5 ⇒ 0.62
+      },
+      away: {
+        scored_avg: 1.6,
+        conceded_avg: 1.1,
+        matches: 5,
+        btts_rate: 0.5,
+        failed_to_score_rate: 0.2,
+        clean_sheet_rate: 0.3,
+        scoring_1h_rate: "—", // present-but-invalid ⇒ H-INEL
+      },
+    },
+    possessionValue: {
+      home: { shots_on_target_avg: 4.0, shots_off_target_avg: 4.0, shots_blocked_avg: 2.0 },
+      away: { shots_on_target_avg: 4.0, shots_off_target_avg: 3.0, shots_blocked_avg: 1.0 },
+    },
+    recentGoals: { home: { scored_avg: 3.0 }, away: { scored_avg: 1.0 } },
+    overunder: {
+      home: { over_2_5: 0.7, over_3_5: 0.2 },
+      away: { over_2_5: 0.55, over_3_5: 0.1 },
+    },
+    recentCorners: { home: 7, away: 6 },
+    recentCornersAgainst: { home: 4, away: 5 },
+    h2h: {
+      total: 5,
+      matches: [
+        { home_goals: 2, away_goals: 2, home_corners: 9 },
+        { home_goals: 1, away_goals: 3, home_corners: 7 },
+        { home_goals: 3, away_goals: 1, home_corners: 11 },
+        { home_goals: 0, away_goals: 1, home_corners: 5 },
+        { home_goals: 1, away_goals: 1, home_corners: 8 },
+      ],
+    },
+    recentMatchDetails: {
+      home: [
+        { gf: 3, htGf: 1 },
+        { gf: 2, htGf: 1 },
+        { gf: 4, htGf: 2 },
+      ],
+      away: [{ gf: 1, htGf: 1 }],
+    },
+  },
+};
+
+function harnessInput(overrides?: Partial<HarnessInput>): HarnessInput {
+  return {
+    date: "2026-09-17",
+    cutoffUtc: "2026-09-17T08:00:00.000Z",
+    samples: [],
+    rows: [],
+    fixtureReports: [{ status: "ANALYZED" }],
+    fixturesScraped: 1,
+    checklist: null,
+    v3Blocking: false,
+    ...overrides,
+  };
+}
+
+function harnessRow(overrides?: Partial<HarnessRow>): HarnessRow {
+  return {
+    key: "Alpha|Beta",
+    market: "over_2_5",
+    odds: 1.85,
+    modelProb: 0.55,
+    nHome: 5,
+    nAway: 5,
+    goalsCount: 4,
+    fhCount: 0,
+    cornersCount: 0,
+    suppCount: 0,
+    eventId: "72477404",
+    kickoffUtc: "2026-09-17T15:00:00.000Z",
+    inIndex: true,
+    catalogue: ["1.85", "2.1"],
+    ...overrides,
+  };
+}
+
+describe("validationHarness — E10 v3 G-10", () => {
+  it("V-1 parity: the independent re-derivation EXACTLY matches the engine counters", () => {
+    const fx = {
+      eventId: "1",
+      home: "Alpha",
+      away: "Beta",
+      rawScraped: richStats,
+    } as unknown as Parameters<typeof deriveDataConsumption>[0];
+    const engine = deriveDataConsumption(fx);
+    const mine = rederiveConfluence(richStats);
+    expect(mine).not.toBeNull();
+    expect(mine?.goals).toBe(engine.goalConfluence?.count ?? 0);
+    expect(mine?.fh).toBe(engine.fhConfluence?.count ?? 0);
+    expect(mine?.corners).toBe(engine.cornerConfluence?.count ?? 0);
+    expect(mine?.suppression).toBe(engine.suppressionConfluence?.count ?? 0);
+    expect(mine?.htIneligible).toBe(true);
+  });
+
+  it("V-1: a mutated engine count trips V1-MISMATCH and FAILs the harness", () => {
+    const res = runValidationHarness(
+      harnessInput({
+        samples: [
+          {
+            key: "Alpha|Beta",
+            engine: { goals: 9, fh: 3, corners: 4, suppression: 1 }, // corners mutated
+            rawStats: richStats,
+          },
+        ],
+      })
+    );
+    expect(res.verdict).toBe("FAIL");
+    expect(res.checks.some((c) => c.code === "V1-MISMATCH" && !c.ok)).toBe(true);
+    expect(res.v1.mismatches[0]).toContain("Alpha|Beta");
+  });
+
+  it("V-1: a clean board PASSes; absent raw stats SKIPS without failing", () => {
+    const res = runValidationHarness(
+      harnessInput({
+        samples: [
+          {
+            key: "Alpha|Beta",
+            engine: { goals: 9, fh: 2, corners: 5, suppression: 1 },
+            rawStats: richStats,
+          },
+          {
+            key: "Gamma|Delta",
+            engine: { goals: 0, fh: 0, corners: 0, suppression: 0 },
+            rawStats: null,
+          },
+        ],
+      })
+    );
+    expect(res.v1).toEqual({ sampled: 2, matched: 1, skipped: 1, mismatches: [] });
+    expect(res.checks.find((c) => c.code === "V1-TALLY")?.ok).toBe(true);
+    expect(res.verdict).toBe("PASS");
+  });
+
+  it("V-2 mutations each fire their rule: phantom, price, rate, n, caps, id, KO", () => {
+    const res = runValidationHarness(
+      harnessInput({
+        rows: [
+          harnessRow({ key: "Ghost|Row", inIndex: false, catalogue: [] }), // V2-PHANTOM
+          harnessRow({ key: "Bad|Price", odds: 9.99, catalogue: ["1.85", "2.1"] }), // V2-PRICE
+          harnessRow({ key: "Bad|Rate", modelProb: 1.4 }), // V2-RATE
+          harnessRow({ key: "Bad|N", nHome: 0 }), // V2-N
+          harnessRow({ key: "Bad|Cap", goalsCount: 11, fhCount: 4, cornersCount: 6, suppCount: 5 }), // V2-CAP-*
+          harnessRow({ key: "Bad|Id", eventId: "abc" }), // V2-ID
+          harnessRow({ key: "Bad|KO", kickoffUtc: "2026-09-17T07:00:00.000Z" }), // V2-KO
+        ],
+      })
+    );
+    const codes = res.checks.filter((c) => !c.ok).map((c) => c.code);
+    expect(codes).toContain("V2-PHANTOM");
+    expect(codes).toContain("V2-PRICE");
+    expect(codes).toContain("V2-RATE");
+    expect(codes).toContain("V2-N");
+    expect(codes).toContain("V2-CAP-GOALS");
+    expect(codes).toContain("V2-CAP-FH");
+    expect(codes).toContain("V2-CAP-CORNERS");
+    expect(codes).toContain("V2-CAP-SUPPRESSION");
+    expect(codes).toContain("V2-ID");
+    expect(codes).toContain("V2-KO");
+    expect(res.verdict).toBe("FAIL");
+  });
+
+  it("V-2: a clean row PASSes and the status mix reconciles", () => {
+    const res = runValidationHarness(
+      harnessInput({
+        rows: [harnessRow(), harnessRow({ key: "Sr|Id", eventId: "sr:match:72478570" })],
+        fixtureReports: [
+          { status: "ANALYZED" },
+          { status: "SKIPPED_STARTED" },
+          { status: "GATE_VETOED" },
+          { status: "INSUFFICIENT_DATA" },
+        ],
+        fixturesScraped: 4,
+      })
+    );
+    expect(res.verdict).toBe("PASS");
+    expect(res.checks.find((c) => c.code === "V2-STATUS")?.detail).toContain("ANALYZED 1");
+  });
+
+  it("V-2: an unknown status and a report-count mismatch each fail V2-STATUS", () => {
+    const unknown = runValidationHarness(
+      harnessInput({ fixtureReports: [{ status: "WEIRD" }], fixturesScraped: 1 })
+    );
+    expect(unknown.checks.some((c) => c.code === "V2-STATUS" && !c.ok)).toBe(true);
+    const mismatch = runValidationHarness(
+      harnessInput({ fixtureReports: [{ status: "ANALYZED" }], fixturesScraped: 5 })
+    );
+    expect(mismatch.checks.some((c) => c.code === "V2-STATUS" && !c.ok)).toBe(true);
+    expect(mismatch.verdict).toBe("FAIL");
+  });
+
+  it("V-3: advisory mode records PENDING without failing; blocking mode FAILs", () => {
+    const advisory = runValidationHarness(harnessInput({ checklist: null, v3Blocking: false }));
+    expect(advisory.v3).toBe("PENDING");
+    expect(advisory.verdict).toBe("PASS");
+    const blocking = runValidationHarness(harnessInput({ checklist: null, v3Blocking: true }));
+    expect(blocking.v3).toBe("FAIL");
+    expect(blocking.verdict).toBe("FAIL");
+    expect(blocking.mode).toBe("live");
+    const valid = runValidationHarness(
+      harnessInput({
+        checklist: { analyst: "owner", fixtureIds: ["1", "2", "3"], outcome: "ok" },
+        v3Blocking: true,
+      })
+    );
+    expect(valid.v3).toBe("PASS");
+    expect(valid.verdict).toBe("PASS");
+  });
+
+  it("mode parse: unset/garbage fall back to safe shadow; live/off honored", () => {
+    expect(parseHarnessMode(undefined)).toBe("shadow");
+    expect(parseHarnessMode("")).toBe("shadow");
+    expect(parseHarnessMode("LIVE ")).toBe("live");
+    expect(parseHarnessMode("off")).toBe("off");
+    expect(parseHarnessMode("liv")).toBe("shadow");
+  });
+
+  it("deterministicSample is deterministic and bounded; catalogue extraction normalises", () => {
+    const items = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    const a = deterministicSample(items, 5);
+    const b = deterministicSample(items, 5);
+    expect(a).toEqual(b);
+    expect(a).toHaveLength(5);
+    expect(deterministicSample([1, 2], 5)).toEqual([1, 2]);
+    expect(extractPriceCatalogue('{"odds":{"home":1.85,"away":"2.40"},"n":7}')).toEqual([
+      "1.85",
+      "2.4",
+      "7",
+    ]);
+  });
+});

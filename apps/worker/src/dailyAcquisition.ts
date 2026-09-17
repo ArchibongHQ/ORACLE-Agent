@@ -303,6 +303,37 @@ export async function sendDailyFixtureReport(): Promise<void> {
   });
   try {
     const pipeline = await runTop39Pipeline({ date: today, root: ROOT, pythonBin: PYTHON_BIN });
+    // [2026-09-17 E10 — v3 G-10] The validation harness runs LIVE-mode-blocking
+    // only (ORACLE_V3_HARNESS=live; default shadow never fails). A FAIL means
+    // the board did NOT render — the operational alert deliberately BYPASSES
+    // the picks gate (same class as no-fixtures/delivery-failed), and the
+    // placeholder stamp wires the failure into the hourly heartbeat retry.
+    // Repeat alerts are suppressed for the (date, reason) like the no-fixtures
+    // branch above, so an hourly retry doesn't spam the chat all day.
+    if (pipeline?.harnessFailed) {
+      const failed = (pipeline.harness?.checks ?? [])
+        .filter((c) => !c.ok)
+        .map((c) => c.code)
+        .join(", ");
+      process.stderr.write(
+        `[fixture-report] V-HARNESS: FAIL for ${today} — board NOT rendered (codes: ${failed || "none"})\n`
+      );
+      const harnessState = readFixtureReportState();
+      const harnessFlagged =
+        harnessState.placeholderDate === today && harnessState.placeholderReason === "harness-fail";
+      if (hasCreds && !harnessFlagged) {
+        await sendTelegramText(
+          env.TELEGRAM_BOT_TOKEN as string,
+          env.TELEGRAM_CHAT_ID as string,
+          `ORACLE — V-HARNESS FAIL for ${today} — the board was NOT rendered. ` +
+            `Codes: ${failed || "none"}. Inspect .tmp/top39_final_${today}.json → validationHarness.checks`
+        );
+      }
+      if (!harnessFlagged) {
+        writeHeartbeat("fixtureReportPlaceholder", { date: today, reason: "harness-fail" });
+      }
+      return;
+    }
     if (pipeline?.htmlPath && hasCreds) {
       // [2026-09-12 — 413 delivery fix] The report may exceed Telegram's 50MB
       // sendDocument limit (09-12: 81.6MB → 413 → workbook fallback). The

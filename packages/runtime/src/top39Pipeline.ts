@@ -18,8 +18,10 @@
  *   5. render the HTML report (render_top39_html.py) and return its path
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { bindStakeGrade, gradeRow, strengthIndex } from "./confidenceGrade.js";
+import { splitHtmlIntoParts, TELEGRAM_HTML_BUDGET_BYTES } from "./fixtureWorkbook.js";
 import {
   buildNewsByTeam,
   loadLakeBaselines,
@@ -27,9 +29,17 @@ import {
   loadSportyBetIndex,
   runOracleBetMarketSlate,
 } from "./index.js";
-import { splitHtmlIntoParts, TELEGRAM_HTML_BUDGET_BYTES } from "./fixtureWorkbook.js";
-import { bindStakeGrade, gradeRow, strengthIndex } from "./confidenceGrade.js";
-import { deviationRiskRows, webGateStatus, type WebGateResult } from "./webGate.js";
+import {
+  deterministicSample,
+  extractPriceCatalogue,
+  type HarnessResult,
+  type HarnessRow,
+  type HarnessSample,
+  loadHarnessChecklist,
+  parseHarnessMode,
+  runValidationHarness,
+} from "./validationHarness.js";
+import { deviationRiskRows, type WebGateResult, webGateStatus } from "./webGate.js";
 
 /** Mirrors oracleBetMarketSlate's teamSlugOf — the platform_preds sidecar
  *  keys are slug|slug, so coverage lookups must match exactly. */
@@ -62,6 +72,10 @@ export interface Top39PipelineResult {
     risk: string;
     basis: string;
   }>;
+  /** [2026-09-17 E10 — v3 G-10] Validation-harness verdict (shadow reports,
+   *  live FAIL blocks the render) + whether the board was blocked. */
+  harness?: HarnessResult;
+  harnessFailed?: boolean;
 }
 
 function loadCalibrationFactor(root: string): number | undefined {
@@ -222,6 +236,111 @@ export async function runTop39Pipeline(
     return platformByFixture.has(k1) || platformByFixture.has(k2);
   }).length;
   const webGate: WebGateResult = webGateStatus(coveredSelected, selected.length);
+
+  // ── [2026-09-17 E10 — v3 G-10] Validation harness (V-1/V-2/V-3) ────────────
+  // Post-slate, PRE-render gate. Shadow by default (ORACLE_V3_HARNESS, same
+  // tri-state law as ORACLE_V3_TALLY): run + report + ride the payload, NEVER
+  // blocks. "live" flips FAIL ⇒ no render; the worker fires the operational
+  // harness-fail alert (bypasses the picks gate) and stamps the placeholder.
+  const harnessMode = parseHarnessMode(process.env.ORACLE_V3_HARNESS);
+  let harness: HarnessResult | null = null;
+  let harnessFailed = false;
+  if (harnessMode !== "off") {
+    const norm = (s: string): string =>
+      s
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, " ")
+        .trim();
+    type IndexEvent = (typeof index.events)[number];
+    const eventByKey = new Map<string, IndexEvent>();
+    for (const ev of index.events ?? []) {
+      if (!ev.home || !ev.away) continue;
+      eventByKey.set(`${norm(ev.home)}|${norm(ev.away)}`, ev);
+      eventByKey.set(`${norm(ev.away)}|${norm(ev.home)}`, ev);
+    }
+    const countsOf = (c: IndexEvent | (typeof selected)[number]) => {
+      const r = c as unknown as Record<string, { count?: number } | undefined>;
+      return {
+        goals: r.goalConfluence?.count ?? 0,
+        fh: r.fhConfluence?.count ?? 0,
+        corners: r.cornerConfluence?.count ?? 0,
+        suppression: r.suppressionConfluence?.count ?? 0,
+      };
+    };
+    const rows: HarnessRow[] = rendererRows.map((c) => {
+      const cr = c as Record<string, unknown>;
+      const home = cr.home as string;
+      const away = cr.away as string;
+      const ev = eventByKey.get(`${norm(home)}|${norm(away)}`);
+      const detail = (ev as { detail?: unknown } | undefined)?.detail;
+      const detailJson = detail != null ? JSON.stringify(detail) : "";
+      const evRec = ev as Record<string, unknown> | undefined;
+      const detailRec = detail as Record<string, unknown> | undefined;
+      const counts = countsOf(cr as unknown as IndexEvent);
+      const sn = cr.scoringN as { home?: number | null; away?: number | null } | undefined;
+      return {
+        key: `${home}|${away}`,
+        market: cr.market as string,
+        odds: (cr.bookOdds as number | undefined) ?? (cr.odds as number | undefined) ?? 0,
+        modelProb: (cr.modelProb as number | undefined) ?? null,
+        nHome: sn?.home ?? null,
+        nAway: sn?.away ?? null,
+        goalsCount: counts.goals,
+        fhCount: counts.fh,
+        cornersCount: counts.corners,
+        suppCount: counts.suppression,
+        eventId:
+          (detailRec?.eventId as string | undefined) ??
+          (evRec?.eventId as string | undefined) ??
+          null,
+        kickoffUtc: (cr.kickoffUtc as string | undefined) ?? null,
+        inIndex: ev != null,
+        catalogue: detailJson ? extractPriceCatalogue(detailJson) : [],
+      };
+    });
+    const samples: HarnessSample[] = deterministicSample(
+      [...rendererRows].sort((a, b) =>
+        `${(a as Record<string, unknown>).home}|${(a as Record<string, unknown>).away}`.localeCompare(
+          `${(b as Record<string, unknown>).home}|${(b as Record<string, unknown>).away}`
+        )
+      ),
+      5
+    ).map((c) => {
+      const cr = c as Record<string, unknown>;
+      const ev = eventByKey.get(`${norm(cr.home as string)}|${norm(cr.away as string)}`);
+      const detail = (ev as { detail?: unknown } | undefined)?.detail;
+      return {
+        key: `${cr.home}|${cr.away}`,
+        engine: countsOf(cr as unknown as IndexEvent),
+        rawStats: (detail ?? null) as Record<string, unknown> | null,
+      };
+    });
+    harness = runValidationHarness({
+      date,
+      cutoffUtc: (opts.nowUtc ?? new Date()).toISOString(),
+      samples,
+      rows,
+      fixtureReports: (slate.fixtureReports ?? []) as Array<{ status?: string | null }>,
+      fixturesScraped: (index.events ?? []).length,
+      checklist: loadHarnessChecklist(root),
+      v3Blocking: harnessMode === "live",
+    });
+    harnessFailed = harnessMode === "live" && harness.verdict === "FAIL";
+    process.stdout.write(
+      `[pipeline] V-HARNESS: ${harness.verdict} (mode=${harness.mode}, ` +
+        `V-1 ${harness.v1.matched}/${harness.v1.sampled} matched · ${harness.v1.skipped} skipped, V-3 ${harness.v3})\n`
+    );
+    if (harnessFailed) {
+      process.stdout.write(
+        `[pipeline] V-HARNESS FAIL — board BLOCKED: ${harness.checks
+          .filter((c) => !c.ok)
+          .map((c) => `${c.code}(${c.detail})`)
+          .join("; ")
+          .slice(0, 1500)}\n`
+      );
+    }
+  }
+
   // [C3] Just-outside reserves — next 5 ranked candidates not selected.
   const reserves = (slate.candidates ?? [])
     .filter((c) => !selectedSet.has(c))
@@ -243,6 +362,24 @@ export async function runTop39Pipeline(
     // header + JSON artifact; the renderer lists them when BLOCKED).
     webGate,
     deviationRisk: webGate.status === "BLOCKED" ? deviationRiskRows(rendererRows) : [],
+    // [2026-09-17 E10 — v3 G-10] Harness verdict rides the artifact (audit
+    // provenance); in shadow mode a FAIL is visible without blocking.
+    ...(harness ? { validationHarness: harness } : {}),
+    // [2026-09-17 TODO-C prep] Board-count facts for the owner's 44/42/39
+    // confirmation: the board ships MARKET rows (outputSize 50) while the
+    // tally board counts FIXTURES (44 rows / 42 seated on the 09-13 corpus).
+    // E10/E11 assert the per-fixture ladder CONTRACT, not a row count.
+    boardCounts: {
+      selectedRows: rendererRows.length,
+      fixtureReports: (slate.fixtureReports ?? []).length,
+      statusMix: Object.entries(
+        (slate.fixtureReports ?? []).reduce<Record<string, number>>((acc, fr) => {
+          const s = (fr as { status?: string }).status ?? "UNKNOWN";
+          acc[s] = (acc[s] ?? 0) + 1;
+          return acc;
+        }, {})
+      ),
+    },
     fixturesAnalyzed: slate.fixturesAnalyzed,
     viableCount: slate.viableCount,
     fixtureCount: slate.fixtureCount ?? selectedSet.size,
@@ -409,7 +546,7 @@ export async function runTop39Pipeline(
   // receives the HTML file + a short caption + the booking code, never the
   // truncated selection list.
   const htmlPartPaths: string[] = [];
-  if (!opts.skipRender) {
+  if (!opts.skipRender && !harnessFailed) {
     const script = join(root, "packages", "runtime", "scripts", "render_top39_html.py");
     if (existsSync(script)) {
       // [2026-09-06 — C10b/D16 parity lock] Refresh the engine's
@@ -480,7 +617,7 @@ export async function runTop39Pipeline(
     date,
     jsonPath,
     archivePath,
-    htmlPath,
+    htmlPath: harnessFailed ? null : htmlPath,
     htmlPartPaths,
     viableCount: slate.viableCount,
     selectedCount: slate.fixtureCount ?? rendererRows.length,
@@ -488,5 +625,7 @@ export async function runTop39Pipeline(
     ...(webGate?.status === "BLOCKED"
       ? { deviationRiskRows: deviationRiskRows(rendererRows) }
       : {}),
+    ...(harness ? { harness } : {}),
+    ...(harnessFailed ? { harnessFailed: true } : {}),
   };
 }

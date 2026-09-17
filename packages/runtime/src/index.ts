@@ -4,7 +4,7 @@
 
 export type { AnalyzeOptions, AnalyzeResult, ResolveDayResult } from "./analyze.js";
 export { CLV_ELIGIBLE_LEAGUES, resolveDay, runAnalysis } from "./analyze.js";
-export type { SettlementFamilyBreakdown } from "./calibrationFeed.js";
+export type { SettlementFamilyBreakdown, SideBiasAudit, SideBiasRow } from "./calibrationFeed.js";
 export {
   appendResolvedToLedger,
   DEFAULT_LEDGER_MAX,
@@ -16,7 +16,6 @@ export {
   settlePick,
   sideBiasAudit,
 } from "./calibrationFeed.js";
-export type { SideBiasAudit, SideBiasRow } from "./calibrationFeed.js";
 export { CLINE_MODEL_CHAIN, isClineAvailable, runClineAgent } from "./clineAgent.js";
 // [Benter framework] CLV ledger — the honest long-run edge KPI.
 export {
@@ -33,6 +32,15 @@ export type {
   CommentBarResult,
 } from "./commentBarOrchestrator.js";
 export { runCommentBarInstruction } from "./commentBarOrchestrator.js";
+// [2026-09-14 E7+E9 — v3 X/H-7] Computed Confidence grade + Strength Index.
+export {
+  bindStakeGrade,
+  type ConfidenceGrade,
+  type GradeRowInput,
+  gradeRow,
+  type StrengthRow,
+  strengthIndex,
+} from "./confidenceGrade.js";
 export type { DailyFixtureReportDeps } from "./dailyFixtureReport.js";
 export {
   buildNewsByTeam,
@@ -216,14 +224,14 @@ export {
   runOddsChain,
 } from "./oddsProviders.js";
 // ── Oracle Bet Market & Deterministic Engine adapter (merged 2026-08-21) ────
-export type { SlateRunOptions, PlatformPrediction } from "./oracleBetMarketSlate.js";
+export type { PlatformPrediction, SlateRunOptions } from "./oracleBetMarketSlate.js";
 export {
-  runOracleBetMarketSlate,
-  toOracleEngineFixture,
-  loadPlatformByFixture,
   // [2026-09-05 Phase 7] banned/events gate helper — worker pre-filters
   // booking legs, runtime checks before the engine
   isBannedEventId,
+  loadPlatformByFixture,
+  runOracleBetMarketSlate,
+  toOracleEngineFixture,
 } from "./oracleBetMarketSlate.js";
 export type { CounterLeg, LegVerdict, PuntLeg } from "./punt.js";
 export {
@@ -314,6 +322,13 @@ export {
   SRL_VIRTUAL_RE,
   stripSrlSuffix,
 } from "./srlPatterns.js";
+// [2026-08-29 W3 — ONE orchestration] The single Top-39 pipeline (worker cron
+// AND CLI shim both call this; the engine remains the only analyst).
+export {
+  runTop39Pipeline,
+  type Top39PipelineOpts,
+  type Top39PipelineResult,
+} from "./top39Pipeline.js";
 // [2026-08-25 M8 collapse] runtime/betCandidates.ts DELETED — pick ranking lives
 // solely in the engine (selectedTop39). BetCandidate/summarizeTopPicks survive
 // as delivery-formatting helpers in topBankers.ts; rankBetCandidates is retired.
@@ -329,29 +344,29 @@ export {
   summarizeTopPicks,
   TOP_BANKERS_COUNT,
 } from "./topBankers.js";
-
-// [2026-08-29 W3 — ONE orchestration] The single Top-39 pipeline (worker cron
-// AND CLI shim both call this; the engine remains the only analyst).
+// [2026-09-17 E10 — v3 G-10] Validation harness (V-1/V-2/V-3 board gate).
 export {
-  runTop39Pipeline,
-  type Top39PipelineOpts,
-  type Top39PipelineResult,
-} from "./top39Pipeline.js";
-// [2026-09-14 E7+E9 — v3 X/H-7] Computed Confidence grade + Strength Index.
-export {
-  bindStakeGrade,
-  gradeRow,
-  strengthIndex,
-  type ConfidenceGrade,
-  type GradeRowInput,
-  type StrengthRow,
-} from "./confidenceGrade.js";
+  deterministicSample,
+  extractPriceCatalogue,
+  type HarnessCheck,
+  type HarnessChecklist,
+  type HarnessInput,
+  type HarnessMode,
+  type HarnessResult,
+  type HarnessRow,
+  type HarnessSample,
+  loadHarnessChecklist,
+  parseHarnessMode,
+  type RederivedCounters,
+  rederiveConfluence,
+  runValidationHarness,
+} from "./validationHarness.js";
 // [2026-09-14 E8 — v3 W] Web-gate status + deviation-risk derivation.
 export {
-  WEB_GATE_PROVIDERS,
-  deviationRiskRows,
-  webGateStatus,
   type DeviationRiskRow,
+  deviationRiskRows,
+  WEB_GATE_PROVIDERS,
   type WebGateResult,
   type WebGateStatus,
+  webGateStatus,
 } from "./webGate.js";
