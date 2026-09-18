@@ -27,6 +27,13 @@ import {
   loadLedgerState,
   type SettlementFamilyBreakdown,
 } from "./calibrationFeed.js";
+import {
+  AUTO_TIGHTEN_ENV,
+  autoTightenCalibration,
+  autoTightenModeFromEnv,
+  formatAutoTighten,
+  type TightenResult,
+} from "./calibrationAutoTighten.js";
 import { findFixtureEnrichmentHtml, loadFixtureEnrichmentContext } from "./dailyFixtureReport.js";
 import { buildManifestMarketCoverage } from "./marketsV3/slateOutputs.js";
 import { renderReport, writeReport } from "./report.js";
@@ -382,6 +389,12 @@ export interface ResolveDayResult extends ResolveResult {
    *  AnalysisRecords this resolve run, keyed by fixtureId — advisory audit
    *  trail (never invented; only observable failure classes are stamped). */
   failureTags?: Record<string, string>;
+  /** [A7 — calibration auto-tighten] Recomputed multiplicative calibration
+   *  factor from the freshly-extended ledger (same estimator as
+   *  tools/compute_calibration.py). Undefined when the tighten is off
+   *  (ORACLE_CALIB_AUTO_TIGHTEN=off). Shadow mode computes + reports without
+   *  touching the engine-consumed factor file. */
+  calibrationTighten?: TightenResult;
 }
 
 /** Resolve all analysis records whose kickoff falls on `date` (YYYY-MM-DD).
@@ -474,7 +487,7 @@ export async function resolveDay(
     unmatched.length > 0
       ? await import("@oracle/booking").then(
           (b) => b.isSiteUp().catch(() => ({ up: true })),
-          () => ({ up: true }),
+          () => ({ up: true })
         )
       : null;
   if (siteProbe && !siteProbe.up) {
@@ -517,10 +530,46 @@ export async function resolveDay(
     }
   }
 
+  // ── [A7 — calibration auto-tighten] ─────────────────────────────────────────
+  // Recompute the multiplicative calibration factor from the freshly-extended
+  // ledger (same Brier-optimal shrunk estimator as tools/compute_calibration.py,
+  // cross-verified in test/calibrationAutoTighten.test.ts) so the factor tracks
+  // settlements instead of waiting for the manual weekly D3 job.
+  // Default shadow: compute + sidecar report, the engine-consumed factor file
+  // is NEVER touched. ORACLE_CALIB_AUTO_TIGHTEN=on opts in to the write, and
+  // only on an ACCEPTED result (tighten-only: a rejected computation never
+  // overwrites a live factor — see calibrationAutoTighten.ts's docstring).
+  // Runs even when nothing settled today (the estimator reads the WHOLE
+  // ledger window). Non-fatal by contract.
+  let calibrationTighten: TightenResult | undefined;
+  const tightenMode = autoTightenModeFromEnv(process.env[AUTO_TIGHTEN_ENV]);
+  if (tightenMode !== "off") {
+    try {
+      const t = await autoTightenCalibration(storage, {
+        mode: tightenMode,
+        epochStart: calibration.epochStart,
+      });
+      calibrationTighten = t.result ?? undefined;
+      const line = formatAutoTighten(t.result);
+      if (line) {
+        const tag = t.factorWritten
+          ? `[calibration] auto-tighten ON — factor file written`
+          : `[calibration] auto-tighten (${tightenMode}${t.note ? `; ${t.note}` : ""})`;
+        process.stdout.write(`${tag} — ${line}\n`);
+      }
+    } catch (err) {
+      process.stderr.write(
+        `[calibration] WARN: auto-tighten failed (non-fatal): ${
+          err instanceof Error ? err.message : String(err)
+        }\n`
+      );
+    }
+  }
+
   // Persist the S-tags onto the AnalysisRecord shelf (verbatim; never invented).
   if (failureTags.size > 0) {
     const tagged = allRecords.map((r) =>
-      failureTags.has(r.fixtureId) ? { ...r, failureTag: failureTags.get(r.fixtureId) } : r,
+      failureTags.has(r.fixtureId) ? { ...r, failureTag: failureTags.get(r.fixtureId) } : r
     );
     try {
       await storage.set(STORAGE_KEYS.analysisRecords, tagged);
@@ -584,5 +633,6 @@ export async function resolveDay(
     ledgerAppended,
     calibrationMetrics,
     ledgerByFamily,
+    calibrationTighten,
   };
 }
