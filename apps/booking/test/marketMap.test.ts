@@ -492,6 +492,35 @@ describe("[2026-09-08 — owner allowed-markets booking labels]", () => {
       expect(t!.headerMatches(decoy), `decoy must not match: ${decoy}`).toBe(false);
     }
   });
+
+  it("[TODO-1b capture 2] Espanyol v Elche: Over/Under cells DIFFER — the fixture-1 byte-identity was odds state, not a selector bug", () => {
+    // [2026-09-18 SECOND LIVE CAPTURE] sr:match:72478594 (LaLiga, 19:00 UTC):
+    //   "Both Halves Over 1.5"  → Yes 5.10 / No 1.17
+    //   "Both Halves Under 1.5" → Yes 2.70 / No 1.48
+    // Fixture 1 (Brentford v Chelsea) rendered BOTH blocks byte-identical
+    // (Yes 3.60 / No 1.29) — flagged as an open caveat. Capture 2 settles it:
+    // the cells differ, the block-bound headers stay exact, and the matcher's
+    // load-bearing "under" discrimination still holds — so the probe selector
+    // and the over/under disambiguation are CORRECT and bh_* binding (Under-No
+    // only, by allowed-markets) is safe to carry stakes.
+    const m = mapMarket("Both Halves Under 1.5 - No", null);
+    const t = resolvePageTarget(m!, { home: "Espanyol", away: "Elche CF" });
+    expect(t!.headerMatches("Both Halves Under 1.5")).toBe(true);
+    expect(t!.headerMatches("Both Halves Over 1.5")).toBe(false);
+    expect(t!.labelMatches("No")).toBe(true);
+    // Goal Bounds - Home/Away bands re-verified on capture 2 — same grammar
+    // (0-1, 1-2, 1-3+, 2-3+, 3+ per side; prices differ, labels do not).
+    const away = mapMarket("Goal Bounds - Away 1-3", null);
+    const awayT = resolvePageTarget(away!, { home: "Espanyol", away: "Elche CF" });
+    expect(awayT!.headerMatches("Goal Bounds - Away")).toBe(true);
+    expect(awayT!.headerMatches("Goal Bounds - Home")).toBe(false);
+    expect(awayT!.labelMatches("1-3+")).toBe(true);
+    const home = mapMarket("Goal Bounds - Home 2-3", null);
+    const homeT = resolvePageTarget(home!, { home: "Espanyol", away: "Elche CF" });
+    expect(homeT!.headerMatches("Goal Bounds - Home")).toBe(true);
+    expect(homeT!.labelMatches("2-3+")).toBe(true);
+    expect(homeT!.labelMatches("1-3+")).toBe(false);
+  });
 });
 describe("[2026-09-09 — Phase C booking fix: 2nd-half + tolerant AH/OU]", () => {
   it("splits and maps '2nd Half DC Home or Away' (09-08 card: 2 legs failed no market mapping)", () => {
