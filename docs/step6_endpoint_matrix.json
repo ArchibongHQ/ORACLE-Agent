@@ -1,0 +1,2969 @@
+{
+  "generatedAt": "2026-09-04T11:47:23Z",
+  "templates": 93,
+  "summary": {
+    "SCRAPED": 31,
+    "FORWARDED": 33,
+    "CONSUMED": 29
+  },
+  "decisionSummary": {
+    "deliberate-unused": 24,
+    "consumed": 50,
+    "shell": 12,
+    "acquisition": 7
+  },
+  "rows": [
+    {
+      "i": 23,
+      "urlTemplate": "https://www.sportybet.com/api/ng/factsCenter/flexiblebet/v2/getOddsKey{query}",
+      "kind": "sportybet-api",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "flexiblebet",
+        "getOddsKey"
+      ],
+      "status": "SCRAPED",
+      "decision": "deliberate-unused",
+      "decisionReason": "odds-key plumbing for booking/odds-refresh (fetch_sportybet_api.py, refresher_odds_delta.py, apps/booking); prices reach the engine via the captured fr-market-row catalogue, never this API",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/fetch_sportybet_api.py",
+          "tools/refresher_odds_delta.py",
+          "apps/booking/src/index.ts"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 27,
+      "urlTemplate": "https://firebaseinstallations.googleapis.com/v1/projects/sportybet-78d53/installations",
+      "kind": "external-firebase",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "sportybet-78d53",
+        "installations"
+      ],
+      "status": "SCRAPED",
+      "decision": "deliberate-unused",
+      "decisionReason": "device/push-registration config \u2014 no football data, no engine input",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_capture_network.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 29,
+      "urlTemplate": "https://firebaseremoteconfig.googleapis.com/v1/projects/sportybet-78d53/namespaces/firebase:fetch{query}",
+      "kind": "external-firebase",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "namespaces",
+        "firebase:fetch"
+      ],
+      "status": "SCRAPED",
+      "decision": "deliberate-unused",
+      "decisionReason": "external-firebase remote-config namespace fetch \u2014 third-party host, not ours to scrape; carries no match data",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/test_capture_network.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 33,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_match_form/72221242",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_match_form"
+      ],
+      "status": "SCRAPED",
+      "decision": "consumed",
+      "decisionReason": "lake keys form consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "form",
+          "tier": "price"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 34,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_match_form/72478540",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_match_form"
+      ],
+      "status": "SCRAPED",
+      "decision": "consumed",
+      "decisionReason": "lake keys form consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "form",
+          "tier": "price"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 35,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_tables/140756",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_tables"
+      ],
+      "status": "SCRAPED",
+      "decision": "consumed",
+      "decisionReason": "lake keys standings consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "standings",
+          "tier": "gate"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_gismo_parsers.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 36,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_tables/142176",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_tables"
+      ],
+      "status": "SCRAPED",
+      "decision": "consumed",
+      "decisionReason": "lake keys standings consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "standings",
+          "tier": "gate"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_gismo_parsers.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 37,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_goals/140756",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_goals"
+      ],
+      "status": "SCRAPED",
+      "decision": "consumed",
+      "decisionReason": "lake keys goals consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "goals",
+          "tier": "price"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_gismo_parsers.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 38,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_goals/142176",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_goals"
+      ],
+      "status": "SCRAPED",
+      "decision": "consumed",
+      "decisionReason": "lake keys goals consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "goals",
+          "tier": "price"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_gismo_parsers.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 71,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_match_lineup/72221242",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_match_lineup"
+      ],
+      "status": "SCRAPED",
+      "decision": "consumed",
+      "decisionReason": "lake keys lineup consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "lineup",
+          "tier": "gate"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/reconcile_sources.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_gismo_parsers.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 72,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_match_lineup/72478540",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_match_lineup"
+      ],
+      "status": "SCRAPED",
+      "decision": "consumed",
+      "decisionReason": "lake keys lineup consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "lineup",
+          "tier": "gate"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/reconcile_sources.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_gismo_parsers.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 73,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_topassists/140756",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_topassists"
+      ],
+      "status": "SCRAPED",
+      "decision": "consumed",
+      "decisionReason": "lake keys topAssists consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "topAssists",
+          "tier": "gate"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/reconcile_sources.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_gismo_parsers.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 74,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_team_info/96",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_team_info"
+      ],
+      "status": "SCRAPED",
+      "decision": "consumed",
+      "decisionReason": "lake keys teamProfiles consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "teamProfiles",
+          "tier": "gate"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/reconcile_sources.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_gismo_parsers.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 75,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_topassists/142176",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_topassists"
+      ],
+      "status": "SCRAPED",
+      "decision": "consumed",
+      "decisionReason": "lake keys topAssists consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "topAssists",
+          "tier": "gate"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/reconcile_sources.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_gismo_parsers.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 76,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_team_info/40",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_team_info"
+      ],
+      "status": "SCRAPED",
+      "decision": "consumed",
+      "decisionReason": "lake keys teamProfiles consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "teamProfiles",
+          "tier": "gate"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/reconcile_sources.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_gismo_parsers.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 77,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_team_info/2818",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_team_info"
+      ],
+      "status": "SCRAPED",
+      "decision": "consumed",
+      "decisionReason": "lake keys teamProfiles consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "teamProfiles",
+          "tier": "gate"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/reconcile_sources.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_gismo_parsers.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 78,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_match_stats/72221242",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_match_stats"
+      ],
+      "status": "SCRAPED",
+      "decision": "consumed",
+      "decisionReason": "lake keys matchStats consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "matchStats",
+          "tier": "gate"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 79,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_team_info/2835",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_team_info"
+      ],
+      "status": "SCRAPED",
+      "decision": "consumed",
+      "decisionReason": "lake keys teamProfiles consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "teamProfiles",
+          "tier": "gate"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/reconcile_sources.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_gismo_parsers.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 80,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_match_goalminutes/72221242",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_match_goalminutes"
+      ],
+      "status": "SCRAPED",
+      "decision": "shell",
+      "decisionReason": "lake key(s) goalMinutes wired to a P8 SIR-token capture shell (manifest tier none) \u2014 blocked on a credentialed token",
+      "lakeKeys": [
+        {
+          "key": "goalMinutes",
+          "tier": "none"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 81,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_match_stats/72478540",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_match_stats"
+      ],
+      "status": "SCRAPED",
+      "decision": "consumed",
+      "decisionReason": "lake keys matchStats consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "matchStats",
+          "tier": "gate"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 82,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_team_goalminutes/140756/96",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_team_goalminutes"
+      ],
+      "status": "SCRAPED",
+      "decision": "shell",
+      "decisionReason": "lake key(s) goalMinutes wired to a P8 SIR-token capture shell (manifest tier none) \u2014 blocked on a credentialed token",
+      "lakeKeys": [
+        {
+          "key": "goalMinutes",
+          "tier": "none"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 83,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_match_goalminutes/72478540",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_match_goalminutes"
+      ],
+      "status": "SCRAPED",
+      "decision": "shell",
+      "decisionReason": "lake key(s) goalMinutes wired to a P8 SIR-token capture shell (manifest tier none) \u2014 blocked on a credentialed token",
+      "lakeKeys": [
+        {
+          "key": "goalMinutes",
+          "tier": "none"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 84,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_goalminutes/140756",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_goalminutes"
+      ],
+      "status": "SCRAPED",
+      "decision": "shell",
+      "decisionReason": "lake key(s) goalMinutes wired to a P8 SIR-token capture shell (manifest tier none) \u2014 blocked on a credentialed token",
+      "lakeKeys": [
+        {
+          "key": "goalMinutes",
+          "tier": "none"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 85,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_team_goalminutes/142176/2818",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_team_goalminutes"
+      ],
+      "status": "SCRAPED",
+      "decision": "shell",
+      "decisionReason": "lake key(s) goalMinutes wired to a P8 SIR-token capture shell (manifest tier none) \u2014 blocked on a credentialed token",
+      "lakeKeys": [
+        {
+          "key": "goalMinutes",
+          "tier": "none"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 86,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_team_injurylist/96",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_team_injurylist"
+      ],
+      "status": "SCRAPED",
+      "decision": "shell",
+      "decisionReason": "lake key(s) injuries wired to a P8 SIR-token capture shell (manifest tier none) \u2014 blocked on a credentialed token",
+      "lakeKeys": [
+        {
+          "key": "injuries",
+          "tier": "none"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 87,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_team_injuries/96",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_team_injuries"
+      ],
+      "status": "SCRAPED",
+      "decision": "shell",
+      "decisionReason": "lake key(s) injuries wired to a P8 SIR-token capture shell (manifest tier none) \u2014 blocked on a credentialed token",
+      "lakeKeys": [
+        {
+          "key": "injuries",
+          "tier": "none"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 88,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_goalminutes/142176",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_goalminutes"
+      ],
+      "status": "SCRAPED",
+      "decision": "shell",
+      "decisionReason": "lake key(s) goalMinutes wired to a P8 SIR-token capture shell (manifest tier none) \u2014 blocked on a credentialed token",
+      "lakeKeys": [
+        {
+          "key": "goalMinutes",
+          "tier": "none"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 89,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_injurylist/140756",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_injurylist"
+      ],
+      "status": "SCRAPED",
+      "decision": "shell",
+      "decisionReason": "lake key(s) injuries wired to a P8 SIR-token capture shell (manifest tier none) \u2014 blocked on a credentialed token",
+      "lakeKeys": [
+        {
+          "key": "injuries",
+          "tier": "none"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 90,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_team_injurylist/2818",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_team_injurylist"
+      ],
+      "status": "SCRAPED",
+      "decision": "shell",
+      "decisionReason": "lake key(s) injuries wired to a P8 SIR-token capture shell (manifest tier none) \u2014 blocked on a credentialed token",
+      "lakeKeys": [
+        {
+          "key": "injuries",
+          "tier": "none"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 91,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_team_injuries/2818",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_team_injuries"
+      ],
+      "status": "SCRAPED",
+      "decision": "shell",
+      "decisionReason": "lake key(s) injuries wired to a P8 SIR-token capture shell (manifest tier none) \u2014 blocked on a credentialed token",
+      "lakeKeys": [
+        {
+          "key": "injuries",
+          "tier": "none"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 92,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_injurylist/142176",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_injurylist"
+      ],
+      "status": "SCRAPED",
+      "decision": "shell",
+      "decisionReason": "lake key(s) injuries wired to a P8 SIR-token capture shell (manifest tier none) \u2014 blocked on a credentialed token",
+      "lakeKeys": [
+        {
+          "key": "injuries",
+          "tier": "none"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [],
+        "engine": []
+      }
+    },
+    {
+      "i": 0,
+      "urlTemplate": "https://www.sportybet.com/ng/m/cms/pages/getPages",
+      "kind": "other",
+      "hits": 8,
+      "shapeStable": false,
+      "needsLLM": true,
+      "fragments": [
+        "pages",
+        "getPages"
+      ],
+      "status": "FORWARDED",
+      "decision": "deliberate-unused",
+      "decisionReason": "SPA navigation scaffold (pages/getPages) \u2014 site chrome, not fixture data",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/acquire_daily.py",
+          "tools/endpoint_matrix.py",
+          "tools/enrich_news.py",
+          "tools/fetch_fotmob.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/fixtureWorkbook.ts",
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 31,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/match_info/72221242",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "match_info"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys venue consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "venue",
+          "tier": "report"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_fetch_sportybet_api.py",
+          "tools/test_gismo_parsers.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/fixtureWorkbook.ts",
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 32,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/match_info/72478540",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "match_info"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys venue consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "venue",
+          "tier": "report"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_fetch_sportybet_api.py",
+          "tools/test_gismo_parsers.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/fixtureWorkbook.ts",
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 39,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_team_versusrecent/96/40",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_team_versusrecent"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys h2h consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "h2h",
+          "tier": "price"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/h2h.ts",
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 40,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_team_versusrecent/2818/2835",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_team_versusrecent"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys h2h consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "h2h",
+          "tier": "price"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/h2h.ts",
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 43,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_fixtures/140756",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_fixtures"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys congestion consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "congestion",
+          "tier": "gate"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_gismo_parsers.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 44,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/match_funfacts/72221242",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "match_funfacts"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys commentary consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "commentary",
+          "tier": "gate"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 45,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_fixtures/142176",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_fixtures"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys congestion consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "congestion",
+          "tier": "gate"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_gismo_parsers.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 46,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_uniqueteamstats/140756",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_uniqueteamstats"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys possessionValue consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "possessionValue",
+          "tier": "price"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 47,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/match_funfacts/72478540",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "match_funfacts"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys commentary consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "commentary",
+          "tier": "gate"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 48,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_team_lastxextended/1274472",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_team_lastxextended"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys recentCorners, recentCornersAgainst, recentGoals, recentMatchDetails consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "recentCorners",
+          "tier": "gate"
+        },
+        {
+          "key": "recentCornersAgainst",
+          "tier": "gate"
+        },
+        {
+          "key": "recentGoals",
+          "tier": "price"
+        },
+        {
+          "key": "recentMatchDetails",
+          "tier": "price"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_gismo_parsers.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 49,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_uniqueteamstats/142176",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_uniqueteamstats"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys possessionValue consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "possessionValue",
+          "tier": "price"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 50,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_team_lastxextended/4879",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_team_lastxextended"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys recentCorners, recentCornersAgainst, recentGoals, recentMatchDetails consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "recentCorners",
+          "tier": "gate"
+        },
+        {
+          "key": "recentCornersAgainst",
+          "tier": "gate"
+        },
+        {
+          "key": "recentGoals",
+          "tier": "price"
+        },
+        {
+          "key": "recentMatchDetails",
+          "tier": "price"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_gismo_parsers.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 51,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_team_lastxextended/5121",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_team_lastxextended"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys recentCorners, recentCornersAgainst, recentGoals, recentMatchDetails consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "recentCorners",
+          "tier": "gate"
+        },
+        {
+          "key": "recentCornersAgainst",
+          "tier": "gate"
+        },
+        {
+          "key": "recentGoals",
+          "tier": "price"
+        },
+        {
+          "key": "recentMatchDetails",
+          "tier": "price"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_gismo_parsers.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 52,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_teamscoringconceding/140756/96/10",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_teamscoringconceding"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys scoringConceding consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "scoringConceding",
+          "tier": "gate"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py",
+          "apps/worker/src/goalsV3Pipeline.ts"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts",
+          "packages/runtime/src/sportyBetStats.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 53,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_team_lastxextended/5135",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_team_lastxextended"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys recentCorners, recentCornersAgainst, recentGoals, recentMatchDetails consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "recentCorners",
+          "tier": "gate"
+        },
+        {
+          "key": "recentCornersAgainst",
+          "tier": "gate"
+        },
+        {
+          "key": "recentGoals",
+          "tier": "price"
+        },
+        {
+          "key": "recentMatchDetails",
+          "tier": "price"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_gismo_parsers.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 54,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_teamscoringconceding/140756/40/10",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_teamscoringconceding"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys scoringConceding consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "scoringConceding",
+          "tier": "gate"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py",
+          "apps/worker/src/goalsV3Pipeline.ts"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts",
+          "packages/runtime/src/sportyBetStats.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 55,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_teamscoringconceding/142176/2818/10",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_teamscoringconceding"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys scoringConceding consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "scoringConceding",
+          "tier": "gate"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py",
+          "apps/worker/src/goalsV3Pipeline.ts"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts",
+          "packages/runtime/src/sportyBetStats.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 56,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_teamdisciplinary/140756/96",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_teamdisciplinary"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys disciplinary consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "disciplinary",
+          "tier": "report"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 57,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_teamscoringconceding/142176/2835/10",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_teamscoringconceding"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys scoringConceding consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "scoringConceding",
+          "tier": "gate"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py",
+          "apps/worker/src/goalsV3Pipeline.ts"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts",
+          "packages/runtime/src/sportyBetStats.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 58,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_teamdisciplinary/140756/40",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_teamdisciplinary"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys disciplinary consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "disciplinary",
+          "tier": "report"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 59,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_teamdisciplinary/142176/2818",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_teamdisciplinary"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys disciplinary consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "disciplinary",
+          "tier": "report"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 60,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_teampositionhistory/140756/96",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_teampositionhistory"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys positionHistory consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "positionHistory",
+          "tier": "report"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 61,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_teamdisciplinary/142176/2835",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_teamdisciplinary"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys disciplinary consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "disciplinary",
+          "tier": "report"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 62,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_teampositionhistory/140756/40",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_teampositionhistory"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys positionHistory consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "positionHistory",
+          "tier": "report"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 63,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_teampositionhistory/142176/2818",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_teampositionhistory"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys positionHistory consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "positionHistory",
+          "tier": "report"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 64,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_topgoals/140756",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_topgoals"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys topGoals consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "topGoals",
+          "tier": "gate"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 65,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_teampositionhistory/142176/2835",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_teampositionhistory"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys positionHistory consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "positionHistory",
+          "tier": "report"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 66,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_team_squad/96",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_team_squad"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys squadAverages consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "squadAverages",
+          "tier": "gate"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_gismo_parsers.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 67,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_topgoals/142176",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_topgoals"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys topGoals consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "topGoals",
+          "tier": "gate"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 68,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_team_squad/40",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_team_squad"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys squadAverages consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "squadAverages",
+          "tier": "gate"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_gismo_parsers.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 69,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_team_squad/2818",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_team_squad"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys squadAverages consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "squadAverages",
+          "tier": "gate"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_gismo_parsers.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 70,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_team_squad/2835",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_team_squad"
+      ],
+      "status": "FORWARDED",
+      "decision": "consumed",
+      "decisionReason": "lake keys squadAverages consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "squadAverages",
+          "tier": "gate"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_gismo_parsers.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": []
+      }
+    },
+    {
+      "i": 1,
+      "urlTemplate": "https://www.sportybet.com/api/ng/factsCenter/outrightEvents{query}",
+      "kind": "sportybet-api",
+      "hits": 8,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "factsCenter",
+        "outrightEvents"
+      ],
+      "status": "CONSUMED",
+      "decision": "acquisition",
+      "decisionReason": "feeds build_outright_prior: the weekly league-strength prior + oddsBoost honesty flag (fetch_sportybet_api.py)",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/closing_odds_snapshot.py",
+          "tools/dns_bootstrap.py",
+          "tools/endpoint_matrix.py",
+          "tools/fetch_sportybet_api.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/oddsProviders.ts",
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": [
+          "packages/engine/src/cdm/canonicalFields.ts"
+        ]
+      }
+    },
+    {
+      "i": 2,
+      "urlTemplate": "https://www.sportybet.com/ng/m/cms/pages/export/common_bet_ways",
+      "kind": "other",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "export",
+        "common_bet_ways"
+      ],
+      "status": "CONSUMED",
+      "decision": "deliberate-unused",
+      "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/build_market_catalog.py",
+          "tools/endpoint_matrix.py",
+          "tools/fetch_fbref.py",
+          "tools/llm_fallback.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/analyze.ts",
+          "packages/runtime/src/calibrationFeed.ts",
+          "packages/runtime/src/clineAgent.ts",
+          "packages/runtime/src/clvLedger.ts"
+        ],
+        "engine": [
+          "packages/engine/src/config.ts",
+          "packages/engine/src/errors.ts",
+          "packages/engine/src/index.ts",
+          "packages/engine/src/types.ts"
+        ]
+      }
+    },
+    {
+      "i": 3,
+      "urlTemplate": "https://www.sportybet.com/ng/m/cms/pages/export/common_dates",
+      "kind": "other",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "export",
+        "common_dates"
+      ],
+      "status": "CONSUMED",
+      "decision": "deliberate-unused",
+      "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/build_market_catalog.py",
+          "tools/endpoint_matrix.py",
+          "tools/fetch_fbref.py",
+          "tools/llm_fallback.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/analyze.ts",
+          "packages/runtime/src/calibrationFeed.ts",
+          "packages/runtime/src/clineAgent.ts",
+          "packages/runtime/src/clvLedger.ts"
+        ],
+        "engine": [
+          "packages/engine/src/config.ts",
+          "packages/engine/src/errors.ts",
+          "packages/engine/src/index.ts",
+          "packages/engine/src/types.ts"
+        ]
+      }
+    },
+    {
+      "i": 4,
+      "urlTemplate": "https://www.sportybet.com/ng/m/cms/pages/export/page_login",
+      "kind": "other",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "export",
+        "page_login"
+      ],
+      "status": "CONSUMED",
+      "decision": "deliberate-unused",
+      "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/build_market_catalog.py",
+          "tools/endpoint_matrix.py",
+          "tools/fetch_fbref.py",
+          "tools/llm_fallback.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/analyze.ts",
+          "packages/runtime/src/calibrationFeed.ts",
+          "packages/runtime/src/clineAgent.ts",
+          "packages/runtime/src/clvLedger.ts"
+        ],
+        "engine": [
+          "packages/engine/src/config.ts",
+          "packages/engine/src/errors.ts",
+          "packages/engine/src/index.ts",
+          "packages/engine/src/types.ts"
+        ]
+      }
+    },
+    {
+      "i": 5,
+      "urlTemplate": "https://www.sportybet.com/ng/m/cms/pages/export/page_deactivate",
+      "kind": "other",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "export",
+        "page_deactivate"
+      ],
+      "status": "CONSUMED",
+      "decision": "deliberate-unused",
+      "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/build_market_catalog.py",
+          "tools/endpoint_matrix.py",
+          "tools/fetch_fbref.py",
+          "tools/llm_fallback.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/analyze.ts",
+          "packages/runtime/src/calibrationFeed.ts",
+          "packages/runtime/src/clineAgent.ts",
+          "packages/runtime/src/clvLedger.ts"
+        ],
+        "engine": [
+          "packages/engine/src/config.ts",
+          "packages/engine/src/errors.ts",
+          "packages/engine/src/index.ts",
+          "packages/engine/src/types.ts"
+        ]
+      }
+    },
+    {
+      "i": 6,
+      "urlTemplate": "https://www.sportybet.com/ng/m/cms/pages/export/odds_format",
+      "kind": "other",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "export",
+        "odds_format"
+      ],
+      "status": "CONSUMED",
+      "decision": "deliberate-unused",
+      "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/build_market_catalog.py",
+          "tools/endpoint_matrix.py",
+          "tools/fetch_fbref.py",
+          "tools/llm_fallback.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/analyze.ts",
+          "packages/runtime/src/calibrationFeed.ts",
+          "packages/runtime/src/clineAgent.ts",
+          "packages/runtime/src/clvLedger.ts"
+        ],
+        "engine": [
+          "packages/engine/src/config.ts",
+          "packages/engine/src/errors.ts",
+          "packages/engine/src/index.ts",
+          "packages/engine/src/types.ts"
+        ]
+      }
+    },
+    {
+      "i": 7,
+      "urlTemplate": "https://www.sportybet.com/ng/m/cms/pages/export/common_sports",
+      "kind": "other",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "export",
+        "common_sports"
+      ],
+      "status": "CONSUMED",
+      "decision": "deliberate-unused",
+      "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/build_market_catalog.py",
+          "tools/endpoint_matrix.py",
+          "tools/fetch_fbref.py",
+          "tools/llm_fallback.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/analyze.ts",
+          "packages/runtime/src/calibrationFeed.ts",
+          "packages/runtime/src/clineAgent.ts",
+          "packages/runtime/src/clvLedger.ts"
+        ],
+        "engine": [
+          "packages/engine/src/config.ts",
+          "packages/engine/src/errors.ts",
+          "packages/engine/src/index.ts",
+          "packages/engine/src/types.ts"
+        ]
+      }
+    },
+    {
+      "i": 8,
+      "urlTemplate": "https://www.sportybet.com/ng/m/cms/pages/export/pc_layout_right",
+      "kind": "other",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "export",
+        "pc_layout_right"
+      ],
+      "status": "CONSUMED",
+      "decision": "deliberate-unused",
+      "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/build_market_catalog.py",
+          "tools/endpoint_matrix.py",
+          "tools/fetch_fbref.py",
+          "tools/llm_fallback.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/analyze.ts",
+          "packages/runtime/src/calibrationFeed.ts",
+          "packages/runtime/src/clineAgent.ts",
+          "packages/runtime/src/clvLedger.ts"
+        ],
+        "engine": [
+          "packages/engine/src/config.ts",
+          "packages/engine/src/errors.ts",
+          "packages/engine/src/index.ts",
+          "packages/engine/src/types.ts"
+        ]
+      }
+    },
+    {
+      "i": 9,
+      "urlTemplate": "https://www.sportybet.com/ng/m/cms/pages/export/html_tag",
+      "kind": "other",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "export",
+        "html_tag"
+      ],
+      "status": "CONSUMED",
+      "decision": "deliberate-unused",
+      "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/build_market_catalog.py",
+          "tools/endpoint_matrix.py",
+          "tools/fetch_fbref.py",
+          "tools/llm_fallback.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/analyze.ts",
+          "packages/runtime/src/calibrationFeed.ts",
+          "packages/runtime/src/clineAgent.ts",
+          "packages/runtime/src/clvLedger.ts"
+        ],
+        "engine": [
+          "packages/engine/src/config.ts",
+          "packages/engine/src/errors.ts",
+          "packages/engine/src/index.ts",
+          "packages/engine/src/types.ts"
+        ]
+      }
+    },
+    {
+      "i": 10,
+      "urlTemplate": "https://www.sportybet.com/api/ng/factsCenter/orderedSportList{query}",
+      "kind": "sportybet-api",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "factsCenter",
+        "orderedSportList"
+      ],
+      "status": "CONSUMED",
+      "decision": "deliberate-unused",
+      "decisionReason": "browser-captured listing chrome \u2014 the equivalent taxonomy is fetched via popularAndSportList (fetch_sportybet_api.py:203); no separate fetch by design",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/closing_odds_snapshot.py",
+          "tools/dns_bootstrap.py",
+          "tools/endpoint_matrix.py",
+          "tools/fetch_sportybet_api.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/oddsProviders.ts",
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": [
+          "packages/engine/src/cdm/canonicalFields.ts"
+        ]
+      }
+    },
+    {
+      "i": 11,
+      "urlTemplate": "https://www.sportybet.com/api/ng/factsCenter/outrightEventSize{query}",
+      "kind": "sportybet-api",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "factsCenter",
+        "outrightEventSize"
+      ],
+      "status": "CONSUMED",
+      "decision": "deliberate-unused",
+      "decisionReason": "browser-captured listing pagination size \u2014 the repo's 3 pcUpcomingEvents sweeps carry their own pagination; no separate fetch by design",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/closing_odds_snapshot.py",
+          "tools/dns_bootstrap.py",
+          "tools/endpoint_matrix.py",
+          "tools/fetch_sportybet_api.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/oddsProviders.ts",
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": [
+          "packages/engine/src/cdm/canonicalFields.ts"
+        ]
+      }
+    },
+    {
+      "i": 12,
+      "urlTemplate": "https://www.sportybet.com/ng/m/cms/pages/export/image_url",
+      "kind": "other",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "export",
+        "image_url"
+      ],
+      "status": "CONSUMED",
+      "decision": "deliberate-unused",
+      "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/build_market_catalog.py",
+          "tools/endpoint_matrix.py",
+          "tools/fetch_fbref.py",
+          "tools/llm_fallback.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/analyze.ts",
+          "packages/runtime/src/calibrationFeed.ts",
+          "packages/runtime/src/clineAgent.ts",
+          "packages/runtime/src/clvLedger.ts"
+        ],
+        "engine": [
+          "packages/engine/src/config.ts",
+          "packages/engine/src/errors.ts",
+          "packages/engine/src/index.ts",
+          "packages/engine/src/types.ts"
+        ]
+      }
+    },
+    {
+      "i": 13,
+      "urlTemplate": "https://www.sportybet.com/api/ng/factsCenter/sportList{query}",
+      "kind": "sportybet-api",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "factsCenter",
+        "sportList"
+      ],
+      "status": "CONSUMED",
+      "decision": "acquisition",
+      "decisionReason": "browser variant of the sport taxonomy \u2014 the pipeline's taxonomy comes from popularAndSportList's sportList field (fetch_sportybet_api.py:237-244, build_fixture_feed.py); no separate fetch by design",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/closing_odds_snapshot.py",
+          "tools/dns_bootstrap.py",
+          "tools/endpoint_matrix.py",
+          "tools/fetch_sportybet_api.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/oddsProviders.ts",
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": [
+          "packages/engine/src/cdm/canonicalFields.ts"
+        ]
+      }
+    },
+    {
+      "i": 14,
+      "urlTemplate": "https://www.sportybet.com/api/ng/sportySim/v1/config/overall{query}",
+      "kind": "other",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "config",
+        "overall"
+      ],
+      "status": "CONSUMED",
+      "decision": "deliberate-unused",
+      "decisionReason": "sportySim virtual-simulation games config \u2014 virtual football, not real fixtures; no engine input by design",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/compute_calibration.py",
+          "tools/endpoint_matrix.py",
+          "tools/enrich_news.py",
+          "tools/fetch_referee_assignments.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/analyze.ts",
+          "packages/runtime/src/calibrationFeed.ts",
+          "packages/runtime/src/commentBarOrchestrator.ts",
+          "packages/runtime/src/env.ts"
+        ],
+        "engine": [
+          "packages/engine/src/types.ts",
+          "packages/engine/src/batch/index.ts",
+          "packages/engine/src/calibration/index.ts",
+          "packages/engine/src/decision/index.ts"
+        ]
+      }
+    },
+    {
+      "i": 15,
+      "urlTemplate": "https://www.sportybet.com/api/ng/common/config/query",
+      "kind": "other",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "config",
+        "query"
+      ],
+      "status": "CONSUMED",
+      "decision": "deliberate-unused",
+      "decisionReason": "platform common-config query \u2014 site plumbing, no engine input",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/dns_bootstrap.py",
+          "tools/endpoint_matrix.py",
+          "tools/enrich_news.py",
+          "tools/fetch_fotmob.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/analyze.ts",
+          "packages/runtime/src/calibrationFeed.ts",
+          "packages/runtime/src/commentBarOrchestrator.ts",
+          "packages/runtime/src/dailyStore.ts"
+        ],
+        "engine": [
+          "packages/engine/src/types.ts",
+          "packages/engine/src/batch/index.ts",
+          "packages/engine/src/calibration/index.ts",
+          "packages/engine/src/decision/index.ts"
+        ]
+      }
+    },
+    {
+      "i": 16,
+      "urlTemplate": "https://www.sportybet.com/api/ng/factsCenter/popularAndSportList{query}",
+      "kind": "sportybet-api",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "factsCenter",
+        "popularAndSportList"
+      ],
+      "status": "CONSUMED",
+      "decision": "acquisition",
+      "decisionReason": "acquisition plumbing \u2014 sport/league listing for the sweep config (fail-open; no per-fixture payload)",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/build_fixture_feed.py",
+          "tools/closing_odds_snapshot.py",
+          "tools/dns_bootstrap.py",
+          "tools/endpoint_matrix.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/oddsProviders.ts",
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": [
+          "packages/engine/src/cdm/canonicalFields.ts"
+        ]
+      }
+    },
+    {
+      "i": 17,
+      "urlTemplate": "https://www.sportybet.com/api/ng/promotion/v1/sp/query",
+      "kind": "other",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "promotion",
+        "query"
+      ],
+      "status": "CONSUMED",
+      "decision": "deliberate-unused",
+      "decisionReason": "bonus/promotion plumbing \u2014 marketing config, no engine input",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/dns_bootstrap.py",
+          "tools/endpoint_matrix.py",
+          "tools/enrich_news.py",
+          "tools/fetch_fotmob.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/calibrationFeed.ts",
+          "packages/runtime/src/dailyStore.ts",
+          "packages/runtime/src/fixtures.ts",
+          "packages/runtime/src/fixtureWorkbook.ts"
+        ],
+        "engine": [
+          "packages/engine/src/calibration/index.ts",
+          "packages/engine/src/execution/index.ts",
+          "packages/engine/src/marketsV3/doctrineLayer.ts",
+          "packages/engine/src/rag/index.ts"
+        ]
+      }
+    },
+    {
+      "i": 18,
+      "urlTemplate": "https://www.sportybet.com/ng/m/cms/pages/export/main_footer",
+      "kind": "other",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "export",
+        "main_footer"
+      ],
+      "status": "CONSUMED",
+      "decision": "deliberate-unused",
+      "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/build_market_catalog.py",
+          "tools/endpoint_matrix.py",
+          "tools/fetch_fbref.py",
+          "tools/llm_fallback.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/analyze.ts",
+          "packages/runtime/src/calibrationFeed.ts",
+          "packages/runtime/src/clineAgent.ts",
+          "packages/runtime/src/clvLedger.ts"
+        ],
+        "engine": [
+          "packages/engine/src/config.ts",
+          "packages/engine/src/errors.ts",
+          "packages/engine/src/index.ts",
+          "packages/engine/src/types.ts"
+        ]
+      }
+    },
+    {
+      "i": 19,
+      "urlTemplate": "https://www.sportybet.com/ng/m/cms/pages/export/sportybet_site_status",
+      "kind": "other",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "export",
+        "sportybet_site_status"
+      ],
+      "status": "CONSUMED",
+      "decision": "deliberate-unused",
+      "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/build_market_catalog.py",
+          "tools/endpoint_matrix.py",
+          "tools/fetch_fbref.py",
+          "tools/llm_fallback.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/analyze.ts",
+          "packages/runtime/src/calibrationFeed.ts",
+          "packages/runtime/src/clineAgent.ts",
+          "packages/runtime/src/clvLedger.ts"
+        ],
+        "engine": [
+          "packages/engine/src/config.ts",
+          "packages/engine/src/errors.ts",
+          "packages/engine/src/index.ts",
+          "packages/engine/src/types.ts"
+        ]
+      }
+    },
+    {
+      "i": 20,
+      "urlTemplate": "https://www.sportybet.com/ng/m/cms/pages/export/common_helps",
+      "kind": "other",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "export",
+        "common_helps"
+      ],
+      "status": "CONSUMED",
+      "decision": "deliberate-unused",
+      "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/build_market_catalog.py",
+          "tools/endpoint_matrix.py",
+          "tools/fetch_fbref.py",
+          "tools/llm_fallback.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/analyze.ts",
+          "packages/runtime/src/calibrationFeed.ts",
+          "packages/runtime/src/clineAgent.ts",
+          "packages/runtime/src/clvLedger.ts"
+        ],
+        "engine": [
+          "packages/engine/src/config.ts",
+          "packages/engine/src/errors.ts",
+          "packages/engine/src/index.ts",
+          "packages/engine/src/types.ts"
+        ]
+      }
+    },
+    {
+      "i": 21,
+      "urlTemplate": "https://www.sportybet.com/ng/m/cms/pages/export/common_games",
+      "kind": "other",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "export",
+        "common_games"
+      ],
+      "status": "CONSUMED",
+      "decision": "deliberate-unused",
+      "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/build_market_catalog.py",
+          "tools/endpoint_matrix.py",
+          "tools/fetch_fbref.py",
+          "tools/llm_fallback.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/analyze.ts",
+          "packages/runtime/src/calibrationFeed.ts",
+          "packages/runtime/src/clineAgent.ts",
+          "packages/runtime/src/clvLedger.ts"
+        ],
+        "engine": [
+          "packages/engine/src/config.ts",
+          "packages/engine/src/errors.ts",
+          "packages/engine/src/index.ts",
+          "packages/engine/src/types.ts"
+        ]
+      }
+    },
+    {
+      "i": 22,
+      "urlTemplate": "https://www.sportybet.com/ng/m/cms/pages/export/bet_builder",
+      "kind": "other",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "export",
+        "bet_builder"
+      ],
+      "status": "CONSUMED",
+      "decision": "deliberate-unused",
+      "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/build_market_catalog.py",
+          "tools/endpoint_matrix.py",
+          "tools/fetch_fbref.py",
+          "tools/llm_fallback.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/analyze.ts",
+          "packages/runtime/src/calibrationFeed.ts",
+          "packages/runtime/src/clineAgent.ts",
+          "packages/runtime/src/clvLedger.ts"
+        ],
+        "engine": [
+          "packages/engine/src/config.ts",
+          "packages/engine/src/errors.ts",
+          "packages/engine/src/index.ts",
+          "packages/engine/src/types.ts"
+        ]
+      }
+    },
+    {
+      "i": 24,
+      "urlTemplate": "https://www.sportybet.com/api/ng/promotion/v2/bonus/plans/valid{query}",
+      "kind": "other",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "plans",
+        "valid"
+      ],
+      "status": "CONSUMED",
+      "decision": "deliberate-unused",
+      "decisionReason": "bonus/promotion plumbing \u2014 marketing config, no engine input",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/build_market_catalog.py",
+          "tools/daily_store.py",
+          "tools/enrich_news.py",
+          "tools/fetch_sharp_odds.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/analyze.ts",
+          "packages/runtime/src/commentBarOrchestrator.ts",
+          "packages/runtime/src/dailyStore.ts",
+          "packages/runtime/src/env.ts"
+        ],
+        "engine": [
+          "packages/engine/src/index.ts",
+          "packages/engine/src/types.ts",
+          "packages/engine/src/batch/index.ts",
+          "packages/engine/src/calibration/index.ts"
+        ]
+      }
+    },
+    {
+      "i": 25,
+      "urlTemplate": "https://www.sportybet.com/api/ng/factsCenter/banned/events{query}",
+      "kind": "sportybet-api",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "banned",
+        "events"
+      ],
+      "status": "CONSUMED",
+      "decision": "acquisition",
+      "decisionReason": "eventIds barred from coupon activity \u2014 an acquisition-level slate filter (fetch_sportybet_api.fetch_banned_events, fail-open)",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/acquire_daily.py",
+          "tools/build_fixture_feed.py",
+          "tools/build_market_catalog.py",
+          "tools/endpoint_matrix.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/commentBarOrchestrator.ts",
+          "packages/runtime/src/dailyFixtureReport.ts",
+          "packages/runtime/src/dailyStore.ts",
+          "packages/runtime/src/fixtures.ts"
+        ],
+        "engine": [
+          "packages/engine/src/batch/index.ts",
+          "packages/engine/src/calibration/index.ts",
+          "packages/engine/src/marketsV3/dataConsumption.ts",
+          "packages/engine/src/marketsV3/familyLadder.ts"
+        ]
+      }
+    },
+    {
+      "i": 26,
+      "urlTemplate": "https://www.sportybet.com/api/ng/orders/config/cutbet",
+      "kind": "other",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "config",
+        "cutbet"
+      ],
+      "status": "CONSUMED",
+      "decision": "acquisition",
+      "decisionReason": "cutbet availability config \u2014 low-priority operational note only (fetch_sportybet_api.fetch_cutbet_config); no engine input",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/enrich_news.py",
+          "tools/fetch_referee_assignments.py",
+          "tools/fetch_sofascore.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/analyze.ts",
+          "packages/runtime/src/calibrationFeed.ts",
+          "packages/runtime/src/commentBarOrchestrator.ts",
+          "packages/runtime/src/env.ts"
+        ],
+        "engine": [
+          "packages/engine/src/types.ts",
+          "packages/engine/src/batch/index.ts",
+          "packages/engine/src/calibration/index.ts",
+          "packages/engine/src/decision/index.ts"
+        ]
+      }
+    },
+    {
+      "i": 28,
+      "urlTemplate": "https://www.sportybet.com/api/ng/factsCenter/pcUpcomingEvents{query}",
+      "kind": "sportybet-api",
+      "hits": 4,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "factsCenter",
+        "pcUpcomingEvents"
+      ],
+      "status": "CONSUMED",
+      "decision": "acquisition",
+      "decisionReason": "THE SLATE SOURCE \u2014 the 3 listing sweeps (todayGames + upcoming + 3-day) \u2192 _sportybet_event_to_record \u2192 sidecar events; the engine analyzes this universe (scrape_fixtures.py #sweeps, fetch_sportybet_api.py fetch_today_listing)",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/closing_odds_snapshot.py",
+          "tools/dns_bootstrap.py",
+          "tools/endpoint_matrix.py",
+          "tools/fetch_sportybet_api.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/oddsProviders.ts",
+          "packages/runtime/src/selectFixtures.ts"
+        ],
+        "engine": [
+          "packages/engine/src/cdm/canonicalFields.ts"
+        ]
+      }
+    },
+    {
+      "i": 30,
+      "urlTemplate": "https://www.sportybet.com/api/ng/factsCenter/event{query}",
+      "kind": "sportybet-api",
+      "hits": 2,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "factsCenter",
+        "event"
+      ],
+      "status": "CONSUMED",
+      "decision": "acquisition",
+      "decisionReason": "per-fixture odds/markets payload \u2192 _parse_odds \u2192 sidecar `odds` (scrape_fixtures.py: _SB_EVENT_URL, #1 Markets)",
+      "lakeKeys": [],
+      "refs": {
+        "scraped": [
+          "tools/acquire_daily.py",
+          "tools/atomic_io.py",
+          "tools/build_fixture_feed.py",
+          "tools/build_market_catalog.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/analyze.ts",
+          "packages/runtime/src/calibrationFeed.ts",
+          "packages/runtime/src/clvLedger.ts",
+          "packages/runtime/src/columnFillReport.ts"
+        ],
+        "engine": [
+          "packages/engine/src/types.ts",
+          "packages/engine/src/batch/index.ts",
+          "packages/engine/src/batch/pool.ts",
+          "packages/engine/src/calibration/index.ts"
+        ]
+      }
+    },
+    {
+      "i": 41,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_overunder/140756",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_overunder"
+      ],
+      "status": "CONSUMED",
+      "decision": "consumed",
+      "decisionReason": "lake keys overunder consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "overunder",
+          "tier": "price"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_gismo_parsers.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts",
+          "packages/runtime/src/sportyBetStats.ts"
+        ],
+        "engine": [
+          "packages/engine/src/types.ts"
+        ]
+      }
+    },
+    {
+      "i": 42,
+      "urlTemplate": "https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/stats_season_overunder/142176",
+      "kind": "gismo-stats",
+      "hits": 1,
+      "shapeStable": true,
+      "needsLLM": false,
+      "fragments": [
+        "stats_season_overunder"
+      ],
+      "status": "CONSUMED",
+      "decision": "consumed",
+      "decisionReason": "lake keys overunder consumed via the engine manifest",
+      "lakeKeys": [
+        {
+          "key": "overunder",
+          "tier": "price"
+        }
+      ],
+      "refs": {
+        "scraped": [
+          "tools/endpoint_matrix.py",
+          "tools/scrape_fixtures.py",
+          "tools/test_gismo_parsers.py"
+        ],
+        "adapter": [
+          "packages/runtime/src/selectFixtures.ts",
+          "packages/runtime/src/sportyBetStats.ts"
+        ],
+        "engine": [
+          "packages/engine/src/types.ts"
+        ]
+      }
+    }
+  ]
+}
