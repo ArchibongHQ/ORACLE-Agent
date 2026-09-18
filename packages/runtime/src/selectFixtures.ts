@@ -958,7 +958,12 @@ export async function tryLoadFromFeed(
     const key = sidecarKey(o.home, o.away);
     const detail: SportyBetEventDetail | undefined =
       typeof o.eventId === "string" && o.eventId
-        ? { eventId: o.eventId, odds: (o.odds as SportyBetOdds | undefined) ?? null, stats: null, statscoverage: null }
+        ? {
+            eventId: o.eventId,
+            odds: (o.odds as SportyBetOdds | undefined) ?? null,
+            stats: null,
+            statscoverage: null,
+          }
         : undefined;
     events.push({
       home: o.home,

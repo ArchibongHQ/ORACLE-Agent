@@ -7,9 +7,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  TG_BACKOFF_CAP_MS,
-  TG_MAX_ATTEMPTS,
-  TG_RETRY_AFTER_CAP_MS,
+  openProxyTunnel,
+  sendTelegramDocument,
+  telegramProxyUrl,
+} from "../src/telegramDocument.js";
+import {
   classifyStatusOutcome,
   classifyTransportError,
   isRetriableStatus,
@@ -17,12 +19,10 @@ import {
   parseRetryAfter,
   retryDelayMs,
   sendWithRetry,
+  TG_BACKOFF_CAP_MS,
+  TG_MAX_ATTEMPTS,
+  TG_RETRY_AFTER_CAP_MS,
 } from "../src/telegramRetryPolicy.js";
-import {
-  openProxyTunnel,
-  sendTelegramDocument,
-  telegramProxyUrl,
-} from "../src/telegramDocument.js";
 
 const httpsRequestMock = vi.fn();
 vi.mock("node:https", () => ({

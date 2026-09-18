@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import {
   CANONICAL_FIELDS,
   computeDqs,
-  reconcileField,
   type ReconciledField,
+  reconcileField,
 } from "../../src/cdm/canonicalFields.js";
 
 describe("P5 canonicalFields appendix", () => {
@@ -16,9 +16,7 @@ describe("P5 canonicalFields appendix", () => {
     // every field has at least one declared source
     expect(CANONICAL_FIELDS.every((f) => f.sources.length > 0)).toBe(true);
     // canonical names are unique
-    expect(new Set(CANONICAL_FIELDS.map((f) => f.name)).size).toBe(
-      CANONICAL_FIELDS.length
-    );
+    expect(new Set(CANONICAL_FIELDS.map((f) => f.name)).size).toBe(CANONICAL_FIELDS.length);
   });
 });
 
@@ -61,13 +59,19 @@ describe("P5 reconcileField", () => {
   const c = (source: string, value: unknown) => ({ source, retrievedUtc: "t", value });
 
   it("primary wins on agreement → Verified", () => {
-    const r = reconcileField("odds.home", true, [c("sportybet:factsCenter", 2.1), c("sharps", 2.1)]);
+    const r = reconcileField("odds.home", true, [
+      c("sportybet:factsCenter", 2.1),
+      c("sharps", 2.1),
+    ]);
     expect(r.status).toBe("Verified");
     expect(r.source).toBe("sportybet:factsCenter");
   });
 
   it("disagreement → Conflicting, primary value kept", () => {
-    const r = reconcileField("odds.home", true, [c("sportybet:factsCenter", 2.1), c("sharps", 2.05)]);
+    const r = reconcileField("odds.home", true, [
+      c("sportybet:factsCenter", 2.1),
+      c("sharps", 2.05),
+    ]);
     expect(r.status).toBe("Conflicting");
     expect(r.value).toBe(2.1);
   });

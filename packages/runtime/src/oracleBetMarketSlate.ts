@@ -198,9 +198,7 @@ export function toOracleEngineFixture(
     kickoffUtc: e.kickoff_utc ?? "",
     // [2026-09-05 Phase 7] banned/events gate input — the feed/event's own
     // flag wins; fall back to the daily banned artifact lookup by eventId.
-    ...(e.eventId
-      ? { banned: e.banned === true || isBannedEventId(e.eventId) }
-      : {}),
+    ...(e.eventId ? { banned: e.banned === true || isBannedEventId(e.eventId) } : {}),
     // [M2 fix] venueSplitUsed is DERIVED from real venue-tagged xG data — no
     // longer hard-coded false. A genuine home/away venue split (both sides have
     // ≥1 venue-conditioned xG match) means the season averages already carry the
@@ -269,8 +267,8 @@ export function toOracleEngineFixture(
         })()
       : {}),
     stats: s
-          ? {
-              form: s.form
+      ? {
+          form: s.form
             ? {
                 home: s.form.home ? { last5: s.form.home.last5 } : undefined,
                 away: s.form.away ? { last5: s.form.away.last5 } : undefined,

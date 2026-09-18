@@ -4,14 +4,15 @@
  *  valid consumption tier, and every "none" entry is an honest documented
  *  dormant state (never silently dropped from the report — the renderer still
  *  shows it via the catch-all/raw-JSON blocks). */
-import { describe, expect, it } from "vitest";
+
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
 import {
   ENGINE_STATS_CONSUMPTION,
-  SPORTYBET_STATS_UNIVERSE,
   manifestCoversUniverse,
+  SPORTYBET_STATS_UNIVERSE,
   type StatsConsumption,
 } from "../src/marketsV3/statsConsumption.js";
 
@@ -30,7 +31,15 @@ describe("[Phase 3] data-consumption manifest parity", () => {
   });
 
   it("the core pricing inputs are never demoted from `price` (regression pin)", () => {
-    for (const key of ["goals", "xg", "overunder", "h2h", "recentMatchDetails", "recentMatches", "form"]) {
+    for (const key of [
+      "goals",
+      "xg",
+      "overunder",
+      "h2h",
+      "recentMatchDetails",
+      "recentMatches",
+      "form",
+    ]) {
       expect(ENGINE_STATS_CONSUMPTION[key]).toBe("price");
     }
     for (const key of ["standings", "corners", "cards", "congestion", "availability"]) {
@@ -53,7 +62,13 @@ describe("[Phase 3] data-consumption manifest parity", () => {
     // one-way statsConsumption parity check in the reverse direction.
     const jsonPath = resolve(
       dirname(fileURLToPath(import.meta.url)),
-      "..", "..", "..", "packages", "runtime", "scripts", "engine_stats_consumption.json"
+      "..",
+      "..",
+      "..",
+      "packages",
+      "runtime",
+      "scripts",
+      "engine_stats_consumption.json"
     );
     const exported = JSON.parse(readFileSync(jsonPath, "utf8")) as Record<string, StatsConsumption>;
     expect(Object.keys(exported).sort()).toEqual(Object.keys(ENGINE_STATS_CONSUMPTION).sort());

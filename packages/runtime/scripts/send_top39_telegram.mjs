@@ -10,9 +10,9 @@
  *    node packages/runtime/scripts/send_top39_telegram.mjs 2026-08-31
  */
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { gzipSync as gzipFileSync } from "node:zlib";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gzipSync as gzipFileSync } from "node:zlib";
 import { sendTelegramDocument } from "@oracle/notify";
 
 /** gzip file→file at a fixed level (zlib.gzipSync only accepts buffers). */

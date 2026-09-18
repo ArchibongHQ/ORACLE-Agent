@@ -210,14 +210,14 @@ export function deVigResearch(odds: Array<number | null | undefined>): {
   if (s > 0 && Math.abs(s - 1) > 1e-9) {
     let lo = 0.5;
     let hi = 3.0;
-    const sumP = (p: number) => raw.reduce((a, v) => a + Math.pow(v, p), 0);
+    const sumP = (p: number) => raw.reduce((a, v) => a + v ** p, 0);
     for (let i = 0; i < 60; i++) {
       const mid = (lo + hi) / 2;
       if (sumP(mid) > 1) lo = mid;
       else hi = mid;
     }
     const p = (lo + hi) / 2;
-    power = raw.map((v) => Math.pow(v, p));
+    power = raw.map((v) => v ** p);
   }
   const methodDiff = normalized.reduce((a, v, i) => Math.max(a, Math.abs(v - (power[i] ?? 0))), 0);
   return { raw, normalized, power, methodDiff };

@@ -3,6 +3,7 @@
  *  builders (pool/A/B/C/D/sanity), and curateActionableByV3Outputs's §7-ranked
  *  ordering + unmatched-picks fallback. */
 
+import { tmpdir } from "node:os";
 import type {
   BatchJobResult,
   FixtureJobSuccess,
@@ -11,7 +12,6 @@ import type {
   V3OutputRow,
 } from "@oracle/engine";
 import { describe, expect, it } from "vitest";
-import { tmpdir } from "node:os";
 import {
   buildManifestMarketCoverage,
   buildMarketsV3SlateOutputs,
@@ -57,9 +57,9 @@ function job(
   } as unknown as FixtureJobSuccess;
 }
 
+import * as slateMod from "../src/oracleBetMarketSlate.js";
 // ── [2026-09-05 Phase 7] banned/events gate (filesystem-free) ─────────────────
 import { loadBannedEvents } from "../src/oracleBetMarketSlate.js";
-import * as slateMod from "../src/oracleBetMarketSlate.js";
 
 describe("banned/events gate (Phase 7)", () => {
   it("loadBannedEvents fails open (empty set) when no artifact exists", () => {

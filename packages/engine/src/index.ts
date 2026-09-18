@@ -206,6 +206,7 @@ export {
   EMPIRICAL_BLEND_W,
 } from "./marketsV3/engines/types.js";
 export {
+  applyPivotValueGuard,
   type FamilyLadderInput,
   type FamilyLadderResult,
   familyLadder,
@@ -215,10 +216,9 @@ export {
   type PivotGuardCandidate,
   type PivotValueGuardInput,
   type PivotValueGuardResult,
-  applyPivotValueGuard,
+  parseV3TallyMode,
   pivotValueGuard,
   type V3TallyMode,
-  parseV3TallyMode,
 } from "./marketsV3/familyLadder.js";
 export type {
   RouteCoverage,

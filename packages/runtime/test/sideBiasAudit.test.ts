@@ -1,6 +1,6 @@
+import type { BetRecord } from "@oracle/engine";
 import { describe, expect, it } from "vitest";
 import { formatSideBiasAudit, sideBiasAudit } from "../src/calibrationFeed.js";
-import type { BetRecord } from "@oracle/engine";
 
 /** [2026-09-07 — A4 side-bias audit] Locks the class-specific reliability
  *  audit: per-class predicted-vs-observed rows, honest skip of bets lacking

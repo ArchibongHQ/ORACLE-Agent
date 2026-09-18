@@ -14,12 +14,12 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  greenFlagScoreOf,
-  runOracleBetMarketEngine,
-  selectLumpedSlate,
   type EngineGreenFlags,
+  greenFlagScoreOf,
   type MarketType,
   type OracleBetCandidate,
+  runOracleBetMarketEngine,
+  selectLumpedSlate,
 } from "../src/index.js";
 
 /** [2026-09-07 — HT seat directive] "A fixture with heavy strong HF Over 0.5
@@ -560,12 +560,12 @@ describe("[Phase 1] selectLumpedSlate — one-row-per-fixture invariants", () =>
   });
 });
 
+import { cornersMeans, nbTailOver } from "../src/marketsV3/engines/corners.js";
 // ── [2026-09-07 — P1.4 corner seat + P1.3 corners delivery pool] ─────────────
 import {
   CATALOGUE_COMPLEMENT,
   fixtureCornersMeans,
 } from "../src/marketsV3/oracleBetMarketEngine.js";
-import { nbTailOver, cornersMeans } from "../src/marketsV3/engines/corners.js";
 
 describe("[2026-09-07 — P1.3/P1.4] corners delivery pool + corner-rich seat", () => {
   const cornerConf = (n: number) => ({

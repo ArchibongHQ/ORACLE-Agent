@@ -109,7 +109,6 @@ export function deviationRiskRows(rows: OracleBetCandidateLike[]): DeviationRisk
     }
     if (/^over[1234]$/.test(s)) {
       out.push({ home: c.home, away: c.away, market: m, risk: "integer-line-over", basis: s });
-      continue;
     }
   }
   return out;

@@ -11,16 +11,16 @@
  *    - deflators fold into confidence via foldConfidence (O5's helper);
  *    - the trace line is attached verbatim for the report. */
 
+import type { OracleEngineFixture } from "./oracleBetMarketEngine.js";
+import { detectHighStakes } from "./ownerOverrides.js";
 import {
   EDGE_WEIGHTS,
   ENV_BAND,
+  type FailureTag,
   H2H_LADDER,
   SHIP_FLOOR,
   VL,
-  type FailureTag,
 } from "./protocolConstants.js";
-import { detectHighStakes } from "./ownerOverrides.js";
-import type { OracleEngineFixture } from "./oracleBetMarketEngine.js";
 
 export type H2HRung = "R0_UNKNOWN" | "R1_DOMINANT" | "R2_VOLATILE" | "R3_RECENT_SHIFT" | "R4_STALE";
 
@@ -188,7 +188,7 @@ export function evaluateProtocolGates(fx: OracleEngineFixture): ProtocolEvaluati
   // ── VL-2: early-season deflator + skew cap ────────────────────────────────
   const played = Math.min(
     fx.stats?.standings?.home?.played ?? 99,
-    fx.stats?.standings?.away?.played ?? 99,
+    fx.stats?.standings?.away?.played ?? 99
   );
   const early = played < VL.v2EarlySeasonPlayed;
   const earlySeasonDeflator = early ? VL.v2EarlySeasonDeflator : 1;
@@ -208,7 +208,9 @@ export function evaluateProtocolGates(fx: OracleEngineFixture): ProtocolEvaluati
   verdicts.push({
     gate: "VL-3-derby",
     pass: true,
-    detail: hs.highStakes ? `derby/high-stakes (${hs.reason}) — O2 deflator applies` : "not a derby",
+    detail: hs.highStakes
+      ? `derby/high-stakes (${hs.reason}) — O2 deflator applies`
+      : "not a derby",
     action: "NOTE",
   });
 
@@ -246,8 +248,7 @@ export function evaluateProtocolGates(fx: OracleEngineFixture): ProtocolEvaluati
   // ── VL-7: BTTS gate ───────────────────────────────────────────────────────
   const bothRate =
     homeScored != null && awayScored != null ? Math.min(homeScored, awayScored) : null;
-  const h2hUnders =
-    h2h.total > 0 ? h2h.draws / h2h.total : null; // drawish-share proxy for unders
+  const h2hUnders = h2h.total > 0 ? h2h.draws / h2h.total : null; // drawish-share proxy for unders
   const derby = hs.highStakes;
   let bttsBanned = false;
   let v7Detail = "scoring rates unknown — inert";

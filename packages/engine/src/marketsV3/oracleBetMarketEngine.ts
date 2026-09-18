@@ -49,27 +49,6 @@
  *  Pure functions throughout; no I/O, no clock reads (date passed in).
  *  ═══════════════════════════════════════════════════════════════════════ */
 
-// [Phase 2] imports for the absorbed modules below (absoluteSelection /
-// fixtureAnalysisPanel / evGate) — deduplicated across all three sources.
-import { classifyFixture, type ManualMethodVerdict, type MethodTag } from "./manualMethodLayer.js";
-import { deriveDataConsumption, type DataConsumptionSignals } from "./dataConsumption.js";
-import {
-  applyPivotValueGuard,
-  familyLadder,
-  parseV3TallyMode,
-  type FamilyLadderResult,
-  type LadderFamily,
-} from "./familyLadder.js";
-import { evaluateProtocolGates, type ProtocolEvaluation } from "./protocolGates.js";
-import { VL as VL_CONSTS } from "./protocolConstants.js";
-import {
-  awayCleanSheetRate,
-  detectHighStakes,
-  foldConfidence,
-  handicapRiskVetoReason,
-  HIGH_STAKES_ENV_DEFLATOR,
-  isHighVarianceLeague,
-} from "./ownerOverrides.js";
 import {
   V3_EDGE_CAP_DEFAULT,
   V3_NOISE_GATE_DEFAULT,
@@ -82,26 +61,7 @@ import { poissonPMF } from "../math/index.js";
 import { isUnderDesc } from "../safety/underBan.js";
 import type { AllMarketEntry } from "../types.js";
 import type { V3MarketClass } from "./classes.js";
-import type { EngineStatsBlock } from "./engineReportBlocks.js";
-import { buildConsensusExam, buildEngineQc, buildEngineStatsBlock } from "./engineReportBlocks.js";
-import {
-  CORNERS_R_DEFAULT,
-  clampCornersDispersion,
-  cornersMeans,
-  nbTailOver,
-  nbTailUnder,
-} from "./engines/corners.js";
-import type { V3CornersMeans } from "./engines/corners.js";
-import { shotsMeans } from "./engines/shots.js";
-import type { V3ShotsMeans } from "./engines/shots.js";
-import { V3_FIRST_HALF_SHARE_DEFAULT } from "./engines/half.js";
-import {
-  buildV3Grid,
-  buildV3HalfGrid,
-  resultProbs as gridResultProbs,
-  sumWhere as gridSumWhere,
-} from "./grid.js";
-import type { PatternInput } from "./patterns.js";
+import { type DataConsumptionSignals, deriveDataConsumption } from "./dataConsumption.js";
 import {
   classifyCompetition,
   computeResidual,
@@ -109,6 +69,46 @@ import {
   marketDispersion,
   modelDisagreement,
 } from "./doctrineLayer.js";
+import type { EngineStatsBlock } from "./engineReportBlocks.js";
+import { buildConsensusExam, buildEngineQc, buildEngineStatsBlock } from "./engineReportBlocks.js";
+import type { V3CornersMeans } from "./engines/corners.js";
+import {
+  CORNERS_R_DEFAULT,
+  clampCornersDispersion,
+  cornersMeans,
+  nbTailOver,
+  nbTailUnder,
+} from "./engines/corners.js";
+import { V3_FIRST_HALF_SHARE_DEFAULT } from "./engines/half.js";
+import type { V3ShotsMeans } from "./engines/shots.js";
+import { shotsMeans } from "./engines/shots.js";
+import {
+  applyPivotValueGuard,
+  type FamilyLadderResult,
+  familyLadder,
+  type LadderFamily,
+  parseV3TallyMode,
+} from "./familyLadder.js";
+import {
+  buildV3Grid,
+  buildV3HalfGrid,
+  resultProbs as gridResultProbs,
+  sumWhere as gridSumWhere,
+} from "./grid.js";
+// [Phase 2] imports for the absorbed modules below (absoluteSelection /
+// fixtureAnalysisPanel / evGate) — deduplicated across all three sources.
+import { classifyFixture, type ManualMethodVerdict, type MethodTag } from "./manualMethodLayer.js";
+import {
+  awayCleanSheetRate,
+  detectHighStakes,
+  foldConfidence,
+  HIGH_STAKES_ENV_DEFLATOR,
+  handicapRiskVetoReason,
+  isHighVarianceLeague,
+} from "./ownerOverrides.js";
+import type { PatternInput } from "./patterns.js";
+import { VL as VL_CONSTS } from "./protocolConstants.js";
+import { evaluateProtocolGates, type ProtocolEvaluation } from "./protocolGates.js";
 
 // ── Math primitives (ported from analyze_bets.py §Math) ─────────────────────
 
@@ -6930,7 +6930,11 @@ export function runOracleBetMarketEngine(
       vetoCensusTotal += 1;
       const cat = categorizeVeto(v);
       vetoCensusByCategory[cat] = (vetoCensusByCategory[cat] ?? 0) + 1;
-      const bucket = (vetoCensusSamples[cat] ??= []);
+      let bucket = vetoCensusSamples[cat];
+      if (bucket === undefined) {
+        bucket = [];
+        vetoCensusSamples[cat] = bucket;
+      }
       if (bucket.length < 3 && !bucket.includes(v)) bucket.push(v);
     }
   }

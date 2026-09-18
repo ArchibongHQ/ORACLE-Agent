@@ -5,10 +5,10 @@
  *  "Both Halves Under 1.5 - No". */
 import { describe, expect, it } from "vitest";
 import {
-  marketProbFromLambda,
-  scanCataloguePrices,
   type MarketType,
+  marketProbFromLambda,
   type OracleEngineFixture,
+  scanCataloguePrices,
 } from "../src/index.js";
 
 const fxWith = (

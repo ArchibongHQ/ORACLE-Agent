@@ -2,14 +2,14 @@
 import { createHash } from "node:crypto";
 import { request as httpsRequest } from "node:https";
 import { isRetriableNetworkError, withRetry } from "@oracle/engine";
-import type { BatchSummary, Notifier } from "./types.js";
-import { formatSummaryText } from "./types.js";
 import {
-  TG_MAX_ATTEMPTS,
   defaultSleep,
   parseRetryAfter,
   retryDelayMs,
+  TG_MAX_ATTEMPTS,
 } from "./telegramRetryPolicy.js";
+import type { BatchSummary, Notifier } from "./types.js";
+import { formatSummaryText } from "./types.js";
 
 /** Minimal { ok, status, text() } shape so the notify() logic is transport-agnostic. */
 interface SendResponse {

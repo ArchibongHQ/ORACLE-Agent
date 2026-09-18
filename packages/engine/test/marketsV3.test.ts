@@ -4,7 +4,6 @@
 
 import {
   type AllMarketEntry,
-  type OracleEngineFixture,
   analyzeFixture,
   blendEmpirical,
   buildV3Grid,
@@ -19,6 +18,7 @@ import {
   goalsSlateSanityChecks,
   impliedQ,
   minuteShare,
+  type OracleEngineFixture,
   parseOUDesc,
   poissonPMF,
   priceExoticsOutcome,
@@ -81,8 +81,10 @@ describe("banned/events gate (Phase 7)", () => {
       kickoffUtc: new Date(Date.now() + 3600_000).toISOString(),
       banned: true,
       stats: {
-        goals: { home: { avg_scored: 1.8, avg_conceded: 0.9 },
-                 away: { avg_scored: 1.4, avg_conceded: 1.1 } },
+        goals: {
+          home: { avg_scored: 1.8, avg_conceded: 0.9 },
+          away: { avg_scored: 1.4, avg_conceded: 1.1 },
+        },
       },
     };
     const a = analyzeFixture(fx, new Date());
@@ -97,8 +99,10 @@ describe("banned/events gate (Phase 7)", () => {
       league: "Premier League",
       kickoffUtc: new Date(Date.now() + 3600_000).toISOString(),
       stats: {
-        goals: { home: { avg_scored: 1.8, avg_conceded: 0.9 },
-                 away: { avg_scored: 1.4, avg_conceded: 1.1 } },
+        goals: {
+          home: { avg_scored: 1.8, avg_conceded: 0.9 },
+          away: { avg_scored: 1.4, avg_conceded: 1.1 },
+        },
       },
     };
     const a = analyzeFixture(fx, new Date());

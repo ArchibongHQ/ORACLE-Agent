@@ -119,7 +119,10 @@ describe("[Phase 2] green flags — owner sample bars", () => {
 
   it("venue HT/SH share flags fire only at n≥3 and are stamped", () => {
     const base = {
-      goals: { home: { avg_scored: 2.0, avg_conceded: 1.2 }, away: { avg_scored: 1.4, avg_conceded: 1.6 } },
+      goals: {
+        home: { avg_scored: 2.0, avg_conceded: 1.2 },
+        away: { avg_scored: 1.4, avg_conceded: 1.6 },
+      },
     };
     const recentMatches = (n: number) => ({
       home: Array.from({ length: n }, () => ({ gf: 2, ga: 1, htGf: 1.4 })),
@@ -141,7 +144,10 @@ describe("[Phase 2] green flags — owner sample bars", () => {
 
   it("H2H unders flag fires at n≥3 with the meeting sample stamped", () => {
     const stats = {
-      goals: { home: { avg_scored: 2.0, avg_conceded: 1.2 }, away: { avg_scored: 1.4, avg_conceded: 1.6 } },
+      goals: {
+        home: { avg_scored: 2.0, avg_conceded: 1.2 },
+        away: { avg_scored: 1.4, avg_conceded: 1.6 },
+      },
       h2h: {
         total: 4,
         matches: [
@@ -161,7 +167,10 @@ describe("[Phase 2] green flags — owner sample bars", () => {
 
   it("factual signals (rest edge, key-player out, card-prone referee) need no sample bar", () => {
     const stats = {
-      goals: { home: { avg_scored: 2.0, avg_conceded: 1.2 }, away: { avg_scored: 1.4, avg_conceded: 1.6 } },
+      goals: {
+        home: { avg_scored: 2.0, avg_conceded: 1.2 },
+        away: { avg_scored: 1.4, avg_conceded: 1.6 },
+      },
       congestion: { home: { rest_days: 5.0 }, away: { rest_days: 8.2 } },
       availability: { home: { keyPlayerPresent: 0 } },
     };

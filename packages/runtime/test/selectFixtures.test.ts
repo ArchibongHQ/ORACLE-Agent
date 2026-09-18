@@ -789,7 +789,9 @@ describe("loadSportyBetIndex", () => {
     // sidecar-only fixture appended with its sidecarKey + detail
     const cruzKey = sidecarKey("CF Cruz Azul", "Club Santos Laguna");
     expect(idx?.byKey.get(cruzKey)).toBe(187);
-    expect(idx?.events.some((e) => e.home === "CF Cruz Azul" && e.away === "Club Santos Laguna")).toBe(true);
+    expect(
+      idx?.events.some((e) => e.home === "CF Cruz Azul" && e.away === "Club Santos Laguna")
+    ).toBe(true);
     expect(idx?.detailByKey.get(cruzKey)?.eventId).toBe("sr:match:99");
     expect(idx?.events).toHaveLength(2);
   });

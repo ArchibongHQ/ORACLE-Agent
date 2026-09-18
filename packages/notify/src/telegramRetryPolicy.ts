@@ -18,9 +18,7 @@
  */
 
 /** Injected sleep — real timers in production, instant in tests. */
-export interface SleepFn {
-  (ms: number): Promise<void>;
-}
+export type SleepFn = (ms: number) => Promise<void>;
 
 export const defaultSleep: SleepFn = (ms) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));

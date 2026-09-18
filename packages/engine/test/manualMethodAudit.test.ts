@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { classifyFixture, formPPG, seasonPPG } from "../src/marketsV3/manualMethodLayer.js";
 import type { OracleEngineFixture } from "../src/marketsV3/oracleBetMarketEngine.js";
 import {
   h2hSideRecord,
   sideOfMarket,
   winRequiredSideOf,
 } from "../src/marketsV3/oracleBetMarketEngine.js";
-import { classifyFixture, formPPG, seasonPPG } from "../src/marketsV3/manualMethodLayer.js";
 
 /** [2026-08-31 H5 regression — the RC9/H2 fixes against the REAL 08-31 card]
  *  Aston Villa v Arsenal: the engine shipped "Home Over 1.5 @4.4" against a

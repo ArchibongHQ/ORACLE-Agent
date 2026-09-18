@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
+import type { OracleEngineFixture } from "../src/marketsV3/oracleBetMarketEngine.js";
 import {
   classifyLeagueArchetype,
+  comboLegsQualify,
   defensiveResilienceIndex,
   gateDriOverBtts,
-  volatilityAdjustedProb,
   lowVarianceTierBoost,
-  comboLegsQualify,
+  volatilityAdjustedProb,
 } from "../src/marketsV3/oracleBetMarketEngine.js";
-import type { OracleEngineFixture } from "../src/marketsV3/oracleBetMarketEngine.js";
 
 function fx(stats: Partial<OracleEngineFixture["stats"]>): OracleEngineFixture {
   return {

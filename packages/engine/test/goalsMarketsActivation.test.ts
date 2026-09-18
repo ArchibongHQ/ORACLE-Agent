@@ -7,9 +7,9 @@ import {
   analyzeFixture,
   isGoalsFamilyMarket,
   marketProbFromLambda,
+  type OracleEngineFixture,
   runOracleBetMarketEngine,
   scanCataloguePrices,
-  type OracleEngineFixture,
 } from "../src/index.js";
 
 function fx(overrides: Partial<OracleEngineFixture> = {}): OracleEngineFixture {

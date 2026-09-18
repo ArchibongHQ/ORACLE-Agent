@@ -87,7 +87,12 @@ describe("v3BlendPricing monotonicity — grid property tests (Wave 4-accuracy)"
     expect(checked).toBeGreaterThan(1000);
     expect(cappedOrNoisedCount).toBeGreaterThan(0);
     expect(cappedOrNoisedCount).toBeLessThan(checked); // not EVERY combo capped/noised either
-  });
+    // [D1 turbo hook — flake hardening] This sweep is 7·5·8·4·4·3·2 = 26,880
+    // combinations × 2 gateAllMarkets calls. It needs ~2.3s on an idle box, so
+    // the 10s default trips when `turbo run test` fans out across all packages.
+    // The grid is the point of the test — give it a real budget instead of
+    // shrinking the coverage.
+  }, 60_000);
 
   it("handpicked extreme case: maximum wModel (completeness=1, hasRealXg=true) still never rescues a raw-capped candidate", () => {
     // rawEdge = 0.20 (20pt), far past the 12pt absolute cap — even with the

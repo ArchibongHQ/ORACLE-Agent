@@ -10,14 +10,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyPivotValueGuard,
   deriveDataConsumption,
-  parseV3TallyMode,
-  pivotValueGuard,
-  runOracleBetMarketEngine,
-  selectLumpedSlate,
   type MarketType,
   type OracleBetCandidate,
   type OracleEngineFixture,
   type PivotGuardCandidate,
+  parseV3TallyMode,
+  pivotValueGuard,
+  runOracleBetMarketEngine,
+  selectLumpedSlate,
 } from "../src/index.js";
 
 function mkSignals(rawScraped: Record<string, unknown>): OracleEngineFixture {

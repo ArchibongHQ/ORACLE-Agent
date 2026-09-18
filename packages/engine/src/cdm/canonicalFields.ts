@@ -45,18 +45,191 @@ export interface CanonicalField {
 
 /** [domain, [fields], required?, default sources] — the raw appendix rows. */
 const APPENDIX: Array<[FieldDomain, string[], boolean, string[]]> = [
-  ["identity", ["fixtureId", "eventId", "league", "leagueId", "season", "home", "away", "venue", "homeId", "awayId"], true, ["sportybet:pcUpcomingEvents", "sidecar"]],
-  ["schedule", ["kickoff_utc", "kickoff_local", "dayOfWeek", "timezone", "matchday", "stage"], true, ["sportybet:pcUpcomingEvents", "sidecar"]],
-  ["odds", ["odds.home", "odds.draw", "odds.away", "odds.over25", "odds.under25", "odds.bttsYes", "odds.bttsNo", "odds.dnbHome", "odds.dnbAway", "odds.ahHome", "odds.ahAway", "odds.csHome", "odds.csDraw", "odds.csAway", "odds.correctScore", "odds.closing.home", "odds.closing.draw", "odds.closing.away", "odds.opening.home", "odds.opening.draw", "odds.opening.away", "odds.sharp.home", "odds.sharp.draw", "odds.sharp.away", "odds.snapshotAtUtc", "odds.bookCount"], true, ["sportybet:factsCenter", "sharps", "football-data"]],
-  ["teamStats", ["stats.goals.home.avg_scored", "stats.goals.home.avg_conceded", "stats.goals.away.avg_scored", "stats.goals.away.avg_conceded", "stats.standings.home.played", "stats.standings.home.gf", "stats.standings.home.ga", "stats.standings.away.played", "stats.standings.away.gf", "stats.standings.away.ga", "stats.form.home.last5", "stats.form.away.last5", "stats.overunder.home.over25_pct", "stats.overunder.away.over25_pct", "stats.h2h.summary", "stats.h2h.meetings", "stats.possessionValue.home.shots_on_target_avg", "stats.possessionValue.away.shots_on_target_avg", "stats.possessionValue.home.corner_kicks", "stats.possessionValue.away.corner_kicks", "stats.corners.home.avg_for", "stats.corners.away.avg_for", "stats.discipline.home.cards_avg", "stats.discipline.away.cards_avg", "stats.squadAverages.home", "stats.squadAverages.away", "stats.restCongestion.home.days", "stats.restCongestion.away.days", "stats.lineup.home.starters", "stats.lineup.away.starters", "stats.lineup.home.formation", "stats.lineup.away.formation", "stats.topAssists.home", "stats.topAssists.away", "stats.teamProfiles.home.stadium", "stats.teamProfiles.away.stadium", "stats.teamProfiles.home.jersey", "stats.teamProfiles.away.jersey", "stats.matchStats.home", "stats.matchStats.away"], false, ["gismo:stats.fn.sportradar.com", "sidecar"]],
-  ["xg", ["xg.home.xgf", "xg.home.xga", "xg.away.xgf", "xg.away.xga", "xg.home.venueXgf", "xg.away.venueXga", "xg.home.npxgf", "xg.home.xagf", "xg.src"], false, ["understat", "fbref", "gismo:proxy"]],
-  ["availability", ["availability.home.squad_idx", "availability.home.matchday_value", "availability.away.squad_idx", "availability.away.matchday_value", "availability.home.rolling_peak", "availability.away.rolling_peak"], false, ["transfermarkt", "sidecar"]],
-  ["weather", ["weather.temp_c", "weather.wind_kph", "weather.precip_mm", "weather.condition"], false, ["open-meteo"]],
-  ["referee", ["referee.name", "referee.cards_per_game", "referee.fouls_per_game", "referee.penalties_per_game"], false, ["transfermarkt", "fbref"]],
-  ["injuries", ["liveInjuries.home.count", "liveInjuries.away.count", "liveInjuries.home.players", "liveInjuries.away.players", "injuries.key_absentees"], false, ["api-football", "gismo:injuries"]],
-  ["news", ["newsIntel.headlines", "newsIntel.sentiment", "newsIntel.claimedAtUtc", "newsIntel.sources", "news.gapFilled"], false, ["rss", "google-ai", "transfermarkt"]],
-  ["market", ["marketCount", "markets.catalog", "markets.totalMarketSize", "markets.timeline"], true, ["sportybet:pcUpcomingEvents", "sportybet:factsCenter"]],
-  ["provenance", ["verificationLog", "scrapedAtUtc", "sourceRegistryVersion", "reconciledAtUtc", "dqs"], true, ["oracle:internal"]],
+  [
+    "identity",
+    [
+      "fixtureId",
+      "eventId",
+      "league",
+      "leagueId",
+      "season",
+      "home",
+      "away",
+      "venue",
+      "homeId",
+      "awayId",
+    ],
+    true,
+    ["sportybet:pcUpcomingEvents", "sidecar"],
+  ],
+  [
+    "schedule",
+    ["kickoff_utc", "kickoff_local", "dayOfWeek", "timezone", "matchday", "stage"],
+    true,
+    ["sportybet:pcUpcomingEvents", "sidecar"],
+  ],
+  [
+    "odds",
+    [
+      "odds.home",
+      "odds.draw",
+      "odds.away",
+      "odds.over25",
+      "odds.under25",
+      "odds.bttsYes",
+      "odds.bttsNo",
+      "odds.dnbHome",
+      "odds.dnbAway",
+      "odds.ahHome",
+      "odds.ahAway",
+      "odds.csHome",
+      "odds.csDraw",
+      "odds.csAway",
+      "odds.correctScore",
+      "odds.closing.home",
+      "odds.closing.draw",
+      "odds.closing.away",
+      "odds.opening.home",
+      "odds.opening.draw",
+      "odds.opening.away",
+      "odds.sharp.home",
+      "odds.sharp.draw",
+      "odds.sharp.away",
+      "odds.snapshotAtUtc",
+      "odds.bookCount",
+    ],
+    true,
+    ["sportybet:factsCenter", "sharps", "football-data"],
+  ],
+  [
+    "teamStats",
+    [
+      "stats.goals.home.avg_scored",
+      "stats.goals.home.avg_conceded",
+      "stats.goals.away.avg_scored",
+      "stats.goals.away.avg_conceded",
+      "stats.standings.home.played",
+      "stats.standings.home.gf",
+      "stats.standings.home.ga",
+      "stats.standings.away.played",
+      "stats.standings.away.gf",
+      "stats.standings.away.ga",
+      "stats.form.home.last5",
+      "stats.form.away.last5",
+      "stats.overunder.home.over25_pct",
+      "stats.overunder.away.over25_pct",
+      "stats.h2h.summary",
+      "stats.h2h.meetings",
+      "stats.possessionValue.home.shots_on_target_avg",
+      "stats.possessionValue.away.shots_on_target_avg",
+      "stats.possessionValue.home.corner_kicks",
+      "stats.possessionValue.away.corner_kicks",
+      "stats.corners.home.avg_for",
+      "stats.corners.away.avg_for",
+      "stats.discipline.home.cards_avg",
+      "stats.discipline.away.cards_avg",
+      "stats.squadAverages.home",
+      "stats.squadAverages.away",
+      "stats.restCongestion.home.days",
+      "stats.restCongestion.away.days",
+      "stats.lineup.home.starters",
+      "stats.lineup.away.starters",
+      "stats.lineup.home.formation",
+      "stats.lineup.away.formation",
+      "stats.topAssists.home",
+      "stats.topAssists.away",
+      "stats.teamProfiles.home.stadium",
+      "stats.teamProfiles.away.stadium",
+      "stats.teamProfiles.home.jersey",
+      "stats.teamProfiles.away.jersey",
+      "stats.matchStats.home",
+      "stats.matchStats.away",
+    ],
+    false,
+    ["gismo:stats.fn.sportradar.com", "sidecar"],
+  ],
+  [
+    "xg",
+    [
+      "xg.home.xgf",
+      "xg.home.xga",
+      "xg.away.xgf",
+      "xg.away.xga",
+      "xg.home.venueXgf",
+      "xg.away.venueXga",
+      "xg.home.npxgf",
+      "xg.home.xagf",
+      "xg.src",
+    ],
+    false,
+    ["understat", "fbref", "gismo:proxy"],
+  ],
+  [
+    "availability",
+    [
+      "availability.home.squad_idx",
+      "availability.home.matchday_value",
+      "availability.away.squad_idx",
+      "availability.away.matchday_value",
+      "availability.home.rolling_peak",
+      "availability.away.rolling_peak",
+    ],
+    false,
+    ["transfermarkt", "sidecar"],
+  ],
+  [
+    "weather",
+    ["weather.temp_c", "weather.wind_kph", "weather.precip_mm", "weather.condition"],
+    false,
+    ["open-meteo"],
+  ],
+  [
+    "referee",
+    [
+      "referee.name",
+      "referee.cards_per_game",
+      "referee.fouls_per_game",
+      "referee.penalties_per_game",
+    ],
+    false,
+    ["transfermarkt", "fbref"],
+  ],
+  [
+    "injuries",
+    [
+      "liveInjuries.home.count",
+      "liveInjuries.away.count",
+      "liveInjuries.home.players",
+      "liveInjuries.away.players",
+      "injuries.key_absentees",
+    ],
+    false,
+    ["api-football", "gismo:injuries"],
+  ],
+  [
+    "news",
+    [
+      "newsIntel.headlines",
+      "newsIntel.sentiment",
+      "newsIntel.claimedAtUtc",
+      "newsIntel.sources",
+      "news.gapFilled",
+    ],
+    false,
+    ["rss", "google-ai", "transfermarkt"],
+  ],
+  [
+    "market",
+    ["marketCount", "markets.catalog", "markets.totalMarketSize", "markets.timeline"],
+    true,
+    ["sportybet:pcUpcomingEvents", "sportybet:factsCenter"],
+  ],
+  [
+    "provenance",
+    ["verificationLog", "scrapedAtUtc", "sourceRegistryVersion", "reconciledAtUtc", "dqs"],
+    true,
+    ["oracle:internal"],
+  ],
 ];
 
 export const CANONICAL_FIELDS: CanonicalField[] = APPENDIX.flatMap(
@@ -64,15 +237,23 @@ export const CANONICAL_FIELDS: CanonicalField[] = APPENDIX.flatMap(
     names.map((name) => ({
       name,
       domain,
-      type: (name.includes(".count") || name.includes("pct") ||
-        name.includes("_avg") || name.includes("odds.") ||
-        name.includes("Index") || name.includes("value") ||
-        name.includes("temp") || name.includes("wind") ||
-        name.includes("precip") || name.includes("dqs") ||
-        name.includes("Per") || name.includes("played") ||
-        name.includes("gf") || name.includes("ga") ||
-        name.includes("xg") || name.includes("days") ||
-        name.includes("marketCount")
+      type: (name.includes(".count") ||
+      name.includes("pct") ||
+      name.includes("_avg") ||
+      name.includes("odds.") ||
+      name.includes("Index") ||
+      name.includes("value") ||
+      name.includes("temp") ||
+      name.includes("wind") ||
+      name.includes("precip") ||
+      name.includes("dqs") ||
+      name.includes("Per") ||
+      name.includes("played") ||
+      name.includes("gf") ||
+      name.includes("ga") ||
+      name.includes("xg") ||
+      name.includes("days") ||
+      name.includes("marketCount")
         ? "number"
         : "string") as FieldType,
       required,
@@ -188,4 +369,3 @@ export function reconcileField(
     required,
   };
 }
-

@@ -11,8 +11,11 @@ export default defineConfig({
     outputFile: ".vitest-reports/junit.xml",
     // Flake hardening (audit 2026): workbook/report tests are I/O-bound and trip
     // under parallel load; retry once on CI so a slow disk never fails the build.
-    testTimeout: 10_000,
-    hookTimeout: 10_000,
+    // [D1 turbo hook] 10s starved those same tests when `turbo run test` fans out
+    // across every package on a box that also runs the OracleWorker/OracleBot
+    // daemons — raised to the 30s precedent already set by packages/storage.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     retry: process.env.CI ? 1 : 0,
     environment: "node",
   },

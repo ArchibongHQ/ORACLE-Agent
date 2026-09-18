@@ -1,15 +1,11 @@
 /** Unit tests for the [P4 RSS-P5] feed tier of loadSportyBetIndex:
  *  tryLoadFromFeed (feed parsing, date filter, odds detail) + getFeedHealth. */
 
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  getFeedHealth,
-  sidecarKey,
-  tryLoadFromFeed,
-} from "../src/selectFixtures.js";
+import { getFeedHealth, sidecarKey, tryLoadFromFeed } from "../src/selectFixtures.js";
 
 const TODAY = "2026-09-04";
 
@@ -80,9 +76,7 @@ describe("P4 feed tier", () => {
     expect(idx!.events[0]!.detail?.odds?.home).toBe(2.1);
     expect(idx!.events[0]!.marketCount).toBe(212);
     expect(idx!.byKey.get(sidecarKey("Arsenal", "Chelsea"))).toBe(212);
-    expect(
-      idx!.detailByKey.get(sidecarKey("Arsenal", "Chelsea"))?.eventId
-    ).toBe("sr:match:1");
+    expect(idx!.detailByKey.get(sidecarKey("Arsenal", "Chelsea"))?.eventId).toBe("sr:match:1");
   });
 
   it("returns null for a missing, corrupt, or today-empty feed", async () => {

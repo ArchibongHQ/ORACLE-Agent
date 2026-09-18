@@ -3,21 +3,21 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  type FinishingRegressionResult,
+  formatFinishingRegressionShadow,
+} from "../src/marketsV3/finishingRegression.js";
+import {
   formatChunkStatus,
   formatFinalSummary,
   type V3ChunkStatus,
   type V3OutputRow,
 } from "../src/marketsV3/outputs.js";
-import { formatSanityFlags, type V3SanityResult } from "../src/marketsV3/sanity.js";
-import { formatSkewShrinkShadow, type SkewShrinkResult } from "../src/marketsV3/skewShrink.js";
 import {
   formatRefereeCardsShadow,
   type RefereeCardsShadowResult,
 } from "../src/marketsV3/refereeCardsShadow.js";
-import {
-  formatFinishingRegressionShadow,
-  type FinishingRegressionResult,
-} from "../src/marketsV3/finishingRegression.js";
+import { formatSanityFlags, type V3SanityResult } from "../src/marketsV3/sanity.js";
+import { formatSkewShrinkShadow, type SkewShrinkResult } from "../src/marketsV3/skewShrink.js";
 
 /**
  * [C1 — ASD-STE100 editorial conformance pass — 2026-09-18]

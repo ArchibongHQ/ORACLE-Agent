@@ -3,17 +3,18 @@
  *  Reuses the reference-doc Arsenal-vs-Chelsea worked example (same numbers
  *  as packages/engine/test/patterns.test.ts) so the mapping is checked
  *  against a known-good detector result. */
+
+import type { FixtureAnalysis } from "@oracle/engine";
 import { describe, expect, it } from "vitest";
 import {
   buildFixtureDataAnalysis,
   buildReportPatternInput,
   compareGreenFlagSummaries,
+  type EngineSignalChip,
   slateGreenFlagProfile,
   summarizeGreenFlags,
-  type EngineSignalChip,
 } from "../src/reportPatterns.js";
 import type { SportyBetEvent } from "../src/selectFixtures.js";
-import type { FixtureAnalysis } from "@oracle/engine";
 
 function arsenalChelseaEvent(overrides: Partial<SportyBetEvent> = {}): SportyBetEvent {
   return {
