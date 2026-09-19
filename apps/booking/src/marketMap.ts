@@ -398,13 +398,33 @@ export function mapMarket(cat: string, side: string | null): MarketMapping | nul
   }
 
   // ── Double Chance ─────────────────────────────────────────────────────────
+  // [2026-09-19 — DC bookability fix, live-verified] The factsCenter event API
+  // carries WORD outcomes ("Home or Draw"/"Draw or Away"/"Home or Away") —
+  // the compact codes ("1X"/"X2"/"12") never appear in any outcome desc, so a
+  // code-shaped sportySelection can NEVER reach resolveSelection's exact-match
+  // direction gate (no_outcome on every DC leg, owner-reported as "Oracle
+  // cannot book DC 12"). Emit the spoken labels here on the API path — the
+  // Playwright page targets already translate codes→words at THEIR boundary
+  // (resolvePageTarget), so nothing downstream is affected.
   if (c.includes("double chance") || c.includes("dc")) {
     if (s.includes("1x") || (s.includes("home") && s.includes("draw")))
-      return { sportyMarket: "Double Chance", sportySelection: "1X", family: "double_chance" };
+      return {
+        sportyMarket: "Double Chance",
+        sportySelection: "Home or Draw",
+        family: "double_chance",
+      };
     if (s.includes("x2") || (s.includes("away") && s.includes("draw")))
-      return { sportyMarket: "Double Chance", sportySelection: "X2", family: "double_chance" };
+      return {
+        sportyMarket: "Double Chance",
+        sportySelection: "Draw or Away",
+        family: "double_chance",
+      };
     if (s.includes("12") || (s.includes("home") && s.includes("away")))
-      return { sportyMarket: "Double Chance", sportySelection: "12", family: "double_chance" };
+      return {
+        sportyMarket: "Double Chance",
+        sportySelection: "Home or Away",
+        family: "double_chance",
+      };
   }
 
   // ── Draw No Bet ───────────────────────────────────────────────────────────

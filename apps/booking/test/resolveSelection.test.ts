@@ -152,6 +152,55 @@ describe("resolveSelection — Home Team Total vs match Total (incident regressi
   });
 });
 
+describe("resolveSelection — Double Chance binds the API's spoken outcome labels [2026-09-19]", () => {
+  // Live incident: factsCenter carries "Home or Draw"/"Draw or Away"/
+  // "Home or Away" — compact codes never match the exact direction gate.
+  const dc = event([
+    {
+      id: "dc",
+      name: "Double Chance",
+      specifier: "",
+      outcomes: [
+        { id: "o-1x", desc: "Home or Draw", odds: "1.12" },
+        { id: "o-12", desc: "Home or Away", odds: "1.14" },
+        { id: "o-x2", desc: "Draw or Away", odds: "2.95" },
+      ],
+    },
+    {
+      id: "dc-1up",
+      name: "Double Chance - 1UP",
+      specifier: "",
+      outcomes: [{ id: "o-1up", desc: "Home or Draw", odds: "1.07" }],
+    },
+  ]);
+
+  it('"Double Chance 12" binds "Home or Away" on the canonical Double Chance market', () => {
+    const mapping = mapMarket("Double Chance 12", null);
+    expect(mapping?.sportySelection).toBe("Home or Away");
+    const res = resolveSelection(dc, { mapping: mapping!, odds: 1.14 });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("expected match");
+    expect(res.selection.marketId).toBe("dc");
+    expect(res.selection.outcomeId).toBe("o-12");
+  });
+
+  it('"Double Chance 1X" binds "Home or Draw"', () => {
+    const mapping = mapMarket("Double Chance 1X", null);
+    const res = resolveSelection(dc, { mapping: mapping!, odds: 1.12 });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("expected match");
+    expect(res.selection.outcomeId).toBe("o-1x");
+  });
+
+  it('"Double Chance X2" binds "Draw or Away"', () => {
+    const mapping = mapMarket("Double Chance X2", null);
+    const res = resolveSelection(dc, { mapping: mapping!, odds: 2.95 });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("expected match");
+    expect(res.selection.outcomeId).toBe("o-x2");
+  });
+});
+
 describe("resolveSelection — correct bind succeeds (c)", () => {
   it("resolves plain 1X2 Home with no line", () => {
     const mapping = mapMarket("1x2", "Home");

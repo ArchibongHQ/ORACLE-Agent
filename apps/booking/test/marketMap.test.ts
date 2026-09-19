@@ -286,15 +286,24 @@ describe("mapMarket — unified combined labels (rawOutcome fix, side=null)", ()
     });
   });
 
-  it("splits Double Chance 1X / X2 / 12", () => {
+  it("splits Double Chance 1X / X2 / 12 to the API's spoken outcome labels", () => {
+    // [2026-09-19 — DC bookability fix] The factsCenter event API carries only
+    // the word outcomes ("Home or Draw"/"Draw or Away"/"Home or Away") — the
+    // compact codes never match resolveSelection's exact direction gate
+    // (proven: no_outcome on dc_1x/dc_x2/dc_12 against live Molde data).
     expect(mapMarket("Double Chance 1X", null)).toEqual({
       sportyMarket: "Double Chance",
-      sportySelection: "1X",
+      sportySelection: "Home or Draw",
       family: "double_chance",
     });
     expect(mapMarket("Double Chance X2", null)).toEqual({
       sportyMarket: "Double Chance",
-      sportySelection: "X2",
+      sportySelection: "Draw or Away",
+      family: "double_chance",
+    });
+    expect(mapMarket("Double Chance 12", null)).toEqual({
+      sportyMarket: "Double Chance",
+      sportySelection: "Home or Away",
       family: "double_chance",
     });
   });
