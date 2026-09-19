@@ -84,6 +84,28 @@ FIXTURE_CACHE = ROOT / ".tmp" / "fixtures" / "today.txt"
 SPORTYBET_SIDECAR = ROOT / ".tmp" / "fixtures" / "sportybet_today.json"
 
 ESPN_LEAGUE_MAP: dict[str, str] = {
+    # [2026-09-19] Seven slugs were REMOVED here because they do not exist in
+    # ESPN's soccer catalog and could therefore never return a fixture —
+    # they only produced a permanent `HTTP Error 400: Bad Request` WARN on
+    # every run, which is exactly the kind of standing noise that hides a real
+    # tier failure (see the Sky parser repair in this file for how that ends).
+    #   removed: isl.1 (Urvalsdeild), che.1 (Swiss Super League),
+    #            far.cup (Faroe Islands Cup), ltu.cup (Lithuanian Cup),
+    #            est.cup (Estonian Cup), qat.1 (Qatar Stars League),
+    #            usa.3 (USL League Two)
+    # Evidence: the full catalog is
+    #   https://sports.core.api.espn.com/v2/sports/soccer/leagues?limit=500
+    # (219 leagues on 2026-09-19). None of the seven appear in it under any
+    # spelling, and ESPN carries no Iceland / Switzerland / Qatar / Faroe /
+    # Lithuania / Estonia league at all. `usa.usl.l2` does not exist either —
+    # ESPN has usa.usl.1 (Championship) and usa.usl.l1 (League One) only, so
+    # usa.3 was pointing at a competition ESPN does not serve. Those fixtures
+    # still reach the slate through SportyBet / LiveScore / the browser tiers,
+    # so nothing is lost by dropping the dead entries here.
+    # Adding NEW competitions (e.g. swe.1 Allsvenskan, aut.1 Bundesliga, which
+    # ARE in ESPN's catalog and do return events) is a coverage decision for
+    # the owner, not a bug fix — deliberately not bundled in here.
+    #
     # ── Europe (top flights) ──────────────────────────────────────────────────
     "eng.1":            "Premier League",
     "eng.2":            "Championship",
@@ -95,26 +117,18 @@ ESPN_LEAGUE_MAP: dict[str, str] = {
     "por.1":            "Primeira Liga",
     "bel.1":            "Belgian Pro League",
     "sco.1":            "Scottish Premiership",
-    "isl.1":            "Urvalsdeild",
     "nor.1":            "Eliteserien",
-    "che.1":            "Swiss Super League",
     "den.1":            "Danish Superliga",
     # ── Europe (lower divisions) ──────────────────────────────────────────────
     "ger.2":            "2. Bundesliga",
     "ned.2":            "Eerste Divisie",
     "nor.2":            "OBOS-ligaen",
     "den.2":            "Danish 1. Division",
-    # ── Europe (cups) ─────────────────────────────────────────────────────────
-    "far.cup":          "Faroe Islands Cup",
-    "ltu.cup":          "Lithuanian Cup",
-    "est.cup":          "Estonian Cup",
     # ── Asia / Oceania / Middle East ──────────────────────────────────────────
     "sgp.1":            "Singapore Premier League",
     "mys.1":            "Malaysia Super League",
-    "qat.1":            "Qatar Stars League",
     # ── The Americas ─────────────────────────────────────────────────────────
     "usa.1":            "MLS",
-    "usa.3":            "USL League Two",
     "bol.1":            "Bolivia Primera Division",
     "mex.1":            "Liga MX",
     "bra.1":            "Brazilian Serie A",
