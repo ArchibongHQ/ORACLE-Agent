@@ -271,6 +271,25 @@ export {
   seasonPPG,
   strengthEdge,
 } from "./marketsV3/manualMethodLayer.js";
+export type {
+  CandidateTally,
+  MarketTallyBundle,
+  MarketTallyInput,
+  TallyIndicator,
+  TallySide,
+} from "./marketsV3/marketTally.js";
+export {
+  computeMarketTally,
+  PRIORITY_SIDE_COUNT,
+  PRIORITY_TALLY_SIDES,
+  pBothScoreFromLambdas,
+  projectCorners,
+  shrinkWeight,
+  slotCount,
+  TALLY_SHRINK_K,
+  TALLY_SLOTS,
+  tallyForCandidate,
+} from "./marketsV3/marketTally.js";
 // ── Oracle Bet Market & Deterministic Engine (merged 2026-08-21) ────────────
 // The single holistic deterministic bet-market engine: absorbs analyze_bets.py
 // (retired), goals-prompt-v4 corrections, and the risk-adjusted +EV discovery

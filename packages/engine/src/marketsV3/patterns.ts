@@ -799,7 +799,11 @@ function detectTrapFlags(input: PatternInput, top: PatternHit): TrapFlag[] {
 function legacyTrapWarning(input: PatternInput, top: PatternHit): string | null {
   const minN = Math.min(num(input.nHome), num(input.nAway));
   if ((input.nHome != null || input.nAway != null) && minN > 0 && minN < 3) {
-    return `Thin venue sample (n=${minN}) — pattern strength discounted.`;
+    // [2026-09-19 tally-supremacy — owner directive] Thin samples SHRINK the
+    // signal via sampleShrink() (already applied upstream) instead of being
+    // gated out; the warning is informational, never suppressive — the
+    // pattern still fires so the data stays visible in the tally.
+    return `Thin venue sample (n=${minN}) — strength shrink-weighted, counts at reduced credit.`;
   }
   if (top.kind === "goal_machine" && input.h2hOversRate != null && input.h2hOversRate < 0.4) {
     return `H2H meetings trend Under (${(input.h2hOversRate * 100).toFixed(0)}% Over) despite goal-machine splits.`;

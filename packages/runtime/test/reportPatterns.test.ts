@@ -320,7 +320,7 @@ describe("summarizeGreenFlags", () => {
     expect(summary.flags).toEqual([]);
   });
 
-  it("SUPPRESSES pattern flags when the venue sample is unknown (unverifiable rate)", () => {
+  it("COUNTS pattern flags when the venue sample is unknown — thin data no longer suppressed", () => {
     const event = arsenalChelseaEvent({
       detail: {
         eventId: "evt-nn",
@@ -339,7 +339,12 @@ describe("summarizeGreenFlags", () => {
       },
     });
     const summary = summarizeGreenFlags(event);
-    expect(summary.flagCount).toBe(0);
+    // [2026-09-19 tally-supremacy — owner directive] The old sample-bar
+    // suppression ("INSUFFICIENT (n<3)" / unknown-sample ⇒ 0 flags) is GONE:
+    // thin data counts at shrink weight (sampleShrink inside detectPatterns,
+    // empirical-Bayes inside the engine tally). An unverifiable venue sample
+    // no longer hides the evidence — the flags ship with their numbers.
+    expect(summary.flagCount).toBe(2);
   });
 });
 

@@ -20,7 +20,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { bindStakeGrade, gradeRow, strengthIndex } from "./confidenceGrade.js";
+import { bindStakeGrade, gradeRow, strengthIndex, tallyScoreToCount } from "./confidenceGrade.js";
 import { splitHtmlIntoParts, TELEGRAM_HTML_BUDGET_BYTES } from "./fixtureWorkbook.js";
 import {
   buildNewsByTeam,
@@ -177,14 +177,23 @@ export async function runTop39Pipeline(
   const graded = selected.map((c) => {
     const ladder = c.familyLadder;
     const family = ladder?.family ?? "GOALS";
+    // [2026-09-19 tally-supremacy — Phase 5 wiring] The indicator count behind
+    // the grade is now the CANDIDATE'S OWN weighted tally (engine marketTally,
+    // empirical-Bayes shrink-weighted, stamped on every candidate by the slate
+    // selection loop) — the same primary key that seated the pick. The old
+    // family-confluence counters remain only as a fallback for legacy rows
+    // without a stamped tally (fail-open, pre-tally payloads unchanged).
+    const tallyCount = tallyScoreToCount(c.tallyScore);
     const indicatorCount =
-      family === "CORNERS"
-        ? (c.cornerConfluence?.count ?? 0)
-        : family === "HT"
-          ? (c.fhConfluence?.count ?? 0)
-          : family === "SUPPRESSION"
-            ? (c.suppressionConfluence?.count ?? 0)
-            : (c.goalConfluence?.count ?? 0);
+      tallyCount > 0
+        ? tallyCount
+        : family === "CORNERS"
+          ? (c.cornerConfluence?.count ?? 0)
+          : family === "HT"
+            ? (c.fhConfluence?.count ?? 0)
+            : family === "SUPPRESSION"
+              ? (c.suppressionConfluence?.count ?? 0)
+              : (c.goalConfluence?.count ?? 0);
     const odds = c.bookOdds ?? 0;
     const modelProb = c.modelProb ?? 0;
     const fair = modelProb > 0 ? 1 / modelProb : null;

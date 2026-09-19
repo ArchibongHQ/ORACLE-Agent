@@ -170,6 +170,18 @@ export interface EVMarket {
   rankingScore: number;
   varianceMod: number;
   veto?: string | boolean;
+  /** [2026-09-19 tally-supremacy] The fixture's weighted indicator count for
+   *  this candidate — the selection law's PRIMARY key. Counts verified
+   *  granular-data indicators (marketTally.ts), never EV. */
+  tallyScore?: number;
+  /** The verbatim indicator rows behind tallyScore (rationale contract). */
+  tallyIndicators?: { id: string; value: string; weight: number }[];
+  /** [2026-09-19 — owner wording "All indicators"] How many of the candidate's
+   *  examined evidence slots the fixture's data verified, and how many slots
+   *  that market family examines in total. Drives the report's
+   *  "DATA SUPPORT: YES — All indicators" / "N of all M indicators" line. */
+  tallyMatched?: number;
+  tallyTotal?: number;
   /** Set by scanAllMarketsFallback: this candidate came from the full raw
    *  allMarkets catalogue scan rather than the family-gated scanMarkets
    *  BLOCKs. Preserves scan provenance now that cat/market carry the real

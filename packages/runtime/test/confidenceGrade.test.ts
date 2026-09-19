@@ -10,7 +10,12 @@
  *  min(grade-bound, row stake) — an E4-thin row is never upgraded.
  */
 import { describe, expect, it } from "vitest";
-import { bindStakeGrade, gradeRow, strengthIndex } from "../src/confidenceGrade.js";
+import {
+  bindStakeGrade,
+  gradeRow,
+  strengthIndex,
+  tallyScoreToCount,
+} from "../src/confidenceGrade.js";
 
 const base = {
   indicatorCount: 5,
@@ -55,6 +60,26 @@ describe("[E7+E9] gradeRow — the v3 X boundary table", () => {
 
   it("corner rows are always C (≤0.25% binding)", () => {
     expect(gradeRow({ ...base, isCorners: true })).toBe("C");
+  });
+});
+
+describe("[2026-09-19 tally-supremacy] tallyScoreToCount — weighted→integer", () => {
+  it("each full 1.0 of weight is one indicator; ≥0.5 remainder rounds up", () => {
+    expect(tallyScoreToCount(3.0)).toBe(3);
+    expect(tallyScoreToCount(3.4)).toBe(3);
+    expect(tallyScoreToCount(3.6)).toBe(4);
+    expect(tallyScoreToCount(1.4)).toBe(1);
+  });
+
+  it("ANY stamped score counts as at least one indicator (slate tallyBar parity)", () => {
+    expect(tallyScoreToCount(0.4)).toBe(1);
+    expect(tallyScoreToCount(1.0)).toBe(1);
+  });
+
+  it("absent/non-finite scores degrade to 0 (legacy candidates fail-open)", () => {
+    expect(tallyScoreToCount(null)).toBe(0);
+    expect(tallyScoreToCount(undefined)).toBe(0);
+    expect(tallyScoreToCount(Number.NaN)).toBe(0);
   });
 });
 

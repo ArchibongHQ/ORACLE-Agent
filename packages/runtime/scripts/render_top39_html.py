@@ -382,13 +382,89 @@ def main():
                     conf_chips += (
                         f'<span class="tp-conf news">📰 news ×{ne["count"]}{mark}</span> '
                     )
-            # [2026-09-05 Phase 1 — owner decision 4] T3 fillers flagged inline;
-            # stake shown with its conviction-tier cap (1.5/0.5/0.25%).
+            # [2026-09-19 tally-supremacy — owner directive] The per-candidate
+            # weighted tally receipt: the shrink-weighted indicator count that
+            # SEATED this pick (the engine's primary selection key), with the
+            # verbatim granular evidence in the tooltip.
+            _tally_score = c.get('tallyScore')
+            if isinstance(_tally_score, (int, float)) and _tally_score > 0:
+                _t_ind = c.get('tallyIndicators') or []
+                _t_detail = '; '.join(
+                    f"{i.get('value', '')} ({i.get('weight', 0):g})"
+                    for i in _t_ind
+                    if isinstance(i, dict)
+                )
+                # [2026-09-19 — owner wording "All indicators"] The chip tooltip
+                # also carries the slot accounting behind that fixed sentence:
+                # how many of the market's examined evidence slots THIS
+                # fixture's granular data verified. The sentence itself stays
+                # the owner's exact words; these numbers keep it auditable.
+                _tm = c.get('tallyMatched')
+                _tt = c.get('tallyTotal')
+                if (
+                    isinstance(_tm, (int, float))
+                    and isinstance(_tt, (int, float))
+                    and _tt > 0
+                ):
+                    _t_detail = f'indicators {int(_tm)} of all {int(_tt)}; ' + _t_detail
+                conf_chips += (
+                    f'<span class="tp-conf tally" '
+                    f'title="{esc(_t_detail)}"> ☑ tally {_tally_score:g}</span> '
+                )
+            # [2026-09-19 tally-supremacy — rationale contract, owner wording
+            # corrected 2026-09-19] The row's explicit answer to the owner's two
+            # standing questions. The LAW being stated is fixed text (owner's own
+            # words), not re-derived here; only the YES/NO verdict comes from the
+            # engine:
+            #   Q1 "Does the fixture's entire granular data support this market?"
+            #      → dataSupport (verified indicator tally ≥ 1 on the seat)
+            #   Q2 "Was the quoted analysis methodology applied?"
+            #      → methodologyApplied (a real per-fixture tally ranked the row)
+            # The tally law is: argmax over the 12 PRIORITY sides
+            # (PRIORITY_TALLY_SIDES in marketTally.ts) AND every other priced
+            # market on the slate — so the line names both halves of the search
+            # space instead of only the priority twelve.
+            _ds = c.get('dataSupport')
+            _ma = c.get('methodologyApplied')
+            if _ds is not None or _ma is not None:
+                _tc = c.get('tallyContext') or {}
+                _bits = []
+                _fc = _tc.get('fixtureCandidates')
+                if isinstance(_fc, (int, float)):
+                    _bits.append(f'{int(_fc)} priced candidate(s) compared')
+                _rk = _tc.get('ranked')
+                if isinstance(_rk, (int, float)):
+                    _bits.append(f'seated tally {_rk:g}')
+                _ru = _tc.get('runnerUpTally')
+                if isinstance(_ru, (int, float)):
+                    _bits.append(f'runner-up {_ru:g}')
+                _lead = _tc.get('lead')
+                if isinstance(_lead, (int, float)):
+                    _bits.append(f'lead +{_lead:g}')
+                # Owner's own words (corrected 2026-09-19). Held as ONE plain
+                # constant so the exact string is pinnable by test — and so the
+                # two halves of the search space ("12 priority" AND "ALL other
+                # priced markets") can never drift apart in the report.
+                _method_line = (
+                    'tally-supremacy argmax over 12 priority and ALL other '
+                    'priced markets on slate'
+                )
+                conf_chips += (
+                    f'<div class="fr-answer">DATA SUPPORT: '
+                    f'{"YES" if _ds else "NO"} — All indicators; METHODOLOGY: '
+                    f'{_method_line if _ma else "legacy EV fallback"}'
+                    f'{(" — " + "; ".join(_bits)) if _bits else ""}</div>'
+                )
+            # [2026-09-05 Phase 1 — owner decision 4; re-scoped 2026-09-19] The
+            # flag is now purely a LOW-TIER stake warning. The slate no longer
+            # pads to reach 50 (selectLumpedSlate ships only floor-passing rows),
+            # so the old "included to reach the 50-pick slate" wording would be
+            # a false claim on the report.
             filler_note = ''
             if c.get('fillerTier3'):
                 filler_note = (
-                    '<div class="filler-note">🏷 T3 FILLER — included to reach the '
-                    '50-pick slate; stakes cut</div>'
+                    '<div class="filler-note">🏷 LOW-TIER — league tier 3/4 or '
+                    'evidence tier D/E; stake capped</div>'
                 )
             stake = c.get('stakePct')
             stake_cap = c.get('stakeCapPct')
@@ -840,22 +916,14 @@ def main():
                     f'1H scoring {_fmt(d.get("scoring_1h_rate"))}, 1H goals {_fmt(d.get("goals_1h_avg"))}, '
                     f'clean-sheet {_fmt(d.get("clean_sheet_rate"))}')
         out.append(_row('Scoring/conceding', _sc('home'), _sc('away')))
-        # [2026-09-05 Phase 3] Sample-size honesty: rate rows backed by fewer
-        # than 3 matches (or an unknown sample) carry an INSUFFICIENT marker —
-        # the report never presents a 1-match rate as corroboration.
-        insuf = []
+        # [2026-09-19 tally-supremacy — owner directive] Sample sizes are shown
+        # as plain evidence text (n=…) — the INSUFFICIENT (n<3) warning stamp
+        # is removed. Thin-sample evidence COUNTS at shrink weight in the
+        # engine tally instead of being marked away.
         sc_n = [ (sc.get('home') or {}).get('matches'), (sc.get('away') or {}).get('matches') ]
-        st_n = [ (stats.get('standings') or {}).get('home', {}).get('played'),
-                 (stats.get('standings') or {}).get('away', {}).get('played') ]
-        samples = [n for n in (sc_n + st_n) if isinstance(n, (int, float))]
-        if not samples or min(samples) < 3:
-            insuf.append('INSUFFICIENT (n<3)')
-        rm = stats.get('recentMatchDetails') or {}
-        rm_n = [len(rm.get('home') or []), len(rm.get('away') or [])]
-        if min(rm_n) < 3:
-            insuf.append('recent-form INSUFFICIENT (n<3)')
-        if insuf:
-            out.append('<div class="fr-insufficient">⚠ ' + ' · '.join(insuf) + '</div>')
+        if any(isinstance(n, (int, float)) for n in sc_n):
+            ns = ' / '.join(str(int(n)) if isinstance(n, (int, float)) else '?' for n in sc_n)
+            out.append(f'<div class="fr-sample">sample n={ns}</div>')
         ou = stats.get('overunder') or {}
 
         def _ou(side):
@@ -1518,6 +1586,7 @@ tbody tr:hover{{background:var(--surface)}}
 .tp-conf.fh{{color:var(--accent);border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}}
 .tp-conf.news{{color:var(--dim);border:1px solid var(--border);background:var(--surface2)}}
 .tp-conf.news.warn{{color:var(--red);border:1px solid var(--red);background:color-mix(in srgb,var(--red) 12%,transparent)}}
+.tp-conf.tally{{color:var(--accent);border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}}
 .tp-multi{{display:block;font-size:9.5px;color:var(--blue);margin-top:3px;font-weight:700}}
 .tp-flag.muted{{color:var(--dim);font-style:italic}}
 .gate-note{{font-size:10px;color:var(--red);margin-top:3px}}
@@ -1526,7 +1595,8 @@ tbody tr:hover{{background:var(--surface)}}
 .audit-ok{{color:var(--accent);font-weight:700}}
 .audit-warn{{color:var(--amber)}}
 .audit-no{{color:var(--red);font-weight:700}}
-.fr-insufficient{{margin:6px 0;font-size:10.5px;color:var(--amber);font-family:ui-monospace,Consolas,monospace}}
+.fr-sample{{margin:6px 0;font-size:10.5px;color:var(--dim);font-family:ui-monospace,Consolas,monospace}}
+.fr-answer{{margin:5px 0 0;font-size:10.5px;color:var(--accent);font-family:ui-monospace,Consolas,monospace;font-weight:700}}
 .occam-note{{font-size:10px;color:var(--amber);margin-top:2px}}
 .settle-note{{font-size:10px;color:var(--blue);margin-top:3px;font-family:ui-monospace,Consolas,monospace}}
 .chain-note{{font-size:10px;color:#16a085;margin-top:3px}}

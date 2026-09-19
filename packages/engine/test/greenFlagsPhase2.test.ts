@@ -1,13 +1,7 @@
-/** [2026-09-05 Phase 2 — green flags overhaul regression tests]
- *  Locks the owner sample bars and the 2026-09-05 false-positive fix:
- *    1. The live-HTML "1 matches: scored 2, conceded 1" profile NEVER raises a
- *       stats/rate green flag (venue n<3), even with fat rates.
- *    2. Overall rate flags are suppressed below n≥6 and STAMPED with their
- *       sample size when they fire.
- *    3. New stat groups (HT/SH share, corners, cards, H2H unders, rest,
- *       availability, referee) fire only under their bars and are stamped.
- *    4. Factual single-data-point signals (rest, availability, referee)
- *       carry no sample bar by nature.
+/** [2026-09-19 tally-supremacy — owner directive REMOVED the sample bars]
+ *  Every rate flag FIRES on whatever the scraped numbers say, stamped with
+ *  its (n=…) sample for honesty. Thin evidence counts at shrink weight in
+ *  the tally and reduced stake downstream — it is never suppressed away.
  *  Exercises the exported pure `buildEngineGreenFlags`.
  */
 import { describe, expect, it } from "vitest";
@@ -55,34 +49,34 @@ function analysisFor(
   } as unknown as FixtureAnalysis;
 }
 
-describe("[Phase 2] green flags — owner sample bars", () => {
-  it("the '1 matches: scored 2, conceded 1' profile raises NO stats flag (venue n<3 regression)", () => {
+describe("[Phase 2→2026-09-19] green flags — bars removed, stamped", () => {
+  it("the '1 matches: scored 2, conceded 1' profile RAISES stamped stats flags (n=1 shown, not suppressed)", () => {
     const stats = {
       goals: {
         home: { avg_scored: 2.9, avg_conceded: 0.8 },
         away: { avg_scored: 1.1, avg_conceded: 2.4 },
       },
       cards: {
-        home: { yellowAvg: 3.5, redAvg: 0.3 },
-        away: { yellowAvg: 3.0, redAvg: 0.2 },
+        // 4.8+0.3 = 5.1 / 4.5+0.2 = 4.7 → avg 4.9 ≥ 4.5 card-heavy bar
+        home: { yellowAvg: 4.8, redAvg: 0.3 },
+        away: { yellowAvg: 4.5, redAvg: 0.2 },
       },
       corners: {
-        home: { for: 8.0, against: 3.0 },
-        away: { for: 4.0, against: 7.0 },
+        // (13+10)/2 = 11.5 / (12+11)/2 = 11.5 → avg 11.5 ≥ 11 corner-heavy bar
+        home: { for: 13.0, against: 10.0 },
+        away: { for: 12.0, against: 11.0 },
       },
     };
-    // nHome/nAway = 1 reproduces "1 matches: scored 2, conceded 1"
+    // nHome/nAway = 1 reproduces "1 matches: scored 2, conceded 1" — now
+    // visible with its (n=1) stamp instead of erased.
     const gf = buildEngineGreenFlags(analysisFor(stats, { nHome: 1, nAway: 1 }));
-    // overall n=1 (< 6) suppresses every season-rate flag; venue undefined
-    const statsFlags = gf.flags.filter((f) => f.kind === "stats");
-    expect(statsFlags).toEqual([]);
-    expect(gf.flags.find((f) => f.label.includes("High home attack"))).toBeUndefined();
-    expect(gf.flags.find((f) => f.label.includes("Card-heavy fixture"))).toBeUndefined();
-    expect(gf.flags.find((f) => f.label.includes("Corner-heavy fixture"))).toBeUndefined();
-    expect(gf.flags.find((f) => f.label.includes("n=1"))).toBeUndefined();
+    expect(gf.flags.find((f) => f.label.includes("High home attack"))).toBeTruthy();
+    expect(gf.flags.find((f) => f.label.includes("Card-heavy fixture"))).toBeTruthy();
+    expect(gf.flags.find((f) => f.label.includes("Corner-heavy fixture"))).toBeTruthy();
+    expect(gf.flags.find((f) => f.label.includes("n=1"))).toBeTruthy();
   });
 
-  it("overall rate flags fire ONLY at n≥6 and are stamped with the sample", () => {
+  it("overall rate flags fire at ANY n and are stamped with the sample", () => {
     const stats = {
       goals: {
         home: { avg_scored: 2.9, avg_conceded: 0.8 },
@@ -117,7 +111,7 @@ describe("[Phase 2] green flags — owner sample bars", () => {
     }
   });
 
-  it("venue HT/SH share flags fire only at n≥3 and are stamped", () => {
+  it("venue HT/SH share flags fire at ANY n, stamped with the venue sample", () => {
     const base = {
       goals: {
         home: { avg_scored: 2.0, avg_conceded: 1.2 },
@@ -136,10 +130,13 @@ describe("[Phase 2] green flags — owner sample bars", () => {
     expect(fast!.sampleSize).toBe(3);
     expect(fast!.label).toContain("(n=3)");
 
-    // n=2 venue share must NOT fire
+    // n=2 venue share now FIRES (sample bars removed) — stamped with its count
     const thin = analysisFor({ ...base, recentMatches: recentMatches(2) }, { nHome: 8, nAway: 8 });
     const gfThin = buildEngineGreenFlags(thin);
-    expect(gfThin.flags.find((f) => f.label.includes("Fast starters"))).toBeUndefined();
+    const fastThin = gfThin.flags.find((f) => f.label.includes("Fast starters"));
+    expect(fastThin).toBeTruthy();
+    expect(fastThin!.sampleSize).toBe(2);
+    expect(fastThin!.label).toContain("(n=2)");
   });
 
   it("H2H unders flag fires at n≥3 with the meeting sample stamped", () => {

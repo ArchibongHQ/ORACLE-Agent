@@ -98,6 +98,7 @@ import {
 // [Phase 2] imports for the absorbed modules below (absoluteSelection /
 // fixtureAnalysisPanel / evGate) — deduplicated across all three sources.
 import { classifyFixture, type ManualMethodVerdict, type MethodTag } from "./manualMethodLayer.js";
+import { computeMarketTally, tallyForCandidate } from "./marketTally.js";
 import {
   awayCleanSheetRate,
   detectHighStakes,
@@ -211,6 +212,20 @@ export function devig2(o1: number, o2: number): [number, number] | null {
     p2 = 1 / o2;
   const half = (p1 + p2 - 1) / 2;
   return [p1 - half, p2 - half];
+}
+
+/** [2026-09-19 tally-supremacy — value-ratio tiebreak] Fair odds for the
+ *  model's probability vs the book's price: valueRatio = bookOdds /
+ *  fairOdds. > 1.00 ⇒ the book offers longer than fair (+EV at this leg's
+ *  face: margin of safety on top of the tally count). Never throws: null
+ *  on degenerate inputs so the tiebreak degrades to EV instead of
+ *  fabricating a ratio. */
+export function valueRatio(bookOdds: number, modelProb: number): number | null {
+  if (!Number.isFinite(bookOdds) || bookOdds <= 1) return null;
+  if (!Number.isFinite(modelProb) || modelProb <= 0 || modelProb >= 1) return null;
+  const fairOdds = 1 / modelProb;
+  if (!Number.isFinite(fairOdds) || fairOdds <= 0) return null;
+  return bookOdds / fairOdds;
 }
 
 // ── [Benter framework] Shin de-vig (longshot-bias correction) ────────────────
@@ -2023,9 +2038,13 @@ export interface OracleBetCandidate {
   /** [Benter pillar 4] Raw model probability before the calibration factor
    *  was applied — present only when a factor is active (transparency). */
   preCalibrationProb?: number;
-  /** [2026-09-05 Phase 1 — owner decision 4] True when this fixture is a
-   *  Tier-3 filler (league tier 3/4 or candidate tier D/E) included to reach
-   *  the exactly-50 slate. Flagged inline in the report. */
+  /** [2026-09-05 Phase 1 — owner decision 4; re-scoped 2026-09-19] True when
+   *  this selected fixture is LOW-TIER — its league sits in tier 3/4 or its
+   *  candidate conviction tier is D/E — so its stake is capped and the row is
+   *  flagged inline. [2026-09-19] This is NO LONGER a "filler included to
+   *  reach the 50 slate" marker: the slate pads with nothing (see
+   *  selectLumpedSlate — it ships only what clears the evidence floor, up to
+   *  `outputSize`). The flag survives purely as an honest low-tier warning. */
   fillerTier3?: boolean;
   /** [2026-09-06 — one-row-per-fixture] A fixture's SECOND qualifying +EV
    *  market, attached to its single ranked row (never a second ranked row —
@@ -2038,6 +2057,49 @@ export interface OracleBetCandidate {
     ev: number;
     modelProb: number;
     family: string;
+  };
+  /** [2026-09-19 tally-supremacy] Tally-supremacy selection key carried from
+   *  the per-fixture picker (marketTally.ts via analyzeFixtureMarketsV3's
+   *  tallyScore). Absent on legacy/synthetic candidates — rank degrades to
+   *  the old dataSupportScore key, never invents a zero. */
+  tallyScore?: number;
+  /** [2026-09-19 tally-supremacy] Verbatim indicator rows behind tallyScore
+   *  (rationale contract: rendered in the daily report). */
+  tallyIndicators?: { id: string; value: string; weight: number }[];
+  /** [2026-09-19 — owner wording "All indicators"] How many of the candidate's
+   *  examined evidence slots the fixture's data verified, and how many slots
+   *  that market family examines in total (marketTally.ts fixed denominator).
+   *  Drives the report's "DATA SUPPORT: YES — All indicators" /
+   *  "N of all M indicators" line. Stamped on BOTH slate paths — the worker V3
+   *  batch path and this engine's own analyzeFixture stamping loop. */
+  tallyMatched?: number;
+  tallyTotal?: number;
+  /** [2026-09-19 tally-supremacy — rationale contract] ANSWERS THE OWNER'S
+   *  STANDING QUESTION 1: "Does the fixture's entire granular data support the
+   *  selected market?" True when the seated row carries at least one
+   *  shrink-weighted, data-verified indicator (tallyScore ≥ 1). A row with no
+   *  verified granular tally is False — stated, never hidden. */
+  dataSupport?: boolean;
+  /** [2026-09-19 tally-supremacy — rationale contract] ANSWERS THE OWNER'S
+   *  STANDING QUESTION 2: "Was the quoted analysis methodology applied?" True
+   *  when the tally-supremacy law ranked this row (a real per-fixture tally was
+   *  computed); False only on legacy/synthetic candidates that degraded to the
+   *  old EV order. */
+  methodologyApplied?: boolean;
+  /** [2026-09-19 tally-supremacy — rationale contract] The candidate
+   *  comparison behind the seat: how many priced candidates this fixture's own
+   *  granular data produced, the seated row's indicator count and the
+   *  runner-up's — i.e. the receipt proving the pick reflects the MOST green
+   *  flags among that fixture's options, not merely a positive one. */
+  tallyContext?: {
+    /** Seated row's clamp-capped indicator count. */
+    ranked: number;
+    /** Priced candidates compared for this fixture (post-floor). */
+    fixtureCandidates: number;
+    /** Next-best candidate's indicator count (null when only one qualified). */
+    runnerUpTally: number | null;
+    /** ranked − runnerUp: the evidence margin the seat was won by. */
+    lead: number;
   };
   /** [2026-09-05 Phase 1 — owner decision 4] Stake cap for this pick:
    *  1.5% (tier A/B) · 0.5% (tier C) · 0.25% (tier D/E fillers). stakePct is
@@ -2495,9 +2557,9 @@ export function winRequiredSideOf(mt: string): "home" | "away" | null {
  *  [2026-09-05 Phase 2 — green flags overhaul] Consumes ALL the scraped stat
  *  groups — HT/SH goal shares, corners, cards, H2H unders-rate, rest/congestion,
  *  availability, referee — not just goals/xG. Every RATE-based flag is stamped
- *  with `sampleSize` and SUPPRESSED below the owner sample bars
- *  (venue n≥3 · overall n≥6), so a "1 matches: scored 2, conceded 1" profile
- *  can never raise a flag again (the 2026-09-05 live-HTML false positive).
+ *  [2026-09-19 tally-supremacy — owner directive] Every RATE-based flag is
+ *  stamped with `sampleSize` ((n=…) always shown) and FIRES on whatever the
+ *  scraped numbers say — the n≥3/n≥6 sample bars are removed.
  *  Factual single-data-point signals (rest days, availability, referee
  *  assignment, real-xG provenance) carry no sample bar by nature.
  *  Flags feed fixture-level confidence + the §9 rank (flagCount is a rank key
@@ -2516,10 +2578,13 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
     a.fixture.nHome != null && a.fixture.nAway != null
       ? Math.min(a.fixture.nHome, a.fixture.nAway)
       : undefined;
-  // Owner bars: venue n≥3 · overall n≥6. Unknown sample ⇒ suppressed for
-  // rate-based flags (an unverifiable rate is not evidence).
-  const venueRateOk = venueN != null && venueN >= 3;
-  const overallRateOk = overallN != null && overallN >= 6;
+  // [2026-09-19 tally-supremacy — owner directive] Sample bars REMOVED: rate
+  // flags now fire on whatever the scraped numbers say, stamped with their
+  // (n=…) sample for honesty. Unknown sample ⇒ still flags, stamped without
+  // a count. Thin evidence counts at shrink weight in the tally (marketTally)
+  // and ships at reduced stake downstream — it is never suppressed away.
+  const venueRateOk = venueN != null ? venueN > 0 : true;
+  const overallRateOk = overallN != null ? overallN > 0 : true;
   const stamp = (label: string, n?: number): string => (n != null ? `${label} (n=${n})` : label);
 
   const labels: Array<[boolean, string]> = [
@@ -2682,10 +2747,12 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
   }
 
   // [Phase 2] H2H unders-rate — the VL-9 (internal LOW-CEILING) evidence class.
-  // Never a recommendation flag; informs regime + combo discipline. n≥3 bar.
-  const h2hTotal = stats.h2h?.total ?? 0;
+  // Never a recommendation flag; informs regime + combo discipline.
+  // [2026-09-19 tally-supremacy — owner directive] H2H unders-rate flag fires
+  // on any scraped H2H sample (stamped with its count), matching the rest of
+  // the removed sample bars in this function.
   const h2hMatches = stats.h2h?.matches ?? [];
-  if (h2hTotal >= 3 && h2hMatches.length >= 3) {
+  if (h2hMatches.length >= 1) {
     const unders = h2hMatches.filter((m) => (m.homeGoals ?? 0) + (m.awayGoals ?? 0) < 2.5).length;
     const undersRate = unders / h2hMatches.length;
     if (undersRate >= 0.6)
@@ -4239,6 +4306,113 @@ const PIVOT_GOALS_ONLY_RE =
   /\b(u\d{1,2}|u-\d{1,2}|youth|junior|juniors|reserves?|reservas?|reservisten?\b|b[\s-]?team|women|womens|wom[ae]n|ladies|femenino|feminino|da[mv]s|sa[mv]\b)/i;
 export function shouldPivotGoalsOnly(league: string | null | undefined): boolean {
   return !!league && PIVOT_GOALS_ONLY_RE.test(league);
+}
+
+// ── [2026-09-19 tally-supremacy — slate-path stamping] ──────────────────────
+// The engine's OWN production candidate path (analyzeFixture → top[]) must
+// carry the same tally primary key the worker V3 batch path stamps, or
+// selectLumpedSlate's tallyKeyOf reads undefined for every real candidate and
+// the whole slate degrades to the legacy EV order ("legacy EV fallback" rows).
+// MarketType → (tally family, canonical desc) mapping for tallyForCandidate.
+// Descs are kept in the exact canonical shapes descParse.ts anchors on:
+// "Over 2.5" / "Home Over 0.5" (whole-string line parse), "1X" (compact DC),
+// side words for win-legs. Unknown types (HT/FT, goal-bands, to-qualify) map
+// to null ⇒ honest zero (examines no slot), same as the batch path's unknowns.
+/** Pool-line digits to a display line: "25" → 2.5, "05" → 0.5, "175" → 1.75. */
+function poolLine(digits: string): string {
+  return `${digits[0]}.${digits.slice(1)}`;
+}
+
+function slateTallyTarget(mt: MarketType): { family: string; desc: string } | null {
+  const s = String(mt);
+  // Match / team-total goals O/U: over25, under45, over175, team_home_over05…
+  const ou = /^(over|under)(\d{2,3})$/.exec(s);
+  if (ou) {
+    return {
+      family: "goals_ou",
+      desc: `${ou[1] === "over" ? "Over" : "Under"} ${poolLine(ou[2])}`,
+    };
+  }
+  const tt = /^team_(home|away)_(over|under)(\d{2})$/.exec(s);
+  if (tt) {
+    return {
+      family: "team_total",
+      desc: `${tt[1] === "home" ? "Home" : "Away"} ${tt[2] === "over" ? "Over" : "Under"} ${poolLine(tt[3])}`,
+    };
+  }
+  if (s === "btts_yes") return { family: "btts", desc: "Both Teams To Score - Yes" };
+  if (s === "btts_no") return { family: "btts", desc: "Both Teams To Score - No" };
+  if (s === "home_either_half") return { family: "half", desc: "Home Team To Win Either Half" };
+  if (s === "away_either_half") return { family: "half", desc: "Away Team To Win Either Half" };
+  // Win-side + totals combos (home_or_over25, dc1x_and_over25…). The combo
+  // tally case unions a side leg and a totals leg; the DC win-side anchor is
+  // the leg that exists in the registry (homeWin/awayWin — no draw side).
+  const cm = /^(home|away)_(or|and)_(over|under)(\d{2,3})$/.exec(s);
+  if (cm) {
+    return {
+      family: "combo",
+      desc: `${cm[1] === "home" ? "Home" : "Away"} ${cm[2]} ${cm[3] === "over" ? "Over" : "Under"} ${poolLine(cm[4])}`,
+    };
+  }
+  const dcm = /^dc(1x|12|x2)_and_over(\d{2})$/.exec(s);
+  if (dcm) {
+    return {
+      family: "combo",
+      desc: `${dcm[1] === "x2" ? "Away" : "Home"} and Over ${poolLine(dcm[2])}`,
+    };
+  }
+  if (s === "bh_under15_no") return { family: "half", desc: "Both Halves Over 1.5" };
+  const corn = /^corners_over_(\d+)_(\d+)$/.exec(s);
+  if (corn) return { family: "corners", desc: `Over ${corn[1]}.${corn[2]}` };
+  const sot = /^shots_over_(\d+)_(\d+)$/.exec(s);
+  if (sot) return { family: "shots", desc: `Over ${sot[1]}.${sot[2]}` };
+  const ah = /^ah_(home|away)_(minus|plus)(\d{2,3})$/.exec(s);
+  if (ah) {
+    return {
+      family: "handicap",
+      desc: `${ah[1] === "home" ? "Home" : "Away"} ${ah[2] === "minus" ? "-" : "+"}${poolLine(ah[3])}`,
+    };
+  }
+  const dnb = /^dnb_(home|away)$/.exec(s);
+  if (dnb) return { family: "dnb", desc: `${dnb[1] === "home" ? "Home" : "Away"} Draw No Bet` };
+  const dc = /^dc_(1x|x2|12)$/.exec(s);
+  if (dc)
+    return { family: "double_chance", desc: dc[1] === "1x" ? "1X" : dc[1] === "x2" ? "X2" : "12" };
+  const hh = /^(fh|sh)_(over|under)(\d{2})$/.exec(s);
+  if (hh) {
+    return {
+      family: "half",
+      desc: `${hh[1] === "fh" ? "1st" : "2nd"} Half ${hh[2] === "over" ? "Over" : "Under"} ${poolLine(hh[3])}`,
+    };
+  }
+  if (s === "match_result") return { family: "match_result", desc: "1X2" };
+  return null; // htft_*, gb_*, *_to_qualify … — honest zero, examines nothing
+}
+
+/** Signed current streak + last-5 points from the scraped form string
+ *  (most-recent-first, W/D/L run — "WWLLW" ⇒ streak +2, points 7). */
+function slateStreakOf(last5: string | undefined): { streak: number | null; pts: number | null } {
+  if (!last5 || !/^[WDLwdl]/.test(last5)) return { streak: null, pts: null };
+  const up = last5.toUpperCase();
+  const first = up[0];
+  let run = 0;
+  for (const ch of up) {
+    if (ch !== first) break;
+    run += 1;
+  }
+  const streak = first === "W" ? run : first === "L" ? -run : 0;
+  const pts = [...up].reduce((t, ch) => t + (ch === "W" ? 3 : ch === "D" ? 1 : 0), 0);
+  return { streak, pts };
+}
+
+/** H2H over-2.5 rate from the sidecar scorelines (needs ≥2 matches to mean
+ *  anything; absent/thin ⇒ undefined — the slot simply isn't verified). */
+function slateH2hOversRate(
+  matches: Array<{ homeGoals: number; awayGoals: number }> | undefined
+): number | undefined {
+  if (!matches || matches.length < 2) return undefined;
+  const overs = matches.filter((m) => m.homeGoals + m.awayGoals > 2.5).length;
+  return overs / matches.length;
 }
 
 export function analyzeFixture(
@@ -6301,6 +6475,86 @@ export function analyzeFixture(
       firstRung: ladder.rungs[0]?.family === ladder.family && ladder.rungs[0]?.seated === true,
     };
   }
+
+  // [2026-09-19 tally-supremacy — slate-path stamping] Stamp every surviving
+  // candidate with its OWN market-side tally (score + matched/total slot
+  // accounting + verbatim indicator rows) computed from the fixture's
+  // granular data — the same inputs the worker V3 batch path maps: venue-split
+  // scoring rows (via deriveDataConsumption), season O/U rates, corner/SOT/
+  // card means, H2H scorelines, the resolved λ pair. selectLumpedSlate's
+  // tallyKeyOf ranks on THIS stamp; without it every production row renders
+  // dataSupport=false ("legacy EV fallback") and the slate rank degrades.
+  const formH = slateStreakOf(fx.stats?.form?.home?.last5);
+  const formA = slateStreakOf(fx.stats?.form?.away?.last5);
+  const cardsH = fx.stats?.cards?.home;
+  const cardsA = fx.stats?.cards?.away;
+  const tallyBundle = computeMarketTally({
+    homeScoredPer90: fx.stats?.goals?.home?.avg_scored ?? null,
+    homeConcededPer90: fx.stats?.goals?.home?.avg_conceded ?? null,
+    awayScoredPer90: fx.stats?.goals?.away?.avg_scored ?? null,
+    awayConcededPer90: fx.stats?.goals?.away?.avg_conceded ?? null,
+    nHome: fx.nHome ?? null,
+    nAway: fx.nAway ?? null,
+    homeXgf: fx.stats?.xg?.home?.xgf ?? null,
+    homeXga: fx.stats?.xg?.home?.xga ?? null,
+    awayXgf: fx.stats?.xg?.away?.xgf ?? null,
+    awayXga: fx.stats?.xg?.away?.xga ?? null,
+    hasRealXg: info.hasRealXg === true,
+    streakH: formH.streak,
+    streakA: formA.streak,
+    last5PtsH: formH.pts,
+    last5PtsA: formA.pts,
+    bttsPctH: ds.scoringConceding?.home?.btts ?? undefined,
+    bttsPctA: ds.scoringConceding?.away?.btts ?? undefined,
+    csPctH: ds.scoringConceding?.home?.cs ?? undefined,
+    csPctA: ds.scoringConceding?.away?.cs ?? undefined,
+    ftsPctH: ds.scoringConceding?.home?.fts ?? undefined,
+    ftsPctA: ds.scoringConceding?.away?.fts ?? undefined,
+    nH: ds.scoringN?.home ?? undefined,
+    nA: ds.scoringN?.away ?? undefined,
+    ou15PctH: fx.stats?.overunder?.home?.over15_pct,
+    ou15PctA: fx.stats?.overunder?.away?.over15_pct,
+    ou25PctH: fx.stats?.overunder?.home?.over25_pct,
+    ou25PctA: fx.stats?.overunder?.away?.over25_pct,
+    ou35PctH: fx.stats?.overunder?.home?.over35_pct,
+    ou35PctA: fx.stats?.overunder?.away?.over35_pct,
+    fhShareH: ds.scoringConceding?.home?.fh ?? undefined,
+    fhShareA: ds.scoringConceding?.away?.fh ?? undefined,
+    cornersForH: fx.stats?.corners?.home?.for,
+    cornersForA: fx.stats?.corners?.away?.for,
+    cornersAgainstH: fx.stats?.corners?.home?.against,
+    cornersAgainstA: fx.stats?.corners?.away?.against,
+    cardsAvgH:
+      cardsH && (cardsH.yellowAvg != null || cardsH.redAvg != null)
+        ? (cardsH.yellowAvg ?? 0) + (cardsH.redAvg ?? 0)
+        : undefined,
+    cardsAvgA:
+      cardsA && (cardsA.yellowAvg != null || cardsA.redAvg != null)
+        ? (cardsA.yellowAvg ?? 0) + (cardsA.redAvg ?? 0)
+        : undefined,
+    sotForH: fx.stats?.possessionValue?.home?.shots_on_target_avg,
+    sotForA: fx.stats?.possessionValue?.away?.shots_on_target_avg,
+    h2hOversRate: slateH2hOversRate(fx.stats?.h2h?.matches),
+    leagueAvgGoals: getLeagueParams(fx.league, lakeBaselines),
+    lambdaHome: lH,
+    lambdaAway: lA,
+  });
+  for (const c of top) {
+    const target = slateTallyTarget(c.marketType);
+    if (target) {
+      const ct = tallyForCandidate(tallyBundle, target.family, target.desc);
+      c.tallyScore = ct.score;
+      c.tallyIndicators = ct.indicators;
+      c.tallyMatched = ct.matched;
+      c.tallyTotal = ct.total;
+    } else {
+      // Unknown family (HT/FT, goal bands, to-qualify): honest zero — examined
+      // no slot, never fabricated. Same semantics as the batch path's unknowns.
+      c.tallyScore = 0;
+      c.tallyMatched = 0;
+      c.tallyTotal = 0;
+    }
+  }
   return built;
 }
 
@@ -7227,6 +7481,25 @@ export function selectLumpedSlate(
     return 0;
   };
 
+  // [2026-09-19 tally-supremacy] Fixture-level indicator count is the slate's
+  // PRIMARY rank key: the fixture whose own granular data verifies the most
+  // indicators outranks one with less, regardless of league prestige. Sealed
+  // to ≥ 0 (absent tally = 0/evidence-unknown handled by the floor below),
+  // capped at 12 so one freak bundle can't swamp everything downstream.
+  // Legacy/synthetic candidates without a tally carry undefined and sort on
+  // dataSupportScore alone (degrade, never invent).
+  const tallyKeyOf = (c: OracleBetCandidate): number => {
+    const t = c.tallyScore;
+    if (t == null || !Number.isFinite(t)) return 0;
+    // [2026-09-19 — owner wording] "argmax over 12 priority and ALL other
+    // priced markets on slate": the twelve are the priority SIDES, not a cap on
+    // the indicator count. A combo legitimately sums its legs' slots (Home &
+    // Over 2.5 = homeWin 6 + goalsOver 8 + the line slot), so the ceiling is
+    // TALLY_KEY_MAX — high enough to leave every real tally distinct and never
+    // flatten two rows into a false tie the way the old clamp-at-12 did.
+    return Math.max(0, Math.min(TALLY_KEY_MAX, t));
+  };
+
   deduped.sort(
     (a, b) =>
       // [2026-09-08 — OWNER DIRECTIVE, single objective] "The pick should be the
@@ -7245,6 +7518,7 @@ export function selectLumpedSlate(
       //      not the decider (the old primary key let thin-data top-league rows
       //      outrank evidence-heavy ones — the door the away-flood used).
       (seatInSameFx(a, b) ? seatLien(a, b) : 0) ||
+      tallyKeyOf(b) - tallyKeyOf(a) || // [2026-09-19 tally-supremacy] primary
       dataSupportScoreOf(b, MIN_MODEL_PROB) - dataSupportScoreOf(a, MIN_MODEL_PROB) || // evidence-led
       rankScoreOf(b) - rankScoreOf(a) || // league-tier-graded consensus (tie-break)
       (b.modelProb ?? 0) - (a.modelProb ?? 0) || // then honest probability
@@ -7262,16 +7536,46 @@ export function selectLumpedSlate(
   const vetted: OracleBetCandidate[] = [];
   const floorsRejected: string[] = [];
   for (const c of deduped) {
-    if (passesSlateFloor(c)) vetted.push(c);
+    const tallyBar = c.tallyScore == null ? true : (c.tallyScore ?? 0) >= 1;
+    if (passesSlateFloor(c) && tallyBar) vetted.push(c);
     else
       floorsRejected.push(
-        `${c.marketType} (model ${((c.modelProb ?? 0) * 100).toFixed(0)}% / DQS ${c.dqs ?? 0})`
+        `${c.marketType} (model ${((c.modelProb ?? 0) * 100).toFixed(0)}% / DQS ${c.dqs ?? 0} / tally ${(c.tallyScore ?? -1).toFixed(1)})`
       );
   }
   if (floorsRejected.length > 0) {
     process.stdout.write(
       `[selectLumpedSlate] floors: ${floorsRejected.length}/${preFloor} below VL.minModelProb ${MIN_MODEL_PROB} / VL.minDqsForSlate ${MIN_DQS_SLATE} — excluded from selection (${floorsRejected.slice(0, 8).join(", ")})\n`
     );
+  }
+
+  // [2026-09-19 tally-supremacy — rationale contract] FIXTURE-LEVEL CANDIDATE
+  // COMPARISON. The tally law answers "which of THIS fixture's priced markets
+  // does its own granular data support most?" — but a row can only prove that
+  // claim if the alternatives it beat are on the record. This map keeps, per
+  // fixture: how many priced candidates survived the floor, the seat's
+  // indicator count and the runner-up's, so the report can print the margin
+  // the pick won by. Built from `vetted` (post-floor) so the comparison is
+  // like-for-like: no candidate is credited for beating a row the floor killed.
+  const fixtureTallyRank = new Map<
+    string,
+    { count: number; best: number; runnerUp: number | null }
+  >();
+  for (const c of vetted) {
+    const k = `${c.home.toLowerCase()}|${c.away.toLowerCase()}`;
+    const t = tallyKeyOf(c);
+    const cur = fixtureTallyRank.get(k);
+    if (!cur) {
+      fixtureTallyRank.set(k, { count: 1, best: t, runnerUp: null });
+      continue;
+    }
+    cur.count += 1;
+    if (t > cur.best) {
+      cur.runnerUp = cur.best;
+      cur.best = t;
+    } else if (t > (cur.runnerUp ?? -1)) {
+      cur.runnerUp = t;
+    }
   }
 
   const selected: OracleBetCandidate[] = [];
@@ -7332,9 +7636,40 @@ export function selectLumpedSlate(
     selectedFixtures.add(fxKey);
     const lt = leagueTier(c.league);
     const cap = stakeCapOf(c);
+    // [2026-09-19 tally-supremacy — rationale contract] Answer the owner's two
+    // standing questions ON THE ROW, from the numbers already computed — no
+    // narrative, no re-derivation. The owner's wording (final form 2026-09-19)
+    // is fixed text in the renderer; the engine supplies only the verdicts:
+    //   "DATA SUPPORT: YES — All indicators;
+    //    METHODOLOGY: tally-supremacy argmax over 12 priority and ALL other
+    //    priced markets on slate"
+    //   dataSupport        ← the seat's granular data verifies at least one
+    //                        independent indicator (tallyScore ≥ 1), i.e. the
+    //                        fixture's data DOES support this market. "All
+    //                        indicators" names the all-indicator standard the
+    //                        row was scored against (the TALLY_SLOTS registry),
+    //                        not a claim that every slot fired — every examined
+    //                        slot is accounted for by tallyMatched/tallyTotal.
+    //   methodologyApplied ← a real per-fixture tally ranked this row, so the
+    //                        law above (not the legacy EV sort) chose it
+    //   tallyContext       ← what it beat (candidate count + runner-up margin)
+    const tRank = fixtureTallyRank.get(fxKey);
+    const tallyScore = c.tallyScore;
     selected.push({
       ...c,
       ...(lt >= 3 || candTierIdx(c.tier) >= 3 ? { fillerTier3: true } : {}),
+      dataSupport: tallyScore != null && tallyScore >= 1,
+      methodologyApplied: tallyScore != null,
+      ...(tRank
+        ? {
+            tallyContext: {
+              ranked: tRank.best,
+              fixtureCandidates: tRank.count,
+              runnerUpTally: tRank.runnerUp,
+              lead: Number((tRank.best - (tRank.runnerUp ?? 0)).toFixed(2)),
+            },
+          }
+        : {}),
       stakeCapPct: cap,
       ...(c.stakePct != null ? { stakePct: Math.min(c.stakePct, cap) } : {}),
     });
@@ -7818,6 +8153,16 @@ const FULL_TRUST_N = 8;
  *  moderate trust level (the model is still meaningful, but the market's
  *  de-vigged prior is the safer anchor on unknown data). */
 const NO_SAMPLE_MODEL_WEIGHT = 0.5;
+
+/** [2026-09-19 — owner wording] Ceiling on the tally-supremacy ranking key.
+ *  The tally law ranks by the COUNT OF VERIFIED INDICATORS, and it searches
+ *  the 12 PRIORITY sides (marketTally.PRIORITY_TALLY_SIDES) plus EVERY other
+ *  priced market on the slate. The 12 names the priority SET, never the
+ *  maximum count: a combo sums its legs' whole slot registries (Home & Over
+ *  2.5 = 6 + 8 + 1 line slot = 15), so the key must not be clamped at 12 or
+ *  genuinely stronger rows would be flattened into a false tie. 64 clears the
+ *  largest reachable tally by a wide margin while still bounding the key. */
+const TALLY_KEY_MAX = 64;
 
 const pct = (p: number): number => Math.round(p * 1000) / 10; // 1 decimal place, 0-100 scale
 

@@ -42,6 +42,17 @@ export interface GradeRowInput {
   isCorners: boolean;
 }
 
+/** [2026-09-19 tally-supremacy — Phase 5 wiring] The per-candidate weighted
+ *  tally (engine marketTally.ts) ships a WEIGHTED score (empirical-Bayes
+ *  shrink-weighted indicators). gradeRow keys on an integer indicator count —
+ *  convert: each full 1.0 of weight = one verified indicator, a remainder
+ *  ≥0.5 rounds up, and ANY stamped score counts as at least one indicator
+ *  (matches the slate's tallyBar: a boarded candidate always has score ≥1). */
+export function tallyScoreToCount(score: number | null | undefined): number {
+  if (score == null || !Number.isFinite(score)) return 0;
+  return Math.max(1, Math.round(score));
+}
+
 /** One computed answer for "what is best?" — grade, never narrated. */
 export function gradeRow(input: GradeRowInput): ConfidenceGrade {
   // E7 — a negative H-7 modifier caps at C regardless of count.

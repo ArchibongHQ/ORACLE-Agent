@@ -46,6 +46,24 @@ def _candidate(home, away, market, ev=0.05):
         "tier": "B",
         "consensus": 5.0,
         "gatePass": True,
+        # [2026-09-19 tally-supremacy] the shrink-weighted indicator tally the
+        # engine stamped on every boarded candidate (Phase 5 receipt).
+        "tallyScore": 3.4,
+        "tallyIndicators": [
+            {"id": "G2", "value": "O2.5 last5 4/5", "weight": 0.9},
+            {"id": "BTTS", "value": "btts 4/5 both", "weight": 0.8},
+            {"id": "G5", "value": "lambda 3.3 total", "weight": 0.7},
+        ],
+        # [2026-09-19 rationale contract] the engine's verdicts + the receipt
+        # behind them (what the seat beat), rendered as the owner's two answers.
+        "dataSupport": True,
+        "methodologyApplied": True,
+        "tallyContext": {
+            "ranked": 3.4,
+            "fixtureCandidates": 4,
+            "runnerUpTally": 2.1,
+            "lead": 1.3,
+        },
     }
 
 
@@ -120,6 +138,50 @@ def _render(tmp_path, payload=None):
     return out.read_text(encoding="utf-8")
 
 
+def test_tally_receipt_chip_renders_with_verbatim_tooltip(tmp_path):
+    html = _render(tmp_path)
+    # [2026-09-19 tally-supremacy] every boarded row carries the weighted-tally
+    # receipt chip (the engine's primary selection key) + verbatim evidence.
+    assert "☑ tally 3.4" in html
+    assert "O2.5 last5 4/5 (0.9)" in html
+    assert "btts 4/5 both (0.8)" in html
+    # rows without a tally render no chip (legacy fail-open)
+    payload = _payload()
+    for cand in payload["selectedTop39"]:
+        cand.pop("tallyScore", None)
+        cand.pop("tallyIndicators", None)
+    html2 = _render(tmp_path, payload)
+    assert "☑ tally" not in html2
+
+
+def test_rationale_line_states_owner_wording(tmp_path):
+    # [2026-09-19 — owner correction] The rationale line is fixed text in the
+    # owner's own words: the verdict from the engine, then the law that ranked
+    # the row. Pinned verbatim so neither half can silently drift.
+    html = _render(tmp_path)
+    assert (
+        "DATA SUPPORT: YES — All indicators; METHODOLOGY: tally-supremacy "
+        "argmax over 12 priority and ALL other priced markets on slate" in html
+    )
+    # the receipt behind the verdict: what the seat beat, from the engine.
+    assert "4 priced candidate(s) compared" in html
+    assert "runner-up 2.1" in html
+    assert "lead +1.3" in html
+
+
+def test_rationale_line_reports_no_and_legacy_fallback(tmp_path):
+    # Verdicts are engine-supplied, never assumed: a row with no verified tally
+    # reads NO + legacy fallback instead of silently claiming the law ran.
+    payload = _payload()
+    for cand in payload["selectedTop39"]:
+        cand["dataSupport"] = False
+        cand["methodologyApplied"] = False
+        cand.pop("tallyContext", None)
+    html = _render(tmp_path, payload)
+    assert "DATA SUPPORT: NO — All indicators" in html
+    assert "legacy EV fallback" in html
+
+
 def test_grouped_multi_pick_fixture_shares_one_fixture_cell(tmp_path):
     html = _render(tmp_path)
     # Arsenal v Chelsea carries two positive-EV markets → grouped rowspan cell
@@ -140,7 +202,7 @@ def test_pick_rows_cross_link_to_fixture_report_anchors(tmp_path):
 
 def test_reserves_section_renders_when_present(tmp_path):
     html = _render(tmp_path)
-    assert "Just outside the Top-39" in html
+    assert "Just outside the Top-50" in html
     assert "Ajax v PSV" in html
     # Reserve ranks continue after the Top-39 (#40 for a 39-row slate is
     # generic; here the payload has 3 picks so the reserve is #4)
@@ -387,10 +449,16 @@ def test_confluence_indicator_chips_render_with_evidence_tooltip(tmp_path):
 
 
 def test_confluence_chips_omitted_when_counters_absent(tmp_path):
-    # No confluence fields → no chips (and no fabricated "0/6" rows). The CSS
-    # class string exists in the stylesheet regardless — assert on the
-    # rendered chip markup, not the class name.
-    html = _render(tmp_path)
+    # No confluence fields → no confluence chips (and no fabricated "0/6"
+    # rows). The CSS class string exists in the stylesheet regardless — assert
+    # on the rendered chip MARKUP, not the class name. The tally receipt chip
+    # IS present here: the payload's candidates carry tallyScore (the engine's
+    # primary selection key), so this test strips it to isolate the omission.
+    payload = _payload()
+    for cand in payload["selectedTop39"]:
+        cand.pop("tallyScore", None)
+        cand.pop("tallyIndicators", None)
+    html = _render(tmp_path, payload)
     assert 'class="tp-conf' not in html
     assert "goals 0/6" not in html
     assert "corners 0/5" not in html
@@ -463,8 +531,11 @@ def test_raw_dump_is_valid_json_immune_to_script_breakout(tmp_path):
 
 def test_qc_reports_html_bytes_under_50mb(tmp_path):
     _, qc = _render_with_qc(tmp_path, _payload_with_raw())
-    assert qc["assertions"]["htmlBytesUnder50Mb"] is True
-    assert qc["assertions"]["withinTelegramBudget"] is True
+    # [2026-09-12 split-aware] the single-file size keys are INFORMATIONAL now —
+    # the gating assertion is deliverablePartsUnder50Mb (every part must fit).
+    assert qc["informational"]["htmlBytesUnder50Mb"] is True
+    assert qc["informational"]["withinTelegramBudget"] is True
+    assert qc["assertions"]["deliverablePartsUnder50Mb"] is True
     assert qc["qcPass"] is True
     # the full data is still embedded per fixture (nothing-omitted, owner rule)
     assert qc["assertions"]["rawJsonDumpRendered"] is True
@@ -478,7 +549,11 @@ def test_t3_filler_flag_and_stake_render_inline(tmp_path):
     payload["selectedTop39"][0]["stakePct"] = 0.25
     payload["selectedTop39"][0]["stakeCapPct"] = 0.25
     html = _render(tmp_path, payload)
-    assert "T3 FILLER" in html
+    # [2026-09-19 re-scope] fillerTier3 is no longer "included to reach the 50
+    # slate" (the slate pads with nothing) — it renders as an honest LOW-TIER
+    # stake warning instead.
+    assert "LOW-TIER" in html
+    assert "T3 FILLER" not in html
     assert "stake 0.25%" in html and "(cap 0.25%)" in html
 
 
@@ -506,7 +581,10 @@ def test_thin_sample_round_trip_render_marks_insufficient(tmp_path):
     st["standings"] = {"home": {"played": 1}, "away": {"played": 1}}
     st["recentMatchDetails"] = {"home": [], "away": []}
     html = _render(tmp_path, payload)
-    assert "INSUFFICIENT (n<3)" in html
+    # [2026-09-19 tally-supremacy — owner directive] the INSUFFICIENT (n<3)
+    # stamp is gone; thin samples render as plain evidence text instead.
+    assert "INSUFFICIENT (n<3)" not in html
+    assert "sample n=1 / 1" in html
 
 
 # ── [2026-09-05 Phase 6 — news cleanup] one headline per row ────────────────────

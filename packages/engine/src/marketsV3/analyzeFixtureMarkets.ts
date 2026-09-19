@@ -49,6 +49,12 @@ import {
   type LambdaBasis,
 } from "./lambdaFallback.js";
 import {
+  computeMarketTally,
+  type MarketTallyBundle,
+  type MarketTallyInput,
+  tallyForCandidate,
+} from "./marketTally.js";
+import {
   gateAllMarkets,
   impliedQ,
   PATTERN_MIN_STRENGTH,
@@ -489,6 +495,68 @@ function buildFixturePatternInput(input: V3AllMarketsInput): PatternInput | null
   };
 }
 
+/** [2026-09-19 tally-supremacy] Map the pipeline input + resolved λs + the
+ *  detector report into marketTally.ts's input struct. Every field optional;
+ *  absent fields simply don't count for this fixture (absence rule). Reuses
+ *  buildFixturePatternInput's field choices (venue splits, empirical rates)
+ *  plus the resolved fixture λs and league baseline. */
+function buildMarketTallyInput(
+  input: V3AllMarketsInput,
+  lambdas: V3Lambdas,
+  patternReport: PatternReport | null
+): MarketTallyInput {
+  const li = input.lambdaInput;
+  const emp = input.empirical;
+  return {
+    homeScoredPer90: li.homeScoredPer90 ?? undefined,
+    homeConcededPer90: li.homeConcededPer90 ?? undefined,
+    awayScoredPer90: li.awayScoredPer90 ?? undefined,
+    awayConcededPer90: li.awayConcededPer90 ?? undefined,
+    nHome: li.nHome ?? emp?.nH ?? undefined,
+    nAway: li.nAway ?? emp?.nA ?? undefined,
+    homeXgf: li.homeXg?.xgf ?? undefined,
+    homeXga: li.homeXg?.xga ?? undefined,
+    awayXgf: li.awayXg?.xgf ?? undefined,
+    awayXga: li.awayXg?.xga ?? undefined,
+    hasRealXg: input.hasRealXg,
+    streakH: input.streakH,
+    streakA: input.streakA,
+    last5PtsH: input.last5PtsH,
+    last5PtsA: input.last5PtsA,
+    bttsPctH: emp?.bttsPctH,
+    bttsPctA: emp?.bttsPctA,
+    csPctH: emp?.csPctH,
+    csPctA: emp?.csPctA,
+    ftsPctH: emp?.ftsPctH,
+    ftsPctA: emp?.ftsPctA,
+    nH: emp?.nH,
+    nA: emp?.nA,
+    ou15PctH: emp?.ou15PctH,
+    ou15PctA: emp?.ou15PctA,
+    ou25PctH: emp?.ou25PctH,
+    ou25PctA: emp?.ou25PctA,
+    ou35PctH: emp?.ou35PctH,
+    ou35PctA: emp?.ou35PctA,
+    fhShareH: input.fhShareH,
+    fhShareA: input.fhShareA,
+    cornersForH: input.cornersForH,
+    cornersForA: input.cornersForA,
+    cornersAgainstH: input.cornersAgainstH,
+    cornersAgainstA: input.cornersAgainstA,
+    cardsAvgH: input.cardsAvgH,
+    cardsAvgA: input.cardsAvgA,
+    sotForH: input.sotForH,
+    sotForA: input.sotForA,
+    h2hOversRate: input.h2hOversRate,
+    leagueAvgGoals: input.lakeBaselines?.[input.league],
+    lambdaHome: lambdas.lambdaHome,
+    lambdaAway: lambdas.lambdaAway,
+    patternFamily: patternReport?.recommendedFamily ?? null,
+    patternSide: patternReport?.recommendedSide ?? null,
+    patternStrength: patternReport?.strength ?? null,
+  };
+}
+
 /** [patterns-engine Wave 2] Conservative family-aware match between a priced
  *  outcome's desc and the detector's recommendedSide string. A false positive
  *  here relaxes the class-edge gate for the WRONG pick (real-money gate
@@ -636,6 +704,13 @@ export function analyzeFixtureMarketsV3(input: V3AllMarketsInput): V3AllMarketsR
     const patternInput = buildFixturePatternInput(input);
     if (patternInput) patternReport = detectPatterns(patternInput);
   }
+
+  // [2026-09-19 tally-supremacy] Build the fixture's indicator tally ONCE,
+  // right after the pattern report (it needs the detector recommendation).
+  // computeMarketTally reads the SAME V3AllMarketsInput fields the engines
+  // already consumed above — no new data plumbing, no slate-wide coupling.
+  const tallyInput = buildMarketTallyInput(input, lambdas, patternReport);
+  const tallyBundle: MarketTallyBundle = computeMarketTally(tallyInput);
 
   const coverage = routeCoverage(input.allMarkets);
   const assessments: V3MarketOutcomeAssessment[] = [];
@@ -785,6 +860,9 @@ export function analyzeFixtureMarketsV3(input: V3AllMarketsInput): V3AllMarketsR
         patternBacked && input.v3Patterns === "on"
           ? adjustedEdgeValue + PATTERN_RANK_BONUS * (patternReport?.strength ?? 0)
           : adjustedEdgeValue;
+      // [2026-09-19 tally-supremacy] Tally the candidate: the primary
+      // selection key. EV stays in rankingScore as the FINAL tiebreak only.
+      const candidateTally = tallyForCandidate(tallyBundle, route.family, desc);
       evMarkets.push({
         cat: label,
         label: desc,
@@ -801,6 +879,10 @@ export function analyzeFixtureMarketsV3(input: V3AllMarketsInput): V3AllMarketsR
         stakeAmt: 0,
         rankingScore,
         varianceMod: 1,
+        tallyScore: candidateTally.score,
+        tallyIndicators: candidateTally.indicators,
+        tallyMatched: candidateTally.matched,
+        tallyTotal: candidateTally.total,
       });
     });
   }
@@ -844,7 +926,13 @@ export function analyzeFixtureMarketsV3(input: V3AllMarketsInput): V3AllMarketsR
     if (isKilledUnder(evMarkets[i]!)) evMarkets.splice(i, 1);
   }
 
-  evMarkets.sort((a, b) => b.rankingScore - a.rankingScore);
+  evMarkets.sort(
+    // [2026-09-19 tally-supremacy] best = argmax(verifiedIndicatorCount).
+    // PRIMARY: tallyScore (weighted granular-data indicators). FINAL
+    // tiebreak: rankingScore (adjustedEdge — the old EV order). `best`
+    // below is evMarkets[0] under this order.
+    (a, b) => (b.tallyScore ?? 0) - (a.tallyScore ?? 0) || b.rankingScore - a.rankingScore
+  );
 
   const refereeShadow = shadowRefereeCards({
     modelCardsMean: ctx.cards?.total,
