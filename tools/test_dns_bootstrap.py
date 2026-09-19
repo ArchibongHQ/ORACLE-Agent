@@ -67,7 +67,7 @@ class TestEnsureAndPatch(unittest.TestCase):
         dns_bootstrap._reset_for_tests()
 
     def test_ensure_patches_failed_host(self):
-        with mock.patch.object(socket, "gethostbyname", side_effect=OSError("nope")), \
+        with mock.patch.object(dns_bootstrap, "_local_resolves", return_value=False), \
              mock.patch.object(dns_bootstrap, "resolve_public",
                                return_value=["1.2.3.4", "5.6.7.8"]):
             got = dns_bootstrap.ensure(["www.sportybet.com"])
@@ -77,7 +77,7 @@ class TestEnsureAndPatch(unittest.TestCase):
         self.assertEqual(infos[0][4], ("1.2.3.4", 443))
 
     def test_ensure_idempotent(self):
-        with mock.patch.object(socket, "gethostbyname", side_effect=OSError("nope")), \
+        with mock.patch.object(dns_bootstrap, "_local_resolves", return_value=False), \
              mock.patch.object(dns_bootstrap, "resolve_public",
                                return_value=["1.2.3.4"]) as rp:
             dns_bootstrap.ensure(["h1.example"])
@@ -86,21 +86,21 @@ class TestEnsureAndPatch(unittest.TestCase):
         self.assertEqual(set(dns_bootstrap._OVERRIDES), {"h1.example", "h2.example"})
 
     def test_ensure_untouched_when_local_ok(self):
-        with mock.patch.object(socket, "gethostbyname", return_value="9.9.9.9"), \
+        with mock.patch.object(dns_bootstrap, "_local_resolves", return_value=True), \
              mock.patch.object(dns_bootstrap, "resolve_public") as rp:
             got = dns_bootstrap.ensure(["ok.example"])
         self.assertEqual(got, {})
         rp.assert_not_called()
 
     def test_ensure_honest_when_public_also_fails(self):
-        with mock.patch.object(socket, "gethostbyname", side_effect=OSError("nope")), \
+        with mock.patch.object(dns_bootstrap, "_local_resolves", return_value=False), \
              mock.patch.object(dns_bootstrap, "resolve_public", return_value=None):
             got = dns_bootstrap.ensure(["dead.example"])
         self.assertEqual(got, {})
         self.assertNotIn("dead.example", dns_bootstrap._OVERRIDES)
 
     def test_reset_restores(self):
-        with mock.patch.object(socket, "gethostbyname", side_effect=OSError("nope")), \
+        with mock.patch.object(dns_bootstrap, "_local_resolves", return_value=False), \
              mock.patch.object(dns_bootstrap, "resolve_public",
                                return_value=["1.2.3.4"]):
             dns_bootstrap.ensure(["x.example"])
@@ -112,12 +112,56 @@ class TestEnsureAndPatch(unittest.TestCase):
         self.assertEqual(dns_bootstrap.chromium_args(), [])
 
 
+class TestLocalResolves(unittest.TestCase):
+    """[2026-09-19] The probe is the signal ensure() gates on — it must not use
+    gethostbyname(), which is IPv4-only and accepts a sinkhole answer."""
+
+    def test_sinkhole_answer_is_not_resolution(self):
+        # Resolve-DnsName showed `www.sportybet.com A 0.0.0.0` on 2026-09-19 —
+        # a 0.0.0.0/:: answer must be treated as failure, not success.
+        infos = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("0.0.0.0", 443))]
+        with mock.patch.object(socket, "getaddrinfo", return_value=infos):
+            self.assertFalse(dns_bootstrap._local_resolves("sinkholed.example"))
+
+    def test_ipv6_sinkhole_answer_is_not_resolution(self):
+        infos = [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::", 443, 0, 0))]
+        with mock.patch.object(socket, "getaddrinfo", return_value=infos):
+            self.assertFalse(dns_bootstrap._local_resolves("sinkholed6.example"))
+
+    def test_sinkhole_plus_real_answer_resolves(self):
+        infos = [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("0.0.0.0", 443)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("108.156.221.124", 443)),
+        ]
+        with mock.patch.object(socket, "getaddrinfo", return_value=infos):
+            self.assertTrue(dns_bootstrap._local_resolves("mixed.example"))
+
+    def test_getaddrinfo_failure_is_not_resolution(self):
+        # The live 2026-09-19 signature: gethostbyname() succeeded while
+        # getaddrinfo() (what requests/urllib and Chromium need) failed.
+        with mock.patch.object(socket, "getaddrinfo", side_effect=OSError("nope")):
+            self.assertFalse(dns_bootstrap._local_resolves("dead.example"))
+
+    def test_ensure_heals_when_gethostbyname_lies(self):
+        # Regression for the observed failure: gethostbyname() returns a real IP
+        # (so the OLD probe said "local fine") while getaddrinfo() fails — the
+        # heal must still install, otherwise Chromium gets no resolver rules.
+        with mock.patch.object(socket, "gethostbyname",
+                               return_value="108.156.221.124"), \
+             mock.patch.object(socket, "getaddrinfo",
+                               side_effect=OSError("nope")), \
+             mock.patch.object(dns_bootstrap, "resolve_public",
+                               return_value=["1.2.3.4"]):
+            got = dns_bootstrap.ensure(["www.sportybet.com"])
+        self.assertEqual(got, {"www.sportybet.com": ["1.2.3.4"]})
+
+
 class TestChromiumArgs(unittest.TestCase):
     def tearDown(self):
         dns_bootstrap._reset_for_tests()
 
     def test_format(self):
-        with mock.patch.object(socket, "gethostbyname", side_effect=OSError("nope")), \
+        with mock.patch.object(dns_bootstrap, "_local_resolves", return_value=False), \
              mock.patch.object(dns_bootstrap, "resolve_public",
                                return_value=["1.2.3.4", "5.6.7.8"]):
             dns_bootstrap.ensure(["www.sportybet.com"])
@@ -129,11 +173,8 @@ class TestLiveResolution(unittest.TestCase):
     """LIVE (skipped cleanly): real 8.8.8.8 query for www.sportybet.com."""
 
     def setUp(self):
-        try:
-            socket.gethostbyname("www.sportybet.com")
+        if dns_bootstrap._local_resolves("www.sportybet.com"):
             self.skipTest("local DNS already resolves www.sportybet.com")
-        except OSError:
-            pass
 
     def test_public_dns_resolves_sportybet(self):
         ips = dns_bootstrap.resolve_public("www.sportybet.com", timeout=3.0)

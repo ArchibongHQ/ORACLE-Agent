@@ -43,6 +43,14 @@ class ArtifactSpec:
     # CSV data-row count). None = existence/age-only check, no yield concept
     # (e.g. the sidecar is one blob, not a collection with a count to watch).
     count_fn: Optional[Callable[[bytes], int]] = None
+    # Optional enrichment for the detail string + a partial-card flag. Receives
+    # the file's raw bytes, returns None (no extra info — freshness/yield
+    # checks apply alone) or (extra_detail, is_partial) where is_partial=True
+    # forces a WARN even on a fresh non-empty file. [2026-09-19] used by the
+    # sidecar spec to surface listing coverage + enrich coverage from its
+    # `coverage` block — the exact signal that let a 108-of-347 partial card
+    # ship silently with `qcPass: true`.
+    coverage_fn: Optional[Callable[[bytes], Optional[tuple[str, bool]]]] = None
     # True when a zero count on an otherwise-fresh file is an expected,
     # healthy outcome (e.g. "no residual teams needed the fallback today"),
     # not a sign anything broke. False (default) means zero-on-fresh WARNs —
@@ -69,6 +77,66 @@ def _json_len(data: bytes) -> int:
     if isinstance(parsed, (dict, list)):
         return len(parsed)
     return 0
+
+
+def _sidecar_item_count(data: bytes) -> int:
+    """Event count for the SportyBet sidecar JSON ({date, events:[…]}).
+
+    Falls back to _json_len for non-sidecar shapes so the one helper stays a
+    drop-in ArtifactSpec count_fn; a malformed sidecar counts as 0 items.
+    """
+    try:
+        parsed = json.loads(data)
+    except ValueError:
+        return 0
+    if isinstance(parsed, dict) and isinstance(parsed.get("events"), list):
+        return len(parsed["events"])
+    if isinstance(parsed, (dict, list)):
+        return len(parsed)
+    return 0
+
+
+def _sidecar_coverage_extra(data: bytes) -> Optional[tuple[str, bool]]:
+    """Extra detail + partial flag for the sidecar from its `coverage` block.
+
+    [2026-09-19] The listing can be fresh and non-empty yet still partial (108
+    of ~347 on 2026-09-19 shipped silently while QC said `qcPass: true`), and
+    the enrichment pass can equally leave fixtures with odds/stats None. Both
+    halves of "no granular data, no markets → no adjudication possible" show
+    up here explicitly: a coveragePct under the healthy threshold returns the
+    (detail, partial=True) pair so the entry WARNs even when it fails open.
+    Returns None when there is no coverage block (freshness/yield checks apply
+    alone, exactly as before).
+    """
+    try:
+        parsed = json.loads(data)
+    except ValueError:
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    coverage = parsed.get("coverage")
+    coverage: Optional[dict] = coverage if isinstance(coverage, dict) else None
+    if not coverage:
+        return None
+    try:
+        pct = coverage.get("coveragePct")
+        enriched = coverage.get("enriched")
+        enriched_pct = coverage.get("enrichedPct")
+        parts = []
+        if pct is not None:
+            pct_f = float(pct)
+            parts.append(f"coverage {pct_f:.0f}%")
+        if enriched is not None and enriched_pct is not None:
+            parts.append(f"enriched {enriched} ({float(enriched_pct):.0f}%)")
+        if not parts:
+            return None
+        pct_f = float(coverage.get("coveragePct") or 100.0)
+        # A freshly complete card reports ~100% for today's slice; anything
+        # 30 points under is the same partial-card class this registry exists
+        # to catch — fail LOUD on the line, not as a structural blocker.
+        return (", ".join(parts), pct_f < 70.0)
+    except (TypeError, ValueError):
+        return None
 
 
 def _csv_row_count(data: bytes) -> int:
@@ -105,7 +173,13 @@ def _registry() -> list[ArtifactSpec]:
         ),
         # Today's SportyBet sidecar — the 09:30 acquisition's own output;
         # 30h tolerance covers a run that slipped past midnight.
-        ArtifactSpec("sidecar", tmp / "fixtures" / "sportybet_today.json", max_age_hours=30),
+        # [2026-09-19] A count_fn AND a coverage_fn: the old existence/age check
+        # let a fresh-but-partial card (108 events, no coverage info) report OK
+        # with zero items counted. Now the entry carries the event count and,
+        # when the sidecar has a `coverage` block, the listing + enrich
+        # coverage that _check_one promotes to a PARTIAL WARN below 70%.
+        ArtifactSpec("sidecar", tmp / "fixtures" / "sportybet_today.json", max_age_hours=30,
+                     count_fn=_sidecar_item_count, coverage_fn=_sidecar_coverage_extra),
     ]
 
 
@@ -135,11 +209,28 @@ def _check_one(spec: ArtifactSpec, now: float) -> HealthResult:
 
     stale = age_hours > spec.max_age_hours
     empty = count == 0
+    # [2026-09-19] Coverage-driven partial-card check. Reserved word "PARTIAL":
+    # a fresh non-empty file can still be missing most of the slate (or most of
+    # its granular data), so coverage_fn gets to promote that to an explicit
+    # WARN — the entry fails LOUD on the line, exactly as the age/empty checks
+    # already do, without changing any acquisition behavior.
+    extra_detail = None
+    partial = False
+    if spec.coverage_fn is not None:
+        try:
+            extra = spec.coverage_fn(spec.path.read_bytes())
+        except OSError:
+            return HealthResult(spec.name, "WARN", f"{count} ({age_str}, unreadable)")
+        if extra is not None:
+            extra_detail, partial = extra
+    suffix = f", {extra_detail}" if extra_detail else ""
     if stale:
-        return HealthResult(spec.name, "WARN", f"{count} ({age_str}, STALE)")
+        return HealthResult(spec.name, "WARN", f"{count} ({age_str}, STALE{suffix})")
     if empty and not spec.zero_ok_if_fresh:
-        return HealthResult(spec.name, "WARN", f"0 ({age_str}, EMPTY)")
-    return HealthResult(spec.name, "OK", f"{count} ({age_str})")
+        return HealthResult(spec.name, "WARN", f"{count} ({age_str}, EMPTY{suffix})")
+    if partial:
+        return HealthResult(spec.name, "WARN", f"{count} ({age_str}, PARTIAL{suffix})")
+    return HealthResult(spec.name, "OK", f"{count} ({age_str}{suffix})")
 
 
 def check_all() -> list[HealthResult]:

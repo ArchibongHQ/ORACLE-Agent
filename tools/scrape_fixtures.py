@@ -1193,7 +1193,48 @@ def _injuries_for(
     }
 
 
+def _sb_url_family(url: str) -> str:
+    """Coarse endpoint family for the enrichment timing telemetry (never raises)."""
+    try:
+        if "sportradar" in url and "/gismo/" in url:
+            return "gismo/" + url.split("/gismo/", 1)[1].split("/", 1)[0]
+        if "/factsCenter/" in url:
+            return "factsCenter/" + url.split("/factsCenter/", 1)[1].split("?", 1)[0]
+    except Exception:
+        pass
+    return "other"
+
+
+# [2026-09-19] Enrichment timing telemetry — WHERE the 5.1s/fixture wall time
+# goes. Measured live on 2026-09-19: 108 fixtures took 553.5s at 8-way
+# (5.12s/fixture) against a ~0.6s/fixture ideal at 8-way, so ~8x of headroom was
+# being lost with no way to see whether it was factsCenter, gismo, DNS or
+# retries. Aggregate per-endpoint-family seconds + hit/failure counts, logged
+# once per enrichment pass; instrumentation is lock-guarded because the pool is
+# multi-threaded, and it must never affect the request itself.
+_SB_TIMING_LOCK = __import__("threading").Lock()
+_SB_TIMING: dict[str, float] = {}
+_SB_TIMING_HITS: dict[str, int] = {}
+
+
+def _sb_timing_reset() -> tuple[dict, dict]:
+    with _SB_TIMING_LOCK:
+        _SB_TIMING.clear()
+        _SB_TIMING_HITS.clear()
+    return _SB_TIMING, _SB_TIMING_HITS
+
+
+def _sb_timing_record(family: str, seconds: float, ok: bool) -> None:
+    with _SB_TIMING_LOCK:
+        _SB_TIMING[family] = _SB_TIMING.get(family, 0.0) + seconds
+        _SB_TIMING_HITS["__total"] = _SB_TIMING_HITS.get("__total", 0) + 1
+        if not ok:
+            _SB_TIMING_HITS["__fail"] = _SB_TIMING_HITS.get("__fail", 0) + 1
+
+
 def _sb_get(url: str) -> Optional[dict]:
+    _t0 = time.perf_counter()
+    _ok = False
     try:
         req = urllib.request.Request(url, headers=_SB_HDR)
         # [2026-08-30 stall-proof] 15s timeout allowed a single stalled socket to
@@ -1204,9 +1245,12 @@ def _sb_get(url: str) -> Optional[dict]:
             data = json.load(r)
         # [2026-09-05 Phase 7] enrichment-phase capture (best-effort, off by default)
         _capture_enrichment_response(url, data)
+        _ok = True
         return data
     except Exception:
         return None
+    finally:
+        _sb_timing_record(_sb_url_family(url), time.perf_counter() - _t0, _ok)
 
 
 def _gismo_doc(query: str) -> Optional[dict]:
@@ -3066,6 +3110,9 @@ def enrich_sportybet_events(
     if max_workers is None:
         max_workers = swarm_max_workers(len(events))
 
+    # [2026-09-19] reset the per-endpoint timing accumulators for this pass.
+    timing_by_host, timing_hits = _sb_timing_reset()
+
     xg_table = _load_xg_table()
     availability_table = _load_availability_table()
     # PR-25: sequential + disk-cached, so this runs to completion BEFORE the
@@ -3140,11 +3187,41 @@ def enrich_sportybet_events(
     from concurrent.futures import as_completed as _as_completed
 
     _enrich_start = _wall.time()
-    ENRICH_BUDGET_SEC = 1800  # 30 min wall-clock cap (healthy pass: ~10-15 min at 8-way)
+    # [2026-09-19] Tunable wall-clock cap. The default is unchanged (30 min,
+    # healthy pass ~10-15 min at 8-way), but a complete card is ~3x the old
+    # truncated one (330-485 events vs the ~108 the old pagination yielded), so
+    # the hard-coded cap could silently stop the pass and ship fixtures with
+    # odds/stats None — the other half of the "no granular data, no markets"
+    # symptom. ORACLE_ENRICH_BUDGET_SEC raises it for a fat day.
+    try:
+        ENRICH_BUDGET_SEC = max(
+            60, int(os.environ.get("ORACLE_ENRICH_BUDGET_SEC", "1800"))
+        )
+    except ValueError:
+        ENRICH_BUDGET_SEC = 1800
     WATCHDOG_SILENCE = 180  # force-stop if no fixture finished in 3 min
     _last_progress_at = _wall.time()
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        futures = {pool.submit(_worker, ev): i for i, ev in enumerate(events)}
+        # [2026-09-19] Deterministic submission order: soonest kickoff first
+        # (richest marketCount breaks ties). as_completed still returns in
+        # completion order, but the ORDER WORK IS SUBMITTED IN decides which
+        # fixtures are already done when the budget fires — so a budget stop now
+        # degrades the tail by value (latest kickoffs, thinnest markets) instead
+        # of an arbitrary slice. Previously the order was whatever the crawler
+        # emitted, i.e. effectively random w.r.t. usefulness.
+        # NOTE: submission order only — `futures` still maps future → the event's
+        # ORIGINAL index, so the `enriched[idx]` pairing below stays correct
+        # (reordering events themselves would mispair teams across fixtures).
+        def _prio(i: int) -> tuple[str, int]:
+            ev = events[i]
+            try:
+                mc = -int(ev.get("marketCount") or 0)
+            except (TypeError, ValueError):
+                mc = 0
+            return (str(ev.get("kickoff_utc") or "9999"), mc)
+
+        ordered_idx = sorted(range(len(events)), key=_prio)
+        futures = {pool.submit(_worker, events[i]): i for i in ordered_idx}
         done = 0
         for fut in as_completed(futures):
             # [2026-08-30] Budget + watchdog INSIDE the loop: stop pulling when
@@ -3207,8 +3284,243 @@ def enrich_sportybet_events(
                 "liveInjuries": _injuries_block(events[i]),
             }
 
-    print(f"[enrich] done — {len(enriched)} fixtures enriched with odds+stats", flush=True)
+    # [2026-09-19] Honest enrich-coverage telemetry. A fixture can be listed
+    # correctly and STILL ship with odds/stats None (budget/watchdog stop, or a
+    # failed sub-call) — that is the second half of the "no granular data, no
+    # markets → no adjudication possible" symptom, and it used to be invisible
+    # because the final line only reported the count.
+    enriched_n = sum(
+        1 for row in enriched
+        if row.get("odds") is not None or row.get("stats") is not None
+    )
+    if timing_by_host:
+        hop = " ".join(
+            f"{k}={v:.1f}s" for k, v in sorted(timing_by_host.items(), key=lambda kv: -kv[1])
+        )
+        print(
+            f"[enrich-timing] {hop} "
+            f"(hits={timing_hits.get('__total', 0)}, "
+            f"failures={timing_hits.get('__fail', 0)})",
+            flush=True,
+        )
+    print(
+        f"[enrich] done — {len(enriched)} fixtures; {enriched_n} with odds/stats "
+        f"({round(100.0 * enriched_n / len(enriched), 1) if enriched else 0.0}% enrich coverage)",
+        flush=True,
+    )
     return enriched
+
+
+# ── [2026-09-19] Listing pagination — pure, offline-testable core ────────────
+# ROOT CAUSE of the "fixture is on SportyBet but Oracle never scraped it"
+# class (36 fixtures missing 2026-09-19: Trabzonspor v Galatasaray, River Plate
+# v Huracan, Luzern v Grasshopper, Young Boys v Servette, Sion v Zurich,
+# Charleroi v Cercle Brugge, CFR Cluj v Botosani, Craiova v FCSB, Radnik
+# Surdulica v Partizan, Odense v Midtjylland, Maccabi Netanya v Maccabi Tel
+# Aviv, Chelsea U21 v Fulham U21, ES Setif v CS Constantine, TNS v Llandudno,
+# KAS Eupen v RFC Liege, Gimnasia Mendoza v Riestra, Corum FK v Alanyaspor,
+# Atletico Mineiro v Chapecoense …):
+#
+#   SportyBetScraper.fetch started its sweep at page 2 — it treated the SPA's
+#   own intercepted pcUpcomingEvents response as page 1 of its sweep — and
+#   compared a TOURNAMENT count (len(tournaments)) against `totalNum`, which
+#   the API defines as the total EVENT count for the query (verified against
+#   96 real captured payloads in .tmp/api_cache: pageSize=100 → 100 events
+#   across ~47 tournaments per page; totalNum 330-485 for
+#   todayGames=true&timeline=1.4). The SPA fires a DIFFERENT query than any of
+#   the scraper's sweeps (captured live 2026-09-04:
+#   todayGames=true&timeline=11.2 → totalNum=347; and timeline=0.4 in the
+#   June spike capture), so page 1 of the 1.4 sweep was structurally
+#   unreachable and the stop rule was meaningless. Net effect observed live:
+#   108 events captured vs ~347 available, all inside a ~10h window from the
+#   crawl minute, so every fixture outside that arbitrary slice silently
+#   vanished from the sidecar — hence "no granular data, no markets → no
+#   adjudication possible" for those fixtures.
+#
+# Both the Chromium path (async fetch adapter below) and the browserless path
+# (tools/fetch_sportybet_api.fetch_listing) share these helpers, so the two
+# sources can never disagree about pagination again.
+
+SPORTYBET_PAGE_SIZE = 100           # matches every captured pcUpcomingEvents request
+SPORTYBET_MAX_PAGES_HARD_CAP = 12   # never walk past this, whatever totalNum claims
+SPORTYBET_MAX_SPARE_PAGES = 2       # tolerance for totalNum growing between pages
+SPORTYBET_SPA_BONUS_CAP = 40        # SPA-fired payloads kept as a bonus source
+
+
+def sportybet_max_pages(
+    total: int,
+    page_size: int = SPORTYBET_PAGE_SIZE,
+    spare: int = SPORTYBET_MAX_SPARE_PAGES,
+) -> int:
+    """Pages the API's own `totalNum` implies, plus `spare` for growth.
+
+    Replaces the old hard-coded `page_num <= 10`, which collided exactly with
+    the unit-mismatched stop rule on a 485-event card (485/47 ≈ 10 iterations
+    needed to satisfy a tournaments-vs-events comparison). When totalNum is
+    unknown (0) the budget opens to the hard cap and the caller's short-page
+    rule (sportybet_next_page) ends the walk as soon as a page comes back short
+    — mirroring fetch_sportybet_api's "break on an empty tournaments list".
+    """
+    if total <= 0:
+        return SPORTYBET_MAX_PAGES_HARD_CAP
+    return min(SPORTYBET_MAX_PAGES_HARD_CAP, -(-int(total) // page_size) + spare)
+
+
+def sportybet_next_page(
+    total: int,
+    fetched_events: int,
+    pages_fetched: int,
+    page_size: int = SPORTYBET_PAGE_SIZE,
+) -> Optional[int]:
+    """Pure pagination rule: the next page number to request, or None when done.
+
+    Progress is counted in EVENTS — the unit `pageSize`/`totalNum` actually use —
+    so the walk stops as soon as the API's own total is satisfied. The old code
+    compared a tournament count to an event count, which both over-fetched small
+    cards and hit the hard page ceiling on big ones.
+
+    When `totalNum` is absent (0), fall back to the standard "stop once a page
+    comes back short" heuristic instead of trusting a possibly-broken page 1.
+    """
+    if pages_fetched >= sportybet_max_pages(total, page_size):
+        return None
+    if total > 0 and fetched_events >= total:
+        return None
+    if total <= 0 and fetched_events < pages_fetched * page_size:
+        return None
+    return pages_fetched + 1
+
+
+def sportybet_listing_total(payload: object) -> int:
+    """`totalNum` (total EVENT count for this query) from a listing payload.
+
+    Tolerates both the raw HTTP shape ({"bizCode","message","data":{...}}) and
+    the on-disk api_cache wrapper ({"_t","url","data":{raw shape}}). 0 when the
+    field is missing/unparseable — callers must then use the short-page rule.
+    """
+    if not isinstance(payload, dict):
+        return 0
+    data = payload.get("data", payload)
+    if not isinstance(data, dict):
+        return 0
+    if not isinstance(data.get("tournaments"), list) and isinstance(data.get("data"), dict):
+        data = data["data"]
+    try:
+        return max(0, int(data.get("totalNum") or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def sportybet_page_event_count(payload: object) -> int:
+    """Event count actually carried by one listing page (NOT its tournament count)."""
+    if not isinstance(payload, dict):
+        return 0
+    data = payload.get("data", payload)
+    if not isinstance(data, dict):
+        return 0
+    if not isinstance(data.get("tournaments"), list) and isinstance(data.get("data"), dict):
+        data = data["data"]
+    tournaments = data.get("tournaments") or []
+    if not isinstance(tournaments, list):
+        return 0
+    n = 0
+    for t in tournaments:
+        if isinstance(t, dict):
+            events = t.get("events") or []
+            if isinstance(events, list):
+                n += len(events)
+    return n
+
+
+def sportybet_parse_listing_pages(
+    pages: list, date_str: str
+) -> tuple[list[dict], dict]:
+    """Parse pcUpcomingEvents payloads into sidecar records for `date_str`.
+
+    Dedupes by eventId AND by (home, away, kickoff_utc): pagination can replay
+    events across pages, and two sweeps (plus the SPA's own bonus request) may
+    all carry the same fixture. Never raises.
+
+    Returns (records, telemetry) where telemetry is the honest listing-coverage
+    evidence the daily report needs to flag a partial card instead of shipping
+    `qcPass: true` over a 31%-complete slate.
+    """
+    records: list[dict] = []
+    seen_ids: set[str] = set()
+    seen_keys: set[tuple[str, str, str]] = set()
+    telemetry = {
+        "pages": 0,
+        "eventsAcrossPages": 0,
+        "duplicatesSkipped": 0,
+        "otherDatesSkipped": 0,
+        "malformedSkipped": 0,
+        "eventsForDate": 0,
+    }
+    for payload in pages:
+        if not isinstance(payload, dict):
+            continue
+        telemetry["pages"] += 1
+        data = payload.get("data", payload)
+        if not isinstance(data, dict):
+            continue
+        if not isinstance(data.get("tournaments"), list) and isinstance(data.get("data"), dict):
+            data = data["data"]
+        tournaments = data.get("tournaments") or []
+        if not isinstance(tournaments, list):
+            continue
+        for tournament in tournaments:
+            if not isinstance(tournament, dict):
+                continue
+            league = tournament.get("name", "Football")
+            # Sportradar tournament ID (e.g. "sr:tournament:28424") — disambiguates
+            # leagues sharing a generic name downstream.
+            league_id = str(tournament.get("id") or "")
+            events = tournament.get("events") or []
+            if not isinstance(events, list):
+                continue
+            telemetry["eventsAcrossPages"] += len(events)
+            for ev in events:
+                if not isinstance(ev, dict):
+                    telemetry["malformedSkipped"] += 1
+                    continue
+                record = _sportybet_event_to_record(ev, league, league_id)
+                if record is None:
+                    telemetry["malformedSkipped"] += 1
+                    continue
+                if record["kickoff_utc"][:10] != date_str:
+                    telemetry["otherDatesSkipped"] += 1
+                    continue
+                eid = record["eventId"]
+                key = (record["home"], record["away"], record["kickoff_utc"])
+                if eid in seen_ids or key in seen_keys:
+                    telemetry["duplicatesSkipped"] += 1
+                    continue
+                seen_ids.add(eid)
+                seen_keys.add(key)
+                records.append(record)
+                telemetry["eventsForDate"] += 1
+    return records, telemetry
+
+
+def sportybet_coverage(telemetry: dict, api_total: int) -> dict:
+    """Assemble the sidecar `coverage` block — the honest completeness evidence.
+
+    `apiTotalNum` is the strongest available ground truth for how big the card
+    should be; `eventsForDate` is what we actually hold. A ratio well below 1.0
+    is the exact signal that used to pass silently as a healthy card.
+    """
+    total_for_date = telemetry.get("eventsForDate", 0)
+    pct = round(100.0 * total_for_date / api_total, 1) if api_total > 0 else None
+    return {
+        "apiTotalNum": api_total,
+        "eventsForDate": total_for_date,
+        "coveragePct": pct,
+        "pages": telemetry.get("pages", 0),
+        "eventsAcrossPages": telemetry.get("eventsAcrossPages", 0),
+        "duplicatesSkipped": telemetry.get("duplicatesSkipped", 0),
+        "otherDatesSkipped": telemetry.get("otherDatesSkipped", 0),
+        "malformedSkipped": telemetry.get("malformedSkipped", 0),
+    }
 
 
 class SportyBetScraper:
@@ -3248,51 +3560,44 @@ class SportyBetScraper:
     def __init__(self) -> None:
         # Sidecar records for the requested date — read by run_playwright_scrapers
         self.captured_events: list[dict] = []
+        # Honest listing-coverage evidence (see sportybet_coverage) — read by
+        # run_playwright_scrapers → run_acquisition → the sidecar `coverage` block.
+        self.coverage: dict = {}
 
     async def fetch(self, ctx: "BrowserContext", date_str: str) -> list[Fixture]:
         page = await ctx.new_page()
         fixtures: list[Fixture] = []
-        api_pages: list[dict] = []
+        # Payloads fetched by OUR sweeps (explicitly, from page 1) and the SPA's
+        # own payloads (bonus source only). The two are kept apart because
+        # treating the SPA's response as our page 1 is exactly what made page 1
+        # of the 1.4 sweep unreachable (see the note above sportybet_max_pages).
+        sweep_pages: list[dict] = []
+        spa_pages: list[dict] = []
+        per_sweep: list[dict] = []
 
         try:
-            # Intercept pcUpcomingEvents responses — capture all paginated pages
             async def on_response(resp: "Page") -> None:
-                if "pcUpcomingEvents" in resp.url:
-                    try:
-                        api_pages.append(await resp.json())
-                    except Exception:
-                        pass
+                # Bonus pass ONLY — never consulted for pagination. The SPA
+                # queries a different `timeline` (captured live: 11.2; June: 0.4)
+                # than any of our sweeps, so its payload is a different window,
+                # not our page 1.
+                if "pcUpcomingEvents" not in resp.url:
+                    return
+                if len(spa_pages) >= SPORTYBET_SPA_BONUS_CAP:
+                    return
+                try:
+                    spa_pages.append(await resp.json())
+                except Exception:
+                    pass
 
             page.on("response", on_response)
             await page.goto(self.PAGE_URL, wait_until="domcontentloaded", timeout=40_000)
             await page.wait_for_timeout(3_000)
 
-            # If the first page indicates more results, fetch remaining pages directly.
-            # Delay 3–7 s between requests to avoid rate-limiting / IP blocks.
-            if api_pages:
-                first = api_pages[0]
-                total = first.get("data", {}).get("totalNum", 0)
-                fetched = len(first.get("data", {}).get("tournaments", []))
-                # Rough estimate: each tournament holds ~1 match on average in this API
-                # Fetch up to 10 additional pages to be safe
-                page_num = 2
-                while fetched < total and page_num <= 10:
-                    await asyncio.sleep(random.uniform(3, 7))
-                    try:
-                        url = self.API_BASE.format(page=page_num) + f"&_t={int(datetime.now(tz=timezone.utc).timestamp() * 1000)}"
-                        resp = await page.goto(url, wait_until="domcontentloaded", timeout=15_000)
-                        if resp:
-                            data = await resp.json()
-                            api_pages.append(data)
-                            fetched += len(data.get("data", {}).get("tournaments", []))
-                    except Exception as exc:
-                        _warn(f"SportyBet page {page_num}: {exc}")
-                    page_num += 1
-
+            # Primary sweep: todayGames=true&timeline=1.4 — the today card.
             # Secondary sweep: todayGames=false&timeline=1 — catches WC/tournament
-            # fixtures that the todayGames=true endpoint omits (e.g. World Cup groups
-            # served under separate tournament headers on SportyBet).
-            # Same 3–7 s random throttle between pages applies to each sweep.
+            # fixtures that the todayGames=true endpoint omits (e.g. World Cup
+            # groups served under separate tournament headers on SportyBet).
             # [2026-09-05 Phase 0 — crawl-variance flattening] The timeline=3
             # sweep pulls the full 3-day slate (141→250+ events). Because the
             # renderer embeds every scraped fixture's complete payload, a
@@ -3301,61 +3606,105 @@ class SportyBetScraper:
             # (ORACLE_INCLUDE_3DAY_SWEEP=true) so the daily worker artifact
             # stays flat; the todayGames=true + timeline=1 sweeps still cover
             # WC/tournament fixtures for the requested date.
-            sweeps = [("upcoming-1d", self.API_BASE_UPCOMING, 5)]
+            # [2026-09-19] BOTH sweeps now start at page 1 (the primary sweep
+            # previously never requested page 1 at all) and walk by EVENTS via
+            # the shared pure pagination rule, with the page budget derived from
+            # totalNum instead of a hard-coded 10.
+            sweeps: list[tuple[str, str]] = [
+                ("today-1.4", self.API_BASE),
+                ("upcoming-1d", self.API_BASE_UPCOMING),
+            ]
             if os.environ.get("ORACLE_INCLUDE_3DAY_SWEEP", "").strip().lower() == "true":
-                sweeps.append(("upcoming-3d", self.API_BASE_3DAY, 5))
-            for sweep_label, sweep_base, sweep_max_pages in sweeps:
-                sweep_pages: list[dict] = []
-                try:
-                    await asyncio.sleep(random.uniform(3, 7))
-                    url = sweep_base.format(page=1) + f"&_t={int(datetime.now(tz=timezone.utc).timestamp() * 1000)}"
-                    resp = await page.goto(url, wait_until="domcontentloaded", timeout=15_000)
-                    if resp:
-                        first_sw = await resp.json()
-                        sweep_pages.append(first_sw)
-                        total_sw = first_sw.get("data", {}).get("totalNum", 0)
-                        fetched_sw = len(first_sw.get("data", {}).get("tournaments", []))
-                        page_num_sw = 2
-                        while fetched_sw < total_sw and page_num_sw <= sweep_max_pages:
-                            await asyncio.sleep(random.uniform(3, 7))
-                            try:
-                                url = sweep_base.format(page=page_num_sw) + f"&_t={int(datetime.now(tz=timezone.utc).timestamp() * 1000)}"
-                                resp = await page.goto(url, wait_until="domcontentloaded", timeout=15_000)
-                                if resp:
-                                    data = await resp.json()
-                                    sweep_pages.append(data)
-                                    fetched_sw += len(data.get("data", {}).get("tournaments", []))
-                            except Exception as exc:
-                                _warn(f"SportyBet {sweep_label} page {page_num_sw}: {exc}")
-                            page_num_sw += 1
-                except Exception as exc:
-                    _warn(f"SportyBet {sweep_label} sweep: {exc}")
-                api_pages.extend(sweep_pages)
+                sweeps.append(("upcoming-3d", self.API_BASE_3DAY))
 
-            # Parse all captured API pages (dedup — pagination can replay events)
-            seen_events: set[tuple[str, str, str]] = set()
-            for api_data in api_pages:
-                tournaments = api_data.get("data", {}).get("tournaments", [])
-                for tournament in tournaments:
-                    league = tournament.get("name", "Football")
-                    # Sportradar tournament ID (e.g. "sr:tournament:28424") —
-                    # verified against .tmp/sportybet_api_capture's real
-                    # pcUpcomingEvents response. Previously discarded; now
-                    # captured to disambiguate leagues sharing a generic name.
-                    league_id = str(tournament.get("id") or "")
-                    for ev in tournament.get("events", []):
-                        record = _sportybet_event_to_record(ev, league, league_id)
-                        # Only keep fixtures for the requested date
-                        if record and record["kickoff_utc"][:10] == date_str:
-                            ev_key = (record["home"], record["away"], record["kickoff_utc"])
-                            if ev_key in seen_events:
-                                continue
-                            seen_events.add(ev_key)
-                            self.captured_events.append(record)
-                            fixtures.append(Fixture(
-                                home=record["home"], away=record["away"],
-                                league=league, kickoff_utc=record["kickoff_utc"],
-                            ))
+            async def _fetch_listing_page(base: str, page_num: int) -> Optional[dict]:
+                url = (base.format(page=page_num)
+                       + f"&_t={int(datetime.now(tz=timezone.utc).timestamp() * 1000)}")
+                try:
+                    resp = await page.goto(url, wait_until="domcontentloaded", timeout=15_000)
+                except Exception as exc:
+                    _warn(f"SportyBet listing page {page_num}: {exc}")
+                    return None
+                if resp is None:
+                    return None
+                try:
+                    return await resp.json()
+                except Exception as exc:
+                    _warn(f"SportyBet listing page {page_num} not JSON "
+                          f"(HTTP {resp.status}): {exc}")
+                    return None
+
+            first_request = True
+            for sweep_label, sweep_base in sweeps:
+                total = 0
+                fetched = 0
+                pages_fetched = 0
+                consecutive_failures = 0
+                while True:
+                    next_page = sportybet_next_page(total, fetched, pages_fetched)
+                    if next_page is None:
+                        break
+                    if consecutive_failures >= 2:
+                        _warn(f"SportyBet {sweep_label}: {consecutive_failures} consecutive "
+                              f"page failures after page {pages_fetched} — stopping sweep")
+                        break
+                    # Delay 3–7 s between requests to avoid rate-limiting / IP
+                    # blocks. The very first request skips the jitter (the SPA
+                    # load above already idled 3 s), preserving the old pacing.
+                    if not first_request:
+                        await asyncio.sleep(random.uniform(3, 7))
+                    first_request = False
+                    data = await _fetch_listing_page(sweep_base, next_page)
+                    pages_fetched += 1
+                    if data is None:
+                        consecutive_failures += 1
+                        continue
+                    consecutive_failures = 0
+                    sweep_pages.append(data)
+                    n = sportybet_page_event_count(data)
+                    fetched += n
+                    page_total = sportybet_listing_total(data)
+                    if page_total > total:
+                        total = page_total
+                    per_sweep.append({
+                        "sweep": sweep_label,
+                        "pages": pages_fetched,
+                        "events": fetched,
+                        "totalNum": total,
+                    })
+                    print(
+                        f"[sportybet] {sweep_label} page {next_page}/"
+                        f"{sportybet_max_pages(total)} +{n} events "
+                        f"({fetched}/{total or '?'})",
+                        flush=True,
+                    )
+
+            # Parse everything we hold (our sweeps + the SPA's bonus payloads),
+            # dedupe, keep only the requested date. The shared parser is the one
+            # the browserless path uses too, so the two sources cannot disagree.
+            records, listing_telemetry = sportybet_parse_listing_pages(
+                sweep_pages + spa_pages, date_str
+            )
+            api_total = max(
+                (sportybet_listing_total(p) for p in sweep_pages), default=0
+            )
+            self.captured_events = records
+            self.coverage = {
+                **sportybet_coverage(listing_telemetry, api_total),
+                "sweeps": per_sweep,
+                "spaBonusPayloads": len(spa_pages),
+            }
+            if api_total and records and len(records) < api_total:
+                _warn(
+                    f"SportyBet PARTIAL CARD: {len(records)} events for {date_str} "
+                    f"vs API totalNum={api_total} "
+                    f"({self.coverage.get('coveragePct')}% coverage)"
+                )
+            for record in records:
+                fixtures.append(Fixture(
+                    home=record["home"], away=record["away"],
+                    league=record["league"], kickoff_utc=record["kickoff_utc"],
+                ))
 
         except Exception as exc:
             _warn(f"SportyBet: {exc}")
@@ -3530,7 +3879,7 @@ def _attach_capture(ctx: "BrowserContext", queue: "asyncio.Queue") -> None:
 
 async def run_playwright_scrapers(
     date_str: str, capture_network: bool = False
-) -> tuple[list[Fixture], list[dict]]:
+) -> tuple[list[Fixture], list[dict], dict]:
     if not HAS_PLAYWRIGHT:
         _warn("Playwright not installed — skipping JS scrapers. "
               "Run: pip install playwright && python -m playwright install chromium")
@@ -3630,7 +3979,7 @@ async def run_playwright_scrapers(
         summary = " ".join(f"{k.lower().replace(' ','')}:{v}" for k, v in counts.items())
         print(f"[scrape] playwright — {summary}", flush=True)
 
-    return results, sportybet.captured_events
+    return results, sportybet.captured_events, sportybet.coverage
 
 
 # ── Cache helpers ─────────────────────────────────────────────────────────────
@@ -3646,7 +3995,9 @@ def write_cache(lines: list[str]) -> None:
     FIXTURE_CACHE.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def write_sportybet_sidecar(date_str: str, events: list[dict]) -> None:
+def write_sportybet_sidecar(
+    date_str: str, events: list[dict], coverage: Optional[dict] = None
+) -> None:
     """Write sidecar v2 — events enriched with odds/stats blocks.
 
     Written even when events is empty (TS selector fails open on empty list).
@@ -3655,6 +4006,12 @@ def write_sportybet_sidecar(date_str: str, events: list[dict]) -> None:
       odds: {1x2, ou15, ou25, ou35, btts, dc, dnb, ah}, stats: {form, standings, goals, h2h},
       statscoverage: {leaguetable, formtable, headtohead, …},
       xg: {home: {xgf, xga|null, src} | null, away: ...}  # Understat top-5 + FBref fallback}
+
+    `coverage` (optional, [2026-09-19]) is the honest completeness evidence —
+    apiTotalNum vs eventsForDate etc. Additive only: loadSportyBetIndex reads
+    just `date`/`events`, and the incremental mid-enrich checkpoint writes (see
+    enrich_sportybet_events) intentionally omit it because their event list is
+    still partial by design.
     """
     SPORTYBET_SIDECAR.parent.mkdir(parents=True, exist_ok=True)
     payload = {
@@ -3662,6 +4019,8 @@ def write_sportybet_sidecar(date_str: str, events: list[dict]) -> None:
         "scraped_at": datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "events": events,
     }
+    if coverage:
+        payload["coverage"] = coverage
     tmp = SPORTYBET_SIDECAR.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
     # [2026-09-15] Bounded retry on WinError 32/33 — the destination is briefly
@@ -3703,6 +4062,141 @@ def merge_and_dedup(existing: list[str], new_fixtures: list[Fixture]) -> tuple[l
     return merged, added
 
 
+# ── [2026-09-19] Browserless SportyBet listing net ────────────────────────────
+# The Chromium crawl is a single point of failure for the whole daily card, and
+# it is exactly the path that was truncating the slate (108 of ~347 events on
+# 2026-09-19). fetch_sportybet_api (P2 hybrid direct-API client) is an
+# independent, already-built path to the same listing: no browser, TLS-impersonating
+# transport tier, disk cache, rate limiting and its own DNS heal. Wiring it in as
+# a completeness net means a partial browser card is topped up instead of
+# shipping silently incomplete — and the sidecar can now be produced with NO
+# browser at all (the 2026-09-04 outage class).
+
+
+def _sportybet_http_listing_events(
+    date_str: str, quiet: bool = False
+) -> tuple[list[dict], int]:
+    """Browserless listing via fetch_sportybet_api (P2 hybrid direct-API client).
+
+    Returns (records, api_total). Records are the SAME sidecar shape the
+    Chromium path produces (both go through _sportybet_event_to_record), so
+    merge_sportybet_events can union them and enrichment treats them identically.
+    Never raises — failures degrade to ([], 0) and are logged honestly.
+    """
+    try:
+        try:
+            import fetch_sportybet_api as fsa
+        except ImportError:  # repo root on sys.path instead of tools/
+            from tools import fetch_sportybet_api as fsa
+    except Exception as exc:
+        _warn(f"sportybet http listing unavailable: {exc}")
+        return [], 0
+
+    # Idempotent DNS heal — this path is plain HTTP, so it needs the
+    # getaddrinfo override (fetch_listing does its own, but the page-1 probe
+    # below runs before that and must not race it).
+    try:
+        dns_bootstrap.ensure(["www.sportybet.com"])
+    except Exception:
+        pass
+
+    try:
+        records = fsa.fetch_listing(date_str, use_cache=True, cache_ttl=180.0)
+    except Exception as exc:
+        _warn(f"sportybet http listing failed: {exc}")
+        return [], 0
+
+    # totalNum ground truth for the coverage block: one cached page-1 probe of
+    # the same query the Chromium sweep uses. Fails open to 0 = honest "unknown".
+    api_total = 0
+    try:
+        probe = fsa.api_get_json(
+            SportyBetScraper.API_BASE.format(page=1)
+            + f"&_t={int(time.time() * 1000)}",
+            use_cache=True,
+            cache_ttl=180.0,
+        )
+        api_total = sportybet_listing_total(probe)
+    except Exception:
+        pass
+
+    if not quiet:
+        print(
+            f"[sportybet-http] {len(records)} events for {date_str} "
+            f"(apiTotalNum={api_total or '?'})",
+            flush=True,
+        )
+    return records, api_total
+
+
+def merge_sportybet_events(
+    primary: list[dict], secondary: list[dict]
+) -> list[dict]:
+    """Union two listing sources; the primary wins on a key collision.
+
+    Applies the same dedupe rule sportybet_parse_listing_pages uses within one
+    source (eventId + (home, away, kickoff_utc)), but ACROSS the Chromium and
+    browserless paths, so a fixture present in either survives. Malformed rows
+    are skipped, never fatal.
+    """
+    merged: list[dict] = []
+    seen: set[tuple[str, str, str]] = set()
+    ids: set[str] = set()
+    for source in (primary, secondary):
+        for rec in source:
+            if not isinstance(rec, dict):
+                continue
+            eid = str(rec.get("eventId") or "")
+            key = (
+                str(rec.get("home") or ""),
+                str(rec.get("away") or ""),
+                str(rec.get("kickoff_utc") or ""),
+            )
+            if eid and eid in ids:
+                continue
+            if key in seen:
+                continue
+            if eid:
+                ids.add(eid)
+            seen.add(key)
+            merged.append(rec)
+    return merged
+
+
+def sidecar_coverage_block(
+    events: list[dict],
+    browser_coverage: Optional[dict],
+    http_total: int,
+    http_events: int,
+) -> dict:
+    """Final sidecar `coverage` block — listing completeness + enrich coverage.
+
+    `apiTotalNum` is the ground truth for how big the card should be: the
+    browserless page-1 probe is preferred over the Chromium figure because the
+    browser path can truncate its own sweeps and therefore under-report its own
+    total. `enriched`/`enrichedPct` expose the second half of the "no granular
+    data, no markets" symptom — a fixture can be listed yet still ship with
+    odds/stats None when the enrichment budget stops the pass.
+    """
+    coverage: dict = dict(browser_coverage or {})
+    coverage["httpMergedEvents"] = http_events
+    enriched = sum(
+        1 for e in events
+        if isinstance(e, dict) and (e.get("odds") is not None or e.get("stats") is not None)
+    )
+    coverage["enriched"] = enriched
+    coverage["enrichedPct"] = (
+        round(100.0 * enriched / len(events), 1) if events else None
+    )
+    if http_total and http_total > (coverage.get("apiTotalNum") or 0):
+        coverage["apiTotalNum"] = http_total
+    api_total = coverage.get("apiTotalNum") or 0
+    coverage["coveragePct"] = (
+        round(100.0 * len(events) / api_total, 1) if api_total else None
+    )
+    return coverage
+
+
 # ── Main ──────────────────────────────────────────────────────────────────────
 
 def run_acquisition(
@@ -3717,8 +4211,10 @@ def run_acquisition(
     Extracted from main() (no behavior change) so tools/acquire_daily.py can
     import and call this directly instead of forking a second `scrape_fixtures.py`
     process — cache/sidecar writes stay byte-identical to the original CLI path.
-    Returns (merged_cache_lines, enriched_sportybet_events); the events list is
-    empty when no_playwright is set or Playwright isn't installed.
+    Returns (merged_cache_lines, enriched_sportybet_events). The events list is
+    empty only when both the Chromium crawl and the browserless listing net
+    (ORACLE_SPORTYBET_HTTP_MERGE, default on) yield nothing — no_playwright no
+    longer implies an empty sidecar, because the listing net needs no browser.
     """
     t_other_start = time.perf_counter()
     # DNS bootstrap FIRST (idempotent): heals local-resolver outages (e.g.
@@ -3732,16 +4228,44 @@ def run_acquisition(
     t_other = time.perf_counter() - t_other_start
 
     if no_playwright:
-        pw_fixtures, sportybet_events = [], []
+        pw_fixtures, sportybet_events, sb_coverage = [], [], {}
         pw_ran = False
         t_playwright = 0.0
     else:
         t_pw_start = time.perf_counter()
-        pw_fixtures, sportybet_events = asyncio.run(
+        pw_fixtures, sportybet_events, sb_coverage = asyncio.run(
             run_playwright_scrapers(date_str, capture_network=capture_network)
         )
         t_playwright = time.perf_counter() - t_pw_start
         pw_ran = HAS_PLAYWRIGHT
+
+    # [2026-09-19] Browserless completeness net. The Chromium crawl was silently
+    # truncating the slate (108 events vs API totalNum≈347 on 2026-09-19), and it
+    # is the only path the sidecar previously had. fetch_sportybet_api's
+    # fetch_listing pages from page 1 by EVENT count over the same sweeps, is
+    # disk-cached + rate-limited and heals its own DNS — so a partial browser
+    # card is topped up here and a card can now be produced with no browser at
+    # all. Union, browser rows first (they win on a key collision).
+    # ORACLE_SPORTYBET_HTTP_MERGE=off restores the old single-path behaviour.
+    http_merge_on = os.environ.get(
+        "ORACLE_SPORTYBET_HTTP_MERGE", "on"
+    ).strip().lower() != "off"
+    http_events: list[dict] = []
+    http_total = 0
+    if http_merge_on:
+        t_http_start = time.perf_counter()
+        http_events, http_total = _sportybet_http_listing_events(date_str, quiet=quiet)
+        t_http = time.perf_counter() - t_http_start
+        browser_n = len(sportybet_events)
+        sportybet_events = merge_sportybet_events(sportybet_events, http_events)
+        if not quiet:
+            print(
+                f"[timing] sportybet_http_listing={t_http:.1f}s "
+                f"(browser={browser_n} http={len(http_events)} merged={len(sportybet_events)})",
+                flush=True,
+            )
+    elif not quiet:
+        print("[sportybet-http] skipped (ORACLE_SPORTYBET_HTTP_MERGE=off)", flush=True)
 
     all_new = espn_fixtures + sky_fixtures + livescore_fixtures + pw_fixtures
     existing = read_cache()
@@ -3765,14 +4289,29 @@ def run_acquisition(
         return merged, sportybet_events
 
     write_cache(merged)
-    if pw_ran:
-        if sportybet_events:
-            print(f"[enrich] enriching {len(sportybet_events)} SportyBet fixtures with odds+stats …", flush=True)
-            t_enrich_start = time.perf_counter()
-            sportybet_events = enrich_sportybet_events(sportybet_events, date=date_str)
-            t_enrich = time.perf_counter() - t_enrich_start
-            print(f"[timing] enrichment={t_enrich:.1f}s ({len(sportybet_events)} fixtures)", flush=True)
-        write_sportybet_sidecar(date_str, sportybet_events)
+    # [2026-09-19] The sidecar is no longer gated on Playwright having run: the
+    # browserless listing can produce a complete card with no browser, which is
+    # the 2026-09-04 outage class (www.sportybet.com unresolvable for Chromium →
+    # 0 events → no card → nothing adjudicable).
+    if sportybet_events:
+        print(f"[enrich] enriching {len(sportybet_events)} SportyBet fixtures with odds+stats …", flush=True)
+        t_enrich_start = time.perf_counter()
+        sportybet_events = enrich_sportybet_events(sportybet_events, date=date_str)
+        t_enrich = time.perf_counter() - t_enrich_start
+        print(f"[timing] enrichment={t_enrich:.1f}s ({len(sportybet_events)} fixtures)", flush=True)
+    elif pw_ran and not quiet:
+        print(
+            "[enrich] no SportyBet fixtures — writing empty sidecar (honest fail-open)",
+            flush=True,
+        )
+    if pw_ran or sportybet_events or http_events:
+        write_sportybet_sidecar(
+            date_str,
+            sportybet_events,
+            coverage=sidecar_coverage_block(
+                sportybet_events, sb_coverage, http_total, len(http_events)
+            ),
+        )
     return merged, sportybet_events
 
 
@@ -3782,7 +4321,9 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true", help="Print without writing")
     parser.add_argument("--quiet", action="store_true", help="Suppress output")
     parser.add_argument("--no-playwright", action="store_true",
-                        help="Skip all Playwright scrapers (faster, ESPN+Sky+BBC only)")
+                        help="Skip all Playwright scrapers (faster, ESPN+Sky+BBC only; "
+                             "the SportyBet sidecar still comes from the browserless "
+                             "listing net)")
     parser.add_argument("--capture-network", action="store_true",
                         help="P1: log every JSON API response to "
                              ".tmp/api_discovery/network_log_{ts}.jsonl for "

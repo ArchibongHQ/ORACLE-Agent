@@ -155,6 +155,92 @@ def test_registry_paths_match_known_producers():
     }
 
 
+def test_sidecar_count_fn_counts_events_list():
+    data = json.dumps({"date": "2026-09-19", "events": [{"a": 1}] * 108}).encode()
+    assert ah._sidecar_item_count(data) == 108
+
+
+def test_sidecar_count_fn_falls_back_for_plain_json():
+    assert ah._sidecar_item_count(json.dumps({"a": 1, "b": 2}).encode()) == 2
+    assert ah._sidecar_item_count(b"{not valid json") == 0
+
+
+def _sidecar_bytes(n_events: int, coverage: dict | None) -> bytes:
+    payload: dict = {"date": "2026-09-19",
+                     "events": [{"eventId": str(i)} for i in range(n_events)]}
+    if coverage is not None:
+        payload["coverage"] = coverage
+    return json.dumps(payload).encode()
+
+
+def _sidecar_spec(path):
+    return ah.ArtifactSpec("sidecar", path, max_age_hours=30,
+                           count_fn=ah._sidecar_item_count,
+                           coverage_fn=ah._sidecar_coverage_extra)
+
+
+def test_sidecar_partial_card_warns_loud(tmp_path):
+    # 2026-09-19's exact failure mode: fresh, non-empty, yet 31% of the card.
+    # The old existence-only check reported OK here — that is the bug.
+    path = tmp_path / "sportybet_today.json"
+    _touch(path, _sidecar_bytes(108, {"apiTotalNum": 347, "eventsForDate": 108,
+                                      "coveragePct": 31.1, "enriched": 108,
+                                      "enrichedPct": 100.0}))
+    result = ah._check_one(_sidecar_spec(path), time.time())
+    assert result.status == "WARN"
+    assert "PARTIAL" in result.detail
+    assert "108 " in result.detail
+    assert "coverage 31%" in result.detail
+
+
+def test_sidecar_complete_card_stays_ok(tmp_path):
+    path = tmp_path / "sportybet_today.json"
+    _touch(path, _sidecar_bytes(330, {"apiTotalNum": 347, "eventsForDate": 330,
+                                      "coveragePct": 95.1, "enriched": 320,
+                                      "enrichedPct": 97.0}))
+    result = ah._check_one(_sidecar_spec(path), time.time())
+    assert result.status == "OK"
+    assert "coverage 95%" in result.detail
+    assert "enriched 320 (97%)" in result.detail
+
+
+def test_sidecar_without_coverage_block_behaves_as_before(tmp_path):
+    # Old payloads (no coverage block) must not change severity — a fresh
+    # non-empty sidecar is OK with the event count; a 0-event one still WARNs.
+    path = tmp_path / "sportybet_today.json"
+    _touch(path, _sidecar_bytes(108, None))
+    result = ah._check_one(_sidecar_spec(path), time.time())
+    assert result.status == "OK"
+    assert "108 " in result.detail
+    _touch(path, _sidecar_bytes(0, None))
+    result = ah._check_one(_sidecar_spec(path), time.time())
+    assert result.status == "WARN"
+    assert "EMPTY" in result.detail
+
+
+def test_sidecar_malformed_coverage_never_crashes(tmp_path):
+    path = tmp_path / "sportybet_today.json"
+    _touch(path, _sidecar_bytes(50, {"coveragePct": "???"}))  # unparseable pct
+    result = ah._check_one(_sidecar_spec(path), time.time())
+    assert result.status in ("OK", "WARN")  # degrades gracefully either way
+    _touch(path, _sidecar_bytes(50, {}))     # empty coverage dict
+    result = ah._check_one(_sidecar_spec(path), time.time())
+    assert result.status == "OK"
+    _touch(path, b"{not valid json")         # malformed file
+    result = ah._check_one(_sidecar_spec(path), time.time())
+    assert result.status == "WARN"
+
+
+def test_sidecar_coverage_extra_partial_boundary():
+    low = json.dumps({"coverage": {"coveragePct": 69.9}}).encode()
+    assert ah._sidecar_coverage_extra(low) is not None
+    assert ah._sidecar_coverage_extra(low)[1] is True
+    ok70 = json.dumps({"coverage": {"coveragePct": 70.0}}).encode()
+    assert ah._sidecar_coverage_extra(ok70)[1] is False
+    assert ah._sidecar_coverage_extra(b"{}") is None
+    assert ah._sidecar_coverage_extra(b"{not valid json") is None
+
+
 def test_check_all_covers_the_real_registry_without_crashing():
     # Runs against whatever's actually on disk (likely all MISSING on a
     # clean checkout) — just proves the real registry's specs are valid and

@@ -12,7 +12,8 @@ packages/runtime/src/dailyStore.ts).
 Usage:
     python tools/acquire_daily.py                 # acquire today (UTC)
     python tools/acquire_daily.py --date 2026-06-21
-    python tools/acquire_daily.py --no-playwright # ESPN+Sky+BBC only, no SportyBet sidecar
+    python tools/acquire_daily.py --no-playwright # ESPN+Sky+BBC via browser off;
+    # the SportyBet sidecar still comes from the browserless listing net
     python tools/acquire_daily.py --purge         # also run the 24h lake retention sweep after
     python tools/acquire_daily.py --live-xg-refresh  # standalone FotMob xG refresh only (PR-7 off-peak cron)
 """
@@ -477,7 +478,8 @@ def main() -> None:
     parser.add_argument("--date", default=None, help="YYYY-MM-DD (default: UTC today)")
     parser.add_argument("--quiet", action="store_true", help="Suppress progress output")
     parser.add_argument("--no-playwright", action="store_true",
-                        help="Skip Playwright scrapers (no SportyBet sidecar; lake gets 0 odds/stats rows)")
+                        help="Skip Playwright scrapers (no SportyBet sidecar from the browser; "
+                             "the browserless listing net still writes it)")
     parser.add_argument("--purge", action="store_true", help="Run the 24h lake retention sweep after acquiring")
     parser.add_argument("--live-xg-refresh", action="store_true",
                         help="Run ONLY the standalone off-peak FotMob live-xG refresh (PR-7) and exit — "

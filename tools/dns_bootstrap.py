@@ -196,6 +196,34 @@ def _install_patch() -> None:
     _PATCHED = True
 
 
+def _local_resolves(host: str) -> bool:
+    """Does the LOCAL resolver answer `host` for a real TCP connection?
+
+    [2026-09-19] The probe used to call socket.gethostbyname(), which is
+    IPv4-only (AF_INET) and happily accepted a sinkhole answer. Both failure
+    modes were observed live on 2026-09-19 for www.sportybet.com:
+      * gethostbyname() returned a real CloudFront IP (108.156.221.124) while
+        Chromium got net::ERR_NAME_NOT_RESOLVED, and
+      * Resolve-DnsName showed `www.sportybet.com A 0.0.0.0`.
+    So ensure() skipped the heal, run_playwright_scrapers launched Chromium with
+    NO --host-resolver-rules, and the crawl could silently lose the whole card.
+    getaddrinfo(AF_UNSPEC, SOCK_STREAM) is the call requests/urllib make (and
+    what the OS resolver hands Chromium), and a 0.0.0.0/:: answer is treated as
+    a blocklist sinkhole rather than a success.
+    """
+    try:
+        infos = socket.getaddrinfo(host, 443, socket.AF_UNSPEC, socket.SOCK_STREAM)
+    except OSError:
+        return False
+    for info in infos:
+        sockaddr = info[4] if len(info) > 4 else None
+        ip = (sockaddr[0] if sockaddr else "") or ""
+        if ip in ("0.0.0.0", "::"):
+            continue  # sinkhole / blocklist answer — not a usable address
+        return True
+    return False
+
+
 def ensure(
     hosts: List[str], servers: Tuple[str, ...] = DNS_SERVERS, verbose: bool = True
 ) -> Dict[str, List[str]]:
@@ -211,11 +239,8 @@ def ensure(
         for h in hosts:
             if h in _OVERRIDES:
                 continue
-            try:
-                socket.gethostbyname(h)
+            if _local_resolves(h):
                 continue  # local resolver fine — no override needed
-            except OSError:
-                pass
             ips = resolve_public(h, servers=servers)
             if ips:
                 _OVERRIDES[h] = ips
