@@ -276,6 +276,19 @@ def _wat_to_utc(time_str: str, date_str: str) -> Optional[str]:
 
 # ── ESPN scraper ──────────────────────────────────────────────────────────────
 
+# [2026-09-19] VERIFIED LIVE: ESPN's site.api.espn.com 403s any request carrying
+# a custom User-Agent, including a real Chrome UA — while sending NO User-Agent
+# at all returns 200. Measured directly:
+#     no UA header  -> 200, 5 events
+#     "ORACLE/1.0"  -> 403 Forbidden
+#     Chrome 125 UA -> 403 Forbidden
+# The tier previously sent "ORACLE/1.0" and therefore failed 36/36 leagues with
+# zero fixtures and only per-league WARN lines, which is how it went unnoticed.
+# So: deliberately send no UA and let urllib's default through. Do NOT "fix"
+# this by adding a browser UA — that is the thing that breaks it.
+ESPN_SEND_NO_USER_AGENT = True
+
+
 class ESPNScraper:
     BASE = "https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreboard"
     TIMEOUT = 15
@@ -283,12 +296,21 @@ class ESPNScraper:
     def fetch_league(self, slug: str, league_name: str, date_str: str) -> list[Fixture]:
         url = self.BASE.format(slug=slug) + f"?dates={date_str.replace('-', '')}"
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "ORACLE/1.0"})
+            req = urllib.request.Request(url)
+            if not ESPN_SEND_NO_USER_AGENT:
+                req.add_header("User-Agent", "ORACLE/1.0")
             with urllib.request.urlopen(req, timeout=self.TIMEOUT) as resp:
                 data = json.loads(resp.read())
         except Exception as exc:
             _warn(f"ESPN {slug}: {exc}")
             return []
+        if not data.get("events"):
+            # [2026-09-19] A 200 that carries no events is a THIN answer, not a
+            # failure — but it is also exactly what a silently-retired response
+            # shape looks like (cf. the Sky tier: 200 + 2.1MB + 0 parsable
+            # fixtures). Log it so an all-leagues-zero day is greppable instead
+            # of indistinguishable from a genuine no-fixtures day.
+            _warn(f"ESPN {slug}: HTTP 200 but 0 events returned")
 
         fixtures: list[Fixture] = []
         for event in data.get("events", []):
@@ -336,10 +358,6 @@ class ESPNScraper:
 class SkySportsScraper:
     URL = "https://www.skysports.com/football/fixtures"
     TIMEOUT = 20
-    _DATE_RE = re.compile(r'"start"\s*:\s*\{[^}]*"date"\s*:\s*"([^"]+)"[^}]*"time"\s*:\s*"([^"]+)"')
-    _COMP_RE = re.compile(r'"competition"\s*:\s*\{[^{]*"name"\s*:\s*\{[^{]*"full"\s*:\s*"([^"]+)"')
-    _HOME_RE = re.compile(r'"home"\s*:\s*\{[^{]*"name"\s*:\s*\{[^{]*"full"\s*:\s*"([^"]+)"')
-    _AWAY_RE = re.compile(r'"away"\s*:\s*\{[^{]*"name"\s*:\s*\{[^{]*"full"\s*:\s*"([^"]+)"')
 
     def fetch(self, date_str: str) -> list[Fixture]:
         if not HAS_REQUESTS:
@@ -356,25 +374,105 @@ class SkySportsScraper:
         except Exception as exc:
             _warn(f"Sky Sports: {exc}")
             return []
-        return self._parse(body, date_str)
+        fixtures = self._parse(body, date_str)
+        if not fixtures:
+            # [2026-09-19] A 200 that parses to zero is exactly how this tier
+            # died silently for months (Sky retired its "matchFixture"/
+            # "fixtureCard" payload markers; the page still returns 200 with
+            # ~2MB of HTML). Loud on the line so a retired payload shape never
+            # again reads as a no-fixtures day with nothing to grep for.
+            _warn(f"Sky Sports: HTTP 200 ({len(body)} body bytes) but 0 fixtures parsed")
+        return fixtures
 
     def _parse(self, body: str, date_str: str) -> list[Fixture]:
         fixtures: list[Fixture] = []
-        for seg in re.split(r'"matchFixture"|"fixtureCard"', body)[1:]:
-            chunk = seg[:2000]
-            date_m = self._DATE_RE.search(chunk)
-            comp_m = self._COMP_RE.search(chunk)
-            home_m = self._HOME_RE.search(chunk)
-            away_m = self._AWAY_RE.search(chunk)
-            if not (date_m and home_m and away_m):
+        for blob in self._extract_match_states(body):
+            try:
+                state = json.loads(blob)
+            except ValueError:
                 continue
-            raw_date, raw_time = date_m.group(1), date_m.group(2)
-            comp = comp_m.group(1) if comp_m else "Football"
-            kickoff = self._to_utc(raw_date, raw_time, date_str)
+            if not isinstance(state, dict):
+                continue
+            teams = state.get("teams")
+            start = state.get("start")
+            if not isinstance(teams, dict) or not isinstance(start, dict):
+                continue
+            home = (teams.get("home") or {}).get("name", {})
+            away = (teams.get("away") or {}).get("name", {})
+            home_name = (home or {}).get("full")
+            away_name = (away or {}).get("full")
+            raw_date = start.get("date")
+            raw_time = start.get("time")
+            if not (home_name and away_name and raw_date and raw_time):
+                continue
+            comp = ((state.get("competition") or {}).get("name") or {}).get("full", "Football")
+            kickoff = self._to_utc(str(raw_date), str(raw_time), date_str)
             if kickoff:
-                fixtures.append(Fixture(home=home_m.group(1), away=away_m.group(1),
+                fixtures.append(Fixture(home=home_name, away=away_name,
                                         league=comp, kickoff_utc=kickoff))
         return fixtures
+
+    @staticmethod
+    def _extract_match_states(body: str) -> list[str]:
+        """Raw JSON payloads from Sky's `data-state="…"` match attributes.
+
+        [2026-09-19] The old parser split the page on Sky's own JSON-shape
+        markers ("matchFixture"/"fixtureCard") and then regex'd each 2KB chunk
+        for fields. Sky retired those markers — the split returned [] and the
+        tier silently yielded 0 fixtures — while the payload itself survived in
+        `data-state` attributes on `ui-sport-match-score` divs, HTML-entity
+        encoded. So: unescape first (entity quotes decode to real quotes), then
+        brace-match from each `data-state="` — never trust a neighbouring
+        marker to delimit a JSON object. A brace matcher costs ~20 lines and is
+        immune to marker renames AND to size: measured against the real page,
+        these payloads are 2717-3015 chars and the old `seg[:2000]` window was
+        a latent truncation hazard for any row that pushes a field past it.
+        """
+        out: list[str] = []
+        marker = 'data-state="'
+        i = 0
+        n = len(body)
+        while True:
+            j = body.find(marker, i)
+            if j < 0:
+                break
+            k = j + len(marker)
+            if k >= n or body[k] != "{":
+                # Not a JSON payload (or a shape we don't parse) — skip one
+                # char past the marker rather than aborting the whole page.
+                i = k
+                continue
+            depth = 0
+            in_string = False
+            escaped = False
+            pos = k
+            while pos < n:
+                ch = body[pos]
+                if in_string:
+                    if escaped:
+                        escaped = False
+                    elif ch == "\\":
+                        escaped = True
+                    elif ch == '"':
+                        in_string = False
+                else:
+                    if ch == '"':
+                        in_string = True
+                    elif ch == "{":
+                        depth += 1
+                    elif ch == "}":
+                        depth -= 1
+                        if depth == 0:
+                            break
+                pos += 1
+            if depth != 0:
+                # Unbalanced — the page changed shape again; bail on this blob,
+                # keep scanning the rest of the page.
+                i = k
+                continue
+            out.append(body[k:pos + 1])
+            i = pos + 1
+        return out
 
     @staticmethod
     def _to_utc(date_human: str, time_str: str, ref_date: str) -> Optional[str]:
@@ -596,6 +694,12 @@ class LiveScoreScraper:
         except Exception as exc:
             _warn(f"LiveScore: {exc}")
             return []
+        if not isinstance(data, dict) or not data.get("Sctns"):
+            # [2026-09-19] Thin-answer signal, same rationale as the ESPN/Sky
+            # zero-yield WARNs added today: a 200 whose transport payload has
+            # no rows means the API retired the shape we parse — the class of
+            # bug that killed both HTML tiers silently for months.
+            _warn("LiveScore: HTTP 200 but no 'Sctns' sections in response")
 
         fixtures: list[Fixture] = []
         for section in data.get("Sctns", []):
