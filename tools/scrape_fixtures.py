@@ -4106,6 +4106,103 @@ def write_cache(lines: list[str]) -> None:
     FIXTURE_CACHE.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+# ── [2026-09-19] Cache retention ──────────────────────────────────────────────
+# `.tmp/fixtures/today.txt` is append-only and had NO retention: `read_cache()`
+# returns every line ever written, `merge_and_dedup` re-writes the whole set,
+# and `parseFixtureList` (packages/runtime/src/fixtures.ts) parses all of it on
+# the fallback fast path. Measured on 2026-09-19 the file was 104,867 lines /
+# 7.0 MB spanning 2026-06-06 → 2026-09-19 — growing ~1 MB per month forever.
+#
+# This is NOT a correctness bug: selectFixtures filters the pool to kickoffs
+# that are in the FUTURE and on today's UTC day, so stale rows are already
+# dropped downstream. It is a hygiene/perf bug, so the fix is deliberately
+# conservative — a bounded window rather than a "today only" rewrite, because
+# the file's own consumers (scrape_live_odds.py --fixtures, the runtime
+# fallback) are date-agnostic readers and removing multi-day history outright
+# would be a behaviour change nobody asked for.
+#
+# ORACLE_FIXTURE_CACHE_RETENTION_DAYS:
+#   unset/30 → keep 30 days (default; cuts the file to ~1 MB)
+#   0        → disable pruning entirely (restores the old unbounded behaviour)
+FIXTURE_CACHE_RETENTION_DAYS_DEFAULT = 30
+
+
+def cache_retention_days() -> int:
+    """Retention window in days; 0 disables pruning. Never negative."""
+    raw = os.environ.get("ORACLE_FIXTURE_CACHE_RETENTION_DAYS")
+    if raw is None or not str(raw).strip():
+        return FIXTURE_CACHE_RETENTION_DAYS_DEFAULT
+    try:
+        return max(0, int(str(raw).strip()))
+    except ValueError:
+        _warn(f"ORACLE_FIXTURE_CACHE_RETENTION_DAYS={raw!r} is not an int — "
+              f"using default {FIXTURE_CACHE_RETENTION_DAYS_DEFAULT}")
+        return FIXTURE_CACHE_RETENTION_DAYS_DEFAULT
+
+
+def _cache_line_kickoff(line: str) -> str:
+    """Best-effort kickoff date (YYYY-MM-DD prefix) from a today.txt line.
+
+    `Fixture.to_line()` writes `{home} vs {away}, {league}, {kickoff_utc}` —
+    the kickoff is always the LAST field. A plain `split(", ")[2]` is wrong for
+    the 2,963 measured real lines whose LEAGUE contains a comma-space (e.g.
+    "Ascoli Calcio 1898 vs Union Brescia, Serie C, Promotion Playoffs,
+    2026-06-07T16:00:00Z", where parts[2] is "Promotion Playoffs"). So try
+    parts[2] first (the common, cheap case) and fall back to the final field.
+
+    Returns "" when no field reads as a date. Callers must treat "" as "age
+    unknown → keep": never drop a row whose staleness cannot be proven.
+    """
+    parts = line.split(", ")
+    if len(parts) < 3:
+        return ""
+    for candidate in (parts[2], parts[-1]):
+        stamp = candidate.strip()[:10]
+        try:
+            datetime.strptime(stamp, "%Y-%m-%d")
+            return stamp
+        except ValueError:
+            continue
+    return ""
+
+
+def prune_cache_lines(
+    lines: list[str], today: str, keep_days: int,
+) -> tuple[list[str], int]:
+    """Drop cache lines whose kickoff date is older than `keep_days` before `today`.
+
+    Pure and order-preserving. Only the DATE is compared, so a fixture does not
+    vanish mid-day. Lines whose kickoff cannot be read as a YYYY-MM-DD prefix
+    are KEPT (unknown age is not evidence of staleness) — the same
+    never-drop-on-doubt rule merge_and_dedup uses for line shapes it cannot key.
+
+    [2026-09-19] NOTE — `parse_existing_line` below still takes parts[2] as the
+    kickoff, so for those comma-in-league lines its dedup key omits the date.
+    That is harmless here (a key without a date can never collide with a real
+    fixture's dated key, so no fixture is wrongly dropped) but it is why such
+    rows were effectively immortal before this retention bound. Fixing
+    parse_existing_line would change dedup semantics and is deliberately NOT
+    bundled into a completeness fix.
+    """
+    if keep_days <= 0:
+        return lines, 0
+    try:
+        cutoff = (datetime.strptime(today, "%Y-%m-%d").date()
+                  - timedelta(days=keep_days))
+    except ValueError:
+        return lines, 0
+    kept: list[str] = []
+    dropped = 0
+    for line in lines:
+        stamp = _cache_line_kickoff(line)
+        if stamp:
+            if datetime.strptime(stamp, "%Y-%m-%d").date() < cutoff:
+                dropped += 1
+                continue
+        kept.append(line)
+    return kept, dropped
+
+
 def write_sportybet_sidecar(
     date_str: str, events: list[dict], coverage: Optional[dict] = None
 ) -> None:
@@ -4393,12 +4490,25 @@ def run_acquisition(
     existing = read_cache()
     merged, added = merge_and_dedup(existing, all_new)
 
+    # [2026-09-19] Bound the append-only cache. Pruning happens AFTER the merge
+    # (so a fresh row can never be pruned by its own run) and BEFORE any write /
+    # dry-run output, so the reported line count is what the file will hold.
+    # Existing rows only — see the retention block above for why this is a
+    # hygiene fix, not a correctness one. ORACLE_FIXTURE_CACHE_RETENTION_DAYS=0
+    # restores the old unbounded behaviour.
+    keep_days = cache_retention_days()
+    merged, pruned = prune_cache_lines(merged, date_str, keep_days)
+
     if not quiet:
         print(
             f"[scrape] {len(merged)} fixtures ({added} new) — "
             f"espn:{len(espn_fixtures)} sky:{len(sky_fixtures)} "
             f"livescore:{len(livescore_fixtures)} pw:{len(pw_fixtures)} "
             f"existing:{len(existing)}"
+            + (
+                f" pruned:{pruned} (retention {keep_days}d)"
+                if pruned or keep_days else " retention:off"
+            )
         )
         print(
             f"[timing] non_playwright={t_other:.1f}s playwright_crawl={t_playwright:.1f}s",
