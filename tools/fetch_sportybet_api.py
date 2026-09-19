@@ -140,10 +140,25 @@ def api_get_json(url: str, timeout: float = 20.0, use_cache: bool = True,
 
 
 def fetch_listing(date_str: str, use_cache: bool = True,
-                  cache_ttl: float = 300.0) -> list[dict]:
+                  cache_ttl: float = 300.0,
+                  with_telemetry: bool = False):
     """Run the 3 pcUpcomingEvents sweeps (todayGames + upcoming + 3-day),
-    paginate up to 10 pages each, parse with the SAME record builder the
-    Chromium path uses, filter to date_str, dedupe. Returns sidecar events."""
+    paginate each from PAGE 1 by EVENT count, parse with the SAME record
+    builder the Chromium path uses, filter to date_str, dedupe.
+
+    [2026-09-19] Pagination is now driven by the shared pure helpers in
+    scrape_fixtures (sportybet_next_page / sportybet_max_pages /
+    sportybet_listing_total / sportybet_page_event_count /
+    sportybet_parse_listing_pages) instead of an inline `range(1, 11)` +
+    event-count compare, so this browserless path and the Chromium sweep can
+    never disagree about how big the card is again — that divergence is what
+    silently shipped 108-of-347 on 2026-09-19.
+
+    Returns sidecar events, or (events, telemetry) when with_telemetry=True —
+    the telemetry is the honest listing-coverage evidence the sidecar
+    `coverage` block / data-health line consumes. Existing callers
+    (fetch_card, refresher_odds_delta, scrape_fixtures) keep the list return.
+    """
     import scrape_fixtures as sf
 
     # Idempotent DNS heal — fetch_listing may be library-called (refresher_odds_delta)
@@ -152,26 +167,44 @@ def fetch_listing(date_str: str, use_cache: bool = True,
     sweeps = [sf.SportyBetScraper.API_BASE, sf.SportyBetScraper.API_BASE_UPCOMING,
               sf.SportyBetScraper.API_BASE_3DAY]
     api_pages: list[dict] = []
-    for sweep in sweeps:
+    api_total = 0  # primary sweep's totalNum — the ground truth for today's card
+    for sweep_idx, sweep in enumerate(sweeps):
         fetched_events = 0
-        for page_num in range(1, 11):
-            url = (sweep.format(page=page_num)
+        pages_fetched = 0
+        sweep_total = 0  # per-sweep: the three sweeps have DIFFERENT totals,
+        # so one sweep's totalNum must never bound another sweep's walk.
+        while True:
+            next_page = sf.sportybet_next_page(sweep_total, fetched_events, pages_fetched)
+            if next_page is None:
+                break
+            url = (sweep.format(page=next_page)
                    + f"&_t={int(time.time() * 1000)}")
             try:
                 data = api_get_json(url, use_cache=use_cache, cache_ttl=cache_ttl)
             except Exception as exc:
-                _warn(f"listing sweep page {page_num}: {exc}")
+                _warn(f"listing sweep page {next_page}: {exc}")
                 break
-            tournaments = (data.get("data", {}) or {}).get("tournaments", []) \
-                if isinstance(data, dict) else []
-            if not tournaments:
+            page_events = sf.sportybet_page_event_count(data)
+            if page_events == 0:
+                # Empty page (or no tournaments at all) ends this sweep — the
+                # same "break on an empty tournaments list" rule as before.
                 break
             api_pages.append(data)
-            total = (data.get("data", {}) or {}).get("totalNum", 0)
-            fetched_events += sum(len(t.get("events", [])) for t in tournaments)
-            if fetched_events >= total:
+            pages_fetched += 1
+            fetched_events += page_events
+            if not sweep_total:
+                sweep_total = sf.sportybet_listing_total(data)
+                if sweep_idx == 0 and not api_total:
+                    api_total = sweep_total
+            if sweep_total > 0 and fetched_events >= sweep_total:
                 break
+            if sweep_total <= 0 and fetched_events < pages_fetched * sf.SPORTYBET_PAGE_SIZE:
+                break  # short page with no totalNum → the API has run out
             time.sleep(1.0)  # pagination pacing on top of the rate limiter
+
+    if with_telemetry:
+        records, telemetry = sf.sportybet_parse_listing_pages(api_pages, date_str)
+        return records, telemetry
 
     seen: set[tuple[str, str, str]] = set()
     events: list[dict] = []

@@ -3455,11 +3455,18 @@ def sportybet_parse_listing_pages(
         "otherDatesSkipped": 0,
         "malformedSkipped": 0,
         "eventsForDate": 0,
+        # The API's own total EVENT count for the query — the ground truth the
+        # sidecar `coverage` block compares eventsForDate against. Taken from
+        # the FIRST page that carries one (the caller's primary sweep), so it
+        # can never be an unrelated sweep's total.
+        "apiTotalNum": 0,
     }
     for payload in pages:
         if not isinstance(payload, dict):
             continue
         telemetry["pages"] += 1
+        if not telemetry["apiTotalNum"]:
+            telemetry["apiTotalNum"] = sportybet_listing_total(payload)
         data = payload.get("data", payload)
         if not isinstance(data, dict):
             continue
@@ -4101,29 +4108,25 @@ def _sportybet_http_listing_events(
         pass
 
     try:
-        records = fsa.fetch_listing(date_str, use_cache=True, cache_ttl=180.0)
+        records, telemetry = fsa.fetch_listing(
+            date_str, use_cache=True, cache_ttl=180.0, with_telemetry=True
+        )
     except Exception as exc:
         _warn(f"sportybet http listing failed: {exc}")
         return [], 0
 
-    # totalNum ground truth for the coverage block: one cached page-1 probe of
-    # the same query the Chromium sweep uses. Fails open to 0 = honest "unknown".
-    api_total = 0
-    try:
-        probe = fsa.api_get_json(
-            SportyBetScraper.API_BASE.format(page=1)
-            + f"&_t={int(time.time() * 1000)}",
-            use_cache=True,
-            cache_ttl=180.0,
-        )
-        api_total = sportybet_listing_total(probe)
-    except Exception:
-        pass
+    # totalNum ground truth comes straight from the primary sweep's own page 1
+    # (carried in the telemetry) rather than a second probe request — same
+    # number, one fewer network hop, and it can never disagree with the pages
+    # this call actually walked.
+    api_total = int(telemetry.get("apiTotalNum") or 0)
 
     if not quiet:
         print(
             f"[sportybet-http] {len(records)} events for {date_str} "
-            f"(apiTotalNum={api_total or '?'})",
+            f"(pages={telemetry.get('pages', 0)}, "
+            f"apiTotalNum={api_total or '?'}, "
+            f"dupes={telemetry.get('duplicatesSkipped', 0)})",
             flush=True,
         )
     return records, api_total
@@ -4177,9 +4180,24 @@ def sidecar_coverage_block(
     total. `enriched`/`enrichedPct` expose the second half of the "no granular
     data, no markets" symptom — a fixture can be listed yet still ship with
     odds/stats None when the enrichment budget stops the pass.
+
+    [2026-09-19] Two corrections to how the ratio is reported, both caught by a
+    live integration check that produced `coveragePct: 102.0`:
+
+      * `eventsForDate` is recomputed from `events` (the MERGED card), not
+        inherited from `browser_coverage`. The browser's figure describes only
+        the Chromium source, so keeping it here made the block self-
+        contradictory — it reported 50 events next to a ratio computed from 260.
+      * `coveragePct` is CLAMPED to 100. `apiTotalNum` counts only the primary
+        sweep's query, while the merged card unions three sweeps with different
+        windows (todayGames / upcoming / 3-day), so the raw ratio can legitimately
+        exceed 1.0. A "102% coverage" reading is nonsense to a human reading the
+        data-health line, so the metric is defined as a floor-of-completeness
+        indicator: 100 means the API's own total for its primary query was met.
     """
     coverage: dict = dict(browser_coverage or {})
     coverage["httpMergedEvents"] = http_events
+    coverage["eventsForDate"] = len(events)
     enriched = sum(
         1 for e in events
         if isinstance(e, dict) and (e.get("odds") is not None or e.get("stats") is not None)
@@ -4192,7 +4210,7 @@ def sidecar_coverage_block(
         coverage["apiTotalNum"] = http_total
     api_total = coverage.get("apiTotalNum") or 0
     coverage["coveragePct"] = (
-        round(100.0 * len(events) / api_total, 1) if api_total else None
+        min(100.0, round(100.0 * len(events) / api_total, 1)) if api_total else None
     )
     return coverage
 

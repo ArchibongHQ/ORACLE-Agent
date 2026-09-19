@@ -226,6 +226,8 @@ class TestSidecarCoverageBlock(unittest.TestCase):
         self.assertEqual(cov["httpMergedEvents"], 20)
         self.assertEqual(cov["enriched"], 1)
         self.assertEqual(cov["enrichedPct"], 25.0)
+        # eventsForDate is the MERGED card, not the browser's stale pre-merge 108
+        self.assertEqual(cov["eventsForDate"], 4)
         self.assertEqual(cov["coveragePct"], 1.2)   # 4 events of 347
 
     def test_enriched_fraction_is_visible(self):
@@ -234,6 +236,23 @@ class TestSidecarCoverageBlock(unittest.TestCase):
         self.assertEqual(cov["enriched"], 1)
         self.assertEqual(cov["enrichedPct"], 50.0)
         self.assertIsNone(cov["coveragePct"])  # no apiTotal → honest unknown
+
+    def test_coverage_pct_never_exceeds_100(self):
+        # Live 2026-09-19 integration finding: the merged card unions three
+        # sweeps with different windows while apiTotalNum counts only the
+        # primary one, so the raw ratio read "102.0%". Must clamp.
+        events = [{"odds": None, "stats": None}] * 260
+        cov = sf.sidecar_coverage_block(events, {"apiTotalNum": 255}, 255, 255)
+        self.assertEqual(cov["coveragePct"], 100.0)
+        self.assertEqual(cov["apiTotalNum"], 255)
+        self.assertEqual(cov["eventsForDate"], 260)
+
+    def test_coverage_block_is_self_consistent(self):
+        # eventsForDate must always describe the same list coveragePct divides.
+        events = [{"odds": {"1x2": "2"}, "stats": {}}] * 40
+        cov = sf.sidecar_coverage_block(events, {"eventsForDate": 7}, 0, 0)
+        self.assertEqual(cov["eventsForDate"], 40)
+        self.assertEqual(cov["enrichedPct"], 100.0)
 
 
 class TestScraperWiring(unittest.TestCase):
@@ -274,6 +293,68 @@ class TestScraperWiring(unittest.TestCase):
         # submission order is value-ordered, but the index pairing is preserved
         self.assertIn("ordered_idx = sorted(range(len(events)), key=_prio)", fn)
         self.assertIn("pool.submit(_worker, events[i]): i", fn)
+
+
+class TestFetchListingTelemetry(unittest.TestCase):
+    """fetch_sportybet_api.fetch_listing must expose the same coverage evidence
+    the Chromium path produces, from the shared pagination helpers."""
+
+    def _api(self):
+        sys.path.insert(0, str(Path(sf.__file__).resolve().parent))
+        import fetch_sportybet_api as fsa
+        return fsa
+
+    def test_listing_parses_to_records_and_telemetry(self):
+        pages = [_page(1, 100, 330), _page(2, 100, 330)]
+        records, telemetry = sf.sportybet_parse_listing_pages(pages, TODAY)
+        self.assertEqual(telemetry["apiTotalNum"], 330)
+        self.assertEqual(telemetry["pages"], 2)
+        self.assertEqual(telemetry["eventsAcrossPages"], 200)
+        # eventsForDate counts only rows whose kickoff lands on date_str; the
+        # staged pages start 13:00Z and step hourly, so today's slice is what
+        # survives the filter — never more than what was fetched.
+        self.assertLessEqual(telemetry["eventsForDate"], 200)
+        self.assertEqual(len(records), telemetry["eventsForDate"])
+
+    def test_api_total_from_first_page_that_has_one(self):
+        pages = [{"data": {}}, _page(1, 10, 77)]
+        _, telemetry = sf.sportybet_parse_listing_pages(pages, TODAY)
+        self.assertEqual(telemetry["apiTotalNum"], 77)
+
+    def test_fetch_listing_signature_keeps_list_return(self):
+        import inspect
+        fsa = self._api()
+        sig = inspect.signature(fsa.fetch_listing)
+        self.assertIs(sig.parameters["with_telemetry"].default, False)
+        self.assertIn("telemetry", fsa.fetch_listing.__doc__)
+
+    def test_fetch_listing_walks_shared_rule_offline(self):
+        # Drive the real fetch_listing against staged payloads by patching its
+        # two network seams (api_get_json + time.sleep) — proves page 1 IS
+        # requested and that the walk length follows the shared rule.
+        import inspect
+        from unittest import mock
+        fsa = self._api()
+        asked: list[int] = []
+
+        def fake_get(url, use_cache=True, cache_ttl=300.0):
+            page = int(url.split("pageNum=")[1].split("&")[0])
+            asked.append(page)
+            return _page(page, 100, 330)
+
+        with mock.patch.object(fsa, "api_get_json", side_effect=fake_get), \
+             mock.patch.object(fsa.time, "sleep", lambda *_: None), \
+             mock.patch.object(fsa.dns_bootstrap, "ensure", lambda *a, **k: {}):
+            records, telemetry = fsa.fetch_listing(
+                TODAY, use_cache=False, with_telemetry=True)
+
+        self.assertEqual(asked[0], 1)            # THE regression: page 1 first
+        self.assertIn(1, asked)
+        self.assertGreaterEqual(telemetry["pages"], 3)
+        self.assertEqual(telemetry["apiTotalNum"], 330)
+        self.assertLessEqual(len(records), telemetry["eventsForDate"])
+        # sanity: the function really read the shared docstring'd seam
+        self.assertIn("with_telemetry", inspect.getsource(fsa.fetch_listing))
 
 
 if __name__ == "__main__":
