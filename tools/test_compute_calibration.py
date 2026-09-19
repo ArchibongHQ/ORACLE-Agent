@@ -15,6 +15,22 @@ from unittest import mock
 import compute_calibration as cc
 
 
+def _run_main(argv: list[str]) -> int:
+    """Call cc.main() with an explicit argv.
+
+    [2026-09-19] cc.main() builds an argparse parser and calls parse_args()
+    with no argument, so it reads the LIVE sys.argv. Called directly from a
+    test that means pytest's own argv ("tools -q -p no:cacheprovider …"),
+    which argparse rejects with SystemExit(2) — the two TestEndToEnd cases
+    below failed under pytest while passing standalone. Same fix as
+    test_build_market_catalog.py's _run_main: pin sys.argv for the duration of
+    the call rather than changing the production entry point, whose CLI
+    contract (python tools/compute_calibration.py --min-n N) must stay intact.
+    """
+    with mock.patch.object(cc.sys, "argv", ["compute_calibration.py", *argv]):
+        return cc.main()
+
+
 class TestEceMath(unittest.TestCase):
     def test_perfectly_calibrated(self):
         # half the rows at p=0.25 all win, half at p=0.75 all win — no, use
@@ -70,7 +86,7 @@ class TestEndToEnd(unittest.TestCase):
         cc.LEDGER, cc.OUT = self.old_ledger, self.old_out
 
     def test_breakdown_written(self):
-        rc = cc.main()
+        rc = _run_main([])
         self.assertEqual(rc, 0)
         out = json.loads(cc.OUT.read_text(encoding="utf-8"))
         self.assertIn("calibrationBreakdown", out)
@@ -88,7 +104,7 @@ class TestEndToEnd(unittest.TestCase):
                      "odds": 2.0, "family": "1x2",
                      "loggedAt": "2026-09-01T10:00:00Z"})
         cc.LEDGER.write_text(json.dumps(rows), encoding="utf-8")
-        cc.main()
+        _run_main([])
         out = json.loads(cc.OUT.read_text(encoding="utf-8"))
         self.assertEqual(out["n"], 40)  # push not counted
 
