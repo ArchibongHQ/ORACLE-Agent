@@ -749,6 +749,10 @@ export interface ClosingOddsSnapshotOdds {
     home?: number | string | null;
     away?: number | string | null;
   } | null;
+  /** [2026-09-20] Team-total 0.5 lines — kept by closing_odds_snapshot.py so
+   *  the CLV ledger can resolve "Home Over 0.5"/"Away Over 0.5" picks. */
+  tt_home_05?: { over?: number | string | null; under?: number | string | null } | null;
+  tt_away_05?: { over?: number | string | null; under?: number | string | null } | null;
 }
 
 /** Increment when ClosingOddsSnapshot shape changes. */

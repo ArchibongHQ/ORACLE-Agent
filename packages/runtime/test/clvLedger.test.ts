@@ -1,0 +1,143 @@
+/**
+ * [2026-09-20 CLV revival — A2/A3] Tests for buildClvLedger's post-revival
+ * contract: the byPair join fix (sorted normalized pair on BOTH sides), the
+ * widened market resolver (team totals + OU unders), and the unmatchedReason
+ * diagnosability stamps. The 27-day matched=0 streak made these the load-
+ * bearing assertions for the F1 Benter CLV KPI.
+ */
+import { describe, expect, it } from "vitest";
+import type { ClosingOddsSnapshot } from "@oracle/engine";
+import { buildClvLedger, type ClvPickInput } from "../src/clvLedger.js";
+
+function snap(
+  fixtureId: string,
+  eventId: string,
+  kickoff: string,
+  odds: ClosingOddsSnapshot["odds"]
+): ClosingOddsSnapshot {
+  return {
+    fixtureId,
+    eventId,
+    kickoff,
+    snapshotAt: kickoff,
+    odds,
+  };
+}
+
+describe("buildClvLedger — byPair join (A1 fix)", () => {
+  it("matches a pick via the sorted-pair key when eventId differs between scrape generations", () => {
+    const pick: ClvPickInput = {
+      home: "Broendby IF",
+      away: "Copenhagen",
+      kickoffUtc: "2026-09-20T12:00:00Z",
+      market: "Over 1.5 Goals",
+      bookOdds: 1.19,
+    };
+    // Snapshot keyed under a DIFFERENT eventId (scrape-generation drift) and a
+    // reversed home/away order in its fixtureId — the sorted-pair key must
+    // still join them.
+    const snapshots = [
+      snap("Copenhagen|Broendby IF", "sr:match:999", "2026-09-20T12:00:00Z", {
+        ou15: { over: 1.1, under: 6.5 },
+      }),
+    ];
+    const ledger = buildClvLedger([pick], snapshots);
+    expect(ledger.matchedCount).toBe(1);
+    expect(ledger.entries[0]?.closingOdds).toBe(1.1);
+    expect(ledger.entries[0]?.clvPct).toBeCloseTo((1.19 / 1.1 - 1) * 100, 2);
+  });
+
+  it("stamps unmatchedReason=no_snapshot when no snapshot exists for the fixture", () => {
+    const ledger = buildClvLedger(
+      [
+        {
+          home: "A",
+          away: "B",
+          kickoffUtc: "2026-09-20T12:00:00Z",
+          market: "Over 1.5 Goals",
+          bookOdds: 1.2,
+        },
+      ],
+      []
+    );
+    expect(ledger.matchedCount).toBe(0);
+    expect(ledger.entries[0]?.unmatchedReason).toBe("no_snapshot");
+  });
+
+  it("stamps unmatchedReason=unresolvable_market for labels no closing key can serve", () => {
+    const snapshots = [
+      snap("A|B", "sr:match:1", "2026-09-20T12:00:00Z", {
+        "1x2": { home: 2.0, draw: 3.1, away: 3.9 },
+      }),
+    ];
+    const ledger = buildClvLedger(
+      [
+        {
+          home: "A",
+          away: "B",
+          kickoffUtc: "2026-09-20T12:00:00Z",
+          market: "FH Over 0.5",
+          bookOdds: 1.25,
+        },
+      ],
+      snapshots
+    );
+    expect(ledger.matchedCount).toBe(0);
+    expect(ledger.entries[0]?.unmatchedReason).toBe("unresolvable_market:FH Over 0.5");
+  });
+});
+
+describe("buildClvLedger — widened market resolver", () => {
+  it("resolves team-total picks against tt_home_05/tt_away_05", () => {
+    const snapshots = [
+      snap("Home Team|Away Team", "sr:match:2", "2026-09-20T12:00:00Z", {
+        tt_home_05: { over: 1.12, under: 5.4 },
+        tt_away_05: { over: 1.3, under: 3.1 },
+      }),
+    ];
+    const ledger = buildClvLedger(
+      [
+        {
+          home: "Home Team",
+          away: "Away Team",
+          kickoffUtc: "2026-09-20T12:00:00Z",
+          market: "Home Over 0.5",
+          bookOdds: 1.25,
+        },
+        {
+          home: "Home Team",
+          away: "Away Team",
+          kickoffUtc: "2026-09-20T12:00:00Z",
+          market: "Away Over 0.5",
+          bookOdds: 1.43,
+        },
+      ],
+      snapshots
+    );
+    expect(ledger.matchedCount).toBe(2);
+    expect(ledger.entries[0]?.closingOdds).toBe(1.12);
+    expect(ledger.entries[1]?.closingOdds).toBe(1.3);
+  });
+
+  it("resolves an OU Under pick via the odds block's under side", () => {
+    const snapshots = [
+      snap("H|A", "sr:match:3", "2026-09-20T12:00:00Z", {
+        ou15: { over: 1.2, under: 4.5 },
+      }),
+    ];
+    const ledger = buildClvLedger(
+      [
+        {
+          home: "H",
+          away: "A",
+          kickoffUtc: "2026-09-20T12:00:00Z",
+          market: "Under 1.5 Goals",
+          bookOdds: 5.0,
+        },
+      ],
+      snapshots
+    );
+    expect(ledger.matchedCount).toBe(1);
+    expect(ledger.entries[0]?.closingOdds).toBe(4.5);
+  });
+});

@@ -6,7 +6,7 @@
  *  this family produces, and the weekly Kaggle dataset refresh. index.ts
  *  wires these into cron.schedule(...) and the --run-* one-shot flags. */
 
-import { existsSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { ClosingOddsSnapshot } from "@oracle/engine";
 import { sendTelegramDocument, sendTelegramText } from "@oracle/notify";
@@ -23,6 +23,7 @@ import {
   SHARP_ODDS_STORAGE_KEY,
   type SharpOddsRecord,
   sharpOddsRecordId,
+  SPORTYBET_SIDECAR_PATH,
   summarizeTopPicks,
 } from "@oracle/runtime";
 import { MemoryAdapter, STORAGE_KEYS } from "@oracle/storage";
@@ -30,9 +31,11 @@ import { awaitAcquireOrTimeout, trackAcquireJob } from "./acquireChain.js";
 import {
   type SharpSweepCandidate,
   type SweepCandidate,
+  minutesToKickoff,
   selectDueFixtures,
   selectDueSharpFixtures,
 } from "./closingOddsSweep.js";
+import { refreshClvLedgerFromArtifacts } from "./oracleBetCandidates.js";
 import {
   config,
   env,
@@ -45,7 +48,6 @@ import {
   readFixtureReportState,
   runPythonScript,
   watDateString,
-  watYesterdayString,
   writeHeartbeat,
 } from "./workerUtils.js";
 import { formatXgCoverageNote } from "./xgCoverageNote.js";
@@ -1027,6 +1029,68 @@ async function sweepSharpFairAtClose(
   }
 }
 
+/** [2026-09-20 CLV revival — A1] Sidecar-derived sweep candidates. The old
+ *  STORAGE_KEYS.analysisRecords feed was a shelf the unified-batch pipeline
+ *  never wrote (frozen 2026-08-22), so `candidates` was empty every tick and
+ *  ZERO closing snapshots were ever persisted. Candidates now come from the
+ *  live sidecar index this module already produces. analysedAt = the sidecar's
+ *  own `scraped_at` stamp (cheap first-2KB read of the 33MB JSON), so the
+ *  "latest wins" rerun-dedup compares scrape generations, not clock ticks. */
+function readSidecarScrapedAt(): string {
+  try {
+    const fd = openSync(SPORTYBET_SIDECAR_PATH, "r");
+    try {
+      const buf = Buffer.alloc(2048);
+      const read = readSync(fd, buf, 0, buf.length, 0);
+      const m = /"scraped_at"\s*:\s*"([^"]+)"/.exec(buf.toString("utf8", 0, read));
+      if (m && !Number.isNaN(Date.parse(m[1]))) return m[1];
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    /* fall through to epoch */
+  }
+  return new Date(0).toISOString();
+}
+
+async function loadSweepCandidates(today: string): Promise<SweepCandidate[]> {
+  const scrapedAt = readSidecarScrapedAt();
+  const index = await loadSportyBetIndex(today);
+  if (!index) return [];
+  const candidates: SweepCandidate[] = [];
+  for (const e of index.events) {
+    const kickoff = e.kickoff_utc ?? "";
+    if (!kickoff) continue;
+    candidates.push({
+      // Name-based identity (NOT the sr: id): the same key the closing-snapshot
+      // store dedupes on AND the pair grammar buildClvLedger's byPair join
+      // expects ("Home|Away"). The SportyBet sr: id is resolved separately at
+      // fetch time via findSportyBetEventId and stored as the snapshot's
+      // eventId for exact odds lookups.
+      fixtureId: `${e.home}|${e.away}`,
+      home: e.home,
+      away: e.away,
+      kickoff,
+      analysedAt: scrapedAt,
+    });
+  }
+  return candidates;
+}
+
+/** The sharp-close sweep needs market/side/pickOdds to re-price; the sidecar
+ *  candidate path doesn't carry a deterministic top pick, so those stay
+ *  undefined and selectDueSharpFixtures drops them (documented no-op — never
+ *  throws). Kept as a named mapper so the call site stays honest. */
+function sharpCandidatesFromSweep(candidates: SweepCandidate[]): SharpSweepCandidate[] {
+  return candidates.map((c) => ({
+    fixtureId: c.fixtureId,
+    home: c.home,
+    away: c.away,
+    kickoff: c.kickoff,
+    analysedAt: c.analysedAt,
+  }));
+}
+
 /** One sweep tick: find today's/yesterday's analysed fixtures currently 25-35
  *  min from kickoff that don't already have a snapshot, resolve their
  *  SportyBet eventId via today's sidecar index, batch-fetch odds-only, and
@@ -1041,43 +1105,44 @@ async function sweepSharpFairAtClose(
 export async function closingOddsSweepJob(): Promise<void> {
   const storage = new MemoryAdapter(STORE_PATH);
   const today = watDateString();
-  const yesterday = watYesterdayString();
 
-  const allRecords =
-    (await storage.get<
-      Array<{
-        fixtureId: string;
-        home: string;
-        away: string;
-        league?: string;
-        kickoff: string;
-        analysedAt: string;
-        deterministicTopPick?: { market?: string; label?: string; odds?: number } | null;
-      }>
-    >(STORAGE_KEYS.analysisRecords)) ?? [];
-  // Coarse candidate narrowing only (today/yesterday tolerant, covers a kickoff
-  // just after WAT midnight relative to when the record was analysed the prior
-  // WAT day) — the real gate is selectDueFixtures' epoch-instant window check.
-  const todaysOrYesterdays = allRecords.filter(
-    (r) => r.kickoff.startsWith(today) || r.kickoff.startsWith(yesterday)
+  const candidates = await loadSweepCandidates(today);
+  if (candidates.length === 0) {
+    // A1 alarm: an empty candidate feed while the sidecar HAS events is the
+    // stale-feed signature that hid the outage for 27 days.
+    try {
+      const idx = await loadSportyBetIndex(today);
+      const sidecarEvents = idx?.events.length ?? 0;
+      if (sidecarEvents > 0) {
+        process.stderr.write(
+          `[closing-odds] WARN ${sidecarEvents} sidecar event(s) but 0 sweep candidates — kickoffs missing from the sidecar (stale-feed alarm)\n`
+        );
+      }
+    } catch {
+      /* index load failure already logged upstream */
+    }
+    process.stdout.write("[closing-odds] tick: candidates=0 due=0 snapshotted=0\n");
+    return;
+  }
+  const inWindow = candidates.filter((c) => {
+    const m = minutesToKickoff(c.kickoff, new Date());
+    return Number.isFinite(m) && m >= 0 && m <= 60;
+  });
+  process.stdout.write(
+    `[closing-odds] tick: candidates=${candidates.length} inWindow(<=60m)=${inWindow.length}\n`
   );
-  const candidates: SweepCandidate[] = todaysOrYesterdays;
-  if (candidates.length === 0) return;
 
-  const sharpCandidates: SharpSweepCandidate[] = todaysOrYesterdays.map((r) => ({
-    ...r,
-    market: r.deterministicTopPick?.market,
-    side: r.deterministicTopPick?.label?.toLowerCase(),
-    pickOdds: r.deterministicTopPick?.odds,
-  }));
-  await sweepSharpFairAtClose(storage, sharpCandidates, new Date());
+  await sweepSharpFairAtClose(storage, sharpCandidatesFromSweep(candidates), new Date());
 
   const existingSnapshots =
     (await storage.get<ClosingOddsSnapshot[]>(STORAGE_KEYS.closingOddsSnapshots)) ?? [];
   const alreadySnapshotted = new Set(existingSnapshots.map((s) => s.fixtureId));
 
   const due = selectDueFixtures(candidates, alreadySnapshotted, new Date());
-  if (due.length === 0) return;
+  if (due.length === 0) {
+    process.stdout.write("[closing-odds] tick: due=0 (none in the 25-35min window)\n");
+    return;
+  }
 
   const sportyIndex = await loadSportyBetIndex(today);
   if (!sportyIndex) {
@@ -1111,7 +1176,12 @@ export async function closingOddsSweepJob(): Promise<void> {
       odds: odds as ClosingOddsSnapshot["odds"],
     });
   }
-  if (snapshots.length === 0) return;
+  if (snapshots.length === 0) {
+    process.stdout.write(
+      `[closing-odds] tick: eligible=${withEventId.length}, fetch returned 0 usable odds\n`
+    );
+    return;
+  }
 
   await storage.upsertBulk(
     STORAGE_KEYS.closingOddsSnapshots,
@@ -1119,6 +1189,10 @@ export async function closingOddsSweepJob(): Promise<void> {
     "fixtureId"
   );
   process.stdout.write(
-    `[closing-odds] snapshotted ${snapshots.length}/${due.length} due fixture(s)\n`
+    `[closing-odds] tick: snapshotted ${snapshots.length}/${due.length} due fixture(s)\n`
   );
+  // [2026-09-20 CLV revival — A2] Closing prices now exist where the ledger can
+  // see them: rebuild today's ledger so matched/meanCLV reflect post-report
+  // captures instead of the one-shot 08:55 write that predated every window.
+  await refreshClvLedgerFromArtifacts(today);
 }

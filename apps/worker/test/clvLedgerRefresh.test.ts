@@ -1,0 +1,118 @@
+/**
+ * [2026-09-20 CLV revival — A1/A2] Worker-side tests: the persisted-slate pick
+ * reader + the refresh helper. The 27-day matched=0 streak was caused by the
+ * ledger being written once, at report time (before any T-30m window opened),
+ * from an in-memory slate; these pin the artifact-driven path instead.
+ */
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  readTodayClvPicks,
+  refreshClvLedgerFromArtifacts,
+  top39JsonPath,
+} from "../src/oracleBetCandidates.js";
+
+const TODAY = "2026-09-20";
+
+function slateFixture(dir: string, rows: unknown[]): string {
+  writeFileSync(
+    top39JsonPath(TODAY, dir),
+    JSON.stringify({ selectedTop39: rows }, null, 2),
+    "utf8"
+  );
+  return dir;
+}
+
+describe("readTodayClvPicks", () => {
+  it("reads normalized selectedTop39 rows (odds mirror of bookOdds) into ClvPickInput", () => {
+    const dir = mkdtempSync(join(tmpdir(), "oracle-clv-"));
+    slateFixture(dir, [
+      {
+        home: "Broendby IF",
+        away: "Copenhagen",
+        kickoffUtc: "2026-09-20T12:00:00Z",
+        kickoff: "2026-09-20T12:00:00Z",
+        market: "Over 1.5 Goals",
+        bookOdds: 1.19,
+        odds: 1.19,
+      },
+      {
+        home: "H",
+        away: "A",
+        kickoffUtc: "2026-09-20T12:30:00Z",
+        kickoff: "2026-09-20T12:30:00Z",
+        market: "Home Over 0.5",
+        odds: 1.25,
+      },
+    ]);
+    const picks = readTodayClvPicks(TODAY, dir);
+    expect(picks).toHaveLength(2);
+    expect(picks[0]).toMatchObject({
+      home: "Broendby IF",
+      away: "Copenhagen",
+      market: "Over 1.5 Goals",
+      bookOdds: 1.19,
+    });
+    expect(picks[1]?.bookOdds).toBe(1.25);
+  });
+
+  it("drops malformed rows and returns [] for a missing artifact (never throws)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "oracle-clv-"));
+    expect(readTodayClvPicks(TODAY, dir)).toEqual([]);
+    slateFixture(dir, [
+      { home: "H", away: "A", kickoffUtc: "2026-09-20T12:00:00Z", market: "Over 1.5" },
+      { home: "", away: "A", kickoffUtc: "2026-09-20T12:00:00Z", market: "Over 1.5", odds: 2 },
+    ]);
+    expect(readTodayClvPicks(TODAY, dir)).toEqual([]);
+  });
+});
+
+describe("refreshClvLedgerFromArtifacts", () => {
+  it("rebuilds the ledger from the artifact + snapshot store and writes it next to the slate", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "oracle-clv-"));
+    const storeDir = mkdtempSync(join(tmpdir(), "oracle-clv-store-"));
+    slateFixture(dir, [
+      {
+        home: "Feyenoord",
+        away: "FC Utrecht",
+        kickoffUtc: "2026-09-20T10:15:00Z",
+        market: "Home Over 1.5",
+        odds: 1.28,
+      },
+    ]);
+    // Closing snapshot for the SAME fixture under the pair-key grammar the
+    // ledger's byPair join expects ("Home|Away" fixtureId + kickoff date).
+    writeFileSync(
+      join(storeDir, "oracle_v2026_closing_odds.json"),
+      JSON.stringify([
+        {
+          fixtureId: "FC Utrecht|Feyenoord",
+          eventId: "sr:match:1",
+          kickoff: "2026-09-20T10:15:00Z",
+          snapshotAt: "2026-09-20T09:45:00Z",
+          odds: { ou15: { over: 1.1, under: 6.0 } },
+        },
+      ]),
+      "utf8"
+    );
+    const ledger = (await refreshClvLedgerFromArtifacts(TODAY, {
+      tmpDir: dir,
+      storeDir,
+    })) as { matchedCount: number; meanClvPct: number } | null;
+    expect(ledger).not.toBeNull();
+    expect(ledger?.matchedCount).toBe(1);
+    expect(ledger?.meanClvPct).toBeCloseTo((1.28 / 1.1 - 1) * 100, 2);
+    const written = join(dir, `clv_ledger_${TODAY}.json`);
+    expect(existsSync(written)).toBe(true);
+  });
+
+  it("returns null (no write, no throw) when the slate artifact is absent", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "oracle-clv-"));
+    const storeDir = mkdtempSync(join(tmpdir(), "oracle-clv-store-"));
+    const ledger = await refreshClvLedgerFromArtifacts(TODAY, { tmpDir: dir, storeDir });
+    expect(ledger).toBeNull();
+    expect(existsSync(join(dir, `clv_ledger_${TODAY}.json`))).toBe(false);
+  });
+});

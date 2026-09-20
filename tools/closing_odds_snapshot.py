@@ -22,10 +22,14 @@ try:
 except ImportError:  # repo root on sys.path instead of tools/
     from tools.scrape_fixtures import _parse_odds, _sb_get, _SB_EVENT_URL, _SB_PACE
 
-# Subset of _parse_odds' full result relevant to CLV/steam capture — team-totals
-# (tt_home_05/tt_away_05) are dropped, everything computeRealisedClv/
-# lstmMarketDecoderProxy needs (1x2) plus the other markets_v3 prices are kept.
-_SNAPSHOT_FIELDS = ("1x2", "ou15", "ou25", "ou35", "btts", "dc", "dnb", "ah")
+# Subset of _parse_odds' full result relevant to CLV/steam capture. Since
+# 2026-09-20 the slate is dominated by team-total picks ("Home Over 0.5" /
+# "Away Over 0.5") — tt_home_05/tt_away_05 are now KEPT so the CLV ledger can
+# resolve them (previously dropped ⇒ those picks could never match a closing
+# price). FH/HT totals and integer OU lines are still dropped: _parse_odds
+# doesn't emit an fh-0.5/integer-OU key yet, so there is nothing to keep.
+_SNAPSHOT_FIELDS = ("1x2", "ou15", "ou25", "ou35", "btts", "dc", "dnb", "ah",
+                    "tt_home_05", "tt_away_05")
 
 
 def fetch_closing_odds(event_ids: list) -> dict:

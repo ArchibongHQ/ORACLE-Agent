@@ -31,6 +31,7 @@ import {
   loadSportyBetIndex,
   runOracleBetMarketSlate,
   teamSlug,
+  type ClvPickInput,
 } from "@oracle/runtime";
 import { env, STORE_PATH } from "./workerContext.js";
 import { allowPicksText, watDateString, writeHeartbeat } from "./workerUtils.js";
@@ -225,9 +226,52 @@ export async function buildOracleBetCandidates(): Promise<{
   };
 }
 
-/** Path of today's machine-readable Top-39 candidate JSON. */
-function top39JsonPath(today: string): string {
-  return join(ROOT, ".tmp", `top39_final_${today}.json`);
+/** Path of today's machine-readable Top-39 candidate JSON. `dir` is injectable
+ *  for tests; production always uses the repo's .tmp. */
+export function top39JsonPath(today: string, dir: string = join(ROOT, ".tmp")): string {
+  return join(dir, `top39_final_${today}.json`);
+}
+
+/** [2026-09-20 CLV revival] The CLV ledger's pick universe, re-read from the
+ *  day's persisted slate artifact instead of an in-memory slate. The ledger
+ *  was historically written ONLY inside deliverOracleBetCandidates (report
+ *  time, ~08:55 WAT) — before any T-30m closing window had opened — so every
+ *  ledger since 2026-08-25 shipped matched=0. Re-reading the artifact lets the
+ *  sweep (and any settle cron) rebuild the ledger AFTER closing snapshots
+ *  land. Reads the normalized selectedTop39 rows (odds/kickoff mirrors of
+ *  bookOdds/kickoffUtc — the renderer contract, line ~313). */
+export function readTodayClvPicks(today: string, dir: string = join(ROOT, ".tmp")): ClvPickInput[] {
+  try {
+    const data = JSON.parse(readFileSync(top39JsonPath(today, dir), "utf8")) as {
+      selectedTop39?: Array<{
+        home: string;
+        away: string;
+        kickoffUtc: string;
+        market: string;
+        bookOdds?: number;
+        odds?: number;
+        eventId?: string;
+      }>;
+    };
+    const rows = data.selectedTop39 ?? [];
+    const picks: ClvPickInput[] = [];
+    for (const r of rows) {
+      const bookOdds = r.bookOdds ?? r.odds;
+      if (!r.home || !r.away || !r.kickoffUtc || !r.market || typeof bookOdds !== "number")
+        continue;
+      picks.push({
+        home: r.home,
+        away: r.away,
+        kickoffUtc: r.kickoffUtc,
+        market: r.market,
+        bookOdds,
+        ...(r.eventId ? { eventId: r.eventId } : {}),
+      });
+    }
+    return picks;
+  } catch {
+    return [];
+  }
 }
 
 /** Count of selected candidates in a top39_final JSON file, or -1 when the
@@ -485,6 +529,50 @@ export async function deliverOracleBetCandidates(): Promise<void> {
   process.stdout.write(
     `[oracle-bet-candidates] delivered — Output A:${slate.outputA.length} Output B:${slate.outputB.length} (${slate.fixtureCount} fixtures)\n`
   );
+}
+
+/** [2026-09-20 CLV revival] Rebuild + persist today's CLV ledger from the
+ *  persisted slate artifact and the CURRENT closing-odds snapshot store.
+ *  Idempotent, fail-open — called after the sweep persists new snapshots (and
+ *  usable by a settle cron) so the ledger reflects closing prices that arrived
+ *  AFTER report time. `tmpDir`/`storeDir` are injectable for tests. Returns
+ *  the ledger for logging/heartbeat reuse; null when there were no picks or
+ *  the rebuild failed (never throws). */
+export async function refreshClvLedgerFromArtifacts(
+  today: string,
+  opts: { tmpDir?: string; storeDir?: string } = {}
+): Promise<unknown | null> {
+  try {
+    const picks = readTodayClvPicks(today, opts.tmpDir);
+    if (picks.length === 0) return null;
+    const { MemoryAdapter } = await import("@oracle/storage");
+    const { STORAGE_KEYS } = await import("@oracle/storage");
+    const storage = opts.storeDir
+      ? new MemoryAdapter(opts.storeDir)
+      : new MemoryAdapter(STORE_PATH);
+    const snapshots =
+      (await storage.get<ClosingOddsSnapshot[]>(STORAGE_KEYS.closingOddsSnapshots)) ?? [];
+    const ledger = buildClvLedger(picks, snapshots);
+    const ledgerPath = join(opts.tmpDir ?? join(ROOT, ".tmp"), `clv_ledger_${today}.json`);
+    writeFileSync(ledgerPath, JSON.stringify(ledger, null, 2), "utf8");
+    process.stdout.write(
+      `[clv-ledger] refreshed from snapshots: ${ledger.matchedCount}/${picks.length} picks matched` +
+        (ledger.meanClvPct != null
+          ? ` — mean CLV ${ledger.meanClvPct > 0 ? "+" : ""}${ledger.meanClvPct}%`
+          : "") +
+        `\n`
+    );
+    writeHeartbeat("clvLedger", {
+      date: today,
+      matched: ledger.matchedCount,
+      picks: picks.length,
+      meanClvPct: ledger.meanClvPct,
+    });
+    return ledger;
+  } catch (err) {
+    process.stderr.write(`[clv-ledger] WARN refresh failed: ${String(err)}\n`);
+    return null;
+  }
 }
 
 /** The 09:35 WAT unified-batch replacement. Runs the oracle-bet-candidates

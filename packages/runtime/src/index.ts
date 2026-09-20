@@ -291,6 +291,7 @@ export {
   scoreFixture,
   selectFixtures,
   sidecarKey,
+  SPORTYBET_SIDECAR_PATH,
 } from "./selectFixtures.js";
 export type { GoalsLeg, GoalsSelectionResult, GoalsSelectOptions } from "./selectGoals.js";
 export {

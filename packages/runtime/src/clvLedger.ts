@@ -32,6 +32,10 @@ export interface ClvEntry {
   /** (taken/closing − 1) × 100; null when no matching closing snapshot. */
   clvPct: number | null;
   matched: boolean;
+  /** [2026-09-20 A3] Present ONLY on unmatched entries — machine-readable
+   *  failure class: "no_snapshot" | "odds_null_at_close" |
+   *  "unresolvable_market:<label>". Makes a 0/N day diagnosable at a glance. */
+  unmatchedReason?: string;
 }
 
 export interface ClvLedgerResult {
@@ -44,15 +48,34 @@ export interface ClvLedgerResult {
 const norm = (s: string): string => s.toLowerCase().trim().replace(/\s+/g, " ");
 
 /** Best-effort resolution of the pick's closing price from a snapshot's odds
- *  block, keyed on the canonical market label the engine emits. */
+ *  block, keyed on the canonical market label the engine emits. The label
+ *  universe mirrors the live slate (verified 2026-09-20): team totals, FH
+ *  overs, integer OU lines, BTTS, DC, DNB — not just the classic 1X2/decimals
+ *  families the original resolver handled. */
 function closingOddsFor(market: string, o: ClosingOddsSnapshot["odds"]): number | null {
   const num = (v: unknown): number | null => {
     const n = typeof v === "string" ? Number(v) : typeof v === "number" ? v : NaN;
     return Number.isFinite(n) && n > 1 ? n : null;
   };
   const m = market.toLowerCase();
+  // ── Team totals ("Home Over 0.5" / "Away Over 0.5") ─────────────────────────
+  const tt = /^(home|away)\s+over\s+(\d+(?:\.\d+)?)/.exec(m);
+  if (tt) {
+    if (tt[2] === "0.5") {
+      const blk = tt[1] === "home" ? o.tt_home_05 : o.tt_away_05;
+      return num(blk?.over);
+    }
+    return null; // team-total ladder beyond 0.5: no closing key captured
+  }
+  // ── FH overs ("FH Over 0.5") ────────────────────────────────────────────────
+  const fh = /^fh over (\d(?:\.\d+)?)/.exec(m);
+  if (fh) return null; // _parse_odds emits no fh key — captured as future work
+  // ── Integer OU ("Over 2") vs decimal OU ("Over 2.5 Goals") ─────────────────
+  const intOu = /^over (\d+)$/.exec(m);
+  if (intOu) return null; // integer lines: no closing key captured
+  // ── Classic families ────────────────────────────────────────────────────────
   if (m.includes("home") && m.includes("win")) return num(o["1x2"]?.home);
-  if (m.includes("away") && m.includes("win")) return num(o["1x2"]?.away);
+  if (m.includes("away") && m.includes("win") && !m.includes("over")) return num(o["1x2"]?.away);
   if (m === "draw") return num(o["1x2"]?.draw);
   if (m.startsWith("double chance 1x")) return num(o.dc?.["1x"]);
   if (m.startsWith("double chance 12")) return num(o.dc?.["12"]);
@@ -66,6 +89,11 @@ function closingOddsFor(market: string, o: ClosingOddsSnapshot["odds"]): number 
     const key = `ou${ouMatch[1]}5` as "ou15" | "ou25" | "ou35";
     return num((o as Record<string, { over?: number | string | null }>)[key]?.over);
   }
+  const underMatch = m.match(/under (\d)\.5/);
+  if (underMatch) {
+    const key = `ou${underMatch[1]}5` as "ou15" | "ou25" | "ou35";
+    return num((o as Record<string, { under?: number | string | null }>)[key]?.under);
+  }
   const ahHome = /ah home -(\d(?:\.5)?)/.exec(m);
   if (ahHome && Math.abs(Number(ahHome[1]) - Math.abs(o.ah?.line ?? 99)) < 0.01)
     return num(o.ah?.home);
@@ -74,17 +102,36 @@ function closingOddsFor(market: string, o: ClosingOddsSnapshot["odds"]): number 
   return null;
 }
 
+/** Coarse machine-readable reason an entry failed to match — the 0/41-day
+ *  diagnosability fix (A3): one glance at the ledger now says WHY nothing
+ *  matched (no snapshot at all vs snapshot present but market unresolvable). */
+function unmatchedReason(
+  hasSnapshot: boolean,
+  market: string,
+  o: ClosingOddsSnapshot["odds"] | undefined
+): string {
+  if (!hasSnapshot || !o) return "no_snapshot";
+  if (closingOddsFor(market, o) == null) return `unresolvable_market:${market}`;
+  return "odds_null_at_close";
+}
+
 export function buildClvLedger(
   picks: ClvPickInput[],
   snapshots: ClosingOddsSnapshot[]
 ): ClvLedgerResult {
   // Index snapshots twice: by eventId (exact) and by normalized pairing+date
-  // (fallback when eventIds differ between scrape generations).
+  // (fallback when eventIds differ between scrape generations). The pair key
+  // MUST be built the same way on both sides — sorted normalized team pair +
+  // kickoff date — or the fallback can never match (found live 2026-09-20:
+  // the snapshot side used only fixtureId.split("|")[0], the lookup side the
+  // sorted pair ⇒ byPair was dead weight).
   const byEvent = new Map<string, ClosingOddsSnapshot>();
   const byPair = new Map<string, ClosingOddsSnapshot>();
   for (const s of snapshots) {
     byEvent.set(s.eventId, s);
-    byPair.set(`${norm(s.fixtureId.split("|")[0] ?? "")}|${s.kickoff.slice(0, 10)}`, s);
+    const [pairHome, pairAway] = s.fixtureId.split("|");
+    const pairKey = `${[norm(pairHome ?? ""), norm(pairAway ?? "")].sort().join("|")}|${s.kickoff.slice(0, 10)}`;
+    byPair.set(pairKey, s);
   }
 
   const entries: ClvEntry[] = picks.map((p) => {
@@ -115,6 +162,9 @@ export function buildClvLedger(
       closingOdds: closing,
       clvPct,
       matched: closing != null,
+      ...(closing == null
+        ? { unmatchedReason: unmatchedReason(!!snap, p.market, snap?.odds) }
+        : {}),
     };
   });
 
