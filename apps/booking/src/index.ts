@@ -84,17 +84,58 @@ export interface BookingResult {
   error?: string;
 }
 
-/** Fetch the SportyBet event data for one pick's eventId. Returns null on any error. */
-async function fetchEventData(eventId: string): Promise<SportyBetEventData | null> {
+/** One attempt at the event fetch, returning either the data or the TRUE
+ *  failure reason. [2026-09-19 — booking-code resilience] The old version
+ *  swallowed every cause into a bare `null`, so a transient outage and a
+ *  settled fixture were indistinguishable in the logs: today's 12:00 report
+ *  run lost the ENTIRE slip to a seconds-long network/DNS blip and every one
+ *  of the 37 legs reported only "could not fetch event data" — the cause took
+ *  hours to identify by hand. The reason string makes the next occurrence
+ *  self-diagnosing, and lets the retry below distinguish "worth retrying"
+ *  (transport/resolver failure) from "retrying cannot help" (HTTP 4xx or a
+ *  SportyBet business-code rejection). */
+async function fetchEventDataOnce(
+  eventId: string
+): Promise<{ ok: true; data: SportyBetEventData } | { ok: false; reason: string }> {
   try {
     const res = await fetchWithTimeout(EVENT_URL(eventId), { headers: HEADERS });
-    if (!res.ok) return null;
+    if (!res.ok) return { ok: false, reason: `http_${res.status}` };
     const json = (await res.json()) as { bizCode?: number; data?: SportyBetEventData };
-    if (json.bizCode !== 10000 || !json.data) return null;
-    return json.data;
-  } catch {
-    return null;
+    if (json.bizCode !== 10000) return { ok: false, reason: `bizCode_${String(json.bizCode)}` };
+    if (!json.data) return { ok: false, reason: "no_data" };
+    return { ok: true, data: json.data };
+  } catch (err) {
+    const e = err as {
+      name?: string;
+      message?: string;
+      cause?: { code?: string; message?: string };
+    };
+    const detail = e.cause?.code ?? e.cause?.message ?? e.message ?? "unknown";
+    return { ok: false, reason: `${e.name ?? "Error"}:${detail}` };
   }
+}
+
+/** Fetch the SportyBet event data for one pick's eventId, with ONE bounded
+ *  retry for transport-level failures. A resolver/network hiccup clears in
+ *  well under a second, so a single retry converts a would-be lost slip into
+ *  a booked one at negligible cost; a 4xx or a business-code rejection is
+ *  deterministic and is returned immediately without retrying. Never throws —
+ *  the caller logs the reason and drops the leg, so booking can still fail
+ *  without blocking report delivery. */
+const EVENT_FETCH_RETRY_DELAY_MS = 1_200;
+
+async function fetchEventData(
+  eventId: string
+): Promise<{ data: SportyBetEventData | null; reason: string | null }> {
+  const first = await fetchEventDataOnce(eventId);
+  if (first.ok) return { data: first.data, reason: null };
+
+  const deterministic = /^http_4\d\d$/.test(first.reason) || first.reason.startsWith("bizCode_");
+  if (deterministic) return { data: null, reason: first.reason };
+
+  await new Promise((r) => setTimeout(r, EVENT_FETCH_RETRY_DELAY_MS));
+  const second = await fetchEventDataOnce(eventId);
+  return second.ok ? { data: second.data, reason: null } : { data: null, reason: second.reason };
 }
 
 /** Book all picks as a single accumulator on SportyBet (anonymous, no-stake).
@@ -131,14 +172,18 @@ export async function bookAccumulator(picks: ActionablePick[]): Promise<BookingR
       continue;
     }
 
-    const eventData = await fetchEventData(pick.eventId);
-    if (!eventData) {
+    // [2026-09-19 — resilience] `fetchEventData` now retries a transport-level
+    // failure once and reports the TRUE cause, so a network blip no longer
+    // silently costs the whole booking code (see its doc comment).
+    const fetched = await fetchEventData(pick.eventId);
+    if (!fetched.data) {
       process.stderr.write(
-        `[booking] could not fetch event data for ${pick.home} vs ${pick.away} (${pick.eventId})\n`
+        `[booking] could not fetch event data for ${pick.home} vs ${pick.away} (${pick.eventId}) [${fetched.reason ?? "unknown"}]\n`
       );
       unmatched.push(pick);
       continue;
     }
+    const eventData = fetched.data;
 
     // [2026-09-05 Phase 5] Kickoff-in-future pre-gate: the SportyBet event
     // carries estimateStartTime (epoch ms). A kickoff that already passed (or

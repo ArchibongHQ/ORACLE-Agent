@@ -1,0 +1,125 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { bookAccumulator } from "../src/index.js";
+
+/** Minimal ActionablePick for one 1X2 Home leg. */
+function pick() {
+  return {
+    home: "Roma",
+    away: "Inter",
+    league: "Serie A",
+    kickoff: "2099-01-01T00:00:00Z",
+    market: "1x2",
+    side: "Home",
+    odds: 1.9,
+    stakePct: 1,
+    confidence: 1,
+    eventId: "sr:match:71945280",
+  };
+}
+
+/** Live-shaped event payload: the engine's own 1X2 Home target binds the
+ *  "1X2"/"1" outcome (mirrors resolveSelection's passing fixture). */
+const EVENT_DATA = {
+  eventId: "sr:match:71945280",
+  gameId: "44617",
+  estimateStartTime: Date.parse("2099-01-01T00:00:00Z"),
+  markets: [
+    {
+      id: "1x2",
+      name: "1X2",
+      specifier: "",
+      outcomes: [
+        { id: "h", desc: "1", odds: "1.90" },
+        { id: "d", desc: "X", odds: "3.40" },
+        { id: "a", desc: "2", odds: "4.20" },
+      ],
+    },
+  ],
+};
+
+const jsonRes = (status: number, body: unknown) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  json: async () => body,
+});
+
+describe("bookAccumulator — event-fetch resilience [2026-09-19]", () => {
+  let errSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    errSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+  });
+
+  afterEach(() => {
+    errSpy.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  it("retries ONE transport failure and still books the slip (no code lost to a blip)", async () => {
+    // The 12:00 incident: a seconds-long resolver/network blip turned every
+    // leg's fetch into a bare failure, and the whole booking code was lost.
+    const dnsError = Object.assign(new TypeError("fetch failed"), {
+      cause: { code: "ENOTFOUND" },
+    });
+    let eventCalls = 0;
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes("factsCenter/event")) {
+        eventCalls += 1;
+        if (eventCalls === 1) throw dnsError;
+        return jsonRes(200, { bizCode: 10000, data: EVENT_DATA });
+      }
+      if (String(url).includes("orders/share")) {
+        return jsonRes(200, {
+          bizCode: 10000,
+          data: { shareCode: "BLIP01", shareURL: "https://x/BLIP01" },
+        });
+      }
+      throw new Error(`unexpected url ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await bookAccumulator([pick()]);
+
+    expect(eventCalls).toBe(2); // one retry, exactly
+    expect(res.code).toBe("BLIP01");
+    expect(res.bookedLegs).toHaveLength(1);
+    expect(res.unmatched).toHaveLength(0);
+    expect(res.error).toBeUndefined();
+  });
+
+  it("does NOT retry a deterministic 4xx and reports the TRUE reason", async () => {
+    let eventCalls = 0;
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes("factsCenter/event")) {
+        eventCalls += 1;
+        return jsonRes(403, {});
+      }
+      throw new Error(`unexpected url ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await bookAccumulator([pick()]);
+
+    expect(eventCalls).toBe(1); // retrying a 403 cannot help
+    expect(res.code).toBeNull();
+    const logged = errSpy.mock.calls.map((c) => String(c[0])).join("");
+    // The root-cause string the old swallow-and-return-null version hid:
+    expect(logged).toContain("[http_403]");
+  });
+
+  it("reports a SportyBet business-code rejection verbatim", async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes("factsCenter/event")) {
+        return jsonRes(200, { bizCode: 19001, data: EVENT_DATA });
+      }
+      throw new Error(`unexpected url ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await bookAccumulator([pick()]);
+
+    expect(res.code).toBeNull();
+    const logged = errSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(logged).toContain("[bizCode_19001]");
+  });
+});

@@ -201,6 +201,52 @@ describe("resolveSelection — Double Chance binds the API's spoken outcome labe
   });
 });
 
+describe("resolveSelection — integer-line O/U binds lock-word outcomes [2026-09-19]", () => {
+  // Live incident: whole-number O/U blocks carry the line ONLY in the market
+  // specifier ("total=3") with a LOCK outcome desc ("Over"); the old
+  // exact-full-desc gate ("over" !== "over 3.0") killed every integer-line
+  // leg as no_outcome (today: 4/37).
+  const intLine = event([
+    {
+      id: "ou-2",
+      name: "Over/Under",
+      specifier: "total=2",
+      outcomes: [
+        { id: "ou-2-over", desc: "Over", odds: "2.20" },
+        { id: "ou-2-under", desc: "Under", odds: "1.65" },
+      ],
+    },
+    {
+      id: "ou-3",
+      name: "Over/Under",
+      specifier: "total=3",
+      outcomes: [
+        { id: "ou-3-over", desc: "Over", odds: "1.78" },
+        { id: "ou-3-under", desc: "Under", odds: "2.15" },
+      ],
+    },
+  ]);
+
+  it('"Over 3.0 Goals" binds the total=3 lock-word block, never total=2', () => {
+    const mapping = mapMarket("Over 3.0 Goals", null);
+    expect(mapping?.line).toBe(3);
+    const res = resolveSelection(intLine, { mapping: mapping!, odds: 1.78 });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("expected match");
+    expect(res.selection.marketId).toBe("ou-3");
+    expect(res.selection.outcomeId).toBe("ou-3-over");
+  });
+
+  it('"Under 2.0 Goals" binds the total=2 lock-word Under', () => {
+    const mapping = mapMarket("Under 2.0 Goals", null);
+    const res = resolveSelection(intLine, { mapping: mapping!, odds: 1.65 });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("expected match");
+    expect(res.selection.marketId).toBe("ou-2");
+    expect(res.selection.outcomeId).toBe("ou-2-under");
+  });
+});
+
 describe("resolveSelection — correct bind succeeds (c)", () => {
   it("resolves plain 1X2 Home with no line", () => {
     const mapping = mapMarket("1x2", "Home");
@@ -451,5 +497,314 @@ describe("resolveSelection — suspended and no-outcome reasons", () => {
     expect(res.matched).toBe(false);
     if (res.matched) throw new Error("expected unmatched");
     expect(res.unmatched.reason).toBe("no_outcome");
+  });
+});
+
+describe("resolveSelection — LIVE-VERIFIED whole-number line shapes [2026-09-19]", () => {
+  // Captured from a real prematch SportyBet event (694 markets): every
+  // whole-number O/U block publishes its line in the DESC as a bare integer
+  // ("Over 3"), never "Over 3.0", while ORACLE's own label writes "Over 3.0".
+  // The exact-equality direction gate therefore never matched, so every
+  // integer-line leg (today: 4/37 — "Over 3.0 Goals"/"Over 4.0 Goals") died
+  // as no_outcome. The half-line blocks ("Over 2.5") were unaffected.
+  const liveIntLines = event([
+    {
+      id: "ou-2",
+      name: "Over/Under",
+      specifier: "total=2",
+      outcomes: [
+        { id: "ou-2-over", desc: "Over 2", odds: "1.39" },
+        { id: "ou-2-under", desc: "Under 2", odds: "2.95" },
+      ],
+    },
+    {
+      id: "ou-3",
+      name: "Over/Under",
+      specifier: "total=3",
+      outcomes: [
+        { id: "ou-3-over", desc: "Over 3", odds: "2.35" },
+        { id: "ou-3-under", desc: "Under 3", odds: "1.57" },
+      ],
+    },
+    {
+      id: "ou-2.5",
+      name: "Over/Under",
+      specifier: "total=2.5",
+      outcomes: [
+        { id: "ou-2.5-over", desc: "Over 2.5", odds: "1.80" },
+        { id: "ou-2.5-under", desc: "Under 2.5", odds: "1.98" },
+      ],
+    },
+  ]);
+
+  it('"Over 3.0 Goals" binds the live "Over 3" desc on total=3, never total=2', () => {
+    const mapping = mapMarket("Over 3.0 Goals", null);
+    expect(mapping?.line).toBe(3);
+    const res = resolveSelection(liveIntLines, { mapping: mapping!, odds: 2.35 });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("expected match");
+    expect(res.selection.marketId).toBe("ou-3");
+    expect(res.selection.outcomeId).toBe("ou-3-over");
+    expect(res.selection.specifier).toBe("total=3");
+  });
+
+  it('"Under 2.0 Goals" binds the live "Under 2" desc on total=2', () => {
+    const mapping = mapMarket("Under 2.0 Goals", null);
+    const res = resolveSelection(liveIntLines, { mapping: mapping!, odds: 2.95 });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("expected match");
+    expect(res.selection.marketId).toBe("ou-2");
+    expect(res.selection.outcomeId).toBe("ou-2-under");
+  });
+
+  it("still refuses a cross-line bind for a half line (canonicalisation is line-exact)", () => {
+    // Guards the fix's own risk: "Over 2.5" must never fall onto the integer
+    // total=2 block just because both normalise to the same number.
+    const mapping = mapMarket("Over 2.5 Goals", null);
+    const res = resolveSelection(liveIntLines, { mapping: mapping!, odds: 1.8 });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("expected match");
+    expect(res.selection.marketId).toBe("ou-2.5");
+  });
+});
+
+describe('resolveSelection — BTTS header is the API\'s "GG/NG" [2026-09-19 live-verified]', () => {
+  // The API never publishes "Both Teams to Score": the header is "GG/NG"
+  // (and a decoy "GG/NG 2+" also exists). Before the alias, every BTTS pick
+  // died no_market_header on every booking attempt.
+  const ggng = event([
+    {
+      id: "ggng",
+      name: "GG/NG",
+      specifier: "",
+      outcomes: [
+        { id: "gg-yes", desc: "Yes", odds: "2.00" },
+        { id: "gg-no", desc: "No", odds: "1.76" },
+      ],
+    },
+    {
+      id: "ggng2",
+      name: "GG/NG 2+",
+      specifier: "",
+      outcomes: [
+        { id: "gg2-yes", desc: "Yes", odds: "6.55" },
+        { id: "gg2-no", desc: "No", odds: "1.08" },
+      ],
+    },
+  ]);
+
+  it('"BTTS Yes" binds the "GG/NG" market\'s "Yes" outcome', () => {
+    const mapping = mapMarket("BTTS Yes", null);
+    expect(mapping?.sportyMarket).toBe("Both Teams to Score");
+    const res = resolveSelection(ggng, { mapping: mapping!, odds: 2.0 });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("expected match");
+    expect(res.selection.marketId).toBe("ggng");
+    expect(res.selection.outcomeId).toBe("gg-yes");
+  });
+
+  it('"BTTS No" binds "GG/NG" "No"', () => {
+    const mapping = mapMarket("BTTS No", null);
+    const res = resolveSelection(ggng, { mapping: mapping!, odds: 1.76 });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("expected match");
+    expect(res.selection.outcomeId).toBe("gg-no");
+  });
+
+  it('the "GG/NG 2+" decoy can never be bound by a plain BTTS pick', () => {
+    const decoyOnly = event([
+      {
+        id: "ggng2",
+        name: "GG/NG 2+",
+        specifier: "",
+        outcomes: [
+          { id: "gg2-yes", desc: "Yes", odds: "6.55" },
+          { id: "gg2-no", desc: "No", odds: "1.08" },
+        ],
+      },
+    ]);
+    const mapping = mapMarket("BTTS Yes", null);
+    const res = resolveSelection(decoyOnly, { mapping: mapping!, odds: 6.55 });
+    expect(res.matched).toBe(false);
+    if (res.matched) throw new Error("expected unmatched");
+    expect(res.unmatched.reason).toBe("no_market_header");
+  });
+});
+
+describe("resolveSelection — LIVE-VERIFIED Asian Handicap shape [2026-09-19]", () => {
+  // Real factsCenter payload: header is "Handicap" (never "Asian Handicap"),
+  // the specifier is a HOME-relative hcp=, and the outcome desc carries the
+  // SIDE-relative sign in parentheses:
+  //   hcp=-0.5 -> "Home (-0.5)" | "Away (+0.5)"
+  //   hcp=0.5  -> "Home (+0.5)" | "Away (-0.5)"
+  // normalise() strips punctuation, so both away descs collapse to "away 0.5";
+  // under the generic gate both blocks survived and every AH pick reported
+  // "ambiguous". The sign-aware gate must leave exactly one block.
+  const liveAh = event([
+    {
+      id: "ah--0.5",
+      name: "Handicap",
+      specifier: "hcp=-0.5",
+      outcomes: [
+        { id: "ah--0.5-home", desc: "Home (-0.5)", odds: "2.45" },
+        { id: "ah--0.5-away", desc: "Away (+0.5)", odds: "1.56" },
+      ],
+    },
+    {
+      id: "ah-0.5",
+      name: "Handicap",
+      specifier: "hcp=0.5",
+      outcomes: [
+        { id: "ah-0.5-home", desc: "Home (+0.5)", odds: "1.45" },
+        { id: "ah-0.5-away", desc: "Away (-0.5)", odds: "2.75" },
+      ],
+    },
+    {
+      id: "ah--1",
+      name: "Handicap",
+      specifier: "hcp=-1",
+      outcomes: [
+        { id: "ah--1-home", desc: "Home (-1.0)", odds: "4.00" },
+        { id: "ah--1-away", desc: "Away (+1.0)", odds: "1.25" },
+      ],
+    },
+    {
+      id: "ah-1",
+      name: "Handicap",
+      specifier: "hcp=1",
+      outcomes: [
+        { id: "ah-1-home", desc: "Home (+1.0)", odds: "1.18" },
+        { id: "ah-1-away", desc: "Away (-1.0)", odds: "4.90" },
+      ],
+    },
+    {
+      id: "ah-euro-01",
+      name: "Handicap",
+      specifier: "hcp=0:1",
+      outcomes: [
+        { id: "ah-euro-01-home", desc: "Home (0:1)", odds: "5.10" },
+        { id: "ah-euro-01-away", desc: "Away (0:1)", odds: "1.54" },
+      ],
+    },
+  ]);
+
+  it('binds "AH Away -0.5" to the hcp=0.5 block\'s "Away (-0.5)" — never its mirror', () => {
+    const mapping = mapMarket("AH Away -0.5", null);
+    expect(mapping?.sportyMarket).toBe("Asian Handicap");
+    expect(mapping?.line).toBe(-0.5);
+    const res = resolveSelection(liveAh, { mapping: mapping!, odds: 2.75 });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error(`expected match, got ${res.unmatched.reason}`);
+    expect(res.selection.marketId).toBe("ah-0.5");
+    expect(res.selection.outcomeId).toBe("ah-0.5-away");
+    expect(res.selection.label).toBe("Away (-0.5)");
+  });
+
+  it('binds "AH Away +1.0" to the hcp=-1 block\'s "Away (+1.0)"', () => {
+    const mapping = mapMarket("AH Away +1.0", null);
+    expect(mapping?.line).toBe(1);
+    const res = resolveSelection(liveAh, { mapping: mapping!, odds: 1.25 });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error(`expected match, got ${res.unmatched.reason}`);
+    expect(res.selection.marketId).toBe("ah--1");
+    expect(res.selection.outcomeId).toBe("ah--1-away");
+  });
+
+  it("never binds a home line to an away pick (side is part of the gate)", () => {
+    const awayOnly = event([
+      {
+        id: "ah-0.5",
+        name: "Handicap",
+        specifier: "hcp=0.5",
+        outcomes: [
+          { id: "ah-0.5-home", desc: "Home (+0.5)", odds: "1.45" },
+          { id: "ah-0.5-away", desc: "Away (-0.5)", odds: "2.75" },
+        ],
+      },
+    ]);
+    const mapping = mapMarket("AH Home +0.5", null);
+    const res = resolveSelection(awayOnly, { mapping: mapping!, odds: 1.45 });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("expected match");
+    expect(res.selection.outcomeId).toBe("ah-0.5-home");
+  });
+});
+
+describe('resolveSelection — LIVE-VERIFIED 2nd-half O/U is "2nd Half - Total" [2026-09-19]', () => {
+  const live = event([
+    {
+      id: "h2-1.5",
+      name: "2nd Half - Total",
+      specifier: "total=1.5",
+      outcomes: [
+        { id: "h2-1.5-over", desc: "Over 1.5", odds: "2.20" },
+        { id: "h2-1.5-under", desc: "Under 1.5", odds: "1.68" },
+      ],
+    },
+    {
+      id: "h1-1.5",
+      name: "1st Half - Over/Under",
+      specifier: "total=1.5",
+      outcomes: [
+        { id: "h1-1.5-over", desc: "Over 1.5", odds: "3.05" },
+        { id: "h1-1.5-under", desc: "Under 1.5", odds: "1.36" },
+      ],
+    },
+  ]);
+
+  it('"SH Over 1.5" binds "2nd Half - Total" and never the 1st-half block', () => {
+    const mapping = mapMarket("SH Over 1.5", null);
+    expect(mapping?.sportyMarket).toBe("2nd Half - Over/Under");
+    const res = resolveSelection(live, { mapping: mapping!, odds: 2.2 });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error(`expected match, got ${res.unmatched.reason}`);
+    expect(res.selection.marketId).toBe("h2-1.5");
+    expect(res.selection.outcomeId).toBe("h2-1.5-over");
+  });
+});
+
+describe("resolveSelection — goal picks never bind a CORNERS block [2026-09-19]", () => {
+  // "Home Team Total" is a strict prefix of the live "Home Team Total Corners"
+  // and both publish total= specifiers — a same-line corners block used to be a
+  // legal candidate for a goal pick (wrong market, right odds shape).
+  const corners = event([
+    {
+      id: "corners-home-1.5",
+      name: "Home Team Total Corners",
+      specifier: "total=1.5",
+      outcomes: [
+        { id: "ch-over", desc: "Over 1.5", odds: "1.55" },
+        { id: "ch-under", desc: "Under 1.5", odds: "2.35" },
+      ],
+    },
+  ]);
+
+  it('"Home Over 1.5" is unmatched when only the corners market exists', () => {
+    const mapping = mapMarket("Home Over 1.5", null);
+    expect(mapping?.sportyMarket).toBe("Home Team Total");
+    const res = resolveSelection(corners, { mapping: mapping!, odds: 1.55 });
+    expect(res.matched).toBe(false);
+    if (res.matched) throw new Error("expected unmatched");
+    expect(res.unmatched.reason).toBe("no_market_header");
+  });
+
+  it("a corners pick still binds the corners market", () => {
+    const corners95 = event([
+      {
+        id: "corners-total-9.5",
+        name: "Corners Over/Under",
+        specifier: "total=9.5",
+        outcomes: [
+          { id: "tc-over", desc: "Over 9.5", odds: "1.90" },
+          { id: "tc-under", desc: "Under 9.5", odds: "1.80" },
+        ],
+      },
+    ]);
+    const mapping = mapMarket("Total Corners Over 9.5", null);
+    expect(mapping?.sportyMarket).toBe("Corners Over/Under");
+    const res = resolveSelection(corners95, { mapping: mapping!, odds: 1.9 });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("expected match");
+    expect(res.selection.outcomeId).toBe("tc-over");
   });
 });

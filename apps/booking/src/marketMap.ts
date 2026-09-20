@@ -63,6 +63,12 @@ export function splitUnifiedLabel(raw: string): { cat: string; side: string } | 
     return { cat: "Draw No Bet", side: m.replace(/^Draw No Bet\s+/i, "") };
   if (/^Double Chance\s+/i.test(m))
     return { cat: "Double Chance", side: m.replace(/^Double Chance\s+/i, "") };
+  // [2026-09-19] Short DC code: the same pick reaches us as both "Double
+  // Chance 12" and the shorthand "DC 12" (mirrors the "DNB"/"AH" shorthands
+  // above). Before this rule the shorthand fell through EVERY rule and
+  // returned null, so the pick was reported unbookable before the resolver
+  // ever saw it — the exact "--no-mapping" dead end.
+  if (/^DC\s+/i.test(m)) return { cat: "Double Chance", side: m.replace(/^DC\s+/i, "") };
   if (/^AH\s+/i.test(m)) return { cat: "Asian Handicap", side: m.replace(/^AH\s+/i, "") };
   if (/^Asian Handicap\s+/i.test(m))
     return { cat: "Asian Handicap", side: m.replace(/^Asian Handicap\s+/i, "") };
@@ -75,10 +81,8 @@ export function splitUnifiedLabel(raw: string): { cat: string; side: string } | 
     };
   if (/^BTTS\s+/i.test(m))
     return { cat: "Both Teams to Score", side: /yes|gg/i.test(m) ? "Yes" : "No" };
-  if (/^Home\s+(Over|Under)\s*\d/i.test(m))
-    return { cat: "Home Team Total", side: m.replace(/^Home\s+/i, "") };
-  if (/^Away\s+(Over|Under)\s*\d/i.test(m))
-    return { cat: "Away Team Total", side: m.replace(/^Away\s+/i, "") };
+  if (/^Home\s+(Over|Under)\s*\d/i.test(m)) return { cat: "Home Team Total", side: m };
+  if (/^Away\s+(Over|Under)\s*\d/i.test(m)) return { cat: "Away Team Total", side: m };
   // [2026-09-07 — HT seat] Engine FH-overs labels: "FH Over 0.5"/"FH Under
   // 1.5" (MARKET_LABELS fh_*) → (First Half, "Over 0.5") so the existing
   // c.includes("first half") branch routes to "1st Half Goals" — which
@@ -254,21 +258,32 @@ export function mapMarket(cat: string, side: string | null): MarketMapping | nul
       return { sportyMarket: "1X2", sportySelection: "2", family: "match_result" };
   }
 
-  // ── Team Total (e.g. "Home Total Over 0.5") ──────────────────────────────
+  // ── Team Total (e.g. "Home Total Over 0.5", engine unified "Home Over 1.5")
+  // ──────────────────
   // Must precede the generic goals/total branch below — cat "team total"
   // contains "total" and would otherwise misroute to the match-total market.
-  if (c.includes("team total")) {
+  // [2026-09-19 — team-total misroute fix, dry-run revealed] The engine emits
+  // team-total rows as BARE unified labels ("Home Over 1.5"/"Away Over 1.5",
+  // side:null) — after splitUnifiedLabel strips the "Home"/"Away" prefix the
+  // SIDE ONLY CARRIES "Over 1.5", so the branch's old `s.includes("home")`
+  // gate saw nothing and the row fell through to the match Over/Under market
+  // — a WRONG-MARKET bind at the engine's team price (today: 5/37 legs killed
+  // by the odds-mismatch sanity gate instead). Resolve the side from the cat
+  // (which still carries it) as well as the side.
+  if (c.includes("team total") || c.includes("home over") || c.includes("away over")) {
     const line = lineFrom(side);
     if (line && (s.includes("over") || s.includes("under"))) {
       const dir = s.includes("under") ? "Under" : "Over";
-      if (s.includes("home"))
+      const isHome = s.includes("home") || c.includes("home") || c.includes("team home");
+      const isAway = s.includes("away") || c.includes("away") || c.includes("team away");
+      if (isHome && !isAway)
         return {
           sportyMarket: "Home Team Total",
           sportySelection: `${dir} ${line}`,
           line: parseFloat(line),
           family: "team_total",
         };
-      if (s.includes("away"))
+      if (isAway && !isHome)
         return {
           sportyMarket: "Away Team Total",
           sportySelection: `${dir} ${line}`,

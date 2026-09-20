@@ -95,6 +95,102 @@ function normalise(s: string): string {
     .trim();
 }
 
+/** Header aliases: SportyBet serves some markets under a DIFFERENT header than
+ *  ORACLE's own label for the same market. [2026-09-19 — live-verified] BTTS is
+ *  served as "GG/NG" — the API never publishes "Both Teams to Score" — so every
+ *  BTTS pick died as no_market_header on every booking attempt. Verified against
+ *  a real 694-market prematch event: the header is exactly "GG/NG". Aliases are
+ *  matched by EXACT equality only: the live listing also carries a decoy
+ *  "GG/NG 2+" (both teams to score 2+ goals) which a prefix allowance would
+ *  wrongly bind. */
+const HEADER_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  "Both Teams to Score": ["GG/NG"],
+  // [2026-09-19 — live-verified] The API's factsCenter payload names the Asian
+  // handicap ladder "Handicap" (specifier hcp=), NEVER "Asian Handicap" — the
+  // DOM/detail-page path in marketMap.ts's catalogFallback targets the page's
+  // "Asian Handicap <line>" rendering, which the API does not use. Without this
+  // alias every AH pick died no_market_header on the live dry run.
+  "Asian Handicap": ["Handicap"],
+  // [2026-09-19 — live-verified] The API names the 2nd-half goals ladder
+  // "2nd Half - Total" (asymmetric: the 1st-half one really is
+  // "1st Half - Over/Under"), so the 2nd Half Over/Under mapping could never
+  // find a header and "SH Over 1.5" legs died no_market_header.
+  "2nd Half - Over/Under": ["2nd Half - Total"],
+};
+
+/** Canonicalise a whole-number line so ORACLE's "Over 3.0" and SportyBet's
+ *  "Over 3" are recognised as the same selection. [2026-09-19 — live-verified]
+ *  Whole-number O/U blocks publish outcomes as "Over 3"/"Under 3" — never
+ *  "Over 3.0" — so the exact-equality direction gate never matched and EVERY
+ *  integer-line leg (today: 4/37, "Over 3.0/4.0 Goals") died as no_outcome,
+ *  while the equivalent half-line legs bound fine. Only a literal trailing
+ *  ".0" after a digit is stripped, so a genuinely different line ("Over 1.5")
+ *  or number ("Over 10") is untouched and cross-line binds stay impossible. */
+function canonicalLine(s: string): string {
+  return s.replace(/(\d)\.0(?!\d)/g, "$1");
+}
+
+/** True when the candidate header is a documented alias of the mapped market
+ *  (exact equality — never a prefix, so "GG/NG 2+" cannot bind "GG/NG").
+ *  BOTH the table keys and the alias values are normalised here rather than in
+ *  the table, because normalise() rewrites punctuation to spaces: a key or
+ *  value written in raw spelling ("2nd Half - Over/Under" → "2nd half over
+ *  under", "GG/NG" → "gg ng") would otherwise never compare equal and the
+ *  alias would silently never fire. */
+function aliasMatches(headerNorm: string, marketNorm: string): boolean {
+  for (const [market, aliases] of Object.entries(HEADER_ALIASES)) {
+    if (normalise(market) !== marketNorm) continue;
+    return aliases.some((a) => normalise(a) === headerNorm);
+  }
+  return false;
+}
+
+interface SideLine {
+  side: "home" | "away";
+  /** Side-relative signed line ("Away -0.5" → -0.5). */
+  line: number;
+}
+
+/** Parse a side-relative signed line from an Asian-handicap label — reads both
+ *  the mapping's own form ("Away -0.5", "Away 1.0") and the API's
+ *  parenthesised outcome form ("Away (-0.5)"). Returns null for everything
+ *  else, including the 3-way European head-start shape "Home (0:1)", whose
+ *  colon makes it a different market entirely. [2026-09-19 — live-verified] */
+function parseSideLine(raw: string): SideLine | null {
+  const m = /^\s*(home|away)\s*\(?\s*([+-]?\d+(?:\.\d+)?)\s*\)?\s*$/i.exec(raw);
+  if (m === null) return null;
+  const line = Number.parseFloat(m[2] ?? "");
+  if (!Number.isFinite(line)) return null;
+  return { side: (m[1] ?? "").toLowerCase() === "away" ? "away" : "home", line };
+}
+
+/** The pick's own (side, signed line) for an Asian handicap, taken from the
+ *  MAPPING (side word from the selection, signed line from `line`) — never
+ *  re-derived from the live payload, so the target cannot drift mid-sweep. */
+function asianTarget(selection: string, line: number | undefined): SideLine | null {
+  if (line === undefined) return null;
+  const parsed = parseSideLine(selection);
+  if (parsed === null) return null;
+  return { side: parsed.side, line };
+}
+
+/** True when the block's hcp= specifier agrees with the pick under SportyBet's
+ *  HOME-relative convention (live-verified: hcp=0.5 publishes "Away (-0.5)",
+ *  hcp=-0.5 publishes "Away (+0.5)"). Used only as the tie-break flag, never
+ *  as a gate, so a convention change can at worst pick the first block instead
+ *  of binding nothing at all. */
+function hcpAgreesWithSideLine(
+  spec: Map<string, string>,
+  side: "home" | "away",
+  line: number
+): boolean {
+  const hcp = spec.get("hcp");
+  if (hcp === undefined || !/^[+-]?\d+(?:\.\d+)?$/.test(hcp)) return false;
+  const n = Number.parseFloat(hcp);
+  if (!Number.isFinite(n)) return false;
+  return Math.abs((side === "home" ? n : -n) - line) < 1e-9;
+}
+
 /** Parse a SportyBet specifier string ("total=1.5", "hcp=0:1|foo=bar") into a
  *  key -> value map. Same "|"-joined "key=value" grammar documented in
  *  packages/engine/src/marketsV3/feedDictionary.ts's parseSpecifier. */
@@ -200,7 +296,10 @@ export function resolveSelection(
 ): SelectionResolution {
   const { mapping, odds: targetOdds } = target;
   const marketNorm = normalise(mapping.sportyMarket);
-  const fullSelNorm = normalise(mapping.sportySelection);
+  // [2026-09-19 — integer-line fix, live-verified] Canonicalised: ORACLE writes
+  // "Over 3.0" while the API publishes "Over 3" for the same whole-number block
+  // (see canonicalLine) — without this, every integer-line leg died no_outcome.
+  const fullSelNorm = canonicalLine(normalise(mapping.sportySelection));
   const directionNorm =
     mapping.line !== undefined ? normalise(stripTrailingLine(mapping.sportySelection)) : null;
 
@@ -208,24 +307,47 @@ export function resolveSelection(
   let sawHeader = false;
   let sawSuspended = false;
 
+  // [2026-09-19 — live-verified] Asian handicap needs its own sign-aware gate;
+  // see asianTarget()/hcpAgreesWithSideLine(). null for every other family.
+  const asian =
+    mapping.family === "asian_handicap" ? asianTarget(mapping.sportySelection, mapping.line) : null;
+
   for (const mkt of eventData.markets ?? []) {
-    const headerNorm = normalise(mkt.name ?? mkt.desc ?? "");
-    if (!headerMatches(headerNorm, marketNorm)) continue;
+    const headerRaw = mkt.name ?? mkt.desc ?? "";
+    const headerNorm = normalise(headerRaw);
+    if (!headerMatches(headerNorm, marketNorm) && !aliasMatches(headerNorm, marketNorm)) continue;
+    // [2026-09-19] "Home Team Total" is a strict PREFIX of the live corner
+    // market "Home Team Total Corners", and both carry total= specifiers — so a
+    // goal-line pick could bind a CORNERS block (the wrong-market shape). A
+    // pick that never mentions corners must never bind a "…Corners" market.
+    if (!marketNorm.includes("corner") && /corner/i.test(headerRaw)) continue;
     sawHeader = true;
 
     const spec = parseSpecifier(mkt.specifier);
     for (const outcome of mkt.outcomes ?? []) {
-      const descNorm = normalise(outcome.desc ?? "");
-      const directionOk =
-        descNorm === fullSelNorm || (directionNorm !== null && descNorm === directionNorm);
-      if (!directionOk) continue;
+      const descNorm = canonicalLine(normalise(outcome.desc ?? ""));
 
-      const lineOk =
-        mapping.line === undefined
-          ? !specifierHasLine(spec)
-          : specifierLineMatches(spec, mapping.line) ||
-            outcomeContainsLineToken(descNorm, mapping.line);
-      if (!lineOk) continue;
+      if (asian !== null) {
+        // Sign-aware gate: the paren sign in the RAW desc is side-relative and
+        // normalise() strips it, so "Away (-0.5)" (hcp=0.5) and "Away (+0.5)"
+        // (hcp=-0.5) both collapse to "away 0.5" — under the generic gate BOTH
+        // survive and the AH pick dies "ambiguous". Requiring an exact
+        // side + signed-line match leaves exactly one block.
+        const got = parseSideLine(outcome.desc ?? "");
+        if (got === null || got.side !== asian.side) continue;
+        if (Math.abs(got.line - asian.line) > 1e-9) continue;
+      } else {
+        const directionOk =
+          descNorm === fullSelNorm || (directionNorm !== null && descNorm === directionNorm);
+        if (!directionOk) continue;
+
+        const lineOk =
+          mapping.line === undefined
+            ? !specifierHasLine(spec)
+            : specifierLineMatches(spec, mapping.line) ||
+              outcomeContainsLineToken(descNorm, mapping.line);
+        if (!lineOk) continue;
+      }
 
       const oddsNum = Number.parseFloat(outcome.odds ?? "0");
       if (!(oddsNum > 1)) {
@@ -239,11 +361,13 @@ export function resolveSelection(
         outcomeId: outcome.id,
         odds: oddsNum,
         label: outcome.desc ?? mapping.sportySelection,
-        header: mkt.name ?? mkt.desc ?? "",
+        header: headerRaw,
         specMatch:
-          mapping.line === undefined
-            ? !specifierHasLine(spec)
-            : specifierLineMatches(spec, mapping.line),
+          asian !== null
+            ? hcpAgreesWithSideLine(spec, asian.side, asian.line)
+            : mapping.line === undefined
+              ? !specifierHasLine(spec)
+              : specifierLineMatches(spec, mapping.line),
       });
     }
   }

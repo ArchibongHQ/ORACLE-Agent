@@ -306,6 +306,16 @@ describe("mapMarket — unified combined labels (rawOutcome fix, side=null)", ()
       sportySelection: "Home or Away",
       family: "double_chance",
     });
+    // [2026-09-19] The shorthand form must map identically to the long form:
+    // "DC 12" used to fall through EVERY splitUnifiedLabel rule and return
+    // null, so the pick was reported unbookable before the resolver ran.
+    expect(mapMarket("DC 12", null)).toEqual({
+      sportyMarket: "Double Chance",
+      sportySelection: "Home or Away",
+      family: "double_chance",
+    });
+    expect(mapMarket("DC 1X", null)).toEqual(mapMarket("Double Chance 1X", null));
+    expect(mapMarket("DC X2", null)).toEqual(mapMarket("Double Chance X2", null));
   });
 
   it("splits Over 2.5 Goals into the match Over/Under market", () => {
@@ -314,6 +324,24 @@ describe("mapMarket — unified combined labels (rawOutcome fix, side=null)", ()
       sportySelection: "Over 2.5",
       line: 2.5,
       family: "goals_ou",
+    });
+  });
+
+  it("resolves bare unified team-total labels through the side-carrying cat", () => {
+    // [2026-09-19 — team-total misroute fix, dry-run revealed] The engine
+    // emits "Home Over 1.5"/"Away Over 1.5" (side:null): after splitting, the
+    // side carries only "Over 1.5" — the side must come from the cat.
+    expect(mapMarket("Home Over 1.5", null)).toEqual({
+      sportyMarket: "Home Team Total",
+      sportySelection: "Over 1.5",
+      line: 1.5,
+      family: "team_total",
+    });
+    expect(mapMarket("Away Over 1.5", null)).toEqual({
+      sportyMarket: "Away Team Total",
+      sportySelection: "Over 1.5",
+      line: 1.5,
+      family: "team_total",
     });
   });
 
