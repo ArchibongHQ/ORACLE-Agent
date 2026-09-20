@@ -216,7 +216,16 @@ export async function bookAccumulator(picks: ActionablePick[]): Promise<BookingR
     // match when exactly one distinct (market, outcome) survives every gate
     // (see apps/booking/src/resolveSelection.ts). More unmatched legs is the
     // accepted trade-off for eliminating wrong-market binds.
-    const resolution = resolveSelection(eventData, { mapping, odds: pick.odds });
+    // [2026-09-20 — team-relative desc fix] Team-total ladders are published
+    // under generic internal names ("Home O/U") with the per-fixture label in
+    // the desc ("Man City Over/Under"), so the resolver needs the picked
+    // fixture's team names to pin the right side. Feed them from the pick.
+    const resolution = resolveSelection(eventData, {
+      mapping,
+      odds: pick.odds,
+      homeTeam: pick.home,
+      awayTeam: pick.away,
+    });
     if (!resolution.matched) {
       process.stderr.write(
         `[booking] no market match for ${pick.home} vs ${pick.away}: ${pick.market} / ${pick.side ?? ""} (${resolution.unmatched.reason})\n`

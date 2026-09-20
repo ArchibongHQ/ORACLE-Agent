@@ -50,6 +50,11 @@ export interface SportyBetEventData {
 export interface MappedPickTarget {
   mapping: MarketMapping;
   odds: number;
+  /** Concrete team names of the picked fixture ("Man City" / "Sunderland AFC").
+   *  Present on the booking path (index.ts feeds pick.home/pick.away), absent
+   *  in unit tests — team-relative desc matching only runs when both are set. */
+  homeTeam?: string;
+  awayTeam?: string;
 }
 
 export interface ResolvedSelection {
@@ -116,6 +121,16 @@ const HEADER_ALIASES: Readonly<Record<string, readonly string[]>> = {
   // "1st Half - Over/Under"), so the 2nd Half Over/Under mapping could never
   // find a header and "SH Over 1.5" legs died no_market_header.
   "2nd Half - Over/Under": ["2nd Half - Total"],
+  // [2026-09-20 — live-verified, Man City v Sunderland] The full-match
+  // team-total ladders arrive under generic internal names — "Home O/U" and
+  // "Away O/U" — with the per-fixture label in the desc ("Man City
+  // Over/Under"). These names are deliberately NOT aliased here: an alias
+  // would let the GENERIC name bind on its own, which is exactly the
+  // wrong-bind this fix exists to prevent (a "Home O/U" block on a fixture
+  // whose desc names a different home team, or a block whose desc pins to
+  // nobody, would claim the pick). Binding flows ONLY through
+  // teamRelativeDescMatches, which additionally requires the desc to name the
+  // picked side's team — see the team-total gate in resolveSelection.
 };
 
 /** Canonicalise a whole-number line so ORACLE's "Over 3.0" and SportyBet's
@@ -145,12 +160,54 @@ function aliasMatches(headerNorm: string, marketNorm: string): boolean {
   return false;
 }
 
+/** True when the market desc names the picked side explicitly ("Man City
+ *  Over/Under" for a home pick on Man City v Sunderland) AND the internal
+ *  name sits on the matching side ("Home O/U" for home, "Away O/U" for away).
+ *  BOTH conditions are required: the generic name is never trusted on its own
+ *  — it is the team-qualified desc, unique per fixture, that pins the block.
+ *  [2026-09-20 — live-verified] This is the ONLY legal way to bind the API's
+ *  full-match team-total ladders, which publish as name="Home O/U" /
+ *  desc="Man City Over/Under" (id 19) and name="Away O/U" / desc="Sunderland
+ *  AFC Over/Under" (id 20). Corporate-rename drift ("FC Universitatea Cluj"
+ *  in the API vs "FC U. Cluj" anywhere downstream) is absorbed by comparing
+ *  the desc remainder against the pick's side name with the same fuzzy rule
+ *  fuzzyMatch already uses: the team string's words must ALL appear as
+ *  whole words in the desc (order-independent). A "Son…/Soen…" transliteration
+ *  mismatch is NOT absorbed on purpose — that stays unmatched (verbatim
+ *  reason) rather than bound across a spelling gap. */
+function teamRelativeDescMatches(
+  mktNameNorm: string,
+  mktDescNorm: string,
+  marketNorm: string,
+  side: "home" | "away",
+  homeTeam: string,
+  awayTeam: string
+): boolean {
+  const wantedSide = (side === "home" ? "Home Team Total" : "Away Team Total") as string;
+  if (marketNorm !== normalise(wantedSide)) return false;
+  const wantedName = (side === "home" ? "Home O/U" : "Away O/U") as string;
+  if (mktNameNorm !== normalise(wantedName)) return false;
+  // The desc remainder is "<team> over under"; require the SAME fuzzy
+  // containment fuzzyMatch uses, with the pick's side name as the query:
+  // every word of the TEAM name must appear as a whole word in the desc.
+  // Extra desc words ("afc", "fc") stay acceptable; a missing query word
+  // stays fatal. A Son../Soen.. transliteration mismatch therefore stays
+  // unmatched (verbatim reason) rather than bound across a spelling gap.
+  const descTeamPart = mktDescNorm.replace(/\s+over\s+under\s*$/, "");
+  const teamQuery = side === "home" ? homeTeam : awayTeam;
+  if (!descTeamPart || !teamQuery.trim()) return false;
+  const descWords = new Set(descTeamPart.split(" ").filter(Boolean));
+  return normalise(teamQuery)
+    .split(" ")
+    .filter(Boolean)
+    .every((w) => descWords.has(w));
+}
+
 interface SideLine {
   side: "home" | "away";
   /** Side-relative signed line ("Away -0.5" → -0.5). */
   line: number;
 }
-
 /** Parse a side-relative signed line from an Asian-handicap label — reads both
  *  the mapping's own form ("Away -0.5", "Away 1.0") and the API's
  *  parenthesised outcome form ("Away (-0.5)"). Returns null for everything
@@ -312,15 +369,60 @@ export function resolveSelection(
   const asian =
     mapping.family === "asian_handicap" ? asianTarget(mapping.sportySelection, mapping.line) : null;
 
+  const teamCatSide =
+    mapping.family === "team_total"
+      ? mapping.sportyMarket.toLowerCase().startsWith("home")
+        ? ("home" as const)
+        : mapping.sportyMarket.toLowerCase().startsWith("away")
+          ? ("away" as const)
+          : null
+      : null;
+  const teamNames =
+    teamCatSide !== null &&
+    typeof target.homeTeam === "string" &&
+    typeof target.awayTeam === "string"
+      ? { homeTeam: target.homeTeam, awayTeam: target.awayTeam }
+      : null;
+
   for (const mkt of eventData.markets ?? []) {
     const headerRaw = mkt.name ?? mkt.desc ?? "";
     const headerNorm = normalise(headerRaw);
-    if (!headerMatches(headerNorm, marketNorm) && !aliasMatches(headerNorm, marketNorm)) continue;
+    const mktNameNorm = normalise(mkt.name ?? "");
+    const mktDescNorm = normalise(mkt.desc ?? "");
+    // [2026-09-20 — team-relative desc fix, Man City v Sunderland live-verified]
+    // Team-total markets arrive under a generic internal name ("Home O/U",
+    // "Away O/U") while the REAL, per-fixture label lives in the desc ("Man
+    // City Over/Under"). Matching the name only therefore reports
+    // no_market_header on fixtures that do sell the market, so the desc is
+    // accepted as a header-candidate via teamRelativeDescMatches — but ONLY
+    // when the pick carries the fixture's team names AND the internal name
+    // sits on the picked side. The generic names are deliberately absent
+    // from HEADER_ALIASES (see there): an alias would bind the name alone,
+    // with no team names at all, defeating this gate's fail-safe contract.
+    // `header` recorded on the candidate keeps the raw name for the
+    // canonical-market tie-break.
+    const nameOk = headerMatches(headerNorm, marketNorm) || aliasMatches(headerNorm, marketNorm);
+    const teamOk =
+      teamCatSide !== null &&
+      teamNames !== null &&
+      teamRelativeDescMatches(
+        mktNameNorm,
+        mktDescNorm,
+        marketNorm,
+        teamCatSide,
+        teamNames.homeTeam,
+        teamNames.awayTeam
+      );
+    if (!nameOk && !teamOk) continue;
     // [2026-09-19] "Home Team Total" is a strict PREFIX of the live corner
-    // market "Home Team Total Corners", and both carry total= specifiers — so a
-    // goal-line pick could bind a CORNERS block (the wrong-market shape). A
-    // pick that never mentions corners must never bind a "…Corners" market.
-    if (!marketNorm.includes("corner") && /corner/i.test(headerRaw)) continue;
+    // market "Home Team Total Corners", and both carry total= specifiers — so
+    // a goal-line pick could bind a CORNERS block (the wrong-market shape). A
+    // pick that isn't a corners pick must never bind a "…Corners" market; the
+    // family check makes "Total Corners"/"…Corners" picks still bind theirs.
+    const isCornersMarket = /corner/i.test(headerRaw);
+    const wantsCorners =
+      mapping.family === "corners" || mapping.sportyMarket.toLowerCase().includes("corner");
+    if (isCornersMarket && !wantsCorners) continue;
     sawHeader = true;
 
     const spec = parseSpecifier(mkt.specifier);

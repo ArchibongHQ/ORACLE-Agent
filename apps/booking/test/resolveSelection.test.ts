@@ -808,3 +808,175 @@ describe("resolveSelection — goal picks never bind a CORNERS block [2026-09-19
     expect(res.selection.outcomeId).toBe("tc-over");
   });
 });
+
+describe("resolveSelection — LIVE-VERIFIED team-total desc shape [2026-09-20]", () => {
+  // Man City v Sunderland (factsCenter, sr:match:72221284): the full-match
+  // team-total ladders publish under GENERIC internal names with the
+  // per-fixture label in the desc — name="Home O/U" / desc="Man City
+  // Over/Under" (id 19), name="Away O/U" / desc="Sunderland Over/Under"
+  // (id 20). Before team-relative desc matching, every team-total leg on
+  // such a fixture died no_market_header.
+  const manCity = event([
+    {
+      id: "home-ou",
+      name: "Home O/U",
+      desc: "Man City Over/Under",
+      outcomes: [
+        { id: "mc-0.5-over", desc: "Over 0.5", odds: "1.08" },
+        { id: "mc-1.5-over", desc: "Over 1.5", odds: "1.41" },
+        { id: "mc-4.5-over", desc: "Over 4.5", odds: "8.00" },
+      ],
+    },
+    {
+      id: "away-ou",
+      name: "Away O/U",
+      desc: "Sunderland Over/Under",
+      outcomes: [
+        { id: "su-0.5-over", desc: "Over 0.5", odds: "1.74" },
+        { id: "su-1.5-over", desc: "Over 1.5", odds: "4.60" },
+        { id: "su-1.5-under", desc: "Under 1.5", odds: "1.20" },
+      ],
+    },
+    {
+      id: "match-ou-1.5",
+      name: "Over/Under",
+      specifier: "total=1.5",
+      outcomes: [
+        { id: "m-1.5-over", desc: "Over 1.5", odds: "1.30" },
+        { id: "m-1.5-under", desc: "Under 1.5", odds: "3.40" },
+      ],
+    },
+  ]);
+  const target = (
+    mapping: NonNullable<ReturnType<typeof mapMarket>>,
+    odds: number,
+    teams?: { homeTeam: string; awayTeam: string }
+  ) => ({ mapping, odds, ...teams });
+
+  it('"Home Over 1.5" binds the home ladder — via the team-qualified desc', () => {
+    const mapping = mapMarket("Home Over 1.5", null);
+    expect(mapping?.sportyMarket).toBe("Home Team Total");
+    const res = resolveSelection(
+      manCity,
+      target(mapping!, 1.41, { homeTeam: "Man City", awayTeam: "Sunderland" })
+    );
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error(`expected match, got ${res.unmatched.reason}`);
+    expect(res.selection.marketId).toBe("home-ou");
+    expect(res.selection.outcomeId).toBe("mc-1.5-over");
+    expect(res.selection.specifier).toBe("");
+  });
+
+  it('"Away Under 1.5" binds the away ladder — and never the home one', () => {
+    const mapping = mapMarket("Away Under 1.5", null);
+    expect(mapping?.sportyMarket).toBe("Away Team Total");
+    const res = resolveSelection(
+      manCity,
+      target(mapping!, 1.2, { homeTeam: "Man City", awayTeam: "Sunderland" })
+    );
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error(`expected match, got ${res.unmatched.reason}`);
+    expect(res.selection.marketId).toBe("away-ou");
+    expect(res.selection.outcomeId).toBe("su-1.5-under");
+  });
+
+  it("the generic name alone can NEVER bind — no team names in the pick (fail-safe)", () => {
+    // "Home O/U" is deliberately absent from HEADER_ALIASES: with no team
+    // names the desc cannot be pinned, so the leg stays unmatched with its
+    // verbatim reason rather than binding a block that names nobody.
+    const mapping = mapMarket("Home Over 1.5", null);
+    const res = resolveSelection(manCity, target(mapping!, 1.41));
+    expect(res.matched).toBe(false);
+    if (res.matched) throw new Error("expected unmatched");
+    expect(res.unmatched.reason).toBe("no_market_header");
+  });
+
+  it("a pick for a DIFFERENT fixture's teams never binds this fixture's ladders", () => {
+    const mapping = mapMarket("Home Over 1.5", null);
+    const res = resolveSelection(
+      manCity,
+      target(mapping!, 1.41, { homeTeam: "Liverpool", awayTeam: "Everton" })
+    );
+    expect(res.matched).toBe(false);
+    if (res.matched) throw new Error("expected unmatched");
+    expect(res.unmatched.reason).toBe("no_market_header");
+  });
+
+  it('a team word missing from the desc stays unmatched ("Sunderland AFC" vs "Sunderland Over/Under")', () => {
+    // Live gotcha: the engine carries "Sunderland" while a corporate variant
+    // might be "Sunderland AFC". The gate requires EVERY team word in the
+    // desc — extra words in the TEAM name are fatal, not absorbed — so a
+    // rename drift stays unmatched instead of half-matching.
+    const mapping = mapMarket("Away Under 1.5", null);
+    const res = resolveSelection(
+      manCity,
+      target(mapping!, 1.2, { homeTeam: "Man City", awayTeam: "Sunderland AFC" })
+    );
+    expect(res.matched).toBe(false);
+    if (res.matched) throw new Error("expected unmatched");
+    expect(res.unmatched.reason).toBe("no_market_header");
+  });
+
+  it("a corner ladder cannot claim a team-total goal pick", () => {
+    const cornersOnly = event([
+      {
+        id: "home-ou-corners",
+        name: "Home Team Total Corners",
+        specifier: "total=1.5",
+        outcomes: [{ id: "mc-1.5-corner-over", desc: "Over 1.5", odds: "2.05" }],
+      },
+    ]);
+    const mapping = mapMarket("Home Over 1.5", null);
+    const res = resolveSelection(
+      cornersOnly,
+      target(mapping!, 2.05, { homeTeam: "Man City", awayTeam: "Sunderland" })
+    );
+    expect(res.matched).toBe(false);
+    if (res.matched) throw new Error("expected unmatched");
+    expect(res.unmatched.reason).toBe("no_market_header");
+  });
+
+  it('the match O/U ladder (name="Over/Under") never claims a team-total pick', () => {
+    // The team-relative gate requires name="Home O/U"/"Away O/U" exactly, so
+    // the generic match-total header is invisible to a team-total pick even
+    // when the line and odds shape agree.
+    const noTeamLadders = event([
+      {
+        id: "match-ou-1.5",
+        name: "Over/Under",
+        specifier: "total=1.5",
+        outcomes: [{ id: "m-1.5-over", desc: "Over 1.5", odds: "1.30" }],
+      },
+    ]);
+    const mapping = mapMarket("Home Over 1.5", null);
+    const res = resolveSelection(
+      noTeamLadders,
+      target(mapping!, 1.3, { homeTeam: "Man City", awayTeam: "Sunderland" })
+    );
+    expect(res.matched).toBe(false);
+    if (res.matched) throw new Error("expected unmatched");
+  });
+
+  it('the explicit "Home Team Total" name still binds WITHOUT team names (nameOk path intact)', () => {
+    // Fixtures that publish the classic explicit header keep binding via
+    // exact header equality — the desc gate is an ADDITIONAL path for the
+    // generic-name shape, not a replacement for the explicit one.
+    const explicit = event([
+      {
+        id: "htt-1.5",
+        name: "Home Team Total",
+        specifier: "total=1.5",
+        outcomes: [
+          { id: "htt-over", desc: "Over 1.5", odds: "2.10" },
+          { id: "htt-under", desc: "Under 1.5", odds: "1.65" },
+        ],
+      },
+    ]);
+    const mapping = mapMarket("Home Over 1.5", null);
+    const res = resolveSelection(explicit, target(mapping!, 2.1));
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error(`expected match, got ${res.unmatched.reason}`);
+    expect(res.selection.marketId).toBe("htt-1.5");
+    expect(res.selection.outcomeId).toBe("htt-over");
+  });
+});
