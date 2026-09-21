@@ -40,6 +40,17 @@ export class TriggerGate {
     this.lastFiredAt = now;
   }
 
+  /** Clear the repeat window so the next scheduled tick may retry immediately.
+   *  Production use: a firing completed but produced no usable result — e.g.
+   *  the back-online acquisition ran during a network outage and acquired zero
+   *  fixtures (observed live 2026-09-21), or the batch could not run because no
+   *  data existed — so the repeat cap must not lock out recovery after the
+   *  transient failure clears. Callers re-arm only after the fired job has
+   *  actually completed and been verified fruitless. */
+  rearm(): void {
+    this.lastFiredAt = 0;
+  }
+
   /** Test hook. */
   reset(): void {
     this.lastFiredAt = 0;

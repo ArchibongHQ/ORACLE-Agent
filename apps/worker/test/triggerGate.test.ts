@@ -19,4 +19,15 @@ describe("TriggerGate", () => {
     // After reset, only the slot floor can block — slotMinutes=0 never blocks.
     expect(gate.shouldFire(Date.now(), 0)).toBe(true);
   });
+
+  it("rearm clears the repeat window after a fruitless firing (outage-day recovery)", () => {
+    // 2026-09-21: a back-online firing during a network outage acquired zero
+    // fixtures; without rearm the 6h repeat cap blocked all retries until the
+    // network had been back for hours. rearm() must let the next tick retry.
+    const gate = new TriggerGate({ slotMinutes: 0, repeatMs: 6 * 60 * 60 * 1000 });
+    gate.markFired(Date.now());
+    expect(gate.shouldFire(Date.now(), 0)).toBe(false); // inside 6h repeat window
+    gate.rearm();
+    expect(gate.shouldFire(Date.now(), 0)).toBe(true); // next hourly tick may retry
+  });
 });

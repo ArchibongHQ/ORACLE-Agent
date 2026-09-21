@@ -44,6 +44,7 @@ import {
   isLakeFreshForToday,
   logMemoryUsage,
   readFixtureReportState,
+  readLastBatch,
   runPythonScript,
   WAT_TZ,
   watDateString,
@@ -453,6 +454,19 @@ async function checkHeartbeatFreshness(): Promise<void> {
     // logJob() failure here, which logs and does not auto-retry.)
     logJob("acquire-daily@back-online", async () => {
       await acquireDailyJob(onScrapeComplete);
+      // [2026-09-21 outage-day recovery fix] acquireDailyJob() only stamps
+      // lastAcquire when fixtures were actually acquired (see its comment), so
+      // a back-online run that completed with ZERO fixtures — e.g. every
+      // source unreachable during a network outage, the fail-open empty
+      // sidecar — leaves the lake stale for today. Without re-arming, the 6h
+      // LAKE_TRIGGER_REPEAT_MS repeat cap then blocks every hourly tick from
+      // retrying and the day stays dataless even after connectivity returns
+      // (observed live 2026-09-21: back-online fired 09:59Z during an outage,
+      // network healed ~10:0xZ, next allowed retry was 16:59 WAT). Re-arming
+      // restores hourly retries until a run actually acquires fixtures —
+      // isLakeFreshForToday() is re-checked so a successful acquire never
+      // re-arms.
+      if (!isLakeFreshForToday()) lakeTriggerGate.rearm();
       await sendDailyFixtureReport();
     });
   }
@@ -487,11 +501,18 @@ async function checkHeartbeatFreshness(): Promise<void> {
     // in-flight guard + fresh freshness re-check decide whether the attempt
     // actually does anything (a no-op if onScrapeComplete already covered
     // today, e.g. the lake/acquire trigger above just fired it).
-    logJob("unified-batch@back-online", () =>
+    logJob("unified-batch@back-online", async () => {
       // [2026-09-12 — auto-send fix] post-batch hook: fire the fixture report
       // once the back-online analysis lands (see runUnifiedBatchOnce).
-      runUnifiedBatchOnce("back-online", () => sendDailyFixtureReport())
-    );
+      await runUnifiedBatchOnce("back-online", () => sendDailyFixtureReport());
+      // [2026-09-21 outage-day recovery fix] Mirror of the acquire re-arm
+      // above: a batch that could not actually run (no fixtures — everything
+      // unreachable during the outage) leaves lastBatch stale, and the 6h
+      // DAILY_BATCH_TRIGGER_REPEAT_MS cap would otherwise block retries until
+      // long after the network heals. The tick's own lastBatchAt snapshot is
+      // stale by definition here, so re-read the heartbeat before deciding.
+      if (!isDailyBatchFreshForToday(readLastBatch()?.at)) dailyBatchTriggerGate.rearm();
+    });
   }
 
   // Fixture-report enrichment follow-up: sendDailyFixtureReport() sent today's
