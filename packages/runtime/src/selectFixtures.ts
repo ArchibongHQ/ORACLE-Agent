@@ -692,7 +692,7 @@ export function findSidecarDetail(
  *  Factored [2026-09-06 evening-run fix] from the sidecar tier's inline loop
  *  so the lake-branch overlay can ALSO construct brand-new events for
  *  fixtures that exist only in the fresh sidecar (see
- *  overlayAllMarketsFromSidecar — an evening re-run's listing carries
+ *  overlaySidecarDetail — an evening re-run's listing carries
  *  late-night fixtures the 09:35 lake partition never saw). */
 function parseSidecarEvent(
   ev: Record<string, unknown>
@@ -771,7 +771,27 @@ function parseSidecarEvent(
   };
 }
 
-async function overlayAllMarketsFromSidecar(
+/** [2026-09-21 nothing-omitted fix — supersedes the allMarkets-only overlay]
+ *  The lake round-trip is lossy by schema: tools/acquire_daily.py's
+ *  _flatten_odds writes the odds table as tidy {market, side, price} rows, so
+ *  odds families whose bodies are NESTED (combo's per-combo sub-objects,
+ *  half's win_either_half/both_halves/ht_ou tree) have no flattenable sides
+ *  and silently vanish — live 2026-09-21: the day's delivered report carried
+ *  0 `half` prices for 68 fixtures and 0 `combo` prices for 28 (both priced in
+ *  the sidecar), and btts only where prices were non-null. unflattenOdds
+ *  cannot resurrect rows that were never written, and the old overlay patched
+ *  just the allMarkets catalogue. The sidecar JSON is the fresher scrape of
+ *  the SAME events (written by the same run_acquisition pass that feeds the
+ *  lake, and evening re-scrapes only ever update the sidecar — the lake's
+ *  ≥50% write-guard refuses those partitions), so overlay the FULL sidecar
+ *  detail onto every lake event: odds wholesale, stats subtabs, statscoverage
+ *  and the top-level enrichment blocks (xg/availability/weather/referee/
+ *  liveInjuries) that parseSidecarEvent merges into detail.stats on the JSON
+ *  path — making the lake path's detail byte-shape-identical to it, so the
+ *  rendered "Raw scrape JSON (full payload, nothing omitted)" dump honors its
+ *  label on both tiers. Fail-open: a missing/corrupt sidecar leaves the
+ *  (lossy) lake detail untouched. */
+async function overlaySidecarDetail(
   index: SportyBetIndex,
   today: string,
   path: string
@@ -782,29 +802,82 @@ async function overlayAllMarketsFromSidecar(
       events?: Array<Record<string, unknown>>;
     };
     if (raw?.date !== today || !Array.isArray(raw.events)) return index;
-    const allMarketsByKey = new Map<string, SportyBetOdds["allMarkets"]>();
+    type Enrich = Partial<{
+      xg: unknown;
+      availability: unknown;
+      weather: unknown;
+      referee: unknown;
+      liveInjuries: unknown;
+    }>;
+    const oddsByKey = new Map<string, SportyBetOdds>();
+    const statsByKey = new Map<string, Record<string, unknown>>();
+    const covByKey = new Map<string, Record<string, unknown>>();
+    const enrichByKey = new Map<string, Enrich>();
     for (const ev of raw.events) {
-      const am = (ev?.odds as { allMarkets?: unknown } | null | undefined)?.allMarkets;
-      if (
-        typeof ev?.home === "string" &&
-        typeof ev?.away === "string" &&
-        Array.isArray(am) &&
-        am.length
-      ) {
-        allMarketsByKey.set(sidecarKey(ev.home, ev.away), am as SportyBetOdds["allMarkets"]);
+      if (typeof ev?.home !== "string" || typeof ev?.away !== "string") continue;
+      const key = sidecarKey(ev.home, ev.away);
+      const odds = ev.odds as SportyBetOdds | null | undefined;
+      if (odds && typeof odds === "object" && Object.keys(odds).length > 0) {
+        oddsByKey.set(key, odds);
       }
+      const stats = ev.stats as Record<string, unknown> | null | undefined;
+      if (stats && typeof stats === "object" && Object.keys(stats).length > 0) {
+        statsByKey.set(key, stats);
+      }
+      const cov = ev.statscoverage as Record<string, unknown> | null | undefined;
+      if (cov && typeof cov === "object" && Object.keys(cov).length > 0) {
+        covByKey.set(key, cov);
+      }
+      const enrich: Enrich = {};
+      for (const k of ["xg", "availability", "weather", "referee", "liveInjuries"] as const) {
+        if (ev[k] != null) enrich[k] = ev[k];
+      }
+      if (Object.keys(enrich).length > 0) enrichByKey.set(key, enrich);
     }
-    if (!allMarketsByKey.size) return index;
+    let oddsRestored = 0;
     for (const e of index.events) {
       if (!e.detail) continue;
-      if (Array.isArray(e.detail.odds?.allMarkets) && e.detail.odds.allMarkets.length) continue;
-      const am = allMarketsByKey.get(sidecarKey(e.home, e.away));
-      if (!am) continue;
-      e.detail = {
-        ...e.detail,
-        odds: { ...(e.detail.odds ?? {}), allMarkets: am } as SportyBetOdds,
-      };
-      index.detailByKey.set(sidecarKey(e.home, e.away), e.detail);
+      const key = sidecarKey(e.home, e.away);
+      const so = oddsByKey.get(key);
+      const st = statsByKey.get(key);
+      const cov = covByKey.get(key);
+      const enrich = enrichByKey.get(key);
+      if (so === undefined && st === undefined && cov === undefined && enrich === undefined) {
+        continue;
+      }
+      const merged: {
+        odds?: SportyBetOdds;
+        stats?: SportyBetStats;
+        statscoverage?: Record<string, unknown>;
+      } = {};
+      if (so) {
+        // Odds: the sidecar block wins WHOLESALE — the sidecar is the fresher
+        // scrape of the same event, and its block carries the nested families
+        // (combo/half) the lake's tidy odds table structurally cannot hold.
+        // Lake-only keys (none exist in practice) survive the spread order.
+        if (JSON.stringify(e.detail.odds) !== JSON.stringify(so)) oddsRestored++;
+        merged.odds = so;
+      }
+      if (st !== undefined || enrich !== undefined) {
+        const base: Record<string, unknown> = { ...(e.detail.stats ?? {}), ...(st ?? {}) };
+        if (enrich) {
+          // Mirror parseSidecarEvent's enrichment merge: a non-null block is
+          // stamped onto stats even when both sides inside it are null, so the
+          // lake path's detail.stats has the same shape the JSON path's does.
+          for (const [k, v] of Object.entries(enrich)) {
+            if (v != null) base[k] = v;
+          }
+        }
+        if (Object.keys(base).length > 0) merged.stats = base as SportyBetStats;
+      }
+      if (cov !== undefined) merged.statscoverage = cov;
+      e.detail = { ...e.detail, ...merged };
+      index.detailByKey.set(key, e.detail);
+    }
+    if (oddsRestored > 0) {
+      process.stdout.write(
+        `[selectFixtures] overlay: restored sidecar odds/detail on ${oddsRestored} lake fixture(s)\n`
+      );
     }
     // [2026-09-06 evening-run fix — late-listing intake] The overlay above only
     // FILLS odds on rows the lake already has. On an evening re-run the day's
@@ -1018,9 +1091,7 @@ export async function loadSportyBetIndex(
     // scrape hasn't landed yet) must NOT shadow a good JSON sidecar; only an
     // actual populated lake read short-circuits the fallback below.
     if (fromLake && fromLake.events.length > 0) {
-      const merged = await mergeGapFillCache(
-        await overlayAllMarketsFromSidecar(fromLake, today, path)
-      );
+      const merged = await mergeGapFillCache(await overlaySidecarDetail(fromLake, today, path));
       return { ...merged, source: "lake" };
     }
   } catch {

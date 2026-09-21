@@ -795,6 +795,83 @@ describe("loadSportyBetIndex", () => {
     expect(idx?.detailByKey.get(cruzKey)?.eventId).toBe("sr:match:99");
     expect(idx?.events).toHaveLength(2);
   });
+
+  it("[2026-09-21 nothing-omitted fix] overlays the FULL sidecar detail onto lake events — nested odds families (combo/half), enrichment blocks and statscoverage the tidy tables structurally drop", async () => {
+    // The lake's odds table only holds flat {side: price} rows, so a fixture's
+    // combo (nested per-combo sub-objects) and half (win_either_half tree)
+    // prices vanish in the round trip (live 09-21: 68 fixtures' half prices
+    // and 28 fixtures' combo prices absent from the delivered report), and the
+    // xg/availability enrichment lives only in the sidecar's top-level fields.
+    // The overlay must restore the sidecar's whole detail so the rendered
+    // "Raw scrape JSON (full payload, nothing omitted)" dump honors its label
+    // on the lake tier too.
+    vi.mocked(queryParquetRows)
+      .mockResolvedValueOnce([
+        {
+          event_id: "sr:match:1",
+          home: "Arsenal FC",
+          away: "Chelsea FC",
+          league: null,
+          league_id: null,
+          kickoff_utc: null,
+          market_count: 42,
+        },
+      ])
+      .mockResolvedValueOnce([
+        // tidy odds rows: only the flat 1x2 family survived the flatten
+        { event_id: "sr:match:1", market: "1x2", side: "home", price: 2.0, overround: null },
+        { event_id: "sr:match:1", market: "1x2", side: "draw", price: 3.4, overround: null },
+      ])
+      .mockResolvedValueOnce([
+        // one stats subtab survived
+        { event_id: "sr:match:1", subtab: "form", payload_json: '{"home":{"last5":"WWWWW"}}' },
+      ]);
+
+    const sidecarOdds = {
+      "1x2": { home: 2.0, draw: 3.4, away: 3.6 },
+      btts: { yes: 1.85, no: 1.95 },
+      // nested bodies the tidy odds table structurally cannot hold
+      combo: { "1x2_btts": { home_yes: "2.55", home_no: "1.97" } },
+      half: { win_either_half: { home: { yes: 1.12, no: 4.9 } } },
+      allMarkets: [{ id: "1", name: "Match Result" }],
+    };
+    const sidecarStats = { form: { home: { last5: "WWWWW" } } };
+    const p = join(dir, "sidecar.json");
+    await writeFile(
+      p,
+      JSON.stringify({
+        date: TODAY,
+        events: [
+          {
+            home: "Arsenal FC",
+            away: "Chelsea FC",
+            marketCount: 999,
+            eventId: "sr:match:1",
+            odds: sidecarOdds,
+            stats: sidecarStats,
+            statscoverage: { complexstat: true },
+            xg: { home: { xgFor: 1.8 }, away: null },
+            availability: { home: null, away: null },
+          },
+        ],
+      }),
+      "utf8"
+    );
+
+    const idx = await loadSportyBetIndex(TODAY, p);
+    const det = idx?.detailByKey.get(sidecarKey("Arsenal FC", "Chelsea FC"));
+    expect(det).toBeDefined();
+    // odds restored WHOLESALE from the sidecar — nested families back, values
+    // byte-identical to the fresher scrape
+    expect(det?.odds).toEqual(sidecarOdds);
+    // stats subtab restored from the sidecar
+    expect(det?.stats?.form).toEqual(sidecarStats.form);
+    // enrichment blocks merged onto stats, mirroring parseSidecarEvent — a
+    // non-null block is stamped even when both sides inside it are null
+    expect(det?.stats?.xg).toEqual({ home: { xgFor: 1.8 }, away: null });
+    expect(det?.stats?.availability).toEqual({ home: null, away: null });
+    expect(det?.statscoverage).toEqual({ complexstat: true });
+  });
 });
 
 describe("computeH2hAggregate", () => {
