@@ -639,7 +639,17 @@ export function sidecarKey(home: string, away: string): string {
  *  odds-only closing-snapshot endpoint requires. Tries the canonical
  *  sidecarKey match first, falls back to the alias-aware namesMatch scan for
  *  edge cases sidecarKey's normalisation doesn't cover — same two-tier
- *  strategy as findSidecarDetail above. */
+ *  strategy as findSidecarDetail above.
+ *  [2026-09-21 sweep-miss fix] The lake tier never populates the top-level
+ *  `eventId` (its Parquet fixture rows carry `event_id` only inside the
+ *  detail built by unflattenOdds/unflattenStats — dailyStore.ts:152 sets only
+ *  detail.eventId), while the sidecar tier does (parseSidecarEvent sets both).
+ *  The overlay restores detail onto lake events but never the top-level field,
+ *  so EVERY lake-sourced lookup missed and each due fixture's T-30m snapshot
+ *  was silently skipped (live: 1-2 fixtures per tick all evening, candidates
+ *  present, eventIds present in the detail). Check detail.eventId as the
+ *  second tier before the fuzzy scan — mirrors how the report renderers read
+ *  the id (detail-first). */
 export function findSportyBetEventId(
   index: Pick<SportyBetIndex, "events">,
   home: string,
@@ -648,8 +658,9 @@ export function findSportyBetEventId(
   const key = sidecarKey(home, away);
   const exact = index.events.find((e) => sidecarKey(e.home, e.away) === key);
   if (exact?.eventId) return exact.eventId;
+  if (exact?.detail?.eventId) return exact.detail.eventId;
   const fuzzy = index.events.find((e) => namesMatch(e.home, home) && namesMatch(e.away, away));
-  return fuzzy?.eventId;
+  return fuzzy?.eventId ?? fuzzy?.detail?.eventId;
 }
 
 /** Look up a fixture's sidecar detail tolerantly. Tries the exact canonical key

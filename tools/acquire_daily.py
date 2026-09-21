@@ -372,7 +372,17 @@ def run_live_xg_refresh(quiet: bool = False) -> None:
 
 
 def _flatten_odds(event_id: str, date_str: str, odds: Optional[dict], scraped_at: str) -> list[dict]:
-    """Tidy/long-format odds rows: one row per (market, side)."""
+    """Tidy/long-format odds rows: one row per (market, side).
+
+    [2026-09-21 nested-odds completeness] Families whose bodies are NESTED
+    (combo's per-combo sub-objects, half's win_either_half/both_halves/ht_ou
+    tree, any future dict-of-dict body) have no flattenable float sides — the
+    old code silently dropped them (68 half + 28 combo payloads on 2026-09-21
+    alone). Such a family is now written as ONE JSON-payload row
+    (market=<family>, side="payload", price=null, payload_json=<body JSON>)
+    so unflattenOdds can restore it verbatim. Flat families are unchanged.
+    """
+    import json as _json
     if not odds:
         return []
     rows: list[dict] = []
@@ -383,6 +393,7 @@ def _flatten_odds(event_id: str, date_str: str, odds: Optional[dict], scraped_at
         # fold it into overround so the schema stays {market,side,price,overround}
         # without adding a column only AH ever populates.
         line = body.get("line")
+        flat_written = False
         for side, price in body.items():
             if side == "line" or price is None:
                 continue
@@ -393,7 +404,19 @@ def _flatten_odds(event_id: str, date_str: str, odds: Optional[dict], scraped_at
             rows.append({
                 "dt": date_str, "event_id": event_id, "market": market, "side": side,
                 "price": price_f, "overround": float(line) if isinstance(line, (int, float)) else None,
-                "scraped_at": scraped_at,
+                "payload_json": None, "scraped_at": scraped_at,
+            })
+            flat_written = True
+        if not flat_written and len(body) > 0:
+            # No flattenable sides but a non-empty body: nested family —
+            # persist the whole body as JSON so the round-trip is lossless.
+            try:
+                payload = _json.dumps(body, ensure_ascii=False)
+            except (TypeError, ValueError):
+                continue
+            rows.append({
+                "dt": date_str, "event_id": event_id, "market": market, "side": "payload",
+                "price": None, "overround": None, "payload_json": payload, "scraped_at": scraped_at,
             })
     return rows
 

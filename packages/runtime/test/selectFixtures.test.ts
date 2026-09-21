@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { _resetDailyStoreCache } from "../src/dailyStore.js";
 import {
   computeH2hAggregate,
+  findSportyBetEventId,
   loadSportyBetIndex,
   predictabilityScore,
   type SelectionCandidate,
@@ -871,6 +872,40 @@ describe("loadSportyBetIndex", () => {
     expect(det?.stats?.xg).toEqual({ home: { xgFor: 1.8 }, away: null });
     expect(det?.stats?.availability).toEqual({ home: null, away: null });
     expect(det?.statscoverage).toEqual({ complexstat: true });
+  });
+});
+
+describe("findSportyBetEventId", () => {
+  it("resolves the top-level eventId first (sidecar tier)", () => {
+    const idx = index([{ home: "Arsenal FC", away: "Chelsea FC" }]);
+    idx.events[0]!.eventId = "sr:match:1";
+    idx.events[0]!.detail = {
+      eventId: "sr:match:1",
+      odds: null,
+      stats: null,
+      statscoverage: null,
+    };
+    expect(findSportyBetEventId(idx, "Arsenal FC", "Chelsea FC")).toBe("sr:match:1");
+  });
+
+  it("falls back to detail.eventId when the lake leaves the top-level field empty", () => {
+    // [2026-09-21 sweep-miss fix] Regression pin: lake-built events carry the
+    // id only in detail (dailyStore.ts buildDailyIndex) — the sweep's
+    // resolution MUST NOT miss them or every due fixture's T-30m snapshot is
+    // silently skipped ("none had a resolvable eventId" with candidates present).
+    const idx = index([{ home: "7 De Abril RJ", away: "SE Paraty RJ" }]);
+    idx.events[0]!.detail = {
+      eventId: "sr:match:73063474",
+      odds: null,
+      stats: null,
+      statscoverage: null,
+    };
+    expect(findSportyBetEventId(idx, "7 De Abril RJ", "SE Paraty RJ")).toBe("sr:match:73063474");
+  });
+
+  it("returns undefined when neither tier carries an id", () => {
+    const idx = index([{ home: "Arsenal FC", away: "Chelsea FC" }]);
+    expect(findSportyBetEventId(idx, "Arsenal FC", "Chelsea FC")).toBeUndefined();
   });
 });
 

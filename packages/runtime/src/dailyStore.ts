@@ -52,6 +52,11 @@ interface OddsRow {
   side: string;
   price: number | null;
   overround: number | null;
+  /** [2026-09-21 nested-odds completeness] JSON-payload rows (side="payload")
+   *  carry a whole nested odds family verbatim — see tools/acquire_daily.py
+   *  _flatten_odds. Absent (undefined) on older partitions; unflattenOdds
+   *  treats missing as "no payload rows". */
+  payload_json?: string | null;
 }
 
 interface StatsRow {
@@ -75,14 +80,27 @@ function groupBy<T, K>(rows: T[], keyOf: (row: T) => K): Map<K, T[]> {
  *  SportyBetOdds shape flattenSidecarOdds/scanMarkets expect. The Asian
  *  Handicap line travels in the `overround` column at write time
  *  (tools/acquire_daily.py _flatten_odds) — every other market's overround is
- *  always null since the source odds block never carried a `line` key. */
+ *  always null since the source odds block never carried a `line` key.
+ *  [2026-09-21 nested-odds completeness] Nested families (combo/half) travel
+ *  as JSON-payload rows (side="payload", payload_json=<body JSON>) — restored
+ *  verbatim so the lake round-trip is lossless. Rows from older partitions
+ *  have no payload_json column (undefined) and behave exactly as before. */
 function unflattenOdds(rows: OddsRow[]): SportyBetOdds | null {
   if (!rows.length) return null;
-  const out: Record<string, Record<string, number | null>> = {};
+  const out: Record<string, Record<string, number | null> | Record<string, unknown>> = {};
   for (const r of rows) {
+    // JSON-payload row: restore the whole nested family verbatim.
+    if (r.side === "payload" && typeof r.payload_json === "string" && r.payload_json) {
+      try {
+        out[r.market] = JSON.parse(r.payload_json) as Record<string, unknown>;
+      } catch {
+        // corrupt payload — skip, never poison the whole event's odds
+      }
+      continue;
+    }
     if (r.price === null) continue;
     if (!out[r.market]) out[r.market] = {};
-    const bucket = out[r.market];
+    const bucket = out[r.market] as Record<string, number | null>;
     bucket[r.side] = r.price;
     if (r.market === "ah" && r.overround !== null) bucket.line = r.overround;
   }

@@ -69,6 +69,15 @@ SCHEMAS: dict[str, pa.Schema] = {
         ("side", pa.string()),
         ("price", pa.float64()),
         ("overround", pa.float64()),
+        # [2026-09-21 nested-odds completeness] The tidy {market,side,price}
+        # shape structurally cannot hold nested odds families (combo's
+        # per-combo sub-objects, half's win_either_half/both_halves/ht_ou
+        # tree) — _flatten_odds silently dropped 68 half + 28 combo payloads
+        # on 2026-09-21 alone. Round-trip insurance: a family with no
+        # flattenable float sides is written as ONE JSON-payload row
+        # (market=<family>, side="payload", price=null, payload_json=<body>).
+        # Additive nullable column — every existing partition keeps reading.
+        ("payload_json", pa.string()),
         ("scraped_at", pa.string()),
     ]),
     "stats": pa.schema([

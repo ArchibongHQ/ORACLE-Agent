@@ -187,6 +187,58 @@ describe("loadDailyOdds", () => {
     expect(odds?.["1x2"]?.home).toBe(1.76);
   });
 
+  it("restores nested odds families from JSON-payload rows verbatim", async () => {
+    // [2026-09-21 nested-odds completeness] Round-trip pin: a nested family
+    // (half/combo tree) that _flatten_odds persists as a payload row must
+    // come back byte-identical through unflattenOdds — the lake at rest is
+    // now complete for non-overlay consumers (workbook loadDailyOdds).
+    const halfBody = {
+      win_either_half: { home: { yes: 1.5, no: 2.5 } },
+      both_halves: { home: { yes: 4.2 } },
+    };
+    const comboBody = { "1_over_15": { home: 1.9, draw: 2.1 } };
+    mockThreeQueries(FIXTURE_ROWS, [
+      { event_id: "sr:match:1", market: "1x2", side: "home", price: 1.76, overround: null },
+      {
+        event_id: "sr:match:1",
+        market: "half",
+        side: "payload",
+        price: null,
+        overround: null,
+        payload_json: JSON.stringify(halfBody),
+      },
+      {
+        event_id: "sr:match:1",
+        market: "combo",
+        side: "payload",
+        price: null,
+        overround: null,
+        payload_json: JSON.stringify(comboBody),
+      },
+    ], STATS_ROWS);
+    const odds = await loadDailyOdds(DT, "Germany", "Ivory Coast");
+    expect(odds?.["1x2"]?.home).toBe(1.76);
+    expect(odds?.half).toEqual(halfBody);
+    expect(odds?.combo).toEqual(comboBody);
+  });
+
+  it("ignores a corrupt payload row without poisoning the event's other odds", async () => {
+    mockThreeQueries(FIXTURE_ROWS, [
+      { event_id: "sr:match:1", market: "1x2", side: "home", price: 1.76, overround: null },
+      {
+        event_id: "sr:match:1",
+        market: "half",
+        side: "payload",
+        price: null,
+        overround: null,
+        payload_json: "{not valid json",
+      },
+    ], STATS_ROWS);
+    const odds = await loadDailyOdds(DT, "Germany", "Ivory Coast");
+    expect(odds?.["1x2"]?.home).toBe(1.76);
+    expect(odds?.half).toBeUndefined();
+  });
+
   it("returns null when no fixture matches the given names", async () => {
     mockThreeQueries(FIXTURE_ROWS, ODDS_ROWS, STATS_ROWS);
     expect(await loadDailyOdds(DT, "Arsenal", "Chelsea")).toBeNull();

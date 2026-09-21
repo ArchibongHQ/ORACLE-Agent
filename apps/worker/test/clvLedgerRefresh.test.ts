@@ -78,8 +78,12 @@ describe("refreshClvLedgerFromArtifacts", () => {
         home: "Feyenoord",
         away: "FC Utrecht",
         kickoffUtc: "2026-09-20T10:15:00Z",
-        market: "Home Over 1.5",
-        odds: 1.28,
+        // NOTE: closingOddsFor resolves ONLY the 0.5 team-total ladder
+        // (snapshot fields tt_home_05/tt_away_05) — "Home Over 1.5" is
+        // intentionally unresolvable (unresolvable_market), so the fixture
+        // uses the resolvable 0.5 label.
+        market: "Home Over 0.5",
+        odds: 1.1,
       },
     ]);
     // Closing snapshot for the SAME fixture under the pair-key grammar the
@@ -92,7 +96,10 @@ describe("refreshClvLedgerFromArtifacts", () => {
           eventId: "sr:match:1",
           kickoff: "2026-09-20T10:15:00Z",
           snapshotAt: "2026-09-20T09:45:00Z",
-          odds: { ou15: { over: 1.1, under: 6.0 } },
+          odds: {
+            ou15: { over: 1.1, under: 6.0 },
+            tt_home_05: { over: 1.1, under: 5.4 },
+          },
         },
       ]),
       "utf8"
@@ -103,7 +110,9 @@ describe("refreshClvLedgerFromArtifacts", () => {
     })) as { matchedCount: number; meanClvPct: number } | null;
     expect(ledger).not.toBeNull();
     expect(ledger?.matchedCount).toBe(1);
-    expect(ledger?.meanClvPct).toBeCloseTo((1.28 / 1.1 - 1) * 100, 2);
+    // Taken 1.1 vs close 1.1 → CLV exactly 0 (the point of the test is the
+    // JOIN (pair grammar), not the CLV arithmetic — pinned in clvLedger.test).
+    expect(ledger?.meanClvPct).toBeCloseTo((1.1 / 1.1 - 1) * 100, 2);
     const written = join(dir, `clv_ledger_${TODAY}.json`);
     expect(existsSync(written)).toBe(true);
   });
