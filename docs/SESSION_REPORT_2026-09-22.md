@@ -25,6 +25,7 @@ the rebuild, so the running worker is the new code.
 | 10 | Enrichment remainder (B2–B5) | ⏳ queued | the dominant failure class is gone; the rest is incremental |
 | 11 | Availability data refresh | ⛔ needs you | Kaggle credentials on the service account |
 | 12 | P3 / P4 / P5 | ⛔ needs you | owner confirmations and a token |
+| 13 | Settlement shelf (new finding, §5) | ⚠️ next slice | settle job reads a shelf the pipeline stopped writing — design recorded, not rushed |
 
 ---
 
@@ -214,7 +215,41 @@ change to pricing.
 
 ---
 
-## 5. What still needs you (unchanged, nothing was invented)
+## 5. One more thing I found — settlement and calibration are starved
+
+*What I saw while checking today's log for flip evidence:*
+`[resolve] 2026-09-21: no candidate records` and
+`[calibration] skip — ledger or compute_calibration.py missing`. The calibration
+tool is present, so that message is misleading; the real state is that the ledger
+file is **empty** — nothing has settled.
+
+*Root cause (the same fault I fixed for CLV, in a second place).* The
+"resolve yesterday's results" job looks up yesterday's picks in the same frozen
+data shelf the new pipeline stopped writing in August. It finds nothing, and it
+returns early. So:
+
+1. Your picks are not being settled at all — no accuracy record, no per-family
+   breakdown, no home/draw/away bias audit, no CLV-to-result link. That chain has
+   been silent since 22 August.
+2. The calibration auto-tighten I just switched on therefore never runs: its call
+   sits *after* that early return. Flipping it on is harmless (it only ever
+   tightens, and a rejection is never written), but it is currently inert.
+
+*What I did about it.* I did **not** patch it tonight. Settlement is precisely the
+place where a rushed fix writes a wrong ledger and quietly poisons the calibration
+factor — the opposite of what you want. The fix is designed and recorded in
+`handoff.md` §6 (next session's top item): make the daily batch record its shipped
+picks in the shape the settle job expects — the same approach that already works
+for the closing-odds ledger — and move the auto-tighten call above the early
+return so it can learn from any ledger window, even on a quiet day.
+
+*What it costs you meanwhile.* Nothing breaks; the card, the CLV ledger and the
+harness all work. You simply have no settlement statistics and a frozen
+calibration factor until this slice lands.
+
+---
+
+## 6. What still needs you (unchanged, nothing was invented)
 
 | # | Ask | Why it is blocked |
 |---|---|---|
@@ -227,7 +262,7 @@ change to pricing.
 
 ---
 
-## 6. What to watch on the next card (23 September, 09:30 WAT)
+## 7. What to watch on the next card (23 September, 09:30 WAT)
 
 1. `V-HARNESS: PASS (mode=live, ...)` — the harness is enforcing now, not
    observing. Any `QUARANTINE` block means a row failed an invariant and was held
@@ -246,7 +281,7 @@ change to pricing.
 
 ---
 
-## 7. Rollback cheatsheet
+## 8. Rollback cheatsheet
 
 | Flip | Roll back with | Effect |
 |---|---|---|

@@ -27,6 +27,14 @@ P3 board-count semantics · P4 the 39-picks file · P5 SIR token/alternate feed 
 ### 5. Still queued
 Enrichment B2 (FotMob id-join) · B3 (lower-tier alias expansion) · B4 (`enriched>0` regression pin + INSUFFICIENT markers) · B5 (xg funnel widening) · P9 leftovers (B5 cards pricing, player-props beyond shots, F1 cancel/settlement hooks — coverage-gated).
 
+### 6. ⚠️ NEW FINDING (surfaced while verifying the flips) — the SETTLEMENT shelf is dead: same class as A1
+- **Evidence (this morning's log):** `[resolve] 2026-09-21: no candidate records` · `[calibration] skip — ledger or compute_calibration.py missing` (the tool EXISTS — `tools/compute_calibration.py`; the ledger is `[]`, i.e. empty) · `.tmp/oracle-store/oracle_v2026_ledger.json` is literally `[]`.
+- **Root cause (code-verified):** `packages/runtime/src/analyze.ts:426` — `resolveDay` reads `storage.get(STORAGE_KEYS.analysisRecords)`: **the exact same frozen shelf** (`oracle_v2026_analysis_records.json`) that A1 diagnosed for the CLV sweep — the unified-batch pipeline never writes it. So `dayRecords` is empty and lines 429-431 **early-return** (`candidates: 0`).
+- **Two consequences:** (1) nothing settles ⇒ the PR-7 calibration ledger has never accumulated a single bet ⇒ no accuracy, side-bias or per-family settlement stats; (2) **the auto-tighten flipped ON this session never runs at all** — its block sits at `analyze.ts:545`, AFTER the early return, so "runs even when nothing settled today" holds only for a non-empty `dayRecords`. The flip is SAFE (no-op, tighten-only) but currently INERT.
+- **Proposed fix (deliberately NOT rushed at session end — settlement correctness is exactly where a half-measure becomes a wrong ledger):** mirror the proven A1/A2 pattern in the worker — after the daily batch writes `.tmp/top39_final_{date}.json`, merge the shipped picks into `STORAGE_KEYS.analysisRecords` in the `AnalysisRecord` shape `resolveDay`/`calibrationFeed` consume (`fixtureId` `"Home|Away"`, home/away/league/kickoff, market + modelProb + odds, `deterministicTopPick.label`), with a round-trip unit test. Second change worth making in the same slice: move the auto-tighten call ABOVE the early return so its ledger-window estimator still runs on a quiet day (that makes the "on" flip self-healing once any ledger exists).
+- **Owner impact, plainly:** settlement/accuracy tracking has been dead since 2026-08-22 and the calibration factor cannot move until it is alive. Top item next session.
+
+
 
 ## 🚀 SESSION 2026-09-20 — CLV END-TO-END REVIVAL (A1–A3) + VERIFIED DONE/PENDING RECONCILIATION — DELIVERED ✅ / REMAINING ⏳
 
