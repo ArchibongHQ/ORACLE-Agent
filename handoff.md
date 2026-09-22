@@ -1,5 +1,32 @@
-# ⭐ CURRENT — 2026-09-22: N6 FUNNEL TELEMETRY SHIPPED ✅ · CLV A5 LIVE-PROOFED (181 snapshots, ledgers matching) ✅ · HEAD `612dc9b` · dists rebuilt + daemons restarted ⏳ · **NEXT: N6 owner decision — 09-22 funnel shows the tally bar kills tally≥1 candidates FILTERED by rank (over25 model 60% / DQS 45 / tally 0.9 dies for tally<1); then B2–B5, P1 gate, scrap list B9 note**
+# ⭐ CURRENT — 2026-09-22 (pm): OWNER CALL "FLIP EVERYTHING" EXECUTED ✅ · HEAD `40efcb2` · **HARNESS shadow⇒LIVE + CALIB AUTO-TIGHTEN shadow⇒ON verified through the shipped dist parsers; N6 FIXED (slate complement refill — primary tally tier keeps its seats, spare seats refill from evidence-present rows: 09-22 shipped 5/81, replay 50/50); daemons restarted on fresh dists (procs 20:50 > dist 20:47-20:49); plain-English report at `docs/SESSION_REPORT_2026-09-22.md`**. NEXT: read the 09-23 09:30 card's `V-HARNESS: PASS (mode=live)` + `complement-refill:` lines; then enrichment B2–B5; owner still owes P3/P4/P5/B7(V-3 checklist optional)
+# (prior) 2026-09-22: N6 FUNNEL TELEMETRY SHIPPED ✅ · CLV A5 LIVE-PROOFED (181 snapshots, ledgers matching) ✅ · **N6 owner decision — 09-22 funnel shows the tally bar kills tally≥1 candidates FILTERED by rank (over25 model 60% / DQS 45 / tally 0.9 dies for tally<1)**
 # (historical) 2026-09-05 (v2): 50-PICK UNIFICATION + PROTOCOL GATES + AUTO-BOOKING + SIZE FIX — PHASES 0–9 DONE ✅ (9 completed this session, all slices) · BACKLOG PENDING
+
+## 🚀 SESSION 2026-09-22 (pm) — "FLIP EVERYTHING" EXECUTED: HARNESS LIVE + AUTO-TIGHTEN ON + N6 SLATE FIX — DELIVERED ✅ (HEAD `40efcb2`, pushed)
+
+Owner granted blanket permission on the two standing gates and the N6 bar decision. All three executed, verified, and documented in `docs/SESSION_REPORT_2026-09-22.md` (plain English, per-item rationale — the owner-requested artefact).
+
+### 1. Flags flipped (`.env`, not committed by design)
+- `ORACLE_V3_HARNESS=live` — promoted on three consecutive shadow PASSES on real cards (`V-HARNESS: PASS (mode=shadow, V-1 5/5 matched · 0 skipped, V-3 PENDING, quarantine 0 advisory)`; the 09-22 board payload independently records `verdict: PASS`, `V1-TALLY 5/5 exact-matched, 0 skipped`, `V2-STATUS` ok). Live = BOARD-scope failure withholds the board + alerts, ROW-scope failure quarantines just that row (owner 09-17 rule: the card always arrives). `ORACLE_V3_CHECKLIST_REQUIRED` deliberately left unset so V-3 (still PENDING) can never withhold the card.
+- `ORACLE_CALIB_AUTO_TIGHTEN=on` — tighten-only by design: writes `calibration_factor.json` only on an ACCEPTED result (n≥30 usable settled picks, 0.7≤factor≤1.0, Brier strictly improves); a rejection lands in the sidecar report + log and never overwrites a live factor.
+- Verification (NOT a file read — the shipped dist parsers): `node .tmp/_verify_flags.mjs` → `harness raw="live" parsed=live`, `tighten raw="on" parsed=on`, `VL.slateComplementMinTally=0.5` → **VERIFY: PASS**. Daemon restart proven: dists 20:47:36 / 20:48:11 / 20:49:15 < OracleBot node pid 20892 @20:50:11 and OracleWorker node pid 8512 @20:50:14.
+
+### 2. N6 FIXED — slate complement refill (`40efcb2`)
+- **Defect (real 09-22 data):** `viableCount 81`, `fixtureCount 5` — the card shipped 5 rows against the locked 50-fixture law while floor-passing rows died on the tally bar alone (`floors: 53/81 ... over25 (model 60% / DQS 45 / tally 0.9)`), and tally-supremacy ranking buries sub-1 tallies anyway, so loosening VL floors could not refill.
+- **Contract now:** TWO TIERS. (1) PRIMARY law untouched — `tallyScore >= 1` rows board first, always; on any day the primary tier has `outputSize` fixtures the slate is byte-identical to before. (2) REFILL — remaining seats fill from the best data-supported rows that clear BOTH VL floors (minModelProb 0.35 / minDqsForSlate 40) AND `tally >= VL.slateComplementMinTally` (new, default **0.5**); tally 0 / sub-bar / non-finite NEVER board (no padding). Refill rows carry `slateComplement: true`; funnel gains `complementEligible` / `complementUsed`; new log line `[selectLumpedSlate] complement-refill: N/M eligible rows boarded ... slate X/50`; the `funnel:` line now ends with `complement-eligible=N (refill bar tally>=0.5)`. Honesty flags unchanged: a refill row keeps `dataSupport: false` and `methodologyApplied: true`.
+- **Rollback:** `ORACLE_SLATE_COMPLEMENT_MIN_TALLY=1` (or `complementMinTally: 1` per call) = exactly the pre-fix slate; `git revert 40efcb2` reverts the slice.
+- **Tests:** NEW `packages/engine/test/slateComplementFill.test.ts` (5: field only ships after primary; the 81-row/5-primary N6 case now fills **50** with 45 refills; unverified tallies never board even with seats free; refill rows' honesty flags; floor-failing rows are never refill-eligible) + `tallySlateRank.test.ts` amended to the two-tier contract with a `complementMinTally:1` pre-fix twin + `slateUnification.test.ts` funnel contract extended. **Engine 68 files/1354 green** (was 67/1348) · runtime **898** green · worker **115** green · typecheck **19/19** · biome clean · pre-commit hook (typecheck + biome) passed.
+- **Real-data A/B status (honest):** the before-half is today's real telemetry (5 rows, `floors: 53/81`); the after-half is the deterministic 81/5 replay (→50) — the LIVE count lands on the 09-23 09:30 card's `complement-refill:` line. No number was invented.
+
+### 3. Owner asks still open (unchanged, nothing fabricated)
+P3 board-count semantics · P4 the 39-picks file · P5 SIR token/alternate feed · B7 Kaggle credentials (availability CSV 102.3d stale — `no Kaggle credentials found` in this morning's log) · V-3 hand spot-check (optional now that the checklist is not required) · F1 CLV coverage clock (18 snapshots ≪ 60%/7d bar).
+
+### 4. Watch list for the 09-23 card
+`V-HARNESS: PASS (mode=live, ...)`; the `funnel:` + `complement-refill:` pair (how many seats the tally tier filled vs the refill covered; a short slate then means the VL floors ran out — a data shortage, not a selection bug); the 09-23 CLV ledger matched count; `webGate: BLOCKED` appeared on 09-22 (all 8 external-prediction providers failed/absent — consensus correctly zeroed, rank ran data-only) — fine once, needs attention if it repeats.
+
+### 5. Still queued
+Enrichment B2 (FotMob id-join) · B3 (lower-tier alias expansion) · B4 (`enriched>0` regression pin + INSUFFICIENT markers) · B5 (xg funnel widening) · P9 leftovers (B5 cards pricing, player-props beyond shots, F1 cancel/settlement hooks — coverage-gated).
+
 
 ## 🚀 SESSION 2026-09-20 — CLV END-TO-END REVIVAL (A1–A3) + VERIFIED DONE/PENDING RECONCILIATION — DELIVERED ✅ / REMAINING ⏳
 
