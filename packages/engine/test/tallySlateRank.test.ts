@@ -59,18 +59,49 @@ describe("tally-supremacy slate rank", () => {
     expect(selected[0]?.home).toBe("HI");
   });
 
-  it("below-bar tallies never board; absent tally stays fail-open", () => {
+  it("primary tier boards first; a sub-1 tally only REFILLS, and zero tally never boards", () => {
+    // [2026-09-22 N6 fix — owner call "flip everything"] AMENDED CONTRACT.
+    // The tally bar (tallyScore >= 1) is still the PRIMARY law and its rows
+    // always board first. What changed: a slate the primary tier cannot fill is
+    // now refilled from rows that clear the VL floors AND
+    // VL.slateComplementMinTally (0.5), so the owner's 50-fixture law is no
+    // longer silently broken (the 2026-09-22 card shipped 5 of 81). A row with
+    // no verified indicator at all (tally 0) still never boards.
     const deduped = [
       mk({ home: "ZERO", away: "A", tallyScore: 0 }),
       mk({ home: "THIN", away: "B", tallyScore: 0.9 }),
       mk({ home: "GOOD", away: "C", tallyScore: 1.0 }),
       mk({ home: "LEG", away: "D" /* no tally: legacy fail-open */ }),
     ];
-    const { selected, selectedFixtures } = selectLumpedSlate(deduped, 50);
+    const { selected, selectedFixtures, funnel } = selectLumpedSlate(deduped, 50);
+    const homes = selected.map((s) => s.home);
+    expect(homes).not.toContain("ZERO");
+    expect(homes).toEqual(expect.arrayContaining(["GOOD", "LEG"]));
+    expect(homes).toContain("THIN");
+    expect(homes[0]).toBe("GOOD"); // primary tier leads; refill rows trail
+    const thin = selected.find((s) => s.home === "THIN");
+    expect(thin?.slateComplement).toBe(true);
+    expect(thin?.dataSupport).toBe(false); // honest: not every indicator fired
+    expect(selected.find((s) => s.home === "GOOD")?.slateComplement).toBeUndefined();
+    expect(funnel.complementEligible).toBe(1);
+    expect(funnel.complementUsed).toBe(1);
+    expect(funnel.filled).toBe(selected.length);
+    expect(selectedFixtures.size).toBe(selected.length);
+  });
+
+  it("complementMinTally:1 restores the pre-fix slate (primary tier only, no refill)", () => {
+    const deduped = [
+      mk({ home: "ZERO", away: "A", tallyScore: 0 }),
+      mk({ home: "THIN", away: "B", tallyScore: 0.9 }),
+      mk({ home: "GOOD", away: "C", tallyScore: 1.0 }),
+      mk({ home: "LEG", away: "D" /* no tally: legacy fail-open */ }),
+    ];
+    const { selected, funnel } = selectLumpedSlate(deduped, 50, { complementMinTally: 1 });
     const homes = selected.map((s) => s.home);
     expect(homes).not.toContain("ZERO");
     expect(homes).not.toContain("THIN");
     expect(homes).toEqual(expect.arrayContaining(["GOOD", "LEG"]));
-    expect(selectedFixtures.size).toBe(selected.length);
+    expect(funnel.complementEligible).toBe(0);
+    expect(funnel.complementUsed).toBe(0);
   });
 });

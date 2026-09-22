@@ -109,6 +109,20 @@ export const VL = {
    *  shipped a DQS-13 pick in a tier-D chaotic league — the engine had the
    *  guardrail but never required it for selection. */
   minDqsForSlate: num("VL_MIN_DQS_SLATE", 40, 0, 100),
+  /** [2026-09-22 N6 fix — owner call "flip everything"] COMPLEMENT-REFILL floor.
+   *  The tally-supremacy bar (`tallyScore >= 1`) is the PRIMARY slate law and is
+   *  unchanged. But the owner law that the card carries exactly 50 fixtures and
+   *  the tally law can conflict: on 2026-09-22 the funnel showed the bar killing
+   *  otherwise-floor-passing rows (e.g. `over25 model 60% / DQS 45 / tally 0.9`)
+   *  so only 5 fixtures boarded. When the primary tier cannot fill `outputSize`,
+   *  `selectLumpedSlate` refills the remaining seats from the BEST
+   *  data-supported rows that clear the VL floors AND carry at least this many
+   *  verified indicators — an evidence-present complement, never filler. A row
+   *  below this bar (including tally 0 / no verified indicator) NEVER boards.
+   *  Set to 1 to disable the refill entirely (byte-identical to the pre-fix
+   *  slate); the refilled rows carry `slateComplement: true` and are counted in
+   *  the funnel (`complementEligible` / `complementUsed`). */
+  slateComplementMinTally: num("SLATE_COMPLEMENT_MIN_TALLY", 0.5, 0, 1),
   /** [2026-09-06 — owner confluence directive] A fixture whose data shows
    *  goal-richness from at least this many INDEPENDENT indicators (FT-goals
    *  trend, FH/SH goal share, real xG, O2.5 base rate, BTTS rates, SOT attack

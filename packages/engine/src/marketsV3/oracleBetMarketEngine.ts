@@ -2043,9 +2043,18 @@ export interface OracleBetCandidate {
    *  candidate conviction tier is D/E — so its stake is capped and the row is
    *  flagged inline. [2026-09-19] This is NO LONGER a "filler included to
    *  reach the 50 slate" marker: the slate pads with nothing (see
-   *  selectLumpedSlate — it ships only what clears the evidence floor, up to
-   *  `outputSize`). The flag survives purely as an honest low-tier warning. */
+   *  selectLumpedSlate — it ships what clears the evidence floor, up to
+   *  `outputSize`). The flag survives purely as an honest low-tier warning.
+   *  [2026-09-22 N6 fix] The row that actually refills an unfilled slate is
+   *  marked separately by `slateComplement` — never conflate the two. */
   fillerTier3?: boolean;
+  /** [2026-09-22 N6 fix — owner call "flip everything"] TRUE when this row
+   *  boarded through the tally-supremacy COMPLEMENT refill (below the primary
+   *  `tallyScore >= 1` bar, above VL.slateComplementMinTally) because the
+   *  primary tier could not fill the owner's 50-fixture slate. Absent on every
+   *  primary row — so the report, the ledger and the booking path can always
+   *  tell a law-abiding pick from a refill. */
+  slateComplement?: boolean;
   /** [2026-09-06 — one-row-per-fixture] A fixture's SECOND qualifying +EV
    *  market, attached to its single ranked row (never a second ranked row —
    *  the slate contract is `outputSize` FIXTURES). Rendered inline beside the
@@ -7355,6 +7364,19 @@ function dataSupportScoreOf(c: OracleBetCandidate, minModelProb: number): number
  * caps by conviction tier: A/B 1.5% · C 0.5% · D/E 0.25%. Fillers (league tier
  * 3/4 or candidate tier D/E) carry `fillerTier3` inline.
  *
+ * [2026-09-22 N6 fix — owner call "flip everything"] TWO-TIER SELECTION. The
+ * tally-supremacy bar (`tallyScore >= 1`) stays the PRIMARY law and every
+ * primary row still outranks every refill row. But the owner's 50-fixture law
+ * was being silently broken whenever fewer than `outputSize` fixtures cleared
+ * that single bar (2026-09-22: 5 rows boarded out of 81 candidates while
+ * floor-passing tally-0.9 rows died). So the slate now REFILLS the remaining
+ * seats from the best data-supported rows that clear the VL floors and carry
+ * ≥ VL.slateComplementMinTally verified indicators — evidence present, never
+ * filler, and a row with no verified indicator (tally 0) still never boards.
+ * Each refill row carries `slateComplement: true`; the funnel reports
+ * `complementEligible` / `complementUsed`. `complementMinTally: 1` (or
+ * ORACLE_SLATE_COMPLEMENT_MIN_TALLY=1) restores the pre-fix slate exactly.
+ *
  * Pure (module-level helpers only) so the §9 invariants are unit-testable.
  * Sorts `deduped` in place (same as the pre-refactor behavior — downstream
  * `verdictTable`/`viableCount` read the ranked order).
@@ -7369,11 +7391,28 @@ export interface SlateFunnel {
   filled: number;
   outputSize: number;
   cappedBySize: boolean;
+  /** [2026-09-22 N6 fix] Floor-passing rows that failed the primary tally bar
+   *  but clear VL.slateComplementMinTally — i.e. the rows the refill MAY use. */
+  complementEligible: number;
+  /** [2026-09-22 N6 fix] How many of those actually boarded (seats left after
+   *  the primary tier). 0 ⇒ the primary tier filled the slate on merit. */
+  complementUsed: number;
+}
+
+/** [2026-09-22 N6 fix] Per-call overrides for the slate selection laws. The
+ *  refill bar is env-tunable via VL.slateComplementMinTally; this hook exists so
+ *  the contract tests can exercise BOTH the refilling and the pre-fix
+ *  (`complementMinTally: 1` ⇒ disabled) behaviour deterministically. */
+export interface SlateSelectOpts {
+  /** Minimum verified-indicator count for a complement (refill) row. 1 disables
+   *  the refill (every tally ≥ 1 row is already primary). */
+  complementMinTally?: number;
 }
 
 export function selectLumpedSlate(
   deduped: OracleBetCandidate[],
-  outputSize: number
+  outputSize: number,
+  opts: SlateSelectOpts = {}
 ): { selected: OracleBetCandidate[]; selectedFixtures: Set<string>; funnel: SlateFunnel } {
   const consensusBoost: Record<LeagueTier, number> = { 1: 0.05, 2: 0.03, 3: 0.01, 4: 0 };
   const consensusOf = (c: OracleBetCandidate): number =>
@@ -7548,18 +7587,44 @@ export function selectLumpedSlate(
   const vetted: OracleBetCandidate[] = [];
   const floorsRejected: string[] = [];
   // [2026-09-22 N6 funnel telemetry] Per-floor rejection counts — pure
-  // diagnostics riding the existing loop (no behavior change). Tomorrow's card
-  // will say exactly where the funnel collapses (VL floor vs tally bar).
+  // diagnostics riding the existing loop (no behavior change to the floors).
+  // The card says exactly where the funnel collapses (VL floor vs tally bar).
+  // [2026-09-22 N6 fix] The same loop now collects the COMPLEMENT tier: rows
+  // that clear the VL floors and the (lower) complement bar — eligible to
+  // refill seats the primary tally tier leaves empty. The primary tier and its
+  // bar are untouched.
+  const TALLY_BAR = 1;
+  const complementMinTally = opts.complementMinTally ?? VL_CONSTS.slateComplementMinTally;
+  // ≥ TALLY_BAR ⇒ nothing to refill with (every qualifying row is primary).
+  const refillEnabled = complementMinTally < TALLY_BAR;
+  const complement: OracleBetCandidate[] = [];
   let tallyBarRejected = 0;
   let modelProbRejected = 0;
   let dqsRejected = 0;
+  // Absent tally ⇒ legacy/synthetic candidate ⇒ fail-open (unchanged).
+  const clearsTallyBar = (c: OracleBetCandidate, bar: number): boolean => {
+    const t = c.tallyScore;
+    if (t == null) return true;
+    return (Number.isFinite(t) ? t : 0) >= bar;
+  };
   for (const c of deduped) {
-    const tallyBar = c.tallyScore == null ? true : (c.tallyScore ?? 0) >= 1;
-    if (passesSlateFloor(c) && tallyBar) vetted.push(c);
+    const primaryTier = clearsTallyBar(c, TALLY_BAR);
+    if (passesSlateFloor(c) && primaryTier) vetted.push(c);
     else {
-      if (!tallyBar) tallyBarRejected += 1;
+      if (!primaryTier) tallyBarRejected += 1;
       if ((c.modelProb ?? 0) < MIN_MODEL_PROB) modelProbRejected += 1;
       if ((c.dqs ?? 0) < MIN_DQS_SLATE) dqsRejected += 1;
+      // [N6 fix] Evidence-present refill candidate: clears BOTH VL floors,
+      // sits below the primary tally bar, and carries at least the complement
+      // bar of verified indicators (0 ⇒ never boards, as the tally law says).
+      if (
+        refillEnabled &&
+        passesSlateFloor(c) &&
+        !primaryTier &&
+        clearsTallyBar(c, complementMinTally)
+      ) {
+        complement.push(c);
+      }
       floorsRejected.push(
         `${c.marketType} (model ${((c.modelProb ?? 0) * 100).toFixed(0)}% / DQS ${c.dqs ?? 0} / tally ${(c.tallyScore ?? -1).toFixed(1)})`
       );
@@ -7570,7 +7635,7 @@ export function selectLumpedSlate(
       `[selectLumpedSlate] floors: ${floorsRejected.length}/${preFloor} below VL.minModelProb ${MIN_MODEL_PROB} / VL.minDqsForSlate ${MIN_DQS_SLATE} — excluded from selection (${floorsRejected.slice(0, 8).join(", ")})\n`
     );
     process.stdout.write(
-      `[selectLumpedSlate] funnel: pre=${preFloor} vetted=${vetted.length} tallyBar-out=${tallyBarRejected} modelProb-out=${modelProbRejected} dqs-out=${dqsRejected}\n`
+      `[selectLumpedSlate] funnel: pre=${preFloor} vetted=${vetted.length} tallyBar-out=${tallyBarRejected} modelProb-out=${modelProbRejected} dqs-out=${dqsRejected} complement-eligible=${complement.length} (refill bar tally>=${complementMinTally})\n`
     );
   }
 
@@ -7612,11 +7677,19 @@ export function selectLumpedSlate(
   // qualifying +EV market is attached to its single row as `companionPick`
   // (never a second ranked row). selected.length === selectedFixtures.size.
   const companionCandidates = new Map<string, OracleBetCandidate[]>();
+  // [2026-09-22 N6 fix] FILL ORDER: the tally-law PRIMARY tier first, then the
+  // evidence-present refill tier. The concatenation is stable, so a refill row
+  // can never displace a primary row; on any day the primary tier has 50
+  // fixtures the slate is byte-identical to the pre-fix behaviour.
+  const fillOrder: readonly OracleBetCandidate[] =
+    complement.length > 0 ? [...vetted, ...complement] : vetted;
+  const complementSet = new Set<OracleBetCandidate>(complement);
+  let complementUsed = 0;
   const stakeCapOf = (c: OracleBetCandidate): number => {
     const t = candTierIdx(c.tier);
     return t <= 1 ? 1.5 : t === 2 ? 0.5 : 0.25;
   };
-  for (const c of vetted) {
+  for (const c of fillOrder) {
     if (selectedFixtures.size >= outputSize) break;
     const fxKey = `${c.home.toLowerCase()}|${c.away.toLowerCase()}`;
     let fams = familyUsedPerFixture.get(fxKey);
@@ -7680,9 +7753,12 @@ export function selectLumpedSlate(
     //   tallyContext       ← what it beat (candidate count + runner-up margin)
     const tRank = fixtureTallyRank.get(fxKey);
     const tallyScore = c.tallyScore;
+    const isComplement = complementSet.has(c);
+    if (isComplement) complementUsed += 1;
     selected.push({
       ...c,
       ...(lt >= 3 || candTierIdx(c.tier) >= 3 ? { fillerTier3: true } : {}),
+      ...(isComplement ? { slateComplement: true } : {}),
       dataSupport: tallyScore != null && tallyScore >= 1,
       methodologyApplied: tallyScore != null,
       ...(tRank
@@ -7698,6 +7774,14 @@ export function selectLumpedSlate(
       stakeCapPct: cap,
       ...(c.stakePct != null ? { stakePct: Math.min(c.stakePct, cap) } : {}),
     });
+  }
+  // [2026-09-22 N6 fix] The refill is never silent: say how many evidence-
+  // present rows boarded and where the slate ended up against the owner's
+  // 50-fixture law.
+  if (complement.length > 0) {
+    process.stdout.write(
+      `[selectLumpedSlate] complement-refill: ${complementUsed}/${complement.length} eligible rows boarded (refill bar tally>=${complementMinTally}) — slate ${selected.length}/${outputSize}\n`
+    );
   }
   // Attach each fixture's best companion (by EV) to its single ranked row.
   for (const row of selected) {
@@ -7815,6 +7899,8 @@ export function selectLumpedSlate(
     filled: selected.length,
     outputSize,
     cappedBySize: selectedFixtures.size >= outputSize,
+    complementEligible: complement.length,
+    complementUsed,
   };
   return { selected, selectedFixtures, funnel };
 }

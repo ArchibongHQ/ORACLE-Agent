@@ -768,6 +768,11 @@ describe("[2026-09-22 — N6 funnel telemetry] selectLumpedSlate funnel contract
     expect(funnel.modelProbRejected).toBe(1);
     expect(funnel.dqsRejected).toBe(1);
     expect(funnel.distinctFixturesVetted).toBe(1);
+    // [2026-09-22 N6 fix] F2 clears both VL floors and carries tally 0.5 — the
+    // refill tier's floor exactly — so it is eligible AND used (seats are free).
+    expect(funnel.complementEligible).toBe(1);
+    expect(funnel.complementUsed).toBe(1);
+    expect(funnel.filled).toBe(2);
     expect(
       funnel.filled + (funnel.outputSize - Math.min(funnel.outputSize, 50))
     ).toBeGreaterThanOrEqual(funnel.filled);

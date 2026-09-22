@@ -331,6 +331,7 @@ export type {
   OracleEngineOdds,
   ScorelineRow,
   SlateFunnel,
+  SlateSelectOpts,
   V3AllGateOutcome,
   V3AllMarketsAssessment,
   V3AllMarketsPenaltyFlags,
