@@ -330,6 +330,7 @@ export type {
   OracleEngineGapFill,
   OracleEngineOdds,
   ScorelineRow,
+  SlateFunnel,
   V3AllGateOutcome,
   V3AllMarketsAssessment,
   V3AllMarketsPenaltyFlags,

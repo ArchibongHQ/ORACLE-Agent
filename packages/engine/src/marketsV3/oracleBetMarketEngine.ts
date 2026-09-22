@@ -7359,10 +7359,22 @@ function dataSupportScoreOf(c: OracleBetCandidate, minModelProb: number): number
  * Sorts `deduped` in place (same as the pre-refactor behavior — downstream
  * `verdictTable`/`viableCount` read the ranked order).
  */
+export interface SlateFunnel {
+  preFloor: number;
+  vetted: number;
+  tallyBarRejected: number;
+  modelProbRejected: number;
+  dqsRejected: number;
+  distinctFixturesVetted: number;
+  filled: number;
+  outputSize: number;
+  cappedBySize: boolean;
+}
+
 export function selectLumpedSlate(
   deduped: OracleBetCandidate[],
   outputSize: number
-): { selected: OracleBetCandidate[]; selectedFixtures: Set<string> } {
+): { selected: OracleBetCandidate[]; selectedFixtures: Set<string>; funnel: SlateFunnel } {
   const consensusBoost: Record<LeagueTier, number> = { 1: 0.05, 2: 0.03, 3: 0.01, 4: 0 };
   const consensusOf = (c: OracleBetCandidate): number =>
     c.consensus + (consensusBoost[leagueTier(c.league)] ?? 0);
@@ -7535,17 +7547,30 @@ export function selectLumpedSlate(
   const preFloor = deduped.length;
   const vetted: OracleBetCandidate[] = [];
   const floorsRejected: string[] = [];
+  // [2026-09-22 N6 funnel telemetry] Per-floor rejection counts — pure
+  // diagnostics riding the existing loop (no behavior change). Tomorrow's card
+  // will say exactly where the funnel collapses (VL floor vs tally bar).
+  let tallyBarRejected = 0;
+  let modelProbRejected = 0;
+  let dqsRejected = 0;
   for (const c of deduped) {
     const tallyBar = c.tallyScore == null ? true : (c.tallyScore ?? 0) >= 1;
     if (passesSlateFloor(c) && tallyBar) vetted.push(c);
-    else
+    else {
+      if (!tallyBar) tallyBarRejected += 1;
+      if ((c.modelProb ?? 0) < MIN_MODEL_PROB) modelProbRejected += 1;
+      if ((c.dqs ?? 0) < MIN_DQS_SLATE) dqsRejected += 1;
       floorsRejected.push(
         `${c.marketType} (model ${((c.modelProb ?? 0) * 100).toFixed(0)}% / DQS ${c.dqs ?? 0} / tally ${(c.tallyScore ?? -1).toFixed(1)})`
       );
+    }
   }
   if (floorsRejected.length > 0) {
     process.stdout.write(
       `[selectLumpedSlate] floors: ${floorsRejected.length}/${preFloor} below VL.minModelProb ${MIN_MODEL_PROB} / VL.minDqsForSlate ${MIN_DQS_SLATE} — excluded from selection (${floorsRejected.slice(0, 8).join(", ")})\n`
+    );
+    process.stdout.write(
+      `[selectLumpedSlate] funnel: pre=${preFloor} vetted=${vetted.length} tallyBar-out=${tallyBarRejected} modelProb-out=${modelProbRejected} dqs-out=${dqsRejected}\n`
     );
   }
 
@@ -7777,7 +7802,21 @@ export function selectLumpedSlate(
     }
   }
 
-  return { selected, selectedFixtures };
+  const distinctFixturesVetted = new Set(
+    vetted.map((c) => `${c.home.toLowerCase()}|${c.away.toLowerCase()}`)
+  ).size;
+  const funnel: SlateFunnel = {
+    preFloor,
+    vetted: vetted.length,
+    tallyBarRejected,
+    modelProbRejected,
+    dqsRejected,
+    distinctFixturesVetted,
+    filled: selected.length,
+    outputSize,
+    cappedBySize: selectedFixtures.size >= outputSize,
+  };
+  return { selected, selectedFixtures, funnel };
 }
 
 function buildEmptyAbsoluteSelection(): EngineAbsoluteSelection {

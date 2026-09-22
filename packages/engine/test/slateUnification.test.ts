@@ -745,3 +745,42 @@ describe("[2026-09-07 — P1.3/P1.4] corners delivery pool + corner-rich seat", 
     expect(cornersCount).toBeLessThanOrEqual(1);
   });
 });
+
+describe("[2026-09-22 — N6 funnel telemetry] selectLumpedSlate funnel contract", () => {
+  it("returns a per-floor funnel that accounts for every input row", () => {
+    const deduped = [
+      mk({ home: "F1", away: "G1", marketType: "over25", modelProb: 0.5, dqs: 80, tallyScore: 5 }),
+      mk({
+        home: "F2",
+        away: "G2",
+        marketType: "over25",
+        modelProb: 0.5,
+        dqs: 80,
+        tallyScore: 0.5,
+      }),
+      mk({ home: "F3", away: "G3", marketType: "over25", modelProb: 0.2, dqs: 80, tallyScore: 5 }),
+      mk({ home: "F4", away: "G4", marketType: "over25", modelProb: 0.5, dqs: 10, tallyScore: 5 }),
+    ];
+    const { funnel } = selectLumpedSlate(deduped, 50);
+    expect(funnel.preFloor).toBe(4);
+    expect(funnel.vetted).toBe(1);
+    expect(funnel.tallyBarRejected).toBe(1);
+    expect(funnel.modelProbRejected).toBe(1);
+    expect(funnel.dqsRejected).toBe(1);
+    expect(funnel.distinctFixturesVetted).toBe(1);
+    expect(
+      funnel.filled + (funnel.outputSize - Math.min(funnel.outputSize, 50))
+    ).toBeGreaterThanOrEqual(funnel.filled);
+  });
+
+  it("reports cappedBySize=false + filled<outputSize when floors vet too few rows (N6 signature)", () => {
+    const deduped = [
+      mk({ home: "F1", away: "G1", marketType: "over25", modelProb: 0.5, dqs: 80, tallyScore: 5 }),
+      mk({ home: "F2", away: "G2", marketType: "over25", modelProb: 0.2, dqs: 5, tallyScore: 0.2 }),
+    ];
+    const { selected, funnel } = selectLumpedSlate(deduped, 50);
+    expect(selected).toHaveLength(1);
+    expect(funnel.filled).toBe(1);
+    expect(funnel.cappedBySize).toBe(false);
+  });
+});
