@@ -285,10 +285,49 @@ def slug(team: str) -> str:
     return s.strip("_")
 
 
+def _teams_from_sidecar(date_str: str) -> list[tuple[str, Optional[str], int]]:
+    """[2026-09-20 B1] Sidecar fallback for the enrichment team universe.
+    The 09-20 zero-match day was an ORDERING race, not a join failure: a
+    back-online re-acquisition can rewrite the lake `fixtures` partition
+    (empty or partial) exactly while runNewsEnrichment is between its
+    `ds.read_table("fixtures", ...)` and its per-source passes — every source
+    then logs teams_matched:0/0 and the news partition ships as rows:0 even
+    though the sidecar had 300 events. The sidecar JSON is written by the
+    SAME acquire run and is always date-consistent (`date` field checked), so
+    it is a safe team-universe fallback. Pure best-effort: unreadable/missing
+    sidecar returns [] and the lake read stands alone."""
+    # The scraper sidecar (scrape_fixtures SPORTYBET_SIDECAR_PATH) — enrich_news
+    # always runs with cwd=repo-root (runPythonScript's cwd: ROOT), so the
+    # relative path is stable.
+    p = os.path.join(".tmp", "fixtures", "sportybet_today.json")
+    try:
+        with open(p, "r", encoding="utf-8") as fh:
+            raw = json.load(fh)
+        if raw.get("date") != date_str or not isinstance(raw.get("events"), list):
+            return []
+    except (OSError, ValueError):
+        return []
+    out: list[tuple[str, Optional[str], int]] = []
+    seen: set[str] = set()
+    for ev in raw["events"]:
+        for side in ("home", "away"):
+            name = ev.get(side)
+            if not name or not isinstance(name, str) or name in seen:
+                continue
+            seen.add(name)
+            mc = ev.get("marketCount") or 0
+            if not isinstance(mc, int) or mc < 0:
+                mc = 0
+            out.append((name, ev.get("league"), mc))
+    return out
+
+
 def teams_for_date(date_str: str) -> list[tuple[str, Optional[str], int]]:
-    """Unique (team, league, market_count) from today's lake fixtures partition.
-    league/market_count are best-effort context from the team's first-seen fixture
-    (market_count takes the max across all of that team's fixtures today)."""
+    """Unique (team, league, market_count) for today's slate. Primary source:
+    the lake `fixtures` partition. [2026-09-20 B1] Falls back to the scraper
+    sidecar when the lake partition is empty/absent — the empty-lake window
+    during a back-online re-acquisition previously zeroed the whole enrichment
+    run (teams:0 rows:0) even though the sidecar held the full slate."""
     fixtures = ds.read_table("fixtures", date_str)
     by_team: dict[str, tuple[Optional[str], int]] = {}
     for fx in fixtures:
@@ -303,7 +342,9 @@ def teams_for_date(date_str: str) -> list[tuple[str, Optional[str], int]]:
                 by_team[name] = (league, mc)
             elif mc > prev[1]:
                 by_team[name] = (prev[0] or league, mc)
-    return [(name, league, mc) for name, (league, mc) in by_team.items()]
+    if by_team:
+        return [(name, league, mc) for name, (league, mc) in by_team.items()]
+    return _teams_from_sidecar(date_str)
 
 
 def is_perplexity_eligible(league: Optional[str], market_count: int) -> bool:

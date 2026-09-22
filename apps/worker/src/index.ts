@@ -903,12 +903,16 @@ if (!IS_ONE_SHOT) {
     timezone: WAT_TZ,
   });
 
-  // 6b. Daily catalog-diff refresh — 09:50 WAT ([2026-09-10 data-health]).
-  //  The overlay artifact previously only updated in the Saturday weekly
-  //  chain; a swallowed run left it 4.9d stale on the health line. Cheap
-  //  (--diff-only, reads the sidecar already on disk), so it now runs daily
-  //  after the 09:30 acquisition. Also still runs in the weekly chain.
-  cron.schedule("50 9 * * *", () => logJob("catalog-diff@09:50-WAT", runCatalogDiffRefresh), {
+  // 6b. Daily catalog-diff refresh — 09:42 WAT ([2026-09-10 data-health];
+  //  moved from 09:50 on 2026-09-20). 09:50 ran AFTER the 09:30 report slot's
+  //  acquisition+render chain had already consumed the overlay artifact, so
+  //  the day's card always rendered on the PREVIOUS day's overlay (verified
+  //  09-20: report 08:20WAT consumed overlay 22.0h old while the 09:50 cron
+  //  wrote a fresh one minutes later). 09:42 sits after the 09:30 acquisition
+  //  lands the sidecar (--diff-only reads the sidecar already on disk) and
+  //  before the hourly enriched-followup re-render can consume it. Cheap.
+  //  Also still runs in the weekly chain.
+  cron.schedule("42 9 * * *", () => logJob("catalog-diff@09:42-WAT", runCatalogDiffRefresh), {
     timezone: WAT_TZ,
   });
 
