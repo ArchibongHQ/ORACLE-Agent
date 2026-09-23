@@ -54,6 +54,11 @@ def test_a_failing_event_id_is_skipped_not_fatal(monkeypatch):
 
 
 def test_output_only_contains_whitelisted_fields(monkeypatch):
+    # [2026-09-23] Payload updated: tt_home_05/tt_away_05 are whitelisted since
+    # 5604959 (team-total picks dominate the slate, the CLV ledger must resolve
+    # them), so the previous "tt_home_05 not in result" assertion had gone stale
+    # and no longer proved anything. Non-whitelisted fields are now injected
+    # explicitly, which is what this test exists to detect.
     def fake_parse_odds(markets_data):
         # Simulate _parse_odds' real full shape, including fields NOT in the whitelist.
         return {
@@ -67,6 +72,10 @@ def test_output_only_contains_whitelisted_fields(monkeypatch):
             "dc": None,
             "dnb": None,
             "ah": None,
+            # NOT whitelisted — must be filtered out by fetch_closing_odds.
+            "tt_home_15": {"over": "2.4", "under": "1.5"},
+            "cs_10": {"yes": "7.0"},
+            "ou05": {"over": "1.05", "under": "8.0"},
         }
 
     monkeypatch.setattr(cos, "_sb_get", lambda url: _fake_event_payload())
@@ -74,9 +83,15 @@ def test_output_only_contains_whitelisted_fields(monkeypatch):
     monkeypatch.setattr(cos, "time", type("T", (), {"sleep": staticmethod(lambda s: None)}))
 
     result = cos.fetch_closing_odds(["sr:match:111"])
+    out = result["sr:match:111"]
 
-    assert set(result["sr:match:111"].keys()) == set(cos._SNAPSHOT_FIELDS)
-    assert "tt_home_05" not in result["sr:match:111"]
+    # The projection is exactly the whitelist: nothing extra, nothing missing.
+    assert set(out.keys()) == set(cos._SNAPSHOT_FIELDS)
+    # Off-whitelist keys are dropped (the filter's whole purpose).
+    for leaked in ("tt_home_15", "cs_10", "ou05"):
+        assert leaked not in out, f"{leaked} leaked past the whitelist"
+    # ...while the CLV-relevant team totals are KEPT verbatim (5604959).
+    assert out["tt_home_05"] == {"over": "1.1", "under": "6.0"}
 
 
 def test_empty_event_ids_returns_empty_dict():
