@@ -9,8 +9,38 @@ names ("Newcastle Utd", "B. Monchengladbach") and slehkyi/Kaggle variants all
 collapse to the SAME canonical key.
 
 Semantics (inherited from gbm_residual.py, the historical base):
-  lowercase -> strip non-alphanumerics (keep spaces) -> collapse whitespace
-  -> alias lookup.
+  lowercase -> transliterate diacritics to ASCII -> strip non-alphanumerics
+  (keep spaces) -> collapse whitespace -> alias lookup.
+
+[2026-09-23 Q2 / B3 — diacritic FOLD + empty-key guard]
+The old fold DELETED any character outside [a-z0-9\\s], so an accent was not
+transliterated but dropped: "Saarbrücken" -> "saarbrcken" while a source that
+wrote "Saarbrucken" -> "saarbrucken" — the same club got TWO keys and the join
+missed. The B1 unmatched-fixture dump (.tmp/unmatched_fixtures.txt, 09-22)
+carries exactly that class: the same DFB-Pokal fixture twice, once as
+"Saarbrücken vs Hertha BSC" and once as "Saarbrucken vs Hertha Berlin", plus
+Marítimo / Académico de Viseu. Folding (NFKD + drop combining marks, with the
+non-decomposing letters ß/ø/ł/æ/... transliterated) makes both sides agree.
+
+Second defect, same dump audit: a fully non-Latin name folded to NOTHING
+("Динамо Киев" -> ""), so every Cyrillic club shared the SAME '' key — two
+distinct clubs silently merging. If no ASCII letter survives the fold, the
+lowercased, punctuation-stripped ORIGINAL is kept instead, so a name we cannot
+romanise stays a distinct (unmatched) name rather than a collision.
+
+Same slice, second half: the dump's remaining miss class is a LANGUAGE variant
+of one club (English feed spelling vs the club's own): "Viktoria Cologne" /
+"Viktoria Köln", "1. FC Nuremberg" / "1. FC Nürnberg", "1860 Munich" /
+"1860 München", "Sparta Prague" / "Sparta Praha". Those pairs are added below
+so BOTH sides collapse whichever spelling a provider sends. Deliberately NOT
+added: truly ambiguous bare names ("Bohemians" = Bohemians Praha AND Bohemian
+FC Dublin) — a wrong match is worse than an unmatched fixture, so a name with
+two real clubs stays distinct and the fixture reports INSUFFICIENT instead.
+
+Scope note (evidence, 09-22 dump): only the cross-spelling rows are
+alias-fixable. The K League / Chinese Super League / NZ National League /
+Liga de Expansión MX rows are missing from the results feed entirely — no
+alias can conjure them; they stay unmatched and visible.
 
 Guarantees enforced at import time:
   * every key in TEAM_ALIASES is stored both raw-lowercased (so callers that
@@ -33,16 +63,47 @@ lookups; it stays a provider-specific map in gbm_residual.py.
 from __future__ import annotations
 
 import re
+import unicodedata
 
 _NONALNUM_RE = re.compile(r"[^a-z0-9\s]")
+# Punctuation-only strip that KEEPS every Unicode letter (fallback path).
+_NONLETTER_RE = re.compile(r"[^\w\s]", re.UNICODE)
+_HAS_ASCII_LETTER_RE = re.compile(r"[a-z]")
 _WS_RE = re.compile(r"\s+")
+
+# Letters that NFKD does NOT decompose, hand-transliterated (the standard
+# ASCII spellings used by sports feeds): German ß, Nordic/German ø, Polish ł,
+# Danish/Norwegian æ/ø, Icelandic þ/ð, Turkish dotless ı, Croatian đ, ...
+_SPECIAL_LETTERS = str.maketrans({
+    "ß": "ss", "æ": "ae", "œ": "oe", "ø": "o", "đ": "d", "ð": "d",
+    "ł": "l", "þ": "th", "ı": "i", "ħ": "h", "ŋ": "n", "ĸ": "k",
+})
+
+
+def _fold_diacritics(name: str) -> str:
+    """Transliterate a name to ASCII letters: hand-mapped specials, then
+    NFKD with combining marks dropped ("ü" -> "u", "é" -> "e"). Never DELETES
+    a letter (the pre-2026-09-23 behaviour that split "Saarbrücken" from
+    "Saarbrucken")."""
+    s = str(name).lower().translate(_SPECIAL_LETTERS)
+    s = unicodedata.normalize("NFKD", s)
+    return "".join(c for c in s if not unicodedata.combining(c))
 
 
 def _norm_raw(name: str) -> str:
-    """Lowercase, strip punctuation/diacritics chars, collapse whitespace."""
-    s = name.lower()
-    s = _NONALNUM_RE.sub("", s)
-    return _WS_RE.sub(" ", s).strip()
+    """Lowercase, TRANSLITERATE diacritics to ASCII, strip punctuation,
+    collapse whitespace.
+
+    [Q2 guard] If nothing ASCII survived (a fully non-Latin name, e.g.
+    Cyrillic), keep the lowercased punctuation-stripped original: deleting it
+    would give every such club the same '' key and merge distinct teams.
+    """
+    s = _NONALNUM_RE.sub("", _fold_diacritics(name))
+    s = _WS_RE.sub(" ", s).strip()
+    if _HAS_ASCII_LETTER_RE.search(s):
+        return s
+    fallback = _WS_RE.sub(" ", _NONLETTER_RE.sub("", str(name).lower())).strip()
+    return fallback or s
 
 
 # Raw alias entries.  Keys may contain punctuation (they are normalised AND
@@ -220,6 +281,24 @@ _RAW_ALIASES: dict[str, str] = {
     "korea republic":        "korea",
     "football union of russia": "russia",
     "chinese taipei":        "taiwan",
+    # ── [2026-09-23 Q2 / B3] dump-evidenced LANGUAGE variants of ONE club ──
+    # .tmp/unmatched_fixtures.txt (09-22) spells the same DFB-Pokal fixture two
+    # ways ("Saarbrücken vs Hertha BSC" / "Saarbrucken vs Hertha Berlin") — the
+    # fold above closes the accent half; these entries close the translation
+    # half. Both spellings of a pair must land on ONE key; a variant is only
+    # listed when it cannot denote a different club.
+    "viktoria cologne":      "viktoria koln",
+    "viktoria koln":         "viktoria koln",
+    "1. fc nuremberg":       "nurnberg",
+    "1 fc nuremberg":        "nurnberg",
+    "1. fc nurnberg":        "nurnberg",
+    "1 fc nurnberg":         "nurnberg",
+    "1860 munchen":          "1860 munich",
+    "sparta praha":          "sparta prague",
+    "slavia praha":          "slavia prague",
+    # NOTE: "bohemians" is intentionally absent — it names BOTH Bohemians Praha
+    # and Bohemian FC (Dublin). Mapping it would silently join the wrong club;
+    # an unmatched fixture is the honest outcome.
 }
 
 

@@ -128,5 +128,97 @@ class TestAliasMapConsistency:
         assert TEAM_ALIASES.get("republic of ireland") == "ireland"
 
 
+# [2026-09-23 Q2 / B3] The B1 unmatched-fixture dump (.tmp/unmatched_fixtures.txt,
+# 09-22) as pairs of SPELLINGS of one club. Every pair MUST collapse to a single
+# canonical key: that is the whole finding of the B3 slice.
+B1_DUMP_SPELLING_PAIRS = [
+    # rows 10 + 11 — the SAME DFB-Pokal tie, spelled by two sources
+    ("Saarbrücken", "Saarbrucken"),
+    ("Hertha BSC", "Hertha Berlin"),
+    # row 2 / row 13 / row 15 — accents the old fold DELETED instead of folding
+    ("Atlético Mineiro", "Atletico Mineiro"),
+    ("Marítimo", "Maritimo"),
+    ("Académico de Viseu", "Academico de Viseu"),
+    ("Großaspach", "Grossaspach"),
+    # row 12 / 16 / 14 / 19 — same club, English vs its own language
+    ("1. FC Nürnberg", "1. FC Nuremberg"),
+    ("Viktoria Köln", "Viktoria Cologne"),
+    ("1860 München", "1860 Munich"),
+    ("Sparta Praha", "Sparta Prague"),
+    ("Slavia Praha", "Slavia Prague"),
+]
+
+
+class TestB1DumpSpellings:
+    @pytest.mark.parametrize("a,b", B1_DUMP_SPELLING_PAIRS,
+                             ids=[a for a, _ in B1_DUMP_SPELLING_PAIRS])
+    def test_every_dump_spelling_pair_shares_one_key(self, a, b):
+        assert normalise_team(a) == normalise_team(b), (
+            f"{a!r} -> {normalise_team(a)!r} but {b!r} -> {normalise_team(b)!r}"
+        )
+
+    def test_duplicate_dump_rows_yield_one_fixture_key(self):
+        """Row 10 and row 11 of the dump are one fixture: the (home, away) key
+        tuple must be identical, or the same match ships twice."""
+        row10 = ("Saarbrucken", "Hertha Berlin")
+        row11 = ("Saarbrücken", "Hertha BSC")
+        keys = {tuple(normalise_team(n) for n in row) for row in (row10, row11)}
+        assert len(keys) == 1, f"same fixture produced {keys!r}"
+
+    def test_fold_transliterates_instead_of_deleting(self):
+        # The regression that caused the split: dropping the accented char gave
+        # 'saarbrcken', a SECOND key for the same club.
+        assert normalise_team("Saarbrücken") != "saarbrcken"
+        assert normalise_team("Saarbrücken") == "saarbrucken"
+
+    def test_special_letters_non_decomposing(self):
+        assert normalise_team("Brøndby") == "brondby"
+        assert normalise_team("Łódź") == "lodz"
+
+
+class TestAmbiguityGuard:
+    """A bare name that denotes two real clubs must NOT be aliased — an
+    unmatched fixture is honest, a wrong join is not."""
+
+    def test_bohemians_stays_ambiguous(self):
+        assert "bohemians" not in TEAM_ALIASES
+        assert normalise_team("Bohemians") != normalise_team("Bohemians Praha")
+
+    def test_non_latin_names_stay_distinct_and_nonempty(self):
+        kyiv = normalise_team("Динамо Киев")
+        moscow = normalise_team("Динамо Москва")
+        assert kyiv and moscow, "a non-Latin name must not fold to ''"
+        assert kyiv != moscow, "two distinct clubs must not share the '' key"
+
+    def test_non_latin_key_is_idempotent(self):
+        key = normalise_team("Динамо Киев")
+        assert normalise_team(key) == key
+
+    def test_degenerate_input_never_raises(self):
+        assert normalise_team("!!!") == ""
+        assert normalise_team("") == ""
+
+
+class TestMojibakeGuard:
+    """The B1 dump also carries ENCODING-DAMAGED spellings ('Marφtimo' for
+    Marítimo, 'AtlΘtico Mineiro' for Atlético Mineiro — the glyphs are dropped
+    by the transport). A damaged form must NOT be fuzzy-matched onto the clean
+    club: a wrong join silently credits another club's stats to the pick.
+    Unmatched stays the honest outcome; the clean spelling still joins."""
+
+    def test_damaged_form_does_not_join_the_clean_club(self):
+        assert normalise_team("Marítimo") == "maritimo"
+        assert normalise_team("Marφtimo") != "maritimo"
+        assert normalise_team("Académico de Viseu") == "academico de viseu"
+        assert normalise_team("AcadΘmico de Viseu") != "academico de viseu"
+
+    def test_damaged_form_is_still_stable_never_empty(self):
+        # It must not collapse to '' (which would merge every damaged name) and
+        # must be idempotent, so a re-run resolves it identically.
+        key = normalise_team("Marφtimo")
+        assert key
+        assert normalise_team(key) == key
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
