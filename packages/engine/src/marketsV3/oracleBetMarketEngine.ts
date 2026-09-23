@@ -532,6 +532,102 @@ export function getLeagueParams(league: string, lakeBaselines?: Record<string, n
   return lakeBaselines?.[league] ?? V3_LEAGUE_BASELINES[league] ?? DEFAULT_LEAGUE_GPG;
 }
 
+// ── [2026-09-23 review R3 — league-sample shrinkage + rate-scale fix] ────────
+// The lake baselines artifact (league_baselines.json) stores recency-weighted
+// GOALS/GAME (~2.5-3.2) with per-season match counts in `detail`. Two problems
+// the 09-23 external review surfaced:
+//  1. NO SAMPLE SIZE — a league whose byName gpg was computed from a handful of
+//     matches would be trusted at full weight ("any league Over-rate figure on
+//     a 49-league fragmented slate is noise"). Empirical-Bayes shrinkage:
+//     value = (n·gpg + k·prior)/(n + k), k = 10 matches.
+//  2. SCALE CONFUSION — two consumers treat the map as an Over-2.5 base RATE
+//     (0-1): Gate-12's `leagueBaseO25` anchoring and the archetype bands.
+//     A goals total under the engine's Poisson goals model is Poisson-distributed,
+//     so the honest derivation of the league O2.5 rate is the tail
+//     P(total ≥ 3) = 1 - e^-λ(1 + λ + λ²/2). Never fabricate: a league with no
+//     entry or a non-finite gpg yields no rate.
+
+/** Matches at which a league's lake baseline reaches full trust. */
+export const V3_LEAGUE_SHRINK_K = 10;
+
+/** Shrink ONE league's gpg toward `prior` by its sample size. Leagues without
+ *  a count (or n ≥ k) pass through unchanged — never fabricate a denominator. */
+export function shrinkLeagueGpg(
+  league: string,
+  gpgByName: Record<string, number>,
+  samples?: Record<string, number>,
+  k: number = V3_LEAGUE_SHRINK_K,
+  prior: number = DEFAULT_LEAGUE_GPG
+): number {
+  const raw = gpgByName[league];
+  if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) return raw;
+  const n = samples?.[league];
+  if (typeof n !== "number" || !Number.isFinite(n) || n <= 0 || n >= k) return raw;
+  const w = n / (n + k);
+  return w * raw + (1 - w) * prior;
+}
+
+/** Shrink a WHOLE baselines map (pure; returns a new object). */
+export function shrinkLakeBaselines(
+  gpgByName: Record<string, number>,
+  samples?: Record<string, number>,
+  k: number = V3_LEAGUE_SHRINK_K
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const lg of Object.keys(gpgByName)) {
+    out[lg] = shrinkLeagueGpg(lg, gpgByName, samples, k);
+  }
+  return out;
+}
+
+/** League gpg → O2.5 base rate via the Poisson tail P(total ≥ 3). */
+export function poissonTailO25(gpg: number): number {
+  if (typeof gpg !== "number" || !Number.isFinite(gpg) || gpg <= 0) return gpg;
+  return 1 - Math.exp(-gpg) * (1 + gpg + (gpg * gpg) / 2);
+}
+
+/** Build the Gate-12 `leagueBaseO25` rate map from the gpg map: shrink each
+ *  league's gpg by its match count, then convert to the O2.5 rate. Leagues
+ *  whose rate lands outside (0,1) are dropped (inert for the gate). */
+export function deriveO25BaseRates(
+  gpgByName: Record<string, number>,
+  samples?: Record<string, number>,
+  k: number = V3_LEAGUE_SHRINK_K
+): Record<string, number> {
+  const rates: Record<string, number> = {};
+  for (const lg of Object.keys(gpgByName)) {
+    const shrunk = shrinkLeagueGpg(lg, gpgByName, samples, k);
+    const rate = poissonTailO25(shrunk);
+    if (isValidO25Rate(rate)) rates[lg] = rate;
+  }
+  return rates;
+}
+
+/** True when `v` is usable as an Over-2.5 base RATE. Anything outside (0,1) is
+ *  definitionally not a probability — e.g. a caller that handed the gate a
+ *  goals-per-game map instead of the derived rate map. Never clamp, never
+ *  guess: an invalid value is DROPPED so the gate stays inert for that league
+ *  (`leagueBaseO25` doc: "absent league ⇒ anchoring skipped, never assumed"). */
+export function isValidO25Rate(v: unknown): v is number {
+  return typeof v === "number" && Number.isFinite(v) && v > 0 && v < 1;
+}
+
+/** Drop every non-rate entry from a caller-supplied `leagueBaseO25` map and
+ *  report the rejected leagues (observability — a mis-scaled caller must be
+ *  visible in the log, not silently trusted). Pure. */
+export function sanitizeO25BaseRates(map?: Record<string, number>): {
+  rates: Record<string, number>;
+  rejected: string[];
+} {
+  const rates: Record<string, number> = {};
+  const rejected: string[] = [];
+  for (const [lg, v] of Object.entries(map ?? {})) {
+    if (isValidO25Rate(v)) rates[lg] = v;
+    else rejected.push(lg);
+  }
+  return { rates, rejected };
+}
+
 function resolveRhoForLeague(league: string): number {
   const table: Record<string, number> = {
     "Premier League": -0.13,
@@ -559,20 +655,33 @@ function resolveRhoForLeague(league: string): number {
 export type LeagueArchetype = "defensive" | "balanced" | "chaotic";
 
 /** [Phase 1.1] League archetype from the goal environment (league O2.5 base
- *  rate — the lake baselines' byName map) and the fixture's card-rate proxy
- *  (mean of both sides' yellow averages + 2× red, when scraped). Bands:
- *  O2.5 base < 0.47 → defensive; > 0.56 → chaotic; else balanced. A card-heavy
- *  fixture environment (≥ 4.5 cards/match) escalates balanced → chaotic
- *  (game-state volatility: red cards collapse defensive blocks — the Stade
- *  Nyonnais lesson). Unknown league + no cards ⇒ balanced (inert default). */
+ *  RATE map — see deriveO25BaseRates; the STATIC gpg table is converted with
+ *  the same Poisson tail here) and the fixture's card-rate proxy (mean of both
+ *  sides' yellow averages + 2× red, when scraped). Bands: O2.5 base < 0.47 →
+ *  defensive; > 0.56 → chaotic; else balanced. A card-heavy fixture environment
+ *  (≥ 4.5 cards/match) escalates balanced → chaotic (game-state volatility: red
+ *  cards collapse defensive blocks — the Stade Nyonnais lesson). Unknown league
+ *  + no cards ⇒ balanced (inert default).
+ *  [2026-09-23 review R3 scale fix] The lake `byName` map and
+ *  V3_LEAGUE_BASELINES are GOALS/GAME (2.25-3.2), NOT rates. Feeding either of
+ *  them to the rate bands put every known league above 0.56 ⇒ the entire table
+ *  classified "chaotic", which silently disabled lowVarianceTierBoost ("never
+ *  boosts in chaotic archetypes") for the top-league fixtures it was written
+ *  for. Both inputs are now scaled correctly. */
 export function classifyLeagueArchetype(
   league: string,
-  lakeBaselines?: Record<string, number>,
+  leagueO25Rates?: Record<string, number>,
   fixtureCardsAvg?: number | null
 ): LeagueArchetype {
-  const o25 = lakeBaselines?.[league] ?? V3_LEAGUE_BASELINES[league];
+  const fromMap = leagueO25Rates?.[league];
+  const staticGpg: number | undefined = V3_LEAGUE_BASELINES[league];
+  const rate = isValidO25Rate(fromMap)
+    ? fromMap
+    : typeof staticGpg === "number"
+      ? poissonTailO25(staticGpg)
+      : undefined;
   let archetype: LeagueArchetype =
-    o25 == null ? "balanced" : o25 < 0.47 ? "defensive" : o25 > 0.56 ? "chaotic" : "balanced";
+    rate == null ? "balanced" : rate < 0.47 ? "defensive" : rate > 0.56 ? "chaotic" : "balanced";
   const cards = fixtureCardsAvg ?? null;
   if (cards != null && cards >= 4.5 && archetype === "balanced") archetype = "chaotic";
   if (cards != null && cards >= 5.0) archetype = "chaotic";
@@ -5068,7 +5177,14 @@ export function analyzeFixture(
           2 +
         (((fx.stats?.cards?.home?.redAvg ?? 0) + (fx.stats?.cards?.away?.redAvg ?? 0)) as number)
       : null;
-  const leagueArchetype = classifyLeagueArchetype(fx.league, lakeBaselines, cardsProxy);
+  // [2026-09-23 review R3] The archetype bands are RATES: prefer the caller's
+  // Gate-12 rate map, else convert the lake gpg map. A gpg value would classify
+  // every lake league "chaotic" (see classifyLeagueArchetype).
+  const leagueArchetype = classifyLeagueArchetype(
+    fx.league,
+    leagueBaseO25 ?? deriveO25BaseRates(lakeBaselines ?? {}),
+    cardsProxy
+  );
   const dri = defensiveResilienceIndex(fx);
 
   const candidates: OracleBetCandidate[] = [];
@@ -6582,9 +6698,12 @@ export interface EngineOptions {
    *  pre-calibration probability is preserved alongside for transparency.
    *  Absent ⇒ inert (shadow). */
   calibrationFactor?: number;
-  /** [Gate 12] Competition Over-2.5 base rates keyed by league name
-   *  (sourced from football-data.co.uk CSVs by the gap-fill job).
-   *  Absent league => anchoring skipped for that fixture (never assumed). */
+  /** [Gate 12] Competition Over-2.5 base RATES keyed by league name — a
+   *  probability in (0,1), NOT goals/game. Build it from the lake baselines
+   *  with `deriveO25BaseRates(gpgByName, samplesByName)`. Entries outside
+   *  (0,1) are dropped with a stderr note (a mis-scaled caller must be visible,
+   *  never trusted). Absent league => anchoring skipped for that fixture
+   *  (never assumed). */
   leagueBaseO25?: Record<string, number>;
   /** [2026-09-14 E8 — v3 W] True when the runtime web-gate is BLOCKED (all
    *  external prediction providers failed/absent). External predictions are
@@ -6908,8 +7027,29 @@ export function runOracleBetMarketEngine(
   eligible.length = 0;
   eligible.push(...ordered);
 
+  // [2026-09-23 review R3 plumbing fix] Gate-12 read `leagueBaseO25` from
+  // analyzeFixture's 5th parameter, which this call never passed — so the gate
+  // and its base-rate chain were INERT on the only production path, and the
+  // archetype call got a goals/game map where it wanted rates. Both are now
+  // wired: sanitize (drop non-rate entries loudly) and forward.
+  const { rates: leagueO25Rates, rejected: rejectedO25 } = sanitizeO25BaseRates(opts.leagueBaseO25);
+  if (rejectedO25.length > 0) {
+    process.stderr.write(
+      `[oracle-bet-engine] Gate-12 leagueBaseO25: dropped ${rejectedO25.length} non-rate entr${
+        rejectedO25.length === 1 ? "y" : "ies"
+      } (${rejectedO25.slice(0, 5).join(", ")}${
+        rejectedO25.length > 5 ? ", …" : ""
+      }) — expected an Over-2.5 RATE in (0,1); derive with deriveO25BaseRates()\n`
+    );
+  }
   const analyses = eligible.map((fx) =>
-    analyzeFixture(fx, nowUtc, opts.lakeBaselines, opts.calibrationFactor)
+    analyzeFixture(
+      fx,
+      nowUtc,
+      opts.lakeBaselines,
+      opts.calibrationFactor,
+      Object.keys(leagueO25Rates).length > 0 ? leagueO25Rates : undefined
+    )
   );
 
   const allCandidates = analyses.flatMap((a) => a.candidates);

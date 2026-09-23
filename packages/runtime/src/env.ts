@@ -174,6 +174,37 @@ export function loadLakeHfa(
   return loadLakeField(path, "hfaByName");
 }
 
+/** [2026-09-23 review R3] Per-league MATCH COUNTS behind the lake baselines —
+ *  the artifact's `detail` block (`{"League": {"2425": {"gpg": 3.03,
+ *  "matches": 380}, ...}}`), summed across the seasons used. Feeds empirical-Bayes
+ *  shrinkage of those baselines (engine `deriveO25BaseRates`): a gpg resting on
+ *  a handful of matches must not be trusted at full weight — "4/10 is not the
+ *  same evidence as 300/1000". Returns undefined on any miss (missing file,
+ *  malformed JSON, no usable counts) so a caller falls back to "sample size
+ *  unknown" — never a fabricated denominator. Never throws. */
+export function loadLakeBaselineSamples(
+  path = ".tmp/oracle-store/league_baselines.json"
+): Record<string, number> | undefined {
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+    const detail = parsed.detail;
+    if (!detail || typeof detail !== "object") return undefined;
+    const out: Record<string, number> = {};
+    for (const [league, seasons] of Object.entries(detail as Record<string, unknown>)) {
+      if (!seasons || typeof seasons !== "object") continue;
+      let total = 0;
+      for (const season of Object.values(seasons as Record<string, unknown>)) {
+        const m = (season as { matches?: unknown } | null | undefined)?.matches;
+        if (typeof m === "number" && Number.isFinite(m) && m > 0) total += m;
+      }
+      if (total > 0) out[league] = total;
+    }
+    return Object.keys(out).length ? out : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Build an OracleConfig from a parsed env record. Defaults: bankroll=1000, CONFIDENCE_WEIGHTED.
  *  On Railway, resource-throttled local defaults are automatically promoted to cloud values
  *  unless the env var is explicitly overridden in the Railway Variables panel.

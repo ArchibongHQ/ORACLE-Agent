@@ -18,6 +18,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ClosingOddsSnapshot, OracleBetCandidate, OracleBetMarketSlate } from "@oracle/engine";
+import { deriveO25BaseRates } from "@oracle/engine";
 import type { BatchSummary } from "@oracle/notify";
 import { buildNotifiers, notifyAll } from "@oracle/notify";
 import type { BetCandidate } from "@oracle/runtime";
@@ -27,6 +28,7 @@ import {
   type ClvPickInput,
   formatTopBankers,
   loadDailyNews,
+  loadLakeBaselineSamples,
   loadLakeBaselines,
   loadPlatformByFixture,
   loadSportyBetIndex,
@@ -39,6 +41,13 @@ import { allowPicksText, watDateString, writeHeartbeat } from "./workerUtils.js"
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dir, "../../..");
+
+/** Absolute lake-baselines artifact path. This process's cwd is the Servy
+ *  StartupDirectory (apps/worker), so the runtime loaders' bare relative
+ *  default would silently miss the file tools/compute_league_baselines.py
+ *  writes at <repo root>/.tmp/oracle-store/ — same reason workerContext passes
+ *  an absolute path to buildConfig. */
+const LAKE_BASELINES_PATH = join(STORE_PATH, "league_baselines.json");
 
 /** Output A size — the Top 50 value picks. [2026-09-12 — owner "why only N < 50"
  *  directive] The engine was capped at 39 on the batch path while the send path
@@ -182,8 +191,29 @@ export async function buildOracleBetCandidates(): Promise<{
     date: today,
     ...(Number.isFinite(minMarketsEnv) ? { minMarkets: minMarketsEnv } : {}),
     outputSize: OUTPUT_A_MAX,
-    // [BTB Gate 12] League Over-2.5 base rates drive totals/BTTS anchoring.
-    leagueBaseO25: loadLakeBaselines(),
+    // [BTB Gate 12] League Over-2.5 base RATES drive totals/BTTS anchoring — a
+    // probability in (0,1), NOT the artifact's goals/game. [2026-09-23 review R3]
+    // three fixes in one place:
+    //  (a) SCALE: the lake `byName` map stores gpg (2.5-3.2); handing it to the
+    //      gate as a "base rate" made every Over/BTTS estimate diverge from a
+    //      nonsensical base. Converted here with the engine's own Poisson tail.
+    //  (b) SAMPLE HONESTY: each league's gpg is shrunk toward the doctrine prior
+    //      by its match count — a gpg off a handful of matches must not be
+    //      trusted at full weight.
+    //  (c) PATH: the bare relative default silently misses the file when this
+    //      process's cwd is apps/worker — the same absolute-path fix
+    //      workerContext applies to the engine config.
+    ...(() => {
+      const gpg = loadLakeBaselines(LAKE_BASELINES_PATH);
+      if (!gpg) {
+        process.stderr.write(
+          `[oracle-bet-candidates] WARN Gate-12 base rates unavailable — ${LAKE_BASELINES_PATH} missing/empty (run tools/compute_league_baselines.py); totals/BTTS anchoring stays OFF (never assumed)\n`
+        );
+        return {};
+      }
+      const rates = deriveO25BaseRates(gpg, loadLakeBaselineSamples(LAKE_BASELINES_PATH));
+      return Object.keys(rates).length > 0 ? { leagueBaseO25: rates } : {};
+    })(),
     ...(newsByTeam.size > 0 ? { newsByTeam } : {}),
     ...(consensusByEvent.size > 0 ? { consensusByEvent } : {}),
     // [BTB v3 Stage 18] Consensus Cross-Examination intake — cache written by

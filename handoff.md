@@ -1,6 +1,58 @@
-# ⭐ CURRENT — 2026-09-23: S0 SETTLEMENT SHELF REVIVAL IMPLEMENTED ✅ · HEAD (this commit) · **shipped-slate → AnalysisRecord bridge (`packages/runtime/src/slateSettlementBridge.ts`) + worker dual-write (`oracleBetCandidates.ts` after the CLV ledger block) + auto-tighten MOVED ABOVE resolveDay's early return (`analyze.ts`); round-trip suite `test/slateSettlementBridge.test.ts` 7/7; runtime 56 files/905 green; worker 13 green (slices); typecheck 0; biome clean; dists rebuilt**. NEXT: read the next card's `[oracle-bet-candidates] settlement shelf: N/M` + `[resolve]` lines (candidates must be >0 now); then enrichment B2–B5; owner still owes P3/P4/P5/B7 (V-3 checklist optional) · **queued plan → §7 below (unchanged)**
+# ⭐ CURRENT — 2026-09-23 (cont.): R3 LEAGUE-BASELINE HONESTY SLICE DELIVERED ✅ (HEAD, this commit) · **09-23 review R3 closed: sample-size shrinkage (empirical-Bayes, k=10) + goals/game → Over-2.5 RATE conversion (`poissonTailO25`/`deriveO25BaseRates`) + the DEAD Gate-12 PLUMBING fixed (`runOracleBetMarketEngine` accepted `opts.leagueBaseO25` and never forwarded it to `analyzeFixture` ⇒ the gate, its `baseRateChain` and the archetype bands were inert/mis-scaled on the ONLY production path) + runtime `loadLakeBaselineSamples` (`detail.matches`) + worker passes derived RATES from an ABSOLUTE path (was handing the gate the gpg map off a cwd-relative path that silently missed)** · NEW `test/leagueBaselineScale.test.ts` 22/22; engine **1376/1376** · runtime **908/908** · worker **115/115** · typecheck **19/19** · biome clean · engine+runtime dists rebuilt · `.env` untouched. NEXT: **restart `OracleWorker`+`OracleBot`** so the rebuilt dists load (no `.env` change), then read the next card's Gate-12 chain (must show a RATE ≈48–60%, not >100%); then enrichment Q1–Q4 and the rest of §7 — owner asks O1–O5 still block.
+
+# (prior) 2026-09-23: S0 SETTLEMENT SHELF REVIVAL IMPLEMENTED ✅ · HEAD (this commit) · **shipped-slate → AnalysisRecord bridge (`packages/runtime/src/slateSettlementBridge.ts`) + worker dual-write (`oracleBetCandidates.ts` after the CLV ledger block) + auto-tighten MOVED ABOVE resolveDay's early return (`analyze.ts`); round-trip suite `test/slateSettlementBridge.test.ts` 7/7; runtime 56 files/905 green; worker 13 green (slices); typecheck 0; biome clean; dists rebuilt**. NEXT: read the next card's `[oracle-bet-candidates] settlement shelf: N/M` + `[resolve]` lines (candidates must be >0 now); then enrichment B2–B5; owner still owes P3/P4/P5/B7 (V-3 checklist optional) · **queued plan → §7 below (unchanged)**
 # (prior) 2026-09-22: N6 FUNNEL TELEMETRY SHIPPED ✅ · CLV A5 LIVE-PROOFED (181 snapshots, ledgers matching) ✅ · **N6 owner decision — 09-22 funnel shows the tally bar kills tally≥1 candidates FILTERED by rank (over25 model 60% / DQS 45 / tally 0.9 dies for tally<1)**
 # (historical) 2026-09-05 (v2): 50-PICK UNIFICATION + PROTOCOL GATES + AUTO-BOOKING + SIZE FIX — PHASES 0–9 DONE ✅ (9 completed this session, all slices) · BACKLOG PENDING
+
+## 🚀 SESSION 2026-09-23 (cont.) — R3 LEAGUE-BASELINE HONESTY: SAMPLE SIZE + RATE SCALE + DEAD GATE-12 PLUMBING — DELIVERED ✅
+
+Closes the 09-23 external review's R3 finding. Tracing it surfaced the **same class as A1/S0 again**: a live-but-inert code path. `.env` untouched, nothing fabricated.
+
+### 1. SCALE — goals/game is NOT an Over-2.5 rate
+- Evidence: `loadLakeBaselines()` returns the artifact's `byName` = GOALS/GAME (live `.tmp/oracle-store/league_baselines.json`: 10 leagues, 2.507–3.156) and `V3_LEAGUE_BASELINES` is the same unit (2.25–3.2). Two consumers treat it as a RATE (0-1):
+  - **Gate-12** (`:5877` `baseRate`, `:5967` `baseRateChain`) — a 2.6 "base rate" makes every totals/BTTS estimate "diverge" from a nonsensical base (and would print `base … 260.0%` in the report).
+  - **`classifyLeagueArchetype`** bands (<0.47 defensive / >0.56 chaotic): every static/lake league is ≥2.25 ⇒ **all classified "chaotic"**, which silently disabled `lowVarianceTierBoost` ("never boosts in chaotic archetypes") for exactly the fixtures it was written for.
+- Fix (engine): `poissonTailO25(gpg) = 1 − e^−λ(1 + λ + λ²/2)` (hand-checked: 2.6 → 0.4816, 1 → 0.0803) + `deriveO25BaseRates()`; `classifyLeagueArchetype` now consumes the RATE map (its documented + test contract) and converts the STATIC gpg table with the same tail — so Premier League 2.85 → 0.542 balanced, Eredivisie 3.2 → 0.620 chaotic, Serie A 2.6 → 0.482 balanced (three distinct verdicts where there used to be one).
+
+### 2. SAMPLE SIZE — never trust an un-denominated league
+- NEW `shrinkLeagueGpg` / `shrinkLakeBaselines`: empirical-Bayes `(n·gpg + k·prior)/(n+k)`, k = 10 (`V3_LEAGUE_SHRINK_K`). No count / n=0 / n≥k ⇒ passthrough — **never a fabricated denominator**.
+- NEW runtime `loadLakeBaselineSamples(path)`: sums `detail[league][season].matches`. Live artifact carries 1140–2760 matches per league, so today's baselines stay full weight (the guard is honest, not decorative) and it bites on thin future artifacts.
+
+
+
+### 3. DEAD PLUMBING FIXED — Gate-12 was inert on the only production path
+- Root cause: `runOracleBetMarketEngine` declared `opts.leagueBaseO25` (`EngineOptions`) but called `analyzeFixture(fx, nowUtc, opts.lakeBaselines, opts.calibrationFactor)` — **4 args, so the 5th (`leagueBaseO25`) was always `undefined`**: the gate never ran, no `baseRateChain` was ever stamped (which also starved the tally's `dataSignalCountOf`), and the archetype call got a gpg map where it wanted rates.
+- Fixes: forward `sanitizeO25BaseRates(opts.leagueBaseO25)` as the 5th argument; NEW `isValidO25Rate` / `sanitizeO25BaseRates` drop anything outside (0,1) with a stderr note — a mis-scaled caller must be VISIBLE, never trusted.
+- Worker `apps/worker/src/oracleBetCandidates.ts`: was passing `loadLakeBaselines()` (a gpg map) as `leagueBaseO25` off the bare RELATIVE default path, which silently misses under the Servy cwd (`apps/worker`). Now `deriveO25BaseRates(gpg, loadLakeBaselineSamples(LAKE_BASELINES_PATH))` with `LAKE_BASELINES_PATH = join(STORE_PATH, "league_baselines.json")`, plus a WARN when the artifact is absent (anchoring OFF is honest; silence is not).
+
+### 4. Verification (all green)
+- NEW `packages/engine/test/leagueBaselineScale.test.ts` **22/22**: Poisson-tail values + monotonicity, shrinkage arithmetic/purity/no-fabrication, rate-map derivation + drop rules, sanitizer, archetype bands (rate map, lake scale, static table, card escalation), and the behavioural proof that `analyzeFixture(richXg, now, undefined, undefined, { "Premier League": 0.48 })` is `ANALYZED` with a stamped `League O2.5 base 48.0%`, while omitting the map leaves the gate inert. Gate-12 sits deep behind the whole gate stack (synthetic fixtures die earlier at data-backing/min-edge/G1), so the call-site forwarding itself is pinned by a source-conformance guard — the same pattern as `ste100Conformance.test.ts`.
+- `packages/runtime/test/env.test.ts` **+3** (sample reader: sums seasons, ignores unusable counts, `undefined` on miss/malformed — never invents a denominator).
+- engine **1376/1376** (was 1354) · runtime **908/908** (56 files) · worker **115/115** (17 files) · `pnpm turbo run typecheck` **19/19** · biome clean · engine+runtime dists rebuilt.
+- Owner/ops action: **restart `OracleWorker` + `OracleBot`** so the rebuilt dists load (no `.env` change was made). First evidence on the next card: totals/BTTS rows show a plausible `Gate-12 base` (≈48–60%), never >100%.
+- Rollback: `git revert` this commit — additive helpers plus one forwarded argument.
+
+## 📋 PENDING WORK — EXECUTION PLAN (every item still open, in order)
+
+Status after this slice: **S0 ✅ · R3 ✅**. `O*` items block on the owner and stay blocked until answered — never fabricate around them.
+
+**Next code slices (pre-authorized; one commit each, tests required):**
+1. **Q1 — Enrichment B2: FotMob id-join** (`tools/enrich_news.py` + the FotMob fetch path): join on the stable FotMob team id via the existing tiered resolver (`32021ba`), never display name. Test: a fixture whose display names differ across sources still yields `teams_matched ≥ 1`; offline repro over B1's unmatched-name dump.
+2. **Q2 — Enrichment B3: lower-tier alias expansion**: extend the alias table with the names B1's dump proves unmatched; pin ≥1 alias per failing name; never fuzzy-match above a confidence bar — miss ⇒ `INSUFFICIENT`, not a wrong match.
+3. **Q3 — Enrichment B4**: regression pin `enriched > 0` on every scheduled day + `INSUFFICIENT` markers for zero-evidence fields in the renderer's extras block.
+4. **Q4 — Enrichment B5: xG funnel widening**: coverage line in the daily log + test over the frozen xG corpus; `ORACLE_FETCH_LIVE_XG` stays OFF until coverage is measured (PR-24 gate).
+5. **N6 selection regression (41/480)**: funnel telemetry already shipped → deterministic replay → fix behind a flag → pin `selected == min(50, seats)`. The tally-bar/rank call (tally ≥1 vs complement ≥0.5) remains an owner decision — no bar/rank change.
+6. **Q5 — P9 leftovers** (sliceable): (a) B5 cards pricing parity tests vs `tally2_board.txt`; (b) player-prop families beyond shots via `familyLadder.ts` + golden tests; (c) F1 cancel/settlement hooks — COVERAGE-GATED on item 7.
+7. **Q6 — F1 CLV coverage clock (observe only)**: record `matched` count + coverage % from the closing-odds ledger each morning; enable the F1 reporting line after 7 consecutive days ≥60%.
+
+**Blocked on the owner (never fabricated around):**
+- **O1 — P3 board-count semantics**: 39 (legacy name, actual 42) vs 44/42 (board rows) vs 50 (locked slate law)? No count changes until answered.
+- **O2 — P4 the 39-picks file**: owner drops `.tmp/owner_39_picks.csv` (`fixture,market,odds`) → one-shot comparator only, no production change.
+- **O3 — P5 SIR token** (or a declaration that SIR is dead → documented alternate feed) for the P8 goal-minutes/injury parser shells.
+- **O4 — B7 Kaggle credentials** for `tools/fetch_squad_availability.py` (availability CSV 102.3d stale; frozen on the credential failure).
+- **O5 — V-3 hand spot-check (optional, 5 minutes)**: write `.tmp/v3_harness_checklist.json`; never set `ORACLE_V3_CHECKLIST_REQUIRED`.
+
+**Definition of done per slice:** tests + suites at/above baseline (engine 1376, runtime 908, worker 115, typecheck 19/19, biome clean), dists rebuilt, this file's CURRENT line updated, `.env` never committed.
 
 ## 🚀 SESSION 2026-09-23 — S0 SETTLEMENT SHELF REVIVAL — DELIVERED ✅
 

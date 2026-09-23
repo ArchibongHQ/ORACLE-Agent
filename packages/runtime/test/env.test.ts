@@ -2,7 +2,12 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildConfig, loadLakeBaselines, loadLakeHfa } from "../src/env.js";
+import {
+  buildConfig,
+  loadLakeBaselineSamples,
+  loadLakeBaselines,
+  loadLakeHfa,
+} from "../src/env.js";
 
 describe("buildConfig maxFixturesPerRun", () => {
   it("defaults to 50 when unset", () => {
@@ -278,6 +283,73 @@ describe("loadLakeBaselines (audit P0-2)", () => {
     });
     withTempJson(JSON.stringify({ byName: { A: 0, B: -1 } }), (path) => {
       expect(loadLakeBaselines(path)).toBeUndefined();
+    });
+  });
+});
+
+describe("loadLakeBaselineSamples (2026-09-23 review R3)", () => {
+  const withTempJson = (content: string, fn: (path: string) => void) => {
+    const dir = mkdtempSync(join(tmpdir(), "lake-samples-"));
+    const path = join(dir, "league_baselines.json");
+    writeFileSync(path, content, "utf8");
+    try {
+      fn(path);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it("sums the per-season match counts of the detail block", () => {
+    withTempJson(
+      JSON.stringify({
+        byName: { "Premier League": 2.98 },
+        detail: {
+          "Premier League": {
+            "2324": { gpg: 3.28, matches: 380 },
+            "2425": { gpg: 3.03, matches: 380 },
+          },
+          Bundesliga: { "2425": { gpg: 3.16, matches: 306 } },
+        },
+      }),
+      (path) => {
+        expect(loadLakeBaselineSamples(path)).toEqual({
+          "Premier League": 760,
+          Bundesliga: 306,
+        });
+      }
+    );
+  });
+
+  it("ignores unusable seasons and never invents a denominator", () => {
+    withTempJson(
+      JSON.stringify({
+        detail: {
+          // Only one season carries a usable count: the league totals 306.
+          Mixed: {
+            "2324": { gpg: 2.9, matches: 0 },
+            "2425": { gpg: 3.16, matches: 306 },
+            "2526": { gpg: 3.0 },
+          },
+          // No usable count anywhere ⇒ the league is absent (not zero).
+          None: { "2425": { gpg: 2.5, matches: -3 } },
+        },
+      }),
+      (path) => {
+        expect(loadLakeBaselineSamples(path)).toEqual({ Mixed: 306 });
+      }
+    );
+  });
+
+  it("returns undefined for a missing file, malformed JSON, or no detail block", () => {
+    expect(loadLakeBaselineSamples("/no/such/league_baselines.json")).toBeUndefined();
+    withTempJson("{ not json", (path) => {
+      expect(loadLakeBaselineSamples(path)).toBeUndefined();
+    });
+    withTempJson(JSON.stringify({ byName: { A: 2.5 } }), (path) => {
+      expect(loadLakeBaselineSamples(path)).toBeUndefined();
+    });
+    withTempJson(JSON.stringify({ detail: {} }), (path) => {
+      expect(loadLakeBaselineSamples(path)).toBeUndefined();
     });
   });
 });
