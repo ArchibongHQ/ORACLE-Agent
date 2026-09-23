@@ -1,4 +1,4 @@
-# ⭐ CURRENT — 2026-09-22 (pm): OWNER CALL "FLIP EVERYTHING" EXECUTED ✅ · HEAD `40efcb2` · **HARNESS shadow⇒LIVE + CALIB AUTO-TIGHTEN shadow⇒ON verified through the shipped dist parsers; N6 FIXED (slate complement refill — primary tally tier keeps its seats, spare seats refill from evidence-present rows: 09-22 shipped 5/81, replay 50/50); daemons restarted on fresh dists (procs 20:50 > dist 20:47-20:49); plain-English report at `docs/SESSION_REPORT_2026-09-22.md`**. NEXT: read the 09-23 09:30 card's `V-HARNESS: PASS (mode=live)` + `complement-refill:` lines; then enrichment B2–B5; owner still owes P3/P4/P5/B7(V-3 checklist optional)
+# ⭐ CURRENT — 2026-09-22 (pm): OWNER CALL "FLIP EVERYTHING" EXECUTED ✅ · HEAD `744a10c` · **HARNESS shadow⇒LIVE + CALIB AUTO-TIGHTEN shadow⇒ON verified through the shipped dist parsers; N6 FIXED (slate complement refill — primary tally tier keeps its seats, spare seats refill from evidence-present rows: 09-22 shipped 5/81, replay 50/50); daemons restarted on fresh dists (procs 20:50 > dist 20:47-20:49); plain-English report at `docs/SESSION_REPORT_2026-09-22.md`**. NEXT: read the 09-23 09:30 card's `V-HARNESS: PASS (mode=live)` + `complement-refill:` lines; then enrichment B2–B5; owner still owes P3/P4/P5/B7(V-3 checklist optional) · **full next-session implementation plan → §7 of this session block (S0 settlement revival first)**
 # (prior) 2026-09-22: N6 FUNNEL TELEMETRY SHIPPED ✅ · CLV A5 LIVE-PROOFED (181 snapshots, ledgers matching) ✅ · **N6 owner decision — 09-22 funnel shows the tally bar kills tally≥1 candidates FILTERED by rank (over25 model 60% / DQS 45 / tally 0.9 dies for tally<1)**
 # (historical) 2026-09-05 (v2): 50-PICK UNIFICATION + PROTOCOL GATES + AUTO-BOOKING + SIZE FIX — PHASES 0–9 DONE ✅ (9 completed this session, all slices) · BACKLOG PENDING
 
@@ -34,6 +34,54 @@ Enrichment B2 (FotMob id-join) · B3 (lower-tier alias expansion) · B4 (`enrich
 - **Proposed fix (deliberately NOT rushed at session end — settlement correctness is exactly where a half-measure becomes a wrong ledger):** mirror the proven A1/A2 pattern in the worker — after the daily batch writes `.tmp/top39_final_{date}.json`, merge the shipped picks into `STORAGE_KEYS.analysisRecords` in the `AnalysisRecord` shape `resolveDay`/`calibrationFeed` consume (`fixtureId` `"Home|Away"`, home/away/league/kickoff, market + modelProb + odds, `deterministicTopPick.label`), with a round-trip unit test. Second change worth making in the same slice: move the auto-tighten call ABOVE the early return so its ledger-window estimator still runs on a quiet day (that makes the "on" flip self-healing once any ledger exists).
 - **Owner impact, plainly:** settlement/accuracy tracking has been dead since 2026-08-22 and the calibration factor cannot move until it is alive. Top item next session.
 
+
+
+### 7. 📋 NEXT-SESSION IMPLEMENTATION PLAN (execution order; S0 is the top item)
+
+Owner-permission model: **S0 and Q1–Q6 are pre-authorized code work; O1–O5 block on the owner** and must never be fabricated around. After ANY `.env` change: `pnpm turbo run build --concurrency=1` → restart `OracleWorker` + `OracleBot` → re-verify with `node .tmp/_verify_flags.mjs` (dists must be OLDER than the node pids).
+
+**S0 — Settlement shelf revival (fixes the §6 finding; do this FIRST, one slice).**
+- *Problem:* `packages/runtime/src/analyze.ts:426` `resolveDay` reads `STORAGE_KEYS.analysisRecords` (frozen 2026-08-22) ⇒ `dayRecords=[]` ⇒ early return at 429–431 ⇒ zero settlements, empty `oracle_v2026_ledger.json`, and the auto-tighten call at line 545 never executes (flip is inert).
+- *Step 1:* In the worker path that writes `.tmp/top39_final_{date}.json` (daily-batch/top39 wiring in `apps/worker/src/`), after the batch completes, merge the shipped picks into `STORAGE_KEYS.analysisRecords` in the `AnalysisRecord` shape `resolveDay`/`calibrationFeed` consume: `fixtureId: "Home|Away"`, home/away/league/kickoff, market + modelProb + odds, `deterministicTopPick.label`. Mirror the proven A1/A2 closing-odds merge pattern (id-based join, never name-only; dedupe by fixtureId+date).
+- *Step 2:* Move the auto-tighten call (`analyze.ts:545`) ABOVE the `dayRecords.length === 0` early return so its ledger-window estimator runs even on a quiet day. Keep it strictly tighten-only — do not loosen acceptance (n≥30, 0.7–1.0, Brier improves).
+- *Step 3 (tests, required before commit):* round-trip unit test — fixture in ⇒ batch writes record ⇒ `resolveDay` finds it ⇒ `candidates>0`; plus a quiet-day test proving auto-tighten runs when `dayRecords=[]` and never writes on rejection. Runtime suite must stay ≥898 green; `pnpm turbo run typecheck` 19/19; biome clean.
+- *Acceptance (live, next morning):* log no longer says `no candidate records`; `oracle_v2026_ledger.json` non-empty; a `[calibration]` line appears instead of `skip — ledger or compute_calibration.py missing`.
+- *Rollback:* `git revert` the S0 commit — the shelf merge is additive, so reverting restores today's (inert but safe) behaviour.
+
+**O1 — P3 board-count semantics (BLOCKED: owner confirmation).**
+- The question, stated exactly: stages report **44 rows → 42 seated (2 INEL) → 39 legacy name** vs the law `outputSize: 50`. Which is the intended final count — 39 (name only, actual 42), 44/42 (board rows), or 50 (locked slate law)?
+- Do NOT change any count before the owner answers. Facts already in the payload at `packages/runtime/src/top39Pipeline.ts:439-441` (`boardCounts`); tests assert the per-fixture contract, not a total.
+- *On answer:* align `boardCounts` labels/comment + renderer header count line + any test asserting totals; one commit; record the confirmed semantics here.
+
+**O2 — P4 the 39-picks file (BLOCKED: owner artifact).**
+- Expected: fixture + market + odds for the 39 historical picks; never arrived in `.tmp`. Owner drops it at `.tmp/owner_39_picks.csv` (header: `fixture,market,odds`).
+- *On arrival:* one-shot comparator (`.tmp/_compare_p39.mjs`) joining on normalized fixture name; match/mismatch counts vs `tally2_board.txt`; feed disagreements into O1. No production code changes.
+
+**O3 — P5 SIR token (BLOCKED: owner credential).**
+- Needed for P8 (goal-minutes + injury list → `_parse_goal_minutes` / `_parse_injuries` shells — empty because they sit behind the SIR token host).
+- *On token:* add `SIR_TOKEN=...` to `.env` (never committed; `git check-ignore .env` must stay clean); run the harvest runner per `.claude/skills/sportybet-stats-probe`; wire raw payload into the two parser shells; unit-test both parsers against a frozen sample. **Alternate feed:** if owner declares SIR dead, use the agreed free source (FotMob/RSS-derived) and document the swap — never invent a source.
+
+
+**O4 — B7 Kaggle credentials (BLOCKED: owner credential).**
+- `tools/fetch_squad_availability.py` reads `.tmp/kaggle/player-scores/{games,game_lineups,player_valuations,clubs}.csv` (Transfermarkt player-scores dataset). This morning's log: `no Kaggle credentials found`; `availability_features.csv` mtime 2026-06-10 (**102.3 days stale**).
+- *On credentials:* owner creates a Kaggle API token → place `kaggle.json` at `%USERPROFILE%\.kaggle\kaggle.json` (or `KAGGLE_USERNAME`/`KAGGLE_KEY` in `.env`) → `kaggle datasets download -d davidcariboo/player-scores -p .tmp/kaggle/player-scores` → `python tools/fetch_squad_availability.py --kaggle-dir .tmp/kaggle/player-scores --dry-run` (expect row count > 0) → run for real → `python -m pytest tools/test_squad_availability_merge.py` → confirm CSV mtime is today and the worker's `availability … STALE` line is gone.
+
+**O5 — V-3 hand spot-check (OPTIONAL, owner, 5 minutes).**
+- Pick 3 fixtures from the delivered card, verify by hand, write `.tmp/v3_harness_checklist.json` (fixture, your initials, outcome) → next card's harness shows `V-3 VERIFIED` instead of `PENDING`. Deliberately do NOT set `ORACLE_V3_CHECKLIST_REQUIRED` — a missing paper must never withhold the card (owner 09-17 rule).
+
+**Q1 — Enrichment B2: FotMob id-join.** `tools/enrich_news.py` + the FotMob fetch path: join by stable FotMob team id instead of display name (tiered resolver already exists from `32021ba` — reuse its id map). Test: a fixture whose display names differ between sources still yields `teams_matched ≥ 1` per source; offline repro via `tools/verify_enrichment_*.py` pattern (B1's unmatched-name dump is the input list).
+
+**Q2 — Enrichment B3: lower-tier alias expansion.** Extend the alias table for lower-tier leagues (the rows B1's dump proves unmatched); add a fixture-style test pinning ≥1 alias per failing name from the dump; never fuzzy-match above a confidence bar — miss ⇒ INSUFFICIENT marker, not a wrong match.
+
+**Q3 — Enrichment B4: `enriched>0` regression pin + INSUFFICIENT markers.** Test asserting every scheduled day produces `enriched > 0` (fails loudly if the join regresses to zero) and that zero-evidence fields render/mark `INSUFFICIENT` rather than silently absent. Wire the marker into the renderer's extras block.
+
+**Q4 — Enrichment B5: xG funnel widening.** Widen the xG input funnel beyond the FotMob table (note: no SportyBet xG source; PR-24 per-match xG stays gated on live `xG coverage:` telemetry — do NOT flip `ORACLE_FETCH_LIVE_XG` until coverage is measured). Deliverable: coverage line in the daily log + test over the frozen xG corpus.
+
+**Q5 — P9 leftovers (sliceable, each its own commit).** (a) *B5 cards pricing* — pricing card fixtures need `modelProb`/odds parity tests against `tally2_board.txt`; (b) *player-props beyond shots* — new prop families follow the existing `familyLadder.ts` bar pattern + golden tests; (c) *F1 cancel/settlement hooks* — COVERAGE-GATED: do not start until F1's 7-day bar passes (see Q6); hooks belong in the S0 settle path so cancellation and settlement share one code path.
+
+**Q6 — F1 CLV coverage clock (OBSERVE, no code).** Closing-odds ledger live since 09-20 (181 snapshots on 09-22). Each morning check `.tmp/…closing_odds…` `matched` count and the daily ledger's coverage %; the 60%/7-day bar needs ~7 days of T-30m windows. When ≥60% coverage holds for 7 consecutive days, enable the F1 CLV reporting line and note it here.
+
+**Definition of done for the session that picks this up:** S0 merged with its round-trip tests + live acceptance lines captured; any O-item answered is implemented the same day; Q-items land one commit each with tests; suites at/above baseline (engine 1354, runtime 898, worker 115, typecheck 19/19, biome clean); this file's CURRENT line updated with the new HEAD; `.env` never committed.
 
 
 ## 🚀 SESSION 2026-09-20 — CLV END-TO-END REVIVAL (A1–A3) + VERIFIED DONE/PENDING RECONCILIATION — DELIVERED ✅ / REMAINING ⏳
