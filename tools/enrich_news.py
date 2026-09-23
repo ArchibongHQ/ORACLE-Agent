@@ -178,12 +178,21 @@ _TRANSFERMARKT_BUDGET_S = 240     # plain-HTTP squad swarm
 
 
 async def _run_browser_bounded(
-    team_names: list[str], date_str: str, quiet: bool
+    team_names: list[str],
+    date_str: str,
+    quiet: bool,
+    team_leagues: Optional[dict[str, str]] = None,
 ) -> dict[str, dict]:
     """Run Google AI + FotMob + Sofascore on ONE event loop, each bounded by its
     own wall-clock budget. A missing/unhealthy browser or a hung site degrades
     that source to {} (its handlers already catch per-team failures) — never blocks
-    the loop from reaching the incremental lake write."""
+    the loop from reaching the incremental lake write.
+
+    [2026-09-23 Q1 id-join] team_leagues + date_str now reach the FotMob batch:
+    the previous bare `fetch_fotmob_batch(team_names)` call left tier-1 resolving
+    against TODAY regardless of the enrichment date and made tier-2 league
+    harvest impossible (`if team_leagues and unresolved`), so the tiered resolver
+    (32021ba) was dead from the news path."""
     out: dict[str, dict] = {}
     try:
         out["google"] = await asyncio.wait_for(
@@ -195,7 +204,10 @@ async def _run_browser_bounded(
             print(f"[enrich_news] google_ai bounded-timeout/failed: {exc}", file=sys.stderr)
     try:
         out["fotmob"] = await asyncio.wait_for(
-            _fotmob.fetch_fotmob_batch(team_names), timeout=_FOTMOB_BUDGET_S
+            _fotmob.fetch_fotmob_batch(
+                team_names, date=date_str, team_leagues=team_leagues or {}
+            ),
+            timeout=_FOTMOB_BUDGET_S,
         )
     except Exception as exc:
         out["fotmob"] = {}
@@ -719,7 +731,13 @@ def enrich(
     browser_results: dict[str, dict] = {"google": {}, "fotmob": {}, "sofascore": {}}
     if use_google or use_fotmob or use_sofascore:
         try:
-            browser_results = asyncio.run(_run_browser_bounded(team_names, date_str, quiet))
+            # [2026-09-23 Q1 id-join] leagues were available all along in the
+            # teams_for_date tuples — without them tier-2 never fired and the
+            # bare call pinned tier-1 to today instead of date_str.
+            team_leagues = {name: league for name, league, _mc in teams if league}
+            browser_results = asyncio.run(
+                _run_browser_bounded(team_names, date_str, quiet, team_leagues)
+            )
         except Exception as exc:
             if not quiet:
                 print(f"[enrich_news] browser batch failed: {exc}", file=sys.stderr)

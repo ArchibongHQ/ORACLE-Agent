@@ -49,6 +49,11 @@ except ImportError:
 
 import scrape_google_ai as sgai
 
+try:
+    from lib.team_names import normalise_team
+except ImportError:  # repo root on sys.path instead of tools/
+    from tools.lib.team_names import normalise_team
+
 ROOT = Path(__file__).resolve().parent.parent
 FOTMOB_DIR = ROOT / ".tmp" / "fotmob"
 
@@ -75,6 +80,35 @@ def _norm_name(name: str) -> str:
         if n.endswith(token):
             n = n[: -len(token)]
     return n.strip()
+
+
+def _canonical(name: str) -> str:
+    """[2026-09-23 Q1 id-join] Accent-fold via _norm_name, THEN the shared
+    cross-source alias table (lib.team_names) — so "Man United" and
+    "Manchester United" collapse to the SAME key. Every side of an id join
+    goes through this; a display-name difference across sources must never
+    drop a team from the capture batch."""
+    return normalise_team(_norm_name(name))
+
+
+def resolve_team_ids(
+    teams: list[str], id_map: dict[str, Any]
+) -> dict[str, Any]:
+    """[2026-09-23 Q1 id-join] Alias-aware {team: id|None} over a resolver id
+    map (keys = _norm_name'd source names). Exact _norm_name key wins first
+    (behaviour for consistent names is unchanged); the canonical alias index
+    (first-wins on collisions — deterministic) is the fallback. A team with
+    no confident match gets None — never a guessed id."""
+    index: dict[str, Any] = {}
+    for key, val in id_map.items():
+        ck = _canonical(str(key))
+        if ck and ck not in index:
+            index[ck] = val
+    out: dict[str, Any] = {}
+    for t in teams:
+        tid = id_map.get(_norm_name(t)) or index.get(_canonical(t))
+        out[t] = tid
+    return out
 
 
 async def _resolve_team_ids_via_matches(
@@ -415,7 +449,10 @@ async def fetch_fotmob_batch(
         if id_map:
             _warn(f"tier-1 matches-payload: {len(id_map)} team ids (date={date or 'today'})")
 
-        ids: dict[str, Optional[str]] = {t: id_map.get(_norm_name(t)) for t in teams}
+        # [2026-09-23 Q1 id-join] alias-aware: a bare _norm_name lookup dropped
+        # every team whose ORACLE display name differs from FotMob's payload
+        # spelling ("Man United" vs "Manchester United").
+        ids: dict[str, Any] = resolve_team_ids(teams, id_map)
 
         unresolved = [t for t in teams if not ids[t]]
         league_team_map: dict[str, str] = {}
@@ -431,9 +468,10 @@ async def fetch_fotmob_batch(
                       f"for {len(unresolved)} unresolved teams")
                 league_team_map = await _harvest_league_team_ids(ctx, league_ids)
                 _warn(f"tier-2 league harvest: {len(league_team_map)} team ids")
-                for t in teams:
+                tier2 = resolve_team_ids(unresolved, league_team_map)
+                for t in unresolved:
                     if not ids[t]:
-                        ids[t] = league_team_map.get(_norm_name(t))
+                        ids[t] = tier2.get(t)
 
         # Tier 3 — legacy search-page resolution for the remainder. OFF by
         # default: live-verified 2026-09-09/10 that this box's headless search
