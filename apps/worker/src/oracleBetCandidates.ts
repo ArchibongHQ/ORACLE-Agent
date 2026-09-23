@@ -24,14 +24,15 @@ import type { BetCandidate } from "@oracle/runtime";
 import {
   buildClvLedger,
   buildTopBankers,
+  type ClvPickInput,
   formatTopBankers,
   loadDailyNews,
   loadLakeBaselines,
   loadPlatformByFixture,
   loadSportyBetIndex,
   runOracleBetMarketSlate,
+  slateRowsToAnalysisRecords,
   teamSlug,
-  type ClvPickInput,
 } from "@oracle/runtime";
 import { env, STORE_PATH } from "./workerContext.js";
 import { allowPicksText, watDateString, writeHeartbeat } from "./workerUtils.js";
@@ -525,6 +526,36 @@ export async function deliverOracleBetCandidates(): Promise<void> {
     });
   } catch (err) {
     process.stderr.write(`[oracle-bet-candidates] WARN CLV ledger failed: ${String(err)}\n`);
+  }
+  // [S0 settlement-shelf revival] Dual-write the shipped slate onto
+  // STORAGE_KEYS.analysisRecords so resolveDay's settle path reads REAL
+  // shipped picks (not a frozen shelf). Same pattern as the CLV ledger block
+  // above: fail-open, never blocks delivery. Rows without a persisted λ panel
+  // are skipped+counted (no honest 1x2 derivable — never fabricated).
+  try {
+    const { MemoryAdapter } = await import("@oracle/storage");
+    const { STORAGE_KEYS } = await import("@oracle/storage");
+    const storage = new MemoryAdapter(STORE_PATH);
+    const bridge = slateRowsToAnalysisRecords(slate.outputA, today);
+    if (bridge.records.length > 0) {
+      await storage.upsertBulk(
+        STORAGE_KEYS.analysisRecords,
+        bridge.records as unknown as Record<string, unknown>[],
+        "analysisId"
+      );
+    }
+    process.stdout.write(
+      `[oracle-bet-candidates] settlement shelf: ${bridge.records.length}/${slate.outputA.length} shipped picks persisted` +
+        (bridge.skippedNoLambda > 0 ? ` (${bridge.skippedNoLambda} skipped: no lambda)` : "") +
+        (bridge.skippedNoFamily > 0
+          ? ` (${bridge.skippedNoFamily} skipped: no settle family)`
+          : "") +
+        `\n`
+    );
+  } catch (err) {
+    process.stderr.write(
+      `[oracle-bet-candidates] WARN settlement shelf write failed: ${String(err)}\n`
+    );
   }
   process.stdout.write(
     `[oracle-bet-candidates] delivered — Output A:${slate.outputA.length} Output B:${slate.outputB.length} (${slate.fixtureCount} fixtures)\n`

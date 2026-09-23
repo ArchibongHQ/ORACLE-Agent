@@ -426,8 +426,40 @@ export async function resolveDay(
   const allRecords = (await storage.get<AnalysisRecord[]>(STORAGE_KEYS.analysisRecords)) ?? [];
   const dayRecords = allRecords.filter((r) => r.kickoff.startsWith(date));
 
+  // [S0-Step-2] Auto-tighten runs BEFORE the early return so it learns from
+  // the WHOLE ledger window even on a day with zero new settlements (the
+  // estimator reads the ledger, not today's batch). Tighten-only semantics
+  // unchanged: only an ACCEPTED result (n≥30, 0.7≤factor≤1.0, Brier strictly
+  // improves) ever touches the factor file. The window epoch is the resolve
+  // caller's own calibration.epochStart (same value the ledger write below
+  // uses) — NOT re-derived from the ledger, which carries no epoch.
+  let calibrationTighten: TightenResult | undefined;
+  const tightenMode = autoTightenModeFromEnv(process.env[AUTO_TIGHTEN_ENV]);
+  if (tightenMode !== "off") {
+    try {
+      const t = await autoTightenCalibration(storage, {
+        mode: tightenMode,
+        epochStart: calibration.epochStart,
+      });
+      calibrationTighten = t.result ?? undefined;
+      const line = formatAutoTighten(t.result);
+      if (line) {
+        const tag = t.factorWritten
+          ? `[calibration] auto-tighten ON — factor file written`
+          : `[calibration] auto-tighten (${tightenMode}${t.note ? `; ${t.note}` : ""})`;
+        process.stdout.write(`${tag} — ${line}\n`);
+      }
+    } catch (err) {
+      process.stderr.write(
+        `[calibration] WARN: auto-tighten failed (non-fatal): ${
+          err instanceof Error ? err.message : String(err)
+        }\n`
+      );
+    }
+  }
+
   if (!dayRecords.length) {
-    return { date, candidates: 0, resolved: [], unmatched: [] };
+    return { date, candidates: 0, resolved: [], unmatched: [], calibrationTighten };
   }
 
   // PR-8b: real T-30m closing-odds snapshots, when captured — preferred over
@@ -530,41 +562,11 @@ export async function resolveDay(
     }
   }
 
-  // ── [A7 — calibration auto-tighten] ─────────────────────────────────────────
-  // Recompute the multiplicative calibration factor from the freshly-extended
-  // ledger (same Brier-optimal shrunk estimator as tools/compute_calibration.py,
-  // cross-verified in test/calibrationAutoTighten.test.ts) so the factor tracks
-  // settlements instead of waiting for the manual weekly D3 job.
-  // Default shadow: compute + sidecar report, the engine-consumed factor file
-  // is NEVER touched. ORACLE_CALIB_AUTO_TIGHTEN=on opts in to the write, and
-  // only on an ACCEPTED result (tighten-only: a rejected computation never
-  // overwrites a live factor — see calibrationAutoTighten.ts's docstring).
-  // Runs even when nothing settled today (the estimator reads the WHOLE
-  // ledger window). Non-fatal by contract.
-  let calibrationTighten: TightenResult | undefined;
-  const tightenMode = autoTightenModeFromEnv(process.env[AUTO_TIGHTEN_ENV]);
-  if (tightenMode !== "off") {
-    try {
-      const t = await autoTightenCalibration(storage, {
-        mode: tightenMode,
-        epochStart: calibration.epochStart,
-      });
-      calibrationTighten = t.result ?? undefined;
-      const line = formatAutoTighten(t.result);
-      if (line) {
-        const tag = t.factorWritten
-          ? `[calibration] auto-tighten ON — factor file written`
-          : `[calibration] auto-tighten (${tightenMode}${t.note ? `; ${t.note}` : ""})`;
-        process.stdout.write(`${tag} — ${line}\n`);
-      }
-    } catch (err) {
-      process.stderr.write(
-        `[calibration] WARN: auto-tighten failed (non-fatal): ${
-          err instanceof Error ? err.message : String(err)
-        }\n`
-      );
-    }
-  }
+  // ── [A7 — calibration auto-tighten, S0-moved] ─────────────────────────────────
+  // The tighten ran BEFORE the early return above (same block, same tighten-
+  // only semantics) so a quiet day still learns from the ledger window. This
+  // stale second copy is deleted by design — see the S0-Step-2 block.
+  // calibrationTighten is already set; nothing to recompute here.
 
   // Persist the S-tags onto the AnalysisRecord shelf (verbatim; never invented).
   if (failureTags.size > 0) {

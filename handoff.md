@@ -1,6 +1,38 @@
-# ⭐ CURRENT — 2026-09-22 (pm): OWNER CALL "FLIP EVERYTHING" EXECUTED ✅ · HEAD `744a10c` · **HARNESS shadow⇒LIVE + CALIB AUTO-TIGHTEN shadow⇒ON verified through the shipped dist parsers; N6 FIXED (slate complement refill — primary tally tier keeps its seats, spare seats refill from evidence-present rows: 09-22 shipped 5/81, replay 50/50); daemons restarted on fresh dists (procs 20:50 > dist 20:47-20:49); plain-English report at `docs/SESSION_REPORT_2026-09-22.md`**. NEXT: read the 09-23 09:30 card's `V-HARNESS: PASS (mode=live)` + `complement-refill:` lines; then enrichment B2–B5; owner still owes P3/P4/P5/B7(V-3 checklist optional) · **full next-session implementation plan → §7 of this session block (S0 settlement revival first)**
+# ⭐ CURRENT — 2026-09-23: S0 SETTLEMENT SHELF REVIVAL IMPLEMENTED ✅ · HEAD (this commit) · **shipped-slate → AnalysisRecord bridge (`packages/runtime/src/slateSettlementBridge.ts`) + worker dual-write (`oracleBetCandidates.ts` after the CLV ledger block) + auto-tighten MOVED ABOVE resolveDay's early return (`analyze.ts`); round-trip suite `test/slateSettlementBridge.test.ts` 7/7; runtime 56 files/905 green; worker 13 green (slices); typecheck 0; biome clean; dists rebuilt**. NEXT: read the next card's `[oracle-bet-candidates] settlement shelf: N/M` + `[resolve]` lines (candidates must be >0 now); then enrichment B2–B5; owner still owes P3/P4/P5/B7 (V-3 checklist optional) · **queued plan → §7 below (unchanged)**
 # (prior) 2026-09-22: N6 FUNNEL TELEMETRY SHIPPED ✅ · CLV A5 LIVE-PROOFED (181 snapshots, ledgers matching) ✅ · **N6 owner decision — 09-22 funnel shows the tally bar kills tally≥1 candidates FILTERED by rank (over25 model 60% / DQS 45 / tally 0.9 dies for tally<1)**
 # (historical) 2026-09-05 (v2): 50-PICK UNIFICATION + PROTOCOL GATES + AUTO-BOOKING + SIZE FIX — PHASES 0–9 DONE ✅ (9 completed this session, all slices) · BACKLOG PENDING
+
+## 🚀 SESSION 2026-09-23 — S0 SETTLEMENT SHELF REVIVAL — DELIVERED ✅
+
+Owner approved the §7 plan (S0 first). Implemented, tested, built. `.env` untouched and uncommitted.
+
+### 1. S0-Step-1 — shipped-slate → AnalysisRecord bridge (NEW `packages/runtime/src/slateSettlementBridge.ts`)
+- Converts shipped `OracleBetCandidate` rows into the minimal honest `AnalysisRecord` shape `resolveDay`/`calibrationFeed` already consume. **Never fabricates**: rows WITHOUT a persisted λ panel are SKIPPED+counted (`skippedNoLambda`) — no invented 1x2; the 1x2 triple is re-derived from the SAME λ via the engine's own grid math (`buildV3Grid` + `resultProbs`, Dixon-Coles full-time — same λ ⇒ same triple the live pricer used, byte-for-byte reproducible).
+- `marketType → family` mapping covers every shipped marketType (goals_ou/team_total/btts/double_chance/dnb/match_result direct; corners/shots/AH/half/under legs mapped so their per-family skip is COUNTED, not silent); unmapped types counted in `skippedNoFamily`.
+- `mp` = `preCalibrationProb` when present (the tighten estimator's documented pre-calibration contract), else `modelProb`. `liquidityTag` = CLV_ELIGIBLE only for the Tier-1 Pinnacle leagues (mirrors `CLV_ELIGIBLE_LEAGUES`), else CALIBRATION_ONLY.
+- `analysisId = <fixtureId>:ORACLE_SLATE:calib_<date>` — `slateFixtureId` uses the EXACT `makeFixtureId` formula (slug_home_vs_slug_away_<kickoff digits>), so resolve's `dayRecords.filter(r => r.kickoff.startsWith(date))` join works and `upsertBulk` keyed by `analysisId` makes re-ships idempotent (no dupes).
+- Exported from `@oracle/runtime` alongside the existing CLV-ledger exports.
+
+### 2. S0-Step-2 — worker dual-write (`apps/worker/src/oracleBetCandidates.ts`)
+- After the CLV-ledger block in `deliverOracleBetCandidates` (the proven pattern from 5604959): bridge `slate.outputA` → `upsertBulk(STORAGE_KEYS.analysisRecords, ..., "analysisId")`. Fail-open (try/catch, WARN to stderr, NEVER blocks delivery). New log line `[oracle-bet-candidates] settlement shelf: N/M shipped picks persisted (X skipped: no lambda) (Y skipped: no settle family)`.
+- `resolveDay` (`analyze.ts`) needed NO reader change — it already reads this shelf; the writer was the only missing half.
+
+### 3. S0-Step-3 — auto-tighten moved ABOVE the early return (`packages/runtime/src/analyze.ts`)
+- The tighten block now runs BEFORE `if (!dayRecords.length) return ...`, using the same `calibration.epochStart` the ledger write below uses. The old second copy after the ledger append is DELETED (single call site, no double-write). Tighten-only semantics UNCHANGED: only an ACCEPTED result (n≥30, 0.7≤factor≤1.0, Brier strictly improves) writes the factor file; rejections land in sidecar+log. The `on` flip is now self-healing once any ledger exists (no longer inert on a quiet day). The early return carries `calibrationTighten` through.
+
+### 4. S0-Step-4 — round-trip tests (NEW `packages/runtime/test/slateSettlementBridge.test.ts`, 7/7)
+- Bridge contracts: identity verbatim, λ verbatim, family mapped, 1x2 sums to 1 + home-favoured when λH>λA, `preCalibrationProb` preferred for mp, no-λ rows skipped+counted, unmapped marketType skipped+counted, unsettleable-but-real families (corners/AH) still counted per-family.
+- FULL round-trip with the REAL settle path: bridge → persist to `STORAGE_KEYS.analysisRecords` → `resolveDay`'s own day-filter finds it (no early return) → `appendResolvedToLedger` with a real ResolutionRecord → ledger bet `outcome=win`, `mp=0.6` (pre-calibration), `family=goals_ou`. Plus idempotent re-ship (same analysisId ⇒ same shelf length).
+
+### 5. Verification
+- typecheck: runtime 0 · worker 0. biome: 5 files clean (auto-fixed import order/format).
+- runtime suite **56 files / 905 green** (prior 898 + 7 new bridge tests). worker slices **13/13 green** (clvLedgerRefresh 4 + unifiedBatch 9).
+- dists rebuilt (`pnpm --filter @oracle/runtime --filter @oracle/worker run build`) — rebuild + restart daemons when the owner is ready to run the live card.
+- **Live acceptance (next card):** `[oracle-bet-candidates] settlement shelf: N/M shipped picks persisted` on the batch, then the next 10:00 `[resolve] <date>: N/M resolved` with N>0 — that is the ledger filling for the first time since 08-22. `calibration auto-tighten` log line appears on EVERY resolve (even zero-settlement days) from now on.
+
+### 6. Not touched this session
+- Enrichment B2–B5, P9 leftovers, F1 clock — still queued (§7 order).
+- O1–O5 owner-blocked asks (P3/P4/P5/B7, V-3 optional) — unchanged, awaiting owner artefacts. Nothing invented.
 
 ## 🚀 SESSION 2026-09-22 (pm) — "FLIP EVERYTHING" EXECUTED: HARNESS LIVE + AUTO-TIGHTEN ON + N6 SLATE FIX — DELIVERED ✅ (HEAD `40efcb2`, pushed)
 

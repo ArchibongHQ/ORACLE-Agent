@@ -288,10 +288,10 @@ export {
   findSportyBetEventId,
   loadSportyBetIndex,
   ORACLE_PRIORITY_LEAGUES,
+  SPORTYBET_SIDECAR_PATH,
   scoreFixture,
   selectFixtures,
   sidecarKey,
-  SPORTYBET_SIDECAR_PATH,
 } from "./selectFixtures.js";
 export type { GoalsLeg, GoalsSelectionResult, GoalsSelectOptions } from "./selectGoals.js";
 export {
@@ -315,6 +315,9 @@ export {
   SHARP_ODDS_STORAGE_KEY,
   sharpOddsRecordId,
 } from "./sharpFeed.js";
+// [S0 settlement-shelf revival] shipped-slate → AnalysisRecord bridge.
+export type { ShippedSlateRow, SlateBridgeResult } from "./slateSettlementBridge.js";
+export { slateFixtureId, slateRowsToAnalysisRecords } from "./slateSettlementBridge.js";
 export { blendRecencyScored, MIN_PLAYED_FOR_OVERRIDE } from "./sportyBetStats.js";
 export {
   isSrlTeamName,
