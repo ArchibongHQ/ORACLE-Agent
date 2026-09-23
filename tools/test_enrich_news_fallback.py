@@ -5,6 +5,14 @@ ds.read_table("fixtures", date) returned [] and every source logged
 teams_matched:0/0 (rows:0) despite a fully-populated sidecar. These tests pin:
 lake-first precedence, sidecar fallback on empty/absent lake, date-consistency
 gate on the sidecar, and malformed-row tolerance.
+
+[2026-09-24 Q3-B4] Daily regression pin — `enriched > 0` must hold whenever the
+team universe is non-empty. The guard-chain around the final print is load
+bearing (any exception between `rows` construction and `_write_news` zeroes
+the daily news partition), so a test runs the REAL `enrich()` with every
+source stubbed and asserts (a) the returned row count is > 0 and (b) the lake
+partition is actually written with the same rows. Sources are monkeypatched
+at module level so no network/browser/Playwright work happens.
 """
 from __future__ import annotations
 
@@ -80,3 +88,100 @@ class TestTeamsForDateSidecarFallback:
         # "" home is skipped, its valid away kept; non-string home skipped,
         # its away kept; empty dict contributes nothing.
         assert names == {"Good Home", "Good Away", "NoHome", "NumericHome"}
+
+
+class TestEnrichPositiveRowPin:
+    """[2026-09-24 Q3-B4] `enriched > 0` daily regression pin.
+
+    Runs the REAL enrich() guard-chain with every network/browser source
+    stubbed: one RSS hit for a single team (the cheapest row-producer) plus
+    empty-but-present results for the other sources so the incremental-write
+    path executes exactly as in production.
+    """
+
+    @staticmethod
+    def _stub_sources(monkeypatch, hit_team: str = "Arsenal"):
+        monkeypatch.setattr(en, "_load_env", lambda: {})
+        monkeypatch.setattr(en, "_swarm", type("SW", (), {
+            "browser_workload_health_gate": staticmethod(lambda: (True, "test-ok")),
+        })())
+        # production wraps the fetch in _bounded_sync(fn, timeout, default) —
+        # execute fn synchronously so the transfermarkt row-path runs for real.
+        monkeypatch.setattr(en, "_bounded_sync", lambda fn, timeout_s, default: fn())
+        monkeypatch.setattr(en, "_fetch_all_rss_feeds", lambda: {
+            "bbc_sport": [{"title": f"{hit_team} seal late win", "link": "http://x",
+                           "pubDate": "Mon, 01 Jan 2024 00:00:00 GMT",
+                           "description": f"{hit_team} news"}],
+        })
+        # _DEDICATED_NEWS_FEEDS is emptied so the dedicated loop is a no-op;
+        # _fetch_rss is stubbed to [] regardless so no feed fetch can escape
+        # the sandbox even if a future edit re-adds a feed URL.
+        monkeypatch.setattr(en, "_DEDICATED_NEWS_FEEDS", {})
+        monkeypatch.setattr(en, "_fetch_rss", lambda url: [])
+
+        async def _fake_browser(team_names, date_str, quiet, team_leagues=None):
+            # mirrors production _run_browser_bounded's return SHAPE exactly:
+            # a triple-keyed dict {google, fotmob, sofascore}. (The real
+            # function never raises — it degrades each source to {} — so no
+            # side effect to mirror beyond the shape.)
+            assert isinstance(team_names, list) and team_names, \
+                "browser batch must receive the non-empty team universe"
+            return {"google": {}, "fotmob": {}, "sofascore": {}}
+
+        monkeypatch.setattr(en, "_run_browser_bounded", _fake_browser)
+        monkeypatch.setattr(en, "_transfermarkt", type("TM", (), {
+            # production call is fetch_transfermarkt_batch(team_names) —
+            # single positional arg; the stub keeps that exact shape so the
+            # pin exercises the real call path, not a forgiving fake.
+            "fetch_transfermarkt_batch": staticmethod(lambda names: {}),
+        })())
+
+    def test_enrich_returns_positive_rows_and_writes_partition(self, tmp_path, monkeypatch):
+        written: list = []
+        monkeypatch.setattr(en, "ds", type("DS", (), {
+            "read_table": staticmethod(lambda t, d: [
+                {"home": "Arsenal", "away": "Chelsea", "league": "Premier League",
+                 "market_count": 1200},
+            ]),
+            "write_table": staticmethod(lambda t, d, rows: written.append((t, d, list(rows)))),
+            # production stamps rows with ds.utc_now_stamp() before any source
+            # runs — the stub mirrors it so the pin reaches the row-path.
+            "utc_now_stamp": staticmethod(lambda: "2026-09-24T00:00:00Z"),
+        })())
+        self._stub_sources(monkeypatch)
+        # NOTE — sandbox audit for reviewers: production enrich() touches
+        # (1) ds.read_table/write_table/utc_now_stamp → stubbed above; (2)
+        # _fetch_all_rss_feeds → stubbed; (3) _fetch_rss (dedicated feeds) →
+        # dedicated loop iterates _DEDICATED_NEWS_FEEDS → emptied; (5) Transfermarkt
+        # via _bounded_sync → executes stub returning {}; (6) browser batch
+        # (google/fotmob/sofascore) → _fake_browser returns all-empty;
+        # (7) _swarm.browser_workload_health_gate → stubbed ok; (8) perplexity
+        # → use_perplexity=False skips fetch_perplexity entirely (api_key is ""
+        # from the stubbed _load_env anyway). No network, no browser, no cost.
+        rows = en.enrich("2026-09-24", use_perplexity=False, quiet=True)
+        # (a) the daily `enriched:N` count is positive
+        assert len(rows) > 0, "enrich() returned zero rows for a non-empty team universe"
+        # (b) the positive rows actually reached the lake partition
+        news_writes = [w for w in written if w[0] == "news" and w[1] == "2026-09-24"]
+        assert news_writes, "no news partition write happened"
+        assert len(news_writes[-1][2]) == len(rows)
+
+    def test_empty_team_universe_still_writes_without_raising(self, tmp_path, monkeypatch):
+        written: list = []
+        monkeypatch.setattr(en, "ds", type("DS", (), {
+            "read_table": staticmethod(lambda t, d: []),
+            "write_table": staticmethod(lambda t, d, rows: written.append((t, d, list(rows)))),
+            "utc_now_stamp": staticmethod(lambda: "2026-09-24T00:00:00Z"),
+        })())
+        monkeypatch.chdir(tmp_path)  # no sidecar here → truly empty universe
+        self._stub_sources(monkeypatch)
+        # NOTE: the browser-batch arg assertion only holds for a non-empty
+        # universe — an empty run passes [] in production, so swap in the
+        # permissive shape-only fake for this test.
+        async def _fake_browser_empty_ok(team_names, date_str, quiet, team_leagues=None):
+            return {"google": {}, "fotmob": {}, "sofascore": {}}
+
+        monkeypatch.setattr(en, "_run_browser_bounded", _fake_browser_empty_ok)
+        rows = en.enrich("2026-09-24", use_perplexity=False, quiet=True)
+        assert rows == []
+        assert written, "even an empty run must leave a (possibly empty) partition write"

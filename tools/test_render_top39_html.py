@@ -587,6 +587,77 @@ def test_thin_sample_round_trip_render_marks_insufficient(tmp_path):
     assert "sample n=1 / 1" in html
 
 
+# ── [2026-09-24 Q3-B4 — absent-data INSUFFICIENT markers] ─────────────────────
+# The 09-23 external review named five scrape fields that are near-universally
+# absent (xG, squad availability, weather, referee, live injuries) and were
+# SILENTLY OMITTED from the report. Absent ≠ thin: thin-sample data counts at
+# shrink weight per the 2026-09-19 directive (pinned above); a field the
+# scrape never captured must say so on the card, not vanish.
+
+def _strip_fixture_stats(payload, keep=()):
+    """Remove every review-named absent field from rawFixtures[0] stats."""
+    st = payload["rawFixtures"][0]["detail"]["stats"]
+    for k in ("xg", "availability", "weather", "referee", "liveInjuries"):
+        if k not in keep:
+            st.pop(k, None)
+    return st
+
+
+def test_absent_scrape_fields_render_insufficient_markers(tmp_path):
+    payload = _payload_with_raw()
+    _strip_fixture_stats(payload)
+    html = _render(tmp_path, payload)
+    for label in (
+        "xG (INSUFFICIENT)",
+        "Squad availability (INSUFFICIENT)",
+        "Weather (INSUFFICIENT)",
+        "Referee (INSUFFICIENT)",
+        "Live injuries (INSUFFICIENT)",
+    ):
+        assert label in html
+    assert "INSUFFICIENT — not captured in scrape" in html
+    # the markers use their own row class (never the plain evidence rows)
+    assert 'class="fr-rawstats-row fr-insufficient"' in html
+
+
+def test_present_fields_never_carry_insufficient_marker(tmp_path):
+    # the full _raw_fixture above DOES capture all five — no marker may fire.
+    html = _render(tmp_path, _payload_with_raw())
+    assert "(INSUFFICIENT)" not in html
+    assert "INSUFFICIENT — not captured in scrape" not in html
+    # marker ROWS are absent (assert on the row markup, not the bare class
+    # stem — the stylesheet defines .fr-rawstats-row.fr-insufficient /
+    # .fr-insufficient-stamp unconditionally, so those strings ship regardless).
+    assert 'fr-rawstats-row fr-insufficient"' not in html
+    assert "fr-insufficient-stamp" in html  # the CSS class ships regardless
+
+
+def test_partially_absent_fixture_marks_only_missing(tmp_path):
+    payload = _payload_with_raw()
+    _strip_fixture_stats(payload, keep=("xg", "weather"))
+    html = _render(tmp_path, payload)
+    assert "xG (INSUFFICIENT)" not in html
+    assert "Weather (INSUFFICIENT)" not in html
+    for label in (
+        "Squad availability (INSUFFICIENT)",
+        "Referee (INSUFFICIENT)",
+        "Live injuries (INSUFFICIENT)",
+    ):
+        assert label in html
+
+
+def test_absent_markers_never_touch_sample_evidence_line(tmp_path):
+    # the markers must not resurrect the removed n<3 stamp on thin samples.
+    payload = _payload_with_raw()
+    st = _strip_fixture_stats(payload)
+    st["scoringConceding"]["home"]["matches"] = 1
+    st["scoringConceding"]["away"]["matches"] = 1
+    html = _render(tmp_path, payload)
+    assert "INSUFFICIENT (n<3)" not in html
+    assert "sample n=1 / 1" in html
+    assert "Live injuries (INSUFFICIENT)" in html
+
+
 # ── [2026-09-05 Phase 6 — news cleanup] one headline per row ────────────────────
 
 def _news_payload():

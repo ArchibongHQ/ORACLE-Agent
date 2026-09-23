@@ -870,6 +870,23 @@ def main():
     def _fmt(v):
         return '—' if v is None else esc(v)
 
+    # [2026-09-24 Q3-B4 — absent-data markers] The 09-23 external review named
+    # five fields that are near-universally absent from the scrape (xG, squad
+    # availability, weather, referee, live injuries) and were SILENTLY OMITTED
+    # from the report — _row/_lrow returned '' for both-sides-None. These five
+    # now render an explicit stamp instead. Every other row keeps the old
+    # drop-when-absent behaviour: thin-sample data (present but n<3) counts at
+    # shrink weight per the 2026-09-19 tally-supremacy directive, and the
+    # nothing-omitted guarantee for exotic scrape additions is carried by
+    # render_raw_extras + the full-payload JSON dump, not by the fixed rows.
+    _INSUFFICIENT_STAMP = (
+        '<span class="fr-insufficient-stamp">INSUFFICIENT — not captured in scrape</span>'
+    )
+
+    def _absent_row(label):
+        return (f'<div class="fr-rawstats-row fr-insufficient"><span>{esc(label)}:</span> '
+                f'{_INSUFFICIENT_STAMP}</div>')
+
     def _row(label, home, away):
         if home is None and away is None:
             return ''
@@ -949,7 +966,8 @@ def main():
             if d.get('xagf') is not None:
                 v += f' · xagF {_fmt(d.get("xagf"))}'
             return v
-        out.append(_row('xG', _xg('home'), _xg('away')))
+        xg_row = _row('xG', _xg('home'), _xg('away'))
+        out.append(xg_row if xg_row else _absent_row('xG (INSUFFICIENT)'))
 
         h2h = stats.get('h2h') or {}
         h2h_txt = None
@@ -1005,16 +1023,23 @@ def main():
             if not d:
                 return None
             return f'idx {_fmt(d.get("idx"))}, key-player {_fmt(d.get("keyPlayerPresent"))}'
-        out.append(_row('Squad availability', _av('home'), _av('away')))
+        av_row = _row('Squad availability', _av('home'), _av('away'))
+        out.append(av_row if av_row else _absent_row('Squad availability (INSUFFICIENT)'))
         wx = stats.get('weather') or {}
         if wx:
             out.append(_lrow('Weather', str(wx)[:300]))
+        else:
+            out.append(_absent_row('Weather (INSUFFICIENT)'))
         ref = stats.get('referee') or {}
         if ref:
             out.append(_lrow('Referee', str(ref)[:200]))
+        else:
+            out.append(_absent_row('Referee (INSUFFICIENT)'))
         li = stats.get('liveInjuries') or {}
         if li:
             out.append(_lrow('Live injuries', ', '.join(str(x) for x in li) if isinstance(li, list) else str(li)[:300]))
+        else:
+            out.append(_absent_row('Live injuries (INSUFFICIENT)'))
         cm = stats.get('commentary') or []
         if cm:
             out.append(_lrow('Commentary', ' | '.join(str(c) for c in cm[:5])))
@@ -1657,6 +1682,8 @@ tbody tr:hover{{background:var(--surface)}}
 .fr-rawstats,.fr-rawodds{{font-size:11.5px;margin:6px 0;border-left:3px solid var(--amber);padding-left:8px}}
 .fr-rawstats-row{{margin:2px 0;line-height:1.4}}
 .fr-rawstats-row span{{color:var(--dim);display:inline-block;min-width:170px}}
+.fr-rawstats-row.fr-insufficient{{border-left:3px solid var(--red);padding-left:8px}}
+.fr-insufficient-stamp{{color:var(--red);font-weight:700}} /* [2026-09-24 Q3-B4] absent-data marker */
 .fr-raw-details{{margin:6px 0;font-size:10.5px}}
 .fr-raw-details>summary{{cursor:pointer;color:var(--amber)}}
 .fr-extra>summary{{color:var(--dim)}}
