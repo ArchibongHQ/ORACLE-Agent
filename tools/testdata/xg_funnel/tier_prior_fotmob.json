@@ -1,0 +1,31 @@
+{
+  "_provenance": "FROZEN tier artifact (prior) for the preserve-write pin, captured from the real failure in .tmp/servy_worker_stdout.log on 2026-09-24: a run reporting '[fetch-fotmob-xg] 31/212 teams matched' was followed by a run reporting '0/180 teams matched', after which build_xg_table reported fotmob-added=0 and the merged table regressed 196 -> 165 teams. Keys are the real English lower-league clubs in the file when it was clobbered. NOTE: this key is informational only — write_tier_table treats it as a non-mapping row and never propagates it into a merged table.",
+  "accrington stanley": {
+    "xgf": 1.6809428419385637,
+    "xga": 1.709528590951647,
+    "n": null,
+    "div": "",
+    "src": "fotmob"
+  },
+  "barnsley": {
+    "xgf": 1.51,
+    "xga": 1.44,
+    "n": null,
+    "div": "",
+    "src": "fotmob"
+  },
+  "bradford city": {
+    "xgf": 1.33,
+    "xga": 1.22,
+    "n": null,
+    "div": "",
+    "src": "fotmob"
+  },
+  "bromley": {
+    "xgf": 1.28,
+    "xga": 1.35,
+    "n": null,
+    "div": "",
+    "src": "fotmob"
+  }
+}

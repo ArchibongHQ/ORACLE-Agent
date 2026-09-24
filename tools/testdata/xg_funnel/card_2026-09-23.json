@@ -1,0 +1,201 @@
+{
+  "_note": [
+    "FROZEN xG-funnel corpus, captured 2026-09-24 from the real 2026-09-23 card",
+    "(.tmp/fixtures/sportybet_today.json, 122 fixtures, date 2026-09-23) trimmed",
+    "to 22 representative events: every fixture name, league and xg block below is",
+    "verbatim real data — the covered / one-side blocks are exactly what",
+    "scrape_fixtures._xg_for() returned for those teams against the real",
+    ".tmp/xg/team_xg_table.json (verified 2026-09-24), and the null blocks are what",
+    "the real sidecar carried.",
+    "This is the regression pin for the review's 'xG null' finding. The full card",
+    "measured covered=1/122 (0.8%), oneSide=5, venueBoth=1, 7/244 card teams in the",
+    "214-team table; this 22-event slice preserves that shape (1 covered, 4",
+    "one-side, 12/44 teams in table) and keeps the sub-5% condition the",
+    "low-coverage warning is calibrated against."
+  ],
+  "date": "2026-09-23",
+  "events": [
+    {
+      "home": "Real Madrid",
+      "away": "Getafe CF",
+      "league": "U19 Division de Honor Juvenil",
+      "xg": {
+        "home": {
+          "xgf": 2.3871,
+          "xga": 1.4572,
+          "src": "understat",
+          "venueXgf": 2.8091,
+          "venueXga": 1.1166,
+          "venueN": 8
+        },
+        "away": {
+          "xgf": 1.1171,
+          "xga": 1.4123,
+          "src": "understat",
+          "venueXgf": 1.1169,
+          "venueXga": 1.1993,
+          "venueN": 8
+        }
+      }
+    },
+    {
+      "home": "Crystal Palace",
+      "away": "Watford LFC",
+      "league": "FA Womens League Cup",
+      "xg": {
+        "home": {
+          "xgf": 1.9977,
+          "xga": 1.7882,
+          "src": "understat",
+          "venueXgf": 1.9386,
+          "venueXga": 1.1548,
+          "venueN": 8
+        },
+        "away": null
+      }
+    },
+    {
+      "home": "Tottenham Hotspur FC",
+      "away": "West Ham United FC Women",
+      "league": "FA Womens League Cup",
+      "xg": {
+        "home": {
+          "xgf": 1.4027,
+          "xga": 2.0029,
+          "src": "understat",
+          "venueXgf": 1.6988,
+          "venueXga": 1.9853,
+          "venueN": 8
+        },
+        "away": null
+      }
+    },
+    {
+      "home": "Boreham Wood FC",
+      "away": "Everton U21",
+      "league": "National League Cup",
+      "xg": {
+        "home": null,
+        "away": {
+          "xgf": 1.2635,
+          "xga": 1.1296,
+          "src": "understat",
+          "venueXgf": 1.1539,
+          "venueXga": 1.1645,
+          "venueN": 8
+        }
+      }
+    },
+    {
+      "home": "Lesotho U20",
+      "away": "Angola U20",
+      "league": "U20 COSAFA Championship, Playoffs",
+      "xg": {
+        "home": null,
+        "away": { "xgf": 1.39, "xga": 0.98, "src": "google_ai" }
+      }
+    },
+    {
+      "home": "Chelsea FC W",
+      "away": "FK Austria Wien",
+      "league": "UEFA Champions League Women",
+      "xg": { "home": null, "away": null }
+    },
+    {
+      "home": "Turks and Caicos Islands",
+      "away": "Montserrat",
+      "league": "CONCACAF Nations League",
+      "xg": { "home": null, "away": null }
+    },
+    {
+      "home": "Bahamas",
+      "away": "Saint-Martin",
+      "league": "CONCACAF Nations League",
+      "xg": { "home": null, "away": null }
+    },
+    {
+      "home": "Aruba",
+      "away": "Antigua and Barbuda",
+      "league": "CONCACAF Nations League",
+      "xg": { "home": null, "away": null }
+    },
+    {
+      "home": "IJsselmeervogels",
+      "away": "VV Gemert",
+      "league": "KNVB beker",
+      "xg": { "home": null, "away": null }
+    },
+    {
+      "home": "JOS Watergraafsmeer",
+      "away": "Tec",
+      "league": "KNVB beker",
+      "xg": { "home": null, "away": null }
+    },
+    {
+      "home": "VV Sparta Nijkerk",
+      "away": "Udi 19",
+      "league": "KNVB beker",
+      "xg": { "home": null, "away": null }
+    },
+    {
+      "home": "VV Zwaluwen Vlaardingen",
+      "away": "Vpv Purmersteijn",
+      "league": "KNVB beker",
+      "xg": { "home": null, "away": null }
+    },
+    {
+      "home": "Barau FC",
+      "away": "Abia Warriors FC",
+      "league": "Premier League",
+      "xg": { "home": null, "away": null }
+    },
+    {
+      "home": "Enugu Rangers International FC",
+      "away": "Ranchers Bees",
+      "league": "Premier League",
+      "xg": { "home": null, "away": null }
+    },
+    {
+      "home": "Enyimba",
+      "away": "Sporting Lagos FC",
+      "league": "Premier League",
+      "xg": { "home": null, "away": null }
+    },
+    {
+      "home": "Shooting Stars",
+      "away": "Katsina United FC",
+      "league": "Premier League",
+      "xg": { "home": null, "away": null }
+    },
+    {
+      "home": "Curico Unido",
+      "away": "Deportes Concepcion",
+      "league": "Copa Chile",
+      "xg": { "home": null, "away": null }
+    },
+    {
+      "home": "Deportes Iquique",
+      "away": "CD Antofagasta",
+      "league": "Copa Chile",
+      "xg": { "home": null, "away": null }
+    },
+    {
+      "home": "Deportes Union La Calera",
+      "away": "CD Universidad Catolica",
+      "league": "Copa Chile",
+      "xg": { "home": null, "away": null }
+    },
+    {
+      "home": "Hamilton Academical FC",
+      "away": "Cowdenbeath FC",
+      "league": "Challenge Cup",
+      "xg": { "home": null, "away": null }
+    },
+    {
+      "home": "Iraq",
+      "away": "Oman",
+      "league": "Gulf Cup",
+      "xg": { "home": null, "away": null }
+    }
+  ]
+}

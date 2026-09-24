@@ -970,7 +970,13 @@ _SB_PACE = 0.15  # seconds between requests within one fixture's fetch
 # Rolling team-xG prior (built by tools/build_xg_table.py). Optional — absent for
 # leagues outside Understat's top-5 coverage; the TS scorer falls back to the
 # sidecar goals-average proxy when a team is missing.
-_XG_TABLE_PATH = Path(".tmp/xg/team_xg_table.json")
+# [2026-09-24 cwd-independence] ROOT-anchored, like SPORTYBET_SIDECAR above. This
+# (and the four table paths below) used to be bare relative paths, so enriching
+# from any cwd other than the repo root silently produced a card with NO xG, NO
+# squad availability, NO injuries and NO referee data — measured: 214 table teams
+# from the repo root vs 0 from tools/. That is the exact "absent from payload"
+# class the 2026-09-23 external review flagged (xG/injuries/availability null).
+_XG_TABLE_PATH = ROOT / ".tmp" / "xg" / "team_xg_table.json"
 
 
 def _load_xg_table() -> dict[str, dict]:
@@ -994,8 +1000,22 @@ def _xg_for(table: dict[str, dict], team: str, venue: Optional[str] = None) -> O
     along with venueN (match count) so the TS override can gate on sample size.
     xgf is required; xga may be null on tables built before build_xg_table.py's
     estimated-xGA fill, or carry xgaSrc="estimated" after it (all-markets v3
-    §0.3) — the TS override downgrades confidence on that tag."""
-    rec = table.get(normalise(team))
+    §0.3) — the TS override downgrades confidence on that tag.
+
+    [2026-09-24] The name lookup is a UNION of both folds (xg_funnel.find_record):
+    the table may be keyed by either one, and each fold misses real teams the
+    other finds — `Getafe CF` resolves to legacy `getafe` (present in every
+    table written to date) while the canonical fold yields `getafe cf`, and
+    `Saarbrücken` resolves to canonical `saarbrucken` while the legacy fold
+    deletes the umlaut to `saarbrcken`. Trying both can only ADD matches — the
+    canonical fold ALONE would have regressed the live card from 7 covered teams
+    to 2."""
+    try:
+        from xg_funnel import find_record
+    except ImportError:  # repo root on sys.path instead of tools/
+        from tools.xg_funnel import find_record
+    found = find_record(table, team)
+    rec = found[1] if found is not None else None
     if not rec:
         return None
     xgf, xga = rec.get("xgf"), rec.get("xga")
@@ -1037,7 +1057,7 @@ def _xg_for(table: dict[str, dict], team: str, venue: Optional[str] = None) -> O
 # (same "last known state as a prior for the next match" pattern as
 # applyTemporalDecay elsewhere in this pipeline). Optional — absent for any
 # league outside top-5 domestic Kaggle coverage, or if the CSV was never built.
-_AVAILABILITY_TABLE_PATH = Path(".tmp/squad-availability/availability_features.csv")
+_AVAILABILITY_TABLE_PATH = ROOT / ".tmp" / "squad-availability" / "availability_features.csv"
 
 
 def _load_availability_table() -> dict[str, dict]:
@@ -1187,8 +1207,8 @@ def _weather_for(table: dict[tuple[str, str], dict], home_team: str, kickoff_utc
 # Both tables are optional/best-effort — a fixture with no referee
 # assignment (any non-EPL league, or a week the scraper wasn't run) simply
 # gets no referee block, same fail-open convention as xg/availability/weather.
-_REFEREE_ASSIGNMENTS_PATH = Path(".tmp/oracle-store/referee_assignments.json")
-_REFEREE_CARDS_PATH = Path(".tmp/oracle-store/referee_cards.json")
+_REFEREE_ASSIGNMENTS_PATH = ROOT / ".tmp" / "oracle-store" / "referee_assignments.json"
+_REFEREE_CARDS_PATH = ROOT / ".tmp" / "oracle-store" / "referee_cards.json"
 
 # tools/fetch_live_injuries.py's aggregated live per-fixture injuries/
 # suspensions (API-Football /injuries, ANY league, daily-refreshed — see
@@ -1199,7 +1219,7 @@ _REFEREE_CARDS_PATH = Path(".tmp/oracle-store/referee_cards.json")
 # optional/best-effort, same fail-open convention as referee/xg/availability/
 # weather — a fixture with no entry (fetcher never run, or API-Football
 # returned nothing for that fixture) simply gets no liveInjuries block.
-_INJURIES_PATH = Path(".tmp/oracle-store/injuries.json")
+_INJURIES_PATH = ROOT / ".tmp" / "oracle-store" / "injuries.json"
 
 
 def _load_referee_assignments_table() -> dict[tuple[str, str], str]:

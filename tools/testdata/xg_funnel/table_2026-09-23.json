@@ -1,0 +1,81 @@
+{
+  "_note": [
+    "FROZEN xG table corpus, captured 2026-09-24 from the real",
+    ".tmp/xg/team_xg_table.json (214 teams: understat 165, fotmob 29,",
+    "google_ai 20) trimmed to the records the 2026-09-23 card actually needed.",
+    "Every record below is verbatim real data EXCEPT the single key called out in",
+    "'saarbrucken', which is a deliberate KEY-SHAPE fixture (see its own note) —",
+    "it exists to pin the lookup-fold widening, not to claim anything about that",
+    "club's season xG.",
+    "Keys are the LEGACY fold (scrape_fixtures.normalise), which is how every",
+    "table written to date is keyed: note 'getafe' and 'tottenham hotspur' carry",
+    "no trailing 'cf'/'fc', while the card spells those teams 'Getafe CF' and",
+    "'Tottenham Hotspur FC' — that asymmetry is exactly why a canonical-only",
+    "lookup misses teams this table covers."
+  ],
+  "real madrid": {
+    "xgf": 2.3871,
+    "xga": 1.4572,
+    "n": 8,
+    "div": "SP1",
+    "src": "understat",
+    "home": { "xgf": 2.8091, "xga": 1.1166, "n": 8 },
+    "away": { "xgf": 1.7434, "xga": 1.7688, "n": 8 }
+  },
+  "getafe": {
+    "xgf": 1.1171,
+    "xga": 1.4123,
+    "n": 8,
+    "div": "SP1",
+    "src": "understat",
+    "home": { "xgf": 1.1712, "xga": 1.4443, "n": 8 },
+    "away": { "xgf": 1.1169, "xga": 1.1993, "n": 8 }
+  },
+  "crystal palace": {
+    "xgf": 1.9977,
+    "xga": 1.7882,
+    "n": 8,
+    "div": "E0",
+    "src": "understat",
+    "home": { "xgf": 1.9386, "xga": 1.1548, "n": 8 },
+    "away": { "xgf": 2.0581, "xga": 1.7506, "n": 8 }
+  },
+  "tottenham hotspur": {
+    "xgf": 1.4027,
+    "xga": 2.0029,
+    "n": 8,
+    "div": "E0",
+    "src": "understat",
+    "home": { "xgf": 1.6988, "xga": 1.9853, "n": 8 },
+    "away": { "xgf": 1.107, "xga": 1.5932, "n": 8 }
+  },
+  "everton u21": {
+    "xgf": 1.2635,
+    "xga": 1.1296,
+    "n": 8,
+    "div": "E0",
+    "src": "understat",
+    "home": { "xgf": 1.4102, "xga": 1.0901, "n": 8 },
+    "away": { "xgf": 1.1539, "xga": 1.1645, "n": 8 }
+  },
+  "angola u20": {
+    "xgf": 1.39,
+    "xga": 0.98,
+    "n": null,
+    "div": "",
+    "src": "google_ai"
+  },
+  "saarbrucken": {
+    "_note": [
+      "KEY-SHAPE fixture, not a claim about this club's season: the card spells",
+      "it 'Saarbrücken', whose canonical fold is 'saarbrucken' while the legacy",
+      "fold deletes the umlaut to 'saarbrcken'. A table keyed like this is",
+      "reachable ONLY by the canonical candidate key."
+    ],
+    "xgf": 1.44,
+    "xga": 1.31,
+    "n": 8,
+    "div": "D2",
+    "src": "fotmob"
+  }
+}

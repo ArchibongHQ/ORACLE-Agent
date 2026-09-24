@@ -23,6 +23,11 @@ orchestration script; build_xg_table.py's own merge order does not include
 this tier automatically since it needs to run only for the RESIDUAL gap after
 the other three, not unconditionally for every team).
 
+[2026-09-24] The write PRESERVES previously-fetched records by default (see
+xg_funnel.write_tier_table): a run that matches nothing is a failed run, not a
+deletion signal. `--no-preserve` keeps the old destructive behaviour as an
+explicit opt-in.
+
 Usage:
     python tools/fetch_xg_fallback.py --teams "Botafogo,Al Hilal"
     python tools/fetch_xg_fallback.py --residual-from .tmp/xg/team_xg_table.json --teams-file .tmp/xg/teams_today.txt
@@ -50,6 +55,11 @@ except ImportError:
     HAS_PLAYWRIGHT = False
 
 import scrape_google_ai as sgai  # noqa: E402
+
+try:
+    from xg_funnel import format_tier_write, write_tier_table  # noqa: E402
+except ImportError:  # repo root on sys.path instead of tools/
+    from tools.xg_funnel import format_tier_write, write_tier_table  # noqa: E402
 
 try:
     from scrape_fixtures import normalise
@@ -199,6 +209,14 @@ def main() -> int:
     ap.add_argument("--max-workers", type=int, default=None)
     ap.add_argument("--wait-ms", type=int, default=4000)
     ap.add_argument("--out", default=str(OUTPUT_PATH))
+    ap.add_argument(
+        "--no-preserve",
+        action="store_true",
+        help="Overwrite the tier artifact with ONLY this run's records. The "
+        "default (preserve) unions this run into whatever the file already "
+        "holds — a run that matches nothing is a failed run, not a deletion "
+        "signal (see xg_funnel.write_tier_table).",
+    )
     args = ap.parse_args()
 
     if args.teams:
@@ -221,9 +239,11 @@ def main() -> int:
     table = asyncio.run(fetch_xg_fallback_table(teams, max_workers=args.max_workers, wait_ms=args.wait_ms))
 
     out_path = Path(args.out)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(table, indent=2, ensure_ascii=False), encoding="utf-8")
+    stats = write_tier_table(
+        out_path, table, preserve=not args.no_preserve, label="fetch-xg-fallback"
+    )
     print(f"[fetch-xg-fallback] {len(table)}/{len(teams)} teams matched -> {out_path}")
+    print(f"[fetch-xg-fallback] {format_tier_write(stats)}")
     return 0
 
 

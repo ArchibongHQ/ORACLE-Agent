@@ -16,6 +16,13 @@ Output: .tmp/xg/fotmob_xg.json
 No venue split (FotMob team-overview payloads are season-aggregate; unlike
 Understat's per-match rows, there is no home/away breakdown to preserve here).
 
+[2026-09-24] The write PRESERVES previously-fetched records by default (see
+xg_funnel.write_tier_table): a run that matches nothing is a failed run, not a
+deletion signal. Before this, one 0-match pass overwrote the artifact with `{}`
+and the merged prior silently regressed (live: 181 fotmob records -> 0
+fotmob-added on the next build). `--no-preserve` keeps the old destructive
+behaviour as an explicit opt-in.
+
 Merge priority in build_xg_table.py: Understat > FotMob > Sofascore > FBref —
 FotMob only fills teams Understat's top-5-league coverage misses.
 
@@ -27,7 +34,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import json
 import sys
 from pathlib import Path
 
@@ -35,6 +41,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from fetch_fotmob import fetch_fotmob_batch, HAS_PLAYWRIGHT  # noqa: E402
 from xg_extract import best_team_xg  # noqa: E402
+
+try:
+    from xg_funnel import format_tier_write, write_tier_table  # noqa: E402
+except ImportError:  # repo root on sys.path instead of tools/
+    from tools.xg_funnel import format_tier_write, write_tier_table  # noqa: E402
 
 try:
     from scrape_fixtures import normalise
@@ -147,6 +158,15 @@ def main() -> int:
         "resolver to that day's fixtures (default: FotMob's 'today')",
     )
     ap.add_argument("--out", default=str(OUTPUT_PATH))
+    ap.add_argument(
+        "--no-preserve",
+        action="store_true",
+        help="Overwrite the tier artifact with ONLY this run's records. The "
+        "default (preserve) unions this run into whatever the file already "
+        "holds, because a run that matches nothing is a failed run, not a "
+        "deletion signal — unconditional writes here previously wiped 181 "
+        "teams' worth of priors with a single 0-match pass (see xg_funnel.py).",
+    )
     args = ap.parse_args()
 
     if args.teams:
@@ -175,9 +195,11 @@ def main() -> int:
     )
 
     out_path = Path(args.out)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(table, indent=2, ensure_ascii=False), encoding="utf-8")
+    stats = write_tier_table(
+        out_path, table, preserve=not args.no_preserve, label="fetch-fotmob-xg"
+    )
     print(f"[fetch-fotmob-xg] {len(table)}/{len(teams)} teams matched -> {out_path}")
+    print(f"[fetch-fotmob-xg] {format_tier_write(stats)}")
     return 0
 
 

@@ -204,6 +204,54 @@ def _fotmob_xg_has_teams(tools_dir: Path) -> bool:
     return isinstance(data, dict) and len(data) > 0
 
 
+def _print_xg_coverage(events: list[dict], quiet: bool = False) -> None:
+    """Print the per-card xG coverage line plus its cause warnings.
+
+    [2026-09-24, Q4/B5] The PR-24 gate ("do not flip the per-match xG harvest
+    until coverage is measured") and the 2026-09-23 external review both needed
+    the one number the acquisition log never printed: how many of the CARD's
+    fixtures carry an xG pair. `[xg-table] fotmob-added=N` is table-internal and
+    reads like slate coverage, which is how a measured 1/122 card went unnoticed
+    while xG was reported as "null" with no explanation.
+
+    Called from BOTH funnel-observable points — the 09:30 acquire (the shipping
+    card) and the off-peak refresh (the card it enriched) — because the live
+    refresh reads whatever sidecar is on disk when it runs, so the two cards can
+    legitimately differ; coverage_warnings says which case you are looking at.
+    Never raises: telemetry must never be able to break acquisition.
+    """
+    if quiet:
+        return
+    try:
+        try:
+            from xg_funnel import (
+                compute_slate_coverage,
+                coverage_warnings,
+                format_coverage_note,
+            )
+        except ImportError:  # repo root on sys.path instead of tools/
+            from tools.xg_funnel import (
+                compute_slate_coverage,
+                coverage_warnings,
+                format_coverage_note,
+            )
+        table_path = (
+            Path(__file__).resolve().parent.parent / ".tmp" / "xg" / "team_xg_table.json"
+        )
+        try:
+            table = json.loads(table_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            table = {}
+        table = table if isinstance(table, dict) else {}
+        coverage = compute_slate_coverage(events, table)
+        print(f"[xg-coverage] {format_coverage_note(coverage)}", flush=True)
+        for warning in coverage_warnings(coverage, table_size=len(table)):
+            print(f"[xg-coverage] WARN {warning}", flush=True)
+    except Exception as exc:  # noqa: BLE001 — telemetry never breaks acquisition
+        print(f"[xg-coverage] WARN telemetry failed: {exc}", flush=True)
+
+
+
 # [refactor P1-3] Source of truth: packages/runtime/src/srlPatterns.ts's
 # SRL_VIRTUAL_RE. Reimplemented here in Python rather than parsed/imported
 # from the TS source (no TS runtime in this process) — the two MUST be kept
@@ -369,6 +417,12 @@ def run_live_xg_refresh(quiet: bool = False) -> None:
     if not events and not quiet:
         print("[acquire_daily] live-xg-refresh: no sidecar on disk yet — skipping", flush=True)
     _maybe_fetch_live_xg(events, quiet=quiet, date_str=card_date)
+    # [2026-09-24] The card THIS refresh enriched. It can legitimately differ
+    # from the one that ships later (the refresh reads whatever sidecar is on
+    # disk when its off-peak slot fires), so printing coverage here as well —
+    # with coverage_warnings naming which case it is — turns "why is xG null on
+    # the card?" into a one-line answer.
+    _print_xg_coverage(events, quiet=quiet)
 
 
 def _flatten_odds(event_id: str, date_str: str, odds: Optional[dict], scraped_at: str) -> list[dict]:
@@ -493,6 +547,10 @@ def acquire(date_str: str, quiet: bool = False, no_playwright: bool = False) -> 
             f"odds:{len(rows['odds'])} stats:{len(rows['stats'])}",
             flush=True,
         )
+    # [2026-09-24] Coverage telemetry for the card that is about to SHIP — this
+    # is the number the PR-24 gate and the 2026-09-23 external review both asked
+    # for ("xG null in 125/125" was never measured or explained by our own logs).
+    _print_xg_coverage(events, quiet=quiet)
     return len(rows["fixtures"])
 
 
