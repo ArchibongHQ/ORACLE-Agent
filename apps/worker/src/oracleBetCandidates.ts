@@ -629,6 +629,11 @@ export async function refreshClvLedgerFromArtifacts(
       picks: picks.length,
       meanClvPct: ledger.meanClvPct,
     });
+    // [2026-09-24 Q6 — F1 coverage clock] Every ledger refresh records the
+    // day's matched/coverage and recomputes the consecutive-day streak toward
+    // the F1 bar (≥60% × 7 days). Observe-only: it logs, never gates.
+    const { updateF1CoverageClock } = await import("./f1CoverageClock.js");
+    updateF1CoverageClock(today, ledger.entries, { dir: opts.tmpDir });
     return ledger;
   } catch (err) {
     process.stderr.write(`[clv-ledger] WARN refresh failed: ${String(err)}\n`);
