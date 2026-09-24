@@ -133,4 +133,23 @@ describe("[2026-09-22 N6 fix] slate complement refill", () => {
     expect(funnel.modelProbRejected).toBe(1);
     expect(funnel.dqsRejected).toBe(1);
   });
+
+  // [2026-09-24 N6 replay pin] The selection law's closed form, pinned directly:
+  // selected.length === min(outputSize, distinct seat count). A slate whose
+  // seats are fewer than the owner's 50 stays honest (no filler padding —
+  // seats ran out, the card says so); a slate with more seats caps at 50.
+  it("pins selected === min(outputSize, seats): 30 seats → 30 rows; 60 seats → capped at 50", () => {
+    const small = Array.from({ length: 30 }, (_, i) => row(i + 1, { tallyScore: 2 }));
+    const a = selectLumpedSlate(small, 50);
+    expect(a.selected).toHaveLength(30);
+    expect(a.funnel.filled).toBe(30);
+    expect(a.funnel.cappedBySize).toBe(false);
+    expect(a.selected.every((s) => s.slateComplement === undefined)).toBe(true); // all primary
+
+    const big = Array.from({ length: 60 }, (_, i) => row(i + 1, { tallyScore: 2 }));
+    const b = selectLumpedSlate(big, 50);
+    expect(b.selected).toHaveLength(50);
+    expect(b.funnel.filled).toBe(50);
+    expect(b.funnel.cappedBySize).toBe(true);
+  });
 });
