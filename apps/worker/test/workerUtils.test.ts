@@ -16,11 +16,15 @@
  *  ./workerContext.js is mocked (same reasoning as dailyAcquisition.test.ts):
  *  the real module runs loadEnv()/buildConfig() at import time, which this
  *  unit test must not depend on. workerUtils.ts only imports ROOT from it. */
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../src/workerContext.js", () => ({ ROOT: "." }));
 
-const { allowPicksText, runPythonScript } = await import("../src/workerUtils.js");
+const { allowPicksText, HEARTBEAT_FILE, isLakeFreshForToday, runPythonScript } = await import(
+  "../src/workerUtils.js"
+);
 
 describe("runPythonScript — timeout bound", () => {
   it("kills a hung subprocess and resolves a timeout error instead of hanging forever", async () => {
@@ -91,3 +95,86 @@ describe("allowPicksText — SINGLE-DELIVERY LAW gate", () => {
     expect(allowPicksText()).toBe(false);
   });
 });
+
+/** [2026-09-24 test/production heartbeat-path leak] GUARD. workerUtils resolves
+ *  HEARTBEAT_FILE once, at module load, from ORACLE_HEARTBEAT_FILE (set by
+ *  vitest.config.ts). These tests pin that contract: if the env is ever dropped
+ *  (or the suite runs under a config without it), the worker end-to-end suites
+ *  would silently start stamping the LIVE .tmp/worker_heartbeat.json with
+ *  fixture values again — exactly the leak this closed. Fail loudly instead. */
+describe("HEARTBEAT_FILE — production-path isolation", () => {
+  it("resolves to the test-scoped path, never the production heartbeat", async () => {
+    const { HEARTBEAT_FILE } = await import("../src/workerUtils.js");
+    expect(HEARTBEAT_FILE).toMatch(/worker_heartbeat\.test\.json$/);
+    expect(HEARTBEAT_FILE).not.toMatch(/[\\/]\.tmp[\\/]worker_heartbeat\.json$/);
+  });
+
+  it("writeHeartbeat lands in the test-scoped file, not the production one", async () => {
+    const { HEARTBEAT_FILE, writeHeartbeat } = await import("../src/workerUtils.js");
+    mkdirSync(dirname(HEARTBEAT_FILE), { recursive: true });
+    writeHeartbeat("leakProbe", { probe: true });
+    const written = JSON.parse(readFileSync(HEARTBEAT_FILE, "utf8")) as Record<string, unknown>;
+    expect(written.leakProbe).toBeTruthy();
+  });
+});
+
+
+/** [2026-09-24 incident] ARTIFACT-FIRST FRESHNESS. Live failure that day: the
+ *  heartbeat carried NO `lastAcquire` key, the dt=2026-09-24 lake partition
+ *  never existed (newest was dt=2026-09-23), the 09:30 WAT acquire cron never
+ *  fired, and the day shipped a "no SportyBet fixtures" notice instead of a
+ *  card. The old predicate's behaviour depended entirely on that mutable key.
+ *  New contract pinned here: the on-disk partition decides; the heartbeat can
+ *  only ever add a RECENCY guard. */
+describe("isLakeFreshForToday — artifact-first freshness", () => {
+  const NOW = new Date("2026-09-24T09:00:00.000Z"); // WAT date 2026-09-24
+
+  function setLastAcquire(v: Record<string, unknown> | null): void {
+    let cur: Record<string, unknown> = {};
+    try {
+      cur = JSON.parse(readFileSync(HEARTBEAT_FILE, "utf8")) as Record<string, unknown>;
+    } catch {
+      /* no heartbeat yet */
+    }
+    if (v === null) delete cur.lastAcquire;
+    else cur.lastAcquire = v;
+    mkdirSync(dirname(HEARTBEAT_FILE), { recursive: true });
+    writeFileSync(HEARTBEAT_FILE, JSON.stringify(cur, null, 2), "utf8");
+  }
+
+  afterEach(() => {
+    setLastAcquire(null);
+  });
+
+  it("is NOT fresh when today's partition is missing — even with a today-dated stamp", () => {
+    setLastAcquire({ date: "2026-09-24", at: NOW.toISOString() });
+    expect(isLakeFreshForToday({ partitionExists: () => false, now: NOW })).toBe(false);
+  });
+
+  it("IS fresh when today's partition exists and the stamp is MISSING (the live 09-24 shape)", () => {
+    setLastAcquire(null);
+    expect(isLakeFreshForToday({ partitionExists: () => true, now: NOW })).toBe(true);
+  });
+
+  it("probes the WAT date, not the UTC date", () => {
+    const seen: string[] = [];
+    const probe = (dt: string): boolean => {
+      seen.push(dt);
+      return true;
+    };
+    // 2026-09-24T23:30Z is 2026-09-25 00:30 WAT — must probe the 25th.
+    isLakeFreshForToday({ partitionExists: probe, now: new Date("2026-09-24T23:30:00.000Z") });
+    expect(seen).toEqual(["2026-09-25"]);
+  });
+
+  it("IS fresh with a today-dated stamp inside the 20h window", () => {
+    setLastAcquire({ date: "2026-09-24", at: "2026-09-24T06:00:00.000Z" });
+    expect(isLakeFreshForToday({ partitionExists: () => true, now: NOW })).toBe(true);
+  });
+
+  it("is NOT fresh when the today-dated stamp is older than the 20h window", () => {
+    setLastAcquire({ date: "2026-09-24", at: "2026-09-23T10:00:00.000Z" });
+    expect(isLakeFreshForToday({ partitionExists: () => true, now: NOW })).toBe(false);
+  });
+});
+

@@ -76,7 +76,20 @@ export function allowPicksText(): boolean {
 // in the log, and successful batch/resolve runs stamp .tmp/worker_heartbeat.json
 // (read by the web /health endpoint) so a silently-dead worker is detectable.
 
-export const HEARTBEAT_FILE = join(ROOT, ".tmp", "worker_heartbeat.json");
+/** [2026-09-24 — test/production heartbeat-path leak fix] The production
+ *  heartbeat path, overridable via `ORACLE_HEARTBEAT_FILE`. Root cause of the
+ *  finding: the ledger-refresh path scopes its clock sidecar to `opts.tmpDir`
+ *  (so a test run's real artifact lands in the test tmp dir) but the heartbeat
+ *  write below targets the ROOT-anchored path derived from the DIST location —
+ *  so the worker end-to-end suites (clvLedgerRefresh/f1CoverageClock) stamped
+ *  `f1Coverage`/`clvLedger` into the LIVE `.tmp/worker_heartbeat.json` with
+ *  fixture values while production read them as state. A test runner now points
+ *  this env at its own tmp path; production leaves it unset.
+ *
+ *  Deliberately a module-level const so every existing call site keeps using
+ *  one resolved path (no call-site churn). */
+export const HEARTBEAT_FILE =
+  process.env.ORACLE_HEARTBEAT_FILE?.trim() || join(ROOT, ".tmp", "worker_heartbeat.json");
 
 export function writeHeartbeat(event: string, detail: Record<string, unknown> = {}): void {
   try {
@@ -155,18 +168,46 @@ export function readFixtureReportState(): {
 // (dailyBatch.ts) needs to re-run acquisition itself.
 const LAKE_STALE_MS = 20 * 60 * 60 * 1000; // ~20h — same-day acquisition is always fresher than this
 
-/** True when today's Parquet-lake partition was written by a successful
- *  acquireDailyJob run within the last LAKE_STALE_MS — gates both
- *  runDailyBatch's gap-fill scrape (dailyBatch.ts) and the back-online
- *  trigger in checkHeartbeatFreshness (index.ts). */
-export function isLakeFreshForToday(): boolean {
+/** True when TODAY's (WAT) fixtures partition exists in the lake and, when the
+ *  heartbeat also carries a `lastAcquire` stamp for today, that stamp is inside
+ *  LAKE_STALE_MS. Gates both runDailyBatch's gap-fill scrape (dailyBatch.ts)
+ *  and the back-online trigger in checkHeartbeatFreshness (index.ts).
+ *
+ *  [2026-09-24 incident — ARTIFACT-FIRST freshness] The old form REQUIRED a
+ *  `lastAcquire` heartbeat key and returned false when it was absent, so the
+ *  entire catch-up chain silently hinged on a mutable JSON key plus the two
+ *  ticks that evaluate it (the 09:30 WAT cron and the hourly heartbeat tick).
+ *  Live evidence that day: the heartbeat carried NO `lastAcquire` key at all,
+ *  `dt=2026-09-24` never existed under .tmp/oracle-daily/fixtures (the newest
+ *  partition was dt=2026-09-23), the 09:30 acquire cron never fired, the 09:00Z
+ *  hourly tick never fired, and the day ended with a "no SportyBet fixtures"
+ *  notice instead of a card.
+ *
+ *  The acquire's own on-disk output is now the source of truth: no partition
+ *  for today ⇒ NOT fresh, whatever the heartbeat does or does not say. A
+ *  present partition plus a today-dated stamp is authoritative; a present
+ *  partition with no stamp is still trusted, because that partition can only
+ *  have been written by an acquisition that actually ran for today (the same
+ *  date-keyed partition is what the whole downstream pipeline reads).
+ *
+ *  `deps` exists so tests inject the probe + clock instead of touching the real
+ *  lake — production callers pass nothing and are unchanged. */
+export function isLakeFreshForToday(
+  deps: { partitionExists?: (dt: string) => boolean; now?: Date } = {}
+): boolean {
+  const now = deps.now ?? new Date();
+  const today = watDateString(now);
+  const partitionExists = deps.partitionExists ?? fixturesPartitionExists;
+  // Artifact truth FIRST — a missing/stale/lost heartbeat key can no longer
+  // veto recovery.
+  if (!partitionExists(today)) return false;
   const lastAcquire = readLastAcquire();
-  if (!lastAcquire?.date || !lastAcquire.at) return false;
-  if (lastAcquire.date !== watDateString()) return false;
-  if (Date.now() - new Date(lastAcquire.at).getTime() >= LAKE_STALE_MS) return false;
-  // Heartbeat alone can lie if the lake directory was deleted/moved after a
-  // successful acquisition stamped it — confirm the partition is still on disk.
-  return fixturesPartitionExists(lastAcquire.date);
+  if (lastAcquire?.date === today && lastAcquire.at) {
+    // Recency guard: a stamp older than the window means the partition on disk
+    // is leftovers, not today's completed morning acquisition.
+    return now.getTime() - new Date(lastAcquire.at).getTime() < LAKE_STALE_MS;
+  }
+  return true;
 }
 
 // ── Memory telemetry ─────────────────────────────────────────────────────────

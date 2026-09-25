@@ -94,8 +94,14 @@ function popPendingBooking(chatId: string): BatchSummary | null {
 const __dir = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dir, "../../..");
 const DB_PATH = join(ROOT, ".tmp/gbrain");
-const HEARTBEAT_FILE = join(ROOT, ".tmp", "worker_heartbeat.json");
-const BOT_HEARTBEAT_FILE = join(ROOT, ".tmp", "bot_heartbeat.json");
+// [2026-09-24 — test/production heartbeat-path leak fix] Same env overrides as
+// the worker's workerUtils.ts: a test runner points these at its own tmp path
+// so a suite can never stamp the LIVE heartbeat files. Production leaves both
+// unset (the ROOT-anchored defaults below are unchanged).
+const HEARTBEAT_FILE =
+  process.env.ORACLE_HEARTBEAT_FILE?.trim() || join(ROOT, ".tmp", "worker_heartbeat.json");
+const BOT_HEARTBEAT_FILE =
+  process.env.ORACLE_BOT_HEARTBEAT_FILE?.trim() || join(ROOT, ".tmp", "bot_heartbeat.json");
 const REPORTS_DIR = join(ROOT, ".tmp/reports");
 const ENV_PATH = join(ROOT, ".env");
 

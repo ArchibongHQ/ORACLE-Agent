@@ -425,8 +425,19 @@ async function checkHeartbeatFreshness(): Promise<void> {
       { at?: string } | undefined
     >;
     lastBatchAt = current.lastBatch?.at;
-  } catch {
-    return; // no heartbeat file yet — nothing to compare against
+  } catch (err) {
+    // [2026-09-24 incident — silent recovery failure] An unreadable/absent
+    // heartbeat used to `return` here, which disabled BOTH back-online triggers
+    // for that whole tick with no line in the log — the exact silent-failure
+    // class that let 2026-09-24 run on yesterday's lake (and combined with a
+    // 09:30 acquire cron and 09:00Z hourly tick that never fired, ended the day
+    // with a "no SportyBet fixtures" notice instead of a card). Treat "cannot
+    // read the heartbeat" as "nothing is fresh": keep going with lastBatchAt
+    // undefined and let the freshness predicates — which now read the on-disk
+    // partitions as the source of truth — decide.
+    process.stderr.write(
+      `[worker] WARN heartbeat unreadable (${String(err)}) — evaluating back-online triggers anyway\n`
+    );
   }
 
   // Checked before any lastBatch-related early return below, so a healthy
@@ -547,6 +558,18 @@ async function checkHeartbeatFreshness(): Promise<void> {
   // (no-fixtures). A stale yesterday-placeholder no longer blocks anything.
   const suppressedToday =
     reportState.placeholderDate === todayStr && reportState.placeholderReason === "no-fixtures";
+  // [2026-09-24 premature-alert fix] Before the acquire slot, "today isn't
+  // delivered" is EXPECTED - firing the follow-up then sends a no-fixtures
+  // alert for a card whose scrape hasn't had its chance yet (observed live:
+  // the 08:41 WAT daemon-startup tick sent the exact "no SportyBet fixtures
+  // for 2026-09-24" Telegram the owner quoted - its data-health line matches
+  // the 07:41Z servy log line to the field). Skip audibly until the slot.
+  if (watMinutesSinceMidnight() < ACQUIRE_SLOT_MINUTES) {
+    process.stdout.write(
+      `[worker] fixture-report follow-up: pre-acquire-slot (${watMinutesSinceMidnight()}m < ${ACQUIRE_SLOT_MINUTES}m), nothing is late yet - skipping`
+    );
+    return;
+  }
   if (reportState.deliveredDate !== todayStr && !suppressedToday) {
     logJob("fixture-report@enriched-followup", async () => {
       await awaitAcquireDailyJobOrTimeout(ACQUIRE_CHAIN_TIMEOUT_MS);
@@ -919,6 +942,38 @@ if (!IS_ONE_SHOT) {
   // 7. Heartbeat freshness check — every hour, on the hour (timezone is a
   // no-op for an every-hour cadence, but pinned for consistency).
   cron.schedule("0 * * * *", () => void checkHeartbeatFreshness(), { timezone: WAT_TZ });
+
+  // [2026-09-24 incident] DAILY-COVERAGE WATCHDOG — the morning acquisition had
+  // exactly two chances to notice it had not run: the 09:30 WAT acquire cron and
+  // the hourly checkHeartbeatFreshness tick. On 2026-09-24 NEITHER fired, today's
+  // `dt=` fixtures partition was never written, and the day produced a "no
+  // SportyBet fixtures for <today>" notice instead of a card — with nothing in
+  // the log saying the acquisition never landed. This watchdog is independent of
+  // both paths: once the acquire slot has clearly passed (slot + 30 min), a
+  // missing today-partition logs LOUDLY and re-fires acquisition through the
+  // existing lakeTriggerGate, so the 6h repeat cap and the crash-loop cooldown
+  // still bound how often it can hammer the scrape. On a healthy day it is a
+  // silent no-op (fresh partition ⇒ return).
+  cron.schedule(
+    "*/20 * * * *",
+    () =>
+      logJob("daily-coverage-watchdog", async () => {
+        if (watMinutesSinceMidnight() < ACQUIRE_SLOT_MINUTES + 30) return;
+        if (isLakeFreshForToday()) return;
+        process.stderr.write(
+          `[watchdog] NO fixtures partition for ${watDateString()} — the acquisition has not landed today; re-firing via the lake trigger gate\n`
+        );
+        if (!lakeTriggerGate.shouldFire(Date.now(), crashLoopCooldownUntil)) {
+          process.stderr.write(
+            "[watchdog] re-fire suppressed by the 6h repeat / crash-loop gate\n"
+          );
+          return;
+        }
+        lakeTriggerGate.markFired();
+        await acquireDailyJob(onScrapeComplete);
+      }),
+    { timezone: WAT_TZ }
+  );
 
   // 8. Bot heartbeat check — every 10 min (its own staleness threshold is
   // 10 min, not the 36h daily-batch threshold, so it needs tighter polling).
