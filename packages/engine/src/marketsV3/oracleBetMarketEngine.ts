@@ -110,6 +110,7 @@ import {
 import type { PatternInput } from "./patterns.js";
 import { VL as VL_CONSTS } from "./protocolConstants.js";
 import { evaluateProtocolGates, type ProtocolEvaluation } from "./protocolGates.js";
+import { SLATE_CEILING } from "./outputs.js";
 
 // ── Math primitives (ported from analyze_bets.py §Math) ─────────────────────
 
@@ -6959,7 +6960,7 @@ export function runOracleBetMarketEngine(
   // fixtures are analyzed — the old default floor (151) silently dropped 159/261
   // fixtures on a thin enrichment day, including top leagues. Depth is no longer
   // an eligibility gate anywhere; data-quality costs are priced via DQS instead.
-  const outputSize = opts.outputSize ?? 39;
+  const outputSize = opts.outputSize ?? SLATE_CEILING; // [2026-09-24 D-4] ceiling, not floor
 
   // [2026-08-22 owner fix C] Log what the depth gate drops — a silent
   // mass-drop (like the 0/814 enrichment day) must be visible in the log,

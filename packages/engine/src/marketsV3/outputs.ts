@@ -176,12 +176,16 @@ export function compareDeliveryRows<T extends V3OutputRow & { patternStrength?: 
   return compareRows(a, b);
 }
 
-export const OUTPUT_A_MAX = 39;
+/** [2026-09-24 D-4 owner ruling] 50 is a CEILING, not a floor: the card carries
+ *  min(ceiling, qualifiers), best-first. OUTPUT_A_MAX stays as a deprecated
+ *  alias so older imports keep compiling. */
+export const SLATE_CEILING = 50;
+export const OUTPUT_A_MAX = SLATE_CEILING;
 
-/** Output A — the headline Top-39 table, max 1 per fixture (enforced by the
- *  pool reduction itself), ranked by Adjusted Edge, capped at 39 rows. */
+/** Output A — the headline Top-50 table, max 1 per fixture (enforced by the
+ *  pool reduction itself), ranked by Adjusted Edge, capped at SLATE_CEILING. */
 export function buildOutputA(pool: V3OutputRow[]): V3OutputRow[] {
-  return pool.slice(0, OUTPUT_A_MAX);
+  return pool.slice(0, SLATE_CEILING);
 }
 
 export const MINI_ACCA_MIN_LEGS = 2;

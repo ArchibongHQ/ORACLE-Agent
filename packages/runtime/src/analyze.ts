@@ -389,6 +389,12 @@ export interface ResolveDayResult extends ResolveResult {
    *  AnalysisRecords this resolve run, keyed by fixtureId — advisory audit
    *  trail (never invented; only observable failure classes are stamped). */
   failureTags?: Record<string, string>;
+  /** [2026-09-24 D-3 F1 hooks] fixtureIds voided this run on an explicit feed
+   *  signal (postponed/abandoned/cancelled). Voided rows are NEVER scored as
+   *  losses and are excluded from the calibration ledger — this list is the
+   *  count-only audit trail. Empty/absent when nothing voided or when the
+   *  ORACLE_F1_HOOKS=off kill-switch is set. */
+  voided?: string[];
   /** [A7 — calibration auto-tighten] Recomputed multiplicative calibration
    *  factor from the freshly-extended ledger (same estimator as
    *  tools/compute_calibration.py). Undefined when the tighten is off
@@ -501,8 +507,30 @@ export async function resolveDay(
     unmatched = webResult.unmatched;
   }
 
-  if (resolved.length) {
-    await storage.bulkWrite(STORAGE_KEYS.resolutionRecords, resolved);
+  // [2026-09-24 D-3 F1 hooks, LIVE] Shared settle-or-void path: a voided record
+  // (explicit feed signal only) is NEVER scored as a loss and is excluded from
+  // the calibration ledger below. Absence of a result stays unmatched. Kill
+  // switch: ORACLE_F1_HOOKS=off disables the void exclusion (voided rows then
+  // flow through the legacy path unchanged).
+  const f1HooksOn = (process.env.ORACLE_F1_HOOKS ?? "on").trim().toLowerCase() !== "off";
+  const settled = f1HooksOn ? resolved.filter((r) => !r.voided) : resolved;
+  const voided = f1HooksOn ? resolved.filter((r) => r.voided) : [];
+  if (voided.length > 0) {
+    process.stdout.write(
+      `[resolve] ${date}: ${voided.length} voided (${voided.map((r) => `${r.fixtureId}:${r.voided?.reason}`).join(", ")}) — excluded from ledger, never scored as losses\n`
+    );
+  }
+  const staleUnsettled = dayRecords.filter(
+    (r) => !settled.some((s) => s.fixtureId === r.fixtureId) && !voided.some((v) => v.fixtureId === r.fixtureId)
+  );
+  if (staleUnsettled.length > 0) {
+    process.stdout.write(
+      `[resolve] stale-unsettled: ${staleUnsettled.length} fixtures past kickoff with no feed result — kept unmatched, never voided by inference\n`
+    );
+  }
+
+  if (settled.length) {
+    await storage.bulkWrite(STORAGE_KEYS.resolutionRecords, settled);
   }
 
   // ── [2026-09-05 Phase 9 — §12.4] S-tag stamping on unmatched records ────────
@@ -539,9 +567,9 @@ export async function resolveDay(
   let calibrationMetrics: CalibrationMetrics | undefined;
   let ledgerByFamily: SettlementFamilyBreakdown | undefined;
   const calibMode = calibration.mode ?? "shadow";
-  if (calibMode !== "off" && resolved.length) {
+  if (calibMode !== "off" && settled.length) {
     try {
-      const r = await appendResolvedToLedger(storage, resolved, dayRecords, {
+      const r = await appendResolvedToLedger(storage, settled, dayRecords, {
         maxLedger: calibration.maxLedger,
         epochStart: calibration.epochStart,
       });
@@ -581,10 +609,10 @@ export async function resolveDay(
   }
 
   // B5: postmortem synthesis for losses (advisory, non-fatal)
-  if (keys.geminiApiKey && resolved.length) {
+  if (keys.geminiApiKey && settled.length) {
     try {
       const { synthesizePostmortems } = await import("@oracle/llm");
-      const losses = resolved
+      const losses = settled
         .filter((r) => r.actualResult !== undefined)
         .map((r) => {
           const src = dayRecords.find((d) => d.fixtureId === r.fixtureId);
@@ -629,8 +657,9 @@ export async function resolveDay(
   return {
     date,
     candidates: dayRecords.length,
-    resolved,
+    resolved: settled,
     unmatched,
+    voided: voided.map((r) => r.fixtureId),
     failureTags: Object.fromEntries(failureTags),
     ledgerAppended,
     calibrationMetrics,

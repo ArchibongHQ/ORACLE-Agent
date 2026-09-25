@@ -693,7 +693,10 @@ export interface AnalysisRecord {
 }
 
 /** Increment when ResolutionRecord shape changes — write-once per record. */
-export const RESOLUTION_SCHEMA_VERSION = 3;
+export const RESOLUTION_SCHEMA_VERSION = 4;
+
+/** Void/cancel reason — explicit feed signal ONLY, never inferred from absence. */
+export type VoidReason = "postponed" | "abandoned" | "cancelled";
 
 /** Resolution record written after the match result is known (PRD §10, Appendix B). */
 export interface ResolutionRecord {
@@ -703,6 +706,11 @@ export interface ResolutionRecord {
   actualResult: "home" | "draw" | "away";
   homeGoals: number;
   awayGoals: number;
+  /** [2026-09-24 D-3 F1 hooks] Explicit void/cancel signal from the results
+   *  feed. A voided row is NEVER scored as a loss and is excluded from the
+   *  calibration ledger and CLV coverage. Absent ONLY — never infer from
+   *  "no result after N hours" (absence stays unmatched). Schema version 4. */
+  voided?: { reason: VoidReason; source: string };
   /** [2026-08-29 B1] Half-time scoreline when the results source captured it —
    *  unblocks settling the FH/SH market family (~36% of the slate) from real
    *  HT scorelines instead of failing them as unsettled. Schema version 3. */

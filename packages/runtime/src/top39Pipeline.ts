@@ -434,11 +434,11 @@ export async function runTop39Pipeline(
     // so the renderer's QUARANTINE section reads one obvious key. In shadow
     // mode the identical list ships as ADVISORY (nothing was withheld).
     ...(harness ? { quarantine: harness.quarantine } : {}),
-    // [2026-09-17 TODO-C prep] Board-count facts for the owner's 44/42/39
-    // confirmation: the board ships MARKET rows (outputSize 50) while the
-    // tally board counts FIXTURES (44 rows / 42 seated on the 09-13 corpus).
-    // E10/E11 assert the per-fixture ladder CONTRACT, not a row count.
+    // [2026-09-24 D-4 owner ruling] 50 is a CEILING, not a floor: the card
+    // carries min(50, qualifiers) best-first by tally then green-flags. The
+    // legacy 44/42/39 question was a stale OUTPUT_A_MAX=39 constant, now unified.
     boardCounts: {
+      ceiling: 50,
       selectedRows: boardRows.length,
       quarantinedRows: quarantinedRows.length,
       fixtureReports: (slate.fixtureReports ?? []).length,

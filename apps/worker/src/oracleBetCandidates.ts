@@ -18,7 +18,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ClosingOddsSnapshot, OracleBetCandidate, OracleBetMarketSlate } from "@oracle/engine";
-import { deriveO25BaseRates } from "@oracle/engine";
+import { deriveO25BaseRates, SLATE_CEILING } from "@oracle/engine";
 import type { BatchSummary } from "@oracle/notify";
 import { buildNotifiers, notifyAll } from "@oracle/notify";
 import type { BetCandidate } from "@oracle/runtime";
@@ -49,12 +49,11 @@ const ROOT = join(__dir, "../../..");
  *  an absolute path to buildConfig. */
 const LAKE_BASELINES_PATH = join(STORE_PATH, "league_baselines.json");
 
-/** Output A size — the Top 50 value picks. [2026-09-12 — owner "why only N < 50"
- *  directive] The engine was capped at 39 on the batch path while the send path
- *  used 50 — a two-producer drift that shipped a 39-row card even when the
- *  engine had 50 qualifying picks. The owner contract is FIFTY fixtures per
- *  card: this producer now targets the same 50 the send path honors. */
-export const OUTPUT_A_MAX = 50;
+/** Output A size — the Top-50 ceiling. [2026-09-24 D-4 owner ruling] 50 is a
+ *  CEILING, not a floor: min(50, qualifiers) best-first. Re-exports the
+ *  engine's single SLATE_CEILING so the two can never drift again (the old
+ *  39-vs-50 two-constant drift shipped truncated cards). */
+export const OUTPUT_A_MAX = SLATE_CEILING;
 
 /** [2026-08-21, merged-engine] The holistic layer is no longer a separate
  *  Python post-processing step. analyze_bets.py is RETIRED — its full

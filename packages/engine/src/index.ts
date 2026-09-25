@@ -459,6 +459,7 @@ export {
   OUTPUT_D_MAX,
   OUTPUT_D_MIN_ODDS,
   RESPONSIBLE_GAMBLING_NOTE,
+  SLATE_CEILING,
 } from "./marketsV3/outputs.js";
 // [O1–O4 owner overrides]
 export {
@@ -595,6 +596,7 @@ export {
   CLOSING_ODDS_SCHEMA_VERSION,
   RESOLUTION_SCHEMA_VERSION,
   RUN_MANIFEST_SCHEMA_VERSION,
+  type VoidReason,
 } from "./types.js";
 export {
   type DataConsumptionSignals,
