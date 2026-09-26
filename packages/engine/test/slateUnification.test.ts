@@ -597,7 +597,7 @@ describe("[2026-09-07 — P1.3/P1.4] corners delivery pool + corner-rich seat", 
       kickoffUtc: "x",
     } as unknown as OracleBetCandidate;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    expect(fixtureCornersMeans(noData as any)).toBeNull();
+    expect(fixtureCornersMeans(noData as unknown as Record<string, unknown>)).toBeNull();
     const means = cornersMeans({
       cornersForH: 6.2,
       cornersAgainstH: 4.0,

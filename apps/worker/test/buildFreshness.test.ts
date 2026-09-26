@@ -179,15 +179,18 @@ describe("checkBuildFreshness — git commit-time mode", () => {
   it("warns about the fallback exactly once per scan, no matter how many packages", () => {
     makePackage("packages", "engine", {});
     makePackage("apps", "worker", {});
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // [2026-09-26 lint fix] buildFreshness.ts writes the fallback notice via
+    // process.stderr.write, not console.warn (biome noConsole) — spy the
+    // stream the code actually uses.
+    const errSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     try {
       checkBuildFreshness(repoRoot); // default mock throws → fallback for both packages
-      const fallbackWarns = warnSpy.mock.calls.filter((c) =>
+      const fallbackWarns = errSpy.mock.calls.filter((c) =>
         String(c[0]).includes("falling back to mtime")
       );
       expect(fallbackWarns).toHaveLength(1);
     } finally {
-      warnSpy.mockRestore();
+      errSpy.mockRestore();
     }
   });
 });

@@ -114,7 +114,7 @@ export function checkBuildFreshness(repoRoot: string): string[] {
         let newestSrc = lastCommitMs(repoRoot, `${group}/${dirName}/src`);
         if (newestSrc === null) {
           if (!warnedFallback) {
-            console.warn("[build-freshness] git unavailable — falling back to mtime comparison");
+            process.stderr.write("[build-freshness] git unavailable — falling back to mtime comparison\n");
             warnedFallback = true;
           }
           newestSrc = newestMtimeMs(srcDir);
@@ -131,8 +131,8 @@ export function checkBuildFreshness(repoRoot: string): string[] {
     }
     return warnings;
   } catch (err) {
-    console.warn(
-      `[build-freshness] check failed: ${err instanceof Error ? err.message : String(err)}`
+    process.stderr.write(
+      `[build-freshness] check failed: ${err instanceof Error ? err.message : String(err)}\n`
     );
     return [];
   }

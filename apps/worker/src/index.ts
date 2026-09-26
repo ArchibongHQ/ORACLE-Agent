@@ -25,7 +25,6 @@ import {
   awaitAcquireDailyJobOrTimeout,
   closingOddsSweepJob,
   runCatalogDiffRefresh,
-  runFotmobXgRefresh,
   runWeeklyKaggleRefresh,
   sendDailyFixtureReport,
 } from "./dailyAcquisition.js";
