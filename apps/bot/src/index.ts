@@ -66,6 +66,7 @@ import {
   validateConfig,
 } from "@oracle/runtime";
 import { GBrainAdapter } from "@oracle/storage";
+import { collectHtmlParts, findDeliverableHtml } from "./reportFiles.js";
 
 // ── Human-in-loop gate (Phase 5 #1) ──────────────────────────────────────────
 // When auto-booking is enabled, ORACLE must NOT place a live stake without
@@ -534,54 +535,79 @@ async function handleGoals(chatId: string): Promise<void> {
   await sendTo(chatId, lines.join("\n"));
 }
 
-/** /report's primary file is the engine-decision report (oracle-{date}.html),
- *  only written by a full /run batch — too expensive (LLM credits) to generate
- *  on demand here. When today's isn't on disk yet, the useful fallback is
- *  TODAY's fixtures report (sidecar odds/stats/news — same content /fixtures
- *  serves, cheap to (re)generate), not an arbitrary older engine report from a
- *  past day mislabeled as "most recent". */
+/** Send HTML files sequentially, numbering them when there is more than one. */
+async function sendHtmlFiles(chatId: string, files: string[], baseCaption: string): Promise<void> {
+  const total = files.length;
+  for (let i = 0; i < total; i++) {
+    const suffix = total > 1 ? ` [part ${i + 1}/${total}]` : "";
+    await sendDocumentTo(chatId, files[i] as string, `${baseCaption}${suffix}`);
+  }
+}
+
+/** /report — the analysed HTML report as a file.
+ *
+ *  HTML is the answer at EVERY step; spreadsheets are a genuine last resort:
+ *    1. an engine-decision report already on disk;
+ *    2. a fixtures-markets HTML page already on disk;
+ *    3. generate one fresh from today's scrape (no LLM credits) and send HTML;
+ *    4. only when no HTML can be produced at all, the raw .xlsx set.
+ *
+ *  Step 3 is the everyday path when /report is asked before the morning batch:
+ *  it analyses what was already scraped and returns HTML, which is exactly what
+ *  a report request means. */
 async function handleReport(chatId: string, dateArg?: string): Promise<void> {
   const today = new Date().toISOString().slice(0, 10);
   const date = dateArg && /^\d{4}-\d{2}-\d{2}$/.test(dateArg) ? dateArg : today;
-  const reportPath = join(REPORTS_DIR, `oracle-${date}.html`);
 
-  if (existsSync(reportPath)) {
-    await sendDocumentTo(chatId, reportPath, `ORACLE report — ${date}`);
+  const existing = findDeliverableHtml(REPORTS_DIR, date);
+  if (existing.length) {
+    await sendHtmlFiles(chatId, existing, `ORACLE report — ${date}`);
     return;
   }
 
+  await sendTo(chatId, `⏳ No HTML report for ${date} yet — analysing today's scrape now…`);
+  let generated: string[] = [];
+  let fixtureCount: number | null = null;
+  try {
+    const result = await generateAndWriteFixtureWorkbook(date, REPORTS_DIR);
+    if (result) {
+      fixtureCount = result.fixtureCount;
+      generated = result.htmlPartPaths.length
+        ? result.htmlPartPaths
+        : collectHtmlParts(result.htmlPagePath);
+    }
+  } catch (err) {
+    process.stderr.write(
+      `[bot] /report HTML generation failed: ${err instanceof Error ? err.message : String(err)}\n`
+    );
+  }
+
+  if (generated.length) {
+    await sendHtmlFiles(
+      chatId,
+      generated,
+      `ORACLE report — ${date} (${fixtureCount ?? "?"} fixtures analysed)`
+    );
+    return;
+  }
+
+  // Last resort ONLY — never the first answer (see the reported bug above).
   const onDisk = await listFixtureReportFiles(date, REPORTS_DIR);
   if (onDisk) {
     await sendReportFiles(
       chatId,
       onDisk,
-      `ORACLE fixtures report — ${date} (engine-decision report not generated yet today; showing today's scrape instead)`
+      `ORACLE raw scrape files — ${date} (HTML unavailable for this date)`
     );
     return;
   }
 
-  await sendTo(chatId, `⏳ No report for ${date} yet — generating from today's scrape…`);
-  try {
-    const result = await generateAndWriteFixtureWorkbook(date, REPORTS_DIR);
-    if (result) {
-      await sendReportFiles(
-        chatId,
-        result,
-        `ORACLE fixtures report — ${date} (${result.fixtureCount} fixtures; engine-decision report not generated yet today)`
-      );
-      return;
-    }
-  } catch (err) {
-    process.stderr.write(
-      `[bot] /report on-demand generation failed: ${err instanceof Error ? err.message : String(err)}\n`
-    );
-  }
-
   await sendTo(
     chatId,
-    `ℹ️ No reports found for ${date} — SportyBet hasn't been scraped yet today. ${isAdmin(chatId) ? "Use /scrape then /run to generate one." : "Check back after the next scrape."}`
+    `ℹ️ No report data for ${date} — SportyBet hasn't been scraped for that date. ${isAdmin(chatId) ? "Use /scrape to run scrape → analysis → HTML report." : "Check back after the next scrape."}`
   );
 }
+
 
 /** On-demand raw-fixture-data report (the scrape report, distinct from /report's
  *  engine-decision report) — fires immediately whenever asked, not just on the
@@ -802,22 +828,57 @@ async function handleGoalsRun(chatId: string): Promise<void> {
   );
 }
 
+/** /scrape — the FULL chain: scrape SportyBet → analyse the slate → send the HTML report.
+ *
+ *  Previously this ran tools/scrape_fixtures.py alone and only texted the raw
+ *  scrape summary, so "/scrape" produced a notification and never a report
+ *  (reported 2026-09-26). The worker's own --run-acquire-and-report one-shot is
+ *  the chain that already works end to end — SportyBet scrape → Parquet lake →
+ *  unified batch analysis → engine top-39 render → Telegram delivery — so
+ *  /scrape now drives exactly that, then sends the rendered HTML to the
+ *  REQUESTING chat (the worker's own notifier only reaches the admin chat).
+ *
+ *  4 GB heap: this box SIGKILLs the default heap mid-render on a full slate —
+ *  same reason handleRun/handleGoalsRun pass --max-old-space-size. */
 async function handleScrape(chatId: string): Promise<void> {
-  await sendTo(chatId, "🔍 Scraping SportyBet fixtures…");
-  const python = resolvePythonBin();
-  const script = join(ROOT, "tools", "scrape_fixtures.py");
+  const date = new Date().toISOString().slice(0, 10);
+  await sendTo(
+    chatId,
+    "🔍 *Scraping SportyBet → analysing the slate → building the HTML report…*\nThis takes 2–5 minutes."
+  );
 
-  execFile(python, [script], { cwd: ROOT }, async (err, stdout, stderr) => {
-    const summary = stdout.match(/\[scrape\] .+/g)?.join("\n") ?? stdout.slice(0, 400);
-    if (err) {
-      await sendTo(chatId, `⚠️ Scrape error:\n\`\`\`\n${err.message}\n\`\`\``);
-    } else {
+  const workerDist = join(ROOT, "apps", "worker", "dist", "index.js");
+  execFile(
+    process.execPath,
+    ["--max-old-space-size=4096", workerDist, "--run-acquire-and-report"],
+    { cwd: ROOT, maxBuffer: 32 * 1024 * 1024 },
+    async (err, stdout) => {
+      if (err) {
+        await sendTo(
+          chatId,
+          `⚠️ Scrape/analyse chain failed:\n\`\`\`\n${err.message.slice(0, 400)}\n\`\`\`\nCheck worker logs.`
+        );
+        return;
+      }
+
+      const html = findDeliverableHtml(REPORTS_DIR, date);
+      if (html.length) {
+        await sendHtmlFiles(chatId, html, `ORACLE report — ${date}`);
+        await sendTo(chatId, "✅ Scrape complete — analysis finished and the HTML report is above.");
+        return;
+      }
+
+      const summary =
+        stdout
+          .match(/\[(?:scrape|acquire_daily|pipeline|fixture-report)\] .+/g)
+          ?.slice(-6)
+          .join("\n") ?? stdout.slice(-400);
       await sendTo(
         chatId,
-        `✅ Scrape complete:\n\`\`\`\n${summary || stderr.slice(0, 300)}\n\`\`\``
+        `✅ Scrape complete, but no HTML report was produced for ${date}.\n\`\`\`\n${summary}\n\`\`\``
       );
     }
-  });
+  );
 }
 
 async function handleConfirm(chatId: string, answer: string): Promise<void> {
@@ -1210,7 +1271,7 @@ async function handleMessage(chatId: string, text: string): Promise<void> {
   }
 
   if (cmd === "/run") return handleRun(chatId);
-  if (cmd === "/goals-run") return handleGoalsRun(chatId);
+  if (cmd === "/goals-run" || cmd === "/goals_run") return handleGoalsRun(chatId);
   if (cmd === "/confirm") {
     const answer = args[0] ?? "";
     return handleConfirm(chatId, answer);
@@ -1281,6 +1342,88 @@ function writeBotHeartbeat(): void {
   }
 }
 
+/** Register the Telegram command menu (the "/" list) so it matches what this
+ *  bot actually handles.
+ *
+ *  WHY: setMyCommands was never called anywhere in this repo, so Telegram showed
+ *  NO command menu at all — clients only ever knew what a user had typed by
+ *  hand, and anything added since the user last checked was invisible. That is
+ *  the reported "the /commands don't reflect the updates" issue.
+ *
+ *  Telegram constraints handled here:
+ *   - command names are `[a-z0-9_]{1,32}` — NO hyphens, so `/goals-run` cannot
+ *     be registered as-is. It is registered as `goals_run` and the dispatcher
+ *     accepts BOTH spellings.
+ *   - the menu is scoped: the public list is the default for everyone, and the
+ *     admin's own chat scope gets the full set, so users never see admin-only
+ *     commands they cannot run.
+ *
+ *  Best-effort: a failure here must never stop the poll loop. */
+async function registerCommandMenu(): Promise<void> {
+  const token = TOKEN();
+  if (!token) return;
+
+  const publicCommands = [
+    { command: "today", description: "Today's picks summary + booking code" },
+    { command: "goals", description: "Today's goals ACCA slips" },
+    { command: "picks", description: "Reprint today's actionable picks" },
+    { command: "yesterday", description: "Yesterday's results + realised CLV" },
+    { command: "report", description: "HTML analysis report as a file" },
+    { command: "fixtures", description: "Raw scrape-fixtures data report" },
+    { command: "analyze", description: "Analyse a fixture: Home vs Away" },
+    { command: "punt", description: "Counter-analyse a booking code" },
+    { command: "status", description: "Worker heartbeat + last run" },
+    { command: "help", description: "List all available commands" },
+  ];
+
+  // Admin set = the public set plus the operator-only commands.
+  const adminCommands = [
+    ...publicCommands,
+    { command: "run", description: "Run the full daily analysis batch now" },
+    { command: "scrape", description: "Scrape → analyse → send the HTML report" },
+    { command: "goals_run", description: "Run the goals ACCA pipeline now" },
+    { command: "resolve", description: "Resolve yesterday's fixtures + CLV" },
+    { command: "confirm", description: "Confirm or cancel a pending booking" },
+    { command: "kaggle", description: "Refresh the Kaggle dataset now" },
+    { command: "settings", description: "Show active config flags" },
+    { command: "config", description: "Write a .env key live" },
+    { command: "errors", description: "AgentErrors from the last batch" },
+    { command: "cost", description: "LLM/API cost from the last batch" },
+    { command: "validate", description: "Check for missing API keys" },
+    { command: "coverage", description: "CLV-eligible + priority leagues" },
+    { command: "lineups", description: "Lineup data freshness" },
+  ];
+
+  try {
+    await tgRequest(API(token, "setMyCommands"), {
+      method: "POST",
+      body: JSON.stringify({ commands: publicCommands }),
+      timeoutMs: 10_000,
+    });
+  } catch (err) {
+    process.stderr.write(
+      `[oracle-bot] setMyCommands (default scope) failed: ${err instanceof Error ? err.message : String(err)}\n`
+    );
+  }
+
+  const adminId = CHAT_ID();
+  if (!adminId) return;
+  try {
+    await tgRequest(API(token, "setMyCommands"), {
+      method: "POST",
+      body: JSON.stringify({
+        commands: adminCommands,
+        scope: { type: "chat", chat_id: adminId },
+      }),
+      timeoutMs: 10_000,
+    });
+  } catch (err) {
+    process.stderr.write(
+      `[oracle-bot] setMyCommands (admin scope) failed: ${err instanceof Error ? err.message : String(err)}\n`
+    );
+  }
+}
+
 export async function runBot(): Promise<void> {
   const token = TOKEN();
   const adminId = CHAT_ID();
@@ -1288,6 +1431,12 @@ export async function runBot(): Promise<void> {
     process.stderr.write("TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID missing — bot will not start\n");
     return;
   }
+
+  // Publish the command menu once at startup so the "/" list always matches the
+  // handlers in this file (see registerCommandMenu's note on why this was
+  // missing entirely). Idempotent — Telegram replaces the whole list.
+  await registerCommandMenu();
+
   let offset = 0;
 
   // While a command is being processed the poll loop is blocked (single-threaded),
