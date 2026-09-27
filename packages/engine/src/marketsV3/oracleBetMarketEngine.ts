@@ -234,52 +234,138 @@ export function valueRatio(bookOdds: number, modelProb: number): number | null {
 // favourite–longshot bias). Shin (1991/1993) models the bookmaker's margin as
 // partly insider trading: with insider proportion z, true probabilities solve
 //
-//     π_i(z) = ( √( z² + 4(1−z)·π̂_i² ) − z ) / ( 2(1−z) ),  π̂_i = (1/o_i)/Σ(1/o_j)
+//     π_i(z) = ( √( z² + 4(1−z)·π̂_i² ) − z ) / ( 2(1−z) ),  π̂_i = (1/o_i)/B
 //
-// with z found by bisection so that Σπ_i = 1. Standard professional practice
-// (R 'implied' package formulation); falls back to multiplicative when the
-// book is degenerate. Pure math, deterministic.
+// where B = Σ(1/o_j) is the RAW booksum and π̂_i is the RAW inverse price — Shin's
+// formulation is specified on un-normalised inverse odds. z is found by bisection
+// so that Σπ_i = 1 exactly.
+//
+// [2026-09-26 FIX — the solver was inert] Two independent faults made the shipped
+// version return a distortion no method defines:
+//   1. BRACKET POLARITY. f(z) = Σπ_i(z) − 1 is DECREASING in z (the −z/2(1−z)
+//      insider term dominates the √ growth), but the bisection used the
+//      increasing-function rule (`if (sum-1 > 0) hi = mid`), so it never
+//      converged and parked `mid` at the SHIN_Z_MAX cap with f ≈ −0.2…−0.3.
+//   2. π̂ WAS PRE-NORMALISED (inv/bookSum), so at z = 0 the query sum was already
+//      exactly 1 and f(0) = 0: adding the insider term could only push BELOW 1,
+//      guaranteeing a degenerate root at z = 0 while the broken bracket drove z
+//      to the maximum. The result was then rescaled to Σ = 1, inventing a fourth
+//      distribution belonging to no published de-vig family.
+// Measured on the shipped dist (odds 1.20/6.00/12.00, a near-risk-free book):
+// engine 90.35/7.60/2.05 with raw Σπ = 0.799 at z = 0.35, vs the correct
+// 82.44/12.79/4.78 at z = 0.10252. Since this feeds the ensemble λ market anchor,
+// the EV reference `fair` AND the consensus gate, it systematically suppressed
+// side candidates (1.60/4.00/6.00 book: 22.8pp phantom negative edge on
+// Match Result vs 10.2pp under naive). See the [FIX] equivalence pin in
+// marketsV3.test.ts.
+//
+// Guarantees the caller may rely on: Σπ = 1 OR null (never a rescaled
+// approximation). When the book is degenerate (no vig) or the root is not
+// interior, returns null — callers fall back to multiplicative devig3.
+// Pure math, deterministic, no I/O.
 
 export const SHIN_Z_MAX = 0.35;
+
+/** Σπ_i(z) for RAW inverse prices at insider proportion z. Shin's π function. */
+function shinPiSumAt(z: number, inv: readonly number[]): number {
+  const om = 1 - z;
+  if (om < 1e-9) return inv.reduce((s, v) => s + v, 0); // z→1 degenerate
+  let s = 0;
+  for (const ph of inv) s += (Math.sqrt(z * z + 4 * om * ph * ph) - z) / (2 * om);
+  return s;
+}
 
 export function shinDevig3(
   o1: number,
   o2: number,
   o3: number,
-  iterations = 60
+  iterations = 80
 ): [number, number, number] | null {
   if (o1 <= 1 || o2 <= 1 || o3 <= 1) return null;
   const inv = [1 / o1, 1 / o2, 1 / o3];
   const bookSum = inv[0] + inv[1] + inv[2];
   if (!(bookSum > 1) || !Number.isFinite(bookSum)) return null; // no vig → nothing to correct
 
-  const piHat = inv.map((v) => v / bookSum);
+  // f is decreasing in z, so the range to bracket is [0, zMax]; the root only
+  // exists when the book is over-round at the low end and under-1 at the cap.
+  if (!(shinPiSumAt(0, inv) - 1 > 0) || !(shinPiSumAt(SHIN_Z_MAX, inv) - 1 < 0)) return null;
 
-  const piAt = (z: number): number[] => {
-    const oneMinusZ = 1 - z;
-    return piHat.map((ph) => {
-      if (oneMinusZ < 1e-9) return ph; // z≈0 degenerates to naive
-      return (Math.sqrt(z * z + 4 * oneMinusZ * ph * ph) - z) / (2 * oneMinusZ);
-    });
-  };
-
-  // Bisection on f(z) = Σπ_i(z) − 1 (monotone increasing in z over [0, zMax]).
   let lo = 0;
   let hi = SHIN_Z_MAX;
   let mid = 0;
   for (let i = 0; i < iterations; i++) {
     mid = (lo + hi) / 2;
-    const sum = piAt(mid).reduce((s, v) => s + v, 0);
-    if (Math.abs(sum - 1) < 1e-12) break;
-    if (sum - 1 > 0) hi = mid;
-    else lo = mid;
+    const f = shinPiSumAt(mid, inv) - 1;
+    if (Math.abs(f) < 1e-12) break;
+    if (f > 0) {
+      // decreasing sum: f>0 ⇒ still left of the root
+      lo = mid;
+    } else hi = mid;
   }
 
-  const out = piAt(mid);
+  const om = 1 - mid;
+  const out = inv.map((ph) => (Math.sqrt(mid * mid + 4 * om * ph * ph) - mid) / (2 * om));
   const total = out.reduce((s, v) => s + v, 0);
   if (!Number.isFinite(total) || total <= 0) return null;
-  // Normalize away residual float drift (keeps Σ = 1 exact for downstream gates).
-  return out.map((v) => v / total) as [number, number, number];
+  // No rescale: the solved root already satisfies Σ = 1 by construction. A
+  // residual here means the solve failed, which is a null — never a rescale.
+  if (Math.abs(total - 1) > 1e-6) return null;
+  return out as [number, number, number];
+}
+
+/** De-vig method selector, frozen ONCE per process (determinism): Shin's
+ *  insider-trading correction when `ORACLE_SHIN_DEVIG` is unset/`on` (owner
+ *  default since 2026-08-25 F6), naive multiplicative when `off`. */
+export const ORACLE_SHIN_DEVIG: boolean =
+  String(process.env.ORACLE_SHIN_DEVIG ?? "on").toLowerCase() !== "off";
+
+/* ═══ [2026-09-26 P1-7 FIX] RUN POLICY SNAPSHOT — the determinism surface ═══
+ *  The module header claims "no I/O, no clock reads (date passed in)" and "pure
+ *  deterministic script math". The MATH is pure; the ENGINE additionally reads
+ *  process env, and those reads used to happen PER FIXTURE mid-run — so a
+ *  policy changed between fixtures could silently split one slate across two
+ *  policies. Every engine-level switch is now read ONCE, here, at module init,
+ *  and the set is exported so a report/audit can stamp WHICH policy produced a
+ *  card.
+ *
+ *  LIMIT (vitest forces this shape): ORACLE_V3_TALLY is a TEST pin. The
+ *  familyLadderWiring suite flips it between tests, and vitest loads the
+ *  engine module ONCE per file — a module-init snapshot would freeze the first
+ *  value for every later test (shadow results under the "live" pin and vice
+ *  versa). So the tally mode is read LIVE in selectLumpedSlate/analyzeFixture
+ *  via v3TallyMode(). It is excluded from ENGINE_POLICY for the same reason.
+ *
+ *  Policy that lives in protocolConstants.ts (the VL thresholds, ship floor,
+ *  slate laws) is deliberately NOT duplicated here: that module already reads
+ *  its env ONCE at load and logs every override — the same guarantee, with the
+ *  owner-facing log line. This snapshot covers only what THIS module reads. */
+export const ORACLE_TRADABILITY_BUFFER_MIN: number = (() => {
+  const raw = Number(process.env.ORACLE_TRADABILITY_BUFFER_MIN ?? 45);
+  return Number.isFinite(raw) ? raw : 45;
+})();
+
+export const ORACLE_V3_TALLY_MODE = parseV3TallyMode(process.env.ORACLE_V3_TALLY);
+
+/** Live tally-mode read. EXCLUDED from the module-init snapshot above: vitest
+ *  loads the engine module once per test FILE, so a snapshot would freeze the
+ *  first ORACLE_V3_TALLY value seen and silently apply it to every later test.
+ *  One env read per call; the value is a tri-state string, never math input. */
+export function v3TallyMode(): "shadow" | "live" | "off" {
+  return parseV3TallyMode(process.env.ORACLE_V3_TALLY);
+}
+
+export const ENGINE_POLICY = Object.freeze({
+  shinDevig: ORACLE_SHIN_DEVIG,
+  tradabilityBufferMin: ORACLE_TRADABILITY_BUFFER_MIN,
+});
+
+/** `fair` for a 1X2 triple under the configured method, with a documented
+ *  multiplicative fallback when Shin has no interior root. Single source of
+ *  truth for every 1X2 de-vig site (λ anchor, candidate EV reference, consensus
+ *  gate) — previously each of the three re-derived the flag and the fallback
+ *  inline, so a change to one could silently miss the others. */
+export function devig1x2(o1: number, o2: number, o3: number): [number, number, number] | null {
+  return ORACLE_SHIN_DEVIG ? (shinDevig3(o1, o2, o3) ?? devig3(o1, o2, o3)) : devig3(o1, o2, o3);
 }
 
 // ── League baselines (defaults — prefer lake-computed when supplied) ────────
@@ -1000,7 +1086,11 @@ export function comboLegsQualify(
   if (!legs) return { ok: true, leg: null }; // not a gated combo — pass through
 
   for (const [legType] of legs) {
-    let legProb: number;
+    // [2026-09-26] Nullable: marketProbFromLambda now returns null for an
+    // unpriceable market instead of fabricating 0.5, so an unpriceable leg is
+    // handled by the same fail-closed arm as a missing fair (below) — never
+    // treated as priced.
+    let legProb: number | null = null;
     let legFair: number | null = null;
     if (legType === "over25") {
       legProb = marketProbFromLambda(lHg, lAg, "over25", rho);
@@ -1028,6 +1118,8 @@ export function comboLegsQualify(
     }
     // Fair unavailable ⇒ leg unverifiable ⇒ fail closed (never ship blind).
     if (legFair == null) return { ok: false, leg: legType };
+    // Unpriceable leg ⇒ unverifiable for the same reason ⇒ fail closed.
+    if (legProb == null) return { ok: false, leg: legType };
     if (legProb < legFair - 0.02) return { ok: false, leg: legType };
   }
   return { ok: true, leg: null };
@@ -1121,10 +1213,7 @@ export function buildEnsembleLambda(
   const od1 = fx.odds?.["1x2"]?.draw ?? null;
   const oa1 = fx.odds?.["1x2"]?.away ?? null;
   if (n < anchorMin && oh1 && od1 && oa1) {
-    const useShinAnchor = String(process.env.ORACLE_SHIN_DEVIG ?? "on").toLowerCase() !== "off";
-    const fair1 = useShinAnchor
-      ? (shinDevig3(oh1, od1, oa1) ?? devig3(oh1, od1, oa1))
-      : devig3(oh1, od1, oa1);
+    const fair1 = devig1x2(oh1, od1, oa1);
     if (fair1) {
       const split1 = deriveOddsConsistentSplit(lH + lA, fair1);
       lH = lH * (1 - anchorW) + split1.lambdaHome * anchorW;
@@ -1383,6 +1472,16 @@ export type MarketType =
   | "ah_home_plus1"
   | "ah_home_plus15"
   | "ah_home_plus2"
+  // [2026-09-26 FIX — AH ladder asymmetry] The home-plus ladder stopped at +2.0
+  // while every other AH ladder reached ±3.5, so `ahType` had to map Home
+  // (+2.25/+3.0/+3.5) onto `ah_home_plus2` — storing THREE different real book
+  // lines under ONE market type (last-scanned wins) and de-vigging the
+  // away-minus tails against a price for a different event. Measured: those
+  // pairs summed to 0.8656–0.9916 instead of 1.0. Found by the complement
+  // invariant in test/engineInvariants.test.ts.
+  | "ah_home_plus25"
+  | "ah_home_plus3"
+  | "ah_home_plus35"
   | "sh_dc_1x"
   | "sh_dc_12"
   | "sh_dc_x2"
@@ -1464,7 +1563,7 @@ export function marketProbFromLambda(
   lA: number,
   marketType: MarketType,
   rho = -0.13
-): number {
+): number | null {
   const mat = buildMatrix(lH, lA, rho);
   const rp = resultProbs(mat);
   const sumP = (fn: (h: number, a: number) => boolean): number => sumWhere(mat, fn);
@@ -1560,7 +1659,10 @@ export function marketProbFromLambda(
   // Dixon-Coles grid every other market uses — never an independent guess).
   if (marketType.startsWith("gb_")) {
     const m = (marketType as string).match(/^gb_(home|away)_(\d+)_(\d+)$/);
-    if (!m) return cap99(0.01);
+    // [2026-09-26 FIX — same defect class as the 0.5 this function used to
+    // return] A malformed Goal Bounds type used to `return cap99(0.01)` — an
+    // INVENTED 1% probability. Unparseable ⇒ unpriceable ⇒ null.
+    if (!m) return null;
     const lo = Number(m[2]);
     const hi = Number(m[3]);
     const band =
@@ -1722,6 +1824,15 @@ export function marketProbFromLambda(
       return cap99(ahLeg("home", 1.5));
     case "ah_home_plus2":
       return cap99(ahLeg("home", 2));
+    // [2026-09-26 FIX] The three home-plus lines that previously collided onto
+    // ah_home_plus2. Same generic ahLeg settlement path (push ½, quarter
+    // blends), mirroring the away-plus ladder exactly.
+    case "ah_home_plus25":
+      return cap99(0.5 * ahLeg("home", 2) + 0.5 * ahLeg("home", 2.5));
+    case "ah_home_plus3":
+      return cap99(ahLeg("home", 3));
+    case "ah_home_plus35":
+      return cap99(0.5 * ahLeg("home", 3) + 0.5 * ahLeg("home", 3.5));
   }
 
   // ── Team goals ──
@@ -1766,8 +1877,28 @@ export function marketProbFromLambda(
     const both = sumP((h, a) => a > h && h + a >= 3);
     return cap99(aw + o25 - both);
   }
-  if (marketType === "home_or_under25") return cap99(rp.pHome + (1 - sumP((h, a) => h + a > 2.5)));
-  if (marketType === "away_or_under25") return cap99(rp.pAway + (1 - sumP((h, a) => h + a > 2.5)));
+  // [2026-09-26 FIX — missing intersection] These two legs opened as
+  // `pSide + P(under)` with NO inclusion–exclusion term, so they summed two
+  // overlapping events. Measured at λ = 1.6/1.0 (pHome = 0.4980, pU2.5 = 0.5184):
+  // engine 0.99 (raw 1.0164, clipped by cap99) vs the true union 0.8180 —
+  // a +17.2pp overstatement, invisible because cap99's clamp looked legitimate.
+  // A book quoting ~62% meets a 99% model ⇒ ~37pp of phantom edge, and the row
+  // escaped BOTH guards: Gate-5's family test keyed on dc_/dnb_/ah_ prefixes
+  // (never matches `home_`), and the totals stale-quote detector keys on
+  // over/under/team_/fh_/sh_ prefixes (also never matches). Same
+  // inclusion–exclusion shape as the *over25 siblings directly above.
+  if (marketType === "home_or_under25")
+    return cap99(
+      sumP((h, a) => h > a) +
+        (1 - sumP((h, a) => h + a > 2.5)) -
+        sumP((h, a) => h > a && h + a <= 2.5)
+    );
+  if (marketType === "away_or_under25")
+    return cap99(
+      sumP((h, a) => a > h) +
+        (1 - sumP((h, a) => h + a > 2.5)) -
+        sumP((h, a) => a > h && h + a <= 2.5)
+    );
   // [2026-08-28 audit] Double Chance & Over 2.5 combos (SportyBet
   // "Double Chance & Over/Under 2.5", Over legs only — under legs are banned
   // from delivery). Joint probability straight off the FT grid.
@@ -1786,7 +1917,19 @@ export function marketProbFromLambda(
   if (marketType === "htft_away_away") return cap99(sumP((h, a) => a > h) * 0.6);
   if (marketType === "htft_draw_away") return cap99(sumP((h, a) => a > h) * 0.25);
 
-  return 0.5;
+  // [2026-09-26 FIX — fabricate → null] This arm used to `return 0.5`, i.e. it
+  // INVENTED a plausible-looking 50% probability for any market type it did not
+  // recognise. TypeScript cannot catch the caller either: goal-bounds and
+  // catalogue-driven call sites build their market type by string concatenation
+  // (`gb_${side}_${lo}_${hi}`) and cast with `as MarketType`, so a typo or an
+  // unmapped catalogue row produced a hard-coded coin-flip that flowed straight
+  // into EV, ranking and delivery. In an engine whose organising doctrine is
+  // "never fabricate — absent data yields no candidate", a silent 0.5 was the
+  // single largest doctrine breach; it is also a worse failure mode than a
+  // crash, because it ships. Null now, and every caller skips the market
+  // (fail-closed). Verified unreachable for every member of the MarketType
+  // union by the sweep pin in marketsV3.test.ts.
+  return null;
 }
 
 // ── Data Quality Score (55-field spec weighting, analyze_bets.py §DQS) ──────
@@ -1873,11 +2016,22 @@ export function evaluateNewsIntel(fx: OracleEngineFixture): NewsEvidence {
     /out|injured|ruled|doubt|suspended|returns|fitness/i.test(r.summary);
   const isLineupV2 = (r: NewsRowV2): boolean => r.category === "lineup" || r.category === "tactics";
   const kickoffRaw = String(fx.kickoffUtc ?? "");
-  const kickoffMs = Number.isFinite(Date.parse(kickoffRaw)) ? Date.parse(kickoffRaw) : Date.now();
+  const kickoffParsed = Date.parse(kickoffRaw);
+  // [2026-09-26 P1-7 FIX — clock read removed from the pure path] This used to
+  // fall back to `Date.now()`, i.e. a WALL-CLOCK READ inside a function the
+  // module header declares pure ("no I/O, no clock reads"), which made
+  // news-intel freshness non-reproducible: the same fixture replayed on a later
+  // day could pass the 48h window it failed before. When the kickoff is
+  // unparseable the age of a news row is NOT knowable, so freshness is treated
+  // as unavailable (false) — fail-closed. The consequence is honest and
+  // visible: availability rows surface as stale/needing verification instead of
+  // silently clearing a window measured against "now".
+  const kickoffMs = Number.isFinite(kickoffParsed) ? kickoffParsed : null;
   const fresh48 = (r: NewsRowV2): boolean => {
     if (!r.sourceDateUtc) return false;
     const tt = Date.parse(r.sourceDateUtc);
-    return Number.isFinite(tt) && kickoffMs - tt <= 48 * 60 * 60 * 1000;
+    if (!Number.isFinite(tt) || kickoffMs == null) return false;
+    return kickoffMs - tt <= 48 * 60 * 60 * 1000;
   };
   for (const r of [...h, ...a]) {
     if (isAvailV2(r) && (!r.source || !fresh48(r))) {
@@ -3557,6 +3711,9 @@ const FAMILY_PRIORITY: Partial<Record<MarketType, number>> = {
   ah_home_plus1: 4,
   ah_home_plus15: 5,
   ah_home_plus2: 4,
+  ah_home_plus25: 4,
+  ah_home_plus3: 5,
+  ah_home_plus35: 5,
   sh_dc_1x: 3,
   sh_dc_12: 3,
   sh_dc_x2: 3,
@@ -3577,7 +3734,14 @@ const FAMILY_PRIORITY: Partial<Record<MarketType, number>> = {
   match_result: 99, // deprioritized last resort
 };
 
-const MARKET_LABELS: Record<MarketType, string> = {
+/** [2026-09-26 invariance harness] Exported so the invariant suite can sweep
+ *  EVERY member of the MarketType union: this is a `Record<MarketType, string>`,
+ *  so TypeScript fails the build if a union member is ever added without a
+ *  label — which makes `Object.keys(MARKET_LABELS)` an exhaustive, self-
+ *  maintaining runtime enumeration of the market vocabulary. The suite uses it
+ *  to prove no member is left unpriceable-and-unclassified (the failure mode
+ *  that let `home_or_under25` ship a 99% phantom probability). */
+export const MARKET_LABELS: Record<MarketType, string> = {
   over05: "Over 0.5 Goals",
   over15: "Over 1.5 Goals",
   over25: "Over 2.5 Goals",
@@ -3691,6 +3855,9 @@ const MARKET_LABELS: Record<MarketType, string> = {
   ah_home_plus1: "AH Home +1.0",
   ah_home_plus15: "AH Home +1.5",
   ah_home_plus2: "AH Home +2.0",
+  ah_home_plus25: "AH Home +2.25",
+  ah_home_plus3: "AH Home +3.0",
+  ah_home_plus35: "AH Home +3.5",
   sh_dc_1x: "2nd Half DC Home or Draw",
   sh_dc_12: "2nd Half DC Home or Away",
   sh_dc_x2: "2nd Half DC Draw or Away",
@@ -3962,15 +4129,38 @@ export const CATALOGUE_COMPLEMENT: Partial<Record<MarketType, MarketType>> = {
   ah_away_minus1: "ah_home_plus1",
   ah_away_minus15: "ah_home_plus15",
   ah_away_minus2: "ah_home_plus2",
-  ah_away_minus25: "ah_home_plus2",
-  ah_away_minus3: "ah_home_plus2",
-  ah_away_minus35: "ah_home_plus2",
+  // [2026-09-26 FIX] These three pointed at ah_home_plus2 because their true
+  // partners did not exist in the union. Both sides are now correct, so the
+  // pair sums to 1 (the complement invariant pins it).
+  ah_away_minus25: "ah_home_plus25",
+  ah_away_minus3: "ah_home_plus3",
+  ah_away_minus35: "ah_home_plus35",
   ah_home_plus025: "ah_away_minus025",
   ah_home_plus05: "ah_away_minus05",
   ah_home_plus075: "ah_away_minus075",
   ah_home_plus1: "ah_away_minus1",
   ah_home_plus15: "ah_away_minus15",
   ah_home_plus2: "ah_away_minus2",
+  // [2026-09-26] Reverse entries for the three new members — the table is
+  // read in both directions (COMPLEMENT_FIRST_LEG decides which side is "self").
+  ah_home_plus25: "ah_away_minus25",
+  ah_home_plus3: "ah_away_minus3",
+  ah_home_plus35: "ah_away_minus35",
+  // [2026-09-27 FIX] The 8 MISSING reverse entries: the forward rows above are
+  // read as dv[0]=SELF, so an away-plus leg self-de-vigs against its home-minus
+  // partner only if the reverse row exists. Without them these 8 legs failed
+  // CLOSED (no devig pair, raw-implied qFair, overstated EV). Completing the
+  // involution is strictly a tightening: every leg now gets its same-line,
+  // opposite-side vig-free reference.
+  ah_away_plus025: "ah_home_minus025",
+  ah_away_plus05: "ah_home_minus05",
+  ah_away_plus075: "ah_home_minus075",
+  ah_away_plus1: "ah_home_minus1",
+  ah_away_plus15: "ah_home_minus15",
+  ah_away_plus2: "ah_home_minus2",
+  ah_away_plus25: "ah_home_minus25",
+  ah_away_plus3: "ah_home_minus3",
+  ah_away_plus35: "ah_home_minus35",
 };
 export const COMPLEMENT_FIRST_LEG: ReadonlySet<string> = new Set([
   "over05",
@@ -4073,9 +4263,12 @@ export function scanCataloguePrices(fx: OracleEngineFixture): Partial<Record<Mar
       [1, "ah_home_minus1", "ah_home_plus1", "ah_away_plus1", "ah_away_minus1"],
       [1.5, "ah_home_minus15", "ah_home_plus15", "ah_away_plus15", "ah_away_minus15"],
       [2, "ah_home_minus2", "ah_home_plus2", "ah_away_plus2", "ah_away_minus2"],
-      [2.25, "ah_home_minus25", "ah_home_plus2", "ah_away_plus25", "ah_away_minus25"],
-      [3, "ah_home_minus3", "ah_home_plus2", "ah_away_plus3", "ah_away_minus3"],
-      [3.5, "ah_home_minus35", "ah_home_plus2", "ah_away_plus35", "ah_away_minus35"],
+      // [2026-09-26 FIX] These three rows used to point at "ah_home_plus2",
+      // collapsing +2.25/+3.0/+3.5 into the +2.0 market type. Now each maps to
+      // its own member (added to the union this session).
+      [2.25, "ah_home_minus25", "ah_home_plus25", "ah_away_plus25", "ah_away_minus25"],
+      [3, "ah_home_minus3", "ah_home_plus3", "ah_away_plus3", "ah_away_minus3"],
+      [3.5, "ah_home_minus35", "ah_home_plus35", "ah_away_plus35", "ah_away_minus35"],
     ];
     const hit = table.find(([v]) => Math.abs(v - abs) < 1e-9);
     if (!hit) return null;
@@ -4391,7 +4584,13 @@ function findBookOdds(fx: OracleEngineFixture, mt: MarketType): number | null {
   return null;
 }
 
-/** Line sensitivity: average |ΔP| across ±0.25 λ shifts (stability metric). */
+/** Line sensitivity: average |ΔP| across ±0.25 λ shifts (stability metric).
+ *  [2026-09-26] marketProbFromLambda now returns null for an unpriceable
+ *  market. Every reachable caller passes a `poolTypes` member (all priced), so
+ *  null is defensive only; it is treated as INERT (0 — no stability signal),
+ *  matching this codebase's established convention for absent sub-inputs
+ *  (cardFactor absent ⇒ 1, DRI absent ⇒ inert). Never a fabricated stability
+ *  CLAIM — the metric is a rank sub-score, not a probability. */
 function lineSensitivity(lH: number, lA: number, mt: MarketType): number {
   const base = marketProbFromLambda(lH, lA, mt);
   const shifts = [
@@ -4399,7 +4598,8 @@ function lineSensitivity(lH: number, lA: number, mt: MarketType): number {
     marketProbFromLambda(lH - 0.25, lA, mt),
     marketProbFromLambda(lH, lA + 0.25, mt),
     marketProbFromLambda(lH, lA - 0.25, mt),
-  ];
+  ].filter((p): p is number => p != null);
+  if (base == null || shifts.length === 0) return 0;
   const avg = shifts.reduce((s, p) => s + Math.abs(p - base), 0) / shifts.length;
   return avg * 100; // pp
 }
@@ -4412,6 +4612,57 @@ export function isGoalsFamilyMarket(mt: string): boolean {
       mt
     ) || /^(home|away)_or_over\d/.test(mt)
   );
+}
+
+/* ═══ [2026-09-26 B3 FIX] GATE-5 FAMILY CLASSIFICATION — ONE predicate ═══════
+ *  The gate body used to classify by inline prefix chains:
+ *      isTotalsFamily = startsWith(over|under|team_|fh_|sh_)
+ *      derived        = startsWith(dc_|dnb_|ah_)
+ *  Every COMBO market fell through BOTH: `home_or_under25` (a side leg AND a
+ *  totals leg), `home_or_over25`, `away_or_over25`, `away_or_under25`,
+ *  `dc1x_and_over25`, `dc12_and_over25`, `dcx2_and_over25`. That is exactly how
+ *  the `home_or_under25` double-count shipped a 0.8180 event at 0.99: it got
+ *  neither the strict side check nor the totals stale-quote detector.
+ *
+ *  Classification is now explicit and total, so a market type added without a
+ *  family is a visible test failure rather than a silent hole.
+ *
+ *  Precedence and doctrine:
+ *   - PHYSICAL first: corners/shots totals are corner/shot COUNTS, so a
+ *     goals-grid divergence check would be meaningless. Excluded explicitly
+ *     rather than by accident.
+ *   - COMBOS next: anything carrying a GOALS-TOTAL leg gets the wide stale-quote
+ *     detector, because its total rides the model μ and is NOT mechanically
+ *     derivable from the de-vigged 1X2 (the documented reason totals are exempt
+ *     from the strict bar).
+ *   - SIDE: only markets mechanically derivable from the de-vigged 1X2 —
+ *     DC 1X/12/X2, DNB, and the AH ladder (the market-anchored grid reproduces
+ *     the book's own 1X2 supremacy by construction).
+ *   - Everything else (htft_*, gb_*, bh_*, *_to_qualify, match_result,
+ *     *_either_half, sh_dc_*) keeps its PRE-FIX behaviour deliberately: a
+ *     previously unchecked market must not silently acquire a new veto on the
+ *     day this lands. Tightening those is a separate, evidence-led change. */
+export type Gate5Family = "side" | "totals" | "physical" | "other";
+
+/** Combos carrying a goals-total leg — the class the prefix chains missed. */
+const GATE5_COMBO_TOTALS: ReadonlySet<string> = new Set([
+  "home_or_over25",
+  "away_or_over25",
+  "home_or_under25",
+  "away_or_under25",
+  "dc1x_and_over25",
+  "dc12_and_over25",
+  "dcx2_and_over25",
+]);
+
+export function gate5FamilyOf(mt: string): Gate5Family {
+  if (/^(corners|shots)_/.test(mt)) return "physical";
+  if (GATE5_COMBO_TOTALS.has(mt)) return "totals";
+  if (/^(dc_(1x|12|x2)$|dnb_(home|away)$|ah_)/.test(mt)) return "side";
+  // Byte-identical to the pre-fix prefix chain, so nothing that used to be
+  // treated as totals stops being treated as totals.
+  if (/^(over|under|team_|fh_|sh_)/.test(mt)) return "totals";
+  return "other";
 }
 
 // [2026-09-07 owner — Step 4] U21/U23/youth/reserve/women leagues are REAL
@@ -4577,7 +4828,7 @@ export function analyzeFixture(
   // missing row never halves a stake. Stakes mutate only under
   // ORACLE_V3_TALLY=live (B2 gate); the `thinSample` flag always rides so
   // the report shows the risk class in shadow too.
-  const v3TallyMode = parseV3TallyMode(process.env.ORACLE_V3_TALLY);
+  const tallyMode = v3TallyMode();
   const scThinN = ds.scoringN;
   const thinSample =
     (scThinN?.home != null && scThinN.home <= 2) || (scThinN?.away != null && scThinN.away <= 2);
@@ -4602,7 +4853,7 @@ export function analyzeFixture(
     if (Number.isFinite(ko.getTime()) && ko.getTime() <= nowUtc.getTime()) {
       return { ...base, status: "SKIPPED_STARTED", skipReason: "kickoff passed" };
     }
-    const bufferMin = Number(process.env.ORACLE_TRADABILITY_BUFFER_MIN ?? 45);
+    const bufferMin = ORACLE_TRADABILITY_BUFFER_MIN;
     if (
       Number.isFinite(bufferMin) &&
       bufferMin > 0 &&
@@ -5109,9 +5360,13 @@ export function analyzeFixture(
       if (!shotsM) continue;
       prob = nbTailOver(shotsLineOf(mt) ?? 4.5, shotsM.total, shotsM.r);
     } else if (mt === "btts_yes" || mt === "btts_no") {
-      prob = marketProbFromLambda(split.lambdaHome, split.lambdaAway, mt);
+      const pBtts = marketProbFromLambda(split.lambdaHome, split.lambdaAway, mt);
+      if (pBtts == null) continue; // unpriceable ⇒ no candidate, never a fake 0.5
+      prob = pBtts;
     } else {
-      prob = marketProbFromLambda(lH, lA, mt, info.rho);
+      const pMt = marketProbFromLambda(lH, lA, mt, info.rho);
+      if (pMt == null) continue; // unpriceable ⇒ no candidate, never a fake 0.5
+      prob = pMt;
     }
     const bookOdds = findBookOdds(fx, mt);
     raws.push({
@@ -5154,17 +5409,22 @@ export function analyzeFixture(
     if (mu > 0 && typeof target === "number" && target > 0.01 && target < 0.99) {
       let lo = 0.02;
       let hi = 0.98;
+      let solvedSplit = false;
       for (let i = 0; i < 40; i++) {
         const s = (lo + hi) / 2;
         // ah_home_minus05 == P(home wins outright) — the exact anchor target.
         // ("match_result" returns the FAVOURITE's prob via max(pH,pD,pA),
         // which inverts the bisection on away-favourite fixtures.)
         const pH = marketProbFromLambda(mu * s, mu * (1 - s), "ah_home_minus05", info.rho);
+        if (pH == null) break; // unpriceable ⇒ keep the season-λ split, never a guess
+        solvedSplit = true;
         if (pH > target) hi = s;
         else lo = s;
       }
-      lHg = mu * lo;
-      lAg = mu * (1 - lo);
+      if (solvedSplit) {
+        lHg = mu * lo;
+        lAg = mu * (1 - lo);
+      }
     }
   }
 
@@ -5383,13 +5643,15 @@ export function analyzeFixture(
     if (qFair !== bookProb) {
       let derived: number | null = null;
       const _mt = raw.marketType;
-      const isTotalsFamily =
-        _mt.startsWith("over") ||
-        _mt.startsWith("under") ||
-        _mt.startsWith("team_") ||
-        _mt.startsWith("fh_") ||
-        _mt.startsWith("sh_");
-      if (_mt.startsWith("dc_") || _mt.startsWith("dnb_") || _mt.startsWith("ah_")) {
+      // [2026-09-26 B3 FIX] ONE shared, unit-pinned classifier instead of inline
+      // prefix chains — see gate5FamilyOf's header for the combo hole this
+      // closes and for why every previously-unchecked market keeps its old
+      // behaviour. This is the hole that let `home_or_under25` ship a 0.8180
+      // event at 0.99: the chains matched neither arity, so the row got NEITHER
+      // check.
+      const gateFam = gate5FamilyOf(_mt);
+      const isTotalsFamily = gateFam === "totals";
+      if (gateFam === "side") {
         // [2026-08-28 audit FIX] Grid-derived value uses the MARKET-ANCHORED
         // λs (lHg/lAg) — supremacy matched to the de-vigged 1X2, total μ kept.
         derived = marketProbFromLambda(lHg, lAg, _mt, info.rho);
@@ -5423,7 +5685,7 @@ export function analyzeFixture(
       // presumptively a broken/stale quote, not a harvestable edge.
       if (isTotalsFamily && info.hasRealXg) {
         const gridTotals = marketProbFromLambda(lHg, lAg, _mt, info.rho);
-        if (Math.abs(qFair - gridTotals) > 0.15) {
+        if (gridTotals != null && Math.abs(qFair - gridTotals) > 0.15) {
           vetoedBy.push(
             `${raw.label}: totals quote diverges ${(Math.abs(qFair - gridTotals) * 100).toFixed(1)}pp from real-xG grid (stale/error bar 15pp @ n=${gate5MinN})`
           );
@@ -5572,31 +5834,32 @@ export function analyzeFixture(
         gateReasons.push(`1X2 requires DQS ≥ 70 (got ${base.dqs})`);
       }
     }
-    if (
-      raw.marketType === "btts_yes" &&
-      gateG3BttsHeavySuperior(true, marketProbFromLambda(lH, lA, "over25"))
-    ) {
-      // [2026-08-28 audit — odds-aware G3] The old unconditional veto killed
-      // BTTS-Yes in nearly every fixture (model O2.5 > 45% is the NORM, not
-      // the exception), wiping an owner-priority market off every slate. The
-      // veto now stands only when Over 2.5 is ALSO the better value at
-      // today's actual prices; when BTTS-Yes carries the fatter EV (the
-      // typical case when the book overprices the draw component), it ships.
-      const ou25Over = typeof odds.ou25?.over === "number" ? odds.ou25.over : null;
-      const o25Prob = marketProbFromLambda(lH, lA, "over25");
-      const o25Ev = ou25Over != null ? o25Prob * ou25Over - 1 : null;
-      const bttsEv = prob * raw.odds - 1;
-      if (o25Ev == null || bttsEv <= o25Ev) {
-        gatePass = false;
-        gateReasons.push("G3 BTTS Yes vs Heavy Superior");
+    if (raw.marketType === "btts_yes") {
+      // [2026-09-26] Null is inert, not a veto: an unpriceable O2.5 reference
+      // means the gate cannot be evaluated, so it does not fire.
+      const o25Ref = marketProbFromLambda(lH, lA, "over25");
+      if (o25Ref != null && gateG3BttsHeavySuperior(true, o25Ref)) {
+        // [2026-08-28 audit — odds-aware G3] The old unconditional veto killed
+        // BTTS-Yes in nearly every fixture (model O2.5 > 45% is the NORM, not
+        // the exception), wiping an owner-priority market off every slate. The
+        // veto now stands only when Over 2.5 is ALSO the better value at
+        // today's actual prices; when BTTS-Yes carries the fatter EV (the
+        // typical case when the book overprices the draw component), it ships.
+        const ou25Over = typeof odds.ou25?.over === "number" ? odds.ou25.over : null;
+        const o25Ev = ou25Over != null ? o25Ref * ou25Over - 1 : null;
+        const bttsEv = prob * raw.odds - 1;
+        if (o25Ev == null || bttsEv <= o25Ev) {
+          gatePass = false;
+          gateReasons.push("G3 BTTS Yes vs Heavy Superior");
+        }
       }
     }
-    if (
-      raw.marketType === "btts_no" &&
-      gateG4BttsNoWhenOver25High(true, marketProbFromLambda(lH, lA, "over25"))
-    ) {
-      gatePass = false;
-      gateReasons.push("G4 BTTS No vs O2.5 > 45%");
+    if (raw.marketType === "btts_no") {
+      const o25NoRef = marketProbFromLambda(lH, lA, "over25");
+      if (o25NoRef != null && gateG4BttsNoWhenOver25High(true, o25NoRef)) {
+        gatePass = false;
+        gateReasons.push("G4 BTTS No vs O2.5 > 45%");
+      }
     }
     if (
       raw.marketType === "match_result" &&
@@ -6216,7 +6479,7 @@ export function analyzeFixture(
         // n≤2 on either side ⇒ ×0.5; n=1 ⇒ halved AND family-capped at the
         // min-stake 0.25% of bankroll (quarterKelly is a FRACTION here —
         // stakePct = qk×100 — so the cap is 0.0025, never 0.25).
-        if (v3TallyMode === "live") {
+        if (tallyMode === "live") {
           if (n1Sample) quarterKelly = Math.min(quarterKelly * 0.5, 0.0025);
           else if (thinSample) quarterKelly *= 0.5;
         }
@@ -6234,7 +6497,7 @@ export function analyzeFixture(
   applyPivotValueGuard(
     candidates,
     { home: fx.stats?.form?.home?.last5, away: fx.stats?.form?.away?.last5 },
-    v3TallyMode
+    tallyMode
   );
 
   // Keep at most the best 4 candidates per fixture (diversity across slate).
@@ -7953,7 +8216,7 @@ export function selectLumpedSlate(
   //     guard); ladder PASS drops the fixture (never a below-bar pick).
   //   off: no wiring (rollback). Candidates without a stamped ladder verdict
   //     (synthetic/legacy inputs) are skipped — fail-open.
-  const v3Tally = parseV3TallyMode(process.env.ORACLE_V3_TALLY);
+  const v3Tally = v3TallyMode();
   if (v3Tally !== "off") {
     // Engine market → ladder family (the seat grammar): corners_* → CORNERS;
     // fh_* → HT; an AH leg carrying pivotedFrom (it replaced a banned Under)
