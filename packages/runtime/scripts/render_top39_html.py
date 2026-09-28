@@ -129,6 +129,184 @@ def render_news_intel_rows(ni, home, away, badges):
         )
     return ''.join(top_rows) + more_html
 
+
+# ── [Episode-1 E1b/G1/G2/G3 2026-09-28] Report-only census panels ────────────
+# Each panel quotes its artifact census VERBATIM (no reshaping — same law as the
+# existing mdScreenCensus passthrough in top39Pipeline.ts). A missing key means
+# the flag was "off" that run: the honest "not computed" state renders as a
+# one-line stated absence, never an empty table. Escaping: esc() on every
+# fixture/market string (owner data), str() on engine counts (never esc'd
+# numbers — they are engine-computed, not owner text).
+def _panel_table(pairs, cols):
+    """Two-column sorted-desc table body (category, count)."""
+    rows = ''.join(
+        '<tr><td>' + esc(str(k)) + '</td><td>' + str(v) + '</td></tr>'
+        for k, v in sorted((pairs or {}).items(), key=lambda kv: -kv[1])
+    )
+    return rows or ('<tr><td colspan="' + str(cols) + '">none</td></tr>')
+
+
+def _episode1_md_screen(data):
+    """Feed-Corruption Census: quotes mdScreenCensus verbatim."""
+    mdc = data.get('mdScreenCensus') or {}
+    if not mdc:
+        return ('<div class="summary"><h2>Feed-Corruption Census</h2>'
+                '<p>Not computed this run (MD screen flag off).</p></div>')
+    rows = []
+    for f in (mdc.get('fixtures') or [])[:20]:
+        note = 'ALL LOST' if f.get('allLost') else ''
+        rows.append(
+            '<tr><td>' + esc(f.get('fixture', '')) + '</td><td>'
+            + str(f.get('excluded', 0)) + '</td><td>'
+            + str(f.get('htInferred', 0)) + '</td><td>' + esc(note) + '</td></tr>'
+        )
+    body = ''.join(rows) or '<tr><td colspan="4">none</td></tr>'
+    return (
+        '<div class="summary"><h2>Feed-Corruption Census — MD gate ('
+        + esc(str(mdc.get('mode', ''))) + ')</h2>'
+        + '<p><b>' + str(mdc.get('fixturesScreened', 0)) + '</b> screened · <b>'
+        + str(mdc.get('excluded', 0)) + '</b> excluded · <b>'
+        + str(mdc.get('flaggedOnly', 0)) + '</b> flagged-only · <b>'
+        + str(mdc.get('htInferred', 0)) + '</b> HT backfilled · <b>'
+        + str(mdc.get('allLost', 0)) + '</b> all-MD-lost.</p>'
+        + '<table><thead><tr><th>Rule</th><th>Hits</th></tr></thead><tbody>'
+        + _panel_table(mdc.get('rules'), 2) + '</tbody></table>'
+        + '<p><b>Most-affected fixtures (top 20):</b></p>'
+        + '<table><thead><tr><th>Fixture</th><th>Excluded</th>'
+        + '<th>HT inferred</th><th>Note</th></tr></thead><tbody>'
+        + body + '</tbody></table></div>'
+    )
+
+
+def _episode1_price_integrity(data):
+    """Price Integrity: quotes priceIntegrityCensus verbatim."""
+    pi = data.get('priceIntegrityCensus') or {}
+    if not pi:
+        return ('<div class="summary"><h2>Price Integrity</h2>'
+                '<p>Not computed this run (price-integrity flag off).</p></div>')
+    rows = []
+    for f in (pi.get('fixtures') or [])[:20]:
+        worst = f.get('worstDeltaPp')
+        wtxt = '--' if worst is None else str(round(worst * 10) / 10)
+        note = 'QUARANTINED' if f.get('quarantined') else ''
+        rows.append(
+            '<tr><td>' + esc(f.get('fixture', '')) + '</td><td>'
+            + str(f.get('mismatched', 0)) + '/' + str(f.get('legsChecked', 0))
+            + '</td><td>' + esc(wtxt) + '</td><td>' + esc(note) + '</td></tr>'
+        )
+    body = ''.join(rows) or '<tr><td colspan="4">none</td></tr>'
+    return (
+        '<div class="summary"><h2>Price Integrity — shipped vs catalogue ('
+        + esc(str(pi.get('mode', ''))) + ', tol ' + str(pi.get('tolPp', '?')) + 'pp)</h2>'
+        + '<p><b>' + str(pi.get('fixturesChecked', 0)) + '</b> fixtures · <b>'
+        + str(pi.get('candidateLegsChecked', 0)) + '</b> candidate legs (<b>'
+        + str(pi.get('fixedKeyLegsChecked', 0)) + '</b> fixed-key) · <b>'
+        + str(pi.get('matched', 0)) + '</b> matched · <b>'
+        + str(pi.get('mismatched', 0)) + '</b> mismatched · <b>'
+        + str(pi.get('unmirrored', 0)) + '</b> unmirrored · quarantined: <b>'
+        + str(len(pi.get('quarantined') or [])) + '</b>.</p>'
+        + '<table><thead><tr><th>Mismatching market type</th><th>Fixtures</th></tr></thead>'
+        + '<tbody>' + _panel_table(pi.get('mismatchByMarketType'), 2) + '</tbody></table>'
+        + '<p><b>Worst fixtures (top 20):</b></p>'
+        + '<table><thead><tr><th>Fixture</th><th>Mismatched/checked</th>'
+        + '<th>Worst dpp</th><th>Note</th></tr></thead><tbody>'
+        + body + '</tbody></table></div>'
+    )
+
+
+def _episode1_divergence(data):
+    """Mispricing Report: quotes divergenceReport verbatim."""
+    div = data.get('divergenceReport') or {}
+    if not div:
+        return ('<div class="summary"><h2>Mispricing Report</h2>'
+                '<p>Not computed this run (divergence flag off).</p></div>')
+    bars = div.get('bars') or {}
+    summ = div.get('summary') or {}
+    rows = []
+    for g in (div.get('marketGroupsRanked') or [])[:20]:
+        grp = g.get('group') if isinstance(g.get('group'), list) else ['', '', '']
+        me = g.get('meanAbsEdgePp') or 0
+        ex = g.get('exploitability') or 0
+        lbl = grp[2] if len(grp) > 2 else ''
+        rows.append(
+            '<tr><td>' + esc(g.get('marketClass', '')) + '</td><td>'
+            + esc(g.get('leagueFamily', '')) + '</td><td>' + esc(lbl) + '</td><td>'
+            + str(g.get('n', 0)) + '</td><td>'
+            + str(round(me * 10) / 10) + '</td><td>'
+            + str(round(ex * 10) / 10) + '</td></tr>'
+        )
+    body = ''.join(rows) or '<tr><td colspan="6">none</td></tr>'
+    bs = []
+    for g in (div.get('blindSpots') or []):
+        grp = g.get('group') if isinstance(g.get('group'), list) else ['', '', '']
+        lbl = grp[2] if len(grp) > 2 else ''
+        me = g.get('meanAbsEdgePp') or 0
+        bs.append(
+            '<li><b>' + esc(g.get('marketClass', '')) + ' - '
+            + esc(g.get('leagueFamily', '')) + '</b> — ' + esc(lbl)
+            + ' (n=' + str(g.get('n', 0))
+            + ', mean|edge|=' + str(round(me * 10) / 10) + 'pp)</li>'
+        )
+    bshtml = ''.join(bs) or '<li>none at the min-n bar</li>'
+    smean = summ.get('meanAbsEdgePp') or 0
+    return (
+        '<div class="summary"><h2>Mispricing Report — model vs book ('
+        + esc(str(div.get('mode', ''))) + ')</h2>'
+        + '<p><b>' + str(div.get('candidatesExamined', 0)) + '</b> priced · mean|edge| <b>'
+        + str(round(smean * 10) / 10) + 'pp</b> · <b>'
+        + str(div.get('blindSpotCount', 0)) + '</b> blind spots ('
+        + str(div.get('strongBlindSpotCount', 0)) + ' strong) · bars blind over '
+        + str(bars.get('blindSpotPp', 10)) + 'pp, strong over '
+        + str(bars.get('strongPp', 15)) + 'pp, minN='
+        + str(bars.get('minN', 3)) + '.</p>'
+        + '<p><b>Most exploitable groups (top 20):</b></p>'
+        + '<table><thead><tr><th>Market class</th><th>League family</th><th>Market</th>'
+        + '<th>n</th><th>Mean edge pp</th><th>Exploit.</th></tr></thead><tbody>'
+        + body + '</tbody></table>'
+        + '<p><b>Blind spots:</b></p><ul>' + bshtml + '</ul></div>'
+    )
+
+
+def _episode1_null_map(data):
+    """Null Map: quotes nullMapCensus verbatim + tail-guard count."""
+    nm = data.get('nullMapCensus') or {}
+    if not nm:
+        return ('<div class="summary"><h2>Null Map</h2>'
+                '<p>Not computed this run (tail-guard flag off).</p></div>')
+    rows = []
+    for f in (nm.get('fixtures') or [])[:20]:
+        note = 'NO GOALS SOURCE' if f.get('noGoalsSource') else ''
+        rows.append(
+            '<tr><td>' + esc(f.get('fixture', '')) + '</td><td>'
+            + str(f.get('presentCount', 0)) + '/' + str(f.get('fieldCount', 0))
+            + '</td><td>' + esc(note) + '</td></tr>'
+        )
+    body = ''.join(rows) or '<tr><td colspan="3">none</td></tr>'
+    mcov = round((nm.get('meanCoverageShare') or 0) * 1000) / 10
+    return (
+        '<div class="summary"><h2>Null Map — granular coverage ('
+        + esc(str(nm.get('mode', ''))) + ')</h2>'
+        + '<p><b>' + str(nm.get('fixturesAudited', 0)) + '</b> audited · mean <b>'
+        + str(mcov) + '%</b> · <b>'
+        + str(nm.get('noGoalsSourceCount', 0)) + '</b> no goals source · '
+        + 'tail-guarded rows: <b>' + str(data.get('tailGuardedRows', 0)) + '</b>.</p>'
+        + '<table><thead><tr><th>Absent field</th><th>Fixtures</th></tr></thead>'
+        + '<tbody>' + _panel_table(nm.get('missingByField'), 2) + '</tbody></table>'
+        + '<p><b>Thinnest fixtures (top 20):</b></p>'
+        + '<table><thead><tr><th>Fixture</th><th>Present</th><th>Note</th></tr></thead>'
+        + '<tbody>' + body + '</tbody></table></div>'
+    )
+
+
+def _episode1_panels(data):
+    return {
+        'md_screen': _episode1_md_screen(data),
+        'price_integrity': _episode1_price_integrity(data),
+        'divergence': _episode1_divergence(data),
+        'null_map': _episode1_null_map(data),
+    }
+
+
 def main():
     date = sys.argv[1] if len(sys.argv) > 1 else datetime.now(timezone.utc).strftime('%Y-%m-%d')
     src = f'.tmp/top39_final_{date}.json'
@@ -1451,6 +1629,11 @@ def main():
         )
     else:
         harness_html = vh_html
+    _panels = _episode1_panels(data)
+    md_screen_html = _panels['md_screen']
+    price_integrity_html = _panels['price_integrity']
+    divergence_html = _panels['divergence']
+    null_map_html = _panels['null_map']
     census = data.get('vetoCensus') or {}
     census_total = census.get('total') or 0
     census_rows = ''.join(
@@ -1749,6 +1932,14 @@ tbody tr:hover{{background:var(--surface)}}
 {fixtures_section}
 
 {harness_html}
+
+{md_screen_html}
+
+{price_integrity_html}
+
+{divergence_html}
+
+{null_map_html}
 
 {web_gate_html}
 
