@@ -114,7 +114,9 @@ export function checkBuildFreshness(repoRoot: string): string[] {
         let newestSrc = lastCommitMs(repoRoot, `${group}/${dirName}/src`);
         if (newestSrc === null) {
           if (!warnedFallback) {
-            process.stderr.write("[build-freshness] git unavailable — falling back to mtime comparison\n");
+            process.stderr.write(
+              "[build-freshness] git unavailable — falling back to mtime comparison\n"
+            );
             warnedFallback = true;
           }
           newestSrc = newestMtimeMs(srcDir);

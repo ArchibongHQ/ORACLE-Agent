@@ -197,25 +197,29 @@ describe("loadDailyOdds", () => {
       both_halves: { home: { yes: 4.2 } },
     };
     const comboBody = { "1_over_15": { home: 1.9, draw: 2.1 } };
-    mockThreeQueries(FIXTURE_ROWS, [
-      { event_id: "sr:match:1", market: "1x2", side: "home", price: 1.76, overround: null },
-      {
-        event_id: "sr:match:1",
-        market: "half",
-        side: "payload",
-        price: null,
-        overround: null,
-        payload_json: JSON.stringify(halfBody),
-      },
-      {
-        event_id: "sr:match:1",
-        market: "combo",
-        side: "payload",
-        price: null,
-        overround: null,
-        payload_json: JSON.stringify(comboBody),
-      },
-    ], STATS_ROWS);
+    mockThreeQueries(
+      FIXTURE_ROWS,
+      [
+        { event_id: "sr:match:1", market: "1x2", side: "home", price: 1.76, overround: null },
+        {
+          event_id: "sr:match:1",
+          market: "half",
+          side: "payload",
+          price: null,
+          overround: null,
+          payload_json: JSON.stringify(halfBody),
+        },
+        {
+          event_id: "sr:match:1",
+          market: "combo",
+          side: "payload",
+          price: null,
+          overround: null,
+          payload_json: JSON.stringify(comboBody),
+        },
+      ],
+      STATS_ROWS
+    );
     const odds = await loadDailyOdds(DT, "Germany", "Ivory Coast");
     expect(odds?.["1x2"]?.home).toBe(1.76);
     expect(odds?.half).toEqual(halfBody);
@@ -223,17 +227,21 @@ describe("loadDailyOdds", () => {
   });
 
   it("ignores a corrupt payload row without poisoning the event's other odds", async () => {
-    mockThreeQueries(FIXTURE_ROWS, [
-      { event_id: "sr:match:1", market: "1x2", side: "home", price: 1.76, overround: null },
-      {
-        event_id: "sr:match:1",
-        market: "half",
-        side: "payload",
-        price: null,
-        overround: null,
-        payload_json: "{not valid json",
-      },
-    ], STATS_ROWS);
+    mockThreeQueries(
+      FIXTURE_ROWS,
+      [
+        { event_id: "sr:match:1", market: "1x2", side: "home", price: 1.76, overround: null },
+        {
+          event_id: "sr:match:1",
+          market: "half",
+          side: "payload",
+          price: null,
+          overround: null,
+          payload_json: "{not valid json",
+        },
+      ],
+      STATS_ROWS
+    );
     const odds = await loadDailyOdds(DT, "Germany", "Ivory Coast");
     expect(odds?.["1x2"]?.home).toBe(1.76);
     expect(odds?.half).toBeUndefined();

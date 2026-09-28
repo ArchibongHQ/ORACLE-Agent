@@ -144,6 +144,31 @@ export {
   STRUCTURAL_X_FAMILIES,
 } from "./marketsV3/classes.js";
 export { dcCovers, dirOfDesc, lineOfDesc, sideOfDesc } from "./marketsV3/descParse.js";
+// ── [Episode-1 G1/G2/G3 2026-09-27] Report-only products ────────────────────
+// Price integrity (G1), the Mispricing Report (G2), the null map + tail guard
+// (G3). None of the three feeds a pricing/gating/selection decision; they exist
+// so the delivered artifact can state what the engine knows about the BOOK, the
+// FEED and the TAIL — see each module's header for the guard that keeps them
+// out of the tally.
+export type {
+  DivergenceCandidate,
+  DivergenceGroup,
+  DivergenceMode,
+  DivergenceReport,
+} from "./marketsV3/divergenceReport.js";
+export {
+  BLIND_SPOT_PP,
+  buildDivergenceReport,
+  DIVERGENCE_ENV,
+  isExamined,
+  leagueFamily,
+  MIN_BLIND_SHARE,
+  MIN_N_FOR_PATTERN,
+  marketClass,
+  parseDivergenceMode,
+  resolveDivergenceConfig,
+  STRONG_BLIND_SPOT_PP,
+} from "./marketsV3/divergenceReport.js";
 // [BTB-doctrine trust/calibration/research layer — 2025/2026 architecture §5-§16]
 export {
   type CompetitionClass,
@@ -320,31 +345,6 @@ export {
   screenMatchDetails,
   screenMatchDetailsSide,
 } from "./marketsV3/matchPlausibility.js";
-// ── [Episode-1 G1/G2/G3 2026-09-27] Report-only products ────────────────────
-// Price integrity (G1), the Mispricing Report (G2), the null map + tail guard
-// (G3). None of the three feeds a pricing/gating/selection decision; they exist
-// so the delivered artifact can state what the engine knows about the BOOK, the
-// FEED and the TAIL — see each module's header for the guard that keeps them
-// out of the tally.
-export type {
-  DivergenceCandidate,
-  DivergenceGroup,
-  DivergenceMode,
-  DivergenceReport,
-} from "./marketsV3/divergenceReport.js";
-export {
-  BLIND_SPOT_PP,
-  buildDivergenceReport,
-  DIVERGENCE_ENV,
-  isExamined,
-  leagueFamily,
-  marketClass,
-  MIN_BLIND_SHARE,
-  MIN_N_FOR_PATTERN,
-  parseDivergenceMode,
-  resolveDivergenceConfig,
-  STRONG_BLIND_SPOT_PP,
-} from "./marketsV3/divergenceReport.js";
 export type {
   NullMapFixture,
   NullMapFixtureRow,
@@ -363,31 +363,11 @@ export {
   parseNullMapMode,
   resolveNullMapConfig,
   summariseNullMapRows,
-  tailGuardVerdict,
   TAIL_GUARD_MAX_PROB,
   TAIL_GUARD_MIN_SCORING_N,
   TAIL_MIN_LINE,
+  tailGuardVerdict,
 } from "./marketsV3/nullMap.js";
-export type {
-  FixedKeyLeg,
-  LegVerdict,
-  PriceIntegrityConfig,
-  PriceIntegrityFinding,
-  PriceIntegrityFixture,
-  PriceIntegrityFixtureRow,
-  PriceIntegrityMode,
-  PriceIntegrityReport,
-} from "./marketsV3/priceIntegrity.js";
-export {
-  buildPriceIntegrityReport,
-  compareLegs,
-  fixedKeyLegs,
-  parsePriceIntegrityMode,
-  PRICE_INTEGRITY_ENV,
-  PRICE_INTEGRITY_TOL_ENV,
-  PRICE_INTEGRITY_TOL_PP_DEFAULT,
-  resolvePriceIntegrityConfig,
-} from "./marketsV3/priceIntegrity.js";
 // ── Oracle Bet Market & Deterministic Engine (merged 2026-08-21) ────────────
 // The single holistic deterministic bet-market engine: absorbs analyze_bets.py
 // (retired), goals-prompt-v4 corrections, and the risk-adjusted +EV discovery
@@ -582,6 +562,26 @@ export type {
   TrapKind,
 } from "./marketsV3/patterns.js";
 export { detectPatterns, PATTERN_THRESHOLDS } from "./marketsV3/patterns.js";
+export type {
+  FixedKeyLeg,
+  LegVerdict,
+  PriceIntegrityConfig,
+  PriceIntegrityFinding,
+  PriceIntegrityFixture,
+  PriceIntegrityFixtureRow,
+  PriceIntegrityMode,
+  PriceIntegrityReport,
+} from "./marketsV3/priceIntegrity.js";
+export {
+  buildPriceIntegrityReport,
+  compareLegs,
+  fixedKeyLegs,
+  PRICE_INTEGRITY_ENV,
+  PRICE_INTEGRITY_TOL_ENV,
+  PRICE_INTEGRITY_TOL_PP_DEFAULT,
+  parsePriceIntegrityMode,
+  resolvePriceIntegrityConfig,
+} from "./marketsV3/priceIntegrity.js";
 // [2026-09-05 Phase 9 — Independent-Pass v2 protocol gates]
 export {
   EDGE_WEIGHTS,

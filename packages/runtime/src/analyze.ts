@@ -521,7 +521,9 @@ export async function resolveDay(
     );
   }
   const staleUnsettled = dayRecords.filter(
-    (r) => !settled.some((s) => s.fixtureId === r.fixtureId) && !voided.some((v) => v.fixtureId === r.fixtureId)
+    (r) =>
+      !settled.some((s) => s.fixtureId === r.fixtureId) &&
+      !voided.some((v) => v.fixtureId === r.fixtureId)
   );
   if (staleUnsettled.length > 0) {
     process.stdout.write(

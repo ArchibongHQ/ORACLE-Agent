@@ -114,7 +114,6 @@ mkdirSync(outDir, { recursive: true });
 const jsonOut = join(outDir, `oracle-market-divergence-${DATE}.json`);
 writeFileSync(jsonOut, JSON.stringify(report, null, 2), "utf8");
 
-
 // ── markdown twin (the human read) ───────────────────────────────────────────
 const pct = (v) => (v == null ? "n/a" : `${Number(v).toFixed(1)}%`);
 const pp = (v) => (v == null ? "n/a" : `${v >= 0 ? "+" : ""}${Number(v).toFixed(1)}pp`);
@@ -148,11 +147,12 @@ lines.push(
   `| Price legs checked / mismatched / quarantined | ${report.headline.priceLegsChecked} / ` +
     `${report.headline.priceMismatches} / ${report.headline.priceQuarantined} |`
 );
-lines.push(`| Fixtures with no granular goals source | ${report.headline.fixturesWithoutGoalsSource} |`);
+lines.push(
+  `| Fixtures with no granular goals source | ${report.headline.fixturesWithoutGoalsSource} |`
+);
 lines.push(`| Mean granular coverage | ${pct((report.headline.meanCoverageShare ?? 0) * 100)} |`);
 lines.push(`| Delivered rows with a tail-guard reason | ${report.headline.tailGuardedRows} |`);
 lines.push("");
-
 
 if (div) {
   lines.push("## Blind spots (the book's structural mispricings)");
@@ -185,7 +185,9 @@ if (div) {
   lines.push("");
   lines.push("### Top ranked groups (exploitability = n × mean \\|edge\\|)");
   lines.push("");
-  lines.push("| market class | league family | market | n | mean edge | mean \\|edge\\| | max \\|edge\\| |");
+  lines.push(
+    "| market class | league family | market | n | mean edge | mean \\|edge\\| | max \\|edge\\| |"
+  );
   lines.push("| --- | --- | --- | --- | --- | --- | --- |");
   for (const g of div.marketGroupsRanked.slice(0, 20)) {
     lines.push(
@@ -201,7 +203,9 @@ if (pi && pi.fixtures.length > 0) {
   lines.push("");
   lines.push(`Tolerance ${pi.tolPp}pp on implied probability. Mode \`${pi.mode}\`.`);
   lines.push("");
-  lines.push("| fixture | league | legs | matched | mismatched | unmirrored | worst Δ | quarantined |");
+  lines.push(
+    "| fixture | league | legs | matched | mismatched | unmirrored | worst Δ | quarantined |"
+  );
   lines.push("| --- | --- | --- | --- | --- | --- | --- | --- |");
   for (const f of pi.fixtures.slice(0, 25)) {
     lines.push(
@@ -218,7 +222,6 @@ if (pi && pi.fixtures.length > 0) {
     lines.push("");
   }
 }
-
 
 if (nulls) {
   lines.push("## Null map (which granular fields the feed did not supply)");
@@ -268,4 +271,3 @@ process.stdout.write(
     `${report.headline.tailGuardedRows} tail-guarded row(s)\n` +
     `  → ${jsonOut}\n  → ${mdOut}\n`
 );
-

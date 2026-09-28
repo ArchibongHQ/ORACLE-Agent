@@ -118,7 +118,6 @@ describe("HEARTBEAT_FILE — production-path isolation", () => {
   });
 });
 
-
 /** [2026-09-24 incident] ARTIFACT-FIRST FRESHNESS. Live failure that day: the
  *  heartbeat carried NO `lastAcquire` key, the dt=2026-09-24 lake partition
  *  never existed (newest was dt=2026-09-23), the 09:30 WAT acquire cron never
@@ -177,4 +176,3 @@ describe("isLakeFreshForToday — artifact-first freshness", () => {
     expect(isLakeFreshForToday({ partitionExists: () => true, now: NOW })).toBe(false);
   });
 });
-

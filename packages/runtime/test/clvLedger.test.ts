@@ -5,8 +5,9 @@
  * diagnosability stamps. The 27-day matched=0 streak made these the load-
  * bearing assertions for the F1 Benter CLV KPI.
  */
-import { describe, expect, it } from "vitest";
+
 import type { ClosingOddsSnapshot } from "@oracle/engine";
+import { describe, expect, it } from "vitest";
 import { buildClvLedger, type ClvPickInput } from "../src/clvLedger.js";
 
 function snap(
