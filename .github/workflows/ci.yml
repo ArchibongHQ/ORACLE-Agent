@@ -47,3 +47,31 @@ jobs:
           path: "**/.vitest-reports/junit.xml"
           if-no-files-found: ignore
           retention-days: 14
+
+  # tools/ pytest suite — the implementation-plan DoD gate ("tools tests pass:
+  # N passed") that the Node turbo pipeline above does not cover. Runs in
+  # parallel with `verify` so it adds no wall-clock time. A clean-checkout run
+  # is green by construction: artifact-health tests are MISSING-tolerant, the
+  # payload tests stage fixtures inline (fully offline), and only 1 file under
+  # .tmp/ is tracked. numpy/pandas/xgboost are installed here explicitly because
+  # requirements.txt deliberately keeps them out (see its header).
+  python-tools:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12" # zoneinfo is stdlib from 3.9+ (requirements.txt)
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install (requirements + test deps)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest numpy pandas xgboost
+
+      - name: pytest tools/
+        run: python -m pytest tools/ -q
