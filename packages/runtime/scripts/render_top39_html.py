@@ -660,6 +660,10 @@ def main():
             _stp = c.get('stillToPlay')
             _bb_cls = '' if _stp is not False else ' past'
             bb_cell = f'<td class="tp-bb{_bb_cls}">by {_bb_s}</td>'
+            # [EP2-9] Variance band, stamped at pipeline time behind
+            # ORACLE_VARIANCE_BAND. Absent key ⇒ stated em-dash.
+            _vb = c.get('varianceBand')
+            var_cell = f'<td class="tp-var">{esc(str(_vb)) if _vb else "—"}</td>'
             # [2026-09-14 E7+E9 — v3 X] Computed Confidence grade — never
             # narrated: A (strong evidence, full tier) / B (tier stake) /
             # C (at-bar, descent, n=1, corner or negative-modifier rows).
@@ -750,6 +754,7 @@ def main():
       <td class="tp-flags">{conf_chips}{chips}{filler_note}{stake_note}{gate_note}{occam_note}{settle_note}{chain_note}{da_note}{comp_note}</td>
       <td class="tp-dqs {dqs_ok}">{dqs}</td>
       {bb_cell}
+      {var_cell}
       {score_cell}
     </tr>""")
     rows_html = '\n'.join(rows)
@@ -1757,6 +1762,29 @@ def main():
 
     audit_html = build_audit_html(raw_fixtures)
 
+    # [EP2-9] Variance mix per slate (owner allocates per band, not per
+    # pick). Computed from the stamped rows; no stamped row ⇒ stated absence.
+    _top39 = data.get('selectedTop39') or data.get('top39') or []
+    _mix = {'low': 0, 'med': 0, 'high': 0}
+    _unstamped = 0
+    for _r in _top39:
+        _b = _r.get('varianceBand')
+        if _b in _mix:
+            _mix[_b] += 1
+        else:
+            _unstamped += 1
+    if _unstamped == len(_top39):
+        variance_html = (
+            '<div class="summary"><h2>📊 Variance mix</h2>'
+            '<p>Not stamped this run (ORACLE_VARIANCE_BAND off).</p></div>'
+        )
+    else:
+        variance_html = (
+            '<div class="summary"><h2>📊 Variance mix</h2>'
+            f'<p>low <b>{_mix["low"]}</b> · med <b>{_mix["med"]}</b> · '
+            f'high <b>{_mix["high"]}</b> (owner allocates per band, not per pick).</p></div>'
+        )
+
     # [EP2-7] Kickoff-gate header: the still-to-play split, stamped at
     # pipeline time. Absent key ⇒ stated absence (pre-EP2-7 payload).
     _kg = data.get('kickoffGate') or {}
@@ -1956,12 +1984,14 @@ tbody tr:hover{{background:var(--surface)}}
 
 {kickoff_gate_html}
 
+{variance_html}
+
 <div class="caveat">
   ⚠️ <b>Caveat:</b> this is a data-driven screening tool, not a guarantee. Odds move in real time — verify current prices on SportyBet before acting. Weather and xG coverage for lower-tier slates is often 0/39; the analysis relies on the sidecar's rich form / scoring-conceding / over-under / H2H / congestion stats, plus the 07:00 stats gap-fill (Deepseek/Cline chain) where available. Near-fair Tier E rows carry no independent edge and are listed for completeness, not as value.
 </div>
 
 <div class="tblwrap"><table>
-  <thead><tr><th>#</th><th>Fixture</th><th>Market</th><th>Odds</th><th>Model vs Market</th><th>Edge</th><th>EV</th><th>Flags</th><th>DQS</th><th>Bettable by</th>{'<th>Score</th>' if is_holistic else ''}</tr></thead>
+  <thead><tr><th>#</th><th>Fixture</th><th>Market</th><th>Odds</th><th>Model vs Market</th><th>Edge</th><th>EV</th><th>Flags</th><th>DQS</th><th>Bettable by</th><th>Variance</th>{'<th>Score</th>' if is_holistic else ''}</tr></thead>
   <tbody>{rows_html}</tbody>
 </table></div>
 

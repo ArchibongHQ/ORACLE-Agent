@@ -20,6 +20,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { varianceBandFor } from "@oracle/engine";
 import { bindStakeGrade, gradeRow, strengthIndex, tallyScoreToCount } from "./confidenceGrade.js";
 import { splitHtmlIntoParts, TELEGRAM_HTML_BUDGET_BYTES } from "./fixtureWorkbook.js";
 import {
@@ -448,15 +449,38 @@ export async function runTop39Pipeline(
   );
   // [EP2-7] Kickoff-gate proof, stamped at pipeline time (determinism law):
   // every shipped row carries its bettable-by deadline + still-to-play state.
+  // [EP2-9] Variance band (display-only): stamped only when
+  // ORACLE_VARIANCE_BAND is shadow/on; off (default) ⇒ today's exact artifact.
+  const varianceMode = (() => {
+    const v = (process.env.ORACLE_VARIANCE_BAND ?? "").trim().toLowerCase();
+    if (v === "shadow" || v === "on") return v;
+    if (v !== "" && v !== "off") {
+      process.stderr.write(
+        `[pipeline] ORACLE_VARIANCE_BAND=${process.env.ORACLE_VARIANCE_BAND} unrecognised — safe default off kept\n`
+      );
+    }
+    return "off" as const;
+  })();
   const boardRows = rendererRows
     .filter((c) => !quarantinedRowIds.has(rowIdOf(c)))
-    .map((c) => ({
-      ...c,
-      ...stampKickoffGateRow(
-        (c as Record<string, unknown>).kickoffUtc as string | null | undefined,
-        pipelineNow
-      ),
-    }));
+    .map((c) => {
+      const cr = c as Record<string, unknown>;
+      const base = {
+        ...c,
+        ...stampKickoffGateRow(cr.kickoffUtc as string | null | undefined, pipelineNow),
+      };
+      if (varianceMode === "off") return base;
+      const sn = cr.scoringN as { home?: number | null; away?: number | null } | undefined;
+      const ns = [sn?.home, sn?.away].filter(
+        (n): n is number => typeof n === "number" && Number.isFinite(n)
+      );
+      const band = varianceBandFor({
+        lowVariance: cr.lowVariance === true,
+        odds: (cr.bookOdds as number | undefined) ?? (cr.odds as number | undefined) ?? 0,
+        sampleN: ns.length > 0 ? Math.min(...ns) : null,
+      });
+      return band == null ? base : { ...base, varianceBand: band };
+    });
   const quarantinedRows = rendererRows.filter((c) => quarantinedRowIds.has(rowIdOf(c)));
   // The log reports the DISCOVERED set (shadow discovers without withholding,
   // so the enforced partition above is empty there).

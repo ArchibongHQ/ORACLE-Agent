@@ -918,6 +918,32 @@ def test_kickoff_gate_states_absence_when_unstamped(tmp_path):
     assert "Bettable by" in html
 
 
+def test_variance_column_and_mix_render_when_stamped(tmp_path):
+    # [EP2-9] Stamped rows render the band cell; the mix line counts them.
+    payload = _payload()
+    payload["selectedTop39"][0]["varianceBand"] = "low"
+    payload["selectedTop39"][1]["varianceBand"] = "med"
+    payload["selectedTop39"][2]["varianceBand"] = "high"
+    html = _render(tmp_path, payload)
+    assert "Variance" in html
+    assert '<td class="tp-var">low</td>' in html
+    assert '<td class="tp-var">med</td>' in html
+    assert '<td class="tp-var">high</td>' in html
+    assert "Variance mix" in html
+    assert "low <b>1</b>" in html
+    assert "med <b>1</b>" in html
+    assert "high <b>1</b>" in html
+
+
+def test_variance_states_absence_when_unstamped(tmp_path):
+    # [EP2-9] ORACLE_VARIANCE_BAND off ⇒ no row carries the key: the mix
+    # line states the absence and every cell is an em-dash.
+    html = _render(tmp_path)
+    assert "Variance mix" in html
+    assert "Not stamped this run (ORACLE_VARIANCE_BAND off)" in html
+    assert '<td class="tp-var">—</td>' in html
+
+
 # -- [2026-09-05 Phase 9 SS12.3] protocol trace line renders per fixture ----------
 
 def test_protocol_trace_line_renders(tmp_path):

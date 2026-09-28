@@ -548,6 +548,8 @@ export type {
   V3OutputCandidate,
   V3OutputRow,
   V3SlateFixture,
+  VarianceBand,
+  VarianceBandInput,
 } from "./marketsV3/outputs.js";
 export {
   BEST_SINGLES_MAX,
@@ -570,6 +572,7 @@ export {
   OUTPUT_D_MIN_ODDS,
   RESPONSIBLE_GAMBLING_NOTE,
   SLATE_CEILING,
+  varianceBandFor,
 } from "./marketsV3/outputs.js";
 // [O1–O4 owner overrides]
 export {

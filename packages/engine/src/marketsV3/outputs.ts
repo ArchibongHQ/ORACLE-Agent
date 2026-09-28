@@ -13,6 +13,59 @@
 import { CLASS_ORDER, type V3MarketClass } from "./classes.js";
 import type { V3Confidence } from "./oracleBetMarketEngine.js";
 
+/** [EP2-9] Variance band — the prompt's volatility tiering (Step 6/7.5/10.1):
+ *  "mark every pick low/med/high variance … Owner allocates per band, not
+ *  per pick". Deterministic display derivation from four inputs the engine
+ *  already carries; NO new model, NO pricing effect (stake allocation by band
+ *  is EP2-8 and must not silently change with this column).
+ *
+ *  Rule (documented, no tuning by feel):
+ *    base  = cls ? {S:0, M:1, L:2, X:3}         // §7 tie-break order
+ *          : lowVariance ? 0                    // matrix member ≈ S
+ *          : odds ≥ 4 ? 3 : odds ≥ 2.5 ? 2 : 1  // longshot ladder ≈ X/L/M
+ *    +1 when the winning sample is thin (sampleN == null or < 3)
+ *    +1 longshot kicker at odds ≥ 4 on the cls path only (the no-cls path
+ *       already priced odds into its base — never double-count)
+ *    band  = score ≤ 0 ? low : score ≤ 2 ? med : high
+ *
+ *  PLAN NOTE (fidelity, not redesign): EP2-9 cites "cls on the row", which
+ *  holds for V3OutputRow but NOT for the shipped OracleBetCandidate board
+ *  path (it carries marketType/lowVariance/scoringN/bookOdds, no S/M/L/X
+ *  cls). Hence cls is optional here: present ⇒ sets the base; absent ⇒ the
+ *  market-signal base above, which every live row can compute. Invalid odds
+ *  (missing, ≤ 1, non-finite) ⇒ null (stated absence, never a guessed band).
+ */
+export type VarianceBand = "low" | "med" | "high";
+
+export interface VarianceBandInput {
+  cls?: V3MarketClass | null;
+  lowVariance?: boolean;
+  odds: number;
+  /** Min(home, away) scoring sample; null when unknown. */
+  sampleN?: number | null;
+}
+
+export function varianceBandFor(input: VarianceBandInput): VarianceBand | null {
+  const { cls, lowVariance, odds, sampleN } = input;
+  if (!Number.isFinite(odds) || odds <= 1) return null;
+  const base =
+    cls != null
+      ? ({ S: 0, M: 1, L: 2, X: 3 } as const)[cls]
+      : lowVariance === true
+        ? 0
+        : odds >= 4
+          ? 3
+          : odds >= 2.5
+            ? 2
+            : 1;
+  let score = base;
+  if (sampleN == null || sampleN < 3) score += 1;
+  if (cls != null && odds >= 4) score += 1;
+  if (score <= 0) return "low";
+  if (score <= 2) return "med";
+  return "high";
+}
+
 /** The subset of V3MarketOutcomeAssessment the output builders actually read.
  *  Narrower than the full assessment so callers that only carry a compact
  *  per-fixture projection through BatchResult (the daily batch, which can't
