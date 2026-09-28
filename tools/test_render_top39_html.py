@@ -728,6 +728,121 @@ def test_news_long_headline_never_truncates_mid_word(tmp_path):
     assert all(len(t) == 10 for t in tokens), f"mid-word cut: {tokens[-1]}"
 
 
+# ── [2026-09-28 Episode-1 E1b/G1/G2/G3] Census panels in delivered HTML ──────
+# The four report-only panels must QUOTE their artifact censuses verbatim when
+# present, and render the stated "Not computed this run" absence (never an
+# empty table) when the artifact key is missing — the same law as the
+# mdScreenCensus passthrough in top39Pipeline.ts.
+
+def _payload_with_censuses():
+    payload = _payload()
+    payload["mdScreenCensus"] = {
+        "mode": "on",
+        "fixturesScreened": 116,
+        "excluded": 22,
+        "flaggedOnly": 44,
+        "htInferred": 832,
+        "allLost": 0,
+        "rules": {"MD-TOTAL-HARD": 22},
+        "fixtures": [
+            {
+                "fixture": "Alpha v Beta",
+                "excluded": 2,
+                "htInferred": 1,
+                "allLost": False,
+            }
+        ],
+    }
+    payload["priceIntegrityCensus"] = {
+        "mode": "shadow",
+        "tolPp": 5,
+        "fixturesChecked": 10,
+        "candidateLegsChecked": 107,
+        "fixedKeyLegsChecked": 0,
+        "matched": 107,
+        "mismatched": 0,
+        "unmirrored": 3,
+        "quarantined": [],
+        "mismatchByMarketType": {},
+        "fixtures": [],
+    }
+    payload["divergenceReport"] = {
+        "mode": "shadow",
+        "candidatesExamined": 107,
+        "blindSpotCount": 0,
+        "strongBlindSpotCount": 0,
+        "bars": {"blindSpotPp": 10, "strongPp": 15, "minN": 3},
+        "summary": {"meanAbsEdgePp": 4.2},
+        "marketGroupsRanked": [
+            {
+                "marketClass": "Total O/U",
+                "leagueFamily": "Ettan",
+                "group": ["Total O/U", "Ettan", "Over/Under 2.5"],
+                "n": 5,
+                "meanAbsEdgePp": 6.1,
+                "exploitability": 30.5,
+            }
+        ],
+        "blindSpots": [],
+    }
+    payload["nullMapCensus"] = {
+        "mode": "shadow",
+        "fixturesAudited": 159,
+        "meanCoverageShare": 0.308,
+        "noGoalsSourceCount": 135,
+        "missingByField": {"playerAvailability": 42},
+        "fixtures": [
+            {
+                "fixture": "Gamma v Delta",
+                "presentCount": 3,
+                "fieldCount": 14,
+                "noGoalsSource": True,
+            }
+        ],
+    }
+    payload["tailGuardedRows"] = 7
+    return payload
+
+
+def test_episode1_census_panels_quote_artifacts_verbatim(tmp_path):
+    html = _render(tmp_path, _payload_with_censuses())
+    # E1b — Feed-Corruption Census
+    assert "Feed-Corruption Census" in html
+    assert "<b>116</b> screened" in html
+    assert "MD-TOTAL-HARD" in html
+    assert "Alpha v Beta" in html
+    # G1 — Price Integrity (shipped vs catalogue, incl. mode + tolerance)
+    assert (
+        "Price Integrity — shipped vs catalogue (shadow, tol 5pp)" in html
+    )
+    assert "<b>107</b> candidate legs" in html
+    assert "<b>3</b> unmirrored" in html
+    # G3 — Mispricing Report
+    assert "Mispricing Report — model vs book (shadow)" in html
+    assert "<b>107</b> priced" in html
+    assert "mean|edge| <b>4.2pp</b>" in html
+    assert "Over/Under 2.5" in html  # ranked group row quoted verbatim
+    assert "none at the min-n bar" in html  # empty blind-spot list stated
+    # G2 — Null Map (+ tail-guard count from the top-level key)
+    assert "Null Map — granular coverage (shadow)" in html
+    assert "<b>159</b> audited" in html
+    assert "tail-guarded rows: <b>7</b>" in html
+    assert "playerAvailability" in html
+    assert "NO GOALS SOURCE" in html
+
+
+def test_episode1_panels_state_absence_when_censuses_missing(tmp_path):
+    # Flag-off run: none of the four artifact keys exist → each panel must
+    # still render its title with the honest one-line absence (4 total),
+    # never an empty table or a missing section.
+    html = _render(tmp_path)  # default payload carries no census keys
+    assert "Feed-Corruption Census" in html
+    assert "Price Integrity" in html
+    assert "Mispricing Report" in html
+    assert "Null Map" in html
+    assert html.count("Not computed this run") == 4
+
+
 # -- [2026-09-05 Phase 9 SS12.3] protocol trace line renders per fixture ----------
 
 def test_protocol_trace_line_renders(tmp_path):
