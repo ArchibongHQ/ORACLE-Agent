@@ -468,7 +468,21 @@ export async function runTop39Pipeline(
     validationChecks: slate.validationChecks,
     // [2026-08-31 RC5 fix] Veto Census + per-fixture topVetoes — the WHY behind
     // every missing market ships inside the delivered artifact.
+    // [2026-08-31 RC5 fix] Veto Census + per-fixture topVetoes — the WHY behind
+    // every missing market ships inside the delivered artifact.
     vetoCensus: slate.vetoCensus,
+    // [E1 2026-09-27 — MD plausibility gate] The Feed-Corruption Census: which
+    // fixtures the screen touched, under which rules, and how many HT splits are
+    // inferred. The renderer's data-quality panel quotes this verbatim.
+    ...(slate.mdScreenCensus ? { mdScreenCensus: slate.mdScreenCensus } : {}),
+    // ── [Episode-1 G1/G2/G3 2026-09-27] Report-only panels, passed through
+    // VERBATIM (no reshaping) so the delivered JSON is the single source the
+    // renderer, the audit and the owner all read. Each key is absent when its
+    // flag is "off" — the honest "not computed" state, never an empty object.
+    ...(slate.priceIntegrityCensus ? { priceIntegrityCensus: slate.priceIntegrityCensus } : {}),
+    ...(slate.divergenceReport ? { divergenceReport: slate.divergenceReport } : {}),
+    ...(slate.nullMapCensus ? { nullMapCensus: slate.nullMapCensus } : {}),
+    tailGuardedRows: slate.tailGuardedRows ?? 0,
     fixtureReports: slate.fixtureReports ?? [],
     gapManifest: slate.gapManifest ?? [],
     // [2026-09-03 owner directive] ALL fixtures scraped daily from SportyBet ship

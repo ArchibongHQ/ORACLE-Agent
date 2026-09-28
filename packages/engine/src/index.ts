@@ -290,6 +290,104 @@ export {
   TALLY_SLOTS,
   tallyForCandidate,
 } from "./marketsV3/marketTally.js";
+export type {
+  CleanMdBox,
+  CorruptionCluster,
+  FixtureMdLedger,
+  MdBoxInput,
+  MdExcludedBox,
+  MdScreenConfig,
+  MdScreenInput,
+  MdScreenMode,
+  MdScreenResult,
+  MdScreenRule,
+  MdScreenSummary,
+  MdSideScreen,
+} from "./marketsV3/matchPlausibility.js";
+export {
+  backfillHalfSplits,
+  detectFeedCorruptionClusters,
+  formatMdLedgerRow,
+  MD_CORRUPTION_RULES,
+  MD_HARD_MAX_DEFAULT,
+  MD_HARD_MAX_ENV,
+  MD_SCREEN_ENV,
+  MD_SOFT_ENV,
+  MD_SOFT_MAX_DEFAULT,
+  MD_SOFT_MAX_ENV,
+  parseMdScreenMode,
+  resolveMdScreenConfig,
+  screenMatchDetails,
+  screenMatchDetailsSide,
+} from "./marketsV3/matchPlausibility.js";
+// ── [Episode-1 G1/G2/G3 2026-09-27] Report-only products ────────────────────
+// Price integrity (G1), the Mispricing Report (G2), the null map + tail guard
+// (G3). None of the three feeds a pricing/gating/selection decision; they exist
+// so the delivered artifact can state what the engine knows about the BOOK, the
+// FEED and the TAIL — see each module's header for the guard that keeps them
+// out of the tally.
+export type {
+  DivergenceCandidate,
+  DivergenceGroup,
+  DivergenceMode,
+  DivergenceReport,
+} from "./marketsV3/divergenceReport.js";
+export {
+  BLIND_SPOT_PP,
+  buildDivergenceReport,
+  DIVERGENCE_ENV,
+  isExamined,
+  leagueFamily,
+  marketClass,
+  MIN_BLIND_SHARE,
+  MIN_N_FOR_PATTERN,
+  parseDivergenceMode,
+  resolveDivergenceConfig,
+  STRONG_BLIND_SPOT_PP,
+} from "./marketsV3/divergenceReport.js";
+export type {
+  NullMapFixture,
+  NullMapFixtureRow,
+  NullMapMode,
+  NullMapReport,
+  TailGuardInput,
+  TailGuardVerdict,
+} from "./marketsV3/nullMap.js";
+export {
+  buildNullMapReport,
+  buildNullMapRow,
+  goalLineOf,
+  hasGranularGoalsSource,
+  NULL_MAP_ENV,
+  NULL_MAP_FIELDS,
+  parseNullMapMode,
+  resolveNullMapConfig,
+  summariseNullMapRows,
+  tailGuardVerdict,
+  TAIL_GUARD_MAX_PROB,
+  TAIL_GUARD_MIN_SCORING_N,
+  TAIL_MIN_LINE,
+} from "./marketsV3/nullMap.js";
+export type {
+  FixedKeyLeg,
+  LegVerdict,
+  PriceIntegrityConfig,
+  PriceIntegrityFinding,
+  PriceIntegrityFixture,
+  PriceIntegrityFixtureRow,
+  PriceIntegrityMode,
+  PriceIntegrityReport,
+} from "./marketsV3/priceIntegrity.js";
+export {
+  buildPriceIntegrityReport,
+  compareLegs,
+  fixedKeyLegs,
+  parsePriceIntegrityMode,
+  PRICE_INTEGRITY_ENV,
+  PRICE_INTEGRITY_TOL_ENV,
+  PRICE_INTEGRITY_TOL_PP_DEFAULT,
+  resolvePriceIntegrityConfig,
+} from "./marketsV3/priceIntegrity.js";
 // ── Oracle Bet Market & Deterministic Engine (merged 2026-08-21) ────────────
 // The single holistic deterministic bet-market engine: absorbs analyze_bets.py
 // (retired), goals-prompt-v4 corrections, and the risk-adjusted +EV discovery

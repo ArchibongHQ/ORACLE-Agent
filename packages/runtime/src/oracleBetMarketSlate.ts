@@ -17,7 +17,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { OracleBetMarketSlate, OracleEngineFixture } from "@oracle/engine";
-import { runOracleBetMarketEngine } from "@oracle/engine";
+import { runOracleBetMarketEngine, screenMatchDetails } from "@oracle/engine";
 import { validateNewsItem } from "./newsV2.js";
 import type { SportyBetEvent } from "./selectFixtures.js";
 
@@ -190,6 +190,14 @@ export function toOracleEngineFixture(
   const d = e.detail;
   const s = d?.stats ?? null;
   const o = d?.odds ?? null;
+  // [E1 — 2026-09-27 ingestion plausibility gate] The screen runs at this ONE
+  // funnel so every engine consumer (applyTemporalDecay, DRI tilt, csRate, the
+  // HT/SH split, dataConsumption's goalConfluence) sees clean boxes. Before E1
+  // this mapping was `gf: num(m.gf) ?? 0` with no bound — a 22-1 box pushed one
+  // side to the LAMBDA_MAX 4.5 ceiling and priced a ~2.6-mu fixture off mu 9.0.
+  // "off"/"shadow" leave the numbers verbatim; only "on" excludes, and only the
+  // hard rules unless ORACLE_MD_SOFT has been promoted.
+  const md = screenMatchDetails(s?.recentMatchDetails ?? null);
   return {
     ...(e.eventId ? { eventId: e.eventId } : {}),
     home: e.home,
@@ -408,26 +416,9 @@ export function toOracleEngineFixture(
           // [2026-08-30 W2] Per-match last-5 details (scraper's
           // recentMatchDetails) — feeds the doc-exact DRI (clean-sheet rate
           // last-5 home/away) + the recency-weighted λ W=[0.40,0.25,0.15,0.12,0.08].
-          recentMatches: s.recentMatchDetails
-            ? {
-                home: (s.recentMatchDetails.home ?? []).map((m) => ({
-                  venue: m.venue === "away" ? "away" : "home",
-                  gf: num(m.gf) ?? 0,
-                  ga: num(m.ga) ?? 0,
-                  htGf: m.htGf != null ? num(m.htGf) : null,
-                  htGa: m.htGa != null ? num(m.htGa) : null,
-                  ...(m.date ? { date: String(m.date) } : {}),
-                })),
-                away: (s.recentMatchDetails.away ?? []).map((m) => ({
-                  venue: m.venue === "away" ? "away" : "home",
-                  gf: num(m.gf) ?? 0,
-                  ga: num(m.ga) ?? 0,
-                  htGf: m.htGf != null ? num(m.htGf) : null,
-                  htGa: m.htGa != null ? num(m.htGa) : null,
-                  ...(m.date ? { date: String(m.date) } : {}),
-                })),
-              }
-            : undefined,
+          // [E1 2026-09-27] Now routed through screenMatchDetails() above: the
+          // impossible boxes are gone and absent HT splits are R4-backfilled.
+          recentMatches: s.recentMatchDetails ? { home: md.home, away: md.away } : undefined,
         }
       : undefined,
     // [2026-09-06 — full data consumption] Forward the COMPLETE scraped detail
@@ -438,6 +429,11 @@ export function toOracleEngineFixture(
     // "report-only". This is the root fix for the audit's dormant rows: the
     // engine now SEES everything the scraper captured.
     rawScraped: d != null ? (d as unknown as Record<string, unknown>) : undefined,
+    // [E1 — 2026-09-27] The MD-screen verdict rides the fixture so the report's
+    // data-quality chip and E1b's Feed-Corruption Census quote the gate verbatim
+    // (which boxes were excluded, which were flagged-only, HT backfills, whether
+    // a side lost every box and therefore fell back to the season path).
+    ...(md.summary.ledger.length > 0 || md.summary.htInferred > 0 ? { mdScreen: md.summary } : {}),
   };
 }
 

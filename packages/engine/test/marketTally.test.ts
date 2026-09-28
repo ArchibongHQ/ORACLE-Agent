@@ -198,6 +198,99 @@ function richFixture(): MarketTallyInput {
   };
 }
 
+describe("[E2 2026-09-27] commensurability slots (recent-MD · SOT · venue splits)", () => {
+  /** A fixture whose ONLY goals evidence is the three E2 axes: the season,
+   *  λ, xG, H2H and pattern inputs are all deliberately absent, so anything
+   *  the test finds in goalsOver came from the new slots. */
+  function e2Only(): MarketTallyInput {
+    return {
+      mdO15Rate: 1.0,
+      mdO25Rate: 0.67,
+      mdN: 9,
+      sotForH: 3.2,
+      sotForA: 4.1, // 7.3 SOT/m ≥ 6.0
+      venueGoalsH: 3.0,
+      venueGoalsA: 2.8, // pooled 2.90 ≥ 2.8
+    };
+  }
+
+  it("emits G9/G9b/G10/G11 and ranks them in the registry's own slots", () => {
+    const b = computeMarketTally(e2Only());
+    const ids = b.goalsOver.indicators.map((i) => i.id);
+    expect(ids).toContain("G9-md-o15");
+    expect(ids).toContain("G9b-md-o25");
+    expect(ids).toContain("G10-sot-volume");
+    expect(ids).toContain("G11-venue-goals");
+    // The denominator grew by exactly the three registered slots (8 → 11).
+    expect(TALLY_SLOTS.goalsOver.length).toBe(11);
+    expect(b.goalsOver.slots).toBe(11);
+    // G9/G9b share ONE slot: two line readings of one source must never
+    // inflate the published "N of all M".
+    expect(b.goalsOver.metSlots).toBe(3); // md-hitrate + sot + venue
+  });
+
+  it("weighs the MD hit-rate by its own trimmed sample size", () => {
+    const b = computeMarketTally(e2Only());
+    const g9 = b.goalsOver.indicators.find((i) => i.id === "G9-md-o15")!;
+    expect(g9.weight).toBeCloseTo(shrinkWeight(9), 6); // 9/11 ≈ 0.818
+    expect(g9.value).toContain("n=9");
+    // Thin sample ⇒ thin credit, and below the n≥3 bar it never fires at all.
+    const thin = computeMarketTally({ ...e2Only(), mdN: 1 });
+    expect(thin.goalsOver.indicators.some((i) => i.id.startsWith("G9"))).toBe(false);
+    expect(thin.goalsOver.indicators.some((i) => i.id === "U5-md-u25")).toBe(false);
+  });
+
+  it("keeps the MD hit-rate honest on a low-scoring sample (no direction leakage)", () => {
+    // 4 of 6 games under 2.5 → the O2.5 reading must NOT fire, the Under
+    // reading must, and O1.5 still fires on 4/6 (0.67 < 0.7 → it must not).
+    const b = computeMarketTally({
+      mdO15Rate: 4 / 6,
+      mdO25Rate: 1 / 6,
+      mdU25Rate: 4 / 6,
+      mdN: 6,
+    });
+    const over = b.goalsOver.indicators.map((i) => i.id);
+    expect(over).not.toContain("G9-md-o15");
+    expect(over).not.toContain("G9b-md-o25");
+    expect(b.goalsUnder.indicators.map((i) => i.id)).toContain("U5-md-u25");
+  });
+
+  it("prices U5 only for Under and N5 only for BTTS-No, at their own thresholds", () => {
+    // U5: 55% Under needed — 54% must not fire.
+    expect(
+      computeMarketTally({ mdU25Rate: 0.54, mdN: 9 }).goalsUnder.indicators.some(
+        (i) => i.id === "U5-md-u25"
+      )
+    ).toBe(false);
+    // N5: EITHER side's season O2.5 ≤ 0.45 is enough (weaker of the two).
+    const n5 = computeMarketTally({ ou25PctH: 0.38, ou25PctA: 0.72, nH: 10, nA: 10 });
+    expect(n5.bttsNo.indicators.map((i) => i.id)).toContain("N5-ou25-low");
+    const noN5 = computeMarketTally({ ou25PctH: 0.5, ou25PctA: 0.6, nH: 10, nA: 10 });
+    expect(noN5.bttsNo.indicators.some((i) => i.id === "N5-ou25-low")).toBe(false);
+  });
+
+  it("verifies T5-recent-scored per side at the ≥60% bar", () => {
+    const b = computeMarketTally({ recentScoredRateH: 0.8, recentScoredRateA: 0.4 });
+    expect(b.homeTeamOver.indicators.map((i) => i.id)).toContain("T5-recent-scored");
+    // A mirror pair may never drift: the away read is judged on its OWN rate.
+    expect(b.awayTeamOver.indicators.some((i) => i.id === "T5-recent-scored")).toBe(false);
+    expect(TALLY_SLOTS.homeTeamOver.length).toBe(5);
+    expect(TALLY_SLOTS.awayTeamOver.length).toBe(5);
+    // Exactly one slot met (the other four inputs are absent).
+    expect(b.homeTeamOver.metSlots).toBe(1);
+    expect(b.homeTeamOver.slots).toBe(5);
+  });
+
+  it("honours the ABSENCE RULE: no MD boxes ⇒ slots examined but never met", () => {
+    const b = computeMarketTally({});
+    expect(b.goalsOver.slots).toBe(11);
+    expect(b.goalsOver.metSlots).toBe(0);
+    expect(b.goalsOver.score).toBe(0);
+    expect(b.goalsUnder.metSlots).toBe(0);
+    expect(b.bttsNo.metSlots).toBe(0);
+  });
+});
+
 /** Union of every indicator id the module emits for a bundle's 12 sides. */
 function emittedIds(b: ReturnType<typeof computeMarketTally>): string[] {
   const out: string[] = [];
@@ -303,13 +396,21 @@ describe("TALLY_SLOTS registry (the all-indicator denominator)", () => {
     const empty = computeMarketTally({});
     const rich = computeMarketTally(richFixture());
     // The denominator is identical on a bare fixture and a rich one.
-    expect(empty.goalsOver.slots).toBe(8);
-    expect(rich.goalsOver.slots).toBe(8);
+    // [E2 2026-09-27] goalsOver 8 → 11: +G9/G9b (trimmed recent-MD hit-rate, one
+    // slot), +G10 (SOT volume), +G11 (venue splits). The invariant under test is
+    // unchanged — what matters is that BOTH fixtures read the SAME denominator.
+    expect(empty.goalsOver.slots).toBe(11);
+    expect(rich.goalsOver.slots).toBe(11);
     expect(empty.goalsOver.metSlots).toBe(0);
     expect(rich.goalsOver.metSlots).toBeGreaterThanOrEqual(5);
     expect(rich.goalsOver.metSlots).toBeLessThanOrEqual(rich.goalsOver.slots);
     expect(empty.awayWin.slots).toBe(6);
     expect(rich.awayWin.slots).toBe(6);
+    // [E2] The mirrored team-total pair gained the same slot on both sides.
+    expect(empty.homeTeamOver.slots).toBe(5);
+    expect(empty.awayTeamOver.slots).toBe(5);
+    expect(empty.goalsUnder.slots).toBe(5);
+    expect(empty.bttsNo.slots).toBe(5);
   });
 
   it("candidate denominator: an Over 2.5 examines the goals-Over slots", () => {

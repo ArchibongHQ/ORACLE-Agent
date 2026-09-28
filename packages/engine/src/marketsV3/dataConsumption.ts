@@ -21,12 +21,31 @@
  *
  *  Pure + fail-open: absent fields ⇒ inert, never throw, never fabricate.
  */
+
+import { type MdScreenInput, screenMatchDetails } from "./matchPlausibility.js";
 import type { OracleEngineFixture } from "./oracleBetMarketEngine.js";
 
 export interface DataConsumptionSignals {
   scoringConceding?: {
-    home: { btts: number | null; fts: number | null; cs: number | null; fh: number | null };
-    away: { btts: number | null; fts: number | null; cs: number | null; fh: number | null };
+    home: {
+      btts: number | null;
+      fts: number | null;
+      cs: number | null;
+      fh: number | null;
+      /** [E2 2026-09-27] Per-match venue-split goals (normalised A-10 path) —
+       *  G11-venue-goals's evidence, carried so the tally reads the SAME
+       *  single derivation as every other scoringConceding consumer. */
+      scored: number | null;
+      conceded: number | null;
+    };
+    away: {
+      btts: number | null;
+      fts: number | null;
+      cs: number | null;
+      fh: number | null;
+      scored: number | null;
+      conceded: number | null;
+    };
   };
   sotRate?: { home: number | null; away: number | null };
   corners?: { total: number | null; homeFor: number | null; awayFor: number | null };
@@ -94,20 +113,6 @@ export interface DataConsumptionSignals {
 
 const num = (v: unknown): number | undefined =>
   typeof v === "number" && Number.isFinite(v) ? v : undefined;
-
-function pick(obj: unknown, ...keys: string[]): unknown {
-  let cur: unknown = obj;
-  for (const k of keys) {
-    if (cur == null || typeof cur !== "object") return undefined;
-    cur = (cur as Record<string, unknown>)[k];
-  }
-  return cur;
-}
-
-function pct(v: unknown): number | null {
-  const n = num(v);
-  return n == null ? null : Math.max(0, Math.min(1, n));
-}
 
 /** [2026-09-13 E1 — v3 A-10 + R10] Scoring-row normaliser.
  *
@@ -244,7 +249,14 @@ export function deriveDataConsumption(fx: OracleEngineFixture): DataConsumptionS
       const d = (scObj[k] ?? {}) as Record<string, unknown>;
       const norm = normaliseScoringSide(d, d.matches);
       for (const f of norm.flags) scFlags.push(`${k}:${f}`);
-      return { btts: norm.btts, fts: norm.fts, cs: norm.cs, fh: norm.fh };
+      return {
+        btts: norm.btts,
+        fts: norm.fts,
+        cs: norm.cs,
+        fh: norm.fh,
+        scored: norm.scored,
+        conceded: norm.conceded,
+      };
     };
     const home = side("home");
     const away = side("away");
@@ -525,17 +537,24 @@ export function deriveDataConsumption(fx: OracleEngineFixture): DataConsumptionS
     // the late-game volume, which is exactly what 2nd-half + FH/FH-Over
     // markets price off.
     {
-      const rmd = st["recentMatchDetails"] as
-        | {
-            home?: Array<{ gf?: number; htGf?: number }>;
-            away?: Array<{ gf?: number; htGf?: number }>;
-          }
-        | undefined;
-      const shAvg = (side: Array<{ gf?: number; htGf?: number }> | undefined): number | null => {
+      // [E1 — 2026-09-27] Routed through the SAME plausibility screen the
+      // adapter applies. Before this, Ind 9 counted impossible boxes here even
+      // though `recentMatches` had been cleaned upstream — the V-1 parity test
+      // caught the divergence (engine G9 vs re-derived G8). Both paths now read
+      // screened boxes, so the counter and its independent re-derivation agree.
+      const rmdRaw = st["recentMatchDetails"] as MdScreenInput | null | undefined;
+      const screened = screenMatchDetails(rmdRaw ?? null);
+      const shAvg = (
+        side: Array<{ gf?: number; htGf?: number | null; htGfInferred?: boolean }> | undefined
+      ): number | null => {
         if (!Array.isArray(side) || side.length === 0) return null;
         let sum = 0;
         let n = 0;
         for (const m of side) {
+          // OBSERVED htGf only. R4 synthesizes an absent htGf from the side's own
+          // FT average, so counting it here would manufacture an SH-goals
+          // indicator out of a modelled number — fabrication, not evidence.
+          if (m.htGfInferred === true) continue;
           const gf = num(m.gf);
           const ht = num(m.htGf);
           if (gf != null && ht != null) {
@@ -545,8 +564,8 @@ export function deriveDataConsumption(fx: OracleEngineFixture): DataConsumptionS
         }
         return n > 0 ? sum / n : null;
       };
-      const shH = shAvg(rmd?.home);
-      const shA = shAvg(rmd?.away);
+      const shH = shAvg(screened.home);
+      const shA = shAvg(screened.away);
       if ((shH != null && shH >= 1.5) || (shA != null && shA >= 1.5)) {
         gCount++;
         goalDetail.push(`SH ${Math.max(shH ?? 0, shA ?? 0).toFixed(1)} avg`);

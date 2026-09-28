@@ -50,6 +50,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { type MdScreenInput, screenMatchDetails } from "@oracle/engine";
 
 export type HarnessMode = "live" | "shadow" | "off";
 
@@ -255,18 +256,31 @@ export function rederiveConfluence(
     }
   }
   // 9 SH goal volume from last-5 details (gf − htGf, either side ≥ 1.5).
+  // [E1 — 2026-09-27] The input is now routed through the SAME
+  // matchPlausibility screen the adapter applies (screenMatchDetails). This is a
+  // shared data-hygiene PRECONDITION, not part of the derivation: V-1's
+  // independence lives in the indicator predicates below, and applying the
+  // screen here is what stops V-1 from seeing a 41-goal box the engine has
+  // already excluded (which would false-FAIL the board on exactly the fixtures
+  // E1 exists to fix). The screen's own correctness is covered by
+  // packages/engine/test/matchPlausibility.test.ts.
   {
-    const rmd = st["recentMatchDetails"] as
-      | {
-          home?: Array<{ gf?: unknown; htGf?: unknown }>;
-          away?: Array<{ gf?: unknown; htGf?: unknown }>;
-        }
-      | undefined;
-    const shAvg = (side: Array<{ gf?: unknown; htGf?: unknown }> | undefined): number | null => {
+    const rmdRaw = st["recentMatchDetails"] as MdScreenInput | undefined;
+    const screened = screenMatchDetails(rmdRaw ?? null);
+    const rmd: {
+      home?: Array<{ gf?: number; htGf?: number | null }>;
+      away?: Array<{ gf?: number; htGf?: number | null }>;
+    } = { home: screened.home, away: screened.away };
+    const shAvg = (
+      side: Array<{ gf?: number; htGf?: number | null; htGfInferred?: boolean }> | undefined
+    ): number | null => {
       if (!Array.isArray(side) || side.length === 0) return null;
       let sum = 0;
       let n = 0;
       for (const m of side) {
+        // Mirror the engine's own rule exactly (observed htGf only) or a clean
+        // board would mismatch V-1.
+        if (m.htGfInferred === true) continue;
         const gf = num(m.gf);
         const ht = num(m.htGf);
         if (gf != null && ht != null) {

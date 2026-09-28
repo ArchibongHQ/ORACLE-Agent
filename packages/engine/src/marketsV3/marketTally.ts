@@ -75,7 +75,15 @@ export interface TallySide {
  *  quietly changing the denominator on the report. */
 export const TALLY_SLOTS: Record<string, string[][]> = {
   // Goals Over: season μ · λ μ · O2.5 rate · O1.5 rate · O3.5 rate · xG μ ·
-  // H2H overs · pattern strength = 8 slots.
+  // H2H overs · pattern strength · recent-MD hit-rate · SOT volume · venue
+  // splits = 11 slots. [E2 2026-09-27] +3, and they are not cosmetic: the
+  // independent audit counted recent-MD hit-rate, SOT volume and venue-split
+  // goals as three of its six corroboration sources, and with no slot for them
+  // the audit's "6/6" and this tally were incommensurable BY DEFINITION — two
+  // counters measuring "how much independent data agrees" that could never be
+  // reconciled. Each new slot reads a DIFFERENT scraped subtab
+  // (recentMatchDetails / possessionValue / scoringConceding), so none of them
+  // double-counts G1's season `goals` averages.
   goalsOver: [
     ["G1-season-mu"],
     ["G2-lambda-mu"],
@@ -85,13 +93,19 @@ export const TALLY_SLOTS: Record<string, string[][]> = {
     ["G6-xg-mu"],
     ["G7-h2h-overs"],
     ["G8-pattern"],
+    // [E2] One slot, two line readings of the SAME trimmed-MD source — exactly
+    // the G3/G3b pattern. Both may add weight; neither can inflate metSlots.
+    ["G9-md-o15", "G9b-md-o25"],
+    ["G10-sot-volume"],
+    ["G11-venue-goals"],
   ],
-  // Goals Under: low O2.5 · failed-to-score · λ μ · xG μ = 4 slots.
-  goalsUnder: [["U1-ou25-low"], ["U2-fts"], ["U3-lambda-mu"], ["U4-xg-mu"]],
+  // Goals Under: low O2.5 · failed-to-score · λ μ · xG μ · recent-MD under = 5.
+  goalsUnder: [["U1-ou25-low"], ["U2-fts"], ["U3-lambda-mu"], ["U4-xg-mu"], ["U5-md-u25"]],
   // BTTS Yes: BTTS rate · opponent's failed-to-score · two-condition · xGF.
   bttsYes: [["B1-btts"], ["B2-fts-low"], ["B3-two-condition"], ["B4-xgf"]],
-  // BTTS No: clean sheets · failed-to-score · two-condition · λ μ.
-  bttsNo: [["N1-cs"], ["N2-fts"], ["N3-two-condition"], ["N4-lambda-mu"]],
+  // BTTS No: clean sheets · failed-to-score · two-condition · λ μ · low
+  // season O2.5 (the unders reading that supports a no-score match) = 5.
+  bttsNo: [["N1-cs"], ["N2-fts"], ["N3-two-condition"], ["N4-lambda-mu"], ["N5-ou25-low"]],
   // Directional (Home/Away win): streak · last-5 points · xG diff · venue
   // dominance · λ dominance · pattern strength = 6 slots.
   homeWin: [
@@ -110,10 +124,24 @@ export const TALLY_SLOTS: Record<string, string[][]> = {
     ["D5-lambda-dom"],
     ["D6-pattern"],
   ],
-  // Home team Over: home scored · home λ · home xGF · opponent concede.
-  homeTeamOver: [["T1-home-scored"], ["T2-home-lambda"], ["T3-home-xgf"], ["T4-away-concede"]],
-  // Away team Over: away scored · away λ · away xGF · home concede.
-  awayTeamOver: [["T1-away-scored"], ["T2-away-lambda"], ["T3-away-xgf"], ["T4-home-concede"]],
+  // Home team Over: home scored · home λ · home xGF · opponent concede ·
+  // recent scored rate = 5 slots ([E2] +T5).
+  homeTeamOver: [
+    ["T1-home-scored"],
+    ["T2-home-lambda"],
+    ["T3-home-xgf"],
+    ["T4-away-concede"],
+    ["T5-recent-scored"],
+  ],
+  // Away team Over: away scored · away λ · away xGF · home concede ·
+  // recent scored rate = 5 slots ([E2] +T5).
+  awayTeamOver: [
+    ["T1-away-scored"],
+    ["T2-away-lambda"],
+    ["T3-away-xgf"],
+    ["T4-home-concede"],
+    ["T5-recent-scored"],
+  ],
   // Corners Over: projected total · both-sides split · shot volume.
   cornersOver: [["C1-proj-total"], ["C2-both-sides", "C2b-for-only"], ["C3-shot-volume"]],
   cornersUnder: [["CU1-proj-total"], ["CU2-both-sides"]],
@@ -214,6 +242,29 @@ export interface MarketTallyInput {
   patternFamily?: string | null;
   patternSide?: string | null;
   patternStrength?: number | null;
+  // ── [E2 2026-09-27 — commensurability slots] The three axes the independent
+  // audit relies on that the registry previously had no slot for. All inputs
+  // arrive PRE-SCREENED (the caller reads the post-E1 clean MD boxes) — the
+  // tally never re-hygienerates data.
+  /** Pooled trimmed recent-MD Over hit-rates: share of CLEAN post-screen
+   *  recentMatchDetails games (both sides pooled) with total goals ≥ 2 / ≥ 3.
+   *  Two line readings of ONE source — G9/G9b share a slot so they cannot
+   *  inflate the published "N of all M" ratio. */
+  mdO15Rate?: number;
+  mdO25Rate?: number;
+  /** Share of CLEAN MD games with total ≤ 2 (the Under 2.5 reading). */
+  mdU25Rate?: number;
+  /** Trimmed MD games behind the rates (both sides pooled). The n≥3 bar
+   *  mirrors the VENUE-rate convention; below it the rates don't count. */
+  mdN?: number;
+  /** [E2] Share of the side's CLEAN recent games in which it scored ≥ 1 —
+   *  the prompt's side-specific "scored in ≥60% of recent games" test. */
+  recentScoredRateH?: number;
+  recentScoredRateA?: number;
+  /** [E2] Venue-split per-match goals (scoringConceding scored+conceded, one
+   *  side at its own venue). Pooled match goals = mean of both sides. */
+  venueGoalsH?: number;
+  venueGoalsA?: number;
 }
 
 /** Empirical-Bayes shrinkage weight. k=2: 1 match -> 0.33, 2 -> 0.5,
@@ -441,6 +492,44 @@ export function computeMarketTally(pi: MarketTallyInput): MarketTallyBundle {
       value: `pattern ${pi.patternSide} s=${patStr.toFixed(2)}`,
       weight: patStr,
     });
+  // ── [E2 2026-09-27] the three registry gaps the audit exposed ──────────────
+  // G9/G9b — trimmed recent-MD hit-rate. Reads the POST-SCREEN boxes (E1), so a
+  // corrupted 20-21 box can neither create nor suppress this indicator. The n≥3
+  // bar mirrors the VENUE-rate convention: two games are not a rate.
+  const mdN = fin(pi.mdN) ? (pi.mdN as number) : 0;
+  const mdW = shrinkWeight(mdN);
+  if (mdN >= 3 && fin(pi.mdO15Rate) && (pi.mdO15Rate as number) >= 0.7)
+    goalsOver.push({
+      id: "G9-md-o15",
+      value: `MD O1.5 ${((pi.mdO15Rate as number) * 100).toFixed(0)}% (n=${mdN})`,
+      weight: mdW,
+    });
+  if (mdN >= 3 && fin(pi.mdO25Rate) && (pi.mdO25Rate as number) >= 0.55)
+    goalsOver.push({
+      id: "G9b-md-o25",
+      value: `MD O2.5 ${((pi.mdO25Rate as number) * 100).toFixed(0)}% (n=${mdN})`,
+      weight: mdW,
+    });
+  // G10 — possessionValue SOT volume (both sides' shots on target per match).
+  if (sotTotal != null && sotTotal >= 6.0)
+    goalsOver.push({
+      id: "G10-sot-volume",
+      value: `SOT ${sotTotal.toFixed(1)}/m`,
+      weight: 0.6,
+    });
+  // G11 — scoringConceding venue splits pooled per-match goals. Independent of
+  // G1 (season goals averages) and of G9 (recent MD boxes): three different
+  // scraped subtabs, which is exactly why they earn separate slots.
+  const venuePooled =
+    fin(pi.venueGoalsH) && fin(pi.venueGoalsA)
+      ? ((pi.venueGoalsH as number) + (pi.venueGoalsA as number)) / 2
+      : null;
+  if (venuePooled != null && venuePooled >= 2.8)
+    goalsOver.push({
+      id: "G11-venue-goals",
+      value: `venue ${venuePooled.toFixed(2)} g/m`,
+      weight: wVenue,
+    });
 
   // ---- goals Under ----
   const goalsUnder: TallyIndicator[] = [];
@@ -469,6 +558,14 @@ export function computeMarketTally(pi: MarketTallyInput): MarketTallyBundle {
     });
   if (xgMu != null && xgMu <= 2.2)
     goalsUnder.push({ id: "U4-xg-mu", value: `xG μ=${xgMu.toFixed(2)}`, weight: xgW });
+  // [E2 2026-09-27] U5 — trimmed recent-MD Under reading (post-E1 boxes). Same
+  // n≥3 bar as G9; independent of U1 (season rates) and U3 (λ).
+  if (mdN >= 3 && fin(pi.mdU25Rate) && (pi.mdU25Rate as number) >= 0.55)
+    goalsUnder.push({
+      id: "U5-md-u25",
+      value: `MD U2.5 ${((pi.mdU25Rate as number) * 100).toFixed(0)}% (n=${mdN})`,
+      weight: mdW,
+    });
   // ---- BTTS Yes ----
   const bttsYes: TallyIndicator[] = [];
   if (
@@ -533,6 +630,20 @@ export function computeMarketTally(pi: MarketTallyInput): MarketTallyBundle {
     });
   if (muTotal != null && muTotal <= 2.0)
     bttsNo.push({ id: "N4-lambda-mu", value: `λ total=${muTotal.toFixed(2)}`, weight: 0.75 });
+  // [E2 2026-09-27] N5 — low season O2.5 (EITHER side, the weaker of the two
+  // reads) is the unders reading that supports a low-scoring match. Distinct
+  // slot from N1/N2 (clean sheets / failed-to-score): a side can leak goals yet
+  // still sit in low-total games.
+  if (
+    fin(pi.ou25PctH) &&
+    fin(pi.ou25PctA) &&
+    Math.min(pi.ou25PctH as number, pi.ou25PctA as number) <= 0.45
+  )
+    bttsNo.push({
+      id: "N5-ou25-low",
+      value: `O2.5 ${((pi.ou25PctH as number) * 100).toFixed(0)}/${((pi.ou25PctA as number) * 100).toFixed(0)}%`,
+      weight: wEmp,
+    });
 
   // ---- directional: homeWin / awayWin ----
   const homeWin: TallyIndicator[] = [];
@@ -643,6 +754,15 @@ export function computeMarketTally(pi: MarketTallyInput): MarketTallyBundle {
       value: `away concede ${(aC as number).toFixed(2)}/90`,
       weight: wVenue,
     });
+  // [E2 2026-09-27] T5 — recent scored rate (share of the side's CLEAN recent
+  // games it scored in ≥1). The prompt's side-specific "scored in ≥60% of
+  // recent games" test; independent of T1 (season venue-scored average).
+  if (fin(pi.recentScoredRateH) && (pi.recentScoredRateH as number) >= 0.6)
+    homeTeamOver.push({
+      id: "T5-recent-scored",
+      value: `home scored in ${((pi.recentScoredRateH as number) * 100).toFixed(0)}% recent`,
+      weight: wRecent,
+    });
   if (fin(aS) && (aS as number) >= 1.4)
     awayTeamOver.push({
       id: "T1-away-scored",
@@ -666,6 +786,13 @@ export function computeMarketTally(pi: MarketTallyInput): MarketTallyBundle {
       id: "T4-home-concede",
       value: `home concede ${(hC as number).toFixed(2)}/90`,
       weight: wVenue,
+    });
+  // [E2] T5 away — mirror of the home read (see above).
+  if (fin(pi.recentScoredRateA) && (pi.recentScoredRateA as number) >= 0.6)
+    awayTeamOver.push({
+      id: "T5-recent-scored",
+      value: `away scored in ${((pi.recentScoredRateA as number) * 100).toFixed(0)}% recent`,
+      weight: wRecent,
     });
 
   // ---- corners ----

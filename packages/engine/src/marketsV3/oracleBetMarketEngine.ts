@@ -62,6 +62,15 @@ import { isUnderDesc } from "../safety/underBan.js";
 import type { AllMarketEntry } from "../types.js";
 import type { V3MarketClass } from "./classes.js";
 import { type DataConsumptionSignals, deriveDataConsumption } from "./dataConsumption.js";
+// [Episode-1 G1/G2/G3 2026-09-27] The three report-only products. Each is a
+// pure module the engine CONSUMES at artifact-assembly time and never reads
+// back on any pricing, gating or selection path — see each module's header for
+// the guard that keeps it there.
+import {
+  buildDivergenceReport,
+  type DivergenceReport,
+  resolveDivergenceConfig,
+} from "./divergenceReport.js";
 import {
   classifyCompetition,
   computeResidual,
@@ -99,6 +108,17 @@ import {
 // fixtureAnalysisPanel / evGate) — deduplicated across all three sources.
 import { classifyFixture, type ManualMethodVerdict, type MethodTag } from "./manualMethodLayer.js";
 import { computeMarketTally, tallyForCandidate } from "./marketTally.js";
+import type { MdScreenSummary } from "./matchPlausibility.js";
+import {
+  buildNullMapRow,
+  hasGranularGoalsSource,
+  type NullMapFixtureRow,
+  type NullMapReport,
+  resolveNullMapConfig,
+  summariseNullMapRows,
+  tailGuardVerdict,
+} from "./nullMap.js";
+import { SLATE_CEILING } from "./outputs.js";
 import {
   awayCleanSheetRate,
   detectHighStakes,
@@ -108,9 +128,13 @@ import {
   isHighVarianceLeague,
 } from "./ownerOverrides.js";
 import type { PatternInput } from "./patterns.js";
+import {
+  buildPriceIntegrityReport,
+  type PriceIntegrityReport,
+  resolvePriceIntegrityConfig,
+} from "./priceIntegrity.js";
 import { VL as VL_CONSTS } from "./protocolConstants.js";
 import { evaluateProtocolGates, type ProtocolEvaluation } from "./protocolGates.js";
-import { SLATE_CEILING } from "./outputs.js";
 
 // ── Math primitives (ported from analyze_bets.py §Math) ─────────────────────
 
@@ -516,6 +540,15 @@ export interface OracleEngineFixture {
         ga: number;
         htGf?: number | null;
         htGa?: number | null;
+        /** [E1 2026-09-27] Per-field provenance: true when THIS cell was
+         *  synthesized by R4 rather than scraped. Half-time EVIDENCE consumers
+         *  (the "Fast starters" flag, the SH-goals indicator) must require
+         *  `htGfInferred !== true` — a side's own 2H goals (gf − htGf) and its
+         *  1H share (htGf/gf) depend only on that side's htGf, so a real htGf
+         *  alongside an absent htGa is still genuine evidence. Consumers that
+         *  only need the half PAIR for grid pricing use the values as-is. */
+        htGfInferred?: boolean;
+        htGaInferred?: boolean;
         date?: string;
       }>;
       away?: Array<{
@@ -524,6 +557,8 @@ export interface OracleEngineFixture {
         ga: number;
         htGf?: number | null;
         htGa?: number | null;
+        htGfInferred?: boolean;
+        htGaInferred?: boolean;
         date?: string;
       }>;
     };
@@ -549,6 +584,14 @@ export interface OracleEngineFixture {
    *  is on SportyBet's banned/events list (barred from coupon activity).
    *  Populated upstream from the daily banned artifact; absent ⇒ inert. */
   banned?: boolean;
+  /** [E1 — 2026-09-27 ingestion plausibility gate] The MD-screen verdict that
+   *  produced `stats.recentMatches`: which impossible boxes were excluded,
+   *  which were flagged-but-kept (the ORACLE_MD_SOFT band), how many HT splits
+   *  were backfilled, and whether every box on a side was lost (⇒ the fixture
+   *  falls back to the season path). Recorded verbatim so E1b's Feed-Corruption
+   *  Census and the report's data-quality chip can quote it without recompute.
+   *  Absent ⇒ the gate did not run (pre-E1 fixtures / mode "off"). */
+  mdScreen?: MdScreenSummary;
   /** Sample sizes backing the season averages (Bayesian shrinkage). */
   nHome?: number;
   nAway?: number;
@@ -2277,6 +2320,25 @@ export interface OracleBetCandidate {
   bookOdds: number;
   modelProb: number;
   bookProb: number;
+  /** [Episode-1 G2 2026-09-27 — divergence report] The DE-VIGGED market
+   *  probability this candidate's edge was measured against (the candidate
+   *  loop's `qFair`). Distinct from `bookProb`, which is the RAW implied and
+   *  carries the vig. Persisted so the Mispricing Report can read
+   *  `modelProb − marketFair` off the delivered artifact instead of recomputing
+   *  it — and so an external reader can diff the engine's divergence map
+   *  against the audit's. Absent on synthetic/legacy rows (never guessed). */
+  marketFair?: number;
+  /** [Episode-1 G3 2026-09-27 — tail guard] Set only when this row's tail EV
+   *  claim is not self-supporting (nullMAP.ts). In shadow mode it is recorded;
+   *  under ORACLE_TAIL_XG_GUARD=on the row is DISPLAY-ONLY and must never be
+   *  booked. Absent on non-tail rows — absence means "no reason found", which
+   *  is different from "clean because we did not look". */
+  tailGuard?: {
+    line: number | null;
+    reasons: string[];
+    displayOnly: boolean;
+    detail: string;
+  };
   fairOdds: number;
   ev: number;
   edge: number;
@@ -2545,6 +2607,11 @@ export interface FixtureAnalysis {
    *  every side derivative was cross-market-vetoed before a goals market could
    *  surface. */
   lambdaMarketAnchored?: boolean;
+  /** [Episode-1 G3 2026-09-27 — null map] This fixture's granular-coverage row
+   *  (which audited stat groups are absent, and whether it carried any granular
+   *  goals source at all). Stamped here so the slate census aggregates stamped
+   *  rows instead of re-reading every payload — the mdScreen pattern. */
+  nullMapRow?: NullMapFixtureRow;
 }
 
 export interface SanityGateReport {
@@ -2603,6 +2670,54 @@ export interface OracleBetMarketSlate {
     /** Most informative vetoes per category (bounded, deduped by label). */
     samples: Record<string, string[]>;
   };
+  /** [E1 2026-09-27 — MD plausibility gate] Slate-wide census of the recent-MD
+   *  screen. Sits beside vetoCensus for the same reason: "which fixtures did the
+   *  hygiene gate touch and why" must be answerable from the delivered artifact,
+   *  never by re-running the screen. Absent ⇒ no fixture carried MD details
+   *  (mode off / pre-E1 data). */
+  mdScreenCensus?: {
+    mode: MdScreenSummary["mode"];
+    /** Fixtures whose payload carried a summary (i.e. had MD details). */
+    fixturesScreened: number;
+    /** Boxes actually dropped across the slate (0 in shadow/off). */
+    excluded: number;
+    /** Boxes flagged but kept (the report-only band). */
+    flaggedOnly: number;
+    /** R4 — HT splits inferred rather than scraped. */
+    htInferred: number;
+    /** Fixtures where R7 fired (every box lost on ≥1 side). */
+    allLost: number;
+    /** Enforced rules across the slate, deduped by rule id. */
+    rules: Record<string, number>;
+    /** Rules recorded but NOT enforced — the owner-review band. */
+    reportedOnlyRules: Record<string, number>;
+    /** Only fixtures actually affected (bounded to the slate's screened set). */
+    fixtures: Array<{
+      key: string;
+      fixture: string;
+      excluded: number;
+      htInferred: number;
+      allLost: boolean;
+    }>;
+  };
+  /** [Episode-1 G1/G2/G3 2026-09-27] The three report-only products. Each is
+   *  produced AFTER the seat is decided and is read by NOTHING on the pricing,
+   *  gating or selection path — that separation is the whole point (see each
+   *  module's header), and `episode1ReportPanels.test.ts` pins it. Absent when
+   *  the corresponding flag is "off", so an "off" release is byte-identical. */
+  /** The Mispricing Report (G2 / checklist E5): every priced selection's
+   *  (model − de-vigged market) divergence, grouped by market class × league
+   *  family × market. Evidence about the BOOK, never about the fixture. */
+  divergenceReport?: DivergenceReport;
+  /** Granular-coverage census (G3): which audited stat groups are absent, per
+   *  field and per fixture, plus the fixtures with no granular goals source. */
+  nullMapCensus?: NullMapReport;
+  /** Price-integrity census (G1): fixed-key odds vs the allMarkets catalogue,
+   *  with the would-be quarantine list in shadow. */
+  priceIntegrityCensus?: PriceIntegrityReport;
+  /** [Episode-1 G3] Delivered rows carrying a tail-guard reason (0 = clean) —
+   *  the one-line answer to "how exposed is this card's tail EV claim?". */
+  tailGuardedRows: number;
   /** [Phase 2/3] Per-fixture producers (single-source-of-truth): green flags,
    *  absolute-selection block, and the model-vs-market panel for the report.
    *  The engine is now the ONLY producer of these — the runtime/worker no
@@ -2921,13 +3036,25 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
   }
   // [Phase 2] HT/SH goal share — fast/slow-starter signal from the venue-keyed
   // recent-match details (htGf/gf per side). VENUE rate: n≥3 bar.
+  // [E1 2026-09-27] OBSERVED HT ONLY. R4 backfills absent HT splits to restore
+  // the FH/SH grids, but a modelled `round(gf × share)` can never be evidence —
+  // without this guard the clamp edges (0.35/0.62) would manufacture a
+  // "Fast starters" flag out of thin air.
   if (venueRateOk) {
     const fhShareOf = (
-      ms: Array<{ gf?: number; ga?: number; htGf?: number | null }> | undefined
+      ms:
+        | Array<{
+            gf?: number;
+            ga?: number;
+            htGf?: number | null;
+            htGfInferred?: boolean;
+          }>
+        | undefined
     ): number | null => {
       if (!ms || ms.length === 0) return null;
       const shares: number[] = [];
       for (const m of ms) {
+        if (m.htGfInferred === true) continue;
         const total = typeof m.gf === "number" ? m.gf : 0;
         const fh = typeof m.htGf === "number" ? m.htGf : null;
         if (fh != null && total > 0) shares.push(fh / total);
@@ -4785,6 +4912,58 @@ function slateH2hOversRate(
   return overs / matches.length;
 }
 
+/** [E2 2026-09-27] Tally inputs derived from the CLEAN recent-MD boxes.
+ *
+ *  `fx.stats.recentMatches` is the POST-SCREEN set (E1 ran upstream in the
+ *  adapter), so these rates can never be corrupted by an impossible box — the
+ *  hygiene gate and this slot agree by construction rather than by convention.
+ *
+ *  Pooled both sides into ONE sample of recent games (the prompt's
+ *  "share of last-5 games with totals > line"), and per-side scored rates for
+ *  the team-total slots. All-or-nothing: absent boxes ⇒ every field undefined,
+ *  so the slots simply don't count (ABSENCE RULE) instead of reading a 0. */
+export function mdTallyRates(fx: OracleEngineFixture): {
+  mdO15Rate?: number;
+  mdO25Rate?: number;
+  mdU25Rate?: number;
+  mdN?: number;
+  recentScoredRateH?: number;
+  recentScoredRateA?: number;
+} {
+  const home = fx.stats?.recentMatches?.home ?? [];
+  const away = fx.stats?.recentMatches?.away ?? [];
+  const totals = [...home, ...away].map((m) => m.gf + m.ga);
+  const n = totals.length;
+  const share = (pred: (t: number) => boolean): number =>
+    totals.filter(pred).length / Math.max(1, n);
+  const scoredRate = (boxes: typeof home): number | undefined =>
+    boxes.length > 0 ? boxes.filter((m) => m.gf >= 1).length / boxes.length : undefined;
+  return {
+    ...(n > 0
+      ? {
+          mdO15Rate: share((t) => t >= 2),
+          mdO25Rate: share((t) => t >= 3),
+          mdU25Rate: share((t) => t <= 2),
+          mdN: n,
+        }
+      : {}),
+    ...(scoredRate(home) != null ? { recentScoredRateH: scoredRate(home) } : {}),
+    ...(scoredRate(away) != null ? { recentScoredRateA: scoredRate(away) } : {}),
+  };
+}
+
+/** [E2] Venue-split pooled goals per match (scoringConceding scored+conceded at
+ *  the side's own venue). Independent of the season `goals` averages that feed
+ *  G1 and of the recent-MD boxes that feed G9 — three different subtabs. */
+function venueGoalsOf(ds: DataConsumptionSignals): { h: number; a: number } | null {
+  const sc = ds.scoringConceding;
+  if (!sc) return null;
+  const h = sc.home;
+  const a = sc.away;
+  if (h.scored == null || h.conceded == null || a.scored == null || a.conceded == null) return null;
+  return { h: h.scored + h.conceded, a: a.scored + a.conceded };
+}
+
 export function analyzeFixture(
   fx: OracleEngineFixture,
   nowUtc: Date,
@@ -6354,6 +6533,9 @@ export function analyzeFixture(
       bookOdds: raw.odds,
       modelProb: prob,
       bookProb,
+      // [Episode-1 G2] Persist the de-vigged reference the edge was measured
+      // against, so the Mispricing Report is readable from the artifact alone.
+      ...(Number.isFinite(qFair) ? { marketFair: qFair } : {}),
       fairOdds: 1 / prob,
       ev,
       edge,
@@ -6502,7 +6684,49 @@ export function analyzeFixture(
 
   // Keep at most the best 4 candidates per fixture (diversity across slate).
   candidates.sort((a, b) => b.consensus - a.consensus);
+  // ── [Episode-1 G3 2026-09-27 — tail guard] Stamp the self-support verdict on
+  // every priced row. This runs BEFORE any selection work, deliberately: the
+  // flag must describe the CANDIDATE, not the seat, and a row that never boards
+  // is still reported (the owner needs to see how many tails the guard would
+  // have caught before the mode is flipped to "on"). Nothing here filters, so
+  // the board is byte-identical while the flag is in shadow.
+  const nullMapCfg = resolveNullMapConfig();
+  if (nullMapCfg.mode !== "off") {
+    for (const c of candidates) {
+      const v = tailGuardVerdict(
+        {
+          marketType: c.marketType as string,
+          modelProb: c.modelProb,
+          lambdaBasis: info.lambdaBasis,
+          hasRealXg: info.hasRealXg,
+          scoringN: c.scoringN ?? null,
+        },
+        nullMapCfg
+      );
+      if (v.detail != null) {
+        c.tailGuard = {
+          line: v.line,
+          reasons: v.reasons,
+          displayOnly: v.displayOnly,
+          detail: v.detail,
+        };
+      }
+    }
+  }
+
   let top = candidates.slice(0, 4);
+
+  // [Episode-1 G3 2026-09-27 — null map] This fixture's granular-coverage row.
+  // Computed here because the engine holds the stats block; aggregated at the
+  // slate level so the census never re-reads a payload.
+  const nullMapRow = buildNullMapRow({
+    key: fx.eventId ?? `${fx.home}|${fx.away}`,
+    fixture: `${fx.home} v ${fx.away}`,
+    league: fx.league,
+    stats: fx.stats,
+    hasGoalsSource: hasGranularGoalsSource(fx.stats),
+    htInferred: fx.mdScreen?.htInferred ?? 0,
+  });
 
   // [2026-08-29 Phase 2 — DNB-over-+0.5 preference] The settlement directive:
   // for away (or home) underdogs, DNB is the capital-protected form of the
@@ -6817,6 +7041,8 @@ export function analyzeFixture(
     // [2026-09-07 owner — Step 2] expose whether the lambda split was
     // market-anchored (thin samples + 1X2 present) for the report/panel.
     lambdaMarketAnchored: info.marketAnchored === true,
+    // [Episode-1 G3 2026-09-27] Granular-coverage row — see the census builder.
+    nullMapRow,
     pHome,
     pDraw,
     pAway,
@@ -6927,6 +7153,13 @@ export function analyzeFixture(
     leagueAvgGoals: getLeagueParams(fx.league, lakeBaselines),
     lambdaHome: lH,
     lambdaAway: lA,
+    // [E2 2026-09-27] The three axes the audit counts that the registry
+    // previously had no slot for — fed from the SAME post-E1 clean boxes and
+    // the SAME normalised scoringConceding rows everything else reads.
+    ...mdTallyRates(fx),
+    ...(venueGoalsOf(ds)
+      ? { venueGoalsH: venueGoalsOf(ds)!.h, venueGoalsA: venueGoalsOf(ds)!.a }
+      : {}),
   });
   for (const c of top) {
     const target = slateTallyTarget(c.marketType);
@@ -6951,7 +7184,15 @@ export function analyzeFixture(
 
 export interface EngineOptions {
   date: string;
-  nowUtc?: Date;
+  /** A Date, or an ISO string (parsed ONCE at entry). Callers genuinely pass
+   *  both — and before 2026-09-27 a string flowed through un-normalised, so
+   *  `analyzeFixture`'s kickoff gate (`nowUtc.getTime()`) died inside its own
+   *  bare catch and the pre-match skip was silently DISABLED for that caller.
+   *  The Episode-1 divergence stamp (the first unguarded `.toISOString()`) is
+   *  what exposed it. Normalised at the entry point, so every consumer — gate,
+   *  analysis, report stamps — sees a real Date. */
+  nowUtc?: Date | string;
+
   lakeBaselines?: Record<string, number>;
   minMarkets?: number; // scraped-markets depth floor (default 151 = ">150")
   outputSize?: number; // default 39
@@ -7218,7 +7459,17 @@ export function runOracleBetMarketEngine(
   fixtures: OracleEngineFixture[],
   opts: EngineOptions
 ): OracleBetMarketSlate {
-  const nowUtc = opts.nowUtc ?? new Date();
+  // [BUGFIX 2026-09-27] Normalise ONCE. A string `nowUtc` (the Phase-D runtime
+  // test, and any caller holding an ISO token) used to flow through here as-is:
+  // `analyzeFixture`'s `nowUtc.getTime()` then threw inside its own bare catch,
+  // so the SKIPPED_STARTED gate was silently off and started fixtures were
+  // analysed. One parse here makes the Date contract real for every consumer.
+  const nowUtc = opts.nowUtc == null ? new Date() : new Date(opts.nowUtc);
+  if (Number.isNaN(nowUtc.getTime())) {
+    throw new TypeError(
+      `[oracle-bet-engine] opts.nowUtc="${String(opts.nowUtc)}" is not a parseable date — refusing to run the slate with an unknown "now"`
+    );
+  }
   const minMarkets = opts.minMarkets ?? 0; // [owner 2026-08-26 #12] ALL scraped
   // fixtures are analyzed — the old default floor (151) silently dropped 159/261
   // fixtures on a thin enrichment day, including top leagues. Depth is no longer
@@ -7306,6 +7557,47 @@ export function runOracleBetMarketEngine(
       }) — expected an Over-2.5 RATE in (0,1); derive with deriveO25BaseRates()\n`
     );
   }
+  // ── [Episode-1 G1 2026-09-27 — price integrity] ─────────────────────────────
+  // The sidecar carries every price TWICE (the typed accessors the engine prices
+  // off + the allMarkets catalogue the player sees) and nothing ever compared
+  // them, so a mistyped fixed key could ship a candidate priced off a number
+  // that appears NOWHERE in the book. Computed BEFORE analysis because the
+  // consequence is mode-gated: under ORACLE_PRICE_INTEGRITY=on a mismatched
+  // fixture is QUARANTINED (dropped from eligibility) — its prices cannot be
+  // trusted at all, so no row off them may board. In the DEFAULT shadow mode
+  // NOTHING is dropped here, so the slate is byte-identical while the owner
+  // sizes the blast radius from the artifact.
+  //
+  // This early pass sees only the typed fixed-key population (candidates do not
+  // exist yet). On the delivered feed those blocks arrive as EMPTY placeholders,
+  // so the pass that actually guards the artifact — every SHIPPED row's price
+  // against the catalogue — is built post-analysis, where the candidates exist
+  // (see the G1 census assembly below). Both runs use the same builder.
+  const piCfg = resolvePriceIntegrityConfig();
+  if (piCfg.mode === "on") {
+    const earlyCensus = buildPriceIntegrityReport(
+      eligible.map((fx) => ({
+        key: fx.eventId ?? `${fx.home}|${fx.away}`,
+        fixture: `${fx.home} v ${fx.away}`,
+        league: fx.league,
+        odds: fx.odds,
+        catalogue: scanCataloguePrices(fx),
+      })),
+      piCfg
+    );
+    if ((earlyCensus?.quarantined.length ?? 0) > 0) {
+      const q = new Set(earlyCensus?.quarantined ?? []);
+      const kept = eligible.filter((fx) => !q.has(fx.eventId ?? `${fx.home}|${fx.away}`));
+      const droppedCount = eligible.length - kept.length;
+      eligible.length = 0;
+      eligible.push(...kept);
+      process.stderr.write(
+        `[oracle-bet-engine] price integrity: quarantined ${droppedCount} fixture(s) on quote ` +
+          `mismatch — no row priced off an unverifiable quote may board\n`
+      );
+    }
+  }
+
   const analyses = eligible.map((fx) =>
     analyzeFixture(
       fx,
@@ -7606,6 +7898,59 @@ export function runOracleBetMarketEngine(
     }
   }
 
+  // [E1 2026-09-27 — MD plausibility gate] Slate-wide census from the per-fixture
+  // summaries the adapter attached (mode "on"/"shadow" only). This is E1b's
+  // deliverable inside the engine artifact: which fixtures the hygiene gate
+  // touched, by how much, and under which rules — quotable by the report's
+  // Feed-Corruption Census panel without recomputing anything.
+  const mdScreens = analyses
+    .map((a) => ({ a, md: a.fixture.mdScreen }))
+    .filter((x): x is { a: (typeof analyses)[number]; md: MdScreenSummary } => x.md != null);
+  let mdScreenCensus: OracleBetMarketSlate["mdScreenCensus"] | undefined;
+  if (mdScreens.length > 0) {
+    const rules: Record<string, number> = {};
+    const reportedOnlyRules: Record<string, number> = {};
+    let excluded = 0;
+    let flaggedOnly = 0;
+    let htInferred = 0;
+    let allLost = 0;
+    const fixtures: Array<{
+      key: string;
+      fixture: string;
+      excluded: number;
+      htInferred: number;
+      allLost: boolean;
+    }> = [];
+    for (const { a, md } of mdScreens) {
+      excluded += md.excluded;
+      flaggedOnly += md.flaggedOnly;
+      htInferred += md.htInferred;
+      if (md.allLost) allLost += 1;
+      for (const r of md.rules) rules[r] = (rules[r] ?? 0) + 1;
+      for (const r of md.reportedOnly) reportedOnlyRules[r] = (reportedOnlyRules[r] ?? 0) + 1;
+      if (md.excluded > 0 || md.flaggedOnly > 0 || md.allLost) {
+        fixtures.push({
+          key: a.fixture.eventId ?? `${a.fixture.home}-${a.fixture.away}`,
+          fixture: `${a.fixture.home} v ${a.fixture.away}`,
+          excluded: md.excluded,
+          htInferred: md.htInferred,
+          allLost: md.allLost,
+        });
+      }
+    }
+    mdScreenCensus = {
+      mode: mdScreens[0].md.mode,
+      fixturesScreened: mdScreens.length,
+      excluded,
+      flaggedOnly,
+      htInferred,
+      allLost,
+      rules,
+      reportedOnlyRules,
+      fixtures,
+    };
+  }
+
   // [2026-09-08 — owner "AWAY-only selections" permanent fix] Side-skew
   // tripwire. The side-data gate (per-fixture) is the ENFORCEMENT; this is the
   // SLATE-LEVEL tripwire: if side-bearing picks are overwhelmingly one-sided
@@ -7623,9 +7968,49 @@ export function runOracleBetMarketEngine(
     );
   }
 
+  // ── [Episode-1 G2/G3 2026-09-27] Report-only products ───────────────────────
+  // Built HERE, after the seat is decided, from data that ALREADY exists on the
+  // artifact (the candidate rows, each fixture's stats block). None of the three
+  // is read back on any pricing, gating or selection path — that separation is
+  // the point (see each module's header) and episode1ReportPanels.test.ts pins
+  // it. Each is `undefined` when its flag is "off", and every artifact key is
+  // spread conditionally, so an "off" release carries byte-identical keys to the
+  // pre-Episode-1 engine.
+  const divergenceReport = buildDivergenceReport(allCandidates, {
+    generatedAt: nowUtc.toISOString(),
+    mode: resolveDivergenceConfig().mode,
+  });
+  // [Episode-1 G1 — the artifact census] Built HERE (post-analysis) because its
+  // PRIMARY population is the shipped rows: every candidate's bookOdds against
+  // the same market's catalogue price. The typed fixed-key half is included and
+  // reported separately, so "the typed blocks were empty placeholders this run"
+  // is a visible count (fixedKeyLegsChecked = 0), never a silent assumption.
+  const priceIntegrityCensus = buildPriceIntegrityReport(
+    analyses.map((a) => ({
+      key: a.fixture.eventId ?? `${a.fixture.home}|${a.fixture.away}`,
+      fixture: `${a.fixture.home} v ${a.fixture.away}`,
+      league: a.fixture.league,
+      odds: a.fixture.odds,
+      catalogue: scanCataloguePrices(a.fixture),
+      candidates: a.candidates
+        .filter((c) => typeof c.bookOdds === "number" && c.bookOdds > 1)
+        .map((c) => ({
+          market: c.market,
+          marketType: c.marketType as string,
+          bookOdds: c.bookOdds as number,
+        })),
+    })),
+    piCfg
+  );
+  const nullMapCensus = summariseNullMapRows(
+    analyses.map((a) => a.nullMapRow).filter((r): r is NullMapFixtureRow => r != null),
+    resolveNullMapConfig()
+  );
+  const tailGuarded = selected.filter((r) => r.tailGuard != null).length;
+
   return {
     date: opts.date,
-    analysisVersion: "3.0-oracle-bet-market-engine",
+    analysisVersion: "3.1-oracle-bet-market-engine",
     fixturesAnalyzed: analyses.filter((a) => a.status === "ANALYZED").length,
     viableCount: deduped.length,
     candidates: deduped,
@@ -7636,6 +8021,7 @@ export function runOracleBetMarketEngine(
       byCategory: vetoCensusByCategory,
       samples: vetoCensusSamples,
     },
+    mdScreenCensus,
     verdictTable,
     verdictSummary,
     sanityGates: {
@@ -7657,6 +8043,15 @@ export function runOracleBetMarketEngine(
     },
     gapManifest,
     fixtureReports,
+    // [Episode-1 G1/G2/G3 2026-09-27] Report-only panels. Spread conditionally
+    // so "off" omits the key entirely (no empty object to be mistaken for a
+    // computed-but-empty finding).
+    ...(priceIntegrityCensus ? { priceIntegrityCensus } : {}),
+    ...(divergenceReport ? { divergenceReport } : {}),
+    ...(nullMapCensus ? { nullMapCensus } : {}),
+    // Counted from the BOARD (not the candidate pool): how many delivered rows
+    // carry a tail-guard reason. 0 ⇒ the guard found nothing on this card.
+    tailGuardedRows: tailGuarded,
   };
 }
 
