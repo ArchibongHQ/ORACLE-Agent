@@ -29,6 +29,7 @@ import {
   loadSportyBetIndex,
   runOracleBetMarketSlate,
 } from "./index.js";
+import { kickoffGateCensus, stampKickoffGateRow } from "./kickoffGate.js";
 import {
   deterministicSample,
   extractPriceCatalogue,
@@ -227,6 +228,12 @@ export async function runTop39Pipeline(
   // never removes a clean sibling market row of the same fixture.
   const rowIdOf = (c: { home: string; away: string; market: string }): string =>
     `${c.home}|${c.away}::${c.market}`;
+  // [EP2-7] Single pipeline clock: kickoff stamps AND the harness cutoff read
+  // the same instant (ORACLE_NOW_UTC honored — a replay replays the gate too,
+  // never wall-clock). Previously the cutoff used `new Date()` even under a
+  // replay override, which broke replay equality.
+  const pipelineNow =
+    opts.nowUtc ?? (process.env.ORACLE_NOW_UTC ? new Date(process.env.ORACLE_NOW_UTC) : new Date());
   // v3 B-6/X: the Strength Index is computed AFTER the harness block below, so
   // a quarantined row can never appear in the best-first ranking.
 
@@ -329,7 +336,7 @@ export async function runTop39Pipeline(
     });
     harness = runValidationHarness({
       date,
-      cutoffUtc: (opts.nowUtc ?? new Date()).toISOString(),
+      cutoffUtc: pipelineNow.toISOString(),
       samples,
       rows,
       fixtureReports: (slate.fixtureReports ?? []) as Array<{ status?: string | null }>,
@@ -439,7 +446,17 @@ export async function runTop39Pipeline(
   const quarantinedRowIds = new Set(
     harness != null && harness.quarantineEnforced ? harness.quarantinedRowIds : []
   );
-  const boardRows = rendererRows.filter((c) => !quarantinedRowIds.has(rowIdOf(c)));
+  // [EP2-7] Kickoff-gate proof, stamped at pipeline time (determinism law):
+  // every shipped row carries its bettable-by deadline + still-to-play state.
+  const boardRows = rendererRows
+    .filter((c) => !quarantinedRowIds.has(rowIdOf(c)))
+    .map((c) => ({
+      ...c,
+      ...stampKickoffGateRow(
+        (c as Record<string, unknown>).kickoffUtc as string | null | undefined,
+        pipelineNow
+      ),
+    }));
   const quarantinedRows = rendererRows.filter((c) => quarantinedRowIds.has(rowIdOf(c)));
   // The log reports the DISCOVERED set (shadow discovers without withholding,
   // so the enforced partition above is empty there).
@@ -515,6 +532,15 @@ export async function runTop39Pipeline(
     fixturesAnalyzed: slate.fixturesAnalyzed,
     viableCount: slate.viableCount,
     fixtureCount: slate.fixtureCount ?? selectedSet.size,
+    // [EP2-7] Kickoff-gate proof: the split the card states, stamped from the
+    // pipeline clock. Absent only on pre-EP2-7 payloads (renderer states that).
+    kickoffGate: kickoffGateCensus(
+      boardRows.map((c) => ({
+        stillToPlay: (c as Record<string, unknown>).stillToPlay as boolean | null,
+      })),
+      (slate.fixtureReports ?? []).map((fr) => (fr as { status?: string }).status),
+      pipelineNow
+    ),
     indexSource: index.source ?? "sidecar",
     feedHealth,
     top39: boardRows,

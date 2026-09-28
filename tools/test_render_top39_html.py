@@ -887,6 +887,37 @@ def test_harness_badge_degrades_when_new_summaries_absent(tmp_path):
     assert html.count("SKIP") >= 3
 
 
+def test_kickoff_gate_header_and_column_render_when_stamped(tmp_path):
+    # [EP2-7] A stamped payload renders the still-to-play split plus the
+    # per-row bettable-by deadline.
+    payload = _payload()
+    payload["kickoffGate"] = {
+        "nowUtc": "2026-01-15T09:00:00Z",
+        "bufferMin": 45,
+        "boarded": 3,
+        "stillToPlay": 2,
+        "skippedStarted": 1,
+    }
+    payload["selectedTop39"][0]["kickoffUtc"] = "2026-01-15T15:00:00Z"
+    payload["selectedTop39"][0]["bettableByUtc"] = "2026-01-15T14:15:00Z"
+    payload["selectedTop39"][0]["stillToPlay"] = True
+    html = _render(tmp_path, payload)
+    assert "Kickoff gate" in html
+    assert "Still to play: <b>2/3</b>" in html
+    assert "skipped started: <b>1</b>" in html
+    assert "Bettable by" in html
+    assert "by 2026-01-15 14:15" in html
+
+
+def test_kickoff_gate_states_absence_when_unstamped(tmp_path):
+    # [EP2-7] A pre-EP2-7 payload (no kickoffGate key, no row stamps) states
+    # the absence — header line present, column cells em-dashes.
+    html = _render(tmp_path)
+    assert "Kickoff gate" in html
+    assert "Not stamped this run" in html
+    assert "Bettable by" in html
+
+
 # -- [2026-09-05 Phase 9 SS12.3] protocol trace line renders per fixture ----------
 
 def test_protocol_trace_line_renders(tmp_path):

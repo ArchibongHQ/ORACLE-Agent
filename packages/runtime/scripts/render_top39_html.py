@@ -653,6 +653,13 @@ def main():
                 )
                 stake_note = f'<div class="stake-note">💰 stake {stake:.2f}%{cap_txt}</div>'
             tier_badge = f'<span class="tp-tier">{esc(tier)}</span>' if tier else ''
+            # [EP2-7] Bettable-by deadline, stamped at pipeline time. Absent
+            # key ⇒ stated em-dash (pre-EP2-7 payload), never a guessed time.
+            _bb = c.get('bettableByUtc')
+            _bb_s = str(_bb)[:16].replace('T', ' ') if _bb else '—'
+            _stp = c.get('stillToPlay')
+            _bb_cls = '' if _stp is not False else ' past'
+            bb_cell = f'<td class="tp-bb{_bb_cls}">by {_bb_s}</td>'
             # [2026-09-14 E7+E9 — v3 X] Computed Confidence grade — never
             # narrated: A (strong evidence, full tier) / B (tier stake) /
             # C (at-bar, descent, n=1, corner or negative-modifier rows).
@@ -742,6 +749,7 @@ def main():
       <td class="tp-ev {ev_cls}">{ev_sign}{ev*100:.1f}%</td>
       <td class="tp-flags">{conf_chips}{chips}{filler_note}{stake_note}{gate_note}{occam_note}{settle_note}{chain_note}{da_note}{comp_note}</td>
       <td class="tp-dqs {dqs_ok}">{dqs}</td>
+      {bb_cell}
       {score_cell}
     </tr>""")
     rows_html = '\n'.join(rows)
@@ -1749,6 +1757,25 @@ def main():
 
     audit_html = build_audit_html(raw_fixtures)
 
+    # [EP2-7] Kickoff-gate header: the still-to-play split, stamped at
+    # pipeline time. Absent key ⇒ stated absence (pre-EP2-7 payload).
+    _kg = data.get('kickoffGate') or {}
+    if _kg:
+        kickoff_gate_html = (
+            '<div class="summary"><h2>⏱ Kickoff gate</h2>'
+            f'<p>Still to play: <b>{_kg.get("stillToPlay", 0)}/{_kg.get("boarded", 0)}</b> · '
+            f'skipped started: <b>{_kg.get("skippedStarted", 0)}</b> · '
+            f'bettable-by buffer: {_kg.get("bufferMin", 45)} min · '
+            f'clock: {esc(str(_kg.get("nowUtc", ""))[:16].replace("T", " "))} UTC. '
+            'A pick whose fixture has kicked off is dead — re-pooled from '
+            'unplayed fixtures only.</p></div>'
+        )
+    else:
+        kickoff_gate_html = (
+            '<div class="summary"><h2>⏱ Kickoff gate</h2>'
+            '<p>Not stamped this run (pre-EP2-7 payload).</p></div>'
+        )
+
     html_doc = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -1927,12 +1954,14 @@ tbody tr:hover{{background:var(--surface)}}
 
 {audit_html}
 
+{kickoff_gate_html}
+
 <div class="caveat">
   ⚠️ <b>Caveat:</b> this is a data-driven screening tool, not a guarantee. Odds move in real time — verify current prices on SportyBet before acting. Weather and xG coverage for lower-tier slates is often 0/39; the analysis relies on the sidecar's rich form / scoring-conceding / over-under / H2H / congestion stats, plus the 07:00 stats gap-fill (Deepseek/Cline chain) where available. Near-fair Tier E rows carry no independent edge and are listed for completeness, not as value.
 </div>
 
 <div class="tblwrap"><table>
-  <thead><tr><th>#</th><th>Fixture</th><th>Market</th><th>Odds</th><th>Model vs Market</th><th>Edge</th><th>EV</th><th>Flags</th><th>DQS</th>{'<th>Score</th>' if is_holistic else ''}</tr></thead>
+  <thead><tr><th>#</th><th>Fixture</th><th>Market</th><th>Odds</th><th>Model vs Market</th><th>Edge</th><th>EV</th><th>Flags</th><th>DQS</th><th>Bettable by</th>{'<th>Score</th>' if is_holistic else ''}</tr></thead>
   <tbody>{rows_html}</tbody>
 </table></div>
 
