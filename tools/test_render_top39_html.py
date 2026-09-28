@@ -843,6 +843,50 @@ def test_episode1_panels_state_absence_when_censuses_missing(tmp_path):
     assert html.count("Not computed this run") == 4
 
 
+def test_harness_badge_renders_vpi_vdiv_vnull_when_present(tmp_path):
+    # [EP2-3] A payload carrying the harness verdict with the new rule
+    # summaries renders each rule's line with live values.
+    payload = _payload()
+    payload["validationHarness"] = {
+        "verdict": "PASS",
+        "mode": "shadow",
+        "quarantineEnforced": False,
+        "quarantine": [],
+        "checks": [],
+        "v1": {"matched": 5, "sampled": 5, "skipped": 0},
+        "v3": "PENDING",
+        "vPi": {"status": "PASS", "matched": 5, "mismatched": 0, "skipped": 0},
+        "vDiv": {"status": "PASS", "groupsChecked": 69},
+        "vNull": {"status": "PASS", "tailGuardedOnBoard": 0},
+    }
+    html = _render(tmp_path, payload)
+    assert "V-HARNESS: PASS" in html
+    assert "V-PI price re-derivation" in html
+    assert "(5 matched, 0 mismatched, 0 skipped)" in html
+    assert "V-DIV divergence re-derivation" in html
+    assert "(69 groups)" in html
+    assert "V-NULL null-map re-derivation" in html
+    assert "tail-guarded on board: 0" in html
+
+
+def test_harness_badge_degrades_when_new_summaries_absent(tmp_path):
+    # [EP2-3] A pre-EP2-3 payload (no vPi/vDiv/vNull keys) still renders the
+    # badge with SKIP defaults — never a crash, never a guessed PASS.
+    payload = _payload()
+    payload["validationHarness"] = {
+        "verdict": "PASS",
+        "mode": "shadow",
+        "quarantineEnforced": False,
+        "quarantine": [],
+        "checks": [],
+        "v1": {"matched": 5, "sampled": 5, "skipped": 0},
+        "v3": "PENDING",
+    }
+    html = _render(tmp_path, payload)
+    assert "V-HARNESS: PASS" in html
+    assert html.count("SKIP") >= 3
+
+
 # -- [2026-09-05 Phase 9 SS12.3] protocol trace line renders per fixture ----------
 
 def test_protocol_trace_line_renders(tmp_path):

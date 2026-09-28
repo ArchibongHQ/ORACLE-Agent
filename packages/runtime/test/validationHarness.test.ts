@@ -348,4 +348,154 @@ describe("validationHarness — E10 v3 G-10", () => {
       "7",
     ]);
   });
+
+  // ── EP2-3: V-PI / V-DIV / V-NULL ──────────────────────────────────────────
+  it("V-PI: a census-covered board PASSes; verdict carries the vPi summary", () => {
+    const res = runValidationHarness(
+      harnessInput({
+        rows: [harnessRow()],
+        priceIntegrity: { tolPp: 5, matched: 1, mismatched: 0, candidateLegsChecked: 1 },
+      })
+    );
+    expect(res.checks.some((c) => c.code === "V-PI" && c.ok)).toBe(true);
+    expect(res.vPi).toEqual({ status: "PASS", matched: 1, mismatched: 0, skipped: 0 });
+    expect(res.verdict).toBe("PASS");
+  });
+
+  it("V-PI: a shipped price with no twin inside tolerance FAILs the board", () => {
+    const res = runValidationHarness(
+      harnessInput({
+        rows: [harnessRow({ odds: 9.0 })],
+        priceIntegrity: { tolPp: 5, matched: 1, mismatched: 0, candidateLegsChecked: 1 },
+      })
+    );
+    expect(res.checks.some((c) => c.code === "V-PI-MISMATCH" && !c.ok)).toBe(true);
+    // The census claims zero mismatches but the sample found one — undercount.
+    expect(res.checks.some((c) => c.code === "V-PI-CENSUS" && !c.ok)).toBe(true);
+    expect(res.verdict).toBe("FAIL");
+  });
+
+  it("V-DIV: a consistent report PASSes; verdict carries the vDiv summary", () => {
+    const res = runValidationHarness(
+      harnessInput({
+        divergence: {
+          marketGroups: 2,
+          blindSpotCount: 0,
+          strongBlindSpotCount: 0,
+          bars: { blindSpotPp: 10, minN: 3, minBlindShare: 0.5 },
+          ranked: [
+            { n: 3, meanAbsEdgePp: 4, shareOver10pp: 0, exploitability: 12 },
+            { n: 2, meanAbsEdgePp: 2, shareOver10pp: 0, exploitability: 4 },
+          ],
+          blindSpots: [],
+          strongBlindSpots: [],
+        },
+      })
+    );
+    expect(res.checks.some((c) => c.code === "V-DIV" && c.ok)).toBe(true);
+    expect(res.vDiv).toEqual({ status: "PASS", groupsChecked: 2 });
+    expect(res.verdict).toBe("PASS");
+  });
+
+  it("V-DIV: a tampered exploitability and a divergence seat each FAIL the board", () => {
+    const tampered = runValidationHarness(
+      harnessInput({
+        divergence: {
+          marketGroups: 1,
+          blindSpotCount: 0,
+          strongBlindSpotCount: 0,
+          bars: { blindSpotPp: 10, minN: 3, minBlindShare: 0.5 },
+          ranked: [{ n: 3, meanAbsEdgePp: 4, shareOver10pp: 0, exploitability: 999 }],
+          blindSpots: [],
+          strongBlindSpots: [],
+        },
+      })
+    );
+    expect(tampered.checks.some((c) => c.code === "V-DIV-ARITH" && !c.ok)).toBe(true);
+    expect(tampered.verdict).toBe("FAIL");
+    const seated = runValidationHarness(
+      harnessInput({
+        rows: [harnessRow({ divergenceSeated: true })],
+        divergence: {
+          marketGroups: 0,
+          blindSpotCount: 0,
+          strongBlindSpotCount: 0,
+          bars: { blindSpotPp: 10, minN: 3, minBlindShare: 0.5 },
+          ranked: [],
+          blindSpots: [],
+          strongBlindSpots: [],
+        },
+      })
+    );
+    expect(seated.checks.some((c) => c.code === "V-DIV-SEAT" && !c.ok)).toBe(true);
+    expect(seated.verdict).toBe("FAIL");
+  });
+
+  it("V-NULL: a consistent census PASSes; verdict carries the vNull summary", () => {
+    const missingByField: Record<string, number> = {
+      xg: 0,
+      goals: 0,
+      overunder: 0,
+      scoringConceding: 0,
+      recentMatchDetails: 0,
+      recentGoals: 0,
+      h2h: 0,
+      standings: 2,
+      form: 2,
+      availability: 2,
+      lineup: 2,
+      possessionValue: 0,
+      recentCorners: 0,
+      disciplinary: 2,
+    };
+    // V-1 must also pass for an overall PASS — stamp the sample with the
+    // rederived counters (V-1 itself is pinned by the parity case above).
+    const re = rederiveConfluence(richStats);
+    expect(re).not.toBeNull();
+    const res = runValidationHarness(
+      harnessInput({
+        samples: [
+          {
+            key: "Alpha|Beta",
+            engine: {
+              goals: re?.goals ?? -1,
+              fh: re?.fh ?? -1,
+              corners: re?.corners ?? -1,
+              suppression: re?.suppression ?? -1,
+            },
+            rawStats: richStats,
+          },
+        ],
+        nullMap: {
+          fixturesAudited: 2,
+          fieldCount: 14,
+          missingByField,
+          noGoalsSourceCount: 0,
+          noGoalsSource: [],
+        },
+      })
+    );
+    expect(res.checks.some((c) => c.code === "V-NULL" && c.ok)).toBe(true);
+    expect(res.vNull).toEqual({ status: "PASS", tailGuardedOnBoard: 0 });
+    expect(res.verdict).toBe("PASS");
+  });
+
+  it("V-NULL: a tail-guarded row shipped with the guard ON FAILs the board", () => {
+    const res = runValidationHarness(
+      harnessInput({
+        rows: [harnessRow({ tailGuarded: true })],
+        nullMap: {
+          fixturesAudited: 1,
+          fieldCount: 1,
+          missingByField: { xg: 0 },
+          noGoalsSourceCount: 0,
+          noGoalsSource: [],
+        },
+        tailGuardOn: true,
+      })
+    );
+    expect(res.checks.some((c) => c.code === "V-NULL-TAIL" && !c.ok)).toBe(true);
+    expect(res.vNull.tailGuardedOnBoard).toBe(1);
+    expect(res.verdict).toBe("FAIL");
+  });
 });

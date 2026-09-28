@@ -1595,7 +1595,18 @@ def main():
             f'{v1.get("skipped", 0)} skipped (no raw stats). '
             f'V-2 board-scope failures: {len(board_scope_fails)}. '
             f'V-2 row-scope quarantines: {len(quar)}. '
-            f'V-3 hand spot-check: {esc(str(vh.get("v3", "")))}.</p></div>'
+            f'V-3 hand spot-check: {esc(str(vh.get("v3", "")))}.</p>'
+            '<p>V-PI price re-derivation: '
+            f'{esc(str((vh.get("vPi") or {}).get("status", "SKIP")))} '
+            f'({(vh.get("vPi") or {}).get("matched", 0)} matched, '
+            f'{(vh.get("vPi") or {}).get("mismatched", 0)} mismatched, '
+            f'{(vh.get("vPi") or {}).get("skipped", 0)} skipped). '
+            'V-DIV divergence re-derivation: '
+            f'{esc(str((vh.get("vDiv") or {}).get("status", "SKIP")))} '
+            f'({(vh.get("vDiv") or {}).get("groupsChecked", 0)} groups). '
+            'V-NULL null-map re-derivation: '
+            f'{esc(str((vh.get("vNull") or {}).get("status", "SKIP")))} '
+            f'(tail-guarded on board: {(vh.get("vNull") or {}).get("tailGuardedOnBoard", 0)}).</p></div>'
         )
     if quar:
         q_enforced = bool(vh.get('quarantineEnforced'))

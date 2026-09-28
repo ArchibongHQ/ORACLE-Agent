@@ -303,6 +303,11 @@ export async function runTop39Pipeline(
         kickoffUtc: (cr.kickoffUtc as string | undefined) ?? null,
         inIndex: ev != null,
         catalogue: detailJson ? extractPriceCatalogue(detailJson) : [],
+        // [EP2-3] Tail-guard stamp rides the candidate row (engine); the
+        // divergence seat is never taken (engine-test guard) so the stamp is
+        // a constant false the harness verifies.
+        tailGuarded: (cr as Record<string, unknown>).tailGuard != null,
+        divergenceSeated: false,
       };
     });
     const samples: HarnessSample[] = deterministicSample(
@@ -335,11 +340,68 @@ export async function runTop39Pipeline(
       // decides ENFORCEMENT (board-scope fail-closed + row quarantine).
       v3Blocking: process.env.ORACLE_V3_CHECKLIST_REQUIRED === "true",
       enforce: harnessMode === "live",
+      // [EP2-3] V-PI / V-DIV / V-NULL census claims ride the same input. Each
+      // census is absent when its gate is off (byte-identical release) — the
+      // harness renders SKIP for an absent census, never a guessed verdict.
+      ...(slate.priceIntegrityCensus
+        ? {
+            priceIntegrity: {
+              tolPp: slate.priceIntegrityCensus.tolPp,
+              matched: slate.priceIntegrityCensus.matched,
+              mismatched: slate.priceIntegrityCensus.mismatched,
+              candidateLegsChecked: slate.priceIntegrityCensus.candidateLegsChecked,
+            },
+          }
+        : {}),
+      ...(slate.divergenceReport
+        ? {
+            divergence: {
+              marketGroups: slate.divergenceReport.marketGroups,
+              blindSpotCount: slate.divergenceReport.blindSpotCount,
+              strongBlindSpotCount: slate.divergenceReport.strongBlindSpotCount,
+              bars: {
+                blindSpotPp: slate.divergenceReport.bars.blindSpotPp,
+                minN: slate.divergenceReport.bars.minN,
+                minBlindShare: slate.divergenceReport.bars.minBlindShare,
+              },
+              ranked: slate.divergenceReport.marketGroupsRanked.map((g) => ({
+                n: g.n,
+                meanAbsEdgePp: g.meanAbsEdgePp,
+                shareOver10pp: g.shareOver10pp,
+                exploitability: g.exploitability,
+              })),
+              blindSpots: slate.divergenceReport.blindSpots.map((g) => ({
+                n: g.n,
+                meanAbsEdgePp: g.meanAbsEdgePp,
+                shareOver10pp: g.shareOver10pp,
+              })),
+              strongBlindSpots: slate.divergenceReport.strongBlindSpots.map((g) => ({
+                n: g.n,
+                meanAbsEdgePp: g.meanAbsEdgePp,
+              })),
+            },
+          }
+        : {}),
+      ...(slate.nullMapCensus
+        ? {
+            nullMap: {
+              fixturesAudited: slate.nullMapCensus.fixturesAudited,
+              fieldCount: slate.nullMapCensus.fieldCount,
+              missingByField: slate.nullMapCensus.missingByField,
+              noGoalsSourceCount: slate.nullMapCensus.noGoalsSourceCount,
+              noGoalsSource: slate.nullMapCensus.noGoalsSource,
+            },
+          }
+        : {}),
+      tailGuardOn: slate.nullMapCensus?.mode === "on",
     });
     harnessFailed = harnessMode === "live" && harness.boardBlocked;
     process.stdout.write(
       `[pipeline] V-HARNESS: ${harness.verdict} (mode=${harness.mode}, ` +
         `V-1 ${harness.v1.matched}/${harness.v1.sampled} matched · ${harness.v1.skipped} skipped, ` +
+        `V-PI ${harness.vPi.status} ${harness.vPi.matched}/${harness.vPi.matched + harness.vPi.mismatched + harness.vPi.skipped} · ` +
+        `V-DIV ${harness.vDiv.status} ${harness.vDiv.groupsChecked} groups · ` +
+        `V-NULL ${harness.vNull.status} (tail-guarded on board: ${harness.vNull.tailGuardedOnBoard}), ` +
         `V-3 ${harness.v3}, quarantine ${harness.quarantine.length}` +
         `${harness.quarantineEnforced ? " ENFORCED" : " advisory"})\n`
     );

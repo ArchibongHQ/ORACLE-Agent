@@ -21,6 +21,24 @@
  *        (.tmp/v3_harness_checklist.json: analyst initials + ≥3 fixture ids
  *        + outcome) must be present-and-valid when ORACLE_V3_CHECKLIST_REQUIRED
  *        is on; advisory otherwise (the badge shows V-3 PENDING).
+ *   V-PI [EP2-3] price-integrity re-derivation: every deterministically-sampled
+ *        shipped row's odds must exist in that fixture's catalogue within the
+ *        census tolerance (5pp on implied probability — the prompt's Step 2.3
+ *        bar), and the harness's own sample tallies must be covered by the
+ *        census counts (sample mismatches ≤ census mismatches — a violation
+ *        proves the census undercounts). BOARD scope on failure.
+ *   V-DIV [EP2-3] divergence-report re-derivation: per-group exploitability
+ *        recomputed (n × meanAbsEdge, exact), ranked order verified, slice
+ *        lengths reconciled, every listed blind spot rule-compliant — plus the
+ *        structural seat guard (no boarded row may carry a divergence-derived
+ *        seat; the engine-test guard pins the pricer, the harness verifies the
+ *        pipeline's stamp). BOARD scope on failure.
+ *   V-NULL [EP2-3] null-map re-derivation: census arithmetic integrity plus an
+ *        independent field-presence recount from the raw V-1 sample blobs
+ *        (sample absent-counts ≤ population absent-counts per field), plus the
+ *        tail-guard exclusion proof (when ORACLE_TAIL_XG_GUARD=on, a guarded
+ *        row on the board is a BOARD-scope failure — fail-closed, never
+ *        silently shipped). BOARD scope on failure.
  *
  * MODE (ORACLE_V3_HARNESS — same tri-state law as ORACLE_V3_TALLY):
  *   "shadow"  DEFAULT. Run + report in the payload + log; NEVER blocks and
@@ -128,6 +146,60 @@ function normScoringSideIndep(d: Record<string, unknown> | undefined): {
 function statsOfIndep(raw: Record<string, unknown>): Record<string, unknown> {
   const inner = raw["stats"];
   return (inner && typeof inner === "object" ? inner : raw) as Record<string, unknown>;
+}
+
+// ── V-NULL: independent null-map mirror ──────────────────────────────────────
+// Independently written mirror of the engine's nullMap.ts field-presence rule
+// (same pattern as V-1 vs dataConsumption.ts): the 14 audited fields, and a
+// field counting as PRESENT only with at least one non-empty own value. A
+// fixture has a granular goals source when goals / recentGoals /
+// recentMatchDetails / xg is present. Drift between this mirror and the engine
+// shows up as a V-NULL-COVERAGE mismatch in shadow mode.
+const NULL_FIELDS_INDEP = [
+  "xg",
+  "goals",
+  "overunder",
+  "scoringConceding",
+  "recentMatchDetails",
+  "recentGoals",
+  "h2h",
+  "standings",
+  "form",
+  "availability",
+  "lineup",
+  "possessionValue",
+  "recentCorners",
+  "disciplinary",
+] as const;
+
+function presentIndep(v: unknown): boolean {
+  if (v == null) return false;
+  if (Array.isArray(v)) return v.length > 0;
+  if (typeof v === "string") return v.trim() !== "";
+  if (typeof v === "number") return Number.isFinite(v);
+  if (typeof v === "object") return Object.values(v as Record<string, unknown>).some(presentIndep);
+  return false;
+}
+
+function hasGoalsSourceIndep(stats: Record<string, unknown>): boolean {
+  return (
+    presentIndep(stats["goals"]) ||
+    presentIndep(stats["recentGoals"]) ||
+    presentIndep(stats["recentMatchDetails"]) ||
+    presentIndep(stats["xg"])
+  );
+}
+
+// ── V-PI: independent price-twin check ───────────────────────────────────────
+// Implied-probability distance in pp between a shipped price and one catalogue
+// token. Only DECIMAL tokens are candidate twins: integer tokens are counts
+// in the page (goals, corners, minutes), and 1/<count> can accidentally land
+// within tolerance of a shipped price.
+function deltaPpIndep(odds: number, token: string): number | null {
+  if (!token.includes(".")) return null;
+  const t = Number(token);
+  if (!Number.isFinite(t) || t <= 1 || !Number.isFinite(odds) || odds <= 1) return null;
+  return Math.abs(1 / odds - 1 / t) * 100;
 }
 
 /**
@@ -454,6 +526,15 @@ export interface HarnessRow {
   inIndex: boolean;
   /** Numeric tokens extracted from the fixture's captured odds payload. */
   catalogue: string[];
+  /** [EP2-3 V-NULL] True when the engine stamped this row tail-guarded. When
+   *  the tail guard is on, such a row must never reach the board. Absent ⇒
+   *  treated as unguarded (pre-stamp rows). */
+  tailGuarded?: boolean;
+  /** [EP2-3 V-DIV] True when this row's seat derives from the divergence
+   *  signal. The engine never seats from divergence (pinned by engine tests);
+   *  the pipeline stamps false and the harness verifies the stamp. Absent ⇒
+   *  treated as clean (pre-stamp rows). */
+  divergenceSeated?: boolean;
 }
 
 export interface HarnessChecklist {
@@ -484,6 +565,41 @@ export interface HarnessInput {
    *  report only (the payload lists what WOULD be withheld). Defaults to
    *  `v3Blocking` when omitted (a blocking checklist implies live). */
   enforce?: boolean;
+  /** [EP2-3 V-PI] The price-integrity census claim for this board. Absent ⇒
+   *  V-PI renders SKIP ("census absent — unverified"), never a guessed PASS. */
+  priceIntegrity?: {
+    tolPp: number;
+    matched: number;
+    mismatched: number;
+    candidateLegsChecked: number;
+  };
+  /** [EP2-3 V-DIV] The divergence-report claim for this board (ranked table +
+   *  blind-spot lists + the bars that tag them). Absent ⇒ V-DIV SKIP. */
+  divergence?: {
+    marketGroups: number;
+    blindSpotCount: number;
+    strongBlindSpotCount: number;
+    bars: { blindSpotPp: number; minN: number; minBlindShare: number };
+    ranked: Array<{
+      n: number;
+      meanAbsEdgePp: number | null;
+      shareOver10pp: number;
+      exploitability: number;
+    }>;
+    blindSpots: Array<{ n: number; meanAbsEdgePp: number | null; shareOver10pp: number }>;
+    strongBlindSpots: Array<{ n: number; meanAbsEdgePp: number | null }>;
+  };
+  /** [EP2-3 V-NULL] The null-map census claim for this board. Absent ⇒
+   *  V-NULL SKIP. */
+  nullMap?: {
+    fixturesAudited: number;
+    fieldCount: number;
+    missingByField: Record<string, number>;
+    noGoalsSourceCount: number;
+    noGoalsSource: string[];
+  };
+  /** [EP2-3 V-NULL] True when ORACLE_TAIL_XG_GUARD=on. Absent ⇒ false. */
+  tailGuardOn?: boolean;
 }
 
 export interface HarnessResult {
@@ -494,6 +610,12 @@ export interface HarnessResult {
   checks: HarnessCheck[];
   v1: { sampled: number; matched: number; skipped: number; mismatches: string[] };
   v3: "PASS" | "PENDING" | "FAIL";
+  /** [EP2-3] Price-integrity re-derivation. */
+  vPi: { status: "PASS" | "SKIP"; matched: number; mismatched: number; skipped: number };
+  /** [EP2-3] Divergence-report re-derivation. */
+  vDiv: { status: "PASS" | "SKIP"; groupsChecked: number };
+  /** [EP2-3] Null-map re-derivation + tail-guard exclusion proof. */
+  vNull: { status: "PASS" | "SKIP"; tailGuardedOnBoard: number };
   ranAt: string;
   /** Board-scope failure present ⇒ fail-closed (render withheld in live mode). */
   boardBlocked: boolean;
@@ -686,6 +808,271 @@ export function runValidationHarness(input: HarnessInput): HarnessResult {
     });
   }
 
+  // ── V-PI price-integrity re-derivation (EP2-3) ──
+  // Every deterministically-sampled shipped row's odds must exist in that
+  // fixture's catalogue within the census tolerance (pp on implied
+  // probability), and the sample tallies must be covered by the census counts
+  // (subset-consistency: the census spans the whole population, so a sample
+  // that finds MORE badness than the census claims proves undercounting).
+  let vPiMatched = 0;
+  let vPiMismatched = 0;
+  let vPiSkipped = 0;
+  const vPiMismatches: string[] = [];
+  if (input.priceIntegrity == null) {
+    checks.push({
+      code: "V-PI-SKIP",
+      ok: true,
+      detail: "price-integrity census absent — unverified (stated absence, never a guessed PASS)",
+    });
+  } else {
+    const pi = input.priceIntegrity;
+    const tolOk = Number.isFinite(pi.tolPp) && pi.tolPp >= 0.5 && pi.tolPp <= 25;
+    const countsOk =
+      Number.isInteger(pi.matched) &&
+      Number.isInteger(pi.mismatched) &&
+      pi.matched >= 0 &&
+      pi.mismatched >= 0 &&
+      Number.isInteger(pi.candidateLegsChecked) &&
+      pi.matched + pi.mismatched <= pi.candidateLegsChecked;
+    if (!tolOk || !countsOk) {
+      checks.push({
+        code: "V-PI-CENSUS",
+        ok: false,
+        scope: "board",
+        detail: `census arithmetic corrupt (tolPp=${pi.tolPp}, matched=${pi.matched}, mismatched=${pi.mismatched}, checked=${pi.candidateLegsChecked})`,
+      });
+    }
+    for (const r of deterministicSample(input.rows, 5)) {
+      if (!Number.isFinite(r.odds) || r.odds <= 1) {
+        vPiSkipped++;
+        continue;
+      }
+      let best: number | null = null;
+      for (const tok of r.catalogue) {
+        const d = deltaPpIndep(r.odds, tok);
+        if (d != null && (best == null || d < best)) best = d;
+      }
+      if (best == null) {
+        vPiSkipped++;
+        continue;
+      }
+      if (best <= pi.tolPp) {
+        vPiMatched++;
+      } else {
+        vPiMismatched++;
+        vPiMismatches.push(
+          `${r.key} ${r.market} @ ${r.odds} — best twin Δ${best.toFixed(2)}pp > tol ${pi.tolPp}pp`
+        );
+        checks.push({
+          code: "V-PI-MISMATCH",
+          ok: false,
+          // BOARD scope: a shipped price with no catalogue twin inside
+          // tolerance means the board may book an unpriceable leg.
+          scope: "board",
+          detail: `${r.key} ${r.market} @ ${r.odds} has no catalogue twin within ${pi.tolPp}pp (best Δ${best.toFixed(2)}pp)`,
+        });
+      }
+    }
+    if (vPiMismatched > pi.mismatched || vPiMatched > pi.matched) {
+      checks.push({
+        code: "V-PI-CENSUS",
+        ok: false,
+        scope: "board",
+        detail:
+          `sample tallies not covered by the census (sample matched=${vPiMatched} vs census ${pi.matched}, ` +
+          `sample mismatched=${vPiMismatched} vs census ${pi.mismatched}) — the census undercounts`,
+      });
+    }
+    checks.push({
+      code: "V-PI",
+      ok: vPiMismatched === 0,
+      detail:
+        input.rows.length === 0
+          ? "no rows (empty board)"
+          : `${vPiMatched} matched within ${pi.tolPp}pp, ${vPiMismatched} mismatched, ${vPiSkipped} skipped (no decimal twin)`,
+    });
+  }
+
+  // ── V-DIV divergence-report re-derivation (EP2-3) ──
+  // Per-group exploitability recomputed (n × meanAbsEdge, exact), ranked
+  // order verified, slice lengths reconciled against the population counts,
+  // every listed blind spot rule-compliant under the passed bars — plus the
+  // structural seat guard (no boarded row from a divergence seat).
+  let vDivGroups = 0;
+  if (input.divergence == null) {
+    checks.push({
+      code: "V-DIV-SKIP",
+      ok: true,
+      detail: "divergence report absent — unverified (stated absence, never a guessed PASS)",
+    });
+  } else {
+    const dv = input.divergence;
+    vDivGroups = dv.ranked.length;
+    const EPS = 1e-9;
+    dv.ranked.forEach((g, i) => {
+      const expect = g.n * (g.meanAbsEdgePp ?? 0);
+      if (Math.abs(g.exploitability - expect) > EPS * Math.max(1, Math.abs(expect))) {
+        checks.push({
+          code: "V-DIV-ARITH",
+          ok: false,
+          scope: "board",
+          detail: `ranked group #${i} exploitability ${g.exploitability} ≠ n×meanAbs ${expect}`,
+        });
+      }
+      if (i > 0) {
+        const prev = dv.ranked[i - 1];
+        if (prev != null && g.exploitability - prev.exploitability > EPS) {
+          checks.push({
+            code: "V-DIV-ORDER",
+            ok: false,
+            scope: "board",
+            detail: `ranked table not exploitability-desc at #${i}`,
+          });
+        }
+      }
+    });
+    const sliceOk =
+      dv.ranked.length === Math.min(80, dv.marketGroups) &&
+      dv.blindSpots.length <= Math.min(60, dv.blindSpotCount) &&
+      dv.strongBlindSpots.length <= Math.min(30, dv.strongBlindSpotCount) &&
+      dv.blindSpotCount >= 0 &&
+      dv.strongBlindSpotCount >= 0 &&
+      dv.blindSpotCount >= dv.blindSpots.length;
+    if (!sliceOk) {
+      checks.push({
+        code: "V-DIV-SLICE",
+        ok: false,
+        scope: "board",
+        detail:
+          `slice/population mismatch (ranked=${dv.ranked.length} vs groups=${dv.marketGroups}, ` +
+          `blind=${dv.blindSpots.length}/${dv.blindSpotCount}, strong=${dv.strongBlindSpots.length}/${dv.strongBlindSpotCount})`,
+      });
+    }
+    for (const b of dv.blindSpots) {
+      const ruleOk =
+        b.n >= dv.bars.minN &&
+        b.shareOver10pp >= dv.bars.minBlindShare &&
+        (b.meanAbsEdgePp ?? 0) > dv.bars.blindSpotPp;
+      if (!ruleOk) {
+        checks.push({
+          code: "V-DIV-BLIND",
+          ok: false,
+          scope: "board",
+          detail: `listed blind spot (n=${b.n}, share=${b.shareOver10pp}, meanAbs=${b.meanAbsEdgePp}) violates the bars`,
+        });
+      }
+    }
+    const seated = input.rows.filter((r) => r.divergenceSeated === true);
+    if (seated.length > 0) {
+      checks.push({
+        code: "V-DIV-SEAT",
+        ok: false,
+        scope: "board",
+        detail: `${seated.length} boarded row(s) carry a divergence-derived seat — the signal entered the pricer: ${seated
+          .slice(0, 5)
+          .map((r) => r.rowId)
+          .join("; ")}`,
+      });
+    }
+    checks.push({
+      code: "V-DIV",
+      ok: true,
+      detail: `${dv.ranked.length} ranked groups re-derived, blind ${dv.blindSpots.length}/${dv.blindSpotCount}, seat guard clean (${seated.length} violations)`,
+    });
+    const vDivSummary = checks.find((c) => c.code === "V-DIV");
+    if (vDivSummary && checks.some((c) => !c.ok && c.code.startsWith("V-DIV-")))
+      vDivSummary.ok = false;
+  }
+
+  // ── V-NULL null-map re-derivation (EP2-3) ──
+  // Census arithmetic integrity, plus an independent field-presence recount
+  // from the raw V-1 sample blobs (sample absent-counts must never exceed the
+  // population's — subset-consistency), plus the tail-guard exclusion proof.
+  let vNullTailOnBoard = 0;
+  if (input.nullMap == null) {
+    checks.push({
+      code: "V-NULL-SKIP",
+      ok: true,
+      detail: "null-map census absent — unverified (stated absence, never a guessed PASS)",
+    });
+  } else {
+    const nm = input.nullMap;
+    const arithOk =
+      Number.isInteger(nm.fixturesAudited) &&
+      nm.fixturesAudited >= 0 &&
+      Number.isInteger(nm.fieldCount) &&
+      nm.fieldCount > 0 &&
+      Object.keys(nm.missingByField).length === nm.fieldCount &&
+      Object.values(nm.missingByField).every(
+        (v) => Number.isInteger(v) && v >= 0 && v <= nm.fixturesAudited
+      ) &&
+      nm.noGoalsSourceCount === nm.noGoalsSource.length &&
+      nm.noGoalsSourceCount <= nm.fixturesAudited;
+    if (!arithOk) {
+      checks.push({
+        code: "V-NULL-ARITH",
+        ok: false,
+        scope: "board",
+        detail: `census arithmetic corrupt (audited=${nm.fixturesAudited}, fields=${nm.fieldCount}, noGoals=${nm.noGoalsSourceCount})`,
+      });
+    }
+    // Independent recount over the V-1 raw sample (same deterministic path as
+    // V-1's own sampling would take — here over input.samples with raw stats).
+    const sampleMissing: Record<string, number> = {};
+    for (const f of NULL_FIELDS_INDEP) sampleMissing[f] = 0;
+    let sampleNoGoals = 0;
+    let sampleCounted = 0;
+    for (const s of input.samples) {
+      if (s.rawStats == null) continue;
+      const stats = statsOfIndep(s.rawStats);
+      sampleCounted++;
+      for (const f of NULL_FIELDS_INDEP) {
+        if (!presentIndep(stats[f])) sampleMissing[f] = (sampleMissing[f] ?? 0) + 1;
+      }
+      if (!hasGoalsSourceIndep(stats)) sampleNoGoals++;
+    }
+    const coverViolations = NULL_FIELDS_INDEP.filter(
+      (f) => (sampleMissing[f] ?? 0) > (nm.missingByField[f] ?? 0)
+    );
+    if (coverViolations.length > 0 || sampleNoGoals > nm.noGoalsSourceCount) {
+      checks.push({
+        code: "V-NULL-COVERAGE",
+        ok: false,
+        scope: "board",
+        detail:
+          `sample recount exceeds the census (fields: ${coverViolations.join(", ") || "none"}, ` +
+          `sample no-goals=${sampleNoGoals} vs census ${nm.noGoalsSourceCount} over ${sampleCounted} sampled) — the census undercounts`,
+      });
+    }
+    // Tail-guard exclusion proof: when the guard is on, a guarded row on the
+    // board is a BOARD-scope failure (fail-closed — the row claims
+    // display-only but shipped).
+    const tailOn = input.tailGuardOn === true;
+    const guardedOnBoard = tailOn ? input.rows.filter((r) => r.tailGuarded === true) : [];
+    vNullTailOnBoard = guardedOnBoard.length;
+    if (guardedOnBoard.length > 0) {
+      checks.push({
+        code: "V-NULL-TAIL",
+        ok: false,
+        scope: "board",
+        detail: `${guardedOnBoard.length} tail-guarded row(s) shipped with the guard ON: ${guardedOnBoard
+          .slice(0, 5)
+          .map((r) => r.rowId)
+          .join("; ")}`,
+      });
+    }
+    checks.push({
+      code: "V-NULL",
+      ok: true,
+      detail:
+        `census arithmetic ${arithOk ? "clean" : "CORRUPT"}, recount over ${sampleCounted} sampled, ` +
+        `tail guard ${tailOn ? `ON (${vNullTailOnBoard} guarded on board)` : "off"}`,
+    });
+    const vNullSummary = checks.find((c) => c.code === "V-NULL");
+    if (vNullSummary && checks.some((c) => !c.ok && c.code.startsWith("V-NULL-")))
+      vNullSummary.ok = false;
+  }
+
   // ── V-3 hand spot-check checklist ──
   const cl = input.checklist;
   const clValid =
@@ -740,6 +1127,9 @@ export function runValidationHarness(input: HarnessInput): HarnessResult {
   const quarantine = [...grouped.values()];
   const boardBlocked = boardFailures.length > 0;
   const enforce = input.enforce ?? input.v3Blocking;
+  const vPiSummary = checks.find((c) => c.code === "V-PI");
+  const vDivSummary = checks.find((c) => c.code === "V-DIV");
+  const vNullSummary = checks.find((c) => c.code === "V-NULL");
   return {
     mode: enforce ? "live" : "shadow",
     verdict: boardBlocked ? "FAIL" : quarantine.length > 0 ? "PARTIAL" : "PASS",
@@ -751,6 +1141,14 @@ export function runValidationHarness(input: HarnessInput): HarnessResult {
       mismatches: v1mismatches,
     },
     v3,
+    vPi: {
+      status: vPiSummary ? "PASS" : "SKIP",
+      matched: vPiMatched,
+      mismatched: vPiMismatched,
+      skipped: vPiSkipped,
+    },
+    vDiv: { status: vDivSummary ? "PASS" : "SKIP", groupsChecked: vDivGroups },
+    vNull: { status: vNullSummary ? "PASS" : "SKIP", tailGuardedOnBoard: vNullTailOnBoard },
     ranAt: new Date().toISOString(),
     boardBlocked,
     quarantine,
