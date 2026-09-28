@@ -123,6 +123,18 @@ export function sha256File(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
+/** sha256 of the same bytes with CRLF collapsed to LF — the PLATFORM-STABLE view.
+ *  `.gitattributes` pins this tree to `* text=auto eol=lf`, so MANIFEST.sha256
+ *  must be hashed over LF bytes; a manifest generated from a CRLF worktree
+ *  verifies on the Windows dev box and drifts on CI's LF checkout. That exact
+ *  incident (6 entries, 2026-09-28) is why `evidCorpusReplay.test.ts` asserts
+ *  this view too — it fails locally on the box that would reintroduce it.
+ *  latin1 in/out is a byte-preserving round-trip (no UTF-8 re-encoding). */
+export function sha256FileLf(path: string): string {
+  const lf = readFileSync(path).toString("latin1").replace(/\r\n/g, "\n");
+  return createHash("sha256").update(lf, "latin1").digest("hex");
+}
+
 /** Parse MANIFEST.sha256 → Map<filename, sha256>. `#` lines and blanks ignored. */
 export function readEvidManifest(dir = EVID_FIXTURE_DIR): Map<string, string> {
   const path = join(dir, "MANIFEST.sha256");

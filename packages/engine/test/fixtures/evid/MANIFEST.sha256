@@ -5,11 +5,20 @@
 # OUT of the repo behind ORACLE_EVID_DIR, sha256-verified by loadEvidCorpus.ts.
 #
 # Format: <sha256>  <filename>   (sha256sum-compatible, two space separator)
-# Regenerate:  python -c "import hashlib,os;d='packages/engine/test/fixtures/evid';[print(hashlib.sha256(open(os.path.join(d,f),'rb').read()).hexdigest(),' '+f) for f in sorted(os.listdir(d)) if f!='MANIFEST.sha256']"
+#
+# LINE ENDINGS ARE PART OF THE FREEZE. .gitattributes pins this tree to LF
+# (`* text=auto eol=lf`), so every hash below is over LF BYTES. Regenerating from a
+# CRLF worktree (the 2026-09-28 incident) produced a manifest that verified on the
+# Windows dev box and drifted on CI's LF checkout — 6 entries, caught only in CI.
+# The regeneration command therefore normalises CRLF->LF before hashing, and
+# `evidCorpusReplay.test.ts` asserts the LF-canonical invariant so a CRLF
+# regeneration fails LOCALLY instead of in CI.
+# Regenerate:  python -c "import hashlib,os;d='packages/engine/test/fixtures/evid';[print(hashlib.sha256(open(os.path.join(d,f),'rb').read().replace(b'\r\n',b'\n')).hexdigest(),' '+f) for f in sorted(os.listdir(d)) if f!='MANIFEST.sha256']"
 # Any drift below = the corpus changed; that is an EXPLICIT event, never a silent one.
-df928ceae0ba21e59f081b8d11e8d41aa903be0f2d3a7cb879b3c88234502650  index.txt
-e8b6621591752fcb5d3b4ca044248ddb976d2c6dc79e7b59dc42e17287db4a4d  owner_prices.txt
-c917f3c8f73612b548f684e96dc3ad07fc33d2f84c2d2e528d2938c329733ea4  prices_sel.txt
-4360f75b92567406355b7754f4250e4a78f5d27ca2d85784f497e6c493828fa9  prices_sel2.txt
-1db2e85aeb34c710d6725cfc13d4b80c9a9e5b25e29d7dc26b7f990e7e4e385c  tally2.txt
-44f62794a6a326eafaeb1b91aea6a03e934b0ca28517308f55a7a1b688c64d3f  tally2_board.txt
+
+cf85ea689d9f56e91392b56d27197127ff39f643f7e945665fddeb5e7615245c  index.txt
+9cb8588154a398750cdf603558a1e90bc76bfe896057039ddb1d27a2997c0e4f  owner_prices.txt
+8a5fd087328da32e84e1cf041f539842a2e9f740cb60e61acf68fd96ce829cdd  prices_sel.txt
+ab899d073a221155cf875922ffd13ddf6c2f51a269c572ea4784efa8ec3753be  prices_sel2.txt
+c08cb361d053a5bb0b265909a35caad08d8d467b89ee91013821af87b1c93833  tally2.txt
+5e6c6655ff5a25531426b7afacebdf2c34e7cb1e37437b63191c51ec8854f799  tally2_board.txt

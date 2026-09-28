@@ -17,6 +17,8 @@
  *  different code path is the corpus-scale V-1 check — the same discipline the
  *  E10 harness applies to the live board.
  */
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { familyLadder, LADDER_ORDER, leagueTier } from "../src/index.js";
 import {
@@ -25,7 +27,13 @@ import {
   rederiveHt,
   rederiveSuppression,
 } from "./analysis/evidReplay.js";
-import { loadEvidCorpus, loadHeavyEvidDirs } from "./analysis/loadEvidCorpus.js";
+import {
+  EVID_FIXTURE_DIR,
+  loadEvidCorpus,
+  loadHeavyEvidDirs,
+  readEvidManifest,
+  sha256FileLf,
+} from "./analysis/loadEvidCorpus.js";
 
 const corpus = loadEvidCorpus();
 
@@ -35,6 +43,24 @@ describe("[E11 / B2] frozen evid corpus — freeze integrity", () => {
       []
     );
     expect(corpus.missing, "a committed expectation artifact is missing").toEqual([]);
+  });
+
+  it("MANIFEST.sha256 hashes LF bytes — the corpus is LF-pinned by .gitattributes", () => {
+    // 2026-09-28: this manifest had been regenerated on a CRLF Windows worktree while
+    // `.gitattributes` pins `evid/` to `eol=lf`. Every entry therefore matched the dev
+    // box and drifted on CI's LF checkout — 6 hash drifts, red only in CI. Asserting
+    // the LF-normalised view makes that regeneration fail HERE, on the machine that
+    // would produce it, with the repair in the message instead of in a CI log.
+    const notLfHashed: string[] = [];
+    for (const [name, expected] of readEvidManifest()) {
+      const path = join(EVID_FIXTURE_DIR, name);
+      if (!existsSync(path)) continue; // absent entries are corpus.missing's job
+      if (sha256FileLf(path) !== expected) notLfHashed.push(name);
+    }
+    expect(
+      notLfHashed,
+      "regenerate MANIFEST.sha256 over LF bytes (command in its header; `git checkout -- packages/engine/test/fixtures/evid` restores an LF worktree)"
+    ).toEqual([]);
   });
 
   it("holds the frozen corpus shape (120 index rows / 120 tally rows / 44 board rows)", () => {
