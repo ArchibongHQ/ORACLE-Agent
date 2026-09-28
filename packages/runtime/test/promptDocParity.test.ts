@@ -10,10 +10,10 @@ import {
 import { V3_COMPLETENESS_WEIGHTS } from "../src/goalsV3/completeness.js";
 
 // ── Doc/code parity (runtime-owned constants) ────────────────────────────────
-// Engine can't import runtime and vice-versa, so the v5.1 parity check is split:
+// Engine can't import runtime and vice-versa, so the v6 parity check is split:
 // this file asserts the runtime-owned PARITY tables (completeness weights, feed-
 // integrity thresholds); packages/engine/test/promptDocParity.test.ts asserts the
-// engine-owned gating tables. See docs/prompts/unified-markets-analysis-prompt-v5.1.md.
+// engine-owned gating tables + the Episode-2 law anchors. See docs/prompts/unified-markets-analysis-prompt-v6.md.
 const DOC_PATH = join(
   dirname(fileURLToPath(import.meta.url)),
   "..",
@@ -21,7 +21,7 @@ const DOC_PATH = join(
   "..",
   "docs",
   "prompts",
-  "unified-markets-analysis-prompt-v5.1.md"
+  "unified-markets-analysis-prompt-v6.md"
 );
 const DOC = readFileSync(DOC_PATH, "utf8");
 
@@ -29,7 +29,7 @@ const DOC = readFileSync(DOC_PATH, "utf8");
 function kvFromDoc(name: string): Record<string, number> {
   const anchor = `<!-- PARITY:${name} -->`;
   const start = DOC.indexOf(anchor);
-  if (start === -1) throw new Error(`anchor ${anchor} not found in v5.1 doc`);
+  if (start === -1) throw new Error(`anchor ${anchor} not found in v6 doc`);
   const lines = DOC.slice(start + anchor.length).split("\n");
   const out: Record<string, number> = {};
   let seenTable = false;
@@ -51,7 +51,7 @@ function kvFromDoc(name: string): Record<string, number> {
   return out;
 }
 
-describe("v5.1 prompt-doc parity — runtime constants", () => {
+describe("v6 prompt-doc parity — runtime constants", () => {
   it("COMPLETENESS_WEIGHTS match V3_COMPLETENESS_WEIGHTS", () => {
     const doc = kvFromDoc("COMPLETENESS_WEIGHTS");
     for (const [field, weight] of Object.entries(V3_COMPLETENESS_WEIGHTS)) {

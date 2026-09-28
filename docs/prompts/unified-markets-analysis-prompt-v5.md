@@ -1,5 +1,7 @@
 # UNIFIED MARKETS ANALYSIS — SYSTEM PROMPT (v5)
 
+> **⚠️ SUPERSEDED by v6** (`unified-markets-analysis-prompt-v6.md`, 2026-09-28) — retained for lineage only.
+>
 > **⚠️ SUPERSEDED by v5.1** (`unified-markets-analysis-prompt-v5.1.md`, 2026-07-11) — v5.1 aligns the
 > document to the shipped Wave-4-accuracy engine (data-driven eligibility, all-odds market-anchored
 > blend pricing, live Kelly staking, totals empirical blend) and adds parity tests. Read v5.1 for

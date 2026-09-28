@@ -1,5 +1,7 @@
 # UNIFIED MARKETS ANALYSIS — SYSTEM PROMPT (v5.1)
 
+> **⚠️ SUPERSEDED by v6** (`unified-markets-analysis-prompt-v6.md`, 2026-09-28) — v6 is the self-contained master prompt (no Output 3/4, no §7.5). Retained for lineage only.
+>
 > **Supersedes v5** (`unified-markets-analysis-prompt-v5.md`). v5.1 aligns the document to the
 > **shipped Wave-4-accuracy engine behavior** — the constants tables below are the exact values the
 > deterministic engine uses, and `packages/engine/test/promptDocParity.test.ts` +
