@@ -312,19 +312,14 @@ export async function sendGoalsSlip(
  *  own slips. Mirrors slateOutputs.ts's formatMiniAccaAppendix's "always
  *  render a line, even when a tier is empty" convention — never silent. */
 function buildGoalsAppendixNote(selection: GoalsSelectionResult): string {
+  // EP2-2 (owner ruling 2026-09-28): mini-ACCA / high-odds / mid-odds views
+  // are retired — the appendix carries the top-picks line only. The retired
+  // fields stay on the selection object as internal-only; do not re-add them
+  // here.
   const parts: string[] = [
     `top picks (EV-max, ${selection.shortSlipLegs.length} legs): ` +
       `${(selection.shortSlipCombinedProb * 100).toFixed(1)}% @ ${selection.shortSlipCombinedOdds.toFixed(2)}`,
   ];
-  parts.push(
-    selection.miniAccaLegs.length > 0
-      ? `mini-ACCA (${selection.miniAccaLegs.length} legs, cross-league): ` +
-          `${(selection.miniAccaCombinedProb * 100).toFixed(1)}% @ ${selection.miniAccaCombinedOdds.toFixed(2)} ` +
-          `(true EV ${(selection.miniAccaTrueEv * 100).toFixed(1)}%)`
-      : "mini-ACCA: skipped (fewer than 2 cross-league legs qualified)"
-  );
-  parts.push(`high-odds ≥4.00: ${selection.outputBLegs.length} legs`);
-  parts.push(`mid-odds 2.50–3.99: ${selection.outputCLegs.length} legs`);
   return `goals supplement — ${parts.join(" · ")}`;
 }
 
@@ -355,7 +350,7 @@ export async function finalizeGoalsSelection(
 ): Promise<void> {
   process.stdout.write(
     `[goals] long=${selection.legs.length}/${selection.target} short=${selection.shortSlipLegs.length} ` +
-      `miniAcca=${selection.miniAccaLegs.length} outputB=${selection.outputBLegs.length} outputC=${selection.outputCLegs.length} ` +
+      // EP2-2: miniAcca/outputB/outputC counters retired from the log line.
       `(over15=${selection.counts.over15} over25=${selection.counts.over25} ` +
       `teamover05=${selection.counts.teamOver05}; qualified=${selection.qualified} of ${selection.analysed})\n`
   );
@@ -382,6 +377,9 @@ export async function finalizeGoalsSelection(
     analysed: selection.analysed,
     topPicksLegs: selection.shortSlipLegs.length,
     lotteryLegs: selection.legs.length,
+    // EP2-2: the retired-view counts below are internal-only heartbeat state
+    // (no delivered surface reads them anymore). Kept for forensics; the bot
+    // /goals and /status messages and the worker log no longer print them.
     miniAccaLegs: selection.miniAccaLegs.length,
     outputBLegs: selection.outputBLegs.length,
     outputCLegs: selection.outputCLegs.length,

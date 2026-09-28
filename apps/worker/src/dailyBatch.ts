@@ -25,7 +25,6 @@ import {
   fetchTodaysFixtures,
   findSidecarDetail,
   formatMarketCoverageNote,
-  formatMiniAccaAppendix,
   formatSlateGateLog,
   loadSportyBetIndex,
   ORACLE_PRIORITY_LEAGUES,
@@ -341,18 +340,12 @@ export async function runDailyBatch(
     });
     process.stdout.write(
       `[markets-v3] ALL-MARKETS OUTPUT A:${v3Outputs.outputA.length} ` +
-        `B:${v3Outputs.outputB.miniAcca.length}legs C:${v3Outputs.outputC.length} ` +
-        `D:${v3Outputs.outputD.length} — ${v3Outputs.sanityLine}\n`
+        // EP2-2 (owner ruling 2026-09-28): Output B/C/D stay internal-only —
+        // never printed on a delivered surface. Do not re-add those counts.
+        `— ${v3Outputs.sanityLine}\n`
     );
     if (v3Outputs.skewShrinkLine)
       process.stdout.write(`[markets-v3] ${v3Outputs.skewShrinkLine}\n`);
-    // v5-prompt §7.5 mini-ACCA appendix (wave-1, 2026-07-10) — logged and folded
-    // into the delivered summary alongside the sanity/skew lines below. Always
-    // a string (formatMiniAccaAppendix renders an explicit skip note rather
-    // than nothing when fewer than 2 Class S/M legs qualified), so the daily
-    // Telegram message always states the appendix's outcome one way or another.
-    const miniAccaAppendixLine = formatMiniAccaAppendix(v3Outputs.miniAccaAppendix);
-    process.stdout.write(`[markets-v3] ${miniAccaAppendixLine}\n`);
 
     // [Phase 2, two-tier slate] Single selection path: delivered slate = the
     // cross-fixture pattern-aware pool, default "on". config.unifiedSlate
@@ -392,11 +385,10 @@ export async function runDailyBatch(
       summary.actionable = curateActionableByV3Outputs(summary.actionable, v3Outputs.outputA, 50);
       summary.actionableCount = summary.actionable.length;
     }
-    // BatchSummary (packages/notify) has no dedicated mini-ACCA field — reusing
-    // the existing free-text sanityNote (already rendered verbatim by
-    // formatSummaryText/Html in @oracle/notify) rather than touching that
-    // package, which is out of this workstream's edit scope.
-    summary.sanityNote = [v3Outputs.sanityLine, v3Outputs.skewShrinkLine, miniAccaAppendixLine]
+    // BatchSummary (packages/notify) has no dedicated mini-ACCA field — and
+    // EP2-2 retires that appendix entirely, so the sanity note carries only
+    // the sanity/skew lines now.
+    summary.sanityNote = [v3Outputs.sanityLine, v3Outputs.skewShrinkLine]
       .filter((line): line is string => Boolean(line))
       .join("\n");
 

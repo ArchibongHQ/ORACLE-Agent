@@ -866,9 +866,9 @@ if (!IS_ONE_SHOT) {
   // when fresh); runGoalsBatch's discovery funnel (mechanical pre-filter ->
   // Sonnet screen) runs over the FULL SportyBet pool independently of
   // whatever subset runDailyBatch analyzed, using the same fresh morning
-  // odds. Delivery: runDailyBatch sends the v5 Phase 7 four-output message
-  // (Outputs A-D + mini-ACCA appendix — see slateOutputs.ts); runGoalsBatch
-  // sends its own single consolidated "goals supplement" message (was five
+  // odds. Delivery: runDailyBatch sends the Output-A message (EP2-2: Outputs
+  // B-D + mini-ACCA appendix retired, internal-only — see slateOutputs.ts);
+  // runGoalsBatch sends its own single consolidated "goals supplement" message (was five
   // separate slips — see goalsAccumulator.ts's finalizeGoalsSelection).
   // [Phase 5, scrape-triggered batch] This is now the FALLBACK slot, not the
   // primary trigger — on a normal morning, onScrapeComplete above already

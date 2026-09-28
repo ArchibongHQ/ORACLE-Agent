@@ -67,7 +67,12 @@ export function crossBatchVetoKeys(
 
 /** Applies the cross-batch veto — same keep()/recompute shape as
  *  applySlateVerdicts (slateArbiter.ts), veto-only (no flag annotation: this
- *  isn't an LLM soft-call, there's nothing to annotate for). */
+ *  isn't an LLM soft-call, there's nothing to annotate for).
+ *
+ *  EP2-2 (owner ruling 2026-09-28): outputBLegs/outputCLegs/miniAccaLegs are
+ *  internal-only fields — the veto still covers them so stored state stays
+ *  consistent, but nothing delivered may print them. Do not add a delivery
+ *  surface for these pools. */
 export function applyCrossBatchVeto(
   selection: GoalsSelectionResult,
   vetoes: Map<string, string>

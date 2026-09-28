@@ -314,7 +314,7 @@ function helpText(forAdmin: boolean): string {
     "*ORACLE — Available Commands*\n",
     "*Analysis & Picks*",
     "/today — Today's picks summary with fixture count, actionable picks, and booking code",
-    "/goals — Today's goals ACCA slips (top picks, lottery, mini-ACCA, Output B/C)",
+    "/goals — Today's goals ACCA slips (top picks, lottery)",
     "/picks — Reprint actionable picks from the most recent batch",
     "/yesterday — Yesterday's resolved fixtures and realised CLV scores",
     "/analyze _Home vs Away_ \\[league\\] — Run an ad-hoc analysis on any fixture right now",
@@ -364,7 +364,7 @@ async function handleStatus(chatId: string): Promise<void> {
   const batch = hb.lastBatch;
   const resolve = hb.lastResolve;
   const gb = hb.lastGoalsBatch as
-    | { at?: string; topPicksLegs?: number; lotteryLegs?: number; miniAccaLegs?: number }
+    | { at?: string; topPicksLegs?: number; lotteryLegs?: number }
     | undefined;
   const lines: string[] = ["*ORACLE Status*\n"];
 
@@ -383,7 +383,7 @@ async function handleStatus(chatId: string): Promise<void> {
     const gbAge = Math.round((Date.now() - new Date(gb.at).getTime()) / 60_000);
     lines.push(
       `\n⚽ *Last goals ACCA:* ${gb.at.slice(0, 16).replace("T", " ")} UTC _(${gbAge}m ago)_\n` +
-        `   Top Picks: ${String(gb.topPicksLegs ?? 0)} | Lottery: ${String(gb.lotteryLegs ?? 0)} | Mini: ${String(gb.miniAccaLegs ?? 0)}`
+        `   Top Picks: ${String(gb.topPicksLegs ?? 0)} | Lottery: ${String(gb.lotteryLegs ?? 0)}`
     );
   } else {
     lines.push("\n⚽ No goals ACCA run recorded. Use /goals-run (admin) or wait for 09:40 WAT.");
@@ -486,9 +486,6 @@ async function handleGoals(chatId: string): Promise<void> {
         analysed?: number;
         topPicksLegs?: number;
         lotteryLegs?: number;
-        miniAccaLegs?: number;
-        outputBLegs?: number;
-        outputCLegs?: number;
         target?: number;
         topPicksBooked?: boolean;
         lotteryBooked?: boolean;
@@ -518,9 +515,8 @@ async function handleGoals(chatId: string): Promise<void> {
     `*Slips*`,
     `🎯 Top Picks: ${String(gb.topPicksLegs ?? 0)} legs${gb.topPicksBooked ? " · booked ✅" : ""}`,
     `🎰 Lottery: ${String(gb.lotteryLegs ?? 0)}/${String(gb.target ?? 39)} legs${gb.lotteryBooked ? " · booked ✅" : ""}`,
-    `🏆 Mini-ACCA: ${String(gb.miniAccaLegs ?? 0)} legs (cross-league)`,
-    `💎 Output B (odds ≥4.0): ${String(gb.outputBLegs ?? 0)} legs`,
-    `🔵 Output C (odds 2.5–4.0): ${String(gb.outputCLegs ?? 0)} legs`,
+    // EP2-2 (owner ruling 2026-09-28): Output 3 / Output 4 / mini-ACCA are
+    // retired — never printed here again. Do not re-add these lines.
   ];
 
   if (!isToday) {
@@ -607,7 +603,6 @@ async function handleReport(chatId: string, dateArg?: string): Promise<void> {
     `ℹ️ No report data for ${date} — SportyBet hasn't been scraped for that date. ${isAdmin(chatId) ? "Use /scrape to run scrape → analysis → HTML report." : "Check back after the next scrape."}`
   );
 }
-
 
 /** On-demand raw-fixture-data report (the scrape report, distinct from /report's
  *  engine-decision report) — fires immediately whenever asked, not just on the
@@ -864,7 +859,10 @@ async function handleScrape(chatId: string): Promise<void> {
       const html = findDeliverableHtml(REPORTS_DIR, date);
       if (html.length) {
         await sendHtmlFiles(chatId, html, `ORACLE report — ${date}`);
-        await sendTo(chatId, "✅ Scrape complete — analysis finished and the HTML report is above.");
+        await sendTo(
+          chatId,
+          "✅ Scrape complete — analysis finished and the HTML report is above."
+        );
         return;
       }
 

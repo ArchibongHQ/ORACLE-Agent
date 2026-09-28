@@ -45,7 +45,10 @@ export function slateLegKey(leg: GoalsLeg): string {
 }
 
 /** Exported for reuse by goalsV3/crossBatchVeto.ts (PR-13) — same
- *  dedupe-across-all-five-outputs logic, not a separately-maintained copy. */
+ *  dedupe-across-all-five-outputs logic, not a separately-maintained copy.
+ *  EP2-2: the Output B/C + mini-ACCA pools below are internal-only (retired
+ *  from every delivered surface) — they stay in the dedupe set so stored
+ *  state stays consistent. Do not render them anywhere delivered. */
 export function dedupeLegs(selection: GoalsSelectionResult): GoalsLeg[] {
   const seen = new Map<string, GoalsLeg>();
   for (const pool of [

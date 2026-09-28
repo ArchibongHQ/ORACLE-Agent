@@ -272,10 +272,10 @@ function renderSlip(
 </div>`;
 }
 
-/** Renders the daily goals-ACCA selection (top picks / 39-leg lottery /
- *  mini-ACCA / Output B / Output C) — previously worker-> Telegram/email
- *  only, now also visible on the web. `artifact` is null when no run has
- *  happened yet for the requested date. */
+/** Renders the daily goals-ACCA selection (top picks / 39-leg lottery).
+ *  EP2-2 (owner ruling 2026-09-28): mini-ACCA / Output B / Output C are
+ *  retired and never rendered here — do not re-add those sections.
+ *  `artifact` is null when no run has happened yet for the requested date. */
 export function renderGoalsPage(date: string, artifact: GoalsArtifact | null): string {
   const body = !artifact
     ? `<p class="hint" style="margin-top:40px">No goals-ACCA run found for ${esc(date)} yet.</p>`
@@ -292,20 +292,7 @@ export function renderGoalsPage(date: string, artifact: GoalsArtifact | null): s
           artifact.selection.combinedProb,
           artifact.selection.combinedOdds
         ),
-        renderSlip(
-          "Mini-ACCA",
-          artifact.selection.miniAccaLegs,
-          artifact.selection.miniAccaCombinedProb,
-          artifact.selection.miniAccaCombinedOdds,
-          artifact.selection.miniAccaTrueEv
-        ),
-        renderSlip("Output B (odds ≥ 4.00)", artifact.selection.outputBLegs, undefined, undefined),
-        renderSlip(
-          "Output C (2.50 ≤ odds < 4.00)",
-          artifact.selection.outputCLegs,
-          undefined,
-          undefined
-        ),
+        // EP2-2: Mini-ACCA / Output B / Output C retired — never rendered.
       ].join("\n");
 
   return `<!DOCTYPE html>
