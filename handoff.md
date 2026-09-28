@@ -1,4 +1,346 @@
-# ⭐ CURRENT — 2026-09-27 10:25 WAT (cont. 1): **P0 ENGINE-CORRECTNESS BATCH SHIPPED + DIST/WORKER/BOT REBUILD CYCLE CLOSED** — commit `63569ad` (pushed `origin/main`). Engine `oracleBetMarketEngine.ts` (+429/−83): **B1 Shin de-vig REPAIRED** (the old code rescales the whole book inside the iteration, so no root ever existed and a phantom negative favourite edge was reported — e.g. −22.8pp on a `1.60/4.00/6.00` book; now a true bracket over the raw inverse odds, NO rescale, returns `null` when there is no root) · **B2 union legs** (`home_or_under25`/`away_or_under25` double-counted the intersection; now inclusion–exclusion) · **B3 family classifier** routed through `familyOfMarketType` (closed a hole that let unclassified types reach pricing) · **B4 fail-closed pricing** (`marketProbFromLambda` → `null` for unknown types, all 8 call sites fail closed, malformed Goal-Bounds type → `null`) · **P1-7 run-context determinism** · **AH ladder symmetry + complement involution**. New dependency-free property suite `test/engineInvariants.test.ts` (33 tests, seeded LCG, no `fast-check` — it was never installed). **Engine 71 files / 1416 tests green · `tsc` 0 errors · lint state byte-identical to pre-change** (1 PRE-EXISTING `assist/source/organizeImports` error + 10 infos — PROVEN unchanged by `git checkout HEAD~1` on the file; my diff's first hunk is `@@ -234`, so the import block at 52–113 is untouched). Kill-switch: `ORACLE_SHIN_DEVIG=off` restores legacy byte-identically.
+# ⭐ CURRENT — 2026-09-28 (planning session): **EPISODE-2 IMPLEMENTATION PLAN — "THE PROMPT AS ENGINE LAW"** · PLAN ONLY, NO CODE CHANGED
+
+> **Read this box first.** This section is a **PLAN**, not a report. Nothing in it has been executed: no source file, artifact, board, `.env` or service was touched in this session. The only writes were this document and `docs/IMPLEMENTATION_CHECKLIST.md` (**Workstream D** — same items, prioritised). Execute top-down in a later session; each item closes only when its proof artifact exists.
+
+## 0. What the owner asked for (one paragraph)
+
+Make the delivered analysis actually obey the owner's prompt: analyse every fixture, explain every exclusion, ship a **Value Board** of up to **N = 39** picks filled by tier under caps (never padded), **prefer goals markets** because they carry the densest multi-source corroboration, show every pick's **variance band** and **corroboration count with quoted raw evidence**, build the slip to the prompt's own stake rule (**singles volume layer; no accumulator over 4 legs** — never a 10-leg acca), add a **BETTABLE BY** chip so the card stays usable after kick-off, ship the **Mispricing Report** as a first-class co-deliverable, and put the prompt itself into the repo as **v6** with its constants pinned by tests so prose and code can never drift apart again.
+
+## 1. What is actually true today (evidence, not guesswork)
+
+Source: today's delivered card `.tmp/reports/oracle-top39-bets-2026-09-28.html` (09:55 WAT), its artifact `.tmp/top39_final_2026-09-28.json`, and `.tmp/booking_2026-09-28.json`.
+
+| What | Today's number | Where it lives |
+|---|---|---|
+| Board rows shipped | **10** (ceiling 50, 84 viable) | `boardCounts{ceiling:50, selectedRows:10, fixtureReports:79, statusMix:[ANALYZED 34, GATE_VETOED 35, INSUFFICIENT_DATA 7, SKIPPED_STARTED 3]}` |
+| Fixtures | `fixtureCount:10`, `viableCount:84` | same artifact |
+| Feed-corruption screen (E1b) | mode **`on`** — 23 screened, 2 excluded, 10 flagged-only, 102 HT backfilled, 0 all-lost | `mdScreenCensus` |
+| Price integrity (G1 / E1c) | mode **`shadow`** — 34 fixtures, 89 candidate legs, **89 matched / 0 mismatched**, fixedKey 0, unmirrored 0, tol **5pp** | `priceIntegrityCensus` |
+| Mispricing / divergence (G2) | mode **`shadow`** — 89 examined, 69 groups, mean abs edge **3.27pp**, **0 blind spots** | `divergenceReport` |
+| Null map (G3) | mode **`shadow`** — 74 audited, 14 fields, mean coverage **33.4%**, **43 fixtures have no goals source**, tail-guarded rows **0** | `nullMapCensus`, `tailGuardedRows` |
+| Booking | **`NPHWH1` — 10 legs, total odds 185.27**, 0 unmatched | `.tmp/booking_2026-09-28.json` |
+| Validation harness | live **PASS** (V-1 5/5 matched, quarantine 0 ENFORCED) | `validationHarness` |
+| Sanity gates | clean — sideSkew 0.000, directionSkew 0.618, capRate 4.49% | `sanityGates` |
+
+**The four Episode-1 panels are already in the delivered HTML** (Feed-Corruption Census, Price Integrity, Mispricing Report, Null Map — `_episode1_panels`, `render_top39_html.py:301`) — verified by marker *and* live content. So "the panels are missing" is **not** the problem. The problem is that **none of them changes what the card says or what gets booked**, and several prompt laws have no implementation on the delivery path.
+
+### The five real gaps
+
+1. **The ticket ignores the prompt's own stake rule.** `packages/runtime/src/top39Pipeline.ts` hands **every shipped row** to `bookAccumulator(picks)` (`apps/booking/src/index.ts`), which posts ONE order with all legs → `NPHWH1`, 10 legs, 185.27. The prompt says: *"No intact accumulators > 4 legs. Use 2–4 leg parlays from the top-corroboration picks, or pure singles"* and *"flat-stake the top-corroboration Over 1.5-type singles (1.15–1.30 odds range) … ship these as the volume layer of the slip."*
+2. **The card is a fraction of the prompt's output contract.** Step 10 asks for the picks table, per-pick evidence blocks, the Mispricing Report, a governance panel and caveats — the card ships a picks table (with tier/conf/cls badges, `render_top39_html.py:738`) plus the four census panels, and **no per-pick evidence block, no governance panel, no still-to-play split**.
+3. **The goals preference is only half-implemented, and not where it matters.** `LADDER_ORDER` (`familyLadder.ts:80-86`) seat-prefers GOALS; `goalRichTierBoost` (`oracleBetMarketEngine.ts:1072-1088`) promotes a goal-rich pick one tier; `familyPref` (`:6864-6869`) ranks goals first **but only as sort key #2, after `dataSupportScore`, and only among alternatives of the same compound market**; the side-data gate (`:6884+`) re-ranks unsupported sides to goals. **But the board comparator** (`compareRows` `outputs.ts:139` / `compareDeliveryRows` `:166`) is pattern-first + the §7 tie-break and knows nothing about goals or corroboration density — and the ladder bar is indicator count `G`, **not** corroboration count.
+4. **Two of three live gates still run in shadow.** G1 price-integrity quarantine and G3 tail-guard are `shadow` (E1b's screen is already `on`). Today both are **zero-delta** (0 mismatches, 0 tail-guarded rows), so enforcing them is cheap — but only once a harness rule backs the claim (EP2-3).
+5. **No v6 doc, no Episode-2 parity anchors — and Output 3/4 + the §7.5 mini-ACCA are still published.** `docs/prompts/` stops at `unified-markets-analysis-prompt-v5.1.md` (281 lines, itself a *delta* doc that defers to the 690-line v5). Both `promptDocParity.test.ts` files still read the **v5.1 path** and pin only completeness weights, feed-integrity thresholds and engine gating tables via `<!-- PARITY:<name> -->` tables. **Nothing pins** N=39, the tier bars, the caps, the 5pp price tolerance, the MD 12/8 screens, the half-split, or the ≤4-leg rule. Meanwhile Output 3/4 and the mini-ACCA are **live surfaces** (bot message, web page, worker log, goals-pipeline counters) that the owner has now **removed** — see §3.
+
+## 2. Goal and definition-of-done for the whole episode
+
+**Goal.** Every policy the owner states in the prompt is either (a) an engine law behind a tri-state switch, (b) a field on the artifact, or (c) a section of the delivered HTML — and where a law cannot be enforced yet (no data), the card says so in words instead of quietly omitting it.
+
+**Done when all six hold on one delivered card:**
+
+1. The pick table carries **variance band, corroboration count (n/total), tier, stake %, `BETTABLE BY` and the still-to-play split**, and each pick opens an **evidence block** quoting the raw numbers behind it (recentGoals averages, recentMD totals, O/U rates, H2H totals, SOT) with provenance.
+2. The board is filled to **N = 39** by tier (A → B → C) under the caps — max 1 per fixture, ~8 per league family, outlier-affected rows need ≥4 corroborations — **or** states explicitly why fewer survived. Goals markets are preferred for their corroboration density, not for EV.
+3. The booked ticket **is** the published slip: **singles volume layer (flat, 1.15–1.30-type overs) plus at most 2–4-leg builders, never >4 legs, no Unders ever**, with variance-band stakes.
+4. `ORACLE_PRICE_INTEGRITY=on` and `ORACLE_TAIL_XG_GUARD=on` are live and every board is backed by a harness verdict (`V-1 5/5` **plus** `V-PI`, `V-DIV`, `V-NULL`) that would have blocked a bad board.
+5. The **Mispricing Report** ships as a first-class section ranked by financial exploitability, with league-family × market-family patterns and the >10–15pp blind-spot list.
+6. `docs/prompts/unified-markets-analysis-prompt-v6.md` exists, is self-contained, and **both parity tests read it and fail on a one-number drift** (drill recorded in the session log).
+
+## 3. Scope freeze — what this episode does NOT do
+
+**Removed by owner ruling (2026-09-28) — do NOT implement, and RETIRE the existing surfaces:**
+
+- **Output 3** (best 5, odds ≥ 4.00) and **Output 4** (best 3, 2.50–3.99) — never shipped on the card, and the surfaces that do publish them must stop: `apps/bot/src/index.ts:490-491,522-523`, `apps/web/src/page.ts:302-305`, `apps/worker/src/dailyBatch.ts:344`, `apps/worker/src/goalsAccumulator.ts:326-327,358,386-387`, `packages/runtime/src/goalsV3/crossBatchVeto.ts:83-99`, `packages/runtime/src/goalsV3/slateArbiter.ts:55`.
+- **§7.5 mini-ACCA as an output** — no mini-ACCA section, no published joint-probability × 0.85, no 1% mini-ACCA stake. `buildOutputB/C/D` (`outputs.ts:206/243/252`, `MINI_ACCA_HAIRCUT = 0.85` at `:191-194`) stay in code as **internal-only** and leave the delivery path.
+- **The 10-leg all-rows accumulator** — today's `NPHWH1` is a **defect to kill**, not a baseline to tune.
+
+**Unchanged (out of scope — do not touch the mathematics):**
+
+- The λ blend, the anti-circular half split (**0.44**, v5 §3.7), Poisson grids, the **additive** de-vig convention (`markets/devig.ts` — the audit was aligned to it; do not "fix" it back to proportional), shrink constants, and every pricing path. This episode changes *selection, slipping, display and enforcement* — not probabilities.
+- **`ORACLE_DIVERGENCE` stays `shadow` as a pricing input** — the guard "never enters `TallySide`, never a seat input" is pinned by tests and is a **feature**. The *report* is promoted (EP2-10); the signal must not become a pricer.
+- **One card.** The **SINGLE-DELIVERY LAW** stands: no second card, no mid-day re-send. New material ships as **sections** of the existing card. (This is why the prompt's "re-pool and replace after kick-off" is satisfied *before* selection, not by a second send — see EP2-7.)
+- **No growth hacks**: no padding to reach 39, no fabricated data for the 43 no-goals-source fixtures, no new scrape.
+- **Already-shipped Episode-1 work** (E1c/E1d panels, C9 anti-drift, the audit package C1/C2) — do not rebuild.
+
+## 4. House laws every item must obey
+
+1. **Tri-state, fail-safe.** Every new behaviour sits behind `off | shadow | on`; **unrecognised ⇒ safe mode**; **`off` is byte-identical to the previous release**.
+2. **Shadow before every flip**, with a **replayed before/after on the same date** via `ORACLE_NOW_UTC` (delta reported, never asserted).
+3. **One commit per item**, message `type(scope): …`; never flip a mode in the same commit that changes the code it gates.
+4. **Build after commit or force-rebuild immediately**: `pnpm build --force` (a turbo **cache hit restores dist with its original mtimes** and would preserve a `buildFreshness` gap) → then `Restart-Service OracleWorker` / `OracleBot`.
+5. **Green `turbo run` ≠ green tree** — use `--force` (the 09-27 lint red was hidden by turbo cache replay).
+6. **Determinism.** Same inputs ⇒ same outputs. No wall-clock at render time; no post-hoc cherry-picking; **round only at display, keep full precision through every step**.
+7. **Anti-drift.** The page's own boards, flags, DQS scores and best-bet labels are **cross-reference only** — never a pricing input, never a threshold. Divergences between them and the engine are **findings to show**, not embarrassments to hide.
+8. **Never fabricate.** Missing data ⇒ stated absence in words. The ≥2-corroboration floor is a law (`oracleBetMarketEngine.ts:5915-5917`, RC8/Gate-12); recompute corroboration **from the raw JSON only**.
+9. **No Under ever.** `safety/underBan.ts` + `oracleBetMarketEngine.ts:5645` — already implemented; do not weaken it to fit a slip.
+
+## 5. Already implemented — do NOT rebuild (verified this session)
+
+| Law from the prompt | Implemented at | Note |
+|---|---|---|
+| No Under ever (Step 7.4) | `safety/underBan.ts`, 6 call sites, `oracleBetMarketEngine.ts:5645` | owner-locked rule; parity pin only |
+| Kickoff gate (Step 1.1 / 8) | `status: SKIPPED_STARTED`, `skipReason: "kickoff passed"` (`:5033`) + the 08-31 fix (`:7465`) | starts excluded **before** selection (today 3 skipped, 10 boarded) |
+| ≥2-corroboration floor (Step 5b/8) | RC8/Gate-12 (`:5915-5917`), `statBacking` inventory (`:5278+`) | the **count is not published** — EP2-5 |
+| Implausibility ≥12 + soft ≥8 | `matchPlausibility.ts` (R1/R6) — live 23 screened, 2 excluded, 10 flagged | rank-effect reporting owed — EP2-11 |
+| Coverage: ≥1 granular goals source | `nullMap.ts` + the data-backing veto | 43/74 today — **feed gap, stated not faked** |
+| Price integrity 5pp | `priceIntegrityCensus` (E1c), default `shadow` | flip owed — EP2-4 |
+| Null-map audit + tail surcharge | `nullMapCensus` + `tailGuardVerdict` (E9), default `shadow` | flip owed — EP2-4 |
+| Mispricing report (Step 5 / 10.3) | `divergenceReport.ts` — `exploitability = n × meanAbsEdgePp`, ranked desc (`:275`, `:304-306`, `:340`) | **exists**; promotion to co-primary is EP2-10 |
+| Four census panels in the card | `render_top39_html.py:_episode1_panels` (`:301`), E1d `e10675b` | report-only, no pricing path |
+| Additive de-vig + parity discipline | `markets/devig.ts`; audit aligned (C8) | do not re-open |
+
+## 6. Drift register — prompt numbers vs implemented numbers (owner ruling required for any *change*)
+
+| Prompt says | Code says | Ruling |
+|---|---|---|
+| default **N = 39** | `outputSize ?? SLATE_CEILING`; artifact `ceiling:50`, while the JSDoc at `:7198` already says "default 39" | **change to 39** (EP2-6) — the doc already matches the owner |
+| Tier A **prob ≥ 80%, EV > 0, corr ≥ 3**; B **70% / +3% / ≥2**; C **45% / +15% / ≥2** | `V3_EV_FLOOR_DEFAULT = 0` (`:9553`) + `ev > 0` gate (`:6111-6112`); engine candidate tiers A–E via `candTierIdx` (`:8219`) | implement as a **fill policy** mapped onto `candTierIdx`, shadow-gated — EP2-6 |
+| skip DC/BTTS **below ~1.09** | `MIN_ODDS = 1.19` (`:5637`) | **satisfied by dominance** — record, do not re-code |
+| half-split default **0.47**, clamp [0.35, 0.62] | repo law **0.44** (v5 §3.7) | **keep 0.44**, record both; changing it is a pricing change (out of scope) |
+| λ weights ≈ **5 / 3 / 4** | implemented blend | map + document in v6 |
+| "expect ~4,500–5,000 candidates" | no counterpart; the only figure is 89 candidate legs in `priceIntegrityCensus` | **investigate + publish** — EP2-5b |
+| "max ~8 per league family" | no cap found (`MAX_PER_LEAGUE`/`leagueCap`/`perLeague` all absent) | **new** — EP2-6 |
+| "rank within tier by corroboration desc, EV desc" | `compareDeliveryRows` = pattern-first, then §7 tie-break | **new ranking key**, shadow — EP2-6 |
+
+## 7. The plan — 12 items in dependency order
+
+Every item states **what**, **why**, **how**, **files touched**, **expected outcome**, **accept/reject criteria** and **rollback**.
+
+### EP2-1 · P0 · S — v6 prompt doc + Episode-2 parity anchors + supersede headers
+
+- **What.** Create `docs/prompts/unified-markets-analysis-prompt-v6.md` as a **self-contained** master prompt = the owner's pasted text (IDENTITY & MISSION · HARD RULES · PHASE 1 INGESTION · DATA HYGIENE · STEP 3 pricing · STEP 4 de-vig · STEP 5 candidates + mispricing map · STEP 5b corroboration · STEP 6 selection · STEP 7 stake & slip · STEP 8 validation · STEP 9 learning loop · STEP 10 output · ANTI-DRIFT) **plus** the repo-specific laws (tri-state/byte-identical `off`, single-delivery, no-Under, additive de-vig, half-split 0.44, the `<!-- PARITY:… -->` tables). Add a one-line **SUPERSEDED by v6** header to `v5.1` and `v5` (both stay in place). **v6 must not contain Output 3, Output 4 or §7.5.**
+- **Why.** The prompt is law, but the repo's law is only what code + tests pin. Today the parity tests read the v5.1 path; nothing pins N, tiers, caps, tolerances or the ≤4-leg rule.
+- **How.** The existing `kvFromDoc(name)` helper (`packages/runtime/test/promptDocParity.test.ts:29-52`) parses `| key | value |` rows after a `<!-- PARITY:<name> -->` anchor. Add anchors: `BOARD_LIMITS` (N=39, maxPerFixture=1, maxPerLeagueFamily=8, outlierMinCorroborations=4, outlierMaxShipped=8), `TIER_BARS` (A/B/C prob+EV+corr), `SLIP_POLICY` (maxLegs=4, singleMinOdds=1.15, singleMaxOdds=1.30, underBan=1), `CORROBORATION_BARS`, `MD_SCREEN` (hard 12 / soft 8), `PRICE_INTEGRITY` (tol 5), `DE_VIG` (additive), `HALF_SPLIT` (0.44, clamp 0.35/0.62). Extend **both** tests (runtime: completeness + feed-integrity; engine: gating tables) to the v6 path and assert every new value against the code constant that implements it.
+- **Files.** `docs/prompts/unified-markets-analysis-prompt-v6.md` (new) · `docs/prompts/unified-markets-analysis-prompt-v5.1.md` + `-v5.md` (header only) · `packages/runtime/test/promptDocParity.test.ts` · `packages/engine/test/promptDocParity.test.ts` · `docs/IMPLEMENTATION_CHECKLIST.md` (P1 row).
+- **Expected outcome.** One document is the single source of truth; a one-digit edit to any pinned number fails CI locally.
+- **Accept.** Both parity suites green; **drift drill**: change `maxLegs 4 → 5` in the doc, the test fails with the constant named, revert, green again (paste both outputs in the session log).
+- **Rollback.** Docs + test-path revert; no runtime effect.
+
+### EP2-2 · P0 · S — retire the Output 3 / Output 4 / mini-ACCA surfaces
+
+- **What.** Stop publishing the removed outputs anywhere a human or bot can see them: bot summary lines, the web slip sections, the worker's per-run counters, the goals-pipeline counters and the cross-batch/arbiter fields. `buildOutputB/C/D` stay in code as internal-only.
+- **Why.** The owner removed them; leaving them printed is worse than leaving them unbuilt — it re-invites the 10-leg-acca behaviour the prompt bans.
+- **How.** Remove/neutralise the six call sites listed in §3 (bot `:490-491,522-523`; web `:302-305`; worker `dailyBatch.ts:344`; `goalsAccumulator.ts:326-327,358,386-387`; `goalsV3/crossBatchVeto.ts:83-99`; `slateArbiter.ts:55`), keeping types compiling (drop the fields or make them internal). Update the affected tests/snapshots. Add a guard comment pointing at this plan so the removal is not "fixed" back.
+- **Files.** `apps/bot/src/index.ts` · `apps/web/src/page.ts` · `apps/worker/src/dailyBatch.ts` · `apps/worker/src/goalsAccumulator.ts` · `packages/runtime/src/goalsV3/crossBatchVeto.ts` · `packages/runtime/src/goalsV3/slateArbiter.ts` · their tests.
+- **Expected outcome.** No delivered card, log line or bot message presents Output 3/4 or a mini-ACCA.
+- **Accept.** `git grep -n "Output B\|Output C\|outputBLegs\|outputCLegs\|miniAcca" apps packages` returns **only** internal engine/test hits, zero delivered surfaces; `pnpm turbo run typecheck test --force` green; today's card re-renders with no such section.
+- **Rollback.** Revert the commit; nothing behind an env because nothing is user-visible.
+
+### EP2-3 · P0 · M — `V-PI` / `V-DIV` / `V-NULL` harness rules
+
+- **What.** Three new independent re-derivations in the validation harness, beside `V-1`/`V-2`/`V-3`: **V-PI** (every sampled shipped row's odds exist in that fixture's catalogue within the 5pp tolerance, and matched/mismatched counts equal `priceIntegrityCensus`), **V-DIV** (re-derive market-group counts and mean abs edge for a deterministic sample; assert the divergence report never fed tally/seat), **V-NULL** (re-derive `noGoalsSource`/missing-by-field on a sample; assert every tail-guarded row is absent from `boardRows` when the guard is `on`).
+- **Why.** A shadow gate with no harness rule is an assertion nobody checks. These three are what make the EP2-4 flips defensible.
+- **How.** Follow the V-1 pattern (`packages/runtime/src/validationHarness.ts` — V-1 at `:533`, V-2 `:571`, V-3 `:689`): reuse `deterministicSample`, ride `ORACLE_V3_HARNESS` (default safe), add `vPi`/`vDiv`/`vNull` result keys and extend the payload badge. FAIL ⇒ board-scope failure in live mode (same semantics as V-1).
+- **Files.** `packages/runtime/src/validationHarness.ts` · `packages/runtime/test/validationHarness.test.ts` (+6: pass and injected-drift per rule) · `packages/runtime/src/top39Pipeline.ts` (payload passthrough only).
+- **Expected outcome.** `V-PI/V-DIV/V-NULL: PASS` on a replay; an injected price drift fails the run.
+- **Accept.** Replay `ORACLE_NOW_UTC=2026-09-28T08:55:00Z` prints all three PASS; the three drift tests fail without the guard; runtime suite green.
+- **Rollback.** `ORACLE_V3_HARNESS=off` ⇒ the harness writes nothing (byte-identical payload).
+
+### EP2-4 · P0 · S — flip G1 (price integrity) and G3 (tail/xG guard) to live
+
+- **What.** `ORACLE_PRICE_INTEGRITY=on` and `ORACLE_TAIL_XG_GUARD=on` (`.env`, not committed), each with a pre/post replay table.
+- **Why.** The prompt's Step 2.3 quarantine and Step 2.4 tail surcharge are only real if they can block a row. Today both are `shadow` and both are **zero-delta**, so the flip costs nothing and closes two standing gaps.
+- **How.** Flip **after** EP2-3 is green (a gate with no harness rule is just an assertion). Sequence: replay `ORACLE_NOW_UTC=2026-09-28T08:55:00Z` with `shadow` → capture `priceIntegrityCensus`, `tailGuardedRows`, `boardCounts`; flip to `on`; replay again; diff. Expect **0 quarantined, 0 tail-guarded** — the delta being zero *is* the proof that enforcement is now live at no cost. Do **not** touch `ORACLE_DIVERGENCE` (G2 stays report-only, §3).
+- **Files.** `.env` (uncommitted) · session log · `docs/IMPLEMENTATION_CHECKLIST.md` rows for G1/G3.
+- **Expected outcome.** Both censuses read `mode=on`; every board is harness-backed (EP2-3).
+- **Accept.** Replay shows `mode:on` + the same board (or a documented, explained delta); `V-PI`/`V-NULL` still PASS; no service rebuild needed (env only, then `Restart-Service OracleWorker`).
+- **Rollback.** Set both back to `off` ⇒ byte-identical to today's release; `shadow` is the middle state if the delta needs study.
+
+### EP2-5 · P0 · M — corroboration published per pick + evidence blocks + candidate-enumeration volume
+
+**EP2-5a — the corroboration count is a first-class published field (Step 5b / Step 8 / Step 10.1–10.2).**
+
+- **What.** Every shipped pick carries **`corroborationCount`, `corroborationTotal`, and the reason strings** for each agreeing source, plus a `<details>` evidence block quoting the raw numbers (recentGoals averages, recentMD totals trimmed, O/U rates, H2H totals, SOT, venue splits).
+- **Why.** The prompt makes the count the quality gate *and* the audit trail; the engine computes the inventory (`statBacking.length`, `:5278+`) but never publishes it, and the card shows no evidence at all.
+- **How.** Map the engine's existing inventory onto the prompt's six named tests (λ-total vs line; recentMD hit-rate; season O/U hit-rates; H2H totals; SOT volume; venue splits) and **document the mapping in v6** — the engine's inventory is the implemented law, so where the prompt's thresholds differ the *mapping* is recorded rather than the tests silently re-tuned. Publish count/total/reasons on the artifact row, then render them in the picks table and in the per-pick `<details>` block. Any *additional* source-test is added behind `ORACLE_CORROBORATION_V2=off|shadow|on`, shadow-first.
+- **Files.** `packages/engine/src/marketsV3/outputs.ts` (row fields) · `packages/runtime/src/top39Pipeline.ts` (passthrough) · `packages/runtime/scripts/render_top39_html.py` (column + evidence block) · `tools/test_render_top39_html.py` (+2) · engine test for the mapping.
+- **Expected outcome.** Every pick shows `n/total` and opens onto its own raw numbers; nothing is asserted without a quoted source.
+- **Accept.** Card shows the column and blocks; a pick with a fabricated count fails the mapping test; the ≥2 floor still holds in production.
+- **Rollback.** `ORACLE_CORROBORATION_V2=off` (or absent field ⇒ renderer's stated-absence line).
+
+**EP2-5b — candidate-enumeration volume is stated (Step 5).**
+
+- **What.** Publish the per-slate **enumerated candidate count** (fixture × priceable market) and compare it with the prompt's expected band (~4,500–5,000), naming any population that is excluded and why.
+- **Why.** Today the only candidate figure anywhere is **89 candidate legs** in `priceIntegrityCensus` — a number two orders of magnitude below the prompt's expectation. Either the census population is a narrow subset (then say so) or enumeration is genuinely short (then fix it). Either answer must be *stated*, not guessed.
+- **How.** Reconcile the three populations first (`priceIntegrityCensus.candidateLegs`, `divergenceReport.examined`, the engine's raw candidate pool) and write the definition of each into the artifact; then publish `candidateCensus{enumerated, pricedEligible, vetoedByCategory, shipped}`.
+- **Files.** `packages/engine/src/marketsV3/outputs.ts` / engine stats · `packages/runtime/src/top39Pipeline.ts` · `packages/runtime/scripts/render_top39_html.py` (governance panel, EP2-11) · tests.
+- **Expected outcome.** The card states its own candidate funnel end-to-end; a shortfall is visible and explained.
+- **Accept.** Funnel numbers reconcile arithmetically (`enumerated ≥ priced ≥ eligible ≥ shipped`); the reconciliation is written in the session log **before** any code is changed.
+- **Rollback.** Report-only field ⇒ absent key renders the stated-absence line.
+
+### EP2-6 · P0 · L — Selection Policy v2: **goals-preference fill**, tier bars, caps, **N = 39**
+
+- **What.** Five coupled changes behind **one** tri-state switch, `ORACLE_SELECTION_V2=off|shadow|on` (off ⇒ today's board byte-identical):
+  1. **N: 50 → 39.** `SLATE_CEILING` — and therefore `outputSize = opts.outputSize ?? SLATE_CEILING` (`:7477`) — becomes **39**, so the already-correct JSDoc at `:7198` ("default 39") stops contradicting the artifact. The ceiling is a **ceiling, never a quota** — never pad to reach it.
+  2. **Goals-preference fill key** (prompt Step 6: *"Prefer goals markets (Over 0.5/1.5/2.5) — densest multi-source corroboration"*). At equal data support, **goals-family rows board first**, keyed to **corroboration count** — not to `G` (the ladder's indicator count) and not to EV. Today `compareDeliveryRows` (`outputs.ts:166`) is pattern-first + §7 and blind to goals; `familyPref` (`:6864`) orders alternatives only *within* one compound market; `LADDER_ORDER` (`familyLadder.ts:80`) prefers goals at the seat but can descend past a goal-rich row that carries the most evidence.
+  3. **Within-tier ranking = corroboration desc, then EV desc** (prompt Step 6) — replacing pattern-first as the *primary* key inside a tier (pattern strength keeps a documented lower slot).
+  4. **Caps.** ≤1 per fixture (already true by pool reduction, `outputs.ts:185`) · **≤8 per league family** (**new** — no counterpart exists; `LeagueTier` 1–4 is not a family cap) · outlier-affected fixtures require **≥4 corroborations** and ship **≤6–8** rows (the `fillerTier3` flag at `:8559` already marks low-conviction fillers — publish it as the tier column instead of leaving it inline).
+  5. **Tier bars mapped onto the engine's candidate tiers** (`candTierIdx`, `:8219`): **A** = prob ≥ 0.80 ∧ EV > 0 ∧ corr ≥ 3, **B** = ≥ 0.70 ∧ EV ≥ +3% ∧ corr ≥ 2, **C** = ≥ 0.45 ∧ EV ≥ +15% ∧ corr ≥ 2; fill **A → B → C** until N; plus the prompt's **combo penalty** (single-λ markets outrank multi-leg combos) and the **Occam rule** (most independent sources beats largest EV).
+- **Why.** This is the owner's headline ask — a board of **up to 39** — and the only one of the five gaps that changes *which* picks ship. Tier fill is an **ordering/fill policy, not a new hard gate**: the engine's existing `ev`/corroboration gates stay the floor, which is what keeps `off` reproducible.
+- **How.** Publish per boarded row: `tier`, `boardSlot`, `fillerTier3`, plus `wouldDropReason` for non-boarded pool rows (named: `fixture_cap`, `league_family_cap`, `corr_below_cap_outlier`, `tier_bar`, `below_floor`). Publish `boardPolicyCensus{byTier, byLeagueFamily, droppedByCap, droppedByCorr, goalsShare, seen, boarded}` and render it as its own panel. **Then** flip to `on` only after the owner signs a replayed before/after table (expected: **10 → up to 39**).
+- **Files.** `packages/engine/src/marketsV3/outputs.ts` (comparator, `SLATE_CEILING`, row fields) · `packages/engine/src/marketsV3/oracleBetMarketEngine.ts` (`selectLumpedSlate` fill + caps, `:8213+`) · `packages/runtime/src/top39Pipeline.ts` · `packages/runtime/scripts/render_top39_html.py` + `tools/test_render_top39_html.py` · engine tests (comparator, cap, tier-bar order).
+- **Expected outcome.** A board filled to 39 wherever data allows, goals-heavy, ≤1 per fixture, ≤8 per league family, each tier ordered by corroboration then EV — or an explicit statement of why fewer survived.
+- **Accept.** Shadow census reconciles arithmetically (`seen = boarded + Σ droppedBy*`) with every reason named; `off` byte-identical to today's artifact; the owner signs the delta table **before** the `on` flip.
+- **Rollback.** `ORACLE_SELECTION_V2=off` ⇒ previous board exactly; census fields render as a stated absence.
+
+### EP2-7 · P0 · S — kickoff gate stated + re-pool proof (Step 1.1 / Step 8)
+
+- **What.** Make the card prove the gate: per row `kickoffUtc` + `bettableByUtc` (**kickoff − 45 min**, the buffer `apps/booking/src/index.ts:196` already enforces) + `stillToPlay`; plus a header line `Still to play: n/m · skipped started: k`.
+- **Why.** The prompt: *"Kickoff gate: a pick whose fixture has kicked off is dead. Re-pool from unplayed fixtures only"*, and Step 8's *"drop and replace … re-ranked by corroboration"*. The engine **already** excludes started fixtures before selection (`SKIPPED_STARTED`, `:5033` — today 3 skipped, 10 boarded), so replacement is satisfied **by construction** — but the card never says so, and a reader cannot tell a short board from a gated one.
+- **How.** Stamp the three fields **at pipeline time** from the pipeline's own `nowUtc` (never render-time wall clock — determinism law), render them in the picks table plus a header line, and add a test that moves `ORACLE_NOW_UTC` past a kickoff and proves the row leaves the board **and** a lower-ranked unplayed row takes the slot — that test *is* the re-pool proof.
+- **Files.** `packages/runtime/src/top39Pipeline.ts` · `packages/runtime/scripts/render_top39_html.py` + `tools/test_render_top39_html.py` (+2) · runtime test for the 45-min boundary.
+- **Expected outcome.** Every row states when it dies; the header states the split; the re-pool is test-proven rather than asserted.
+- **Accept.** Two `ORACLE_NOW_UTC` replays show the same fixture dropping out and a replacement boarding; absent key ⇒ today's exact output.
+- **Rollback.** Renderer absent-key path (no board behaviour change).
+
+### EP2-8 · P0 · M — the slip & stake policy (Step 7): kill the 10-leg acca
+
+- **What.** The booking path must book **the published slip**, not the board: a **singles volume layer** (flat-stake the top-corroboration **Over 1.5-type singles in the 1.15–1.30 band**) plus, at most, **2–4-leg builders drawn from independent fixtures** — **never >4 legs**, **no Under legs ever**, capped stakes on the tail. Publish a **Staking** section stating the band and the stake. Behind `ORACLE_SLIP_POLICY=off|shadow|on`.
+- **Why.** Today `top39Pipeline.ts` (~`:518-602`) hands **every** shipped row to `bookAccumulator`, producing `NPHWH1` — 10 legs at 185.27. That is exactly the case the prompt bans: *"No intact accumulators > 4 legs … A 26-leg acca at ~1.2 avg odds is entertainment, not strategy."* Note this is **not** a re-point at `buildOutputB` — the mini-ACCA output is removed (§3); the slip rule here is the prompt's own, expressed as **singles-first with a ≤4-leg cap**.
+- **How.** (i) In `shadow`, compute and publish the slip (legs, stake, combined odds) while still booking the legacy way, and print the delta. (ii) In `on`, book **only** the slip: singles as individual legs where the transport allows, builders as ≤4-leg combinators, **each leg a distinct fixture**, at most one slip per day (**single-delivery law**), never after the 45-min buffer. (iii) Stake by **variance band**, not per pick (`bankroll_montecarlo.mjs` arbitrates the flat fraction). (iv) Refuse to book when fewer than 2 qualifying singles exist — **state it instead of padding**.
+- **Files.** `packages/runtime/src/top39Pipeline.ts` (booking block) · `apps/booking/src/index.ts` (slip booker + a hard leg-cap assertion) · `packages/runtime/scripts/render_top39_html.py` (Staking section) · new booking unit test + renderer round-trip test.
+- **Expected outcome.** The booked ticket **is** the published slip; no accumulator over 4 legs can exist; today's 10-leg `NPHWH1` can never recur.
+- **Accept.** Unit test asserts `legs ≤ 4` for every builder, distinct fixtures, and that `off` books exactly as today; a live (or replayed) run books a ticket whose legs appear verbatim on the card; stake sums stay inside the caps.
+- **Rollback.** `ORACLE_SLIP_POLICY=off` ⇒ legacy booking path unchanged. **Never re-book a delivered slate** (duplicate-send law) — the flip lands on the next slate, not today's.
+
+### EP2-9 · P0 · M — variance band on every pick (Step 6 rank / Step 7.5 tiering)
+
+- **What.** Publish a **variance band** (`low | med | high`) on every pick, from four inputs the engine already has: `cls` (`V3MarketClass` on the row — `outputs.ts:24/105/125`), `lowVariance` (`:2471`, set from `LOW_VARIANCE_TYPES` at `:6582`), the odds band, and the sample size behind the winning sources (`lowVarianceTierBoost` at `:1057` already reasons in exactly these terms). Render it as a column and state the band counts per slate.
+- **Why.** The prompt: *"Volatility tiering: mark every pick low/med/high variance … **Owner allocates per band, not per pick**"* and Step 10.1 lists the variance band as a required column. `cls` exists on every row and appears **nowhere** in the card — the data is already paid for.
+- **How.** Derive the band deterministically (no new model): market class + odds band + source-sample size, documented in v6 under `CORROBORATION_BARS`/`SLIP_POLICY`. Display-only at first (`ORACLE_VARIANCE_BAND=off|shadow|on`), because **stake allocation by band is EP2-8** and must not silently change with the column.
+- **Files.** `packages/engine/src/marketsV3/outputs.ts` (band field) · `packages/runtime/scripts/render_top39_html.py` (column + counts) · `tools/test_render_top39_html.py` · engine unit test for the band mapping.
+- **Expected outcome.** Every row carries a band; the card shows the band mix; the slip (EP2-8) can stake by band.
+- **Accept.** Band present on 100% of boarded rows; a row missing `cls` renders the stated-absence marker, never a guessed band; `off` ⇒ identical output.
+- **Rollback.** `off` ⇒ column absent, renderer falls back to today's markup.
+
+### EP2-10 · P1 · M — promote the Mispricing Report to a co-primary deliverable (Step 5 / 10.3)
+
+- **What.** The report already exists and is ranked by **financial exploitability** (`divergenceReport.ts` — `exploitability = n × meanAbsEdgePp`, sorted desc at `:275`, `:304-306`, `:340`; today: 89 examined, 69 groups, mean abs edge 3.27pp, **0 blind spots**). Promote it: (a) render it as a **top-level section** with the ranked table (market, n, mean edge, exploitability), (b) add **league-family × market-family** aggregation so the structural pattern is visible (*"2H-DC systematically underpriced"*, *"lower-tier women's totals mispriced most"*), (c) list the **blind-spot tags** at the prompt's >10–15pp bar (today none — say "none", do not invent), and (d) keep the existing pinned guard that the signal **never enters `TallySide` or a seat**.
+- **Why.** The prompt calls it one of **two deliverables** — *"the owner's durable edge map"*. Today it is the fourth census panel, below the board, and never aggregated across leagues.
+- **How.** Reuse `divergenceReport` output; add the aggregation + section rendering; extend the artifact payload with `mispricingReport{rankedGroups, byLeagueFamily, blindSpots, structuralPatterns}`. Report-only — **no** change to any pricing input (guard tested).
+- **Files.** `packages/engine/src/marketsV3/divergenceReport.ts` (aggregation) · `packages/runtime/src/top39Pipeline.ts` (passthrough) · `packages/runtime/scripts/render_top39_html.py` (section) + `tools/test_render_top39_html.py` · engine test for the guard (still never a seat input).
+- **Expected outcome.** The card leads with the board **and** the edge map; the patterns are readable without reading JSON.
+- **Accept.** Section renders with the ranked groups; the "never a seat input" test stays green; a run with zero blind spots prints an explicit zero, not an empty table.
+- **Rollback.** Section hidden by flag ⇒ prior card.
+
+### EP2-11 · P1 · M — governance panel + caveats + the anti-drift statements (Step 10.4–10.5)
+
+- **What.** One consolidated **Governance** panel in the card stating, in the owner's own terms: **coverage** (`count(payloads) == count(fixtures)`, N/N parsed, 0 skipped — the prompt tolerates zero) · the **quarantine list** · the **outlier screen results** (`≥12` impossible boxes excluded, `≥8` soft-flagged) · **price-integrity results** · **harness verdicts** · the **candidate funnel** (EP2-5b) · and the four verbatim statements below. Plus a **Caveats** block (a `.caveat` div already exists at `render_top39_html.py:1919-1920` — extend it rather than adding a second one).
+- **Why.** Step 10.4/10.5 make these deliverables; today the census panels carry the raw numbers but the **statements** the prompt requires are absent, and one requirement — reporting the **rank-effect** of the goal-box cap — is explicitly *"must be reported, not hidden"*.
+- **How.** Four statements + one new census field:
+  1. **Outlier-cap rank effect** — for each excluded/soft-flagged box, publish whether its removal **changed a row's rank or tier** (which pick moved). *"The ≥8/≥12 goal-box cap and its effect on rankings must be reported, not hidden."*
+  2. **Rounding precision** — *"round only at display"*: state that displayed values are rounded and the computation is full-precision (and make the renderer's formatters the only rounding point).
+  3. **Independence assumption** — for combos: *"model = product of de-vigged leg probabilities … state the independence assumption explicitly."* State it in the panel and on the combo rows.
+  4. **Unavailability is documented, never synthesised** — consensus/web-gate unavailability, missing xG (`43/74` today), and empty player-props (`tools/testdata/player_stats/` absent) are printed as unavailable rather than replaced by a prior.
+  5. **Page-vs-engine anti-drift** — the page's own boards/flags/DQS/best-bet labels are cross-reference only; show where they disagree with the engine as findings.
+- **Files.** `packages/runtime/scripts/render_top39_html.py` (panel + caveat extension) · `packages/runtime/src/top39Pipeline.ts` (rank-effect census, precision statement) · `tools/test_render_top39_html.py` (+2: present + absent) · `packages/engine/src/marketsV3/matchPlausibility.ts` (rank-effect field).
+- **Expected outcome.** A reader can audit coverage, exclusions, gating and honesty claims from the card alone; nothing is hidden and nothing is invented.
+- **Accept.** Panel renders every numbered item; the zero-skipped coverage claim is computed, not typed; a run with unavailable inputs prints the unavailability line.
+- **Rollback.** Panel hidden by flag ⇒ prior card; the statements are additive text.
+
+### EP2-12 · P1 · ⏸️-partial — Step-9 learning loop schema (and the deferral register)
+
+- **What.** Complete the learning-loop **schema** so the compounding asset starts accruing: log **every shipped *and vetoed* candidate** with `date, fixture, market, odds_at_publish, model_prob, devig_prob, EV, edge_pp, corroboration count, individual reason strings, tier, variance tag, wouldDropReason, closing odds (CLV) when available`, and settle per **tier × corroboration band (2, 3, 4, 5, 6+) × source-test × league family** (hit-rate, ROI).
+- **Why.** The prompt: *"do this every run; it is the compounding asset"*. The repo already has a CLV ledger and a shipped-slate → `AnalysisRecord` bridge (09-23), so this is a **schema extension**, not a new subsystem. The new EP2 fields (tier, band, corroboration, drop reason) are exactly what makes the settlement slices possible.
+- **How.** Extend the settled-row schema + the dual-write (fail-open); keep the worker write additive and tri-state-guarded. **Explicitly deferred (never fabricated):**
+  - **Recalibration of the hardcoded bars** (prompt Step 9.3) — ⏸️ owner-gated, needs a populated ledger.
+  - **E4 veto calibration** — shadow report only, from `vetoCensus.samples` × the settled ledger.
+  - **E6 backtest** — ⏸️ **blocked on ≥200 settled rows**; the infrastructure exists (`clvLedger`, `slateSettlementBridge`); **do not synthesise rows to reach the bar**.
+  - **Kickoff-gate limitation for today's slate** — today's card was already delivered at 09:55, so EP2-7's effect only lands on the next slate.
+- **Files.** settled-row schema + `slateSettlementBridge` · `clvLedger` row extension · worker dual-write · schema round-trip test.
+- **Expected outcome.** Every future run logs the full row shape; slices become computable the moment ≥200 rows settle.
+- **Accept.** Round-trip test green; a replayed run writes rows carrying the new fields; the >200-row gates stay visibly open in the checklist.
+- **Rollback.** Additive fields ⇒ old readers unaffected.
+
+## 8. Omissions register — prompt laws the FIRST draft of this plan dropped (now mapped, so they cannot vanish again)
+
+| # | Prompt law (verbatim intent) | Engine status today | Lands in |
+|---|---|---|---|
+| 1 | **"Prefer goals markets (Over 0.5/1.5/2.5) — densest multi-source corroboration"** | partial: `LADDER_ORDER` seat (`familyLadder.ts:80`), `goalRichTierBoost` (`:1072`), `familyPref` (`:6864`, sort key #2 only) — **no board-level goals key** | **EP2-6** (item 2) |
+| 2 | **"Rank within tier by (corroboration desc, EV desc)"** | `compareDeliveryRows` is pattern-first + §7 | **EP2-6** (item 3) |
+| 3 | **"Single-λ markets outrank multi-leg combos (variable-count penalty)"** | missing | **EP2-6** (item 5) |
+| 4 | **"Max ~8 per league family"** | **missing** (no league-family cap exists) | **EP2-6** (item 4) |
+| 5 | **"Skip DC/BTTS below ~1.09"** | dominated by `MIN_ODDS = 1.19` | **§6 drift register** — record, don't re-code |
+| 6 | **"Expect ~4,500–5,000 candidates"** | no counterpart; only 89 legs appear | **EP2-5b** |
+| 7 | **"The ≥8/≥12 goal-box cap and its effect on rankings must be reported, not hidden"** | screen exists; **rank-effect not reported** | **EP2-11** (statement 1) |
+| 8 | **Anti-drift: page boards/flags/DQS/best-bet labels never enter pricing inputs; show divergences** | unpinned by test | **EP2-11** (statement 5) + §4 law 7 |
+| 9 | **"Round only at display; keep full precision"** | unpinned | **EP2-11** (statement 2) + §4 law 6 |
+| 10 | **"Combos = product of de-vigged legs; state the independence assumption explicitly"** | combo-decoupling gate exists (`:1090`); assumption **never stated** | **EP2-11** (statement 3) |
+| 11 | **"Consensus/web-gate unavailability is documented, never synthesized"** | unpinned | **EP2-11** (statement 4) |
+| 12 | **"Recompute corroboration from raw JSON only; ≥2 floor for anything shipped"** | ✅ implemented (RC8/Gate-12 `:5915-5917`) | **EP2-5a** (publish it) |
+| 13 | **"Optional tilts … must be small, deterministic, and documented"** | tilts exist; **documentation** owed | **EP2-1** (tilt inventory in v6) |
+| 14 | **"Owner allocates per band, not per pick"** | no variance band published | **EP2-9** + **EP2-8** (stake by band) |
+| 15 | **"Kickoff gate … re-pool from unplayed fixtures only"** | ✅ gate implemented (`:5033`); **proof/replacement not shown** | **EP2-7** |
+| 16 | **"Never let the page's own … enter your pricing inputs"** (Step 4/5 de-vig + combos from the raw catalogue) | pinned for divergence only | **EP2-3** (`V-DIV`) + **EP2-10** |
+
+## 9. Verification protocol for the executing session
+
+For **every** item, in this order:
+
+1. **Recon before code.** Read the exact seam; state what is implemented vs missing in writing *before* editing (this document already does that for the items it covers — repeat it per item).
+2. **Tests at the source.** `pnpm --filter @oracle/engine test <file>` / `--filter @oracle/runtime test <file>`, then the full `pnpm turbo run typecheck test --force` (never a cached run) and `pnpm exec biome ci .`.
+3. **Python side.** `python -m pytest tools/ -q` when a renderer or tool changed.
+4. **Replay.** `ORACLE_NOW_UTC=<today>T08:55:00Z` before/after, same date, delta table in the session log — never asserted, always shown.
+5. **Off-proof.** With the new switch `off`, the artifact must be **byte-identical** to the pre-change artifact (diff, not eyeball).
+6. **Commit → build → restart.** `git commit` first, then `pnpm build --force`, then `Restart-Service OracleWorker` / `OracleBot`; confirm `checkBuildFreshness` reports fresh and no `STALE` lines appear.
+7. **Card proof.** Render the day's card into a scratch path and open it: the new section/column is present with live values, and each absence renders the stated-absence line.
+8. **Flip only with a signed delta.** `off → shadow` (publish, don't act) → owner-signed delta table → `on`.
+9. **Push.** `git push origin main`; CI green before the next item starts.
+
+## 10. Prioritisation, session split and estimates
+
+| Session | Items | Board-changing? | Estimate |
+|---|---|---|---|
+| **S1 — doc, retirement, harness, display** | EP2-1 · EP2-2 · EP2-3 · EP2-7 · EP2-9, then the **EP2-4 flip** at the end | **No** — every `off` state is byte-identical | ≈1 day |
+| **S2 — publish everything, act on nothing (shadow)** | EP2-5a · EP2-5b · EP2-6 (census only) · EP2-8 (shadow slip) · EP2-10 · EP2-11 · EP2-12 schema | No — shadow publishes, legacy acts | ≈1 day |
+| **S3 — flips, with owner sign-off** | EP2-6 → `on` (needs the signed 10 → up-to-39 delta) · EP2-8 → `on` (needs a live ticket proof) · full verification pass | **Yes** | ≈half day |
+
+Effort key: **S** ≈ half a day · **M** ≈ one day · **L** ≈ two days — each including the §9 verification overhead, which in this repo is the larger half of the work.
+
+Priority rationale: **P0** = makes the card obey the prompt and makes enforcement real (EP2-1…EP2-9). **P1** = completes the output contract and starts the compounding asset (EP2-10…EP2-12 schema). **P2/⏸️** = blocked on data or owner ruling (E4, E6, recalibration).
+
+## 11. Risk register (repo-specific traps, with the mitigation that actually works here)
+
+1. **Turbo cache replay hides a red tree.** A green `turbo run` proves nothing — the 09-27 lint red was hidden exactly this way. **Always `--force`** before believing green.
+2. **`buildFreshness` staleness.** Commit-then-build (or force-rebuild immediately after committing); a turbo *cache hit* restores `dist` with its **original mtimes** and preserves the gap. Then restart **both** `OracleWorker` and `OracleBot`.
+3. **Full-suite runs against a live daemon.** Running the whole suite while a batch is mid-flight starves the I/O-heavy tests. Schedule verification **outside 09:30–09:55 WAT**, and never benchmark the fast `back-online` path against the ~20-minute cron batch.
+4. **EOL discipline.** `.gitattributes` pins `* text=auto eol=lf` (index = LF); `handoff.md` and `IMPLEMENTATION_CHECKLIST.md` are **CRLF in the worktree**. Normalise on write so the diff is content-only, and keep new `evid`/manifest files LF-canonical (the 09-28 CI red was exactly this).
+5. **Board-growth optics.** 10 → up to 39 will look like a different product. The owner signs the delta **before** the flip, and the card must state *why* fewer than 39 shipped whenever that happens.
+6. **Booking risk (highest-consequence item).** A mis-built slip books a wrong ticket with real money implications: shadow-first, **one slip per day**, **never re-book a delivered slate**, and the `≤4 legs` cap asserted **in code** rather than by convention.
+7. **Render determinism.** Any wall-clock read or unstable sort at render time breaks replay equality. Stamp timing fields in the pipeline (EP2-7) and keep `off` paths untouched.
+8. **43/74 no-goals-source fixtures are a feed gap, not a code bug.** Fix the fetcher or state it — **never synthesize** a prior to fill the census.
+9. **Two parity files, two ownership halves** (runtime + engine). Re-point **both**, or one half silently keeps pinning v5.1 and the drift returns.
+10. **Retiring Output B/C/D fields can break consumers** beyond the six call sites. Typecheck + test the **apps**, not just the packages, in the same commit (EP2-2).
+
+## 12. Open decisions for the owner (each has a safe default — the session proceeds on the default unless overruled)
+
+| # | Decision | Default if not overruled |
+|---|---|---|
+| D1 | **N = 39 exactly**, as a ceiling (never padded)? | Yes — ceiling 39; fewer shipped whenever the pool is thinner, with the reason stated on the card |
+| D2 | **League-family cap** at ~8 and **outlier-affected** at ≥4 corroborations / ≤6–8 shipped? | Yes, as written in EP2-6 (needs a league-family mapping table — ask before inventing one) |
+| D3 | **Slip composition:** how many builders, and do singles get booked at all if the transport requires one ticket? | Primary = singles volume layer; up to two 2–4-leg builders from independent fixtures; total stake within the variance-band caps |
+| D4 | **Stake size per band** (the flat fraction) | Leave to `bankroll_montecarlo.mjs`; publish the number, do not tune it by feel |
+| D5 | **Half-split 0.47 (prompt) vs 0.44 (repo law)** | Keep **0.44** (pricing is scope-frozen); v6 records both so the difference is visible |
+| D6 | **Output 2 (the goals view / Top-39 goals)** — section on the same card, or nothing this episode? | A **section** on the same card if the goals pipeline data is already in the artifact; otherwise an explicitly-stated deferral — never a second card |
+| D7 | May the **EP2-8 booking flip** land in the same session as EP2-6's flip? | No — one flip per slate, one slate per day, so each flip has its own clean before/after |
+| D8 | **Mispricing blind-spot bar**: >10pp or >15pp? | Publish both columns and tag at **>10pp**; the prompt allows the range |
+
+## 13. Explicit deferrals — do NOT do these in Episode 2
+
+- **E4 veto calibration** — shadow report only; recalibration is owner-gated on a populated ledger.
+- **E6 backtest / per-band ROI** — ⏸️ **blocked on ≥200 settled rows**. The infrastructure exists; **never synthesise rows to clear the bar**.
+- **Recalibration of the hardcoded bars** (prompt Step 9.3) — needs the backtest first.
+- **Output 3 / Output 4 / §7.5 mini-ACCA** — **removed by owner ruling**; retired, not deferred (§3).
+- **Player props (E1)** — still gated on a real capture (`tools/testdata/player_stats/` is absent); no parser, no pricer, no ladder rung until data lands.
+- **C5–C7 audit delivery surfaces** — unchanged, queued behind the board work; C7's worker slot stays `shadow`.
+- **Today's slate** — already delivered at 09:55; no re-send, no re-book. Every EP2 flip takes effect from the **next** slate.
+
+## 14. How to use this document
+
+Execute §7 top-down in the §10 session order, obeying §4's laws and §9's protocol, treating §5 as the "already done, do not rebuild" list, §6 as the "needs an owner ruling before the number changes" list, and §8 as the proof that no prompt law was silently dropped. **§3 is the removal list: Output 3, Output 4, the §7.5 mini-ACCA and the 10-leg acca are not to be implemented anywhere, and their existing surfaces are to be retired.**
+
+Nothing in this document has been executed.
+
+# (prior) 2026-09-27 10:25 WAT (cont. 1): **P0 ENGINE-CORRECTNESS BATCH SHIPPED + DIST/WORKER/BOT REBUILD CYCLE CLOSED** — commit `63569ad` (pushed `origin/main`). Engine `oracleBetMarketEngine.ts` (+429/−83): **B1 Shin de-vig REPAIRED** (the old code rescales the whole book inside the iteration, so no root ever existed and a phantom negative favourite edge was reported — e.g. −22.8pp on a `1.60/4.00/6.00` book; now a true bracket over the raw inverse odds, NO rescale, returns `null` when there is no root) · **B2 union legs** (`home_or_under25`/`away_or_under25` double-counted the intersection; now inclusion–exclusion) · **B3 family classifier** routed through `familyOfMarketType` (closed a hole that let unclassified types reach pricing) · **B4 fail-closed pricing** (`marketProbFromLambda` → `null` for unknown types, all 8 call sites fail closed, malformed Goal-Bounds type → `null`) · **P1-7 run-context determinism** · **AH ladder symmetry + complement involution**. New dependency-free property suite `test/engineInvariants.test.ts` (33 tests, seeded LCG, no `fast-check` — it was never installed). **Engine 71 files / 1416 tests green · `tsc` 0 errors · lint state byte-identical to pre-change** (1 PRE-EXISTING `assist/source/organizeImports` error + 10 infos — PROVEN unchanged by `git checkout HEAD~1` on the file; my diff's first hunk is `@@ -234`, so the import block at 52–113 is untouched). Kill-switch: `ORACLE_SHIN_DEVIG=off` restores legacy byte-identically.
 
 ## ⚠️ OPS DEFECT FOUND + CLOSED: "build-then-commit" left a LATENT `buildFreshness` GAP (silent, would have fired on every future boot)
 
