@@ -713,6 +713,7 @@ export {
 } from "./safety/index.js";
 export type { SafetyPipelineInput, SafetyPipelineResult } from "./safety/pipeline.js";
 export { runSafetyPipeline } from "./safety/pipeline.js";
+export { hasUnderComponent, isUnderDesc, stripUnderComponents } from "./safety/underBan.js";
 export type {
   AgentError,
   AgentErrorCode,

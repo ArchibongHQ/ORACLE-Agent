@@ -31,6 +31,7 @@ import {
   runOracleBetMarketSlate,
 } from "./index.js";
 import { kickoffGateCensus, stampKickoffGateRow } from "./kickoffGate.js";
+import { buildShadowSlip, resolveSlipPolicyMode } from "./slipPolicy.js";
 import {
   deterministicSample,
   extractPriceCatalogue,
@@ -517,6 +518,44 @@ export async function runTop39Pipeline(
 
   mkdirSync(join(root, ".tmp"), { recursive: true });
   const jsonPath = join(root, ".tmp", `top39_final_${date}.json`);
+  // [EP2-8 — S2 SHADOW ONLY] The Step-7 slip this board WOULD book: computed
+  // and published, never booked. The legacy `bookAccumulator` path below runs
+  // untouched until the S3 flip. Absent when ORACLE_SLIP_POLICY is off, so
+  // `off` is byte-identical. Computed BEFORE the payload so the artifact can
+  // carry it (the booking block stays where it is — render reads the booking
+  // file, so booking must land before render).
+  const slipMode = resolveSlipPolicyMode();
+  const shadowSlip =
+    slipMode === "off"
+      ? null
+      : buildShadowSlip(
+          boardRows.map((c) => {
+            const cr = c as Record<string, unknown>;
+            return {
+              home: c.home,
+              away: c.away,
+              market: c.market,
+              marketType: (cr.marketType as string | undefined) ?? null,
+              odds: (cr.bookOdds as number | undefined) ?? (cr.odds as number | undefined) ?? null,
+              bookOdds: (cr.bookOdds as number | undefined) ?? null,
+              modelProb: (cr.modelProb as number | undefined) ?? null,
+              corroborationCount: (cr.corroborationCount as number | undefined) ?? null,
+              varianceBand: (cr.varianceBand as string | undefined) ?? null,
+              stakePct: (cr.stakePct as number | undefined) ?? null,
+              stillToPlay: (cr.stillToPlay as boolean | undefined) ?? null,
+              tailGuarded: cr.tailGuard != null,
+            };
+          }),
+          slipMode
+        );
+  if (shadowSlip) {
+    process.stdout.write(
+      `[pipeline] SLIP-SHADOW (${shadowSlip.mode}): singles=${shadowSlip.singles.length} ` +
+        `builders=[${shadowSlip.builders.map((b) => b.length).join(",")}]` +
+        (shadowSlip.refused ? ` REFUSED: ${shadowSlip.refused}` : "") +
+        " (legacy booking unchanged)\n"
+    );
+  }
   // [P4 RSS-P5] Source provenance + feed health — the report shows which tier
   // (lake → feed → scraper sidecar) served the card and the feed's shape.
   const { getFeedHealth } = await import("./selectFixtures.js");
@@ -565,6 +604,8 @@ export async function runTop39Pipeline(
       (slate.fixtureReports ?? []).map((fr) => (fr as { status?: string }).status),
       pipelineNow
     ),
+    // [EP2-8 — S2 SHADOW ONLY] The Step-7 slip, published never booked.
+    ...(shadowSlip ? { slipPolicy: shadowSlip } : {}),
     indexSource: index.source ?? "sidecar",
     feedHealth,
     top39: boardRows,

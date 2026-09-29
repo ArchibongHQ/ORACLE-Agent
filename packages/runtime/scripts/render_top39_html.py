@@ -1889,6 +1889,52 @@ def main():
             f'high <b>{_mix["high"]}</b> (owner allocates per band, not per pick).</p></div>'
         )
 
+    # [EP2-8 — S2 SHADOW ONLY] Step-7 slip, published never booked. Absent key
+    # ⇒ stated absence (ORACLE_SLIP_POLICY off).
+    _slip = data.get('slipPolicy') or {}
+    if not _slip:
+        staking_html = (
+            '<div class="summary"><h2>💰 Staking — Step-7 slip</h2>'
+            '<p>Not computed this run (ORACLE_SLIP_POLICY off).</p></div>'
+        )
+    else:
+        _singles = ''.join(
+            f'<tr><td>{esc(str(l.get("fixture", "")))}</td>'
+            f'<td>{esc(str(l.get("market", "")))}</td>'
+            f'<td>{l.get("odds", 0):.2f}</td>'
+            f'<td>{l.get("corroborationCount", 0)}</td>'
+            f'<td>{esc(str(l.get("varianceBand") or "—"))}</td></tr>'
+            for l in (_slip.get('singles') or [])
+        ) or '<tr><td colspan="5">none</td></tr>'
+        _builders = ''
+        for _bi, _bl in enumerate(_slip.get('builders') or []):
+            _legs = ''.join(
+                f'<tr><td>{esc(str(l.get("fixture", "")))}</td>'
+                f'<td>{esc(str(l.get("market", "")))}</td>'
+                f'<td>{l.get("odds", 0):.2f}</td></tr>'
+                for l in _bl
+            )
+            _bo = (_slip.get('builderOdds') or [])
+            _bo_s = f' @ {(_bo[_bi] if _bi < len(_bo) else 0):.2f}' if _bi < len(_bo) else ''
+            _builders += (
+                f'<p><b>Builder {_bi + 1} ({len(_bl)} legs{_bo_s}):</b></p>'
+                '<table><thead><tr><th>Fixture</th><th>Market</th><th>Odds</th></tr></thead>'
+                f'<tbody>{_legs}</tbody></table>'
+            )
+        _refused = _slip.get('refused')
+        staking_html = (
+            '<div class="summary"><h2>💰 Staking — Step-7 slip ('
+            + esc(str(_slip.get('mode', '')))
+            + ', published never booked)</h2>'
+            + (f'<p><b>Refused:</b> {esc(str(_refused))}</p>' if _refused else '')
+            + '<p><b>Singles volume layer:</b></p>'
+            '<table><thead><tr><th>Fixture</th><th>Market</th><th>Odds</th><th>Corr</th><th>Band</th></tr></thead>'
+            f'<tbody>{_singles}</tbody></table>'
+            + _builders
+            + '<p>Flat fraction arbitrated by bankroll_montecarlo.mjs at flip time (D4) — '
+            'not yet set, never invented. Legacy booking ran unchanged this run.</p></div>'
+        )
+
     # [EP2-7] Kickoff-gate header: the still-to-play split, stamped at
     # pipeline time. Absent key ⇒ stated absence (pre-EP2-7 payload).
     _kg = data.get('kickoffGate') or {}
@@ -2089,6 +2135,8 @@ tbody tr:hover{{background:var(--surface)}}
 {kickoff_gate_html}
 
 {variance_html}
+
+{staking_html}
 
 <div class="caveat">
   ⚠️ <b>Caveat:</b> this is a data-driven screening tool, not a guarantee. Odds move in real time — verify current prices on SportyBet before acting. Weather and xG coverage for lower-tier slates is often 0/39; the analysis relies on the sidecar's rich form / scoring-conceding / over-under / H2H / congestion stats, plus the 07:00 stats gap-fill (Deepseek/Cline chain) where available. Near-fair Tier E rows carry no independent edge and are listed for completeness, not as value.

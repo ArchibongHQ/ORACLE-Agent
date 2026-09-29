@@ -840,8 +840,8 @@ def test_episode1_panels_state_absence_when_censuses_missing(tmp_path):
     assert "Price Integrity" in html
     assert "Mispricing Report" in html
     assert "Null Map" in html
-    # 4 census panels + the EP2-6 shadow-census panel, all absent.
-    assert html.count("Not computed this run") == 5
+    # 4 census panels + the EP2-6 shadow-census + EP2-8 staking panels, absent.
+    assert html.count("Not computed this run") == 6
 
 
 def test_harness_badge_renders_vpi_vdiv_vnull_when_present(tmp_path):
@@ -1009,6 +1009,42 @@ def test_board_policy_panel_states_absence_when_off(tmp_path):
     html = _render(tmp_path)
     assert "Selection Policy v2 (shadow census)" in html
     assert "Not computed this run (ORACLE_SELECTION_V2 off)" in html
+
+
+def _slip_payload():
+    payload = _payload()
+    payload["slipPolicy"] = {
+        "mode": "shadow",
+        "singles": [
+            {"fixture": "A v B", "market": "Over 1.5 Goals", "odds": 1.22, "corroborationCount": 5, "varianceBand": "low", "stakePct": 1.0},
+            {"fixture": "C v D", "market": "Over 1.5 Goals", "odds": 1.25, "corroborationCount": 4, "varianceBand": "low", "stakePct": 1.0},
+        ],
+        "builders": [
+            [
+                {"fixture": "E v F", "market": "Over 2.5 Goals", "odds": 2.0, "corroborationCount": 4, "varianceBand": "med", "stakePct": 0.5},
+                {"fixture": "G v H", "market": "BTTS Yes", "odds": 1.8, "corroborationCount": 3, "varianceBand": "med", "stakePct": 0.5},
+            ]
+        ],
+        "builderOdds": [3.6],
+        "flatFractionPct": None,
+    }
+    return payload
+
+
+def test_staking_section_renders_shadow_slip(tmp_path):
+    # [EP2-8] The shadow slip renders singles + builders with legs ≤ 4.
+    html = _render(tmp_path, _slip_payload())
+    assert "Staking — Step-7 slip" in html
+    assert "Singles volume layer" in html
+    assert "Builder 1 (2 legs @ 3.60)" in html
+    assert "bankroll_montecarlo.mjs" in html
+
+
+def test_staking_section_states_absence_when_off(tmp_path):
+    # [EP2-8] ORACLE_SLIP_POLICY off ⇒ stated absence.
+    html = _render(tmp_path)
+    assert "Staking — Step-7 slip" in html
+    assert "Not computed this run (ORACLE_SLIP_POLICY off)" in html
 
 
 # -- [2026-09-05 Phase 9 SS12.3] protocol trace line renders per fixture ----------
