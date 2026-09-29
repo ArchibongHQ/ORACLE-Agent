@@ -148,10 +148,12 @@ def _board_policy_panel(data):
         + esc(str(r.get('policyTier', ''))) + '</td></tr>'
         for r in (bpc.get('rows') or [])
     ) or '<tr><td colspan="4">none</td></tr>'
+    _mode = esc(str(bpc.get('mode', '')))
+    _verb = 'boards' if bpc.get('mode') == 'on' else 'would board'
     return (
-        '<div class="summary"><h2>Selection Policy v2 — shadow census ('
-        + esc(str(bpc.get('mode', ''))) + ', N=' + str(bpc.get('n', '')) + ')</h2>'
-        + '<p>Seen <b>' + str(bpc.get('seen', 0)) + '</b> · would board <b>'
+        '<div class="summary"><h2>Selection Policy v2 — ' + _mode + ' census ('
+        + 'N=' + str(bpc.get('n', '')) + ')</h2>'
+        + '<p>Seen <b>' + str(bpc.get('seen', 0)) + '</b> · ' + _verb + ' <b>'
         + str(bpc.get('boarded', 0)) + '</b> · by tier ' + tier_line
         + ' · goals share <b>' + f"{(bpc.get('goalsShare', 0) or 0) * 100:.1f}" + '%</b>.</p>'
         + '<table><thead><tr><th>Slot</th><th>Fixture</th><th>Market</th><th>Tier</th></tr></thead>'
@@ -2050,8 +2052,10 @@ def main():
             '<table><thead><tr><th>Fixture</th><th>Market</th><th>Odds</th><th>Corr</th><th>Band</th></tr></thead>'
             f'<tbody>{_singles}</tbody></table>'
             + _builders
-            + '<p>Flat fraction arbitrated by bankroll_montecarlo.mjs at flip time (D4) — '
-            'not yet set, never invented. Legacy booking ran unchanged this run.</p></div>'
+            + '<p>Singles flat-stake <b>' + str(_slip.get('flatFractionPct', 2)) + '%</b> '
+            '(arbitrated 2026-09-29 by bankroll_montecarlo.mjs on the live singles layer: '
+            'ruin 0.00%, DD95 17.3%). Builders ride engine stakePct by variance band. '
+            'Legacy booking ran unchanged this run.</p></div>'
         )
 
     # [EP2-7] Kickoff-gate header: the still-to-play split, stamped at

@@ -119,7 +119,11 @@ function normKey(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
-function fixtureIdOf(r: { eventId?: string; home: string; away: string }): string {
+/** Stable fixture key shared by the census and the on-path mapper: the
+ *  eventId when the feed supplies one, else normalised home|away. Exported so
+ *  the S3 on-path maps census rows back onto the SAME pool with the SAME
+ *  function — the mapping is total by construction (same pool, same key fn). */
+export function policyKeyOf(r: { eventId?: string; home: string; away: string }): string {
   if (r.eventId) return `id:${r.eventId}`;
   return `fx:${normKey(r.home)}|${normKey(r.away)}`;
 }
@@ -208,7 +212,7 @@ export function buildBoardPolicyCensus(
   // Tier + outlier gate first (order-independent filters).
   const tiered: Array<{ r: PolicyRow; key: string; tier: PolicyTier; outlier: boolean }> = [];
   for (const r of pool) {
-    const key = fixtureIdOf(r);
+    const key = policyKeyOf(r);
     const tier = policyTierOf({
       modelProb: r.modelProb,
       ev: r.ev,

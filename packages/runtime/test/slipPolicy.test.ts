@@ -86,7 +86,7 @@ describe("slipPolicy — EP2-8 (shadow)", () => {
     }
     const fxs = [...s.singles.map((l) => l.fixture), ...s.builders.flat().map((l) => l.fixture)];
     expect(new Set(fxs).size).toBe(fxs.length);
-    expect(s.flatFractionPct).toBeNull();
+    expect(s.flatFractionPct).toBe(2);
   });
 
   it("never slips an Under, a kicked-off row, or a tail-guarded row", () => {
@@ -140,5 +140,12 @@ describe("slipPolicy — EP2-8 (shadow)", () => {
   it("is deterministic: same rows ⇒ same slip", () => {
     const rows = [row({ home: "D1", away: "E1" }), row({ home: "D2", away: "E2" })];
     expect(buildShadowSlip(rows)).toEqual(buildShadowSlip(rows));
+  });
+
+  it("carries the arbitrated flat fraction (D4 — montecarlo 2026-09-29 ⇒ flat 2%)", () => {
+    const s = buildShadowSlip([row({ home: "F1", away: "G1" }), row({ home: "F2", away: "G2" })]);
+    expect(s.flatFractionPct).toBe(2);
+    const refused = buildShadowSlip([row({ home: "Lone", away: "Wolf" })]);
+    expect(refused.flatFractionPct).toBe(2);
   });
 });

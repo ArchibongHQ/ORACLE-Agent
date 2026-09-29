@@ -23,6 +23,7 @@
  */
 
 import {
+  EP2_SLIP_FLAT_PCT,
   EP2_SLIP_MAX_LEGS,
   EP2_SLIP_SINGLE_MAX_ODDS,
   EP2_SLIP_SINGLE_MIN_ODDS,
@@ -77,8 +78,9 @@ export interface SlipPolicy {
   builders: SlipLeg[][];
   /** Combined odds per builder (product of leg odds). */
   builderOdds: number[];
-  /** Null until bankroll_montecarlo.mjs arbitrates the flat fraction (D4). */
-  flatFractionPct: number | null;
+  /** Singles flat fraction, arbitrated 2026-09-29 by bankroll_montecarlo.mjs
+   *  (EP2_SLIP_FLAT_PCT law — never invented per slip). */
+  flatFractionPct: number;
   refused?: string;
 }
 
@@ -137,7 +139,7 @@ export function buildShadowSlip(
       singles: [],
       builders: [],
       builderOdds: [],
-      flatFractionPct: null,
+      flatFractionPct: EP2_SLIP_FLAT_PCT,
       refused: `only ${singlesPool.length} qualifying Over 1.5-type single(s) in the 1.15–1.30 band (need ≥ 2) — stated instead of padded`,
     };
   }
@@ -172,5 +174,5 @@ export function buildShadowSlip(
     }
   }
 
-  return { mode, singles, builders, builderOdds, flatFractionPct: null };
+  return { mode, singles, builders, builderOdds, flatFractionPct: EP2_SLIP_FLAT_PCT };
 }

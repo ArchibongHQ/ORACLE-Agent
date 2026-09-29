@@ -41,6 +41,12 @@ export const EP2_SLIP_SINGLE_MIN_ODDS = 1.15;
 export const EP2_SLIP_SINGLE_MAX_ODDS = 1.3;
 /** No Under ever ships (safety/underBan.ts; 1 = banned). */
 export const EP2_SLIP_UNDER_BAN = 1;
+/** Singles flat fraction, % of starting bankroll per single. Arbitrated
+ *  2026-09-29 by scripts/bankroll_montecarlo.mjs on the live singles layer
+ *  (mean odds 1.225, mean edge 3.4pp, 200 bets/season): flat 2% ⇒ ruin 0.00%,
+ *  DD95 17.3%, median 116.5 — flat 5% breaches the script's own read rule
+ *  (DD95 39.5%). Conservative posture: 2. */
+export const EP2_SLIP_FLAT_PCT = 2;
 
 // ── Corroboration bars (prompt Step 5b / Step 8) ────────────────────────────
 /** ≥2-corroboration floor for anything shipped (RC8/Gate-12). */

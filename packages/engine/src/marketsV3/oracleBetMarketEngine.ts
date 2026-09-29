@@ -91,6 +91,7 @@ import {
 import { V3_FIRST_HALF_SHARE_DEFAULT } from "./engines/half.js";
 import type { V3ShotsMeans } from "./engines/shots.js";
 import { shotsMeans } from "./engines/shots.js";
+import { EP2_BOARD_N_DEFAULT } from "./episode2Laws.js";
 import {
   applyPivotValueGuard,
   type FamilyLadderResult,
@@ -138,6 +139,7 @@ import { evaluateProtocolGates, type ProtocolEvaluation } from "./protocolGates.
 import {
   type BoardPolicyCensus,
   buildBoardPolicyCensus,
+  policyKeyOf,
   policyRowOf,
   resolveSelectionV2Mode,
 } from "./selectionPolicyV2.js";
@@ -7736,7 +7738,69 @@ export function runOracleBetMarketEngine(
   // [2026-09-05 Phase 1 — 50-pick unification] One ranked list, lumped rows,
   // exactly N fixtures. The rank + selection live in the exported pure
   // `selectLumpedSlate` so the §9 invariants are unit-testable directly.
-  const { selected, selectedFixtures } = selectLumpedSlate(deduped, outputSize);
+  // [EP2-6 S3 on-path] ORACLE_SELECTION_V2=on replaces the legacy fill with
+  // the goals-preference v2 fill (tier bars → corr-desc → goals-first → EV →
+  // single-λ → caps → N=39 ceiling, never padded). The census that drove the
+  // selection rides the artifact as `boardPolicyCensus` (mode "on").
+  // Outlier keys at selection time — same predicate + key form as the
+  // mdScreenCensus fixtures built below (touched ⇒ excluded>0 ||
+  // flaggedOnly>0 || allLost; eventId ?? home-away). outlierFixtureIds()
+  // indexes both id: and fx: forms, so the fill and the census agree.
+  const mdTouchedKeys = analyses
+    .filter((a) => {
+      const md = a.fixture.mdScreen;
+      return md != null && (md.excluded > 0 || md.flaggedOnly > 0 || md.allLost);
+    })
+    .map((a) => a.fixture.eventId ?? `${a.fixture.home}-${a.fixture.away}`);
+  const v2mode = resolveSelectionV2Mode();
+  let selected: OracleBetCandidate[];
+  let selectedFixtures: Set<string>;
+  let boardPolicyCensusOut: BoardPolicyCensus | undefined;
+  if (v2mode === "on") {
+    const census = buildBoardPolicyCensus(deduped.map(policyRowOf), {
+      mode: "on",
+      n: EP2_BOARD_N_DEFAULT,
+      outlierScreenKeys: mdTouchedKeys,
+    });
+    // Map census rows back onto the SAME pool with the SAME key fn — total by
+    // construction (same pool in, same keys out). An unmapped row would mean
+    // the key fn drifted: counted + stated, never padded around.
+    const poolByKey = new Map(
+      deduped.map((c) => [`${policyKeyOf(policyRowOf(c))}|${c.market}`, c])
+    );
+    const mapped: OracleBetCandidate[] = [];
+    let unmapped = 0;
+    for (const row of census.rows) {
+      const cand = poolByKey.get(`${row.key}|${row.market}`);
+      if (cand) mapped.push(cand);
+      else unmapped += 1;
+    }
+    if (unmapped > 0) {
+      process.stdout.write(
+        `[selection-v2] WARN: ${unmapped} census row(s) unmapped to pool — dropped, not padded\n`
+      );
+    }
+    selected = mapped;
+    selectedFixtures = new Set(
+      mapped.map((c) => `${c.home.toLowerCase()}|${c.away.toLowerCase()}`)
+    );
+    boardPolicyCensusOut = census;
+    process.stdout.write(
+      `[selection-v2] ON: boarded ${selected.length}/${census.seen} pool rows ` +
+        `(A:${census.byTier.A} B:${census.byTier.B} C:${census.byTier.C}, ` +
+        `goals ${(census.goalsShare * 100).toFixed(0)}%)\n`
+    );
+  } else {
+    ({ selected, selectedFixtures } = selectLumpedSlate(deduped, outputSize));
+    if (v2mode !== "off") {
+      // Shadow census: what the v2 fill WOULD board. Never ships, never
+      // books — the delivered board above is untouched. Absent when off.
+      boardPolicyCensusOut = buildBoardPolicyCensus(deduped.map(policyRowOf), {
+        mode: v2mode,
+        outlierScreenKeys: mdTouchedKeys,
+      });
+    }
+  }
 
   // Slate sanity gates (v4 §4.5).
   const cappedCount = analyses.reduce(
@@ -8151,18 +8215,10 @@ export function runOracleBetMarketEngine(
     ...(priceIntegrityCensus ? { priceIntegrityCensus } : {}),
     ...(divergenceReport ? { divergenceReport } : {}),
     ...(nullMapCensus ? { nullMapCensus } : {}),
-    // [EP2-6 — S2 SHADOW ONLY] The v2-fill census: what Selection Policy v2
-    // WOULD board, computed from the deduped pool. Never ships, never books,
-    // never re-ranks — the delivered board above is untouched. Absent unless
-    // ORACLE_SELECTION_V2 is shadow/on, so `off` is byte-identical.
-    ...(resolveSelectionV2Mode() !== "off"
-      ? {
-          boardPolicyCensus: buildBoardPolicyCensus(deduped.map(policyRowOf), {
-            mode: resolveSelectionV2Mode(),
-            outlierScreenKeys: (mdScreenCensus?.fixtures ?? []).map((f) => f.key),
-          }),
-        }
-      : {}),
+    // [EP2-6] The v2-fill census. Shadow mode: what v2 WOULD board (the
+    // delivered board above is untouched). On mode: the census that drove
+    // the board. Absent when `off`, so `off` is byte-identical.
+    ...(boardPolicyCensusOut ? { boardPolicyCensus: boardPolicyCensusOut } : {}),
     // Counted from the BOARD (not the candidate pool): how many delivered rows
     // carry a tail-guard reason. 0 ⇒ the guard found nothing on this card.
     tailGuardedRows: tailGuarded,

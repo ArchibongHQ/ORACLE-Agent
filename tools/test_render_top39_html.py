@@ -1085,6 +1085,15 @@ def test_board_policy_panel_renders_shadow_census(tmp_path):
     assert "Premier League 2" in html
 
 
+def test_board_policy_panel_renders_on_census_with_boards_verb(tmp_path):
+    # [EP2-6 S3] mode=on renders the same census with "boards" (it drove the board).
+    payload = _policy_payload()
+    payload["boardPolicyCensus"]["mode"] = "on"
+    html = _render(tmp_path, payload)
+    assert "Selection Policy v2 — on census" in html
+    assert "boards <b>2</b>" in html
+
+
 def test_board_policy_panel_states_absence_when_off(tmp_path):
     # [EP2-6] ORACLE_SELECTION_V2 off ⇒ stated absence, never an empty table.
     html = _render(tmp_path)
@@ -1107,7 +1116,7 @@ def _slip_payload():
             ]
         ],
         "builderOdds": [3.6],
-        "flatFractionPct": None,
+        "flatFractionPct": 2,
     }
     return payload
 

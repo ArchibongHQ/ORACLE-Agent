@@ -4,6 +4,7 @@ import {
   isComboRow,
   type PolicyRow,
   parseSelectionV2Mode,
+  policyKeyOf,
   policyTierOf,
 } from "../src/marketsV3/selectionPolicyV2.js";
 
@@ -133,5 +134,42 @@ describe("selectionPolicyV2 — EP2-6 (shadow census)", () => {
     const c = buildBoardPolicyCensus(pool, { n: 39 });
     expect(c.boarded).toBe(2);
     expect(c.goalsShare).toBe(0.5);
+  });
+
+  it("on-path mapping is total: every census row maps back onto the pool", () => {
+    // Tricky identities: punctuation/case variants, eventId vs name keys.
+    const pool = [
+      row({ home: "FC St. Pauli", away: "Hamburger SV", market: "Over 2.5 Goals" }),
+      row({
+        home: "FC St. Pauli",
+        away: "Hamburger SV",
+        market: "BTTS Yes",
+        marketType: "btts_yes",
+      }),
+      row({
+        home: "Maccabi Bney Reine",
+        away: "Hapoel Ra`anana FC",
+        eventId: "sr:match:1",
+        corroborationCount: 5,
+      }),
+      row({
+        home: "UPPER",
+        away: "lower",
+        market: "Over 1.5 Goals",
+        marketType: "over15",
+        modelProb: 0.85,
+        ev: 0.04,
+        corroborationCount: 5,
+      }),
+    ];
+    const c = buildBoardPolicyCensus(pool, { n: 39, mode: "on" });
+    const poolByKey = new Map(pool.map((r) => [`${policyKeyOf(r)}|${r.market}`, r]));
+    expect(c.rows.length).toBeGreaterThan(0);
+    for (const cr of c.rows) {
+      expect(poolByKey.has(`${cr.key}|${cr.market}`)).toBe(true);
+    }
+    // No two census rows collide on the same pool key (no double-boarding).
+    const keys = c.rows.map((cr) => `${cr.key}|${cr.market}`);
+    expect(new Set(keys).size).toBe(keys.length);
   });
 });
