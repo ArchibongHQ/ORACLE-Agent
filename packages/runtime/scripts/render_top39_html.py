@@ -500,6 +500,7 @@ def main():
     booking_load = ''
     booking_total = ''
     booking_err = ''
+    booking_tickets = []
     try:
         _bpath = f'.tmp/booking_{date}.json'
         if os.path.exists(_bpath):
@@ -514,13 +515,55 @@ def main():
                     l for l in _legs
                     if isinstance(l, dict) and l.get('selection')
                 ]
+            # [EP2-8 S3 on-path] Multi-ticket slip artifact: per-ticket codes.
+            # Absent on legacy single-acca artifacts (rendered exactly as before).
+            _t = _b.get('tickets')
+            if isinstance(_t, list):
+                booking_tickets = [t for t in _t if isinstance(t, dict) and t.get('label')]
     except Exception:
         pass  # missing/corrupt booking artifact — empty slip, never fatal
 
     def render_booking_slip(legs, code, load, total, err):
-        if not legs and not code and not err:
+        if not legs and not code and not err and not booking_tickets:
             return ''
         rows = []
+        if booking_tickets:
+            # Per-ticket groups: legs carry their ticket label; order follows
+            # the artifact's tickets list (singles first, then builders).
+            by_ticket = {}
+            for l in legs:
+                by_ticket.setdefault(l.get('ticket') or '', []).append(l)
+            for t in booking_tickets:
+                label = t.get('label', '')
+                tcode = t.get('code') or ''
+                tload = t.get('loadUrl') or ''
+                ttotal = t.get('totalOdds') or ''
+                rows.append(f'<p><b>{esc(str(label))}</b>')
+                if tcode:
+                    rows.append(
+                        ' — <span class="slip-code">code '
+                        f'<code>{esc(str(tcode))}</code></span>'
+                        + (f' · <a href="{esc(str(tload))}" rel="noopener">open slip</a>' if tload else '')
+                        + (f' · total {esc(str(ttotal))}' if ttotal else '')
+                    )
+                elif t.get('error'):
+                    rows.append(f' — <span class="slip-err">{esc(str(t.get("error")))}</span>')
+                rows.append('</p>')
+                for l in by_ticket.get(label, []):
+                    fixture = esc(l.get('fixture', ''))
+                    selection = esc(l.get('selection', ''))
+                    odds = esc(str(l.get('odds', '')))
+                    rows.append(
+                        f'<div class="slip-leg" title="{esc(l.get("market", ""))}">{fixture} &mdash; '
+                        f'<span class="slip-selection">{selection}</span>'
+                        f'<span class="slip-odds">Odds: {odds}</span></div>'
+                    )
+            return (
+                '<div class="summary slip">'
+                '<h2>Booking Slip — Step-7 tickets (singles + builders)</h2>'
+                + ''.join(rows)
+                + '</div>'
+            )
         for l in legs:
             fixture = esc(l.get('fixture', ''))
             market = esc(l.get('market', ''))

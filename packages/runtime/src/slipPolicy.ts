@@ -51,6 +51,9 @@ const SINGLES_TYPES = new Set(["over15", "team_home_over15", "team_away_over15"]
 export interface SlipRow {
   home: string;
   away: string;
+  league?: string | null;
+  kickoffUtc?: string | null;
+  eventId?: string | null;
   market: string;
   marketType?: string | null;
   odds?: number | null;
@@ -65,11 +68,16 @@ export interface SlipRow {
 
 export interface SlipLeg {
   fixture: string;
+  league: string;
+  kickoffUtc: string | null;
   market: string;
+  marketType: string | null;
+  modelProb: number | null;
   odds: number;
   corroborationCount: number;
   varianceBand: string | null;
   stakePct: number | null;
+  eventId?: string;
 }
 
 export interface SlipPolicy {
@@ -104,12 +112,73 @@ function bookable(rows: readonly SlipRow[]): SlipRow[] {
 function toLeg(r: SlipRow): SlipLeg {
   return {
     fixture: `${r.home} v ${r.away}`,
+    league: r.league ?? "",
+    kickoffUtc: r.kickoffUtc ?? null,
     market: r.market,
+    marketType: r.marketType ?? null,
+    modelProb: r.modelProb ?? null,
     odds: oddsOf(r),
     corroborationCount: r.corroborationCount ?? 0,
     varianceBand: r.varianceBand ?? null,
     stakePct: r.stakePct ?? null,
+    ...(r.eventId ? { eventId: r.eventId } : {}),
   };
+}
+
+/** Join slip legs into bookable ticket picks. Pure: no I/O, no booking.
+ *  Singles ride the arbitrated flat fraction; builders ride the leg's engine
+ *  stakePct. A leg with a banned event resolves to unmatched — stated by the
+ *  caller, never padded. */
+export interface SlipTicketPick {
+  home: string;
+  away: string;
+  league: string;
+  kickoff: string;
+  market: string;
+  side: null;
+  odds: number;
+  stakePct: number;
+  confidence: number;
+  tier: "qualified";
+  eventId?: string;
+}
+
+export function buildSlipTicketPicks(
+  legs: readonly SlipLeg[],
+  eventIdByKey: Map<string, string>,
+  isBannedEventId: (id: string) => boolean,
+  flatPct: number,
+  single: boolean
+): { picks: SlipTicketPick[]; unmatchedLegs: number } {
+  const norm = (s: string): string =>
+    s
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  const picks: SlipTicketPick[] = [];
+  let unmatchedLegs = 0;
+  for (const l of legs) {
+    const [home, away] = l.fixture.split(" v ");
+    const eventId = l.eventId ?? eventIdByKey.get(`${norm(home ?? "")}|${norm(away ?? "")}`);
+    if (eventId && isBannedEventId(eventId)) {
+      unmatchedLegs += 1;
+      continue;
+    }
+    picks.push({
+      home: home ?? l.fixture,
+      away: away ?? "",
+      league: l.league,
+      kickoff: l.kickoffUtc ?? "",
+      market: l.market,
+      side: null,
+      odds: l.odds,
+      stakePct: single ? flatPct : (l.stakePct ?? 0),
+      confidence: l.modelProb ?? 0,
+      tier: "qualified",
+      ...(eventId ? { eventId } : {}),
+    });
+  }
+  return { picks, unmatchedLegs };
 }
 
 const byCorrDesc = (a: SlipRow, b: SlipRow): number =>

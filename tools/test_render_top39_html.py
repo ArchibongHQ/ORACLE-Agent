@@ -1236,6 +1236,37 @@ def test_booking_slip_renders_selection_fixture_market_odds(tmp_path):
     # each leg is exactly one slip-leg div
     assert html.count('class="slip-leg"') == 2
 
+def test_slip_tickets_render_per_ticket_codes(tmp_path):
+    # [EP2-8 S3] A multi-ticket slip artifact renders each ticket's label +
+    # code with its legs grouped beneath it.
+    base = tmp_path / ".tmp"
+    base.mkdir(parents=True, exist_ok=True)
+    (base / f"booking_{DATE}.json").write_text(
+        json.dumps(
+            {
+                "date": DATE,
+                "mode": "slip",
+                "flatFractionPct": 2,
+                "tickets": [
+                    {"label": "Single 1 (flat 2%)", "code": "AAA111", "loadUrl": "", "totalOdds": 1.2, "booked": 1, "unmatched": 0},
+                    {"label": "Builder 1 (4 legs)", "code": None, "loadUrl": "", "totalOdds": 0, "booked": 0, "unmatched": 4, "error": "no code returned"},
+                ],
+                "legs": [
+                    {"ticket": "Single 1 (flat 2%)", "selection": "Over 1.5", "fixture": "A v B", "market": "Over/Under 1.5", "odds": "1.20"},
+                ],
+                "code": "AAA111",
+            }
+        ),
+        encoding="utf-8",
+    )
+    html = _render(tmp_path)
+    assert "Booking Slip — Step-7 tickets" in html
+    assert "Single 1 (flat 2%)" in html
+    assert "AAA111" in html
+    assert "Builder 1 (4 legs)" in html
+    assert "no code returned" in html
+
+
 def test_no_booking_artifact_renders_no_slip_section(tmp_path):
     # No .tmp/booking_<date>.json seeded — no slip section, no crash.
     html = _render(tmp_path)

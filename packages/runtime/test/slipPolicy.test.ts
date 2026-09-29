@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { buildShadowSlip, parseSlipPolicyMode, type SlipRow } from "../src/slipPolicy.js";
+import {
+  buildShadowSlip,
+  buildSlipTicketPicks,
+  parseSlipPolicyMode,
+  type SlipRow,
+} from "../src/slipPolicy.js";
 
 function row(overrides: Partial<SlipRow> = {}): SlipRow {
   return {
@@ -147,5 +152,37 @@ describe("slipPolicy — EP2-8 (shadow)", () => {
     expect(s.flatFractionPct).toBe(2);
     const refused = buildShadowSlip([row({ home: "Lone", away: "Wolf" })]);
     expect(refused.flatFractionPct).toBe(2);
+  });
+
+  it("legs carry league/kickoff/modelProb for ticket booking", () => {
+    const s = buildShadowSlip([
+      row({ home: "L1", away: "M1", league: "Premier League", kickoffUtc: "2026-09-28T15:00:00Z" }),
+      row({ home: "L2", away: "M2", league: "La Liga" }),
+    ]);
+    expect(s.singles[0]?.league).toBe("Premier League");
+    expect(s.singles[0]?.kickoffUtc).toBe("2026-09-28T15:00:00Z");
+    expect(s.singles[0]?.modelProb).toBe(0.85);
+  });
+
+  it("buildSlipTicketPicks: singles ride flat, builders ride engine stake, banned never books", () => {
+    const s = buildShadowSlip([
+      row({ home: "T1", away: "U1", league: "Premier League", stakePct: 1.5 }),
+      row({ home: "T2", away: "U2", league: "La Liga", stakePct: 0.75 }),
+    ]);
+    const byKey = new Map<string, string>([
+      ["t1|u1", "ev-ban"],
+      ["t2|u2", "ev-ok"],
+    ]);
+    const banned = (id: string): boolean => id === "ev-ban";
+    const singles = buildSlipTicketPicks(s.singles, byKey, banned, 2, true);
+    // T1 resolves to a banned event ⇒ unmatched, never booked.
+    expect(singles.picks).toHaveLength(1);
+    expect(singles.picks[0]?.home).toBe("T2");
+    expect(singles.picks[0]?.stakePct).toBe(2);
+    expect(singles.picks[0]?.eventId).toBe("ev-ok");
+    expect(singles.unmatchedLegs).toBe(1);
+    const builders = buildSlipTicketPicks(s.singles.slice(1), byKey, banned, 2, false);
+    expect(builders.picks[0]?.stakePct).toBe(0.75);
+    expect(builders.picks[0]?.confidence).toBe(0.85);
   });
 });

@@ -33,7 +33,7 @@ import {
 } from "./index.js";
 import { kickoffGateCensus, stampKickoffGateRow } from "./kickoffGate.js";
 import { buildLearningRows } from "./learningLoop.js";
-import { buildShadowSlip, resolveSlipPolicyMode } from "./slipPolicy.js";
+import { buildShadowSlip, buildSlipTicketPicks, resolveSlipPolicyMode } from "./slipPolicy.js";
 import {
   deterministicSample,
   extractPriceCatalogue,
@@ -536,6 +536,9 @@ export async function runTop39Pipeline(
             return {
               home: c.home,
               away: c.away,
+              league: (c.league as string | undefined) ?? null,
+              kickoffUtc: (cr.kickoffUtc as string | undefined) ?? null,
+              eventId: (cr.eventId as string | undefined) ?? null,
               market: c.market,
               marketType: (cr.marketType as string | undefined) ?? null,
               odds: (cr.bookOdds as number | undefined) ?? (cr.odds as number | undefined) ?? null,
@@ -772,72 +775,181 @@ export async function runTop39Pipeline(
     try {
       const { isBannedEventId } = await import("@oracle/runtime");
       const { bookAccumulator } = await import("@oracle/booking");
-      // [2026-09-17 E10b] Only the SHIPPED rows are booked — a quarantined row
-      // must never reach the booking slip (its price/legality is unverified).
-      const picks = boardRows
-        .map((c) => ({
-          home: c.home,
-          away: c.away,
-          league: c.league ?? "",
-          kickoff: c.kickoffUtc ?? "",
-          market: c.market,
-          side: null,
-          odds: c.bookOdds ?? c.odds ?? 0,
-          stakePct: c.stakePct ?? 0,
-          confidence: c.modelProb ?? 0,
-          tier: "qualified" as const,
-          ...(c.eventId
-            ? { eventId: c.eventId }
-            : { eventId: eventIdByKey.get(`${norm(c.home)}|${norm(c.away)}`) }),
-        }))
-        .filter((p) => !(p.eventId && isBannedEventId(p.eventId)));
-      if (picks.length > 0) {
-        const booking = await bookAccumulator(picks);
-        try {
-          const bookingDir = join(root, ".tmp");
-          mkdirSync(bookingDir, { recursive: true });
-          writeFileSync(
-            join(bookingDir, `booking_${date}.json`),
-            JSON.stringify(
-              {
-                date,
-                code: booking.code,
-                loadUrl: booking.loadUrl,
-                totalOdds: booking.totalOdds,
-                bookedLegs: booking.bookedLegs.length,
-                unmatched: booking.unmatched.length,
-                // [2026-09-10 Phase E — booking-slip legs] Same per-leg shape
-                // the worker path persists: SportyBet naming (selection /
-                // fixture / market / odds) for the HTML BOOKING SLIP section.
-                legs: booking.bookedLegs.map((l) => ({
-                  selection: l.selectionLabel,
-                  fixture: `${l.pick.home} v ${l.pick.away}`,
-                  market: l.sportyMarket,
-                  odds: l.odds,
-                  ...(l.line != null ? { line: l.line } : {}),
-                  league: l.pick.league ?? "",
-                  kickoff: l.pick.kickoff ?? "",
-                })),
-                error: booking.code ? undefined : (booking.error ?? "no code returned"),
-                bookedAt: booking.bookedAt,
-              },
-              null,
-              2
-            )
+      const { EP2_SLIP_FLAT_PCT } = await import("@oracle/engine");
+      // [EP2-8 S3 on-path] ORACLE_SLIP_POLICY=on books the published slip —
+      // each single and each ≤4-leg builder as its own ticket — instead of the
+      // legacy all-rows accumulator below. Legs join back to board rows for
+      // eventId/market/side/confidence; a leg with no board row is never
+      // booked (stated as unmatched, never padded).
+      if (slipMode === "on" && shadowSlip && !shadowSlip.refused) {
+        const tickets: Array<{ label: string; legs: typeof shadowSlip.singles; single: boolean }> =
+          [
+            ...shadowSlip.singles.map((l, i) => ({
+              label: `Single ${i + 1} (flat ${EP2_SLIP_FLAT_PCT}%)`,
+              legs: [l],
+              single: true,
+            })),
+            ...shadowSlip.builders.map((legs, i) => ({
+              label: `Builder ${i + 1} (${legs.length} legs)`,
+              legs,
+              single: false,
+            })),
+          ];
+        const ticketResults: Array<{
+          label: string;
+          code: string | null;
+          loadUrl: string | null;
+          totalOdds: number;
+          booked: number;
+          unmatched: number;
+          legs: Array<Record<string, unknown>>;
+          error?: string;
+        }> = [];
+        for (const t of tickets) {
+          const { picks: ticketPicks, unmatchedLegs: bannedOut } = buildSlipTicketPicks(
+            t.legs,
+            eventIdByKey,
+            isBannedEventId,
+            EP2_SLIP_FLAT_PCT,
+            t.single
           );
-          if (booking.code) {
-            process.stdout.write(
-              `[pipeline] booked ${booking.bookedLegs.length} legs (${booking.unmatched.length} unmatched) → code ${booking.code}\n`
-            );
-          } else if (booking.error) {
-            process.stderr.write(`[pipeline] booking unavailable: ${booking.error}\n`);
+          const picks = ticketPicks;
+          if (picks.length === 0) {
+            ticketResults.push({
+              label: t.label,
+              code: null,
+              loadUrl: null,
+              totalOdds: 0,
+              booked: 0,
+              unmatched: t.legs.length,
+              legs: [],
+              error:
+                bannedOut > 0
+                  ? `${bannedOut} leg(s) on banned events — never booked`
+                  : "no bookable legs (all unmatched)",
+            });
+            continue;
           }
-        } catch (writeErr) {
-          // Booking itself succeeded but the artifact write failed — never
-          // block report delivery for a sidecar file.
-          process.stderr.write(`[pipeline] booking artifact write failed: ${String(writeErr)}\n`);
+          const booking = await bookAccumulator(picks);
+          ticketResults.push({
+            label: t.label,
+            code: booking.code,
+            loadUrl: booking.loadUrl,
+            totalOdds: booking.totalOdds,
+            booked: booking.bookedLegs.length,
+            unmatched: booking.unmatched.length + bannedOut,
+            legs: booking.bookedLegs.map((bl) => ({
+              ticket: t.label,
+              selection: bl.selectionLabel,
+              fixture: `${bl.pick.home} v ${bl.pick.away}`,
+              market: bl.sportyMarket,
+              odds: bl.odds,
+              ...(bl.line != null ? { line: bl.line } : {}),
+              league: bl.pick.league ?? "",
+              kickoff: bl.pick.kickoff ?? "",
+            })),
+            ...(booking.code ? {} : { error: booking.error ?? "no code returned" }),
+          });
+          process.stdout.write(
+            `[pipeline] SLIP-BOOKED ${t.label}: code=${booking.code ?? "none"} ` +
+              `booked=${booking.bookedLegs.length} unmatched=${booking.unmatched.length}\n`
+          );
         }
-      }
+        const allLegs = ticketResults.flatMap((t) => t.legs);
+        const firstCode = ticketResults.find((t) => t.code)?.code ?? null;
+        writeFileSync(
+          join(root, ".tmp", `booking_${date}.json`),
+          JSON.stringify(
+            {
+              date,
+              mode: "slip",
+              flatFractionPct: EP2_SLIP_FLAT_PCT,
+              tickets: ticketResults.map((t) => ({
+                label: t.label,
+                code: t.code,
+                loadUrl: t.loadUrl,
+                totalOdds: t.totalOdds,
+                booked: t.booked,
+                unmatched: t.unmatched,
+                ...(t.error ? { error: t.error } : {}),
+              })),
+              legs: allLegs,
+              code: firstCode,
+              error: firstCode ? undefined : "no ticket returned a code",
+              bookedAt: new Date().toISOString(),
+            },
+            null,
+            2
+          )
+        );
+      } else {
+        // [2026-09-17 E10b] Only the SHIPPED rows are booked — a quarantined row
+        // must never reach the booking slip (its price/legality is unverified).
+        const picks = boardRows
+          .map((c) => ({
+            home: c.home,
+            away: c.away,
+            league: c.league ?? "",
+            kickoff: c.kickoffUtc ?? "",
+            market: c.market,
+            side: null,
+            odds: c.bookOdds ?? c.odds ?? 0,
+            stakePct: c.stakePct ?? 0,
+            confidence: c.modelProb ?? 0,
+            tier: "qualified" as const,
+            ...(c.eventId
+              ? { eventId: c.eventId }
+              : { eventId: eventIdByKey.get(`${norm(c.home)}|${norm(c.away)}`) }),
+          }))
+          .filter((p) => !(p.eventId && isBannedEventId(p.eventId)));
+        if (picks.length > 0) {
+          const booking = await bookAccumulator(picks);
+          try {
+            const bookingDir = join(root, ".tmp");
+            mkdirSync(bookingDir, { recursive: true });
+            writeFileSync(
+              join(bookingDir, `booking_${date}.json`),
+              JSON.stringify(
+                {
+                  date,
+                  code: booking.code,
+                  loadUrl: booking.loadUrl,
+                  totalOdds: booking.totalOdds,
+                  bookedLegs: booking.bookedLegs.length,
+                  unmatched: booking.unmatched.length,
+                  // [2026-09-10 Phase E — booking-slip legs] Same per-leg shape
+                  // the worker path persists: SportyBet naming (selection /
+                  // fixture / market / odds) for the HTML BOOKING SLIP section.
+                  legs: booking.bookedLegs.map((l) => ({
+                    selection: l.selectionLabel,
+                    fixture: `${l.pick.home} v ${l.pick.away}`,
+                    market: l.sportyMarket,
+                    odds: l.odds,
+                    ...(l.line != null ? { line: l.line } : {}),
+                    league: l.pick.league ?? "",
+                    kickoff: l.pick.kickoff ?? "",
+                  })),
+                  error: booking.code ? undefined : (booking.error ?? "no code returned"),
+                  bookedAt: booking.bookedAt,
+                },
+                null,
+                2
+              )
+            );
+            if (booking.code) {
+              process.stdout.write(
+                `[pipeline] booked ${booking.bookedLegs.length} legs (${booking.unmatched.length} unmatched) → code ${booking.code}\n`
+              );
+            } else if (booking.error) {
+              process.stderr.write(`[pipeline] booking unavailable: ${booking.error}\n`);
+            }
+          } catch (writeErr) {
+            // Booking itself succeeded but the artifact write failed — never
+            // block report delivery for a sidecar file.
+            process.stderr.write(`[pipeline] booking artifact write failed: ${String(writeErr)}\n`);
+          }
+        }
+      } // end legacy all-rows accumulator (slip on-path above)
     } catch (bookingErr) {
       // Booking must never break the pipeline — the card still ships.
       process.stderr.write(`[pipeline] booking skip (${String(bookingErr)})\n`);
