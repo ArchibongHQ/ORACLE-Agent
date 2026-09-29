@@ -283,6 +283,29 @@ def _episode1_divergence(data):
         )
     bshtml = ''.join(bs) or '<li>none at the min-n bar</li>'
     smean = summ.get('meanAbsEdgePp') or 0
+    # [EP2-10] Structural cross-tab: league-family × market-class, top 10 by
+    # exploitability. Fail-open: pre-EP2-10 artifacts carry no such key and
+    # render exactly as before (no empty table, no invented pattern).
+    _matrix = div.get('byFamilyMatrix') or []
+    _mrows = []
+    for _e in _matrix[:10]:
+        _me = _e.get('meanAbsEdgePp') or 0
+        _mrows.append(
+            '<tr><td>' + esc(_e.get('leagueFamily', '')) + '</td><td>'
+            + esc(_e.get('marketClass', '')) + '</td><td>'
+            + str(_e.get('n', 0)) + '</td><td>'
+            + str(round(_me * 10) / 10) + '</td><td>'
+            + str(round((_e.get('exploitability') or 0) * 10) / 10) + '</td></tr>'
+        )
+    if _mrows:
+        _matrix_html = (
+            '<p><b>Structural patterns — family × class (top 10):</b></p>'
+            '<table><thead><tr><th>League family</th><th>Market class</th>'
+            '<th>n</th><th>Mean|edge| pp</th><th>Exploit.</th></tr></thead><tbody>'
+            + ''.join(_mrows) + '</tbody></table>'
+        )
+    else:
+        _matrix_html = ''
     return (
         '<div class="summary"><h2>Mispricing Report — model vs book ('
         + esc(str(div.get('mode', ''))) + ')</h2>'
@@ -292,11 +315,13 @@ def _episode1_divergence(data):
         + str(div.get('strongBlindSpotCount', 0)) + ' strong) · bars blind over '
         + str(bars.get('blindSpotPp', 10)) + 'pp, strong over '
         + str(bars.get('strongPp', 15)) + 'pp, minN='
-        + str(bars.get('minN', 3)) + '.</p>'
+        + str(bars.get('minN', 3)) + '. The durable edge map: evidence about the book,'
+        + ' never a seat input.</p>'
         + '<p><b>Most exploitable groups (top 20):</b></p>'
         + '<table><thead><tr><th>Market class</th><th>League family</th><th>Market</th>'
         + '<th>n</th><th>Mean edge pp</th><th>Exploit.</th></tr></thead><tbody>'
         + body + '</tbody></table>'
+        + _matrix_html
         + '<p><b>Blind spots:</b></p><ul>' + bshtml + '</ul></div>'
     )
 

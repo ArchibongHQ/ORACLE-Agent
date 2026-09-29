@@ -241,6 +241,17 @@ export interface DivergenceReport {
     meanAbsEdgePp: number | null;
     exploitability: number;
   }>;
+  /** [EP2-10] League-family × market-class cross-tab: the structural pattern
+   *  ("2H-DC systematically underpriced") in one table. Same n-weighted
+   *  rollup math as byMarketClass/byLeagueFamily, combined key, top 40 by
+   *  exploitability. Report-only. */
+  byFamilyMatrix: Array<{
+    leagueFamily: string;
+    marketClass: string;
+    n: number;
+    meanAbsEdgePp: number | null;
+    exploitability: number;
+  }>;
   note: string;
 }
 
@@ -379,6 +390,20 @@ export function buildDivergenceReport(
     strongBlindSpots: strong.slice(0, 30),
     byMarketClass: rollup(all, (r) => r.marketClass),
     byLeagueFamily: rollup(all, (r) => r.leagueFamily).slice(0, 40),
+    // [EP2-10] Family × class cross-tab: same rollup, combined key, split
+    // back into fields for the table. Sorted desc by exploitability already.
+    byFamilyMatrix: rollup(all, (r) => `${r.leagueFamily}${"\u0000"}${r.marketClass}`)
+      .slice(0, 40)
+      .map((e) => {
+        const [leagueFamily, marketClass] = e.key.split("\u0000");
+        return {
+          leagueFamily: leagueFamily ?? "",
+          marketClass: marketClass ?? "",
+          n: e.n,
+          meanAbsEdgePp: e.meanAbsEdgePp,
+          exploitability: e.exploitability,
+        };
+      }),
     note:
       "Divergence is evidence about the BOOK, never about the fixture. It does not enter the " +
       "tally and does not select the seat — it has its own ranking key (exploitability). " +

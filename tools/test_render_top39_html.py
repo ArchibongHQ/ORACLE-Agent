@@ -784,6 +784,15 @@ def _payload_with_censuses():
             }
         ],
         "blindSpots": [],
+        "byFamilyMatrix": [
+            {
+                "leagueFamily": "Ettan",
+                "marketClass": "Total O/U",
+                "n": 5,
+                "meanAbsEdgePp": 6.1,
+                "exploitability": 30.5,
+            }
+        ],
     }
     payload["nullMapCensus"] = {
         "mode": "shadow",
@@ -823,6 +832,9 @@ def test_episode1_census_panels_quote_artifacts_verbatim(tmp_path):
     assert "mean|edge| <b>4.2pp</b>" in html
     assert "Over/Under 2.5" in html  # ranked group row quoted verbatim
     assert "none at the min-n bar" in html  # empty blind-spot list stated
+    # EP2-10 — structural cross-tab quoted verbatim (family × class)
+    assert "Structural patterns — family × class (top 10)" in html
+    assert "never a seat input" in html
     # G2 — Null Map (+ tail-guard count from the top-level key)
     assert "Null Map — granular coverage (shadow)" in html
     assert "<b>159</b> audited" in html
@@ -842,6 +854,18 @@ def test_episode1_panels_state_absence_when_censuses_missing(tmp_path):
     assert "Null Map" in html
     # 4 census panels + the EP2-6 shadow-census + EP2-8 staking panels, absent.
     assert html.count("Not computed this run") == 6
+
+
+def test_mispricing_panel_omits_matrix_on_pre_ep2_10_payload(tmp_path):
+    # [EP2-10] Fail-open: an artifact without `byFamilyMatrix` renders the
+    # ranked table + stated blind-spot zero exactly as before — no empty
+    # matrix table, no invented pattern.
+    payload = _payload_with_censuses()
+    del payload["divergenceReport"]["byFamilyMatrix"]
+    html = _render(tmp_path, payload)
+    assert "Mispricing Report — model vs book (shadow)" in html
+    assert "Over/Under 2.5" in html
+    assert "Structural patterns" not in html
 
 
 def test_harness_badge_renders_vpi_vdiv_vnull_when_present(tmp_path):

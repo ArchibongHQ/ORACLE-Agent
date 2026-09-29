@@ -453,6 +453,35 @@ describe("[G2] divergence: the Mispricing Report", () => {
     expect(empty?.blindSpotCount).toBe(0);
   });
 
+  it("EP2-10 family×class matrix rolls up the same rows, ranked by exploitability", () => {
+    const rows = [
+      cand({ home: "A1" }),
+      cand({ home: "A2" }),
+      cand({ home: "A3" }),
+      cand({
+        home: "B1",
+        modelProb: 0.99,
+        marketFair: 0.42,
+        market: "Corners - Over/Under",
+        marketType: "corners_over85",
+      }),
+    ];
+    const rep = buildDivergenceReport(rows, { generatedAt: "t", mode: "shadow" });
+    expect(rep?.byFamilyMatrix).toBeDefined();
+    // 2H DC × Eliteserien: 3 rows at ~35pp ⇒ exploitability ~105, top rank.
+    const top = rep?.byFamilyMatrix[0];
+    expect(top?.leagueFamily).toBe("Eliteserien");
+    expect(top?.marketClass).toBe("2H DC");
+    expect(top?.n).toBe(3);
+    expect(top?.exploitability).toBeCloseTo(105, 0);
+    // Corners row lands in its own cell, ranked below.
+    expect(rep?.byFamilyMatrix).toHaveLength(2);
+    expect(rep?.byFamilyMatrix[1]?.marketClass).toBe("Corners");
+    // Empty input ⇒ empty matrix, never a divide-by-zero.
+    const empty = buildDivergenceReport([], { generatedAt: "t", mode: "shadow" });
+    expect(empty?.byFamilyMatrix).toEqual([]);
+  });
+
   it("SEPARATION: the module never touches the tally — divergence cannot re-seat", () => {
     const src = codeOf("..", "src", "marketsV3", "divergenceReport.ts");
     expect(src).not.toMatch(
