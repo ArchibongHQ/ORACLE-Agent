@@ -784,7 +784,29 @@ export async function runTop39Pipeline(
       // legacy all-rows accumulator below. Legs join back to board rows for
       // eventId/market/side/confidence; a leg with no board row is never
       // booked (stated as unmatched, never padded).
-      if (slipMode === "on" && shadowSlip && !shadowSlip.refused) {
+      // Refused slip in on-mode: state the refusal in the artifact and book
+      // NOTHING — falling back to the legacy all-rows acca would violate the
+      // ≤4-leg law the flip exists to enforce. Never pad, never fallback-book.
+      if (slipMode === "on" && shadowSlip?.refused) {
+        writeFileSync(
+          join(root, ".tmp", `booking_${date}.json`),
+          JSON.stringify(
+            {
+              date,
+              mode: "slip",
+              flatFractionPct: EP2_SLIP_FLAT_PCT,
+              tickets: [],
+              legs: [],
+              code: null,
+              error: `slip refused: ${shadowSlip.refused}`,
+              bookedAt: new Date().toISOString(),
+            },
+            null,
+            2
+          )
+        );
+        process.stdout.write(`[pipeline] SLIP-REFUSED: ${shadowSlip.refused} — nothing booked\n`);
+      } else if (slipMode === "on" && shadowSlip && !shadowSlip.refused) {
         const tickets: Array<{ label: string; legs: typeof shadowSlip.singles; single: boolean }> =
           [
             ...shadowSlip.singles.map((l, i) => ({
