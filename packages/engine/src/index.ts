@@ -645,6 +645,24 @@ export {
   goalsSlateSanityChecks,
   slateSanityChecks,
 } from "./marketsV3/sanity.js";
+// [EP2-6 — S2 SHADOW ONLY] Selection Policy v2 census (report-only).
+export type {
+  BoardPolicyCensus,
+  BoardPolicyRow,
+  PolicyRow,
+  PolicyTier,
+  SelectionV2Mode,
+  WouldDropReason,
+} from "./marketsV3/selectionPolicyV2.js";
+export {
+  buildBoardPolicyCensus,
+  isComboRow,
+  parseSelectionV2Mode,
+  policyRowOf,
+  policyTierOf,
+  resolveSelectionV2Mode,
+  SELECTION_V2_ENV,
+} from "./marketsV3/selectionPolicyV2.js";
 export type { SkewShrinkCandidate, SkewShrinkResult } from "./marketsV3/skewShrink.js";
 export {
   formatSkewShrinkShadow,

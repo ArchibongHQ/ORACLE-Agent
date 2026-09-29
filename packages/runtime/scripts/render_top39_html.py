@@ -130,6 +130,40 @@ def render_news_intel_rows(ni, home, away, badges):
     return ''.join(top_rows) + more_html
 
 
+# ── [EP2-6 — S2 SHADOW ONLY] Selection Policy v2 census panel ─────────────
+# What the v2 fill WOULD board. Report-only: the shipped board above is
+# untouched. Absent key ⇒ stated absence (ORACLE_SELECTION_V2 off).
+def _board_policy_panel(data):
+    bpc = data.get('boardPolicyCensus') or {}
+    if not bpc:
+        return ('<div class="summary"><h2>Selection Policy v2 (shadow census)</h2>'
+                '<p>Not computed this run (ORACLE_SELECTION_V2 off).</p></div>')
+    by_tier = bpc.get('byTier') or {}
+    by_fam = bpc.get('byLeagueFamily') or {}
+    by_drop = bpc.get('droppedByReason') or {}
+    tier_line = ' · '.join(f'{t}: <b>{by_tier.get(t, 0)}</b>' for t in ('A', 'B', 'C'))
+    rows = ''.join(
+        '<tr><td>' + str(r.get('boardSlot', '')) + '</td><td>'
+        + esc(str(r.get('key', ''))) + '</td><td>' + esc(str(r.get('market', ''))) + '</td><td>'
+        + esc(str(r.get('policyTier', ''))) + '</td></tr>'
+        for r in (bpc.get('rows') or [])
+    ) or '<tr><td colspan="4">none</td></tr>'
+    return (
+        '<div class="summary"><h2>Selection Policy v2 — shadow census ('
+        + esc(str(bpc.get('mode', ''))) + ', N=' + str(bpc.get('n', '')) + ')</h2>'
+        + '<p>Seen <b>' + str(bpc.get('seen', 0)) + '</b> · would board <b>'
+        + str(bpc.get('boarded', 0)) + '</b> · by tier ' + tier_line
+        + ' · goals share <b>' + f"{(bpc.get('goalsShare', 0) or 0) * 100:.1f}" + '%</b>.</p>'
+        + '<table><thead><tr><th>Slot</th><th>Fixture</th><th>Market</th><th>Tier</th></tr></thead>'
+        + '<tbody>' + rows + '</tbody></table>'
+        + '<p><b>Dropped by reason:</b> '
+        + ', '.join(esc(str(k)) + ' ' + str(v) for k, v in sorted(by_drop.items()))
+        + ' · <b>per league family:</b> '
+        + ', '.join(esc(str(k)) + ' ' + str(v) for k, v in sorted(by_fam.items()))
+        + '.</p></div>'
+    )
+
+
 # ── [Episode-1 E1b/G1/G2/G3 2026-09-28] Report-only census panels ────────────
 # Each panel quotes its artifact census VERBATIM (no reshaping — same law as the
 # existing mdScreenCensus passthrough in top39Pipeline.ts). A missing key means
@@ -1727,6 +1761,7 @@ def main():
     price_integrity_html = _panels['price_integrity']
     divergence_html = _panels['divergence']
     null_map_html = _panels['null_map']
+    board_policy_html = _board_policy_panel(data)
     census = data.get('vetoCensus') or {}
     census_total = census.get('total') or 0
     census_rows = ''.join(
@@ -2079,6 +2114,8 @@ tbody tr:hover{{background:var(--surface)}}
 {divergence_html}
 
 {null_map_html}
+
+{board_policy_html}
 
 {web_gate_html}
 

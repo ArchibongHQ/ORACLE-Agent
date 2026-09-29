@@ -840,7 +840,8 @@ def test_episode1_panels_state_absence_when_censuses_missing(tmp_path):
     assert "Price Integrity" in html
     assert "Mispricing Report" in html
     assert "Null Map" in html
-    assert html.count("Not computed this run") == 4
+    # 4 census panels + the EP2-6 shadow-census panel, all absent.
+    assert html.count("Not computed this run") == 5
 
 
 def test_harness_badge_renders_vpi_vdiv_vnull_when_present(tmp_path):
@@ -968,6 +969,46 @@ def test_corr_states_absence_when_unstamped(tmp_path):
     html = _render(tmp_path)
     assert '<td class="tp-corr">—</td>' in html
     assert "no reason strings stamped (pre-EP2-5a row)" in html
+
+
+def _policy_payload():
+    payload = _payload()
+    payload["boardPolicyCensus"] = {
+        "mode": "shadow",
+        "n": 39,
+        "seen": 5,
+        "boarded": 2,
+        "byTier": {"A": 1, "B": 1, "C": 0},
+        "byLeagueFamily": {"Premier League": 2},
+        "droppedByReason": {"tier_bar": 2, "slate_full": 1},
+        "droppedByCorr": 0,
+        "goalsShare": 0.5,
+        "rows": [
+            {"key": "a|b", "market": "Over 2.5", "policyTier": "A", "boardSlot": 1},
+            {"key": "c|d", "market": "Double Chance 1X", "policyTier": "B", "boardSlot": 2},
+        ],
+        "dropped": [],
+    }
+    return payload
+
+
+def test_board_policy_panel_renders_shadow_census(tmp_path):
+    # [EP2-6] The shadow census panel quotes the census: tier split, slots,
+    # drop reasons, league families.
+    html = _render(tmp_path, _policy_payload())
+    assert "Selection Policy v2 — shadow census" in html
+    assert "would board <b>2</b>" in html
+    assert "A: <b>1</b>" in html
+    assert "Over 2.5" in html
+    assert "tier_bar 2" in html
+    assert "Premier League 2" in html
+
+
+def test_board_policy_panel_states_absence_when_off(tmp_path):
+    # [EP2-6] ORACLE_SELECTION_V2 off ⇒ stated absence, never an empty table.
+    html = _render(tmp_path)
+    assert "Selection Policy v2 (shadow census)" in html
+    assert "Not computed this run (ORACLE_SELECTION_V2 off)" in html
 
 
 # -- [2026-09-05 Phase 9 SS12.3] protocol trace line renders per fixture ----------

@@ -135,6 +135,12 @@ import {
 } from "./priceIntegrity.js";
 import { VL as VL_CONSTS } from "./protocolConstants.js";
 import { evaluateProtocolGates, type ProtocolEvaluation } from "./protocolGates.js";
+import {
+  type BoardPolicyCensus,
+  buildBoardPolicyCensus,
+  policyRowOf,
+  resolveSelectionV2Mode,
+} from "./selectionPolicyV2.js";
 
 // ── Math primitives (ported from analyze_bets.py §Math) ─────────────────────
 
@@ -2781,6 +2787,9 @@ export interface OracleBetMarketSlate {
   /** [Episode-1 G3] Delivered rows carrying a tail-guard reason (0 = clean) —
    *  the one-line answer to "how exposed is this card's tail EV claim?". */
   tailGuardedRows: number;
+  /** [EP2-6 — S2 SHADOW ONLY] What Selection Policy v2 would board. Report-
+   *  only: never ships, never books. Absent when ORACLE_SELECTION_V2 is off. */
+  boardPolicyCensus?: BoardPolicyCensus;
   /** [EP2-5b] Candidate-enumeration funnel — the end-to-end census the card
    *  states instead of guessing: veto attributions (first-trip per vetoed
    *  market, plus batch-level notes — an UPPER bound on raw markets
@@ -8142,6 +8151,18 @@ export function runOracleBetMarketEngine(
     ...(priceIntegrityCensus ? { priceIntegrityCensus } : {}),
     ...(divergenceReport ? { divergenceReport } : {}),
     ...(nullMapCensus ? { nullMapCensus } : {}),
+    // [EP2-6 — S2 SHADOW ONLY] The v2-fill census: what Selection Policy v2
+    // WOULD board, computed from the deduped pool. Never ships, never books,
+    // never re-ranks — the delivered board above is untouched. Absent unless
+    // ORACLE_SELECTION_V2 is shadow/on, so `off` is byte-identical.
+    ...(resolveSelectionV2Mode() !== "off"
+      ? {
+          boardPolicyCensus: buildBoardPolicyCensus(deduped.map(policyRowOf), {
+            mode: resolveSelectionV2Mode(),
+            outlierScreenKeys: (mdScreenCensus?.fixtures ?? []).map((f) => f.key),
+          }),
+        }
+      : {}),
     // Counted from the BOARD (not the candidate pool): how many delivered rows
     // carry a tail-guard reason. 0 ⇒ the guard found nothing on this card.
     tailGuardedRows: tailGuarded,
