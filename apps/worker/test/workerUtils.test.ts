@@ -22,9 +22,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../src/workerContext.js", () => ({ ROOT: "." }));
 
-const { allowPicksText, HEARTBEAT_FILE, isLakeFreshForToday, runPythonScript } = await import(
-  "../src/workerUtils.js"
-);
+const {
+  allowPicksText,
+  HEARTBEAT_FILE,
+  isLakeFreshForToday,
+  isLakePopulatedForToday,
+  runPythonScript,
+} = await import("../src/workerUtils.js");
 
 describe("runPythonScript — timeout bound", () => {
   it("kills a hung subprocess and resolves a timeout error instead of hanging forever", async () => {
@@ -174,5 +178,33 @@ describe("isLakeFreshForToday — artifact-first freshness", () => {
   it("is NOT fresh when the today-dated stamp is older than the 20h window", () => {
     setLastAcquire({ date: "2026-09-24", at: "2026-09-23T10:00:00.000Z" });
     expect(isLakeFreshForToday({ partitionExists: () => true, now: NOW })).toBe(false);
+  });
+});
+
+describe("isLakePopulatedForToday — 2026-09-29 empty-partition incident", () => {
+  const NOW = new Date("2026-09-29T10:00:00.000Z");
+  const many = [{}, {}];
+  it("true when today's partition holds fixtures", async () => {
+    await expect(
+      isLakePopulatedForToday({ loadFixtures: async () => ({ events: many }), now: NOW })
+    ).resolves.toBe(true);
+  });
+  it("false on an empty partition (the incident: schema-only parquet passed the existence gate)", async () => {
+    await expect(
+      isLakePopulatedForToday({ loadFixtures: async () => ({ events: [] }), now: NOW })
+    ).resolves.toBe(false);
+  });
+  it("false on null (missing/corrupt) and on throw (fail-closed toward re-scrape)", async () => {
+    await expect(
+      isLakePopulatedForToday({ loadFixtures: async () => null, now: NOW })
+    ).resolves.toBe(false);
+    await expect(
+      isLakePopulatedForToday({
+        loadFixtures: async () => {
+          throw new Error("duckdb down");
+        },
+        now: NOW,
+      })
+    ).resolves.toBe(false);
   });
 });

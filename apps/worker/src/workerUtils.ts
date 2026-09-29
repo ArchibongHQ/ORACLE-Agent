@@ -25,7 +25,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { BatchResult } from "@oracle/engine";
 import { isRetriableNetworkError, withRetry } from "@oracle/engine";
-import { fixturesPartitionExists, killProcessTree } from "@oracle/runtime";
+import { fixturesPartitionExists, killProcessTree, loadDailyFixtures } from "@oracle/runtime";
 import { ROOT } from "./workerContext.js";
 
 // ── WAT calendar date ────────────────────────────────────────────────────────
@@ -208,6 +208,32 @@ export function isLakeFreshForToday(
     return now.getTime() - new Date(lastAcquire.at).getTime() < LAKE_STALE_MS;
   }
   return true;
+}
+
+/** [2026-09-29 incident — EMPTY partition] The morning acquire scraped zero
+ *  events (every source 0, including a pages=0 SportyBet listing — a transient
+ *  upstream blip, proven by a 120-event listing minutes later) yet still wrote
+ *  today's partition (schema-only 1.5KB parquet) and an empty sidecar. The
+ *  existence gate above passed all day: no card, no re-fire, no Telegram.
+ *
+ *  Population truth: today's partition must contain ≥1 fixture. Null/unreadable
+ *  ⇒ false (fail-closed toward re-scrape, which is bounded by the 6h repeat
+ *  cap at the call site). `deps` injects the loader + clock for tests.
+ *
+ *  Callers: the daily-coverage watchdog ONLY. isLakeFreshForToday is left
+ *  untouched — gap-fill/back-online semantics depend on its existence form. */
+export async function isLakePopulatedForToday(
+  deps: { loadFixtures?: (dt: string) => Promise<{ events: unknown[] } | null>; now?: Date } = {}
+): Promise<boolean> {
+  const now = deps.now ?? new Date();
+  const today = watDateString(now);
+  const load = deps.loadFixtures ?? loadDailyFixtures;
+  try {
+    const idx = await load(today);
+    return (idx?.events.length ?? 0) > 0;
+  } catch {
+    return false;
+  }
 }
 
 // ── Memory telemetry ─────────────────────────────────────────────────────────

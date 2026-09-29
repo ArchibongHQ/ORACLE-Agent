@@ -41,6 +41,7 @@ import { config, env, MARKET_CATALOG_OVERLAY_PATH, PYTHON_BIN, ROOT } from "./wo
 import {
   HEARTBEAT_FILE,
   isLakeFreshForToday,
+  isLakePopulatedForToday,
   logMemoryUsage,
   readFixtureReportState,
   readLastBatch,
@@ -967,15 +968,27 @@ if (!IS_ONE_SHOT) {
   // existing lakeTriggerGate, so the 6h repeat cap and the crash-loop cooldown
   // still bound how often it can hammer the scrape. On a healthy day it is a
   // silent no-op (fresh partition ⇒ return).
+  // [2026-09-29 incident — EMPTY partition] Existence is not enough: the
+  // morning acquire can write a schema-only partition + empty sidecar (all
+  // sources 0 on a transient blip) and the gate above passes all day. So a
+  // present partition is re-checked for POPULATION — empty today ⇒ same LOUD
+  // + re-fire path. isLakeFreshForToday itself is untouched (gap-fill and
+  // back-online depend on its existence form).
   cron.schedule(
     "*/20 * * * *",
     () =>
       logJob("daily-coverage-watchdog", async () => {
         if (watMinutesSinceMidnight() < ACQUIRE_SLOT_MINUTES + 30) return;
-        if (isLakeFreshForToday()) return;
-        process.stderr.write(
-          `[watchdog] NO fixtures partition for ${watDateString()} — the acquisition has not landed today; re-firing via the lake trigger gate\n`
-        );
+        if (isLakeFreshForToday()) {
+          if (await isLakePopulatedForToday()) return;
+          process.stderr.write(
+            `[watchdog] EMPTY fixtures partition for ${watDateString()} — acquisition ran but scraped 0 events; re-firing via the lake trigger gate\n`
+          );
+        } else {
+          process.stderr.write(
+            `[watchdog] NO fixtures partition for ${watDateString()} — the acquisition has not landed today; re-firing via the lake trigger gate\n`
+          );
+        }
         if (!lakeTriggerGate.shouldFire(Date.now(), crashLoopCooldownUntil)) {
           process.stderr.write(
             "[watchdog] re-fire suppressed by the 6h repeat / crash-loop gate\n"
