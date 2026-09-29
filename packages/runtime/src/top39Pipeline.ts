@@ -594,6 +594,7 @@ export async function runTop39Pipeline(
     ...(slate.priceIntegrityCensus ? { priceIntegrityCensus: slate.priceIntegrityCensus } : {}),
     ...(slate.divergenceReport ? { divergenceReport: slate.divergenceReport } : {}),
     ...(slate.nullMapCensus ? { nullMapCensus: slate.nullMapCensus } : {}),
+    ...(slate.candidateCensus ? { candidateCensus: slate.candidateCensus } : {}),
     tailGuardedRows: slate.tailGuardedRows ?? 0,
     fixtureReports: slate.fixtureReports ?? [],
     gapManifest: slate.gapManifest ?? [],

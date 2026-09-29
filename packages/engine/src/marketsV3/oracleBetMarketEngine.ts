@@ -1090,6 +1090,37 @@ export function corroborationStamp(
   };
 }
 
+/** [EP2-5b] Candidate-enumeration funnel (pure — arithmetic only). */
+export interface CandidateCensus {
+  /** Veto attributions + surviving candidates (upper bound on raw markets). */
+  enumerated: number;
+  /** Gate-surviving candidates (pre-dedup). */
+  pricedEligible: number;
+  /** After home|away|market dedup (= viableCount). */
+  viableDeduped: number;
+  /** Veto attributions by category (from vetoCensus, verbatim). */
+  vetoedByCategory: Record<string, number>;
+  /** Boarded rows. */
+  shipped: number;
+}
+
+export function buildCandidateCensus(input: {
+  vetoTotal: number;
+  vetoByCategory: Record<string, number>;
+  pricedEligible: number;
+  viableDeduped: number;
+  shipped: number;
+}): CandidateCensus {
+  const enumerated = input.vetoTotal + input.pricedEligible;
+  return {
+    enumerated,
+    pricedEligible: input.pricedEligible,
+    viableDeduped: input.viableDeduped,
+    vetoedByCategory: { ...input.vetoByCategory },
+    shipped: input.shipped,
+  };
+}
+
 /** [Owner directive] One-step tier boost for a fully-aligned goals-rich pick:
  *  requires alignment, prob ≥ 0.75, +EV, real-xG backing, DQS ≥ 65 and a
  *  non-chaotic archetype (chaotic leagues are the high-variance trap the
@@ -2750,6 +2781,16 @@ export interface OracleBetMarketSlate {
   /** [Episode-1 G3] Delivered rows carrying a tail-guard reason (0 = clean) —
    *  the one-line answer to "how exposed is this card's tail EV claim?". */
   tailGuardedRows: number;
+  /** [EP2-5b] Candidate-enumeration funnel — the end-to-end census the card
+   *  states instead of guessing: veto attributions (first-trip per vetoed
+   *  market, plus batch-level notes — an UPPER bound on raw markets
+   *  evaluated) + surviving candidates, down through dedup to shipped.
+   *  Reconciles arithmetically: enumerated ≥ pricedEligible ≥ viableDeduped
+   *  ≥ shipped. Definitions: priceIntegrityCensus.candidateLegsChecked and
+   *  divergenceReport.candidatesExamined both count the same priced-eligible
+   *  population (one leg per surviving candidate); viableCount is that
+   *  population deduped by home|away|market. */
+  candidateCensus?: CandidateCensus;
   /** [Phase 2/3] Per-fixture producers (single-source-of-truth): green flags,
    *  absolute-selection block, and the model-vs-market panel for the report.
    *  The engine is now the ONLY producer of these — the runtime/worker no
@@ -8064,6 +8105,15 @@ export function runOracleBetMarketEngine(
       byCategory: vetoCensusByCategory,
       samples: vetoCensusSamples,
     },
+    // [EP2-5b] The funnel, reconciled (see CandidateCensus): veto
+    // attributions + the priced-eligible population, down to shipped.
+    candidateCensus: buildCandidateCensus({
+      vetoTotal: vetoCensusTotal,
+      vetoByCategory: vetoCensusByCategory,
+      pricedEligible: allCandidates.length,
+      viableDeduped: deduped.length,
+      shipped: selected.length,
+    }),
     mdScreenCensus,
     verdictTable,
     verdictSummary,

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { corroborationStamp } from "../src/marketsV3/oracleBetMarketEngine.js";
+import {
+  buildCandidateCensus,
+  corroborationStamp,
+} from "../src/marketsV3/oracleBetMarketEngine.js";
 
 describe("corroborationStamp — EP2-5a", () => {
   it("unions goal notes + anchored split + stat backing, deduped", () => {
@@ -38,5 +41,34 @@ describe("corroborationStamp — EP2-5a", () => {
     const s = corroborationStamp([], false, []);
     expect(s.corroborationCount).toBe(0);
     expect(s.corroborationTotal).toBe(1);
+  });
+});
+
+describe("buildCandidateCensus — EP2-5b", () => {
+  it("reconciles arithmetically on the live 2026-09-28 shape", () => {
+    const c = buildCandidateCensus({
+      vetoTotal: 3066,
+      vetoByCategory: { "min-edge bar": 748, "EV floor": 654 },
+      pricedEligible: 89,
+      viableDeduped: 84,
+      shipped: 28,
+    });
+    expect(c.enumerated).toBe(3155);
+    expect(c.enumerated).toBeGreaterThanOrEqual(c.pricedEligible);
+    expect(c.pricedEligible).toBeGreaterThanOrEqual(c.viableDeduped);
+    expect(c.viableDeduped).toBeGreaterThanOrEqual(c.shipped);
+    expect(c.vetoedByCategory).toEqual({ "min-edge bar": 748, "EV floor": 654 });
+  });
+
+  it("holds the chain on degenerate inputs (never negative, never inverted)", () => {
+    const c = buildCandidateCensus({
+      vetoTotal: 0,
+      vetoByCategory: {},
+      pricedEligible: 0,
+      viableDeduped: 0,
+      shipped: 0,
+    });
+    expect(c.enumerated).toBe(0);
+    expect(c.shipped).toBe(0);
   });
 });
