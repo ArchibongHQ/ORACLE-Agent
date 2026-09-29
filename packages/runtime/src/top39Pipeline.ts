@@ -558,7 +558,10 @@ export async function runTop39Pipeline(
       `[pipeline] SLIP-SHADOW (${shadowSlip.mode}): singles=${shadowSlip.singles.length} ` +
         `builders=[${shadowSlip.builders.map((b) => b.length).join(",")}]` +
         (shadowSlip.refused ? ` REFUSED: ${shadowSlip.refused}` : "") +
-        " (legacy booking unchanged)\n"
+        (slipMode === "on"
+          ? " (on-path: booked as per-ticket slips)"
+          : " (legacy booking unchanged)") +
+        "\n"
     );
   }
   // [P4 RSS-P5] Source provenance + feed health — the report shows which tier
