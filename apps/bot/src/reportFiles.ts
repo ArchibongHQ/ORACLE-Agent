@@ -60,13 +60,19 @@ export function findDeliverableHtml(
   date: string,
   budgetBytes: number = HTML_SEND_BUDGET_BYTES
 ): string[] {
-  const primary = collectHtmlParts(
-    join(reportsDir, `oracle-top39-bets-${date}.html`),
-    budgetBytes
-  );
+  const primary = collectHtmlParts(join(reportsDir, `oracle-top39-bets-${date}.html`), budgetBytes);
   if (primary.length) return primary;
-  return collectHtmlParts(
-    join(reportsDir, `oracle-fixtures-markets-${date}.html`),
-    budgetBytes
-  );
+  return collectHtmlParts(join(reportsDir, `oracle-fixtures-markets-${date}.html`), budgetBytes);
+}
+
+/** [C6] Independent-audit HTML for a date, sent AFTER the board (the audit is
+ *  the cross-check, never the deliverable of record). Part-split siblings
+ *  (-part{i}of{n}) come back in send order; the oversized primary never
+ *  sends. Empty when the audit has not rendered for this date. */
+export function findAuditHtml(
+  auditDir: string,
+  date: string,
+  budgetBytes: number = HTML_SEND_BUDGET_BYTES
+): string[] {
+  return collectHtmlParts(join(auditDir, `oracle-audit-${date}.html`), budgetBytes);
 }

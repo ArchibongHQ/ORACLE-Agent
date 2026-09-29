@@ -66,7 +66,7 @@ import {
   validateConfig,
 } from "@oracle/runtime";
 import { GBrainAdapter } from "@oracle/storage";
-import { collectHtmlParts, findDeliverableHtml } from "./reportFiles.js";
+import { collectHtmlParts, findAuditHtml, findDeliverableHtml } from "./reportFiles.js";
 
 // ── Human-in-loop gate (Phase 5 #1) ──────────────────────────────────────────
 // When auto-booking is enabled, ORACLE must NOT place a live stake without
@@ -104,6 +104,9 @@ const HEARTBEAT_FILE =
 const BOT_HEARTBEAT_FILE =
   process.env.ORACLE_BOT_HEARTBEAT_FILE?.trim() || join(ROOT, ".tmp", "bot_heartbeat.json");
 const REPORTS_DIR = join(ROOT, ".tmp/reports");
+// [C6] Independent-audit HTML lives beside the board artifacts, never mixed
+// into them — the audit is the cross-check, sent after the board.
+const AUDIT_DIR = join(ROOT, ".tmp", "audit");
 const ENV_PATH = join(ROOT, ".env");
 
 let env = loadEnv(ENV_PATH);
@@ -558,6 +561,12 @@ async function handleReport(chatId: string, dateArg?: string): Promise<void> {
   const existing = findDeliverableHtml(REPORTS_DIR, date);
   if (existing.length) {
     await sendHtmlFiles(chatId, existing, `ORACLE report — ${date}`);
+    // [C6] The independent audit follows the board, never replaces it — an
+    // unrendered audit is silence (the board already shipped), never an error.
+    const audit = findAuditHtml(AUDIT_DIR, date);
+    if (audit.length) {
+      await sendHtmlFiles(chatId, audit, `ORACLE independent audit — ${date}`);
+    }
     return;
   }
 
@@ -859,6 +868,11 @@ async function handleScrape(chatId: string): Promise<void> {
       const html = findDeliverableHtml(REPORTS_DIR, date);
       if (html.length) {
         await sendHtmlFiles(chatId, html, `ORACLE report — ${date}`);
+        // [C6] Same after-the-board audit follow-on as the on-disk path above.
+        const audit = findAuditHtml(AUDIT_DIR, date);
+        if (audit.length) {
+          await sendHtmlFiles(chatId, audit, `ORACLE independent audit — ${date}`);
+        }
         await sendTo(
           chatId,
           "✅ Scrape complete — analysis finished and the HTML report is above."

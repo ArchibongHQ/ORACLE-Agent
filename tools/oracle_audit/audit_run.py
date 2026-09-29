@@ -696,6 +696,33 @@ def main(argv: list[str]) -> int:
     md_path.write_text(render_markdown(out), encoding="utf-8")
     div_path = OUTDIR / f"oracle-market-divergence-{date}.json"
     div_path.write_text(json.dumps(divergence_report, indent=1), encoding="utf-8")
+    # C3 — the named-reason diff: audit-vs-engine verdicts × reason codes plus
+    # every disagree/unmapped row as a finding. Small by design: the full rows
+    # stay in oracle-audit-{date}.json; this file answers "where do we differ
+    # and why" at a glance.
+    diff = {
+        "date": date,
+        "generatedAt": out["generatedAt"],
+        "step0Mode": STEP0_MODE,
+        "verdicts": (out.get("step0Census") or {}).get("verdicts", {}),
+        "reasons": (out.get("step0Census") or {}).get("reasons", {}),
+        "findings": [
+            {
+                "fixture": f"{c['home']} v {c['away']}",
+                "selection": c["selection"],
+                "market": c.get("marketName"),
+                "auditScore": c.get("score"),
+                "verdict": (c.get("step0") or {}).get("verdict"),
+                "reason": (c.get("step0") or {}).get("reason"),
+                "engine": (c.get("step0") or {}).get("engine"),
+            }
+            for c in pool
+            if (c.get("step0") or {}).get("verdict") in ("disagree", "unknown")
+            or not (c.get("engineSlots") or {}).get("registryFamily")
+        ],
+    }
+    diff_path = OUTDIR / f"oracle-audit-{date}-diff.json"
+    diff_path.write_text(json.dumps(diff, indent=1), encoding="utf-8")
     print(f"sidecar events: {meta['raw']}  analyzed: {len(results)}  statusMix: {statuses}")
     print(f"qualified candidates: {len(pool)}  selected: {len(selected)}")
     if step0_census is None:
@@ -711,6 +738,7 @@ def main(argv: list[str]) -> int:
     print(f"wrote {json_path}")
     print(f"wrote {md_path}")
     print(f"wrote {div_path}")
+    print(f"wrote {diff_path} ({len(diff['findings'])} findings)")
     return 0
 
 

@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { collectHtmlParts, findDeliverableHtml } from "../src/reportFiles.js";
+import { collectHtmlParts, findAuditHtml, findDeliverableHtml } from "../src/reportFiles.js";
 
 describe("collectHtmlParts", () => {
   let dir: string;
@@ -88,5 +88,33 @@ describe("findDeliverableHtml", () => {
   it("NEVER returns the legacy oracle-{date}.html name (no producer writes it)", () => {
     writeFileSync(join(dir, `oracle-${DATE}.html`), "<html>legacy</html>", "utf8");
     expect(findDeliverableHtml(dir, DATE, 1024)).toEqual([]);
+  });
+});
+
+describe("findAuditHtml (C6 — sent after the board, never instead of it)", () => {
+  let dir: string;
+  const AUDIT_DATE = "2026-09-28";
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "oracle-bot-audit-"));
+  });
+
+  it("returns the audit HTML when rendered", () => {
+    const audit = join(dir, `oracle-audit-${AUDIT_DATE}.html`);
+    writeFileSync(audit, "<html>audit</html>", "utf8");
+    expect(findAuditHtml(dir, AUDIT_DATE, 1024)).toEqual([audit]);
+  });
+
+  it("prefers -part{i}of{n} siblings over the oversized primary", () => {
+    writeFileSync(join(dir, `oracle-audit-${AUDIT_DATE}.html`), "x".repeat(2000), "utf8");
+    const p1 = join(dir, `oracle-audit-${AUDIT_DATE}-part1of2.html`);
+    const p2 = join(dir, `oracle-audit-${AUDIT_DATE}-part2of2.html`);
+    writeFileSync(p1, "<html>1</html>", "utf8");
+    writeFileSync(p2, "<html>2</html>", "utf8");
+    expect(findAuditHtml(dir, AUDIT_DATE, 1024)).toEqual([p1, p2]);
+  });
+
+  it("returns [] when the audit has not rendered (board still ships alone)", () => {
+    expect(findAuditHtml(dir, AUDIT_DATE, 1024)).toEqual([]);
   });
 });

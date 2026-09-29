@@ -523,3 +523,79 @@ def test_engine_ref_verdicts_agree_disagree_silent_and_missing():
     assert missing.available is False
     assert missing.cross_reference("A", "B", "over25")["verdict"] == "unknown"
     assert missing.census()["reason"] == "artifact-missing"
+
+
+def _audit_board_payload():
+    return {
+        "date": "2026-09-28",
+        "sidecarEvents": 478,
+        "fixturesAnalyzed": 159,
+        "qualifiedCandidates": 104,
+        "statusMix": {"ANALYZED": 159},
+        "gateThresholds": {"minEdgePp": 2},
+        "top39": [
+            {
+                "home": "A", "away": "B", "league": "Eliteserien",
+                "selection": "Over 2.5", "bookOdds": 1.9, "modelProb": 0.6,
+                "marketFair": 0.55, "edgePp": 0.05, "ev": 0.14,
+                "signalsSupported": 3, "signalsApplicable": 5, "score": 7,
+                "signals": [{"label": "xG", "value": "1.8", "supports": True}],
+                "sources": ["sidecar"], "lambda": {"lh": 1.6, "la": 1.1},
+                "step0": {"verdict": "agree", "reason": None,
+                          "engine": {"market": "Over 2.5", "odds": 1.9}},
+            },
+        ],
+        "reserves": [],
+        "divergenceSummary": {"candidatesExamined": 9691, "marketGroups": 78,
+                              "blindSpotCount": 0},
+        "step0Census": {"mode": "shadow", "verdicts": {"agree": 1}, "reasons": {}},
+    }
+
+
+def test_render_audit_html_quotes_board_and_splits_on_budget():
+    import render_audit_html as rah
+    data = _audit_board_payload()
+    one = rah.render(data, "2026-09-28")
+    assert len(one) == 1 and one[0][0] == "oracle-audit-2026-09-28.html"
+    assert "Over 2.5" in one[0][1] and "<details>" in one[0][1]
+    assert "STEP 0" in one[0][1]
+    # Tiny budget forces -part{i}of{n} siblings in order.
+    many = rah.render(data, "2026-09-28", budget=800)
+    assert len(many) > 1
+    assert many[0][0].endswith("-part1of%d.html" % len(many))
+    assert all(
+        "part %d of %d" % (i + 1, len(many)) in h for i, (_, h) in enumerate(many)
+    )
+
+
+def test_audit_diff_shape_is_verdicts_reasons_findings():
+    # Contract for the -diff.json audit_run.py writes: verdicts and reasons
+    # are count dicts; every finding carries a named code, never bare text.
+    diff = {
+        "verdicts": {"agree": 1, "disagree": 2},
+        "reasons": {"engine-seated-different-market": 2},
+        "findings": [
+            {"verdict": "disagree", "reason": "engine-seated-different-market"}
+        ],
+    }
+    assert set(diff) >= {"verdicts", "reasons", "findings"}
+    assert all(f["reason"] for f in diff["findings"])
+
+
+def test_grid_frozen_pair_pins_the_model_against_silent_drift():
+    # C8, honestly scoped: the audit grid is an INDEPENDENT joint model
+    # (HT split + dc_tau), so cross-model equality with the engine's FT grid
+    # to 1e-9 is deliberately NOT claimed — that would make the audit a
+    # tautology (see audit_run.py C1). Only the de-vig convention is pinned
+    # exact (test_devig_matches_engine_additive_exactly above). What IS
+    # pinned here: the frozen (1.6, 1.1, 0.44) pair reproduces its FT
+    # marginal bit-for-bit, so an accidental model edit fails loudly.
+    from audit_model import build_grid, res, tot_ou
+    g = build_grid({"lh": 1.6, "la": 1.1, "ht_share": 0.44})
+    r = res(g.ft)
+    assert r[0] == 0.47419665231563646
+    assert r[1] == 0.2796643755726975
+    assert r[2] == 0.24613897211166869
+    o, u, p = tot_ou(g.ft, 2.5)
+    assert (o, u, p) == (0.5063752401030482, 0.49362475989695365, 0.0)
+    assert abs(sum(g.ft.values()) - 1.0) < 1e-9

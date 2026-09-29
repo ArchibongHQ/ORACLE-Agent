@@ -1031,6 +1031,31 @@ export async function runTop39Pipeline(
     process.stderr.write(`[pipeline] learning-log skip (${String(learningErr)})\n`);
   }
 
+  // [E7a] Sidecar-completeness accrual — one timestamped sample per run
+  // (slot → tier → event count). Moving the cron earlier needs this series:
+  // a single morning's count proves nothing, but N days of (sampledAt,
+  // events) shows when the sidecar fills. Fail-open append, never blocking.
+  try {
+    const fh = feedHealth as unknown as
+      | { exists?: boolean; itemCount?: number; todayCount?: number; source?: string }
+      | undefined;
+    const sample = {
+      date,
+      sampledAt: pipelineNow.toISOString(),
+      tier: index.source ?? "sidecar",
+      sidecarEvents: (index.events ?? []).length,
+      feedExists: fh?.exists ?? false,
+      feedItems: fh?.itemCount ?? 0,
+      feedToday: fh?.todayCount ?? 0,
+      boarded: boardRows.length,
+    };
+    writeFileSync(join(root, ".tmp", "sidecar_completeness.jsonl"), JSON.stringify(sample) + "\n", {
+      flag: "a",
+    });
+  } catch (sampleErr) {
+    process.stderr.write(`[pipeline] completeness-sample skip (${String(sampleErr)})\n`);
+  }
+
   // ── [2026-09-10 Phase E] Render AFTER booking ─────────────────────────────
   // The renderer reads .tmp/booking_{date}.json for the HTML BOOKING SLIP
   // section (the owner's 4-line per-leg block: selection / fixture / market /
