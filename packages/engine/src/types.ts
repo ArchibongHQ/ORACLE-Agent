@@ -662,6 +662,33 @@ export interface RunState {
 /** Increment when AnalysisRecord shape changes — write-once per record. */
 export const ANALYSIS_SCHEMA_VERSION = 1;
 
+/** [EP2-12] Learning-loop block — the per-row slices the prompt's Step 9
+ *  settles on (tier × corroboration band × source-test × league family).
+ *  ALL fields optional: rows written before EP2-12 simply lack the block, so
+ *  old readers are unaffected and the version stays 1 (no breaking change).
+ *  Closing odds ride here when available (CLV); null until then — never
+ *  synthesised. Vetoed/dropped rows carry what exists (fixture, market,
+ *  wouldDropReason) with the rest null; `rowKind` tells them apart. */
+export interface Ep2Learning {
+  /** "shipped" = boarded row · "dropped" = would-board shadow / vetoed row. */
+  rowKind: "shipped" | "dropped";
+  /** Engine conviction tier (A–E) or v2 policy tier (A–C) for shadow rows. */
+  tier?: string | null;
+  corroborationCount?: number | null;
+  /** Individual source-test reason strings (the slice dimension). */
+  corroborationReasons?: string[];
+  varianceBand?: string | null;
+  /** De-vigged fair probability the edge was measured against. */
+  devigProb?: number | null;
+  /** Model − book edge in probability points. */
+  edgePp?: number | null;
+  oddsAtPublish?: number | null;
+  /** Why this row did NOT board (dropped rows only). */
+  wouldDropReason?: string | null;
+  leagueFamily?: string | null;
+  closingOdds?: number | null;
+}
+
 /** Full analysis snapshot stored after each ExecutionEngine.run() call (PRD §11, Appendix B). */
 export interface AnalysisRecord {
   // ── Appendix B identity fields ──────────────────────────────────────────────
@@ -690,6 +717,8 @@ export interface AnalysisRecord {
   // ── Provenance ──────────────────────────────────────────────────────────────
   frozenOddsAtAnalysis: Record<string, unknown> | null;
   analysedAt: string; // ISO-8601
+  // [EP2-12] Learning-loop slices (optional — absent on pre-EP2-12 rows).
+  ep2Learning?: Ep2Learning;
 }
 
 /** Increment when ResolutionRecord shape changes — write-once per record. */

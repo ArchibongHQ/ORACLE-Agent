@@ -19,6 +19,7 @@ import {
   type AnalysisRecord,
   buildV3Grid,
   type EVMarket,
+  leagueFamily,
   type MarketFamily,
   resultProbs,
 } from "@oracle/engine";
@@ -48,6 +49,14 @@ export interface ShippedSlateRow {
   preCalibrationProb?: number;
   ev?: number;
   lambda?: { lH: number; lA: number; rho: number } | null;
+  /** [EP2-12] Learning-loop fields — stamped into `ep2Learning` when present,
+   *  absent on pre-EP2-12 callers (the block is simply omitted). */
+  tier?: string | null;
+  corroborationCount?: number | null;
+  corroborationReasons?: string[];
+  varianceBand?: string | null;
+  marketFair?: number | null;
+  edge?: number | null;
 }
 
 /** marketType → settle family. Unsettleable-from-FT-score ⇒ still mapped so
@@ -190,6 +199,31 @@ export function slateRowsToAnalysisRecords(
       decisionReplay: null,
       frozenOddsAtAnalysis: null,
       analysedAt: now,
+      // [EP2-12] Learning-loop block — present only when the caller stamps
+      // EP2 fields; pre-EP2-12 rows omit it (old readers unaffected).
+      ...(row.tier != null ||
+      row.corroborationCount != null ||
+      row.varianceBand != null ||
+      row.marketFair != null
+        ? {
+            ep2Learning: {
+              rowKind: "shipped" as const,
+              ...(row.tier != null ? { tier: row.tier } : {}),
+              ...(row.corroborationCount != null
+                ? { corroborationCount: row.corroborationCount }
+                : {}),
+              ...(row.corroborationReasons
+                ? { corroborationReasons: [...row.corroborationReasons] }
+                : {}),
+              ...(row.varianceBand != null ? { varianceBand: row.varianceBand } : {}),
+              ...(finite(row.marketFair) ? { devigProb: row.marketFair as number } : {}),
+              ...(finite(row.edge) ? { edgePp: (row.edge as number) * 100 } : {}),
+              oddsAtPublish: row.bookOdds,
+              leagueFamily: leagueFamily(row.league),
+              closingOdds: null,
+            },
+          }
+        : {}),
     });
   }
   return { records, skippedNoLambda, skippedNoFamily };

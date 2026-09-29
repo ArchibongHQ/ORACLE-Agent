@@ -158,7 +158,16 @@ export interface BoardPolicyCensus {
   droppedByCorr: number;
   goalsShare: number;
   rows: BoardPolicyRow[];
-  dropped: Array<{ key: string; market: string; wouldDropReason: WouldDropReason }>;
+  dropped: Array<{
+    key: string;
+    /** Display fixture name (never reconstructed from the normalised key). */
+    fixture: string;
+    league: string;
+    market: string;
+    /** Policy tier at drop time; null when the row failed the tier bars. */
+    policyTier: PolicyTier | null;
+    wouldDropReason: WouldDropReason;
+  }>;
 }
 
 const TIERS: readonly PolicyTier[] = ["A", "B", "C"];
@@ -179,9 +188,21 @@ export function buildBoardPolicyCensus(
     slate_full: 0,
   };
   const dropped: BoardPolicyCensus["dropped"] = [];
-  const drop = (r: PolicyRow, key: string, wouldDropReason: WouldDropReason): void => {
+  const drop = (
+    r: PolicyRow,
+    key: string,
+    wouldDropReason: WouldDropReason,
+    policyTier: PolicyTier | null = null
+  ): void => {
     droppedByReason[wouldDropReason] += 1;
-    dropped.push({ key, market: r.market, wouldDropReason });
+    dropped.push({
+      key,
+      fixture: `${r.home} v ${r.away}`,
+      league: r.league,
+      market: r.market,
+      policyTier,
+      wouldDropReason,
+    });
   };
 
   // Tier + outlier gate first (order-independent filters).
@@ -200,14 +221,14 @@ export function buildBoardPolicyCensus(
     const outlier = outliers.has(key);
     const corr = r.corroborationCount ?? 0;
     if (outlier && corr < EP2_OUTLIER_MIN_CORROBORATIONS) {
-      drop(r, key, "corr_below_cap_outlier");
+      drop(r, key, "corr_below_cap_outlier", tier);
       continue;
     }
     // The ≥2-corroboration floor is a law (RC8/Gate-12): a row below it can
     // never board under v2 either — recorded as the tier bar (it fails every
     // bar, which all require corr ≥ 2), never silently.
     if (corr < EP2_CORR_FLOOR_SHIPPED) {
-      drop(r, key, "tier_bar");
+      drop(r, key, "tier_bar", tier);
       continue;
     }
     tiered.push({ r, key, tier, outlier });
@@ -244,27 +265,27 @@ export function buildBoardPolicyCensus(
     const band = tiered.filter((t) => t.tier === tier).sort(cmpRank);
     for (const t of band) {
       if (rows.length >= n) {
-        drop(t.r, t.key, "slate_full");
+        drop(t.r, t.key, "slate_full", t.tier);
         continue;
       }
       if (seenFixture.has(t.key)) {
-        drop(t.r, t.key, "fixture_cap");
+        drop(t.r, t.key, "fixture_cap", t.tier);
         continue;
       }
       // ≤1 per fixture is EP2_BOARD_MAX_PER_FIXTURE even when the constant
       // reads 1 — written against the law, not the literal, so the cap
       // survives a future constant change.
       if (EP2_BOARD_MAX_PER_FIXTURE < 1) {
-        drop(t.r, t.key, "fixture_cap");
+        drop(t.r, t.key, "fixture_cap", t.tier);
         continue;
       }
       const fam = leagueFamily(t.r.league);
       if ((familyCount.get(fam) ?? 0) >= EP2_BOARD_MAX_PER_LEAGUE_FAMILY) {
-        drop(t.r, t.key, "league_family_cap");
+        drop(t.r, t.key, "league_family_cap", t.tier);
         continue;
       }
       if (t.outlier && outlierBoarded >= EP2_OUTLIER_MAX_SHIPPED) {
-        drop(t.r, t.key, "outlier_cap");
+        drop(t.r, t.key, "outlier_cap", t.tier);
         continue;
       }
       slot += 1;

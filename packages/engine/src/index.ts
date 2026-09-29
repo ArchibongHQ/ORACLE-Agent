@@ -728,6 +728,7 @@ export type {
   DecisionOutput,
   DecisionReplay,
   DecisionShadow,
+  Ep2Learning,
   EVMarket,
   FixtureOutcome,
   LiquidityTag,

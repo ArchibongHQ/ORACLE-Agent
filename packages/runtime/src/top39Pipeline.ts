@@ -32,6 +32,7 @@ import {
   runOracleBetMarketSlate,
 } from "./index.js";
 import { kickoffGateCensus, stampKickoffGateRow } from "./kickoffGate.js";
+import { buildLearningRows } from "./learningLoop.js";
 import { buildShadowSlip, resolveSlipPolicyMode } from "./slipPolicy.js";
 import {
   deterministicSample,
@@ -841,6 +842,56 @@ export async function runTop39Pipeline(
       // Booking must never break the pipeline — the card still ships.
       process.stderr.write(`[pipeline] booking skip (${String(bookingErr)})\n`);
     }
+  }
+
+  // [EP2-12] Learning-loop log — shipped + shadow-dropped rows with the EP2
+  // slice fields. Fail-open file write (try/catch): the compounding asset
+  // must never break today's delivery. Closing odds stay null until the CLV
+  // sweep fills them; recalibration/E4/E6 consume the log only past ≥200 rows.
+  try {
+    const learningRows = buildLearningRows(
+      date,
+      boardRows.map((c) => {
+        const cr = c as Record<string, unknown>;
+        const num = (v: unknown): number | null =>
+          typeof v === "number" && Number.isFinite(v) ? v : null;
+        return {
+          home: c.home,
+          away: c.away,
+          league: c.league ?? "",
+          market: c.market,
+          marketType: (cr.marketType as string | undefined) ?? null,
+          bookOdds: num(cr.bookOdds) ?? num(cr.odds),
+          modelProb: num(cr.modelProb),
+          marketFair: num(cr.marketFair),
+          ev: num(cr.ev),
+          edge: num(cr.edge),
+          tier: (cr.tier as string | undefined) ?? null,
+          corroborationCount: num(cr.corroborationCount),
+          corroborationReasons: Array.isArray(cr.corroborationReasons)
+            ? (cr.corroborationReasons as string[])
+            : undefined,
+          varianceBand: (cr.varianceBand as string | undefined) ?? null,
+        };
+      }),
+      (slate.boardPolicyCensus?.dropped ?? []).map((d) => ({
+        fixture: d.fixture,
+        league: d.league,
+        market: d.market,
+        policyTier: d.policyTier,
+        wouldDropReason: d.wouldDropReason,
+      }))
+    );
+    writeFileSync(
+      join(root, ".tmp", `learning_${date}.json`),
+      JSON.stringify({ date, rows: learningRows }, null, 2)
+    );
+    process.stdout.write(
+      `[pipeline] LEARNING: ${learningRows.filter((r) => r.rowKind === "shipped").length} shipped + ` +
+        `${learningRows.filter((r) => r.rowKind === "dropped").length} dropped → .tmp/learning_${date}.json\n`
+    );
+  } catch (learningErr) {
+    process.stderr.write(`[pipeline] learning-log skip (${String(learningErr)})\n`);
   }
 
   // ── [2026-09-10 Phase E] Render AFTER booking ─────────────────────────────
