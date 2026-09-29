@@ -23,6 +23,7 @@ import { join } from "node:path";
 import { varianceBandFor } from "@oracle/engine";
 import { bindStakeGrade, gradeRow, strengthIndex, tallyScoreToCount } from "./confidenceGrade.js";
 import { splitHtmlIntoParts, TELEGRAM_HTML_BUDGET_BYTES } from "./fixtureWorkbook.js";
+import { buildGovernance } from "./governance.js";
 import {
   buildNewsByTeam,
   loadLakeBaselines,
@@ -606,6 +607,68 @@ export async function runTop39Pipeline(
     ),
     // [EP2-8 — S2 SHADOW ONLY] The Step-7 slip, published never booked.
     ...(shadowSlip ? { slipPolicy: shadowSlip } : {}),
+    // [EP2-11] Governance census — Step 10.4/10.5 as computed data. Always
+    // computed (report-only text, no behaviour): coverage, quarantine, the
+    // outlier screen's rank-effect overlap, PI/harness/funnel quotes and the
+    // unavailability lines. The renderer states absences per key.
+    governance: buildGovernance({
+      sidecarEvents: (index.events ?? []).length,
+      fixturesAnalyzed: slate.fixturesAnalyzed,
+      fixtureReports: (slate.fixtureReports ?? []).map((fr) => ({
+        status: (fr as { status?: string }).status ?? null,
+      })),
+      ...(slate.mdScreenCensus
+        ? {
+            mdScreenCensus: {
+              fixturesScreened: slate.mdScreenCensus.fixturesScreened,
+              excluded: slate.mdScreenCensus.excluded,
+              flaggedOnly: slate.mdScreenCensus.flaggedOnly,
+              htInferred: slate.mdScreenCensus.htInferred,
+              allLost: slate.mdScreenCensus.allLost,
+              fixtures: (slate.mdScreenCensus.fixtures ?? []).map((f) => ({
+                key: f.key,
+                fixture: f.fixture,
+                excluded: f.excluded,
+                htInferred: f.htInferred,
+                allLost: f.allLost,
+              })),
+            },
+          }
+        : {}),
+      boardRows: boardRows.map((c) => {
+        const cr = c as Record<string, unknown>;
+        return {
+          home: c.home,
+          away: c.away,
+          market: c.market,
+          occamPenalty: (cr.occamPenalty as number | undefined) ?? null,
+        };
+      }),
+      ...(harness ? { harness } : {}),
+      ...(slate.priceIntegrityCensus
+        ? {
+            priceIntegrityCensus: {
+              mode: slate.priceIntegrityCensus.mode,
+              candidateLegsChecked: slate.priceIntegrityCensus.candidateLegsChecked,
+              matched: slate.priceIntegrityCensus.matched,
+              mismatched: slate.priceIntegrityCensus.mismatched,
+            },
+          }
+        : {}),
+      ...(slate.candidateCensus ? { candidateCensus: slate.candidateCensus } : {}),
+      webGateStatus: webGate.status,
+      deviationRiskCount: webGate.status === "BLOCKED" ? deviationRiskRows(boardRows).length : 0,
+      ...(slate.nullMapCensus
+        ? {
+            nullMapCensus: {
+              noGoalsSourceCount: slate.nullMapCensus.noGoalsSourceCount,
+              missingByField: slate.nullMapCensus.missingByField,
+            },
+          }
+        : {}),
+      playerPropsAbsent: !existsSync(join(root, "tools", "testdata", "player_stats")),
+      tailGuardedRows: slate.tailGuardedRows ?? 0,
+    }),
     indexSource: index.source ?? "sidecar",
     feedHealth,
     top39: boardRows,

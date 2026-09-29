@@ -810,6 +810,43 @@ def _payload_with_censuses():
         ],
     }
     payload["tailGuardedRows"] = 7
+    payload["governance"] = {
+        "coverage": {
+            "sidecar": 478,
+            "reported": 4,
+            "analyzed": 2,
+            "skipped": 474,
+            "byStatus": {"ANALYZED": 2, "GATE_VETOED": 1, "INSUFFICIENT_DATA": 1},
+        },
+        "quarantine": {"enforced": False, "count": 0, "rows": []},
+        "outlierRankEffect": {
+            "screened": 116,
+            "excluded": 22,
+            "flaggedOnly": 44,
+            "allLost": 0,
+            "affectedBoardedRows": [
+                {"fixture": "Alpha v Beta", "market": "Over 2.5 Goals", "excluded": 2, "htInferred": 1}
+            ],
+        },
+        "priceIntegrity": {"mode": "shadow", "checked": 107, "matched": 107, "mismatched": 0},
+        "harness": {
+            "mode": "shadow",
+            "verdict": "PASS",
+            "v1": "5/5 matched · 0 skipped",
+            "vPi": "PASS 5/5",
+            "vDiv": "PASS 1 groups",
+            "vNull": "PASS tail-guarded on board: 0",
+            "v3": "PENDING",
+        },
+        "funnel": {"enumerated": 3155, "pricedEligible": 89, "viableDeduped": 84, "shipped": 28},
+        "combosOnBoard": 3,
+        "unavailability": ["player props unavailable — documented, never replaced by a prior"],
+        "statements": {
+            "precision": "Round only at display",
+            "independence": "assumes leg independence",
+            "antiDrift": "cross-reference only",
+        },
+    }
     return payload
 
 
@@ -841,6 +878,15 @@ def test_episode1_census_panels_quote_artifacts_verbatim(tmp_path):
     assert "tail-guarded rows: <b>7</b>" in html
     assert "playerAvailability" in html
     assert "NO GOALS SOURCE" in html
+    # EP2-11 — Governance panel quotes the census verbatim
+    assert "Governance — coverage, quarantine, honesty statements" in html
+    assert "sidecar <b>478</b>" in html
+    assert "reported <b>4</b>" in html
+    assert "skipped <b>474</b>" in html
+    assert "GATE_VETOED 1" in html
+    assert "Alpha v Beta" in html
+    assert "assumes leg independence" in html
+    assert "player props unavailable" in html
 
 
 def test_episode1_panels_state_absence_when_censuses_missing(tmp_path):
@@ -852,8 +898,19 @@ def test_episode1_panels_state_absence_when_censuses_missing(tmp_path):
     assert "Price Integrity" in html
     assert "Mispricing Report" in html
     assert "Null Map" in html
-    # 4 census panels + the EP2-6 shadow-census + EP2-8 staking panels, absent.
-    assert html.count("Not computed this run") == 6
+    # 4 census panels + EP2-6 shadow-census + EP2-8 staking + EP2-11 governance, absent.
+    assert html.count("Not computed this run") == 7
+
+
+def test_governance_panel_omits_details_on_pre_ep2_11_payload(tmp_path):
+    # [EP2-11] Fail-open: an artifact without `governance` renders the title
+    # with the honest one-line absence — never invented numbers.
+    payload = _payload_with_censuses()
+    del payload["governance"]
+    html = _render(tmp_path, payload)
+    assert "Governance" in html
+    assert "governance census absent" in html
+    assert "sidecar <b>" not in html
 
 
 def test_mispricing_panel_omits_matrix_on_pre_ep2_10_payload(tmp_path):

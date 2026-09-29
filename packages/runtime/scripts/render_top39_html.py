@@ -164,6 +164,99 @@ def _board_policy_panel(data):
     )
 
 
+# ── [EP2-11] Governance panel + honesty statements (Step 10.4–10.5) ──────
+# One consolidated panel quoting the pipeline's `governance` census verbatim:
+# coverage (computed), quarantine, outlier rank-effect, PI results, harness
+# verdicts, funnel, combos + the three static statements, unavailability.
+# Absent key ⇒ stated absence, never invented numbers.
+def _governance_panel(data):
+    gov = data.get('governance') or {}
+    if not gov:
+        return ('<div class="summary"><h2>Governance</h2>'
+                '<p>Not computed this run (governance census absent).</p></div>')
+    cov = gov.get('coverage') or {}
+    _bystatus = ', '.join(
+        f'{esc(str(k))} {v}' for k, v in sorted((cov.get('byStatus') or {}).items())
+    ) or 'no reports'
+    quar = gov.get('quarantine') or {}
+    ore = gov.get('outlierRankEffect') or {}
+    pi = gov.get('priceIntegrity')
+    har = gov.get('harness')
+    fun = gov.get('funnel')
+    stm = gov.get('statements') or {}
+    unav = gov.get('unavailability') or []
+    qrows = ''.join(
+        '<tr><td>' + esc(str(q.get('rowId', ''))) + '</td><td>'
+        + esc(', '.join(q.get('reasons') or [])) + '</td></tr>'
+        for q in (quar.get('rows') or [])
+    )
+    qbody = (
+        '<table><thead><tr><th>Row</th><th>Reason code(s)</th></tr></thead><tbody>'
+        + qrows + '</tbody></table>'
+        if qrows
+        else '<p>No quarantined rows this run.</p>'
+    )
+    aff = ''.join(
+        '<tr><td>' + esc(str(a.get('fixture', ''))) + '</td><td>'
+        + esc(str(a.get('market', ''))) + '</td><td>'
+        + str(a.get('excluded', 0)) + '</td><td>'
+        + str(a.get('htInferred', 0)) + '</td></tr>'
+        for a in (ore.get('affectedBoardedRows') or [])
+    )
+    abody = (
+        '<table><thead><tr><th>Fixture</th><th>Market</th><th>Excluded boxes</th>'
+        '<th>HT inferred</th></tr></thead><tbody>' + aff + '</tbody></table>'
+        if aff
+        else '<p>No boarded row sits on a screen-touched fixture.</p>'
+    )
+    pi_line = (
+        f"<p><b>Price integrity:</b> {esc(str(pi.get('mode', '')))} · "
+        f"<b>{pi.get('checked', 0)}</b> checked · <b>{pi.get('matched', 0)}</b> matched · "
+        f"<b>{pi.get('mismatched', 0)}</b> mismatched.</p>"
+        if isinstance(pi, dict) else
+        '<p><b>Price integrity:</b> not computed this run (flag off).</p>'
+    )
+    har_line = (
+        f"<p><b>Harness:</b> {esc(str(har.get('mode', '')))} {esc(str(har.get('verdict', '')))} · "
+        f"V-1 {esc(str(har.get('v1', '')))} · V-PI {esc(str(har.get('vPi', '')))} · "
+        f"V-DIV {esc(str(har.get('vDiv', '')))} · V-NULL {esc(str(har.get('vNull', '')))} · "
+        f"V-3 {esc(str(har.get('v3', '')))}.</p>"
+        if isinstance(har, dict) else
+        '<p><b>Harness:</b> not computed this run (flag off).</p>'
+    )
+    fun_line = (
+        f"<p><b>Funnel:</b> enumerated <b>{fun.get('enumerated', 0)}</b> → priced-eligible "
+        f"<b>{fun.get('pricedEligible', 0)}</b> → viable <b>{fun.get('viableDeduped', 0)}</b> → "
+        f"shipped <b>{fun.get('shipped', 0)}</b>.</p>"
+        if isinstance(fun, dict) else
+        '<p><b>Funnel:</b> not computed this run.</p>'
+    )
+    unav_html = (
+        '<ul>' + ''.join(f'<li>{esc(str(u))}</li>' for u in unav) + '</ul>'
+        if unav else '<p>None — all inputs present.</p>'
+    )
+    return (
+        '<div class="summary"><h2>Governance — coverage, quarantine, honesty statements</h2>'
+        f"<p><b>Coverage:</b> sidecar <b>{cov.get('sidecar', 0)}</b> · reported "
+        f"<b>{cov.get('reported', 0)}</b> · analyzed "
+        f"<b>{cov.get('analyzed', 0)}</b> · skipped <b>{cov.get('skipped', 0)}</b> "
+        f"({_bystatus}; vetoed rows are explained, not skipped — zero skipped required, computed not typed).</p>"
+        f"<p><b>Quarantine ({'ENFORCED' if quar.get('enforced') else 'advisory'}):</b> "
+        f"<b>{quar.get('count', 0)}</b> row(s).</p>" + qbody
+        + f"<p><b>Outlier screen rank-effect:</b> screened <b>{ore.get('screened', 0)}</b> · "
+        f"excluded <b>{ore.get('excluded', 0)}</b> · soft-flagged <b>{ore.get('flaggedOnly', 0)}</b> · "
+        f"all-lost <b>{ore.get('allLost', 0)}</b>. Boarded rows on touched fixtures "
+        '(ranks computed on reduced inputs — reported, not hidden):</p>' + abody
+        + pi_line + har_line + fun_line
+        + f"<p><b>Combos on board:</b> <b>{gov.get('combosOnBoard', 0)}</b>. "
+        f"{esc(str(stm.get('independence', '')))}</p>"
+        f"<p>{esc(str(stm.get('precision', '')))}</p>"
+        f"<p>{esc(str(stm.get('antiDrift', '')))}</p>"
+        '<p><b>Unavailability (documented, never synthesised):</b></p>' + unav_html
+        + '</div>'
+    )
+
+
 # ── [Episode-1 E1b/G1/G2/G3 2026-09-28] Report-only census panels ────────────
 # Each panel quotes its artifact census VERBATIM (no reshaping — same law as the
 # existing mdScreenCensus passthrough in top39Pipeline.ts). A missing key means
@@ -1787,6 +1880,7 @@ def main():
     divergence_html = _panels['divergence']
     null_map_html = _panels['null_map']
     board_policy_html = _board_policy_panel(data)
+    governance_html = _governance_panel(data)
     census = data.get('vetoCensus') or {}
     census_total = census.get('total') or 0
     census_rows = ''.join(
@@ -2165,6 +2259,7 @@ tbody tr:hover{{background:var(--surface)}}
 
 <div class="caveat">
   ⚠️ <b>Caveat:</b> this is a data-driven screening tool, not a guarantee. Odds move in real time — verify current prices on SportyBet before acting. Weather and xG coverage for lower-tier slates is often 0/39; the analysis relies on the sidecar's rich form / scoring-conceding / over-under / H2H / congestion stats, plus the 07:00 stats gap-fill (Deepseek/Cline chain) where available. Near-fair Tier E rows carry no independent edge and are listed for completeness, not as value.
+  <br>Numbers round only at display — the engine computes at full precision. Combo legs assume leg independence (product of de-vigged legs). Unavailable inputs are documented in the Governance panel, never synthesised.
 </div>
 
 <div class="tblwrap"><table>
@@ -2189,6 +2284,8 @@ tbody tr:hover{{background:var(--surface)}}
 {null_map_html}
 
 {board_policy_html}
+
+{governance_html}
 
 {web_gate_html}
 
