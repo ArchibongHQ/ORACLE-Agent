@@ -468,6 +468,7 @@ export {
   CLV_HONESTY_NOTE,
   CONGESTION_MAX_DAYS,
   computeDqs,
+  corroborationStamp,
   crossMarketConsistency,
   DEFAULT_MIN_MARKETS,
   deriveO25BaseRates,

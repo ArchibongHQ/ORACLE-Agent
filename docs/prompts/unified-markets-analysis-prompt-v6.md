@@ -234,6 +234,22 @@ Recompute from the raw JSON only. Publish count/total/reasons plus a
 `<details>` evidence block quoting the raw numbers (recentGoals averages,
 recentMD totals, O/U rates, H2H totals, SOT, venue splits).
 
+**Engine mapping (EP2-5a — the inventory is the implemented law):** every
+shipped row carries `corroborationReasons` (deduped union of the fixture's
+`goalCorroborationNotes`, the `"market-anchored λ split"` string when the
+market-anchored split was taken, and `statBacking`), `corroborationCount`
+(its length) and `corroborationTotal` (`goalCorroborationNotes.length` +
+`statBacking.length` + 1 for the evaluated market-anchored check). Onto the
+prompt's six named tests this maps as: λ-total vs line = the priced model
+itself (always present on a shipped row); recentMD hit-rate ≈ `recentMatchDetails`
+/ `recentMatches` recency notes; season O/U hit-rates ≈ `O/U hit-rates` /
+`O/U hit-rates >60%`; H2H totals ≈ `H2H overs/unders` / `H2H dominance`;
+SOT volume ≈ confluence/SOT evidence (carried on the row's tally indicators,
+not the corroboration strings); venue splits ≈ `venue scoring rates`. Where
+the prompt's thresholds differ from the engine's (e.g. the 60% O/U bar vs the
+season-rate presence check), the mapping above is recorded rather than the
+tests silently re-tuned. The ≥2 floor (RC8/Gate-12) is unchanged.
+
 <!-- PARITY:CORROBORATION_BARS -->
 
 | key | value |

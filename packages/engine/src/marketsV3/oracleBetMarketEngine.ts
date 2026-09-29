@@ -1065,6 +1065,31 @@ export function lowVarianceTierBoost(
   return order[Math.min(order.length - 1, idx + 1)];
 }
 
+/** [EP2-5a] Published corroboration stamp — pure mapping from the fixture's
+ *  corroboration inventory onto the shipped row's n/total/reasons. The
+ *  inventories are the implemented law (RC8/Gate-12 ≥2 floor unchanged);
+ *  this only publishes them. Total = every evaluated check (goal notes +
+ *  stat-backing entries + the market-anchored check); count = the agreeing
+ *  subset, deduped. */
+export function corroborationStamp(
+  goalCorroborationNotes: readonly string[],
+  marketAnchored: boolean,
+  statBacking: readonly string[]
+): { corroborationReasons: string[]; corroborationCount: number; corroborationTotal: number } {
+  const corroborationReasons = [
+    ...new Set([
+      ...goalCorroborationNotes,
+      ...(marketAnchored ? ["market-anchored λ split"] : []),
+      ...statBacking,
+    ]),
+  ];
+  return {
+    corroborationReasons,
+    corroborationCount: corroborationReasons.length,
+    corroborationTotal: goalCorroborationNotes.length + statBacking.length + 1,
+  };
+}
+
 /** [Owner directive] One-step tier boost for a fully-aligned goals-rich pick:
  *  requires alignment, prob ≥ 0.75, +EV, real-xG backing, DQS ≥ 65 and a
  *  non-chaotic archetype (chaotic leagues are the high-variance trap the
@@ -2344,6 +2369,13 @@ export interface OracleBetCandidate {
   edge: number;
   flagCount: number;
   flags: string[];
+  /** [EP2-5a] Published corroboration: the agreeing-source reason strings
+   *  (fixture inventory union: goal notes + market-anchored split when taken
+   *  + stat backing, deduped), with n/total counts. The ≥2 floor (RC8/Gate-12)
+   *  is unchanged — this publishes the evidence, never re-tunes it. */
+  corroborationCount?: number;
+  corroborationTotal?: number;
+  corroborationReasons?: string[];
   gateReasons: string[];
   gatePass: boolean;
   dqs: number;
@@ -6522,6 +6554,16 @@ export function analyzeFixture(
               ? "away-dominant"
               : "balanced";
 
+    // [EP2-5a] Publish the fixture's corroboration inventory on every
+    // shipped row: agreeing sources + n/total. The mapping onto the
+    // prompt's six named tests is documented in v6 STEP 5b — the engine's
+    // inventory is the implemented law, so where thresholds differ the
+    // mapping is recorded rather than the tests silently re-tuned.
+    const corroborationStamped = corroborationStamp(
+      goalCorroborationNotes,
+      info.marketAnchored === true,
+      statBacking
+    );
     candidates.push({
       home: fx.home,
       away: fx.away,
@@ -6541,6 +6583,7 @@ export function analyzeFixture(
       edge,
       flagCount,
       flags: [...corroboration].slice(0, 6), // stats-backed, never empty
+      ...corroborationStamped,
       gateReasons,
       gatePass,
       dqs: base.dqs,

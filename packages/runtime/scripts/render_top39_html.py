@@ -474,6 +474,65 @@ def main():
     }
 
     rows = []
+    # [EP2-5a] Per-pick evidence: join each pick to its raw sidecar fixture
+    # (same slug rule as the analysis cross-links) and quote the raw numbers
+    # behind the corroboration count — recentGoals averages, recentMD totals,
+    # O/U rates, H2H totals, SOT — with provenance. No raw match ⇒ stated
+    # absence inside the block, never a guessed number.
+    raw_by_slug = {}
+    for rf in raw_fixtures:
+        if rf.get('home') or rf.get('away'):
+            raw_by_slug.setdefault(fx_slug(f"{rf.get('home','')} v {rf.get('away','')}"), rf)
+
+    def _num(v):
+        return v if isinstance(v, (int, float)) else None
+
+    def _evidence_block(c):
+        n = c.get('corroborationCount')
+        t = c.get('corroborationTotal')
+        head = f'{n}/{t}' if isinstance(n, int) and isinstance(t, int) else '—'
+        reasons = c.get('corroborationReasons') or []
+        if reasons:
+            reason_lis = ''.join(f'<li>{esc(str(r))}</li>' for r in reasons)
+        else:
+            reason_lis = '<li>no reason strings stamped (pre-EP2-5a row)</li>'
+        rf = raw_by_slug.get(fx_slug(f"{c.get('home','')} v {c.get('away','')}"))
+        st = ((rf.get('detail') or {}).get('stats')) if rf else None
+        if not isinstance(st, dict):
+            raw_lis = '<li>raw fixture not on this card — numbers unavailable, not synthesised</li>'
+        else:
+            rg = st.get('recentGoals') or {}
+            ou = st.get('overunder') or {}
+            h2h = st.get('h2h') or {}
+            pv = st.get('possessionValue') or {}
+            md = st.get('recentMatchDetails') or st.get('recentMatches') or {}
+            bits = []
+            for side in ('home', 'away'):
+                v = _num((rg.get(side) or {}).get('scored_avg'))
+                if v is not None:
+                    bits.append(f'recentGoals {side} scored_avg {v}')
+            md_n = 0
+            for side in ('home', 'away'):
+                arr = md.get(side)
+                if isinstance(arr, list):
+                    md_n += len(arr)
+            bits.append(f'recentMD boxes {md_n}')
+            for side in ('home', 'away'):
+                for k, v in (ou.get(side) or {}).items():
+                    if isinstance(v, (int, float)):
+                        bits.append(f'O/U {side} {k} {v}')
+            if isinstance(h2h.get('total'), (int, float)):
+                bits.append(f'H2H total {h2h.get("total")}')
+            for side in ('home', 'away'):
+                v = _num((pv.get(side) or {}).get('shots_on_target_avg'))
+                if v is not None:
+                    bits.append(f'SOT {side} {v}')
+            quoted = ''.join(f'<li>{esc(b)} <span class="tp-vs">(sidecar scrape)</span></li>' for b in bits)
+            raw_lis = quoted if quoted else '<li>no quotable raw numbers in this scrape</li>'
+        return (
+            f'<details class="tp-evidence"><summary>Evidence {esc(head)}</summary>'
+            f'<ul>{reason_lis}</ul><ul>{raw_lis}</ul></details>'
+        )
     # [owner 2026-08-26 #2] Picks are GROUPED BY FIXTURE: when several distinct
     # markets on the same match carry positive EV, all rows sit together and
     # the fixture cell spans them (no duplicated fixture text per row).
@@ -664,6 +723,15 @@ def main():
             # ORACLE_VARIANCE_BAND. Absent key ⇒ stated em-dash.
             _vb = c.get('varianceBand')
             var_cell = f'<td class="tp-var">{esc(str(_vb)) if _vb else "—"}</td>'
+            # [EP2-5a] Corroboration count + per-pick evidence block.
+            _cn = c.get('corroborationCount')
+            _ct = c.get('corroborationTotal')
+            corr_cell = (
+                f'<td class="tp-corr">{_cn}/{_ct}</td>'
+                if isinstance(_cn, int) and isinstance(_ct, int)
+                else '<td class="tp-corr">—</td>'
+            )
+            evidence_note = _evidence_block(c)
             # [2026-09-14 E7+E9 — v3 X] Computed Confidence grade — never
             # narrated: A (strong evidence, full tier) / B (tier stake) /
             # C (at-bar, descent, n=1, corner or negative-modifier rows).
@@ -751,10 +819,11 @@ def main():
       <td class="tp-prob">{model_pct:.1f}% <span class="tp-vs">vs {book_pct:.1f}%</span></td>
       <td class="tp-edge">{c.get('edge', 0)*100:+.1f}pp</td>
       <td class="tp-ev {ev_cls}">{ev_sign}{ev*100:.1f}%</td>
-      <td class="tp-flags">{conf_chips}{chips}{filler_note}{stake_note}{gate_note}{occam_note}{settle_note}{chain_note}{da_note}{comp_note}</td>
+      <td class="tp-flags">{conf_chips}{chips}{filler_note}{stake_note}{gate_note}{occam_note}{settle_note}{chain_note}{da_note}{comp_note}{evidence_note}</td>
       <td class="tp-dqs {dqs_ok}">{dqs}</td>
       {bb_cell}
       {var_cell}
+      {corr_cell}
       {score_cell}
     </tr>""")
     rows_html = '\n'.join(rows)
@@ -1991,7 +2060,7 @@ tbody tr:hover{{background:var(--surface)}}
 </div>
 
 <div class="tblwrap"><table>
-  <thead><tr><th>#</th><th>Fixture</th><th>Market</th><th>Odds</th><th>Model vs Market</th><th>Edge</th><th>EV</th><th>Flags</th><th>DQS</th><th>Bettable by</th><th>Variance</th>{'<th>Score</th>' if is_holistic else ''}</tr></thead>
+  <thead><tr><th>#</th><th>Fixture</th><th>Market</th><th>Odds</th><th>Model vs Market</th><th>Edge</th><th>EV</th><th>Flags</th><th>DQS</th><th>Bettable by</th><th>Variance</th><th>Corr</th>{'<th>Score</th>' if is_holistic else ''}</tr></thead>
   <tbody>{rows_html}</tbody>
 </table></div>
 

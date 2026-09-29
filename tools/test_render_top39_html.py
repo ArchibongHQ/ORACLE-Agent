@@ -944,6 +944,32 @@ def test_variance_states_absence_when_unstamped(tmp_path):
     assert '<td class="tp-var">—</td>' in html
 
 
+def test_corr_column_and_evidence_block_render_when_stamped(tmp_path):
+    # [EP2-5a] A stamped row shows n/total in the Corr column and opens an
+    # evidence block quoting its reason strings.
+    payload = _payload()
+    payload["selectedTop39"][0]["corroborationCount"] = 3
+    payload["selectedTop39"][0]["corroborationTotal"] = 7
+    payload["selectedTop39"][0]["corroborationReasons"] = [
+        "H2H overs trend",
+        "venue scoring rates",
+        "real xG data",
+    ]
+    html = _render(tmp_path, payload)
+    assert "Corr" in html
+    assert '<td class="tp-corr">3/7</td>' in html
+    assert '<details class="tp-evidence">' in html
+    assert "H2H overs trend" in html
+
+
+def test_corr_states_absence_when_unstamped(tmp_path):
+    # [EP2-5a] A pre-EP2-5a payload states the absence in both the column
+    # and the evidence block — never a guessed count.
+    html = _render(tmp_path)
+    assert '<td class="tp-corr">—</td>' in html
+    assert "no reason strings stamped (pre-EP2-5a row)" in html
+
+
 # -- [2026-09-05 Phase 9 SS12.3] protocol trace line renders per fixture ----------
 
 def test_protocol_trace_line_renders(tmp_path):
