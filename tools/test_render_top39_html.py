@@ -1117,6 +1117,23 @@ def _slip_payload():
         ],
         "builderOdds": [3.6],
         "flatFractionPct": 2,
+        "extraTickets": [
+            {
+                "label": "Full board (2 legs, informational — not the policy ticket)",
+                "legs": [
+                    {"fixture": "A v B", "market": "Over 1.5 Goals", "odds": 1.22},
+                    {"fixture": "C v D", "market": "Over 1.5 Goals", "odds": 1.25},
+                ],
+                "combinedOdds": 1.525,
+            },
+            {
+                "label": "Mega-combo (3 legs, informational — not the policy ticket)",
+                "legs": [
+                    {"fixture": "A v B", "market": "Over 1.5 Goals", "odds": 1.22},
+                ],
+                "combinedOdds": 1.22,
+            },
+        ],
     }
     return payload
 
@@ -1127,6 +1144,9 @@ def test_staking_section_renders_shadow_slip(tmp_path):
     assert "Staking — Step-7 slip" in html
     assert "Singles volume layer" in html
     assert "Builder 1 (2 legs @ 3.60)" in html
+    assert "Full board (2 legs" in html
+    assert "Mega-combo (3 legs" in html
+    assert "not the policy ticket" in html
     assert "bankroll_montecarlo.mjs" in html
 
 
@@ -1260,7 +1280,7 @@ def test_slip_tickets_render_per_ticket_codes(tmp_path):
         encoding="utf-8",
     )
     html = _render(tmp_path)
-    assert "Booking Slip — Step-7 tickets" in html
+    assert "Booking Slips — policy tickets first, display slips after" in html
     assert "Single 1 (flat 2%)" in html
     assert "AAA111" in html
     assert "Builder 1 (4 legs)" in html

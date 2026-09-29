@@ -245,3 +245,49 @@ export function buildShadowSlip(
 
   return { mode, singles, builders, builderOdds, flatFractionPct: EP2_SLIP_FLAT_PCT };
 }
+
+/** Extra display tickets (owner request 2026-09-29):
+ *  1. the full-board slip — EVERY bookable board row (the entire N picks),
+ *     one accumulator;
+ *  2. the mega-combo — all singles legs + every builder leg, one ticket.
+ *  Informational — the Step-7 singles + ≤4-leg builders remain the policy
+ *  ticket, and these two are labelled as such wherever they render.
+ *
+ *  Mega-combo fixtures are distinct by construction (singles take their
+ *  fixtures; builders exclude used fixtures and each other), but it asserts
+ *  rather than assumes. Refused/empty slip ⇒ no mega-combo; an empty board
+ *  ⇒ no full-board slip either. */
+export interface ExtraTicket {
+  label: string;
+  legs: SlipLeg[];
+  combinedOdds: number;
+}
+
+export function buildExtraTickets(boardRows: readonly SlipRow[], slip: SlipPolicy): ExtraTicket[] {
+  const out: ExtraTicket[] = [];
+  const oddsOfLeg = (legs: SlipLeg[]): number =>
+    legs.reduce((p, l) => p * (l.odds > 1 ? l.odds : 1), 1);
+  const full = bookable(boardRows).map(toLeg);
+  if (full.length > 0) {
+    out.push({
+      label: `Full board (${full.length} legs, informational — not the policy ticket)`,
+      legs: full,
+      combinedOdds: oddsOfLeg(full),
+    });
+  }
+  if (!slip.refused && slip.singles.length > 0) {
+    const mega = [...slip.singles, ...slip.builders.flat()];
+    const seen = new Set(mega.map((l) => l.fixture));
+    if (seen.size !== mega.length) {
+      throw new Error(
+        `[slipPolicy] mega-combo fixture clash: ${mega.length - seen.size} duplicate(s) — refusing to combine`
+      );
+    }
+    out.push({
+      label: `Mega-combo (${mega.length} legs, informational — not the policy ticket)`,
+      legs: mega,
+      combinedOdds: oddsOfLeg(mega),
+    });
+  }
+  return out;
+}

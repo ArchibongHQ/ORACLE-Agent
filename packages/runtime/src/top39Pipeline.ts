@@ -33,7 +33,12 @@ import {
 } from "./index.js";
 import { kickoffGateCensus, stampKickoffGateRow } from "./kickoffGate.js";
 import { buildLearningRows } from "./learningLoop.js";
-import { buildShadowSlip, buildSlipTicketPicks, resolveSlipPolicyMode } from "./slipPolicy.js";
+import {
+  buildExtraTickets,
+  buildShadowSlip,
+  buildSlipTicketPicks,
+  resolveSlipPolicyMode,
+} from "./slipPolicy.js";
 import {
   deterministicSample,
   extractPriceCatalogue,
@@ -527,32 +532,32 @@ export async function runTop39Pipeline(
   // carry it (the booking block stays where it is — render reads the booking
   // file, so booking must land before render).
   const slipMode = resolveSlipPolicyMode();
-  const shadowSlip =
-    slipMode === "off"
-      ? null
-      : buildShadowSlip(
-          boardRows.map((c) => {
-            const cr = c as Record<string, unknown>;
-            return {
-              home: c.home,
-              away: c.away,
-              league: (c.league as string | undefined) ?? null,
-              kickoffUtc: (cr.kickoffUtc as string | undefined) ?? null,
-              eventId: (cr.eventId as string | undefined) ?? null,
-              market: c.market,
-              marketType: (cr.marketType as string | undefined) ?? null,
-              odds: (cr.bookOdds as number | undefined) ?? (cr.odds as number | undefined) ?? null,
-              bookOdds: (cr.bookOdds as number | undefined) ?? null,
-              modelProb: (cr.modelProb as number | undefined) ?? null,
-              corroborationCount: (cr.corroborationCount as number | undefined) ?? null,
-              varianceBand: (cr.varianceBand as string | undefined) ?? null,
-              stakePct: (cr.stakePct as number | undefined) ?? null,
-              stillToPlay: (cr.stillToPlay as boolean | undefined) ?? null,
-              tailGuarded: cr.tailGuard != null,
-            };
-          }),
-          slipMode
-        );
+  const slipInputRows = boardRows.map((c) => {
+    const cr = c as Record<string, unknown>;
+    return {
+      home: c.home,
+      away: c.away,
+      league: (c.league as string | undefined) ?? null,
+      kickoffUtc: (cr.kickoffUtc as string | undefined) ?? null,
+      eventId: (cr.eventId as string | undefined) ?? null,
+      market: c.market,
+      marketType: (cr.marketType as string | undefined) ?? null,
+      odds: (cr.bookOdds as number | undefined) ?? (cr.odds as number | undefined) ?? null,
+      bookOdds: (cr.bookOdds as number | undefined) ?? null,
+      modelProb: (cr.modelProb as number | undefined) ?? null,
+      corroborationCount: (cr.corroborationCount as number | undefined) ?? null,
+      varianceBand: (cr.varianceBand as string | undefined) ?? null,
+      stakePct: (cr.stakePct as number | undefined) ?? null,
+      stillToPlay: (cr.stillToPlay as boolean | undefined) ?? null,
+      tailGuarded: cr.tailGuard != null,
+    };
+  });
+  const shadowSlip = slipMode === "off" ? null : buildShadowSlip(slipInputRows, slipMode);
+  // Owner-requested extra display tickets (full board + mega-combo). Computed
+  // whenever the slip is (shadow or on); published in the artifact, booked
+  // only on the on-path below.
+  const extraTickets =
+    slipMode === "off" || !shadowSlip ? [] : buildExtraTickets(slipInputRows, shadowSlip);
   if (shadowSlip) {
     process.stdout.write(
       `[pipeline] SLIP-SHADOW (${shadowSlip.mode}): singles=${shadowSlip.singles.length} ` +
@@ -612,8 +617,9 @@ export async function runTop39Pipeline(
       (slate.fixtureReports ?? []).map((fr) => (fr as { status?: string }).status),
       pipelineNow
     ),
-    // [EP2-8 — S2 SHADOW ONLY] The Step-7 slip, published never booked.
-    ...(shadowSlip ? { slipPolicy: shadowSlip } : {}),
+    // [EP2-8] The Step-7 slip + extra display tickets, published in the
+    // artifact; booked only on the on-path below (slipMode == "on").
+    ...(shadowSlip ? { slipPolicy: { ...shadowSlip, extraTickets } } : {}),
     // [EP2-11] Governance census — Step 10.4/10.5 as computed data. Always
     // computed (report-only text, no behaviour): coverage, quarantine, the
     // outlier screen's rank-effect overlap, PI/harness/funnel quotes and the
@@ -810,15 +816,19 @@ export async function runTop39Pipeline(
         const tickets: Array<{ label: string; legs: typeof shadowSlip.singles; single: boolean }> =
           [
             ...shadowSlip.singles.map((l, i) => ({
-              label: `Single ${i + 1} (flat ${EP2_SLIP_FLAT_PCT}%)`,
+              label: `Single ${i + 1} (flat ${EP2_SLIP_FLAT_PCT}%) — policy ticket`,
               legs: [l],
               single: true,
             })),
             ...shadowSlip.builders.map((legs, i) => ({
-              label: `Builder ${i + 1} (${legs.length} legs)`,
+              label: `Builder ${i + 1} (${legs.length} legs) — policy ticket`,
               legs,
               single: false,
             })),
+            // Owner-requested extras: informational display slips, booked on
+            // the same path so their codes are real, labelled so the card
+            // cannot misread them as the policy ticket.
+            ...extraTickets.map((t) => ({ label: t.label, legs: t.legs, single: false })),
           ];
         const ticketResults: Array<{
           label: string;

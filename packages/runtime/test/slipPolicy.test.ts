@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildExtraTickets,
   buildShadowSlip,
   buildSlipTicketPicks,
   parseSlipPolicyMode,
@@ -184,5 +185,75 @@ describe("slipPolicy — EP2-8 (shadow)", () => {
     const builders = buildSlipTicketPicks(s.singles.slice(1), byKey, banned, 2, false);
     expect(builders.picks[0]?.stakePct).toBe(0.75);
     expect(builders.picks[0]?.confidence).toBe(0.85);
+  });
+
+  it("buildExtraTickets: full board covers every bookable row; mega = singles + builders, no dupes", () => {
+    const rows = [
+      row({ home: "A1", away: "B1", corroborationCount: 6 }),
+      row({ home: "A2", away: "B2", corroborationCount: 5 }),
+      row({
+        home: "A3",
+        away: "B3",
+        marketType: "over25",
+        market: "Over 2.5 Goals",
+        odds: 2.1,
+        bookOdds: 2.1,
+        corroborationCount: 5,
+      }),
+      row({
+        home: "A4",
+        away: "B4",
+        marketType: "over25",
+        market: "Over 2.5 Goals",
+        odds: 1.9,
+        bookOdds: 1.9,
+        corroborationCount: 4,
+      }),
+      row({
+        home: "A5",
+        away: "B5",
+        marketType: "dc_1x",
+        market: "Double Chance 1X",
+        odds: 1.4,
+        bookOdds: 1.4,
+        corroborationCount: 3,
+      }),
+      row({
+        home: "A6",
+        away: "B6",
+        marketType: "over25",
+        market: "Over 2.5 Goals",
+        odds: 2.4,
+        bookOdds: 2.4,
+        corroborationCount: 3,
+      }),
+    ];
+    const s = buildShadowSlip(rows);
+    expect(s.refused).toBeUndefined();
+    const extras = buildExtraTickets(rows, s);
+    expect(extras).toHaveLength(2);
+    const [full, mega] = extras;
+    expect(full?.legs).toHaveLength(6);
+    expect(full?.label).toContain("Full board (6 legs,");
+    expect(full?.combinedOdds).toBeGreaterThan(1);
+    expect(mega?.legs).toHaveLength(s.singles.length + s.builders.flat().length);
+    expect(mega?.label).toContain("Mega-combo");
+    expect(mega?.label).toContain("not the policy ticket");
+    const fxs = (mega?.legs ?? []).map((l) => l.fixture);
+    expect(new Set(fxs).size).toBe(fxs.length);
+  });
+
+  it("buildExtraTickets: refused slip yields full-board-only honesty (no mega on nothing)", () => {
+    const rows = [row({ home: "Lone", away: "Wolf" })];
+    const s = buildShadowSlip(rows);
+    expect(s.refused).toBeDefined();
+    const extras = buildExtraTickets(rows, s);
+    expect(extras).toHaveLength(1);
+    expect(extras[0]?.label).toContain("Full board");
+  });
+
+  it("buildExtraTickets: empty board yields nothing, never an empty ticket", () => {
+    const s = buildShadowSlip([]);
+    expect(buildExtraTickets([], s)).toEqual([]);
   });
 });

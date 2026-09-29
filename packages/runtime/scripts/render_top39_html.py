@@ -560,7 +560,7 @@ def main():
                     )
             return (
                 '<div class="summary slip">'
-                '<h2>Booking Slip — Step-7 tickets (singles + builders)</h2>'
+                '<h2>Booking Slips — policy tickets first, display slips after</h2>'
                 + ''.join(rows)
                 + '</div>'
             )
@@ -2053,8 +2053,8 @@ def main():
             f'high <b>{_mix["high"]}</b> (owner allocates per band, not per pick).</p></div>'
         )
 
-    # [EP2-8 — S2 SHADOW ONLY] Step-7 slip, published never booked. Absent key
-    # ⇒ stated absence (ORACLE_SLIP_POLICY off).
+    # [EP2-8] Step-7 slip + extra display tickets. Absent key ⇒ stated
+    # absence (ORACLE_SLIP_POLICY off).
     _slip = data.get('slipPolicy') or {}
     if not _slip:
         staking_html = (
@@ -2085,20 +2085,34 @@ def main():
                 '<table><thead><tr><th>Fixture</th><th>Market</th><th>Odds</th></tr></thead>'
                 f'<tbody>{_legs}</tbody></table>'
             )
+        _extras = ''
+        for _xt in (_slip.get('extraTickets') or []):
+            _xlegs = ''.join(
+                f'<tr><td>{esc(str(l.get("fixture", "")))}</td>'
+                f'<td>{esc(str(l.get("market", "")))}</td>'
+                f'<td>{l.get("odds", 0):.2f}</td></tr>'
+                for l in (_xt.get('legs') or [])
+            )
+            _xodds = _xt.get('combinedOdds') or 0
+            _extras += (
+                f'<p><b>{esc(str(_xt.get("label", "")))} @ {_xodds:.2f}:</b></p>'
+                '<table><thead><tr><th>Fixture</th><th>Market</th><th>Odds</th></tr></thead>'
+                f'<tbody>{_xlegs}</tbody></table>'
+            )
         _refused = _slip.get('refused')
         staking_html = (
             '<div class="summary"><h2>💰 Staking — Step-7 slip ('
             + esc(str(_slip.get('mode', '')))
-            + ', published never booked)</h2>'
+            + ')</h2>'
             + (f'<p><b>Refused:</b> {esc(str(_refused))}</p>' if _refused else '')
-            + '<p><b>Singles volume layer:</b></p>'
+            + '<p><b>Singles volume layer (policy ticket):</b></p>'
             '<table><thead><tr><th>Fixture</th><th>Market</th><th>Odds</th><th>Corr</th><th>Band</th></tr></thead>'
             f'<tbody>{_singles}</tbody></table>'
             + _builders
+            + _extras
             + '<p>Singles flat-stake <b>' + str(_slip.get('flatFractionPct', 2)) + '%</b> '
             '(arbitrated 2026-09-29 by bankroll_montecarlo.mjs on the live singles layer: '
-            'ruin 0.00%, DD95 17.3%). Builders ride engine stakePct by variance band. '
-            'Legacy booking ran unchanged this run.</p></div>'
+            'ruin 0.00%, DD95 17.3%). Builders ride engine stakePct by variance band.</p></div>'
         )
 
     # [EP2-7] Kickoff-gate header: the still-to-play split, stamped at
@@ -2142,10 +2156,10 @@ h1{{font-size:24px;margin:0 0 2px;letter-spacing:-.01em}}
 .hl ol{{margin:0;padding-left:20px;font-size:13px}}
 .hl li{{margin:4px 0}}
 .caveat{{border-left:3px solid var(--amber);background:var(--surface2);border-radius:0 8px 8px 0;padding:10px 14px;margin:0 0 20px;font-size:12.5px;color:var(--dim)}}
-.tblwrap{{overflow-x:auto;border:1px solid var(--border);border-radius:10px}}
+.tblwrap{{overflow-x:auto;border:1px solid var(--border);border-radius:10px;max-width:100%}}
 table{{border-collapse:collapse;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}}
-thead th{{position:sticky;top:0;text-align:left;background:var(--surface2);color:var(--dim);font-family:ui-monospace,Consolas,monospace;font-size:11px;text-transform:uppercase;letter-spacing:.05em;padding:8px 10px;border-bottom:1px solid var(--border)}}
-tbody td{{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}}
+thead th{{position:sticky;top:0;text-align:left;background:var(--surface2);color:var(--dim);font-family:ui-monospace,Consolas,monospace;font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;padding:7px 8px;border-bottom:1px solid var(--border);white-space:nowrap}}
+tbody td{{padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:top}}
 tbody tr:nth-child(even){{background:var(--surface2)}}
 tbody tr:hover{{background:var(--surface)}}
 .tp-rank{{text-align:center;font-weight:700;color:var(--accent);width:36px}}
@@ -2153,7 +2167,10 @@ tbody tr:hover{{background:var(--surface)}}
 .tp-lg{{color:var(--dim);font-weight:400;font-size:11px;margin-left:6px}}
 .fx-link{{display:block;color:var(--accent,#4a9eff);font-size:10px;margin-top:2px;text-decoration:none}}
 .fx-link:hover{{text-decoration:underline}}
-.tp-mkt{{white-space:nowrap}}
+.tp-mkt{{white-space:normal;min-width:90px}}
+.tp-flags{{min-width:200px;max-width:440px}}
+.tp-evidence{{max-width:420px}}
+.tp-evidence summary{{cursor:pointer;white-space:normal}}
 .tp-tier{{display:inline-block;font-size:9px;padding:1px 6px;border-radius:999px;border:1px solid var(--border);color:var(--dim);margin-left:5px;vertical-align:middle;white-space:nowrap}}
 .tp-cls{{display:inline-block;font-size:9px;padding:1px 6px;border-radius:999px;margin-left:5px;vertical-align:middle;white-space:nowrap;font-weight:700}}
 .tp-cls.strong{{background:var(--accent);color:#06281f}}
