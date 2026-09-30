@@ -32,6 +32,12 @@ import {
   sendWithRetry,
   type TelegramSendFailure,
 } from "./telegramRetryPolicy.js";
+import {
+  alreadyDelivered,
+  hashContent,
+  ledgerPath,
+  recordDelivery,
+} from "./deliveryLedger.js";
 
 const API = (token: string, method: string) => `https://api.telegram.org/bot${token}/${method}`;
 
@@ -52,6 +58,10 @@ export interface TelegramSendOptions {
   proxyUrl?: string | null;
   /** Observes the terminal failure (defaults to a stderr line). */
   onFailure?: (failure: TelegramSendFailure) => void;
+  /** Card date for the persistent delivery ledger (YYYY-MM-DD). Defaults to today (UTC). */
+  deliveryDate?: string;
+  /** Repo root for the ledger file location. Defaults to process.cwd(). */
+  ledgerRoot?: string;
 }
 
 /** MIME by file extension — Telegram mislabels the attachment if the part's
@@ -96,6 +106,37 @@ export async function sendTelegramDocument(
   caption = truncateCaption(caption);
   const fileName = filePath.split(/[\\/]/).pop() ?? "report.bin";
   const fileBuf = readFileSync(filePath);
+  // [v2-P2 D1] SINGLE-DELIVERY LAW: the canonical daily document is
+  // oracle-top39-bets-*.html (owner decision 2026-09-30). The legacy
+  // fixtures-markets report must never reach Telegram — refuse at the
+  // transport layer so no caller can re-introduce a second daily document.
+  // Returns true (not an error): the day's delivery is satisfied by the
+  // canonical report, not by this file.
+  if (fileName.startsWith("oracle-fixtures-markets-")) {
+    process.stdout.write(
+      `[notify] SINGLE-DELIVERY: refused non-canonical document ${fileName} (canonical is oracle-top39-bets-*.html)\n`
+    );
+    return true;
+  }
+  // [v2-P1 F-03] Persistent, date-scoped dedupe. The in-memory
+  // TelegramNotifier dedupe covers text only and dies on restart; documents
+  // are the actual daily deliverable, so consult the file-backed ledger
+  // before any network work. A duplicate returns true (already delivered,
+  // not an error) so hourly retries and restarts can never double-send.
+  const deliveryDate = options.deliveryDate ?? new Date().toISOString().slice(0, 10);
+  const ledgerFile = ledgerPath(options.ledgerRoot ?? process.cwd());
+  let contentHash = "";
+  try {
+    contentHash = hashContent(fileBuf);
+    if (alreadyDelivered(ledgerFile, { date: deliveryDate, kind: "document", contentHash })) {
+      process.stdout.write(
+        `[notify] document ${fileName} already delivered for ${deliveryDate} (sha256 ${contentHash.slice(0, 12)}) — skipped\n`
+      );
+      return true;
+    }
+  } catch {
+    /* hashing/ledger must never block delivery */
+  }
   const mime = mimeForFile(fileName);
   // Flat 30s was tuned for small payloads and timed out on large attachments
   // (e.g. the 12.3MB HTML fixture report) purely on upload bandwidth, not
@@ -150,6 +191,22 @@ export async function sendTelegramDocument(
     process.stderr.write(
       `[telegram-document] send failed for ${fileName} — see telegram-egress record\n`
     );
+  } else if (contentHash) {
+    // [v2-P1 F-03] Record confirmed deliveries so restarts/cron ticks refuse
+    // the same bytes for the same date. Best-effort: a ledger write failure
+    // must never fail the delivery that already succeeded.
+    try {
+      recordDelivery(ledgerFile, {
+        date: deliveryDate,
+        kind: "document",
+        contentHash,
+        subject: fileName,
+        byteLength: fileBuf.length,
+        at: new Date().toISOString(),
+      });
+    } catch (err) {
+      process.stderr.write(`[notify] ledger record failed: ${String(err)}\n`);
+    }
   }
   return sent;
 }
