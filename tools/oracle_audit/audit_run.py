@@ -418,7 +418,9 @@ def analyze_fixture(ev: dict, now: datetime) -> dict | None:
             notes = _gate_notes(mid, desc, family, cond, cond_s, f, edge, edge_s,
                                 ev_, ev_s, odds, supp, appl,
                                 agree, heavy_superior, o25, draw_p, ev,
-                                lams, devig_method)
+                                lams, devig_method, ctx, markets, res_ft)
+            info = [x for x in notes if x.startswith("INFO ")]
+            notes = [x for x in notes if not x.startswith("INFO ")]
             entry = {
                 "eventId": ev.get("eventId"),
                 "home": teams[0], "away": teams[1], "league": ev.get("league"),
@@ -447,6 +449,7 @@ def analyze_fixture(ev: dict, now: datetime) -> dict | None:
                 "greenFlags": gfnote,
                 "signals": sigs,
                 "gates": notes,
+                "info": info,
                 "lambda": {"lh": round(lams["lh"], 3), "la": round(lams["la"], 3),
                            "total": round(lams["mu"], 3), "htShare": round(lams["ht_share"], 3)},
                 "sources": sorted(lams["sources"].keys()),
@@ -481,6 +484,100 @@ def analyze_fixture(ev: dict, now: datetime) -> dict | None:
             "candidates": candidates, "vetoes": vetoes, "priced": priced_rows}
 
 
+def _dc12_case(ctx: dict, markets: list[dict], res_ft,
+               dc_odds: float, lams: dict) -> tuple[bool, str]:
+    """v4.3 conditioned DC12 (mass guard REMOVED per owner; no per-board cap).
+
+    Ships only via:
+    (a) fade-the-draw: model draw_p <= 25% AND both sides decisive
+        (combined last-5 draws <= 2 AND H2H draw rate <= 25% when n>=3).
+    (b) strong-side cover: one side superior (lambda gap > 0.30 or form
+        points diff >= 4) AND DC12 shrunk EV beats the 1X2-side and DNB-side
+        alternatives head-to-head.
+    """
+    if isinstance(res_ft, dict):
+        draw_p, p_h, p_a = res_ft.get(1, 0.0), res_ft.get(0, 0.0), res_ft.get(2, 0.0)
+    else:  # tuple (home, draw, away) from _result_of
+        p_h, draw_p, p_a = (list(res_ft) + [0.0, 0.0, 0.0])[:3]
+    form = ctx.get("form") or {}
+    fd = 0
+    for s in ("home", "away"):
+        s5 = ((form.get(s) or {}).get("last5") or "")
+        fd += sum(1 for ch in s5 if ch == "D")
+    h2h = ctx.get("h2h") or {}
+    hn = h2h.get("n", 0) or 0
+    hdr = 0.0
+    if hn >= 3:
+        hdr = (h2h.get("draws", 0) or 0) / hn if hn else 0.0
+    decisive = fd <= 2 and (hn < 3 or hdr <= 0.25)
+    if draw_p <= 0.25 and decisive:
+        return True, (f"DC12 fade-the-draw: draw_p {draw_p * 100:.0f}%<=25%, "
+                      f"form draws {fd}/10, H2H draws {hdr * 100:.0f}% (n={hn})")
+    gap = abs((lams.get("lh") or 0.0) - (lams.get("la") or 0.0))
+
+    def _pts(s: str) -> int:
+        s5 = ((form.get(s) or {}).get("last5") or "")
+        return sum(3 if ch == "W" else (1 if ch == "D" else 0) for ch in s5)
+    fdiff = abs(_pts("home") - _pts("away"))
+    if gap <= 0.30 and fdiff < 4:
+        return False, (f"DC12 rejected: no fade (draw_p {draw_p * 100:.0f}%) and "
+                       f"no superiority (gap {gap:.2f}, form diff {fdiff})")
+    p_h = p_h if isinstance(p_h, float) else 0.0
+    tot = p_h + p_a
+    o1 = [None, None, None]
+    dnb_h = dnb_a = None
+    for m in markets or []:
+        _mid = str(m.get("id"))
+        if _mid == "1":
+            for o in m.get("outcomes") or []:
+                _dl = str(o.get("desc") or "").strip().lower()
+                try:
+                    _od = float(o.get("odds"))
+                except (TypeError, ValueError):
+                    continue
+                if _dl.startswith("home"):
+                    o1[0] = _od
+                elif _dl.startswith("draw"):
+                    o1[1] = _od
+                elif _dl.startswith("away"):
+                    o1[2] = _od
+        elif _mid in ("11", "12", "13"):
+            for o in m.get("outcomes") or []:
+                _dl = str(o.get("desc") or "").strip().lower()
+                try:
+                    _od = float(o.get("odds"))
+                except (TypeError, ValueError):
+                    continue
+                if _dl.startswith("home") and dnb_h is None:
+                    dnb_h = _od
+                elif _dl.startswith("away") and dnb_a is None:
+                    dnb_a = _od
+    def _sh(p: float) -> float:
+        return 0.5 + (p - 0.5) * SHRINK_ALPHA
+    try:
+        ev_dc = _sh(p_h + p_a) * float(dc_odds) - 1.0
+    except (TypeError, ValueError):
+        return False, "DC12 rejected: bad odds"
+    alts = []
+    if o1[0]:
+        alts.append((_sh(p_h) * o1[0] - 1.0, f"1X2-Home @{o1[0]}"))
+    if o1[2]:
+        alts.append((_sh(p_a) * o1[2] - 1.0, f"1X2-Away @{o1[2]}"))
+    if dnb_h and tot > 0:
+        alts.append((_sh(p_h / tot) * dnb_h - 1.0, f"DNB-Home @{dnb_h}"))
+    if dnb_a and tot > 0:
+        alts.append((_sh(p_a / tot) * dnb_a - 1.0, f"DNB-Away @{dnb_a}"))
+    if alts and ev_dc >= max(a[0] for a in alts):
+        return True, (f"DC12 strong-side cover: gap {gap:.2f}/form diff {fdiff}, "
+                      f"shrunk EV {ev_dc * 100:.1f}% beats "
+                      + ", ".join(f"{n} {v * 100:.1f}%" for v, n in alts))
+    if alts:
+        return False, (f"DC12 rejected: side bet dominates "
+                       f"(DC12 {ev_dc * 100:.1f}% vs best alt "
+                       f"{max(a[0] for a in alts) * 100:.1f}%)")
+    return False, "DC12 rejected: no side-alternative prices to dominate"
+
+
 def _suspension_counts() -> dict:
     """Settled counts per suspension key (sibling ledger if present)."""
     led = Path(__file__).resolve().parent / "oracle_settlement.json"
@@ -497,7 +594,8 @@ def _suspension_counts() -> dict:
 
 def _gate_notes(mid, desc, family, cond, cond_s, fair, edge, edge_s,
                 ev_, ev_s, odds, supp, appl, agree,
-                heavy_superior, o25, draw_p, ev, lams, devig_method) -> list[str]:
+                heavy_superior, o25, draw_p, ev, lams, devig_method,
+                ctx, markets, res_ft) -> list[str]:
     n: list[str] = []
     if odds < MIN_ODDS or odds > MAX_ODDS:
         n.append("odds outside tradable band")
@@ -514,8 +612,11 @@ def _gate_notes(mid, desc, family, cond, cond_s, fair, edge, edge_s,
     # reported, scored, ledger-monitored (shrunk-EV gating proved unreachable).
     if cond < 0.80:
         n.append(f"v4.1 Tier A needs model prob >= 80% (got {cond * 100:.1f}%)")
-    if ev_ < 0.15:
-        n.append(f"v4.1 Tier A needs EV >= +15% (got {ev_ * 100:.1f}%)")
+    # v4.3: DC12 carries its own +5% EV floor (short-odds cover can never
+    # reach +15%: model 92%+ required at 1.25). All else needs +15%.
+    _ev_floor = 0.05 if (mid == "10" and "home or away" in desc.lower()) else 0.15
+    if ev_ < _ev_floor:
+        n.append(f"v4.1 Tier A needs EV >= +{_ev_floor * 100:.0f}% (got {ev_ * 100:.1f}%)")
     if abs(cond - fair) >= 0.30:
         n.append("G1 model-vs-market divergence >= 30pp (absurdity veto)")
     min_supp = 6 if lams.get("outlier_affected") else MIN_SUPPORTS
@@ -551,10 +652,18 @@ def _gate_notes(mid, desc, family, cond, cond_s, fair, edge, edge_s,
         n.append("G5 DC 1-2 vetoed (draw > 30%)")
     if mid == "1" and desc.strip().lower() == "away" and odds > 2.5 and cond <= 0.40:
         n.append("G6 away win > 2.50 needs model > 40%")
-    # v4.1 G7: DC12-mass ban (page shipped ~19 DC12 on DQS 1).
+    # v4.3 conditioned DC12 (mass guard REMOVED per owner; no per-board cap).
+    # Ships only on fade-the-draw or superiority + price dominance (see
+    # _dc12_case). Strong granular floor stays: supp>=6.
     if mid == "10" and "home or away" in desc.lower():
-        if not (supp >= 6 and draw_p <= 0.30 and edge_s >= 0.05):
-            n.append("G7 DC12 needs supp>=6 + draw<=30% + shrunk edge>=5pp (page-mass guard)")
+        if supp < 6:
+            n.append("DC12 needs supp>=6 (strong granular floor)")
+        else:
+            _ok, _note = _dc12_case(ctx, markets, res_ft, odds, lams)
+            if _ok:
+                n.append(f"INFO {_note}")
+            else:
+                n.append(_note)
     # v4.1 suspensions (lift at SUSPEND_MIN_N settled)
     _sc = _suspension_counts()
     _lg = str((ev.get("league") or ""))
@@ -596,8 +705,8 @@ def score_candidate(c: dict) -> float:
         score -= 6.0
     if c["marketId"] in ("63", "64", "85", "86"):
         score -= 8.0                      # half-DC/DNB artifact
-    if c["marketId"] == "10" and "home or away" in str(c["selection"]).lower():
-        score -= 8.0                      # DC12-mass guard
+    # v4.3: DC12 mass-guard penalty REMOVED per owner (conditioned rule above
+    # governs instead; no per-board cap).
     if c.get("devigMethod") == "own-market" and c["marketId"] in ("10", "11", "12", "13"):
         score -= 4.0                      # 1X2 reference missing: distrust
     try:
