@@ -21,8 +21,8 @@
  */
 
 import { type ChildProcess, type ExecFileException, execFile } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { BatchResult } from "@oracle/engine";
 import { isRetriableNetworkError, withRetry } from "@oracle/engine";
 import { fixturesPartitionExists, killProcessTree, loadDailyFixtures } from "@oracle/runtime";
@@ -91,6 +91,9 @@ export function allowPicksText(): boolean {
 export const HEARTBEAT_FILE =
   process.env.ORACLE_HEARTBEAT_FILE?.trim() || join(ROOT, ".tmp", "worker_heartbeat.json");
 
+/** Max heartbeat event keys retained (F-14: the file grew unbounded — 35KB). */
+export const HEARTBEAT_MAX_KEYS = 60;
+
 export function writeHeartbeat(event: string, detail: Record<string, unknown> = {}): void {
   try {
     let current: Record<string, unknown> = {};
@@ -100,6 +103,19 @@ export function writeHeartbeat(event: string, detail: Record<string, unknown> = 
       /* first write or corrupt file — start fresh */
     }
     current[event] = { at: new Date().toISOString(), ...detail };
+    mkdirSync(dirname(HEARTBEAT_FILE), { recursive: true });
+    // [v2-P5 F-14] Bound the file: keep the 60 most recent by `.at`.
+    const keys = Object.keys(current);
+    if (keys.length > HEARTBEAT_MAX_KEYS) {
+      const stamp = (k: string): string =>
+        ((current[k] as { at?: unknown } | null)?.at as string) ?? "";
+      keys
+        .sort((a, b) => (stamp(a) < stamp(b) ? -1 : stamp(a) > stamp(b) ? 1 : 0))
+        .slice(0, keys.length - HEARTBEAT_MAX_KEYS)
+        .forEach((k) => {
+          delete current[k];
+        });
+    }
     writeFileSync(HEARTBEAT_FILE, JSON.stringify(current, null, 2), "utf8");
   } catch (err) {
     process.stderr.write(`[worker] heartbeat write failed: ${String(err)}\n`);

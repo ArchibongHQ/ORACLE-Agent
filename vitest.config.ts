@@ -1,4 +1,8 @@
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 /** Root-level runs only (e.g. `pnpm vitest run <path>` from the repo root).
  *  Per-package `turbo run test` uses each package's own vitest.config.ts.
@@ -15,5 +19,10 @@ export default defineConfig({
     testTimeout: 30_000,
     hookTimeout: 30_000,
     retry: process.env.CI ? 1 : 0,
+    // Mirror apps/worker/vitest.config.ts: worker suites must never stamp
+    // the production heartbeat when run from the repo root.
+    env: {
+      ORACLE_HEARTBEAT_FILE: resolve(__dirname, ".vitest-reports/worker_heartbeat.test.json"),
+    },
   },
 });
