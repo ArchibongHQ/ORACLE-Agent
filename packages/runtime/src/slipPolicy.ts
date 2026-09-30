@@ -272,27 +272,56 @@ export interface BookingCode {
 export const BOOKING_CODE_MAX_LEGS = 39;
 
 const GOALS_MARKET_TYPES = new Set([
-  "over15", "over25", "over35",
-  "under15", "under25", "under35",
-  "fh_over05", "fh_over15", "fh_over25",
-  "sh_over05", "sh_over15", "sh_over25",
-  "team_home_over05", "team_home_over15",
-  "team_away_over05", "team_away_over15",
-  "btts", "btts_yes", "btts_no",
+  "over15",
+  "over25",
+  "over35",
+  "under15",
+  "under25",
+  "under35",
+  "fh_over05",
+  "fh_over15",
+  "fh_over25",
+  "sh_over05",
+  "sh_over15",
+  "sh_over25",
+  "team_home_over05",
+  "team_home_over15",
+  "team_away_over05",
+  "team_away_over15",
+  "btts",
+  "btts_yes",
+  "btts_no",
   "shots_over_6_5",
 ]);
 
 const DC12_MARKET_TYPES = new Set([
-  "dc", "double_chance", "dc_1x", "dc_12", "dc_x2",
-  "dc12", "dc1x", "dcx2",
-  "sh_dc_1x", "sh_dc_12", "sh_dc_x2",
+  "dc",
+  "double_chance",
+  "dc_1x",
+  "dc_12",
+  "dc_x2",
+  "dc12",
+  "dc1x",
+  "dcx2",
+  "sh_dc_1x",
+  "sh_dc_12",
+  "sh_dc_x2",
   "dnb",
 ]);
 
 /** Full-board-only by design (not goals, not DC12 — but shippable). */
 const FULL_BOARD_ONLY_MARKET_TYPES = new Set([
-  "1", "x", "2", "1x2", "home", "draw", "away",
-  "ah_home_minus05", "ah_away_minus05", "ah_home_plus05", "ah_away_plus05",
+  "1",
+  "x",
+  "2",
+  "1x2",
+  "home",
+  "draw",
+  "away",
+  "ah_home_minus05",
+  "ah_away_minus05",
+  "ah_home_plus05",
+  "ah_away_plus05",
 ]);
 
 export function buildBookingCodes(
@@ -310,14 +339,23 @@ export function buildBookingCodes(
   if (unmapped.length > 0) {
     throw new Error(
       `[slipPolicy] ${unmapped.length} bookable leg(s) match no booking-code bucket — ` +
-      `marketType(s): ${[...new Set(unmapped.map((r) => String(r.marketType)))].join(", ")}. ` +
-      `Add them to GOALS_MARKET_TYPES, DC12_MARKET_TYPES or FULL_BOARD_ONLY_MARKET_TYPES; never skip silently.`
+        `marketType(s): ${[...new Set(unmapped.map((r) => String(r.marketType)))].join(", ")}. ` +
+        `Add them to GOALS_MARKET_TYPES, DC12_MARKET_TYPES or FULL_BOARD_ONLY_MARKET_TYPES; never skip silently.`
     );
   }
-  const toCode = (kind: BookingCodeKind, label: string, rows: readonly SlipRow[]): BookingCode | null => {
+  const toCode = (
+    kind: BookingCodeKind,
+    label: string,
+    rows: readonly SlipRow[]
+  ): BookingCode | null => {
     const legs = rows.slice(0, maxLegs).map(toLeg);
     if (legs.length === 0) return null;
-    return { kind, label, legs, combinedOdds: legs.reduce((p, l) => p * (l.odds > 1 ? l.odds : 1), 1) };
+    return {
+      kind,
+      label,
+      legs,
+      combinedOdds: legs.reduce((p, l) => p * (l.odds > 1 ? l.odds : 1), 1),
+    };
   };
   const out: BookingCode[] = [];
   const full = toCode(

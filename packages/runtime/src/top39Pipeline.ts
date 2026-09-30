@@ -1070,7 +1070,7 @@ export async function runTop39Pipeline(
       feedToday: fh?.todayCount ?? 0,
       boarded: boardRows.length,
     };
-    writeFileSync(join(root, ".tmp", "sidecar_completeness.jsonl"), JSON.stringify(sample) + "\n", {
+    writeFileSync(join(root, ".tmp", "sidecar_completeness.jsonl"), `${JSON.stringify(sample)}\n`, {
       flag: "a",
     });
   } catch (sampleErr) {

@@ -244,9 +244,7 @@ describe("slipPolicy — EP2-8 (shadow)", () => {
 
   it("buildBookingCodes: full-board caps at 39 legs max", () => {
     expect(BOOKING_CODE_MAX_LEGS).toBe(39);
-    const rows = Array.from({ length: 45 }, (_, i) =>
-      row({ home: `H${i}`, away: `W${i}` })
-    );
+    const rows = Array.from({ length: 45 }, (_, i) => row({ home: `H${i}`, away: `W${i}` }));
     const codes = buildBookingCodes(rows);
     const full = codes.find((c) => c.kind === "full-board");
     expect(full?.legs).toHaveLength(39);

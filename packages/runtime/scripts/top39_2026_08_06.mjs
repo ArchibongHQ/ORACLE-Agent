@@ -174,7 +174,7 @@ function getOuOdds(ev, line) {
   const m = findMarket(ev, "^Over/Under$", `total=${line}$`);
   if (!m) return null;
   const over = outcomeOdds(m, "^Over");
-  const under = outcomeOdds(m, "^Under");
+  const _under = outcomeOdds(m, "^Under");
   if (over == null) return null;
   return over;
 }

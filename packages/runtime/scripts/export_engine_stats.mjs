@@ -18,7 +18,7 @@
  *   - The python renderer reads THIS file, so the card always shows the
  *     manifest's true tier per field.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,7 +34,7 @@ const engineMod = require(engineDist);
 const { ENGINE_STATS_CONSUMPTION, SPORTYBET_STATS_UNIVERSE } = engineMod;
 
 const out = join(here, "engine_stats_consumption.json");
-const payload = JSON.stringify(ENGINE_STATS_CONSUMPTION, null, 2) + "\n";
+const payload = `${JSON.stringify(ENGINE_STATS_CONSUMPTION, null, 2)}\n`;
 writeFileSync(out, payload, "utf8");
 console.log(
   `[parity] exported ${Object.keys(ENGINE_STATS_CONSUMPTION).length} manifest rows → ${out}\n` +
