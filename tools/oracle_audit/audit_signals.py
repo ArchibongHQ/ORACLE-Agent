@@ -17,6 +17,22 @@ from audit_model import (
     venue_split,
 )
 
+try:
+    from audit_hygiene import (
+        anomaly_flags as _anomaly_flags,
+        fixture_trim as _fixture_trim,
+        null_census as _null_census,
+    )
+except ImportError:  # pragma: no cover
+    try:
+        from tools.oracle_audit.audit_hygiene import (
+            anomaly_flags as _anomaly_flags,
+            fixture_trim as _fixture_trim,
+            null_census as _null_census,
+        )
+    except ImportError:
+        _fixture_trim = _null_census = _anomaly_flags = None
+
 
 def _s(side: str) -> str:
     return "home" if side == "home" else "away"
@@ -27,7 +43,15 @@ def context(ev: dict) -> dict:
     st = ev.get("stats") or {}
     ctx: dict[str, Any] = {"ev": ev, "stats": st}
 
-    rmd = st.get("recentMatchDetails") or {}
+    rmd_raw = st.get("recentMatchDetails") or {}
+    if _fixture_trim is not None:
+        _trim = _fixture_trim(rmd_raw)
+        rmd = {"home": _trim["home"], "away": _trim["away"]}
+    else:
+        _trim = {"excluded": [], "flagged": [], "affected": False,
+                 "affected_reason": None}
+        rmd = rmd_raw
+    ctx["trim"] = {k: _trim[k] for k in ("excluded", "flagged", "affected", "affected_reason")}
     ctx["recent"] = {
         "home": recent_rates(rmd.get("home") or []),
         "away": recent_rates(rmd.get("away") or []),
@@ -61,6 +85,13 @@ def context(ev: dict) -> dict:
     if num(xh.get("xgf")) is not None and num(xa.get("xga")) is not None:
         tot = (num(xh.get("xgf")) or 0) + (num(xa.get("xga")) or 0)
     ctx["xg_total"] = tot
+    # v4.2 item 3: previously-unmined granular blocks (modifiers, capped)
+    ctx["topGoals"] = st.get("topGoals") or {}
+    ctx["topAssists"] = st.get("topAssists") or {}
+    ctx["squad"] = st.get("squadAverages") or {}
+    ctx["commentary"] = st.get("commentary") or []
+    ctx["venueRaw"] = st.get("venue") or {}
+    ctx["profiles"] = st.get("teamProfiles") or {}
     return ctx
 
 
@@ -134,18 +165,21 @@ def goals_signals(ctx: dict, lams: dict, side: str, line: float) -> list[dict]:
     v, r = ctx["venue"], ctx["recent"]
     sc, ou, st = ctx["sc"], ctx["ou"], ctx["st"]
 
-    # 1) venue-split recent goals (home attack at home + away attack away)
+    # 1) venue-split recent goals (v4.1: needs n>=2 per side; thin pools
+    # are reported, not counted)
     vs = None
+    vs_n = min(v["home"].get("n") or 0, v["away"].get("n") or 0)
     if v["home"].get("gf") is not None and v["away"].get("gf") is not None:
         vs = (v["home"]["gf"] or 0) + (v["away"]["gf"] or 0)
     out.append(_sig("venue-split goals scored (recentMatchDetails)",
-                    _rnd(vs), _cmp_margin(vs, line, over)))
+                    _rnd(vs), _cmp_margin(vs, line, over) if vs_n >= 2 else None))
 
-    # 2) venue-split concessions (home conceding at home + away conceding away)
+    # 2) venue-split concessions (same n>=2 gate)
     vc = None
     if v["home"].get("ga") is not None and v["away"].get("ga") is not None:
         vc = (v["home"]["ga"] or 0) + (v["away"]["ga"] or 0)
-    out.append(_sig("venue-split goals conceded", _rnd(vc), _cmp_margin(vc, line, over)))
+    out.append(_sig("venue-split goals conceded", _rnd(vc),
+                    _cmp_margin(vc, line, over) if vs_n >= 2 else None))
 
     # 3) ensemble lambda total (model coherence context, not raw evidence)
     out.append(_sig("ensemble lambda total (context)", _rnd(lams["lh"] + lams["la"]), None))
@@ -172,10 +206,11 @@ def goals_signals(ctx: dict, lams: dict, side: str, line: float) -> list[dict]:
     out.append(_sig("recent 2H over-0.5 rate (half splits)", _pct(h2r),
                     _cmp(h2r, 0.5, over) if line <= 1.5 else None))
 
-    # 7) H2H total-goals record
+    # 7) H2H total-goals record (v4.1: >=3 meetings AND >=1 recent)
     h = ctx["h2h"]
-    out.append(_sig(f"H2H total goals avg (n={h.get('n', 0)})", _rnd(h.get("avg_total")),
-                    _cmp_margin(h.get("avg_total"), line, over) if h.get("n", 0) >= 2 else None))
+    h_ok = h.get("n", 0) >= 3 and h.get("n_recent", 0) >= 1
+    out.append(_sig(f"H2H total goals avg (n={h.get('n', 0)}, recent={h.get('n_recent', 0)})", _rnd(h.get("avg_total")),
+                    _cmp_margin(h.get("avg_total"), line, over) if h_ok else None))
 
     # 8) season goals-for per game (standings)
     sth, sta = st.get("home") or {}, st.get("away") or {}
@@ -209,9 +244,11 @@ def goals_signals(ctx: dict, lams: dict, side: str, line: float) -> list[dict]:
                num((ctx["avail"].get("away") or {}).get("idx"))])
     out.append(_sig("squad availability index", _rnd(ai), _cmp(ai, 0.5, over)))
 
-    # 14) attacking shot volume
+    # 14) attacking shot volume (v4.1 half-credit on feed anomaly)
     sv = mean([_shot_volume(ctx["pv"].get("home")), _shot_volume(ctx["pv"].get("away"))])
-    out.append(_sig("season shot volume (SoT+off+blocked)", _rnd(sv), _cmp(sv, 12.0, over)))
+    _sot_anom = any("SOT-" in f for f in (_anomaly_flags(ctx["ev"]) if _anomaly_flags else []))
+    out.append(_sig("season shot volume (SoT+off+blocked)" + (" [half-credit]" if _sot_anom else ""),
+                    _rnd(sv), _cmp(sv, 14.0 if _sot_anom else 12.0, over)))
 
     # 15) season goals block (avg scored + conceded)
     gh, ga = ctx["goals"].get("home") or {}, ctx["goals"].get("away") or {}
@@ -338,8 +375,9 @@ def btts_signals(ctx: dict, lams: dict, side: str) -> list[dict]:
     rec = mean([ctx["recent"]["home"].get("btts"), ctx["recent"]["away"].get("btts")])
     out.append(_sig("recent scoreline BTTS rate", _pct(rec), _cmp(rec, 0.5, yes)))
     h = ctx["h2h"]
-    out.append(_sig(f"H2H BTTS rate (n={h.get('n', 0)})", _pct(h.get("btts")),
-                    _cmp(h.get("btts"), 0.5, yes) if h.get("n", 0) >= 2 else None))
+    h_ok = h.get("n", 0) >= 3 and h.get("n_recent", 0) >= 1
+    out.append(_sig(f"H2H BTTS rate (n={h.get('n', 0)}, recent={h.get('n_recent', 0)})", _pct(h.get("btts")),
+                    _cmp(h.get("btts"), 0.5, yes) if h_ok else None))
     fts = mean([num((sc.get("home") or {}).get("failed_to_score_rate")),
                 num((sc.get("away") or {}).get("failed_to_score_rate"))])
     out.append(_sig("season failed-to-score rate", _pct(fts), _cmp(fts, 0.30, not yes)))
@@ -416,7 +454,11 @@ def team_total_signals(ctx: dict, lams: dict, side: str, line: float, over: bool
     out.append(_sig(f"{opp} clean-sheet rate", _pct(g(sc.get(opp), "clean_sheet_rate")),
                     _cmp(g(sc.get(opp), "clean_sheet_rate"), 0.30, not over)))
     out.append(_sig(f"{own} failed-to-score rate", _pct(g(sc.get(own), "failed_to_score_rate")),
-                    _cmp(g(sc.get(own), "failed_to_score_rate"), 0.30, not over)))
+                    _cmp(g(sc.get(own), "failed_to_score_rate"), 0.30, not over)
+                    if g(sc.get(own), "failed_to_score_rate") is not None
+                    else _cmp(r[own].get("failed_to_score"), 0.30, not over)))
+    if g(sc.get(own), "failed_to_score_rate") is None and r[own].get("failed_to_score") is not None:
+        out[-1]["label"] = f"{own} failed-to-score rate [MD fallback]"
     gf, played = g(st.get(own), "gf"), g(st.get(own), "played")
     per_game = kp((gf / played) if (gf is not None and played) else None)
     out.append(_sig(f"{own} standings goals/game{tag}", _rnd(per_game),
@@ -428,8 +470,9 @@ def team_total_signals(ctx: dict, lams: dict, side: str, line: float, over: bool
                     _cmp(ov15, 0.60, over) if half == "FT" else None))
     h2 = ctx["h2h"]
     key = "home_goals_avg" if own == "home" else "away_goals_avg"
-    out.append(_sig(f"H2H {own} goals avg (n={h2.get('n', 0)})", _rnd(kp(h2.get(key))),
-                    _cmp_margin(kp(h2.get(key)), line, over) if h2.get("n", 0) >= 2 else None))
+    h2_ok = h2.get("n", 0) >= 3 and h2.get("n_recent", 0) >= 1
+    out.append(_sig(f"H2H {own} goals avg (n={h2.get('n', 0)}, recent={h2.get('n_recent', 0)})", _rnd(kp(h2.get(key))),
+                    _cmp_margin(kp(h2.get(key)), line, over) if h2_ok else None))
     out.append(_sig(f"{own} rest days", _rnd(g(ctx["cong"].get(own), "rest_days")),
                     _cmp(g(ctx["cong"].get(own), "rest_days"), 3.0, over)))
     return out
