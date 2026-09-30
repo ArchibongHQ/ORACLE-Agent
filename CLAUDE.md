@@ -123,6 +123,8 @@ Telegram: `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` | Slack: `SLACK_WEBHOOK_URL`
 
 ## See also (modular rules in `.claude/rules/`)
 
+- [`AGENTS.md`](AGENTS.md) — agent instruction index (routing, skills, pipeline map)
+
 - [`git-workflow.md`](.claude/rules/git-workflow.md) — branching, commit style, code style, PR review checklist, deployment stages
 - [`verification.md`](.claude/rules/verification.md) — mandatory post-change verification loop
 - [`gstack-integration.md`](.claude/rules/gstack-integration.md) — gstack stage-to-command table + skill routing rules
