@@ -1,16 +1,16 @@
 /** Shared daily punt-state file: .tmp/punt/<date>.json.
- *  Two named slips per day — SLIP_LABELS[0] = "39 Billion - Universe",
- *  SLIP_LABELS[1] = "9z 40 ACCA". The worker writes a prompted-at timestamp for
- *  each slip at 10:00 WAT and re-prompts at 12:00/13:00 WAT only while that
- *  slip's fulfilled === false. Matching is order-based: a code reply has no
+ *  Three booking-code slips per day (owner 2026-09-30) — SLIP_LABELS[0] =
+ *  "Full Board", SLIP_LABELS[1] = "Goals Only", SLIP_LABELS[2] = "DC12 Only".
+ *  The worker writes a prompted-at timestamp for each slip at 10:00 WAT in a
+ *  single delivery (no retries). Matching is order-based: a code reply has no
  *  slip identifier of its own, so the bot/web/CLI call markFulfilled() and it
- *  closes out whichever slip is still pending, in slip order (first reply of
- *  the day -> slip 0, second -> slip 1). Best-effort — failures never throw. */
+ *  closes out whichever slip is still pending, in slip order. Best-effort —
+ *  failures never throw. */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-export const SLIP_LABELS = ["39 Billion - Universe", "9z 40 ACCA"] as const;
+export const SLIP_LABELS = ["Full Board", "Goals Only", "DC12 Only"] as const;
 
 export interface PuntSlipState {
   promptedAt: string | null;
@@ -70,9 +70,10 @@ export function markPrompted(root: string, slipIndex: number, date = today()): P
 }
 
 /** Closes out whichever slip is still pending today, in slip order (first
- *  code reply of the day fulfills slip 0, second fulfills slip 1). Returns the
+ *  code reply of the day fulfills slip 0, second fulfills slip 1, third
+ *  fulfills slip 2). Returns the
  *  slip index that was fulfilled, or null if every slip for today is already
- *  fulfilled (extra code replies beyond the two expected slips are ignored). */
+ *  fulfilled (extra code replies beyond the three expected slips are ignored). */
 export function markFulfilled(root: string, code: string, date = today()): number | null {
   const state = readPuntState(root, date);
   const idx = state.slips.findIndex((s) => !s.fulfilled);

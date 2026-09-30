@@ -157,7 +157,7 @@ function esc(s: string): string {
 }
 
 /** The /punt page — paste a SportyBet booking code; shows the awaiting-state banner and last result.
- *  `state` describes today's two named-slip prompts/fulfilment (order-based matching —
+ *  `state` describes today's three booking-code slip prompts/fulfilment (order-based matching —
  *  see packages/runtime/src/puntState.ts); `resultHtml` is an optional rendered result block. */
 export function renderPuntPage(
   state: {
@@ -165,7 +165,7 @@ export function renderPuntPage(
   },
   resultHtml = ""
 ): string {
-  const labels = ["39 Billion - Universe", "9z 40 ACCA"];
+  const labels = ["Full Board", "Goals Only", "DC12 Only"];
   const banner = state.slips
     .map((slip, i) => {
       const label = labels[i] ?? `Slip ${i + 1}`;

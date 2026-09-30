@@ -600,7 +600,7 @@ export async function sendDailyFixtureReport(): Promise<void> {
     if (hasCreds) {
       // [2026-08-22 HTML-split] The consolidated HTML may exceed Telegram's
       // 50MB sendDocument limit on a fully-enriched slate (confirmed live:
-      // 59MB rejected). htmlPartPaths is [page] when it fits, else the
+      // 50MB sendDocument cap; 59MB was the rejected file, not the limit). htmlPartPaths is [page] when it fits, else the
       // fixture-boundary part files — each delivered with its own caption.
       const total = result.htmlPartPaths.length;
       // Track actual delivery outcome — sendTelegramDocument reports

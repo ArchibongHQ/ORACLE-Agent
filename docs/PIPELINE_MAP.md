@@ -16,6 +16,12 @@
 | Fixtures-markets | `fixtureWorkbook.ts` | `.tmp/reports/oracle-fixtures-markets-{date}.html` |
 
 **`CANONICAL DOCUMENT (D1): oracle-top39-bets (owner decision 2026-09-30)`**
+Approved design: `C:\Users\HP PC\Downloads\oracle-top39-bets-2026-09-30.html`
+(owner stated ~7.85MB; measured on disk 2026-09-30: 3,982,059 B,
+sha256 `88acacb6d5a7d5751cf18bc53674a39fb88c4a31cf1a275df205647f2f055a98`).
+Pipeline copy `.tmp/reports/oracle-top39-bets-2026-09-30.html`: 3,913,110 B,
+sha256 `862256D1F830DECC5864894EE41B41BD413DF05E97542FF2DFFB8CB5F61D65DA`
+(design drift vs approved — renderer must reproduce the approved design).
 
 Recorded 2026-09-30:
 - `oracle-top39-bets-2026-09-30.html`: 3,913,110 B,

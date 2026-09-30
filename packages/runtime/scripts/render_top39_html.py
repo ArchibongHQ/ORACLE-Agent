@@ -1040,7 +1040,7 @@ def main():
 
     # ── [owner issue #1 + M6] All-scraped-fixtures section under the Top-39 ────
     # Every scraped fixture gets a collapsed <details> block (size budget —
-    # the single HTML must stay within the 59MB Telegram cap) showing:
+    # the single HTML is split at 45MB (TELEGRAM_HTML_BUDGET_BYTES) to stay under the 50MB Telegram sendDocument cap) showing:
     #   green flags · absolute-selection verdict · model-vs-market panel ·
     #   news-intelligence coverage · data-gap-fill provenance.
     # Data comes from the single engine's slate (fixtureReports + gapManifest).

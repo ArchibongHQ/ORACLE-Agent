@@ -17,6 +17,18 @@ export {
 } from "./telegramDocument.js";
 export type { SendOutcome, TelegramSendFailure } from "./telegramRetryPolicy.js";
 export {
+  alreadyDelivered,
+  findDelivery,
+  hashContent,
+  ledgerKey,
+  ledgerPath,
+  pruneLedger,
+  readLedger,
+  recordDelivery,
+  LEDGER_ENV,
+} from "./deliveryLedger.js";
+export type { DeliveryKind, DeliveryRecord } from "./deliveryLedger.js";
+export {
   isRetriableStatus,
   lastTelegramFailure,
   parseRetryAfter,
