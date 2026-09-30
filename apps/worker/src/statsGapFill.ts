@@ -21,7 +21,7 @@
 
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { promisify } from "node:util";
 import { loadSportyBetIndex } from "@oracle/runtime";
 import { PYTHON_BIN, ROOT } from "./workerContext.js";
@@ -295,13 +295,31 @@ export async function runStatsGapFill(): Promise<void> {
   }
 
   // 4. Stamp the heartbeat the 09:15 gate reads.
-  writeHeartbeat("statsGapFill", {
+  //    [F-04] Previously this wrote ONLY `worker_heartbeat.json`, while
+  //    isStatsGapFillFreshForToday() read STATS_GAPFILL_HEARTBEAT
+  //    (`.tmp/stats_gapfill_heartbeat.json`) — a file nothing in the repo ever
+  //    wrote, so the 09:15 gate reported "missing or partial" even after a
+  //    perfectly successful 07:00 run. Write the gate's own file too.
+  const gapFillState = {
     date: today,
     fixtures: fixtures.length,
     filled,
     partial,
     elapsedMs: Date.now() - startedAt,
-  });
+    at: new Date().toISOString(),
+  };
+  writeHeartbeat("statsGapFill", gapFillState);
+  try {
+    mkdirSync(dirname(STATS_GAPFILL_HEARTBEAT), { recursive: true });
+    writeFileSync(
+      STATS_GAPFILL_HEARTBEAT,
+      JSON.stringify({ statsGapFill: gapFillState }, null, 2),
+      "utf8"
+    );
+  } catch (err) {
+    process.stderr.write(`[stats-gapfill] gate-heartbeat write failed: ${String(err)}\n`);
+    partial = true;
+  }
   process.stdout.write(
     `[stats-gapfill] done in ${((Date.now() - startedAt) / 1000).toFixed(1)}s — ${filled}/${fixtures.length} fixtures filled${partial ? " (PARTIAL)" : ""}\n`
   );
