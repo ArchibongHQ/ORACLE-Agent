@@ -1291,3 +1291,46 @@ def test_no_booking_artifact_renders_no_slip_section(tmp_path):
     # No .tmp/booking_<date>.json seeded — no slip section, no crash.
     html = _render(tmp_path)
     assert "Booking Slip" not in html
+def _graded_candidate(home, away, market, classification, corr, ev=0.05):
+    c = _candidate(home, away, market, ev=ev)
+    c["classification"] = classification
+    c["corroborationCount"] = corr
+    return c
+
+
+def test_ste_sentence_emitted_per_pick(tmp_path):
+    html = _render(tmp_path)
+    assert "Select Over 2.5 because 3 data points agree, most support of all markets on this fixture." in html
+
+
+def test_top5_by_merit_not_position(tmp_path):
+    payload = _payload()
+    payload["selectedTop39"] = [
+        _graded_candidate("Alpha", "A2", "Over 3.5", "Consider", 1, ev=0.01),
+        _graded_candidate("Beta", "B2", "Over 2.5", "Viable / Conservative", 2, ev=0.02),
+        _graded_candidate("Gamma", "G2", "Over 2.5", "Viable / Conservative", 3, ev=0.03),
+        _graded_candidate("Delta", "D2", "Over 1.5", "Recommended", 4, ev=0.04),
+        _graded_candidate("Eps", "E2", "Over 1.5", "Recommended", 5, ev=0.05),
+        _graded_candidate("Zeta", "Z2", "DC 1X", "STRONGLY Recommended", 9, ev=0.09),
+    ]
+    html = _render(tmp_path, payload)
+    hl = html.split('<div class="hl">')[1].split("</div>")[0]
+    assert "Zeta" in hl  # positionally 6th, merit 1st — must be highlighted
+    assert "Alpha" not in hl  # positionally 1st, merit last — must not be
+
+
+def test_strong_bar_line_shows_both_numbers_and_confidence(tmp_path):
+    (tmp_path / "docs").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "docs" / "strong_bar_calibration.json").write_text(
+        json.dumps({"overall_gt": 85, "prob_gt": 0.65, "ledgerRows": 36, "confidence": "low"}),
+        encoding="utf-8",
+    )
+    html = _render(tmp_path)
+    assert "bar: score &gt; 85 AND prob &gt; 65%" in html
+    assert "36 settled rows, low confidence" in html
+
+
+def test_fr_answer_retained_inside_audit_expander(tmp_path):
+    html = _render(tmp_path)
+    assert '<details class="fr-audit"><summary>Audit</summary>' in html
+    assert "DATA SUPPORT:" in html

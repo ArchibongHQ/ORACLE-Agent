@@ -684,6 +684,19 @@ def main():
     def _num(v):
         return v if isinstance(v, (int, float)) else None
 
+    def _ste_sentence(c):
+        """STE rationale: one sentence, one number. Merges into the existing
+        tally-supremacy contract rather than sitting beside it — the count IS the
+        tally, the reason list IS corroborationReasons."""
+        _tc = c.get('tallyContext') or {}
+        n = _tc.get('ranked')
+        if not isinstance(n, (int, float)):
+            n = c.get('corroborationCount')
+        if not isinstance(n, (int, float)):
+            return ''
+        return (f"Select {c.get('market','')} because {int(n)} data points agree, "
+                f"most support of all markets on this fixture.")
+
     def _evidence_block(c):
         n = c.get('corroborationCount')
         t = c.get('corroborationTotal')
@@ -728,6 +741,7 @@ def main():
             raw_lis = quoted if quoted else '<li>no quotable raw numbers in this scrape</li>'
         return (
             f'<details class="tp-evidence"><summary>Evidence {esc(head)}</summary>'
+            f'{("<div class=\"tp-ste\">" + esc(_ste_sentence(c)) + "</div>") if _ste_sentence(c) else ""}'
             f'<ul>{reason_lis}</ul><ul>{raw_lis}</ul></details>'
         )
     # [owner 2026-08-26 #2] Picks are GROUPED BY FIXTURE: when several distinct
@@ -884,10 +898,12 @@ def main():
                     'priced markets on slate'
                 )
                 conf_chips += (
+                    f'<details class="fr-audit"><summary>Audit</summary>'
                     f'<div class="fr-answer">DATA SUPPORT: '
                     f'{"YES" if _ds else "NO"} — All indicators; METHODOLOGY: '
                     f'{_method_line if _ma else "legacy EV fallback"}'
                     f'{(" — " + "; ".join(_bits)) if _bits else ""}</div>'
+                    f'</details>'
                 )
             # [2026-09-05 Phase 1 — owner decision 4; re-scoped 2026-09-19] The
             # flag is now purely a LOW-TIER stake warning. The slate no longer
@@ -1025,8 +1041,22 @@ def main():
     </tr>""")
     rows_html = '\n'.join(rows)
 
-    # Top 5 highlights
-    t5 = top39[:5]
+    # Top 5 by merit (v2-P8 F-13): grade → weighted support → shrunk EV,
+    # never board position. NOTE on "shrunk EV": no shrunk/penalised EV is
+    # stamped on board rows (skewShrink.ts is a shadow assessment only), so
+    # the third key is raw `ev` — recorded here so the ordering stays honest.
+    _GRADE_ORDER = {
+        'STRONGLY Recommended': 0, 'Recommended': 1, 'Viable / Conservative': 2,
+        'Consider': 3, 'Avoid / Insufficient Evidence': 4,
+    }
+    t5 = sorted(
+        top39,
+        key=lambda c: (
+            _GRADE_ORDER.get(str(c.get('classification', '')), 9),
+            -(c.get('corroborationCount') or c.get('tallyScore') or 0),
+            -(c.get('ev') or 0),
+        ),
+    )[:5]
     highlights = []
     for c in t5:
         ev = c.get('ev', 0)
@@ -1773,6 +1803,25 @@ def main():
     n_gate_pass = sum(1 for c in top39 if c.get('gatePass', True))
     n_strong = sum(1 for c in top39 if c.get('classification') == 'STRONGLY Recommended')
     n_rec = sum(1 for c in top39 if c.get('classification') == 'Recommended')
+    # [v2-P8 F-09] The bar is a conjunction — display BOTH numbers plus the
+    # basis/confidence. Read from docs/strong_bar_calibration.json (written by
+    # tools/calibrate_strong_bar.py); absent file ⇒ 85 / 0.65 fallback.
+    try:
+        _bar_raw = json.load(open(os.path.join(os.getcwd(), 'docs', 'strong_bar_calibration.json'), encoding='utf-8'))
+        _bar_overall = _bar_raw.get('overall_gt', 85)
+        _bar_prob = _bar_raw.get('prob_gt', 0.65)
+        _bar_n = _bar_raw.get('ledgerRows', 0)
+        _bar_conf = _bar_raw.get('confidence', 'fallback')
+    except (OSError, ValueError, AttributeError):
+        _bar_overall, _bar_prob, _bar_n, _bar_conf = 85, 0.65, 0, 'fallback'
+    _bar_line = (f"(bar: score &gt; {_bar_overall} AND prob &gt; {int(_bar_prob * 100)}%; "
+                 f"basis: {_bar_n} settled rows, {_bar_conf} confidence)")
+    # Near-misses: graded just under the bar (within 2 overall points).
+    _near = [c for c in top39
+             if c.get('classification') in ('Recommended', 'Viable / Conservative')]
+    _near_sorted = sorted(_near, key=lambda c: -(c.get('overallScore') or 0))
+    _n_near = sum(1 for c in _near_sorted if (c.get('overallScore') or 0) >= (_bar_overall - 2))
+    _near_line = f" · {_n_near} pick(s) within 2 points" if _n_near else ""
 
     # Verdict table rows (holistic)
     verdict_table_html = ''
@@ -2204,6 +2253,8 @@ tbody tr:hover{{background:var(--surface)}}
 .audit-no{{color:var(--red);font-weight:700}}
 .fr-sample{{margin:6px 0;font-size:10.5px;color:var(--dim);font-family:ui-monospace,Consolas,monospace}}
 .fr-answer{{margin:5px 0 0;font-size:10.5px;color:var(--accent);font-family:ui-monospace,Consolas,monospace;font-weight:700}}
+.tp-ste{{margin:6px 0;font-size:12px;font-weight:700}}
+.fr-audit summary{{cursor:pointer;font-size:11px;color:var(--dim)}}
 .occam-note{{font-size:10px;color:var(--amber);margin-top:2px}}
 .settle-note{{font-size:10px;color:var(--blue);margin-top:3px;font-family:ui-monospace,Consolas,monospace}}
 .chain-note{{font-size:10px;color:#16a085;margin-top:3px}}
@@ -2231,7 +2282,7 @@ tbody tr:hover{{background:var(--surface)}}
 .fr:first-of-type{{border-top:none}}
 .fr>summary{{cursor:pointer;font-weight:600;font-size:12.5px;padding:2px 0}}
 .fr-tier,.fr-status{{margin-left:8px;font-size:10.5px;color:var(--dim);font-family:ui-monospace,Consolas,monospace}}
-.fr-flags{{margin:6px 0}}
+.fr-flags{{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:6px 0}}
 .fr-flag{{display:inline-block;background:rgba(46,204,113,.15);color:#27ae60;border-radius:4px;padding:1px 6px;margin:0 4px 3px 0;font-size:11px}}
 .fr-flag.muted{{background:transparent;color:var(--dim)}}
 .fr-sel{{font-size:12px;margin:3px 0}}
@@ -2297,7 +2348,7 @@ tbody tr:hover{{background:var(--surface)}}
     <span>🚩 ≥3 flags: {n_flags3}/{len(top39)}</span>
     <span>📊 DQS ≥ 75: {n_dqs75}/{len(top39)}</span>
     <span>🛡️ Gate-pass: {n_gate_pass}/{len(top39)}</span>
-    <span>🟢 Strongly Rec: {n_strong}</span>
+    <span>🟢 Strongly Rec: {n_strong} {_bar_line}{_near_line}</span>
     <span>🔵 Recommended: {n_rec}</span>
   </div>
 </div>

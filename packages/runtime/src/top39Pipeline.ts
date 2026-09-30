@@ -20,7 +20,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { varianceBandFor } from "@oracle/engine";
+import { parseStrongBar, resetStrongBar, setStrongBar, varianceBandFor } from "@oracle/engine";
 import { bindStakeGrade, gradeRow, strengthIndex, tallyScoreToCount } from "./confidenceGrade.js";
 import { splitHtmlIntoParts, TELEGRAM_HTML_BUDGET_BYTES } from "./fixtureWorkbook.js";
 import { buildGovernance } from "./governance.js";
@@ -148,6 +148,19 @@ export async function runTop39Pipeline(
   const { date, root } = opts;
   const index = await loadSportyBetIndex(date);
   if (!index?.events?.length) return null; // caller decides the no-fixtures UX
+
+  // [v2-P8 F-09] Apply the data-derived STRONGLY bar before the slate runs.
+  // Best-effort: absent/invalid JSON ⇒ the 85 / 0.65 fallback (logged).
+  try {
+    const barPath = join(root, "docs", "strong_bar_calibration.json");
+    const bar = parseStrongBar(existsSync(barPath) ? readFileSync(barPath, "utf8") : undefined);
+    setStrongBar(bar);
+    process.stdout.write(
+      `[pipeline] STRONG-BAR: overall > ${bar.overallGt} AND prob > ${(bar.probGt * 100).toFixed(0)}%\n`
+    );
+  } catch {
+    resetStrongBar();
+  }
 
   const newsByTeam = await buildNewsByTeam(index.events, date);
   const lakeBaselines = loadLakeBaselines();

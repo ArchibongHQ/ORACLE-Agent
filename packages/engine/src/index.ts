@@ -543,6 +543,14 @@ export {
   v3Confidence,
   v3ConfidenceBlend,
 } from "./marketsV3/oracleBetMarketEngine.js";
+export {
+  getStrongBar,
+  parseStrongBar,
+  resetStrongBar,
+  setStrongBar,
+  STRONG_BAR_FALLBACK,
+} from "./marketsV3/strongBar.js";
+export type { StrongBar } from "./marketsV3/strongBar.js";
 export type {
   V3ChunkStatus,
   V3ClassMix,

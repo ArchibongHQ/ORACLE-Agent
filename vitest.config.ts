@@ -10,5 +10,10 @@ export default defineConfig({
   test: {
     exclude: ["**/.claude/worktrees/**", "**/node_modules/**", "**/dist/**"],
     environment: "node",
+    // Match the per-package configs (30s): I/O-bound sweep tests trip under
+    // the 5s default when run from the repo root.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
+    retry: process.env.CI ? 1 : 0,
   },
 });

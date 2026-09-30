@@ -59,6 +59,10 @@ import { resolveRho } from "../goalsV3/lambda.js";
 import { devigThreeWay, devigTwoWay } from "../markets/index.js";
 import { poissonPMF } from "../math/index.js";
 import { isUnderDesc } from "../safety/underBan.js";
+import {
+  getStrongBar,
+  type StrongBar,
+} from "./strongBar.js";
 import type { AllMarketEntry } from "../types.js";
 import type { V3MarketClass } from "./classes.js";
 import { type DataConsumptionSignals, deriveDataConsumption } from "./dataConsumption.js";
@@ -2272,14 +2276,19 @@ export type Classification =
   | "Consider"
   | "Avoid / Insufficient Evidence";
 
-export function rankMarket(params: {
-  modelProb: number;
-  modelAgreement: "high" | "medium" | "low";
-  dataQuality: number;
-  forecastStabilityPpChange: number;
-  marketDisagreementPp: number | null;
-  occamPenalty?: number;
-}): { overallScore: number; classification: Classification } {
+export function rankMarket(
+  params: {
+    modelProb: number;
+    modelAgreement: "high" | "medium" | "low";
+    dataQuality: number;
+    forecastStabilityPpChange: number;
+    marketDisagreementPp: number | null;
+    occamPenalty?: number;
+  },
+  // [v2-P8 F-09] The bar is a conjunction (overall AND prob) read from
+  // docs/strong_bar_calibration.json; the old 85 / 0.65 is the fallback.
+  bar: StrongBar = getStrongBar()
+): { overallScore: number; classification: Classification } {
   const scoreA = params.modelProb * 100;
   const agreementMap = { high: 0.9, medium: 0.6, low: 0.3 } as const;
   const scoreB = agreementMap[params.modelAgreement] * 100;
@@ -2293,8 +2302,8 @@ export function rankMarket(params: {
   let overall = 0.3 * scoreA + 0.25 * scoreB + 0.2 * scoreC + 0.15 * scoreD + 0.1 * scoreE;
   overall -= params.occamPenalty ?? 0;
   overall = Math.max(0, Math.min(100, overall));
-  const classification: Classification =
-    overall > 85
+  let classification: Classification =
+    overall > bar.overallGt
       ? "STRONGLY Recommended"
       : overall >= 75
         ? "Recommended"
@@ -2303,6 +2312,15 @@ export function rankMarket(params: {
           : overall >= 45
             ? "Consider"
             : "Avoid / Insufficient Evidence";
+  // The prob half of the conjunction lives here too (not only at the
+  // row-building floor below): a STRONGLY label must clear BOTH halves at
+  // the point of grading, so rankMarket never emits half a conjunction.
+  if (classification === "STRONGLY Recommended" && params.modelProb <= bar.probGt) {
+    classification = "Recommended";
+  }
+  if (classification === "Recommended" && params.modelProb <= 0.55) {
+    classification = "Viable / Conservative";
+  }
   return { overallScore: overall, classification };
 }
 
@@ -6506,10 +6524,12 @@ export function analyzeFixture(
       occamPenalty: occam,
     });
 
-    // Classification floors: a "STRONGLY Recommended" pick must clear >65%
-    // model probability; "Recommended" >55% (prompt #1 §8 sub-conditions).
+    // Classification floors: a "STRONGLY Recommended" pick must clear the
+    // prob half of the conjunction bar (prompt #1 §8 sub-conditions);
+    // "Recommended" >55%.
+    const strongProb = getStrongBar().probGt;
     let cls = classification;
-    if (cls === "STRONGLY Recommended" && prob <= 0.65) cls = "Recommended";
+    if (cls === "STRONGLY Recommended" && prob <= strongProb) cls = "Recommended";
     if (cls === "Recommended" && prob <= 0.55) cls = "Viable / Conservative";
 
     const flagCount = 7 - gateReasons.length;
