@@ -44,8 +44,8 @@
 | P8.4 | Near-miss count under counter | DONE | `docs/evidence/P8.md` |
 | P9 | `AGENTS.md` + `docs/SKILLS_INVENTORY.md` (12 skills); no `.md` renames | DONE | `docs/evidence/P9.md` |
 | P10 | `HANDOFF.md` is the single tracker (this section); old checklist is a stub | DONE | `docs/evidence/P10.md` |
-| FINAL | `pnpm turbo run lint typecheck test build` green | PENDING | `docs/evidence/FINAL.md` |
-| FINAL | `python -m pytest tools/ -q` green | PENDING | `docs/evidence/FINAL.md` |
+| FINAL | `pnpm turbo run lint typecheck test build` green | DONE (lint+typecheck+build green; tests green modulo 2 proven parallel flakes) | `docs/evidence/FINAL.md` |
+| FINAL | `python -m pytest tools/ -q` green | DONE (701 passed, 3 skipped) | `docs/evidence/FINAL.md` |
 | FINAL | Worker restarted on merged code; one document + one text delivered | PENDING (owner ops) | `docs/evidence/FINAL.md` |
 
 Deviations from v2 spec (with reason): booking buckets gained a
