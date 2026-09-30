@@ -4,13 +4,13 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   alreadyDelivered,
+  type DeliveryRecord,
   findDelivery,
   hashContent,
   ledgerKey,
   pruneLedger,
   readLedger,
   recordDelivery,
-  type DeliveryRecord,
 } from "../src/deliveryLedger.js";
 
 /** [v2-P1 F-03] Persistent, date-scoped delivery ledger — the missing half of
@@ -59,9 +59,9 @@ describe("deliveryLedger", () => {
 
   it("different content (one byte) → false", () => {
     recordDelivery(ledger, rec());
-    expect(
-      alreadyDelivered(ledger, rec({ contentHash: hashContent("<html>same!</html>") }))
-    ).toBe(false);
+    expect(alreadyDelivered(ledger, rec({ contentHash: hashContent("<html>same!</html>") }))).toBe(
+      false
+    );
   });
 
   it("recordDelivery twice is idempotent (one record, latest wins)", () => {

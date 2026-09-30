@@ -1152,7 +1152,7 @@ export async function writeFixturesMarketsPageAsync(
 }
 
 /** Telegram sendDocument hard limit is 50MB — a fully-enriched slate's HTML
- *  page blows past it (50MB sendDocument cap; 59MB was the REJECTED FILE SIZE on 2026-08-22, not the limit;
+ *  page blows past it (50MB sendDocument cap; 59 MB was the REJECTED FILE SIZE on 2026-08-22, not the limit;
  *  2026-09-12: the Top-50 report with full rawFixtures was 81.6MB → 413 →
  *  workbook fallback, the user-visible "HTML never sent" bug). Split at
  *  <details> fixture boundaries into self-contained part files, each carrying

@@ -24,6 +24,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { request as httpsRequest } from "node:https";
 import { connect as netConnect, type Socket } from "node:net";
 import { type TLSSocket, connect as tlsConnect } from "node:tls";
+import { alreadyDelivered, hashContent, ledgerPath, recordDelivery } from "./deliveryLedger.js";
 import {
   classifyStatusOutcome,
   classifyTransportError,
@@ -32,12 +33,6 @@ import {
   sendWithRetry,
   type TelegramSendFailure,
 } from "./telegramRetryPolicy.js";
-import {
-  alreadyDelivered,
-  hashContent,
-  ledgerPath,
-  recordDelivery,
-} from "./deliveryLedger.js";
 
 const API = (token: string, method: string) => `https://api.telegram.org/bot${token}/${method}`;
 

@@ -361,7 +361,8 @@ ${s.sanityNote ? `<p><em>${s.sanityNote}</em></p>` : ""}
 ${s.marketCoverageNote ? `<p><em>${s.marketCoverageNote}</em></p>` : ""}
 ${s.newsIntelNote ? `<p><em>${s.newsIntelNote}</em></p>` : ""}
 ${s.staleBuildNote ? `<p><em>${s.staleBuildNote}</em></p>` : ""}
-${s.bookingCodes?.length
+${
+  s.bookingCodes?.length
     ? s.bookingCodes
         .slice(0, 3)
         .map(
@@ -373,13 +374,13 @@ ${s.bookingCodes?.length
     : s.bookingCode
       ? `<p><strong>🎟 SportyBet Booking Code: <code>${s.bookingCode}</code></strong><br>
 <a href="${s.bookingLoadUrl ?? `https://www.sportybet.com/?shareCode=${s.bookingCode}&c=ng`}">Load on SportyBet</a>${
-        s.bookingUnmatched?.length
-          ? `<br><em>⚠️ Unmatched legs (book manually): ${s.bookingUnmatched.map((p) => `${p.home} vs ${p.away} (${p.market})`).join(", ")}</em>`
-          : ""
-      }</p>`
-    : s.bookingError
-      ? `<p><em>⚠️ SportyBet booking unavailable: ${s.bookingError}</em></p>`
-      : ""
+          s.bookingUnmatched?.length
+            ? `<br><em>⚠️ Unmatched legs (book manually): ${s.bookingUnmatched.map((p) => `${p.home} vs ${p.away} (${p.market})`).join(", ")}</em>`
+            : ""
+        }</p>`
+      : s.bookingError
+        ? `<p><em>⚠️ SportyBet booking unavailable: ${s.bookingError}</em></p>`
+        : ""
 }
 ${s.reportUrl ? `<p><a href="${s.reportUrl}">Full report</a></p>` : ""}
 ${s.rgNote && s.actionable.length > 0 ? `<p><small>${s.rgNote}</small></p>` : ""}`;

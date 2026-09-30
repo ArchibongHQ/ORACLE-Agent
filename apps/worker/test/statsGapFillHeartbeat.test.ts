@@ -9,9 +9,9 @@
  *  run completes non-partial; the index is empty so no Cline/network path
  *  executes. */
 import { existsSync, readFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mkdtemp, rm } from "node:fs/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let root: string;
@@ -65,8 +65,9 @@ afterEach(async () => {
 
 describe("statsGapFill gate heartbeat (F-04)", () => {
   it("a successful run writes the exact file the gate reads; gate fresh today, stale yesterday", async () => {
-    const { isStatsGapFillFreshForToday, runStatsGapFill, STATS_GAPFILL_HEARTBEAT } =
-      await import("../src/statsGapFill.js");
+    const { isStatsGapFillFreshForToday, runStatsGapFill, STATS_GAPFILL_HEARTBEAT } = await import(
+      "../src/statsGapFill.js"
+    );
     const gateFile = STATS_GAPFILL_HEARTBEAT as string;
     expect(existsSync(gateFile)).toBe(false);
 

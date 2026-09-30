@@ -2,6 +2,18 @@
  *  Channels are constructed only when their env vars are present, so an unconfigured
  *  channel is simply absent (never a runtime error). */
 
+export type { DeliveryKind, DeliveryRecord } from "./deliveryLedger.js";
+export {
+  alreadyDelivered,
+  findDelivery,
+  hashContent,
+  LEDGER_ENV,
+  ledgerKey,
+  ledgerPath,
+  pruneLedger,
+  readLedger,
+  recordDelivery,
+} from "./deliveryLedger.js";
 export { EmailNotifier } from "./email.js";
 export { OpenClawNotifier } from "./openclaw.js";
 export { SlackNotifier } from "./slack.js";
@@ -16,18 +28,6 @@ export {
   telegramProxyUrl,
 } from "./telegramDocument.js";
 export type { SendOutcome, TelegramSendFailure } from "./telegramRetryPolicy.js";
-export {
-  alreadyDelivered,
-  findDelivery,
-  hashContent,
-  ledgerKey,
-  ledgerPath,
-  pruneLedger,
-  readLedger,
-  recordDelivery,
-  LEDGER_ENV,
-} from "./deliveryLedger.js";
-export type { DeliveryKind, DeliveryRecord } from "./deliveryLedger.js";
 export {
   isRetriableStatus,
   lastTelegramFailure,
