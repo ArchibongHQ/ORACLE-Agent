@@ -9,6 +9,7 @@ import json
 import os
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -66,16 +67,19 @@ class TestGroupMetrics(unittest.TestCase):
 class TestEndToEnd(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
+        # loggedAt relative to today: the tool filters to a 28-day window,
+        # so hardcoded 2026-09-01 dates age out and the test starves (n=0).
+        self.stamp = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%dT10:00:00Z")
         rows = []
         # 40 resolved picks: family "1x2" (mp 0.6, 60% win) + "btts" (mp 0.4, 40% win)
         for i in range(30):
             rows.append({"status": "resolved", "outcome": "win" if i % 5 < 3 else "loss",
                          "mp": 0.6, "odds": 2.0, "family": "1x2",
-                         "loggedAt": "2026-09-01T10:00:00Z"})
+                         "loggedAt": self.stamp})
         for i in range(10):
             rows.append({"status": "resolved", "outcome": "loss",
                          "mp": 0.4, "odds": 2.5, "family": "btts",
-                         "loggedAt": "2026-09-01T10:00:00Z"})
+                         "loggedAt": self.stamp})
         Path(self.tmp, "oracle_v2026_ledger.json").write_text(
             json.dumps(rows), encoding="utf-8")
         self.old_ledger, self.old_out = cc.LEDGER, cc.OUT
@@ -102,7 +106,7 @@ class TestEndToEnd(unittest.TestCase):
         rows = json.loads(cc.LEDGER.read_text(encoding="utf-8"))
         rows.append({"status": "resolved", "outcome": "push", "mp": 0.5,
                      "odds": 2.0, "family": "1x2",
-                     "loggedAt": "2026-09-01T10:00:00Z"})
+                     "loggedAt": self.stamp})
         cc.LEDGER.write_text(json.dumps(rows), encoding="utf-8")
         _run_main([])
         out = json.loads(cc.OUT.read_text(encoding="utf-8"))
