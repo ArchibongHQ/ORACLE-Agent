@@ -1,0 +1,72 @@
+# PIPELINE MAP (v2 Phase 0 — verified 2026-09-30)
+
+## 1. Repository topology
+
+- Repo A: `C:\Users\HP PC\Documents\ORACLE` (own git repo, branch main).
+  Legacy Python engine: `scripts/oracle_goals_*.py`, `scripts/oracle_indep_*.py`.
+- Repo B: `C:\Users\HP PC\Documents\ORACLE\ORACLE Agent` (this repo, branch main).
+  Live monorepo: `apps/`, `packages/`, `tools/`, `workflows/`, `docs/`, `.claude/`.
+- Repo A sees Repo B as untracked nested directory (`?? "ORACLE Agent/"`).
+
+## 2. Daily documents
+
+| Document | Producer | Path |
+|---|---|---|
+| Top-39 board | `top39Pipeline.ts` + `render_top39_html.py` | `.tmp/reports/oracle-top39-bets-{date}.html` |
+| Fixtures-markets | `fixtureWorkbook.ts` | `.tmp/reports/oracle-fixtures-markets-{date}.html` |
+
+**`CANONICAL DOCUMENT (D1): oracle-top39-bets (owner decision 2026-09-30)`**
+
+Recorded 2026-09-30:
+- `oracle-top39-bets-2026-09-30.html`: 3,913,110 B,
+  sha256 `862256D1F830DECC5864894EE41B41BD413DF05E97542FF2DFFB8CB5F61D65DA`
+- `oracle-fixtures-markets-2026-09-30.html`: 3,876,011 B,
+  sha256 `CA0B72F20599DEAA1DC886BFF644AFFB419ABC747AB05E0C166D88F54D730676`
+
+## 3. Size numbers (F-01)
+
+- Telegram `sendDocument` cap: **50 MB**.
+- HTML split budget (`TELEGRAM_HTML_BUDGET_BYTES`): **45 MB**.
+- xlsx budget: 1.8 MB (vestigial; spreadsheets no longer sent).
+- "59 MB" in three files was the REJECTED FILE SIZE on 2026-08-22, not the limit.
+
+## 4. Cron table (WAT, `apps/worker/src/index.ts`)
+
+| Time | Job |
+|---|---|
+| 07:00 | stats-gapfill (`runStatsGapFill`) |
+| 09:15 | gate (`isStatsGapFillFreshForToday`, advisory) |
+| 09:30 | acquire |
+| 09:35 | main batch (`runUnifiedBatchOnce` + fixture report) |
+| 09:40 | goals-only batch |
+| 09:42 | catalog diff |
+| 09:45 | independent audit |
+| 10:00 | resolve yesterday; calibration recompute 10:05; punt prompt (single) |
+| hourly / 10min / 5min | heartbeat freshness / bot heartbeat / closing-odds sweep |
+| Sat 04:00 / Sun 03:00 | Kaggle refresh / GBM revalidation |
+
+## 5. Known-broken list
+
+- F-01: "59 MB cap" myth in 3 files (doc-only fix).
+- F-02: bot has own Telegram transport, bypasses `@oracle/notify`.
+- F-03: documents have no dedupe; text dedupe 10-min in-memory.
+- F-04: gate heartbeat file never written (gate permanently false).
+- F-05: skill xG claim true for gismo only.
+- F-06: FotMob ids free from `/api/data/matches`; venue split exists.
+- F-07: xG low coverage = source coverage + browser transport.
+- F-08: "matcher failure" framing wrong.
+- F-09: STRONGLY bar is a conjunction (>85 AND >0.65).
+- F-10: stale ticket names/ceiling in older plans (ceiling is 50; board ships max 39 per owner).
+- F-11: stale worktrees (6 pruned 2026-09-30; 2 retained with uncommitted work — see ledger).
+- F-12: Repo A is a separate git repository.
+- F-13: Top-5 by board position.
+- F-14: heartbeat file unbounded.
+
+## 6. Retained worktrees (uncommitted work — do not delete)
+
+- `.claude/worktrees/agent-a52763a7c4a9ea450` (referee-cards-blend):
+  M `packages/engine/src/batch/index.ts`, `packages/engine/src/index.ts`,
+  `packages/engine/src/marketsV3/analyzeFixtureMarkets.ts`
+- `.claude/worktrees/agent-ad490cd892c34d3a9` (league-comparison-averages):
+  M `packages/runtime/src/dailyFixtureReport.ts`, `packages/runtime/src/fixtureWorkbook.ts`,
+  ?? `packages/runtime/src/leagueComparisonAverages.ts`
