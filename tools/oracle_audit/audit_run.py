@@ -78,19 +78,25 @@ def engine_artifact_path(date: str) -> Path:
     """The engine's shipped slate artifact — CROSS-REFERENCE ONLY (never input)."""
     return ROOT / ".tmp" / f"top39_final_{date}.json"
 
-# --- tunables --------------------------------------------------------------
+# --- tunables (v4.1 hardened 2026-09-30 after 21W/15L, ROI -19.2%) --------
 MAX_PICKS = 39
-MAX_PER_FIXTURE = 2
+MAX_PER_FIXTURE = 1            # v4.1: was 2; 1/fixture killed correlated doubles
+MAX_PER_LEAGUE = 8             # v4.1: new league-family exposure cap
 MIN_MARKET_DEPTH = 60          # scraped markets quoted for the fixture
 MIN_EDGE = 0.020               # model minus de-vigged market, in probability points
-MIN_EV = 0.020                 # expected value per unit stake
-MAX_DIVERGENCE = 0.15          # post-mortem G1
-MIN_PROB = 0.55                # avoid coin-flips
-MIN_SUPPORTS = 4               # independent raw-stat confirmations required
+MIN_EV = 0.020                 # expected value per unit stake (pre-shrink floor)
+MAX_DIVERGENCE = 0.15          # post-mortem G1 (15-30pp now penalty, >=30pp veto)
+MIN_PROB = 0.55                # avoid coin-flips (pre-shrink floor)
+MIN_SUPPORTS = 5               # v4.1: was 4; Tier A needs >=5 (>=6 if affected)
 MIN_AGREEMENT = 0.55           # supports / applicable signals
 MAX_PUSH = 0.10                # integer-line push exposure
 MAX_ODDS = 6.00                # no lottery tickets
 MIN_ODDS = 1.15
+KO_BUFFER_MIN = 10             # v4.1: KO must be > now + 10min, tz-stamped
+SHRINK_ALPHA = 0.40            # v4.1 calibration shrink: (p-0.5)*0.40+0.5
+TIER_A_MIN_SHRUNK_EV = 0.10    # v4.1: reported/monitored (shipping uses +15% EV)
+TIER_A_MAX_ODDS = 2.20         # v4.1: Tier A odds band
+SUSPEND_MIN_N = 50             # suspensions lift at 50 settled
 
 
 def _now_utc() -> datetime:
@@ -274,14 +280,26 @@ def analyze_fixture(ev: dict, now: datetime) -> dict | None:
         ko = datetime.fromisoformat(str(ko_raw).replace("Z", "+00:00"))
     except (TypeError, ValueError):
         return None
-    if ko <= now:
+    # v4.1 KO gate: must be > now + buffer (was: merely unstarted)
+    if ko <= now + timedelta(minutes=KO_BUFFER_MIN):
         return {"status": "SKIPPED_STARTED", "home": ev.get("home"), "away": ev.get("away")}
 
     markets = (ev.get("odds") or {}).get("allMarkets") or []
     if not markets:
         return {"status": "INSUFFICIENT_DATA", "home": ev.get("home"), "away": ev.get("away")}
 
+    # v4.1: >=1 granular goals source or NO BET (never synthesize priors)
+    _st = ev.get("stats") or {}
+    _rmd = _st.get("recentMatchDetails") or {}
+    if not ((_st.get("recentGoals") and (_st["recentGoals"].get("home") or _st["recentGoals"].get("away")))
+            or (_st.get("goals") and (_st["goals"].get("home") or _st["goals"].get("away")))
+            or (_rmd.get("home") or _rmd.get("away"))):
+        return {"status": "NO_GRANULAR", "home": ev.get("home"), "away": ev.get("away")}
+
     lams = estimate_lambdas(ev)
+    # v4.1: zero ensemble sources = NO BET (never price off the league prior)
+    if not lams.get("source_count"):
+        return {"status": "NO_GRANULAR", "home": ev.get("home"), "away": ev.get("away")}
     grid = build_grid(lams)
     cm = corner_model(ev)
     cgrids = corner_grids(cm)
@@ -305,6 +323,26 @@ def analyze_fixture(ev: dict, now: datetime) -> dict | None:
     # candidates, so carrying signals here would only bloat the artifact.
     priced_rows: list[dict] = []
     vetoes = 0
+    # v4.1 Phase 2: 1X2 reference for derived DC/DNB fairs. DC outcomes
+    # overlap (1X/12/X2 share results) so own-market normalization invents
+    # ~20pp of fake edge. Derive from de-vigged 1X2.
+    devig1: dict[str, float] = {}
+    for m1 in markets:
+        if str(m1.get("id")) != "1":
+            continue
+        o1 = [num(o.get("odds")) for o in (m1.get("outcomes") or [])]
+        d1 = [str(o.get("desc")) for o in (m1.get("outcomes") or [])]
+        if len(o1) == 3 and all(o and o > 1.0 for o in o1):
+            fl, _ = devig(o1)
+            for dd, ff in zip(d1, fl):
+                dl = dd.strip().lower()
+                if dl.startswith("home"):
+                    devig1["home"] = ff
+                elif dl.startswith("draw"):
+                    devig1["draw"] = ff
+                elif dl.startswith("away"):
+                    devig1["away"] = ff
+            break
     for m in markets:
         mid = str(m.get("id"))
         if mid not in mk.SUPPORTED_IDS:
@@ -331,6 +369,31 @@ def analyze_fixture(ev: dict, now: datetime) -> dict | None:
         if overround <= 0:
             continue
         fair = dict(zip(keys, fair_list))
+        if mid in ("10", "11", "12", "13") and len(devig1) == 3:
+            h, dr, a = devig1["home"], devig1["draw"], devig1["away"]
+            derived: dict[str, float] = {}
+            for k in keys:
+                dl = k.strip().lower()
+                if "home or draw" in dl:
+                    derived[k] = h + dr
+                elif "home or away" in dl:
+                    derived[k] = h + a
+                elif "draw or away" in dl:
+                    derived[k] = dr + a
+                elif mid in ("11", "12", "13"):
+                    tot = h + a
+                    if dl.startswith("home"):
+                        derived[k] = h / tot if tot > 0 else fair[k]
+                    elif dl.startswith("away"):
+                        derived[k] = a / tot if tot > 0 else fair[k]
+                    else:
+                        derived[k] = fair[k]
+                else:
+                    derived[k] = fair[k]
+            fair = {k: derived.get(k, fair[k]) for k in keys}
+            devig_method = "derived-1X2"
+        else:
+            devig_method = "own-market"
 
         for desc in keys:
             p_win, push = priced[desc]
@@ -338,15 +401,24 @@ def analyze_fixture(ev: dict, now: datetime) -> dict | None:
             if push > MAX_PUSH:
                 continue
             cond = p_win / max(1e-9, p_win + max(0.0, 1 - p_win - push)) if push > 0 else p_win
+            # v4.1 calibration shrink (09-29: claimed 80-95%, delivered 58.3%)
+            cond_s = 0.5 + (cond - 0.5) * SHRINK_ALPHA
             f = fair[desc]
             edge = cond - f
+            edge_s = cond_s - f
             ev_ = ev_of(p_win, push, odds)
+            ev_s = ev_of(cond_s, 0.0, odds)
             family, sigs = signals_for(ev, ctx, lams, cm, cards, mid, spec, desc)
             supp = sum(1 for s in sigs if s["supports"] is True)
             appl = sum(1 for s in sigs if s["supports"] is not None)
             agree = (supp / appl) if appl else 0.0
-            notes = _gate_notes(mid, desc, family, cond, f, edge, ev_, odds, supp, appl,
-                                agree, heavy_superior, o25, draw_p)
+            wsupp = weighted_support(sigs)
+            gmods, gcap = granular_modifiers(ctx, family, mid)
+            gfmods, gfnote = green_flag_modifiers(ev)
+            notes = _gate_notes(mid, desc, family, cond, cond_s, f, edge, edge_s,
+                                ev_, ev_s, odds, supp, appl,
+                                agree, heavy_superior, o25, draw_p, ev,
+                                lams, devig_method)
             entry = {
                 "eventId": ev.get("eventId"),
                 "home": teams[0], "away": teams[1], "league": ev.get("league"),
@@ -355,15 +427,24 @@ def analyze_fixture(ev: dict, now: datetime) -> dict | None:
                 "specifier": spec, "selection": desc, "family": family,
                 "bookOdds": round(odds, 3),
                 "modelProb": round(p_win, 4),
+                "modelProbShrunk": round(cond_s, 4),
                 "pPush": round(push, 4),
                 "bookImplied": round(implied(odds), 4),
                 "marketFair": round(f, 4),
+                "devigMethod": devig_method,
                 "edgePp": round(edge, 4),
+                "edgePpShrunk": round(edge_s, 4),
                 "ev": round(ev_, 4),
+                "evShrunk": round(ev_s, 4),
                 "overround": round(overround, 4),
                 "signalsSupported": supp,
                 "signalsApplicable": appl,
                 "signalAgreement": round(agree, 3),
+                "weightedSupport": wsupp,
+                "familyGroup": family_group(family, mid),
+                "modifiers": gmods + gfmods,
+                "gradeCap": "C" if gcap else None,
+                "greenFlags": gfnote,
                 "signals": sigs,
                 "gates": notes,
                 "lambda": {"lh": round(lams["lh"], 3), "la": round(lams["la"], 3),
@@ -375,7 +456,10 @@ def analyze_fixture(ev: dict, now: datetime) -> dict | None:
                                "S": round(min(1.0, supp / 10), 4)},
                 "meta": {"venueSplit": lams["venue_split_used"], "realXg": lams["has_real_xg"],
                          "stability": round(stab, 4), "fields": fields,
-                         "modelO25": round(o25, 4), "heavySuperior": heavy_superior},
+                         "modelO25": round(o25, 4), "heavySuperior": heavy_superior,
+                         "outlierAffected": bool(lams.get("outlier_affected")),
+                         "outlierReason": lams.get("outlier_reason"),
+                         "trimExcluded": lams.get("trim_excluded", 0)},
             }
             priced_rows.append({
                 "eventId": ev.get("eventId"),
@@ -397,24 +481,64 @@ def analyze_fixture(ev: dict, now: datetime) -> dict | None:
             "candidates": candidates, "vetoes": vetoes, "priced": priced_rows}
 
 
-def _gate_notes(mid, desc, family, cond, fair, edge, ev_, odds, supp, appl, agree,
-                heavy_superior, o25, draw_p) -> list[str]:
+def _suspension_counts() -> dict:
+    """Settled counts per suspension key (sibling ledger if present)."""
+    led = Path(__file__).resolve().parent / "oracle_settlement.json"
+    try:
+        rows = json.loads(led.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    counts: dict[str, int] = {}
+    for r in rows:
+        if r.get("result") in ("W", "L", "P", "V"):
+            counts[r.get("susp_key", "")] = counts.get(r.get("susp_key", ""), 0) + 1
+    return counts
+
+
+def _gate_notes(mid, desc, family, cond, cond_s, fair, edge, edge_s,
+                ev_, ev_s, odds, supp, appl, agree,
+                heavy_superior, o25, draw_p, ev, lams, devig_method) -> list[str]:
     n: list[str] = []
     if odds < MIN_ODDS or odds > MAX_ODDS:
         n.append("odds outside tradable band")
+    if odds > TIER_A_MAX_ODDS:
+        n.append(f"v4.1 Tier A odds cap {TIER_A_MAX_ODDS} (tail/lottery guard)")
     if edge < MIN_EDGE:
         n.append(f"edge {edge * 100:.1f}pp below {MIN_EDGE * 100:.0f}pp")
     if ev_ < MIN_EV:
         n.append(f"EV {ev_ * 100:.1f}% below {MIN_EV * 100:.0f}%")
     if cond < MIN_PROB:
         n.append(f"model prob {cond * 100:.1f}% below {MIN_PROB * 100:.0f}%")
-    if abs(cond - fair) >= MAX_DIVERGENCE:
-        n.append("G1 model-vs-market divergence >= 15pp")
-    if supp < MIN_SUPPORTS:
-        n.append(f"only {supp} corroborating granular signals")
+    # v4.1 Tier A bars (09-29: 39/39 shipped at EV>+0%/+3%, ROI -19.2%).
+    # Ship bars use UNSHRUNK model/EV (+15% floor); shrunk columns are
+    # reported, scored, ledger-monitored (shrunk-EV gating proved unreachable).
+    if cond < 0.80:
+        n.append(f"v4.1 Tier A needs model prob >= 80% (got {cond * 100:.1f}%)")
+    if ev_ < 0.15:
+        n.append(f"v4.1 Tier A needs EV >= +15% (got {ev_ * 100:.1f}%)")
+    if abs(cond - fair) >= 0.30:
+        n.append("G1 model-vs-market divergence >= 30pp (absurdity veto)")
+    min_supp = 6 if lams.get("outlier_affected") else MIN_SUPPORTS
+    if supp < min_supp:
+        n.append(f"only {supp} corroborating signals (need {min_supp}"
+                 f"{' incl. outlier-affected>=6' if lams.get('outlier_affected') else ''})")
     if appl and agree < MIN_AGREEMENT:
         n.append(f"signal agreement {agree * 100:.0f}% below {MIN_AGREEMENT * 100:.0f}%")
     up = family.upper()
+    if not lams.get("has_real_xg") and ("3.5" in family or "4.5" in family) and "OVER" in up:
+        n.append("v4.1 tail BLOCKED without real xG")
+    if mid in ("63", "64", "85", "86"):
+        n.append("v4.1 half-DC/DNB own-normalized overlapping outcomes: never ship on divergence alone")
+    if "UNDER" in up and not up.startswith("COMBO"):
+        n.append("owner rule: Under-goals not recommended")
+    elif any(up.startswith(b) for b in BANNED_FAMILIES):
+        n.append("owner rule: Under-goals not recommended")
+    if (mid in mk.CORNER_IDS or mid in mk.CARD_IDS or mid in mk.COMBO_UNION
+            or mid in {"26", "27", "28", "30", "31", "32", "33", "34",
+                       "45", "47", "48", "50", "51", "52", "55", "56", "57",
+                       "74", "75", "76", "77", "78", "79", "94", "95",
+                       "548", "549", "550", "551", "552", "553"}):
+        n.append("v4.1 exotic family map-only (no settlement coverage)")
     if any(up.startswith(b) for b in BANNED_FAMILIES):
         n.append("owner rule: Under-goals not recommended")
     if mid == "1" and cond <= 0.50:
@@ -427,6 +551,24 @@ def _gate_notes(mid, desc, family, cond, fair, edge, ev_, odds, supp, appl, agre
         n.append("G5 DC 1-2 vetoed (draw > 30%)")
     if mid == "1" and desc.strip().lower() == "away" and odds > 2.5 and cond <= 0.40:
         n.append("G6 away win > 2.50 needs model > 40%")
+    # v4.1 G7: DC12-mass ban (page shipped ~19 DC12 on DQS 1).
+    if mid == "10" and "home or away" in desc.lower():
+        if not (supp >= 6 and draw_p <= 0.30 and edge_s >= 0.05):
+            n.append("G7 DC12 needs supp>=6 + draw<=30% + shrunk edge>=5pp (page-mass guard)")
+    # v4.1 suspensions (lift at SUSPEND_MIN_N settled)
+    _sc = _suspension_counts()
+    _lg = str((ev.get("league") or ""))
+    def _susp(key: str, active: bool, reason: str):
+        if active and _sc.get(key, 0) < SUSPEND_MIN_N:
+            n.append(f"SUSPENDED {reason} ({_sc.get(key, 0)}/{SUSPEND_MIN_N} settled)")
+    _susp("uefa-nations-directional",
+          ("NATIONS" in _lg.upper()) and mid in ("1", "10", "11", "12", "13", "16"),
+          "UEFA-Nations directionals 1/5 on 09-29")
+    _susp("sh-team-totals", mid in ("91", "92"),
+          "SH team totals 0-0 losses on 09-29")
+    _susp("sub160-o25",
+          up.startswith("TOTAL GOALS OVER 2.5") and odds < 1.60,
+          "sub-1.60 Over 2.5 0-0-prone on 09-29")
     return n
 
 
@@ -449,10 +591,36 @@ def score_candidate(c: dict) -> float:
         score += 2.0
     if c["meta"]["stability"] > 0.05:
         score -= 3.0
+    # v4.1 settlement penalties
+    if c["meta"].get("outlierAffected") and c["signalsSupported"] < 6:
+        score -= 6.0
+    if c["marketId"] in ("63", "64", "85", "86"):
+        score -= 8.0                      # half-DC/DNB artifact
+    if c["marketId"] == "10" and "home or away" in str(c["selection"]).lower():
+        score -= 8.0                      # DC12-mass guard
+    if c.get("devigMethod") == "own-market" and c["marketId"] in ("10", "11", "12", "13"):
+        score -= 4.0                      # 1X2 reference missing: distrust
+    try:
+        if abs(c["modelProb"] - c["marketFair"]) >= MAX_DIVERGENCE:
+            score -= 4.0                  # G1: 15-30pp divergence distrusted, not vetoed
+    except (KeyError, TypeError):
+        pass
+    # v4.2 items 3+4: capped modifiers + quality weight
+    for m in c.get("modifiers") or []:
+        try:
+            score += max(-1.5, min(1.5, float(m.get("delta") or 0.0)))
+        except (TypeError, ValueError):
+            pass
+    try:
+        score += min(3.0, max(0.0, float(c.get("weightedSupport") or 0.0)) * 0.5)
+    except (TypeError, ValueError):
+        pass
     return round(score, 2)
 
 
-def classify(score: float) -> str:
+def classify(score: float, cap: str | None = None) -> str:
+    if cap == "C":
+        return "VIABLE" if score >= 65 else "WATCH"
     if score >= 85:
         return "STRONGLY RECOMMENDED"
     if score >= 75:
@@ -460,6 +628,125 @@ def classify(score: float) -> str:
     if score >= 65:
         return "VIABLE"
     return "WATCH"
+
+
+# v4.2 item 4: signal quality weights (ledger-tunable); binary supp gates,
+# weighted support ranks and crowns the family champion.
+SIG_W_RATE = 1.0
+SIG_W_COUNT = 0.5
+SIG_W_CONTEXT = 0.0
+
+
+def signal_weight(label: str) -> float:
+    l = (label or "").lower()
+    if "(context)" in l:
+        return SIG_W_CONTEXT
+    if ("hit-rate" in l or "hit rate" in l or " per game" in l or " avg" in l
+            or "scoring (" in l or "matches scoring" in l or "goals avg" in l
+            or "rate" in l and ("recent" in l or "season" in l or "h2h" in l)):
+        return SIG_W_RATE
+    if ("shot volume" in l or "rest days" in l or "availability" in l
+            or "possession" in l or "standing" in l or "clean-sheet" in l
+            or "commentary" in l):
+        return SIG_W_COUNT
+    return SIG_W_COUNT
+
+
+def weighted_support(sigs: list[dict]) -> float:
+    return round(sum(signal_weight(s["label"]) for s in sigs if s["supports"] is True), 2)
+
+
+def family_group(family: str, mid: str) -> str:
+    u = (family or "").upper()
+    if u.startswith("TOTAL GOALS OVER") or "1H TOTAL" in u or "2H TOTAL" in u:
+        return "GOALS"
+    if u.startswith("TEAM") and "OVER" in u:
+        return "TEAM"
+    if u.startswith("BTTS"):
+        return "BTTS"
+    if u.startswith("RESULT") or u.startswith("HANDICAP") or u.startswith("HALF/RESULT"):
+        return "DIRECTIONAL"
+    return "OTHER"
+
+
+def _num2(v) -> float | None:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def green_flag_modifiers(ev: dict) -> tuple[list[dict], str]:
+    flags = (ev.get("engine") or {}).get("flags") or []
+    if not flags:
+        return [], "green-flags absent (sidecar has no engine block)"
+    mods: list[dict] = []
+    joined = " ".join(str(f) for f in flags).lower()
+    if "derby" in joined or "rival" in joined:
+        mods.append({"label": "green-flag: derby/rivalry", "delta": -6.0,
+                     "note": "derby veto (D-3 class)"})
+    if "cup" in joined and "knockout" in joined:
+        mods.append({"label": "green-flag: cup knockout", "delta": -3.0,
+                     "note": "cup suppression (R3)"})
+    return mods, f"{len(flags)} engine flags read"
+
+
+def granular_modifiers(ctx: dict, family: str, mid: str) -> tuple[list[dict], bool]:
+    u = (family or "").upper()
+    mods: list[dict] = []
+    cap_c = False
+    tg = ctx.get("topGoals") or {}
+    for side in ("home", "away"):
+        g = _num2((tg.get(side) or {}).get("top_scorer_goals"))
+        if g is not None and g >= 3 and ("TEAM" in u or "TOTAL" in u):
+            mods.append({"label": f"top-scorer {side} {g} goals", "delta": 1.0,
+                         "note": "prolific scorer supports goals side"})
+    avail = ctx.get("avail") or {}
+    for side in ("home", "away"):
+        idx = _num2((avail.get(side) or {}).get("idx"))
+        if idx is not None and idx < 0.5 and ("RESULT" in u or "HANDICAP" in u):
+            mods.append({"label": f"squad availability {side} idx {idx}",
+                         "delta": -1.5, "note": "key players out"})
+            cap_c = True
+    cong = ctx.get("cong") or {}
+    rests = [_num2((cong.get(s) or {}).get("rest_days")) for s in ("home", "away")]
+    rests = [r for r in rests if r is not None]
+    if rests and min(rests) < 3.0 and "OVER" in u:
+        mods.append({"label": f"congestion min-rest {min(rests):.1f}d", "delta": -1.0,
+                     "note": "fatigue suppresses goals"})
+    comm = " ".join(str(c) for c in (ctx.get("commentary") or [])).lower()
+    if comm and ("unbeaten" in comm or "haven't lost" in comm or "havenot lost" in comm
+                 or "not lost" in comm) and ("RESULT" in u or "HANDICAP" in u):
+        mods.append({"label": "commentary unbeaten streak", "delta": 0.5,
+                     "note": "streak corroboration (modifier only)"})
+    if comm and ("clean sheet" in comm or "shutout" in comm) and "BTTS" in u:
+        mods.append({"label": "commentary clean-sheet note", "delta": -1.0,
+                     "note": "supports BTTS-No direction (informational)"})
+    return mods, cap_c
+
+
+def crown_fixture(cands: list[dict]) -> tuple[str, list[dict]]:
+    """v4.2 item 1: per-fixture family championship (tally-supremacy port)."""
+    groups: dict[str, list[dict]] = {}
+    for c in cands:
+        groups.setdefault(c.get("familyGroup") or "OTHER", []).append(c)
+    if not groups:
+        return "", []
+    def best_of(cs: list[dict]) -> dict:
+        return max(cs, key=lambda c: (c.get("weightedSupport") or 0.0,
+                                      c.get("edgePpShrunk") or -99.0,
+                                      c.get("score") or 0.0))
+    ranked = sorted(groups.items(),
+                    key=lambda kv: (best_of(kv[1]).get("weightedSupport") or 0.0,
+                                    best_of(kv[1]).get("edgePpShrunk") or -99.0,
+                                    best_of(kv[1]).get("score") or 0.0),
+                    reverse=True)
+    champ = ranked[0][0]
+    for c in cands:
+        c["familyChampion"] = champ
+        c["familyVote"] = {g: round(best_of(cs).get("weightedSupport") or 0.0, 2)
+                           for g, cs in groups.items()}
+    return champ, groups[champ]
 
 
 def render_markdown(out: dict) -> str:
@@ -604,16 +891,23 @@ def main(argv: list[str]) -> int:
         if r["status"] == "ANALYZED":
             results.append(r)
 
-    # candidates with score
+    # candidates with score; v4.2 item 1: per-fixture family championship
+    # runs BEFORE global ranking so each slot expresses one direction.
     pool: list[dict] = []
     for r in results:
+        if not r["candidates"]:
+            continue
         for c in r["candidates"]:
             if r["markets"] < MIN_MARKET_DEPTH:
                 continue
             c["score"] = score_candidate(c)
-            c["classification"] = classify(c["score"])
+            c["classification"] = classify(c["score"], c.get("gradeCap"))
             c["marketDepth"] = r["markets"]
-            pool.append(c)
+        _el = [c for c in r["candidates"] if "marketDepth" in c]
+        if not _el:
+            continue
+        _champ, _champs = crown_fixture(_el)
+        pool.extend(_champs)
     pool.sort(key=lambda c: -c["score"])
 
     # ------------------------------------------------------------- step 0 (A11)
@@ -636,13 +930,17 @@ def main(argv: list[str]) -> int:
 
     selected: list[dict] = []
     per_fixture: dict[str, int] = {}
+    per_league: dict[str, int] = {}
     for c in pool:
         if len(selected) >= MAX_PICKS:
             break
         key = c["eventId"]
         if per_fixture.get(key, 0) >= MAX_PER_FIXTURE:
             continue
+        if per_league.get(c["league"] or "", 0) >= MAX_PER_LEAGUE:
+            continue
         per_fixture[key] = per_fixture.get(key, 0) + 1
+        per_league[c["league"] or ""] = per_league.get(c["league"] or "", 0) + 1
         selected.append(c)
 
     out = {
@@ -657,6 +955,9 @@ def main(argv: list[str]) -> int:
             "minEdgePp": MIN_EDGE, "minEv": MIN_EV, "maxDivergence": MAX_DIVERGENCE,
             "minModelProb": MIN_PROB, "minSignals": MIN_SUPPORTS,
             "minSignalAgreement": MIN_AGREEMENT, "maxOdds": MAX_ODDS,
+            "shrinkAlpha": SHRINK_ALPHA, "tierAMaxOdds": TIER_A_MAX_ODDS,
+            "maxPerFixture": MAX_PER_FIXTURE, "maxPerLeague": MAX_PER_LEAGUE,
+            "koBufferMin": KO_BUFFER_MIN, "suspendMinN": SUSPEND_MIN_N,
         },
         "qualifiedCandidates": len(pool),
         "top39": selected,

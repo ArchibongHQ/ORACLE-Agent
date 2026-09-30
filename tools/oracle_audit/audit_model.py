@@ -13,6 +13,14 @@ from __future__ import annotations
 import math
 from typing import Any, Iterable
 
+try:
+    from audit_hygiene import fixture_trim as _fixture_trim
+except ImportError:  # pragma: no cover
+    try:
+        from tools.oracle_audit.audit_hygiene import fixture_trim as _fixture_trim
+    except ImportError:
+        _fixture_trim = None
+
 # ---------------------------------------------------------------------------
 # constants (project conventions: oracle-bet-candidates SKILL + marketsV3 engine)
 # ---------------------------------------------------------------------------
@@ -110,13 +118,20 @@ def venue_split(recent_matches: list[dict], side: str) -> dict:
     return {"n": len(gf), "gf": mean(gf), "ga": mean(ga), "htgf": mean(htg), "htga": mean(htga)}
 
 
-def h2h_rates(h2h: dict | None) -> dict:
-    """Event-level H2H aggregates computed from the raw match list."""
+def h2h_rates(h2h: dict | None, require_recent: bool = True) -> dict:
+    """Event-level H2H aggregates computed from the raw match list.
+
+    v4.1: stale meetings (all older than 3 years) do not count toward the
+    n>=2 gate — a 2008/2013-only sample misled Czechia v England (#10).
+    """
+    from datetime import datetime
     ms = (h2h or {}).get("matches") or []
     tot = ov25 = ov15 = btts = 0
     hg: list[float] = []
     ag: list[float] = []
     n = 0
+    recent = 0
+    now = datetime.now()
     for m in ms:
         h, a = num(m.get("home_goals")), num(m.get("away_goals"))
         if h is None or a is None:
@@ -129,10 +144,22 @@ def h2h_rates(h2h: dict | None) -> dict:
         btts += 1 if (h >= 1 and a >= 1) else 0
         hg.append(h)
         ag.append(a)
+        for fmt in ("%d/%m/%y", "%d/%m/%Y", "%Y-%m-%d"):
+            try:
+                d = datetime.strptime(str(m.get("date") or "").strip(), fmt)
+                if (now - d).days <= 3 * 365:
+                    recent += 1
+                break
+            except ValueError:
+                continue
     if not n:
         return {"n": 0}
+    if require_recent and recent == 0 and n >= 2:
+        # stale sample: report n but gate consumers on n_recent
+        pass
     return {
         "n": n,
+        "n_recent": recent,
         "avg_total": tot / n,
         "over25": ov25 / n,
         "over15": ov15 / n,
@@ -219,10 +246,23 @@ def _weighted_lambda(sources: dict[str, tuple[float, float, float, int]]) -> tup
 
 
 def estimate_lambdas(ev: dict) -> dict:
-    """Ensemble lambda from every independent granular goal-rate source."""
+    """Ensemble lambda from every independent granular goal-rate source.
+
+    v4.1: recentMatchDetails is outlier-trimmed (>=12-total games excluded)
+    before venue splits; trim/affected flags ride along for selection gates.
+    """
     stats = ev.get("stats") or {}
     half_mu = LEAGUE_MU / 2.0
     sources: dict[str, tuple[float, float, float, int]] = {}
+
+    rmd_raw = stats.get("recentMatchDetails") or {}
+    if _fixture_trim is not None:
+        _trim = _fixture_trim(rmd_raw)
+        rmd = {"home": _trim["home"], "away": _trim["away"]}
+    else:
+        _trim = {"excluded": [], "flagged": [], "affected": False,
+                 "affected_reason": None}
+        rmd = rmd_raw
 
     def attack_defence(att, n_att, dfn, n_dfn, hfa):
         a = shrunk(att, n_att, half_mu)
@@ -231,8 +271,8 @@ def estimate_lambdas(ev: dict) -> dict:
             return None
         return clamp((a / half_mu) * (d / half_mu) * half_mu * hfa, 0.15, 4.5)
 
-    rhome = venue_split((stats.get("recentMatchDetails") or {}).get("home") or [], "home")
-    raway = venue_split((stats.get("recentMatchDetails") or {}).get("away") or [], "away")
+    rhome = venue_split(rmd.get("home") or [], "home")
+    raway = venue_split(rmd.get("away") or [], "away")
     venue_home_used = rhome["n"] >= 2
     venue_away_used = raway["n"] >= 2
 
@@ -296,9 +336,9 @@ def estimate_lambdas(ev: dict) -> dict:
         if s6h is not None and s6a is not None:
             sources["standings goals/game"] = (s6h, s6a, 0.14, n6)
 
-    # S7 H2H goal rates
+    # S7 H2H goal rates (v4.1: stale-only samples gated off)
     h2h = h2h_rates(stats.get("h2h"))
-    if h2h.get("n", 0) >= 2:
+    if h2h.get("n", 0) >= 2 and h2h.get("n_recent", 0) >= 1:
         hga, aga = h2h.get("home_goals_avg") or 0.0, h2h.get("away_goals_avg") or 0.0
         share_h = (hga / (hga + aga)) if (hga + aga) > 0.2 else 0.5
         tot = h2h["avg_total"]
@@ -328,6 +368,10 @@ def estimate_lambdas(ev: dict) -> dict:
             "lh": half_mu * HFA, "la": half_mu, "sources": {}, "agreement": 0.0,
             "mu": LEAGUE_MU, "ht_share": HT_SHARE_DEFAULT, "venue_split_used": False,
             "has_real_xg": False, "source_count": 0,
+            "trim_excluded": len(_trim.get("excluded", [])),
+            "trim_flagged": len(_trim.get("flagged", [])),
+            "outlier_affected": bool(_trim.get("affected")),
+            "outlier_reason": _trim.get("affected_reason"),
         }
 
     lh, la = _weighted_lambda(sources)
@@ -354,6 +398,10 @@ def estimate_lambdas(ev: dict) -> dict:
         "venue_split_used": bool(venue_home_used and venue_away_used),
         "has_real_xg": "xG attack x defence" in sources,
         "source_count": len(sources),
+        "trim_excluded": len(_trim.get("excluded", [])),
+        "trim_flagged": len(_trim.get("flagged", [])),
+        "outlier_affected": bool(_trim.get("affected")),
+        "outlier_reason": _trim.get("affected_reason"),
     }
 
 
