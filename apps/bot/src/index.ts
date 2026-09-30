@@ -1310,7 +1310,7 @@ async function handleMessage(chatId: string, text: string): Promise<void> {
 // Public outbound helpers (called by worker cron)
 // ══════════════════════════════════════════════════════════════════════════════
 
-/** Sends the named prompt for one of the two daily punt slips (see
+/** Sends the named prompt for one of the three daily booking-code slips (see
  *  packages/runtime/src/puntState.ts SLIP_LABELS). Matching back to a slip is
  *  order-based — replies have no slip identifier of their own, so whichever
  *  slip is still pending gets closed by the next code reply, in slip order. */

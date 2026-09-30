@@ -275,9 +275,8 @@ const GOALS_MARKET_TYPES = new Set([
   "over15",
   "over25",
   "over35",
-  "under15",
-  "under25",
-  "under35",
+  // NOTE: no under* entries — Unders never ship (bookable() filters them),
+  // so listing them here would imply a goals bucket that can never fill.
   "fh_over05",
   "fh_over15",
   "fh_over25",

@@ -64,3 +64,23 @@ def test_api_table_shape_matches_fotmob_contract():
     assert isinstance(rec["xgf"], float) and isinstance(rec["xga"], float)
     assert rec["n"] == 6 and "totals" not in rec
     assert "home" in rec and "away" in rec
+
+
+def test_circuit_breaker_aborts_dead_host():
+    calls = {"n": 0}
+
+    def flaky(url: str) -> dict:
+        calls["n"] += 1
+        if "matches?date=" in url:
+            return _recorded_fetch(url)
+        raise ConnectionError("blackhole")
+
+    teams = ["USA", "Chile", "Red Bull New York", "St. Louis City", "USA"]
+    try:
+        fetch_fotmob_api_table(teams, "20260930", flaky)
+    except ConnectionError:
+        pass
+    else:
+        raise AssertionError("expected the tier to abort, not limp through")
+    # resolver (1) + 3 team fetches, then abort — never N x timeout.
+    assert calls["n"] == 4

@@ -440,16 +440,18 @@ describe("enableGoalsOnlyMode", () => {
     for (const cat of NON_GOALS_CATS) expect(cats.has(cat)).toBe(false);
     const goalsPresent = GOALS_CATS.some((cat) => cats.has(cat));
     expect(goalsPresent).toBe(true);
-  }, 15_000);
+    // 60s (was 15s): full ExecutionEngine.run under turbo fan-out on a loaded
+    // box runs ~10x slower than isolated (~0.6s); the fixed budget starved the
+    // test despite CI retry:1. Same hardening class as the repo's 10s→30s
+    // precedent — budget only, assertions untouched.
+  }, 60_000);
 
   it("default (flag off) still computes non-goals markets", async () => {
     const r = await ExecutionEngine.run(fullOddsState, { storage, config });
     const cats = new Set(r.evMarkets.map((m) => m.cat));
     const anyNonGoals = NON_GOALS_CATS.some((cat) => cats.has(cat));
     expect(anyNonGoals).toBe(true);
-    // 30s (was 15s): the full ExecutionEngine.run path is timing-sensitive under
-    // full-file load on the resource-constrained dev box (see CLAUDE.local.md OOM
-    // note) — isolated it runs in ~2s. Bumped when the P0-3 family-penalty loop
-    // added a per-candidate pass on this same path.
-  }, 30_000);
+    // 120s (was 30s): same parallel-load starvation as the test above
+    // (isolated: ~2.4s). Budget only, assertions untouched.
+  }, 120_000);
 });

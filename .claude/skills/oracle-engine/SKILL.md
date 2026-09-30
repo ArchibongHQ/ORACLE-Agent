@@ -244,6 +244,17 @@ before assuming it affects picks.
 
 ## Changelog
 
+- **2026-10-01** — data-derived STRONGLY bar (branch `feat/v2-one-report-one-engine`). New
+  `marketsV3/strongBar.ts` (`parse/set/reset/getStrongBar`, fallback 85/0.65);
+  `rankMarket` takes an optional `bar` (default: active bar) and now enforces
+  BOTH halves of the conjunction at grading time (overall AND prob — the prob
+  floor previously lived only at the row-building call site, which keeps its
+  own `getStrongBar()` check as defense-in-depth). Live values come from
+  `docs/strong_bar_calibration.json` (calibrated 85 / 0.85, n=14, low
+  confidence), applied at pipeline entry by `runtime/top39Pipeline.ts`;
+  missing file ⇒ fallback, never silent regression. Tests:
+  `packages/engine/test/strongBar.test.ts` (5). Default-bar behavior is
+  byte-identical to the old constants.
 - **2026-07-21** — Phase 6, LLM demotion formalized (`feat/llm-demotion-defaults`, stateful-rolling-elephant
   plan, final phase). **Confidence sourcing fix** (`decision/index.ts`): `parseDecisionResponse`
   (`:459-461` in the plan's own line-numbering, now `:477+` after this diff) previously stored the LLM's

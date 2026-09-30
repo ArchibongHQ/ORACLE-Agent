@@ -176,6 +176,7 @@ def fetch_fotmob_api_table(
     the caller can fall back to Playwright."""
     name_to_id, _matches = resolve_team_ids(date_yyyymmdd, fetch)
     table: dict[str, dict] = {}
+    transport_fails = 0
     for team in teams:
         key = normalise(team)
         if not key:
@@ -183,7 +184,17 @@ def fetch_fotmob_api_table(
         team_id = name_to_id.get(key)
         if team_id is None:
             continue  # not on FotMob's card that day — coverage limit, not an error
-        payload = fetch(FOTMOB_TEAMS_URL.format(team_id=team_id))
+        try:
+            payload = fetch(FOTMOB_TEAMS_URL.format(team_id=team_id))
+        except Exception:
+            # Circuit breaker: one dead host must not serialize into N x 15s
+            # timeouts (197 teams x 15s worst case). Three consecutive
+            # transport failures => abort the tier; the caller falls back.
+            transport_fails += 1
+            if transport_fails >= 3:
+                raise
+            continue
+        transport_fails = 0
         parsed = parse_team_payload(payload)
         if not parsed:
             continue
