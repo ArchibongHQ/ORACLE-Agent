@@ -70,6 +70,10 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "oracle-telegram-doc-"));
   filePath = join(dir, "report.html");
   await writeFile(filePath, "<html></html>", "utf8");
+  // [v2-P1 F-03] Isolate the persistent delivery ledger per test — otherwise a
+  // successful send in one test records (date, hash) and every later test
+  // with identical bytes returns a ledger-skip instead of hitting fetch.
+  process.env.ORACLE_DELIVERY_LEDGER_FILE = join(dir, "ledger.json");
   fetchMock = vi.fn();
   httpsRequestMock.mockReset();
   httpsRequestMock.mockImplementation(failingHttpsRequest);
@@ -83,6 +87,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.unstubAllGlobals();
+  delete process.env.ORACLE_DELIVERY_LEDGER_FILE;
   await rm(dir, { recursive: true, force: true });
 });
 

@@ -34,7 +34,7 @@ import {
 import { kickoffGateCensus, stampKickoffGateRow } from "./kickoffGate.js";
 import { buildLearningRows } from "./learningLoop.js";
 import {
-  buildExtraTickets,
+  buildBookingCodes,
   buildShadowSlip,
   buildSlipTicketPicks,
   resolveSlipPolicyMode,
@@ -553,11 +553,10 @@ export async function runTop39Pipeline(
     };
   });
   const shadowSlip = slipMode === "off" ? null : buildShadowSlip(slipInputRows, slipMode);
-  // Owner-requested extra display tickets (full board + mega-combo). Computed
-  // whenever the slip is (shadow or on); published in the artifact, booked
-  // only on the on-path below.
-  const extraTickets =
-    slipMode === "off" || !shadowSlip ? [] : buildExtraTickets(slipInputRows, shadowSlip);
+  // [v2-P3 owner 2026-09-30] Exactly three booking codes (full-board ≤39,
+  // goals-only, dc12-only). Computed whenever the slip is (shadow or on);
+  // published in the artifact, booked only on the on-path below.
+  const bookingCodes = slipMode === "off" ? [] : buildBookingCodes(slipInputRows);
   if (shadowSlip) {
     process.stdout.write(
       `[pipeline] SLIP-SHADOW (${shadowSlip.mode}): singles=${shadowSlip.singles.length} ` +
@@ -617,9 +616,9 @@ export async function runTop39Pipeline(
       (slate.fixtureReports ?? []).map((fr) => (fr as { status?: string }).status),
       pipelineNow
     ),
-    // [EP2-8] The Step-7 slip + extra display tickets, published in the
+    // [EP2-8] The Step-7 slip + three booking codes, published in the
     // artifact; booked only on the on-path below (slipMode == "on").
-    ...(shadowSlip ? { slipPolicy: { ...shadowSlip, extraTickets } } : {}),
+    ...(shadowSlip ? { slipPolicy: { ...shadowSlip, bookingCodes } } : {}),
     // [EP2-11] Governance census — Step 10.4/10.5 as computed data. Always
     // computed (report-only text, no behaviour): coverage, quarantine, the
     // outlier screen's rank-effect overlap, PI/harness/funnel quotes and the
@@ -825,10 +824,9 @@ export async function runTop39Pipeline(
               legs,
               single: false,
             })),
-            // Owner-requested extras: informational display slips, booked on
-            // the same path so their codes are real, labelled so the card
-            // cannot misread them as the policy ticket.
-            ...extraTickets.map((t) => ({ label: t.label, legs: t.legs, single: false })),
+            // [v2-P3 owner 2026-09-30] The three booking codes, booked on the
+            // same path so their codes are real. Exactly three, labelled.
+            ...bookingCodes.map((t) => ({ label: t.label, legs: t.legs, single: false })),
           ];
         const ticketResults: Array<{
           label: string;

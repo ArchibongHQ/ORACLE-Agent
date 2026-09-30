@@ -246,48 +246,97 @@ export function buildShadowSlip(
   return { mode, singles, builders, builderOdds, flatFractionPct: EP2_SLIP_FLAT_PCT };
 }
 
-/** Extra display tickets (owner request 2026-09-29):
- *  1. the full-board slip — EVERY bookable board row (the entire N picks),
- *     one accumulator;
- *  2. the mega-combo — all singles legs + every builder leg, one ticket.
- *  Informational — the Step-7 singles + ≤4-leg builders remain the policy
- *  ticket, and these two are labelled as such wherever they render.
+/** The three delivered booking codes (owner 2026-09-30, v2 Phase 3).
+ *  Replaces the open-ended ticket list (which grew to include a "full board"
+ *  and a "mega-combo" informational ticket) with exactly three named,
+ *  deterministic builders. Board ceiling is 50 in the pipeline, but the
+ *  delivered full-board code caps at 39 legs max (owner: "everything
+ *  qualified, count in label, 39 max").
  *
- *  Mega-combo fixtures are distinct by construction (singles take their
- *  fixtures; builders exclude used fixtures and each other), but it asserts
- *  rather than assumes. Refused/empty slip ⇒ no mega-combo; an empty board
- *  ⇒ no full-board slip either. */
-export interface ExtraTicket {
+ *  Bucket assignment was validated against the real 2026-09-29 slate
+ *  (.tmp/top39_final_2026-09-29.json: dc_12×18, over15×6, sh_dc_1x×4,
+ *  fh_over05×3, sh_over05×3, sh_dc_12, team_away_over05, ah_home_minus05,
+ *  team_home_over05, shots_over_6_5). Half/segment markets (fh_/sh_) ride
+ *  with their full-time family. AH/1X2 legs are full-board-only by design.
+ *  Anything outside ALL THREE sets is a HARD ERROR — never skip silently. */
+export type BookingCodeKind = "full-board" | "goals-only" | "dc12-only";
+
+export interface BookingCode {
+  kind: BookingCodeKind;
   label: string;
   legs: SlipLeg[];
   combinedOdds: number;
 }
 
-export function buildExtraTickets(boardRows: readonly SlipRow[], slip: SlipPolicy): ExtraTicket[] {
-  const out: ExtraTicket[] = [];
-  const oddsOfLeg = (legs: SlipLeg[]): number =>
-    legs.reduce((p, l) => p * (l.odds > 1 ? l.odds : 1), 1);
-  const full = bookable(boardRows).map(toLeg);
-  if (full.length > 0) {
-    out.push({
-      label: `Full board (${full.length} legs, informational — not the policy ticket)`,
-      legs: full,
-      combinedOdds: oddsOfLeg(full),
-    });
+/** Max legs on any delivered booking code (owner 2026-09-30: 39 max). */
+export const BOOKING_CODE_MAX_LEGS = 39;
+
+const GOALS_MARKET_TYPES = new Set([
+  "over15", "over25", "over35",
+  "under15", "under25", "under35",
+  "fh_over05", "fh_over15", "fh_over25",
+  "sh_over05", "sh_over15", "sh_over25",
+  "team_home_over05", "team_home_over15",
+  "team_away_over05", "team_away_over15",
+  "btts", "btts_yes", "btts_no",
+  "shots_over_6_5",
+]);
+
+const DC12_MARKET_TYPES = new Set([
+  "dc", "double_chance", "dc_1x", "dc_12", "dc_x2",
+  "dc12", "dc1x", "dcx2",
+  "sh_dc_1x", "sh_dc_12", "sh_dc_x2",
+  "dnb",
+]);
+
+/** Full-board-only by design (not goals, not DC12 — but shippable). */
+const FULL_BOARD_ONLY_MARKET_TYPES = new Set([
+  "1", "x", "2", "1x2", "home", "draw", "away",
+  "ah_home_minus05", "ah_away_minus05", "ah_home_plus05", "ah_away_plus05",
+]);
+
+export function buildBookingCodes(
+  boardRows: readonly SlipRow[],
+  maxLegs = BOOKING_CODE_MAX_LEGS
+): BookingCode[] {
+  const bookableRows = bookable(boardRows);
+  if (bookableRows.length === 0) return [];
+  const unmapped = bookableRows.filter(
+    (r) =>
+      !GOALS_MARKET_TYPES.has(String(r.marketType ?? "")) &&
+      !DC12_MARKET_TYPES.has(String(r.marketType ?? "")) &&
+      !FULL_BOARD_ONLY_MARKET_TYPES.has(String(r.marketType ?? ""))
+  );
+  if (unmapped.length > 0) {
+    throw new Error(
+      `[slipPolicy] ${unmapped.length} bookable leg(s) match no booking-code bucket — ` +
+      `marketType(s): ${[...new Set(unmapped.map((r) => String(r.marketType)))].join(", ")}. ` +
+      `Add them to GOALS_MARKET_TYPES, DC12_MARKET_TYPES or FULL_BOARD_ONLY_MARKET_TYPES; never skip silently.`
+    );
   }
-  if (!slip.refused && slip.singles.length > 0) {
-    const mega = [...slip.singles, ...slip.builders.flat()];
-    const seen = new Set(mega.map((l) => l.fixture));
-    if (seen.size !== mega.length) {
-      throw new Error(
-        `[slipPolicy] mega-combo fixture clash: ${mega.length - seen.size} duplicate(s) — refusing to combine`
-      );
-    }
-    out.push({
-      label: `Mega-combo (${mega.length} legs, informational — not the policy ticket)`,
-      legs: mega,
-      combinedOdds: oddsOfLeg(mega),
-    });
-  }
+  const toCode = (kind: BookingCodeKind, label: string, rows: readonly SlipRow[]): BookingCode | null => {
+    const legs = rows.slice(0, maxLegs).map(toLeg);
+    if (legs.length === 0) return null;
+    return { kind, label, legs, combinedOdds: legs.reduce((p, l) => p * (l.odds > 1 ? l.odds : 1), 1) };
+  };
+  const out: BookingCode[] = [];
+  const full = toCode(
+    "full-board",
+    `Full board (${Math.min(bookableRows.length, maxLegs)} legs)`,
+    bookableRows
+  );
+  if (full) out.push(full);
+  const goals = toCode(
+    "goals-only",
+    "Goals only",
+    bookableRows.filter((r) => GOALS_MARKET_TYPES.has(String(r.marketType ?? "")))
+  );
+  if (goals) out.push(goals);
+  const dc = toCode(
+    "dc12-only",
+    "DC / 1-2 only",
+    bookableRows.filter((r) => DC12_MARKET_TYPES.has(String(r.marketType ?? "")))
+  );
+  if (dc) out.push(dc);
   return out;
 }

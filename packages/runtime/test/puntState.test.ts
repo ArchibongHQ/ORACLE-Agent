@@ -22,9 +22,10 @@ afterEach(async () => {
 });
 
 describe("puntState", () => {
-  it("defaults to two unprompted, unfulfilled slips", () => {
+  it("defaults to three unprompted, unfulfilled slips (full/goals/dc12)", () => {
     const state = readPuntState(root, DATE);
-    expect(state.slips).toHaveLength(SLIP_LABELS.length);
+    expect(state.slips).toHaveLength(3);
+    expect(SLIP_LABELS).toEqual(["Full Board", "Goals Only", "DC12 Only"]);
     for (const slip of state.slips) {
       expect(slip).toEqual({ promptedAt: null, fulfilled: false });
     }
@@ -40,7 +41,7 @@ describe("puntState", () => {
     expect(readPuntState(root, DATE).slips[0]!.promptedAt).toBe(first);
   });
 
-  it("markFulfilled closes slips in order, ignores extra codes once both are done", () => {
+  it("markFulfilled closes slips in order, ignores extra codes once all three are done", () => {
     expect(markFulfilled(root, "CODE-A", DATE)).toBe(0);
     let state = readPuntState(root, DATE);
     expect(state.slips[0]).toMatchObject({ fulfilled: true, lastCode: "CODE-A" });
@@ -50,7 +51,11 @@ describe("puntState", () => {
     state = readPuntState(root, DATE);
     expect(state.slips[1]).toMatchObject({ fulfilled: true, lastCode: "CODE-B" });
 
-    expect(markFulfilled(root, "CODE-C", DATE)).toBeNull(); // both slips already closed
+    expect(markFulfilled(root, "CODE-C", DATE)).toBe(2);
+    state = readPuntState(root, DATE);
+    expect(state.slips[2]).toMatchObject({ fulfilled: true, lastCode: "CODE-C" });
+
+    expect(markFulfilled(root, "CODE-D", DATE)).toBeNull(); // all three slips already closed
   });
 
   it("shouldReprompt is true only for slips not yet fulfilled", () => {
