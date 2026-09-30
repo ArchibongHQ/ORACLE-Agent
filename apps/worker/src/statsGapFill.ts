@@ -108,47 +108,6 @@ async function runClineAgentForFixture(
   }
 }
 
-/** Run a deterministic Python fetcher, logging its outcome. Best-effort —
- *  a failure degrades to a log line, never throws. Returns true when the
- *  script exists AND ran without error (so the caller can tally coverage). */
-async function runDeterministicFetcher(
-  label: string,
-  scriptName: string,
-  args: string[] = []
-): Promise<boolean> {
-  const script = join(ROOT, "tools", scriptName);
-  if (!existsSync(script)) {
-    process.stdout.write(`[stats-gapfill] ${scriptName} not present — skipping ${label}\n`);
-    return false;
-  }
-  const { err, stdout, stderr } = await runPythonScript(PYTHON_BIN, script, args, { cwd: ROOT });
-  if (stdout) process.stdout.write(stdout);
-  if (stderr) process.stderr.write(stderr);
-  if (err) {
-    process.stderr.write(`[stats-gapfill] ${label} error: ${err.message}\n`);
-    return false;
-  }
-  process.stdout.write(`[stats-gapfill] ${label}: ok\n`);
-  return true;
-}
-
-/** Corner stats are ALREADY captured by the main SportyBet scrape
- *  (scrape_fixtures.py extracts recentCorners / recentCornersAgainst /
- *  corners_avg into the sidecar — see that file's §3.9 corners model). A
- *  dedicated fetch_corners.py is therefore redundant; if one exists we run it
- *  as a best-effort supplement, but its absence is NOT a data gap (the data
- *  is already in the sidecar). Returns true (no gap) either way. */
-async function runCornerFetch(): Promise<boolean> {
-  const script = join(ROOT, "tools", "fetch_corners.py");
-  if (!existsSync(script)) {
-    process.stdout.write(
-      "[stats-gapfill] fetch_corners.py not present — corners already captured by the main scrape, no gap\n"
-    );
-    return true;
-  }
-  return runDeterministicFetcher("corners", "fetch_corners.py");
-}
-
 /** The 07:00 WAT stats gap-fill job. Best-effort end-to-end: any step that
  *  fails degrades to a log line and the job still stamps its heartbeat (with
  *  a `partial: true` flag) so the 09:15 gate can decide whether to wait or
@@ -188,49 +147,44 @@ export async function runStatsGapFill(): Promise<void> {
     /* manifest unreadable — proceed with the global pass */
   }
 
-  // 1. Non-Playwright FotMob xG refresh (reuses the existing off-peak path).
+  // 1+2. [v2-P5] ONE deterministic orchestrator (tools/gapfill_daily.py)
+  //    covering xG, injuries, squad availability, referee, weather and
+  //    corners (sidecar-recorded) by invoking the existing fetchers — no new
+  //    scraping logic, no browser swarms, no Cline dependency. Replaces the
+  //    old acquire_daily --live-xg-refresh step and the five inline fetcher
+  //    calls below (kept as dead-code-free deletion: runCornerFetch and
+  //    runDeterministicFetcher are removed). Best-effort: a missing script
+  //    or a failure is a named gap (partial=true), never fatal.
+  const today0 = watDateString();
   try {
     const { err, stdout, stderr } = await runPythonScript(
       PYTHON_BIN,
-      join(ROOT, "tools", "acquire_daily.py"),
-      ["--live-xg-refresh"],
+      join(ROOT, "tools", "gapfill_daily.py"),
+      ["--date", today0, "--out", STATS_CACHE_DIR],
       { cwd: ROOT }
     );
     if (stdout) process.stdout.write(stdout);
     if (stderr) process.stderr.write(stderr);
-    if (err) process.stderr.write(`[stats-gapfill] xg-refresh error: ${err.message}\n`);
+    if (err) {
+      process.stderr.write(`[stats-gapfill] gapfill_daily error: ${err.message}\n`);
+      partial = true;
+    } else {
+      try {
+        const summary = JSON.parse(
+          readFileSync(join(STATS_CACHE_DIR, `${today0}_gapfill_summary.json`), "utf8")
+        ) as { partial?: boolean; missing?: string[] };
+        if (summary.partial) {
+          process.stdout.write(
+            `[stats-gapfill] deterministic fetchers with gaps: ${(summary.missing ?? []).join(", ")}\n`
+          );
+          partial = true;
+        }
+      } catch {
+        /* summary unreadable — the rc=0 print above is the record */
+      }
+    }
   } catch (err) {
-    process.stderr.write(`[stats-gapfill] xg-refresh threw: ${String(err)}\n`);
-  }
-
-  // 2. Deterministic Python fetchers for the spec's data categories that the
-  //    Cline agents may not cover (or that are cheaper/faster deterministically).
-  //    Each is best-effort; a missing script or a failure is logged, never fatal.
-  //    [2026-08-05, data-gap fix] Previously only corners ran here — weather,
-  //    injuries, squad availability, and referee assignments were defined in the
-  //    "Stats Data to acquire" spec but never wired into the gap-fill, so the
-  //    engine consumed incomplete data. Now all are invoked; the 09:15 gate
-  //    reports partial coverage when any of them fail.
-  const fetcherResults: Record<string, boolean> = {};
-  fetcherResults.corners = await runCornerFetch();
-  fetcherResults.weather = await runDeterministicFetcher("weather", "fetch_weather.py");
-  fetcherResults.injuries = await runDeterministicFetcher("injuries", "fetch_injuries.py");
-  fetcherResults.squad = await runDeterministicFetcher(
-    "squad-availability",
-    "fetch_squad_availability.py",
-    ["--kaggle-dir", ".tmp/kaggle/player-scores"]
-  );
-  fetcherResults.referee = await runDeterministicFetcher(
-    "referee-assignments",
-    "fetch_referee_assignments.py"
-  );
-  const failedFetchers = Object.entries(fetcherResults)
-    .filter(([, ok]) => !ok)
-    .map(([label]) => label);
-  if (failedFetchers.length > 0) {
-    process.stdout.write(
-      `[stats-gapfill] deterministic fetchers with gaps: ${failedFetchers.join(", ")}\n`
-    );
+    process.stderr.write(`[stats-gapfill] gapfill_daily threw: ${String(err)}\n`);
     partial = true;
   }
 
