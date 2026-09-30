@@ -86,10 +86,20 @@ more infrastructure than a host that already works.
 
 ## Confirmed findings (2026-06-23, do not re-probe — reuse directly)
 
-- No real `xG`/expected-goals field exists anywhere in SportyBet/Sportradar's
-  gismo API. `shots_on_goal`/`shots_off_goal` (→ `shots_on_target_avg`/
+- No `xG` field exists in SportyBet/Sportradar's **gismo** API — re-verified
+  live 2026-09-30: `match_xg`, `stats_match_xg`, `stats_match_expectedgoals`,
+  `match_expectedgoals`, `stats_match_extended`, `match_shotmap`,
+  `stats_match_shotmap` all return `event:"exception"`, and `match_get`
+  returns 44 keys with no xG. This does NOT extend to Sportradar generally:
+  Sportradar's paid **Soccer Extended v4** exposes real xG via
+  `GET api.sportradar.com/soccer-extended/trial/v4/en/seasons/{season}/competitors/{competitor}/extended_statistics.json`
+  → `goals_expected`, `goals_expected_created`,
+  `involvements_in_shots_on_target_goals_expected` (API key required; not
+  available on the no-auth gismo host). Do not re-probe gismo for xG; use
+  the proxy (`tools/out/xg_proxy_coeffs.json`) for the long tail.
+  `shots_on_goal`/`shots_off_goal` (→ `shots_on_target_avg`/
   `shots_off_target_avg`) from `stats_season_uniqueteamstats` is the closest
-  available proxy — label it as a shot-volume proxy, never as real xG.
+  available no-auth proxy — label it as a shot-volume proxy, never as real xG.
 - `gismo/stats_season_uniqueteamstats/{seasonId}` — one call covers every
   team in the competition: `shots_on_goal`, `shots_off_goal`, `corner_kicks`,
   `shots_blocked`, `ball_possession`, `goals_scored`, `goals_conceded`, plus

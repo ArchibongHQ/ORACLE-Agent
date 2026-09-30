@@ -384,6 +384,7 @@ def coverage_warnings(
     *,
     table_size: Optional[int] = None,
     low_fraction: float = LOW_COVERAGE_FRACTION,
+    uncovered_leagues=None,
 ) -> list[str]:
     """Human-readable warnings describing WHY coverage is what it is.
 
@@ -391,6 +392,10 @@ def coverage_warnings(
     guessing between "the join is broken" and "the table does not know these
     teams": `teamsInTable == 0` points at the table/target, while `teamsInTable >
     0` with `covered == 0` points at the join/injection step.
+
+    [v2-P6] `uncovered_leagues` (league names from teams_today.txt's league
+    column) names the actual uncovered competitions instead of only counts
+    — the long tail is a source-coverage limit, not a matcher failure.
     """
     coverage = coverage if isinstance(coverage, Mapping) else {}
     total = int(coverage.get("total") or 0)
@@ -427,5 +432,10 @@ def coverage_warnings(
             f"{in_table}/{slate} card teams ARE in the xG table but 0 fixtures "
             "were injected — suspect the sidecar enrichment step, not the table"
         )
+    if uncovered_leagues:
+        names = sorted({str(l).strip() for l in uncovered_leagues if str(l).strip()})
+        shown = ", ".join(names[:8])
+        tail = f" (+{len(names) - 8} more)" if len(names) > 8 else ""
+        out.append(f"uncovered leagues ({len(names)}): {shown}{tail}")
     return out
 
