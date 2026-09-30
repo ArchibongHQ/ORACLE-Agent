@@ -59,10 +59,6 @@ import { resolveRho } from "../goalsV3/lambda.js";
 import { devigThreeWay, devigTwoWay } from "../markets/index.js";
 import { poissonPMF } from "../math/index.js";
 import { isUnderDesc } from "../safety/underBan.js";
-import {
-  getStrongBar,
-  type StrongBar,
-} from "./strongBar.js";
 import type { AllMarketEntry } from "../types.js";
 import type { V3MarketClass } from "./classes.js";
 import { type DataConsumptionSignals, deriveDataConsumption } from "./dataConsumption.js";
@@ -147,6 +143,7 @@ import {
   policyRowOf,
   resolveSelectionV2Mode,
 } from "./selectionPolicyV2.js";
+import { getStrongBar, type StrongBar } from "./strongBar.js";
 
 // ── Math primitives (ported from analyze_bets.py §Math) ─────────────────────
 

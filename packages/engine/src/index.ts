@@ -543,14 +543,6 @@ export {
   v3Confidence,
   v3ConfidenceBlend,
 } from "./marketsV3/oracleBetMarketEngine.js";
-export {
-  getStrongBar,
-  parseStrongBar,
-  resetStrongBar,
-  setStrongBar,
-  STRONG_BAR_FALLBACK,
-} from "./marketsV3/strongBar.js";
-export type { StrongBar } from "./marketsV3/strongBar.js";
 export type {
   V3ChunkStatus,
   V3ClassMix,
@@ -687,6 +679,14 @@ export {
   SPORTYBET_STATS_UNIVERSE,
   type StatsConsumption,
 } from "./marketsV3/statsConsumption.js";
+export type { StrongBar } from "./marketsV3/strongBar.js";
+export {
+  getStrongBar,
+  parseStrongBar,
+  resetStrongBar,
+  STRONG_BAR_FALLBACK,
+  setStrongBar,
+} from "./marketsV3/strongBar.js";
 export type { UnpricedByDesignEntry } from "./marketsV3/unpriced.js";
 export {
   isMarketIdRegistered,

@@ -4,8 +4,8 @@ import {
   getStrongBar,
   parseStrongBar,
   resetStrongBar,
-  setStrongBar,
   STRONG_BAR_FALLBACK,
+  setStrongBar,
 } from "../src/marketsV3/strongBar.js";
 
 /** [v2-P8 F-09] The STRONGLY bar is a data-derived conjunction (overall AND
