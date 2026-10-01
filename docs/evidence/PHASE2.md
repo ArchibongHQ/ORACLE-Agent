@@ -13,3 +13,5 @@
   flat-stake-primary decision, void policy, catch-up SOP).
 - S5: sequenced (SharpFeed promotion first); price vector already persisted
   (`frozenOddsAtAnalysis`); no flag flipped without evidence.
+- AH half-win/half-loss contribute to hit-rate/ROI (profit x0.5) but are
+  excluded from ECE/log-loss calibration curves.

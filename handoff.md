@@ -45,7 +45,7 @@
 | P9 | `AGENTS.md` + `docs/SKILLS_INVENTORY.md` (12 skills); no `.md` renames | DONE | `docs/evidence/P9.md` |
 | P10 | `HANDOFF.md` is the single tracker (this section); old checklist is a stub | DONE | `docs/evidence/P10.md` |
 | FINAL | `pnpm turbo run lint typecheck test build` green | DONE (lint+typecheck+build green; tests green modulo 2 proven parallel flakes) | `docs/evidence/FINAL.md` |
-| FINAL | `python -m pytest tools/ -q` green | DONE (701 passed, 3 skipped) | `docs/evidence/FINAL.md` |
+| FINAL | `python -m pytest tools/ -q` green | DONE (736 passed, 3 skipped) | `docs/evidence/FINAL.md` |
 | FINAL | Worker restarted on merged code; one document + one text delivered | DONE 2026-10-01 ~02:19 WAT: stale PIDs 9908/9928/20484 killed (elevated RunAs), 60 probe keys cleaned, fresh tree verified live (web :8787 HTTP 200, bot heartbeat fresh, worker start-stamp fresh); first real delivery at next 09:35 card | `docs/evidence/FINAL.md` |
 | REVIEW | `/gstack-review` over branch vs main | DONE_WITH_CONCERNS (3 findings fixed: FotMob breaker, under-implication, stale comment; 2 accepted observations) | `docs/evidence/REVIEW.md` |
 | VERIFY | test-until-green (`CI=true turbo run test`) | DONE (19/19 green after engine budget fix) | `docs/evidence/FINAL.md` |
@@ -77,7 +77,7 @@ ran a **cold** `turbo run lint typecheck test build --force`.
 
 | Suite | Auditor's result |
 |---|---|
-| `python -m pytest tools/ -q` | **708 passed, 3 skipped** (FINAL.md says 702 — now 708; +7 audit tests) |
+| `python -m pytest tools/ -q` | **736 passed, 3 skipped** (FINAL.md said 702 — now 736; tree gained test_audit_divergence_gate, test_replay_crown, test_shared_tunables etc) |
 | `@oracle/engine` tests | 77 files / **1513 tests pass** |
 | `@oracle/runtime` tests | 60 files / **942 tests pass** |
 | `@oracle/worker` tests | 20 files / **140 tests pass** |

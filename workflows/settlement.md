@@ -41,6 +41,8 @@ BetRecords — never blended into the headline ROI. Counterfactual rows
   calibration ledger and CLV coverage.
 - Quarter-ball AH splits resolve to `half-win`/`half-loss` (profit ×0.5);
   whole-ball exact scores resolve `push` (profit 0).
+- AH half-win/half-loss contribute to hit-rate/ROI (profit x0.5) but are
+  excluded from ECE/log-loss calibration curves.
 
 ## 2.7 Settlement catch-up SOP (C3)
 
