@@ -56,6 +56,8 @@
 | Ph3 | Python shadow hook in pipeline + ORACLE_PYTHON_ENGINE cutover | DONE (flip-on 16a8fc3: default on — pre-slate run + agreement-first board merge, TS fallback; off/shadow keep legacy tail compare) | `docs/evidence/PHASE3.md` |
 | Ph4 | DrawValue diagnostic + draw_regime generalization + de-vig method trial + Skellam soundness suite | DONE (flip-on 16a8fc3: draw selection live default on both engines; devig default explicit shin; useSkellam default true — Skellam doc/code mismatch CLOSED 218c9c4) | `docs/evidence/PHASE4.md` |
 | Ph5 | Weibull PMF + tests (unwired) + blend reliability param + calibration ledger | DONE (flip-on 16a8fc3: calibration ledger promoted shadow→on; segment mode stays opt-in) | `docs/evidence/PHASE5.md` |
+| Obs | Python-engine fallback-rate monitor + `[pipeline][ALERT]` (Phase 3.4): pure `pythonEngineHealth` + best-effort `recordPythonEngineRun` → `.tmp/oracle_engine/python_engine_status.json`; alerts at ≥50% fallback over ≥5 runs | DONE 2026-10-01 03cd8fd | `packages/runtime/test/pythonEngineBoard.test.ts` (17 green) |
+
 
 > Post-flip consistency note (2026-10-01, flip-on 16a8fc3):
 > **F-10 resolved — no live contradiction.** Board ceiling stays 50
