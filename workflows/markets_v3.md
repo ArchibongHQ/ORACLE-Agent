@@ -28,7 +28,7 @@ Implement `all-markets-analysis-prompt-v3` (owner-supplied spec) as deterministi
 | PR-5a #42 | Slate gate pre-filter — v3 eligibility+completeness gate over the daily slate before the chunk loop, fail-open (`ORACLE_MARKETS_V3_GATE`); **closes old gap 1** |
 | PR-5b #43 | Outputs A–D + sanity assembly wired into delivery (`ORACLE_MARKETS_V3_OUTPUTS`); **closes old gaps 2 + partial** |
 | PR-6 #44 | R10 goals cross-check wired via DI hook + corners/cards O/U routed (`ORACLE_V3_GOALS_CROSSCHECK`, `ORACLE_V3_CORNERS_CARDS`); **closes old gaps 3 + 4** |
-| PR-7 | Calibration feedback loop — settles resolved picks into the ledger; activates dormant `calibFactor` + isotonic 1x2 (`ORACLE_CALIBRATION_LEDGER=off\|shadow\|on`, default shadow) |
+| PR-7 | Calibration feedback loop — settles resolved picks into the ledger; activates dormant `calibFactor` + isotonic 1x2 (`ORACLE_CALIBRATION_LEDGER=off\|shadow\|on`, default **on since the 2026-10-01 flip-on**) |
 | PR-8 | LLM demote/gate posture A — skip draft cascade when v3 supplied candidates (`ORACLE_V3_DETERMINISTIC_DRAFT`), arbiter top-N only, extras tier-gated (`ORACLE_LLM_EXTRAS_TIERS`); generic lake-source soft-context fallback |
 
 ## Spec → code map
