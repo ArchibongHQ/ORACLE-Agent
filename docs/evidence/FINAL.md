@@ -8,6 +8,7 @@
 | `pnpm turbo run typecheck` | GREEN (all packages; verified per-package + in-gate) |
 | `pnpm turbo run test` | GREEN except 2 parallel-load flakes (see note) |
 | `pnpm turbo run build` | GREEN 11/11 |
+| `pnpm turbo run test` (CI=true, retry:1) | 19/19 GREEN after engine budget fix (was 2 parallel-load timeouts, proven 577ms/2375ms isolated) |
 | `python -m pytest tools/ -q` | 701 passed, 3 skipped (pre-existing skips) |
 | engine suite sequential | 77 files / 1513 tests ALL PASS (31.97s) |
 

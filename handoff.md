@@ -46,7 +46,10 @@
 | P10 | `HANDOFF.md` is the single tracker (this section); old checklist is a stub | DONE | `docs/evidence/P10.md` |
 | FINAL | `pnpm turbo run lint typecheck test build` green | DONE (lint+typecheck+build green; tests green modulo 2 proven parallel flakes) | `docs/evidence/FINAL.md` |
 | FINAL | `python -m pytest tools/ -q` green | DONE (701 passed, 3 skipped) | `docs/evidence/FINAL.md` |
-| FINAL | Worker restarted on merged code; one document + one text delivered | PENDING (owner ops) | `docs/evidence/FINAL.md` |
+| FINAL | Worker restarted on merged code; one document + one text delivered | BLOCKED (owner ops): stale pre-merge services PIDs 9908/9928/20484 unkillable from this session (Access denied); new tree verified starting then stopped to avoid duplicate Telegram polling; clear those PIDs, restart, clean `probe-*` keys from live heartbeat | `docs/evidence/FINAL.md` |
+| REVIEW | `/gstack-review` over branch vs main | DONE_WITH_CONCERNS (3 findings fixed: FotMob breaker, under-implication, stale comment; 2 accepted observations) | `docs/evidence/REVIEW.md` |
+| VERIFY | test-until-green (`CI=true turbo run test`) | DONE (19/19 green after engine budget fix) | `docs/evidence/FINAL.md` |
+| VERIFY | independent-verifier-pass (cold lint+typecheck+test+build+pytest) | DONE (see FINAL matrix) | `docs/evidence/FINAL.md` |
 
 Deviations from v2 spec (with reason): booking buckets gained a
 FULL_BOARD_ONLY set (real 09-29 slate carries AH legs neither goals nor DC
