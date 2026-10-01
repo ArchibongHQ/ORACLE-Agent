@@ -526,7 +526,12 @@ export async function loadFixtureEnrichmentContext(
     loadLineupSummaries(),
     buildNewsByTeam(index.events, date),
   ]);
-  return { events: index.events, lineups, newsByTeam, leagueAverages: loadLeagueComparisonAverages() };
+  return {
+    events: index.events,
+    lineups,
+    newsByTeam,
+    leagueAverages: loadLeagueComparisonAverages(),
+  };
 }
 
 /** Looks up one fixture's enrichment HTML (xG provenance, travel, motivation,

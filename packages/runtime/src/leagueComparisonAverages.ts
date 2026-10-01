@@ -87,9 +87,14 @@ export function fixtureComparisonFigures(event: SportyBetEvent): LeagueCompariso
   const disc = stats?.disciplinary;
   const pv = stats?.possessionValue;
 
-  const bothSum = (a: number | null | undefined, b: number | null | undefined): number | undefined =>
-    typeof a === "number" && typeof b === "number" ? a + b : undefined;
-  const eitherAvg = (a: number | null | undefined, b: number | null | undefined): number | undefined => {
+  const bothSum = (
+    a: number | null | undefined,
+    b: number | null | undefined
+  ): number | undefined => (typeof a === "number" && typeof b === "number" ? a + b : undefined);
+  const eitherAvg = (
+    a: number | null | undefined,
+    b: number | null | undefined
+  ): number | undefined => {
     const vals = [a, b].filter((v): v is number => typeof v === "number");
     return vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : undefined;
   };
@@ -145,7 +150,13 @@ export function buildLeagueComparisonRows(
     const f = fixture[metric];
     const l = leagueEntry[metric];
     if (typeof f === "number" && typeof l === "number") {
-      rows.push({ metric, label: METRIC_LABELS[metric], fixture: f, league: l, isPct: PCT_METRICS.has(metric) });
+      rows.push({
+        metric,
+        label: METRIC_LABELS[metric],
+        fixture: f,
+        league: l,
+        isPct: PCT_METRICS.has(metric),
+      });
     }
   }
   return rows;
