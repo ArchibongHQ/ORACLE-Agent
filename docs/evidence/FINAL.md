@@ -23,12 +23,9 @@ per rankMarket).
 
 ## Pending owner ops (not code)
 
-- Kill stale pre-merge services PIDs 9908/9928/20484 (Access denied from this
-  session — needs owner/elevated shell), then restart worker/bot/web on merged
-  code (`node scripts/start-local.js` detached). New tree was verified
-  starting then stopped to avoid duplicate Telegram polling.
-- Clean 60 `probe-*` keys from live `.tmp/worker_heartbeat.json` (my test
-  leak, pre env-parity fix) before restart so staleness gates read real state.
-- Live `.tmp/stats_gapfill_heartbeat.json` appears at the next 07:00 run (proven in test).
-- First live delivery: exactly one `oracle-top39-bets-*.html` + one 3-code text (ledger refuses the rest).
+- DONE 2026-10-01 ~02:19 WAT: stale PIDs killed via elevated RunAs, 60
+  probe keys cleaned, fresh tree verified live (web :8787 HTTP 200, bot
+  heartbeat fresh, worker start-stamp fresh). Next 07:00 run writes the
+  first real gate heartbeat; next 09:35 card is the first live
+  single-delivery (one document + one 3-code text).
 - Deferred: D1-ONLINE (FotMob live flip), sidecar→`--proxy-stats` feed, bar re-derivation at ≥100 rows.
