@@ -8,23 +8,16 @@
  *
  *  Settlement is deterministic and family-scoped — only families we can settle
  *  purely from the final 1x2 score (match result / double chance / DNB / goals O/U /
- *  BTTS / team totals / correct score) are recorded. Corners, cards, Asian
- *  handicaps, half-scoped markets, and exotics are skipped+counted:
+ *  BTTS / team totals / correct score / asian_handicap) are recorded. Corners,
+ *  cards, half-scoped markets, and exotics are skipped+counted:
  *    - corners/cards need counts ResolutionRecord doesn't capture at all.
  *    - half-scoped markets need the half-time score, which ResolutionRecord
  *      doesn't carry either.
- *    - asian_handicap (audit fix, investigated but NOT closed): the price
- *      math is purely a function of (homeGoals, awayGoals) too — same as the
- *      settled families — but the handicap LINE isn't reliably recoverable
- *      at settlement time. engines/result.ts's parseAsianDesc reads the line
- *      from the outcome desc text ("Home (-0.5)") when present, but falls
- *      back to route.hcpNum — the market SPECIFIER — for bare "home"/"away"
- *      descs (feedDictionary.ts:231-238), and hcpNum is never persisted onto
- *      EVMarket/BetRecord. Settling only the desc-recoverable subset would
- *      silently bias the ledger toward whichever fraction of SportyBet's AH
- *      descs happen to embed the line — worse than a visible, honest skip.
- *      Closing this for real needs hcpNum/hcpScore threaded onto the stored
- *      pick at analysis time, a separate change to a size-capped hot path.
+ *    - asian_handicap [S1, CLOSED]: the line now rides the pick
+ *      (EVMarket.hcpLine, threaded from route.hcpNum at analysis time), so
+ *      AH settles as a pure (score, line) function — whole (push exact),
+ *      half (no push), quarter (half-win/half-loss splits). Picks without a
+ *      parsed line stay skipped+counted, never desc-parsed.
  *  `appendResolvedToLedger`'s per-family skip/settle breakdown (not just an
  *  aggregate count) makes this an explicit, auditable subset rather than a
  *  silent one — see its docstring. */
@@ -51,7 +44,7 @@ import { STORAGE_KEYS, withKeyLock } from "@oracle/storage";
  *  the WASM heap — same rationale as MAX_MANIFEST_HISTORY in analyze.ts. */
 export const DEFAULT_LEDGER_MAX = 2000;
 
-type SettleOutcome = "win" | "loss" | "push";
+type SettleOutcome = "win" | "loss" | "push" | "half-win" | "half-loss";
 
 /** The clean, single-outcome desc to settle from. Every EVMarket producer
  *  (execution/index.ts's per-family scanMarkets BLOCKs, its "AllMarkets Scan"
@@ -118,8 +111,40 @@ export function settlePick(
       const both = homeGoals > 0 && awayGoals > 0;
       return (yes ? both : !both) ? "win" : "loss";
     }
-    case "correct_score": {
-      // Same regex as engines/exotics.ts's priceCorrectScore — the only desc
+    case "asian_handicap": {
+      // [S1] Grade AH as a pure (score, line) function. The line rides the
+      // pick (EVMarket.hcpLine, threaded from the route — never parsed out
+      // of display text); the side resolves via sideOfDesc like every other
+      // family. Whole ball: push exact. Half ball: no push possible.
+      // Quarter ball: two half-stakes (floor/half-ceil split) combined —
+      // win+push = half-win, loss+push = half-loss (win+loss is impossible:
+      // the halves differ by exactly 0.5 on integer goal margins).
+      const line = (pick as { hcpLine?: unknown }).hcpLine;
+      if (typeof line !== "number" || !Number.isFinite(line)) return null;
+      const side = sideOfDesc(desc);
+      if (!side) return null;
+      const margin =
+        (side === "home" ? homeGoals : awayGoals) + line - (side === "home" ? awayGoals : homeGoals);
+      const settleHalf = (m: number): SettleOutcome | null => {
+        if (!Number.isInteger(m * 2)) return null;
+        if (m > 0) return "win";
+        if (m < 0) return "loss";
+        return "push";
+      };
+      const frac = line - Math.floor(line);
+      if (frac !== 0.25 && frac !== 0.75) {
+        return settleHalf(margin);
+      }
+      const lo = Math.floor(line * 2) / 2;
+      const first = settleHalf(margin - (line - lo));
+      const second = settleHalf(margin + (lo + 0.5 - line));
+      if (!first || !second) return null;
+      if (first === second) return first;
+      if (first === "win" || second === "win") return "half-win";
+      if (first === "loss" || second === "loss") return "half-loss";
+      return "push";
+    }
+    case "correct_score": {      // Same regex as engines/exotics.ts's priceCorrectScore — the only desc
       // shape that ever reaches a live pick (no "any other score" catch-all
       // is priced), so no other format needs handling here.
       const m = desc.match(/^(\d+)\s*[-:]\s*(\d+)$/);
@@ -129,7 +154,7 @@ export function settlePick(
       return h === homeGoals && a === awayGoals ? "win" : "loss";
     }
     default:
-      // corners / cards / asian_handicap / half / exotics — not settleable
+      // corners / cards / half / exotics — not settleable
       // from the final 1x2 score this round; see the file header for why
       // each specific family stays unsettled (data gap vs. line-recoverability
       // gap are different reasons, not one blanket "no data" bucket).
@@ -178,11 +203,23 @@ function overridesOf(rec: AnalysisRecord): string[] | undefined {
 function toBetRecord(rec: AnalysisRecord, res: ResolutionRecord): BetRecord | null {
   const pick = rec.deterministicTopPick;
   if (!pick) return null;
+  return betFromPick(pick, rec, res, true);
+}
+
+/** Shared builder: shipped picks go to the calibration ledger, discarded
+ *  (S2 pilot) to the counterfactual ledger with shipped:false. */
+function betFromPick(
+  pick: EVMarket,
+  rec: AnalysisRecord,
+  res: ResolutionRecord,
+  shipped: boolean,
+  idSuffix = ""
+): BetRecord | null {
   const outcome = settlePick(pick, res.homeGoals, res.awayGoals);
   if (!outcome) return null;
   const clv = res.realisedCLV ?? null;
   return {
-    id: rec.analysisId,
+    id: `${rec.analysisId}${idSuffix}`,
     status: "resolved",
     home: rec.home,
     away: rec.away,
@@ -190,6 +227,7 @@ function toBetRecord(rec: AnalysisRecord, res: ResolutionRecord): BetRecord | nu
     mp: pick.mp,
     odds: pick.odds,
     outcome,
+    shipped,
     homeGoals: res.homeGoals,
     awayGoals: res.awayGoals,
     closingOdds: clv != null && pick.odds ? pick.odds / (1 + clv) : undefined,
@@ -215,6 +253,31 @@ function toBetRecord(rec: AnalysisRecord, res: ResolutionRecord): BetRecord | nu
     segmentKey: rec.league && pick.family ? segmentKey(rec.league, pick.family) : undefined,
     epoch: rec.analysedAt ? rec.analysedAt.slice(0, 10) : undefined,
   };
+}
+
+/** [S2 pilot] Grade the top-K non-shipped legs per fixture as counterfactuals.
+ *  Ranked by rankingScore desc, excluding the shipped top pick (matched by
+ *  label+odds). Returns BetRecords with shipped:false — the caller writes
+ *  them to the counterfactual key ONLY. */
+export const COUNTERFACTUAL_TOP_K = 3;
+export function gradeDiscarded(
+  rec: AnalysisRecord,
+  res: ResolutionRecord,
+  k = COUNTERFACTUAL_TOP_K
+): BetRecord[] {
+  const shipped = rec.deterministicTopPick;
+  const keyOf = (m: EVMarket): string => `${m.label ?? ""}@${m.odds ?? 0}`;
+  const shippedKey = shipped ? keyOf(shipped) : null;
+  const cands = (rec.evMarkets ?? [])
+    .filter((m) => keyOf(m) !== shippedKey)
+    .sort((a, b) => (b.rankingScore ?? 0) - (a.rankingScore ?? 0))
+    .slice(0, k);
+  const out: BetRecord[] = [];
+  cands.forEach((m, i) => {
+    const bet = betFromPick(m, rec, res, false, `:cf${i}`);
+    if (bet) out.push(bet);
+  });
+  return out;
 }
 
 /** Per-family settle/skip counts from one appendResolvedToLedger call — makes
@@ -257,6 +320,24 @@ export async function appendResolvedToLedger(
     } else {
       skipped++;
       bump(rec?.deterministicTopPick?.family, "skipped");
+    }
+    // [S2 pilot] Grade the top-3 discarded legs into the SEPARATE
+    // counterfactual ledger — never into calibration (pricing factors must
+    // only learn from shipped picks). Same idempotency + bound discipline.
+    if (rec) {
+      const cfs = gradeDiscarded(rec, res);
+      if (cfs.length) {
+        await withKeyLock(STORAGE_KEYS.counterfactualLedger, async () => {
+          const existing =
+            (await storage.get<BetRecord[]>(STORAGE_KEYS.counterfactualLedger)) ?? [];
+          const byId = new Map<string, BetRecord>(existing.map((b) => [b.id ?? "", b]));
+          for (const b of cfs) byId.set(b.id!, b);
+          await storage.set(
+            STORAGE_KEYS.counterfactualLedger,
+            Array.from(byId.values()).slice(-maxLedger)
+          );
+        });
+      }
     }
   }
 

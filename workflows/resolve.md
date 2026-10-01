@@ -49,8 +49,10 @@ The catch: API-Football's free tier only accepts dates in a rolling window near 
 `errors` object, not a non-2xx status, so this must be checked explicitly). It can't
 backfill arbitrary old dates the way football-data.org can. Hence: API-Football first
 (broad coverage, narrow window), football-data.org as fallback (narrow coverage, any
-date) — `resolveRecords()` in `resolveFixtures.ts` tries them in that order and only
-moves to the fallback when the primary returns nothing for the date.
+date) — `resolveRecords()` in `resolveFixtures.ts` fetches both when both keys
+are present: fixtures found in both must AGREE on the exact score or they go
+to `conflicts` (fail-closed, never scored); fixtures found in only one source
+resolve normally so the ledger never shrinks for missing leagues (S6/C5).
 
 SportyBet (ORACLE's primary fixture/odds sidecar) was evaluated as a results source and
 rejected: its sidecar (`tools/scrape_fixtures.py`) only calls `pcUpcomingEvents` (excludes

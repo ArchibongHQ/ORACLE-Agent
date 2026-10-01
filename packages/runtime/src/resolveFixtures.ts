@@ -490,6 +490,14 @@ export interface EnrichedResolutionRecord extends ResolutionRecord {
 export interface ResolveResult {
   resolved: EnrichedResolutionRecord[];
   unmatched: string[]; // fixtureIds with no match in the API response
+  /** [S6] Fixtures both sources covered but with DIFFERENT scores — left
+   *  unresolved (fail-closed: a contested result is never scored) so a human
+   *  or the web-search consensus path can adjudicate. */
+  conflicts: Array<{
+    fixtureId: string;
+    primary: [number, number];
+    fallback: [number, number];
+  }>;
 }
 
 export async function resolveRecords(
@@ -500,26 +508,28 @@ export async function resolveRecords(
   closingSnapshotsByFixture?: Map<string, ClosingOddsSnapshot>,
   sharpOddsByFixture?: Map<string, SharpOddsRecord>
 ): Promise<ResolveResult> {
-  if (!records.length) return { resolved: [], unmatched: [] };
+  if (!records.length) return { resolved: [], unmatched: [], conflicts: [] };
 
   const runId = `resolve_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   // All records should be from the same date; use kickoff of first record
   const date = records[0]?.kickoff.slice(0, 10);
-  let matches: FDMatch[] = [];
+  let primary: FDMatch[] = [];
+  let fallback: FDMatch[] = [];
 
   // Primary: API-Football — one request covers every league globally, but the free
   // tier only accepts dates in a rolling window near "today" (returns null outside it).
   if (apiFootballKey) {
     const af = await fetchFinishedMatchesApiFootball(apiFootballKey, date);
-    if (af) matches = af.map(afToFdShape);
+    if (af) primary = af.map(afToFdShape);
   }
 
   // Fallback: football-data.org — only ~10 major leagues + World Cup, but accepts
-  // any date. Used when API-Football found nothing (no key, error, or date outside
-  // its window) and a football-data.org key is available.
-  if (!matches.length && footballDataApiKey) {
+  // any date. Fetched whenever keyed (not only when primary is empty) so the
+  // S6 agreement check can run on overlapping coverage. One bulk call per date
+  // either way — no per-fixture cost.
+  if (footballDataApiKey) {
     try {
-      matches = await fetchFinishedMatches(footballDataApiKey, date);
+      fallback = await fetchFinishedMatches(footballDataApiKey, date);
     } catch (_err) {
       // both sources exhausted — fall through; every record reports unmatched below
     }
@@ -527,9 +537,30 @@ export async function resolveRecords(
 
   const resolved: EnrichedResolutionRecord[] = [];
   const unmatched: string[] = [];
+  const conflicts: ResolveResult["conflicts"] = [];
 
   for (const record of records) {
-    const match = findMatch(record, matches);
+    const pHit = findMatch(record, primary);
+    const fHit = findMatch(record, fallback);
+    // [S6 + C5] Both covered: scores must agree or the fixture is contested
+    // (fail-closed). Single-covered: resolve normally — coverage must never
+    // shrink the ledger just because the second source lacks the league.
+    if (pHit && fHit) {
+      const ps = pHit.score.fullTime;
+      const fs = fHit.score.fullTime;
+      if (ps.home != null && ps.away != null && fs.home != null && fs.away != null) {
+        if (ps.home !== fs.home || ps.away !== fs.away) {
+          conflicts.push({
+            fixtureId: record.fixtureId,
+            primary: [ps.home, ps.away],
+            fallback: [fs.home, fs.away],
+          });
+          unmatched.push(record.fixtureId);
+          continue;
+        }
+      }
+    }
+    const match = pHit ?? fHit;
     if (!match) {
       unmatched.push(record.fixtureId);
       continue;
@@ -554,7 +585,7 @@ export async function resolveRecords(
     }
   }
 
-  return { resolved, unmatched };
+  return { resolved, unmatched, conflicts };
 }
 
 // ── Web-search consensus fallback (CLAUDE.md §6 no-data-blocker) ───────────────

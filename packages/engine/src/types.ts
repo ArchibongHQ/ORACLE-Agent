@@ -161,6 +161,10 @@ export interface EVMarket {
   family?: MarketFamily;
   mp: number; // model probability
   modelProb: number; // = mp   (kept for safety module compat)
+  /** [S1] Parsed Asian handicap line, threaded from the route (V3Route.hcpNum
+   *  via the assessment) so settlement can grade AH as a pure function.
+   *  Absent on every other family. */
+  hcpLine?: number;
   ip: number; // implied probability (1/odds)
   rawEdge: number; // mp - ip
   ev: number;

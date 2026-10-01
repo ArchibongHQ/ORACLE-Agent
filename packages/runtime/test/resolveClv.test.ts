@@ -134,8 +134,7 @@ describe("resolveRecords CLV integration", () => {
     vi.restoreAllMocks();
   });
 
-  it("resolveRecord produces realisedCLV when Odds API returns matching game", async () => {
-    // Minimal mocked Odds API response: Pinnacle h2h odds for Arsenal vs Chelsea
+  it("resolveRecord produces realisedCLV when Odds API returns matching game", async () => {    // Minimal mocked Odds API response: Pinnacle h2h odds for Arsenal vs Chelsea
     const oddsApiPayload: unknown = [
       {
         home_team: "Arsenal",
@@ -595,7 +594,7 @@ function baseRecord(overrides: Partial<Record<string, unknown>> = {}) {
 describe("resolveRecords API-Football primary source", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("resolves via API-Football without calling football-data.org", async () => {
+  it("resolves via API-Football while consulting football-data.org for agreement (S6)", async () => {
     const fdSpy = vi.fn();
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input instanceof Request ? input.url : input);
@@ -632,7 +631,9 @@ describe("resolveRecords API-Football primary source", () => {
     expect(resolved[0]!.actualResult).toBe("away");
     expect(resolved[0]!.homeGoals).toBe(1);
     expect(resolved[0]!.awayGoals).toBe(2);
-    expect(fdSpy).not.toHaveBeenCalled();
+    // [S6] The fallback IS consulted (one bulk call) for the agreement
+    // check — empty here, so the primary score stands uncontested.
+    expect(fdSpy).toHaveBeenCalledTimes(1);
   });
 
   it("falls back to football-data.org when API-Football rejects the date (free-plan window)", async () => {
@@ -904,5 +905,102 @@ describe("resolveRecords sharp-reference CLV (P1-4)", () => {
     // ...but realisedSharpClv is computed regardless, since it doesn't gate on liquidityTag.
     expect(res.realisedSharpClv).not.toBeNull();
     expect(res.realisedSharpClv!).toBeCloseTo(1 / 1.5 - 1 / 1.65, 6);
+  });
+});
+
+// ── S6 two-source reconciliation ─────────────────────────────────────────────
+describe("resolveRecords two-source agreement (S6)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const fdWin = {
+    matches: [
+      {
+        id: 1,
+        utcDate: "2026-06-01T15:00:00Z",
+        status: "FINISHED",
+        homeTeam: { name: "Arsenal FC" },
+        awayTeam: { name: "Chelsea FC" },
+        score: { fullTime: { home: 2, away: 1 } },
+      },
+    ],
+  };
+  const afWin = {
+    errors: {},
+    response: [
+      {
+        fixture: { date: "2026-06-01T15:00:00Z", status: { short: "FT" } },
+        teams: { home: { name: "Arsenal" }, away: { name: "Chelsea" } },
+        goals: { home: 2, away: 1 },
+      },
+    ],
+  };
+  const afDraw = {
+    errors: {},
+    response: [
+      {
+        fixture: { date: "2026-06-01T15:00:00Z", status: { short: "FT" } },
+        teams: { home: { name: "Arsenal" }, away: { name: "Chelsea" } },
+        goals: { home: 1, away: 1 },
+      },
+    ],
+  };
+
+  function mockBoth(afBody: unknown) {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const body = url.includes("api-sports.io") ? afBody : fdWin;
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+  }
+
+  function record() {
+    return {
+      fixtureId: "test-1",
+      home: "Arsenal",
+      away: "Chelsea",
+      league: "National League",
+      kickoff: "2026-06-01T15:00:00Z",
+      lambdaH: 1.5,
+      lambdaA: 1.2,
+      probabilities: { home: 0.5, draw: 0.28, away: 0.22 },
+      regime: "STANDARD",
+      rankingMode: "CONFIDENCE_WEIGHTED" as const,
+      evMarkets: [],
+      llmPick: null,
+      deterministicTopPick: null,
+      frozenOddsAtAnalysis: null,
+      liquidityTag: "CALIBRATION_ONLY" as const,
+      analysedAt: "2026-06-01T09:00:00Z",
+    };
+  }
+
+  it("agreeing sources resolve normally with empty conflicts", async () => {
+    mockBoth(afWin);
+    const { resolveRecords } = await import("../src/resolveFixtures.js");
+    const out = await resolveRecords([record()], "fd-key", undefined, "af-key");
+    expect(out.resolved).toHaveLength(1);
+    expect(out.unmatched).toHaveLength(0);
+    expect(out.conflicts).toHaveLength(0);
+  });
+
+  it("disagreeing sources fail closed: unmatched + conflict recorded, never scored", async () => {
+    mockBoth(afDraw);
+    const { resolveRecords } = await import("../src/resolveFixtures.js");
+    const out = await resolveRecords([record()], "fd-key", undefined, "af-key");
+    expect(out.resolved).toHaveLength(0);
+    expect(out.unmatched).toEqual(["test-1"]);
+    expect(out.conflicts).toEqual([{ fixtureId: "test-1", primary: [1, 1], fallback: [2, 1] }]);
+  });
+
+  it("single-source coverage still resolves (ledger never shrinks for missing leagues)", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(JSON.stringify(fdWin), { status: 200 })
+    );
+    const { resolveRecords } = await import("../src/resolveFixtures.js");
+    const out = await resolveRecords([record()], "fd-key");
+    expect(out.resolved).toHaveLength(1);
+    expect(out.conflicts).toHaveLength(0);
   });
 });
