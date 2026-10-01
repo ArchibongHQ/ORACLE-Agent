@@ -105,13 +105,21 @@ export async function sendTelegramDocument(
   // oracle-top39-bets-*.html (owner decision 2026-09-30). The legacy
   // fixtures-markets report must never reach Telegram — refuse at the
   // transport layer so no caller can re-introduce a second daily document.
-  // Returns true (not an error): the day's delivery is satisfied by the
-  // canonical report, not by this file.
+  //
+  // Returns FALSE — not true. This file was NOT sent, so the caller's
+  // `succeeded === total` check MUST see a non-delivery. Returning true here
+  // was the 2026-10-01 silent-non-delivery trap: the canonical pipeline threw,
+  // the fallback handed over ONLY this legacy file, the transport refused it
+  // AND returned true, so `sendDailyFixtureReport` counted 1/1 succeeded,
+  // stamped `fixtureReportDelivered` for the day, and every hourly retry then
+  // skipped — leaving the day with NO report and no self-heal. In the normal
+  // case the fallback never runs (the canonical report shipped via the primary
+  // path), so this change is inert there.
   if (fileName.startsWith("oracle-fixtures-markets-")) {
     process.stdout.write(
       `[notify] SINGLE-DELIVERY: refused non-canonical document ${fileName} (canonical is oracle-top39-bets-*.html)\n`
     );
-    return true;
+    return false;
   }
   // [v2-P1 F-03] Persistent, date-scoped dedupe. The in-memory
   // TelegramNotifier dedupe covers text only and dies on restart; documents

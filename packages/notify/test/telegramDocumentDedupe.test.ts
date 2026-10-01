@@ -76,16 +76,20 @@ describe("sendTelegramDocument ledger dedupe", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("non-canonical fixtures-markets files are refused without network", async () => {
+  it("non-canonical fixtures-markets files are refused without network and report NON-delivery", async () => {
     const legacy = join(dir, "oracle-fixtures-markets-2026-09-30.html");
     await writeFile(legacy, "<html>legacy</html>", "utf8");
+    // Returns false (NOT true): nothing was sent, so the caller must not count
+    // this file as a delivered leg of the day (2026-10-01 silent-non-delivery
+    // trap — a refusal that returned true falsely stamped the day delivered and
+    // suppressed every hourly retry).
     expect(
       await sendTelegramDocument("TOKEN", "CHAT", legacy, "cap", {
         sleep: noSleep,
         deliveryDate: "2026-09-30",
         ledgerRoot: dir,
       })
-    ).toBe(true);
+    ).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
