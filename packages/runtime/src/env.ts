@@ -487,6 +487,15 @@ export function buildConfig(
     // trap flags later) — distinct from v3Patterns above. "shadow" (default)
     // computes but never reorders; "on" applies the ranking boost.
     v62Patterns: parseTriState(env.ORACLE_V62_PATTERNS, "shadow"),
+    // [referee-cards-blend] Referee cards-rate nudge on the live cards mean
+    // (marketsV3/engines/cards.ts's refereeCardsAdjustment). Default OFF —
+    // unlike every other tri-state signal flag above, this one has ZERO
+    // walk-forward ledger evidence gating it (refereeCardsShadow.ts has run
+    // shadow-only since PR-25 with nothing promoting it), so it starts at
+    // the most conservative state rather than "shadow" like v3Ratings/
+    // v3Patterns/v62Patterns do. Flip to "shadow" first once real slates
+    // exist to observe the diagnostic-vs-live delta, "on" only after that.
+    v3RefereeCards: parseTriState(env.ORACLE_V3_REFEREE_CARDS, "off"),
   };
 }
 

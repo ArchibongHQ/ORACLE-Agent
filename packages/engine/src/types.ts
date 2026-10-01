@@ -487,6 +487,19 @@ export interface OracleConfig {
   v3XCarveout?: "off" | "shadow" | "on";
   // [patterns-engine Wave 1] Pattern/trend-detection gate mode (off | shadow | on), default shadow.
   v3Patterns?: "off" | "shadow" | "on";
+  // [referee-cards-blend] Referee cards-rate nudge on the live cards Poisson
+  // mean (marketsV3/engines/cards.ts's refereeCardsAdjustment, ±15% capped).
+  // Distinct from refereeCardsShadow.ts's always-on diagnostic, which never
+  // reads this flag. "off" (default) — the most conservative starting point:
+  // this signal is EPL-only coverage and has NO walk-forward ledger evidence
+  // gating it yet, unlike every other new-signal flag in this file that at
+  // least starts at "shadow". "shadow" is reserved for a future session once
+  // real slates exist to observe the diagnostic-vs-live delta (not yet
+  // functionally distinct from "off" this session — buildV3Input only
+  // forwards refereeCardsRate into ctx.cards when this is exactly "on").
+  // "on" = the adjustment actually nudges cardsMeans() — a deliberate,
+  // hand-flipped decision once evidence backs it, never a rollout default.
+  v3RefereeCards?: "off" | "shadow" | "on";
   // [Phase 2, two-tier slate] "on" (default) = delivered slate is the
   // pattern-first two-tier pool (buildTwoTierSlate); "legacy" = restores
   // summarizeBatch's pre-Phase-2 per-fixture-decision.primaryPick delivery

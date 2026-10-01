@@ -194,6 +194,8 @@ export {
   priceCardsLikeRange,
   priceCardsOutcome,
   priceCardsVariant,
+  REFEREE_CARDS_ADJ_MAX,
+  refereeCardsAdjustment,
 } from "./marketsV3/engines/cards.js";
 export type { V3CornersInput, V3CornersMeans } from "./marketsV3/engines/corners.js";
 export {

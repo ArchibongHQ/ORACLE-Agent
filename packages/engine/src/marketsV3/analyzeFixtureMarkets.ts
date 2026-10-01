@@ -146,10 +146,13 @@ export interface V3AllMarketsInput {
    *  scoreline frequencies (CalibrationMetrics.dynamicRhoParams, §8.1 NR-MLE).
    *  Falls back to the static getLeagueParams(league).baseRho when absent. */
   dynamicRho?: number;
-  /** PR-25 item 2, shadow-only (see refereeCardsShadow.ts header) — the
-   *  assigned referee's lake-computed shrunk cards-per-game rate
-   *  (StatsOverride.refereeCardsRate). Never affects cardsAvgH/cardsAvgA,
-   *  ctx.cards, or any priced cards outcome above — diagnostic-only input. */
+  /** PR-25 item 2 (see refereeCardsShadow.ts header) — the assigned
+   *  referee's lake-computed shrunk cards-per-game rate
+   *  (StatsOverride.refereeCardsRate). ALWAYS feeds the always-on shadow
+   *  diagnostic (refereeShadow below, computed against the unadjusted
+   *  baseline mean regardless of v3RefereeCards). Additionally nudges
+   *  ctx.cards/priced cards outcomes ONLY when v3RefereeCards === "on" (see
+   *  that field below) — never cardsAvgH/cardsAvgA themselves either way. */
   refereeCardsRate?: number;
   /** [patterns-engine Wave 2, Phase 0] Signed win/loss streak + last-5 points
    *  (see RunState.telemetry.streakH/A doc comment for provenance) — feeds
@@ -206,6 +209,14 @@ export interface V3AllMarketsInput {
    *  strength-scaled relaxed class_edge bar. See analyzeFixtureMarketsV3 below
    *  for where the fixture PatternInput is built and detectPatterns is called. */
   v3Patterns?: "off" | "shadow" | "on";
+  /** [referee-cards-blend] OracleConfig.v3RefereeCards — gates whether
+   *  refereeCardsRate above is forwarded into cardsMeans() (engines/cards.ts's
+   *  refereeCardsAdjustment, ±15% capped nudge). "off"/undefined/"shadow"
+   *  (undistinguished this session) — ctx.cards byte-identical to before this
+   *  work; "on" is the only state that actually nudges the mean. Never
+   *  affects refereeShadow's own reporting, which always compares against the
+   *  unadjusted baseline regardless of this flag. */
+  v3RefereeCards?: "off" | "shadow" | "on";
 }
 
 export interface V3MarketOutcomeAssessment extends V3AllMarketsAssessment {
@@ -260,11 +271,18 @@ export interface V3AllMarketsResult {
    *  whichever candidates they need into decide(). */
   evMarkets: EVMarket[];
   best: EVMarket | null;
-  /** PR-25 item 2, shadow-only (see refereeCardsShadow.ts header) — never
-   *  affects ctx.cards/evMarkets/best above. Null when either the cards
-   *  module is dormant (no cardsAvgH/cardsAvgA), no referee was
-   *  assigned/scraped for this fixture, or the divergence is below the
-   *  module's report threshold. */
+  /** PR-25 item 2 (see refereeCardsShadow.ts header) — ALWAYS computed
+   *  against the UNADJUSTED baseline cards mean (cardsAvgH+cardsAvgA before
+   *  any referee nudge), never against ctx.cards.total, so this keeps
+   *  reporting the true model-vs-referee divergence even when
+   *  v3RefereeCards === "on" has already pulled ctx.cards toward the
+   *  referee's rate — comparing against the post-nudge mean would make the
+   *  reported divergence shrink precisely because the nudge worked,
+   *  silently hiding the very signal this diagnostic exists to surface.
+   *  Never affects evMarkets/best above. Null when either the cards module
+   *  is dormant (no cardsAvgH/cardsAvgA), no referee was assigned/scraped
+   *  for this fixture, or the divergence is below the module's report
+   *  threshold. */
   refereeShadow: RefereeCardsShadowResult | null;
   /** PR-25 item 4, shadow-only (see finishingRegression.ts header) — never
    *  affects lambdas/evMarkets/best above. Empty candidates when neither side
@@ -688,7 +706,17 @@ export function analyzeFixtureMarketsV3(input: V3AllMarketsInput): V3AllMarketsR
       squadHeightH: input.squadHeightH,
       squadHeightA: input.squadHeightA,
     }),
-    cards: cardsMeans({ cardsAvgH: input.cardsAvgH, cardsAvgA: input.cardsAvgA }),
+    // [referee-cards-blend] refereeCardsRate is withheld (undefined) unless
+    // v3RefereeCards === "on" — "off"/undefined/"shadow" all leave cardsMeans()
+    // byte-identical to its pre-referee-blend behavior (refereeCardsAdjustment
+    // no-ops on an undefined rate). See refereeShadow below for why the
+    // diagnostic re-derives its OWN unadjusted baseline rather than reading
+    // ctx.cards.total here.
+    cards: cardsMeans({
+      cardsAvgH: input.cardsAvgH,
+      cardsAvgA: input.cardsAvgA,
+      refereeCardsRate: input.v3RefereeCards === "on" ? input.refereeCardsRate : undefined,
+    }),
     cornersCardsExt: input.v3CornersCardsExt !== false,
     shots: shotsMeans({ sotForH: input.sotForH, sotForA: input.sotForA }),
     totalsEmpirical: input.totalsEmpirical !== false,
@@ -934,8 +962,16 @@ export function analyzeFixtureMarketsV3(input: V3AllMarketsInput): V3AllMarketsR
     (a, b) => (b.tallyScore ?? 0) - (a.tallyScore ?? 0) || b.rankingScore - a.rankingScore
   );
 
+  // [referee-cards-blend] Deliberately NOT ctx.cards?.total — when
+  // v3RefereeCards === "on", ctx.cards has already been nudged toward
+  // refereeCardsRate, so comparing against it here would make the reported
+  // divergence collapse toward 0 exactly when the adjustment is doing its
+  // job, defeating the point of an independent diagnostic. Recomputed from
+  // the same raw cardsAvgH/A cardsMeans() already used for the pre-nudge
+  // baseline (cheap, pure function; no referee field passed here).
+  const cardsMeansBase = cardsMeans({ cardsAvgH: input.cardsAvgH, cardsAvgA: input.cardsAvgA });
   const refereeShadow = shadowRefereeCards({
-    modelCardsMean: ctx.cards?.total,
+    modelCardsMean: cardsMeansBase?.total,
     refereeCardsRate: input.refereeCardsRate,
   });
 

@@ -47,6 +47,17 @@ the live pipeline never regresses; all NEW selection logic lands in
 the Python engine completes shadow validation and is wired end-to-end
 (see "Canonical target" status above).
 
+### Governance: what "one engine" means during the cutover (D2)
+
+"One engine" is the end state (one holistic codebase, no duplicates), NOT a
+description of today. During Phase 3.4 the live path is TS + Python shadow:
+two implementations by design, with parity gates (direction agreement,
+ledger precision, full-board + AH-settlement parity) as the promotion
+contract. The cutover flag (`ORACLE_PYTHON_ENGINE`, to be registered in
+`workflows/markets_v3.md` when created) flips only on gate passage, with
+instant rollback to the byte-identical TS path. No second engine ships to
+users before then.
+
 ## Out of scope: Repo A (`ORACLE/scripts/oracle_goals_*.py`)
 
 A separate git repository; retirement happens there, not from this repo.
