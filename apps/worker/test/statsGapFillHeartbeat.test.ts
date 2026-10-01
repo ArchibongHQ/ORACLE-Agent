@@ -80,5 +80,8 @@ describe("statsGapFill gate heartbeat (F-04)", () => {
     expect(typeof state.statsGapFill.date).toBe("string");
     expect(state.statsGapFill.partial).not.toBe(true);
     expect(isStatsGapFillFreshForToday()).toBe(true);
-  });
+    // NEW-1: explicit 90s budget — under turbo fan-out this spawns stub
+    // scripts + mock layers and starved past the 30s package default;
+    // isolated it runs ~3s. Budget only, assertions untouched.
+  }, 90_000);
 });

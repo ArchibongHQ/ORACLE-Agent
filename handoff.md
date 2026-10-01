@@ -60,6 +60,84 @@ note vs recorded 200s — unresolvable offline); proxy fitted on goals
 overall-half held at 85 (ledger rows carry no overallScore — stated in JSON).
 
 ---
+# VERIFICATION ROUND 2 — independent audit of the implementation (2026-10-01)
+
+**Auditor:** a separate session (read-only probing + full test execution).
+**Branch/HEAD audited:** `feat/v2-one-report-one-engine` @ `ffed153`.
+**Method:** re-ran every suite independently; re-probed every Round-1 finding against the tree;
+ran a **cold** `turbo run lint typecheck test build --force`.
+
+## Fresh, independently reproduced numbers
+
+| Suite | Auditor's result |
+|---|---|
+| `python -m pytest tools/ -q` | **708 passed, 3 skipped** (FINAL.md says 702 — now 708; +7 audit tests) |
+| `@oracle/engine` tests | 77 files / **1513 tests pass** |
+| `@oracle/runtime` tests | 60 files / **942 tests pass** |
+| `@oracle/worker` tests | 20 files / **140 tests pass** |
+| `@oracle/notify` tests | 7 files / **113 tests pass** |
+| `biome check` (all packages) | **0 errors** (43 warnings, 31 infos) — "error-clean" is accurate |
+| `oracle_engine` selector proof | 4/4 pass |
+| **cold `turbo ... --force`** | **42/43 — FAILED** (`@oracle/worker#test`) — see NEW-1 |
+
+## Round-1 findings — status after the agent's fix commits
+
+| ID | Round-1 finding | Status now | Evidence (re-verified) |
+|---|---|---|---|
+| F-A | "Canonical" Python engine could not run (`ROOT = parents[1]` → `tools/`) | **FIXED** | `oracle_indep_run.py:38` = `parents[2]`; `python -m tools.oracle_engine.oracle_indep_run 2026-09-30` executes end-to-end and writes `.tmp/oracle_engine/oracle_indep_top39_<date>.{json,md}` |
+| F-B | `ENGINE_ROLES.md` declared a non-executable engine canonical, demoted the live TS pricer | **FIXED** | Doc now: "runnable and smoke-tested … but **not yet wired into any delivery pipeline** … Canonical = direction of travel … NOT yet the live path (audit F-B)" |
+| F-C | Evidence claimed no absolute sibling imports remained (false); one unguarded | **FIXED** | All three now `try: from .x import … except ImportError: from x import …` (relative-first, guarded fallback to standalone) |
+| F-D | Documented CLI entry broken (`ImportError: relative import`) | **FIXED** | Docstring → `python -m tools.oracle_engine.oracle_indep_run [YYYY-MM-DD]` |
+| F-E | Verbatim duplicate of Repo A with no drift guard | **FIXED** | `tools/oracle_engine/SOURCE_MANIFEST.md` + `test_manifest.py` (sha256 lock; CI fails if a file changes without the manifest) |
+| F-F | `pruneLedger` exported/tested but never called → ledger grew unbounded | **FIXED** | `apps/worker/src/index.ts:433` calls `pruneLedger(ledgerPath(ROOT), keep)` at startup |
+
+| ID | Round-1 finding | Status now | Evidence (re-verified) |
+|---|---|---|---|
+| F-G | `kind:"text"` unused → text deliveries not restart-safe | **FIXED** | `telegram.ts:192-215` — pre-send `alreadyDelivered` guard for code-carrying text; replies/alerts (no codes) still always send |
+| F-H | `goals_proxy` inert and weak (R² 0.16) with no enforcement | **FIXED** | `build_xg_table.py:291` `--proxy-r2-floor` default **0.30**; tier skipped below the floor (so it is correctly skipped today) |
+| F-I | `BOOKING_CODE_MAX_LEGS = 39` re-hardcoded a constant the plan called stale | **ADDRESSED — needs owner confirmation** | Comment is now an explicit owner ruling + "do NOT 'fix' this back to 50 without a new owner ruling" |
+| F-J | 12:00/13:00 punt retries deleted (plan's D2 default was *keep*) | **UNCHANGED — needs owner confirmation** | Single `punt-prompt@10:00-WAT` cron only |
+| F-K | Bar tightened `prob_gt` 0.65→0.85 on n=14 rows; `overall_gt` uncalibrated | **NOT ADDRESSED (documented as intentional)** | `docs/strong_bar_calibration.json` unchanged: `overall_gt 85` (fallback — "ledger rows carry no overallScore"), `prob_gt 0.85`, `n 14`, `precision 0.7143`, `confidence low`; REVIEW.md accepts it as data-derived |
+| F-L | "Green" was masked by CI `retry:1` | **PARTIALLY FIXED — see NEW-1** | Engine budgets widened to 60s/120s + JUnit flake tracking; **worker suite still fails cold** |
+| F-M | Retained worktrees made repo-wide search time out | **FIXED** | `.ignore` added containing `.claude/worktrees/` |
+
+## NEW findings from Round 2
+
+- **NEW-1 (High) — "43/43 cold gate green" is not reproducible.**
+  `pnpm turbo run lint typecheck test build --force` → **42/43; `@oracle/worker#test` FAILED**:
+  `Error: Test timed out in 30000ms`. The failing test is **the new F-04 proof test itself** —
+  `test/statsGapFillHeartbeat.test.ts > "a successful run writes the exact file the gate reads…"`.
+  It passes **in isolation at 2,947 ms**, i.e. ~10× parallel-load starvation — the same class the
+  agent widened budgets for in `packages/engine` but **not** in `apps/worker`.
+  → **Fix:** give that test an explicit budget (e.g. `}, 90_000)`) or raise the worker
+  `testTimeout`, mirroring the engine fix. Do not rely on `retry:1` to green it.
+- **NEW-2 (Low) — `python -m tools.oracle_engine.oracle_indep_run` emits a `RuntimeWarning`**
+  ("found in sys.modules after import of package … prior to execution") because
+  `tools/oracle_engine/__init__.py` eagerly imports the submodule. Cosmetic; a `__main__.py`
+  shim or a lazy `__init__` clears it.
+
+## Consolidated: genuinely DONE vs still OPEN
+
+**DONE and independently verified:** delivery ledger (document **and** text) with restart-safe
+dedupe and date pruning; F-04 heartbeat fix; canonical-document refusal (D1 =
+`oracle-top39-bets`); three booking codes with the `FULL_BOARD_ONLY` improvement; merit Top-5;
+STE sentence + flex flags; data-derived bar **wired** end-to-end (engine → pipeline → renderer);
+07:00 gapfill + 09:15 gate; engine merge made runnable with a sha256 drift lock; `.ignore`;
+heartbeat bounded and clean (1 key, 0 `probe-*` residue).
+
+**OPEN — engineering (agent):**
+1. Fix **NEW-1** so a cold gate is deterministically 43/43 (budget the F-04 test).
+2. **F-K:** re-derive the bar only once `overallScore` is persisted on settled rows (n≥100).
+   Until then the displayed bar is half-guessed; consider *lowering* `overall_gt` rather than
+   raising `prob_gt`, since the original defect was a **zero** STRONGLY counter.
+3. **NEW-2** warning (cosmetic).
+
+**OPEN — needs the OWNER to confirm in writing:**
+4. **F-I:** the 39-leg booking-code cap (the v2 plan said the ceiling was 50).
+5. **F-J:** deletion of the 12:00/13:00 punt retries.
+6. **D1-ONLINE:** flip FotMob to `/api/data/` against the live host; wire `--proxy-stats`.
+7. **Deploy:** restart worker/bot on merged code so the first real single-delivery ships.
+
 # CURRENT - 2026-09-30 (planning session): SELF-CONTAINED IMPLEMENTATION PLAN v2 - ONE REPORT, ONE ENGINE, THREE CODES
 
 > **Read this box first.** This is a **PLAN + probe report**, not an executed change. Nothing in the repo was modified by the session that produced it. The prior 2026-09-28 Episode-2 plan from this same file is preserved in full below and archived at `docs/HANDOFF_ARCHIVE_2026-09-28.md`.
