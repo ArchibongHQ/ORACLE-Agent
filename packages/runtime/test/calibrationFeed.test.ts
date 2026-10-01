@@ -271,12 +271,18 @@ describe("appendResolvedToLedger", () => {
         mk("double_chance", "Home or Draw", 6), // 4th — beyond top-3, ungraded
       ],
     };
-    const { appended } = await appendResolvedToLedger(mockStorage(store), [resolution("f1", 2, 1)], [rec]);
+    const { appended } = await appendResolvedToLedger(
+      mockStorage(store),
+      [resolution("f1", 2, 1)],
+      [rec]
+    );
     expect(appended).toBe(1);
     const ledger = (await store.get<BetRecord[]>(STORAGE_KEYS.calibrationLedger))!;
     expect(ledger).toHaveLength(1);
     expect(ledger[0]).toMatchObject({ id: "f1", shipped: true });
-    const cf = (await store.get<BetRecord[]>(STORAGE_KEYS.counterfactualLedger)) as BetRecord[] | null;
+    const cf = (await store.get<BetRecord[]>(STORAGE_KEYS.counterfactualLedger)) as
+      | BetRecord[]
+      | null;
     expect(cf).toHaveLength(3);
     expect(cf!.every((b) => b.shipped === false)).toBe(true);
     expect(cf!.map((b) => b.id).sort()).toEqual(["f1:cf0", "f1:cf1", "f1:cf2"]);

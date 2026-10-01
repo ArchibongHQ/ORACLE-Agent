@@ -50,6 +50,12 @@
 | REVIEW | `/gstack-review` over branch vs main | DONE_WITH_CONCERNS (3 findings fixed: FotMob breaker, under-implication, stale comment; 2 accepted observations) | `docs/evidence/REVIEW.md` |
 | VERIFY | test-until-green (`CI=true turbo run test`) | DONE (19/19 green after engine budget fix) | `docs/evidence/FINAL.md` |
 | VERIFY | independent-verifier-pass (cold lint+typecheck+test+build+pytest) | DONE (see FINAL matrix) | `docs/evidence/FINAL.md` |
+| Ph0 | Round-2 block committed; NEW-1 90s budget; NEW-2 `__main__` shim; worktrees absorbed (referee-cards blend + league averages); flag registry (FOTMOB_API, STRONG_BAR, CROWN*, PYTHON_ENGINE, AUDIT, DEVIG, DRAW); audit CI gate; punt suites green; SRL/esports + G9 verified pre-done | DONE | `docs/evidence/PHASE0.md` |
+| Ph1 | EV-primary crown (flagged) + band/gain scales + AH title + per-league rho + shippable gate + own-book bands + replay harness + objective docs + promotion bar + shared-tunables test | DONE | `docs/evidence/PHASE1.md` |
+| Ph2 | AH settlement (whole/half/quarter) + counterfactual ledger + two-source reconcile + settlement runbook (schema, stake decision, void policy, catch-up SOP) | DONE | `docs/evidence/PHASE2.md` |
+| Ph3 | Python shadow hook in pipeline + ORACLE_PYTHON_ENGINE reserved | DONE (A wired; B/C/D gated future) | `docs/evidence/PHASE3.md` |
+| Ph4 | DrawValue shadow diagnostic + draw_regime generalization + de-vig method trial + Skellam soundness suite | DONE (selection wiring gated) | `docs/evidence/PHASE4.md` |
+| Ph5 | Weibull PMF + tests (unwired) + blend reliability param + calibration no-flip recorded | DONE (trials ready; promotion gated) | `docs/evidence/PHASE5.md` |
 
 Deviations from v2 spec (with reason): booking buckets gained a
 FULL_BOARD_ONLY set (real 09-29 slate carries AH legs neither goals nor DC

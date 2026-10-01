@@ -124,7 +124,9 @@ export function settlePick(
       const side = sideOfDesc(desc);
       if (!side) return null;
       const margin =
-        (side === "home" ? homeGoals : awayGoals) + line - (side === "home" ? awayGoals : homeGoals);
+        (side === "home" ? homeGoals : awayGoals) +
+        line -
+        (side === "home" ? awayGoals : homeGoals);
       const settleHalf = (m: number): SettleOutcome | null => {
         if (!Number.isInteger(m * 2)) return null;
         if (m > 0) return "win";
@@ -144,7 +146,8 @@ export function settlePick(
       if (first === "loss" || second === "loss") return "half-loss";
       return "push";
     }
-    case "correct_score": {      // Same regex as engines/exotics.ts's priceCorrectScore — the only desc
+    case "correct_score": {
+      // Same regex as engines/exotics.ts's priceCorrectScore — the only desc
       // shape that ever reaches a live pick (no "any other score" catch-all
       // is priced), so no other format needs handling here.
       const m = desc.match(/^(\d+)\s*[-:]\s*(\d+)$/);

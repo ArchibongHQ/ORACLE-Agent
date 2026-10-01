@@ -134,7 +134,8 @@ describe("resolveRecords CLV integration", () => {
     vi.restoreAllMocks();
   });
 
-  it("resolveRecord produces realisedCLV when Odds API returns matching game", async () => {    // Minimal mocked Odds API response: Pinnacle h2h odds for Arsenal vs Chelsea
+  it("resolveRecord produces realisedCLV when Odds API returns matching game", async () => {
+    // Minimal mocked Odds API response: Pinnacle h2h odds for Arsenal vs Chelsea
     const oddsApiPayload: unknown = [
       {
         home_team: "Arsenal",
@@ -995,8 +996,8 @@ describe("resolveRecords two-source agreement (S6)", () => {
   });
 
   it("single-source coverage still resolves (ledger never shrinks for missing leagues)", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-      new Response(JSON.stringify(fdWin), { status: 200 })
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () => new Response(JSON.stringify(fdWin), { status: 200 })
     );
     const { resolveRecords } = await import("../src/resolveFixtures.js");
     const out = await resolveRecords([record()], "fd-key");
