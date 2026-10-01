@@ -54,7 +54,7 @@
 | Ph1 | EV-primary crown + band/gain scales + AH title + per-league rho + shippable gate + own-book bands + replay harness + objective docs + promotion bar + shared-tunables test | DONE (flip-on 16a8fc3: crown default ev; explicit `support` = rollback) | `docs/evidence/PHASE1.md` |
 | Ph2 | AH settlement (whole/half/quarter) + counterfactual ledger + two-source reconcile + settlement runbook (schema, stake decision, void policy, catch-up SOP) | DONE | `docs/evidence/PHASE2.md` |
 | Ph3 | Python shadow hook in pipeline + ORACLE_PYTHON_ENGINE cutover | DONE (flip-on 16a8fc3: default on — pre-slate run + agreement-first board merge, TS fallback; off/shadow keep legacy tail compare) | `docs/evidence/PHASE3.md` |
-| Ph4 | DrawValue diagnostic + draw_regime generalization + de-vig method trial + Skellam soundness suite | DONE (flip-on 16a8fc3: draw selection live default on both engines; devig default explicit shin; useSkellam default true — Skellam doc/code mismatch below stays open) | `docs/evidence/PHASE4.md` |
+| Ph4 | DrawValue diagnostic + draw_regime generalization + de-vig method trial + Skellam soundness suite | DONE (flip-on 16a8fc3: draw selection live default on both engines; devig default explicit shin; useSkellam default true — Skellam doc/code mismatch CLOSED 218c9c4) | `docs/evidence/PHASE4.md` |
 | Ph5 | Weibull PMF + tests (unwired) + blend reliability param + calibration ledger | DONE (flip-on 16a8fc3: calibration ledger promoted shadow→on; segment mode stays opt-in) | `docs/evidence/PHASE5.md` |
 
 > Post-flip consistency note (2026-10-01, flip-on 16a8fc3):
@@ -64,12 +64,16 @@
 > `slipPolicy.ts:275`) per the owner ruling "everything qualified, count in
 > label, 39 max". The 39-cap governs what ships; 50 governs internal board
 > size — do NOT "fix" 39 back to 50 without a new owner ruling.
-> **Known open item for the flip session — Skellam doc/code mismatch.**
-> `skellamAHCover` docstring says `line=-0.5 → P(home wins)`
-> (`math/index.ts:1719-1721`) but the predicate `k > line` admits k=0 draws
-> into "cover". Flipped live by default (`useSkellam=true`) with the
-> doc-or-predicate fix still owed. Canonical pytest: 740 passed, 3 skipped
-> (1 transient WinError-5 flake, green on re-run).
+> **CLOSED — Skellam doc/code mismatch (218c9c4).** The `skellamAHCover`
+> docstring now states the true semantics — `line=-0.5 → P(K≥0) = P(home
+> win OR draw)` (home +0.5 cover / 1X double-chance); `line=0 → P(K≥1) =
+> P(home wins outright)`; cover an AH spread `ahLine` via `line=-ahLine`
+> (home −0.5 → `line=+0.5`). The predicate `k > line` was always correct;
+> only the prose was wrong, so this was a doc fix — no live math changed. A
+> new test (`packages/engine/test/skellamShadow.test.ts`) pins the
+> decomposition `cover(-0.5) = P(home)+P(draw)` and
+> `cover(0) = P(home)`. Engine suite: 80 files / 1558 tests green. Canonical
+> pytest: 740 passed, 3 skipped (1 transient WinError-5 flake, green on re-run).
 
 Deviations from v2 spec (with reason): booking buckets gained a
 FULL_BOARD_ONLY set (real 09-29 slate carries AH legs neither goals nor DC
