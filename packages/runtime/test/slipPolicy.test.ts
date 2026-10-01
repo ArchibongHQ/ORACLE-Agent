@@ -256,6 +256,72 @@ describe("slipPolicy — EP2-8 (shadow)", () => {
     expect(() => buildBookingCodes(rows)).toThrow(/never skip silently/);
   });
 
+  it("buildBookingCodes: 2026-10-01 regression — corners/goal-bounds lines must not block delivery", () => {
+    // These EXACT marketTypes tripped the hard error live on 2026-10-01: the
+    // top39 pipeline fell back to the non-canonical workbook flow, the
+    // transport refused that document, and NO HTML report reached Telegram.
+    const rows = [
+      row({ home: "A", away: "B" }), // over15 → goals
+      row({
+        home: "C",
+        away: "D",
+        marketType: "corners_over_7_5",
+        market: "Total Corners Over 7.5",
+        odds: 1.8,
+        bookOdds: 1.8,
+      }),
+      row({
+        home: "E",
+        away: "F",
+        marketType: "gb_home_1_3",
+        market: "Goal Bounds - Home 1-3",
+        odds: 1.9,
+        bookOdds: 1.9,
+      }),
+      row({
+        home: "G",
+        away: "H",
+        marketType: "gb_away_1_3",
+        market: "Goal Bounds - Away 1-3",
+        odds: 2.0,
+        bookOdds: 2.0,
+      }),
+    ];
+    const codes = buildBookingCodes(rows); // must NOT throw
+    const full = codes.find((c) => c.kind === "full-board");
+    const goals = codes.find((c) => c.kind === "goals-only");
+    expect(full?.legs).toHaveLength(4);
+    // Goal-bounds ride the goals code; corners are full-board-only (no DC leg
+    // on this board ⇒ no dc12 code).
+    expect(goals?.legs.map((l) => l.marketType).sort()).toEqual([
+      "gb_away_1_3",
+      "gb_home_1_3",
+      "over15",
+    ]);
+    expect(codes.find((c) => c.kind === "dc12-only")).toBeUndefined();
+  });
+
+  it("buildBookingCodes: every known-family line resolves (no latent hard error)", () => {
+    // A spread across families/lines the previous exact-set enumeration missed
+    // (the engine's MarketType union carries ~150 entries; the sets listed ~30).
+    const known = [
+      "ah_away_minus15",
+      "ah_home_plus35",
+      "corners_over_9_5",
+      "shots_over_4_5",
+      "gb_home_0_1",
+      "dnb_home",
+      "dc12_and_over25",
+      "htft_draw_home",
+      "home_either_half",
+      "btts_yes",
+    ];
+    const rows = known.map((mt, i) =>
+      row({ home: `H${i}`, away: `A${i}`, marketType: mt, market: mt })
+    );
+    expect(() => buildBookingCodes(rows)).not.toThrow();
+  });
+
   it("buildBookingCodes: empty board yields nothing, never an empty ticket", () => {
     expect(buildBookingCodes([])).toEqual([]);
   });

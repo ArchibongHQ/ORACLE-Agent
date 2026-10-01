@@ -326,18 +326,76 @@ const FULL_BOARD_ONLY_MARKET_TYPES = new Set([
   "ah_away_plus05",
 ]);
 
+/** Family-aware classifier for the three booking buckets.
+ *
+ *  Exact membership in the three sets is consulted FIRST (those encode
+ *  deliberate per-line decisions and must never be overridden), then the
+ *  ENGINE'S OWN market families are mapped by prefix. A marketType matching
+ *  neither still returns `null` and the caller STILL throws — so a genuinely
+ *  new MARKET FAMILY is surfaced for a human, while a new LINE inside an
+ *  already-known family (`corners_over_9_5`, `gb_home_0_1`, `shots_over_4_5`,
+ *  `ah_away_minus15`, `dnb_home`, …) can never block the daily delivery again.
+ *
+ *  Regression this prevents (2026-10-01): the canonical HTML never rendered
+ *  because `corners_over_7_5`, `gb_home_1_3` and `gb_away_1_3` tripped the hard
+ *  error, the pipeline fell back to the (non-canonical) workbook flow, and the
+ *  transport then refused that document — so NO report reached Telegram. The
+ *  earlier enumeration only listed the 2026-09-29 slate's exact types, while
+ *  the engine's MarketType union carries ~150 (the whole AH ladder, every
+ *  corners/shots line, all goal-bounds bands). */
+function bucketOf(marketType: string): "goals" | "dc12" | "full" | null {
+  const s = marketType;
+  if (GOALS_MARKET_TYPES.has(s)) return "goals";
+  if (DC12_MARKET_TYPES.has(s)) return "dc12";
+  if (FULL_BOARD_ONLY_MARKET_TYPES.has(s)) return "full";
+  // ── Family prefixes (mirrors the engine's engineFamilyOf) ────────────────
+  if (s === "dc1x_and_over25" || s === "dc12_and_over25" || s === "dcx2_and_over25") return "full"; // DC ∧ goals combos — neither a pure goals nor a pure DC leg
+  if (s.startsWith("ah_")) return "full"; // entire Asian-handicap ladder
+  if (s.startsWith("gb_")) return "goals"; // Goal Bounds (team goals band)
+  if (s.startsWith("bh_")) return "goals"; // Both Halves Under 1.5
+  if (s.startsWith("corners_")) return "full"; // corner totals (not goals / DC)
+  if (s.startsWith("shots_")) return "goals"; // shots-on-target totals
+  if (s.startsWith("team_")) return "goals"; // team totals
+  if (s.startsWith("btts")) return "goals";
+  if (s.startsWith("fh_")) return "goals"; // first-half totals
+  if (s.startsWith("sh_")) return "goals"; // second-half totals (sh_dc_* caught above)
+  if (s.startsWith("dc") || s.startsWith("dnb")) return "dc12";
+  if (s.startsWith("over") || s.startsWith("under")) return "goals";
+  if (
+    s === "home_or_over25" ||
+    s === "away_or_over25" ||
+    s === "home_or_under25" ||
+    s === "away_or_under25" ||
+    s === "home_either_half" ||
+    s === "away_either_half"
+  )
+    return "goals";
+  if (
+    s === "1" ||
+    s === "x" ||
+    s === "2" ||
+    s === "1x2" ||
+    s === "home" ||
+    s === "draw" ||
+    s === "away" ||
+    s === "match_result" ||
+    s === "match_result_draw" ||
+    s === "home_to_qualify" ||
+    s === "away_to_qualify" ||
+    s.startsWith("htft_")
+  )
+    return "full"; // outright / qualification / half-time-full-time — full-board only
+  return null;
+}
+
 export function buildBookingCodes(
   boardRows: readonly SlipRow[],
   maxLegs = BOOKING_CODE_MAX_LEGS
 ): BookingCode[] {
   const bookableRows = bookable(boardRows);
   if (bookableRows.length === 0) return [];
-  const unmapped = bookableRows.filter(
-    (r) =>
-      !GOALS_MARKET_TYPES.has(String(r.marketType ?? "")) &&
-      !DC12_MARKET_TYPES.has(String(r.marketType ?? "")) &&
-      !FULL_BOARD_ONLY_MARKET_TYPES.has(String(r.marketType ?? ""))
-  );
+  const unmapped = bookableRows.filter((r) => bucketOf(String(r.marketType ?? "")) === null);
+
   if (unmapped.length > 0) {
     throw new Error(
       `[slipPolicy] ${unmapped.length} bookable leg(s) match no booking-code bucket — ` +
@@ -369,13 +427,13 @@ export function buildBookingCodes(
   const goals = toCode(
     "goals-only",
     "Goals only",
-    bookableRows.filter((r) => GOALS_MARKET_TYPES.has(String(r.marketType ?? "")))
+    bookableRows.filter((r) => bucketOf(String(r.marketType ?? "")) === "goals")
   );
   if (goals) out.push(goals);
   const dc = toCode(
     "dc12-only",
     "DC / 1-2 only",
-    bookableRows.filter((r) => DC12_MARKET_TYPES.has(String(r.marketType ?? "")))
+    bookableRows.filter((r) => bucketOf(String(r.marketType ?? "")) === "dc12")
   );
   if (dc) out.push(dc);
   return out;
