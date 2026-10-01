@@ -1151,6 +1151,34 @@ export async function runTop39Pipeline(
     }
   }
 
+  // [Phase 3.4-A] Python-engine shadow run — best-effort, never blocks
+  // delivery. Runs the canonical-direction engine against the same sidecar
+  // AFTER the board artifact lands; outputs go to .tmp/oracle_engine/ (never
+  // the delivery path). Parity evaluation (direction agreement, ledger
+  // precision, full-board + AH-settlement parity) is a weekly manual review
+  // until the promotion gates pass — see ENGINE_ROLES.md. Skipped when the
+  // harness failed (no board to compare against) or in slip-only runs.
+  if (!harnessFailed) {
+    try {
+      const py = opts.pythonBin ?? process.env.PYTHON_BIN ?? "python";
+      const shadow = spawn(py, ["-m", "tools.oracle_engine.oracle_indep_run", date], {
+        cwd: root,
+        stdio: ["ignore", "ignore", "pipe"],
+        timeout: 10 * 60_000,
+      });
+      let shadowErr = "";
+      shadow.stderr.on("data", (d: Buffer) => {
+        shadowErr += d.toString();
+      });
+      await new Promise<void>((resolve) => shadow.on("close", () => resolve()));
+      process.stdout.write(
+        `[pipeline] python-shadow exit=${shadow.exitCode ?? "?"}${shadowErr ? ` ${shadowErr.slice(0, 500).trim()}` : ""}\n`
+      );
+    } catch (err) {
+      process.stdout.write(`[pipeline] python-shadow skipped: ${String(err).slice(0, 200)}\n`);
+    }
+  }
+
   return {
     date,
     jsonPath,

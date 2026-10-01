@@ -99,6 +99,7 @@ Implement `all-markets-analysis-prompt-v3` (owner-supplied spec) as deterministi
 | `ORACLE_STRONG_BAR` | unset | (v2-P8) Inline `overall,prob` override (e.g. `85,0.85`); applies only when the JSON file is absent/invalid. |
 | `ORACLE_AUDIT` | `shadow` | (C7) Independent Python audit slot (09:45 WAT): `off` skips; `shadow` runs `audit_run.py` + renderer to `.tmp/audit/`, never gates the board (fail-open — the card already shipped); `on` reserved for future audit-gated delivery. Runtime veto deliberately absent: owner rule is the card always arrives; enforcement lives in CI (parity tests) — see E1 note below. |
 | `ORACLE_CROWN_OBJECTIVE` | `support` | (Phase 1.1) Python-engine crown objective: `support` = legacy most-weightedSupport (byte-identical); `ev` = EV leads, support tiebreak, hard +EV floor, AH championship, band-discounted + gain-scaled support. Promotes only on shadow-replay + ledger parity per PROMOTION_CHECKLIST.md. |
+| `ORACLE_PYTHON_ENGINE` | `off` | (Phase 3.4, reserved) Python-engine cutover: `off` = TS board only + best-effort shadow compare (always runs, never blocks); `shadow` = reserved; `on` = NOT IMPLEMENTED — flips only on parity-gate passage with its own PR + rollback drill. |
 
 Rollback: set `ORACLE_MARKETS_V3=off` for the whole engine, or flip any single v4 flag above to its `off`/`1.0` value — each PR is independently reversible. The legacy `scanMarkets` path in `packages/engine/src/execution/index.ts` was never touched by this work.
 
