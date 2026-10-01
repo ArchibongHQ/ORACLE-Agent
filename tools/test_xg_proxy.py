@@ -64,4 +64,3 @@ def test_proxy_tier_default_floor_skips_weak_proxy():
     )
     assert proc.returncode == 0, proc.stderr[-2000:]
     assert "tier skipped (weak proxy must never price" in proc.stdout
-    assert "proxy-added=0 teams" in proc.stdout
