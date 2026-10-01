@@ -7,7 +7,7 @@
 | `pnpm turbo run lint` | GREEN (11/11; fixed my import/format debt + 5 pre-existing biome errors: worker `env` unused, runtime `pDraw`/template/`.mjs` cleanups, engine export order) |
 | `pnpm turbo run typecheck` | GREEN (all packages; verified per-package + in-gate) |
 | `pnpm turbo run lint typecheck test build` (CI=true, cold, independent-verifier-pass) | 43/43 GREEN |
-| `python -m pytest tools/ -q` | 736 passed, 3 skipped (pre-existing skips) |
+| `python -m pytest tools/ -q` | 740 passed, 3 skipped (pre-existing skips; 1 transient WinError-5 file-lock flake in `test_daily_store.py` on the full parallel run — 8/8 on isolated re-run) |
 | engine suite sequential | 77 files / 1513 tests ALL PASS (31.97s) |
 
 ## The 2 flakes (proven environmental, fixed by budget hardening)

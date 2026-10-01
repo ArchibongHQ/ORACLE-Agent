@@ -45,17 +45,31 @@
 | P9 | `AGENTS.md` + `docs/SKILLS_INVENTORY.md` (12 skills); no `.md` renames | DONE | `docs/evidence/P9.md` |
 | P10 | `HANDOFF.md` is the single tracker (this section); old checklist is a stub | DONE | `docs/evidence/P10.md` |
 | FINAL | `pnpm turbo run lint typecheck test build` green | DONE (lint+typecheck+build green; tests green modulo 2 proven parallel flakes) | `docs/evidence/FINAL.md` |
-| FINAL | `python -m pytest tools/ -q` green | DONE (736 passed, 3 skipped) | `docs/evidence/FINAL.md` |
+| FINAL | `python -m pytest tools/ -q` green | DONE (740 passed, 3 skipped; 1 transient WinError-5 file-lock flake in test_daily_store on the full run, 8/8 on isolated re-run) | `docs/evidence/FINAL.md` |
 | FINAL | Worker restarted on merged code; one document + one text delivered | DONE 2026-10-01 ~02:19 WAT: stale PIDs 9908/9928/20484 killed (elevated RunAs), 60 probe keys cleaned, fresh tree verified live (web :8787 HTTP 200, bot heartbeat fresh, worker start-stamp fresh); first real delivery at next 09:35 card | `docs/evidence/FINAL.md` |
 | REVIEW | `/gstack-review` over branch vs main | DONE_WITH_CONCERNS (3 findings fixed: FotMob breaker, under-implication, stale comment; 2 accepted observations) | `docs/evidence/REVIEW.md` |
 | VERIFY | test-until-green (`CI=true turbo run test`) | DONE (19/19 green after engine budget fix) | `docs/evidence/FINAL.md` |
 | VERIFY | independent-verifier-pass (cold lint+typecheck+test+build+pytest) | DONE (see FINAL matrix) | `docs/evidence/FINAL.md` |
 | Ph0 | Round-2 block committed; NEW-1 90s budget; NEW-2 `__main__` shim; worktrees absorbed (referee-cards blend + league averages); flag registry (FOTMOB_API, STRONG_BAR, CROWN*, PYTHON_ENGINE, AUDIT, DEVIG, DRAW); audit CI gate; punt suites green; SRL/esports + G9 verified pre-done | DONE | `docs/evidence/PHASE0.md` |
-| Ph1 | EV-primary crown (flagged) + band/gain scales + AH title + per-league rho + shippable gate + own-book bands + replay harness + objective docs + promotion bar + shared-tunables test | DONE | `docs/evidence/PHASE1.md` |
+| Ph1 | EV-primary crown + band/gain scales + AH title + per-league rho + shippable gate + own-book bands + replay harness + objective docs + promotion bar + shared-tunables test | DONE (flip-on 16a8fc3: crown default ev; explicit `support` = rollback) | `docs/evidence/PHASE1.md` |
 | Ph2 | AH settlement (whole/half/quarter) + counterfactual ledger + two-source reconcile + settlement runbook (schema, stake decision, void policy, catch-up SOP) | DONE | `docs/evidence/PHASE2.md` |
-| Ph3 | Python shadow hook in pipeline + ORACLE_PYTHON_ENGINE reserved | DONE (A wired; B/C/D gated future) | `docs/evidence/PHASE3.md` |
-| Ph4 | DrawValue shadow diagnostic + draw_regime generalization + de-vig method trial + Skellam soundness suite | DONE (selection wiring gated) | `docs/evidence/PHASE4.md` |
-| Ph5 | Weibull PMF + tests (unwired) + blend reliability param + calibration no-flip recorded | DONE (trials ready; promotion gated) | `docs/evidence/PHASE5.md` |
+| Ph3 | Python shadow hook in pipeline + ORACLE_PYTHON_ENGINE cutover | DONE (flip-on 16a8fc3: default on — pre-slate run + agreement-first board merge, TS fallback; off/shadow keep legacy tail compare) | `docs/evidence/PHASE3.md` |
+| Ph4 | DrawValue diagnostic + draw_regime generalization + de-vig method trial + Skellam soundness suite | DONE (flip-on 16a8fc3: draw selection live default on both engines; devig default explicit shin; useSkellam default true — Skellam doc/code mismatch below stays open) | `docs/evidence/PHASE4.md` |
+| Ph5 | Weibull PMF + tests (unwired) + blend reliability param + calibration ledger | DONE (flip-on 16a8fc3: calibration ledger promoted shadow→on; segment mode stays opt-in) | `docs/evidence/PHASE5.md` |
+
+> Post-flip consistency note (2026-10-01, flip-on 16a8fc3):
+> **F-10 resolved — no live contradiction.** Board ceiling stays 50
+> (`boardCounts.ceiling`, `top39Pipeline.ts:767`) while the delivered
+> full-board booking code caps at 39 (`BOOKING_CODE_MAX_LEGS`,
+> `slipPolicy.ts:275`) per the owner ruling "everything qualified, count in
+> label, 39 max". The 39-cap governs what ships; 50 governs internal board
+> size — do NOT "fix" 39 back to 50 without a new owner ruling.
+> **Known open item for the flip session — Skellam doc/code mismatch.**
+> `skellamAHCover` docstring says `line=-0.5 → P(home wins)`
+> (`math/index.ts:1719-1721`) but the predicate `k > line` admits k=0 draws
+> into "cover". Flipped live by default (`useSkellam=true`) with the
+> doc-or-predicate fix still owed. Canonical pytest: 740 passed, 3 skipped
+> (1 transient WinError-5 flake, green on re-run).
 
 Deviations from v2 spec (with reason): booking buckets gained a
 FULL_BOARD_ONLY set (real 09-29 slate carries AH legs neither goals nor DC
