@@ -60,9 +60,8 @@ const MIN_PROB_FLOOR = 0.55;
 const MAX_ODDS = 3.5;
 
 export function evaluateDnb(input: DnbInput): DnbVerdict {
-  const { outcome, modelHomePct, modelDrawPct, modelAwayPct } = input;
+  const { outcome, modelHomePct, modelAwayPct } = input;
   const pHome = modelHomePct / 100;
-  const pDraw = modelDrawPct / 100;
   const pAway = modelAwayPct / 100;
 
   const denom = pHome + pAway;

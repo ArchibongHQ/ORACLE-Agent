@@ -41,8 +41,9 @@ import type { BatchSummary } from "@oracle/notify";
 import {
   buildNotifiers,
   formatSummaryText,
-  mimeForFile,
   notifyAll,
+  sendTelegramDocument,
+  sendTelegramText,
   summarizeBatch,
 } from "@oracle/notify";
 import {
@@ -202,17 +203,13 @@ const TOKEN = () => env.TELEGRAM_BOT_TOKEN ?? "";
 const CHAT_ID = () => getAdminId();
 
 async function sendTo(chatId: string, text: string): Promise<void> {
+  // [v2-P1 F-02] Was a private tgRequest POST to api.telegram.org, bypassing
+  // @oracle/notify — bot-originated sends were invisible to the shared retry
+  // policy and 429 handling. Now delegates; replies are interactive and always
+  // send (no ledger — the ledger lives in the document path only).
   const token = TOKEN();
   if (!token) return;
-  try {
-    await tgRequest(API(token, "sendMessage"), {
-      method: "POST",
-      body: JSON.stringify({ chat_id: chatId, text, parse_mode: "Markdown" }),
-      timeoutMs: 10_000,
-    });
-  } catch {
-    /* best-effort */
-  }
+  await sendTelegramText(token, chatId, text);
 }
 
 async function sendMessage(text: string): Promise<void> {
@@ -220,23 +217,16 @@ async function sendMessage(text: string): Promise<void> {
 }
 
 async function sendDocumentTo(chatId: string, filePath: string, caption: string): Promise<void> {
+  // [v2-P1 F-02] Was a private fetch POST, bypassing @oracle/notify (no
+  // retry policy, no ledger). Now delegates — the shared transport enforces
+  // the SINGLE-DELIVERY LAW (refuses oracle-fixtures-markets-*) and the
+  // date-scoped ledger, so a bot /report re-send can never double-deliver.
   const token = TOKEN();
   if (!token || !existsSync(filePath)) return;
-  try {
-    const fileName = filePath.split(/[\\/]/).pop() ?? "report.bin";
-    const form = new FormData();
-    const blob = new Blob([readFileSync(filePath)], { type: mimeForFile(fileName) });
-    form.append("chat_id", chatId);
-    form.append("caption", caption);
-    form.append("document", blob, fileName);
-    await fetch(API(token, "sendDocument"), {
-      method: "POST",
-      body: form,
-      signal: AbortSignal.timeout(30_000),
-    });
-  } catch {
-    /* best-effort */
-  }
+  await sendTelegramDocument(token, chatId, filePath, caption, {
+    deliveryDate: new Date().toISOString().slice(0, 10),
+    ledgerRoot: ROOT,
+  });
 }
 
 /** Send a split fixture-report file set (fixtures file + 0..n markets parts)
@@ -1320,7 +1310,7 @@ async function handleMessage(chatId: string, text: string): Promise<void> {
 // Public outbound helpers (called by worker cron)
 // ══════════════════════════════════════════════════════════════════════════════
 
-/** Sends the named prompt for one of the two daily punt slips (see
+/** Sends the named prompt for one of the three daily booking-code slips (see
  *  packages/runtime/src/puntState.ts SLIP_LABELS). Matching back to a slip is
  *  order-based — replies have no slip identifier of their own, so whichever
  *  slip is still pending gets closed by the next code reply, in slip order. */

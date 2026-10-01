@@ -3,6 +3,13 @@ import { createHash } from "node:crypto";
 import { request as httpsRequest } from "node:https";
 import { isRetriableNetworkError, withRetry } from "@oracle/engine";
 import {
+  alreadyDelivered,
+  type DeliveryRecord,
+  hashContent,
+  ledgerPath,
+  recordDelivery,
+} from "./deliveryLedger.js";
+import {
   defaultSleep,
   parseRetryAfter,
   retryDelayMs,
@@ -176,8 +183,40 @@ ${text}`)
     const pending = this.inflight.get(key);
     if (pending) return pending;
 
+    // [audit F-G] The booking-code text is a report delivery, not a reply:
+    // consult the persistent ledger (date + content hash) so a restarted
+    // worker cannot re-send today's codes. Summaries without codes
+    // (alerts, prompts, replies) always send.
+    let textRecord: Pick<DeliveryRecord, "date" | "kind" | "contentHash"> | null = null;
+    let textLedger = "";
+    if (summary.bookingCode || summary.bookingCodes?.length) {
+      textLedger = ledgerPath(process.cwd());
+      textRecord = { date: summary.date, kind: "text", contentHash: hashContent(text) };
+      if (alreadyDelivered(textLedger, textRecord)) {
+        process.stdout.write(
+          `[notify] text with booking code(s) already delivered for ${summary.date} — skipped\n`
+        );
+        return;
+      }
+    }
+
     const run = this.sendNotify(url, text).then(() => {
       this.recentSends.set(key, Date.now());
+      // [audit F-G] Persistent date-scoped guard for the report deliverable
+      // (booking-code text). Replies/alerts carry no codes and always send;
+      // the code-carrying text is refused across restarts like documents.
+      if (textRecord) {
+        try {
+          recordDelivery(textLedger, {
+            ...textRecord,
+            subject: "text",
+            byteLength: Buffer.byteLength(text, "utf8"),
+            at: new Date().toISOString(),
+          } satisfies DeliveryRecord);
+        } catch {
+          /* ledger must never fail a delivered message */
+        }
+      }
     });
     this.inflight.set(key, run);
     try {

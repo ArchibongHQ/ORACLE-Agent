@@ -311,6 +311,10 @@ export function v3AssessmentsToEvMarkets(
         stakeAmt: stake * opts.bankroll,
         rankingScore: a.adjustedEdge,
         varianceMod: opts.varMultiplier,
+        // [S1] Carry the parsed AH line through to the settled pick.
+        ...(a.family === "asian_handicap" && typeof a.hcpLine === "number"
+          ? { hcpLine: a.hcpLine }
+          : {}),
       };
     })
     .sort((a, b) => b.rankingScore - a.rankingScore);

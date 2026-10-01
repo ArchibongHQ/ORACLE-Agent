@@ -20,7 +20,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { varianceBandFor } from "@oracle/engine";
+import { parseStrongBar, resetStrongBar, setStrongBar, varianceBandFor } from "@oracle/engine";
 import { bindStakeGrade, gradeRow, strengthIndex, tallyScoreToCount } from "./confidenceGrade.js";
 import { splitHtmlIntoParts, TELEGRAM_HTML_BUDGET_BYTES } from "./fixtureWorkbook.js";
 import { buildGovernance } from "./governance.js";
@@ -34,7 +34,7 @@ import {
 import { kickoffGateCensus, stampKickoffGateRow } from "./kickoffGate.js";
 import { buildLearningRows } from "./learningLoop.js";
 import {
-  buildExtraTickets,
+  buildBookingCodes,
   buildShadowSlip,
   buildSlipTicketPicks,
   resolveSlipPolicyMode,
@@ -59,6 +59,139 @@ function teamSlugOf(team: string): string {
   for (const ch of lowered) s += /[\p{L}\p{N}]/u.test(ch) ? ch : "_";
   while (s.includes("__")) s = s.replace(/__/g, "_");
   return s.replace(/^_+|_+$/g, "");
+}
+
+// ── [Phase 3.4 cutover — ORACLE_PYTHON_ENGINE] ──────────────────────────────
+// Tri-state cutover for the canonical Python engine
+// (-m tools.oracle_engine.oracle_indep_run). Default ON since the 2026-10-01
+// owner flip-on: the pipeline runs the Python engine BEFORE the TS slate
+// merge and USES its board (agreement-first merge below, fail-open to
+// TS-only on any failure). `shadow` (reserved) and `off` keep the legacy
+// tail shadow-compare run that never blocks delivery.
+export type PythonEngineMode = "on" | "shadow" | "off";
+export function parsePythonEngineMode(raw: string | undefined): PythonEngineMode {
+  const v = (raw ?? "").trim().toLowerCase();
+  if (v === "off" || v === "shadow") return v;
+  return "on";
+}
+
+/** Read the Python engine's board artifact for the date. Null on any miss
+ *  (missing file, malformed JSON, no top39 array) so the caller falls back
+ *  to the TS-only board — never throws, never blocks delivery. */
+export function loadPythonBoard(root: string, date: string): Array<Record<string, unknown>> | null {
+  try {
+    const p = join(root, ".tmp", "oracle_engine", `oracle_indep_top39_${date}.json`);
+    if (!existsSync(p)) return null;
+    const parsed = JSON.parse(readFileSync(p, "utf8")) as { top39?: unknown };
+    return Array.isArray(parsed.top39) ? (parsed.top39 as Array<Record<string, unknown>>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Run the Python engine synchronously for the date, then load its board.
+ *  Best-effort: any spawn/read failure ⇒ null (TS-only fallback). */
+export async function runPythonEngineBoard(args: {
+  root: string;
+  date: string;
+  pythonBin?: string;
+}): Promise<Array<Record<string, unknown>> | null> {
+  try {
+    const py = args.pythonBin ?? process.env.PYTHON_BIN ?? "python";
+    const proc = spawn(py, ["-m", "tools.oracle_engine.oracle_indep_run", args.date], {
+      cwd: args.root,
+      stdio: ["ignore", "ignore", "pipe"],
+      timeout: 10 * 60_000,
+    });
+    let err = "";
+    proc.stderr.on("data", (d: Buffer) => {
+      err += d.toString();
+    });
+    await new Promise<void>((resolve) => proc.on("close", () => resolve()));
+    process.stdout.write(
+      `[pipeline] python-engine exit=${proc.exitCode ?? "?"}${err ? ` ${err.slice(0, 500).trim()}` : ""}\n`
+    );
+    if (proc.exitCode !== 0) return null;
+    return loadPythonBoard(args.root, args.date);
+  } catch (err) {
+    process.stdout.write(`[pipeline] python-engine skipped: ${String(err).slice(0, 200)}\n`);
+    return null;
+  }
+}
+
+const normTeam = (s: unknown): string =>
+  String(s ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+/** Coarse family for cross-engine agreement: the two engines name markets
+ *  differently ("Over 2.5" vs "TOTAL GOALS OVER 2.5"), so agreement is
+ *  fixture + family, never string equality on the market label. */
+function coarseFamilyOf(kind: "ts" | "py", row: Record<string, unknown>): string {
+  if (kind === "py") {
+    const g = String(row.familyGroup ?? "").toUpperCase();
+    if (g === "GOALS" || g === "TEAM") return "goals";
+    if (g === "BTTS") return "btts";
+    if (g === "DIRECTIONAL" || g === "AH") return "directional";
+    const fam = String(row.family ?? row.marketName ?? "").toUpperCase();
+    if (/TOTAL|TEAM.*OVER|1H TOTAL|2H TOTAL/.test(fam)) return "goals";
+    if (/BTTS/.test(fam)) return "btts";
+    if (/RESULT|HANDICAP|HALF\/RESULT|DOUBLE|DNB/.test(fam)) return "directional";
+    if (/CORNER/.test(fam)) return "corners";
+    if (/CARD/.test(fam)) return "cards";
+    return "other";
+  }
+  const mt = String(row.marketType ?? "").toLowerCase();
+  if (/^(over|under|team_|fh_|sh_|home_or_|away_or_|dc1x_and|dc12_and|dcx2_and)/.test(mt))
+    return "goals";
+  if (mt.startsWith("btts")) return "btts";
+  if (/^(match_result|dc_|dnb_|ah_)/.test(mt)) return "directional";
+  if (mt.startsWith("corners")) return "corners";
+  if (mt.startsWith("shots")) return "shots";
+  const mkt = String(row.market ?? "").toLowerCase();
+  if (/over|under|btts|total/.test(mkt)) return "goals";
+  if (/corner/.test(mkt)) return "corners";
+  if (/card|booking/.test(mkt)) return "cards";
+  return "other";
+}
+
+/** Merge the Python board into the TS selection: rows present on BOTH
+ *  boards (same fixture + same coarse family) are stamped `pythonAgree` and
+ *  ordered first (stable — relative order within each partition unchanged);
+ *  TS-only rows keep their exact relative order behind them. Pure function
+ *  (test seam); the pipeline falls back to the untouched TS board when the
+ *  Python board is null/empty. */
+export function applyPythonBoardAgreement<T extends { home: string; away: string; market: string }>(
+  tsRows: T[],
+  pyRows: Array<Record<string, unknown>>
+): { rows: Array<T & { pythonAgree?: boolean }>; agreed: number } {
+  if (pyRows.length === 0) return { rows: tsRows.map((r) => ({ ...r })), agreed: 0 };
+  const pyKeys = new Set<string>();
+  for (const p of pyRows) {
+    const h = normTeam(p.home);
+    const a = normTeam(p.away);
+    const fam = coarseFamilyOf("py", p);
+    pyKeys.add(`${h}|${a}::${fam}`);
+    pyKeys.add(`${a}|${h}::${fam}`);
+  }
+  let agreed = 0;
+  const stamped: Array<T & { pythonAgree?: boolean }> = tsRows.map((r) => {
+    const key = `${normTeam(r.home)}|${normTeam(r.away)}::${coarseFamilyOf("ts", r as unknown as Record<string, unknown>)}`;
+    if (pyKeys.has(key)) {
+      agreed++;
+      return { ...r, pythonAgree: true as const };
+    }
+    return { ...r };
+  });
+  // Stable agreement-first partition (Array.prototype.sort is stable).
+  const rows = stamped
+    .map((r, i) => ({ r, i }))
+    .sort(
+      (x, y) => Number(y.r.pythonAgree === true) - Number(x.r.pythonAgree === true) || x.i - y.i
+    )
+    .map((e) => e.r);
+  return { rows, agreed };
 }
 
 export interface Top39PipelineResult {
@@ -88,6 +221,10 @@ export interface Top39PipelineResult {
   harnessFailed?: boolean;
   /** [2026-09-17 E10b] Rows withheld by the quarantine (0 unless enforced). */
   quarantinedCount?: number;
+  /** [Phase 3.4 cutover] Python-engine board merge receipt (mode on only):
+   *  rows read from the Python board artifact + rows in agreement. Absent
+   *  when the flag is off/shadow or the board failed to load (TS fallback). */
+  pythonBoard?: { rows: number; agreed: number };
 }
 
 function loadCalibrationFactor(root: string): number | undefined {
@@ -149,6 +286,19 @@ export async function runTop39Pipeline(
   const index = await loadSportyBetIndex(date);
   if (!index?.events?.length) return null; // caller decides the no-fixtures UX
 
+  // [v2-P8 F-09] Apply the data-derived STRONGLY bar before the slate runs.
+  // Best-effort: absent/invalid JSON ⇒ the 85 / 0.65 fallback (logged).
+  try {
+    const barPath = join(root, "docs", "strong_bar_calibration.json");
+    const bar = parseStrongBar(existsSync(barPath) ? readFileSync(barPath, "utf8") : undefined);
+    setStrongBar(bar);
+    process.stdout.write(
+      `[pipeline] STRONG-BAR: overall > ${bar.overallGt} AND prob > ${(bar.probGt * 100).toFixed(0)}%\n`
+    );
+  } catch {
+    resetStrongBar();
+  }
+
   const newsByTeam = await buildNewsByTeam(index.events, date);
   const lakeBaselines = loadLakeBaselines();
   const consensusByEvent = loadConsensusByEvent(root);
@@ -159,6 +309,15 @@ export async function runTop39Pipeline(
   // the BLOCKED flag into the slate (consensus zeroed, logged engine-side).
   const webGateBlocked = platformByFixture.size === 0;
   const calibrationFactor = loadCalibrationFactor(root);
+
+  // [Phase 3.4 cutover] ORACLE_PYTHON_ENGINE=on (default): run the canonical
+  // Python engine FIRST so its board can merge into the TS selection below.
+  // Best-effort — any failure ⇒ null ⇒ TS-only board (fail-open, logged).
+  const pythonMode = parsePythonEngineMode(process.env.ORACLE_PYTHON_ENGINE);
+  const pythonBoard =
+    pythonMode === "on"
+      ? await runPythonEngineBoard({ root, date, pythonBin: opts.pythonBin })
+      : null;
 
   const slate = runOracleBetMarketSlate(index.events, {
     date,
@@ -174,8 +333,21 @@ export async function runTop39Pipeline(
     ...(calibrationFactor != null ? { calibrationFactor } : {}),
   });
 
-  const selected = slate.selectedTop39 ?? [];
-  const selectedSet = new Set(selected);
+  const slateSelected = slate.selectedTop39 ?? [];
+  // [Phase 3.4 cutover] When the Python board loaded, agreement rows sort
+  // first (stable) and carry the pythonAgree stamp; TS-only rows keep their
+  // exact relative order. Null/empty board ⇒ byte-identical TS selection.
+  const pythonMerge =
+    pythonBoard != null ? applyPythonBoardAgreement(slateSelected, pythonBoard) : null;
+  if (pythonMerge) {
+    process.stdout.write(
+      `[pipeline] python-engine merge: board rows=${pythonBoard!.length} agreed=${pythonMerge.agreed}/${slateSelected.length}\n`
+    );
+  } else if (pythonMode === "on") {
+    process.stdout.write(`[pipeline] python-engine merge: no board — TS-only fallback\n`);
+  }
+  const selected = pythonMerge?.rows ?? slateSelected;
+  const selectedSet = new Set(slateSelected);
   // ── [2026-09-14 E7+E9 — v3 X/H-7/B-6] Computed Confidence grade + Strength
   // Index. One computed answer for "what is best?": every row is graded
   // (A/B/C) from the seated family's tally count, the scoring-row sample
@@ -553,11 +725,10 @@ export async function runTop39Pipeline(
     };
   });
   const shadowSlip = slipMode === "off" ? null : buildShadowSlip(slipInputRows, slipMode);
-  // Owner-requested extra display tickets (full board + mega-combo). Computed
-  // whenever the slip is (shadow or on); published in the artifact, booked
-  // only on the on-path below.
-  const extraTickets =
-    slipMode === "off" || !shadowSlip ? [] : buildExtraTickets(slipInputRows, shadowSlip);
+  // [v2-P3 owner 2026-09-30] Exactly three booking codes (full-board ≤39,
+  // goals-only, dc12-only). Computed whenever the slip is (shadow or on);
+  // published in the artifact, booked only on the on-path below.
+  const bookingCodes = slipMode === "off" ? [] : buildBookingCodes(slipInputRows);
   if (shadowSlip) {
     process.stdout.write(
       `[pipeline] SLIP-SHADOW (${shadowSlip.mode}): singles=${shadowSlip.singles.length} ` +
@@ -608,6 +779,11 @@ export async function runTop39Pipeline(
     fixturesAnalyzed: slate.fixturesAnalyzed,
     viableCount: slate.viableCount,
     fixtureCount: slate.fixtureCount ?? selectedSet.size,
+    // [Phase 3.4 cutover] Python-board merge receipt (mode on + board
+    // loaded only); absent ⇒ TS-only board (flag off/shadow or fallback).
+    ...(pythonMerge && pythonBoard
+      ? { pythonBoard: { mode: pythonMode, rows: pythonBoard.length, agreed: pythonMerge.agreed } }
+      : {}),
     // [EP2-7] Kickoff-gate proof: the split the card states, stamped from the
     // pipeline clock. Absent only on pre-EP2-7 payloads (renderer states that).
     kickoffGate: kickoffGateCensus(
@@ -617,9 +793,9 @@ export async function runTop39Pipeline(
       (slate.fixtureReports ?? []).map((fr) => (fr as { status?: string }).status),
       pipelineNow
     ),
-    // [EP2-8] The Step-7 slip + extra display tickets, published in the
+    // [EP2-8] The Step-7 slip + three booking codes, published in the
     // artifact; booked only on the on-path below (slipMode == "on").
-    ...(shadowSlip ? { slipPolicy: { ...shadowSlip, extraTickets } } : {}),
+    ...(shadowSlip ? { slipPolicy: { ...shadowSlip, bookingCodes } } : {}),
     // [EP2-11] Governance census — Step 10.4/10.5 as computed data. Always
     // computed (report-only text, no behaviour): coverage, quarantine, the
     // outlier screen's rank-effect overlap, PI/harness/funnel quotes and the
@@ -825,10 +1001,9 @@ export async function runTop39Pipeline(
               legs,
               single: false,
             })),
-            // Owner-requested extras: informational display slips, booked on
-            // the same path so their codes are real, labelled so the card
-            // cannot misread them as the policy ticket.
-            ...extraTickets.map((t) => ({ label: t.label, legs: t.legs, single: false })),
+            // [v2-P3 owner 2026-09-30] The three booking codes, booked on the
+            // same path so their codes are real. Exactly three, labelled.
+            ...bookingCodes.map((t) => ({ label: t.label, legs: t.legs, single: false })),
           ];
         const ticketResults: Array<{
           label: string;
@@ -1059,7 +1234,7 @@ export async function runTop39Pipeline(
       feedToday: fh?.todayCount ?? 0,
       boarded: boardRows.length,
     };
-    writeFileSync(join(root, ".tmp", "sidecar_completeness.jsonl"), JSON.stringify(sample) + "\n", {
+    writeFileSync(join(root, ".tmp", "sidecar_completeness.jsonl"), `${JSON.stringify(sample)}\n`, {
       flag: "a",
     });
   } catch (sampleErr) {
@@ -1140,6 +1315,35 @@ export async function runTop39Pipeline(
     }
   }
 
+  // [Phase 3.4-A] Python-engine shadow run — best-effort, never blocks
+  // delivery. Runs the canonical-direction engine against the same sidecar
+  // AFTER the board artifact lands; outputs go to .tmp/oracle_engine/ (never
+  // the delivery path). Parity evaluation (direction agreement, ledger
+  // precision, full-board + AH-settlement parity) is a weekly manual review
+  // until the promotion gates pass — see ENGINE_ROLES.md. Skipped when the
+  // harness failed (no board to compare against), in slip-only runs, or when
+  // ORACLE_PYTHON_ENGINE=on already ran the engine pre-slate for the merge.
+  if (!harnessFailed && pythonMode !== "on") {
+    try {
+      const py = opts.pythonBin ?? process.env.PYTHON_BIN ?? "python";
+      const shadow = spawn(py, ["-m", "tools.oracle_engine.oracle_indep_run", date], {
+        cwd: root,
+        stdio: ["ignore", "ignore", "pipe"],
+        timeout: 10 * 60_000,
+      });
+      let shadowErr = "";
+      shadow.stderr.on("data", (d: Buffer) => {
+        shadowErr += d.toString();
+      });
+      await new Promise<void>((resolve) => shadow.on("close", () => resolve()));
+      process.stdout.write(
+        `[pipeline] python-shadow exit=${shadow.exitCode ?? "?"}${shadowErr ? ` ${shadowErr.slice(0, 500).trim()}` : ""}\n`
+      );
+    } catch (err) {
+      process.stdout.write(`[pipeline] python-shadow skipped: ${String(err).slice(0, 200)}\n`);
+    }
+  }
+
   return {
     date,
     jsonPath,
@@ -1151,6 +1355,9 @@ export async function runTop39Pipeline(
     /** [2026-09-17 E10b] Rows withheld by the quarantine (0 unless enforced). */
     quarantinedCount: quarantinedRows.length,
     ...(webGate != null ? { webGate } : {}),
+    ...(pythonMerge && pythonBoard
+      ? { pythonBoard: { rows: pythonBoard.length, agreed: pythonMerge.agreed } }
+      : {}),
     ...(webGate?.status === "BLOCKED" ? { deviationRiskRows: deviationRiskRows(boardRows) } : {}),
     ...(harness ? { harness } : {}),
     ...(harnessFailed ? { harnessFailed: true } : {}),

@@ -381,7 +381,8 @@ export async function sendDailyFixtureReport(): Promise<void> {
           partPaths[i] as string,
           truncateCaption(
             `ORACLE — Low-Variance Top-50 (${pipeline.selectedCount} picks, ${pipeline.viableCount} viable) — ${today}. Full per-fixture stats, news intel and gap provenance inside the report.${partSuffix}`
-          )
+          ),
+          { deliveryDate: today, ledgerRoot: ROOT }
         );
         if (ok) succeeded++;
       }
@@ -517,7 +518,8 @@ export async function sendDailyFixtureReport(): Promise<void> {
             env.TELEGRAM_BOT_TOKEN as string,
             env.TELEGRAM_CHAT_ID as string,
             result.htmlPartPaths[i] as string,
-            `ORACLE fixtures & markets (open in browser — tap a fixture to expand its markets) — ${today} (${result.fixtureCount} fixtures)${partSuffix} [markets pending]\n${formatXgCoverageNote(result.xgCoverage)}${dataHealthLine ? `\n${dataHealthLine}` : ""}${result.slateGreenFlagProfile ? `\n${result.slateGreenFlagProfile}` : ""}`
+            `ORACLE fixtures & markets (open in browser — tap a fixture to expand its markets) — ${today} (${result.fixtureCount} fixtures)${partSuffix} [markets pending]\n${formatXgCoverageNote(result.xgCoverage)}${dataHealthLine ? `\n${dataHealthLine}` : ""}${result.slateGreenFlagProfile ? `\n${result.slateGreenFlagProfile}` : ""}`,
+            { deliveryDate: today, ledgerRoot: ROOT }
           );
           if (sent) partsSent++;
         }
@@ -600,7 +602,7 @@ export async function sendDailyFixtureReport(): Promise<void> {
     if (hasCreds) {
       // [2026-08-22 HTML-split] The consolidated HTML may exceed Telegram's
       // 50MB sendDocument limit on a fully-enriched slate (confirmed live:
-      // 59MB rejected). htmlPartPaths is [page] when it fits, else the
+      // 50MB sendDocument cap; 59 MB was the rejected file, not the limit). htmlPartPaths is [page] when it fits, else the
       // fixture-boundary part files — each delivered with its own caption.
       const total = result.htmlPartPaths.length;
       // Track actual delivery outcome — sendTelegramDocument reports
@@ -615,7 +617,8 @@ export async function sendDailyFixtureReport(): Promise<void> {
             result.htmlPartPaths[i] as string,
             truncateCaption(
               `ORACLE fixtures & markets (open in browser — tap a fixture to expand its markets) — ${today} (${result.fixtureCount} fixtures)${partSuffix}\n${formatXgCoverageNote(result.xgCoverage)}${dataHealthLine ? `\n${dataHealthLine}` : ""}${result.slateGreenFlagProfile ? `\n${result.slateGreenFlagProfile}` : ""}${i === 0 && topPicksSummary ? `\n${topPicksSummary}` : ""}${i === 0 && topBankersSummary ? `\n\n${topBankersSummary}` : ""}`
-            )
+            ),
+            { deliveryDate: today, ledgerRoot: ROOT }
           )
         ) {
           succeeded++;

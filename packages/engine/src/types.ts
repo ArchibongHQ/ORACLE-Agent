@@ -161,6 +161,10 @@ export interface EVMarket {
   family?: MarketFamily;
   mp: number; // model probability
   modelProb: number; // = mp   (kept for safety module compat)
+  /** [S1] Parsed Asian handicap line, threaded from the route (V3Route.hcpNum
+   *  via the assessment) so settlement can grade AH as a pure function.
+   *  Absent on every other family. */
+  hcpLine?: number;
   ip: number; // implied probability (1/odds)
   rawEdge: number; // mp - ip
   ev: number;
@@ -207,7 +211,7 @@ export interface OracleConfig {
   bankroll: number;
   rankingMode?: RankingMode; // default CONFIDENCE_WEIGHTED
   useBivariatePoisson?: boolean; // PRD §8.1, default false
-  useSkellam?: boolean; // PRD §8.2, default false
+  useSkellam?: boolean; // PRD §8.2, default true (owner flip-on 2026-10-01; explicit false opts out)
   useNegBinom?: boolean; // NB overdispersion in score marginals, default false
   nbDispersion?: number; // NB dispersion param r (default 10; larger → closer to Poisson)
   useMCRuin?: boolean; // blend simulated ruin probability into varMultiplier, default false
@@ -401,7 +405,7 @@ export interface OracleConfig {
   //              per-(league,family)-segment factor once that segment clears
   //              its own significanceAcceptGate (minN 300, effect 0.002),
   //              falling back to the existing global factor otherwise.
-  // Default "shadow" (ORACLE_CALIBRATION_LEDGER) for the first 1-2 weeks.
+  // Default "on" since the 2026-10-01 owner flip-on (ORACLE_CALIBRATION_LEDGER).
   calibrationLedger?: "off" | "shadow" | "on" | "segment";
   // [refactor P0-2] Market-anchored blend (v5 §5.8): the de-vigged market price
   // is the prior, the model adjusts it. Three-state:
@@ -487,6 +491,17 @@ export interface OracleConfig {
   v3XCarveout?: "off" | "shadow" | "on";
   // [patterns-engine Wave 1] Pattern/trend-detection gate mode (off | shadow | on), default shadow.
   v3Patterns?: "off" | "shadow" | "on";
+  // [referee-cards-blend] Referee cards-rate nudge on the live cards Poisson
+  // mean (marketsV3/engines/cards.ts's refereeCardsAdjustment, ±15% capped).
+  // Distinct from refereeCardsShadow.ts's always-on diagnostic, which never
+  // reads this flag. "on" (default since the 2026-10-01 owner flip-on — was
+  // off): the adjustment nudges cardsMeans() live. "off" restores the
+  // pre-blend behavior byte-identically (rollback); "shadow" runs the
+  // diagnostic without the nudge (not functionally distinct from "off" yet —
+  // buildV3Input only forwards refereeCardsRate into ctx.cards when this is
+  // exactly "on"). Coverage caveat stands: the rate is EPL-only, other
+  // leagues fall back to the unadjusted mean.
+  v3RefereeCards?: "off" | "shadow" | "on";
   // [Phase 2, two-tier slate] "on" (default) = delivered slate is the
   // pattern-first two-tier pool (buildTwoTierSlate); "legacy" = restores
   // summarizeBatch's pre-Phase-2 per-fixture-decision.primaryPick delivery

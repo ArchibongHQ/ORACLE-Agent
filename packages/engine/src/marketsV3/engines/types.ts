@@ -82,17 +82,25 @@ export interface V3Price {
  *  w = EMPIRICAL_BLEND_W by default; when a sample size `n` is supplied
  *  (PR-3, sample-scaled), w = EMPIRICAL_BLEND_W × min(n,5)/5 — a thin recent
  *  sample earns less trust. n omitted or ≥5 (the common case — recentGoals is
- *  a last-5 window) reproduces the original flat 0.3 weight exactly. */
+ *  a last-5 window) reproduces the original flat 0.3 weight exactly.
+ *  Phase 5.2 league segmentation: optional `reliability` ∈ [0,1] scales w
+ *  (unreliable-league empirical counts less); default 1 = byte-identical. */
 export const EMPIRICAL_BLEND_W = 0.3;
 export const EMPIRICAL_BLEND_N_CAP = 5;
 
-export function blendEmpirical(model: number, empirical: number | undefined, n?: number): number {
+export function blendEmpirical(
+  model: number,
+  empirical: number | undefined,
+  n?: number,
+  reliability = 1
+): number {
   if (empirical === undefined || !Number.isFinite(empirical)) return model;
   const e = Math.min(1, Math.max(0, empirical));
+  const r = Number.isFinite(reliability) ? Math.min(1, Math.max(0, reliability)) : 1;
   const w =
-    n !== undefined && Number.isFinite(n)
+    (n !== undefined && Number.isFinite(n)
       ? EMPIRICAL_BLEND_W *
         (Math.min(Math.max(n, 0), EMPIRICAL_BLEND_N_CAP) / EMPIRICAL_BLEND_N_CAP)
-      : EMPIRICAL_BLEND_W;
+      : EMPIRICAL_BLEND_W) * r;
   return model * (1 - w) + e * w;
 }

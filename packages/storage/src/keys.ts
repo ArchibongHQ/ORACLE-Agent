@@ -10,6 +10,9 @@ export const STORAGE_KEYS = {
   // Phase 2 — scored history ledger
   analysisRecords: "oracle_v2026_analysis",
   resolutionRecords: "oracle_v2026_resolution",
+  // S2 pilot — counterfactual ledger: graded-but-discarded legs, kept OUT of
+  // the calibration ledger so selection metrics never pollute pricing factors.
+  counterfactualLedger: "oracle_v2026_counterfactual",
   // §11A — run manifests
   runManifests: "oracle_v2026_manifests",
   // PR-8a — T-30m closing-odds re-snapshot (real CLV / steam-signal capture)

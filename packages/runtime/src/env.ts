@@ -404,9 +404,9 @@ export function buildConfig(
     v3ShotsOu: env.ORACLE_V3_SHOTS_OU?.toLowerCase() !== "off",
     // PR-6: R10 goals cross-check on the all-markets batch — off skips the hook.
     v3GoalsCrossCheck: env.ORACLE_V3_GOALS_CROSSCHECK?.toLowerCase() !== "off",
-    // PR-7: calibration feedback loop (off|shadow|on, default shadow). Write side
-    // settles resolved picks into the ledger in shadow+on; read side only applies
-    // calibFactor/isotonic when "on".
+    // PR-7: calibration feedback loop (off|shadow|on, default on since the
+    // 2026-10-01 flip-on). Write side settles resolved picks into the ledger
+    // in shadow+on; read side only applies calibFactor/isotonic when "on".
     calibrationLedger: parseCalibrationMode(env.ORACLE_CALIBRATION_LEDGER),
     // PR-8 posture A: skip the paid draft LLM cascade when v3 supplied candidates
     // (arbiter still reviews top-N). Default on — ORACLE_V3_DETERMINISTIC_DRAFT=off
@@ -487,6 +487,16 @@ export function buildConfig(
     // trap flags later) — distinct from v3Patterns above. "shadow" (default)
     // computes but never reorders; "on" applies the ranking boost.
     v62Patterns: parseTriState(env.ORACLE_V62_PATTERNS, "shadow"),
+    // [referee-cards-blend] Referee cards-rate nudge on the live cards mean
+    // (marketsV3/engines/cards.ts's refereeCardsAdjustment). PROMOTED
+    // 2026-10-01 by owner flip-on: default ON (was off). Explicit
+    // ORACLE_V3_REFEREE_CARDS=off restores the pre-blend behavior
+    // byte-identically; =shadow runs the diagnostic without the nudge.
+    v3RefereeCards: parseTriState(env.ORACLE_V3_REFEREE_CARDS, "on"),
+    // [PRD §8.2 Skellam cross-check] PROMOTED 2026-10-01 by owner flip-on:
+    // default ON (was unset ⇒ off at the execution call-site). Explicit
+    // ORACLE_USE_SKELLAM=off restores the matrix-only baseline.
+    useSkellam: env.ORACLE_USE_SKELLAM?.toLowerCase() !== "off",
   };
 }
 
@@ -501,17 +511,18 @@ function parseTriState(
   return dflt;
 }
 
-/** ORACLE_CALIBRATION_LEDGER → off|shadow|on|segment. Default shadow (write-only,
- *  no live behaviour change) for the initial rollout window; explicit off
- *  disables the write side too. [Wave 2] "segment" is the per-segment live mode
- *  (WS2-A) — calibFactorFor returns a segment-specific factor once its gate
- *  passes, global factor otherwise; ops flip to it only after verifying one
- *  clean slate of dual raw_p/calib_p persistence post-Wave-2. Unknown values
- *  fall back to the safe shadow default. */
+/** ORACLE_CALIBRATION_LEDGER → off|shadow|on|segment. PROMOTED 2026-10-01
+ *  by owner flip-on: default ON (was shadow) — the read side stamps
+ *  state.ledger so the engine's calibFactor + isotonic 1x2 calibration
+ *  activate live; explicit off disables the write side too. [Wave 2]
+ *  "segment" is the per-segment live mode (WS2-A) — calibFactorFor returns
+ *  a segment-specific factor once its gate passes, global factor otherwise;
+ *  ops flip to it only after verifying one clean slate of dual raw_p/calib_p
+ *  persistence post-Wave-2. Unknown values fall back to the live default. */
 function parseCalibrationMode(raw: string | undefined): "off" | "shadow" | "on" | "segment" {
   const v = raw?.toLowerCase().trim();
-  if (v === "off" || v === "on" || v === "segment") return v;
-  return "shadow";
+  if (v === "off" || v === "shadow" || v === "segment") return v;
+  return "on";
 }
 
 function parseMarketsV3Mode(raw: string | undefined): "on" | "shadow" | "off" {

@@ -63,6 +63,9 @@ export interface CalibrationMetrics {
 export interface BetRecord {
   id?: string;
   status?: "pending" | "resolved";
+  /** [S2 pilot] False on counterfactual-ledger rows (graded but discarded —
+   *  never shipped). Absent/true on shipped calibration rows. */
+  shipped?: boolean;
   home?: string;
   away?: string;
   league?: string;
@@ -902,7 +905,7 @@ export function makeCalibFactorResolver(
   metrics: CalibrationMetrics,
   config: { calibrationLedger?: string }
 ): (league: string, family: MarketFamily) => number {
-  const mode = config.calibrationLedger ?? "shadow";
+  const mode = config.calibrationLedger ?? "on";
   return (league: string, family: MarketFamily): number => {
     if (mode !== "segment") return metrics.calibFactor;
     const seg = metrics.segmentCalibFactors[segmentKey(league, family)];

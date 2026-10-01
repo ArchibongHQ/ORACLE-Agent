@@ -285,6 +285,13 @@ def main() -> None:
                         help=f"matches per team to average (default {DEFAULT_WINDOW})")
     parser.add_argument("--dry-run", action="store_true",
                         help="print counts without writing the table")
+    parser.add_argument("--proxy-stats", default=None,
+                        help="optional JSON list of {team, venue, gf, ga, opp_gf, opp_ga} "
+                        "per-match goals averages feeding the goals_proxy final tier")
+    parser.add_argument("--proxy-r2-floor", type=float, default=0.30,
+                        help="min coeffs R² (both venues) for the goals_proxy tier to run; "
+                        "below the floor the tier is skipped so a weak proxy can never "
+                        "silently influence pricing (audit F-H)")
     args = parser.parse_args()
 
     table = build_table(max(1, args.window))
@@ -323,6 +330,63 @@ def main() -> None:
             table[key] = rec
             ai_mode_added += 1
 
+    # [v2-P6] goals_proxy — FINAL tier, lowest confidence, distinctly tagged.
+    # Reads an optional --proxy-stats JSON (list of {team, venue, gf, ga,
+    # opp_gf, opp_ga} per-match goals averages, e.g. from sidecar
+    # recentGoals); absent input => tier skipped with a log line, never fatal.
+    # Output rows carry src "gismo-proxy" so the funnel reports them
+    # separately, and NEVER plain xG. Wiring the sidecar feed into
+    # --proxy-stats is a live follow-up (D1-ONLINE-adjacent).
+    proxy_added = 0
+    if args.proxy_stats:
+        try:
+            from xg_proxy import load_coeffs as _proxy_coeffs
+            from xg_proxy import predict as _proxy_predict
+        except ImportError:
+            from tools.xg_proxy import load_coeffs as _proxy_coeffs
+            from tools.xg_proxy import predict as _proxy_predict
+        try:
+            _pc = _proxy_coeffs()
+            _pr2 = min(float(_pc.get("r2_home", 0)), float(_pc.get("r2_away", 0)))
+            if _pr2 < args.proxy_r2_floor:
+                print(f"[xg-table] goals_proxy R² {_pr2} < floor {args.proxy_r2_floor} — "
+                      f"tier skipped (weak proxy must never price; audit F-H)")
+                _pr2_blocked = True
+            else:
+                _pr2_blocked = False
+        except (OSError, ValueError, KeyError) as exc:
+            print(f"[xg-table] proxy coeffs unreadable ({exc}) — proxy tier skipped")
+            _pr2_blocked = True
+        if not _pr2_blocked:
+            try:
+                requested = json.loads(Path(args.proxy_stats).read_text(encoding="utf-8"))
+                entries = requested if isinstance(requested, list) else requested.get("teams", [])
+                for e in entries:
+                    if not isinstance(e, dict) or not e.get("team"):
+                        continue
+                    try:
+                        from scrape_fixtures import normalise as _norm
+                    except ImportError:
+                        from tools.scrape_fixtures import normalise as _norm
+                    key = _norm(str(e["team"]))
+                    if not key or key in table:
+                        continue
+                    venue = str(e.get("venue", "home"))
+                    xgf, xga = _proxy_predict(
+                        float(e.get("gf", 1.3)), float(e.get("ga", 1.3)),
+                        float(e.get("opp_gf", 1.3)), float(e.get("opp_ga", 1.3)),
+                        venue if venue in ("home", "away") else "home",
+                    )
+                    table[key] = {
+                        "xgf": xgf, "xga": xga, "n": None, "div": "",
+                        "src": "gismo-proxy", "proxy": "goals_proxy",
+                    }
+                    proxy_added += 1
+            except (OSError, ValueError, KeyError) as exc:
+                print(f"[xg-table] proxy-stats unreadable ({exc}) — proxy tier skipped")
+    else:
+        print("[xg-table] no --proxy-stats — goals_proxy tier skipped (no sidecar feed wired yet)")
+
     xga_filled = _estimate_missing_xga(table)
 
     if not table:
@@ -334,7 +398,8 @@ def main() -> None:
         print(
             f"[xg-table] understat={understat_n} teams, fotmob-added={fotmob_added}, "
             f"sofascore-added={sofascore_added}, fbref-added={fbref_added} teams, "
-            f"ai-mode-added={ai_mode_added} teams, xga-estimated={xga_filled}"
+            f"ai-mode-added={ai_mode_added} teams, proxy-added={proxy_added} teams, "
+            f"xga-estimated={xga_filled}"
         )
 
     if args.dry_run:

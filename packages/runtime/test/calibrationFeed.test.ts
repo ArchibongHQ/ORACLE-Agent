@@ -116,6 +116,27 @@ describe("settlePick", () => {
     expect(settlePick(pick("goals_ou", "Over/Under"), 2, 1)).toBeNull(); // no direction
   });
 
+  it("settles asian_handicap whole/half/quarter lines incl. pushes and half outcomes (S1)", () => {
+    const ah = (side: string, line: number | undefined, h: number, a: number) =>
+      settlePick(pick("asian_handicap", `AH ${side} ${line ?? "?"}`, { hcpLine: line }), h, a);
+    // whole ball: push exact
+    expect(ah("Home", -1, 3, 1)).toBe("win");
+    expect(ah("Home", -1, 1, 0)).toBe("push");
+    expect(ah("Home", -1, 0, 0)).toBe("loss");
+    // half ball: no push possible
+    expect(ah("Home", -0.5, 1, 0)).toBe("win");
+    expect(ah("Away", 0.5, 1, 0)).toBe("loss");
+    // quarter ball splits: win+push=half-win, loss+push=half-loss
+    expect(ah("Home", -0.25, 1, 1)).toBe("half-loss");
+    expect(ah("Home", -0.25, 1, 0)).toBe("win");
+    expect(ah("Home", 0.25, 0, 0)).toBe("half-win");
+    // away side mirrors
+    expect(ah("Away", -1.5, 0, 2)).toBe("win");
+    expect(ah("Away", -1.5, 1, 2)).toBe("loss");
+    // missing line stays skipped+counted (null), never desc-parsed
+    expect(ah("Home", undefined, 2, 0)).toBeNull();
+  });
+
   // [audit fix] real, reproducible bug: execution/index.ts's "AllMarkets Scan"
   // fallback composites `label` as `${marketName} — ${outcome.desc}`, and the
   // live market catalog has an entry named "Double Chance - 1UP" (id 60110).
@@ -234,6 +255,38 @@ describe("appendResolvedToLedger", () => {
     expect(ledger.find((b) => b.id === "f1")!.outcome).toBe("win"); // Over 2.5 hit
     expect(ledger.find((b) => b.id === "f2")!.outcome).toBe("loss"); // Home lost
     expect(ledger.find((b) => b.id === "f1")!.family).toBe("goals_ou"); // family carried through
+  });
+
+  it("S2 pilot: grades top-3 discarded legs into the counterfactual ledger; calibration holds only the shipped pick", async () => {
+    const store = new MockStore();
+    const mk = (family: string, label: string, score: number) =>
+      pick(family, label, { rankingScore: score });
+    const rec = {
+      ...analysisRecord("f1", mk("goals_ou", "Over 2.5", 10)),
+      evMarkets: [
+        mk("goals_ou", "Over 2.5", 10), // shipped (matches topPick)
+        mk("goals_ou", "Over 3.5", 9),
+        mk("btts", "BTTS Yes", 8),
+        mk("match_result", "Home", 7),
+        mk("double_chance", "Home or Draw", 6), // 4th — beyond top-3, ungraded
+      ],
+    };
+    const { appended } = await appendResolvedToLedger(
+      mockStorage(store),
+      [resolution("f1", 2, 1)],
+      [rec]
+    );
+    expect(appended).toBe(1);
+    const ledger = (await store.get<BetRecord[]>(STORAGE_KEYS.calibrationLedger))!;
+    expect(ledger).toHaveLength(1);
+    expect(ledger[0]).toMatchObject({ id: "f1", shipped: true });
+    const cf = (await store.get<BetRecord[]>(STORAGE_KEYS.counterfactualLedger)) as
+      | BetRecord[]
+      | null;
+    expect(cf).toHaveLength(3);
+    expect(cf!.every((b) => b.shipped === false)).toBe(true);
+    expect(cf!.map((b) => b.id).sort()).toEqual(["f1:cf0", "f1:cf1", "f1:cf2"]);
+    expect(cf!.find((b) => b.id === "f1:cf0")!.outcome).toBe("loss"); // Over 3.5 missed
   });
 
   // [audit fix] the per-family breakdown must make a systematically-skipped

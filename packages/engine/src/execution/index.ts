@@ -1829,7 +1829,7 @@ softContext: 0-2 items: {"kind":"motivation","text":"...","source":"Gemini T3","
       maxDivergence: number;
       ahCoverMinus05: number;
     } | null = null;
-    if (cfg.useSkellam ?? false) {
+    if (cfg.useSkellam ?? true) {
       const skProbs = skellamProbs(eHg, eAg);
       const maxDiv = Math.max(
         Math.abs(fp.home - skProbs.home),

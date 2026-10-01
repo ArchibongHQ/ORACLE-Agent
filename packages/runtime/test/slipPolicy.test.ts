@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildExtraTickets,
+  BOOKING_CODE_MAX_LEGS,
+  buildBookingCodes,
   buildShadowSlip,
   buildSlipTicketPicks,
   parseSlipPolicyMode,
@@ -187,7 +188,7 @@ describe("slipPolicy — EP2-8 (shadow)", () => {
     expect(builders.picks[0]?.confidence).toBe(0.85);
   });
 
-  it("buildExtraTickets: full board covers every bookable row; mega = singles + builders, no dupes", () => {
+  it("buildBookingCodes: exactly 3 codes on a mixed board (full/goals/dc12)", () => {
     const rows = [
       row({ home: "A1", away: "B1", corroborationCount: 6 }),
       row({ home: "A2", away: "B2", corroborationCount: 5 }),
@@ -228,32 +229,34 @@ describe("slipPolicy — EP2-8 (shadow)", () => {
         corroborationCount: 3,
       }),
     ];
-    const s = buildShadowSlip(rows);
-    expect(s.refused).toBeUndefined();
-    const extras = buildExtraTickets(rows, s);
-    expect(extras).toHaveLength(2);
-    const [full, mega] = extras;
+    const codes = buildBookingCodes(rows);
+    expect(codes).toHaveLength(3);
+    const [full, goals, dc] = codes;
+    expect(full?.kind).toBe("full-board");
     expect(full?.legs).toHaveLength(6);
-    expect(full?.label).toContain("Full board (6 legs,");
+    expect(full?.label).toBe("Full board (6 legs)");
     expect(full?.combinedOdds).toBeGreaterThan(1);
-    expect(mega?.legs).toHaveLength(s.singles.length + s.builders.flat().length);
-    expect(mega?.label).toContain("Mega-combo");
-    expect(mega?.label).toContain("not the policy ticket");
-    const fxs = (mega?.legs ?? []).map((l) => l.fixture);
-    expect(new Set(fxs).size).toBe(fxs.length);
+    expect(goals?.kind).toBe("goals-only");
+    expect(goals?.legs.length).toBeGreaterThan(0);
+    expect(dc?.kind).toBe("dc12-only");
+    expect(dc?.legs.length).toBeGreaterThan(0);
   });
 
-  it("buildExtraTickets: refused slip yields full-board-only honesty (no mega on nothing)", () => {
-    const rows = [row({ home: "Lone", away: "Wolf" })];
-    const s = buildShadowSlip(rows);
-    expect(s.refused).toBeDefined();
-    const extras = buildExtraTickets(rows, s);
-    expect(extras).toHaveLength(1);
-    expect(extras[0]?.label).toContain("Full board");
+  it("buildBookingCodes: full-board caps at 39 legs max", () => {
+    expect(BOOKING_CODE_MAX_LEGS).toBe(39);
+    const rows = Array.from({ length: 45 }, (_, i) => row({ home: `H${i}`, away: `W${i}` }));
+    const codes = buildBookingCodes(rows);
+    const full = codes.find((c) => c.kind === "full-board");
+    expect(full?.legs).toHaveLength(39);
+    expect(full?.label).toBe("Full board (39 legs)");
   });
 
-  it("buildExtraTickets: empty board yields nothing, never an empty ticket", () => {
-    const s = buildShadowSlip([]);
-    expect(buildExtraTickets([], s)).toEqual([]);
+  it("buildBookingCodes: unmapped marketType is a hard error, never a silent skip", () => {
+    const rows = [row({ home: "X", away: "Y", marketType: "mystery_xyz" })];
+    expect(() => buildBookingCodes(rows)).toThrow(/never skip silently/);
+  });
+
+  it("buildBookingCodes: empty board yields nothing, never an empty ticket", () => {
+    expect(buildBookingCodes([])).toEqual([]);
   });
 });

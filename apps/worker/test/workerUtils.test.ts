@@ -208,3 +208,24 @@ describe("isLakePopulatedForToday — 2026-09-29 empty-partition incident", () =
     ).resolves.toBe(false);
   });
 });
+
+/** [v2-P5 F-14] The heartbeat file grew unbounded (35KB live). writeHeartbeat
+ *  retains at most HEARTBEAT_MAX_KEYS (60) event keys, keeping the most
+ *  recent by `.at`. */
+describe("writeHeartbeat — bounded retention", () => {
+  it(`retains at most HEARTBEAT_MAX_KEYS keys, newest first`, async () => {
+    const { HEARTBEAT_FILE, writeHeartbeat, HEARTBEAT_MAX_KEYS } = await import(
+      "../src/workerUtils.js"
+    );
+    mkdirSync(dirname(HEARTBEAT_FILE), { recursive: true });
+    writeFileSync(HEARTBEAT_FILE, JSON.stringify({}, null, 2), "utf8");
+    for (let i = 0; i < HEARTBEAT_MAX_KEYS + 5; i++) {
+      writeHeartbeat(`probe-${i}`, { at: new Date(Date.UTC(2026, 8, 30, 0, 0, i)).toISOString() });
+    }
+    const written = JSON.parse(readFileSync(HEARTBEAT_FILE, "utf8")) as Record<string, unknown>;
+    const keys = Object.keys(written);
+    expect(keys.length).toBeLessThanOrEqual(HEARTBEAT_MAX_KEYS);
+    expect(written["probe-0"]).toBeUndefined();
+    expect(written[`probe-${HEARTBEAT_MAX_KEYS + 4}`]).toBeTruthy();
+  });
+});

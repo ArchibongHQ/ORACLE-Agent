@@ -26,6 +26,8 @@ import {
   priceCornersOutcome,
   priceCornersVariant,
   priceShotsOutcome,
+  REFEREE_CARDS_ADJ_MAX,
+  refereeCardsAdjustment,
   routeMarket,
   shotsMeans,
   sumWhere,
@@ -212,6 +214,61 @@ describe("cardsMeans (dormancy)", () => {
     expect(means?.home).toBe(2.1);
     expect(means?.away).toBe(1.8);
     expect(means?.total).toBeCloseTo(3.9, 10);
+  });
+
+  it("is byte-identical to pre-referee-blend behavior when refereeCardsRate is absent (flag-off contract)", () => {
+    const withoutField = cardsMeans({ cardsAvgH: 2.1, cardsAvgA: 1.8 });
+    const withUndefinedRate = cardsMeans({
+      cardsAvgH: 2.1,
+      cardsAvgA: 1.8,
+      refereeCardsRate: undefined,
+    });
+    expect(withUndefinedRate).toEqual(withoutField);
+    expect(withUndefinedRate!.total).toBeCloseTo(3.9, 10);
+  });
+
+  it("nudges home/away/total identically (same multiplier both sides) when refereeCardsRate is supplied", () => {
+    // base total 4.0, referee rate 4.8 -> +20% raw deviation, clamped to +15%.
+    const means = cardsMeans({ cardsAvgH: 2.0, cardsAvgA: 2.0, refereeCardsRate: 4.8 })!;
+    expect(means.total).toBeCloseTo(4.0 * 1.15, 10);
+    expect(means.home).toBeCloseTo(2.0 * 1.15, 10);
+    expect(means.away).toBeCloseTo(2.0 * 1.15, 10);
+    // Each side keeps its original share of the total (symmetric multiplier).
+    expect(means.home).toBeCloseTo(means.away, 10);
+  });
+});
+
+describe("refereeCardsAdjustment", () => {
+  it("returns 1 (no-op) when either input is missing/non-finite/non-positive", () => {
+    expect(refereeCardsAdjustment(undefined, 5.0)).toBe(1);
+    expect(refereeCardsAdjustment(4.0, undefined)).toBe(1);
+    expect(refereeCardsAdjustment(0, 5.0)).toBe(1);
+    expect(refereeCardsAdjustment(4.0, 0)).toBe(1);
+    expect(refereeCardsAdjustment(Number.NaN, 5.0)).toBe(1);
+    expect(refereeCardsAdjustment(4.0, Number.NaN)).toBe(1);
+  });
+
+  it("worked example: a referee running 10% above the model mean nudges it up by exactly 10% (within the cap)", () => {
+    // model mean 4.0, referee rate 4.4 -> relative deviation +10%, well under
+    // the 15% cap, so the full raw deviation applies unclamped.
+    const mult = refereeCardsAdjustment(4.0, 4.4);
+    expect(mult).toBeCloseTo(1.1, 10);
+  });
+
+  it("worked example: a referee running 10% below the model mean nudges it down by exactly 10%", () => {
+    const mult = refereeCardsAdjustment(4.0, 3.6);
+    expect(mult).toBeCloseTo(0.9, 10);
+  });
+
+  it("clamps at REFEREE_CARDS_ADJ_MAX (15%) for a large divergence, mirroring heightCornersAdjustment's clamp shape", () => {
+    // +30% raw deviation must clamp to the +15% cap, not pass through.
+    expect(refereeCardsAdjustment(4.0, 5.2)).toBeCloseTo(1 + REFEREE_CARDS_ADJ_MAX, 10);
+    // -30% raw deviation must clamp to the -15% floor.
+    expect(refereeCardsAdjustment(4.0, 2.8)).toBeCloseTo(1 - REFEREE_CARDS_ADJ_MAX, 10);
+  });
+
+  it("returns exactly 1 when the referee's rate exactly matches the model mean", () => {
+    expect(refereeCardsAdjustment(4.0, 4.0)).toBe(1);
   });
 });
 

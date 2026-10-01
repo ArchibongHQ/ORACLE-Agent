@@ -12,6 +12,12 @@ import { access, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { lookupMarket, PRICEABLE_FAMILIES } from "@oracle/engine";
 import { type DailyNewsRow, loadDailyNews, teamSlug } from "./dailyStore.js";
+import {
+  buildLeagueComparisonRows,
+  formatLeagueComparisonRow,
+  type LeagueComparisonEntry,
+  loadLeagueComparisonAverages,
+} from "./leagueComparisonAverages.js";
 import { findLineupSummary, type LineupSummary, loadLineupSummaries } from "./lineups.js";
 import { CSS, esc, pct } from "./report.js";
 import { computeH2hAggregate, loadSportyBetIndex, type SportyBetEvent } from "./selectFixtures.js";
@@ -124,7 +130,8 @@ export function renderFixtureRawData(
   event: SportyBetEvent,
   lineup: LineupSummary | undefined,
   homeNews: DailyNewsRow[],
-  awayNews: DailyNewsRow[]
+  awayNews: DailyNewsRow[],
+  leagueAverages?: Record<string, LeagueComparisonEntry>
 ): string {
   const stats = event.detail?.stats;
   const form = stats?.form;
@@ -191,6 +198,15 @@ export function renderFixtureRawData(
           `BTTS ${pct(h2hAgg.btts_pct ?? 0)}, O1.5 ${pct(h2hAgg.over15_pct ?? 0)}, O2.5 ${pct(h2hAgg.over25_pct ?? 0)} (n${h2hAgg.total})`
         )
       : "",
+    // SportyBet H2H(New) grey reference bar equivalent — this fixture's own
+    // combined goals/BTTS/O2.5/cards/corners figure next to its league's
+    // season average, so a reader can see above/below the league norm at a
+    // glance (audit's final open item). Report-level comparison context only
+    // — see leagueComparisonAverages.ts header for why this never feeds the
+    // engine.
+    buildLeagueComparisonRows(event, leagueAverages)
+      .map((row) => line("vs League Avg", formatLeagueComparisonRow(row)))
+      .join("\n"),
     side(
       `xG${xgTag}`,
       xg?.home
@@ -356,12 +372,13 @@ function renderFixtureBlock(
   event: SportyBetEvent,
   lineup: LineupSummary | undefined,
   homeNews: DailyNewsRow[],
-  awayNews: DailyNewsRow[]
+  awayNews: DailyNewsRow[],
+  leagueAverages?: Record<string, LeagueComparisonEntry>
 ): string {
   return `
 <div class="raw-fixture">
   <div class="raw-fixture-header">${esc(event.home)} vs ${esc(event.away)} <span class="raw-meta">${esc(event.league ?? "Unknown league")} · ${esc((event.kickoff_utc ?? "").slice(0, 16).replace("T", " "))}</span></div>
-  ${renderFixtureRawData(event, lineup, homeNews, awayNews)}
+  ${renderFixtureRawData(event, lineup, homeNews, awayNews, leagueAverages)}
 </div>`;
 }
 
@@ -392,12 +409,15 @@ export function renderDailyFixtureReport(
   date: string,
   deps: DailyFixtureReportDeps
 ): string {
+  // Loaded ONCE per report (not per fixture) — same "read once, thread through"
+  // convention as deps.lineups/deps.newsByTeam above.
+  const leagueAverages = loadLeagueComparisonAverages();
   const blocks = events
     .map((event) => {
       const lineup = findLineupSummary(deps.lineups, event.home, event.away);
       const homeNews = deps.newsByTeam.get(teamSlug(event.home)) ?? [];
       const awayNews = deps.newsByTeam.get(teamSlug(event.away)) ?? [];
-      return renderFixtureBlock(event, lineup, homeNews, awayNews);
+      return renderFixtureBlock(event, lineup, homeNews, awayNews, leagueAverages);
     })
     .join("\n");
 
@@ -487,15 +507,16 @@ export interface FixtureEnrichmentContext {
   events: SportyBetEvent[];
   lineups: LineupSummary[];
   newsByTeam: Map<string, DailyNewsRow[]>;
+  leagueAverages?: Record<string, LeagueComparisonEntry>;
 }
 
 /** Loads everything findFixtureEnrichmentHtml needs for a date ONCE — the
- *  SportyBet index, lineups, and news. Callers enriching many fixtures from
- *  the same date (e.g. analyze.ts's per-batch enrichment) must load this once
- *  and reuse it; loadSportyBetIndex() itself hits disk/DuckDB on every call
- *  with no caching, so calling it per-fixture in a batch would reload the
- *  same day's index N times. Returns null when SportyBet listed no fixtures
- *  for that date (nothing to enrich with). */
+ *  SportyBet index, lineups, news, and league comparison averages. Callers
+ *  enriching many fixtures from the same date (e.g. analyze.ts's per-batch
+ *  enrichment) must load this once and reuse it; loadSportyBetIndex() itself
+ *  hits disk/DuckDB on every call with no caching, so calling it per-fixture
+ *  in a batch would reload the same day's index N times. Returns null when
+ *  SportyBet listed no fixtures for that date (nothing to enrich with). */
 export async function loadFixtureEnrichmentContext(
   date: string
 ): Promise<FixtureEnrichmentContext | null> {
@@ -505,16 +526,21 @@ export async function loadFixtureEnrichmentContext(
     loadLineupSummaries(),
     buildNewsByTeam(index.events, date),
   ]);
-  return { events: index.events, lineups, newsByTeam };
+  return {
+    events: index.events,
+    lineups,
+    newsByTeam,
+    leagueAverages: loadLeagueComparisonAverages(),
+  };
 }
 
 /** Looks up one fixture's enrichment HTML (xG provenance, travel, motivation,
- *  completeness, lineups, news, full markets) by team name within an
- *  already-loaded FixtureEnrichmentContext — used by apps/web's /analyze
- *  report to give each engine pick card the same enrichment fields the
- *  Telegram daily report shows. Returns "" when the fixture isn't in the
- *  context's events (no data to show) rather than throwing — never blocks
- *  rendering the pick card itself. */
+ *  completeness, lineups, news, full markets, league comparison averages) by
+ *  team name within an already-loaded FixtureEnrichmentContext — used by
+ *  apps/web's /analyze report to give each engine pick card the same
+ *  enrichment fields the Telegram daily report shows. Returns "" when the
+ *  fixture isn't in the context's events (no data to show) rather than
+ *  throwing — never blocks rendering the pick card itself. */
 export function findFixtureEnrichmentHtml(
   home: string,
   away: string,
@@ -525,5 +551,5 @@ export function findFixtureEnrichmentHtml(
   const lineup = findLineupSummary(ctx.lineups, event.home, event.away);
   const homeNews = ctx.newsByTeam.get(teamSlug(event.home)) ?? [];
   const awayNews = ctx.newsByTeam.get(teamSlug(event.away)) ?? [];
-  return renderFixtureRawData(event, lineup, homeNews, awayNews);
+  return renderFixtureRawData(event, lineup, homeNews, awayNews, ctx.leagueAverages);
 }

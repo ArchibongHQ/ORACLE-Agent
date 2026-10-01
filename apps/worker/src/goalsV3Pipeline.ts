@@ -58,7 +58,7 @@ import {
 } from "@oracle/runtime";
 import { MemoryAdapter, STORAGE_KEYS } from "@oracle/storage";
 import { buildNewsIntelNote, finalizeGoalsSelection } from "./goalsAccumulator.js";
-import { config, env, goalsV3Config, ROOT, STORE_PATH } from "./workerContext.js";
+import { config, goalsV3Config, ROOT, STORE_PATH } from "./workerContext.js";
 import { watDateString } from "./workerUtils.js";
 
 // ── goals-market-analysis-prompt-v3 pipeline ────────────────────────────────

@@ -51,6 +51,10 @@ export interface BatchSummary {
   reportUrl?: string;
   bookingCode?: string;
   bookingLoadUrl?: string;
+  /** [v2-P3] The three delivered booking codes (full-board, goals-only,
+   *  dc12-only). At most three lines render in the daily text message.
+   *  `bookingCode` is kept for backward compatibility (first code). */
+  bookingCodes?: Array<{ label: string; code: string; combinedOdds: number }>;
   bookingUnmatched?: ActionablePick[];
   bookingError?: string;
   /** Standalone operational alert (e.g. "worker daemon silent for 40h") — rendered
@@ -283,7 +287,18 @@ export function formatSummaryText(s: BatchSummary): string {
   if (s.cappedCount) {
     lines.push(`🧢 ${s.cappedCount} selection(s) capped as implausible edge (never bet).`);
   }
-  if (s.bookingCode) {
+  if (s.bookingCodes?.length) {
+    // [v2-P3] One text message carries at most three codes — one line each.
+    for (const bc of s.bookingCodes.slice(0, 3)) {
+      lines.push(`\n🎟 ${bc.label}: *${bc.code}* (@${bc.combinedOdds.toFixed(2)})`);
+      lines.push(`Load: https://www.sportybet.com/?shareCode=${bc.code}&c=ng`);
+    }
+    if (s.bookingUnmatched?.length) {
+      lines.push(
+        `⚠️ Unmatched legs (book manually): ${s.bookingUnmatched.map((p) => `${p.home} vs ${p.away} (${p.market})`).join(", ")}`
+      );
+    }
+  } else if (s.bookingCode) {
     lines.push(`\n🎟 SportyBet Booking Code: *${s.bookingCode}*`);
     const loadUrl =
       s.bookingLoadUrl ?? `https://www.sportybet.com/?shareCode=${s.bookingCode}&c=ng`;
@@ -347,16 +362,25 @@ ${s.marketCoverageNote ? `<p><em>${s.marketCoverageNote}</em></p>` : ""}
 ${s.newsIntelNote ? `<p><em>${s.newsIntelNote}</em></p>` : ""}
 ${s.staleBuildNote ? `<p><em>${s.staleBuildNote}</em></p>` : ""}
 ${
-  s.bookingCode
-    ? `<p><strong>🎟 SportyBet Booking Code: <code>${s.bookingCode}</code></strong><br>
+  s.bookingCodes?.length
+    ? s.bookingCodes
+        .slice(0, 3)
+        .map(
+          (bc) =>
+            `<p><strong>🎟 ${bc.label}: <code>${bc.code}</code> (@${bc.combinedOdds.toFixed(2)})</strong><br>
+<a href="https://www.sportybet.com/?shareCode=${bc.code}&c=ng">Load on SportyBet</a></p>`
+        )
+        .join("")
+    : s.bookingCode
+      ? `<p><strong>🎟 SportyBet Booking Code: <code>${s.bookingCode}</code></strong><br>
 <a href="${s.bookingLoadUrl ?? `https://www.sportybet.com/?shareCode=${s.bookingCode}&c=ng`}">Load on SportyBet</a>${
-        s.bookingUnmatched?.length
-          ? `<br><em>⚠️ Unmatched legs (book manually): ${s.bookingUnmatched.map((p) => `${p.home} vs ${p.away} (${p.market})`).join(", ")}</em>`
-          : ""
-      }</p>`
-    : s.bookingError
-      ? `<p><em>⚠️ SportyBet booking unavailable: ${s.bookingError}</em></p>`
-      : ""
+          s.bookingUnmatched?.length
+            ? `<br><em>⚠️ Unmatched legs (book manually): ${s.bookingUnmatched.map((p) => `${p.home} vs ${p.away} (${p.market})`).join(", ")}</em>`
+            : ""
+        }</p>`
+      : s.bookingError
+        ? `<p><em>⚠️ SportyBet booking unavailable: ${s.bookingError}</em></p>`
+        : ""
 }
 ${s.reportUrl ? `<p><a href="${s.reportUrl}">Full report</a></p>` : ""}
 ${s.rgNote && s.actionable.length > 0 ? `<p><small>${s.rgNote}</small></p>` : ""}`;

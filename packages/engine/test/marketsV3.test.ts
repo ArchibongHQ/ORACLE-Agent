@@ -655,6 +655,13 @@ describe("blendEmpirical — sample-scaled weight (PR-3)", () => {
   it("returns model unchanged when empirical is undefined, regardless of n", () => {
     expect(blendEmpirical(0.42, undefined, 5)).toBe(0.42);
   });
+
+  it("Phase 5.2 reliability defaults to 1 (byte-identical) and scales the weight down", () => {
+    expect(blendEmpirical(0.5, 0.7, 5, 1)).toBeCloseTo(blendEmpirical(0.5, 0.7, 5), 12);
+    expect(blendEmpirical(0.5, 0.7, 5, 0)).toBeCloseTo(0.5, 12);
+    const half = blendEmpirical(0.5, 0.7, 5, 0.5);
+    expect(half).toBeCloseTo(0.5 * (1 - 0.15) + 0.7 * 0.15, 12);
+  });
 });
 
 // ── shape engine — FTS% wired into team-total blends (PR-3) ────────────────
@@ -1314,6 +1321,72 @@ describe("analyzeFixtureMarketsV3 (orchestrator)", () => {
         expect(a.mp).toBeLessThan(1);
       }
     }
+  });
+
+  describe("[referee-cards-blend] v3RefereeCards wiring", () => {
+    const cardsAllMarkets: AllMarketEntry[] = [
+      {
+        id: "139",
+        name: "Total Cards Over/Under",
+        specifier: "total=4.5",
+        outcomes: [
+          { id: "1", desc: "Over 4.5", odds: "2.00" },
+          { id: "2", desc: "Under 4.5", odds: "1.80" },
+        ],
+      },
+    ];
+    // base cards mean = 2.0 + 2.0 = 4.0; referee rate 4.8 -> +20% raw
+    // deviation, clamped to the +15% REFEREE_CARDS_ADJ_MAX cap.
+    const statsInput = {
+      ...baseInput,
+      allMarkets: cardsAllMarkets,
+      cardsAvgH: 2.0,
+      cardsAvgA: 2.0,
+      refereeCardsRate: 4.8,
+    };
+
+    it('flag "off"/undefined leaves cards pricing byte-identical to the no-referee-field baseline', async () => {
+      const { analyzeFixtureMarketsV3 } = await import("@oracle/engine");
+      const flagOff = analyzeFixtureMarketsV3(statsInput);
+      const noRefereeField = analyzeFixtureMarketsV3({
+        ...statsInput,
+        refereeCardsRate: undefined,
+      });
+      const under = (r: typeof flagOff) => r!.assessments.find((a) => a.desc === "Under 4.5")!.mp;
+      expect(under(flagOff)).toBeCloseTo(under(noRefereeField), 12);
+    });
+
+    it('flag "shadow" also leaves cards pricing unaffected (not yet functionally distinct from "off" this session)', async () => {
+      const { analyzeFixtureMarketsV3 } = await import("@oracle/engine");
+      const flagOff = analyzeFixtureMarketsV3(statsInput);
+      const flagShadow = analyzeFixtureMarketsV3({ ...statsInput, v3RefereeCards: "shadow" });
+      const under = (r: typeof flagOff) => r!.assessments.find((a) => a.desc === "Under 4.5")!.mp;
+      expect(under(flagShadow)).toBeCloseTo(under(flagOff), 12);
+    });
+
+    it('flag "on" nudges the priced cards outcome (mean shifts up, Under 4.5 gets less likely)', async () => {
+      const { analyzeFixtureMarketsV3 } = await import("@oracle/engine");
+      const flagOff = analyzeFixtureMarketsV3(statsInput);
+      const flagOn = analyzeFixtureMarketsV3({ ...statsInput, v3RefereeCards: "on" });
+      const under = (r: typeof flagOff) => r!.assessments.find((a) => a.desc === "Under 4.5")!.mp;
+      // Referee rate (4.8) > base mean (4.0) -> mean rises -> Under 4.5 becomes
+      // LESS likely once the flag actually applies the nudge.
+      expect(under(flagOn)).toBeLessThan(under(flagOff));
+    });
+
+    it("refereeShadow keeps reporting the UNADJUSTED-baseline divergence regardless of v3RefereeCards, so the report stays meaningful once the flag is live", async () => {
+      const { analyzeFixtureMarketsV3 } = await import("@oracle/engine");
+      const flagOff = analyzeFixtureMarketsV3(statsInput);
+      const flagOn = analyzeFixtureMarketsV3({ ...statsInput, v3RefereeCards: "on" });
+      // Both must report the SAME divergence (4.8 vs the 4.0 baseline, not
+      // vs whatever ctx.cards.total became after the on-flag nudge) — proves
+      // the shadow never reads the post-adjustment mean.
+      expect(flagOff!.refereeShadow).not.toBeNull();
+      expect(flagOn!.refereeShadow).not.toBeNull();
+      expect(flagOff!.refereeShadow!.modelCardsMean).toBeCloseTo(4.0, 10);
+      expect(flagOn!.refereeShadow!.modelCardsMean).toBeCloseTo(4.0, 10);
+      expect(flagOn!.refereeShadow!.ratio).toBeCloseTo(flagOff!.refereeShadow!.ratio, 10);
+    });
   });
 
   it("marks half-share as default (0.44) when fhShareH/A are not supplied", async () => {

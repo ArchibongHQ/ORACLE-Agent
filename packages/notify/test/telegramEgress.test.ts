@@ -221,6 +221,10 @@ describe("retryDelayMs", () => {
       dir = await mkdtemp(join(tmpdir(), "oracle-egress-"));
       filePath = join(dir, "report.html");
       await writeFile(filePath, "<html></html>", "utf8");
+      // [v2-P1 F-03] Isolate the persistent delivery ledger per test (see
+      // telegramDocument.test.ts — identical bytes + same date would
+      // ledger-skip instead of exercising the transports).
+      process.env.ORACLE_DELIVERY_LEDGER_FILE = join(dir, "ledger.json");
       fetchMock = vi.fn();
       httpsRequestMock.mockReset();
       httpsRequestMock.mockImplementation(() => {
@@ -231,6 +235,7 @@ describe("retryDelayMs", () => {
 
     afterEach(async () => {
       vi.unstubAllGlobals();
+      delete process.env.ORACLE_DELIVERY_LEDGER_FILE;
       await rm(dir, { recursive: true, force: true });
     });
 

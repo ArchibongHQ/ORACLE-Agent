@@ -143,6 +143,7 @@ import {
   policyRowOf,
   resolveSelectionV2Mode,
 } from "./selectionPolicyV2.js";
+import { getStrongBar, type StrongBar } from "./strongBar.js";
 
 // ── Math primitives (ported from analyze_bets.py §Math) ─────────────────────
 
@@ -345,9 +346,45 @@ export function shinDevig3(
   return out as [number, number, number];
 }
 
-/** De-vig method selector, frozen ONCE per process (determinism): Shin's
- *  insider-trading correction when `ORACLE_SHIN_DEVIG` is unset/`on` (owner
- *  default since 2026-08-25 F6), naive multiplicative when `off`. */
+/** De-vig method (plan Phase 4.2, PROMOTED 2026-10-01 by owner flip-on):
+ *  `shin` (explicit default — the owner default since 2026-08-25 F6, now
+ *  stated in code instead of inherited from ORACLE_SHIN_DEVIG),
+ *  `multiplicative`, or `additive`. The in-repo research note
+ *  (markets/devig.ts) argues additive corrects the favourite-longshot bias
+ *  better than multiplicative on real book data, while external 2025
+ *  benchmarks score multiplicative marginally best on RPS — a genuine
+ *  literature dispute, so the runners-up stay one env var away:
+ *  ORACLE_DEVIG_METHOD=multiplicative|additive. Unset/unknown ⇒ shin,
+ *  byte-identical to the pre-flip legacy path (ORACLE_SHIN_DEVIG on). */
+export type DevigMethod = "shin" | "multiplicative" | "additive";
+export function parseDevigMethod(raw: string | undefined): DevigMethod | null {
+  const v = (raw ?? "").trim().toLowerCase();
+  if (v === "shin" || v === "multiplicative" || v === "additive") return v;
+  return null;
+}
+export const ORACLE_DEVIG_METHOD: DevigMethod =
+  parseDevigMethod(process.env.ORACLE_DEVIG_METHOD) ?? "shin";
+
+/** Pure proportional (multiplicative) 3-way de-vig. Exposed for the trial;
+ *  NOT the default (see above). Rejects certainty-or-worse legs (odds ≤ 1),
+ *  same degenerate-book contract as devig3. */
+export function multiplicativeDevig3(
+  o1: number,
+  o2: number,
+  o3: number
+): [number, number, number] | null {
+  if ([o1, o2, o3].some((o) => !(o > 1) || !Number.isFinite(o))) return null;
+  const imps = [1 / o1, 1 / o2, 1 / o3];
+  const s = imps[0]! + imps[1]! + imps[2]!;
+  if (!(s > 0)) return null;
+  return [imps[0]! / s, imps[1]! / s, imps[2]! / s];
+}
+
+/** Legacy selector, kept for the Shin kill-switch: Shin's insider-trading
+ *  correction when `ORACLE_SHIN_DEVIG` is unset/`on` (owner default since
+ *  2026-08-25 F6), naive multiplicative when `off`. Read only when
+ *  ORACLE_DEVIG_METHOD resolves to `shin` (the default) — an explicit
+ *  multiplicative/additive method always wins. */
 export const ORACLE_SHIN_DEVIG: boolean =
   String(process.env.ORACLE_SHIN_DEVIG ?? "on").toLowerCase() !== "off";
 
@@ -388,7 +425,9 @@ export function v3TallyMode(): "shadow" | "live" | "off" {
 
 export const ENGINE_POLICY = Object.freeze({
   shinDevig: ORACLE_SHIN_DEVIG,
+  devigMethod: ORACLE_DEVIG_METHOD,
   tradabilityBufferMin: ORACLE_TRADABILITY_BUFFER_MIN,
+  drawValue: parseDrawValueMode(process.env.ORACLE_DRAW_VALUE),
 });
 
 /** `fair` for a 1X2 triple under the configured method, with a documented
@@ -397,7 +436,137 @@ export const ENGINE_POLICY = Object.freeze({
  *  gate) — previously each of the three re-derived the flag and the fallback
  *  inline, so a change to one could silently miss the others. */
 export function devig1x2(o1: number, o2: number, o3: number): [number, number, number] | null {
+  if (ORACLE_DEVIG_METHOD === "multiplicative") return multiplicativeDevig3(o1, o2, o3);
+  if (ORACLE_DEVIG_METHOD === "additive") return devig3(o1, o2, o3);
   return ORACLE_SHIN_DEVIG ? (shinDevig3(o1, o2, o3) ?? devig3(o1, o2, o3)) : devig3(o1, o2, o3);
+}
+
+// ── Draw value (plan Phase 4.1, PROMOTED 2026-10-01 by owner flip-on) ───────
+// Ground truth shared with the Python engine (LEAGUE_DRAW_BASE): draws are
+// ~25.9% of matches yet mildly under-bet; this engine historically only
+// avoided draws (drawHeavy regime, G5 veto, DNB strip) and never priced them
+// for value. `on` (default) lets a QUALIFYING draw assessment admit the
+// match_result Draw leg past G2's >50% bar — definitionally unreachable for
+// a 20–35% draw — at the single G2 site below. Every other bar (DQS, edge,
+// EV, G1, consensus) still applies untouched. `shadow` computes without
+// selecting (pre-flip behavior); `off` skips the assessment entirely.
+
+export type DrawValueMode = "on" | "shadow" | "off";
+export function parseDrawValueMode(raw: string | undefined): DrawValueMode {
+  const v = (raw ?? "").trim().toLowerCase();
+  if (v === "shadow" || v === "off") return v;
+  return "on";
+}
+export const ORACLE_DRAW_VALUE: DrawValueMode = parseDrawValueMode(process.env.ORACLE_DRAW_VALUE);
+
+/** League base draw rate — the same 25.9% constant the Python engine's
+ *  draw_value_assess uses, so both engines qualify draws identically. */
+export const LEAGUE_DRAW_BASE = 0.259;
+
+export interface DrawValueAssessment {
+  modelDrawP: number | null;
+  fairDrawP: number | null;
+  leagueDraw: number;
+  edgePp: number | null;
+  qualifies: boolean;
+  reasons: string[];
+}
+
+/** Mirror of the Python engine's draw_value_assess: edge in pp vs BOTH the
+ *  de-vigged draw (when available) and the league base rate; qualifies only
+ *  on agreement (bias-robust: Shin/power de-vig over-corrects draws
+ *  downward, so a single-method edge is distrusted) with model draw inside
+ *  the livable 0.20–0.35 band. Pure math, deterministic, no I/O. */
+export function drawValueAssess(
+  modelDraw: number | null | undefined,
+  fairDraw: number | null | undefined
+): DrawValueAssessment {
+  const out: DrawValueAssessment = {
+    modelDrawP: null,
+    fairDrawP: null,
+    leagueDraw: LEAGUE_DRAW_BASE,
+    edgePp: null,
+    qualifies: false,
+    reasons: [],
+  };
+  const md = typeof modelDraw === "number" && Number.isFinite(modelDraw) ? modelDraw : null;
+  if (md == null || md < 0.2 || md > 0.35) {
+    out.reasons.push("model draw outside 0.20-0.35 livable band");
+    return out;
+  }
+  out.modelDrawP = md;
+  const fd = typeof fairDraw === "number" && Number.isFinite(fairDraw) ? fairDraw : null;
+  out.fairDrawP = fd;
+  const eLeague = (md - LEAGUE_DRAW_BASE) * 100;
+  const eMarket = fd != null ? (md - fd) * 100 : null;
+  out.edgePp = Math.round((eMarket ?? eLeague) * 100) / 100;
+  if (eLeague < 3) {
+    out.reasons.push("no edge vs league base rate");
+    return out;
+  }
+  if (eMarket != null && eMarket < 4) {
+    out.reasons.push("no edge vs de-vigged draw (bias-robust floor)");
+    return out;
+  }
+  out.qualifies = true;
+  out.reasons.push("draw value: edge vs base and market agree");
+  return out;
+}
+
+export interface DrawRegime {
+  drawP: number | null;
+  formDraws10: number;
+  h2hDrawRate: number;
+  h2hN: number;
+  decisive: boolean;
+  lowDraw: boolean;
+}
+
+export interface DrawAdmitInput {
+  mode: DrawValueMode;
+  qualifies: boolean;
+  decisiveRegime: boolean;
+}
+
+/** Pure admission rule for the match_result_draw gate below: a qualifying draw
+ *  assessment admits the Draw leg past G2's >50% bar only when the flag is
+ *  live and the draw regime is not decisive (form/H2H agree draws happen
+ *  here). Every other bar still applies untouched. Exported pure so every
+ *  branch is unit-pinned; the call site feeds it the module-init policy
+ *  snapshot. */
+export function drawAdmitsG2Bypass(input: DrawAdmitInput): boolean {
+  return input.mode === "on" && input.qualifies && !input.decisiveRegime;
+}
+
+/** Mirror of the Python engine's draw_regime (Phase 4.4): one definition of
+ *  "decisive vs draw-prone", generalized from the DC12 fade-the-draw tests.
+ *  Thresholds are the uncalibrated v4.3 constants; per-league fitting is
+ *  future work once draw segments accrue. Pure, never throws. */
+export function drawRegime(
+  formHomeLast5: string | null | undefined,
+  formAwayLast5: string | null | undefined,
+  h2hDraws: number | null | undefined,
+  h2hN: number | null | undefined,
+  drawP: number | null | undefined
+): DrawRegime {
+  let fd = 0;
+  for (const s5 of [formHomeLast5 ?? "", formAwayLast5 ?? ""]) {
+    for (const ch of s5) if (ch === "D") fd++;
+  }
+  const hn = typeof h2hN === "number" && Number.isFinite(h2hN) && h2hN > 0 ? Math.floor(h2hN) : 0;
+  const hdr =
+    hn >= 3 && typeof h2hDraws === "number" && Number.isFinite(h2hDraws) && h2hDraws >= 0
+      ? Math.min(1, h2hDraws / hn)
+      : 0;
+  const dp = typeof drawP === "number" && Number.isFinite(drawP) ? drawP : null;
+  return {
+    drawP: dp,
+    formDraws10: fd,
+    h2hDrawRate: Math.round(hdr * 1000) / 1000,
+    h2hN: hn,
+    decisive: fd <= 2 && (hn < 3 || hdr <= 0.25),
+    lowDraw: dp != null && dp <= 0.25,
+  };
 }
 
 // ── League baselines (defaults — prefer lake-computed when supplied) ────────
@@ -1663,7 +1832,8 @@ export type MarketType =
   | "gb_away_1_3"
   | "gb_away_2_4"
   | "gb_away_3_5"
-  | "match_result";
+  | "match_result"
+  | "match_result_draw";
 
 export function marketProbFromLambda(
   lH: number,
@@ -1849,6 +2019,11 @@ export function marketProbFromLambda(
 
   // ── Match Result ──
   if (marketType === "match_result") return cap99(Math.max(rp.pHome, rp.pDraw, rp.pAway));
+  // ── Match Result — Draw leg (ORACLE_DRAW_VALUE live selection) ──
+  // The draw outcome's own probability (NOT the max): the max-outcome leg
+  // above can essentially never be the draw, so a Draw pick needs its own
+  // pool row priced off the grid's draw mass.
+  if (marketType === "match_result_draw") return cap99(rp.pDraw);
 
   // ── Asian Handicap — ONE generic settlement path (BTB v3 §4/§8):
   // adjusted margin off the grid; push weighted ½; quarter-lines are
@@ -2272,14 +2447,19 @@ export type Classification =
   | "Consider"
   | "Avoid / Insufficient Evidence";
 
-export function rankMarket(params: {
-  modelProb: number;
-  modelAgreement: "high" | "medium" | "low";
-  dataQuality: number;
-  forecastStabilityPpChange: number;
-  marketDisagreementPp: number | null;
-  occamPenalty?: number;
-}): { overallScore: number; classification: Classification } {
+export function rankMarket(
+  params: {
+    modelProb: number;
+    modelAgreement: "high" | "medium" | "low";
+    dataQuality: number;
+    forecastStabilityPpChange: number;
+    marketDisagreementPp: number | null;
+    occamPenalty?: number;
+  },
+  // [v2-P8 F-09] The bar is a conjunction (overall AND prob) read from
+  // docs/strong_bar_calibration.json; the old 85 / 0.65 is the fallback.
+  bar: StrongBar = getStrongBar()
+): { overallScore: number; classification: Classification } {
   const scoreA = params.modelProb * 100;
   const agreementMap = { high: 0.9, medium: 0.6, low: 0.3 } as const;
   const scoreB = agreementMap[params.modelAgreement] * 100;
@@ -2293,8 +2473,8 @@ export function rankMarket(params: {
   let overall = 0.3 * scoreA + 0.25 * scoreB + 0.2 * scoreC + 0.15 * scoreD + 0.1 * scoreE;
   overall -= params.occamPenalty ?? 0;
   overall = Math.max(0, Math.min(100, overall));
-  const classification: Classification =
-    overall > 85
+  let classification: Classification =
+    overall > bar.overallGt
       ? "STRONGLY Recommended"
       : overall >= 75
         ? "Recommended"
@@ -2303,6 +2483,15 @@ export function rankMarket(params: {
           : overall >= 45
             ? "Consider"
             : "Avoid / Insufficient Evidence";
+  // The prob half of the conjunction lives here too (not only at the
+  // row-building floor below): a STRONGLY label must clear BOTH halves at
+  // the point of grading, so rankMarket never emits half a conjunction.
+  if (classification === "STRONGLY Recommended" && params.modelProb <= bar.probGt) {
+    classification = "Recommended";
+  }
+  if (classification === "Recommended" && params.modelProb <= 0.55) {
+    classification = "Viable / Conservative";
+  }
   return { overallScore: overall, classification };
 }
 
@@ -2417,6 +2606,10 @@ export interface OracleBetCandidate {
   corroborationReasons?: string[];
   gateReasons: string[];
   gatePass: boolean;
+  /** [ORACLE_DRAW_VALUE — Phase 4.1 live selection] Present only when a
+   *  qualifying draw assessment admitted this Draw leg past G2's >50% bar.
+   *  Audit/replay provenance, never math. */
+  drawValueAdmit?: { edgePp: number; regime: string };
   dqs: number;
   consensus: number;
   overallScore: number;
@@ -3943,6 +4136,7 @@ const FAMILY_PRIORITY: Partial<Record<MarketType, number>> = {
   team_away_under05: 7,
   team_away_under15: 7,
   match_result: 99, // deprioritized last resort
+  match_result_draw: 99, // same last-resort seat as the 1X2 favourite leg
 };
 
 /** [2026-09-26 invariance harness] Exported so the invariant suite can sweep
@@ -4035,6 +4229,9 @@ export const MARKET_LABELS: Record<MarketType, string> = {
   team_away_under05: "Away Under 0.5 Goals",
   team_away_under15: "Away Under 1.5 Goals",
   match_result: "Match Result",
+  // [ORACLE_DRAW_VALUE] Label carries "Draw" so the devigged-draw reference
+  // (qFair idx + consensus idx) selects the draw leg, not home/away.
+  match_result_draw: "Match Result — Draw",
   over175: "Over 1.75 Goals",
   over225: "Over 2.25 Goals",
   over275: "Over 2.75 Goals",
@@ -4728,6 +4925,11 @@ function findBookOdds(fx: OracleEngineFixture, mt: MarketType): number | null {
       return pick(odds.dc?.["12"]);
     case "dc_x2":
       return pick(odds.dc?.x2);
+    case "match_result_draw":
+      // [ORACLE_DRAW_VALUE] The Draw leg's own book price (typed accessor —
+      // the catalogue fallback below has no draw-leg row: MARKET_LABELS is
+      // "Match Result — Draw", which no catalogue desc equals exactly).
+      return pick(odds["1x2"]?.draw);
     case "btts_yes":
       return pick(odds.btts?.yes);
     case "btts_no":
@@ -5053,7 +5255,10 @@ export function analyzeFixture(
   nowUtc: Date,
   lakeBaselines?: Record<string, number>,
   calibrationFactor?: number,
-  leagueBaseO25?: Record<string, number>
+  leagueBaseO25?: Record<string, number>,
+  // [ORACLE_DRAW_VALUE] Explicit per-call mode override (test seam +
+  // one-off replays). Absent ⇒ the module-init ORACLE_DRAW_VALUE snapshot.
+  opts?: { drawValueMode?: DrawValueMode }
 ): FixtureAnalysis {
   const base = {
     fixture: fx,
@@ -5226,19 +5431,12 @@ export function analyzeFixture(
   const oh = odds["1x2"]?.home ?? null;
   const od = odds["1x2"]?.draw ?? null;
   const oa = odds["1x2"]?.away ?? null;
-  // [Benter framework] De-vig method is flag-selectable: naive multiplicative
-  // (default, byte-identical to all prior behavior) or Shin's insider-trading
-  // model which corrects the favourite–longshot bias on underdog prices.
-  // Shadow-by-default per repo evidence-gating discipline; flip with
-  // ORACLE_SHIN_DEVIG=on once ledger evidence supports it.
-  const useShin =
-    // [F6, owner 2026-08-25] Default ON — Shin correction applied now.
-    String(process.env.ORACLE_SHIN_DEVIG ?? "on").toLowerCase() !== "off";
-  let fair: [number, number, number] | null = oh && od && oa ? devig3(oh, od, oa) : null;
-  if (useShin && oh && od && oa) {
-    const shin = shinDevig3(oh, od, oa);
-    if (shin) fair = shin;
-  }
+  // [Benter framework] De-vig method is flag-selectable via devig1x2 (the
+  // single source of truth): explicit shin (default since the 2026-10-01
+  // flip-on — the owner default since 2026-08-25 F6, now stated in code),
+  // multiplicative, or additive. ORACLE_SHIN_DEVIG=off remains the Shin
+  // kill-switch (falls back to naive additive inside the shin path).
+  const fair: [number, number, number] | null = oh && od && oa ? devig1x2(oh, od, oa) : null;
 
   // [Benter framework / Kaunitz arXiv:1710.02824] Multi-book consensus intake:
   // when a reference consensus price exists (sharp feed / closing sweep),
@@ -5247,12 +5445,7 @@ export function analyzeFixture(
   const consH = odds.consensus1x2?.home ?? null;
   const consD = odds.consensus1x2?.draw ?? null;
   const consA = odds.consensus1x2?.away ?? null;
-  const consensusFair =
-    consH && consD && consA
-      ? useShin
-        ? (shinDevig3(consH, consD, consA) ?? devig3(consH, consD, consA))
-        : devig3(consH, consD, consA)
-      : null;
+  const consensusFair = consH && consD && consA ? devig1x2(consH, consD, consA) : null;
 
   const regime = detectRegime(lH, lA, fx, fair);
 
@@ -5593,6 +5786,10 @@ export function analyzeFixture(
     "gb_home_3_5",
     "gb_away_3_5",
     "match_result",
+    // [ORACLE_DRAW_VALUE] The Draw leg's pool row (prob = grid draw mass).
+    // Priced only when the flag is not off (skipped below) — off is
+    // byte-identical to the pre-draw pool.
+    "match_result_draw",
   ];
 
   // v4 §3.5: BTTS/team-totals priced from the odds-consistent λ split.
@@ -5609,6 +5806,11 @@ export function analyzeFixture(
   // skipped honestly below (never priced off the goals grid).
   const shotsM = fixtureShotsMeans(fx);
   for (const mt of poolTypes) {
+    // [ORACLE_DRAW_VALUE] The Draw leg exists only when the flag is not off —
+    // off skips before pricing so the pool is byte-identical to pre-draw.
+    // (Reads the same override-aware mode as the gate below.)
+    if (mt === "match_result_draw" && (opts?.drawValueMode ?? ORACLE_DRAW_VALUE) === "off")
+      continue;
     let prob: number;
     if (mt.startsWith("corners_over_")) {
       // [2026-09-07 — P1.3] Corner totals price off the negative-binomial
@@ -5710,6 +5912,31 @@ export function analyzeFixture(
     cardsProxy
   );
   const dri = defensiveResilienceIndex(fx);
+
+  // [ORACLE_DRAW_VALUE — Phase 4.1 live selection] Fixture-level draw
+  // assessment, computed ONCE per fixture when the flag is not off (shadow
+  // computes without selecting, pre-flip behavior). Model draw from the
+  // market-anchored grid, fair draw from the de-vigged 1X2 triple above;
+  // drawRegime is the shared decisive-vs-draw-prone read (Python parity).
+  // Consumed at the match_result_draw gate below: a qualifying draw
+  // assessment admits the Draw leg past G2's >50% bar. Null when off or when
+  // no 1X2 is listed (no fair reference — never fabricated).
+  const drawMode = opts?.drawValueMode ?? ORACLE_DRAW_VALUE;
+  let fixtureDrawValue: DrawValueAssessment | null = null;
+  let fixtureDrawRegime: DrawRegime | null = null;
+  if (drawMode !== "off" && fair) {
+    const drawGrid = buildV3Grid(lHg, lAg, info.rho);
+    const drawRp = gridResultProbs(drawGrid);
+    fixtureDrawValue = drawValueAssess(drawRp.pDraw, fair[1]);
+    const h2hMatches = fx.stats?.h2h?.matches ?? [];
+    fixtureDrawRegime = drawRegime(
+      fx.stats?.form?.home?.last5 ?? null,
+      fx.stats?.form?.away?.last5 ?? null,
+      h2hMatches.filter((m) => m.homeGoals === m.awayGoals).length,
+      fx.stats?.h2h?.total ?? h2hMatches.length,
+      drawRp.pDraw
+    );
+  }
 
   const candidates: OracleBetCandidate[] = [];
   const vetoedBy: string[] = [];
@@ -5821,7 +6048,9 @@ export function analyzeFixture(
 
     // Per-family de-vigged reference probability q (falls back to raw implied).
     let qFair = bookProb;
-    if (raw.marketType === "match_result" && fair) {
+    // [ORACLE_DRAW_VALUE] The Draw leg anchors to the devigged DRAW (idx 1 —
+    // its label carries "Draw", see the poolTypes comment).
+    if ((raw.marketType === "match_result" || raw.marketType === "match_result_draw") && fair) {
       const idx = raw.label.includes("Home") ? 0 : raw.label.includes("Draw") ? 1 : 2;
       qFair = fair[idx] ?? bookProb;
     } else if (raw.marketType.startsWith("dc_") || raw.marketType === "match_result") {
@@ -6063,6 +6292,9 @@ export function analyzeFixture(
     // Gates (market-conditional, per the 46-bet post-mortem).
     const gateReasons: string[] = [];
     let gatePass = true;
+    // [ORACLE_DRAW_VALUE] Set at the match_result G2 site when a qualifying
+    // draw assessment admits the Draw leg; stamped onto the candidate below.
+    let drawAdmitted: { edgePp: number; regime: string } | null = null;
 
     if (raw.marketType.startsWith("dc_")) {
       const leg = raw.marketType === "dc_1x" ? "1X" : raw.marketType === "dc_12" ? "12" : "X2";
@@ -6091,6 +6323,40 @@ export function analyzeFixture(
       if (gateG2ModelThreshold(prob)) {
         gatePass = false;
         gateReasons.push("G2 1X2 model ≤ 50%");
+      }
+      if (base.dqs < 70) {
+        gatePass = false;
+        gateReasons.push(`1X2 requires DQS ≥ 70 (got ${base.dqs})`);
+      }
+    }
+    if (raw.marketType === "match_result_draw") {
+      // [ORACLE_DRAW_VALUE — Phase 4.1 live selection] G2's >50% bar is
+      // definitionally unreachable for a 20–35% draw, so the Draw leg is
+      // gated by the drawValue qualification instead (edge vs base AND
+      // market agree, livable band, non-decisive regime). Shadow mode prices
+      // the leg for the veto census but never selects it. The DQS bar and
+      // every other gate still apply untouched.
+      const drawAdmits =
+        drawMode === "on" &&
+        drawAdmitsG2Bypass({
+          mode: drawMode,
+          qualifies: fixtureDrawValue?.qualifies === true,
+          decisiveRegime: fixtureDrawRegime?.decisive === true,
+        });
+      if (!drawAdmits) {
+        gatePass = false;
+        gateReasons.push(
+          drawMode === "shadow"
+            ? "draw-value shadow (assessment only — not selectable)"
+            : fixtureDrawValue?.qualifies === true
+              ? "Draw needs a non-decisive draw regime"
+              : `Draw needs qualifying draw-value (${fixtureDrawValue?.reasons.join("; ") ?? "not assessed"})`
+        );
+      } else {
+        drawAdmitted = {
+          edgePp: fixtureDrawValue!.edgePp ?? 0,
+          regime: `draw-prone (form ${fixtureDrawRegime!.formDraws10}/10, H2H ${(fixtureDrawRegime!.h2hDrawRate * 100).toFixed(0)}% n=${fixtureDrawRegime!.h2hN})`,
+        };
       }
       if (base.dqs < 70) {
         gatePass = false;
@@ -6203,11 +6469,15 @@ export function analyzeFixture(
       continue;
     }
 
-    // [Benter/Kaunitz] Consensus edge gate: for plain 1X2, model must ALSO beat
-    // the multi-book consensus de-vigged price when one is available — a single
-    // book's quote being beatable is not evidence of a real edge if the market
-    // consensus disagrees. Additive: no consensus data ⇒ gate is inert.
-    if (raw.marketType === "match_result" && consensusFair) {
+    // [Benter/Kaunitz] Consensus edge gate: for plain 1X2 (and the Draw leg),
+    // model must ALSO beat the multi-book consensus de-vigged price when one
+    // is available — a single book's quote being beatable is not evidence of
+    // a real edge if the market consensus disagrees. Additive: no consensus
+    // data ⇒ gate is inert.
+    if (
+      (raw.marketType === "match_result" || raw.marketType === "match_result_draw") &&
+      consensusFair
+    ) {
       const idx = raw.label.includes("Home") ? 0 : raw.label.includes("Draw") ? 1 : 2;
       const consP = consensusFair[idx] ?? null;
       if (consP != null && prob <= consP) {
@@ -6506,10 +6776,12 @@ export function analyzeFixture(
       occamPenalty: occam,
     });
 
-    // Classification floors: a "STRONGLY Recommended" pick must clear >65%
-    // model probability; "Recommended" >55% (prompt #1 §8 sub-conditions).
+    // Classification floors: a "STRONGLY Recommended" pick must clear the
+    // prob half of the conjunction bar (prompt #1 §8 sub-conditions);
+    // "Recommended" >55%.
+    const strongProb = getStrongBar().probGt;
     let cls = classification;
-    if (cls === "STRONGLY Recommended" && prob <= 0.65) cls = "Recommended";
+    if (cls === "STRONGLY Recommended" && prob <= strongProb) cls = "Recommended";
     if (cls === "Recommended" && prob <= 0.55) cls = "Viable / Conservative";
 
     const flagCount = 7 - gateReasons.length;
@@ -6638,6 +6910,10 @@ export function analyzeFixture(
       ...corroborationStamped,
       gateReasons,
       gatePass,
+      // [ORACLE_DRAW_VALUE — Phase 4.1 live selection] Present only when a
+      // qualifying draw assessment admitted this Draw leg past G2's >50% bar
+      // (see the match_result G2 site). Audit/replay provenance, never math.
+      ...(drawAdmitted ? { drawValueAdmit: drawAdmitted } : {}),
       dqs: base.dqs,
       consensus,
       overallScore,
@@ -8974,6 +9250,7 @@ export function familyOfMarketType(mt: string): string {
   if (mt.startsWith("dnb")) return "dnb";
   if (mt.startsWith("dc_")) return "double-chance";
   if (mt === "match_result" || mt === "1x2") return "result";
+  if (mt === "match_result_draw") return "result";
   return "other";
 }
 

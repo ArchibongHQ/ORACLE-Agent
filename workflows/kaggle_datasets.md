@@ -1,5 +1,20 @@
 # Kaggle Dataset Integration — ORACLE Workflow
 
+## On-disk status (verified 2026-09-30, v2-P5)
+
+`.tmp/kaggle/` exists but is EMPTY on this box — every dataset below is
+**missing** (never downloaded here; the Saturday 04:00 refresh has no local
+data to refresh). Nothing to delete from `tools/source_registry.json` (it is
+a field→source registry with no Kaggle entries). One source is **dead**
+(not missing — unbuildable by design, do not attempt):
+
+- **DEAD — 3A AH time-series** (`realsingwong/...`): public download is a
+  90-match `sample/` only; the 700 MB full set is not hosted. Documented in
+  §3A below; no further action.
+
+All other entries: **missing** (download on demand per the commands below;
+no dead entries remain besides 3A).
+
 ## Objective
 
 Download and integrate curated Kaggle football datasets to close ORACLE's data gaps:

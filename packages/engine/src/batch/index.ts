@@ -84,6 +84,8 @@ export function buildV3Input(
     v3XCarveout?: "off" | "shadow" | "on";
     /** [Wave 2] See OracleConfig.v3Patterns. */
     v3Patterns?: "off" | "shadow" | "on";
+    /** [referee-cards-blend] See OracleConfig.v3RefereeCards. */
+    v3RefereeCards?: "off" | "shadow" | "on";
   },
   /** [Wave 3, WS3-A] Diagnostic-only pi-ratings signal (see ratings/index.ts's
    *  buildRatingsLambdaInput header) — attached to lambdaInput but never
@@ -242,6 +244,10 @@ export function buildV3Input(
     // [Wave 2] pattern/trend detector shadow flag — undefined config behaves
     // as "off" (analyzeFixtureMarkets.ts's own default), byte-identical.
     v3Patterns: config?.v3Patterns,
+    // [referee-cards-blend] Referee cards-rate nudge mode — undefined config
+    // behaves as "off" (analyzeFixtureMarkets.ts's own default), so ctx.cards
+    // never sees refereeCardsRate unless this is exactly "on".
+    v3RefereeCards: config?.v3RefereeCards,
   };
 }
 

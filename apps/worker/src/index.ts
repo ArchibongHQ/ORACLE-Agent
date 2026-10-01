@@ -14,7 +14,13 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { sendPuntPrompt } from "@oracle/bot";
-import { type BatchSummary, buildNotifiers, notifyAll } from "@oracle/notify";
+import {
+  type BatchSummary,
+  buildNotifiers,
+  ledgerPath,
+  notifyAll,
+  pruneLedger,
+} from "@oracle/notify";
 import { markPrompted, SLIP_LABELS, shouldReprompt } from "@oracle/runtime";
 import cron from "node-cron";
 import { checkBuildFreshness, setStaleBuildNote } from "./buildFreshness.js";
@@ -418,6 +424,17 @@ async function checkHeartbeatFreshness(): Promise<void> {
   // so a steady hour-over-hour climb is visible even on an hour with no batch.
   logMemoryUsage("hourly-tick");
 
+  // [audit F-F] Bound the delivery ledger: keep the last 7 WAT dates so
+  // `.tmp/delivery_ledger.json` cannot grow unbounded (same bug class as F-14).
+  try {
+    const keep: string[] = [];
+    const now = Date.now();
+    for (let d = 0; d < 7; d++) keep.push(watDateString(new Date(now - d * 86400_000)));
+    pruneLedger(ledgerPath(ROOT), keep);
+  } catch {
+    /* ledger hygiene must never break the freshness tick */
+  }
+
   let lastBatchAt: string | undefined;
   try {
     const current = JSON.parse(readFileSync(HEARTBEAT_FILE, "utf8")) as Record<
@@ -682,12 +699,12 @@ function logJob(name: string, fn: () => Promise<unknown>): void {
     });
 }
 
-// ── Punt prompts (10:00 WAT, retry 12:00 / 13:00 WAT until each slip is fulfilled) ──
-// Two named slips per day (SLIP_LABELS — "39 Billion - Universe" and "9z 40 ACCA"),
-// each prompted/retried independently. At 10:00 WAT both prompt unconditionally;
-// at 12:00/13:00 WAT a slip only re-prompts if it hasn't yet received a code
-// (order-based: markFulfilled, called by the bot/web when a code is processed,
-// closes out whichever slip is still pending).
+// ── Punt prompt (single delivery; owner ruling in chat 2026-09-30
+// "confirmed": the 12:00/13:00 retry slots are DELETED — single delivery,
+// no retries, overriding the plan's keep-default) ──
+// Three booking-code slips per day (SLIP_LABELS — "Full Board", "Goals Only",
+// "DC12 Only"). One prompt at 10:00 WAT covering all three codes. No retries:
+// a single text message carries all three codes; unfilled slips simply roll.
 
 async function sendDailyPuntPrompt(retry: boolean): Promise<void> {
   for (let slipIndex = 0; slipIndex < SLIP_LABELS.length; slipIndex++) {
@@ -902,22 +919,12 @@ if (!IS_ONE_SHOT) {
     { timezone: WAT_TZ }
   );
 
-  // 5. Punt prompt — 10:00 WAT (first), 12:00 WAT + 13:00 WAT (retry only if no
-  // code received yet). Runs alongside resolve-yesterday above; independent jobs,
-  // no shared state.
+  // 5. Punt prompt — single 10:00 WAT delivery (owner D2 2026-09-30: the
+  // 12:00/13:00 retry slots are deleted — single delivery, no retries).
+  // Runs alongside resolve-yesterday above; independent jobs, no shared state.
   cron.schedule(
     "0 10 * * *",
     () => logJob("punt-prompt@10:00-WAT", () => sendDailyPuntPrompt(false)),
-    { timezone: WAT_TZ }
-  );
-  cron.schedule(
-    "0 12 * * *",
-    () => logJob("punt-prompt-retry@12:00-WAT", () => sendDailyPuntPrompt(true)),
-    { timezone: WAT_TZ }
-  );
-  cron.schedule(
-    "0 13 * * *",
-    () => logJob("punt-prompt-retry@13:00-WAT", () => sendDailyPuntPrompt(true)),
     { timezone: WAT_TZ }
   );
 

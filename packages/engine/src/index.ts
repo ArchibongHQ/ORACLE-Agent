@@ -194,6 +194,8 @@ export {
   priceCardsLikeRange,
   priceCardsOutcome,
   priceCardsVariant,
+  REFEREE_CARDS_ADJ_MAX,
+  refereeCardsAdjustment,
 } from "./marketsV3/engines/cards.js";
 export type { V3CornersInput, V3CornersMeans } from "./marketsV3/engines/corners.js";
 export {
@@ -679,6 +681,14 @@ export {
   SPORTYBET_STATS_UNIVERSE,
   type StatsConsumption,
 } from "./marketsV3/statsConsumption.js";
+export type { StrongBar } from "./marketsV3/strongBar.js";
+export {
+  getStrongBar,
+  parseStrongBar,
+  resetStrongBar,
+  STRONG_BAR_FALLBACK,
+  setStrongBar,
+} from "./marketsV3/strongBar.js";
 export type { UnpricedByDesignEntry } from "./marketsV3/unpriced.js";
 export {
   isMarketIdRegistered,

@@ -13,8 +13,15 @@ writing this).
 Output: .tmp/xg/fotmob_xg.json
   { "<normalised team>": {"xgf": float, "xga": float|None, "n": null,
                           "div": "", "src": "fotmob"} }
-No venue split (FotMob team-overview payloads are season-aggregate; unlike
-Understat's per-match rows, there is no home/away breakdown to preserve here).
+Venue split [2026-09-30 correction]: FotMob team-overview payloads DO carry
+home/away tables (league-level tableFilterTypes ["all","home","away","xg"]).
+The tier-0 plain-HTTP path (fetch_fotmob_api) populates home/away when found;
+the Playwright/browser path still writes season-aggregate only.
+
+Two xG granularities, two jobs: matchDetails xG is POST-MATCH only
+(pre-match stat blocks are empty — verified live 2026-09-30) so it feeds the
+rolling prior/training, never today's card; teams?id= season aggregate feeds
+today's card.
 
 [2026-09-24] The write PRESERVES previously-fetched records by default (see
 xg_funnel.write_tier_table): a run that matches nothing is a failed run, not a
@@ -118,7 +125,36 @@ async def fetch_fotmob_xg_table(
     [2026-09-10] `date` (YYYYMMDD or ISO) pins the tier-1 matches-payload
     team-id resolver to the fixture card's date; `team_leagues` (team →
     ORACLE league name) fuels the tier-2 league-table resolver — see
-    fetch_fotmob.fetch_fotmob_batch."""
+    fetch_fotmob.fetch_fotmob_batch.
+    [2026-09-30] Tier-0 FIRST: plain-HTTP /api/data/ (fetch_fotmob_api —
+    no browser; ids come free from matches?date=). Any transport failure
+    falls back to the Playwright path below. Disable with
+    ORACLE_FOTMOB_API=off (live-flip confirmation is D1-ONLINE)."""
+    import os as _os
+
+    if _os.environ.get("ORACLE_FOTMOB_API", "on").lower() != "off":
+        try:
+            from fetch_fotmob_api import fetch_fotmob_api_table  # noqa: E402
+        except ImportError:
+            try:
+                from tools.fetch_fotmob_api import fetch_fotmob_api_table  # noqa: E402
+            except ImportError:
+                fetch_fotmob_api_table = None  # type: ignore[assignment]
+        if fetch_fotmob_api_table is not None:
+            try:
+                ymd = (date or "").replace("-", "")
+                if len(ymd) != 8 or not ymd.isdigit():
+                    from datetime import datetime as _dt
+
+                    ymd = _dt.now().strftime("%Y%m%d")
+                api_table = fetch_fotmob_api_table(teams, ymd)
+                if api_table:
+                    print(
+                        f"[fetch-fotmob-xg] tier-0 plain-HTTP: {len(api_table)}/{len(teams)} teams",
+                    )
+                    return api_table
+            except Exception as exc:  # transport/shape failure — Playwright fallback
+                _warn(f"tier-0 plain-HTTP failed ({exc}) — falling back to Playwright")
     if not HAS_PLAYWRIGHT:
         _warn("Playwright not installed — skipping FotMob xG")
         return {}
