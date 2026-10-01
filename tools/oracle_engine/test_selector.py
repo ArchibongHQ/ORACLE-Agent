@@ -43,3 +43,66 @@ def test_crown_stamps_votes_on_every_candidate():
 
 def test_crown_empty_is_honest():
     assert crown_fixture([]) == ("", [])
+
+
+def _ev_cand(family, ws, edge, odds=2.0, mid="30"):
+    c = _cand(family, ws, edge)
+    c.update({"bookOdds": odds, "marketId": mid, "edgePpShrunk": edge})
+    return c
+
+
+def test_ev_mode_crowns_edge_over_support(monkeypatch):
+    monkeypatch.setenv("ORACLE_CROWN_OBJECTIVE", "ev")
+    cands = [
+        _ev_cand("GOALS", 14.0, 1.0, odds=1.25),
+        _ev_cand("DC12", 6.0, 6.0, odds=2.2),
+    ]
+    champ, members = crown_fixture(cands)
+    assert champ == "DC12"
+    assert all(m["crownObjective"] == "ev" for m in cands)
+
+
+def test_ev_mode_hard_floor_refuses_negative_board(monkeypatch):
+    monkeypatch.setenv("ORACLE_CROWN_OBJECTIVE", "ev")
+    cands = [_ev_cand("GOALS", 14.0, -1.0), _ev_cand("DC12", 9.0, -0.5)]
+    champ, members = crown_fixture(cands)
+    assert (champ, members) == ("", [])
+
+
+def test_ev_mode_ah_own_championship(monkeypatch):
+    monkeypatch.setenv("ORACLE_CROWN_OBJECTIVE", "ev")
+    cands = [
+        _ev_cand("DIRECTIONAL", 5.0, 4.0, odds=2.0, mid="1"),
+        _ev_cand("DIRECTIONAL", 5.0, 7.0, odds=2.0, mid="16"),
+    ]
+    champ, members = crown_fixture(cands)
+    assert champ == "AH"
+    assert all(m["familyGroup"] == "DIRECTIONAL" for m in members)  # label kept; seat split
+
+
+def test_ev_mode_band_discounts_short_odds(monkeypatch):
+    monkeypatch.setenv("ORACLE_CROWN_OBJECTIVE", "ev")
+    from tools.oracle_engine.oracle_indep_run import effective_support
+
+    short = _ev_cand("GOALS", 10.0, 8.0, odds=1.2)
+    long = _ev_cand("GOALS", 10.0, 8.0, odds=3.0)
+    assert effective_support(short) < effective_support(long)
+
+
+def test_shippable_predicate():
+    from tools.oracle_engine.oracle_indep_run import is_shippable_family
+
+    assert is_shippable_family("Total Goals Over 2.5") is True
+    assert is_shippable_family("Total Goals Under 2.5") is False
+    assert is_shippable_family("Team Away FT Under 1.5") is False
+    assert is_shippable_family(None) is True
+
+
+def test_rho_for_league_fallback_and_clamp():
+    from tools.oracle_engine.oracle_indep_model import RHO, rho_for_league
+
+    assert rho_for_league("Premier League") == RHO
+    assert rho_for_league(None) == RHO
+    assert rho_for_league("X", dynamic=99.0) == 0.02
+    assert rho_for_league("X", dynamic=-99.0) == -0.3
+    assert rho_for_league("X", dynamic=-0.2) == -0.2

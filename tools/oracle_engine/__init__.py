@@ -1,19 +1,21 @@
-"""ORACLE single Python engine (canonical).
+"""ORACLE single Python engine (canonical direction).
 
-ONE objective: for each fixture, crown the bet market with the most
-green-flag/datapoint support — ``crown_fixture`` (family championship on
-``weightedSupport``, tiebreaks: shrunk edge, then score).
+Objective (Phase 1, stated plainly so it cannot drift again): select the
+strongest RISK-ADJUSTED POSITIVE-EV opportunities — the calibration → CLV →
+profit chain. Corroborating support ranks and tiebreaks; it never overrides
+a failed price-vs-model gate.
 
-Merged verbatim from Repo A (``ORACLE/scripts/oracle_indep_*.py``) into Repo B
-on 2026-09-30; the only change is sibling imports rewritten to explicit
-relative package imports. The legacy ``oracle_goals_*`` family was NOT
-merged (retired). The TypeScript pricer (``packages/engine``) is the
-deprecated path; this package is canonical.
+Two crown modes (`ORACLE_CROWN_OBJECTIVE`): `support` (legacy: most
+weightedSupport wins, edge tiebreak) and `ev` (EV leads, support tiebreak,
+hard +EV floor, AH championship, band-discounted + information-gain-scaled
+support). Default is `support` until the ev mode proves parity-or-better on
+shadow replay + ledger precision (see PROMOTION_CHECKLIST.md).
 
 Entry points:
   crown_fixture(cands)  -> (champion_family, champion_candidates)
   score_candidate(c)    -> float
   weighted_support(sigs)-> float
+  effective_support(c)  -> band-discounted, gain-scaled support (ev mode)
   classify(score, cap)  -> grade string
 """
 
@@ -25,4 +27,4 @@ from .oracle_indep_run import (  # noqa: F401
 )
 
 ENGINE_VERSION = "v4.3-single"
-ENGINE_OBJECTIVE = "crown per fixture the market with the most green-flag/datapoint support"
+ENGINE_OBJECTIVE = "select the strongest risk-adjusted positive-EV opportunities (support ranks, never overrides)"

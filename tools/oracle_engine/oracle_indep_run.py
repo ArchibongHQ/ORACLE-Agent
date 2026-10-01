@@ -12,6 +12,7 @@ Usage:  python -m tools.oracle_engine.oracle_indep_run [YYYY-MM-DD]
 from __future__ import annotations
 
 import json
+import os
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -31,6 +32,7 @@ from .oracle_indep_model import (  # noqa: E402
     implied,
     mean,
     num,
+    rho_for_league,
     stability,
 )
 from .oracle_indep_markets import corner_grids  # noqa: E402
@@ -209,6 +211,14 @@ BANNED_FAMILIES = ("TOTAL GOALS UNDER", "TEAM HOME UNDER", "TEAM AWAY UNDER",
                    "1H TOTAL UNDER", "2H TOTAL UNDER")
 
 
+def is_shippable_family(family: str | None) -> bool:
+    """Phase 1.7 ship-time predicate (owner-approved): Under-family rows are
+    priced for analysis but can never enter the shipped board."""
+    u = (family or "").upper()
+    return not (("UNDER" in u and not u.startswith("COMBO"))
+                or any(u.startswith(b) for b in BANNED_FAMILIES))
+
+
 def _field_count(ev: dict) -> int:
     n = 0
     for key in ("teamProfiles", "recentGoals", "recentMatchDetails", "form", "congestion",
@@ -246,6 +256,8 @@ def analyze_fixture(ev: dict, now: datetime) -> dict | None:
         return {"status": "NO_GRANULAR", "home": ev.get("home"), "away": ev.get("away")}
 
     lams = estimate_lambdas(ev)
+    # Phase 1.5: per-league rho (falls back to default until fitted).
+    lams["rho"] = rho_for_league(ev.get("league"))
     # v4.1: zero granular sources = NO BET (never price off the league prior
     # alone; Fakenham-style fallbacks priced 1X2 off MU/2 otherwise).
     if not lams.get("source_count"):
@@ -406,6 +418,13 @@ def analyze_fixture(ev: dict, now: datetime) -> dict | None:
                          "outlierAffected": bool(lams.get("outlier_affected")),
                          "outlierReason": lams.get("outlier_reason"),
                          "trimExcluded": lams.get("trim_excluded", 0)},
+                # Phase 1.7 (owner-approved): the model PRICES the short side
+                # (this entry is fully priced above) but never ships it.
+                # shippable=False is enforced again at selection time below —
+                # belt-and-braces behind the gate-note veto. Known opportunity
+                # cost: on high-probability Overs the opposing edge is Under,
+                # which we deliberately leave on the table (owner policy).
+                "shippable": is_shippable_family(family),
             }
             if notes:
                 vetoes += 1
@@ -797,11 +816,22 @@ def classify(score: float, cap: str | None = None) -> str:
 def crown_fixture(cands: list[dict]) -> tuple[str, list[dict]]:
     """v4.2 item 1: per-fixture family championship.
 
-    Groups the fixture's gated candidates, crowns the group whose best has
-    the most weighted support (tiebreak: headroom = max shrunk edge, then
-    max score). Only the champion group's candidates enter the global pool,
-    so the slot expresses the family's direction — tally supremacy port.
+    support mode (default, `ORACLE_CROWN_OBJECTIVE` unset/`support`): groups
+    the fixture's gated candidates, crowns the group whose best has the most
+    weighted support (tiebreak: headroom = max shrunk edge, then max score).
+    Only the champion group's candidates enter the global pool, so the slot
+    expresses the family's direction — tally supremacy port.
+
+    ev mode (`ORACLE_CROWN_OBJECTIVE=ev`, plan Phase 1.1): EV leads, support
+    is the tiebreak. AH runs its own championship (1.4); support is
+    band-discounted (1.2) and information-gain scaled (1.3); a group whose
+    best shrunk edge is not positive cannot champion (hard +EV floor — NO
+    BET is a first-class outcome). Default mode is byte-identical to the
+    legacy behavior.
     """
+    mode = (os.environ.get("ORACLE_CROWN_OBJECTIVE", "support") or "support").strip().lower()
+    if mode == "ev":
+        return _crown_ev(cands)
     groups: dict[str, list[dict]] = {}
     for c in cands:
         groups.setdefault(c.get("familyGroup") or "OTHER", []).append(c)
@@ -819,7 +849,88 @@ def crown_fixture(cands: list[dict]) -> tuple[str, list[dict]]:
     champ = ranked[0][0]
     for c in cands:
         c["familyChampion"] = champ
+        c["crownObjective"] = "support"
         c["familyVote"] = {g: round(best_of(cs).get("weightedSupport") or 0.0, 2)
+                           for g, cs in groups.items()}
+    return champ, groups[champ]
+
+
+# --- Phase 1.1-1.4: EV-primary crown ---------------------------------------
+AH_MARKET_IDS = {"14", "15", "16"}
+
+
+def _implied_prob(c: dict) -> float | None:
+    """Raw book-implied probability as a band proxy (pre-vig is fine: bands,
+    not prices, are decided here)."""
+    try:
+        o = float(c.get("bookOdds") or 0)
+        return 1.0 / o if o > 1 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def band_support_scale(c: dict) -> float:
+    """1.2: mirror the favourite-longshot bias — support for short-odds
+    lines is worth a fraction (the book is sharpest there)."""
+    ip = _implied_prob(c)
+    if ip is None:
+        return 1.0
+    if ip >= 0.80:
+        return 0.4
+    if ip >= 0.65:
+        return 0.7
+    if ip >= 0.50:
+        return 0.9
+    return 1.0
+
+
+def info_gain_scale(c: dict) -> float:
+    """1.3: deviation vs coincidence — support counts fully only when the
+    candidate's shrunk edge shows the flags explain a mispricing, not a
+    market consensus. Floored so thin-edge families are discounted, never zeroed."""
+    edge = abs(c.get("edgePpShrunk") or 0.0)
+    return min(1.0, max(0.25, edge / 8.0))
+
+
+def effective_support(c: dict) -> float:
+    return round((c.get("weightedSupport") or 0.0) * band_support_scale(c) * info_gain_scale(c), 2)
+
+
+def _ev_group_key(c: dict) -> str:
+    if str(c.get("marketId") or "") in AH_MARKET_IDS:
+        return "AH"
+    return c.get("familyGroup") or "OTHER"
+
+
+def _crown_ev(cands: list[dict]) -> tuple[str, list[dict]]:
+    groups: dict[str, list[dict]] = {}
+    for c in cands:
+        c["effectiveSupport"] = effective_support(c)
+        groups.setdefault(_ev_group_key(c), []).append(c)
+    if not groups:
+        return "", []
+
+    def best_of(cs: list[dict]) -> dict:
+        return max(cs, key=lambda c: (c.get("edgePpShrunk") or -99.0,
+                                      c.get("effectiveSupport") or 0.0,
+                                      c.get("score") or 0.0))
+
+    eligible = [(g, cs) for g, cs in groups.items() if (best_of(cs).get("edgePpShrunk") or 0.0) > 0]
+    if not eligible:
+        for c in cands:
+            c["familyChampion"] = ""
+            c["crownObjective"] = "ev"
+        return "", []
+    ranked = sorted(eligible,
+                    key=lambda kv: (best_of(kv[1]).get("edgePpShrunk") or -99.0,
+                                    best_of(kv[1]).get("effectiveSupport") or 0.0,
+                                    best_of(kv[1]).get("score") or 0.0),
+                    reverse=True)
+    champ = ranked[0][0]
+    for c in cands:
+        c["familyChampion"] = champ
+        c["crownObjective"] = "ev"
+        c["familyVote"] = {g: round(best_of(cs).get("effectiveSupport") or 0.0, 2)
                            for g, cs in groups.items()}
     return champ, groups[champ]
 
@@ -928,9 +1039,15 @@ def main(argv: list[str]) -> int:
     selected: list[dict] = []
     per_fixture: dict[str, int] = {}
     per_league: dict[str, int] = {}
+    unshippable = 0
     for c in pool:
         if len(selected) >= MAX_PICKS:
             break
+        # Phase 1.7 ship-time enforcement: Under-family rows are priced for
+        # analysis but can never enter the shipped board (owner policy).
+        if c.get("shippable", True) is False:
+            unshippable += 1
+            continue
         key = c["eventId"]
         if per_fixture.get(key, 0) >= MAX_PER_FIXTURE:
             continue
@@ -1012,7 +1129,7 @@ def main(argv: list[str]) -> int:
         _new += 1
     led_path.write_text(json.dumps(_existing, indent=1), encoding="utf-8")
     print(f"sidecar events: {meta['raw']}  analyzed: {len(results)}  statusMix: {statuses}")
-    print(f"qualified candidates: {len(pool)}  selected: {len(selected)}")
+    print(f"qualified candidates: {len(pool)}  selected: {len(selected)}  unshippable-skipped: {unshippable}")
     print(f"wrote {json_path}")
     print(f"wrote {md_path}")
     print(f"ledger: +{_new} rows -> {led_path} (total {len(_existing)})")

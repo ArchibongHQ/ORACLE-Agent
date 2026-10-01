@@ -26,7 +26,29 @@ except ImportError:
 # ---------------------------------------------------------------------------
 LEAGUE_MU = 2.65          # league-average total goals prior
 HFA = 1.10                # home-field adjustment when no real venue split used
-RHO = -0.13               # Dixon-Coles low-score correlation
+RHO = -0.13               # Dixon-Coles low-score correlation (EPL default)
+
+# Phase 1.5: per-league rho table. Entries are fitted values ONLY (fit from
+# the settled ledger's league draw rates at n>=100 per league); an absent
+# league falls back to RHO. Do NOT fill this table with guesses — a wrong rho
+# biases the 0-0/1-1 cells that govern Over 1.5 and Team-Over 0.5.
+# Clamp matches Engine A's [-0.3, 0.02].
+RHO_BY_LEAGUE: dict[str, float] = {}
+
+
+def rho_for_league(league: str | None, dynamic: float | None = None) -> float:
+    """Engine A resolveRho precedent: explicit dynamic estimate wins, else the
+    league's fitted value, else the default. Always clamped."""
+    try:
+        if dynamic is not None and float(dynamic) == float(dynamic):
+            return max(-0.3, min(0.02, float(dynamic)))
+    except (TypeError, ValueError):
+        pass
+    try:
+        v = RHO_BY_LEAGUE.get(str(league or "").strip().lower(), RHO)
+        return max(-0.3, min(0.02, float(v)))
+    except (TypeError, ValueError):
+        return RHO
 HALF_MAX = 8              # per-team per-half goal cap in the joint grid
 SHRINK_K = 4.0            # Bayesian shrinkage constant for small samples
 HT_SHARE_DEFAULT = 0.45   # default share of goals scored in the first half
@@ -415,10 +437,10 @@ class Grid:
     2H away) goals. Every market family is priced off this object so all quotes
     share the same underlying lambdas."""
 
-    __slots__ = ("cells", "ft", "h1", "h2", "htft", "lh", "la", "ht_share", "maxg")
+    __slots__ = ("cells", "ft", "h1", "h2", "htft", "lh", "la", "ht_share", "maxg", "rho")
 
-    def __init__(self, lh: float, la: float, ht_share: float):
-        self.lh, self.la, self.ht_share = lh, la, ht_share
+    def __init__(self, lh: float, la: float, ht_share: float, rho: float = RHO):
+        self.lh, self.la, self.ht_share, self.rho = lh, la, ht_share, rho
         p1h = poisson_pmf(lh * ht_share)
         p1a = poisson_pmf(la * ht_share)
         p2h = poisson_pmf(lh * (1 - ht_share))
@@ -432,7 +454,7 @@ class Grid:
                     continue
                 for h2, ph2 in enumerate(p2h):
                     for a2, pa2 in enumerate(p2a):
-                        w = b * ph2 * pa2 * dc_tau(h1 + h2, a1 + a2, lh, la)
+                        w = b * ph2 * pa2 * dc_tau(h1 + h2, a1 + a2, lh, la, self.rho)
                         if w > 0:
                             cells.append((h1, a1, h2, a2, w))
                             tot += w
@@ -454,7 +476,7 @@ class Grid:
 
 
 def build_grid(lams: dict) -> Grid:
-    return Grid(lams["lh"], lams["la"], lams["ht_share"])
+    return Grid(lams["lh"], lams["la"], lams["ht_share"], lams.get("rho", RHO))
 
 
 # ---- generic grid queries -------------------------------------------------
