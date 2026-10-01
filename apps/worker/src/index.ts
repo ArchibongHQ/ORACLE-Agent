@@ -14,7 +14,13 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { sendPuntPrompt } from "@oracle/bot";
-import { type BatchSummary, buildNotifiers, notifyAll } from "@oracle/notify";
+import {
+  type BatchSummary,
+  buildNotifiers,
+  ledgerPath,
+  notifyAll,
+  pruneLedger,
+} from "@oracle/notify";
 import { markPrompted, SLIP_LABELS, shouldReprompt } from "@oracle/runtime";
 import cron from "node-cron";
 import { checkBuildFreshness, setStaleBuildNote } from "./buildFreshness.js";
@@ -418,6 +424,17 @@ async function checkHeartbeatFreshness(): Promise<void> {
   // so a steady hour-over-hour climb is visible even on an hour with no batch.
   logMemoryUsage("hourly-tick");
 
+  // [audit F-F] Bound the delivery ledger: keep the last 7 WAT dates so
+  // `.tmp/delivery_ledger.json` cannot grow unbounded (same bug class as F-14).
+  try {
+    const keep: string[] = [];
+    const now = Date.now();
+    for (let d = 0; d < 7; d++) keep.push(watDateString(new Date(now - d * 86400_000)));
+    pruneLedger(ledgerPath(ROOT), keep);
+  } catch {
+    /* ledger hygiene must never break the freshness tick */
+  }
+
   let lastBatchAt: string | undefined;
   try {
     const current = JSON.parse(readFileSync(HEARTBEAT_FILE, "utf8")) as Record<
@@ -682,7 +699,9 @@ function logJob(name: string, fn: () => Promise<unknown>): void {
     });
 }
 
-// ── Punt prompt (single delivery, owner D2 2026-09-30: 12:00/13:00 retries DELETED) ──
+// ── Punt prompt (single delivery; owner ruling in chat 2026-09-30
+// "confirmed": the 12:00/13:00 retry slots are DELETED — single delivery,
+// no retries, overriding the plan's keep-default) ──
 // Three booking-code slips per day (SLIP_LABELS — "Full Board", "Goals Only",
 // "DC12 Only"). One prompt at 10:00 WAT covering all three codes. No retries:
 // a single text message carries all three codes; unfilled slips simply roll.

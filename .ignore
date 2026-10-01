@@ -1,0 +1,5 @@
+# Ripgrep/search excludes (audit F-M).
+# The two retained stale worktrees under .claude/worktrees are full repo
+# clones with uncommitted work (see docs/PIPELINE_MAP.md §6) — every
+# repo-wide file search must skip them or it scans 3x the tree and times out.
+.claude/worktrees/

@@ -14,9 +14,12 @@ import math
 from typing import Any, Iterable
 
 try:
-    from oracle_indep_hygiene import fixture_trim as _fixture_trim
-except ImportError:  # pragma: no cover
-    _fixture_trim = None
+    from .oracle_indep_hygiene import fixture_trim as _fixture_trim
+except ImportError:
+    try:  # standalone use (module run directly, not as package)
+        from oracle_indep_hygiene import fixture_trim as _fixture_trim
+    except ImportError:  # pragma: no cover
+        _fixture_trim = None
 
 # ---------------------------------------------------------------------------
 # constants (project conventions: oracle-bet-candidates SKILL + marketsV3 engine)

@@ -1,6 +1,18 @@
-# ENGINE ROLES (v2 Phase 4 — owner ruling 2026-09-30: literal single Python codebase)
+# ENGINE ROLES (v2 Phase 4 — owner ruling in chat 2026-09-30: literal single
+# Python codebase as the canonical DIRECTION)
 
-## Canonical: `tools/oracle_engine/` (Python, single codebase)
+## Canonical target: `tools/oracle_engine/` (Python, single codebase)
+
+Status 2026-10-01: **runnable and smoke-tested** (`python -m
+tools.oracle_engine.oracle_indep_run` executes against the live sidecar;
+9 pytest incl. ROOT/sidecar/out-dir smoke + selector proof), but **not yet
+wired into any delivery pipeline** — no app, cron, or tool invokes it.
+Promotion to the live path requires: (1) a shadow-validation period against
+real cards, (2) wiring behind a flag, (3) this doc updated to mark it live.
+Until then the TS pricer below remains the implementation that builds the
+board. Canonical = direction of travel + sole place for new selection
+logic, NOT yet the live path — stated plainly so no reader mistakes the
+doc claim for deployed reality (audit F-B).
 
 ONE objective: for each fixture, crown the bet market with the most
 green-flag/datapoint support (`crown_fixture`: family championship on
@@ -29,10 +41,11 @@ mismatch ⇒ no ship with a stated reason. Test: `tools/oracle_audit/`
 
 ## Deprecated path: `packages/engine` (TypeScript pricer)
 
-Kept running so the live pipeline never regresses, but it is NOT canonical:
-no new logic lands here; all selection improvements land in
-`tools/oracle_engine/`. Removal is a future owner decision once the Python
-engine drives the pipeline end-to-end.
+Live today: the ONLY engine that builds the delivered board. Kept running so
+the live pipeline never regresses; all NEW selection logic lands in
+`tools/oracle_engine/`. Removal/replacement is a future owner decision once
+the Python engine completes shadow validation and is wired end-to-end
+(see "Canonical target" status above).
 
 ## Out of scope: Repo A (`ORACLE/scripts/oracle_goals_*.py`)
 

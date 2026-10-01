@@ -20,7 +20,7 @@ from .oracle_indep_model import (  # noqa: E402
 )
 from .oracle_indep_markets import corner_grids  # noqa: E402
 
-SIDECAR = HERE.parents[0] / "ORACLE Agent" / ".tmp" / "fixtures" / "sportybet_today.json"
+SIDECAR = HERE.parents[1] / ".tmp" / "fixtures" / "sportybet_today.json"
 
 
 def main() -> int:

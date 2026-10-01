@@ -68,17 +68,12 @@ export function findDelivery(
   return readLedger(path).records.find((x) => ledgerKey(x) === key);
 }
 
-/** True when this exact content was already delivered for this date+kind.
- *  Never throws: an unreadable ledger returns false so delivery proceeds. */
+/** True when this exact content was already delivered for this date+kind. */
 export function alreadyDelivered(
   path: string,
   rec: Pick<DeliveryRecord, "date" | "kind" | "contentHash">
 ): boolean {
-  try {
-    return findDelivery(path, rec) !== undefined;
-  } catch {
-    return false;
-  }
+  return findDelivery(path, rec) !== undefined;
 }
 
 /** Record a successful delivery. Atomic write via temp + rename. */

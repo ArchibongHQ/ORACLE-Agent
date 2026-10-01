@@ -34,6 +34,26 @@ def test_proxy_tier_fills_only_uncovered_with_distinct_src(tmp_path):
     sample = (
         Path(__file__).resolve().parent / "testdata" / "fotmob" / "proxy_sample.json"
     )
+    # Mechanism proof with an explicit low floor (live R2 0.17 sits below the
+    # 0.30 default, so the default correctly skips — asserted next).
+    proc = subprocess.run(
+        [sys.executable, "tools/build_xg_table.py", "--dry-run",
+         "--proxy-stats", str(sample), "--proxy-r2-floor", "0.10"],
+        cwd=str(Path(__file__).resolve().parent.parent),
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    assert "proxy-added=1 teams" in proc.stdout
+
+
+def test_proxy_tier_default_floor_skips_weak_proxy():
+    import subprocess
+
+    sample = (
+        Path(__file__).resolve().parent / "testdata" / "fotmob" / "proxy_sample.json"
+    )
     proc = subprocess.run(
         [sys.executable, "tools/build_xg_table.py", "--dry-run",
          "--proxy-stats", str(sample)],
@@ -43,4 +63,5 @@ def test_proxy_tier_fills_only_uncovered_with_distinct_src(tmp_path):
         timeout=120,
     )
     assert proc.returncode == 0, proc.stderr[-2000:]
-    assert "proxy-added=1 teams" in proc.stdout
+    assert "tier skipped (weak proxy must never price" in proc.stdout
+    assert "proxy-added=0 teams" in proc.stdout

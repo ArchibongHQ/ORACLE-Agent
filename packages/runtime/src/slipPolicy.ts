@@ -268,7 +268,10 @@ export interface BookingCode {
   combinedOdds: number;
 }
 
-/** Max legs on any delivered booking code (owner 2026-09-30: 39 max). */
+/** Max legs on any delivered booking code (owner ruling in chat 2026-09-30:
+ *  "everything qualified, count in label, 39 Max"). Deliberate asymmetry:
+ *  the board ceiling stays 50 (`boardCounts.ceiling`) while a delivered code
+ *  caps at 39 — do NOT "fix" this back to 50 without a new owner ruling. */
 export const BOOKING_CODE_MAX_LEGS = 39;
 
 const GOALS_MARKET_TYPES = new Set([

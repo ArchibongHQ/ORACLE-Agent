@@ -18,13 +18,20 @@ from .oracle_indep_model import (
 )
 
 try:
-    from oracle_indep_hygiene import (
+    from .oracle_indep_hygiene import (
         anomaly_flags as _anomaly_flags,
         fixture_trim as _fixture_trim,
         null_census as _null_census,
     )
-except ImportError:  # pragma: no cover - standalone use
-    _fixture_trim = _null_census = _anomaly_flags = None
+except ImportError:
+    try:  # standalone use (module run directly, not as package)
+        from oracle_indep_hygiene import (
+            anomaly_flags as _anomaly_flags,
+            fixture_trim as _fixture_trim,
+            null_census as _null_census,
+        )
+    except ImportError:  # pragma: no cover - standalone use
+        _fixture_trim = _null_census = _anomaly_flags = None
 
 
 def _s(side: str) -> str:

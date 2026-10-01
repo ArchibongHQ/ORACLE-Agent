@@ -5,7 +5,9 @@ joint scoreline model, de-vigs the bookmaker quotes, counts the independent
 granular-stat signals that confirm each selection, applies the project's
 post-mortem gates (oracle-bet-candidates v2) and writes the ranked Top-39.
 
-Usage:  python scripts/oracle_indep_run.py [YYYY-MM-DD]
+Usage:  python -m tools.oracle_engine.oracle_indep_run [YYYY-MM-DD]
+  (from the repo root; writes .tmp/oracle_engine/. Direct script execution
+  is not supported — package-relative imports require -m.)
 """
 from __future__ import annotations
 
@@ -33,8 +35,9 @@ from .oracle_indep_model import (  # noqa: E402
 )
 from .oracle_indep_markets import corner_grids  # noqa: E402
 
-ROOT = Path(__file__).resolve().parents[1]
-SIDECAR = ROOT / "ORACLE Agent" / ".tmp" / "fixtures" / "sportybet_today.json"
+ROOT = Path(__file__).resolve().parents[2]
+OUT_DIR = ROOT / ".tmp" / "oracle_engine"
+SIDECAR = ROOT / ".tmp" / "fixtures" / "sportybet_today.json"
 
 # --- tunables (v4.1 hardened 2026-09-30 after 21W/15L, ROI -19.2%) --------
 MAX_PICKS = 39
@@ -441,7 +444,10 @@ def _dc12_case(ctx: dict, markets: list[dict], res_ft: dict,
         alternatives head-to-head. Without price dominance the side bet
         (1X2/DNB) dominates the cover on EV, so the cover must not ship.
     """
-    from oracle_indep_model import ev_of as _ev
+    try:
+        from .oracle_indep_model import ev_of as _ev
+    except ImportError:  # standalone use
+        from oracle_indep_model import ev_of as _ev
     if isinstance(res_ft, dict):
         draw_p, p_h, p_a = res_ft.get(1, 0.0), res_ft.get(0, 0.0), res_ft.get(2, 0.0)
     else:  # tuple (home, draw, away) from _result_of
@@ -963,13 +969,14 @@ def main(argv: list[str]) -> int:
         ],
     }
 
-    json_path = ROOT / "scripts" / f"oracle_indep_top39_{date}.json"
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    json_path = OUT_DIR / f"oracle_indep_top39_{date}.json"
     json_path.write_text(json.dumps(out, indent=1), encoding="utf-8")
-    md_path = ROOT / "scripts" / f"oracle_indep_top39_{date}.md"
+    md_path = OUT_DIR / f"oracle_indep_top39_{date}.md"
     md_path.write_text(render_markdown(out), encoding="utf-8")
     # v4.1 Phase 6: settlement ledger template (publish fields; result/closing
     # filled post-match from official sources — never from memory).
-    led_path = ROOT / "scripts" / "oracle_settlement.json"
+    led_path = OUT_DIR / "oracle_settlement.json"
     try:
         _existing = json.loads(led_path.read_text(encoding="utf-8"))
         _seen = {(r.get("date"), r.get("eventId"), r.get("marketId"), r.get("selection"))
@@ -996,6 +1003,10 @@ def main(argv: list[str]) -> int:
             "model_prob_shrunk": c.get("modelProbShrunk"), "devig_prob": c["marketFair"],
             "devig_method": c.get("devigMethod"), "ev": c["ev"], "ev_shrunk": c.get("evShrunk"),
             "corr": c["signalsSupported"], "tier": "A", "susp_key": _susp,
+            # [audit-6] Persist the overall score so the STRONGLY bar's overall
+            # half can be calibrated once n>=100 (today's ledger rows carry no
+            # overallScore — the reason overall_gt is held at fallback).
+            "overall_score": c.get("score"),
             "closing_odds": None, "result": None, "profit": None,
         })
         _new += 1
