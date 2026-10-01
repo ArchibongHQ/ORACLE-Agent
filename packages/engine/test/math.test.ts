@@ -45,6 +45,7 @@ import {
   secondDigitFreq,
   selectPortfolioCombos,
   simulateRuin,
+  weibullCountPMF,
 } from "@oracle/engine";
 import { describe, expect, it } from "vitest";
 
@@ -837,6 +838,34 @@ describe("NEGATIVE BINOMIAL PMF (NB-1 — NB-5)", () => {
     let sum = 0;
     for (const row of mat) for (const v of row) sum += v;
     expect(sum).toBeCloseTo(1, 4);
+  });
+});
+
+describe("WEIBULL COUNT PMF (Phase 5.1 trial distribution)", () => {
+  it("W-1: sums to ~1 over 0..30 goals", () => {
+    let total = 0;
+    for (let k = 0; k <= 30; k++) total += weibullCountPMF(k, 0.5, 1.2);
+    expect(total).toBeGreaterThan(0.99);
+  });
+
+  it("W-2: closed form at k=0 is 1-q", () => {
+    expect(weibullCountPMF(0, 0.5, 1.2)).toBeCloseTo(0.5, 12);
+    expect(weibullCountPMF(0, 0.3, 2.0)).toBeCloseTo(0.7, 12);
+  });
+
+  it("W-3: beta=1 reduces to geometric with mean q/(1-q)", () => {
+    // q^1 - q^2 at k=1 with beta=1: q(1-q) — geometric pmf.
+    expect(weibullCountPMF(1, 0.5, 1)).toBeCloseTo(0.25, 12);
+  });
+
+  it("W-4: rejects degenerate parameters with NaN, never throws", () => {
+    expect(weibullCountPMF(-1, 0.5, 1.2)).toBeNaN();
+    expect(weibullCountPMF(2, 1.5, 1.2)).toBeNaN();
+    expect(weibullCountPMF(2, 0.5, 0)).toBeNaN();
+  });
+
+  it("W-5: beta>1 produces a hump shape (mode above zero), unlike geometric", () => {
+    expect(weibullCountPMF(1, 0.8, 3)).toBeGreaterThan(weibullCountPMF(0, 0.8, 3));
   });
 });
 

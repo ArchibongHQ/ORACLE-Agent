@@ -255,6 +255,17 @@ export const poissonPMF = (k: number, lambda: number): number => {
   return Math.exp(logP);
 };
 
+/** weibullCountPMF — discrete Weibull-I P(X=k) = q^(k^β) − q^((k+1)^β).
+ *  Phase 5.1 trial distribution (penaltyblog Apr 2025: Weibull-count RPS
+ *  0.19141, statistically tied with Dixon–Coles 0.19138 but a different
+ *  error structure — worth a flagged A/B). Pure math, unwired: fitting
+ *  (q, β) per team and any pipeline use belong to the A/B session with the
+ *  walkforward RPS harness + significance gate, never to this commit. */
+export function weibullCountPMF(k: number, q: number, beta: number): number {
+  if (!Number.isInteger(k) || k < 0 || !(q > 0) || !(q < 1) || !(beta > 0)) return NaN;
+  return q ** (k ** beta) - q ** ((k + 1) ** beta);
+}
+
 /** zipPMF — line 385. Zero-Inflated Poisson (π = structural-zero weight). */
 export const zipPMF = (k: number, lambda: number, pi = 0.08): number => {
   const pois = poissonPMF(k, lambda);

@@ -98,6 +98,20 @@ def test_shippable_predicate():
     assert is_shippable_family(None) is True
 
 
+def test_draw_regime_reusable():
+    from tools.oracle_engine.oracle_indep_run import draw_regime
+
+    ctx = {"form": {"home": {"last5": "WWDWL"}, "away": {"last5": "WWWWW"}},
+           "h2h": {"n": 4, "draws": 0}}
+    reg = draw_regime(ctx, 0.20)
+    assert reg["decisive"] is True and reg["low_draw"] is True
+    assert reg["form_draws_10"] == 1 and reg["h2h_n"] == 4
+    drawy = draw_regime({"form": {"home": {"last5": "DDDWD"}, "away": {"last5": "WDDDW"}},
+                         "h2h": {"n": 4, "draws": 3}}, 0.20)
+    assert drawy["decisive"] is False  # same draw_p, draw-prone history
+    assert draw_regime({}, None)["low_draw"] is False
+
+
 def test_rho_for_league_fallback_and_clamp():
     from tools.oracle_engine.oracle_indep_model import RHO, rho_for_league
 
@@ -106,3 +120,17 @@ def test_rho_for_league_fallback_and_clamp():
     assert rho_for_league("X", dynamic=99.0) == 0.02
     assert rho_for_league("X", dynamic=-99.0) == -0.3
     assert rho_for_league("X", dynamic=-0.2) == -0.2
+
+
+def test_draw_value_assess():
+    from tools.oracle_engine.oracle_indep_run import draw_value_assess
+
+    q = draw_value_assess(0.30, 0.24)
+    assert q["qualifies"] is True  # +4pp vs base, +6pp vs market
+    thin = draw_value_assess(0.27, 0.26)
+    assert thin["qualifies"] is False  # no edge either way
+    out_of_band = draw_value_assess(0.10, 0.05)
+    assert out_of_band["qualifies"] is False  # outside livable band
+    no_fair = draw_value_assess(0.30, None)
+    assert no_fair["qualifies"] is True  # league-base edge alone suffices
+    assert no_fair["edgePp"] == round((0.30 - 0.259) * 100, 2)

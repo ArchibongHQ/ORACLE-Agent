@@ -435,7 +435,10 @@ def analyze_fixture(ev: dict, now: datetime) -> dict | None:
             "kickoffUtc": ko_raw, "markets": len(markets), "fields": fields,
             "lambda": {"lh": round(lams["lh"], 3), "la": round(lams["la"], 3)},
             "sources": sorted(lams["sources"].keys()), "stability": round(stab, 4),
-            "candidates": candidates, "vetoes": vetoes}
+            "candidates": candidates, "vetoes": vetoes,
+            # Phase 4.1 shadow diagnostic: draw value assessed on every
+            # analyzed fixture, never selected (no selection path reads it).
+            "drawValue": draw_value_assess(draw_p, devig1.get("draw"))}
 
 
 def _suspension_counts() -> dict:
@@ -449,6 +452,36 @@ def _suspension_counts() -> dict:
         return _agg()
     except (ImportError, OSError, ValueError):
         return {}
+
+
+def draw_regime(ctx: dict, draw_p: float | None) -> dict:
+    """Phase 4.4: reusable draw-regime feature, generalized from _dc12_case's
+    decisive tests. Consumed by DC12 (below), and available to DNB, AH ±0.0/±0.5
+    and any future Draw market — one definition of "decisive vs draw-prone",
+    not a copy per family. Thresholds are the uncalibrated v4.3 constants;
+    per-league fitting is future work once draw segments accrue."""
+    form = ctx.get("form") or {}
+    fd = 0
+    for s in ("home", "away"):
+        s5 = ((form.get(s) or {}).get("last5") or "")
+        fd += sum(1 for ch in s5 if ch == "D")
+    h2h = ctx.get("h2h") or {}
+    hn = h2h.get("n", 0) or 0
+    hdr = 0.0
+    if hn >= 3:
+        hdr = (h2h.get("draws", 0) or 0) / hn if hn else 0.0
+    try:
+        dp = float(draw_p) if draw_p is not None else None
+    except (TypeError, ValueError):
+        dp = None
+    return {
+        "draw_p": dp,
+        "form_draws_10": fd,
+        "h2h_draw_rate": round(hdr, 3),
+        "h2h_n": hn,
+        "decisive": fd <= 2 and (hn < 3 or hdr <= 0.25),
+        "low_draw": dp is not None and dp <= 0.25,
+    }
 
 
 def _dc12_case(ctx: dict, markets: list[dict], res_ft: dict,
@@ -472,17 +505,11 @@ def _dc12_case(ctx: dict, markets: list[dict], res_ft: dict,
     else:  # tuple (home, draw, away) from _result_of
         p_h, draw_p, p_a = (list(res_ft) + [0.0, 0.0, 0.0])[:3]
     form = ctx.get("form") or {}
-    fd = 0
-    for s in ("home", "away"):
-        s5 = ((form.get(s) or {}).get("last5") or "")
-        fd += sum(1 for ch in s5 if ch == "D")
-    h2h = ctx.get("h2h") or {}
-    hn, hdr = h2h.get("n", 0) or 0, 0.0
-    if hn >= 3:
-        hdr = (h2h.get("draws", 0) or 0) / hn if hn else 0.0
-    decisive = fd <= 2 and (hn < 3 or hdr <= 0.25)
-    if draw_p <= 0.25 and decisive:
-        return True, (f"DC12 fade-the-draw: draw_p {draw_p * 100:.0f}%<=25%, "
+    reg = draw_regime(ctx, draw_p)
+    fd, hn, hdr, decisive = reg["form_draws_10"], reg["h2h_n"], reg["h2h_draw_rate"], reg["decisive"]
+    dp = reg["draw_p"] if reg["draw_p"] is not None else 0.0
+    if reg["low_draw"] and decisive:
+        return True, (f"DC12 fade-the-draw: draw_p {dp * 100:.0f}%<=25%, "
                       f"form draws {fd}/10, H2H draws {hdr * 100:.0f}% (n={hn})")
     # (b) superiority + price dominance over side alternatives
     gap = abs((lams.get("lh") or 0.0) - (lams.get("la") or 0.0))
@@ -680,6 +707,47 @@ def signal_weight(label: str) -> float:
 
 def weighted_support(sigs: list[dict]) -> float:
     return round(sum(signal_weight(s["label"]) for s in sigs if s["supports"] is True), 2)
+
+
+# Phase 4.1: bounded draw-value detector (shadow diagnostic — computed
+# always, never selects). Ground truth: draws are ~25.9% of matches yet
+# mildly under-bet; this engine historically only avoided draws (drawHeavy
+# regime, G5 veto, DNB strip) and never priced them for value.
+LEAGUE_DRAW_BASE = 0.259
+
+
+def draw_value_assess(model_draw: float | None, fair_draw: float | None) -> dict:
+    """edgePp vs BOTH the de-vigged draw (when available) and the league base
+    rate; qualifies only on agreement (bias-robust: Shin/power de-vig
+    over-corrects draws downward, so a single-method edge is distrusted) with
+    model draw inside the livable 0.20–0.35 band. Pure assessment — the
+    caller decides use; today: digest only."""
+    out = {"modelDrawP": model_draw, "fairDrawP": fair_draw,
+           "leagueDraw": LEAGUE_DRAW_BASE, "edgePp": None, "qualifies": False,
+           "reasons": []}
+    try:
+        md = float(model_draw) if model_draw is not None else None
+    except (TypeError, ValueError):
+        md = None
+    if md is None or not (0.20 <= md <= 0.35):
+        out["reasons"].append("model draw outside 0.20-0.35 livable band")
+        return out
+    try:
+        fd = float(fair_draw) if fair_draw is not None else None
+    except (TypeError, ValueError):
+        fd = None
+    e_league = (md - LEAGUE_DRAW_BASE) * 100.0
+    e_market = (md - fd) * 100.0 if fd is not None else None
+    out["edgePp"] = round(e_market if e_market is not None else e_league, 2)
+    if e_league < 3.0:
+        out["reasons"].append("no edge vs league base rate")
+        return out
+    if e_market is not None and e_market < 4.0:
+        out["reasons"].append("no edge vs de-vigged draw (bias-robust floor)")
+        return out
+    out["qualifies"] = True
+    out["reasons"].append("draw value: edge vs base and market agree")
+    return out
 
 
 # v4.2 item 1: family groups for the per-fixture championship.

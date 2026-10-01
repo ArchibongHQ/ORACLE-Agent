@@ -655,6 +655,13 @@ describe("blendEmpirical — sample-scaled weight (PR-3)", () => {
   it("returns model unchanged when empirical is undefined, regardless of n", () => {
     expect(blendEmpirical(0.42, undefined, 5)).toBe(0.42);
   });
+
+  it("Phase 5.2 reliability defaults to 1 (byte-identical) and scales the weight down", () => {
+    expect(blendEmpirical(0.5, 0.7, 5, 1)).toBeCloseTo(blendEmpirical(0.5, 0.7, 5), 12);
+    expect(blendEmpirical(0.5, 0.7, 5, 0)).toBeCloseTo(0.5, 12);
+    const half = blendEmpirical(0.5, 0.7, 5, 0.5);
+    expect(half).toBeCloseTo(0.5 * (1 - 0.15) + 0.7 * 0.15, 12);
+  });
 });
 
 // ── shape engine — FTS% wired into team-total blends (PR-3) ────────────────

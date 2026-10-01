@@ -63,6 +63,9 @@ export interface CalibrationMetrics {
 export interface BetRecord {
   id?: string;
   status?: "pending" | "resolved";
+  /** [S2 pilot] False on counterfactual-ledger rows (graded but discarded —
+   *  never shipped). Absent/true on shipped calibration rows. */
+  shipped?: boolean;
   home?: string;
   away?: string;
   league?: string;

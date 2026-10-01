@@ -245,6 +245,12 @@ export interface V3MarketOutcomeAssessment extends V3AllMarketsAssessment {
   rawEdgeModel?: number;
   adjustedEdgeModel?: number;
   evModel?: number;
+  /** [S1] Parsed Asian handicap line (route.hcpNum) — threaded so the
+   *  settlement ledger can grade AH as a pure (score, line) function
+   *  instead of skipping the engine's most-analysed family. Present only
+   *  on asian_handicap outcomes with a parsed line; side resolves at
+   *  settle time via sideOfDesc(desc), same as every other family. */
+  hcpLine?: number;
 }
 
 export interface V3AllMarketsResult {
@@ -845,6 +851,11 @@ export function analyzeFixtureMarketsV3(input: V3AllMarketsInput): V3AllMarketsR
         rawEdge: rawEdgeValue,
         adjustedEdge: adjustedEdgeValue,
         ev: evValue,
+        // [S1] Thread the parsed AH line for settlement (undefined unless
+        // this outcome is an asian_handicap with a parsed numeric line).
+        ...(route.family === "asian_handicap" && typeof route.hcpNum === "number"
+          ? { hcpLine: route.hcpNum }
+          : {}),
         ...(useBlendPrimary
           ? {
               mpModel: round3(price.p),

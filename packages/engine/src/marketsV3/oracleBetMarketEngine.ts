@@ -346,9 +346,44 @@ export function shinDevig3(
   return out as [number, number, number];
 }
 
-/** De-vig method selector, frozen ONCE per process (determinism): Shin's
- *  insider-trading correction when `ORACLE_SHIN_DEVIG` is unset/`on` (owner
- *  default since 2026-08-25 F6), naive multiplicative when `off`. */
+/** De-vig method trial (plan Phase 4.2): `shin` (default — current behavior,
+ *  owner default since 2026-08-25 F6), `multiplicative`, or `additive`.
+ *  The in-repo research note (markets/devig.ts) argues additive corrects the
+ *  favourite-longshot bias better than multiplicative on real book data,
+ *  while external 2025 benchmarks score multiplicative marginally best on
+ *  RPS — a genuine literature dispute. So the default does NOT change on
+ *  citation alone: this selector exists to run the MEASURED trial through
+ *  the walkforward RPS harness + significance gate. Unset =>
+ *  legacy ORACLE_SHIN_DEVIG behavior below, byte-identical. */
+export type DevigMethod = "shin" | "multiplicative" | "additive";
+export function parseDevigMethod(raw: string | undefined): DevigMethod | null {
+  const v = (raw ?? "").trim().toLowerCase();
+  if (v === "shin" || v === "multiplicative" || v === "additive") return v;
+  return null;
+}
+export const ORACLE_DEVIG_METHOD: DevigMethod | null = parseDevigMethod(
+  process.env.ORACLE_DEVIG_METHOD
+);
+
+/** Pure proportional (multiplicative) 3-way de-vig. Exposed for the trial;
+ *  NOT the default (see above). Rejects certainty-or-worse legs (odds ≤ 1),
+ *  same degenerate-book contract as devig3. */
+export function multiplicativeDevig3(
+  o1: number,
+  o2: number,
+  o3: number
+): [number, number, number] | null {
+  if ([o1, o2, o3].some((o) => !(o > 1) || !Number.isFinite(o))) return null;
+  const imps = [1 / o1, 1 / o2, 1 / o3];
+  const s = imps[0]! + imps[1]! + imps[2]!;
+  if (!(s > 0)) return null;
+  return [imps[0]! / s, imps[1]! / s, imps[2]! / s];
+}
+
+/** Legacy selector, kept for byte-identical default: Shin's insider-trading
+ *  correction when `ORACLE_SHIN_DEVIG` is unset/`on` (owner default since
+ *  2026-08-25 F6), naive multiplicative when `off`. Used only when
+ *  ORACLE_DEVIG_METHOD is unset — an explicit method always wins. */
 export const ORACLE_SHIN_DEVIG: boolean =
   String(process.env.ORACLE_SHIN_DEVIG ?? "on").toLowerCase() !== "off";
 
@@ -389,6 +424,7 @@ export function v3TallyMode(): "shadow" | "live" | "off" {
 
 export const ENGINE_POLICY = Object.freeze({
   shinDevig: ORACLE_SHIN_DEVIG,
+  devigMethod: ORACLE_DEVIG_METHOD ?? (ORACLE_SHIN_DEVIG ? "shin" : "additive"),
   tradabilityBufferMin: ORACLE_TRADABILITY_BUFFER_MIN,
 });
 
@@ -398,6 +434,8 @@ export const ENGINE_POLICY = Object.freeze({
  *  gate) — previously each of the three re-derived the flag and the fallback
  *  inline, so a change to one could silently miss the others. */
 export function devig1x2(o1: number, o2: number, o3: number): [number, number, number] | null {
+  if (ORACLE_DEVIG_METHOD === "multiplicative") return multiplicativeDevig3(o1, o2, o3);
+  if (ORACLE_DEVIG_METHOD === "additive") return devig3(o1, o2, o3);
   return ORACLE_SHIN_DEVIG ? (shinDevig3(o1, o2, o3) ?? devig3(o1, o2, o3)) : devig3(o1, o2, o3);
 }
 

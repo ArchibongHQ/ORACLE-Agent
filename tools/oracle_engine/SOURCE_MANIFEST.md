@@ -20,6 +20,12 @@ anti-drift lock within this repo:
 - hygiene:  377ea7a3d6c35446
 - markets:  1803dadee593e72a
 - model:    a343b19c02ceb68e   # 2026-10-01: rho_for_league + Grid rho (Phase 1.5)
-- run:      346619af8f3e2ef8   # 2026-10-01: overall_score on ledger rows (audit-6); EV-primary crown behind ORACLE_CROWN_OBJECTIVE (Phase 1.1-1.4); rho stamp + shippable predicate/filter (Phase 1.5/1.7)
+- run:      cbff16cd2414acd3
+
+Changelog (post-merge edits; hashes above always reflect current files):
+- 2026-10-01: overall_score on ledger rows (audit-6); EV-primary crown behind
+  ORACLE_CROWN_OBJECTIVE + band/gain scales + AH title (Phase 1.1-1.4); rho
+  stamp + shippable predicate/filter (Phase 1.5/1.7); drawValue shadow +
+  draw_regime() generalization (Phase 4.1/4.4).
 - selftest: 99cbf85fd210b420
 - signals:  016b5eede7b6f327
