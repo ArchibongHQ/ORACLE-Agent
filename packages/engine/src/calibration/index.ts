@@ -905,7 +905,7 @@ export function makeCalibFactorResolver(
   metrics: CalibrationMetrics,
   config: { calibrationLedger?: string }
 ): (league: string, family: MarketFamily) => number {
-  const mode = config.calibrationLedger ?? "shadow";
+  const mode = config.calibrationLedger ?? "on";
   return (league: string, family: MarketFamily): number => {
     if (mode !== "segment") return metrics.calibFactor;
     const seg = metrics.segmentCalibFactors[segmentKey(league, family)];

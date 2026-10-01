@@ -21,11 +21,15 @@ manifest being updated):
 - hygiene:  8cf024f40780997b
 - markets:  843c99eda2d5c7fb
 - model:    5787baaa4a570e39
-- run:      b083e6e99c04c935
+- run:      5702768e2e6b9fc5
 - selftest: 626724d63e187690
 - signals:  ca27b14f3f4dc659
 
 Changelog (post-merge edits reflected above):
+- 2026-10-01 (flip-on): crown default support→ev (explicit support rollback);
+  ORACLE_DRAW_VALUE tri-state (default on) with Draw selection wiring in
+  _gate_notes + drawValueMode on the digest/fixtureDigest; drawValue computed
+  once per fixture and reused.
 - 2026-10-01: overall_score on ledger rows (audit-6); EV-primary crown behind
   ORACLE_CROWN_OBJECTIVE + band/gain scales + AH title (Phase 1.1-1.4); rho
   stamp + shippable predicate/filter (Phase 1.5/1.7); drawValue shadow +

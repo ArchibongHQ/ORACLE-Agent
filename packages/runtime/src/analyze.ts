@@ -157,7 +157,7 @@ export async function runAnalysis(
   // calibration/index.ts) differs between "on" and "segment", not whether the
   // ledger is attached at all.
   // Fail-open: loadLedgerState returns null on any read/parse error → calibFactor 1.0.
-  const calibMode = config.calibrationLedger ?? "shadow";
+  const calibMode = config.calibrationLedger ?? "on";
   if (calibMode !== "off") {
     const ledgerState = await loadLedgerState(storage, config.calibrationEpochStart);
     if (ledgerState && ledgerState.metrics.resolvedCount > 0) {

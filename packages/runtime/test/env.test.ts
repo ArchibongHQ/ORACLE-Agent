@@ -171,18 +171,32 @@ describe("buildConfig PR-8 demote/gate flags", () => {
   });
 });
 
-describe("buildConfig calibrationLedger (PR-7)", () => {
-  it("defaults to shadow (write-only, no live behaviour change)", () => {
-    expect(buildConfig({}).calibrationLedger).toBe("shadow");
+describe("buildConfig calibrationLedger (PR-7, promoted on 2026-10-01)", () => {
+  it("defaults to on (read side live)", () => {
+    expect(buildConfig({}).calibrationLedger).toBe("on");
   });
 
-  it("respects off/on (case-insensitive)", () => {
+  it("respects off/shadow/segment (case-insensitive)", () => {
     expect(buildConfig({ ORACLE_CALIBRATION_LEDGER: "off" }).calibrationLedger).toBe("off");
-    expect(buildConfig({ ORACLE_CALIBRATION_LEDGER: "ON" }).calibrationLedger).toBe("on");
+    expect(buildConfig({ ORACLE_CALIBRATION_LEDGER: "shadow" }).calibrationLedger).toBe("shadow");
+    expect(buildConfig({ ORACLE_CALIBRATION_LEDGER: "SEGMENT" }).calibrationLedger).toBe("segment");
   });
 
-  it("falls back to shadow on unknown values", () => {
-    expect(buildConfig({ ORACLE_CALIBRATION_LEDGER: "banana" }).calibrationLedger).toBe("shadow");
+  it("falls back to on on unknown values", () => {
+    expect(buildConfig({ ORACLE_CALIBRATION_LEDGER: "banana" }).calibrationLedger).toBe("on");
+  });
+});
+
+describe("buildConfig flip-on defaults (2026-10-01 owner override)", () => {
+  it("v3RefereeCards defaults to on, explicit off/shadow kept", () => {
+    expect(buildConfig({}).v3RefereeCards).toBe("on");
+    expect(buildConfig({ ORACLE_V3_REFEREE_CARDS: "off" }).v3RefereeCards).toBe("off");
+    expect(buildConfig({ ORACLE_V3_REFEREE_CARDS: "shadow" }).v3RefereeCards).toBe("shadow");
+  });
+
+  it("useSkellam defaults to true, explicit off opts out", () => {
+    expect(buildConfig({}).useSkellam).toBe(true);
+    expect(buildConfig({ ORACLE_USE_SKELLAM: "off" }).useSkellam).toBe(false);
   });
 });
 

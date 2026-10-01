@@ -299,6 +299,12 @@ def analyze_fixture(ev: dict, now: datetime) -> dict | None:
                 elif dl.startswith("away"):
                     devig1["away"] = ff
             break
+    # Phase 4.1 live selection (ORACLE_DRAW_VALUE=on, the default): the
+    # fixture-level draw assessment is computed ONCE here so _gate_notes can
+    # admit a qualifying Draw past the short-odds Tier-A bars per outcome.
+    # Computed regardless of mode (digest parity); only selection is gated.
+    draw_value = draw_value_assess(draw_p, devig1.get("draw"))
+    draw_selected = draw_value_mode() == "on" and bool(draw_value.get("qualifies"))
     for m in markets:
         mid = str(m.get("id"))
         if mid not in mk.SUPPORTED_IDS:
@@ -372,7 +378,8 @@ def analyze_fixture(ev: dict, now: datetime) -> dict | None:
             notes = _gate_notes(mid, desc, family, cond, cond_s, f, edge, edge_s,
                                 ev_, ev_s, odds, supp, appl,
                                 agree, heavy_superior, o25, draw_p, ev,
-                                lams, devig_method, ctx, markets, res_ft)
+                                lams, devig_method, ctx, markets, res_ft,
+                                draw_value_selected=draw_selected)
             info = [x for x in notes if x.startswith("INFO ")]
             veto_notes = [x for x in notes if not x.startswith("INFO ")]
             notes = veto_notes
@@ -436,9 +443,11 @@ def analyze_fixture(ev: dict, now: datetime) -> dict | None:
             "lambda": {"lh": round(lams["lh"], 3), "la": round(lams["la"], 3)},
             "sources": sorted(lams["sources"].keys()), "stability": round(stab, 4),
             "candidates": candidates, "vetoes": vetoes,
-            # Phase 4.1 shadow diagnostic: draw value assessed on every
-            # analyzed fixture, never selected (no selection path reads it).
-            "drawValue": draw_value_assess(draw_p, devig1.get("draw"))}
+            # Phase 4.1 selection wiring: the SAME assessment computed above
+            # for _gate_notes rides the digest so pool filtering/selection can
+            # quote it (and the audit can replay which mode admitted a Draw).
+            "drawValue": draw_value,
+            "drawValueMode": draw_value_mode()}
 
 
 def _suspension_counts() -> dict:
@@ -581,17 +590,27 @@ def _dc12_case(ctx: dict, markets: list[dict], res_ft: dict,
 def _gate_notes(mid, desc, family, cond, cond_s, fair, edge, edge_s,
                 ev_, ev_s, odds, supp, appl, agree,
                 heavy_superior, o25, draw_p, ev, lams, devig_method,
-                ctx, markets, res_ft) -> list[str]:
+                ctx, markets, res_ft, draw_value_selected=False) -> list[str]:
     n: list[str] = []
+    # Phase 4.1 live selection: a qualifying drawValue (fixture-level, mode
+    # on) admits THIS Draw outcome past the bars calibrated for short-odds
+    # Tier-A shipping (MIN_PROB 55%, the 80% model-prob bar, the +15% EV
+    # floor, the 2.20 odds cap, G2's >50% rule — all definitionally
+    # unreachable for a 20–35% draw). Qualification itself IS the bar
+    # (livable band + edge vs base AND market). Every other gate — tradable
+    # odds band, MIN_EDGE/MIN_EV, G1 absurdity, signal support/agreement,
+    # suspensions, exotic map-only — still applies untouched.
+    _is_draw_pick = mid == "1" and str(desc or "").strip().lower().startswith("draw")
+    _draw_live = bool(draw_value_selected) and _is_draw_pick
     if odds < MIN_ODDS or odds > MAX_ODDS:
         n.append("odds outside tradable band")
-    if odds > TIER_A_MAX_ODDS:
+    if odds > TIER_A_MAX_ODDS and not _draw_live:
         n.append(f"v4.1 Tier A odds cap {TIER_A_MAX_ODDS} (tail/lottery guard)")
     if edge < MIN_EDGE:
         n.append(f"edge {edge * 100:.1f}pp below {MIN_EDGE * 100:.0f}pp")
     if ev_ < MIN_EV:
         n.append(f"EV {ev_ * 100:.1f}% below {MIN_EV * 100:.0f}%")
-    if cond < MIN_PROB:
+    if cond < MIN_PROB and not _draw_live:
         n.append(f"model prob {cond * 100:.1f}% below {MIN_PROB * 100:.0f}%")
     # v4.1 Tier A calibration bars (09-29: 39/39 shipped at EV>+0%/+3%,
     # ROI -19.2%). Ship bars use UNSHRUNK model/EV with a raised +15% EV
@@ -599,12 +618,12 @@ def _gate_notes(mid, desc, family, cond, cond_s, fair, edge, edge_s,
     # (Gating shipping on shrunk EV>=+10% at alpha=0.40 proved unreachable:
     # max shrunk prob is 0.70, so odds<1.57 could never pass. Honesty via
     # reporting + calibration block, not via an impossible bar.)
-    if cond < 0.80:
+    if cond < 0.80 and not _draw_live:
         n.append(f"v4.1 Tier A needs model prob >= 80% (got {cond * 100:.1f}%)")
     # v4.3: DC12 carries its own +5% EV floor (short-odds cover can never
     # reach +15%: model 92%+ required at 1.25). All else needs +15%.
     _ev_floor = 0.05 if (mid == "10" and "home or away" in desc.lower()) else 0.15
-    if ev_ < _ev_floor:
+    if ev_ < _ev_floor and not _draw_live:
         n.append(f"v4.1 Tier A needs EV >= +{_ev_floor * 100:.0f}% (got {ev_ * 100:.1f}%)")
     if abs(cond - fair) >= 0.30:
         n.append("G1 model-vs-market divergence >= 30pp (absurdity veto)")
@@ -639,7 +658,7 @@ def _gate_notes(mid, desc, family, cond, cond_s, fair, edge, edge_s,
                        "74", "75", "76", "77", "78", "79", "94", "95",
                        "548", "549", "550", "551", "552", "553"}):
         n.append("v4.1 exotic family map-only (no settlement coverage)")
-    if mid == "1" and cond <= 0.50:
+    if mid == "1" and cond <= 0.50 and not _draw_live:
         n.append("G2 1X2 needs model > 50%")
     if mid == "29" and up.endswith("YES") and heavy_superior:
         n.append("G3 BTTS Yes vetoed (heavy-superior profile)")
@@ -675,6 +694,9 @@ def _gate_notes(mid, desc, family, cond, cond_s, fair, edge, edge_s,
     _susp("sub160-o25",
           up.startswith("TOTAL GOALS OVER 2.5") and odds < 1.60,
           "sub-1.60 Over 2.5 0-0-prone on 09-29")
+    if _draw_live:
+        n.append("INFO draw-value selection (ORACLE_DRAW_VALUE=on): "
+                 "short-odds Tier-A bars replaced by drawValue qualification")
     return n
 
 
@@ -710,10 +732,25 @@ def weighted_support(sigs: list[dict]) -> float:
 
 
 # Phase 4.1: bounded draw-value detector (shadow diagnostic — computed
-# always, never selects). Ground truth: draws are ~25.9% of matches yet
-# mildly under-bet; this engine historically only avoided draws (drawHeavy
-# regime, G5 veto, DNB strip) and never priced them for value.
+# always; selection behind ORACLE_DRAW_VALUE). Ground truth: draws are
+# ~25.9% of matches yet mildly under-bet; this engine historically only
+# avoided draws (drawHeavy regime, G5 veto, DNB strip) and never priced
+# them for value.
 LEAGUE_DRAW_BASE = 0.259
+
+
+def draw_value_mode() -> str:
+    """ORACLE_DRAW_VALUE tri-state (default `on` since the 2026-10-01
+    owner flip-on; explicit `support`-style rollback is `off`).
+    `on` = a qualifying drawValue admits the Draw selection past the
+    short-odds Tier-A bars (see _gate_notes); `shadow` = assess only
+    (pre-flip behavior, digest without selection); `off` = never select
+    (the digest is still computed — assessment parity, selection gated).
+    Unknown values fall back to the live default, never to silent off."""
+    v = (os.environ.get("ORACLE_DRAW_VALUE", "on") or "on").strip().lower()
+    if v in ("on", "shadow", "off"):
+        return v
+    return "on"
 
 
 def draw_value_assess(model_draw: float | None, fair_draw: float | None) -> dict:
@@ -721,7 +758,9 @@ def draw_value_assess(model_draw: float | None, fair_draw: float | None) -> dict
     rate; qualifies only on agreement (bias-robust: Shin/power de-vig
     over-corrects draws downward, so a single-method edge is distrusted) with
     model draw inside the livable 0.20–0.35 band. Pure assessment — the
-    caller decides use; today: digest only."""
+    caller decides use: the fixture digest always carries it, and selection
+    admits a qualifying Draw past the short-odds bars only when
+    draw_value_mode() is `on` (see _gate_notes)."""
     out = {"modelDrawP": model_draw, "fairDrawP": fair_draw,
            "leagueDraw": LEAGUE_DRAW_BASE, "edgePp": None, "qualifies": False,
            "reasons": []}
@@ -884,20 +923,23 @@ def classify(score: float, cap: str | None = None) -> str:
 def crown_fixture(cands: list[dict]) -> tuple[str, list[dict]]:
     """v4.2 item 1: per-fixture family championship.
 
-    support mode (default, `ORACLE_CROWN_OBJECTIVE` unset/`support`): groups
+    support mode (explicit `ORACLE_CROWN_OBJECTIVE=support` rollback): groups
     the fixture's gated candidates, crowns the group whose best has the most
     weighted support (tiebreak: headroom = max shrunk edge, then max score).
     Only the champion group's candidates enter the global pool, so the slot
     expresses the family's direction — tally supremacy port.
 
-    ev mode (`ORACLE_CROWN_OBJECTIVE=ev`, plan Phase 1.1): EV leads, support
+    ev mode (DEFAULT since the 2026-10-01 owner flip-on; unset or `ev`): EV leads, support
     is the tiebreak. AH runs its own championship (1.4); support is
     band-discounted (1.2) and information-gain scaled (1.3); a group whose
     best shrunk edge is not positive cannot champion (hard +EV floor — NO
-    BET is a first-class outcome). Default mode is byte-identical to the
-    legacy behavior.
+    BET is a first-class outcome). Explicit `support` keeps the legacy
+    behavior byte-identical for rollback.
     """
-    mode = (os.environ.get("ORACLE_CROWN_OBJECTIVE", "support") or "support").strip().lower()
+    # [2026-10-01 flip-on] Owner override: EV-primary is the live default
+    # (unset ⇒ ev). Explicit `support` restores the legacy byte-identical
+    # mode for rollback.
+    mode = (os.environ.get("ORACLE_CROWN_OBJECTIVE", "ev") or "ev").strip().lower()
     if mode == "ev":
         return _crown_ev(cands)
     groups: dict[str, list[dict]] = {}
@@ -1149,7 +1191,11 @@ def main(argv: list[str]) -> int:
             {"home": r["home"], "away": r["away"], "league": r["league"],
              "kickoffUtc": r["kickoffUtc"], "markets": r["markets"], "fields": r["fields"],
              "lambda": r["lambda"], "sources": r["sources"], "stability": r["stability"],
-             "candidates": len(r["candidates"]), "vetoes": r["vetoes"]}
+             "candidates": len(r["candidates"]), "vetoes": r["vetoes"],
+             # Phase 4.1 pool filtering: the digest carries the draw
+             # assessment so selection (and any consumer of this board)
+             # reads the same qualification the gates applied.
+             "drawValue": r.get("drawValue"), "drawValueMode": r.get("drawValueMode")}
             for r in results
         ],
     }

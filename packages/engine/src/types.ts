@@ -211,7 +211,7 @@ export interface OracleConfig {
   bankroll: number;
   rankingMode?: RankingMode; // default CONFIDENCE_WEIGHTED
   useBivariatePoisson?: boolean; // PRD §8.1, default false
-  useSkellam?: boolean; // PRD §8.2, default false
+  useSkellam?: boolean; // PRD §8.2, default true (owner flip-on 2026-10-01; explicit false opts out)
   useNegBinom?: boolean; // NB overdispersion in score marginals, default false
   nbDispersion?: number; // NB dispersion param r (default 10; larger → closer to Poisson)
   useMCRuin?: boolean; // blend simulated ruin probability into varMultiplier, default false
@@ -405,7 +405,7 @@ export interface OracleConfig {
   //              per-(league,family)-segment factor once that segment clears
   //              its own significanceAcceptGate (minN 300, effect 0.002),
   //              falling back to the existing global factor otherwise.
-  // Default "shadow" (ORACLE_CALIBRATION_LEDGER) for the first 1-2 weeks.
+  // Default "on" since the 2026-10-01 owner flip-on (ORACLE_CALIBRATION_LEDGER).
   calibrationLedger?: "off" | "shadow" | "on" | "segment";
   // [refactor P0-2] Market-anchored blend (v5 §5.8): the de-vigged market price
   // is the prior, the model adjusts it. Three-state:
@@ -494,15 +494,13 @@ export interface OracleConfig {
   // [referee-cards-blend] Referee cards-rate nudge on the live cards Poisson
   // mean (marketsV3/engines/cards.ts's refereeCardsAdjustment, ±15% capped).
   // Distinct from refereeCardsShadow.ts's always-on diagnostic, which never
-  // reads this flag. "off" (default) — the most conservative starting point:
-  // this signal is EPL-only coverage and has NO walk-forward ledger evidence
-  // gating it yet, unlike every other new-signal flag in this file that at
-  // least starts at "shadow". "shadow" is reserved for a future session once
-  // real slates exist to observe the diagnostic-vs-live delta (not yet
-  // functionally distinct from "off" this session — buildV3Input only
-  // forwards refereeCardsRate into ctx.cards when this is exactly "on").
-  // "on" = the adjustment actually nudges cardsMeans() — a deliberate,
-  // hand-flipped decision once evidence backs it, never a rollout default.
+  // reads this flag. "on" (default since the 2026-10-01 owner flip-on — was
+  // off): the adjustment nudges cardsMeans() live. "off" restores the
+  // pre-blend behavior byte-identically (rollback); "shadow" runs the
+  // diagnostic without the nudge (not functionally distinct from "off" yet —
+  // buildV3Input only forwards refereeCardsRate into ctx.cards when this is
+  // exactly "on"). Coverage caveat stands: the rate is EPL-only, other
+  // leagues fall back to the unadjusted mean.
   v3RefereeCards?: "off" | "shadow" | "on";
   // [Phase 2, two-tier slate] "on" (default) = delivered slate is the
   // pattern-first two-tier pool (buildTwoTierSlate); "legacy" = restores

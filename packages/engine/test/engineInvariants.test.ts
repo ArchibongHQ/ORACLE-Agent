@@ -506,6 +506,12 @@ const EXPECTED_UNCHECKED = [
   "htft_draw_home",
   "htft_home_home",
   "match_result",
+  // [2026-10-01 flip-on] match_result_draw gets the same treatment as
+  // match_result: "other" from the family classifier (no Gate-5 grid check —
+  // a goals-grid supremacy test is meaningless for the draw leg), but its
+  // book-internal check runs regardless via the hardcoded devigged-draw
+  // qFair branch + the consensus gate, both extended to the draw leg.
+  "match_result_draw",
 ].sort();
 
 describe("invariant: [B3] Gate-5 family classification", () => {

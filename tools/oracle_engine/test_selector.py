@@ -13,7 +13,10 @@ def _cand(family, ws, edge=-1.0, score=70.0):
     }
 
 
-def test_crown_picks_highest_weighted_support():
+def test_crown_picks_highest_weighted_support(monkeypatch):
+    # [2026-10-01 flip-on] support is now the explicit rollback mode, not
+    # the default — pin the legacy behavior with the flag set.
+    monkeypatch.setenv("ORACLE_CROWN_OBJECTIVE", "support")
     cands = [
         _cand("GOALS", 9.5, edge=4.0),
         _cand("DC12", 12.0, edge=1.0),
@@ -24,7 +27,8 @@ def test_crown_picks_highest_weighted_support():
     assert all(m["familyGroup"] == "1X2" for m in members)
 
 
-def test_crown_tiebreak_is_shrunk_edge_then_score():
+def test_crown_tiebreak_is_shrunk_edge_then_score(monkeypatch):
+    monkeypatch.setenv("ORACLE_CROWN_OBJECTIVE", "support")
     cands = [
         _cand("GOALS", 10.0, edge=1.0, score=90.0),
         _cand("DC12", 10.0, edge=5.0, score=60.0),
@@ -33,12 +37,24 @@ def test_crown_tiebreak_is_shrunk_edge_then_score():
     assert champ == "DC12"
 
 
-def test_crown_stamps_votes_on_every_candidate():
+def test_crown_stamps_votes_on_every_candidate(monkeypatch):
+    monkeypatch.setenv("ORACLE_CROWN_OBJECTIVE", "support")
     cands = [_cand("GOALS", 9.0), _cand("DC12", 11.0)]
     champ, _ = crown_fixture(cands)
     for c in cands:
         assert c["familyChampion"] == champ
         assert set(c["familyVote"]) == {"GOALS", "DC12"}
+
+
+def test_crown_default_is_ev(monkeypatch):
+    # Unset ⇒ ev (the live default since the flip-on).
+    monkeypatch.delenv("ORACLE_CROWN_OBJECTIVE", raising=False)
+    cands = [
+        _ev_cand("GOALS", 14.0, 1.0, odds=1.25),
+        _ev_cand("DC12", 6.0, 6.0, odds=2.2),
+    ]
+    champ, _ = crown_fixture(cands)
+    assert champ == "DC12"
 
 
 def test_crown_empty_is_honest():
@@ -134,3 +150,57 @@ def test_draw_value_assess():
     no_fair = draw_value_assess(0.30, None)
     assert no_fair["qualifies"] is True  # league-base edge alone suffices
     assert no_fair["edgePp"] == round((0.30 - 0.259) * 100, 2)
+
+
+def test_draw_value_mode_default_is_on(monkeypatch):
+    from tools.oracle_engine.oracle_indep_run import draw_value_mode
+
+    monkeypatch.delenv("ORACLE_DRAW_VALUE", raising=False)
+    assert draw_value_mode() == "on"
+    monkeypatch.setenv("ORACLE_DRAW_VALUE", "shadow")
+    assert draw_value_mode() == "shadow"
+    monkeypatch.setenv("ORACLE_DRAW_VALUE", "off")
+    assert draw_value_mode() == "off"
+    monkeypatch.setenv("ORACLE_DRAW_VALUE", "banana")
+    assert draw_value_mode() == "on"  # unknown ⇒ live default, never silent off
+
+
+def _draw_gate_kwargs(**over):
+    kw = dict(
+        mid="1", desc="Draw", family="RESULT DRAW",
+        cond=0.30, cond_s=0.42, fair=0.24, edge=0.06, edge_s=0.18,
+        ev_=0.02, ev_s=0.428, odds=3.4, supp=6, appl=8, agree=0.75,
+        heavy_superior=False, o25=0.50, draw_p=0.30,
+        ev={"league": "Premier League"}, lams={"lh": 1.4, "la": 1.2},
+        devig_method="own-market", ctx={}, markets=[],
+        res_ft=(0.35, 0.30, 0.35),
+    )
+    kw.update(over)
+    return kw
+
+
+def test_draw_gate_admits_qualifying_draw_when_on():
+    from tools.oracle_engine.oracle_indep_run import _gate_notes
+
+    notes = _gate_notes(**_draw_gate_kwargs(draw_value_selected=True))
+    vetoes = [x for x in notes if not x.startswith("INFO ")]
+    assert vetoes == []
+    assert any("draw-value selection" in x for x in notes)
+
+
+def test_draw_gate_still_vetoes_when_off_or_shadow():
+    from tools.oracle_engine.oracle_indep_run import _gate_notes
+
+    notes = _gate_notes(**_draw_gate_kwargs(draw_value_selected=False))
+    vetoes = [x for x in notes if not x.startswith("INFO ")]
+    assert any("G2 1X2 needs model > 50%" in x for x in vetoes)
+
+
+def test_draw_gate_bypass_is_draw_only():
+    from tools.oracle_engine.oracle_indep_run import _gate_notes
+
+    # A Home leg on the same qualifying fixture keeps every Tier-A bar.
+    notes = _gate_notes(**_draw_gate_kwargs(
+        desc="Home", family="RESULT HOME", draw_value_selected=True))
+    vetoes = [x for x in notes if not x.startswith("INFO ")]
+    assert any("G2 1X2 needs model > 50%" in x for x in vetoes)

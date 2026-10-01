@@ -13,6 +13,18 @@
 - Flag registry: FOTMOB_API, STRONG_BAR_JSON/STRONG_BAR, CROWN_OBJECTIVE,
   PYTHON_ENGINE (reserved), AUDIT, DEVIG_METHOD, DRAW_VALUE,
   V3_REFEREE_CARDS (+ runtime `v3RefereeCards`).
+- **[2026-10-01 flip-on — owner override] Registry flips live**:
+  CROWN_OBJECTIVE default ev (explicit support = rollback),
+  PYTHON_ENGINE default on (pre-slate run + board merge, TS fallback),
+  DEVIG_METHOD explicit shin, DRAW_VALUE default on (both engines),
+  V3_REFEREE_CARDS default on (explicit off = rollback),
+  CALIBRATION_LEDGER default on (segment stays opt-in),
+  useSkellam default true (`ORACLE_USE_SKELLAM=off` = rollback).
+  Deliberately NOT flipped: ORACLE_AUDIT (shadow stays — audit never gates
+  by design), Weibull (math-only, no call-site), blendEmpirical reliability
+  (stays 1 — per-league table empty), v3Patterns/v62Patterns/v3Ratings/
+  sharpFeed/v3XCarveout/v3Safety (evidence-gated per their own promotion
+  bars — outside this flip's itemized scope).
 - Audit CI gate: `test_audit_divergence_gate.py` (edge arithmetic + grouping
   on recorded rows); runtime veto deliberately absent (card-always-arrives).
 - Punt suites green (13 + 9 + 5); override logic consumes engine confidence
