@@ -465,7 +465,7 @@ export async function resolveDay(
   }
 
   if (!dayRecords.length) {
-    return { date, candidates: 0, resolved: [], unmatched: [], calibrationTighten };
+    return { date, candidates: 0, resolved: [], unmatched: [], conflicts: [], calibrationTighten };
   }
 
   // PR-8b: real T-30m closing-odds snapshots, when captured — preferred over
@@ -487,10 +487,11 @@ export async function resolveDay(
           keys.apiFootballKey,
           snapshotsByFixture
         )
-      : { resolved: [], unmatched: dayRecords.map((r) => r.fixtureId) };
+      : { resolved: [], unmatched: dayRecords.map((r) => r.fixtureId), conflicts: [] };
 
   let resolved = apiResult.resolved;
   let unmatched = apiResult.unmatched;
+  const conflicts = [...apiResult.conflicts];
 
   // Web-search consensus fallback for whatever the API chain couldn't match —
   // minor leagues outside both free tiers' coverage, API outages, etc.
@@ -505,6 +506,7 @@ export async function resolveDay(
     );
     resolved = [...resolved, ...webResult.resolved];
     unmatched = webResult.unmatched;
+    conflicts.push(...webResult.conflicts);
   }
 
   // [2026-09-24 D-3 F1 hooks, LIVE] Shared settle-or-void path: a voided record
@@ -661,6 +663,7 @@ export async function resolveDay(
     candidates: dayRecords.length,
     resolved: settled,
     unmatched,
+    conflicts,
     voided: voided.map((r) => r.fixtureId),
     failureTags: Object.fromEntries(failureTags),
     ledgerAppended,

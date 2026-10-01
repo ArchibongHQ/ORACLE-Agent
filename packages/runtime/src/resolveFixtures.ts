@@ -629,7 +629,7 @@ export async function resolveUnmatchedViaWebSearch(
   minConsensus = 2
 ): Promise<ResolveResult> {
   const targets = records.filter((r) => unmatchedIds.includes(r.fixtureId));
-  if (targets.length === 0) return { resolved: [], unmatched: [] };
+  if (targets.length === 0) return { resolved: [], unmatched: [], conflicts: [] };
 
   await mkdir(RESULTS_CACHE_DIR, { recursive: true });
 
@@ -731,5 +731,5 @@ export async function resolveUnmatchedViaWebSearch(
     }
   }
 
-  return { resolved, unmatched };
+  return { resolved, unmatched, conflicts: [] };
 }
