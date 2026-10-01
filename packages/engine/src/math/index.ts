@@ -1716,9 +1716,11 @@ export function skellamProbs(lH: number, lA: number): { home: number; draw: numb
   return { home: pHome / total, draw: pDraw / total, away: pAway / total };
 }
 
-/** Skellam P(home − away > line) — cross-check for the AH pivot.
- *  line = −0.5 → P(home wins); line = 0 → P(home wins by ≥ 1).
- *  Use `line = ahLine − 0.5` to check cover probability on a given AH spread. */
+/** Skellam P(home − away > line) over integer goal differences — cross-check for the AH pivot.
+ *  K is integer, so `line = −0.5 → P(K ≥ 0) = P(home wins OR draws)` (home +0.5
+ *  cover / 1X double-chance); `line = 0 → P(K ≥ 1) = P(home wins outright)`.
+ *  Home covers AH spread `ahLine` iff K + ahLine > 0, i.e. call with
+ *  `line = −ahLine` (e.g. home −0.5 → line = +0.5; home +0.5 → line = −0.5). */
 export function skellamAHCover(lH: number, lA: number, line: number): number {
   const MAX_DIFF = 8;
   let pCover = 0;
