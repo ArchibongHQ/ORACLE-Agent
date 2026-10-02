@@ -2095,13 +2095,53 @@ def merge_goals(goals: Optional[dict], standings: Optional[dict]) -> Optional[di
     merged: dict[str, dict] = {}
     for label in ("home", "away"):
         real = (goals or {}).get(label)
-        if isinstance(real, dict):
+        fallback = (derived or {}).get(label)
+        # [2026-10-02 D4 gap closed in the MERGE] "Never overwrite a real row with
+        # a derived one" is the right rule, but it was applying "real" to a 0/0
+        # PLACEHOLDER as though it were a measurement. Both producers guard
+        # against emitting one (`_parse_goals`, `_derive_goals_from_standings`
+        # each drop a 0/0 row at played >= 3), but the row arriving here from the
+        # sidecar can predate those guards and carry no `n` to prove a sample
+        # exists.
+        #
+        # Measured on the frozen 2026-10-02 capture: Naestved BK v Nykoebing
+        # arrived with goals = {0.0, 0.0} on BOTH sides, while its league table
+        # carried played 9 / gf 13 / ga 11 - i.e. 1.44 scored and 1.22 conceded
+        # per game, real and available. The 0.0 won, so the engine priced the
+        # fixture's goals markets off a team that scores nothing. That is D4's
+        # exact failure ("a fake 0 makes the engine's `?? leagueGpg/2` fallback
+        # unreachable and earns the row a DQS bonus for 'goals present'") arriving
+        # through the one door the guards did not cover.
+        if isinstance(real, dict) and not _is_zero_placeholder(real):
             merged[label] = real
             continue
-        fallback = (derived or {}).get(label)
         if isinstance(fallback, dict):
             merged[label] = fallback
+            continue
+        # No derived row either: keep the placeholder ONLY if it is all we have,
+        # and say so in `src` so nothing downstream reads it as a measurement.
+        if isinstance(real, dict):
+            merged[label] = {**real, "src": "unverified-zero-placeholder"}
     return merged or None
+
+
+def _is_zero_placeholder(row: dict) -> bool:
+    """True when a goals row claims a team scores AND concedes exactly nothing.
+
+    A 0/0 pair is never a plausible football average, so it is treated as absent
+    rather than as data - the same judgement D4 already makes at both producers,
+    now also applied where the two sources are combined. A row where only ONE of
+    the two is zero is left alone: a team that has scored and not conceded (or the
+    reverse) over one match is thin data, not a placeholder.
+    """
+    scored = row.get("avg_scored")
+    conceded = row.get("avg_conceded")
+    return (
+        isinstance(scored, (int, float))
+        and isinstance(conceded, (int, float))
+        and scored == 0
+        and conceded == 0
+    )
 
 
 def _parse_h2h(versus_data: dict) -> Optional[dict]:
