@@ -65,6 +65,9 @@ def main() -> int:
     strict = lint_html(html)
     debt = lint_html(html, treat_untagged_as="prose")
     tagged = debt.nodes_linted - strict.nodes_untagged
+    # The debt pass is the same document as the strict one, so their rule counts
+    # must match; a difference would mean the untagged-as mode changes what a
+    # rule reports, which would make the number here meaningless.
 
     print(f"report            : {len(html) / 1e6:.1f} MB")
     print(f"visible text nodes: {tagged + strict.nodes_untagged}")
@@ -97,7 +100,12 @@ def main() -> int:
         print("no banned token in visible text")
 
     print()
-    print(f"TOTAL: {len(debt.errors)} errors, {len(debt.warnings)} warnings")
+    strict_counts = collections.Counter(v.rule for v in strict.errors)
+    print(
+        f"TOTAL: {len(debt.errors)} errors, {len(debt.warnings)} warnings "
+        f"(strict mode: {len(strict.errors)} errors, identical by rule: "
+        f"{dict(strict_counts) == dict(counts)})"
+    )
     return 0
 
 

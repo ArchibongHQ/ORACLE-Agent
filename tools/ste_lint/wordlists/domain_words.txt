@@ -106,6 +106,19 @@ leg
 legs
 divergence
 analysis
+flag
+flags
+flagged
+sidecar
+field
+fields
+independent
+tier
+badge
+census
+provenance
+floor
+favour
 
 # ── reporting words the report defines in its glossary ──────────────────────
 # Each of these gets a definition sentence in the Glossary panel, so the reader
