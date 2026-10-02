@@ -895,7 +895,13 @@ describe("[drift guard] boundCalibFactor", () => {
   });
 
   it("a grossly over-confident factor (1.8) clamps to the ceiling", () => {
-    const r = boundCalibFactor(1.8, { scope: "segment", key: "L::f", league: "L", family: "f", n: 5 });
+    const r = boundCalibFactor(1.8, {
+      scope: "segment",
+      key: "L::f",
+      league: "L",
+      family: "f",
+      n: 5,
+    });
     expect(r.value).toBe(CALIB_FACTOR_DRIFT_MAX);
     expect(r.event?.raw).toBe(1.8);
   });
@@ -917,10 +923,11 @@ describe("[drift guard] boundCalibFactor", () => {
       expect(r.value).toBe(1.0);
     }
     // ...including a metrics literal that never carried the field at all.
-    const missing = boundCalibFactor(
-      undefined as unknown as number,
-      { scope: "global", key: "_global", n: 0 }
-    );
+    const missing = boundCalibFactor(undefined as unknown as number, {
+      scope: "global",
+      key: "_global",
+      n: 0,
+    });
     expect(missing.value).toBe(1.0);
   });
 
@@ -1184,9 +1191,9 @@ describe("[drift guard] makeCalibFactorResolver", () => {
         _leagueCalibFactors: { "OK League": { calibFactor: 0.99, shrinkage: 0.8, n: 400 } },
       },
     };
-    expect(makeCalibFactorResolver(metrics, { calibrationLedger: "on" })("OK League", "goals_ou")).toBe(
-      0.97
-    );
+    expect(
+      makeCalibFactorResolver(metrics, { calibrationLedger: "on" })("OK League", "goals_ou")
+    ).toBe(0.97);
     expect(
       makeCalibFactorResolver(metrics, { calibrationLedger: "segment" })("OK League", "goals_ou")
     ).toBe(1.03);
