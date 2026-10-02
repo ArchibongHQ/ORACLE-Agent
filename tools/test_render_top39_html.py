@@ -199,32 +199,48 @@ def test_tally_receipt_chip_renders_with_verbatim_tooltip(tmp_path):
     assert "☑ tally" not in html2
 
 
-def test_rationale_line_states_owner_wording(tmp_path):
-    # [2026-09-19 — owner correction] The rationale line is fixed text in the
-    # owner's own words: the verdict from the engine, then the law that ranked
-    # the row. Pinned verbatim so neither half can silently drift.
+def test_rationale_line_states_the_ranking_law(tmp_path):
+    # [2026-09-19 — owner correction] The rationale line is fixed text: the
+    # verdict from the engine, then the law that ranked the row. Pinned verbatim
+    # so neither half can silently drift.
+    #
+    # [2026-10-02 STE] Rewritten. "tally-supremacy argmax" was internal jargon
+    # and "candidate(s)" is a plural in parentheses, which rule N3 forbids. The
+    # method is unchanged: ORACLE ranks 12 priority markets above all other
+    # priced markets on the slate.
     html = _render(tmp_path)
     assert (
-        "DATA SUPPORT: YES — All indicators; METHODOLOGY: tally-supremacy "
-        "argmax over 12 priority and ALL other priced markets on slate" in html
+        "Data support: all indicators agree. Method: ORACLE ranks 12 priority "
+        "markets above all other priced markets on the slate" in html
     )
-    # the receipt behind the verdict: what the seat beat, from the engine.
-    assert "4 priced candidate(s) compared" in html
-    assert "runner-up 2.1" in html
-    assert "lead +1.3" in html
+    # the receipt behind the verdict: what the winning row beat, from the engine.
+    assert "ORACLE compared 4 priced markets." in html
+    assert "The second count is 2.1." in html
+    assert "The difference is 1.3." in html
 
 
 def test_rationale_line_reports_no_and_legacy_fallback(tmp_path):
     # Verdicts are engine-supplied, never assumed: a row with no verified tally
-    # reads NO + legacy fallback instead of silently claiming the law ran.
+    # reads the disagreement and the fallback instead of silently claiming the
+    # law ran.
     payload = _payload()
     for cand in payload["selectedTop39"]:
         cand["dataSupport"] = False
         cand["methodologyApplied"] = False
         cand.pop("tallyContext", None)
     html = _render(tmp_path, payload)
-    assert "DATA SUPPORT: NO — All indicators" in html
-    assert "legacy EV fallback" in html
+    assert "Data support: the indicators do not all agree." in html
+    assert "ORACLE uses the expected value fallback" in html
+
+
+def test_the_comparison_count_is_singular_when_it_is_one(tmp_path):
+    # [STE N3] A count of one must read "1 priced market", never
+    # "1 priced markets" and never "priced candidate(s)".
+    payload = _payload()
+    payload["selectedTop39"][0]["tallyContext"]["fixtureCandidates"] = 1
+    html = _render(tmp_path, payload)
+    assert "ORACLE compared 1 priced market." in html
+    assert "candidate(s)" not in html
 
 
 def test_grouped_multi_pick_fixture_shares_one_fixture_cell(tmp_path):
@@ -1382,4 +1398,4 @@ def test_strong_bar_line_shows_both_numbers_and_confidence(tmp_path):
 def test_fr_answer_retained_inside_audit_expander(tmp_path):
     html = _render(tmp_path)
     assert '<details class="fr-audit"><summary>Audit</summary>' in html
-    assert "DATA SUPPORT:" in html
+    assert "Data support:" in html

@@ -894,30 +894,38 @@ def main():
                 _bits = []
                 _fc = _tc.get('fixtureCandidates')
                 if isinstance(_fc, (int, float)):
-                    _bits.append(f'{int(_fc)} priced candidate(s) compared')
+                    # [STE] N3 forbids "candidate(s)". The count goes in a cell,
+                    # so the sentence is plural or singular on its own terms.
+                    _n = int(_fc)
+                    _bits.append(
+                        f'ORACLE compared {_n} priced '
+                        + ('market.' if _n == 1 else 'markets.')
+                    )
                 _rk = _tc.get('ranked')
                 if isinstance(_rk, (int, float)):
-                    _bits.append(f'seated tally {_rk:g}')
+                    _bits.append(f'The first count is {_rk:g}.')
                 _ru = _tc.get('runnerUpTally')
                 if isinstance(_ru, (int, float)):
-                    _bits.append(f'runner-up {_ru:g}')
+                    _bits.append(f'The second count is {_ru:g}.')
                 _lead = _tc.get('lead')
                 if isinstance(_lead, (int, float)):
-                    _bits.append(f'lead +{_lead:g}')
-                # Owner's own words (corrected 2026-09-19). Held as ONE plain
-                # constant so the exact string is pinnable by test — and so the
-                # two halves of the search space ("12 priority" AND "ALL other
-                # priced markets") can never drift apart in the report.
+                    _bits.append(f'The difference is {_lead:g}.')
+                # Owner's own words (corrected 2026-09-19), rewritten for STE on
+                # 2026-10-02: the method is the same, the words are not. "Tally
+                # supremacy" and "argmax" were internal jargon, and a reader had
+                # no way to learn them. The two halves are still one constant, so
+                # "12 priority" and "all other priced markets" cannot drift.
                 _method_line = (
-                    'tally-supremacy argmax over 12 priority and ALL other '
-                    'priced markets on slate'
+                    'ORACLE ranks 12 priority markets above all other priced '
+                    'markets on the slate'
                 )
                 conf_chips += (
                     f'<details class="fr-audit"><summary>Audit</summary>'
-                    f'<div class="fr-answer">DATA SUPPORT: '
-                    f'{"YES" if _ds else "NO"} — All indicators; METHODOLOGY: '
-                    f'{_method_line if _ma else "legacy EV fallback"}'
-                    f'{(" — " + "; ".join(_bits)) if _bits else ""}</div>'
+                    f'<div class="fr-answer">Data support: '
+                    f'{"all indicators agree" if _ds else "the indicators do not all agree"}. '
+                    f'Method: '
+                    f'{_method_line if _ma else "ORACLE uses the expected value fallback"}. '
+                    f'{" ".join(_bits)}</div>'
                     f'</details>'
                 )
             # [2026-09-05 Phase 1 — owner decision 4; re-scoped 2026-09-19] The
@@ -2024,40 +2032,40 @@ def main():
     # Illustrative (non-authoritative) notes — the tier is what's locked; the
     # note only describes what the computational consumption does.
     _AUDIT_NOTES = {
-        'goals': 'season scored/conceded → ensemble λ',
-        'xg': 'real-xG ensemble λ (highest quality basis)',
-        'overunder': 'O/U hit-rates → regime + Gate-12 base rates',
-        'h2h': 'H2H meetings → λ corroboration + dominance signals',
-        'recentMatchDetails': 'sidecar source of engine recentMatches',
-        'recentMatches': 'last-5 details → recency-weighted λ + DRI',
-        'form': 'last-5 string → recency blend + streak gates',
-        'standings': 'played sample → nHome/nAway + sample damping',
-        'corners': 'corner means → DQS term + corner flags (B4)',
-        'cards': 'card means → archetype escalation + P_adj factor (B5)',
-        'congestion': 'rest days → variance penalty (O3)',
-        'availability': 'key-player proxy → newsTierShift-style gating',
-        'scoringConceding': 'venue splits → BTTS/FTS/HT priors + flags',
-        'recentCorners': 'corner total/spread → corner flags + corners λ',
-        'recentCornersAgainst': 'opponent concession → corner total/spread',
-        'recentGoals': 'recency λ confirmation',
-        'disciplinary': 'consumed via the adapter cards mapping',
-        'referee': 'cards rate → cards-λ variance (shadow) + flags',
-        'marketDepth': 'catalogue depth → DQS breadth bonus',
-        'possessionValue': 'SOT rate → λ tilt',
-        'squadAverages': 'height nudge → corners model (existing)',
-        'venue': 'stadium/capacity → rawstats (teamProfiles context)',
-        'weather': 'environmental λ dampener (wind/rain/cold)',
-        'liveInjuries': 'live count → availability downgrade term',
-        'commentary': 'streak/fact corroboration flags',
-        'positionHistory': 'past-season position → rawstats (momentum read)',
-        'statscoverage': 'coverage breadth → DQS breadth bonus',
-        'lineup': 'confirmed-XI presence → confidence context',
-        'teamProfiles': 'manager/stadium → derby/context flags',
-        'topAssists': 'creator presence → goals-support flag',
-        'topGoals': 'poacher presence → goals-support flag',
-        'matchStats': 'post-live SOT/shots → SOT λ tilt (shadow)',
-        'goalMinutes': 'per-min goals histogram → goal confluence Indicator 7 (data-gated)',
-        'injuries': 'SIR-token shell (P8) — not captured yet',
+        'goals': 'the goals scored and conceded in the season. ORACLE uses these for the expected goals model.',
+        'xg': 'the expected goals data. ORACLE uses these for the expected goals model. This is the best basis.',
+        'overunder': 'the Over and Under rates. ORACLE uses these for the match regime and the base rates.',
+        'h2h': 'the head-to-head meetings. ORACLE uses these to support the expected goals model.',
+        'recentMatchDetails': 'the recent match data. The engine uses this data.',
+        'recentMatches': 'the last 5 matches. ORACLE uses these for the expected goals model.',
+        'form': 'the last 5 results. ORACLE uses these for the model and the gates.',
+        'standings': 'the matches played. ORACLE uses these for the sample.',
+        'corners': 'the corner averages. ORACLE uses these for the data quality score and the corner flags.',
+        'cards': 'the card averages. ORACLE uses these for the match type and the factor.',
+        'congestion': 'the rest days. ORACLE uses these for the variance penalty.',
+        'availability': 'the key player data. ORACLE uses this to set the news tier.',
+        'scoringConceding': 'the venue data. ORACLE uses these for the BTTS, FTS and half-time models.',
+        'recentCorners': 'the corner totals and spreads. ORACLE uses these for the corner flags.',
+        'recentCornersAgainst': 'the opponent data. ORACLE uses these for the corner totals and spreads.',
+        'recentGoals': 'the recent goals. ORACLE uses these to confirm the expected goals model.',
+        'disciplinary': 'the card data. The adapter uses this data for the cards.',
+        'referee': 'the referee card rates. ORACLE uses these for the variance and the flags.',
+        'marketDepth': 'the market catalogue. ORACLE uses this for the data quality score.',
+        'possessionValue': 'the shots on target rates. ORACLE uses these for the expected goals model.',
+        'squadAverages': 'the squad heights. ORACLE uses these for the corners model.',
+        'venue': 'the stadium and the capacity. ORACLE uses these for the team context.',
+        'weather': 'the weather. ORACLE uses these for a small reduction.',
+        'liveInjuries': 'the injury count. ORACLE uses this for the availability term.',
+        'commentary': 'the streaks and the facts. ORACLE uses these for the corroboration flags.',
+        'positionHistory': 'the position in past seasons. ORACLE uses these for the team context.',
+        'statscoverage': 'the breadth of the data. ORACLE uses this for the data quality score.',
+        'lineup': 'the confirmed starting players. ORACLE uses this for the confidence.',
+        'teamProfiles': 'the manager and the stadium. ORACLE uses these for the context flags.',
+        'topAssists': 'the assists. ORACLE uses this for the goal support flag.',
+        'topGoals': 'the goals. ORACLE uses this for the goal support flag.',
+        'matchStats': 'the shots on target after the match. ORACLE uses these for a small change.',
+        'goalMinutes': 'the goals in each part of the match. ORACLE uses these for the goal confluence.',
+        'injuries': 'the injury data. The scrape does not capture this data yet.',
     }
     AUDIT_ROWS = [(k, t, _AUDIT_NOTES.get(k, '')) for k, t in sorted(_AUDIT_TIERS.items())]
     TIER_BADGE = {
@@ -2349,15 +2357,16 @@ tbody tr:hover{{background:var(--surface)}}
 .slip-err{{color:#e74c3c;font-size:11.5px}}
 </style></head><body><div class="wrap">
 <h1>ORACLE — Top 50 Value Picks</h1>
-<p class="sub">{date} · generated {now} · consensus ranking: flagCount + (DQS/100×3) + min(1, EV×3) · analysis v{esc(analysis_version)}</p>
+<p class="sub">{date} · generated {now} · consensus ranking: flag count + (data quality score / 100 × 3) + min(1, expected value (EV) × 3) · analysis v{esc(analysis_version)}</p>
 
 {booking_slip_html}
 
 <div class="summary">
   <h2>Exec Summary</h2>
-  <p><b>{len(top39)} markets on {fixture_count} distinct fixtures</b> ranked best-to-worst from the {date} SportyBet slate. The "Top 50" guarantee is 50 FIXTURES (a fixture with several qualifying +EV markets counts once and ships them grouped); when fewer than 50 fixtures qualify, the engine delivers all of them. Model probabilities come from the ORACLE engine's market-blended analysis panel; the bookmaker price is the primary calibrator, and sidecar green flags corroborate (never override) the book.</p>
-  <p>Post-mortem gates (v2, 2026-08-07) applied: model-market divergence ≤15pp, 1X2 model >50%, BTTS-Yes vetoed on Heavy Superior, BTTS-No vetoed on high Over 2.5, DC-12 vetoed on high draw, Away-Win draw-risk floor. Each row shows its tier badge and any gate flags.</p>
-  <p><b>Occam's razor:</b> single-λ markets (1X2, DC, DNB, AH, O/U) outrank multi-leg combos — a variable-count penalty is applied to candidates citing >1 independent data source. <b>Insurance-market focus:</b> DC/DNB/AH priority; Under goals structurally excluded (pivot to positive Asian Handicap).</p>
+  <p><b>{len(top39)} markets on {fixture_count} distinct matches.</b> ORACLE sorts these from the best to the worst. The matches come from SportyBet for {date}. ORACLE offers up to 50 matches. A match with more than 1 market counts once. ORACLE groups the markets for one match. ORACLE delivers all matches when fewer than 50 qualify.</p>
+  <p>The model probability comes from the ORACLE market analysis panel. The bookmaker price is the main check on the model. The sidecar flags support the model. They never change the result.</p>
+  <p><b>Post-mortem gates (v2, 2026-08-07).</b> The model and the market differ by no more than 15 percentage points. The 1X2 model probability must be more than 50 percent. ORACLE does not select BTTS Yes on a Heavy Superior match. ORACLE does not select BTTS No when the Over 2.5 probability is high. ORACLE does not select DC 12 when the draw probability is high. The Away Win market has a draw risk floor. Each row shows its tier badge and any gate flags.</p>
+  <p><b>Simplicity first:</b> one-market selections (1X2, DC, DNB, AH, O/U) outrank multi-leg combinations. ORACLE applies a penalty when a row uses more than 1 data source. <b>Insurance-market focus:</b> DC/DNB/AH priority. Under goals markets are not selected. ORACLE uses a positive Asian Handicap instead.</p>
   <div class="kpi">
     <span>✅ Positive EV: {n_positive_ev}/{len(top39)}</span>
     <span>🚩 ≥3 flags: {n_flags3}/{len(top39)}</span>
@@ -2388,8 +2397,8 @@ tbody tr:hover{{background:var(--surface)}}
 {staking_html}
 
 <div class="caveat">
-  ⚠️ <b>Caveat:</b> this is a data-driven screening tool, not a guarantee. Odds move in real time — verify current prices on SportyBet before acting. Weather and xG coverage for lower-tier slates is often 0/39; the analysis relies on the sidecar's rich form / scoring-conceding / over-under / H2H / congestion stats, plus the 07:00 stats gap-fill (Deepseek/Cline chain) where available. Near-fair Tier E rows carry no independent edge and are listed for completeness, not as value.
-  <br>Numbers round only at display — the engine computes at full precision. Combo legs assume leg independence (product of de-vigged legs). Unavailable inputs are documented in the Governance panel, never synthesised.
+  <b>Caution:</b> This report does not guarantee a result. Odds change before kickoff. Compare each price with SportyBet before you use a booking code. The report has no weather data and no expected goals data for most lower-tier leagues. It uses the form data, the goal data, the Over/Under data, the head-to-head data and the rest data from the sidecar. It also uses the morning gap fill where that data exists. Tier E rows have no independent edge. ORACLE lists them for completeness.
+  <br>Numbers round only at display. The engine calculates at full precision. Each leg of a combination is independent. ORACLE removes the bookmaker margin from each leg. The Governance panel lists every input that is not available. ORACLE does not create data.
 </div>
 
 <div class="tblwrap"><table>
