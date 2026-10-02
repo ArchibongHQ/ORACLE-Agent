@@ -335,7 +335,8 @@ def test_catalogue_sibling_holds_what_the_card_dropped(board: dict) -> None:
     with gzip.open(sibling, "rt", encoding="utf-8") as fh:
         payload = json.load(fh)
     total = sum(len(f.get("allMarkets") or []) for f in payload["fixtures"])
-    assert total > 50_000, f"catalogue sibling holds only {total} markets - it is not the full capture"
-    # Every id the card DID embed must still be present in the sibling.
-    ids_in_card = {m for f in payload["fixtures"] for m in (f.get("allMarkets") or [])}
+    # The frozen sidecar holds 24,552 catalogue entries across 224 fixtures; the
+    # sibling must hold ALL of them, because the card deliberately embeds only
+    # the engine-evaluated subset.
+    assert total == 24_552, f"catalogue sibling holds {total} markets; the golden sidecar has 24,552"
     assert {"1", "16", "18"} <= {str(m.get("id")) for m in payload["fixtures"][0]["allMarkets"]}

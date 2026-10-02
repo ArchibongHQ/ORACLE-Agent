@@ -42,7 +42,7 @@ import {
 import { kickoffGateCensus, stampKickoffGateRow } from "./kickoffGate.js";
 import { buildLearningRows } from "./learningLoop.js";
 import { buildSlipPolicy, buildSlipTicketPicks, resolveSlipPolicyMode } from "./slipPolicy.js";
-import { formatDeliveryCaption, formatNoBetCaption } from "./deliveryCaption.js";
+import { type CaptionSlip, formatDeliveryCaption, formatNoBetCaption } from "./deliveryCaption.js";
 import {
   deterministicSample,
   extractPriceCatalogue,
@@ -648,6 +648,20 @@ function loadCalibrationFactor(root: string): number | undefined {
  *  "max N" all read this one constant so they cannot drift apart. */
 export const BOARD_MAX_PICKS = 39;
 
+/** R2's four codes, in delivery order. The caption and the pipeline both sort
+ *  on this, so an omitted code still prints in its canonical position rather
+ *  than being appended after the ones that did build. */
+const SLIP_ORDER = ["full-board", "goals-only", "dc-only", "acca-builder"] as const;
+
+const _SLIP_LABELS: Record<string, string> = {
+  "full-board": "Full Board",
+  "goals-only": "Goals Only",
+  "dc-only": "DC Only (1X/12/X2)",
+  "acca-builder": "ACCA Builder",
+};
+
+const kindToLabel = (kind: string): string => _SLIP_LABELS[kind] ?? kind;
+
 /** [2026-10-02 overhaul D8] Read the coverage manifest the acquisition step
  *  wrote. Fail-soft: a missing manifest is "no data health line", never an
  *  exception on the delivery path. */
@@ -788,7 +802,10 @@ export async function runTop39Pipeline(
 
   const slate = runOracleBetMarketSlate(index.events, {
     date,
-    outputSize: 50, // [2026-09-05 Phase 1 — owner decision 4: exactly 50 picks]
+    // [2026-10-02 R1] The board ceiling is 39 and it is a CEILING, never a
+    // quota: fewer is allowed, 0 is allowed, and nothing pads to reach it. The
+    // old `outputSize: 50` ("exactly 50 picks") is superseded.
+    outputSize: BOARD_MAX_PICKS,
     newsByTeam,
     lakeBaselines,
     ...(process.env.ORACLE_NOW_UTC || opts.nowUtc
@@ -1355,6 +1372,13 @@ export async function runTop39Pipeline(
       playerPropsAbsent: !existsSync(join(root, "tools", "testdata", "player_stats")),
       tailGuardedRows: slate.tailGuardedRows ?? 0,
     }),
+    // [2026-10-02 P3] The Selection-v3 census, at PAYLOAD level (not inside
+    // `governance`, which is buildGovernance's own argument object and ignores
+    // unknown keys — a placement that silently dropped it). Track counts, the
+    // Under→AH pivot count, and the near-misses with the single bar each failed:
+    // the report's near-miss panel and the caption's "why only N picks" story
+    // both read this, so the board can never shrink without a stated reason.
+    ...(slate.selectionV3Census ? { selectionV3Census: slate.selectionV3Census } : {}),
     indexSource: index.source ?? "sidecar",
     feedHealth,
     top39: boardRows,
@@ -1898,6 +1922,37 @@ export async function runTop39Pipeline(
   // `withBookingCodes()`.
   const numOf = (v: unknown): number | null =>
     typeof v === "number" && Number.isFinite(v) ? v : null;
+  // [R2] R2 fixes the SET at four codes, but a code with no qualifying legs must
+  // appear in the caption stating WHY — an omitted builder is information, a
+  // silently missing one reads as a bug and quietly becomes three codes.
+  const captionSlips = (): CaptionSlip[] => {
+    const built: CaptionSlip[] = (slipPolicy?.codes ?? []).map((c) => ({
+      kind: c.kind,
+      label: c.label,
+      legs: c.legs.length,
+      combinedOdds: c.combinedOdds,
+      code: null,
+      reason: "not booked yet",
+      hitProbModel: c.hitProbModel,
+    }));
+    for (const raw of slipPolicy?.omissions ?? []) {
+      const [kind, ...rest] = raw.split(":");
+      const why = rest.join(":").trim() || "no qualifying legs";
+      built.push({
+        kind: String(kind).trim() as CaptionSlip["kind"],
+        label: kindToLabel(String(kind).trim()),
+        legs: 0,
+        combinedOdds: null,
+        code: null,
+        reason: why,
+        hitProbModel: null,
+        omitted: why,
+      });
+    }
+    return built.sort(
+      (a, b) => SLIP_ORDER.indexOf(a.kind as never) - SLIP_ORDER.indexOf(b.kind as never)
+    );
+  };
   const rowsForCaption = boardRows as unknown as Array<Record<string, unknown>>;
   const countTrack = (t: string): number =>
     rowsForCaption.filter((r) => String(r.track ?? "") === t).length;
@@ -1918,15 +1973,7 @@ export async function runTop39Pipeline(
         valueCount: countTrack("value"),
         bankerCount: countTrack("banker"),
         pivotCount: rowsForCaption.filter((r) => r.pivotedFrom != null).length,
-        slips: (slipPolicy?.codes ?? []).map((c) => ({
-          kind: c.kind,
-          label: c.label,
-          legs: c.legs.length,
-          combinedOdds: c.combinedOdds,
-          code: null,
-          reason: "not booked yet",
-          hitProbModel: c.hitProbModel,
-        })),
+        slips: captionSlips(),
         bestValue: bestRow
           ? {
               fixture: `${bestRow.home} v ${bestRow.away}`,

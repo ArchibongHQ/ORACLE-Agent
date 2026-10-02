@@ -32,6 +32,12 @@ export interface CaptionSlip {
   reason?: string | null;
   /** Model hit probability Π p_ship over the slip's legs, 0-1. */
   hitProbModel?: number | null;
+  /**
+   * [2026-10-02 B1] Set when this code did NOT qualify today. R2 fixes the SET
+   * at four, but a code with no qualifying legs must say why rather than vanish
+   * — an omitted builder is information, a silently missing one is a bug.
+   */
+  omitted?: string | null;
 }
 
 export interface CaptionInput {
@@ -82,6 +88,7 @@ function _pct(v: number): string {
 
 function _slipLine(s: CaptionSlip): string {
   const head = `${EMOJI[s.kind] ?? "•"} ${s.label}`;
+  if (s.omitted) return `${head} — not offered today (${s.omitted})`;
   if (s.code) {
     const odds = s.combinedOdds != null ? ` · @${_fmt(s.combinedOdds)}` : "";
     const hit =

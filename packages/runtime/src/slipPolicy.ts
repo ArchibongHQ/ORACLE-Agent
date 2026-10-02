@@ -29,10 +29,15 @@ import { isUnderDesc } from "@oracle/engine";
 
 export type SlipPolicyMode = "off" | "shadow" | "on";
 
+/** [2026-10-02 — overhaul R2/R3] `on` is now the DEFAULT.
+ *  The four booking codes and the caption that carries them are owner RULINGS,
+ *  not a policy experiment: the 2026-10-02 caption shipped with no codes at
+ *  all because this flag defaulted to `off`. Unrecognised values still fall back
+ *  to the safe default, and `off` remains an instant rollback. */
 export function parseSlipPolicyMode(raw: string | undefined): SlipPolicyMode {
   const v = (raw ?? "").trim().toLowerCase();
-  if (v === "shadow" || v === "on") return v;
-  return "off";
+  if (v === "off" || v === "shadow" || v === "on") return v;
+  return "on";
 }
 
 export const SLIP_POLICY_ENV = "ORACLE_SLIP_POLICY";
