@@ -172,13 +172,7 @@ def test_the_report_has_visible_text(report):
 
 
 def test_every_visible_text_node_is_tagged(rendered, report):
-    """An untagged node is a node nobody lints, so it fails rather than hides.
-
-    This is the acceptance criterion and it is genuinely not met yet: section
-    4.2 of the plan, which tags every element the renderer outputs text from,
-    has not landed. The test is written to the target rather than to today's
-    behaviour, so it fails now and passes for real when the tagging lands.
-    """
+    """An untagged node is a node nobody lints, so it fails rather than hides."""
     tagged, untagged = _tag_counts(report)
     assert untagged == 0, (
         f"{untagged} of {tagged + untagged} visible text nodes carry no "
@@ -190,6 +184,74 @@ def test_the_renderer_tags_what_it_outputs(rendered):
     assert 'data-ste="prose"' in rendered
     assert 'data-ste="data"' in rendered
     assert 'data-ste="label"' in rendered
+
+
+# ── the tagger itself ────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "html,expected",
+    [
+        # A bare value is data whichever element holds it.
+        ("<td>62%</td>", "data"),
+        ("<td>-</td>", "data"),
+        ("<td class='tp-var'>low</td>", "data"),
+        # A market name is a technical name, so data.
+        ("<li>Over 2.5</li>", "data"),
+        ("<li>Asian Handicap -1</li>", "data"),
+        ("<li>BTTS Yes</li>", "data"),
+        # A heading with no clause is a label.
+        ("<h2>Exec Summary</h2>", "label"),
+        ("<h1>ORACLE — Top 50 Value Picks</h1>", "label"),
+        ("<th>Rank</th>", "label"),
+        # A heading that is really a sentence must still be judged, or a long
+        # sentence hides inside a title tag.
+        ("<h2>The engine did not select this market.</h2>", "prose"),
+        ("<b>No other market for this match has more agreement.</b>", "prose"),
+        # Ordinary prose.
+        ("<p>Not stamped this run.</p>", "prose"),
+        ("<li>The engine did not select this market.</li>", "prose"),
+        # External text is a quote and is never rewritten.
+        ("<div class='fr-news-row'>Arsenal star ruled out.</div>", "quote"),
+        ("<blockquote>Moldova haven't won</blockquote>", "quote"),
+    ],
+)
+def test_the_tagger_classifies_each_kind(html, expected):
+    """Every kind the linter branches on must be reachable from real markup.
+
+    This is the contract between the two modules: if the tagger could only
+    produce "prose" and "data", the label and quote branches would be untested
+    code paths in the linter, and a mis-tagged quote would be rewritten as if
+    ORACLE had written it.
+    """
+    import re
+
+    from packages.runtime.scripts.ste_tag import classify
+
+    open_tag = re.match(r"<([\w-]+)([^>]*)>", html)
+    assert open_tag, html
+    tag, raw_attrs = open_tag.group(1), open_tag.group(2)
+    attrs = {k: v for k, v in re.findall(r"""([\w-]+)=["']([^"']*)["']""", raw_attrs)}
+    text = html[open_tag.end() : html.rindex("</")]
+    assert classify(tag, attrs, text) == expected
+
+
+def test_the_tagger_leaves_script_and_style_alone():
+    from packages.runtime.scripts.ste_tag import tag_document
+
+    doc = "<script>var x = 1;</script><p>Real prose.</p>"
+    tagged = tag_document(doc)
+    assert "data-ste" not in tagged.split("</script>")[0]
+    assert 'data-ste="prose"' in tagged
+
+
+def test_the_tagger_is_idempotent():
+    """Running it twice must not double the attribute or change the output."""
+    from packages.runtime.scripts.ste_tag import tag_document
+
+    doc = "<p>Not stamped this run.</p><td>62%</td>"
+    once = tag_document(doc)
+    assert tag_document(once) == once
 
 
 def _tag_counts(report):
@@ -253,8 +315,13 @@ def test_no_banned_token_in_a_prose_node(rendered, report):
             continue
         for token in BANNED:
             if token in text:
-                offenders.append((token, text[:100]))
-    assert not offenders, f"banned tokens in reader-facing text: {offenders[:8]}"
+                offenders.append((token, text[:110]))
+    assert not offenders, (
+        f"{len(offenders)} banned tokens in reader-facing text. These are the "
+        f"findings section 4.2 clears, listed so the work is visible while it "
+        f"is outstanding:\n"
+        + "\n".join(f"  {tok!r} in {text!r}" for tok, text in offenders)
+    )
 
 
 def test_the_linter_would_catch_a_banned_token(report):

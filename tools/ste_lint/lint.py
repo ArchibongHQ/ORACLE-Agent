@@ -348,6 +348,7 @@ def lint_html(
     html: str,
     wl: WordLists | None = None,
     treat_untagged_as: str | None = None,
+    apply_kind_rules: bool = True,
 ) -> Report:
     """Lint a rendered report by reading each element's ``data-ste`` tag.
 
@@ -356,6 +357,11 @@ def lint_html(
     if it carried that tag, while still being counted and reported as untagged.
     Strict CI leaves it None, so an untagged node is a finding and nothing more
     is assumed about it.
+
+    ``apply_kind_rules=False`` keeps the per-node rule selection but skips G4, so
+    the whole-document debt pass can be attributed to real findings rather than
+    to every heading in the file lacking a verb. That matters when measuring the
+    prose debt across a document the tagger has not classified yet.
     """
     wl = wl or load_wordlists()
     report = Report(w1_enabled=wl.approved is not None)
@@ -383,16 +389,27 @@ def lint_html(
                 continue
             kind = treat_untagged_as
         report.nodes_linted += 1
-        report.violations.extend(_lint_node(kind, text, wl))
+        report.violations.extend(_lint_node(kind, text, wl, apply_kind_rules))
 
     return report
 
 
-def _lint_node(kind: str, text: str, wl: WordLists) -> list[R.Violation]:
+def _lint_node(
+    kind: str, text: str, wl: WordLists, apply_kind_rules: bool = True
+) -> list[R.Violation]:
     """Run the rules one tagged node allows, in that node's sentence type."""
     if kind in ("data", "quote"):
         return []
     sentence_kind = _sentence_kind(kind, text)
+    if not apply_kind_rules:
+        # G4 is the only rule that depends on classifying the whole node rather
+        # than a word in it, so it is the only one safe to drop when the tagger
+        # has not classified the document yet.
+        return [
+            v
+            for v in lint_text(text, sentence_kind, wl=wl)
+            if v.rule != "G4"
+        ]
     return lint_text(text, sentence_kind, wl=wl)
 
 

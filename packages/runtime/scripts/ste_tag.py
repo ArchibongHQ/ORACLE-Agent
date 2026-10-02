@@ -135,7 +135,9 @@ def classify(tag: str, attrs: dict[str, str], text: str) -> str:
     if tag in DATA_TAGS:
         return "data"
     if tag in LABEL_TAGS:
-        return "label"
+        # A heading can hold a real sentence. Judging it as a label would let a
+        # long sentence through untouched, which is the worse error.
+        return "prose" if looks_like_prose(text) else "label"
     if VALUE_ONLY.match(text) or MARKET_NAME.match(text):
         return "data"
     if SENTENCEY.search(text):
@@ -143,6 +145,41 @@ def classify(tag: str, attrs: dict[str, str], text: str) -> str:
     # No full stop, not a bare value: a short heading or a chip label. Anything
     # longer than a label's worth of words is prose the reader has to parse.
     return "label" if len(text.split()) <= 8 else "prose"
+
+
+def looks_like_prose(text: str) -> bool:
+    """True when the text reads as a sentence the rules should judge.
+
+    Used to demote a heading that is really a sentence. "ORACLE — Top 50 Value
+    Picks" is a title; "No other market for this match has more agreement" is
+    prose that happens to sit in a <b>. A lower-case function word or a finite
+    verb is the signal, because neither appears in a real title.
+    """
+    stripped = text.strip()
+    if not stripped or not SENTENCEY.search(stripped):
+        return False
+    words = re.findall(r"[A-Za-z']+", stripped.lower())
+    if not words:
+        return False
+    return any(
+        word in FUNCTION_WORDS or word in FINITE_VERBS
+        for word in words
+    )
+
+
+# Words that show a clause is present. Not a part-of-speech tagger: the point is
+# only to tell "Exec Summary" from "The engine did not select this market".
+FUNCTION_WORDS = frozenset(
+    """the a an is are was were be been being this that these those it its
+    and or but if when while than as no not does do has have had can must will
+    each every any some most all more less""".split()
+)
+
+FINITE_VERBS = frozenset(
+    """is are was were has have had does do selects select shows show needs
+    needs did not cannot can must will returns return agrees agree gives give
+    means mean writes write states state counts count""".split()
+)
 
 
 class _Open:
@@ -153,8 +190,15 @@ class _Open:
     def __init__(self, tag: str, attrs: dict[str, str], index: int) -> None:
         self.tag = tag
         self.attrs = attrs
+        # An empty kind means "not decided yet". A payload element such as
+        # <script> or <style> classifies to "" as well, so it carries a separate
+        # flag: otherwise the first text inside it would be tagged prose.
         self.kind = ""
         self.index = index
+
+    @property
+    def is_payload(self) -> bool:
+        return self.tag in NON_PROSE_TAGS
 
 
 def tag_document(html: str) -> str:
@@ -165,7 +209,7 @@ def tag_document(html: str) -> str:
 
     for match in _TAG.finditer(html):
         text = html[pos : match.start()]
-        if text.strip() and stack:
+        if text.strip() and stack and not stack[-1].is_payload:
             innermost = stack[-1]
             if not innermost.kind:
                 innermost.kind = classify(innermost.tag, innermost.attrs, text)
@@ -187,7 +231,7 @@ def tag_document(html: str) -> str:
         stack.append(_Open(tag, _parse_attrs(raw), start_index))
 
     tail = html[pos:]
-    if tail.strip() and stack:
+    if tail.strip() and stack and not stack[-1].is_payload:
         innermost = stack[-1]
         if not innermost.kind:
             innermost.kind = classify(innermost.tag, innermost.attrs, tail)
