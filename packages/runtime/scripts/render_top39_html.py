@@ -720,7 +720,7 @@ def main():
         if reasons:
             reason_lis = ''.join(f'<li>{esc(str(r))}</li>' for r in reasons)
         else:
-            reason_lis = '<li>no reason strings stamped (pre-EP2-5a row)</li>'
+            reason_lis = '<li>ORACLE did not write a reason for this count.</li>'
         rf = raw_by_slug.get(fx_slug(f"{c.get('home','')} v {c.get('away','')}"))
         st = ((rf.get('detail') or {}).get('stats')) if rf else None
         if not isinstance(st, dict):
@@ -1234,7 +1234,7 @@ def main():
             sel_row('BEST ASIAN TOTAL', ab.get('bestAsianTotal')),
             sel_row('BEST GEM', ab.get('bestGem')),
             sel_row('AVOID', ab.get('avoid')),
-        ])) or f'<div class="fr-sel muted">{esc(ab.get("verdict", "NO BET"))}</div>'
+        ])) or f'<div class="fr-sel muted">{esc(ab.get("verdict", "NO SELECTION"))}</div>'
         # [2026-09-05 Phase 9 §12.3] Protocol trace line — the gate trail
         # (env band, H2H rung, VL bans, ship floor) shipped verbatim per fixture.
         _proto = fr.get('protocol') or {}
@@ -2106,7 +2106,7 @@ def main():
         'cards': 'the card averages. ORACLE uses these for the match type and the factor.',
         'congestion': 'the rest days. ORACLE uses these for the variance penalty.',
         'availability': 'the key player data. ORACLE uses this to set the news tier.',
-        'scoringConceding': 'the venue data. ORACLE uses these for the BTTS, FTS and half-time models.',
+        'scoringConceding': 'the venue data. ORACLE uses these for the BTTS and half-time models.',
         'recentCorners': 'the corner totals and spreads. ORACLE uses these for the corner flags.',
         'recentCornersAgainst': 'the opponent data. ORACLE uses these for the corner totals and spreads.',
         'recentGoals': 'the recent goals. ORACLE uses these to confirm the expected goals model.',
@@ -2266,8 +2266,19 @@ def main():
     else:
         kickoff_gate_html = (
             '<div class="summary"><h2>⏱ Kickoff gate</h2>'
-            '<p>Not stamped this run (pre-EP2-7 payload).</p></div>'
+            '<p>The kickoff gate is not on this run.</p></div>'
         )
+
+    # [2026-10-02 STE] The Glossary panel, section 4.4. Every technical name the
+    # domain word list exempts is defined here, which is what makes that
+    # exemption defensible: a reader never meets an undefined term.
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    try:
+        import ste_glossary
+        glossary_html = ste_glossary.glossary_html()
+    except Exception as exc:  # noqa: BLE001 - a missing panel must not lose the report
+        glossary_html = ''
+        print(f"[ste] glossary skipped: {type(exc).__name__}: {exc}")
 
     html_doc = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -2418,6 +2429,15 @@ tbody tr:hover{{background:var(--surface)}}
 .slip-selection{{font-weight:600}}
 .slip-odds{{color:var(--blue);font-family:ui-monospace,Consolas,monospace}}
 .slip-err{{color:#e74c3c;font-size:11.5px}}
+.fr-glossary{{margin:14px 0;border:1px solid var(--border);border-radius:6px;padding:8px 12px}}
+.fr-glossary>summary{{cursor:pointer;font-weight:600;color:var(--accent)}}
+.fr-glossary-body{{margin-top:8px;display:flex;flex-direction:column;gap:6px}}
+.fr-glossary-row{{display:flex;gap:10px;align-items:baseline;font-size:12.5px}}
+.fr-glossary-term{{min-width:190px;color:var(--accent);font-weight:600}}
+.fr-glossary-def{{color:var(--text)}}
+blockquote.fr-commentary{{margin:4px 0;padding:4px 10px;border-left:3px solid var(--border);color:var(--dim)}}
+.fr-commentary-src{{display:block;font-size:11px;color:var(--dim)}}
+.fr-commentary{{margin:2px 0}}
 </style></head><body><div class="wrap">
 <h1>ORACLE — Top 50 Value Picks</h1>
 <p class="sub">{date} · generated {now}</p>
@@ -2496,6 +2516,8 @@ tbody tr:hover{{background:var(--surface)}}
 
 {veto_census_html}
 
+{glossary_html}
+
 <p class="meta">Sources: the SportyBet sidecar (.tmp/fixtures/sportybet_today.json) and the ORACLE market engine (packages/engine/src/marketsV3/oracleBetMarketEngine.ts). One pass produces the selections, the per-fixture flags, the absolute-selection blocks, the model and market panels, the news checks and the data-gap list. The consensus method comes from the oracle-bet-candidates skill. The post-mortem is dated 2026-08-07. The engine consolidation is dated 2026-08-25.</p>
 </div></body></html>"""
 
@@ -2531,7 +2553,6 @@ tbody tr:hover{{background:var(--surface)}}
     except Exception as exc:  # noqa: BLE001 - the gate must never block delivery
         ste_result['skipped'] = f'{type(exc).__name__}: {exc}'
         print(f"[ste] skipped: {ste_result['skipped']}")
-
     os.makedirs(os.path.dirname(out), exist_ok=True)
     # [2026-09-12 — CRLF drift fix] Windows text-mode write translates \n →
     # \r\n, so the bytes on disk (what Telegram actually sends) were ~29KB

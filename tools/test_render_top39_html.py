@@ -1114,11 +1114,16 @@ def test_corr_column_and_evidence_block_render_when_stamped(tmp_path):
 
 
 def test_corr_states_absence_when_unstamped(tmp_path):
-    # [EP2-5a] A pre-EP2-5a payload states the absence in both the column
-    # and the evidence block — never a guessed count.
+    # A row with no corroboration count states the absence in both the column and
+    # the evidence block, never a guessed count.
+    #
+    # [2026-10-02 STE] The evidence line was "no reason strings stamped
+    # (pre-EP2-5a row)". The parenthetical is a build tag a reader cannot
+    # resolve, and "stamped" is not a word the report uses. It is now a sentence
+    # that says what is missing.
     html = _render(tmp_path)
     assert '<td class="tp-corr">—</td>' in html
-    assert "no reason strings stamped (pre-EP2-5a row)" in html
+    assert "ORACLE did not write a reason for this count." in html
 
 
 def _policy_payload():
