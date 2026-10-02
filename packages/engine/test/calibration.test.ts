@@ -23,8 +23,14 @@ import {
   significanceAcceptGate,
 } from "@oracle/engine";
 import { MemoryAdapter } from "@oracle/storage";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BetRecord, CalibrationMetrics } from "../src/calibration/index.js";
+import {
+  boundCalibFactor,
+  CALIB_FACTOR_DRIFT_MAX,
+  CALIB_FACTOR_DRIFT_MIN,
+  resetCalibClampLog,
+} from "../src/calibration/index.js";
 
 const storage = new MemoryAdapter();
 const engine = new CalibrationEngine(storage);
@@ -691,7 +697,7 @@ describe("[Wave 2] per-segment calibFactor accumulation", () => {
     };
   }
 
-  it("below SIGNIFICANCE_MIN_N: accepted=false even though the segment's own factor is still computed", () => {
+  it("below SIGNIFICANCE_MIN_N: accepted=false AND the published factor is identity 1.0", () => {
     const bets: BetRecord[] = Array.from({ length: 250 }, (_, i) =>
       makeSegmentBet({ outcome: i % 2 === 0 ? "win" : "loss" })
     );
@@ -700,6 +706,14 @@ describe("[Wave 2] per-segment calibFactor accumulation", () => {
     expect(seg).toBeDefined();
     expect(seg?.n).toBe(250);
     expect(seg?.accepted).toBe(false);
+    // [Phase 5 drift guard] Not merely `accepted: false` — the VALUE is identity.
+    // A partially-estimated blend of 250 bets with the league prior is not a
+    // factor; publishing it in `.calibFactor` meant any consumer that reached
+    // for the obvious field got a half-estimate dressed up as a real factor.
+    expect(seg?.calibFactor).toBe(1.0);
+    // ...and the discarded number is still recoverable for reporting.
+    expect(seg?.belowFloorEstimate).toBeDefined();
+    expect(seg?.belowFloorEstimate).not.toBe(1.0);
   });
 
   it(`at/above SIGNIFICANCE_MIN_N (${SIGNIFICANCE_MIN_N}) with a real effect: accepted=true and the segment resolves its own factor`, () => {
@@ -765,10 +779,13 @@ describe("[Wave 2] makeCalibFactorResolver", () => {
   it("off/shadow/on/unset modes ignore segment+league data entirely — byte-identical to a direct metrics.calibFactor read", () => {
     const metrics: CalibrationMetrics = {
       ...baseMetrics,
-      calibFactor: 0.85,
+      // In-band so this test stays a pure mode-routing assertion and does not
+      // depend on the drift bound — the bound's own behaviour is covered in
+      // "[drift guard] makeCalibFactorResolver" below.
+      calibFactor: 0.92,
       segmentCalibFactors: {
         [segmentKey("Premier League", "goals_ou")]: {
-          calibFactor: 1.4,
+          calibFactor: 1.1,
           shrinkage: 0.9,
           n: 500,
           accepted: true,
@@ -776,15 +793,15 @@ describe("[Wave 2] makeCalibFactorResolver", () => {
       },
       leagueData: {
         _leagueCalibFactors: {
-          "Premier League": { calibFactor: 1.3, shrinkage: 0.8, n: 400 },
+          "Premier League": { calibFactor: 1.05, shrinkage: 0.8, n: 400 },
         },
       },
     };
 
     for (const mode of ["off", "shadow", "on", undefined] as const) {
       const resolver = makeCalibFactorResolver(metrics, { calibrationLedger: mode });
-      expect(resolver("Premier League", "goals_ou")).toBe(0.85);
-      expect(resolver("Unknown League", "btts")).toBe(0.85);
+      expect(resolver("Premier League", "goals_ou")).toBe(0.92);
+      expect(resolver("Unknown League", "btts")).toBe(0.92);
     }
   });
 
@@ -794,7 +811,7 @@ describe("[Wave 2] makeCalibFactorResolver", () => {
       calibFactor: 1.0,
       segmentCalibFactors: {
         [segmentKey("Premier League", "goals_ou")]: {
-          calibFactor: 1.35,
+          calibFactor: 1.12,
           shrinkage: 0.9,
           n: 500,
           accepted: true,
@@ -802,12 +819,12 @@ describe("[Wave 2] makeCalibFactorResolver", () => {
       },
       leagueData: {
         _leagueCalibFactors: {
-          "Premier League": { calibFactor: 1.1, shrinkage: 0.8, n: 400 },
+          "Premier League": { calibFactor: 1.05, shrinkage: 0.8, n: 400 },
         },
       },
     };
     const resolver = makeCalibFactorResolver(metrics, { calibrationLedger: "segment" });
-    expect(resolver("Premier League", "goals_ou")).toBe(1.35);
+    expect(resolver("Premier League", "goals_ou")).toBe(1.12);
   });
 
   it("segment mode falls back to the per-league factor when the segment isn't accepted", () => {
@@ -841,5 +858,337 @@ describe("[Wave 2] makeCalibFactorResolver", () => {
     };
     const resolver = makeCalibFactorResolver(metrics, { calibrationLedger: "segment" });
     expect(resolver("Unknown League", "btts")).toBe(0.95);
+  });
+});
+
+// ── [Phase 5 drift guard] fail-safe bound on any resolved calibFactor ─────────
+// The owner flip-on (2026-10-01) made ORACLE_CALIBRATION_LEDGER default to "on",
+// so `makeCalibFactorResolver` hands metrics.calibFactor — a LINEAR stake
+// multiplier inside optimizedKelly — to every staking call site by default.
+// Before this guard the only envelope was [0.5, 1.2] on the global ratio,
+// reachable from as few as 10 resolved bets. These tests lock in that a factor
+// can no longer leave [0.85, 1.15], that an in-band factor is untouched, and
+// that a below-floor segment resolves to identity.
+
+describe("[drift guard] boundCalibFactor", () => {
+  beforeEach(() => resetCalibClampLog());
+
+  it("bounds are the codebase's own calibration domain — [0.85, 1.15]", () => {
+    // math/index.ts `formAdjustFactor` clamps to exactly these two numbers;
+    // `drawCalibrationFactor` shares the 0.85 floor. Changing either of these
+    // without a walk-forward result is exactly what this suite exists to stop.
+    expect(CALIB_FACTOR_DRIFT_MIN).toBe(0.85);
+    expect(CALIB_FACTOR_DRIFT_MAX).toBe(1.15);
+  });
+
+  it("a grossly under-confident factor (0.5) clamps to the floor", () => {
+    const errSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      const r = boundCalibFactor(0.5, { scope: "global", key: "_global", n: 12 });
+      expect(r.value).toBe(CALIB_FACTOR_DRIFT_MIN);
+      expect(r.event).not.toBeNull();
+      expect(r.event?.raw).toBe(0.5);
+      expect(r.event?.bounded).toBe(CALIB_FACTOR_DRIFT_MIN);
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it("a grossly over-confident factor (1.8) clamps to the ceiling", () => {
+    const r = boundCalibFactor(1.8, { scope: "segment", key: "L::f", league: "L", family: "f", n: 5 });
+    expect(r.value).toBe(CALIB_FACTOR_DRIFT_MAX);
+    expect(r.event?.raw).toBe(1.8);
+  });
+
+  it("an in-range factor is returned untouched and records NO clamp event", () => {
+    for (const v of [0.85, 0.93, 1.0, 1.07, 1.15]) {
+      const r = boundCalibFactor(v, { scope: "global", key: "_global", n: 400 });
+      expect(r.value).toBe(v);
+      expect(r.event).toBeNull();
+    }
+  });
+
+  it("never throws on a non-finite input — falls back to identity 1.0", () => {
+    // A single corrupt `mp` poisons pSum, and publishing NaN into optimizedKelly
+    // would turn every stake on the board into NaN — strictly worse than
+    // publishing no correction at all.
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      const r = boundCalibFactor(bad, { scope: "global", key: "_global", n: 9 });
+      expect(r.value).toBe(1.0);
+    }
+    // ...including a metrics literal that never carried the field at all.
+    const missing = boundCalibFactor(
+      undefined as unknown as number,
+      { scope: "global", key: "_global", n: 0 }
+    );
+    expect(missing.value).toBe(1.0);
+  });
+
+  it("emits exactly ONE stderr line naming league/family/segment and the rejected raw value", () => {
+    const errSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      boundCalibFactor(1.8, {
+        scope: "segment",
+        key: "Clamp League::goals_ou",
+        league: "Clamp League",
+        family: "goals_ou",
+        n: 42,
+      });
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      const line = String(errSpy.mock.calls[0]?.[0]);
+      expect(line).toContain("calibFactor drift clamp");
+      expect(line).toContain("league=Clamp League");
+      expect(line).toContain("family=goals_ou");
+      expect(line).toContain("Clamp League::goals_ou");
+      expect(line).toContain("raw=1.8");
+      expect(line).toContain(`bounded=${CALIB_FACTOR_DRIFT_MAX}`);
+      // Operator needs the one-liner that gets them out of this state.
+      expect(line).toContain("ORACLE_CALIBRATION_LEDGER=shadow");
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it("does not re-log an identical clamp on repeat calls (once-per-process memo)", () => {
+    const errSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      const ctx = { scope: "global" as const, key: "memo-league", n: 30 };
+      for (let i = 0; i < 5; i++) boundCalibFactor(1.9, ctx);
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      // A value that keeps drifting logs again as it moves.
+      boundCalibFactor(1.95, ctx);
+      expect(errSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+});
+
+describe("[drift guard] calculate() records clamps on the returned metrics", () => {
+  beforeEach(() => resetCalibClampLog());
+
+  it("clamps the board-wide factor and counts it when the raw ratio is absurd", () => {
+    const errSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      // 60 resolved bets, modelled at mp=0.05 and won every time — a raw
+      // wins/pSum ratio of 20. Pre-guard this published 1.2 (a +20% stake
+      // inflation on the whole board off a 60-bet sample).
+      const bets: BetRecord[] = Array.from({ length: 60 }, (_, i) => ({
+        status: "resolved" as const,
+        outcome: "win" as const,
+        mp: 0.05,
+        odds: 2.0,
+        stakeAmt: 50,
+        league: "Clamp League",
+        homeGoals: 2,
+        awayGoals: 1,
+      }));
+      const metrics = engine.calculate(bets);
+      expect(metrics.calibFactor).toBe(CALIB_FACTOR_DRIFT_MAX);
+      expect(metrics.calibFactorClampCount).toBeGreaterThan(0);
+      expect(metrics.calibFactorClamps).toHaveLength(metrics.calibFactorClampCount);
+      const global = metrics.calibFactorClamps.find((c) => c.scope === "global");
+      expect(global).toBeDefined();
+      // The log reports the ledger's actual ratio (20), not the legacy-clamped 1.2.
+      expect(global?.raw).toBeCloseTo(20, 5);
+      expect(global?.raw).toBeGreaterThan(1.2);
+      expect(global?.bounded).toBe(CALIB_FACTOR_DRIFT_MAX);
+      // No exception, no rejected delivery: calculate() returned a full metrics object.
+      expect(metrics.resolvedCount).toBe(60);
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it("leaves an in-range slate completely untouched — no clamps, no log", () => {
+    const errSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      // Modelled at 0.5, realised at 0.5 → ratio exactly 1.0.
+      const bets: BetRecord[] = Array.from({ length: 60 }, (_, i) => ({
+        status: "resolved" as const,
+        outcome: i % 2 === 0 ? ("win" as const) : ("loss" as const),
+        mp: 0.5,
+        odds: 2.0,
+        stakeAmt: 50,
+        league: "Clean League",
+        homeGoals: 2,
+        awayGoals: 1,
+      }));
+      const metrics = engine.calculate(bets);
+      expect(metrics.calibFactor).toBe(1.0);
+      expect(metrics.calibFactorClampCount).toBe(0);
+      expect(metrics.calibFactorClamps).toEqual([]);
+      expect(errSpy).not.toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it("bounds an ACCEPTED segment that drifts past the ceiling, naming the segment key", () => {
+    const errSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      const n = SIGNIFICANCE_MIN_N;
+      // Modelled 0.3, realised 0.6 → raw ratio 2.0, far past the ceiling.
+      const bets: BetRecord[] = Array.from({ length: n }, (_, i) => ({
+        status: "resolved" as const,
+        outcome: i % 5 < 3 ? ("win" as const) : ("loss" as const),
+        mp: 0.3,
+        odds: 2.0,
+        stakeAmt: 50,
+        league: "Drift League",
+        family: "goals_ou" as const,
+        epoch: "2026-07-10",
+        homeGoals: 2,
+        awayGoals: 1,
+      }));
+      const metrics = engine.calculate(bets, "2026-07-10");
+      const seg = metrics.segmentCalibFactors[segmentKey("Drift League", "goals_ou")];
+      expect(seg?.accepted).toBe(true);
+      expect(seg?.calibFactor).toBe(CALIB_FACTOR_DRIFT_MAX);
+      const segClamp = metrics.calibFactorClamps.find((c) => c.scope === "segment");
+      expect(segClamp?.key).toBe(segmentKey("Drift League", "goals_ou"));
+      expect(segClamp?.league).toBe("Drift League");
+      expect(segClamp?.family).toBe("goals_ou");
+      expect(segClamp?.n).toBe(n);
+      expect(errSpy).toHaveBeenCalled();
+      expect(String(errSpy.mock.calls.at(-1)?.[0])).toContain("Drift League::goals_ou");
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it("bounds the per-league factor too — a segment can never inherit an unbounded league prior", () => {
+    const errSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      const bets: BetRecord[] = Array.from({ length: 80 }, () => ({
+        status: "resolved" as const,
+        outcome: "win" as const,
+        mp: 0.05,
+        odds: 2.0,
+        stakeAmt: 50,
+        league: "League Clamp League",
+        homeGoals: 2,
+        awayGoals: 1,
+      }));
+      const metrics = engine.calculate(bets);
+      const leagueFactors = (
+        metrics.leagueData as unknown as {
+          _leagueCalibFactors: Record<string, { calibFactor: number }>;
+        }
+      )._leagueCalibFactors;
+      expect(leagueFactors["League Clamp League"]?.calibFactor).toBe(CALIB_FACTOR_DRIFT_MAX);
+      const leagueClamp = metrics.calibFactorClamps.find((c) => c.scope === "league");
+      expect(leagueClamp?.key).toBe("League Clamp League");
+      expect(leagueClamp?.league).toBe("League Clamp League");
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it("defaults carry a zero clamp count — a report can read the field unconditionally", () => {
+    const m = engine.calculate([]);
+    expect(m.calibFactorClampCount).toBe(0);
+    expect(m.calibFactorClamps).toEqual([]);
+  });
+});
+
+describe("[drift guard] makeCalibFactorResolver", () => {
+  beforeEach(() => resetCalibClampLog());
+  const base = engine.calculate([]);
+
+  it("bounds an out-of-range GLOBAL factor on the way to staking (mode 'on' = the live default)", () => {
+    const errSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      const metrics: CalibrationMetrics = { ...base, calibFactor: 0.5, resolvedCount: 40 };
+      for (const mode of ["off", "shadow", "on", undefined] as const) {
+        const resolver = makeCalibFactorResolver(metrics, { calibrationLedger: mode });
+        expect(resolver("Any League", "goals_ou")).toBe(CALIB_FACTOR_DRIFT_MIN);
+      }
+      expect(errSpy).toHaveBeenCalledTimes(1); // memoised, not 4
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it("bounds an out-of-range SEGMENT factor in 'segment' mode", () => {
+    const metrics: CalibrationMetrics = {
+      ...base,
+      calibFactor: 1.0,
+      segmentCalibFactors: {
+        [segmentKey("Res League", "goals_ou")]: {
+          calibFactor: 1.8,
+          shrinkage: 0.9,
+          n: 900,
+          accepted: true,
+        },
+      },
+      leagueData: {
+        _leagueCalibFactors: {
+          "Res League": { calibFactor: 1.05, shrinkage: 0.8, n: 400 },
+        },
+      },
+    };
+    const resolver = makeCalibFactorResolver(metrics, { calibrationLedger: "segment" });
+    expect(resolver("Res League", "goals_ou")).toBe(CALIB_FACTOR_DRIFT_MAX);
+  });
+
+  it("bounds an out-of-range LEAGUE fallback in 'segment' mode", () => {
+    const metrics: CalibrationMetrics = {
+      ...base,
+      calibFactor: 1.0,
+      segmentCalibFactors: {},
+      leagueData: {
+        _leagueCalibFactors: {
+          "Thin League": { calibFactor: 0.5, shrinkage: 0.1, n: 6 },
+        },
+      },
+    };
+    const resolver = makeCalibFactorResolver(metrics, { calibrationLedger: "segment" });
+    expect(resolver("Thin League", "btts")).toBe(CALIB_FACTOR_DRIFT_MIN);
+  });
+
+  it("a below-floor segment resolves to identity 1.0, never a partial estimate", () => {
+    const metrics: CalibrationMetrics = {
+      ...base,
+      calibFactor: 1.0,
+      segmentCalibFactors: {
+        [segmentKey("Below Floor", "goals_ou")]: {
+          calibFactor: 1.0,
+          shrinkage: 0.5,
+          n: 120, // < SIGNIFICANCE_MIN_N
+          accepted: false,
+          belowFloorEstimate: 1.34,
+        },
+      },
+      leagueData: {},
+    };
+    const resolver = makeCalibFactorResolver(metrics, { calibrationLedger: "segment" });
+    // No league entry either → falls through to the global, which is identity.
+    // The crucial part is that `belowFloorEstimate` (1.34) is NEVER consulted.
+    expect(resolver("Below Floor", "goals_ou")).toBe(1.0);
+  });
+
+  it("leaves in-band factors byte-identical — the guard is a no-op in the normal case", () => {
+    const metrics: CalibrationMetrics = {
+      ...base,
+      calibFactor: 0.97,
+      segmentCalibFactors: {
+        [segmentKey("OK League", "goals_ou")]: {
+          calibFactor: 1.03,
+          shrinkage: 0.9,
+          n: 900,
+          accepted: true,
+        },
+      },
+      leagueData: {
+        _leagueCalibFactors: { "OK League": { calibFactor: 0.99, shrinkage: 0.8, n: 400 } },
+      },
+    };
+    expect(makeCalibFactorResolver(metrics, { calibrationLedger: "on" })("OK League", "goals_ou")).toBe(
+      0.97
+    );
+    expect(
+      makeCalibFactorResolver(metrics, { calibrationLedger: "segment" })("OK League", "goals_ou")
+    ).toBe(1.03);
   });
 });

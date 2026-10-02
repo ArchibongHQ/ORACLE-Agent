@@ -6,6 +6,24 @@ import type { MarketFamily } from "../markets/index.js";
 import { clamp, estimateDynamicRho, rankedProbabilityScore, safeNum } from "../math/index.js";
 import type { ClvSourceQuality, LiquidityTag } from "../types.js";
 
+/** One (league, family) segment's resolved calibFactor, keyed by
+ *  `segmentKey(league, family)`. Declared once and shared by
+ *  `CalibrationMetrics.segmentCalibFactors` and `calculate()`'s accumulator so
+ *  the two can't drift apart. */
+export interface SegmentCalibFactor {
+  calibFactor: number;
+  shrinkage: number;
+  n: number;
+  accepted: boolean;
+  /** [Phase 5 drift guard] The partially-estimated factor that was DISCARDED
+   *  because `accepted` is false (n < SIGNIFICANCE_MIN_N). `calibFactor` above
+   *  is exactly 1.0 in that case — see `calculate()`'s segment loop.
+   *  REPORTING ONLY: never feed this to pricing; `makeCalibFactorResolver`
+   *  never reads it. Kept so an operator can see how far off a thin segment
+   *  actually was instead of losing the number entirely. */
+  belowFloorEstimate?: number;
+}
+
 export interface CalibrationMetrics {
   brier: number;
   recentBrier: number;
@@ -26,10 +44,7 @@ export interface CalibrationMetrics {
    *  false when the segment has fewer than SIGNIFICANCE_MIN_N resolved bets;
    *  `makeCalibFactorResolver` falls back to league/global when false. Keyed
    *  by `segmentKey(league, family)`. */
-  segmentCalibFactors: Record<
-    string,
-    { calibFactor: number; shrinkage: number; n: number; accepted: boolean }
-  >;
+  segmentCalibFactors: Record<string, SegmentCalibFactor>;
   /** [Wave 3, WS3-D] CLV headline — per-(league,family)-segment mean sharp-reference
    *  CLV (BetRecord.sharpClv; see that field's doc comment for why it's distinct
    *  from the older global `clv` above), keyed by the same `segmentKey(league,
@@ -50,6 +65,16 @@ export interface CalibrationMetrics {
   bbnParams: Record<string, { homeAvg: number; awayAvg: number; shrinkage: number; n: number }>;
   driftAlert: boolean;
   resolvedCount: number;
+  /** [Phase 5 drift guard] Every clamp this `calculate()` pass applied, at any
+   *  level of the hierarchy — the slate's own record of "the ledger tried to move
+   *  a factor past [CALIB_FACTOR_DRIFT_MIN, CALIB_FACTOR_DRIFT_MAX] and was held
+   *  at the bound". A weekly report counts `calibFactorClampCount`; a non-zero
+   *  count on consecutive days is the tripwire to revert to shadow (see
+   *  workflows/settlement.md). Empty whenever nothing needed holding. */
+  calibFactorClamps: CalibFactorClampEvent[];
+  /** `calibFactorClamps.length`, kept as its own field so a report can read one
+   *  scalar off the ledger instead of materialising the array. */
+  calibFactorClampCount: number;
   winRate: number;
   totalPnl: number;
   totalStaked: number;
@@ -292,6 +317,154 @@ const K_SEGMENT = K_CALIB_FACTOR;
  *  lowered for a core-param change. */
 export const SIGNIFICANCE_MIN_N = 300;
 
+// ── [Phase 5 drift guard] fail-safe bound on any RESOLVED calibFactor ──────────
+// The owner flip-on (2026-10-01) made ORACLE_CALIBRATION_LEDGER default to "on",
+// which means `makeCalibFactorResolver` now hands `metrics.calibFactor` to EVERY
+// staking call site by default (execution/index.ts, batch/index.ts,
+// decision/marketExecutor.ts). Before this guard the only envelope a factor
+// could escape into was the legacy per-level domain clamp — [0.5, 1.2] on the
+// global ratio (calculate() below) and [0.5, 1.5] on the league/segment raw
+// ratios — reached from as few as MIN_CALIB=10 resolved bets. `calibFactor` is
+// not a probability, it is a STAKE MULTIPLIER: `optimizedKelly` folds it in
+// linearly (`fraction = base * safeDQS * penaltyMod * varMultiplier *
+// drawdownPenalty * calibFactor`, math/index.ts), and the ensemble path reads it
+// as `calibDeficit = clamp(1 - calibFactor, 0, 0.3)` → `eloBoost = 0.03 +
+// calibDeficit * 0.2` (execution/index.ts). So a factor of 0.5 halves every stake
+// on the board AND nearly triples the Elo weight in the ensemble fusion.
+//
+// [0.85, 1.15] is taken from the codebase's own calibration domain, not invented:
+//   - `math/index.ts` `formAdjustFactor` — the closest analogue, a learned
+//     multiplicative correction to a model output — clamps to EXACTLY
+//     [0.85, 1.15].
+//   - `math/index.ts` `drawCalibrationFactor`, the other learned correction —
+//     clamps to [0.85, 1.2]. 0.85 is the house floor for "how far may a learned
+//     correction move a number".
+//   - Sampling-noise cross-check against this file's own estimator: the factor
+//     is the win-rate ratio `wins / pSum`, whose standard error is ~1/(2√n) —
+//     ~2.9% at the SIGNIFICANCE_MIN_N=300 floor (≈5σ, so ±15% there is real
+//     drift, not noise) but ~15.8% at the global MIN_CALIB=10 floor (≈1σ, so at
+//     that sample size ±15% is indistinguishable from losing a few bets). The
+//     second case is precisely what the bound exists to stop: a small or
+//     mixed-source ledger must never reprice the whole board.
+// Never widen this on the basis of a single ledger's excursion — widen it with a
+// walk-forward result, the same bar `K_CALIB_FACTOR` was tuned under.
+export const CALIB_FACTOR_DRIFT_MIN = 0.85;
+export const CALIB_FACTOR_DRIFT_MAX = 1.15;
+
+/** Report key for the slate-wide (non-league) factor. */
+const CALIB_FACTOR_GLOBAL_KEY = "_global";
+
+/** Which level of the hierarchy produced a resolved factor. */
+export type CalibFactorScope = "global" | "league" | "segment";
+
+export interface CalibFactorClampEvent {
+  scope: CalibFactorScope;
+  /** Stable key a weekly report groups on: `_global`, the league name, or
+   *  `segmentKey(league, family)`. */
+  key: string;
+  /** "" for global scope. */
+  league: string;
+  /** "" for global and league scope. */
+  family: string;
+  /** Resolved-bet count behind the estimate (0 when unknown). */
+  n: number;
+  /** The REJECTED value — this file's own estimator output before the drift
+   *  bound, i.e. the number an operator recomputes by hand as `wins / pSum` from
+   *  the ledger. What landed outside [CALIB_FACTOR_DRIFT_MIN,
+   *  CALIB_FACTOR_DRIFT_MAX]. */
+  raw: number;
+  /** What was actually published instead — the nearest bound, or exactly 1.0 for
+   *  a non-finite input (see `boundCalibFactor`). */
+  bounded: number;
+}
+
+export interface CalibFactorClampContext {
+  scope: CalibFactorScope;
+  key: string;
+  league?: string;
+  family?: string;
+  n?: number;
+}
+
+export interface CalibFactorBound {
+  /** The value to publish. */
+  value: number;
+  /** null when nothing was clamped. */
+  event: CalibFactorClampEvent | null;
+}
+
+/** Once-per-process memo so a clamp that persists across repeated
+ *  `calculate()` calls (every addBet / resolveBet / getMetrics re-runs it, plus
+ *  once per slate load) emits ONE line instead of one per call. Same house
+ *  pattern as marketsV3/priceIntegrity.ts's `logOnce`. Keyed on the raw value so
+ *  a factor that keeps drifting logs again as it moves. */
+const CALIB_CLAMP_LOGGED = new Set<string>();
+
+/** Clears the clamp-log memo. Call at the start of a slate/report if you want
+ *  per-run lines rather than once-per-process; tests call it too so log
+ *  assertions don't depend on execution order. */
+export function resetCalibClampLog(): void {
+  CALIB_CLAMP_LOGGED.clear();
+}
+
+function logCalibClampOnce(ev: CalibFactorClampEvent): void {
+  const memo = `${ev.scope}|${ev.key}|${ev.raw}|${ev.bounded}|${ev.n}`;
+  if (CALIB_CLAMP_LOGGED.has(memo)) return;
+  CALIB_CLAMP_LOGGED.add(memo);
+  const named =
+    ev.scope === "segment"
+      ? `league=${ev.league || "?"} family=${ev.family || "?"} segment=${ev.key}`
+      : ev.scope === "league"
+        ? `league=${ev.league || "?"} family=? segment=-`
+        : `league=? family=? segment=${ev.key}`;
+  process.stderr.write(
+    `[calibration] calibFactor drift clamp ${named} raw=${ev.raw} -> bounded=${ev.bounded} ` +
+      `n=${ev.n > 0 ? ev.n : "n/a"} bound=[${CALIB_FACTOR_DRIFT_MIN}, ${CALIB_FACTOR_DRIFT_MAX}] ` +
+      `— held at the bound, delivery unaffected; revert with ORACLE_CALIBRATION_LEDGER=shadow\n`
+  );
+}
+
+/** Applies the [CALIB_FACTOR_DRIFT_MIN, CALIB_FACTOR_DRIFT_MAX] drift bound to
+ *  ONE resolved calibFactor (global, per-league, or per-segment).
+ *
+ *  Total by construction: it never throws, never rejects, never blocks delivery —
+ *  the worst case is a clamped number and a log line. A non-finite input
+ *  (`NaN` from a corrupt `mp` poisoning `pSum`, `undefined` from a hand-built
+ *  metrics literal) resolves to EXACTLY 1.0 rather than propagating: publishing
+ *  `NaN` into `optimizedKelly` would turn every stake on the board into `NaN`,
+ *  which is a strictly worse failure than publishing no correction at all.
+ *
+ *  Returns the value to publish plus the clamp event so callers can COUNT clamps
+ *  for a weekly report instead of only reading the log.
+ *
+ *  @param raw what to report as the rejected value — defaults to `value`; pass
+ *  the pre-legacy-clamp `wins / pSum` ratio when one exists so the log shows
+ *  what the ledger actually said rather than an already-bounded number. */
+export function boundCalibFactor(
+  value: number,
+  ctx: CalibFactorClampContext,
+  raw: number = value
+): CalibFactorBound {
+  const finite = typeof value === "number" && Number.isFinite(value);
+  if (finite && value >= CALIB_FACTOR_DRIFT_MIN && value <= CALIB_FACTOR_DRIFT_MAX) {
+    return { value, event: null };
+  }
+  const bounded = finite
+    ? clamp(value, CALIB_FACTOR_DRIFT_MIN, CALIB_FACTOR_DRIFT_MAX)
+    : 1.0;
+  const event: CalibFactorClampEvent = {
+    scope: ctx.scope,
+    key: ctx.key,
+    league: ctx.league ?? "",
+    family: ctx.family ?? "",
+    n: ctx.n ?? 0,
+    raw,
+    bounded,
+  };
+  logCalibClampOnce(event);
+  return { value: bounded, event };
+}
+
 /** [Wave 2, WS2-A] Deterministic key for a (league, market-family) segment —
  *  shared by `calculate()`'s segment accumulation, `makeCalibFactorResolver`,
  *  and calibrationFeed.ts's settlement stamp (BetRecord.segmentKey). */
@@ -326,6 +499,8 @@ export class CalibrationEngine {
       bbnParams: {},
       driftAlert: false,
       resolvedCount: 0,
+      calibFactorClamps: [],
+      calibFactorClampCount: 0,
       winRate: 0,
       totalPnl: 0,
       totalStaked: 0,
@@ -529,10 +704,36 @@ export class CalibrationEngine {
     const overallLogLoss = llBets.length >= 10 ? logLoss(llProbs, llLabels) : null;
     const overallEce = llBets.length >= 10 ? expectedCalibrationError(llProbs, llLabels) : null;
 
-    const calibFactor =
-      nonPush.length >= MIN_CALIB
-        ? Math.max(0.5, Math.min(1.2, wins / Math.max(0.001, pSum)))
-        : 1.0;
+    // [Phase 5 drift guard] Every clamp applied while resolving factors this
+    // pass, collected into `calibFactorClamps` on the returned metrics so a
+    // weekly report can COUNT holds instead of grepping the log.
+    const calibClamps: CalibFactorClampEvent[] = [];
+    const recordBound = (bound: CalibFactorBound): number => {
+      if (bound.event) calibClamps.push(bound.event);
+      return bound.value;
+    };
+
+    // The ledger's realised-vs-modelled win-rate ratio, BEFORE any guard. Kept
+    // so `boundCalibFactor`'s log line reports what the ledger actually said
+    // (`wins / pSum`, recomputable by hand) rather than an already-bounded
+    // number.
+    const rawGlobalRatio = wins / Math.max(0.001, pSum);
+    // Legacy domain guard, unchanged: a win-rate ratio outside [0.5, 1.2] is not
+    // a calibration statement. This is NOT the safety net — the drift bound
+    // below is; this only stops a nonsense ratio from reaching it.
+    const legacyGlobalCalibFactor =
+      nonPush.length >= MIN_CALIB ? Math.max(0.5, Math.min(1.2, rawGlobalRatio)) : 1.0;
+    // THIS is the board-wide factor: the "on" default (owner flip-on
+    // 2026-10-01) routes every non-"segment" staking call through
+    // `metrics.calibFactor`, so the drift bound is what actually protects the
+    // book. See CALIB_FACTOR_DRIFT_MIN for why ±15%.
+    const calibFactor = recordBound(
+      boundCalibFactor(
+        legacyGlobalCalibFactor,
+        { scope: "global", key: CALIB_FACTOR_GLOBAL_KEY, n: nonPush.length },
+        rawGlobalRatio
+      )
+    );
 
     // §8.3 Hierarchical bbnParams: shrink each league's observed rates toward its tier prior.
     // w = n/(n+k) — when n is small, estimate leans on the tier; as n grows it trusts its own data.
@@ -575,10 +776,25 @@ export class CalibrationEngine {
     > = {};
     Object.entries(lData).forEach(([lg, ld]) => {
       if (ld.n < 1) return;
-      const rawCF = ld.pSum > 0 ? Math.max(0.5, Math.min(1.5, ld.wins / ld.pSum)) : 1.0;
+      const rawLeagueRatio = ld.pSum > 0 ? ld.wins / ld.pSum : 1.0;
+      const rawCF = ld.pSum > 0 ? Math.max(0.5, Math.min(1.5, rawLeagueRatio)) : 1.0;
       const w = ld.n / (ld.n + K_CALIB_FACTOR);
+      // [Phase 5 drift guard] Shrinkage pulls the raw ratio toward the (already
+      // bounded) global factor, so the shrunk value is bounded by the raw side —
+      // which is why the league level needed its own bound rather than inheriting
+      // the global one. Unguarded, a league with a few dozen lopsided bets could
+      // publish up to 1.5 and a segment inheriting it would shrink toward that.
+      const shrunk = rawCF * w + calibFactor * (1 - w);
       leagueCalibFactors[lg] = {
-        calibFactor: parseFloat((rawCF * w + calibFactor * (1 - w)).toFixed(4)),
+        calibFactor: parseFloat(
+          recordBound(
+            boundCalibFactor(
+              shrunk,
+              { scope: "league", key: lg, league: lg, n: ld.n },
+              rawLeagueRatio
+            )
+          ).toFixed(4)
+        ),
         shrinkage: parseFloat(w.toFixed(4)),
         n: ld.n,
       };
@@ -593,14 +809,30 @@ export class CalibrationEngine {
     // (fail-safe — never assume a record is safe to mix in).
     const segData: Record<
       string,
-      { wins: number; pSum: number; n: number; league: string; clvSum: number; clvN: number }
+      {
+        wins: number;
+        pSum: number;
+        n: number;
+        league: string;
+        family: MarketFamily;
+        clvSum: number;
+        clvN: number;
+      }
     > = {};
     res.forEach((b) => {
       if (b.outcome === "push" || !b.league || !b.family) return;
       if (!b.epoch || b.epoch < epochStart) return;
       const key = segmentKey(b.league, b.family);
       const iw = b.outcome === "win" ? 1 : b.outcome === "half-win" ? 0.5 : 0;
-      segData[key] ??= { wins: 0, pSum: 0, n: 0, league: b.league, clvSum: 0, clvN: 0 };
+      segData[key] ??= {
+        wins: 0,
+        pSum: 0,
+        n: 0,
+        league: b.league,
+        family: b.family,
+        clvSum: 0,
+        clvN: 0,
+      };
       const sd = segData[key]!;
       sd.wins += iw;
       sd.pSum += b.mp ?? 0;
@@ -614,12 +846,10 @@ export class CalibrationEngine {
         sd.clvN++;
       }
     });
-    const segmentCalibFactors: Record<
-      string,
-      { calibFactor: number; shrinkage: number; n: number; accepted: boolean }
-    > = {};
+    const segmentCalibFactors: Record<string, SegmentCalibFactor> = {};
     Object.entries(segData).forEach(([key, sd]) => {
-      const rawSegCF = sd.pSum > 0 ? Math.max(0.5, Math.min(1.5, sd.wins / sd.pSum)) : 1.0;
+      const rawSegRatio = sd.pSum > 0 ? sd.wins / sd.pSum : 1.0;
+      const rawSegCF = sd.pSum > 0 ? Math.max(0.5, Math.min(1.5, rawSegRatio)) : 1.0;
       const leagueTarget = leagueCalibFactors[sd.league]?.calibFactor ?? calibFactor;
       const w = sd.n / (sd.n + K_SEGMENT);
       // Significance gate: a thin segment must never be trusted, full stop.
@@ -634,8 +864,39 @@ export class CalibrationEngine {
       // significanceAcceptGate defaults to — one shared constant, never
       // independently lowered.
       const accepted = sd.n >= SIGNIFICANCE_MIN_N;
+      const shrunk = parseFloat((rawSegCF * w + leagueTarget * (1 - w)).toFixed(4));
+      if (!accepted) {
+        // [Phase 5 drift guard] Below the floor the shrunk value above is a
+        // BLEND of a handful of bets with the league prior — a partially
+        // estimated value, not a factor. It used to be published verbatim in
+        // `calibFactor` (only the separate `accepted` boolean kept callers
+        // honest), which meant any consumer reading `.calibFactor` without
+        // checking `accepted` — the obvious field to reach for — got a
+        // half-estimate dressed up as a real factor. Publish EXACTLY 1.0
+        // instead: identity is the only defensible factor for a segment with
+        // too few resolved bets to say anything. The discarded number is kept
+        // in `belowFloorEstimate` for reporting only.
+        segmentCalibFactors[key] = {
+          calibFactor: 1.0,
+          shrinkage: parseFloat(w.toFixed(4)),
+          n: sd.n,
+          accepted,
+          belowFloorEstimate: shrunk,
+        };
+        return;
+      }
       segmentCalibFactors[key] = {
-        calibFactor: parseFloat((rawSegCF * w + leagueTarget * (1 - w)).toFixed(4)),
+        // [Phase 5 drift guard] Drift-bounded. `leagueTarget` is already
+        // bounded (own league guard, else the bounded global), so the only way
+        // a shrunk value can escape is the raw side — a genuinely over- or
+        // under-confident segment past the bound, which is drift, not signal.
+        calibFactor: recordBound(
+          boundCalibFactor(
+            shrunk,
+            { scope: "segment", key, league: sd.league, family: sd.family, n: sd.n },
+            rawSegRatio
+          )
+        ),
         shrinkage: parseFloat(w.toFixed(4)),
         n: sd.n,
         accepted,
@@ -724,6 +985,8 @@ export class CalibrationEngine {
       segmentCalibFactors,
       segmentClv,
       bbnParams,
+      calibFactorClamps: calibClamps,
+      calibFactorClampCount: calibClamps.length,
       driftAlert:
         (overallEce != null && overallEce > 0.05) ||
         (overallRPS != null && recentRPS != null
@@ -900,22 +1163,57 @@ export function significanceAcceptGate(
  *    `segmentCalibFactors[segmentKey(league,family)].accepted` is true;
  *    otherwise falls back to the per-league factor
  *    (`leagueData._leagueCalibFactors[league]`, which itself already leans on
- *    global); otherwise falls back to the global `metrics.calibFactor`. */
+ *    global); otherwise falls back to the global `metrics.calibFactor`.
+ *
+ *  [Phase 5 drift guard] EVERY value this returns — global, league, or segment —
+ *  passes through `boundCalibFactor` on the way out, so the drift bound holds
+ *  even when `metrics` did not come from `calculate()` (a hand-built fixture, a
+ *  consumer that assembled a partial literal, a stale object). `calculate()`
+ *  already bounds its own output, so on the production path this is a no-op;
+ *  it exists so the single choke point every consumer wires to can never hand an
+ *  unbounded factor to `optimizedKelly`. An unaccepted segment's `.calibFactor`
+ *  is never read (it is exactly 1.0 anyway) — the fallback chain below is the
+ *  whole mechanism for thin segments. */
 export function makeCalibFactorResolver(
   metrics: CalibrationMetrics,
   config: { calibrationLedger?: string }
 ): (league: string, family: MarketFamily) => number {
   const mode = config.calibrationLedger ?? "on";
+  const leagueFactors = (
+    metrics.leagueData as { _leagueCalibFactors?: Record<string, { calibFactor: number; n?: number }> }
+  )._leagueCalibFactors;
   return (league: string, family: MarketFamily): number => {
-    if (mode !== "segment") return metrics.calibFactor;
-    const seg = metrics.segmentCalibFactors[segmentKey(league, family)];
-    if (seg?.accepted) return seg.calibFactor;
-    const leagueFactors = (
-      metrics.leagueData as { _leagueCalibFactors?: Record<string, { calibFactor: number }> }
-    )._leagueCalibFactors;
+    const globalFactor = (): number =>
+      boundCalibFactor(
+        metrics.calibFactor,
+        {
+          scope: "global",
+          key: CALIB_FACTOR_GLOBAL_KEY,
+          n: metrics.resolvedCount,
+        }
+      ).value;
+    if (mode !== "segment") return globalFactor();
+    const key = segmentKey(league, family);
+    const seg = metrics.segmentCalibFactors?.[key];
+    if (seg?.accepted) {
+      return boundCalibFactor(seg.calibFactor, {
+        scope: "segment",
+        key,
+        league,
+        family,
+        n: seg.n,
+      }).value;
+    }
     const lg = leagueFactors?.[league];
-    if (lg) return lg.calibFactor;
-    return metrics.calibFactor;
+    if (lg) {
+      return boundCalibFactor(lg.calibFactor, {
+        scope: "league",
+        key: league,
+        league,
+        n: lg.n,
+      }).value;
+    }
+    return globalFactor();
   };
 }
 
