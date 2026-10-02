@@ -1,10 +1,15 @@
-"""Render the ORACLE Top-39 value-picks dashboard HTML from the runner's JSON.
+"""Render the ORACLE daily-picks dashboard HTML from the runner's JSON.
 
 Usage (PowerShell, from repo root):
-    python packages/runtime/scripts/render_top39_html.py 2026-08-07
+    python packages/runtime/scripts/render_top39_html.py 2026-08-07 [<src> <out>]
 
-Reads .tmp/top39_final_{date}.json and writes
-.tmp/reports/oracle-top39-bets-{date}.html.
+Reads .tmp/top39_final_{date}.json (or <src>) and writes
+.tmp/reports/oracle-top39-bets-{date}.html (or <out>).
+
+[2026-10-02 overhaul R3] The document is titled "ORACLE Daily Picks (N/39)" — 39
+is a CEILING (owner ruling R1), never a target. The FILENAME stays
+oracle-top39-bets-{date}.html: that name is transport canon (D1) and renaming it
+would break every delivery, split and archive reference.
 
 Supports BOTH the deterministic TS runner output (top39 array) and the
 holistic analyze_bets.py output (selectedTop39 + verdictTable + classification +
@@ -16,7 +21,7 @@ import html
 import os
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 def esc(v):
     return html.escape(str(v) if v is not None else '')
@@ -553,6 +558,352 @@ def write_catalogue_sibling(data, out):
     return path
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+# [2026-10-02 overhaul R1/R3/R4/R5] Shared vocabulary for the redesigned card
+# ═══════════════════════════════════════════════════════════════════════════
+# The board went out with FOUR different orders on one page — table rank (grouped
+# by fixture), policy slot, staking order and a "top 5 by merit" highlight list
+# that put an EV +0.2% pick at position 1. Everything below exists to make ONE
+# derived list the only order, and to make every number on a row say what it is.
+
+#: R1: 39 is a CEILING (owner ruling R1), never a target. Fewer is allowed; 0 is
+#: allowed. Every headline count states it as "N picks (max 39)".
+MAX_PICKS = 39
+
+#: R4: a verdict label whose basis is under this many settled rows prints
+#: "calibrating — n = NN" instead of its bar text.
+MIN_BAR_SETTLED_ROWS = 100
+
+#: R1 §7: a calibration cell below this n is marked "insufficient".
+MIN_CALIB_N = 30
+
+#: R1 §5: near-miss / watchlist depth.
+NEAR_MISS_TOP_N = 15
+
+#: R1 §4: alternative expressions shown per pick.
+ALTERNATIVE_TOP_N = 5
+
+#: R1 §4: corroboration bullets in the "why" list.
+WHY_BULLETS = 3
+
+#: WAT (West Africa Time) is a fixed UTC+1 with no DST. The owner reads the card
+#: in Lagos, so every kickoff on the card is stated in WAT first; the artifact
+#: itself stays UTC.
+WAT_OFFSET = timedelta(hours=1)
+
+#: Track badge labels. R3: a badge always carries a TEXT label — colour is
+#: decoration, never the meaning.
+TRACK_LABELS = {'value': 'Value', 'banker': 'Banker'}
+TRACK_CLASSES = {'value': 'value', 'banker': 'banker', 'pivot': 'pivot'}
+
+#: Owner ruling R2 fixes the delivered slip SET at exactly four codes, in this
+#: order. The card renders one card per kind every day, whether the code was
+#: built, omitted with a reason, or never produced — so the page can never show
+#: three cards and imply a fourth.
+CANONICAL_SLIP_KINDS = ('full-board', 'goals-only', 'dc-only', 'acca-builder')
+_SLIP_KIND_LABELS = {
+    'full-board': 'Full Board',
+    'goals-only': 'Goals Only',
+    'dc-only': 'DC Only (1X / 12 / X2)',
+    'acca-builder': 'ACCA Builder',
+}
+#: Tokens that join a pre-B1 `.tmp/booking_{date}.json` ticket label to a kind.
+_SLIP_KIND_TOKENS = {
+    'full-board': ('full board', 'full-board'),
+    'goals-only': ('goals only', 'goals-only', 'goals'),
+    'dc-only': ('dc only', 'dc-only', 'dc / 1-2', 'dc/1-2'),
+    'acca-builder': ('acca builder', 'acca-builder', 'acca'),
+}
+
+
+def _hitp(v):
+    """A slip hit probability, formatted so a 39-leg board is still legible.
+
+    A 27-leg full board sits around 4e-06; at one decimal place that reads
+    "0.0%", which is a lie the reader cannot act on. Small probabilities get
+    more places instead.
+    """
+    if not _is_num(v):
+        return '—'
+    pctv = v * 100
+    if pctv < 0.01:
+        return f'≈{pctv:.5f}%'
+    if pctv < 1:
+        return f'≈{pctv:.3f}%'
+    return f'{pctv:.2f}%'
+
+
+def _is_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _f(v, dp=2, dash='—'):
+    """Format a number for display; anything non-numeric renders as the dash."""
+    return dash if not _is_num(v) else f'{v:.{dp}f}'
+
+
+def _pct(v, dp=1, dash='—'):
+    return dash if not _is_num(v) else f'{v * 100:.{dp}f}%'
+
+
+def _pp(v, dp=1, dash='—'):
+    """A probability DELTA, in percentage points, with an explicit sign."""
+    if not _is_num(v):
+        return dash
+    return f'{"+" if v >= 0 else ""}{v * 100:.{dp}f}pp'
+
+
+def _int_or(v, default=0):
+    return int(v) if _is_num(v) else default
+
+
+def _num_or(v, default=0.0):
+    return float(v) if _is_num(v) else default
+
+
+def parse_instant(iso):
+    """Parse the artifact's ISO-8601 instant into an aware UTC datetime.
+
+    The board mixes `...Z`, `...+00:00` and naive strings; anything unparseable
+    returns None so the caller states an absence instead of inventing a time.
+    """
+    s = str(iso or '').strip()
+    if not s:
+        return None
+    if s.endswith('Z'):
+        s = s[:-1] + '+00:00'
+    try:
+        dt = datetime.fromisoformat(s)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def fmt_ko_wat(iso):
+    """Kickoff in WAT, the timezone the card is read in: `Fri 19:30`.
+
+    Falls back to the raw UTC instant string when the artifact's value will not
+    parse — the reader gets the stated UTC, never a guessed local time.
+    """
+    dt = parse_instant(iso)
+    if dt is None:
+        return str(iso)[:16].replace('T', ' ') if iso else '—'
+    wat = dt + WAT_OFFSET
+    return wat.strftime('%a %H:%M')
+
+
+def utc_wat_stamps():
+    """(utc, wat) generation stamps for the sticky header bar."""
+    now = datetime.now(timezone.utc)
+    return now.strftime('%Y-%m-%d %H:%M UTC'), (now + WAT_OFFSET).strftime('%Y-%m-%d %H:%M WAT')
+
+
+def prev_day(date):
+    """Yesterday's board date as YYYY-MM-DD, or '' when `date` will not parse."""
+    dt = parse_instant(str(date or '') + 'T00:00:00Z')
+    return (dt - timedelta(days=1)).strftime('%Y-%m-%d') if dt else ''
+
+
+# ── [R1] THE canonical order ─────────────────────────────────────────────────
+
+def canonical_order(rows):
+    """THE single selection order, derived once.
+
+    The board array order IS the selection order: S1 track/bar → S2 the
+    cheapest-margin expression of the same view → S3 the Under→AH pivot → S4 one
+    pick per fixture under the 39 ceiling. Deriving rather than re-sorting is
+    deliberate — any second sort here would re-introduce the four-orders bug the
+    overhaul exists to kill. The picks table, the slip leg lists, the highlights,
+    the per-pick drill-downs and the header counts all read this one list.
+    """
+    return list(rows or [])
+
+
+def row_key(row):
+    """Stable identity for a board row: event id (else fixture) + market."""
+    ev = str(row.get('eventId') or '')
+    fx = f"{row.get('home', '')}|{row.get('away', '')}".strip().lower()
+    mk = str(row.get('marketType') or row.get('market') or '').strip().lower()
+    return (ev or fx, mk)
+
+
+def leg_key(leg):
+    """The same identity for a `slipPolicy` leg (fixture string, not home/away)."""
+    ev = str(leg.get('eventId') or '')
+    fx = str(leg.get('fixture') or '').strip().lower()
+    mk = str(leg.get('marketType') or leg.get('market') or '').strip().lower()
+    return (ev or fx, mk)
+
+
+def canonical_index(rows):
+    """row_key → 0-based position in the canonical order (first row wins)."""
+    idx = {}
+    for i, r in enumerate(rows):
+        idx.setdefault(row_key(r), i)
+    return idx
+
+
+def sort_legs(legs, index):
+    """Put a slip's legs into THE canonical order; legs with no board row keep
+    their payload order at the end (stated, never silently interleaved)."""
+    fallback = len(index)
+    return [
+        leg
+        for _, leg in sorted(
+            enumerate(legs or []),
+            key=lambda pair: (index.get(leg_key(pair[1]), fallback + pair[0]), pair[0]),
+        )
+    ]
+
+
+# ── [R1 §3 / defect 8] the row model the table and drill-downs share ─────────
+
+def fair_p(row):
+    """The DE-VIGGED fair probability, or None when the row carries none.
+
+    Defect 8: the card used to show the RAW implied probability (1/odds) in a
+    column captioned as if it were the market's own view, so "82.8% vs 79.4%"
+    read as a 3.4pp disagreement that was really a 6pp margin. The raw implied is
+    NOT a substitute — when a row has no de-vigged fair the cell renders an
+    em-dash, because an edge cannot be measured against a price the book
+    overround already contains.
+    """
+    v = row.get('marketFair')
+    return float(v) if _is_num(v) else None
+
+
+def edge_pp(row):
+    """Edge in percentage points against the DE-VIGGED fair.
+
+    Prefers the engine's own stamped `edge`; derives it from (model − fair) when
+    a legacy row carries none.
+    """
+    e = row.get('edge')
+    if _is_num(e):
+        return float(e)
+    mp = row.get('modelProb')
+    q = fair_p(row)
+    if _is_num(mp) and q is not None:
+        return float(mp) - q
+    return None
+
+
+def margin_pct(row):
+    """The market's margin as a percentage string, or the dash.
+
+    `marketMargin` is a FRACTION (`coverage/(odds·fair) − 1`), so 0.0376 is 3.8%.
+    Null means "not measurable on this row" — DC / DNB / 2H-DC quote one side of
+    an outcome space whose partner price the engine never resolves.
+    """
+    m = row.get('marketMargin')
+    return '—' if not _is_num(m) else f'{m * 100:.1f}%'
+
+
+def track_label(row):
+    """(label, css) for the Track column. A pivot always says so."""
+    if row.get('pivotedFrom'):
+        return 'Pivot (AH)', TRACK_CLASSES['pivot']
+    t = str(row.get('track') or '').strip().lower()
+    return TRACK_LABELS.get(t, t.title() if t else '—'), TRACK_CLASSES.get(t, 'na')
+
+
+def grade_label(row):
+    """Data grade for a row: the engine's computed confidence grade, with the
+    DQS it was derived from and the legacy tier, each named."""
+    bits = []
+    g = str(row.get('conf') or '').strip().upper()
+    if g in ('A', 'B', 'C'):
+        bits.append(g)
+    elif _is_num(row.get('dqs')):
+        bits.append('ungraded')
+    else:
+        bits.append('—')
+    if _is_num(row.get('dqs')):
+        bits.append(f'DQS {int(row["dqs"])}')
+    t = str(row.get('tier') or '').strip()
+    if t:
+        bits.append(f'tier {t}')
+    return ' · '.join(bits)
+
+
+def stake_label(row):
+    """Stake with its cap named, e.g. `2.00% (cap 2.00%)`.
+
+    R4: a number states what it is. Sub-1% stakes are the ones an owner
+    mistypes, so they keep two decimals; the cap is always shown when it
+    differs, and a late-single-only row says so inline.
+    """
+    s = row.get('stakePct')
+    if not _is_num(s) or s <= 0:
+        return '—'
+    dp = 2 if s < 1 else 1
+    cap = row.get('stakeCapPct')
+    cap_txt = f' (cap {_f(cap, dp)}%)' if _is_num(cap) and cap != s else ''
+    low = ' · LOW-TIER, capped' if row.get('fillerTier3') else ''
+    late = ' · late single only' if row.get('lateSingleOnly') else ''
+    return f'{s:.{dp}f}%{cap_txt}{low}{late}'
+
+
+def evidence_summary(row):
+    """The short human Evidence string — reused from the row, never invented.
+
+    The plan's idealised `O1.5 9/9 last-10 · H2H 8/10` needs a per-line hit
+    count the payload does not carry: a row has `corroborationReasons` (free-text
+    reasons) plus confluence counters (`goals n/6`, `corners n/5`) plus an
+    optional `h2hRecord`. So the cell is the corroboration tally, the first two
+    reason strings and the H2H record — real numbers, named, no synthesis.
+    """
+    bits = []
+    cn, ct = row.get('corroborationCount'), row.get('corroborationTotal')
+    if isinstance(cn, int) and isinstance(ct, int):
+        bits.append(f'{cn}/{ct} corroborated')
+    for r in (row.get('corroborationReasons') or [])[:2]:
+        bits.append(str(r))
+    h2h = str(row.get('h2hRecord') or '').strip()
+    if h2h:
+        bits.append(f'H2H {h2h}')
+    for key, label, den in (
+        ('goalConfluence', 'goals', 6),
+        ('cornerConfluence', 'corners', 5),
+        ('fhConfluence', '1H', 3),
+    ):
+        c = row.get(key) or {}
+        if c.get('count'):
+            bits.append(f'{label} {c["count"]}/{den}')
+    return ' · '.join(bits) if bits else ''
+
+
+# ── [R3] mobile-first shell ──────────────────────────────────────────────────
+
+def _find_artifact(relpath):
+    """Resolve a repo-relative artifact, cwd first then the repo root.
+
+    The renderer is invoked from the repo root by the pipeline and from a
+    tmp_path by the tests, so both lookups must work. A missing file is None,
+    never an exception: every caller states its own absence.
+    """
+    here = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__)))))
+    for base in (os.getcwd(), here):
+        p = os.path.join(base, relpath)
+        if os.path.exists(p):
+            return p
+    return None
+
+
+def load_json_artifact(relpath):
+    p = _find_artifact(relpath)
+    if not p:
+        return None
+    try:
+        with open(p, encoding='utf-8') as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+
+
 def main():
     date = sys.argv[1] if len(sys.argv) > 1 else datetime.now(timezone.utc).strftime('%Y-%m-%d')
     # [2026-10-02 - overhaul P0/G1] Optional positional src/out so the golden
@@ -584,47 +935,56 @@ def main():
     # degrade gracefully (no rawFixtures ⇒ fall back to the engine fixtureReports section).
     raw_fixtures = data.get('rawFixtures') or []
 
-    # [2026-09-10 Phase E — booking slip] The pipeline now books BEFORE render
-    # and persists per-leg SportyBet naming (selection / fixture / market /
-    # odds) to .tmp/booking_{date}.json — the HTML document carries the full
-    # slip (never the truncated Telegram text). Old artifacts (or a no-booking
-    # run) degrade to an empty section, and the booking CODE + loadUrl still
-    # surface in their own banner.
-    booking_legs = []
-    booking_code = ''
-    booking_load = ''
-    booking_total = ''
-    booking_err = ''
-    booking_tickets = []
-    try:
-        _bpath = f'.tmp/booking_{date}.json'
-        if os.path.exists(_bpath):
-            _b = json.load(open(_bpath, encoding='utf-8'))
-            booking_code = _b.get('code') or ''
-            booking_load = _b.get('loadUrl') or ''
-            booking_total = _b.get('totalOdds') or ''
-            booking_err = _b.get('error') or ''
-            _legs = _b.get('legs') or []
-            if isinstance(_legs, list):
-                booking_legs = [
-                    l for l in _legs
-                    if isinstance(l, dict) and l.get('selection')
-                ]
-            # [EP2-8 S3 on-path] Multi-ticket slip artifact: per-ticket codes.
-            # Absent on legacy single-acca artifacts (rendered exactly as before).
-            _t = _b.get('tickets')
-            if isinstance(_t, list):
-                booking_tickets = [t for t in _t if isinstance(t, dict) and t.get('label')]
-    except Exception:
-        pass  # missing/corrupt booking artifact — empty slip, never fatal
+    # ── [R1] THE canonical order ──────────────────────────────────────────────
+    # One derived list, read by the table, the slip leg lists, the highlights,
+    # the drill-downs and the header counts. The board array order IS the
+    # selection order (S1 bar → S2 expression → S3 pivot → S4 cap), so deriving
+    # beats re-sorting: a second sort here is the bug the overhaul fixes.
+    top39 = canonical_order(top39)
+    order_index = canonical_index(top39)
+    board_counts = data.get('boardCounts') or {}
+    ceiling = board_counts.get('ceiling') or MAX_PICKS
+    n_value = sum(
+        1 for c in top39 if str(c.get('track') or '').lower() == 'value' and not c.get('pivotedFrom')
+    )
+    n_banker = sum(
+        1 for c in top39 if str(c.get('track') or '').lower() == 'banker' and not c.get('pivotedFrom')
+    )
+    n_pivot = sum(1 for c in top39 if c.get('pivotedFrom'))
+    n_untracked = len(top39) - n_value - n_banker - n_pivot
+    n_positive_ev = sum(1 for c in top39 if (c.get('ev') or 0) > 0)
+    n_fixtures_on_board = len({row_key(c)[0] for c in top39})
 
-    def render_booking_slip(legs, code, load, total, err):
+    # [R1 §2] The four booking codes come from `slipPolicy.codes[]` — what the
+    # policy builds, in the canonical order. `.tmp/booking_{date}.json` is what
+    # the BOOK returned; it is joined onto the cards by label when present, and
+    # its legacy ticket list (an artifact from before B1 may still name eight)
+    # renders as a subordinate block rather than as the page's four codes.
+    _booking = load_json_artifact(f'.tmp/booking_{date}.json')
+    if not isinstance(_booking, dict):
+        _booking = {}
+    booking_code = _booking.get('code') or ''
+    booking_load = _booking.get('loadUrl') or ''
+    booking_total = _booking.get('totalOdds') or ''
+    booking_err = _booking.get('error') or ''
+    booking_tickets = [
+        t for t in (_booking.get('tickets') or []) if isinstance(t, dict) and t.get('label')
+    ]
+    booking_legs = [
+        l for l in (_booking.get('legs') or []) if isinstance(l, dict) and l.get('selection')
+    ]
+
+    def render_legacy_booking(legs, code, load, total, err):
+        """The pre-B1 ticket list from `.tmp/booking_{date}.json`.
+
+        Kept, not deleted: on a day where the four policy codes were not built
+        this block is the only account of what the book actually returned. It is
+        subordinate — never the page's four codes.
+        """
         if not legs and not code and not err and not booking_tickets:
             return ''
         rows = []
         if booking_tickets:
-            # Per-ticket groups: legs carry their ticket label; order follows
-            # the artifact's tickets list (singles first, then builders).
             by_ticket = {}
             for l in legs:
                 by_ticket.setdefault(l.get('ticket') or '', []).append(l)
@@ -655,7 +1015,10 @@ def main():
                     )
             return (
                 '<div class="summary slip">'
-                '<h2>Booking Slips — policy tickets first, display slips after</h2>'
+                '<h3>Booking Slips — policy tickets first, display slips after</h3>'
+                '<p class="slip-note">Booker receipt, straight from '
+                '<code>.tmp/booking_' + esc(str(date)) + '.json</code>. The four codes the page '
+                'is built around are the cards above; this block is what the book returned.</p>'
                 + ''.join(rows)
                 + '</div>'
             )
@@ -691,7 +1054,7 @@ def main():
         )
         return (
             '<div class="summary slip">'
-            '<h2>Booking Slip — selections (as they will settle on SportyBet)</h2>'
+            '<h3>Booking Slip — selections (as they will settle on SportyBet)</h3>'
             f'<p class="slip-note">The slip ships INSIDE this HTML document — the '
             f'Telegram message only carries the file, a short caption and the booking '
             f'code. Each leg is one line: fixture &mdash; selection &mdash; odds, the '
@@ -701,8 +1064,139 @@ def main():
             + '</div>'
         )
 
-    booking_slip_html = render_booking_slip(
-        booking_legs, booking_code, booking_load, booking_total, booking_err
+    def _booked_ticket(kind, label):
+        """Join the booked artifact's per-ticket code onto a policy card."""
+        if not booking_tickets:
+            return None
+        tokens = _SLIP_KIND_TOKENS.get(kind, ())
+        lab = str(label or '').lower()
+        for t in booking_tickets:
+            tl = str(t.get('label') or '').lower()
+            if lab and lab in tl:
+                return t
+            if any(tok in tl for tok in tokens):
+                return t
+        return None
+
+    def render_slip_card(code):
+        """R1 §2: one card per booking code — what the owner acts on first."""
+        kind = str(code.get('kind') or '')
+        label = str(code.get('label') or _SLIP_KIND_LABELS.get(kind, kind) or 'booking code')
+        legs = sort_legs(code.get('legs'), order_index)
+        combined = code.get('combinedOdds')
+        hm = code.get('hitProbModel')
+        hf = code.get('hitProbFair')
+        ev = code.get('evModel')
+        booked = _booked_ticket(kind, label)
+        code_str = (booked or {}).get('code') or ''
+        load = (booked or {}).get('loadUrl') or ''
+        code_html = (
+            f'<code class="slip-code-val" title="tap to copy">{esc(str(code_str))}</code>'
+            + (
+                f' · <a class="tap" href="{esc(str(load))}" rel="noopener">open slip</a>'
+                if load
+                else ''
+            )
+            if code_str
+            else '<span class="slip-pending">not booked yet</span>'
+        )
+        if legs:
+            leg_rows = ''.join(
+                f'<tr><td class="slip-rank">{i}</td>'
+                f'<td>{esc(str(l.get("fixture", "")))}'
+                f'<span class="tp-lg">{esc(str(l.get("league") or ""))}</span></td>'
+                f'<td class="slip-market">{esc(str(l.get("market", "")))}</td>'
+                f'<td class="tp-odds">{_f(l.get("odds"))}</td>'
+                f'<td class="tp-prob">{_pct(l.get("modelProb"))}</td>'
+                f'<td class="tp-prob">{_pct(l.get("marketFair"))}</td></tr>'
+                for i, l in enumerate(legs, 1)
+            )
+            leg_block = (
+                f'<details class="slip-legs"><summary>{len(legs)} leg'
+                f'{"s" if len(legs) != 1 else ""} — tap to expand</summary>'
+                '<div class="tblwrap"><table><thead><tr><th>#</th><th>Fixture / League</th>'
+                '<th>Market</th><th>Odds</th><th>Model p</th><th>Fair p (de-vigged)</th>'
+                f'</tr></thead><tbody>{leg_rows}</tbody></table></div></details>'
+            )
+        else:
+            leg_block = '<p class="slip-note">No legs qualified for this code.</p>'
+        return (
+            f'<article class="slip-card" data-kind="{esc(kind)}">'
+            f'<h3>{esc(label)}</h3>'
+            f'<div class="slip-code">Code: {code_html}</div>'
+            '<div class="slip-kpis">'
+            f'<span>Total odds <b>{_f(combined)}</b></span>'
+            f'<span>Model hit {_hitp(hm)}</span>'
+            f'<span>Fair hit (de-vigged) {_hitp(hf)}</span>'
+            f'<span>Slip EV {_pct(ev, 2)}</span>'
+            f'<span>Legs <b>{len(legs)}</b></span>'
+            '</div>'
+            f'{leg_block}</article>'
+        )
+
+    def render_omission_card(text):
+        """R1 §2: a code that did not qualify is STATED, never silently absent.
+
+        The 2026-10-02 card showed three codes and let the reader infer a fourth.
+        An omitted code is information; a missing one is a bug — so it gets a
+        card of its own that names the kind and the reason.
+        """
+        s = str(text or '').strip()
+        kind, sep, reason = s.partition(':')
+        kind = kind.strip()
+        reason = (reason if sep else s).strip() or 'no reason recorded'
+        label = _SLIP_KIND_LABELS.get(kind, kind or 'Booking code')
+        return (
+            f'<article class="slip-card omitted" data-kind="{esc(kind)}">'
+            f'<h3>{esc(label)}</h3>'
+            '<div class="slip-code">Code: <span class="slip-pending">not offered today</span></div>'
+            f'<p class="slip-omit">Reason: {esc(reason)}</p>'
+            '<p class="slip-note">Stated rather than dropped: R2 fixes the SET at four '
+            'codes, and a code with no qualifying legs must say why.</p>'
+            '</article>'
+        )
+
+    slip_policy = data.get('slipPolicy') or {}
+    slip_cards_html = ''
+    if slip_policy:
+        _by_kind = {
+            str(c.get('kind') or ''): c
+            for c in (slip_policy.get('codes') or [])
+            if isinstance(c, dict)
+        }
+        _omit_by_kind = {}
+        for _om in (slip_policy.get('omissions') or []):
+            _k = str(_om or '').partition(':')[0].strip()
+            _omit_by_kind.setdefault(_k, _om)
+        _cards = []
+        for _kind in CANONICAL_SLIP_KINDS:
+            if _kind in _by_kind:
+                _cards.append(render_slip_card(_by_kind[_kind]))
+            elif _kind in _omit_by_kind:
+                _cards.append(render_omission_card(_omit_by_kind[_kind]))
+            else:
+                _cards.append(
+                    '<article class="slip-card omitted">'
+                    f'<h3>{esc(_SLIP_KIND_LABELS[_kind])}</h3>'
+                    '<div class="slip-code">Code: <span class="slip-pending">not offered today</span></div>'
+                    '<p class="slip-omit">Reason: the slip policy produced no code and no '
+                    'omission note for this kind today.</p></article>'
+                )
+        slip_cards_html = (
+            '<section id="slips" class="section slips">'
+            '<h2>Booking slips — exactly four codes</h2>'
+            '<p class="slip-note">Owner ruling R2 fixes the set at four: Full Board, '
+            'Goals Only, DC Only and the ACCA Builder. Legs inside each card are in the '
+            'board\'s own selection order. Hit probabilities are the product over the '
+            'legs; the fair column is the product of the DE-VIGGED leg prices.</p>'
+            '<div class="slip-grid">' + ''.join(_cards) + '</div>'
+            '</section>'
+        )
+
+    booking_slip_html = (
+        slip_cards_html + render_legacy_booking(
+            booking_legs, booking_code, booking_load, booking_total, booking_err
+        )
     )
 
     # [2026-08-29 D4 — pickGroup cross-links] Every pick row links to its
@@ -792,377 +1286,483 @@ def main():
         return (f"Select {c.get('market','')} because {int(n)} data points agree, "
                 f"most support of all markets on this fixture.")
 
-    def _evidence_block(c):
-        n = c.get('corroborationCount')
-        t = c.get('corroborationTotal')
-        head = f'{n}/{t}' if isinstance(n, int) and isinstance(t, int) else '—'
-        reasons = c.get('corroborationReasons') or []
-        if reasons:
-            reason_lis = ''.join(f'<li>{esc(str(r))}</li>' for r in reasons)
-        else:
-            reason_lis = '<li>no reason strings stamped (pre-EP2-5a row)</li>'
-        rf = raw_by_slug.get(fx_slug(f"{c.get('home','')} v {c.get('away','')}"))
-        st = ((rf.get('detail') or {}).get('stats')) if rf else None
-        if not isinstance(st, dict):
-            raw_lis = '<li>raw fixture not on this card — numbers unavailable, not synthesised</li>'
-        else:
-            rg = st.get('recentGoals') or {}
-            ou = st.get('overunder') or {}
-            h2h = st.get('h2h') or {}
-            pv = st.get('possessionValue') or {}
-            md = st.get('recentMatchDetails') or st.get('recentMatches') or {}
-            bits = []
-            for side in ('home', 'away'):
-                v = _num((rg.get(side) or {}).get('scored_avg'))
-                if v is not None:
-                    bits.append(f'recentGoals {side} scored_avg {v}')
-            md_n = 0
-            for side in ('home', 'away'):
-                arr = md.get(side)
-                if isinstance(arr, list):
-                    md_n += len(arr)
-            bits.append(f'recentMD boxes {md_n}')
-            for side in ('home', 'away'):
-                for k, v in (ou.get(side) or {}).items():
-                    if isinstance(v, (int, float)):
-                        bits.append(f'O/U {side} {k} {v}')
-            if isinstance(h2h.get('total'), (int, float)):
-                bits.append(f'H2H total {h2h.get("total")}')
-            for side in ('home', 'away'):
-                v = _num((pv.get(side) or {}).get('shots_on_target_avg'))
-                if v is not None:
-                    bits.append(f'SOT {side} {v}')
-            quoted = ''.join(f'<li>{esc(b)} <span class="tp-vs">(sidecar scrape)</span></li>' for b in bits)
-            raw_lis = quoted if quoted else '<li>no quotable raw numbers in this scrape</li>'
-        return (
-            f'<details class="tp-evidence"><summary>Evidence {esc(head)}</summary>'
-            f'{("<div class=\"tp-ste\">" + esc(_ste_sentence(c)) + "</div>") if _ste_sentence(c) else ""}'
-            f'<ul>{reason_lis}</ul><ul>{raw_lis}</ul></details>'
-        )
-    # [owner 2026-08-26 #2] Picks are GROUPED BY FIXTURE: when several distinct
-    # markets on the same match carry positive EV, all rows sit together and
-    # the fixture cell spans them (no duplicated fixture text per row).
-    # [owner 2026-08-26 #10] Column language follows ASD-STE100.
-    order = []
-    grouped = {}
+# ── [R1 §3] The picks table — one order, one column set ───────────────────
+    # Consecutive rows on the same fixture share the fixture cell. Grouping runs
+    # over CONSECUTIVE runs only, never a re-group of the whole board, so the
+    # rendered order is exactly the canonical order. (S4 boards one pick per
+    # fixture, so on a v3 board this is a no-op and only matters on a legacy
+    # multi-market one.)
+    runs = []
     for c in top39:
-        key = f"{c.get('home','')}|{c.get('away','')}"
-        if key not in grouped:
-            grouped[key] = []
-            order.append(key)
-        grouped[key].append(c)
+        if runs and row_key(runs[-1][0])[0] == row_key(c)[0]:
+            runs[-1].append(c)
+        else:
+            runs.append([c])
+
+    # [2026-09-19 tally-supremacy] The owner's two standing questions, in the
+    # owner's own words. The LAW is fixed text; only the YES/NO verdict and the
+    # receipt behind it come from the engine.
+    _METHOD_LINE = (
+        'tally-supremacy argmax over 12 priority and ALL other '
+        'priced markets on slate'
+    )
+
+    def confluence_chips(c):
+        """Evidence-volume chips, each with its verbatim detail in the tooltip.
+
+        The emoji is decoration; the count and the word are the meaning (R3: no
+        emoji-only meaning anywhere on the card).
+        """
+        out = ''
+        for key, cls, word, den, mark in (
+            ('goalConfluence', 'goals', 'goals', 6, '\U0001F3AF'),
+            ('cornerConfluence', 'corners', 'corners', 5, '\u2691'),
+            ('fhConfluence', 'fh', '1H', 3, '\u23F1'),
+        ):
+            cc = c.get(key) or {}
+            if cc.get('count'):
+                detail = '; '.join(str(x) for x in (cc.get('detail') or []))
+                out += (
+                    f'<span class="tp-conf {cls}" title="{esc(detail)}">'
+                    f'{mark} {word} {cc["count"]}/{den}</span> '
+                )
+        ne = c.get('newsEvidence') or {}
+        if ne.get('count'):
+            if ne.get('conflicts'):
+                out += (
+                    '<span class="tp-conf news warn" '
+                    'title="conflicting news sources — DQS penalised">'
+                    f'\U0001F4F0 news \u00d7{ne["count"]} CONFLICT</span> '
+                )
+            else:
+                tick = ' \u2713' if ne.get('supported') else ''
+                out += (
+                    f'<span class="tp-conf news">\U0001F4F0 news '
+                    f'\u00d7{ne["count"]}{tick}</span> '
+                )
+        _ts = c.get('tallyScore')
+        if _is_num(_ts) and _ts > 0:
+            _detail = '; '.join(
+                f"{i.get('value', '')} ({i.get('weight', 0):g})"
+                for i in (c.get('tallyIndicators') or [])
+                if isinstance(i, dict)
+            )
+            _tm, _tt = c.get('tallyMatched'), c.get('tallyTotal')
+            if _is_num(_tm) and _is_num(_tt) and _tt > 0:
+                _detail = f'indicators {int(_tm)} of all {int(_tt)}; ' + _detail
+            out += (
+                f'<span class="tp-conf tally" title="{esc(_detail)}">'
+                f' \u2611 tally {_ts:g}</span> '
+            )
+        return out
+
+    def audit_block(c):
+        _ds, _ma = c.get('dataSupport'), c.get('methodologyApplied')
+        if _ds is None and _ma is None:
+            return ''
+        _tc = c.get('tallyContext') or {}
+        bits = []
+        if _is_num(_tc.get('fixtureCandidates')):
+            bits.append(f'{int(_tc["fixtureCandidates"])} priced candidate(s) compared')
+        if _is_num(_tc.get('ranked')):
+            bits.append(f'seated tally {_tc["ranked"]:g}')
+        if _is_num(_tc.get('runnerUpTally')):
+            bits.append(f'runner-up {_tc["runnerUpTally"]:g}')
+        if _is_num(_tc.get('lead')):
+            bits.append(f'lead +{_tc["lead"]:g}')
+        return (
+            f'<details class="fr-audit"><summary>Audit</summary>'
+            f'<div class="fr-answer">DATA SUPPORT: '
+            f'{"YES" if _ds else "NO"} — All indicators; METHODOLOGY: '
+            f'{_METHOD_LINE if _ma else "legacy EV fallback"}'
+            f'{(" — " + "; ".join(bits)) if bits else ""}</div></details>'
+        )
+
+    def evidence_cell(c):
+        """The Evidence column: a short human string, expandable to the receipt.
+
+        Defect 8's sibling problem was bare numbers nobody could check. This cell
+        always names what it is counting; an empty cell is an em-dash, never a
+        synthesised count.
+        """
+        head = evidence_summary(c)
+        if not head:
+            # No reason strings and no corroboration tally: fall back to the
+            # signals the row DOES carry so the receipt (tally chips, flags,
+            # audit answers) still reaches the reader. Only a genuinely empty
+            # row renders an em-dash.
+            _ts = c.get('tallyScore')
+            flags0 = c.get('flags') or []
+            if _is_num(_ts) and _ts > 0:
+                head = f'tally {_ts:g}'
+            elif flags0:
+                head = f'{len(flags0)} corroborating flag(s)'
+        if not head:
+            return '<td class="tp-evd">—</td>'
+        reasons = c.get('corroborationReasons') or []
+        reason_lis = ''.join(f'<li>{esc(str(r))}</li>' for r in reasons) or (
+            '<li>no reason strings stamped on this row</li>'
+        )
+        flags = c.get('flags') or []
+        chips = ''.join(
+            f'<span class="tp-flag">{esc(str(f))}</span>' for f in flags[:6]
+        ) or '<span class="tp-flag muted">no corroborating flags</span>'
+        cn, ct = c.get('corroborationCount'), c.get('corroborationTotal')
+        tally = (
+            f'<span class="tp-corr">{cn}/{ct}</span>'
+            if isinstance(cn, int) and isinstance(ct, int)
+            else '<span class="tp-corr">—</span>'
+        )
+        extra = []
+        mt_key = str(c.get('marketType', ''))
+        if mt_key in SETTLEMENT:
+            extra.append(
+                f'<div class="settle-note">Settlement: {esc(SETTLEMENT[mt_key])}</div>'
+            )
+        chain = c.get('baseRateChain')
+        if chain:
+            extra.append(
+                f'<div class="chain-note">Base-rate chain: {esc(str(chain))}</div>'
+            )
+        vb = c.get('varianceBand')
+        if vb:
+            extra.append(f'<div class="fr-meta">Variance band: {esc(str(vb))}</div>')
+        _bb = c.get('bettableByUtc')
+        extra.append(
+            '<div class="fr-meta">Bettable by: '
+            + (f'{esc(str(_bb)[:16].replace("T", " "))} UTC' if _bb else '— not stamped')
+            + '</div>'
+        )
+        if c.get('lateSingleOnly'):
+            extra.append(
+                '<div class="fr-meta late">Late single only — the book rejects this leg at '
+                'kickoff, so it is not on any slip.</div>'
+            )
+        return (
+            f'<td class="tp-evd"><details class="tp-evidence"><summary>{esc(head)}</summary>'
+            f'<div class="tp-ste">{esc(_ste_sentence(c))}</div>'
+            f'<div>{tally} {confluence_chips(c)}</div>'
+            f'<ul>{reason_lis}</ul><div class="tp-flags-inline">{chips}</div>'
+            + ''.join(extra)
+            + audit_block(c)
+            + '</details></td>'
+        )
+
     rows = []
     rank = 0
-    for key in order:
-        grp = sorted(grouped[key], key=lambda x: -(x.get('ev') or 0))
-        first = grp[0]
+    for grp in runs:
         span = len(grp)
+        first = grp[0]
         for j, c in enumerate(grp):
             rank += 1
-            # Holistic candidates carry overallScore/classification/occamPenalty;
-            # deterministic candidates carry ev/edge/flagCount/dqs.
-            ev = c.get('ev', c.get('evValues', {}).get('home_ev', 0) if isinstance(c.get('evValues'), dict) else 0)
+            ev = c.get('ev', 0)
             ev = ev if isinstance(ev, (int, float)) else 0
-            model_pct = c.get('modelProb', c.get('pHome', 0)) * 100
-            book_pct = c.get('bookProb', 0) * 100
-            flag_count = c.get('flagCount', 0)
-            dqs = c.get('dqs', 0)
-            flags = c.get('flags', []) or []
-            tier = c.get('tier', '')
-            gate_reasons = c.get('gateReasons', []) or []
-            classification = c.get('classification', '')
-            overall_score = c.get('overallScore', None)
-            occam_penalty = c.get('occamPenalty', 0)
             ev_cls = 'pos' if ev > 0 else 'neg'
             ev_sign = '+' if ev >= 0 else ''
-            chips = ''.join(f'<span class="tp-flag">{esc(f)}</span>' for f in flags[:6])
-            if not chips:
-                chips = '<span class="tp-flag muted">no corroborating flags</span>'
-            # [2026-09-07 — P4.1] Confluence indicator chips — the evidence volume
-            # behind the pick, visible on the card (owner directive: "the market
-            # the data supports most"). Tooltip carries the per-indicator
-            # evidence verbatim from the confluence counter. Denominators are
-            # the counters' max independent indicators (goals 6, corners 5).
-            gc = c.get('goalConfluence') or {}
-            cc = c.get('cornerConfluence') or {}
-            fc = c.get('fhConfluence') or {}
-            ne = c.get('newsEvidence') or {}
-            conf_chips = ''
-            if gc.get('count'):
-                g_detail = '; '.join(gc.get('detail') or [])
-                conf_chips += (
-                    f'<span class="tp-conf goals" title="{esc(g_detail)}">'
-                    f'🎯 goals {gc["count"]}/6</span> '
-                )
-            if cc.get('count'):
-                c_detail = '; '.join(cc.get('detail') or [])
-                conf_chips += (
-                    f'<span class="tp-conf corners" title="{esc(c_detail)}">'
-                    f'⚑ corners {cc["count"]}/5</span> '
-                )
-            # [2026-09-07 — P6] HT + news chips. HT: the first-half confluence
-            # counter behind the HT seat (Batch 3) — max 3 independent
-            # indicators. News: the news-gate evidence the engine consumed
-            # (P5 stamp) — count + confirmed-evidence check-mark, or an
-            # explicit CONFLICT chip (conflicting sources are DQS-penalised
-            # and gate-vetoed upstream, so the chip must never read as
-            # neutral). Absent fields render nothing.
-            if fc.get('count'):
-                f_detail = '; '.join(fc.get('detail') or [])
-                conf_chips += (
-                    f'<span class="tp-conf fh" title="{esc(f_detail)}">'
-                    f'⏱ HT {fc["count"]}/3</span> '
-                )
-            if ne.get('count'):
-                if ne.get('conflicts'):
-                    conf_chips += (
-                        '<span class="tp-conf news warn" '
-                        'title="conflicting news sources — DQS penalised">'
-                        f'📰 news ×{ne["count"]} CONFLICT</span> '
-                    )
-                else:
-                    mark = ' ✓' if ne.get('supported') else ''
-                    conf_chips += (
-                        f'<span class="tp-conf news">📰 news ×{ne["count"]}{mark}</span> '
-                    )
-            # [2026-09-19 tally-supremacy — owner directive] The per-candidate
-            # weighted tally receipt: the shrink-weighted indicator count that
-            # SEATED this pick (the engine's primary selection key), with the
-            # verbatim granular evidence in the tooltip.
-            _tally_score = c.get('tallyScore')
-            if isinstance(_tally_score, (int, float)) and _tally_score > 0:
-                _t_ind = c.get('tallyIndicators') or []
-                _t_detail = '; '.join(
-                    f"{i.get('value', '')} ({i.get('weight', 0):g})"
-                    for i in _t_ind
-                    if isinstance(i, dict)
-                )
-                # [2026-09-19 — owner wording "All indicators"] The chip tooltip
-                # also carries the slot accounting behind that fixed sentence:
-                # how many of the market's examined evidence slots THIS
-                # fixture's granular data verified. The sentence itself stays
-                # the owner's exact words; these numbers keep it auditable.
-                _tm = c.get('tallyMatched')
-                _tt = c.get('tallyTotal')
-                if (
-                    isinstance(_tm, (int, float))
-                    and isinstance(_tt, (int, float))
-                    and _tt > 0
-                ):
-                    _t_detail = f'indicators {int(_tm)} of all {int(_tt)}; ' + _t_detail
-                conf_chips += (
-                    f'<span class="tp-conf tally" '
-                    f'title="{esc(_t_detail)}"> ☑ tally {_tally_score:g}</span> '
-                )
-            # [2026-09-19 tally-supremacy — rationale contract, owner wording
-            # corrected 2026-09-19] The row's explicit answer to the owner's two
-            # standing questions. The LAW being stated is fixed text (owner's own
-            # words), not re-derived here; only the YES/NO verdict comes from the
-            # engine:
-            #   Q1 "Does the fixture's entire granular data support this market?"
-            #      → dataSupport (verified indicator tally ≥ 1 on the seat)
-            #   Q2 "Was the quoted analysis methodology applied?"
-            #      → methodologyApplied (a real per-fixture tally ranked the row)
-            # The tally law is: argmax over the 12 PRIORITY sides
-            # (PRIORITY_TALLY_SIDES in marketTally.ts) AND every other priced
-            # market on the slate — so the line names both halves of the search
-            # space instead of only the priority twelve.
-            _ds = c.get('dataSupport')
-            _ma = c.get('methodologyApplied')
-            if _ds is not None or _ma is not None:
-                _tc = c.get('tallyContext') or {}
-                _bits = []
-                _fc = _tc.get('fixtureCandidates')
-                if isinstance(_fc, (int, float)):
-                    _bits.append(f'{int(_fc)} priced candidate(s) compared')
-                _rk = _tc.get('ranked')
-                if isinstance(_rk, (int, float)):
-                    _bits.append(f'seated tally {_rk:g}')
-                _ru = _tc.get('runnerUpTally')
-                if isinstance(_ru, (int, float)):
-                    _bits.append(f'runner-up {_ru:g}')
-                _lead = _tc.get('lead')
-                if isinstance(_lead, (int, float)):
-                    _bits.append(f'lead +{_lead:g}')
-                # Owner's own words (corrected 2026-09-19). Held as ONE plain
-                # constant so the exact string is pinnable by test — and so the
-                # two halves of the search space ("12 priority" AND "ALL other
-                # priced markets") can never drift apart in the report.
-                _method_line = (
-                    'tally-supremacy argmax over 12 priority and ALL other '
-                    'priced markets on slate'
-                )
-                conf_chips += (
-                    f'<details class="fr-audit"><summary>Audit</summary>'
-                    f'<div class="fr-answer">DATA SUPPORT: '
-                    f'{"YES" if _ds else "NO"} — All indicators; METHODOLOGY: '
-                    f'{_method_line if _ma else "legacy EV fallback"}'
-                    f'{(" — " + "; ".join(_bits)) if _bits else ""}</div>'
-                    f'</details>'
-                )
-            # [2026-09-05 Phase 1 — owner decision 4; re-scoped 2026-09-19] The
-            # flag is now purely a LOW-TIER stake warning. The slate no longer
-            # pads to reach 50 (selectLumpedSlate ships only floor-passing rows),
-            # so the old "included to reach the 50-pick slate" wording would be
-            # a false claim on the report.
-            filler_note = ''
-            if c.get('fillerTier3'):
-                filler_note = (
-                    '<div class="filler-note">🏷 LOW-TIER — league tier 3/4 or '
-                    'evidence tier D/E; stake capped</div>'
-                )
-            stake = c.get('stakePct')
-            stake_cap = c.get('stakeCapPct')
-            stake_note = ''
-            if isinstance(stake, (int, float)) and stake > 0:
-                cap_txt = (
-                    f' (cap {stake_cap:g}%)' if isinstance(stake_cap, (int, float)) else ''
-                )
-                stake_note = f'<div class="stake-note">💰 stake {stake:.2f}%{cap_txt}</div>'
-            tier_badge = f'<span class="tp-tier">{esc(tier)}</span>' if tier else ''
-            # [EP2-7] Bettable-by deadline, stamped at pipeline time. Absent
-            # key ⇒ stated em-dash (pre-EP2-7 payload), never a guessed time.
-            _bb = c.get('bettableByUtc')
-            _bb_s = str(_bb)[:16].replace('T', ' ') if _bb else '—'
-            _stp = c.get('stillToPlay')
-            _bb_cls = '' if _stp is not False else ' past'
-            bb_cell = f'<td class="tp-bb{_bb_cls}">by {_bb_s}</td>'
-            # [EP2-9] Variance band, stamped at pipeline time behind
-            # ORACLE_VARIANCE_BAND. Absent key ⇒ stated em-dash.
-            _vb = c.get('varianceBand')
-            var_cell = f'<td class="tp-var">{esc(str(_vb)) if _vb else "—"}</td>'
-            # [EP2-5a] Corroboration count + per-pick evidence block.
-            _cn = c.get('corroborationCount')
-            _ct = c.get('corroborationTotal')
-            corr_cell = (
-                f'<td class="tp-corr">{_cn}/{_ct}</td>'
-                if isinstance(_cn, int) and isinstance(_ct, int)
-                else '<td class="tp-corr">—</td>'
+            _fx_slug = fx_slug(f'{first.get("home", "")} v {first.get("away", "")}')
+            fx_link = (
+                f'<a class="fx-link" href="#fxr-{_fx_slug}">fixture analysis ↓</a>'
+                if _fx_slug in fr_anchor_slugs
+                else ''
             )
-            evidence_note = _evidence_block(c)
-            # [2026-09-14 E7+E9 — v3 X] Computed Confidence grade — never
-            # narrated: A (strong evidence, full tier) / B (tier stake) /
-            # C (at-bar, descent, n=1, corner or negative-modifier rows).
-            # The engine's gradeStakePct (grade-bound stake) rides alongside.
-            conf_grade = c.get('conf')
-            grad_badge = ''
-            if conf_grade in ('A', 'B', 'C'):
-                grad_cls = {'A': 'strong', 'B': 'rec'}.get(conf_grade, 'consider')
-                grad_badge = f'<span class="tp-cls {grad_cls}">Conf {conf_grade}</span>'
-            dqs_ok = 'ok' if dqs >= 75 else 'warn'
-            gate_note = ''
-            if gate_reasons:
-                gate_note = f'<div class="gate-note">⚠️ {esc("; ".join(gate_reasons))}</div>'
-            cls_badge = ''
-            if classification:
-                cls_map = {
-                    'STRONGLY Recommended': 'strong',
-                    'Recommended': 'rec',
-                    'Viable / Conservative': 'viable',
-                    'Consider': 'consider',
-                    'Avoid / Insufficient Evidence': 'avoid',
-                }
-                cls_cls = cls_map.get(classification, 'viable')
-                cls_badge = f'<span class="tp-cls {cls_cls}">{esc(classification)}</span>'
-            occam_note = ''
-            if occam_penalty:
-                occam_note = f'<div class="occam-note">Occam −{occam_penalty}pp (variable-count)</div>'
-            # [BTB §8a/8b] Settlement mechanics note for quarter-line markets.
-            settle_note = ''
-            mt_key = str(c.get('marketType', ''))
-            if mt_key in SETTLEMENT:
-                settle_note = f'<div class="settle-note">⚖ {esc(SETTLEMENT[mt_key])}</div>'
-            # [BTB §8c] Gate-12 base-rate anchoring chain (totals/BTTS picks).
-            base_chain = c.get('baseRateChain')
-            chain_note = f'<div class="chain-note">🔗 {esc(base_chain)}</div>' if base_chain else ''
-            # [BTB §8d] Devil's Advocate counter-case per pick.
-            da = c.get('devilsAdvocate')
-            da_note = f'<div class="da-note">😈 <b>Devil’s Advocate:</b> {esc(da)}</div>' if da else ''
-            # [2026-09-06 — one-row-per-fixture] The fixture's second qualifying
-            # +EV market rides inline on the primary's row (never a second
-            # ranked row — the slate contract is outputSize FIXTURES).
-            comp = c.get('companionPick') or {}
-            comp_note = ''
-            if comp.get('market'):
-                comp_note = (
-                    f'<div class="comp-note">➕ <b>Companion:</b> '
-                    f'{esc(str(comp.get("market","")))} '
-                    f'@ {(comp.get("odds") or 0):.2f} · '
-                    f'EV {(comp.get("ev") or 0)*100:+.1f}% · '
-                    f'model {(comp.get("modelProb") or 0)*100:.1f}%'
-                    f' <span class="tp-vs">({esc(str(comp.get("family","")))})</span></div>'
-                )
-            score_cell = ''
-            if overall_score is not None:
-                score_cell = f'<td class="tp-score">{overall_score:.0f}</td>'
+            trk_lbl, trk_cls = track_label(c)
             if j == 0:
-                multi = (
-                    f'<span class="tp-multi">{span} markets</span>'
-                    if span > 1
-                    else ''
-                )
-                # [2026-08-29 D4] Cross-link to the fixture's analysis block
-                # below (same slug both sides). Inert when the fixture has no
-                # report block (defensive — never a dead link).
-                _fx_slug = fx_slug(f'{first.get("home", "")} v {first.get("away", "")}')
-                fx_link = (
-                    f'<a class="fx-link" href="#fxr-{_fx_slug}">analysis ↓</a>'
-                    if _fx_slug in fr_anchor_slugs
-                    else ''
-                )
+                multi = f'<span class="tp-multi">{span} markets</span>' if span > 1 else ''
                 fx_cell = (
                     f'<td class="tp-fx" rowspan="{span}">'
                     f'{esc(first.get("home",""))} v {esc(first.get("away",""))}'
                     f'<span class="tp-lg">{esc(first.get("league",""))}</span>{multi}{fx_link}</td>'
                 )
-                rank_cell = f'<td class="tp-rank" rowspan="{span}">{rank}</td>'
             else:
                 fx_cell = ''
-                rank_cell = ''
-            rows.append(f"""<tr>
-      {rank_cell}
-      {fx_cell}
-      <td class="tp-mkt"><b>{esc(c.get('market',''))}</b>{tier_badge}{grad_badge}{cls_badge}</td>
-      <td class="tp-odds">{c.get('odds', 0):.2f}</td>
-      <td class="tp-prob">{model_pct:.1f}% <span class="tp-vs">vs {book_pct:.1f}%</span></td>
-      <td class="tp-edge">{c.get('edge', 0)*100:+.1f}pp</td>
-      <td class="tp-ev {ev_cls}">{ev_sign}{ev*100:.1f}%</td>
-      <td class="tp-flags">{conf_chips}{chips}{filler_note}{stake_note}{gate_note}{occam_note}{settle_note}{chain_note}{da_note}{comp_note}{evidence_note}</td>
-      <td class="tp-dqs {dqs_ok}">{dqs}</td>
-      {bb_cell}
-      {var_cell}
-      {corr_cell}
-      {score_cell}
-    </tr>""")
+            # The rank is per ROW, never spanned: it is the selection order, and
+            # one number per row is what lets the QC read the order back out of
+            # the rendered document.
+            rank_cell = f'<td class="tp-rank">{rank}</td>'
+            rows.append(
+                f'<tr>'
+                f'{rank_cell}'
+                f'<td class="tp-ko">{esc(fmt_ko_wat(c.get("kickoffUtc")))}</td>'
+                f'{fx_cell}'
+                f'<td class="tp-mkt"><b>{esc(str(c.get("market", "")))}</b>'
+                f'<span class="tp-lg">{esc(str(c.get("marketType", "")))}</span></td>'
+                f'<td class="tp-trk"><span class="trk {trk_cls}">{esc(trk_lbl)}</span></td>'
+                f'<td class="tp-odds">{_f(c.get("odds") or c.get("bookOdds"))}</td>'
+                f'<td class="tp-fair" title="de-vigged fair probability (margin removed)">'
+                f'{_pct(fair_p(c))}</td>'
+                f'<td class="tp-prob" title="model probability as shipped">'
+                f'{_pct(c.get("modelProb"))}</td>'
+                f'<td class="tp-edge" title="model p minus de-vigged fair p">'
+                f'{_pp(edge_pp(c))}</td>'
+                f'<td class="tp-ev {ev_cls}">{ev_sign}{ev * 100:.1f}%</td>'
+                f'<td class="tp-mg" title="margin implied by this row\'s price and fair">'
+                f'{margin_pct(c)}</td>'
+                f'{evidence_cell(c)}'
+                f'<td class="tp-grade">{esc(grade_label(c))}</td>'
+                f'<td class="tp-stake">{esc(stake_label(c))}</td>'
+                f'</tr>'
+            )
     rows_html = '\n'.join(rows)
 
-    # Top 5 by merit (v2-P8 F-13): grade → weighted support → shrunk EV,
-    # never board position. NOTE on "shrunk EV": no shrunk/penalised EV is
-    # stamped on board rows (skewShrink.ts is a shadow assessment only), so
-    # the third key is raw `ev` — recorded here so the ordering stays honest.
-    _GRADE_ORDER = {
-        'STRONGLY Recommended': 0, 'Recommended': 1, 'Viable / Conservative': 2,
-        'Consider': 3, 'Avoid / Insufficient Evidence': 4,
-    }
-    t5 = sorted(
-        top39,
-        key=lambda c: (
-            _GRADE_ORDER.get(str(c.get('classification', '')), 9),
-            -(c.get('corroborationCount') or c.get('tallyScore') or 0),
-            -(c.get('ev') or 0),
-        ),
-    )[:5]
-    highlights = []
-    for c in t5:
-        ev = c.get('ev', 0)
-        highlights.append(
-            f"{c.get('home','')} vs {c.get('away','')} — {c.get('market','')} @ {c.get('odds',0):.2f} "
-            f"(EV {'+' if ev>=0 else ''}{ev*100:.1f}%, "
-            f"{c.get('flagCount',0)} flags, DQS {c.get('dqs',0)})"
+    # ── [R1 §4] Per-pick drill-down ──────────────────────────────────────────
+    def why_bullets(c):
+        """Three bullets from the corroboration the row carries.
+
+        Nothing here is synthesised: reasons first, then the confluence detail
+        lines, then the tally indicators — whichever the row stamped, up to
+        three. A row with none says so.
+        """
+        out = []
+        for r in (c.get('corroborationReasons') or [])[:WHY_BULLETS]:
+            out.append(esc(str(r)))
+        if not out:
+            for key, word in (
+                ('goalConfluence', 'goals'),
+                ('cornerConfluence', 'corners'),
+                ('fhConfluence', '1H'),
+            ):
+                cc = c.get(key) or {}
+                for d in (cc.get('detail') or []):
+                    if len(out) >= WHY_BULLETS:
+                        break
+                    out.append(f'{word}: {esc(str(d))}')
+        if len(out) < WHY_BULLETS:
+            for i in (c.get('tallyIndicators') or []):
+                if len(out) >= WHY_BULLETS or not isinstance(i, dict):
+                    break
+                out.append(
+                    f'{esc(str(i.get("id", "")))}: {esc(str(i.get("value", "")))} '
+                    f'(weight {_f(i.get("weight"), 2)})'
+                )
+        if not out:
+            return (
+                '<p class="muted">No corroboration stamped on this row — stated, '
+                'not filled in.</p>'
+            )
+        return '<ul class="why">' + ''.join(f'<li>{b}</li>' for b in out) + '</ul>'
+
+    def last5_boxes(c):
+        """The raw last-5 boxes for both teams, when the payload carries them."""
+        rf = raw_by_slug.get(fx_slug(f"{c.get('home','')} v {c.get('away','')}"))
+        st = ((rf.get('detail') or {}).get('stats')) if rf else None
+        if not isinstance(st, dict):
+            return (
+                '<p class="muted">No raw fixture on this card — last-5 boxes '
+                'unavailable, not synthesised.</p>'
+            )
+        md = st.get('recentMatchDetails') or st.get('recentMatches') or {}
+        form = st.get('form') or {}
+
+        def _boxes(side, team):
+            arr = md.get(side) if isinstance(md.get(side), list) else []
+            f = form.get(side) or {}
+            wdl = ''
+            if f.get('w') is not None:
+                wdl = f' · W/D/L {esc(str(f.get("w")))}/{esc(str(f.get("d")))}/{esc(str(f.get("l")))}'
+            head = (
+                f'<div class="l5-side"><b>{esc(str(team))}</b> form '
+                f'{esc(str(f.get("last5") or "—"))} · streak {_f(f.get("streak"), 0)}'
+                f'{wdl}</div>'
+            )
+            if not arr:
+                return head + '<div class="l5-box muted">no last-5 boxes in this scrape</div>'
+            boxes = ''
+            for b in arr:
+                if not isinstance(b, dict):
+                    continue
+                boxes += (
+                    '<div class="l5-box">'
+                    f'<span class="l5-date">{esc(str(b.get("date") or "—"))}</span>'
+                    f'<span class="l5-venue">{esc(str(b.get("venue") or "—"))}</span>'
+                    f'<span class="l5-score">{_f(b.get("gf"), 0)}–{_f(b.get("ga"), 0)}</span>'
+                    f'<span class="l5-ht">HT {_f(b.get("htGf"), 0)}–{_f(b.get("htGa"), 0)}</span>'
+                    '</div>'
+                )
+            return head + boxes
+
+        return (
+            '<div class="l5"><h5>Raw last-5 boxes</h5>'
+            + _boxes('home', c.get('home', 'home'))
+            + _boxes('away', c.get('away', 'away'))
+            + '</div>'
         )
 
-    n_positive_ev = sum(1 for c in top39 if c.get('ev', 0) > 0)
+    def alternatives_block(c):
+        alts = [a for a in (c.get('alternative') or []) if isinstance(a, dict)]
+        if not alts:
+            return (
+                '<p class="muted">No alternative expressions stamped on this row — the '
+                'substitution census only records rows where a cheaper-margin '
+                'expression of the same view existed.</p>'
+            )
+        rows_a = ''.join(
+            f'<tr><td class="slip-rank">{i}</td>'
+            f'<td>{esc(str(a.get("market", "")))}</td>'
+            f'<td class="tp-odds">{_f(a.get("odds"))}</td>'
+            f'<td class="tp-ev {"pos" if (a.get("ev") or 0) > 0 else "neg"}">'
+            f'{"+" if (a.get("ev") or 0) >= 0 else ""}{_pct(a.get("ev"))}</td>'
+            f'<td class="tp-mg">{"—" if a.get("margin") is None else f"{a.get("margin") * 100:.1f}%"}</td>'
+            f'<td class="alt-why">{esc(str(a.get("reason") or "no reason stamped"))}</td></tr>'
+            for i, a in enumerate(alts[:ALTERNATIVE_TOP_N], 1)
+        )
+        _n_alt = min(len(alts), ALTERNATIVE_TOP_N)
+        return (
+            f'<h5>Top {_n_alt} alternative expression'
+            f'{"" if _n_alt == 1 else "s"} '
+            '&mdash; and why this one shipped instead</h5>'
+            '<div class="tblwrap"><table><thead><tr><th>#</th><th>Market</th><th>Odds</th>'
+            '<th>EV</th><th>Margin</th><th>Why not chosen</th></tr></thead>'
+            f'<tbody>{rows_a}</tbody></table></div>'
+        )
 
+    def pivot_block(c):
+        pf = c.get('pivotedFrom')
+        st = c.get('strength')
+        if not pf and not st:
+            return (
+                '<p class="muted">Not a pivot row — no Under signal to convert to an '
+                'Asian Handicap.</p>'
+            )
+        out = []
+        if pf:
+            out.append(
+                f'<p><b>Pivot provenance:</b> Under signal <b>{esc(str(pf))}</b> was '
+                'converted to the Asian Handicap expression for the stronger side (R4). '
+                'Unders themselves never ship.</p>'
+            )
+        if isinstance(st, dict):
+            out.append(
+                f'<p><b>Strength score:</b> S {_f(st.get("score"), 3)} · side '
+                f'{esc(str(st.get("side") or "—"))} · sufficient: '
+                f'{"yes" if st.get("sufficient") else "no"}</p>'
+            )
+            comps = ''.join(
+                f'<li>{esc(str(cp.get("id", "")))}: raw {_f(cp.get("raw"), 3)} · '
+                f'z {_f(cp.get("z"), 3)} · contribution {_f(cp.get("contribution"), 3)}</li>'
+                for cp in (st.get('components') or [])
+                if isinstance(cp, dict)
+            )
+            miss = ''.join(
+                f'<li>{esc(str(mp.get("id", "")))}: '
+                f'{esc(str(mp.get("note", "absent")))}</li>'
+                for mp in (st.get('missing') or [])
+                if isinstance(mp, dict)
+            )
+            if comps:
+                out.append(
+                    '<div class="strength"><b>Components used</b><ul>'
+                    + comps + '</ul></div>'
+                )
+            if miss:
+                out.append(
+                    '<div class="strength muted"><b>Components absent</b><ul>'
+                    + miss + '</ul></div>'
+                )
+        elif st is not None:
+            out.append(
+                f'<p class="muted">Strength score on this row is {_f(st, 3)} with no '
+                'component breakdown.</p>'
+            )
+        return ''.join(out)
+
+    def lambda_block(c):
+        lam = c.get('lambda')
+        basis = str(c.get('lambdaBasis') or '')
+        if not isinstance(lam, dict) or not lam:
+            return (
+                '<p class="muted">No expected-goals (λ) block on this row — the market λ '
+                'vs data λ comparison is unavailable, not estimated.</p>'
+            )
+        bits = []
+        if basis:
+            bits.append(f'λ basis {esc(basis)}')
+        if lam.get('hasRealXg') is not None:
+            bits.append(
+                'real xG ' + ('yes' if lam.get('hasRealXg') else 'no (proxy or rates)')
+            )
+        sn = c.get('scoringN') or {}
+        if isinstance(sn, dict) and sn:
+            bits.append(
+                'sample n home ' + esc(str(sn.get('home', '—')))
+                + ' / away ' + esc(str(sn.get('away', '—')))
+            )
+        return (
+            '<h5>Market λ vs data λ</h5>'
+            f'<p>λ home <b>{_f(lam.get("lH"))}</b> · λ away <b>{_f(lam.get("lA"))}</b> · '
+            f'ρ {_f(lam.get("rho"), 2)} · home-field factor applied: '
+            f'{"yes" if lam.get("hfaApplied") else "no"}'
+            + ((' · ' + ' · '.join(bits)) if bits else '')
+            + '</p><p class="muted">A market-fitted λ and a data-fitted λ are blended '
+            'upstream; this row carries the blended estimate and its basis, not the '
+            'two series separately.</p>'
+        )
+
+    def counter_case(c):
+        da = str(c.get('devilsAdvocate') or '').strip()
+        if da:
+            return f'<p class="counter">{esc(da)}</p>'
+        comp = c.get('companionPick') or {}
+        if comp.get('market'):
+            return (
+                f'<p class="counter">The same fixture prices '
+                f'{esc(str(comp.get("market", "")))} @ {_f(comp.get("odds"))} at EV '
+                f'{_pct(comp.get("ev"))} — a live alternative expression, which is a '
+                'cost to this seat rather than a support.</p>'
+            )
+        return (
+            '<p class="counter muted">No counter-case data on this row — the engine '
+            "stamped no devil's-advocate note, so there is nothing to weigh against "
+            'it.</p>'
+        )
+
+    drilldowns = []
+    for i, c in enumerate(top39, 1):
+        ev = c.get('ev') or 0
+        head = (
+            f'#{i} · {esc(str(c.get("home", "")))} v {esc(str(c.get("away", "")))} — '
+            f'{esc(str(c.get("market", "")))} @ '
+            f'{_f(c.get("odds") or c.get("bookOdds"))} · fair {_pct(fair_p(c))} vs model '
+            f'{_pct(c.get("modelProb"))} · edge {_pp(edge_pp(c))} · EV '
+            f'{"+" if ev >= 0 else ""}{ev * 100:.1f}%'
+        )
+        drilldowns.append(
+            f'<details class="pick-detail" id="pick-{i}"><summary>{head}</summary>'
+            '<div class="pick-body">'
+            '<h5>Why</h5>' + why_bullets(c)
+            + '<h5>Counter-case</h5>' + counter_case(c)
+            + lambda_block(c)
+            + alternatives_block(c)
+            + pivot_block(c)
+            + last5_boxes(c)
+            + '</div></details>'
+        )
+    drilldown_html = (
+        '<section id="drilldowns" class="section">'
+        f'<h2>Per-pick drill-down ({len(drilldowns)})</h2>'
+        '<p class="section-note">Same selection order as the table above. Each block '
+        'states its own absences: an empty section is a gap in the artifact, never a '
+        'filled-in guess.</p>'
+        + ''.join(drilldowns)
+        + '</section>'
+    ) if drilldowns else ''
+
+    # ── [R4] Highlights are the top 5 of THE one order ───────────────────────
+    # The old list re-sorted by classification, so it put an EV +0.2% row at
+    # position 1 while the table's #1 was a different pick. There is one order
+    # now, and this is a slice of it.
+    highlights = []
+    for i, c in enumerate(top39[:5], 1):
+        ev = c.get('ev') or 0
+        reasons = ' / '.join(
+            str(r) for r in (c.get('corroborationReasons') or [])[:2]
+        ) or 'no reason strings stamped'
+        highlights.append(
+            f'#{i} {c.get("home","")} v {c.get("away","")} — {c.get("market","")} '
+            f'@ {_f(c.get("odds") or c.get("bookOdds"))} '
+            f'(fair {_pct(fair_p(c))} · model {_pct(c.get("modelProb"))} · '
+            f'edge {_pp(edge_pp(c))} · EV {"+" if ev >= 0 else ""}{ev * 100:.1f}% · '
+            f'{reasons})'
+        )
     # ── [owner issue #1 + M6] All-scraped-fixtures section under the Top-39 ────
     # Every scraped fixture gets a collapsed <details> block (size budget —
     # the single HTML is split at 45MB (TELEGRAM_HTML_BUDGET_BYTES) to stay under the 50MB Telegram sendDocument cap) showing:
@@ -1199,34 +1799,43 @@ def main():
         slug = fx_slug(f"{raw.get('home','')} v {raw.get('away','')}")
         return (gap_manifest_by_slug.get(slug) or {}).get('missing') or []
 
-    # [2026-08-29 C3 — #40-just-outside reserves] Full-depth visibility: the
-    # next ranked candidates that missed the Top-39 cut ship as a labeled
-    # collapsed section, so the owner sees what missed and by how much.
+    # [2026-08-29 C3 — reserves] Full-depth visibility: the next ranked
+    # candidates that missed the board's ceiling ship as a labeled collapsed
+    # section, so the owner sees what missed and by how much.
     reserves = data.get('reserves') or []
-    # [2026-09-14 E7+E9 — v3 B-6/X] Strength Index — the best-first re-sorted
-    # board (grade ⇒ count ⇒ stake ⇒ price) so ranking and section order are
-    # both explicit; ranks already numbered by the pipeline.
+    # [2026-09-14 E7+E9 — v3 B-6/X] Strength Index — the engine's own
+    # grade ⇒ indicators ⇒ stake ⇒ price census. [R1] It is a CENSUS, not an
+    # order: rendered inside Diagnostics and re-sorted into THE canonical order
+    # so the page never shows a second ranking beside the picks table.
     strength_rows = data.get('strengthIndex') or []
     strength_section = ''
     if strength_rows:
+
+        def _strength_pos(r):
+            k = (str(r.get('home', '')) + '|' + str(r.get('away', ''))).strip().lower()
+            return order_index.get((k, str(r.get('market', '') or '').strip().lower()), len(order_index))
+
+        _srows = sorted(
+            enumerate(strength_rows), key=lambda pr: (_strength_pos(pr[1]), pr[0])
+        )
         srows_html = '\n'.join(
             ''.join([
-                f'<td class="tp-rank">{r.get("rank")}</td>',
+                f'<td class="tp-rank">{_strength_pos(r) + 1}</td>',
                 f'<td class="tp-fx">{esc(str(r.get("home", "")))} v {esc(str(r.get("away", "")))}</td>',
-                f'<td class="tp-mkt"><b>{esc(str(r.get("market", "")))}</b>'
-                f'<span class="tp-cls strong">Conf {esc(str(r.get("grade", "")))}</span></td>',
-                f'<td class="tp-dqs">{r.get("indicatorCount", 0)}</td>',
-                f'<td class="tp-odds">{r.get("stakePct", 0) or 0:.2f}%</td>',
-                f'<td class="tp-odds">{r.get("bookOdds", 0) or 0:.2f}</td>',
+                f'<td class="tp-mkt"><b>{esc(str(r.get("market", "")))}</b></td>',
+                f'<td class="tp-prob">Conf {esc(str(r.get("grade", "")))}</td>',
+                f'<td class="tp-dqs">{esc(str(r.get("indicatorCount", 0)))} indicators</td>',
+                f'<td class="tp-odds">{_f(r.get("stakePct"))}% stake</td>',
+                f'<td class="tp-odds">{_f(r.get("bookOdds"))}</td>',
             ])
-            for r in strength_rows
+            for _, r in _srows
         )
         strength_section = (
-            '<details open class="fr-qc"><summary>🎯 STRENGTH INDEX — '
-            'best-first (grade ⇒ indicators ⇒ stake ⇒ price)</summary>'
+            '<details class="fr-qc"><summary>Strength index — grade and indicator '
+            'census, shown in the selection order</summary>'
             '<div class="tblwrap"><table>'
-            '<thead><tr><th>#</th><th>Fixture</th><th>Market</th>'
-            '<th>Indicators</th><th>Stake %</th><th>Odds</th></tr></thead>'
+            '<thead><tr><th>#</th><th>Fixture</th><th>Market</th><th>Grade</th>'
+            '<th>Indicators</th><th>Stake</th><th>Odds</th></tr></thead>'
             f'<tbody>{srows_html}</tbody></table></div></details>'
         )
     reserves_section = ''
@@ -1245,11 +1854,11 @@ def main():
                 f'<td class="tp-dqs">{r.get("dqs", 0)}</td></tr>'
             )
         reserves_section = (
-            f'<details class="fr-qc"><summary>🪑 Just outside the Top-50 — '
+            f'<details class="fr-qc"><summary>Just outside the board — '
             f'{len(reserves)} reserve pick(s) (full-depth analysis ran on these)</summary>'
             f'<div class="tblwrap"><table>'
             f'<thead><tr><th>#</th><th>Fixture</th><th>Market</th><th>Odds</th>'
-            f'<th>Model Prob</th><th>EV</th><th>DQS</th></tr></thead>'
+            f'<th>Model p</th><th>EV</th><th>DQS</th></tr></thead>'
             f'<tbody>{"".join(rrows)}</tbody></table></div></details>'
         )
     GAP_LABELS = {
@@ -1930,20 +2539,64 @@ def main():
             f'</details>'
         )
 
+    # ── [R1 §10] All fixtures: one row per fixture, status + reason ───────────
+    def _fixture_reason(fr):
+        """The reason a fixture did not board, when the engine stamped one."""
+        if not isinstance(fr, dict):
+            return '—'
+        for key in ('topVetoes', 'methodVerdict', 'suppressions'):
+            v = fr.get(key)
+            if isinstance(v, str) and v.strip():
+                return v.strip()
+            if isinstance(v, list) and v:
+                parts = []
+                for item in v[:2]:
+                    if isinstance(item, dict):
+                        parts.append(str(item.get('label') or item.get('reason') or item.get('code') or ''))
+                    else:
+                        parts.append(str(item))
+                joined = ' · '.join(p for p in parts if p)
+                if joined:
+                    return joined
+        return 'no reason stamped'
+
+    _fx_index_rows = ''
+    for _fr in (fixture_reports or []):
+        st = str(_fr.get('status') or 'UNKNOWN')
+        st_cls = {'ANALYZED': 'ok', 'GATE_VETOED': 'bad', 'INSUFFICIENT_DATA': 'warn',
+                  'SKIPPED_STARTED': 'warn'}.get(st, 'warn')
+        _fx_index_rows += (
+            f'<tr><td>{esc(str(_fr.get("fixture", "")))}'
+            f'<span class="tp-lg">{esc(str(_fr.get("league") or ""))}</span></td>'
+            f'<td><span class="chip chip-{st_cls}">{esc(st)}</span></td>'
+            f'<td class="tp-rank">T{esc(str(_fr.get("tier", "?")))}</td>'
+            f'<td class="alt-why">{esc(str(_fixture_reason(_fr)))}</td></tr>'
+        )
+    fixtures_index_html = (
+        f'<div class="tblwrap"><table><thead><tr><th>Fixture / League</th><th>Status</th>'
+        f'<th>Tier</th><th>Reason</th></tr></thead><tbody>{_fx_index_rows}</tbody></table></div>'
+        if _fx_index_rows
+        else ''
+    )
+
     fixtures_section = ''
     if raw_fixtures:
         frs = [render_raw_fixture_block(raw) for raw in raw_fixtures]
         fixtures_section = (
-            f'<details class="fr-all"><summary><b>All scraped fixtures ({len(frs)})</b> '
-            f'- expand for per-fixture FULL scraped stats + odds, news intel and gap-fill provenance</summary>'
+            f'<details class="fr-all"><summary><b>All fixtures ({len(frs)})</b> '
+            f'— one row each above; expand for the full scraped stats, odds, news intel '
+            f'and gap-fill provenance</summary>'
+            + fixtures_index_html
             + ''.join(frs)
             + '</details>'
         )
     elif fixture_reports:
         frs = [render_fixture_report(fr) for fr in fixture_reports]
         fixtures_section = (
-            f'<details class="fr-all"><summary><b>All scraped fixtures ({len(frs)})</b> '
-            f'- expand for per-fixture analysis, news intel and gap-fill provenance</summary>'
+            f'<details class="fr-all"><summary><b>All fixtures ({len(frs)})</b> '
+            f'— one row each above; expand for the engine analysis, news intel and '
+            f'gap-fill provenance</summary>'
+            + fixtures_index_html
             + ''.join(frs)
             + '</details>'
         )
@@ -1973,7 +2626,413 @@ def main():
     _n_near = sum(1 for c in _near_sorted if (c.get('overallScore') or 0) >= (_bar_overall - 2))
     _near_line = f" · {_n_near} pick(s) within 2 points" if _n_near else ""
 
-    # Verdict table rows (holistic)
+
+# ── [R1 §1] the sticky header bar ─────────────────────────────────────────
+    # Date, both clocks, the pick count against the ceiling, the track split,
+    # the D8 data-health chip and the single-engine warning. The chip reads
+    # .tmp/coverage/endpoint_coverage_{date}.json and is OMITTED entirely when
+    # that manifest is absent — a missing manifest is not a health claim.
+    coverage = load_json_artifact(f'.tmp/coverage/endpoint_coverage_{date}.json') or {}
+    cov_alerts = [a for a in (coverage.get('alerts') or []) if isinstance(a, dict)]
+    health_chip = ''
+    if coverage.get('fields'):
+        if not cov_alerts:
+            health_cls, health_txt = 'ok', 'Data health OK — 0 coverage alerts'
+        elif any(_num_or(a.get('delta'), 0) <= -40 for a in cov_alerts):
+            health_cls, health_txt = 'bad', f'Data health RED — {len(cov_alerts)} endpoint alert(s), a 40pp+ drop'
+        else:
+            health_cls, health_txt = 'warn', f'Data health AMBER — {len(cov_alerts)} endpoint alert(s)'
+        health_chip = (
+            f'<span class="chip chip-{health_cls}" title="D8 endpoint-coverage manifest '
+            f'.tmp/coverage/endpoint_coverage_{esc(str(date))}.json">'
+            f'{esc(health_txt)}</span>'
+        )
+    python_board = data.get('pythonBoard')
+    single_engine = not isinstance(python_board, dict) or not python_board.get('rows')
+    if single_engine:
+        se_chip = (
+            '<span class="chip chip-warn" title="no Python second key on this board '
+            '(pythonBoard absent) — the TS pricer decided alone">Single-engine day — '
+            'no Python second key</span>'
+        )
+    else:
+        se_chip = (
+            '<span class="chip chip-ok" title="Python engine #2 signed the board">'
+            f'Dual-key: {_int_or(python_board.get("rows"), 0)} Python rows, '
+            f'{_int_or(python_board.get("agreed"), 0)} agreed</span>'
+        )
+    utc_stamp, wat_stamp = utc_wat_stamps()
+    header_html = (
+        '<header class="topbar">'
+        f'<div class="tb-title">ORACLE Daily Picks ({len(top39)}/{int(ceiling)})</div>'
+        f'<div class="tb-when">{esc(str(date))} · generated {esc(utc_stamp)} · {esc(wat_stamp)}</div>'
+        '<div class="tb-chips">'
+        f'<span class="chip">{len(top39)} picks (max {int(ceiling)})</span>'
+        f'<span class="chip">{n_value} value</span>'
+        f'<span class="chip">{n_banker} banker</span>'
+        f'<span class="chip">{n_pivot} AH-pivot</span>'
+        + (f'<span class="chip">{n_untracked} untracked</span>' if n_untracked else '')
+        + f'<span class="chip">{n_fixtures_on_board} fixtures on the board</span>'
+        + health_chip
+        + se_chip
+        + '</div></header>'
+    )
+
+    # ── [R1 §5] Near misses / watchlist ──────────────────────────────────────
+    # The board used to shrink from 50 rows to ~27 with no explanation on the
+    # page. This section is the explanation: every candidate that lost, with the
+    # single bar it lost on.
+    sel_census = data.get('selectionV3Census') or {}
+    all_nm = [m for m in (sel_census.get('nearMisses') or []) if isinstance(m, dict)]
+    nms = all_nm[:NEAR_MISS_TOP_N]
+    if nms:
+        nm_rows = ''.join(
+            f'<tr><td class="tp-rank">{i}</td>'
+            f'<td>{esc(str(m.get("fixture", "")))}</td>'
+            f'<td class="slip-market">{esc(str(m.get("market", "")))}</td>'
+            f'<td class="alt-why">{esc(str(m.get("detail") or "no reason stamped"))}</td></tr>'
+            for i, m in enumerate(nms, 1)
+        )
+        near_miss_html = (
+            '<section id="nearmisses" class="section">'
+            f'<h2>Near misses &amp; watchlist (top {len(nms)} of {len(all_nm)})</h2>'
+            '<p class="section-note">Why the board is '
+            f'{len(top39)} row(s) rather than the {int(ceiling)}-row ceiling: every '
+            'candidate below missed ONE bar and the bar is named. Nothing was padded '
+            'in, nothing was quietly dropped.</p>'
+            '<div class="tblwrap"><table><thead><tr><th>#</th><th>Fixture</th><th>Market</th>'
+            f'<th>The single bar it failed</th></tr></thead><tbody>{nm_rows}</tbody></table></div>'
+            + (
+                f'<p class="section-note">{len(all_nm) - len(nms)} further near '
+                'miss(es) not shown.</p>'
+                if len(all_nm) > len(nms)
+                else ''
+            )
+            + '</section>'
+        )
+    else:
+        near_miss_html = (
+            '<section id="nearmisses" class="section">'
+            '<h2>Near misses &amp; watchlist</h2>'
+            '<p class="section-note">No near-miss census on this run — '
+            + (
+                'the selection policy stamped none (ORACLE_SELECTION_V3 off).'
+                if not sel_census
+                else 'nothing landed inside the near-miss band.'
+            )
+            + '</p></section>'
+        )
+
+    # ── [R1 / B4] the NO-BET day ─────────────────────────────────────────────
+    # 39 is a ceiling and zero is a valid outcome. A zero-pick day is a
+    # SUCCESSFUL delivery (B4), so it says exactly how many fixtures were
+    # considered, that none cleared the bars, and points at the near-misses
+    # that say why — never an empty table with no explanation.
+    _considered = (
+        fixture_count
+        if isinstance(fixture_count, int) and fixture_count > 0
+        else (len(raw_fixtures) or (data.get('fixturesAnalyzed') or 0))
+    )
+    if top39:
+        no_bet_html = ''
+    else:
+        no_bet_html = (
+            '<div class="caveat"><b>No bet today — '
+            f'0 of {_considered} fixtures cleared the bars.</b> This is a successful '
+            'delivery, not a failure: nothing was padded in to fill the board. The '
+            f'near-miss watchlist below names {len(all_nm)} candidate(s) and the '
+            'single bar each one missed.</div>'
+        )
+
+    # ── [R1 §6/§7] settlement ledger: yesterday + 30-day calibration ──────────
+    ledger = data.get('settlementLedger')
+    if ledger is None:
+        ledger = load_json_artifact('.tmp/oracle-store/oracle_v2026_ledger.json')
+    if not isinstance(ledger, list):
+        ledger = []
+    prev = prev_day(date)
+    window_start = ''
+    if prev:
+        window_start = (
+            parse_instant(f'{prev}T00:00:00Z') - timedelta(days=29)
+        ).strftime('%Y-%m-%d')
+
+    def _epoch(r):
+        return str(r.get('epoch') or r.get('date') or '')[:10]
+
+    def _in_window(r):
+        e = _epoch(r)
+        return bool(e) and (not window_start or e >= window_start)
+
+    settled = [r for r in ledger if isinstance(r, dict) and _in_window(r)]
+    yesterday_rows = [r for r in settled if _epoch(r) == prev] if prev else []
+
+    clv_by_fixture = {}
+    if prev:
+        _clv = load_json_artifact(f'.tmp/clv_ledger_{prev}.json')
+        if isinstance(_clv, dict):
+            for e in (_clv.get('entries') or []):
+                if isinstance(e, dict):
+                    clv_by_fixture[
+                        f"{e.get('home', '')}|{e.get('away', '')}|{e.get('market', '')}".lower()
+                    ] = e
+
+    def _odds_of(r):
+        return float(r['odds']) if _is_num(r.get('odds')) else 0.0
+
+    def _pnl_units(r):
+        o = str(r.get('outcome') or '').strip().lower()
+        odds = _odds_of(r)
+        if o in ('push', 'void', 'p'):
+            return 0.0
+        if o in ('win', 'w'):
+            return odds - 1.0 if odds > 1 else 0.0
+        return -1.0
+
+    def _is_win(r):
+        return str(r.get('outcome') or '').strip().lower() in ('win', 'w')
+
+    def _clv_txt(r):
+        c = r.get('clv')
+        if not _is_num(c):
+            e = clv_by_fixture.get(
+                f"{r.get('home', '')}|{r.get('away', '')}|{r.get('marketType', '')}".lower()
+            )
+            c = (e or {}).get('clvPct')
+        if not _is_num(c):
+            return '—'
+        return f'{c:+.2f}%'
+
+    if yesterday_rows:
+        yrows_html = ''
+        w = l_ = p_ = 0
+        pnl = 0.0
+        for r in yesterday_rows:
+            u = _pnl_units(r)
+            pnl += u
+            o = str(r.get('outcome') or '').strip().lower()
+            if o in ('push', 'void', 'p'):
+                p_ += 1
+            elif o in ('win', 'w'):
+                w += 1
+            else:
+                l_ += 1
+            score = (
+                f"{r.get('homeGoals')}–{r.get('awayGoals')}"
+                if r.get('homeGoals') is not None
+                else '—'
+            )
+            yrows_html += (
+                f'<tr><td>{esc(str(r.get("home", "")))} v {esc(str(r.get("away", "")))}</td>'
+                f'<td class="slip-market">'
+                f'{esc(str(r.get("marketType") or r.get("market") or "—"))}</td>'
+                f'<td class="tp-odds">{_f(_odds_of(r))}</td>'
+                f'<td class="tp-prob">claimed {_pct(r.get("mp"))}</td>'
+                f'<td class="res-score">{esc(str(score))}</td>'
+                f'<td class="res-outcome">{esc(str(r.get("outcome") or "—"))}</td>'
+                f'<td class="tp-ev {"pos" if u > 0 else ("neg" if u < 0 else "")}">'
+                f'{"+" if u > 0 else ""}{u:.2f}u</td>'
+                f'<td class="tp-prob">{_clv_txt(r)}</td></tr>'
+            )
+        roi_30 = ''
+        if settled:
+            tot = sum(_pnl_units(r) for r in settled)
+            roi_30 = (
+                f'<div class="kpi"><span>30-day ROI {tot / len(settled) * 100:+.1f}% '
+                f'(flat stake units, n = {len(settled)})</span></div>'
+            )
+        n_clv = sum(1 for r in yesterday_rows if _clv_txt(r) != '—')
+        clv_line = (
+            f'<span>CLV matched for {n_clv} of {len(yesterday_rows)} legs</span>'
+            if n_clv
+            else '<span>CLV not captured — no closing-odds snapshot matched these legs</span>'
+        )
+        results_html = (
+            '<section id="results" class="section">'
+            f'<h2>Yesterday&rsquo;s results ({esc(prev)})</h2>'
+            '<p class="section-note">Read from the settlement ledger, never recomputed '
+            'here. P&amp;L is in flat stake units (1u = the stake fraction on the row); '
+            'the ROI above it is the same measure over the rolling 30-day window.</p>'
+            f'<div class="kpi"><span>{w}W · {l_}L · {p_}P of {len(yesterday_rows)} settled</span>'
+            f'<span>Day P&amp;L {pnl:+.2f}u</span></div>'
+            + roi_30
+            + f'<div class="kpi">{clv_line}</div>'
+            '<div class="tblwrap"><table><thead><tr><th>Fixture</th><th>Market</th>'
+            '<th>Odds</th><th>Claimed p</th><th>Score</th><th>Outcome</th>'
+            '<th>P&amp;L</th><th>CLV</th></tr></thead>'
+            f'<tbody>{yrows_html}</tbody></table></div></section>'
+        )
+    else:
+        results_html = (
+            '<section id="results" class="section">'
+            f'<h2>Yesterday&rsquo;s results ({esc(prev or "—")})</h2>'
+            '<p class="section-note"><b>No settled rows yet</b> — '
+            + (
+                'the settlement ledger carries no rows for this date.'
+                if ledger
+                else 'there is no settlement ledger in this artifact and none under '
+                     '.tmp/oracle-store/. Nothing is invented here: an unmeasured '
+                     'result block is reported as absent, never as a zero return.'
+            )
+            + '</p></section>'
+        )
+
+    # ── [R1 §7] calibration: claimed vs realised per family ───────────────────
+    if settled:
+        fams = {}
+        for r in settled:
+            fams.setdefault(
+                str(r.get('family') or r.get('marketType') or 'unlabelled'), []
+            ).append(r)
+        crows = ''
+        for fam in sorted(fams):
+            rows_f = fams[fam]
+            n = len(rows_f)
+            with_p = [r for r in rows_f if _is_num(r.get('mp'))]
+            claimed = (
+                sum(float(r['mp']) for r in with_p) / len(with_p) if with_p else None
+            )
+            realised = sum(1 for r in rows_f if _is_win(r)) / n
+            gap = (realised - claimed) if claimed is not None else None
+            flag = (
+                ''
+                if n >= MIN_CALIB_N
+                else f'<span class="chip chip-warn">insufficient (n &lt; {MIN_CALIB_N})</span>'
+            )
+            crows += (
+                f'<tr><td>{esc(fam)}</td><td class="tp-rank">{n}</td>'
+                f'<td class="tp-prob">{_pct(claimed)}</td>'
+                f'<td class="tp-prob">{_pct(realised)}</td>'
+                f'<td class="tp-ev {"pos" if (gap or 0) >= 0 else "neg"}">'
+                f'{"+" if (gap or 0) >= 0 else ""}{_pp(gap)}</td>'
+                f'<td>{flag}</td></tr>'
+            )
+        calibration_html = (
+            '<section id="calibration" class="section">'
+            f'<h2>Calibration — claimed vs realised ({esc(window_start)} → '
+            f'{esc(prev or "—")})</h2>'
+            '<p class="section-note">Claimed p is the probability the row shipped; realised '
+            'is the settled win-rate over the same rows. A cell below n = '
+            f'{MIN_CALIB_N} is marked insufficient rather than published as a verdict. '
+            'The acceptance target is a gap of 3pp or less per family.</p>'
+            '<div class="tblwrap"><table><thead><tr><th>Family</th><th>n</th>'
+            '<th>Claimed p</th><th>Realised</th><th>Gap</th><th>Status</th></tr></thead>'
+            f'<tbody>{crows}</tbody></table></div></section>'
+        )
+    else:
+        calibration_html = (
+            '<section id="calibration" class="section">'
+            '<h2>Calibration — claimed vs realised (rolling 30 days)</h2>'
+            '<p class="section-note"><b>Empty state.</b> No settled rows in the window '
+            + (
+                '— the ledger has rows, but none of them fall in the last 30 days.'
+                if ledger
+                else '— there is no settlement ledger to read. Claimed probabilities '
+                     'publish daily in the picks table above; realised hit-rate starts '
+                     'accumulating from the first settled slate.'
+            )
+            + '</p></section>'
+        )
+
+    # ── [R1 §8] data health (D8 coverage manifest) ───────────────────────────
+    if coverage.get('fields'):
+        fields = coverage['fields']
+        n_cov_fixtures = coverage.get('fixtures')
+        rows_cov = ''
+        for fname in sorted(fields, key=lambda k: float((fields[k] or {}).get('pct') or 0)):
+            row = fields[fname] or {}
+            pct = row.get('pct')
+            med = row.get('median7d')
+            delta = row.get('delta')
+            alerted = any(
+                a.get('field') == fname
+                and _is_num(a.get('delta'))
+                and a['delta'] <= -20
+                for a in cov_alerts
+            )
+            klass = 'bad' if alerted else ('warn' if (_is_num(pct) and pct < 25) else 'ok')
+            rows_cov += (
+                f'<tr class="cov-{klass}"><td>{esc(str(fname))}</td>'
+                f'<td class="tp-rank">{esc(str(row.get("present", 0)))}</td>'
+                f'<td class="tp-rank">{esc(str(row.get("eligible", 0)))}</td>'
+                f'<td class="tp-prob">{_f(pct, 1)}%</td>'
+                f'<td class="tp-prob">{("—" if not _is_num(med) else f"{med:.1f}%")}</td>'
+                f'<td class="tp-prob">{("—" if not _is_num(delta) else f"{delta:+.1f}pp")}</td>'
+                f'<td>{"ALERT" if alerted else ("low" if klass == "warn" else "ok")}</td></tr>'
+            )
+        alert_rows = ''.join(
+            f'<li><b>{esc(str(a.get("field")))}</b> at {_f(a.get("pct"), 1)}% — '
+            f'{abs(_num_or(a.get("delta"), 0)):.1f}pp below its 7-day median '
+            f'({_f(a.get("median7d"), 1)}%)</li>'
+            for a in cov_alerts
+        )
+        headline = ' · '.join(
+            f'{esc(k)} {_f((fields.get(k) or {}).get("pct"), 1)}%/{esc(str(n_cov_fixtures))}'
+            for k in ('event.xg', 'stats.goals', 'odds.dnb', 'odds.ah', 'odds.ahLadder', 'odds.btts')
+            if k in fields
+        )
+        data_health_html = (
+            '<section id="datahealth" class="section">'
+            f'<h2>Data health — endpoint coverage ({esc(str(date))})</h2>'
+            f'<p class="section-note">{esc(str(n_cov_fixtures))} fixtures audited against '
+            'what this book advertises for each fixture, so a competition that never '
+            'offers a field is not scored as a broken feed. The baseline is each '
+            'field&rsquo;s own 7-day median; a drop of 20 points or more raises an '
+            'alert. ' + (f'Headline: {headline}.' if headline else '')
+            + '</p>'
+            '<div class="tblwrap"><table><thead><tr><th>Field</th><th>Present</th>'
+            '<th>Eligible</th><th>Today</th><th>7-day median</th><th>Δ</th><th>Status</th>'
+            f'</tr></thead><tbody>{rows_cov}</tbody></table></div>'
+            + (
+                f'<h5>Endpoint alerts ({len(cov_alerts)})</h5><ul>{alert_rows}</ul>'
+                if cov_alerts
+                else '<p class="section-note">No endpoint alerts today.</p>'
+            )
+            + '</section>'
+        )
+    else:
+        data_health_html = (
+            '<section id="datahealth" class="section">'
+            '<h2>Data health</h2>'
+            '<p class="section-note muted">No endpoint-coverage manifest for this date '
+            '(tools/audit_endpoint_coverage.py has not run) — coverage is not reported '
+            'rather than assumed.</p></section>'
+        )
+
+    # ── [R4] no bar text on a basis under 100 settled rows ───────────────────
+    # The "Strongly Rec" chip used to print a threshold derived from a handful of
+    # settled rows as if it were a finding. Under R4 the verdict text is replaced
+    # by the size of its own basis.
+    if _bar_n < MIN_BAR_SETTLED_ROWS:
+        _bar_line = (
+            f'(calibrating — n = {_bar_n} settled rows, below the {MIN_BAR_SETTLED_ROWS} '
+            'needed to publish a threshold)'
+        )
+        _strong_chip = (
+            f'<span class="chip chip-warn">Classification calibrating — n = {_bar_n}</span>'
+        )
+        _verdict_prob_head = f'Model p claimed (calibrating — n = {_bar_n})'
+    else:
+        _bar_line = (
+            f'(bar: score &gt; {_bar_overall} AND prob &gt; {int(_bar_prob * 100)}%; '
+            f'basis: {_bar_n} settled rows, {_bar_conf} confidence)'
+        )
+        _strong_chip = f'<span class="chip">Strongly Rec: {n_strong}{_near_line}</span>'
+        _verdict_prob_head = 'Prob Score'
+
+    # ── [R4] highlights: the top 5 of THE one order ─────────────────────────
+    highlights_html = (
+        '<section id="highlights" class="section">'
+        '<h2>Top 5 — the head of the selection order</h2>'
+        '<p class="section-note">A slice of the one order used by the table, the slips '
+        'and the drill-downs. These are picks #1–#5 as selected, not a separate '
+        'ranking.</p><ol class="hl-list">'
+        + (
+            ''.join(f'<li>{esc(h)}</li>' for h in highlights)
+            or '<li>No qualifying candidates today — nothing cleared the bars.</li>'
+        )
+        + '</ol></section>'
+    )    # Verdict table rows (holistic)
     verdict_table_html = ''
     if verdict_table:
         vrows = []
@@ -1987,11 +3046,34 @@ def main():
           <td class="vt-why">{esc(vt.get('why',''))}</td>
         </tr>""")
         verdict_table_html = f"""<div class="tblwrap"><table>
-  <thead><tr><th>Rank</th><th>Market</th><th>Prob Score</th><th>Classification</th><th>Model-Mkt Diff</th><th>Why This Market?</th></tr></thead>
+  <thead><tr><th>Rank</th><th>Market</th><th>{esc(_verdict_prob_head)}</th><th>Classification</th><th>Model-Mkt Diff</th><th>Why This Market?</th></tr></thead>
   <tbody>{''.join(vrows)}</tbody>
 </table></div>"""
 
-    now = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
+    # [R1 §2] The exact Telegram caption, quoted from the artifact. R3 requires
+    # the codes to be actionable from the delivery itself; the caption is where
+    # they travel, so the card shows the same string the book receives — not a
+    # paraphrase that can drift from deliveryCaption.ts.
+    _delivery = data.get('delivery') or {}
+    _caption = str(_delivery.get('caption') or '').strip()
+    if _caption:
+        caption_html = (
+            '<section id="caption" class="section">'
+            '<h2>Telegram caption (verbatim)</h2>'
+            '<p class="section-note">The exact text delivered with this document. The '
+            'four codes travel in it and in the slip cards above.</p>'
+            f'<div class="caption-box">{esc(_caption)}</div></section>'
+        )
+    else:
+        caption_html = (
+            '<section id="caption" class="section">'
+            '<h2>Telegram caption</h2>'
+            '<p class="section-note muted">No caption in this artifact — '
+            '`delivery.caption` is absent. The four codes are still on the cards above; '
+            'nothing about their wording is invented here.</p></section>'
+        )
+
+    now = utc_stamp
 
     # Verdict summary (holistic)
     verdict_summary = ''
@@ -2252,13 +3334,28 @@ def main():
             f'high <b>{_mix["high"]}</b> (owner allocates per band, not per pick).</p></div>'
         )
 
-    # [EP2-8] Step-7 slip + extra display tickets. Absent key ⇒ stated
-    # absence (ORACLE_SLIP_POLICY off).
+    # [EP2-8] Step-7 slip + extra display tickets — the LEGACY singles/builders
+    # layer. Owner ruling R2 replaced it with the four codes (B1) and they now
+    # render at the top of the card. This block is kept for a payload that
+    # still carries the old shape; on a post-B1 payload (which has `codes`) it
+    # states that the layer was superseded rather than rendering empty tables.
     _slip = data.get('slipPolicy') or {}
+    _slip_is_legacy = bool(
+        _slip.get('singles') or _slip.get('builders') or _slip.get('extraTickets')
+    )
     if not _slip:
         staking_html = (
-            '<div class="summary"><h2>💰 Staking — Step-7 slip</h2>'
+            '<div class="summary"><h2>Staking — Step-7 slip</h2>'
             '<p>Not computed this run (ORACLE_SLIP_POLICY off).</p></div>'
+        )
+    elif not _slip_is_legacy:
+        staking_html = (
+            '<div class="summary"><h2>Staking — Step-7 singles/builders layer</h2>'
+            '<p>Superseded by owner ruling R2 (2026-10-02): the delivered set is the '
+            'four booking codes at the top of this card — Full Board, Goals Only, '
+            'DC Only and the ACCA Builder. The singles and the two 4-leg builders '
+            'are gone, and this payload carries no legacy ticket table to quote.</p>'
+            '</div>'
         )
     else:
         _singles = ''.join(
@@ -2300,7 +3397,7 @@ def main():
             )
         _refused = _slip.get('refused')
         staking_html = (
-            '<div class="summary"><h2>💰 Staking — Step-7 slip ('
+            '<div class="summary"><h2>Staking — Step-7 slip ('
             + esc(str(_slip.get('mode', '')))
             + ')</h2>'
             + (f'<p><b>Refused:</b> {esc(str(_refused))}</p>' if _refused else '')
@@ -2336,7 +3433,9 @@ def main():
     html_doc = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ORACLE Top-50 Value Picks — {date}</title>
+<!-- [R3] The title names the product and its ceiling. The FILE name stays
+     oracle-top39-bets-{date}.html: that is transport canon (D1). -->
+<title>ORACLE Daily Picks ({len(top39)}/{int(ceiling)}) — {date}</title>
 <style>
 :root{{--bg:#0f1512;--surface:#161f1b;--surface2:#1c2620;--border:#26332c;--text:#e8efe9;--dim:#8ea69c;--accent:#57d8b4;--amber:#f0a94e;--red:#c2453a;--blue:#5aa9e6}}
 @media(prefers-color-scheme:light){{:root{{--bg:#eef1ef;--surface:#fff;--surface2:#e3e9e6;--border:#c7d1cc;--text:#132420;--dim:#51655d;--accent:#0b7f68;--amber:#a8650c;--red:#b23a30;--blue:#1a6fb5}}}}
@@ -2482,85 +3581,218 @@ tbody tr:hover{{background:var(--surface)}}
 .slip-selection{{font-weight:600}}
 .slip-odds{{color:var(--blue);font-family:ui-monospace,Consolas,monospace}}
 .slip-err{{color:#e74c3c;font-size:11.5px}}
+/* ═══ [2026-10-02 overhaul R3] design system ═══════════════════════════════
+   Mobile-first: Telegram opens this document in a phone browser. 16px side
+   gutter, NO horizontal page scroll (a wide table scrolls inside its own
+   container), and every tappable surface is at least a 40px target. Colour
+   tokens stay on :root with light/dark variants; every numeric column is
+   tabular-numeralised; EV is coloured by sign; every badge carries a text
+   label so nothing depends on colour or emoji alone. */
+html,body{{max-width:100%;overflow-x:hidden}}
+body{{font-size:15px;-webkit-text-size-adjust:100%}}
+.wrap{{padding:0 16px 72px}}
+h1{{font-size:22px;margin:16px 0 2px}}
+.topbar{{position:sticky;top:0;z-index:60;background:var(--surface);border-bottom:1px solid var(--border);margin:0 -16px 4px;padding:10px 16px}}
+.tb-title{{font-size:18px;font-weight:800;letter-spacing:-.01em}}
+.tb-when{{color:var(--dim);font-size:11.5px;font-family:ui-monospace,Consolas,monospace}}
+.tb-chips{{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}}
+.chip{{display:inline-block;font-size:11.5px;padding:0 10px;min-height:40px;line-height:38px;border-radius:999px;border:1px solid var(--border);background:var(--surface2);color:var(--text);white-space:nowrap}}
+.chip-ok{{border-color:var(--accent);color:var(--accent)}}
+.chip-warn{{border-color:var(--amber);color:var(--amber)}}
+.chip-bad{{border-color:var(--red);color:var(--red)}}
+.section{{margin:0 0 30px}}
+.section>h2{{font-size:17px;margin:0 0 4px;color:var(--accent)}}
+.section-note{{color:var(--dim);font-size:12.5px;margin:0 0 10px;line-height:1.5}}
+.muted{{color:var(--dim)}}
+.slip-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px;margin:10px 0}}
+.slip-card{{border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:12px 14px;min-width:0}}
+.slip-card.omitted{{border-style:dashed}}
+.slip-card h3{{margin:0 0 6px;font-size:15px}}
+.slip-kpis{{display:flex;flex-wrap:wrap;gap:12px;margin:8px 0 4px;font-family:ui-monospace,Consolas,monospace;font-size:12px;font-variant-numeric:tabular-nums}}
+.slip-code{{font-size:12.5px;margin:4px 0}}
+.slip-code-val{{cursor:pointer;border:1px dashed var(--accent);border-radius:6px;padding:8px 12px;font-size:16px;letter-spacing:.1em;min-height:40px;display:inline-flex;align-items:center;user-select:all}}
+.slip-pending{{color:var(--dim);border:1px dashed var(--border);border-radius:6px;padding:8px 12px;display:inline-flex;align-items:center;min-height:40px}}
+.slip-omit{{font-size:12.5px;margin:6px 0}}
+.slip-legs>summary,.fr-qc>summary,.fr-all>summary,.fr-raw-details>summary,.fr-audit>summary,.tp-evidence>summary{{cursor:pointer;min-height:40px;display:flex;align-items:center;gap:6px}}
+.slip-legs>summary{{color:var(--accent);font-size:12.5px}}
+.slip-rank{{text-align:center;color:var(--dim);width:34px}}
+.slip-market{{white-space:normal;min-width:110px}}
+.pick-table td,.pick-table th{{font-variant-numeric:tabular-nums}}
+.tp-ko{{white-space:nowrap;font-family:ui-monospace,Consolas,monospace;font-size:11.5px;color:var(--dim)}}
+.tp-fair,.tp-mg{{text-align:right;font-family:ui-monospace,Consolas,monospace;font-size:11.5px;white-space:nowrap}}
+.tp-fair{{color:var(--text)}}
+.tp-mg{{color:var(--dim)}}
+.tp-trk{{white-space:nowrap}}
+.tp-grade{{white-space:nowrap;font-size:11px;color:var(--dim)}}
+.tp-stake{{white-space:nowrap;font-size:11.5px;font-family:ui-monospace,Consolas,monospace}}
+.tp-evd{{min-width:190px;max-width:430px}}
+.tp-evd>summary{{white-space:normal}}
+.tp-flags-inline{{margin:4px 0}}
+.trk{{display:inline-block;font-size:10px;padding:2px 8px;border-radius:999px;border:1px solid var(--border);font-weight:700;white-space:nowrap}}
+.trk.value{{border-color:var(--accent);color:var(--accent)}}
+.trk.banker{{border-color:var(--blue);color:var(--blue)}}
+.trk.pivot{{border-color:var(--amber);color:var(--amber)}}
+.trk.na{{color:var(--dim)}}
+.pick-detail{{border:1px solid var(--border);border-radius:10px;background:var(--surface);margin:0 0 8px;overflow:hidden}}
+.pick-detail>summary{{cursor:pointer;padding:10px 12px;min-height:40px;display:flex;align-items:center;font-weight:600;font-size:12.5px;font-variant-numeric:tabular-nums}}
+.pick-body{{padding:0 12px 14px;font-size:13px}}
+.pick-body h5{{margin:12px 0 4px;font-size:12.5px;color:var(--accent);text-transform:uppercase;letter-spacing:.04em}}
+.why{{margin:4px 0 8px;padding-left:20px;font-size:12.5px;line-height:1.5}}
+.counter{{font-size:12.5px;border-left:3px solid var(--amber);padding-left:8px;margin:4px 0}}
+.l5{{margin:6px 0;font-size:11.5px}}
+.l5-side{{color:var(--dim);margin:6px 0 2px}}
+.l5-box{{display:flex;gap:10px;padding:3px 0 3px 12px;border-bottom:1px solid var(--border);font-family:ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums}}
+.l5-date{{color:var(--dim);width:82px}}.l5-venue{{width:56px}}.l5-score{{width:56px}}.l5-ht{{color:var(--dim)}}
+.strength{{font-size:11.5px;margin:4px 0}}.strength ul{{margin:2px 0;padding-left:18px}}
+.alt-why{{color:var(--dim);font-size:11.5px}}
+.res-score,.res-outcome{{font-family:ui-monospace,Consolas,monospace;white-space:nowrap}}
+.caption-box{{border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:0 10px 10px 0;background:var(--surface2);padding:10px 14px;margin:12px 0;font-size:12.5px;white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace}}
+.diagnostics{{border:1px solid var(--border);border-radius:10px;padding:8px 12px;margin:0 0 30px}}
+.diagnostics>summary{{cursor:pointer;min-height:40px;display:flex;align-items:center;font-weight:700;color:var(--accent);font-size:14px}}
+.cov-bad td{{background:color-mix(in srgb,var(--red) 10%,transparent)}}
+.cov-warn td{{background:color-mix(in srgb,var(--amber) 8%,transparent)}}
+.fr-meta.late{{color:var(--amber)}}
+@media(max-width:700px){{
+  h1{{font-size:19px}}.tb-title{{font-size:16px}}.topbar{{position:static}}
+  body{{font-size:14px}}table{{font-size:12px}}
+  thead th{{position:static}}
+  .tp-evd{{min-width:150px}}
+  .slip-grid{{grid-template-columns:1fr}}
+  .fr-stats-row span,.fr-rawstats-row span{{min-width:120px}}
+}}
 </style></head><body><div class="wrap">
-<h1>ORACLE — Top 50 Value Picks</h1>
-<p class="sub">{date} · generated {now} · consensus ranking: flagCount + (DQS/100×3) + min(1, EV×3) · analysis v{esc(analysis_version)}</p>
+{header_html}
+
+<h1>ORACLE Daily Picks ({len(top39)}/{int(ceiling)})</h1>
+<p class="sub">{esc(str(date))} · {esc(utc_stamp)} · {esc(wat_stamp)} · engine v{esc(analysis_version)} · one selection order drives this whole document</p>
+
+{caption_html}
 
 {booking_slip_html}
 
-<div class="summary">
-  <h2>Exec Summary</h2>
-  <p><b>{len(top39)} markets on {fixture_count} distinct fixtures</b> ranked best-to-worst from the {date} SportyBet slate. The "Top 50" guarantee is 50 FIXTURES (a fixture with several qualifying +EV markets counts once and ships them grouped); when fewer than 50 fixtures qualify, the engine delivers all of them. Model probabilities come from the ORACLE engine's market-blended analysis panel; the bookmaker price is the primary calibrator, and sidecar green flags corroborate (never override) the book.</p>
-  <p>Post-mortem gates (v2, 2026-08-07) applied: model-market divergence ≤15pp, 1X2 model >50%, BTTS-Yes vetoed on Heavy Superior, BTTS-No vetoed on high Over 2.5, DC-12 vetoed on high draw, Away-Win draw-risk floor. Each row shows its tier badge and any gate flags.</p>
-  <p><b>Occam's razor:</b> single-λ markets (1X2, DC, DNB, AH, O/U) outrank multi-leg combos — a variable-count penalty is applied to candidates citing >1 independent data source. <b>Insurance-market focus:</b> DC/DNB/AH priority; Under goals structurally excluded (pivot to positive Asian Handicap).</p>
-  <div class="kpi">
-    <span>✅ Positive EV: {n_positive_ev}/{len(top39)}</span>
-    <span>🚩 ≥3 flags: {n_flags3}/{len(top39)}</span>
-    <span>📊 DQS ≥ 75: {n_dqs75}/{len(top39)}</span>
-    <span>🛡️ Gate-pass: {n_gate_pass}/{len(top39)}</span>
-    <span>🟢 Strongly Rec: {n_strong} {_bar_line}{_near_line}</span>
-    <span>🔵 Recommended: {n_rec}</span>
-  </div>
-</div>
-
-{verdict_summary}
-
-<div class="hl">
-  <h2>Top 5 Highlights</h2>
-  <ol>
-    {''.join(f'<li>{esc(h)}</li>' for h in highlights[:5]) or '<li>No qualifying candidates today — data-driven screening found no +EV insurance-structured market above threshold.</li>'}
-  </ol>
-</div>
-
-{verdict_table_html}
-
-{audit_html}
-
-{kickoff_gate_html}
-
-{variance_html}
-
-{staking_html}
-
 <div class="caveat">
-  ⚠️ <b>Caveat:</b> this is a data-driven screening tool, not a guarantee. Odds move in real time — verify current prices on SportyBet before acting. Weather and xG coverage for lower-tier slates is often 0/39; the analysis relies on the sidecar's rich form / scoring-conceding / over-under / H2H / congestion stats, plus the 07:00 stats gap-fill (Deepseek/Cline chain) where available. Near-fair Tier E rows carry no independent edge and are listed for completeness, not as value.
-  <br>Numbers round only at display — the engine computes at full precision. Combo legs assume leg independence (product of de-vigged legs). Unavailable inputs are documented in the Governance panel, never synthesised.
+  <b>Caveat.</b> This is a data-driven screening tool, not a guarantee. Odds move in
+  real time — check the current SportyBet price before acting. 39 is a CEILING, not a
+  target: fewer picks is a valid outcome and zero is a valid outcome. The board is
+  never padded, so anything near the ceiling should be read as "the bars were met",
+  not "the model is confident". Numbers round only at display; the engine computes at
+  full precision. Accumulators assume leg independence (the product of the de-vigged
+  legs). Unavailable inputs are documented in Diagnostics, never synthesised.
 </div>
 
-<div class="tblwrap"><table>
-  <thead><tr><th>#</th><th>Fixture</th><th>Market</th><th>Odds</th><th>Model vs Market</th><th>Edge</th><th>EV</th><th>Flags</th><th>DQS</th><th>Bettable by</th><th>Variance</th><th>Corr</th>{'<th>Score</th>' if is_holistic else ''}</tr></thead>
-  <tbody>{rows_html}</tbody>
-</table></div>
+<section id="picks" class="section">
+  <h2>Picks ({len(top39)} of max {int(ceiling)})</h2>
+  {no_bet_html if not top39 else (
+    f'<p class="section-note">{len(top39)} pick(s) on {n_fixtures_on_board} fixture(s),\n'
+    '  in the selection order. <b>Fair p</b> is the DE-VIGGED probability — the margin is\n'
+    '  removed, so it is the market&rsquo;s own view rather than 1/odds. <b>Edge pp</b> is\n'
+    '  model p minus that de-vigged fair, which is why it can be positive against a price\n'
+    f'  that looks generous. {_bar_line}</p>'
+  )}
+  {highlights_html}
+  <div class="tblwrap"><table class="pick-table">
+    <thead><tr>
+      <th>#</th><th>KO (WAT)</th><th>Fixture / League</th><th>Market</th>
+      <th>Track</th><th>Odds</th><th>Fair p</th><th>Model p</th><th>Edge pp</th>
+      <th>EV</th><th>Margin</th><th>Evidence</th><th>Data grade</th><th>Stake</th>
+    </tr></thead>
+    <tbody>{rows_html}</tbody>
+  </table></div>
+  <div class="kpi">
+    <span>Positive EV: {n_positive_ev}/{len(top39)}</span>
+    <span>&ge;3 corroborating flags: {n_flags3}/{len(top39)}</span>
+    <span>DQS &ge; 75: {n_dqs75}/{len(top39)}</span>
+    <span>Gate pass: {n_gate_pass}/{len(top39)}</span>
+    {_strong_chip}
+  </div>
+</section>
 
-{strength_section}
+{drilldown_html}
 
-{reserves_section}
+{near_miss_html}
+
+{results_html}
+
+{calibration_html}
+
+{data_health_html}
+
+<details class="diagnostics" id="diagnostics">
+  <summary>Diagnostics — censuses, governance, integrity, null map</summary>
+  <p class="section-note">Report-only layers. Nothing here gates the board; they
+  exist so a reader can audit how the picks were reached and what was refused.</p>
+  {veto_census_html}
+  {governance_html}
+  {price_integrity_html}
+  {null_map_html}
+  {md_screen_html}
+  {divergence_html}
+  {board_policy_html}
+  {harness_html}
+  {web_gate_html}
+  {validation_html}
+  {kickoff_gate_html}
+  {variance_html}
+  {staking_html}
+  {audit_html}
+  {verdict_summary}
+  {verdict_table_html}
+  {strength_section}
+  {reserves_section}
+</details>
 
 {fixtures_section}
 
-{harness_html}
+<p class="meta">Sources: SportyBet sidecar (.tmp/fixtures/sportybet_today.json) + the
+ORACLE Bet Market &amp; Deterministic Engine
+(packages/engine/src/marketsV3/oracleBetMarketEngine.ts) with Selection Policy v3
+(packages/engine/src/marketsV3/selectionV3.ts). One deterministic pass produces the
+board, the four booking codes, per-fixture green flags, news-intelligence gating, the
+data-gap manifest and the endpoint-coverage manifest. The complete per-fixture
+bookmaker catalogue is NOT inlined (overhaul R2): it ships as a sibling
+<code>-catalogue.json.gz</code> that stays on the host.</p>
+</div>
+<script>
+// Tap-to-copy for a booking code. 4 lines of vanilla JS instead of a dependency:
+// the owner reads this card on a phone and the codes are the whole point.
+document.addEventListener('click', function (e) {{
+  var t = e.target.closest && e.target.closest('.slip-code-val');
+  if (!t) return;
+  var text = t.textContent.trim();
+  if (navigator.clipboard && navigator.clipboard.writeText) {{
+    navigator.clipboard.writeText(text);
+    var old = t.textContent;
+    t.textContent = 'copied';
+    setTimeout(function () {{ t.textContent = old; }}, 1200);
+  }}
+}});
+</script>
+</body></html>"""
 
-{md_screen_html}
-
-{price_integrity_html}
-
-{divergence_html}
-
-{null_map_html}
-
-{board_policy_html}
-
-{governance_html}
-
-{web_gate_html}
-
-{validation_html}
-
-{veto_census_html}
-
-<p class="meta">Sources: SportyBet sidecar (.tmp/fixtures/sportybet_today.json) + the single ORACLE Bet Market &amp; Deterministic Engine (packages/engine/src/marketsV3/oracleBetMarketEngine.ts) — one deterministic pass produces the Top-39, per-fixture green flags, absolute-selection blocks, model-vs-market panels, news-intelligence gating and the data-gap manifest. Consensus methodology per the oracle-bet-candidates skill (v2 post-mortem 2026-08-07; engine-consolidation 2026-08-25).</p>
-</div></body></html>"""
-
+    # ── [R1/R5] read the rendered DOM back for the architecture assertions ────
+    # These check the DOCUMENT, not the variables that built it: a template that
+    # stops emitting the picks table must fail the build, not quietly pass a
+    # check on a list that was never rendered.
+    _pick_tbl = re.search(
+        r'<table class="pick-table">(.*?)</tbody>', html_doc, re.DOTALL
+    )
+    _pick_block = _pick_tbl.group(1) if _pick_tbl else ''
+    _order_hits = {
+        'table': [
+            int(x) for x in re.findall(r'<td class="tp-rank">(\d+)</td>', _pick_block)
+        ],
+        'drill': [
+            int(x)
+            for x in re.findall(
+                r'<details class="pick-detail" id="pick-(\d+)"', html_doc
+            )
+        ],
+        'highlights': [int(x) for x in re.findall(r'<li>#(\d+) ', highlights_html)],
+    }
+    _fair_hits = re.findall(
+        r'<td class="tp-fair"[^>]*>(.*?)</td>', _pick_block, re.DOTALL
+    )
+    _fair_expected = [_pct(fair_p(c)) for c in top39]
     os.makedirs(os.path.dirname(out), exist_ok=True)
     # [2026-09-12 — CRLF drift fix] Windows text-mode write translates \n →
     # \r\n, so the bytes on disk (what Telegram actually sends) were ~29KB
@@ -2609,9 +3841,9 @@ tbody tr:hover{{background:var(--surface)}}
     # otherwise fall back to asserting on the single artifact (pre-split run).
     _part_paths = sorted(_glob.glob(os.path.splitext(out)[0] + '-part*of*.html'))
     _part_bytes = []
-    for _pp in _part_paths:
+    for _part_path in _part_paths:
         try:
-            _part_bytes.append(os.path.getsize(_pp))
+            _part_bytes.append(os.path.getsize(_part_path))
         except OSError:
             pass
     _deliverable_bytes = _part_bytes or [_artifact_bytes]
@@ -2625,7 +3857,11 @@ tbody tr:hover{{background:var(--surface)}}
         'assertions': {
             'top39CountMatchesSlate': len(top39) == len(data.get('selectedTop39') or []),
             'verdictTablePresent': bool(verdict_table) or len(top39) == 0,
-            'fixtureReportsRendered': (len(fixture_reports) == 0) or ('All scraped fixtures' in html_doc),
+            # [2026-10-02 R1] The section summary was reworded from "All scraped
+            # fixtures" to "All fixtures" when the one-row-per-fixture index
+            # was added; key the assertion on the stable anchor id instead of
+            # prose so a copy edit can never silently turn it FALSE.
+            'fixtureReportsRendered': (len(fixture_reports) == 0) or ('id="fxr-' in html_doc),
             'rawFixturesFullDataRendered': (len(raw_fixtures) == 0) or ('fr-rawstats' in html_doc and html_doc.count('class="fr"') >= len(raw_fixtures)),
             # [2026-10-02 R2] The count keys on the payload CLASS, not the summary text:
             # the summary was reworded when the block started embedding only the
@@ -2646,6 +3882,31 @@ tbody tr:hover{{background:var(--surface)}}
             # must exist on the host, or the slimming silently lost data.
             'catalogueSiblingWritten': bool(_catalogue_path) and os.path.exists(_catalogue_path or ''),
             'gapManifestPresent': 'gapManifest' in data,
+            # ── [2026-10-02 overhaul R1/R5] the new architecture's contracts ──
+            # Exactly four slip cards whenever the slip policy ran: R2 fixes the
+            # SET at four, and an omitted code gets a stated card, so a day that
+            # builds three codes can never render three cards.
+            'fourSlipCards': (not slip_policy) or (
+                html_doc.count('class="slip-card') == len(CANONICAL_SLIP_KINDS)
+            ),
+            # One selection order everywhere: the picks table rows, the
+            # drill-down ids and the highlight list must all walk the board in
+            # board order — the highlights being the head of it (top 5).
+            'oneSelectionOrder': (
+                _order_hits['table'] == _order_hits['drill'] == list(range(1, len(top39) + 1))
+                and _order_hits['highlights'] == list(range(1, min(5, len(top39)) + 1))
+            ),
+            # The "Fair p" column must be the DE-VIGGED probability on every row
+            # that has one, and an em-dash on every row that does not. Defect 8
+            # is a wrong number, so this is an assertion, not a convention.
+            'fairColumnIsDeVigged': _fair_hits == _fair_expected,
+            # R4: no "Strongly Rec" / "Prob Score" verdict text on a basis under
+            # 100 settled rows.
+            'noBarTextOnThinBasis': (_bar_n >= MIN_BAR_SETTLED_ROWS) or (
+                'Strongly Rec' not in html_doc
+            ),
+            # The board is a ceiling, never padded.
+            'boardUnderCeiling': len(top39) <= int(ceiling),
         },
         # Informational only — never gate the artifact:
         # - 'validationChecksAllTrue': the engine's side-skew tripwire is a
@@ -2671,10 +3932,18 @@ tbody tr:hover{{background:var(--surface)}}
             # number stays visible instead of being quietly redefined.
             'htmlBytesUnder6MbDesignBudget': _artifact_bytes <= _SIZE_BUDGET_BYTES,
             'htmlBytesVs6MbBudget': round(_artifact_bytes / _SIZE_BUDGET_BYTES, 3),
+            # The 8MB gate is the one that FAILS the build; report the margin
+            # explicitly so the headroom is visible instead of implied.
+            'htmlBytesVs8MbBuildGate': round(_artifact_bytes / _OVERSIZE_BYTES, 3),
+            'htmlBytesUnder8MbBuildGate': _artifact_bytes <= _OVERSIZE_BYTES,
         },
     }
     qc['qcPass'] = all(qc['assertions'].values())
-    qc_path = f'.tmp/reports/oracle-top39-qc-{date}.json'
+    # [2026-10-02] The QC artifact lands NEXT TO the card it describes, so a
+    # golden replay writes its own QC instead of overwriting the live one.
+    qc_path = os.path.join(
+        os.path.dirname(out) or '.', f'oracle-top39-qc-{date}.json'
+    )
     with open(qc_path, 'w', encoding='utf-8') as f:
         json.dump(qc, f, indent=2)
     failed = [k for k, v in qc['assertions'].items() if not v]

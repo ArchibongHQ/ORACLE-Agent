@@ -1,12 +1,11 @@
-"""[2026-08-29 C4] Regression tests for the Top-39 HTML renderer
+"""[2026-08-29 C4] Regression tests for the daily-picks HTML renderer
 (packages/runtime/scripts/render_top39_html.py).
 
 Locks the delivery-surface behaviours the owner depends on so they cannot
-silently break:
-  1. grouped multi-pick rendering (same-fixture picks share the fixture cell)
-  2. pick → fixture-analysis cross-links (D4: href matches the anchor id)
-  3. #40-just-outside reserves section renders when present and is omitted
-     when empty (C3)
+silently break. The newest group (2026-10-02 overhaul R5) pins the redesigned
+architecture: exactly four slip cards, a de-vigged "Fair p" column, ONE
+selection order across table/slips/highlights, the NO-BET variant and the size
+gate.
 
 Runs the real script as a subprocess against a seeded .tmp/top39_final_*.json
 inside pytest tmp_path, so nothing here touches the repo's real .tmp/ state.
@@ -34,12 +33,19 @@ def _candidate(home, away, market, ev=0.05):
         "away": away,
         "league": "Test League",
         "market": market,
-        "marketType": "over25",
+        "marketType": market.lower().replace(" ", "_"),
+        "kickoffUtc": "2026-01-15T15:00:00Z",
         "odds": 2.0,
         "modelProb": 0.55,
         "bookProb": 0.5,
+        # [2026-10-02 R1] marketFair is the DE-VIGGED probability. It is
+        # deliberately different from 1/odds (0.5), so a renderer that falls back
+        # to the raw implied fails the Fair-p assertion instead of passing by
+        # accident. This is the whole of defect 8.
+        "marketFair": 0.47,
+        "marketMargin": 0.0638,
         "ev": ev,
-        "edge": 0.05,
+        "edge": 0.08,
         "flagCount": 3,
         "flags": ["Flag A", "Flag B"],
         "dqs": 80,
@@ -64,6 +70,73 @@ def _candidate(home, away, market, ev=0.05):
             "runnerUpTally": 2.1,
             "lead": 1.3,
         },
+        # [2026-10-02 S1/S6] the track badge and the stake, both of which the
+        # redesigned table prints as named columns.
+        "track": "value",
+        "stakePct": 2,
+        "stakeCapPct": 2,
+        "conf": "B",
+    }
+
+
+def _slip_leg(row):
+    return {
+        "fixture": f"{row['home']} v {row['away']}",
+        "league": row.get("league"),
+        "market": row["market"],
+        "marketType": row["marketType"],
+        "modelProb": row["modelProb"],
+        "marketFair": row["marketFair"],
+        "odds": row["odds"],
+        "stakePct": row.get("stakePct"),
+        "track": row.get("track"),
+    }
+
+
+def _slip_policy(rows, omissions=None):
+    """A slipPolicy block with the four R2 codes, built from real board rows."""
+    full = [_slip_leg(r) for r in rows]
+    goals = [
+        _slip_leg(r) for r in rows
+        if re.search(r"over|under|goals|btts", r["market"], re.I)
+    ]
+    dc = [
+        _slip_leg(r) for r in rows
+        if re.search(r"double chance|\bdc\b", r["market"], re.I)
+    ]
+    return {
+        "mode": "on",
+        "codes": [
+            {
+                "kind": "full-board",
+                "label": f"Full Board ({len(full)})",
+                "legs": full,
+                "combinedOdds": 8.0,
+                "hitProbModel": 0.0123,
+                "hitProbFair": 0.0071,
+                "evModel": 0.18,
+            },
+            {
+                "kind": "goals-only",
+                "label": "Goals Only",
+                "legs": goals,
+                "combinedOdds": 4.0,
+                "hitProbModel": 0.11,
+                "hitProbFair": 0.09,
+                "evModel": 0.21,
+            },
+            {
+                "kind": "dc-only",
+                "label": "DC Only (1X/12/X2)",
+                "legs": dc,
+                "combinedOdds": 2.1,
+                "hitProbModel": 0.55,
+                "hitProbFair": 0.50,
+                "evModel": 0.15,
+            },
+        ],
+        "legs": full,
+        "omissions": omissions or [],
     }
 
 
@@ -112,6 +185,13 @@ def _payload():
         ],
         "gapManifest": [],
         "reserves": [_candidate("Ajax", "PSV", "Over 2.5", ev=0.03)],
+        "slipPolicy": _slip_policy(
+            [
+                _candidate("Arsenal", "Chelsea", "Over 2.5"),
+                _candidate("Arsenal", "Chelsea", "Double Chance 1X"),
+                _candidate("Barcelona", "Real Madrid", "Over 1.5"),
+            ]
+        ),
     }
 
 
@@ -188,7 +268,11 @@ def test_grouped_multi_pick_fixture_shares_one_fixture_cell(tmp_path):
     assert 'rowspan="2"' in html
     # Both grouped markets render, adjacent, without a duplicated fixture cell
     assert "Over 2.5" in html and "BTTS Yes" in html
-    assert html.count("Arsenal v Chelsea") <= 2  # fixture cell + report summary
+    # …and the table still spans the group with ONE fixture cell per fixture,
+    # scoped to the picks table so the reserves table cannot inflate the count.
+    block = re.search(r'<table class="pick-table">(.*?)</tbody>', html, re.DOTALL).group(1)
+    assert block.count('class="tp-fx"') == 2  # Arsenal v Chelsea, Barcelona v RM
+    assert block.count('class="tp-multi"') == 1  # only the grouped fixture
 
 
 def test_pick_rows_cross_link_to_fixture_report_anchors(tmp_path):
@@ -202,10 +286,13 @@ def test_pick_rows_cross_link_to_fixture_report_anchors(tmp_path):
 
 def test_reserves_section_renders_when_present(tmp_path):
     html = _render(tmp_path)
-    assert "Just outside the Top-50" in html
+    # [2026-10-02 R3] "Top 50" is retired everywhere; the reserves section is
+    # named against the board, not a ceiling that no longer exists.
+    assert "Just outside the board" in html
+    assert "Top 50" not in html
+    assert "Top-50" not in html
     assert "Ajax v PSV" in html
-    # Reserve ranks continue after the Top-39 (#40 for a 39-row slate is
-    # generic; here the payload has 3 picks so the reserve is #4)
+    # Reserve ranks continue after the board (3 picks here ⇒ the reserve is #4)
     assert "#4" in html
 
 
@@ -213,7 +300,7 @@ def test_reserves_section_omitted_when_empty(tmp_path):
     payload = _payload()
     payload["reserves"] = []
     html = _render(tmp_path, payload)
-    assert "Just outside the Top-39" not in html
+    assert "Just outside the board" not in html
 
 
 # ── [2026-09-03 owner directive] Full raw scraped data per fixture ──────────────
@@ -237,8 +324,11 @@ def _raw_fixture(home, away, league="Test League", markets=100):
                 "btts": {"yes": None, "no": None},
                 "allMarkets": [
                     {
-                        "id": "m1",
-                        "desc": "Both halves over 1.5",
+                        # [2026-10-02 R2] id "1" is in EVALUATED_MARKET_IDS (1X2),
+                        # so this market is one the engine actually evaluates and
+                        # therefore one the card still embeds.
+                        "id": "1",
+                        "desc": "Full Time Result",
                         "group": "g1",
                         "specifier": None,
                         "outcomes": [{"id": "o1", "desc": "Over", "odds": "5.5"}],
@@ -294,7 +384,9 @@ def _payload_with_raw():
 
 def test_all_scraped_fixtures_render_full_raw_data(tmp_path):
     html = _render(tmp_path, _payload_with_raw())
-    assert "All scraped fixtures (2)" in html
+    # [2026-10-02 R1 §10] the section is "All fixtures" (one row each with
+    # status + reason, then the collapsed full payloads).
+    assert "All fixtures (2)" in html
     assert "fr-rawstats" in html and "fr-rawodds" in html
     for label in (
         "Scoring/conceding",
@@ -308,14 +400,19 @@ def test_all_scraped_fixtures_render_full_raw_data(tmp_path):
         "O/U hit-rate",
         "Rest days",
         "Stats coverage",
-        "Full markets catalogue",
-        "Raw scrape JSON (full payload, nothing omitted)",
+        # [2026-10-02 R2] the block now says what it embeds: the markets the
+        # ENGINE evaluated, with the count and the sibling-catalogue pointer.
+        "Markets the engine evaluated",
+        "Scrape JSON — every market the engine evaluated",
         "Additional scraped fields (catch-all)",
     ):
-        assert label in html
+        assert label in html, label
     # every scraped fixture gets its own dropdown, engine-analyzed or not
     assert html.count('class="fr"') >= 2
     assert "Everton v Brighton" in html
+    # R1 §10: one row per fixture with its status, before the collapsibles.
+    assert '<th>The single bar it failed</th>' not in html  # near-miss table only
+    assert "<td>ANALYZED</td>" in html or ">ANALYZED<" in html
 
 
 def test_raw_fixture_without_engine_report_still_renders(tmp_path):
@@ -390,7 +487,7 @@ def test_audit_consumed_count_matches_manifest(tmp_path):
 
 def test_old_payload_without_raw_fixtures_degrades(tmp_path):
     html = _render(tmp_path)
-    assert "All scraped fixtures (2)" in html
+    assert "All fixtures (2)" in html
     # the CSS defines the class; the RENDERED raw-stats div must be absent
     assert '<div class="fr-rawstats">' not in html
 
@@ -488,7 +585,9 @@ def test_ht_and_news_chips_render(tmp_path):
         "supported": False,
     }
     html = _render(tmp_path, payload)
-    assert "⏱ HT 3/3" in html
+    # [2026-10-02 R1] the half-time confluence chip reads "1H" (the other two
+    # counters are "goals" and "corners"), so all three labels are comparable.
+    assert "⏱ 1H 3/3" in html
     assert "FH share ≥55%" in html  # tooltip evidence, verbatim
     assert "📰 news ×4 ✓" in html
     assert "📰 news ×3 CONFLICT" in html
@@ -499,7 +598,7 @@ def test_news_chips_omitted_when_news_absent(tmp_path):
     # its own "News intelligence" block (pre-existing), so scope to the card.
     html = _render(tmp_path)
     assert "📰 news ×" not in html
-    assert "⏱ HT" not in html
+    assert "⏱ 1H" not in html
 
 
 def test_raw_dump_compact_no_pretty_print(tmp_path):
@@ -523,9 +622,11 @@ def test_raw_dump_is_valid_json_immune_to_script_breakout(tmp_path):
     )
     html, qc = _render_with_qc(tmp_path, payload)
     assert "<\\/script>" in html
-    # exactly one REAL closing tag per embedded block (2 fixtures → 2 scripts,
+    # exactly ONE real closing tag per embedded block (2 fixtures → 2 scripts,
     # none injected by payload content)
-    assert html.count("</script>") <= html.count('<script type="application/json"')
+    assert html.count("</script>") == html.count(
+        '<script type="application/json"'
+    ) + 1  # +1 = the card's own tap-to-copy handler
     assert qc["assertions"]["rawDumpCompact"] is True
 
 
@@ -551,10 +652,16 @@ def test_t3_filler_flag_and_stake_render_inline(tmp_path):
     html = _render(tmp_path, payload)
     # [2026-09-19 re-scope] fillerTier3 is no longer "included to reach the 50
     # slate" (the slate pads with nothing) — it renders as an honest LOW-TIER
-    # stake warning instead.
+    # stake warning inside the Stake column. [2026-10-02 R4] a sub-1% stake
+    # keeps two decimals, because that is the number an owner mistypes.
     assert "LOW-TIER" in html
     assert "T3 FILLER" not in html
-    assert "stake 0.25%" in html and "(cap 0.25%)" in html
+    assert "0.25%" in html
+    assert "late single only" not in html
+    # A row stamped lateSingleOnly says so inline in the same column.
+    payload["selectedTop39"][1]["lateSingleOnly"] = True
+    html2 = _render(tmp_path, payload)
+    assert "late single only" in html2
 
 
 # ── [2026-09-05 Phase 3] renderer audit + INSUFFICIENT markers ─────────────────
@@ -898,8 +1005,11 @@ def test_episode1_panels_state_absence_when_censuses_missing(tmp_path):
     assert "Price Integrity" in html
     assert "Mispricing Report" in html
     assert "Null Map" in html
-    # 4 census panels + EP2-6 shadow-census + EP2-8 staking + EP2-11 governance, absent.
-    assert html.count("Not computed this run") == 7
+    # 4 census panels + EP2-6 shadow-census + EP2-11 governance = 6 stated
+    # absences. [2026-10-02 B1] the EP2-8 staking layer is NOT among them on a
+    # post-B1 payload: it renders the "Superseded by R2" note instead (pinned by
+    # test_staking_section_states_supersession_on_a_post_b1_payload).
+    assert html.count("Not computed this run") == 6
 
 
 def test_governance_panel_omits_details_on_pre_ep2_11_payload(tmp_path):
@@ -971,7 +1081,10 @@ def test_harness_badge_degrades_when_new_summaries_absent(tmp_path):
 
 def test_kickoff_gate_header_and_column_render_when_stamped(tmp_path):
     # [EP2-7] A stamped payload renders the still-to-play split plus the
-    # per-row bettable-by deadline.
+    # per-row bettable-by deadline. [2026-10-02 R1] the deadline moved out of
+    # its own table column (the column set is now fixed at 14 named columns)
+    # and into the per-row Evidence receipt, which is where the rest of the
+    # row's provenance lives.
     payload = _payload()
     payload["kickoffGate"] = {
         "nowUtc": "2026-01-15T09:00:00Z",
@@ -987,31 +1100,33 @@ def test_kickoff_gate_header_and_column_render_when_stamped(tmp_path):
     assert "Kickoff gate" in html
     assert "Still to play: <b>2/3</b>" in html
     assert "skipped started: <b>1</b>" in html
-    assert "Bettable by" in html
-    assert "by 2026-01-15 14:15" in html
+    assert "Bettable by:" in html
+    assert "2026-01-15 14:15 UTC" in html
+    # the KO column is WAT, not UTC — 15:00Z is 16:00 WAT
+    assert '<td class="tp-ko">Thu 16:00</td>' in html
 
 
 def test_kickoff_gate_states_absence_when_unstamped(tmp_path):
     # [EP2-7] A pre-EP2-7 payload (no kickoffGate key, no row stamps) states
-    # the absence — header line present, column cells em-dashes.
+    # the absence — header line present, per-row cells state the gap.
     html = _render(tmp_path)
     assert "Kickoff gate" in html
     assert "Not stamped this run" in html
-    assert "Bettable by" in html
+    assert "Bettable by: — not stamped" in html
 
 
 def test_variance_column_and_mix_render_when_stamped(tmp_path):
-    # [EP2-9] Stamped rows render the band cell; the mix line counts them.
+    # [EP2-9] Stamped rows render the band; the mix line counts them. [R1] the
+    # band rides the Evidence receipt rather than a 15th table column.
     payload = _payload()
     payload["selectedTop39"][0]["varianceBand"] = "low"
     payload["selectedTop39"][1]["varianceBand"] = "med"
     payload["selectedTop39"][2]["varianceBand"] = "high"
     html = _render(tmp_path, payload)
-    assert "Variance" in html
-    assert '<td class="tp-var">low</td>' in html
-    assert '<td class="tp-var">med</td>' in html
-    assert '<td class="tp-var">high</td>' in html
     assert "Variance mix" in html
+    assert "Variance band: low" in html
+    assert "Variance band: med" in html
+    assert "Variance band: high" in html
     assert "low <b>1</b>" in html
     assert "med <b>1</b>" in html
     assert "high <b>1</b>" in html
@@ -1019,11 +1134,11 @@ def test_variance_column_and_mix_render_when_stamped(tmp_path):
 
 def test_variance_states_absence_when_unstamped(tmp_path):
     # [EP2-9] ORACLE_VARIANCE_BAND off ⇒ no row carries the key: the mix
-    # line states the absence and every cell is an em-dash.
+    # line states the absence and no per-row band line renders.
     html = _render(tmp_path)
     assert "Variance mix" in html
     assert "Not stamped this run (ORACLE_VARIANCE_BAND off)" in html
-    assert '<td class="tp-var">—</td>' in html
+    assert "Variance band:" not in html
 
 
 def test_corr_column_and_evidence_block_render_when_stamped(tmp_path):
@@ -1038,18 +1153,23 @@ def test_corr_column_and_evidence_block_render_when_stamped(tmp_path):
         "real xG data",
     ]
     html = _render(tmp_path, payload)
-    assert "Corr" in html
-    assert '<td class="tp-corr">3/7</td>' in html
+    # [2026-10-02 R1] the Evidence cell is a short human string PLUS the full
+    # receipt behind it: the corroboration tally leads, the reason strings
+    # follow, and nothing on the row is synthesised.
+    assert '<span class="tp-corr">3/7</span>' in html
     assert '<details class="tp-evidence">' in html
+    assert "3/7 corroborated" in html
     assert "H2H overs trend" in html
+    assert "venue scoring rates" in html
 
 
 def test_corr_states_absence_when_unstamped(tmp_path):
-    # [EP2-5a] A pre-EP2-5a payload states the absence in both the column
-    # and the evidence block — never a guessed count.
+    # [EP2-5a] A pre-EP2-5a payload states the absence in the receipt — never a
+    # guessed count. The row still shows what it does carry (the tally), so the
+    # Evidence column is not blank.
     html = _render(tmp_path)
-    assert '<td class="tp-corr">—</td>' in html
-    assert "no reason strings stamped (pre-EP2-5a row)" in html
+    assert '<span class="tp-corr">—</span>' in html
+    assert "no reason strings stamped on this row" in html
 
 
 def _policy_payload():
@@ -1152,9 +1272,21 @@ def test_staking_section_renders_shadow_slip(tmp_path):
 
 def test_staking_section_states_absence_when_off(tmp_path):
     # [EP2-8] ORACLE_SLIP_POLICY off ⇒ stated absence.
-    html = _render(tmp_path)
+    payload = _payload()
+    payload.pop("slipPolicy")
+    html = _render(tmp_path, payload)
     assert "Staking — Step-7 slip" in html
     assert "Not computed this run (ORACLE_SLIP_POLICY off)" in html
+
+
+def test_staking_section_states_supersession_on_a_post_b1_payload(tmp_path):
+    # [2026-10-02 R2/B1] the four codes replaced the singles + builders. A
+    # payload that carries only the new shape says so instead of rendering the
+    # old tables empty.
+    html = _render(tmp_path, _payload())
+    assert "Step-7 singles/builders layer" in html
+    assert "Superseded by owner ruling R2" in html
+    assert "Singles volume layer" not in html
 
 
 # -- [2026-09-05 Phase 9 SS12.3] protocol trace line renders per fixture ----------
@@ -1303,7 +1435,11 @@ def test_ste_sentence_emitted_per_pick(tmp_path):
     assert "Select Over 2.5 because 3 data points agree, most support of all markets on this fixture." in html
 
 
-def test_top5_by_merit_not_position(tmp_path):
+def test_top5_highlights_are_the_head_of_the_selection_order(tmp_path):
+    # [2026-10-02 R4] The old highlight list re-sorted by classification, so it
+    # put the positionally-6th pick at position 1 while the table's #1 was a
+    # different row — four orders on one page. Now there is ONE order and the
+    # highlights are its head, in board order, whatever the classification says.
     payload = _payload()
     payload["selectedTop39"] = [
         _graded_candidate("Alpha", "A2", "Over 3.5", "Consider", 1, ev=0.01),
@@ -1314,20 +1450,44 @@ def test_top5_by_merit_not_position(tmp_path):
         _graded_candidate("Zeta", "Z2", "DC 1X", "STRONGLY Recommended", 9, ev=0.09),
     ]
     html = _render(tmp_path, payload)
-    hl = html.split('<div class="hl">')[1].split("</div>")[0]
-    assert "Zeta" in hl  # positionally 6th, merit 1st — must be highlighted
-    assert "Alpha" not in hl  # positionally 1st, merit last — must not be
+    hl = html.split('<section id="highlights"')[1].split("</section>")[0]
+    listed = re.findall(r"<li>#(\d+) ", hl)
+    assert listed == ["1", "2", "3", "4", "5"]  # the head of the ONE order
+    assert "#1 Alpha v A2" in hl
+    # Zeta (positionally 6th, merit 1st) is NOT promoted into the top 5.
+    assert "Zeta" not in hl
 
 
-def test_strong_bar_line_shows_both_numbers_and_confidence(tmp_path):
+def test_bar_threshold_is_withheld_below_100_settled_rows(tmp_path):
+    # [2026-10-02 R4] A threshold derived from 36 settled rows is not a finding.
+    # The verdict text is replaced by the size of its own basis.
     (tmp_path / "docs").mkdir(parents=True, exist_ok=True)
     (tmp_path / "docs" / "strong_bar_calibration.json").write_text(
         json.dumps({"overall_gt": 85, "prob_gt": 0.65, "ledgerRows": 36, "confidence": "low"}),
         encoding="utf-8",
     )
     html = _render(tmp_path)
+    assert "calibrating — n = 36 settled rows" in html
+    assert "below the 100 needed to publish a threshold" in html
+    assert "bar: score &gt; 85 AND prob &gt; 65%" not in html
+    assert "Strongly Rec" not in html
+    # The legacy verdict-table column is relabelled on the same basis.
+    assert "Model p claimed (calibrating — n = 36)" in html
+    assert "Prob Score" not in html
+
+
+def test_bar_threshold_publishes_at_100_settled_rows_and_above(tmp_path):
+    # Past the 100-row basis the threshold is a real measurement and prints.
+    (tmp_path / "docs").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "docs" / "strong_bar_calibration.json").write_text(
+        json.dumps({"overall_gt": 85, "prob_gt": 0.65, "ledgerRows": 140, "confidence": "high"}),
+        encoding="utf-8",
+    )
+    html = _render(tmp_path)
     assert "bar: score &gt; 85 AND prob &gt; 65%" in html
-    assert "36 settled rows, low confidence" in html
+    assert "140 settled rows, high confidence" in html
+    assert "Strongly Rec" in html
+    assert "calibrating — n = 36" not in html
 
 
 def test_fr_answer_retained_inside_audit_expander(tmp_path):
