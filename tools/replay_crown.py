@@ -6,11 +6,19 @@ directory of JSON files, each {"fixture": str, "candidates": [...]} with
 candidate dicts carrying familyGroup/marketId/weightedSupport/edgePpShrunk/
 score/bookOdds (the crown contract).
 
-History note (honest): no archived Python candidate sets predate this tool,
-so a 20-slate back-replay is impossible today. Accrual procedure (see
-PROMOTION_CHECKLIST.md): archive each date's candidate pools alongside the
-sidecar; replay when >=20 slate-dirs exist. Until then this runs on
-whatever sets exist (empty dir => exit 0 "no data", never a fake verdict).
+History note (honest): no archived Python candidate sets predate this tool, so
+a back-replay of earlier dates is impossible and history starts at the first
+accrual. Replay at >=20 slate-dirs: report agreement rate + mean-EV delta; until
+then this runs on whatever exists (empty dir => exit 0 "no data", never a fake
+verdict).
+
+Accrual: packages/runtime/src/top39Pipeline.ts writes
+.tmp/oracle_engine/replay_sets/<date>.json after the board artifact lands (its
+buildReplaySets block), from the Python board's own rows. A fixture pool whose
+crown returns "" in a mode is counted separately and EXCLUDED from the
+agreement rate — two empty champions agreeing is not evidence. Every candidate
+field is read with a default, so a partial recorded set degrades (crowns less)
+instead of crashing.
 
 Usage:
   python tools/replay_crown.py --sets-dir .tmp/oracle_engine/replay_sets
@@ -23,9 +31,28 @@ import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+# Repo root, not tools/ — `from tools.oracle_engine import ...` needs the parent
+# on the path (house convention, cf. tools/reliability_curves.py). The previous
+# insert of tools/ alone made the documented `python tools/replay_crown.py`
+# invocation die with ModuleNotFoundError before it could report anything.
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from tools.oracle_engine import crown_fixture  # noqa: E402
+
+
+def _champ_counts(sup: dict, evm: dict) -> tuple[int, int, int]:
+    """(agreements, total crownable fixtures, no-crown fixtures)."""
+    agree = empty = 0
+    for f, s in sup.get("champs", {}).items():
+        e = evm.get("champs", {}).get(f)
+        if not s and not e:
+            empty += 1
+            continue
+        if s == e:
+            agree += 1
+    return agree, len(sup.get("champs", {})) - empty, empty
 
 
 def load_sets(sets_dir: Path) -> list[dict]:
@@ -40,6 +67,11 @@ def load_sets(sets_dir: Path) -> list[dict]:
         items = d if isinstance(d, list) else d.get("fixtures", [])
         out.extend(x for x in items if isinstance(x, dict) and x.get("candidates"))
     return out
+
+
+def count_slate_dirs(sets_dir: Path) -> int:
+    """Recorded slate-dates on disk — the checklist replays at >=20."""
+    return len(list(sets_dir.glob("*.json"))) if sets_dir.is_dir() else 0
 
 
 def run_mode(fixture_sets: list[dict], mode: str) -> dict:
@@ -61,19 +93,26 @@ def run_mode(fixture_sets: list[dict], mode: str) -> dict:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Compare crown modes on recorded sets.")
     ap.add_argument("--sets-dir", default=".tmp/oracle_engine/replay_sets")
+    ap.add_argument("--min-slates", type=int, default=20,
+                    help="checklist gate: report-only below this many recorded dates")
     args = ap.parse_args(argv)
-    fixture_sets = load_sets(Path(args.sets_dir))
+    sets_dir = Path(args.sets_dir)
+    fixture_sets = load_sets(sets_dir)
+    slates = count_slate_dirs(sets_dir)
     if not fixture_sets:
         print(f"[replay-crown] no recorded sets in {args.sets_dir} — accrue per PROMOTION_CHECKLIST.md")
         return 0
     sup = run_mode(fixture_sets, "support")
     evm = run_mode(fixture_sets, "ev")
-    agree = sum(1 for f in sup["champs"] if sup["champs"][f] == evm["champs"].get(f))
-    total = len(sup["champs"])
-    print(f"[replay-crown] fixtures={total} agreement={agree}/{total} "
-          f"({agree / total * 100:.1f}%)")
+    agree, total, empty = _champ_counts(sup, evm)
+    rate = (agree / total * 100) if total else 0.0
+    print(f"[replay-crown] fixtures={total} agreement={agree}/{total} ({rate:.1f}%)"
+          + (f" — {empty} fixture(s) crowned nothing in either mode (excluded)" if empty else ""))
     print(f"[replay-crown] mean pick EV: support={sup['mean_ev']:.4f} ev={evm['mean_ev']:.4f} "
           f"(n={sup['picks']}/{evm['picks']})")
+    if slates < args.min_slates:
+        print(f"[replay-crown] BELOW GATE: {slates} recorded date(s) < {args.min_slates} — "
+              f"report only, not a promotion verdict")
     return 0
 
 

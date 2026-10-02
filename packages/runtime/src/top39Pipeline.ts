@@ -291,6 +291,236 @@ export function recordPythonEngineRun(root: string, date: string, ok: boolean): 
   return pythonEngineHealth(history);
 }
 
+// ── [Crown-replay accrual] Per-fixture candidate-set archive ────────────────
+// tools/replay_crown.py (PROMOTION_CHECKLIST §Crown-mode shadow procedure)
+// replays support-mode vs ev-mode crowns over RECORDED per-fixture candidate
+// sets at .tmp/oracle_engine/replay_sets/<date>.json. Nothing wrote those sets,
+// so the ">=20 slate-dirs" replay had no input and history could not start.
+// This block is that writer.
+//
+// The recorded pool is the PYTHON board's own rows (top39 + reserves): those
+// carry the full crown contract (familyGroup/marketId/weightedSupport/
+// edgePpShrunk/score/bookOdds/ev/evShrunk). The TS slate rows do NOT (no
+// weightedSupport, no edgePpShrunk, no marketId), and an under-specified pool
+// is worse than no pool: ev-mode ranks on edgePpShrunk, so a TS-only pool would
+// crown nothing and then report a vacuous ""=="" mode agreement. Rows that
+// lack the contract are therefore COUNTED and dropped — never guessed at, and
+// never fabricated as zeros (an absent ev is omitted, not written as 0).
+export function replaySetsDir(root: string): string {
+  return join(root, ".tmp", "oracle_engine", "replay_sets");
+}
+
+/** Accrual kill-switch, ORACLE_REPLAY_ACCRUAL=off|false|0 (default ON — the
+ *  accrual is the whole point of the block; the switch exists so the owner can
+ *  stop writing without a code change). */
+export function replayAccrualEnabled(raw: string | undefined): boolean {
+  const v = (raw ?? "").trim().toLowerCase();
+  return v !== "off" && v !== "false" && v !== "0";
+}
+
+/** Read the Python board's RESERVES — candidates that qualified but missed the
+ *  top-39 cut, i.e. the rest of the pool the crown actually saw. Deliberately
+ *  its own loader rather than an extra key on loadPythonBoard: that function's
+ *  return shape is pinned by the pre-slate merge call site and its tests, and
+ *  the crown pool wants MORE rows than the board merge does. Null on any miss. */
+export function loadPythonBoardReserves(
+  root: string,
+  date: string
+): Array<Record<string, unknown>> | null {
+  try {
+    const p = join(root, ".tmp", "oracle_engine", `oracle_indep_top39_${date}.json`);
+    if (!existsSync(p)) return null;
+    const parsed = JSON.parse(readFileSync(p, "utf8")) as { reserves?: unknown };
+    return Array.isArray(parsed.reserves)
+      ? (parsed.reserves as Array<Record<string, unknown>>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One recorded candidate in the shape replay_crown.py's crown_fixture reads.
+ *  ev/evShrunk are optional because they are absent on a row that never had
+ *  them — the crown's EV means stay honest rather than counting a fake 0. */
+export interface ReplayCandidate {
+  familyGroup: string;
+  marketId: string;
+  weightedSupport: number;
+  edgePpShrunk: number;
+  score: number;
+  bookOdds: number;
+  ev?: number;
+  evShrunk?: number;
+  marketName: string;
+  specifier: string;
+  selection: string;
+  origin: "top39" | "reserve";
+}
+
+export interface ReplayFixtureSet {
+  /** `${home} v ${away}` — the label replay_crown.py keys its champion map on. */
+  fixture: string;
+  home: string;
+  away: string;
+  league: string | null;
+  candidates: ReplayCandidate[];
+}
+
+export interface ReplaySetsPayload {
+  date: string;
+  generatedAt: string;
+  producer: string;
+  consumer: string;
+  /** The crown contract this file carries, stated in the artifact itself. */
+  contract: string[];
+  census: {
+    rowsIn: number;
+    fixtures: number;
+    candidates: number;
+    /** Rows dropped for lacking the crown contract (or a fixture identity). */
+    skippedRows: number;
+    /** Fixtures whose every row was dropped ⇒ no pool recorded for them. */
+    skippedFixtures: number;
+  };
+  fixtures: ReplayFixtureSet[];
+}
+
+const REPLAY_CROWN_CONTRACT = [
+  "familyGroup",
+  "marketId",
+  "weightedSupport",
+  "edgePpShrunk",
+  "score",
+  "bookOdds",
+  "ev",
+  "evShrunk",
+];
+
+function replayNum(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+function replayText(v: unknown): string {
+  return typeof v === "string" ? v.trim() : String(v ?? "").trim();
+}
+
+/** Pure: build one date's replay payload from the Python board's candidate
+ *  rows. No clock, no I/O (the caller passes generatedAt) — this is the test
+ *  seam for the writer's shape. Rows keep first-seen order (top39 before
+ *  reserves), fixtures keep first-seen order, so two runs of the same board
+ *  produce byte-identical files. */
+export function buildReplaySets(
+  date: string,
+  top39: ReadonlyArray<Record<string, unknown>>,
+  opts?: { reserves?: ReadonlyArray<Record<string, unknown>>; generatedAt?: string }
+): ReplaySetsPayload {
+  const reserves = opts?.reserves ?? [];
+  const pools = new Map<string, ReplayFixtureSet>();
+  const seen = new Set<string>();
+  let candidates = 0;
+  let skippedRows = 0;
+  for (const [origin, rows] of [
+    ["top39", top39],
+    ["reserve", reserves],
+  ] as Array<["top39" | "reserve", ReadonlyArray<Record<string, unknown>>]>) {
+    for (const row of rows) {
+      const home = replayText(row.home);
+      const away = replayText(row.away);
+      const familyGroup = replayText(row.familyGroup);
+      const weightedSupport = replayNum(row.weightedSupport);
+      const edgePpShrunk = replayNum(row.edgePpShrunk);
+      const score = replayNum(row.score);
+      const bookOdds = replayNum(row.bookOdds);
+      if (!home || !away || !familyGroup) {
+        skippedRows++;
+        continue;
+      }
+      // The four fields BOTH crown modes rank on. Without them the row cannot
+      // be ranked honestly in either mode, so it is dropped, not zero-filled.
+      if (weightedSupport == null || edgePpShrunk == null || score == null || bookOdds == null) {
+        skippedRows++;
+        continue;
+      }
+      const marketName = replayText(row.marketName);
+      const specifier = replayText(row.specifier);
+      const selection = replayText(row.selection);
+      const marketId = replayText(row.marketId);
+      // De-dup: the same candidate can reach both lists when a re-run reshuffles
+      // the top-39 cut — one pool entry per candidate, never two.
+      const rowKey = `${home}|${away}|${marketId}|${marketName}|${specifier}|${selection}`;
+      if (seen.has(rowKey)) continue;
+      seen.add(rowKey);
+      const ev = replayNum(row.ev);
+      const evShrunk = replayNum(row.evShrunk);
+      const candidate: ReplayCandidate = {
+        familyGroup,
+        marketId,
+        weightedSupport,
+        edgePpShrunk,
+        score,
+        bookOdds,
+        ...(ev != null ? { ev } : {}),
+        ...(evShrunk != null ? { evShrunk } : {}),
+        marketName,
+        specifier,
+        selection,
+        origin,
+      };
+      const key = `${normTeam(home)}|${normTeam(away)}`;
+      const pool = pools.get(key);
+      if (pool) {
+        pool.candidates.push(candidate);
+      } else {
+        const league = replayText(row.league);
+        pools.set(key, {
+          fixture: `${home} v ${away}`,
+          home,
+          away,
+          league: league || null,
+          candidates: [candidate],
+        });
+      }
+      candidates++;
+    }
+  }
+  const fixtures = [...pools.values()];
+  return {
+    date,
+    generatedAt: opts?.generatedAt ?? new Date().toISOString(),
+    producer: "packages/runtime/src/top39Pipeline.ts (buildReplaySets)",
+    consumer: "tools/replay_crown.py --sets-dir .tmp/oracle_engine/replay_sets",
+    contract: [...REPLAY_CROWN_CONTRACT],
+    census: {
+      rowsIn: top39.length + reserves.length,
+      fixtures: fixtures.length,
+      candidates,
+      skippedRows,
+      skippedFixtures: top39.length + reserves.length - candidates - skippedRows,
+    },
+    fixtures,
+  };
+}
+
+/** Persist one date's replay sets. Best-effort by contract: any failure
+ *  returns null (the card still ships) and a non-date string is refused
+ *  outright, so a bad `date` can never escape the sets directory. */
+export function writeReplaySets(
+  root: string,
+  date: string,
+  payload: ReplaySetsPayload
+): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  try {
+    const dir = replaySetsDir(root);
+    mkdirSync(dir, { recursive: true });
+    const p = join(dir, `${date}.json`);
+    writeFileSync(p, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
+    return p;
+  } catch {
+    return null;
+  }
+}
+
 export interface Top39PipelineResult {
   date: string;
   jsonPath: string;
@@ -1451,6 +1681,42 @@ export async function runTop39Pipeline(
       );
     } catch (err) {
       process.stdout.write(`[pipeline] python-shadow skipped: ${String(err).slice(0, 200)}\n`);
+    }
+  }
+
+  // [Crown-replay accrual] Archive this date's per-fixture candidate pools so
+  // tools/replay_crown.py has an input for the >=20-slate-dir replay
+  // (PROMOTION_CHECKLIST §Crown-mode shadow procedure). Best-effort exactly
+  // like the python-shadow hook above, and placed after it: the board artifact
+  // has already landed, a plain writeFileSync is used (no subprocess ⇒ no
+  // stdio/timeout surface), and nothing here is read by delivery. The source is
+  // the board's OWN rows — pre-slate when ORACLE_PYTHON_ENGINE=on merged them,
+  // else the artifact the shadow run just wrote — so what is recorded is the
+  // pool the crown actually saw. No board ⇒ nothing recorded (never a
+  // synthetic empty set that would inflate the slate count).
+  if (replayAccrualEnabled(process.env.ORACLE_REPLAY_ACCRUAL)) {
+    const shadowRan = pythonMode !== "on" && !harnessFailed;
+    const accrualBoard = pythonBoard ?? (shadowRan ? loadPythonBoard(root, date) : null);
+    if (accrualBoard != null) {
+      const reserves = loadPythonBoardReserves(root, date) ?? [];
+      const replay = buildReplaySets(date, accrualBoard, { reserves });
+      if (replay.census.candidates === 0) {
+        process.stdout.write("[pipeline] replay-accrual: no candidate rows — nothing recorded\n");
+      } else {
+        const replayPath = writeReplaySets(root, date, replay);
+        process.stdout.write(
+          replayPath != null
+            ? `[pipeline] replay-accrual: ${replay.census.fixtures} fixtures / ` +
+                `${replay.census.candidates} candidates → ${replayPath}` +
+                (replay.census.skippedRows > 0
+                  ? ` (${replay.census.skippedRows} row(s) lacked the crown contract — dropped)`
+                  : "") +
+                "\n"
+            : "[pipeline] replay-accrual write failed — skipped (never blocks delivery)\n"
+        );
+      }
+    } else {
+      process.stdout.write("[pipeline] replay-accrual: no python board — nothing recorded\n");
     }
   }
 
