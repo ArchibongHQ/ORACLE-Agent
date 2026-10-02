@@ -11,6 +11,7 @@ Usage:  python -m tools.oracle_engine.oracle_indep_run [YYYY-MM-DD]
 """
 from __future__ import annotations
 
+import gzip
 import json
 import os
 import sys
@@ -69,8 +70,25 @@ def _now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def load_events(date: str | None) -> tuple[list[dict], dict]:
-    data = json.loads(SIDECAR.read_text(encoding="utf-8"))
+def _parse_now(raw: str | None) -> datetime:
+    """[2026-10-02 overhaul P0/G1] `--now <iso>` freezes the clock so a replay
+    reproduces the ship-time kickoff gate. `Z` and `+00:00` are both accepted;
+    a naive stamp is read as UTC."""
+    if not raw:
+        return _now_utc()
+    dt = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
+def load_events(date: str | None, sidecar: str | Path | None = None) -> tuple[list[dict], dict]:
+    """Read the fixture slate. `sidecar` overrides the live daily path (the
+    golden replay points it at the frozen capture); defaults unchanged."""
+    path = Path(sidecar) if sidecar is not None else SIDECAR
+    if path.suffix == ".gz":
+        with gzip.open(path, "rt", encoding="utf-8") as fh:
+            data = json.load(fh)
+    else:
+        data = json.loads(path.read_text(encoding="utf-8"))
     events = data.get("events") or []
     if date:
         day = date
@@ -1111,10 +1129,35 @@ def render_markdown(out: dict) -> str:
     return "\n".join(L) + "\n"
 
 
+def _parse_argv(argv: list[str]) -> tuple[str | None, str | None, str | None]:
+    """[2026-10-02 overhaul P0/G1] Positional `date` plus optional
+    `--sidecar <path>` (frozen capture) and `--now <iso>` (frozen clock).
+    Backwards-compatible: `python -m tools.oracle_engine.oracle_indep_run` and
+    `… <date>` behave exactly as before."""
+    date: str | None = None
+    sidecar: str | None = None
+    now: str | None = None
+    i = 1
+    while i < len(argv):
+        a = argv[i]
+        if a == "--sidecar" and i + 1 < len(argv):
+            sidecar = argv[i + 1]
+            i += 2
+        elif a == "--now" and i + 1 < len(argv):
+            now = argv[i + 1]
+            i += 2
+        elif date is None:
+            date = a
+            i += 1
+        else:
+            raise SystemExit(f"unexpected argument: {a}")
+    return date, sidecar, now
+
+
 def main(argv: list[str]) -> int:
-    date = argv[1] if len(argv) > 1 else None
-    now = _now_utc()
-    events, meta = load_events(date)
+    date, sidecar, now_raw = _parse_argv(argv)
+    now = _parse_now(now_raw)
+    events, meta = load_events(date, sidecar)
     date = meta["date"]
 
     statuses: dict[str, int] = {}

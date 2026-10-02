@@ -463,8 +463,11 @@ def _episode1_panels(data):
 
 def main():
     date = sys.argv[1] if len(sys.argv) > 1 else datetime.now(timezone.utc).strftime('%Y-%m-%d')
-    src = f'.tmp/top39_final_{date}.json'
-    out = f'.tmp/reports/oracle-top39-bets-{date}.html'
+    # [2026-10-02 - overhaul P0/G1] Optional positional src/out so the golden
+    # replay renders from its own directory. Omitted => the live paths,
+    # byte-identical to before.
+    src = sys.argv[2] if len(sys.argv) > 2 else f'.tmp/top39_final_{date}.json'
+    out = sys.argv[3] if len(sys.argv) > 3 else f'.tmp/reports/oracle-top39-bets-{date}.html'
 
     if not os.path.exists(src):
         print(f"ERROR: {src} not found. Run scripts/top39_runner.mjs {date} first.")

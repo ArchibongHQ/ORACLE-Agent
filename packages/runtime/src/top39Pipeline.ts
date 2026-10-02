@@ -667,14 +667,30 @@ export interface Top39PipelineOpts {
   skipRender?: boolean;
   /** Python binary for the renderer. */
   pythonBin?: string;
+  /** [2026-10-02 — overhaul P0/G1] Pre-built fixture index. The golden-replay
+   *  CLI injects the frozen 2026-10-02 sidecar here so a replay never reads
+   *  (or is shadowed by) the live daily sidecar / lake / feed tier. Absent ⇒
+   *  the normal loadSportyBetIndex chain runs, byte-identical to before. */
+  index?: Awaited<ReturnType<typeof loadSportyBetIndex>>;
+  /** [2026-10-02 — overhaul P0/G1] Redirect every artifact this run writes
+   *  (board JSON, archive, booking, learning, HTML) into this directory
+   *  instead of `<root>/.tmp`. Used by the replay so a golden run never
+   *  overwrites (or is archived beside) today's live artifacts. */
+  outDir?: string;
 }
 
 export async function runTop39Pipeline(
   opts: Top39PipelineOpts
 ): Promise<Top39PipelineResult | null> {
   const { date, root } = opts;
-  const index = await loadSportyBetIndex(date);
+  // [2026-10-02 — overhaul P0/G1] An injected index (golden replay) bypasses
+  // the load chain entirely; otherwise this is the unchanged live path.
+  const index = opts.index ?? (await loadSportyBetIndex(date));
   if (!index?.events?.length) return null; // caller decides the no-fixtures UX
+  // [2026-10-02 — overhaul P0/G1] Artifact root. Defaults to `<root>/.tmp` so
+  // every existing join(root, ".tmp", …) below stays byte-identical; the replay
+  // points it at `.tmp/replay/<date>` so a golden run is hermetic.
+  const TMP = opts.outDir ?? join(root, ".tmp");
 
   // [v2-P8 F-09] Apply the data-derived STRONGLY bar before the slate runs.
   // Best-effort: absent/invalid JSON ⇒ the 85 / 0.65 fallback (logged).
@@ -1098,8 +1114,8 @@ export async function runTop39Pipeline(
     .slice(0, 5)
     .map((c) => ({ ...c, odds: c.bookOdds ?? 0 }));
 
-  mkdirSync(join(root, ".tmp"), { recursive: true });
-  const jsonPath = join(root, ".tmp", `top39_final_${date}.json`);
+  mkdirSync(TMP, { recursive: true });
+  const jsonPath = join(TMP, `top39_final_${date}.json`);
   // [EP2-8 — S2 SHADOW ONLY] The Step-7 slip this board WOULD book: computed
   // and published, never booked. The legacy `bookAccumulator` path below runs
   // untouched until the S3 flip. Absent when ORACLE_SLIP_POLICY is off, so
@@ -1328,7 +1344,7 @@ export async function runTop39Pipeline(
   //   2. drop board dates older than ARCHIVE_RETENTION_DAYS.
   // The settlement seeder still has exactly one target per board date, which is
   // all it ever joined against.
-  const archiveDir = join(root, ".tmp", "reports", "archive");
+  const archiveDir = join(TMP, "reports", "archive");
   mkdirSync(archiveDir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const archivePath = join(archiveDir, `top39_final_${date}_${stamp}.json`);
@@ -1386,7 +1402,7 @@ export async function runTop39Pipeline(
       // ≤4-leg law the flip exists to enforce. Never pad, never fallback-book.
       if (slipMode === "on" && shadowSlip?.refused) {
         writeFileSync(
-          join(root, ".tmp", `booking_${date}.json`),
+          join(TMP, `booking_${date}.json`),
           JSON.stringify(
             {
               date,
@@ -1483,7 +1499,7 @@ export async function runTop39Pipeline(
         const allLegs = ticketResults.flatMap((t) => t.legs);
         const firstCode = ticketResults.find((t) => t.code)?.code ?? null;
         writeFileSync(
-          join(root, ".tmp", `booking_${date}.json`),
+          join(TMP, `booking_${date}.json`),
           JSON.stringify(
             {
               date,
@@ -1530,7 +1546,7 @@ export async function runTop39Pipeline(
         if (picks.length > 0) {
           const booking = await bookAccumulator(picks);
           try {
-            const bookingDir = join(root, ".tmp");
+            const bookingDir = TMP;
             mkdirSync(bookingDir, { recursive: true });
             writeFileSync(
               join(bookingDir, `booking_${date}.json`),
@@ -1620,7 +1636,7 @@ export async function runTop39Pipeline(
       }))
     );
     writeFileSync(
-      join(root, ".tmp", `learning_${date}.json`),
+      join(TMP, `learning_${date}.json`),
       JSON.stringify({ date, rows: learningRows }, null, 2)
     );
     process.stdout.write(
@@ -1649,7 +1665,7 @@ export async function runTop39Pipeline(
       feedToday: fh?.todayCount ?? 0,
       boarded: boardRows.length,
     };
-    writeFileSync(join(root, ".tmp", "sidecar_completeness.jsonl"), `${JSON.stringify(sample)}\n`, {
+    writeFileSync(join(TMP, "sidecar_completeness.jsonl"), `${JSON.stringify(sample)}\n`, {
       flag: "a",
     });
   } catch (sampleErr) {
@@ -1683,10 +1699,16 @@ export async function runTop39Pipeline(
       // Capture stderr + log a line on nonzero exit — the next failure is
       // diagnosable from the worker log without a manual re-run.
       let renderErr = "";
-      const res = spawn(py, [script, date], {
-        cwd: root,
-        stdio: ["ignore", "ignore", "pipe"],
-      });
+      // [2026-10-02 — overhaul P0/G1] src/out passed explicitly so a replay
+      // (outDir set) renders from its own directory instead of the live one.
+      const res = spawn(
+        py,
+        [script, date, jsonPath, join(TMP, "reports", `oracle-top39-bets-${date}.html`)],
+        {
+          cwd: root,
+          stdio: ["ignore", "ignore", "pipe"],
+        }
+      );
       res.stderr.on("data", (d: Buffer) => {
         renderErr += d.toString();
       });
@@ -1696,7 +1718,7 @@ export async function runTop39Pipeline(
           `[pipeline] render_exit=${res.exitCode} ${renderErr.slice(0, 2000).trim()}\n`
         );
       }
-      const candidate = join(root, ".tmp", "reports", `oracle-top39-bets-${date}.html`);
+      const candidate = join(TMP, "reports", `oracle-top39-bets-${date}.html`);
       if (existsSync(candidate)) htmlPath = candidate;
     }
   }

@@ -700,12 +700,15 @@ export function findSidecarDetail(
 /** Parse one raw sidecar event (scraper v2 shape) into the canonical
  *  SportyBetEvent + its sidecarKey. Fail-safe: a malformed enrichment block
  *  degrades to an event without detail; a nameless event degrades to null.
+ *  Exported [2026-10-02, plan P0/G1] so the golden-replay loader builds its
+ *  index through the IDENTICAL parse path as the live sidecar tier — a
+ *  divergent golden parse would make every replay acceptance number a lie.
  *  Factored [2026-09-06 evening-run fix] from the sidecar tier's inline loop
  *  so the lake-branch overlay can ALSO construct brand-new events for
  *  fixtures that exist only in the fresh sidecar (see
  *  overlaySidecarDetail — an evening re-run's listing carries
  *  late-night fixtures the 09:35 lake partition never saw). */
-function parseSidecarEvent(
+export function parseSidecarEvent(
   ev: Record<string, unknown>
 ): { event: SportyBetEvent; key: string; detail?: SportyBetEventDetail } | null {
   if (!ev || typeof ev !== "object") return null;

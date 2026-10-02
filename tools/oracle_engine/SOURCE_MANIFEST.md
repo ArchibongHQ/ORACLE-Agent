@@ -21,11 +21,16 @@ manifest being updated):
 - hygiene:  8cf024f40780997b
 - markets:  843c99eda2d5c7fb
 - model:    5787baaa4a570e39
-- run:      5702768e2e6b9fc5
+- run:      62ac2e8f1d402bde
 - selftest: 626724d63e187690
 - signals:  ca27b14f3f4dc659
+- golden:   446befccf09884c4
 
 Changelog (post-merge edits reflected above):
+- 2026-10-02 (overhaul P0/G1): `--sidecar <path>` (frozen capture, .gz-aware)
+  + `--now <iso>` on `oracle_indep_run`, so the engine replays the committed
+  2026-10-02 golden deterministically; new `golden.py` loader mirrors
+  `packages/runtime/src/goldenReplay.ts` (same path/date/clock constants).
 - 2026-10-01 (flip-on): crown default support→ev (explicit support rollback);
   ORACLE_DRAW_VALUE tri-state (default on) with Draw selection wiring in
   _gate_notes + drawValueMode on the digest/fixtureDigest; drawValue computed

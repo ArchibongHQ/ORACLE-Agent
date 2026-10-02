@@ -15,6 +15,7 @@ NAMES = [
     "oracle_indep_run.py",
     "oracle_indep_selftest.py",
     "oracle_indep_signals.py",
+    "golden.py",
 ]
 
 
@@ -33,3 +34,14 @@ def test_manifest_names_all_files():
     for name in NAMES:
         short = name.replace("oracle_indep_", "").replace(".py", "")
         assert f"- {short}:" in MANIFEST
+
+
+def test_golden_sidecar_is_committed():
+    """The frozen 2026-10-02 capture is the measurement instrument for every
+    promotion gate; a missing/empty one would silently turn acceptance into a
+    no-op."""
+    from .golden import GOLDEN_DATE, GOLDEN_SIDECAR_PATH
+
+    assert GOLDEN_DATE == "2026-10-02"
+    assert GOLDEN_SIDECAR_PATH.exists(), f"missing golden sidecar {GOLDEN_SIDECAR_PATH}"
+    assert GOLDEN_SIDECAR_PATH.stat().st_size > 100_000
