@@ -78,7 +78,6 @@ Implement `all-markets-analysis-prompt-v3` (owner-supplied spec) as deterministi
 | `ORACLE_MARKETS_V3_OUTPUTS` | `on` | PR-5b Outputs A–D assembly into delivery. `off` keeps the legacy 39-cap trim (regression pin) |
 | `ORACLE_V3_CORNERS_CARDS` | `on` | PR-6 corners/cards O/U pricing. `off` withholds the stats so the routed modules stay dormant |
 | `ORACLE_V3_GOALS_CROSSCHECK` | `on` | PR-6 R10 goals cross-check on the all-markets batch. `off` skips the hook |
-| `ORACLE_CALIBRATION_LEDGER` | `shadow` | PR-7 calibration loop. `shadow` = write-only (settle picks, log would-be metrics, no live change); `on` = also apply calibFactor+isotonic; `off` = inert |
 | `ORACLE_LEDGER_MAX` | `2000` | PR-7 max persisted ledger rows (pruned oldest-first per resolve) |
 | `ORACLE_V3_DETERMINISTIC_DRAFT` | `on` | PR-8 posture A — skip the paid draft LLM cascade when v3 supplied candidates (arbiter still reviews top-N). `off` restores the full LLM draft cascade |
 | `ORACLE_LLM_EXTRAS_TIERS` | `apex` | PR-8 tier scope for optional LLM extras (briefing/swarm/CVL). `apex` = APEX only; `all` = the route's own tier decisions |
@@ -161,7 +160,7 @@ The v3 engine above already implements ~80% of the v4 specs (`docs/prompts/goals
 | PR-5a | Slate-level fixture pre-filter (`pipeline.ts`) wired into `runDailyBatch` (`ORACLE_MARKETS_V3_GATE`) — closes Known Gap 1 above | planned |
 | PR-5b | Outputs A–D + Phase 8 status lines wired into delivery (`ORACLE_MARKETS_V3_OUTPUTS`) + slate sanity checks in final summary — closes Known Gap 2 above | planned |
 | PR-6 | R10 goals cross-check (`goalsCrossCheck.ts`) wired live (`ORACLE_V3_GOALS_CROSSCHECK`) + corners/cards routed instead of dormant-skipped (`ORACLE_V3_CORNERS_CARDS`) — closes Known Gaps 3 and 4 above | planned |
-| PR-7 | Revive dead calibration feedback loop — `resolveDay` → ledger → `calibFactor`/isotonic activation + accuracy metrics (hit-rate/Brier/ECE/CLV) (`ORACLE_CALIBRATION_LEDGER=off\|shadow\|on`, default shadow). Independent lane, any time after PR-1. | planned |
+| PR-7 | Revive dead calibration feedback loop — `resolveDay` → ledger → `calibFactor`/isotonic activation + accuracy metrics (hit-rate/Brier/ECE/CLV) (`ORACLE_CALIBRATION_LEDGER=off\|shadow\|on`, default shadow). Independent lane, any time after PR-1. *(Historical row — the "default shadow" above was the plan-time value; superseded by the 16a8fc3 flip-on (2026-10-01), which promoted the default to `on`. See the env-flag table for the live default.)* | planned |
 | PR-8 | LLM demote/gate posture A — skip draft cascade when v3 supplies candidates, arbiter respects top-N cap (today runs for every fixture) — plus news/data gap closes and final doc pass | planned |
 
 Full plan, decision log, and worked-example test additions: see the approved eng-review plan (owner-held; not checked into this repo). Rollback flags for each PR are additive — `ORACLE_MARKETS_V3=off` still restores pre-v3 behavior wholesale, as it does today.

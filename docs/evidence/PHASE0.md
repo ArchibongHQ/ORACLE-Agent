@@ -6,10 +6,11 @@
   starvation under fan-out); NEW-2: `tools/oracle_engine/__main__.py`
   clears the runpy RuntimeWarning (verified with `-W error`).
 - Worktrees absorbed by hand-port (patch did not apply — 2 months drift):
-  referee-cards blend (flag `v3RefereeCards` default off, ±15% cap,
-  byte-identical default, 9 new tests incl. one worktree-test bugfix for
-  float exactness) + league-comparison averages (report-only; dead workbook
-  threading deliberately NOT ported).
+  referee-cards blend (flag `v3RefereeCards` default off — historical: the
+  owner flip-on 16a8fc3 on 2026-10-01 promoted this to default `on`, see the
+  registry note below; ±15% cap, byte-identical default, 9 new tests incl. one
+  worktree-test bugfix for float exactness) + league-comparison averages
+  (report-only; dead workbook threading deliberately NOT ported).
 - Flag registry: FOTMOB_API, STRONG_BAR_JSON/STRONG_BAR, CROWN_OBJECTIVE,
   PYTHON_ENGINE (reserved), AUDIT, DEVIG_METHOD, DRAW_VALUE,
   V3_REFEREE_CARDS (+ runtime `v3RefereeCards`).

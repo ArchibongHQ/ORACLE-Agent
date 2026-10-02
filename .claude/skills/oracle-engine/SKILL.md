@@ -428,7 +428,8 @@ before assuming it affects picks.
   zero-Kelly + bottom-rank the pick (Opus review finding, fixed pre-merge); shadow rows carry the
   same field as the counterfactual for ledger analysis. **Promotion bar is ledger evidence accumulated from shadow-tagged
   assessments across real slates — never a hand-flip**, same discipline as every other shadow-gated
-  flag in this table (`ORACLE_V3_RATINGS`, `ORACLE_SHARP_FEED`, `ORACLE_CALIBRATION_LEDGER`).
+  flag in this table (`ORACLE_V3_RATINGS`, `ORACLE_SHARP_FEED`; `ORACLE_CALIBRATION_LEDGER` joined
+  them on 2026-07-10 but was promoted to default `on` by the owner flip-on 16a8fc3 on 2026-10-01).
   Implemented in `packages/engine/src/marketsV3/evGate.ts` (constants `X_CARVEOUT_PENALTY_RESCALE=1/3`,
   `X_CARVEOUT_MIN_COMPLETENESS=0.8`), threaded `env.ts` → `OracleConfig` → `buildV3Input` →
   `gateAllMarkets`; new test file `packages/engine/test/xCarveout.test.ts`. See
@@ -451,7 +452,10 @@ before assuming it affects picks.
   comment-only — no executable-logic changes). `math/index.ts`: distinguished the §8.2 Skellam
   cross-check's Wilkens (2026) citation — **verified** (standard result: independent-Poisson goal
   margins are Skellam-distributed by construction) and correctly gated off-by-default behind
-  `useSkellam` (`types.ts:200`, default `false`) — from `adaptiveVarianceRegime` (Antila 2024) and
+  `useSkellam` (`types.ts:200`, default `false` — historical: the owner flip-on
+  16a8fc3 on 2026-10-01 promoted this to default `true`, matching `env.ts`
+  `useSkellam: env.ORACLE_USE_SKELLAM?.toLowerCase() !== "off"`) — from
+  `adaptiveVarianceRegime` (Antila 2024) and
   `leeRecoveryConstraint` (Lee 2025), which **stay flagged as house defaults**: both run
   UNCONDITIONALLY every pricing pass (no opt-out flag, feeding `execution/index.ts`'s
   `drawdownPenaltyFinal` via `_bindingRisk`) and neither citation/heuristic has been independently
