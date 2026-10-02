@@ -344,8 +344,19 @@ class _Walker(HTMLParser):
         self.offset += len(data)
 
 
-def lint_html(html: str, wl: WordLists | None = None) -> Report:
-    """Lint a rendered report by reading each element's ``data-ste`` tag."""
+def lint_html(
+    html: str,
+    wl: WordLists | None = None,
+    treat_untagged_as: str | None = None,
+) -> Report:
+    """Lint a rendered report by reading each element's ``data-ste`` tag.
+
+    ``treat_untagged_as`` exists for measuring the debt before the tagging
+    lands. Pass a kind such as ``"prose"`` and every untagged node is linted as
+    if it carried that tag, while still being counted and reported as untagged.
+    Strict CI leaves it None, so an untagged node is a finding and nothing more
+    is assumed about it.
+    """
     wl = wl or load_wordlists()
     report = Report(w1_enabled=wl.approved is not None)
     if wl.approved is None:
@@ -368,7 +379,9 @@ def lint_html(html: str, wl: WordLists | None = None) -> Report:
                     suggestion='Add data-ste="prose", "label", "data" or "quote".',
                 )
             )
-            continue
+            if treat_untagged_as is None:
+                continue
+            kind = treat_untagged_as
         report.nodes_linted += 1
         report.violations.extend(_lint_node(kind, text, wl))
 

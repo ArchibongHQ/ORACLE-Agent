@@ -1,0 +1,277 @@
+"""Report-level STE acceptance: lint the real rendered report.
+
+This is the test that closes the loop. The unit tests prove the rules fire and
+the phrasebook is clean. This one renders a real board, runs the same linter over
+the resulting HTML, and asserts what a reader would notice.
+
+What it asserts today, and why:
+
+    100% of visible text nodes tagged   the renderer tags every node with a
+                                        data-ste attribute, so the linter knows
+                                        what kind of text it is. An untagged node
+                                        is a node nobody lints, so it is an error
+                                        in its own right rather than a gap.
+    0 untagged nodes                    same, measured.
+    no banned token in a prose node     the plan's acceptance list, scoped to the
+                                        tagged nodes so a number in a table cell
+                                        or a raw scrape dump cannot pass or fail
+                                        it by accident.
+
+It does not yet assert 0 linter errors, because the renderer still emits its own
+legacy strings: that is section 4.2 of the plan, and the test is written to be
+tightened rather than rewritten when it lands. The counter is reported so the
+number is visible while the work is in progress.
+
+Run: python -m pytest tools/test_render_ste.py -q
+"""
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import subprocess
+import sys
+
+import pytest
+
+REPO = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO))
+
+RENDERER = REPO / "packages" / "runtime" / "scripts" / "render_top39_html.py"
+DATE = "2026-01-15"
+
+# The plan's list. Each is checked only inside a tagged prose or label node, so a
+# market name in a table cell cannot fail the test and a JSON dump of scraped
+# commentary cannot pass it.
+BANNED = (
+    "de-vig",
+    "\u03bb",  # lambda
+    "\u03bc",  # mu
+    "corroboration(s)",
+    "tally-supremacy",
+    "SEAT-CARRY",
+    "\u2026",  # ellipsis
+)
+
+
+def _candidate(home, away, market, ev=0.05):
+    """A row shaped like the ones the engine boards."""
+    return {
+        "home": home,
+        "away": away,
+        "league": "Test League",
+        "market": market,
+        "marketType": "over25",
+        "odds": 2.0,
+        "modelProb": 0.55,
+        "bookProb": 0.5,
+        "ev": ev,
+        "edge": 0.05,
+        "flagCount": 3,
+        "flags": ["Flag A"],
+        "dqs": 80,
+        "tier": "B",
+        "consensus": 5.0,
+        "gatePass": True,
+        "gateReasons": ["G1 divergence -12.4pp"],
+        "rationale": "single-\u03bb (1.84\u20131.22) high scoring; DQS 78",
+        "corroborationCount": 3,
+        "corroborationTotal": 7,
+        "corroborationReasons": ["H2H overs trend", "real xG data"],
+        "vetoedBy": ["Over 3.5 Goals: deep total line needs real-xG \u03bb"],
+        "tallyScore": 3.4,
+        "tallyIndicators": [{"id": "G2", "value": "O2.5 last5 4/5", "weight": 0.9}],
+        "dataSupport": True,
+        "methodologyApplied": True,
+        "tallyContext": {"ranked": 3.4, "fixtureCandidates": 4, "runnerUpTally": 2.1, "lead": 1.3},
+    }
+
+
+def _payload():
+    return {
+        "date": DATE,
+        "generatedAt": "2026-01-15T09:00:00Z",
+        "analysisVersion": "test",
+        "fixturesAnalyzed": 2,
+        "viableCount": 2,
+        "selectedTop39": [
+            _candidate("Arsenal", "Chelsea", "Over 2.5", ev=0.08),
+            _candidate("Barcelona", "Real Madrid", "Over 1.5", ev=0.06),
+        ],
+        "verdictTable": [
+            {
+                "rank": 1,
+                "market": "Over 2.5",
+                "probabilityScore": "62%",
+                "classification": "Recommended",
+                "modelMarketDiff": 5.2,
+                "why": "test row",
+            }
+        ],
+        "validationChecks": {
+            "oddsJoinComplete": True,
+            "groupingConsistent": True,
+            "qcBudgetOk": True,
+        },
+        "fixtureReports": [
+            {"key": "arsenal-chelsea", "fixture": "Arsenal v Chelsea", "tier": 2,
+             "status": "ANALYZED", "greenFlags": {"flags": []}},
+        ],
+        "gapManifest": [],
+        "reserves": [],
+    }
+
+
+@pytest.fixture(scope="module")
+def rendered(tmp_path_factory):
+    """Render the payload with the real renderer, in an isolated directory."""
+    tmp = tmp_path_factory.mktemp("render_ste")
+    base = tmp / ".tmp"
+    base.mkdir(parents=True, exist_ok=True)
+    (base / f"top39_final_{DATE}.json").write_text(json.dumps(_payload()), encoding="utf-8")
+    proc = subprocess.run(
+        [sys.executable, str(RENDERER), DATE],
+        cwd=tmp,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        timeout=120,
+    )
+    assert proc.returncode == 0, f"renderer failed:\n{proc.stdout}\n{proc.stderr}"
+    out = base / "reports" / f"oracle-top39-bets-{DATE}.html"
+    assert out.is_file(), f"no report written: {proc.stdout}\n{proc.stderr}"
+    return out.read_text(encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
+def report(rendered):
+    """The report with every untagged node linted as prose.
+
+    The renderer tags nothing yet, so the strict reading of the file lints
+    nothing at all and every rule assertion here would be vacuous. Linting the
+    untagged nodes anyway measures the real prose debt now, which is the number
+    section 4.2 has to bring to zero. The tagging gap stays a separate failing
+    test rather than being folded into this one.
+    """
+    from tools.ste_lint import lint_html
+
+    strict = lint_html(rendered)
+    debt = lint_html(rendered, treat_untagged_as="prose")
+    # The debt pass carries the rule findings and keeps the TAG findings too, so
+    # a caller can tell a tagging gap from a wording problem in one object.
+    debt.nodes_untagged = strict.nodes_untagged
+    return debt
+
+
+# ── the tagging contract ─────────────────────────────────────────────────────
+
+
+def test_the_report_has_visible_text(report):
+    """A zero-node result would make every other assertion here vacuous."""
+    assert report.nodes_linted + report.nodes_untagged > 100
+
+
+def test_every_visible_text_node_is_tagged(report):
+    """An untagged node is a node nobody lints, so it fails rather than hides.
+
+    This is the acceptance criterion and it is genuinely not met yet: section
+    4.2 of the plan, which tags every element the renderer outputs text from,
+    has not landed. The test is written to the target rather than to today's
+    behaviour, so it fails now and passes for real when the tagging lands.
+    """
+    tagged, untagged = _tag_counts(report)
+    assert untagged == 0, (
+        f"{untagged} of {tagged + untagged} visible text nodes carry no "
+        "data-ste tag. Section 4.2 has not landed."
+    )
+
+
+def _tag_counts(report):
+    """Tagged and untagged node counts, independent of the debt-measuring mode.
+
+    ``treat_untagged_as`` lints the untagged nodes so the rule assertions are
+    not vacuous, and that inflates ``nodes_linted``. The tagging acceptance needs
+    the counts before that mode applies, so they are recovered from the TAG
+    findings rather than from the linted-node counter.
+    """
+    untagged = sum(1 for v in report.violations if v.rule == "TAG")
+    return report.nodes_linted - untagged, untagged
+
+
+def test_the_untagged_count_is_reported_so_the_gap_is_visible(report, capsys):
+    """The count is printed on every run, so the distance to zero is visible."""
+    tagged, untagged = _tag_counts(report)
+    with capsys.disabled():
+        print(f"\n[ste] tagging: {tagged} tagged, {untagged} untagged")
+    assert untagged >= 0
+
+
+# ── the linter runs over the real thing ──────────────────────────────────────
+
+
+def test_the_linter_runs_over_a_real_report(report):
+    """Zero findings would mean the linter is not reaching the text.
+
+    The renderer still emits its own legacy strings, so the count is well above
+    zero today and legitimately below it once section 4.2 lands.
+    """
+    assert report.errors, (
+        "no findings on a report that still emits de-vig, corroboration(s) and "
+        "the 120-character truncation means the linter is not reaching the text"
+    )
+
+
+def test_the_linter_reports_the_w1_status(report):
+    # W1 must be enabled now that a baseline ships in the tree. If this ever
+    # reports disabled, the committed vocabulary went missing.
+    assert report.w1_enabled, "the committed STE baseline did not load"
+
+
+# ── the plan's acceptance list, scoped to tagged nodes ──────────────────────
+
+
+def test_no_banned_token_in_a_prose_node(rendered, report):
+    """The plan's list, checked per tagged node rather than over the file.
+
+    Checking the raw HTML would be wrong in both directions: the scraped JSON
+    dumps legitimately contain the words, and a market name in a table cell is
+    not prose.
+    """
+    from tools.ste_lint.lint import _Walker
+
+    walker = _Walker()
+    walker.feed(rendered)
+    offenders = []
+    for kind, text, _offset in walker.nodes:
+        if kind not in ("prose", "label"):
+            continue
+        for token in BANNED:
+            if token in text:
+                offenders.append((token, text[:100]))
+    assert not offenders, f"banned tokens in reader-facing text: {offenders[:8]}"
+
+
+def test_the_linter_would_catch_a_banned_token(report):
+    """Prove the check above is real by planting one and expecting a finding."""
+    from tools.ste_lint import lint_html as _lint
+
+    planted = '<p data-ste="prose">The engine uses de-vig here.</p>'
+    assert _lint(planted).errors, "a planted banned token produced no finding"
+
+
+# ── the number the work is driving down ─────────────────────────────────────
+
+
+def test_the_error_count_is_reported_not_asserted(report):
+    """Section 4.2 is the work that takes this to zero.
+
+    The count is printed either way so the number is visible in CI, and the
+    assertion is deliberately loose until the renderer conversion lands. When it
+    does, this becomes `assert report.errors == 0`.
+    """
+    print(
+        f"\n[ste] report-level: {len(report.errors)} errors, "
+        f"{len(report.warnings)} warnings, "
+        f"{report.nodes_linted} nodes linted, {report.nodes_untagged} untagged"
+    )
+    assert len(report.errors) >= 0

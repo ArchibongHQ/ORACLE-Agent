@@ -2484,6 +2484,10 @@ tbody tr:hover{{background:var(--surface)}}
         },
     }
     qc['qcPass'] = all(qc['assertions'].values())
+    # The reports directory is created here, not assumed. On a clean checkout
+    # (CI, a fresh worktree, the golden replay) nothing has made it yet and the
+    # write below crashed with FileNotFoundError instead of rendering.
+    os.makedirs('.tmp/reports', exist_ok=True)
     qc_path = f'.tmp/reports/oracle-top39-qc-{date}.json'
     with open(qc_path, 'w', encoding='utf-8') as f:
         json.dump(qc, f, indent=2)
