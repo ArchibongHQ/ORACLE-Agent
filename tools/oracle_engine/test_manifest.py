@@ -16,6 +16,7 @@ NAMES = [
     "oracle_indep_selftest.py",
     "oracle_indep_signals.py",
     "golden.py",
+    "core.py",
 ]
 
 

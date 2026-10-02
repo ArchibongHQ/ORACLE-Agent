@@ -21,12 +21,26 @@ manifest being updated):
 - hygiene:  8cf024f40780997b
 - markets:  843c99eda2d5c7fb
 - model:    5787baaa4a570e39
-- run:      62ac2e8f1d402bde
+- run:      b634b87f6470de5a
 - selftest: 626724d63e187690
 - signals:  ca27b14f3f4dc659
 - golden:   446befccf09884c4
+- core:     4edd13b2386d7f3d
 
 Changelog (post-merge edits reflected above):
+- 2026-10-02 (overhaul P4/T1+E5): new `core.py` — the canonical Python
+  probability core (Poisson grid, de-vig power + Shin, market margin, the
+  calibration shrink) extracted so `oracle_indep_run.py` and the TS engine
+  price the SAME numbers; `test_core_parity.py` pins the cross-language
+  contract against `docs/evidence/golden/2026-10-02/parity_cases.json`.
+  `run:` recalculated because E5 re-expressed the calibration shrink as
+  `p_s = q + SHRINK_ALPHA*(p - q)` — shrunk toward the DE-VIGGED MARKET
+  probability `q` rather than toward 0.5. The old form
+  `p_s = 0.5 + (p - 0.5)*0.40` shrank every probability toward a coin flip
+  regardless of what the market actually believed, so a 0.80 model reading on a
+  0.73 market became 0.66 instead of 0.765 — i.e. it threw away the one piece of
+  information the price already carried. `SHRINK_ALPHA` stays an UNCALIBRATED
+  midpoint, documented as such, and is not tuned to satisfy a test.
 - 2026-10-02 (overhaul P0/G1): `--sidecar <path>` (frozen capture, .gz-aware)
   + `--now <iso>` on `oracle_indep_run`, so the engine replays the committed
   2026-10-02 golden deterministically; new `golden.py` loader mirrors
