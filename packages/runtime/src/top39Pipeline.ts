@@ -1223,6 +1223,11 @@ export async function runTop39Pipeline(
       marketFair: num(cr.marketFair),
       pShip: num(cr.pShip),
       evShip: num(cr.evShip),
+      // [2026-10-02 fix] `ev` is the fallback the ACCA Builder ranks on when the
+      // row carries no S1 `evShip`. Omitting it made every row read as
+      // "no EV at all", so the builder reported fewer than 3 qualifying legs and
+      // omitted the slip even when the whole board qualified.
+      ev: num(cr.ev),
       edge: num(cr.edge),
       track: (cr.track as string | undefined) ?? null,
       pivotedFrom: (cr.pivotedFrom as string | undefined) ?? null,

@@ -101,8 +101,38 @@ export function loadPlatformByFixture(
   return out;
 }
 
-const num = (v: unknown): number | undefined =>
-  typeof v === "number" && Number.isFinite(v) ? v : undefined;
+/**
+ * Numeric coercion at the sidecar boundary.
+ *
+ * [2026-10-02 overhaul E2, root-cause fix] This used to accept `number` only.
+ * But `tools/scrape_fixtures.py` copies prices straight from the SportyBet API,
+ * where they arrive as JSON STRINGS ("1.71"), and the typed odds blocks carry
+ * them verbatim. So `num("1.71")` returned `undefined`, every typed odds block
+ * mapped to `{home: undefined, away: undefined}`, and EVERY de-vigged branch in
+ * the engine (`dnb`, `btts`, `ou15/25/35`, `1x2`, `tt_*`, `ah`) silently fell
+ * through to `qFair = 1/odds` — the RAW implied probability.
+ *
+ * Measured consequence on the frozen 2026-10-02 slate: 25 of the 27 shipped
+ * rows priced their edge against the raw price instead of the margin-free one,
+ * including every Double Chance and DNB row. That is exactly the defect the
+ * overhaul files as #8 ("'82.8% vs 79.4%' — 79.4% is 1/1.26, not the de-vigged
+ * fair"), and it inflated every short-priced family at once.
+ *
+ * Coerce here rather than trusting the producer: the adapter is the boundary,
+ * and a silent `undefined` is the worst possible failure mode for a price.
+ * `Number("")` is 0 and `Number(null)` is 0, so the guards below still reject
+ * blanks — nothing is ever fabricated from an empty value.
+ */
+const num = (v: unknown): number | undefined => {
+  if (typeof v === "number") return Number.isFinite(v) ? v : undefined;
+  if (typeof v === "string") {
+    const t = v.trim();
+    if (t === "") return undefined;
+    const n = Number(t);
+    return Number.isFinite(n) ? n : undefined;
+  }
+  return undefined;
+};
 
 /** Mirrors packages/runtime/src/dailyStore.ts's teamSlug() exactly — the news
  *  table's team_slug column is computed with that function, so lookups must

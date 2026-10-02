@@ -27,8 +27,29 @@ import {
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 
-/** The frozen 2026-10-02 sidecar (1.0 MB gzipped, 224 events). */
+/**
+ * The frozen 2026-10-02 sidecar (1.0 MB gzipped, 224 events).
+ *
+ * [2026-10-02] This points at the RE-DERIVED capture, not the as-shipped one.
+ * `sportybet_sidecar_2026-10-02.trimmed.json.gz` is the sidecar exactly as it
+ * shipped — which means its TYPED odds blocks are the pre-D1 broken ones
+ * (`btts` null, `dnb.away` null on 224/224, `ah` null on 224/224). Replaying
+ * against it faithfully reproduces a system that no longer exists and hides the
+ * entire effect of D1 on the board.
+ *
+ * `sportybet_sidecar_2026-10-02.reparsed.json.gz` is the SAME catalogue with
+ * the typed blocks re-derived by the committed scraper parser
+ * (`tools/reparse_golden_sidecar.py`) — deterministically, offline, byte-for-
+ * byte what a fresh scrape writes. Nothing is fabricated and no endpoint is
+ * called. The as-shipped file is kept, untouched, as the historical record.
+ */
 export const GOLDEN_SIDECAR_PATH = join(
+  ROOT,
+  "docs/evidence/golden/2026-10-02/sportybet_sidecar_2026-10-02.reparsed.json.gz"
+);
+
+/** The as-shipped 2026-10-02 capture (pre-D1 typed odds). Provenance only. */
+export const GOLDEN_AS_SHIPPED_PATH = join(
   ROOT,
   "docs/evidence/golden/2026-10-02/sportybet_sidecar_2026-10-02.trimmed.json.gz"
 );

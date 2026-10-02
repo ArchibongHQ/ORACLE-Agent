@@ -2639,6 +2639,11 @@ export interface OracleBetCandidate {
    *  qualifying draw assessment admitted this Draw leg past G2's >50% bar.
    *  Audit/replay provenance, never math. */
   drawValueAdmit?: { edgePp: number; regime: string };
+  /** [2026-10-02 E2] This row's fair came from the DE-VIGGED 1X2 because the
+   *  market's own pair disagreed with it by more than CROSS_MARKET_GAP_PP
+   *  (DC / DNB / AH are the 1X2 in disguise). The disagreement is reported, not
+   *  used as a veto. */
+  crossMarketGap?: boolean;
   dqs: number;
   consensus: number;
   overallScore: number;
@@ -3970,6 +3975,23 @@ export function deriveOddsMovement(o: OddsMovement): OddsMovement {
           : ("flat" as const)
       : undefined;
   return { ...o, ...(direction ? { direction } : {}) };
+}
+
+/**
+ * [2026-10-02 overhaul E2] How far the 1X2-derived fair and the market's own
+ * de-vigged pair may disagree before the 1X2 value wins and the disagreement is
+ * flagged. 4pp is the plan's stated figure and it is deliberately a FLAG, not a
+ * veto: a material disagreement is information the report should show, not a
+ * reason to silently drop a price the book is offering.
+ */
+export const CROSS_MARKET_GAP_PP = 0.04;
+
+/** Result of deriving a 1X2-family fair (see `fair1x2Derived` in analyzeFixture). */
+export interface DerivedFair {
+  /** The probability to measure the model's edge against. */
+  fair: number | null;
+  /** True when the 1X2 value and the market's own pair disagreed by > 4pp. */
+  crossMarketGap: boolean;
 }
 
 /** Build the model-vs-market panel (PDF morphology) from an engine analysis. */
@@ -5601,6 +5623,47 @@ export function analyzeFixture(
   // kill-switch (falls back to naive additive inside the shin path).
   const fair: [number, number, number] | null = oh && od && oa ? devig1x2(oh, od, oa) : null;
 
+  // [2026-10-02 overhaul E2] The 1X2-derived fair for the markets that ARE the
+  // 1X2 in disguise.
+  //
+  // DC / DNB / AH were each de-vigged from their OWN pair: DC via the
+  // proportional `2·inv_i/Σinv` over a trio that double-counts the outcome
+  // space, DNB via devig2 on its pair. Both spread the margin proportionally,
+  // which is the one assumption the bookmaker violates hardest - the margin is
+  // NOT proportional, it is heavier on longshots (favourite-longshot bias). The
+  // consequence is concentrated exactly where it does the most damage: the
+  // SHORT-priced DC/DNB legs are credited more fair probability than they are
+  // worth, so they clear the selection bars on phantom edge. That is how a
+  // single family came to hold ~60% of the board on 2026-10-02.
+  //
+  // E2's rule, now the live rule: derive these from the DE-VIGGED 1X2 (Shin -
+  // the right method for a three-way book, and already computed above), then
+  // cross-check against the market's own de-vigged pair. A gap over
+  // CROSS_MARKET_GAP_PP means the two disagree materially; the 1X2 value wins
+  // and the gap is FLAGGED for the report - never used as a veto, because a
+  // disagreement is information, not a reason to drop a price.
+  const fair1x2Derived = (marketType: string, ownFair: number | null): DerivedFair => {
+    if (!fair) return { fair: ownFair, crossMarketGap: false };
+    const [pH, pD, pA] = fair;
+    let derived: number | null = null;
+    if (marketType === "dc_1x") derived = pH + pD;
+    else if (marketType === "dc_12") derived = pH + pA;
+    else if (marketType === "dc_x2") derived = pD + pA;
+    else if (marketType === "dnb_home") derived = pH / Math.max(1e-9, pH + pA);
+    else if (marketType === "dnb_away") derived = pA / Math.max(1e-9, pH + pA);
+    else if (marketType === "ah_home_minus05" || marketType === "ah_home_plus05") derived = pH;
+    else if (marketType === "ah_away_minus05" || marketType === "ah_away_plus05") derived = pA;
+    if (derived == null || !Number.isFinite(derived) || derived <= 0 || derived >= 1) {
+      return { fair: ownFair, crossMarketGap: false };
+    }
+    // No own pair to disagree with ⇒ the 1X2 value simply IS the reference.
+    if (ownFair == null || !Number.isFinite(ownFair)) {
+      return { fair: derived, crossMarketGap: false };
+    }
+    const gap = Math.abs(derived - ownFair) > CROSS_MARKET_GAP_PP;
+    return { fair: gap ? derived : ownFair, crossMarketGap: gap };
+  };
+
   // [Benter framework / Kaunitz arXiv:1710.02824] Multi-book consensus intake:
   // when a reference consensus price exists (sharp feed / closing sweep),
   // the true test of an edge is model vs CONSENSUS, not model vs this single
@@ -6231,6 +6294,9 @@ export function analyzeFixture(
 
     // Per-family de-vigged reference probability q (falls back to raw implied).
     let qFair = bookProb;
+    // [2026-10-02 E2] Set when the 1X2-derived fair and the market's own pair
+    // disagreed by more than CROSS_MARKET_GAP_PP. Reported, never a veto.
+    let crossMarketGap = false;
     // [ORACLE_DRAW_VALUE] The Draw leg anchors to the devigged DRAW (idx 1 —
     // its label carries "Draw", see the poolTypes comment).
     if ((raw.marketType === "match_result" || raw.marketType === "match_result_draw") && fair) {
@@ -6246,17 +6312,48 @@ export function analyzeFixture(
         // [2026-08-28 audit FIX — DC de-vig ×2] The DC trio (1X, 12, X2) covers
         // the outcome space TWICE — p(1X)+p(12)+p(X2) = 2 — so the normalized
         // fair probability is 2·inv_i/Σinv, not inv_i/Σinv. The missing factor
-        // halved every DC reference (DC 1X @1.25 → 39.7% instead of ~79%),
-        // crushing all DC edges and wiping the owner's Double Chance picks
-        // off the slate. Multiply by 2 (probBlended clamps to [0.01, 0.99]).
-        qFair = Math.min(0.99, (2 * (legs[li] ?? bookProb)) / s);
+        // halved every DC reference (DC 1X @1.25 → 39.7% instead of ~79%).
+        const ownPairFair = Math.min(0.99, (2 * (legs[li] ?? bookProb)) / s);
+        // [2026-10-02 E2] …but proportional over a double-counting trio is
+        // still the wrong reference: it over-credits the short-priced legs on
+        // phantom edge. Prefer the de-vigged 1X2 and flag a material gap.
+        const derived = fair1x2Derived(raw.marketType, ownPairFair);
+        qFair = derived.fair ?? qFair;
+        crossMarketGap = crossMarketGap || derived.crossMarketGap;
       }
     } else if (raw.marketType === "btts_yes" || raw.marketType === "btts_no") {
       const dv = devig2(odds.btts?.yes ?? 0, odds.btts?.no ?? 0);
       if (dv) qFair = raw.marketType === "btts_yes" ? dv[0] : dv[1];
+    } else if (raw.marketType.startsWith("sh_dc_")) {
+      // [2026-10-02 E2] SECOND-HALF Double Chance had NO de-vig branch at all,
+      // so its "fair" silently stayed the RAW implied probability (1/odds) —
+      // measured on the 2026-10-02 slate: 25 of 27 shipped rows, including all
+      // ten sh_dc rows, were pricing their edge against the raw price, which is
+      // exactly the defect the plan files as #8 ("Model vs Market = raw
+      // implied"). A short-priced 2H-DC leg at 1.65 therefore looked like it
+      // had ~4pp of edge purely because the margin had never been removed.
+      //
+      // The 2H DC trio lives only in the catalogue (market id 85), never in a
+      // typed sidecar block, so it is read through scanCataloguePrices. Same
+      // double-count correction as full-time DC: p(1X)+p(12)+p(X2) = 2.
+      const sh2h = scanCataloguePrices(fx);
+      const trio = [sh2h.sh_dc_1x, sh2h.sh_dc_12, sh2h.sh_dc_x2] as Array<number | undefined>;
+      const li = raw.marketType === "sh_dc_1x" ? 0 : raw.marketType === "sh_dc_12" ? 1 : 2;
+      const inv = trio.map((v) => (typeof v === "number" && v > 1 ? 1 / v : 0));
+      const s = inv[0]! + inv[1]! + inv[2]!;
+      if (s > 1 && (inv[li] ?? 0) > 0) {
+        qFair = Math.min(0.99, (2 * inv[li]!) / s);
+      }
     } else if (raw.marketType === "dnb_home" || raw.marketType === "dnb_away") {
       const dv = devig2(odds.dnb?.home ?? 0, odds.dnb?.away ?? 0);
-      if (dv) qFair = raw.marketType === "dnb_home" ? dv[0] : dv[1];
+      if (dv) {
+        const derived = fair1x2Derived(
+          raw.marketType,
+          raw.marketType === "dnb_home" ? dv[0] : dv[1]
+        );
+        qFair = derived.fair ?? qFair;
+        crossMarketGap = crossMarketGap || derived.crossMarketGap;
+      }
     } else if (raw.marketType === "over15" || raw.marketType === "under15") {
       const dv = devig2(odds.ou15?.over ?? 0, odds.ou15?.under ?? 0);
       if (dv) qFair = raw.marketType === "over15" ? dv[0] : dv[1];
@@ -7035,6 +7132,12 @@ export function analyzeFixture(
       // [Episode-1 G2] Persist the de-vigged reference the edge was measured
       // against, so the Mispricing Report is readable from the artifact alone.
       ...(Number.isFinite(qFair) ? { marketFair: qFair } : {}),
+      // [2026-10-02 E2] The 1X2-derived fair and the market's own de-vigged
+      // pair disagreed by more than CROSS_MARKET_GAP_PP on this row. The 1X2
+      // value was used; the disagreement is surfaced for the report rather than
+      // hidden, because a 4pp+ gap between two readings of the same claim is
+      // exactly what a reviewer needs to see.
+      ...(crossMarketGap ? { crossMarketGap: true } : {}),
       // [2026-10-02 P3/S1] The market's own overround, stamped where BOTH legs
       // are quoted (S1 gates on it; absent ⇒ the margin cannot be verified and
       // the row is not shippable — never a guessed zero).
