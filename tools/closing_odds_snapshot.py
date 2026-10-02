@@ -28,8 +28,10 @@ except ImportError:  # repo root on sys.path instead of tools/
 # resolve them (previously dropped ⇒ those picks could never match a closing
 # price). FH/HT totals and integer OU lines are still dropped: _parse_odds
 # doesn't emit an fh-0.5/integer-OU key yet, so there is nothing to keep.
+# [2026-10-02 overhaul D1/X13] ahLadder added: the CLV ledger can now resolve a
+# CLV for EVERY AH rung, not just the closest-to-zero one `ah` carries.
 _SNAPSHOT_FIELDS = ("1x2", "ou15", "ou25", "ou35", "btts", "dc", "dnb", "ah",
-                    "tt_home_05", "tt_away_05")
+                    "ahLadder", "tt_home_05", "tt_away_05")
 
 
 def fetch_closing_odds(event_ids: list) -> dict:

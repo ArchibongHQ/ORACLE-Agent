@@ -245,6 +245,10 @@ export function toOracleEngineFixture(
           ah: o.ah
             ? { home: num(o.ah.home), away: num(o.ah.away), line: num(o.ah.line) }
             : undefined,
+          // [2026-10-02 — overhaul D1, phase 3] `ahLadder` is threaded onto
+          // OracleEngineOdds together with the S3 AH-pivot (the engine prices
+          // the full ladder from `allMarkets` via scanCataloguePrices until
+          // then, so nothing is lost by deferring the typed mirror).
           half: o.half?.win_either_half
             ? {
                 win_either_half: {

@@ -94,6 +94,12 @@ export interface SportyBetOdds {
   dc?: { "1x"?: number | null; "12"?: number | null; x2?: number | null } | null;
   dnb?: { home?: number | null; away?: number | null } | null;
   ah?: { home?: number | null; away?: number | null; line?: number | null } | null;
+  /** [2026-10-02 — overhaul D1] The FULL Asian-handicap ladder, keyed by the
+   *  canonical line string ("-0.5", "0", "1", "1.5"). `ah` above is only the
+   *  closest-to-zero rung (back-compat); every line the book quotes is here,
+   *  which is what the AH-pivot (S3) and the push-aware EV (E2) need. Absent
+   *  ⇒ the fixture listed no id-16 market. */
+  ahLadder?: Record<string, { home?: number | null; away?: number | null }> | null;
   /** Typed accessors for named half-related exotics (market IDs verified live
    *  2026-06-23 — see tools/scrape_fixtures.py _parse_half_markets docstring). */
   half?: {
