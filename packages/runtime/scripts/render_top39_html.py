@@ -1857,8 +1857,9 @@ def main():
         _bar_conf = _bar_raw.get('confidence', 'fallback')
     except (OSError, ValueError, AttributeError):
         _bar_overall, _bar_prob, _bar_n, _bar_conf = 85, 0.65, 0, 'fallback'
-    _bar_line = (f"(bar: score &gt; {_bar_overall} AND prob &gt; {int(_bar_prob * 100)}%; "
-                 f"basis: {_bar_n} settled rows, {_bar_conf} confidence)")
+    _bar_line = (f"The minimum score is {_bar_overall}. The minimum probability is "
+                 f"{int(_bar_prob * 100)} percent. The rule uses {_bar_n} settled "
+                 f"rows. The confidence is {_bar_conf}.")
     # Near-misses: graded just under the bar (within 2 overall points).
     _near = [c for c in top39
              if c.get('classification') in ('Recommended', 'Viable / Conservative')]
@@ -2112,10 +2113,11 @@ def main():
             )
         consumed_n = sum(1 for _, t, _ in AUDIT_ROWS if t in ('price', 'gate'))
         return (
-            '<div class="summary"><h2>Data-Consumption Audit — scraped field → engine use</h2>'
-            f'<p><b>{consumed_n}/{len(AUDIT_ROWS)}</b> acquired field groups are consumed '
-            'computationally (pricing or gating); the rest render report-only or are honest '
-            'dormant states. Acquired = present in THIS card\'s scrape.</p>'
+            '<div class="summary"><h2>Data-Consumption Audit — scraped field and engine use</h2>'
+            f'<p><b>{consumed_n}/{len(AUDIT_ROWS)}</b> acquired field groups set a price or a gate. '
+            'The other groups only appear in this report. Some of them are dormant. '
+            'ORACLE states that they are dormant. '
+            'A field is acquired when the scrape for this match contains it.</p>'
             '<table><thead><tr><th>Field</th><th>Acquired</th><th>Engine consumption</th><th>Note</th></tr></thead>'
             f'<tbody>{"".join(rows)}</tbody></table></div>'
         )
@@ -2453,7 +2455,7 @@ tbody tr:hover{{background:var(--surface)}}
 
 {veto_census_html}
 
-<p class="meta">Sources: SportyBet sidecar (.tmp/fixtures/sportybet_today.json) + the single ORACLE Bet Market &amp; Deterministic Engine (packages/engine/src/marketsV3/oracleBetMarketEngine.ts) — one deterministic pass produces the Top-39, per-fixture green flags, absolute-selection blocks, model-vs-market panels, news-intelligence gating and the data-gap manifest. Consensus methodology per the oracle-bet-candidates skill (v2 post-mortem 2026-08-07; engine-consolidation 2026-08-25).</p>
+<p class="meta">Sources: the SportyBet sidecar (.tmp/fixtures/sportybet_today.json) and the ORACLE market engine (packages/engine/src/marketsV3/oracleBetMarketEngine.ts). One pass produces the selections, the per-fixture flags, the absolute-selection blocks, the model and market panels, the news checks and the data-gap list. The consensus method comes from the oracle-bet-candidates skill. The post-mortem is dated 2026-08-07. The engine consolidation is dated 2026-08-25.</p>
 </div></body></html>"""
 
     # [2026-10-02 STE] Stamp every text-bearing element with the kind the

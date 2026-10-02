@@ -441,10 +441,13 @@ def test_audit_consumed_count_matches_manifest(tmp_path):
     manifest = _json.loads(manifest_path.read_text(encoding="utf-8"))
     expected = sum(1 for _, t in manifest.items() if t in ("price", "gate"))
     html = _render(tmp_path, _payload_with_raw())
-    # The summary line renders "<consumed>/<total> field groups are consumed"
+    # [2026-10-02 STE] The summary line was rewritten to "N/M acquired field
+    # groups set a price or a gate." The count and the total are unchanged.
     import re as _re
 
-    match = _re.search(r"<b>(\d+)/(\d+)</b> acquired field groups are consumed", html)
+    match = _re.search(
+        r"<b>(\d+)/(\d+)</b> acquired field groups set a price or a gate", html
+    )
     assert match, "consumed-count summary missing"
     got, total = int(match.group(1)), int(match.group(2))
     assert total == len(manifest)
@@ -628,7 +631,8 @@ def test_data_consumption_audit_renders_and_acquired_marks_present(tmp_path):
     payload = _payload_with_raw()  # 2 raw fixtures with goals/scoringConceding/etc
     html, _ = _render_with_qc(tmp_path, payload)
     assert "Data-Consumption Audit" in html
-    assert "scraped field → engine use" in html
+    # [2026-10-02 STE] The heading lost its arrow, which was internal notation.
+    assert "scraped field and engine use" in html
     # the audit rows must contain the manifest markers + the acquired marks
     assert "prices markets" in html or "gates/vetoes/DQS" in html
     assert "✅" in html
@@ -1391,8 +1395,13 @@ def test_strong_bar_line_shows_both_numbers_and_confidence(tmp_path):
         encoding="utf-8",
     )
     html = _render(tmp_path)
-    assert "bar: score &gt; 85 AND prob &gt; 65%" in html
-    assert "36 settled rows, low confidence" in html
+    # [2026-10-02 STE] Rewritten. The old line packed three facts into one
+    # parenthetical with an escaped "AND", which is not a sentence a reader can
+    # parse. The numbers and the confidence are unchanged.
+    assert "The minimum score is 85." in html
+    assert "The minimum probability is 65 percent." in html
+    assert "The rule uses 36 settled rows." in html
+    assert "The confidence is low." in html
 
 
 def test_fr_answer_retained_inside_audit_expander(tmp_path):
