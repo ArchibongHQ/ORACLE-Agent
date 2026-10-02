@@ -980,7 +980,27 @@ def main():
             dqs_ok = 'ok' if dqs >= 75 else 'warn'
             gate_note = ''
             if gate_reasons:
-                gate_note = f'<div class="gate-note">⚠️ {esc("; ".join(gate_reasons))}</div>'
+                # [2026-10-02 STE] The engine's gate reasons arrive as built
+                # strings ("G1 divergence -12.4pp"). They stay on the row for the
+                # census and the logs; the note the reader sees is a sentence.
+                # The codes are the forward path: once the engine emits
+                # gateReasonCodes the renderer asks the phrasebook for this text
+                # instead of building it here, and this block goes away.
+                gate_lines = []
+                for _r in gate_reasons:
+                    _m = re.search(r'^(\w+)\s+(.+?)\s+([-+]?[\d.]+)\s*pp', str(_r))
+                    if _m:
+                        _rule, _what, _val = _m.group(1), _m.group(2), _m.group(3)
+                        gate_lines.append(
+                            f'The {_rule} gate failed. '
+                            f'{_what[0].upper()}{_what[1:]} is {_val} percentage points.'
+                        )
+                    else:
+                        gate_lines.append(str(_r))
+                gate_note = (
+                    f'<div class="gate-note">⚠️ A gate failed. '
+                    f'{" ".join(gate_lines)}</div>'
+                )
             cls_badge = ''
             if classification:
                 cls_map = {
@@ -2357,14 +2377,15 @@ tbody tr:hover{{background:var(--surface)}}
 .slip-err{{color:#e74c3c;font-size:11.5px}}
 </style></head><body><div class="wrap">
 <h1>ORACLE — Top 50 Value Picks</h1>
-<p class="sub">{date} · generated {now} · consensus ranking: flag count + (data quality score / 100 × 3) + min(1, expected value (EV) × 3) · analysis v{esc(analysis_version)}</p>
+<p class="sub">{date} · generated {now}</p>
+  <p class="sub">ORACLE ranks these markets. The rank uses the flag count, the data quality score and the expected value (EV). Analysis version {esc(analysis_version)}.</p>
 
 {booking_slip_html}
 
 <div class="summary">
   <h2>Exec Summary</h2>
-  <p><b>{len(top39)} markets on {fixture_count} distinct matches.</b> ORACLE sorts these from the best to the worst. The matches come from SportyBet for {date}. ORACLE offers up to 50 matches. A match with more than 1 market counts once. ORACLE groups the markets for one match. ORACLE delivers all matches when fewer than 50 qualify.</p>
-  <p>The model probability comes from the ORACLE market analysis panel. The bookmaker price is the main check on the model. The sidecar flags support the model. They never change the result.</p>
+  <p><b>ORACLE found {len(top39)} markets on {fixture_count} different matches.</b> ORACLE sorts these from the best to the worst. The matches come from SportyBet for {date}. ORACLE offers up to 50 matches. ORACLE counts a match with more than 1 market once. ORACLE groups the markets for one match. ORACLE delivers all matches when fewer than 50 qualify.</p>
+  <p>The model probability comes from the ORACLE market analysis. The bookmaker price is the main check on the model. The sidecar flags support the model. The sidecar flags never change the result.</p>
   <p><b>Post-mortem gates (v2, 2026-08-07).</b> The model and the market differ by no more than 15 percentage points. The 1X2 model probability must be more than 50 percent. ORACLE does not select BTTS Yes on a Heavy Superior match. ORACLE does not select BTTS No when the Over 2.5 probability is high. ORACLE does not select DC 12 when the draw probability is high. The Away Win market has a draw risk floor. Each row shows its tier badge and any gate flags.</p>
   <p><b>Simplicity first:</b> one-market selections (1X2, DC, DNB, AH, O/U) outrank multi-leg combinations. ORACLE applies a penalty when a row uses more than 1 data source. <b>Insurance-market focus:</b> DC/DNB/AH priority. Under goals markets are not selected. ORACLE uses a positive Asian Handicap instead.</p>
   <div class="kpi">
