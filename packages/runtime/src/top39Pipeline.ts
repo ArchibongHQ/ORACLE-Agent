@@ -194,6 +194,103 @@ export function applyPythonBoardAgreement<T extends { home: string; away: string
   return { rows, agreed };
 }
 
+// ── [Phase 3.4 observability — python-engine health] ────────────────────────
+/** One recorded pre-slate Python-engine run: did its board load? */
+export interface PythonEngineRun {
+  date: string;
+  ok: boolean;
+}
+
+export interface PythonEngineHealth {
+  /** Runs considered (last `PYTHON_ENGINE_HEALTH_WINDOW`). */
+  n: number;
+  /** Runs where the board failed to load (TS-only fallback). */
+  fallbacks: number;
+  /** fallbacks / n (0 when n === 0). */
+  fallbackRate: number;
+  /** True when the recent fallback rate warrants an alert. */
+  alert: boolean;
+}
+
+/** Rolling window considered by the health verdict (≈ two weeks of daily runs). */
+export const PYTHON_ENGINE_HEALTH_WINDOW = 14;
+/** Minimum recorded runs before an alert can fire (avoid day-1 noise). */
+export const PYTHON_ENGINE_ALERT_MIN_RUNS = 5;
+/** Fallback-rate (fraction) at/above which the alert trips. */
+export const PYTHON_ENGINE_ALERT_FALLBACK_RATE = 0.5;
+/** Retained history depth on disk (a superset of the considered window). */
+export const PYTHON_ENGINE_HISTORY_CAP = 60;
+
+/** Pure: summarise a run history into a health verdict. Only the most recent
+ *  `window` runs are considered, and an alert fires only with enough samples
+ *  AND a fallback rate at/above the threshold — so a single bad day cannot
+ *  trip it, but a silent, sustained fallback (Python engine failing while TS
+ *  carries the board) surfaces instead of looking like a healthy run. */
+export function pythonEngineHealth(
+  history: readonly PythonEngineRun[],
+  window: number = PYTHON_ENGINE_HEALTH_WINDOW
+): PythonEngineHealth {
+  const recent = history.slice(-Math.max(1, window));
+  const n = recent.length;
+  const fallbacks = recent.reduce((s, r) => s + (r.ok ? 0 : 1), 0);
+  const fallbackRate = n > 0 ? fallbacks / n : 0;
+  const alert =
+    n >= PYTHON_ENGINE_ALERT_MIN_RUNS && fallbackRate >= PYTHON_ENGINE_ALERT_FALLBACK_RATE;
+  return { n, fallbacks, fallbackRate, alert };
+}
+
+/** Status-artifact path for the rolling health window. */
+export function pythonEngineStatusPath(root: string): string {
+  return join(root, ".tmp", "oracle_engine", "python_engine_status.json");
+}
+
+/** Pure: merge one run into a history, de-duping by date (a re-run of the same
+ *  date replaces its earlier entry) and capping the retained depth. */
+export function appendPythonEngineRun(
+  history: readonly PythonEngineRun[],
+  run: PythonEngineRun,
+  cap: number = PYTHON_ENGINE_HISTORY_CAP
+): PythonEngineRun[] {
+  const without = history.filter((h) => h.date !== run.date);
+  return [...without, run].slice(-Math.max(1, cap));
+}
+
+/** Read the rolling history (never throws — [] on any miss or malformed file). */
+export function readPythonEngineHistory(root: string): PythonEngineRun[] {
+  try {
+    const parsed = JSON.parse(readFileSync(pythonEngineStatusPath(root), "utf8")) as {
+      runs?: unknown;
+    };
+    if (!Array.isArray(parsed.runs)) return [];
+    return parsed.runs.filter(
+      (r): r is PythonEngineRun =>
+        typeof r === "object" &&
+        r !== null &&
+        typeof (r as PythonEngineRun).date === "string" &&
+        typeof (r as PythonEngineRun).ok === "boolean"
+    );
+  } catch {
+    return [];
+  }
+}
+
+/** Append this run's outcome and return the health verdict. Best-effort I/O:
+ *  a write failure is swallowed — the monitor is a convenience, never a gate. */
+export function recordPythonEngineRun(root: string, date: string, ok: boolean): PythonEngineHealth {
+  const history = appendPythonEngineRun(readPythonEngineHistory(root), { date, ok });
+  try {
+    mkdirSync(join(root, ".tmp", "oracle_engine"), { recursive: true });
+    writeFileSync(
+      pythonEngineStatusPath(root),
+      `${JSON.stringify({ runs: history }, null, 1)}\n`,
+      "utf8"
+    );
+  } catch {
+    // best-effort: monitoring must never break the pipeline
+  }
+  return pythonEngineHealth(history);
+}
+
 export interface Top39PipelineResult {
   date: string;
   jsonPath: string;
@@ -345,6 +442,19 @@ export async function runTop39Pipeline(
     );
   } else if (pythonMode === "on") {
     process.stdout.write(`[pipeline] python-engine merge: no board — TS-only fallback\n`);
+  }
+  // [Phase 3.4 observability] Record this run's outcome so a silent, sustained
+  // fallback (the Python engine failing while TS carries the board) surfaces as
+  // an ALERT instead of being indistinguishable from a healthy run.
+  if (pythonMode === "on") {
+    const pyHealth = recordPythonEngineRun(root, date, pythonBoard != null);
+    if (pyHealth.alert) {
+      process.stderr.write(
+        `[pipeline][ALERT] python-engine fallback rate ` +
+          `${(pyHealth.fallbackRate * 100).toFixed(0)}% over last ${pyHealth.n} runs ` +
+          `(${pyHealth.fallbacks} fallbacks) — TS-only board shipping\n`
+      );
+    }
   }
   const selected = pythonMerge?.rows ?? slateSelected;
   const selectedSet = new Set(slateSelected);

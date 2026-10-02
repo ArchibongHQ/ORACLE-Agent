@@ -85,4 +85,4 @@ Scheduled at **10:00 WAT** (`resolve-yesterday`), or one-shot:
 ```bash
 node apps/worker/dist/index.js --run-resolve
 ```
-Resolution fetches actual results, writes resolution records, and (PR-7) settles each resolved pick into the calibration ledger — active whenever `ORACLE_CALIBRATION_LEDGER` is `shadow` (default) or `on`. See `workflows/markets_v3.md` for the calibration flag semantics and `workflows/skillopt.md` for the full loop.
+Resolution fetches actual results, writes resolution records, and (PR-7) settles each resolved pick into the calibration ledger — active whenever `ORACLE_CALIBRATION_LEDGER` is `shadow` or `on` (default **on since the 2026-10-01 flip-on**). See `workflows/markets_v3.md` for the calibration flag semantics and `workflows/skillopt.md` for the full loop.

@@ -585,7 +585,7 @@ interface OracleConfig {
   bankroll: number;
   rankingMode: RankingMode;            // default 'CONFIDENCE_WEIGHTED'
   useBivariatePoisson?: boolean;       // §8.1, default false
-  useSkellam?: boolean;                // §8.2, default false
+  useSkellam?: boolean;                // §8.2, default true (owner flip-on 2026-10-01; explicit false opts out)
   costCeilingUsd?: { perRun: number; perDay: number };  // §11A.4
 }
 

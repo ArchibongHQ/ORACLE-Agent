@@ -1839,6 +1839,8 @@ softContext: 0-2 items: {"kind":"motivation","text":"...","source":"Gemini T3","
       skellamCrossCheck = {
         probs: skProbs,
         maxDivergence: parseFloat(maxDiv.toFixed(4)),
+        // P(K ≥ 0) = P(home win or draw) = home +0.5 cover / 1X double-chance
+        // (diagnostic only — no blend reads this field).
         ahCoverMinus05: parseFloat(skellamAHCover(eHg, eAg, -0.5).toFixed(4)),
       };
       // §8.2b blend: when Skellam and matrix agree (low divergence), nudge fp toward Skellam

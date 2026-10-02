@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { skellamAHCover, skellamPMF } from "../src/math/index.js";
+import { skellamAHCover, skellamPMF, skellamProbs } from "../src/math/index.js";
 
 /** Phase 4.3 shadow evaluation: the Skellam AH/supremacy cross-check is built
- *  and verified but dormant (`useSkellam` defaults false). These tests prove
- *  the dormant path is mathematically sound (monotone, bounded, symmetric)
- *  so a future flip-to-shadow session evaluates promotion, not correctness.
- *  Default stays false — no live behavior changes here. */
+ *  and verified, live by default since flip-on 16a8fc3 (`useSkellam` defaults
+ *  true). These tests prove the path is mathematically sound (monotone,
+ *  bounded, symmetric) and pin the clarified cover semantics:
+ *  cover(−0.5) = P(K ≥ 0) = P(home win or draw), NOT P(home wins). */
 describe("skellamAHCover shadow evaluation", () => {
   it("PMF normalises over the cover window", () => {
     let s = 0;
@@ -22,12 +22,20 @@ describe("skellamAHCover shadow evaluation", () => {
   });
 
   it("symmetric lambdas are complementary around pick'em (k > line over integers)", () => {
-    // NOTE (flagged for the flip session, not changed here): the doc comment
-    // reads "line = −0.5 → P(home wins)", but k > −0.5 admits k = 0 (draws),
-    // so cover(−0.5) = P(win or draw). What IS invariant: cover(−0.5) +
-    // cover(+0.5) = 1 under symmetry — pin that, not the doc's gloss.
+    // Clarified semantics (doc fix, predicate unchanged): k > −0.5 admits k = 0
+    // (draws), so cover(−0.5) = P(win or draw) = P(K ≥ 0). What IS invariant:
+    // cover(−0.5) + cover(+0.5) = 1 under symmetry — pin that, plus the
+    // decomposition cover(−0.5) = P(home) + P(draw).
     // Precision 4 (not 10): the ±8 truncation window drops ~1e-5 tail mass.
     expect(skellamAHCover(1.4, 1.4, -0.5) + skellamAHCover(1.4, 1.4, 0.5)).toBeCloseTo(1, 4);
+  });
+
+  it("cover(-0.5) = P(home win or draw), cover(0) = P(home win outright)", () => {
+    const lH = 1.6,
+      lA = 1.1;
+    const probs = skellamProbs(lH, lA);
+    expect(skellamAHCover(lH, lA, -0.5)).toBeCloseTo(probs.home + probs.draw, 3);
+    expect(skellamAHCover(lH, lA, 0)).toBeCloseTo(probs.home, 3);
   });
 
   it("stronger home side covers -0.5 more often than a weak one", () => {

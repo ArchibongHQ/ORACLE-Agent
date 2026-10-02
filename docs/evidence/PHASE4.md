@@ -31,6 +31,13 @@
 - Skellam: soundness suite green (monotone, bounded, symmetric); doc/code
   mismatch flagged for the flip session (`line=-0.5` admits k=0 draws);
   default stays false.
+- **[2026-10-01 218c9c4] Skellam doc/code mismatch CLOSED (doc-only).** The
+  predicate `k > line` was always correct; the `skellamAHCover` docstring was
+  the wrong half. Prose now reads `line=-0.5 → P(K≥0) = P(home win OR draw)`
+  (home +0.5 cover / 1X double-chance), `line=0 → P(K≥1) = P(home wins
+  outright)`, and cover a spread `ahLine` via `line=-ahLine`. New test pins
+  `cover(-0.5) = P(home)+P(draw)` and `cover(0) = P(home)`. No live math
+  changed.
 - **[2026-10-01 flip-on — owner override] Skellam cross-check/blend now
   live by default** (`useSkellam` defaults true at the execution call-site;
   `ORACLE_USE_SKELLAM=off` / explicit false restores the matrix-only
