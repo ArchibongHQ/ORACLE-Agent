@@ -1177,11 +1177,21 @@ export function makeCalibFactorResolver(
   config: { calibrationLedger?: string }
 ): (league: string, family: MarketFamily) => number {
   const mode = config.calibrationLedger ?? "on";
+  // Read lazily AND optionally. `metrics` reaches this function as a partial
+  // literal from several callers (batch/index.ts falls back to
+  // `{ calibFactor: 1.0, segmentCalibFactors: {}, leagueData: {} }`, but a
+  // ledger carried in from disk may carry ONLY the fields its writer knew
+  // about, e.g. `dynamicRhoParams`), so `leagueData` can legitimately be
+  // absent. Dereferencing it unguarded threw at RESOLVER CONSTRUCTION — i.e.
+  // before any market was priced and outside the drift guard's remit — which
+  // failed the whole fixture with a TypeError instead of degrading to the
+  // global factor. Optional chaining keeps the "no league data => global
+  // factor" behaviour that a missing field has always meant.
   const leagueFactors = (
-    metrics.leagueData as {
-      _leagueCalibFactors?: Record<string, { calibFactor: number; n?: number }>;
-    }
-  )._leagueCalibFactors;
+    metrics.leagueData as
+      | { _leagueCalibFactors?: Record<string, { calibFactor: number; n?: number }> }
+      | undefined
+  )?._leagueCalibFactors;
   return (league: string, family: MarketFamily): number => {
     const globalFactor = (): number =>
       boundCalibFactor(metrics.calibFactor, {
