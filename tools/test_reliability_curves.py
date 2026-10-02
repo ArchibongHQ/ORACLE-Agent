@@ -397,16 +397,6 @@ def test_cli_writes_the_report(tmp_path, capsys):
     assert f"[reliability-curves] wrote {out}" in captured.out
 
 
-def test_zz_probe():
-    rows = [row("W", league="Only League", market="Over 2.5")]
-    rep = rc.render(rows, "2026-10-02")
-    needle = "1 league(s) x 1 family/families observed"
-    Path("C:/Users/HP PC/AppData/Local/Temp/opencode/probe_report.md").write_text(
-        f"needle={needle!r}\nfind={rep.find(needle)}\n"
-        f"actual={[l for l in rep.splitlines() if 'Cells materialised' in l]!r}\n",
-        encoding="utf-8")
-
-
 def test_render_is_deterministic_for_a_fixed_date():
     rows = [row("W" if i % 3 else "L", league=f"L{i % 2}") for i in range(15)]
     assert rc.render(rows, "2026-10-02") == rc.render(rows, "2026-10-02")
