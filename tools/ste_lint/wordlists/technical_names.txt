@@ -15,6 +15,8 @@ fixture
 team
 home team
 away team
+home
+away
 league
 kickoff
 standings
@@ -78,11 +80,14 @@ head-to-head
 H2H
 first half
 second half
+first-half
+second-half
 half
 goal
 goals
 quarter line
 push
+draw-only
 
 # ── the probabilities and the gate ──────────────────────────────────────────
 model probability
@@ -92,6 +97,43 @@ probability
 percentage point
 edge
 DQS
+
+# ── the words the Glossary panel defines, one sentence each ────────────────
+# Every entry here gets a definition sentence in the report's Glossary, so the
+# reader never meets one undefined. tools/test_render_ste.py asserts the pairing.
+#
+# The baseline wordset is aerospace, so it is silent on all of these. Naming
+# them is what rule 3 of the specification means by a technical name.
+model
+engine
+oracle
+regime
+basis
+average
+recent
+current
+consensus
+agreement
+band
+variance
+raw
+audit
+card
+player
+key
+opponent
+referee
+handicap
+youth
+deep
+draw
+reason
+combination
+stronger
+weaker
+absolute
+reliability
+pattern
 
 # ── this report and the bookmaker it reads ──────────────────────────────────
 ORACLE

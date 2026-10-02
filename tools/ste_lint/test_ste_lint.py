@@ -14,8 +14,11 @@ import pathlib
 
 import pytest
 
+import tools.ste_lint.lint as _lint
 from tools.ste_lint import lint_html, lint_text
 from tools.ste_lint.lint import WordLists, load_wordlists
+
+LINT_PATH = _lint.__file__
 from tools.ste_lint.rules import MODALS_BANNED
 from tools.ste_lint.tokenize import sentences, word_count, words
 
@@ -372,17 +375,121 @@ def test_report_json_is_serialisable():
     assert json.loads(json.dumps(payload))["nodesUntagged"] == 0
 
 
-def test_report_reports_w1_disabled_when_no_dictionary(monkeypatch, tmp_path):
-    monkeypatch.setenv("ORACLE_STE_WORDLIST", str(tmp_path / "missing.txt"))
+def test_the_committed_baseline_loads_by_default():
+    # The baseline ships in the tree, so CI polices W1 without any setup.
     wl = load_wordlists()
-    assert wl.approved is None
-    assert lint_html(PROSE_HTML, wl=wl).notes == ["W1 skipped: no dictionary"]
+    assert wl.approved is not None and len(wl.approved) > 500
+    assert wl.approved_source is not None
 
 
-def test_report_reads_the_dictionary_from_the_env_var(tmp_path, monkeypatch):
+def test_the_baseline_rejects_a_word_it_does_not_hold():
+    wl = load_wordlists()
+    hits = [v for v in lint_text("The zorptitude is high.", wl=wl) if v.rule == "W1"]
+    assert hits, "an invented word must not pass the committed baseline"
+
+
+def test_the_baseline_accepts_the_words_rule_16_prescribes():
+    # "Warning:" and "Caution:" are the two alert words the specification
+    # requires. The aerospace baseline has neither, so domain_words.txt adds
+    # them; without that line the linter would fail its own rule.
+    wl = load_wordlists()
+    assert "warning" in wl.domain_words
+    assert "caution" in wl.domain_words
+
+
+def test_a_dictionary_path_can_still_override_the_baseline(tmp_path, monkeypatch):
     path = tmp_path / "approved.txt"
     path.write_text("# comment\nzorptitude\n", encoding="utf-8")
     monkeypatch.setenv("ORACLE_STE_WORDLIST", str(path))
     wl = load_wordlists()
     assert "zorptitude" in (wl.approved or set())
-    assert lint_html("<p data-ste='prose'>Zorptitude is high.</p>", wl=wl).w1_enabled
+    assert wl.approved_source == str(path)
+
+
+def test_a_phrase_entry_is_kept_whole():
+    # The baseline holds phrases such as "ask for" and "in progress". Splitting
+    # them on whitespace invented two words the wordset never approved, and the
+    # loader lost 18 real entries that way.
+    wl = load_wordlists()
+    assert "ask for" in (wl.approved or set())
+    assert "in progress" in (wl.approved or set())
+
+
+def test_an_empty_override_does_not_silently_disable_w1(tmp_path, monkeypatch):
+    # A present-but-empty file used to read as "no dictionary" and switch W1
+    # off without a word. An empty file is a mistake, so it must not disable it.
+    empty = tmp_path / "approved.txt"
+    empty.write_text("", encoding="utf-8")
+    monkeypatch.setenv("ORACLE_STE_WORDLIST", str(empty))
+    wl = load_wordlists()
+    assert wl.approved is not None
+
+
+# ── the vendored baseline stays honest ───────────────────────────────────────
+
+
+def test_the_baseline_is_the_vendored_openste_wordset_not_a_hand_typed_list():
+    # "Generated" has to mean generated. If approved_words.txt is ever hand
+    # edited, this fails and names the command that rebuilds it.
+    wordlists = pathlib.Path(LINT_PATH).with_name("wordlists")
+    vendor = json.loads((wordlists / "vendor" / "openste.json").read_text(encoding="utf-8"))
+    expected = set()
+    for entry in vendor["words"]:
+        if entry.get("wordstatus") != "approved":
+            continue
+        for key in ("title", "plural"):
+            word = (entry.get(key) or "").strip().lower()
+            if word:
+                expected.add(word)
+
+    generated = {
+        line.strip().lower()
+        for line in (wordlists / "approved_words.txt")
+        .read_text(encoding="utf-8")
+        .splitlines()
+        if line.strip() and not line.startswith("#")
+    }
+    assert expected == generated, (
+        "approved_words.txt has drifted from the vendored wordset; "
+        "run python tools/build_ste_wordlists.py. "
+        f"only in the wordset: {sorted(expected - generated)[:5]}; "
+        f"only in the file: {sorted(generated - expected)[:5]}"
+    )
+    assert expected <= set(load_wordlists().approved or set())
+
+
+def test_the_domain_extension_is_justified_and_small():
+    """A project word list must not grow until the rule means nothing.
+
+    Two caps, both deliberate. The list exists to cover gaps in an aerospace
+    baseline, so most of it is domain nouns and ordinary English the baseline
+    omits. If it ever reaches a few hundred entries the baseline is being
+    replaced by a private dictionary, and W1 stops being checkable.
+    """
+    wl = load_wordlists()
+    assert len(wl.domain_words) < 200, (
+        f"domain_words.txt has {len(wl.domain_words)} entries; the baseline is "
+        "meant to carry the common English, not be replaced by it"
+    )
+
+
+def test_every_domain_word_is_absent_from_the_baseline():
+    """A word the baseline already approves does not belong in the extension."""
+    wl = load_wordlists()
+    overlap = sorted(wl.domain_words & (wl.approved or set()))
+    assert not overlap, f"these are already approved, so they are not gaps: {overlap}"
+
+
+def test_alternatives_power_the_w1_suggestion():
+    # "whilst" is not in the baseline and the baseline maps it to "while", so
+    # rejecting it must come with the replacement attached. A rejection with no
+    # suggestion is the finding a reviewer has to research by hand.
+    wl = load_wordlists()
+    assert "whilst" in wl.alternatives and wl.alternatives["whilst"] == "while"
+    hits = lint_text("The system whilst the valve is closed.", wl=wl)
+    suggestions = {
+        v.message.split("'")[1].lower(): v.suggestion
+        for v in hits
+        if v.rule == "W1"
+    }
+    assert suggestions.get("whilst") == "while"

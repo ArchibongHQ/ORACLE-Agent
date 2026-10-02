@@ -60,9 +60,11 @@ class WordLists:
 
     technical_names: frozenset[str] = frozenset()
     technical_verbs: frozenset[str] = frozenset()
+    domain_words: frozenset[str] = frozenset()
     nouns: frozenset[str] = frozenset()
     avoid: dict[str, str] = field(default_factory=dict)
     synonyms: dict[str, dict] = field(default_factory=dict)
+    alternatives: dict[str, str] = field(default_factory=dict)
     approved: frozenset[str] | None = None
     approved_source: str | None = None
     matcher: object | None = None
@@ -86,9 +88,15 @@ def load_wordlists() -> WordLists:
     """
     names = frozenset(n.lower() for n in _read_list(WORDLISTS / "technical_names.txt"))
     verbs = frozenset(v.lower() for v in _read_list(WORDLISTS / "technical_verbs.txt"))
+    domain = frozenset(w.lower() for w in _read_list(WORDLISTS / "domain_words.txt"))
     avoid = {
         k.lower(): v
         for k, v in _read_json(WORDLISTS / "avoid_words.json").items()
+        if not k.startswith("_")
+    }
+    alternatives = {
+        k.lower(): v
+        for k, v in _read_json(WORDLISTS / "alternatives.json").items()
         if not k.startswith("_")
     }
     raw_synonyms = _read_json(WORDLISTS / "synonyms.json")
@@ -107,9 +115,11 @@ def load_wordlists() -> WordLists:
     return WordLists(
         technical_names=names_lower,
         technical_verbs=verbs,
-        nouns=names_lower | BASE_NOUNS,
+        domain_words=domain,
+        nouns=names_lower | BASE_NOUNS | domain,
         avoid=avoid,
         synonyms=synonyms,
+        alternatives=alternatives,
         approved=approved,
         approved_source=source,
         matcher=build_protected_matcher(
@@ -119,6 +129,13 @@ def load_wordlists() -> WordLists:
 
 
 def _load_approved() -> tuple[frozenset[str] | None, str | None]:
+    """Find the baseline vocabulary. First match wins; see PROVENANCE.md.
+
+    A phrase entry such as "ask for" or "in progress" is kept whole: it is one
+    dictionary entry, and splitting it on whitespace would invent two words the
+    wordset never approved. The tokenizer matches multi-word names separately,
+    so a phrase here is harmless.
+    """
     candidates = []
     env = os.environ.get("ORACLE_STE_WORDLIST")
     if env:
@@ -127,13 +144,14 @@ def _load_approved() -> tuple[frozenset[str] | None, str | None]:
     candidates.append(repo_root / ".ste" / "approved_words.txt")
     candidates.append(WORDLISTS / "approved_words.txt")
     for path in candidates:
-        if path.is_file():
-            words = frozenset(
-                line.strip().split()[0].lower()
-                for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
-                if line.strip() and not line.lstrip().startswith("#")
-            )
-            return words, str(path)
+        if not path.is_file() or path.stat().st_size == 0:
+            continue
+        words = frozenset(
+            line.strip().lower()
+            for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        )
+        return words, str(path)
     return None, None
 
 
@@ -196,6 +214,8 @@ def _context(sentence: Sentence, kind: str, wl: WordLists) -> R.Context:
         approved=wl.approved,
         technical_names=wl.technical_names,
         technical_verbs=wl.technical_verbs,
+        domain_words=wl.domain_words,
+        alternatives=wl.alternatives,
         protected=wl.protected,
         protected_matcher=wl.matcher,
         nouns=wl.nouns,

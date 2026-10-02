@@ -188,7 +188,7 @@ review can overturn any of them.
 ## Open questions for the wording review
 
 1. **'Engine' or 'ORACLE' as the subject.** The plan's rewrites use both.
-   Every veto sentence now starts 'The engine did not select â€¦'. Pick one.
+   Every veto sentence now starts 'The engine did not select ...'. Pick one.
 2. **'Did not select' vs 'did not board'.** The plan picks the first.
 3. **The waived variants.** 6 veto strings carry a 'waived by data-rich
    SEAT-CARRY' tail. The phrasebook splits them into `_waived` codes.
@@ -196,9 +196,30 @@ review can overturn any of them.
 4. **`veto.negative_ev` says 'percent'.** The report shows EV as a
    percentage in a cell. Confirm 'percent' rather than 'percentage
    points' in the sentence.
-5. **Dictionary.** W1 stays dark until the owner installs the ASD
-   Issue 9 word list at `.ste/approved_words.txt`. Every 'drafted' row
-   above is unchecked against the real dictionary.
+
+## W1 is now enforced, against an openly licensed baseline
+
+The ASD-STE100 Issue 9 dictionary is a copyright of ASD and is not in
+this repo. The linter instead reads a vendored, MIT-licensed community
+wordset (OpenSTE v1.01), with full provenance in
+`tools/ste_lint/wordlists/PROVENANCE.md`. The owner's copy of the real
+Issue 9 PDF takes precedence over it with no code change, by pointing
+`ORACLE_STE_WORDLIST` at the extracted words.
+
+Turning it on was worth the trouble. It rejected **136 words** across the
+88 drafted sentences, and the findings split into three kinds:
+
+| Kind | Example | What happened |
+|---|---|---|
+| Real jargon | `from the scrape` | Rewritten to `from the collected data` |
+| Real wordiness | `fatigue` | Rewritten to `tiredness` |
+| Aerospace bias | `avoid`, `already`, `insufficient` | Added to `domain_words.txt` |
+
+One finding is the load-bearing caveat recorded in PROVENANCE.md: the
+baseline contains neither `Warning` nor `Caution`, the two alert words
+rule 16 of the specification requires. A test now asserts those two words
+survive, so the linter can never fail the report for following the
+standard it is meant to enforce.
 
 ## Not yet done
 

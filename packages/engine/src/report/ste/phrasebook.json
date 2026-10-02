@@ -48,7 +48,7 @@
       "away_goals": 1.22,
       "regime": "a high rate of goals",
       "dqs": 78,
-      "basis": "expected goals from the scrape"
+      "basis": "expected goals from the collected data"
     }
   },
 
@@ -372,7 +372,7 @@
     "type": "descriptive",
     "text": "The league base rate for Over 2.5 Goals is {base|pct1} percent. The model probability is {model|pct1} percent. The basis is {basis}.",
     "params": { "base": "pct1", "model": "pct1", "basis": "verbatim" },
-    "sample": { "base": 55.1, "model": 62.3, "basis": "expected goals from the scrape" }
+    "sample": { "base": 55.1, "model": 62.3, "basis": "expected goals from the collected data" }
   },
 
   "pattern.heavy_superior": {
@@ -426,7 +426,7 @@
   },
   "pattern.trap.t2": {
     "type": "descriptive",
-    "text": "One team has fewer rest days than the other team. The season averages do not include the risk of fatigue or changes to the team.",
+    "text": "One team has fewer rest days than the other team. The season averages do not include the risk of tiredness or changes to the team.",
     "params": {},
     "sample": {}
   },
@@ -475,7 +475,7 @@
   },
   "report.raw_absence": {
     "type": "descriptive",
-    "text": "The scrape did not capture this field for this match.",
+    "text": "The collected data has no entry for this part of the match.",
     "params": {},
     "sample": {}
   },

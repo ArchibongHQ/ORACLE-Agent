@@ -221,6 +221,8 @@ class Context:
     approved: frozenset[str] | None
     technical_names: frozenset[str]
     technical_verbs: frozenset[str]
+    domain_words: frozenset[str]
+    alternatives: dict[str, str]
     protected: frozenset[str]
     protected_matcher: object | None
     nouns: frozenset[str]
@@ -319,6 +321,7 @@ def w1_approved_words(ctx: Context) -> list[Violation]:
                 "W1",
                 "error",
                 f"'{token.text}' is not an approved word.",
+                suggestion=_suggestion(w, ctx),
                 token=token,
             )
         )
@@ -347,10 +350,16 @@ def _inflections(word: str) -> tuple[str, ...]:
 
 
 def _is_approved(word: str, ctx: Context) -> bool:
-    """True when the word, or an inflection of it, is in scope for this report."""
+    """True when the word, or an inflection of it, is in scope for this report.
+
+    Five sources, in the order the specification allows them: the baseline
+    dictionary, the project's domain extension, technical names, technical
+    verbs, and the closed-class grammar words the rules themselves define.
+    """
     candidates = (word,) + _inflections(word)
     return any(
         c in ctx.approved
+        or c in ctx.domain_words
         or c in ctx.technical_names
         or c in ctx.technical_verbs
         or c in COMMON_VERBS
@@ -363,6 +372,15 @@ def _is_approved(word: str, ctx: Context) -> bool:
         or PARTICIPLE_SUFFIX.match(c)
         for c in candidates
     )
+
+
+def _suggestion(word: str, ctx: Context) -> str:
+    """The approved replacement, when the baseline knows one."""
+    for candidate in (word,) + _inflections(word):
+        replacement = ctx.alternatives.get(candidate)
+        if replacement:
+            return replacement
+    return ""
 
 
 def _is_proper_name(word: str, ctx: Context | None = None) -> bool:

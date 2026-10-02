@@ -1,0 +1,114 @@
+# The ORACLE domain extension to the STE approved vocabulary.
+#
+# Rule 3 of the specification lets a project define its own technical names and
+# technical verbs. Two files already do that: technical_names.txt holds the
+# domain nouns, technical_verbs.txt the domain verbs. This file holds the third
+# thing a project legitimately needs, which the specification does not name: the
+# ordinary English that a football-betting report needs and the baseline
+# vocabulary does not carry.
+#
+# Why this file exists. The baseline is the OpenSTE wordset, an aerospace list
+# (tools/ste_lint/wordlists/PROVENANCE.md). It has no entry for "warning" or
+# "caution", which rule 16 of the specification itself prescribes, and it marks
+# ordinary English such as "avoid", "both", "already" and "insufficient"
+# unapproved for aerospace reasons that do not transfer to this report. Adding
+# those words here keeps the report readable while W1 still polices everything
+# outside this list.
+#
+# Every entry below is a gap in the baseline, not a synonym anyone likes. If a
+# word is in the baseline, it does not belong here. If the ASD dictionary later
+# approves it, delete the line.
+#
+# Format: one word per line. Lines starting with # are comments.
+
+# ── ordinary English the aerospace baseline omits or rejects ────────────────
+# Rule 16 of the specification prescribes these two alert words as the opening
+# of an alert statement. The baseline has neither, so a report that follows the
+# specification would fail its own linter without this line.
+warning
+caution
+
+# The baseline marks these unapproved for aerospace reasons that do not carry
+# over: it prefers a different verb or a nominalisation. A betting report uses
+# them in their ordinary sense and cannot route around them.
+avoid
+already
+both
+any
+insufficient
+sufficient
+match
+probability
+rest
+code
+sample
+absent
+poor
+over
+under
+
+# ── the sport and the report, which the baseline is silent on ───────────────
+team
+teams
+goal
+goals
+odds
+market
+markets
+season
+standing
+attend
+attendance
+kickoff
+squad
+fixture
+fixtures
+referee
+midfield
+defence
+defense
+league
+half
+halves
+card
+cards
+striker
+scoreline
+tiredness
+tired
+
+# ── units, which rule 3 of the specification makes mandatory here ───────────
+# The plan's own rule N1 says a sentence writes "percentage points" and a table
+# cell writes "%". The baseline wordset has no entry for "percentage", so the
+# stricter of the two rules, N1, has to name the words itself. ("point" and
+# "points" are already in the baseline.)
+percent
+percentage
+
+# ── ordinary English the report cannot route around ─────────────────────────
+# A test asserts none of these is already in the baseline: an entry that the
+# baseline approves is not a gap, and keeping it would make the file a dumping
+# ground for words that needed no exemption.
+last
+second
+fewer
+least
+instead
+already
+still
+yet
+just
+whether
+among
+
+# ── reporting words the report defines in its glossary ──────────────────────
+# Each of these gets a definition sentence in the Glossary panel, so the reader
+# never meets one undefined. The linter needs to know they are words.
+aggregate
+aggregated
+bookmaker
+bookmakers
+derive
+derived
+snapshot
+repoll
