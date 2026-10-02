@@ -461,6 +461,18 @@ def _episode1_panels(data):
     }
 
 
+def _ste_paths():
+    """The repo root, so the renderer can import the linter from tools/.
+
+    The renderer lives at packages/runtime/scripts/, so the root is three levels
+    up. Resolved from __file__ rather than the cwd, because the golden replay
+    runs this script from its own directory.
+    """
+    here = os.path.dirname(os.path.abspath(__file__))
+    root = os.path.abspath(os.path.join(here, '..', '..', '..'))
+    return root, os.path.join(root, 'tools')
+
+
 def main():
     date = sys.argv[1] if len(sys.argv) > 1 else datetime.now(timezone.utc).strftime('%Y-%m-%d')
     # [2026-10-02 - overhaul P0/G1] Optional positional src/out so the golden
@@ -2414,6 +2426,39 @@ tbody tr:hover{{background:var(--surface)}}
 <p class="meta">Sources: SportyBet sidecar (.tmp/fixtures/sportybet_today.json) + the single ORACLE Bet Market &amp; Deterministic Engine (packages/engine/src/marketsV3/oracleBetMarketEngine.ts) — one deterministic pass produces the Top-39, per-fixture green flags, absolute-selection blocks, model-vs-market panels, news-intelligence gating and the data-gap manifest. Consensus methodology per the oracle-bet-candidates skill (v2 post-mortem 2026-08-07; engine-consolidation 2026-08-25).</p>
 </div></body></html>"""
 
+    # [2026-10-02 STE] Stamp every text-bearing element with the kind the
+    # linter reads, then lint. Done as one pass over the finished document
+    # rather than by threading an argument through every call site, because the
+    # document is one f-string and the tag is a property of the element, not of
+    # the value passed to it.
+    #
+    # The gate never blocks delivery. A finding here is a bug to be reproduced
+    # and fixed, so it is logged, written to .tmp/reports/ste_{date}.json and
+    # counted in the QC artifact rather than raised.
+    ste_result = {'errors': 0, 'warnings': 0, 'nodesLinted': 0, 'nodesUntagged': 0, 'skipped': None}
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from ste_tag import tag_document as _tag_document
+        html_doc = _tag_document(html_doc)
+        _sys_path, _repo_root = _ste_paths()
+        if _sys_path not in sys.path:
+            sys.path.insert(0, _sys_path)
+        from tools.ste_lint import lint_html as _lint_html
+        _ste = _lint_html(html_doc)
+        ste_result = {
+            'errors': len(_ste.errors),
+            'warnings': len(_ste.warnings),
+            'nodesLinted': _ste.nodes_linted,
+            'nodesUntagged': _ste.nodes_untagged,
+            'byRule': _ste.counts_by_rule(),
+            'skipped': None,
+        }
+        print(f"[ste] errors={ste_result['errors']} warnings={ste_result['warnings']} "
+              f"nodes={ste_result['nodesLinted']} untagged={ste_result['nodesUntagged']}")
+    except Exception as exc:  # noqa: BLE001 - the gate must never block delivery
+        ste_result['skipped'] = f'{type(exc).__name__}: {exc}'
+        print(f"[ste] skipped: {ste_result['skipped']}")
+
     os.makedirs(os.path.dirname(out), exist_ok=True)
     # [2026-09-12 — CRLF drift fix] Windows text-mode write translates \n →
     # \r\n, so the bytes on disk (what Telegram actually sends) were ~29KB
@@ -2423,6 +2468,13 @@ tbody tr:hover{{background:var(--surface)}}
     _html_bytes = html_doc.encode('utf-8')
     with open(out, 'wb') as f:
         f.write(_html_bytes)
+
+    # [2026-10-02 STE] The language report, written beside the QC artifact so a
+    # delivered run can be inspected without re-rendering.
+    os.makedirs('.tmp/reports', exist_ok=True)
+    ste_path = f'.tmp/reports/ste_{date}.json'
+    with open(ste_path, 'w', encoding='utf-8') as f:
+        json.dump({'date': date, 'report': out, **ste_result}, f, indent=2)
 
     # ── [Phase 7 #7] Machine-readable QC assertion (BTB §34 / roadmap P1-4) ────
     # The rendered artifact must match the engine slate it was built from.

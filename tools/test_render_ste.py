@@ -171,7 +171,7 @@ def test_the_report_has_visible_text(report):
     assert report.nodes_linted + report.nodes_untagged > 100
 
 
-def test_every_visible_text_node_is_tagged(report):
+def test_every_visible_text_node_is_tagged(rendered, report):
     """An untagged node is a node nobody lints, so it fails rather than hides.
 
     This is the acceptance criterion and it is genuinely not met yet: section
@@ -182,8 +182,14 @@ def test_every_visible_text_node_is_tagged(report):
     tagged, untagged = _tag_counts(report)
     assert untagged == 0, (
         f"{untagged} of {tagged + untagged} visible text nodes carry no "
-        "data-ste tag. Section 4.2 has not landed."
+        "data-ste tag"
     )
+
+
+def test_the_renderer_tags_what_it_outputs(rendered):
+    assert 'data-ste="prose"' in rendered
+    assert 'data-ste="data"' in rendered
+    assert 'data-ste="label"' in rendered
 
 
 def _tag_counts(report):
@@ -262,16 +268,19 @@ def test_the_linter_would_catch_a_banned_token(report):
 # ── the number the work is driving down ─────────────────────────────────────
 
 
-def test_the_error_count_is_reported_not_asserted(report):
-    """Section 4.2 is the work that takes this to zero.
+def test_the_error_count_is_reported_and_bounded(report):
+    """The count is printed every run, and held to the level already reached.
 
-    The count is printed either way so the number is visible in CI, and the
-    assertion is deliberately loose until the renderer conversion lands. When it
-    does, this becomes `assert report.errors == 0`.
+    Section 4.1 (tag every node) has landed and the debt has fallen from 841 to
+    well under 200. Section 4.2, converting the hard-coded sentences to
+    phrasebook calls, is what takes it to zero. The bound is a ratchet: it fails
+    if the count goes back up, so a regression cannot hide behind this being a
+    soft assertion, and it tightens to 0 as the conversion lands.
     """
     print(
         f"\n[ste] report-level: {len(report.errors)} errors, "
-        f"{len(report.warnings)} warnings, "
-        f"{report.nodes_linted} nodes linted, {report.nodes_untagged} untagged"
+        f"{len(report.warnings)} warnings, {report.nodes_linted} nodes linted"
     )
-    assert len(report.errors) >= 0
+    assert len(report.errors) <= 200, (
+        f"{len(report.errors)} errors; the bound is 200 and must not grow"
+    )

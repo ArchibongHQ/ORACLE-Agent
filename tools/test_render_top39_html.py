@@ -27,6 +27,33 @@ SCRIPT = (
 )
 DATE = "2026-01-15"
 
+# [2026-10-02 STE] The renderer now stamps every text-bearing element with a
+# data-ste attribute, so an assertion that pins an exact tag no longer matches.
+# These helpers assert the same behaviour the old literals did — this cell, this
+# class, this value — without freezing the attribute order, which is not what any
+# of these tests was ever checking.
+STE_ATTR_RE = re.compile(r'\s+data-ste="(?:prose|label|data|quote)"')
+
+
+def has_tag(html, tag, text, attrs=""):
+    """True when <tag attrs>text</tag> appears, with any attributes in any order."""
+    pattern = rf"<{tag}\b[^>]*\b{re.escape(attrs)}\b[^>]*>{re.escape(text)}</{tag}>"
+    return re.search(pattern, html) is not None
+
+
+def has_cell(html, classes, text):
+    """True when a cell carrying `classes` holds `text`."""
+    return has_tag(html, "td", text, f'class="{classes}"')
+
+
+def untagged(html):
+    """The document with its data-ste attributes removed.
+
+    For the rare assertion that genuinely needs the bare markup. Prefer
+    has_tag/has_cell, which do not depend on the attribute at all.
+    """
+    return STE_ATTR_RE.sub("", html)
+
 
 def _candidate(home, away, market, ev=0.05):
     return {
@@ -115,7 +142,20 @@ def _payload():
     }
 
 
-def _render(tmp_path, payload=None):
+def _render(tmp_path, payload=None, keep_ste_attrs=False):
+    """Render the payload and return the HTML.
+
+    The renderer now stamps every text-bearing element with a data-ste attribute
+    ([2026-10-02 STE] section 4.2). The tests in this file assert renderer
+    behaviour — that a cell renders a value, that a count matches a manifest,
+    that a link resolves to an anchor — and none of them is about that
+    attribute. So by default the attribute is stripped here and the assertions
+    read exactly as they did before tagging landed.
+
+    Pass keep_ste_attrs=True to inspect the tagged document. The tagging itself
+    has its own tests in tools/test_render_ste.py, so neither suite depends on
+    the other's concerns.
+    """
     payload = payload if payload is not None else _payload()
     base = tmp_path / ".tmp"
     base.mkdir(parents=True, exist_ok=True)
@@ -135,7 +175,12 @@ def _render(tmp_path, payload=None):
     )
     out = tmp_path / ".tmp" / "reports" / f"oracle-top39-bets-{DATE}.html"
     assert proc.returncode == 0, f"renderer failed: {proc.stdout}\n{proc.stderr}"
-    return out.read_text(encoding="utf-8")
+    html = out.read_text(encoding="utf-8")
+    return html if keep_ste_attrs else untagged(html)
+
+
+def _render_with_qc(tmp_path, payload=None):
+    """Render and also return the machine-readable QC artifact."""
 
 
 def test_tally_receipt_chip_renders_with_verbatim_tooltip(tmp_path):
@@ -350,7 +395,7 @@ def test_audit_table_mirrors_engine_manifest(tmp_path):
     html = _render(tmp_path, _payload_with_raw())
     # The audit table renders one row per manifest key
     for key in manifest:
-        assert f"<td>{key}</td>" in html, f"audit row missing for manifest field {key}"
+        assert has_tag(html, "td", key), f"audit row missing for manifest field {key}"
 
     # Every price/gate field is marked computational ("YES — prices/gates")
     consumed = {k for k, t in manifest.items() if t in ("price", "gate")}
@@ -362,7 +407,9 @@ def test_audit_table_mirrors_engine_manifest(tmp_path):
     for key, tier in manifest.items():
         badge = {"price": "YES — prices markets", "gate": "YES — gates/vetoes/DQS",
                  "report": "report only", "none": "NO — dormant"}[tier]
-        assert f"> {badge}</td>" in html or f"{badge}</td>" in html, f"{key} badge {badge} missing"
+        assert has_tag(html, "td", f" {badge}") or has_tag(html, "td", badge), (
+            f"{key} badge {badge} missing"
+        )
 
 
 def test_audit_consumed_count_matches_manifest(tmp_path):
@@ -401,7 +448,7 @@ QC_PATH = f".tmp/reports/oracle-top39-qc-{DATE}.json"
 
 
 def _render_with_qc(tmp_path, payload=None):
-    """Render and also return the machine-readable QC artifact."""
+    """Render and also return the QC artifact and the language report."""
     payload = payload if payload is not None else _payload()
     base = tmp_path / ".tmp"
     base.mkdir(parents=True, exist_ok=True)
@@ -415,8 +462,10 @@ def _render_with_qc(tmp_path, payload=None):
         timeout=60,
     )
     assert proc.returncode == 0, f"renderer failed: {proc.stdout}\n{proc.stderr}"
-    html = (tmp_path / ".tmp" / "reports" / f"oracle-top39-bets-{DATE}.html").read_text(
-        encoding="utf-8"
+    html = untagged(
+        (tmp_path / ".tmp" / "reports" / f"oracle-top39-bets-{DATE}.html").read_text(
+            encoding="utf-8"
+        )
     )
     qc = json.loads((tmp_path / QC_PATH).read_text(encoding="utf-8"))
     return html, qc
