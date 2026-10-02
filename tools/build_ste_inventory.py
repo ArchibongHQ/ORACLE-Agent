@@ -364,6 +364,35 @@ def main():
     w("survive, so the linter can never fail the report for following the")
     w("standard it is meant to enforce.")
     w("")
+    w("## Drafted codes not yet wired to a site")
+    w("")
+    w("Every entry below exists in `phrasebook.json` and passes the linter, but")
+    w("no call site emits it yet. They are listed here so the coverage test in")
+    w("`packages/engine/test/steReasonCodes.test.ts` can tell a pending entry")
+    w("from a forgotten one. A code is deleted once it is wired, or once its")
+    w("feature is cut.")
+    w("")
+    for group, title in (
+        ("glossary", "Glossary panel (section 4.4)"),
+        ("caption", "Telegram caption (section 5.3)"),
+        ("commentary", "Scraped commentary parser (section 4.3)"),
+        ("report", "Renderer static text (section 4.2)"),
+        ("veto", "Veto reasons (engine section 3.1)"),
+        ("gate", "Gate reasons (engine section 3.1)"),
+        ("flag", "Flag labels (engine section 3.1)"),
+        ("corroboration", "Corroboration reasons (engine section 3.1)"),
+        ("baserate", "Base-rate chain (engine section 3.1)"),
+        ("rationale", "Rationale (engine section 3.1)"),
+        ("pattern", "Pattern and trap meanings (reportPatterns.ts)"),
+        ("devils_advocate", "Devil's Advocate (engine section 3.1)"),
+    ):
+        codes = sorted(c for c in drafted if c.split(".")[0] == group)
+        if codes:
+            w(f"**{title}**")
+            w("")
+            for code in codes:
+                w(f"- `{code}`")
+            w("")
     w("## Not yet done")
     w("")
     w("- Engine reason-code fields (`vetoReasons`, `gateReasons` codes,")

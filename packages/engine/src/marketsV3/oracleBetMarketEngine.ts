@@ -58,6 +58,7 @@ import {
 import { resolveRho } from "../goalsV3/lambda.js";
 import { devigThreeWay, devigTwoWay } from "../markets/index.js";
 import { poissonPMF } from "../math/index.js";
+import type { ReasonCode } from "../report/ste/reasonCodes.js";
 import { isUnderDesc } from "../safety/underBan.js";
 import type { AllMarketEntry } from "../types.js";
 import type { V3MarketClass } from "./classes.js";
@@ -2614,7 +2615,13 @@ export interface OracleBetCandidate {
   corroborationCount?: number;
   corroborationTotal?: number;
   corroborationReasons?: string[];
+  /** [STE] Reason codes for the same reasons as `corroborationReasons`, for
+   *  the phrasebook. Absent on rows from an engine build before this field
+   *  existed; the renderer falls back to the legacy strings. */
+  corroborationCodes?: ReasonCode[];
   gateReasons: string[];
+  /** [STE] Reason codes for the same reasons as `gateReasons`. */
+  gateReasonCodes?: ReasonCode[];
   gatePass: boolean;
   /** [ORACLE_DRAW_VALUE — Phase 4.1 live selection] Present only when a
    *  qualifying draw assessment admitted this Draw leg past G2's >50% bar.
@@ -2628,6 +2635,9 @@ export interface OracleBetCandidate {
   occamPenalty: number;
   regime: string;
   rationale: string;
+  /** [STE] The one-sentence rationale as a phrasebook code. The renderer
+   *  prefers this and never reads `rationale` for prose. */
+  rationaleCode?: ReasonCode;
   source: "holistic";
   gem: boolean;
   /** [Phase 7 #3] Persisted λ panel — the ensemble that priced this candidate.
@@ -2722,6 +2732,8 @@ export interface OracleBetCandidate {
   /** [BTB v3 Stage 17] Strongest honest case AGAINST this totals/BTTS pick,
    *  and why it survived on quantitative evidence. */
   devilsAdvocate?: string;
+  /** [STE] The Devil's Advocate paragraph as phrasebook codes. */
+  devilsAdvocateCodes?: ReasonCode[];
   /** [BTB §4.8 pivot] Set on the AH candidate that replaced a banned Under:
    *  the original Under market label this pick was pivoted from. */
   pivotedFrom?: string;
@@ -2729,6 +2741,9 @@ export interface OracleBetCandidate {
    *  "League O2.5 base X% → model Y% (Δ…) — anchored by real xG / ≥6-match
    *  sample / ±5pp doctrine band". Rendered verbatim in the report. */
   baseRateChain?: string;
+  /** [STE] The base-rate chain as a phrasebook code. */
+  baseRateCode?: ReasonCode;
+
   /** [2026-08-29 Phase 1 — Low-Variance Core] League archetype classification
    *  ("defensive" | "balanced" | "chaotic") from the league goal environment +
    *  card rates. Drives archetype-specific market restrictions. */
@@ -2857,6 +2872,9 @@ export interface FixtureAnalysis {
   regime: MatchRegime;
   candidates: OracleBetCandidate[];
   vetoedBy: string[];
+  /** [STE] Reason codes for the same reasons as `vetoedBy`. The veto census
+   *  and the logs keep reading the strings; only the renderer reads these. */
+  vetoReasons?: ReasonCode[];
   skipReason?: string;
   /** [2026-09-05 Phase 9] Independent-Pass v2 protocol-gate evaluation for
    *  this fixture — the §12.3 trace line rides in here for the report. */
@@ -3841,6 +3859,10 @@ export function buildEngineAbsoluteSelection(a: FixtureAnalysis): EngineAbsolute
 export interface EngineGreenFlag {
   kind: string;
   label: string;
+  /** [STE] The chip label as a phrasebook code. The renderer prefers this and
+   *  never reads `label` for prose. Absent on rows from an engine build before
+   *  this field existed. */
+  labelCode?: ReasonCode;
   basis: string;
   strength: string;
   /** [2026-09-05 Phase 2] Sample size backing this rate-based flag — venue
@@ -5961,6 +5983,9 @@ export function analyzeFixture(
 
   const candidates: OracleBetCandidate[] = [];
   const vetoedBy: string[] = [];
+  // [STE] The same reasons as `vetoedBy`, as phrasebook codes. Both arrays are
+  // filled together at each push site; the string stays for the veto census.
+  const vetoReasons: ReasonCode[] = [];
   // [BTB §4.8 pivot] Board-top Under is remembered so the best-EV AH line
   // that replaces it carries an explicit pivotedFrom provenance.
   let bestUnderLabel: string | null = null;
