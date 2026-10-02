@@ -31,26 +31,108 @@ predates R1–R3 and is superseded — see `docs/PIPELINE_MAP.md` §3b.
 | P0 | Golden replay harness, baseline, acceptance oracle | **done** — 224 events, 42-row baseline recorded |
 | P1 | Scraper D1–D9 (typed odds, season goals, xG proxy, coverage audit) | **done** |
 | P2 | Probability core E1/E2/E8 (card-factor fix, de-vig, waiver deletions) | **done** |
-| P3 | Selection v3 S1–S6 (two tracks, pivot, 39 ceiling, no padding) | in progress |
-| P4 | Three engines T1–T3 (parity, dual key, pre-ship audit gate) | not started |
-| P5 | Slips + caption B1–B4 | **done** (P4/P6 pending for the live codes) |
-| P6 | HTML redesign R1–R5 (slips first, fair p, ≤ 6 MB) | not started |
-| P7 | Settlement, calibration, alerts C1–C4 | not started |
+| P3 | Selection v3 S1–S6 (two tracks, pivot, 39 ceiling, no padding) | **done** |
+| P4 | Three engines T1–T3 (parity, dual key, pre-ship audit gate) | **done** |
+| P5 | Slips + caption B1–B4 | **done** — all 4 codes live |
+| P6 | HTML redesign R1–R5 (slips first, fair p, ≤ 6 MB) | **done** except the 6 MB design target |
+| P7 | Settlement, calibration, alerts C1–C4 | **done** |
 
-### Measured so far (golden replay, 2026-10-02 sidecar)
+### The two defects that mattered, and what they cost
 
-| Metric | Before | After P2 |
+Both were found by measuring rather than reading, and both had been quietly
+manufacturing picks for months.
+
+**1. The de-vigged fair never reached the engine.** `oracleBetMarketSlate.ts`'s
+numeric coercion accepted `typeof v === "number"` only, but the scraper copies
+prices straight from the SportyBet API where they are JSON **strings**. Every
+typed odds block therefore mapped to `{home: undefined, away: undefined}`, and
+every de-vig branch (dnb, btts, ou15/25/35, 1x2, tt_*, ah) silently fell through
+to `qFair = 1/odds` — the RAW implied probability.
+
+| Measured on the golden slate | Before | After |
 |---|---|---|
-| Board rows / ceiling | 50 / 50 | 42 / 39 (R1) |
+| Rows priced against the RAW implied | **25 / 27** | **0 / 27** |
+| DC-family share of the board | 59.3% | **9.1%** (target ≤ 35%) |
+| Eldense DNB fair | 0.4878 (= 1/2.05) | 0.4515 (de-vigged) |
+| Eldense DNB EV | +15.6% | **+9.5%** |
+| Board rows | 39 | 10 |
+
+That is the overhaul's defect #8 exactly ("79.4% is 1/1.26, not the de-vigged
+fair"), and it inflated every short-priced family at once: a leg at 1.65 looked
+like it had ~4pp of edge purely because the margin had never been removed. Second
+gap in the same family: 2nd-half Double Chance (`sh_dc_*`) had no de-vig branch
+at all, and its trio lives only in the catalogue (market id 85).
+
+**2. A 0/0 goals placeholder beat real league-table data.** `merge_goals` honours
+"never overwrite a real row with a derived one" — but it was treating a 0/0
+placeholder as a real row. Naestved BK v Nykoebing arrived with
+`goals = {0.0, 0.0}` on both sides while its own league table in the same record
+carried `played 9, gf 13, ga 11` — 1.44 scored / 1.22 conceded per game. The
+engine priced that fixture's whole goals book off a team that scores nothing.
+
+### Measured (golden replay, 224 events, frozen clock 08:57Z)
+
+| Metric | Before | Now |
+|---|---|---|
+| Board rows / ceiling | 50 / 50 | 10 / 39 (R1 ceiling, never a quota) |
 | Mean shipped probability | 0.690 | 0.642 (inflation removed) |
+| Mean shipped EV | 4.08% | 6.43% |
 | Card-factor inflation | 193/224 fixtures | 0/224 |
 | DC-12 rows | 19 | 1 |
+| DC-family share | 59.3% | 9.1% |
+| Rows priced vs the RAW implied | 25/27 | 0/27 |
 | Typed DNB where the book lists it | 3/224 | 224/224 |
 | AH ladder present | 0/224 | 219/219 |
 | Season goals (incl. standings) | 51/224 | ≥144/224 |
 | xG both sides (real or proxy) | 6/224 | ≥170/224 |
-| Booking tickets delivered | 8 | 4 (R2) |
-| HTML size | 16–20 MB | budget 6 MB (P6) |
+| Booking tickets delivered | 8 | 4 (R2), all four build |
+| HTML size | 15.99 MB | 7.06 MB (8 MB gate passes; 6 MB target missed) |
+
+### OPEN — reported, not tuned away
+
+Two acceptance checks still fail. Neither was closed by moving a threshold,
+because in both cases the honest reading is that the target and the system's
+current behaviour disagree and the owner should decide which one moves.
+
+**1. `test_reference_value_picks_recovered` — 1 of 5, target ≥ 3.**
+
+Run the committed reference model on the committed capture and it selects **5**
+value picks, not the 6 the plan transcribes: Dukla Prague, Saint Kitts & Cuba
+and Dundalk are **not** reference picks at all (Saint Kitts is also named
+"St Kitts" in the test vs "Saint Kitts and Nevis" in the data). The test's
+hardcoded list is a stale transcription of the oracle it is supposed to measure
+against — worth fixing, but not the reason recovery is low. Recovery is low for
+three independent reasons, all deliberate:
+
+  * **Two of the five are Under markets** (Under 2.5, Under 3.5) and are
+    therefore structurally unshippable under R4 / `safety/underBan.ts` — an
+    owner-locked "no Under ever ships", put there after 5 delivered Unders
+    reached a real Telegram slate on 2026-07-18. The acceptance target and the
+    owner rule are in direct conflict; that is an owner call.
+  * **Naestved Over 1.5** is no longer vetoed for data (defect 2 above fixed its
+    λ; the engine's own verdict is now GOALS-RICH at 0.834 naming
+    "BTTS Yes / Over 2.5"), but the ≥2 quantitative-corroboration gate still
+    holds it back, and Gate 5 cross-market consistency is failing on this fixture.
+  * **Suriname Home Over 0.5 / Real Madrid Castilla Under 3.5** are blocked by
+    the same corroboration rule; Castilla's goals are honest `null`s, so there is
+    nothing to corroborate with.
+
+  Note the reference model's own corroboration rule accepts Seekirchen at 2/2
+  where ORACLE computes 0/2 — a genuine divergence in how the two count support,
+  and the most promising thread if the owner wants recovery to rise.
+
+**2. `test_html_under_the_6mb_budget` — 7.06 MB against a 6 MB target.**
+The 8 MB build gate passes. 6 MB is the plan's *design target*; it is reported
+as a target miss on purpose rather than redefined into a pass. The residual is
+the per-fixture stats and evaluated-markets rendering — reader-facing, not
+duplicate data.
+
+### Verification state
+
+`pnpm turbo run typecheck test --concurrency=1` → **30/30 tasks, exit 0**.
+`python -m pytest tools/ -q` → **1052 passed, 2 failed** (the two above),
+3 skipped. Engine alone: 1640 tests / 82 files. Cross-language parity: 13 Python
++ 15 TypeScript cases off one committed fixture file.
 
 ---
 

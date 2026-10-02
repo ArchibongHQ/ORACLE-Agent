@@ -37,6 +37,16 @@ Recorded 2026-09-30:
 - HTML **design** budget (2026-10-02 owner ruling R3/§5 R2 of the overhaul plan):
   **≤ 6 MB**, asserted in `tools/test_golden_acceptance.py`. The 2026-10-02 report
   was 16–20 MB because every fixture's full catalogue was embedded twice.
+  **Status: the 8 MB build gate passes at 7.06 MB; the 6 MB design target is
+  still missed and is reported as a target miss rather than redefined into a
+  pass.** What was removed was duplicate data; the residual is the per-fixture
+  stats and evaluated-markets rendering, which is reader-facing.
+- **Typed odds must survive the sidecar boundary as NUMBERS.** `sportybet`
+  returns prices as JSON strings and the scraper stores them verbatim, so any
+  consumer must coerce at the boundary. When this was missed, every de-vig
+  branch in the engine silently fell back to the raw implied probability and
+  25 of 27 shipped rows priced their edge against `1/odds`. See
+  `oracleBetMarketSlate.ts`'s `num()` and handoff §0a.
 - xlsx budget: 1.8 MB (vestigial; spreadsheets no longer sent).
 - "59 MB" in three files was the REJECTED FILE SIZE on 2026-08-22, not the limit.
 
