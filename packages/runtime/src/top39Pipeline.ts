@@ -18,7 +18,15 @@
  *   5. render the HTML report (render_top39_html.py) and return its path
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { parseStrongBar, resetStrongBar, setStrongBar, varianceBandFor } from "@oracle/engine";
 import { bindStakeGrade, gradeRow, strengthIndex, tallyScoreToCount } from "./confidenceGrade.js";
@@ -308,6 +316,61 @@ export function recordPythonEngineRun(root: string, date: string, ok: boolean): 
 // never fabricated as zeros (an absent ev is omitted, not written as 0).
 export function replaySetsDir(root: string): string {
   return join(root, ".tmp", "oracle_engine", "replay_sets");
+}
+
+/** How many days of board archives to keep. 14 covers the settlement-lag
+ *  window (yesterday's board settles today, and a re-run may still need the
+ *  previous run's copy); older dates are unreachable history. Override with
+ *  ORACLE_ARCHIVE_RETENTION_DAYS; 0 disables the age cut entirely. */
+export const ARCHIVE_RETENTION_DAYS = 14;
+
+/** Applies the two archive rules after every board write: one archive per board
+ *  date (newest run wins) and nothing older than the retention window.
+ *
+ *  Pure enough to test: takes the directory, reads filenames, unlinks. Returns
+ *  the paths it removed so a caller (or a test) can assert on them. Never
+ *  throws — a failed prune must not fail the run that just produced a card. */
+export function pruneBoardArchives(
+  archiveDir: string,
+  nowMs: number = Date.now(),
+  retentionDays: number = Number(
+    process.env.ORACLE_ARCHIVE_RETENTION_DAYS ?? String(ARCHIVE_RETENTION_DAYS)
+  )
+): string[] {
+  const removed: string[] = [];
+  try {
+    const cutoff = nowMs - retentionDays * 86_400_000;
+    const byBoardDate = new Map<string, string[]>();
+    for (const name of readdirSync(archiveDir)) {
+      const m = /^top39_final_(\d{4}-\d{2}-\d{2})_/.exec(name);
+      if (!m) continue;
+      const list = byBoardDate.get(m[1]!) ?? [];
+      list.push(name);
+      byBoardDate.set(m[1]!, list);
+    }
+    for (const [boardDate, names] of byBoardDate) {
+      // Newest by mtime wins; ties broken by name so the outcome is
+      // deterministic rather than filesystem-order dependent.
+      names.sort(
+        (a, b) =>
+          statSync(join(archiveDir, b)).mtimeMs - statSync(join(archiveDir, a)).mtimeMs ||
+          b.localeCompare(a)
+      );
+      const expired = retentionDays > 0 && new Date(`${boardDate}T00:00:00Z`).getTime() < cutoff;
+      const doomed = expired ? names : names.slice(1);
+      for (const name of doomed) {
+        try {
+          unlinkSync(join(archiveDir, name));
+          removed.push(name);
+        } catch {
+          /* another run got there first, or the file is locked: not fatal */
+        }
+      }
+    }
+  } catch {
+    /* archive dir unreadable: keep the card, skip the housekeeping */
+  }
+  return removed;
 }
 
 /** Accrual kill-switch, ORACLE_REPLAY_ACCRUAL=off|false|0 (default ON — the
@@ -1254,11 +1317,23 @@ export async function runTop39Pipeline(
 
   // Immutable archive — the settlement seeder joins against THIS, never the
   // overwriteable primary (the Aug-28 pre-settlement artifact was lost).
+  //
+  // [2026-10-02 retention] The writer used to append one full board per RUN
+  // with no bound, so retries dominated the directory: 175 files / 4.4 GB for
+  // 36 board dates, with 2026-09-30 alone at 83 runs / 947 MB. Two rules now
+  // apply after each write, and both are deliberate:
+  //   1. keep ONE archive per board date (the newest run). The board is a pure
+  //      function of its inputs, so a re-run of the same date supersedes the
+  //      earlier copy rather than adding a second copy of the same fact.
+  //   2. drop board dates older than ARCHIVE_RETENTION_DAYS.
+  // The settlement seeder still has exactly one target per board date, which is
+  // all it ever joined against.
   const archiveDir = join(root, ".tmp", "reports", "archive");
   mkdirSync(archiveDir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const archivePath = join(archiveDir, `top39_final_${date}_${stamp}.json`);
   writeFileSync(archivePath, readFileSync(jsonPath));
+  pruneBoardArchives(archiveDir);
 
   // Render the HTML report (Python renderer) unless skipped.
   let htmlPath: string | null = null;
