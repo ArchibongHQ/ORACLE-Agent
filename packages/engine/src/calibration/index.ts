@@ -449,9 +449,7 @@ export function boundCalibFactor(
   if (finite && value >= CALIB_FACTOR_DRIFT_MIN && value <= CALIB_FACTOR_DRIFT_MAX) {
     return { value, event: null };
   }
-  const bounded = finite
-    ? clamp(value, CALIB_FACTOR_DRIFT_MIN, CALIB_FACTOR_DRIFT_MAX)
-    : 1.0;
+  const bounded = finite ? clamp(value, CALIB_FACTOR_DRIFT_MIN, CALIB_FACTOR_DRIFT_MAX) : 1.0;
   const event: CalibFactorClampEvent = {
     scope: ctx.scope,
     key: ctx.key,
@@ -1180,18 +1178,17 @@ export function makeCalibFactorResolver(
 ): (league: string, family: MarketFamily) => number {
   const mode = config.calibrationLedger ?? "on";
   const leagueFactors = (
-    metrics.leagueData as { _leagueCalibFactors?: Record<string, { calibFactor: number; n?: number }> }
+    metrics.leagueData as {
+      _leagueCalibFactors?: Record<string, { calibFactor: number; n?: number }>;
+    }
   )._leagueCalibFactors;
   return (league: string, family: MarketFamily): number => {
     const globalFactor = (): number =>
-      boundCalibFactor(
-        metrics.calibFactor,
-        {
-          scope: "global",
-          key: CALIB_FACTOR_GLOBAL_KEY,
-          n: metrics.resolvedCount,
-        }
-      ).value;
+      boundCalibFactor(metrics.calibFactor, {
+        scope: "global",
+        key: CALIB_FACTOR_GLOBAL_KEY,
+        n: metrics.resolvedCount,
+      }).value;
     if (mode !== "segment") return globalFactor();
     const key = segmentKey(league, family);
     const seg = metrics.segmentCalibFactors?.[key];
