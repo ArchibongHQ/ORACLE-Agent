@@ -54,7 +54,7 @@ if (!result) {
 
 const board = JSON.parse(readFileSync(result.jsonPath, "utf8"));
 const rows = board.selectedTop39 ?? [];
-const slips = board.slipPolicy?.bookingCodes ?? [];
+const slips = board.slipPolicy?.codes ?? [];
 
 // [G2] Compact, committable board snapshot: row identity + the priced fields
 // only. The full payload is 47 MB (rawFixtures carries the whole catalogue for
@@ -120,7 +120,10 @@ const summary = {
     label: s.label,
     legs: s.legs.length,
     combinedOdds: s.combinedOdds,
+    hitProbModel: s.hitProbModel,
   })),
+  caption: result.caption ?? null,
+  noBet: result.noBet ?? false,
 };
 
 writeFileSync(join(outDir, "board.json"), JSON.stringify(board, null, 2));
@@ -136,3 +139,7 @@ console.log(
 console.log(
   `[replay] wrote ${join(outDir, "board.json")} + slips.json + summary.json + baseline.json`
 );
+if (summary.caption) {
+  console.log(`[replay] caption (${summary.caption.length} chars, limit 1024):`);
+  console.log(summary.caption);
+}

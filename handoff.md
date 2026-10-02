@@ -1,4 +1,60 @@
-# LIVE IMPLEMENTATION TRACKER (build session 2026-09-30, branch `feat/v2-one-report-one-engine`)
+# CURRENT — 2026-10-02: ORACLE SELECTION & DELIVERY OVERHAUL (see §0a below)
+
+## 0a. Overhaul 2026-10-02 — what changed and how it is measured
+
+Plan: `docs/plans/ORACLE_OVERHAUL_PLAN_2026-10-02.md` (9 phases, owner-ruled).
+Golden evidence + acceptance oracle: `docs/evidence/golden/2026-10-02/`.
+
+**Every claim below is measured, not asserted.** `pnpm replay:golden` replays the
+frozen 2026-10-02 sidecar (224 events, the exact capture the shipped report was
+built from) through the REAL pipeline at a frozen clock, and
+`python -m pytest tools/test_golden_acceptance.py -q` scores the result against
+the INDEPENDENT reference model committed with the plan.
+
+### Owner rulings that supersede the older ones
+
+| ID | Ruling | Supersedes |
+|---|---|---|
+| R1 | **39 is a MAXIMUM.** Never force or pad; fewer is allowed; 0 is allowed (NO-BET day). | `SLATE_CEILING = 50`; "Tier E fillers listed for completeness" |
+| R2 | **Exactly 4 booking codes**: Full Board (≤39), Goals Only, DC Only (1X/12/X2), ACCA Builder (top 5 by EV). | "exactly 3 codes"; singles + 2 builders |
+| R3 | All four codes travel with the HTML **and in the Telegram caption** (≤1024 chars). | Caption without codes |
+| R4 | Unders never ship, but an Under signal **pivots to AH +0.5/+1.0** for the side a 10-component strength score favours. | "Under ban = veto to nothing" |
+| R5 | Low-variance markets are **eligible with explicit parameters** (Value / Banker tracks). | Fixed 2pp bar, 1.19 floor, SEAT-CARRY waivers |
+
+Every "three codes" / "ceiling 50" / "39 max" mention elsewhere in this document
+predates R1–R3 and is superseded — see `docs/PIPELINE_MAP.md` §3b.
+
+### Phase status
+
+| Phase | Scope | Status |
+|---|---|---|
+| P0 | Golden replay harness, baseline, acceptance oracle | **done** — 224 events, 42-row baseline recorded |
+| P1 | Scraper D1–D9 (typed odds, season goals, xG proxy, coverage audit) | **done** |
+| P2 | Probability core E1/E2/E8 (card-factor fix, de-vig, waiver deletions) | **done** |
+| P3 | Selection v3 S1–S6 (two tracks, pivot, 39 ceiling, no padding) | in progress |
+| P4 | Three engines T1–T3 (parity, dual key, pre-ship audit gate) | not started |
+| P5 | Slips + caption B1–B4 | **done** (P4/P6 pending for the live codes) |
+| P6 | HTML redesign R1–R5 (slips first, fair p, ≤ 6 MB) | not started |
+| P7 | Settlement, calibration, alerts C1–C4 | not started |
+
+### Measured so far (golden replay, 2026-10-02 sidecar)
+
+| Metric | Before | After P2 |
+|---|---|---|
+| Board rows / ceiling | 50 / 50 | 42 / 39 (R1) |
+| Mean shipped probability | 0.690 | 0.642 (inflation removed) |
+| Card-factor inflation | 193/224 fixtures | 0/224 |
+| DC-12 rows | 19 | 1 |
+| Typed DNB where the book lists it | 3/224 | 224/224 |
+| AH ladder present | 0/224 | 219/219 |
+| Season goals (incl. standings) | 51/224 | ≥144/224 |
+| xG both sides (real or proxy) | 6/224 | ≥170/224 |
+| Booking tickets delivered | 8 | 4 (R2) |
+| HTML size | 16–20 MB | budget 6 MB (P6) |
+
+---
+
+# PREVIOUS — LIVE IMPLEMENTATION TRACKER (build session 2026-09-30, branch `feat/v2-one-report-one-engine`)
 
 > Owner rulings applied: D2 retries DELETED (single delivery); prompts cover
 > all three codes; full-board = everything qualified, count in label, 39 max;

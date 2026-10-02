@@ -41,12 +41,8 @@ import {
 } from "./index.js";
 import { kickoffGateCensus, stampKickoffGateRow } from "./kickoffGate.js";
 import { buildLearningRows } from "./learningLoop.js";
-import {
-  buildBookingCodes,
-  buildShadowSlip,
-  buildSlipTicketPicks,
-  resolveSlipPolicyMode,
-} from "./slipPolicy.js";
+import { buildSlipPolicy, buildSlipTicketPicks, resolveSlipPolicyMode } from "./slipPolicy.js";
+import { formatDeliveryCaption, formatNoBetCaption } from "./deliveryCaption.js";
 import {
   deterministicSample,
   extractPriceCatalogue,
@@ -615,6 +611,24 @@ export interface Top39PipelineResult {
    *  rows read from the Python board artifact + rows in agreement. Absent
    *  when the flag is off/shadow or the board failed to load (TS fallback). */
   pythonBoard?: { rows: number; agreed: number };
+  /** [2026-10-02 — overhaul B3/R3] The delivery caption, built here (pure, in
+   *  deliveryCaption.ts) so the worker never hand-rolls one and the codes can
+   *  never be dropped on the way to Telegram. Rendered WITHOUT the booked code
+   *  strings at this point — those only exist after the booking step — so the
+   *  worker calls `withBookingCodes()` on it. */
+  caption: string;
+  /** The slip codes, for the worker to merge with the booking artifact. */
+  slipCodes: Array<{
+    kind: string;
+    label: string;
+    legs: number;
+    combinedOdds: number;
+    hitProbModel: number;
+    hitProbFair: number | null;
+    evModel: number;
+  }>;
+  /** 0 qualifying picks ⇒ the B4 NO-BET card. A successful delivery. */
+  noBet: boolean;
 }
 
 function loadCalibrationFactor(root: string): number | undefined {
@@ -627,6 +641,53 @@ function loadCalibrationFactor(root: string): number | undefined {
     /* malformed — inert */
   }
   return undefined;
+}
+
+/** R1 (owner 2026-10-02): 39 is a MAXIMUM daily pick count, never a quota. The
+ *  engine's board ceiling, the delivered code's leg cap and the caption's
+ *  "max N" all read this one constant so they cannot drift apart. */
+export const BOARD_MAX_PICKS = 39;
+
+/** [2026-10-02 overhaul D8] Read the coverage manifest the acquisition step
+ *  wrote. Fail-soft: a missing manifest is "no data health line", never an
+ *  exception on the delivery path. */
+function readCoverageReport(
+  root: string,
+  date: string
+): { fields?: Record<string, unknown>; alerts?: unknown[]; fixtures?: number } | null {
+  const p = join(root, ".tmp", "coverage", `endpoint_coverage_${date}.json`);
+  if (!existsSync(p)) return null;
+  try {
+    const j = JSON.parse(readFileSync(p, "utf8")) as {
+      fields?: Record<string, unknown>;
+      alerts?: unknown[];
+      fixtures?: number;
+    };
+    return j;
+  } catch {
+    return null; // malformed manifest is inert, never a delivery blocker
+  }
+}
+
+/** The caption's one-line data health: `xg 172/224 · goals 151/224`. */
+function readCoverageLine(root: string, date: string): string | null {
+  const rep = readCoverageReport(root, date);
+  const fields = rep?.fields;
+  if (!fields) return null;
+  const n = rep?.fixtures;
+  const pick = (field: string): string | null => {
+    const row = fields[field] as { present?: number } | undefined;
+    if (!row || typeof row.present !== "number" || typeof n !== "number") return null;
+    return `${field.replace(/^(stats|odds|event)\./, "")} ${row.present}/${n}`;
+  };
+  const parts = [pick("event.xg"), pick("stats.goals"), pick("stats.recentMatchDetails")].filter(
+    (p): p is string => !!p
+  );
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+function countCoverageAlerts(root: string, date: string): number {
+  return readCoverageReport(root, date)?.alerts?.length ?? 0;
 }
 
 function loadConsensusByEvent(root: string) {
@@ -1125,6 +1186,8 @@ export async function runTop39Pipeline(
   const slipMode = resolveSlipPolicyMode();
   const slipInputRows = boardRows.map((c) => {
     const cr = c as Record<string, unknown>;
+    const num = (v: unknown): number | null =>
+      typeof v === "number" && Number.isFinite(v) ? v : null;
     return {
       home: c.home,
       away: c.away,
@@ -1136,6 +1199,18 @@ export async function runTop39Pipeline(
       odds: (cr.bookOdds as number | undefined) ?? (cr.odds as number | undefined) ?? null,
       bookOdds: (cr.bookOdds as number | undefined) ?? null,
       modelProb: (cr.modelProb as number | undefined) ?? null,
+      // [2026-10-02 B1] the de-vigged fair, the shipped probability, the shipped
+      // EV, the track and the pivot provenance — all four are inputs to the
+      // codes and the caption, so they are mapped here rather than re-read from
+      // the raw candidate at each call site.
+      marketFair: num(cr.marketFair),
+      pShip: num(cr.pShip),
+      evShip: num(cr.evShip),
+      edge: num(cr.edge),
+      track: (cr.track as string | undefined) ?? null,
+      pivotedFrom: (cr.pivotedFrom as string | undefined) ?? null,
+      lateSingleOnly: cr.lateSingleOnly === true,
+      leagueFamily: (cr.leagueFamily as string | undefined) ?? null,
       corroborationCount: (cr.corroborationCount as number | undefined) ?? null,
       varianceBand: (cr.varianceBand as string | undefined) ?? null,
       stakePct: (cr.stakePct as number | undefined) ?? null,
@@ -1143,19 +1218,20 @@ export async function runTop39Pipeline(
       tailGuarded: cr.tailGuard != null,
     };
   });
-  const shadowSlip = slipMode === "off" ? null : buildShadowSlip(slipInputRows, slipMode);
-  // [v2-P3 owner 2026-09-30] Exactly three booking codes (full-board ≤39,
-  // goals-only, dc12-only). Computed whenever the slip is (shadow or on);
-  // published in the artifact, booked only on the on-path below.
-  const bookingCodes = slipMode === "off" ? [] : buildBookingCodes(slipInputRows);
-  if (shadowSlip) {
+  // [2026-10-02 B1/R2] The four codes (Full Board, Goals Only, DC Only, ACCA
+  // Builder). Built whenever the slip policy is on; published in the artifact,
+  // booked on the on-path below, and read by the caption builder (B3) so the
+  // caption and the HTML can never disagree about what was booked.
+  const slipPolicy =
+    slipMode === "off" ? null : buildSlipPolicy(slipInputRows, slipMode, { nowUtc: pipelineNow });
+  const bookingCodes = slipPolicy?.codes ?? [];
+  if (slipPolicy) {
     process.stdout.write(
-      `[pipeline] SLIP-SHADOW (${shadowSlip.mode}): singles=${shadowSlip.singles.length} ` +
-        `builders=[${shadowSlip.builders.map((b) => b.length).join(",")}]` +
-        (shadowSlip.refused ? ` REFUSED: ${shadowSlip.refused}` : "") +
-        (slipMode === "on"
-          ? " (on-path: booked as per-ticket slips)"
-          : " (legacy booking unchanged)") +
+      `[pipeline] SLIP (${slipPolicy.mode}): ` +
+        bookingCodes.map((c) => `${c.kind}:${c.legs.length}`).join(" ") +
+        ` | hit ` +
+        bookingCodes.map((c) => `${c.kind} ${(c.hitProbModel * 100).toFixed(1)}%`).join(" ") +
+        (slipPolicy.omissions?.length ? ` | omitted: ${slipPolicy.omissions.join("; ")}` : "") +
         "\n"
     );
   }
@@ -1183,7 +1259,9 @@ export async function runTop39Pipeline(
     // carries min(50, qualifiers) best-first by tally then green-flags. The
     // legacy 44/42/39 question was a stale OUTPUT_A_MAX=39 constant, now unified.
     boardCounts: {
-      ceiling: 50,
+      // [2026-10-02 R1/S4] 39 is a CEILING, never a quota. Fewer is allowed;
+      // 0 is allowed (the B4 NO-BET day). Nothing pads to reach it.
+      ceiling: BOARD_MAX_PICKS,
       selectedRows: boardRows.length,
       quarantinedRows: quarantinedRows.length,
       fixtureReports: (slate.fixtureReports ?? []).length,
@@ -1214,7 +1292,7 @@ export async function runTop39Pipeline(
     ),
     // [EP2-8] The Step-7 slip + three booking codes, published in the
     // artifact; booked only on the on-path below (slipMode == "on").
-    ...(shadowSlip ? { slipPolicy: { ...shadowSlip, bookingCodes } } : {}),
+    ...(slipPolicy ? { slipPolicy: { ...slipPolicy } } : {}),
     // [EP2-11] Governance census — Step 10.4/10.5 as computed data. Always
     // computed (report-only text, no behaviour): coverage, quarantine, the
     // outlier screen's rank-effect overlap, PI/harness/funnel quotes and the
@@ -1391,78 +1469,55 @@ export async function runTop39Pipeline(
     try {
       const { isBannedEventId } = await import("@oracle/runtime");
       const { bookAccumulator } = await import("@oracle/booking");
-      const { EP2_SLIP_FLAT_PCT } = await import("@oracle/engine");
-      // [EP2-8 S3 on-path] ORACLE_SLIP_POLICY=on books the published slip —
-      // each single and each ≤4-leg builder as its own ticket — instead of the
-      // legacy all-rows accumulator below. Legs join back to board rows for
-      // eventId/market/side/confidence; a leg with no board row is never
-      // booked (stated as unmatched, never padded).
-      // Refused slip in on-mode: state the refusal in the artifact and book
-      // NOTHING — falling back to the legacy all-rows acca would violate the
-      // ≤4-leg law the flip exists to enforce. Never pad, never fallback-book.
-      if (slipMode === "on" && shadowSlip?.refused) {
-        writeFileSync(
-          join(TMP, `booking_${date}.json`),
-          JSON.stringify(
-            {
-              date,
-              mode: "slip",
-              flatFractionPct: EP2_SLIP_FLAT_PCT,
-              tickets: [],
-              legs: [],
-              code: null,
-              error: `slip refused: ${shadowSlip.refused}`,
-              bookedAt: new Date().toISOString(),
-            },
-            null,
-            2
-          )
-        );
-        process.stdout.write(`[pipeline] SLIP-REFUSED: ${shadowSlip.refused} — nothing booked\n`);
-      } else if (slipMode === "on" && shadowSlip && !shadowSlip.refused) {
-        const tickets: Array<{ label: string; legs: typeof shadowSlip.singles; single: boolean }> =
-          [
-            ...shadowSlip.singles.map((l, i) => ({
-              label: `Single ${i + 1} (flat ${EP2_SLIP_FLAT_PCT}%) — policy ticket`,
-              legs: [l],
-              single: true,
-            })),
-            ...shadowSlip.builders.map((legs, i) => ({
-              label: `Builder ${i + 1} (${legs.length} legs) — policy ticket`,
-              legs,
-              single: false,
-            })),
-            // [v2-P3 owner 2026-09-30] The three booking codes, booked on the
-            // same path so their codes are real. Exactly three, labelled.
-            ...bookingCodes.map((t) => ({ label: t.label, legs: t.legs, single: false })),
-          ];
+      // [2026-10-02 B1/B2/R2] ORACLE_SLIP_POLICY=on books the FOUR codes as
+      // four tickets — Full Board, Goals Only, DC Only, ACCA Builder — instead
+      // of the legacy all-rows accumulator. A code with no legs is omitted with
+      // its reason recorded on the artifact; nothing is padded. The legacy
+      // all-rows accumulator below only runs when the slip policy is OFF.
+      if (slipMode === "on" && slipPolicy) {
+        const tickets = bookingCodes.map((t) => ({
+          kind: t.kind,
+          label: t.label,
+          legs: t.legs,
+        }));
         const ticketResults: Array<{
+          kind: string;
           label: string;
           code: string | null;
           loadUrl: string | null;
           totalOdds: number;
           booked: number;
           unmatched: number;
+          hitProbModel?: number;
+          hitProbFair?: number | null;
+          evModel?: number;
           legs: Array<Record<string, unknown>>;
           error?: string;
         }> = [];
         for (const t of tickets) {
+          const src = bookingCodes.find((c) => c.kind === t.kind);
           const { picks: ticketPicks, unmatchedLegs: bannedOut } = buildSlipTicketPicks(
             t.legs,
             eventIdByKey,
-            isBannedEventId,
-            EP2_SLIP_FLAT_PCT,
-            t.single
+            isBannedEventId
           );
           const picks = ticketPicks;
           if (picks.length === 0) {
             ticketResults.push({
+              kind: t.kind,
               label: t.label,
               code: null,
               loadUrl: null,
               totalOdds: 0,
               booked: 0,
               unmatched: t.legs.length,
+              ...(src
+                ? {
+                    hitProbModel: src.hitProbModel,
+                    hitProbFair: src.hitProbFair,
+                    evModel: src.evModel,
+                  }
+                : {}),
               legs: [],
               error:
                 bannedOut > 0
@@ -1473,12 +1528,20 @@ export async function runTop39Pipeline(
           }
           const booking = await bookAccumulator(picks);
           ticketResults.push({
+            kind: t.kind,
             label: t.label,
             code: booking.code,
             loadUrl: booking.loadUrl,
             totalOdds: booking.totalOdds,
             booked: booking.bookedLegs.length,
             unmatched: booking.unmatched.length + bannedOut,
+            ...(src
+              ? {
+                  hitProbModel: src.hitProbModel,
+                  hitProbFair: src.hitProbFair,
+                  evModel: src.evModel,
+                }
+              : {}),
             legs: booking.bookedLegs.map((bl) => ({
               ticket: t.label,
               selection: bl.selectionLabel,
@@ -1492,8 +1555,9 @@ export async function runTop39Pipeline(
             ...(booking.code ? {} : { error: booking.error ?? "no code returned" }),
           });
           process.stdout.write(
-            `[pipeline] SLIP-BOOKED ${t.label}: code=${booking.code ?? "none"} ` +
-              `booked=${booking.bookedLegs.length} unmatched=${booking.unmatched.length}\n`
+            `[pipeline] SLIP-BOOKED ${t.kind} ${t.label}: code=${booking.code ?? "none"} ` +
+              `booked=${booking.bookedLegs.length} unmatched=${booking.unmatched.length} ` +
+              `modelHit=${src ? `${(src.hitProbModel * 100).toFixed(1)}%` : "n/a"}\n`
           );
         }
         const allLegs = ticketResults.flatMap((t) => t.legs);
@@ -1503,17 +1567,26 @@ export async function runTop39Pipeline(
           JSON.stringify(
             {
               date,
-              mode: "slip",
-              flatFractionPct: EP2_SLIP_FLAT_PCT,
+              // [2026-10-02 B2] The persisted shape the caption (B3) reads: one
+              // ticket per R2 code, each with its kind, its model/fair hit
+              // probability and its multiplicative EV, plus the legs.
+              mode: "codes",
               tickets: ticketResults.map((t) => ({
+                kind: t.kind,
                 label: t.label,
                 code: t.code,
                 loadUrl: t.loadUrl,
                 totalOdds: t.totalOdds,
                 booked: t.booked,
                 unmatched: t.unmatched,
+                hitProbModel: t.hitProbModel,
+                hitProbFair: t.hitProbFair ?? null,
+                evModel: t.evModel,
                 ...(t.error ? { error: t.error } : {}),
               })),
+              // Codes that did NOT qualify, with their reason — so the caption
+              // can print "— not booked (reason)" instead of silently dropping.
+              omissions: slipPolicy.omissions ?? [],
               legs: allLegs,
               code: firstCode,
               error: firstCode ? undefined : "no ticket returned a code",
@@ -1817,6 +1890,63 @@ export async function runTop39Pipeline(
     }
   }
 
+  // ── [2026-10-02 overhaul B3/R3 + B4] The delivery caption ────────────────
+  // Built HERE, from the same numbers the board artifact carries, so the
+  // headline can never disagree with the table. Booked code strings are not
+  // known yet (booking ran above and writes its own artifact), so the codes go
+  // out as "— not booked" and the worker merges the real ones via
+  // `withBookingCodes()`.
+  const numOf = (v: unknown): number | null =>
+    typeof v === "number" && Number.isFinite(v) ? v : null;
+  const rowsForCaption = boardRows as unknown as Array<Record<string, unknown>>;
+  const countTrack = (t: string): number =>
+    rowsForCaption.filter((r) => String(r.track ?? "") === t).length;
+  const bestRow = rowsForCaption
+    .filter((r) => numOf(r.evShip ?? r.ev) != null && (numOf(r.bookOdds ?? r.odds) ?? 0) > 1)
+    .sort((a, b) => (numOf(b.evShip ?? b.ev) ?? 0) - (numOf(a.evShip ?? a.ev) ?? 0))[0];
+  const noBet = boardRows.length === 0;
+  const caption = noBet
+    ? formatNoBetCaption({
+        date,
+        fixturesConsidered: (slate.fixtureReports ?? []).length || (index.events ?? []).length,
+        nearMisses: Math.min(10, reserves.length),
+      })
+    : formatDeliveryCaption({
+        date,
+        picks: boardRows.length,
+        maxPicks: BOARD_MAX_PICKS,
+        valueCount: countTrack("value"),
+        bankerCount: countTrack("banker"),
+        pivotCount: rowsForCaption.filter((r) => r.pivotedFrom != null).length,
+        slips: (slipPolicy?.codes ?? []).map((c) => ({
+          kind: c.kind,
+          label: c.label,
+          legs: c.legs.length,
+          combinedOdds: c.combinedOdds,
+          code: null,
+          reason: "not booked yet",
+          hitProbModel: c.hitProbModel,
+        })),
+        bestValue: bestRow
+          ? {
+              fixture: `${bestRow.home} v ${bestRow.away}`,
+              market: String(bestRow.market ?? ""),
+              odds: numOf(bestRow.bookOdds ?? bestRow.odds) ?? 0,
+              ev: numOf(bestRow.evShip ?? bestRow.ev) ?? 0,
+            }
+          : null,
+        dataHealth: readCoverageLine(root, date),
+        coverageAlerts: countCoverageAlerts(root, date),
+        singleEngine: pythonMode === "on" && pythonBoard == null,
+      });
+  // The caption + the four codes ride the BOARD artifact too, so the acceptance
+  // oracle (tools/test_golden_acceptance.py) and the HTML renderer read the
+  // same string the owner will read on Telegram.
+  writeFileSync(
+    jsonPath,
+    JSON.stringify({ ...payload, delivery: { caption, noBet, slipPolicy } }, null, 2)
+  );
+
   return {
     date,
     jsonPath,
@@ -1825,6 +1955,17 @@ export async function runTop39Pipeline(
     htmlPartPaths,
     viableCount: slate.viableCount,
     selectedCount: slate.fixtureCount ?? boardRows.length,
+    caption,
+    noBet,
+    slipCodes: (slipPolicy?.codes ?? []).map((c) => ({
+      kind: c.kind,
+      label: c.label,
+      legs: c.legs.length,
+      combinedOdds: c.combinedOdds,
+      hitProbModel: c.hitProbModel,
+      hitProbFair: c.hitProbFair,
+      evModel: c.evModel,
+    })),
     /** [2026-09-17 E10b] Rows withheld by the quarantine (0 unless enforced). */
     quarantinedCount: quarantinedRows.length,
     ...(webGate != null ? { webGate } : {}),
