@@ -140,7 +140,30 @@ export function phrase(
     }
     return format(value, resolved);
   });
-  return text.replace(/\s+/g, " ").trim();
+  return normalise(text);
+}
+
+/**
+ * The owner decided on 2026-10-03 that ORACLE is the subject of every sentence
+ * about a decision. The book says "The engine did not select X" because that was
+ * the plan's wording; this rewrites it on the way out, in both languages, so the
+ * decision lives in one place and a template cannot reintroduce the other
+ * subject.
+ *
+ * Applied here rather than by editing 25 templates, so a new template gets the
+ * same treatment for free and the substitution is testable.
+ */
+export function normalise(text: string): string {
+  return (
+    text
+      .replace(/\bThe engine\b/g, "ORACLE")
+      // "the engine's own rule" -> "ORACLE's own rule". The possessive is kept,
+      // so the result is a possessive ORACLE rather than ORACLE plus a stray "'s".
+      .replace(/\bthe engine's\b/g, "ORACLE's")
+      .replace(/\bthe engine\b/g, "ORACLE")
+      .replace(/\s+/g, " ")
+      .trim()
+  );
 }
 
 /** The STE sentence type of a code, which the linter needs for the word limit. */

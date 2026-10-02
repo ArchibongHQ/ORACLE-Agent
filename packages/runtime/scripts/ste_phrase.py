@@ -106,6 +106,23 @@ def phrase(code: str, params: dict | None = None, book_path=None) -> str:
         return _format(params[name], resolved)
 
     text = SLOT.sub(replace, entry["text"])
+    return normalise(text)
+
+
+def normalise(text: str) -> str:
+    """The owner's 2026-10-03 decision: ORACLE is the subject of every
+    sentence about a decision.
+
+    The book says "The engine did not select X" because that was the plan's
+    wording. This rewrites it on the way out, matching ``normalise`` in
+    ``phrase.ts``, so the decision lives in one place per language and a
+    template cannot reintroduce the other subject.
+    """
+    text = re.sub(r"\bThe engine\b", "ORACLE", text)
+    # "the engine's own rule" -> "ORACLE's own rule". The possessive is kept, so
+    # the result is a possessive ORACLE rather than ORACLE plus a stray "'s".
+    text = re.sub(r"\bthe engine's\b", "ORACLE's", text)
+    text = re.sub(r"\bthe engine\b", "ORACLE", text)
     return re.sub(r"\s+", " ", text).strip()
 
 
