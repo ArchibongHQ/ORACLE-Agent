@@ -35,11 +35,9 @@ const pyRow = (
 
 describe("buildReplaySets (pure shape builder — no I/O)", () => {
   it("emits the exact crown schema replay_crown.py consumes", () => {
-    const payload = buildReplaySets(
-      "2026-10-01",
-      [pyRow("Arsenal", "Chelsea")],
-      { generatedAt: "2026-10-01T00:00:00.000Z" }
-    );
+    const payload = buildReplaySets("2026-10-01", [pyRow("Arsenal", "Chelsea")], {
+      generatedAt: "2026-10-01T00:00:00.000Z",
+    });
     expect(payload.date).toBe("2026-10-01");
     expect(payload.generatedAt).toBe("2026-10-01T00:00:00.000Z");
     expect(payload.contract).toContain("weightedSupport");
@@ -125,11 +123,15 @@ describe("buildReplaySets (pure shape builder — no I/O)", () => {
   });
 
   it("drops rows with no fixture identity and de-dupes repeated candidates", () => {
-    const payload = buildReplaySets("2026-10-01", [
-      pyRow("", "Chelsea"),
-      pyRow("Arsenal", "Chelsea"),
-      pyRow("Arsenal", "Chelsea"), // same candidate listed twice
-    ], { reserves: [pyRow("Arsenal", "Chelsea")] });
+    const payload = buildReplaySets(
+      "2026-10-01",
+      [
+        pyRow("", "Chelsea"),
+        pyRow("Arsenal", "Chelsea"),
+        pyRow("Arsenal", "Chelsea"), // same candidate listed twice
+      ],
+      { reserves: [pyRow("Arsenal", "Chelsea")] }
+    );
     expect(payload.census).toMatchObject({ rowsIn: 4, candidates: 1, skippedRows: 1 });
   });
 
