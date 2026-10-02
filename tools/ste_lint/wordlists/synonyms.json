@@ -1,0 +1,59 @@
+{
+  "_comment": "Rule W2: one word = one meaning. Key = the variant the report must stop using, value = the one canonical term it must use instead. Each entry carries the scope in which the variant is still allowed, so a heading may keep a technical name that prose must not use. Matching is case-insensitive on word boundaries.",
+  "pick": {
+    "canonical": "selection",
+    "allowed_in": ["label", "data"],
+    "note": "'pick' stays only where it is a column name that predates this rule; every sentence says 'selection'."
+  },
+  "tip": {
+    "canonical": "selection",
+    "allowed_in": ["data"]
+  },
+  "bet": {
+    "canonical": "selection",
+    "allowed_in": ["label", "data"],
+    "note": "The report filename and the booking code keep 'bet'. Prose says 'selection'."
+  },
+  "game": {
+    "canonical": "match",
+    "allowed_in": ["data"],
+    "note": "'game' is not the sport's word for a fixture. Scraped commentary is the only place it survives, and the commentary parser rewrites it."
+  },
+  "contest": {
+    "canonical": "match",
+    "allowed_in": []
+  },
+  "gamble": {
+    "canonical": "selection",
+    "allowed_in": []
+  },
+  "wager": {
+    "canonical": "selection",
+    "allowed_in": []
+  },
+  "forecast": {
+    "canonical": "prediction",
+    "allowed_in": []
+  },
+  "predict": {
+    "canonical": "predict",
+    "allowed_in": [],
+    "note": "Verb, not a synonym of 'selection'. Listed so the linter can tell a reader which sense it is checking."
+  },
+  "vig-free": {
+    "canonical": "fair",
+    "allowed_in": []
+  },
+  "true probability": {
+    "canonical": "model probability",
+    "allowed_in": []
+  },
+  "book probability": {
+    "canonical": "fair probability",
+    "allowed_in": []
+  },
+  "sharp price": {
+    "canonical": "price",
+    "allowed_in": []
+  }
+}

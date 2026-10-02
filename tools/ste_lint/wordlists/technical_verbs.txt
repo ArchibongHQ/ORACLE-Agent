@@ -1,0 +1,40 @@
+# ASD-STE100 technical verbs for ORACLE (rule W3 / rule 3 of the specification).
+#
+# STE permits a technical verb that is necessary for the domain. These verbs
+# describe the sport, the bookmaker and this pipeline. One entry per line.
+#
+# "de-vig" is deliberately absent: it is not a verb a reader can be expected to
+# know, and the report says "remove the margin" instead.
+
+# ── the sport ───────────────────────────────────────────────────────────────
+score
+concede
+win
+draw
+lose
+beat
+settle
+save
+miss
+
+# ── the bookmaker and the bet ───────────────────────────────────────────────
+book
+offer
+price
+settle
+void
+refund
+return
+
+# ── this pipeline ───────────────────────────────────────────────────────────
+analyze
+screen
+select
+board
+veto
+gate
+corroborate
+rank
+pool
+stamp
+render
