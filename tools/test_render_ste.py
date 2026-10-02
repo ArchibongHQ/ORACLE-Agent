@@ -236,6 +236,25 @@ def test_the_tagger_classifies_each_kind(html, expected):
     assert classify(tag, attrs, text) == expected
 
 
+def test_a_quote_source_line_is_our_own_prose():
+    """The "The source is X" line inside a quote is ours, so it must be linted.
+
+    It inherits quote from the blockquote by default, which would mean the one
+    sentence on the block that ORACLE actually wrote is the one sentence the
+    linter skips.
+    """
+    from packages.runtime.scripts.ste_tag import tag_document
+
+    doc = (
+        '<blockquote class="fr-commentary">They have not won. '
+        '<span class="fr-commentary-src">The source is SportyBet.</span>'
+        '</blockquote>'
+    )
+    tagged = tag_document(doc)
+    assert 'class="fr-commentary-src" data-ste="prose"' in tagged
+    assert 'class="fr-commentary" data-ste="quote"' in tagged
+
+
 def test_the_tagger_leaves_script_and_style_alone():
     from packages.runtime.scripts.ste_tag import tag_document
 

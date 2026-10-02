@@ -492,17 +492,53 @@
     "params": { "team": "verbatim", "n": "digits" },
     "sample": { "team": "Moldova", "n": 17 }
   },
+  "commentary.no_loss_streak": {
+    "type": "descriptive",
+    "text": "{team} did not lose in the last {n|plural:match|matches}.",
+    "params": { "team": "verbatim", "n": "digits" },
+    "sample": { "team": "Arsenal", "n": 9 }
+  },
   "commentary.away_loss_streak": {
     "type": "descriptive",
     "text": "{team} lost the last {n|plural:away match|away matches}.",
     "params": { "team": "verbatim", "n": "digits" },
     "sample": { "team": "Celtic", "n": 5 }
   },
+  "commentary.away_win_streak": {
+    "type": "descriptive",
+    "text": "{team} won the last {n|plural:away match|away matches}.",
+    "params": { "team": "verbatim", "n": "digits" },
+    "sample": { "team": "Celtic", "n": 4 }
+  },
+  "commentary.away_draw_streak": {
+    "type": "descriptive",
+    "text": "{team} drew the last {n|plural:away match|away matches}.",
+    "params": { "team": "verbatim", "n": "digits" },
+    "sample": { "team": "Shamrock", "n": 3 }
+  },
+  "commentary.unbeaten_streak": {
+    "type": "descriptive",
+    "text": "{team} did not lose in the last {n|plural:match|matches}.",
+    "params": { "team": "verbatim", "n": "digits" },
+    "sample": { "team": "Bayern", "n": 7 }
+  },
+  "commentary.no_goals_streak": {
+    "type": "descriptive",
+    "text": "{team} did not score in the last {n|plural:match|matches}.",
+    "params": { "team": "verbatim", "n": "digits" },
+    "sample": { "team": "Torino", "n": 3 }
+  },
   "commentary.home_record": {
     "type": "descriptive",
     "text": "At home this season, {team} won {w|plural:match|matches}. {team} drew {d|plural:match|matches}. {team} lost {l|plural:match|matches}.",
     "params": { "team": "verbatim", "w": "digits", "d": "digits", "l": "digits" },
     "sample": { "team": "Arsenal", "w": 8, "d": 4, "l": 2 }
+  },
+  "commentary.away_record": {
+    "type": "descriptive",
+    "text": "Away this season, {team} won {w|plural:match|matches}. {team} drew {d|plural:match|matches}. {team} lost {l|plural:match|matches}.",
+    "params": { "team": "verbatim", "w": "digits", "d": "digits", "l": "digits" },
+    "sample": { "team": "Arsenal", "w": 5, "d": 3, "l": 6 }
   },
   "commentary.quote": {
     "type": "descriptive",

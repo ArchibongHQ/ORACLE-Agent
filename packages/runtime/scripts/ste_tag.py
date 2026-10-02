@@ -51,6 +51,10 @@ DATA_TAGS = frozenset({"td", "code", "samp", "kbd", "var", "output", "time"})
 
 # Class-name signals the renderer already uses.
 QUOTE_CLASS = re.compile(r"\b(fr-news-row|fr-news-more|fr-commentary|slip-leg|quote)\b")
+# The source line inside a quote is OUR sentence, so it must not inherit the
+# quote kind. It is matched first, before the class-prefix rules below.
+QUOTE_SRC_CLASS = re.compile(r"\bfr-commentary-src\b")
+
 DATA_CLASS = re.compile(
     r"\b(tp-|fr-raw|audit-|gap-|badge|cell|num|corr|odds|ev-|delta|streak|"
     r"rank|score-|stat-|json|pre|raw)\b"
@@ -126,6 +130,8 @@ def classify(tag: str, attrs: dict[str, str], text: str) -> str:
         return "quote"
 
     classes = attrs.get("class", "")
+    if QUOTE_SRC_CLASS.search(classes):
+        return "prose"
     if QUOTE_CLASS.search(classes):
         return "quote"
     if DATA_CLASS.search(classes):

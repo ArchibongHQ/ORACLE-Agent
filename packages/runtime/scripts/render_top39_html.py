@@ -1422,10 +1422,46 @@ def main():
             return ''
         return f'<div class="fr-rawstats-row"><span>{esc(label)}:</span> {_fmt(home)} / {_fmt(away)}</div>'
 
-    def _lrow(label, value):
+    def _commentary_html(lines):
+        """Render scraped commentary: rewritten where recognised, quoted where not.
+
+        Every line the rewriter could not recognise stays inside a <blockquote>,
+        and the blockquote carries the source in prose, so a reader can tell whose
+        words they are reading. The tagger marks those nodes data-ste="quote"
+        and the linter leaves them alone.
+        """
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import commentary_ste
+        import ste_phrase
+
+        out = []
+        for item in commentary_ste.rewrite_all(lines, ste_phrase.phrase):
+            if not item.original:
+                continue
+            if item.matched:
+                out.append(f'<div class="fr-commentary">{esc(item.text)}</div>')
+            else:
+                source = ste_phrase.phrase('commentary.quote', {'provider': 'SportyBet'})
+                out.append(
+                    '<blockquote class="fr-commentary">'
+                    f'{esc(item.original)}'
+                    f'<span class="fr-commentary-src">{esc(source)}</span>'
+                    '</blockquote>'
+                )
+        return ''.join(out)
+
+    def _lrow(label, value, raw_html=False):
+        """One label-and-value row of the raw-stats block.
+
+        ``raw_html`` is for the rows whose value is markup the renderer built
+        itself, such as the commentary block. Every other row is escaped, so a
+        scraped string can never inject an element. Passing raw markup is
+        therefore opt-in and never takes scraped text unescaped.
+        """
         if value is None:
             return ''
-        return f'<div class="fr-rawstats-row"><span>{esc(label)}:</span> {_fmt(value)}</div>'
+        rendered = value if raw_html else _fmt(value)
+        return f'<div class="fr-rawstats-row"><span>{esc(label)}:</span> {rendered}</div>'
 
     def render_full_raw_stats(stats):
         if not stats:
@@ -1572,7 +1608,12 @@ def main():
             out.append(_absent_row('Live injuries (INSUFFICIENT)'))
         cm = stats.get('commentary') or []
         if cm:
-            out.append(_lrow('Commentary', ' | '.join(str(c) for c in cm[:5])))
+            # [2026-10-02 STE] Scraped commentary is SportyBet's text, not ours.
+            # A line we recognise becomes a sentence we stand behind; a line we
+            # do not is kept verbatim inside a blockquote with the source named,
+            # because rewriting a line we only partly understood would drop or
+            # invent information.
+            out.append(_lrow('Commentary', _commentary_html(cm), raw_html=True))
         out.append(_lrow('Market depth', stats.get('marketDepth')))
         out.append(_lrow('Venue-split used', stats.get('venueSplitUsed')))
         return ''.join(out + ['</div>'])
