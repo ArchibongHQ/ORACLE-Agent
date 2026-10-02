@@ -52,15 +52,15 @@ class Violation:
 # This is a project list, not the ASD dictionary.
 COMMON_VERBS = frozenset(
     """
-accept add adjust advise aim allow analyse analyze apply approve arrive ask
-assume attempt avoid base beat begin believe belong break bring build buy
+accept add adjust advise affect agree aim allow analyse analyze apply approve arrive ask
+assume attempt avoid base beat begin behave believe belong break bring build buy
 calculate call cancel carry cause change check choose claim close collect
 combine compare complete compute confirm consider contain continue control
 count cover create cross decide decrease define deliver depend describe design
 detect determine develop differ disable disagree discard display dispose
 divide do double draw drop earn eliminate enable end ensure enter equal
-estimate exceed exclude execute expect explain fail fall fetch find finish
-fix follow forbid force forget form gain give go guarantee handle happen
+estimate exceed exclude execute expect explain fail fall fetch fight fill find
+finish fix follow forbid force forget form gain give go guarantee handle happen
 have hit hold identify ignore imply improve include increase indicate infer
 inhibit install introduce invert join judge keep know lead learn leave let
 limit list live look lose maintain make manage mark mean meet mention miss
@@ -74,7 +74,7 @@ risk roll round run save say score see seek seem sell send serve set settle
 shape share ship show shrink sign sit solve sort sound spend split spread stand
 start state stay step stop strike study submit succeed suggest supply support
 suppress suppose surprise survive switch take talk teach tell tend test think
-throw tie touch train transfer translate treat trust try turn understand
+throw tie touch train transfer translate travel treat trust try turn understand
 undertake update upgrade use vary verify view visit wait want warn watch weigh
 win wish work worry write
 """.split()
@@ -133,11 +133,20 @@ MARKET_ABBREVIATIONS = frozenset(
     "BTTS DC DNB AH ACCA DH O/U".split()
 )
 
+# An all-caps token that carries a digit is a code, not an abbreviation: a
+# booking code, a market identifier, a status stamp. Rule N1 says nothing about
+# codes, and rule 4.1 of the plan tags them as data anyway.
+CODE_SHAPE = re.compile(r"^[A-Z0-9][A-Z0-9\-_/]{2,}$")
+
 CONTRACTIONS = re.compile(
     r"\b\w+(?:n't|(?<=\w)'(?:re|ve|ll|d|m|s))\b", re.IGNORECASE
 )
 
 ING_FORM = re.compile(r"^[a-z]{3,}ing$")
+
+# STE rule 16 prescribes exactly these two alert words, so W4 must not fire on
+# them even though both end in -ing. They are the specification's own words.
+ALERT_WORDS = frozenset({"warning", "caution"})
 
 SEMICOLON = ";"
 ELLIPSIS = ("\u2026", "...", "\u22ef", "\u2807")
@@ -146,6 +155,13 @@ PLURAL_S = re.compile(r"\w+\(s\)", re.IGNORECASE)
 
 # Rule N1: a number glued to an abbreviated unit.
 NUMBER_UNIT = re.compile(r"[-+]?\d[\d.,]*\s?(?:pp|%|pct)\b", re.IGNORECASE)
+
+# Rule N1, first half: numbers are written in digits, not in words. The
+# dictionary range only, so a report that needs "one" in a name keeps it.
+SPELLED_NUMBER = re.compile(
+    r"\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b",
+    re.IGNORECASE,
+)
 
 GREEK_LETTERS = ("\u03bb", "\u03bc", "\u03c3", "\u03b4", "\u03b1", "\u03b2")
 
@@ -173,11 +189,12 @@ PARTICIPLE_SUFFIX = re.compile(r"^[a-z]{2,}(?:ed|en)$", re.IGNORECASE)
 # Irregular past participles and past forms that do not end in -ed/-en.
 IRREGULAR_VERB_FORMS = frozenset(
     """
-    been born bought brought built caught chosen come did done drawn driven
-    eaten fallen felt fought found flown forgotten given gone grown heard held
-    hidden hit kept known laid led left lost made meant met paid put read
-    said seen sent set shown shot shut sold sought spent stood struck swum
-    taken thought told understood won worn written
+    been born bought brought built caught chose chosen come did done drew drawn
+    driven ate eaten fell fallen felt fought found flown forgot forgotten gave
+    given gone grew grown heard held hidden hit kept knew known laid led left
+    lost made meant met paid put read said seen sent set shot shown shut sold
+    sought spent stood struck swam swum taken thought told understood won wore
+    worn written
     """.split()
 )
 
@@ -412,7 +429,7 @@ def w4_no_ing(ctx: Context) -> list[Violation]:
     out = []
     for token in ctx.tokens:
         w = token.lower
-        if not ING_FORM.match(w):
+        if not ING_FORM.match(w) or w in ALERT_WORDS:
             continue
         out.append(
             ctx.hit(
@@ -591,14 +608,19 @@ def g4_no_omitted_words(ctx: Context) -> list[Violation]:
                 token=ctx.tokens[0],
             )
         ]
-    if ctx.kind != "procedural" and ctx.is_verb(ctx.tokens[0].text):
+    # An alert label ("Warning: ...") is not the subject. Look past it.
+    opener = next(
+        (t for t in ctx.tokens if not t.label),
+        ctx.tokens[0],
+    )
+    if ctx.kind != "procedural" and ctx.is_verb(opener.text):
         return [
             ctx.hit(
                 "G4",
                 "error",
                 "This description has no subject. Name who does this.",
                 suggestion="Name the subject, then the verb.",
-                token=ctx.tokens[0],
+                token=opener,
             )
         ]
     return []
@@ -611,13 +633,12 @@ def g5_articles(ctx: Context) -> list[Violation]:
     """Warn when a sentence opens with bare stacked nouns."""
     if len(ctx.tokens) < 3:
         return []
-    head = ctx.tokens[0]
-    if head.lower in DETERMINERS:
+    head = next((t for t in ctx.tokens if not t.label), ctx.tokens[0])
+    rest = [t for t in ctx.tokens if t is not head]
+    if head.lower in DETERMINERS or len(rest) < 2:
         return []
-    if head.lower not in ctx.nouns or ctx.tokens[1].lower not in ctx.nouns:
+    if head.lower not in ctx.nouns or rest[0].lower not in ctx.nouns:
         return []
-    if any(t.lower in ctx.nouns or t.lower in DETERMINERS for t in ctx.tokens[2:]):
-        pass  # the sentence resolves later; only flag a bare stacked opener
     return [
         ctx.hit(
             "G5",
@@ -759,6 +780,10 @@ def n1_numbers_and_units(ctx: Context) -> list[Violation]:
             continue
         if word in MARKET_ABBREVIATIONS:
             continue
+        if word.upper() in ctx.technical_names:
+            continue  # a product name, such as ORACLE, is a technical name
+        if CODE_SHAPE.match(word):
+            continue  # a booking code, not an abbreviation
         if _is_definition_form(ctx.sentence.text, token):
             continue
         out.append(
@@ -771,7 +796,42 @@ def n1_numbers_and_units(ctx: Context) -> list[Violation]:
                 token=token,
             )
         )
+    for index, match in enumerate(SPELLED_NUMBER.finditer(ctx.sentence.text)):
+        word = match.group()
+        # "One team has fewer rest days." is a quantifier in subject position,
+        # not a number a reader has to add up. Rewriting it to "A single team"
+        # is worse English, so that one shape is allowed. "Nine data sources
+        # agree." is a number, and the plan's own N1 rule makes it a digit.
+        if word.lower() == "one" and match.start() == 0:
+            continue
+        token = _token_at(ctx, match.start())
+        out.append(
+            ctx.hit(
+                "N1",
+                "error",
+                f"'{word}' is a number written as a word. Use a digit.",
+                suggestion=_DIGITS[word.lower()],
+                token=token,
+            )
+        )
     return out
+
+
+_DIGITS = {
+    "zero": "0",
+    "one": "1",
+    "two": "2",
+    "three": "3",
+    "four": "4",
+    "five": "5",
+    "six": "6",
+    "seven": "7",
+    "eight": "8",
+    "nine": "9",
+    "ten": "10",
+    "eleven": "11",
+    "twelve": "12",
+}
 
 
 def _spell_out(abbreviation: str, technical_names: frozenset[str]) -> str:

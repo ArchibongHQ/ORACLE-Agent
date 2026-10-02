@@ -209,9 +209,17 @@ def lint_text(
     kind: str = "descriptive",
     wl: WordLists | None = None,
 ) -> list[R.Violation]:
-    """Run the rules that apply to ``kind`` over ``text``."""
+    """Run the rules that apply to ``kind`` over ``text``.
+
+    ``kind`` types the block. Within a descriptive block each sentence is then
+    typed on its own, because a block can hold an instruction between two
+    descriptions: "Caution: This report does not guarantee a result. Odds change
+    before kickoff. Compare each price with SportyBet." The third sentence is an
+    instruction and gets the 20-word limit and no subject requirement, which is
+    what STE rule 3.3 asks for.
+    """
     wl = wl or load_wordlists()
-    if kind == "data" or kind == "quote":
+    if kind in ("data", "quote"):
         return []
     rules = (
         R.SENTENCE_RULES
@@ -220,7 +228,8 @@ def lint_text(
     )
     out: list[R.Violation] = []
     for sentence in sentences(text):
-        ctx = _context(sentence, kind, wl)
+        sentence_kind = kind if kind != "descriptive" else _sentence_kind(kind, sentence.text)
+        ctx = _context(sentence, sentence_kind, wl)
         for _rule_id, fn in rules:
             out.extend(fn(ctx))
     out.extend(_paragraph_rule(text, kind))
@@ -355,12 +364,12 @@ def _lint_node(kind: str, text: str, wl: WordLists) -> list[R.Violation]:
 
 
 def _sentence_kind(kind: str, text: str) -> str:
-    """Map a data-ste tag to the STE sentence type the length rules need."""
+    """Map a data-ste tag, or one sentence inside a block, to its STE type."""
     if kind == "label":
         return "label"
     first = text.strip().split()
     if first and first[0].lower().strip(".:") in IMPERATIVE_OPENERS:
         return "procedural"
-    if first and first[0].lower() == "do" and len(first) > 1:
+    if len(first) > 1 and first[0].lower() == "do":
         return "procedural"
     return "descriptive"

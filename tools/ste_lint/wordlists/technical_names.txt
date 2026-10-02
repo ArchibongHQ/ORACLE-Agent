@@ -93,6 +93,10 @@ percentage point
 edge
 DQS
 
+# ── this report and the bookmaker it reads ──────────────────────────────────
+ORACLE
+SportyBet
+
 # ── the state labels the pipeline stamps on a row ───────────────────────────
 analyzed
 gate vetoed

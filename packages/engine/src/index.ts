@@ -45,6 +45,18 @@ export {
   segmentKey,
   significanceAcceptGate,
 } from "./calibration/index.js";
+// ── [2026-10-02 E2] The shared probability core (Phase 2). One implementation
+// of the margin-removal maths, mirrored by tools/oracle_engine/core.py so the
+// TS pricer and the Python engine price the same book identically (parity
+// contract: Phase 4 / T1). Pure arithmetic — no env, no clock, no I/O.
+export {
+  DevigInputError,
+  devigPower,
+  devigProportional,
+  devigShin,
+  impliedProbabilities,
+  marginOf,
+} from "./core/index.js";
 export type { DecisionResult, FeedIntegritySignal, SlateSanitySignal } from "./decision/index.js";
 export {
   buildEligibleBets,

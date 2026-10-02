@@ -69,6 +69,7 @@ class Token:
     text: str
     start: int
     end: int
+    label: bool = False
 
     @property
     def lower(self) -> str:
@@ -172,7 +173,13 @@ def words(sentence: str, protected=frozenset()) -> list[Token]:
             continue
         stripped = raw.rstrip(_TRAILING_PUNCT)
         if stripped:
-            tokens.append(Token(stripped, start, start + len(stripped)))
+            end = start + len(stripped)
+            # STE prescribes an alert label in the form "Warning: do ...". The
+            # label belongs to the sentence but is not its subject, so it is
+            # marked here and the subject rules skip it. The colon is not part
+            # of the word pattern, so it is read from the source text.
+            is_label = not tokens and end < len(sentence) and sentence[end] == ":"
+            tokens.append(Token(stripped, start, end, is_label))
         # else: pure punctuation carries no word, so it is not a token. The
         # sentence splitter already used it to find the boundary.
         pos = hit.end()

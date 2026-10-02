@@ -963,12 +963,17 @@ export type LeagueArchetype = "defensive" | "balanced" | "chaotic";
 
 /** [Phase 1.1] League archetype from the goal environment (league O2.5 base
  *  RATE map — see deriveO25BaseRates; the STATIC gpg table is converted with
- *  the same Poisson tail here) and the fixture's card-rate proxy (mean of both
- *  sides' yellow averages + 2× red, when scraped). Bands: O2.5 base < 0.47 →
- *  defensive; > 0.56 → chaotic; else balanced. A card-heavy fixture environment
- *  (≥ 4.5 cards/match) escalates balanced → chaotic (game-state volatility: red
- *  cards collapse defensive blocks — the Stade Nyonnais lesson). Unknown league
- *  + no cards ⇒ balanced (inert default).
+ *  the same Poisson tail here) and the fixture's card environment — the
+ *  expected TOTAL cards in the match (both sides' yellow averages + both
+ *  sides' red averages), or null when the data is absent. Bands: O2.5 base
+ *  < 0.47 → defensive; > 0.56 → chaotic; else balanced. A card-heavy fixture
+ *  environment (≥ 4.5 cards/match) escalates balanced → chaotic (game-state
+ *  volatility: red cards collapse defensive blocks — the Stade Nyonnais
+ *  lesson). Unknown league + no cards ⇒ balanced (inert default).
+ *  [2026-10-02 E1] The third argument is a PER-MATCH total, not a per-team
+ *  rate — the caller used to pass the mean of two per-team averages (~1.8 on
+ *  this slate) against a per-match 4.5/5.0 threshold, so the card band could
+ *  never fire from real data.
  *  [2026-09-23 review R3 scale fix] The lake `byName` map and
  *  V3_LEAGUE_BASELINES are GOALS/GAME (2.25-3.2), NOT rates. Feeding either of
  *  them to the rate bands put every known league above 0.56 ⇒ the entire table
@@ -1053,12 +1058,31 @@ export function gateDriOverBtts(
   return marketType === "over25" || marketType === "btts_yes";
 }
 
-/** [Phase 1.3] Volatility-adjusted probability. P_adj = P_blend × (1 − σ_model)
- *  × cardFactor, where σ_model = ½|pModel − qFair| capped at 0.2 (model-vs-
- *  prior disagreement — the honest uncertainty proxy this single-λ engine
- *  exposes) and cardFactor = clamp(1 − (C − 4.0)/10, 0.85, 1.10) from the
- *  fixture's card-rate proxy (absent cards ⇒ 1, inert). Returns the P_adj the
- *  candidate loop bets on. */
+/** [Phase 1.3] Volatility-adjusted probability — REWRITTEN [2026-10-02 E1].
+ *
+ *  The old form was `P_adj = P_blend × (1 − σ) × cardFactor`. Two defects made
+ *  it an *inflation* engine rather than a damping one:
+ *   1. `cardFactor` was clamped to **[0.85, 1.10]** while the caller passed a
+ *      per-TEAM card average compared against a per-MATCH threshold, so ~80% of
+ *      fixtures landed on the 1.10 ceiling — every short-priced market with a
+ *      fair p ≈ 0.73–0.76 became "+EV" (36 of 39 shipped picks were inflated).
+ *   2. Multiplying damps toward **0**, which is not a probability anchor: it
+ *      pushed favourites' p DOWN and longshots' p UP.
+ *
+ *  The corrected form shrinks the model's DEVIATION from the market instead:
+ *  with σ_model = ½|pModel − qFair| (capped at 0.2) and cardFactor ∈ [0.85, 1]
+ *  (never above 1 — a card environment can add uncertainty, never conviction),
+ *
+ *      P_adj = qFair + (P_blend − qFair) × (1 − σ_model) × cardFactor
+ *
+ *  so P_adj always lies between `probBlended` and `qFair`: the branch may only
+ *  move TOWARD the market's own fair price, never away from it. With no cards
+ *  data cardFactor = 1 (inert) and with no model disagreement σ = 0, both
+ *  branches are exact identities.
+ *
+ *  @param fixtureCardsAvg EXPECTED TOTAL CARDS IN THE MATCH (both teams'
+ *    yellow averages summed plus both teams' red averages) — NOT a per-team
+ *    rate. Null/0 ⇒ no card data, factor inert. */
 export function volatilityAdjustedProb(
   probBlended: number,
   pModel: number,
@@ -1068,15 +1092,20 @@ export function volatilityAdjustedProb(
   const sigmaModel = Math.min(0.2, 0.5 * Math.abs(pModel - qFair));
   let cardFactor = 1;
   if (fixtureCardsAvg != null && fixtureCardsAvg > 0) {
-    cardFactor = Math.min(1.1, Math.max(0.85, 1 - (fixtureCardsAvg - 4.0) / 10));
+    cardFactor = Math.min(1.0, Math.max(0.85, 1 - (fixtureCardsAvg - 4.0) / 10));
   }
-  const pAdj = Math.min(0.99, Math.max(0.01, probBlended * (1 - sigmaModel) * cardFactor));
+  const damped = qFair + (probBlended - qFair) * (1 - sigmaModel) * cardFactor;
+  const pAdj = Math.min(0.99, Math.max(0.01, damped));
   return { pAdj, sigmaModel, cardFactor };
 }
 
 /** [Phase 1.4] The Low-Variance Market Matrix — the high-probability
- *  structural family African bookmaking prices and the Aug-28 settlement
- *  proved decisive (DC 12 hit 83.3% across the settled fixtures; O1.5 77.8%). */
+ *  structural family African bookmaking prices. It is published as the row's
+ *  `lowVariance` matrix-membership annotation (feeds varianceBandFor), NOT as
+ *  a scoring or tier advantage: the one-step tier boost that rode on this set
+ *  was deleted [2026-10-02 E8] because its only justification ("Aug-28
+ *  settlement DC12 83.3%") rests on n = 12 settled rows, which cannot carry a
+ *  structural boost. */
 export const LOW_VARIANCE_TYPES: ReadonlySet<string> = new Set([
   "over15",
   "dc_1x",
@@ -1094,10 +1123,6 @@ export const LOW_VARIANCE_TYPES: ReadonlySet<string> = new Set([
   "btts_no",
 ]);
 
-/** [Phase 1.4] Tier boost for qualifying low-variance picks: probability
- *  ≥ 0.75, positive EV, non-chaotic archetype, and real data quality (DQS ≥ 65)
- *  move the tier up one step (never above A). Chaotic leagues never boost —
- *  that is exactly the high-variance trap the post-mortem flagged. */
 /* ══ [2026-08-31 OWNER DIRECTIVE — GOALS-RICH / LOW-CEILING EMPHASIS] ════════
  * The Top-39 must prioritize LOW-CEILING (odds-capped, high-probability),
  * GOALS-RICH goal markets — Over 1.5/2.5, BTTS-Yes, team overs — that are
@@ -1225,21 +1250,6 @@ export function assessGoalRich(input: {
   alignment = Math.min(1, alignment);
   const aligned = alignment >= GOAL_RICH_ALIGNMENT_BAR;
   return { aligned, alignment, profile: aligned ? "goals-rich" : "neutral", reasons };
-}
-
-/** [Phase 1.4] Tier boost for qualifying low-variance picks: probability
- *  ≥ 0.75, positive EV, non-chaotic archetype, and real data quality (DQS ≥ 65)
- *  move the tier up one step (never above A). Chaotic leagues never boost —
- *  that is exactly the high-variance trap the post-mortem flagged. */
-export function lowVarianceTierBoost(
-  currentTier: "A" | "B" | "C" | "D" | "E",
-  opts: { prob: number; ev: number; archetype: LeagueArchetype; dqs: number }
-): "A" | "B" | "C" | "D" | "E" {
-  if (opts.prob < 0.75 || opts.ev <= 0) return currentTier;
-  if (opts.archetype === "chaotic" || opts.dqs < 65) return currentTier;
-  const order = ["E", "D", "C", "B", "A"] as const;
-  const idx = order.indexOf(currentTier);
-  return order[Math.min(order.length - 1, idx + 1)];
 }
 
 /** [EP2-5a] Published corroboration stamp — pure mapping from the fixture's
@@ -2734,8 +2744,9 @@ export interface OracleBetCandidate {
    *  archetype) receive a one-step tier boost. */
   lowVariance?: boolean;
   /** [Phase 1] Volatility-adjusted probability actually used for EV/staking:
-   *  P_adj = P_blend × (1 − σ_model) × cardFactor. Damped from probBlended when
-   *  model-market disagreement (σ) or card-heavy volatility applies. */
+   *  P_adj = qFair + (P_blend − qFair) × (1 − σ_model) × cardFactor
+   *  ([2026-10-02 E1]) — the model's deviation from the market is damped, so
+   *  P_adj always lies between P_blend and the de-vigged fair price. */
   pAdj?: number;
   /** [2026-08-31 owner directive — goals-rich / low-ceiling emphasis] Profile
    *  of this candidate vs the directive: "goals-rich" when the market is a
@@ -5897,11 +5908,21 @@ export function analyzeFixture(
   // archetype, Defensive Resilience Index, and the card-rate proxy. All
   // honest-null when the underlying data is absent; each feeds the gates and
   // annotations downstream (DRI veto, P_adj damping, tier boost, combo gate).
+  // [2026-10-02 E1 FIX — card units] Expected TOTAL cards in the match = both
+  // sides' yellow averages + both sides' red averages. The old form took the
+  // MEAN of the two per-team averages (~1.8 on this slate) and compared it to a
+  // PER-MATCH threshold of 4.0, so `1 − (C − 4)/10` was ≈ +0.22 and the factor's
+  // 1.10 ceiling fired on 179/224 fixtures, inflating every shipped probability.
+  // Missing ⇒ null (never a 2.0 default: that fabricated a match total from a
+  // single side's rate, and a half-real total would still not be a match total).
+  const yellowH = fx.stats?.cards?.home?.yellowAvg ?? null;
+  const yellowA = fx.stats?.cards?.away?.yellowAvg ?? null;
   const cardsProxy =
-    fx.stats?.cards?.home?.yellowAvg != null || fx.stats?.cards?.away?.yellowAvg != null
-      ? ((fx.stats?.cards?.home?.yellowAvg ?? 2.0) + (fx.stats?.cards?.away?.yellowAvg ?? 2.0)) /
-          2 +
-        (((fx.stats?.cards?.home?.redAvg ?? 0) + (fx.stats?.cards?.away?.redAvg ?? 0)) as number)
+    yellowH != null && yellowA != null
+      ? yellowH +
+        yellowA +
+        (fx.stats?.cards?.home?.redAvg ?? 0) +
+        (fx.stats?.cards?.away?.redAvg ?? 0)
       : null;
   // [2026-09-23 review R3] The archetype bands are RATES: prefer the caller's
   // Gate-12 rate map, else convert the lake gpg map. A gpg value would classify
@@ -5945,13 +5966,19 @@ export function analyzeFixture(
   let bestUnderLabel: string | null = null;
   // [Gate 10 + owner fix] Module-scope floors for candidate filtering.
   const MIN_EDGE_PCT = 2;
-  const MIN_ODDS = 1.19; // [owner 2026-08-26 #6] floor lowered from 1.35
+  // [2026-10-02 E8] 1.19 → 1.15: aligns the TS engine with the Python engine's
+  // MIN_ODDS and SportyBet's practical quote floor. 1.19 was a TS-only bar with
+  // no stated rationale; it silently dropped the shortest DC/DNB quotes.
+  const MIN_ODDS = 1.15;
 
   for (const raw of raws) {
     if (raw.odds == null) continue; // never fabricate a price — no odds, no bet
     // [Owner fix] Minimum odds floor: below 1.35, the bookmaker margin is too
     // large relative to any realistic edge. Short-priced "banker" picks at
     // 1.15-1.25 require >85% accuracy just to break even — inside model error.
+    // [2026-10-02 E8] Floor is now 1.15, so the "1.15-1.25 banker" band the
+    // comment warns about is admissible again: the per-family odds bands and EV
+    // floors that replace these fixed bars land in Phase 3 (S1).
     if (raw.odds < MIN_ODDS) continue;
     // [Owner locked rule ②] No Under EVER ships (safety/underBan.ts). The
     // board-top Under label feeds the AH pivot annotation instead.
@@ -6918,26 +6945,24 @@ export function analyzeFixture(
       consensus,
       overallScore,
       classification: cls,
-      // [2026-08-29 Phase 1.4] Low-variance tier boost: qualifying structural
-      // picks (p ≥ 0.75, +EV, non-chaotic, DQS ≥ 65) move up one tier step.
-      // [2026-08-31 owner directive] Goals-rich aligned picks get the same
-      // one-step opportunity (extra real-xG requirement) — never stacked above A.
+      // [2026-08-31 owner directive] Goals-rich aligned picks get a one-step
+      // tier opportunity (extra real-xG requirement) — never stacked above A.
+      // [2026-10-02 E8] The low-variance one-step boost that used to wrap this
+      // is deleted: its "Aug-28 settlement DC12 83.3%" justification is n = 12
+      // settled rows, which cannot carry a structural tier advantage.
       tier: goalRichTierBoost(
-        lowVarianceTierBoost(
-          newsTierShift(
-            fx,
-            cls === "STRONGLY Recommended"
-              ? "A"
-              : cls === "Recommended"
-                ? "B"
-                : cls === "Viable / Conservative"
-                  ? "C"
-                  : cls === "Consider"
-                    ? "D"
-                    : "E"
-          ) as "A" | "B" | "C" | "D" | "E",
-          { prob, ev, archetype: leagueArchetype, dqs: base.dqs }
-        ),
+        newsTierShift(
+          fx,
+          cls === "STRONGLY Recommended"
+            ? "A"
+            : cls === "Recommended"
+              ? "B"
+              : cls === "Viable / Conservative"
+                ? "C"
+                : cls === "Consider"
+                  ? "D"
+                  : "E"
+        ) as "A" | "B" | "C" | "D" | "E",
         {
           aligned: goalRich.aligned,
           prob,

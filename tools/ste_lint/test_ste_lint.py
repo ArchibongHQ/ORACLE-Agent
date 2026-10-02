@@ -196,6 +196,24 @@ def test_n1_rejects_a_bare_acronym_but_allows_a_definition():
     assert "N1" not in rules_fired("The expected value (EV) is 0.05 for each unit.")
 
 
+def test_n1_rejects_a_number_written_as_a_word():
+    hits = [v for v in lint_text("Nine data sources agree.", wl=WL) if v.rule == "N1"]
+    assert hits and hits[0].suggestion == "9"
+
+
+def test_n1_accepts_a_number_in_digits():
+    assert "N1" not in rules_fired("9 data sources agree with this market.")
+
+
+def test_n1_allows_one_as_a_subject_quantifier():
+    # "One team has fewer rest days." counts a subject, not a number to add up.
+    assert "N1" not in rules_fired("One team has fewer rest days than the other.")
+
+
+def test_n1_still_flags_a_numbered_one_inside_a_sentence():
+    assert "N1" in rules_fired("The engine used one data source for this market.")
+
+
 def test_n1_rejects_greek_letters_in_prose():
     assert "N1" in rules_fired("The total \u03bb is 3.3 goals.")
 
