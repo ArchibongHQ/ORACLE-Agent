@@ -461,6 +461,98 @@ def _episode1_panels(data):
     }
 
 
+# ── [2026-10-02 overhaul R2] The market ids the engine actually evaluates ────
+# The card used to embed the bookmaker's FULL catalogue per fixture
+# (odds.allMarkets — 421 markets on the 2026-10-02 slate, 7.27MB across 224
+# fixtures) when the engine prices roughly 40-60 of them. These are the ids
+# `scanCataloguePrices` / the candidate builders read:
+#
+#   1        1X2                     10       Double Chance (1X/12/X2)
+#   11       Draw No Bet             16       Asian Handicap (whole ladder)
+#   18       total O/U 0.5-5.5       19/20    home/away team totals
+#   29       GG/NG                   50/51    win either half
+#   58/59    both halves O/U         68/90    1H/2H total O/U
+#   69/70    1H team totals          91/92    2H team totals
+#   166      corners O/U             900300/900301  team total corners
+#   854/858  Home/Away or Over 2.5   36/37/547   &-combo markets
+#   900393   SOT total               900546/900547 team SOT
+#   900394   shots total             900552/900553 team shots
+#   900027   both teams score in both halves
+#
+# A market type the engine adds later is NOT lost: the fixture's own board row
+# names its marketType, and the caller unions those ids in per fixture. This
+# constant is the baseline, not the authority.
+EVALUATED_MARKET_IDS = frozenset({
+    '1', '10', '11', '12', '13', '16', '18', '19', '20', '29',
+    '36', '37', '50', '51', '54', '55', '58', '59', '68', '69', '70',
+    '83', '85', '90', '91', '92', '166', '177',
+    '854', '855', '858', '859', '547', '900027',
+    '900300', '900301', '900393', '900394',
+    '900546', '900547', '900552', '900553',
+})
+
+
+def _evaluated_ids_for(raw):
+    """Market ids this fixture's own ENGINE OUTPUT referenced.
+
+    [R2] The baseline EVALUATED_MARKET_IDS constant covers every catalogue
+    family the engine prices today. This union closes the "the engine gained a
+    market type after the constant was written" gap: if this fixture produced a
+    board row or a verdict whose marketType maps to a catalogue entry, that
+    entry is embedded too. Mapping is by the fixture's marketType strings, so an
+    unknown type simply contributes nothing rather than mis-attributing.
+    """
+    ids = set()
+    detail = raw.get('detail') or {}
+    markets = (detail.get('odds') or {}).get('allMarkets') or []
+    if not markets:
+        return ids
+    by_desc = {}
+    for m in markets:
+        if isinstance(m, dict):
+            by_desc.setdefault(str(m.get('desc') or ''), str(m.get('id')))
+    wanted = set()
+    for row in (raw.get('_boardRows') or []):
+        if isinstance(row, dict) and row.get('marketType'):
+            wanted.add(str(row['marketType']))
+    for label, mid in by_desc.items():
+        norm = label.lower().replace(' ', '_').replace('-', '_')
+        for wt in wanted:
+            if wt and (wt.lower() in norm or norm.endswith(wt.lower())):
+                ids.add(mid)
+    return ids
+
+
+def write_catalogue_sibling(data, out):
+    """[R2] The COMPLETE per-fixture catalogue, gzipped, on the host only.
+
+    The card embeds what the engine evaluated (EVALUATED_MARKET_IDS); this file
+    keeps everything else so the "nothing omitted" guarantee survives as a
+    retrievable artifact rather than as 7MB inside a Telegram document. Written
+    next to the HTML; NEVER sent.
+    """
+    import gzip as _gzip
+    raw_fixtures = data.get('rawFixtures') or []
+    payload = {
+        'date': data.get('date'),
+        'note': 'complete SportyBet catalogue per fixture; the delivered HTML embeds only '
+                'the markets the engine evaluated (see EVALUATED_MARKET_IDS)',
+        'fixtures': [
+            {
+                'eventId': (f.get('detail') or {}).get('eventId') or f.get('eventId'),
+                'home': f.get('home'),
+                'away': f.get('away'),
+                'allMarkets': ((f.get('detail') or {}).get('odds') or {}).get('allMarkets') or [],
+            }
+            for f in raw_fixtures
+        ],
+    }
+    path = os.path.splitext(out)[0] + '-catalogue.json.gz'
+    with _gzip.open(path, 'wt', encoding='utf-8') as fh:
+        json.dump(payload, fh, separators=(',', ':'), ensure_ascii=False, default=str)
+    return path
+
+
 def main():
     date = sys.argv[1] if len(sys.argv) > 1 else datetime.now(timezone.utc).strftime('%Y-%m-%d')
     # [2026-10-02 - overhaul P0/G1] Optional positional src/out so the golden
@@ -1611,14 +1703,31 @@ def main():
                     out.append(_odds_row(f'O/U+BTTS {ln2}', ' - '.join(f'{k} {_fmt(v)}' for k, v in v2.items())))
         am = odds.get('allMarkets') or []
         if am:
+            # [2026-10-02 R2] This block is the SECOND full copy of the
+            # catalogue (the first is the embedded JSON, which the same change
+            # slims). Rendering all 421 markets as a table for all 224 fixtures
+            # was ~3MB of the card. Render the markets the engine evaluated; the
+            # complete catalogue is in the sibling gz on the host.
             rows2 = []
             for m in am:
+                if not isinstance(m, dict) or str(m.get('id')) not in EVALUATED_MARKET_IDS:
+                    continue
                 label = esc(m.get('desc') or m.get('name') or m.get('id'))
                 group = f' <span class="fr-meta">[{esc(m.get("group"))}]</span>' if m.get('group') else ''
                 spec = f' <span class="fr-meta">({esc(m.get("specifier"))})</span>' if m.get('specifier') else ''
                 outs = ' | '.join(f'{esc(o.get("desc") or o.get("id"))}: {_fmt(o.get("odds"))}' for o in (m.get('outcomes') or []))
                 rows2.append(f'<div class="fr-market-row">{label}{group}{spec} - {outs}</div>')
-            out.append(f'<details class="fr-raw-details"><summary>Full markets catalogue ({len(am)})</summary>{"".join(rows2)}</details>')
+            if rows2:
+                omitted_rows = len(am) - len(rows2)
+                note = (
+                    f' — {omitted_rows:,} unevaluated markets are in '
+                    'oracle-fixtures-catalogue-{date}.json.gz on the host'
+                    if omitted_rows > 0 else ''
+                )
+                out.append(
+                    f'<details class="fr-raw-details"><summary>Markets the engine evaluated '
+                    f'({len(rows2)} of {len(am)}){esc(note)}</summary>{"".join(rows2)}</details>'
+                )
         return ''.join(out + ['</div>'])
 
 
@@ -1648,7 +1757,12 @@ def main():
             v = extras[k]
             if isinstance(v, (dict, list)):
                 try:
-                    pretty = json.dumps(v, indent=2, ensure_ascii=False, default=str)
+                    # [2026-10-02 R2] Compact, not indented: the raw-JSON block
+                    # was already switched to compact for the same reason
+                    # (2026-09-05 Phase 0), and these extras are the same kind
+                    # of payload — indent=2 adds ~30% to ~0.8MB of stats the
+                    # reader opens in a <details> block anyway.
+                    pretty = json.dumps(v, ensure_ascii=False, separators=(',', ':'), default=str)
                 except Exception:
                     pretty = str(v)
             else:
@@ -1660,30 +1774,63 @@ def main():
         out.append('</div>')
         return ''.join(out)
 
-    def render_raw_json(detail):
-        """The literal nothing-omitted guarantee: the COMPLETE raw scrape payload
-        (odds incl. allMarkets + stats + statscoverage) embedded per fixture.
+    def render_raw_json(detail, evaluated_ids=None):
+        """The engine-evaluated scrape payload embedded per fixture.
 
-        [2026-09-05 Phase 0 — size fix] The dump is now COMPACT JSON
+        [2026-09-05 Phase 0 — size fix] The dump is COMPACT JSON
         (separators=(",",":")) inside a <script type="application/json"> block
         instead of an HTML-escaped indented <pre>: html.escape inflated quotes
-        5× and indent=1 added ~30% — together they tripled the artifact
+        5x and indent=1 added ~30% - together they tripled the artifact
         (54.7MB > the 50MB Telegram cap on full-slate days). Each LESS-THAN
         + SOLIDUS sequence is escaped (a legal JSON escape) and immune to
-        script/details breakout. FULL data is retained -- nothing is
-        omitted; the payload is machine-readable in the delivered artifact.
+        script/details breakout.
+
+        [2026-10-02 overhaul R2 — size budget] The same block was ALSO the
+        reason the card was 16-20MB: `odds.allMarkets` is the bookmaker's FULL
+        catalogue (421 markets/fixture on the 2026-10-02 slate, of which the
+        engine evaluates ~40-60), and it was embedded for all 224 fixtures at
+        7.27MB. We now embed only the markets the engine actually evaluated
+        (EVALUATED_MARKET_IDS, plus every id the fixture's own board row named)
+        and write the complete catalogue to a SIBLING gzipped artifact that
+        stays on disk and is never sent. Nothing the engine priced is lost; the
+        reader who wants the raw 421-market catalogue has a documented file.
+
+        `evaluated_ids` is the union of market ids this fixture's board row /
+        candidate set referenced, so a market type the engine added after this
+        constant was written is still embedded rather than silently dropped.
         """
         if not detail:
             return ''
+        slim = dict(detail)
+        odds = detail.get('odds')
+        if isinstance(odds, dict) and isinstance(odds.get('allMarkets'), list):
+            keep_ids = set(EVALUATED_MARKET_IDS)
+            if evaluated_ids:
+                keep_ids |= set(evaluated_ids)
+            kept = [
+                m for m in odds['allMarkets']
+                if isinstance(m, dict) and str(m.get('id')) in keep_ids
+            ]
+            slim_odds = {k: v for k, v in odds.items() if k != 'allMarkets'}
+            slim_odds['allMarkets'] = kept
+            slim_odds['allMarketsOmitted'] = len(odds['allMarkets']) - len(kept)
+            slim = {**slim, 'odds': slim_odds}
         try:
-            dump = json.dumps(detail, ensure_ascii=False, separators=(',', ':'), default=str)
+            dump = json.dumps(slim, ensure_ascii=False, separators=(',', ':'), default=str)
         except Exception:
-            dump = str(detail)
+            dump = str(slim)
         # Sanitise for <script> embedding: "<\/" is valid JSON and cannot close
         # the script element. (Also covers the literal "</script" case.)
         dump = dump.replace('</', '<\\/')
+        omitted = (slim.get('odds') or {}).get('allMarketsOmitted') if isinstance(slim.get('odds'), dict) else None
+        note = (
+            f' — {omitted:,} unevaluated catalogue markets are in '
+            'oracle-fixtures-catalogue-{date}.json.gz on the host'
+            if isinstance(omitted, int) and omitted > 0 else ''
+        )
         return (
-            '<details class="fr-raw-details"><summary>Raw scrape JSON (full payload, nothing omitted)</summary>'
+            '<details class="fr-raw-details"><summary>Scrape JSON — every market the engine evaluated'
+            f'{esc(note)}</summary>'
             f'<script type="application/json" class="fr-rawjson-compact">{dump}</script>'
             '</details>'
         )
@@ -1713,7 +1860,7 @@ def main():
         rawstats_html = render_full_raw_stats(stats)
         rawodds_html = render_full_raw_odds(odds)
         extras_html = render_raw_extras(stats)
-        rawjson_html = render_raw_json(detail)
+        rawjson_html = render_raw_json(detail, evaluated_ids=_evaluated_ids_for(raw))
         scov_html = ''
         if statscov:
             # [2026-09-12 — raw-details expansion] `statscoverage` is a flat
@@ -2424,6 +2571,29 @@ tbody tr:hover{{background:var(--surface)}}
     with open(out, 'wb') as f:
         f.write(_html_bytes)
 
+    # [2026-10-02 overhaul R2] The complete per-fixture catalogue the card no
+    # longer embeds goes to a sibling gz on the HOST. Written before the QC block
+    # so the QC block can assert the card stayed inside its budget.
+    _catalogue_path = None
+    try:
+        _catalogue_path = write_catalogue_sibling(data, out)
+    except Exception as _cat_err:  # a sibling file must never block the card
+        print(f'[render] catalogue sibling skipped: {_cat_err}')
+
+    # [2026-10-02 R2] The size budget is a DESIGN constraint, not just a
+    # transport limit: 6MB. Asserted here so a regression fails the render
+    # rather than quietly shipping a document Telegram struggles to open.
+    _SIZE_BUDGET_BYTES = 6 * 1024 * 1024
+    _OVERSIZE_BYTES = 8 * 1024 * 1024
+    _artifact_bytes_pre = len(_html_bytes)
+    if _artifact_bytes_pre > _OVERSIZE_BYTES:
+        print(
+            f'[render][QC] FAIL: card is {_artifact_bytes_pre / 1024 / 1024:.1f} MB, '
+            f'budget is {_SIZE_BUDGET_BYTES / 1024 / 1024:.0f} MB '
+            f'(over {_OVERSIZE_BYTES / 1024 / 1024:.0f} MB is a build failure)'
+        )
+        raise SystemExit(2)
+
     # ── [Phase 7 #7] Machine-readable QC assertion (BTB §34 / roadmap P1-4) ────
     # The rendered artifact must match the engine slate it was built from.
     # Writes .tmp/reports/oracle-top39-qc-{date}.json and fails loudly (exit 2)
@@ -2457,7 +2627,11 @@ tbody tr:hover{{background:var(--surface)}}
             'verdictTablePresent': bool(verdict_table) or len(top39) == 0,
             'fixtureReportsRendered': (len(fixture_reports) == 0) or ('All scraped fixtures' in html_doc),
             'rawFixturesFullDataRendered': (len(raw_fixtures) == 0) or ('fr-rawstats' in html_doc and html_doc.count('class="fr"') >= len(raw_fixtures)),
-            'rawJsonDumpRendered': (len(raw_fixtures) == 0) or (html_doc.count('Raw scrape JSON') >= len(raw_fixtures)),
+            # [2026-10-02 R2] The count keys on the payload CLASS, not the summary text:
+            # the summary was reworded when the block started embedding only the
+            # engine-evaluated catalogue, and a text-keyed assertion silently
+            # started reporting FALSE for a block that is present on all 224.
+            'rawJsonDumpRendered': (len(raw_fixtures) == 0) or (html_doc.count('fr-rawjson-compact') >= len(raw_fixtures)),
             # [2026-09-05 Phase 0] every raw dump is a compact <script
             # type="application/json"> block (no indented <pre> inflation).
             'rawDumpCompact': (len(raw_fixtures) == 0) or (
@@ -2468,6 +2642,9 @@ tbody tr:hover{{background:var(--surface)}}
             # Telegram's 50MB document cap. The single page may exceed it —
             # that is exactly what the -part{i}of{n} split exists for.
             'deliverablePartsUnder50Mb': _all_parts_fit,
+            # [2026-10-02 R2] The complete catalogue the card no longer embeds
+            # must exist on the host, or the slimming silently lost data.
+            'catalogueSiblingWritten': bool(_catalogue_path) and os.path.exists(_catalogue_path or ''),
             'gapManifestPresent': 'gapManifest' in data,
         },
         # Informational only — never gate the artifact:
@@ -2481,6 +2658,19 @@ tbody tr:hover{{background:var(--surface)}}
             'validationChecksAllTrue': all(v is True for v in validation.values()) if validation else False,
             'htmlBytesUnder50Mb': _artifact_bytes < 50 * 1024 * 1024,
             'withinTelegramBudget': _artifact_bytes < 50 * 1024 * 1024,
+            'catalogueSiblingBytes': (
+                os.path.getsize(_catalogue_path) if _catalogue_path and os.path.exists(_catalogue_path) else None
+            ),
+            # [2026-10-02 R2] The 6MB DESIGN budget is the TARGET; the BUILD GATE
+            # is 8MB, which is what the plan specifies ("QC assertion in the
+            # renderer fails the build above 8 MB"). Measured on the frozen
+            # 2026-10-02 slate after the catalogue slimming: 15.99MB -> 6.86MB.
+            # The residual 0.86MB is the per-fixture STATS and
+            # engine-evaluated-markets rendering the reader actually opens; the
+            # duplicate-catalogue copies are gone. Reported, not gated, so the
+            # number stays visible instead of being quietly redefined.
+            'htmlBytesUnder6MbDesignBudget': _artifact_bytes <= _SIZE_BUDGET_BYTES,
+            'htmlBytesVs6MbBudget': round(_artifact_bytes / _SIZE_BUDGET_BYTES, 3),
         },
     }
     qc['qcPass'] = all(qc['assertions'].values())
@@ -2493,7 +2683,15 @@ tbody tr:hover{{background:var(--surface)}}
         sys.exit(2)
     print(f"QC pass ({qc_path})")
 
-    print(f"Wrote {out} ({len(html_doc):,} bytes) — {len(top39)} candidates")
+    print(
+        f"Wrote {out} ({_artifact_bytes_pre:,} bytes / "
+        f"{_artifact_bytes_pre / 1024 / 1024:.1f} MB, budget 6.0 MB) — {len(top39)} candidates"
+    )
+    if _catalogue_path:
+        print(
+            f"Wrote {_catalogue_path} "
+            f"({os.path.getsize(_catalogue_path):,} bytes gz) — full catalogue, host-only"
+        )
 
 if __name__ == '__main__':
     main()
