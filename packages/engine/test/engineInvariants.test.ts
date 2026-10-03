@@ -481,7 +481,9 @@ describe("invariant: determinism", () => {
 const EXPECTED_UNCHECKED = [
   "bh_under15_no",
   "bh_under15_yes",
-  "away_either_half",
+  // [2026-10-03 B6] away_either_half / home_either_half LEFT this set: they are
+  // win-required side bets and now classify "side" (favourite-consistency
+  // check in the gate body — the feed has no Yes/No pair for the grid check).
   "away_to_qualify",
   // NOTE: btts_yes/btts_no and dnb/dc/ou15/ou25/ou35/AH types get their vig-free
   // reference from HARDCODED qFair branches above the generic
@@ -498,7 +500,6 @@ const EXPECTED_UNCHECKED = [
   "gb_home_1_3",
   "gb_home_2_4",
   "gb_home_3_5",
-  "home_either_half",
   "home_to_qualify",
   "htft_away_away",
   "htft_draw_away",
@@ -539,7 +540,15 @@ describe("invariant: [B3] Gate-5 family classification", () => {
   });
 
   it("1X2-derivable markets are SIDE", () => {
-    for (const mt of ["dc_1x", "dc_12", "dc_x2", "dnb_home", "dnb_away"]) {
+    for (const mt of [
+      "dc_1x",
+      "dc_12",
+      "dc_x2",
+      "dnb_home",
+      "dnb_away",
+      "home_either_half",
+      "away_either_half",
+    ]) {
       expect(gate5FamilyOf(mt), `${mt} must be side`).toBe("side");
     }
     for (const mt of MARKET_KEYS.filter((m) => m.startsWith("ah_"))) {

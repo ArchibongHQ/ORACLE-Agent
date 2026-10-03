@@ -381,6 +381,8 @@ export function planUnderPivot(
         marketType: l.marketType,
         odds: l.odds,
         p: l.pWin + l.pPush,
+        // [2026-10-03] S1 used to gate the AH 0 / +1 legs on (pWin+pPush)·odds−1.
+        pPush: l.pPush,
         fair: l.fair,
         margin: l.margin,
         corroborationCount: l.corroborationCount,
@@ -433,6 +435,9 @@ export interface SelectionRow {
   odds: number;
   /** p_ship — the probability actually bet. */
   p: number;
+  /** [2026-10-03] The push share OF `p` on a push-capable leg (DNB, whole-line
+   *  AH). When absent, S1 falls back to the payload's own push-aware `ev`. */
+  pPush?: number;
   /** q — the de-vigged fair the edge is measured against. */
   fair: number;
   /** The market margin of this leg's market. */
@@ -465,6 +470,55 @@ export interface S1Verdict {
 /** EV at the offered price: `p·odds − 1` (push-aware legs carry their own ev). */
 export function evOf(p: number, odds: number): number {
   return p * odds - 1;
+}
+
+/** [2026-10-03] True for a leg whose settlement can REFUND (push): DNB and the
+ *  whole-line AH rungs (`ah_away_plus1`, `ah_home_minus2`, `ah_home_plus0`).
+ *  Half lines (`…05`, `…15`) are decided by a half-goal and never push. Same
+ *  zero-padded-decimal reading as the engine's `ahLineOf`. */
+export function isPushCapableMarket(marketType: string): boolean {
+  const mt = marketType.toLowerCase();
+  if (mt === "dnb_home" || mt === "dnb_away") return true;
+  const m = /^ah_(home|away)_(plus|minus)(\d+)$/.exec(mt);
+  if (m == null) return false;
+  const digits = m[3]!;
+  const line = Number(digits) / 10 ** Math.max(0, digits.length - 1);
+  return Math.abs(line - Math.round(line)) < 1e-9;
+}
+
+/**
+ * [2026-10-03] The EV S1 gates and ranks on. For an outright leg it is
+ * `p·odds − 1`. For a push-capable leg `p` is P(win OR push), and `p·odds − 1`
+ * pays the refunded draw at full odds — overstating EV by `p_push·(odds−1)`.
+ *
+ * WHY: the 2026-10-03 board's #1 row was `Capljina v Tomislavgrad | DNB Away
+ * @2.20 | model 50.9% | EV −10.0% | track value`. The engine's own `ev` was
+ * push-aware (−10%); S1 recomputed 0.509×2.20−1 = +12.0%, cleared the +3.5%
+ * floor, and used that +12% as the rank key, so the worst bet ranked first.
+ *
+ * Source order: an explicit `row.pPush` → a `pPush` on the payload (a pivot
+ * leg) → the payload's own push-aware `ev` (a shipped candidate). If none is
+ * present the outright figure stands (nothing to correct it with).
+ */
+export function shipEvOf(row: SelectionRow): number {
+  const outright = evOf(row.p, row.odds);
+  if (!isPushCapableMarket(row.marketType)) return outright;
+  const payload = (row.row != null && typeof row.row === "object" ? row.row : {}) as {
+    pPush?: unknown;
+    ev?: unknown;
+  };
+  const pPush =
+    typeof row.pPush === "number" && Number.isFinite(row.pPush)
+      ? row.pPush
+      : typeof payload.pPush === "number" && Number.isFinite(payload.pPush)
+        ? payload.pPush
+        : null;
+  if (pPush != null) return pushAwareEv(row.p - pPush, pPush, row.odds);
+  if (typeof payload.ev === "number" && Number.isFinite(payload.ev)) {
+    // Never let a payload LOOSEN the gate: the push-aware figure is ≤ outright.
+    return Math.min(outright, payload.ev);
+  }
+  return outright;
 }
 
 /** The market margin as implied by a row's own price and de-vigged fair.
@@ -504,7 +558,8 @@ export function passesS1(row: SelectionRow, track: SelectionTrack): { ok: boolea
   if (!marginUnknown && MARGIN_UNKNOWN_FAILS_CLOSED) {
     return { ok: false, why: "market margin unknown — margin bar is fail-closed" };
   }
-  const ev = evOf(row.p, row.odds);
+  // [2026-10-03] Push-aware on DNB / whole-line AH — see shipEvOf.
+  const ev = shipEvOf(row);
   const edgePp = row.p - row.fair;
   if (!(row.odds >= MIN_SHIPPABLE_ODDS)) {
     return { ok: false, why: `odds ${row.odds.toFixed(2)} below the ${MIN_SHIPPABLE_ODDS} floor` };
@@ -587,7 +642,9 @@ export function evaluateS1(row: SelectionRow): S1Verdict {
     tracks,
     track: value.ok ? "value" : banker.ok ? "banker" : null,
     reasons: value.ok || banker.ok ? [] : [value.why, banker.why],
-    ev: evOf(row.p, row.odds),
+    // [2026-10-03] The SAME push-aware figure the gate used — it is also the
+    // S2/S4 rank key, so an overstated EV must not reorder the board.
+    ev: shipEvOf(row),
     edgePp: row.p - row.fair,
   };
 }

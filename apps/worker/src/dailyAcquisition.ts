@@ -6,7 +6,7 @@
  *  this family produces, and the weekly Kaggle dataset refresh. index.ts
  *  wires these into cron.schedule(...) and the --run-* one-shot flags. */
 
-import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { ClosingOddsSnapshot } from "@oracle/engine";
 import { sendTelegramDocument, sendTelegramText } from "@oracle/notify";
@@ -121,6 +121,50 @@ let _acquireDailyInFlight: Promise<number> | null = null;
  *  1500000ms", acquired:0, no lake write). Pinned by timeoutLadder.test.ts. */
 export const ACQUIRE_PY_TIMEOUT_MS = 40 * 60 * 1000; // 40 min
 
+/** [2026-10-03 A3] Kill timer for the `--enrich-missing` top-up. The Python side
+ *  budgets itself with ORACLE_TOPUP_BUDGET_SEC (default 600s) so its graceful
+ *  stop fires first. Pinned by timeoutLadder.test.ts. */
+export const TOPUP_ENRICH_TIMEOUT_MS = 15 * 60 * 1000; // 15 min
+
+/** Below this enrich coverage the main pass's budget evidently stopped early. */
+export const ENRICH_TOPUP_BELOW_PCT = 95;
+
+/** The sidecar's `coverage.enrichedPct` (null when absent/unreadable). */
+export function readSidecarEnrichedPct(path: string = SPORTYBET_SIDECAR_PATH): number | null {
+  try {
+    const pct = JSON.parse(readFileSync(path, "utf8"))?.coverage?.enrichedPct;
+    return typeof pct === "number" ? pct : null;
+  } catch {
+    return null;
+  }
+}
+
+/** [2026-10-03 A3] One top-up pass over fixtures the main scrape shipped with
+ *  odds/stats None (522/683 on 2026-10-03). Fail-open: any failure is logged and
+ *  swallowed - the daily must never wait on, or die from, the top-up. */
+export async function runEnrichTopUp(): Promise<void> {
+  try {
+    const pct = readSidecarEnrichedPct();
+    if (pct === null || pct >= ENRICH_TOPUP_BELOW_PCT) return;
+    process.stdout.write(
+      `[enrich-topup] coverage ${pct}% < ${ENRICH_TOPUP_BELOW_PCT}% - running --enrich-missing\n`
+    );
+    const { err, stdout, stderr } = await runPythonScript(
+      PYTHON_BIN,
+      join(ROOT, "tools", "scrape_fixtures.py"),
+      ["--enrich-missing"],
+      { cwd: ROOT, timeoutMs: TOPUP_ENRICH_TIMEOUT_MS }
+    );
+    if (stdout) process.stdout.write(stdout);
+    if (stderr) process.stderr.write(stderr);
+    if (err) process.stderr.write(`enrich top-up error: ${err.message}\n`);
+  } catch (e) {
+    process.stderr.write(
+      `enrich top-up failed (ignored): ${e instanceof Error ? e.message : String(e)}\n`
+    );
+  }
+}
+
 // Exported: runDailyBatch's gap-fill scrape (dailyBatch.ts) shares this exact
 // in-flight guard with acquireDailyJob below — see the comment above.
 export function acquireDaily(): Promise<number> {
@@ -208,12 +252,14 @@ function runCloudNewsSync(): Promise<void> {
  *  unrelated module with the identical "don't wait forever on acquisition"
  *  need) share one bound instead of independently hardcoding the same
  *  20-minute figure. */
-export const ACQUIRE_CHAIN_TIMEOUT_MS = 65 * 60 * 1000; // 65 min
+export const ACQUIRE_CHAIN_TIMEOUT_MS = 80 * 60 * 1000; // 80 min
 // [2026-10-03] 20 → 65 min. The tracked job is scrape + news + cloud sync and
 // ran 42-59 min live, so every day logged "still running after 20min —
 // proceeding anyway" and the report built on a half-enriched sidecar. 65 min =
 // ACQUIRE_PY_TIMEOUT_MS + NEWS_ENRICH_TIMEOUT_MS, the chain's worst case before
 // cloud sync (pinned by timeoutLadder.test.ts).
+// [2026-10-03 A3] 65 -> 80 min: the chain now also runs the enrich top-up
+// (TOPUP_ENRICH_TIMEOUT_MS, 15 min) between the scrape and news enrichment.
 
 /** Full 09:30 WAT acquisition job: scrape -> lake write -> news enrichment ->
  *  cloud news/xG sync -> heartbeat. Only stamps lastAcquire when fixtures
@@ -241,6 +287,7 @@ export function acquireDailyJob(onAcquired?: (count: number) => void): Promise<v
   return trackAcquireJob(
     (async () => {
       const count = await acquireDaily();
+      if (count > 0) await runEnrichTopUp();
       await runNewsEnrichment();
       // Must run after runNewsEnrichment — see runCloudNewsSync's comment
       // above (write_table partition-replace semantics).

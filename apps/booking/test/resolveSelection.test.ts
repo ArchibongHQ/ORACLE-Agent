@@ -383,7 +383,8 @@ describe("resolveSelection — odds guard (e)", () => {
         outcomes: [{ id: "h", desc: "1", odds: "1.90" }],
       },
     ]);
-    const res = resolveSelection(data, { mapping: mapping!, odds: 1.9 * 3 });
+    // identity guard applies only to the LOOSE (catalogFallback) path
+    const res = resolveSelection(data, { mapping: { ...mapping!, loose: true }, odds: 1.9 * 3 });
     expect(res.matched).toBe(false);
     if (res.matched) throw new Error("expected unmatched");
     expect(res.unmatched.reason).toBe("odds_mismatch");
@@ -400,7 +401,7 @@ describe("resolveSelection — odds guard (e)", () => {
       },
     ]);
     // 10% drift, inside ODDS_MISMATCH_TOLERANCE (0.25).
-    const res = resolveSelection(data, { mapping: mapping!, odds: 1.9 * 1.1 });
+    const res = resolveSelection(data, { mapping: { ...mapping!, loose: true }, odds: 1.9 * 1.1 });
     expect(res.matched).toBe(true);
   });
 
@@ -978,5 +979,165 @@ describe("resolveSelection — LIVE-VERIFIED team-total desc shape [2026-09-20]"
     if (!res.matched) throw new Error(`expected match, got ${res.unmatched.reason}`);
     expect(res.selection.marketId).toBe("htt-1.5");
     expect(res.selection.outcomeId).toBe("htt-over");
+  });
+});
+
+describe("[2026-10-03] exact-name binds + live-price EV rule", () => {
+  const orOver = (odds: string) =>
+    event([
+      {
+        id: "858",
+        name: "Away or Over 2.5",
+        desc: "Away or Over 2.5",
+        specifier: "total=2.5",
+        outcomes: [
+          { id: "y", desc: "Yes", odds },
+          { id: "n", desc: "No", odds: "2.10" },
+        ],
+      },
+      {
+        id: "18",
+        name: "Over/Under",
+        specifier: "total=2.5",
+        outcomes: [
+          { id: "o", desc: "Over", odds: "2.00" },
+          { id: "u", desc: "Under", odds: "1.80" },
+        ],
+      },
+    ]);
+
+  it("Away or Over 2.5 binds 858/Yes and never Over/Under", () => {
+    const mapping = mapMarket("Away or Over 2.5", null)!;
+    const res = resolveSelection(orOver("1.73"), { mapping, odds: 1.73, modelProb: 0.6 });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("x");
+    expect(res.selection.marketId).toBe("858");
+    expect(res.selection.outcomeId).toBe("y");
+  });
+
+  it("when 858 is absent the leg is unmatched, not substituted by Over/Under", () => {
+    const mapping = mapMarket("Away or Over 2.5", null)!;
+    const noCombo = event([
+      {
+        id: "18",
+        name: "Over/Under",
+        specifier: "total=2.5",
+        outcomes: [{ id: "o", desc: "Over 2.5", odds: "2.00" }],
+      },
+    ]);
+    const res = resolveSelection(noCombo, { mapping, odds: 1.7, modelProb: 0.7 });
+    expect(res.matched).toBe(false);
+  });
+
+  it("books at the LIVE price when still +EV (no tolerance reject)", () => {
+    const mapping = mapMarket("Away or Over 2.5", null)!;
+    // analysed 2.5, live 1.73 (-31%): p=0.65 -> EV +12.5% -> book at 1.73
+    const res = resolveSelection(orOver("1.73"), { mapping, odds: 2.5, modelProb: 0.65 });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("x");
+    expect(res.selection.odds).toBe(1.73);
+    expect(res.selection.drift).toMatchObject({ analysedOdds: 2.5, liveOdds: 1.73, booked: true });
+  });
+
+  it("drops with price_moved and a message when EV turns negative", () => {
+    const mapping = mapMarket("Away or Over 2.5", null)!;
+    const res = resolveSelection(orOver("1.55"), { mapping, odds: 1.73, modelProb: 0.6 });
+    expect(res.matched).toBe(false);
+    if (res.matched) throw new Error("x");
+    expect(res.unmatched.reason).toBe("price_moved");
+    expect(res.unmatched.message).toContain("price moved 1.73→1.55");
+    expect(res.unmatched.drift?.booked).toBe(false);
+    expect(res.unmatched.drift?.evLive).toBeCloseTo(0.6 * 1.55 - 1, 9);
+  });
+
+  const dnb = (odds: string) =>
+    event([
+      {
+        id: "11",
+        name: "Draw No Bet",
+        specifier: "",
+        outcomes: [{ id: "h", desc: "Home", odds }],
+      },
+    ]);
+
+  it("push-capable leg (DNB): +EV-by-p is NOT enough, needs live >= analysed", () => {
+    const mapping = mapMarket("DNB Home", null)!;
+    const worse = resolveSelection(dnb("1.60"), { mapping, odds: 1.7, modelProb: 0.9 });
+    expect(worse.matched).toBe(false);
+    if (worse.matched) throw new Error("x");
+    expect(worse.unmatched.reason).toBe("price_moved");
+    const better = resolveSelection(dnb("1.80"), { mapping, odds: 1.7, modelProb: 0.9 });
+    expect(better.matched).toBe(true);
+  });
+});
+
+describe("[2026-10-03] Win Either Half + Goal Bounds exact binds", () => {
+  it("Away Win Either Half binds the Away Team market with Yes (not the home market)", () => {
+    const mapping = mapMarket("Away Win Either Half", null)!;
+    const data = event([
+      {
+        id: "50",
+        name: "Home Team to Win Either Half",
+        specifier: "",
+        outcomes: [{ id: "hy", desc: "Yes", odds: "1.40" }],
+      },
+      {
+        id: "51",
+        name: "Away Team to Win Either Half",
+        specifier: "",
+        outcomes: [{ id: "ay", desc: "Yes", odds: "2.40" }],
+      },
+    ]);
+    const res = resolveSelection(data, { mapping, odds: 2.4, modelProb: 0.5 });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("x");
+    expect(res.selection.marketId).toBe("51");
+  });
+
+  const gb = event([
+    {
+      id: "450001",
+      name: "Goal Bounds",
+      specifier: "",
+      outcomes: [{ id: "t", desc: "1-3", odds: "9.99" }],
+    },
+    {
+      id: "450002",
+      name: "Goal Bounds - Home",
+      specifier: "",
+      outcomes: [{ id: "h13", desc: "1-3+", odds: "1.50" }],
+    },
+    {
+      id: "450003",
+      name: "Goal Bounds - Away",
+      specifier: "",
+      outcomes: [
+        { id: "a12", desc: "1-2", odds: "2.30" },
+        { id: "a13", desc: "1-3+", odds: "1.65" },
+        { id: "a3", desc: "3+", odds: "6.00" },
+      ],
+    },
+  ]);
+
+  it("Goal Bounds - Away 1-3 binds 450003 outcome 1-3+ (top band has the plus)", () => {
+    const res = resolveSelection(gb, {
+      mapping: mapMarket("Goal Bounds - Away 1-3", null)!,
+      odds: 1.65,
+      modelProb: 0.7,
+    });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("x");
+    expect([res.selection.marketId, res.selection.outcomeId]).toEqual(["450003", "a13"]);
+  });
+
+  it("Goal Bounds - Away 1-2 binds the plain 1-2 outcome (no plus)", () => {
+    const res = resolveSelection(gb, {
+      mapping: mapMarket("Goal Bounds - Away 1-2", null)!,
+      odds: 2.3,
+      modelProb: 0.5,
+    });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("x");
+    expect(res.selection.outcomeId).toBe("a12");
   });
 });

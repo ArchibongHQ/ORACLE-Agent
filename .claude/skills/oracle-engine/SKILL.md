@@ -57,6 +57,7 @@ exact symbol per row); the single-engine model and the de-vig rules are in
 | Module | Status | Where documented |
 |---|---|---|
 | `core/devig.ts`, `core/grid.ts`, `core/index.ts` | Live — **the shared probability core**: margin removal (`devigPower` two-way/n-way, `devigShin` 1X2, `devigProportional` baseline), the Dixon & Coles grid (`dixonColesGrid`, `GRID_KMAX=8`), `modelProbability`, and `blendProbability(q,p,alpha)` which shrinks **toward the market**. Pure arithmetic — no env, no clock, no I/O. `DevigInputError` makes a bad book loud instead of silently normalised. Mirrored by `tools/oracle_engine/core.py`; parity pinned by `coreParity.test.ts` (TS) + `tools/oracle_engine/test_core_parity.py` (Python) off one committed file `docs/evidence/golden/2026-10-02/parity_cases.json` | `docs/ENGINE_ROLES.md` §Core + `core/devig.ts`'s own header (method-selection citations) |
+| `marketsV3/oracleBetMarketEngine.ts` board-pool helpers (2026-10-03) | Live — `boardPoolOf` (the board pool: no protocol-banned families, no NO BET fixtures), `isProtocolBannedFamily`, `isRealXgSide`/`isProxyXgSide`, `RECENCY_TILT_MIN/MAX` (±15%) | Changelog 2026-10-03 below |
 | `marketsV3/selectionV3.ts` | Live — **Selection Policy v3**, replaces the old selection. Value/Banker tracks, margin-aware equivalent-expression substitution, the Under→AH pivot (R4), one pick per fixture ≤ `S4_BOARD_CEILING = 39` **never padded** (R1), kickoff lead time, v3 staking. `ORACLE_SELECTION_V3 = off\|shadow\|on`, default `on` (R1/R4/R5 are owner RULINGS, not experiments). Not a second probability model — it reads `p_ship`/`q`/`m` and decides which may ship | `docs/PIPELINE_MAP.md` §3b; constants are one-per-decision at the top of the file |
 | `marketsV3/nullMap.ts` | Live — absent-field census + tail guard. **Must be handed the sidecar-keyed blob** (`fx.rawScraped` first, then `fx.stats`); the adapter's typed projection renames 3 blocks and drops 3 more, so reading sidecar names off it reported fields the feed delivers ~95% of the time as missing on EVERY fixture | `docs/ENGINE_ROLES.md` §Live path; `nullMapGoldenCensus.test.ts` |
 | `runtime/slipPolicy.ts` | Live — the **4** booking codes (`buildBookingCodes`: Full Board ≤39, Goals Only, DC Only, ACCA Builder top-5 by EV) + the leg join. `buildShadowSlip` and `SINGLES_TYPES` deleted. Under legs, tail-guarded/kicked-off/`lateSingleOnly` rows never slip. `ORACLE_SLIP_POLICY`, default `on`. A code with no qualifying legs is **omitted with a stated reason, never padded** | `docs/PIPELINE_MAP.md` §3b (R2); `packages/runtime/test/slipPolicy.test.ts` |
@@ -287,6 +288,32 @@ before assuming it affects picks.
 
 ## Changelog
 
+- **2026-10-03** — Engine audit fixes B4–B7 (branch `bugfix/oracle-audit-2026-10-03`,
+  tests `packages/engine/test/audit20261003.test.ts` + `packages/runtime/test/xgSrcMapping.test.ts`).
+  All in `marketsV3/oracleBetMarketEngine.ts` unless noted. **B4 proxy xG**: the
+  runtime slate mapping (`runtime/oracleBetMarketSlate.ts`) now carries the xG
+  `src` tag. New `isProxyXgSide`/`isRealXgSide`: a `gismo-proxy*` row (OLS on the
+  same season goals, R²≈0.17) no longer sets `hasRealXg`, so it gets no 40% λ
+  blend, no `xg-ensemble` λ-basis (so no uncapped DQS), no DQS +10, no "real xG"
+  corroboration or rationale. A row with no `src` still counts as real (older
+  producers do not set the tag). **B5 recency tilt**: the W2 block in
+  `buildEnsembleLambda` fed each side's OWN recent conceding into its OWN λ.
+  Each λ now reads the OPPONENT's defence. Every bound is now
+  `RECENCY_TILT_MIN/MAX` = 0.85/1.15 (was 0.65–1.5). On the Den Bosch shape the
+  book favourite had flipped (λ 1.66 vs 1.93); after the fix the home side stays
+  the λ favourite. **B6 either-half**: `gate5FamilyOf` classifies
+  `home/away_either_half` as `side`. The feed has no Yes/No pair for these
+  markets, so the grid check cannot run on them. They get a favourite-consistency
+  veto instead: a pick on the de-vigged 1X2 underdog is vetoed when the model
+  makes that underdog the favourite. **B7 board pool**: new pure
+  `isProtocolBannedFamily` (VL-7 BTTS / VL-1 combos), used by the `top` filter,
+  the re-rank `sideSupportedAlternatives` (a banned BTTS No re-entered `top`
+  through this path) and new `boardPoolOf`. `boardPoolOf` is now the board's pool:
+  it drops banned-family rows and every row from a NO BET fixture, judged after
+  the ban (same `gatePass && ev > 0` qualifier as `buildEngineAbsoluteSelection`).
+  Golden replay: board 9 → 8, viable 434 → 82 (344 dropped rows were gate-passing
+  rows with ev ≤ 0 from NO BET fixtures), acceptance 11 passed / 1 xfailed both
+  before and after.
 - **2026-10-02** — Selection & Delivery overhaul, P0–P7 (branch
   `feature/oracle-overhaul-p6-html-size`; plan `docs/plans/ORACLE_OVERHAUL_PLAN_2026-10-02.md`,
   evidence `docs/evidence/golden/2026-10-02/`, measured table `handoff.md` §0a).

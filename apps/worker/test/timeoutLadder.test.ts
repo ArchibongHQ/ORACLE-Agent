@@ -27,14 +27,21 @@ describe("scrape timeout ladder", () => {
   const killSec = minutesConst(acq, "ACQUIRE_PY_TIMEOUT_MS");
   const chainSec = minutesConst(acq, "ACQUIRE_CHAIN_TIMEOUT_MS");
   const newsSec = minutesConst(acq, "NEWS_ENRICH_TIMEOUT_MS");
+  const topupKillSec = minutesConst(acq, "TOPUP_ENRICH_TIMEOUT_MS");
+  const topupBudgetSec = Number(py.match(/ORACLE_TOPUP_BUDGET_SEC", "(\d+)"/)?.[1]);
 
   it("enrich budget leaves >=10 min under the process kill for listing + lake write", () => {
     expect(budgetSec).toBeGreaterThan(0);
     expect(killSec - budgetSec).toBeGreaterThanOrEqual(600);
   });
 
-  it("downstream chain wait covers the scrape kill plus the news kill", () => {
-    expect(chainSec).toBeGreaterThanOrEqual(killSec + newsSec);
+  it("downstream chain wait covers the scrape kill plus the top-up kill plus the news kill", () => {
+    expect(chainSec).toBeGreaterThanOrEqual(killSec + topupKillSec + newsSec);
+  });
+
+  it("top-up enrich budget expires before its own process kill", () => {
+    expect(topupBudgetSec).toBeGreaterThan(0);
+    expect(topupKillSec - topupBudgetSec).toBeGreaterThanOrEqual(120);
   });
 
   it("goalsAccumulator's scrape uses the same kill timer", () => {
