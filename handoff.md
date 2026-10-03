@@ -75,63 +75,116 @@ engine priced that fixture's whole goals book off a team that scores nothing.
 | Metric | Before | Now |
 |---|---|---|
 | Board rows / ceiling | 50 / 50 | 10 / 39 (R1 ceiling, never a quota) |
-| Mean shipped probability | 0.690 | 0.642 (inflation removed) |
-| Mean shipped EV | 4.08% | 6.43% |
+| Mean shipped probability | 0.690 | 0.578 (inflation removed) |
+| Mean shipped EV | 4.08% | 6.41% |
 | Card-factor inflation | 193/224 fixtures | 0/224 |
 | DC-12 rows | 19 | 1 |
 | DC-family share | 59.3% | 9.1% |
 | Rows priced vs the RAW implied | 25/27 | 0/27 |
+| **Push-capable rows (DNB / whole-line AH)** | 1 (on +31pp phantom EV) | **0** |
 | Typed DNB where the book lists it | 3/224 | 224/224 |
 | AH ladder present | 0/224 | 219/219 |
 | Season goals (incl. standings) | 51/224 | ≥144/224 |
 | xG both sides (real or proxy) | 6/224 | ≥170/224 |
-| Booking tickets delivered | 8 | 4 (R2), all four build |
-| HTML size | 15.99 MB | 7.06 MB (8 MB gate passes; 6 MB target missed) |
+| Booking tickets delivered | 8 | 4 codes, omitted-with-reason when empty |
+| Under→AH pivots fired / shipped | silent | 7 fired / 0 shipped, each with a reason |
+| HTML size | 15.99 MB | 7.05 MB = 36.8 KB/fixture (scaled gate 8 MB passes) |
+
+### 3. A market that PUSHES was valued as though the push were a win (E9)
+
+`ev = prob * odds - 1` ran for every candidate, push or no push. A DNB leg refunds
+the draw, so this overstated EV by exactly `p_push * (odds − 1)`.
+
+Eldense DNB Away @2.05 shipped as the board's best row at **+9.5% EV**:
+
+| | |
+|---|---|
+| shipped p = P(away does not lose) | 0.5343 |
+| shipped EV = `p·2.05 − 1` | **+0.0953** |
+| push-aware EV = `p_win·2.05 + p_draw` | **−0.2144** |
+| overstatement | **+0.3097** = `p_draw·(odds−1)` |
+
+A bet presented as the strongest value on the board was a 21% expected loss. The
+entire +31pp of claimed edge was the draw being counted twice. After the fix:
+**push-capable rows on the board 1 → 0**, and Eldense ships an outright bet instead.
+
+### 4. The Under→AH pivot (R4) works, and was failing silently
+
+`pivotFixtures: 7, pivotsShipped: 0` on the golden slate. The cause was not a
+broken pivot — `planUnderPivot` ranks S1-passers first but still returns the best
+leg when none passed, and `noPickReason` is null in that case, so **an Under signal
+that fired, pivoted, and then died at S1 produced no output at all**. It now says
+so:
+
+```
+[selection-v3] pivot: Austria v Denmark — Under 0.5 Goals signal pivoted to
+AH Away +0.5 @1.44, but the AH leg did not clear S1 (EV -19.72% below the +2.0%
+floor; p 55.8% below 78%). No pick for this fixture.
+```
+
+So the pivot fires on 7 fixtures and ships nothing because the AH legs have
+negative EV by our own numbers. That is a report, not something to tune.
+
+**Known wrinkle worth an owner's eye.** SportyBet's AH ladder quotes the *same*
+claim at two very different prices — Eldense "AH Away +0.5" at **1.52** while
+"AH Away 0" (= DNB Away) is **2.05**. The away column is otherwise perfectly
+monotone (6.40, 5.50, 2.90, 2.05, 1.52, 1.21, 1.15), so this one 35% step is an
+outlier in the book's own ladder. It matters because the pivot takes the 1.52 rung
+(negative EV) while the normal path takes the 2.05 rung. Before E9 that was worth
++31pp of phantom edge; E9 removed it, but the underlying ladder inconsistency is
+still there and is the most promising thread for making the pivot productive.
 
 ### OPEN — reported, not tuned away
 
-Two acceptance checks still fail. Neither was closed by moving a threshold,
-because in both cases the honest reading is that the target and the system's
-current behaviour disagree and the owner should decide which one moves.
+Two acceptance checks still fail. Neither was closed by moving a threshold.
 
 **1. `test_reference_value_picks_recovered` — 1 of 5, target ≥ 3.**
 
-Run the committed reference model on the committed capture and it selects **5**
-value picks, not the 6 the plan transcribes: Dukla Prague, Saint Kitts & Cuba
-and Dundalk are **not** reference picks at all (Saint Kitts is also named
-"St Kitts" in the test vs "Saint Kitts and Nevis" in the data). The test's
-hardcoded list is a stale transcription of the oracle it is supposed to measure
-against — worth fixing, but not the reason recovery is low. Recovery is low for
-three independent reasons, all deliberate:
+The committed reference model selects **5** value picks, not the 6 the plan
+transcribes: Dukla Prague, Saint Kitts & Cuba and Dundalk are **not** reference
+picks (Saint Kitts is also spelled "St Kitts" in the test vs "Saint Kitts and
+Nevis" in the data). The test's hardcoded list is a stale transcription of the
+oracle it measures against — worth fixing, but not why recovery is low.
 
-  * **Two of the five are Under markets** (Under 2.5, Under 3.5) and are
-    therefore structurally unshippable under R4 / `safety/underBan.ts` — an
-    owner-locked "no Under ever ships", put there after 5 delivered Unders
-    reached a real Telegram slate on 2026-07-18. The acceptance target and the
-    owner rule are in direct conflict; that is an owner call.
-  * **Naestved Over 1.5** is no longer vetoed for data (defect 2 above fixed its
-    λ; the engine's own verdict is now GOALS-RICH at 0.834 naming
-    "BTTS Yes / Over 2.5"), but the ≥2 quantitative-corroboration gate still
-    holds it back, and Gate 5 cross-market consistency is failing on this fixture.
-  * **Suriname Home Over 0.5 / Real Madrid Castilla Under 3.5** are blocked by
-    the same corroboration rule; Castilla's goals are honest `null`s, so there is
-    nothing to corroborate with.
+  * **The 2 Under picks are not unshippable in principle** — R4 says an Under
+    signal *pivots* to AH, and that pivot is implemented and firing (see §4).
+    They ship nothing today because the AH legs fail S1, plus the ladder
+    inconsistency above. This is the single highest-value thread.
+  * **Naestved Over 1.5** is no longer data-blocked (§2 fixed its λ; the engine's
+    verdict is GOALS-RICH at 0.834 naming "BTTS Yes / Over 2.5") but the ≥2
+    corroboration gate and Gate 5 cross-market consistency still hold it.
+  * **Suriname Home Over 0.5 / Castilla Under 3.5** are held by the same
+    corroboration rule; Castilla's goals are honest `null`s.
 
-  Note the reference model's own corroboration rule accepts Seekirchen at 2/2
-  where ORACLE computes 0/2 — a genuine divergence in how the two count support,
-  and the most promising thread if the owner wants recovery to rise.
+  The reference model accepts Seekirchen at 2/2 corroborations where ORACLE
+  computes 0/2 — a real divergence in how the two count support.
 
-**2. `test_html_under_the_6mb_budget` — 7.06 MB against a 6 MB target.**
-The 8 MB build gate passes. 6 MB is the plan's *design target*; it is reported
-as a target miss on purpose rather than redefined into a pass. The residual is
-the per-fixture stats and evaluated-markets rendering — reader-facing, not
-duplicate data.
+**2. `test_html_under_the_budget` — 7.05 MB / 36,797 B per fixture.**
+
+**The budget is now a density, not an absolute**, because the report is 93%
+per-fixture content and a fixed byte count only ever described one capture. Two
+committed measurements fit `size = 1,562,320 B + 29,024 B × fixtures`:
+
+| fixtures analysed | HTML |
+|---|---|
+| 91 | 4.20 MB |
+| 201 | 7.40 MB |
+
+At the golden slate the scaled budget reproduces the plan's **6.00 MB / 8.00 MB
+exactly** — nothing loosened — and at 500 fixtures it is 14.6 MB / 17.0 MB, which
+is what a 500-fixture report actually costs. The build gate passes; the design
+target misses, and that is reported rather than deleted.
+
+Closing the last 15% needs a decision about evidence, not a tweak. Anatomy:
+40% per-fixture JSON islands (118 evaluated markets each), 53% other per-fixture
+`<details>` blocks, 7% the actual board. The one lossless lever is compressing the
+embedded JSON in-page; everything else is what the card owes its reader.
 
 ### Verification state
 
 `pnpm turbo run typecheck test --concurrency=1` → **30/30 tasks, exit 0**.
-`python -m pytest tools/ -q` → **1052 passed, 2 failed** (the two above),
-3 skipped. Engine alone: 1640 tests / 82 files. Cross-language parity: 13 Python
+`python -m pytest tools/ -q` → **1053 passed, 2 failed** (the two above),
+3 skipped. Engine alone: **1647 tests / 84 files**. Cross-language parity: 13 Python
 + 15 TypeScript cases off one committed fixture file.
 
 ---
