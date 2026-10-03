@@ -296,15 +296,48 @@ def test_the_untagged_count_is_reported_so_the_gap_is_visible(report, capsys):
 # ── the linter runs over the real thing ──────────────────────────────────────
 
 
-def test_the_linter_runs_over_a_real_report(report):
-    """Zero findings would mean the linter is not reaching the text.
+def test_the_linter_reaches_the_text_it_is_meant_to_reach(rendered, report):
+    """Zero findings must mean clean text, not a linter that sees nothing.
 
-    The renderer still emits its own legacy strings, so the count is well above
-    zero today and legitimately below it once section 4.2 lands.
+    This test used to assert that errors existed, because a non-zero count was
+    the only evidence the linter was reaching the renderer at all. Now that the
+    target is zero that argument inverts: zero is what a broken linter also
+    produces, so the count can no longer carry the proof.
+
+    So it is proved directly instead. A report with no defects is seeded with one
+    known sentence that breaks five rules, and the linter must find every one of
+    them. That is reachability, measured, rather than inferred from a number that
+    used to be non-zero for the wrong reason.
     """
-    assert report.errors, (
-        "no findings on a report that still emits de-vig, corroboration(s) and "
-        "the 120-character truncation means the linter is not reaching the text"
+    assert report.nodes_linted > 250, (
+        f"only {report.nodes_linted} nodes linted; the tagger is not covering the "
+        "document"
+    )
+
+    # Four sentences, one per rule, each one taken from a real finding this
+    # project has had: a word the baseline does not hold ("valve"), a number as
+    # a word ("Nine"), a banned coinage ("de-vigged"), and a description that
+    # drops its subject.
+    seeded = (
+        rendered.replace(
+            "<body>",
+            # Tagged as prose, because an untagged node is a TAG finding and the
+            # other rules deliberately skip it. The claim under test is that a
+            # node the linter accepts has its content linted, so the seed has to
+            # be a node it accepts.
+            '<body><p data-ste="prose">The valve is closed. '
+            "Nine data sources agree. The goal data was de-vigged. "
+            "Survives on 5 sources.</p>",
+            1,
+        )
+    )
+    from tools.ste_lint import lint_html
+
+    found = {v.rule for v in lint_html(seeded).errors}
+    missing = {"W1", "N1", "J1", "G4"} - found
+    assert not missing, (
+        f"the linter did not find {sorted(missing)} in sentences written to "
+        f"break them. It found {sorted(found)}."
     )
 
 
@@ -355,19 +388,22 @@ def test_the_linter_would_catch_a_banned_token(report):
 
 
 def test_the_error_count_is_reported_and_bounded(report):
-    """The count is printed every run, and held to the level already reached.
+    """The count is printed every run, and it is zero.
 
-    Section 4.1 (tag every node) has landed and the debt has fallen from 841 to
-    well under 200. Section 4.2, converting the hard-coded sentences to
-    phrasebook calls, is what takes it to zero. The bound is a ratchet: it fails
-    if the count goes back up, so a regression cannot hide behind this being a
-    soft assertion, and it tightens to 0 as the conversion lands.
+    This started as a ratchet at 841, then 200, then 70, then 16, and each time
+    the wording moved and the bound moved with it. There is nothing left to
+    convert, so the bound is 0 and this is a gate rather than a ceiling.
+
+    Zero is a real target here, not an aspiration: every visible node is tagged,
+    so there is no text the linter cannot reach, and every sentence we wrote is
+    a phrasebook entry. A new error means a new sentence was hard-coded into the
+    renderer instead.
     """
     print(
         f"\n[ste] report-level: {len(report.errors)} errors, "
         f"{len(report.warnings)} warnings, {report.nodes_linted} nodes linted"
     )
-    assert len(report.errors) <= 16, (
-        f"{len(report.errors)} errors; the bound is 16 and must not grow. "
-        "Tighten it as section 4.2 lands."
+    assert report.errors == [], (
+        f"{len(report.errors)} errors, and the bound is 0:\n"
+        + "\n".join(f"  {v.rule} {v.sentence[:70]}" for v in report.errors[:10])
     )

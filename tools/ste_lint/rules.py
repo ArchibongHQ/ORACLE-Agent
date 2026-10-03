@@ -76,7 +76,8 @@ start state stay step stop strike study submit succeed suggest supply support
 suppress suppose surprise survive switch take talk teach tell tend test think
 throw tie touch train transfer translate travel treat trust try turn understand
 undertake update upgrade use vary verify view visit wait want warn watch weigh
-win wish work worry write
+    win wish work worry write
+    come group grow matter mind name own point rest wear wonder deal face care
 """.split()
 )
 

@@ -28,8 +28,8 @@ def esc(v):
 # correct.
 VALIDATION_LABELS = {
     'oddsJoinComplete': 'Every market on a row matched a price.',
-    'groupingConsistent': 'The rows use the same grouping.',
-    'qcBudgetOk': 'The quality checks stayed inside the budget.',
+    'groupingConsistent': 'Every row uses the same group.',
+    'qcBudgetOk': 'The quality checks stayed within their limit.',
 }
 
 
@@ -1254,7 +1254,7 @@ def main():
         gaps = (gap_manifest.get(key) or {}).get('missing') or []
         gap_chips = ''.join(
             f'<span class="fr-gap">{esc(GAP_LABELS.get(m, m))}</span>' for m in gaps
-        ) or '<span class="fr-gap ok">complete — no gaps</span>'
+        ) or '<span class="fr-gap ok">complete — ORACLE has all the data</span>'
         flag_chips = ''.join(
             f'<span class="fr-flag">{esc(f.get("label", ""))}</span>' for f in (gf.get('flags') or [])[:8]
         ) or '<span class="fr-flag muted">no green flags</span>'
@@ -1423,11 +1423,12 @@ def main():
         # [2026-08-29 D4] Anchor id the pick-row cross-links target.
         anchor = fx_slug(fr.get('fixture', ''))
         return (
-            f'<details class="fr" id="fxr-{anchor}"><summary>{esc(fr.get("fixture", ""))}'
+            f'<details class="fr" id="fxr-{anchor}"><summary>'
+            f'<span class="fr-fixture-name">{esc(fr.get("fixture", ""))}</span>'
             f'<span class="fr-tier">T{fr.get("tier", "?")}</span>'
             f'<span class="fr-status">{esc(str(fr.get("status", "")))}</span></summary>'
             f'{flags_block}{stats_html}{sel_html}{proto_html}{psups_html}{panel_html}{news_html}{cons_html}{mv_html}{h2h_html}{ce_html}{qc_html}'
-            f'<div class="fr-gaps">Where the missing data came from: {gap_chips}</div>'
+            f'<div class="fr-gaps">Source of each absent value: {gap_chips}</div>'
             f'</details>'
         )
 
@@ -1831,7 +1832,15 @@ def main():
             bits.append(f'<span class="fr-meta">{int(raw.get("marketCount")):,} markets</span>')
         if fr:
             bits.append(f'<span class="fr-status">{esc(str(fr.get("status")))}</span>')
-        summary = f'<summary>{esc(home)} v {esc(away)}{"".join(bits)}</summary>'
+        # [2026-10-02 STE] The two team names are the bookmaker's, not ours, and
+        # the "v" between them is a fixture-name separator, not a word. The
+        # summary header is still a label, so the name is wrapped to be tagged as
+        # data. Adding "v" to the word list would have been the wrong fix: it
+        # would have made the linter accept a letter as English.
+        summary = (
+            f'<summary><span class="fr-fixture-name">{esc(home)} v {esc(away)}</span>'
+            f'{"".join(bits)}</summary>'
+        )
         rawstats_html = render_full_raw_stats(stats)
         rawodds_html = render_full_raw_odds(odds)
         extras_html = render_raw_extras(stats)
@@ -1879,7 +1888,7 @@ def main():
         gap_chips = ''.join(
             f'<span class="fr-gap">{esc(GAP_LABELS.get(m, m))}</span>' for m in gaps
         ) or '<span class="fr-gap ok">complete - all data present</span>'
-        gaps_html = f'<div class="fr-gaps">Where the missing data came from: {gap_chips}</div>'
+        gaps_html = f'<div class="fr-gaps">Source of each absent value: {gap_chips}</div>'
         # [2026-09-05 Phase 9 - §12.5] Suppression ledger — every protocol
         # suppression recorded for this fixture (VL family bans / candidate
         # drops / VL-2 deflation), rendered so the report explains WHY a market
@@ -2532,10 +2541,10 @@ blockquote.fr-commentary{{margin:4px 0;padding:4px 10px;border-left:3px solid va
 {staking_html}
 
 <div class="caveat">
-  <b>Caution:</b> This report does not guarantee a result. Odds change before kickoff. Compare each price with SportyBet before you use a booking code.</p>
+  <b>Caution:</b> ORACLE does not guarantee a result. Odds change before kickoff. Compare each price with SportyBet before you use a booking code.</p>
   <p>The report has no weather data and no expected goals data for most leagues in the lower tiers. It uses the form data, the goal data, the Over/Under data, the head-to-head data and the rest data from the sidecar.</p>
-  <p>It also uses the early data fill where that data is available. Rows in tier E have no independent edge. ORACLE lists them so the report is complete.
-  <br>Numbers round only at display. The engine calculates at full precision. Each leg of a combination is independent. ORACLE removes the bookmaker margin from each leg. The Governance panel lists every input that is not available. ORACLE does not create data.
+  <p>It also uses the first data fill where that data is available. Rows in tier E have no independent edge. ORACLE lists them so the report is complete.
+  <br>Numbers round only at display. The engine calculates at full precision. Each leg of a combination is independent. ORACLE removes the bookmaker margin from each leg. The Governance part lists every input that is not available. ORACLE does not create data.
 </div>
 
 <div class="tblwrap"><table>
@@ -2571,9 +2580,9 @@ blockquote.fr-commentary{{margin:4px 0;padding:4px 10px;border-left:3px solid va
 
 {glossary_html}
 
-<p class="meta">Sources: the SportyBet sidecar (.tmp/fixtures/sportybet_today.json) and the ORACLE market engine (packages/engine/src/marketsV3/oracleBetMarketEngine.ts).</p>
-  <p class="meta">One pass produces the selections, the flags for each match, the sections that state the selection in full, the model and market sections, the news checks and the list of missing data.</p>
-  <p class="meta">The consensus method is set by the candidate selection rules. The gate review is dated 2026-08-07. The move to one engine is dated 2026-08-25.</p>
+<p class="meta">ORACLE reads the data from the SportyBet sidecar (.tmp/fixtures/sportybet_today.json) and the ORACLE market engine (packages/engine/src/marketsV3/oracleBetMarketEngine.ts).</p>
+  <p class="meta">ORACLE makes the selections in 1 pass. The same pass writes the flags for each match. It also writes each market in full, the model check, the market check, the news checks and the list of data that is not available.</p>
+  <p class="meta">The consensus method is set by the market selection rules. The gate review is dated 2026-08-07. The move to 1 engine is dated 2026-08-25.</p>
 </div></body></html>"""
 
     # [2026-10-02 STE] Stamp every text-bearing element with the kind the
