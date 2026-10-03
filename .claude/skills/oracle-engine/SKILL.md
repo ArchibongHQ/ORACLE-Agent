@@ -48,6 +48,42 @@ against current code before trusting a line number.
 | `batch/index.ts`, `batch/pool.ts` | Live — `runBatch`/`processOne`, closest thing to a top-level entry point (§ above) | — |
 | `safety/pipeline.ts` (new, Wave 3 WS3-A) | Live — `runSafetyPipeline()`, a verbatim-lift extraction of `execution/index.ts` `_run`'s post-pricing safety block (steam-chaser veto → portfolio correlation → AntiSycophancy → RAG → ConvergenceScorer → tier/family multipliers → MLSafetyFilter → rag.addToStore) into a source-agnostic function so both legacy and v3-adapted candidates run the identical stage; `v3AssessmentsToEvMarkets` adapter lives here too | No dedicated doc yet — see this file's own header comment |
 
+### 1b. 2026-10-02 overhaul modules (Selection & Delivery overhaul, P0–P7)
+
+Owner rulings R1–R5 live in `docs/PIPELINE_MAP.md` §3b (authoritative, with the
+exact symbol per row); the single-engine model and the de-vig rules are in
+`docs/ENGINE_ROLES.md`. Every path below was verified to exist.
+
+| Module | Status | Where documented |
+|---|---|---|
+| `core/devig.ts`, `core/grid.ts`, `core/index.ts` | Live — **the shared probability core**: margin removal (`devigPower` two-way/n-way, `devigShin` 1X2, `devigProportional` baseline), the Dixon & Coles grid (`dixonColesGrid`, `GRID_KMAX=8`), `modelProbability`, and `blendProbability(q,p,alpha)` which shrinks **toward the market**. Pure arithmetic — no env, no clock, no I/O. `DevigInputError` makes a bad book loud instead of silently normalised. Mirrored by `tools/oracle_engine/core.py`; parity pinned by `coreParity.test.ts` (TS) + `tools/oracle_engine/test_core_parity.py` (Python) off one committed file `docs/evidence/golden/2026-10-02/parity_cases.json` | `docs/ENGINE_ROLES.md` §Core + `core/devig.ts`'s own header (method-selection citations) |
+| `marketsV3/selectionV3.ts` | Live — **Selection Policy v3**, replaces the old selection. Value/Banker tracks, margin-aware equivalent-expression substitution, the Under→AH pivot (R4), one pick per fixture ≤ `S4_BOARD_CEILING = 39` **never padded** (R1), kickoff lead time, v3 staking. `ORACLE_SELECTION_V3 = off\|shadow\|on`, default `on` (R1/R4/R5 are owner RULINGS, not experiments). Not a second probability model — it reads `p_ship`/`q`/`m` and decides which may ship | `docs/PIPELINE_MAP.md` §3b; constants are one-per-decision at the top of the file |
+| `marketsV3/nullMap.ts` | Live — absent-field census + tail guard. **Must be handed the sidecar-keyed blob** (`fx.rawScraped` first, then `fx.stats`); the adapter's typed projection renames 3 blocks and drops 3 more, so reading sidecar names off it reported fields the feed delivers ~95% of the time as missing on EVERY fixture | `docs/ENGINE_ROLES.md` §Live path; `nullMapGoldenCensus.test.ts` |
+| `runtime/slipPolicy.ts` | Live — the **4** booking codes (`buildBookingCodes`: Full Board ≤39, Goals Only, DC Only, ACCA Builder top-5 by EV) + the leg join. `buildShadowSlip` and `SINGLES_TYPES` deleted. Under legs, tail-guarded/kicked-off/`lateSingleOnly` rows never slip. `ORACLE_SLIP_POLICY`, default `on`. A code with no qualifying legs is **omitted with a stated reason, never padded** | `docs/PIPELINE_MAP.md` §3b (R2); `packages/runtime/test/slipPolicy.test.ts` |
+| `runtime/deliveryCaption.ts` | Live — the caption carrying all four codes beside the HTML, ≤ `CAPTION_MAX_CHARS = 1024`. Assembles in priority order and drops the optional parts (never the codes, never the headline) until it fits. `apps/worker/src/captionCodes.ts` merges the booked code strings back in after booking | `docs/PIPELINE_MAP.md` §3b (R3) |
+| `runtime/goldenReplay.ts` | Live — pins the frozen 2026-10-02 sidecar (224 events) and replays the whole selection path offline (`pnpm replay:golden` → `scripts/replay_golden.mjs`). `GOLDEN_DATE`, `GOLDEN_NOW_UTC = 2026-10-02T08:57:00Z`. Parses through the SAME `parseSidecarEvent` the live tier uses, so a replay is a faithful re-run, not a parallel one | `docs/evidence/golden/2026-10-02/`; `tools/test_golden_acceptance.py` |
+| `runtime/dualKey.ts` | **Built + tested, NOT wired** — `applyDualKey` is the T2 second key (ship when Python prices the same market/view with `EV_py ≥ 0` and `\|p_ts − p_py\| ≤ 4pp`, else demote with a reason). No call site in `top39Pipeline.ts`; the live merge is still the reorder-only `applyPythonBoardAgreement` (`top39Pipeline.ts:175`). "Same view" imports `expressionViewOf` from the engine so it cannot drift from selection v3 | `dualKey.ts` header + `packages/runtime/test/dualKey.test.ts` |
+| `runtime/auditGate.ts` | **Built + tested, NOT wired** — the row-level, fail-closed pre-ship audit gate replacing the 09:45 post-hoc `shadow` run. Fail-closed per ROW (price drift >5pp, passed kickoff, unmapped market, leaked Under, duplicate fixture), fail-open at infrastructure level. `ORACLE_AUDIT` gains `gate` (new default) | `auditGate.ts` header |
+| `runtime/calibrationPanel.ts` | **Built + tested, NOT wired** — claimed vs realised hit-rate per family + CLV over a rolling window. A cell under `MIN_ROWS_PER_CELL = 30` stays visible and labelled `insufficient`; no family is invented | `calibrationPanel.ts` header |
+| `runtime/pipelineAlerts.ts` | **Built + tested, NOT wired** — the four `[pipeline][ALERT]` conditions, incl. **"board size exactly 39 three days running"** — the R1 padding smell. Below its minimum sample a check returns `null` ("not measured"), never "passed" | `pipelineAlerts.ts` header |
+| `tools/oracle_engine/core.py` | Live (Python side) — the exact mirror of `core/`: Poisson grid, `devig_power`/`devig_shin`, `margin_of`, and `blend_probability`. Imported by `oracle_indep_run.py:40` | `core.py` docstring + `tools/oracle_engine/SOURCE_MANIFEST.md` |
+
+**Three rules that are silent when broken** (full text and citations in
+`docs/ENGINE_ROLES.md`):
+
+- **The de-vig partner is the other side of the SAME market.** Two-way pairs
+  come from `CATALOGUE_COMPLEMENT` (`oracleBetMarketEngine.ts:4575`) — reuse it,
+  never hand-pair. `ah_home_plus05` (1X) paired with `ah_away_plus05` (X2) is
+  the live example of what that costs: both cover the draw, and the wrong
+  pairing manufactured a 38.3% margin on a book that charges 6.9%.
+- **A Double Chance trio sums to 2, not 1.** Booksum `Σinv/2`, fair
+  `2·invᵢ/Σinv`, margin `Σinv/2 − 1` — **not** `(Σinv−1)/2`, which halves the
+  overround and reported a real 6.8% margin as 56.8%.
+- **Typed odds must be coerced to NUMBERS at the sidecar boundary.** The feed
+  returns JSON strings; a `typeof === "number"`-only reader maps every typed
+  odds block to `undefined` and every de-vig branch silently falls back to the
+  RAW implied probability (`oracleBetMarketSlate.ts`'s `num()`, `:126`).
+
 ## 2. Pipeline shape (decision tree, not a fixed sequence)
 
 `batch/index.ts:processOne` threads through, roughly in order: v3 goals →
@@ -61,6 +97,13 @@ unmapped-tail-only scope when v3 already priced the market
 stage** — check the relevant `config.*` flags in `types.ts` before reasoning
 about what ran. For the current flag → market-generation mapping, see
 `workflows/markets_v3.md`'s env-flag table rather than duplicating it here.
+
+**This tree is not the delivery path.** The board the owner actually reads is
+built by `packages/runtime/src/top39Pipeline.ts` (`runTop39Pipeline`) →
+`runOracleBetMarketSlate` → `oracleBetMarketEngine.runOracleBetMarketEngine`,
+and its final selection is **Selection Policy v3** (§1b). Between selection and
+delivery sit the booking codes and the caption (`slipPolicy.ts`,
+`deliveryCaption.ts`). If you are changing what ships, start at §1b, not here.
 
 ## 3. `math/index.ts` quick-reference
 
@@ -244,6 +287,46 @@ before assuming it affects picks.
 
 ## Changelog
 
+- **2026-10-02** — Selection & Delivery overhaul, P0–P7 (branch
+  `feature/oracle-overhaul-p6-html-size`; plan `docs/plans/ORACLE_OVERHAUL_PLAN_2026-10-02.md`,
+  evidence `docs/evidence/golden/2026-10-02/`, measured table `handoff.md` §0a).
+  New **§1b module index** for the modules the overhaul added — every path
+  verified to exist before being written down. `packages/engine/src/core/`
+  (`devig.ts` + `grid.ts` + `index.ts`) is the shared probability core: margin
+  removal (`devigPower` two-way/n-way, `devigShin` 1X2, `devigProportional`
+  baseline), the Dixon & Coles grid (`dixonColesGrid`, `GRID_KMAX=8`,
+  `modelProbability`), and `blendProbability(q,p,alpha)` shrinking **toward the
+  market**. Mirrored by `tools/oracle_engine/core.py` and pinned from both sides
+  by `coreParity.test.ts` / `tools/oracle_engine/test_core_parity.py` off the one
+  committed `parity_cases.json`. **The live TS pricer does not import it yet** —
+  `oracleBetMarketEngine.ts` still routes through its own `devig2`/`devig3` and
+  `marginOfMarket`, and `core/devig.ts`'s own header warns the two families are
+  not interchangeable (additive vs booksum normalisation), so know which one
+  produced a number before citing it. `marketsV3/selectionV3.ts` (Selection
+  Policy v3: Value/Banker tracks, Under→AH pivot, `S4_BOARD_CEILING = 39` never
+  padded, `ORACLE_SELECTION_V3` default `on`) and `marketsV3/nullMap.ts`
+  (absent-field census, must read the sidecar object not the adapter's lossy
+  typed projection) are both live and imported by `oracleBetMarketEngine.ts`.
+  Runtime side: `slipPolicy.ts` (the **4** booking codes, `buildShadowSlip` +
+  `SINGLES_TYPES` deleted) and `deliveryCaption.ts` (all four codes in a ≤1024
+  char caption) and `goldenReplay.ts` (frozen 2026-10-02 capture, `pnpm
+  replay:golden`) are wired into `top39Pipeline.ts`. **`dualKey.ts`,
+  `auditGate.ts`, `calibrationPanel.ts` and `pipelineAlerts.ts` are built and
+  unit-tested but have NO call site outside their tests** — flagged as
+  built-not-wired in §1b so the next session does not read them as live.
+  **Three measured bugs now documented as interpretation rules, not fixes**: (1)
+  a raw implied probability was priced as a de-vigged fair (the feed returns
+  JSON strings, so `oracleBetMarketSlate.ts`'s `num()` coercion at `:126` is
+  load-bearing — without it every de-vig branch falls through to `1/odds`;
+  25/27 golden rows were affected); (2) a refunded draw was valued as a full
+  win, overstating EV by exactly `p_push·(odds−1)` — one DNB leg shipped as the
+  board's best row at +9.5% when the push-aware figure is −21.4%; (3) the
+  Under→AH pivot de-vigged against an OVERLAPPING market, manufacturing 38.3%
+  where the book charges 6.9%. All three are silent — they look like ordinary
+  output — so §1b carries the partner rule (`CATALOGUE_COMPLEMENT`), the
+  double-counting DC trio booksum (`Σinv/2`, never `(Σinv−1)/2`) and the
+  boundary-coercion rule. **This entry is documentation only** — no source file
+  was read-modified by it.
 - **2026-10-01** — data-derived STRONGLY bar (branch `feat/v2-one-report-one-engine`). New
   `marketsV3/strongBar.ts` (`parse/set/reset/getStrongBar`, fallback 85/0.65);
   `rankMarket` takes an optional `bar` (default: active bar) and now enforces
@@ -631,7 +714,9 @@ before assuming it affects picks.
   (lines 24, 82).
 
 **Maintenance**: if a PR touches
-`packages/engine/src/{math,goalsV3,marketsV3,safety,calibration,ratings,rag,swarm,gbm}/**`,
-update this skill's module-index table and/or add a changelog row here (see
-CLAUDE.md's PR self-review checklist). Line numbers cited throughout are a map,
-not gospel — grep the symbol name to confirm before trusting a constant.
+`packages/engine/src/{core,math,goalsV3,marketsV3,safety,calibration,ratings,rag,swarm,gbm}/**`,
+update this skill's module-index table (§1/§1b) and/or add a changelog row here
+(see `.claude/rules/git-workflow.md`'s PR self-review checklist, rule 4). Line
+numbers cited throughout are a map, not gospel — grep the symbol name to
+confirm before trusting a constant, and check a module path exists before
+adding it to the index.

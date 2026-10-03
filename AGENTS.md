@@ -18,7 +18,7 @@ for the full table (11 `SKILL.md` + checklist-based `review/`).
 
 ## Pipeline (v2 delivery/booking/engine)
 
-- [`docs/PIPELINE_MAP.md`](docs/PIPELINE_MAP.md) — two-repo topology, canonical document (D1), size numbers, cron table
-- [`docs/ENGINE_ROLES.md`](docs/ENGINE_ROLES.md) — single Python engine (canonical) + audit veto + deprecated TS path
+- [`docs/PIPELINE_MAP.md`](docs/PIPELINE_MAP.md) — two-repo topology, canonical document (D1), size numbers, **board + booking invariants (§3b: 39 is a maximum not a quota, exactly 4 booking codes, de-vig partner rule)**, cron table
+- [`docs/ENGINE_ROLES.md`](docs/ENGINE_ROLES.md) — the single-engine model: shared probability core (`packages/engine/src/core/` ⇄ `tools/oracle_engine/core.py`) + the de-vig rules, audit veto, live TS pricer
 - [`docs/PROMOTION_CHECKLIST.md`](docs/PROMOTION_CHECKLIST.md) — how engine changes land
 - [`HANDOFF.md`](HANDOFF.md) — the single live tracker (evidence per phase)
