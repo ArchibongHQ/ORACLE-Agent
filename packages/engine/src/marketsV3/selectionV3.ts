@@ -286,6 +286,10 @@ export interface PivotRankedLeg extends PivotLegInput {
   effectiveWinProb: number;
   /** The track this leg qualifies on (null ⇒ it cleared the odds floors but not S1). */
   track: SelectionTrack | null;
+  /** Why S1 declined it, when it declined. Empty when a track qualified.
+   *  Carried so a pivot that fires but does not ship can SAY why, instead of
+   *  the slate reporting `pivots 0/N` with nothing to explain it. */
+  s1Reasons: string[];
 }
 
 export interface PivotDecision {
@@ -386,7 +390,13 @@ export function planUnderPivot(
         dataSources: l.dataSources,
         row: l,
       });
-      return { ...l, pushAwareEv: ev, effectiveWinProb: l.pWin, track: verdict.track };
+      return {
+        ...l,
+        pushAwareEv: ev,
+        effectiveWinProb: l.pWin,
+        track: verdict.track,
+        s1Reasons: verdict.track == null ? verdict.reasons.slice(0, 3) : [],
+      };
     })
     .sort((a, b) => {
       // S1 passers first, then by push-aware EV.

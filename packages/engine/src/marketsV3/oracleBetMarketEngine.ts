@@ -151,16 +151,16 @@ import {
   fillBoardV3,
   kickoffLeadState,
   marketMarginFromFair,
-  planUnderPivot,
   type PivotLegInput,
+  planUnderPivot,
   resolveSelectionV3Mode,
   type SelectionRow,
   type SelectionTrack,
   type SelectionV3Census,
   type StrengthComponent,
+  type SubstitutableRow,
   stakePctV3,
   substituteEquivalentExpressions,
-  type SubstitutableRow,
 } from "./selectionV3.js";
 import { getStrongBar, type StrongBar } from "./strongBar.js";
 
@@ -6547,7 +6547,21 @@ export function analyzeFixture(
     const vol = volatilityAdjustedProb(probBlended, pModel, qFair, cardsProxy);
     const prob = vol.pAdj;
 
-    const ev = prob * raw.odds - 1;
+    // [2026-10-02 E9] A market that PUSHES must not be valued as though the push
+    // were a full win. `prob * odds - 1` treats DNB and every whole-line AH rung
+    // as if the refunded outcome paid out, which overstates EV by exactly
+    // `p_push * (odds - 1)`.
+    //
+    // Measured on the 2026-10-02 golden slate, Eldense DNB Away @2.05 shipped at
+    // EV +9.5%. Its push-aware EV is -21.4%: a bet the system presented as the
+    // best value on the board was, on its own numbers, a 21% expected loss. The
+    // whole +31pp of claimed edge was the draw being counted twice.
+    //
+    // The grid supplies the win/push PROPORTION; the shipped probability is split
+    // by it, so `prob` stays the single number every gate above already tested.
+    const pushFraction = pushFractionOf(raw.marketType, lH, lA, info.rho);
+    const pPush = prob * pushFraction;
+    const ev = pPush > 0 ? pushAwareEvLeg(prob - pPush, pPush, raw.odds) : prob * raw.odds - 1;
     const edge = prob - bookProb;
 
     // Implausible-edge cap (v4 §4.4): raw edge > 12pp ⇒ model running hot.
@@ -8181,6 +8195,51 @@ export function ahWinPushSplit(
   return winPushSplit(mat, (h, a) => (side === "home" ? h + line - a : a + line - h));
 }
 
+/** `ah_home_plus05` → {side:"home", line:+0.5}. `ah_away_minus15` → -1.5.
+ *
+ *  The digits are a zero-padded decimal, NOT an integer: "05" is 0.5 and "15" is
+ *  1.5, while a bare "1" is 1. Reading them with `Number("minus05".replace(...))`
+ *  yields -5, which is a real handicap line and a completely different bet.
+ *  Returns null for a half line (nothing to push) or an unrecognised name. */
+function ahLineOf(marketType: string): { side: "home" | "away"; line: number } | null {
+  const m = /^ah_(home|away)_(plus|minus)(\d+)$/.exec(marketType.toLowerCase());
+  if (m == null) return null;
+  const digits = m[3]!;
+  const magnitude = Number(digits) / 10 ** Math.max(0, digits.length - 1);
+  const line = m[2] === "minus" ? -magnitude : magnitude;
+  // A half line is settled by a half-goal: no push is possible, whatever the grid
+  // says at the boundary. Reported as null so the caller prices it outright.
+  if (Math.abs(line * 2 - Math.round(line * 2)) > 1e-9) return null;
+  return { side: m[1] as "home" | "away", line };
+}
+
+/**
+ * [2026-10-02 E9] The PUSH FRACTION of a market that can push, read off the grid.
+ *
+ * Returns 0 for every market that settles outright (a totals line, a 1X2 leg) and
+ * for the half-line AH rungs — a half line is decided by a half-goal, so there is
+ * no draw to refund.
+ *
+ * A FRACTION rather than an absolute probability on purpose. The shipped
+ * probability is the market-anchored blend, which lives on a different scale from
+ * the grid; taking the grid's win/push PROPORTION and applying it to the shipped
+ * probability keeps `prob` as the single number that was gated, and only changes
+ * how it is converted into money.
+ */
+export function pushFractionOf(marketType: string, lH: number, lA: number, rho: number): number {
+  const mt = marketType.toLowerCase();
+  let split: { pWin: number; pPush: number } | null = null;
+  if (mt === "dnb_home" || mt === "dnb_away") {
+    split = ahWinPushSplit(lH, lA, rho, mt === "dnb_home" ? "home" : "away", 0);
+  } else {
+    const parsed = ahLineOf(mt);
+    if (parsed != null) split = ahWinPushSplit(lH, lA, rho, parsed.side, parsed.line);
+  }
+  if (split == null) return 0;
+  const total = split.pWin + split.pPush;
+  return total > 0 ? Math.min(1, Math.max(0, split.pPush / total)) : 0;
+}
+
 /** Corroboration-reason → independent evidence class (S1's "data sources"). */
 const EVIDENCE_CLASSES: ReadonlyArray<[RegExp, string]> = [
   [/x\.?g/i, "xg"],
@@ -8479,6 +8538,23 @@ export function buildUnderPivotCandidates(
     strengthComponents: decision.strength.components,
     stakePct: 0,
   } as OracleBetCandidate;
+  // [2026-10-02 R4 audit] A pivot leg that does NOT clear S1 is the single most
+  // important thing to be able to see, and it used to be silent. `planUnderPivot`
+  // ranks S1-passers first but still returns the best leg when none passed, and
+  // `noPickReason` is null in that case — so an Under signal that fired, pivoted,
+  // and then died at S1 produced no output at all. The slate then reported
+  // `pivots 0/6` with nothing to explain it.
+  //
+  // Say it here, with the reason the leg actually failed. This is a report, not a
+  // veto: the leg still ships if S1 clears it later, and `no pivot` is never
+  // rewritten into a pick.
+  if (w.track == null) {
+    process.stdout.write(
+      `[selection-v3] pivot: ${fx.home} v ${fx.away} — ${trigger.underLabel} signal ` +
+        `pivoted to ${w.label} @${w.odds.toFixed(2)}, but the AH leg did not clear S1 ` +
+        `(${w.s1Reasons.join("; ") || "no track"}). No pick for this fixture.\n`
+    );
+  }
   return [row];
 }
 
