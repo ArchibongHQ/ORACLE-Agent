@@ -963,5 +963,11 @@
     "text": "The value is high enough for ORACLE to use.",
     "params": {},
     "sample": {}
+  },
+  "clv.not_determinable": {
+    "type": "descriptive",
+    "text": "ORACLE cannot compare this price with the price at kickoff yet. The match does not start yet.",
+    "params": {},
+    "sample": {}
   }
 }

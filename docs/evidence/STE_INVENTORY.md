@@ -16,7 +16,7 @@ that produced this file if a line number moves.
 
 - Engine and pattern prose sites: **98**
 - Renderer blocks: **24** (each block holds several text nodes)
-- Phrasebook entries drafted so far: **94**
+- Phrasebook entries drafted so far: **100**
 - Real 2026-10-02 report: **144,572** visible text nodes, **34,521** distinct, across a 20.4 MB file
 
 The node count is the reason the plan's 130-site grep is not enough: that

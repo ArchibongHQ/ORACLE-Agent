@@ -1397,15 +1397,20 @@ def main():
             cons_html = '<div class="fr-cons">🔍 Cross-market checks: ' + '; '.join(esc(p) for p in prompts[:4]) + '</div>'
         mv = fr.get('movement') or {}
         mv_html = ''
+        # [2026-10-02 STE] The engine writes the closing-line note as free English:
+        # "Closing Line Value: Not yet determinable (pre-kickoff)." It is the
+        # same situation as the verdict field, so it goes through the same map.
+        # Unmapped, it passes through unchanged rather than being dropped.
+        clv_note = ste_rows.verdict(fr.get("clvNote", ""))
         if mv.get('opening') and mv.get('current'):
             d = mv.get('direction', 'flat')
-            arrow = {'up': '↗ drifted', 'down': '↘ shortened', 'flat': '→ flat'}.get(d, d)
+            arrow = {'up': '↗ rose', 'down': '↘ fell', 'flat': '→ stayed the same'}.get(d, d)
             mv_html = (
-                f'<div class="fr-mv">📈 Line movement: {mv.get("opening"):.2f} → {mv.get("current"):.2f} ({arrow}). '
-                f'{esc(fr.get("clvNote", ""))}</div>'
+                f'<div class="fr-mv">📈 Price movement: {mv.get("opening"):.2f} → '
+                f'{mv.get("current"):.2f} ({arrow}). {esc(clv_note)}</div>'
             )
-        elif fr.get('clvNote'):
-            mv_html = f'<div class="fr-mv muted">📈 {esc(fr["clvNote"])}</div>'
+        elif clv_note:
+            mv_html = f'<div class="fr-mv muted">📈 {esc(clv_note)}</div>'
 
         h2h_html = f'<div class="fr-h2h">↔ {esc(panel.get("h2hSummary", "No H2H data"))}</div>' if panel else ''
 
@@ -1417,10 +1422,14 @@ def main():
             badge = {'FULL': '✅ FULL', 'PARTIAL': '⚠️ PARTIAL — reduced confidence',
                      'UNAVAILABLE': '⛔ UNAVAILABLE'}.get(mode, esc(mode))
             ce_html = (
-                f'<div class="fr-ce"><b>🗣 Consensus Cross-Examination</b> [{badge}] — '
-                f'{ce.get("platforms", 0)} platform(s), {ce.get("aligned", 0)} aligned with our pick.<br>'
-                f'<i>Distribution:</i> {esc(ce.get("distribution") or "—")}<br>'
-                f'<i>Verdict:</i> {esc(ce.get("verdict") or "—")}</div>'
+                f'<div class="fr-ce"><b>🗣 Other bookmakers checked</b> [{badge}] — '
+                # [2026-10-02 STE] "platform" is not a word this report uses, and
+                # "our pick" is the only place it said "our". The count is the
+                # same number.
+                f'{ce.get("platforms", 0)} bookmakers checked, '
+                f'{ce.get("aligned", 0)} agreed with the selection.<br>'
+                f'<i>Spread:</i> {esc(ce.get("distribution") or "—")}<br>'
+                f'<i>Result:</i> {esc(ste_rows.verdict(ce.get("verdict")) or "—")}</div>'
             )
 
         # [BTB §8f] Evidenced QC block — every check shows its proof value;
@@ -1428,13 +1437,22 @@ def main():
         qc_rows = fr.get('qc') or []
         qc_html = ''
         if qc_rows:
+            # [2026-10-02 STE] The check name came straight from the engine's
+            # rule id, so the report said "Gate6 EV arithmetic (best pick)" 224
+            # times. Each name now says what the check did. Unmapped names pass
+            # through, and the miss is logged once per run rather than being
+            # dropped or guessed at.
+            unmapped = ste_rows.unmapped_gate_names(q.get("check") for q in qc_rows)
+            if unmapped:
+                print(f"[ste] gate names not yet mapped: {unmapped}")
             qcells = ''.join(
-                f'<div class="fr-qc-row">{"✅" if q.get("ok") else "❌"} <b>{esc(q.get("check", ""))}</b>'
+                f'<div class="fr-qc-row">{"✅" if q.get("ok") else "❌"} '
+                f'<b>{esc(ste_rows.gate_name(q.get("check", "")))}</b>'
                 + (f' — <span class="fr-qc-ev">{esc(q.get("evidence", ""))}</span>' if q.get('evidence') else '')
                 + '</div>'
                 for q in qc_rows
             )
-            qc_html = f'<details class="fr-qc"><summary>🧪 Evidenced QC ({sum(1 for q in qc_rows if q.get("ok"))}/{len(qc_rows)} pass)</summary>{qcells}</details>'
+            qc_html = f'<details class="fr-qc"><summary>🧪 Checked values ({sum(1 for q in qc_rows if q.get("ok"))}/{len(qc_rows)} pass)</summary>{qcells}</details>'
 
         flags_block = f'<div class="fr-flags">{flag_chips}</div>' if flag_chips else ''
         # [2026-08-29 D4] Anchor id the pick-row cross-links target.
@@ -1528,7 +1546,7 @@ def main():
         out = ['<div class="fr-rawstats"><b>📊 Full scraped data</b>']
         f = stats.get('form') or {}
         out.append(_row('Form (last 5)', (f.get('home') or {}).get('last5'), (f.get('away') or {}).get('last5')))
-        out.append(_row('Form streak', (f.get('home') or {}).get('streak'), (f.get('away') or {}).get('streak')))
+        out.append(_row('Recent run', (f.get('home') or {}).get('streak'), (f.get('away') or {}).get('streak')))
         st = stats.get('standings') or {}
 
         def _std(side):
@@ -1647,8 +1665,8 @@ def main():
             if not d:
                 return None
             return f'idx {_fmt(d.get("idx"))}, key-player {_fmt(d.get("keyPlayerPresent"))}'
-        av_row = _row('Squad availability', _av('home'), _av('away'))
-        out.append(av_row if av_row else _absent_row('Squad availability (INSUFFICIENT)'))
+        av_row = _row('Team sheet data', _av('home'), _av('away'))
+        out.append(av_row if av_row else _absent_row('Team sheet data (INSUFFICIENT)'))
         wx = stats.get('weather') or {}
         if wx:
             out.append(_lrow('Weather', str(wx)[:300]))
@@ -1757,7 +1775,7 @@ def main():
                 spec = f' <span class="fr-meta">({esc(m.get("specifier"))})</span>' if m.get('specifier') else ''
                 outs = ' | '.join(f'{esc(o.get("desc") or o.get("id"))}: {_fmt(o.get("odds"))}' for o in (m.get('outcomes') or []))
                 rows2.append(f'<div class="fr-market-row">{label}{group}{spec} - {outs}</div>')
-            out.append(f'<details class="fr-raw-details"><summary>Full markets catalogue ({len(am)})</summary>{"".join(rows2)}</details>')
+            out.append(f'<details class="fr-raw-details"><summary>All markets from the scrape ({len(am)})</summary>{"".join(rows2)}</details>')
         return ''.join(out + ['</div>'])
 
 
@@ -1822,7 +1840,7 @@ def main():
         # the script element. (Also covers the literal "</script" case.)
         dump = dump.replace('</', '<\\/')
         return (
-            '<details class="fr-raw-details"><summary>Raw scrape JSON (full payload, nothing omitted)</summary>'
+            '<details class="fr-raw-details"><summary>Raw scrape data, nothing omitted</summary>'
             f'<script type="application/json" class="fr-rawjson-compact">{dump}</script>'
             '</details>'
         )
@@ -1883,7 +1901,7 @@ def main():
                 )
                 gran_rows = f'<div class="fr-rawstats-row wrap">granular: {gran_chips}</div>'
             scov_html = (
-                f'<details class="fr-raw-details"><summary>Stats coverage ({len(flag_keys)} flags)</summary>'
+                f'<details class="fr-raw-details"><summary>Which data came in ({len(flag_keys)} flags)</summary>'
                 + '<div class="fr-rawstats-row wrap">' + scov_chips + '</div>'
                 + gran_rows
                 + '</details>'
@@ -2683,7 +2701,7 @@ blockquote.fr-commentary{{margin:4px 0;padding:4px 10px;border-left:3px solid va
             'verdictTablePresent': bool(verdict_table) or len(top39) == 0,
             'fixtureReportsRendered': (len(fixture_reports) == 0) or ('All scraped fixtures' in html_doc),
             'rawFixturesFullDataRendered': (len(raw_fixtures) == 0) or ('fr-rawstats' in html_doc and html_doc.count('class="fr"') >= len(raw_fixtures)),
-            'rawJsonDumpRendered': (len(raw_fixtures) == 0) or (html_doc.count('Raw scrape JSON') >= len(raw_fixtures)),
+            'rawJsonDumpRendered': (len(raw_fixtures) == 0) or (html_doc.count('Raw scrape data') >= len(raw_fixtures)),
             # [2026-09-05 Phase 0] every raw dump is a compact <script
             # type="application/json"> block (no indented <pre> inflation).
             'rawDumpCompact': (len(raw_fixtures) == 0) or (

@@ -362,15 +362,15 @@ def test_all_scraped_fixtures_render_full_raw_data(tmp_path):
         "Disciplinary",
         "Squad averages",
         "Venue",
-        "Squad availability",
+        "Team sheet data",
         "Weather",
         "Referee",
         "Live injuries",
         "O/U hit-rate",
         "Rest days",
-        "Stats coverage",
-        "Full markets catalogue",
-        "Raw scrape JSON (full payload, nothing omitted)",
+        "Which data came in",
+        "All markets from the scrape",
+        "Raw scrape data, nothing omitted",
         "Additional scraped fields (catch-all)",
     ):
         assert label in html
@@ -678,7 +678,7 @@ def test_absent_scrape_fields_render_insufficient_markers(tmp_path):
     html = _render(tmp_path, payload)
     for label in (
         "xG (INSUFFICIENT)",
-        "Squad availability (INSUFFICIENT)",
+        "Team sheet data (INSUFFICIENT)",
         "Weather (INSUFFICIENT)",
         "Referee (INSUFFICIENT)",
         "Live injuries (INSUFFICIENT)",
@@ -708,7 +708,7 @@ def test_partially_absent_fixture_marks_only_missing(tmp_path):
     assert "xG (INSUFFICIENT)" not in html
     assert "Weather (INSUFFICIENT)" not in html
     for label in (
-        "Squad availability (INSUFFICIENT)",
+        "Team sheet data (INSUFFICIENT)",
         "Referee (INSUFFICIENT)",
         "Live injuries (INSUFFICIENT)",
     ):

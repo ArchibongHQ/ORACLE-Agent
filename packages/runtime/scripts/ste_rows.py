@@ -135,6 +135,9 @@ VERDICT_CODES = (
     (re.compile(r"^PARTIAL/UNAVAILABLE", re.IGNORECASE),
      "verdict.platform_unavailable"),
     (re.compile(r"^PASS\b", re.IGNORECASE), "verdict.pass"),
+    # Same situation, same treatment: the closing-line note is engine free text.
+    (re.compile(r"^Closing Line Value:\s*Not yet determinable", re.IGNORECASE),
+     "clv.not_determinable"),
 )
 
 
@@ -171,3 +174,50 @@ def verdict(value):
         if sentence is not None:
             return sentence
     return text
+
+
+# ── the QC gate names ───────────────────────────────────────────────────────
+#
+# The engine names each check after its own rule id: "Gate6 EV arithmetic (best
+# pick)", "Gate12 base-rate anchoring enforced where rates known". A reader
+# cannot resolve either, and "Gate" is not a word the report uses. These say what
+# the check did.
+#
+# The map is deliberately not exhaustive. A gate added later renders as it was
+# written rather than being dropped, and the coverage test reports the misses so
+# the gap is visible instead of silent.
+GATE_NAMES = {
+    "Gate6 EV arithmetic (best pick)": "Expected value check on the best selection",
+    "Gate5 cross-market consistency": "Check that the prices agree",
+    "Gate7 model sanity (1X2 sums to 100%)": "Check that the 1X2 probabilities total 100 percent",
+    "Gate12 base-rate anchoring enforced where rates known": (
+        "League goal rates applied where they are known"
+    ),
+    "Corroboration present on all picks": (
+        "More than 1 data source agrees with each selection"
+    ),
+}
+
+
+def gate_name(value):
+    """The reader-facing name of a gate, or the engine's when unmapped."""
+    text = (value or "").strip()
+    return GATE_NAMES.get(text, text)
+
+
+def unmapped_gate_names(values):
+    """The gate names in a set that the map does not cover.
+
+    Reported, never asserted, so a new gate shows up as a number someone can act
+    on rather than as a finding buried in 130,000 nodes.
+    """
+    return sorted(
+        {
+            v.strip()
+            for v in values or []
+            if isinstance(v, str)
+            and v.strip()
+            and v.strip() not in GATE_NAMES
+            and re.match(r"^(Gate\d|Corroboration)", v.strip())
+        }
+    )
