@@ -149,15 +149,21 @@ export const VL = {
   // from a rare confluence.
   fhConfluenceMin: num("FH_CONFLUENCE_MIN", 2, 1, 6),
   /** [2026-09-07 owner — Step 2: market-anchored λ] When the fixture's
-   *  per-team sample sits below this many matches AND the book lists a 1X2,
+   *  per-team sample is thin AND the book lists a 1X2,
    *  blend the ensemble λ SPLIT toward the market-implied split (Benter: on
    *  thin data the de-vigged market is a better prior than a 1-match average).
    *  The delivered card drifted to away underdogs because thin-data λ prices
    *  sides as coin-flips while the book shades the home favourite — every away
    *  leg looked +EV on a split that was pure noise. Anchoring the SPLIT (never
    *  the total — totals depth still rides the model) kills the artifact. */
-  marketAnchorMinSamples: num("MARKET_ANCHOR_MIN_SAMPLES", 6, 0, 20),
   marketAnchorWeight: num("MARKET_ANCHOR_WEIGHT", 0.5, 0, 0.9),
+  /** [2026-10-03 lambda hotfix — PR-A] Empirical-Bayes trust constant K in the
+   *  `n/(n+K)` weight that (a) shrinks each side's attack/defence RATING toward
+   *  1.0 before λ is built, (b) fades the market anchor with sample size and
+   *  (c) scales the recency tilt bound. K = 6 => a 6-match side gets 50% trust.
+   *  Replaces the old hard `marketAnchorMinSamples` gate, whose `n < 6` cliff
+   *  left the most-shrunk band (n = 6-9) with a sudden full-weight anchor. */
+  ratingShrinkK: num("RATING_SHRINK_K", 6, 1, 50),
 } as const;
 
 /** Post-gate ship floor — a candidate under this model probability never ships. */
