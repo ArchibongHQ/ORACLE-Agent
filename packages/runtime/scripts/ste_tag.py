@@ -167,24 +167,33 @@ def looks_like_prose(text: str) -> bool:
     words = re.findall(r"[A-Za-z']+", stripped.lower())
     if not words:
         return False
-    return any(
-        word in FUNCTION_WORDS or word in FINITE_VERBS
-        for word in words
-    )
+    return any(word in FINITE_VERBS for word in words)
 
 
-# Words that show a clause is present. Not a part-of-speech tagger: the point is
-# only to tell "Exec Summary" from "The engine did not select this market".
-FUNCTION_WORDS = frozenset(
-    """the a an is are was were be been being this that these those it its
-    and or but if when while than as no not does do has have had can must will
-    each every any some most all more less""".split()
-)
-
+# A clause needs a verb, not just a function word. "Why This Market?" is a
+# column header that happens to contain a demonstrative; it is not a sentence.
+# Checking for a verb is what tells the two apart.
 FINITE_VERBS = frozenset(
-    """is are was were has have had does do selects select shows show needs
-    needs did not cannot can must will returns return agrees agree gives give
-    means mean writes write states state counts count""".split()
+    """
+    is are was were be been being am
+    has have had do does did can could must shall should will would may might
+    select selects selected choose chooses chose
+    show shows showed state states stated
+    need needs needed count counts counted
+    come comes came go goes went find finds found
+    give gives gave use uses used make makes made
+    fail fails failed pass passes passed
+    include includes included exclude excludes excluded
+    write writes wrote record records recorded
+    compare compares compared rank ranks ranked
+    sort sorts sorted deliver delivers delivered
+    produce produces produced apply applies applied
+    mean means meant mean agree agrees agreed
+    return returns returned start starts started
+    run runs ran keep keeps kept
+    not isn't doesn't don't hasn't haven't wasn't weren't
+    stamped listed drawn calculated measured
+    """.split()
 )
 
 
@@ -205,7 +214,6 @@ class _Open:
     @property
     def is_payload(self) -> bool:
         return self.tag in NON_PROSE_TAGS
-
 
 def tag_document(html: str) -> str:
     """Return the document with a data-ste attribute on every text-bearing element."""

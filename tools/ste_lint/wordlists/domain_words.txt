@@ -135,6 +135,18 @@ informational
 untagged
 possession
 support
+outcome
+higher
+penalty
+focus
+positive
+rule
+rules
+confidence
+fallback
+scrape
+vs
+draw
 
 # ── reporting words the report defines in its glossary ──────────────────────
 # Each of these gets a definition sentence in the Glossary panel, so the reader

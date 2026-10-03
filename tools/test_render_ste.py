@@ -367,7 +367,7 @@ def test_the_error_count_is_reported_and_bounded(report):
         f"\n[ste] report-level: {len(report.errors)} errors, "
         f"{len(report.warnings)} warnings, {report.nodes_linted} nodes linted"
     )
-    assert len(report.errors) <= 55, (
-        f"{len(report.errors)} errors; the bound is 55 and must not grow. "
+    assert len(report.errors) <= 42, (
+        f"{len(report.errors)} errors; the bound is 42 and must not grow. "
         "Tighten it as section 4.2 lands."
     )
