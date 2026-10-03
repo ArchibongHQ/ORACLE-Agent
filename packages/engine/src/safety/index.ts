@@ -93,7 +93,27 @@ export interface SafetyPenaltySignals {
   /** S16 — confirmed sharp books fading the selection (sharpDelta>0.1 with
    *  bookCount>=2). */
   sharpFade: boolean;
-  /** S17 — ledger/direct calibFactor, when present. */
+  /**
+   * S17 — the ledger's resolved `calibFactor`, when present.
+   *
+   * [X12 follow-up, 2026-10-03] READ THIS NAME WITH SUSPICION. It shares a name
+   * with the STAKE MULTIPLIER in `optimizedKelly` (math/index.ts), and it is
+   * used to scale stakes here too, so it reads exactly like a second — or
+   * third — application of the same correction. It is not one, and the
+   * distinction is load-bearing:
+   *
+   *   - `optimizedKelly` applies the factor PROPORTIONALLY. It is the bias
+   *     correction: it reprices the board by the measured divergence.
+   *   - This field is consumed by `familyPenaltyMultiplier` as a BOOLEAN. Only
+   *     "did it cross the 0.7 line?" is read; the magnitude is discarded and
+   *     replaced by a fixed literal. 0.699 and 0.01 both return ×0.25. That is
+   *     a severity DOWNGRADE keyed off a threshold, structurally incapable of
+   *     compounding the way the retired Elo multiplier did.
+   *
+   * Name kept: `SafetyPenaltySignals` is a public interface and the existing
+   * safety tests construct these objects by literal, so renaming the field would
+   * break them for no behavioural gain. The disambiguation lives here instead.
+   */
   calibFactor: number | undefined;
 }
 
@@ -828,6 +848,22 @@ export class MLSafetyFilter {
     // [P0-3] NOISE/MARGINAL-tier-equivalent downgrade (0.25×, judgment call —
     // see familyPenaltyMultiplier doc comment) applied fixture-wide, general
     // risk factor like S11/S13/S16.
+    //
+    // [X12 follow-up] Both thresholds here (0.7 hard reject, 0.85 scored gate)
+    // are unreachable on the production path — `boundCalibFactor` publishes
+    // every resolved factor inside [0.85, 1.15], and 0.85 lands exactly ON the
+    // scored gate while sitting above the hard-reject line. That was NOT true
+    // before the 2026-10-03 drift guard: the legacy [0.5, 1.2] domain clamp
+    // admitted 0.5-0.7. Both lines are retained as the legacy-mode counterpart
+    // of familyPenaltyMultiplier's penalty-mode ×0.25; neither may be tuned,
+    // and neither may be removed without the other.
+    //
+    // Note this reads `ledger.metrics.calibFactor` DIRECTLY, deliberately
+    // bypassing `makeCalibFactorResolver`: S17 is a fixture-wide MODEL health
+    // gate, not a per-family stake input, so it wants the global factor and not
+    // a league×family segment. The bypass does NOT escape the drift bound —
+    // the value it reads is itself the output of `boundCalibFactor` inside
+    // calculate(), which is exactly what makes the 0.7 line unreachable above.
     const rawCalibFactor =
       (
         (resData.ledger as Record<string, unknown> | undefined)?.metrics as
@@ -1017,6 +1053,57 @@ const RESULT_FAMILY_LABELS = new Set<string>([
  *     0.25 is read here as "the MARGINAL/Quarter-Kelly number", the
  *     strongest non-zero downgrade available, since a literal 0 would just
  *     be S17's old hard reject wearing a new name.
+ *
+ * ── [X12 follow-up, 2026-10-03] The S17 multiplier is NOT a third bias ──────
+ * correction, and this block exists so no reader has to re-derive that.
+ *
+ * X12 found `calibFactor` applied twice — once to the stake (`optimizedKelly`)
+ * and once to the Elo fusion weight — so the delivered correction was the
+ * factor SQUARED. The stake application is now the only one, and the Elo site
+ * is pinned to `ELO_BASELINE_WEIGHT`. That leaves exactly one site that looks
+ * like a third: the `calibFactor < 0.7 ⇒ ×0.25` branch below. It is a
+ * SEVERE-MISCALIBRATION SAFETY DOWNGRADE, and it is deliberately separate from
+ * bias correction on four counts:
+ *
+ *   1. IT IS A THRESHOLD, NOT A SCALE. The factor is reduced to a boolean and
+ *      the magnitude is thrown away; the response is the literal 0.25. A
+ *      correction tracks the size of the divergence — this cannot. Changing the
+ *      factor from 0.5 to 0.2 does not move the stake.
+ *   2. IT CANNOT COMPOUND. X12 was two multipliers of the same number, so the
+ *      board saw factor². Here the second operand is a constant. The number
+ *      that reaches the stake is still `calibFactor` × (other factors) exactly
+ *      once, unchanged by this branch's existence.
+ *   3. IT ANSWERS A DIFFERENT QUESTION. `optimizedKelly` asks "how far is the
+ *      model off?". This asks "is the model catastrophically off?". The second
+ *      question is the safety layer's; the first is the calibration layer's.
+ *   4. IT STACKS BY `Math.min`, NOT MULTIPLICATIVELY — it cannot stack with
+ *      itself or with S11/S13/S16's 0.5 into a compounded product.
+ *
+ * REACHABILITY — the branch is currently DEAD on the production path, and
+ * deliberately retained rather than deleted:
+ *   - The only production input is `resData.ledger.metrics.calibFactor`, which
+ *     is published by `CalibrationEngine.calculate()` through
+ *     `boundCalibFactor` and therefore always lies in
+ *     [CALIB_FACTOR_DRIFT_MIN, CALIB_FACTOR_DRIFT_MAX] = [0.85, 1.15].
+ *   - 0.85 > 0.7, so the condition cannot be true. The second read, the bare
+ *     `resData.calibFactor` field, has no production writer anywhere in the
+ *     monorepo — legacy duck-typing from the JSX archive, kept for compat.
+ *   - WHY it is unreachable is the part that matters. The legacy per-level
+ *     domain clamp on the raw ratio is [0.5, 1.2] — floor 0.5, which IS below
+ *     0.7 — so when P0-3 wrote this branch (2026-07-10) the condition was
+ *     genuinely LIVE. The [Phase 5 drift guard] (2026-10-03) moved the
+ *     reachable floor from 0.5 to 0.85 and parked this branch behind it.
+ *   - So this is a RETAINED FAIL-SAFE, not dead-by-neglect: it is the
+ *     penalty-mode counterpart of S17's own legacy-mode hard reject at the same
+ *     threshold (safety/index.ts S17 section), which is unreachable for exactly
+ *     the same reason. Both come back together if the clamp floor ever moves.
+ *   - It is therefore NOT removed. Deleting it would leave "penalty" mode — the
+ *     DEFAULT posture — with no severe-miscalibration response at all while the
+ *     legacy-mode veto stayed in place, trading a currently-unreachable control
+ *     for a real posture asymmetry.
+ *
+ * Proof of every claim above, including the empirical 0.5→0.85 floor and the
+ * step-function response: `test/safetySevereMiscalibration.test.ts`.
  */
 export function familyPenaltyMultiplier(
   marketCategory: string,
@@ -1039,6 +1126,19 @@ export function familyPenaltyMultiplier(
   if (signals.redFlag) multiplier = Math.min(multiplier, 0.5);
   if (signals.highUpsetLeague) multiplier = Math.min(multiplier, 0.5);
   if (signals.sharpFade) multiplier = Math.min(multiplier, 0.5);
+  // [X12 follow-up] S17 severe-miscalibration DOWNGRADE — not a second bias
+  // correction. `signals.calibFactor` is read as a BOOLEAN here; the magnitude
+  // is discarded and the literal 0.25 returned, which is what makes this
+  // incapable of compounding the way the retired Elo multiplier did. The stake
+  // still receives `calibFactor` exactly once, via optimizedKelly.
+  //
+  // Currently unreachable: `boundCalibFactor` floors every published factor at
+  // CALIB_FACTOR_DRIFT_MIN = 0.85 > 0.7. Retained deliberately — it is the
+  // penalty-mode counterpart of the S17 legacy hard reject below, and both
+  // revive together if the clamp floor moves. Do not "tidy" this away as dead
+  // code, and do not fold the factor's magnitude back in here. Full reasoning
+  // and proof: familyPenaltyMultiplier's doc comment +
+  // test/safetySevereMiscalibration.test.ts.
   if (signals.calibFactor !== undefined && signals.calibFactor < 0.7) {
     multiplier = Math.min(multiplier, 0.25);
   }
