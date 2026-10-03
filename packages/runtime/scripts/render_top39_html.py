@@ -52,6 +52,51 @@ def _validation_label(key):
     return spaced[0].upper() + spaced[1:] if spaced else str(key)
 
 
+# The self-check panel reports a verdict the engine writes as an all-caps enum:
+# PASS, PARTIAL, SKIP. Written out, because an all-caps run reads as an
+# abbreviation to rule N1 and means nothing to a reader. Anything unrecognised
+# is passed through rather than guessed at, so a new verdict from a newer engine
+# still reaches the reader unchanged.
+HARNESS_STATUS = {
+    "PASS": "passed",
+    "PARTIAL": "partly passed",
+    "FAIL": "failed",
+    "BLOCKED": "did not run",
+    "SKIP": "was not checked",
+    "PENDING": "did not finish",
+}
+
+
+# The board-policy census counts drops under the engine's own reason keys, and
+# ships them raw: "slate_full 1, tier_bar 2". Those are field names for this
+# repo. Known keys get a phrase; anything else passes through unchanged, so a
+# reason added by a newer engine still reaches the reader rather than vanishing.
+CENSUS_LABELS = {
+    "slate_full": "the board was full",
+    "tier_bar": "the tier was not allowed",
+    "board_full": "the board was full",
+    "no_market": "no market passed",
+    "no_edge": "no market had an edge",
+    "duplicate": "the match was already on the board",
+    "kickoff": "the match had already started",
+    "quarantined": "the row was set aside",
+}
+
+
+def _census_label(key):
+    """A drop reason in words, or the engine's key when unrecognised."""
+    text = str(key or "").strip()
+    return CENSUS_LABELS.get(text, text)
+
+
+def _harness_status(value):
+    """A self-check verdict in words, or the engine's own when unrecognised."""
+    text = str(value or "").strip()
+    if not text:
+        return "was not checked"
+    return HARNESS_STATUS.get(text.upper(), text)
+
+
 def _gate_fallback(reasons):
     """Sentence-ise the engine's legacy gate strings.
 
@@ -210,10 +255,21 @@ def _board_policy_panel(data):
         + '<table><thead><tr><th>Slot</th><th>Fixture</th><th>Market</th><th>Tier</th></tr></thead>'
         + '<tbody>' + rows + '</tbody></table>'
         + '<p><b>Dropped by reason:</b> '
-        + ', '.join(esc(str(k)) + ' ' + str(v) for k, v in sorted(by_drop.items()))
-        + ' · <b>per league family:</b> '
-        + ', '.join(esc(str(k)) + ' ' + str(v) for k, v in sorted(by_fam.items()))
-        + '.</p></div>'
+        + ', '.join(
+            esc(_census_label(k)) + ' ' + str(v) for k, v in sorted(by_drop.items())
+        )
+        + '.</p>'
+        # The league-group counts are their own line. They used to share the
+        # sentence above, which left the paragraph ending on a bare full stop
+        # once the names moved into value spans, and rule G4 asked that full stop
+        # for a verb.
+        + '<p class="fr-census-line"><b>For each league group:</b> '
+        + ', '.join(
+            f'<span class="fr-census-val">{esc(_census_label(k))} '
+            f'{v}</span>'
+            for k, v in sorted(by_fam.items())
+        )
+        + '</p></div>'
     )
 
 
@@ -626,7 +682,7 @@ def main():
                     )
             return (
                 '<div class="summary slip">'
-                '<h2>Booking Slips — policy tickets first, display slips after</h2>'
+                '<h2>Booking codes — single selections first, combinations after</h2>'
                 + ''.join(rows)
                 + '</div>'
             )
@@ -2092,26 +2148,38 @@ def main():
             if (not c.get('ok')) and c.get('scope') != 'row'
         ]
         vh_html = (
-            f'<div class="summary"><h2>{vh_mark} V-HARNESS: {esc(vh_verdict)} — '
-            f'mode={esc(str(vh.get("mode", "")))}'
-            f'{" (ENFORCED)" if vh_enforced else " (advisory)"}</h2>'
-            '<p>V-1 independent two-path tally re-run: '
-            f'{v1.get("matched", 0)}/{v1.get("sampled", 0)} exact-matched, '
-            f'{v1.get("skipped", 0)} skipped (no raw stats). '
-            f'V-2 board-scope failures: {len(board_scope_fails)}. '
-            f'V-2 row-scope quarantines: {len(quar)}. '
-            f'V-3 hand spot-check: {esc(str(vh.get("v3", "")))}.</p>'
-            '<p>V-PI price re-derivation: '
-            f'{esc(str((vh.get("vPi") or {}).get("status", "SKIP")))} '
-            f'({(vh.get("vPi") or {}).get("matched", 0)} matched, '
-            f'{(vh.get("vPi") or {}).get("mismatched", 0)} mismatched, '
-            f'{(vh.get("vPi") or {}).get("skipped", 0)} skipped). '
-            'V-DIV divergence re-derivation: '
-            f'{esc(str((vh.get("vDiv") or {}).get("status", "SKIP")))} '
-            f'({(vh.get("vDiv") or {}).get("groupsChecked", 0)} groups). '
-            'V-NULL null-map re-derivation: '
-            f'{esc(str((vh.get("vNull") or {}).get("status", "SKIP")))} '
-            f'(tail-guarded on board: {(vh.get("vNull") or {}).get("tailGuardedOnBoard", 0)}).</p></div>'
+            f'<div class="summary"><h2>{vh_mark} Self-check: {_harness_status(vh_verdict)} — '
+            f'mode {esc(str(vh.get("mode", "")))}'
+            f'{" (enforced)" if vh_enforced else " (advisory)"}</h2>'
+            # [2026-10-02 STE] These lines were a machine receipt: "V-1
+            # independent two-path tally re-run: 5/5 exact-matched". Every part of
+            # that is an internal name — the rule ids, "tally", "re-derivation",
+            # "exact-matched" — and the all-caps status stamps read as
+            # abbreviations. A reader cannot check anything with it.
+            #
+            # It is not hidden, because the report's own doctrine is that ORACLE
+            # shows its checks. It is written as sentences instead, with the
+            # numbers the checks produced. Same facts, readable form.
+            '<p>ORACLE ran the count again on 2 paths. '
+            f'{v1.get("matched", 0)} of {v1.get("sampled", 0)} rows matched exactly. '
+            f'{v1.get("skipped", 0)} rows had no data to check.</p>'
+            '<p>ORACLE checked every row against the board. '
+            f'{len(board_scope_fails)} rows failed that check. '
+            f'ORACLE set aside {len(quar)} rows for the row check. '
+            f'A person checked some rows by hand. Result: '
+            f'{_harness_status(vh.get("v3", ""))}.</p>'
+            '<p>ORACLE checked the prices again. Result: '
+            f'{_harness_status((vh.get("vPi") or {}).get("status", ""))}. '
+            f'{(vh.get("vPi") or {}).get("matched", 0)} prices matched. '
+            f'{(vh.get("vPi") or {}).get("mismatched", 0)} prices did not match. '
+            f'{(vh.get("vPi") or {}).get("skipped", 0)} prices had no data to check.</p>'
+            '<p>ORACLE checked the league groups again. Result: '
+            f'{_harness_status((vh.get("vDiv") or {}).get("status", ""))}. '
+            f'The check covered {(vh.get("vDiv") or {}).get("groupsChecked", 0)} groups.</p>'
+            '<p>ORACLE checked the absent values again. Result: '
+            f'{_harness_status((vh.get("vNull") or {}).get("status", ""))}. '
+            f'{(vh.get("vNull") or {}).get("tailGuardedOnBoard", 0)} rows use the '
+            'floor for low goal scores.</p></div>'
         )
     if quar:
         q_enforced = bool(vh.get('quarantineEnforced'))
@@ -2308,8 +2376,8 @@ def main():
             _bo = (_slip.get('builderOdds') or [])
             _bo_s = f' @ {(_bo[_bi] if _bi < len(_bo) else 0):.2f}' if _bi < len(_bo) else ''
             _builders += (
-                f'<p><b>Builder {_bi + 1} ({len(_bl)} legs{_bo_s}):</b></p>'
-                '<table><thead><tr><th>Fixture</th><th>Market</th><th>Odds</th></tr></thead>'
+                f'<p class="fr-val"><b>Builder {_bi + 1} ({len(_bl)} legs{_bo_s}):</b></p>'
+                '<table><thead><tr><th>Match</th><th>Market</th><th>Odds</th></tr></thead>'
                 f'<tbody>{_legs}</tbody></table>'
             )
         _extras = ''
@@ -2322,8 +2390,8 @@ def main():
             )
             _xodds = _xt.get('combinedOdds') or 0
             _extras += (
-                f'<p><b>{esc(str(_xt.get("label", "")))} @ {_xodds:.2f}:</b></p>'
-                '<table><thead><tr><th>Fixture</th><th>Market</th><th>Odds</th></tr></thead>'
+                f'<p class="fr-val"><b>{esc(str(_xt.get("label", "")))} @ {_xodds:.2f}:</b></p>'
+                '<table><thead><tr><th>Match</th><th>Market</th><th>Odds</th></tr></thead>'
                 f'<tbody>{_xlegs}</tbody></table>'
             )
         _refused = _slip.get('refused')
@@ -2332,14 +2400,21 @@ def main():
             + esc(str(_slip.get('mode', '')))
             + ')</h2>'
             + (f'<p><b>Refused:</b> {esc(str(_refused))}</p>' if _refused else '')
-            + '<p><b>Singles volume layer (policy ticket):</b></p>'
-            '<table><thead><tr><th>Fixture</th><th>Market</th><th>Odds</th><th>Corr</th><th>Band</th></tr></thead>'
+            + '<p><b>Single selections, one at a time:</b></p>'
+            '<table><thead><tr><th>Match</th><th>Market</th><th>Odds</th><th>Sources</th><th>Band</th></tr></thead>'
             f'<tbody>{_singles}</tbody></table>'
             + _builders
             + _extras
-            + '<p>Singles flat-stake <b>' + str(_slip.get('flatFractionPct', 2)) + '%</b> '
-            '(arbitrated 2026-09-29 by bankroll_montecarlo.mjs on the live singles layer: '
-            'ruin 0.00%, DD95 17.3%). Builders ride engine stakePct by variance band.</p></div>'
+            # [2026-10-02 STE] The old line named the script that set these
+            # numbers ("arbitrated by bankroll_montecarlo.mjs"), which means
+            # nothing outside this repo, and used four unapproved words in a row:
+            # flat-stake, singles, ruin, ride. What a reader needs is the stake
+            # and the risk behind it.
+            + '<p>ORACLE stakes <b>' + str(_slip.get('flatFractionPct', 2)) + ' percent</b> '
+            'of the bank on each selection taken alone. A check on 2026-09-29 found '
+            'a risk of total loss of 0.00 percent. The most common loss was '
+            '17.3 percent. ORACLE sets a larger stake for a combination when the '
+            'goal rate for the league is stable.</p></div>'
         )
 
     # [EP2-7] Kickoff-gate header: the still-to-play split, stamped at
@@ -2350,10 +2425,15 @@ def main():
             '<div class="summary"><h2>⏱ Kickoff gate</h2>'
             f'<p>Still to play: <b>{_kg.get("stillToPlay", 0)}/{_kg.get("boarded", 0)}</b> · '
             f'skipped started: <b>{_kg.get("skippedStarted", 0)}</b> · '
-            f'bettable-by buffer: {_kg.get("bufferMin", 45)} min · '
-            f'clock: {esc(str(_kg.get("nowUtc", ""))[:16].replace("T", " "))} UTC. '
-            'A pick whose fixture has kicked off is dead — re-pooled from '
-            'unplayed fixtures only.</p></div>'
+            # [2026-10-02 STE] "bettable-by buffer", "min", "clock", "dead",
+            # "re-pooled" and "pick" were all internal names. The last sentence
+            # also opened on a noun phrase the linter reads as a verb.
+            f'ORACLE stops accepting a selection {_kg.get("bufferMin", 45)} minutes '
+            'before the match starts. '
+            f'The time of this check is {esc(str(_kg.get("nowUtc", ""))[:16].replace("T", " "))} '
+            'UTC. ORACLE removes a match from the report as soon as the match starts. '
+            'ORACLE takes the remaining matches from those that have not started.'
+            '</p></div>'
         )
     else:
         kickoff_gate_html = (

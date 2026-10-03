@@ -3311,6 +3311,12 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
         basis: "stats",
         strength: "signal",
         sampleSize: overallN,
+        // [STE] The chip as a phrasebook code: the two rates the label adds up
+        // are the two the code states, so the renderer can say them in words.
+        labelCode: {
+          code: "flag.high_home_attack",
+          params: { rate: gh.avg_scored ?? 0, conceded: ga.avg_conceded ?? 0 },
+        },
       });
     if (homeAttack <= 1.6)
       flags.push({
@@ -3319,6 +3325,8 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
         basis: "stats",
         strength: "signal",
         sampleSize: overallN,
+        // [STE] The combined home rate is the slot the code asks for.
+        labelCode: { code: "flag.low_home_goal_env", params: { rate: homeAttack } },
       });
   }
   if (overallRateOk && ga?.avg_scored != null && gh?.avg_conceded != null) {
@@ -3330,6 +3338,12 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
         basis: "stats",
         strength: "signal",
         sampleSize: overallN,
+        // [STE] Away scoring rate and home conceding rate — the two the label's
+        // single g/m number adds up.
+        labelCode: {
+          code: "flag.high_away_attack",
+          params: { rate: ga.avg_scored ?? 0, conceded: gh.avg_conceded ?? 0 },
+        },
       });
     if (awayAttack <= 1.6)
       flags.push({
@@ -3338,6 +3352,8 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
         basis: "stats",
         strength: "signal",
         sampleSize: overallN,
+        // [STE] The combined away rate is the slot the code asks for.
+        labelCode: { code: "flag.low_away_goal_env", params: { rate: awayAttack } },
       });
   }
   // [Phase 2] HT/SH goal share — fast/slow-starter signal from the venue-keyed
@@ -3379,6 +3395,9 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
           basis: "stats",
           strength: "signal",
           sampleSize: venueN,
+          // [STE] The label states the first-half share; the code states the
+          // same share as a percentage of all goals.
+          labelCode: { code: "flag.fast_starters", params: { share: avg1h * 100 } },
         });
       if (avg1h <= 0.35)
         flags.push({
@@ -3387,6 +3406,10 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
           basis: "stats",
           strength: "signal",
           sampleSize: venueN,
+          // [STE] The label prints the FIRST-half share it measured; this code
+          // is about the second half, so the slot carries the complement of
+          // that same measured share. Derived, never re-measured.
+          labelCode: { code: "flag.second_half_sides", params: { share: (1 - avg1h) * 100 } },
         });
     }
   }
@@ -3409,6 +3432,8 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
           basis: "stats",
           strength: "signal",
           sampleSize: overallN,
+          // [STE] The combined corner rate the label already prints.
+          labelCode: { code: "flag.corner_heavy", params: { rate: corners } },
         });
       if (corners <= 8.5)
         flags.push({
@@ -3417,6 +3442,8 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
           basis: "stats",
           strength: "signal",
           sampleSize: overallN,
+          // [STE] The combined corner rate the label already prints.
+          labelCode: { code: "flag.low_corner", params: { rate: corners } },
         });
     }
   }
@@ -3440,6 +3467,8 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
           basis: "stats",
           strength: "signal",
           sampleSize: overallN,
+          // [STE] The combined card rate the label already prints.
+          labelCode: { code: "flag.card_heavy", params: { rate: cards } },
         });
       if (cards <= 3.0)
         flags.push({
@@ -3448,6 +3477,8 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
           basis: "stats",
           strength: "signal",
           sampleSize: overallN,
+          // [STE] The combined card rate the label already prints.
+          labelCode: { code: "flag.clean_fixture", params: { rate: cards } },
         });
     }
   }
@@ -3471,6 +3502,12 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
         basis: "stats",
         strength: "signal",
         sampleSize: h2hMatches.length,
+        // [STE] The H2H sample and how many of its meetings went under 2.5 —
+        // the two numbers the label already prints.
+        labelCode: {
+          code: "flag.h2h_unders_trend",
+          params: { n: h2hMatches.length, k: unders },
+        },
       });
   }
 
@@ -3577,6 +3614,8 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
             basis: "stats",
             strength: "signal",
             sampleSize: overallN,
+            // [STE] The combined corner rate the label already prints.
+            labelCode: { code: "flag.corner_heavy", params: { rate: ds.corners.total } },
           });
         else if (ds.corners.total <= 8.5)
           flags.push({
@@ -3585,6 +3624,8 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
             basis: "stats",
             strength: "signal",
             sampleSize: overallN,
+            // [STE] The combined corner rate the label already prints.
+            labelCode: { code: "flag.low_corner", params: { rate: ds.corners.total } },
           });
       }
       // BTTS / FTS priors from the scoring-conceding profile (sample-gated).
@@ -3601,6 +3642,9 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
             basis: "stats",
             strength: "signal",
             sampleSize: overallN,
+            // [STE] Both sides' BTTS rates averaged, as a percentage — the
+            // number the label already prints.
+            labelCode: { code: "flag.btts_friendly", params: { share: ((bh + ba) / 2) * 100 } },
           });
         const ch = ds.scoringConceding.home.cs;
         const ca = ds.scoringConceding.away.cs;
@@ -3611,6 +3655,8 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
             basis: "stats",
             strength: "signal",
             sampleSize: overallN,
+            // [STE] The clean-sheet rate the label already prints.
+            labelCode: { code: "flag.home_clean_sheet", params: { share: ch * 100 } },
           });
         if (ca != null && ca >= 0.6)
           flags.push({
@@ -3619,6 +3665,8 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
             basis: "stats",
             strength: "signal",
             sampleSize: overallN,
+            // [STE] The clean-sheet rate the label already prints.
+            labelCode: { code: "flag.away_clean_sheet", params: { share: ca * 100 } },
           });
         const fhH = ds.scoringConceding.home.fh;
         const fhA = ds.scoringConceding.away.fh;
@@ -3632,6 +3680,8 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
             basis: "stats",
             strength: "signal",
             sampleSize: overallN,
+            // [STE] The first-half scoring share the label already prints.
+            labelCode: { code: "flag.fast_starters", params: { share: ((fhH + fhA) / 2) * 100 } },
           });
       }
       // SOT-normalised attack quality (possessionValue).
@@ -3648,6 +3698,9 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
             basis: "stats",
             strength: "signal",
             sampleSize: overallN,
+            // [STE] Each side's shots-on-target rate — the two numbers the
+            // label already prints.
+            labelCode: { code: "flag.high_shot_quality", params: { home: sH, away: sA } },
           });
         if (sH <= 2.5 && sA <= 2.5)
           flags.push({
@@ -3659,6 +3712,9 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
             basis: "stats",
             strength: "signal",
             sampleSize: overallN,
+            // [STE] Each side's shots-on-target rate — the two numbers the
+            // label already prints.
+            labelCode: { code: "flag.low_shot_quality", params: { home: sH, away: sA } },
           });
       }
       // Team-profile / venue context (manager, stadium size).
@@ -3686,6 +3742,12 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
           strength: "signal",
         });
       // Commentary corroboration (streaks / H2H facts) → boost/caution flags.
+      // [STE] Deliberately NOT given a `labelCode`. These labels are verbatim
+      // third-party SportyBet commentary (deriveDataConsumption slices them at
+      // 90 characters and tags them `basis: "commentary"`), not sentences the
+      // engine wrote, so they are never re-worded by the phrasebook. The
+      // `commentary.*` codes exist for a parser that turns this text into
+      // structured facts first; until one does, the string is the record.
       for (const f of ds.commentaryFlags ?? [])
         flags.push({
           kind: "stats",
@@ -6222,6 +6284,11 @@ export function analyzeFixture(
         vetoedBy.push(
           `${raw.label}: cross-market inconsistent quote (de-vigged ${(qFair * 100).toFixed(1)}% vs grid-derived ${(derived * 100).toFixed(1)}%, tol ${(gate5EffectiveTol * 100).toFixed(0)}pp @ n=${gate5MinN})`
         );
+        // [STE] The same veto as a phrasebook code. The numbers stay in the
+        // string above — the census and the logs read them — and the code
+        // carries the market name the renderer needs to say which row was
+        // left out. Purely additive; nothing here changes the veto.
+        vetoReasons.push({ code: "veto.cross_market_quote", params: { market: raw.label } });
         continue;
       }
       // [2026-08-31 RC1 fix] Totals stale-quote detector — 15pp wide bar,
@@ -6940,6 +7007,10 @@ export function analyzeFixture(
       info.marketAnchored === true,
       statBacking
     );
+    // [STE] Whether this row carries a counter-case at all. Hoisted so the
+    // legacy string below and `devilsAdvocateCodes` cannot drift apart: the
+    // code is emitted exactly when the string is, and never otherwise.
+    const hasDevilsAdvocate = isOverish || mtStr.startsWith("btts");
     candidates.push({
       home: fx.home,
       away: fx.away,
@@ -7046,10 +7117,30 @@ export function analyzeFixture(
       gem,
       // [Phase 7 #3] Persisted λ panel — replayable decision (PRD §0).
       lambda: { lH, lA, rho: info.rho, hfaApplied: info.hfaApplied, hasRealXg: info.hasRealXg },
-      devilsAdvocate:
-        isOverish || mtStr.startsWith("btts")
-          ? `Counter-case: base-rate context may already be priced; regression-to-mean risk if recent goals came from wasteful finishing; small sample (${Math.min(fx.nHome ?? 0, fx.nAway ?? 0)} matches); returning attackers could flip the profile. Survives on ${corroboration.length} quantitative corroboration(s) and blended edge ${(edge * 100).toFixed(1)}pp over de-vig.`
-          : undefined,
+      devilsAdvocate: hasDevilsAdvocate
+        ? `Counter-case: base-rate context may already be priced; regression-to-mean risk if recent goals came from wasteful finishing; small sample (${Math.min(fx.nHome ?? 0, fx.nAway ?? 0)} matches); returning attackers could flip the profile. Survives on ${corroboration.length} quantitative corroboration(s) and blended edge ${(edge * 100).toFixed(1)}pp over de-vig.`
+        : undefined,
+      // [STE] The same counter-case as a phrasebook code. Purely additive: the
+      // string above is unchanged and is still what the veto census and the
+      // logs read; the renderer prefers this field and falls back to the
+      // string on a row from an engine build that predates it.
+      // The three slots are exactly the values the string interpolates — the
+      // small sample size, the agreeing-source count, and the edge in
+      // percentage points.
+      ...(hasDevilsAdvocate
+        ? {
+            devilsAdvocateCodes: [
+              {
+                code: "devils_advocate.default",
+                params: {
+                  n: Math.min(fx.nHome ?? 0, fx.nAway ?? 0),
+                  k: corroboration.length,
+                  edge: edge * 100,
+                },
+              },
+            ],
+          }
+        : {}),
       ...(baseRateChain ? { baseRateChain } : {}),
       ...(bestUnderLabel && raw.marketType.startsWith("ah_")
         ? { pivotedFrom: bestUnderLabel }
@@ -7473,6 +7564,12 @@ export function analyzeFixture(
     methodVerdict: methodConfPostGates,
     candidates: top,
     vetoedBy,
+    // [STE] The same reasons as `vetoedBy`, as phrasebook codes. Additive and
+    // partial by construction: a code exists only for the veto sites that have
+    // been narrowed so far, so the renderer falls back to the string for any
+    // reason it does not recognise. `vetoedBy` is unchanged and is still the
+    // census's source.
+    ...(vetoReasons.length > 0 ? { vetoReasons } : {}),
     protocol,
     // [2026-09-06] data-consumption signals attached for green flags / panels
     dataSignals: deriveDataConsumption(fx),

@@ -380,6 +380,8 @@ def main():
     REACHED_BY_TABLE = ("commentary", "glossary")
     for group, title in (
         ("glossary", "Glossary panel (section 4.4) — reached by ste_glossary.TERMS"),
+        ("verdict", "Verdict stamps (section 4.2) — reached by ste_rows.verdict"),
+        ("clv", "Closing-line note (section 4.2) — reached by ste_rows.verdict"),
         ("caption", "Telegram caption (section 5.3)"),
         ("commentary", "Scraped commentary parser (section 4.3) — reached by "
                        "commentary_ste.PATTERNS"),

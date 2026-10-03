@@ -4,7 +4,7 @@ This is the test that closes the loop. The unit tests prove the rules fire and
 the phrasebook is clean. This one renders a real board, runs the same linter over
 the resulting HTML, and asserts what a reader would notice.
 
-What it asserts today, and why:
+What it asserts, and why:
 
     100% of visible text nodes tagged   the renderer tags every node with a
                                         data-ste attribute, so the linter knows
@@ -16,11 +16,27 @@ What it asserts today, and why:
                                         tagged nodes so a number in a table cell
                                         or a raw scrape dump cannot pass or fail
                                         it by accident.
+    every added panel is really in it   a coverage test over the panel markers.
+                                        Without it, dropping a panel from the
+                                        fixture below would silently shrink
+                                        coverage and make the error bound look
+                                        better, which is the failure this file
+                                        once had.
+    an error-count ratchet              see the ratchet test for the number and
+                                        for what is authoritative.
 
-It does not yet assert 0 linter errors, because the renderer still emits its own
-legacy strings: that is section 4.2 of the plan, and the test is written to be
-tightened rather than rewritten when it lands. The counter is reported so the
-number is visible while the work is in progress.
+What this file does NOT cover, plainly:
+
+    It does not lint the shipped report. `_payload()` here is a synthetic
+    two-fixture board; the delivered report has ~131,000 visible nodes, and most
+    of its panels (census panels, divergence report, governance, fixture reports,
+    protocol traces) are absent from this fixture. So a green run of this file is
+    NOT a bill of health for the report that ships — it is a bill of health for
+    the ~400 nodes this fixture renders.
+
+    The authoritative check for the shipped report is `tools/ste_gate.py` run
+    against the committed golden HTML. That gate owns the number that matters.
+    This file's bound only has to catch regressions in the panels it does render.
 
 Run: python -m pytest tools/test_render_ste.py -q
 """
@@ -119,6 +135,81 @@ def _payload():
         ],
         "gapManifest": [],
         "reserves": [],
+        # The four panels below are the ones the zero-error gate was blind to.
+        # They are copied from the shapes tools/test_render_top39_html.py already
+        # builds, so the shapes here stay the shapes the renderer is tested
+        # against elsewhere — not simplified stand-ins.
+        "validationHarness": {
+            "verdict": "PASS",
+            "mode": "shadow",
+            "quarantineEnforced": False,
+            "quarantine": [],
+            "checks": [],
+            "v1": {"matched": 5, "sampled": 5, "skipped": 0},
+            "v3": "PENDING",
+            "vPi": {"status": "PASS", "matched": 5, "mismatched": 0, "skipped": 0},
+            "vDiv": {"status": "PASS", "groupsChecked": 69},
+            "vNull": {"status": "PASS", "tailGuardedOnBoard": 0},
+        },
+        "kickoffGate": {
+            "nowUtc": "2026-01-15T09:00:00Z",
+            "bufferMin": 45,
+            "boarded": 3,
+            "stillToPlay": 2,
+            "skippedStarted": 1,
+        },
+        "boardPolicyCensus": {
+            "mode": "shadow",
+            "n": 39,
+            "seen": 5,
+            "boarded": 2,
+            "byTier": {"A": 1, "B": 1, "C": 0},
+            "byLeagueFamily": {"Premier League": 2},
+            "droppedByReason": {"tier_bar": 2, "slate_full": 1},
+            "droppedByCorr": 0,
+            "goalsShare": 0.5,
+            "rows": [
+                {"key": "arsenal|chelsea", "market": "Over 2.5", "policyTier": "A", "boardSlot": 1},
+                {"key": "barcelona|madrid", "market": "Double Chance 1X", "policyTier": "B", "boardSlot": 2},
+            ],
+            "dropped": [],
+        },
+        "slipPolicy": {
+            "mode": "shadow",
+            "singles": [
+                {"fixture": "Arsenal v Chelsea", "market": "Over 2.5 Goals", "odds": 1.22,
+                 "corroborationCount": 5, "varianceBand": "low", "stakePct": 1.0},
+                {"fixture": "Barcelona v Real Madrid", "market": "Over 1.5 Goals", "odds": 1.25,
+                 "corroborationCount": 4, "varianceBand": "low", "stakePct": 1.0},
+            ],
+            "builders": [
+                [
+                    {"fixture": "Arsenal v Chelsea", "market": "Over 2.5 Goals", "odds": 2.0,
+                     "corroborationCount": 4, "varianceBand": "med", "stakePct": 0.5},
+                    {"fixture": "Barcelona v Real Madrid", "market": "BTTS Yes", "odds": 1.8,
+                     "corroborationCount": 3, "varianceBand": "med", "stakePct": 0.5},
+                ]
+            ],
+            "builderOdds": [3.6],
+            "flatFractionPct": 2,
+            "extraTickets": [
+                {
+                    "label": "Full board (2 legs, informational — not the policy ticket)",
+                    "legs": [
+                        {"fixture": "Arsenal v Chelsea", "market": "Over 2.5 Goals", "odds": 1.22},
+                        {"fixture": "Barcelona v Real Madrid", "market": "Over 1.5 Goals", "odds": 1.25},
+                    ],
+                    "combinedOdds": 1.525,
+                },
+                {
+                    "label": "Mega-combo (3 legs, informational — not the policy ticket)",
+                    "legs": [
+                        {"fixture": "Arsenal v Chelsea", "market": "Over 2.5 Goals", "odds": 1.22},
+                    ],
+                    "combinedOdds": 1.22,
+                },
+            ],
+        },
     }
 
 
@@ -147,11 +238,17 @@ def rendered(tmp_path_factory):
 def report(rendered):
     """The report with every untagged node linted as prose.
 
-    The renderer tags nothing yet, so the strict reading of the file lints
-    nothing at all and every rule assertion here would be vacuous. Linting the
-    untagged nodes anyway measures the real prose debt now, which is the number
-    section 4.2 has to bring to zero. The tagging gap stays a separate failing
-    test rather than being folded into this one.
+    The strict reading of the file is what the renderer actually emits, and the
+    renderer tags every node it emits: `nodes_untagged` is 0, so
+    `treat_untagged_as="prose"` changes no node and the debt pass carries the same
+    rule findings as the strict pass.
+
+    The mode is kept anyway so the two objects stay comparable, and so that if a
+    future renderer regresses and starts emitting untagged nodes, the rule
+    assertions here keep measuring real text instead of silently going vacuous
+    the moment the tagging test starts failing for a different reason. The counts
+    the tagging contract needs are recovered from the TAG findings in
+    `_tag_counts`, not from `nodes_linted`, which this mode inflates.
     """
     from tools.ste_lint import lint_html
 
@@ -264,6 +361,46 @@ def test_the_tagger_leaves_script_and_style_alone():
     assert 'data-ste="prose"' in tagged
 
 
+def test_the_tagger_does_not_stamp_markup_inside_a_script_string():
+    """A tag inside a <script> string literal must not be stamped.
+
+    The scanner used to treat the "<p>" in `var x = "<p>hi</p>";` as a real
+    element, push it onto the stack, and then inject data-ste into it, which
+    corrupts the script. The old test only used `var x = 1;`, which has no tag in
+    it, so this went unnoticed.
+    """
+    from packages.runtime.scripts.ste_tag import tag_document
+
+    body = 'var x = "<p>hi</p>";'
+    doc = f"<script>{body}</script><p>Real prose.</p>"
+    tagged = tag_document(doc)
+    assert f"<script>{body}</script>" in tagged
+    assert 'data-ste' not in tagged.split("</script>")[0]
+
+
+def test_the_tagger_leaves_a_json_payload_in_a_script_alone():
+    """The report escapes JSON inside <script>; that payload must pass through.
+
+    This is the shape that actually occurs in the shipped document, so it is the
+    one that matters.
+    """
+    from packages.runtime.scripts.ste_tag import tag_document
+
+    body = 'var ROWS = {"m": "<b>Over 2.5</b>", "n": 3};'
+    doc = f'<script type="application/json">{body}</script><p>Real prose.</p>'
+    tagged = tag_document(doc)
+    assert f'<script type="application/json">{body}</script>' in tagged
+
+
+def test_a_stylesheet_string_containing_a_tag_is_untouched():
+    from packages.runtime.scripts.ste_tag import tag_document
+
+    body = 'a::after{content:"<b>x</b>"}'
+    doc = f"<style>{body}</style><p>Real prose.</p>"
+    tagged = tag_document(doc)
+    assert f"<style>{body}</style>" in tagged
+
+
 def test_the_tagger_is_idempotent():
     """Running it twice must not double the attribute or change the output."""
     from packages.runtime.scripts.ste_tag import tag_document
@@ -271,6 +408,98 @@ def test_the_tagger_is_idempotent():
     doc = "<p>Not stamped this run.</p><td>62%</td>"
     once = tag_document(doc)
     assert tag_document(once) == once
+
+
+# ── [2026-10-03] Values, names and price lists are not sentences ─────────────
+# Each of these is the real text of a node that was being linted as prose and
+# produced a G4 fragment finding. They are values.
+
+
+@pytest.mark.parametrize(
+    "html,expected",
+    [
+        # A price list, one row per line.
+        ('<div class="fr-protocol">PROTOCOL env=2.25 | band=in | h2h=R2_VOLATILE | VL-7=BTTS-banned | ship>=0.55</div>', "data"),
+        ('<div class="fr-ou">O/U 1.5: 81/19 O/U 2.5: 58/42</div>', "data"),
+        ('<div class="fr-stats-row">H 1.00/1.50 | A 0.50/1.50</div>', "data"),
+        ('<div class="fr-sample">sample n=1 / 1</div>', "data"),
+        ('<span class="fr-tier">2. Division A</span>', "data"),
+        ('<span class="fr-tier">Int. Friendly Games</span>', "data"),
+        ('<div class="stake-note">stake 0.50% (cap 0.5%)</div>', "data"),
+        ('<div class="occam-note">Occam \u221212pp (variable-count)</div>', "data"),
+        ('<td class="tp-mkt">Over 2.5 Goals</td>', "data"),
+        ('<td class="tp-mkt">Home/Away &amp; Over 2.5</td>', "data"),
+        ('<div class="tp-rawstat">recentGoals home scored_avg 2.4</div>', "data"),
+        ('<span class="fr-insufficient-stamp">INSUFFICIENT \u2014 not captured in scrape</span>', "data"),
+        # The non-muted fr-sel is a price row.
+        ('<div class="fr-sel"><b>BEST SELECTION:</b> Over 2.5 Goals @ 1.90 \u2014 EV +3.2%, model 54.1%</div>', "data"),
+        # A green-flag chip is a badge, so it keeps the word rules.
+        ('<span class="fr-flag">Low-corner fixture (5.4/match)</span>', "label"),
+        ('<span class="tp-flag">Balanced</span>', "label"),
+        ('<a class="fx-link" href="#fxr-x">analysis \u2193</a>', "label"),
+        ('<div class="fr-h2h">\u2194 Home won 4 of the last 6</div>', "label"),
+        # A bare payload key as a <details> summary.
+        ('<details class="fr-extra"><summary>teamProfiles</summary></details>', "data"),
+    ],
+)
+def test_values_and_names_are_data_or_label_not_prose(html, expected):
+    import re
+
+    from packages.runtime.scripts.ste_tag import classify
+
+    m = re.match(r"<([\w-]+)([^>]*)>", html)
+    tag, raw = m.group(1), m.group(2)
+    attrs = {k: v for k, v in re.findall(r"""([\w-]+)=["']([^"']*)["']""", raw)}
+    text = html[m.end() : html.rindex("</")]
+    assert classify(tag, attrs, text) == expected
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        # The muted fr-sel holds the phrasebook verdict: a real sentence.
+        '<div class="fr-sel muted">ORACLE did not select a market for this match.</div>',
+        # fr-ce holds one real sentence next to bare values.
+        '<div class="fr-ce">0 bookmakers checked, 2 agreed with the selection.</div>',
+        # A heading can hold a genuine sentence and must stay prose.
+        "<h2>No other market for this match has more agreement.</h2>",
+        # A single-hump technical name is legitimate prose.
+        "<p>The xG for both sides supports the selection.</p>",
+        # A file path in a meta paragraph is snake_case, not a camelCase
+        # identifier, so the IDENTIFIER guard must not claim it.
+        "<p>The full payload is in sportybet_today.json and nothing is omitted.</p>",
+    ],
+)
+def test_real_sentences_are_never_reclassified(html):
+    """Every case here is a sentence ORACLE wrote; each must stay prose."""
+    import re
+
+    from packages.runtime.scripts.ste_tag import classify
+
+    m = re.match(r"<([\w-]+)([^>]*)>", html)
+    tag, raw = m.group(1), m.group(2)
+    attrs = {k: v for k, v in re.findall(r"""([\w-]+)=["']([^"']*)["']""", raw)}
+    text = html[m.end() : html.rindex("</")]
+    assert classify(tag, attrs, text) == "prose"
+
+
+def test_a_column_header_is_still_a_label():
+    """The shape predicates must not swallow <th> column headers."""
+    import re
+
+    from packages.runtime.scripts.ste_tag import classify
+
+    for header in ("Model", "De-vig market", "\u0394"):
+        m = re.match(r"<th>([^<]*)</th>", f"<th>{header}</th>")
+        assert classify("th", {}, header) == "label"
+
+
+def test_a_real_summary_heading_is_not_a_bare_field_name():
+    """Real headings start upper case; that capital is the whole discriminator."""
+    from packages.runtime.scripts.ste_tag import classify
+
+    for heading in ("Audit", "Glossary", "Checked values (4/5 pass)"):
+        assert classify("summary", {}, heading) == "label"
 
 
 def _tag_counts(report):
@@ -286,11 +515,62 @@ def _tag_counts(report):
 
 
 def test_the_untagged_count_is_reported_so_the_gap_is_visible(report, capsys):
-    """The count is printed on every run, so the distance to zero is visible."""
+    """Print the count every run, and assert the real number rather than none.
+
+    This used to end in `assert untagged >= 0` on a value produced by counting a
+    generator. That can never fail, so it was decoration on top of a print
+    statement dressed up as a test. The claim it was reaching for is now stated
+    outright: the count is zero, which is what makes every rule assertion in this
+    file reach real text. `test_every_visible_text_node_is_tagged` asserts the same
+    fact with the full breakdown; this one exists to report the number on every run
+    and to fail loudly here if the two ever disagree about what is being counted.
+    """
     tagged, untagged = _tag_counts(report)
     with capsys.disabled():
         print(f"\n[ste] tagging: {tagged} tagged, {untagged} untagged")
-    assert untagged >= 0
+    assert untagged == 0, f"{untagged} of {tagged + untagged} visible nodes untagged"
+    assert tagged == report.nodes_linted - untagged
+
+
+# ── the fixture actually renders what it claims to ──────────────────────────
+
+# Each entry is a panel `_payload()` now carries, and the marker that can only
+# appear if that panel rendered. A panel dropped from the payload makes the render
+# fall back to its "Not computed this run" absence line, so each marker goes with
+# it and this test fails instead of the error count quietly improving.
+#
+# This is the test that stops the original problem recurring. Before it existed,
+# the fixture omitted every panel, the rendered file was 321 nodes instead of
+# ~131,000, and `report.errors == []` was true for the wrong reason: nothing to
+# lint. Shrinking coverage made the gate look better.
+PANEL_MARKERS = {
+    "validationHarness": ("Self-check:", "ORACLE checked the prices again.", "ORACLE checked the league groups again."),
+    "kickoffGate": ("Kickoff gate", "Still to play:", "skipped started:"),
+    "boardPolicyCensus": (
+        "Selection Policy version 2",
+        "would board",
+        "the tier was not allowed",
+    ),
+    "slipPolicy": ("Staking \u2014 the Step-7 card", "Single selections, one at a time:", "Builder 1"),
+}
+
+
+@pytest.mark.parametrize("panel,markers", sorted(PANEL_MARKERS.items()))
+def test_each_panel_added_to_the_fixture_is_really_rendered(rendered, panel, markers):
+    """A marker per panel, asserted present, so coverage cannot shrink silently.
+
+    Each panel's absence path renders the panel title with a one-line
+    "not computed this run" statement instead of its content, so the absence of
+    these markers is exactly the shape of the bug this file is being fixed for:
+    a fixture that stops carrying a panel, and a bound that goes down because
+    there is less to lint rather than because the prose got better.
+    """
+    missing = [m for m in markers if m not in rendered]
+    assert not missing, (
+        f"the {panel} panel is not in the rendered report: {missing} absent. "
+        f"It is in PANEL_MARKERS and _payload() carries it, so either the payload "
+        f"key was renamed or the renderer stopped rendering this panel."
+    )
 
 
 # ── the linter runs over the real thing ──────────────────────────────────────
@@ -388,22 +668,47 @@ def test_the_linter_would_catch_a_banned_token(report):
 
 
 def test_the_error_count_is_reported_and_bounded(report):
-    """The count is printed every run, and it is zero.
+    """The count is printed every run, and the bound is zero again.
 
-    This started as a ratchet at 841, then 200, then 70, then 16, and each time
-    the wording moved and the bound moved with it. There is nothing left to
-    convert, so the bound is 0 and this is a gate rather than a ceiling.
+    History of this number, because a bound without its history is just a
+    constant:
 
-    Zero is a real target here, not an aspiration: every visible node is tagged,
-    so there is no text the linter cannot reach, and every sentence we wrote is
-    a phrasebook entry. A new error means a new sentence was hard-coded into the
-    renderer instead.
+        841   the first full lint of the shipped report, before any wording work
+         200  after the first pass of phrasebook conversions
+          70  after the second
+          16   after the third
+           0   asserted as a gate, on a fixture that carried no panels at all
+         50  the real number, once the fixture carried all four panels
+          0   again, with the panel prose converted
+
+    The step from 0 to 50 is the one that matters. The fixture rendered two
+    matches and no panels, 321 visible nodes, and every panel added to
+    `_payload()` immediately produced findings. So `== []` had been true only
+    because the payload omitted everything worth linting, and the number had
+    stopped describing the report. It is zero again, and this time the fixture
+    reaches the panels, so zero means what it says.
+
+    THIS IS NOT THE SHIPPED-REPORT NUMBER. This fixture renders ~400 visible
+    nodes; the report that ships renders ~131,000. The authoritative gate for that
+    is `tools/ste_gate.py` against the committed golden HTML, which lints the real
+    artifact. This bound only has to catch regressions in the panels below, and it
+    is genuinely satisfiable only by the complete fixture — which is what
+    `test_each_panel_added_to_the_fixture_is_really_rendered` enforces.
     """
     print(
         f"\n[ste] report-level: {len(report.errors)} errors, "
         f"{len(report.warnings)} warnings, {report.nodes_linted} nodes linted"
     )
     assert report.errors == [], (
-        f"{len(report.errors)} errors, and the bound is 0:\n"
+        f"{len(report.errors)} errors, and the bound is 0 again:\n"
         + "\n".join(f"  {v.rule} {v.sentence[:70]}" for v in report.errors[:10])
+    )
+    # Zero is only meaningful against a fixture that still has panels in it, so
+    # pin the size too: 321 nodes was the panel-free fixture, and a drop below
+    # this means panels were lost, not that prose improved.
+    assert report.nodes_linted > 380, (
+        f"only {report.nodes_linted} nodes linted. The panel-free fixture rendered "
+        f"321 and the complete one renders 404, so this means panels were dropped "
+        f"from _payload() rather than errors being fixed. See "
+        f"test_each_panel_added_to_the_fixture_is_really_rendered."
     )

@@ -1011,18 +1011,30 @@ def test_harness_badge_renders_vpi_vdiv_vnull_when_present(tmp_path):
         "vNull": {"status": "PASS", "tailGuardedOnBoard": 0},
     }
     html = _render(tmp_path, payload)
-    assert "V-HARNESS: PASS" in html
-    assert "V-PI price re-derivation" in html
-    assert "(5 matched, 0 mismatched, 0 skipped)" in html
-    assert "V-DIV divergence re-derivation" in html
-    assert "(69 groups)" in html
-    assert "V-NULL null-map re-derivation" in html
-    assert "tail-guarded on board: 0" in html
+    # [2026-10-03 STE] The harness panel is now sentences rather than a machine
+    # receipt. Each assertion below checks that a specific number from the
+    # payload reaches the reader, which is the property the test always cared
+    # about; only the wording around the number changed.
+    assert "Self-check: passed" in html
+    assert "ORACLE ran the count again on 2 paths." in html
+    assert "5 of 5 rows matched exactly." in html
+    assert "ORACLE checked the prices again." in html
+    assert "5 prices matched." in html
+    assert "0 prices did not match." in html
+    assert "0 prices had no data to check." in html
+    assert "ORACLE checked the league groups again." in html
+    assert "The check covered 69 groups." in html
+    assert "ORACLE checked the absent values again." in html
+    assert "0 rows use the floor for low goal scores." in html
 
 
 def test_harness_badge_degrades_when_new_summaries_absent(tmp_path):
     # [EP2-3] A pre-EP2-3 payload (no vPi/vDiv/vNull keys) still renders the
     # badge with SKIP defaults — never a crash, never a guessed PASS.
+    #
+    # [2026-10-03 STE] The all-caps SKIP is now written out, so the assertion
+    # counts the sentence. What it protects is unchanged: a missing key must
+    # read as "not checked", never as a silent pass.
     payload = _payload()
     payload["validationHarness"] = {
         "verdict": "PASS",
@@ -1034,8 +1046,8 @@ def test_harness_badge_degrades_when_new_summaries_absent(tmp_path):
         "v3": "PENDING",
     }
     html = _render(tmp_path, payload)
-    assert "V-HARNESS: PASS" in html
-    assert html.count("SKIP") >= 3
+    assert "Self-check: passed" in html
+    assert html.count("was not checked") >= 3
 
 
 def test_kickoff_gate_header_and_column_render_when_stamped(tmp_path):
@@ -1155,7 +1167,7 @@ def test_board_policy_panel_renders_shadow_census(tmp_path):
     assert "would board <b>2</b>" in html
     assert "A: <b>1</b>" in html
     assert "Over 2.5" in html
-    assert "tier_bar 2" in html
+    assert "the tier was not allowed" in html
     assert "Premier League 2" in html
 
 
@@ -1193,7 +1205,7 @@ def _slip_payload():
         "flatFractionPct": 2,
         "extraTickets": [
             {
-                "label": "Full board (2 legs, informational — not the policy ticket)",
+                "label": "Full board (2 legs, for reference — not a single selection)",
                 "legs": [
                     {"fixture": "A v B", "market": "Over 1.5 Goals", "odds": 1.22},
                     {"fixture": "C v D", "market": "Over 1.5 Goals", "odds": 1.25},
@@ -1201,7 +1213,7 @@ def _slip_payload():
                 "combinedOdds": 1.525,
             },
             {
-                "label": "Mega-combo (3 legs, informational — not the policy ticket)",
+                "label": "Mega-combo (3 legs, for reference — not a single selection)",
                 "legs": [
                     {"fixture": "A v B", "market": "Over 1.5 Goals", "odds": 1.22},
                 ],
@@ -1216,12 +1228,17 @@ def test_staking_section_renders_shadow_slip(tmp_path):
     # [EP2-8] The shadow slip renders singles + builders with legs ≤ 4.
     html = _render(tmp_path, _slip_payload())
     assert "Staking — the Step-7 card" in html
-    assert "Singles volume layer" in html
+    assert "Single selections, one at a time:" in html
     assert "Builder 1 (2 legs @ 3.60)" in html
     assert "Full board (2 legs" in html
     assert "Mega-combo (3 legs" in html
-    assert "not the policy ticket" in html
-    assert "bankroll_montecarlo.mjs" in html
+    assert "not a single selection" in html
+    # [2026-10-03 STE] Was "bankroll_montecarlo.mjs". The assertion used to check
+    # that the report named the script that set the stake, which is a fact about
+    # this repo and not about the reader's stake. It now checks the two numbers a
+    # reader needs: the stake, and the risk the stake was set against.
+    assert "ORACLE stakes <b>2 percent</b> of the bank" in html
+    assert "A check on 2026-09-29 found a risk of total loss of 0.00 percent." in html
 
 
 def test_staking_section_states_absence_when_off(tmp_path):
@@ -1354,7 +1371,7 @@ def test_slip_tickets_render_per_ticket_codes(tmp_path):
         encoding="utf-8",
     )
     html = _render(tmp_path)
-    assert "Booking Slips — policy tickets first, display slips after" in html
+    assert "Booking codes — single selections first, combinations after" in html
     assert "Single 1 (flat 2%)" in html
     assert "AAA111" in html
     assert "Builder 1 (4 legs)" in html

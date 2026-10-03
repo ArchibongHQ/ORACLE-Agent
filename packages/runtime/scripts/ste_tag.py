@@ -28,6 +28,7 @@ so this can run over a partly-tagged document.
 """
 from __future__ import annotations
 
+import html
 import re
 
 STE_ATTR = "data-ste"
@@ -36,6 +37,13 @@ STE_ATTR = "data-ste"
 NON_PROSE_TAGS = frozenset(
     {"script", "style", "head", "meta", "link", "title", "noscript", "template"}
 )
+# Elements whose content is CDATA, not markup. Everything between the open and
+# close tag of one of these is text a script or a stylesheet parses, and any
+# "<tag>" in there is a string literal rather than an element. They are handled
+# separately from the rest of NON_PROSE_TAGS because head contains real markup
+# (script, style, meta) that still has to be stepped over correctly, whereas
+# these must be copied through byte for byte.
+RAW_TEXT_TAGS = frozenset({"script", "style", "title", "textarea"})
 VOID_TAGS = frozenset(
     {"br", "hr", "img", "input", "source", "col", "area", "base", "wbr"}
 )
@@ -67,17 +75,83 @@ QUOTE_SRC_CLASS = re.compile(r"\bfr-commentary-src\b")
 # are data. fr-rawstats-row is here for the same reason: its leading span is a
 # label and everything after it is a price.
 DATA_CLASS = re.compile(
-    r"\b(tp-|fr-raw|audit-|gap-|badge|cell|num|corr|odds|ev-|delta|streak|"
+    # The tp- prefix is a negative lookahead so tp-flag survives to LABEL_CLASS:
+    # a green-flag chip ("Balanced") is a badge carrying reader-facing words, and
+    # data gets no rules at all, which would hide a banned word in it.
+    r"\b(tp-(?!flag)|fr-raw|audit-|gap-|badge|cell|num|corr|odds|ev-|delta|streak|"
     r"rank|score-|stat-|json|pre|raw|hl-row|fr-fixture-name|"
     r"fr-market-row|fr-market|fr-meta|fr-gap|fr-rawstats-row|"
     # fr-qc-ev holds a gate's evidence line: "pHome+pDraw+pAway = 0.302+0.270+
     # 0.428 = 1.000" and "EV=(0.738x1.37)-1=0.0108". That is an engine diagnostic,
     # a value the owner reads to check the arithmetic, not a sentence ORACLE
     # wrote. It is monospaced in the stylesheet for the same reason. Data.
-    r"fr-qc-ev)\b"
+    r"fr-qc-ev"
+    # [2026-10-03] The rest of the engine-diagnostic furniture. Each line below
+    # is a value, a name or a price list; none of them is a sentence, so each
+    # was being linted as one and every fragment word was a false positive.
+    #   fr-protocol  "PROTOCOL env=2.25 | band=in | h2h=R2_VOLATILE |
+    #                VL-7=BTTS-banned | ship>=0.55" — the gate trail, key=value.
+    #   fr-ou        "O/U 1.5: 81/19 O/U 2.5: 58/42" — de-vig over/under prices.
+    #   fr-stats-row "H 1.00/1.50 | A 0.50/1.50" — home/away scraped stat pair.
+    #   fr-sample    "sample n=1 / 1" — the sample sizes behind a rate.
+    #   fr-tier      "2. Division A" / "Int. Friendly Games" — league tier and
+    #                league name, both printed verbatim from the payload.
+    #   stake-note   "stake 0.50% (cap 0.5%)" — the stake number and its cap.
+    #   occam-note   "Occam −12pp (variable-count)" — a penalty in points.
+    #   settle-note  "⚖ Split at 90 minutes." — the settlement rule as a code
+    #                table value; it is printed from SETTLEMENT, one of a fixed
+    #                set of clauses, not authored per fixture.
+    #   fr-extra     a <details> wrapper whose <summary> is a bare payload key
+    #                (see BARE_FIELD_NAME) around a JSON dump.
+    #   fr-extra-pre the pretty-printed JSON itself. Never reader-visible words.
+    #   fr-raw-details  the <details> wrapper for a raw block. Its own summary is
+    #                "All markets from the scrape (412)" / "Raw scrape data,
+    #                nothing omitted" — a caption, and its rows carry values.
+    #   tp-mkt       "Over 2.5 Goals" / "Home/Away & Over 2.5" — the market name
+    #                the engine picked, verbatim from the payload.
+    #   fr-val       a price row: market name, odds, EV and model probability in
+    #                one line. A price list, by construction.
+    #   tp-rawstat   "recentGoals home scored_avg 2.4" — an evidence list row:
+    #                a field path plus its value.
+    #   comp-note    "➕ Companion: Over 2.5 Goals @ 1.90 · EV +3.2% · model
+    #                54.1%" — the second market's price on the same fixture.
+    #   fr-insufficient-stamp  "INSUFFICIENT — not captured in scrape" — an
+    #                absent-data marker, one of a fixed set of stamps.
+    #   fr-status    "ok" / "partial" — the capture status, a single token.
+    #   fr-rawodds   "Full scraped odds" plus its rows: the odds catalogue.
+    #   fr-glossary-term  "Expected value" — a term being defined. It is the
+    #                left-hand cell of a definition row.
+    #
+    # fr-sel is here only in its non-muted form. The same class carries both a
+    # price row ("BEST SELECTION: Over 2.5 Goals @ 1.90 — EV +3.2%, model
+    # 54.1%") and, in its muted variant, the phrasebook verdict sentence
+    # ("ORACLE did not select a market for this match."). The negative lookahead
+    # matches only the price-row variant and leaves the sentence to prose.
+    #
+    # fr-ce is deliberately NOT here either. It holds a real sentence ("0
+    # bookmakers checked, 2 agreed with the selection.") next to bare values, so
+    # the class as a whole cannot be data.
+    r"|fr-sel\b(?! muted)"
+    r"|fr-protocol|fr-ou|fr-stats-row|fr-sample|fr-tier|stake-note"
+    r"|occam-note|settle-note|fr-extra|fr-extra-pre|fr-raw-details|tp-mkt"
+    r"|fr-val|tp-rawstat|comp-note|fr-insufficient-stamp|fr-status"
+    r"|fr-rawodds|fr-glossary-term|"
+    # A league-group name in the board-policy census: "Premier League 2". The
+    # trailing digit, followed by the paragraph's own full stop, read as a
+    # sentence, so rule G4 asked a competition name for a finite verb.
+    r"fr-census-val|fr-census-line)\b"
 )
 LABEL_CLASS = re.compile(
-    r"\b(chip|tag|label|verdict|risk-|flag-|class|fr-rawstats-label)\b"
+    # fr-flag and tp-flag are the green-flag chips: "Low-corner fixture
+    # (5.4/match)" and "Balanced". A chip is a badge, not a sentence — but it is
+    # a badge carrying reader-facing words, so label (word rules) rather than
+    # data (no rules) is the honest kind: a banned word in a chip is still
+    # reader-visible and worth finding.
+    # fr-h2h is the head-to-head caption ("↔ Home won 4 of the last 6"), fx-link
+    # is the "analysis ↓" jump link, and fr-glossary-term is the defined term in
+    # a glossary row ("Expected value"). fr-rawstats-label was already here.
+    r"\b(chip|tag|label|verdict|risk-|flag-|class|fr-rawstats-label"
+    r"|fr-flag|tp-flag|fr-h2h|fx-link|fr-glossary-term)\b"
 )
 
 # A node holding only one of these is data whichever element encloses it.
@@ -120,6 +194,61 @@ MARKET_NAME = re.compile(
 # Signals that a node is a sentence rather than a fragment.
 SENTENCEY = re.compile(r"[.!?]")
 
+# ── [2026-10-03] Content-shape predicates ─────────────────────────────────────
+# These classify by the SHAPE of the text rather than by the element or class
+# that holds it. They exist because the same element legitimately holds both a
+# price row and a real sentence (fr-sel, fr-ce), and because the scrape dump
+# carries field names that appear in elements with no distinctive class.
+#
+# They are deliberately checked BELOW the LABEL_TAGS branch in classify(). A
+# heading or column header is a label by construction, and <th> cells hold short
+# strings like "Model" and "Δ". Hoisting any of these above that branch would
+# sweep every column header into data and stop word rules applying to headings.
+#
+# Each one requires the absence of sentence punctuation, because that absence is
+# what makes the shape decisive: a real sentence in this report ends in a full
+# stop, so it can never satisfy any of them.
+
+# A run of key=value pairs, e.g. "PROTOCOL env=2.25 | band=in | ship>=0.55".
+# Decisive because no prose in this report contains "=": an equals sign only
+# appears where a machine printed an assignment. Two pairs are required, so a
+# lone "x = 5" quoted inside a sentence is not swept up. The negative lookahead
+# rejects any node carrying sentence punctuation, which is what a sentence in
+# this report always has.
+KEY_VALUE_RUN = re.compile(
+    r"^(?![^.!?]*[.!?])"                            # no sentence punctuation
+    r".*\b[\w.\[\]/+-]{2,}=[^=]"                    # a key=value pair
+    r".*[|;]\s*[\w.\[\]/+-]{2,}=[^=]"                # and a second one
+)
+
+# Ends on a number, optionally with a unit and a closing bracket: "recentMD boxes
+# 10", "O/U home over25_pct 0.913". Decisive because the trailing number is the
+# value the node exists to show. A real sentence ends in a full stop, so the
+# no-punctuation lookahead can never let one match.
+TRAILING_NUMBER = re.compile(
+    r"^(?![^.!?]*[.!?])"            # no sentence punctuation anywhere
+    r"\S.*\d\s*[%a-zA-Z/]*\s*\)?\s*$"  # ENDS on a digit, unit and bracket optional
+)
+
+# A MULTI-HUMP camelCase token: "recentMatchDetails",
+# "rawFixturesFullDataRendered", "modelMarketDiff". The multi-hump requirement is
+# load-bearing. A single hump such as "xG" or "npxGF" is a legitimate technical
+# name the report writes inside prose ("the xG for both sides"), so matching it
+# would strip real sentences. Two or more humps means the token is a JSON field
+# name from the scrape dump, which the report never writes in a sentence. The
+# no-punctuation guard also keeps the meta paragraph that names the file path
+# "sportybet_today.json" as prose, since that token is snake_case rather than
+# camelCase.
+IDENTIFIER = re.compile(
+    r"^(?![^.!?]*[.!?])(?=[^\n]*\b[a-z]{2,}[A-Z][a-z]+[A-Z][A-Za-z0-9]*\b).+$"
+)
+
+# A <summary> whose entire text is ONE lower-case token: "teamProfiles" inside a
+# scrape-dump details block. Decisive because real headings start upper case —
+# "Audit", "Glossary", "Checked values (4/5 pass)" — and that capital is exactly
+# what separates a heading from a payload key.
+BARE_FIELD_NAME = re.compile(r"^[a-z][a-zA-Z0-9]{2,}$")
+
 _TAG = re.compile(r"<(/?)([a-zA-Z][\w:-]*)((?:\"[^\"]*\"|'[^']*'|[^>\"'])*?)(/?)>")
 _ATTR = re.compile(r"""([\w:-]+)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)""")
 
@@ -138,8 +267,49 @@ def _parse_attrs(raw: str) -> dict[str, str]:
     return out
 
 
-def classify(tag: str, attrs: dict[str, str], text: str) -> str:
-    """Decide one element's kind. Stricter means prose."""
+def _parent_kind(stack) -> str:
+    """The kind a child should inherit from the element around it.
+
+    Two sources, in order. First the parent's already-decided kind. Failing
+    that, the parent's CLASS, because a parent's own text often sits inside the
+    child: for `<p class="fr-val"><b>Builder 1 (2 legs)</b></p>` the paragraph
+    has not been classified when the bold is reached, since the bold holds the
+    only text. Its class is an explicit statement of intent, so it is read
+    directly rather than waiting for a text node that will never come.
+
+    Only "data" and "quote" are inherited. A prose parent teaches nothing,
+    because a child with real sentences in it must be judged on those.
+    """
+    for frame in reversed(stack[:-1]):
+        if frame.kind in ("data", "quote"):
+            return frame.kind
+    for frame in reversed(stack[:-1]):
+        classes = frame.attrs.get("class", "")
+        if QUOTE_SRC_CLASS.search(classes):
+            continue
+        if QUOTE_CLASS.search(classes):
+            return "quote"
+        if DATA_CLASS.search(classes):
+            return "data"
+    return ""
+
+
+def classify(
+    tag: str, attrs: dict[str, str], text: str, parent_kind: str = ""
+) -> str:
+    """Decide one element's kind. Stricter means prose.
+
+    `parent_kind` is the kind already decided for the enclosing element. A
+    child with no class of its own inherits it, because a child of a value is
+    part of that value: `<p class="fr-val"><b>Builder 1 (2 legs)</b></p>` is a
+    price row, and the bold label inside it is part of the price row rather than
+    a sentence in its own right. Without this the bold was judged as prose and
+    rule G4 asked it for a finite verb.
+
+    Inheritance is deliberately one-way. A parent never becomes data because a
+    child is, and a quote parent still forces quote, because text we did not
+    write must not be linted whichever element it sits in.
+    """
     if tag in NON_PROSE_TAGS or tag in VOID_TAGS:
         return ""
     existing = attrs.get(STE_ATTR)
@@ -155,14 +325,46 @@ def classify(tag: str, attrs: dict[str, str], text: str) -> str:
         return "quote"
     if DATA_CLASS.search(classes):
         return "data"
+    # Inheritance comes AFTER every explicit class check above, so an element
+    # that names its own kind always wins. The source line inside a quote is the
+    # one case that matters: it sits in a quote, and it is ORACLE's own sentence,
+    # so it must stay prose and stay linted. Checking inheritance first would
+    # have made it a quote and silently stopped the linter reading it.
+    if parent_kind in ("data", "quote") and not classes:
+        return parent_kind
     if LABEL_CLASS.search(classes):
-        return "label"
+        # [2026-10-03] A chip can hold a real sentence. The green-flag chips
+        # carry scraped sentences verbatim: "Roma haven't won any of their last
+        # 3 games against Barcelona." Judging that as a label would stop the
+        # grammar rules running on a sentence, which is the same error as
+        # judging a <h2> sentence a label. Chips that are badges ("Balanced",
+        # "Low-corner fixture (5.4/match)") have no sentence punctuation and stay
+        # labels.
+        return "prose" if looks_like_prose(text) else "label"
     if tag in DATA_TAGS:
         return "data"
     if tag in LABEL_TAGS:
         # A heading can hold a real sentence. Judging it as a label would let a
         # long sentence through untouched, which is the worse error.
+        #
+        # A <summary> is the one exception worth carving out here, and only when
+        # its whole text is one lower-case token. A <details> summary that names
+        # a JSON payload key ("teamProfiles") is a field name, not a heading, and
+        # the real headings that share the element all start upper case.
+        if tag == "summary" and BARE_FIELD_NAME.match(text.strip()):
+            return "data"
         return "prose" if looks_like_prose(text) else "label"
+    # [2026-10-03] Content shapes, checked after the label branch on purpose: a
+    # <th> column header is short and would satisfy none of these, but hoisting
+    # them above would reclassify every header as data. Each requires the absence
+    # of sentence punctuation, so a genuine sentence always falls through to
+    # prose below.
+    if KEY_VALUE_RUN.match(text):
+        return "data"
+    if TRAILING_NUMBER.match(text):
+        return "data"
+    if IDENTIFIER.match(text):
+        return "data"
     if VALUE_ONLY.match(text) or MARKET_NAME.match(text):
         return "data"
     if SENTENCEY.search(text):
@@ -180,7 +382,12 @@ def looks_like_prose(text: str) -> bool:
     prose that happens to sit in a <b>. A lower-case function word or a finite
     verb is the signal, because neither appears in a real title.
     """
-    stripped = text.strip()
+    # [2026-10-03] classify() is handed the RAW slice of the document, so an
+    # apostrophe arrives as "&#x27;" and "haven't" would tokenise as
+    # ["haven", "x", "t"] with no finite verb in it. That silently demoted real
+    # sentences to labels — the scraped green flags are the visible case. The
+    # entities are decoded first so the verb is the verb.
+    stripped = html.unescape(text).strip()
     if not stripped or not SENTENCEY.search(stripped):
         return False
     words = re.findall(r"[A-Za-z']+", stripped.lower())
@@ -234,6 +441,10 @@ class _Open:
     def is_payload(self) -> bool:
         return self.tag in NON_PROSE_TAGS
 
+    @property
+    def is_raw_text(self) -> bool:
+        return self.tag in RAW_TEXT_TAGS
+
 def tag_document(html: str) -> str:
     """Return the document with a data-ste attribute on every text-bearing element."""
     out: list[str] = []
@@ -241,11 +452,27 @@ def tag_document(html: str) -> str:
     pos = 0
 
     for match in _TAG.finditer(html):
+        # [2026-10-03] Inside a raw-text element the scanner is looking at a
+        # string literal, not markup. "<script>var x = "<p>hi</p>";</script>"
+        # used to open a real <p> on the stack, and the next text node was then
+        # stamped inside the script, which corrupts it. A raw-text element is
+        # therefore skipped wholesale: its body and its close tag are copied
+        # through untouched.
+        if stack and stack[-1].is_raw_text:
+            closing, tag = match.group(1), match.group(2)
+            out.append(html[pos : match.end()])
+            pos = match.end()
+            if closing and tag == stack[-1].tag:
+                del stack[len(stack) - 1 :]
+            continue
+
         text = html[pos : match.start()]
         if text.strip() and stack and not stack[-1].is_payload:
             innermost = stack[-1]
             if not innermost.kind:
-                innermost.kind = classify(innermost.tag, innermost.attrs, text)
+                innermost.kind = classify(
+                    innermost.tag, innermost.attrs, text, _parent_kind(stack)
+                )
                 _rewrite(out, innermost)
         out.append(text)
         pos = match.end()
@@ -267,7 +494,9 @@ def tag_document(html: str) -> str:
     if tail.strip() and stack and not stack[-1].is_payload:
         innermost = stack[-1]
         if not innermost.kind:
-            innermost.kind = classify(innermost.tag, innermost.attrs, tail)
+            innermost.kind = classify(
+                innermost.tag, innermost.attrs, tail, _parent_kind(stack)
+            )
             _rewrite(out, innermost)
     out.append(tail)
 

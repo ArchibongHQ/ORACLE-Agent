@@ -14,7 +14,10 @@ describe("[E8] webGateStatus — the v3 W state machine", () => {
     const g = webGateStatus(0, 5);
     expect(g.status).toBe("BLOCKED");
     expect(g.label).toBe("BLOCKED");
-    expect(g.reason).toMatch(/never synthes/i);
+    // [2026-10-03 STE] Was /never synthes/i. The reason is now controlled
+    // English, and the point of the line is unchanged: ORACLE states the
+    // absence and does not fill it in.
+    expect(g.reason).toContain("ORACLE does not create data.");
   });
 
   it("full selection coverage ⇒ VERIFIED", () => {

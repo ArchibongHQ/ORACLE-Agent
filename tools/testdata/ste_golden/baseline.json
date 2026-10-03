@@ -1,0 +1,30 @@
+{
+  "errors_by_rule": {
+    "G1": 5,
+    "G3": 3,
+    "G4": 353,
+    "J1": 27,
+    "N1": 363,
+    "N3": 338,
+    "S2": 9,
+    "S5": 177,
+    "W1": 2828,
+    "W2": 320,
+    "W4": 212
+  },
+  "generated_at": "2026-10-03T08:26:04Z",
+  "nodes_linted": 38938,
+  "nodes_untagged": 0,
+  "notes": [],
+  "report": "oracle-top39-bets-2026-09-30.html.gz",
+  "report_bytes": 546582,
+  "schema": 1,
+  "seconds": {
+    "lint": 2.344,
+    "tag": 1.072,
+    "total": 3.417
+  },
+  "total_errors": 4635,
+  "w1_enabled": true,
+  "warnings": 5
+}

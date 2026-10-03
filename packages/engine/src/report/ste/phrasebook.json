@@ -196,7 +196,7 @@
   },
   "veto.negative_ev": {
     "type": "descriptive",
-    "text": "The engine did not select {market}. The expected value (EV) is {ev|signed_pct0} percent at the offered price.",
+    "text": "The engine did not select {market}. The expected value (EV) is {ev|signed_pct0} at the offered price.",
     "params": {
       "market": "verbatim",
       "ev": "signed_pct0"
@@ -208,7 +208,7 @@
   },
   "veto.base_rate_divergence": {
     "type": "descriptive",
-    "text": "The engine did not select {market}. The model probability is {model|pct1} percent. The league base rate is {base|pct1} percent.",
+    "text": "The engine did not select {market}. The model probability is {model|pct1}. The league base rate is {base|pct1}.",
     "params": {
       "market": "verbatim",
       "model": "pct1",
@@ -222,7 +222,7 @@
   },
   "veto.base_rate_early_season": {
     "type": "descriptive",
-    "text": "The engine did not select {market}. The model probability of {model|pct1} percent is outside the range near the league base rate of {base|pct1} percent.",
+    "text": "The engine did not select {market}. The model probability of {model|pct1} is outside the range near the league base rate of {base|pct1}.",
     "params": {
       "market": "verbatim",
       "model": "pct1",
@@ -324,7 +324,7 @@
   },
   "gate.draw_probability": {
     "type": "descriptive",
-    "text": "The gate failed. The model probability of a draw is {p|pct1} percent. The gate needs a lower probability.",
+    "text": "The gate failed. The model probability of a draw is {p|pct1}. The gate needs a lower probability.",
     "params": {
       "p": "pct1"
     },
@@ -334,7 +334,7 @@
   },
   "gate.model_below_half": {
     "type": "descriptive",
-    "text": "The gate failed. The model probability of {side} is {p|pct0} percent. The gate needs more than 50 percent.",
+    "text": "The gate failed. The model probability of {side} is {p|pct0}. The gate needs more than 50 percent.",
     "params": {
       "side": "verbatim",
       "p": "pct0"
@@ -394,7 +394,7 @@
   },
   "gate.audit_flagged": {
     "type": "descriptive",
-    "text": "The engine flagged this row. The model probability is {model|pct0} percent. The raw market probability is {market|pct0} percent. The engine did not remove this row.",
+    "text": "The engine flagged this row. The model probability is {model|pct0}. The raw market probability is {market|pct0}. The engine did not remove this row.",
     "params": {
       "model": "pct0",
       "market": "pct0"
@@ -450,7 +450,7 @@
   },
   "flag.fast_starters": {
     "type": "descriptive",
-    "text": "The teams score {share|pct0} percent of the goals in the first half.",
+    "text": "The teams score {share|pct0} of the goals in the first half.",
     "params": {
       "share": "pct0"
     },
@@ -460,7 +460,7 @@
   },
   "flag.second_half_sides": {
     "type": "descriptive",
-    "text": "The teams score {share|pct0} percent of the goals in the second half.",
+    "text": "The teams score {share|pct0} of the goals in the second half.",
     "params": {
       "share": "pct0"
     },
@@ -522,7 +522,7 @@
   },
   "flag.btts_friendly": {
     "type": "descriptive",
-    "text": "The teams score in {share|pct0} percent of the matches at this venue.",
+    "text": "The teams score in {share|pct0} of the matches at this venue.",
     "params": {
       "share": "pct0"
     },
@@ -532,7 +532,7 @@
   },
   "flag.home_clean_sheet": {
     "type": "descriptive",
-    "text": "The home team keeps a clean sheet in {share|pct0} percent of the matches.",
+    "text": "The home team keeps a clean sheet in {share|pct0} of the matches.",
     "params": {
       "share": "pct0"
     },
@@ -542,7 +542,7 @@
   },
   "flag.away_clean_sheet": {
     "type": "descriptive",
-    "text": "The away team keeps a clean sheet in {share|pct0} percent of the matches.",
+    "text": "The away team keeps a clean sheet in {share|pct0} of the matches.",
     "params": {
       "share": "pct0"
     },
@@ -582,7 +582,7 @@
   },
   "baserate.chain": {
     "type": "descriptive",
-    "text": "The league base rate for Over 2.5 Goals is {base|pct1} percent. The model probability is {model|pct1} percent. The basis is {basis}.",
+    "text": "The league base rate for Over 2.5 Goals is {base|pct1}. The model probability is {model|pct1}. The basis is {basis}.",
     "params": {
       "base": "pct1",
       "model": "pct1",

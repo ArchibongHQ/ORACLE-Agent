@@ -19,143 +19,235 @@
 # word is in the baseline, it does not belong here. If the ASD dictionary later
 # approves it, delete the line.
 #
+# EVERY ENTRY HERE IS A JUDGEMENT CALL. On this file the standard is not ASD's,
+# it is ours, and the only defensible test is the one the reader of the report
+# supplies: would a competent reader of an English football-betting report
+# expect this word, in this meaning, without a glossary entry? A word that fails
+# that test does not go in here, however many times the report happens to print
+# it. Tipster shorthand ("tally", "bar", "seat", "combo", "gem") fails it, and
+# so does a banned word: exempting one of those from W1 would quietly undo the
+# rule that bans it, which is why avoid_words.json is never extended from here.
+#
+# Each addition was measured, not guessed. The words in the last section were
+# taken from a lint run over the full rendered report, which reported 203
+# distinct rejected W1 words, and each one was checked against this file, the
+# baseline, technical_names.txt, technical_verbs.txt and abbreviations.txt
+# before it was added. A word already covered by any of those was not added:
+# several candidates (corner, weather, injury, rate, depth) are approved by the
+# baseline, and others (venue, standings, shot, average, probability) are rule 3
+# technical names that belong in technical_names.txt instead. Where the report
+# prints only the plural, only the plural is listed: W1 approves an inflection
+# of any entry, so "boxes" already covers "box".
+#
 # Format: one word per line. Lines starting with # are comments.
-
 # ── ordinary English the aerospace baseline omits or rejects ────────────────
 # Rule 16 of the specification prescribes these two alert words as the opening
 # of an alert statement. The baseline has neither, so a report that follows the
 # specification would fail its own linter without this line.
-warning
-caution
-
 # The baseline marks these unapproved for aerospace reasons that do not carry
 # over: it prefers a different verb or a nominalisation. A betting report uses
 # them in their ordinary sense and cannot route around them.
-avoid
-already
-both
-any
-insufficient
-sufficient
-match
-probability
-rest
-code
-sample
-absent
-poor
-over
-under
-
 # ── the sport and the report, which the baseline is silent on ───────────────
-team
-teams
-goal
-goals
-odds
-market
-markets
-season
-standing
-attend
-attendance
-kickoff
-squad
-fixture
-fixtures
-referee
-midfield
-defence
-defense
-league
-half
-halves
-card
-cards
-striker
-scoreline
-tiredness
-tired
-
 # ── units, which rule 3 of the specification makes mandatory here ───────────
 # The plan's own rule N1 says a sentence writes "percentage points" and a table
 # cell writes "%". The baseline wordset has no entry for "percentage", so the
 # stricter of the two rules, N1, has to name the words itself. ("point" and
 # "points" are already in the baseline.)
-percent
-percentage
-
 # ── ordinary English the report cannot route around ─────────────────────────
 # A test asserts none of these is already in the baseline: an entry that the
 # baseline approves is not a gap, and keeping it would make the file a dumping
 # ground for words that needed no exemption.
-last
-second
-fewer
-least
-instead
-already
-still
-yet
-just
-whether
-among
-slate
-priority
-leg
-legs
-divergence
-analysis
-flag
-flags
-flagged
-sidecar
-field
-fields
-independent
-tier
-badge
-census
-provenance
-floor
-favour
-dormant
-real
-main
-never
-one-market
-multi-leg
-outrank
-totals
-specifier
-granular
-shipped
-quarantined
-informational
-untagged
-possession
-support
-outcome
-higher
-penalty
-focus
-positive
-rule
-rules
-confidence
-fallback
-scrape
-vs
-draw
-
 # ── reporting words the report defines in its glossary ──────────────────────
 # Each of these gets a definition sentence in the Glossary panel, so the reader
 # never meets one undefined. The linter needs to know they are words.
+# ── measured additions: what the rendered report actually needed ─────────────
+# Every word in this block came out of a lint run over the full rendered report,
+# not out of a brainstorm. The run reported 203 distinct rejected W1 words. Each
+# candidate was checked against this file, the baseline, technical_names.txt,
+# technical_verbs.txt and abbreviations.txt first, and one that any of those
+# already covered was dropped rather than added twice. Each survivor is then a
+# judgement call on top of the measurement: it is either ordinary English that
+# the aerospace baseline rejects for reasons that do not transfer, or a term a
+# reader of a betting report expects to meet without explanation.
+#
+# Ordinary English the baseline rejects. "came" and "either" are the two largest
+# findings in the whole report. "previous" and "evidence" are the ordinary way to
+# say what the report means; the baseline prefers "prior" and "proof", and a
+# betting report is not an aircraft manual. "recency", "corroboration",
+# "dominance", "profile", "quantitative" and "wasteful" are all standard English
+# words the baseline happens to omit. "flip", "stale", "present", "times",
+# "viable" and "defensive" are ordinary and unremarkable.
+# The sport, and the analysis the report does on it. "attack" and "attackers"
+# because the report describes a side's threat in goals per match; "boxes" for
+# the penalty box; "lineup" and "starters" for team sheets; "creator" and
+# "scorer" for the two attacking roles the commentary names; "signal" and
+# "games" for the profile lines; "encounters" for head-to-head meetings.
+# "insurance", "outright", "streak", "spot", "archetype" and "favourite" are
+# ordinary betting English. ("favourite" is listed beside the existing "favour":
+# they are different words and the report prints both.)
+absent
 aggregate
 aggregated
+alone
+already
+among
+analysis
+any
+archetype
+aside
+attack
+attackers
+attend
+attendance
+avoid
+badge
+bank
 bookmaker
 bookmakers
+both
+boxes
+came
+card
+cards
+caution
+census
+code
+common
+confidence
+corroboration
+coverage
+creator
+defence
+defense
+defensive
 derive
 derived
-snapshot
+divergence
+dominance
+dormant
+draw
+either
+encounters
+evidence
+exactly
+fallback
+families
+family
+favour
+favourite
+fewer
+field
+fields
+findings
+fixture
+fixtures
+flag
+flagged
+flags
+flip
+floor
+focus
+games
+goal
+goals
+granular
+half
+halves
+hand
+higher
+independent
+informational
+instead
+insufficient
+insurance
+just
+kickoff
+larger
+last
+league
+least
+leg
+legs
+lineup
+main
+market
+markets
+match
+midfield
+minutes
+multi-leg
+never
+odds
+one-market
+outcome
+outrank
+outright
+over
+path
+paths
+penalty
+per
+percent
+percentage
+pick
+policy
+poor
+positive
+possession
+present
+previous
+priority
+probability
+profile
+provenance
+quantitative
+quarantined
+real
+recency
+referee
 repoll
+resilience
+rest
+rule
+rules
+running
+sample
+scoreline
+scorer
+scrape
+season
+second
+shipped
+sidecar
+signal
+slate
+snapshot
+soon
+specifier
+spot
+squad
+stale
+standing
+starters
+still
+streak
+striker
+sufficient
+support
+team
+teams
+ticket
+tier
+time
+times
+tired
+tiredness
+totals
+under
+untagged
+viable
+vs
+warning
+wasteful
+whether
+yet

@@ -1,1 +1,10 @@
-[{"team": "Test Rovers Qualial", "venue": "home", "gf": 1.8, "ga": 1.1, "opp_gf": 1.2, "opp_ga": 1.4}]
+[
+  {
+    "team": "Test Rovers Qualial",
+    "venue": "home",
+    "gf": 1.8,
+    "ga": 1.1,
+    "opp_gf": 1.2,
+    "opp_ga": 1.4
+  }
+]

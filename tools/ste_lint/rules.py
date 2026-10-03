@@ -10,7 +10,9 @@ J1 no jargon.
 
 The verb lexicon below is a project-authored subset, not the ASD dictionary.
 It exists so the tense and voice rules keep working in CI, where the licensed
-dictionary is absent. It covers the verbs this report's prose actually uses.
+dictionary is absent. It is deliberately incomplete: it holds the verbs this
+report's prose reaches. When a rule fires on a sentence a reader calls complete,
+the verb is missing from the list and belongs in it.
 """
 from __future__ import annotations
 
@@ -49,7 +51,12 @@ class Violation:
 # ── the small closed-class lexicons the rules need ──────────────────────────
 
 # Base-form verbs used by the report, plus the auxiliaries the tense rules need.
-# This is a project list, not the ASD dictionary.
+# This is a project list, not the ASD dictionary, and it is incomplete by
+# construction: it holds the verbs the report's prose already reaches, not every
+# verb in English. Roughly a quarter of its entries are never used by this
+# report while the verbs it does use have been missing, so padding the list is
+# not the repair. When G4 fires on a sentence a reader calls complete, the verb
+# is missing here, and the word belongs in this list.
 COMMON_VERBS = frozenset(
     """
 accept add adjust advise affect agree aim allow analyse analyze apply approve arrive ask
@@ -78,6 +85,7 @@ throw tie touch train transfer translate travel treat trust try turn understand
 undertake update upgrade use vary verify view visit wait want warn watch weigh
     win wish work worry write
     come group grow matter mind name own point rest wear wonder deal face care
+    appear block diverge flip lack
 """.split()
 )
 
@@ -149,8 +157,21 @@ MARKET_ABBREVIATIONS = frozenset(
 # rejected them too.
 CODE_SHAPE = re.compile(r"^(?=.*\d)[A-Z0-9][A-Z0-9\-_/:]*$")
 
+# A possessive is not a contraction. "Netherlands's away record",
+# "Bray Wanderers's home game" and "the page's own boards" are nouns with a mark
+# of possession, and the old pattern had "'s" in the contraction tail next to
+# re/ve/ll/d/m, so G3 read every one of them as "is" and fired on every team
+# name in the report. The only thing that separates the two spellings is the
+# word in front of the mark: a possessive follows a noun, a contraction follows
+# a pronoun or a determiner. So "'s" counts as a contraction only after that
+# closed set. "it's", "that's", "there's", "here's", "who's" and "let's" still
+# fire, and "side's", "SportyBet's" and "O'Brien's" no longer do.
+CONTRACTION_HOSTS = "it|that|there|he|she|what|who|where|here|let|one"
+
 CONTRACTIONS = re.compile(
-    r"\b\w+(?:n't|(?<=\w)'(?:re|ve|ll|d|m|s))\b", re.IGNORECASE
+    r"\b\w+(?:n't|(?<=\w)'(?:re|ve|ll|d|m))\b"
+    r"|\b(?:" + CONTRACTION_HOSTS + r")'s\b",
+    re.IGNORECASE,
 )
 
 ING_FORM = re.compile(r"^[a-z]{3,}ing$")
@@ -197,15 +218,19 @@ PASSIVE = re.compile(
 
 PARTICIPLE_SUFFIX = re.compile(r"^[a-z]{2,}(?:ed|en)$", re.IGNORECASE)
 
-# Irregular past participles and past forms that do not end in -ed/-en.
+# Irregular past participles and past forms that do not end in -ed/-en. The base
+# forms live in COMMON_VERBS and this list has to carry their pasts, because
+# neither the base nor the past is recognisable from the other: "come" says
+# nothing about "came". "came", "ran", "saw", "took" and "grew" were absent, so
+# G4 called "the goals came from wasteful finishing" a fragment.
 IRREGULAR_VERB_FORMS = frozenset(
     """
-    been born bought brought built caught chose chosen come did done drew drawn
-    driven ate eaten fell fallen felt fought found flown forgot forgotten gave
-    given gone grew grown heard held hidden hit kept knew known laid led left
-    lost made meant met paid put read said seen sent set shot shown shut sold
-    sought spent stood struck swam swum taken thought told understood won wore
-    worn written
+    been born bought brought built came caught chose chosen come did done drew
+    drawn driven ate eaten fell fallen felt fought found flown forgot forgotten
+    gave given gone grew grown heard held hidden hit kept knew known laid led
+    left lost made meant met paid put ran read said saw seen sent set shot shown
+    shut sold sought spent stood struck swam swum taken thought took told
+    understood won wore worn written
     """.split()
 )
 
@@ -259,7 +284,7 @@ class Context:
 
     def is_verb(self, word: str) -> bool:
         """True for a base form or a third-person form of a known verb."""
-        w = word.lower()
+        w = _lookup_key(word)
         if w in COMMON_VERBS or w in self.technical_verbs:
             return True
         for stem in _third_person_stems(w):
@@ -274,7 +299,7 @@ class Context:
         a domain verb, does not count. "Value against the de-vigged market
         price." must read as a fragment, so "price" cannot rescue it.
         """
-        w = word.lower()
+        w = _lookup_key(word)
         if w in COMMON_VERBS or w in BE_VERBS or w in AUXILIARIES or w in MODALS_BANNED:
             return True
         if w in IRREGULAR_VERB_FORMS:
@@ -284,6 +309,42 @@ class Context:
         if self.is_verb(w):
             return True
         return bool(PARTICIPLE_SUFFIX.match(w))
+
+    def is_conjugated_verb(self, word: str) -> bool:
+        """True for a finite verb form, and false for a bare base form.
+
+        G4 has to tell a description that drops its subject from a label that
+        happens to be spelled like one. The report emits labels on the words
+        this rule would otherwise call subjects — "Rest edge home (+181.0d)"
+        from the engine's edge chips, "Round only at display: every number on
+        this card ..." from the governance panel — and "rest", "round", "form",
+        "draw" and "base" are all in COMMON_VERBS, so the subject test read each
+        chip as a sentence with no subject. What separates them from the real
+        defect is conjugation. "Survives on 5 sources." opens on a finite verb,
+        a third-person form. "Round only at display: ..." opens on a base form,
+        which is an imperative, and STE allows an instruction to open on a verb.
+        """
+        w = _lookup_key(word)
+        if not w or w in COMMON_VERBS or w in self.technical_verbs:
+            return False
+        return any(
+            stem in COMMON_VERBS or stem in self.technical_verbs
+            for stem in _third_person_stems(w)
+        )
+
+
+# The tokenizer keeps punctuation that its word pattern cannot absorb, so a
+# token arrives as "(need", "'edge" or "[Dundalk". A reader sees one word there
+# and a lexicon has to be able to find it, so every lookup in this module
+# normalises through this. Stripping a leading bracket is not a relaxation: it
+# is the difference between recognising "(need >= 2: ...)" as a sentence with a
+# verb in it and reading it as a sentence without one.
+_LEXICON_TRIM = "()[]{}\"'`,;:.\u2019\u201d"
+
+
+def _lookup_key(word: str) -> str:
+    """The word a lexicon would know, with surrounding punctuation removed."""
+    return word.strip(_LEXICON_TRIM).lower()
 
 
 def _third_person_stems(word: str) -> tuple[str, ...]:
@@ -367,15 +428,30 @@ def _inflections(word: str) -> tuple[str, ...]:
 def _is_approved(word: str, ctx: Context) -> bool:
     """True when the word, or an inflection of it, is in scope for this report.
 
-    Five sources, in the order the specification allows them: the baseline
-    dictionary, the project's domain extension, technical names, technical
-    verbs, and the closed-class grammar words the rules themselves define.
+    Every source the specification allows: the baseline dictionary, the
+    project's domain extension, technical names, technical verbs, the approved
+    abbreviations, the report's own noun list, and the closed-class grammar
+    words the rules themselves define.
+
+    ``ctx.abbreviations`` was missing, so W1 rejected "h2h" some 200-odd times
+    while ``wordlists/abbreviations.txt`` listed it and N1 already treated it as
+    approved. Adding it here only settles W1; N1 still holds an abbreviation to
+    the definition form at first use.
+
+    ``ctx.nouns`` is the set W5 and G5 already treat as the nouns of this
+    report. ``lint.py`` builds it as ``technical_names | BASE_NOUNS |
+    domain_words``, and the other two are consulted here already, so this line
+    adds exactly BASE_NOUNS and nothing else. That is the set holding "signal",
+    "line" and "time", which W1 rejected while the noun rules read them as
+    nouns — one word, two verdicts, from one linter.
     """
     candidates = (word,) + _inflections(word)
     return any(
         c in ctx.approved
         or c in ctx.domain_words
         or c in ctx.technical_names
+        or c in ctx.abbreviations
+        or c in ctx.nouns
         or c in ctx.technical_verbs
         or c in COMMON_VERBS
         or c in BE_VERBS
@@ -608,6 +684,17 @@ def _expand(word: str) -> str:
         "they're": "they are",
         "we're": "we are",
         "you're": "you are",
+        # The "'s" forms that really are contractions, from CONTRACTION_HOSTS.
+        # A possessive never reaches here now, so each row is a true expansion
+        # rather than a guess.
+        "he's": "he is",
+        "she's": "she is",
+        "what's": "what is",
+        "who's": "who is",
+        "where's": "where is",
+        "here's": "here is",
+        "one's": "one is",
+        "let's": "let us",
     }
     return table.get(word.lower(), "write the full form")
 
@@ -620,7 +707,9 @@ def g4_no_omitted_words(ctx: Context) -> list[Violation]:
 
     Two ways to fail: no verb at all, or a description that opens on the verb
     and so drops its subject ("Survives on 5 sources."). An instruction is
-    allowed to open on a verb, so the subject test skips procedural text.
+    allowed to open on a verb, so the subject test skips procedural text, and it
+    only runs on a conjugated opener, because the report's labels and chips open
+    on bare base forms. See ``Context.is_conjugated_verb``.
     """
     if len(ctx.tokens) < 2:
         return [
@@ -646,7 +735,7 @@ def g4_no_omitted_words(ctx: Context) -> list[Violation]:
         (t for t in ctx.tokens if not t.label),
         ctx.tokens[0],
     )
-    if ctx.kind != "procedural" and ctx.is_verb(opener.text):
+    if ctx.kind != "procedural" and ctx.is_conjugated_verb(opener.text):
         return [
             ctx.hit(
                 "G4",

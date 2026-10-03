@@ -5,38 +5,198 @@
     "updatedUtc": "2026-09-04T12:00:00Z"
   },
   "fields": {
-    "fixtureId":  { "primary": "sportybet:pcUpcomingEvents", "fallbacks": ["sidecar", "feed"], "priority": ["sportybet:pcUpcomingEvents", "feed", "sidecar"], "ttlMinutes": 1440 },
-    "eventId":    { "primary": "sportybet:pcUpcomingEvents", "fallbacks": ["feed", "sidecar"], "priority": ["sportybet:pcUpcomingEvents", "feed", "sidecar"], "ttlMinutes": 1440 },
-    "league":     { "primary": "sportybet:pcUpcomingEvents", "fallbacks": ["sidecar"], "priority": ["sportybet:pcUpcomingEvents", "sidecar"], "ttlMinutes": 1440 },
-    "leagueId":   { "primary": "sportybet:pcUpcomingEvents", "fallbacks": ["sidecar"], "priority": ["sportybet:pcUpcomingEvents", "sidecar"], "ttlMinutes": 1440 },
-    "home":       { "primary": "sportybet:pcUpcomingEvents", "fallbacks": ["sidecar"], "priority": ["sportybet:pcUpcomingEvents", "sidecar"], "ttlMinutes": 1440 },
-    "away":       { "primary": "sportybet:pcUpcomingEvents", "fallbacks": ["sidecar"], "priority": ["sportybet:pcUpcomingEvents", "sidecar"], "ttlMinutes": 1440 },
-    "kickoff_utc": { "primary": "sportybet:pcUpcomingEvents", "fallbacks": ["sidecar", "espn"], "priority": ["sportybet:pcUpcomingEvents", "sidecar", "espn"], "ttlMinutes": 1440 },
-    "marketCount": { "primary": "sportybet:pcUpcomingEvents", "fallbacks": ["sidecar"], "priority": ["sportybet:pcUpcomingEvents", "sidecar"], "ttlMinutes": 240 },
-    "odds.home":  { "primary": "sportybet:factsCenter", "fallbacks": ["sharps", "football-data"], "priority": ["sportybet:factsCenter", "sharps", "football-data"], "ttlMinutes": 30 },
-    "odds.draw":  { "primary": "sportybet:factsCenter", "fallbacks": ["sharps", "football-data"], "priority": ["sportybet:factsCenter", "sharps", "football-data"], "ttlMinutes": 30 },
-    "odds.away":  { "primary": "sportybet:factsCenter", "fallbacks": ["sharps", "football-data"], "priority": ["sportybet:factsCenter", "sharps", "football-data"], "ttlMinutes": 30 },
-    "odds.over25": { "primary": "sportybet:factsCenter", "fallbacks": ["football-data"], "priority": ["sportybet:factsCenter", "football-data"], "ttlMinutes": 60 },
-    "odds.bttsYes": { "primary": "sportybet:factsCenter", "fallbacks": [], "priority": ["sportybet:factsCenter"], "ttlMinutes": 60 },
-    "odds.closing.home": { "primary": "sportybet:factsCenter", "fallbacks": ["sharps"], "priority": ["sharps", "sportybet:factsCenter"], "ttlMinutes": 15 },
-    "odds.closing.draw": { "primary": "sportybet:factsCenter", "fallbacks": ["sharps"], "priority": ["sharps", "sportybet:factsCenter"], "ttlMinutes": 15 },
-    "odds.closing.away": { "primary": "sportybet:factsCenter", "fallbacks": ["sharps"], "priority": ["sharps", "sportybet:factsCenter"], "ttlMinutes": 15 },
-    "odds.sharp.home": { "primary": "sharps", "fallbacks": ["football-data"], "priority": ["sharps", "football-data"], "ttlMinutes": 30 },
-    "odds.sharp.draw": { "primary": "sharps", "fallbacks": ["football-data"], "priority": ["sharps", "football-data"], "ttlMinutes": 30 },
-    "odds.sharp.away": { "primary": "sharps", "fallbacks": ["football-data"], "priority": ["sharps", "football-data"], "ttlMinutes": 30 },
-    "stats.goals.home.avg_scored": { "primary": "gismo:stats.fn.sportradar.com", "fallbacks": ["sidecar"], "priority": ["gismo:stats.fn.sportradar.com", "sidecar"], "ttlMinutes": 1440 },
-    "stats.goals.away.avg_conceded": { "primary": "gismo:stats.fn.sportradar.com", "fallbacks": ["sidecar"], "priority": ["gismo:stats.fn.sportradar.com", "sidecar"], "ttlMinutes": 1440 },
-    "stats.standings.home.gf": { "primary": "gismo:stats.fn.sportradar.com", "fallbacks": ["sidecar"], "priority": ["gismo:stats.fn.sportradar.com", "sidecar"], "ttlMinutes": 1440 },
-    "stats.standings.away.ga": { "primary": "gismo:stats.fn.sportradar.com", "fallbacks": ["sidecar"], "priority": ["gismo:stats.fn.sportradar.com", "sidecar"], "ttlMinutes": 1440 },
-    "stats.lineup.home.formation": { "primary": "gismo:stats_match_lineup", "fallbacks": [], "priority": ["gismo:stats_match_lineup"], "ttlMinutes": 120 },
-    "stats.topAssists.home": { "primary": "gismo:stats_season_topassists", "fallbacks": [], "priority": ["gismo:stats_season_topassists"], "ttlMinutes": 10080 },
-    "stats.teamProfiles.home.stadium": { "primary": "gismo:stats_team_info", "fallbacks": [], "priority": ["gismo:stats_team_info"], "ttlMinutes": 43200 },
-    "xg.home.xgf": { "primary": "understat", "fallbacks": ["fbref", "gismo:proxy"], "priority": ["understat", "fbref", "gismo:proxy"], "ttlMinutes": 10080 },
-    "xg.away.xgf": { "primary": "understat", "fallbacks": ["fbref", "gismo:proxy"], "priority": ["understat", "fbref", "gismo:proxy"], "ttlMinutes": 10080 },
-    "weather.temp_c": { "primary": "open-meteo", "fallbacks": [], "priority": ["open-meteo"], "ttlMinutes": 180 },
-    "referee.name": { "primary": "transfermarkt", "fallbacks": ["fbref"], "priority": ["transfermarkt", "fbref"], "ttlMinutes": 720 },
-    "liveInjuries.home.count": { "primary": "api-football", "fallbacks": ["gismo:injuries"], "priority": ["api-football", "gismo:injuries"], "ttlMinutes": 120 },
-    "newsIntel.headlines": { "primary": "rss", "fallbacks": ["google-ai", "transfermarkt"], "priority": ["rss", "google-ai", "transfermarkt"], "ttlMinutes": 360 }
+    "fixtureId": {
+      "primary": "sportybet:pcUpcomingEvents",
+      "fallbacks": ["sidecar", "feed"],
+      "priority": ["sportybet:pcUpcomingEvents", "feed", "sidecar"],
+      "ttlMinutes": 1440
+    },
+    "eventId": {
+      "primary": "sportybet:pcUpcomingEvents",
+      "fallbacks": ["feed", "sidecar"],
+      "priority": ["sportybet:pcUpcomingEvents", "feed", "sidecar"],
+      "ttlMinutes": 1440
+    },
+    "league": {
+      "primary": "sportybet:pcUpcomingEvents",
+      "fallbacks": ["sidecar"],
+      "priority": ["sportybet:pcUpcomingEvents", "sidecar"],
+      "ttlMinutes": 1440
+    },
+    "leagueId": {
+      "primary": "sportybet:pcUpcomingEvents",
+      "fallbacks": ["sidecar"],
+      "priority": ["sportybet:pcUpcomingEvents", "sidecar"],
+      "ttlMinutes": 1440
+    },
+    "home": {
+      "primary": "sportybet:pcUpcomingEvents",
+      "fallbacks": ["sidecar"],
+      "priority": ["sportybet:pcUpcomingEvents", "sidecar"],
+      "ttlMinutes": 1440
+    },
+    "away": {
+      "primary": "sportybet:pcUpcomingEvents",
+      "fallbacks": ["sidecar"],
+      "priority": ["sportybet:pcUpcomingEvents", "sidecar"],
+      "ttlMinutes": 1440
+    },
+    "kickoff_utc": {
+      "primary": "sportybet:pcUpcomingEvents",
+      "fallbacks": ["sidecar", "espn"],
+      "priority": ["sportybet:pcUpcomingEvents", "sidecar", "espn"],
+      "ttlMinutes": 1440
+    },
+    "marketCount": {
+      "primary": "sportybet:pcUpcomingEvents",
+      "fallbacks": ["sidecar"],
+      "priority": ["sportybet:pcUpcomingEvents", "sidecar"],
+      "ttlMinutes": 240
+    },
+    "odds.home": {
+      "primary": "sportybet:factsCenter",
+      "fallbacks": ["sharps", "football-data"],
+      "priority": ["sportybet:factsCenter", "sharps", "football-data"],
+      "ttlMinutes": 30
+    },
+    "odds.draw": {
+      "primary": "sportybet:factsCenter",
+      "fallbacks": ["sharps", "football-data"],
+      "priority": ["sportybet:factsCenter", "sharps", "football-data"],
+      "ttlMinutes": 30
+    },
+    "odds.away": {
+      "primary": "sportybet:factsCenter",
+      "fallbacks": ["sharps", "football-data"],
+      "priority": ["sportybet:factsCenter", "sharps", "football-data"],
+      "ttlMinutes": 30
+    },
+    "odds.over25": {
+      "primary": "sportybet:factsCenter",
+      "fallbacks": ["football-data"],
+      "priority": ["sportybet:factsCenter", "football-data"],
+      "ttlMinutes": 60
+    },
+    "odds.bttsYes": {
+      "primary": "sportybet:factsCenter",
+      "fallbacks": [],
+      "priority": ["sportybet:factsCenter"],
+      "ttlMinutes": 60
+    },
+    "odds.closing.home": {
+      "primary": "sportybet:factsCenter",
+      "fallbacks": ["sharps"],
+      "priority": ["sharps", "sportybet:factsCenter"],
+      "ttlMinutes": 15
+    },
+    "odds.closing.draw": {
+      "primary": "sportybet:factsCenter",
+      "fallbacks": ["sharps"],
+      "priority": ["sharps", "sportybet:factsCenter"],
+      "ttlMinutes": 15
+    },
+    "odds.closing.away": {
+      "primary": "sportybet:factsCenter",
+      "fallbacks": ["sharps"],
+      "priority": ["sharps", "sportybet:factsCenter"],
+      "ttlMinutes": 15
+    },
+    "odds.sharp.home": {
+      "primary": "sharps",
+      "fallbacks": ["football-data"],
+      "priority": ["sharps", "football-data"],
+      "ttlMinutes": 30
+    },
+    "odds.sharp.draw": {
+      "primary": "sharps",
+      "fallbacks": ["football-data"],
+      "priority": ["sharps", "football-data"],
+      "ttlMinutes": 30
+    },
+    "odds.sharp.away": {
+      "primary": "sharps",
+      "fallbacks": ["football-data"],
+      "priority": ["sharps", "football-data"],
+      "ttlMinutes": 30
+    },
+    "stats.goals.home.avg_scored": {
+      "primary": "gismo:stats.fn.sportradar.com",
+      "fallbacks": ["sidecar"],
+      "priority": ["gismo:stats.fn.sportradar.com", "sidecar"],
+      "ttlMinutes": 1440
+    },
+    "stats.goals.away.avg_conceded": {
+      "primary": "gismo:stats.fn.sportradar.com",
+      "fallbacks": ["sidecar"],
+      "priority": ["gismo:stats.fn.sportradar.com", "sidecar"],
+      "ttlMinutes": 1440
+    },
+    "stats.standings.home.gf": {
+      "primary": "gismo:stats.fn.sportradar.com",
+      "fallbacks": ["sidecar"],
+      "priority": ["gismo:stats.fn.sportradar.com", "sidecar"],
+      "ttlMinutes": 1440
+    },
+    "stats.standings.away.ga": {
+      "primary": "gismo:stats.fn.sportradar.com",
+      "fallbacks": ["sidecar"],
+      "priority": ["gismo:stats.fn.sportradar.com", "sidecar"],
+      "ttlMinutes": 1440
+    },
+    "stats.lineup.home.formation": {
+      "primary": "gismo:stats_match_lineup",
+      "fallbacks": [],
+      "priority": ["gismo:stats_match_lineup"],
+      "ttlMinutes": 120
+    },
+    "stats.topAssists.home": {
+      "primary": "gismo:stats_season_topassists",
+      "fallbacks": [],
+      "priority": ["gismo:stats_season_topassists"],
+      "ttlMinutes": 10080
+    },
+    "stats.teamProfiles.home.stadium": {
+      "primary": "gismo:stats_team_info",
+      "fallbacks": [],
+      "priority": ["gismo:stats_team_info"],
+      "ttlMinutes": 43200
+    },
+    "xg.home.xgf": {
+      "primary": "understat",
+      "fallbacks": ["fbref", "gismo:proxy"],
+      "priority": ["understat", "fbref", "gismo:proxy"],
+      "ttlMinutes": 10080
+    },
+    "xg.away.xgf": {
+      "primary": "understat",
+      "fallbacks": ["fbref", "gismo:proxy"],
+      "priority": ["understat", "fbref", "gismo:proxy"],
+      "ttlMinutes": 10080
+    },
+    "weather.temp_c": {
+      "primary": "open-meteo",
+      "fallbacks": [],
+      "priority": ["open-meteo"],
+      "ttlMinutes": 180
+    },
+    "referee.name": {
+      "primary": "transfermarkt",
+      "fallbacks": ["fbref"],
+      "priority": ["transfermarkt", "fbref"],
+      "ttlMinutes": 720
+    },
+    "liveInjuries.home.count": {
+      "primary": "api-football",
+      "fallbacks": ["gismo:injuries"],
+      "priority": ["api-football", "gismo:injuries"],
+      "ttlMinutes": 120
+    },
+    "newsIntel.headlines": {
+      "primary": "rss",
+      "fallbacks": ["google-ai", "transfermarkt"],
+      "priority": ["rss", "google-ai", "transfermarkt"],
+      "ttlMinutes": 360
+    }
   },
   "_note": "Fields absent from this registry reconcile with a single declared source (sidecar) — Verified when present, Missing when not. Understat/ClubElo/API-football TLS egress hangs in this env; reconcile_sources.py marks those sources Pending Official Confirmation per llm_fallback.py convention."
 }
