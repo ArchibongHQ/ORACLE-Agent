@@ -20,8 +20,29 @@ from datetime import datetime, timezone
 
 def esc(v):
     return html.escape(str(v) if v is not None else '')
-def esc(v):
-    return html.escape(str(v) if v is not None else '')
+
+
+def _gate_fallback(reasons):
+    """Sentence-ise the engine's legacy gate strings.
+
+    Only used for a board written before the engine emitted codes. Each string
+    is 'G1 divergence -12.4pp': a rule code, a quantity and a glued unit. The
+    numbers and the rule id are preserved; the shorthand is not, because a
+    reader cannot resolve 'pp' or 'G1' from the report alone.
+    """
+    lines = []
+    for reason in reasons or []:
+        text = str(reason)
+        m = re.match(r'^(\w+)\s+(.+?)\s+([-+]?[\d.]+)\s*pp', text)
+        if m:
+            rule, what, value = m.group(1), m.group(2), m.group(3)
+            lines.append(
+                f'The {rule} gate failed. '
+                f'{what[0].upper()}{what[1:]} is {value} percentage points.'
+            )
+        else:
+            lines.append(text)
+    return " ".join(lines)
 
 
 # ── [2026-09-05 Phase 6 — news cleanup] one headline per row ────────────────────
@@ -983,24 +1004,17 @@ def main():
                 # [2026-10-02 STE] The engine's gate reasons arrive as built
                 # strings ("G1 divergence -12.4pp"). They stay on the row for the
                 # census and the logs; the note the reader sees is a sentence.
-                # The codes are the forward path: once the engine emits
-                # gateReasonCodes the renderer asks the phrasebook for this text
-                # instead of building it here, and this block goes away.
-                gate_lines = []
-                for _r in gate_reasons:
-                    _m = re.search(r'^(\w+)\s+(.+?)\s+([-+]?[\d.]+)\s*pp', str(_r))
-                    if _m:
-                        _rule, _what, _val = _m.group(1), _m.group(2), _m.group(3)
-                        gate_lines.append(
-                            f'The {_rule} gate failed. '
-                            f'{_what[0].upper()}{_what[1:]} is {_val} percentage points.'
-                        )
-                    else:
-                        gate_lines.append(str(_r))
-                gate_note = (
-                    f'<div class="gate-note">⚠️ A gate failed. '
-                    f'{" ".join(gate_lines)}</div>'
+                # A code is preferred where the engine emits one, and the
+                # string-parsing below is only the path for a board written
+                # before the codes existed. When the engine is fully converted
+                # this block disappears and the codes answer.
+                sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+                import ste_rows
+                gate_text = ste_rows.from_codes(
+                    c.get('gateReasonCodes'), _gate_fallback(gate_reasons)
                 )
+                if gate_text:
+                    gate_note = f'<div class="gate-note">⚠️ {esc(gate_text)}</div>'
             cls_badge = ''
             if classification:
                 cls_map = {
@@ -1020,12 +1034,18 @@ def main():
             mt_key = str(c.get('marketType', ''))
             if mt_key in SETTLEMENT:
                 settle_note = f'<div class="settle-note">⚖ {esc(SETTLEMENT[mt_key])}</div>'
+            # [2026-10-02 STE] Reason codes first, legacy string second. The row
+            # carries both; the renderer only ever reads the code when there is
+            # one, so the wording has a single home and the string stays for the
+            # census and the logs.
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import ste_rows
             # [BTB §8c] Gate-12 base-rate anchoring chain (totals/BTTS picks).
-            base_chain = c.get('baseRateChain')
-            chain_note = f'<div class="chain-note">🔗 {esc(base_chain)}</div>' if base_chain else ''
+            base_chain = ste_rows.from_code(c.get('baseRateCode'), c.get('baseRateChain') or '')
+            chain_note = f'<div class="chain-note">{esc(base_chain)}</div>' if base_chain else ''
             # [BTB §8d] Devil's Advocate counter-case per pick.
-            da = c.get('devilsAdvocate')
-            da_note = f'<div class="da-note">😈 <b>Devil’s Advocate:</b> {esc(da)}</div>' if da else ''
+            da = ste_rows.from_codes(c.get('devilsAdvocateCodes'), c.get('devilsAdvocate') or '')
+            da_note = f'<div class="da-note"><b>Risk:</b> {esc(da)}</div>' if da else ''
             # [2026-09-06 — one-row-per-fixture] The fixture's second qualifying
             # +EV market rides inline on the primary's row (never a second
             # ranked row — the slate contract is outputSize FIXTURES).
