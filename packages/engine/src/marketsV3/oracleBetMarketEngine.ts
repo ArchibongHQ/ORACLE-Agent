@@ -267,6 +267,63 @@ export function devig2(o1: number, o2: number): [number, number] | null {
   return [p1 - half, p2 - half];
 }
 
+/* ── Double-Chance trio read (§4.1) ────────────────────────────────────────── */
+
+/** A Double Chance trio (1X / 12 / X2) read off the book in ONE pass.
+ *
+ *  The trio COVERS THE OUTCOME SPACE TWICE — p(1X) + p(12) + p(X2) = 2 — which
+ *  is why neither `devig2` nor `devig3` applies to it and why both readings
+ *  below come off a SINGLE booksum:
+ *
+ *      fair_i = 2·invᵢ / Σinv        margin-free probability of leg i
+ *      margin = Σinv / 2 − 1          what the book charges on the market
+ *
+ *  The ×2 was the 2026-08-28 audit fix ("DC de-vig ×2") — without it the missing
+ *  factor halved every DC reference. [2026-10-02 F3] the mirror-image fault was
+ *  still live in `marginOfMarket`: it halved the OVERROUND `(Σinv − 1)/2`
+ *  instead of the BOOKSUM, so a genuine 6.8% DC margin was reported as 56.8%
+ *  and every DC row was refused by the 12% Value / 10% Banker margin bar for a
+ *  phantom reason (measured on the 2026-10-02 golden board: the slate's own
+ *  near-miss census carried the literal string "margin 56.8% above 12%").
+ */
+export interface DcTrioRead {
+  /** 1/oᵢ per leg — index 0 = 1X, 1 = 12, 2 = X2. An unpriced leg reads 0. */
+  inv: readonly [number, number, number];
+  /** Σinv over the priced legs. */
+  sum: number;
+  /** True only when ALL THREE legs carry a price. */
+  complete: boolean;
+}
+
+/** Read a DC trio from prices in (1X, 12, X2) order. Numeric strings are
+ *  coerced (`scanCataloguePrices` already does this, but a typed block read
+ *  straight off a raw sidecar may not have been). Never throws. */
+export function readDcTrio(prices: ReadonlyArray<unknown>): DcTrioRead {
+  const inv = [0, 1, 2].map((i) => {
+    const o = prices[i];
+    const n = typeof o === "string" ? Number(o) : (o as number);
+    return typeof n === "number" && Number.isFinite(n) && n > 1 ? 1 / n : 0;
+  }) as [number, number, number];
+  return { inv, sum: inv[0] + inv[1] + inv[2], complete: inv[0] > 0 && inv[1] > 0 && inv[2] > 0 };
+}
+
+/** The margin-free probability of DC leg `i`, `2·invᵢ/Σinv`, clipped at 0.99.
+ *  `fallback` supplies the implied leg when the trio has no price for it (the
+ *  caller may pass the raw implied probability, which is then ×2-normalised
+ *  like any other leg). Returns null when the booksum is unusable. */
+export function dcTrioFair(trio: DcTrioRead, i: 0 | 1 | 2, fallback = 0): number | null {
+  if (!(trio.sum > 0)) return null;
+  const inv = trio.inv[i] || fallback;
+  return Math.min(0.99, (2 * inv) / trio.sum);
+}
+
+/** The DC trio's own overround. Null unless ALL THREE legs are priced — a
+ *  partial trio has no honest booksum, and guessing one is exactly the
+ *  fabricated margin this bar exists to catch. */
+export function dcTrioMargin(trio: DcTrioRead): number | null {
+  return trio.complete ? trio.sum / 2 - 1 : null;
+}
+
 /** [2026-09-19 tally-supremacy — value-ratio tiebreak] Fair odds for the
  *  model's probability vs the book's price: valueRatio = bookOdds /
  *  fairOdds. > 1.00 ⇒ the book offers longer than fair (+EV at this leg's
@@ -633,6 +690,13 @@ export interface OracleEngineOdds {
   dnb?: { home?: number; away?: number };
   /** Asian handicap at the sidecar's quoted line (usually ±0.5). */
   ah?: { home?: number; away?: number; line?: number };
+  /** [2026-10-02 F1/F3] The FULL Asian-handicap ladder, keyed by the HOME
+   *  handicap as SportyBet writes it in `specifier: "hcp=<line>"` — home
+   *  RECEIVING 0.5 lives under "0.5", away receiving 0.5 under "-0.5". Each row
+   *  carries BOTH sides of that line, so a row is the whole two-way market and
+   *  its de-vig partner is the SAME row's other side. `ah` above is only the
+   *  rung closest to zero. Absent ⇒ the fixture listed no id-16 market. */
+  ahLadder?: Record<string, { home?: number; away?: number }>;
   half?: {
     win_either_half?: {
       home?: { yes?: number };
@@ -1407,13 +1471,11 @@ export function comboLegsQualify(
       }
     } else if (legType === "dc_1x" || legType === "dc_12" || legType === "dc_x2") {
       legProb = marketProbFromLambda(lHg, lAg, legType, rho);
-      // DC trio covers the space twice — ×2 normalisation (audit FIX).
-      const dcLegs = [catalogue["dc_1x"], catalogue["dc_12"], catalogue["dc_x2"]].map((v) =>
-        typeof v === "number" && v > 1 ? 1 / v : null
-      );
-      const s = dcLegs.reduce<number>((acc, v) => acc + (v ?? 0), 0);
+      // DC trio covers the space twice — ×2 normalisation (audit FIX). One read,
+      // one arithmetic: see readDcTrio / dcTrioFair.
       const li = legType === "dc_1x" ? 0 : legType === "dc_12" ? 1 : 2;
-      if (s > 0 && dcLegs[li] != null) legFair = Math.min(0.99, (2 * (dcLegs[li] as number)) / s);
+      const trio = readDcTrio([catalogue["dc_1x"], catalogue["dc_12"], catalogue["dc_x2"]]);
+      if (trio.sum > 0 && trio.inv[li] > 0) legFair = dcTrioFair(trio, li);
     } else if (legType === "home") {
       legProb = marketProbFromLambda(lHg, lAg, "ah_home_minus05", rho);
       legFair = fairNaive ? fairNaive[0] : null;
@@ -4647,6 +4709,16 @@ export const CATALOGUE_COMPLEMENT: Partial<Record<MarketType, MarketType>> = {
   ah_away_plus25: "ah_home_minus25",
   ah_away_plus3: "ah_home_minus3",
   ah_away_plus35: "ah_home_minus35",
+  // [2026-10-02 F1] The DNB pair was MISSING from this table, so every DNB leg
+  // had no same-market partner to de-vig against and the AH-pivot's line-0 rung
+  // had to reach sideways for one. DNB Home (home wins) and DNB Away (away
+  // wins) ARE a true two-leg catalogue pair — scanCataloguePrices stores both
+  // from the "Draw No Bet" group (see the `byPrefix("Home"/"Away")` scan) and
+  // the draw refunds on both, so the pair is exactly complementary and belongs
+  // here with every other pair. Completing it also makes the conflict guard
+  // cover DNB, which it never did.
+  dnb_home: "dnb_away",
+  dnb_away: "dnb_home",
 };
 export const COMPLEMENT_FIRST_LEG: ReadonlySet<string> = new Set([
   "over05",
@@ -5042,6 +5114,28 @@ function overroundOf(legs: ReadonlyArray<number | null | undefined>): number | n
  * mutually exclusive outcomes summing to 1; the Double Chance trio
  * (1X/12/X2) covers the outcome space TWICE, so its fair booksum is 2 and its
  * margin is `Σ/2 − 1`. Pure read — never invents a leg.
+ *
+ * [2026-10-02 F3] Two defects made the low-variance complex report a margin
+ * that was either absurd or another market's:
+ *
+ * 1. The DC trio's margin was halved as `(Σinv − 1)/2` — halving the OVERROUND
+ *    instead of the BOOKSUM. Eldense's DC trio (1.36 / 1.37 / 1.49, Σinv =
+ *    2.1364) therefore reported 56.8% instead of 6.8%, and the 12% Value / 10%
+ *    Banker margin bar threw out all 202 golden DC candidates on a number that
+ *    is not a margin (the slate's own near-miss census carried the literal
+ *    string "margin 56.8% above 12%"). Correct arithmetic `Σinv/2 − 1`, read off
+ *    the SAME `readDcTrio` booksum as the DC fair, so the reference and its
+ *    margin can never disagree about the vig.
+ * 2. `sh_dc_*` (SECOND-half DC) was measured against the FULL-TIME trio in
+ *    `odds.dc`. The 2H trio lives only in the catalogue (market id 85), so
+ *    every 2H-DC row was stamped with a different market's margin. It now reads
+ *    `sh_dc_1x / sh_dc_12 / sh_dc_x2` from `scanCataloguePrices` — the very trio
+ *    the 2H-DC *fair* already uses.
+ *
+ * Both families therefore report a REAL margin, so `marginUnknown` is false for
+ * them and the 12% / 10% bars apply as designed. Everything with genuinely no
+ * partner price (combos, goal-bounds bands, `*_or_*` unions) still returns null
+ * and keeps the MARGIN_UNKNOWN_FAILS_CLOSED = false flag-not-veto behaviour.
  */
 export function marginOfMarket(fx: OracleEngineFixture, mt: string): number | null {
   const s = mt.toLowerCase();
@@ -5053,11 +5147,12 @@ export function marginOfMarket(fx: OracleEngineFixture, mt: string): number | nu
     const b = fullTime1x2Odds(fx);
     return b ? overroundOf([b[0], b[1], b[2]]) : null;
   }
-  if (s === "dc_1x" || s === "dc_12" || s === "dc_x2" || /^sh_dc_/.test(s)) {
-    const legs = [n(o.dc?.["1x"]), n(o.dc?.["12"]), n(o.dc?.x2)];
-    const any = legs.some((v) => v !== null) ? legs : [null, null, null];
-    const m = overroundOf(any);
-    return m == null ? null : m / 2;
+  if (/^sh_dc_/.test(s)) {
+    // The 2H trio (catalogue market id 85) — NEVER the full-time `odds.dc` trio.
+    return dcTrioMargin(readDcTrio([cat.sh_dc_1x, cat.sh_dc_12, cat.sh_dc_x2]));
+  }
+  if (s === "dc_1x" || s === "dc_12" || s === "dc_x2") {
+    return dcTrioMargin(readDcTrio([o.dc?.["1x"], o.dc?.["12"], o.dc?.x2]));
   }
   if (s === "btts_yes" || s === "btts_no") {
     const m = overroundOf([n(o.btts?.yes), n(o.btts?.no)]);
@@ -6303,17 +6398,14 @@ export function analyzeFixture(
       const idx = raw.label.includes("Home") ? 0 : raw.label.includes("Draw") ? 1 : 2;
       qFair = fair[idx] ?? bookProb;
     } else if (raw.marketType.startsWith("dc_") || raw.marketType === "match_result") {
-      const legs = [odds.dc?.["1x"], odds.dc?.["12"], odds.dc?.x2].map((v) =>
-        typeof v === "number" && v > 1 ? 1 / v : null
-      );
-      const s = legs.reduce<number>((acc, v) => acc + (v ?? 0), 0);
-      if (s > 1) {
+      const trio = readDcTrio([odds.dc?.["1x"], odds.dc?.["12"], odds.dc?.x2]);
+      if (trio.sum > 1) {
         const li = raw.marketType === "dc_1x" ? 0 : raw.marketType === "dc_12" ? 1 : 2;
         // [2026-08-28 audit FIX — DC de-vig ×2] The DC trio (1X, 12, X2) covers
         // the outcome space TWICE — p(1X)+p(12)+p(X2) = 2 — so the normalized
         // fair probability is 2·inv_i/Σinv, not inv_i/Σinv. The missing factor
         // halved every DC reference (DC 1X @1.25 → 39.7% instead of ~79%).
-        const ownPairFair = Math.min(0.99, (2 * (legs[li] ?? bookProb)) / s);
+        const ownPairFair = dcTrioFair(trio, li, bookProb) as number;
         // [2026-10-02 E2] …but proportional over a double-counting trio is
         // still the wrong reference: it over-credits the short-priced legs on
         // phantom edge. Prefer the de-vigged 1X2 and flag a material gap.
@@ -6337,12 +6429,10 @@ export function analyzeFixture(
       // typed sidecar block, so it is read through scanCataloguePrices. Same
       // double-count correction as full-time DC: p(1X)+p(12)+p(X2) = 2.
       const sh2h = scanCataloguePrices(fx);
-      const trio = [sh2h.sh_dc_1x, sh2h.sh_dc_12, sh2h.sh_dc_x2] as Array<number | undefined>;
+      const trio = readDcTrio([sh2h.sh_dc_1x, sh2h.sh_dc_12, sh2h.sh_dc_x2]);
       const li = raw.marketType === "sh_dc_1x" ? 0 : raw.marketType === "sh_dc_12" ? 1 : 2;
-      const inv = trio.map((v) => (typeof v === "number" && v > 1 ? 1 / v : 0));
-      const s = inv[0]! + inv[1]! + inv[2]!;
-      if (s > 1 && (inv[li] ?? 0) > 0) {
-        qFair = Math.min(0.99, (2 * inv[li]!) / s);
+      if (trio.sum > 1 && trio.inv[li] > 0) {
+        qFair = dcTrioFair(trio, li) as number;
       }
     } else if (raw.marketType === "dnb_home" || raw.marketType === "dnb_away") {
       const dv = devig2(odds.dnb?.home ?? 0, odds.dnb?.away ?? 0);
@@ -7384,12 +7474,27 @@ export function analyzeFixture(
   // [Episode-1 G3 2026-09-27 — null map] This fixture's granular-coverage row.
   // Computed here because the engine holds the stats block; aggregated at the
   // slate level so the census never re-reads a payload.
+  // [2026-10-03 overhaul X1] The Null Map census read `fx.stats`, which is the
+  // runtime adapter's TYPED PROJECTION. That projection renames three blocks
+  // (`recentMatchDetails`->`recentMatches`, `recentCorners`->`corners`,
+  // `disciplinary`->`cards`) and never forwards three others at all
+  // (`recentGoals`, `scoringConceding`, `lineup`). So six of the fourteen audited
+  // fields could never resolve and were reported absent for EVERY fixture:
+  //   recentGoals 206/206 absent (truth: 0 of the 206 audited)
+  //   scoringConceding 206/206 absent (truth: 13)
+  //   recentMatchDetails 206/206 absent (truth: 0)
+  // while the eight fields the projection does carry were counted correctly.
+  //
+  // `rawScraped` is the sidecar blob, forwarded verbatim. Preferred, with
+  // `fx.stats` as the fallback so a caller that only has the projection (tests,
+  // the lake path) still gets a real answer rather than a null.
+  const nullMapStats = fx.rawScraped ?? fx.stats;
   const nullMapRow = buildNullMapRow({
     key: fx.eventId ?? `${fx.home}|${fx.away}`,
     fixture: `${fx.home} v ${fx.away}`,
     league: fx.league,
-    stats: fx.stats,
-    hasGoalsSource: hasGranularGoalsSource(fx.stats),
+    stats: nullMapStats,
+    hasGoalsSource: hasGranularGoalsSource(nullMapStats),
     htInferred: fx.mdScreen?.htInferred ?? 0,
   });
 
@@ -8128,15 +8233,35 @@ export interface AhRung {
   marketType: MarketType;
   label: string;
   odds: number;
-  /** The paired leg's price — needed for the de-vig and the margin. */
+  /** The paired leg's price — needed for the de-vig and the margin. ALWAYS the
+   *  other side of the SAME line (the complement), never the other side of the
+   *  OPPOSITE line — see ahPivotRungs. */
   partnerOdds: number;
 }
 
+/** The three handicap rungs the pivot may price, as "who RECEIVES the line".
+ *
+ *  Each entry lists the two SIDES of one line — `ah_home_plus05` is home
+ *  receiving 0.5 (= home wins or draws), `ah_away_plus05` is away receiving 0.5
+ *  (= draw or away wins). These two OVERLAP on the draw; they are NOT a
+ *  de-vig pair. The partner of either is the other side of the same line, which
+ *  CATALOGUE_COMPLEMENT holds (`ah_home_plus05 → ah_away_minus05`,
+ *  `ah_away_plus05 → ah_home_minus05`, `dnb_home → dnb_away`). */
 const AH_PIVOT_RUNG_TYPES: ReadonlyArray<{ line: number; home: MarketType; away: MarketType }> = [
   { line: 0.5, home: "ah_home_plus05", away: "ah_away_plus05" },
   { line: 1, home: "ah_home_plus1", away: "ah_away_plus1" },
   { line: 0, home: "dnb_home", away: "dnb_away" },
 ];
+
+/** A ladder rung price as a usable number, or null. Coerces a numeric string
+ *  because the D1 scraper writes prices as JSON strings and the ladder mirror
+ *  must not go dead on a fixture that skipped the runtime adapter. Never
+ *  fabricates: anything that is not a finite number above 1 is null, which
+ *  leaves the rung to the catalogue scan. */
+function ladderPx(v: unknown): number | null {
+  const n = typeof v === "string" ? Number(v) : (v as number);
+  return typeof n === "number" && Number.isFinite(n) && n > 1 ? n : null;
+}
 
 /**
  * The fixture's AH rungs the pivot may price. The typed `ah` block only carries
@@ -8145,28 +8270,56 @@ const AH_PIVOT_RUNG_TYPES: ReadonlyArray<{ line: number; home: MarketType; away:
  * (SportyBet keys the ladder by the HOME handicap in `specifier: "hcp=-0.5"`,
  * so home receiving 0.5 lives under the key "0.5" and away receiving 0.5 under
  * "-0.5"). Pure read — a missing rung is simply absent, never fabricated.
+ *
+ * [2026-10-02 F1 — CRITICAL, both paths paired each leg with the WRONG market.]
+ *
+ * The rung table above is a "who receives the gift" list, NOT a set of pairs:
+ * `ah_home_plus05` (1X) and `ah_away_plus05` (X2) both settle on a draw, so
+ * de-vigging one against the other manufactures a ~38% margin out of a ~7%
+ * book. Measured on the 2026-10-02 golden capture (Eldense v Oviedo,
+ * `ah_home_plus05` @1.38):
+ *
+ *     partner ah_away_plus05 1.52 → fair 0.5334, margin 38.3%  ← WRONG
+ *     partner ah_away_minus05 2.90 → fair 0.6899, margin  6.9%  ← RIGHT
+ *
+ * The correct reading is cross-checked by a DIFFERENT market: "AH Home +0.5" is
+ * the claim P[home wins or draws] = DC 1X, and the de-vigged DC 1X on the same
+ * fixture is 0.6884 (2·(1/1.36) / Σ(1/1.36, 1/1.37, 1/1.49)). 0.6899 agrees
+ * to 0.0015; 0.5334 is off by 15pp. So:
+ *
+ *   • CATALOGUE PATH — partner is `CATALOGUE_COMPLEMENT[mt]`, the same table the
+ *     main pricer already uses correctly. No second partner table.
+ *   • LADDER PATH — a ladder row IS the whole two-way market, so the partner is
+ *     `ladder[key][otherSide]`: the OTHER SIDE OF THE SAME LINE. It used to read
+ *     `ladder[String(-line)][side]` — the same side of the OPPOSITE line, which
+ *     is a different claim entirely (`ah_home_minus05` for home +0.5).
  */
 export function ahPivotRungs(fx: OracleEngineFixture): AhRung[] {
   const cat = scanCataloguePrices(fx);
-  const ladder = (fx.odds as { ahLadder?: Record<string, { home?: number; away?: number }> })
-    .ahLadder;
+  const ladder = fx.odds?.ahLadder;
   const out: AhRung[] = [];
   for (const rung of AH_PIVOT_RUNG_TYPES) {
     const ladderKey = rung.line === 0 ? "0" : String(rung.line === 0.5 ? 0.5 : rung.line);
     for (const side of ["home", "away"] as const) {
       const mt = side === "home" ? rung.home : rung.away;
       let odds = cat[mt];
-      let partner = cat[side === "home" ? rung.away : rung.home];
+      // The de-vig partner is the SAME-LINE, OPPOSITE-SIDE leg. On the DNB rung
+      // that is the other leg of the DNB pair, which CATALOGUE_COMPLEMENT now
+      // carries alongside every AH pair.
+      const partnerMt = CATALOGUE_COMPLEMENT[mt];
+      let partner = partnerMt != null ? cat[partnerMt] : undefined;
       // The D1 ladder is keyed by the HOME handicap: the side receiving `line`
       // is the home side when the key is POSITIVE, the away side when negative.
+      // ONE row carries both sides of that line, so the partner is the other
+      // side of the SAME row.
       const key = side === "home" ? ladderKey : String(-rung.line);
-      const typedLeg = ladder?.[key];
-      const typedOpp = ladder?.[String(-rung.line)];
-      if (typeof typedLeg?.[side] === "number" && (typedLeg[side] as number) > 1) {
-        odds = typedLeg[side] as number;
-        if (typeof typedOpp?.[side] === "number" && (typedOpp[side] as number) > 1) {
-          partner = typedOpp[side] as number;
-        }
+      const otherSide = side === "home" ? "away" : "home";
+      const ladderRow = ladder?.[key];
+      const ladderOdds = ladderPx(ladderRow?.[side]);
+      const ladderPartner = ladderPx(ladderRow?.[otherSide]);
+      if (ladderOdds != null) {
+        odds = ladderOdds;
+        if (ladderPartner != null) partner = ladderPartner;
       }
       if (typeof odds !== "number" || !(odds > 1)) continue;
       if (typeof partner !== "number" || !(partner > 1)) continue;

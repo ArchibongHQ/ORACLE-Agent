@@ -227,7 +227,20 @@ export function toOracleEngineFixture(
   // side to the LAMBDA_MAX 4.5 ceiling and priced a ~2.6-mu fixture off mu 9.0.
   // "off"/"shadow" leave the numbers verbatim; only "on" excludes, and only the
   // hard rules unless ORACLE_MD_SOFT has been promoted.
-  const md = screenMatchDetails(s?.recentMatchDetails ?? null);
+  // [2026-10-03 overhaul X15] The league has to travel WITH the match details.
+  // `stats.recentMatchDetails` carries exactly two keys (`home`, `away`) — the
+  // feed's box scores and nothing else — so without this the plausibility screen
+  // could never tell a senior's box from a youth/women one, and X15's senior-men's
+  // exclusion was unreachable on every fixture.
+  //
+  // The default when the league is unknown stays `UNKNOWN`, NOT "senior's":
+  // guessing senior's would delete real 10-0 youth and women's results, which is
+  // the opposite of the intent. `e.league` is already used two lines below, so
+  // it is in scope.
+  const md = screenMatchDetails({
+    ...(s?.recentMatchDetails ?? {}),
+    league: e.league ?? "",
+  });
   return {
     ...(e.eventId ? { eventId: e.eventId } : {}),
     home: e.home,
@@ -276,9 +289,34 @@ export function toOracleEngineFixture(
             ? { home: num(o.ah.home), away: num(o.ah.away), line: num(o.ah.line) }
             : undefined,
           // [2026-10-02 — overhaul D1, phase 3] `ahLadder` is threaded onto
-          // OracleEngineOdds together with the S3 AH-pivot (the engine prices
-          // the full ladder from `allMarkets` via scanCataloguePrices until
-          // then, so nothing is lost by deferring the typed mirror).
+          // OracleEngineOdds together with the S3 AH-pivot.
+          //
+          // [2026-10-02 F1 — WAS DEAD CODE] The comment above claimed this was
+          // threaded "until then", but no `ahLadder` key was ever added to the
+          // literal: the S3 AH-pivot's entire ladder branch in `ahPivotRungs`
+          // could never fire, and every pivot rung silently fell back to the
+          // `allMarkets` catalogue scan. The D1 scraper has written
+          // `ahLadder` on 219 of the 224 golden fixtures, so this is the whole
+          // point of the D1 ladder and it was being thrown away.
+          //
+          // Prices are coerced with `num()` because the sidecar stores them as
+          // JSON strings — the ladder is now genuinely live, so a string price
+          // reaching the engine is not a degraded-but-harmless fallback, it is
+          // a rung that silently disappears.
+          //
+          // Key convention preserved exactly as the scraper writes it: the key
+          // is the HOME handicap from `specifier: "hcp=<line>"`, so home
+          // RECEIVING 0.5 is under "0.5" and away receiving 0.5 under "-0.5".
+          // Each row is the whole two-way market — home is the id-1714 outcome
+          // and away the id-1715 outcome of that line.
+          ahLadder: o.ahLadder
+            ? Object.fromEntries(
+                Object.entries(o.ahLadder).map(([k, v]) => [
+                  k,
+                  { home: num(v?.home), away: num(v?.away) },
+                ])
+              )
+            : undefined,
           half: o.half?.win_either_half
             ? {
                 win_either_half: {
