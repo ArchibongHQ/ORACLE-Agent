@@ -38,7 +38,7 @@ Thumbs.db
 # Generated/vendor files
 ORACLE_v*.jsx
 
-# Agent scratch/diff temp files (session handoffs, diff dumps — never commit)
+# Agent scratch/diff temp files (session handoffs, diff dumps â€” never commit)
 _tmp_*
 *.diff.txt
 
@@ -50,3 +50,6 @@ _tmp_*
 tools/out/
 .tmp/fabric/
 
+# pnpm replay:golden writes this next to the CWD when invoked from the repo root.
+# The committed golden baseline lives at docs/evidence/golden/<date>/baseline_board.json.
+baseline.json

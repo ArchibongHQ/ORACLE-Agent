@@ -94,6 +94,12 @@ export interface SportyBetOdds {
   dc?: { "1x"?: number | null; "12"?: number | null; x2?: number | null } | null;
   dnb?: { home?: number | null; away?: number | null } | null;
   ah?: { home?: number | null; away?: number | null; line?: number | null } | null;
+  /** [2026-10-02 — overhaul D1] The FULL Asian-handicap ladder, keyed by the
+   *  canonical line string ("-0.5", "0", "1", "1.5"). `ah` above is only the
+   *  closest-to-zero rung (back-compat); every line the book quotes is here,
+   *  which is what the AH-pivot (S3) and the push-aware EV (E2) need. Absent
+   *  ⇒ the fixture listed no id-16 market. */
+  ahLadder?: Record<string, { home?: number | null; away?: number | null }> | null;
   /** Typed accessors for named half-related exotics (market IDs verified live
    *  2026-06-23 — see tools/scrape_fixtures.py _parse_half_markets docstring). */
   half?: {
@@ -700,12 +706,15 @@ export function findSidecarDetail(
 /** Parse one raw sidecar event (scraper v2 shape) into the canonical
  *  SportyBetEvent + its sidecarKey. Fail-safe: a malformed enrichment block
  *  degrades to an event without detail; a nameless event degrades to null.
+ *  Exported [2026-10-02, plan P0/G1] so the golden-replay loader builds its
+ *  index through the IDENTICAL parse path as the live sidecar tier — a
+ *  divergent golden parse would make every replay acceptance number a lie.
  *  Factored [2026-09-06 evening-run fix] from the sidecar tier's inline loop
  *  so the lake-branch overlay can ALSO construct brand-new events for
  *  fixtures that exist only in the fresh sidecar (see
  *  overlaySidecarDetail — an evening re-run's listing carries
  *  late-night fixtures the 09:35 lake partition never saw). */
-function parseSidecarEvent(
+export function parseSidecarEvent(
   ev: Record<string, unknown>
 ): { event: SportyBetEvent; key: string; detail?: SportyBetEventDetail } | null {
   if (!ev || typeof ev !== "object") return null;

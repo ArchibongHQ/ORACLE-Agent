@@ -21,6 +21,16 @@ reconciliation the audit programme asked for:
                    from the gated board), written as its own artifact.
 
 Usage:  python tools/oracle_audit/audit_run.py [YYYY-MM-DD]
+        python tools/oracle_audit/audit_run.py --board <board.json>
+                 [--report-out <gate.json>] [--sidecar <sidecar.json>] [--now <iso>]
+
+  --board  row-level PRE-SHIP gate (overhaul P4/T3): quarantine the rows that
+           must not ship (price drift > 5pp vs the catalogue, kickoff passed,
+           unmapped market, an Under that leaked, a duplicated fixture) and
+           print `{schema, ok, boardRows, examined, findings[]}`. `ok:false`
+           means the GATE could not run (no rows, unreadable board/sidecar) -
+           the caller fails OPEN on that; it is never a row verdict. Policy and
+           rationale: board_gate.py.
 
 Env:    ORACLE_AUDIT_STEP0 = off | shadow | on   (default shadow)
           off    — the engine artifact is not read at all: no `step0` and no
@@ -984,6 +994,26 @@ def _step0_census(pool: list[dict], ref: engine_ref.EngineRef) -> dict:
 
 
 def main(argv: list[str]) -> int:
+    """[2026-10-02 — overhaul P4/T3] Two entry points in one script.
+
+    `--board <path> [--report-out <path>] [--sidecar <path>] [--now <iso>]`
+    is the PRE-SHIP ROW GATE (engine #3 moved upstream, plan section 1.1
+    defect 4): it reads the board the pipeline just selected, checks every row
+    against the catalogue, and emits `{ok, findings[]}`. `packages/runtime/src/
+    auditGate.ts` invokes exactly that and fails OPEN if this path errors.
+    See `board_gate.py` for the policy and its rationale.
+
+    With no `--board` the historical behaviour is unchanged: run the full
+    audit for a date and write the `.tmp/audit/` artifacts.
+    """
+    if "--board" in argv:
+        import board_gate  # local import: the gate has no engine dependency
+
+        return board_gate.main(argv)
+    return _run_full_audit(argv[1] if len(argv) > 1 else None)
+
+
+def _run_full_audit(date: str | None) -> int:
     date = argv[1] if len(argv) > 1 else None
     now = _now_utc()
     events, meta = load_events(date)

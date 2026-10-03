@@ -4,8 +4,9 @@
  *       row) and never exceed TWO markets per fixture (§9 matrix).
  *    2. Zero opposing pairs inside one fixture (complement + side guards).
  *    3. Exactly min(outputSize, viable) DISTINCT fixtures — 50 via the pipeline.
- *    4. Tier-3 fillers flagged inline (fillerTier3) + stake caps
- *       (A/B ≤1.5 · C ≤0.5 · D/E ≤0.25) with stakePct clamped.
+ *    4. Stake caps (A/B ≤1.5 · C ≤0.5 · D/E ≤0.25) with stakePct clamped.
+ *       [2026-10-02 S4/R1] The `fillerTier3` marker is DELETED — it documented
+ *       padding, and R1 makes 39 a ceiling with no fillers.
  *    5. Rank order (2026-09-08 owner directive): confluence seats (same
  *       fixture) → dataSupportScoreOf (evidence across fixtures) →
  *       consensus/tier tie-breaks → modelProb → tier → overallScore.
@@ -378,29 +379,40 @@ describe("[Phase 1] selectLumpedSlate — one-row-per-fixture invariants", () =>
     expect(selected.length).toBe(50);
   });
 
-  it("flags Tier-3 fillers and clamps stakes to the conviction-tier caps", () => {
+  /**
+   * [2026-10-02 overhaul S4/R1] The `fillerTier3` annotation is DELETED.
+   *
+   * It existed to mark "a pick boarded only because a tier-3-league league cap
+   * left room", and it is the annotation behind the report's "listed for
+   * completeness" caveat — i.e. it documented padding. R1 makes 39 a CEILING
+   * with no fillers at all, so a row on the board is a row that cleared S1.
+   * The stake caps themselves are unchanged and still asserted below; only the
+   * filler MARKER is gone, and this test now pins that it stays gone.
+   */
+  it("no longer flags Tier-3 fillers; still clamps stakes to the conviction-tier caps", () => {
     const deduped = [
-      // top-league tier-A pick: cap 1.5, NOT a filler
+      // top-league tier-A pick: cap 1.5
       mk({ home: "T1", away: "T2", tier: "A", stakePct: 2.0 }),
       // tier-C pick: cap 0.5
       mk({ home: "T3", away: "T4", tier: "C", stakePct: 0.9 }),
-      // tier-3-league tier-B pick: filler by league, cap still 1.5
+      // tier-3-league tier-B pick: used to be a "filler by league", cap still 1.5
       mk({ home: "T5", away: "T6", tier: "B", league: "Scottish Premiership", stakePct: 1.2 }),
-      // tier-E pick: filler + cap 0.25
+      // tier-E pick: cap 0.25
       mk({ home: "T7", away: "T8", tier: "E", stakePct: 0.4 }),
     ];
     const { selected } = selectLumpedSlate(deduped, 50);
     const byKey = new Map(selected.map((c) => [fxKey(c), c]));
     expect(byKey.get("t1|t2")?.stakeCapPct).toBe(1.5);
     expect(byKey.get("t1|t2")?.stakePct).toBe(1.5); // clamped from 2.0
-    expect(byKey.get("t1|t2")?.fillerTier3).toBeUndefined();
     expect(byKey.get("t3|t4")?.stakeCapPct).toBe(0.5);
     expect(byKey.get("t3|t4")?.stakePct).toBe(0.5);
-    expect(byKey.get("t5|t6")?.fillerTier3).toBe(true);
     expect(byKey.get("t5|t6")?.stakeCapPct).toBe(1.5);
-    expect(byKey.get("t7|t8")?.fillerTier3).toBe(true);
     expect(byKey.get("t7|t8")?.stakeCapPct).toBe(0.25);
     expect(byKey.get("t7|t8")?.stakePct).toBe(0.25);
+    // The filler marker is gone from the candidate type AND from every row.
+    for (const c of selected) {
+      expect((c as Record<string, unknown>)["fillerTier3"]).toBeUndefined();
+    }
   });
 
   it("[2026-09-08 directive] ranks by data support first; consensus is the tie-break", () => {

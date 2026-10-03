@@ -18,10 +18,25 @@
  *   5. render the HTML report (render_top39_html.py) and return its path
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
-import { parseStrongBar, resetStrongBar, setStrongBar, varianceBandFor } from "@oracle/engine";
+import {
+  parseStrongBar,
+  resetStrongBar,
+  setStrongBar,
+  sideOfMarket,
+  varianceBandFor,
+} from "@oracle/engine";
 import { bindStakeGrade, gradeRow, strengthIndex, tallyScoreToCount } from "./confidenceGrade.js";
+import { type CaptionSlip, formatDeliveryCaption, formatNoBetCaption } from "./deliveryCaption.js";
 import { splitHtmlIntoParts, TELEGRAM_HTML_BUDGET_BYTES } from "./fixtureWorkbook.js";
 import { buildGovernance } from "./governance.js";
 import {
@@ -33,12 +48,7 @@ import {
 } from "./index.js";
 import { kickoffGateCensus, stampKickoffGateRow } from "./kickoffGate.js";
 import { buildLearningRows } from "./learningLoop.js";
-import {
-  buildBookingCodes,
-  buildShadowSlip,
-  buildSlipTicketPicks,
-  resolveSlipPolicyMode,
-} from "./slipPolicy.js";
+import { buildSlipPolicy, buildSlipTicketPicks, resolveSlipPolicyMode } from "./slipPolicy.js";
 import {
   deterministicSample,
   extractPriceCatalogue,
@@ -291,6 +301,291 @@ export function recordPythonEngineRun(root: string, date: string, ok: boolean): 
   return pythonEngineHealth(history);
 }
 
+// ── [Crown-replay accrual] Per-fixture candidate-set archive ────────────────
+// tools/replay_crown.py (PROMOTION_CHECKLIST §Crown-mode shadow procedure)
+// replays support-mode vs ev-mode crowns over RECORDED per-fixture candidate
+// sets at .tmp/oracle_engine/replay_sets/<date>.json. Nothing wrote those sets,
+// so the ">=20 slate-dirs" replay had no input and history could not start.
+// This block is that writer.
+//
+// The recorded pool is the PYTHON board's own rows (top39 + reserves): those
+// carry the full crown contract (familyGroup/marketId/weightedSupport/
+// edgePpShrunk/score/bookOdds/ev/evShrunk). The TS slate rows do NOT (no
+// weightedSupport, no edgePpShrunk, no marketId), and an under-specified pool
+// is worse than no pool: ev-mode ranks on edgePpShrunk, so a TS-only pool would
+// crown nothing and then report a vacuous ""=="" mode agreement. Rows that
+// lack the contract are therefore COUNTED and dropped — never guessed at, and
+// never fabricated as zeros (an absent ev is omitted, not written as 0).
+export function replaySetsDir(root: string): string {
+  return join(root, ".tmp", "oracle_engine", "replay_sets");
+}
+
+/** How many days of board archives to keep. 14 covers the settlement-lag
+ *  window (yesterday's board settles today, and a re-run may still need the
+ *  previous run's copy); older dates are unreachable history. Override with
+ *  ORACLE_ARCHIVE_RETENTION_DAYS; 0 disables the age cut entirely. */
+export const ARCHIVE_RETENTION_DAYS = 14;
+
+/** Applies the two archive rules after every board write: one archive per board
+ *  date (newest run wins) and nothing older than the retention window.
+ *
+ *  Pure enough to test: takes the directory, reads filenames, unlinks. Returns
+ *  the paths it removed so a caller (or a test) can assert on them. Never
+ *  throws — a failed prune must not fail the run that just produced a card. */
+export function pruneBoardArchives(
+  archiveDir: string,
+  nowMs: number = Date.now(),
+  retentionDays: number = Number(
+    process.env.ORACLE_ARCHIVE_RETENTION_DAYS ?? String(ARCHIVE_RETENTION_DAYS)
+  )
+): string[] {
+  const removed: string[] = [];
+  try {
+    const cutoff = nowMs - retentionDays * 86_400_000;
+    const byBoardDate = new Map<string, string[]>();
+    for (const name of readdirSync(archiveDir)) {
+      const m = /^top39_final_(\d{4}-\d{2}-\d{2})_/.exec(name);
+      if (!m) continue;
+      const list = byBoardDate.get(m[1]!) ?? [];
+      list.push(name);
+      byBoardDate.set(m[1]!, list);
+    }
+    for (const [boardDate, names] of byBoardDate) {
+      // Newest by mtime wins; ties broken by name so the outcome is
+      // deterministic rather than filesystem-order dependent.
+      names.sort(
+        (a, b) =>
+          statSync(join(archiveDir, b)).mtimeMs - statSync(join(archiveDir, a)).mtimeMs ||
+          b.localeCompare(a)
+      );
+      const expired = retentionDays > 0 && new Date(`${boardDate}T00:00:00Z`).getTime() < cutoff;
+      const doomed = expired ? names : names.slice(1);
+      for (const name of doomed) {
+        try {
+          unlinkSync(join(archiveDir, name));
+          removed.push(name);
+        } catch {
+          /* another run got there first, or the file is locked: not fatal */
+        }
+      }
+    }
+  } catch {
+    /* archive dir unreadable: keep the card, skip the housekeeping */
+  }
+  return removed;
+}
+
+/** Accrual kill-switch, ORACLE_REPLAY_ACCRUAL=off|false|0 (default ON — the
+ *  accrual is the whole point of the block; the switch exists so the owner can
+ *  stop writing without a code change). */
+export function replayAccrualEnabled(raw: string | undefined): boolean {
+  const v = (raw ?? "").trim().toLowerCase();
+  return v !== "off" && v !== "false" && v !== "0";
+}
+
+/** Read the Python board's RESERVES — candidates that qualified but missed the
+ *  top-39 cut, i.e. the rest of the pool the crown actually saw. Deliberately
+ *  its own loader rather than an extra key on loadPythonBoard: that function's
+ *  return shape is pinned by the pre-slate merge call site and its tests, and
+ *  the crown pool wants MORE rows than the board merge does. Null on any miss. */
+export function loadPythonBoardReserves(
+  root: string,
+  date: string
+): Array<Record<string, unknown>> | null {
+  try {
+    const p = join(root, ".tmp", "oracle_engine", `oracle_indep_top39_${date}.json`);
+    if (!existsSync(p)) return null;
+    const parsed = JSON.parse(readFileSync(p, "utf8")) as { reserves?: unknown };
+    return Array.isArray(parsed.reserves)
+      ? (parsed.reserves as Array<Record<string, unknown>>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One recorded candidate in the shape replay_crown.py's crown_fixture reads.
+ *  ev/evShrunk are optional because they are absent on a row that never had
+ *  them — the crown's EV means stay honest rather than counting a fake 0. */
+export interface ReplayCandidate {
+  familyGroup: string;
+  marketId: string;
+  weightedSupport: number;
+  edgePpShrunk: number;
+  score: number;
+  bookOdds: number;
+  ev?: number;
+  evShrunk?: number;
+  marketName: string;
+  specifier: string;
+  selection: string;
+  origin: "top39" | "reserve";
+}
+
+export interface ReplayFixtureSet {
+  /** `${home} v ${away}` — the label replay_crown.py keys its champion map on. */
+  fixture: string;
+  home: string;
+  away: string;
+  league: string | null;
+  candidates: ReplayCandidate[];
+}
+
+export interface ReplaySetsPayload {
+  date: string;
+  generatedAt: string;
+  producer: string;
+  consumer: string;
+  /** The crown contract this file carries, stated in the artifact itself. */
+  contract: string[];
+  census: {
+    rowsIn: number;
+    fixtures: number;
+    candidates: number;
+    /** Rows dropped for lacking the crown contract (or a fixture identity). */
+    skippedRows: number;
+    /** Fixtures whose every row was dropped ⇒ no pool recorded for them. */
+    skippedFixtures: number;
+  };
+  fixtures: ReplayFixtureSet[];
+}
+
+const REPLAY_CROWN_CONTRACT = [
+  "familyGroup",
+  "marketId",
+  "weightedSupport",
+  "edgePpShrunk",
+  "score",
+  "bookOdds",
+  "ev",
+  "evShrunk",
+];
+
+function replayNum(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+function replayText(v: unknown): string {
+  return typeof v === "string" ? v.trim() : String(v ?? "").trim();
+}
+
+/** Pure: build one date's replay payload from the Python board's candidate
+ *  rows. No clock, no I/O (the caller passes generatedAt) — this is the test
+ *  seam for the writer's shape. Rows keep first-seen order (top39 before
+ *  reserves), fixtures keep first-seen order, so two runs of the same board
+ *  produce byte-identical files. */
+export function buildReplaySets(
+  date: string,
+  top39: ReadonlyArray<Record<string, unknown>>,
+  opts?: { reserves?: ReadonlyArray<Record<string, unknown>>; generatedAt?: string }
+): ReplaySetsPayload {
+  const reserves = opts?.reserves ?? [];
+  const pools = new Map<string, ReplayFixtureSet>();
+  const seen = new Set<string>();
+  let candidates = 0;
+  let skippedRows = 0;
+  for (const [origin, rows] of [
+    ["top39", top39],
+    ["reserve", reserves],
+  ] as Array<["top39" | "reserve", ReadonlyArray<Record<string, unknown>>]>) {
+    for (const row of rows) {
+      const home = replayText(row.home);
+      const away = replayText(row.away);
+      const familyGroup = replayText(row.familyGroup);
+      const weightedSupport = replayNum(row.weightedSupport);
+      const edgePpShrunk = replayNum(row.edgePpShrunk);
+      const score = replayNum(row.score);
+      const bookOdds = replayNum(row.bookOdds);
+      if (!home || !away || !familyGroup) {
+        skippedRows++;
+        continue;
+      }
+      // The four fields BOTH crown modes rank on. Without them the row cannot
+      // be ranked honestly in either mode, so it is dropped, not zero-filled.
+      if (weightedSupport == null || edgePpShrunk == null || score == null || bookOdds == null) {
+        skippedRows++;
+        continue;
+      }
+      const marketName = replayText(row.marketName);
+      const specifier = replayText(row.specifier);
+      const selection = replayText(row.selection);
+      const marketId = replayText(row.marketId);
+      // De-dup: the same candidate can reach both lists when a re-run reshuffles
+      // the top-39 cut — one pool entry per candidate, never two.
+      const rowKey = `${home}|${away}|${marketId}|${marketName}|${specifier}|${selection}`;
+      if (seen.has(rowKey)) continue;
+      seen.add(rowKey);
+      const ev = replayNum(row.ev);
+      const evShrunk = replayNum(row.evShrunk);
+      const candidate: ReplayCandidate = {
+        familyGroup,
+        marketId,
+        weightedSupport,
+        edgePpShrunk,
+        score,
+        bookOdds,
+        ...(ev != null ? { ev } : {}),
+        ...(evShrunk != null ? { evShrunk } : {}),
+        marketName,
+        specifier,
+        selection,
+        origin,
+      };
+      const key = `${normTeam(home)}|${normTeam(away)}`;
+      const pool = pools.get(key);
+      if (pool) {
+        pool.candidates.push(candidate);
+      } else {
+        const league = replayText(row.league);
+        pools.set(key, {
+          fixture: `${home} v ${away}`,
+          home,
+          away,
+          league: league || null,
+          candidates: [candidate],
+        });
+      }
+      candidates++;
+    }
+  }
+  const fixtures = [...pools.values()];
+  return {
+    date,
+    generatedAt: opts?.generatedAt ?? new Date().toISOString(),
+    producer: "packages/runtime/src/top39Pipeline.ts (buildReplaySets)",
+    consumer: "tools/replay_crown.py --sets-dir .tmp/oracle_engine/replay_sets",
+    contract: [...REPLAY_CROWN_CONTRACT],
+    census: {
+      rowsIn: top39.length + reserves.length,
+      fixtures: fixtures.length,
+      candidates,
+      skippedRows,
+      skippedFixtures: top39.length + reserves.length - candidates - skippedRows,
+    },
+    fixtures,
+  };
+}
+
+/** Persist one date's replay sets. Best-effort by contract: any failure
+ *  returns null (the card still ships) and a non-date string is refused
+ *  outright, so a bad `date` can never escape the sets directory. */
+export function writeReplaySets(
+  root: string,
+  date: string,
+  payload: ReplaySetsPayload
+): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  try {
+    const dir = replaySetsDir(root);
+    mkdirSync(dir, { recursive: true });
+    const p = join(dir, `${date}.json`);
+    writeFileSync(p, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
+    return p;
+  } catch {
+    return null;
+  }
+}
+
 export interface Top39PipelineResult {
   date: string;
   jsonPath: string;
@@ -322,6 +617,28 @@ export interface Top39PipelineResult {
    *  rows read from the Python board artifact + rows in agreement. Absent
    *  when the flag is off/shadow or the board failed to load (TS fallback). */
   pythonBoard?: { rows: number; agreed: number };
+  /** [2026-10-02 — overhaul B3/R3] The delivery caption, built here (pure, in
+   *  deliveryCaption.ts) so the worker never hand-rolls one and the codes can
+   *  never be dropped on the way to Telegram. Rendered WITHOUT the booked code
+   *  strings at this point — those only exist after the booking step — so the
+   *  worker calls `withBookingCodes()` on it. */
+  caption: string;
+  /** The slip codes, for the worker to merge with the booking artifact. */
+  slipCodes: Array<{
+    kind: string;
+    label: string;
+    legs: number;
+    combinedOdds: number;
+    hitProbModel: number;
+    hitProbFair: number | null;
+    evModel: number;
+  }>;
+  /** 0 qualifying picks ⇒ the B4 NO-BET card. A successful delivery.
+   *  [2026-10-03 X5] Measured on the SHIPPED board, so a quarantine that
+   *  empties the board reads as a no-bet day rather than an empty card. */
+  noBet: boolean;
+  /** [2026-10-03 X5] Why the board is empty (absent when rows shipped). */
+  noBetCause?: string;
 }
 
 function loadCalibrationFactor(root: string): number | undefined {
@@ -334,6 +651,123 @@ function loadCalibrationFactor(root: string): number | undefined {
     /* malformed — inert */
   }
   return undefined;
+}
+
+/** R1 (owner 2026-10-02): 39 is a MAXIMUM daily pick count, never a quota. The
+ *  engine's board ceiling, the delivered code's leg cap and the caption's
+ *  "max N" all read this one constant so they cannot drift apart. */
+export const BOARD_MAX_PICKS = 39;
+
+// ── [2026-10-03 X5] NO-BET state after the validation gate ────────────────────
+// Pure (test seam). The gate can withhold rows, so "did we ship a card?" can no
+// longer be read off the engine's `noBet` flag alone: the engine selected rows
+// and a quarantine removed them all, which IS a no-bet day. This resolves the
+// SHIPPED board's no-bet state and always states a cause for an empty board —
+// an empty card is a decision with a reason, never a silent hole.
+
+export interface NoBetInput {
+  /** Rows that survived the gate and ship. */
+  shippedRows: number;
+  /** Rows the engine selected (pre-gate). */
+  selectedRows: number;
+  /** Rows withheld by the quarantine. */
+  withheldRows: number;
+  /** The engine's own no-bet flag (selection-level). */
+  engineNoBet: boolean;
+  /** The reason codes behind the withheld rows, if known. */
+  codes?: readonly string[];
+}
+
+export interface NoBetState {
+  noBet: boolean;
+  /** Human reason for the empty board; null when rows shipped. */
+  cause: string | null;
+}
+
+export function resolveNoBet(input: NoBetInput): NoBetState {
+  if (input.shippedRows > 0) return { noBet: false, cause: null };
+  if (input.withheldRows > 0) {
+    const codes = [...new Set(input.codes ?? [])].sort();
+    return {
+      noBet: true,
+      cause:
+        `all ${input.selectedRows} selected row(s) withheld by the validation harness ` +
+        `quarantine${codes.length > 0 ? ` (${codes.join(", ")})` : ""}`,
+    };
+  }
+  return {
+    noBet: true,
+    cause: input.engineNoBet
+      ? "no qualifying candidates today (engine no-bet)"
+      : "no rows survived selection and gating",
+  };
+}
+
+/** The distinct reason codes behind the withheld rows (for the no-bet cause).
+ *  Reads the harness quarantine block, never invents a code. */
+function withheldRowCodes(
+  harness: HarnessResult | null,
+  withheld: ReadonlyArray<{ home: string; away: string; market: string }>
+): string[] {
+  if (harness == null) return [];
+  const ids = new Set(withheld.map((c) => `${c.home}|${c.away}::${c.market}`));
+  return [...new Set(harness.quarantine.filter((q) => ids.has(q.rowId)).flatMap((q) => q.codes))];
+}
+
+/** R2's four codes, in delivery order. The caption and the pipeline both sort
+ *  on this, so an omitted code still prints in its canonical position rather
+ *  than being appended after the ones that did build. */
+const SLIP_ORDER = ["full-board", "goals-only", "dc-only", "acca-builder"] as const;
+
+const _SLIP_LABELS: Record<string, string> = {
+  "full-board": "Full Board",
+  "goals-only": "Goals Only",
+  "dc-only": "DC Only (1X/12/X2)",
+  "acca-builder": "ACCA Builder",
+};
+
+const kindToLabel = (kind: string): string => _SLIP_LABELS[kind] ?? kind;
+
+/** [2026-10-02 overhaul D8] Read the coverage manifest the acquisition step
+ *  wrote. Fail-soft: a missing manifest is "no data health line", never an
+ *  exception on the delivery path. */
+function readCoverageReport(
+  root: string,
+  date: string
+): { fields?: Record<string, unknown>; alerts?: unknown[]; fixtures?: number } | null {
+  const p = join(root, ".tmp", "coverage", `endpoint_coverage_${date}.json`);
+  if (!existsSync(p)) return null;
+  try {
+    const j = JSON.parse(readFileSync(p, "utf8")) as {
+      fields?: Record<string, unknown>;
+      alerts?: unknown[];
+      fixtures?: number;
+    };
+    return j;
+  } catch {
+    return null; // malformed manifest is inert, never a delivery blocker
+  }
+}
+
+/** The caption's one-line data health: `xg 172/224 · goals 151/224`. */
+function readCoverageLine(root: string, date: string): string | null {
+  const rep = readCoverageReport(root, date);
+  const fields = rep?.fields;
+  if (!fields) return null;
+  const n = rep?.fixtures;
+  const pick = (field: string): string | null => {
+    const row = fields[field] as { present?: number } | undefined;
+    if (!row || typeof row.present !== "number" || typeof n !== "number") return null;
+    return `${field.replace(/^(stats|odds|event)\./, "")} ${row.present}/${n}`;
+  };
+  const parts = [pick("event.xg"), pick("stats.goals"), pick("stats.recentMatchDetails")].filter(
+    (p): p is string => !!p
+  );
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+function countCoverageAlerts(root: string, date: string): number {
+  return readCoverageReport(root, date)?.alerts?.length ?? 0;
 }
 
 function loadConsensusByEvent(root: string) {
@@ -374,14 +808,30 @@ export interface Top39PipelineOpts {
   skipRender?: boolean;
   /** Python binary for the renderer. */
   pythonBin?: string;
+  /** [2026-10-02 — overhaul P0/G1] Pre-built fixture index. The golden-replay
+   *  CLI injects the frozen 2026-10-02 sidecar here so a replay never reads
+   *  (or is shadowed by) the live daily sidecar / lake / feed tier. Absent ⇒
+   *  the normal loadSportyBetIndex chain runs, byte-identical to before. */
+  index?: Awaited<ReturnType<typeof loadSportyBetIndex>>;
+  /** [2026-10-02 — overhaul P0/G1] Redirect every artifact this run writes
+   *  (board JSON, archive, booking, learning, HTML) into this directory
+   *  instead of `<root>/.tmp`. Used by the replay so a golden run never
+   *  overwrites (or is archived beside) today's live artifacts. */
+  outDir?: string;
 }
 
 export async function runTop39Pipeline(
   opts: Top39PipelineOpts
 ): Promise<Top39PipelineResult | null> {
   const { date, root } = opts;
-  const index = await loadSportyBetIndex(date);
+  // [2026-10-02 — overhaul P0/G1] An injected index (golden replay) bypasses
+  // the load chain entirely; otherwise this is the unchanged live path.
+  const index = opts.index ?? (await loadSportyBetIndex(date));
   if (!index?.events?.length) return null; // caller decides the no-fixtures UX
+  // [2026-10-02 — overhaul P0/G1] Artifact root. Defaults to `<root>/.tmp` so
+  // every existing join(root, ".tmp", …) below stays byte-identical; the replay
+  // points it at `.tmp/replay/<date>` so a golden run is hermetic.
+  const TMP = opts.outDir ?? join(root, ".tmp");
 
   // [v2-P8 F-09] Apply the data-derived STRONGLY bar before the slate runs.
   // Best-effort: absent/invalid JSON ⇒ the 85 / 0.65 fallback (logged).
@@ -418,7 +868,10 @@ export async function runTop39Pipeline(
 
   const slate = runOracleBetMarketSlate(index.events, {
     date,
-    outputSize: 50, // [2026-09-05 Phase 1 — owner decision 4: exactly 50 picks]
+    // [2026-10-02 R1] The board ceiling is 39 and it is a CEILING, never a
+    // quota: fewer is allowed, 0 is allowed, and nothing pads to reach it. The
+    // old `outputSize: 50` ("exactly 50 picks") is superseded.
+    outputSize: BOARD_MAX_PICKS,
     newsByTeam,
     lakeBaselines,
     ...(process.env.ORACLE_NOW_UTC || opts.nowUtc
@@ -601,6 +1054,11 @@ export async function runTop39Pipeline(
         kickoffUtc: (cr.kickoffUtc as string | undefined) ?? null,
         inIndex: ev != null,
         catalogue: detailJson ? extractPriceCatalogue(detailJson) : [],
+        // [2026-10-03 X5] The row's core side, from the ENGINE's own
+        // sideOfMarket — the same law slate.sanityGates counts the side-skew
+        // census with, so a single-side-flood ❌ can name its offending rows
+        // instead of guessing which rows were bad.
+        side: sideOfMarket(String(cr.marketType ?? "")),
         // [EP2-3] Tail-guard stamp rides the candidate row (engine); the
         // divergence seat is never taken (engine-test guard) so the stamp is
         // a constant false the harness verifies.
@@ -623,6 +1081,10 @@ export async function runTop39Pipeline(
         key: `${cr.home}|${cr.away}`,
         engine: countsOf(cr as unknown as IndexEvent),
         rawStats: (detail ?? null) as Record<string, unknown> | null,
+        // [2026-10-03 overhaul X15] V-1 must apply the SAME plausibility screen
+        // as the engine, including its senior's-vs-youth/women carve-out. Absent
+        // ⇒ UNKNOWN ⇒ fail-open, never a guessed archetype.
+        league: (cr.league as string | undefined) ?? "",
       };
     });
     harness = runValidationHarness({
@@ -638,6 +1100,24 @@ export async function runTop39Pipeline(
       // decides ENFORCEMENT (board-scope fail-closed + row quarantine).
       v3Blocking: process.env.ORACLE_V3_CHECKLIST_REQUIRED === "true",
       enforce: harnessMode === "live",
+      // [2026-10-03 X5] The engine's Pre-Final Validation checklist + the side
+      // census its side-skew claim is computed from. Before X5 this checklist
+      // reached ONLY the renderer, so a ❌ decorated the card while every
+      // offending row still shipped — the gate had no teeth. Feeding it here
+      // makes it a gate input: a failing claim quarantines its rows (side
+      // flood) or withholds the board (a claim with no row identity), with the
+      // reason recorded on each quarantined row.
+      ...(slate.validationChecks ? { preFinalValidation: slate.validationChecks } : {}),
+      ...(slate.sanityGates
+        ? {
+            preFinalSideCensus: {
+              sideSkew: slate.sanityGates.sideSkew,
+              sideSkewTripped: slate.sanityGates.sideSkewTripped,
+              sideAwayCount: slate.sanityGates.sideAwayCount,
+              sideHomeCount: slate.sanityGates.sideHomeCount,
+            },
+          }
+        : {}),
       // [EP2-3] V-PI / V-DIV / V-NULL census claims ride the same input. Each
       // census is absent when its gate is off (byte-identical release) — the
       // harness renders SKIP for an absent census, never a guessed verdict.
@@ -751,6 +1231,9 @@ export async function runTop39Pipeline(
     }
     return "off" as const;
   })();
+  // [2026-10-03 X5] The pre-final gate's rows are dropped HERE — after the
+  // harness ran, before every downstream consumer (slips, ranking, booking,
+  // learning, payload, caption). Nothing downstream can re-admit them.
   const boardRows = rendererRows
     .filter((c) => !quarantinedRowIds.has(rowIdOf(c)))
     .map((c) => {
@@ -772,6 +1255,22 @@ export async function runTop39Pipeline(
       return band == null ? base : { ...base, varianceBand: band };
     });
   const quarantinedRows = rendererRows.filter((c) => quarantinedRowIds.has(rowIdOf(c)));
+  // [2026-10-03 X5] The NO-BET day stays REACHABLE through a quarantine: an
+  // emptied board IS a no-bet day, and the engine's own `slate.noBet` (false —
+  // it did select rows) would otherwise ship an empty board with no stated
+  // reason. `noBetCause` names why whenever rows were withheld.
+  const noBetState = resolveNoBet({
+    shippedRows: boardRows.length,
+    selectedRows: rendererRows.length,
+    withheldRows: quarantinedRows.length,
+    engineNoBet: slate.noBet,
+    codes: withheldRowCodes(harness, quarantinedRows),
+  });
+  const noBet = noBetState.noBet;
+  const noBetCause = noBetState.cause;
+  if (noBet && noBetCause) {
+    process.stdout.write(`[pipeline] NO-BET: ${noBetCause}\n`);
+  }
   // The log reports the DISCOVERED set (shadow discovers without withholding,
   // so the enforced partition above is empty there).
   const discovered = harness?.quarantine ?? [];
@@ -805,8 +1304,8 @@ export async function runTop39Pipeline(
     .slice(0, 5)
     .map((c) => ({ ...c, odds: c.bookOdds ?? 0 }));
 
-  mkdirSync(join(root, ".tmp"), { recursive: true });
-  const jsonPath = join(root, ".tmp", `top39_final_${date}.json`);
+  mkdirSync(TMP, { recursive: true });
+  const jsonPath = join(TMP, `top39_final_${date}.json`);
   // [EP2-8 — S2 SHADOW ONLY] The Step-7 slip this board WOULD book: computed
   // and published, never booked. The legacy `bookAccumulator` path below runs
   // untouched until the S3 flip. Absent when ORACLE_SLIP_POLICY is off, so
@@ -816,6 +1315,8 @@ export async function runTop39Pipeline(
   const slipMode = resolveSlipPolicyMode();
   const slipInputRows = boardRows.map((c) => {
     const cr = c as Record<string, unknown>;
+    const num = (v: unknown): number | null =>
+      typeof v === "number" && Number.isFinite(v) ? v : null;
     return {
       home: c.home,
       away: c.away,
@@ -827,6 +1328,23 @@ export async function runTop39Pipeline(
       odds: (cr.bookOdds as number | undefined) ?? (cr.odds as number | undefined) ?? null,
       bookOdds: (cr.bookOdds as number | undefined) ?? null,
       modelProb: (cr.modelProb as number | undefined) ?? null,
+      // [2026-10-02 B1] the de-vigged fair, the shipped probability, the shipped
+      // EV, the track and the pivot provenance — all four are inputs to the
+      // codes and the caption, so they are mapped here rather than re-read from
+      // the raw candidate at each call site.
+      marketFair: num(cr.marketFair),
+      pShip: num(cr.pShip),
+      evShip: num(cr.evShip),
+      // [2026-10-02 fix] `ev` is the fallback the ACCA Builder ranks on when the
+      // row carries no S1 `evShip`. Omitting it made every row read as
+      // "no EV at all", so the builder reported fewer than 3 qualifying legs and
+      // omitted the slip even when the whole board qualified.
+      ev: num(cr.ev),
+      edge: num(cr.edge),
+      track: (cr.track as string | undefined) ?? null,
+      pivotedFrom: (cr.pivotedFrom as string | undefined) ?? null,
+      lateSingleOnly: cr.lateSingleOnly === true,
+      leagueFamily: (cr.leagueFamily as string | undefined) ?? null,
       corroborationCount: (cr.corroborationCount as number | undefined) ?? null,
       varianceBand: (cr.varianceBand as string | undefined) ?? null,
       stakePct: (cr.stakePct as number | undefined) ?? null,
@@ -834,19 +1352,20 @@ export async function runTop39Pipeline(
       tailGuarded: cr.tailGuard != null,
     };
   });
-  const shadowSlip = slipMode === "off" ? null : buildShadowSlip(slipInputRows, slipMode);
-  // [v2-P3 owner 2026-09-30] Exactly three booking codes (full-board ≤39,
-  // goals-only, dc12-only). Computed whenever the slip is (shadow or on);
-  // published in the artifact, booked only on the on-path below.
-  const bookingCodes = slipMode === "off" ? [] : buildBookingCodes(slipInputRows);
-  if (shadowSlip) {
+  // [2026-10-02 B1/R2] The four codes (Full Board, Goals Only, DC Only, ACCA
+  // Builder). Built whenever the slip policy is on; published in the artifact,
+  // booked on the on-path below, and read by the caption builder (B3) so the
+  // caption and the HTML can never disagree about what was booked.
+  const slipPolicy =
+    slipMode === "off" ? null : buildSlipPolicy(slipInputRows, slipMode, { nowUtc: pipelineNow });
+  const bookingCodes = slipPolicy?.codes ?? [];
+  if (slipPolicy) {
     process.stdout.write(
-      `[pipeline] SLIP-SHADOW (${shadowSlip.mode}): singles=${shadowSlip.singles.length} ` +
-        `builders=[${shadowSlip.builders.map((b) => b.length).join(",")}]` +
-        (shadowSlip.refused ? ` REFUSED: ${shadowSlip.refused}` : "") +
-        (slipMode === "on"
-          ? " (on-path: booked as per-ticket slips)"
-          : " (legacy booking unchanged)") +
+      `[pipeline] SLIP (${slipPolicy.mode}): ` +
+        bookingCodes.map((c) => `${c.kind}:${c.legs.length}`).join(" ") +
+        ` | hit ` +
+        bookingCodes.map((c) => `${c.kind} ${(c.hitProbModel * 100).toFixed(1)}%`).join(" ") +
+        (slipPolicy.omissions?.length ? ` | omitted: ${slipPolicy.omissions.join("; ")}` : "") +
         "\n"
     );
   }
@@ -874,7 +1393,9 @@ export async function runTop39Pipeline(
     // carries min(50, qualifiers) best-first by tally then green-flags. The
     // legacy 44/42/39 question was a stale OUTPUT_A_MAX=39 constant, now unified.
     boardCounts: {
-      ceiling: 50,
+      // [2026-10-02 R1/S4] 39 is a CEILING, never a quota. Fewer is allowed;
+      // 0 is allowed (the B4 NO-BET day). Nothing pads to reach it.
+      ceiling: BOARD_MAX_PICKS,
       selectedRows: boardRows.length,
       quarantinedRows: quarantinedRows.length,
       fixtureReports: (slate.fixtureReports ?? []).length,
@@ -905,7 +1426,7 @@ export async function runTop39Pipeline(
     ),
     // [EP2-8] The Step-7 slip + three booking codes, published in the
     // artifact; booked only on the on-path below (slipMode == "on").
-    ...(shadowSlip ? { slipPolicy: { ...shadowSlip, bookingCodes } } : {}),
+    ...(slipPolicy ? { slipPolicy: { ...slipPolicy } } : {}),
     // [EP2-11] Governance census — Step 10.4/10.5 as computed data. Always
     // computed (report-only text, no behaviour): coverage, quarantine, the
     // outlier screen's rank-effect overlap, PI/harness/funnel quotes and the
@@ -968,6 +1489,13 @@ export async function runTop39Pipeline(
       playerPropsAbsent: !existsSync(join(root, "tools", "testdata", "player_stats")),
       tailGuardedRows: slate.tailGuardedRows ?? 0,
     }),
+    // [2026-10-02 P3] The Selection-v3 census, at PAYLOAD level (not inside
+    // `governance`, which is buildGovernance's own argument object and ignores
+    // unknown keys — a placement that silently dropped it). Track counts, the
+    // Under→AH pivot count, and the near-misses with the single bar each failed:
+    // the report's near-miss panel and the caption's "why only N picks" story
+    // both read this, so the board can never shrink without a stated reason.
+    ...(slate.selectionV3Census ? { selectionV3Census: slate.selectionV3Census } : {}),
     indexSource: index.source ?? "sidecar",
     feedHealth,
     top39: boardRows,
@@ -979,7 +1507,13 @@ export async function runTop39Pipeline(
     verdictTable: slate.verdictTable,
     verdictSummary: slate.verdictSummary,
     sanityGates: slate.sanityGates,
-    noBet: slate.noBet,
+    // [2026-10-03 X5] The SHIPPED board's no-bet truth, not the engine's. When
+    // a gate withholds every selected row, `slate.noBet` is still false (the
+    // engine did select) while `top39` is empty — an empty board claiming it
+    // was not a no-bet day, with no stated cause. `noBetCause` names the reason
+    // so the empty card is explained rather than silent.
+    noBet,
+    noBetCause: noBetCause ?? undefined,
     validationChecks: slate.validationChecks,
     // [2026-08-31 RC5 fix] Veto Census + per-fixture topVetoes — the WHY behind
     // every missing market ships inside the delivered artifact.
@@ -1024,11 +1558,23 @@ export async function runTop39Pipeline(
 
   // Immutable archive — the settlement seeder joins against THIS, never the
   // overwriteable primary (the Aug-28 pre-settlement artifact was lost).
-  const archiveDir = join(root, ".tmp", "reports", "archive");
+  //
+  // [2026-10-02 retention] The writer used to append one full board per RUN
+  // with no bound, so retries dominated the directory: 175 files / 4.4 GB for
+  // 36 board dates, with 2026-09-30 alone at 83 runs / 947 MB. Two rules now
+  // apply after each write, and both are deliberate:
+  //   1. keep ONE archive per board date (the newest run). The board is a pure
+  //      function of its inputs, so a re-run of the same date supersedes the
+  //      earlier copy rather than adding a second copy of the same fact.
+  //   2. drop board dates older than ARCHIVE_RETENTION_DAYS.
+  // The settlement seeder still has exactly one target per board date, which is
+  // all it ever joined against.
+  const archiveDir = join(TMP, "reports", "archive");
   mkdirSync(archiveDir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const archivePath = join(archiveDir, `top39_final_${date}_${stamp}.json`);
   writeFileSync(archivePath, readFileSync(jsonPath));
+  pruneBoardArchives(archiveDir);
 
   // Render the HTML report (Python renderer) unless skipped.
   let htmlPath: string | null = null;
@@ -1070,78 +1616,55 @@ export async function runTop39Pipeline(
     try {
       const { isBannedEventId } = await import("@oracle/runtime");
       const { bookAccumulator } = await import("@oracle/booking");
-      const { EP2_SLIP_FLAT_PCT } = await import("@oracle/engine");
-      // [EP2-8 S3 on-path] ORACLE_SLIP_POLICY=on books the published slip —
-      // each single and each ≤4-leg builder as its own ticket — instead of the
-      // legacy all-rows accumulator below. Legs join back to board rows for
-      // eventId/market/side/confidence; a leg with no board row is never
-      // booked (stated as unmatched, never padded).
-      // Refused slip in on-mode: state the refusal in the artifact and book
-      // NOTHING — falling back to the legacy all-rows acca would violate the
-      // ≤4-leg law the flip exists to enforce. Never pad, never fallback-book.
-      if (slipMode === "on" && shadowSlip?.refused) {
-        writeFileSync(
-          join(root, ".tmp", `booking_${date}.json`),
-          JSON.stringify(
-            {
-              date,
-              mode: "slip",
-              flatFractionPct: EP2_SLIP_FLAT_PCT,
-              tickets: [],
-              legs: [],
-              code: null,
-              error: `slip refused: ${shadowSlip.refused}`,
-              bookedAt: new Date().toISOString(),
-            },
-            null,
-            2
-          )
-        );
-        process.stdout.write(`[pipeline] SLIP-REFUSED: ${shadowSlip.refused} — nothing booked\n`);
-      } else if (slipMode === "on" && shadowSlip && !shadowSlip.refused) {
-        const tickets: Array<{ label: string; legs: typeof shadowSlip.singles; single: boolean }> =
-          [
-            ...shadowSlip.singles.map((l, i) => ({
-              label: `Single ${i + 1} (flat ${EP2_SLIP_FLAT_PCT}%) — policy ticket`,
-              legs: [l],
-              single: true,
-            })),
-            ...shadowSlip.builders.map((legs, i) => ({
-              label: `Builder ${i + 1} (${legs.length} legs) — policy ticket`,
-              legs,
-              single: false,
-            })),
-            // [v2-P3 owner 2026-09-30] The three booking codes, booked on the
-            // same path so their codes are real. Exactly three, labelled.
-            ...bookingCodes.map((t) => ({ label: t.label, legs: t.legs, single: false })),
-          ];
+      // [2026-10-02 B1/B2/R2] ORACLE_SLIP_POLICY=on books the FOUR codes as
+      // four tickets — Full Board, Goals Only, DC Only, ACCA Builder — instead
+      // of the legacy all-rows accumulator. A code with no legs is omitted with
+      // its reason recorded on the artifact; nothing is padded. The legacy
+      // all-rows accumulator below only runs when the slip policy is OFF.
+      if (slipMode === "on" && slipPolicy) {
+        const tickets = bookingCodes.map((t) => ({
+          kind: t.kind,
+          label: t.label,
+          legs: t.legs,
+        }));
         const ticketResults: Array<{
+          kind: string;
           label: string;
           code: string | null;
           loadUrl: string | null;
           totalOdds: number;
           booked: number;
           unmatched: number;
+          hitProbModel?: number;
+          hitProbFair?: number | null;
+          evModel?: number;
           legs: Array<Record<string, unknown>>;
           error?: string;
         }> = [];
         for (const t of tickets) {
+          const src = bookingCodes.find((c) => c.kind === t.kind);
           const { picks: ticketPicks, unmatchedLegs: bannedOut } = buildSlipTicketPicks(
             t.legs,
             eventIdByKey,
-            isBannedEventId,
-            EP2_SLIP_FLAT_PCT,
-            t.single
+            isBannedEventId
           );
           const picks = ticketPicks;
           if (picks.length === 0) {
             ticketResults.push({
+              kind: t.kind,
               label: t.label,
               code: null,
               loadUrl: null,
               totalOdds: 0,
               booked: 0,
               unmatched: t.legs.length,
+              ...(src
+                ? {
+                    hitProbModel: src.hitProbModel,
+                    hitProbFair: src.hitProbFair,
+                    evModel: src.evModel,
+                  }
+                : {}),
               legs: [],
               error:
                 bannedOut > 0
@@ -1152,12 +1675,20 @@ export async function runTop39Pipeline(
           }
           const booking = await bookAccumulator(picks);
           ticketResults.push({
+            kind: t.kind,
             label: t.label,
             code: booking.code,
             loadUrl: booking.loadUrl,
             totalOdds: booking.totalOdds,
             booked: booking.bookedLegs.length,
             unmatched: booking.unmatched.length + bannedOut,
+            ...(src
+              ? {
+                  hitProbModel: src.hitProbModel,
+                  hitProbFair: src.hitProbFair,
+                  evModel: src.evModel,
+                }
+              : {}),
             legs: booking.bookedLegs.map((bl) => ({
               ticket: t.label,
               selection: bl.selectionLabel,
@@ -1171,28 +1702,38 @@ export async function runTop39Pipeline(
             ...(booking.code ? {} : { error: booking.error ?? "no code returned" }),
           });
           process.stdout.write(
-            `[pipeline] SLIP-BOOKED ${t.label}: code=${booking.code ?? "none"} ` +
-              `booked=${booking.bookedLegs.length} unmatched=${booking.unmatched.length}\n`
+            `[pipeline] SLIP-BOOKED ${t.kind} ${t.label}: code=${booking.code ?? "none"} ` +
+              `booked=${booking.bookedLegs.length} unmatched=${booking.unmatched.length} ` +
+              `modelHit=${src ? `${(src.hitProbModel * 100).toFixed(1)}%` : "n/a"}\n`
           );
         }
         const allLegs = ticketResults.flatMap((t) => t.legs);
         const firstCode = ticketResults.find((t) => t.code)?.code ?? null;
         writeFileSync(
-          join(root, ".tmp", `booking_${date}.json`),
+          join(TMP, `booking_${date}.json`),
           JSON.stringify(
             {
               date,
-              mode: "slip",
-              flatFractionPct: EP2_SLIP_FLAT_PCT,
+              // [2026-10-02 B2] The persisted shape the caption (B3) reads: one
+              // ticket per R2 code, each with its kind, its model/fair hit
+              // probability and its multiplicative EV, plus the legs.
+              mode: "codes",
               tickets: ticketResults.map((t) => ({
+                kind: t.kind,
                 label: t.label,
                 code: t.code,
                 loadUrl: t.loadUrl,
                 totalOdds: t.totalOdds,
                 booked: t.booked,
                 unmatched: t.unmatched,
+                hitProbModel: t.hitProbModel,
+                hitProbFair: t.hitProbFair ?? null,
+                evModel: t.evModel,
                 ...(t.error ? { error: t.error } : {}),
               })),
+              // Codes that did NOT qualify, with their reason — so the caption
+              // can print "— not booked (reason)" instead of silently dropping.
+              omissions: slipPolicy.omissions ?? [],
               legs: allLegs,
               code: firstCode,
               error: firstCode ? undefined : "no ticket returned a code",
@@ -1225,7 +1766,7 @@ export async function runTop39Pipeline(
         if (picks.length > 0) {
           const booking = await bookAccumulator(picks);
           try {
-            const bookingDir = join(root, ".tmp");
+            const bookingDir = TMP;
             mkdirSync(bookingDir, { recursive: true });
             writeFileSync(
               join(bookingDir, `booking_${date}.json`),
@@ -1315,7 +1856,7 @@ export async function runTop39Pipeline(
       }))
     );
     writeFileSync(
-      join(root, ".tmp", `learning_${date}.json`),
+      join(TMP, `learning_${date}.json`),
       JSON.stringify({ date, rows: learningRows }, null, 2)
     );
     process.stdout.write(
@@ -1344,7 +1885,7 @@ export async function runTop39Pipeline(
       feedToday: fh?.todayCount ?? 0,
       boarded: boardRows.length,
     };
-    writeFileSync(join(root, ".tmp", "sidecar_completeness.jsonl"), `${JSON.stringify(sample)}\n`, {
+    writeFileSync(join(TMP, "sidecar_completeness.jsonl"), `${JSON.stringify(sample)}\n`, {
       flag: "a",
     });
   } catch (sampleErr) {
@@ -1378,10 +1919,16 @@ export async function runTop39Pipeline(
       // Capture stderr + log a line on nonzero exit — the next failure is
       // diagnosable from the worker log without a manual re-run.
       let renderErr = "";
-      const res = spawn(py, [script, date], {
-        cwd: root,
-        stdio: ["ignore", "ignore", "pipe"],
-      });
+      // [2026-10-02 — overhaul P0/G1] src/out passed explicitly so a replay
+      // (outDir set) renders from its own directory instead of the live one.
+      const res = spawn(
+        py,
+        [script, date, jsonPath, join(TMP, "reports", `oracle-top39-bets-${date}.html`)],
+        {
+          cwd: root,
+          stdio: ["ignore", "ignore", "pipe"],
+        }
+      );
       res.stderr.on("data", (d: Buffer) => {
         renderErr += d.toString();
       });
@@ -1391,7 +1938,7 @@ export async function runTop39Pipeline(
           `[pipeline] render_exit=${res.exitCode} ${renderErr.slice(0, 2000).trim()}\n`
         );
       }
-      const candidate = join(root, ".tmp", "reports", `oracle-top39-bets-${date}.html`);
+      const candidate = join(TMP, "reports", `oracle-top39-bets-${date}.html`);
       if (existsSync(candidate)) htmlPath = candidate;
     }
   }
@@ -1454,6 +2001,123 @@ export async function runTop39Pipeline(
     }
   }
 
+  // [Crown-replay accrual] Archive this date's per-fixture candidate pools so
+  // tools/replay_crown.py has an input for the >=20-slate-dir replay
+  // (PROMOTION_CHECKLIST §Crown-mode shadow procedure). Best-effort exactly
+  // like the python-shadow hook above, and placed after it: the board artifact
+  // has already landed, a plain writeFileSync is used (no subprocess ⇒ no
+  // stdio/timeout surface), and nothing here is read by delivery. The source is
+  // the board's OWN rows — pre-slate when ORACLE_PYTHON_ENGINE=on merged them,
+  // else the artifact the shadow run just wrote — so what is recorded is the
+  // pool the crown actually saw. No board ⇒ nothing recorded (never a
+  // synthetic empty set that would inflate the slate count).
+  if (replayAccrualEnabled(process.env.ORACLE_REPLAY_ACCRUAL)) {
+    const shadowRan = pythonMode !== "on" && !harnessFailed;
+    const accrualBoard = pythonBoard ?? (shadowRan ? loadPythonBoard(root, date) : null);
+    if (accrualBoard != null) {
+      const reserves = loadPythonBoardReserves(root, date) ?? [];
+      const replay = buildReplaySets(date, accrualBoard, { reserves });
+      if (replay.census.candidates === 0) {
+        process.stdout.write("[pipeline] replay-accrual: no candidate rows — nothing recorded\n");
+      } else {
+        const replayPath = writeReplaySets(root, date, replay);
+        process.stdout.write(
+          replayPath != null
+            ? `[pipeline] replay-accrual: ${replay.census.fixtures} fixtures / ` +
+                `${replay.census.candidates} candidates → ${replayPath}` +
+                (replay.census.skippedRows > 0
+                  ? ` (${replay.census.skippedRows} row(s) lacked the crown contract — dropped)`
+                  : "") +
+                "\n"
+            : "[pipeline] replay-accrual write failed — skipped (never blocks delivery)\n"
+        );
+      }
+    } else {
+      process.stdout.write("[pipeline] replay-accrual: no python board — nothing recorded\n");
+    }
+  }
+
+  // ── [2026-10-02 overhaul B3/R3 + B4] The delivery caption ────────────────
+  // Built HERE, from the same numbers the board artifact carries, so the
+  // headline can never disagree with the table. Booked code strings are not
+  // known yet (booking ran above and writes its own artifact), so the codes go
+  // out as "— not booked" and the worker merges the real ones via
+  // `withBookingCodes()`.
+  const numOf = (v: unknown): number | null =>
+    typeof v === "number" && Number.isFinite(v) ? v : null;
+  // [R2] R2 fixes the SET at four codes, but a code with no qualifying legs must
+  // appear in the caption stating WHY — an omitted builder is information, a
+  // silently missing one reads as a bug and quietly becomes three codes.
+  const captionSlips = (): CaptionSlip[] => {
+    const built: CaptionSlip[] = (slipPolicy?.codes ?? []).map((c) => ({
+      kind: c.kind,
+      label: c.label,
+      legs: c.legs.length,
+      combinedOdds: c.combinedOdds,
+      code: null,
+      reason: "not booked yet",
+      hitProbModel: c.hitProbModel,
+    }));
+    for (const raw of slipPolicy?.omissions ?? []) {
+      const [kind, ...rest] = raw.split(":");
+      const why = rest.join(":").trim() || "no qualifying legs";
+      built.push({
+        kind: String(kind).trim() as CaptionSlip["kind"],
+        label: kindToLabel(String(kind).trim()),
+        legs: 0,
+        combinedOdds: null,
+        code: null,
+        reason: why,
+        hitProbModel: null,
+        omitted: why,
+      });
+    }
+    return built.sort(
+      (a, b) => SLIP_ORDER.indexOf(a.kind as never) - SLIP_ORDER.indexOf(b.kind as never)
+    );
+  };
+  const rowsForCaption = boardRows as unknown as Array<Record<string, unknown>>;
+  const countTrack = (t: string): number =>
+    rowsForCaption.filter((r) => String(r.track ?? "") === t).length;
+  const bestRow = rowsForCaption
+    .filter((r) => numOf(r.evShip ?? r.ev) != null && (numOf(r.bookOdds ?? r.odds) ?? 0) > 1)
+    .sort((a, b) => (numOf(b.evShip ?? b.ev) ?? 0) - (numOf(a.evShip ?? a.ev) ?? 0))[0];
+  // [2026-10-03 X5] `noBet` / `noBetCause` are computed with the quarantine
+  // partition above (post-filter), so a gate-emptied board takes this path.
+  const caption = noBet
+    ? formatNoBetCaption({
+        date,
+        fixturesConsidered: (slate.fixtureReports ?? []).length || (index.events ?? []).length,
+        nearMisses: Math.min(10, reserves.length),
+      })
+    : formatDeliveryCaption({
+        date,
+        picks: boardRows.length,
+        maxPicks: BOARD_MAX_PICKS,
+        valueCount: countTrack("value"),
+        bankerCount: countTrack("banker"),
+        pivotCount: rowsForCaption.filter((r) => r.pivotedFrom != null).length,
+        slips: captionSlips(),
+        bestValue: bestRow
+          ? {
+              fixture: `${bestRow.home} v ${bestRow.away}`,
+              market: String(bestRow.market ?? ""),
+              odds: numOf(bestRow.bookOdds ?? bestRow.odds) ?? 0,
+              ev: numOf(bestRow.evShip ?? bestRow.ev) ?? 0,
+            }
+          : null,
+        dataHealth: readCoverageLine(root, date),
+        coverageAlerts: countCoverageAlerts(root, date),
+        singleEngine: pythonMode === "on" && pythonBoard == null,
+      });
+  // The caption + the four codes ride the BOARD artifact too, so the acceptance
+  // oracle (tools/test_golden_acceptance.py) and the HTML renderer read the
+  // same string the owner will read on Telegram.
+  writeFileSync(
+    jsonPath,
+    JSON.stringify({ ...payload, delivery: { caption, noBet, slipPolicy } }, null, 2)
+  );
+
   return {
     date,
     jsonPath,
@@ -1462,6 +2126,18 @@ export async function runTop39Pipeline(
     htmlPartPaths,
     viableCount: slate.viableCount,
     selectedCount: slate.fixtureCount ?? boardRows.length,
+    caption,
+    noBet,
+    ...(noBetCause ? { noBetCause } : {}),
+    slipCodes: (slipPolicy?.codes ?? []).map((c) => ({
+      kind: c.kind,
+      label: c.label,
+      legs: c.legs.length,
+      combinedOdds: c.combinedOdds,
+      hitProbModel: c.hitProbModel,
+      hitProbFair: c.hitProbFair,
+      evModel: c.evModel,
+    })),
     /** [2026-09-17 E10b] Rows withheld by the quarantine (0 unless enforced). */
     quarantinedCount: quarantinedRows.length,
     ...(webGate != null ? { webGate } : {}),

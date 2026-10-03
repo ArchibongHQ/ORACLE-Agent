@@ -28,6 +28,7 @@ import {
 } from "@oracle/runtime";
 import { MemoryAdapter, STORAGE_KEYS } from "@oracle/storage";
 import { awaitAcquireOrTimeout, trackAcquireJob } from "./acquireChain.js";
+import { withBookingCodes } from "./captionCodes.js";
 import {
   minutesToKickoff,
   type SharpSweepCandidate,
@@ -373,16 +374,24 @@ export async function sendDailyFixtureReport(): Promise<void> {
           : [pipeline.htmlPath];
       const total = partPaths.length;
       let succeeded = 0;
+      // [2026-10-02 overhaul B3/R3] The caption is BUILT by the pipeline
+      // (packages/runtime/src/deliveryCaption.ts) and carries all four booking
+      // codes (R2) plus the data-health line. The booked code strings only exist
+      // AFTER booking, so they are merged in here from the booking artifact;
+      // anything not booked keeps its "— not booked (reason)" line. The old
+      // hand-written caption ("Low-Variance Top-50 ... ") carried NO codes at
+      // all, which is the defect R3 fixes.
+      const caption = withBookingCodes(pipeline.caption, today, ROOT);
       for (let i = 0; i < total; i++) {
         const partSuffix = total > 1 ? ` [file ${i + 1}/${total}]` : "";
         const ok = await sendTelegramDocument(
           env.TELEGRAM_BOT_TOKEN as string,
           env.TELEGRAM_CHAT_ID as string,
           partPaths[i] as string,
-          truncateCaption(
-            `ORACLE — Low-Variance Top-50 (${pipeline.selectedCount} picks, ${pipeline.viableCount} viable) — ${today}. Full per-fixture stats, news intel and gap provenance inside the report.${partSuffix}`
-          ),
-          { deliveryDate: today, ledgerRoot: ROOT }
+          // Codes ride part 1 only: repeating four codes on every part of a
+          // split document makes the first line ambiguous about which part is
+          // the one to act on.
+          truncateCaption(i === 0 ? caption : `${caption.split("\n")[0] ?? ""}${partSuffix}`)
         );
         if (ok) succeeded++;
       }

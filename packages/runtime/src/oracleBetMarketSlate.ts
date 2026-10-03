@@ -101,8 +101,38 @@ export function loadPlatformByFixture(
   return out;
 }
 
-const num = (v: unknown): number | undefined =>
-  typeof v === "number" && Number.isFinite(v) ? v : undefined;
+/**
+ * Numeric coercion at the sidecar boundary.
+ *
+ * [2026-10-02 overhaul E2, root-cause fix] This used to accept `number` only.
+ * But `tools/scrape_fixtures.py` copies prices straight from the SportyBet API,
+ * where they arrive as JSON STRINGS ("1.71"), and the typed odds blocks carry
+ * them verbatim. So `num("1.71")` returned `undefined`, every typed odds block
+ * mapped to `{home: undefined, away: undefined}`, and EVERY de-vigged branch in
+ * the engine (`dnb`, `btts`, `ou15/25/35`, `1x2`, `tt_*`, `ah`) silently fell
+ * through to `qFair = 1/odds` — the RAW implied probability.
+ *
+ * Measured consequence on the frozen 2026-10-02 slate: 25 of the 27 shipped
+ * rows priced their edge against the raw price instead of the margin-free one,
+ * including every Double Chance and DNB row. That is exactly the defect the
+ * overhaul files as #8 ("'82.8% vs 79.4%' — 79.4% is 1/1.26, not the de-vigged
+ * fair"), and it inflated every short-priced family at once.
+ *
+ * Coerce here rather than trusting the producer: the adapter is the boundary,
+ * and a silent `undefined` is the worst possible failure mode for a price.
+ * `Number("")` is 0 and `Number(null)` is 0, so the guards below still reject
+ * blanks — nothing is ever fabricated from an empty value.
+ */
+const num = (v: unknown): number | undefined => {
+  if (typeof v === "number") return Number.isFinite(v) ? v : undefined;
+  if (typeof v === "string") {
+    const t = v.trim();
+    if (t === "") return undefined;
+    const n = Number(t);
+    return Number.isFinite(n) ? n : undefined;
+  }
+  return undefined;
+};
 
 /** Mirrors packages/runtime/src/dailyStore.ts's teamSlug() exactly — the news
  *  table's team_slug column is computed with that function, so lookups must
@@ -197,7 +227,20 @@ export function toOracleEngineFixture(
   // side to the LAMBDA_MAX 4.5 ceiling and priced a ~2.6-mu fixture off mu 9.0.
   // "off"/"shadow" leave the numbers verbatim; only "on" excludes, and only the
   // hard rules unless ORACLE_MD_SOFT has been promoted.
-  const md = screenMatchDetails(s?.recentMatchDetails ?? null);
+  // [2026-10-03 overhaul X15] The league has to travel WITH the match details.
+  // `stats.recentMatchDetails` carries exactly two keys (`home`, `away`) — the
+  // feed's box scores and nothing else — so without this the plausibility screen
+  // could never tell a senior's box from a youth/women one, and X15's senior-men's
+  // exclusion was unreachable on every fixture.
+  //
+  // The default when the league is unknown stays `UNKNOWN`, NOT "senior's":
+  // guessing senior's would delete real 10-0 youth and women's results, which is
+  // the opposite of the intent. `e.league` is already used two lines below, so
+  // it is in scope.
+  const md = screenMatchDetails({
+    ...(s?.recentMatchDetails ?? {}),
+    league: e.league ?? "",
+  });
   return {
     ...(e.eventId ? { eventId: e.eventId } : {}),
     home: e.home,
@@ -244,6 +287,35 @@ export function toOracleEngineFixture(
           dnb: o.dnb ? { home: num(o.dnb.home), away: num(o.dnb.away) } : undefined,
           ah: o.ah
             ? { home: num(o.ah.home), away: num(o.ah.away), line: num(o.ah.line) }
+            : undefined,
+          // [2026-10-02 — overhaul D1, phase 3] `ahLadder` is threaded onto
+          // OracleEngineOdds together with the S3 AH-pivot.
+          //
+          // [2026-10-02 F1 — WAS DEAD CODE] The comment above claimed this was
+          // threaded "until then", but no `ahLadder` key was ever added to the
+          // literal: the S3 AH-pivot's entire ladder branch in `ahPivotRungs`
+          // could never fire, and every pivot rung silently fell back to the
+          // `allMarkets` catalogue scan. The D1 scraper has written
+          // `ahLadder` on 219 of the 224 golden fixtures, so this is the whole
+          // point of the D1 ladder and it was being thrown away.
+          //
+          // Prices are coerced with `num()` because the sidecar stores them as
+          // JSON strings — the ladder is now genuinely live, so a string price
+          // reaching the engine is not a degraded-but-harmless fallback, it is
+          // a rung that silently disappears.
+          //
+          // Key convention preserved exactly as the scraper writes it: the key
+          // is the HOME handicap from `specifier: "hcp=<line>"`, so home
+          // RECEIVING 0.5 is under "0.5" and away receiving 0.5 under "-0.5".
+          // Each row is the whole two-way market — home is the id-1714 outcome
+          // and away the id-1715 outcome of that line.
+          ahLadder: o.ahLadder
+            ? Object.fromEntries(
+                Object.entries(o.ahLadder).map(([k, v]) => [
+                  k,
+                  { home: num(v?.home), away: num(v?.away) },
+                ])
+              )
             : undefined,
           half: o.half?.win_either_half
             ? {

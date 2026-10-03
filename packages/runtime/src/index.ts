@@ -155,6 +155,16 @@ export {
   renderGoalsWorkbook,
   writeGoalsWorkbook,
 } from "./goalsWorkbook.js";
+// [2026-10-02 - ORACLE overhaul P0/G1] Golden replay loader (frozen 2026-10-02 slate).
+export {
+  buildGoldenIndex,
+  GOLDEN_AS_SHIPPED_PATH,
+  GOLDEN_DATE,
+  GOLDEN_NOW_UTC,
+  GOLDEN_SIDECAR_PATH,
+  loadGoldenRecords,
+  loadGoldenSidecar,
+} from "./goldenReplay.js";
 export type { GuardVerdict } from "./guardrails.js";
 export { checkBlowoutFavorite, checkImplausibleEdge, checkLongShotTrap } from "./guardrails.js";
 export { enrichWithH2H } from "./h2h.js";

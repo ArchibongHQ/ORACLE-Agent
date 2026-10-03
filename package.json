@@ -8,7 +8,8 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "lint": "turbo run lint",
-    "start:local": "node scripts/start-local.js"
+    "start:local": "node scripts/start-local.js",
+    "replay:golden": "node packages/runtime/scripts/replay_golden.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.4.16",

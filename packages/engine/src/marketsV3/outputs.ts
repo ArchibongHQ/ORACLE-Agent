@@ -229,10 +229,13 @@ export function compareDeliveryRows<T extends V3OutputRow & { patternStrength?: 
   return compareRows(a, b);
 }
 
-/** [2026-09-24 D-4 owner ruling] 50 is a CEILING, not a floor: the card carries
- *  min(ceiling, qualifiers), best-first. OUTPUT_A_MAX stays as a deprecated
+/** [2026-09-24 D-4 owner ruling] The board ceiling is a CEILING, not a floor:
+ *  the card carries min(ceiling, qualifiers), best-first.
+ *  [2026-10-02 overhaul P3/S4 — owner ruling R1] 50 → **39**. The board is
+ *  never padded: fewer is allowed, zero is allowed (NO-BET day), and nothing
+ *  is ever added to reach the ceiling. OUTPUT_A_MAX stays as a deprecated
  *  alias so older imports keep compiling. */
-export const SLATE_CEILING = 50;
+export const SLATE_CEILING = 39;
 export const OUTPUT_A_MAX = SLATE_CEILING;
 
 /** Output A — the headline Top-50 table, max 1 per fixture (enforced by the

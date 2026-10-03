@@ -1,11 +1,11 @@
-import { describe, expect, it } from "vitest";
+﻿import { describe, expect, it } from "vitest";
 import type { OracleEngineFixture } from "../src/marketsV3/oracleBetMarketEngine.js";
 import {
   classifyLeagueArchetype,
   comboLegsQualify,
   defensiveResilienceIndex,
   gateDriOverBtts,
-  lowVarianceTierBoost,
+  LOW_VARIANCE_TYPES,
   volatilityAdjustedProb,
 } from "../src/marketsV3/oracleBetMarketEngine.js";
 
@@ -17,6 +17,18 @@ function fx(stats: Partial<OracleEngineFixture["stats"]>): OracleEngineFixture {
     kickoffUtc: "2026-08-28T19:00:00Z",
     stats: stats as OracleEngineFixture["stats"],
   };
+}
+
+/** Mirror of the engine's caller-side card proxy (oracleBetMarketEngine.ts,
+ *  `cardsProxy`, fixed by E1): the expected TOTAL cards in the match = both
+ *  sides' yellow averages + both sides' red averages, null when either side is
+ *  absent (never a 2.0 default — that fabricated a match total from one side's
+ *  rate). Pinned here so the sum semantics cannot silently regress. */
+function expectedMatchCards(f: OracleEngineFixture): number | null {
+  const yH = f.stats?.cards?.home?.yellowAvg ?? null;
+  const yA = f.stats?.cards?.away?.yellowAvg ?? null;
+  if (yH == null || yA == null) return null;
+  return yH + yA + (f.stats?.cards?.home?.redAvg ?? 0) + (f.stats?.cards?.away?.redAvg ?? 0);
 }
 
 describe("Phase 1.1 — league archetype classification", () => {
@@ -112,49 +124,90 @@ describe("Phase 1.2 — Defensive Resilience Index", () => {
   });
 });
 
-describe("Phase 1.3 — volatility-adjusted probability", () => {
-  it("damps by model-market disagreement (σ) and is bounded", () => {
-    const { pAdj } = volatilityAdjustedProb(0.6, 0.8, 0.5, null);
-    expect(pAdj).toBeLessThan(0.6);
-    expect(pAdj).toBeGreaterThan(0.4); // σ capped at 0.2 → never destructive
+describe("Phase 1.3 — volatility-adjusted probability [2026-10-02 E1]", () => {
+  it("is an exact identity when model and market agree and cards are neutral", () => {
+    // σ = 0 (no model-vs-market disagreement) and cardFactor = 1 (4.0 total
+    // cards ⇒ no card signal) ⇒ the branch must return the blend EXACTLY.
+    expect(volatilityAdjustedProb(0.75, 0.75, 0.75, 4.0).pAdj).toBe(0.75);
   });
 
-  it("applies the card factor: card-heavy damps, card-light slightly lifts", () => {
-    const heavy = volatilityAdjustedProb(0.6, 0.6, 0.6, 4.8);
-    const light = volatilityAdjustedProb(0.6, 0.6, 0.6, 3.2);
+  it("damps toward the market fair q — never above the blend, never below q", () => {
+    // Blend 0.80, model 0.85, fair 0.75. Damping shrinks the model's DEVIATION
+    // from the market, so the result lands between q and the blend.
+    const { pAdj } = volatilityAdjustedProb(0.8, 0.85, 0.75, 2.0);
+    expect(pAdj).toBeLessThanOrEqual(0.8);
+    expect(pAdj).toBeGreaterThanOrEqual(0.75);
+  });
+
+  it("card-heavy fixtures damp further (cardFactor never above 1)", () => {
+    // 5.5 expected TOTAL cards ⇒ cardFactor = 1 − (5.5 − 4)/10 = 0.85.
+    //
+    // NOTE — the overhaul plan quotes 0.7925 for the tuple (0.80, 0.80, 0.75,
+    // 5.5), but that number is only reachable when σ_model = 0, i.e. when
+    // pModel EQUALS qFair. With pModel 0.80 against qFair 0.75 the engine has
+    // real disagreement, so σ = ½·0.05 = 0.025 and both damping factors apply:
+    //     0.75 + (0.80 − 0.75)·(1 − 0.025)·0.85 = 0.7914375
+    // The formula is the plan's, verbatim; the threshold is not tuned to reach
+    // the plan's number. Both the σ=0 value and the σ=0.025 value are pinned.
+    const { pAdj, sigmaModel, cardFactor } = volatilityAdjustedProb(0.8, 0.8, 0.75, 5.5);
+    expect(cardFactor).toBeCloseTo(0.85, 12);
+    expect(sigmaModel).toBeCloseTo(0.025, 12);
+    expect(pAdj).toBeCloseTo(0.7914375, 10);
+    // The plan's 0.7925 is exactly the σ = 0 case (model agrees with the market).
+    expect(volatilityAdjustedProb(0.8, 0.75, 0.75, 5.5).pAdj).toBeCloseTo(0.7925, 10);
+  });
+
+  it("never leaves [q, blend] — property over 1000 seeded tuples", () => {
+    // Deterministic LCG (never Math.random) so a regression reproduces exactly.
+    let seed = 20261002;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    for (let i = 0; i < 1000; i++) {
+      const q = 0.05 + rand() * 0.9;
+      const pModel = 0.05 + rand() * 0.9;
+      const blend = q + (pModel - q) * (0.2 + rand() * 0.8);
+      const cards = rand() < 0.3 ? null : rand() * 12;
+      const { pAdj } = volatilityAdjustedProb(blend, pModel, q, cards);
+      expect(pAdj).toBeGreaterThanOrEqual(Math.min(q, blend) - 1e-12);
+      expect(pAdj).toBeLessThanOrEqual(Math.max(q, blend) + 1e-12);
+    }
+  });
+
+  it("cardsProxy: no cards ⇒ inert (cardFactor 1), one-sided ⇒ still inert", () => {
     const none = volatilityAdjustedProb(0.6, 0.6, 0.6, null);
-    expect(heavy.pAdj).toBeLessThan(none.pAdj);
-    expect(light.pAdj).toBeGreaterThan(none.pAdj);
-    expect(light.cardFactor).toBeLessThanOrEqual(1.1);
+    expect(none.cardFactor).toBe(1);
+    expect(none.pAdj).toBeCloseTo(0.6, 12);
+    // The caller's proxy is null (never a 2.0 default) when a side is missing.
+    const oneSided = expectedMatchCards(fx({ cards: { home: { yellowAvg: 2.4 } } }));
+    expect(oneSided).toBeNull();
+    expect(volatilityAdjustedProb(0.6, 0.6, 0.6, oneSided).cardFactor).toBe(1);
+  });
+
+  it("cardsProxy: SUM of both sides' rates (a per-match total, not a mean)", () => {
+    const total = expectedMatchCards(
+      fx({
+        cards: {
+          home: { yellowAvg: 2.4, redAvg: 0.1 },
+          away: { yellowAvg: 3.1, redAvg: 0.2 },
+        },
+      })
+    );
+    expect(total).toBeCloseTo(5.8, 12); // 2.4 + 3.1 + 0.1 + 0.2
+    // Read as a MATCH total it is card-heavy (≥ 4.5), so it damps and it
+    // escalates the archetype — the old per-team MEAN (2.9) did neither.
+    expect(volatilityAdjustedProb(0.8, 0.8, 0.75, total).cardFactor).toBeLessThan(1);
+    expect(classifyLeagueArchetype("Mid League", { "Mid League": 0.52 }, total)).toBe("chaotic");
   });
 });
 
-describe("Phase 1.4 — low-variance tier boost", () => {
-  it("boosts one step for qualifying picks, never above A", () => {
-    expect(lowVarianceTierBoost("C", { prob: 0.8, ev: 0.04, archetype: "balanced", dqs: 75 })).toBe(
-      "B"
-    );
-    expect(lowVarianceTierBoost("B", { prob: 0.8, ev: 0.04, archetype: "balanced", dqs: 75 })).toBe(
-      "A"
-    );
-    expect(lowVarianceTierBoost("A", { prob: 0.9, ev: 0.05, archetype: "balanced", dqs: 90 })).toBe(
-      "A"
-    );
-  });
-
-  it("never boosts in chaotic archetypes, thin data, or sub-75% probability", () => {
-    expect(lowVarianceTierBoost("C", { prob: 0.8, ev: 0.04, archetype: "chaotic", dqs: 75 })).toBe(
-      "C"
-    );
-    expect(lowVarianceTierBoost("C", { prob: 0.8, ev: 0.04, archetype: "balanced", dqs: 60 })).toBe(
-      "C"
-    );
-    expect(lowVarianceTierBoost("C", { prob: 0.7, ev: 0.04, archetype: "balanced", dqs: 75 })).toBe(
-      "C"
-    );
-    expect(
-      lowVarianceTierBoost("C", { prob: 0.8, ev: -0.01, archetype: "balanced", dqs: 75 })
-    ).toBe("C");
+describe("Phase 1.4 — low-variance tier boost [2026-10-02 E8: DELETED]", () => {
+  it("no longer exists — the Aug-28 n=12 settlement cannot justify a tier boost", () => {
+    // The function was deleted with its tests (repo rule: delete the code, its
+    // tests and its doc mentions together). LOW_VARIANCE_TYPES survives as the
+    // published matrix-membership annotation only — it confers no tier.
+    expect(LOW_VARIANCE_TYPES.has("dc_12")).toBe(true);
   });
 });
 

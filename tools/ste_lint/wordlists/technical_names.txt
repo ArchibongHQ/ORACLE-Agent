@@ -1,0 +1,108 @@
+# ASD-STE100 technical names for ORACLE (rule W3 / rule 3 of the specification).
+#
+# STE permits a technical name that is necessary for the domain. Every entry
+# below is either a domain noun the reader must know to use the report, or an
+# abbreviation that appears in the report body. One entry per line; matching is
+# case-insensitive and the tokenizer takes the LONGEST match, so multi-word
+# names must be listed even when their parts are also listed.
+#
+# Abbreviations (uppercase, short) additionally require a Glossary entry in the
+# report. tools/test_render_ste.py enforces that pairing.
+
+# ── the match and its participants ──────────────────────────────────────────
+match
+fixture
+team
+home team
+away team
+league
+kickoff
+standings
+form
+sample
+venue
+
+# ── the market and the selection ────────────────────────────────────────────
+market
+selection
+odds
+price
+bookmaker
+margin
+edge
+expected value
+EV
+value selection
+banker selection
+booking code
+accumulator
+stake
+BetBuilder
+
+# ── the named markets of the SportyBet catalogue ─────────────────────────────
+# An entry may carry an "N" placeholder for the line or the specifier. "over
+# N.N" matches "Over 2.5" as one token, so a market name is never mistaken for
+# three loose words.
+over
+under
+over/under
+over N.N
+under N.N
+over/under N.N
+asian handicap
+asian handicap N.N
+AH
+double chance
+double chance 1x
+double chance 12
+DC
+draw no bet
+DNB
+BTTS
+both teams to score
+BTTS yes
+BTTS no
+full board
+goals only
+DC only
+ACCA builder
+corner
+corners
+shot
+shots on target
+SOT
+expected goals
+xG
+clean sheet
+head-to-head
+H2H
+first half
+second half
+half
+goal
+goals
+quarter line
+push
+
+# ── the probabilities and the gate ──────────────────────────────────────────
+model probability
+fair probability
+implied probability
+probability
+percentage point
+edge
+DQS
+
+# ── this report and the bookmaker it reads ──────────────────────────────────
+ORACLE
+SportyBet
+
+# ── the state labels the pipeline stamps on a row ───────────────────────────
+analyzed
+gate vetoed
+insufficient data
+insufficient
+unavailable
+partial
+protocol
+suppression ledger

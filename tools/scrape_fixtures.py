@@ -1049,6 +1049,164 @@ def _xg_for(table: dict[str, dict], team: str, venue: Optional[str] = None) -> O
     return out
 
 
+# [2026-10-02 overhaul D5] xG proxy coefficients, fitted offline by
+# tools/build_xg_table.py's sibling fit and committed at
+# tools/out/xg_proxy_coeffs.json: an OLS fit of a side's goals on the PRE-MATCH
+# expanding GF/GA averages of itself and its opponent, fitted separately for home
+# and away, over 19,722 rows from 5 top-5 domestic leagues and 10 seasons.
+# The file labels itself `goals_proxy` with
+# "shot-less goals-based proxy - NEVER present as real xG", and its honest R^2 is
+# 0.177 (home) / 0.158 (away). That low R^2 is precisely why the plan gives the
+# proxy tier a LOWER weight than real xG downstream, and why every value carries
+# `src: "gismo-proxy"` so no consumer can mistake it for event-level xG.
+#
+# [NOTE vs the plan's D5 wording] The plan asks for a shot-based formula
+# (xgf = a*SOT + b*shots_off + c*blocked + d). No such coefficients exist in this
+# repo - the committed artefact is goals-based - and inventing them would be
+# fabricating a model. The proxy below uses the coefficients that ARE fitted and
+# versioned, which achieves the same purpose (a both-sides xG-shaped input
+# wherever a real xG table misses) with traceable accuracy.
+_XG_PROXY_COEFFS_PATH = ROOT / "tools" / "out" / "xg_proxy_coeffs.json"
+_XG_PROXY_COEFFS: Optional[dict] = None
+
+
+def _load_xg_proxy_coeffs() -> Optional[dict]:
+    global _XG_PROXY_COEFFS
+    if _XG_PROXY_COEFFS is None:
+        try:
+            _XG_PROXY_COEFFS = json.loads(_XG_PROXY_COEFFS_PATH.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            _XG_PROXY_COEFFS = {}
+    return _XG_PROXY_COEFFS or None
+
+
+def _side_scoring(stats: Optional[dict], side: str) -> Optional[tuple[float, float, str, int]]:
+    """(avg scored, avg conceded, src, n) for one side.
+
+    Tier 1: `stats.goals` (the stats_season_goals row, or the standings-derived
+    one from D2) - the same shape the proxy coefficients were fitted on.
+    Tier 2: `stats.recentGoals`, the last-5 means, on 216/224 golden fixtures. A
+    noisier input (5 matches, and a form sample rather than a season rate), so it
+    is stamped `recent5` and the proxy built on it is stamped
+    `gismo-proxy-recent5` - a downstream consumer can down-weight it, and E3's
+    proxy weight is already the lowest of the λ sources.
+    None when neither is available.
+    """
+    goals = ((stats or {}).get("goals") or {}).get(side)
+    if isinstance(goals, dict):
+        scored, conceded = goals.get("avg_scored"), goals.get("avg_conceded")
+        if isinstance(scored, (int, float)) and isinstance(conceded, (int, float)):
+            n = goals.get("n")
+            return (
+                float(scored),
+                float(conceded),
+                str(goals.get("src") or "season_goals"),
+                int(n) if isinstance(n, (int, float)) else 0,
+            )
+    recent = ((stats or {}).get("recentGoals") or {}).get(side)
+    if isinstance(recent, dict):
+        scored, conceded = recent.get("scored_avg"), recent.get("conceded_avg")
+        if isinstance(scored, (int, float)) and isinstance(conceded, (int, float)):
+            n = recent.get("n")
+            return (
+                float(scored),
+                float(conceded),
+                "recent5",
+                int(n) if isinstance(n, (int, float)) else 0,
+            )
+    return None
+
+
+def _xg_proxy_for(stats: Optional[dict]) -> dict:
+    """Both-sides proxy xG from the fitted goals model, or {} when the inputs
+    are missing. Real xG is NEVER overwritten - callers only consult this for a
+    side the real-xG table left empty."""
+    coeffs = _load_xg_proxy_coeffs()
+    if not coeffs:
+        return {}
+    out: dict[str, dict] = {}
+    for side, opp, key in (("home", "away", "coef_home"), ("away", "home", "coef_away")):
+        own = _side_scoring(stats, side)
+        other = _side_scoring(stats, opp)
+        c = coeffs.get(key)
+        if own is None or other is None or not isinstance(c, dict):
+            continue
+        xg = (
+            c["intercept"]
+            + c["own_gf"] * own[0]
+            + c["own_ga"] * own[1]
+            + c["opp_gf"] * other[0]
+            + c["opp_ga"] * other[1]
+        )
+        n = min(own[3], other[3])
+        # A form-sample input is a weaker claim than a season one: say so in the
+        # src tag rather than letting it read as a season-derived proxy.
+        src = "gismo-proxy" if "recent5" not in (own[2], other[2]) else "gismo-proxy-recent5"
+        out[side] = {
+            "xgf": round(max(0.0, xg), 3),
+            "xga": None,
+            "src": src,
+            "n": int(n),
+        }
+    return out
+
+
+def apply_xg_proxy(event: dict) -> dict:
+    """Fill a missing side of `event.xg` from the fitted proxy. Mutates and
+    returns the event (the enrichment pass works in place)."""
+    stats = event.get("stats")
+    if not isinstance(stats, dict):
+        return event
+    xg = event.get("xg")
+    if not isinstance(xg, dict):
+        return event
+    proxy = _xg_proxy_for(stats)
+    if not proxy:
+        return event
+    for side, val in proxy.items():
+        cur = xg.get(side)
+        if isinstance(cur, dict) and isinstance(cur.get("xgf"), (int, float)):
+            continue  # real xG present - never overwritten
+        xg[side] = val
+    # xga is the opponent's xgf for the other side, once both are known.
+    for side, opp in (("home", "away"), ("away", "home")):
+        cur, other = xg.get(side), xg.get(opp)
+        if not isinstance(cur, dict) or not isinstance(other, dict):
+            continue
+        if cur.get("xga") is None and isinstance(other.get("xgf"), (int, float)):
+            cur["xga"] = other["xgf"]
+    event["xg"] = xg
+    return event
+
+
+# Reserve/Women/youth marker tokens used by D9's entity-resolution guard.
+_RESERVE_MARKERS = (
+    " 2", " ii", " b", "u19", "u20", "u21", "u23", "women", "(w)", " academy",
+    " reserves", " res", "b team", "development",
+)
+
+
+def entity_mismatch(listing: Optional[str], stats_name: Optional[str]) -> bool:
+    """D9: is the stats entity plausibly the SAME team the listing named?
+
+    Observed on the 2026-10-02 slate: the stats entity for
+    "FC Dinamo Bucuresti 1948 2" (a reserve side) was "Dinamo 1948" (the first
+    team), and "De Red FC" resolved to "Dejan FC". When a listing carries a
+    reserve / women / youth marker and the matched stats entity does not, the
+    season stats almost certainly belong to somebody else - so the engine must
+    price that fixture from the market only and claim no data edge (DQS
+    `wModel = 0`). Conservative by construction: it can only ever suppress an
+    edge claim, never invent one.
+    """
+    if not listing or not stats_name:
+        return False
+    lo = listing.lower()
+    has_marker = any(m in lo for m in _RESERVE_MARKERS)
+    if not has_marker:
+        return False
+    return not any(m in stats_name.lower() for m in _RESERVE_MARKERS)
+
+
 # Match-day squad availability index (tools/fetch_squad_availability.py, Kaggle
 # Transfermarkt backfill of top-5-league matchday squads). The table is a
 # per-past-match backfill, not a live feed — there's no such thing as "today's"
@@ -1440,24 +1598,64 @@ def _parse_all_markets(markets_data: dict) -> list[dict]:
     return out
 
 
+def _spec_num(spec: Optional[str], key: str) -> Optional[float]:
+    """Parse one numeric value out of a `k=v|k2=v2` specifier.
+
+    SportyBet puts the Asian-handicap line in the MARKET specifier
+    ("hcp=-0.5"), never on the outcome — the old code read
+    `outcome["handicap"]`, which SportyBet does not send, so the whole AH family
+    parsed as null on 224/224 fixtures (overhaul D1).
+    """
+    if not spec or not key:
+        return None
+    for part in spec.split("|"):
+        k, _, v = part.partition("=")
+        if k.strip() != key:
+            continue
+        try:
+            return float(v.strip())
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def _fmt_line(line: float) -> str:
+    """Canonical ladder key for an AH line: "-0.5", "0", "1", "1.5"."""
+    if line == int(line):
+        return str(int(line))
+    return f"{line:g}"
+
+
 def _parse_odds(markets_data: dict) -> dict:
     """Extract 1X2, OU1.5/2.5/3.5, team-totals, BTTS, DC, DNB, AH odds from
     factsCenter/event markets.
 
-    Market IDs (machine-verified live 2026-06-15 against sr:match:67126172):
+    Market IDs (machine-verified live 2026-06-15 against sr:match:67126172, and
+    re-verified against the frozen 2026-10-02 golden on all 224 events — D1):
       1=1X2, 18=Over/Under (total goals), 19=Home O/U, 20=Away O/U,
-      10=Double Chance, 29=BTTS (name "GG/NG"), 11=Draw No Bet, 16=Asian Handicap.
-    The goals line lives in market["specifier"] as "total=1.5"/"2.5"/"3.5" — NOT in
-    the outcome's handicap/line/name. Over/Under outcomes: id 12 = Over (desc
-    "Over <line>"), id 13 = Under. Half-time / 1st-/2nd-half variants carry distinct
-    ids and are handled by the typed accessors below (_parse_half_markets), plus
-    captured unconditionally (with everything else) by _parse_all_markets.
+      10=Double Chance (9=1X, 10=12, 11=X2), 29=GG/NG (74=Yes, 76=No),
+      11=Draw No Bet (4=Home, 5=Away), 16=Asian Handicap (1714=Home, 1715=Away).
+
+    [2026-10-02 overhaul D1] EVERY branch matches on the market ID alone. The
+    old code also matched on substrings of the display `name`, which the
+    half-time variants share verbatim — `"1st Half - Draw No Bet"` therefore
+    overwrote the full-time DNB on 221/224 fixtures, and the same for BTTS and
+    AH. Names are display text; only `id` + `specifier` are reliable.
+
+    Two more D1 corrections, both silent 224/224 losses before:
+      * DNB outcome ids were 5/6; SportyBet's are 4 (Home) and 5 (Away), so
+        `dnb.away` was null everywhere and `dnb.home` held a 2nd-half price.
+      * the AH line lives in the specifier (`hcp=-0.5`) and the outcome desc
+        ("Home (-0.5)"), not on `outcome["handicap"]`, so AH never parsed.
+        The full ladder is now captured in `ahLadder`; `ah` keeps the
+        closest-to-zero line for back-compat with existing consumers.
     """
     result: dict[str, Optional[dict]] = {
         "1x2": None, "ou15": None, "ou25": None, "ou35": None,
         "tt_home_05": None, "tt_away_05": None,
         "btts": None, "dc": None, "dnb": None, "ah": None,
     }
+    ladder: dict[str, dict] = {}
 
     def _ou_line_key(spec: Optional[str]) -> Optional[str]:
         """Map a 'total=<line>' specifier to the ou15/ou25/ou35 result key."""
@@ -1481,7 +1679,6 @@ def _parse_odds(markets_data: dict) -> dict:
 
     for market in markets_data.get("markets") or []:
         mid = str(market.get("id", ""))
-        name = (market.get("name") or "").lower()
         spec = market.get("specifier")
         outcomes = {str(o.get("id", "")): o.get("odds") for o in market.get("outcomes") or []}
 
@@ -1509,45 +1706,35 @@ def _parse_odds(markets_data: dict) -> dict:
             result["dc"] = {
                 "1x": outcomes.get("9"), "12": outcomes.get("10"), "x2": outcomes.get("11"),
             }
-        elif mid == "16" or "asian handicap" in name:
-            # Pick the closest-to-zero AH line for home and away
-            best_line: Optional[float] = None
-            best_home: Optional[str] = None
-            best_away: Optional[str] = None
-            outcomes_list = market.get("outcomes") or []
-            # Group by handicap and find the home/away pair with smallest |handicap|
-            lines: dict[float, dict] = {}
-            for o in outcomes_list:
-                raw_h = o.get("handicap") or o.get("line")
-                if raw_h is None:
-                    continue
-                try:
-                    h_val = float(raw_h)
-                except (TypeError, ValueError):
-                    continue
-                otype = (o.get("name") or o.get("type") or "").lower()
-                odds_val = o.get("odds")
-                if not odds_val:
-                    continue
-                if h_val not in lines:
-                    lines[h_val] = {}
-                if "home" in otype or o.get("id") in (1, "1"):
-                    lines[h_val]["home"] = odds_val
-                elif "away" in otype or o.get("id") in (2, "2"):
-                    lines[h_val]["away"] = odds_val
-            if lines:
-                best_line = min(lines.keys(), key=lambda x: abs(x))
-                best_pair = lines[best_line]
-                if best_pair.get("home") and best_pair.get("away"):
-                    result["ah"] = {
-                        "line": best_line,
-                        "home": best_pair["home"],
-                        "away": best_pair["away"],
-                    }
-        elif mid == "29" or "both teams" in name or "btts" in name:
-            result["btts"] = {"yes": outcomes.get("74"), "no": outcomes.get("76")}
-        elif mid == "11" or "draw no bet" in name:
-            result["dnb"] = {"home": outcomes.get("5"), "away": outcomes.get("6")}
+        elif mid == "11":
+            # Draw No Bet, FULL TIME. Outcome ids 4=Home, 5=Away.
+            pair = {"home": outcomes.get("4"), "away": outcomes.get("5")}
+            if pair["home"] or pair["away"]:
+                result["dnb"] = pair
+        elif mid == "29":
+            # GG/NG, FULL TIME. Outcome ids 74=Yes, 76=No.
+            pair = {"yes": outcomes.get("74"), "no": outcomes.get("76")}
+            if pair["yes"] or pair["no"]:
+                result["btts"] = pair
+        elif mid == "16":
+            # Asian Handicap, FULL TIME — one market per line. Outcome ids
+            # 1714=Home, 1715=Away; the line is in the specifier, never on the
+            # outcome (the old `o["handicap"]` read was always None).
+            line = _spec_num(spec, "hcp")
+            if line is not None:
+                pair = {"home": outcomes.get("1714"), "away": outcomes.get("1715")}
+                if pair["home"] or pair["away"]:
+                    ladder[_fmt_line(line)] = pair
+
+    if ladder:
+        result["ahLadder"] = ladder
+        # Back-compat: the closest-to-zero line keeps the old {line,home,away}
+        # shape so existing consumers keep working while they migrate to
+        # ahLadder (D1 consumer list).
+        best_key = min(ladder, key=lambda k: abs(float(k)))
+        best = ladder[best_key]
+        if best.get("home") or best.get("away"):
+            result["ah"] = {"line": float(best_key), "home": best["home"], "away": best["away"]}
 
     return result
 
@@ -1784,13 +1971,34 @@ def _parse_standings(tables_data: dict, home_id: Optional[int], away_id: Optiona
     return result or None
 
 
-def _parse_goals(goals_data: dict, home_id: Optional[int], away_id: Optional[int]) -> Optional[dict]:
+def _parse_goals(
+    goals_data: dict,
+    home_id: Optional[int],
+    away_id: Optional[int],
+    home_uid: Optional[int] = None,
+    away_uid: Optional[int] = None,
+) -> Optional[dict]:
     """Extract per-team avg goals scored/conceded from stats_season_goals.
 
     Live gismo shape: teams is keyed by array index ("0","1",…) — NOT by team id —
     and each entry holds team:{_id,…}, scoredsum, concededsum, matches. The per-game
     average is derived (scoredsum / matches). (The old avgGoalsFor/Against fields and
     id-keyed lookup were never returned by this endpoint.)
+
+    [2026-10-02 overhaul D2] Three corrections, all verified against the frozen
+    2026-10-02 golden:
+      * the `_id`-vs-`uid` trap that already bit H2H / season-overunder
+        (documented at :2890) — the row is now indexed by BOTH `team._id` and
+        `team.uid` and each side is looked up by both its ids, because
+        stats_season_goals is keyed by whichever the endpoint chose;
+      * a side whose scored AND conceded totals are both 0 while it has played
+        ≥3 matches is a PLACEHOLDER, not a real 0.0/0.0 scoring rate — three
+        Danish fixtures shipped exactly that. Emitted as absent + a
+        `[scrape] WARN zero-placeholder goals` line (D4: zero is not missing,
+        and missing is not zero — a fake 0 makes the engine's `?? leagueGpg/2`
+        fallback unreachable and earns the row a DQS bonus for "goals present");
+      * every side now carries `n` (matches) and `src`, so downstream weighting
+        can distinguish a 1-game sample from a 30-game one.
     """
     if not goals_data:
         return None
@@ -1802,23 +2010,138 @@ def _parse_goals(goals_data: dict, home_id: Optional[int], away_id: Optional[int
     for e in entries:
         if not isinstance(e, dict):
             continue
-        tid = (e.get("team") or {}).get("_id")
-        if isinstance(tid, int):
-            by_id[tid] = e
+        team = e.get("team") or {}
+        for key in ("_id", "uid"):
+            tid = team.get(key)
+            if isinstance(tid, int) and tid not in by_id:
+                by_id[tid] = e
     result: dict[str, Optional[dict]] = {}
-    for label, tid in (("home", home_id), ("away", away_id)):
-        entry = by_id.get(tid) if tid is not None else None
+    for label, ids in (("home", (home_id, home_uid)), ("away", (away_id, away_uid))):
+        entry = None
+        for tid in ids:
+            if tid is not None and tid in by_id:
+                entry = by_id[tid]
+                break
         if not entry:
             continue
         played = entry.get("matches")
         scored = entry.get("scoredsum")
         conceded = entry.get("concededsum")
-        if isinstance(played, int) and played > 0:
-            result[label] = {
-                "avg_scored": round(scored / played, 3) if isinstance(scored, (int, float)) else None,
-                "avg_conceded": round(conceded / played, 3) if isinstance(conceded, (int, float)) else None,
-            }
+        if not isinstance(played, int) or played <= 0:
+            continue
+        zero_placeholder = (
+            played >= 3
+            and (not isinstance(scored, (int, float)) or scored == 0)
+            and (not isinstance(conceded, (int, float)) or conceded == 0)
+        )
+        if zero_placeholder:
+            team_name = ((entry.get("team") or {}).get("name")) or label
+            print(f"[scrape] WARN zero-placeholder goals {team_name} ({played} matches) - emitted as absent")
+            continue
+        result[label] = {
+            "avg_scored": round(scored / played, 3) if isinstance(scored, (int, float)) else None,
+            "avg_conceded": round(conceded / played, 3) if isinstance(conceded, (int, float)) else None,
+            "n": played,
+            "src": "season_goals",
+        }
     return result or None
+
+
+def _derive_goals_from_standings(standings: Optional[dict]) -> Optional[dict]:
+    """D2 tier 2: season scoring rates from the league table's goals for/against.
+
+    The league table already carries `gf`/`ga`/`played` for both sides on 126 of
+    the 224 golden fixtures, yet `stats.goals` was present on only 51 - so the
+    expected-goals inputs were missing on a third of the slate for no good
+    reason. Deriving them here is arithmetic on data already fetched, not a new
+    request. Emitted with `src: "standings"` so nothing downstream can mistake
+    it for the stats_season_goals row (a different endpoint, same claim).
+    """
+    if not standings:
+        return None
+    derived: dict[str, dict] = {}
+    for label in ("home", "away"):
+        row = standings.get(label)
+        if not isinstance(row, dict):
+            continue
+        played = row.get("played")
+        gf = row.get("gf")
+        ga = row.get("ga")
+        if not isinstance(played, int) or played < 1:
+            continue
+        if not isinstance(gf, (int, float)) or not isinstance(ga, (int, float)):
+            continue
+        if gf == 0 and ga == 0 and played >= 3:
+            continue  # same placeholder guard as D4 - a 0/0 table row is not data
+        derived[label] = {
+            "avg_scored": round(gf / played, 3),
+            "avg_conceded": round(ga / played, 3),
+            "n": played,
+            "src": "standings",
+        }
+    return derived or None
+
+
+def merge_goals(goals: Optional[dict], standings: Optional[dict]) -> Optional[dict]:
+    """`stats_season_goals` where present, league-table derivation elsewhere.
+
+    Per side independently: a fixture can carry the real season row for the away
+    side and only the derived row for the home side. Never overwrite a real row
+    with a derived one.
+    """
+    derived = _derive_goals_from_standings(standings)
+    if not goals and not derived:
+        return None
+    merged: dict[str, dict] = {}
+    for label in ("home", "away"):
+        real = (goals or {}).get(label)
+        fallback = (derived or {}).get(label)
+        # [2026-10-02 D4 gap closed in the MERGE] "Never overwrite a real row with
+        # a derived one" is the right rule, but it was applying "real" to a 0/0
+        # PLACEHOLDER as though it were a measurement. Both producers guard
+        # against emitting one (`_parse_goals`, `_derive_goals_from_standings`
+        # each drop a 0/0 row at played >= 3), but the row arriving here from the
+        # sidecar can predate those guards and carry no `n` to prove a sample
+        # exists.
+        #
+        # Measured on the frozen 2026-10-02 capture: Naestved BK v Nykoebing
+        # arrived with goals = {0.0, 0.0} on BOTH sides, while its league table
+        # carried played 9 / gf 13 / ga 11 - i.e. 1.44 scored and 1.22 conceded
+        # per game, real and available. The 0.0 won, so the engine priced the
+        # fixture's goals markets off a team that scores nothing. That is D4's
+        # exact failure ("a fake 0 makes the engine's `?? leagueGpg/2` fallback
+        # unreachable and earns the row a DQS bonus for 'goals present'") arriving
+        # through the one door the guards did not cover.
+        if isinstance(real, dict) and not _is_zero_placeholder(real):
+            merged[label] = real
+            continue
+        if isinstance(fallback, dict):
+            merged[label] = fallback
+            continue
+        # No derived row either: keep the placeholder ONLY if it is all we have,
+        # and say so in `src` so nothing downstream reads it as a measurement.
+        if isinstance(real, dict):
+            merged[label] = {**real, "src": "unverified-zero-placeholder"}
+    return merged or None
+
+
+def _is_zero_placeholder(row: dict) -> bool:
+    """True when a goals row claims a team scores AND concedes exactly nothing.
+
+    A 0/0 pair is never a plausible football average, so it is treated as absent
+    rather than as data - the same judgement D4 already makes at both producers,
+    now also applied where the two sources are combined. A row where only ONE of
+    the two is zero is left alone: a team that has scored and not conceded (or the
+    reverse) over one match is thin data, not a placeholder.
+    """
+    scored = row.get("avg_scored")
+    conceded = row.get("avg_conceded")
+    return (
+        isinstance(scored, (int, float))
+        and isinstance(conceded, (int, float))
+        and scored == 0
+        and conceded == 0
+    )
 
 
 def _parse_h2h(versus_data: dict) -> Optional[dict]:
@@ -2847,10 +3170,14 @@ def _fetch_fixture_detail(
     _time.sleep(_SB_PACE)
     standings = _parse_standings(standings_data, home_id, away_id)
 
-    # 5. Season goals (stats_season_goals)
+    # 5. Season goals (stats_season_goals), falling back to the league table's
+    # goals for/against where the endpoint has no row for that side (D2).
     goals_data = _gismo_doc(f"stats_season_goals/{season_id}") if season_id else None
     _time.sleep(_SB_PACE)
-    goals = _parse_goals(goals_data, home_id, away_id)
+    goals = merge_goals(
+        _parse_goals(goals_data, home_id, away_id, home_uid, away_uid),
+        standings,
+    )
 
     # 6. H2H (stats_team_versusrecent) — keyed by the team's "uniqueteam" id (`uid`),
     # NOT the "team" doctype `_id` (verified live 2026-06-25 against match 66457034,
@@ -3421,6 +3748,23 @@ def enrich_sportybet_events(
                 "referee": _referee_block(events[i]),
                 "liveInjuries": _injuries_block(events[i]),
             }
+
+    # [2026-10-02 overhaul D5] Fill every xG side the real-xG table missed from
+    # the fitted proxy, now that stats.goals covers ~2.7x more fixtures than the
+    # xG table does. Runs AFTER enrichment (it needs stats) and never overwrites
+    # a real value. D9 stamps stats.entityMismatch on the same pass.
+    for row in enriched:
+        if row:
+            apply_xg_proxy(row)
+            stats = row.get("stats")
+            if isinstance(stats, dict):
+                profiles = stats.get("teamProfiles") or {}
+                for side in ("home", "away"):
+                    listed = row.get(side)
+                    entity = (profiles.get(side) or {}).get("name")
+                    if entity_mismatch(listed, entity):
+                        stats["entityMismatch"] = True
+                        stats.setdefault("entityMismatchSides", []).append(side)
 
     # [2026-09-19] Honest enrich-coverage telemetry. A fixture can be listed
     # correctly and STILL ship with odds/stats None (budget/watchdog stop, or a
