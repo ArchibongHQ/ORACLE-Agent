@@ -1152,12 +1152,17 @@ export async function writeFixturesMarketsPageAsync(
 }
 
 /** Telegram sendDocument hard limit is 50MB — a fully-enriched slate's HTML
- *  page blows past it (50MB sendDocument cap; 59 MB was the REJECTED FILE SIZE on 2026-08-22, not the limit;
+ *  page can approach it (50MB sendDocument cap; 59 MB was the REJECTED FILE SIZE on 2026-08-22, not the limit;
  *  2026-09-12: the Top-50 report with full rawFixtures was 81.6MB → 413 →
  *  workbook fallback, the user-visible "HTML never sent" bug). Split at
  *  <details> fixture boundaries into self-contained part files, each carrying
- *  the same <head>/CSS so every part opens standalone in a browser. */
-export const TELEGRAM_HTML_BUDGET_BYTES = 45 * 1024 * 1024;
+ *  the same <head>/CSS so every part opens standalone in a browser.
+ *
+ *  [2026-10-03] Budget raised 45MB → 50MB per owner ruling: the allowance IS
+ *  the cap. Anything still over 50MB after splitting is gzipped by the sender
+ *  (top39Pipeline gzipOversizeParts + dailyAcquisition gzip fallback), never
+ *  silently dropped. */
+export const TELEGRAM_HTML_BUDGET_BYTES = 50 * 1024 * 1024;
 
 export function splitHtmlIntoParts(html: string, budgetBytes: number): string[] {
   const byteLen = (s: string): number => Buffer.byteLength(s, "utf8");

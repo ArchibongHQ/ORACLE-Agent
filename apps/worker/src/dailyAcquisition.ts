@@ -6,8 +6,19 @@
  *  this family produces, and the weekly Kaggle dataset refresh. index.ts
  *  wires these into cron.schedule(...) and the --run-* one-shot flags. */
 
-import { closeSync, existsSync, fstatSync, openSync, readSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  openSync,
+  readFileSync,
+  readSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import type { ClosingOddsSnapshot } from "@oracle/engine";
 import { sendTelegramDocument, sendTelegramText } from "@oracle/notify";
 import {
@@ -327,6 +338,75 @@ export function awaitAcquireDailyJobOrTimeout(timeoutMs: number): Promise<void> 
   });
 }
 
+/** Telegram sendDocument cap — mirrors TELEGRAM_SEND_CAP_BYTES in
+ *  @oracle/runtime's top39Pipeline (importing it here would create a module
+ *  cycle: top39Pipeline ← dailyAcquisition via runTop39Pipeline re-export
+ *  chain through index.ts). Kept as a literal with a test pinning equality. */
+export const WORKER_SEND_CAP_BYTES = 50 * 1024 * 1024;
+
+/** [2026-10-03] Fail-closed QC gate: the sha256 recorded in
+ *  `.tmp/reports/oracle-top39-qc-{date}.json` must match the HTML about to be
+ *  sent. A re-render that overwrote the file after QC (or a renderer exit-2
+ *  before the QC block, as on 2026-10-03) leaves a stale `qcPass:true`
+ *  certifying a different file — sending it would certify a lie. Missing QC
+ *  file ⇒ pass-through (older pipeline) with a loud line, so this gate only
+ *  ever blocks on POSITIVE evidence of staleness, never on absence. */
+export function verifyQcMatches(htmlPath: string, date: string): boolean {
+  const qcPath = join(ROOT, ".tmp", "reports", `oracle-top39-qc-${date}.json`);
+  if (!existsSync(qcPath)) {
+    process.stdout.write(
+      `[fixture-report] no QC file for ${date} — proceeding without the hash gate\n`
+    );
+    return true;
+  }
+  try {
+    const qc = JSON.parse(readFileSync(qcPath, "utf8")) as {
+      artifactSha256?: string;
+      artifactBytes?: number;
+    };
+    if (!qc.artifactSha256) {
+      process.stdout.write(`[fixture-report] QC file for ${date} carries no sha — proceeding\n`);
+      return true;
+    }
+    const actual = createHash("sha256").update(readFileSync(htmlPath)).digest("hex");
+    if (actual !== qc.artifactSha256) {
+      process.stderr.write(
+        `[fixture-report] QC STALE for ${date}: file sha ${actual.slice(0, 12)}… ≠ QC sha ${qc.artifactSha256.slice(0, 12)}… (QC bytes ${qc.artifactBytes}, disk bytes ${statSync(htmlPath).size}) — blocking send\n`
+      );
+      return false;
+    }
+    return true;
+  } catch (err) {
+    process.stderr.write(`[fixture-report] QC check failed open for ${date}: ${String(err)}\n`);
+    return true;
+  }
+}
+
+/** Gzip `partPath` when it exceeds the send cap; otherwise return unchanged.
+ *  Belt-and-braces behind the pipeline's own gzipOversizePart (which handles
+ *  the fresh-render path) — this one covers legacy part files already on disk.
+ *  Never throws: failure returns the original path. */
+export function gzipOversizeLocal(partPath: string): string {
+  let size = 0;
+  try {
+    size = statSync(partPath).size;
+  } catch {
+    return partPath;
+  }
+  if (size <= WORKER_SEND_CAP_BYTES || partPath.endsWith(".gz")) return partPath;
+  try {
+    const gzPath = `${partPath}.gz`;
+    writeFileSync(gzPath, gzipSync(readFileSync(partPath), { level: 9 }));
+    process.stdout.write(
+      `[fixture-report] ${partPath.split(/[\\/]/).pop()} is ${(size / 1024 / 1024).toFixed(1)}MB (>50MB cap) — sending gzipped (${(statSync(gzPath).size / 1024 / 1024).toFixed(1)}MB)\n`
+    );
+    return gzPath;
+  } catch (err) {
+    process.stderr.write(`[fixture-report] gzip fallback failed for ${partPath}: ${String(err)}\n`);
+    return partPath;
+  }
+}
+
 /** Daily raw-fixture-data report (item #5): every SportyBet fixture for the
  *  day + its accompanying odds/stats/lineups/news — independent of engine
  *  selection or the goals funnel. Generated + sent to Telegram as a document
@@ -340,13 +420,38 @@ export function awaitAcquireDailyJobOrTimeout(timeoutMs: number): Promise<void> 
 // so without this they could both pass the marketsEmpty check at once and
 // double-send the Telegram document.
 let fixtureReportInFlight = false;
+let fixtureReportInFlightSince = 0;
+/** Identity of the run that owns the lease, so a wedged run that finally
+ *  finishes cannot free the lock out from under the run that reclaimed it. */
+let fixtureReportRunId = 0;
+/** [2026-10-03] Bounded lease on the in-flight guard. A wedged run (e.g. the
+ *  09:00 enriched-followup holding the flag through three hourly ticks on
+ *  2026-10-03 while acquisition ran 59 min) used to block every retry until
+ *  process exit. Past the lease the flag is reclaimed with a loud line — the
+ *  new run still respects the deliveredDate guard, so this can never
+ *  double-send a delivered day. */
+export const FIXTURE_REPORT_LEASE_MS = 30 * 60 * 1000;
+
+/** Pure lease decision, exported for tests: true when a stale in-flight flag
+ *  may be reclaimed at `nowMs`. */
+export function shouldReclaimFixtureReportLease(inFlightSinceMs: number, nowMs: number): boolean {
+  return nowMs - inFlightSinceMs > FIXTURE_REPORT_LEASE_MS;
+}
 
 export async function sendDailyFixtureReport(): Promise<void> {
   if (fixtureReportInFlight) {
-    process.stdout.write("[fixture-report] skip — already running\n");
-    return;
+    if (shouldReclaimFixtureReportLease(fixtureReportInFlightSince, Date.now())) {
+      process.stderr.write(
+        `[fixture-report] lease expired after ${Math.round((Date.now() - fixtureReportInFlightSince) / 60000)}min — reclaiming (previous run wedged or still working past the lease)\n`
+      );
+    } else {
+      process.stdout.write("[fixture-report] skip — already running\n");
+      return;
+    }
   }
   fixtureReportInFlight = true;
+  fixtureReportInFlightSince = Date.now();
+  const myRunId = ++fixtureReportRunId;
   const startedAt = new Date();
   const today = watDateString(startedAt);
   const hasCreds = Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID);
@@ -438,15 +543,40 @@ export async function sendDailyFixtureReport(): Promise<void> {
       });
     }
     if (pipeline?.htmlPath && hasCreds) {
-      // [2026-09-12 — 413 delivery fix] The report may exceed Telegram's 50MB
-      // sendDocument limit (09-12: 81.6MB → 413 → workbook fallback). The
-      // pipeline now pre-splits oversized HTML into -part{i}of{n} files under
-      // the budget; deliver every part. Absent htmlPartPaths (older dist),
-      // fall back to the single file.
-      const partPaths =
+      // [2026-09-12 — 413 delivery fix] The report may approach Telegram's
+      // 50MB sendDocument limit (09-12: 81.6MB → 413 → workbook fallback).
+      // The pipeline pre-splits oversized HTML into -part{i}of{n} files under
+      // the budget and gzips anything still over; deliver every part. Absent
+      // htmlPartPaths (older dist), fall back to the single file.
+      //
+      // [2026-10-03] Fail-closed QC gate: the 2026-10-03 card was re-rendered
+      // to 14.4MB AFTER its 12:40 QC (5.9MB) — the 8MB renderer gate wrote the
+      // HTML then exited 2 before the QC block, leaving a stale `qcPass:true`
+      // certifying a file no longer on disk. The sha recorded in
+      // `oracle-top39-qc-{date}.json` must match the file about to be sent;
+      // on mismatch we stamp `qc-mismatch` (wiring the hourly retry) instead
+      // of shipping an uncertified artifact.
+      if (!verifyQcMatches(pipeline.htmlPath, today)) {
+        writeHeartbeat("fixtureReportPlaceholder", { date: today, reason: "qc-mismatch" });
+        return;
+      }
+      // [2026-10-03] Fail-closed caption gate: the 2026-10-03 artifact
+      // shipped with "`delivery.caption` is absent". An empty caption means
+      // the owner gets codes with no context — block and retry like QC.
+      if (!pipeline.caption || pipeline.caption.trim().length === 0) {
+        process.stderr.write(
+          `[fixture-report] caption absent for ${today} — blocking send (retry will re-run the pipeline)\n`
+        );
+        writeHeartbeat("fixtureReportPlaceholder", { date: today, reason: "caption-missing" });
+        return;
+      }
+      const rawPartPaths =
         pipeline.htmlPartPaths?.length && pipeline.htmlPartPaths.length > 0
           ? pipeline.htmlPartPaths
           : [pipeline.htmlPath];
+      // Belt-and-braces: any part over the cap that reached us un-gzipped
+      // (e.g. legacy part files on disk) is gzipped here, never skipped.
+      const partPaths = rawPartPaths.map((p) => gzipOversizeLocal(p));
       const total = partPaths.length;
       let succeeded = 0;
       // [2026-10-02 overhaul B3/R3] The caption is BUILT by the pipeline
@@ -459,14 +589,22 @@ export async function sendDailyFixtureReport(): Promise<void> {
       const caption = withBookingCodes(pipeline.caption, today, ROOT);
       for (let i = 0; i < total; i++) {
         const partSuffix = total > 1 ? ` [file ${i + 1}/${total}]` : "";
+        const path = partPaths[i] as string;
+        const zipped = path.endsWith(".gz");
         const ok = await sendTelegramDocument(
           env.TELEGRAM_BOT_TOKEN as string,
           env.TELEGRAM_CHAT_ID as string,
-          partPaths[i] as string,
+          path,
           // Codes ride part 1 only: repeating four codes on every part of a
           // split document makes the first line ambiguous about which part is
-          // the one to act on.
-          truncateCaption(i === 0 ? caption : `${caption.split("\n")[0] ?? ""}${partSuffix}`)
+          // the one to act on. A gzipped part notes it so the owner unzips.
+          truncateCaption(
+            i === 0
+              ? zipped
+                ? `${caption}\n[attachment zipped — unzip to open in browser]`
+                : caption
+              : `${caption.split("\n")[0] ?? ""}${partSuffix}${zipped ? " (zipped)" : ""}`
+          )
         );
         if (ok) succeeded++;
       }
@@ -745,7 +883,8 @@ export async function sendDailyFixtureReport(): Promise<void> {
       ).catch(() => {});
     }
   } finally {
-    fixtureReportInFlight = false;
+    // [2026-10-03 review] Release only if this run still owns the lease.
+    if (fixtureReportRunId === myRunId) fixtureReportInFlight = false;
   }
 }
 

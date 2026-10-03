@@ -9,7 +9,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { collectHtmlParts, findAuditHtml, findDeliverableHtml } from "../src/reportFiles.js";
+import {
+  collectHtmlParts,
+  findAuditHtml,
+  findDeliverableHtml,
+  HTML_SEND_BUDGET_BYTES,
+} from "../src/reportFiles.js";
 
 describe("collectHtmlParts", () => {
   let dir: string;
@@ -55,6 +60,28 @@ describe("collectHtmlParts", () => {
   it("does not pick up parts belonging to a different date", () => {
     writeFileSync(join(dir, "oracle-top39-bets-2026-09-25-part1of2.html"), "old", "utf8");
     expect(collectHtmlParts(join(dir, "oracle-top39-bets-2026-09-26.html"), 1024)).toEqual([]);
+  });
+
+  it("pins the send budget at the 50MB Telegram cap ([2026-10-03] owner ruling)", () => {
+    expect(HTML_SEND_BUDGET_BYTES).toBe(50 * 1024 * 1024);
+  });
+
+  it("collects gzipped split parts ([2026-10-03] zip delivery)", () => {
+    const page = join(dir, "oracle-top39-bets-2026-09-26.html");
+    writeFileSync(page, "x".repeat(4096), "utf8");
+    writeFileSync(join(dir, "oracle-top39-bets-2026-09-26-part2of2.html.gz"), "p2", "utf8");
+    writeFileSync(join(dir, "oracle-top39-bets-2026-09-26-part1of2.html.gz"), "p1", "utf8");
+    expect(collectHtmlParts(page, 100)).toEqual([
+      join(dir, "oracle-top39-bets-2026-09-26-part1of2.html.gz"),
+      join(dir, "oracle-top39-bets-2026-09-26-part2of2.html.gz"),
+    ]);
+  });
+
+  it("falls back to the .gz sibling for an oversized single page", () => {
+    const page = join(dir, "oracle-top39-bets-2026-09-26.html");
+    writeFileSync(page, "x".repeat(4096), "utf8");
+    writeFileSync(`${page}.gz`, "gzipped", "utf8");
+    expect(collectHtmlParts(page, 100)).toEqual([`${page}.gz`]);
   });
 });
 

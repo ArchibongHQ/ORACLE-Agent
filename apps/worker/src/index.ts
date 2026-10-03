@@ -593,6 +593,22 @@ async function checkHeartbeatFreshness(): Promise<void> {
       await sendDailyFixtureReport();
     });
   }
+  // [2026-10-03] Missing-attempt alarm: on 2026-10-03 sendDailyFixtureReport
+  // never ran even once (no `[fixture-report] start` all day) and nothing
+  // said so — the heartbeat still showed yesterday's DELIVERED. Past the
+  // acquire slot + 60 min, "today not delivered AND no attempt today" is
+  // EXPECTED-never: log LOUDLY so the day cannot pass silently again. (The
+  // hourly follow-up above already covers "attempted but blocked".)
+  if (
+    reportState.deliveredDate !== todayStr &&
+    reportState.attemptDate !== todayStr &&
+    !suppressedToday &&
+    watMinutesSinceMidnight() >= ACQUIRE_SLOT_MINUTES + 60
+  ) {
+    process.stderr.write(
+      `[worker] LOUD — no fixture-report attempt for ${todayStr} ${watMinutesSinceMidnight() - ACQUIRE_SLOT_MINUTES}min past the acquire slot (no start line today) — sendDailyFixtureReport may never have run; inspect the worker log\n`
+    );
+  }
 
   if (!lastBatchAt) return;
 

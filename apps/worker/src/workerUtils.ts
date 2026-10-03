@@ -163,6 +163,10 @@ export function readFixtureReportState(): {
   placeholderDate?: string;
   placeholderReason?: string;
   deliveredDate?: string;
+  /** [2026-10-03] Last attempt date (any exit path stamps fixtureReportAttempt
+   *  on entry) — lets the watchdog distinguish "tried and blocked" from
+   *  "never ran at all" (2026-10-03: no attempt all day, invisible). */
+  attemptDate?: string;
 } {
   try {
     const current = JSON.parse(readFileSync(HEARTBEAT_FILE, "utf8")) as Record<
@@ -173,6 +177,7 @@ export function readFixtureReportState(): {
       placeholderDate: current.fixtureReportPlaceholder?.date,
       placeholderReason: current.fixtureReportPlaceholder?.reason,
       deliveredDate: current.fixtureReportDelivered?.date,
+      attemptDate: current.fixtureReportAttempt?.date,
     };
   } catch {
     return {};

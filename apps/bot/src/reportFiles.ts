@@ -16,16 +16,18 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
-/** Telegram sendDocument ceiling is 50 MB; the pipeline's own HTML budget is a
- *  little tighter. Kept local so the bot does not import worker internals. */
-export const HTML_SEND_BUDGET_BYTES = 45 * 1024 * 1024;
+/** Telegram sendDocument ceiling is 50 MB, and since [2026-10-03] the pipeline's
+ *  own HTML budget IS the 50MB cap (owner ruling — was 45MB with headroom).
+ *  Kept local so the bot does not import worker internals. */
+export const HTML_SEND_BUDGET_BYTES = 50 * 1024 * 1024;
 
 /** Deliverable HTML files for a page path, in send order.
  *
  *  When a rendered page exceeds the Telegram budget the pipeline writes
- *  `...-part{i}of{n}.html` siblings, and THOSE are the deliverable — the
- *  oversized primary is never sent. Returns [] when the page is missing or too
- *  large to send and has no parts. */
+ *  `...-part{i}of{n}.html` siblings (or `...html.gz` when a part still
+ *  exceeds the cap), and THOSE are the deliverable — the oversized primary
+ *  is never sent. Returns [] when the page is missing or too large to send
+ *  and has no parts. */
 export function collectHtmlParts(
   pagePath: string,
   budgetBytes: number = HTML_SEND_BUDGET_BYTES
@@ -34,9 +36,13 @@ export function collectHtmlParts(
     const dir = dirname(pagePath);
     const base = basename(pagePath).replace(/\.html$/i, "");
     const parts = readdirSync(dir)
-      .filter((n) => n.startsWith(`${base}-part`) && n.toLowerCase().endsWith(".html"))
+      .filter(
+        (n) =>
+          n.startsWith(`${base}-part`) &&
+          (n.toLowerCase().endsWith(".html") || n.toLowerCase().endsWith(".html.gz"))
+      )
       .map((n) => {
-        const m = /-part(\d+)of\d+\.html$/i.exec(n);
+        const m = /-part(\d+)of\d+\.html(\.gz)?$/i.exec(n);
         return { n, i: m ? Number(m[1]) : 0 };
       })
       .sort((a, b) => a.i - b.i)
@@ -44,6 +50,11 @@ export function collectHtmlParts(
     if (parts.length) return parts;
     if (existsSync(pagePath) && statSync(pagePath).size <= budgetBytes) {
       return [pagePath];
+    }
+    // [2026-10-03] Oversize single page with a gzipped sibling: the .gz is
+    // the deliverable (the pipeline/user compresses rather than skips).
+    if (existsSync(`${pagePath}.gz`)) {
+      return [`${pagePath}.gz`];
     }
   } catch {
     /* best-effort: an unreadable reports dir must not throw into a command handler */
