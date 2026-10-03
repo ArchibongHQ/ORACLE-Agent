@@ -25,7 +25,7 @@ vi.mock("../src/workerUtils.js", () => ({
 // this file only needs it to resolve immediately so runUnifiedBatchOnce's
 // own sequencing/dedupe/freshness logic is what's under test here.
 vi.mock("../src/dailyAcquisition.js", () => ({
-  ACQUIRE_CHAIN_TIMEOUT_MS: 20 * 60 * 1000,
+  ACQUIRE_CHAIN_TIMEOUT_MS: 65 * 60 * 1000,
   awaitAcquireDailyJobOrTimeout: () => Promise.resolve(),
 }));
 

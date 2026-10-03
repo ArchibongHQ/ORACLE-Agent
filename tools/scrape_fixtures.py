@@ -34,6 +34,7 @@ import random
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
@@ -1517,41 +1518,129 @@ def _sb_timing_reset() -> tuple[dict, dict]:
     with _SB_TIMING_LOCK:
         _SB_TIMING.clear()
         _SB_TIMING_HITS.clear()
+    # [2026-10-03] a new pass starts with an empty gismo memo (see _gismo_doc)
+    with _GISMO_MEMO_LOCK:
+        _GISMO_MEMO.clear()
     return _SB_TIMING, _SB_TIMING_HITS
 
 
-def _sb_timing_record(family: str, seconds: float, ok: bool) -> None:
+def _sb_timing_record(family: str, seconds: float, ok: bool, kind: str = "") -> None:
     with _SB_TIMING_LOCK:
         _SB_TIMING[family] = _SB_TIMING.get(family, 0.0) + seconds
         _SB_TIMING_HITS["__total"] = _SB_TIMING_HITS.get("__total", 0) + 1
         if not ok:
             _SB_TIMING_HITS["__fail"] = _SB_TIMING_HITS.get("__fail", 0) + 1
+            if kind:
+                _SB_TIMING_HITS["fail:" + kind] = _SB_TIMING_HITS.get("fail:" + kind, 0) + 1
+
+
+def _sb_fail_kind(exc: BaseException) -> str:
+    """Coarse failure class for the [enrich-timing] line (never raises).
+    [2026-10-03] Every failure used to be swallowed as a bare None, so a 683-
+    fixture card losing 2,196 calls could not be told apart as rate limiting,
+    dead sockets or 404s."""
+    import socket
+    if isinstance(exc, urllib.error.HTTPError):
+        return "http_429" if exc.code == 429 else f"http_{exc.code // 100}xx"
+    reason = getattr(exc, "reason", exc)
+    if isinstance(exc, (TimeoutError, socket.timeout)) or isinstance(reason, (TimeoutError, socket.timeout)):
+        return "timeout"
+    if isinstance(exc, (urllib.error.URLError, ConnectionError, OSError)):
+        return "conn"
+    return "other"
 
 
 def _sb_get(url: str) -> Optional[dict]:
     _t0 = time.perf_counter()
     _ok = False
+    _kind = ""
     try:
         req = urllib.request.Request(url, headers=_SB_HDR)
-        # [2026-08-30 stall-proof] 15s timeout allowed a single stalled socket to
-        # hang a worker for the full window × 12 requests × 289 fixtures = the
-        # multi-hour enrichment stall. Sportradar answers in 1-3s normally; 8s
-        # bounds a dead socket without cutting healthy ones.
-        with urllib.request.urlopen(req, timeout=8) as r:
-            data = json.load(r)
+        # [2026-10-03] One retry on 429/503 (Retry-After, else ~2s jittered).
+        # Big cards (683 fixtures) push the 8-way pool hard enough that a
+        # throttled answer is the expected failure; a second try is cheap and
+        # still bounded (max 2 x 8s socket timeout + ≤5s wait).
+        for attempt in (0, 1):
+            try:
+                # [2026-08-30 stall-proof] 15s timeout allowed a single stalled socket to
+                # hang a worker for the full window × 12 requests × 289 fixtures = the
+                # multi-hour enrichment stall. Sportradar answers in 1-3s normally; 8s
+                # bounds a dead socket without cutting healthy ones.
+                with urllib.request.urlopen(req, timeout=8) as r:
+                    data = json.load(r)
+                break
+            except urllib.error.HTTPError as e:
+                if attempt == 0 and e.code in (429, 503):
+                    try:
+                        wait = float(e.headers.get("Retry-After") or 0)
+                    except (TypeError, ValueError):
+                        wait = 0.0
+                    time.sleep(min(5.0, wait) if wait > 0 else 1.5 + random.random())
+                    continue
+                raise
         # [2026-09-05 Phase 7] enrichment-phase capture (best-effort, off by default)
         _capture_enrichment_response(url, data)
         _ok = True
         return data
-    except Exception:
+    except Exception as e:
+        _kind = _sb_fail_kind(e)
         return None
     finally:
-        _sb_timing_record(_sb_url_family(url), time.perf_counter() - _t0, _ok)
+        _sb_timing_record(_sb_url_family(url), time.perf_counter() - _t0, _ok, _kind)
+
+
+# [2026-10-03] Per-pass gismo memo. ~9 of the ~26 gismo calls per fixture are
+# season-level (stats_season_tables/goals/overunder/fixtures/topgoals/...) and
+# identical for every fixture in the same league, but were re-fetched per
+# fixture — thousands of duplicate calls on a 683-fixture card, which is what
+# tipped Sportradar into failing ~30% of requests. One Future per query: the
+# first thread fetches, concurrent callers for the same query wait on it.
+# None results are memoised too (a dead season is not retried 40x). Cleared by
+# _sb_timing_reset() at the start of every enrichment pass.
+_GISMO_MEMO_LOCK = __import__("threading").Lock()
+_GISMO_MEMO: dict = {}
 
 
 def _gismo_doc(query: str) -> Optional[dict]:
     """Return first doc's data dict from a gismo response, or None on any failure."""
+    from concurrent.futures import Future
+    # Only season-level docs (`stats_season_x/{season}`) repeat across fixtures;
+    # memoising per-match/per-team docs would just hold ~15 large dicts per
+    # fixture in RAM for the whole pass.
+    if not (query.startswith("stats_season_") and query.count("/") == 1):
+        fetched = _gismo_doc_fetch(query)
+        return None if fetched is _GISMO_TRANSIENT else fetched
+    with _GISMO_MEMO_LOCK:
+        fut = _GISMO_MEMO.get(query)
+        owner = fut is None
+        if owner:
+            fut = Future()
+            _GISMO_MEMO[query] = fut
+    if not owner:
+        return fut.result()
+    try:
+        val = _gismo_doc_fetch(query)
+    except BaseException:
+        val = _GISMO_TRANSIENT
+    if val is _GISMO_TRANSIENT:
+        # HTTP-level failure (after _sb_get's retry): don't pin None on the
+        # whole league for the rest of the pass — callers already waiting get
+        # None, later callers try again.
+        val = None
+        with _GISMO_MEMO_LOCK:
+            if _GISMO_MEMO.get(query) is fut:
+                del _GISMO_MEMO[query]
+    fut.set_result(val)
+    return val
+
+
+_GISMO_TRANSIENT = object()
+
+
+def _gismo_doc_fetch(query: str):
     j = _sb_get(_SB_GISMO.format(q=query))
+    if j is None:
+        return _GISMO_TRANSIENT
     if not j:
         return None
     docs = j.get("doc", [])
@@ -3658,15 +3747,48 @@ def enrich_sportybet_events(
     # the hard-coded cap could silently stop the pass and ship fixtures with
     # odds/stats None — the other half of the "no granular data, no markets"
     # symptom. ORACLE_ENRICH_BUDGET_SEC raises it for a fat day.
+    # [2026-10-03] Default 1800 → 1200. The worker kills acquire_daily.py at
+    # ACQUIRE_PY_TIMEOUT_MS (apps/worker/src/dailyAcquisition.ts), and listing +
+    # lake write need headroom AFTER this budget — a 30-min budget under a 25-min
+    # kill meant the graceful stop could never fire (observed: "timed out after
+    # 1500000ms", acquired:0, no lake write). Keep this < that kill.
     try:
         ENRICH_BUDGET_SEC = max(
-            60, int(os.environ.get("ORACLE_ENRICH_BUDGET_SEC", "1800"))
+            60, int(os.environ.get("ORACLE_ENRICH_BUDGET_SEC", "1200"))
         )
     except ValueError:
-        ENRICH_BUDGET_SEC = 1800
+        ENRICH_BUDGET_SEC = 1200
     WATCHDOG_SILENCE = 180  # force-stop if no fixture finished in 3 min
     _last_progress_at = _wall.time()
-    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+    # [2026-10-03] Explicit pool instead of `with`: leaving a `with` block calls
+    # shutdown(wait=True), which ran EVERY queued fixture after the budget
+    # "stopped" the pass — the break only stopped reading results. The finally
+    # below cancels queued work and returns without waiting on stragglers.
+    from concurrent.futures import FIRST_COMPLETED as _FIRST_COMPLETED, wait as _wait_futures
+
+    def _enrich_checkpoint(done: int) -> None:
+        # [2026-08-30] Incremental sidecar write every 50 fixtures — a stall
+        # can never destroy today's data; the analysis runs on whatever was
+        # enriched before the budget/watchdog stops the pass.
+        # [2026-09-04 guard] Only clobber the LIVE sidecar when enriching
+        # TODAY's card. A past-date re-enrich (B-0 backfill of top39_final)
+        # writes checkpoints with ITS OWN date — overwriting
+        # sportybet_today.json with another day's events silently breaks
+        # loadSportyBetIndex's date match for the real today (observed live:
+        # a 2026-09-03 re-enrich left date=2026-09-03/100 events in the
+        # sidecar on the 4th). Past-date runs skip the checkpoint write.
+        if done % 50 == 0:
+            print(f"[enrich] {done}/{len(events)} fixtures enriched", flush=True)
+            if (date or _utc_today()) == _utc_today():
+                write_sportybet_sidecar(date or _utc_today(), [e for e in enriched if e.get("eventId")])
+            else:
+                print(
+                    f"[enrich] skipping incremental sidecar write (past-date re-enrich: {date})",
+                    flush=True,
+                )
+
+    pool = ThreadPoolExecutor(max_workers=max_workers)
+    try:
         # [2026-09-19] Deterministic submission order: soonest kickoff first
         # (richest marketCount breaks ties). as_completed still returns in
         # completion order, but the ORDER WORK IS SUBMITTED IN decides which
@@ -3688,10 +3810,14 @@ def enrich_sportybet_events(
         ordered_idx = sorted(range(len(events)), key=_prio)
         futures = {pool.submit(_worker, events[i]): i for i in ordered_idx}
         done = 0
-        for fut in as_completed(futures):
-            # [2026-08-30] Budget + watchdog INSIDE the loop: stop pulling when
-            # the wall-clock budget is spent OR no fixture finished for
-            # WATCHDOG_SILENCE seconds. Anything uncompleted ships un-enriched.
+        pending = set(futures)
+        while pending:
+            # [2026-08-30] Budget + watchdog: stop pulling when the wall-clock
+            # budget is spent OR no fixture finished for WATCHDOG_SILENCE
+            # seconds. Anything uncompleted ships un-enriched.
+            # [2026-10-03] wait(timeout=...) instead of as_completed, so the
+            # check runs on a timer even when NO future completes (as_completed
+            # only re-entered the loop on a completion).
             if _wall.time() - _enrich_start > ENRICH_BUDGET_SEC or (
                 _wall.time() - _last_progress_at > WATCHDOG_SILENCE and done > 0
             ):
@@ -3700,41 +3826,29 @@ def enrich_sportybet_events(
                     f"— budget/watchdog fired; completing {len(events)-done} fixtures un-enriched",
                     flush=True,
                 )
-                break
-            idx = futures[fut]
-            try:
-                enriched[idx] = fut.result()
-            except Exception:
-                enriched[idx] = {
-                    **events[idx],
-                    "odds": None, "stats": None, "statscoverage": None,
-                    "xg": _xg_block(events[idx]),
-                    "availability": _availability_block(events[idx]),
-                    "weather": _weather_block(events[idx]),
-                    "referee": _referee_block(events[idx]),
-                    "liveInjuries": _injuries_block(events[idx]),
-                }
-            done += 1
-            _last_progress_at = _wall.time()
-            # [2026-08-30] Incremental sidecar write every 50 fixtures — a stall
-            # can never destroy today's data; the analysis runs on whatever was
-            # enriched before the budget/watchdog stops the pass.
-            # [2026-09-04 guard] Only clobber the LIVE sidecar when enriching
-            # TODAY's card. A past-date re-enrich (B-0 backfill of top39_final)
-            # writes checkpoints with ITS OWN date — overwriting
-            # sportybet_today.json with another day's events silently breaks
-            # loadSportyBetIndex's date match for the real today (observed live:
-            # a 2026-09-03 re-enrich left date=2026-09-03/100 events in the
-            # sidecar on the 4th). Past-date runs skip the checkpoint write.
-            if done % 50 == 0:
-                print(f"[enrich] {done}/{len(events)} fixtures enriched", flush=True)
-                if (date or _utc_today()) == _utc_today():
-                    write_sportybet_sidecar(date or _utc_today(), [e for e in enriched if e.get("eventId")])
-                else:
-                    print(
-                        f"[enrich] skipping incremental sidecar write (past-date re-enrich: {date})",
-                        flush=True,
-                    )
+                # keep fixtures that finished since the last wait, then exit
+                finished, pending = {f for f in pending if f.done()}, set()
+            else:
+                finished, pending = _wait_futures(pending, timeout=5, return_when=_FIRST_COMPLETED)
+            for fut in finished:
+                idx = futures[fut]
+                try:
+                    enriched[idx] = fut.result()
+                except Exception:
+                    enriched[idx] = {
+                        **events[idx],
+                        "odds": None, "stats": None, "statscoverage": None,
+                        "xg": _xg_block(events[idx]),
+                        "availability": _availability_block(events[idx]),
+                        "weather": _weather_block(events[idx]),
+                        "referee": _referee_block(events[idx]),
+                        "liveInjuries": _injuries_block(events[idx]),
+                    }
+                done += 1
+                _last_progress_at = _wall.time()
+                _enrich_checkpoint(done)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
     # Fill any un-enriched {} slots with the base event + None stats.
     for i, row in enumerate(enriched):
@@ -3782,7 +3896,11 @@ def enrich_sportybet_events(
         print(
             f"[enrich-timing] {hop} "
             f"(hits={timing_hits.get('__total', 0)}, "
-            f"failures={timing_hits.get('__fail', 0)})",
+            f"failures={timing_hits.get('__fail', 0)}"
+            + "".join(
+                f" {k[5:]}={v}" for k, v in sorted(timing_hits.items()) if k.startswith("fail:")
+            )
+            + ")",
             flush=True,
         )
     print(

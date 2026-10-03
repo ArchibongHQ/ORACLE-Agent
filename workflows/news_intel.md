@@ -81,6 +81,12 @@ The three new browser-page batches (Google AI, FotMob, Sofascore) run SEQUENTIAL
 
 All six sources reach the LLM's soft-context prompt via `packages/runtime/src/newsIntel.ts`'s `lakeRowToSoftContext()`: `perplexity` → structured `injury`/`lineup`/`motivation`/`news` items; `google_ai`/`rss_news` → a single `news` item (raw summary text); `transfermarkt`/`fotmob`/`sofascore` → a single `stats` item (the same soft-context kind `sportyBetStats.ts`'s `buildStatsSoftContext` uses for SportyBet sidecar stats). A row with an empty `summary` or an unrecognised `source` string maps to `[]` — silently inert, not an error. Before adding a 7th source, add its branch here too, or its lake rows will be written but never seen by the LLM (this exact gap existed for `rss_news` until 2026-06-23 — it was being written since the RSS feeds shipped but had no `lakeRowToSoftContext` branch until this same pass added the three newer sources). `cloud_news` (the Tier 0.5 cloud routine above) is now an explicitly handled structured source in `lakeRowToSoftContext()` — parsed like `perplexity`, not the generic summary fallback.
 
+## Per-Source Budgets Keep Partial Results (2026-10-03)
+
+Every source (RSS, Transfermarkt, Google AI, FotMob, Sofascore) now fills a caller-owned dict, so when its wall-clock budget expires the teams already fetched are KEPT. Previously `asyncio.wait_for` / `_bounded_sync` discarded the whole result on timeout — no browser source ever finished a 400–1,400-team slate inside 180–300s, so google_ai/fotmob/sofascore logged `teams_matched:0` on every run, and RSS (5 feeds x 15s > 60s budget) / Transfermarkt (1,357 teams > 240s) dropped to 0 on big days. Teams are processed deepest-market first so the budget covers the fixtures that matter. Timeout lines on stderr now read `bounded-timeout/failed (TimeoutError, kept N partial)`.
+
+Known open item: Sofascore's team-search box (`input[placeholder*="Search"]`) times out at 5s for every team on this box — likely a site/consent change; needs a live non-headless probe before any selector change.
+
 ## Edge Cases & Known Constraints
 
 | Scenario | Behaviour |

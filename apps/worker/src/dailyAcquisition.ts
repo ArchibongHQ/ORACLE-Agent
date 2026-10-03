@@ -114,6 +114,13 @@ export async function getDataHealthLine(): Promise<string | null> {
 // in-flight run's result instead of starting its own.
 let _acquireDailyInFlight: Promise<number> | null = null;
 
+/** [2026-10-03] Kill timer for acquire_daily.py / scrape_fixtures.py. MUST stay
+ *  above scrape_fixtures.py's ENRICH_BUDGET_SEC default (1200s) plus listing
+ *  and lake-write time, so the scraper's own graceful budget stop fires first.
+ *  It was 25 min under a 30-min budget — the kill always won ("timed out after
+ *  1500000ms", acquired:0, no lake write). Pinned by timeoutLadder.test.ts. */
+export const ACQUIRE_PY_TIMEOUT_MS = 40 * 60 * 1000; // 40 min
+
 // Exported: runDailyBatch's gap-fill scrape (dailyBatch.ts) shares this exact
 // in-flight guard with acquireDailyJob below — see the comment above.
 export function acquireDaily(): Promise<number> {
@@ -132,7 +139,7 @@ export function acquireDaily(): Promise<number> {
   const run = runPythonScript(python, script, [], {
     cwd: ROOT,
     retryOnNetworkError: true,
-    timeoutMs: 25 * 60 * 1000,
+    timeoutMs: ACQUIRE_PY_TIMEOUT_MS,
   })
     .then(({ err, stdout, stderr }) => {
       if (stdout) process.stdout.write(stdout);
@@ -201,7 +208,12 @@ function runCloudNewsSync(): Promise<void> {
  *  unrelated module with the identical "don't wait forever on acquisition"
  *  need) share one bound instead of independently hardcoding the same
  *  20-minute figure. */
-export const ACQUIRE_CHAIN_TIMEOUT_MS = 20 * 60 * 1000; // 20 min
+export const ACQUIRE_CHAIN_TIMEOUT_MS = 65 * 60 * 1000; // 65 min
+// [2026-10-03] 20 → 65 min. The tracked job is scrape + news + cloud sync and
+// ran 42-59 min live, so every day logged "still running after 20min —
+// proceeding anyway" and the report built on a half-enriched sidecar. 65 min =
+// ACQUIRE_PY_TIMEOUT_MS + NEWS_ENRICH_TIMEOUT_MS, the chain's worst case before
+// cloud sync (pinned by timeoutLadder.test.ts).
 
 /** Full 09:30 WAT acquisition job: scrape -> lake write -> news enrichment ->
  *  cloud news/xG sync -> heartbeat. Only stamps lastAcquire when fixtures

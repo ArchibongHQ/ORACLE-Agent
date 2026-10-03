@@ -301,14 +301,14 @@ describe("runWeeklyKaggleRefresh — KAGGLE_API_TOKEN credential recognition (20
  *  must NOT inherit runPythonScript's shorter 15-minute default timeout (that
  *  default was calibrated against the weekly kaggle-refresh tools, which
  *  normally complete in well under a second) — a legitimately slow-but-alive
- *  scrape on a bad day should still get to finish. Proves the explicit 25-min
+ *  scrape on a bad day should still get to finish. Proves the explicit 40-min
  *  override is actually passed through. */
 describe("acquireDaily — explicit timeoutMs override (2026-07-16 silent-failure-logging fix)", () => {
   beforeEach(() => {
     runPythonScriptMock.mockClear();
   });
 
-  it("passes a 25-minute timeoutMs, not the runPythonScript default", async () => {
+  it("passes a 40-minute timeoutMs, not the runPythonScript default", async () => {
     runPythonScriptMock.mockResolvedValue({ err: null, stdout: "acquired:12", stderr: "" });
 
     const count = await acquireDaily();
@@ -318,7 +318,7 @@ describe("acquireDaily — explicit timeoutMs override (2026-07-16 silent-failur
       expect.any(String),
       expect.any(String),
       [],
-      expect.objectContaining({ timeoutMs: 25 * 60 * 1000 })
+      expect.objectContaining({ timeoutMs: 40 * 60 * 1000 })
     );
   });
 });

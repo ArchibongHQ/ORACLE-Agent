@@ -386,6 +386,7 @@ async def fetch_fotmob_batch(
     max_workers: Optional[int] = None,
     date: Optional[str] = None,
     team_leagues: Optional[dict[str, str]] = None,
+    out: Optional[dict] = None,
 ) -> dict[str, dict[str, Any]]:
     """Multi-team fetch: ONE shared browser context, bounded concurrency via
     swarm_dispatch.browser_swarm_max_workers — mirrors enrich_news.py's
@@ -409,7 +410,9 @@ async def fetch_fotmob_batch(
     for that day's fixtures in ONE navigation — see
     _resolve_team_ids_via_matches. Teams absent from that payload still fall
     through to the (consent-walled, low-yield) search-page resolver."""
-    out: dict[str, dict[str, Any]] = {}
+    # [2026-10-03] `out` may be a caller-owned dict so a budget timeout keeps
+    # what finished (wait_for/_bounded_sync used to discard every partial result).
+    out = {} if out is None else out
     if not HAS_PLAYWRIGHT or not teams:
         return out
 
