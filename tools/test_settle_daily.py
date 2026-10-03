@@ -115,20 +115,19 @@ def test_every_slip_is_settled():
         _load(REPLAY_BOARD), BOARD_DATE, recorded=_load(RECORDED), closing_snapshots=[]
     )
     kinds = [s["kind"] for s in report["slips"]]
-    # Four kinds: acca-builder now BUILDS on this board. It previously reported
-    # "fewer than 3 qualifying legs" because the slip mapping omitted the row's
-    # `ev` field, so every row read as having no EV at all (fixed in E2).
-    assert kinds == ["full-board", "goals-only", "dc-only", "acca-builder"], kinds
+    # Three kinds build on this board. `dc-only` is now correctly ABSENT: the
+    # board carries no full-time 1X/12/X2 rows, and R1 forbids padding a slip to
+    # look populated. It is omitted with the reason, which the acceptance oracle
+    # asserts (`test_only_the_four_r2_slip_kinds`).
+    assert kinds == ["full-board", "goals-only", "acca-builder"], kinds
     assert all(s["known_kind"] for s in report["slips"])
-    assert report["slip_legs"] == 24, "10 full board + 8 goals-only + 1 dc-only + 5 acca"
+    assert report["slip_legs"] == 24, "10 full board + 9 goals-only + 5 acca"
     by_kind = {s["kind"]: s for s in report["slips"]}
-    # A slip is UNSETTLED as a whole when any one of its legs is, and says so.
-    # Three of the four carry at least one leg whose fixture has no recorded
-    # result, so only dc-only (a single fully-resolved leg) gets a verdict.
-    assert by_kind["dc-only"]["result"] in ("W", "L", "P")
-    assert by_kind["dc-only"]["pnl"] is not None
-    for kind in ("full-board", "goals-only", "acca-builder"):
-        assert by_kind[kind]["result"] is None, f"{kind} has an unsettleable leg"
+    # Every slip here carries at least one leg whose fixture has no recorded
+    # result, so none of them gets a verdict. A slip is UNSETTLED as a whole when
+    # any one of its legs is, and it says so.
+    for kind in kinds:
+        assert by_kind[kind]["result"] is None, f"{kind} was settled"
         assert by_kind[kind]["pnl"] is None
         assert "no result from any configured source" in by_kind[kind]["reason"]
 

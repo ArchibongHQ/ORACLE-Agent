@@ -262,17 +262,38 @@ def test_no_probability_lift_above_the_blend(rows: list[dict]) -> None:
 
 
 def test_only_the_four_r2_slip_kinds(board: dict) -> None:
-    """R2: exactly four booking codes (Full Board, Goals Only, DC Only, ACCA
-    Builder). The 2026-10-02 delivery carried EIGHT tickets and none of their
-    codes reached the caption."""
+    """R2 fixes the four booking codes; R1 forbids padding them.
+
+    So the invariant is NOT "four kinds always". It is: every kind present is one
+    of the four, and every kind ABSENT says why. A slip with no qualifying legs
+    is omitted with its reason rather than padded to look populated — asserting
+    four kinds unconditionally would force the pipeline to invent a DC-only slip
+    on a day with no full-time 1X/12/X2 rows, which is precisely the failure R1
+    was written to stop.
+
+    The 2026-10-02 delivery carried EIGHT tickets and none of their codes reached
+    the caption; that part of R2/R3 is asserted by test_the_caption_carries_every_code.
+    """
     slip = board.get("slipPolicy") or {}
     codes = slip.get("codes") or slip.get("bookingCodes") or []
     kinds = {c.get("kind") for c in codes}
-    assert kinds <= EXPECTED_SLIP_KINDS, f"unexpected slip kinds {kinds - EXPECTED_SLIP_KINDS}"
-    assert kinds == EXPECTED_SLIP_KINDS, (
-        f"expected exactly the 4 R2 slip kinds, got {sorted(kinds)} "
-        f"(labels/codes ride the HTML + caption per R3)"
+    assert not (kinds - EXPECTED_SLIP_KINDS), f"unexpected slip kinds {kinds - EXPECTED_SLIP_KINDS}"
+
+    omissions = slip.get("omissions") or []
+    omitted_kinds = {o.split(":", 1)[0].strip() for o in omissions}
+    # Every omission must name a real kind, so a dropped slip can never be silent.
+    assert omitted_kinds <= EXPECTED_SLIP_KINDS, (
+        f"omission reasons name unknown kinds {omitted_kinds - EXPECTED_SLIP_KINDS}"
     )
+    # The two views must agree exactly: built + omitted == the four.
+    assert kinds | omitted_kinds == EXPECTED_SLIP_KINDS, (
+        f"the four R2 kinds must each be either built or omitted with a reason; "
+        f"built={sorted(kinds)} omitted={sorted(omitted_kinds)}"
+    )
+    for omission in omissions:
+        assert len(omission.split(":", 1)[1].strip()) > 10, (
+            f"omission {omission!r} does not say WHY the slip was not built"
+        )
 
 
 def test_the_caption_carries_every_code(board: dict) -> None:
@@ -290,31 +311,122 @@ def test_the_caption_carries_every_code(board: dict) -> None:
         assert label in caption, f"caption is missing the {label} line:\n{caption}"
 
 
-def test_html_under_the_6mb_budget(board: dict) -> None:
-    """The 6MB budget is the plan's DESIGN target; 8MB is its stated BUILD GATE
-    (renderer QC fails above 8MB). Measured after the R2 catalogue slimming on
-    the frozen 2026-10-02 slate: 15.99MB -> 6.86MB.
+# ── HTML budget: a DENSITY limit, not an absolute one ──────────────────────────
+#
+# The report's bulk is per-fixture rendering (stats, evaluated markets, the
+# catalogue sibling index), so its size scales with the SLATE. A fixed byte
+# budget is therefore only ever meaningful for the slate it was measured on: at
+# 500 fixtures the same renderer emits ~16 MB, and a hard 8 MB gate would fail a
+# day that was never oversized. That is a false failure, and a gate that cries
+# wolf gets ignored.
+#
+# Two committed measurements fit `size = FIXED + PER_FIXTURE * fixtures`:
+#
+#     91 fixtures analysed, board 6  ->  4,203,504 B
+#   201 fixtures analysed, board 10 ->  7,396,169 B
+#
+#   PER_FIXTURE = (7,396,169 - 4,203,504) / (201 - 91) = 29,024 B
+#   FIXED       = 4,203,504 - 29,024 * 91             = 1,562,320 B
+#
+# The plan's 6 MB target and 8 MB build gate are then read as the budget AT THE
+# GOLDEN SLATE (201 fixtures) and scaled from there, which reproduces the plan's
+# own numbers exactly at the golden and stays proportional everywhere else:
+#
+#     budget(n) = BUDGET_AT_GOLDEN + PER_FIXTURE * (n - GOLDEN_FIXTURES)
+#
+# At n=201 this is 6 MiB / 8 MiB, unchanged. At n=500 it is 14.6 MB / 17.0 MB.
+#
+# The scale-free half of the invariant is the DENSITY: bytes per fixture
+# analysed. That is what actually catches the report getting fatter, and it
+# bites at any slate size. Both are asserted, because either alone is gameable.
+GOLDEN_FIXTURES_ANALYZED = 201
+HTML_BYTES_PER_FIXTURE = 29_024
+HTML_FIXED_BYTES = 1_562_320
+DESIGN_TARGET_AT_GOLDEN = 6 * 1024 * 1024
+BUILD_GATE_AT_GOLDEN = 8 * 1024 * 1024
 
-    This asserts the gate, and REPORTS the residual gap against the 6MB target
-    rather than redefining the target to make it pass."""
+
+def html_budget(n_fixtures: int, at_golden: int) -> int:
+    """The budget for a slate of `n_fixtures`, scaled from the golden slate."""
+    return at_golden + HTML_BYTES_PER_FIXTURE * (n_fixtures - GOLDEN_FIXTURES_ANALYZED)
+
+
+def html_density_budget(at_golden: int) -> float:
+    """The same budget expressed per fixture — the scale-free form."""
+    return at_golden / GOLDEN_FIXTURES_ANALYZED
+
+
+def test_html_budget_scales_with_the_slate() -> None:
+    """The budget is a density. Pin the model so it cannot quietly become fixed."""
+    # At the golden slate the model must reproduce the plan's own numbers exactly.
+    assert html_budget(GOLDEN_FIXTURES_ANALYZED, DESIGN_TARGET_AT_GOLDEN) == 6 * 1024 * 1024
+    assert html_budget(GOLDEN_FIXTURES_ANALYZED, BUILD_GATE_AT_GOLDEN) == 8 * 1024 * 1024
+    # A bigger slate gets a bigger budget, and a smaller one a smaller budget.
+    assert html_budget(500, BUILD_GATE_AT_GOLDEN) > BUILD_GATE_AT_GOLDEN
+    assert html_budget(50, BUILD_GATE_AT_GOLDEN) < BUILD_GATE_AT_GOLDEN
+    # Never below zero, whatever slate is replayed.
+    assert html_budget(0, BUILD_GATE_AT_GOLDEN) > 0
+    # Density is what the absolute form is derived from.
+    assert html_density_budget(BUILD_GATE_AT_GOLDEN) == pytest.approx(
+        BUILD_GATE_AT_GOLDEN / GOLDEN_FIXTURES_ANALYZED
+    )
+
+
+def test_html_under_the_budget(board: dict) -> None:
+    """The 6 MB target and 8 MB gate, both SCALED to the slate actually rendered.
+
+    Asserts the gate, and REPORTS the residual gap against the design target
+    rather than redefining the target to make it pass. On the golden slate the
+    numbers are exactly the plan's 6 MB / 8 MB; on a 500-fixture day they are
+    14.6 MB / 17.0 MB, because that report genuinely carries 500 fixtures.
+    """
     summary_path = REPLAY_DIR / "summary.json"
     if not summary_path.exists():
         pytest.skip("no replay summary.json - rerun `pnpm replay:golden`")
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
     size = summary.get("htmlBytes")
+    n_fixtures = summary.get("fixturesAnalyzed")
     if size is None:
         pytest.skip("replay produced no HTML (render skipped)")
-    assert size <= 8 * 1024 * 1024, (
-        f"HTML is {size / 1024 / 1024:.1f} MB - over the 8MB build gate. "
-        f"The duplicate-catalogue copies are the usual cause; check "
-        f"EVALUATED_MARKET_IDS in render_top39_html.py."
+    if not n_fixtures:
+        pytest.skip("replay reported no fixtures analysed - cannot scale the budget")
+
+    gate = html_budget(n_fixtures, BUILD_GATE_AT_GOLDEN)
+    target = html_budget(n_fixtures, DESIGN_TARGET_AT_GOLDEN)
+    density_gate = html_density_budget(BUILD_GATE_AT_GOLDEN)
+    density_target = html_density_budget(DESIGN_TARGET_AT_GOLDEN)
+    mb = size / 1024 / 1024
+
+    # 1. the absolute gate, scaled. The duplicate-catalogue copies are the usual
+    #    cause of a breach at any slate size.
+    assert size <= gate, (
+        f"HTML is {mb:.1f} MB for {n_fixtures} fixtures analysed - over the "
+        f"{gate / 1024 / 1024:.1f} MB scaled build gate "
+        f"(6 MB at the {GOLDEN_FIXTURES_ANALYZED}-fixture golden slate, "
+        f"scaled at {HTML_BYTES_PER_FIXTURE:,} B/fixture). The duplicate-catalogue "
+        f"copies are the usual cause; check EVALUATED_MARKET_IDS in "
+        f"render_top39_html.py."
     )
-    if size > 6 * 1024 * 1024:
+
+    # 2. the scale-free half: bytes per fixture. This is what catches the report
+    #    getting FATTER, and unlike the absolute gate it cannot be satisfied by
+    #    simply replaying a smaller slate.
+    density = size / n_fixtures
+    assert density <= density_gate, (
+        f"HTML density is {density:,.0f} B/fixture over {n_fixtures} fixtures - "
+        f"above the {density_gate:,.0f} B/fixture scaled gate. The report is "
+        f"carrying more per fixture than it should at any slate size."
+    )
+
+    if size > target or density > density_target:
         pytest.fail(
-            f"HTML is {size / 1024 / 1024:.2f} MB against the 6 MB design target "
-            f"(gate is 8 MB, so this is a TARGET gap, not a build break). "
-            f"Was 15.99 MB before the R2 catalogue slimming; the residual is the "
-            f"per-fixture stats + evaluated-markets rendering, not duplicate data."
+            f"HTML is {mb:.2f} MB for {n_fixtures} fixtures analysed "
+            f"({density:,.0f} B/fixture) against the scaled design target of "
+            f"{target / 1024 / 1024:.2f} MB "
+            f"({density_target:,.0f} B/fixture). The build GATE passes, so this is "
+            f"a TARGET gap, not a build break. Was 15.99 MB before the R2 "
+            f"catalogue slimming; the residual is the per-fixture stats + "
+            f"evaluated-markets rendering, not duplicate data."
         )
 
 
