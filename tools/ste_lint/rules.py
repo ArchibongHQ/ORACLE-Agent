@@ -136,7 +136,17 @@ MARKET_ABBREVIATIONS = frozenset(
 # An all-caps token that carries a digit is a code, not an abbreviation: a
 # booking code, a market identifier, a status stamp. Rule N1 says nothing about
 # codes, and rule 4.1 of the plan tags them as data anyway.
-CODE_SHAPE = re.compile(r"^[A-Z0-9][A-Z0-9\-_/]{2,}$")
+#
+# The digit is the test, not the length. "G1" and "X2" are two characters long
+# and the original shape required three, so both were judged as abbreviations
+# and a reader was told to spell out a gate id. A code is a code at any length:
+# no abbreviation in this report carries a digit, and no ordinary English word
+# is written in capitals with one.
+#
+# The colon is here for the event ids the sidecar carries, "SR:MATCH:12345". They
+# are codes for the same reason a booking code is, and the original shape
+# rejected them too.
+CODE_SHAPE = re.compile(r"^(?=.*\d)[A-Z0-9][A-Z0-9\-_/:]*$")
 
 CONTRACTIONS = re.compile(
     r"\b\w+(?:n't|(?<=\w)'(?:re|ve|ll|d|m|s))\b", re.IGNORECASE
@@ -220,6 +230,9 @@ class Context:
     is_prose: bool
     approved: frozenset[str] | None
     technical_names: frozenset[str]
+    # Approved abbreviations: exempt from W1, but held to the rule N1 definition
+    # form at first use, and each needs a Glossary entry.
+    abbreviations: frozenset[str]
     technical_verbs: frozenset[str]
     domain_words: frozenset[str]
     alternatives: dict[str, str]
@@ -314,6 +327,7 @@ def w1_approved_words(ctx: Context) -> list[Violation]:
             _is_approved(w, ctx)
             or w.isupper()
             or _is_proper_name(token.text, ctx)
+            or CODE_SHAPE.match(token.text)
         ):
             continue
         out.append(
@@ -798,8 +812,19 @@ def n1_numbers_and_units(ctx: Context) -> list[Violation]:
             continue
         if word in MARKET_ABBREVIATIONS:
             continue
-        if word.upper() in ctx.technical_names:
-            continue  # a product name, such as ORACLE, is a technical name
+        # A product name is a technical name and needs no expansion. Compared
+        # case-insensitively because the word lists are folded to lower case at
+        # load time, so this used to compare "ORACLE" against {"oracle", ...} and
+        # never match. The bug was invisible: CODE_SHAPE, which was any
+        # all-caps run of three or more characters, exempted ORACLE and DQS by
+        # accident on the way here. Tightening CODE_SHAPE to require a digit
+        # exposed it, which is why the two fixes belong in one commit.
+        if word.lower() in ctx.technical_names:
+            continue
+        if word.lower() in ctx.abbreviations:
+            # Approved as a word, so W1 is satisfied, but it stands for a term:
+            # it still needs the STE definition form, which is the check below.
+            pass
         if CODE_SHAPE.match(word):
             continue  # a booking code, not an abbreviation
         if _is_definition_form(ctx.sentence.text, token):

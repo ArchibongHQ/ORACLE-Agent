@@ -59,6 +59,10 @@ class WordLists:
     """Every list the rules read, loaded once per process."""
 
     technical_names: frozenset[str] = frozenset()
+    # Approved abbreviations. Exempt from W1 like a technical name, but still
+    # held to the rule N1 definition form at first use, and each one needs a
+    # Glossary entry. tools/test_glossary.py enforces the pairing.
+    abbreviations: frozenset[str] = frozenset()
     technical_verbs: frozenset[str] = frozenset()
     domain_words: frozenset[str] = frozenset()
     nouns: frozenset[str] = frozenset()
@@ -87,6 +91,13 @@ def load_wordlists() -> WordLists:
     ``wordlists/approved_words.txt``. See ``wordlists/README.md``.
     """
     names = frozenset(n.lower() for n in _read_list(WORDLISTS / "technical_names.txt"))
+    # Abbreviations used to share technical_names.txt. They are split out
+    # because the two get opposite treatment from rule N1: a technical name is
+    # coined and needs no expansion, an abbreviation stands for a term and must
+    # give the term in brackets at first use. See wordlists/abbreviations.txt.
+    # A test asserts the two lists do not overlap, so a name cannot be given the
+    # weaker treatment by being listed twice.
+    abbrevs = frozenset(a.lower() for a in _read_list(WORDLISTS / "abbreviations.txt"))
     verbs = frozenset(v.lower() for v in _read_list(WORDLISTS / "technical_verbs.txt"))
     domain = frozenset(w.lower() for w in _read_list(WORDLISTS / "domain_words.txt"))
     avoid = {
@@ -114,6 +125,7 @@ def load_wordlists() -> WordLists:
     names_lower = frozenset(n.lower() for n in names)
     return WordLists(
         technical_names=names_lower,
+        abbreviations=frozenset(a.lower() for a in abbrevs),
         technical_verbs=verbs,
         domain_words=domain,
         nouns=names_lower | BASE_NOUNS | domain,
@@ -213,6 +225,7 @@ def _context(sentence: Sentence, kind: str, wl: WordLists) -> R.Context:
         is_prose=kind in DESCRIPTIVE_KINDS,
         approved=wl.approved,
         technical_names=wl.technical_names,
+        abbreviations=wl.abbreviations,
         technical_verbs=wl.technical_verbs,
         domain_words=wl.domain_words,
         alternatives=wl.alternatives,

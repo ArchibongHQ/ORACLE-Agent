@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 
 import pytest
 
 import tools.ste_lint.lint as _lint
+import tools.ste_lint.rules as rules
 from tools.ste_lint import lint_html, lint_text
 from tools.ste_lint.lint import WordLists, load_wordlists
 
@@ -493,3 +495,100 @@ def test_alternatives_power_the_w1_suggestion():
         if v.rule == "W1"
     }
     assert suggestions.get("whilst") == "while"
+
+def test_a_two_character_code_is_a_code_not_an_abbreviation():
+    """G1 and X2 are gate and market ids.
+
+    CODE_SHAPE used to need three or more characters, so both were judged as
+    abbreviations and the linter told a reader to spell out a gate id. The test
+    is the digit, not the length: no abbreviation in this report carries one.
+    """
+    for text in ("The G1 gate failed.", "The 1X2 model must be more than 50 percent."):
+        fired = {v.rule for v in lint_text(text, wl=load_wordlists()) if v.severity == "error"}
+        assert "N1" not in fired, text
+        assert "W1" not in fired, text
+
+
+def test_a_capitalised_word_is_not_treated_as_a_code():
+    """The other half of the fix: a name is not a booking code.
+
+    Before the digit requirement, CODE_SHAPE matched any capitalised run of three
+    or more letters, which is why ORACLE and DQS were quietly exempt from N1.
+    """
+    assert not rules.CODE_SHAPE.match("ORACLE")
+    assert not rules.CODE_SHAPE.match("DQS")
+    assert rules.CODE_SHAPE.match("G1")
+    assert rules.CODE_SHAPE.match("X2")
+    assert rules.CODE_SHAPE.match("SR:1234")
+
+
+def test_a_product_name_needs_no_expansion():
+    """ORACLE is coined, so there is no full term to write out first."""
+    wl = load_wordlists()
+    fired = {v.rule for v in lint_text("ORACLE did not select this market.", wl=wl)
+             if v.severity == "error"}
+    assert "N1" not in fired
+
+
+def test_an_abbreviation_still_needs_the_definition_form():
+    """EV is approved as a word, so W1 is satisfied, but it stands for a term.
+
+    This is the distinction the two lists exist to keep, and it is the whole
+    reason abbreviations.txt was split out of technical_names.txt.
+    """
+    wl = load_wordlists()
+    bare = {v.rule for v in lint_text("The EV is 0.05 for each unit.", wl=wl)
+            if v.severity == "error"}
+    defined = {v.rule for v in lint_text("The expected value (EV) is 0.05.", wl=wl)
+               if v.severity == "error"}
+    assert "N1" in bare
+    assert "N1" not in defined
+
+
+def test_every_abbreviation_is_also_a_glossary_term_or_a_market_name():
+    """Each abbreviation the linter accepts needs an explanation somewhere.
+
+    The pairing is the reason abbreviations.txt can exist at all: the report is
+    allowed to print EV because the Glossary panel says what it means.
+    """
+    wl = load_wordlists()
+    panel = _glossary_definitions()
+    market_names = {"AH", "DC", "DNB", "O/U", "SOT"}
+    missing = sorted(
+        a.upper()
+        for a in wl.abbreviations
+        if a.upper() not in panel and a.upper() not in market_names
+    )
+    assert not missing, f"accepted but never explained: {missing}"
+
+
+def test_the_two_word_lists_do_not_overlap():
+    """A name listed in both files would get the weaker treatment silently."""
+    wl = load_wordlists()
+    overlap = sorted(wl.abbreviations & wl.technical_names)
+    assert not overlap, f"listed twice, so the abbreviation rule is skipped: {overlap}"
+
+
+def _glossary_definitions() -> set[str]:
+    """The uppercase abbreviations the Glossary panel introduces in brackets."""
+    import importlib.util
+    import pathlib
+    import sys
+
+    repo = pathlib.Path(__file__).resolve().parents[2]
+    sys.path.insert(0, str(repo / "packages" / "runtime" / "scripts"))
+    spec = importlib.util.spec_from_file_location(
+        "ste_glossary", repo / "packages" / "runtime" / "scripts" / "ste_glossary.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["ste_glossary"] = mod
+    spec.loader.exec_module(mod)
+
+    found: set[str] = set()
+    for _term, code in mod.TERMS:
+        for match in re.finditer(r"\(([A-Z][A-Z0-9]{0,3})\)", mod.ste_phrase.phrase(code, {})):
+            found.add(match.group(1))
+    for term, _code in mod.TERMS:
+        if term.isupper():
+            found.add(term)
+    return found

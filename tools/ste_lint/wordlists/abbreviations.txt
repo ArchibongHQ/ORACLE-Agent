@@ -1,0 +1,31 @@
+# Abbreviations the report is allowed to print, split out from
+# technical_names.txt so the linter can tell two different things apart.
+#
+# Both lists are approved words, so neither trips rule W1: a technical name is
+# something the reader must know to use the report, and an abbreviation here is
+# a name the bookmaker's own catalogue or the sport already uses.
+#
+# The difference is rule N1. A technical name is a coined word with nothing to
+# expand, so "ORACLE did not select this market" needs no definition. An
+# abbreviation stands for a term, so the first use must give the term and then
+# the abbreviation in brackets, which is the STE definition form. That pairing
+# is what tools/test_glossary.py enforces: every entry here needs a sentence in
+# the Glossary panel.
+#
+# Before this file existed the two lived together and the difference was carried
+# by a bug: the technical-name lookup compared "ORACLE" against a lower-cased
+# set and never matched, so ORACLE was exempted from N1 by accident, by a code
+# pattern that happened to match any capitalised run of three or more letters.
+# DQS was exempt the same way. Tightening that pattern, as a separate fix had
+# to, exposed both.
+#
+# One entry per line. Matching is case-insensitive.
+
+EV
+AH
+DC
+DNB
+BTTS
+SOT
+H2H
+DQS

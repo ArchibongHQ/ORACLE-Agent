@@ -33,7 +33,6 @@ bookmaker
 margin
 edge
 expected value
-EV
 value selection
 banker selection
 booking code
@@ -53,14 +52,10 @@ under N.N
 over/under N.N
 asian handicap
 asian handicap N.N
-AH
 double chance
 double chance 1x
 double chance 12
-DC
 draw no bet
-DNB
-BTTS
 both teams to score
 BTTS yes
 BTTS no
@@ -72,12 +67,10 @@ corner
 corners
 shot
 shots on target
-SOT
 expected goals
 xG
 clean sheet
 head-to-head
-H2H
 first half
 second half
 first-half
@@ -96,7 +89,6 @@ implied probability
 probability
 percentage point
 edge
-DQS
 
 # ── the words the Glossary panel defines, one sentence each ────────────────
 # Every entry here gets a definition sentence in the report's Glossary, so the
