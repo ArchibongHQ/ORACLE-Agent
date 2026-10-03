@@ -385,7 +385,7 @@ def test_raw_fixture_without_engine_report_still_renders(tmp_path):
     html = _render(tmp_path, payload)
     assert "Rouen v Valenciennes" in html
     assert "No engine analysis" in html
-    assert "News intelligence: none acquired" in html
+    assert "ORACLE found no news for this fixture" in html
 
 
 # ── [2026-09-06 C10b/D16] audit-table parity with the engine manifest ──────────
@@ -1080,7 +1080,7 @@ def test_variance_column_and_mix_render_when_stamped(tmp_path):
     assert '<td class="tp-var">low</td>' in html
     assert '<td class="tp-var">med</td>' in html
     assert '<td class="tp-var">high</td>' in html
-    assert "Variance mix" in html
+    assert "Variance by band" in html
     assert "low <b>1</b>" in html
     assert "med <b>1</b>" in html
     assert "high <b>1</b>" in html
@@ -1090,7 +1090,7 @@ def test_variance_states_absence_when_unstamped(tmp_path):
     # [EP2-9] ORACLE_VARIANCE_BAND off ⇒ no row carries the key: the mix
     # line states the absence and every cell is an em-dash.
     html = _render(tmp_path)
-    assert "Variance mix" in html
+    assert "Variance by band" in html
     assert "Not stamped this run (ORACLE_VARIANCE_BAND off)" in html
     assert '<td class="tp-var">—</td>' in html
 
@@ -1151,7 +1151,7 @@ def test_board_policy_panel_renders_shadow_census(tmp_path):
     # [EP2-6] The shadow census panel quotes the census: tier split, slots,
     # drop reasons, league families.
     html = _render(tmp_path, _policy_payload())
-    assert "Selection Policy v2 — shadow census" in html
+    assert "Selection Policy version 2 — shadow census" in html
     assert "would board <b>2</b>" in html
     assert "A: <b>1</b>" in html
     assert "Over 2.5" in html
@@ -1164,14 +1164,14 @@ def test_board_policy_panel_renders_on_census_with_boards_verb(tmp_path):
     payload = _policy_payload()
     payload["boardPolicyCensus"]["mode"] = "on"
     html = _render(tmp_path, payload)
-    assert "Selection Policy v2 — on census" in html
+    assert "Selection Policy version 2 — on census" in html
     assert "boards <b>2</b>" in html
 
 
 def test_board_policy_panel_states_absence_when_off(tmp_path):
     # [EP2-6] ORACLE_SELECTION_V2 off ⇒ stated absence, never an empty table.
     html = _render(tmp_path)
-    assert "Selection Policy v2 (shadow census)" in html
+    assert "Selection Policy version 2 (shadow census)" in html
     assert "Not computed this run (ORACLE_SELECTION_V2 off)" in html
 
 
@@ -1215,7 +1215,7 @@ def _slip_payload():
 def test_staking_section_renders_shadow_slip(tmp_path):
     # [EP2-8] The shadow slip renders singles + builders with legs ≤ 4.
     html = _render(tmp_path, _slip_payload())
-    assert "Staking — Step-7 slip" in html
+    assert "Staking — the Step-7 card" in html
     assert "Singles volume layer" in html
     assert "Builder 1 (2 legs @ 3.60)" in html
     assert "Full board (2 legs" in html
@@ -1227,7 +1227,7 @@ def test_staking_section_renders_shadow_slip(tmp_path):
 def test_staking_section_states_absence_when_off(tmp_path):
     # [EP2-8] ORACLE_SLIP_POLICY off ⇒ stated absence.
     html = _render(tmp_path)
-    assert "Staking — Step-7 slip" in html
+    assert "Staking — the Step-7 card" in html
     assert "Not computed this run (ORACLE_SLIP_POLICY off)" in html
 
 

@@ -22,6 +22,27 @@ def esc(v):
     return html.escape(str(v) if v is not None else '')
 
 
+# What each engine validation key means to a reader. A key with no entry here
+# still renders, as its camelCase split into words, so this map never has to be
+# complete to be useful and never has to be updated before the report is
+# correct.
+VALIDATION_LABELS = {
+    'oddsJoinComplete': 'Every market on a row matched a price.',
+    'groupingConsistent': 'The rows use the same grouping.',
+    'qcBudgetOk': 'The quality checks stayed inside the budget.',
+}
+
+
+def _validation_label(key):
+    """A sentence fragment for one validation key."""
+    if key in VALIDATION_LABELS:
+        return VALIDATION_LABELS[key]
+    # "someNewCheck" -> "some new check". Best effort on purpose: the key is
+    # still named, but split so it reads as English.
+    spaced = re.sub(r'(?<!^)(?=[A-Z])', ' ', str(key))
+    return spaced[0].upper() + spaced[1:] if spaced else str(key)
+
+
 def _gate_fallback(reasons):
     """Sentence-ise the engine's legacy gate strings.
 
@@ -151,13 +172,13 @@ def render_news_intel_rows(ni, home, away, badges):
     return ''.join(top_rows) + more_html
 
 
-# ── [EP2-6 — S2 SHADOW ONLY] Selection Policy v2 census panel ─────────────
+# ── [EP2-6 — S2 SHADOW ONLY] Selection Policy version 2 census panel ─────────────
 # What the v2 fill WOULD board. Report-only: the shipped board above is
 # untouched. Absent key ⇒ stated absence (ORACLE_SELECTION_V2 off).
 def _board_policy_panel(data):
     bpc = data.get('boardPolicyCensus') or {}
     if not bpc:
-        return ('<div class="summary"><h2>Selection Policy v2 (shadow census)</h2>'
+        return ('<div class="summary"><h2>Selection Policy version 2 (shadow census)</h2>'
                 '<p>Not computed this run (ORACLE_SELECTION_V2 off).</p></div>')
     by_tier = bpc.get('byTier') or {}
     by_fam = bpc.get('byLeagueFamily') or {}
@@ -172,7 +193,7 @@ def _board_policy_panel(data):
     _mode = esc(str(bpc.get('mode', '')))
     _verb = 'boards' if bpc.get('mode') == 'on' else 'would board'
     return (
-        '<div class="summary"><h2>Selection Policy v2 — ' + _mode + ' census ('
+        '<div class="summary"><h2>Selection Policy version 2 — ' + _mode + ' census ('
         + 'N=' + str(bpc.get('n', '')) + ')</h2>'
         + '<p>Seen <b>' + str(bpc.get('seen', 0)) + '</b> · ' + _verb + ' <b>'
         + str(bpc.get('boarded', 0)) + '</b> · by tier ' + tier_line
@@ -1313,7 +1334,7 @@ def main():
             f'away ×{news.get("away", 0)} — consumed by gating (DQS/tier/GEM/NO-BET)</div>'
             + news_rows
             if news_rows
-            else f'<div class="fr-news">📰 News intelligence: none acquired for this fixture (gap-fill covers it)</div>'
+            else f'<div class="fr-news">📰 ORACLE found no news for this fixture. The data fill supplies it instead.</div>'
         )
         # [2026-08-29 W1 — ISSUES-4 #1] The per-fixture SCRAPED STATS block the
         # engine has always emitted — form, goals, xG, standings, H2H, market
@@ -1406,7 +1427,7 @@ def main():
             f'<span class="fr-tier">T{fr.get("tier", "?")}</span>'
             f'<span class="fr-status">{esc(str(fr.get("status", "")))}</span></summary>'
             f'{flags_block}{stats_html}{sel_html}{proto_html}{psups_html}{panel_html}{news_html}{cons_html}{mv_html}{h2h_html}{ce_html}{qc_html}'
-            f'<div class="fr-gaps">Gap-fill provenance: {gap_chips}</div>'
+            f'<div class="fr-gaps">Where the missing data came from: {gap_chips}</div>'
             f'</details>'
         )
 
@@ -1850,15 +1871,15 @@ def main():
             ni, home, away, {'positive': '+', 'negative': '-', '': ''},
         )
         news_html = (
-            f'<div class="fr-news">News intelligence: home x{n_home}, away x{n_away} - consumed by gating (DQS/tier/GEM/NO-BET)</div>'
+            f'<div class="fr-news">ORACLE found {n_home} news items for the home team and {n_away} for the away team. The gates use them.</div>'
             + news_rows
             if news_rows
-            else '<div class="fr-news">News intelligence: none acquired for this fixture (gap-fill covers it)</div>'
+            else '<div class="fr-news">ORACLE found no news for this fixture. The data fill supplies it instead.</div>'
         )
         gap_chips = ''.join(
             f'<span class="fr-gap">{esc(GAP_LABELS.get(m, m))}</span>' for m in gaps
-        ) or '<span class="fr-gap ok">complete - no gaps</span>'
-        gaps_html = f'<div class="fr-gaps">Gap-fill provenance: {gap_chips}</div>'
+        ) or '<span class="fr-gap ok">complete - all data present</span>'
+        gaps_html = f'<div class="fr-gaps">Where the missing data came from: {gap_chips}</div>'
         # [2026-09-05 Phase 9 - §12.5] Suppression ledger — every protocol
         # suppression recorded for this fixture (VL family bans / candidate
         # drops / VL-2 deflation), rendered so the report explains WHY a market
@@ -1889,7 +1910,7 @@ def main():
         frs = [render_raw_fixture_block(raw) for raw in raw_fixtures]
         fixtures_section = (
             f'<details class="fr-all"><summary><b>All scraped fixtures ({len(frs)})</b> '
-            f'- expand for per-fixture FULL scraped stats + odds, news intel and gap-fill provenance</summary>'
+            f'- show the full scraped data for this match, with the prices, the news and the source of each missing value</summary>'
             + ''.join(frs)
             + '</details>'
         )
@@ -1897,7 +1918,7 @@ def main():
         frs = [render_fixture_report(fr) for fr in fixture_reports]
         fixtures_section = (
             f'<details class="fr-all"><summary><b>All scraped fixtures ({len(frs)})</b> '
-            f'- expand for per-fixture analysis, news intel and gap-fill provenance</summary>'
+            f'- show the analysis for this match, the news and the source of each missing value</summary>'
             + ''.join(frs)
             + '</details>'
         )
@@ -1960,10 +1981,18 @@ def main():
 </div>"""
 
     # Validation checklist (holistic)
+    #
+    # [2026-10-02 STE] The checklist used to print the engine's key names, so a
+    # reader saw "oddsJoinComplete" and "qcBudgetOk". Those are field names for
+    # this repo and mean nothing outside it. Each known check gets a sentence
+    # that says what it checked; an unknown key falls back to its words with the
+    # camelCase split, so a check added later still reads as English rather than
+    # appearing raw.
     validation_html = ''
     if validation:
         items = ''.join(
-            f'<li class="{"ok" if v else "fail"}">{"✅" if v else "❌"} {esc(k)}</li>'
+            f'<li class="{"ok" if v else "fail"}">{"✅" if v else "❌"} '
+            f'{esc(_validation_label(k))}</li>'
             for k, v in validation.items()
         )
         validation_html = f"""<div class="summary">
@@ -2094,7 +2123,7 @@ def main():
     veto_census_html = f"""<div class="summary">
   <h2>Veto Census — why markets are missing ({census_total} vetoes)</h2>
   <table><thead><tr><th>Category</th><th>Count</th></tr></thead><tbody>{census_rows}</tbody></table>
-  <p><b>Representative vetoes (one per category):</b></p>
+  <p><b>Representative vetoes, one from each category:</b></p>
   <ul>{census_samples}</ul>
 </div>"""
 
@@ -2179,13 +2208,13 @@ def main():
             'The other groups only appear in this report. Some of them are dormant. '
             'ORACLE states that they are dormant. '
             'A field is acquired when the scrape for this match contains it.</p>'
-            '<table><thead><tr><th>Field</th><th>Acquired</th><th>Engine consumption</th><th>Note</th></tr></thead>'
+            '<table><thead><tr><th>Field</th><th>Acquired</th><th>How ORACLE uses it</th><th>Note</th></tr></thead>'
             f'<tbody>{"".join(rows)}</tbody></table></div>'
         )
 
     audit_html = build_audit_html(raw_fixtures)
 
-    # [EP2-9] Variance mix per slate (owner allocates per band, not per
+    # [EP2-9] Variance by band per slate (owner allocates per band, not per
     # pick). Computed from the stamped rows; no stamped row ⇒ stated absence.
     _top39 = data.get('selectedTop39') or data.get('top39') or []
     _mix = {'low': 0, 'med': 0, 'high': 0}
@@ -2198,12 +2227,12 @@ def main():
             _unstamped += 1
     if _unstamped == len(_top39):
         variance_html = (
-            '<div class="summary"><h2>📊 Variance mix</h2>'
+            '<div class="summary"><h2>📊 Variance by band</h2>'
             '<p>Not stamped this run (ORACLE_VARIANCE_BAND off).</p></div>'
         )
     else:
         variance_html = (
-            '<div class="summary"><h2>📊 Variance mix</h2>'
+            '<div class="summary"><h2>📊 Variance by band</h2>'
             f'<p>low <b>{_mix["low"]}</b> · med <b>{_mix["med"]}</b> · '
             f'high <b>{_mix["high"]}</b> (owner allocates per band, not per pick).</p></div>'
         )
@@ -2213,7 +2242,7 @@ def main():
     _slip = data.get('slipPolicy') or {}
     if not _slip:
         staking_html = (
-            '<div class="summary"><h2>💰 Staking — Step-7 slip</h2>'
+            '<div class="summary"><h2>💰 Staking — the Step-7 card</h2>'
             '<p>Not computed this run (ORACLE_SLIP_POLICY off).</p></div>'
         )
     else:
@@ -2256,7 +2285,7 @@ def main():
             )
         _refused = _slip.get('refused')
         staking_html = (
-            '<div class="summary"><h2>💰 Staking — Step-7 slip ('
+            '<div class="summary"><h2>💰 Staking — the Step-7 card ('
             + esc(str(_slip.get('mode', '')))
             + ')</h2>'
             + (f'<p><b>Refused:</b> {esc(str(_refused))}</p>' if _refused else '')
@@ -2488,7 +2517,7 @@ blockquote.fr-commentary{{margin:4px 0;padding:4px 10px;border-left:3px solid va
 <div class="hl">
   <h2>Top 5 Highlights</h2>
   <ol>
-    {''.join(f'<li>{esc(h)}</li>' for h in highlights[:5]) or '<li>No qualifying candidates today — data-driven screening found no +EV insurance-structured market above threshold.</li>'}
+    {''.join(f'<li class="hl-row">{esc(h)}</li>' for h in highlights[:5]) or '<li>No qualifying candidates today - data-driven screening found no +EV insurance-structured market above threshold.</li>'}
   </ol>
 </div>
 
@@ -2503,7 +2532,9 @@ blockquote.fr-commentary{{margin:4px 0;padding:4px 10px;border-left:3px solid va
 {staking_html}
 
 <div class="caveat">
-  <b>Caution:</b> This report does not guarantee a result. Odds change before kickoff. Compare each price with SportyBet before you use a booking code. The report has no weather data and no expected goals data for most lower-tier leagues. It uses the form data, the goal data, the Over/Under data, the head-to-head data and the rest data from the sidecar. It also uses the morning gap fill where that data exists. Tier E rows have no independent edge. ORACLE lists them for completeness.
+  <b>Caution:</b> This report does not guarantee a result. Odds change before kickoff. Compare each price with SportyBet before you use a booking code.</p>
+  <p>The report has no weather data and no expected goals data for most leagues in the lower tiers. It uses the form data, the goal data, the Over/Under data, the head-to-head data and the rest data from the sidecar.</p>
+  <p>It also uses the early data fill where that data is available. Rows in tier E have no independent edge. ORACLE lists them so the report is complete.
   <br>Numbers round only at display. The engine calculates at full precision. Each leg of a combination is independent. ORACLE removes the bookmaker margin from each leg. The Governance panel lists every input that is not available. ORACLE does not create data.
 </div>
 
@@ -2541,8 +2572,8 @@ blockquote.fr-commentary{{margin:4px 0;padding:4px 10px;border-left:3px solid va
 {glossary_html}
 
 <p class="meta">Sources: the SportyBet sidecar (.tmp/fixtures/sportybet_today.json) and the ORACLE market engine (packages/engine/src/marketsV3/oracleBetMarketEngine.ts).</p>
-  <p class="meta">One pass produces the selections, the per-fixture flags, the absolute-selection blocks, the model and market panels, the news checks and the data-gap list.</p>
-  <p class="meta">The consensus method comes from the oracle-bet-candidates skill. The post-mortem is dated 2026-08-07. The engine consolidation is dated 2026-08-25.</p>
+  <p class="meta">One pass produces the selections, the flags for each match, the sections that state the selection in full, the model and market sections, the news checks and the list of missing data.</p>
+  <p class="meta">The consensus method is set by the candidate selection rules. The gate review is dated 2026-08-07. The move to one engine is dated 2026-08-25.</p>
 </div></body></html>"""
 
     # [2026-10-02 STE] Stamp every text-bearing element with the kind the

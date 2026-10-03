@@ -57,7 +57,7 @@ QUOTE_SRC_CLASS = re.compile(r"\bfr-commentary-src\b")
 
 DATA_CLASS = re.compile(
     r"\b(tp-|fr-raw|audit-|gap-|badge|cell|num|corr|odds|ev-|delta|streak|"
-    r"rank|score-|stat-|json|pre|raw)\b"
+    r"rank|score-|stat-|json|pre|raw|hl-row)\b"
 )
 LABEL_CLASS = re.compile(r"\b(chip|tag|label|verdict|risk-|flag-|class)\b")
 
