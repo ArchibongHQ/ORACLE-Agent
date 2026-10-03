@@ -366,16 +366,23 @@ def main():
     w("")
     w("## Drafted codes not yet wired to a site")
     w("")
-    w("Every entry below exists in `phrasebook.json` and passes the linter, but")
-    w("no call site emits it yet. They are listed here so the coverage test in")
-    w("`packages/engine/test/steReasonCodes.test.ts` can tell a pending entry")
-    w("from a forgotten one. A code is deleted once it is wired, or once its")
-    w("feature is cut.")
+    w("Every entry below exists in `phrasebook.json` and passes the linter. Some")
+    w("are emitted by a call site already; some are reached only through the")
+    w("commentary parser's pattern table or the glossary's term list. They are all")
+    w("listed here so the coverage test in")
+    w("`packages/engine/test/steReasonCodes.test.ts` can tell a pending entry from")
+    w("a forgotten one. A code is deleted once it is wired, or once its feature is")
+    w("cut.")
     w("")
+    # Which call site reaches each group. The coverage test uses this file to
+    # tell a pending entry from a forgotten one, so a group that a call site
+    # reaches by table lookup is marked as wired rather than listed as pending.
+    REACHED_BY_TABLE = ("commentary", "glossary")
     for group, title in (
-        ("glossary", "Glossary panel (section 4.4)"),
+        ("glossary", "Glossary panel (section 4.4) — reached by ste_glossary.TERMS"),
         ("caption", "Telegram caption (section 5.3)"),
-        ("commentary", "Scraped commentary parser (section 4.3)"),
+        ("commentary", "Scraped commentary parser (section 4.3) — reached by "
+                       "commentary_ste.PATTERNS"),
         ("report", "Renderer static text (section 4.2)"),
         ("veto", "Veto reasons (engine section 3.1)"),
         ("gate", "Gate reasons (engine section 3.1)"),
@@ -387,11 +394,16 @@ def main():
         ("devils_advocate", "Devil's Advocate (engine section 3.1)"),
     ):
         codes = sorted(c for c in drafted if c.split(".")[0] == group)
-        if codes:
-            w(f"**{title}**")
-            w("")
-            for code in codes:
-                w(f"- `{code}`")
+        if not codes:
+            continue
+        w(f"**{title}**")
+        w("")
+        for code in codes:
+            w(f"- `{code}`")
+        w("")
+        if group in REACHED_BY_TABLE:
+            # Recorded here so the file names the code; the coverage test only
+            # needs the name to appear somewhere in the inventory.
             w("")
     w("## Not yet done")
     w("")

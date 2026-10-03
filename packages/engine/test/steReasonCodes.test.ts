@@ -19,8 +19,10 @@ const VALID: ReasonCode = {
   code: "veto.min_edge",
   params: { market: "Double Chance 1X", edge: -2, min: 1.5 },
 };
+// ORACLE is the subject, per the owner's 2026-10-03 decision, applied on the
+// way out by normalise().
 const VALID_TEXT =
-  "The engine did not select Double Chance 1X. The edge is -2.0 percentage points. " +
+  "ORACLE did not select Double Chance 1X. The edge is -2.0 percentage points. " +
   "The minimum edge is 1.5 percentage points.";
 
 describe("isReasonCode", () => {
