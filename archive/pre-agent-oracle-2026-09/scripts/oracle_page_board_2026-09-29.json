@@ -1,0 +1,465 @@
+{
+ "date": "2026-09-29",
+ "source": "C:\\Users\\HP PC\\Downloads\\oracle-top39-bets-2026-09-29.html",
+ "n": 44,
+ "dc12_count": 18,
+ "dc12_dqs1": 18,
+ "half_dc_count": 5,
+ "conf_mix": {
+  "A": 0,
+  "B": 3,
+  "C": 36
+ },
+ "rows": [
+  {
+   "rank": 1,
+   "fixture": "Alfreton Town FC v Guiseley FC",
+   "market": "Over 1.5 Goals",
+   "conf": "B",
+   "dqs": "5",
+   "stake_pct": "2.63%",
+   "odds": "1.21",
+   "section": "strength-index"
+  },
+  {
+   "rank": 2,
+   "fixture": "Whitby Town v Lancaster City",
+   "market": "Over 1.5 Goals",
+   "conf": "B",
+   "dqs": "4",
+   "stake_pct": "1.92%",
+   "odds": "1.23",
+   "section": "strength-index"
+  },
+  {
+   "rank": 3,
+   "fixture": "AFC Emley v Workington AFC",
+   "market": "Over 1.5 Goals",
+   "conf": "B",
+   "dqs": "4",
+   "stake_pct": "1.83%",
+   "odds": "1.20",
+   "section": "strength-index"
+  },
+  {
+   "rank": 4,
+   "fixture": "AFC Fylde v Carlisle United",
+   "market": "Away Over 0.5",
+   "conf": "C",
+   "dqs": "9",
+   "stake_pct": "2.74%",
+   "odds": "1.19",
+   "section": "strength-index"
+  },
+  {
+   "rank": 5,
+   "fixture": "Forest Green Rovers v Wealdstone FC",
+   "market": "FH Over 0.5",
+   "conf": "C",
+   "dqs": "8",
+   "stake_pct": "1.54%",
+   "odds": "1.24",
+   "section": "strength-index"
+  },
+  {
+   "rank": 6,
+   "fixture": "Yeovil Town v Worthing FC",
+   "market": "FH Over 0.5",
+   "conf": "C",
+   "dqs": "8",
+   "stake_pct": "1.34%",
+   "odds": "1.26",
+   "section": "strength-index"
+  },
+  {
+   "rank": 7,
+   "fixture": "Gateshead FC v Altrincham FC",
+   "market": "Over 1.5 Goals",
+   "conf": "C",
+   "dqs": "7",
+   "stake_pct": "6.04%",
+   "odds": "1.19",
+   "section": "strength-index"
+  },
+  {
+   "rank": 8,
+   "fixture": "Hartlepool United v Harrogate Town",
+   "market": "Over 1.5 Goals",
+   "conf": "C",
+   "dqs": "6",
+   "stake_pct": "4.68%",
+   "odds": "1.22",
+   "section": "strength-index"
+  },
+  {
+   "rank": 9,
+   "fixture": "Czechia v England",
+   "market": "SH Over 0.5",
+   "conf": "C",
+   "dqs": "6",
+   "stake_pct": "0.25%",
+   "odds": "1.21",
+   "section": "strength-index"
+  },
+  {
+   "rank": 10,
+   "fixture": "Evesham United v Chippenham Town",
+   "market": "Over 1.5 Goals",
+   "conf": "C",
+   "dqs": "3",
+   "stake_pct": "2.61%",
+   "odds": "1.21",
+   "section": "strength-index"
+  },
+  {
+   "rank": 11,
+   "fixture": "Ireland v Kazakhstan",
+   "market": "FH Over 0.5",
+   "conf": "C",
+   "dqs": "3",
+   "stake_pct": "0.67%",
+   "odds": "1.24",
+   "section": "strength-index"
+  },
+  {
+   "rank": 12,
+   "fixture": "Slovakia v Kazakhstan",
+   "market": "SH Over 0.5",
+   "conf": "C",
+   "dqs": "3",
+   "stake_pct": "0.25%",
+   "odds": "1.24",
+   "section": "strength-index"
+  },
+  {
+   "rank": 13,
+   "fixture": "Bulgaria v Estonia",
+   "market": "Home Over 0.5",
+   "conf": "C",
+   "dqs": "3",
+   "stake_pct": "0.25%",
+   "odds": "1.25",
+   "section": "strength-index"
+  },
+  {
+   "rank": 14,
+   "fixture": "Botafogo FC SP v AA Ponte Preta SP",
+   "market": "AH Home -0.5",
+   "conf": "C",
+   "dqs": "2",
+   "stake_pct": "2.40%",
+   "odds": "1.26",
+   "section": "strength-index"
+  },
+  {
+   "rank": 15,
+   "fixture": "Finland v Belarus",
+   "market": "Shots on Target Over 6.5",
+   "conf": "C",
+   "dqs": "2",
+   "stake_pct": "0.25%",
+   "odds": "1.23",
+   "section": "strength-index"
+  },
+  {
+   "rank": 16,
+   "fixture": "FC Halifax Town v Boston United FC",
+   "market": "2nd Half DC Home or Draw",
+   "conf": "C",
+   "dqs": "1",
+   "stake_pct": "4.46%",
+   "odds": "1.28",
+   "section": "strength-index"
+  },
+  {
+   "rank": 17,
+   "fixture": "Cardiff Metropolitan University FC v Haverfordwest County AFC",
+   "market": "2nd Half DC Home or Draw",
+   "conf": "C",
+   "dqs": "1",
+   "stake_pct": "4.44%",
+   "odds": "1.25",
+   "section": "strength-index"
+  },
+  {
+   "rank": 18,
+   "fixture": "Atletico Balboa v CD. Cacahuatique",
+   "market": "2nd Half DC Home or Draw",
+   "conf": "C",
+   "dqs": "1",
+   "stake_pct": "2.81%",
+   "odds": "1.27",
+   "section": "strength-index"
+  },
+  {
+   "rank": 19,
+   "fixture": "Boreham Wood FC v Kidderminster Harriers FC",
+   "market": "2nd Half DC Home or Away",
+   "conf": "C",
+   "dqs": "1",
+   "stake_pct": "2.63%",
+   "odds": "1.31",
+   "section": "strength-index"
+  },
+  {
+   "rank": 20,
+   "fixture": "Iceland v Switzerland",
+   "market": "Double Chance 12",
+   "conf": "C",
+   "dqs": "1",
+   "stake_pct": "2.30%",
+   "odds": "1.28",
+   "section": "strength-index"
+  },
+  {
+   "rank": 21,
+   "fixture": "CA Tigre Reserve v Gimnasia de la Plata Reserve",
+   "market": "Double Chance 12",
+   "conf": "C",
+   "dqs": "1",
+   "stake_pct": "2.25%",
+   "odds": "1.33",
+   "section": "strength-index"
+  },
+  {
+   "rank": 22,
+   "fixture": "Al-Khor SC v Umm-Salal SC",
+   "market": "Double Chance 12",
+   "conf": "C",
+   "dqs": "1",
+   "stake_pct": "2.05%",
+   "odds": "1.27",
+   "section": "strength-index"
+  },
+  {
+   "rank": 23,
+   "fixture": "Puerto Montt v Colo-Colo",
+   "market": "SH Over 0.5",
+   "conf": "C",
+   "dqs": "1",
+   "stake_pct": "2.03%",
+   "odds": "1.20",
+   "section": "strength-index"
+  },
+  {
+   "rank": 24,
+   "fixture": "FK Vozdovac Belgrade v FK Napredak Krusevac",
+   "market": "Double Chance 12",
+   "conf": "C",
+   "dqs": "1",
+   "stake_pct": "2.00%",
+   "odds": "1.31",
+   "section": "strength-index"
+  },
+  {
+   "rank": 25,
+   "fixture": "AL Markhiya v Al Ahli Doha SC",
+   "market": "Double Chance 12",
+   "conf": "C",
+   "dqs": "1",
+   "stake_pct": "1.85%",
+   "odds": "1.25",
+   "section": "strength-index"
+  },
+  {
+   "rank": 26,
+   "fixture": "Wimborne Town v Yate Town",
+   "market": "Double Chance 12",
+   "conf": "C",
+   "dqs": "1",
+   "stake_pct": "1.76%",
+   "odds": "1.29",
+   "section": "strength-index"
+  },
+  {
+   "rank": 27,
+   "fixture": "Banbury United v Stratford Town",
+   "market": "Double Chance 12",
+   "conf": "C",
+   "dqs": "1",
+   "stake_pct": "1.42%",
+   "odds": "1.28",
+   "section": "strength-index"
+  },
+  {
+   "rank": 28,
+   "fixture": "Gloucester City v Plymouth Parkway",
+   "market": "Double Chance 12",
+   "conf": "C",
+   "dqs": "1",
+   "stake_pct": "1.40%",
+   "odds": "1.26",
+   "section": "strength-index"
+  },
+  {
+   "rank": 29,
+   "fixture": "CD Once Lobos Chalchuapa v AD Forfut",
+   "market": "Double Chance 12",
+   "conf": "C",
+   "dqs": "1",
+   "stake_pct": "1.39%",
+   "odds": "1.26",
+   "section": "strength-index"
+  },
+  {
+   "rank": 30,
+   "fixture": "FK Union Carl Berner v KFUM 2",
+   "market": "2nd Half DC Home or Draw",
+   "conf": "C",
+   "dqs": "1",
+   "stake_pct": "1.30%",
+   "odds": "1.24",
+   "section": "strength-index"
+  },
+  {
+   "rank": 31,
+   "fixture": "Chertsey Town v Poole Town",
+   "market": "Double Chance 12",
+   "conf": "C",
+   "dqs": "1",
+   "stake_pct": "1.25%",
+   "odds": "1.26",
+   "section": "strength-index"
+  },
+  {
+   "rank": 32,
+   "fixture": "Peterborough Sports v Redditch United",
+   "market": "Double Chance 12",
+   "conf": "C",
+   "dqs": "1",
+   "stake_pct": "1.24%",
+   "odds": "1.26",
+   "section": "strength-index"
+  },
+  {
+   "rank": 33,
+   "fixture": "Ilkeston Town FC v Warrington Rylands 1906 FC",
+   "market": "Double Chance 12",
+   "conf": "C",
+   "dqs": "1",
+   "stake_pct": "1.08%",
+   "odds": "1.26",
+   "section": "strength-index"
+  },
+  {
+   "rank": 34,
+   "fixture": "Hanworth Villa v Chichester City FC",
+   "market": "Double Chance 12",
+   "conf": "C",
+   "dqs": "1",
+   "stake_pct": "0.88%",
+   "odds": "1.24",
+   "section": "strength-index"
+  },
+  {
+   "rank": 35,
+   "fixture": "Uxbridge FC v Basingstoke Town FC",
+   "market": "Double Chance 12",
+   "conf": "C",
+   "dqs": "1",
+   "stake_pct": "0.62%",
+   "odds": "1.24",
+   "section": "strength-index"
+  },
+  {
+   "rank": 36,
+   "fixture": "FC Universitario de Vinto v Guabira Montero",
+   "market": "Double Chance 12",
+   "conf": "C",
+   "dqs": "1",
+   "stake_pct": "0.59%",
+   "odds": "1.24",
+   "section": "strength-index"
+  },
+  {
+   "rank": 37,
+   "fixture": "Linkopings FC v IFK Norrkoping DFK",
+   "market": "Double Chance 12",
+   "conf": "C",
+   "dqs": "1",
+   "stake_pct": "0.45%",
+   "odds": "1.23",
+   "section": "strength-index"
+  },
+  {
+   "rank": 38,
+   "fixture": "Serbia v Hungary",
+   "market": "Double Chance 12",
+   "conf": "C",
+   "dqs": "1",
+   "stake_pct": "0.25%",
+   "odds": "1.27",
+   "section": "strength-index"
+  },
+  {
+   "rank": 39,
+   "fixture": "Saudi Arabia v Iraq",
+   "market": "Double Chance 12",
+   "conf": "C",
+   "dqs": "1",
+   "stake_pct": "0.25%",
+   "odds": "1.33",
+   "section": "strength-index"
+  },
+  {
+   "rank": 40,
+   "fixture": "Forest Green Rovers v Wealdstone FC National League",
+   "market": "Over 2.5 Goals",
+   "conf": null,
+   "dqs": "85",
+   "stake_pct": null,
+   "odds": "1.48",
+   "model_prob": "72.6%",
+   "ev": "+7.5%",
+   "section": "reserves"
+  },
+  {
+   "rank": 41,
+   "fixture": "AFC Fylde v Carlisle United National League",
+   "market": "Over 2.5 Goals",
+   "conf": null,
+   "dqs": "85",
+   "stake_pct": null,
+   "odds": "1.45",
+   "model_prob": "74.7%",
+   "ev": "+8.3%",
+   "section": "reserves"
+  },
+  {
+   "rank": 42,
+   "fixture": "Hartlepool United v Harrogate Town National League",
+   "market": "FH Over 0.5",
+   "conf": null,
+   "dqs": "85",
+   "stake_pct": null,
+   "odds": "1.31",
+   "model_prob": "78.8%",
+   "ev": "+3.2%",
+   "section": "reserves"
+  },
+  {
+   "rank": 43,
+   "fixture": "Forest Green Rovers v Wealdstone FC National League",
+   "market": "Away Over 0.5",
+   "conf": null,
+   "dqs": "85",
+   "stake_pct": null,
+   "odds": "1.32",
+   "model_prob": "77.3%",
+   "ev": "+2.0%",
+   "section": "reserves"
+  },
+  {
+   "rank": 44,
+   "fixture": "AFC Fylde v Carlisle United National League",
+   "market": "FH Over 0.5",
+   "conf": null,
+   "dqs": "85",
+   "stake_pct": null,
+   "odds": "1.23",
+   "model_prob": "83.9%",
+   "ev": "+3.2%",
+   "section": "reserves"
+  }
+ ]
+}
