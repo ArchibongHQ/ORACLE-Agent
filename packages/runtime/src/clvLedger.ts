@@ -51,7 +51,8 @@ const norm = (s: string): string => s.toLowerCase().trim().replace(/\s+/g, " ");
  *  block, keyed on the canonical market label the engine emits. The label
  *  universe mirrors the live slate (verified 2026-09-20): team totals, FH
  *  overs, integer OU lines, BTTS, DC, DNB — not just the classic 1X2/decimals
- *  families the original resolver handled. */
+ *  families the original resolver handled. [2026-10-03] Goal Bounds team
+ *  bands added (forward-compatible — resolves once snapshots carry `gb`). */
 function closingOddsFor(market: string, o: ClosingOddsSnapshot["odds"]): number | null {
   const num = (v: unknown): number | null => {
     const n = typeof v === "string" ? Number(v) : typeof v === "number" ? v : NaN;
@@ -99,6 +100,25 @@ function closingOddsFor(market: string, o: ClosingOddsSnapshot["odds"]): number 
     return num(o.ah?.home);
   const ahAway = /ah away \+(\d(?:\.5)?)/.exec(m);
   if (ahAway && Math.abs(Number(ahAway[1]) - (o.ah?.line ?? 99)) < 0.01) return num(o.ah?.away);
+  // ── Goal Bounds ("Goal Bounds - Away 1-3") ─────────────────────────────────
+  // [2026-10-03] Resolves against the snapshot's `gb` block when present (see
+  // ClosingOddsSnapshotOdds.gb). The scraper does not capture GB odds yet, so
+  // today this still stamps `unresolvable_market:Goal Bounds - …` — honestly,
+  // and the day the snapshots carry the block these picks start matching with
+  // no code change here. Band keys are bare ("1-3"); trailing "+" (open-ended
+  // top band) and whitespace are normalized, never rejected.
+  const gb = /^goal bounds - (home|away) ([\d\s\-+]+)/.exec(m);
+  if (gb) {
+    const side = gb[1] as "home" | "away";
+    const band = (gb[2] ?? "").replace(/\s+/g, "").replace(/\+$/, "");
+    const blk = o.gb?.[side];
+    if (blk && typeof blk === "object") {
+      for (const [k, v] of Object.entries(blk)) {
+        if (k.replace(/\s+/g, "").replace(/\+$/, "") === band) return num(v);
+      }
+    }
+    return null; // block absent or band not captured: honestly unresolvable
+  }
   return null;
 }
 

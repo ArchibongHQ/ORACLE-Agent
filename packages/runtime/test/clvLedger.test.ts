@@ -142,3 +142,71 @@ describe("buildClvLedger — widened market resolver", () => {
     expect(ledger.entries[0]?.closingOdds).toBe(4.5);
   });
 });
+
+describe("buildClvLedger — Goal Bounds bands ([2026-10-03])", () => {
+  it("resolves a Goal Bounds label against the snapshot gb block", () => {
+    const snapshots = [
+      snap("H|A", "sr:match:4", "2026-10-03T14:00:00Z", {
+        gb: { away: { "1-3": 1.65 }, home: { "1-3": 1.8 } },
+      }),
+    ];
+    const ledger = buildClvLedger(
+      [
+        {
+          home: "H",
+          away: "A",
+          kickoffUtc: "2026-10-03T14:00:00Z",
+          market: "Goal Bounds - Away 1-3",
+          bookOdds: 1.69,
+        },
+      ],
+      snapshots
+    );
+    expect(ledger.matchedCount).toBe(1);
+    expect(ledger.entries[0]?.closingOdds).toBe(1.65);
+  });
+
+  it("normalizes the open-ended top band (3+ matches 3+ key)", () => {
+    const snapshots = [
+      snap("H|A", "sr:match:5", "2026-10-03T14:00:00Z", {
+        gb: { home: { "3+": 2.1 } },
+      }),
+    ];
+    const ledger = buildClvLedger(
+      [
+        {
+          home: "H",
+          away: "A",
+          kickoffUtc: "2026-10-03T14:00:00Z",
+          market: "Goal Bounds - Home 3+",
+          bookOdds: 2.05,
+        },
+      ],
+      snapshots
+    );
+    expect(ledger.matchedCount).toBe(1);
+    expect(ledger.entries[0]?.closingOdds).toBe(2.1);
+  });
+
+  it("stays honestly unresolvable while snapshots carry no gb block", () => {
+    const snapshots = [
+      snap("H|A", "sr:match:6", "2026-10-03T14:00:00Z", {
+        "1x2": { home: 2.0, draw: 3.1, away: 3.9 },
+      }),
+    ];
+    const ledger = buildClvLedger(
+      [
+        {
+          home: "H",
+          away: "A",
+          kickoffUtc: "2026-10-03T14:00:00Z",
+          market: "Goal Bounds - Away 1-3",
+          bookOdds: 1.69,
+        },
+      ],
+      snapshots
+    );
+    expect(ledger.matchedCount).toBe(0);
+    expect(ledger.entries[0]?.unmatchedReason).toBe("unresolvable_market:Goal Bounds - Away 1-3");
+  });
+});

@@ -76,6 +76,8 @@ export function mimeForFile(fileName: string): string {
       return "application/json";
     case "pdf":
       return "application/pdf";
+    case "gz":
+      return "application/gzip";
     default:
       return "application/octet-stream";
   }

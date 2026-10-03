@@ -168,6 +168,10 @@ describe("mimeForFile", () => {
     expect(mimeForFile("report.HTML")).toBe("text/html");
     expect(mimeForFile("blob.weird")).toBe("application/octet-stream");
   });
+
+  it("maps .gz to gzip ([2026-10-03] oversize-part zip delivery)", () => {
+    expect(mimeForFile("oracle-top39-bets-2026-10-03-part1of2.html.gz")).toBe("application/gzip");
+  });
 });
 
 describe("sendTelegramText", () => {

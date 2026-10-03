@@ -805,6 +805,15 @@ export interface ClosingOddsSnapshotOdds {
    *  the CLV ledger can resolve "Home Over 0.5"/"Away Over 0.5" picks. */
   tt_home_05?: { over?: number | string | null; under?: number | string | null } | null;
   tt_away_05?: { over?: number | string | null; under?: number | string | null } | null;
+  /** [2026-10-03] Goal Bounds team bands, keyed by bare band ("1-3").
+   *  Forward-compatible: the scraper does not emit this yet
+   *  (closing_odds_snapshot.py keeps the key regardless), so the CLV ledger
+   *  resolves GB labels once snapshots carry them and stamps
+   *  `unresolvable_market` until then — never a silent null. */
+  gb?: {
+    home?: Record<string, number | string | null> | null;
+    away?: Record<string, number | string | null> | null;
+  } | null;
 }
 
 /** Increment when ClosingOddsSnapshot shape changes. */

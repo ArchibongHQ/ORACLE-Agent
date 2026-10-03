@@ -28,6 +28,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import {
   parseStrongBar,
   resetStrongBar,
@@ -798,6 +799,36 @@ function loadConsensusByEvent(root: string) {
   }
 }
 
+/** Telegram's sendDocument hard cap (bytes). Anything over this after the
+ *  <details>-boundary split is gzipped (level 9 — HTML compresses ~8-12×)
+ *  and the `.html.gz` path is delivered instead. Exported for the worker's
+ *  own pre-send fallback (dailyAcquisition) so both layers agree on the cap. */
+export const TELEGRAM_SEND_CAP_BYTES = 50 * 1024 * 1024;
+
+/** Gzip `partPath` when it exceeds the send cap; otherwise return it
+ *  unchanged. Returns the path the sender should deliver. Never throws —
+ *  a gzip failure returns the original path and lets the sender try anyway. */
+export function gzipOversizePart(partPath: string): string {
+  let size = 0;
+  try {
+    size = statSync(partPath).size;
+  } catch {
+    return partPath;
+  }
+  if (size <= TELEGRAM_SEND_CAP_BYTES) return partPath;
+  try {
+    const gzPath = `${partPath}.gz`;
+    writeFileSync(gzPath, gzipSync(readFileSync(partPath), { level: 9 }));
+    process.stdout.write(
+      `[pipeline] ${partPath.split(/[\\/]/).pop()} is ${(size / 1024 / 1024).toFixed(1)}MB (>50MB cap) — gzipped to ${(statSync(gzPath).size / 1024 / 1024).toFixed(1)}MB\n`
+    );
+    return gzPath;
+  } catch (err) {
+    process.stderr.write(`[pipeline] gzip fallback failed for ${partPath}: ${String(err)}\n`);
+    return partPath;
+  }
+}
+
 export interface Top39PipelineOpts {
   date: string;
   /** Repo root (worker passes ROOT; CLI defaults to the repo root). */
@@ -893,6 +924,17 @@ export async function runTop39Pipeline(
     process.stdout.write(
       `[pipeline] python-engine merge: board rows=${pythonBoard!.length} agreed=${pythonMerge.agreed}/${slateSelected.length}\n`
     );
+    // [2026-10-03] Low-agreement ALERT: a present-but-divergent second engine
+    // (e.g. 2/39 agreed on 2026-10-03) means the board ships uncorroborated.
+    // The recheck file carries the per-row verdicts; this line makes the day
+    // visible in the log without blocking delivery (the TS board is canonical
+    // when the engines disagree — agreement sorts first, never vetoes).
+    if (slateSelected.length > 0 && pythonMerge.agreed / slateSelected.length < 0.2) {
+      process.stderr.write(
+        `[pipeline][ALERT] dual-key agreement ${pythonMerge.agreed}/${slateSelected.length} ` +
+          `(<20%) — board ships TS-canonical, uncorroborated; see recheck + dual-key section\n`
+      );
+    }
   } else if (pythonMode === "on") {
     process.stdout.write(`[pipeline] python-engine merge: no board — TS-only fallback\n`);
   }
@@ -1944,10 +1986,11 @@ export async function runTop39Pipeline(
   }
 
   // [2026-09-12 — 413 delivery fix] A fully-enriched Top-50 page with the
-  // complete raw payload easily exceeds Telegram's 50MB sendDocument limit
+  // complete raw payload can approach Telegram's 50MB sendDocument limit
   // (09-12: 81.6MB → 413 → workbook fallback → "HTML never sent"). Split the
   // rendered page at <details> fixture boundaries into self-contained part
-  // files under TELEGRAM_HTML_BUDGET_BYTES; the sender delivers the parts.
+  // files under TELEGRAM_HTML_BUDGET_BYTES (50MB per [2026-10-03] owner
+  // ruling); the sender delivers the parts.
   // NOTE: the split runs fresh on every invocation (no on-disk reuse — a
   // re-rendered page is byte-different from older part files), and Node's
   // writeFileSync(string, "utf8") writes exact bytes (no CRLF translation —
@@ -1965,10 +2008,10 @@ export async function runTop39Pipeline(
       for (let i = 0; i < n; i++) {
         const p = `${base}-part${i + 1}of${n}.html`;
         writeFileSync(p, parts[i]!, "utf8");
-        htmlPartPaths.push(p);
+        htmlPartPaths.push(gzipOversizePart(p));
       }
     } else {
-      htmlPartPaths.push(htmlPath);
+      htmlPartPaths.push(gzipOversizePart(htmlPath));
     }
   }
 

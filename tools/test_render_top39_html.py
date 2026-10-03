@@ -2120,3 +2120,54 @@ def test_fr_answer_retained_inside_audit_expander(tmp_path):
     html = _render(tmp_path)
     assert '<details class="fr-audit"><summary>Audit</summary>' in html
     assert "DATA SUPPORT:" in html
+
+
+def _render_with_booking(tmp_path, payload, booking):
+    base = tmp_path / ".tmp"
+    base.mkdir(parents=True, exist_ok=True)
+    (base / f"booking_{DATE}.json").write_text(
+        json.dumps(booking), encoding="utf-8"
+    )
+    return _render(tmp_path, payload)
+
+
+def test_slip_card_uses_booked_totals_with_booked_legs_note(tmp_path):
+    # [2026-10-03] The policy card prices ALL board legs for the kind while
+    # the book only books the matched legs (2026-10-03 Full Board: policy
+    # 8.2B over 39 legs vs booked 797k over 24 legs). KPIs must show the
+    # BOOKED numbers with a booked n/m note.
+    payload = _payload()
+    booking = {
+        "tickets": [
+            {
+                "label": "Full Board (3)",
+                "code": "K04EHS",
+                "loadUrl": "http://www.sportybet.com/ng/?shareCode=K04EHS",
+                "totalOdds": 797818.43,
+                "hitProbModel": 0.000001,
+                "booked": 24,
+                "unmatched": 15,
+            }
+        ]
+    }
+    html = _render_with_booking(tmp_path, payload, booking)
+    assert "797818.43" in html  # booked total, not the policy 8.00 product
+    assert "Booked <b>24/39</b> legs" in html
+    assert "K04EHS" in html
+
+
+def test_slip_card_without_booking_states_not_booked(tmp_path):
+    # No booking artifact: the card must say so instead of silently showing
+    # policy numbers as if they were booked.
+    html = _render(tmp_path)
+    assert "not booked yet" in html
+
+
+def test_long_combo_card_carries_illustrative_note(tmp_path):
+    # [2026-10-03] A >10-leg combo's product odds/EV are honest arithmetic
+    # but not a betting proposition — the card says so.
+    rows = [_candidate(f"Home{i}", f"Away{i}", "Over 2.5") for i in range(11)]
+    payload = _payload()
+    payload["slipPolicy"] = _slip_policy(rows)
+    html = _render(tmp_path, payload)
+    assert "illustrative, not a staking proposition" in html

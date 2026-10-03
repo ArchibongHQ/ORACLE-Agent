@@ -1307,6 +1307,33 @@ def main():
         booked = _booked_ticket(kind, label)
         code_str = (booked or {}).get('code') or ''
         load = (booked or {}).get('loadUrl') or ''
+        # [2026-10-03] The policy card prices ALL board legs for the kind; the
+        # book only books the legs it could match. When the booking artifact
+        # has this ticket, the KPIs show the BOOKED numbers (what money actually
+        # rides on) with a booked n/m note — the 2026-10-03 Full Board showed
+        # 8.2B over 39 legs while the book returned 797k over 24 booked legs.
+        _booked_n = (booked or {}).get('booked')
+        _booked_u = (booked or {}).get('unmatched')
+        if isinstance(_booked_n, int) and isinstance(_booked_u, int):
+            _total_legs = _booked_n + _booked_u
+            if _total_legs and _total_legs != len(legs):
+                legs_note = f'<span>Booked <b>{_booked_n}/{_total_legs}</b> legs</span>'
+            else:
+                legs_note = f'<span>Legs <b>{len(legs)}</b></span>'
+            if _is_num((booked or {}).get('totalOdds')):
+                combined = (booked or {}).get('totalOdds')
+            if _is_num((booked or {}).get('hitProbModel')):
+                hm = (booked or {}).get('hitProbModel')
+        else:
+            legs_note = f'<span>Legs <b>{len(legs)}</b> (not booked yet)</span>' if not code_str else f'<span>Legs <b>{len(legs)}</b></span>'
+        # [2026-10-03] A 39-leg combo's product odds/EV are honest arithmetic
+        # but not a betting proposition — say so on the card instead of letting
+        # "Slip EV +1097%" read as a recommendation.
+        _combo_note = (
+            '<span class="filler-note">39-leg combo — illustrative, not a staking proposition</span>'
+            if len(legs) > 10
+            else ''
+        )
         code_html = (
             f'<code class="slip-code-val" title="tap to copy">{esc(str(code_str))}</code>'
             + (
@@ -1346,7 +1373,7 @@ def main():
             f'<span>Model hit {_hitp(hm)}</span>'
             f'<span>Fair hit (de-vigged) {_hitp(hf)}</span>'
             f'<span>Slip EV {_pct(ev, 2)}</span>'
-            f'<span>Legs <b>{len(legs)}</b></span>'
+            f'{legs_note}{_combo_note}'
             '</div>'
             f'{leg_block}</article>'
         )
@@ -1982,7 +2009,8 @@ def main():
         )
     # ── [owner issue #1 + M6] All-scraped-fixtures section under the Top-39 ────
     # Every scraped fixture gets a collapsed <details> block (size budget —
-    # the single HTML is split at 45MB (TELEGRAM_HTML_BUDGET_BYTES) to stay under the 50MB Telegram sendDocument cap) showing:
+    # the single HTML is split at 50MB (TELEGRAM_HTML_BUDGET_BYTES, the
+    # Telegram sendDocument cap per [2026-10-03] owner ruling) showing:
     #   green flags · absolute-selection verdict · model-vs-market panel ·
     #   news-intelligence coverage · data-gap-fill provenance.
     # Data comes from the single engine's slate (fixtureReports + gapManifest).
@@ -4146,17 +4174,20 @@ document.addEventListener('click', function (e) {{
     except Exception as _cat_err:  # a sibling file must never block the card
         print(f'[render] catalogue sibling skipped: {_cat_err}')
 
-    # [2026-10-02 R2] The size budget is a DESIGN constraint, not just a
-    # transport limit: 6MB. Asserted here so a regression fails the render
-    # rather than quietly shipping a document Telegram struggles to open.
+    # [2026-10-02 R2] The size budget is a DESIGN target, not just a
+    # transport limit: 6MB. Reported here so a regression is visible rather
+    # than quietly shipping a document Telegram struggles to open.
+    # [2026-10-03 owner ruling] The allowance IS the 50MB Telegram cap: the
+    # build fails only above 50MB. Anything over 50MB after the pipeline split
+    # is gzipped by the sender, never silently dropped.
     _SIZE_BUDGET_BYTES = 6 * 1024 * 1024
-    _OVERSIZE_BYTES = 8 * 1024 * 1024
+    _OVERSIZE_BYTES = 50 * 1024 * 1024
     _artifact_bytes_pre = len(_html_bytes)
     if _artifact_bytes_pre > _OVERSIZE_BYTES:
         print(
             f'[render][QC] FAIL: card is {_artifact_bytes_pre / 1024 / 1024:.1f} MB, '
-            f'budget is {_SIZE_BUDGET_BYTES / 1024 / 1024:.0f} MB '
-            f'(over {_OVERSIZE_BYTES / 1024 / 1024:.0f} MB is a build failure)'
+            f'over the {_OVERSIZE_BYTES / 1024 / 1024:.0f} MB Telegram cap '
+            f'(design target {_SIZE_BUDGET_BYTES / 1024 / 1024:.0f} MB)'
         )
         raise SystemExit(2)
 
@@ -4305,9 +4336,11 @@ document.addEventListener('click', function (e) {{
                 round(_payload_embedded_bytes / _payload_raw_bytes, 4)
                 if _payload_raw_bytes else None
             ),
-            # [2026-10-02 R2] The 6MB DESIGN budget is the TARGET; the BUILD GATE
-            # is 8MB, which is what the plan specifies ("QC assertion in the
-            # renderer fails the build above 8 MB"). Measured on the frozen
+            # [2026-10-02 R2] The 6MB DESIGN target is reported, not gated; the
+            # BUILD GATE is the 50MB Telegram cap ([2026-10-03 owner ruling]:
+            # was 8MB — that gate is what left the 2026-10-03 14.4MB card on
+            # disk with a stale QC file, because the renderer wrote the HTML
+            # then exited 2 BEFORE the QC block). Measured on the frozen
             # 2026-10-02 slate: 15.99MB -> 7.39MB after the catalogue slimming,
             # then to ~4.9MB after P6 compressed the embedded payloads. The
             # residual is the per-fixture STATS and engine-evaluated-markets
@@ -4317,10 +4350,10 @@ document.addEventListener('click', function (e) {{
             # redefined.
             'htmlBytesUnder6MbDesignBudget': _artifact_bytes <= _SIZE_BUDGET_BYTES,
             'htmlBytesVs6MbBudget': round(_artifact_bytes / _SIZE_BUDGET_BYTES, 3),
-            # The 8MB gate is the one that FAILS the build; report the margin
+            # The 50MB cap is the one that FAILS the build; report the margin
             # explicitly so the headroom is visible instead of implied.
-            'htmlBytesVs8MbBuildGate': round(_artifact_bytes / _OVERSIZE_BYTES, 3),
-            'htmlBytesUnder8MbBuildGate': _artifact_bytes <= _OVERSIZE_BYTES,
+            'htmlBytesVs50MbCap': round(_artifact_bytes / _OVERSIZE_BYTES, 3),
+            'htmlBytesUnder50MbCap': _artifact_bytes <= _OVERSIZE_BYTES,
         },
     }
     qc['qcPass'] = all(qc['assertions'].values())

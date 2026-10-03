@@ -33,13 +33,17 @@ Recorded 2026-09-30:
 
 - Telegram `sendDocument` cap: **50 MB**.
 - Telegram `sendDocument` **caption** cap: **1024 characters**.
-- HTML split budget (`TELEGRAM_HTML_BUDGET_BYTES`): **45 MB**.
+- HTML split budget (`TELEGRAM_HTML_BUDGET_BYTES`): **50 MB** ([2026-10-03]
+  owner ruling: the allowance IS the cap; was 45 MB with headroom).
+  Anything still over 50 MB after the `<details>`-boundary split is gzipped
+  by the sender (`gzipOversizePart` / worker fallback), never skipped.
 - HTML **design** budget (2026-10-02 owner ruling R3/§5 R2 of the overhaul plan):
   **≤ 6 MB**, asserted in `tools/test_golden_acceptance.py`. The 2026-10-02 report
   was 16–20 MB because every fixture's full catalogue was embedded twice.
-  **Status: the 8 MB build gate passes at 7.06 MB; the 6 MB design target is
-  still missed and is reported as a target miss rather than redefined into a
-  pass.** What was removed was duplicate data; the residual is the per-fixture
+  **Status: the 50 MB build gate ([2026-10-03] owner ruling; was 8 MB — the 8 MB
+  gate is what left the 2026-10-03 14.4 MB card on disk with a stale QC file)
+  passes; the 6 MB design target is still missed and is reported as a target
+  miss rather than redefined into a pass.** What was removed was duplicate data; the residual is the per-fixture
   stats and evaluated-markets rendering, which is reader-facing.
 - **Typed odds must survive the sidecar boundary as NUMBERS.** `sportybet`
   returns prices as JSON strings and the scraper stores them verbatim, so any
