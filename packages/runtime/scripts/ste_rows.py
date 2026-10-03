@@ -20,6 +20,7 @@ converted, this collapses to the error path and the report is clean.
 """
 from __future__ import annotations
 
+import re
 import sys
 
 import ste_phrase
@@ -109,3 +110,64 @@ def coverage(row, field):
         return 0, 0
     ok = sum(1 for c in codes if _phrase(c["code"], c.get("params", {})) is not None)
     return ok, len(codes)
+
+
+# ── the verdict field ───────────────────────────────────────────────────────
+#
+# The engine writes the verdict as free English, and that text is the last place
+# the plan's own banned list survives: "NO BET", "BEST BET", a section sign and a
+# clause number ("BTB §31"), and one 190-character sentence repeated 224 times.
+# None of it can be linted as written, and a rule that flags "BET" in a two-word
+# stamp is the rule working, not the rule misfiring.
+#
+# So the string is read as a code and the sentence comes from the phrasebook. The
+# match is on the opening words only, which is what makes it safe: each pattern
+# below is distinctive enough that no other verdict can reach it, and a value
+# that matches nothing is passed through rather than guessed at.
+VERDICT_CODES = (
+    (re.compile(r"^BEST BET:\s*(?P<market>.+?)\s*@\s*(?P<odds>[\d.]+)\s*\(EV\s*"
+                r"(?P<ev>[+-]?[\d.]+)%", re.IGNORECASE),
+     "verdict.best_selection"),
+    (re.compile(r"^NO BET\b.*not analyzed", re.IGNORECASE),
+     "verdict.no_selection_not_analyzed"),
+    (re.compile(r"^NO BET\b", re.IGNORECASE),
+     "verdict.no_selection_below_threshold"),
+    (re.compile(r"^PARTIAL/UNAVAILABLE", re.IGNORECASE),
+     "verdict.platform_unavailable"),
+    (re.compile(r"^PASS\b", re.IGNORECASE), "verdict.pass"),
+)
+
+
+def verdict(value):
+    """The sentence for one verdict string, or the string when unmapped.
+
+    Passing through unmapped is deliberate. A verdict added by a newer engine
+    must reach the reader unchanged, because a guessed sentence about a selection
+    is worse than an ugly one that is true.
+    """
+    text = (value or "").strip()
+    if not text:
+        return ""
+    for pattern, code in VERDICT_CODES:
+        match = pattern.match(text)
+        if not match:
+            continue
+        params = {
+            name: float(match.group(name))
+            for name in ("odds", "ev")
+            if match.groupdict().get(name)
+        }
+        if "ev" in params:
+            # The engine writes "EV +8.6%": the number is already a percentage.
+            # The phrasebook formats take fractions, because every other caller
+            # has a probability in hand. The conversion belongs here, at the one
+            # place that reads the engine's convention, so the formats stay
+            # uniform and the next caller cannot get it wrong.
+            params["ev"] = params["ev"] / 100.0
+        market = match.groupdict().get("market")
+        if market:
+            params["market"] = market
+        sentence = _phrase(code, params)
+        if sentence is not None:
+            return sentence
+    return text

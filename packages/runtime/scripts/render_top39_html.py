@@ -18,6 +18,15 @@ import re
 import sys
 from datetime import datetime, timezone
 
+# The STE helpers live beside this script. The import is at module level on
+# purpose: two of them were imported inside functions, and a third call site
+# needed one that neither function scope provided. A missing import is a crash
+# on a delivered report, so it is made impossible to forget.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ste_phrase  # noqa: E402
+import ste_rows  # noqa: E402
+
+
 def esc(v):
     return html.escape(str(v) if v is not None else '')
 
@@ -1029,8 +1038,6 @@ def main():
                 # string-parsing below is only the path for a board written
                 # before the codes existed. When the engine is fully converted
                 # this block disappears and the codes answer.
-                sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-                import ste_rows
                 gate_text = ste_rows.from_codes(
                     c.get('gateReasonCodes'), _gate_fallback(gate_reasons)
                 )
@@ -1059,8 +1066,6 @@ def main():
             # carries both; the renderer only ever reads the code when there is
             # one, so the wording has a single home and the string stays for the
             # census and the logs.
-            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-            import ste_rows
             # [BTB §8c] Gate-12 base-rate anchoring chain (totals/BTTS picks).
             base_chain = ste_rows.from_code(c.get('baseRateCode'), c.get('baseRateChain') or '')
             chain_note = f'<div class="chain-note">{esc(base_chain)}</div>' if base_chain else ''
@@ -1268,14 +1273,26 @@ def main():
                 f'model {((slot.get("modelProb") or 0)) * 100:.1f}%</div>'
             )
 
+        # [2026-10-02 STE] These stamps carried the banned word BET, which rule
+        # J1 finds in reader-facing text. "Best selection" is what they mean,
+        # and it is the word the rest of the report uses.
         sel_html = ''.join(filter(None, [
-            sel_row('BEST BET', ab.get('bestBet')),
-            sel_row('BEST ALTERNATIVE', ab.get('bestAlternative')),
+            sel_row('BEST SELECTION', ab.get('bestBet')),
+            sel_row('SECOND SELECTION', ab.get('bestAlternative')),
             sel_row('BEST ASIAN HANDICAP', ab.get('bestAsianHandicap')),
             sel_row('BEST ASIAN TOTAL', ab.get('bestAsianTotal')),
-            sel_row('BEST GEM', ab.get('bestGem')),
-            sel_row('AVOID', ab.get('avoid')),
-        ])) or f'<div class="fr-sel muted">{esc(ab.get("verdict", "NO SELECTION"))}</div>'
+            sel_row('BEST GOALS MODEL', ab.get('bestGem')),
+            sel_row('DO NOT SELECT', ab.get('avoid')),
+        ])) or (
+            # [2026-10-02 STE] The verdict is engine free-text, and it is where
+            # the plan's own banned list survived longest: "NO BET" and "BEST
+            # BET" are rule J1 finds in reader-facing text, and one variant ran
+            # to 190 characters across 224 rows. ste_rows.verdict reads the
+            # string as a code and returns a phrasebook sentence, passing
+            # through anything it does not recognise.
+            f'<div class="fr-sel muted">'
+            f'{esc(ste_rows.verdict(ab.get("verdict", "NO SELECTION")))}</div>'
+        )
         # [2026-09-05 Phase 9 §12.3] Protocol trace line — the gate trail
         # (env band, H2H rung, VL bans, ship floor) shipped verbatim per fixture.
         _proto = fr.get('protocol') or {}
@@ -1456,13 +1473,13 @@ def main():
     )
 
     def _absent_row(label):
-        return (f'<div class="fr-rawstats-row fr-insufficient"><span>{esc(label)}:</span> '
+        return (f'<div class="fr-rawstats-row fr-insufficient"><span class="fr-rawstats-label">{esc(label)}:</span> '
                 f'{_INSUFFICIENT_STAMP}</div>')
 
     def _row(label, home, away):
         if home is None and away is None:
             return ''
-        return f'<div class="fr-rawstats-row"><span>{esc(label)}:</span> {_fmt(home)} / {_fmt(away)}</div>'
+        return f'<div class="fr-rawstats-row"><span class="fr-rawstats-label">{esc(label)}:</span> {_fmt(home)} / {_fmt(away)}</div>'
 
     def _commentary_html(lines):
         """Render scraped commentary: rewritten where recognised, quoted where not.
@@ -1474,7 +1491,6 @@ def main():
         """
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import commentary_ste
-        import ste_phrase
 
         out = []
         for item in commentary_ste.rewrite_all(lines, ste_phrase.phrase):
@@ -1503,13 +1519,13 @@ def main():
         if value is None:
             return ''
         rendered = value if raw_html else _fmt(value)
-        return f'<div class="fr-rawstats-row"><span>{esc(label)}:</span> {rendered}</div>'
+        return f'<div class="fr-rawstats-row"><span class="fr-rawstats-label">{esc(label)}:</span> {rendered}</div>'
 
     def render_full_raw_stats(stats):
         if not stats:
-            return ('<div class="fr-rawstats"><b>📊 Full scraped stats</b>'
+            return ('<div class="fr-rawstats"><b>📊 Full scraped data</b>'
                     '<div class="fr-rawstats-row"><span>Coverage:</span> none captured</div></div>')
-        out = ['<div class="fr-rawstats"><b>📊 Full scraped stats</b>']
+        out = ['<div class="fr-rawstats"><b>📊 Full scraped data</b>']
         f = stats.get('form') or {}
         out.append(_row('Form (last 5)', (f.get('home') or {}).get('last5'), (f.get('away') or {}).get('last5')))
         out.append(_row('Form streak', (f.get('home') or {}).get('streak'), (f.get('away') or {}).get('streak')))
@@ -1665,7 +1681,7 @@ def main():
     def _odds_row(label, v):
         if v is None or v == {}:
             return ''
-        return f'<div class="fr-rawstats-row"><span>{esc(label)}:</span> {_odds_value(v)}</div>'
+        return f'<div class="fr-rawstats-row"><span class="fr-rawstats-label">{esc(label)}:</span> {_odds_value(v)}</div>'
 
     def render_full_raw_odds(odds):
         if not odds:

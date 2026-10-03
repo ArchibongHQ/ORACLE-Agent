@@ -148,3 +148,62 @@ def test_every_code_renders_with_oracle_as_the_subject():
         assert "The engine" not in text, code
         assert "the engine" not in text, code
     assert ste_phrase is not None
+
+
+def test_every_engine_verdict_string_becomes_a_sentence():
+    """The real strings from the 2026-10-02 board, each one the engine actually wrote.
+
+    These are the free-text verdicts that carried the plan's own banned list:
+    BET, a section sign, and one 190-character sentence repeated 224 times.
+    """
+    cases = {
+        "NO BET \u2014 fixture not analyzed.": "did not analyze",
+        "NO BET \u2014 no market meets the evidence/EV threshold (BTB \u00a731).": "did not select",
+        (
+            "PARTIAL/UNAVAILABLE - only 0 platform prediction(s) available; stage "
+            "skipped and documented (anti-herding guard: never fabricated)."
+        ): "did not use the other bookmakers",
+        "PASS": "high enough",
+    }
+    for raw, expected in cases.items():
+        got = sr.verdict(raw)
+        assert got != raw, f"unmapped: {raw[:60]!r}"
+        assert expected in got, f"{raw[:50]!r} -> {got[:70]!r}"
+        assert "BET" not in got
+        assert "\u00a7" not in got
+
+
+def test_a_best_bet_verdict_keeps_its_numbers():
+    got = sr.verdict("BEST BET: Double Chance X2 @ 1.69 (EV +8.6%).")
+    assert got == (
+        "The best selection is Double Chance X2 at 1.69. "
+        "The expected value (EV) is +8.6 percent."
+    )
+
+
+def test_an_unrecognised_verdict_is_passed_through_not_guessed():
+    """A newer engine must not have its selection described by a guess."""
+    raw = "SOME NEW VERDICT the phrasebook has never seen"
+    assert sr.verdict(raw) == raw
+
+
+def test_an_empty_verdict_renders_nothing():
+    assert sr.verdict("") == ""
+    assert sr.verdict(None) == ""
+
+
+def test_every_verdict_sentence_passes_the_linter():
+    """The point of the mapping, checked directly on the output."""
+    from tools.ste_lint import lint_text
+
+    for raw in (
+        "NO BET \u2014 fixture not analyzed.",
+        "NO BET \u2014 no market meets the evidence/EV threshold (BTB \u00a731).",
+        "PARTIAL/UNAVAILABLE - only 0 platform prediction(s) available; "
+        "stage skipped and documented (anti-herding guard: never fabricated).",
+        "BEST BET: Double Chance X2 @ 1.69 (EV +8.6%).",
+        "PASS",
+    ):
+        text = sr.verdict(raw)
+        errors = [v for v in lint_text(text) if v.severity == "error"]
+        assert errors == [], f"{raw[:50]!r} -> {text!r} -> {[v.as_dict() for v in errors]}"

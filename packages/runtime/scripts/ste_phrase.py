@@ -67,6 +67,8 @@ def _format(value, spec: str) -> str:
         return f"{number:.1f} percent"
     if spec == "signed_pct0":
         return f"{'+' if number > 0 else ''}{round(number)} percent"
+    if spec == "signed_pct1":
+        return f"{'+' if number > 0 else ''}{number * 100:.1f} percent"
     if spec == "odds2":
         return f"{number:.2f}"
     raise ValueError(f"phrasebook: unknown format '{spec}'")

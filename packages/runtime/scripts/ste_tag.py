@@ -55,11 +55,30 @@ QUOTE_CLASS = re.compile(r"\b(fr-news-row|fr-news-more|fr-commentary|slip-leg|qu
 # quote kind. It is matched first, before the class-prefix rules below.
 QUOTE_SRC_CLASS = re.compile(r"\bfr-commentary-src\b")
 
+# [2026-10-02 STE] fr-market-row, fr-meta and fr-gap were missing here, and the
+# cost was large. A price list is not prose:
+#
+#   <div class="fr-market-row">O/U 1.5: <span class="fr-meta">O 1.47 / U 2.75
+#   <div class="fr-market-row">1X2 from 1 to 5 minute <span class="fr-meta">
+#   <span class="fr-gap">xG prior</span>
+#
+# All of it fell through to prose, and 33k W1 findings came from the market
+# catalogue and the gap-field names. These are values and field names, so they
+# are data. fr-rawstats-row is here for the same reason: its leading span is a
+# label and everything after it is a price.
 DATA_CLASS = re.compile(
     r"\b(tp-|fr-raw|audit-|gap-|badge|cell|num|corr|odds|ev-|delta|streak|"
-    r"rank|score-|stat-|json|pre|raw|hl-row|fr-fixture-name)\b"
+    r"rank|score-|stat-|json|pre|raw|hl-row|fr-fixture-name|"
+    r"fr-market-row|fr-market|fr-meta|fr-gap|fr-rawstats-row|"
+    # fr-qc-ev holds a gate's evidence line: "pHome+pDraw+pAway = 0.302+0.270+
+    # 0.428 = 1.000" and "EV=(0.738x1.37)-1=0.0108". That is an engine diagnostic,
+    # a value the owner reads to check the arithmetic, not a sentence ORACLE
+    # wrote. It is monospaced in the stylesheet for the same reason. Data.
+    r"fr-qc-ev)\b"
 )
-LABEL_CLASS = re.compile(r"\b(chip|tag|label|verdict|risk-|flag-|class)\b")
+LABEL_CLASS = re.compile(
+    r"\b(chip|tag|label|verdict|risk-|flag-|class|fr-rawstats-label)\b"
+)
 
 # A node holding only one of these is data whichever element encloses it.
 VALUE_ONLY = re.compile(

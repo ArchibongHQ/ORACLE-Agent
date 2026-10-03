@@ -100,6 +100,8 @@ function format(value: string | number, spec: string): string {
       return `${n.toFixed(1)} percent`;
     case "signed_pct0":
       return `${n > 0 ? "+" : ""}${Math.round(n)} percent`;
+    case "signed_pct1":
+      return `${n > 0 ? "+" : ""}${(n * 100).toFixed(1)} percent`;
     case "odds2":
       return n.toFixed(2);
     default:

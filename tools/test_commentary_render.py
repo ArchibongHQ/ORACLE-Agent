@@ -97,7 +97,9 @@ def test_a_recognised_line_is_rewritten(both):
     # must not happen is the original sitting beside the rewrite in the
     # commentary row, where a reader would see both as our statement.
     row = re.search(
-        r"<span>Commentary:</span>(.*?)</div></div>", both, re.DOTALL
+        r'<span class="fr-rawstats-label">Commentary:</span>(.*?)</div></div>',
+        both,
+        re.DOTALL,
     )
     assert row, "no commentary row rendered"
     assert "Moldova did not win in the last 17 matches." in row.group(1)
