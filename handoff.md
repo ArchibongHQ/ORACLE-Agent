@@ -74,21 +74,30 @@ engine priced that fixture's whole goals book off a team that scores nothing.
 
 | Metric | Before | Now |
 |---|---|---|
-| Board rows / ceiling | 50 / 50 | 10 / 39 (R1 ceiling, never a quota) |
-| Mean shipped probability | 0.690 | 0.578 (inflation removed) |
-| Mean shipped EV | 4.08% | 6.41% |
+| Board rows / ceiling | 50 / 50 | 9 / 39 (R1 ceiling, never a quota) |
+| Mean shipped EV | 4.08% | 5.48% |
 | Card-factor inflation | 193/224 fixtures | 0/224 |
-| DC-12 rows | 19 | 1 |
-| DC-family share | 59.3% | 9.1% |
 | Rows priced vs the RAW implied | 25/27 | 0/27 |
 | **Push-capable rows (DNB / whole-line AH)** | 1 (on +31pp phantom EV) | **0** |
+| **AH pivot margin** | 38.3% (overlapping partner) | **6.9%** |
+| **DC trio margin** | 56.8% (overround halved) | **6.8%** |
+| Null Map `noGoalsSource` | 56/206 | **0/206** |
+| Null Map mean coverage | 0.355 | **0.706** |
+| Corrupt >9-goal boxes shipped | 42 fixtures | **11 senior's excluded** |
+| Rows quarantined by a failed check | 0 | offending rows withheld, each with a reason |
 | Typed DNB where the book lists it | 3/224 | 224/224 |
-| AH ladder present | 0/224 | 219/219 |
+| AH ladder reaching the engine | dead code | 219/224 |
 | Season goals (incl. standings) | 51/224 | ≥144/224 |
-| xG both sides (real or proxy) | 6/224 | ≥170/224 |
 | Booking tickets delivered | 8 | 4 codes, omitted-with-reason when empty |
-| Under→AH pivots fired / shipped | silent | 7 fired / 0 shipped, each with a reason |
-| HTML size | 15.99 MB | 7.05 MB = 36.8 KB/fixture (scaled gate 8 MB passes) |
+| Under→AH pivots fired / shipped | silent | 8 fired / 0 shipped, each with a reason |
+| HTML size | 15.99 MB | 7.05 MB = 36.8 KB/fixture (scaled gate passes) |
+| `biome ci .` | 23 errors | **exit 0** |
+
+**The board has fallen 50 → 39 → 27 → 11 → 10 → 9 across this work, and every
+row that leaves is one that was standing on a fabricated input.** The five found:
+a raw implied priced as a de-vigged fair, a 0/0 goals placeholder beating real
+league-table data, a refunded draw counted as a full win, an overlapping AH
+partner, and a margin computed from the wrong half of the booksum.
 
 ### 3. A market that PUSHES was valued as though the push were a win (E9)
 
@@ -108,56 +117,94 @@ A bet presented as the strongest value on the board was a 21% expected loss. The
 entire +31pp of claimed edge was the draw being counted twice. After the fix:
 **push-capable rows on the board 1 → 0**, and Eldense ships an outright bet instead.
 
-### 4. The Under→AH pivot (R4) works, and was failing silently
+### 4. The Under→AH pivot (R4): two pricing bugs, both fixed
 
-`pivotFixtures: 7, pivotsShipped: 0` on the golden slate. The cause was not a
-broken pivot — `planUnderPivot` ranks S1-passers first but still returns the best
-leg when none passed, and `noPickReason` is null in that case, so **an Under signal
-that fired, pivoted, and then died at S1 produced no output at all**. It now says
-so:
+`pivotFixtures: 8, pivotsShipped: 0`. The pivot fires; it was pricing legs
+wrongly. **The external audit was right about the cause and I was wrong** — see
+the correction below.
 
-```
-[selection-v3] pivot: Austria v Denmark — Under 0.5 Goals signal pivoted to
-AH Away +0.5 @1.44, but the AH leg did not clear S1 (EV -19.72% below the +2.0%
-floor; p 55.8% below 78%). No pick for this fixture.
-```
+**F1 — the pivot paired each leg with an OVERLAPPING market.** `ahPivotRungs`
+matched `ah_home_plus05` (=1X) against `ah_away_plus05` (=X2). Both cover the
+draw, so they are not complementary. The correct partner is the other side of the
+same handicap line, which `CATALOGUE_COMPLEMENT` already carried:
 
-So the pivot fires on 7 fixtures and ships nothing because the AH legs have
-negative EV by our own numbers. That is a report, not something to tune.
+| `ah_home_plus05` @1.38 | partner | fair | margin |
+|---|---|---|---|
+| before | `ah_away_plus05` 1.52 | 0.5334 | **38.3%** |
+| after | `ah_away_minus05` 2.90 | **0.6899** | **6.9%** |
 
-**Known wrinkle worth an owner's eye.** SportyBet's AH ladder quotes the *same*
-claim at two very different prices — Eldense "AH Away +0.5" at **1.52** while
-"AH Away 0" (= DNB Away) is **2.05**. The away column is otherwise perfectly
-monotone (6.40, 5.50, 2.90, 2.05, 1.52, 1.21, 1.15), so this one 35% step is an
-outlier in the book's own ladder. It matters because the pivot takes the 1.52 rung
-(negative EV) while the normal path takes the 2.05 rung. Before E9 that was worth
-+31pp of phantom edge; E9 removed it, but the underlying ladder inconsistency is
-still there and is the most promising thread for making the pivot productive.
+Confirmed by a different market expressing the same claim: "Home +0.5" *is*
+P[home wins or draws] = DC 1X, and Eldense's DC trio de-vigs to 0.6884. The
+correct fair agrees to 0.0015; the wrong one was off by 15pp.
+
+| pivot leg | before | after |
+|---|---|---|
+| Austria v Denmark | EV −19.72%, p 55.8% | EV **−5.20%**, p **65.8%** |
+| Concepcion v Huachipato | @1.33, EV −18.94% | @**1.71**, EV **−1.59%** |
+
+The audit predicted Austria's true fair at 0.663; we measure 65.8%.
+
+**Two bugs F1 was hiding.** The ladder path read the *same side of the opposite
+line*; and `ahLadder` never reached the engine at all — the slate carried a
+comment claiming it was threaded while the object literal had no such key, so
+that whole branch was dead on 219/224 fixtures.
+
+**F3 — the DC margin bar fired on numbers that are not margins.** It computed
+the trio's margin as `(Σinv − 1)/2`, halving the *overround* instead of taking
+the *booksum*. A real 6.8% margin read as **56.8%** — and the golden slate's own
+near-miss census carried the literal string `"margin 56.8% above 12%"`, which is
+how it was found. Correct booksum is `Σinv/2 − 1`. `sh_dc_*` was also borrowing
+the full-time trio; it now reads the 2H trio from catalogue id 85.
+
+### 5. Correction to §3.2 — the audit was right, I was wrong
+
+I previously wrote that SportyBet's AH ladder was internally inconsistent because
+"AH Away +0.5" (1.52) and "AH Away 0" (2.05) quote the same claim 35% apart.
+**They are different bets.** "Away +0.5" settles as a win on a draw (= X2, and
+Eldense's X2 is 1.49 — it matches); "Away 0" refunds the draw (= DNB). The gap
+between them *is* the draw stake. The ladder is consistent, and the away column
+is monotone. My earlier diagnosis was wrong and the real cause was F1.
+
+### 6. Three gates that reported instead of acting
+
+| | was | now |
+|---|---|---|
+| **X1** Null Map read the adapter's *typed projection*, which renames 3 blocks and drops 3 more | `recentGoals`/`scoringConceding`/`recentMatchDetails` absent **206/206** | absent 0 / 13 / 0; coverage 0.355 → **0.706** |
+| **X5** A failed pre-final validation only drew a ❌ on the card | offending rows shipped | 1 row-level check withholds the rows it implicates (derived from its own evidence); 11 board-scoped checks fail closed |
+| **X15** 42 fixtures carried a >9-goal box, all shipped | flag-only | **11 senior's boxes excluded**; 2 youth/women 10-goal boxes correctly kept |
+
+X15 needed three wirings to be real, and the middle one was mandatory:
+`dataConsumption.ts` and `validationHarness.ts` are a **parity pair** (engine
+Ind 9 vs the independent V-1 re-derivation) — wiring one without the other makes
+V-1 false-fail the board. Unknown league stays `UNKNOWN`, never guessed to
+"senior's", because guessing would delete real 10-0 youth results.
 
 ### OPEN — reported, not tuned away
 
 Two acceptance checks still fail. Neither was closed by moving a threshold.
 
-**1. `test_reference_value_picks_recovered` — 1 of 5, target ≥ 3.**
+**1. `test_reference_value_picks_recovered` — 0 of 5, target ≥ 3.**
 
-The committed reference model selects **5** value picks, not the 6 the plan
-transcribes: Dukla Prague, Saint Kitts & Cuba and Dundalk are **not** reference
-picks (Saint Kitts is also spelled "St Kitts" in the test vs "Saint Kitts and
-Nevis" in the data). The test's hardcoded list is a stale transcription of the
-oracle it measures against — worth fixing, but not why recovery is low.
+The list is now the oracle's own output (F4), and against it recovery is **zero**,
+not the "1 of 5" I previously reported. That earlier number was never measured:
+the one Eldense row that appeared was `away_either_half`, which is neither an AH
+pivot nor a totals row, so it recovers nothing. Corrected.
 
-  * **The 2 Under picks are not unshippable in principle** — R4 says an Under
-    signal *pivots* to AH, and that pivot is implemented and firing (see §4).
-    They ship nothing today because the AH legs fail S1, plus the ladder
-    inconsistency above. This is the single highest-value thread.
+The pivot's pricing is now correct (§4), so what remains is the S1 gate on legs
+whose EV is genuinely negative but far less absurdly so:
+
+  * **Eldense U2.5 → Oviedo AH +0.5**, **Castilla U3.5 → Atletico AH +0.5**,
+    **Seekirchen U3.5 → Seekirchen AH +0.5** — all three pivot legs now price
+    sensibly and still clear nothing. This is the closest to shipping.
   * **Naestved Over 1.5** is no longer data-blocked (§2 fixed its λ; the engine's
-    verdict is GOALS-RICH at 0.834 naming "BTTS Yes / Over 2.5") but the ≥2
-    corroboration gate and Gate 5 cross-market consistency still hold it.
-  * **Suriname Home Over 0.5 / Castilla Under 3.5** are held by the same
-    corroboration rule; Castilla's goals are honest `null`s.
+    verdict is GOALS-RICH at 0.834) but the ≥2 corroboration gate and Gate 5
+    cross-market consistency still hold it.
+  * **Suriname Home Over 0.5** is held by the corroboration gate. Castilla's
+    goals are honest `null`s, so there is nothing to corroborate with.
 
   The reference model accepts Seekirchen at 2/2 corroborations where ORACLE
-  computes 0/2 — a real divergence in how the two count support.
+  computes 0/2 — a real divergence in how the two count support, and the most
+  promising thread if the owner wants recovery to rise.
 
 **2. `test_html_under_the_budget` — 7.05 MB / 36,797 B per fixture.**
 

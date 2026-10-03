@@ -47,6 +47,20 @@ Recorded 2026-09-30:
   branch in the engine silently fell back to the raw implied probability and
   25 of 27 shipped rows priced their edge against `1/odds`. See
   `oracleBetMarketSlate.ts`'s `num()` and handoff §0a.
+
+- **The de-vig partner is the OTHER SIDE OF THE SAME MARKET.** Two rules that
+  look interchangeable and are not:
+  - *Two-way pair:* `over25`↔`under25`, `dnb_home`↔`dnb_away`,
+    `ah_home_plus05`↔`ah_away_minus05`. The canonical table is
+    `CATALOGUE_COMPLEMENT`; reuse it, never hand-pair.
+  - *Double-counting trio:* the DC trio (1X/12/X2) sums to **2**, not 1, because
+    each outcome is covered twice. Its booksum is `Σinv/2`, so the fair is
+    `2·invᵢ/Σinv` and the margin is `Σinv/2 − 1` — **not** `(Σinv−1)/2`, which
+    halves the overround and reported a real 6.8% margin as 56.8%.
+  Getting this wrong is silent and looks like an ordinary de-vig. The tell is a
+  margin far outside the book's real range; cross-check any two-way fair against
+  a *different market expressing the same claim* (AH Home +0.5 must agree with
+  DC 1X), which is how both bugs were caught.
 - xlsx budget: 1.8 MB (vestigial; spreadsheets no longer sent).
 - "59 MB" in three files was the REJECTED FILE SIZE on 2026-08-22, not the limit.
 
