@@ -1562,17 +1562,31 @@ export function buildEnsembleLambda(
   const leagueGpg = getLeagueParams(fx.league, lakeBaselines);
   const stats = fx.stats ?? {};
 
-  // Step 1 — Dixon-Coles primary λ from scoring/conceding rates (+ HFA).
-  const homeScored = stats.goals?.home?.avg_scored ?? leagueGpg / 2;
-  const awayScored = stats.goals?.away?.avg_scored ?? leagueGpg / 2;
-  const homeConceded = stats.goals?.home?.avg_conceded ?? leagueGpg / 2;
-  const awayConceded = stats.goals?.away?.avg_conceded ?? leagueGpg / 2;
+  // Step 1 [2026-10-03 lambda hotfix, PR-A: shrink ratings, not lambda] — Dixon-Coles primary λ from scoring/conceding rates (+ HFA).
+  const L = leagueGpg / 2;
+  const homeScored = stats.goals?.home?.avg_scored ?? L;
+  const awayScored = stats.goals?.away?.avg_scored ?? L;
+  const homeConceded = stats.goals?.home?.avg_conceded ?? L;
+  const awayConceded = stats.goals?.away?.avg_conceded ?? L;
 
   // Multiplicative attack×defence×league form (goals-prompt-v4 §3.1 preferred),
   // falling back to the simple average when no stable baseline exists.
-  const L = leagueGpg / 2;
-  let lHDc = L > 0 ? (homeScored / L) * (awayConceded / L) * L : (homeScored + awayConceded) / 2;
-  let lADc = L > 0 ? (awayScored / L) * (homeConceded / L) * L : (awayScored + homeConceded) / 2;
+  const nHome = fx.nHome ?? 0;
+  const nAway = fx.nAway ?? 0;
+  const n = nHome && nAway ? Math.min(nHome, nAway) : Math.max(nHome, nAway, 0);
+  const shrinkK = VL_CONSTS.ratingShrinkK;
+  // Empirical-Bayes trust in a side's own rate: 0 matches => 0, infinite => 1.
+  const trust = (sample: number): number => (sample > 0 ? sample / (sample + shrinkK) : 0);
+  // rating = rate / league-per-team (1.0 = league average), shrunk toward 1.0
+  // by the side's OWN sample size, so a 1-match 6-0 cannot price a mu of 6.
+  const rating = (rate: number, sample: number): number =>
+    L > 0 ? 1 + (rate / L - 1) * trust(sample) : 1;
+  const aH = rating(homeScored, nHome);
+  const aA = rating(awayScored, nAway);
+  const dH = rating(homeConceded, nHome);
+  const dA = rating(awayConceded, nAway);
+  let lHDc = L > 0 ? L * aH * dA : (homeScored + awayConceded) / 2;
+  let lADc = L > 0 ? L * aA * dH : (awayScored + homeConceded) / 2;
 
   // Step 1a — MANDATORY home-advantage adjustment unless venue-split data.
   const hfaApplied = !fx.venueSplitUsed;
@@ -1598,52 +1612,54 @@ export function buildEnsembleLambda(
   let lH = hasRealXg ? lHDc * 0.6 + (homeXg as number) * 0.4 : lHDc;
   let lA = hasRealXg ? lADc * 0.6 + (awayXg as number) * 0.4 : lADc;
 
-  // Step 3 — time-weighted form multiplier (60% recent / 40% season proxy):
+  // Step 3 [2026-10-03 lambda hotfix, PR-A: per-side form] — time-weighted form multiplier (60% recent / 40% season proxy):
   // boost/downgrade ±5% when last-5 win rate departs from 50%.
-  let formMultiplier = 1.0;
-  const formSide = (last5: string | undefined): void => {
-    if (!last5) return;
+  const formFactor = (last5: string | undefined): number => {
+    if (!last5) return 1.0;
     const s = last5.toUpperCase();
     const w = (s.match(/W/g) ?? []).length;
     const l = (s.match(/L/g) ?? []).length;
-    if (w + l === 0) return;
+    if (w + l === 0) return 1.0;
     const pct = w / (w + l);
-    if (pct > 0.6) formMultiplier *= 1.05;
-    else if (pct < 0.4) formMultiplier *= 0.95;
+    if (pct > 0.6) return 1.05;
+    if (pct < 0.4) return 0.95;
+    return 1.0;
   };
-  formSide(stats.form?.home?.last5);
-  formSide(stats.form?.away?.last5);
-  lH *= formMultiplier;
-  lA *= formMultiplier;
+  // Each lambda takes only its OWN side's form: a 5W home vs a 1W away side now
+  // SEPARATES the two lambdas instead of netting to ~1.0 on both (the old bug).
+  const formH = formFactor(stats.form?.home?.last5);
+  const formA = formFactor(stats.form?.away?.last5);
+  const formMultiplier = Math.sqrt(formH * formA); // reported only; per-side applied
+  lH *= formH;
+  lA *= formA;
 
-  // Step 4 — Bayesian shrinkage toward the league mean on thin samples.
-  const nHome = fx.nHome ?? 0;
-  const nAway = fx.nAway ?? 0;
-  const n = nHome && nAway ? Math.min(nHome, nAway) : Math.max(nHome, nAway, 0);
-  const shrinkageFactor = n > 0 ? 1 / (1 + 0.1 * n) : 1.0;
-  const leagueLambda = leagueGpg / 2;
-  if (n < 10) {
-    lH = lH * (1 - shrinkageFactor) + leagueLambda * shrinkageFactor;
-    lA = lA * (1 - shrinkageFactor) + leagueLambda * shrinkageFactor;
-  }
+  // Step 4 [SUPERSEDED 2026-10-03, PR-A: see Step 1] — Bayesian shrinkage toward the league mean on thin samples.
+  // The post-HFA lambda shrinkage toward the SHARED league mean is DELETED: it
+  // flattened supremacy and HFA (at n = 8 about 56% of the gap vanished) and
+  // had an n = 10 cliff. Ratings are shrunk BEFORE lambda is built (Step 1).
+  // shrinkageFactor is now reported as the rating-shrink trust weight.
+  const shrinkageFactor = trust(n);
 
   // [2026-09-07 owner — Step 2: market-anchored λ re-centering]
   // With thin per-team samples the 1-2 match λ carries almost no supremacy
   // resolution: the model prices sides as near-coin-flips while the book's
   // de-vigged 1X2 reflects real team quality (lineups, travel, motivation).
   // Ranked by edge, that produced the away-underdog flood — every away leg
-  // looked +EV against a home-shaded book. When samples <
-  // VL.marketAnchorMinSamples AND the book lists a 1X2, blend the SPLIT (not
-  // the total; totals depth still rides the model) toward the market-implied
-  // split via deriveOddsConsistentSplit. Benter: on thin data the de-vigged
-  // market is a better prior than a 1-match average.
+  // looked +EV against a home-shaded book. When the book lists a 1X2, blend the
+  // SPLIT (not the total; totals depth still rides the model) toward the
+  // market-implied split via deriveOddsConsistentSplit. Benter: on thin data
+  // the de-vigged market is a better prior than a 1-match average.
   let marketAnchored = false;
-  const anchorMin = VL_CONSTS.marketAnchorMinSamples;
-  const anchorW = VL_CONSTS.marketAnchorWeight;
+  // [2026-10-03 lambda hotfix, PR-A] The anchor weight is now CONTINUOUS:
+  // marketAnchorWeight fades as K/(n+K), so the thinnest data leans hardest on
+  // the de-vigged 1X2 (Benter) and thick data leans on the model -- with no
+  // `n < marketAnchorMinSamples` cliff. Applied on EVERY fixture whose book
+  // lists a full 1X2. The SPLIT is anchored, never the total.
+  const anchorW = VL_CONSTS.marketAnchorWeight * (shrinkK / (n + shrinkK));
   const oh1 = fx.odds?.["1x2"]?.home ?? null;
   const od1 = fx.odds?.["1x2"]?.draw ?? null;
   const oa1 = fx.odds?.["1x2"]?.away ?? null;
-  if (n < anchorMin && oh1 && od1 && oa1) {
+  if (anchorW > 0 && oh1 && od1 && oa1) {
     const fair1 = devig1x2(oh1, od1, oa1);
     if (fair1) {
       const split1 = deriveOddsConsistentSplit(lH + lA, fair1);
@@ -1742,9 +1758,15 @@ export function buildEnsembleLambda(
     // the book favourite (Den Bosch 2.27–1.68 → 1.61–1.89 vs a 1.93/3.33 book).
     // Dixon & Coles time-decay fits put the optimum near a one-year half-life,
     // i.e. a gentle tilt, not a 5-match swing.
+    // [2026-10-03 lambda hotfix, PR-A] Scale the +/-15% bound by the fixture's
+    // sample trust n/(n+K): a 3-match tilt on a thin sample is nearly inert,
+    // while a well-sampled side keeps the full +/-15%.
+    const recTrust = trust(n);
+    const recMin = 1 - (1 - RECENCY_TILT_MIN) * recTrust;
+    const recMax = 1 + (RECENCY_TILT_MAX - 1) * recTrust;
     const tilt = (rate: number | null, seasonRate: number | null): number => {
       if (rate == null || seasonRate == null || seasonRate <= 0.2) return 1;
-      return Math.max(RECENCY_TILT_MIN, Math.min(RECENCY_TILT_MAX, rate / seasonRate));
+      return Math.max(recMin, Math.min(recMax, rate / seasonRate));
     };
     // Attack tilts: own recency goals vs own season average.
     const attackH = tilt(recH, fx.stats?.goals?.home?.avg_scored ?? null);
@@ -1758,14 +1780,8 @@ export function buildEnsembleLambda(
     const awayLeakForHome = tilt(recGaA, fx.stats?.goals?.away?.avg_conceded ?? null);
     const homeLeakForAway = tilt(recGaH, fx.stats?.goals?.home?.avg_conceded ?? null);
     // Home λ ← home recency attack × away defence leak; away λ symmetric.
-    const homeTilt = Math.max(
-      RECENCY_TILT_MIN,
-      Math.min(RECENCY_TILT_MAX, (attackH + awayLeakForHome) / 2)
-    );
-    const awayTilt = Math.max(
-      RECENCY_TILT_MIN,
-      Math.min(RECENCY_TILT_MAX, (attackA + homeLeakForAway) / 2)
-    );
+    const homeTilt = Math.max(recMin, Math.min(recMax, (attackH + awayLeakForHome) / 2));
+    const awayTilt = Math.max(recMin, Math.min(recMax, (attackA + homeLeakForAway) / 2));
     lH *= homeTilt;
     lA *= awayTilt;
   }

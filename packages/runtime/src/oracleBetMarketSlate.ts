@@ -17,9 +17,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { OracleBetMarketSlate, OracleEngineFixture } from "@oracle/engine";
-import { runOracleBetMarketEngine, screenMatchDetails } from "@oracle/engine";
+import { isRealXgSide, runOracleBetMarketEngine, screenMatchDetails } from "@oracle/engine";
 import { validateNewsItem } from "./newsV2.js";
 import type { SportyBetEvent } from "./selectFixtures.js";
+import { MIN_PLAYED_FOR_OVERRIDE } from "./sportyBetStats.js";
 
 // ── [2026-09-05 Phase 7] banned/events gate ───────────────────────────────────
 export interface BannedEvents {
@@ -250,18 +251,20 @@ export function toOracleEngineFixture(
     // [2026-09-05 Phase 7] banned/events gate input — the feed/event's own
     // flag wins; fall back to the daily banned artifact lookup by eventId.
     ...(e.eventId ? { banned: e.banned === true || isBannedEventId(e.eventId) } : {}),
-    // [M2 fix] venueSplitUsed is DERIVED from real venue-tagged xG data — no
-    // longer hard-coded false. A genuine home/away venue split (both sides have
-    // ≥1 venue-conditioned xG match) means the season averages already carry the
-    // home/away distinction, so the engine's mandatory HFA 1.10 multiplier is
-    // correctly suppressed for that fixture. When venue data is absent it stays
-    // undefined ⇒ HFA 1.10 applies (conservative default) and the gap manifest
-    // reports the missing venueSplit for second-pass fill.
+    // [M2 fix, REVISED 2026-10-03 lambda hotfix PR-A] venueSplitUsed suppresses
+    // the engine's mandatory HFA 1.10 multiplier, so it must be true ONLY when
+    // the lambda INPUTS are genuine venue splits. The old `venueN > 0` test
+    // fired on the mere PRESENCE of venue-tagged xG, but lambda is built from
+    // SEASON-OVERALL goal rates (stats.goals.*.avg_scored), so HFA vanished with
+    // nothing replacing it. Now we mirror the exact gate
+    // `sportyBetStats.pickXg` uses before a venue xG split actually enters
+    // lambda: venueN >= MIN_PLAYED_FOR_OVERRIDE on BOTH sides, and the xG must
+    // be REAL (a gismo-proxy* row never enters lambda -- see isRealXgSide).
     venueSplitUsed:
-      s?.xg?.home?.venueN != null &&
-      s.xg.home.venueN > 0 &&
-      s?.xg?.away?.venueN != null &&
-      s.xg.away.venueN > 0,
+      isRealXgSide(s?.xg?.home) &&
+      isRealXgSide(s?.xg?.away) &&
+      (s?.xg?.home?.venueN ?? 0) >= MIN_PLAYED_FOR_OVERRIDE &&
+      (s?.xg?.away?.venueN ?? 0) >= MIN_PLAYED_FOR_OVERRIDE,
     nHome: num(s?.standings?.home?.played),
     nAway: num(s?.standings?.away?.played),
     odds: o

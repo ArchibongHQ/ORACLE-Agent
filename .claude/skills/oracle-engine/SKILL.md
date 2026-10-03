@@ -288,6 +288,30 @@ before assuming it affects picks.
 
 ## Changelog
 
+- **2026-10-03 (PR-A lambda hotfix)** — `buildEnsembleLambda` rewritten;
+  tests `packages/engine/test/lambdaShrinkage20261003.test.ts`.
+  **Shrink ratings, not lambda**: each side's attack/defence rating
+  (`scored/L`, `conceded/L`, `L = leagueGpg/2`) is shrunk toward 1.0 by
+  `n/(n+RATING_SHRINK_K)`, `RATING_SHRINK_K = 6` (new, in `protocolConstants.ts`),
+  BEFORE lambda is built. The old Step 4 pulled BOTH lambdas toward the SAME
+  league mean AFTER HFA, erasing supremacy and home advantage (~56% of the gap
+  gone at n = 8, and a cliff at n = 10); it is deleted. **Per-side form**:
+  `formSide` became `formFactor` returning 1.05/0.95/1.0, and home form now
+  multiplies only `lambdaH`, away form only `lambdaA` (one shared factor netted
+  a 5W home vs a 1W away to ~1.0 on both). **Continuous market anchor**:
+  `marketAnchorMinSamples` is removed; the weight is now
+  `marketAnchorWeight · K/(n+K)` on EVERY fixture with a full 1X2, so the
+  most-shrunk band (n = 6-9) is no longer a sudden full-weight step and thick
+  samples still get a modest anchor. **Recency tilt** `RECENCY_TILT_MIN/MAX`
+  (±15%) are now scaled by `n/(n+K)` on thin data. **HFA suppression**
+  (`oracleBetMarketSlate.ts`): `venueSplitUsed` requires venueN ≥
+  `MIN_PLAYED_FOR_OVERRIDE` on BOTH sides and REAL xG, mirroring
+  `sportyBetStats.pickXg`; the old `venueN > 0` test suppressed HFA on
+  season-overall goal rates with nothing replacing it. One existing test
+  re-pinned: `drawValue.test.ts` "a non-qualifying draw is vetoed" used a cold
+  1.0/1.0 profile whose out-of-band draw depended on the deleted deflation; it
+  now uses a lopsided model whose draw is genuinely below the 0.20 band floor.
+
 - **2026-10-03 (review round)** — Tests `packages/engine/test/review20261003.test.ts`
   + `packages/runtime/test/review20261003.test.ts`. **Banker tolerance**:
   `boardPoolOf` now treats a fixture as NO BET only when no row is `gatePass &&
