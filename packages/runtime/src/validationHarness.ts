@@ -600,6 +600,11 @@ export interface HarnessInput {
     matched: number;
     mismatched: number;
     candidateLegsChecked: number;
+    /** [2026-10-03] Total legs the census examined across BOTH populations
+     *  (typed fixed-key + shipped candidates). `matched`/`mismatched` span both,
+     *  so this - not `candidateLegsChecked` - is their bound. Absent on older
+     *  callers, which fall back to the candidate-only count. */
+    legsChecked?: number;
   };
   /** [EP2-3 V-DIV] The divergence-report claim for this board (ranked table +
    *  blind-spot lists + the bars that tag them). Absent ⇒ V-DIV SKIP. */
@@ -1045,7 +1050,7 @@ export function runValidationHarness(input: HarnessInput): HarnessResult {
       pi.matched >= 0 &&
       pi.mismatched >= 0 &&
       Number.isInteger(pi.candidateLegsChecked) &&
-      pi.matched + pi.mismatched <= pi.candidateLegsChecked;
+      pi.matched + pi.mismatched <= (pi.legsChecked ?? pi.candidateLegsChecked);
     if (!tolOk || !countsOk) {
       checks.push({
         code: "V-PI-CENSUS",

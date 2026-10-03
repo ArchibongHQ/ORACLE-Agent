@@ -1170,6 +1170,7 @@ export async function runTop39Pipeline(
               matched: slate.priceIntegrityCensus.matched,
               mismatched: slate.priceIntegrityCensus.mismatched,
               candidateLegsChecked: slate.priceIntegrityCensus.candidateLegsChecked,
+              legsChecked: slate.priceIntegrityCensus.legsChecked,
             },
           }
         : {}),
