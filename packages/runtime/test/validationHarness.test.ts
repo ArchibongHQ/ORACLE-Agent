@@ -362,6 +362,40 @@ describe("validationHarness — E10 v3 G-10", () => {
     expect(res.verdict).toBe("PASS");
   });
 
+  it("V-PI: matches from BOTH census populations are bounded by legsChecked, not candidateLegsChecked", () => {
+    // [2026-10-03] Once typed odds reached the engine (overhaul D1) the census
+    // counted 10,228 fixed-key matches on top of the 174 candidate legs.
+    // `matched + mismatched` spans both populations; bounding it by the
+    // candidate-only count blocked every live board as "census arithmetic corrupt".
+    const res = runValidationHarness(
+      harnessInput({
+        rows: [harnessRow()],
+        priceIntegrity: {
+          tolPp: 5,
+          matched: 10228,
+          mismatched: 0,
+          candidateLegsChecked: 174,
+          legsChecked: 10402,
+        },
+      })
+    );
+    expect(res.checks.some((c) => c.code === "V-PI-CENSUS" && !c.ok)).toBe(false);
+    // A census that claims MORE matches than legs it checked is still corrupt.
+    const bad = runValidationHarness(
+      harnessInput({
+        rows: [harnessRow()],
+        priceIntegrity: {
+          tolPp: 5,
+          matched: 10500,
+          mismatched: 0,
+          candidateLegsChecked: 174,
+          legsChecked: 10402,
+        },
+      })
+    );
+    expect(bad.checks.some((c) => c.code === "V-PI-CENSUS" && !c.ok)).toBe(true);
+  });
+
   it("V-PI: a shipped price with no twin inside tolerance FAILs the board", () => {
     const res = runValidationHarness(
       harnessInput({
