@@ -4,7 +4,12 @@
  *  SensitivityEngine refactored as private method (recursive via this._run). */
 import type { StoragePort } from "@oracle/storage";
 import type { CalibrationMetrics } from "../calibration/index.js";
-import { isotonicCalibrateFp, makeCalibFactorResolver } from "../calibration/index.js";
+import {
+  calibDriftGuard,
+  ELO_BASELINE_WEIGHT,
+  isotonicCalibrateFp,
+  makeCalibFactorResolver,
+} from "../calibration/index.js";
 import { type GbmModel, loadGbmModel, predictGbm } from "../gbm/index.js";
 import { devigTwoWay, FAMILY_LABEL, lookupMarket, type MarketFamily } from "../markets/index.js";
 import type {
@@ -1749,9 +1754,27 @@ softContext: 0-2 items: {"kind":"motivation","text":"...","source":"Gemini T3","
     );
 
     // Ensemble fusion
-    const calibFactor = ledger?.metrics?.calibFactor ?? 1.0;
-    const calibDeficit = clamp(1.0 - calibFactor, 0, 0.3);
-    const eloBoost = 0.03 + calibDeficit * 0.2;
+    //
+    // [X12, 2026-10-03] `calibFactor` is read here as a DRIFT GUARD, never as a
+    // multiplier. It used to be a second application of the same correction —
+    // `calibDeficit = clamp(1 - calibFactor, 0, 0.3)` → `eloBoost = 0.03 +
+    // calibDeficit * 0.2` — which moved probability mass out of the model layer
+    // into the Elo layer ON TOP of the stake multiplier `optimizedKelly`
+    // already applies (math/index.ts). The two compounded: a 0.5 factor halved
+    // every stake AND nearly tripled the Elo weight, so the delivered number was
+    // not the correction anyone reasoned about.
+    //
+    // The factor's single application is the STAKE path. Here it is a pure
+    // detector: the divergence is measured and reported (and reaches the run
+    // result as `calibDriftGuard` below), and the Elo weight is pinned to its
+    // identity value. The information the old multiplier carried — how far
+    // calibration has drifted off identity — is exactly what tells you the
+    // calibration has gone stale, so it is kept as an ALARM. The multiplier is
+    // what goes.
+    const calibDrift = calibDriftGuard(ledger?.metrics?.calibFactor);
+    // Pinned, never derived from calibDrift — this constant is the whole point
+    // of the fix. `calibDrift.eloWeightShift` is REPORTED, never applied.
+    const eloBoost = ELO_BASELINE_WEIGHT;
     const _provReg = detectLowScoringRegime(
       matAlpha,
       Math.max(0.1, cupsetLH),
@@ -2120,6 +2143,11 @@ softContext: 0-2 items: {"kind":"motivation","text":"...","source":"Gemini T3","
       lowScoreRegime,
       ahPivot,
       skellamCrossCheck,
+      // [X12] Drift guard census value — how far calibration sits off identity
+      // on this fixture. Diagnostic ONLY: nothing downstream reads it, and
+      // `eloWeightShift` in particular is the size of the Elo-weight
+      // multiplication this guard replaced, kept so the removal is auditable.
+      calibDriftGuard: calibDrift,
       isCupFixture,
       isKnockout,
       tierEquality,

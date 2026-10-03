@@ -27,6 +27,7 @@ export {
 export { runPool } from "./batch/pool.js";
 export type {
   BetRecord,
+  CalibDriftGuard,
   CalibrationMetrics,
   CalibrationRecord,
   PlattParams,
@@ -36,6 +37,13 @@ export type {
 export {
   applyPlatt,
   CalibrationEngine,
+  calibDriftGuard,
+  // [X12] The pinned Elo fusion weight and the sensitivity the RETIRED
+  // multiplier used — exported so an external consumer can reproduce the
+  // drift guard's `eloWeightShift` without reaching into calibration/index.ts.
+  // `eloWeightShift` is REPORT-ONLY; it must never be multiplied into a weight.
+  ELO_BASELINE_WEIGHT,
+  ELO_WEIGHT_DRIFT_SENSITIVITY,
   expectedCalibrationError,
   isotonicCalibrateFp,
   logLoss,
