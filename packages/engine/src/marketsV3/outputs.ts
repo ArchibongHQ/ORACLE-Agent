@@ -238,8 +238,10 @@ export function compareDeliveryRows<T extends V3OutputRow & { patternStrength?: 
 export const SLATE_CEILING = 39;
 export const OUTPUT_A_MAX = SLATE_CEILING;
 
-/** Output A — the headline Top-50 table, max 1 per fixture (enforced by the
- *  pool reduction itself), ranked by Adjusted Edge, capped at SLATE_CEILING. */
+/** Output A — the headline table, max 1 per fixture (enforced by the pool
+ *  reduction itself), ranked by Adjusted Edge, capped at SLATE_CEILING (39,
+ *  owner ruling R1: a MAXIMUM, never a quota — fewer is allowed and 0 is a
+ *  legitimate NO-BET day). */
 export function buildOutputA(pool: V3OutputRow[]): V3OutputRow[] {
   return pool.slice(0, SLATE_CEILING);
 }

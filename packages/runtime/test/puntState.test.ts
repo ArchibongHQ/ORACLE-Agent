@@ -22,10 +22,15 @@ afterEach(async () => {
 });
 
 describe("puntState", () => {
-  it("defaults to three unprompted, unfulfilled slips (full/goals/dc12)", () => {
+  it("defaults to four unprompted, unfulfilled slips (full/goals/dc/acca)", () => {
+    // [2026-10-03] This asserted THREE slips and the label "DC12 Only". Both
+    // encoded the pre-R2 state. Owner ruling R2 fixes exactly FOUR booking codes,
+    // and the slip policy builds four while this list had three — so the ACCA
+    // Builder code was delivered in the caption and never asked for. Updated to
+    // the truth rather than the other way round.
     const state = readPuntState(root, DATE);
-    expect(state.slips).toHaveLength(3);
-    expect(SLIP_LABELS).toEqual(["Full Board", "Goals Only", "DC12 Only"]);
+    expect(state.slips).toHaveLength(4);
+    expect(SLIP_LABELS).toEqual(["Full Board", "Goals Only", "DC Only", "ACCA Builder"]);
     for (const slip of state.slips) {
       expect(slip).toEqual({ promptedAt: null, fulfilled: false });
     }
@@ -41,7 +46,11 @@ describe("puntState", () => {
     expect(readPuntState(root, DATE).slips[0]!.promptedAt).toBe(first);
   });
 
-  it("markFulfilled closes slips in order, ignores extra codes once all three are done", () => {
+  it("markFulfilled closes slips in order, ignores extra codes once all four are done", () => {
+    // [2026-10-03] Extended from three to four slips (R2). The order-based
+    // matching is unchanged: a code reply carries no slip identifier, so each
+    // reply closes the next pending slip. The fourth case is the one that used
+    // to be unreachable — it was the ACCA Builder code with nothing to close it.
     expect(markFulfilled(root, "CODE-A", DATE)).toBe(0);
     let state = readPuntState(root, DATE);
     expect(state.slips[0]).toMatchObject({ fulfilled: true, lastCode: "CODE-A" });
@@ -55,7 +64,11 @@ describe("puntState", () => {
     state = readPuntState(root, DATE);
     expect(state.slips[2]).toMatchObject({ fulfilled: true, lastCode: "CODE-C" });
 
-    expect(markFulfilled(root, "CODE-D", DATE)).toBeNull(); // all three slips already closed
+    expect(markFulfilled(root, "CODE-D", DATE)).toBe(3);
+    state = readPuntState(root, DATE);
+    expect(state.slips[3]).toMatchObject({ fulfilled: true, lastCode: "CODE-D" });
+
+    expect(markFulfilled(root, "CODE-E", DATE)).toBeNull(); // all four slips already closed
   });
 
   it("shouldReprompt is true only for slips not yet fulfilled", () => {
