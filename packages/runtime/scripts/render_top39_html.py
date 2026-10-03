@@ -16,6 +16,8 @@ holistic analyze_bets.py output (selectedTop39 + verdictTable + classification +
 overallScore + occamPenalty + insurance-market focus). The renderer detects the
 shape and renders the appropriate columns.
 """
+import base64
+import gzip
 import json
 import html
 import os
@@ -348,28 +350,89 @@ def _episode1_price_integrity(data):
     )
 
 
+def _settled_hit_rates(div):
+    """[2026-10-03 P6 X6] Per-group realised hit-rate, ONLY where one exists.
+
+    Fail-open by construction: this artifact carries no settled hit-rate at all
+    (measured on the frozen 2026-10-02 slate — the settlement ledger keys rows by
+    market type and league NAME, never by the market-class × league-family ×
+    market label these groups are keyed on, so the join does not exist). So the
+    honest answer for every group today is "not measured", and that is what the
+    table prints.
+
+    If a producer ever supplies `settledHitRate`, a group is reported only when
+    the record carries a real integer n at or above MIN_CALIB_N and a numeric
+    rate. A record with n = 3 is dropped, not shown with a small n bolted on: the
+    plan asks for a realised hit-rate "once n >= 30", and publishing the
+    three-row version would be the exact error the n bar exists to prevent.
+    """
+    out = {}
+    for rec in (div.get('settledHitRate') or []):
+        if not isinstance(rec, dict):
+            continue
+        n = rec.get('n')
+        rate = rec.get('hitRate')
+        if isinstance(n, bool) or not isinstance(n, int) or n < MIN_CALIB_N:
+            continue
+        if isinstance(rate, bool) or not isinstance(rate, (int, float)):
+            continue
+        key = (
+            str(rec.get('marketClass', '')),
+            str(rec.get('leagueFamily', '')),
+            str(rec.get('market', '')),
+        )
+        out[key] = (float(rate), n)
+    return out
+
+
 def _episode1_divergence(data):
-    """Mispricing Report: quotes divergenceReport verbatim."""
+    """Model–market divergence: quotes divergenceReport verbatim.
+
+    [2026-10-03 P6 X6] This panel used to be titled "Mispricing Report" and to
+    rank its table "Most exploitable groups", over a column headed "Exploit.".
+    That was a claim about someone else's pricing being exploitable, made with
+    no settled evidence behind it: `exploitability` is literally
+    n × meanAbsEdgePp (packages/engine/src/marketsV3/divergenceReport.ts) — a
+    size statistic for ordering the table, not a realised return. A rank order
+    is not a hit rate.
+
+    So the section is renamed, the ranking key is relabelled "Divergence", and
+    a realised hit-rate column is added that reads a per-group rate only where
+    one actually exists at n ≥ 30. Where it does not, the cell says "not
+    measured" — which is the truth on every run so far.
+    """
     div = data.get('divergenceReport') or {}
     if not div:
-        return ('<div class="summary"><h2>Mispricing Report</h2>'
+        return ('<div class="summary"><h2>Model–market divergence</h2>'
                 '<p>Not computed this run (divergence flag off).</p></div>')
     bars = div.get('bars') or {}
     summ = div.get('summary') or {}
+    hits = _settled_hit_rates(div)
+    not_measured = (
+        f'<span class="fr-dim">not measured'
+        f'<br>(needs n &ge; {MIN_CALIB_N} settled)</span>'
+    )
     rows = []
     for g in (div.get('marketGroupsRanked') or [])[:20]:
         grp = g.get('group') if isinstance(g.get('group'), list) else ['', '', '']
         me = g.get('meanAbsEdgePp') or 0
         ex = g.get('exploitability') or 0
         lbl = grp[2] if len(grp) > 2 else ''
+        hit = hits.get(
+            (str(g.get('marketClass', '')), str(g.get('leagueFamily', '')), str(lbl))
+        )
+        hit_cell = (
+            f'{round(hit[0] * 1000) / 10:.1f}%<br><span class="fr-dim">n = {hit[1]}</span>'
+            if hit else not_measured
+        )
         rows.append(
             '<tr><td>' + esc(g.get('marketClass', '')) + '</td><td>'
             + esc(g.get('leagueFamily', '')) + '</td><td>' + esc(lbl) + '</td><td>'
             + str(g.get('n', 0)) + '</td><td>'
             + str(round(me * 10) / 10) + '</td><td>'
-            + str(round(ex * 10) / 10) + '</td></tr>'
+            + str(round(ex * 10) / 10) + '</td><td>' + hit_cell + '</td></tr>'
         )
-    body = ''.join(rows) or '<tr><td colspan="6">none</td></tr>'
+    body = ''.join(rows) or '<tr><td colspan="7">none</td></tr>'
     bs = []
     for g in (div.get('blindSpots') or []):
         grp = g.get('group') if isinstance(g.get('group'), list) else ['', '', '']
@@ -384,7 +447,7 @@ def _episode1_divergence(data):
     bshtml = ''.join(bs) or '<li>none at the min-n bar</li>'
     smean = summ.get('meanAbsEdgePp') or 0
     # [EP2-10] Structural cross-tab: league-family × market-class, top 10 by
-    # exploitability. Fail-open: pre-EP2-10 artifacts carry no such key and
+    # divergence score. Fail-open: pre-EP2-10 artifacts carry no such key and
     # render exactly as before (no empty table, no invented pattern).
     _matrix = div.get('byFamilyMatrix') or []
     _mrows = []
@@ -401,13 +464,40 @@ def _episode1_divergence(data):
         _matrix_html = (
             '<p><b>Structural patterns — family × class (top 10):</b></p>'
             '<table><thead><tr><th>League family</th><th>Market class</th>'
-            '<th>n</th><th>Mean|edge| pp</th><th>Exploit.</th></tr></thead><tbody>'
+            '<th>n</th><th>Mean|edge| pp</th><th>Divergence</th></tr></thead><tbody>'
             + ''.join(_mrows) + '</tbody></table>'
         )
     else:
         _matrix_html = ''
+    # [2026-10-03 P6 X6] State the limit of the evidence, above the table that
+    # people read the number off. Measured on the frozen 2026-10-02 slate this
+    # artifact carries NO settled hit-rate for ANY group, so the column says
+    # "not measured" 20 times and this line says why. Divergence is a
+    # measurement of where the model and the book disagree about SIZE; it is
+    # not, on this evidence, a statement that anyone is pricing anything
+    # wrongly, and it certainly is not a licence to call it exploitable.
+    if hits:
+        _hit_note = (
+            f'<b>Realised hit-rate is reported for {len(hits)} group(s)</b>, each at '
+            f'n &ge; {MIN_CALIB_N} settled rows. Every group below that n reads '
+            '&ldquo;not measured&rdquo;: a rate fitted on a handful of rows is a '
+            'number, not a finding. Divergence itself is still a measurement of '
+            'size, not evidence that a price is exploitable.'
+        )
+    else:
+        _hit_note = (
+            f'<b>No settled hit-rate is recorded for any group on this run.</b> The '
+            'settlement ledger keys rows by market type and league NAME; this table '
+            'groups by market class &times; league family &times; market label, so the '
+            'join needed to compute a per-group realised rate does not exist. Nothing '
+            'is estimated to fill the gap, and a rate below n = ' + str(MIN_CALIB_N) +
+            ' would be published as &ldquo;not measured&rdquo; rather than shown. '
+            '&ldquo;Divergence&rdquo; is n &times; mean|edge| &mdash; a size statistic '
+            'used to order this table, not a realised return. It is not evidence that '
+            'anyone&rsquo;s pricing is exploitable.'
+        )
     return (
-        '<div class="summary"><h2>Mispricing Report — model vs book ('
+        '<div class="summary"><h2>Model–market divergence ('
         + esc(str(div.get('mode', ''))) + ')</h2>'
         + '<p><b>' + str(div.get('candidatesExamined', 0)) + '</b> priced · mean|edge| <b>'
         + str(round(smean * 10) / 10) + 'pp</b> · <b>'
@@ -415,11 +505,13 @@ def _episode1_divergence(data):
         + str(div.get('strongBlindSpotCount', 0)) + ' strong) · bars blind over '
         + str(bars.get('blindSpotPp', 10)) + 'pp, strong over '
         + str(bars.get('strongPp', 15)) + 'pp, minN='
-        + str(bars.get('minN', 3)) + '. The durable edge map: evidence about the book,'
-        + ' never a seat input.</p>'
-        + '<p><b>Most exploitable groups (top 20):</b></p>'
+        + str(bars.get('minN', 3)) + '. Where the model and the book disagree about '
+        + 'size. Report-only evidence about the book, never a seat input.</p>'
+        + '<p class="section-note">' + _hit_note + '</p>'
+        + '<p><b>Largest divergences (top 20):</b></p>'
         + '<table><thead><tr><th>Market class</th><th>League family</th><th>Market</th>'
-        + '<th>n</th><th>Mean edge pp</th><th>Exploit.</th></tr></thead><tbody>'
+        + '<th>n</th><th>Mean edge pp</th><th>Divergence</th>'
+        + '<th>Realised hit-rate</th></tr></thead><tbody>'
         + body + '</tbody></table>'
         + _matrix_html
         + '<p><b>Blind spots:</b></p><ul>' + bshtml + '</ul></div>'
@@ -528,6 +620,132 @@ def _evaluated_ids_for(raw):
     return ids
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+# [2026-10-03 P6 Task 1] Embedded payloads ship COMPRESSED, not inlined
+# ═══════════════════════════════════════════════════════════════════════════
+# The card's bulk is not the board — it is the per-fixture evidence. Measured
+# on the frozen 2026-10-02 slate (201 fixtures analysed, 7,389,707 B):
+#
+#     2,934,087 B  39.7%   224 raw scrape-JSON islands (mean 13,031 B)
+#       618,956 B   8.4%   668 catch-all stats blocks, also compact JSON
+#     1,221,069 B  16.5%   the engine-evaluated market rows (HTML, not JSON)
+#       22,336 B   0.3%   the picks table itself
+#
+# The two JSON layers are ~3.55 MB of a document that no reader reads as text,
+# so they are gzipped HERE, at build time, and inflated in the PAGE by
+# DecompressionStream — a browser-native API, so there is no dependency, no
+# bundler and nothing to ship in the delivery path. The renderer is the only
+# thing that ever compresses; the browser only decompresses.
+#
+# WHY base64: the artifact is ONE utf-8 file, so compressed bytes have to ride
+# inside it as text. base64 is the text encoding every browser also decodes
+# natively (atob), which keeps the page script four functions long. Its cost is
+# a fixed 4/3 expansion, which is why pack_payload() measures instead of
+# assuming. Measured on the frozen golden slate after this change (reported by
+# the renderer's own QC, read back off the document):
+#
+#     892 payloads   3,212,361 B plain -> 928,585 B embedded   (28.9%)
+#     card          7,389,707 B       -> 4,852,759 B           (-34.3%)
+#
+# EMBEDDING SAFETY. The base64 alphabet is [A-Za-z0-9+/=]: it contains no '<',
+# '>' or '&' at all, so `</script>` (and `</`, and `<!--`) CANNOT appear in an
+# encoded payload by construction. That is strictly stronger than the old
+# `</` -> `<\/` escape, which worked only because the payload was trusted
+# enough to escape. A payload gzip cannot help (a few hundred bytes) falls back
+# to the HTML-escaped plain text, where '<' becomes '&lt;' — also
+# breakout-proof. Both branches are asserted in
+# tools/test_render_top39_html.py, and the build asserts the alphabet itself.
+PAYLOAD_ENCODING = 'gzip+b64'
+B64_ALPHABET = frozenset(
+    'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/='
+)
+
+#: A payload layer counts as compressed only if the encoded markup is at most
+#: this fraction of the plain utf-8 bytes it replaces. Asserted at build time so
+#: "compressed" can never quietly become "bigger than before".
+PAYLOAD_MAX_RATIO = 0.75
+
+
+def pack_payload(text):
+    """Compress `text` for embedding. Returns (body, encoding, raw_bytes).
+
+    `body` is what goes inside the element: base64(gzip(utf-8(text))) when that
+    is SMALLER than the plain text, otherwise the HTML-escaped plain text. The
+    second branch matters: 223 of the 668 catch-all blocks on the golden slate
+    are a few hundred bytes, where gzip's header costs more than it saves, and
+    making a payload bigger in order to compress it would be a regression.
+
+    `raw_bytes` is the size of the uncompressed payload, carried in a data
+    attribute so the page can report what it failed to show (see the fallback
+    branch of the island hydrator) without having to guess.
+    """
+    raw = text.encode('utf-8')
+    # mtime=0 so the same payload always compresses to the same bytes: the card
+    # is hashed into its QC artifact, and a build must be reproducible.
+    packed = base64.b64encode(gzip.compress(raw, 9, mtime=0)).decode('ascii')
+    if len(packed) >= len(raw):
+        return esc(text), 'plain', len(raw)
+    return packed, PAYLOAD_ENCODING, len(raw)
+
+
+def payload_pre(text, css_class):
+    """A <pre> carrying one payload, compressed when that helps.
+
+    The element is a <pre>, not a <script type="application/json">, on purpose:
+    a script island renders NOTHING, so a browser that cannot inflate it would
+    show the reader an empty block and let them conclude the data was dropped.
+    Here the encoded bytes are visible text until the page replaces them with
+    the decompressed JSON in place — so the content is on screen in both the
+    working and the degraded case, and the degradation is loud rather than
+    silent.
+    """
+    body, enc, raw_bytes = pack_payload(text)
+    return (
+        f'<pre class="{css_class}" data-oracle-payload="{enc}" '
+        f'data-oracle-bytes="{raw_bytes}">{body}</pre>'
+    )
+
+
+def _payload_stats(html_doc):
+    """(raw_bytes, embedded_bytes, encoding_safe, found) for the card's payloads.
+
+    Read back out of the DOCUMENT rather than accumulated in a counter, so the
+    numbers are the ones a reader would measure and a template that stopped
+    emitting a payload cannot report a healthy total.
+
+    `found` is how many payload elements this walk actually matched, which the
+    caller compares against the number of markers in the document. Without that
+    the walk would quietly measure NOTHING — and a walk that finds nothing
+    reports a perfectly healthy zero — if payload_pre ever emitted its
+    attributes in a different order.
+    """
+    raw = 0
+    embedded = 0
+    found = 0
+    safe = True
+    for m in re.finditer(
+        r'<pre class="([^"]*)" data-oracle-payload="([^"]*)" '
+        r'data-oracle-bytes="(\d+)">(.*?)</pre>',
+        html_doc,
+        re.DOTALL,
+    ):
+        found += 1
+        body = m.group(4)
+        raw += int(m.group(3))
+        embedded += len(body.encode('utf-8'))
+        if m.group(2) == PAYLOAD_ENCODING:
+            # Alphabet, not a spot check: every character of every encoded
+            # payload is inside [A-Za-z0-9+/=], so no '<', '>' or '&' exists in
+            # the encoded stream and no breakout sequence can be constructed.
+            if not body or set(body) - B64_ALPHABET:
+                safe = False
+        elif '<' in body or '>' in body:
+            # The plain branch is HTML-escaped, so a literal '<' surviving here
+            # would mean the escaping was bypassed.
+            safe = False
+    return raw, embedded, safe, found
+
+
 def write_catalogue_sibling(data, out):
     """[R2] The COMPLETE per-fixture catalogue, gzipped, on the host only.
 
@@ -536,7 +754,6 @@ def write_catalogue_sibling(data, out):
     retrievable artifact rather than as 7MB inside a Telegram document. Written
     next to the HTML; NEVER sent.
     """
-    import gzip as _gzip
     raw_fixtures = data.get('rawFixtures') or []
     payload = {
         'date': data.get('date'),
@@ -553,7 +770,7 @@ def write_catalogue_sibling(data, out):
         ],
     }
     path = os.path.splitext(out)[0] + '-catalogue.json.gz'
-    with _gzip.open(path, 'wt', encoding='utf-8') as fh:
+    with gzip.open(path, 'wt', encoding='utf-8') as fh:
         json.dump(payload, fh, separators=(',', ':'), ensure_ascii=False, default=str)
     return path
 
@@ -2354,10 +2571,16 @@ def main():
         zero renderer changes.
 
         [2026-09-05 Phase 6] Each field renders as its own collapsed <details>
-        carrying the FULL pretty-printed value — the old json.dumps(...)[:600]
+        carrying the FULL value — the old json.dumps(...)[:600]
         slice silently dropped data and produced unreadable gibberish rows.
         (The machine-readable compact dump below always carried everything;
-        the pretty layer now keeps it too.)"""
+        the pretty layer now keeps it too.)
+
+        [2026-10-03 P6 Task 1] The value is COMPRESSED (see pack_payload) rather
+        than inlined: these 668 blocks were 618,956 escaped bytes — 8.4% of the
+        card — and a <pre> the reader opens to read JSON is exactly the payload
+        that should not be paying for the document. The block still shows the
+        value: the page inflates it in place the first time it is opened."""
         extras = {k: v for k, v in (stats or {}).items() if k not in HAND_RENDERED_STATS and v not in (None, {}, [], '')}
         if not extras:
             return ''
@@ -2378,7 +2601,8 @@ def main():
                 pretty = str(v)
             out.append(
                 f'<details class="fr-raw-details fr-extra"><summary>{esc(k)}</summary>'
-                f'<pre class="fr-extra-pre">{esc(pretty)}</pre></details>'
+                f'{payload_pre(pretty, "fr-extra-pre")}'
+                '</details>'
             )
         out.append('</div>')
         return ''.join(out)
@@ -2387,22 +2611,30 @@ def main():
         """The engine-evaluated scrape payload embedded per fixture.
 
         [2026-09-05 Phase 0 — size fix] The dump is COMPACT JSON
-        (separators=(",",":")) inside a <script type="application/json"> block
-        instead of an HTML-escaped indented <pre>: html.escape inflated quotes
-        5x and indent=1 added ~30% - together they tripled the artifact
-        (54.7MB > the 50MB Telegram cap on full-slate days). Each LESS-THAN
-        + SOLIDUS sequence is escaped (a legal JSON escape) and immune to
-        script/details breakout.
+        (separators=(",",":")) instead of an HTML-escaped indented <pre>:
+        html.escape inflated quotes 5x and indent=1 added ~30% - together they
+        tripled the artifact (54.7MB > the 50MB Telegram cap on full-slate
+        days).
 
-        [2026-10-02 overhaul R2 — size budget] The same block was ALSO the
-        reason the card was 16-20MB: `odds.allMarkets` is the bookmaker's FULL
-        catalogue (421 markets/fixture on the 2026-10-02 slate, of which the
-        engine evaluates ~40-60), and it was embedded for all 224 fixtures at
-        7.27MB. We now embed only the markets the engine actually evaluated
-        (EVALUATED_MARKET_IDS, plus every id the fixture's own board row named)
-        and write the complete catalogue to a SIBLING gzipped artifact that
-        stays on disk and is never sent. Nothing the engine priced is lost; the
-        reader who wants the raw 421-market catalogue has a documented file.
+        [2026-10-02 overhaul R2 — size budget] `odds.allMarkets` is the
+        bookmaker's FULL catalogue (421 markets/fixture on the 2026-10-02 slate,
+        of which the engine evaluates ~40-60), and embedding it for all 224
+        fixtures was 7.27MB. We embed only the markets the engine actually
+        evaluated (EVALUATED_MARKET_IDS, plus every id the fixture's own board
+        row named) and write the complete catalogue to a SIBLING gzipped
+        artifact that stays on disk and is never sent.
+
+        [2026-10-03 P6 Task 1 — compression] The island is gzipped at BUILD time
+        and inflated in the PAGE by DecompressionStream (see pack_payload and
+        the hydrator in the card's own script). Measured on the golden slate:
+        2,918,855 B of island JSON became 793,680 B of markup (27.2%) — the
+        largest single line item in the card, removed without removing a byte of
+        evidence. All 224 round-trip byte-identically.
+
+        The old `</` escape (rewritten as a JSON solidus escape) is GONE and is
+        not needed: the base64 alphabet cannot express '<', so `</script>` cannot
+        occur in the encoded stream. That is a stronger guarantee than escaping
+        a payload you have to trust.
 
         `evaluated_ids` is the union of market ids this fixture's board row /
         candidate set referenced, so a market type the engine added after this
@@ -2428,9 +2660,6 @@ def main():
             dump = json.dumps(slim, ensure_ascii=False, separators=(',', ':'), default=str)
         except Exception:
             dump = str(slim)
-        # Sanitise for <script> embedding: "<\/" is valid JSON and cannot close
-        # the script element. (Also covers the literal "</script" case.)
-        dump = dump.replace('</', '<\\/')
         omitted = (slim.get('odds') or {}).get('allMarketsOmitted') if isinstance(slim.get('odds'), dict) else None
         note = (
             f' — {omitted:,} unevaluated catalogue markets are in '
@@ -2440,7 +2669,7 @@ def main():
         return (
             '<details class="fr-raw-details"><summary>Scrape JSON — every market the engine evaluated'
             f'{esc(note)}</summary>'
-            f'<script type="application/json" class="fr-rawjson-compact">{dump}</script>'
+            f'{payload_pre(dump, "fr-rawjson-compact fr-rawjson-pre")}'
             '</details>'
         )
 
@@ -2609,11 +2838,24 @@ def main():
     # [v2-P8 F-09] The bar is a conjunction — display BOTH numbers plus the
     # basis/confidence. Read from docs/strong_bar_calibration.json (written by
     # tools/calibrate_strong_bar.py); absent file ⇒ 85 / 0.65 fallback.
+    #
+    # [2026-10-03 P6 X18] `ledgerRows` is the SETTLED-ROW COUNT THE THRESHOLD WAS
+    # FITTED ON — the bar's own basis, and the number R4 gates on. Two rules, both
+    # in the safe direction:
+    #   * a non-integer (a string, a float, a bool, a missing key) counts as 0,
+    #     so a malformed calibration file HIDES the bar instead of inventing one;
+    #   * the fallback branch keeps n = 0, so a missing file also hides it.
+    # There is no path by which the bar publishes on an unverified count.
     try:
         _bar_raw = json.load(open(os.path.join(os.getcwd(), 'docs', 'strong_bar_calibration.json'), encoding='utf-8'))
         _bar_overall = _bar_raw.get('overall_gt', 85)
         _bar_prob = _bar_raw.get('prob_gt', 0.65)
-        _bar_n = _bar_raw.get('ledgerRows', 0)
+        _bar_n_raw = _bar_raw.get('ledgerRows')
+        _bar_n = (
+            _bar_n_raw
+            if isinstance(_bar_n_raw, int) and not isinstance(_bar_n_raw, bool) and _bar_n_raw >= 0
+            else 0
+        )
         _bar_conf = _bar_raw.get('confidence', 'fallback')
     except (OSError, ValueError, AttributeError):
         _bar_overall, _bar_prob, _bar_n, _bar_conf = 85, 0.65, 0, 'fallback'
@@ -3003,6 +3245,25 @@ def main():
     # The "Strongly Rec" chip used to print a threshold derived from a handful of
     # settled rows as if it were a finding. Under R4 the verdict text is replaced
     # by the size of its own basis.
+    #
+    # [2026-10-03 P6 X18] One leak survived R4: the verdict table below quotes
+    # each row's `classification` verbatim, so a "STRONGLY Recommended" label
+    # still reached the reader on a 36-row basis. A label that says the bar was
+    # cleared IS the bar, so it is withheld too. Only the bar-bearing labels are
+    # withheld — descriptive tiers ("Viable / Conservative", "Avoid") assert
+    # nothing about a threshold and stay visible.
+    _BAR_BEARING_LABELS = frozenset({'strongly recommended', 'recommended'})
+
+    def _cls_cell(label):
+        if _bar_n >= MIN_BAR_SETTLED_ROWS:
+            return esc(label)
+        if str(label or '').strip().lower() in _BAR_BEARING_LABELS:
+            return (
+                '<span class="chip chip-warn">bar withheld &mdash; n = '
+                f'{_bar_n} of {MIN_BAR_SETTLED_ROWS}</span>'
+            )
+        return esc(label)
+
     if _bar_n < MIN_BAR_SETTLED_ROWS:
         _bar_line = (
             f'(calibrating — n = {_bar_n} settled rows, below the {MIN_BAR_SETTLED_ROWS} '
@@ -3041,7 +3302,7 @@ def main():
           <td class="vt-rank">{vt.get('rank','')}</td>
           <td class="vt-mkt">{esc(vt.get('market',''))}</td>
           <td class="vt-prob">{esc(vt.get('probabilityScore',''))}</td>
-          <td class="vt-cls">{esc(vt.get('classification',''))}</td>
+          <td class="vt-cls">{_cls_cell(vt.get('classification',''))}</td>
           <td class="vt-diff">{vt.get('modelMarketDiff', 0):+.1f}%</td>
           <td class="vt-why">{esc(vt.get('why',''))}</td>
         </tr>""")
@@ -3572,6 +3833,12 @@ tbody tr:hover{{background:var(--surface)}}
 .fr-extra-pre{{white-space:pre-wrap;word-break:break-word;font-size:10px;line-height:1.4;margin:4px 0;max-height:280px;overflow-y:auto}}
 .fr-market-row{{padding:2px 0 2px 14px;border-bottom:1px solid var(--border);line-height:1.35}}
 .fr-rawjson pre{{white-space:pre-wrap;word-break:break-word;background:var(--surface2);padding:6px;border-radius:4px;margin:4px 0;font-size:10px;max-height:500px;overflow:auto}}
+/* [2026-10-03 P6] The compressed islands ARE the <pre>, so the old `.fr-rawjson
+   pre` rule no longer matches them. Same box, now keyed on the element itself,
+   plus the fallback warning the hydrator appends when it cannot inflate. */
+.fr-rawjson-pre{{white-space:pre-wrap;word-break:break-word;background:var(--surface2);padding:6px;border-radius:4px;margin:4px 0;font-size:10px;max-height:500px;overflow:auto}}
+.fr-payload-note{{display:block;margin:4px 0;padding:4px 8px;border-left:3px solid var(--amber);background:var(--surface2);color:var(--amber);font-size:10.5px;line-height:1.4}}
+.fr-dim{{color:var(--dim);font-size:10px}}
 .fr-engine{{margin:8px 0 0;border-left:3px solid var(--blue);padding-left:8px}}
 .fr-engine.muted{{border-left-color:var(--border);color:var(--dim);font-size:11px}}
 .slip{{margin:10px 0}}
@@ -3766,6 +4033,73 @@ document.addEventListener('click', function (e) {{
     setTimeout(function () {{ t.textContent = old; }}, 1200);
   }}
 }});
+
+// ORACLE payload islands [2026-10-03 P6 Task 1]. The per-fixture scrape JSON
+// ships as base64(gzip) - see pack_payload() in render_top39_html.py - because
+// those islands were 40% of the card and nobody reads 13KB of JSON as text.
+// Inflation is browser-native (DecompressionStream, no dependency, no bundler);
+// compression happened once, at build time, and never happens here.
+//
+// Islands hydrate the first time their <details> is opened, so a 224-fixture
+// slate does not inflate 224 streams on page load. A 'plain' payload is not
+// compressed, so it needs no work at all.
+//
+// FALLBACK, and it is deliberately LOUD: if DecompressionStream is missing the
+// encoded bytes are NOT removed and the block is NOT blanked - they stay
+// exactly where they are, as visible text, and a warning is appended naming the
+// byte count and how to recover it. A payload that silently vanished would be
+// worse than a large one: the reader would conclude the evidence was dropped.
+(function () {{
+  function b64ToBytes(b64) {{
+    var bin = atob(b64);
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }}
+  function warn(el, msg) {{
+    var note = document.createElement('span');
+    note.className = 'fr-payload-note';
+    note.textContent = msg;
+    if (el.parentNode) el.parentNode.insertBefore(note, el.nextSibling);
+  }}
+  function inflate(el) {{
+    if (el.getAttribute('data-oracle-payload') !== 'gzip+b64') return;
+    var bytes = Number(el.getAttribute('data-oracle-bytes')) || 0;
+    if (typeof DecompressionStream !== 'function') {{
+      warn(el, 'This browser has no DecompressionStream, so the ' +
+        bytes.toLocaleString() + ' bytes of JSON stay encoded as base64(gzip) ' +
+        'below - nothing has been dropped. Recover them with base64 -d | gunzip.');
+      return;
+    }}
+    var src;
+    try {{
+      src = new Blob([b64ToBytes(el.textContent.trim())]).stream();
+    }} catch (e) {{
+      warn(el, 'Could not read the encoded payload (' + e + '); it is intact below.');
+      return;
+    }}
+    new Response(src.pipeThrough(new DecompressionStream('gzip'))).text().then(
+      function (text) {{ el.textContent = text; }},
+      function (err) {{
+        warn(el, 'Inflate failed (' + err + ') - the encoded payload is intact ' +
+          'below and is recoverable with base64 -d | gunzip.');
+      }}
+    );
+  }}
+  function hydrate(el) {{
+    if (el.getAttribute('data-oracle-done')) return;
+    el.setAttribute('data-oracle-done', '1');
+    inflate(el);
+  }}
+  var islands = document.querySelectorAll('pre[data-oracle-payload]');
+  Array.prototype.forEach.call(islands, function (el) {{
+    var box = el.closest ? el.closest('details') : null;
+    if (!box || box.open) {{ hydrate(el); return; }}
+    box.addEventListener('toggle', function () {{
+      if (box.open) hydrate(el);
+    }});
+  }});
+}})();
 </script>
 </body></html>"""
 
@@ -3848,6 +4182,16 @@ document.addEventListener('click', function (e) {{
             pass
     _deliverable_bytes = _part_bytes or [_artifact_bytes]
     _all_parts_fit = all(b < 50 * 1024 * 1024 for b in _deliverable_bytes)
+    # [2026-10-03 P6 Task 1] Measure the compression out of the rendered document
+    # rather than out of a counter the renderer kept, so the QC number is the
+    # one a reader would measure off the file.
+    (
+        _payload_raw_bytes,
+        _payload_embedded_bytes,
+        _payload_encoding_safe,
+        _payload_found,
+    ) = _payload_stats(html_doc)
+    _payload_markers = html_doc.count('data-oracle-payload="')
     qc = {
         'date': date,
         'artifact': out,
@@ -3868,11 +4212,30 @@ document.addEventListener('click', function (e) {{
             # engine-evaluated catalogue, and a text-keyed assertion silently
             # started reporting FALSE for a block that is present on all 224.
             'rawJsonDumpRendered': (len(raw_fixtures) == 0) or (html_doc.count('fr-rawjson-compact') >= len(raw_fixtures)),
-            # [2026-09-05 Phase 0] every raw dump is a compact <script
-            # type="application/json"> block (no indented <pre> inflation).
+            # [2026-10-03 P6 Task 1] every raw dump is a COMPRESSED <pre>
+            # payload (base64 gzip, inflated in the page by DecompressionStream)
+            # instead of an inlined JSON blob, and the encoded markup really is
+            # smaller than the plain bytes it replaces — otherwise "compressed"
+            # would be a claim rather than a measurement. The old inflated
+            # `<div class="fr-rawjson"><pre>` form must stay gone.
             'rawDumpCompact': (len(raw_fixtures) == 0) or (
-                html_doc.count('type="application/json"') >= len(raw_fixtures)
+                html_doc.count('fr-rawjson-compact') >= len(raw_fixtures)
                 and '<div class="fr-rawjson"><pre>' not in html_doc
+                and (
+                    not _payload_raw_bytes
+                    or _payload_embedded_bytes <= _payload_raw_bytes * PAYLOAD_MAX_RATIO
+                )
+            ),
+            # [2026-10-03 P6 Task 1] Injection safety, asserted on the DOCUMENT:
+            # every character of every encoded payload is inside the base64
+            # alphabet, so `</script>`, `</` and `<!--` cannot occur in an
+            # encoded stream at all, and the plain fallback carries no literal
+            # '<' or '>'. Compression must not have weakened the escaping.
+            # The second half is the same check on the CHECKER: the measurement
+            # walk must have matched every payload the document declares, or it
+            # measured nothing and "safe" would be a vacuous true.
+            'payloadEncodingIsBreakoutSafe': (
+                _payload_encoding_safe and _payload_found == _payload_markers
             ),
             # [2026-09-12 — split-aware] EVERY deliverable part must fit
             # Telegram's 50MB document cap. The single page may exceed it —
@@ -3905,6 +4268,16 @@ document.addEventListener('click', function (e) {{
             'noBarTextOnThinBasis': (_bar_n >= MIN_BAR_SETTLED_ROWS) or (
                 'Strongly Rec' not in html_doc
             ),
+            # [2026-10-03 P6 X18] …and no bar-bearing CLASSIFICATION LABEL in the
+            # verdict table either. Read out of the DOM, not out of the renderer,
+            # so a template that stopped calling _cls_cell fails the build.
+            'noBarVerdictLabelsOnThinBasis': (_bar_n >= MIN_BAR_SETTLED_ROWS) or (
+                not re.search(
+                    r'<td class="vt-cls">\s*(?:STRONGLY\s+)?Recommended',
+                    html_doc,
+                    re.IGNORECASE,
+                )
+            ),
             # The board is a ceiling, never padded.
             'boardUnderCeiling': len(top39) <= int(ceiling),
         },
@@ -3922,14 +4295,26 @@ document.addEventListener('click', function (e) {{
             'catalogueSiblingBytes': (
                 os.path.getsize(_catalogue_path) if _catalogue_path and os.path.exists(_catalogue_path) else None
             ),
+            # [2026-10-03 P6 Task 1] What the embedded payloads cost now versus
+            # what they cost inlined. Reported, not gated — the gated half is
+            # rawDumpCompact above, which fails if the ratio ever regresses.
+            'embeddedPayloads': len(re.findall(r'data-oracle-payload="', html_doc)),
+            'embeddedPayloadRawBytes': _payload_raw_bytes,
+            'embeddedPayloadEncodedBytes': _payload_embedded_bytes,
+            'embeddedPayloadRatio': (
+                round(_payload_embedded_bytes / _payload_raw_bytes, 4)
+                if _payload_raw_bytes else None
+            ),
             # [2026-10-02 R2] The 6MB DESIGN budget is the TARGET; the BUILD GATE
             # is 8MB, which is what the plan specifies ("QC assertion in the
             # renderer fails the build above 8 MB"). Measured on the frozen
-            # 2026-10-02 slate after the catalogue slimming: 15.99MB -> 6.86MB.
-            # The residual 0.86MB is the per-fixture STATS and
-            # engine-evaluated-markets rendering the reader actually opens; the
-            # duplicate-catalogue copies are gone. Reported, not gated, so the
-            # number stays visible instead of being quietly redefined.
+            # 2026-10-02 slate: 15.99MB -> 7.39MB after the catalogue slimming,
+            # then to ~4.9MB after P6 compressed the embedded payloads. The
+            # residual is the per-fixture STATS and engine-evaluated-markets
+            # RENDERING (HTML rows the reader actually reads); the duplicate
+            # catalogue copies and the inlined JSON are both gone. Reported,
+            # not gated, so the number stays visible instead of being quietly
+            # redefined.
             'htmlBytesUnder6MbDesignBudget': _artifact_bytes <= _SIZE_BUDGET_BYTES,
             'htmlBytesVs6MbBudget': round(_artifact_bytes / _SIZE_BUDGET_BYTES, 3),
             # The 8MB gate is the one that FAILS the build; report the margin
