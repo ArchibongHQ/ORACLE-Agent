@@ -119,6 +119,22 @@ census
 provenance
 floor
 favour
+dormant
+real
+main
+never
+one-market
+multi-leg
+outrank
+totals
+specifier
+granular
+shipped
+quarantined
+informational
+untagged
+possession
+support
 
 # ── reporting words the report defines in its glossary ──────────────────────
 # Each of these gets a definition sentence in the Glossary panel, so the reader

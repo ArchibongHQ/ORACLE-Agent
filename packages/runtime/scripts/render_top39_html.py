@@ -2467,10 +2467,12 @@ blockquote.fr-commentary{{margin:4px 0;padding:4px 10px;border-left:3px solid va
 
 <div class="summary">
   <h2>Exec Summary</h2>
-  <p><b>ORACLE found {len(top39)} markets on {fixture_count} different matches.</b> ORACLE sorts these from the best to the worst. The matches come from SportyBet for {date}. ORACLE offers up to 50 matches. ORACLE counts a match with more than 1 market once. ORACLE groups the markets for one match. ORACLE delivers all matches when fewer than 50 qualify.</p>
+  <p><b>ORACLE found {len(top39)} markets on {fixture_count} different matches.</b> ORACLE sorts these from the best to the worst. The matches come from SportyBet for {date}. ORACLE offers up to 50 matches.</p>
+  <p>ORACLE counts a match with more than 1 market only once. ORACLE groups the markets for that match. ORACLE delivers all matches when fewer than 50 qualify.</p>
   <p>The model probability comes from the ORACLE market analysis. The bookmaker price is the main check on the model. The sidecar flags support the model. The sidecar flags never change the result.</p>
-  <p><b>Post-mortem gates (v2, 2026-08-07).</b> The model and the market differ by no more than 15 percentage points. The 1X2 model probability must be more than 50 percent. ORACLE does not select BTTS Yes on a Heavy Superior match. ORACLE does not select BTTS No when the Over 2.5 probability is high. ORACLE does not select DC 12 when the draw probability is high. The Away Win market has a draw risk floor. Each row shows its tier badge and any gate flags.</p>
-  <p><b>Simplicity first:</b> one-market selections (1X2, DC, DNB, AH, O/U) outrank multi-leg combinations. ORACLE applies a penalty when a row uses more than 1 data source. <b>Insurance-market focus:</b> DC/DNB/AH priority. Under goals markets are not selected. ORACLE uses a positive Asian Handicap instead.</p>
+  <p><b>Post-mortem gates (v2, 2026-08-07).</b> The model and the market differ by no more than 15 percentage points. The 1X2 model probability must be more than 50 percent.</p>
+  <p>ORACLE does not select BTTS Yes on a Heavy Superior match. ORACLE does not select BTTS No when the Over 2.5 probability is high. ORACLE does not select DC 12 when the draw probability is high. The Away Win market has a draw risk floor. Each row shows its tier badge and any gate flags.</p>
+  <p><b>Simplicity first:</b> a market that pays on 1 outcome (1X2, DC, DNB, AH, O/U) scores higher than a combination of 2 markets. ORACLE applies a penalty when a row uses more than 1 data source. <b>Insurance-market focus:</b> DC/DNB/AH come first. ORACLE does not select Under goals markets. ORACLE uses a positive Asian Handicap instead.</p>
   <div class="kpi">
     <span>✅ Positive EV: {n_positive_ev}/{len(top39)}</span>
     <span>🚩 ≥3 flags: {n_flags3}/{len(top39)}</span>
@@ -2538,7 +2540,9 @@ blockquote.fr-commentary{{margin:4px 0;padding:4px 10px;border-left:3px solid va
 
 {glossary_html}
 
-<p class="meta">Sources: the SportyBet sidecar (.tmp/fixtures/sportybet_today.json) and the ORACLE market engine (packages/engine/src/marketsV3/oracleBetMarketEngine.ts). One pass produces the selections, the per-fixture flags, the absolute-selection blocks, the model and market panels, the news checks and the data-gap list. The consensus method comes from the oracle-bet-candidates skill. The post-mortem is dated 2026-08-07. The engine consolidation is dated 2026-08-25.</p>
+<p class="meta">Sources: the SportyBet sidecar (.tmp/fixtures/sportybet_today.json) and the ORACLE market engine (packages/engine/src/marketsV3/oracleBetMarketEngine.ts).</p>
+  <p class="meta">One pass produces the selections, the per-fixture flags, the absolute-selection blocks, the model and market panels, the news checks and the data-gap list.</p>
+  <p class="meta">The consensus method comes from the oracle-bet-candidates skill. The post-mortem is dated 2026-08-07. The engine consolidation is dated 2026-08-25.</p>
 </div></body></html>"""
 
     # [2026-10-02 STE] Stamp every text-bearing element with the kind the
