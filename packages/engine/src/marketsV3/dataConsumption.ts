@@ -543,7 +543,15 @@ export function deriveDataConsumption(fx: OracleEngineFixture): DataConsumptionS
       // caught the divergence (engine G9 vs re-derived G8). Both paths now read
       // screened boxes, so the counter and its independent re-derivation agree.
       const rmdRaw = st["recentMatchDetails"] as MdScreenInput | null | undefined;
-      const screened = screenMatchDetails(rmdRaw ?? null);
+      // [2026-10-03 overhaul X15] PARITY PAIR with
+      // packages/runtime/src/validationHarness.ts `rederiveConfluence`. Both sides
+      // must screen identically or V-1 false-fails the board on exactly the
+      // fixtures X15 exists to clean. `recentMatchDetails` carries only
+      // {home, away}, so the league has to travel with it for the senior's-vs-
+      // youth/women carve-out to be reachable at all.
+      const screened = screenMatchDetails(
+        rmdRaw == null ? null : { ...rmdRaw, league: fx.league ?? "" }
+      );
       const shAvg = (
         side: Array<{ gf?: number; htGf?: number | null; htGfInferred?: boolean }> | undefined
       ): number | null => {

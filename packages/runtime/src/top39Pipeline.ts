@@ -28,8 +28,15 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { parseStrongBar, resetStrongBar, setStrongBar, varianceBandFor } from "@oracle/engine";
+import {
+  parseStrongBar,
+  resetStrongBar,
+  setStrongBar,
+  sideOfMarket,
+  varianceBandFor,
+} from "@oracle/engine";
 import { bindStakeGrade, gradeRow, strengthIndex, tallyScoreToCount } from "./confidenceGrade.js";
+import { type CaptionSlip, formatDeliveryCaption, formatNoBetCaption } from "./deliveryCaption.js";
 import { splitHtmlIntoParts, TELEGRAM_HTML_BUDGET_BYTES } from "./fixtureWorkbook.js";
 import { buildGovernance } from "./governance.js";
 import {
@@ -42,7 +49,6 @@ import {
 import { kickoffGateCensus, stampKickoffGateRow } from "./kickoffGate.js";
 import { buildLearningRows } from "./learningLoop.js";
 import { buildSlipPolicy, buildSlipTicketPicks, resolveSlipPolicyMode } from "./slipPolicy.js";
-import { type CaptionSlip, formatDeliveryCaption, formatNoBetCaption } from "./deliveryCaption.js";
 import {
   deterministicSample,
   extractPriceCatalogue,
@@ -627,8 +633,12 @@ export interface Top39PipelineResult {
     hitProbFair: number | null;
     evModel: number;
   }>;
-  /** 0 qualifying picks ⇒ the B4 NO-BET card. A successful delivery. */
+  /** 0 qualifying picks ⇒ the B4 NO-BET card. A successful delivery.
+   *  [2026-10-03 X5] Measured on the SHIPPED board, so a quarantine that
+   *  empties the board reads as a no-bet day rather than an empty card. */
   noBet: boolean;
+  /** [2026-10-03 X5] Why the board is empty (absent when rows shipped). */
+  noBetCause?: string;
 }
 
 function loadCalibrationFactor(root: string): number | undefined {
@@ -647,6 +657,62 @@ function loadCalibrationFactor(root: string): number | undefined {
  *  engine's board ceiling, the delivered code's leg cap and the caption's
  *  "max N" all read this one constant so they cannot drift apart. */
 export const BOARD_MAX_PICKS = 39;
+
+// ── [2026-10-03 X5] NO-BET state after the validation gate ────────────────────
+// Pure (test seam). The gate can withhold rows, so "did we ship a card?" can no
+// longer be read off the engine's `noBet` flag alone: the engine selected rows
+// and a quarantine removed them all, which IS a no-bet day. This resolves the
+// SHIPPED board's no-bet state and always states a cause for an empty board —
+// an empty card is a decision with a reason, never a silent hole.
+
+export interface NoBetInput {
+  /** Rows that survived the gate and ship. */
+  shippedRows: number;
+  /** Rows the engine selected (pre-gate). */
+  selectedRows: number;
+  /** Rows withheld by the quarantine. */
+  withheldRows: number;
+  /** The engine's own no-bet flag (selection-level). */
+  engineNoBet: boolean;
+  /** The reason codes behind the withheld rows, if known. */
+  codes?: readonly string[];
+}
+
+export interface NoBetState {
+  noBet: boolean;
+  /** Human reason for the empty board; null when rows shipped. */
+  cause: string | null;
+}
+
+export function resolveNoBet(input: NoBetInput): NoBetState {
+  if (input.shippedRows > 0) return { noBet: false, cause: null };
+  if (input.withheldRows > 0) {
+    const codes = [...new Set(input.codes ?? [])].sort();
+    return {
+      noBet: true,
+      cause:
+        `all ${input.selectedRows} selected row(s) withheld by the validation harness ` +
+        `quarantine${codes.length > 0 ? ` (${codes.join(", ")})` : ""}`,
+    };
+  }
+  return {
+    noBet: true,
+    cause: input.engineNoBet
+      ? "no qualifying candidates today (engine no-bet)"
+      : "no rows survived selection and gating",
+  };
+}
+
+/** The distinct reason codes behind the withheld rows (for the no-bet cause).
+ *  Reads the harness quarantine block, never invents a code. */
+function withheldRowCodes(
+  harness: HarnessResult | null,
+  withheld: ReadonlyArray<{ home: string; away: string; market: string }>
+): string[] {
+  if (harness == null) return [];
+  const ids = new Set(withheld.map((c) => `${c.home}|${c.away}::${c.market}`));
+  return [...new Set(harness.quarantine.filter((q) => ids.has(q.rowId)).flatMap((q) => q.codes))];
+}
 
 /** R2's four codes, in delivery order. The caption and the pipeline both sort
  *  on this, so an omitted code still prints in its canonical position rather
@@ -988,6 +1054,11 @@ export async function runTop39Pipeline(
         kickoffUtc: (cr.kickoffUtc as string | undefined) ?? null,
         inIndex: ev != null,
         catalogue: detailJson ? extractPriceCatalogue(detailJson) : [],
+        // [2026-10-03 X5] The row's core side, from the ENGINE's own
+        // sideOfMarket — the same law slate.sanityGates counts the side-skew
+        // census with, so a single-side-flood ❌ can name its offending rows
+        // instead of guessing which rows were bad.
+        side: sideOfMarket(String(cr.marketType ?? "")),
         // [EP2-3] Tail-guard stamp rides the candidate row (engine); the
         // divergence seat is never taken (engine-test guard) so the stamp is
         // a constant false the harness verifies.
@@ -1010,6 +1081,10 @@ export async function runTop39Pipeline(
         key: `${cr.home}|${cr.away}`,
         engine: countsOf(cr as unknown as IndexEvent),
         rawStats: (detail ?? null) as Record<string, unknown> | null,
+        // [2026-10-03 overhaul X15] V-1 must apply the SAME plausibility screen
+        // as the engine, including its senior's-vs-youth/women carve-out. Absent
+        // ⇒ UNKNOWN ⇒ fail-open, never a guessed archetype.
+        league: (cr.league as string | undefined) ?? "",
       };
     });
     harness = runValidationHarness({
@@ -1025,6 +1100,24 @@ export async function runTop39Pipeline(
       // decides ENFORCEMENT (board-scope fail-closed + row quarantine).
       v3Blocking: process.env.ORACLE_V3_CHECKLIST_REQUIRED === "true",
       enforce: harnessMode === "live",
+      // [2026-10-03 X5] The engine's Pre-Final Validation checklist + the side
+      // census its side-skew claim is computed from. Before X5 this checklist
+      // reached ONLY the renderer, so a ❌ decorated the card while every
+      // offending row still shipped — the gate had no teeth. Feeding it here
+      // makes it a gate input: a failing claim quarantines its rows (side
+      // flood) or withholds the board (a claim with no row identity), with the
+      // reason recorded on each quarantined row.
+      ...(slate.validationChecks ? { preFinalValidation: slate.validationChecks } : {}),
+      ...(slate.sanityGates
+        ? {
+            preFinalSideCensus: {
+              sideSkew: slate.sanityGates.sideSkew,
+              sideSkewTripped: slate.sanityGates.sideSkewTripped,
+              sideAwayCount: slate.sanityGates.sideAwayCount,
+              sideHomeCount: slate.sanityGates.sideHomeCount,
+            },
+          }
+        : {}),
       // [EP2-3] V-PI / V-DIV / V-NULL census claims ride the same input. Each
       // census is absent when its gate is off (byte-identical release) — the
       // harness renders SKIP for an absent census, never a guessed verdict.
@@ -1138,6 +1231,9 @@ export async function runTop39Pipeline(
     }
     return "off" as const;
   })();
+  // [2026-10-03 X5] The pre-final gate's rows are dropped HERE — after the
+  // harness ran, before every downstream consumer (slips, ranking, booking,
+  // learning, payload, caption). Nothing downstream can re-admit them.
   const boardRows = rendererRows
     .filter((c) => !quarantinedRowIds.has(rowIdOf(c)))
     .map((c) => {
@@ -1159,6 +1255,22 @@ export async function runTop39Pipeline(
       return band == null ? base : { ...base, varianceBand: band };
     });
   const quarantinedRows = rendererRows.filter((c) => quarantinedRowIds.has(rowIdOf(c)));
+  // [2026-10-03 X5] The NO-BET day stays REACHABLE through a quarantine: an
+  // emptied board IS a no-bet day, and the engine's own `slate.noBet` (false —
+  // it did select rows) would otherwise ship an empty board with no stated
+  // reason. `noBetCause` names why whenever rows were withheld.
+  const noBetState = resolveNoBet({
+    shippedRows: boardRows.length,
+    selectedRows: rendererRows.length,
+    withheldRows: quarantinedRows.length,
+    engineNoBet: slate.noBet,
+    codes: withheldRowCodes(harness, quarantinedRows),
+  });
+  const noBet = noBetState.noBet;
+  const noBetCause = noBetState.cause;
+  if (noBet && noBetCause) {
+    process.stdout.write(`[pipeline] NO-BET: ${noBetCause}\n`);
+  }
   // The log reports the DISCOVERED set (shadow discovers without withholding,
   // so the enforced partition above is empty there).
   const discovered = harness?.quarantine ?? [];
@@ -1395,7 +1507,13 @@ export async function runTop39Pipeline(
     verdictTable: slate.verdictTable,
     verdictSummary: slate.verdictSummary,
     sanityGates: slate.sanityGates,
-    noBet: slate.noBet,
+    // [2026-10-03 X5] The SHIPPED board's no-bet truth, not the engine's. When
+    // a gate withholds every selected row, `slate.noBet` is still false (the
+    // engine did select) while `top39` is empty — an empty board claiming it
+    // was not a no-bet day, with no stated cause. `noBetCause` names the reason
+    // so the empty card is explained rather than silent.
+    noBet,
+    noBetCause: noBetCause ?? undefined,
     validationChecks: slate.validationChecks,
     // [2026-08-31 RC5 fix] Veto Census + per-fixture topVetoes — the WHY behind
     // every missing market ships inside the delivered artifact.
@@ -1964,7 +2082,8 @@ export async function runTop39Pipeline(
   const bestRow = rowsForCaption
     .filter((r) => numOf(r.evShip ?? r.ev) != null && (numOf(r.bookOdds ?? r.odds) ?? 0) > 1)
     .sort((a, b) => (numOf(b.evShip ?? b.ev) ?? 0) - (numOf(a.evShip ?? a.ev) ?? 0))[0];
-  const noBet = boardRows.length === 0;
+  // [2026-10-03 X5] `noBet` / `noBetCause` are computed with the quarantine
+  // partition above (post-filter), so a gate-emptied board takes this path.
   const caption = noBet
     ? formatNoBetCaption({
         date,
@@ -2009,6 +2128,7 @@ export async function runTop39Pipeline(
     selectedCount: slate.fixtureCount ?? boardRows.length,
     caption,
     noBet,
+    ...(noBetCause ? { noBetCause } : {}),
     slipCodes: (slipPolicy?.codes ?? []).map((c) => ({
       kind: c.kind,
       label: c.label,
