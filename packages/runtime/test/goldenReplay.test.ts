@@ -4,8 +4,9 @@
  *  `docs/plans/ORACLE_OVERHAUL_PLAN_2026-10-02.md`, so it is pinned to hard
  *  values from the frozen sidecar rather than "it loaded something".
  */
-import { describe, expect, it } from "vitest";
+
 import { existsSync } from "node:fs";
+import { describe, expect, it } from "vitest";
 import {
   buildGoldenIndex,
   GOLDEN_AS_SHIPPED_PATH,

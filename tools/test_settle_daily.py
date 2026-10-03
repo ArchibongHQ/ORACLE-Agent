@@ -81,18 +81,20 @@ def test_golden_day_settles_the_whole_board():
         recorded=_load(RECORDED),
         closing_snapshots=[],
     )
-    # The post-E2 golden-day board carries 10 rows, not the 27 the pre-E2 board
+    # The post-E2 golden-day board carries 9 rows, not the 27 the pre-E2 board
     # did. That drop is the POINT of overhaul E2, not a regression: the de-vigged
     # fair was never reaching the engine, so 25 of the old 27 rows were pricing
     # their edge against the RAW implied probability and clearing S1 on margin
     # that the book had already taken. See the E2 commit for the measurement.
-    # (It moved 11 -> 10 again when the zero-placeholder goals fix landed: one
-    # row had been qualifying on a fixture whose goals were a fabricated 0.0.)
-    assert report["board_rows"] == 10, "the golden-day board carries 10 rows"
+    # It has since moved 11 -> 10 -> 9 as three more fabricated inputs were
+    # removed: a 0/0 goals placeholder beating real league-table data (D4), a
+    # refunded draw counted as a full win (E9), and a 38% phantom AH margin
+    # (F1). Each removal takes a row with it, and each row was phantom.
+    assert report["board_rows"] == 9, "the golden-day board carries 9 rows"
     # Every row is accounted for: settled OR explained. Never silently dropped.
-    assert report["settled"] + report["unsettleable"] == report["legs_total"] == 10
-    assert report["settled"] == 5
-    assert report["wins"] == 3
+    assert report["settled"] + report["unsettleable"] == report["legs_total"] == 9
+    assert report["settled"] == 4
+    assert report["wins"] == 2
     assert report["losses"] == 2
     assert report["pushes"] == 0
     # The 5 unsettleable rows are fixtures with NO recorded result in
@@ -121,7 +123,7 @@ def test_every_slip_is_settled():
     # asserts (`test_only_the_four_r2_slip_kinds`).
     assert kinds == ["full-board", "goals-only", "acca-builder"], kinds
     assert all(s["known_kind"] for s in report["slips"])
-    assert report["slip_legs"] == 24, "10 full board + 9 goals-only + 5 acca"
+    assert report["slip_legs"] == 22, "9 full board + 8 goals-only + 5 acca"
     by_kind = {s["kind"]: s for s in report["slips"]}
     # Every slip here carries at least one leg whose fixture has no recorded
     # result, so none of them gets a verdict. A slip is UNSETTLED as a whole when

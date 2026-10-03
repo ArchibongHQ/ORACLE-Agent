@@ -13,7 +13,7 @@ an oracle written by someone else, on the same inputs.
 Acceptance numbers (plan §1.3 / §7):
   * 0 board rows the reference rates "Avoid" (reference EV <= -3%) on the same
     fixture + same market/direction;
-  * >= 3 of the 6 reference value picks recovered (an Under counts if the board
+  * >= 3 of the 5 reference value picks recovered (an Under counts if the board
     carries the AH pivot the plan prescribes for it);
   * board size in [5, 30];
   * DC-family share <= 35%;
@@ -41,18 +41,47 @@ REFERENCE_SELECT = GOLDEN / "reference_select.py"
 REPLAY_DIR = ROOT / ".tmp" / "replay" / "2026-10-02"
 GOLDEN_NOW = "2026-10-02T08:57:00Z"
 
-#: The six reference value picks the plan (§5 G3) names. Matching is on the
-#: fixture + the DIRECTION FAMILY, which is what "an AH pivot counts for an
-#: Under" (§5 G3) actually asks for: a different line inside the same claim
-#: (Over 2.5 for a reference Over 1.5) recovers the pick; a different claim
-#: (an Under for an Over, a DC row for a totals row) does not.
+#: The reference model's value picks, DERIVED — not transcribed.
+#:
+#: Produced by running the committed oracle over the committed capture:
+#:     python docs/evidence/golden/2026-10-02/reference_model.py <outdir>
+#:     python docs/evidence/golden/2026-10-02/reference_select.py      # in <outdir>
+#: -> 5923 candidates, 5 selected picks, listed below in the selector's own
+#: output order. Re-derive rather than hand-edit if either input changes.
+#:
+#: The list this replaces was a by-hand transcription of plan §5 G3, which
+#: names SIX picks the oracle does not select. The three transcription errors
+#: were Dukla Prague/FK Jablonec Over 1.5, Saint Kitts and Nevis/Cuba Over 1.5
+#: (also spelled "St Kitts" there, so its team token could never substring-match
+#: the data), and Dundalk FC/Bohemians Dublin FC Over 1.5 — all three Over 1.5
+#: rows that read as a pattern rather than as oracle output. They are not
+#: reference picks and are gone.
+#:
+#: Team tokens are spelled EXACTLY as the sidecar's `events[].home`/`.away`
+#: carry them, because matching is a substring test against a normalised
+#: "home away" blob. Verified in both the `.reparsed` and `.trimmed` sidecars.
+#:
+#: Matching is on the fixture + the DIRECTION FAMILY, which is what "an AH pivot
+#: counts for an Under" (§5 G3) actually asks for: a different line inside the
+#: same claim (Over 2.5 for a reference Over 1.5) recovers the pick; a different
+#: claim (an Under for an Over, a DC row for a totals row) does not.
+#:
+#: The three Under picks carry ONLY their AH pivot family, never `totals_under`:
+#: R4 forbids shipping Under legs at all, so a board row that still carried the
+#: Under would be its own violation rather than a recovery. The pivot side is
+#: the plan's §S3 golden expectation, price-checked against the sidecar's AH
+#: ladder (`Handicap` outcome descs `Home (+0.5)` / `Away (+0.5)`):
+#:   * Eldense–Oviedo U2.5 -> Oviedo AH +0.5 @1.52   = `Handicap hcp=-0.5` Away
+#:   * Seekirchen–Gurten U3.5 -> Seekirchen AH +0.5 @1.67 = `hcp=0.5` HOME
+#:   * Castilla–Atletico B U3.5 -> only `hcp=-0.5` Away (+0.5) @2.05 is offered;
+#:     there is no home +0.5 rung on that fixture, so away is the sole
+#:     expressible pivot.
 REFERENCE_VALUE_PICKS = [
-    (("Naestved", "Nykoebing"), {"totals_over"}, "Over 1.5"),
+    (("Club Deportivo Eldense", "Real Oviedo"), {"ah_away_cover"}, "Oviedo AH +0.5 (pivot of Under 2.5)"),
     (("Suriname", "Guatemala"), {"team_home_over"}, "Home Over 0.5"),
-    (("Dukla", "Jablonec"), {"totals_over"}, "Over 1.5"),
-    (("St Kitts", "Cuba"), {"totals_over"}, "Over 1.5"),
-    (("Eldense", "Oviedo"), {"ah_away_cover"}, "Oviedo AH +0.5 (pivot of Under 2.5)"),
-    (("Dundalk", "Bohemians"), {"totals_over"}, "Over 1.5"),
+    (("Naestved BK", "Nykoebing FC"), {"totals_over"}, "Over 1.5"),
+    (("SV Seekirchen", "Union Gurten"), {"ah_home_cover"}, "Seekirchen AH +0.5 (pivot of Under 3.5)"),
+    (("Real Madrid Castilla", "Atletico Madrid B"), {"ah_away_cover"}, "Atletico B AH +0.5 (pivot of Under 3.5)"),
 ]
 
 #: The four slip kinds R2 fixes.
@@ -221,7 +250,7 @@ def test_no_board_row_is_a_reference_avoid(rows: list[dict], reference: dict) ->
 
 
 def test_reference_value_picks_recovered(rows: list[dict]) -> None:
-    """>= 3 of the 6 reference value picks appear (Under may match its AH pivot)."""
+    """>= 3 of the 5 reference value picks appear (Under may match its AH pivot)."""
     recovered: list[str] = []
     for teams, families, label in REFERENCE_VALUE_PICKS:
         hit = any(
@@ -232,8 +261,8 @@ def test_reference_value_picks_recovered(rows: list[dict]) -> None:
         if hit:
             recovered.append(label)
     assert len(recovered) >= 3, (
-        f"only {len(recovered)}/6 reference value picks recovered ({recovered}); "
-        f"expected >= 3. board={len(rows)} rows"
+        f"only {len(recovered)}/{len(REFERENCE_VALUE_PICKS)} reference value picks "
+        f"recovered ({recovered}); expected >= 3. board={len(rows)} rows"
     )
 
 

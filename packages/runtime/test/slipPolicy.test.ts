@@ -11,23 +11,23 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  ACCA_MAX_PER_LEAGUE_FAMILY,
-  ACCA_MIN_EV,
-  ACCA_MIN_ODDS,
-  type BookingCode,
-  BOOKING_CODE_MAX_LEGS,
-  buildBookingCodes,
-  buildSlipPolicy,
-  DC_ONLY_INCLUDES_SECOND_HALF,
-  selectAccaLegs,
-  type SlipRow,
-} from "../src/slipPolicy.js";
-import {
   CAPTION_MAX_CHARS,
   formatCaptionDate,
   formatDeliveryCaption,
   formatNoBetCaption,
 } from "../src/deliveryCaption.js";
+import {
+  ACCA_MAX_PER_LEAGUE_FAMILY,
+  ACCA_MIN_EV,
+  ACCA_MIN_ODDS,
+  BOOKING_CODE_MAX_LEGS,
+  type BookingCode,
+  buildBookingCodes,
+  buildSlipPolicy,
+  DC_ONLY_INCLUDES_SECOND_HALF,
+  type SlipRow,
+  selectAccaLegs,
+} from "../src/slipPolicy.js";
 
 let seq = 0;
 /** Default rows sit in their OWN league family, which is the realistic case: the

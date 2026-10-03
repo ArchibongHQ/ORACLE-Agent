@@ -19,10 +19,10 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import {
   parseSidecarEvent,
-  sidecarKey,
   type SportyBetEvent,
   type SportyBetEventDetail,
   type SportyBetIndex,
+  sidecarKey,
 } from "./selectFixtures.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../..");
