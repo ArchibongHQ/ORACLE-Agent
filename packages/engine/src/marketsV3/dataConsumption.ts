@@ -114,6 +114,35 @@ export interface DataConsumptionSignals {
 const num = (v: unknown): number | undefined =>
   typeof v === "number" && Number.isFinite(v) ? v : undefined;
 
+/** [2026-10-03] Numeric coercion for fields the feed delivers as STRINGS.
+ *
+ *  `teamProfiles.*.stadium.capacity` arrives as `"8000"`, not `8000` — measured on
+ *  the committed capture: present on 112 of 224 events and a string on **every
+ *  one of them**. Read through `num()` above, which requires
+ *  `typeof v === "number"`, `stadiumCapacity` was therefore ALWAYS `undefined` in
+ *  production: the venue-capacity input was dead, and §6's "venue HFA scaling
+ *  tier" had nothing to read.
+ *
+ *  This is the same defect class as overhaul E2, where prices arriving as JSON
+ *  strings silently disabled every de-vig branch in the engine. The failure is
+ *  invisible either way: no error, just a field that is never populated.
+ *
+ *  Deliberately a SEPARATE helper rather than a change to `num()`. `num()` is
+ *  used for counts where a string genuinely means malformed data, and widening
+ *  it would loosen those reads without evidence. Only fields confirmed to
+ *  arrive as strings use this. `Number("")` is 0, so the blank guard below is
+ *  what keeps an empty value absent rather than reading it as zero. */
+const numeric = (v: unknown): number | undefined => {
+  if (typeof v === "number") return Number.isFinite(v) ? v : undefined;
+  if (typeof v === "string") {
+    const t = v.trim();
+    if (t === "") return undefined;
+    const n = Number(t);
+    return Number.isFinite(n) ? n : undefined;
+  }
+  return undefined;
+};
+
 /** [2026-09-13 E1 — v3 A-10 + R10] Scoring-row normaliser.
  *
  * `scoringConceding` side rows arrive in TWO shapes (verified on the live
@@ -336,7 +365,7 @@ export function deriveDataConsumption(fx: OracleEngineFixture): DataConsumptionS
         typeof tpObj.home?.manager === "string" ? (tpObj.home.manager as string) : undefined,
       awayManager:
         typeof tpObj.away?.manager === "string" ? (tpObj.away.manager as string) : undefined,
-      stadiumCapacity: num((tpObj.home?.stadium as Record<string, unknown>)?.capacity) ?? undefined,
+      stadiumCapacity: numeric((tpObj.home?.stadium as Record<string, unknown>)?.capacity),
     };
   }
 
