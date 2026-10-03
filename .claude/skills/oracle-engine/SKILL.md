@@ -288,6 +288,22 @@ before assuming it affects picks.
 
 ## Changelog
 
+- **2026-10-03 (review round)** — Tests `packages/engine/test/review20261003.test.ts`
+  + `packages/runtime/test/review20261003.test.ts`. **Banker tolerance**:
+  `boardPoolOf` now treats a fixture as NO BET only when no row is `gatePass &&
+  ev > 0` AND no row clears S1's banker track (`passesS1(selectionRowOf(c),
+  "banker")`, so EV ≥ `OD1_BANKER_EV_TOLERANCE` −0.5% still boards). **R3**: an
+  `analyzeFixture`-level test pins the or-side re-rank (`sideSupportedAlternatives`)
+  against resurrecting a VL-7-banned `btts_no`; `boardPoolOf`'s docstring now
+  says `a.candidates` is already post-ban. **R5 proxy xG**: `isRealXgSide` /
+  `isProxyXgSide` moved to `doctrineLayer.ts` (re-exported by the engine and the
+  `@oracle/engine` barrel). `forecastabilityScore`, runtime `scoreCompleteness`
+  (10-pt xG weight, `xgMissing`) and `inspectEvent` no longer count `gismo-proxy*`
+  xG. **GB**: Goal Bounds team bands reaching `GOAL_BOUNDS_TEAM_TOP` (3) price as
+  P(team ≥ lo) — SportyBet's "1-3+" is open-ended; it was priced P(1..3). Labels
+  unchanged. **STAKE**: `stakePctV3` takes `pPush`; Kelly is
+  `pushAwareKelly` = (pWin·(odds−1) − pLose)/(odds−1). `runSelectionV3` recovers
+  pPush from S1's push-aware EV via `pushProbFromEv`.
 - **2026-10-03** — Engine audit fixes B4–B7 (branch `bugfix/oracle-audit-2026-10-03`,
   tests `packages/engine/test/audit20261003.test.ts` + `packages/runtime/test/xgSrcMapping.test.ts`).
   All in `marketsV3/oracleBetMarketEngine.ts` unless noted. **B4 proxy xG**: the

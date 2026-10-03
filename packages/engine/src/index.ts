@@ -198,6 +198,8 @@ export {
   computeResidual,
   deVigResearch,
   forecastabilityScore,
+  isProxyXgSide,
+  isRealXgSide,
   leakAdmissible,
   marketDispersion,
   modelDisagreement,

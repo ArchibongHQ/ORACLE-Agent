@@ -27,8 +27,9 @@ const fxWith = (
 
 describe("[2026-09-08 — owner allowed-markets: goal bounds + both halves]", () => {
   it("Goal Bounds prices team-goals bands from the FT grid marginal", () => {
-    // Home λ 2.0, away λ 1.0: home 1-3 band ≈ Poisson(2) P(1)+P(2)+P(3) ≈ 0.72
-    // (ρ-corrected grid — assert a generous honest range, never a point guess).
+    // Home λ 2.0, away λ 1.0: home "1-3+" ≈ Poisson(2) P(≥1) ≈ 0.86
+    // ([2026-10-03 review GB] the top band is open-ended — was P(1..3) ≈ 0.72;
+    // ρ-corrected grid — assert a generous honest range, never a point guess).
     const band = marketProbFromLambda(2.0, 1.0, "gb_home_1_3" as MarketType);
     expect(band).toBeGreaterThan(0.55);
     expect(band).toBeLessThan(0.9);

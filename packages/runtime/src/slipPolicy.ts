@@ -171,6 +171,8 @@ export interface SlipTicketPick {
   odds: number;
   stakePct: number;
   confidence: number;
+  /** [2026-10-03 review F2] Explicit ship p for the booker's live-price EV rule. */
+  modelProb?: number;
   tier: "qualified";
   eventId?: string;
 }
@@ -209,6 +211,7 @@ export function buildSlipTicketPicks(
       odds: l.odds,
       stakePct: l.stakePct ?? 0,
       confidence: l.modelProb ?? 0,
+      ...(l.modelProb != null && l.modelProb > 0 ? { modelProb: l.modelProb } : {}),
       tier: "qualified",
       ...(eventId ? { eventId } : {}),
     });

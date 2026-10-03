@@ -75,6 +75,8 @@ import {
   classifyCompetition,
   computeResidual,
   forecastabilityScore,
+  isProxyXgSide,
+  isRealXgSide,
   marketDispersion,
   modelDisagreement,
 } from "./doctrineLayer.js";
@@ -152,7 +154,9 @@ import {
   kickoffLeadState,
   marketMarginFromFair,
   type PivotLegInput,
+  passesS1,
   planUnderPivot,
+  pushProbFromEv,
   resolveSelectionV3Mode,
   type SelectionRow,
   type SelectionTrack,
@@ -1505,18 +1509,10 @@ export function comboLegsQualify(
 export const RECENCY_TILT_MIN = 0.85;
 export const RECENCY_TILT_MAX = 1.15;
 
-/** [2026-10-03 B4] True only for an event-level xG side that is NOT the
- *  scraper's goals proxy. A `gismo-proxy*` row is a deterministic function of
- *  the same season goals the DC λ already uses, so blending it double-counts
- *  and crediting it as "real xG" (40% λ blend, DQS +10, corroboration, the
- *  rationale) mislabelled 672/683 fixtures on the 2026-10-03 card. Absent
- *  `src` stays real: legacy/test producers predate the tag. */
-export function isProxyXgSide(side: { src?: string } | undefined): boolean {
-  return String(side?.src ?? "").startsWith("gismo-proxy");
-}
-export function isRealXgSide(side: { xgf?: number; src?: string } | undefined): boolean {
-  return typeof side?.xgf === "number" && Number.isFinite(side.xgf) && !isProxyXgSide(side);
-}
+// [2026-10-03 review] isProxyXgSide / isRealXgSide now live in doctrineLayer
+// (dependency-free, so forecastabilityScore can use them without a cycle) and
+// are re-exported here so every existing importer keeps working.
+export { isProxyXgSide, isRealXgSide };
 
 /** [2026-10-03 B7] The Independent-Pass v2 family bans (VL-7 BTTS, VL-1
  *  combos) as ONE pure predicate — the per-fixture `top` filter, the re-rank
@@ -1533,19 +1529,27 @@ export function isProtocolBannedFamily(
   );
 }
 
-/** [2026-10-03 B7] The board's candidate pool. Fixture-level verdicts used to
- *  stop at the fixture report: a `bttsBanned` fixture's BTTS No and a NO BET
- *  fixture's rows both reached runSelectionV3 via the raw flatMap. This drops
- *  (1) every candidate whose family its fixture's protocol bans and (2) every
- *  candidate of a fixture whose analysis is NO BET — the same `gatePass && ev
- *  > 0` qualifier buildEngineAbsoluteSelection uses for its `noBet` verdict. */
+/** [2026-10-03 B7] The board's candidate pool: drops (1) every candidate whose
+ *  family its fixture's protocol bans and (2) every candidate of a NO BET
+ *  fixture. [2026-10-03 review] `a.candidates` is ALREADY the post-ban `top`
+ *  (analyzeFixture filters it), so (1) is defence-in-depth here — the real
+ *  BTTS leak was the or-side re-rank alternatives drawing from the PRE-ban
+ *  pool, fixed at `sideSupportedAlternatives`. (2) was the genuine gap: NO BET
+ *  verdicts stopped at the fixture report.
+ *
+ *  [2026-10-03 review — owner decision] NO BET = no row that is `gatePass &&
+ *  ev > 0` AND no row that clears S1's banker track (which admits EV down to
+ *  OD1_BANKER_EV_TOLERANCE). Judging on `ev > 0` alone silently deleted the
+ *  banker tolerance: a fair-priced 1.25 banker at EV −0.25% never reached S1. */
 export function boardPoolOf(analyses: readonly FixtureAnalysis[]): OracleBetCandidate[] {
   const pool: OracleBetCandidate[] = [];
   for (const a of analyses) {
     const kept = a.candidates.filter((c) => !isProtocolBannedFamily(a.protocol, c.marketType));
-    // NO BET judged AFTER the ban: a fixture whose only +EV row was banned has
-    // nothing left that qualifies.
-    if (!kept.some((c) => c.gatePass && c.ev > 0)) continue;
+    // NO BET judged AFTER the ban: a fixture whose only qualifying row was
+    // banned has nothing left that qualifies.
+    const qualifies = (c: OracleBetCandidate): boolean =>
+      c.gatePass && (c.ev > 0 || passesS1(selectionRowOf(c), "banker").ok);
+    if (!kept.some(qualifies)) continue;
     pool.push(...kept);
   }
   return pool;
@@ -1586,7 +1590,10 @@ export function buildEnsembleLambda(
   const homeXg = stats.xg?.home?.xgf;
   const awayXg = stats.xg?.away?.xgf;
   // [2026-10-03 B4] Proxy xG (src gismo-proxy*) is not real xG — it stays out
-  // of the λ blend and every downstream "real xG" credit (see isRealXgSide).
+  // of the λ blend and the "real xG" credits keyed on hasRealXg / isRealXgSide
+  // (DQS, corroboration, rationale, forecastabilityScore, runtime completeness).
+  // [2026-10-03 review] Other readers of raw `xg.*.xgf` are NOT covered by
+  // this flag — each must call isRealXgSide itself.
   const hasRealXg = isRealXgSide(stats.xg?.home) && isRealXgSide(stats.xg?.away);
   let lH = hasRealXg ? lHDc * 0.6 + (homeXg as number) * 0.4 : lHDc;
   let lA = hasRealXg ? lADc * 0.6 + (awayXg as number) * 0.4 : lADc;
@@ -1999,6 +2006,12 @@ export type MarketType =
   | "match_result"
   | "match_result_draw";
 
+/** [2026-10-03 review GB] The team Goal Bounds market's top band: its outcome
+ *  list ends at "3+", so every band whose upper bound reaches 3 is "x-3+" —
+ *  open-ended. (The match-total 450001 tops at "5+" but is never bound: the
+ *  scanner requires a side header.) */
+export const GOAL_BOUNDS_TEAM_TOP = 3;
+
 export function marketProbFromLambda(
   lH: number,
   lA: number,
@@ -2105,7 +2118,13 @@ export function marketProbFromLambda(
     // INVENTED 1% probability. Unparseable ⇒ unpriceable ⇒ null.
     if (!m) return null;
     const lo = Number(m[2]);
-    const hi = Number(m[3]);
+    // [2026-10-03 review GB] SportyBet's team Goal Bounds (450002/450003) list
+    // `0, 0-1, 0-2, 1, 1-2, 1-3+, 2, 2-3+, 3+` — the "+" on the TOP band (3)
+    // means "or more": "1-3+" settles on ANY team total ≥ 1. Pricing it as
+    // the bounded P(1..3) under-priced it by P(≥4) (≈6pp at λ 2.0, ≈27pp at
+    // λ 3.5). A band reaching the top is therefore open-ended; the type name
+    // and label (the booking string) are unchanged.
+    const hi = Number(m[3]) >= GOAL_BOUNDS_TEAM_TOP ? Number.POSITIVE_INFINITY : Number(m[3]);
     const band =
       m[1] === "home"
         ? sumWhere(mat, (h) => h >= lo && h <= hi)
@@ -8979,6 +8998,9 @@ export function runSelectionV3(
   // ── S6 — staking, stamped on the row the report and the booker read ───────
   const rows = fill.rows.map((r) => {
     const c = r.row;
+    // [2026-10-03 review STAKE] r.ev is S1's push-aware EV, so the push share
+    // inside r.p is recoverable without re-deriving it here.
+    const pPush = pushProbFromEv(r.marketType, r.p, r.odds, r.ev);
     return {
       ...c,
       track: r.track,
@@ -8994,6 +9016,7 @@ export function runSelectionV3(
         odds: r.odds,
         isPivot: r.pivot != null,
         ledgerN: 0,
+        pPush,
       }),
       stakeCapPct: stakePctV3({
         track: r.track,
@@ -9001,6 +9024,7 @@ export function runSelectionV3(
         odds: r.odds,
         isPivot: r.pivot != null,
         ledgerN: 0,
+        pPush,
       }),
     };
   });

@@ -931,6 +931,27 @@ export function fullKelly(p: number, odds: number): number {
   return f > 0 ? f : 0;
 }
 
+/** [2026-10-03 review STAKE] Kelly for a leg that can REFUND:
+ *  `f* = (pWin·(odds−1) − pLose)/(odds−1)`, `pLose = 1 − pWin − pPush`,
+ *  floored at 0. With `pPush = 0` it is exactly `fullKelly(pWin, odds)`. */
+export function pushAwareKelly(pWin: number, pPush: number, odds: number): number {
+  if (!(odds > 1) || !(pWin > 0)) return 0;
+  const pLose = 1 - pWin - pPush;
+  const f = (pWin * (odds - 1) - pLose) / (odds - 1);
+  return f > 0 ? f : 0;
+}
+
+/** [2026-10-03 review STAKE] Recover `pPush` from the push-aware EV S1 stamped
+ *  on a row (`shipEvOf`): `ev = p·odds − 1 − pPush·(odds−1)` with `p` =
+ *  P(win ∪ push). Zero for a leg that cannot push; clamped to [0, p]. Reading
+ *  it back from `ev` keeps one source of truth — every pPush source shipEvOf
+ *  honours (row, payload, payload ev) is already folded into that number. */
+export function pushProbFromEv(marketType: string, p: number, odds: number, ev: number): number {
+  if (!isPushCapableMarket(marketType) || !(odds > 1)) return 0;
+  const x = (p * odds - 1 - ev) / (odds - 1);
+  return Math.min(p, Math.max(0, x));
+}
+
 /**
  * S6 — the v3 stake. Quarter-Kelly capped at 2% (Value), flat 0.5% (Banker),
  * 0.25% for a pivot until the ledger has n ≥ `S6_PIVOT_LEDGER_N`. The
@@ -945,10 +966,15 @@ export function stakePctV3(input: {
   odds: number;
   isPivot: boolean;
   ledgerN: number;
+  /** [2026-10-03 review STAKE] P(push) inside `p` for a DNB / whole-line AH
+   *  leg. Kelly on p(win+push) treats the refund as a full win and overstated
+   *  the stake (a push-aware −EV DNB still sized ~1.9%). Absent ⇒ 0. */
+  pPush?: number;
 }): number {
   if (input.isPivot && input.ledgerN < S6_PIVOT_LEDGER_N) return S6_PIVOT_STAKE_PCT;
   if (input.track === "banker") return S6_BANKER_STAKE_PCT;
-  const qk = fullKelly(input.p, input.odds) * S6_VALUE_KELLY_FRACTION * 100;
+  const pPush = Math.min(input.p, Math.max(0, input.pPush ?? 0));
+  const qk = pushAwareKelly(input.p - pPush, pPush, input.odds) * S6_VALUE_KELLY_FRACTION * 100;
   return Math.min(S6_VALUE_STAKE_CAP_PCT, Math.max(0, qk));
 }
 

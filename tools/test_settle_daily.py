@@ -90,18 +90,24 @@ def test_golden_day_settles_the_whole_board():
     # removed: a 0/0 goals placeholder beating real league-table data (D4), a
     # refunded draw counted as a full win (E9), and a 38% phantom AH margin
     # (F1). Each removal takes a row with it, and each row was phantom.
-    assert report["board_rows"] == 9, "the golden-day board carries 9 rows"
+    # [2026-10-03 audit] 9 -> 8: the recency-tilt un-swap (B5) and the board-pool
+    # bans (B7) removed rows priced off a flipped favourite / a NO-BET fixture.
+    # One removed row happened to WIN on this day (wins 2 -> 1), and the new
+    # dc1x_and_over25 grading rule settles Bray v Cobh as a loss (losses 2 -> 3,
+    # unsettleable 5 -> 4). Four results on one day are not evidence either way -
+    # the rows were removed for a priced defect, not for their result.
+    assert report["board_rows"] == 8, "the golden-day board carries 8 rows"
     # Every row is accounted for: settled OR explained. Never silently dropped.
-    assert report["settled"] + report["unsettleable"] == report["legs_total"] == 9
+    assert report["settled"] + report["unsettleable"] == report["legs_total"] == 8
     assert report["settled"] == 4
-    assert report["wins"] == 2
-    assert report["losses"] == 2
+    assert report["wins"] == 1
+    assert report["losses"] == 3
     assert report["pushes"] == 0
-    # The 5 unsettleable rows are fixtures with NO recorded result in
+    # The 4 unsettleable rows are fixtures with NO recorded result in
     # `tools/testdata/results/` - the captured evidence covers only the rows that
     # had a real box score on the capture date. They are reported with a reason,
     # never graded from a guessed score.
-    assert report["unsettleable"] == 5
+    assert report["unsettleable"] == 4
     assert report["unsettleable_reasons"] == [
         "no result from any configured source (sidecar recentMatchDetails, gismo match-result)"
     ]
@@ -123,7 +129,7 @@ def test_every_slip_is_settled():
     # asserts (`test_only_the_four_r2_slip_kinds`).
     assert kinds == ["full-board", "goals-only", "acca-builder"], kinds
     assert all(s["known_kind"] for s in report["slips"])
-    assert report["slip_legs"] == 22, "9 full board + 8 goals-only + 5 acca"
+    assert report["slip_legs"] == 18, "8 full board + 5 goals-only + 5 acca"
     by_kind = {s["kind"]: s for s in report["slips"]}
     # Every slip here carries at least one leg whose fixture has no recorded
     # result, so none of them gets a verdict. A slip is UNSETTLED as a whole when
@@ -212,6 +218,33 @@ def test_union_market_is_not_settled_as_a_plain_total():
     for score in ((0, 0), (1, 0), (0, 1), (2, 1), (1, 2), (3, 3)):
         for mt in ("away_or_over25", "home_or_over25"):
             assert grading.grade_leg(mt, M(*score)).outcome in ("win", "loss")
+
+
+def test_dc_and_over_combo_is_graded_as_an_intersection():
+    """[2026-10-03 audit] The engine ships `dc1x_and_over25` (Home/Draw & Over 2.5)
+    but no grading rule existed, so a shipped row could never settle. Both legs
+    must land: the DC cover AND a total above the line."""
+    M = grading.MatchResult
+    assert grading.grade_leg("dc1x_and_over25", M(2, 1)).outcome == "win"
+    assert grading.grade_leg("dc1x_and_over25", M(1, 1)).outcome == "loss"  # DC yes, total no
+    assert grading.grade_leg("dc1x_and_over25", M(1, 2)).outcome == "loss"  # total yes, DC no
+    assert grading.grade_leg("dcx2_and_over25", M(1, 2)).outcome == "win"
+    assert grading.grade_leg("dc12_and_over25", M(2, 2)).outcome == "loss"  # a draw kills 12
+    assert grading.grade_leg("dc12_and_over25", M(3, 0)).outcome == "win"
+    assert grading.unsettled_reason("dc1x_and_over25", M(2, 1)) is None
+
+
+def test_goal_bounds_top_band_is_open_ended():
+    """[2026-10-03 audit] SportyBet's team Goal Bounds top band carries a "+"
+    ("1-3+" = 1 or more), and the engine now prices it that way
+    (GOAL_BOUNDS_TEAM_TOP = 3). Grading 4 away goals on `gb_away_1_3` as a loss
+    would settle a paid bet as lost."""
+    M = grading.MatchResult
+    assert grading.grade_leg("gb_away_1_3", M(0, 4)).outcome == "win"
+    assert grading.grade_leg("gb_away_1_3", M(0, 0)).outcome == "loss"
+    assert grading.grade_leg("gb_home_2_3", M(5, 0)).outcome == "win"
+    # A band that does not reach the top stays closed.
+    assert grading.grade_leg("gb_away_0_1", M(0, 2)).outcome == "loss"
 
 
 # ── 3. the never-fabricate contract, on a COMMITTED board ───────────────────────

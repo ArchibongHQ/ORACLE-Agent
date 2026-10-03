@@ -127,3 +127,23 @@ def test_on_checkpoint_default_behaviour_unchanged(monkeypatch):
     monkeypatch.setattr(sf, "write_sportybet_sidecar", lambda d, evs, coverage=None: writes.append(len(evs)))
     sf.enrich_sportybet_events([_ev(i, False) for i in range(50)], date=TODAY)
     assert writes == [50]
+
+
+def test_concurrent_full_scrape_is_never_overwritten(sidecar, monkeypatch, capsys):
+    """[2026-10-03 review F8] scraped_at changes mid-run -> no write at all."""
+    path, write = sidecar
+    events = [_ev(i, enriched=i < 1) for i in range(5)]
+    write(events, coverage={"enriched": 1})
+    doc = _read(path)
+    doc["scraped_at"] = "2026-10-03T01:00:00Z"
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    fresh = {"date": TODAY, "scraped_at": "2026-10-03T02:00:00Z", "events": [_ev(99, True)]}
+
+    def fake_detail(eid, ko, home, away):
+        path.write_text(json.dumps(fresh), encoding="utf-8")  # another process replaced it
+        return {"odds": {"1x2": {}}, "stats": {"form": {}}, "statscoverage": None}
+
+    monkeypatch.setattr(sf, "_fetch_fixture_detail", fake_detail)
+    sf.enrich_missing_only()
+    assert _read(path) == fresh
+    assert "sidecar replaced mid-run" in capsys.readouterr().out

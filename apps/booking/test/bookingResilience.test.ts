@@ -155,10 +155,28 @@ describe("bookAccumulator — event-fetch resilience [2026-09-19]", () => {
       })
     );
     // analysed 2.4 -> live 1.90 (-21%); p=0.6 => EV +14%
-    const res = await bookAccumulator([{ ...pick(), odds: 2.4, confidence: 0.6 }]);
+    const res = await bookAccumulator([{ ...pick(), odds: 2.4, confidence: 0.6, modelProb: 0.6 }]);
     expect(res.code).toBe("D1");
     expect(res.priceDrift).toHaveLength(1);
     expect(res.priceDrift?.[0]).toMatchObject({ analysedOdds: 2.4, liveOdds: 1.9, booked: true });
     expect(res.priceDrift?.[0]?.evLive).toBeCloseTo(0.6 * 1.9 - 1, 9);
+  });
+
+  it("[2026-10-03 review F2] pick without modelProb keeps the 25% tolerance (confidence is ignored)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (String(url).includes("factsCenter/event"))
+          return jsonRes(200, { bizCode: 10000, data: EVENT_DATA }); // live 1.90
+        return jsonRes(200, {
+          bizCode: 10000,
+          data: { shareCode: "D2", shareURL: "https://x/D2" },
+        });
+      })
+    );
+    // analysed 2.0 -> live 1.90 (-5%): confidence 0 must NOT drop the leg
+    const res = await bookAccumulator([{ ...pick(), odds: 2.0, confidence: 0 }]);
+    expect(res.code).toBe("D2");
+    expect(res.bookedLegs[0]?.odds).toBe("1.9");
   });
 });

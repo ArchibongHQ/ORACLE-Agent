@@ -12,6 +12,7 @@
  *  summary can report data quality with numbers instead of vibes. Pure,
  *  synchronous, no I/O. */
 
+import { isRealXgSide } from "@oracle/engine";
 import type { SportyBetEvent } from "../selectFixtures.js";
 
 /** The 9 weighted gate inputs (§0.4) plus the market-specific tier fields
@@ -72,7 +73,8 @@ export function inspectEvent(event: SportyBetEvent): Record<V3TrackedField, bool
       stats?.goals?.away?.avg_conceded ?? sc?.away?.conceded_avg
     ),
     hitRate: bothSides(stats?.overunder?.home?.over25_pct, stats?.overunder?.away?.over25_pct),
-    xg: bothSides(stats?.xg?.home?.xgf, stats?.xg?.away?.xgf),
+    // [2026-10-03 review R5] Mirrors scoreCompleteness: proxy xG is not xG.
+    xg: isRealXgSide(stats?.xg?.home) && isRealXgSide(stats?.xg?.away),
     h2h: (stats?.h2h?.total ?? 0) > 0 || (stats?.h2h?.matches?.length ?? 0) > 0,
     rest: bothSides(stats?.congestion?.home?.rest_days, stats?.congestion?.away?.rest_days),
     bttsPct: bothSides(sc?.home?.btts_rate, sc?.away?.btts_rate),

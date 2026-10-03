@@ -4058,6 +4058,19 @@ def enrich_missing_only(date: Optional[str] = None) -> dict:
 
     results: dict[str, dict] = {}
 
+    # [2026-10-03 review F8] A concurrent full scrape (bot /scrape spawns its own
+    # worker) may replace the sidecar mid-run; writing our stale snapshot over it
+    # would destroy the fresh file. Baseline = scraped_at we loaded, refreshed
+    # after each of OUR writes (every write stamps a new scraped_at).
+    def _scraped_at() -> Optional[str]:
+        try:
+            return json.loads(SPORTYBET_SIDECAR.read_text(encoding="utf-8")).get("scraped_at")
+        except (OSError, ValueError):
+            return None
+
+    baseline = {"at": doc.get("scraped_at")}
+    replaced = {"flag": False}
+
     def _write_merged(finished: list[dict]) -> dict:
         for e in finished:
             results[e["eventId"]] = e
@@ -4066,7 +4079,13 @@ def enrich_missing_only(date: Optional[str] = None) -> dict:
         cov = dict(base_coverage)
         cov["enriched"] = n
         cov["enrichedPct"] = round(100.0 * n / len(merged), 1) if merged else None
+        if replaced["flag"] or _scraped_at() != baseline["at"]:
+            if not replaced["flag"]:
+                print("[enrich-topup] sidecar replaced mid-run - not overwriting", flush=True)
+            replaced["flag"] = True
+            return cov
         write_sportybet_sidecar(target, merged, coverage=cov)
+        baseline["at"] = _scraped_at()
         return cov
 
     print(f"[enrich-missing] topping up {len(missing)}/{len(full)} un-enriched fixtures", flush=True)

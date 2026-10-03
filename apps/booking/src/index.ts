@@ -65,8 +65,13 @@ function fetchWithTimeout(url: string, opts: RequestInit = {}): Promise<Response
   return fetch(url, { ...opts, signal: ctrl.signal }).finally(() => clearTimeout(timer));
 }
 
+/** [2026-10-03 review F2] ActionablePick plus an optional explicit model
+ *  probability, set ONLY by slipPolicy.buildSlipTicketPicks. `confidence` is
+ *  NOT a reliable p (punt legs carry 0/grade values). */
+export type BookablePick = ActionablePick & { modelProb?: number };
+
 export interface BookedLeg {
-  pick: ActionablePick;
+  pick: BookablePick;
   selectionLabel: string;
   odds: string;
   /** [2026-09-10 Phase E — booking-slip rendering] SportyBet-facing market
@@ -149,7 +154,7 @@ async function fetchEventData(
 /** Book all picks as a single accumulator on SportyBet (anonymous, no-stake).
  *  Uses the SportyBet REST API directly — no Playwright needed.
  *  Never throws — returns error in-band so it never blocks report delivery. */
-export async function bookAccumulator(picks: ActionablePick[]): Promise<BookingResult> {
+export async function bookAccumulator(picks: BookablePick[]): Promise<BookingResult> {
   const bookedAt = new Date().toISOString();
   const empty: BookingResult = {
     code: null,
@@ -234,8 +239,8 @@ export async function bookAccumulator(picks: ActionablePick[]): Promise<BookingR
       odds: pick.odds,
       homeTeam: pick.home,
       awayTeam: pick.away,
-      // [2026-10-03] model probability drives the live-price EV rule
-      modelProb: pick.confidence,
+      // [2026-10-03 review F2] only the explicit slip-path ship p enables the EV rule
+      ...(pick.modelProb !== undefined ? { modelProb: pick.modelProb } : {}),
     });
     if (!resolution.matched) {
       const um = resolution.unmatched;

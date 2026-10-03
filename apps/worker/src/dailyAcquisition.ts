@@ -6,7 +6,7 @@
  *  this family produces, and the weekly Kaggle dataset refresh. index.ts
  *  wires these into cron.schedule(...) and the --run-* one-shot flags. */
 
-import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { ClosingOddsSnapshot } from "@oracle/engine";
 import { sendTelegramDocument, sendTelegramText } from "@oracle/notify";
@@ -129,22 +129,37 @@ export const TOPUP_ENRICH_TIMEOUT_MS = 15 * 60 * 1000; // 15 min
 /** Below this enrich coverage the main pass's budget evidently stopped early. */
 export const ENRICH_TOPUP_BELOW_PCT = 95;
 
-/** The sidecar's `coverage.enrichedPct` (null when absent/unreadable). */
+/** The sidecar's `coverage.enrichedPct` (null when absent/unreadable).
+ *  [2026-10-03 review F8] Tail-read only: write_sportybet_sidecar emits
+ *  date, scraped_at, events, coverage in that order, so the small coverage block
+ *  is at the END of a 33MB+ file - no full JSON.parse for one number. */
 export function readSidecarEnrichedPct(path: string = SPORTYBET_SIDECAR_PATH): number | null {
   try {
-    const pct = JSON.parse(readFileSync(path, "utf8"))?.coverage?.enrichedPct;
-    return typeof pct === "number" ? pct : null;
+    const fd = openSync(path, "r");
+    try {
+      const size = fstatSync(fd).size;
+      const len = Math.min(size, 64 * 1024);
+      const buf = Buffer.alloc(len);
+      const read = readSync(fd, buf, 0, len, size - len);
+      const tail = buf.toString("utf8", 0, read);
+      const at = tail.lastIndexOf('"coverage"');
+      if (at < 0) return null;
+      const m = /"enrichedPct"\s*:\s*(-?\d+(?:\.\d+)?)/.exec(tail.slice(at));
+      return m ? Number(m[1]) : null;
+    } finally {
+      closeSync(fd);
+    }
   } catch {
-    return null;
+    return null; // unknown -> caller does not spawn the top-up
   }
 }
 
 /** [2026-10-03 A3] One top-up pass over fixtures the main scrape shipped with
  *  odds/stats None (522/683 on 2026-10-03). Fail-open: any failure is logged and
  *  swallowed - the daily must never wait on, or die from, the top-up. */
-export async function runEnrichTopUp(): Promise<void> {
+export async function runEnrichTopUp(knownPct?: number | null): Promise<void> {
   try {
-    const pct = readSidecarEnrichedPct();
+    const pct = knownPct === undefined ? readSidecarEnrichedPct() : knownPct;
     if (pct === null || pct >= ENRICH_TOPUP_BELOW_PCT) return;
     process.stdout.write(
       `[enrich-topup] coverage ${pct}% < ${ENRICH_TOPUP_BELOW_PCT}% - running --enrich-missing\n`
@@ -261,7 +276,8 @@ export const ACQUIRE_CHAIN_TIMEOUT_MS = 80 * 60 * 1000; // 80 min
 // [2026-10-03 A3] 65 -> 80 min: the chain now also runs the enrich top-up
 // (TOPUP_ENRICH_TIMEOUT_MS, 15 min) between the scrape and news enrichment.
 
-/** Full 09:30 WAT acquisition job: scrape -> lake write -> news enrichment ->
+/** Full 09:30 WAT acquisition job: scrape -> lake write -> enrich top-up (only
+ *  when coverage.enrichedPct < 95; runEnrichTopUp) -> news enrichment ->
  *  cloud news/xG sync -> heartbeat. Only stamps lastAcquire when fixtures
  *  were actually acquired, so a failed run leaves the lake-staleness check
  *  above free to keep retrying rather than masking the failure with a fresh

@@ -55,8 +55,8 @@ export interface MappedPickTarget {
    *  in unit tests — team-relative desc matching only runs when both are set. */
   homeTeam?: string;
   awayTeam?: string;
-  /** Engine model probability of the pick (ActionablePick.confidence). Drives
-   *  the live-price EV rule; absent/<=0 ⇒ the price-same-or-better rule. */
+  /** [2026-10-03 review F2] Explicit ship probability (slip path only). Drives
+   *  the live-price EV rule; absent ⇒ the legacy 25% tolerance. */
   modelProb?: number;
 }
 
@@ -114,6 +114,10 @@ export const ODDS_MISMATCH_TOLERANCE = 0.25;
  *  no win/push split on the pick, so p×odds−1 is not their EV: book only when
  *  live ≥ analysed. Unknown p (≤0/absent) also falls back to that rule. The
  *  tolerance above stays only for the loose catalogFallback path. */
+function hasModelProb(t: MappedPickTarget): boolean {
+  return typeof t.modelProb === "number" && Number.isFinite(t.modelProb) && t.modelProb > 0;
+}
+
 function applyPriceRule(
   c: { odds: number },
   target: MappedPickTarget
@@ -403,6 +407,8 @@ interface Candidate {
   /** Raw market header the candidate came from ("Over/Under - Early Goals" vs
    *  "Over/Under") — used by the canonical-market tie-break below. */
   header: string;
+  /** [2026-10-03 review F1] Exact-name + line-key-only specifier. */
+  proven: boolean;
   /** Whether the line gate passed on the SPECIFIER itself (vs only the
    *  outcome-desc fallback) — an exact-λ block outranks a desc-only guess. */
   specMatch: boolean;
@@ -430,6 +436,7 @@ export function resolveSelection(
   const candidates: Candidate[] = [];
   let sawHeader = false;
   let sawSuspended = false;
+  let sawProvenSuspended = false;
 
   // [2026-09-19 — live-verified] Asian handicap needs its own sign-aware gate;
   // see asianTarget()/hcpAgreesWithSideLine(). null for every other family.
@@ -468,12 +475,13 @@ export function resolveSelection(
     // with no team names at all, defeating this gate's fail-safe contract.
     // `header` recorded on the candidate keeps the raw name for the
     // canonical-market tie-break.
-    const nameOk =
-      headerMatches(headerNorm, marketNorm) ||
+    const nameExact =
+      headerNorm === marketNorm ||
       aliasMatches(headerNorm, marketNorm) ||
       // [2026-10-03] Exact-name mappings (e.g. "Away or Over 2.5") are published
       // with the real label in `desc`; accept an EXACT desc equality too.
       ((exact !== undefined || mapping.family === "combo") && mktDescNorm === marketNorm);
+    const nameOk = nameExact || headerMatches(headerNorm, marketNorm);
     const teamOk =
       teamCatSide !== null &&
       teamNames !== null &&
@@ -498,6 +506,12 @@ export function resolveSelection(
     sawHeader = true;
 
     const spec = parseSpecifier(mkt.specifier);
+    // [2026-10-03 review F1] Identity is proven ONLY by exact name/desc (or the
+    // strict team-relative gate) AND a specifier carrying no key beyond the
+    // line key. Prefix variants ("Over/Under - Early Goals" minsnr=30|total=2.5,
+    // "1X2 - 1UP") are NOT proven and keep the ODDS_MISMATCH_TOLERANCE.
+    const allowedKeys = mapping.line === undefined ? [] : ["total", "hcp"];
+    const proven = (nameExact || teamOk) && [...spec.keys()].every((k) => allowedKeys.includes(k));
     for (const outcome of mkt.outcomes ?? []) {
       const descNorm = canonicalLine(normalise(outcome.desc ?? ""));
 
@@ -535,6 +549,7 @@ export function resolveSelection(
       const oddsNum = Number.parseFloat(outcome.odds ?? "0");
       if (!(oddsNum > 1)) {
         sawSuspended = true;
+        if (proven) sawProvenSuspended = true;
         continue;
       }
 
@@ -545,6 +560,7 @@ export function resolveSelection(
         odds: oddsNum,
         label: outcome.desc ?? mapping.sportySelection,
         header: headerRaw,
+        proven,
         specMatch:
           asian !== null
             ? hcpAgreesWithSideLine(spec, asian.side, asian.line)
@@ -557,8 +573,16 @@ export function resolveSelection(
 
   if (!sawHeader) return { matched: false, unmatched: { reason: "no_market_header" } };
 
+  // [2026-10-03 review F1] A proven canonical market always outranks a variant;
+  // if the canonical outcome exists but is suspended, report suspended rather
+  // than falling to a prefix variant (e.g. Early Goals @9.5).
+  const provenCands = candidates.filter((c) => c.proven);
+  if (provenCands.length === 0 && sawProvenSuspended) {
+    return { matched: false, unmatched: { reason: "suspended" } };
+  }
+  const pool = provenCands.length > 0 ? provenCands : candidates;
   const distinct = new Map<string, Candidate>();
-  for (const c of candidates) distinct.set(`${c.marketId}:${c.outcomeId}`, c);
+  for (const c of pool) distinct.set(`${c.marketId}:${c.outcomeId}`, c);
 
   const toSelection = (c: Candidate): ResolvedSelection => ({
     marketId: c.marketId,
@@ -572,7 +596,9 @@ export function resolveSelection(
   // exact-name leg is priced at the live odds under the EV rule above.
   const priced = new Map<Candidate, PriceDrift | undefined>();
   const guard = (c: Candidate): SelectionResolution | null => {
-    if (mapping.loose) {
+    // [2026-10-03 review F1/F2] Live-price rule only for proven identity AND an
+    // explicit modelProb; everything else keeps the old 25% tolerance.
+    if (mapping.loose || !c.proven || !hasModelProb(target)) {
       const relDiff = Math.abs(c.odds - targetOdds) / targetOdds;
       return relDiff <= ODDS_MISMATCH_TOLERANCE
         ? null

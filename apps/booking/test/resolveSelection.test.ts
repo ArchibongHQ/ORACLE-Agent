@@ -1141,3 +1141,150 @@ describe("[2026-10-03] Win Either Half + Goal Bounds exact binds", () => {
     expect(res.selection.outcomeId).toBe("a12");
   });
 });
+
+describe("[2026-10-03 review] F1 — name-equality gates the live-price rule", () => {
+  const ou = (canonOdds: string) =>
+    event([
+      {
+        id: "18",
+        name: "Over/Under",
+        specifier: "total=2.5",
+        outcomes: [
+          { id: "o", desc: "Over 2.5", odds: canonOdds },
+          { id: "u", desc: "Under 2.5", odds: "2.00" },
+        ],
+      },
+      {
+        id: "EG",
+        name: "Over/Under - Early Goals",
+        specifier: "minsnr=30|total=2.5",
+        outcomes: [{ id: "eo", desc: "Over 2.5", odds: "9.50" }],
+      },
+    ]);
+  const m = () => mapMarket("Over 2.5 Goals", null)!;
+
+  it("canonical suspended + Early Goals variant present -> unmatched suspended", () => {
+    const res = resolveSelection(ou("0"), { mapping: m(), odds: 1.85, modelProb: 0.6 });
+    expect(res.matched).toBe(false);
+    if (res.matched) throw new Error("x");
+    expect(res.unmatched.reason).toBe("suspended");
+  });
+
+  it("canonical present -> binds canonical, never the variant", () => {
+    const res = resolveSelection(ou("1.85"), { mapping: m(), odds: 1.85, modelProb: 0.6 });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("x");
+    expect(res.selection.marketId).toBe("18");
+  });
+
+  it("variant-only binding keeps the 25% tolerance (not the live-price rule)", () => {
+    const data = event([
+      {
+        id: "EG",
+        name: "Over/Under - Early Goals",
+        specifier: "minsnr=30|total=2.5",
+        outcomes: [{ id: "eo", desc: "Over 2.5", odds: "9.50" }],
+      },
+    ]);
+    const res = resolveSelection(data, { mapping: m(), odds: 1.85, modelProb: 0.6 });
+    expect(res.matched).toBe(false);
+    if (res.matched) throw new Error("x");
+    expect(res.unmatched.reason).toBe("odds_mismatch");
+  });
+
+  it("1X2 - 1UP never wins over 1X2", () => {
+    const data = event([
+      {
+        id: "1UP",
+        name: "1X2 - 1UP",
+        specifier: "",
+        outcomes: [{ id: "h1", desc: "1", odds: "1.60" }],
+      },
+      {
+        id: "1",
+        name: "1X2",
+        specifier: "",
+        outcomes: [{ id: "h", desc: "1", odds: "2.00" }],
+      },
+    ]);
+    const res = resolveSelection(data, {
+      mapping: mapMarket("1x2", "Home")!,
+      odds: 2.0,
+      modelProb: 0.55,
+    });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("x");
+    expect(res.selection.marketId).toBe("1");
+  });
+});
+
+describe("[2026-10-03 review] F2 — only an explicit modelProb enables the EV rule", () => {
+  const data = (odds: string) =>
+    event([
+      {
+        id: "18",
+        name: "Over/Under",
+        specifier: "total=2.5",
+        outcomes: [{ id: "o", desc: "Over 2.5", odds }],
+      },
+    ]);
+  const m = () => mapMarket("Over 2.5 Goals", null)!;
+
+  it("no modelProb: small dip inside 25% still books at live price", () => {
+    const res = resolveSelection(data("1.80"), { mapping: m(), odds: 1.85 });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("x");
+    expect(res.selection.odds).toBe(1.8);
+  });
+
+  it("no modelProb: beyond 25% is odds_mismatch", () => {
+    const res = resolveSelection(data("1.20"), { mapping: m(), odds: 1.85 });
+    expect(res.matched).toBe(false);
+    if (res.matched) throw new Error("x");
+    expect(res.unmatched.reason).toBe("odds_mismatch");
+  });
+
+  it("with modelProb: EV rule applies (large dip, still +EV, books)", () => {
+    const res = resolveSelection(data("1.40"), { mapping: m(), odds: 1.85, modelProb: 0.8 });
+    expect(res.matched).toBe(true);
+  });
+});
+
+describe("[2026-10-03 review] F9 — live name/desc pairs for combo + either-half", () => {
+  const mk = (id: string, name: string, desc: string, spec: string) =>
+    event([
+      { id, name, desc, specifier: spec, outcomes: [{ id: "y", desc: "Yes", odds: "1.80" }] },
+    ]);
+  const cases: Array<[string, string, string, string, string]> = [
+    ["Home Team or Over 2.5", "854", "Home Team Or Over X.5", "Home Team or Over 2.5", "total=2.5"],
+    ["Away or Over 2.5", "858", "Away Team Or Over X.5", "Away or Over 2.5", "total=2.5"],
+    [
+      "Home Win Either Half",
+      "50",
+      "Home/Away To Win Either Half",
+      "Home Team to Win Either Half",
+      "",
+    ],
+    [
+      "Away Win Either Half",
+      "51",
+      "Home/Away To Win Either Half",
+      "Away Team to Win Either Half",
+      "",
+    ],
+  ];
+  for (const [pickMarket, id, name, desc, spec] of cases) {
+    it(`${pickMarket} binds ${id} via desc`, () => {
+      const mapping = mapMarket(pickMarket, null)!;
+      expect(mapping).toBeTruthy();
+      const res = resolveSelection(mk(id, name, desc, spec), {
+        mapping,
+        odds: 1.8,
+        modelProb: 0.6,
+      });
+      expect(res.matched).toBe(true);
+      if (!res.matched) throw new Error("x");
+      expect(res.selection.marketId).toBe(id);
+    });
+  }
+});

@@ -14,6 +14,9 @@
  *  through the same (date, reason) keying the real code uses, without ever
  *  touching disk. watDateString is pinned to a fixed date so "today" cannot
  *  drift between the two calls in a single test. */
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { _resetAcquireChain, trackAcquireJob } from "../src/acquireChain.js";
 
@@ -105,6 +108,8 @@ const {
   runWeeklyKaggleRefresh,
   acquireDaily,
   acquireDailyJob,
+  runEnrichTopUp,
+  readSidecarEnrichedPct,
 } = await import("../src/dailyAcquisition.js");
 
 describe("sendDailyFixtureReport — blocked-state Telegram alert suppression", () => {
@@ -456,5 +461,52 @@ describe("fixture-report@enriched-followup ordering (2026-07-19 under-ban-delive
 
     expect(Date.now() - start).toBeLessThan(200);
     expect(generateAndWriteFixtureWorkbookMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("runEnrichTopUp / readSidecarEnrichedPct [2026-10-03 review F8]", () => {
+  beforeEach(() => {
+    runPythonScriptMock.mockReset();
+    runPythonScriptMock.mockResolvedValue({ err: null, stdout: "", stderr: "" });
+  });
+
+  it("spawns --enrich-missing when coverage is below 95%", async () => {
+    await runEnrichTopUp(60);
+    expect(runPythonScriptMock).toHaveBeenCalledTimes(1);
+    expect(runPythonScriptMock.mock.calls[0][2]).toEqual(["--enrich-missing"]);
+  });
+
+  it("skips at >= 95% and on unknown (null)", async () => {
+    await runEnrichTopUp(95);
+    await runEnrichTopUp(99.4);
+    await runEnrichTopUp(null);
+    expect(runPythonScriptMock).not.toHaveBeenCalled();
+  });
+
+  it("never throws when the spawn fails or rejects", async () => {
+    runPythonScriptMock.mockResolvedValueOnce({ err: new Error("boom"), stdout: "", stderr: "" });
+    await expect(runEnrichTopUp(10)).resolves.toBeUndefined();
+    runPythonScriptMock.mockRejectedValueOnce(new Error("spawn failed"));
+    await expect(runEnrichTopUp(10)).resolves.toBeUndefined();
+  });
+
+  it("reads enrichedPct from the tail of a large sidecar, null when absent/unreadable", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sidecar-"));
+    try {
+      const big = join(dir, "big.json");
+      const filler = JSON.stringify({ x: "y".repeat(200) });
+      const events = Array.from({ length: 2000 }, () => filler).join(",");
+      writeFileSync(
+        big,
+        `{"date":"d","scraped_at":"t","events":[${events}],"coverage":{"enriched":3,"enrichedPct":41.5}}`
+      );
+      expect(readSidecarEnrichedPct(big)).toBe(41.5);
+      const none = join(dir, "none.json");
+      writeFileSync(none, '{"date":"d","events":[]}');
+      expect(readSidecarEnrichedPct(none)).toBeNull();
+      expect(readSidecarEnrichedPct(join(dir, "missing.json"))).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
