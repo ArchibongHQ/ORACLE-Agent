@@ -50,6 +50,7 @@ fabrication plan §0.6 forbids ("Missing ⇒ null + documented. Zero is not miss
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 from typing import Literal, Optional
 
@@ -445,6 +446,13 @@ def _count_line(market_type: str) -> Optional[float]:
 
 # ── the dispatcher ───────────────────────────────────────────────────────────
 
+#: `dc1x_and_over25` / `dcx2_and_under35` → (dc key, total part). [2026-10-03 audit]
+_DC_AND_TOTAL_RE = re.compile(r"^dc(1x|x2|12)_and_((?:over|under)\d+)$")
+
+#: Team Goal Bounds top band; any band reaching it is open-ended ("1-3+").
+#: Mirrors packages/engine GOAL_BOUNDS_TEAM_TOP. [2026-10-03 audit]
+GOAL_BOUNDS_TEAM_TOP = 3
+
 #: Market types with a grading rule. Anything else is skipped+counted with a
 #: reason (never guessed) — see `unsettled_reason`.
 _SETTLEABLE_EXACT = frozenset({
@@ -513,6 +521,8 @@ def unsettled_reason(
         ln = line if line is not None else parsed_union[0]
         if not is_settleable_line(ln):
             return f"goals line {ln} is not a whole/half/quarter line — feed bug, refusing to guess"
+        return None
+    if _DC_AND_TOTAL_RE.match(base):
         return None
     return f"market type {market_type!r} has no grading rule — skipped+counted, never guessed"
 
@@ -620,6 +630,25 @@ def _grade_full(h: int, a: int, mt: str, line: Optional[float]) -> Optional[Outc
     # Over 2.5 — silently discarding the "or Away" half of the bet. A grading
     # rule that quietly drops half the contract is worse than no rule at all,
     # because it reports a settled result.
+    # [2026-10-03 audit] DC & total combos (`dc1x_and_over25`) are an
+    # INTERSECTION: the DC cover AND the total must both land. Intercepted here
+    # for the same reason as the unions below - "over25" is a substring.
+    dc_total = _DC_AND_TOTAL_RE.match(mt)
+    if dc_total:
+        covers = {
+            "1x": frozenset({"home", "draw"}),
+            "x2": frozenset({"draw", "away"}),
+            "12": frozenset({"home", "away"}),
+        }[dc_total.group(1)]
+        parsed_dc_total = parse_total_line(dc_total.group(2))
+        if parsed_dc_total is None:
+            return None
+        ln, direction = parsed_dc_total
+        if line is not None:
+            ln = line
+        dc_won = grade_double_chance(h, a, covers) == "win"
+        total_won = (h + a) > ln if direction == "over" else (h + a) < ln
+        return "win" if (dc_won and total_won) else "loss"
     if "_or_over" in mt or "_or_under" in mt:
         side: Literal["home", "away"] = "home" if mt.startswith("home") else "away"
         parsed_union = parse_total_line(mt.split("_or_", 1)[1])
@@ -671,5 +700,9 @@ def _grade_full(h: int, a: int, mt: str, line: Optional[float]) -> Optional[Outc
             lo, hi = int(parts[2]), int(parts[3])
         except ValueError:
             return None
+        # [2026-10-03 audit] The team bounds top band is open-ended on SportyBet
+        # ("1-3+" = 1 or more), mirroring the engine's GOAL_BOUNDS_TEAM_TOP.
+        if hi >= GOAL_BOUNDS_TEAM_TOP:
+            hi = 10**6
         return grade_bound(h if parts[1] == "home" else a, lo, hi)
     return None

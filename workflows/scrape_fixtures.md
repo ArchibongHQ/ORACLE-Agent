@@ -168,6 +168,24 @@ Endpoint #10 is keyed by team **`_id`** (matching `home_id`/`away_id` from `matc
 
 **Win Probability, standings W/D/L "used for analysis," and engine-coefficient wiring [2026-07-20]:** see `packages/engine/src/marketsV3/engines/corners.ts`'s `heightCornersAdjustment()` (a small, bounded squad-height nudge on corners pricing) and `packages/runtime/src/sportyBetStats.ts`'s `buildMotivation()` (extended with a position-trend dampening refinement). Both are deliberately narrow, bounded extensions of already-live mechanisms — not new free-floating coefficients — per this codebase's established discipline for activating a new signal without its own walk-forward validation cycle first. Full rationale in the session's plan file (referenced from `handoff.md`).
 
+## Enrichment Budget, Timeout Ladder & Failure Telemetry (2026-10-03)
+
+**Timeout ladder — the inner stop must fire before the outer kill:**
+
+| Layer | Value | Where |
+|---|---|---|
+| Enrichment budget (`ORACLE_ENRICH_BUDGET_SEC`) | 1200s (20 min) default | `tools/scrape_fixtures.py` `enrich_sportybet_events` |
+| Process kill (`ACQUIRE_PY_TIMEOUT_MS`) | 40 min | `apps/worker/src/dailyAcquisition.ts` (+ `goalsAccumulator.ts`) |
+| Downstream wait (`ACQUIRE_CHAIN_TIMEOUT_MS`) | 45 min | same file — report/batch wait for the acquire job |
+
+Pinned by `apps/worker/test/timeoutLadder.test.ts`. Before this, a 30-min budget sat under a 25-min kill: the kill always won (`timed out after 1500000ms`, `acquired:0`, no lake write), and the 20-min chain wait logged "proceeding anyway" every day.
+
+**The budget really stops work now.** The pool is shut down with `cancel_futures=True` (a `with ThreadPoolExecutor` exit waits for every queued fixture — the old "stop" only stopped reading results), and the loop polls with `wait(timeout=5)` so the budget is checked even when no fixture completes.
+
+**Gismo memo.** `_gismo_doc` memoises per query per pass (in-flight dedupe; `None` cached too). Season-level docs (`stats_season_*/{season}`) are shared across every fixture in a league — on a 683-fixture card this removes thousands of duplicate calls. Reset by `_sb_timing_reset()`.
+
+**Failure kinds.** The `[enrich-timing]` line now ends with e.g. `failures=N http_429=… timeout=… conn=… http_4xx=…`. `_sb_get` retries a 429/503 once (Retry-After, else ~2s). If failures are mostly `timeout`/`conn` rather than `http_429`, reduce workers for large cards instead (`swarm_max_workers` call site).
+
 ## Generic All-Markets Capture (`_parse_all_markets`, added 2026-06-23)
 
 A single live SportyBet fixture carries 900+ markets in its `markets[]` array (machine-verified: 951 on `sr:match:66457034`, Portugal vs Uzbekistan). `_parse_all_markets()` captures EVERY market unconditionally into `odds.allMarkets` — id, name, desc, group, specifier, outcomes (each outcome's `desc` is already a human-readable label straight from the API, e.g. "Over 1.5", "Yes"). This is layered on top of, not instead of, the existing 10 hand-picked typed fields and the new `_parse_half_markets()` typed accessors for named exotics users actually reference by name (Win Either Half, Both Halves Over/Under X.5, 1st/2nd-half O/U — exact market IDs in that function's docstring). Three tiers, one shared `markets_payload`, zero extra fetches.
@@ -206,3 +224,8 @@ LLM extraction fallback cascade (`llm_extract_fallback`): Kimi K2.6 (Moonshot AP
 Claude Code cloud sessions/routines CANNOT run Playwright — the security proxy lacks HTTP CONNECT (anthropics/claude-code#11791), and this applies at every network-access level. Pure-HTTP paths (ESPN/Sky fixture listing, the entire SportyBet gismo sidecar via `urllib`) work in cloud; all Playwright scrapers must run either on this box or on GitHub Actions runners (`.github/workflows/browser-scrape.yml` — the nightly off-box browser tier committing to the `data` branch; it currently ships Understat only — FotMob is deferred because its team list comes from the worker's on-disk sidecar).
 
 The browser-page caps in `tools/swarm_dispatch.py` apply only on local Windows; GH runners/Linux are uncapped but must keep politeness pacing.
+
+## [2026-10-03] Enrich top-up and table-first season goals
+
+- `python tools/scrape_fixtures.py --enrich-missing` enriches only sidecar events with odds AND stats None and merges them back by eventId (full list + `coverage` preserved, checkpoints included). The worker runs it once after the main scrape when `coverage.enrichedPct` < 95 (fail-open, 15 min kill, `ORACLE_TOPUP_BUDGET_SEC` default 600). Never call `enrich_sportybet_events` on a subset without `on_checkpoint`: its default checkpoint overwrites the sidecar with only that subset.
+- `stats_season_goals` sums a goals-by-minute breakdown and undercounts on low-coverage leagues (Cymru 143528: 1.41 goals/match league-wide, Connah's Quay scoredsum 4 vs table gf 27). `merge_goals` is now table-first per side; season_goals is used only where the table has no row, and dropped when the league total is < `_SEASON_GOALS_MIN_LEAGUE_GPM` (1.6). `repair_event_goals(event)` repairs an already-scraped sidecar event (goals + proxy xG; real xG untouched).

@@ -6,7 +6,7 @@
  *  this family produces, and the weekly Kaggle dataset refresh. index.ts
  *  wires these into cron.schedule(...) and the --run-* one-shot flags. */
 
-import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { ClosingOddsSnapshot } from "@oracle/engine";
 import { sendTelegramDocument, sendTelegramText } from "@oracle/notify";
@@ -114,6 +114,72 @@ export async function getDataHealthLine(): Promise<string | null> {
 // in-flight run's result instead of starting its own.
 let _acquireDailyInFlight: Promise<number> | null = null;
 
+/** [2026-10-03] Kill timer for acquire_daily.py / scrape_fixtures.py. MUST stay
+ *  above scrape_fixtures.py's ENRICH_BUDGET_SEC default (1200s) plus listing
+ *  and lake-write time, so the scraper's own graceful budget stop fires first.
+ *  It was 25 min under a 30-min budget — the kill always won ("timed out after
+ *  1500000ms", acquired:0, no lake write). Pinned by timeoutLadder.test.ts. */
+export const ACQUIRE_PY_TIMEOUT_MS = 40 * 60 * 1000; // 40 min
+
+/** [2026-10-03 A3] Kill timer for the `--enrich-missing` top-up. The Python side
+ *  budgets itself with ORACLE_TOPUP_BUDGET_SEC (default 600s) so its graceful
+ *  stop fires first. Pinned by timeoutLadder.test.ts. */
+export const TOPUP_ENRICH_TIMEOUT_MS = 15 * 60 * 1000; // 15 min
+
+/** Below this enrich coverage the main pass's budget evidently stopped early. */
+export const ENRICH_TOPUP_BELOW_PCT = 95;
+
+/** The sidecar's `coverage.enrichedPct` (null when absent/unreadable).
+ *  [2026-10-03 review F8] Tail-read only: write_sportybet_sidecar emits
+ *  date, scraped_at, events, coverage in that order, so the small coverage block
+ *  is at the END of a 33MB+ file - no full JSON.parse for one number. */
+export function readSidecarEnrichedPct(path: string = SPORTYBET_SIDECAR_PATH): number | null {
+  try {
+    const fd = openSync(path, "r");
+    try {
+      const size = fstatSync(fd).size;
+      const len = Math.min(size, 64 * 1024);
+      const buf = Buffer.alloc(len);
+      const read = readSync(fd, buf, 0, len, size - len);
+      const tail = buf.toString("utf8", 0, read);
+      const at = tail.lastIndexOf('"coverage"');
+      if (at < 0) return null;
+      const m = /"enrichedPct"\s*:\s*(-?\d+(?:\.\d+)?)/.exec(tail.slice(at));
+      return m ? Number(m[1]) : null;
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return null; // unknown -> caller does not spawn the top-up
+  }
+}
+
+/** [2026-10-03 A3] One top-up pass over fixtures the main scrape shipped with
+ *  odds/stats None (522/683 on 2026-10-03). Fail-open: any failure is logged and
+ *  swallowed - the daily must never wait on, or die from, the top-up. */
+export async function runEnrichTopUp(knownPct?: number | null): Promise<void> {
+  try {
+    const pct = knownPct === undefined ? readSidecarEnrichedPct() : knownPct;
+    if (pct === null || pct >= ENRICH_TOPUP_BELOW_PCT) return;
+    process.stdout.write(
+      `[enrich-topup] coverage ${pct}% < ${ENRICH_TOPUP_BELOW_PCT}% - running --enrich-missing\n`
+    );
+    const { err, stdout, stderr } = await runPythonScript(
+      PYTHON_BIN,
+      join(ROOT, "tools", "scrape_fixtures.py"),
+      ["--enrich-missing"],
+      { cwd: ROOT, timeoutMs: TOPUP_ENRICH_TIMEOUT_MS }
+    );
+    if (stdout) process.stdout.write(stdout);
+    if (stderr) process.stderr.write(stderr);
+    if (err) process.stderr.write(`enrich top-up error: ${err.message}\n`);
+  } catch (e) {
+    process.stderr.write(
+      `enrich top-up failed (ignored): ${e instanceof Error ? e.message : String(e)}\n`
+    );
+  }
+}
+
 // Exported: runDailyBatch's gap-fill scrape (dailyBatch.ts) shares this exact
 // in-flight guard with acquireDailyJob below — see the comment above.
 export function acquireDaily(): Promise<number> {
@@ -132,7 +198,7 @@ export function acquireDaily(): Promise<number> {
   const run = runPythonScript(python, script, [], {
     cwd: ROOT,
     retryOnNetworkError: true,
-    timeoutMs: 25 * 60 * 1000,
+    timeoutMs: ACQUIRE_PY_TIMEOUT_MS,
   })
     .then(({ err, stdout, stderr }) => {
       if (stdout) process.stdout.write(stdout);
@@ -201,9 +267,17 @@ function runCloudNewsSync(): Promise<void> {
  *  unrelated module with the identical "don't wait forever on acquisition"
  *  need) share one bound instead of independently hardcoding the same
  *  20-minute figure. */
-export const ACQUIRE_CHAIN_TIMEOUT_MS = 20 * 60 * 1000; // 20 min
+export const ACQUIRE_CHAIN_TIMEOUT_MS = 80 * 60 * 1000; // 80 min
+// [2026-10-03] 20 → 65 min. The tracked job is scrape + news + cloud sync and
+// ran 42-59 min live, so every day logged "still running after 20min —
+// proceeding anyway" and the report built on a half-enriched sidecar. 65 min =
+// ACQUIRE_PY_TIMEOUT_MS + NEWS_ENRICH_TIMEOUT_MS, the chain's worst case before
+// cloud sync (pinned by timeoutLadder.test.ts).
+// [2026-10-03 A3] 65 -> 80 min: the chain now also runs the enrich top-up
+// (TOPUP_ENRICH_TIMEOUT_MS, 15 min) between the scrape and news enrichment.
 
-/** Full 09:30 WAT acquisition job: scrape -> lake write -> news enrichment ->
+/** Full 09:30 WAT acquisition job: scrape -> lake write -> enrich top-up (only
+ *  when coverage.enrichedPct < 95; runEnrichTopUp) -> news enrichment ->
  *  cloud news/xG sync -> heartbeat. Only stamps lastAcquire when fixtures
  *  were actually acquired, so a failed run leaves the lake-staleness check
  *  above free to keep retrying rather than masking the failure with a fresh
@@ -229,6 +303,7 @@ export function acquireDailyJob(onAcquired?: (count: number) => void): Promise<v
   return trackAcquireJob(
     (async () => {
       const count = await acquireDaily();
+      if (count > 0) await runEnrichTopUp();
       await runNewsEnrichment();
       // Must run after runNewsEnrichment — see runCloudNewsSync's comment
       // above (write_table partition-replace semantics).

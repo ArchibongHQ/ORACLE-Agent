@@ -137,7 +137,10 @@ def fetch_transfermarkt_team(team: str) -> Optional[dict[str, Any]]:
     return {"team": team, "slug": slug, "transfermarkt_id": team_id, "squad": squad}
 
 
-def fetch_transfermarkt_batch(teams: list[str], max_workers: Optional[int] = None) -> dict[str, dict[str, Any]]:
+def fetch_transfermarkt_batch(
+    teams: list[str], max_workers: Optional[int] = None, out: Optional[dict] = None,
+    budget_s: Optional[float] = None,
+) -> dict[str, dict[str, Any]]:
     """Multi-team fetch via ThreadPoolExecutor — plain HTTP, no browser
     process per worker, so this uses swarm_dispatch.swarm_max_workers (the
     thin-HTTP cap, 8 local Windows / unbounded VPS), NOT the browser-page cap
@@ -145,7 +148,9 @@ def fetch_transfermarkt_batch(teams: list[str], max_workers: Optional[int] = Non
     to that team being absent from the result dict — never raises."""
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
-    out: dict[str, dict[str, Any]] = {}
+    # [2026-10-03] `out` may be a caller-owned dict so a budget timeout keeps
+    # what finished (wait_for/_bounded_sync used to discard every partial result).
+    out = {} if out is None else out
     if not teams:
         return out
 
@@ -155,9 +160,14 @@ def fetch_transfermarkt_batch(teams: list[str], max_workers: Optional[int] = Non
         from tools.swarm_dispatch import swarm_max_workers
 
     cap = max_workers if max_workers is not None else swarm_max_workers(len(teams))
-    with ThreadPoolExecutor(max_workers=max(1, cap)) as pool:
+    # [2026-10-03] budget_s stops the batch for real: a `with` pool exit waits
+    # on every queued team, so enrich_news's 240s budget only stopped *reading*
+    # while the swarm worked through all ~1,357 teams and the process could not
+    # exit until it finished (it ran into the 25-min news kill instead).
+    pool = ThreadPoolExecutor(max_workers=max(1, cap))
+    try:
         futures = {pool.submit(fetch_transfermarkt_team, t): t for t in teams}
-        for fut in as_completed(futures):
+        for fut in as_completed(futures, timeout=budget_s):
             team = futures[fut]
             try:
                 result = fut.result()
@@ -165,6 +175,10 @@ def fetch_transfermarkt_batch(teams: list[str], max_workers: Optional[int] = Non
                     out[team] = result
             except Exception as exc:
                 _warn(f"batch fetch failed for {team!r}: {exc}")
+    except TimeoutError:
+        _warn(f"batch budget {budget_s}s spent: {len(out)}/{len(teams)} teams fetched")
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
     return out
 
 

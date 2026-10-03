@@ -193,34 +193,40 @@ async def _run_browser_bounded(
     against TODAY regardless of the enrichment date and made tier-2 league
     harvest impossible (`if team_leagues and unresolved`), so the tiered resolver
     (32021ba) was dead from the news path."""
-    out: dict[str, dict] = {}
+    # [2026-10-03] Each batch fills a dict WE own, so a budget timeout keeps the
+    # teams already scraped. wait_for used to cancel the batch and drop its
+    # private result dict — every source logged teams_matched:0 on every run
+    # because no batch ever finishes a 400-1,400-team slate inside its budget.
+    out: dict[str, dict] = {"google": {}, "fotmob": {}, "sofascore": {}}
     try:
-        out["google"] = await asyncio.wait_for(
-            _fetch_google_ai_batch(team_names, date_str), timeout=_GOOGLE_BUDGET_S
+        await asyncio.wait_for(
+            _fetch_google_ai_batch(team_names, date_str, out=out["google"]),
+            timeout=_GOOGLE_BUDGET_S,
         )
     except Exception as exc:
-        out["google"] = {}
         if not quiet:
-            print(f"[enrich_news] google_ai bounded-timeout/failed: {exc}", file=sys.stderr)
+            print(f"[enrich_news] google_ai bounded-timeout/failed ({type(exc).__name__}, "
+                  f"kept {len(out['google'])} partial): {exc}", file=sys.stderr)
     try:
-        out["fotmob"] = await asyncio.wait_for(
+        await asyncio.wait_for(
             _fotmob.fetch_fotmob_batch(
-                team_names, date=date_str, team_leagues=team_leagues or {}
+                team_names, date=date_str, team_leagues=team_leagues or {}, out=out["fotmob"]
             ),
             timeout=_FOTMOB_BUDGET_S,
         )
     except Exception as exc:
-        out["fotmob"] = {}
         if not quiet:
-            print(f"[enrich_news] fotmob bounded-timeout/failed: {exc}", file=sys.stderr)
+            print(f"[enrich_news] fotmob bounded-timeout/failed ({type(exc).__name__}, "
+                  f"kept {len(out['fotmob'])} partial): {exc}", file=sys.stderr)
     try:
-        out["sofascore"] = await asyncio.wait_for(
-            _sofascore.fetch_sofascore_batch(team_names), timeout=_SOFASCORE_BUDGET_S
+        await asyncio.wait_for(
+            _sofascore.fetch_sofascore_batch(team_names, out=out["sofascore"]),
+            timeout=_SOFASCORE_BUDGET_S,
         )
     except Exception as exc:
-        out["sofascore"] = {}
         if not quiet:
-            print(f"[enrich_news] sofascore bounded-timeout/failed: {exc}", file=sys.stderr)
+            print(f"[enrich_news] sofascore bounded-timeout/failed ({type(exc).__name__}, "
+                  f"kept {len(out['sofascore'])} partial): {exc}", file=sys.stderr)
     return out
 
 
@@ -483,7 +489,9 @@ def fetch_perplexity(team: str, date_str: str, api_key: str, kimi_api_key: str =
     return None
 
 
-async def _fetch_google_ai_batch(teams: list[str], date_str: str, max_workers: Optional[int] = None) -> dict[str, dict]:
+async def _fetch_google_ai_batch(
+    teams: list[str], date_str: str, max_workers: Optional[int] = None, out: Optional[dict] = None
+) -> dict[str, dict]:
     """One shared browser context, bounded concurrency — mirrors
     scrape_fixtures.run_playwright_scrapers' pattern instead of launching a fresh
     browser per team (which would be far slower for a whole-slate batch). Cap
@@ -491,7 +499,9 @@ async def _fetch_google_ai_batch(teams: list[str], date_str: str, max_workers: O
     Windows — these are real Chromium pages, not thin HTTP workers; see that
     function's docstring for the 2026-06-23 BSOD incident this distinction
     fixes), effectively unbounded on a VPS (ORACLE_IS_VPS=true)."""
-    out: dict[str, dict] = {}
+    # [2026-10-03] `out` may be a caller-owned dict so a budget timeout keeps
+    # what finished (wait_for/_bounded_sync used to discard every partial result).
+    out = {} if out is None else out
     if not sgai.HAS_PLAYWRIGHT or not teams:
         return out
 
@@ -548,10 +558,13 @@ def _fetch_rss(url: str) -> list[dict]:
         return []
 
 
-def _fetch_all_rss_feeds() -> dict[str, list[dict]]:
+def _fetch_all_rss_feeds(out: Optional[dict] = None) -> dict[str, list[dict]]:
     """One fetch per feed for the whole batch (not per-team) — feeds are
-    slate-wide, matching against team name happens client-side per team."""
-    out: dict[str, list[dict]] = {}
+    slate-wide, matching against team name happens client-side per team.
+    [2026-10-03] `out` may be caller-owned: 5 feeds x 15s timeout exceeds the
+    60s _RSS_SOURCE_BUDGET_S, and a budget expiry used to discard the feeds
+    that HAD loaded (rss feeds:0/5 on 10-03)."""
+    out = {} if out is None else out
     for source_name, url in _RSS_FEEDS.items():
         items = _fetch_rss(url)
         if items:
@@ -628,7 +641,9 @@ def enrich(
     env = _load_env()
     api_key = env.get("PERPLEXITY_API_KEY", "")
     kimi_api_key = env.get("KIMI_API_KEY", "")
-    teams = teams_for_date(date_str)
+    # [2026-10-03] Deepest markets first: no per-source budget covers a full
+    # 1,000+ team slate, so the teams that finish should be the ones that matter.
+    teams = sorted(teams_for_date(date_str), key=lambda t: -(t[2] or 0))
     if limit is not None:
         teams = teams[:limit]
     team_names = [t[0] for t in teams]
@@ -657,7 +672,9 @@ def enrich(
     # ALWAYS runs first for the full slate and is written to the lake immediately:
     # even if every later source hangs/dies, today's news partition exists.
     if use_rss:
-        feeds = _bounded_sync(_fetch_all_rss_feeds, _RSS_SOURCE_BUDGET_S, {})
+        feeds_live: dict = {}
+        _bounded_sync(lambda: _fetch_all_rss_feeds(feeds_live), _RSS_SOURCE_BUDGET_S, {})
+        feeds = dict(feeds_live)
         rss_hits = 0
         for team in team_names:
             headlines = _rss_headlines_for_team(team, feeds)
@@ -710,10 +727,16 @@ def enrich(
     # (genuinely zero browser footprint — see scrape_transfermarkt_live.py).
     # [NEWS-A 2026-09-04] bounded by _TRANSFERMARKT_BUDGET_S (fail-degraded).
     if use_transfermarkt:
-        tm_results = _bounded_sync(
-            lambda: _transfermarkt.fetch_transfermarkt_batch(team_names),
+        # [2026-10-03] shared dict + snapshot: on budget expiry _bounded_sync
+        # returned {} and threw away every finished team (0/1357 on 10-03).
+        tm_live: dict = {}
+        _bounded_sync(
+            lambda: _transfermarkt.fetch_transfermarkt_batch(
+                team_names, out=tm_live, budget_s=_TRANSFERMARKT_BUDGET_S - 5
+            ),
             _TRANSFERMARKT_BUDGET_S, {},
         )
+        tm_results = dict(tm_live)
         for team, result in tm_results.items():
             rows.append({
                 "dt": date_str, "team_slug": slug(team), "source": "transfermarkt",

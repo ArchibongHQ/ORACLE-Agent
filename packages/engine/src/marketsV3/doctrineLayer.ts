@@ -48,11 +48,26 @@ const INTER_RE = /world cup|euro|nations league|international|qualifying/i;
 
 /** Structural view of a fixture — intentionally minimal so the layer stays
  *  decoupled from the engine's richer type (no import cycle). */
+/** [2026-10-03 B4] True only for an event-level xG side that is NOT the
+ *  scraper's goals proxy. A `gismo-proxy*` row is a deterministic function of
+ *  the same season goals the DC λ already uses, so blending it double-counts
+ *  and crediting it as "real xG" (40% λ blend, DQS +10, corroboration, the
+ *  rationale) mislabelled 672/683 fixtures on the 2026-10-03 card. Absent
+ *  `src` stays real: legacy/test producers predate the tag.
+ *  [2026-10-03 review] Moved here from oracleBetMarketEngine (which re-exports
+ *  it) so this dependency-free module can use it without an import cycle. */
+export function isProxyXgSide(side: { src?: string } | null | undefined): boolean {
+  return String(side?.src ?? "").startsWith("gismo-proxy");
+}
+export function isRealXgSide(side: { xgf?: number; src?: string } | null | undefined): boolean {
+  return typeof side?.xgf === "number" && Number.isFinite(side.xgf) && !isProxyXgSide(side);
+}
+
 export interface ForecastFixture {
   league?: string;
   odds?: { allMarkets?: Array<unknown>; "1x2"?: { home?: number; draw?: number; away?: number } };
   stats?: {
-    xg?: { home?: { xgf?: number }; away?: { xgf?: number } };
+    xg?: { home?: { xgf?: number; src?: string }; away?: { xgf?: number; src?: string } };
     lineups?: { home?: unknown; away?: unknown };
     form?: { home?: { last5?: string }; away?: { last5?: string } };
     congestion?: { home?: { rest_days?: number } };
@@ -109,8 +124,9 @@ export function forecastabilityScore(
 ): { score: number; components: Record<string, number> } {
   const stats = fx.stats ?? {};
   const marketCount = (fx.odds?.allMarkets?.length ?? 0) / 400;
-  const hasRealXg =
-    typeof stats.xg?.home?.xgf === "number" && typeof stats.xg?.away?.xgf === "number";
+  // [2026-10-03 review R5] Proxy xG earned 35% of dataCoverage here (enough to
+  // tip the "High forecastability" flag into flagCount/consensus). Real only.
+  const hasRealXg = isRealXgSide(stats.xg?.home) && isRealXgSide(stats.xg?.away);
   const n = Math.max(fx.nHome ?? 0, fx.nAway ?? 0, 0);
   const dataCoverage = Math.min(
     1,

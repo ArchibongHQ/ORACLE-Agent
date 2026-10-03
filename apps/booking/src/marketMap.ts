@@ -20,6 +20,20 @@ export interface MarketMapping {
    *  has never been confirmed to exist live — see resolvePageTarget's
    *  "NOT FOUND live" note below; left unclassified rather than guessed. */
   family?: MarketFamily;
+  /** [2026-10-03 — exact-bind] Overrides what resolveSelection binds when the
+   *  legacy sportyMarket/sportySelection pair is only meaningful to the DOM
+   *  page path (resolvePageTarget) and does NOT name a real API market:
+   *  e.g. "Win Either Half"/"Home" vs the real "Home Team to Win Either Half"
+   *  /"Yes", or "Goal Bounds"/"Away 1-3+" vs the real "Goal Bounds - Away"
+   *  with a band outcome. `band` = team-goals band (lo-hi); the live outcome
+   *  is "lo-hi" OR "lo-hi+" (the top band carries "+") — read from the live
+   *  outcomes, never hard-coded. */
+  exact?: { market: string; outcome?: string; band?: { lo: number; hi: number } };
+  /** [2026-10-03] True when the mapping came from catalogFallback's name
+   *  search, i.e. identity is NOT proven by an exact market/outcome name. Only
+   *  such legs keep the ODDS_MISMATCH_TOLERANCE identity guard; every other
+   *  leg is bound by exact name and is priced at the live odds (EV rule). */
+  loose?: boolean;
 }
 
 /** Normalise a string for fuzzy comparison (lowercase, strip punctuation). */
@@ -169,19 +183,34 @@ export function mapMarket(cat: string, side: string | null): MarketMapping | nul
     // forbids). The family-narrowed search matches the verbatim scraped
     // outcome ("Home/Draw & Over 2.5") on the real "Double Chance & Total"
     // catalog entry when the book carries it.
-    const exact = catalogFallback("Combo", side);
-    if (exact && exact.family === "combo") return exact;
-    // Fallback: the strongest GOAL leg (the Over component) as ONE selection —
-    // never decomposed into two legs, never a plain-DC substitute.
-    const line = lineFrom(side);
-    if (line) {
+    // [2026-10-03 — exact "X or Over N" bind] SportyBet sells these as their
+    // OWN markets — "Home Team or Over 2.5" (854), "Draw or Over 2.5" (856),
+    // "Away or Over 2.5" (858), specifier total=N, outcomes Yes/No. The old
+    // path searched for an OUTCOME literally named "Away or Over 2.5" (real
+    // outcome is "Yes"), missed, then substituted plain Over/Under — a
+    // DIFFERENT bet that got booked at the wrong price. Bind market+Yes.
+    const orOver =
+      /^\s*(home(?:\s+team)?|away(?:\s+team)?|draw)\s+or\s+over\s*(\d+(?:\.\d+)?)\s*$/i.exec(
+        side ?? ""
+      );
+    if (orOver) {
+      const who = (orOver[1] ?? "").toLowerCase();
+      const name = who.startsWith("home") ? "Home Team" : who.startsWith("away") ? "Away" : "Draw";
       return {
-        sportyMarket: "Over/Under",
-        sportySelection: `Over ${line}`,
-        line: parseFloat(line),
-        family: "goals_ou",
+        sportyMarket: `${name} or Over ${orOver[2]}`,
+        sportySelection: "Yes",
+        line: parseFloat(orOver[2] ?? "0"),
+        family: "combo",
       };
     }
+    // EXACT combined market via the canonical "Combo" FamilyLabel (NOT the raw
+    // cat — a verbose cat like "Double Chance & Over/Under 2.5" isn't a
+    // FamilyLabel and its loose name search can bind a PLAIN Double Chance
+    // entry, the wrong-market bind decision 2 forbids).
+    const exact = catalogFallback("Combo", side);
+    if (exact && exact.family === "combo") return exact;
+    // [2026-10-03] The old fallback to plain "Over/Under Over N" is DELETED: a
+    // combo that cannot be bound exactly is unmatched, never a different bet.
     return null;
   }
 
@@ -225,13 +254,22 @@ export function mapMarket(cat: string, side: string | null): MarketMapping | nul
   // the strict resolver refuses a wrong bind fail-closed.
   if (c.includes("goal bounds")) {
     const sm = (side ?? "").match(/(home|away)\s+(\d+)\s*-\s*(\d+)/i);
-    if (sm)
+    if (sm) {
+      const sideWord = `${sm[1]?.[0]?.toUpperCase()}${sm[1]?.slice(1).toLowerCase()}`;
       return {
         sportyMarket: "Goal Bounds",
-        sportySelection: `${sm[1][0].toUpperCase()}${sm[1].slice(1).toLowerCase()} ${sm[2]}-${sm[3]}+`,
+        sportySelection: `${sideWord} ${sm[2]}-${sm[3]}+`,
         line: Number(sm[3]),
         family: "multigoals", // SportyBet's family for goals-band markets (0-1/2-3/1-3+…)
+        // [2026-10-03] Real API market is "Goal Bounds - Home|Away" (450002/
+        // 450003) with a bare band outcome ("1-3+"/"1-2"); "Goal Bounds"
+        // alone (450001) is the match-TOTAL bands and must never bind.
+        exact: {
+          market: `Goal Bounds - ${sideWord}`,
+          band: { lo: Number(sm[2]), hi: Number(sm[3]) },
+        },
       };
+    }
     return null;
   }
 
@@ -454,10 +492,26 @@ export function mapMarket(cat: string, side: string | null): MarketMapping | nul
   // NOTE: label unverified live — see Asian 2 Goals note above.
   if (c.includes("win either half")) {
     // normalise() strips parens, so "Win Either Half (H)" → "win either half h"
-    if (s.endsWith(" h") || s.includes("home"))
-      return { sportyMarket: "Win Either Half", sportySelection: "Home", family: "half" };
-    if (s.endsWith(" a") || s.includes("away"))
-      return { sportyMarket: "Win Either Half", sportySelection: "Away", family: "half" };
+    // [2026-10-03] Engine labels are "Home Win Either Half"/"Away Win Either
+    // Half" (cat prefix, side null) — those previously fell through to null.
+    // The real API markets are "Home Team to Win Either Half" (50) / "Away
+    // Team to Win Either Half" (51), outcomes Yes/No → `exact` binds those.
+    const home = s.endsWith(" h") || s.includes("home") || /^home\b/.test(c);
+    const away = s.endsWith(" a") || s.includes("away") || /^away\b/.test(c);
+    if (home && !away)
+      return {
+        sportyMarket: "Win Either Half",
+        sportySelection: "Home",
+        family: "half",
+        exact: { market: "Home Team to Win Either Half", outcome: "Yes" },
+      };
+    if (away && !home)
+      return {
+        sportyMarket: "Win Either Half",
+        sportySelection: "Away",
+        family: "half",
+        exact: { market: "Away Team to Win Either Half", outcome: "Yes" },
+      };
   }
 
   // ── First Half (e.g. "FH Under 1.5 Goals" / "FH Draw") ───────────────────
@@ -541,6 +595,7 @@ function catalogFallback(cat: string, side: string | null): MarketMapping | null
       sportyMarket: entry.name,
       sportySelection: matchedOutcome,
       family: entry.family,
+      loose: true,
       ...(line !== undefined ? { line } : {}),
     };
   };

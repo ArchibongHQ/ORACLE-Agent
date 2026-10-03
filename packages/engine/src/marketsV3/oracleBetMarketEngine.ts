@@ -75,6 +75,8 @@ import {
   classifyCompetition,
   computeResidual,
   forecastabilityScore,
+  isProxyXgSide,
+  isRealXgSide,
   marketDispersion,
   modelDisagreement,
 } from "./doctrineLayer.js";
@@ -152,7 +154,9 @@ import {
   kickoffLeadState,
   marketMarginFromFair,
   type PivotLegInput,
+  passesS1,
   planUnderPivot,
+  pushProbFromEv,
   resolveSelectionV3Mode,
   type SelectionRow,
   type SelectionTrack,
@@ -746,7 +750,13 @@ export interface OracleEngineFixture {
       away?: { avg_scored?: number; avg_conceded?: number };
     };
     overunder?: { home?: Record<string, number>; away?: Record<string, number> };
-    xg?: { home?: { xgf?: number; xga?: number }; away?: { xgf?: number; xga?: number } };
+    /** [2026-10-03 B4] `src` is the scraper's provenance tag. `gismo-proxy*`
+     *  rows are a linear OLS fit on the SAME season goals inputs (R²≈0.17,
+     *  scrape_fixtures.py: "NEVER present as real xG") — see isRealXgSide. */
+    xg?: {
+      home?: { xgf?: number; xga?: number; src?: string };
+      away?: { xgf?: number; xga?: number; src?: string };
+    };
     h2h?: {
       total?: number;
       matches?: Array<{
@@ -1492,6 +1502,59 @@ export function comboLegsQualify(
   return { ok: true, leg: null };
 }
 
+/** [2026-10-03 B5] Bounds on the W2 recency λ tilt (per-side ratio AND the
+ *  combined attack/leak tilt). ±15%: five matches are a thin sample and the
+ *  tilt lands after the market anchor, so it must never flip a book favourite
+ *  on its own. Was 0.65–1.5. */
+export const RECENCY_TILT_MIN = 0.85;
+export const RECENCY_TILT_MAX = 1.15;
+
+// [2026-10-03 review] isProxyXgSide / isRealXgSide now live in doctrineLayer
+// (dependency-free, so forecastabilityScore can use them without a cycle) and
+// are re-exported here so every existing importer keeps working.
+export { isProxyXgSide, isRealXgSide };
+
+/** [2026-10-03 B7] The Independent-Pass v2 family bans (VL-7 BTTS, VL-1
+ *  combos) as ONE pure predicate — the per-fixture `top` filter, the re-rank
+ *  alternatives and the board pool all call this, so a ban cannot hold in one
+ *  place and leak through another. Absent protocol ⇒ nothing banned. */
+export function isProtocolBannedFamily(
+  protocol: Pick<ProtocolEvaluation, "bttsBanned" | "combosBanned"> | undefined,
+  mt: string
+): boolean {
+  if (!protocol) return false;
+  return (
+    (protocol.bttsBanned && /^btts_/.test(mt)) ||
+    (protocol.combosBanned && /and_(over|under|btts)/.test(mt))
+  );
+}
+
+/** [2026-10-03 B7] The board's candidate pool: drops (1) every candidate whose
+ *  family its fixture's protocol bans and (2) every candidate of a NO BET
+ *  fixture. [2026-10-03 review] `a.candidates` is ALREADY the post-ban `top`
+ *  (analyzeFixture filters it), so (1) is defence-in-depth here — the real
+ *  BTTS leak was the or-side re-rank alternatives drawing from the PRE-ban
+ *  pool, fixed at `sideSupportedAlternatives`. (2) was the genuine gap: NO BET
+ *  verdicts stopped at the fixture report.
+ *
+ *  [2026-10-03 review — owner decision] NO BET = no row that is `gatePass &&
+ *  ev > 0` AND no row that clears S1's banker track (which admits EV down to
+ *  OD1_BANKER_EV_TOLERANCE). Judging on `ev > 0` alone silently deleted the
+ *  banker tolerance: a fair-priced 1.25 banker at EV −0.25% never reached S1. */
+export function boardPoolOf(analyses: readonly FixtureAnalysis[]): OracleBetCandidate[] {
+  const pool: OracleBetCandidate[] = [];
+  for (const a of analyses) {
+    const kept = a.candidates.filter((c) => !isProtocolBannedFamily(a.protocol, c.marketType));
+    // NO BET judged AFTER the ban: a fixture whose only qualifying row was
+    // banned has nothing left that qualifies.
+    const qualifies = (c: OracleBetCandidate): boolean =>
+      c.gatePass && (c.ev > 0 || passesS1(selectionRowOf(c), "banker").ok);
+    if (!kept.some(qualifies)) continue;
+    pool.push(...kept);
+  }
+  return pool;
+}
+
 export function buildEnsembleLambda(
   fx: OracleEngineFixture,
   lakeBaselines?: Record<string, number>
@@ -1526,11 +1589,12 @@ export function buildEnsembleLambda(
   // Step 2 — xG-based adjustment: 60% DC / 40% real xG when both sides covered.
   const homeXg = stats.xg?.home?.xgf;
   const awayXg = stats.xg?.away?.xgf;
-  const hasRealXg =
-    typeof homeXg === "number" &&
-    Number.isFinite(homeXg) &&
-    typeof awayXg === "number" &&
-    Number.isFinite(awayXg);
+  // [2026-10-03 B4] Proxy xG (src gismo-proxy*) is not real xG — it stays out
+  // of the λ blend and the "real xG" credits keyed on hasRealXg / isRealXgSide
+  // (DQS, corroboration, rationale, forecastabilityScore, runtime completeness).
+  // [2026-10-03 review] Other readers of raw `xg.*.xgf` are NOT covered by
+  // this flag — each must call isRealXgSide itself.
+  const hasRealXg = isRealXgSide(stats.xg?.home) && isRealXgSide(stats.xg?.away);
   let lH = hasRealXg ? lHDc * 0.6 + (homeXg as number) * 0.4 : lHDc;
   let lA = hasRealXg ? lADc * 0.6 + (awayXg as number) * 0.4 : lADc;
 
@@ -1650,7 +1714,8 @@ export function buildEnsembleLambda(
   // [2026-08-30 W2 — recency-weighted λ] BTB Loop directive: weight the last 5
   // matches exponentially, W = [0.40, 0.25, 0.15, 0.12, 0.08] (most-recent
   // first), past seasons dropping to zero. The recency attack/defence rates
-  // tilt the season-based λs multiplicatively (bounded ±35%), weighted by how
+  // tilt the season-based λs multiplicatively (bounded ±15% since 2026-10-03
+  // B5 — RECENCY_TILT_MIN/MAX), weighted by how
   // many recency matches exist (<3 ⇒ inert — a 1-match tilt is pure noise).
   // H2H is never involved. The tilt preserves the DC structure (attack ×
   // opponent-defence) and only corrects its SEASON inputs toward current form.
@@ -1670,22 +1735,37 @@ export function buildEnsembleLambda(
   const recGaH = recency(fx.stats?.recentMatches?.home?.map((m) => ({ gf: m.ga })));
   const recGaA = recency(fx.stats?.recentMatches?.away?.map((m) => ({ gf: m.ga })));
   if (recH != null || recA != null) {
-    // Recency ratios bounded ±35%: a rate vs the team's own season average —
-    // ratio >1 = current form hotter than season, <1 = colder.
+    // [2026-10-03 B5] Recency ratios bounded to RECENCY_TILT_MIN..MAX (±15%,
+    // was 0.65–1.5): a rate vs the team's own season average — ratio >1 =
+    // current form hotter than season, <1 = colder. Five matches cannot carry
+    // a ±35–50% move applied AFTER the market anchor: on 2026-10-03 it flipped
+    // the book favourite (Den Bosch 2.27–1.68 → 1.61–1.89 vs a 1.93/3.33 book).
+    // Dixon & Coles time-decay fits put the optimum near a one-year half-life,
+    // i.e. a gentle tilt, not a 5-match swing.
     const tilt = (rate: number | null, seasonRate: number | null): number => {
       if (rate == null || seasonRate == null || seasonRate <= 0.2) return 1;
-      return Math.max(0.65, Math.min(1.5, rate / seasonRate));
+      return Math.max(RECENCY_TILT_MIN, Math.min(RECENCY_TILT_MAX, rate / seasonRate));
     };
     // Attack tilts: own recency goals vs own season average.
     const attackH = tilt(recH, fx.stats?.goals?.home?.avg_scored ?? null);
     const attackA = tilt(recA, fx.stats?.goals?.away?.avg_scored ?? null);
     // Defence-leak tilts: OPPONENT's recency concede rate vs their season
     // concede — a leaky away defence lifts the home λ, and vice versa.
-    const leakA = tilt(recGaH, fx.stats?.goals?.home?.avg_conceded ?? null);
-    const leakH = tilt(recGaA, fx.stats?.goals?.away?.avg_conceded ?? null);
+    // [2026-10-03 B5] The old code fed the HOME side's own conceding into the
+    // home λ (leakA = tilt(recGaH, home.avg_conceded)) — the opposite of this
+    // comment — so each side's OWN recent defending moved its OWN scoring λ.
+    // Each λ now reads the OPPONENT's defence.
+    const awayLeakForHome = tilt(recGaA, fx.stats?.goals?.away?.avg_conceded ?? null);
+    const homeLeakForAway = tilt(recGaH, fx.stats?.goals?.home?.avg_conceded ?? null);
     // Home λ ← home recency attack × away defence leak; away λ symmetric.
-    const homeTilt = Math.max(0.65, Math.min(1.5, (attackH + leakA) / 2));
-    const awayTilt = Math.max(0.65, Math.min(1.5, (attackA + leakH) / 2));
+    const homeTilt = Math.max(
+      RECENCY_TILT_MIN,
+      Math.min(RECENCY_TILT_MAX, (attackH + awayLeakForHome) / 2)
+    );
+    const awayTilt = Math.max(
+      RECENCY_TILT_MIN,
+      Math.min(RECENCY_TILT_MAX, (attackA + homeLeakForAway) / 2)
+    );
     lH *= homeTilt;
     lA *= awayTilt;
   }
@@ -1926,6 +2006,12 @@ export type MarketType =
   | "match_result"
   | "match_result_draw";
 
+/** [2026-10-03 review GB] The team Goal Bounds market's top band: its outcome
+ *  list ends at "3+", so every band whose upper bound reaches 3 is "x-3+" —
+ *  open-ended. (The match-total 450001 tops at "5+" but is never bound: the
+ *  scanner requires a side header.) */
+export const GOAL_BOUNDS_TEAM_TOP = 3;
+
 export function marketProbFromLambda(
   lH: number,
   lA: number,
@@ -2032,7 +2118,13 @@ export function marketProbFromLambda(
     // INVENTED 1% probability. Unparseable ⇒ unpriceable ⇒ null.
     if (!m) return null;
     const lo = Number(m[2]);
-    const hi = Number(m[3]);
+    // [2026-10-03 review GB] SportyBet's team Goal Bounds (450002/450003) list
+    // `0, 0-1, 0-2, 1, 1-2, 1-3+, 2, 2-3+, 3+` — the "+" on the TOP band (3)
+    // means "or more": "1-3+" settles on ANY team total ≥ 1. Pricing it as
+    // the bounded P(1..3) under-priced it by P(≥4) (≈6pp at λ 2.0, ≈27pp at
+    // λ 3.5). A band reaching the top is therefore open-ended; the type name
+    // and label (the booking string) are unchanged.
+    const hi = Number(m[3]) >= GOAL_BOUNDS_TEAM_TOP ? Number.POSITIVE_INFINITY : Number(m[3]);
     const band =
       m[1] === "home"
         ? sumWhere(mat, (h) => h >= lo && h <= hi)
@@ -2316,7 +2408,15 @@ export function computeDqs(fx: OracleEngineFixture): number {
   if (stats.goals?.home?.avg_scored != null && stats.goals?.away?.avg_scored != null) dqs += 15;
   if (stats.goals?.home?.avg_conceded != null && stats.goals?.away?.avg_conceded != null) dqs += 15;
   if (stats.overunder?.home && stats.overunder?.away) dqs += 10;
-  if (stats.xg?.home && stats.xg?.away) dqs += 10;
+  // [2026-10-03 B4] The xG credit is for REAL xG only — a goals proxy adds no
+  // information beyond the goals rows already credited above.
+  if (
+    stats.xg?.home &&
+    stats.xg?.away &&
+    !isProxyXgSide(stats.xg.home) &&
+    !isProxyXgSide(stats.xg.away)
+  )
+    dqs += 10;
   if ((stats.h2h?.total ?? 0) > 0) dqs += 10;
   if (stats.availability?.home && stats.availability?.away) dqs += 5;
   if (stats.congestion?.home?.rest_days != null && stats.congestion?.away?.rest_days != null)
@@ -5331,8 +5431,13 @@ export function isGoalsFamilyMarket(mt: string): boolean {
  *   - SIDE: only markets mechanically derivable from the de-vigged 1X2 —
  *     DC 1X/12/X2, DNB, and the AH ladder (the market-anchored grid reproduces
  *     the book's own 1X2 supremacy by construction).
+ *   - [2026-10-03 B6] *_either_half is SIDE too: it is a win-required bet on
+ *     one team, and as "other" it carried no side-consistency check at all —
+ *     the owner's "Win Either Half given to underdogs". The feed quotes only
+ *     the Yes leg, so it has no own de-vig pair for the grid check below; it
+ *     gets the favourite-consistency check in the gate body instead.
  *   - Everything else (htft_*, gb_*, bh_*, *_to_qualify, match_result,
- *     *_either_half, sh_dc_*) keeps its PRE-FIX behaviour deliberately: a
+ *     sh_dc_*) keeps its PRE-FIX behaviour deliberately: a
  *     previously unchecked market must not silently acquire a new veto on the
  *     day this lands. Tightening those is a separate, evidence-led change. */
 export type Gate5Family = "side" | "totals" | "physical" | "other";
@@ -5351,7 +5456,7 @@ const GATE5_COMBO_TOTALS: ReadonlySet<string> = new Set([
 export function gate5FamilyOf(mt: string): Gate5Family {
   if (/^(corners|shots)_/.test(mt)) return "physical";
   if (GATE5_COMBO_TOTALS.has(mt)) return "totals";
-  if (/^(dc_(1x|12|x2)$|dnb_(home|away)$|ah_)/.test(mt)) return "side";
+  if (/^(dc_(1x|12|x2)$|dnb_(home|away)$|ah_|(home|away)_either_half$)/.test(mt)) return "side";
   // Byte-identical to the pre-fix prefix chain, so nothing that used to be
   // treated as totals stops being treated as totals.
   if (/^(over|under|team_|fh_|sh_)/.test(mt)) return "totals";
@@ -6555,6 +6660,30 @@ export function analyzeFixture(
         }
       }
     }
+    // [2026-10-03 B6] Either-half side consistency. The feed quotes only the
+    // Yes leg, so qFair stays the raw implied and the grid check above never
+    // runs for it. Without a check the model alone decided which side was
+    // stronger: a thin-sample or recency-tilted λ that flipped the book's
+    // favourite shipped "Win Either Half" on the book's underdog. Veto that
+    // case — the pick is on the de-vigged underdog AND the model rates that
+    // underdog the stronger side. Agreeing models (either side) are untouched.
+    if (
+      /^(home|away)_either_half$/.test(raw.marketType) &&
+      gate5FamilyOf(raw.marketType) === "side"
+    ) {
+      const ehFair = fairNaive ?? fair;
+      if (ehFair) {
+        const pickSide = raw.marketType.startsWith("home") ? "home" : "away";
+        const bookFav = ehFair[0] > ehFair[2] ? "home" : ehFair[2] > ehFair[0] ? "away" : null;
+        const modelFav = pHome > pAway ? "home" : pAway > pHome ? "away" : null;
+        if (bookFav != null && pickSide !== bookFav && modelFav === pickSide) {
+          vetoedBy.push(
+            `${raw.label}: side-consistency — model makes ${pickSide} the favourite (${(Math.max(pHome, pAway) * 100).toFixed(1)}%) but the de-vigged 1X2 favours ${bookFav} (${(Math.max(ehFair[0], ehFair[2]) * 100).toFixed(1)}%)`
+          );
+          continue;
+        }
+      }
+    }
     // [2026-08-29 Phase 1.2 — DRI blocking gate] Defensive Resilience Index
     // > 0.40 with a low-scoring model total vetoes Over 2.5 / BTTS-Yes: the
     // "clean-sheet home win" trap from the Aug-28 settlement (Cobresal 2-0,
@@ -7537,11 +7666,10 @@ export function analyzeFixture(
   // the §12.3 trace line rides on the analysis for the report.
   const protocol = evaluateProtocolGates(fx);
   if (protocol.bttsBanned || protocol.combosBanned) {
-    const isBannedFamily = (mt: string): boolean =>
-      (protocol.bttsBanned && /^btts_/.test(mt)) ||
-      (protocol.combosBanned && /and_(over|under|btts)/.test(mt));
+    // [2026-10-03 B7] Predicate hoisted to isProtocolBannedFamily so the board
+    // pool (boardPoolOf) and the re-rank alternatives below apply the SAME ban.
     const before = top.length;
-    top = top.filter((c) => !isBannedFamily(c.marketType));
+    top = top.filter((c) => !isProtocolBannedFamily(protocol, c.marketType));
     if (top.length < before) {
       vetoedBy.push(
         protocol.combosBanned
@@ -7599,12 +7727,16 @@ export function analyzeFixture(
     if (sideOfMarket(c.marketType) === "away") return pAway;
     return null;
   };
+  // [2026-10-03 B7] `candidates` is the PRE-ban pool: without the protocol
+  // predicate here a VL-7-banned BTTS No re-entered `top` as a "neutral"
+  // alternative (Haverfordwest v Flint shipped #3 with bttsBanned: true).
   const sideSupportedAlternatives = (drop: OracleBetCandidate): OracleBetCandidate[] =>
     candidates.filter(
       (alt) =>
         alt !== drop &&
         alt.gatePass &&
         alt.ev > 0 &&
+        !isProtocolBannedFamily(protocol, alt.marketType) &&
         !top.includes(alt) &&
         (isGoalsFamilyMarket(alt.marketType) ||
           sideOfMarket(alt.marketType) === "neutral" ||
@@ -8866,6 +8998,9 @@ export function runSelectionV3(
   // ── S6 — staking, stamped on the row the report and the booker read ───────
   const rows = fill.rows.map((r) => {
     const c = r.row;
+    // [2026-10-03 review STAKE] r.ev is S1's push-aware EV, so the push share
+    // inside r.p is recoverable without re-deriving it here.
+    const pPush = pushProbFromEv(r.marketType, r.p, r.odds, r.ev);
     return {
       ...c,
       track: r.track,
@@ -8881,6 +9016,7 @@ export function runSelectionV3(
         odds: r.odds,
         isPivot: r.pivot != null,
         ledgerN: 0,
+        pPush,
       }),
       stakeCapPct: stakePctV3({
         track: r.track,
@@ -8888,6 +9024,7 @@ export function runSelectionV3(
         odds: r.odds,
         isPivot: r.pivot != null,
         ledgerN: 0,
+        pPush,
       }),
     };
   });
@@ -9060,7 +9197,9 @@ export function runOracleBetMarketEngine(
   );
 
   const allCandidates = analyses.flatMap((a) => a.candidates);
-  const viable = allCandidates.filter(
+  // [2026-10-03 B7] The board draws from boardPoolOf, not the raw flatMap:
+  // fixture-level protocol bans and NO BET verdicts must hold on the board.
+  const viable = boardPoolOf(analyses).filter(
     (c) => c.gatePass && c.classification !== "Avoid / Insufficient Evidence"
   );
 

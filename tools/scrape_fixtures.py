@@ -34,6 +34,7 @@ import random
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
@@ -1517,41 +1518,129 @@ def _sb_timing_reset() -> tuple[dict, dict]:
     with _SB_TIMING_LOCK:
         _SB_TIMING.clear()
         _SB_TIMING_HITS.clear()
+    # [2026-10-03] a new pass starts with an empty gismo memo (see _gismo_doc)
+    with _GISMO_MEMO_LOCK:
+        _GISMO_MEMO.clear()
     return _SB_TIMING, _SB_TIMING_HITS
 
 
-def _sb_timing_record(family: str, seconds: float, ok: bool) -> None:
+def _sb_timing_record(family: str, seconds: float, ok: bool, kind: str = "") -> None:
     with _SB_TIMING_LOCK:
         _SB_TIMING[family] = _SB_TIMING.get(family, 0.0) + seconds
         _SB_TIMING_HITS["__total"] = _SB_TIMING_HITS.get("__total", 0) + 1
         if not ok:
             _SB_TIMING_HITS["__fail"] = _SB_TIMING_HITS.get("__fail", 0) + 1
+            if kind:
+                _SB_TIMING_HITS["fail:" + kind] = _SB_TIMING_HITS.get("fail:" + kind, 0) + 1
+
+
+def _sb_fail_kind(exc: BaseException) -> str:
+    """Coarse failure class for the [enrich-timing] line (never raises).
+    [2026-10-03] Every failure used to be swallowed as a bare None, so a 683-
+    fixture card losing 2,196 calls could not be told apart as rate limiting,
+    dead sockets or 404s."""
+    import socket
+    if isinstance(exc, urllib.error.HTTPError):
+        return "http_429" if exc.code == 429 else f"http_{exc.code // 100}xx"
+    reason = getattr(exc, "reason", exc)
+    if isinstance(exc, (TimeoutError, socket.timeout)) or isinstance(reason, (TimeoutError, socket.timeout)):
+        return "timeout"
+    if isinstance(exc, (urllib.error.URLError, ConnectionError, OSError)):
+        return "conn"
+    return "other"
 
 
 def _sb_get(url: str) -> Optional[dict]:
     _t0 = time.perf_counter()
     _ok = False
+    _kind = ""
     try:
         req = urllib.request.Request(url, headers=_SB_HDR)
-        # [2026-08-30 stall-proof] 15s timeout allowed a single stalled socket to
-        # hang a worker for the full window × 12 requests × 289 fixtures = the
-        # multi-hour enrichment stall. Sportradar answers in 1-3s normally; 8s
-        # bounds a dead socket without cutting healthy ones.
-        with urllib.request.urlopen(req, timeout=8) as r:
-            data = json.load(r)
+        # [2026-10-03] One retry on 429/503 (Retry-After, else ~2s jittered).
+        # Big cards (683 fixtures) push the 8-way pool hard enough that a
+        # throttled answer is the expected failure; a second try is cheap and
+        # still bounded (max 2 x 8s socket timeout + ≤5s wait).
+        for attempt in (0, 1):
+            try:
+                # [2026-08-30 stall-proof] 15s timeout allowed a single stalled socket to
+                # hang a worker for the full window × 12 requests × 289 fixtures = the
+                # multi-hour enrichment stall. Sportradar answers in 1-3s normally; 8s
+                # bounds a dead socket without cutting healthy ones.
+                with urllib.request.urlopen(req, timeout=8) as r:
+                    data = json.load(r)
+                break
+            except urllib.error.HTTPError as e:
+                if attempt == 0 and e.code in (429, 503):
+                    try:
+                        wait = float(e.headers.get("Retry-After") or 0)
+                    except (TypeError, ValueError):
+                        wait = 0.0
+                    time.sleep(min(5.0, wait) if wait > 0 else 1.5 + random.random())
+                    continue
+                raise
         # [2026-09-05 Phase 7] enrichment-phase capture (best-effort, off by default)
         _capture_enrichment_response(url, data)
         _ok = True
         return data
-    except Exception:
+    except Exception as e:
+        _kind = _sb_fail_kind(e)
         return None
     finally:
-        _sb_timing_record(_sb_url_family(url), time.perf_counter() - _t0, _ok)
+        _sb_timing_record(_sb_url_family(url), time.perf_counter() - _t0, _ok, _kind)
+
+
+# [2026-10-03] Per-pass gismo memo. ~9 of the ~26 gismo calls per fixture are
+# season-level (stats_season_tables/goals/overunder/fixtures/topgoals/...) and
+# identical for every fixture in the same league, but were re-fetched per
+# fixture — thousands of duplicate calls on a 683-fixture card, which is what
+# tipped Sportradar into failing ~30% of requests. One Future per query: the
+# first thread fetches, concurrent callers for the same query wait on it.
+# None results are memoised too (a dead season is not retried 40x). Cleared by
+# _sb_timing_reset() at the start of every enrichment pass.
+_GISMO_MEMO_LOCK = __import__("threading").Lock()
+_GISMO_MEMO: dict = {}
 
 
 def _gismo_doc(query: str) -> Optional[dict]:
     """Return first doc's data dict from a gismo response, or None on any failure."""
+    from concurrent.futures import Future
+    # Only season-level docs (`stats_season_x/{season}`) repeat across fixtures;
+    # memoising per-match/per-team docs would just hold ~15 large dicts per
+    # fixture in RAM for the whole pass.
+    if not (query.startswith("stats_season_") and query.count("/") == 1):
+        fetched = _gismo_doc_fetch(query)
+        return None if fetched is _GISMO_TRANSIENT else fetched
+    with _GISMO_MEMO_LOCK:
+        fut = _GISMO_MEMO.get(query)
+        owner = fut is None
+        if owner:
+            fut = Future()
+            _GISMO_MEMO[query] = fut
+    if not owner:
+        return fut.result()
+    try:
+        val = _gismo_doc_fetch(query)
+    except BaseException:
+        val = _GISMO_TRANSIENT
+    if val is _GISMO_TRANSIENT:
+        # HTTP-level failure (after _sb_get's retry): don't pin None on the
+        # whole league for the rest of the pass — callers already waiting get
+        # None, later callers try again.
+        val = None
+        with _GISMO_MEMO_LOCK:
+            if _GISMO_MEMO.get(query) is fut:
+                del _GISMO_MEMO[query]
+    fut.set_result(val)
+    return val
+
+
+_GISMO_TRANSIENT = object()
+
+
+def _gismo_doc_fetch(query: str):
     j = _sb_get(_SB_GISMO.format(q=query))
+    if j is None:
+        return _GISMO_TRANSIENT
     if not j:
         return None
     docs = j.get("doc", [])
@@ -1971,6 +2060,26 @@ def _parse_standings(tables_data: dict, home_id: Optional[int], away_id: Optiona
     return result or None
 
 
+# [2026-10-03 A1] stats_season_goals sums a goals-by-MINUTE breakdown, i.e. only
+# goals Sportradar recorded a minute for. Cymru Premier 143528 live: league
+# totals {"scoredsum": 124, "matches": 88} = 1.41 goals/match (real ~2.7), and
+# Connah's Quay showed scoredsum 4 against a table gf of 27. Any league whose
+# own total sits below this is under-recorded, so its per-team rows are wrong.
+_SEASON_GOALS_MIN_LEAGUE_GPM = 1.6
+
+
+def _season_goals_league_gpm(goals_data: Optional[dict]) -> Optional[float]:
+    """League-wide goals per match implied by stats_season_goals `totals`
+    (the coverage signal for the minute-breakdown undercount), or None."""
+    totals = (goals_data or {}).get("totals")
+    if not isinstance(totals, dict):
+        return None
+    scored, matches = totals.get("scoredsum"), totals.get("matches")
+    if not isinstance(scored, (int, float)) or not isinstance(matches, (int, float)) or matches <= 0:
+        return None
+    return scored / matches
+
+
 def _parse_goals(
     goals_data: dict,
     home_id: Optional[int],
@@ -2082,12 +2191,23 @@ def _derive_goals_from_standings(standings: Optional[dict]) -> Optional[dict]:
     return derived or None
 
 
-def merge_goals(goals: Optional[dict], standings: Optional[dict]) -> Optional[dict]:
-    """`stats_season_goals` where present, league-table derivation elsewhere.
+def merge_goals(
+    goals: Optional[dict], standings: Optional[dict], league_gpm: Optional[float] = None
+) -> Optional[dict]:
+    """League-table derivation first, `stats_season_goals` only where the table is silent.
 
-    Per side independently: a fixture can carry the real season row for the away
-    side and only the derived row for the home side. Never overwrite a real row
-    with a derived one.
+    Per side independently.
+
+    [2026-10-03 A1] Precedence INVERTED (it was "never overwrite a real row with
+    a derived one"). The season_goals "real" row is a sum of a goals-by-minute
+    breakdown and undercounts massively on low-coverage leagues (Connah's Quay:
+    scoredsum 4, concededsum 3 vs table gf 27 / ga 8 over 11 played; 40/920
+    team-sides on one card disagreed with the table by >0.35 goals/game and
+    those wrong rates drove fake edges). The table is the results tally, so it
+    wins. A season_goals row survives only for a side with no table row, and is
+    dropped there too when `league_gpm` (see _season_goals_league_gpm) is below
+    _SEASON_GOALS_MIN_LEAGUE_GPM - absent beats wrong; the engine falls back to
+    league baselines.
     """
     derived = _derive_goals_from_standings(standings)
     if not goals and not derived:
@@ -2112,17 +2232,86 @@ def merge_goals(goals: Optional[dict], standings: Optional[dict]) -> Optional[di
         # exact failure ("a fake 0 makes the engine's `?? leagueGpg/2` fallback
         # unreachable and earns the row a DQS bonus for 'goals present'") arriving
         # through the one door the guards did not cover.
+        if isinstance(fallback, dict):
+            # [2026-10-03 review F7] Split-phase leagues (Apertura/Clausura, split
+            # rounds) restart the table: played 2 beat season_goals n 30. The
+            # season row wins only when it is provably the bigger sample AND
+            # cannot be an undercount (minute-bucket sums only undercount, so
+            # avg_scored >= table avg) AND its league passes the gpm floor.
+            # Equal/smaller n, or any disagreement downward, keeps the table.
+            if (
+                isinstance(real, dict)
+                and not _is_zero_placeholder(real)
+                and isinstance(real.get("n"), int)
+                and real["n"] > fallback["n"]
+                and (league_gpm is None or league_gpm >= _SEASON_GOALS_MIN_LEAGUE_GPM)
+                and isinstance(real.get("avg_scored"), (int, float))
+                and real["avg_scored"] >= fallback["avg_scored"]
+            ):
+                merged[label] = real
+                continue
+            merged[label] = fallback
+            continue
+        if (
+            isinstance(real, dict)
+            and league_gpm is not None
+            and league_gpm < _SEASON_GOALS_MIN_LEAGUE_GPM
+        ):
+            continue
         if isinstance(real, dict) and not _is_zero_placeholder(real):
             merged[label] = real
-            continue
-        if isinstance(fallback, dict):
-            merged[label] = fallback
             continue
         # No derived row either: keep the placeholder ONLY if it is all we have,
         # and say so in `src` so nothing downstream reads it as a measurement.
         if isinstance(real, dict):
             merged[label] = {**real, "src": "unverified-zero-placeholder"}
     return merged or None
+
+
+def repair_goals_block(stats: dict) -> dict:
+    """[2026-10-03 A1] Return a copy of an already-scraped sidecar `stats` dict
+    with `goals` recomputed table-first from its own `standings`. The league
+    gpm is not stored in the sidecar, so only the table-first rule applies here
+    (a no-table season_goals row is kept). Pure; never mutates the input."""
+    out = dict(stats or {})
+    merged = merge_goals(out.get("goals"), out.get("standings"))
+    if merged:
+        out["goals"] = merged
+    else:
+        out.pop("goals", None)
+    return out
+
+
+def repair_event_goals(event: dict) -> dict:
+    """[2026-10-03 A1] Repair one sidecar event in place: table-first goals, then
+    regenerate the proxy xG that was derived from the old (wrong) rates. Only
+    sides whose xG src is a `gismo-proxy*` tag are dropped and refilled; real xG
+    (any other src) is never overwritten. Mutates and returns the event."""
+    stats = event.get("stats")
+    if not isinstance(stats, dict):
+        return event
+    event["stats"] = repair_goals_block(stats)
+    xg = event.get("xg")
+    if isinstance(xg, dict):
+        old_proxy_xgf: dict[str, object] = {}
+        for side in ("home", "away"):
+            cur = xg.get(side)
+            if isinstance(cur, dict) and str(cur.get("src") or "").startswith("gismo-proxy"):
+                old_proxy_xgf[side] = cur.get("xgf")
+                xg[side] = None
+        # [2026-10-03 review F6] apply_xg_proxy fills a side's xga from the
+        # opposing xgf only when None, so a REAL side whose xga was copied from
+        # the (old, wrong) opposing proxy kept it. Provenance: a real side's xga
+        # that equals the old proxy's xgf was copied (a measured xGA matching a
+        # proxy to full precision is not a coincidence we keep) - clear it so
+        # apply_xg_proxy re-derives it from the regenerated proxy.
+        for side, opp in (("home", "away"), ("away", "home")):
+            cur = xg.get(side)
+            old = old_proxy_xgf.get(opp)
+            if isinstance(cur, dict) and isinstance(old, (int, float)) and cur.get("xga") == old:
+                cur["xga"] = None
+        apply_xg_proxy(event)
+    return event
 
 
 def _is_zero_placeholder(row: dict) -> bool:
@@ -3177,6 +3366,7 @@ def _fetch_fixture_detail(
     goals = merge_goals(
         _parse_goals(goals_data, home_id, away_id, home_uid, away_uid),
         standings,
+        league_gpm=_season_goals_league_gpm(goals_data),
     )
 
     # 6. H2H (stats_team_versusrecent) — keyed by the team's "uniqueteam" id (`uid`),
@@ -3544,7 +3734,11 @@ def _fetch_fixture_detail(
 
 
 def enrich_sportybet_events(
-    events: list[dict], max_workers: Optional[int] = None, date: Optional[str] = None
+    events: list[dict],
+    max_workers: Optional[int] = None,
+    date: Optional[str] = None,
+    on_checkpoint: Optional[Callable[[list[dict]], None]] = None,
+    budget_sec: Optional[int] = None,
 ) -> list[dict]:
     """
     Add per-fixture odds/stats to the sidecar event list (sidecar v2).
@@ -3558,6 +3752,13 @@ def enrich_sportybet_events(
     2026-06-23 to scale acquisition fan-out OS-bound locally / unbounded on VPS.
     Each event record gains: odds, stats, statscoverage keys.
     A fetch failure degrades that record's fields to None; the event is not dropped.
+
+    [2026-10-03 A3] `on_checkpoint(finished_events)` replaces the default
+    checkpoint (write_sportybet_sidecar(date, finished_subset), which REPLACES
+    the live sidecar with just that list). enrich_missing_only passes one that
+    merges into the full event list, so a top-up on a leftover subset can never
+    shrink the file. `budget_sec` overrides ORACLE_ENRICH_BUDGET_SEC (the top-up pass
+    runs under a shorter worker kill timer than the main scrape).
     """
     # DNS bootstrap (idempotent) — covers enrichment-only callers that bypass
     # run_acquisition (factsCenter odds + gismo stats are plain HTTP here).
@@ -3658,15 +3859,52 @@ def enrich_sportybet_events(
     # the hard-coded cap could silently stop the pass and ship fixtures with
     # odds/stats None — the other half of the "no granular data, no markets"
     # symptom. ORACLE_ENRICH_BUDGET_SEC raises it for a fat day.
+    # [2026-10-03] Default 1800 → 1200. The worker kills acquire_daily.py at
+    # ACQUIRE_PY_TIMEOUT_MS (apps/worker/src/dailyAcquisition.ts), and listing +
+    # lake write need headroom AFTER this budget — a 30-min budget under a 25-min
+    # kill meant the graceful stop could never fire (observed: "timed out after
+    # 1500000ms", acquired:0, no lake write). Keep this < that kill.
     try:
         ENRICH_BUDGET_SEC = max(
-            60, int(os.environ.get("ORACLE_ENRICH_BUDGET_SEC", "1800"))
+            60, int(os.environ.get("ORACLE_ENRICH_BUDGET_SEC", "1200"))
         )
     except ValueError:
-        ENRICH_BUDGET_SEC = 1800
+        ENRICH_BUDGET_SEC = 1200
+    if budget_sec is not None:
+        ENRICH_BUDGET_SEC = max(60, budget_sec)
     WATCHDOG_SILENCE = 180  # force-stop if no fixture finished in 3 min
     _last_progress_at = _wall.time()
-    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+    # [2026-10-03] Explicit pool instead of `with`: leaving a `with` block calls
+    # shutdown(wait=True), which ran EVERY queued fixture after the budget
+    # "stopped" the pass — the break only stopped reading results. The finally
+    # below cancels queued work and returns without waiting on stragglers.
+    from concurrent.futures import FIRST_COMPLETED as _FIRST_COMPLETED, wait as _wait_futures
+
+    def _enrich_checkpoint(done: int) -> None:
+        # [2026-08-30] Incremental sidecar write every 50 fixtures — a stall
+        # can never destroy today's data; the analysis runs on whatever was
+        # enriched before the budget/watchdog stops the pass.
+        # [2026-09-04 guard] Only clobber the LIVE sidecar when enriching
+        # TODAY's card. A past-date re-enrich (B-0 backfill of top39_final)
+        # writes checkpoints with ITS OWN date — overwriting
+        # sportybet_today.json with another day's events silently breaks
+        # loadSportyBetIndex's date match for the real today (observed live:
+        # a 2026-09-03 re-enrich left date=2026-09-03/100 events in the
+        # sidecar on the 4th). Past-date runs skip the checkpoint write.
+        if done % 50 == 0:
+            print(f"[enrich] {done}/{len(events)} fixtures enriched", flush=True)
+            if on_checkpoint is not None:
+                on_checkpoint([e for e in enriched if e.get("eventId")])
+            elif (date or _utc_today()) == _utc_today():
+                write_sportybet_sidecar(date or _utc_today(), [e for e in enriched if e.get("eventId")])
+            else:
+                print(
+                    f"[enrich] skipping incremental sidecar write (past-date re-enrich: {date})",
+                    flush=True,
+                )
+
+    pool = ThreadPoolExecutor(max_workers=max_workers)
+    try:
         # [2026-09-19] Deterministic submission order: soonest kickoff first
         # (richest marketCount breaks ties). as_completed still returns in
         # completion order, but the ORDER WORK IS SUBMITTED IN decides which
@@ -3688,10 +3926,14 @@ def enrich_sportybet_events(
         ordered_idx = sorted(range(len(events)), key=_prio)
         futures = {pool.submit(_worker, events[i]): i for i in ordered_idx}
         done = 0
-        for fut in as_completed(futures):
-            # [2026-08-30] Budget + watchdog INSIDE the loop: stop pulling when
-            # the wall-clock budget is spent OR no fixture finished for
-            # WATCHDOG_SILENCE seconds. Anything uncompleted ships un-enriched.
+        pending = set(futures)
+        while pending:
+            # [2026-08-30] Budget + watchdog: stop pulling when the wall-clock
+            # budget is spent OR no fixture finished for WATCHDOG_SILENCE
+            # seconds. Anything uncompleted ships un-enriched.
+            # [2026-10-03] wait(timeout=...) instead of as_completed, so the
+            # check runs on a timer even when NO future completes (as_completed
+            # only re-entered the loop on a completion).
             if _wall.time() - _enrich_start > ENRICH_BUDGET_SEC or (
                 _wall.time() - _last_progress_at > WATCHDOG_SILENCE and done > 0
             ):
@@ -3700,41 +3942,29 @@ def enrich_sportybet_events(
                     f"— budget/watchdog fired; completing {len(events)-done} fixtures un-enriched",
                     flush=True,
                 )
-                break
-            idx = futures[fut]
-            try:
-                enriched[idx] = fut.result()
-            except Exception:
-                enriched[idx] = {
-                    **events[idx],
-                    "odds": None, "stats": None, "statscoverage": None,
-                    "xg": _xg_block(events[idx]),
-                    "availability": _availability_block(events[idx]),
-                    "weather": _weather_block(events[idx]),
-                    "referee": _referee_block(events[idx]),
-                    "liveInjuries": _injuries_block(events[idx]),
-                }
-            done += 1
-            _last_progress_at = _wall.time()
-            # [2026-08-30] Incremental sidecar write every 50 fixtures — a stall
-            # can never destroy today's data; the analysis runs on whatever was
-            # enriched before the budget/watchdog stops the pass.
-            # [2026-09-04 guard] Only clobber the LIVE sidecar when enriching
-            # TODAY's card. A past-date re-enrich (B-0 backfill of top39_final)
-            # writes checkpoints with ITS OWN date — overwriting
-            # sportybet_today.json with another day's events silently breaks
-            # loadSportyBetIndex's date match for the real today (observed live:
-            # a 2026-09-03 re-enrich left date=2026-09-03/100 events in the
-            # sidecar on the 4th). Past-date runs skip the checkpoint write.
-            if done % 50 == 0:
-                print(f"[enrich] {done}/{len(events)} fixtures enriched", flush=True)
-                if (date or _utc_today()) == _utc_today():
-                    write_sportybet_sidecar(date or _utc_today(), [e for e in enriched if e.get("eventId")])
-                else:
-                    print(
-                        f"[enrich] skipping incremental sidecar write (past-date re-enrich: {date})",
-                        flush=True,
-                    )
+                # keep fixtures that finished since the last wait, then exit
+                finished, pending = {f for f in pending if f.done()}, set()
+            else:
+                finished, pending = _wait_futures(pending, timeout=5, return_when=_FIRST_COMPLETED)
+            for fut in finished:
+                idx = futures[fut]
+                try:
+                    enriched[idx] = fut.result()
+                except Exception:
+                    enriched[idx] = {
+                        **events[idx],
+                        "odds": None, "stats": None, "statscoverage": None,
+                        "xg": _xg_block(events[idx]),
+                        "availability": _availability_block(events[idx]),
+                        "weather": _weather_block(events[idx]),
+                        "referee": _referee_block(events[idx]),
+                        "liveInjuries": _injuries_block(events[idx]),
+                    }
+                done += 1
+                _last_progress_at = _wall.time()
+                _enrich_checkpoint(done)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
     # Fill any un-enriched {} slots with the base event + None stats.
     for i, row in enumerate(enriched):
@@ -3782,7 +4012,11 @@ def enrich_sportybet_events(
         print(
             f"[enrich-timing] {hop} "
             f"(hits={timing_hits.get('__total', 0)}, "
-            f"failures={timing_hits.get('__fail', 0)})",
+            f"failures={timing_hits.get('__fail', 0)}"
+            + "".join(
+                f" {k[5:]}={v}" for k, v in sorted(timing_hits.items()) if k.startswith("fail:")
+            )
+            + ")",
             flush=True,
         )
     print(
@@ -3791,6 +4025,83 @@ def enrich_sportybet_events(
         flush=True,
     )
     return enriched
+
+
+def _is_enriched(ev: dict) -> bool:
+    return isinstance(ev, dict) and (ev.get("odds") is not None or ev.get("stats") is not None)
+
+
+def enrich_missing_only(date: Optional[str] = None) -> dict:
+    """[2026-10-03 A3] Top-up pass: enrich only the sidecar events the main pass
+    left with odds AND stats None (522/683 shipped that way on 2026-10-03 when
+    the budget fired), then merge them back by eventId into the FULL event list.
+
+    Every checkpoint and the final write go through `_write_merged`, which always
+    writes the complete list and preserves the file's `coverage` block (only
+    enriched/enrichedPct are refreshed) - never the partial subset. Fail-open:
+    returns a status dict, never raises on a missing/unreadable sidecar.
+    """
+    target = date or _utc_today()
+    try:
+        doc = json.loads(SPORTYBET_SIDECAR.read_text(encoding="utf-8"))
+        full: list[dict] = list(doc.get("events") or [])
+    except (OSError, ValueError):
+        print("[enrich-missing] no readable sidecar - nothing to do", flush=True)
+        return {"attempted": 0, "enriched": 0, "total": 0, "enrichedPct": None}
+    if doc.get("date") != target:
+        print(f"[enrich-missing] sidecar date {doc.get('date')} != {target} - skipping", flush=True)
+        return {"attempted": 0, "enriched": 0, "total": len(full), "enrichedPct": None}
+    base_coverage = dict(doc.get("coverage") or {})
+    missing = [e for e in full if e.get("eventId") and not _is_enriched(e)]
+    if not missing:
+        return {"attempted": 0, "enriched": 0, "total": len(full), "enrichedPct": base_coverage.get("enrichedPct")}
+
+    results: dict[str, dict] = {}
+
+    # [2026-10-03 review F8] A concurrent full scrape (bot /scrape spawns its own
+    # worker) may replace the sidecar mid-run; writing our stale snapshot over it
+    # would destroy the fresh file. Baseline = scraped_at we loaded, refreshed
+    # after each of OUR writes (every write stamps a new scraped_at).
+    def _scraped_at() -> Optional[str]:
+        try:
+            return json.loads(SPORTYBET_SIDECAR.read_text(encoding="utf-8")).get("scraped_at")
+        except (OSError, ValueError):
+            return None
+
+    baseline = {"at": doc.get("scraped_at")}
+    replaced = {"flag": False}
+
+    def _write_merged(finished: list[dict]) -> dict:
+        for e in finished:
+            results[e["eventId"]] = e
+        merged = [results.get(e.get("eventId"), e) for e in full]
+        n = sum(1 for e in merged if _is_enriched(e))
+        cov = dict(base_coverage)
+        cov["enriched"] = n
+        cov["enrichedPct"] = round(100.0 * n / len(merged), 1) if merged else None
+        if replaced["flag"] or _scraped_at() != baseline["at"]:
+            if not replaced["flag"]:
+                print("[enrich-topup] sidecar replaced mid-run - not overwriting", flush=True)
+            replaced["flag"] = True
+            return cov
+        write_sportybet_sidecar(target, merged, coverage=cov)
+        baseline["at"] = _scraped_at()
+        return cov
+
+    print(f"[enrich-missing] topping up {len(missing)}/{len(full)} un-enriched fixtures", flush=True)
+    # Shorter budget than the main pass: the worker kills this process at 15 min
+    # (TOPUP_ENRICH_TIMEOUT_MS, pinned by timeoutLadder.test.ts).
+    try:
+        topup_budget = int(os.environ.get("ORACLE_TOPUP_BUDGET_SEC", "600"))
+    except ValueError:
+        topup_budget = 600
+    out = enrich_sportybet_events(
+        missing, date=target, on_checkpoint=_write_merged, budget_sec=topup_budget
+    )
+    cov = _write_merged([e for e in out if e.get("eventId")])
+    gained = sum(1 for e in out if _is_enriched(e))
+    print(f"[enrich-missing] done - {gained}/{len(missing)} newly enriched; coverage {cov['enrichedPct']}%", flush=True)
+    return {"attempted": len(missing), "enriched": gained, "total": len(full), "enrichedPct": cov["enrichedPct"]}
 
 
 # ── [2026-09-19] Listing pagination — pure, offline-testable core ────────────
@@ -4938,9 +5249,15 @@ def main() -> None:
                         help="P1: log every JSON API response to "
                              ".tmp/api_discovery/network_log_{ts}.jsonl for "
                              "llm_fallback.py map endpoint discovery")
+    parser.add_argument("--enrich-missing", action="store_true",
+                        help="Top-up pass: enrich only the un-enriched events already in the "
+                             "live sidecar and merge them back (never shrinks the file)")
     args = parser.parse_args()
 
     date_str = args.date or _utc_today()
+    if args.enrich_missing:
+        enrich_missing_only(date_str)
+        return
     run_acquisition(date_str, quiet=args.quiet, no_playwright=args.no_playwright,
                     dry_run=args.dry_run, capture_network=args.capture_network)
 

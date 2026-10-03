@@ -7,7 +7,7 @@
 
 import type { ActionablePick } from "@oracle/notify";
 import { mapMarket } from "./marketMap.js";
-import { resolveSelection, type SportyBetEventData } from "./resolveSelection.js";
+import { type PriceDrift, resolveSelection, type SportyBetEventData } from "./resolveSelection.js";
 
 export type { LoadedSlip, RawLeg } from "./loadCode.js";
 export { loadBookingCode } from "./loadCode.js";
@@ -27,6 +27,11 @@ const HEADERS = {
 };
 
 const FETCH_TIMEOUT_MS = 15_000;
+
+/** [2026-10-03] A leg whose kickoff is closer than this is untradable. Was 45
+ *  min, which dropped legs that SportyBet still sells; 10 min still keeps the
+ *  share code from landing on a market about to suspend. */
+export const KICKOFF_BUFFER_MS = 10 * 60 * 1000;
 
 /** Probe URL for sportybet reachability — [2026-09-06 fix] swapped from the
  *  cutbet endpoint (which answers HTTP 400 in this environment even when the
@@ -60,8 +65,13 @@ function fetchWithTimeout(url: string, opts: RequestInit = {}): Promise<Response
   return fetch(url, { ...opts, signal: ctrl.signal }).finally(() => clearTimeout(timer));
 }
 
+/** [2026-10-03 review F2] ActionablePick plus an optional explicit model
+ *  probability, set ONLY by slipPolicy.buildSlipTicketPicks. `confidence` is
+ *  NOT a reliable p (punt legs carry 0/grade values). */
+export type BookablePick = ActionablePick & { modelProb?: number };
+
 export interface BookedLeg {
-  pick: ActionablePick;
+  pick: BookablePick;
   selectionLabel: string;
   odds: string;
   /** [2026-09-10 Phase E — booking-slip rendering] SportyBet-facing market
@@ -82,6 +92,9 @@ export interface BookingResult {
   unmatched: ActionablePick[];
   bookedAt: string;
   error?: string;
+  /** [2026-10-03] Every leg whose live price differed from the analysed price:
+   *  analysed/live odds, EV at the live price, and whether it was booked. */
+  priceDrift?: Array<PriceDrift & { home: string; away: string; market: string }>;
 }
 
 /** One attempt at the event fetch, returning either the data or the TRUE
@@ -141,7 +154,7 @@ async function fetchEventData(
 /** Book all picks as a single accumulator on SportyBet (anonymous, no-stake).
  *  Uses the SportyBet REST API directly — no Playwright needed.
  *  Never throws — returns error in-band so it never blocks report delivery. */
-export async function bookAccumulator(picks: ActionablePick[]): Promise<BookingResult> {
+export async function bookAccumulator(picks: BookablePick[]): Promise<BookingResult> {
   const bookedAt = new Date().toISOString();
   const empty: BookingResult = {
     code: null,
@@ -156,6 +169,7 @@ export async function bookAccumulator(picks: ActionablePick[]): Promise<BookingR
 
   const bookedLegs: BookedLeg[] = [];
   const unmatched: ActionablePick[] = [];
+  const priceDrift: NonNullable<BookingResult["priceDrift"]> = [];
   const selections: Array<{
     eventId: string;
     gameId: string;
@@ -187,15 +201,15 @@ export async function bookAccumulator(picks: ActionablePick[]): Promise<BookingR
 
     // [2026-09-05 Phase 5] Kickoff-in-future pre-gate: the SportyBet event
     // carries estimateStartTime (epoch ms). A kickoff that already passed (or
-    // is inside the 45-min tradability buffer) is untradable — skip the leg
+    // is inside the 10-min tradability buffer) is untradable — skip the leg
     // rather than bind at a stale price. Absent/undecodable time ⇒ proceed
     // (the sidecar is pre-match by construction).
     const estStart = eventData.estimateStartTime;
     if (typeof estStart === "number" && Number.isFinite(estStart)) {
       const kickoffMs = estStart > 1e12 ? estStart : estStart * 1000; // epoch-ms vs epoch-s
-      if (Number.isFinite(kickoffMs) && kickoffMs - Date.now() < 45 * 60 * 1000) {
+      if (Number.isFinite(kickoffMs) && kickoffMs - Date.now() < KICKOFF_BUFFER_MS) {
         process.stderr.write(
-          `[booking] ${pick.home} vs ${pick.away}: kickoff passed or inside 45-min buffer — skipping leg\n`
+          `[booking] ${pick.home} vs ${pick.away}: kickoff passed or inside ${KICKOFF_BUFFER_MS / 60_000}-min buffer — skipping leg\n`
         );
         unmatched.push(pick);
         continue;
@@ -225,16 +239,23 @@ export async function bookAccumulator(picks: ActionablePick[]): Promise<BookingR
       odds: pick.odds,
       homeTeam: pick.home,
       awayTeam: pick.away,
+      // [2026-10-03 review F2] only the explicit slip-path ship p enables the EV rule
+      ...(pick.modelProb !== undefined ? { modelProb: pick.modelProb } : {}),
     });
     if (!resolution.matched) {
+      const um = resolution.unmatched;
+      if (um.drift)
+        priceDrift.push({ ...um.drift, home: pick.home, away: pick.away, market: pick.market });
       process.stderr.write(
-        `[booking] no market match for ${pick.home} vs ${pick.away}: ${pick.market} / ${pick.side ?? ""} (${resolution.unmatched.reason})\n`
+        `[booking] no market match for ${pick.home} vs ${pick.away}: ${pick.market} / ${pick.side ?? ""} (${um.reason}${um.message ? `: ${um.message}` : ""})\n`
       );
       unmatched.push(pick);
       continue;
     }
 
     const sel = resolution.selection;
+    if (sel.drift)
+      priceDrift.push({ ...sel.drift, home: pick.home, away: pick.away, market: pick.market });
     bookedLegs.push({
       pick,
       selectionLabel: sel.label,
@@ -254,7 +275,12 @@ export async function bookAccumulator(picks: ActionablePick[]): Promise<BookingR
   }
 
   if (!bookedLegs.length) {
-    return { ...empty, unmatched, error: "no picks could be mapped to SportyBet selections" };
+    return {
+      ...empty,
+      unmatched,
+      ...(priceDrift.length ? { priceDrift } : {}),
+      error: "no picks could be mapped to SportyBet selections",
+    };
   }
 
   try {
@@ -274,6 +300,7 @@ export async function bookAccumulator(picks: ActionablePick[]): Promise<BookingR
         ...empty,
         bookedLegs,
         unmatched,
+        ...(priceDrift.length ? { priceDrift } : {}),
         error: json.message ?? "share API returned no code",
       };
     }
@@ -285,7 +312,15 @@ export async function bookAccumulator(picks: ActionablePick[]): Promise<BookingR
     process.stdout.write(
       `[booking] code=${code} legs=${bookedLegs.length} odds=${totalOdds.toFixed(2)}\n`
     );
-    return { code, loadUrl, totalOdds, bookedLegs, unmatched, bookedAt };
+    return {
+      code,
+      loadUrl,
+      totalOdds,
+      bookedLegs,
+      unmatched,
+      bookedAt,
+      ...(priceDrift.length ? { priceDrift } : {}),
+    };
   } catch (err) {
     return {
       ...empty,

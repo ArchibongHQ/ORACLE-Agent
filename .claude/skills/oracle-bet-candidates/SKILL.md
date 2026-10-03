@@ -361,6 +361,20 @@ reference to one in older docs is stale.
 
 ## Changelog
 
+- **2026-10-03 (review round)** — Full detail in the oracle-engine changelog. NO
+  BET on the board now keeps the banker track's −0.5% EV tolerance. A weak
+  or-side pick can no longer be re-ranked into a VL-7-banned BTTS row. Proxy xG
+  earns no forecastability or completeness credit. Goal Bounds "1-3+" prices as
+  team ≥ 1 goal (was 1–3 only). DNB / whole-line AH stakes use Kelly on the
+  win/push/lose split, not on P(win or push).
+- **2026-10-03** — Board-integrity fixes (branch `bugfix/oracle-audit-2026-10-03`; full
+  detail in `.claude/skills/oracle-engine/SKILL.md` changelog). The board pool is
+  now `boardPoolOf`. A fixture's protocol bans (VL-7 BTTS, VL-1 combos) and its
+  NO BET verdict now hold on the board as well as in the fixture report. Before
+  this, a `bttsBanned` fixture shipped BTTS No at #3. "Win Either Half" on the
+  book's underdog is vetoed when the model has flipped the favourite. The
+  recency λ tilt now reads the opponent's defence and is bounded to ±15%. Proxy
+  xG (`src: gismo-proxy*`) no longer earns "real xG" credit.
 - **2026-10-02** — Selection & Delivery overhaul, P0–P7 (branch
   `feature/oracle-overhaul-p6-html-size`; rulings in `docs/PIPELINE_MAP.md` §3b,
   measured table in `handoff.md` §0a). **Documentation only — no source file was

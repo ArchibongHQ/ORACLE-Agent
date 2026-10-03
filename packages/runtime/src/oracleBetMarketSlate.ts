@@ -384,10 +384,25 @@ export function toOracleEngineFixture(
                   : undefined,
               }
             : undefined,
+          // [2026-10-03 B4] Carry `src` through: without it a `gismo-proxy`
+          // row (OLS on the same goals inputs) was indistinguishable from
+          // event-level xG and earned the engine's real-xG blend + credits.
           xg: s.xg
             ? {
-                home: s.xg.home ? { xgf: num(s.xg.home.xgf), xga: num(s.xg.home.xga) } : undefined,
-                away: s.xg.away ? { xgf: num(s.xg.away.xgf), xga: num(s.xg.away.xga) } : undefined,
+                home: s.xg.home
+                  ? {
+                      xgf: num(s.xg.home.xgf),
+                      xga: num(s.xg.home.xga),
+                      ...(s.xg.home.src ? { src: s.xg.home.src } : {}),
+                    }
+                  : undefined,
+                away: s.xg.away
+                  ? {
+                      xgf: num(s.xg.away.xgf),
+                      xga: num(s.xg.away.xga),
+                      ...(s.xg.away.src ? { src: s.xg.away.src } : {}),
+                    }
+                  : undefined,
               }
             : undefined,
           h2h: s.h2h

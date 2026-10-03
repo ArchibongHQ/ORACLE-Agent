@@ -217,7 +217,9 @@ async def _fetch_one_in_ctx(ctx: BrowserContext, team: str) -> Optional[dict[str
     return {"team": team, "team_path": team_path, "stats": stats}
 
 
-async def fetch_sofascore_batch(teams: list[str], max_workers: Optional[int] = None) -> dict[str, dict[str, Any]]:
+async def fetch_sofascore_batch(
+    teams: list[str], max_workers: Optional[int] = None, out: Optional[dict] = None
+) -> dict[str, dict[str, Any]]:
     """Multi-team fetch: ONE shared non-headless browser context (all pages
     share the same visible window), bounded concurrency via
     swarm_dispatch.browser_swarm_max_workers — mirrors enrich_news.py's
@@ -233,7 +235,9 @@ async def fetch_sofascore_batch(teams: list[str], max_workers: Optional[int] = N
 
     A team's fetch failure degrades to that team being absent from the result
     dict — never raises, never blocks the rest of the batch."""
-    out: dict[str, dict[str, Any]] = {}
+    # [2026-10-03] `out` may be a caller-owned dict so a budget timeout keeps
+    # what finished (wait_for/_bounded_sync used to discard every partial result).
+    out = {} if out is None else out
     if not HAS_PLAYWRIGHT or not teams:
         return out
 
