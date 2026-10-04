@@ -352,7 +352,8 @@ def test_keep_vetoed_default_is_legacy_shape():
     kept = legacy.analyze_fixture(ev, now, keep_vetoed=True)
     assert "vetoed_entries" not in plain and "model" not in plain
     assert kept["candidates"] == plain["candidates"] and kept["vetoes"] == plain["vetoes"]
-    assert len(kept["vetoed_entries"]) == plain["vetoes"]
+    # [2026-10-04 F] push > MAX_PUSH legs ride vetoed_entries (flagged), uncounted
+    assert len([e for e in kept["vetoed_entries"] if not e.get("legacyPushSkip")]) == plain["vetoes"]
     assert all(e["gates"] for e in kept["vetoed_entries"])
 
 

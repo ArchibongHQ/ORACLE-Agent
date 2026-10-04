@@ -207,6 +207,66 @@ def _enrich(slate_rows: list[dict], contract_rows: list[dict], ledger_n: int) ->
     return out
 
 
+MAX_RESERVES = 10
+
+
+def _reserves(pool: list[dict], board_fids: set[str], fixtures_by_id: dict, ledger_n: int,
+              limit: int = MAX_RESERVES) -> list[dict]:
+    """[2026-10-04 F] ``reserves`` = the next-best rows that did NOT ship (was
+    always ``[]``). One per fixture, never a fixture already on the board, never
+    an Under. Value/Banker S1-passers first (board order: ``selection._sort_key``),
+    then Supported-eligible overflow (``_supported_key``); <= ``limit`` rows.
+    A reserve is a ranked alternative, not a bet: ``stakePct`` is 0."""
+    from .evidence import supported_tier_eligible
+    best: dict[str, tuple[tuple, dict]] = {}
+    for c in pool:
+        fid = str(c.get("fixture_id"))
+        if fid in board_fids or c.get("is_under"):
+            continue
+        cc, xx = int(c.get("c") or 0), int(c.get("x") or 0)
+        v = selection.evaluate(c)
+        if v["track"] is not None:
+            row = selection._contract_row(c, track=v["track"], tier=v["track"], ev_used=v["ev"],
+                                          rank_key=selection.rank_key(v["ev"], cc, xx),
+                                          margin_unknown=selection._num(c.get("margin")) is None)
+            key = (0,) + selection._sort_key(row)
+        elif (supported_tier_eligible(cc, xx) and selection.rule_block(c) is None
+              and (selection._num(c.get("odds")) or 0) >= selection.MIN_SHIPPABLE_ODDS):
+            row = selection._contract_row(c, track="supported", tier="supported",
+                                          ev_used=selection.ship_ev(c), rank_key=None,
+                                          margin_unknown=selection._num(c.get("margin")) is None)
+            key = (1,) + selection._supported_key(c)
+        else:
+            continue
+        if fid not in best or key < best[fid][0]:
+            best[fid] = (key, row)
+    chosen = [r for _, r in sorted(best.values(), key=lambda kr: kr[0])[:limit]]
+    out = []
+    for r in chosen:
+        # [review] stake 0: a reserve is an alternative, never a bet -- a consumer
+        # that books every row with a stake must not book a reserve.
+        r["stake_pct"] = 0.0
+        row = report._slate_row(r, fixtures_by_id.get(str(r.get("fixture_id"))) or {},
+                                supported=r["track"] == "supported")
+        row["stakePct"] = 0.0
+        out.append(row)
+    return _enrich(out, chosen, ledger_n)
+
+
+def _with_league_mu(events: list[dict], baselines: Any) -> list[dict]:
+    """[2026-10-04 F, review] Stamp ``leagueGoalsMu`` (inputs.lakeBaselines,
+    league name -> goals/game) on each event of that league, for the goals votes
+    in evidence.py (which reads no files). Copies; the input list is untouched."""
+    if not isinstance(baselines, dict) or not baselines:
+        return events
+    out = []
+    for ev in events:
+        v = baselines.get(ev.get("league"))
+        ok = isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0
+        out.append({**ev, "leagueGoalsMu": float(v)} if ok else ev)
+    return out
+
+
 def _sanitize(v: Any) -> Any:
     """Non-finite floats -> None (JSON has no NaN; a NaN in a report blob must
     not become an invalid file)."""
@@ -270,8 +330,11 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
     workers = workers if workers is not None else max(1, min(4, (os.cpu_count() or 1)))
     news_sha = hashlib.sha256(json.dumps(news_by_team or {}, sort_keys=True, ensure_ascii=False)
                               .encode("utf-8")).hexdigest()
+    lake = inputs.get("lakeBaselines") if isinstance(inputs.get("lakeBaselines"), dict) else None
+    events = _with_league_mu(events, lake)
+    lake_sha = hashlib.sha256(json.dumps(lake or {}, sort_keys=True).encode("utf-8")).hexdigest()[:16]
     results = analyze_all(events, now_iso, news_by_team, workers,
-                          memo_key=f"{sidecar_sha}|{now_iso}|{news_sha}")
+                          memo_key=f"{sidecar_sha}|{now_iso}|{news_sha}|lake:{lake_sha}")
 
     # census + candidate pool
     census: dict[str, Any] = {"fixtures": len(events), "banned": 0, "byStatus": {}, "errors": [],
@@ -339,7 +402,8 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
         elif sel["reason"]:
             no_bet_cause = sel["reason"]
     result = {"selected": money_k, "supported": supp_k, "candidates": viable, "fixtures": fixtures,
-              "reserves": [], "dropped": dropped, "ceiling": CEILING}
+              "reserves": _reserves(pool, {str(r.get("eventId")) for r in board}, fixtures_by_id, ledger_n),
+              "dropped": dropped, "ceiling": CEILING}
     if no_bet_cause:
         result["noBetCause"] = no_bet_cause
     slate = report.assemble_slate(result, schema_version=contract.contract_version(), date=date,

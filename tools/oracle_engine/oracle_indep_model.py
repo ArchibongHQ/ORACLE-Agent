@@ -648,8 +648,33 @@ def res(g: dict) -> dict[int, float]:
     return {0: out[0], 1: out[1], 2: out[2]}
 
 
+def _quarter_legs(line: float) -> tuple[float, float] | None:
+    """(lower, upper) half-stake legs of a quarter line (1.75 -> 1.5, 2.0), else None."""
+    frac = abs(line - math.floor(line))
+    if abs(frac - 0.25) < 1e-9 or abs(frac - 0.75) < 1e-9:
+        return line - 0.25, line + 0.25
+    return None
+
+
+def _split(fn, line: float) -> tuple[float, float, float] | None:
+    """[2026-10-04 F] A quarter line settles as two half stakes (TS
+    `marketProbFromLambda`: over175 = 0.5*tLeg(1.5) + 0.5*tLeg(2)). Returned in
+    the (win, lose, push) units ``ev_of`` reads: a half-won/half-refunded
+    outcome is 1/2 win + 1/2 push, so EV and the TS half-weighted p agree.
+    Without this, Over 1.75 was priced as Over 1.5 (a 2-goal game a FULL win)."""
+    legs = _quarter_legs(line)
+    if legs is None:
+        return None
+    a, b = fn(legs[0]), fn(legs[1])
+    return 0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1]), 0.5 * (a[2] + b[2])
+
+
 def tot_ou(g: dict, line: float) -> tuple[float, float, float]:
-    """Over/Under for total goals on a grid -> (over, under, push)."""
+    """Over/Under for total goals on a grid -> (over, under, push). Quarter
+    lines are the half-stake split of their two neighbouring legs."""
+    q = _split(lambda ln: tot_ou(g, ln), line)
+    if q is not None:
+        return q
     over = under = push = 0.0
     for (i, j), p in g.items():
         t = i + j
@@ -663,7 +688,11 @@ def tot_ou(g: dict, line: float) -> tuple[float, float, float]:
 
 
 def team_ou(g: dict, side: int, line: float) -> tuple[float, float, float]:
-    """Over/Under for one team's goals on a grid; side 0=home, 1=away."""
+    """Over/Under for one team's goals on a grid; side 0=home, 1=away.
+    Quarter lines split like ``tot_ou``."""
+    q = _split(lambda ln: team_ou(g, side, ln), line)
+    if q is not None:
+        return q
     over = under = push = 0.0
     for k, p in g.items():
         v = k[side]

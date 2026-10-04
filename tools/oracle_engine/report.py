@@ -293,6 +293,29 @@ _VETO_CATEGORIES = (  # order matters: first substring hit wins (TS if-chain)
     ("youth/reserve/women league pivot", "youth/women goals-pivot"),
     ("side-data gate", "side-data support"),
     ("or-side re-rank", "or-side re-rank"),
+    # [2026-10-04 F] The Python engine's own reason spellings (gates_policy.py,
+    # candidates.py, oracle_indep_run._gate_notes). Without these every Python
+    # veto -- 3,900+ on the 10-02 golden day -- landed in "other". Checked AFTER
+    # the TS needles, so a TS string is categorised exactly as before.
+    ("Under ban:", "under-ban (owner rule)"),
+    ("G1 divergence", "G1 market divergence"),
+    ("G2 1X2 model", "G2 1X2 model floor"),
+    ("G3 BTTS Yes vs Heavy Superior", "G3 BTTS vs heavy superior"),
+    ("G4 BTTS No vs O2.5", "G4 BTTS No vs Over 2.5"),
+    ("G5 DC12 draw", "G5 DC12 draw"),
+    ("G6 Away Win long price", "G6 away long price"),
+    ("G7 strong 1X2 lean", "G7 1X2 lean over Over 2.5"),
+    ("v4.1 tail BLOCKED", "tail market without real xG"),
+    ("v4.1 half-DC/DNB", "half-DC/DNB artifact"),
+    ("SUSPENDED ", "suspended pattern"),
+    ("VL-7 BTTS banned", "VL-7 BTTS ban (protocol)"),
+    ("VL-1 combo banned", "VL-1 combo ban (protocol)"),
+    ("S5 late window", "S5 kickoff lead"),
+    ("S5 kickoff in", "S5 kickoff lead"),
+    ("kickoff inside", "kickoff hard buffer"),
+    ("kickoff passed", "kickoff hard buffer"),
+    ("kickoff unparseable", "kickoff hard buffer"),
+    ("DC12 rejected", "DC12 case"),
 )
 
 
