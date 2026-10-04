@@ -233,11 +233,67 @@ describe("validationHarness — E10 v3 G-10", () => {
     }
   });
 
-  it("V-1 python: a row without tally blocks SKIPS (unverifiable), never a guessed pass/fail", () => {
+  it("V-1 python: a row CLAIMING counts but carrying no tally blocks FAILs closed", () => {
+    // run.py::_enrich always stamps tally.blocks, so their absence on a row that
+    // claims C'/X' is a malformed or tampered row, not an unverifiable one.
     const row = { home: "Alpha", away: "Beta", cPrime: 3, xPrime: 0 };
+    const res = runValidationHarness(harnessInput({ samples: [pythonTallySample(row)] }));
+    expect(res.verdict).toBe("FAIL");
+    expect(res.boardBlocked).toBe(true);
+    expect(res.v1.mismatches).toHaveLength(1);
+    expect(res.v1.mismatches[0]).toContain("no tally blocks");
+    expect(res.checks.some((c) => c.code === "V1-MISMATCH" && c.scope === "board")).toBe(true);
+  });
+
+  it("V-1 python: a genuinely count-less row (no claims, no blocks) SKIPS", () => {
+    const row = { home: "Alpha", away: "Beta" };
     const res = runValidationHarness(harnessInput({ samples: [pythonTallySample(row)] }));
     expect(res.v1).toEqual({ sampled: 1, matched: 0, skipped: 1, mismatches: [] });
     expect(res.verdict).toBe("PASS");
+  });
+
+  it("V-1 python: a vote from a block outside the engine's BLOCKS list FAILs", () => {
+    const row = pyRow(3, 0, [1, 1]);
+    (row.tally as { blocks: unknown[] }).blocks.push({ block: "vibes", vote: 1, observed: null });
+    const res = runValidationHarness(harnessInput({ samples: [pythonTallySample(row)] }));
+    expect(res.verdict).toBe("FAIL");
+    expect(res.v1.mismatches[0]).toContain("unknown block vibes");
+  });
+
+  it("V-NULL python: the independent recount runs over python samples' raw stats", () => {
+    const census = (missing: number) => ({
+      fixturesAudited: 1,
+      fieldCount: 14,
+      missingByField: Object.fromEntries(
+        [
+          "xg",
+          "goals",
+          "overunder",
+          "scoringConceding",
+          "recentMatchDetails",
+          "recentGoals",
+          "h2h",
+          "standings",
+          "form",
+          "availability",
+          "lineup",
+          "possessionValue",
+          "recentCorners",
+          "disciplinary",
+        ].map((f) => [f, missing])
+      ),
+      noGoalsSourceCount: missing,
+      noGoalsSource: missing ? ["Alpha|Beta"] : [],
+    });
+    const sample = pythonTallySample(pyRow(2, 0, [1, 1]), { stats: {} });
+    // census claims nothing missing, but the python sample's stats are empty ⇒ undercount
+    const bad = runValidationHarness(harnessInput({ samples: [sample], nullMap: census(0) }));
+    expect(bad.checks.some((c) => c.code === "V-NULL-COVERAGE" && !c.ok)).toBe(true);
+    // the V-1 python branch still owns V-1 (raw stats never route it to the TS re-derivation)
+    expect(bad.v1).toMatchObject({ sampled: 1, matched: 1, mismatches: [] });
+    const ok = runValidationHarness(harnessInput({ samples: [sample], nullMap: census(1) }));
+    expect(ok.checks.find((c) => c.code === "V-NULL")?.detail).toContain("recount over 1 sampled");
+    expect(ok.verdict).toBe("PASS");
   });
 
   it("V-2 mutations each fire their rule: phantom, price, rate, n, caps, id, KO", () => {

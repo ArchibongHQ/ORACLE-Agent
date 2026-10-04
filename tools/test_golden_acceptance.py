@@ -484,6 +484,14 @@ def html_density_budget(at_golden: int) -> float:
     return at_golden / GOLDEN_FIXTURES_ANALYZED
 
 
+#: Loose density cap for NON-reference days, per RENDERED event (every sidecar
+#: event is rendered, analysed or not). Reuses the golden build-gate density
+#: (~41.7 KB) — per rendered event that is loose (measured 10-02/03/04 replays:
+#: ~24.8 / 23.7 / 21.5 KB per event), yet it bites on a small slate that the
+#: 20 MB absolute cap alone would let through fat.
+RENDERED_EVENT_DENSITY_CAP = html_density_budget(BUILD_GATE_AT_GOLDEN)
+
+
 def test_html_budget_scales_with_the_slate() -> None:
     """The budget is a density. Pin the model so it cannot quietly become fixed."""
     # At the golden slate the model must reproduce the plan's own numbers exactly.
@@ -498,6 +506,15 @@ def test_html_budget_scales_with_the_slate() -> None:
     assert html_density_budget(BUILD_GATE_AT_GOLDEN) == pytest.approx(
         BUILD_GATE_AT_GOLDEN / GOLDEN_FIXTURES_ANALYZED
     )
+
+
+def test_rendered_event_density_cap_bites_under_the_absolute_cap() -> None:
+    """Non-reference days: the 20 MB cap alone lets a SMALL slate get fat. The
+    per-rendered-event cap catches that (15 MB over 224 events), while a real
+    late-scrape day (10-03: 16.2 MB over 683 rendered events) stays well inside."""
+    assert 15 * 1024 * 1024 <= 20 * 1024 * 1024
+    assert (15 * 1024 * 1024) / 224 > RENDERED_EVENT_DENSITY_CAP
+    assert 16_169_166 / 683 <= RENDERED_EVENT_DENSITY_CAP
 
 
 def test_html_under_the_budget(day: str, board: dict) -> None:
@@ -525,6 +542,14 @@ def test_html_under_the_budget(day: str, board: dict) -> None:
         # per-analysed-fixture scaling by construction. Later days get an absolute cap instead
         # (Telegram's document limit is 50 MB; the delivered 10-04 TS report was ~10 MB).
         assert size <= 20 * 1024 * 1024, f"HTML is {size / 1024 / 1024:.1f} MB - over the 20 MB cap"
+        # Density per RENDERED event, counted from the same golden sidecar the replay read.
+        n_rendered = len(golden.load_golden_events(golden.GOLDEN_DAYS[day]["sidecar"]))
+        assert n_rendered > 0, f"golden sidecar for {day} has no events"
+        per_event = size / n_rendered
+        assert per_event <= RENDERED_EVENT_DENSITY_CAP, (
+            f"HTML density is {per_event:,.0f} B per rendered event over {n_rendered} events - "
+            f"above the {RENDERED_EVENT_DENSITY_CAP:,.0f} B/event cap"
+        )
         return
 
     gate = html_budget(n_fixtures, BUILD_GATE_AT_GOLDEN)

@@ -1135,7 +1135,22 @@ export async function runTop39Pipeline(
     // counters; V-1 checks its C'/X' tally against the row's own block votes
     // instead — on EVERY row (cheap), so one tampered row cannot hide outside a sample.
     const samples: HarnessSample[] = pythonDecided
-      ? rendererRows.map((c) => pythonTallySample(c as Record<string, unknown>))
+      ? rendererRows.map((c, i) => {
+          const cr = c as Record<string, unknown>;
+          const k = `${norm(cr.home as string)}|${norm(cr.away as string)}`;
+          // Raw detail feeds the V-NULL recount — once per fixture, so a second
+          // row of the same fixture can never double-count a missing field.
+          const first =
+            rendererRows.findIndex((o) => {
+              const or = o as Record<string, unknown>;
+              return `${norm(or.home as string)}|${norm(or.away as string)}` === k;
+            }) === i;
+          const detail = (eventByKey.get(k) as { detail?: unknown } | undefined)?.detail;
+          return pythonTallySample(
+            cr,
+            first ? ((detail ?? null) as Record<string, unknown> | null) : null
+          );
+        })
       : deterministicSample(
           [...rendererRows].sort((a, b) =>
             `${(a as Record<string, unknown>).home}|${(a as Record<string, unknown>).away}`.localeCompare(

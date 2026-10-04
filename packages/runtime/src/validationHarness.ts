@@ -547,20 +547,41 @@ export interface HarnessSample {
     claimedC: Array<number | null>;
     /** Every claim of X' the row makes (xPrime, tally.x); null = absent. */
     claimedX: Array<number | null>;
-    /** The row's block votes; null ⇒ unverifiable (V-1 SKIPPED). */
+    /** The row's block votes. null with a claimed count ⇒ FAIL closed
+     *  (`run.py::_enrich` always stamps them); null with no claims ⇒ SKIPPED. */
     blocks: Array<{ block?: unknown; vote?: unknown }> | null;
   };
 }
 
+/** The engine's tally blocks, verbatim from `BLOCKS` in
+ *  `tools/oracle_engine/evidence.py` — keep the two in sync. A vote from any
+ *  other name is not one the engine can cast (inflated or tampered tally). */
+export const PYTHON_TALLY_BLOCKS: ReadonlySet<string> = new Set([
+  "ou",
+  "h2h",
+  "standings",
+  "form",
+  "xg",
+  "venue",
+  "recent",
+  "news",
+  "doctrine",
+]);
+
 /** [2026-10-04 G] Build a V-1 sample from a Python slate row (`cPrime`/`xPrime`/
- *  `corroborationCount` + `tally.{c,x,blocks}`, stamped by `run.py::_enrich`). */
-export function pythonTallySample(row: Record<string, unknown>): HarnessSample {
+ *  `corroborationCount` + `tally.{c,x,blocks}`, stamped by `run.py::_enrich`).
+ *  `rawStats` is the fixture's scraped detail — V-1's Python branch ignores it,
+ *  but the V-NULL independent recount reads it (as on the TS path). */
+export function pythonTallySample(
+  row: Record<string, unknown>,
+  rawStats: Record<string, unknown> | null = null
+): HarnessSample {
   const n = (v: unknown): number | null => (typeof v === "number" ? v : null);
   const t = (row.tally ?? null) as { c?: unknown; x?: unknown; blocks?: unknown } | null;
   return {
     key: `${row.home}|${row.away}`,
     engine: { goals: 0, fh: 0, corners: 0, suppression: 0 },
-    rawStats: null,
+    rawStats,
     pythonTally: {
       claimedC: [n(row.cPrime), n(t?.c), n(row.corroborationCount)],
       claimedX: [n(row.xPrime), n(t?.x)],
@@ -584,6 +605,7 @@ function rederivePythonTally(blocks: Array<{ block?: unknown; vote?: unknown }>)
   let defect: string | null = null;
   for (const b of blocks) {
     const name = String(b.block);
+    if (!PYTHON_TALLY_BLOCKS.has(name)) defect ??= `unknown block ${name}`;
     if (seen.has(name)) defect ??= `block ${name} votes twice`;
     seen.add(name);
     const v = typeof b.vote === "number" ? b.vote : 0;
@@ -941,11 +963,15 @@ export function runValidationHarness(input: HarnessInput): HarnessResult {
       const pt = s.pythonTally;
       const claimsC = pt.claimedC.filter((v): v is number => v != null);
       const claimsX = pt.claimedX.filter((v): v is number => v != null);
-      if (pt.blocks == null || claimsC.length + claimsX.length === 0) {
-        v1skipped++;
+      if (claimsC.length + claimsX.length === 0) {
+        v1skipped++; // nothing claimed ⇒ nothing to verify
         continue;
       }
-      const d = rederivePythonTally(pt.blocks);
+      // Claimed counts with no blocks FAIL closed: the engine always stamps them.
+      const d =
+        pt.blocks == null
+          ? { c: 0, x: 0, defect: "no tally blocks" }
+          : rederivePythonTally(pt.blocks);
       if (d.defect == null && claimsC.every((v) => v === d.c) && claimsX.every((v) => v === d.x)) {
         v1matched++;
         continue;
