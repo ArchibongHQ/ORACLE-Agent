@@ -1,3 +1,22 @@
+# CURRENT — 2026-10-04 (late): ENGINE MERGE CLOSE-OUT — Python is the default engine IN CODE; worker restart owed
+
+**Next action (2 min, needs an ELEVATED PowerShell — this session's shell was denied):** `Restart-Service OracleWorker`,
+then check the worker log shows a clean cron init, then (optional) trigger today's run with `ENABLE_SPORTYBET_BOOKING=false`.
+Rollback with no rebuild: set `ORACLE_ENGINE=shadow` (or `ts`) in the service env and restart.
+
+**Merged to main (`fed4983`):** #152 doctrine votes + shipped-slate adapter · #153 O3 market fair + guard coherence · #154 line-aware goals votes / quarter totals / reserves · #155 golden days 10-03+10-04 + registry · #157 exact AH quarter push · #158+#160 display reads the delivered board (#160 repaired #158, which accidentally reverted #156) · #159 harness accepts Python boards · #161 default `ORACLE_ENGINE=python`.
+
+**Gate (owner rule) PASSED:** golden acceptance + Python-engine tests 31 passed on 10-02/03/04; validation harness PASS on all three Python boards.
+**Python boards now:** 10-02 7 rows (was 24, all Over 1.5), 10-03 6 (was 21), 10-04 34 (was 39; 20 Over 1.5).
+**10-04 head-to-head vs the TS board delivered today (informational):** Python 34 rows / mean EV 0.75% / stake sum 37.8% vs TS 12 rows / 5.2% / 17.8%; 3 fixtures overlap, 0 identical fixture+market. Look at this before trusting live stakes. Settled hit rate: none yet.
+
+**Owner items NOT changed:** TS caller EV scale bug (`oracleBetMarketEngine.ts` ~6499: DNB/whole-line/quarter AH EV understated; Python pivot is correct) · Shin 1/booksum term · O2 GOALS-RICH exemption unreachable · `ledgerN` counts all settled markets vs the S6 pivot-only 50 · 1X2 read positionally in `candidates.py` (TS reads by label) · Python emits no `divergenceReport` (V-DIV SKIP).
+**P10:** settlement/grading absorb into `tools/settlement/` is a separate PR (branch `chore/p10-audit-absorb`); the `tools/oracle_audit` fork is NOT deleted yet. TS fallback stays 30 days.
+**Process lesson:** never `git reset --soft origin/main` (shared refs across worktrees → a squash silently reverted #156). After every squash-merge compare `gh pr view N --json files` with `git diff-tree --name-only` of the merge commit.
+Full log: plan `parallel-percolating-snowflake.md` §8 last row; memory `oracle_engine_merge_plan_2026_10_03.md`.
+
+---
+
 # CURRENT — 2026-10-02: ORACLE SELECTION & DELIVERY OVERHAUL (see §0a below)
 
 ## 0a. Overhaul 2026-10-02 — what changed and how it is measured
