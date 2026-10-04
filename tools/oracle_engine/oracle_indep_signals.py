@@ -64,7 +64,12 @@ def context(ev: dict) -> dict:
         "home": venue_split(rmd.get("home") or [], "home"),
         "away": venue_split(rmd.get("away") or [], "away"),
     }
-    ctx["h2h"] = h2h_rates(st.get("h2h"))
+    # [P1 §1.4 bug 7] `ours` lets `h2h_rates` ORIENT each meeting by the
+    # per-meeting `home_team`. Without it the goal fields are summed
+    # unoriented, reporting our team's average as the sum of its home and away
+    # rates -- and the head-to-head draw count (which `draw_regime` reads) was
+    # always 0 because it was never tallied.
+    ctx["h2h"] = h2h_rates(st.get("h2h"), ours=(ev.get("home"), ev.get("away")))
     ctx["sc"] = st.get("scoringConceding") or {}
     ctx["ou"] = st.get("overunder") or {}
     ctx["st"] = st.get("standings") or {}
