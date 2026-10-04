@@ -395,6 +395,13 @@ export {
   SHARP_ODDS_STORAGE_KEY,
   sharpOddsRecordId,
 } from "./sharpFeed.js";
+export {
+  countSelectedRows,
+  restoreSlateBackup,
+  shouldPreservePreviousSlate,
+  slateBackupPath,
+  writeSlateGuarded,
+} from "./slateFileGuard.js";
 // [S0 settlement-shelf revival] shipped-slate → AnalysisRecord bridge.
 export type { ShippedSlateRow, SlateBridgeResult } from "./slateSettlementBridge.js";
 export { slateFixtureId, slateRowsToAnalysisRecords } from "./slateSettlementBridge.js";

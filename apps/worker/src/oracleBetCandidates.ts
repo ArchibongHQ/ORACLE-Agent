@@ -14,7 +14,7 @@
  *  low-variance market suite, builds Output A + Output B, and delivers via
  *  the existing notify pipeline. It does NOT invoke Claude/Cline — the
  *  ranking math is deterministic (the skill's consensus methodology). */
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ClosingOddsSnapshot, OracleBetCandidate, OracleBetMarketSlate } from "@oracle/engine";
@@ -313,131 +313,53 @@ export function readTodayClvPicks(today: string, dir: string = join(ROOT, ".tmp"
   }
 }
 
-/** Count of selected candidates in a top39_final JSON file, or -1 when the
- *  file is missing/unreadable/not the expected shape. */
-function countTop39Selected(path: string): number {
-  try {
-    const data = JSON.parse(readFileSync(path, "utf8")) as {
-      selected?: unknown[];
-      selectedTop39?: unknown[];
-      candidates?: unknown[];
-    };
-    const n = Array.isArray(data.selected)
-      ? data.selected.length
-      : Array.isArray(data.selectedTop39)
-        ? data.selectedTop39.length
-        : Array.isArray(data.candidates)
-          ? data.candidates.length
-          : -1;
-    return n;
-  } catch {
-    return -1;
-  }
-}
-
-/** [bugfix 2026-08-21] Empty-slate clobber guard. A later re-run of the batch
- *  (back-online trigger before the heartbeat fix, manual re-run, etc.) can
- *  legitimately produce 0 viable candidates — every fixture has kicked off by
- *  then, or the sidecar went stale. Overwriting the morning's good
- *  top39_final_{date}.json with that empty result destroyed the day's real
- *  slate AND made the re-sent dashboard empty (confirmed live 2026-08-21:
- *  the 12:29 run wrote "0 selected of 0 viable" over the 11:51 run's 39).
- *  Rule: if a previous run today already produced selections and this run
- *  produced none, keep the previous file. Returns true when the new output
- *  was kept, false when the previous good slate was preserved. */
-export function preserveGoodSlate(jsonPath: string): boolean {
-  let backupPath: string | null = null;
-  try {
-    const prev = readFileSync(jsonPath, "utf8");
-    backupPath = `${jsonPath}.prev`;
-    writeFileSync(backupPath, prev, "utf8");
-  } catch {
-    /* no previous slate — nothing to protect */
-  }
-  return (
-    backupPath === null ||
-    countTop39Selected(jsonPath) > 0 ||
-    (() => {
-      if (backupPath && countTop39Selected(backupPath) > 0) {
-        renameSync(backupPath, jsonPath);
-        process.stdout.write(
-          `[oracle-bet-candidates] preserved previous good slate (${countTop39Selected(jsonPath)} selected) — new run produced none
-`
-        );
-        return false;
-      }
-      return true;
-    })()
-  );
-}
-
 /** Deliver the oracle-bet-candidates slate via the notify pipeline (Telegram
  *  + any configured channels). The Top 5 Bankers ride the summary's
  *  sanityNote (the existing free-text field, rendered verbatim by
- *  formatSummaryText/Html) so they appear alongside the report content. */
+ *  formatSummaryText/Html) so they appear alongside the report content.
+ *
+ *  [2026-10-04] This function NO LONGER WRITES `.tmp/top39_final_{date}.json`.
+ *
+ *  It used to, which made it a SECOND writer of a file `runTop39Pipeline` also
+ *  writes — in the same run, moments apart. `runUnifiedBatchOnce` awaits this
+ *  function and then fires `afterBatch` = `sendDailyFixtureReport`, which runs
+ *  the pipeline. So every morning the batch's board was built, written, and then
+ *  unconditionally overwritten before anything could read it. Two consequences
+ *  beyond the wasted work:
+ *
+ *    - The two payloads were NOT equivalent. This one shipped `selectedTop39`
+ *      with `odds` / `kickoff` / `stakePct` aliases bolted on, and none of
+ *      `slipPolicy`, `bookingCodes`, `validationHarness`, `webGate` or
+ *      `kickoffGate`. The pipeline's is the superset. Whichever ran last decided
+ *      the file, so the artifact's contents depended on statement order rather
+ *      than on a decision anyone made.
+ *    - The 2026-08-21 empty-slate clobber guard was attached to THIS write, so it
+ *      protected a file that was about to be overwritten anyway, while the
+ *      pipeline's write — the one that survives — had no guard at all. The guard
+ *      now lives in `packages/runtime/src/slateFileGuard.ts` and runs on the
+ *      pipeline's write, which is where a clobber could actually happen.
+ *
+ *  What remains here is what this function is actually for: the `lastBatch`
+ *  heartbeat that `isDailyBatchFreshForToday` reads to stop the hourly
+ *  back-online trigger re-running the batch all afternoon, and the opt-in picks
+ *  text. */
 export async function deliverOracleBetCandidates(): Promise<void> {
   const slate = await buildOracleBetCandidates();
   if (!slate) return;
 
   const today = watDateString();
 
-  // [2026-08-21, merged-engine] Write the engine's slate JSON directly —
-  // analyze_bets.py is retired and this replaces its file write. The shape
-  // (selectedTop39 + verdictTable + validationChecks) is exactly what
-  // render_top39_html.py's holistic branch already renders.
-  try {
-    const jsonPath = top39JsonPath(today);
-    mkdirSync(dirname(jsonPath), { recursive: true });
-    // [2026-08-25 odds=0.00 FIX] The renderer reads `odds` on each pick row;
-    // the engine emits `bookOdds`. Normalize selectedTop39 rows so every
-    // renderer-compatible field is present (odds, kickoff alias, stake).
-    const slateJson = {
-      ...slate.slate,
-      selectedTop39: slate.slate.selectedTop39.map((c) => ({
-        ...c,
-        odds: c.bookOdds,
-        kickoff: c.kickoffUtc,
-        stakePct: c.stakePct ?? 0,
-      })),
-      // [2026-09-12 — raw-scrape-in-HTML fix] Persist the COMPLETE scraped
-      // payload per fixture so render_top39_html.py's per-fixture raw section
-      // (Raw scrape JSON full dump + every statscoverage area + full markets
-      // catalogue) renders for EVERY fixture. Nothing omitted, engine status
-      // irrelevant — this is exactly what the send path's producer persists.
-      // 09-10/09-11 evening artifacts lacked this on the batch path and the
-      // HTML silently shipped zero raw sections (QC vacuously passed on len 0).
-      rawFixtures: (slate.index?.events ?? []).map((e) => ({
-        key: e.eventId ?? `${e.home}-${e.away}`,
-        eventId: e.eventId ?? null,
-        home: e.home,
-        away: e.away,
-        league: e.league ?? null,
-        leagueId: e.leagueId ?? null,
-        kickoff_utc: e.kickoff_utc ?? null,
-        marketCount: e.marketCount ?? 0,
-        detail: e.detail ?? null,
-      })),
-    };
-    writeFileSync(jsonPath, JSON.stringify(slateJson, null, 2), "utf8");
-    process.stdout.write(
-      `[oracle-bet-candidates] wrote ${jsonPath} (${slate.outputA.length} selected of ${slate.slate.viableCount} viable)\n`
-    );
-  } catch (err) {
-    process.stderr.write(
-      `[oracle-bet-candidates] WARN could not write slate JSON: ${String(err)}\n`
-    );
-  }
-
-  // [bugfix 2026-08-21] Protect the morning's good slate from being clobbered
-  // by a later empty re-run (see preserveGoodSlate above).
-  preserveGoodSlate(top39JsonPath(today));
+  process.stdout.write(
+    `[oracle-bet-candidates] analysed ${slate.fixtureCount} fixtures, ` +
+      `${slate.outputA.length} actionable of ${slate.slate.viableCount} viable ` +
+      `(slate persistence is runTop39Pipeline's job — one writer)\n`
+  );
 
   // [2026-08-26 #11 / 2026-09-13] SINGLE-DELIVERY LAW — single-render: the one
   // daily HTML report is rendered AND sent exclusively by the fixture-report
   // chain (sendDailyFixtureReport → runTop39Pipeline, which owns the
-  // freshness/re-render logic). This batch writes ONLY the top39_final JSON;
-  // a second render here would duplicate work and a second send here would
-  // duplicate the daily Telegram delivery.
+  // freshness/re-render logic and the persistence). Nothing is rendered or sent
+  // from here, so there is no second render and no duplicate Telegram delivery.
 
   const summary: BatchSummary = {
     date: today,
