@@ -38,6 +38,8 @@ manifest being updated):
 - report:             e38935a4c5a0e8f1
 - doctrine:           49670bee8f4bc6ff
 - shadow_fields:      08ddcf8a602f7623
+- analyst:             7ee6c537290e9e88
+- audit:               e511e112144ea919
 
 Changelog (post-merge edits reflected above):
 - 2026-10-04 (engine-merge **P1**, §1.4 bugs 4, 5, 6, 7, 9). Each written
@@ -84,6 +86,29 @@ Changelog (post-merge edits reflected above):
     which is the one place dividing by 2 is right.
   - `model` and `signals` hashes recalculated above. `markets` and `run`
     unchanged since the previous entry.
+- 2026-10-04 (engine-merge **P6/P7 modules**, new files, not yet wired — wiring is P8).
+  `audit` (pre-ship row-level fail-CLOSED quarantine: price drift > 5pp, kickoff passed or
+  <10 min lead, unmapped market, Under leak, duplicate fixture; infrastructure errors fail
+  OPEN; ported from `tools/oracle_audit/board_gate.py`, which stays until P10 because
+  settle_daily / reliability_curves / fit_rho still import it) and `analyst` (Opus
+  KEEP/DOWNGRADE/VETO stage via `claude -p`, cited-key validation, tree-kill timeout,
+  per-pick cache, replay mode, injected-news clause, `analyst-v2` prompt). An independent
+  adversarial review found 9 defects across the first drafts (wrong-side drift pass,
+  int catalogue keys mass-quarantine, dead kickoff buffer, whole-packet evidence cite,
+  ...); all fixed with tests before commit.
+- 2026-10-04 (engine-merge **P3/P4/P5 modules**, new files, not yet wired — wiring is P8).
+  `gates_protocol` (DQS, VL-1..10, nullMap, plausibility), `gates_policy`
+  (G1-G7 with G1 vs the market's OWN fair, Under ban, S5, O1-O3, news, regime/GEM,
+  slate sanity), `pivot` (full AH ladder -1.5..+1.5, same-line de-vig, push-aware
+  EV), `selection` (Selection v3 tracks + C'/X' gate/veto/rank + Supported tier),
+  `staking`, `report` (slate report keys + selection adapter), `doctrine` and
+  `shadow_fields` (reachable TS layers ported). Shared candidate contract is
+  documented in `selection.py`: `p_ship` = P(win | no push), comparable to
+  `q_fair`; `p_push` is separate. An independent adversarial review found 12
+  defects across the first drafts (pivot/selection key mismatch, p_ship meaning,
+  S2 ignoring direction, G6 dead, detect_regime KeyError on real data...); all
+  fixed with tests before commit. `evidence.py`: standings block now needs
+  >=4 games per side.
 - 2026-10-04 (engine-merge **P2**, anchor + evidence). Two NEW modules, no
   existing file touched.
   * `anchor.py` — market-as-prior blend (`pBlend = (1-w)*q + w*p`, w <= 0.40,

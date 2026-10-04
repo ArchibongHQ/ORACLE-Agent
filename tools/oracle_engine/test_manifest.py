@@ -40,6 +40,9 @@ NAMES = [
     "report.py",
     "doctrine.py",
     "shadow_fields.py",
+    # P6/P7 new modules.
+    "audit.py",
+    "analyst.py",
 ]
 
 
