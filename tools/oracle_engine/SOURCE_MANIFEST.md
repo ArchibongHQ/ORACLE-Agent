@@ -28,8 +28,19 @@ manifest being updated):
 - core:     4edd13b2386d7f3d
 - rank_market:         c11ef0e96c0efb9e
 - manual_method_layer: 5c91abca7094b5a3
+- anchor:              0cfacf5ca79ea34f
+- evidence:            c7e3b4e5c98e1978
 
 Changelog (post-merge edits reflected above):
+- 2026-10-04 (engine-merge **P2**, anchor + evidence). Two NEW modules, no
+  existing file touched.
+  * `anchor.py` — market-as-prior blend (`pBlend = (1-w)*q + w*p`, w <= 0.40,
+    side-family sample damping) and the continuous lambda-anchor weight
+    `0.5*K/(n+K)` (no n<6 cliff). Ports TS ~6185-6314 / ~1665-1680.
+  * `evidence.py` — direction-aware C'/X' tally, ONE vote per data block (8
+    blocks), real xG only, H2H oriented by per-meeting home_team, a
+    `greenFlagScore` that exists before any ranking can read it. Replaces the
+    per-fixture, directionless, string-deduplicated TS count.
 - 2026-10-04 (engine-merge **P1**, §1.4 bugs 1 + 2). Both were written as
   **red tests first** in `test_fixes_devig.py` (9 tests) and watched fail.
   - **bug 1 — "AH is never priced"** (`markets.py` :196, :222-227, :318-324).

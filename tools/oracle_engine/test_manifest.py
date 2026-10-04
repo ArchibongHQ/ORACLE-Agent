@@ -28,6 +28,9 @@ NAMES = [
     # P1 ports from packages/engine/src (TS -> Python).
     "rank_market.py",
     "manual_method_layer.py",
+    # P2 (new, evidence + anchor).
+    "anchor.py",
+    "evidence.py",
 ]
 
 
