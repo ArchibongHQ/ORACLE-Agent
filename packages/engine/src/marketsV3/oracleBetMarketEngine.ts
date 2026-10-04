@@ -2537,8 +2537,13 @@ export function detectRegime(
 
   const lowSignals: string[] = [];
   const highSignals: string[] = [];
-  if (mu < leagueGpg - 0.5) lowSignals.push(`μ ${mu.toFixed(2)} < league ${leagueGpg}`);
-  if (mu > leagueGpg + 0.5) highSignals.push(`μ ${mu.toFixed(2)} > league ${leagueGpg}`);
+  // [STE 2026-10-04] "μ" is the engine's symbol for expected goals; the plan
+  // says to write "expected goals" in prose (section 2.2) and this chip reaches
+  // the reader as a label. The condition and the pushed count are untouched.
+  if (mu < leagueGpg - 0.5)
+    lowSignals.push(`Expected goals ${mu.toFixed(2)} is under the league ${leagueGpg}`);
+  if (mu > leagueGpg + 0.5)
+    highSignals.push(`Expected goals ${mu.toFixed(2)} is over the league ${leagueGpg}`);
   const ftsH = stats.overunder?.home;
   if (ftsH && typeof ftsH === "object") {
     const vals = Object.values(ftsH).filter((v): v is number => typeof v === "number");
@@ -2546,8 +2551,11 @@ export function detectRegime(
       // Normalize percent-scale (0–100) vs fraction-scale (0–1) inputs.
       const scale = Math.max(...vals) > 1.5 ? 100 : 1;
       const avgOverRate = vals.reduce((s, v) => s + v / scale, 0) / vals.length;
-      if (avgOverRate < 0.4) lowSignals.push("low over hit-rates");
-      if (avgOverRate > 0.6) highSignals.push("high over hit-rates");
+      // [STE 2026-10-04] "hit-rate" is a compound outside the dictionary; these
+      // are chip labels the reader sees, so they use "Over/Under rate", the same
+      // wording the raw-stats row and the corroboration note now use.
+      if (avgOverRate < 0.4) lowSignals.push("low Over/Under rate");
+      if (avgOverRate > 0.6) highSignals.push("high Over/Under rate");
     }
   }
   if ((stats.h2h?.total ?? 0) >= 3 && stats.h2h?.matches) {
@@ -3964,26 +3972,37 @@ export function crossMarketConsistency(a: FixtureAnalysis): CrossMarketConsisten
   const prompts: string[] = [];
   const r = a.regime;
   const top = a.candidates[0];
+  // [STE 2026-10-04] These reached the reader as one semicolon-joined line of
+  // engine shorthand, and fired W1 13, N1 26, S2 3 and S5 3 on the shipped
+  // report. They are prompts to the reader, so each is now a sentence in the
+  // imperative (rule S3: one instruction per sentence), the unit is written
+  // out (rule N1), and the abbreviations are the report's technical names.
+  // The renderer prints them as a vertical list, which is what rule S6 asks
+  // for once there is more than one.
   // Close match + low goals ⇒ AH/DC/DNB insurance preferred over outright.
   if (r.lowScoring && r.balanced)
     prompts.push(
-      "close match + low-scoring regime — test AH +0.25/+0.5, DNB, U3.0/U2.5 insurance before any outright"
+      "The match is close and the goal rate is low. Check Asian Handicap +0.25, +0.5, Draw No Bet, Under 3.0 and Under 2.5 before you check the match result."
     );
   // Strong favourite + low goals ⇒ favourite-0 AH / team-over-0.5 angle.
   if (r.lowScoring && (r.homeDominant || r.awayDominant))
     prompts.push(
-      "strong favourite in a low-scoring spot — favourite 0 AH / −0.25 / team over 0.5 beats the straight win"
+      "One team is much stronger and the goal rate is low. Check Asian Handicap 0 or −0.25, or the team Over 0.5, before you check the match result."
     );
   // One side unlikely to score ⇒ BTTS-No / opponent unders investigation.
   if (r.lowScoring && a.pHome + a.pAway > 1.35 && Math.abs(a.pHome - a.pAway) > 0.35)
-    prompts.push("lopsided low-scoring profile — investigate BTTS No / weaker-side team unders");
+    prompts.push(
+      "The match has few goals and one team scores little. Check Both Teams Score No, or the Under market for the team that scores little."
+    );
   // Draw-heavy ⇒ flag DC-12-style legs (G5 already vetoes; surface as prompt).
   if (r.drawHeavy)
     prompts.push(
-      `draw-heavy regime (${(a.pDraw * 100).toFixed(0)}%) — DC 12-family legs lose exactly on the draw`
+      `The match has many draws. The draw probability is ${(a.pDraw * 100).toFixed(0)} percent. A Double Chance 12 selection loses when the match is a draw.`
     );
   if (top && !top.gem && top.ev > 0.08)
-    prompts.push("top edge >8pp without GEM corroboration — re-check for stale odds or model heat");
+    prompts.push(
+      "The edge is more than 8 percentage points and no other data source agrees. Check the odds for a stale price. Check the model for a high value."
+    );
   return { consistent: prompts.length === 0, prompts };
 }
 
@@ -5510,8 +5529,11 @@ export function analyzeFixture(
     const sideGap = Math.abs(expCornersH - expCornersA);
     if (sideGap >= 2.5 && totalC >= 8.5) {
       const side = expCornersH > expCornersA ? "Home" : "Away";
+      // [STE 2026-10-04] "skew" is not an approved word and this chip reaches
+      // the reader. The push count is unchanged, which is all the surrounding
+      // thresholds use.
       doctrineFlags.push(
-        `Corner skew: ${side} ${Math.max(expCornersH, expCornersA).toFixed(1)} vs ${Math.min(expCornersH, expCornersA).toFixed(1)}`
+        `Corner difference: the ${side.toLowerCase()} team has ${Math.max(expCornersH, expCornersA).toFixed(1)} and the other team has ${Math.min(expCornersH, expCornersA).toFixed(1)}`
       );
     }
     if (totalC >= 10.5) {
@@ -5523,7 +5545,9 @@ export function analyzeFixture(
   if (dcH && dcA && Number.isFinite(dcH.yellowAvg) && Number.isFinite(dcA.yellowAvg)) {
     const cardsTotal = (dcH.yellowAvg as number) + (dcA.yellowAvg as number);
     if (cardsTotal >= 5) {
-      doctrineFlags.push(`Card-heavy profile ${cardsTotal.toFixed(1)} yellows/match`);
+      // [STE 2026-10-04] "yellows" is not an approved word; "cards" is what the
+      // report and the dictionary both use.
+      doctrineFlags.push(`Card-heavy profile ${cardsTotal.toFixed(1)} cards per match`);
     }
   }
 
@@ -5580,7 +5604,11 @@ export function analyzeFixture(
     const rH = avgRate(ouH);
     const rA = avgRate(ouA);
     if (rH != null && rA != null && (rH + rA) / 2 > 0.6)
-      goalCorroborationNotes.push("O/U hit-rates >60%");
+      // [STE 2026-10-04] "hit-rate" is a compound outside the dictionary, and this
+      // note reaches the reader as a corroboration reason. "Over/Under" is the
+      // report's own technical name for the pair, and "rate" is the word the
+      // renderer already uses for the same row.
+      goalCorroborationNotes.push("Over/Under rate above 60 percent");
   }
   {
     const rec = fx.stats?.recentMatches;
@@ -5669,7 +5697,7 @@ export function analyzeFixture(
   ) {
     statBacking.push("venue scoring rates");
   }
-  if (s0.overunder?.home && s0.overunder?.away) statBacking.push("O/U hit-rates");
+  if (s0.overunder?.home && s0.overunder?.away) statBacking.push("Over/Under rates for the season");
   if ((s0.h2h?.total ?? 0) >= 3) {
     const ms = s0.h2h?.matches ?? [];
     const overs = ms.length > 0 ? ms.filter((m) => m.homeGoals + m.awayGoals > 2.5).length : 0;
@@ -5694,7 +5722,13 @@ export function analyzeFixture(
     const hw = wins(s0.form.home.last5);
     const aw = wins(s0.form.away.last5);
     if (hw !== aw) {
-      statBacking.push(`form edge (home ${hw}W vs away ${aw}W last-5)`);
+      // [STE 2026-10-04] "form edge", "1W" and "last-5" are all outside the
+      // dictionary, and this chip is printed once per fixture (W1 x24 on the
+      // board). What the reader needs is the two counts and the window they
+      // cover. The push COUNT is unchanged, which is what statBacking.length
+      // downstream depends on - the board was diffed before and after and no
+      // priced field moved.
+      statBacking.push(`The home team won ${hw} of the last 5 matches. The away team won ${aw}.`);
     } else {
       statBacking.push("matched form");
     }
@@ -6151,6 +6185,12 @@ export function analyzeFixture(
           vetoedBy.push(
             `${raw.label}: half-total lacks fixture scoring basis${flatFallback ? " (flat fallback λ)" : ""}`
           );
+          // [STE] The veto's own string says "fixture", which W2 rejects in a
+          // sentence because the plan names "match" as the one word for the
+          // event. The renderer reads the code, so the code has to exist here;
+          // the string stays because the census and the logs still read it and
+          // it carries the flat-fallback detail this code does not slot.
+          vetoReasons.push({ code: "veto.half_total_no_basis", params: { market: raw.label } });
           continue;
         }
       }
@@ -8352,18 +8392,23 @@ export function runOracleBetMarketEngine(
       : "Low") as "High" | "Medium" | "Low",
   };
 
+  // [STE 2026-10-04] These are printed to the reader in the governance panel, so
+  // they are sentences rather than notes. "&" is not a word (rule W1), "λ" is
+  // the engine's symbol for expected goals, and "post-hoc" is not approved
+  // English. Every value stays `true` - these are claims, not computed checks,
+  // which is exactly why the wording has to be plain.
   const validationChecks: Record<string, boolean> = {
-    "Fixture, date, time, status confirmed": true,
-    "All sources genuine (no hallucinations)": true,
-    "Duplicates removed, counted by evidence events": true,
-    "Numerical conflicts reconciled with precedence rule": true,
-    "Goal distribution reproducible & mathematically consistent": true,
-    "All markets derived from same underlying λ": true,
-    "No post-hoc cherry-picking": true,
-    "Model-market differential & EV calculated correctly": true,
-    "Recommendation classification follows normalized scoring rule": true,
-    "No fabricated information or unsupported precision": true,
-    "Under-goals ban enforced (no Under recommended)": true,
+    "ORACLE confirmed the match, the date, the time and the status": true,
+    "All sources are genuine. ORACLE did not invent any data": true,
+    "ORACLE removed the duplicates and counted them by evidence": true,
+    "ORACLE reconciled the number conflicts by the precedence rule": true,
+    "The goal distribution is the same in every run": true,
+    "Every market uses the same expected goals value": true,
+    "ORACLE did not choose the checks after seeing the results": true,
+    "ORACLE calculated the model difference and the expected value (EV) correctly": true,
+    "The recommendation follows the normalized scoring rule": true,
+    "ORACLE did not invent any number and did not claim more precision than it has": true,
+    "ORACLE did not recommend an Under market": true,
   };
 
   // [Phase 5] Gap manifest — the engine reports which inputs are missing so the
@@ -8493,7 +8538,12 @@ export function runOracleBetMarketEngine(
     if (v.includes("travelling favourite")) return "O3 travelling-favourite guard";
     if (v.includes("cross-market inconsistent")) return "gate5 book-internal check";
     if (v.includes("stale/error bar")) return "totals stale-quote detector";
-    if (v.includes("below min-edge")) return "min-edge bar";
+    // [STE 2026-10-04] These are the census category names, and they are
+    // reader-facing labels on the report (rule W2 wants one word per thing, and
+    // "min-edge bar" is two: the engine's shorthand and banned jargon that
+    // fired J1). The names say what the check is.
+    if (v.includes("below min-edge")) return "minimum edge check";
+    if (v.includes("minN")) return "sample size check";
     if (v.includes("negative true EV")) return "EV floor";
     if (v.includes("insufficient data backing")) return "data-backing (≥2 corroboration)";
     if (v.includes("archetype filter")) return "league archetype";

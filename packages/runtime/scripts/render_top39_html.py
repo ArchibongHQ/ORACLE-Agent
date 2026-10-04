@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 # needed one that neither function scope provided. A missing import is a crash
 # on a delivered report, so it is made impossible to forget.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import commentary_ste  # noqa: E402
 import ste_phrase  # noqa: E402
 import ste_rows  # noqa: E402
 
@@ -46,10 +47,21 @@ def _validation_label(key):
     """A sentence fragment for one validation key."""
     if key in VALIDATION_LABELS:
         return VALIDATION_LABELS[key]
-    # "someNewCheck" -> "some new check". Best effort on purpose: the key is
-    # still named, but split so it reads as English.
-    spaced = re.sub(r'(?<!^)(?=[A-Z])', ' ', str(key))
-    return spaced[0].upper() + spaced[1:] if spaced else str(key)
+    # A key that already reads as English is returned untouched. The camelCase
+    # split below is a fallback for the ENGINE's key names, and applying it to a
+    # key that is already prose damages it: "ORACLE did not invent any data"
+    # became "O R A C L E did not invent any data", and the spaced-out acronym
+    # then failed W1 and W4 as five separate one-letter words.
+    #
+    # A space is the discriminator, not a lowercase letter: "someNewCheck" has
+    # lowercase letters and still needs splitting, while "Every market uses the
+    # same expected goals value" has spaces and must not be touched. An all-caps
+    # key with no space takes the split path, which is a no-op on it.
+    text = str(key)
+    if ' ' in text:
+        return text
+    spaced = re.sub(r'(?<!^)(?=[A-Z])', ' ', text)
+    return spaced[0].upper() + spaced[1:] if spaced else text
 
 
 # The self-check panel reports a verdict the engine writes as an all-caps enum:
@@ -477,13 +489,17 @@ def _episode1_divergence(data):
         grp = g.get('group') if isinstance(g.get('group'), list) else ['', '', '']
         lbl = grp[2] if len(grp) > 2 else ''
         me = g.get('meanAbsEdgePp') or 0
+        # [STE 2026-10-04] "min-n bar" was internal shorthand, and it fired J1 as a
+        # banned word. The row states what it is: no group met the smallest
+        # number of matches ORACLE needs.
         bs.append(
             '<li><b>' + esc(g.get('marketClass', '')) + ' - '
             + esc(g.get('leagueFamily', '')) + '</b> — ' + esc(lbl)
             + ' (n=' + str(g.get('n', 0))
-            + ', mean|edge|=' + str(round(me * 10) / 10) + 'pp)</li>'
+            + ', mean absolute edge=' + str(round(me * 10) / 10)
+            + ' percentage points)</li>'
         )
-    bshtml = ''.join(bs) or '<li>none at the min-n bar</li>'
+    bshtml = ''.join(bs) or '<li>No group met the smallest number of matches.</li>'
     smean = summ.get('meanAbsEdgePp') or 0
     # [EP2-10] Structural cross-tab: league-family × market-class, top 10 by
     # exploitability. Fail-open: pre-EP2-10 artifacts carry no such key and
@@ -503,25 +519,36 @@ def _episode1_divergence(data):
         _matrix_html = (
             '<p><b>Structural patterns — family × class (top 10):</b></p>'
             '<table><thead><tr><th>League family</th><th>Market class</th>'
-            '<th>n</th><th>Mean|edge| pp</th><th>Exploit.</th></tr></thead><tbody>'
+            '<th>n</th><th>Mean absolute edge (percentage points)</th><th>Exploit.</th></tr></thead><tbody>'
             + ''.join(_mrows) + '</tbody></table>'
         )
     else:
         _matrix_html = ''
+    # [STE 2026-10-04] This lead paragraph was one run of abbreviations and
+    # symbols — "mean|edge| 2.1pp · bars blind over 10pp ... minN=3" — and it
+    # fired W1 nine times and J1 twice, all of them in words a reader cannot
+    # look up. It is now sentences with the unit written out (rule N1) and the
+    # bars named. "minN" is the smallest number of matches ORACLE accepts before
+    # it calls a group a blind spot, which is what the reader needs to know.
     return (
         '<div class="summary"><h2>Mispricing Report — model vs book ('
         + esc(str(div.get('mode', ''))) + ')</h2>'
-        + '<p><b>' + str(div.get('candidatesExamined', 0)) + '</b> priced · mean|edge| <b>'
-        + str(round(smean * 10) / 10) + 'pp</b> · <b>'
-        + str(div.get('blindSpotCount', 0)) + '</b> blind spots ('
-        + str(div.get('strongBlindSpotCount', 0)) + ' strong) · bars blind over '
-        + str(bars.get('blindSpotPp', 10)) + 'pp, strong over '
-        + str(bars.get('strongPp', 15)) + 'pp, minN='
-        + str(bars.get('minN', 3)) + '. The durable edge map: evidence about the book,'
-        + ' never a seat input.</p>'
+        + '<p class="fr-lead">ORACLE examined <b>' + str(div.get('candidatesExamined', 0))
+        + '</b> priced markets. The mean edge is <b>'
+        + str(round(smean * 10) / 10) + '</b> percentage points. '
+        + 'ORACLE found <b>' + str(div.get('blindSpotCount', 0))
+        + '</b> blind spots, and <b>'
+        + str(div.get('strongBlindSpotCount', 0)) + '</b> of them are strong. '
+        + 'A blind spot needs an edge of more than '
+        + str(bars.get('blindSpotPp', 10)) + ' percentage points. '
+        + 'A strong blind spot needs more than '
+        + str(bars.get('strongPp', 15)) + ' percentage points. '
+        + 'ORACLE needs at least ' + str(bars.get('minN', 3))
+        + ' matches before it calls a group a blind spot. '
+        + 'The durable edge map uses only evidence about the book.</p>'
         + '<p><b>Most exploitable groups (top 20):</b></p>'
         + '<table><thead><tr><th>Market class</th><th>League family</th><th>Market</th>'
-        + '<th>n</th><th>Mean edge pp</th><th>Exploit.</th></tr></thead><tbody>'
+        + '<th>n</th><th>Mean edge (percentage points)</th><th>Exploit.</th></tr></thead><tbody>'
         + body + '</tbody></table>'
         + _matrix_html
         + '<p><b>Blind spots:</b></p><ul>' + bshtml + '</ul></div>'
@@ -1042,9 +1069,12 @@ def main():
             # a false claim on the report.
             filler_note = ''
             if c.get('fillerTier3'):
+                # [STE 2026-10-04] Rule S5 bans the semicolon, and it fired 37
+                # times - once per low-tier row, the single largest S5 source in
+                # the report. Two sentences, one per fact, is the STE form.
                 filler_note = (
-                    '<div class="filler-note">🏷 LOW-TIER — league tier 3/4 or '
-                    'evidence tier D/E; stake capped</div>'
+                    '<div class="filler-note">🏷 LOW-TIER. The league is tier 3 or 4, '
+                    'or the evidence is tier D or E. ORACLE limits the stake.</div>'
                 )
             stake = c.get('stakePct')
             stake_cap = c.get('stakeCapPct')
@@ -1316,8 +1346,48 @@ def main():
         gap_chips = ''.join(
             f'<span class="fr-gap">{esc(GAP_LABELS.get(m, m))}</span>' for m in gaps
         ) or '<span class="fr-gap ok">complete — ORACLE has all the data</span>'
+        # [2026-10-04 STE] A green-flag chip can hold a scraped SportyBet
+        # sentence verbatim, and the flag says so: `basis: "commentary"`. Those
+        # chips were being printed as ORACLE prose, so the linter judged SportyBet's
+        # contractions and -ing forms as our own - 74 findings on this board
+        # (G1 38, G3 23, W4 13, plus N1), every one of them a sentence ORACLE
+        # did not write. Plan section 4.3 says such text is a quote, and the
+        # same sentence in the sidecar commentary block already went through
+        # `_commentary_html` and was handled correctly, so the two paths
+        # disagreed about identical text.
+        #
+        # So a commentary-backed chip goes through the same rewriter: rewritten
+        # where the parser recognises it, and a blockquote with the source line
+        # where it does not. A `basis` of "model" is our own reasoning and stays
+        # a chip. The class keeps the chip styling either way, so this changes
+        # the wording and the tag, not the layout.
+        def _flag_chip(f):
+            label = f.get("label") or ""
+            # [2026-10-04 STE] The engine stamps each flag with a `labelCode`, and
+            # the phrasebook already holds an approved sentence for these flags
+            # ("The home team scores 1.5 goals in each match.") while the legacy
+            # label is shorthand the dictionary rejects ("Low home goal env",
+            # "g/m"). Plan section 3.1 says the renderer reads the code and falls
+            # back to the string, so the code is read here - which is what took
+            # the remaining W1 findings off the chips. The label is still the
+            # fallback, so a flag the book does not hold reaches the reader
+            # unchanged rather than being dropped.
+            label = ste_rows.from_code(f.get('labelCode'), label)
+            if f.get("basis") != "commentary" or not label.strip():
+                return f'<span class="fr-flag">{esc(label)}</span>'
+            item = commentary_ste.rewrite(label, ste_phrase.phrase)
+            if item.matched:
+                return f'<span class="fr-flag">{esc(item.text)}</span>'
+            source = ste_phrase.phrase('commentary.quote', {'provider': 'SportyBet'})
+            return (
+                '<span class="fr-flag">'
+                f'<blockquote class="fr-commentary">{esc(item.original)}'
+                f'<span class="fr-commentary-src">{esc(source)}</span>'
+                '</blockquote></span>'
+            )
+
         flag_chips = ''.join(
-            f'<span class="fr-flag">{esc(f.get("label", ""))}</span>' for f in (gf.get('flags') or [])[:8]
+            _flag_chip(f) for f in (gf.get('flags') or [])[:8]
         ) or '<span class="fr-flag muted">no green flags</span>'
 
         def sel_row(label, slot):
@@ -1383,9 +1453,20 @@ def main():
                     f'<tr><td>{esc(r.get("label"))}</td><td>{r.get("modelPct", 0):.1f}%</td>'
                     f'<td>{mkt_s}</td><td>{dlt_s}</td></tr>'
                 )
+            # [STE 2026-10-04] The two probability headers are the plan's own
+            # words (section 3.2, "Model vs market cell note"): "De-vig market"
+            # was banned jargon in a reader-facing column header, and it fired
+            # rule J1 78 times - once per row of every cross-market panel in the
+            # report. Both terms are in the Glossary, so the abbreviation is
+            # spelled out where the reader meets it. "Δ" is the edge in
+            # percentage points; the header names the unit so a bare symbol does
+            # not have to carry it.
             panel_html = (
-                '<table class="fr-panel"><thead><tr><th>Market</th><th>Model</th>'
-                '<th>De-vig market</th><th>Δ</th></tr></thead><tbody>'
+                '<table class="fr-panel"><thead><tr><th>Market</th>'
+                '<th>Model probability</th>'
+                '<th>Fair probability</th>'
+                '<th>Edge (percentage points)</th>'
+                '</tr></thead><tbody>'
                 + ''.join(prows)
                 + f'</tbody></table><div class="fr-ou">{ou_cells}</div>'
             )
@@ -1450,7 +1531,15 @@ def main():
         prompts = cons.get('prompts') or []
         cons_html = ''
         if prompts:
-            cons_html = '<div class="fr-cons">🔍 Cross-market checks: ' + '; '.join(esc(p) for p in prompts[:4]) + '</div>'
+            # [2026-10-04 STE] A vertical list, not one semicolon-joined line. Rule
+            # S5 bans the semicolon and it fired 3 times here; rule S6 asks for a
+            # vertical list once there is more than one item, which is what these
+            # are - separate checks the reader runs one at a time.
+            cons_html = (
+            '<div class="fr-cons"><b>Cross-market checks:</b><ul>'
+            + ''.join(f'<li>{esc(p)}</li>' for p in prompts[:4])
+            + '</ul></div>'
+        )
         mv = fr.get('movement') or {}
         mv_html = ''
         # [2026-10-02 STE] The engine writes the closing-line note as free English:
@@ -1563,9 +1652,6 @@ def main():
         words they are reading. The tagger marks those nodes data-ste="quote"
         and the linter leaves them alone.
         """
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-        import commentary_ste
-
         out = []
         for item in commentary_ste.rewrite_all(lines, ste_phrase.phrase):
             if not item.original:
@@ -1648,7 +1734,13 @@ def main():
             return ('O1.5 ' + _fmt(d.get('over15_pct')) + ' · O2.5 ' + _fmt(d.get('over25_pct')) +
                     ' · O3.5 ' + _fmt(d.get('over35_pct')) + ' · HT O0.5 ' + _fmt(d.get('ht_over05_pct')) +
                     ' · HT O1.5 ' + _fmt(d.get('ht_over15_pct')))
-        out.append(_row('O/U hit-rate', _ou('home'), _ou('away')))
+        # [STE 2026-10-04] "hit-rate" is a compound outside the dictionary, and
+        # rule W1 fired 185 times on this one label - it is printed once per
+        # fixture, so it dominated the report's W1 count. What the row actually
+        # holds is the share of matches that went over each line, which is the
+        # word the plan uses throughout ("over25_pct" in the payload,
+        # "Over/Under" as a technical name). "O/U" is a technical name and stays.
+        out.append(_row('Over/Under rate', _ou('home'), _ou('away')))
         xg = stats.get('xg') or {}
 
         def _xg(side):
@@ -2226,8 +2318,18 @@ def main():
         f"<tr><td>{esc(cat)}</td><td>{cnt}</td></tr>"
         for cat, cnt in sorted((census.get('byCategory') or {}).items(), key=lambda kv: -kv[1])
     )
+    # [STE] `veto-sample` marks a row that QUOTES the engine's own veto string
+    # verbatim. Plan section 3.1 keeps those strings for the census by name, so
+    # they are the engine's words and not sentences ORACLE wrote - and they are
+    # not sentences at all: a veto string is a fragment ("half-total lacks
+    # fixture scoring basis"), which is what rule G4 rejects. Linting them as
+    # prose produced one W2 finding on the shipped report for a row that cannot
+    # be rewritten without losing the reason the census exists to show. The
+    # tagger reads the class and treats the string as data. The category name
+    # beside it stays a label, so W1 and J1 still run on it.
     census_samples = ''.join(
-        f"<li><b>{esc(cat)}:</b> {esc(s)}</li>"
+        f'<li class="veto-sample"><b class="veto-cat">{esc(cat)}:</b> '
+        f'<span class="veto-text">{esc(s)}</span></li>'
         for cat, samples in sorted((census.get('samples') or {}).items())
         for s in samples[:1]
     )

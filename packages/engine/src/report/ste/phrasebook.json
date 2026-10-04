@@ -64,7 +64,7 @@
   },
   "devils_advocate.default": {
     "type": "descriptive",
-    "text": "Risk: The odds can already include this data. Recent goal rates can decrease to the season average. The sample has only {n|plural:match|matches}. Support: {k|plural:data source agrees|data sources agree}. The edge is {edge|signed_1dp} percentage points.",
+    "text": "Risk: The odds can already include this data. The recent goal rates can decrease to the season average. The sample has only {n|plural:match|matches}. Support: {k|plural:data source agrees|data sources agree}. The edge is {edge|signed_1dp} percentage points.",
     "params": {
       "n": "digits",
       "k": "digits",

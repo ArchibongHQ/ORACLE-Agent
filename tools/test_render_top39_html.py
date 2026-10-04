@@ -366,7 +366,11 @@ def test_all_scraped_fixtures_render_full_raw_data(tmp_path):
         "Weather",
         "Referee",
         "Live injuries",
-        "O/U hit-rate",
+        # [2026-10-04 STE] Renamed from "O/U hit-rate": "hit-rate" is a compound
+        # outside the dictionary and rule W1 fired on it once per fixture.
+        # "Over/Under rate" is the report's own technical name plus the word the
+        # same row already used.
+        "Over/Under rate",
         "Rest days",
         "Which data came in",
         "All markets from the scrape",
@@ -935,12 +939,16 @@ def test_episode1_census_panels_quote_artifacts_verbatim(tmp_path):
     # G3 — Mispricing Report
     assert "Mispricing Report — model vs book (shadow)" in html
     assert "<b>107</b> priced" in html
-    assert "mean|edge| <b>4.2pp</b>" in html
+    # [2026-10-04 STE] This panel's lead paragraph was one run of abbreviations
+    # ("mean|edge| 4.2pp · bars blind over 10pp, minN=3") and fired W1 nine
+    # times and J1 twice. The numbers are unchanged; the words are now sentences
+    # with the unit spelled out, and the bars are named.
+    assert "The mean edge is <b>4.2</b> percentage points" in html
     assert "Over/Under 2.5" in html  # ranked group row quoted verbatim
-    assert "none at the min-n bar" in html  # empty blind-spot list stated
+    assert "No group met the smallest number of matches" in html
     # EP2-10 — structural cross-tab quoted verbatim (family × class)
     assert "Structural patterns — family × class (top 10)" in html
-    assert "never a seat input" in html
+    assert "The durable edge map uses only evidence about the book" in html
     # G2 — Null Map (+ tail-guard count from the top-level key)
     assert "Null Map — granular coverage (shadow)" in html
     assert "<b>159</b> audited" in html

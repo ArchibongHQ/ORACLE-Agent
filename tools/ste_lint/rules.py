@@ -752,11 +752,23 @@ def g4_no_omitted_words(ctx: Context) -> list[Violation]:
 
 
 def g5_articles(ctx: Context) -> list[Violation]:
-    """Warn when a sentence opens with bare stacked nouns."""
+    """Warn when a sentence opens with bare stacked nouns.
+
+    Both the opening noun and the token after it must be real words. A label
+    prefix is neither: "Method: ORACLE ranks 12 markets" opens with the label
+    `Method`, then the subject `ORACLE`, and `ORACLE` is in the noun list as a
+    proper noun, so taking `rest[0]` as the "second noun" read `Method` + `ORACLE`
+    as a stacked pair and asked for an article in front of a sentence that has a
+    subject and a finite verb. That fired 60 times on the shipped report, all on
+    "Data support: ... Method: ..." audit lines.
+
+    So the follower is the next non-label token, the same rule the head already
+    used. The pair is then judged on the words the clause actually contains.
+    """
     if len(ctx.tokens) < 3:
         return []
     head = next((t for t in ctx.tokens if not t.label), ctx.tokens[0])
-    rest = [t for t in ctx.tokens if t is not head]
+    rest = [t for t in ctx.tokens if t is not head and not t.label]
     if head.lower in DETERMINERS or len(rest) < 2:
         return []
     if head.lower not in ctx.nouns or rest[0].lower not in ctx.nouns:

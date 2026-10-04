@@ -378,11 +378,18 @@ describe("the walk reads the shapes the engine and the renderer write", () => {
   });
 
   it("keeps every code the tree really wires when prose is stripped", () => {
-    // Measured, not assumed: stripping 156 files removed 0 of the 46 wired
+    // Measured, not assumed: stripping the source tree removed 0 of the wired
     // codes, so the filter costs no genuine wiring. If a future refactor moves a
     // code into a comment or a docstring, this fails here, and the dead-entry
     // test below fails too, naming it.
-    expect(WIRED.size).toBe(46);
+    //
+    // The count rose 46 -> 47 on 2026-10-04: `veto.half_total_no_basis` gained a
+    // real call site in the engine, so the renderer now reads that code instead
+    // of the legacy string, which is what closed the last W2 finding on the
+    // shipped report. A count that only ever goes down would have made that
+    // improvement impossible to record, which is why this is an equality on the
+    // measured number rather than a ceiling.
+    expect(WIRED.size).toBe(47);
   });
 });
 
@@ -448,7 +455,10 @@ const PENDING_WIRING = [
   "veto.deep_total_no_xg",
   "veto.goals_down_profile",
   "veto.half_total_basis_waived",
-  "veto.half_total_no_basis",
+  // Removed from this list 2026-10-04: the engine now pushes this code at its
+  // call site, so it is wired rather than pending, and the stale-line test below
+  // is what forced the deletion. That closure is what cleared the last W2
+  // finding on the shipped report - the legacy string said "fixture".
   "veto.implausible_edge",
   "veto.insufficient_backing",
   "veto.min_edge",

@@ -407,11 +407,30 @@ def lint_html(
     return report
 
 
+# A run of text with no letter in it is punctuation or a symbol, not a
+# sentence: the absent-value marker the renderer prints for a missing number
+# ("Spread: —"), an emoji standing alone, a divider. Rule G4 asks every
+# sentence for a finite verb, and on "—" it fired 224 times on the shipped
+# report - one finding per row of a cross-market table, all of them the same
+# absent marker. There is no verb missing from a dash, because a dash was
+# never a clause, so the rule has nothing to say about it and calling it a
+# fragment buries the real G4s (4 on this report) under 224 false positives.
+#
+# The test is the absence of a letter, not the absence of punctuation: "0.5pp"
+# has digits and punctuation but no verb either, and it is just as not a
+# sentence. Node text is already stripped by the time it arrives here, so an
+# all-whitespace node cannot reach this line.
+NO_LETTER = re.compile(r"[^\W\d_]", re.UNICODE)
+
+
 def _lint_node(
     kind: str, text: str, wl: WordLists, apply_kind_rules: bool = True
 ) -> list[R.Violation]:
     """Run the rules one tagged node allows, in that node's sentence type."""
     if kind in ("data", "quote"):
+        return []
+    if not NO_LETTER.search(text):
+        # Not a sentence: a dash, a symbol, a number with a unit. Nothing to lint.
         return []
     sentence_kind = _sentence_kind(kind, text)
     if not apply_kind_rules:

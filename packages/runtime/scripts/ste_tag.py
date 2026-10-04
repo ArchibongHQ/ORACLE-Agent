@@ -139,7 +139,15 @@ DATA_CLASS = re.compile(
     # A league-group name in the board-policy census: "Premier League 2". The
     # trailing digit, followed by the paragraph's own full stop, read as a
     # sentence, so rule G4 asked a competition name for a finite verb.
-    r"fr-census-val|fr-census-line)\b"
+    r"fr-census-val|fr-census-line|"
+    # veto-text  a Veto Census row quoting the engine's own veto string
+    #            verbatim ("half-total lacks fixture scoring basis"). Plan
+    #            section 3.1 keeps those strings for the census, so they are
+    #            engine words, not sentences ORACLE wrote, and a veto string is
+    #            a fragment - exactly what G4 rejects. Data, like fr-qc-ev.
+    # veto-cat   the category name beside it ("min-edge bar"). A label, so W1
+    #            and J1 still run on it. The word rules do not reach data.
+    r"veto-text)\b"
 )
 LABEL_CLASS = re.compile(
     # fr-flag and tp-flag are the green-flag chips: "Low-corner fixture
@@ -151,7 +159,11 @@ LABEL_CLASS = re.compile(
     # is the "analysis ↓" jump link, and fr-glossary-term is the defined term in
     # a glossary row ("Expected value"). fr-rawstats-label was already here.
     r"\b(chip|tag|label|verdict|risk-|flag-|class|fr-rawstats-label"
-    r"|fr-flag|tp-flag|fr-h2h|fx-link|fr-glossary-term)\b"
+    r"|fr-flag|tp-flag|fr-h2h|fx-link|fr-glossary-term|"
+    # veto-cat  the Veto Census category name. See veto-text above: the string
+    #           beside it is data, this is a label, and the two classes are on
+    #           different elements for exactly that reason.
+    r"veto-cat)\b"
 )
 
 # A node holding only one of these is data whichever element encloses it.
@@ -251,6 +263,14 @@ BARE_FIELD_NAME = re.compile(r"^[a-z][a-zA-Z0-9]{2,}$")
 
 _TAG = re.compile(r"<(/?)([a-zA-Z][\w:-]*)((?:\"[^\"]*\"|'[^']*'|[^>\"'])*?)(/?)>")
 _ATTR = re.compile(r"""([\w:-]+)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)""")
+
+# fr-lead  the lead sentence of a panel. A <p> holding several sentences of our
+#           own prose, with values in <b> children. Without a class of its own it
+#           is judged on its FIRST text slice - "of them are strong. A blind
+#           spot needs..." - because the numbers in <b> split it, so a whole
+#           prose paragraph was linted as a label and only the word rules ran on
+#           it. Naming the class makes it prose, which is what it is.
+LABEL_CLASS_EXTRA = "fr-lead"
 
 # A quoted attribute value must survive a re-emit unchanged, so the attribute
 # parser is deliberately simple and re-emits from the captured raw slice instead
@@ -371,6 +391,12 @@ def classify(
         return "prose"
     # No full stop, not a bare value: a short heading or a chip label. Anything
     # longer than a label's worth of words is prose the reader has to parse.
+    if LABEL_CLASS_EXTRA in classes:
+        # Named above as a panel's lead sentence. Checked AFTER SENTENCEY so a
+        # panel whose lead happens to end in a full stop is still prose on the
+        # sentence test, and before the word-count fallback so a long lead is
+        # prose even without terminal punctuation.
+        return "prose"
     return "label" if len(text.split()) <= 8 else "prose"
 
 

@@ -110,6 +110,53 @@ def test_de_vigged_phrase_is_a_fragment_and_jargon():
     assert "J1" in found, "de-vigged is internal jargon"
 
 
+def test_a_node_with_no_letter_is_not_a_fragment():
+    """The absent-value marker is not a sentence, so G4 must stay quiet on it.
+
+    The renderer prints "—" for a number it does not have ("Spread: —"), inside
+    a prose row. Before this, G4 fired on all 224 of those dashes on the
+    shipped report - one per cross-market table row - and buried the 4 real G4s
+    the same report carried. A dash was never a clause, so it cannot have lost
+    its verb.
+
+    The test covers the letterless shapes that reached the linter from the real
+    report: the absent-value em dash, an en dash, a divider, a symbol and an
+    ellipsis. Each is punctuation alone, and each was previously reported as a
+    fragment.
+    """
+    from tools.ste_lint.lint import lint_html
+
+    for node in ("\u2014", "\u2013", "\u2500\u2500", "\u2022", "\u2026"):
+        errors = lint_html(f'<p data-ste="prose">{node}</p>').errors
+        assert errors == [], f"{node!r} was reported as a fragment: {errors}"
+
+
+def test_a_number_with_a_unit_is_still_linted_in_prose():
+    """The other side of the guard: 'pp' and a digit are NOT letterless.
+
+    A node like "2.1pp" carries a unit abbreviation, which rule N1 exists to
+    catch in prose, and it carries no verb, which rule G4 exists to catch. The
+    letterless guard must not mute either, and it does not: the guard tests for
+    a LETTER, and this node has one.
+    """
+    from tools.ste_lint.lint import lint_html
+
+    found = {v.rule for v in lint_html('<p data-ste="prose">2.1pp</p>').errors}
+    assert {"G4", "N1"} <= found
+
+    # And the rule still fires on a real fragment, so this is not a blanket mute.
+    still = rules_fired("Spread:")
+    assert "G4" in still, "a bare word with no verb is still a fragment"
+
+
+def test_a_word_bearing_node_is_still_linted():
+    """The guard must skip only letterless runs, not short prose generally."""
+    from tools.ste_lint.lint import lint_html
+
+    errors = lint_html('<p data-ste="prose">Spread</p>').errors
+    assert any(v.rule == "G4" for v in errors)
+
+
 def test_survives_on_line_fires_plural_units_jargon_and_fragment():
     text = "Survives on 5 quantitative corroboration(s) and blended edge 7.4pp over de-vig."
     found = rules_fired(text)
@@ -173,6 +220,29 @@ def test_w5_warns_on_a_long_noun_cluster():
 
 def test_g5_warns_on_a_bare_stacked_opener():
     assert "G5" in rules_fired("Margin edge number number is 3.")
+
+
+def test_g5_does_not_pair_a_subject_with_a_label_prefix():
+    """A "<Word>: <clause>" prefix is a label, not the second stacked noun.
+
+    "Method: ORACLE ranks 12 markets" has a subject and a finite verb, but the
+    old follower took `rest[0]` = the label `Method`, so the pair read
+    `ORACLE` + `Method` - two nouns - and G5 asked a well-formed sentence for an
+    article. That fired 60 times on the shipped report, every one on an audit
+    line beginning "Data support: ... Method: ...".
+
+    The head already skipped labels; the follower now does too, so the pair is
+    judged on the words the clause really contains.
+    """
+    # A real stacked opener still warns, label prefix or not.
+    assert "G5" in rules_fired("Method: Margin edge number number is 3.")
+    # A subject followed by a verb does not.
+    assert "G5" not in rules_fired(
+        "Method: ORACLE ranks 12 priority markets above all other priced markets."
+    )
+    assert "G5" not in rules_fired(
+        "Data support: all indicators agree. Method: ORACLE ranks 12 markets."
+    )
 
 
 def test_s1_limits_an_instruction_to_twenty_words():
