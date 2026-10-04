@@ -20,10 +20,10 @@ manifest being updated):
 
 - hygiene:  8cf024f40780997b
 - markets:  1b5dd59b25ac1a1f
-- model:    38862b50627d366c
+- model:    10d4c9b956556078
 - run:      00bfd820e8edc403
 - selftest: 626724d63e187690
-- signals:  ca27b14f3f4dc659
+- signals:  084e805eae8f514b
 - golden:   446befccf09884c4
 - core:     4edd13b2386d7f3d
 - rank_market:         c11ef0e96c0efb9e
@@ -40,19 +40,50 @@ manifest being updated):
 - shadow_fields:      08ddcf8a602f7623
 
 Changelog (post-merge edits reflected above):
-- 2026-10-04 (engine-merge **P3/P4/P5 modules**, new files, not yet wired — wiring is P8).
-  `gates_protocol` (DQS, VL-1..10, nullMap, plausibility), `gates_policy`
-  (G1-G7 with G1 vs the market's OWN fair, Under ban, S5, O1-O3, news, regime/GEM,
-  slate sanity), `pivot` (full AH ladder -1.5..+1.5, same-line de-vig, push-aware
-  EV), `selection` (Selection v3 tracks + C'/X' gate/veto/rank + Supported tier),
-  `staking`, `report` (slate report keys + selection adapter), `doctrine` and
-  `shadow_fields` (reachable TS layers ported). Shared candidate contract is
-  documented in `selection.py`: `p_ship` = P(win | no push), comparable to
-  `q_fair`; `p_push` is separate. An independent adversarial review found 12
-  defects across the first drafts (pivot/selection key mismatch, p_ship meaning,
-  S2 ignoring direction, G6 dead, detect_regime KeyError on real data...); all
-  fixed with tests before commit. `evidence.py`: standings block now needs
-  >=4 games per side.
+- 2026-10-04 (engine-merge **P1**, §1.4 bugs 4, 5, 6, 7, 9). Each written
+  as a **red test first** in `test_fixes_devig.py` and watched fail. Together
+  these are the "model reads fields it does not understand" cluster — five
+  places where the engine read a plausible number that was not the one the plan
+  intended. 31 fix tests now, 8 for these five bugs.
+  - **bug 4 — "xG source divides by 2.65"** (`model.py` :337-338). `xgf_h` and
+    `xga_a` are PER-TEAM rates, so their product is per-team; dividing by
+    `LEAGUE_MU` (a MATCH total) halved it. Observed red: `xG source 0.8151 !=
+    per-team 1.6302`. This source carries the TOP weight (0.30), so halving the
+    most-trusted input made the engine systematically pessimistic about scoring
+    on EVERY fixture with xG. New named constant `PER_TEAM_MU = LEAGUE_MU / 2`
+    so the factor of two is documented rather than rediscovered.
+  - **bug 5 — "season-goals source hardcodes n=8"** (`model.py` :322-325). The
+    shrinkage count was the literal 8 for both sides while the sidecar carries
+    its own `n` (which can be 1), so a single game was believed at eight games'
+    strength — the plan's 2-6 scoreline yielding lambda 3.6. `n` is now read
+    per side; an absent `n` yields 0 (full shrinkage to the league prior) rather
+    than a fabricated 8 or the other side's count.
+  - **bug 6 — "standings divide by min(played)"** (`model.py` :357-361). Two
+    defects. (a) Standing totals are CUMULATIVE, so dividing BOTH teams' totals
+    by `min(played)` inflated the longer-running team — 45 in 30 read as 45/6 =
+    7.50 goals/game. (b) `(num(x) or 0)` turned a MISSING total into a genuine
+    zero, so a team with unrecorded goals conceded was read as conceding none:
+    the best defensive record in the league, invented from absent data. Each
+    team is now divided by its own `played`, and a missing total drops the
+    source instead of fabricating it.
+  - **bug 7 — H2H** (`model.py` :158, :179-181). Three defects in one function.
+    (a) Goals were read unoriented, so a team's average reported as the SUM of
+    its home and away rates; now oriented on the per-meeting `home_team` via a
+    new `ours` parameter, and only when BOTH named sides are ours.
+    (b) home/away/draw counts were never tallied, so `draw_regime` always saw
+    0% H2H draws — a draw-heavy rivalry and a never-drawn one looked identical.
+    Now returns `n_home`/`n_away`/`n_draw`/`draw_rate` (including on the empty
+    early-return, so a caller cannot mistake an absent key for a real 0).
+    (c) `datetime.now()` made recency depend on WHEN the engine ran, breaking
+    `--now` replays; `now` is now injected. Both call sites pass `ours`.
+  - **bug 9 — "cards per team are halved"** (`model.py` :652). `per_team`
+    divided each team's OWN per-game average by the number of TEAMS, halving
+    it, while `lam_total` stayed the correct sum — so the two fields
+    contradicted each other by exactly 2x on every fixture with disciplinary
+    data. The even split of `CARDS_MU` is retained for the no-evidence case,
+    which is the one place dividing by 2 is right.
+  - `model` and `signals` hashes recalculated above. `markets` and `run`
+    unchanged since the previous entry.
 - 2026-10-04 (engine-merge **P2**, anchor + evidence). Two NEW modules, no
   existing file touched.
   * `anchor.py` — market-as-prior blend (`pBlend = (1-w)*q + w*p`, w <= 0.40,
@@ -62,6 +93,7 @@ Changelog (post-merge edits reflected above):
     blocks), real xG only, H2H oriented by per-meeting home_team, a
     `greenFlagScore` that exists before any ranking can read it. Replaces the
     per-fixture, directionless, string-deduplicated TS count.
+- 2026-10-04 (engine-merge **P3/P4/P5 modules**, new files, not yet wired — wiring is P8).
 - 2026-10-04 (engine-merge **P1**, §1.4 bugs 1 + 2). Both were written as
   **red tests first** in `test_fixes_devig.py` (9 tests) and watched fail.
   - **bug 1 — "AH is never priced"** (`markets.py` :196, :222-227, :318-324).
