@@ -31,7 +31,7 @@ manifest being updated):
 - anchor:              0cfacf5ca79ea34f
 - evidence:            5c4c8d483e491b0c
 - gates_protocol:     6aa95054be12437f
-- gates_policy:       62dbf7dd4b5b7254
+- gates_policy:       f57c51268590a70c
 - pivot:              34cb4ea4dee19873
 - selection:          e7af7310b2227ac9
 - staking:            5db18aa1a551c3d2
@@ -41,15 +41,33 @@ manifest being updated):
 - analyst:             7ee6c537290e9e88
 - audit:               e511e112144ea919
 - market_map:          2adda73be8bd10d3
-- candidates:          a480b6710de1fb07
+- candidates:          77ea2d830049cc9f
 - run:                 fd1f1361798e923a
 
 Changelog (post-merge edits reflected above):
+- 2026-10-04 (owner rules **O2/O3 made reachable** on the candidate path; `gates_policy` +
+  `candidates` hashes move). `gate_owner_overrides` reads `league_tier`, `fair_away` and
+  `method_tag`, and `candidates.flags_for` supplied NONE of them — it emitted
+  `"fair_away": None` literally. Consequences, both silent: **O3 could never fire**
+  (`is_high_variance_league(None)` is False for every candidate, and `fair_away is not None`
+  was unsatisfiable), and **O2 over-fired** (its `method_tag != "GOALS-RICH"` exemption was
+  permanently true, so in a derby every Over 2.5 / BTTS-Yes leg was vetoed even when the
+  manual-method layer had cleared it). `gates_policy` gains `league_tier`, a port of the TS
+  table, so both engines read the same tier. `candidates` computes the manual-method tag
+  once per fixture via `classify_fixture` (all inputs optional, all degrade to a documented
+  default; `env_deflator` = `HIGH_STAKES_ENV_DEFLATOR` on a derby) and hoists the de-vigged
+  1X2 above the candidate loop so the owner rules and the tag share it. Unchanged on purpose:
+  a candidate with NO tag is still vetoed by O2 — the fail-closed reading. New:
+  `test_owner_rules_live.py` (29 cases), which drives the real gate AND asserts the flags
+  actually reach it through `build_fixture`, since a correct gate plus unwired flags is the
+  state this found.
 - 2026-10-04 (engine-merge **P8**, the TS seam; modules new, `oracle_indep_run.analyze_fixture` gains
   an additive `keep_vetoed` flag, default off = legacy output unchanged).
   `market_map` (SportyBet id+specifier+outcome -> contract MarketType; 1X2 Home/Away deliberately
-  unshippable because `match_result` = favourite's win; AH +-2.5/+-3.5 unshippable — TS prices
-  `ah_*35` as -3.25), `candidates` (priced entry -> canonical candidate: anchor blend, C'/X', gates,
+  unshippable because `match_result` = favourite's win; AH +-2.5 unshippable (no such rung
+  exists in the contract) and +-3.5 left fail-closed pending a decision — the ORIGINAL reason,
+  "TS prices `ah_*35` as -3.25", was a real TS pricer defect and is FIXED upstream in #148, so
+  this line is now a choice rather than a workaround), `candidates` (priced entry -> canonical candidate: anchor blend, C'/X', gates,
   pivot; legacy `_gate_notes` kept/dropped table in its docstring) and `run` (CLI `python -m
   tools.oracle_engine run`; deterministic, atomic write, schema-validated, analyst + audit stages,
   4-process pool). Independent review fixed 7 defects (shadow receipt counted Supported rows,
