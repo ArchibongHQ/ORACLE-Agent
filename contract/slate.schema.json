@@ -171,6 +171,53 @@
           "enum": ["value", "banker", "supported"]
         },
         "tier": { "type": ["string", "null"] },
+        "overallScore": {
+          "description": "A-E ranking score 0-100 from rank_market.py (ported from TS `rankMarket`, P1). DECLARED-BUT-OPTIONAL, and load-bearing: `verdictSummary.confidence` is computed from the top row's score, so a board that omits this ships a null confidence. Not required because the 2026-10-02 TS golden snapshot does not carry it on every row; required-ness is pinned against that snapshot by slateContract.test.ts.",
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 100
+        },
+        "classification": {
+          "description": "The A-E label paired with overallScore. DECLARED-BUT-OPTIONAL for the same reason. Under default flags this does NOT gate the board (the two TS reads of it live inside selectLumpedSlate, which ORACLE_SELECTION_V3=on never reaches) — it is an output the report renders.",
+          "enum": [
+            "STRONGLY Recommended",
+            "Recommended",
+            "Viable / Conservative",
+            "Consider",
+            "Avoid / Insufficient Evidence",
+            null
+          ]
+        },
+        "methodTag": {
+          "description": "Owner-directed manual-method classification of the FIXTURE, from classify_fixture (ported from TS manualMethodLayer `classifyFixture`, P1). Shipped on every row plus again in fixtureReports. Optional because the TS golden snapshot is the required-ness authority, not because it is unimportant.",
+          "enum": ["GOALS-RICH", "STRONG-NONGOALS", "LOW-CEILING", "LEAN", "AVOID", null]
+        },
+        "methodPick": {
+          "description": "The market the manual-method doctrine implies for this fixture — a label, NOT a selection (it never places a bet). Optional, same reason as methodTag.",
+          "type": ["string", "null"]
+        },
+        "methodConfidence": {
+          "description": "0-1. Rises with the strength edge and with sample size (H2H meetings, games played). Optional, same reason as methodTag.",
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "strengthEdge": {
+          "description": "The raw five-source edge behind methodTag, before the 0.4 confidence weight. Optional; carried so the report can explain WHY a fixture was tagged, not just that it was.",
+          "type": ["number", "null"]
+        },
+        "environment": {
+          "description": "The goals environment the GOALS-RICH / LOW-CEILING cuts are made on, AFTER any derby deflator. Optional, same reason as strengthEdge.",
+          "type": ["number", "null"]
+        },
+        "finishingShadow": {
+          "description": "Report-only: a team's scoring rate against its FBref npxG rate, flagging >25% divergence (TS `shadowFinishingRegression`). Computed unconditionally by TS and read by NO pricing, gating or selection path — it exists so the renderer does not lose the column mid-migration. Python may emit the field with the maths UNPORTED; absent or null both read as 'not computed'.",
+          "type": ["object", "null"]
+        },
+        "refereeShadow": {
+          "description": "Report-only: the live cards model's total against the referee's independent rate, flagging >15% divergence (TS `shadowRefereeCards`). Same contract as finishingShadow — field, not behaviour. EPL-only coverage.",
+          "type": ["object", "null"]
+        },
         "stakePct": {
           "description": "% of bankroll: Value ≤ 2% (quarter-Kelly capped), Banker flat 0.5%, pivot 0.25%, Supported 0%.",
           "type": ["number", "null"],
