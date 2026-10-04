@@ -361,13 +361,17 @@ def test_reference_value_picks_recovered(day: str, rows: list[dict]) -> None:
     )
 
 
-def test_board_size_between_5_and_30(rows: list[dict]) -> None:
+def test_board_size_between_5_and_30(rows: list[dict], day) -> None:
     assert rows, "board is empty - run the replay first"
-    assert 5 <= len(rows) <= 30, f"board size {len(rows)} outside [5, 30] (ceiling is 39, never padded)"
+    # 10-02 is the pinned reference board; later days are bounded only by the 39 ceiling
+    # (a late-window day may legitimately be small, a full day may reach 39).
+    lo, hi = (5, 30) if day == REFERENCE_DAY else (1, 39)
+    assert lo <= len(rows) <= hi, f"board size {len(rows)} outside [{lo}, {hi}] (ceiling is 39, never padded)"
 
 
 def test_dc_family_share_at_most_35_percent(rows: list[dict]) -> None:
     dc = [r for r in rows if str(r.get("marketType", "")).startswith(DC_FAMILY_PREFIXES)]
+    assert rows, "board is empty - run the replay first"
     share = len(dc) / len(rows)
     assert share <= 0.35, f"DC-family share {share:.1%} ({len(dc)}/{len(rows)}) exceeds 35%"
 
