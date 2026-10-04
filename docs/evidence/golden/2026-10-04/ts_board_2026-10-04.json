@@ -1,0 +1,4475 @@
+{
+  "_provenance": "Delivered TS board for 2026-10-04 (generatedAt 2026-10-04T10:02:21.353Z), keys selectedTop39/top39/slips/noBet of .tmp/top39_final_2026-10-04.json (106 MB, not committed). `slips` is absent in that file (null); the delivered slip tickets live in slipPolicy, kept here in full.",
+  "selectedTop39": [
+    {
+      "home": "Madla",
+      "away": "Brodd",
+      "league": "3. Division, Group 4",
+      "kickoffUtc": "2026-10-04T12:00:00Z",
+      "market": "Home Over 1.5",
+      "marketType": "team_home_over15",
+      "bookOdds": 1.95,
+      "modelProb": 0.5575196606801072,
+      "bookProb": 0.5128205128205129,
+      "marketFair": 0.4587912087912088,
+      "marketMargin": 0.10805860805860812,
+      "fairOdds": 1.7936587182954586,
+      "ev": 0.08716333832620893,
+      "edge": 0.04469914785959428,
+      "flagCount": 7,
+      "flags": [
+        "μ 5.59 > league 2.6",
+        "high over hit-rates",
+        "H2H overs trend",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H overs 7/10"
+      ],
+      "corroborationReasons": [
+        "high-scoring regime",
+        "H2H overs trend",
+        "O/U hit-rates >60%",
+        "recency goals 3.5/match",
+        "market-anchored λ split",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H overs 7/10",
+        "H2H dominance: away leads 5-3 (10 meetings)",
+        "form edge (home 3W vs away 0W last-5)",
+        "season standings sample"
+      ],
+      "corroborationCount": 11,
+      "corroborationTotal": 11,
+      "gateReasons": [],
+      "gatePass": true,
+      "dqs": 85,
+      "consensus": 10.413794014978627,
+      "overallScore": 63.90435414511252,
+      "classification": "Viable / Conservative",
+      "tier": "C",
+      "leagueArchetype": "balanced",
+      "dri": 0,
+      "lowVariance": false,
+      "pAdj": 0.5575196606801072,
+      "goalProfile": "neutral",
+      "occamPenalty": 0,
+      "regime": "high-scoring",
+      "lambdaBasis": "scoring-rates",
+      "h2hRecord": "3-2-5 (n10, overs 7/10)",
+      "methodTag": "GOALS-RICH",
+      "methodPick": "BTTS Yes / Over 2.5",
+      "goalConfluence": {
+        "count": 6,
+        "detail": [
+          "real xG",
+          "BTTS rates",
+          "SOT attack",
+          "FH share",
+          "H2H overs 7/10",
+          "season goals"
+        ]
+      },
+      "cornerConfluence": {
+        "count": 3,
+        "detail": ["total 10.7", "away 5.8", "shot volume 25.8 (6 fields)"]
+      },
+      "fhConfluence": {
+        "count": 2,
+        "detail": ["FH share ≥55%", "home FT×FH"]
+      },
+      "scoringN": {
+        "home": 5,
+        "away": 5
+      },
+      "dominantSide": "home",
+      "methodConfidence": 0.78,
+      "rationale": "single-λ (4.04–1.55) high-scoring; DQS 85; λ-basis scoring-rates; HFA 1.10; 5 goal corroboration(s)",
+      "source": "holistic",
+      "gem": false,
+      "lambda": {
+        "lH": 4.038646781713343,
+        "lA": 1.5497735153777346,
+        "rho": -0.13,
+        "hfaApplied": true,
+        "hasRealXg": false
+      },
+      "devilsAdvocate": "Counter-case: base-rate context may already be priced; regression-to-mean risk if recent goals came from wasteful finishing; small sample (21 matches); returning attackers could flip the profile. Survives on 12 quantitative corroboration(s) and blended edge 4.5pp over de-vig.",
+      "stakePct": 2,
+      "greenFlagScore": 0.8333333333333334,
+      "newsEvidence": {
+        "count": 0,
+        "conflicts": 0,
+        "stale": 0,
+        "unverified": 0,
+        "supported": false
+      },
+      "familyLadder": {
+        "family": "CORNERS",
+        "descentTrail": "G6↓H2↓C3+priced→corners",
+        "stakeTier": "min",
+        "firstRung": false
+      },
+      "tallyScore": 13.025983436853002,
+      "tallyIndicators": [
+        {
+          "id": "T1-home-scored",
+          "value": "home scored 2.71/90",
+          "weight": 0.9130434782608695
+        },
+        {
+          "id": "T2-home-lambda",
+          "value": "λH=4.04",
+          "weight": 1
+        },
+        {
+          "id": "T3-home-xgf",
+          "value": "home xGF=2.64",
+          "weight": 0.75
+        },
+        {
+          "id": "T4-away-concede",
+          "value": "away concede 2.00/90",
+          "weight": 0.9130434782608695
+        },
+        {
+          "id": "T5-recent-scored",
+          "value": "home scored in 80% recent",
+          "weight": 0.7142857142857143
+        },
+        {
+          "id": "G1-season-mu",
+          "value": "season μ=3.90",
+          "weight": 0.9130434782608695
+        },
+        {
+          "id": "G2-lambda-mu",
+          "value": "λ total=5.59",
+          "weight": 1
+        },
+        {
+          "id": "G3-ou25",
+          "value": "O2.5 76/86%",
+          "weight": 0.7142857142857143
+        },
+        {
+          "id": "G4-ou15",
+          "value": "O1.5 100/95%",
+          "weight": 0.7142857142857143
+        },
+        {
+          "id": "G5-ou35",
+          "value": "O3.5 57/62%",
+          "weight": 0.7142857142857143
+        },
+        {
+          "id": "G6-xg-mu",
+          "value": "xG μ=3.87",
+          "weight": 0.75
+        },
+        {
+          "id": "G7-h2h-overs",
+          "value": "H2H O2.5=70%",
+          "weight": 0.75
+        },
+        {
+          "id": "G9-md-o15",
+          "value": "MD O1.5 100% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G9b-md-o25",
+          "value": "MD O2.5 70% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G10-sot-volume",
+          "value": "SOT 12.9/m",
+          "weight": 0.6
+        },
+        {
+          "id": "G11-venue-goals",
+          "value": "venue 3.90 g/m",
+          "weight": 0.9130434782608695
+        }
+      ],
+      "tallyMatched": 16,
+      "tallyTotal": 16,
+      "track": "value",
+      "stakeCapPct": 2,
+      "odds": 1.95,
+      "conf": "C",
+      "gradeStakePct": 0.5,
+      "bettableByUtc": "2026-10-04T11:15:00.000Z",
+      "stillToPlay": true
+    },
+    {
+      "home": "Enyimba",
+      "away": "Plateau United",
+      "league": "Premier League",
+      "kickoffUtc": "2026-10-04T15:00:00Z",
+      "market": "Goal Bounds - Away 1-3",
+      "marketType": "gb_away_1_3",
+      "bookOdds": 1.87,
+      "modelProb": 0.584442873109625,
+      "bookProb": 0.53475935828877,
+      "marketFair": 0.53475935828877,
+      "fairOdds": 1.7110312162407502,
+      "ev": 0.09290817271499874,
+      "edge": 0.04968351482085498,
+      "flagCount": 7,
+      "flags": [
+        "H2H unders trend",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 7/10",
+        "H2H dominance: away leads 5-3 (10 meetings)",
+        "form edge (home 1W vs away 3W last-5)"
+      ],
+      "corroborationReasons": [
+        "league ≥2.8 gpg",
+        "recency goals 2.7/match",
+        "market-anchored λ split",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 7/10",
+        "H2H dominance: away leads 5-3 (10 meetings)",
+        "form edge (home 1W vs away 3W last-5)",
+        "season standings sample"
+      ],
+      "corroborationCount": 9,
+      "corroborationTotal": 9,
+      "gateReasons": [],
+      "gatePass": true,
+      "dqs": 85,
+      "consensus": 10.366300518144998,
+      "overallScore": 64.02053061901347,
+      "classification": "Viable / Conservative",
+      "tier": "C",
+      "leagueArchetype": "balanced",
+      "dri": 0,
+      "lowVariance": false,
+      "pAdj": 0.584442873109625,
+      "goalProfile": "neutral",
+      "occamPenalty": 0,
+      "regime": "balanced",
+      "lambdaBasis": "scoring-rates",
+      "h2hRecord": "3-2-5 (n10, overs 3/10)",
+      "methodTag": "LOW-CEILING",
+      "methodPick": "Under 2.5 / BTTS No",
+      "goalConfluence": {
+        "count": 4,
+        "detail": ["real xG", "BTTS rates", "SOT attack", "season goals"]
+      },
+      "cornerConfluence": {
+        "count": 3,
+        "detail": ["total 10.4", "away 6.3", "shot volume 21.6 (6 fields)"]
+      },
+      "suppressionConfluence": {
+        "count": 1,
+        "detail": ["both 1H ≤.3"]
+      },
+      "scoringN": {
+        "home": 3,
+        "away": 3
+      },
+      "methodConfidence": 1,
+      "rationale": "single-λ (1.34–1.32) balanced; DQS 85; λ-basis scoring-rates; HFA 1.10; 3 goal corroboration(s)",
+      "source": "holistic",
+      "gem": false,
+      "lambda": {
+        "lH": 1.3443152998326142,
+        "lA": 1.322605745608619,
+        "rho": -0.13,
+        "hfaApplied": true,
+        "hasRealXg": false
+      },
+      "stakePct": 2,
+      "greenFlagScore": 0.75,
+      "newsEvidence": {
+        "count": 0,
+        "conflicts": 0,
+        "stale": 0,
+        "unverified": 0,
+        "supported": false
+      },
+      "familyLadder": {
+        "family": "GOALS",
+        "descentTrail": "G4→goals",
+        "stakeTier": "full",
+        "firstRung": true
+      },
+      "tallyScore": 0,
+      "tallyMatched": 0,
+      "tallyTotal": 0,
+      "track": "value",
+      "marketMargin": 2.220446049250313e-16,
+      "stakeCapPct": 2,
+      "odds": 1.87,
+      "conf": "C",
+      "gradeStakePct": 0.5,
+      "bettableByUtc": "2026-10-04T14:15:00.000Z",
+      "stillToPlay": true
+    },
+    {
+      "home": "Potenza Calcio",
+      "away": "AZ Picerno",
+      "league": "Serie C, Group C",
+      "kickoffUtc": "2026-10-04T18:30:00Z",
+      "market": "Home/Away & Over 2.5",
+      "marketType": "dc12_and_over25",
+      "bookOdds": 1.93,
+      "modelProb": 0.5655961959766688,
+      "bookProb": 0.5181347150259068,
+      "marketFair": 0.5181347150259068,
+      "fairOdds": 1.768045837495786,
+      "ev": 0.09160065823497066,
+      "edge": 0.04746148095076197,
+      "flagCount": 7,
+      "flags": [
+        "μ 4.33 > league 2.6",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 6/10",
+        "H2H dominance: home leads 4-2 (10 meetings)",
+        "form edge (home 3W vs away 2W last-5)"
+      ],
+      "corroborationReasons": [
+        "O/U hit-rates >60%",
+        "recency goals 3.6/match",
+        "market-anchored λ split",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 6/10",
+        "H2H dominance: home leads 4-2 (10 meetings)",
+        "form edge (home 3W vs away 2W last-5)",
+        "season standings sample"
+      ],
+      "corroborationCount": 9,
+      "corroborationTotal": 9,
+      "gateReasons": [],
+      "gatePass": true,
+      "dqs": 85,
+      "consensus": 10.435657974704913,
+      "overallScore": 63.70629806041703,
+      "classification": "Viable / Conservative",
+      "tier": "C",
+      "leagueArchetype": "balanced",
+      "dri": 0.25,
+      "lowVariance": false,
+      "pAdj": 0.5655961959766688,
+      "goalProfile": "neutral",
+      "occamPenalty": 0,
+      "regime": "home-dominant",
+      "lambdaBasis": "scoring-rates",
+      "h2hRecord": "4-4-2 (n10, overs 4/10)",
+      "methodTag": "GOALS-RICH",
+      "methodPick": "BTTS Yes / Over 2.5",
+      "goalConfluence": {
+        "count": 4,
+        "detail": ["real xG", "SOT attack", "FH share", "season goals"]
+      },
+      "cornerConfluence": {
+        "count": 1,
+        "detail": ["shot volume 23.4 (6 fields)"]
+      },
+      "fhConfluence": {
+        "count": 2,
+        "detail": ["FH share ≥55%", "home FT×FH"]
+      },
+      "scoringN": {
+        "home": 3,
+        "away": 3
+      },
+      "dominantSide": "home",
+      "methodConfidence": 0.93,
+      "rationale": "single-λ (2.79–1.54) home-dominant; DQS 85; λ-basis scoring-rates; HFA 1.10; 3 goal corroboration(s)",
+      "source": "holistic",
+      "gem": false,
+      "lambda": {
+        "lH": 2.7879524806547167,
+        "lA": 1.539774254698494,
+        "rho": -0.13,
+        "hfaApplied": true,
+        "hasRealXg": false
+      },
+      "stakePct": 2,
+      "greenFlagScore": 1,
+      "newsEvidence": {
+        "count": 0,
+        "conflicts": 0,
+        "stale": 0,
+        "unverified": 0,
+        "supported": false
+      },
+      "familyLadder": {
+        "family": "DIRECTIONAL",
+        "descentTrail": "G4↓H2↓C1↓D1→directional(half)",
+        "stakeTier": "half",
+        "firstRung": false
+      },
+      "tallyScore": 9.236507936507936,
+      "tallyIndicators": [
+        {
+          "id": "D2-last5",
+          "value": "last5 10/6pts",
+          "weight": 0.7142857142857143
+        },
+        {
+          "id": "D3-xgd",
+          "value": "xGD +1.63",
+          "weight": 0.75
+        },
+        {
+          "id": "D5-lambda-dom",
+          "value": "λ 2.79/1.54",
+          "weight": 1
+        },
+        {
+          "id": "G1-season-mu",
+          "value": "season μ=3.64",
+          "weight": 0.7777777777777778
+        },
+        {
+          "id": "G2-lambda-mu",
+          "value": "λ total=4.33",
+          "weight": 1
+        },
+        {
+          "id": "G3-ou25",
+          "value": "O2.5 71/71%",
+          "weight": 0.6
+        },
+        {
+          "id": "G5-ou35",
+          "value": "O3.5 57/43%",
+          "weight": 0.6
+        },
+        {
+          "id": "G6-xg-mu",
+          "value": "xG μ=3.65",
+          "weight": 0.75
+        },
+        {
+          "id": "G9-md-o15",
+          "value": "MD O1.5 70% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G9b-md-o25",
+          "value": "MD O2.5 70% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G10-sot-volume",
+          "value": "SOT 11.3/m",
+          "weight": 0.6
+        },
+        {
+          "id": "G11-venue-goals",
+          "value": "venue 3.00 g/m",
+          "weight": 0.7777777777777778
+        }
+      ],
+      "tallyMatched": 12,
+      "tallyTotal": 17,
+      "track": "value",
+      "marketMargin": 0,
+      "stakeCapPct": 2,
+      "odds": 1.93,
+      "conf": "C",
+      "gradeStakePct": 0.5,
+      "bettableByUtc": "2026-10-04T17:45:00.000Z",
+      "stillToPlay": true
+    },
+    {
+      "home": "Baerum SK",
+      "away": "Ready Fotball",
+      "league": "3. Division, Group 1",
+      "kickoffUtc": "2026-10-04T12:00:00Z",
+      "market": "Home Over 1.5",
+      "marketType": "team_home_over15",
+      "bookOdds": 2.05,
+      "modelProb": 0.5237443430868712,
+      "bookProb": 0.48780487804878053,
+      "marketFair": 0.4352604637157483,
+      "marketMargin": 0.1050888286660645,
+      "fairOdds": 1.9093284981488272,
+      "ev": 0.07367590332808605,
+      "edge": 0.0359394650380907,
+      "flagCount": 7,
+      "flags": [
+        "μ 7.10 > league 2.6",
+        "high over hit-rates",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "form edge (home 1W vs away 2W last-5)",
+        "season standings sample"
+      ],
+      "corroborationReasons": [
+        "high-scoring regime",
+        "O/U hit-rates >60%",
+        "recency goals 5.0/match",
+        "market-anchored λ split",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "form edge (home 1W vs away 2W last-5)",
+        "season standings sample"
+      ],
+      "corroborationCount": 8,
+      "corroborationTotal": 8,
+      "gateReasons": [],
+      "gatePass": true,
+      "dqs": 85,
+      "consensus": 10.373331709984258,
+      "overallScore": 62.7836607982365,
+      "classification": "Viable / Conservative",
+      "tier": "C",
+      "leagueArchetype": "chaotic",
+      "dri": 0.16666666666666666,
+      "lowVariance": false,
+      "pAdj": 0.5237443430868712,
+      "goalProfile": "neutral",
+      "occamPenalty": 0,
+      "regime": "high-scoring",
+      "lambdaBasis": "scoring-rates",
+      "h2hRecord": "0-1-1 (n2, overs 2/2)",
+      "methodTag": "GOALS-RICH",
+      "methodPick": "BTTS Yes / Over 2.5",
+      "goalConfluence": {
+        "count": 6,
+        "detail": ["real xG", "FT 3.0 avg", "BTTS rates", "SOT attack", "FH share", "season goals"]
+      },
+      "cornerConfluence": {
+        "count": 4,
+        "detail": ["total 12.3", "home 5.2", "away 7.1", "shot volume 20.8 (6 fields)"]
+      },
+      "fhConfluence": {
+        "count": 3,
+        "detail": ["FH share ≥55%", "FH both ≥45%", "away FT×FH"]
+      },
+      "scoringN": {
+        "home": 4,
+        "away": 5
+      },
+      "dominantSide": "home",
+      "methodConfidence": 0.52,
+      "rationale": "single-λ (3.94–3.15) high-scoring; DQS 85; λ-basis scoring-rates; HFA 1.10; 4 goal corroboration(s)",
+      "source": "holistic",
+      "gem": false,
+      "lambda": {
+        "lH": 3.943318032388283,
+        "lA": 3.1535236791885746,
+        "rho": -0.13,
+        "hfaApplied": true,
+        "hasRealXg": false
+      },
+      "devilsAdvocate": "Counter-case: base-rate context may already be priced; regression-to-mean risk if recent goals came from wasteful finishing; small sample (21 matches); returning attackers could flip the profile. Survives on 9 quantitative corroboration(s) and blended edge 3.6pp over de-vig.",
+      "stakePct": 1.754188174478237,
+      "greenFlagScore": 0.75,
+      "newsEvidence": {
+        "count": 0,
+        "conflicts": 0,
+        "stale": 0,
+        "unverified": 0,
+        "supported": false
+      },
+      "familyLadder": {
+        "family": "HT",
+        "descentTrail": "G6↓H3→ht",
+        "stakeTier": "full",
+        "firstRung": false
+      },
+      "tallyScore": 12.88312629399586,
+      "tallyIndicators": [
+        {
+          "id": "T1-home-scored",
+          "value": "home scored 2.90/90",
+          "weight": 0.9130434782608695
+        },
+        {
+          "id": "T2-home-lambda",
+          "value": "λH=3.94",
+          "weight": 1
+        },
+        {
+          "id": "T3-home-xgf",
+          "value": "home xGF=2.50",
+          "weight": 0.75
+        },
+        {
+          "id": "T4-away-concede",
+          "value": "away concede 2.00/90",
+          "weight": 0.9130434782608695
+        },
+        {
+          "id": "T5-recent-scored",
+          "value": "home scored in 80% recent",
+          "weight": 0.7142857142857143
+        },
+        {
+          "id": "G1-season-mu",
+          "value": "season μ=4.64",
+          "weight": 0.9130434782608695
+        },
+        {
+          "id": "G2-lambda-mu",
+          "value": "λ total=7.10",
+          "weight": 1
+        },
+        {
+          "id": "G3-ou25",
+          "value": "O2.5 76/76%",
+          "weight": 0.6666666666666666
+        },
+        {
+          "id": "G4-ou15",
+          "value": "O1.5 95/91%",
+          "weight": 0.6666666666666666
+        },
+        {
+          "id": "G5-ou35",
+          "value": "O3.5 62/62%",
+          "weight": 0.6666666666666666
+        },
+        {
+          "id": "G6-xg-mu",
+          "value": "xG μ=4.34",
+          "weight": 0.75
+        },
+        {
+          "id": "G7-h2h-overs",
+          "value": "H2H O2.5=100%",
+          "weight": 0.75
+        },
+        {
+          "id": "G9-md-o15",
+          "value": "MD O1.5 90% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G9b-md-o25",
+          "value": "MD O2.5 80% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G10-sot-volume",
+          "value": "SOT 10.1/m",
+          "weight": 0.6
+        },
+        {
+          "id": "G11-venue-goals",
+          "value": "venue 4.88 g/m",
+          "weight": 0.9130434782608695
+        }
+      ],
+      "tallyMatched": 16,
+      "tallyTotal": 16,
+      "track": "value",
+      "alternative": [
+        {
+          "market": "Away Over 0.5",
+          "marketType": "team_away_over05",
+          "odds": 1.54,
+          "ev": 0.027206424955758868,
+          "margin": 0.10389610389610393,
+          "reason": "lower EV after margin (2.72% vs 7.37%) at 10.4% margin"
+        },
+        {
+          "market": "Away Over 1.5",
+          "marketType": "team_away_over15",
+          "odds": 1.85,
+          "ev": 0.02155232914794336,
+          "margin": 0.10872235872235869,
+          "reason": "lower EV after margin (2.16% vs 7.37%) at 10.9% margin"
+        }
+      ],
+      "stakeCapPct": 1.754188174478237,
+      "odds": 2.05,
+      "conf": "C",
+      "gradeStakePct": 0.5,
+      "bettableByUtc": "2026-10-04T11:15:00.000Z",
+      "stillToPlay": true
+    },
+    {
+      "home": "San Martin de Tucuman",
+      "away": "Gimnasia Y Tiro de Salta",
+      "league": "Primera Nacional",
+      "kickoffUtc": "2026-10-04T21:30:00Z",
+      "market": "Goal Bounds - Away 1-3",
+      "marketType": "gb_away_1_3",
+      "bookOdds": 1.91,
+      "modelProb": 0.5533073097196702,
+      "bookProb": 0.5235602094240838,
+      "marketFair": 0.5235602094240838,
+      "fairOdds": 1.8073139147694324,
+      "ev": 0.05681696156457017,
+      "edge": 0.02974710029558647,
+      "flagCount": 7,
+      "flags": [
+        "H2H unders trend",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 3/3",
+        "form edge (home 1W vs away 3W last-5)",
+        "Market dispersion 14.5pp"
+      ],
+      "corroborationReasons": [
+        "market-anchored λ split",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 3/3",
+        "form edge (home 1W vs away 3W last-5)"
+      ],
+      "corroborationCount": 5,
+      "corroborationTotal": 5,
+      "gateReasons": [],
+      "gatePass": true,
+      "dqs": 85,
+      "consensus": 10.232490884693712,
+      "overallScore": 62.60390346075821,
+      "classification": "Viable / Conservative",
+      "tier": "C",
+      "leagueArchetype": "chaotic",
+      "dri": 0.25,
+      "lowVariance": false,
+      "pAdj": 0.5533073097196702,
+      "goalProfile": "neutral",
+      "occamPenalty": 0,
+      "regime": "balanced",
+      "lambdaBasis": "scoring-rates",
+      "h2hRecord": "1-0-2 (n3, overs 0/3)",
+      "methodTag": "LOW-CEILING",
+      "methodPick": "Under 2.5 / BTTS No",
+      "goalConfluence": {
+        "count": 3,
+        "detail": ["real xG", "BTTS rates", "season goals"]
+      },
+      "cornerConfluence": {
+        "count": 2,
+        "detail": ["home 5.7", "shot volume 15.0 (6 fields)"]
+      },
+      "scoringN": {
+        "home": 5,
+        "away": 6
+      },
+      "methodConfidence": 0.46,
+      "rationale": "single-λ (1.52–1.08) balanced; DQS 85; λ-basis scoring-rates; HFA 1.10; 1 goal corroboration(s)",
+      "source": "holistic",
+      "gem": false,
+      "lambda": {
+        "lH": 1.5240574297972274,
+        "lA": 1.0753506871888996,
+        "rho": -0.13,
+        "hfaApplied": true,
+        "hasRealXg": false
+      },
+      "stakePct": 1.5609055374881884,
+      "greenFlagScore": 0.4166666666666667,
+      "newsEvidence": {
+        "count": 0,
+        "conflicts": 0,
+        "stale": 0,
+        "unverified": 0,
+        "supported": false
+      },
+      "familyLadder": {
+        "family": "PASS",
+        "descentTrail": "G3↓C2→pass",
+        "stakeTier": "min",
+        "firstRung": false
+      },
+      "tallyScore": 0,
+      "tallyMatched": 0,
+      "tallyTotal": 0,
+      "track": "value",
+      "marketMargin": 0,
+      "stakeCapPct": 1.5609055374881884,
+      "odds": 1.91,
+      "conf": "C",
+      "gradeStakePct": 0.5,
+      "bettableByUtc": "2026-10-04T20:45:00.000Z",
+      "stillToPlay": true
+    },
+    {
+      "home": "FK Bumprom",
+      "away": "FC Minsk 2",
+      "league": "Pervaya Liga",
+      "kickoffUtc": "2026-10-04T12:00:00Z",
+      "market": "Home/Away & Over 2.5",
+      "marketType": "dc12_and_over25",
+      "bookOdds": 1.7,
+      "modelProb": 0.6143078944380448,
+      "bookProb": 0.5882352941176471,
+      "marketFair": 0.5882352941176471,
+      "fairOdds": 1.6278481996634242,
+      "ev": 0.044323420544676084,
+      "edge": 0.02607260032039771,
+      "flagCount": 7,
+      "flags": [
+        "H2H unders trend",
+        "μ 4.19 > league 2.6",
+        "high over hit-rates",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 3/3"
+      ],
+      "corroborationReasons": [
+        "high-scoring regime",
+        "O/U hit-rates >60%",
+        "recency goals 4.0/match",
+        "market-anchored λ split",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 3/3",
+        "form edge (home 1W vs away 0W last-5)",
+        "season standings sample"
+      ],
+      "corroborationCount": 9,
+      "corroborationTotal": 9,
+      "gateReasons": [],
+      "gatePass": true,
+      "dqs": 85,
+      "consensus": 10.31669026163403,
+      "overallScore": 64.90618057322962,
+      "classification": "Viable / Conservative",
+      "tier": "C",
+      "leagueArchetype": "chaotic",
+      "dri": 0.25,
+      "lowVariance": false,
+      "pAdj": 0.6143078944380448,
+      "goalProfile": "neutral",
+      "occamPenalty": 0,
+      "regime": "high-scoring",
+      "lambdaBasis": "scoring-rates",
+      "h2hRecord": "0-2-1 (n3, overs 0/3)",
+      "methodTag": "GOALS-RICH",
+      "methodPick": "BTTS Yes / Over 2.5",
+      "goalConfluence": {
+        "count": 5,
+        "detail": ["real xG", "BTTS rates", "SOT attack", "FH share", "season goals"]
+      },
+      "cornerConfluence": {
+        "count": 3,
+        "detail": ["total 10.1", "home 5.2", "shot volume 18.4 (6 fields)"]
+      },
+      "fhConfluence": {
+        "count": 2,
+        "detail": ["FH share ≥55%", "FH both ≥45%"]
+      },
+      "scoringN": {
+        "home": 3,
+        "away": 6
+      },
+      "dominantSide": "home",
+      "methodConfidence": 0.54,
+      "rationale": "single-λ (2.81–1.39) high-scoring; DQS 85; λ-basis scoring-rates; HFA 1.10; 4 goal corroboration(s)",
+      "source": "holistic",
+      "gem": false,
+      "lambda": {
+        "lH": 2.8070234792946733,
+        "lA": 1.3877214103640045,
+        "rho": -0.13,
+        "hfaApplied": true,
+        "hasRealXg": false
+      },
+      "stakePct": 1.5829793051670051,
+      "greenFlagScore": 0.8333333333333334,
+      "newsEvidence": {
+        "count": 0,
+        "conflicts": 0,
+        "stale": 0,
+        "unverified": 0,
+        "supported": false
+      },
+      "familyLadder": {
+        "family": "CORNERS",
+        "descentTrail": "G5↓H2↓C3+priced→corners",
+        "stakeTier": "min",
+        "firstRung": false
+      },
+      "tallyScore": 9.752380952380951,
+      "tallyIndicators": [
+        {
+          "id": "D4-venue-dom",
+          "value": "venue dominance +0.85",
+          "weight": 0.9285714285714286
+        },
+        {
+          "id": "D3-xgd",
+          "value": "xGD +1.82",
+          "weight": 0.75
+        },
+        {
+          "id": "D5-lambda-dom",
+          "value": "λ 2.81/1.39",
+          "weight": 1
+        },
+        {
+          "id": "G1-season-mu",
+          "value": "season μ=3.35",
+          "weight": 0.9285714285714286
+        },
+        {
+          "id": "G2-lambda-mu",
+          "value": "λ total=4.19",
+          "weight": 1
+        },
+        {
+          "id": "G3-ou25",
+          "value": "O2.5 69/69%",
+          "weight": 0.6
+        },
+        {
+          "id": "G4-ou15",
+          "value": "O1.5 89/85%",
+          "weight": 0.6
+        },
+        {
+          "id": "G6-xg-mu",
+          "value": "xG μ=3.28",
+          "weight": 0.75
+        },
+        {
+          "id": "G9-md-o15",
+          "value": "MD O1.5 100% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G9b-md-o25",
+          "value": "MD O2.5 80% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G10-sot-volume",
+          "value": "SOT 7.7/m",
+          "weight": 0.6
+        },
+        {
+          "id": "G11-venue-goals",
+          "value": "venue 3.33 g/m",
+          "weight": 0.9285714285714286
+        }
+      ],
+      "tallyMatched": 12,
+      "tallyTotal": 17,
+      "track": "value",
+      "marketMargin": 0,
+      "stakeCapPct": 1.5829793051670051,
+      "odds": 1.7,
+      "conf": "C",
+      "gradeStakePct": 0.5,
+      "bettableByUtc": "2026-10-04T11:15:00.000Z",
+      "stillToPlay": true
+    },
+    {
+      "home": "Bryne FK",
+      "away": "Lyn 1896 FK",
+      "league": "1st Division",
+      "kickoffUtc": "2026-10-04T12:30:00Z",
+      "market": "Home/Draw & Over 2.5",
+      "marketType": "dc1x_and_over25",
+      "bookOdds": 1.94,
+      "modelProb": 0.5377376646797857,
+      "bookProb": 0.5154639175257733,
+      "marketFair": 0.5154639175257733,
+      "fairOdds": 1.8596428438679002,
+      "ev": 0.04321106947878417,
+      "edge": 0.022273747154012424,
+      "flagCount": 7,
+      "flags": [
+        "μ 4.22 > league 2.6",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H overs 6/10",
+        "H2H dominance: away leads 6-4 (10 meetings)",
+        "form edge (home 3W vs away 2W last-5)"
+      ],
+      "corroborationReasons": [
+        "H2H overs trend",
+        "recency goals 3.6/match",
+        "market-anchored λ split",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H overs 6/10",
+        "H2H dominance: away leads 6-4 (10 meetings)",
+        "form edge (home 3W vs away 2W last-5)",
+        "season standings sample"
+      ],
+      "corroborationCount": 9,
+      "corroborationTotal": 9,
+      "gateReasons": [],
+      "gatePass": true,
+      "dqs": 85,
+      "consensus": 10.337833208436354,
+      "overallScore": 62.33900255312722,
+      "classification": "Viable / Conservative",
+      "tier": "C",
+      "leagueArchetype": "balanced",
+      "dri": 0.41666666666666663,
+      "lowVariance": false,
+      "pAdj": 0.5377376646797857,
+      "goalProfile": "neutral",
+      "occamPenalty": 0,
+      "regime": "home-dominant",
+      "lambdaBasis": "scoring-rates",
+      "h2hRecord": "4-0-6 (n10, overs 6/10)",
+      "methodTag": "GOALS-RICH",
+      "methodPick": "BTTS Yes / Over 2.5",
+      "goalConfluence": {
+        "count": 5,
+        "detail": ["real xG", "SOT attack", "FH share", "H2H overs 6/10", "season goals"]
+      },
+      "cornerConfluence": {
+        "count": 1,
+        "detail": ["shot volume 20.9 (6 fields)"]
+      },
+      "fhConfluence": {
+        "count": 2,
+        "detail": ["FH share ≥55%", "away FT×FH"]
+      },
+      "scoringN": {
+        "home": 5,
+        "away": 5
+      },
+      "methodConfidence": 0.74,
+      "rationale": "single-λ (2.58–1.64) home-dominant; DQS 85; λ-basis scoring-rates; HFA 1.10; 3 goal corroboration(s)",
+      "source": "holistic",
+      "gem": false,
+      "lambda": {
+        "lH": 2.5770083206446244,
+        "lA": 1.6433663834589578,
+        "rho": -0.13,
+        "hfaApplied": true,
+        "hasRealXg": false
+      },
+      "stakePct": 1.1492305712442599,
+      "greenFlagScore": 1,
+      "newsEvidence": {
+        "count": 0,
+        "conflicts": 0,
+        "stale": 0,
+        "unverified": 0,
+        "supported": false
+      },
+      "familyLadder": {
+        "family": "PASS",
+        "descentTrail": "G5↓H2↓C1→pass",
+        "stakeTier": "min",
+        "firstRung": false
+      },
+      "tallyScore": 8.237619047619047,
+      "tallyIndicators": [
+        {
+          "id": "D1-streak",
+          "value": "streak +3/-1",
+          "weight": 0.7142857142857143
+        },
+        {
+          "id": "D3-xgd",
+          "value": "xGD +0.90",
+          "weight": 0.75
+        },
+        {
+          "id": "D5-lambda-dom",
+          "value": "λ 2.58/1.64",
+          "weight": 1
+        },
+        {
+          "id": "G1-season-mu",
+          "value": "season μ=3.26",
+          "weight": 0.92
+        },
+        {
+          "id": "G2-lambda-mu",
+          "value": "λ total=4.22",
+          "weight": 1
+        },
+        {
+          "id": "G6-xg-mu",
+          "value": "xG μ=3.14",
+          "weight": 0.75
+        },
+        {
+          "id": "G7-h2h-overs",
+          "value": "H2H O2.5=60%",
+          "weight": 0.75
+        },
+        {
+          "id": "G9-md-o15",
+          "value": "MD O1.5 100% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G10-sot-volume",
+          "value": "SOT 8.3/m",
+          "weight": 0.6
+        },
+        {
+          "id": "G11-venue-goals",
+          "value": "venue 3.30 g/m",
+          "weight": 0.92
+        }
+      ],
+      "tallyMatched": 10,
+      "tallyTotal": 17,
+      "track": "value",
+      "marketMargin": 0,
+      "stakeCapPct": 1.1492305712442599,
+      "odds": 1.94,
+      "conf": "B",
+      "gradeStakePct": 1.15,
+      "bettableByUtc": "2026-10-04T11:45:00.000Z",
+      "stillToPlay": true
+    },
+    {
+      "home": "FK Javor Ivanjica",
+      "away": "FK Borac Cacak",
+      "league": "Prva Liga",
+      "kickoffUtc": "2026-10-04T14:00:00Z",
+      "market": "Over 2.5 Goals",
+      "marketType": "over25",
+      "bookOdds": 1.92,
+      "modelProb": 0.537189385578911,
+      "bookProb": 0.5208333333333334,
+      "marketFair": 0.47470238095238104,
+      "marketMargin": 0.09226190476190466,
+      "fairOdds": 1.8615408771011612,
+      "ev": 0.03140362031150912,
+      "edge": 0.01635605224557768,
+      "flagCount": 7,
+      "flags": [
+        "μ 3.81 > league 2.6",
+        "high over hit-rates",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 5/10",
+        "H2H dominance: home leads 6-1 (10 meetings)"
+      ],
+      "corroborationReasons": [
+        "high-scoring regime",
+        "O/U hit-rates >60%",
+        "recency goals 3.2/match",
+        "market-anchored λ split",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 5/10",
+        "H2H dominance: home leads 6-1 (10 meetings)",
+        "form edge (home 2W vs away 3W last-5)",
+        "season standings sample"
+      ],
+      "corroborationCount": 10,
+      "corroborationTotal": 10,
+      "gateReasons": [],
+      "gatePass": true,
+      "dqs": 85,
+      "consensus": 10.22015486093453,
+      "overallScore": 62.07466647946513,
+      "classification": "Viable / Conservative",
+      "tier": "C",
+      "leagueArchetype": "balanced",
+      "dri": 0.25,
+      "lowVariance": false,
+      "pAdj": 0.537189385578911,
+      "goalProfile": "neutral",
+      "occamPenalty": 0,
+      "regime": "high-scoring",
+      "lambdaBasis": "scoring-rates",
+      "h2hRecord": "6-3-1 (n10, overs 5/10)",
+      "methodTag": "GOALS-RICH",
+      "methodPick": "BTTS Yes / Over 2.5",
+      "goalConfluence": {
+        "count": 5,
+        "detail": ["real xG", "BTTS rates", "SOT attack", "FH share", "season goals"]
+      },
+      "cornerConfluence": {
+        "count": 1,
+        "detail": ["shot volume 22.7 (6 fields)"]
+      },
+      "fhConfluence": {
+        "count": 1,
+        "detail": ["FH share ≥55%"]
+      },
+      "scoringN": {
+        "home": 5,
+        "away": 5
+      },
+      "dominantSide": "home",
+      "methodConfidence": 0.95,
+      "rationale": "single-λ (2.23–1.58) high-scoring; DQS 85; λ-basis scoring-rates; HFA 1.10; 4 goal corroboration(s)",
+      "source": "holistic",
+      "gem": false,
+      "lambda": {
+        "lH": 2.2313531024276396,
+        "lA": 1.5824355220714652,
+        "rho": -0.13,
+        "hfaApplied": true,
+        "hasRealXg": false
+      },
+      "devilsAdvocate": "Counter-case: base-rate context may already be priced; regression-to-mean risk if recent goals came from wasteful finishing; small sample (11 matches); returning attackers could flip the profile. Survives on 9 quantitative corroboration(s) and blended edge 1.6pp over de-vig.",
+      "stakePct": 0.853359247595358,
+      "greenFlagScore": 0.8333333333333334,
+      "newsEvidence": {
+        "count": 0,
+        "conflicts": 0,
+        "stale": 0,
+        "unverified": 0,
+        "supported": false
+      },
+      "familyLadder": {
+        "family": "DIRECTIONAL",
+        "descentTrail": "G5↓H1↓C1↓D1→directional(half)",
+        "stakeTier": "half",
+        "firstRung": false
+      },
+      "tallyScore": 7.400303512445608,
+      "tallyIndicators": [
+        {
+          "id": "G1-season-mu",
+          "value": "season μ=3.27",
+          "weight": 0.8461538461538461
+        },
+        {
+          "id": "G2-lambda-mu",
+          "value": "λ total=3.81",
+          "weight": 1
+        },
+        {
+          "id": "G3-ou25",
+          "value": "O2.5 73/73%",
+          "weight": 0.7142857142857143
+        },
+        {
+          "id": "G4-ou15",
+          "value": "O1.5 100/82%",
+          "weight": 0.7142857142857143
+        },
+        {
+          "id": "G6-xg-mu",
+          "value": "xG μ=3.41",
+          "weight": 0.75
+        },
+        {
+          "id": "G9-md-o15",
+          "value": "MD O1.5 90% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G9b-md-o25",
+          "value": "MD O2.5 70% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G10-sot-volume",
+          "value": "SOT 9.1/m",
+          "weight": 0.6
+        },
+        {
+          "id": "G11-venue-goals",
+          "value": "venue 3.10 g/m",
+          "weight": 0.8461538461538461
+        },
+        {
+          "id": "LX-line-over",
+          "value": "proj=3.81 vs line 2.5",
+          "weight": 0.2627577248998209
+        }
+      ],
+      "tallyMatched": 10,
+      "tallyTotal": 12,
+      "track": "value",
+      "stakeCapPct": 0.853359247595358,
+      "odds": 1.92,
+      "conf": "C",
+      "gradeStakePct": 0.5,
+      "bettableByUtc": "2026-10-04T13:15:00.000Z",
+      "stillToPlay": true
+    },
+    {
+      "home": "CD Guastatoya",
+      "away": "Aurora FC",
+      "league": "Liga Nacional",
+      "kickoffUtc": "2026-10-04T23:00:00Z",
+      "market": "Away or Over 2.5",
+      "marketType": "away_or_over25",
+      "bookOdds": 1.67,
+      "modelProb": 0.6190383573677042,
+      "bookProb": 0.5988023952095809,
+      "marketFair": 0.5988023952095809,
+      "fairOdds": 1.6154087837985254,
+      "ev": 0.033794056804066,
+      "edge": 0.02023596215812329,
+      "flagCount": 7,
+      "flags": [
+        "μ 3.31 > league 2.6",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 3/5",
+        "form edge (home 4W vs away 1W last-5)",
+        "season standings sample"
+      ],
+      "corroborationReasons": [
+        "recency goals 2.9/match",
+        "market-anchored λ split",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 3/5",
+        "form edge (home 4W vs away 1W last-5)",
+        "season standings sample"
+      ],
+      "corroborationCount": 7,
+      "corroborationTotal": 7,
+      "gateReasons": [],
+      "gatePass": true,
+      "dqs": 85,
+      "consensus": 10.290974170412198,
+      "overallScore": 64.40005614831284,
+      "classification": "Viable / Conservative",
+      "tier": "C",
+      "leagueArchetype": "chaotic",
+      "dri": 0,
+      "lowVariance": false,
+      "pAdj": 0.6190383573677042,
+      "goalProfile": "neutral",
+      "occamPenalty": 0,
+      "regime": "home-dominant",
+      "lambdaBasis": "scoring-rates",
+      "h2hRecord": "3-1-1 (n5, overs 2/5)",
+      "methodTag": "GOALS-RICH",
+      "methodPick": "BTTS Yes / Over 2.5",
+      "goalConfluence": {
+        "count": 4,
+        "detail": ["real xG", "BTTS rates", "FH share", "season goals"]
+      },
+      "fhConfluence": {
+        "count": 1,
+        "detail": ["FH share ≥55%"]
+      },
+      "scoringN": {
+        "home": 5,
+        "away": 5
+      },
+      "methodConfidence": 0.86,
+      "rationale": "single-λ (2.28–1.03) home-dominant; DQS 85; λ-basis scoring-rates; HFA 1.10; 2 goal corroboration(s)",
+      "source": "holistic",
+      "gem": false,
+      "lambda": {
+        "lH": 2.2812013274872323,
+        "lA": 1.0301701638351854,
+        "rho": -0.13,
+        "hfaApplied": true,
+        "hasRealXg": false
+      },
+      "devilsAdvocate": "Counter-case: base-rate context may already be priced; regression-to-mean risk if recent goals came from wasteful finishing; small sample (11 matches); returning attackers could flip the profile. Survives on 9 quantitative corroboration(s) and blended edge 2.0pp over de-vig.",
+      "stakePct": 1.2609722688084308,
+      "greenFlagScore": 0.9166666666666666,
+      "newsEvidence": {
+        "count": 0,
+        "conflicts": 0,
+        "stale": 0,
+        "unverified": 0,
+        "supported": false
+      },
+      "familyLadder": {
+        "family": "PASS",
+        "descentTrail": "G4↓H1→pass",
+        "stakeTier": "min",
+        "firstRung": false
+      },
+      "tallyScore": 5.466117216117216,
+      "tallyIndicators": [
+        {
+          "id": "G1-season-mu",
+          "value": "season μ=2.91",
+          "weight": 0.8461538461538461
+        },
+        {
+          "id": "G2-lambda-mu",
+          "value": "λ total=3.31",
+          "weight": 1
+        },
+        {
+          "id": "G3b-ou25",
+          "value": "O2.5 55/73%",
+          "weight": 0.35714285714285715
+        },
+        {
+          "id": "G6-xg-mu",
+          "value": "xG μ=2.98",
+          "weight": 0.75
+        },
+        {
+          "id": "G9-md-o15",
+          "value": "MD O1.5 80% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G9b-md-o25",
+          "value": "MD O2.5 70% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G11-venue-goals",
+          "value": "venue 3.40 g/m",
+          "weight": 0.8461538461538461
+        }
+      ],
+      "tallyMatched": 7,
+      "tallyTotal": 17,
+      "track": "value",
+      "marketMargin": 0,
+      "stakeCapPct": 1.2609722688084308,
+      "odds": 1.67,
+      "conf": "B",
+      "gradeStakePct": 1.26,
+      "bettableByUtc": "2026-10-04T22:15:00.000Z",
+      "stillToPlay": true
+    },
+    {
+      "home": "Chacarita Juniors",
+      "away": "CA Patronato Parana",
+      "league": "Primera Nacional",
+      "kickoffUtc": "2026-10-04T18:30:00Z",
+      "market": "Goal Bounds - Away 1-3",
+      "marketType": "gb_away_1_3",
+      "bookOdds": 1.71,
+      "modelProb": 0.602417743105665,
+      "bookProb": 0.5847953216374269,
+      "marketFair": 0.5847953216374269,
+      "fairOdds": 1.6599776673984825,
+      "ev": 0.030134340710687102,
+      "edge": 0.017622421468238114,
+      "flagCount": 7,
+      "flags": [
+        "low over hit-rates",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 5/10",
+        "H2H dominance: away leads 6-2 (10 meetings)",
+        "matched form"
+      ],
+      "corroborationReasons": [
+        "market-anchored λ split",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 5/10",
+        "H2H dominance: away leads 6-2 (10 meetings)",
+        "matched form"
+      ],
+      "corroborationCount": 6,
+      "corroborationTotal": 6,
+      "gateReasons": [],
+      "gatePass": true,
+      "dqs": 85,
+      "consensus": 10.153259022132064,
+      "overallScore": 63.97001009995945,
+      "classification": "Viable / Conservative",
+      "tier": "C",
+      "leagueArchetype": "chaotic",
+      "dri": 0.5,
+      "lowVariance": false,
+      "pAdj": 0.602417743105665,
+      "goalProfile": "neutral",
+      "occamPenalty": 0,
+      "regime": "balanced",
+      "lambdaBasis": "scoring-rates",
+      "h2hRecord": "2-2-6 (n10, overs 5/10)",
+      "methodTag": "LOW-CEILING",
+      "methodPick": "Under 2.5 / BTTS No",
+      "goalConfluence": {
+        "count": 3,
+        "detail": ["real xG", "SOT attack", "season goals"]
+      },
+      "scoringN": {
+        "home": 5,
+        "away": 4
+      },
+      "methodConfidence": 0.86,
+      "rationale": "single-λ (1.45–1.09) balanced; DQS 85; λ-basis scoring-rates; HFA 1.10; 1 goal corroboration(s)",
+      "source": "holistic",
+      "gem": false,
+      "lambda": {
+        "lH": 1.454046548281459,
+        "lA": 1.0862706861602556,
+        "rho": -0.13,
+        "hfaApplied": true,
+        "hasRealXg": false
+      },
+      "stakePct": 1.0610683348833487,
+      "greenFlagScore": 0.6666666666666666,
+      "newsEvidence": {
+        "count": 0,
+        "conflicts": 0,
+        "stale": 0,
+        "unverified": 0,
+        "supported": false
+      },
+      "familyLadder": {
+        "family": "PASS",
+        "descentTrail": "G3→pass",
+        "stakeTier": "min",
+        "firstRung": false
+      },
+      "tallyScore": 0,
+      "tallyMatched": 0,
+      "tallyTotal": 0,
+      "track": "value",
+      "marketMargin": 2.220446049250313e-16,
+      "stakeCapPct": 1.0610683348833487,
+      "odds": 1.71,
+      "conf": "C",
+      "gradeStakePct": 0.5,
+      "bettableByUtc": "2026-10-04T17:45:00.000Z",
+      "stillToPlay": true
+    },
+    {
+      "home": "CD Quintanar del Rey",
+      "away": "CD Villa",
+      "league": "Tercera Federacion, Group 18",
+      "kickoffUtc": "2026-10-04T15:30:00Z",
+      "market": "Goal Bounds - Away 1-3",
+      "marketType": "gb_away_1_3",
+      "bookOdds": 1.57,
+      "modelProb": 0.6568988947873007,
+      "bookProb": 0.6369426751592356,
+      "marketFair": 0.6369426751592356,
+      "fairOdds": 1.5223042814279557,
+      "ev": 0.03133126481606219,
+      "edge": 0.01995621962806504,
+      "flagCount": 7,
+      "flags": [
+        "high over hit-rates",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "form edge (home 0W vs away 2W last-5)",
+        "Market dispersion 16.7pp"
+      ],
+      "corroborationReasons": [
+        "recency goals 2.6/match",
+        "market-anchored λ split",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "form edge (home 0W vs away 2W last-5)"
+      ],
+      "corroborationCount": 5,
+      "corroborationTotal": 5,
+      "gateReasons": [],
+      "gatePass": true,
+      "dqs": 65,
+      "consensus": 9.552793794448187,
+      "overallScore": 61.84978797132031,
+      "classification": "Viable / Conservative",
+      "tier": "C",
+      "leagueArchetype": "balanced",
+      "dri": 0,
+      "lowVariance": false,
+      "pAdj": 0.6568988947873007,
+      "goalProfile": "neutral",
+      "occamPenalty": 0,
+      "regime": "balanced",
+      "lambdaBasis": "scoring-rates",
+      "methodTag": "GOALS-RICH",
+      "methodPick": "BTTS Yes / Over 2.5",
+      "goalConfluence": {
+        "count": 4,
+        "detail": ["real xG", "BTTS rates", "SOT attack", "season goals"]
+      },
+      "cornerConfluence": {
+        "count": 1,
+        "detail": ["shot volume 21.0 (6 fields)"]
+      },
+      "suppressionConfluence": {
+        "count": 1,
+        "detail": ["both 1H ≤.3"]
+      },
+      "scoringN": {
+        "home": 2,
+        "away": 2
+      },
+      "thinSample": true,
+      "methodConfidence": 0.37,
+      "rationale": "single-λ (1.34–1.28) balanced; DQS 65; λ-basis scoring-rates; HFA 1.10; 2 goal corroboration(s)",
+      "source": "holistic",
+      "gem": false,
+      "lambda": {
+        "lH": 1.341829608421981,
+        "lA": 1.2769610886222642,
+        "rho": -0.13,
+        "hfaApplied": true,
+        "hasRealXg": false
+      },
+      "stakePct": 1.3741782814062338,
+      "greenFlagScore": 0.5833333333333334,
+      "newsEvidence": {
+        "count": 0,
+        "conflicts": 0,
+        "stale": 0,
+        "unverified": 0,
+        "supported": false
+      },
+      "familyLadder": {
+        "family": "PASS",
+        "descentTrail": "G4↓S1↓C1→pass",
+        "stakeTier": "min",
+        "firstRung": false
+      },
+      "tallyScore": 0,
+      "tallyMatched": 0,
+      "tallyTotal": 0,
+      "track": "value",
+      "marketMargin": 0,
+      "stakeCapPct": 1.3741782814062338,
+      "odds": 1.57,
+      "conf": "C",
+      "gradeStakePct": 0.5,
+      "bettableByUtc": "2026-10-04T14:45:00.000Z",
+      "stillToPlay": true
+    },
+    {
+      "home": "FH Hafnarfjordur",
+      "away": "IBV Vestmannaeyjar",
+      "league": "Besta deild, Women",
+      "kickoffUtc": "2026-10-04T14:00:00Z",
+      "market": "Over 2.5 Goals",
+      "marketType": "over25",
+      "bookOdds": 1.22,
+      "modelProb": 0.8286394803129369,
+      "bookProb": 0.819672131147541,
+      "marketFair": 0.7907884465261514,
+      "marketMargin": 0.05776736924277914,
+      "fairOdds": 1.2067974357465427,
+      "ev": 0.010940165981782934,
+      "edge": 0.008967349165395877,
+      "flagCount": 7,
+      "flags": [
+        "μ 6.00 > league 2.6",
+        "high over hit-rates",
+        "H2H overs trend",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H overs 8/10"
+      ],
+      "corroborationReasons": [
+        "high-scoring regime",
+        "H2H overs trend",
+        "O/U hit-rates >60%",
+        "recency goals 3.6/match",
+        "market-anchored λ split",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H overs 8/10",
+        "H2H dominance: home leads 6-3 (10 meetings)",
+        "matched form",
+        "season standings sample"
+      ],
+      "corroborationCount": 11,
+      "corroborationTotal": 11,
+      "gateReasons": [],
+      "gatePass": true,
+      "dqs": 85,
+      "consensus": 10.723372497945348,
+      "overallScore": 71.61289551537506,
+      "classification": "Viable / Conservative",
+      "tier": "C",
+      "leagueArchetype": "balanced",
+      "dri": 0.16666666666666666,
+      "lowVariance": false,
+      "pAdj": 0.8286394803129369,
+      "goalProfile": "goals-rich",
+      "goalRichAlignment": 0.8,
+      "occamPenalty": 0,
+      "regime": "high-scoring",
+      "lambdaBasis": "scoring-rates",
+      "h2hRecord": "6-1-3 (n10, overs 8/10)",
+      "methodTag": "GOALS-RICH",
+      "methodPick": "BTTS Yes / Over 2.5",
+      "goalConfluence": {
+        "count": 5,
+        "detail": ["real xG", "SOT attack", "FH share", "H2H overs 8/10", "season goals"]
+      },
+      "cornerConfluence": {
+        "count": 1,
+        "detail": ["shot volume 23.1 (6 fields)"]
+      },
+      "fhConfluence": {
+        "count": 1,
+        "detail": ["FH share ≥55%"]
+      },
+      "scoringN": {
+        "home": 5,
+        "away": 3
+      },
+      "dominantSide": "home",
+      "methodConfidence": 0.95,
+      "rationale": "single-λ (3.94–2.06) high-scoring; DQS 85; λ-basis scoring-rates; HFA 1.10; 5 goal corroboration(s); GOALS-RICH align…",
+      "source": "holistic",
+      "gem": false,
+      "lambda": {
+        "lH": 3.9414524925668983,
+        "lA": 2.0585751104872134,
+        "rho": -0.13,
+        "hfaApplied": true,
+        "hasRealXg": false
+      },
+      "devilsAdvocate": "Counter-case: base-rate context may already be priced; regression-to-mean risk if recent goals came from wasteful finishing; small sample (18 matches); returning attackers could flip the profile. Survives on 10 quantitative corroboration(s) and blended edge 0.9pp over de-vig.",
+      "stakePct": 1.2432006797480641,
+      "greenFlagScore": 0.6666666666666666,
+      "newsEvidence": {
+        "count": 0,
+        "conflicts": 0,
+        "stale": 0,
+        "unverified": 0,
+        "supported": false
+      },
+      "familyLadder": {
+        "family": "DIRECTIONAL",
+        "descentTrail": "G5↓H1↓C1↓D1→directional(half)",
+        "stakeTier": "half",
+        "firstRung": false
+      },
+      "tallyScore": 9.066672187277488,
+      "tallyIndicators": [
+        {
+          "id": "G1-season-mu",
+          "value": "season μ=4.25",
+          "weight": 0.9
+        },
+        {
+          "id": "G2-lambda-mu",
+          "value": "λ total=6.00",
+          "weight": 1
+        },
+        {
+          "id": "G3-ou25",
+          "value": "O2.5 80/80%",
+          "weight": 0.6
+        },
+        {
+          "id": "G4-ou15",
+          "value": "O1.5 90/95%",
+          "weight": 0.6
+        },
+        {
+          "id": "G5-ou35",
+          "value": "O3.5 50/45%",
+          "weight": 0.6
+        },
+        {
+          "id": "G6-xg-mu",
+          "value": "xG μ=4.10",
+          "weight": 0.75
+        },
+        {
+          "id": "G7-h2h-overs",
+          "value": "H2H O2.5=80%",
+          "weight": 0.75
+        },
+        {
+          "id": "G9-md-o15",
+          "value": "MD O1.5 80% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G9b-md-o25",
+          "value": "MD O2.5 80% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G10-sot-volume",
+          "value": "SOT 12.6/m",
+          "weight": 0.6
+        },
+        {
+          "id": "G11-venue-goals",
+          "value": "venue 3.80 g/m",
+          "weight": 0.9
+        },
+        {
+          "id": "LX-line-over",
+          "value": "proj=6.00 vs line 2.5",
+          "weight": 0.7000055206108224
+        }
+      ],
+      "tallyMatched": 12,
+      "tallyTotal": 12,
+      "track": "value",
+      "stakeCapPct": 1.2432006797480641,
+      "odds": 1.22,
+      "conf": "C",
+      "gradeStakePct": 0.5,
+      "bettableByUtc": "2026-10-04T13:15:00.000Z",
+      "stillToPlay": true
+    }
+  ],
+  "top39": [
+    {
+      "home": "Madla",
+      "away": "Brodd",
+      "league": "3. Division, Group 4",
+      "kickoffUtc": "2026-10-04T12:00:00Z",
+      "market": "Home Over 1.5",
+      "marketType": "team_home_over15",
+      "bookOdds": 1.95,
+      "modelProb": 0.5575196606801072,
+      "bookProb": 0.5128205128205129,
+      "marketFair": 0.4587912087912088,
+      "marketMargin": 0.10805860805860812,
+      "fairOdds": 1.7936587182954586,
+      "ev": 0.08716333832620893,
+      "edge": 0.04469914785959428,
+      "flagCount": 7,
+      "flags": [
+        "μ 5.59 > league 2.6",
+        "high over hit-rates",
+        "H2H overs trend",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H overs 7/10"
+      ],
+      "corroborationReasons": [
+        "high-scoring regime",
+        "H2H overs trend",
+        "O/U hit-rates >60%",
+        "recency goals 3.5/match",
+        "market-anchored λ split",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H overs 7/10",
+        "H2H dominance: away leads 5-3 (10 meetings)",
+        "form edge (home 3W vs away 0W last-5)",
+        "season standings sample"
+      ],
+      "corroborationCount": 11,
+      "corroborationTotal": 11,
+      "gateReasons": [],
+      "gatePass": true,
+      "dqs": 85,
+      "consensus": 10.413794014978627,
+      "overallScore": 63.90435414511252,
+      "classification": "Viable / Conservative",
+      "tier": "C",
+      "leagueArchetype": "balanced",
+      "dri": 0,
+      "lowVariance": false,
+      "pAdj": 0.5575196606801072,
+      "goalProfile": "neutral",
+      "occamPenalty": 0,
+      "regime": "high-scoring",
+      "lambdaBasis": "scoring-rates",
+      "h2hRecord": "3-2-5 (n10, overs 7/10)",
+      "methodTag": "GOALS-RICH",
+      "methodPick": "BTTS Yes / Over 2.5",
+      "goalConfluence": {
+        "count": 6,
+        "detail": [
+          "real xG",
+          "BTTS rates",
+          "SOT attack",
+          "FH share",
+          "H2H overs 7/10",
+          "season goals"
+        ]
+      },
+      "cornerConfluence": {
+        "count": 3,
+        "detail": ["total 10.7", "away 5.8", "shot volume 25.8 (6 fields)"]
+      },
+      "fhConfluence": {
+        "count": 2,
+        "detail": ["FH share ≥55%", "home FT×FH"]
+      },
+      "scoringN": {
+        "home": 5,
+        "away": 5
+      },
+      "dominantSide": "home",
+      "methodConfidence": 0.78,
+      "rationale": "single-λ (4.04–1.55) high-scoring; DQS 85; λ-basis scoring-rates; HFA 1.10; 5 goal corroboration(s)",
+      "source": "holistic",
+      "gem": false,
+      "lambda": {
+        "lH": 4.038646781713343,
+        "lA": 1.5497735153777346,
+        "rho": -0.13,
+        "hfaApplied": true,
+        "hasRealXg": false
+      },
+      "devilsAdvocate": "Counter-case: base-rate context may already be priced; regression-to-mean risk if recent goals came from wasteful finishing; small sample (21 matches); returning attackers could flip the profile. Survives on 12 quantitative corroboration(s) and blended edge 4.5pp over de-vig.",
+      "stakePct": 2,
+      "greenFlagScore": 0.8333333333333334,
+      "newsEvidence": {
+        "count": 0,
+        "conflicts": 0,
+        "stale": 0,
+        "unverified": 0,
+        "supported": false
+      },
+      "familyLadder": {
+        "family": "CORNERS",
+        "descentTrail": "G6↓H2↓C3+priced→corners",
+        "stakeTier": "min",
+        "firstRung": false
+      },
+      "tallyScore": 13.025983436853002,
+      "tallyIndicators": [
+        {
+          "id": "T1-home-scored",
+          "value": "home scored 2.71/90",
+          "weight": 0.9130434782608695
+        },
+        {
+          "id": "T2-home-lambda",
+          "value": "λH=4.04",
+          "weight": 1
+        },
+        {
+          "id": "T3-home-xgf",
+          "value": "home xGF=2.64",
+          "weight": 0.75
+        },
+        {
+          "id": "T4-away-concede",
+          "value": "away concede 2.00/90",
+          "weight": 0.9130434782608695
+        },
+        {
+          "id": "T5-recent-scored",
+          "value": "home scored in 80% recent",
+          "weight": 0.7142857142857143
+        },
+        {
+          "id": "G1-season-mu",
+          "value": "season μ=3.90",
+          "weight": 0.9130434782608695
+        },
+        {
+          "id": "G2-lambda-mu",
+          "value": "λ total=5.59",
+          "weight": 1
+        },
+        {
+          "id": "G3-ou25",
+          "value": "O2.5 76/86%",
+          "weight": 0.7142857142857143
+        },
+        {
+          "id": "G4-ou15",
+          "value": "O1.5 100/95%",
+          "weight": 0.7142857142857143
+        },
+        {
+          "id": "G5-ou35",
+          "value": "O3.5 57/62%",
+          "weight": 0.7142857142857143
+        },
+        {
+          "id": "G6-xg-mu",
+          "value": "xG μ=3.87",
+          "weight": 0.75
+        },
+        {
+          "id": "G7-h2h-overs",
+          "value": "H2H O2.5=70%",
+          "weight": 0.75
+        },
+        {
+          "id": "G9-md-o15",
+          "value": "MD O1.5 100% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G9b-md-o25",
+          "value": "MD O2.5 70% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G10-sot-volume",
+          "value": "SOT 12.9/m",
+          "weight": 0.6
+        },
+        {
+          "id": "G11-venue-goals",
+          "value": "venue 3.90 g/m",
+          "weight": 0.9130434782608695
+        }
+      ],
+      "tallyMatched": 16,
+      "tallyTotal": 16,
+      "track": "value",
+      "stakeCapPct": 2,
+      "odds": 1.95,
+      "conf": "C",
+      "gradeStakePct": 0.5,
+      "bettableByUtc": "2026-10-04T11:15:00.000Z",
+      "stillToPlay": true
+    },
+    {
+      "home": "Enyimba",
+      "away": "Plateau United",
+      "league": "Premier League",
+      "kickoffUtc": "2026-10-04T15:00:00Z",
+      "market": "Goal Bounds - Away 1-3",
+      "marketType": "gb_away_1_3",
+      "bookOdds": 1.87,
+      "modelProb": 0.584442873109625,
+      "bookProb": 0.53475935828877,
+      "marketFair": 0.53475935828877,
+      "fairOdds": 1.7110312162407502,
+      "ev": 0.09290817271499874,
+      "edge": 0.04968351482085498,
+      "flagCount": 7,
+      "flags": [
+        "H2H unders trend",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 7/10",
+        "H2H dominance: away leads 5-3 (10 meetings)",
+        "form edge (home 1W vs away 3W last-5)"
+      ],
+      "corroborationReasons": [
+        "league ≥2.8 gpg",
+        "recency goals 2.7/match",
+        "market-anchored λ split",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 7/10",
+        "H2H dominance: away leads 5-3 (10 meetings)",
+        "form edge (home 1W vs away 3W last-5)",
+        "season standings sample"
+      ],
+      "corroborationCount": 9,
+      "corroborationTotal": 9,
+      "gateReasons": [],
+      "gatePass": true,
+      "dqs": 85,
+      "consensus": 10.366300518144998,
+      "overallScore": 64.02053061901347,
+      "classification": "Viable / Conservative",
+      "tier": "C",
+      "leagueArchetype": "balanced",
+      "dri": 0,
+      "lowVariance": false,
+      "pAdj": 0.584442873109625,
+      "goalProfile": "neutral",
+      "occamPenalty": 0,
+      "regime": "balanced",
+      "lambdaBasis": "scoring-rates",
+      "h2hRecord": "3-2-5 (n10, overs 3/10)",
+      "methodTag": "LOW-CEILING",
+      "methodPick": "Under 2.5 / BTTS No",
+      "goalConfluence": {
+        "count": 4,
+        "detail": ["real xG", "BTTS rates", "SOT attack", "season goals"]
+      },
+      "cornerConfluence": {
+        "count": 3,
+        "detail": ["total 10.4", "away 6.3", "shot volume 21.6 (6 fields)"]
+      },
+      "suppressionConfluence": {
+        "count": 1,
+        "detail": ["both 1H ≤.3"]
+      },
+      "scoringN": {
+        "home": 3,
+        "away": 3
+      },
+      "methodConfidence": 1,
+      "rationale": "single-λ (1.34–1.32) balanced; DQS 85; λ-basis scoring-rates; HFA 1.10; 3 goal corroboration(s)",
+      "source": "holistic",
+      "gem": false,
+      "lambda": {
+        "lH": 1.3443152998326142,
+        "lA": 1.322605745608619,
+        "rho": -0.13,
+        "hfaApplied": true,
+        "hasRealXg": false
+      },
+      "stakePct": 2,
+      "greenFlagScore": 0.75,
+      "newsEvidence": {
+        "count": 0,
+        "conflicts": 0,
+        "stale": 0,
+        "unverified": 0,
+        "supported": false
+      },
+      "familyLadder": {
+        "family": "GOALS",
+        "descentTrail": "G4→goals",
+        "stakeTier": "full",
+        "firstRung": true
+      },
+      "tallyScore": 0,
+      "tallyMatched": 0,
+      "tallyTotal": 0,
+      "track": "value",
+      "marketMargin": 2.220446049250313e-16,
+      "stakeCapPct": 2,
+      "odds": 1.87,
+      "conf": "C",
+      "gradeStakePct": 0.5,
+      "bettableByUtc": "2026-10-04T14:15:00.000Z",
+      "stillToPlay": true
+    },
+    {
+      "home": "Potenza Calcio",
+      "away": "AZ Picerno",
+      "league": "Serie C, Group C",
+      "kickoffUtc": "2026-10-04T18:30:00Z",
+      "market": "Home/Away & Over 2.5",
+      "marketType": "dc12_and_over25",
+      "bookOdds": 1.93,
+      "modelProb": 0.5655961959766688,
+      "bookProb": 0.5181347150259068,
+      "marketFair": 0.5181347150259068,
+      "fairOdds": 1.768045837495786,
+      "ev": 0.09160065823497066,
+      "edge": 0.04746148095076197,
+      "flagCount": 7,
+      "flags": [
+        "μ 4.33 > league 2.6",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 6/10",
+        "H2H dominance: home leads 4-2 (10 meetings)",
+        "form edge (home 3W vs away 2W last-5)"
+      ],
+      "corroborationReasons": [
+        "O/U hit-rates >60%",
+        "recency goals 3.6/match",
+        "market-anchored λ split",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 6/10",
+        "H2H dominance: home leads 4-2 (10 meetings)",
+        "form edge (home 3W vs away 2W last-5)",
+        "season standings sample"
+      ],
+      "corroborationCount": 9,
+      "corroborationTotal": 9,
+      "gateReasons": [],
+      "gatePass": true,
+      "dqs": 85,
+      "consensus": 10.435657974704913,
+      "overallScore": 63.70629806041703,
+      "classification": "Viable / Conservative",
+      "tier": "C",
+      "leagueArchetype": "balanced",
+      "dri": 0.25,
+      "lowVariance": false,
+      "pAdj": 0.5655961959766688,
+      "goalProfile": "neutral",
+      "occamPenalty": 0,
+      "regime": "home-dominant",
+      "lambdaBasis": "scoring-rates",
+      "h2hRecord": "4-4-2 (n10, overs 4/10)",
+      "methodTag": "GOALS-RICH",
+      "methodPick": "BTTS Yes / Over 2.5",
+      "goalConfluence": {
+        "count": 4,
+        "detail": ["real xG", "SOT attack", "FH share", "season goals"]
+      },
+      "cornerConfluence": {
+        "count": 1,
+        "detail": ["shot volume 23.4 (6 fields)"]
+      },
+      "fhConfluence": {
+        "count": 2,
+        "detail": ["FH share ≥55%", "home FT×FH"]
+      },
+      "scoringN": {
+        "home": 3,
+        "away": 3
+      },
+      "dominantSide": "home",
+      "methodConfidence": 0.93,
+      "rationale": "single-λ (2.79–1.54) home-dominant; DQS 85; λ-basis scoring-rates; HFA 1.10; 3 goal corroboration(s)",
+      "source": "holistic",
+      "gem": false,
+      "lambda": {
+        "lH": 2.7879524806547167,
+        "lA": 1.539774254698494,
+        "rho": -0.13,
+        "hfaApplied": true,
+        "hasRealXg": false
+      },
+      "stakePct": 2,
+      "greenFlagScore": 1,
+      "newsEvidence": {
+        "count": 0,
+        "conflicts": 0,
+        "stale": 0,
+        "unverified": 0,
+        "supported": false
+      },
+      "familyLadder": {
+        "family": "DIRECTIONAL",
+        "descentTrail": "G4↓H2↓C1↓D1→directional(half)",
+        "stakeTier": "half",
+        "firstRung": false
+      },
+      "tallyScore": 9.236507936507936,
+      "tallyIndicators": [
+        {
+          "id": "D2-last5",
+          "value": "last5 10/6pts",
+          "weight": 0.7142857142857143
+        },
+        {
+          "id": "D3-xgd",
+          "value": "xGD +1.63",
+          "weight": 0.75
+        },
+        {
+          "id": "D5-lambda-dom",
+          "value": "λ 2.79/1.54",
+          "weight": 1
+        },
+        {
+          "id": "G1-season-mu",
+          "value": "season μ=3.64",
+          "weight": 0.7777777777777778
+        },
+        {
+          "id": "G2-lambda-mu",
+          "value": "λ total=4.33",
+          "weight": 1
+        },
+        {
+          "id": "G3-ou25",
+          "value": "O2.5 71/71%",
+          "weight": 0.6
+        },
+        {
+          "id": "G5-ou35",
+          "value": "O3.5 57/43%",
+          "weight": 0.6
+        },
+        {
+          "id": "G6-xg-mu",
+          "value": "xG μ=3.65",
+          "weight": 0.75
+        },
+        {
+          "id": "G9-md-o15",
+          "value": "MD O1.5 70% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G9b-md-o25",
+          "value": "MD O2.5 70% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G10-sot-volume",
+          "value": "SOT 11.3/m",
+          "weight": 0.6
+        },
+        {
+          "id": "G11-venue-goals",
+          "value": "venue 3.00 g/m",
+          "weight": 0.7777777777777778
+        }
+      ],
+      "tallyMatched": 12,
+      "tallyTotal": 17,
+      "track": "value",
+      "marketMargin": 0,
+      "stakeCapPct": 2,
+      "odds": 1.93,
+      "conf": "C",
+      "gradeStakePct": 0.5,
+      "bettableByUtc": "2026-10-04T17:45:00.000Z",
+      "stillToPlay": true
+    },
+    {
+      "home": "Baerum SK",
+      "away": "Ready Fotball",
+      "league": "3. Division, Group 1",
+      "kickoffUtc": "2026-10-04T12:00:00Z",
+      "market": "Home Over 1.5",
+      "marketType": "team_home_over15",
+      "bookOdds": 2.05,
+      "modelProb": 0.5237443430868712,
+      "bookProb": 0.48780487804878053,
+      "marketFair": 0.4352604637157483,
+      "marketMargin": 0.1050888286660645,
+      "fairOdds": 1.9093284981488272,
+      "ev": 0.07367590332808605,
+      "edge": 0.0359394650380907,
+      "flagCount": 7,
+      "flags": [
+        "μ 7.10 > league 2.6",
+        "high over hit-rates",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "form edge (home 1W vs away 2W last-5)",
+        "season standings sample"
+      ],
+      "corroborationReasons": [
+        "high-scoring regime",
+        "O/U hit-rates >60%",
+        "recency goals 5.0/match",
+        "market-anchored λ split",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "form edge (home 1W vs away 2W last-5)",
+        "season standings sample"
+      ],
+      "corroborationCount": 8,
+      "corroborationTotal": 8,
+      "gateReasons": [],
+      "gatePass": true,
+      "dqs": 85,
+      "consensus": 10.373331709984258,
+      "overallScore": 62.7836607982365,
+      "classification": "Viable / Conservative",
+      "tier": "C",
+      "leagueArchetype": "chaotic",
+      "dri": 0.16666666666666666,
+      "lowVariance": false,
+      "pAdj": 0.5237443430868712,
+      "goalProfile": "neutral",
+      "occamPenalty": 0,
+      "regime": "high-scoring",
+      "lambdaBasis": "scoring-rates",
+      "h2hRecord": "0-1-1 (n2, overs 2/2)",
+      "methodTag": "GOALS-RICH",
+      "methodPick": "BTTS Yes / Over 2.5",
+      "goalConfluence": {
+        "count": 6,
+        "detail": ["real xG", "FT 3.0 avg", "BTTS rates", "SOT attack", "FH share", "season goals"]
+      },
+      "cornerConfluence": {
+        "count": 4,
+        "detail": ["total 12.3", "home 5.2", "away 7.1", "shot volume 20.8 (6 fields)"]
+      },
+      "fhConfluence": {
+        "count": 3,
+        "detail": ["FH share ≥55%", "FH both ≥45%", "away FT×FH"]
+      },
+      "scoringN": {
+        "home": 4,
+        "away": 5
+      },
+      "dominantSide": "home",
+      "methodConfidence": 0.52,
+      "rationale": "single-λ (3.94–3.15) high-scoring; DQS 85; λ-basis scoring-rates; HFA 1.10; 4 goal corroboration(s)",
+      "source": "holistic",
+      "gem": false,
+      "lambda": {
+        "lH": 3.943318032388283,
+        "lA": 3.1535236791885746,
+        "rho": -0.13,
+        "hfaApplied": true,
+        "hasRealXg": false
+      },
+      "devilsAdvocate": "Counter-case: base-rate context may already be priced; regression-to-mean risk if recent goals came from wasteful finishing; small sample (21 matches); returning attackers could flip the profile. Survives on 9 quantitative corroboration(s) and blended edge 3.6pp over de-vig.",
+      "stakePct": 1.754188174478237,
+      "greenFlagScore": 0.75,
+      "newsEvidence": {
+        "count": 0,
+        "conflicts": 0,
+        "stale": 0,
+        "unverified": 0,
+        "supported": false
+      },
+      "familyLadder": {
+        "family": "HT",
+        "descentTrail": "G6↓H3→ht",
+        "stakeTier": "full",
+        "firstRung": false
+      },
+      "tallyScore": 12.88312629399586,
+      "tallyIndicators": [
+        {
+          "id": "T1-home-scored",
+          "value": "home scored 2.90/90",
+          "weight": 0.9130434782608695
+        },
+        {
+          "id": "T2-home-lambda",
+          "value": "λH=3.94",
+          "weight": 1
+        },
+        {
+          "id": "T3-home-xgf",
+          "value": "home xGF=2.50",
+          "weight": 0.75
+        },
+        {
+          "id": "T4-away-concede",
+          "value": "away concede 2.00/90",
+          "weight": 0.9130434782608695
+        },
+        {
+          "id": "T5-recent-scored",
+          "value": "home scored in 80% recent",
+          "weight": 0.7142857142857143
+        },
+        {
+          "id": "G1-season-mu",
+          "value": "season μ=4.64",
+          "weight": 0.9130434782608695
+        },
+        {
+          "id": "G2-lambda-mu",
+          "value": "λ total=7.10",
+          "weight": 1
+        },
+        {
+          "id": "G3-ou25",
+          "value": "O2.5 76/76%",
+          "weight": 0.6666666666666666
+        },
+        {
+          "id": "G4-ou15",
+          "value": "O1.5 95/91%",
+          "weight": 0.6666666666666666
+        },
+        {
+          "id": "G5-ou35",
+          "value": "O3.5 62/62%",
+          "weight": 0.6666666666666666
+        },
+        {
+          "id": "G6-xg-mu",
+          "value": "xG μ=4.34",
+          "weight": 0.75
+        },
+        {
+          "id": "G7-h2h-overs",
+          "value": "H2H O2.5=100%",
+          "weight": 0.75
+        },
+        {
+          "id": "G9-md-o15",
+          "value": "MD O1.5 90% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G9b-md-o25",
+          "value": "MD O2.5 80% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G10-sot-volume",
+          "value": "SOT 10.1/m",
+          "weight": 0.6
+        },
+        {
+          "id": "G11-venue-goals",
+          "value": "venue 4.88 g/m",
+          "weight": 0.9130434782608695
+        }
+      ],
+      "tallyMatched": 16,
+      "tallyTotal": 16,
+      "track": "value",
+      "alternative": [
+        {
+          "market": "Away Over 0.5",
+          "marketType": "team_away_over05",
+          "odds": 1.54,
+          "ev": 0.027206424955758868,
+          "margin": 0.10389610389610393,
+          "reason": "lower EV after margin (2.72% vs 7.37%) at 10.4% margin"
+        },
+        {
+          "market": "Away Over 1.5",
+          "marketType": "team_away_over15",
+          "odds": 1.85,
+          "ev": 0.02155232914794336,
+          "margin": 0.10872235872235869,
+          "reason": "lower EV after margin (2.16% vs 7.37%) at 10.9% margin"
+        }
+      ],
+      "stakeCapPct": 1.754188174478237,
+      "odds": 2.05,
+      "conf": "C",
+      "gradeStakePct": 0.5,
+      "bettableByUtc": "2026-10-04T11:15:00.000Z",
+      "stillToPlay": true
+    },
+    {
+      "home": "San Martin de Tucuman",
+      "away": "Gimnasia Y Tiro de Salta",
+      "league": "Primera Nacional",
+      "kickoffUtc": "2026-10-04T21:30:00Z",
+      "market": "Goal Bounds - Away 1-3",
+      "marketType": "gb_away_1_3",
+      "bookOdds": 1.91,
+      "modelProb": 0.5533073097196702,
+      "bookProb": 0.5235602094240838,
+      "marketFair": 0.5235602094240838,
+      "fairOdds": 1.8073139147694324,
+      "ev": 0.05681696156457017,
+      "edge": 0.02974710029558647,
+      "flagCount": 7,
+      "flags": [
+        "H2H unders trend",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 3/3",
+        "form edge (home 1W vs away 3W last-5)",
+        "Market dispersion 14.5pp"
+      ],
+      "corroborationReasons": [
+        "market-anchored λ split",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 3/3",
+        "form edge (home 1W vs away 3W last-5)"
+      ],
+      "corroborationCount": 5,
+      "corroborationTotal": 5,
+      "gateReasons": [],
+      "gatePass": true,
+      "dqs": 85,
+      "consensus": 10.232490884693712,
+      "overallScore": 62.60390346075821,
+      "classification": "Viable / Conservative",
+      "tier": "C",
+      "leagueArchetype": "chaotic",
+      "dri": 0.25,
+      "lowVariance": false,
+      "pAdj": 0.5533073097196702,
+      "goalProfile": "neutral",
+      "occamPenalty": 0,
+      "regime": "balanced",
+      "lambdaBasis": "scoring-rates",
+      "h2hRecord": "1-0-2 (n3, overs 0/3)",
+      "methodTag": "LOW-CEILING",
+      "methodPick": "Under 2.5 / BTTS No",
+      "goalConfluence": {
+        "count": 3,
+        "detail": ["real xG", "BTTS rates", "season goals"]
+      },
+      "cornerConfluence": {
+        "count": 2,
+        "detail": ["home 5.7", "shot volume 15.0 (6 fields)"]
+      },
+      "scoringN": {
+        "home": 5,
+        "away": 6
+      },
+      "methodConfidence": 0.46,
+      "rationale": "single-λ (1.52–1.08) balanced; DQS 85; λ-basis scoring-rates; HFA 1.10; 1 goal corroboration(s)",
+      "source": "holistic",
+      "gem": false,
+      "lambda": {
+        "lH": 1.5240574297972274,
+        "lA": 1.0753506871888996,
+        "rho": -0.13,
+        "hfaApplied": true,
+        "hasRealXg": false
+      },
+      "stakePct": 1.5609055374881884,
+      "greenFlagScore": 0.4166666666666667,
+      "newsEvidence": {
+        "count": 0,
+        "conflicts": 0,
+        "stale": 0,
+        "unverified": 0,
+        "supported": false
+      },
+      "familyLadder": {
+        "family": "PASS",
+        "descentTrail": "G3↓C2→pass",
+        "stakeTier": "min",
+        "firstRung": false
+      },
+      "tallyScore": 0,
+      "tallyMatched": 0,
+      "tallyTotal": 0,
+      "track": "value",
+      "marketMargin": 0,
+      "stakeCapPct": 1.5609055374881884,
+      "odds": 1.91,
+      "conf": "C",
+      "gradeStakePct": 0.5,
+      "bettableByUtc": "2026-10-04T20:45:00.000Z",
+      "stillToPlay": true
+    },
+    {
+      "home": "FK Bumprom",
+      "away": "FC Minsk 2",
+      "league": "Pervaya Liga",
+      "kickoffUtc": "2026-10-04T12:00:00Z",
+      "market": "Home/Away & Over 2.5",
+      "marketType": "dc12_and_over25",
+      "bookOdds": 1.7,
+      "modelProb": 0.6143078944380448,
+      "bookProb": 0.5882352941176471,
+      "marketFair": 0.5882352941176471,
+      "fairOdds": 1.6278481996634242,
+      "ev": 0.044323420544676084,
+      "edge": 0.02607260032039771,
+      "flagCount": 7,
+      "flags": [
+        "H2H unders trend",
+        "μ 4.19 > league 2.6",
+        "high over hit-rates",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 3/3"
+      ],
+      "corroborationReasons": [
+        "high-scoring regime",
+        "O/U hit-rates >60%",
+        "recency goals 4.0/match",
+        "market-anchored λ split",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 3/3",
+        "form edge (home 1W vs away 0W last-5)",
+        "season standings sample"
+      ],
+      "corroborationCount": 9,
+      "corroborationTotal": 9,
+      "gateReasons": [],
+      "gatePass": true,
+      "dqs": 85,
+      "consensus": 10.31669026163403,
+      "overallScore": 64.90618057322962,
+      "classification": "Viable / Conservative",
+      "tier": "C",
+      "leagueArchetype": "chaotic",
+      "dri": 0.25,
+      "lowVariance": false,
+      "pAdj": 0.6143078944380448,
+      "goalProfile": "neutral",
+      "occamPenalty": 0,
+      "regime": "high-scoring",
+      "lambdaBasis": "scoring-rates",
+      "h2hRecord": "0-2-1 (n3, overs 0/3)",
+      "methodTag": "GOALS-RICH",
+      "methodPick": "BTTS Yes / Over 2.5",
+      "goalConfluence": {
+        "count": 5,
+        "detail": ["real xG", "BTTS rates", "SOT attack", "FH share", "season goals"]
+      },
+      "cornerConfluence": {
+        "count": 3,
+        "detail": ["total 10.1", "home 5.2", "shot volume 18.4 (6 fields)"]
+      },
+      "fhConfluence": {
+        "count": 2,
+        "detail": ["FH share ≥55%", "FH both ≥45%"]
+      },
+      "scoringN": {
+        "home": 3,
+        "away": 6
+      },
+      "dominantSide": "home",
+      "methodConfidence": 0.54,
+      "rationale": "single-λ (2.81–1.39) high-scoring; DQS 85; λ-basis scoring-rates; HFA 1.10; 4 goal corroboration(s)",
+      "source": "holistic",
+      "gem": false,
+      "lambda": {
+        "lH": 2.8070234792946733,
+        "lA": 1.3877214103640045,
+        "rho": -0.13,
+        "hfaApplied": true,
+        "hasRealXg": false
+      },
+      "stakePct": 1.5829793051670051,
+      "greenFlagScore": 0.8333333333333334,
+      "newsEvidence": {
+        "count": 0,
+        "conflicts": 0,
+        "stale": 0,
+        "unverified": 0,
+        "supported": false
+      },
+      "familyLadder": {
+        "family": "CORNERS",
+        "descentTrail": "G5↓H2↓C3+priced→corners",
+        "stakeTier": "min",
+        "firstRung": false
+      },
+      "tallyScore": 9.752380952380951,
+      "tallyIndicators": [
+        {
+          "id": "D4-venue-dom",
+          "value": "venue dominance +0.85",
+          "weight": 0.9285714285714286
+        },
+        {
+          "id": "D3-xgd",
+          "value": "xGD +1.82",
+          "weight": 0.75
+        },
+        {
+          "id": "D5-lambda-dom",
+          "value": "λ 2.81/1.39",
+          "weight": 1
+        },
+        {
+          "id": "G1-season-mu",
+          "value": "season μ=3.35",
+          "weight": 0.9285714285714286
+        },
+        {
+          "id": "G2-lambda-mu",
+          "value": "λ total=4.19",
+          "weight": 1
+        },
+        {
+          "id": "G3-ou25",
+          "value": "O2.5 69/69%",
+          "weight": 0.6
+        },
+        {
+          "id": "G4-ou15",
+          "value": "O1.5 89/85%",
+          "weight": 0.6
+        },
+        {
+          "id": "G6-xg-mu",
+          "value": "xG μ=3.28",
+          "weight": 0.75
+        },
+        {
+          "id": "G9-md-o15",
+          "value": "MD O1.5 100% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G9b-md-o25",
+          "value": "MD O2.5 80% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G10-sot-volume",
+          "value": "SOT 7.7/m",
+          "weight": 0.6
+        },
+        {
+          "id": "G11-venue-goals",
+          "value": "venue 3.33 g/m",
+          "weight": 0.9285714285714286
+        }
+      ],
+      "tallyMatched": 12,
+      "tallyTotal": 17,
+      "track": "value",
+      "marketMargin": 0,
+      "stakeCapPct": 1.5829793051670051,
+      "odds": 1.7,
+      "conf": "C",
+      "gradeStakePct": 0.5,
+      "bettableByUtc": "2026-10-04T11:15:00.000Z",
+      "stillToPlay": true
+    },
+    {
+      "home": "Bryne FK",
+      "away": "Lyn 1896 FK",
+      "league": "1st Division",
+      "kickoffUtc": "2026-10-04T12:30:00Z",
+      "market": "Home/Draw & Over 2.5",
+      "marketType": "dc1x_and_over25",
+      "bookOdds": 1.94,
+      "modelProb": 0.5377376646797857,
+      "bookProb": 0.5154639175257733,
+      "marketFair": 0.5154639175257733,
+      "fairOdds": 1.8596428438679002,
+      "ev": 0.04321106947878417,
+      "edge": 0.022273747154012424,
+      "flagCount": 7,
+      "flags": [
+        "μ 4.22 > league 2.6",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H overs 6/10",
+        "H2H dominance: away leads 6-4 (10 meetings)",
+        "form edge (home 3W vs away 2W last-5)"
+      ],
+      "corroborationReasons": [
+        "H2H overs trend",
+        "recency goals 3.6/match",
+        "market-anchored λ split",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H overs 6/10",
+        "H2H dominance: away leads 6-4 (10 meetings)",
+        "form edge (home 3W vs away 2W last-5)",
+        "season standings sample"
+      ],
+      "corroborationCount": 9,
+      "corroborationTotal": 9,
+      "gateReasons": [],
+      "gatePass": true,
+      "dqs": 85,
+      "consensus": 10.337833208436354,
+      "overallScore": 62.33900255312722,
+      "classification": "Viable / Conservative",
+      "tier": "C",
+      "leagueArchetype": "balanced",
+      "dri": 0.41666666666666663,
+      "lowVariance": false,
+      "pAdj": 0.5377376646797857,
+      "goalProfile": "neutral",
+      "occamPenalty": 0,
+      "regime": "home-dominant",
+      "lambdaBasis": "scoring-rates",
+      "h2hRecord": "4-0-6 (n10, overs 6/10)",
+      "methodTag": "GOALS-RICH",
+      "methodPick": "BTTS Yes / Over 2.5",
+      "goalConfluence": {
+        "count": 5,
+        "detail": ["real xG", "SOT attack", "FH share", "H2H overs 6/10", "season goals"]
+      },
+      "cornerConfluence": {
+        "count": 1,
+        "detail": ["shot volume 20.9 (6 fields)"]
+      },
+      "fhConfluence": {
+        "count": 2,
+        "detail": ["FH share ≥55%", "away FT×FH"]
+      },
+      "scoringN": {
+        "home": 5,
+        "away": 5
+      },
+      "methodConfidence": 0.74,
+      "rationale": "single-λ (2.58–1.64) home-dominant; DQS 85; λ-basis scoring-rates; HFA 1.10; 3 goal corroboration(s)",
+      "source": "holistic",
+      "gem": false,
+      "lambda": {
+        "lH": 2.5770083206446244,
+        "lA": 1.6433663834589578,
+        "rho": -0.13,
+        "hfaApplied": true,
+        "hasRealXg": false
+      },
+      "stakePct": 1.1492305712442599,
+      "greenFlagScore": 1,
+      "newsEvidence": {
+        "count": 0,
+        "conflicts": 0,
+        "stale": 0,
+        "unverified": 0,
+        "supported": false
+      },
+      "familyLadder": {
+        "family": "PASS",
+        "descentTrail": "G5↓H2↓C1→pass",
+        "stakeTier": "min",
+        "firstRung": false
+      },
+      "tallyScore": 8.237619047619047,
+      "tallyIndicators": [
+        {
+          "id": "D1-streak",
+          "value": "streak +3/-1",
+          "weight": 0.7142857142857143
+        },
+        {
+          "id": "D3-xgd",
+          "value": "xGD +0.90",
+          "weight": 0.75
+        },
+        {
+          "id": "D5-lambda-dom",
+          "value": "λ 2.58/1.64",
+          "weight": 1
+        },
+        {
+          "id": "G1-season-mu",
+          "value": "season μ=3.26",
+          "weight": 0.92
+        },
+        {
+          "id": "G2-lambda-mu",
+          "value": "λ total=4.22",
+          "weight": 1
+        },
+        {
+          "id": "G6-xg-mu",
+          "value": "xG μ=3.14",
+          "weight": 0.75
+        },
+        {
+          "id": "G7-h2h-overs",
+          "value": "H2H O2.5=60%",
+          "weight": 0.75
+        },
+        {
+          "id": "G9-md-o15",
+          "value": "MD O1.5 100% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G10-sot-volume",
+          "value": "SOT 8.3/m",
+          "weight": 0.6
+        },
+        {
+          "id": "G11-venue-goals",
+          "value": "venue 3.30 g/m",
+          "weight": 0.92
+        }
+      ],
+      "tallyMatched": 10,
+      "tallyTotal": 17,
+      "track": "value",
+      "marketMargin": 0,
+      "stakeCapPct": 1.1492305712442599,
+      "odds": 1.94,
+      "conf": "B",
+      "gradeStakePct": 1.15,
+      "bettableByUtc": "2026-10-04T11:45:00.000Z",
+      "stillToPlay": true
+    },
+    {
+      "home": "FK Javor Ivanjica",
+      "away": "FK Borac Cacak",
+      "league": "Prva Liga",
+      "kickoffUtc": "2026-10-04T14:00:00Z",
+      "market": "Over 2.5 Goals",
+      "marketType": "over25",
+      "bookOdds": 1.92,
+      "modelProb": 0.537189385578911,
+      "bookProb": 0.5208333333333334,
+      "marketFair": 0.47470238095238104,
+      "marketMargin": 0.09226190476190466,
+      "fairOdds": 1.8615408771011612,
+      "ev": 0.03140362031150912,
+      "edge": 0.01635605224557768,
+      "flagCount": 7,
+      "flags": [
+        "μ 3.81 > league 2.6",
+        "high over hit-rates",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 5/10",
+        "H2H dominance: home leads 6-1 (10 meetings)"
+      ],
+      "corroborationReasons": [
+        "high-scoring regime",
+        "O/U hit-rates >60%",
+        "recency goals 3.2/match",
+        "market-anchored λ split",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 5/10",
+        "H2H dominance: home leads 6-1 (10 meetings)",
+        "form edge (home 2W vs away 3W last-5)",
+        "season standings sample"
+      ],
+      "corroborationCount": 10,
+      "corroborationTotal": 10,
+      "gateReasons": [],
+      "gatePass": true,
+      "dqs": 85,
+      "consensus": 10.22015486093453,
+      "overallScore": 62.07466647946513,
+      "classification": "Viable / Conservative",
+      "tier": "C",
+      "leagueArchetype": "balanced",
+      "dri": 0.25,
+      "lowVariance": false,
+      "pAdj": 0.537189385578911,
+      "goalProfile": "neutral",
+      "occamPenalty": 0,
+      "regime": "high-scoring",
+      "lambdaBasis": "scoring-rates",
+      "h2hRecord": "6-3-1 (n10, overs 5/10)",
+      "methodTag": "GOALS-RICH",
+      "methodPick": "BTTS Yes / Over 2.5",
+      "goalConfluence": {
+        "count": 5,
+        "detail": ["real xG", "BTTS rates", "SOT attack", "FH share", "season goals"]
+      },
+      "cornerConfluence": {
+        "count": 1,
+        "detail": ["shot volume 22.7 (6 fields)"]
+      },
+      "fhConfluence": {
+        "count": 1,
+        "detail": ["FH share ≥55%"]
+      },
+      "scoringN": {
+        "home": 5,
+        "away": 5
+      },
+      "dominantSide": "home",
+      "methodConfidence": 0.95,
+      "rationale": "single-λ (2.23–1.58) high-scoring; DQS 85; λ-basis scoring-rates; HFA 1.10; 4 goal corroboration(s)",
+      "source": "holistic",
+      "gem": false,
+      "lambda": {
+        "lH": 2.2313531024276396,
+        "lA": 1.5824355220714652,
+        "rho": -0.13,
+        "hfaApplied": true,
+        "hasRealXg": false
+      },
+      "devilsAdvocate": "Counter-case: base-rate context may already be priced; regression-to-mean risk if recent goals came from wasteful finishing; small sample (11 matches); returning attackers could flip the profile. Survives on 9 quantitative corroboration(s) and blended edge 1.6pp over de-vig.",
+      "stakePct": 0.853359247595358,
+      "greenFlagScore": 0.8333333333333334,
+      "newsEvidence": {
+        "count": 0,
+        "conflicts": 0,
+        "stale": 0,
+        "unverified": 0,
+        "supported": false
+      },
+      "familyLadder": {
+        "family": "DIRECTIONAL",
+        "descentTrail": "G5↓H1↓C1↓D1→directional(half)",
+        "stakeTier": "half",
+        "firstRung": false
+      },
+      "tallyScore": 7.400303512445608,
+      "tallyIndicators": [
+        {
+          "id": "G1-season-mu",
+          "value": "season μ=3.27",
+          "weight": 0.8461538461538461
+        },
+        {
+          "id": "G2-lambda-mu",
+          "value": "λ total=3.81",
+          "weight": 1
+        },
+        {
+          "id": "G3-ou25",
+          "value": "O2.5 73/73%",
+          "weight": 0.7142857142857143
+        },
+        {
+          "id": "G4-ou15",
+          "value": "O1.5 100/82%",
+          "weight": 0.7142857142857143
+        },
+        {
+          "id": "G6-xg-mu",
+          "value": "xG μ=3.41",
+          "weight": 0.75
+        },
+        {
+          "id": "G9-md-o15",
+          "value": "MD O1.5 90% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G9b-md-o25",
+          "value": "MD O2.5 70% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G10-sot-volume",
+          "value": "SOT 9.1/m",
+          "weight": 0.6
+        },
+        {
+          "id": "G11-venue-goals",
+          "value": "venue 3.10 g/m",
+          "weight": 0.8461538461538461
+        },
+        {
+          "id": "LX-line-over",
+          "value": "proj=3.81 vs line 2.5",
+          "weight": 0.2627577248998209
+        }
+      ],
+      "tallyMatched": 10,
+      "tallyTotal": 12,
+      "track": "value",
+      "stakeCapPct": 0.853359247595358,
+      "odds": 1.92,
+      "conf": "C",
+      "gradeStakePct": 0.5,
+      "bettableByUtc": "2026-10-04T13:15:00.000Z",
+      "stillToPlay": true
+    },
+    {
+      "home": "CD Guastatoya",
+      "away": "Aurora FC",
+      "league": "Liga Nacional",
+      "kickoffUtc": "2026-10-04T23:00:00Z",
+      "market": "Away or Over 2.5",
+      "marketType": "away_or_over25",
+      "bookOdds": 1.67,
+      "modelProb": 0.6190383573677042,
+      "bookProb": 0.5988023952095809,
+      "marketFair": 0.5988023952095809,
+      "fairOdds": 1.6154087837985254,
+      "ev": 0.033794056804066,
+      "edge": 0.02023596215812329,
+      "flagCount": 7,
+      "flags": [
+        "μ 3.31 > league 2.6",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 3/5",
+        "form edge (home 4W vs away 1W last-5)",
+        "season standings sample"
+      ],
+      "corroborationReasons": [
+        "recency goals 2.9/match",
+        "market-anchored λ split",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 3/5",
+        "form edge (home 4W vs away 1W last-5)",
+        "season standings sample"
+      ],
+      "corroborationCount": 7,
+      "corroborationTotal": 7,
+      "gateReasons": [],
+      "gatePass": true,
+      "dqs": 85,
+      "consensus": 10.290974170412198,
+      "overallScore": 64.40005614831284,
+      "classification": "Viable / Conservative",
+      "tier": "C",
+      "leagueArchetype": "chaotic",
+      "dri": 0,
+      "lowVariance": false,
+      "pAdj": 0.6190383573677042,
+      "goalProfile": "neutral",
+      "occamPenalty": 0,
+      "regime": "home-dominant",
+      "lambdaBasis": "scoring-rates",
+      "h2hRecord": "3-1-1 (n5, overs 2/5)",
+      "methodTag": "GOALS-RICH",
+      "methodPick": "BTTS Yes / Over 2.5",
+      "goalConfluence": {
+        "count": 4,
+        "detail": ["real xG", "BTTS rates", "FH share", "season goals"]
+      },
+      "fhConfluence": {
+        "count": 1,
+        "detail": ["FH share ≥55%"]
+      },
+      "scoringN": {
+        "home": 5,
+        "away": 5
+      },
+      "methodConfidence": 0.86,
+      "rationale": "single-λ (2.28–1.03) home-dominant; DQS 85; λ-basis scoring-rates; HFA 1.10; 2 goal corroboration(s)",
+      "source": "holistic",
+      "gem": false,
+      "lambda": {
+        "lH": 2.2812013274872323,
+        "lA": 1.0301701638351854,
+        "rho": -0.13,
+        "hfaApplied": true,
+        "hasRealXg": false
+      },
+      "devilsAdvocate": "Counter-case: base-rate context may already be priced; regression-to-mean risk if recent goals came from wasteful finishing; small sample (11 matches); returning attackers could flip the profile. Survives on 9 quantitative corroboration(s) and blended edge 2.0pp over de-vig.",
+      "stakePct": 1.2609722688084308,
+      "greenFlagScore": 0.9166666666666666,
+      "newsEvidence": {
+        "count": 0,
+        "conflicts": 0,
+        "stale": 0,
+        "unverified": 0,
+        "supported": false
+      },
+      "familyLadder": {
+        "family": "PASS",
+        "descentTrail": "G4↓H1→pass",
+        "stakeTier": "min",
+        "firstRung": false
+      },
+      "tallyScore": 5.466117216117216,
+      "tallyIndicators": [
+        {
+          "id": "G1-season-mu",
+          "value": "season μ=2.91",
+          "weight": 0.8461538461538461
+        },
+        {
+          "id": "G2-lambda-mu",
+          "value": "λ total=3.31",
+          "weight": 1
+        },
+        {
+          "id": "G3b-ou25",
+          "value": "O2.5 55/73%",
+          "weight": 0.35714285714285715
+        },
+        {
+          "id": "G6-xg-mu",
+          "value": "xG μ=2.98",
+          "weight": 0.75
+        },
+        {
+          "id": "G9-md-o15",
+          "value": "MD O1.5 80% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G9b-md-o25",
+          "value": "MD O2.5 70% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G11-venue-goals",
+          "value": "venue 3.40 g/m",
+          "weight": 0.8461538461538461
+        }
+      ],
+      "tallyMatched": 7,
+      "tallyTotal": 17,
+      "track": "value",
+      "marketMargin": 0,
+      "stakeCapPct": 1.2609722688084308,
+      "odds": 1.67,
+      "conf": "B",
+      "gradeStakePct": 1.26,
+      "bettableByUtc": "2026-10-04T22:15:00.000Z",
+      "stillToPlay": true
+    },
+    {
+      "home": "Chacarita Juniors",
+      "away": "CA Patronato Parana",
+      "league": "Primera Nacional",
+      "kickoffUtc": "2026-10-04T18:30:00Z",
+      "market": "Goal Bounds - Away 1-3",
+      "marketType": "gb_away_1_3",
+      "bookOdds": 1.71,
+      "modelProb": 0.602417743105665,
+      "bookProb": 0.5847953216374269,
+      "marketFair": 0.5847953216374269,
+      "fairOdds": 1.6599776673984825,
+      "ev": 0.030134340710687102,
+      "edge": 0.017622421468238114,
+      "flagCount": 7,
+      "flags": [
+        "low over hit-rates",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 5/10",
+        "H2H dominance: away leads 6-2 (10 meetings)",
+        "matched form"
+      ],
+      "corroborationReasons": [
+        "market-anchored λ split",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H unders 5/10",
+        "H2H dominance: away leads 6-2 (10 meetings)",
+        "matched form"
+      ],
+      "corroborationCount": 6,
+      "corroborationTotal": 6,
+      "gateReasons": [],
+      "gatePass": true,
+      "dqs": 85,
+      "consensus": 10.153259022132064,
+      "overallScore": 63.97001009995945,
+      "classification": "Viable / Conservative",
+      "tier": "C",
+      "leagueArchetype": "chaotic",
+      "dri": 0.5,
+      "lowVariance": false,
+      "pAdj": 0.602417743105665,
+      "goalProfile": "neutral",
+      "occamPenalty": 0,
+      "regime": "balanced",
+      "lambdaBasis": "scoring-rates",
+      "h2hRecord": "2-2-6 (n10, overs 5/10)",
+      "methodTag": "LOW-CEILING",
+      "methodPick": "Under 2.5 / BTTS No",
+      "goalConfluence": {
+        "count": 3,
+        "detail": ["real xG", "SOT attack", "season goals"]
+      },
+      "scoringN": {
+        "home": 5,
+        "away": 4
+      },
+      "methodConfidence": 0.86,
+      "rationale": "single-λ (1.45–1.09) balanced; DQS 85; λ-basis scoring-rates; HFA 1.10; 1 goal corroboration(s)",
+      "source": "holistic",
+      "gem": false,
+      "lambda": {
+        "lH": 1.454046548281459,
+        "lA": 1.0862706861602556,
+        "rho": -0.13,
+        "hfaApplied": true,
+        "hasRealXg": false
+      },
+      "stakePct": 1.0610683348833487,
+      "greenFlagScore": 0.6666666666666666,
+      "newsEvidence": {
+        "count": 0,
+        "conflicts": 0,
+        "stale": 0,
+        "unverified": 0,
+        "supported": false
+      },
+      "familyLadder": {
+        "family": "PASS",
+        "descentTrail": "G3→pass",
+        "stakeTier": "min",
+        "firstRung": false
+      },
+      "tallyScore": 0,
+      "tallyMatched": 0,
+      "tallyTotal": 0,
+      "track": "value",
+      "marketMargin": 2.220446049250313e-16,
+      "stakeCapPct": 1.0610683348833487,
+      "odds": 1.71,
+      "conf": "C",
+      "gradeStakePct": 0.5,
+      "bettableByUtc": "2026-10-04T17:45:00.000Z",
+      "stillToPlay": true
+    },
+    {
+      "home": "CD Quintanar del Rey",
+      "away": "CD Villa",
+      "league": "Tercera Federacion, Group 18",
+      "kickoffUtc": "2026-10-04T15:30:00Z",
+      "market": "Goal Bounds - Away 1-3",
+      "marketType": "gb_away_1_3",
+      "bookOdds": 1.57,
+      "modelProb": 0.6568988947873007,
+      "bookProb": 0.6369426751592356,
+      "marketFair": 0.6369426751592356,
+      "fairOdds": 1.5223042814279557,
+      "ev": 0.03133126481606219,
+      "edge": 0.01995621962806504,
+      "flagCount": 7,
+      "flags": [
+        "high over hit-rates",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "form edge (home 0W vs away 2W last-5)",
+        "Market dispersion 16.7pp"
+      ],
+      "corroborationReasons": [
+        "recency goals 2.6/match",
+        "market-anchored λ split",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "form edge (home 0W vs away 2W last-5)"
+      ],
+      "corroborationCount": 5,
+      "corroborationTotal": 5,
+      "gateReasons": [],
+      "gatePass": true,
+      "dqs": 65,
+      "consensus": 9.552793794448187,
+      "overallScore": 61.84978797132031,
+      "classification": "Viable / Conservative",
+      "tier": "C",
+      "leagueArchetype": "balanced",
+      "dri": 0,
+      "lowVariance": false,
+      "pAdj": 0.6568988947873007,
+      "goalProfile": "neutral",
+      "occamPenalty": 0,
+      "regime": "balanced",
+      "lambdaBasis": "scoring-rates",
+      "methodTag": "GOALS-RICH",
+      "methodPick": "BTTS Yes / Over 2.5",
+      "goalConfluence": {
+        "count": 4,
+        "detail": ["real xG", "BTTS rates", "SOT attack", "season goals"]
+      },
+      "cornerConfluence": {
+        "count": 1,
+        "detail": ["shot volume 21.0 (6 fields)"]
+      },
+      "suppressionConfluence": {
+        "count": 1,
+        "detail": ["both 1H ≤.3"]
+      },
+      "scoringN": {
+        "home": 2,
+        "away": 2
+      },
+      "thinSample": true,
+      "methodConfidence": 0.37,
+      "rationale": "single-λ (1.34–1.28) balanced; DQS 65; λ-basis scoring-rates; HFA 1.10; 2 goal corroboration(s)",
+      "source": "holistic",
+      "gem": false,
+      "lambda": {
+        "lH": 1.341829608421981,
+        "lA": 1.2769610886222642,
+        "rho": -0.13,
+        "hfaApplied": true,
+        "hasRealXg": false
+      },
+      "stakePct": 1.3741782814062338,
+      "greenFlagScore": 0.5833333333333334,
+      "newsEvidence": {
+        "count": 0,
+        "conflicts": 0,
+        "stale": 0,
+        "unverified": 0,
+        "supported": false
+      },
+      "familyLadder": {
+        "family": "PASS",
+        "descentTrail": "G4↓S1↓C1→pass",
+        "stakeTier": "min",
+        "firstRung": false
+      },
+      "tallyScore": 0,
+      "tallyMatched": 0,
+      "tallyTotal": 0,
+      "track": "value",
+      "marketMargin": 0,
+      "stakeCapPct": 1.3741782814062338,
+      "odds": 1.57,
+      "conf": "C",
+      "gradeStakePct": 0.5,
+      "bettableByUtc": "2026-10-04T14:45:00.000Z",
+      "stillToPlay": true
+    },
+    {
+      "home": "FH Hafnarfjordur",
+      "away": "IBV Vestmannaeyjar",
+      "league": "Besta deild, Women",
+      "kickoffUtc": "2026-10-04T14:00:00Z",
+      "market": "Over 2.5 Goals",
+      "marketType": "over25",
+      "bookOdds": 1.22,
+      "modelProb": 0.8286394803129369,
+      "bookProb": 0.819672131147541,
+      "marketFair": 0.7907884465261514,
+      "marketMargin": 0.05776736924277914,
+      "fairOdds": 1.2067974357465427,
+      "ev": 0.010940165981782934,
+      "edge": 0.008967349165395877,
+      "flagCount": 7,
+      "flags": [
+        "μ 6.00 > league 2.6",
+        "high over hit-rates",
+        "H2H overs trend",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H overs 8/10"
+      ],
+      "corroborationReasons": [
+        "high-scoring regime",
+        "H2H overs trend",
+        "O/U hit-rates >60%",
+        "recency goals 3.6/match",
+        "market-anchored λ split",
+        "venue scoring rates",
+        "O/U hit-rates",
+        "H2H overs 8/10",
+        "H2H dominance: home leads 6-3 (10 meetings)",
+        "matched form",
+        "season standings sample"
+      ],
+      "corroborationCount": 11,
+      "corroborationTotal": 11,
+      "gateReasons": [],
+      "gatePass": true,
+      "dqs": 85,
+      "consensus": 10.723372497945348,
+      "overallScore": 71.61289551537506,
+      "classification": "Viable / Conservative",
+      "tier": "C",
+      "leagueArchetype": "balanced",
+      "dri": 0.16666666666666666,
+      "lowVariance": false,
+      "pAdj": 0.8286394803129369,
+      "goalProfile": "goals-rich",
+      "goalRichAlignment": 0.8,
+      "occamPenalty": 0,
+      "regime": "high-scoring",
+      "lambdaBasis": "scoring-rates",
+      "h2hRecord": "6-1-3 (n10, overs 8/10)",
+      "methodTag": "GOALS-RICH",
+      "methodPick": "BTTS Yes / Over 2.5",
+      "goalConfluence": {
+        "count": 5,
+        "detail": ["real xG", "SOT attack", "FH share", "H2H overs 8/10", "season goals"]
+      },
+      "cornerConfluence": {
+        "count": 1,
+        "detail": ["shot volume 23.1 (6 fields)"]
+      },
+      "fhConfluence": {
+        "count": 1,
+        "detail": ["FH share ≥55%"]
+      },
+      "scoringN": {
+        "home": 5,
+        "away": 3
+      },
+      "dominantSide": "home",
+      "methodConfidence": 0.95,
+      "rationale": "single-λ (3.94–2.06) high-scoring; DQS 85; λ-basis scoring-rates; HFA 1.10; 5 goal corroboration(s); GOALS-RICH align…",
+      "source": "holistic",
+      "gem": false,
+      "lambda": {
+        "lH": 3.9414524925668983,
+        "lA": 2.0585751104872134,
+        "rho": -0.13,
+        "hfaApplied": true,
+        "hasRealXg": false
+      },
+      "devilsAdvocate": "Counter-case: base-rate context may already be priced; regression-to-mean risk if recent goals came from wasteful finishing; small sample (18 matches); returning attackers could flip the profile. Survives on 10 quantitative corroboration(s) and blended edge 0.9pp over de-vig.",
+      "stakePct": 1.2432006797480641,
+      "greenFlagScore": 0.6666666666666666,
+      "newsEvidence": {
+        "count": 0,
+        "conflicts": 0,
+        "stale": 0,
+        "unverified": 0,
+        "supported": false
+      },
+      "familyLadder": {
+        "family": "DIRECTIONAL",
+        "descentTrail": "G5↓H1↓C1↓D1→directional(half)",
+        "stakeTier": "half",
+        "firstRung": false
+      },
+      "tallyScore": 9.066672187277488,
+      "tallyIndicators": [
+        {
+          "id": "G1-season-mu",
+          "value": "season μ=4.25",
+          "weight": 0.9
+        },
+        {
+          "id": "G2-lambda-mu",
+          "value": "λ total=6.00",
+          "weight": 1
+        },
+        {
+          "id": "G3-ou25",
+          "value": "O2.5 80/80%",
+          "weight": 0.6
+        },
+        {
+          "id": "G4-ou15",
+          "value": "O1.5 90/95%",
+          "weight": 0.6
+        },
+        {
+          "id": "G5-ou35",
+          "value": "O3.5 50/45%",
+          "weight": 0.6
+        },
+        {
+          "id": "G6-xg-mu",
+          "value": "xG μ=4.10",
+          "weight": 0.75
+        },
+        {
+          "id": "G7-h2h-overs",
+          "value": "H2H O2.5=80%",
+          "weight": 0.75
+        },
+        {
+          "id": "G9-md-o15",
+          "value": "MD O1.5 80% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G9b-md-o25",
+          "value": "MD O2.5 80% (n=10)",
+          "weight": 0.8333333333333334
+        },
+        {
+          "id": "G10-sot-volume",
+          "value": "SOT 12.6/m",
+          "weight": 0.6
+        },
+        {
+          "id": "G11-venue-goals",
+          "value": "venue 3.80 g/m",
+          "weight": 0.9
+        },
+        {
+          "id": "LX-line-over",
+          "value": "proj=6.00 vs line 2.5",
+          "weight": 0.7000055206108224
+        }
+      ],
+      "tallyMatched": 12,
+      "tallyTotal": 12,
+      "track": "value",
+      "stakeCapPct": 1.2432006797480641,
+      "odds": 1.22,
+      "conf": "C",
+      "gradeStakePct": 0.5,
+      "bettableByUtc": "2026-10-04T13:15:00.000Z",
+      "stillToPlay": true
+    }
+  ],
+  "slips": null,
+  "slipPolicy": {
+    "mode": "on",
+    "codes": [
+      {
+        "kind": "full-board",
+        "label": "Full Board (12)",
+        "legs": [
+          {
+            "fixture": "Madla v Brodd",
+            "league": "3. Division, Group 4",
+            "leagueFamily": "3. Division, Group 4",
+            "kickoffUtc": "2026-10-04T12:00:00Z",
+            "market": "Home Over 1.5",
+            "marketType": "team_home_over15",
+            "modelProb": 0.5575196606801072,
+            "marketFair": 0.4587912087912088,
+            "odds": 1.95,
+            "corroborationCount": 11,
+            "varianceBand": null,
+            "stakePct": 2,
+            "track": "value",
+            "pivotedFrom": null
+          },
+          {
+            "fixture": "Enyimba v Plateau United",
+            "league": "Premier League",
+            "leagueFamily": "Premier League",
+            "kickoffUtc": "2026-10-04T15:00:00Z",
+            "market": "Goal Bounds - Away 1-3",
+            "marketType": "gb_away_1_3",
+            "modelProb": 0.584442873109625,
+            "marketFair": 0.53475935828877,
+            "odds": 1.87,
+            "corroborationCount": 9,
+            "varianceBand": null,
+            "stakePct": 2,
+            "track": "value",
+            "pivotedFrom": null
+          },
+          {
+            "fixture": "Potenza Calcio v AZ Picerno",
+            "league": "Serie C, Group C",
+            "leagueFamily": "Serie C, Group C",
+            "kickoffUtc": "2026-10-04T18:30:00Z",
+            "market": "Home/Away & Over 2.5",
+            "marketType": "dc12_and_over25",
+            "modelProb": 0.5655961959766688,
+            "marketFair": 0.5181347150259068,
+            "odds": 1.93,
+            "corroborationCount": 9,
+            "varianceBand": null,
+            "stakePct": 2,
+            "track": "value",
+            "pivotedFrom": null
+          },
+          {
+            "fixture": "Baerum SK v Ready Fotball",
+            "league": "3. Division, Group 1",
+            "leagueFamily": "3. Division, Group 1",
+            "kickoffUtc": "2026-10-04T12:00:00Z",
+            "market": "Home Over 1.5",
+            "marketType": "team_home_over15",
+            "modelProb": 0.5237443430868712,
+            "marketFair": 0.4352604637157483,
+            "odds": 2.05,
+            "corroborationCount": 8,
+            "varianceBand": null,
+            "stakePct": 1.754188174478237,
+            "track": "value",
+            "pivotedFrom": null
+          },
+          {
+            "fixture": "San Martin de Tucuman v Gimnasia Y Tiro de Salta",
+            "league": "Primera Nacional",
+            "leagueFamily": "Primera Nacional",
+            "kickoffUtc": "2026-10-04T21:30:00Z",
+            "market": "Goal Bounds - Away 1-3",
+            "marketType": "gb_away_1_3",
+            "modelProb": 0.5533073097196702,
+            "marketFair": 0.5235602094240838,
+            "odds": 1.91,
+            "corroborationCount": 5,
+            "varianceBand": null,
+            "stakePct": 1.5609055374881884,
+            "track": "value",
+            "pivotedFrom": null
+          },
+          {
+            "fixture": "FK Bumprom v FC Minsk 2",
+            "league": "Pervaya Liga",
+            "leagueFamily": "Pervaya Liga",
+            "kickoffUtc": "2026-10-04T12:00:00Z",
+            "market": "Home/Away & Over 2.5",
+            "marketType": "dc12_and_over25",
+            "modelProb": 0.6143078944380448,
+            "marketFair": 0.5882352941176471,
+            "odds": 1.7,
+            "corroborationCount": 9,
+            "varianceBand": null,
+            "stakePct": 1.5829793051670051,
+            "track": "value",
+            "pivotedFrom": null
+          },
+          {
+            "fixture": "Bryne FK v Lyn 1896 FK",
+            "league": "1st Division",
+            "leagueFamily": "1st Division",
+            "kickoffUtc": "2026-10-04T12:30:00Z",
+            "market": "Home/Draw & Over 2.5",
+            "marketType": "dc1x_and_over25",
+            "modelProb": 0.5377376646797857,
+            "marketFair": 0.5154639175257733,
+            "odds": 1.94,
+            "corroborationCount": 9,
+            "varianceBand": null,
+            "stakePct": 1.1492305712442599,
+            "track": "value",
+            "pivotedFrom": null
+          },
+          {
+            "fixture": "FK Javor Ivanjica v FK Borac Cacak",
+            "league": "Prva Liga",
+            "leagueFamily": "Prva Liga",
+            "kickoffUtc": "2026-10-04T14:00:00Z",
+            "market": "Over 2.5 Goals",
+            "marketType": "over25",
+            "modelProb": 0.537189385578911,
+            "marketFair": 0.47470238095238104,
+            "odds": 1.92,
+            "corroborationCount": 10,
+            "varianceBand": null,
+            "stakePct": 0.853359247595358,
+            "track": "value",
+            "pivotedFrom": null
+          },
+          {
+            "fixture": "CD Guastatoya v Aurora FC",
+            "league": "Liga Nacional",
+            "leagueFamily": "Liga Nacional",
+            "kickoffUtc": "2026-10-04T23:00:00Z",
+            "market": "Away or Over 2.5",
+            "marketType": "away_or_over25",
+            "modelProb": 0.6190383573677042,
+            "marketFair": 0.5988023952095809,
+            "odds": 1.67,
+            "corroborationCount": 7,
+            "varianceBand": null,
+            "stakePct": 1.2609722688084308,
+            "track": "value",
+            "pivotedFrom": null
+          },
+          {
+            "fixture": "Chacarita Juniors v CA Patronato Parana",
+            "league": "Primera Nacional",
+            "leagueFamily": "Primera Nacional",
+            "kickoffUtc": "2026-10-04T18:30:00Z",
+            "market": "Goal Bounds - Away 1-3",
+            "marketType": "gb_away_1_3",
+            "modelProb": 0.602417743105665,
+            "marketFair": 0.5847953216374269,
+            "odds": 1.71,
+            "corroborationCount": 6,
+            "varianceBand": null,
+            "stakePct": 1.0610683348833487,
+            "track": "value",
+            "pivotedFrom": null
+          },
+          {
+            "fixture": "CD Quintanar del Rey v CD Villa",
+            "league": "Tercera Federacion, Group 18",
+            "leagueFamily": "Tercera Federacion, Group 18",
+            "kickoffUtc": "2026-10-04T15:30:00Z",
+            "market": "Goal Bounds - Away 1-3",
+            "marketType": "gb_away_1_3",
+            "modelProb": 0.6568988947873007,
+            "marketFair": 0.6369426751592356,
+            "odds": 1.57,
+            "corroborationCount": 5,
+            "varianceBand": null,
+            "stakePct": 1.3741782814062338,
+            "track": "value",
+            "pivotedFrom": null
+          },
+          {
+            "fixture": "FH Hafnarfjordur v IBV Vestmannaeyjar",
+            "league": "Besta deild, Women",
+            "leagueFamily": "Besta deild, Women",
+            "kickoffUtc": "2026-10-04T14:00:00Z",
+            "market": "Over 2.5 Goals",
+            "marketType": "over25",
+            "modelProb": 0.8286394803129369,
+            "marketFair": 0.7907884465261514,
+            "odds": 1.22,
+            "corroborationCount": 11,
+            "varianceBand": null,
+            "stakePct": 1.2432006797480641,
+            "track": "value",
+            "pivotedFrom": null
+          }
+        ],
+        "combinedOdds": 954.4313582909092,
+        "hitProbModel": 0.0019237911841387776,
+        "hitProbFair": 0.0007354461274169914,
+        "evModel": 0.8361266329456503
+      },
+      {
+        "kind": "goals-only",
+        "label": "Goals Only",
+        "legs": [
+          {
+            "fixture": "Madla v Brodd",
+            "league": "3. Division, Group 4",
+            "leagueFamily": "3. Division, Group 4",
+            "kickoffUtc": "2026-10-04T12:00:00Z",
+            "market": "Home Over 1.5",
+            "marketType": "team_home_over15",
+            "modelProb": 0.5575196606801072,
+            "marketFair": 0.4587912087912088,
+            "odds": 1.95,
+            "corroborationCount": 11,
+            "varianceBand": null,
+            "stakePct": 2,
+            "track": "value",
+            "pivotedFrom": null
+          },
+          {
+            "fixture": "Enyimba v Plateau United",
+            "league": "Premier League",
+            "leagueFamily": "Premier League",
+            "kickoffUtc": "2026-10-04T15:00:00Z",
+            "market": "Goal Bounds - Away 1-3",
+            "marketType": "gb_away_1_3",
+            "modelProb": 0.584442873109625,
+            "marketFair": 0.53475935828877,
+            "odds": 1.87,
+            "corroborationCount": 9,
+            "varianceBand": null,
+            "stakePct": 2,
+            "track": "value",
+            "pivotedFrom": null
+          },
+          {
+            "fixture": "Baerum SK v Ready Fotball",
+            "league": "3. Division, Group 1",
+            "leagueFamily": "3. Division, Group 1",
+            "kickoffUtc": "2026-10-04T12:00:00Z",
+            "market": "Home Over 1.5",
+            "marketType": "team_home_over15",
+            "modelProb": 0.5237443430868712,
+            "marketFair": 0.4352604637157483,
+            "odds": 2.05,
+            "corroborationCount": 8,
+            "varianceBand": null,
+            "stakePct": 1.754188174478237,
+            "track": "value",
+            "pivotedFrom": null
+          },
+          {
+            "fixture": "San Martin de Tucuman v Gimnasia Y Tiro de Salta",
+            "league": "Primera Nacional",
+            "leagueFamily": "Primera Nacional",
+            "kickoffUtc": "2026-10-04T21:30:00Z",
+            "market": "Goal Bounds - Away 1-3",
+            "marketType": "gb_away_1_3",
+            "modelProb": 0.5533073097196702,
+            "marketFair": 0.5235602094240838,
+            "odds": 1.91,
+            "corroborationCount": 5,
+            "varianceBand": null,
+            "stakePct": 1.5609055374881884,
+            "track": "value",
+            "pivotedFrom": null
+          },
+          {
+            "fixture": "FK Javor Ivanjica v FK Borac Cacak",
+            "league": "Prva Liga",
+            "leagueFamily": "Prva Liga",
+            "kickoffUtc": "2026-10-04T14:00:00Z",
+            "market": "Over 2.5 Goals",
+            "marketType": "over25",
+            "modelProb": 0.537189385578911,
+            "marketFair": 0.47470238095238104,
+            "odds": 1.92,
+            "corroborationCount": 10,
+            "varianceBand": null,
+            "stakePct": 0.853359247595358,
+            "track": "value",
+            "pivotedFrom": null
+          },
+          {
+            "fixture": "CD Guastatoya v Aurora FC",
+            "league": "Liga Nacional",
+            "leagueFamily": "Liga Nacional",
+            "kickoffUtc": "2026-10-04T23:00:00Z",
+            "market": "Away or Over 2.5",
+            "marketType": "away_or_over25",
+            "modelProb": 0.6190383573677042,
+            "marketFair": 0.5988023952095809,
+            "odds": 1.67,
+            "corroborationCount": 7,
+            "varianceBand": null,
+            "stakePct": 1.2609722688084308,
+            "track": "value",
+            "pivotedFrom": null
+          },
+          {
+            "fixture": "Chacarita Juniors v CA Patronato Parana",
+            "league": "Primera Nacional",
+            "leagueFamily": "Primera Nacional",
+            "kickoffUtc": "2026-10-04T18:30:00Z",
+            "market": "Goal Bounds - Away 1-3",
+            "marketType": "gb_away_1_3",
+            "modelProb": 0.602417743105665,
+            "marketFair": 0.5847953216374269,
+            "odds": 1.71,
+            "corroborationCount": 6,
+            "varianceBand": null,
+            "stakePct": 1.0610683348833487,
+            "track": "value",
+            "pivotedFrom": null
+          },
+          {
+            "fixture": "CD Quintanar del Rey v CD Villa",
+            "league": "Tercera Federacion, Group 18",
+            "leagueFamily": "Tercera Federacion, Group 18",
+            "kickoffUtc": "2026-10-04T15:30:00Z",
+            "market": "Goal Bounds - Away 1-3",
+            "marketType": "gb_away_1_3",
+            "modelProb": 0.6568988947873007,
+            "marketFair": 0.6369426751592356,
+            "odds": 1.57,
+            "corroborationCount": 5,
+            "varianceBand": null,
+            "stakePct": 1.3741782814062338,
+            "track": "value",
+            "pivotedFrom": null
+          },
+          {
+            "fixture": "FH Hafnarfjordur v IBV Vestmannaeyjar",
+            "league": "Besta deild, Women",
+            "leagueFamily": "Besta deild, Women",
+            "kickoffUtc": "2026-10-04T14:00:00Z",
+            "market": "Over 2.5 Goals",
+            "marketType": "over25",
+            "modelProb": 0.8286394803129369,
+            "marketFair": 0.7907884465261514,
+            "odds": 1.22,
+            "corroborationCount": 11,
+            "varianceBand": null,
+            "stakePct": 1.2432006797480641,
+            "track": "value",
+            "pivotedFrom": null
+          }
+        ],
+        "combinedOdds": 149.9466403395541,
+        "hitProbModel": 0.010296625023401784,
+        "hitProbFair": 0.004681217563466986,
+        "evModel": 0.5439443290952801
+      },
+      {
+        "kind": "acca-builder",
+        "label": "ACCA Builder (5)",
+        "legs": [
+          {
+            "fixture": "Enyimba v Plateau United",
+            "league": "Premier League",
+            "leagueFamily": "Premier League",
+            "kickoffUtc": "2026-10-04T15:00:00Z",
+            "market": "Goal Bounds - Away 1-3",
+            "marketType": "gb_away_1_3",
+            "modelProb": 0.584442873109625,
+            "marketFair": 0.53475935828877,
+            "odds": 1.87,
+            "corroborationCount": 9,
+            "varianceBand": null,
+            "stakePct": 2,
+            "track": "value",
+            "pivotedFrom": null
+          },
+          {
+            "fixture": "Potenza Calcio v AZ Picerno",
+            "league": "Serie C, Group C",
+            "leagueFamily": "Serie C, Group C",
+            "kickoffUtc": "2026-10-04T18:30:00Z",
+            "market": "Home/Away & Over 2.5",
+            "marketType": "dc12_and_over25",
+            "modelProb": 0.5655961959766688,
+            "marketFair": 0.5181347150259068,
+            "odds": 1.93,
+            "corroborationCount": 9,
+            "varianceBand": null,
+            "stakePct": 2,
+            "track": "value",
+            "pivotedFrom": null
+          },
+          {
+            "fixture": "Madla v Brodd",
+            "league": "3. Division, Group 4",
+            "leagueFamily": "3. Division, Group 4",
+            "kickoffUtc": "2026-10-04T12:00:00Z",
+            "market": "Home Over 1.5",
+            "marketType": "team_home_over15",
+            "modelProb": 0.5575196606801072,
+            "marketFair": 0.4587912087912088,
+            "odds": 1.95,
+            "corroborationCount": 11,
+            "varianceBand": null,
+            "stakePct": 2,
+            "track": "value",
+            "pivotedFrom": null
+          },
+          {
+            "fixture": "Baerum SK v Ready Fotball",
+            "league": "3. Division, Group 1",
+            "leagueFamily": "3. Division, Group 1",
+            "kickoffUtc": "2026-10-04T12:00:00Z",
+            "market": "Home Over 1.5",
+            "marketType": "team_home_over15",
+            "modelProb": 0.5237443430868712,
+            "marketFair": 0.4352604637157483,
+            "odds": 2.05,
+            "corroborationCount": 8,
+            "varianceBand": null,
+            "stakePct": 1.754188174478237,
+            "track": "value",
+            "pivotedFrom": null
+          },
+          {
+            "fixture": "San Martin de Tucuman v Gimnasia Y Tiro de Salta",
+            "league": "Primera Nacional",
+            "leagueFamily": "Primera Nacional",
+            "kickoffUtc": "2026-10-04T21:30:00Z",
+            "market": "Goal Bounds - Away 1-3",
+            "marketType": "gb_away_1_3",
+            "modelProb": 0.5533073097196702,
+            "marketFair": 0.5235602094240838,
+            "odds": 1.91,
+            "corroborationCount": 5,
+            "varianceBand": null,
+            "stakePct": 1.5609055374881884,
+            "track": "value",
+            "pivotedFrom": null
+          }
+        ],
+        "combinedOdds": 27.556290547499998,
+        "hitProbModel": 0.053406545460970935,
+        "hitProbFair": 0.02896890136888854,
+        "evModel": 0.4716862838607825
+      }
+    ],
+    "legs": [
+      {
+        "fixture": "Madla v Brodd",
+        "league": "3. Division, Group 4",
+        "leagueFamily": "3. Division, Group 4",
+        "kickoffUtc": "2026-10-04T12:00:00Z",
+        "market": "Home Over 1.5",
+        "marketType": "team_home_over15",
+        "modelProb": 0.5575196606801072,
+        "marketFair": 0.4587912087912088,
+        "odds": 1.95,
+        "corroborationCount": 11,
+        "varianceBand": null,
+        "stakePct": 2,
+        "track": "value",
+        "pivotedFrom": null
+      },
+      {
+        "fixture": "Enyimba v Plateau United",
+        "league": "Premier League",
+        "leagueFamily": "Premier League",
+        "kickoffUtc": "2026-10-04T15:00:00Z",
+        "market": "Goal Bounds - Away 1-3",
+        "marketType": "gb_away_1_3",
+        "modelProb": 0.584442873109625,
+        "marketFair": 0.53475935828877,
+        "odds": 1.87,
+        "corroborationCount": 9,
+        "varianceBand": null,
+        "stakePct": 2,
+        "track": "value",
+        "pivotedFrom": null
+      },
+      {
+        "fixture": "Potenza Calcio v AZ Picerno",
+        "league": "Serie C, Group C",
+        "leagueFamily": "Serie C, Group C",
+        "kickoffUtc": "2026-10-04T18:30:00Z",
+        "market": "Home/Away & Over 2.5",
+        "marketType": "dc12_and_over25",
+        "modelProb": 0.5655961959766688,
+        "marketFair": 0.5181347150259068,
+        "odds": 1.93,
+        "corroborationCount": 9,
+        "varianceBand": null,
+        "stakePct": 2,
+        "track": "value",
+        "pivotedFrom": null
+      },
+      {
+        "fixture": "Baerum SK v Ready Fotball",
+        "league": "3. Division, Group 1",
+        "leagueFamily": "3. Division, Group 1",
+        "kickoffUtc": "2026-10-04T12:00:00Z",
+        "market": "Home Over 1.5",
+        "marketType": "team_home_over15",
+        "modelProb": 0.5237443430868712,
+        "marketFair": 0.4352604637157483,
+        "odds": 2.05,
+        "corroborationCount": 8,
+        "varianceBand": null,
+        "stakePct": 1.754188174478237,
+        "track": "value",
+        "pivotedFrom": null
+      },
+      {
+        "fixture": "San Martin de Tucuman v Gimnasia Y Tiro de Salta",
+        "league": "Primera Nacional",
+        "leagueFamily": "Primera Nacional",
+        "kickoffUtc": "2026-10-04T21:30:00Z",
+        "market": "Goal Bounds - Away 1-3",
+        "marketType": "gb_away_1_3",
+        "modelProb": 0.5533073097196702,
+        "marketFair": 0.5235602094240838,
+        "odds": 1.91,
+        "corroborationCount": 5,
+        "varianceBand": null,
+        "stakePct": 1.5609055374881884,
+        "track": "value",
+        "pivotedFrom": null
+      },
+      {
+        "fixture": "FK Bumprom v FC Minsk 2",
+        "league": "Pervaya Liga",
+        "leagueFamily": "Pervaya Liga",
+        "kickoffUtc": "2026-10-04T12:00:00Z",
+        "market": "Home/Away & Over 2.5",
+        "marketType": "dc12_and_over25",
+        "modelProb": 0.6143078944380448,
+        "marketFair": 0.5882352941176471,
+        "odds": 1.7,
+        "corroborationCount": 9,
+        "varianceBand": null,
+        "stakePct": 1.5829793051670051,
+        "track": "value",
+        "pivotedFrom": null
+      },
+      {
+        "fixture": "Bryne FK v Lyn 1896 FK",
+        "league": "1st Division",
+        "leagueFamily": "1st Division",
+        "kickoffUtc": "2026-10-04T12:30:00Z",
+        "market": "Home/Draw & Over 2.5",
+        "marketType": "dc1x_and_over25",
+        "modelProb": 0.5377376646797857,
+        "marketFair": 0.5154639175257733,
+        "odds": 1.94,
+        "corroborationCount": 9,
+        "varianceBand": null,
+        "stakePct": 1.1492305712442599,
+        "track": "value",
+        "pivotedFrom": null
+      },
+      {
+        "fixture": "FK Javor Ivanjica v FK Borac Cacak",
+        "league": "Prva Liga",
+        "leagueFamily": "Prva Liga",
+        "kickoffUtc": "2026-10-04T14:00:00Z",
+        "market": "Over 2.5 Goals",
+        "marketType": "over25",
+        "modelProb": 0.537189385578911,
+        "marketFair": 0.47470238095238104,
+        "odds": 1.92,
+        "corroborationCount": 10,
+        "varianceBand": null,
+        "stakePct": 0.853359247595358,
+        "track": "value",
+        "pivotedFrom": null
+      },
+      {
+        "fixture": "CD Guastatoya v Aurora FC",
+        "league": "Liga Nacional",
+        "leagueFamily": "Liga Nacional",
+        "kickoffUtc": "2026-10-04T23:00:00Z",
+        "market": "Away or Over 2.5",
+        "marketType": "away_or_over25",
+        "modelProb": 0.6190383573677042,
+        "marketFair": 0.5988023952095809,
+        "odds": 1.67,
+        "corroborationCount": 7,
+        "varianceBand": null,
+        "stakePct": 1.2609722688084308,
+        "track": "value",
+        "pivotedFrom": null
+      },
+      {
+        "fixture": "Chacarita Juniors v CA Patronato Parana",
+        "league": "Primera Nacional",
+        "leagueFamily": "Primera Nacional",
+        "kickoffUtc": "2026-10-04T18:30:00Z",
+        "market": "Goal Bounds - Away 1-3",
+        "marketType": "gb_away_1_3",
+        "modelProb": 0.602417743105665,
+        "marketFair": 0.5847953216374269,
+        "odds": 1.71,
+        "corroborationCount": 6,
+        "varianceBand": null,
+        "stakePct": 1.0610683348833487,
+        "track": "value",
+        "pivotedFrom": null
+      },
+      {
+        "fixture": "CD Quintanar del Rey v CD Villa",
+        "league": "Tercera Federacion, Group 18",
+        "leagueFamily": "Tercera Federacion, Group 18",
+        "kickoffUtc": "2026-10-04T15:30:00Z",
+        "market": "Goal Bounds - Away 1-3",
+        "marketType": "gb_away_1_3",
+        "modelProb": 0.6568988947873007,
+        "marketFair": 0.6369426751592356,
+        "odds": 1.57,
+        "corroborationCount": 5,
+        "varianceBand": null,
+        "stakePct": 1.3741782814062338,
+        "track": "value",
+        "pivotedFrom": null
+      },
+      {
+        "fixture": "FH Hafnarfjordur v IBV Vestmannaeyjar",
+        "league": "Besta deild, Women",
+        "leagueFamily": "Besta deild, Women",
+        "kickoffUtc": "2026-10-04T14:00:00Z",
+        "market": "Over 2.5 Goals",
+        "marketType": "over25",
+        "modelProb": 0.8286394803129369,
+        "marketFair": 0.7907884465261514,
+        "odds": 1.22,
+        "corroborationCount": 11,
+        "varianceBand": null,
+        "stakePct": 1.2432006797480641,
+        "track": "value",
+        "pivotedFrom": null
+      },
+      {
+        "fixture": "Madla v Brodd",
+        "league": "3. Division, Group 4",
+        "leagueFamily": "3. Division, Group 4",
+        "kickoffUtc": "2026-10-04T12:00:00Z",
+        "market": "Home Over 1.5",
+        "marketType": "team_home_over15",
+        "modelProb": 0.5575196606801072,
+        "marketFair": 0.4587912087912088,
+        "odds": 1.95,
+        "corroborationCount": 11,
+        "varianceBand": null,
+        "stakePct": 2,
+        "track": "value",
+        "pivotedFrom": null
+      },
+      {
+        "fixture": "Enyimba v Plateau United",
+        "league": "Premier League",
+        "leagueFamily": "Premier League",
+        "kickoffUtc": "2026-10-04T15:00:00Z",
+        "market": "Goal Bounds - Away 1-3",
+        "marketType": "gb_away_1_3",
+        "modelProb": 0.584442873109625,
+        "marketFair": 0.53475935828877,
+        "odds": 1.87,
+        "corroborationCount": 9,
+        "varianceBand": null,
+        "stakePct": 2,
+        "track": "value",
+        "pivotedFrom": null
+      },
+      {
+        "fixture": "Baerum SK v Ready Fotball",
+        "league": "3. Division, Group 1",
+        "leagueFamily": "3. Division, Group 1",
+        "kickoffUtc": "2026-10-04T12:00:00Z",
+        "market": "Home Over 1.5",
+        "marketType": "team_home_over15",
+        "modelProb": 0.5237443430868712,
+        "marketFair": 0.4352604637157483,
+        "odds": 2.05,
+        "corroborationCount": 8,
+        "varianceBand": null,
+        "stakePct": 1.754188174478237,
+        "track": "value",
+        "pivotedFrom": null
+      },
+      {
+        "fixture": "San Martin de Tucuman v Gimnasia Y Tiro de Salta",
+        "league": "Primera Nacional",
+        "leagueFamily": "Primera Nacional",
+        "kickoffUtc": "2026-10-04T21:30:00Z",
+        "market": "Goal Bounds - Away 1-3",
+        "marketType": "gb_away_1_3",
+        "modelProb": 0.5533073097196702,
+        "marketFair": 0.5235602094240838,
+        "odds": 1.91,
+        "corroborationCount": 5,
+        "varianceBand": null,
+        "stakePct": 1.5609055374881884,
+        "track": "value",
+        "pivotedFrom": null
+      },
+      {
+        "fixture": "FK Javor Ivanjica v FK Borac Cacak",
+        "league": "Prva Liga",
+        "leagueFamily": "Prva Liga",
+        "kickoffUtc": "2026-10-04T14:00:00Z",
+        "market": "Over 2.5 Goals",
+        "marketType": "over25",
+        "modelProb": 0.537189385578911,
+        "marketFair": 0.47470238095238104,
+        "odds": 1.92,
+        "corroborationCount": 10,
+        "varianceBand": null,
+        "stakePct": 0.853359247595358,
+        "track": "value",
+        "pivotedFrom": null
+      },
+      {
+        "fixture": "CD Guastatoya v Aurora FC",
+        "league": "Liga Nacional",
+        "leagueFamily": "Liga Nacional",
+        "kickoffUtc": "2026-10-04T23:00:00Z",
+        "market": "Away or Over 2.5",
+        "marketType": "away_or_over25",
+        "modelProb": 0.6190383573677042,
+        "marketFair": 0.5988023952095809,
+        "odds": 1.67,
+        "corroborationCount": 7,
+        "varianceBand": null,
+        "stakePct": 1.2609722688084308,
+        "track": "value",
+        "pivotedFrom": null
+      },
+      {
+        "fixture": "Chacarita Juniors v CA Patronato Parana",
+        "league": "Primera Nacional",
+        "leagueFamily": "Primera Nacional",
+        "kickoffUtc": "2026-10-04T18:30:00Z",
+        "market": "Goal Bounds - Away 1-3",
+        "marketType": "gb_away_1_3",
+        "modelProb": 0.602417743105665,
+        "marketFair": 0.5847953216374269,
+        "odds": 1.71,
+        "corroborationCount": 6,
+        "varianceBand": null,
+        "stakePct": 1.0610683348833487,
+        "track": "value",
+        "pivotedFrom": null
+      },
+      {
+        "fixture": "CD Quintanar del Rey v CD Villa",
+        "league": "Tercera Federacion, Group 18",
+        "leagueFamily": "Tercera Federacion, Group 18",
+        "kickoffUtc": "2026-10-04T15:30:00Z",
+        "market": "Goal Bounds - Away 1-3",
+        "marketType": "gb_away_1_3",
+        "modelProb": 0.6568988947873007,
+        "marketFair": 0.6369426751592356,
+        "odds": 1.57,
+        "corroborationCount": 5,
+        "varianceBand": null,
+        "stakePct": 1.3741782814062338,
+        "track": "value",
+        "pivotedFrom": null
+      },
+      {
+        "fixture": "FH Hafnarfjordur v IBV Vestmannaeyjar",
+        "league": "Besta deild, Women",
+        "leagueFamily": "Besta deild, Women",
+        "kickoffUtc": "2026-10-04T14:00:00Z",
+        "market": "Over 2.5 Goals",
+        "marketType": "over25",
+        "modelProb": 0.8286394803129369,
+        "marketFair": 0.7907884465261514,
+        "odds": 1.22,
+        "corroborationCount": 11,
+        "varianceBand": null,
+        "stakePct": 1.2432006797480641,
+        "track": "value",
+        "pivotedFrom": null
+      },
+      {
+        "fixture": "Enyimba v Plateau United",
+        "league": "Premier League",
+        "leagueFamily": "Premier League",
+        "kickoffUtc": "2026-10-04T15:00:00Z",
+        "market": "Goal Bounds - Away 1-3",
+        "marketType": "gb_away_1_3",
+        "modelProb": 0.584442873109625,
+        "marketFair": 0.53475935828877,
+        "odds": 1.87,
+        "corroborationCount": 9,
+        "varianceBand": null,
+        "stakePct": 2,
+        "track": "value",
+        "pivotedFrom": null
+      },
+      {
+        "fixture": "Potenza Calcio v AZ Picerno",
+        "league": "Serie C, Group C",
+        "leagueFamily": "Serie C, Group C",
+        "kickoffUtc": "2026-10-04T18:30:00Z",
+        "market": "Home/Away & Over 2.5",
+        "marketType": "dc12_and_over25",
+        "modelProb": 0.5655961959766688,
+        "marketFair": 0.5181347150259068,
+        "odds": 1.93,
+        "corroborationCount": 9,
+        "varianceBand": null,
+        "stakePct": 2,
+        "track": "value",
+        "pivotedFrom": null
+      },
+      {
+        "fixture": "Madla v Brodd",
+        "league": "3. Division, Group 4",
+        "leagueFamily": "3. Division, Group 4",
+        "kickoffUtc": "2026-10-04T12:00:00Z",
+        "market": "Home Over 1.5",
+        "marketType": "team_home_over15",
+        "modelProb": 0.5575196606801072,
+        "marketFair": 0.4587912087912088,
+        "odds": 1.95,
+        "corroborationCount": 11,
+        "varianceBand": null,
+        "stakePct": 2,
+        "track": "value",
+        "pivotedFrom": null
+      },
+      {
+        "fixture": "Baerum SK v Ready Fotball",
+        "league": "3. Division, Group 1",
+        "leagueFamily": "3. Division, Group 1",
+        "kickoffUtc": "2026-10-04T12:00:00Z",
+        "market": "Home Over 1.5",
+        "marketType": "team_home_over15",
+        "modelProb": 0.5237443430868712,
+        "marketFair": 0.4352604637157483,
+        "odds": 2.05,
+        "corroborationCount": 8,
+        "varianceBand": null,
+        "stakePct": 1.754188174478237,
+        "track": "value",
+        "pivotedFrom": null
+      },
+      {
+        "fixture": "San Martin de Tucuman v Gimnasia Y Tiro de Salta",
+        "league": "Primera Nacional",
+        "leagueFamily": "Primera Nacional",
+        "kickoffUtc": "2026-10-04T21:30:00Z",
+        "market": "Goal Bounds - Away 1-3",
+        "marketType": "gb_away_1_3",
+        "modelProb": 0.5533073097196702,
+        "marketFair": 0.5235602094240838,
+        "odds": 1.91,
+        "corroborationCount": 5,
+        "varianceBand": null,
+        "stakePct": 1.5609055374881884,
+        "track": "value",
+        "pivotedFrom": null
+      }
+    ],
+    "omissions": ["dc-only: no full-time 1X/12/X2 rows today"]
+  },
+  "noBet": false
+}

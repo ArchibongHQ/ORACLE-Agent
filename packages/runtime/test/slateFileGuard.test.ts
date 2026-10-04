@@ -1,0 +1,312 @@
+// [2026-10-04] `.tmp/top39_final_{date}.json` had TWO writers in the same run.
+//
+// `runUnifiedBatchOnce` awaits `deliverOracleBetCandidates`, which wrote the
+// slate, and then fires `afterBatch` = `sendDailyFixtureReport`, which runs
+// `runTop39Pipeline`, which wrote the SAME path again. The batch's write was
+// always the one that lost.
+//
+// The payloads were not equivalent either: the batch's shipped `selectedTop39`
+// with `odds`/`kickoff`/`stakePct` aliases and none of `slipPolicy`,
+// `bookingCodes`, `validationHarness`, `webGate` or `kickoffGate`; the
+// pipeline's is the superset. So the artifact's contents depended on statement
+// order rather than on a decision.
+//
+// And the 2026-08-21 empty-slate clobber guard was attached to the batch's
+// write — protecting a file that was overwritten moments later — while the
+// pipeline's write, the one that survives, had no guard at all. So a re-run that
+// found every fixture kicked off could still destroy the day's board.
+//
+// These tests pin the invariant (one writer) and the guard's behaviour.
+
+import {
+  mkdtempSync,
+  readFileSync as read,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import {
+  countSelectedRows,
+  preservedBoardCaption,
+  readPreservedCaption,
+  restoreSlateBackup,
+  shouldPreservePreviousSlate,
+  slateBackupPath,
+  writeSlateGuarded,
+} from "../src/slateFileGuard.js";
+
+/** Repo root, resolved from THIS FILE rather than `process.cwd()`. Vitest runs
+ *  the suite from the package directory when the whole workspace is under test but
+ *  from the repo root when the file is run alone, so a cwd-relative path makes
+ *  these source assertions pass in isolation and fail in CI — the worst possible
+ *  failure mode for a test whose entire job is to notice a file is not where it
+ *  should be. */
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+
+function tmpDir(): string {
+  return mkdtempSync(join(tmpdir(), "slate-guard-"));
+}
+
+const GOOD = JSON.stringify({ selectedTop39: [{ id: 1 }, { id: 2 }, { id: 3 }] }, null, 2);
+const EMPTY = JSON.stringify({ selectedTop39: [] }, null, 2);
+
+describe("slateFileGuard — the 2026-08-21 empty-slate clobber guard", () => {
+  it("keeps a good slate when a re-run produces nothing", () => {
+    const d = tmpDir();
+    try {
+      const p = join(d, "top39_final_2026-10-04.json");
+      writeFileSync(p, GOOD, "utf8");
+
+      const res = writeSlateGuarded(p, () => EMPTY, 0);
+
+      expect(res.preserved).toBe(true);
+      expect(res.written).toBe(false);
+      expect(readFileSync(p, "utf8")).toBe(GOOD);
+      expect(countSelectedRows(p)).toBe(3);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  it("writes an empty slate when there is nothing good to preserve", () => {
+    // First run of the day, or every fixture legitimately kicked off. An empty
+    // board is a valid NO-BET day (owner ruling R1) and must be allowed to land.
+    const d = tmpDir();
+    try {
+      const p = join(d, "top39_final_2026-10-04.json");
+      const res = writeSlateGuarded(p, () => EMPTY, 0);
+      expect(res).toEqual({ written: true, preserved: false });
+      expect(countSelectedRows(p)).toBe(0);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  it("lets a non-empty re-run replace a smaller one", () => {
+    // The guard must not become a stickiness hack: a genuinely better slate for
+    // the same date has to be able to land.
+    const d = tmpDir();
+    try {
+      const p = join(d, "top39_final_2026-10-04.json");
+      writeFileSync(p, GOOD, "utf8");
+      const bigger = JSON.stringify({ selectedTop39: [{ id: 1 }, { id: 2 }] }, null, 2);
+      const res = writeSlateGuarded(p, () => bigger, 2);
+      expect(res).toEqual({ written: true, preserved: false });
+      expect(countSelectedRows(p)).toBe(2);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  it("an empty run cannot clobber a good slate twice in a row", () => {
+    // The second empty run must still find the good slate, not the backup it
+    // consumed, or a third run would be free to write the empty one.
+    const d = tmpDir();
+    try {
+      const p = join(d, "top39_final_2026-10-04.json");
+      writeFileSync(p, GOOD, "utf8");
+      writeSlateGuarded(p, () => EMPTY, 0);
+      const second = writeSlateGuarded(p, () => EMPTY, 0);
+      expect(second.preserved).toBe(true);
+      expect(readFileSync(p, "utf8")).toBe(GOOD);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  it("treats an unreadable previous file as unknown, not as empty", () => {
+    // -1 means "cannot tell". If that read as 0 the guard would try to restore
+    // from a backup of garbage.
+    const d = tmpDir();
+    try {
+      const p = join(d, "top39_final_2026-10-04.json");
+      writeFileSync(p, "{not json", "utf8");
+      expect(countSelectedRows(p)).toBe(-1);
+      expect(shouldPreservePreviousSlate(p, 0, countSelectedRows(p))).toBe(false);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  it("counts each of the three row shapes the artifact has carried", () => {
+    const d = tmpDir();
+    try {
+      for (const [name, body, want] of [
+        ["selected.json", { selected: [1, 2] }, 2],
+        ["selectedTop39.json", { selectedTop39: [1, 2, 3] }, 3],
+        ["candidates.json", { candidates: [1] }, 1],
+        ["unknown.json", { somethingElse: [1, 2] }, -1],
+      ] as const) {
+        const p = join(d, name);
+        writeFileSync(p, JSON.stringify(body), "utf8");
+        expect(countSelectedRows(p)).toBe(want);
+      }
+      expect(countSelectedRows(join(d, "absent.json"))).toBe(-1);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  it("restores nothing when there is no good backup", () => {
+    const d = tmpDir();
+    try {
+      const p = join(d, "top39_final_2026-10-04.json");
+      writeFileSync(p, GOOD, "utf8");
+      expect(restoreSlateBackup(p)).toBe(false);
+      expect(readFileSync(p, "utf8")).toBe(GOOD);
+      expect(slateBackupPath(p)).toBe(`${p}.prev`);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("one owner for top39_final_{date}.json", () => {
+  const PIPELINE = "packages/runtime/src/top39Pipeline.ts";
+  const BATCH = "apps/worker/src/oracleBetCandidates.ts";
+  const src = (rel: string): string => read(join(REPO, rel), "utf8");
+
+  /** The pipeline writes the slate path TWICE on purpose: once for the renderer,
+   *  then again with the caption/no-bet/slips attached so the acceptance oracle
+   *  and the renderer read the same string. Two sequential writes in ONE module
+   *  are a deliberate two-stage publish, not the two-writer bug. So the invariant
+   *  is not "one write call" — it is "one module persists it, and every write
+   *  goes through the clobber guard". */
+  it("the pipeline persists the slate only through the guard", () => {
+    const pipeline = src(PIPELINE);
+    expect(pipeline).toContain("writeSlateGuarded(");
+    // Any bare write straight onto the slate path bypasses the guard. This is the
+    // real hole the first version of this test found: the second (delivery)
+    // write was unguarded, so an empty run would restore the good slate and then
+    // immediately overwrite it with the empty payload.
+    expect(pipeline).not.toMatch(/writeFileSync\(\s*jsonPath/);
+  });
+
+  it("the worker batch no longer persists the slate at all", () => {
+    const batch = src(BATCH);
+    // Every remaining mention of the slate path is a READ: the CLV ledger and the
+    // telemetry summaries consume the board. A reader is legitimate; a writer is
+    // the bug. So assert each mention is inside a readFileSync.
+    const mentions = batch.match(/top39JsonPath\([^)]*\)/g) ?? [];
+    expect(mentions.length).toBeGreaterThan(0); // it is still read
+    for (const line of batch.split("\n")) {
+      if (!line.includes("top39JsonPath(")) continue;
+      if (/^\s*(\/\/|\*|\/\*)/.test(line)) continue; // prose about it
+      if (/function\s+top39JsonPath/.test(line)) continue; // the path helper itself
+      expect(line).toMatch(/readFileSync\(/);
+    }
+  });
+
+  it("nothing else in the worker claims to write the slate path", () => {
+    // The batch no longer imports the filesystem verbs a persistence would need.
+    const batch = src(BATCH);
+    expect(batch).not.toContain("mkdirSync");
+    expect(batch).not.toContain("renameSync");
+  });
+
+  it("no module under apps/*/src or packages/*/src other than the pipeline defines AND writes the slate path", () => {
+    const walk = (dir: string, out: string[] = []): string[] => {
+      for (const name of readdirSync(dir)) {
+        if (name === "node_modules" || name === "dist") continue;
+        const full = join(dir, name);
+        if (statSync(full).isDirectory()) walk(full, out);
+        else if (/\.(ts|mts)$/.test(name) && !name.endsWith(".d.ts")) out.push(full);
+      }
+      return out;
+    };
+    const roots: string[] = [];
+    for (const top of ["apps", "packages"]) {
+      for (const pkg of readdirSync(join(REPO, top))) {
+        const srcDir = join(REPO, top, pkg, "src");
+        try {
+          if (statSync(srcDir).isDirectory()) roots.push(srcDir);
+        } catch {
+          /* no src dir */
+        }
+      }
+    }
+    const DEFINES_SLATE_PATH = /join\([^)]*top39_final_\$\{[^}]+\}\.json/;
+    // A write verb whose TARGET is the slate path (by helper, by the usual
+    // variable names, or inline). Other writes (e.g. the CLV ledger) are fine.
+    const WRITES_SLATE =
+      /\b(writeFileSync|renameSync|copyFileSync|appendFileSync|writeSlateGuarded)\(\s*(top39JsonPath\(|jsonPath\b|slatePath\b|[^)]*top39_final_)/;
+    const definers: string[] = [];
+    for (const file of roots.flatMap((r) => walk(r))) {
+      const code = read(file, "utf8")
+        .split(/\r?\n/)
+        .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
+        .join("\n");
+      if (!DEFINES_SLATE_PATH.test(code)) continue;
+      const rel = file
+        .slice(REPO.length + 1)
+        .split("\\")
+        .join("/");
+      definers.push(rel);
+      // The pipeline is the one owner; any other definer of the path is a reader.
+      if (rel !== PIPELINE)
+        expect(code, `${rel} must not write the slate`).not.toMatch(WRITES_SLATE);
+    }
+    expect(definers).toContain(PIPELINE);
+  });
+});
+
+describe("preserved board — caption coherence (empty re-run kept the good slate)", () => {
+  it("readPreservedCaption returns the earlier run's delivery.caption", () => {
+    const d = tmpDir();
+    try {
+      const p = join(d, "top39_final_2026-10-04.json");
+      writeFileSync(
+        p,
+        JSON.stringify({ selectedTop39: [{ id: 1 }], delivery: { caption: "39 picks today" } }),
+        "utf8"
+      );
+      expect(readPreservedCaption(p)).toBe("39 picks today");
+      writeFileSync(p, JSON.stringify({ selectedTop39: [{ id: 1 }] }), "utf8");
+      expect(readPreservedCaption(p)).toBeNull();
+      expect(readPreservedCaption(join(d, "missing.json"))).toBeNull();
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  it("preservedBoardCaption states the preservation and never says NO-BET", () => {
+    const c = preservedBoardCaption("2026-10-04", "39 picks today");
+    expect(c).toContain("Board preserved (2026-10-04)");
+    expect(c).toContain("39 picks today");
+    expect(c).not.toMatch(/NO[- ]BET/i);
+    expect(preservedBoardCaption("2026-10-04", null)).toContain("Board preserved");
+  });
+
+  it("end to end: an empty re-run keeps the file, and its caption is the earlier one", () => {
+    const d = tmpDir();
+    try {
+      const p = join(d, "top39_final_2026-10-04.json");
+      writeFileSync(
+        p,
+        JSON.stringify({ selectedTop39: [{ id: 1 }], delivery: { caption: "earlier caption" } }),
+        "utf8"
+      );
+      const r = writeSlateGuarded(p, () => EMPTY, 0);
+      expect(r.preserved).toBe(true);
+      expect(preservedBoardCaption("2026-10-04", readPreservedCaption(p))).toContain(
+        "earlier caption"
+      );
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  it("the pipeline wires the preserved state into caption and return value", () => {
+    const pipeline = read(join(REPO, PIPELINE_PATH), "utf8");
+    expect(pipeline).toContain("preservedBoardCaption(date, readPreservedCaption(jsonPath))");
+    expect(pipeline).toMatch(/noBet:\s*noBet && !boardPreserved/);
+  });
+});
+
+const PIPELINE_PATH = "packages/runtime/src/top39Pipeline.ts";

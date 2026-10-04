@@ -9,6 +9,7 @@ import {
   engineInputsPath,
   parseEngineMode,
   resolveEngineMode,
+  resolveEngineTimeoutMs,
   writeEngineInputs,
 } from "../src/engineSeam.js";
 import { SLATE_RUNTIME_OWNED_KEYS } from "../src/slateKeyMap.js";
@@ -285,12 +286,16 @@ describe("golden TS slate snapshot ↔ schema", () => {
 });
 
 describe("ORACLE_ENGINE flag", () => {
-  it("defaults to ts and refuses to promote on a typo", () => {
+  it("defaults to shadow (P8) when unset, and refuses to promote on a typo", () => {
+    // parseEngineMode is the RAW-string parser: an absent/garbage string is ts.
+    // resolveEngineMode owns the unset-flag default, which P8 moved to shadow.
     expect(parseEngineMode(undefined)).toBe("ts");
     expect(parseEngineMode("")).toBe("ts");
     expect(parseEngineMode("on")).toBe("ts");
     expect(parseEngineMode("PYTHON ")).toBe("python");
-    expect(resolveEngineMode({}).mode).toBe("ts");
+    expect(resolveEngineMode({}).mode).toBe("shadow");
+    expect(resolveEngineMode({}).source).toContain("default shadow");
+    expect(resolveEngineMode({ ORACLE_ENGINE: "  " }).mode).toBe("shadow");
     expect(resolveEngineMode({ ORACLE_ENGINE: "pythno" }).mode).toBe("ts");
     expect(resolveEngineMode({ ORACLE_ENGINE: "pythno" }).source).toContain("unrecognised");
   });
@@ -301,6 +306,14 @@ describe("ORACLE_ENGINE flag", () => {
     // deliberate downgrade rather than an alias.
     expect(resolveEngineMode({ ORACLE_PYTHON_ENGINE: "on" }).mode).toBe("shadow");
     expect(resolveEngineMode({ ORACLE_PYTHON_ENGINE: "off" }).mode).toBe("ts");
+  });
+
+  it("resolveEngineTimeoutMs: env wins; shadow 5 min, python 15 min; junk ignored", () => {
+    expect(resolveEngineTimeoutMs({}, "shadow")).toBe(5 * 60_000);
+    expect(resolveEngineTimeoutMs({}, "python")).toBe(15 * 60_000);
+    expect(resolveEngineTimeoutMs({ ORACLE_ENGINE_TIMEOUT_MS: "90000" }, "python")).toBe(90_000);
+    expect(resolveEngineTimeoutMs({ ORACLE_ENGINE_TIMEOUT_MS: "abc" }, "shadow")).toBe(5 * 60_000);
+    expect(resolveEngineTimeoutMs({ ORACLE_ENGINE_TIMEOUT_MS: "-5" }, "shadow")).toBe(5 * 60_000);
   });
 
   it("lets an explicit ORACLE_ENGINE win over the legacy flag", () => {

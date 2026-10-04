@@ -12,6 +12,11 @@
  * Usage (repo root):
  *   pnpm replay:golden
  *   node packages/runtime/scripts/replay_golden.mjs [sidecarPath] [date]
+ *   node packages/runtime/scripts/replay_golden.mjs --date 2026-10-03
+ *
+ * `--date <d>` selects a registered golden day (GOLDEN_DAYS): its sidecar, its
+ * frozen clock and its output dir. With no `--date` the 2026-10-02 behaviour is
+ * unchanged (positional sidecarPath/date still work).
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -24,10 +29,21 @@ const runtime = await import(
   pathToFileURL(join(ROOT, "packages", "runtime", "dist", "index.js")).href
 );
 
-const sidecar = process.argv[2] ?? runtime.GOLDEN_SIDECAR_PATH;
-const date = process.argv[3] ?? runtime.GOLDEN_DATE;
+const argv = process.argv.slice(2);
+const di = argv.indexOf("--date");
+const flagDate = di >= 0 ? argv[di + 1] : undefined;
+if (di >= 0 && !flagDate) {
+  console.error("[replay] --date needs a value (YYYY-MM-DD)");
+  process.exit(2);
+}
+if (di >= 0) argv.splice(di, 2);
+const day = flagDate ? runtime.goldenDay(flagDate) : undefined;
 
-const index = runtime.buildGoldenIndex(sidecar);
+const sidecar = argv[0] ?? day?.sidecarPath ?? runtime.GOLDEN_SIDECAR_PATH;
+const date = argv[1] ?? day?.date ?? runtime.GOLDEN_DATE;
+const nowUtc = day?.nowUtc ?? runtime.GOLDEN_NOW_UTC;
+
+const index = runtime.buildGoldenIndex(sidecar, date);
 console.log(`[replay] golden sidecar ${sidecar}`);
 console.log(`[replay] ${index.events.length} events, date ${index.date}`);
 
@@ -37,6 +53,10 @@ mkdirSync(outDir, { recursive: true });
 // Booking is a Playwright/browser side effect and Telegram is a network call:
 // both are hard-off for a replay (the artifacts are the point, not the code).
 process.env.ENABLE_SPORTYBET_BOOKING = "false";
+// [2026-10-04 P8] The replay stays HERMETIC: `ts` (no Python spawn) unless the
+// caller explicitly sets ORACLE_ENGINE. The default flag is `shadow`, which would
+// otherwise make a replay wait on (and depend on) the Python engine.
+if (!process.env.ORACLE_ENGINE?.trim()) process.env.ORACLE_ENGINE = "ts";
 
 const started = Date.now();
 const result = await runtime.runTop39Pipeline({
@@ -44,12 +64,12 @@ const result = await runtime.runTop39Pipeline({
   root: ROOT,
   index,
   outDir,
-  nowUtc: new Date(runtime.GOLDEN_NOW_UTC),
-  // [2026-10-03 P0 — engine-merge seam] The frozen sidecar path AND clock are
-  // now stated explicitly. Without this the engine inputs file recorded
-  // "sidecar" as its source and the host clock, so a "golden" replay was
-  // quietly a live-shaped run — the exact drift plan §4.2 calls out.
-  sidecarPath: sidecar,
+  // [2026-10-03 P0 / 2026-10-04 P8 — engine-merge seam] The frozen sidecar path,
+  // the frozen clock AND analyst "replay" are stated explicitly, so a Python spawn
+  // gets `--sidecar <golden> --now <GOLDEN_NOW_UTC> --analyst replay`. Without
+  // them a replay silently used the live sidecar and the host clock — the exact
+  // drift plan §4.2 calls out.
+  ...runtime.goldenEngineOpts(sidecar, nowUtc),
 });
 
 if (!result) {
@@ -85,7 +105,7 @@ const baselineRows = rows.map((r, i) => ({
 }));
 const baseline = {
   date,
-  nowUtc: runtime.GOLDEN_NOW_UTC,
+  nowUtc,
   generatedBy: "pnpm replay:golden (unmodified code = baseline)",
   fixturesAnalyzed: board.fixturesAnalyzed ?? null,
   viableCount: board.viableCount ?? null,
@@ -108,7 +128,7 @@ writeFileSync(join(outDir, "baseline.json"), `${JSON.stringify(baseline, null, 2
 
 const summary = {
   date,
-  nowUtc: runtime.GOLDEN_NOW_UTC,
+  nowUtc,
   sidecar,
   elapsedMs: Date.now() - started,
   fixturesAnalyzed: board.fixturesAnalyzed ?? null,

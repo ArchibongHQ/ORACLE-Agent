@@ -57,6 +57,7 @@ export {
 } from "./dailyStore.js";
 export type { DnbInput, DnbVerdict } from "./dnbDetector.js";
 export { evaluateDnb } from "./dnbDetector.js";
+export { runDisplaySlate } from "./engineDisplaySlate.js";
 export type { EngineInputsArgs, EngineInputsFile, EngineMode } from "./engineSeam.js";
 // [2026-10-03 P0 — engine-merge seam] The ORACLE_ENGINE flag and the inputs-file
 // writer the Python engine is spawned with. Exported from the barrel so the
@@ -66,14 +67,50 @@ export type { EngineInputsArgs, EngineInputsFile, EngineMode } from "./engineSea
 export {
   buildEngineInputs,
   ENGINE_MODE_ENV,
+  ENGINE_PYTHON_TIMEOUT_MS,
+  ENGINE_SHADOW_TIMEOUT_MS,
+  ENGINE_TIMEOUT_ENV,
   engineInputsPath,
   engineOutDir,
   engineSlatePath,
   LEGACY_ENGINE_MODE_ENV,
   parseEngineMode,
   resolveEngineMode,
+  resolveEngineTimeoutMs,
   writeEngineInputs,
 } from "./engineSeam.js";
+// [2026-10-04 P8 — engine-merge TS seam] The ONE facade every board caller uses
+// to get a slate (ts | shadow | python) + the shadow-diff writer.
+export type {
+  AnalystMode,
+  EngineChild,
+  EngineFailureCause,
+  EngineMeta,
+  EngineRunRecord,
+  EngineSlateRun,
+  EngineSlateStamp,
+  EngineSpawnResult,
+  EngineValidation,
+  PythonEngineSlate,
+  RunEngineSlateOpts,
+  SlateResult,
+  SpawnFn,
+  SpawnPythonEngineOpts,
+} from "./engineSlate.js";
+export {
+  contractViolations,
+  ENGINE_CAUSE_DETAIL_MAX,
+  ENGINE_DEFAULT_TIMEOUT_MS,
+  ENGINE_TAIL_BYTES,
+  // Aliased: `killProcessTree` is already this barrel's name for fixtures.ts's own
+  // (different) process-tree killer.
+  killProcessTree as killEngineProcessTree,
+  PYTHON_EXIT_MEANING,
+  pythonSlateToResult,
+  runEngineSlate,
+  spawnPythonEngine,
+  validateEngineSlate,
+} from "./engineSlate.js";
 export type { GoalsV3Config } from "./env.js";
 export {
   buildConfig,
@@ -177,8 +214,12 @@ export {
   buildGoldenIndex,
   GOLDEN_AS_SHIPPED_PATH,
   GOLDEN_DATE,
+  GOLDEN_DAYS,
   GOLDEN_NOW_UTC,
   GOLDEN_SIDECAR_PATH,
+  type GoldenDay,
+  goldenDay,
+  goldenEngineOpts,
   loadGoldenRecords,
   loadGoldenSidecar,
 } from "./goldenReplay.js";
@@ -341,6 +382,14 @@ export {
   pickSafestGoalsLeg,
   selectGoalsAccumulator,
 } from "./selectGoals.js";
+export type {
+  ShadowDiff,
+  ShadowDiffCtx,
+  ShadowFixtureSplit,
+  ShadowPair,
+  ShadowRow,
+} from "./shadowDiff.js";
+export { diffSlates, shadowDiffPath, writeShadowDiff } from "./shadowDiff.js";
 export type { SharpFeedContext, SharpOddsRecord } from "./sharpFeed.js";
 export {
   computeSharpFeedCoverage,
@@ -349,6 +398,24 @@ export {
   SHARP_ODDS_STORAGE_KEY,
   sharpOddsRecordId,
 } from "./sharpFeed.js";
+export {
+  type AdaptedShippedRows,
+  adaptShippedRows,
+  formatShippedBankers,
+  loadShippedSlate,
+  type ShippedSlate,
+  type ShippedSlateSource,
+  shippedRowDropReason,
+  shippedRowToBet,
+  shippedSlatePath,
+} from "./shippedSlate.js";
+export {
+  countSelectedRows,
+  restoreSlateBackup,
+  shouldPreservePreviousSlate,
+  slateBackupPath,
+  writeSlateGuarded,
+} from "./slateFileGuard.js";
 // [S0 settlement-shelf revival] shipped-slate → AnalysisRecord bridge.
 export type { ShippedSlateRow, SlateBridgeResult } from "./slateSettlementBridge.js";
 export { slateFixtureId, slateRowsToAnalysisRecords } from "./slateSettlementBridge.js";

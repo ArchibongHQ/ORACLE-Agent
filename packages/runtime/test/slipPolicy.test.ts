@@ -340,6 +340,29 @@ describe("B3 — the caption carries the four codes (R3)", () => {
     expect(caption).toContain("JKL012");
   });
 
+  it("states the analyst status when stamped and omits it otherwise", () => {
+    expect(formatDeliveryCaption({ ...base, slips: [], analystStatus: "partial" })).toContain(
+      "Analyst: partial"
+    );
+    expect(formatDeliveryCaption({ ...base, slips: [] })).not.toContain("Analyst:");
+  });
+
+  it("sheds the analyst line before the codes on a fat day", () => {
+    const long = "Verein für Fußball超额 Sankt Pölten Großgespenster FC 1999";
+    const caption = formatDeliveryCaption({
+      ...base,
+      picks: 39,
+      slips: fourCodes.map((s) => ({ ...s })),
+      bestValue: { fixture: `${long} v ${long}`, market: long, odds: 1.15, ev: 0.001 },
+      dataHealth: "xg 172/224 · goals 151/224 · h2h 180/224",
+      coverageAlerts: 3,
+      analystStatus: "on",
+      yesterday: { wins: 39, losses: 39, pushes: 39, roi: -1 },
+    });
+    expect(caption.length).toBeLessThanOrEqual(CAPTION_MAX_CHARS);
+    expect(caption).toContain("ABC123");
+  });
+
   it("flags a single-engine day (T2 fallback)", () => {
     const caption = formatDeliveryCaption({ ...base, slips: [], singleEngine: true });
     expect(caption).toContain("⚠ single-engine day");

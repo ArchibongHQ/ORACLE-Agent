@@ -19,27 +19,207 @@ normalized so Windows CRLF and Linux LF checkouts agree; enforced by
 manifest being updated):
 
 - hygiene:  8cf024f40780997b
-- markets:  1b5dd59b25ac1a1f
-- model:    38862b50627d366c
-- run:      00bfd820e8edc403
+- markets:  929f6be0a4bfe191
+- model:    c345b18959100f35
+- run:      de55544a33ce7394
 - selftest: 626724d63e187690
-- signals:  ca27b14f3f4dc659
-- golden:   446befccf09884c4
+- signals:  94bffb734bc7954d
+- golden:   81e36be92d3b7841
 - core:     4edd13b2386d7f3d
 - rank_market:         c11ef0e96c0efb9e
 - manual_method_layer: 5c91abca7094b5a3
 - anchor:              0cfacf5ca79ea34f
-- evidence:            5c4c8d483e491b0c
+- evidence:            2c34ad72f95af51f
 - gates_protocol:     6aa95054be12437f
-- gates_policy:       62dbf7dd4b5b7254
-- pivot:              34cb4ea4dee19873
-- selection:          e66938b963f4b20e
+- gates_policy:       b5e77144e9503f19
+- pivot:              a7c7ede24cdab41e
+- selection:          e7af7310b2227ac9
 - staking:            5db18aa1a551c3d2
 - report:             e38935a4c5a0e8f1
 - doctrine:           49670bee8f4bc6ff
 - shadow_fields:      08ddcf8a602f7623
+- analyst:             7ee6c537290e9e88
+- audit:               e511e112144ea919
+- market_map:          2adda73be8bd10d3
+- candidates:          f6c96475ec30405f
+- run:                 fd1f1361798e923a
 
 Changelog (post-merge edits reflected above):
+- 2026-10-04 (the **doctrine block** is wired into the evidence tally; `evidence` +
+  `candidates` hashes move). `doctrine_votes` has shipped since P3 with a docstring
+  promising "ONE block vote for evidence.py's tally (`doctrine` block)" — and `doctrine`
+  was never in `BLOCKS`, so the function had zero production callers and the BTB doctrine
+  layer contributed nothing to corroboration. It is now called from the one place it was
+  written for.
+
+  The block **abstains by default, and that is not a stub**: of the layer's five signals
+  only the A5 residual is directional — competition reliability, forecastability, model
+  disagreement and market dispersion describe HOW MUCH to trust a fixture, not WHICH WAY
+  it goes, so they return `supports=None` and surface through `cautions`/`consensus_adj`
+  rather than as free +1 votes. `score_candidate` grew optional `lam_h`/`lam_a`/`lam_dc_h`
+  so the residual (and A12 disagreement, once `lam_dc_h` is plumbed) can vote; `candidates`
+  passes the model's `lh`/`la` at both `score_candidate` call sites. Without lambdas the
+  block votes 0 and every existing caller's tally is unchanged.
+
+  Adding a block changes `c`/`x`, which is the S1 corroboration gate (`C >= 2` value,
+  `C >= 3` banker, `X = 0`) — so the golden replay was measured before/after rather than
+  assumed. Numbers in the PR body.
+- 2026-10-04 (owner rules **O2/O3 made reachable** on the candidate path; `gates_policy` +
+  `candidates` hashes move). `gate_owner_overrides` reads `league_tier`, `fair_away` and
+  `method_tag`, and `candidates.flags_for` supplied NONE of them — it emitted
+  `"fair_away": None` literally. Consequences, both silent: **O3 could never fire**
+  (`is_high_variance_league(None)` is False for every candidate, and `fair_away is not None`
+  was unsatisfiable), and **O2 over-fired** (its `method_tag != "GOALS-RICH"` exemption was
+  permanently true, so in a derby every Over 2.5 / BTTS-Yes leg was vetoed even when the
+  manual-method layer had cleared it). `gates_policy` gains `league_tier`, a port of the TS
+  table, so both engines read the same tier. `candidates` computes the manual-method tag
+  once per fixture via `classify_fixture` (all inputs optional, all degrade to a documented
+  default; `env_deflator` = `HIGH_STAKES_ENV_DEFLATOR` on a derby) and hoists the de-vigged
+  1X2 above the candidate loop so the owner rules and the tag share it. Unchanged on purpose:
+  a candidate with NO tag is still vetoed by O2 — the fail-closed reading. New:
+  `test_owner_rules_live.py` (29 cases), which drives the real gate AND asserts the flags
+  actually reach it through `build_fixture`, since a correct gate plus unwired flags is the
+  state this found.
+- 2026-10-04 (engine-merge **P8**, the TS seam; modules new, `oracle_indep_run.analyze_fixture` gains
+  an additive `keep_vetoed` flag, default off = legacy output unchanged).
+  `market_map` (SportyBet id+specifier+outcome -> contract MarketType; 1X2 Home/Away deliberately
+  unshippable because `match_result` = favourite's win; AH +-2.5 unshippable (no such rung
+  exists in the contract) and +-3.5 left fail-closed pending a decision — the ORIGINAL reason,
+  "TS prices `ah_*35` as -3.25", was a real TS pricer defect and is FIXED upstream in #148, so
+  this line is now a choice rather than a workaround), `candidates` (priced entry -> canonical candidate: anchor blend, C'/X', gates,
+  pivot; legacy `_gate_notes` kept/dropped table in its docstring) and `run` (CLI `python -m
+  tools.oracle_engine run`; deterministic, atomic write, schema-validated, analyst + audit stages,
+  4-process pool). Independent review fixed 7 defects (shadow receipt counted Supported rows,
+  non-atomic slate write, stale-slate acceptance, caption counts, Supported odds floor 1.15,
+  H2H clock, harness statuses). penaltyblog note: docs/evidence/PENALTYBLOG_EVALUATION_2026-10-04.md.
+- 2026-10-04 (engine-merge **P1 follow-up**, verifier-found defects in the §1.4 fixes; red test first).
+  * AH (`oracle_indep_markets._ah_line`): real markets 16/66/88 carry ONE signed number
+    (`hcp=-0.5`); the earlier fix demanded `home:away`, so 0/1098 AH markets priced on
+    10-02 (now 1098/1098; colon form is the European handicap 14/65/87 and is refused on
+    16/66/88; quarter lines refused rather than settled as full win/loss).
+  * DNB (`derived_fair`): market 11 = h/(h+a); 12/13 drop their own push outcome. The
+    earlier tests locked in the wrong maths. `draw_regime` now reads `n_draw`.
+  * `now` threaded `analyze_fixture` -> `estimate_lambdas` / `context` -> `h2h_rates`
+    (replays were reading the wall clock). La Roche p(X2)=0.412 now asserted through
+    the Python model path (committed fixture). Known: legacy `ev_of` still trusts an
+    over-confident modelProb (e.g. Wisloka DNB +32.6%); the new run.py path bounds it
+    with G1 at 15/10pp vs the market's own fair.
+- 2026-10-04 (engine-merge **P1**, §1.4 bug 8 — "production bypasses core.py").
+  Red test first in `test_fixes_devig.py`; watched fail with
+  `AssertionError: analyze_fixture still calls the legacy multiplicative devig`.
+  - Both de-vig call sites in `analyze_fixture` routed through the shared
+    `core.py`, replacing the legacy `oracle_indep_model.devig`:
+    * `was :382` — the 1X2 reference (`devig1`) is now `core.devig_shin`,
+      the 1X2 default the TS core uses and the method `parity_cases.json`
+      records for every three-way book. This dictionary feeds `derived_fair`,
+      so the old error propagated into every DC-1X and no-bet fair.
+    * `was :416` — the own-market fair is now `core.devig_power` for a
+      two-way book, `core.devig_shin` for three, matching the shape rule the
+      frozen contract records (270 power / 90 shin / 0 multiplicative).
+      `DevigInputError` now DROPS the market rather than normalising garbage,
+      consistent with how `_shrink` already treats an unusable book.
+  - **Why this was the worst of the nine.** `test_core_parity.py` asserts
+    `core.py` reproduces TS across 360 frozen cases. Production never called
+    `core.py`, so every one of those assertions was checking code that never
+    ran — the tests were validating the maths in a drawer nobody opened. A
+    green parity suite proved nothing about the engine's actual output.
+  - `devig` removed from `run.py`'s imports. It and `model.Grid` stay
+    importable from their own modules (`oracle_indep_selftest.py` and older
+    parity fixtures reference them); what matters is that no PRODUCTION path
+    reaches for them, which `test_fixes_devig.py::test_bug8_*` now pins.
+  - `test_bug8_*` asserts against comment-stripped source, because the first
+    draft of that test was satisfied by the very comment recording the old
+    call — a source-scanning test that rots into passing while the code is
+    wrong.
+  - `run` hash recalculated above.
+  - **Follow-on caught during review, not by any test.** Changing the own-market
+    tag to `own-market:<method>` collided with a consumer that compared the tag
+    for EQUALITY: `score_candidate`'s -4.0 "1X2 reference missing" penalty on
+    market ids 10-13. An exact match would have stopped firing and silently
+    deleted the penalty — the full suite stayed green because a vanishing
+    penalty only shifts ranking, no assertion moves. The guard is now a
+    `startswith("own-market")` prefix test, and two tests pin the tag shape to
+    its own predicate. Both were mutation-checked: reverting the guard to exact
+    equality fails them (2 failed, 36 passed); restored, 38 pass.
+  - `run` hash recalculated again after the guard fix.
+  - **`/gstack-review` follow-up: §1.4.8 named TWO offenders; only one was a
+    defect.** The plan reads "Production bypasses `core.py`. It uses the legacy
+    multiplicative `devig` AND `model.Grid`". The de-vig was a real defect and
+    is fixed. THE GRID IS NOT, and routing it through the core would be a
+    REGRESSION:
+    * `core.dixon_coles_grid` -> `{(home, away): p}`, 2-D, full time only.
+    * `oracle_indep_model.Grid` -> 4-D (1Hh, 1Ha, 2Hh, 2Aa) joint carrying
+      `.ft` / `.h1` / `.h2` / `.htft` marginals.
+    * Production prices HT/FT markets off `grid.htft`
+      (`oracle_indep_markets.py:392`). core's grid has no `.htft`, so the swap
+      raises `AttributeError` on that path.
+    * It would also turn nothing green: the frozen parity contract covers seven
+      FULL-TIME markets only (1X2, Double Chance, Draw No Bet, GG/NG, Handicap,
+      Home O/U, Over/Under). Half-time sits outside parity scope entirely.
+    Left alone deliberately, and pinned by
+    `test_bug8_the_grid_deliberately_stays_on_the_legacy_half_split_grid` so the
+    next reader to see "production bypasses core.py" does not "finish the job".
+  - **Numerical finding from that review.** The two grids' FULL-TIME marginals
+    agree to ~2e-6 (0.0002pp) but are NOT bit-identical, because
+    `oracle_indep_model.poisson_pmf` renormalises each half over its own
+    truncated range while `core.poisson_pmf` does not. Four orders of magnitude
+    under the 0.5pp parity tolerance and far too small to price anything, but
+    it does mean production's full-time grid was never numerically identical to
+    the core's. Recorded rather than silently tolerated.
+- 2026-10-04 (engine-merge **P1**, §1.4 bugs 4, 5, 6, 7, 9). Each written
+  as a **red test first** in `test_fixes_devig.py` and watched fail. Together
+  these are the "model reads fields it does not understand" cluster — five
+  places where the engine read a plausible number that was not the one the plan
+  intended. 31 fix tests now, 8 for these five bugs.
+  - **bug 4 — "xG source divides by 2.65"** (`model.py` :337-338). `xgf_h` and
+    `xga_a` are PER-TEAM rates, so their product is per-team; dividing by
+    `LEAGUE_MU` (a MATCH total) halved it. Observed red: `xG source 0.8151 !=
+    per-team 1.6302`. This source carries the TOP weight (0.30), so halving the
+    most-trusted input made the engine systematically pessimistic about scoring
+    on EVERY fixture with xG. New named constant `PER_TEAM_MU = LEAGUE_MU / 2`
+    so the factor of two is documented rather than rediscovered.
+  - **bug 5 — "season-goals source hardcodes n=8"** (`model.py` :322-325). The
+    shrinkage count was the literal 8 for both sides while the sidecar carries
+    its own `n` (which can be 1), so a single game was believed at eight games'
+    strength — the plan's 2-6 scoreline yielding lambda 3.6. `n` is now read
+    per side; an absent `n` yields 0 (full shrinkage to the league prior) rather
+    than a fabricated 8 or the other side's count.
+  - **bug 6 — "standings divide by min(played)"** (`model.py` :357-361). Two
+    defects. (a) Standing totals are CUMULATIVE, so dividing BOTH teams' totals
+    by `min(played)` inflated the longer-running team — 45 in 30 read as 45/6 =
+    7.50 goals/game. (b) `(num(x) or 0)` turned a MISSING total into a genuine
+    zero, so a team with unrecorded goals conceded was read as conceding none:
+    the best defensive record in the league, invented from absent data. Each
+    team is now divided by its own `played`, and a missing total drops the
+    source instead of fabricating it.
+  - **bug 7 — H2H** (`model.py` :158, :179-181). Three defects in one function.
+    (a) Goals were read unoriented, so a team's average reported as the SUM of
+    its home and away rates; now oriented on the per-meeting `home_team` via a
+    new `ours` parameter, and only when BOTH named sides are ours.
+    (b) home/away/draw counts were never tallied, so `draw_regime` always saw
+    0% H2H draws — a draw-heavy rivalry and a never-drawn one looked identical.
+    Now returns `n_home`/`n_away`/`n_draw`/`draw_rate` (including on the empty
+    early-return, so a caller cannot mistake an absent key for a real 0).
+    (c) `datetime.now()` made recency depend on WHEN the engine ran, breaking
+    `--now` replays; `now` is now injected. Both call sites pass `ours`.
+  - **bug 9 — "cards per team are halved"** (`model.py` :652). `per_team`
+    divided each team's OWN per-game average by the number of TEAMS, halving
+    it, while `lam_total` stayed the correct sum — so the two fields
+    contradicted each other by exactly 2x on every fixture with disciplinary
+    data. The even split of `CARDS_MU` is retained for the no-evidence case,
+    which is the one place dividing by 2 is right.
+  - `model` and `signals` hashes recalculated above. `markets` and `run`
+    unchanged since the previous entry.
+- 2026-10-04 (engine-merge **P6/P7 modules**, new files, not yet wired — wiring is P8).
+  `audit` (pre-ship row-level fail-CLOSED quarantine: price drift > 5pp, kickoff passed or
+  <10 min lead, unmapped market, Under leak, duplicate fixture; infrastructure errors fail
+  OPEN; ported from `tools/oracle_audit/board_gate.py`, which stays until P10 because
+  settle_daily / reliability_curves / fit_rho still import it) and `analyst` (Opus
+  KEEP/DOWNGRADE/VETO stage via `claude -p`, cited-key validation, tree-kill timeout,
+  per-pick cache, replay mode, injected-news clause, `analyst-v2` prompt). An independent
+  adversarial review found 9 defects across the first drafts (wrong-side drift pass,
+  int catalogue keys mass-quarantine, dead kickoff buffer, whole-packet evidence cite,
+  ...); all fixed with tests before commit.
 - 2026-10-04 (engine-merge **P3/P4/P5 modules**, new files, not yet wired — wiring is P8).
   `gates_protocol` (DQS, VL-1..10, nullMap, plausibility), `gates_policy`
   (G1-G7 with G1 vs the market's OWN fair, Under ban, S5, O1-O3, news, regime/GEM,
@@ -62,6 +242,7 @@ Changelog (post-merge edits reflected above):
     blocks), real xG only, H2H oriented by per-meeting home_team, a
     `greenFlagScore` that exists before any ranking can read it. Replaces the
     per-fixture, directionless, string-deduplicated TS count.
+- 2026-10-04 (engine-merge **P3/P4/P5 modules**, new files, not yet wired — wiring is P8).
 - 2026-10-04 (engine-merge **P1**, §1.4 bugs 1 + 2). Both were written as
   **red tests first** in `test_fixes_devig.py` (9 tests) and watched fail.
   - **bug 1 — "AH is never priced"** (`markets.py` :196, :222-227, :318-324).

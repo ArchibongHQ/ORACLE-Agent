@@ -33,6 +33,9 @@ from pathlib import Path
 
 import pytest
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.oracle_engine import golden  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 GOLDEN = ROOT / "docs" / "evidence" / "golden" / "2026-10-02"
 SIDECAR = GOLDEN / "sportybet_sidecar_2026-10-02.trimmed.json.gz"
@@ -40,6 +43,28 @@ REFERENCE_MODEL = GOLDEN / "reference_model.py"
 REFERENCE_SELECT = GOLDEN / "reference_select.py"
 REPLAY_DIR = ROOT / ".tmp" / "replay" / "2026-10-02"
 GOLDEN_NOW = "2026-10-02T08:57:00Z"
+
+#: Every registered golden day (tools/oracle_engine/golden.py::GOLDEN_DAYS). The
+#: board-shape tests below run once per day against `.tmp/replay/<day>/` (produced
+#: by `pnpm replay:golden` / `node packages/runtime/scripts/replay_golden.mjs
+#: --date <day>`) and skip when that replay has not been run. The reference-model
+#: tests are pinned to the 2026-10-02 capture (the oracle was derived from it).
+DAYS = list(golden.GOLDEN_DAYS)
+REFERENCE_DAY = "2026-10-02"
+
+
+def replay_dir(day: str) -> Path:
+    return ROOT / ".tmp" / "replay" / day
+
+
+@pytest.fixture(scope="session", params=DAYS)
+def day(request: pytest.FixtureRequest) -> str:
+    return request.param
+
+
+def _only_reference_day(day: str) -> None:
+    if day != REFERENCE_DAY:
+        pytest.skip(f"reference-model check is pinned to {REFERENCE_DAY} (this is {day})")
 
 #: The reference model's value picks, DERIVED — not transcribed.
 #:
@@ -185,11 +210,12 @@ def reference(sidecar: dict, tmp_path_factory: pytest.TempPathFactory) -> dict:
 
 
 @pytest.fixture(scope="session")
-def board() -> dict:
-    path = REPLAY_DIR / "board.json"
+def board(day: str) -> dict:
+    path = replay_dir(day) / "board.json"
     if not path.exists():
         pytest.skip(
-            "no replay board - run `pnpm replay:golden` first "
+            f"no replay board for {day} - run `pnpm replay:golden` "
+            f"(`node packages/runtime/scripts/replay_golden.mjs --date {day}`) first "
             f"({path} absent). This test MEASURES the replay, it does not build it."
         )
     return json.loads(path.read_text(encoding="utf-8"))
@@ -233,8 +259,9 @@ def _avoid_index(reference: dict) -> dict[str, dict]:
     return out
 
 
-def test_no_board_row_is_a_reference_avoid(rows: list[dict], reference: dict) -> None:
+def test_no_board_row_is_a_reference_avoid(day: str, rows: list[dict], reference: dict) -> None:
     """0 rows the oracle prices at EV <= -3% on the same fixture + same claim."""
+    _only_reference_day(day)
     avoids = _avoid_index(reference)
     offenders = []
     for r in rows:
@@ -323,8 +350,9 @@ def test_reference_pick_list_is_the_oracles_own_output() -> None:
         "in the summary rather than disappearing."
     ),
 )
-def test_reference_value_picks_recovered(rows: list[dict]) -> None:
+def test_reference_value_picks_recovered(day: str, rows: list[dict]) -> None:
     """>= 3 of the 5 reference value picks appear (Under may match its AH pivot)."""
+    _only_reference_day(day)
     recovered = _recovered_reference_picks(rows)
     assert len(recovered) >= 3, (
         f"only {len(recovered)}/{len(REFERENCE_VALUE_PICKS)} reference value picks "
@@ -333,13 +361,17 @@ def test_reference_value_picks_recovered(rows: list[dict]) -> None:
     )
 
 
-def test_board_size_between_5_and_30(rows: list[dict]) -> None:
+def test_board_size_between_5_and_30(rows: list[dict], day) -> None:
     assert rows, "board is empty - run the replay first"
-    assert 5 <= len(rows) <= 30, f"board size {len(rows)} outside [5, 30] (ceiling is 39, never padded)"
+    # 10-02 is the pinned reference board; later days are bounded only by the 39 ceiling
+    # (a late-window day may legitimately be small, a full day may reach 39).
+    lo, hi = (5, 30) if day == REFERENCE_DAY else (1, 39)
+    assert lo <= len(rows) <= hi, f"board size {len(rows)} outside [{lo}, {hi}] (ceiling is 39, never padded)"
 
 
 def test_dc_family_share_at_most_35_percent(rows: list[dict]) -> None:
     dc = [r for r in rows if str(r.get("marketType", "")).startswith(DC_FAMILY_PREFIXES)]
+    assert rows, "board is empty - run the replay first"
     share = len(dc) / len(rows)
     assert share <= 0.35, f"DC-family share {share:.1%} ({len(dc)}/{len(rows)}) exceeds 35%"
 
@@ -468,7 +500,7 @@ def test_html_budget_scales_with_the_slate() -> None:
     )
 
 
-def test_html_under_the_budget(board: dict) -> None:
+def test_html_under_the_budget(day: str, board: dict) -> None:
     """The 6 MB target and 8 MB gate, both SCALED to the slate actually rendered.
 
     Asserts the gate, and REPORTS the residual gap against the design target
@@ -476,7 +508,7 @@ def test_html_under_the_budget(board: dict) -> None:
     numbers are exactly the plan's 6 MB / 8 MB; on a 500-fixture day they are
     14.6 MB / 17.0 MB, because that report genuinely carries 500 fixtures.
     """
-    summary_path = REPLAY_DIR / "summary.json"
+    summary_path = replay_dir(day) / "summary.json"
     if not summary_path.exists():
         pytest.skip("no replay summary.json - rerun `pnpm replay:golden`")
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
@@ -526,12 +558,13 @@ def test_html_under_the_budget(board: dict) -> None:
         )
 
 
-def test_catalogue_sibling_holds_what_the_card_dropped(board: dict) -> None:
+def test_catalogue_sibling_holds_what_the_card_dropped(day: str, board: dict) -> None:
     """R2's data guarantee: the complete catalogue the card no longer embeds
     must exist as a host-side gz, or the slimming silently destroyed data."""
     import gzip
 
-    summary = json.loads((REPLAY_DIR / "summary.json").read_text(encoding="utf-8"))
+    _only_reference_day(day)
+    summary = json.loads((replay_dir(day) / "summary.json").read_text(encoding="utf-8"))
     html_path = summary.get("htmlPath")
     if not html_path:
         pytest.skip("no HTML rendered")

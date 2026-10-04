@@ -11,8 +11,10 @@ import {
   buildGoldenIndex,
   GOLDEN_AS_SHIPPED_PATH,
   GOLDEN_DATE,
+  GOLDEN_DAYS,
   GOLDEN_NOW_UTC,
   GOLDEN_SIDECAR_PATH,
+  goldenDay,
   loadGoldenRecords,
   loadGoldenSidecar,
 } from "../src/goldenReplay.js";
@@ -81,5 +83,27 @@ describe("golden replay loader", () => {
     for (const ev of index.events) {
       expect(index.byKey.has(sidecarKey(ev.home, ev.away))).toBe(true);
     }
+  });
+});
+
+describe("golden-day registry", () => {
+  it("registers the three golden days; 10-02 keeps the legacy constants", () => {
+    expect(Object.keys(GOLDEN_DAYS).sort()).toEqual(["2026-10-02", "2026-10-03", "2026-10-04"]);
+    expect(goldenDay().sidecarPath).toBe(GOLDEN_SIDECAR_PATH);
+    expect(goldenDay("2026-10-02").nowUtc).toBe(GOLDEN_NOW_UTC);
+    expect(() => goldenDay("1999-01-01")).toThrow(/unknown golden day/);
+  });
+
+  it.each([
+    "2026-10-03",
+    "2026-10-04",
+  ])("%s loads, matches its date and clock is after scrape", (date) => {
+    const day = goldenDay(date);
+    expect(existsSync(day.sidecarPath)).toBe(true);
+    const events = loadGoldenSidecar(day.sidecarPath);
+    expect(events.length).toBeGreaterThan(300);
+    expect(buildGoldenIndex(day.sidecarPath, date).date).toBe(date);
+    expect(Number.isNaN(Date.parse(day.nowUtc))).toBe(false);
+    expect(day.nowUtc.startsWith(date)).toBe(true);
   });
 });

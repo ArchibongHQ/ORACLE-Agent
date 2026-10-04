@@ -160,11 +160,12 @@ def compute_strength_score(components: list[dict]) -> dict:
             "missing": [m[0] for m in missing]}
 
 
-def tally_side(ev: dict) -> dict:
+def tally_side(ev: dict, lam_h: float | None = None, lam_a: float | None = None) -> dict:
     """The side the green-flag tally favours: higher net (C'-X') on a plain win
-    claim. Equal nets -> 'both' (no tally lean)."""
-    h = score_candidate(ev, result_claim("home", "win"))
-    a = score_candidate(ev, result_claim("away", "win"))
+    claim. Equal nets -> 'both' (no tally lean). ``lam_h``/``lam_a`` as in
+    ``evaluate_rung`` (same tally the rungs are gated on)."""
+    h = score_candidate(ev, result_claim("home", "win"), lam_h=lam_h, lam_a=lam_a)
+    a = score_candidate(ev, result_claim("away", "win"), lam_h=lam_h, lam_a=lam_a)
     nh, na = h["c"] - h["x"], a["c"] - a["x"]
     side = "home" if nh > na else "away" if na > nh else "both"
     return {"side": side, "home_net": nh, "away_net": na}
@@ -222,9 +223,15 @@ def _odds_floor(line: float) -> float:
 
 
 def evaluate_rung(rung: dict, ev: dict, p_cover: PCover,
-                  model_weight: float = PIVOT_MAX_MODEL_WEIGHT) -> dict:
+                  model_weight: float = PIVOT_MAX_MODEL_WEIGHT, *,
+                  lam_h: float | None = None, lam_a: float | None = None) -> dict:
     """Price, gate and score one rung. Returns the rung dict extended with the
-    numbers and ``reasons`` (empty => it passes every bar)."""
+    numbers and ``reasons`` (empty => it passes every bar).
+
+    [2026-10-04] ``lam_h``/``lam_a`` are the fixture's lambdas, passed to
+    ``score_candidate`` so the rung is gated on the SAME tally ``build_fixture``
+    displays for it (the doctrine block's residual needs them; without them it
+    abstains and C' can differ by one from the row's shown tally)."""
     side, line, odds, partner = rung["side"], rung["line"], rung["odds"], rung["partner_odds"]
     w = max(0.0, min(PIVOT_MAX_MODEL_WEIGHT, model_weight))
     q = devig_power([odds, partner])[0]
@@ -236,7 +243,7 @@ def evaluate_rung(rung: dict, ev: dict, p_cover: PCover,
     p_win, p_loss = p_ship * (1.0 - pp), (1.0 - p_ship) * (1.0 - pp)
     ev_ship = push_aware_ev(p_win, pp, odds)
     claim = result_claim(side, "not_lose" if line >= 0.5 else "win")
-    t = score_candidate(ev, claim)
+    t = score_candidate(ev, claim, lam_h=lam_h, lam_a=lam_a)
     reasons = []
     floor = _odds_floor(line)
     if not (floor <= odds <= VALUE_MAX_ODDS):
@@ -278,7 +285,8 @@ def evaluate_rung(rung: dict, ev: dict, p_cover: PCover,
 # --- the pivot ----------------------------------------------------------------------
 def plan_under_pivot(ev: dict, trigger: dict, strength_components: list[dict],
                      ah_ladder: dict | None, p_cover: PCover, dnb: dict | None = None,
-                     model_weight: float = PIVOT_MAX_MODEL_WEIGHT) -> dict | None:
+                     model_weight: float = PIVOT_MAX_MODEL_WEIGHT, *,
+                     lam_h: float | None = None, lam_a: float | None = None) -> dict | None:
     """Trigger -> side (tally AND strength) -> offered ladder -> bars -> best
     rank_key. None when the trigger does not fire; otherwise a decision dict
     with ``winner`` (or None + ``no_pick_reason``) and every ``ranked`` rung."""
@@ -286,7 +294,7 @@ def plan_under_pivot(ev: dict, trigger: dict, strength_components: list[dict],
     if clause is None:
         return None
     strength = compute_strength_score(strength_components)
-    tally = tally_side(ev)
+    tally = tally_side(ev, lam_h, lam_a)
     base = {"clause": clause, "strength": strength, "tally": tally, "side": None,
             "ranked": [], "winner": None, "no_pick_reason": None}
     if not strength["sufficient"]:
@@ -297,7 +305,7 @@ def plan_under_pivot(ev: dict, trigger: dict, strength_components: list[dict],
                 f"side disagreement: strength={strength['side']} "
                 f"({strength['score']:+.2f}), tally={tally['side']} - no pivot"}
     side = strength["side"]
-    ranked = [evaluate_rung(r, ev, p_cover, model_weight)
+    ranked = [evaluate_rung(r, ev, p_cover, model_weight, lam_h=lam_h, lam_a=lam_a)
               for r in ah_pivot_rungs(side, ah_ladder, dnb)]
     ranked.sort(key=lambda r: (bool(r["reasons"]), -r["rank_key"], r["odds"]))
     winner = ranked[0] if ranked and not ranked[0]["reasons"] else None
@@ -311,10 +319,14 @@ def plan_under_pivot(ev: dict, trigger: dict, strength_components: list[dict],
 def build_under_pivot_candidates(ev: dict, trigger: dict, strength_components: list[dict],
                                  ah_ladder: dict | None, p_cover: PCover,
                                  dnb: dict | None = None,
-                                 model_weight: float = PIVOT_MAX_MODEL_WEIGHT) -> list[dict]:
+                                 model_weight: float = PIVOT_MAX_MODEL_WEIGHT, *,
+                                 lam_h: float | None = None,
+                                 lam_a: float | None = None) -> list[dict]:
     """[] or [one pivot pick]. The pick is flagged ``stake_pct`` 0.25
-    (pivot ledger n < 50; staking.py owns the switch)."""
-    d = plan_under_pivot(ev, trigger, strength_components, ah_ladder, p_cover, dnb, model_weight)
+    (pivot ledger n < 50; staking.py owns the switch). ``lam_h``/``lam_a``:
+    see ``evaluate_rung``."""
+    d = plan_under_pivot(ev, trigger, strength_components, ah_ladder, p_cover, dnb, model_weight,
+                         lam_h=lam_h, lam_a=lam_a)
     if not d or d["winner"] is None:
         return []
     w = {k: v for k, v in d["winner"].items() if k != "reasons"}

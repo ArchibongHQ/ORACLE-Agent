@@ -40,7 +40,7 @@ RECENT_NET_GAP = 0.75
 NEWS_NEG_GAP = 2             # net fresh negative availability rows
 NOT_LOSE_CONTRADICT_MULT = 1.5  # a not-lose claim needs a STRONGER opposite
 
-BLOCKS = ("ou", "h2h", "standings", "form", "xg", "venue", "recent", "news")
+BLOCKS = ("ou", "h2h", "standings", "form", "xg", "venue", "recent", "news", "doctrine")
 
 
 def _num(v: Any) -> float | None:
@@ -313,18 +313,71 @@ def _b_news(ev: dict, claim: dict) -> tuple[int, str | None]:
     return _result_vote(float(an - hn), float(NEWS_NEG_GAP), claim), f"neg availability H{hn}/A{an}"
 
 
+def _b_doctrine(ev: dict, claim: dict, lam_h=None, lam_a=None, lam_dc_h=None) -> tuple[int, str | None]:
+    """[2026-10-04] The BTB doctrine layer's block vote.
+
+    `doctrine_votes` has existed since P3 with a docstring promising "ONE block
+    vote for evidence.py's tally (`doctrine` block)" — and the block was never
+    added to `BLOCKS`, so the function had zero production callers. It is called
+    from exactly one place now, which is the one it was written for.
+
+    ABSTAINS BY DESIGN, and that is not a stub. Of the layer's five signals only
+    the A5 residual is directional; competition reliability, forecastability,
+    model disagreement and market dispersion describe HOW MUCH to trust a
+    fixture, not WHICH WAY it goes, so they return `supports=None` and surface
+    through `cautions` / `consensus_adj` instead of as free +1 votes. With no
+    lambdas supplied the residual is neutral too, and the block votes 0 — an
+    honest "no opinion", recorded as observed=None, not a fabricated zero read as
+    a real abstention elsewhere.
+
+    It abstains on EVERY claim kind, the A5 residual included. The residual is
+    mean last-5 goals-for minus lambda: its DIRECTION comes from the same last-5
+    rows `_b_recent` and `_b_venue` already vote on, and the lambda only sets the
+    threshold. A doctrine vote therefore counted one observation a third time —
+    on goals it lifted the 10-02 golden board from 24 to 26 rows, and on BTTS Yes
+    (venue +1, recent +1, doctrine +1) it could turn a C'=2 value pick into a
+    C'=3 banker. The layer's cautions stay visible in ``observed``; they never
+    vote. The block is kept in `BLOCKS` so the tally records that the doctrine
+    layer was consulted and what it cautioned.
+
+    Returns ``(0, observed)``.
+    """
+    from .doctrine import doctrine_votes
+
+    if claim.get("kind") not in ("result", "goals", "btts"):
+        # doctrine_votes raises on anything else.
+        return 0, None
+    try:
+        v = doctrine_votes(ev, claim, lam_h, lam_a, lam_dc_h)
+    except (TypeError, ValueError, ZeroDivisionError, KeyError):
+        return 0, None
+    if v["cautions"]:
+        return 0, f"doctrine cautions: {','.join(v['cautions'])}"
+    return 0, None
+
+
 _BLOCK_FNS = {"ou": _b_ou, "h2h": _b_h2h, "standings": _b_standings, "form": _b_form,
-              "xg": _b_xg, "venue": _b_venue, "recent": _b_recent, "news": _b_news}
+              "xg": _b_xg, "venue": _b_venue, "recent": _b_recent, "news": _b_news,
+              "doctrine": _b_doctrine}
 
 
 # --- public API ---------------------------------------------------------------------
-def score_candidate(ev: dict, claim: dict) -> dict:
+def score_candidate(ev: dict, claim: dict, *, lam_h=None, lam_a=None, lam_dc_h=None) -> dict:
     """Vote every block on `claim`. Returns the tally AND ``greenFlagScore`` in
     one object, so nothing downstream can rank before it exists (the TS stamped
-    it AFTER the re-ranks that read it, so they always saw 0)."""
+    it AFTER the re-ranks that read it, so they always saw 0).
+
+    [2026-10-04] `lam_h`/`lam_a`/`lam_dc_h` are the fixture's blended and
+    pure-Dixon-Coles lambdas, threaded through for the doctrine block's A5
+    residual and A12 disagreement. Optional, and the doctrine block abstains
+    without them, so every existing caller keeps its current tally.
+    """
     votes = []
     for name in BLOCKS:
-        v, obs = _BLOCK_FNS[name](ev, claim)
+        if name == "doctrine":
+            v, obs = _b_doctrine(ev, claim, lam_h, lam_a, lam_dc_h)
+        else:
+            v, obs = _BLOCK_FNS[name](ev, claim)
         votes.append({"block": name, "vote": v, "dir": claim.get("side"), "observed": obs})
     c = sum(1 for x in votes if x["vote"] > 0)
     x = sum(1 for x in votes if x["vote"] < 0)

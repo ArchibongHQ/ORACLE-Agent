@@ -2105,7 +2105,17 @@ export function marketProbFromLambda(
     case "ah_home_minus3":
       return cap99(ahLeg("home", -3));
     case "ah_home_minus35":
-      return cap99(0.5 * ahLeg("home", -3) + 0.5 * ahLeg("home", -3.5));
+      // [2026-10-04 FIX] This was `0.5*ahLeg(-3) + 0.5*ahLeg(-3.5)` — the -3.25
+      // quarter blend — but `ah_home_minus35` is reached by `ahType` ONLY from a
+      // feed line of exactly 3.5, which is the plain -3.5 HALF line and settles
+      // outright. So every -3.5 fixture was priced 0.25 goals too generous.
+      // `ahLineOf` (used by pushFractionOf) already read this name as -3.5, so
+      // the file contradicted itself: the pricer said -3.25, the push handler
+      // said -3.5. The AH ladder has no `ah_*_325` type, so the 3.5 slot had
+      // been filled with the 3.25 blend by mistake; -3.25 is simply not a type
+      // we price. Totals already get this right one screen up (`over325` is the
+      // 3.25 blend, `over35` is `tLeg(3.5)`).
+      return cap99(ahLeg("home", -3.5));
     case "ah_home_minus025":
       return cap99(0.5 * ahLeg("home", 0) + 0.5 * ahLeg("home", -0.5));
     case "ah_home_minus075":
@@ -2123,7 +2133,9 @@ export function marketProbFromLambda(
     case "ah_away_plus3":
       return cap99(ahLeg("away", 3));
     case "ah_away_plus35":
-      return cap99(0.5 * ahLeg("away", 3) + 0.5 * ahLeg("away", 3.5));
+      // [2026-10-04 FIX] See `ah_home_minus35`: this priced the -3.25 blend for a
+      // feed line of exactly +3.5.
+      return cap99(ahLeg("away", 3.5));
     case "ah_away_plus025":
       return cap99(0.5 * ahLeg("away", 0) + 0.5 * ahLeg("away", 0.5));
     case "ah_away_plus075":
@@ -2151,7 +2163,8 @@ export function marketProbFromLambda(
     case "ah_away_minus3":
       return cap99(ahLeg("away", -3));
     case "ah_away_minus35":
-      return cap99(0.5 * ahLeg("away", -3) + 0.5 * ahLeg("away", -3.5));
+      // [2026-10-04 FIX] See `ah_home_minus35`.
+      return cap99(ahLeg("away", -3.5));
     case "ah_home_plus025":
       return cap99(0.5 * ahLeg("home", 0) + 0.5 * ahLeg("home", 0.5));
     case "ah_home_plus05":
@@ -2172,7 +2185,8 @@ export function marketProbFromLambda(
     case "ah_home_plus3":
       return cap99(ahLeg("home", 3));
     case "ah_home_plus35":
-      return cap99(0.5 * ahLeg("home", 3) + 0.5 * ahLeg("home", 3.5));
+      // [2026-10-04 FIX] See `ah_home_minus35`.
+      return cap99(ahLeg("home", 3.5));
   }
 
   // ── Team goals ──
@@ -8408,22 +8422,42 @@ export function ahWinPushSplit(
   return winPushSplit(mat, (h, a) => (side === "home" ? h + line - a : a + line - h));
 }
 
-/** `ah_home_plus05` → {side:"home", line:+0.5}. `ah_away_minus15` → -1.5.
+/** The AH ladder's digit codes → absolute line. A TABLE, not arithmetic.
  *
- *  The digits are a zero-padded decimal, NOT an integer: "05" is 0.5 and "15" is
- *  1.5, while a bare "1" is 1. Reading them with `Number("minus05".replace(...))`
- *  yields -5, which is a real handicap line and a completely different bet.
- *  Returns null for a half line (nothing to push) or an unrecognised name. */
-function ahLineOf(marketType: string): { side: "home" | "away"; line: number } | null {
+ *  The digits are a zero-padded decimal ("05" is 0.5, "15" is 1.5, a bare "1"
+ *  is 1), but the AH ladder does NOT spell its lines the way the totals ladder
+ *  does: `ah_*_25` is the 2.25 QUARTER line, where `over25` is the 2.5 half line.
+ *  Decoding "25" arithmetically yields 2.5, whose push boundary (a 2.5-goal
+ *  margin) is unreachable — so `pushFractionOf` reported 0 for a bet that does
+ *  refund, on a 2-goal margin. `ah_*_35` is 3.5, not 3.25. A table states the
+ *  ladder as it actually is instead of letting a coincidence of notation decide.
+ */
+const AH_ABS_LINE_BY_DIGITS: Record<string, number> = {
+  "025": 0.25,
+  "05": 0.5,
+  "075": 0.75,
+  "1": 1,
+  "15": 1.5,
+  "2": 2,
+  "25": 2.25,
+  "3": 3,
+  "35": 3.5,
+};
+
+/** `ah_home_plus05` → {side:"home", line:+0.5}. `ah_away_minus15` → -1.5.
+ *  `isQuarter` marks the 0.25 / 0.75 / 2.25 rungs, which are half the stake on
+ *  each of two adjacent half lines and therefore CAN refund on one of them.
+ *  Returns null for an unrecognised name. */
+function ahLineOf(
+  marketType: string
+): { side: "home" | "away"; line: number; isQuarter: boolean } | null {
   const m = /^ah_(home|away)_(plus|minus)(\d+)$/.exec(marketType.toLowerCase());
   if (m == null) return null;
-  const digits = m[3]!;
-  const magnitude = Number(digits) / 10 ** Math.max(0, digits.length - 1);
-  const line = m[2] === "minus" ? -magnitude : magnitude;
-  // A half line is settled by a half-goal: no push is possible, whatever the grid
-  // says at the boundary. Reported as null so the caller prices it outright.
-  if (Math.abs(line * 2 - Math.round(line * 2)) > 1e-9) return null;
-  return { side: m[1] as "home" | "away", line };
+  const abs = AH_ABS_LINE_BY_DIGITS[m[3]!];
+  if (abs == null) return null;
+  const line = m[2] === "minus" ? -abs : abs;
+  const isQuarter = Math.abs(line * 2 - Math.round(line * 2)) > 1e-9;
+  return { side: m[1] as "home" | "away", line, isQuarter };
 }
 
 /**
@@ -8433,6 +8467,15 @@ function ahLineOf(marketType: string): { side: "home" | "away"; line: number } |
  * for the half-line AH rungs — a half line is decided by a half-goal, so there is
  * no draw to refund.
  *
+ * [2026-10-04 FIX] The QUARTER rungs (0.25 / 0.75 / 2.25) were also returning 0,
+ * and that is not a rounding detail: a quarter line is half the stake on each of
+ * two adjacent half lines, and one of them DOES refund. -2.25 refunds on a
+ * 2-goal margin (the -2.0 leg pushes), -0.75 on a 1-goal margin, -0.25 on a draw
+ * (the level leg pushes). Ignoring that is the E9 defect class this function
+ * exists to prevent — the one that shipped a +9.5% EV row whose push-aware EV
+ * was -21.4%. The fraction is the mean of the two legs' fractions, weighted the
+ * same way the stake is.
+ *
  * A FRACTION rather than an absolute probability on purpose. The shipped
  * probability is the market-anchored blend, which lives on a different scale from
  * the grid; taking the grid's win/push PROPORTION and applying it to the shipped
@@ -8441,16 +8484,30 @@ function ahLineOf(marketType: string): { side: "home" | "away"; line: number } |
  */
 export function pushFractionOf(marketType: string, lH: number, lA: number, rho: number): number {
   const mt = marketType.toLowerCase();
-  let split: { pWin: number; pPush: number } | null = null;
+  const fraction = (s: { pWin: number; pPush: number } | null): number => {
+    if (s == null) return 0;
+    const total = s.pWin + s.pPush;
+    return total > 0 ? Math.min(1, Math.max(0, s.pPush / total)) : 0;
+  };
+
   if (mt === "dnb_home" || mt === "dnb_away") {
-    split = ahWinPushSplit(lH, lA, rho, mt === "dnb_home" ? "home" : "away", 0);
-  } else {
-    const parsed = ahLineOf(mt);
-    if (parsed != null) split = ahWinPushSplit(lH, lA, rho, parsed.side, parsed.line);
+    return fraction(ahWinPushSplit(lH, lA, rho, mt === "dnb_home" ? "home" : "away", 0));
   }
-  if (split == null) return 0;
-  const total = split.pWin + split.pPush;
-  return total > 0 ? Math.min(1, Math.max(0, split.pPush / total)) : 0;
+
+  const parsed = ahLineOf(mt);
+  if (parsed == null) return 0;
+  if (!parsed.isQuarter) return fraction(ahWinPushSplit(lH, lA, rho, parsed.side, parsed.line));
+
+  // Half the stake sits on each adjacent half line, so half of whatever each
+  // refunds carries through. `Math.round` (not `floor`) is what makes this hold
+  // for negative lines too, where the boundary rounds toward zero:
+  // Math.round(-4.5) is -4, giving the -2.25 pair (-2.0, -2.5).
+  const hi = Math.round(parsed.line * 2) / 2;
+  const lo = hi - 0.5;
+  return (
+    0.5 * fraction(ahWinPushSplit(lH, lA, rho, parsed.side, lo)) +
+    0.5 * fraction(ahWinPushSplit(lH, lA, rho, parsed.side, hi))
+  );
 }
 
 /** Corroboration-reason → independent evidence class (S1's "data sources").

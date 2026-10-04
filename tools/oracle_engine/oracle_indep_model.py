@@ -11,6 +11,7 @@ Read-only with respect to the sidecar.
 from __future__ import annotations
 
 import math
+from datetime import datetime, timezone
 from typing import Any, Iterable
 
 try:
@@ -25,6 +26,12 @@ except ImportError:
 # constants (project conventions: oracle-bet-candidates SKILL + marketsV3 engine)
 # ---------------------------------------------------------------------------
 LEAGUE_MU = 2.65          # league-average total goals prior
+# [P1 §1.4 bug 4] The PER-TEAM prior. `LEAGUE_MU` is a match total, so any
+# quantity that is already per-team (a team's own xG, its own scoring rate)
+# must be normalised against THIS, not against LEAGUE_MU -- dividing a per-team
+# rate by a match total halves it. Named explicitly so the next reader does not
+# have to rediscover the factor of two from the bug report.
+PER_TEAM_MU = LEAGUE_MU / 2.0
 HFA = 1.10                # home-field adjustment when no real venue split used
 RHO = -0.13               # Dixon-Coles low-score correlation (EPL default)
 
@@ -140,48 +147,116 @@ def venue_split(recent_matches: list[dict], side: str) -> dict:
     return {"n": len(gf), "gf": mean(gf), "ga": mean(ga), "htgf": mean(htg), "htga": mean(htga)}
 
 
-def h2h_rates(h2h: dict | None, require_recent: bool = True) -> dict:
+def h2h_rates(h2h: dict | None, require_recent: bool = True,
+              now: datetime | None = None,
+              ours: tuple[str, str] | None = None) -> dict:
     """Event-level H2H aggregates computed from the raw match list.
 
     v4.1: stale meetings (all older than 3 years) do not count toward the
     n>=2 gate — a 2008/2013-only sample misled Czechia v England (#10).
+
+    [P1 §1.4 bug 7 — three defects, all fixed together]
+
+    (a) ORIENTATION. The loop read `m["home_goals"]` / `m["away_goals"]` as
+        scored/conceded for OUR pair. But a head-to-head list mixes meetings
+        where each of our teams was at home and away, and some feeds record
+        `home_team`/`away_team` that are NOT our home/away. Aggregating
+        unoriented goals then reports a team's average as the sum of both its
+        home and away rates. Each meeting is now oriented against the
+        per-meeting `home_team` when the sidecar supplies it.
+
+    `ours` is the `(home, away)` pair being priced. Pass it to enable
+    orientation; omit it and the raw goal fields are used unoriented (the
+    previous, wrong behaviour), which is why the caller in `estimate_lambdas`
+    must pass it.
+
+    (b) DROPPED COUNTS. home/away/draw counts were never tallied, so
+        `draw_regime` always saw 0% H2H draws regardless of the data — a
+        draw-heavy rivalry and a never-drawn one were indistinguishable. The
+        three counts are now returned.
+
+    (c) `datetime.now()`. Reading the wall clock made recency (and therefore
+        the n>=2 gate and `n_recent`) depend on WHEN the engine ran, which
+        breaks `--now` replays: the same fixture priced on two days could take
+        different branches, and a committed golden day could not be
+        reproduced. `now` is now an injected parameter, defaulted to the
+        engine's own clock so the live path is unchanged.
+
+    Plain English for (c): the replay has to be deterministic. Anything that
+    reads today's date makes "yesterday's run" unreproducible, which is how a
+    golden test stops being evidence.
     """
-    from datetime import datetime
     ms = (h2h or {}).get("matches") or []
     tot = ov25 = ov15 = btts = 0
     hg: list[float] = []
     ag: list[float] = []
     n = 0
     recent = 0
-    now = datetime.now()
+    n_home = n_away = n_draw = 0
+    clock = now or datetime.now()
+    if clock.tzinfo is not None:
+        # Meeting dates are naive; an aware replay clock (analyze_fixture's UTC
+        # `now`) would raise TypeError on subtraction.
+        clock = clock.astimezone(timezone.utc).replace(tzinfo=None)
     for m in ms:
         h, a = num(m.get("home_goals")), num(m.get("away_goals"))
         if h is None or a is None:
             continue
         n += 1
+        # (a) ORIENT by the per-meeting `home_team`. An H2H list mixes meetings
+        # where our team was home and away; summing `home_goals` blindly reports
+        # our team's average as the sum of its home AND away rates. When the
+        # sidecar names which of OUR teams was at home, we swap so `h` is always
+        # OUR team's goals. When it does not (or names a third team, which some
+        # feeds do for neutral-venue and reverse fixtures), the raw fields are
+        # already the only available orientation and are used as-is.
+        ours_home = None
+        ht = m.get("home_team")
+        at = m.get("away_team")
+        if ht is not None and at is not None and ours is not None:
+            ht_s, at_s = str(ht).strip(), str(at).strip()
+            if ht_s in (ours[0], ours[1]) and at_s in (ours[0], ours[1]):
+                ours_home = ht_s == ours[0]
+        if ours_home is False:
+            h, a = a, h
         t = h + a
         tot += t
         ov25 += 1 if t > 2.5 else 0
         ov15 += 1 if t > 1.5 else 0
         btts += 1 if (h >= 1 and a >= 1) else 0
+        # (b) tally the result from this meeting's own perspective.
+        if h > a:
+            n_home += 1
+        elif h < a:
+            n_away += 1
+        else:
+            n_draw += 1
         hg.append(h)
         ag.append(a)
         for fmt in ("%d/%m/%y", "%d/%m/%Y", "%Y-%m-%d"):
             try:
                 d = datetime.strptime(str(m.get("date") or "").strip(), fmt)
-                if (now - d).days <= 3 * 365:
+                if (clock - d).days <= 3 * 365:
                     recent += 1
                 break
             except ValueError:
                 continue
     if not n:
-        return {"n": 0}
+        # [P1 §1.4 bug 7] The new count keys must be present here too, or a
+        # caller reading `n_draw`/`draw_rate` gets a KeyError — or, worse,
+        # treats the absent key as a genuine 0, which is the confusion this fix
+        # exists to remove.
+        return {"n": 0, "n_home": 0, "n_away": 0, "n_draw": 0, "draw_rate": 0.0}
     if require_recent and recent == 0 and n >= 2:
         # stale sample: report n but gate consumers on n_recent
         pass
     return {
         "n": n,
         "n_recent": recent,
+        "n_home": n_home,
+        "n_away": n_away,
+        "n_draw": n_draw,
+        "draw_rate": n_draw / n,
         "avg_total": tot / n,
         "over25": ov25 / n,
         "over15": ov15 / n,
@@ -267,7 +342,7 @@ def _weighted_lambda(sources: dict[str, tuple[float, float, float, int]]) -> tup
     return lh / tw, la / tw
 
 
-def estimate_lambdas(ev: dict) -> dict:
+def estimate_lambdas(ev: dict, *, now: datetime | None = None) -> dict:
     """Ensemble lambda from every independent granular goal-rate source.
 
     v4.1: recentMatchDetails is outlier-trimmed (>=12-total games excluded)
@@ -319,10 +394,33 @@ def estimate_lambdas(ev: dict) -> dict:
     # S3 season goals block
     gb = stats.get("goals") or {}
     gbh, gba = gb.get("home") or {}, gb.get("away") or {}
-    s3h = attack_defence(gbh.get("avg_scored"), 8, gba.get("avg_conceded"), 8, HFA)
-    s3a = attack_defence(gba.get("avg_scored"), 8, gbh.get("avg_conceded"), 8, 1.0 / HFA)
+    # [P1 §1.4 bug 5 -- "season-goals source hardcodes n=8", was :322-325]
+    #
+    # The shrinkage count was the literal 8 for both sides. The sidecar's goals
+    # block carries its OWN `n`, which can be 1. Shrinkage trusts the count it
+    # is given, so asserting 8 games of history for a single game produced a
+    # far weaker prior than the truth -- and the plan records a 2-6 scoreline
+    # yielding lambda 3.6.
+    #
+    # "This team scores 2.0 goals per game" from ONE game is not a rate, it is
+    # a single observation. Believing it at eight games' strength is how a
+    # one-off became a confident 3.6.
+    #
+    # `n` is read per side. A side that omits it gets NO confidence: passing 0
+    # to `shrunk` is what the rest of the engine already does for an untrusted
+    # count, and it shrinks the estimate hard toward the league prior. Falling
+    # back to a fabricated 8 (the bug) or to the OTHER side's count (which
+    # would let one well-sampled team vouch for the other) are both worse than
+    # admitting we do not know.
+    n3h = int(num(gbh.get("n")) or 0)
+    n3a = int(num(gba.get("n")) or 0)
+    s3h = attack_defence(gbh.get("avg_scored"), n3h, gba.get("avg_conceded"), n3a, HFA)
+    s3a = attack_defence(gba.get("avg_scored"), n3a, gbh.get("avg_conceded"), n3h, 1.0 / HFA)
     if s3h is not None and s3a is not None:
-        sources["season goals block"] = (s3h, s3a, 0.10, 8)
+        # The reported sample is the SMALLER of the two: it is the weakest claim
+        # either side is making, and it is what a consumer gating on thin data
+        # should see.
+        sources["season goals block"] = (s3h, s3a, 0.10, min(n3h, n3a))
 
     # S4 xG attack x defence
     xg = ev.get("xg") or {}
@@ -333,9 +431,22 @@ def estimate_lambdas(ev: dict) -> dict:
     xga_a = xga_a if xga_a is not None else num(xa.get("xga"))
     xgf_a, xga_h = num(xa.get("xgf")), num(xh.get("xga"))
     if None not in (xgf_h, xga_a, xgf_a, xga_h):
+        # [P1 §1.4 bug 4 -- "xG source divides by 2.65", was :337-338]
+        #
+        # Was dividing by `LEAGUE_MU` (2.65), the league-average MATCH TOTAL.
+        # But `xgf_h` is a per-team attack rate and `xga_a` a per-team defence
+        # rate, so their product is already a per-team quantity. Dividing a
+        # per-team figure by a match total halves it: 1.8 x 1.2 = 2.16 came
+        # out as 0.82 instead of 1.63.
+        #
+        # The divisor is the per-team prior, `PER_TEAM_MU = LEAGUE_MU / 2`. This
+        # matters more than a rounding quibble because xG carries the TOP source
+        # weight (0.30): halving the single most trusted input made the engine
+        # systematically pessimistic about scoring, and did so on every fixture
+        # with xG data rather than on a scattered few.
         sources["xG attack x defence"] = (
-            clamp((xgf_h * xga_a) / LEAGUE_MU, 0.15, 4.5),
-            clamp((xgf_a * xga_h) / LEAGUE_MU, 0.15, 4.5),
+            clamp((xgf_h * xga_a) / PER_TEAM_MU, 0.15, 4.5),
+            clamp((xgf_a * xga_h) / PER_TEAM_MU, 0.15, 4.5),
             0.30,
             int(xh.get("venueN") or 0),
         )
@@ -354,14 +465,38 @@ def estimate_lambdas(ev: dict) -> dict:
     st = stats.get("standings") or {}
     sth, sta = st.get("home") or {}, st.get("away") or {}
     if sth.get("played") and sta.get("played"):
-        n6 = int(min(sth.get("played"), sta.get("played")))
-        s6h = attack_defence((num(sth.get("gf")) or 0) / n6, n6, (num(sta.get("ga")) or 0) / n6, n6, HFA)
-        s6a = attack_defence((num(sta.get("gf")) or 0) / n6, n6, (num(sth.get("ga")) or 0) / n6, n6, 1.0 / HFA)
-        if s6h is not None and s6a is not None:
-            sources["standings goals/game"] = (s6h, s6a, 0.14, n6)
+        # [P1 §1.4 bug 6 -- "standings divide by min(played)", was :357-361]
+        #
+        # Two defects, both silent:
+        #
+        # (a) `min(played)` was used as the divisor for BOTH teams. Standing
+        #     totals are CUMULATIVE, so a team with 30 games and an opponent
+        #     with 6 (a promoted side part-way through the season) were both
+        #     divided by 6. The 30-game team's rate was inflated five-fold,
+        #     making it look like a scoring machine.
+        #
+        # (b) `(num(x) or 0)` turned a MISSING total into a genuine zero, so a
+        #     team with unrecorded goals scored was treated as having conceded
+        #     none -- the strongest possible defensive record, fabricated from
+        #     absent data. This is the "never fabricate" rule the rest of the
+        #     engine follows, violated in a place that made a team look safe.
+        #
+        # Each team is now divided by its OWN `played`, and a missing total
+        # makes that side unusable rather than zero.
+        n6h = int(num(sth.get("played")) or 0)
+        n6a = int(num(sta.get("played")) or 0)
+        if n6h > 0 and n6a > 0:
+            gf_h, ga_h = num(sth.get("gf")), num(sth.get("ga"))
+            gf_a, ga_a = num(sta.get("gf")), num(sta.get("ga"))
+            if None not in (gf_h, ga_h, gf_a, ga_a):
+                s6h = attack_defence(gf_h / n6h, n6h, ga_a / n6a, n6a, HFA)
+                s6a = attack_defence(gf_a / n6a, n6a, ga_h / n6h, n6h, 1.0 / HFA)
+                if s6h is not None and s6a is not None:
+                    sources["standings goals/game"] = (s6h, s6a, 0.14, min(n6h, n6a))
 
     # S7 H2H goal rates
-    h2h = h2h_rates(stats.get("h2h"))
+    # `now` threaded from analyze_fixture so H2H recency is replay-deterministic.
+    h2h = h2h_rates(stats.get("h2h"), now=now, ours=(ev.get("home"), ev.get("away")))
     if h2h.get("n", 0) >= 2:
         hga, aga = h2h.get("home_goals_avg") or 0.0, h2h.get("away_goals_avg") or 0.0
         share_h = (hga / (hga + aga)) if (hga + aga) > 0.2 else 0.5
@@ -668,9 +803,23 @@ def cards_model(ev: dict) -> dict:
         lam_total = ref_cards
     if lam_total is None:
         lam_total = CARDS_MU
+    # [P1 §1.4 bug 9 -- "cards per team are halved", was :652]
+    #
+    # `per_team` was `[(v / max(1, len(vals))) ...]`. But `vals` holds each
+    # team's OWN per-game card average, already per-team. Dividing by the
+    # number of teams divided a per-team quantity by a pair count, halving it.
+    #
+    # This compounded with the total: `lam_total` is the sum of `vals` (correct),
+    # while `per_team` was half of `vals` (wrong). The two disagreed by exactly
+    # 2x on every fixture with disciplinary data, so whichever consumer used
+    # `per_team` saw half the cards the total implied.
+    #
+    # With no evidence, the fallback is the league total split evenly -- the
+    # one case where dividing by 2 is right, because CARDS_MU is a MATCH total.
+    per_team = list(vals) if vals else [CARDS_MU / 2, CARDS_MU / 2]
     return {
         "lam_total": clamp(lam_total, 1.6, 8.5),
-        "per_team": [(v / max(1, len(vals))) if vals else CARDS_MU / 2 for v in (vals or [1, 1])],
+        "per_team": per_team,
         "n_evidence": n_ev,
         "referee": ref_cards,
     }

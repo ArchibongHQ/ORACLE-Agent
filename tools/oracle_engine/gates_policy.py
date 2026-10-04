@@ -323,6 +323,44 @@ def detect_high_stakes(home: str, away: str, standings: dict | None = None) -> d
     return {"high_stakes": False, "reason": None}
 
 
+# Competition tiers. Ported from TS `leagueTier` (oracleBetMarketEngine.ts) so the
+# owner rules that key off a tier (O3's high-variance test) read the SAME number
+# in both engines. Tiers only order processing and set bar depth; they never
+# exclude a fixture, so an unmapped competition falls to 4 (last) rather than
+# being guessed upward.
+# Patterns are regexes, ported 1:1 from the TS pattern lists. TS anchors Serie A
+# with `\b` (so "Serie AB" is NOT tier 1); every other pattern is a plain
+# substring there, and stays one here.
+_TIER1_PATTERNS = tuple(re.compile(p, re.IGNORECASE) for p in (
+    r"premier league", r"la liga|primera divisi", r"serie a\b", r"bundesliga",
+    r"ligue 1", r"champions league", r"europa league", r"conference league",
+))
+_TIER2_PATTERNS = tuple(re.compile(p, re.IGNORECASE) for p in (
+    r"championship", r"eredivisie", r"primeira liga", r"super lig|süper lig",
+    r"saudi pro league|stars league", r"eliteserien", r"swiss super league",
+))
+_TIER3_PATTERNS = tuple(re.compile(p, re.IGNORECASE) for p in (
+    r"jupiler|pro league", r"scottish premiership", r"mls|major league soccer",
+    r"brasileir|serie a \(brazil\)|brazilian serie a",
+    r"liga mx|primera argentina|argentina primera",
+    r"efa cup|fa cup|copa del rey|dfb pokal|coupe de france",
+))
+
+
+def league_tier(league) -> int:
+    """Rank a competition into [1..4]. Mirrors TS `leagueTier` exactly."""
+    l = (league or "")
+    if not isinstance(l, str):
+        l = str(l)
+    if any(p.search(l) for p in _TIER1_PATTERNS):
+        return 1
+    if any(p.search(l) for p in _TIER2_PATTERNS):
+        return 2
+    if any(p.search(l) for p in _TIER3_PATTERNS):
+        return 3
+    return 4  # youth / women / cups / lower leagues — last
+
+
 def is_high_variance_league(tier) -> bool:
     t = _num(tier)
     return t is not None and t >= HIGH_VARIANCE_TIER

@@ -24,6 +24,7 @@ import {
   readPuntState,
   runAnalysis,
   runCommentBarInstruction,
+  runDisplaySlate,
   runOracleBetMarketSlate,
   runPuntAnalysis,
 } from "@oracle/runtime";
@@ -240,7 +241,12 @@ export async function handleRequest(
       // SINGLE ENGINE slate — no parallel summarizeGreenFlags/rankBetCandidates
       // path. selectedTop39 rows adapt onto the BetCandidate shape that
       // renderPicksPage already renders.
-      const slate = runOracleBetMarketSlate(index.events, { date });
+      // [2026-10-04 P8] Through the engine facade (display-only, ts mode — a web
+      // request has no engine inputs file, so it never spawns Python).
+      const slate = await runDisplaySlate({
+        date,
+        tsRun: () => runOracleBetMarketSlate(index.events, { date }),
+      });
       const candidates = slate.selectedTop39.map((c) => ({
         home: c.home,
         away: c.away,

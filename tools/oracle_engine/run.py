@@ -1,0 +1,466 @@
+"""[2026-10-04 P8] The one-engine orchestrator: sidecar + inputs file -> slate.
+
+    python -m tools.oracle_engine run --date D --inputs F --sidecar S --now ISO \\
+        --out DIR [--analyst on|off|replay] [--workers N]
+
+**Plain English:** this is the glue that runs the whole Python engine end to
+end. It prices every fixture (legacy pricer), turns each priced market into a
+candidate (``candidates.py``), lets ``selection.py`` pick at most 39 (never
+padded), writes the report blocks (``report.py``), lets the Opus analyst only
+KEEP / DOWNGRADE / VETO (``analyst.py``), pulls any row the pre-ship audit
+rejects (``audit.py``), checks the result against the shared contract and
+writes ``DIR/slate_{D}.json``.
+
+EXIT CODES: 0 written (last stdout line ``wrote <path>``); 2 bad arguments /
+unreadable sidecar or inputs / unknown contractVersion; 3 the slate violates
+``contract/slate.schema.json`` (nothing written, violations on stderr);
+4 unexpected crash (traceback on stderr).
+
+DETERMINISM: no wall-clock read anywhere (``generatedAt`` = ``--now``); every
+ordering is explicit; JSON is written ``ensure_ascii=False`` with LF endings.
+Same inputs -> byte-identical slate (asserted by ``test_run.py``).
+
+OWNER RULES ENFORCED HERE (beyond the modules): ``calibrationFactor`` is
+stamped, never multiplied into a stake; ``webGateBlocked`` drops the
+platform / consensus inputs (no Python module consumes them yet either) and is
+stamped; ``bannedEventIds`` drop the fixture before selection.
+"""
+from __future__ import annotations
+
+import argparse
+import concurrent.futures as cf
+import gzip
+import hashlib
+import json
+import math
+import os
+import re
+import sys
+import traceback
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Optional
+
+from . import analyst as analyst_mod
+from . import audit as audit_mod
+from . import candidates as cand_mod
+from . import contract
+from . import oracle_indep_run as legacy
+from . import report
+from . import selection
+from .shadow_fields import shadow_fields
+
+ROOT = Path(__file__).resolve().parents[2]
+CEILING = 39
+MAX_PER_LEAGUE_FAMILY = 6
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+#: S2/S4 drop reasons that belong in boardPolicyCensus (rule-block drops are
+#: counted in engineMeta.census instead: listing ~30k of them would bloat the slate).
+_BOARD_POLICY_REASONS = ("expression_substituted", "fixture_cap", "slate_full", "league_family_cap")
+
+
+class EngineExit(Exception):
+    """A deliberate non-zero exit with a stated cause."""
+
+    def __init__(self, code: int, msg: str):
+        super().__init__(msg)
+        self.code = code
+
+
+# ── inputs ────────────────────────────────────────────────────────────────────
+def _parse_now(raw: str) -> datetime:
+    try:
+        dt = datetime.fromisoformat(str(raw).strip().replace("Z", "+00:00"))
+    except (TypeError, ValueError) as err:
+        raise EngineExit(2, f"--now is not an ISO-8601 timestamp: {raw!r}") from err
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
+def load_inputs(path: Optional[str | Path]) -> tuple[dict, str, list[str]]:
+    """(inputs dict, inputsHash, warnings). Absent path / missing file -> defaults
+    + a warning. Unreadable JSON or an unknown contractVersion -> exit 2."""
+    if path is None or not Path(path).is_file():
+        return {}, "none", [f"inputs file {'not given' if path is None else 'missing: ' + Path(path).name}"
+                             " - ran with defaults (no news, no bans, ledger n=0)"]
+    data = Path(path).read_bytes()
+    try:
+        doc = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as err:
+        raise EngineExit(2, f"inputs file is not valid JSON: {err}") from err
+    if not isinstance(doc, dict):
+        raise EngineExit(2, "inputs file is not a JSON object")
+    want = contract.contract_version()
+    if str(doc.get("contractVersion")) != want:
+        raise EngineExit(2, f"inputs contractVersion {doc.get('contractVersion')!r} unknown (engine speaks {want})")
+    return doc, hashlib.sha256(data).hexdigest()[:16], []
+
+
+def load_sidecar(path: str | Path) -> list[dict]:
+    p = Path(path)
+    try:
+        events, _meta = legacy.load_events(None, p)
+    except (OSError, ValueError, EOFError, gzip.BadGzipFile, json.JSONDecodeError, AttributeError) as err:
+        raise EngineExit(2, f"sidecar unreadable: {p}: {type(err).__name__}: {err}") from err
+    if not isinstance(events, list):
+        raise EngineExit(2, f"sidecar has no events list: {p}")
+    return [e for e in events if isinstance(e, dict)]
+
+
+# ── per-fixture stage (pure; parallelisable) ─────────────────────────────────
+def _fid(ev: dict) -> str:
+    return str(ev.get("eventId") if ev.get("eventId") is not None else f"{ev.get('home')}|{ev.get('away')}")
+
+
+def _base_fx(ev: dict, status: str) -> dict:
+    return {"eventId": _fid(ev), "home": ev.get("home"), "away": ev.get("away"), "league": ev.get("league"),
+            "kickoffUtc": ev.get("kickoff_utc"), "status": status, "eligible": False}
+
+
+def analyze_one(ev: dict, now_iso: str, news_by_team: Optional[dict]) -> dict:
+    """Price + convert ONE fixture. Never raises: an engine error on one fixture
+    becomes an ``ENGINE_ERROR`` fixture row (counted, reported), not a crash."""
+    now = _parse_now(now_iso)
+    try:
+        a = legacy.analyze_fixture(ev, now, keep_vetoed=True)
+        if a is None:
+            return {"fixture": _base_fx(ev, "BAD_KICKOFF"), "candidates": [], "census": None, "error": None}
+        if a.get("status") != "ANALYZED":
+            return {"fixture": _base_fx(ev, str(a.get("status"))), "candidates": [], "census": None, "error": None}
+        out = cand_mod.build_fixture(ev, a, now=now, news_by_team=news_by_team)
+        out["fixture"].update(shadow_fields(ev))
+        out["error"] = None
+        return out
+    except Exception as err:  # noqa: BLE001 - one fixture must never sink the board
+        return {"fixture": _base_fx(ev, "ENGINE_ERROR"), "candidates": [], "census": None,
+                "error": f"{type(err).__name__}: {err}"}
+
+
+_SUSP_CACHE: Optional[dict] = None
+
+
+def _cache_suspensions() -> None:
+    """``_gate_notes`` re-tries a failing ``import oracle_settlement`` for EVERY
+    priced leg (~35% of runtime). The ledger cannot change within a run, so it is
+    read once and served from memory. Behaviour-identical."""
+    global _SUSP_CACHE
+    if _SUSP_CACHE is None:
+        orig = legacy._suspension_counts
+        _SUSP_CACHE = dict(orig())
+        legacy._suspension_counts = lambda: dict(_SUSP_CACHE)  # type: ignore[assignment]
+
+
+def _worker_init() -> None:
+    _cache_suspensions()
+
+
+def _analyze_star(args: tuple) -> dict:
+    return analyze_one(*args)
+
+
+_MEMO: dict[str, Any] = {}
+
+
+def analyze_all(events: list[dict], now_iso: str, news_by_team: Optional[dict], workers: int,
+                memo_key: Optional[str] = None) -> list[dict]:
+    """Results in sidecar order. The per-fixture stage is pure, so the last result
+    set is memoised in-process by (sidecar sha, now, news) - a CLI run is one
+    process, so this only speeds repeated in-process runs (tests)."""
+    if memo_key is not None and _MEMO.get("key") == memo_key:
+        return _MEMO["value"]
+    _cache_suspensions()
+    jobs = [(ev, now_iso, news_by_team) for ev in events]
+    if workers > 1 and len(jobs) > 1:
+        with cf.ProcessPoolExecutor(max_workers=workers, initializer=_worker_init) as ex:
+            out = list(ex.map(_analyze_star, jobs, chunksize=4))
+    else:
+        out = [analyze_one(*j) for j in jobs]
+    if memo_key is not None:
+        _MEMO.clear()
+        _MEMO.update(key=memo_key, value=out)
+    return out
+
+
+# ── board assembly helpers ────────────────────────────────────────────────────
+def _enrich(slate_rows: list[dict], contract_rows: list[dict], ledger_n: int) -> list[dict]:
+    """Carry the decision evidence the slate row adapter drops (C'/X' blocks,
+    gates passed, model/blend p, marginSource, pivotedFrom) onto each slate row.
+    Rows are schema-OPEN below the top level, so these are legal extra fields."""
+    out = []
+    for r, c in zip(slate_rows, contract_rows):
+        t = c.get("tally") or {}
+        r = {**r,
+             "pickId": f"{r.get('eventId')}|{r.get('marketType')}",
+             "tier": c.get("tier"),
+             "marginSource": c.get("margin_source") or "de-vig",
+             "pModel": c.get("p_model"),
+             "pBlend": c.get("p_blend"),
+             "modelWeight": c.get("model_weight"),
+             "corroborationCount": int(c.get("c") or 0),
+             "ledgerN": int(ledger_n),
+             "tally": {"claim": t.get("claim"), "c": t.get("c", 0), "x": t.get("x", 0),
+                       "blocks": [{"block": b.get("block"), "vote": b.get("vote"), "observed": b.get("observed")}
+                                  for b in t.get("blocks") or []]},
+             "gatesPassed": list(cand_mod.GATES_CHECKED)}
+        if c.get("is_pivot"):
+            r["pivotedFrom"] = c.get("pivoted_from")
+        out.append(r)
+    return out
+
+
+def _sanitize(v: Any) -> Any:
+    """Non-finite floats -> None (JSON has no NaN; a NaN in a report blob must
+    not become an invalid file)."""
+    if isinstance(v, float):
+        return v if math.isfinite(v) else None
+    if isinstance(v, dict):
+        return {k: _sanitize(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_sanitize(x) for x in v]
+    return v
+
+
+def dumps(slate: dict) -> str:
+    return json.dumps(slate, ensure_ascii=False, indent=1, allow_nan=False) + "\n"
+
+
+# ── the run ───────────────────────────────────────────────────────────────────
+def run(date: str, inputs_path: Optional[str | Path], sidecar: Optional[str | Path], now: Optional[str],
+        out_dir: str | Path, analyst: str = "off", call_fn: Optional[Callable] = None,
+        *, workers: Optional[int] = None, stdout=None, stderr=None) -> dict:
+    """In-process API. Returns {"slate", "path", "exit", "census"}; ``exit`` 0/2/3
+    (4 is ``main``'s: an exception escaping here is a crash)."""
+    stdout = stdout or sys.stdout
+    stderr = stderr or sys.stderr
+    try:
+        return _run(date, inputs_path, sidecar, now, out_dir, analyst, call_fn, workers, stdout)
+    except EngineExit as ex:
+        print(f"oracle_engine run: {ex}", file=stderr)
+        return {"slate": None, "path": None, "exit": ex.code, "census": None}
+
+
+def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, workers, stdout) -> dict:
+    if not isinstance(date, str) or not _DATE_RE.match(date):
+        raise EngineExit(2, f"--date must be YYYY-MM-DD, got {date!r}")
+    if analyst_mode not in ("on", "off", "replay"):
+        raise EngineExit(2, f"--analyst must be on|off|replay, got {analyst_mode!r}")
+    inputs, inputs_hash, warnings = load_inputs(inputs_path)
+    sidecar = sidecar or inputs.get("sidecarPath")
+    now = now or inputs.get("nowUtc")
+    if not sidecar:
+        raise EngineExit(2, "no sidecar (--sidecar or inputs.sidecarPath)")
+    if not now:
+        raise EngineExit(2, "no clock (--now or inputs.nowUtc)")
+    now_dt = _parse_now(now)
+    now_iso = now_dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    events = load_sidecar(sidecar)
+    try:
+        sidecar_sha = hashlib.sha256(Path(sidecar).read_bytes()).hexdigest()
+    except OSError as err:
+        raise EngineExit(2, f"sidecar unreadable: {err}") from err
+
+    # inputs semantics
+    banned = {str(x) for x in (inputs.get("bannedEventIds") or [])}
+    news_by_team = inputs.get("newsByTeam") if isinstance(inputs.get("newsByTeam"), dict) else None
+    web_blocked = bool(inputs.get("webGateBlocked"))
+    if web_blocked:
+        warnings.append("webGateBlocked: platform/consensus inputs ignored for this run")
+    calib = inputs.get("calibrationFactor")
+    ledger_n = int(inputs.get("ledgerN") or 0) if isinstance(inputs.get("ledgerN"), (int, float)) else 0
+
+    workers = workers if workers is not None else max(1, min(4, (os.cpu_count() or 1)))
+    news_sha = hashlib.sha256(json.dumps(news_by_team or {}, sort_keys=True, ensure_ascii=False)
+                              .encode("utf-8")).hexdigest()
+    results = analyze_all(events, now_iso, news_by_team, workers,
+                          memo_key=f"{sidecar_sha}|{now_iso}|{news_sha}")
+
+    # census + candidate pool
+    census: dict[str, Any] = {"fixtures": len(events), "banned": 0, "byStatus": {}, "errors": [],
+                              "entries": 0, "priced": 0, "unshippable": {}, "noPartner": 0, "duplicate": 0,
+                              "underLegs": 0, "pivotLegs": 0, "gated": {}}
+    fixtures: list[dict] = []
+    pool: list[dict] = []
+    for ev, res in zip(events, results):
+        fx = res["fixture"]
+        if fx["eventId"] in banned:
+            census["banned"] += 1
+            continue
+        census["byStatus"][fx["status"]] = census["byStatus"].get(fx["status"], 0) + 1
+        if res.get("error"):
+            census["errors"].append(f"{fx['eventId']}: {res['error']}")
+        fixtures.append(fx)
+        pool.extend(res["candidates"])
+        c = res.get("census")
+        if c:
+            census["entries"] += c["entries"]
+            census["priced"] += c["priced"]
+            census["noPartner"] += c["no_partner"]
+            census["duplicate"] += c["duplicate"]
+            census["underLegs"] += c["under"]
+            census["pivotLegs"] += c["pivot"]
+            for k, v in c["unshippable"].items():
+                census["unshippable"][k] = census["unshippable"].get(k, 0) + v
+            for k, v in (c.get("gated") or {}).items():
+                census["gated"][k] = census["gated"].get(k, 0) + v
+    census["shippable"] = sum(1 for c in pool if not c["gate_reasons"] and not c["is_under"])
+    census["unshippable"] = dict(sorted(census["unshippable"].items()))
+    census["gated"] = dict(sorted(census["gated"].items(), key=lambda kv: (-kv[1], kv[0])))
+
+    sel = selection.select_board(pool, ceiling=CEILING, max_per_league_family=MAX_PER_LEAGUE_FAMILY,
+                                 ledger_n=ledger_n)
+    census["selection"] = dict(sorted(sel["census"].items()))
+    fixtures_by_id = {fx["eventId"]: fx for fx in fixtures}
+    money, supp = report.rows_from_selection(sel, fixtures_by_id)
+    money = _enrich(money, sel["rows"], ledger_n)
+    supp = _enrich(supp, sel["supported"], ledger_n)
+
+    # analyst (VETO / DOWNGRADE / KEEP only)
+    analyzed_fx = {fx["eventId"]: fx for fx in fixtures if fx["status"] == "ANALYZED"}
+    board = money + supp[: max(0, CEILING - len(money))]
+    packets = {r["eventId"]: analyst_mod.build_stats_packet(analyzed_fx[r["eventId"]])
+               for r in board if r.get("eventId") in analyzed_fx}
+    cache_dir = Path(out_dir) / "analyst_cache" if out_dir is not None else ROOT / analyst_mod.DEFAULT_CACHE_DIR
+    ares = analyst_mod.run_analyst(board, packets, analyst_mode, call_fn=call_fn, cache_dir=cache_dir)
+    kept = ares["rows"]
+    money_k = [r for r in kept if r.get("track") != "supported"]
+    supp_k = [r for r in kept if r.get("track") == "supported"]
+    census["analyst"] = {"status": ares["analystStatus"], "reviewed": ares["reviewed"],
+                         "vetoed": len(ares["vetoCensus"]), "downgraded": len(ares["downgraded"])}
+
+    viable = [{"home": c.get("home"), "away": c.get("away"), "market": c["label"], "marketType": c["market_type"]}
+              for c in pool if not c["gate_reasons"] and not c["is_under"]]
+    dropped = [{"key": d.get("fixture_id"), "fixture": _fx_name(fixtures_by_id.get(str(d.get("fixture_id")))),
+                "league": (fixtures_by_id.get(str(d.get("fixture_id"))) or {}).get("league"),
+                "market": d.get("label"), "reason": d.get("reason")}
+               for d in sel["dropped"] if d.get("reason") in _BOARD_POLICY_REASONS]
+    no_bet_cause = None
+    if not money_k:
+        if money and not money_k:
+            no_bet_cause = "the analyst vetoed every money-track row"
+        elif sel["reason"]:
+            no_bet_cause = sel["reason"]
+    result = {"selected": money_k, "supported": supp_k, "candidates": viable, "fixtures": fixtures,
+              "reserves": [], "dropped": dropped, "ceiling": CEILING}
+    if no_bet_cause:
+        result["noBetCause"] = no_bet_cause
+    slate = report.assemble_slate(result, schema_version=contract.contract_version(), date=date,
+                                  now_utc=now_iso, inputs_hash=inputs_hash,
+                                  analyst_status=ares["analystStatus"])
+    slate["generatedAt"] = now_iso
+    # analyst census rides vetoCensus under its own key (vetoCensus is schema-open)
+    slate.setdefault("vetoCensus", {})["analyst"] = {
+        "total": len(ares["vetoCensus"]), "vetoes": ares["vetoCensus"], "downgraded": ares["downgraded"],
+        "status": ares["analystStatus"], "promptVersion": ares.get("promptVersion"), "model": ares.get("model")}
+    _stamp_cards(slate, kept, ares["vetoCensus"])
+
+    # pre-ship audit: row-level fail-closed, infrastructure fail-open
+    catalogue = {(fx["eventId"], mt): od for fx in fixtures for mt, od in (fx.get("catalogue") or {}).items()}
+    slate, aud = audit_mod.audit_slate(slate, catalogue=catalogue, now_utc=now_iso)
+    census["audit"] = {"status": aud.get("status"), "quarantined": len(aud.get("quarantined") or [])}
+    warnings += list(aud.get("warnings") or [])
+    census["board"] = len(slate.get("selectedTop39") or [])
+    census["money"] = sum(1 for r in slate.get("selectedTop39") or [] if r.get("track") != "supported")
+
+    meta = slate["engineMeta"]
+    meta["engineVersion"] = "p8-run-1"
+    meta["sidecar"] = Path(sidecar).name
+    meta["sidecarSha256"] = sidecar_sha
+    if inputs.get("sidecarSha256") and inputs["sidecarSha256"] != sidecar_sha:
+        warnings.append("inputs.sidecarSha256 differs from the sidecar actually read")
+    meta["webGateBlocked"] = web_blocked
+    meta["calibrationFactor"] = {"value": calib, "appliedToStakes": False,
+                                 "note": "owner rule 8: never multiplied into a stake"}
+    meta["ledgerN"] = ledger_n
+    meta["audit"] = {"status": aud.get("status"), "checked": aud.get("checked"),
+                     "quarantined": aud.get("quarantined") or [], "warnings": aud.get("warnings") or []}
+    meta["census"] = census
+    meta["warnings"] = warnings
+    slate = _sanitize(slate)
+
+    try:
+        contract.validate_slate(slate)
+        text = dumps(slate)
+    except (contract.ContractError, ValueError) as err:
+        raise EngineExit(3, f"slate violates the contract, nothing written: {err}") from err
+
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"slate_{date}.json"
+    # Atomic: a reader (the TS facade, or a concurrent run on the same date)
+    # sees the old file or the whole new one, never a half-written slate.
+    tmp = out / f".slate_{date}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+    try:
+        os.replace(tmp, path)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
+    print(census_line(census), file=stdout)
+    print(f"wrote {path}", file=stdout)
+    return {"slate": slate, "path": path, "exit": 0, "census": census}
+
+
+def _fx_name(fx: Optional[dict]) -> Optional[str]:
+    return f"{fx.get('home')} v {fx.get('away')}" if fx else None
+
+
+def _stamp_cards(slate: dict, kept: list[dict], vetoes: list[dict]) -> None:
+    """fixtureReports[].analystVerdict from the analyst (VETO from the census,
+    KEEP/DOWNGRADE from the reviewed rows); unreviewed stays None."""
+    by_event: dict[str, dict] = {}
+    for v in vetoes:
+        ek = str(v.get("pickId", "")).split("|")[0]
+        av = {"action": "VETO", "evidence": list(v.get("evidence") or []), "note": v.get("note") or ""}
+        if v.get("reason") in analyst_mod.REASONS:
+            av["reason"] = v["reason"]
+        by_event.setdefault(ek, av)
+    for r in kept:
+        if r.get("analystVerdict") and str(r.get("eventId")) not in by_event:
+            by_event[str(r.get("eventId"))] = r["analystVerdict"]
+    for card in slate.get("fixtureReports") or []:
+        if card.get("key") in by_event:
+            card["analystVerdict"] = by_event[card["key"]]
+
+
+def census_line(c: dict) -> str:
+    st = c.get("byStatus") or {}
+    gated = c.get("gated") or {}
+    top = ", ".join(f"{k}={v}" for k, v in list(gated.items())[:8])
+    return (f"census: fixtures={c.get('fixtures')} analyzed={st.get('ANALYZED', 0)} banned={c.get('banned')} "
+            f"errors={len(c.get('errors') or [])} entries={c.get('entries')} priced={c.get('priced')} "
+            f"unshippable={sum((c.get('unshippable') or {}).values())} no_partner={c.get('noPartner')} "
+            f"under={c.get('underLegs')} pivot={c.get('pivotLegs')} shippable={c.get('shippable')} "
+            f"board={c.get('board')} money={c.get('money')} analyst={c.get('analyst', {}).get('status')} "
+            f"quarantined={c.get('audit', {}).get('quarantined')} vetoed_by[{top}]")
+
+
+# ── CLI ───────────────────────────────────────────────────────────────────────
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str):  # argparse exits 2 already; keep it explicit
+        raise EngineExit(2, message)
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    try:
+        p = _Parser(prog="python -m tools.oracle_engine run", description=__doc__.split("\n\n")[0])
+        p.add_argument("--date", required=True)
+        p.add_argument("--inputs", required=True)
+        p.add_argument("--sidecar", required=True)
+        p.add_argument("--now", required=True)
+        p.add_argument("--out", required=True)
+        p.add_argument("--analyst", default="off", choices=("on", "off", "replay"))
+        p.add_argument("--workers", type=int, default=None)
+        a = p.parse_args(argv)
+    except EngineExit as ex:
+        print(f"oracle_engine run: {ex}", file=sys.stderr)
+        return 2
+    try:
+        res = run(a.date, a.inputs, a.sidecar, a.now, a.out, analyst=a.analyst, workers=a.workers)
+        return int(res["exit"])
+    except Exception:  # noqa: BLE001 - exit 4 = unexpected crash, traceback for the operator
+        traceback.print_exc(file=sys.stderr)
+        return 4
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

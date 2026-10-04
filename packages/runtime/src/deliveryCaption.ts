@@ -76,6 +76,11 @@ export interface CaptionInput {
    * single-engine day and must say so.
    */
   singleEngine?: boolean;
+  /**
+   * §4.4 Opus analyst stage: `on` (all verdicts in), `partial` (budget hit),
+   * `unavailable` (no verdicts) or `off`. Omitted until the engine stamps it.
+   */
+  analystStatus?: "on" | "partial" | "unavailable" | "off" | null;
 }
 
 export const CAPTION_MAX_CHARS = 1024;
@@ -158,6 +163,7 @@ export function formatDeliveryCaption(input: CaptionInput): string {
     input.dataHealth != null
       ? `Data: ${input.dataHealth} · ⚠ coverage alerts: ${alerts > 0 ? String(alerts) : "none"}`
       : null;
+  const analystLine = input.analystStatus ? `Analyst: ${input.analystStatus}` : null;
   const yLine = input.yesterday
     ? `Results yesterday: ${input.yesterday.wins}W ${input.yesterday.losses}L ${input.yesterday.pushes}P · ROI ${_pct(
         input.yesterday.roi
@@ -167,10 +173,10 @@ export function formatDeliveryCaption(input: CaptionInput): string {
   const join = (...parts: Array<string | null | undefined>): string =>
     parts.filter((p): p is string => !!p).join("\n");
 
-  // Order: headline, codes, best value, data health, yesterday. Then shed the
+  // Order: headline, codes, best value, data health, analyst, yesterday. Then shed the
   // optional tail until it fits — the codes are never shed (R3).
   const required = [head, ...slipLines];
-  const optionalTail = [bestLine, dataLine, yLine].filter((p): p is string => !!p);
+  const optionalTail = [bestLine, dataLine, analystLine, yLine].filter((p): p is string => !!p);
   for (let keep = optionalTail.length; keep >= 0; keep--) {
     const text = join(...required, ...optionalTail.slice(0, keep));
     if (text.length <= CAPTION_MAX_CHARS) return text;
