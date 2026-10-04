@@ -14,6 +14,7 @@ import {
   type HarnessInput,
   type HarnessRow,
   parseHarnessMode,
+  pythonTallySample,
   rederiveConfluence,
   runValidationHarness,
 } from "../src/validationHarness.js";
@@ -173,6 +174,69 @@ describe("validationHarness — E10 v3 G-10", () => {
     );
     expect(res.v1).toEqual({ sampled: 2, matched: 1, skipped: 1, mismatches: [] });
     expect(res.checks.find((c) => c.code === "V1-TALLY")?.ok).toBe(true);
+    expect(res.verdict).toBe("PASS");
+  });
+
+  // [2026-10-04 G — harness Python-aware] A Python row carries NO family
+  // confluence counters; its counting path is the per-row C'/X' tally. V-1
+  // re-derives C'/X' from the row's own block votes and compares the claim.
+  const pyBlocks = (votes: number[]) =>
+    ["ou", "h2h", "standings", "form", "xg", "venue", "recent", "news", "doctrine"].map(
+      (block, i) => ({ block, vote: votes[i] ?? 0, observed: null })
+    );
+  const pyRow = (c: number, x: number, votes: number[]): Record<string, unknown> => ({
+    home: "Alpha",
+    away: "Beta",
+    cPrime: c,
+    xPrime: x,
+    corroborationCount: c,
+    tally: { claim: { kind: "goals", side: "over", line: 1.5 }, c, x, blocks: pyBlocks(votes) },
+  });
+
+  it("V-1 python: an untampered python row (claimed C'/X' = its block votes) PASSes", () => {
+    const res = runValidationHarness(
+      harnessInput({
+        samples: [
+          {
+            ...pythonTallySample(pyRow(2, 1, [1, 0, 1, -1])),
+            // raw stats present: the TS confluence re-derivation must NOT run on a
+            // python row (it has no confluence counters ⇒ that was the false FAIL)
+            rawStats: richStats,
+          },
+        ],
+      })
+    );
+    expect(res.v1).toEqual({ sampled: 1, matched: 1, skipped: 0, mismatches: [] });
+    expect(res.checks.find((c) => c.code === "V1-TALLY")?.ok).toBe(true);
+    expect(res.verdict).toBe("PASS");
+  });
+
+  it("V-1 python: a tampered row (blocks say C'=2, claimed 5) FAILs board-scope", () => {
+    const res = runValidationHarness(
+      harnessInput({ samples: [pythonTallySample(pyRow(5, 0, [1, 1]))] })
+    );
+    expect(res.verdict).toBe("FAIL");
+    expect(res.boardBlocked).toBe(true);
+    expect(res.checks.some((c) => c.code === "V1-MISMATCH" && !c.ok)).toBe(true);
+    expect(res.v1.mismatches[0]).toBe("Alpha|Beta engine=C'5/X'0 rederived=C'2/X'0");
+  });
+
+  it("V-1 python: a tampered X', a disagreeing tally.c, or a double-voting block FAILs", () => {
+    const xTampered = { ...pyRow(2, 0, [1, 1, -1]) }; // blocks X'=1, claimed 0
+    const cDisagree = { ...pyRow(2, 0, [1, 1]), corroborationCount: 3 };
+    const dup = pyRow(3, 0, [1, 1]);
+    (dup.tally as { blocks: unknown[] }).blocks.push({ block: "ou", vote: 1, observed: null });
+    for (const row of [xTampered, cDisagree, dup]) {
+      const res = runValidationHarness(harnessInput({ samples: [pythonTallySample(row)] }));
+      expect(res.verdict).toBe("FAIL");
+      expect(res.v1.mismatches).toHaveLength(1);
+    }
+  });
+
+  it("V-1 python: a row without tally blocks SKIPS (unverifiable), never a guessed pass/fail", () => {
+    const row = { home: "Alpha", away: "Beta", cPrime: 3, xPrime: 0 };
+    const res = runValidationHarness(harnessInput({ samples: [pythonTallySample(row)] }));
+    expect(res.v1).toEqual({ sampled: 1, matched: 0, skipped: 1, mismatches: [] });
     expect(res.verdict).toBe("PASS");
   });
 

@@ -536,6 +536,61 @@ export interface HarnessSample {
    *  only {home, away}, so it cannot be recovered from `rawStats`. Absent ⇒
    *  `UNKNOWN`, which keeps the screen fail-open rather than guessing. */
   league?: string;
+  /** [2026-10-04 G] Present ⇒ a PYTHON-engine row. Python stamps no family
+   *  confluence counters; its counting path is the per-row C'/X' tally
+   *  (`tools/oracle_engine/evidence.py`). V-1 then re-derives C'/X' from the
+   *  block votes and compares every claimed count, instead of the TS
+   *  confluence re-derivation (which would compare against counters Python
+   *  never emits ⇒ a false board-scope FAIL on every Python board). */
+  pythonTally?: {
+    /** Every claim of C' the row makes (cPrime, tally.c, corroborationCount); null = absent. */
+    claimedC: Array<number | null>;
+    /** Every claim of X' the row makes (xPrime, tally.x); null = absent. */
+    claimedX: Array<number | null>;
+    /** The row's block votes; null ⇒ unverifiable (V-1 SKIPPED). */
+    blocks: Array<{ block?: unknown; vote?: unknown }> | null;
+  };
+}
+
+/** [2026-10-04 G] Build a V-1 sample from a Python slate row (`cPrime`/`xPrime`/
+ *  `corroborationCount` + `tally.{c,x,blocks}`, stamped by `run.py::_enrich`). */
+export function pythonTallySample(row: Record<string, unknown>): HarnessSample {
+  const n = (v: unknown): number | null => (typeof v === "number" ? v : null);
+  const t = (row.tally ?? null) as { c?: unknown; x?: unknown; blocks?: unknown } | null;
+  return {
+    key: `${row.home}|${row.away}`,
+    engine: { goals: 0, fh: 0, corners: 0, suppression: 0 },
+    rawStats: null,
+    pythonTally: {
+      claimedC: [n(row.cPrime), n(t?.c), n(row.corroborationCount)],
+      claimedX: [n(row.xPrime), n(t?.x)],
+      blocks: Array.isArray(t?.blocks)
+        ? (t.blocks as Array<{ block?: unknown; vote?: unknown }>)
+        : null,
+    },
+  };
+}
+
+/** C'/X' from block votes, or the reason the votes are not a valid tally
+ *  (one vote per block — a repeated block would double-count). */
+function rederivePythonTally(blocks: Array<{ block?: unknown; vote?: unknown }>): {
+  c: number;
+  x: number;
+  defect: string | null;
+} {
+  let c = 0;
+  let x = 0;
+  const seen = new Set<string>();
+  let defect: string | null = null;
+  for (const b of blocks) {
+    const name = String(b.block);
+    if (seen.has(name)) defect ??= `block ${name} votes twice`;
+    seen.add(name);
+    const v = typeof b.vote === "number" ? b.vote : 0;
+    if (v > 0) c++;
+    else if (v < 0) x++;
+  }
+  return { c, x, defect };
 }
 
 export interface HarnessRow {
@@ -882,6 +937,31 @@ export function runValidationHarness(input: HarnessInput): HarnessResult {
 
   // ── V-1 two-path tally re-run ──
   for (const s of input.samples) {
+    if (s.pythonTally) {
+      const pt = s.pythonTally;
+      const claimsC = pt.claimedC.filter((v): v is number => v != null);
+      const claimsX = pt.claimedX.filter((v): v is number => v != null);
+      if (pt.blocks == null || claimsC.length + claimsX.length === 0) {
+        v1skipped++;
+        continue;
+      }
+      const d = rederivePythonTally(pt.blocks);
+      if (d.defect == null && claimsC.every((v) => v === d.c) && claimsX.every((v) => v === d.x)) {
+        v1matched++;
+        continue;
+      }
+      v1mismatches.push(
+        `${s.key} engine=C'${[...new Set(claimsC)].join("|")}/X'${[...new Set(claimsX)].join("|")} rederived=C'${d.c}/X'${d.x}` +
+          (d.defect ? ` (${d.defect})` : "")
+      );
+      checks.push({
+        code: "V1-MISMATCH",
+        ok: false,
+        scope: "board",
+        detail: `block votes disagree with the claimed C'/X' tally for ${s.key}`,
+      });
+      continue;
+    }
     const derived = rederiveConfluence(s.rawStats, s.league ?? "");
     if (derived == null) {
       v1skipped++;

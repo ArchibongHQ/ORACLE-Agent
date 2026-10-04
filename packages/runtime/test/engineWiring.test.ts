@@ -236,4 +236,78 @@ describe("runTop39Pipeline engine wiring", () => {
     // the caption counts money picks only (the Supported row has its own code)
     expect(py.result.caption).toContain(`· ${rows.length - 1} picks (max 39)`);
   }, 180_000);
+
+  it("[G] the harness V-1 checks a python board's C'/X' against its block votes (tamper FAILs)", async () => {
+    const ts = await run("ts", fakeSpawn(4, []));
+    // Python-shaped rows: no family confluence counters, a C'/X' tally instead.
+    const pyRows = (tamperC: number | null) =>
+      (ts.board.selectedTop39 as Array<Record<string, unknown>>).slice(0, 3).map((r, i) => {
+        const {
+          conf: _c,
+          gradeStakePct: _g,
+          goalConfluence: _gc,
+          fhConfluence: _fc,
+          cornerConfluence: _cc,
+          suppressionConfluence: _sc,
+          ...rest
+        } = r;
+        const blocks = [
+          "ou",
+          "h2h",
+          "standings",
+          "form",
+          "xg",
+          "venue",
+          "recent",
+          "news",
+          "doctrine",
+        ].map((block, j) => ({ block, vote: j < 2 ? 1 : 0, observed: null }));
+        const c = i === 0 && tamperC != null ? tamperC : 2;
+        return { ...rest, cPrime: c, xPrime: 0, corroborationCount: c, tally: { c, x: 0, blocks } };
+      });
+    const slateOf = (rows: unknown[]) => ({
+      schemaVersion: CONTRACT_VERSION,
+      engine: "python",
+      date: GOLDEN_DATE,
+      nowUtc: "2026-10-02T08:57:00Z",
+      engineMeta: {
+        engine: "python",
+        schemaVersion: CONTRACT_VERSION,
+        analystStatus: "replay",
+        inputsHash: "x",
+      },
+      boardCounts: { ceiling: 39, selectedRows: rows.length },
+      fixturesAnalyzed: 40,
+      viableCount: rows.length,
+      fixtureCount: rows.length,
+      top39: rows,
+      selectedTop39: rows,
+      reserves: [],
+      noBet: false,
+    });
+    const runPy = (rows: unknown[]) =>
+      run(
+        "python",
+        fakeSpawn(0, [], (args) => {
+          const out = argOf(args, "--out") as string;
+          mkdirSync(out, { recursive: true });
+          writeFileSync(join(out, `slate_${GOLDEN_DATE}.json`), JSON.stringify(slateOf(rows)));
+        })
+      );
+    type H = {
+      v1: { sampled: number; matched: number; mismatches: string[] };
+      checks: Array<{ code: string; ok: boolean }>;
+    };
+    const cleanRun = await runPy(pyRows(null));
+    const n = (cleanRun.board.selectedTop39 as unknown[]).length;
+    expect(n).toBeGreaterThan(1);
+    const clean = cleanRun.board.validationHarness as H;
+    // every python row is checked (no 5-row sample), and every one matches
+    expect(clean.v1).toMatchObject({ sampled: n, matched: n, mismatches: [] });
+    expect(clean.checks.some((c) => c.code === "V1-MISMATCH")).toBe(false);
+    const tampered = (await runPy(pyRows(5))).board.validationHarness as H;
+    expect(tampered.v1.mismatches).toHaveLength(1);
+    expect(tampered.v1.mismatches[0]).toContain("engine=C'5/X'0 rederived=C'2/X'0");
+    expect(tampered.checks.some((c) => c.code === "V1-MISMATCH" && !c.ok)).toBe(true);
+  }, 300_000);
 });
