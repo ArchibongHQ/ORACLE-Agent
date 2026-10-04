@@ -63,26 +63,17 @@ export interface Governance {
   statements: { precision: string; independence: string; antiDrift: string };
 }
 
-// ASD-STE100 Issue 9. Short sentences, one idea each, active voice, present
-// simple tense. No semicolons, no all-caps words, no banned words.
 export const GOVERNANCE_PRECISION =
-  "Numbers round only at display. The report rounds each number on this card. " +
-  "The engine calculates at full precision.";
+  "Round only at display: every number on this card is rounded by the renderer alone; " +
+  "the engine computes at full precision.";
 
 export const GOVERNANCE_INDEPENDENCE =
-  "ORACLE calculates the value of a combination from the probability of each leg. " +
-  "ORACLE first removes the bookmaker margin from each leg. " +
-  "ORACLE assumes that each leg is independent. This report states that fact.";
+  "Combo legs are priced as the product of de-vigged leg probabilities — the model " +
+  "assumes leg independence, stated here, not hidden.";
 
 export const GOVERNANCE_ANTIDRIFT =
-  "The page boards, flags, quality scores and selection tags are for reference only. " +
-  "They never enter the price. A difference appears in the results. " +
-  "A difference never changes the price.";
-
-/** The singular or the plural, so a count of 1 never reads "1 rows". */
-function plural(count: number, one: string, many: string): string {
-  return count === 1 ? one : many;
-}
+  "The page's own boards, flags, DQS labels and best-bet tags are cross-reference only — " +
+  "they never enter pricing inputs; disagreements surface as findings, never as adjustments.";
 
 interface BoardRowLike {
   home: string;
@@ -189,38 +180,29 @@ export function buildGovernance(input: {
   if (input.webGateStatus === "BLOCKED") {
     // The exact zeroed count lives inside the engine run; the pipeline does
     // not re-derive it — the line states the scope honestly either way.
-    const zeroed = input.consensusZeroed ?? 0;
     const scope =
       input.consensusZeroed != null
-        ? `${zeroed} ${plural(zeroed, "row has", "rows have")} a consensus score of 0`
-        : `Every row in the pool has a consensus score of 0`;
-    const risks = input.deviationRiskCount ?? 0;
+        ? `consensus zeroed on ${input.consensusZeroed} row(s)`
+        : `consensus zeroed across the viable pool`;
     unavailability.push(
-      `The external data did not arrive. The report has no consensus data. ${scope}. ` +
-        `The rank shows data only. The report lists ${risks} ${plural(risks, "row", "rows")} with a risk.`
+      `unified-platform consensus unavailable (web-gate BLOCKED) — ${scope}, rank is data-only; ` +
+        `${input.deviationRiskCount ?? 0} deviation-risk row(s) listed as findings`
     );
   }
   const noGoals = input.nullMapCensus?.noGoalsSourceCount ?? 0;
   if (noGoals > 0)
     unavailability.push(
-      `${noGoals} ${plural(noGoals, "fixture has", "fixtures have")} no source for granular goal data. ` +
-        `The engine sets a floor for the low goal scores. The engine does not create goal data.`
+      `${noGoals} fixture(s) have no granular goals source — tails guarded, never synthesised`
     );
   const pa = input.nullMapCensus?.missingByField?.playerAvailability ?? 0;
   if (input.playerPropsAbsent === true || pa > 0) {
-    const count =
-      pa > 0 ? ` ${pa} ${plural(pa, "fixture has", "fixtures have")} no player data.` : "";
     unavailability.push(
-      `Data for player markets is not available.${count} ` +
-        `This report names each field that has no data. ` +
-        `The report does not use data from a past run.`
+      `player props unavailable${pa > 0 ? ` (${pa} fixture(s) missing playerAvailability)` : ""} — documented, never replaced by a prior`
     );
   }
-  const tails = input.tailGuardedRows ?? 0;
-  if (tails > 0) {
+  if ((input.tailGuardedRows ?? 0) > 0) {
     unavailability.push(
-      `The report shows ${tails} ${plural(tails, "row", "rows")} for display only. ` +
-        `The expected goals rule sets the limit for these rows.`
+      `${input.tailGuardedRows} tail row(s) display-only under the xG coverage guard`
     );
   }
 

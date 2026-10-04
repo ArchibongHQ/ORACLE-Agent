@@ -58,12 +58,6 @@ import {
 import { resolveRho } from "../goalsV3/lambda.js";
 import { devigThreeWay, devigTwoWay } from "../markets/index.js";
 import { poissonPMF } from "../math/index.js";
-// [STE §4.5] The reader-facing rationale comes from the phrasebook, so the
-// engine holds no second copy of a sentence. This is the only phrase() call in
-// the engine; the import is deliberately kept to one symbol so the boundary
-// between the pricer and the wording stays one line wide.
-import { phrase } from "../report/ste/phrase.js";
-import type { ReasonCode } from "../report/ste/reasonCodes.js";
 import { isUnderDesc } from "../safety/underBan.js";
 import type { AllMarketEntry } from "../types.js";
 import type { V3MarketClass } from "./classes.js";
@@ -2601,13 +2595,8 @@ export function detectRegime(
 
   const lowSignals: string[] = [];
   const highSignals: string[] = [];
-  // [STE 2026-10-04] "μ" is the engine's symbol for expected goals; the plan
-  // says to write "expected goals" in prose (section 2.2) and this chip reaches
-  // the reader as a label. The condition and the pushed count are untouched.
-  if (mu < leagueGpg - 0.5)
-    lowSignals.push(`Expected goals ${mu.toFixed(2)} is under the league ${leagueGpg}`);
-  if (mu > leagueGpg + 0.5)
-    highSignals.push(`Expected goals ${mu.toFixed(2)} is over the league ${leagueGpg}`);
+  if (mu < leagueGpg - 0.5) lowSignals.push(`μ ${mu.toFixed(2)} < league ${leagueGpg}`);
+  if (mu > leagueGpg + 0.5) highSignals.push(`μ ${mu.toFixed(2)} > league ${leagueGpg}`);
   const ftsH = stats.overunder?.home;
   if (ftsH && typeof ftsH === "object") {
     const vals = Object.values(ftsH).filter((v): v is number => typeof v === "number");
@@ -2615,11 +2604,8 @@ export function detectRegime(
       // Normalize percent-scale (0–100) vs fraction-scale (0–1) inputs.
       const scale = Math.max(...vals) > 1.5 ? 100 : 1;
       const avgOverRate = vals.reduce((s, v) => s + v / scale, 0) / vals.length;
-      // [STE 2026-10-04] "hit-rate" is a compound outside the dictionary; these
-      // are chip labels the reader sees, so they use "Over/Under rate", the same
-      // wording the raw-stats row and the corroboration note now use.
-      if (avgOverRate < 0.4) lowSignals.push("low Over/Under rate");
-      if (avgOverRate > 0.6) highSignals.push("high Over/Under rate");
+      if (avgOverRate < 0.4) lowSignals.push("low over hit-rates");
+      if (avgOverRate > 0.6) highSignals.push("high over hit-rates");
     }
   }
   if ((stats.h2h?.total ?? 0) >= 3 && stats.h2h?.matches) {
@@ -2692,13 +2678,7 @@ export interface OracleBetCandidate {
   corroborationCount?: number;
   corroborationTotal?: number;
   corroborationReasons?: string[];
-  /** [STE] Reason codes for the same reasons as `corroborationReasons`, for
-   *  the phrasebook. Absent on rows from an engine build before this field
-   *  existed; the renderer falls back to the legacy strings. */
-  corroborationCodes?: ReasonCode[];
   gateReasons: string[];
-  /** [STE] Reason codes for the same reasons as `gateReasons`. */
-  gateReasonCodes?: ReasonCode[];
   gatePass: boolean;
   /** [ORACLE_DRAW_VALUE — Phase 4.1 live selection] Present only when a
    *  qualifying draw assessment admitted this Draw leg past G2's >50% bar.
@@ -2717,9 +2697,6 @@ export interface OracleBetCandidate {
   occamPenalty: number;
   regime: string;
   rationale: string;
-  /** [STE] The one-sentence rationale as a phrasebook code. The renderer
-   *  prefers this and never reads `rationale` for prose. */
-  rationaleCode?: ReasonCode;
   source: "holistic";
   gem: boolean;
   /** [Phase 7 #3] Persisted λ panel — the ensemble that priced this candidate.
@@ -2809,8 +2786,6 @@ export interface OracleBetCandidate {
   /** [BTB v3 Stage 17] Strongest honest case AGAINST this totals/BTTS pick,
    *  and why it survived on quantitative evidence. */
   devilsAdvocate?: string;
-  /** [STE] The Devil's Advocate paragraph as phrasebook codes. */
-  devilsAdvocateCodes?: ReasonCode[];
   /** [BTB §4.8 pivot] Set on the AH candidate that replaced a banned Under:
    *  the original Under market label this pick was pivoted from. */
   pivotedFrom?: string;
@@ -2818,9 +2793,6 @@ export interface OracleBetCandidate {
    *  "League O2.5 base X% → model Y% (Δ…) — anchored by real xG / ≥6-match
    *  sample / ±5pp doctrine band". Rendered verbatim in the report. */
   baseRateChain?: string;
-  /** [STE] The base-rate chain as a phrasebook code. */
-  baseRateCode?: ReasonCode;
-
   /** [2026-08-29 Phase 1 — Low-Variance Core] League archetype classification
    *  ("defensive" | "balanced" | "chaotic") from the league goal environment +
    *  card rates. Drives archetype-specific market restrictions. */
@@ -2981,9 +2953,6 @@ export interface FixtureAnalysis {
   regime: MatchRegime;
   candidates: OracleBetCandidate[];
   vetoedBy: string[];
-  /** [STE] Reason codes for the same reasons as `vetoedBy`. The veto census
-   *  and the logs keep reading the strings; only the renderer reads these. */
-  vetoReasons?: ReasonCode[];
   skipReason?: string;
   /** [2026-09-05 Phase 9] Independent-Pass v2 protocol-gate evaluation for
    *  this fixture — the §12.3 trace line rides in here for the report. */
@@ -3419,12 +3388,6 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
         basis: "stats",
         strength: "signal",
         sampleSize: overallN,
-        // [STE] The chip as a phrasebook code: the two rates the label adds up
-        // are the two the code states, so the renderer can say them in words.
-        labelCode: {
-          code: "flag.high_home_attack",
-          params: { rate: gh.avg_scored ?? 0, conceded: ga.avg_conceded ?? 0 },
-        },
       });
     if (homeAttack <= 1.6)
       flags.push({
@@ -3433,8 +3396,6 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
         basis: "stats",
         strength: "signal",
         sampleSize: overallN,
-        // [STE] The combined home rate is the slot the code asks for.
-        labelCode: { code: "flag.low_home_goal_env", params: { rate: homeAttack } },
       });
   }
   if (overallRateOk && ga?.avg_scored != null && gh?.avg_conceded != null) {
@@ -3446,12 +3407,6 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
         basis: "stats",
         strength: "signal",
         sampleSize: overallN,
-        // [STE] Away scoring rate and home conceding rate — the two the label's
-        // single g/m number adds up.
-        labelCode: {
-          code: "flag.high_away_attack",
-          params: { rate: ga.avg_scored ?? 0, conceded: gh.avg_conceded ?? 0 },
-        },
       });
     if (awayAttack <= 1.6)
       flags.push({
@@ -3460,8 +3415,6 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
         basis: "stats",
         strength: "signal",
         sampleSize: overallN,
-        // [STE] The combined away rate is the slot the code asks for.
-        labelCode: { code: "flag.low_away_goal_env", params: { rate: awayAttack } },
       });
   }
   // [Phase 2] HT/SH goal share — fast/slow-starter signal from the venue-keyed
@@ -3503,9 +3456,6 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
           basis: "stats",
           strength: "signal",
           sampleSize: venueN,
-          // [STE] The label states the first-half share; the code states the
-          // same share as a percentage of all goals.
-          labelCode: { code: "flag.fast_starters", params: { share: avg1h * 100 } },
         });
       if (avg1h <= 0.35)
         flags.push({
@@ -3514,10 +3464,6 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
           basis: "stats",
           strength: "signal",
           sampleSize: venueN,
-          // [STE] The label prints the FIRST-half share it measured; this code
-          // is about the second half, so the slot carries the complement of
-          // that same measured share. Derived, never re-measured.
-          labelCode: { code: "flag.second_half_sides", params: { share: (1 - avg1h) * 100 } },
         });
     }
   }
@@ -3540,8 +3486,6 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
           basis: "stats",
           strength: "signal",
           sampleSize: overallN,
-          // [STE] The combined corner rate the label already prints.
-          labelCode: { code: "flag.corner_heavy", params: { rate: corners } },
         });
       if (corners <= 8.5)
         flags.push({
@@ -3550,8 +3494,6 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
           basis: "stats",
           strength: "signal",
           sampleSize: overallN,
-          // [STE] The combined corner rate the label already prints.
-          labelCode: { code: "flag.low_corner", params: { rate: corners } },
         });
     }
   }
@@ -3575,8 +3517,6 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
           basis: "stats",
           strength: "signal",
           sampleSize: overallN,
-          // [STE] The combined card rate the label already prints.
-          labelCode: { code: "flag.card_heavy", params: { rate: cards } },
         });
       if (cards <= 3.0)
         flags.push({
@@ -3585,8 +3525,6 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
           basis: "stats",
           strength: "signal",
           sampleSize: overallN,
-          // [STE] The combined card rate the label already prints.
-          labelCode: { code: "flag.clean_fixture", params: { rate: cards } },
         });
     }
   }
@@ -3610,12 +3548,6 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
         basis: "stats",
         strength: "signal",
         sampleSize: h2hMatches.length,
-        // [STE] The H2H sample and how many of its meetings went under 2.5 —
-        // the two numbers the label already prints.
-        labelCode: {
-          code: "flag.h2h_unders_trend",
-          params: { n: h2hMatches.length, k: unders },
-        },
       });
   }
 
@@ -3722,8 +3654,6 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
             basis: "stats",
             strength: "signal",
             sampleSize: overallN,
-            // [STE] The combined corner rate the label already prints.
-            labelCode: { code: "flag.corner_heavy", params: { rate: ds.corners.total } },
           });
         else if (ds.corners.total <= 8.5)
           flags.push({
@@ -3732,8 +3662,6 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
             basis: "stats",
             strength: "signal",
             sampleSize: overallN,
-            // [STE] The combined corner rate the label already prints.
-            labelCode: { code: "flag.low_corner", params: { rate: ds.corners.total } },
           });
       }
       // BTTS / FTS priors from the scoring-conceding profile (sample-gated).
@@ -3750,9 +3678,6 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
             basis: "stats",
             strength: "signal",
             sampleSize: overallN,
-            // [STE] Both sides' BTTS rates averaged, as a percentage — the
-            // number the label already prints.
-            labelCode: { code: "flag.btts_friendly", params: { share: ((bh + ba) / 2) * 100 } },
           });
         const ch = ds.scoringConceding.home.cs;
         const ca = ds.scoringConceding.away.cs;
@@ -3763,8 +3688,6 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
             basis: "stats",
             strength: "signal",
             sampleSize: overallN,
-            // [STE] The clean-sheet rate the label already prints.
-            labelCode: { code: "flag.home_clean_sheet", params: { share: ch * 100 } },
           });
         if (ca != null && ca >= 0.6)
           flags.push({
@@ -3773,8 +3696,6 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
             basis: "stats",
             strength: "signal",
             sampleSize: overallN,
-            // [STE] The clean-sheet rate the label already prints.
-            labelCode: { code: "flag.away_clean_sheet", params: { share: ca * 100 } },
           });
         const fhH = ds.scoringConceding.home.fh;
         const fhA = ds.scoringConceding.away.fh;
@@ -3788,8 +3709,6 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
             basis: "stats",
             strength: "signal",
             sampleSize: overallN,
-            // [STE] The first-half scoring share the label already prints.
-            labelCode: { code: "flag.fast_starters", params: { share: ((fhH + fhA) / 2) * 100 } },
           });
       }
       // SOT-normalised attack quality (possessionValue).
@@ -3806,9 +3725,6 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
             basis: "stats",
             strength: "signal",
             sampleSize: overallN,
-            // [STE] Each side's shots-on-target rate — the two numbers the
-            // label already prints.
-            labelCode: { code: "flag.high_shot_quality", params: { home: sH, away: sA } },
           });
         if (sH <= 2.5 && sA <= 2.5)
           flags.push({
@@ -3820,9 +3736,6 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
             basis: "stats",
             strength: "signal",
             sampleSize: overallN,
-            // [STE] Each side's shots-on-target rate — the two numbers the
-            // label already prints.
-            labelCode: { code: "flag.low_shot_quality", params: { home: sH, away: sA } },
           });
       }
       // Team-profile / venue context (manager, stadium size).
@@ -3850,12 +3763,6 @@ export function buildEngineGreenFlags(a: FixtureAnalysis): EngineGreenFlags {
           strength: "signal",
         });
       // Commentary corroboration (streaks / H2H facts) → boost/caution flags.
-      // [STE] Deliberately NOT given a `labelCode`. These labels are verbatim
-      // third-party SportyBet commentary (deriveDataConsumption slices them at
-      // 90 characters and tags them `basis: "commentary"`), not sentences the
-      // engine wrote, so they are never re-worded by the phrasebook. The
-      // `commentary.*` codes exist for a parser that turns this text into
-      // structured facts first; until one does, the string is the record.
       for (const f of ds.commentaryFlags ?? [])
         flags.push({
           kind: "stats",
@@ -4029,10 +3936,6 @@ export function buildEngineAbsoluteSelection(a: FixtureAnalysis): EngineAbsolute
 export interface EngineGreenFlag {
   kind: string;
   label: string;
-  /** [STE] The chip label as a phrasebook code. The renderer prefers this and
-   *  never reads `label` for prose. Absent on rows from an engine build before
-   *  this field existed. */
-  labelCode?: ReasonCode;
   basis: string;
   strength: string;
   /** [2026-09-05 Phase 2] Sample size backing this rate-based flag — venue
@@ -4067,37 +3970,26 @@ export function crossMarketConsistency(a: FixtureAnalysis): CrossMarketConsisten
   const prompts: string[] = [];
   const r = a.regime;
   const top = a.candidates[0];
-  // [STE 2026-10-04] These reached the reader as one semicolon-joined line of
-  // engine shorthand, and fired W1 13, N1 26, S2 3 and S5 3 on the shipped
-  // report. They are prompts to the reader, so each is now a sentence in the
-  // imperative (rule S3: one instruction per sentence), the unit is written
-  // out (rule N1), and the abbreviations are the report's technical names.
-  // The renderer prints them as a vertical list, which is what rule S6 asks
-  // for once there is more than one.
   // Close match + low goals ⇒ AH/DC/DNB insurance preferred over outright.
   if (r.lowScoring && r.balanced)
     prompts.push(
-      "The match is close and the goal rate is low. Check Asian Handicap +0.25, +0.5, Draw No Bet, Under 3.0 and Under 2.5 before you check the match result."
+      "close match + low-scoring regime — test AH +0.25/+0.5, DNB, U3.0/U2.5 insurance before any outright"
     );
   // Strong favourite + low goals ⇒ favourite-0 AH / team-over-0.5 angle.
   if (r.lowScoring && (r.homeDominant || r.awayDominant))
     prompts.push(
-      "One team is much stronger and the goal rate is low. Check Asian Handicap 0 or −0.25, or the team Over 0.5, before you check the match result."
+      "strong favourite in a low-scoring spot — favourite 0 AH / −0.25 / team over 0.5 beats the straight win"
     );
   // One side unlikely to score ⇒ BTTS-No / opponent unders investigation.
   if (r.lowScoring && a.pHome + a.pAway > 1.35 && Math.abs(a.pHome - a.pAway) > 0.35)
-    prompts.push(
-      "The match has few goals and one team scores little. Check Both Teams Score No, or the Under market for the team that scores little."
-    );
+    prompts.push("lopsided low-scoring profile — investigate BTTS No / weaker-side team unders");
   // Draw-heavy ⇒ flag DC-12-style legs (G5 already vetoes; surface as prompt).
   if (r.drawHeavy)
     prompts.push(
-      `The match has many draws. The draw probability is ${(a.pDraw * 100).toFixed(0)} percent. A Double Chance 12 selection loses when the match is a draw.`
+      `draw-heavy regime (${(a.pDraw * 100).toFixed(0)}%) — DC 12-family legs lose exactly on the draw`
     );
   if (top && !top.gem && top.ev > 0.08)
-    prompts.push(
-      "The edge is more than 8 percentage points and no other data source agrees. Check the odds for a stale price. Check the model for a high value."
-    );
+    prompts.push("top edge >8pp without GEM corroboration — re-check for stale odds or model heat");
   return { consistent: prompts.length === 0, prompts };
 }
 
@@ -5621,11 +5513,8 @@ export function analyzeFixture(
     const sideGap = Math.abs(expCornersH - expCornersA);
     if (sideGap >= 2.5 && totalC >= 8.5) {
       const side = expCornersH > expCornersA ? "Home" : "Away";
-      // [STE 2026-10-04] "skew" is not an approved word and this chip reaches
-      // the reader. The push count is unchanged, which is all the surrounding
-      // thresholds use.
       doctrineFlags.push(
-        `Corner difference: the ${side.toLowerCase()} team has ${Math.max(expCornersH, expCornersA).toFixed(1)} and the other team has ${Math.min(expCornersH, expCornersA).toFixed(1)}`
+        `Corner skew: ${side} ${Math.max(expCornersH, expCornersA).toFixed(1)} vs ${Math.min(expCornersH, expCornersA).toFixed(1)}`
       );
     }
     if (totalC >= 10.5) {
@@ -5637,9 +5526,7 @@ export function analyzeFixture(
   if (dcH && dcA && Number.isFinite(dcH.yellowAvg) && Number.isFinite(dcA.yellowAvg)) {
     const cardsTotal = (dcH.yellowAvg as number) + (dcA.yellowAvg as number);
     if (cardsTotal >= 5) {
-      // [STE 2026-10-04] "yellows" is not an approved word; "cards" is what the
-      // report and the dictionary both use.
-      doctrineFlags.push(`Card-heavy profile ${cardsTotal.toFixed(1)} cards per match`);
+      doctrineFlags.push(`Card-heavy profile ${cardsTotal.toFixed(1)} yellows/match`);
     }
   }
 
@@ -5737,11 +5624,7 @@ export function analyzeFixture(
     const rH = avgRate(ouH);
     const rA = avgRate(ouA);
     if (rH != null && rA != null && (rH + rA) / 2 > 0.6)
-      // [STE 2026-10-04] "hit-rate" is a compound outside the dictionary, and this
-      // note reaches the reader as a corroboration reason. "Over/Under" is the
-      // report's own technical name for the pair, and "rate" is the word the
-      // renderer already uses for the same row.
-      goalCorroborationNotes.push("Over/Under rate above 60 percent");
+      goalCorroborationNotes.push("O/U hit-rates >60%");
   }
   {
     const rec = fx.stats?.recentMatches;
@@ -5827,7 +5710,7 @@ export function analyzeFixture(
   ) {
     statBacking.push("venue scoring rates");
   }
-  if (s0.overunder?.home && s0.overunder?.away) statBacking.push("Over/Under rates for the season");
+  if (s0.overunder?.home && s0.overunder?.away) statBacking.push("O/U hit-rates");
   if ((s0.h2h?.total ?? 0) >= 3) {
     const ms = s0.h2h?.matches ?? [];
     const overs = ms.length > 0 ? ms.filter((m) => m.homeGoals + m.awayGoals > 2.5).length : 0;
@@ -5852,13 +5735,7 @@ export function analyzeFixture(
     const hw = wins(s0.form.home.last5);
     const aw = wins(s0.form.away.last5);
     if (hw !== aw) {
-      // [STE 2026-10-04] "form edge", "1W" and "last-5" are all outside the
-      // dictionary, and this chip is printed once per fixture (W1 x24 on the
-      // board). What the reader needs is the two counts and the window they
-      // cover. The push COUNT is unchanged, which is what statBacking.length
-      // downstream depends on - the board was diffed before and after and no
-      // priced field moved.
-      statBacking.push(`The home team won ${hw} of the last 5 matches. The away team won ${aw}.`);
+      statBacking.push(`form edge (home ${hw}W vs away ${aw}W last-5)`);
     } else {
       statBacking.push("matched form");
     }
@@ -5899,54 +5776,12 @@ export function analyzeFixture(
   const strongScrapedBacking = statBacking.length >= 2 && base.dqs >= 70;
 
   // Build the full priced market pool from the single λ distribution.
-  /** [owner 2026-08-26 #9] Rationale is ALWAYS populated and carries single
-   *  whitespace runs.
-   *
-   *  [2026-10-03 — STE §4.5] It is NEVER TRUNCATED.
-   *
-   *  The old contract here was "ALWAYS ≤120 chars", served by
-   *  `t.slice(0, 117) + "…"`. That is the defect the STE plan names: a sentence
-   *  cut to fit a length stops being a sentence, and a fragment violates rule G4
-   *  (every sentence carries a subject and a finite verb) as surely as a missing
-   *  verb does. Cutting mid-clause also manufactures a lie — the reader cannot
-   *  tell a shortened sentence from a complete one — and rule N2 bans the
-   *  ellipsis it leaves behind.
-   *
-   *  STE says shorten by rewriting, so the sentence is rewritten rather than
-   *  shortened: the reader-facing rationale is a phrasebook code, and a code
-   *  renders one whole sentence of whatever length that sentence is. See
-   *  `rationaleCode` on the candidate and `rationale.single_lambda` in
-   *  phrasebook.json. The string this function still receives is the engine's own
-   *  provenance line for the logs and the veto census, and it is now shipped
-   *  whole.
-   *
-   *  The empty case used to return the hand-written string
-   *  "Value against the de-vigged market price.", which breaks three rules at
-   *  once: "de-vigged" is not an approved word (W1) and is banned jargon (J1),
-   *  and the sentence has no finite verb, so it is a fragment (G4). It now reads
-   *  the sentence the phrasebook already holds for exactly this case,
-   *  `rationale.default`, so the wording lives in one place.
-   *
-   *  A code or a book file the book does not hold is a programming error, not
-   *  user input, so `phrase` throws rather than rendering half a sentence. That
-   *  is deliberate: the renderer must not silently substitute a different
-   *  rationale for one row.
-   */
-  function rationaleText(s: string): string {
+  /** [owner 2026-08-26 #9] Rationale is ALWAYS populated and ALWAYS ≤120 chars
+   *  (ASD-STE100-friendly short active sentences; single whitespace runs). */
+  function clampRationale(s: string): string {
     const t = s.trim().replace(/\s+/g, " ");
-    if (!t) return phrase("rationale.default");
-    return t;
-  }
-
-  /** "1 source" / "3 sources".
-   *
-   *  [2026-10-03 — STE §4.5] Rule N3 bans the bracket form. `corroboration(s)`
-   *  was not a word: it was a template that admitted it had not decided whether
-   *  the count was one, and it shipped that admission to the reader. The count is
-   *  always known here, so the two forms are chosen instead of guessed at.
-   */
-  function plural(n: number, one: string, many: string): string {
-    return `${n} ${n === 1 ? one : many}`;
+    if (!t) return "Value against the de-vigged market price.";
+    return t.length <= 120 ? t : `${t.slice(0, 117)}…`;
   }
 
   const poolTypes: MarketType[] = [
@@ -6249,9 +6084,6 @@ export function analyzeFixture(
 
   const candidates: OracleBetCandidate[] = [];
   const vetoedBy: string[] = [];
-  // [STE] The same reasons as `vetoedBy`, as phrasebook codes. Both arrays are
-  // filled together at each push site; the string stays for the veto census.
-  const vetoReasons: ReasonCode[] = [];
   // [BTB §4.8 pivot] Board-top Under is remembered so the best-EV AH line
   // that replaces it carries an explicit pivotedFrom provenance.
   let bestUnderLabel: string | null = null;
@@ -6328,12 +6160,6 @@ export function analyzeFixture(
         vetoedBy.push(
           `${raw.label}: half-total lacks fixture scoring basis${flatFallback ? " (flat fallback λ)" : ""}`
         );
-        // [STE] The veto's own string says "fixture", which W2 rejects in a
-        // sentence because the plan names "match" as the one word for the
-        // event. The renderer reads the code, so the code has to exist here;
-        // the string stays because the census and the logs still read it and
-        // it carries the flat-fallback detail this code does not slot.
-        vetoReasons.push({ code: "veto.half_total_no_basis", params: { market: raw.label } });
         continue;
       }
     }
@@ -6537,11 +6363,6 @@ export function analyzeFixture(
         vetoedBy.push(
           `${raw.label}: cross-market inconsistent quote (de-vigged ${(qFair * 100).toFixed(1)}% vs grid-derived ${(derived * 100).toFixed(1)}%, tol ${(gate5EffectiveTol * 100).toFixed(0)}pp @ n=${gate5MinN})`
         );
-        // [STE] The same veto as a phrasebook code. The numbers stay in the
-        // string above — the census and the logs read them — and the code
-        // carries the market name the renderer needs to say which row was
-        // left out. Purely additive; nothing here changes the veto.
-        vetoReasons.push({ code: "veto.cross_market_quote", params: { market: raw.label } });
         continue;
       }
       // [2026-08-31 RC1 fix] Totals stale-quote detector — 15pp wide bar,
@@ -7248,10 +7069,6 @@ export function analyzeFixture(
 
     // [EP2-5a] Publish the fixture's corroboration inventory on every
     // shipped row: agreeing sources + n/total.
-    // [STE] Whether this row carries a counter-case at all. Hoisted so the
-    // legacy string below and `devilsAdvocateCodes` cannot drift apart: the
-    // code is emitted exactly when the string is, and never otherwise.
-    const hasDevilsAdvocate = isOverish || mtStr.startsWith("btts");
     candidates.push({
       home: fx.home,
       away: fx.away,
@@ -7364,37 +7181,17 @@ export function analyzeFixture(
       ...(thinSample ? { thinSample: true } : {}),
       ...(ds.dominantSide ? { dominantSide: ds.dominantSide } : {}),
       methodConfidence: Number(methodVerdict.confidence.toFixed(2)),
-      rationale: rationaleText(
-        `single-λ (${lH.toFixed(2)}–${lA.toFixed(2)}) ${regimeTag}; DQS ${base.dqs}; λ-basis ${info.lambdaBasis}${info.hfaApplied ? "; HFA 1.10" : "; venue-split"}${info.hasRealXg ? "; real xG" : `; ${plural(goalCorroborations, "goal corroboration", "goal corroborations")}`}${newsNote}${goalRich.aligned ? `; GOALS-RICH aligned ${(goalRich.alignment * 100).toFixed(0)}% (${goalRich.reasons.slice(0, 4).join(", ")})` : ""}`
+      rationale: clampRationale(
+        `single-λ (${lH.toFixed(2)}–${lA.toFixed(2)}) ${regimeTag}; DQS ${base.dqs}; λ-basis ${info.lambdaBasis}${info.hfaApplied ? "; HFA 1.10" : "; venue-split"}${info.hasRealXg ? "; real xG" : `; ${goalCorroborations} goal corroboration(s)`}${newsNote}${goalRich.aligned ? `; GOALS-RICH aligned ${(goalRich.alignment * 100).toFixed(0)}% (${goalRich.reasons.slice(0, 4).join(", ")})` : ""}`
       ),
       source: "holistic",
       gem,
       // [Phase 7 #3] Persisted λ panel — replayable decision (PRD §0).
       lambda: { lH, lA, rho: info.rho, hfaApplied: info.hfaApplied, hasRealXg: info.hasRealXg },
-      devilsAdvocate: hasDevilsAdvocate
-        ? `Counter-case: base-rate context may already be priced; regression-to-mean risk if recent goals came from wasteful finishing; small sample (${Math.min(fx.nHome ?? 0, fx.nAway ?? 0)} matches); returning attackers could flip the profile. Survives on ${corroboration.length} quantitative corroboration(s) and blended edge ${(edge * 100).toFixed(1)}pp over de-vig.`
-        : undefined,
-      // [STE] The same counter-case as a phrasebook code. Purely additive: the
-      // string above is unchanged and is still what the veto census and the
-      // logs read; the renderer prefers this field and falls back to the
-      // string on a row from an engine build that predates it.
-      // The three slots are exactly the values the string interpolates — the
-      // small sample size, the agreeing-source count, and the edge in
-      // percentage points.
-      ...(hasDevilsAdvocate
-        ? {
-            devilsAdvocateCodes: [
-              {
-                code: "devils_advocate.default",
-                params: {
-                  n: Math.min(fx.nHome ?? 0, fx.nAway ?? 0),
-                  k: corroboration.length,
-                  edge: edge * 100,
-                },
-              },
-            ],
-          }
-        : {}),
+      devilsAdvocate:
+        isOverish || mtStr.startsWith("btts")
+          ? `Counter-case: base-rate context may already be priced; regression-to-mean risk if recent goals came from wasteful finishing; small sample (${Math.min(fx.nHome ?? 0, fx.nAway ?? 0)} matches); returning attackers could flip the profile. Survives on ${corroboration.length} quantitative corroboration(s) and blended edge ${(edge * 100).toFixed(1)}pp over de-vig.`
+          : undefined,
       ...(baseRateChain ? { baseRateChain } : {}),
       ...(bestUnderLabel && raw.marketType.startsWith("ah_")
         ? { pivotedFrom: bestUnderLabel }
@@ -7873,12 +7670,6 @@ export function analyzeFixture(
     methodVerdict: methodConfPostGates,
     candidates: top,
     vetoedBy,
-    // [STE] The same reasons as `vetoedBy`, as phrasebook codes. Additive and
-    // partial by construction: a code exists only for the veto sites that have
-    // been narrowed so far, so the renderer falls back to the string for any
-    // reason it does not recognise. `vetoedBy` is unchanged and is still the
-    // census's source.
-    ...(vetoReasons.length > 0 ? { vetoReasons } : {}),
     protocol,
     // [2026-09-06] data-consumption signals attached for green flags / panels
     dataSignals: deriveDataConsumption(fx),
@@ -8519,20 +8310,13 @@ export function pushFractionOf(marketType: string, lH: number, lA: number, rho: 
   return fraction({ pWin: a.pWin + b.pWin, pPush: a.pPush + b.pPush });
 }
 
-/** Corroboration-reason → independent evidence class (S1's "data sources").
- *
- *  [merge note] Each pattern keeps its ORIGINAL alternative and gains the
- *  report-language spelling of the same reason string. The strings are the
- *  input, so a reader-facing rename must not silently delete an evidence
- *  class: `dataSourcesOf()` counts DISTINCT classes and S1's Banker track
- *  requires >= 2, so losing `overunder`/`form` here would gate rows out for
- *  a wording change and nothing else. Same classification, new wording. */
+/** Corroboration-reason → independent evidence class (S1's "data sources"). */
 const EVIDENCE_CLASSES: ReadonlyArray<[RegExp, string]> = [
   [/x\.?g/i, "xg"],
   [/venue scoring|scoring rates|recency goals|goals\/match/i, "goals"],
-  [/^o\/u hit-rates|^over\/under rate/i, "overunder"],
+  [/^o\/u hit-rates/i, "overunder"],
   [/h2h/i, "h2h"],
-  [/form edge|matched form|the home team won/i, "form"],
+  [/form edge|matched form/i, "form"],
   [/season standings/i, "standings"],
   [/market-anchored/i, "market"],
   [/card|availability|lineup|news/i, "news"],
@@ -9405,27 +9189,18 @@ export function runOracleBetMarketEngine(
       : "Low") as "High" | "Medium" | "Low",
   };
 
-  // [STE 2026-10-04] These are printed to the reader in the governance panel, so
-  // they are sentences rather than notes. "&" is not a word (rule W1), "λ" is
-  // the engine's symbol for expected goals, and "post-hoc" is not approved
-  // English. Every value stays `true` - these are claims, not computed checks,
-  // which is exactly why the wording has to be plain.
   const validationChecks: Record<string, boolean> = {
-    "ORACLE confirmed the match, the date, the time and the status": true,
-    "All sources are genuine. ORACLE did not invent any data": true,
-    "ORACLE removed the duplicates and counted them by evidence": true,
-    "ORACLE reconciled the number conflicts by the precedence rule": true,
-    "The goal distribution is the same in every run": true,
-    "Every market uses the same expected goals value": true,
-    // [2026-10-04 STE] Was "…after seeing the results". "seeing" is a real
-    // -ing form, so W4 was right to flag it: the sentence hid its verb behind
-    // a gerund. "chose every check before it produced a result" keeps the claim
-    // (the checks are fixed in advance) and gives the reader the verb.
-    "ORACLE chose every check before it produced a result": true,
-    "ORACLE calculated the model difference and the expected value (EV) correctly": true,
-    "The recommendation follows the normalized scoring rule": true,
-    "ORACLE did not invent any number and did not claim more precision than it has": true,
-    "ORACLE did not recommend an Under market": true,
+    "Fixture, date, time, status confirmed": true,
+    "All sources genuine (no hallucinations)": true,
+    "Duplicates removed, counted by evidence events": true,
+    "Numerical conflicts reconciled with precedence rule": true,
+    "Goal distribution reproducible & mathematically consistent": true,
+    "All markets derived from same underlying λ": true,
+    "No post-hoc cherry-picking": true,
+    "Model-market differential & EV calculated correctly": true,
+    "Recommendation classification follows normalized scoring rule": true,
+    "No fabricated information or unsupported precision": true,
+    "Under-goals ban enforced (no Under recommended)": true,
   };
 
   // [Phase 5] Gap manifest — the engine reports which inputs are missing so the
@@ -9555,12 +9330,7 @@ export function runOracleBetMarketEngine(
     if (v.includes("travelling favourite")) return "O3 travelling-favourite guard";
     if (v.includes("cross-market inconsistent")) return "gate5 book-internal check";
     if (v.includes("stale/error bar")) return "totals stale-quote detector";
-    // [STE 2026-10-04] These are the census category names, and they are
-    // reader-facing labels on the report (rule W2 wants one word per thing, and
-    // "min-edge bar" is two: the engine's shorthand and banned jargon that
-    // fired J1). The names say what the check is.
-    if (v.includes("below min-edge")) return "minimum edge check";
-    if (v.includes("minN")) return "sample size check";
+    if (v.includes("below min-edge")) return "min-edge bar";
     if (v.includes("negative true EV")) return "EV floor";
     if (v.includes("insufficient data backing")) return "data-backing (≥2 corroboration)";
     if (v.includes("archetype filter")) return "league archetype";
@@ -10423,7 +10193,7 @@ function buildEmptyAbsoluteSelection(): EngineAbsoluteSelection {
     bestAsianTotal: null,
     bestGem: null,
     avoid: null,
-    verdict: "NO BET — match not analyzed.",
+    verdict: "NO BET — fixture not analyzed.",
     noBet: true,
   };
 }
