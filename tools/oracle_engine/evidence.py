@@ -330,35 +330,30 @@ def _b_doctrine(ev: dict, claim: dict, lam_h=None, lam_a=None, lam_dc_h=None) ->
     honest "no opinion", recorded as observed=None, not a fabricated zero read as
     a real abstention elsewhere.
 
-    GOALS claims abstain too. The A5 goals residual is mean last-5 goals-for
-    minus lambda — the same last-5 rows `_b_recent` and `_b_venue` already turn
-    into a goals vote — so a doctrine goals vote counted one observation three
-    times (it lifted Supported Over-1.5 on the 10-02 golden day from 24 to 26
-    rows). Side and BTTS residual votes stay: there the residual is a lambda-
-    relative read the form/recent blocks do not make.
+    It abstains on EVERY claim kind, the A5 residual included. The residual is
+    mean last-5 goals-for minus lambda: its DIRECTION comes from the same last-5
+    rows `_b_recent` and `_b_venue` already vote on, and the lambda only sets the
+    threshold. A doctrine vote therefore counted one observation a third time —
+    on goals it lifted the 10-02 golden board from 24 to 26 rows, and on BTTS Yes
+    (venue +1, recent +1, doctrine +1) it could turn a C'=2 value pick into a
+    C'=3 banker. The layer's cautions stay visible in ``observed``; they never
+    vote. The block is kept in `BLOCKS` so the tally records that the doctrine
+    layer was consulted and what it cautioned.
 
-    Returns the block's `vote` as +1 / -1 / 0 so it counts once in `c` or `x`,
-    matching the one-vote-per-block convention every other block here follows.
+    Returns ``(0, observed)``.
     """
     from .doctrine import doctrine_votes
 
-    kind = claim.get("kind")
-    if kind not in ("result", "btts"):
-        # Goals: correlated with recent/venue (above). Anything else:
-        # doctrine_votes raises; a block that cannot judge a claim abstains
-        # rather than throwing inside a candidate build.
+    if claim.get("kind") not in ("result", "goals", "btts"):
+        # doctrine_votes raises on anything else.
         return 0, None
     try:
         v = doctrine_votes(ev, claim, lam_h, lam_a, lam_dc_h)
     except (TypeError, ValueError, ZeroDivisionError, KeyError):
         return 0, None
-    vote = int(v["vote"])
-    obs = None
-    if vote != 0:
-        obs = f"doctrine residual {v['n_true']}/{v['n_false']}"
-    elif v["cautions"]:
-        obs = f"doctrine cautions: {','.join(v['cautions'])}"
-    return vote, obs
+    if v["cautions"]:
+        return 0, f"doctrine cautions: {','.join(v['cautions'])}"
+    return 0, None
 
 
 _BLOCK_FNS = {"ou": _b_ou, "h2h": _b_h2h, "standings": _b_standings, "form": _b_form,

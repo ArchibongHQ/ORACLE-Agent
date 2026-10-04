@@ -12,16 +12,28 @@ from __future__ import annotations
 
 from datetime import datetime
 
+import pytest
+
 from . import candidates as C
 from . import evidence as E
 from . import pivot as P
 from .test_pivot import HOME_STRONG, LA_ROCHE_LADDER, TRIGGER, _p_cover, la_roche
 
-# La Roche last-5 goals-for means: home 1.5, away 0.25. With these lambdas the
-# residual is persistent (R_H +0.8, R_A -0.75), so the doctrine block votes +1
-# for the home side — the lambdas CHANGE the tally, which is what makes the
-# consistency checks below able to fail.
 LAM = {"lam_h": 0.7, "lam_a": 1.0}
+
+
+@pytest.fixture(autouse=True)
+def lambda_sensitive_doctrine(monkeypatch):
+    """The real doctrine block abstains on every claim (its residual re-reads
+    the rows recent/venue already vote on), so no production block reads the
+    lambdas today and every consistency check below would pass vacuously. This
+    probe stands in for the one block that takes lambdas: +1 when they reach it,
+    0 when they do not. A call site that drops the lambdas then shows up as a
+    one-vote C' difference — which is exactly the 10-04 pivot bug's shape."""
+    def probe(ev, claim, lam_h=None, lam_a=None, lam_dc_h=None):
+        return (1, "probe: lambdas received") if lam_h is not None else (0, None)
+
+    monkeypatch.setattr(E, "_b_doctrine", probe)
 
 
 def test_the_lambdas_actually_move_the_home_tally():
@@ -125,7 +137,7 @@ def test_build_fixture_threads_the_model_lambdas_into_every_tally(monkeypatch):
 def test_build_fixture_pivot_rows_gate_on_the_tally_they_display():
     out = C.build_fixture(_event(), _analysis(), now=datetime(2026, 10, 4, 9, 0))
     rows = out.get("candidates") or []
-    assert rows
+    assert any(r.get("is_pivot") for r in rows), "fixture must ship a pivot row"
     for r in rows:
         assert (r["c"], r["x"]) == (r["tally"]["c"], r["tally"]["x"]), (
             r["market_type"], r.get("is_pivot"))

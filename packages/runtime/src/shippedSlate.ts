@@ -154,14 +154,12 @@ function str(v: unknown): string | undefined {
  *  descriptive extras (flags, consensus, dqs) default to empty/0, which is what
  *  the Python path genuinely carries for them. */
 export function shippedRowToBet(r: Record<string, unknown>): BetCandidate | null {
-  const home = str(r.home);
-  const away = str(r.away);
-  const odds = finite(r.bookOdds) ?? finite(r.odds);
-  const ev = finite(r.ev) ?? finite(r.evShip);
-  const p = finite(r.modelProb) ?? finite(r.pShip);
-  if (!home || !away || odds === undefined || odds <= 1 || ev === undefined || p === undefined) {
-    return null;
-  }
+  if (shippedRowDropReason(r) !== null) return null;
+  const home = str(r.home) as string;
+  const away = str(r.away) as string;
+  const odds = (finite(r.bookOdds) ?? finite(r.odds)) as number;
+  const ev = (finite(r.ev) ?? finite(r.evShip)) as number;
+  const p = (finite(r.modelProb) ?? finite(r.pShip)) as number;
   const flags = Array.isArray(r.flags)
     ? r.flags.filter((f): f is string => typeof f === "string")
     : [];
@@ -176,10 +174,86 @@ export function shippedRowToBet(r: Record<string, unknown>): BetCandidate | null
     marketProb: finite(r.bookProb) ?? finite(r.marketFair) ?? 1 / odds,
     ev,
     edge: finite(r.edge) ?? 0,
-    flagCount: finite(r.flagCount) ?? flags.length,
+    // Python rows carry no flags list; their supporting-evidence count is the
+    // tally's C' (`cPrime`), which is what "N flags" means on that board.
+    flagCount: finite(r.flagCount) ?? finite(r.cPrime) ?? flags.length,
     flags,
     dqs: finite(r.dqs) ?? 0,
     consensus: finite(r.consensus) ?? 0,
     reason: str(r.rationale) ?? str(r.reason) ?? str(r.label) ?? "",
   };
+}
+
+/** Why `shippedRowToBet` would drop `r` (`null` = it adapts). Exposed so the
+ *  caller can log every drop by reason instead of losing rows silently. */
+export function shippedRowDropReason(r: Record<string, unknown>): string | null {
+  if (!str(r.home)) return "no home";
+  if (!str(r.away)) return "no away";
+  const odds = finite(r.bookOdds) ?? finite(r.odds);
+  if (odds === undefined || odds <= 1) return "no usable odds";
+  if ((finite(r.ev) ?? finite(r.evShip)) === undefined) return "no ev";
+  if ((finite(r.modelProb) ?? finite(r.pShip)) === undefined) return "no model prob";
+  return null;
+}
+
+function isSupported(r: Record<string, unknown>): boolean {
+  return r.track === "supported" || r.tier === "supported";
+}
+
+export interface AdaptedShippedRows {
+  /** The board's MONEY rows as caption candidates. */
+  bets: BetCandidate[];
+  /** Stake-0 Supported rows left out: they are context, not picks — the same
+   *  split `top39Pipeline` makes for its money-row count. */
+  supported: number;
+  /** Rows the adapter could not describe, counted by reason. */
+  dropped: Record<string, number>;
+}
+
+/** The artifact's rows -> caption picks: Supported rows excluded, undescribable
+ *  rows dropped and counted (never silently). */
+export function adaptShippedRows(rows: Array<Record<string, unknown>>): AdaptedShippedRows {
+  const bets: BetCandidate[] = [];
+  const dropped: Record<string, number> = {};
+  let supported = 0;
+  for (const r of rows) {
+    if (isSupported(r)) {
+      supported++;
+      continue;
+    }
+    const why = shippedRowDropReason(r);
+    if (why !== null) {
+      dropped[why] = (dropped[why] ?? 0) + 1;
+      continue;
+    }
+    bets.push(shippedRowToBet(r) as BetCandidate);
+  }
+  return { bets, supported, dropped };
+}
+
+const SHIPPED_BANKERS_MAX = 5;
+
+/** Top bankers for a PYTHON-decided board, quoted as the engine decided them.
+ *
+ *  `buildTopBankers` re-ranks by a conviction score and assigns its own L/X
+ *  stake classes (3-5% of bank). The Python board already decided its bankers
+ *  (`track: "banker"`) and their stake (`stakePct`, in PERCENT of bank — flat
+ *  0.5), so re-classing them would put a stake in the caption the engine never
+ *  set. This lists the banker rows in board order (max five) with the row's own
+ *  stake and C'. A banker row with no stake says "stake n/a" — never a guess. */
+export function formatShippedBankers(rows: Array<Record<string, unknown>>): string {
+  const lines: string[] = [];
+  for (const r of rows) {
+    if (r.track !== "banker") continue;
+    const b = shippedRowToBet(r);
+    if (b === null) continue; // counted by adaptShippedRows' drop log
+    const stake = finite(r.stakePct);
+    const stakeTag = stake === undefined ? "stake n/a" : `stake ${stake}%`;
+    lines.push(
+      `${lines.length + 1}. ${b.home} v ${b.away} — ${b.market} @ ${b.bookOdds.toFixed(2)} ` +
+        `(EV ${b.ev > 0 ? "+" : ""}${(b.ev * 100).toFixed(1)}%, ${b.flagCount} flags, DQS ${b.dqs}) [${stakeTag}]`
+    );
+    if (lines.length === SHIPPED_BANKERS_MAX) break;
+  }
+  return lines.length === 0 ? "" : `⭐ TOP 5 BANKERS\n${lines.join("\n")}`;
 }

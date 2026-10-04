@@ -18,13 +18,23 @@
 //
 // These tests pin the invariant (one writer) and the guard's behaviour.
 
-import { mkdtempSync, readFileSync as read, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync as read,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   countSelectedRows,
+  preservedBoardCaption,
+  readPreservedCaption,
   restoreSlateBackup,
   shouldPreservePreviousSlate,
   slateBackupPath,
@@ -199,4 +209,104 @@ describe("one owner for top39_final_{date}.json", () => {
     expect(batch).not.toContain("mkdirSync");
     expect(batch).not.toContain("renameSync");
   });
+
+  it("no module under apps/*/src or packages/*/src other than the pipeline defines AND writes the slate path", () => {
+    const walk = (dir: string, out: string[] = []): string[] => {
+      for (const name of readdirSync(dir)) {
+        if (name === "node_modules" || name === "dist") continue;
+        const full = join(dir, name);
+        if (statSync(full).isDirectory()) walk(full, out);
+        else if (/\.(ts|mts)$/.test(name) && !name.endsWith(".d.ts")) out.push(full);
+      }
+      return out;
+    };
+    const roots: string[] = [];
+    for (const top of ["apps", "packages"]) {
+      for (const pkg of readdirSync(join(REPO, top))) {
+        const srcDir = join(REPO, top, pkg, "src");
+        try {
+          if (statSync(srcDir).isDirectory()) roots.push(srcDir);
+        } catch {
+          /* no src dir */
+        }
+      }
+    }
+    const DEFINES_SLATE_PATH = /join\([^)]*top39_final_\$\{[^}]+\}\.json/;
+    // A write verb whose TARGET is the slate path (by helper, by the usual
+    // variable names, or inline). Other writes (e.g. the CLV ledger) are fine.
+    const WRITES_SLATE =
+      /\b(writeFileSync|renameSync|copyFileSync|appendFileSync|writeSlateGuarded)\(\s*(top39JsonPath\(|jsonPath\b|slatePath\b|[^)]*top39_final_)/;
+    const definers: string[] = [];
+    for (const file of roots.flatMap((r) => walk(r))) {
+      const code = read(file, "utf8")
+        .split(/\r?\n/)
+        .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
+        .join("\n");
+      if (!DEFINES_SLATE_PATH.test(code)) continue;
+      const rel = file
+        .slice(REPO.length + 1)
+        .split("\\")
+        .join("/");
+      definers.push(rel);
+      // The pipeline is the one owner; any other definer of the path is a reader.
+      if (rel !== PIPELINE)
+        expect(code, `${rel} must not write the slate`).not.toMatch(WRITES_SLATE);
+    }
+    expect(definers).toContain(PIPELINE);
+  });
 });
+
+describe("preserved board — caption coherence (empty re-run kept the good slate)", () => {
+  it("readPreservedCaption returns the earlier run's delivery.caption", () => {
+    const d = tmpDir();
+    try {
+      const p = join(d, "top39_final_2026-10-04.json");
+      writeFileSync(
+        p,
+        JSON.stringify({ selectedTop39: [{ id: 1 }], delivery: { caption: "39 picks today" } }),
+        "utf8"
+      );
+      expect(readPreservedCaption(p)).toBe("39 picks today");
+      writeFileSync(p, JSON.stringify({ selectedTop39: [{ id: 1 }] }), "utf8");
+      expect(readPreservedCaption(p)).toBeNull();
+      expect(readPreservedCaption(join(d, "missing.json"))).toBeNull();
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  it("preservedBoardCaption states the preservation and never says NO-BET", () => {
+    const c = preservedBoardCaption("2026-10-04", "39 picks today");
+    expect(c).toContain("Board preserved (2026-10-04)");
+    expect(c).toContain("39 picks today");
+    expect(c).not.toMatch(/NO[- ]BET/i);
+    expect(preservedBoardCaption("2026-10-04", null)).toContain("Board preserved");
+  });
+
+  it("end to end: an empty re-run keeps the file, and its caption is the earlier one", () => {
+    const d = tmpDir();
+    try {
+      const p = join(d, "top39_final_2026-10-04.json");
+      writeFileSync(
+        p,
+        JSON.stringify({ selectedTop39: [{ id: 1 }], delivery: { caption: "earlier caption" } }),
+        "utf8"
+      );
+      const r = writeSlateGuarded(p, () => EMPTY, 0);
+      expect(r.preserved).toBe(true);
+      expect(preservedBoardCaption("2026-10-04", readPreservedCaption(p))).toContain(
+        "earlier caption"
+      );
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  it("the pipeline wires the preserved state into caption and return value", () => {
+    const pipeline = read(join(REPO, PIPELINE_PATH), "utf8");
+    expect(pipeline).toContain("preservedBoardCaption(date, readPreservedCaption(jsonPath))");
+    expect(pipeline).toMatch(/noBet:\s*noBet && !boardPreserved/);
+  });
+});
+
+const PIPELINE_PATH = "packages/runtime/src/top39Pipeline.ts";

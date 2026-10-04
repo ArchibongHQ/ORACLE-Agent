@@ -432,7 +432,8 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
         #   - `league_tier` absent  -> `is_high_variance_league(None)` is False
         #     for every candidate, so O3 could never fire at all.
         #   - `fair_away` hardcoded None -> O3's second conjunct unreachable even
-        #     with a tier.
+        #     with a tier. It is the de-vigged MARKET fair (fair1x2[2], as TS
+        #     `fair[2]`), not the model's p_a; None when no 1X2 is quoted.
         #   - `method_tag` absent  -> O2's `!= "GOALS-RICH"` exemption could never
         #     apply, so derby Over/BTTS legs were vetoed unconditionally.
         f: dict[str, Any] = {"heavy_superior": bool(model.get("heavySuperior")),
@@ -440,7 +441,7 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
                              "lean_1x2_available": dqs >= 70,
                              "high_stakes": high["high_stakes"], "high_stakes_reason": high["reason"],
                              "league_tier": tier,
-                             "fair_away": p_a,
+                             "fair_away": fair1x2[2] if fair1x2 else None,
                              "method_tag": method_tag}
         if mt in ("ah_home_minus15", "ah_away_minus15"):
             opp = "away" if mt.startswith("ah_home") else "home"

@@ -5,10 +5,13 @@ tally (`doctrine` block)" — but `doctrine` was never in `BLOCKS`, so the
 function had zero production callers and the BTB doctrine layer contributed
 nothing to corroboration. A correct gate fed by nothing is the state the O2/O3
 fix just found one module over, so these tests assert the WIRING, not just the
-gate: that `score_candidate` emits a doctrine block, that it votes on side/BTTS
-claims when it has lambdas to judge with, that it abstains without them, and
-that it abstains on GOALS claims (the residual re-reads the same last-5 rows
-`_b_recent`/`_b_venue` already vote on — a correlated triple count).
+gate: that `score_candidate` emits a doctrine block, and that it ABSTAINS on
+every claim kind (goals, result, BTTS) with or without lambdas. Its only
+directional signal, the A5 residual, is last-5 goals-for minus lambda: the
+direction comes from the same last-5 rows `_b_recent`/`_b_venue` already vote
+on, and the lambda only sets the threshold — so a doctrine vote would count one
+observation a third time (BTTS Yes: venue +1, recent +1, doctrine +1 turned a
+C'=2 value pick into a C'=3 banker).
 
 On abstention, stated plainly: of the layer's five signals only the A5 residual
 is directional. Competition reliability, forecastability, model disagreement
@@ -100,14 +103,14 @@ def test_doctrine_abstains_on_goals_on_a_dry_fixture_too():
     assert _doctrine_block(t)["vote"] == 0
 
 
-def test_doctrine_btts_votes_in_both_directions():
-    """Both sides scoring well above their lambdas backs BTTS Yes and
-    contradicts BTTS No — the residual still votes on BTTS."""
-    yes = E.score_candidate(_goals_rich_ev(), E.btts_claim("yes"), lam_h=1.1, lam_a=0.9)
-    no = E.score_candidate(_goals_rich_ev(), E.btts_claim("no"), lam_h=1.1, lam_a=0.9)
-    assert _doctrine_block(yes)["vote"] == 1
-    assert "residual" in _doctrine_block(yes)["observed"]
-    assert _doctrine_block(no)["vote"] == -1
+def test_doctrine_abstains_on_btts_even_on_a_goals_rich_fixture():
+    """Both sides scoring far above their lambdas used to earn BTTS Yes a third
+    vote on top of venue and recent. Now: no vote either way."""
+    for side in ("yes", "no"):
+        t = E.score_candidate(_goals_rich_ev(), E.btts_claim(side), lam_h=1.1, lam_a=0.9)
+        b = _doctrine_block(t)
+        assert b["vote"] == 0, (side, b)
+        assert b["observed"] is None or "residual" not in b["observed"]
 
 
 def _side_ev(home_gf, away_gf) -> dict:
@@ -122,45 +125,28 @@ def _side_ev(home_gf, away_gf) -> dict:
     }
 
 
-def test_doctrine_result_votes_with_the_residual_advantage():
-    """Home outscoring its lambda while away underscores: home win +1, away
-    win -1. (R_H = 1.5-0.7 = +0.8, R_A = 0.25-1.0 = -0.75; advantage 1.55.)"""
+def test_doctrine_abstains_on_result_claims_with_a_persistent_residual():
+    """R_H +0.8, R_A -0.75 is a persistent residual advantage for the home side
+    — and still no vote: home win, away win, not-lose and draw all abstain,
+    because `_b_recent` already votes the same last-5 rows on the result."""
     ev = _side_ev([2, 1, 2, 1], [0, 0, 1, 0])
-    home = E.score_candidate(ev, E.result_claim("home", "win"), lam_h=0.7, lam_a=1.0)
-    away = E.score_candidate(ev, E.result_claim("away", "win"), lam_h=0.7, lam_a=1.0)
-    assert _doctrine_block(home)["vote"] == 1
-    assert _doctrine_block(away)["vote"] == -1
+    claims = [E.result_claim("home", "win"), E.result_claim("away", "win"),
+              E.result_claim("home", "not_lose"), E.result_claim("away", "not_lose"),
+              E.result_claim("draw", "win")]
+    for claim in claims:
+        t = E.score_candidate(ev, claim, lam_h=0.7, lam_a=1.0)
+        assert _doctrine_block(t)["vote"] == 0, claim
 
 
-def test_doctrine_not_lose_needs_a_stronger_contradiction():
-    """Advantage 0.75 against the away side: enough to contradict an away WIN
-    (bar 0.6) but not an away NOT-LOSE (bar 0.6 x 1.5 = 0.9), which abstains."""
-    ev = _side_ev([2, 1, 2, 1], [0, 0, 1, 0])  # means 1.5 / 0.25
-    kw = {"lam_h": 0.85, "lam_a": 0.35}        # R_H +0.65, R_A -0.10
-    win = E.score_candidate(ev, E.result_claim("away", "win"), **kw)
-    not_lose = E.score_candidate(ev, E.result_claim("away", "not_lose"), **kw)
-    assert _doctrine_block(win)["vote"] == -1
-    assert _doctrine_block(not_lose)["vote"] == 0
-
-
-def test_doctrine_abstains_on_a_draw_claim():
-    """The residual has no draw direction; a draw claim gets no doctrine vote
-    even on a fixture where it votes on both sides."""
-    ev = _side_ev([2, 1, 2, 1], [0, 0, 1, 0])
-    t = E.score_candidate(ev, E.result_claim("draw", "win"), lam_h=0.7, lam_a=1.0)
-    assert _doctrine_block(t)["vote"] == 0
-
-
-def test_doctrine_counts_once_in_c_and_x():
-    """The block follows the one-vote-per-block convention: it contributes at
-    most 1 to `c` or 1 to `x`, never both, and a 0 changes neither."""
-    t = E.score_candidate(
-        _goals_rich_ev(), E.btts_claim("yes"), lam_h=1.1, lam_a=0.9
-    )
-    others_c = sum(1 for b in t["blocks"] if b["block"] != "doctrine" and b["vote"] > 0)
-    others_x = sum(1 for b in t["blocks"] if b["block"] != "doctrine" and b["vote"] < 0)
-    assert t["c"] == others_c + 1
-    assert t["x"] == others_x
+def test_doctrine_never_moves_c_or_x():
+    """With lambdas on a fixture where the residual is strongly directional,
+    `c`/`x` are exactly the eight other blocks' counts."""
+    for claim in (E.btts_claim("yes"), E.result_claim("home", "win"),
+                  E.goals_claim("over", 1.5)):
+        t = E.score_candidate(_goals_rich_ev(), claim, lam_h=1.1, lam_a=0.9)
+        others_c = sum(1 for b in t["blocks"] if b["block"] != "doctrine" and b["vote"] > 0)
+        others_x = sum(1 for b in t["blocks"] if b["block"] != "doctrine" and b["vote"] < 0)
+        assert (t["c"], t["x"]) == (others_c, others_x), claim
 
 
 def test_doctrine_abstains_on_a_claim_it_cannot_judge():

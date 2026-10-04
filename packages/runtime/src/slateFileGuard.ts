@@ -109,3 +109,25 @@ export function writeSlateGuarded(
   writeFileSync(jsonPath, serialize(), "utf8");
   return { written: true, preserved: false };
 }
+
+/** The `delivery.caption` the PRESERVED slate carries from the run that
+ *  produced it, or null when absent/unreadable. */
+export function readPreservedCaption(path: string): string | null {
+  try {
+    const data = JSON.parse(readFileSync(path, "utf8")) as { delivery?: { caption?: unknown } };
+    const c = data.delivery?.caption;
+    return typeof c === "string" && c.trim().length > 0 ? c : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Caption for a run whose empty result was refused by the guard. The delivered
+ *  HTML shows the preserved board, so the message must describe THAT board —
+ *  never the empty run's NO-BET card, which would contradict the attachment.
+ *  Reuses the earlier run's caption (which carries its picks and slips) and
+ *  states plainly that this re-run found nothing new. */
+export function preservedBoardCaption(date: string, priorCaption: string | null): string {
+  const note = `Board preserved (${date}): a later re-run produced 0 rows, so the earlier board is kept.`;
+  return priorCaption ? `${note}\n\n${priorCaption}` : note;
+}

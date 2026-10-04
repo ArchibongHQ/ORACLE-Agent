@@ -396,9 +396,13 @@ export {
   sharpOddsRecordId,
 } from "./sharpFeed.js";
 export {
+  type AdaptedShippedRows,
+  adaptShippedRows,
+  formatShippedBankers,
   loadShippedSlate,
   type ShippedSlate,
   type ShippedSlateSource,
+  shippedRowDropReason,
   shippedRowToBet,
   shippedSlatePath,
 } from "./shippedSlate.js";

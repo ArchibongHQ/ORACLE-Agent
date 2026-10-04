@@ -9,7 +9,13 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { loadShippedSlate, shippedRowToBet, shippedSlatePath } from "../src/shippedSlate.js";
+import {
+  adaptShippedRows,
+  formatShippedBankers,
+  loadShippedSlate,
+  shippedRowToBet,
+  shippedSlatePath,
+} from "../src/shippedSlate.js";
 
 function root(): string {
   return mkdtempSync(join(tmpdir(), "shipped-slate-"));
@@ -205,5 +211,92 @@ describe("shippedRowToBet", () => {
   it("drops a row whose odds are not a usable price", () => {
     expect(shippedRowToBet({ ...TS_ROW, bookOdds: 1 })).toBeNull();
     expect(shippedRowToBet({ ...TS_ROW, bookOdds: "1.5" })).toBeNull();
+  });
+});
+
+// A Python board row as report._slate_row writes it: stakePct in PERCENT of
+// bank (banker flat 0.5), cPrime = the evidence tally's supporting count, no
+// flags / consensus.
+function pyRow(over: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    home: "H",
+    away: "A",
+    league: "L",
+    kickoffUtc: "2026-10-04T15:00:00Z",
+    market: "Over 1.5",
+    marketType: "over15",
+    bookOdds: 1.4,
+    modelProb: 0.8,
+    marketFair: 0.7,
+    evShip: 0.12,
+    ev: 0.12,
+    track: "banker",
+    stakePct: 0.5,
+    cPrime: 6,
+    xPrime: 0,
+    dqs: 82,
+    ...over,
+  };
+}
+
+describe("Python rows carry their own flag count", () => {
+  it("flagCount comes from cPrime when the row has no flags", () => {
+    expect(shippedRowToBet(pyRow())?.flagCount).toBe(6);
+  });
+});
+
+describe("adaptShippedRows", () => {
+  it("excludes stake-0 Supported rows from the picks, like the pipeline's money count", () => {
+    const a = adaptShippedRows([
+      pyRow({ track: "value", stakePct: 1.2 }),
+      pyRow({ track: "supported", stakePct: 0 }),
+      { ...pyRow(), track: undefined, tier: "supported" },
+    ]);
+    expect(a.bets).toHaveLength(1);
+    expect(a.supported).toBe(2);
+  });
+
+  it("counts every dropped row by reason — never a silent drop", () => {
+    const a = adaptShippedRows([
+      pyRow(),
+      pyRow({ home: undefined }),
+      pyRow({ bookOdds: undefined }),
+      pyRow({ bookOdds: 1 }),
+      pyRow({ ev: undefined, evShip: undefined }),
+    ]);
+    expect(a.bets).toHaveLength(1);
+    expect(a.dropped).toEqual({ "no home": 1, "no usable odds": 2, "no ev": 1 });
+  });
+});
+
+describe("formatShippedBankers (Python board)", () => {
+  it("quotes the row's own stake and C', not buildTopBankers' L/X classes", () => {
+    const text = formatShippedBankers([
+      pyRow({ track: "value", home: "V" }),
+      pyRow(),
+      pyRow({ track: "supported", home: "S" }),
+    ]);
+    expect(text).toContain("H v A");
+    expect(text).toContain("0.5%");
+    expect(text).toContain("6 flags");
+    expect(text).not.toMatch(/\[L \d+%\]|X 5%/);
+    expect(text).not.toContain("V v A");
+    expect(text).not.toContain("S v A");
+  });
+
+  it("returns empty when the board has no banker rows", () => {
+    expect(formatShippedBankers([pyRow({ track: "value" })])).toBe("");
+  });
+
+  it("caps at five, in board order", () => {
+    const rows = Array.from({ length: 7 }, (_, i) => pyRow({ home: `H${i}` }));
+    const text = formatShippedBankers(rows);
+    expect(text.split("\n").filter((l) => /^\d+\./.test(l))).toHaveLength(5);
+    expect(text).toContain("1. H0 v A");
+    expect(text).not.toContain("H5 v A");
+  });
+
+  it("says so when a banker row has no stake, instead of inventing one", () => {
+    expect(formatShippedBankers([pyRow({ stakePct: undefined })])).toContain("stake n/a");
   });
 });

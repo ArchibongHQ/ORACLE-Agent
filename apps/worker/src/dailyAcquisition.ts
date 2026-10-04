@@ -22,10 +22,12 @@ import { gzipSync } from "node:zlib";
 import type { ClosingOddsSnapshot } from "@oracle/engine";
 import { sendTelegramDocument, sendTelegramText } from "@oracle/notify";
 import {
+  adaptShippedRows,
   type BetCandidate,
   buildTopBankers,
   fetchSharpFairPrice,
   findSportyBetEventId,
+  formatShippedBankers,
   formatTopBankers,
   generateAndWriteFixtureWorkbook,
   LEAGUE_TO_SPORT,
@@ -38,7 +40,6 @@ import {
   type SharpOddsRecord,
   SPORTYBET_SIDECAR_PATH,
   sharpOddsRecordId,
-  shippedRowToBet,
   summarizeTopPicks,
 } from "@oracle/runtime";
 import { MemoryAdapter, STORAGE_KEYS } from "@oracle/storage";
@@ -803,22 +804,27 @@ export async function sendDailyFixtureReport(): Promise<void> {
         );
         // The artifact's rows are the pipeline's decided candidates, with a few
         // key names that differ between the TS and Python paths. The typed
-        // adapter maps both and drops a row it cannot describe (no home/away/
-        // odds/EV/p) rather than inventing a number for the caption.
+        // adapter maps both, leaves stake-0 Supported rows out of the picks
+        // (context, not bets), and drops a row it cannot describe (no home/away/
+        // odds/EV/p) rather than inventing a number — every drop is logged.
         let gapManifest: Array<Record<string, unknown>> = shipped.gapManifest;
         let adapted: BetCandidate[];
-        let bankerInput: BetCandidate[];
+        // Python-decided boards: the engine already chose its bankers and their
+        // stake (flat 0.5%), so the caption quotes those rows as decided instead
+        // of letting buildTopBankers re-class them L/X at 3-5%.
+        let pythonBankers: string | null = null;
         if (shipped.source === "artifact") {
-          const toBets = (rows: Array<Record<string, unknown>>): BetCandidate[] =>
-            rows.map(shippedRowToBet).filter((b): b is BetCandidate => b !== null);
-          adapted = toBets(shipped.rows);
-          // The Python board carries no flags/consensus, so buildTopBankers'
-          // conviction re-rank would pick "bankers" off EV and DQS alone. Its
-          // own banker track is the decision; describe that, or nothing.
-          bankerInput =
-            shipped.decidedBy === "python"
-              ? toBets(shipped.rows.filter((r) => r.track === "banker"))
-              : adapted;
+          const a = adaptShippedRows(shipped.rows);
+          const dropped = Object.entries(a.dropped);
+          if (dropped.length > 0) {
+            const n = dropped.reduce((t, [, c]) => t + c, 0);
+            process.stdout.write(
+              `[fixture-report] caption adapter dropped ${n} row(s): ` +
+                `${dropped.map(([why, c]) => `${why}=${c}`).join(", ")}\n`
+            );
+          }
+          adapted = a.bets;
+          if (shipped.decidedBy === "python") pythonBankers = formatShippedBankers(shipped.rows);
         } else {
           const live = await runDisplaySlate({
             date: today,
@@ -842,13 +848,12 @@ export async function sendDailyFixtureReport(): Promise<void> {
             consensus: c.consensus,
             reason: c.rationale,
           }));
-          bankerInput = adapted;
         }
         topPicksSummary = summarizeTopPicks(adapted);
         // Output B — Top 5 Bankers (issue #1/#3): the five highest-conviction
         // picks from Output A, each with EV/flag-count/DQS and an L/X stake
         // class. Sent alongside the report content per the owner's request.
-        topBankersSummary = formatTopBankers(buildTopBankers(bankerInput));
+        topBankersSummary = pythonBankers ?? formatTopBankers(buildTopBankers(adapted));
         // [Phase 5 hybrid flow] Surface the engine's gap manifest so the
         // second-pass gap-fill (07:00 stats job) knows which inputs were
         // missing for today's fixtures. Log-only here — fail-open summary.
