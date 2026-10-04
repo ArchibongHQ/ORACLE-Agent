@@ -1,0 +1,61 @@
+{
+  "date": "2026-10-04",
+  "html": {
+    "file": "oracle-top39-bets-2026-10-04.html (NOT committed)",
+    "bytes": 10126239,
+    "sha256": "bf13ad34f67f5dc763a86ee8677857cf5d22f50a16c9d320c623e4c4b7864f3d",
+    "title": "ORACLE Daily Picks (12/39) — 2026-10-04"
+  },
+  "boardRows": 12,
+  "ceiling": 39,
+  "fixturesAnalyzed": 450,
+  "viableCount": 180,
+  "statusMix": [
+    ["ANALYZED", 450],
+    ["INSUFFICIENT_DATA", 9],
+    ["GATE_VETOED", 13],
+    ["SKIPPED_STARTED", 93]
+  ],
+  "tsGeneratedAt": "2026-10-04T10:02:21.353Z",
+  "slipCards": [
+    {
+      "kind": "full-board",
+      "label": "Full Board (12)",
+      "code": "WWM0C4"
+    },
+    {
+      "kind": "goals-only",
+      "label": "Goals Only",
+      "code": "JVV3CR"
+    },
+    {
+      "kind": "acca-builder",
+      "label": "ACCA Builder (5)",
+      "code": "J1Q3YZ"
+    }
+  ],
+  "bookingCodes": ["WWM0C4", "JVV3CR", "J1Q3YZ"],
+  "qc": {
+    "qcPass": true,
+    "assertions": {
+      "top39CountMatchesSlate": true,
+      "verdictTablePresent": true,
+      "fixtureReportsRendered": true,
+      "rawFixturesFullDataRendered": true,
+      "rawJsonDumpRendered": true,
+      "rawDumpCompact": true,
+      "payloadEncodingIsBreakoutSafe": true,
+      "deliverablePartsUnder50Mb": true,
+      "catalogueSiblingWritten": true,
+      "gapManifestPresent": true,
+      "fourSlipCards": true,
+      "oneSelectionOrder": true,
+      "fairColumnIsDeVigged": true,
+      "noBarTextOnThinBasis": true,
+      "noBarVerdictLabelsOnThinBasis": true,
+      "boardUnderCeiling": true
+    },
+    "artifactSha256": "bf13ad34f67f5dc763a86ee8677857cf5d22f50a16c9d320c623e4c4b7864f3d"
+  },
+  "note": "TS delivered at 10:02Z with 93 fixtures SKIPPED_STARTED; the frozen replay clock is 09:05:08Z so a Python replay sees more upcoming fixtures than TS did."
+}

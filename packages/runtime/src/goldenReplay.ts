@@ -60,17 +60,61 @@ export const GOLDEN_DATE = "2026-10-02";
 /** Deterministic replay clock — the report shipped at 09:35 local (08:35 UTC). */
 export const GOLDEN_NOW_UTC = "2026-10-02T08:57:00Z";
 
+/** Golden-day registry — mirrors `GOLDEN_DAYS` in `tools/oracle_engine/golden.py`.
+ *  `sidecarPath` is the file the TS replay reads (10-02 = the `.reparsed` capture);
+ *  `nowUtc` is the frozen clock, strictly after the sidecar's `scraped_at` and
+ *  before the first replayed kickoff. 10-03 / 10-04 captures already carry the
+ *  current typed odds blocks, so one `.trimmed` file serves both engines. */
+export interface GoldenDay {
+  date: string;
+  sidecarPath: string;
+  nowUtc: string;
+}
+
+export const GOLDEN_DAYS: Record<string, GoldenDay> = {
+  "2026-10-02": { date: "2026-10-02", sidecarPath: GOLDEN_SIDECAR_PATH, nowUtc: GOLDEN_NOW_UTC },
+  "2026-10-03": {
+    date: "2026-10-03",
+    sidecarPath: join(
+      ROOT,
+      "docs/evidence/golden/2026-10-03/sportybet_sidecar_2026-10-03.trimmed.json.gz"
+    ),
+    nowUtc: "2026-10-03T18:17:00Z",
+  },
+  "2026-10-04": {
+    date: "2026-10-04",
+    sidecarPath: join(
+      ROOT,
+      "docs/evidence/golden/2026-10-04/sportybet_sidecar_2026-10-04.trimmed.json.gz"
+    ),
+    nowUtc: "2026-10-04T09:05:08Z",
+  },
+};
+
+/** Look up a registered golden day; throws on an unknown date. */
+export function goldenDay(date: string = GOLDEN_DATE): GoldenDay {
+  const day = GOLDEN_DAYS[date];
+  if (!day)
+    throw new Error(
+      `[golden] unknown golden day ${date}; known: ${Object.keys(GOLDEN_DAYS).join(", ")}`
+    );
+  return day;
+}
+
 /** [2026-10-04 P8] The engine-seam arguments a golden replay must pass to
  *  `runTop39Pipeline`, so the Python spawn gets
  *  `--sidecar <golden> --now <GOLDEN_NOW_UTC> --analyst replay` instead of the
  *  live sidecar, the host clock and a live model. Single definition: the replay
  *  CLI and the wiring test both read it. */
-export function goldenEngineOpts(sidecarPath: string = GOLDEN_SIDECAR_PATH): {
+export function goldenEngineOpts(
+  sidecarPath: string = GOLDEN_SIDECAR_PATH,
+  nowUtc: string = GOLDEN_NOW_UTC
+): {
   sidecarPath: string;
   nowUtc: Date;
   analyst: "replay";
 } {
-  return { sidecarPath, nowUtc: new Date(GOLDEN_NOW_UTC), analyst: "replay" };
+  return { sidecarPath, nowUtc: new Date(nowUtc), analyst: "replay" };
 }
 
 /** Read the gzipped golden sidecar and return its raw event records. */
@@ -99,7 +143,10 @@ export function loadGoldenSidecar(path: string = GOLDEN_SIDECAR_PATH): SportyBet
 /** Build a SportyBetIndex from the golden sidecar — the exact shape
  *  `loadSportyBetIndex` returns, so every downstream consumer (slate, selection,
  *  slips, renderer) needs no replay-specific branch. */
-export function buildGoldenIndex(path: string = GOLDEN_SIDECAR_PATH): SportyBetIndex {
+export function buildGoldenIndex(
+  path: string = GOLDEN_SIDECAR_PATH,
+  date: string = GOLDEN_DATE
+): SportyBetIndex {
   const events = loadGoldenSidecar(path);
   const byKey = new Map<string, number>();
   const detailByKey = new Map<string, SportyBetEventDetail>();
@@ -107,5 +154,5 @@ export function buildGoldenIndex(path: string = GOLDEN_SIDECAR_PATH): SportyBetI
     byKey.set(sidecarKey(ev.home, ev.away), ev.marketCount);
     if (ev.detail) detailByKey.set(sidecarKey(ev.home, ev.away), ev.detail);
   }
-  return { date: GOLDEN_DATE, byKey, detailByKey, events, source: "sidecar" };
+  return { date, byKey, detailByKey, events, source: "sidecar" };
 }
