@@ -11,11 +11,16 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 
 import pytest
 
+import tools.ste_lint.lint as _lint
+import tools.ste_lint.rules as rules
 from tools.ste_lint import lint_html, lint_text
 from tools.ste_lint.lint import WordLists, load_wordlists
+
+LINT_PATH = _lint.__file__
 from tools.ste_lint.rules import MODALS_BANNED
 from tools.ste_lint.tokenize import sentences, word_count, words
 
@@ -105,6 +110,53 @@ def test_de_vigged_phrase_is_a_fragment_and_jargon():
     assert "J1" in found, "de-vigged is internal jargon"
 
 
+def test_a_node_with_no_letter_is_not_a_fragment():
+    """The absent-value marker is not a sentence, so G4 must stay quiet on it.
+
+    The renderer prints "—" for a number it does not have ("Spread: —"), inside
+    a prose row. Before this, G4 fired on all 224 of those dashes on the
+    shipped report - one per cross-market table row - and buried the 4 real G4s
+    the same report carried. A dash was never a clause, so it cannot have lost
+    its verb.
+
+    The test covers the letterless shapes that reached the linter from the real
+    report: the absent-value em dash, an en dash, a divider, a symbol and an
+    ellipsis. Each is punctuation alone, and each was previously reported as a
+    fragment.
+    """
+    from tools.ste_lint.lint import lint_html
+
+    for node in ("\u2014", "\u2013", "\u2500\u2500", "\u2022", "\u2026"):
+        errors = lint_html(f'<p data-ste="prose">{node}</p>').errors
+        assert errors == [], f"{node!r} was reported as a fragment: {errors}"
+
+
+def test_a_number_with_a_unit_is_still_linted_in_prose():
+    """The other side of the guard: 'pp' and a digit are NOT letterless.
+
+    A node like "2.1pp" carries a unit abbreviation, which rule N1 exists to
+    catch in prose, and it carries no verb, which rule G4 exists to catch. The
+    letterless guard must not mute either, and it does not: the guard tests for
+    a LETTER, and this node has one.
+    """
+    from tools.ste_lint.lint import lint_html
+
+    found = {v.rule for v in lint_html('<p data-ste="prose">2.1pp</p>').errors}
+    assert {"G4", "N1"} <= found
+
+    # And the rule still fires on a real fragment, so this is not a blanket mute.
+    still = rules_fired("Spread:")
+    assert "G4" in still, "a bare word with no verb is still a fragment"
+
+
+def test_a_word_bearing_node_is_still_linted():
+    """The guard must skip only letterless runs, not short prose generally."""
+    from tools.ste_lint.lint import lint_html
+
+    errors = lint_html('<p data-ste="prose">Spread</p>').errors
+    assert any(v.rule == "G4" for v in errors)
+
+
 def test_survives_on_line_fires_plural_units_jargon_and_fragment():
     text = "Survives on 5 quantitative corroboration(s) and blended edge 7.4pp over de-vig."
     found = rules_fired(text)
@@ -168,6 +220,29 @@ def test_w5_warns_on_a_long_noun_cluster():
 
 def test_g5_warns_on_a_bare_stacked_opener():
     assert "G5" in rules_fired("Margin edge number number is 3.")
+
+
+def test_g5_does_not_pair_a_subject_with_a_label_prefix():
+    """A "<Word>: <clause>" prefix is a label, not the second stacked noun.
+
+    "Method: ORACLE ranks 12 markets" has a subject and a finite verb, but the
+    old follower took `rest[0]` = the label `Method`, so the pair read
+    `ORACLE` + `Method` - two nouns - and G5 asked a well-formed sentence for an
+    article. That fired 60 times on the shipped report, every one on an audit
+    line beginning "Data support: ... Method: ...".
+
+    The head already skipped labels; the follower now does too, so the pair is
+    judged on the words the clause really contains.
+    """
+    # A real stacked opener still warns, label prefix or not.
+    assert "G5" in rules_fired("Method: Margin edge number number is 3.")
+    # A subject followed by a verb does not.
+    assert "G5" not in rules_fired(
+        "Method: ORACLE ranks 12 priority markets above all other priced markets."
+    )
+    assert "G5" not in rules_fired(
+        "Data support: all indicators agree. Method: ORACLE ranks 12 markets."
+    )
 
 
 def test_s1_limits_an_instruction_to_twenty_words():
@@ -372,17 +447,218 @@ def test_report_json_is_serialisable():
     assert json.loads(json.dumps(payload))["nodesUntagged"] == 0
 
 
-def test_report_reports_w1_disabled_when_no_dictionary(monkeypatch, tmp_path):
-    monkeypatch.setenv("ORACLE_STE_WORDLIST", str(tmp_path / "missing.txt"))
+def test_the_committed_baseline_loads_by_default():
+    # The baseline ships in the tree, so CI polices W1 without any setup.
     wl = load_wordlists()
-    assert wl.approved is None
-    assert lint_html(PROSE_HTML, wl=wl).notes == ["W1 skipped: no dictionary"]
+    assert wl.approved is not None and len(wl.approved) > 500
+    assert wl.approved_source is not None
 
 
-def test_report_reads_the_dictionary_from_the_env_var(tmp_path, monkeypatch):
+def test_the_baseline_rejects_a_word_it_does_not_hold():
+    wl = load_wordlists()
+    hits = [v for v in lint_text("The zorptitude is high.", wl=wl) if v.rule == "W1"]
+    assert hits, "an invented word must not pass the committed baseline"
+
+
+def test_the_baseline_accepts_the_words_rule_16_prescribes():
+    # "Warning:" and "Caution:" are the two alert words the specification
+    # requires. The aerospace baseline has neither, so domain_words.txt adds
+    # them; without that line the linter would fail its own rule.
+    wl = load_wordlists()
+    assert "warning" in wl.domain_words
+    assert "caution" in wl.domain_words
+
+
+def test_a_dictionary_path_can_still_override_the_baseline(tmp_path, monkeypatch):
     path = tmp_path / "approved.txt"
     path.write_text("# comment\nzorptitude\n", encoding="utf-8")
     monkeypatch.setenv("ORACLE_STE_WORDLIST", str(path))
     wl = load_wordlists()
     assert "zorptitude" in (wl.approved or set())
-    assert lint_html("<p data-ste='prose'>Zorptitude is high.</p>", wl=wl).w1_enabled
+    assert wl.approved_source == str(path)
+
+
+def test_a_phrase_entry_is_kept_whole():
+    # The baseline holds phrases such as "ask for" and "in progress". Splitting
+    # them on whitespace invented two words the wordset never approved, and the
+    # loader lost 18 real entries that way.
+    wl = load_wordlists()
+    assert "ask for" in (wl.approved or set())
+    assert "in progress" in (wl.approved or set())
+
+
+def test_an_empty_override_does_not_silently_disable_w1(tmp_path, monkeypatch):
+    # A present-but-empty file used to read as "no dictionary" and switch W1
+    # off without a word. An empty file is a mistake, so it must not disable it.
+    empty = tmp_path / "approved.txt"
+    empty.write_text("", encoding="utf-8")
+    monkeypatch.setenv("ORACLE_STE_WORDLIST", str(empty))
+    wl = load_wordlists()
+    assert wl.approved is not None
+
+
+# ── the vendored baseline stays honest ───────────────────────────────────────
+
+
+def test_the_baseline_is_the_vendored_openste_wordset_not_a_hand_typed_list():
+    # "Generated" has to mean generated. If approved_words.txt is ever hand
+    # edited, this fails and names the command that rebuilds it.
+    wordlists = pathlib.Path(LINT_PATH).with_name("wordlists")
+    vendor = json.loads((wordlists / "vendor" / "openste.json").read_text(encoding="utf-8"))
+    expected = set()
+    for entry in vendor["words"]:
+        if entry.get("wordstatus") != "approved":
+            continue
+        for key in ("title", "plural"):
+            word = (entry.get(key) or "").strip().lower()
+            if word:
+                expected.add(word)
+
+    generated = {
+        line.strip().lower()
+        for line in (wordlists / "approved_words.txt")
+        .read_text(encoding="utf-8")
+        .splitlines()
+        if line.strip() and not line.startswith("#")
+    }
+    assert expected == generated, (
+        "approved_words.txt has drifted from the vendored wordset; "
+        "run python tools/build_ste_wordlists.py. "
+        f"only in the wordset: {sorted(expected - generated)[:5]}; "
+        f"only in the file: {sorted(generated - expected)[:5]}"
+    )
+    assert expected <= set(load_wordlists().approved or set())
+
+
+def test_the_domain_extension_is_justified_and_small():
+    """A project word list must not grow until the rule means nothing.
+
+    Two caps, both deliberate. The list exists to cover gaps in an aerospace
+    baseline, so most of it is domain nouns and ordinary English the baseline
+    omits. If it ever reaches a few hundred entries the baseline is being
+    replaced by a private dictionary, and W1 stops being checkable.
+    """
+    wl = load_wordlists()
+    assert len(wl.domain_words) < 200, (
+        f"domain_words.txt has {len(wl.domain_words)} entries; the baseline is "
+        "meant to carry the common English, not be replaced by it"
+    )
+
+
+def test_every_domain_word_is_absent_from_the_baseline():
+    """A word the baseline already approves does not belong in the extension."""
+    wl = load_wordlists()
+    overlap = sorted(wl.domain_words & (wl.approved or set()))
+    assert not overlap, f"these are already approved, so they are not gaps: {overlap}"
+
+
+def test_alternatives_power_the_w1_suggestion():
+    # "whilst" is not in the baseline and the baseline maps it to "while", so
+    # rejecting it must come with the replacement attached. A rejection with no
+    # suggestion is the finding a reviewer has to research by hand.
+    wl = load_wordlists()
+    assert "whilst" in wl.alternatives and wl.alternatives["whilst"] == "while"
+    hits = lint_text("The system whilst the valve is closed.", wl=wl)
+    suggestions = {
+        v.message.split("'")[1].lower(): v.suggestion
+        for v in hits
+        if v.rule == "W1"
+    }
+    assert suggestions.get("whilst") == "while"
+
+def test_a_two_character_code_is_a_code_not_an_abbreviation():
+    """G1 and X2 are gate and market ids.
+
+    CODE_SHAPE used to need three or more characters, so both were judged as
+    abbreviations and the linter told a reader to spell out a gate id. The test
+    is the digit, not the length: no abbreviation in this report carries one.
+    """
+    for text in ("The G1 gate failed.", "The 1X2 model must be more than 50 percent."):
+        fired = {v.rule for v in lint_text(text, wl=load_wordlists()) if v.severity == "error"}
+        assert "N1" not in fired, text
+        assert "W1" not in fired, text
+
+
+def test_a_capitalised_word_is_not_treated_as_a_code():
+    """The other half of the fix: a name is not a booking code.
+
+    Before the digit requirement, CODE_SHAPE matched any capitalised run of three
+    or more letters, which is why ORACLE and DQS were quietly exempt from N1.
+    """
+    assert not rules.CODE_SHAPE.match("ORACLE")
+    assert not rules.CODE_SHAPE.match("DQS")
+    assert rules.CODE_SHAPE.match("G1")
+    assert rules.CODE_SHAPE.match("X2")
+    assert rules.CODE_SHAPE.match("SR:1234")
+
+
+def test_a_product_name_needs_no_expansion():
+    """ORACLE is coined, so there is no full term to write out first."""
+    wl = load_wordlists()
+    fired = {v.rule for v in lint_text("ORACLE did not select this market.", wl=wl)
+             if v.severity == "error"}
+    assert "N1" not in fired
+
+
+def test_an_abbreviation_still_needs_the_definition_form():
+    """EV is approved as a word, so W1 is satisfied, but it stands for a term.
+
+    This is the distinction the two lists exist to keep, and it is the whole
+    reason abbreviations.txt was split out of technical_names.txt.
+    """
+    wl = load_wordlists()
+    bare = {v.rule for v in lint_text("The EV is 0.05 for each unit.", wl=wl)
+            if v.severity == "error"}
+    defined = {v.rule for v in lint_text("The expected value (EV) is 0.05.", wl=wl)
+               if v.severity == "error"}
+    assert "N1" in bare
+    assert "N1" not in defined
+
+
+def test_every_abbreviation_is_also_a_glossary_term_or_a_market_name():
+    """Each abbreviation the linter accepts needs an explanation somewhere.
+
+    The pairing is the reason abbreviations.txt can exist at all: the report is
+    allowed to print EV because the Glossary panel says what it means.
+    """
+    wl = load_wordlists()
+    panel = _glossary_definitions()
+    market_names = {"AH", "DC", "DNB", "O/U", "SOT"}
+    missing = sorted(
+        a.upper()
+        for a in wl.abbreviations
+        if a.upper() not in panel and a.upper() not in market_names
+    )
+    assert not missing, f"accepted but never explained: {missing}"
+
+
+def test_the_two_word_lists_do_not_overlap():
+    """A name listed in both files would get the weaker treatment silently."""
+    wl = load_wordlists()
+    overlap = sorted(wl.abbreviations & wl.technical_names)
+    assert not overlap, f"listed twice, so the abbreviation rule is skipped: {overlap}"
+
+
+def _glossary_definitions() -> set[str]:
+    """The uppercase abbreviations the Glossary panel introduces in brackets."""
+    import importlib.util
+    import pathlib
+    import sys
+
+    repo = pathlib.Path(__file__).resolve().parents[2]
+    sys.path.insert(0, str(repo / "packages" / "runtime" / "scripts"))
+    spec = importlib.util.spec_from_file_location(
+        "ste_glossary", repo / "packages" / "runtime" / "scripts" / "ste_glossary.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["ste_glossary"] = mod
+    spec.loader.exec_module(mod)
+
+    found: set[str] = set()
+    for _term, code in mod.TERMS:
+        for match in re.finditer(r"\(([A-Z][A-Z0-9]{0,3})\)", mod.ste_phrase.phrase(code, {})):
+            found.add(match.group(1))
+    for term, _code in mod.TERMS:
+        if term.isupper():
+            found.add(term)
+    return found

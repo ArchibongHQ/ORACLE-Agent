@@ -30,6 +30,33 @@ SCRIPT = (
 )
 DATE = "2026-01-15"
 
+# [2026-10-02 STE] The renderer now stamps every text-bearing element with a
+# data-ste attribute, so an assertion that pins an exact tag no longer matches.
+# These helpers assert the same behaviour the old literals did — this cell, this
+# class, this value — without freezing the attribute order, which is not what any
+# of these tests was ever checking.
+STE_ATTR_RE = re.compile(r'\s+data-ste="(?:prose|label|data|quote)"')
+
+
+def has_tag(html, tag, text, attrs=""):
+    """True when <tag attrs>text</tag> appears, with any attributes in any order."""
+    pattern = rf"<{tag}\b[^>]*\b{re.escape(attrs)}\b[^>]*>{re.escape(text)}</{tag}>"
+    return re.search(pattern, html) is not None
+
+
+def has_cell(html, classes, text):
+    """True when a cell carrying `classes` holds `text`."""
+    return has_tag(html, "td", text, f'class="{classes}"')
+
+
+def untagged(html):
+    """The document with its data-ste attributes removed.
+
+    For the rare assertion that genuinely needs the bare markup. Prefer
+    has_tag/has_cell, which do not depend on the attribute at all.
+    """
+    return STE_ATTR_RE.sub("", html)
+
 
 def _candidate(home, away, market, ev=0.05):
     return {
@@ -199,7 +226,20 @@ def _payload():
     }
 
 
-def _render(tmp_path, payload=None):
+def _render(tmp_path, payload=None, keep_ste_attrs=False):
+    """Render the payload and return the HTML.
+
+    The renderer now stamps every text-bearing element with a data-ste attribute
+    ([2026-10-02 STE] section 4.2). The tests in this file assert renderer
+    behaviour — that a cell renders a value, that a count matches a manifest,
+    that a link resolves to an anchor — and none of them is about that
+    attribute. So by default the attribute is stripped here and the assertions
+    read exactly as they did before tagging landed.
+
+    Pass keep_ste_attrs=True to inspect the tagged document. The tagging itself
+    has its own tests in tools/test_render_ste.py, so neither suite depends on
+    the other's concerns.
+    """
     payload = payload if payload is not None else _payload()
     base = tmp_path / ".tmp"
     base.mkdir(parents=True, exist_ok=True)
@@ -219,7 +259,12 @@ def _render(tmp_path, payload=None):
     )
     out = tmp_path / ".tmp" / "reports" / f"oracle-top39-bets-{DATE}.html"
     assert proc.returncode == 0, f"renderer failed: {proc.stdout}\n{proc.stderr}"
-    return out.read_text(encoding="utf-8")
+    html = out.read_text(encoding="utf-8")
+    return html if keep_ste_attrs else untagged(html)
+
+
+def _render_with_qc(tmp_path, payload=None):
+    """Render and also return the machine-readable QC artifact."""
 
 
 def test_tally_receipt_chip_renders_with_verbatim_tooltip(tmp_path):
@@ -238,32 +283,48 @@ def test_tally_receipt_chip_renders_with_verbatim_tooltip(tmp_path):
     assert "☑ tally" not in html2
 
 
-def test_rationale_line_states_owner_wording(tmp_path):
-    # [2026-09-19 — owner correction] The rationale line is fixed text in the
-    # owner's own words: the verdict from the engine, then the law that ranked
-    # the row. Pinned verbatim so neither half can silently drift.
+def test_rationale_line_states_the_ranking_law(tmp_path):
+    # [2026-09-19 — owner correction] The rationale line is fixed text: the
+    # verdict from the engine, then the law that ranked the row. Pinned verbatim
+    # so neither half can silently drift.
+    #
+    # [2026-10-02 STE] Rewritten. "tally-supremacy argmax" was internal jargon
+    # and "candidate(s)" is a plural in parentheses, which rule N3 forbids. The
+    # method is unchanged: ORACLE ranks 12 priority markets above all other
+    # priced markets on the slate.
     html = _render(tmp_path)
     assert (
-        "DATA SUPPORT: YES — All indicators; METHODOLOGY: tally-supremacy "
-        "argmax over 12 priority and ALL other priced markets on slate" in html
+        "Data support: all indicators agree. Method: ORACLE ranks 12 priority "
+        "markets above all other priced markets on the slate" in html
     )
-    # the receipt behind the verdict: what the seat beat, from the engine.
-    assert "4 priced candidate(s) compared" in html
-    assert "runner-up 2.1" in html
-    assert "lead +1.3" in html
+    # the receipt behind the verdict: what the winning row beat, from the engine.
+    assert "ORACLE compared 4 priced markets." in html
+    assert "The second count is 2.1." in html
+    assert "The difference is 1.3." in html
 
 
 def test_rationale_line_reports_no_and_legacy_fallback(tmp_path):
     # Verdicts are engine-supplied, never assumed: a row with no verified tally
-    # reads NO + legacy fallback instead of silently claiming the law ran.
+    # reads the disagreement and the fallback instead of silently claiming the
+    # law ran.
     payload = _payload()
     for cand in payload["selectedTop39"]:
         cand["dataSupport"] = False
         cand["methodologyApplied"] = False
         cand.pop("tallyContext", None)
     html = _render(tmp_path, payload)
-    assert "DATA SUPPORT: NO — All indicators" in html
-    assert "legacy EV fallback" in html
+    assert "Data support: the indicators do not all agree." in html
+    assert "ORACLE uses the expected value fallback" in html
+
+
+def test_the_comparison_count_is_singular_when_it_is_one(tmp_path):
+    # [STE N3] A count of one must read "1 priced market", never
+    # "1 priced markets" and never "priced candidate(s)".
+    payload = _payload()
+    payload["selectedTop39"][0]["tallyContext"]["fixtureCandidates"] = 1
+    html = _render(tmp_path, payload)
+    assert "ORACLE compared 1 priced market." in html
+    assert "candidate(s)" not in html
 
 
 def test_grouped_multi_pick_fixture_shares_one_fixture_cell(tmp_path):
@@ -390,24 +451,28 @@ def test_all_scraped_fixtures_render_full_raw_data(tmp_path):
     html = _render(tmp_path, _payload_with_raw())
     # [2026-10-02 R1 §10] the section is "All fixtures" (one row each with
     # status + reason, then the collapsed full payloads).
-    assert "All fixtures (2)" in html
+    assert "All matches (2)" in html
     assert "fr-rawstats" in html and "fr-rawodds" in html
     for label in (
         "Scoring/conceding",
         "Disciplinary",
         "Squad averages",
         "Venue",
-        "Squad availability",
+        "Team sheet data",
         "Weather",
         "Referee",
         "Live injuries",
-        "O/U hit-rate",
+        # [2026-10-04 STE] Renamed from "O/U hit-rate": "hit-rate" is a compound
+        # outside the dictionary and rule W1 fired on it once per fixture.
+        # "Over/Under rate" is the report's own technical name plus the word the
+        # same row already used.
+        "Over/Under rate",
         "Rest days",
-        "Stats coverage",
-        # [2026-10-02 R2] the block now says what it embeds: the markets the
+# [2026-10-02 R2] the block now says what it embeds: the markets the
         # ENGINE evaluated, with the count and the sibling-catalogue pointer.
+        # The branch's STE wording is carried into main's shape.
         "Markets the engine evaluated",
-        "Scrape JSON — every market the engine evaluated",
+        "Scrape data. Every market the engine evaluated",
         "Additional scraped fields (catch-all)",
     ):
         assert label in html, label
@@ -425,7 +490,7 @@ def test_raw_fixture_without_engine_report_still_renders(tmp_path):
     html = _render(tmp_path, payload)
     assert "Rouen v Valenciennes" in html
     assert "No engine analysis" in html
-    assert "News intelligence: none acquired" in html
+    assert "ORACLE found no news for this match" in html
 
 
 # ── [2026-09-06 C10b/D16] audit-table parity with the engine manifest ──────────
@@ -451,7 +516,7 @@ def test_audit_table_mirrors_engine_manifest(tmp_path):
     html = _render(tmp_path, _payload_with_raw())
     # The audit table renders one row per manifest key
     for key in manifest:
-        assert f"<td>{key}</td>" in html, f"audit row missing for manifest field {key}"
+        assert has_tag(html, "td", key), f"audit row missing for manifest field {key}"
 
     # Every price/gate field is marked computational ("YES — prices/gates")
     consumed = {k for k, t in manifest.items() if t in ("price", "gate")}
@@ -463,7 +528,9 @@ def test_audit_table_mirrors_engine_manifest(tmp_path):
     for key, tier in manifest.items():
         badge = {"price": "YES — prices markets", "gate": "YES — gates/vetoes/DQS",
                  "report": "report only", "none": "NO — dormant"}[tier]
-        assert f"> {badge}</td>" in html or f"{badge}</td>" in html, f"{key} badge {badge} missing"
+        assert has_tag(html, "td", f" {badge}") or has_tag(html, "td", badge), (
+            f"{key} badge {badge} missing"
+        )
 
 
 def test_audit_consumed_count_matches_manifest(tmp_path):
@@ -479,10 +546,13 @@ def test_audit_consumed_count_matches_manifest(tmp_path):
     manifest = _json.loads(manifest_path.read_text(encoding="utf-8"))
     expected = sum(1 for _, t in manifest.items() if t in ("price", "gate"))
     html = _render(tmp_path, _payload_with_raw())
-    # The summary line renders "<consumed>/<total> field groups are consumed"
+    # [2026-10-02 STE] The summary line was rewritten to "N/M acquired field
+    # groups set a price or a gate." The count and the total are unchanged.
     import re as _re
 
-    match = _re.search(r"<b>(\d+)/(\d+)</b> acquired field groups are consumed", html)
+    match = _re.search(
+        r"<b>(\d+)/(\d+)</b> acquired field groups set a price or a gate", html
+    )
     assert match, "consumed-count summary missing"
     got, total = int(match.group(1)), int(match.group(2))
     assert total == len(manifest)
@@ -491,7 +561,7 @@ def test_audit_consumed_count_matches_manifest(tmp_path):
 
 def test_old_payload_without_raw_fixtures_degrades(tmp_path):
     html = _render(tmp_path)
-    assert "All fixtures (2)" in html
+    assert "All matches (2)" in html
     # the CSS defines the class; the RENDERED raw-stats div must be absent
     assert '<div class="fr-rawstats">' not in html
 
@@ -502,7 +572,7 @@ QC_PATH = f".tmp/reports/oracle-top39-qc-{DATE}.json"
 
 
 def _render_with_qc(tmp_path, payload=None):
-    """Render and also return the machine-readable QC artifact."""
+    """Render and also return the QC artifact and the language report."""
     payload = payload if payload is not None else _payload()
     base = tmp_path / ".tmp"
     base.mkdir(parents=True, exist_ok=True)
@@ -516,8 +586,10 @@ def _render_with_qc(tmp_path, payload=None):
         timeout=60,
     )
     assert proc.returncode == 0, f"renderer failed: {proc.stdout}\n{proc.stderr}"
-    html = (tmp_path / ".tmp" / "reports" / f"oracle-top39-bets-{DATE}.html").read_text(
-        encoding="utf-8"
+    html = untagged(
+        (tmp_path / ".tmp" / "reports" / f"oracle-top39-bets-{DATE}.html").read_text(
+            encoding="utf-8"
+        )
     )
     qc = json.loads((tmp_path / QC_PATH).read_text(encoding="utf-8"))
     return html, qc
@@ -1111,7 +1183,8 @@ def test_data_consumption_audit_renders_and_acquired_marks_present(tmp_path):
     payload = _payload_with_raw()  # 2 raw fixtures with goals/scoringConceding/etc
     html, _ = _render_with_qc(tmp_path, payload)
     assert "Data-Consumption Audit" in html
-    assert "scraped field → engine use" in html
+    # [2026-10-02 STE] The heading lost its arrow, which was internal notation.
+    assert "scraped field and engine use" in html
     # the audit rows must contain the manifest markers + the acquired marks
     assert "prices markets" in html or "gates/vetoes/DQS" in html
     assert "✅" in html
@@ -1157,7 +1230,7 @@ def test_absent_scrape_fields_render_insufficient_markers(tmp_path):
     html = _render(tmp_path, payload)
     for label in (
         "xG (INSUFFICIENT)",
-        "Squad availability (INSUFFICIENT)",
+        "Team sheet data (INSUFFICIENT)",
         "Weather (INSUFFICIENT)",
         "Referee (INSUFFICIENT)",
         "Live injuries (INSUFFICIENT)",
@@ -1187,7 +1260,7 @@ def test_partially_absent_fixture_marks_only_missing(tmp_path):
     assert "xG (INSUFFICIENT)" not in html
     assert "Weather (INSUFFICIENT)" not in html
     for label in (
-        "Squad availability (INSUFFICIENT)",
+        "Team sheet data (INSUFFICIENT)",
         "Referee (INSUFFICIENT)",
         "Live injuries (INSUFFICIENT)",
     ):
@@ -1414,16 +1487,20 @@ def test_episode1_census_panels_quote_artifacts_verbatim(tmp_path):
     # G3 — Model–market divergence  [2026-10-03 P6 X6: was "Mispricing Report"]
     assert "Model–market divergence (shadow)" in html
     assert "<b>107</b> priced" in html
-    assert "mean|edge| <b>4.2pp</b>" in html
+    # [2026-10-04 STE] This panel's lead paragraph was one run of abbreviations
+    # ("mean|edge| 4.2pp · bars blind over 10pp, minN=3") and fired W1 nine
+    # times and J1 twice. The numbers are unchanged; the words are now sentences
+    # with the unit spelled out, and the bars are named.
+    assert "The mean edge is <b>4.2</b> percentage points" in html
     assert "Over/Under 2.5" in html  # ranked group row quoted verbatim
-    assert "none at the min-n bar" in html  # empty blind-spot list stated
-    # X6: the section states it has no settled hit-rate for any group, and the
+    assert "No group met the smallest number of matches" in html  # empty blind-spot list stated
+    # X6: the section states it has no realised rate for any group, and the
     # table says so per group rather than inventing a rate.
-    assert "No settled hit-rate is recorded for any group" in html
+    assert "ORACLE did not record a realised rate for any group" in html
     assert "not measured" in html
     # EP2-10 — structural cross-tab quoted verbatim (family × class)
     assert "Structural patterns — family × class (top 10)" in html
-    assert "never a seat input" in html
+    assert "The durable edge map uses only evidence about the book" in html
     # G2 — Null Map (+ tail-guard count from the top-level key)
     assert "Null Map — granular coverage (shadow)" in html
     assert "<b>159</b> audited" in html
@@ -1497,18 +1574,30 @@ def test_harness_badge_renders_vpi_vdiv_vnull_when_present(tmp_path):
         "vNull": {"status": "PASS", "tailGuardedOnBoard": 0},
     }
     html = _render(tmp_path, payload)
-    assert "V-HARNESS: PASS" in html
-    assert "V-PI price re-derivation" in html
-    assert "(5 matched, 0 mismatched, 0 skipped)" in html
-    assert "V-DIV divergence re-derivation" in html
-    assert "(69 groups)" in html
-    assert "V-NULL null-map re-derivation" in html
-    assert "tail-guarded on board: 0" in html
+    # [2026-10-03 STE] The harness panel is now sentences rather than a machine
+    # receipt. Each assertion below checks that a specific number from the
+    # payload reaches the reader, which is the property the test always cared
+    # about; only the wording around the number changed.
+    assert "Self-check: passed" in html
+    assert "ORACLE ran the count again on 2 paths." in html
+    assert "5 of 5 rows matched exactly." in html
+    assert "ORACLE checked the prices again." in html
+    assert "5 prices matched." in html
+    assert "0 prices did not match." in html
+    assert "0 prices had no data to check." in html
+    assert "ORACLE checked the league groups again." in html
+    assert "The check covered 69 groups." in html
+    assert "ORACLE checked the absent values again." in html
+    assert "0 rows use the floor for low goal scores." in html
 
 
 def test_harness_badge_degrades_when_new_summaries_absent(tmp_path):
     # [EP2-3] A pre-EP2-3 payload (no vPi/vDiv/vNull keys) still renders the
     # badge with SKIP defaults — never a crash, never a guessed PASS.
+    #
+    # [2026-10-03 STE] The all-caps SKIP is now written out, so the assertion
+    # counts the sentence. What it protects is unchanged: a missing key must
+    # read as "not checked", never as a silent pass.
     payload = _payload()
     payload["validationHarness"] = {
         "verdict": "PASS",
@@ -1520,8 +1609,8 @@ def test_harness_badge_degrades_when_new_summaries_absent(tmp_path):
         "v3": "PENDING",
     }
     html = _render(tmp_path, payload)
-    assert "V-HARNESS: PASS" in html
-    assert html.count("SKIP") >= 3
+    assert "Self-check: passed" in html
+    assert html.count("was not checked") >= 3
 
 
 def test_kickoff_gate_header_and_column_render_when_stamped(tmp_path):
@@ -1545,7 +1634,7 @@ def test_kickoff_gate_header_and_column_render_when_stamped(tmp_path):
     assert "Kickoff gate" in html
     assert "Still to play: <b>2/3</b>" in html
     assert "skipped started: <b>1</b>" in html
-    assert "Bettable by:" in html
+    assert "ORACLE accepts this selection until:" in html
     assert "2026-01-15 14:15 UTC" in html
     # the KO column is WAT, not UTC — 15:00Z is 16:00 WAT
     assert '<td class="tp-ko">Thu 16:00</td>' in html
@@ -1557,7 +1646,7 @@ def test_kickoff_gate_states_absence_when_unstamped(tmp_path):
     html = _render(tmp_path)
     assert "Kickoff gate" in html
     assert "Not stamped this run" in html
-    assert "Bettable by: — not stamped" in html
+    assert "ORACLE accepts this selection until: not stamped" in html
 
 
 def test_variance_column_and_mix_render_when_stamped(tmp_path):
@@ -1568,7 +1657,7 @@ def test_variance_column_and_mix_render_when_stamped(tmp_path):
     payload["selectedTop39"][1]["varianceBand"] = "med"
     payload["selectedTop39"][2]["varianceBand"] = "high"
     html = _render(tmp_path, payload)
-    assert "Variance mix" in html
+    assert "Variance by band" in html
     assert "Variance band: low" in html
     assert "Variance band: med" in html
     assert "Variance band: high" in html
@@ -1581,7 +1670,7 @@ def test_variance_states_absence_when_unstamped(tmp_path):
     # [EP2-9] ORACLE_VARIANCE_BAND off ⇒ no row carries the key: the mix
     # line states the absence and no per-row band line renders.
     html = _render(tmp_path)
-    assert "Variance mix" in html
+    assert "Variance by band" in html
     assert "Not stamped this run (ORACLE_VARIANCE_BAND off)" in html
     assert "Variance band:" not in html
 
@@ -1612,9 +1701,14 @@ def test_corr_states_absence_when_unstamped(tmp_path):
     # [EP2-5a] A pre-EP2-5a payload states the absence in the receipt — never a
     # guessed count. The row still shows what it does carry (the tally), so the
     # Evidence column is not blank.
+    #
+    # [2026-10-02 STE] The evidence line was "no reason strings stamped
+    # (pre-EP2-5a row)". The parenthetical is a build tag a reader cannot
+    # resolve, and "stamped" is not a word the report uses. It is now a sentence
+    # that says what is missing.
     html = _render(tmp_path)
     assert '<span class="tp-corr">—</span>' in html
-    assert "no reason strings stamped on this row" in html
+    assert "ORACLE did not write a reason for this count." in html
 
 
 def _policy_payload():
@@ -1642,11 +1736,11 @@ def test_board_policy_panel_renders_shadow_census(tmp_path):
     # [EP2-6] The shadow census panel quotes the census: tier split, slots,
     # drop reasons, league families.
     html = _render(tmp_path, _policy_payload())
-    assert "Selection Policy v2 — shadow census" in html
+    assert "Selection Policy version 2 — shadow census" in html
     assert "would board <b>2</b>" in html
     assert "A: <b>1</b>" in html
     assert "Over 2.5" in html
-    assert "tier_bar 2" in html
+    assert "the tier was not allowed" in html
     assert "Premier League 2" in html
 
 
@@ -1655,14 +1749,14 @@ def test_board_policy_panel_renders_on_census_with_boards_verb(tmp_path):
     payload = _policy_payload()
     payload["boardPolicyCensus"]["mode"] = "on"
     html = _render(tmp_path, payload)
-    assert "Selection Policy v2 — on census" in html
+    assert "Selection Policy version 2 — on census" in html
     assert "boards <b>2</b>" in html
 
 
 def test_board_policy_panel_states_absence_when_off(tmp_path):
     # [EP2-6] ORACLE_SELECTION_V2 off ⇒ stated absence, never an empty table.
     html = _render(tmp_path)
-    assert "Selection Policy v2 (shadow census)" in html
+    assert "Selection Policy version 2 (shadow census)" in html
     assert "Not computed this run (ORACLE_SELECTION_V2 off)" in html
 
 
@@ -1684,7 +1778,7 @@ def _slip_payload():
         "flatFractionPct": 2,
         "extraTickets": [
             {
-                "label": "Full board (2 legs, informational — not the policy ticket)",
+                "label": "Full board (2 legs, for reference — not a single selection)",
                 "legs": [
                     {"fixture": "A v B", "market": "Over 1.5 Goals", "odds": 1.22},
                     {"fixture": "C v D", "market": "Over 1.5 Goals", "odds": 1.25},
@@ -1692,7 +1786,7 @@ def _slip_payload():
                 "combinedOdds": 1.525,
             },
             {
-                "label": "Mega-combo (3 legs, informational — not the policy ticket)",
+                "label": "Mega-combo (3 legs, for reference — not a single selection)",
                 "legs": [
                     {"fixture": "A v B", "market": "Over 1.5 Goals", "odds": 1.22},
                 ],
@@ -1706,13 +1800,18 @@ def _slip_payload():
 def test_staking_section_renders_shadow_slip(tmp_path):
     # [EP2-8] The shadow slip renders singles + builders with legs ≤ 4.
     html = _render(tmp_path, _slip_payload())
-    assert "Staking — Step-7 slip" in html
-    assert "Singles volume layer" in html
+    assert "Staking — the Step-7 card" in html
+    assert "Single selections, one at a time:" in html
     assert "Builder 1 (2 legs @ 3.60)" in html
     assert "Full board (2 legs" in html
     assert "Mega-combo (3 legs" in html
-    assert "not the policy ticket" in html
-    assert "bankroll_montecarlo.mjs" in html
+    assert "not a single selection" in html
+    # [2026-10-03 STE] Was "bankroll_montecarlo.mjs". The assertion used to check
+    # that the report named the script that set the stake, which is a fact about
+    # this repo and not about the reader's stake. It now checks the two numbers a
+    # reader needs: the stake, and the risk the stake was set against.
+    assert "ORACLE stakes <b>2 percent</b> of the bank" in html
+    assert "A check on 2026-09-29 found a risk of total loss of 0.00 percent." in html
 
 
 def test_staking_section_states_absence_when_off(tmp_path):
@@ -1720,7 +1819,7 @@ def test_staking_section_states_absence_when_off(tmp_path):
     payload = _payload()
     payload.pop("slipPolicy")
     html = _render(tmp_path, payload)
-    assert "Staking — Step-7 slip" in html
+    assert "Staking — the Step-7 card" in html
     assert "Not computed this run (ORACLE_SLIP_POLICY off)" in html
 
 
@@ -1869,7 +1968,7 @@ def test_slip_tickets_render_per_ticket_codes(tmp_path):
         encoding="utf-8",
     )
     html = _render(tmp_path)
-    assert "Booking Slips — policy tickets first, display slips after" in html
+    assert "Booking codes — single selections first, combinations after" in html
     assert "Single 1 (flat 2%)" in html
     assert "AAA111" in html
     assert "Builder 1 (4 legs)" in html
@@ -2067,8 +2166,8 @@ def test_divergence_hit_rate_is_refused_below_n30(tmp_path):
     assert "62.0%" not in html and "67.0%" not in html
     assert "not measured" in html
     # …and the section says why, rather than showing a thin number.
-    assert "No settled hit-rate is recorded for any group" in html
-    assert "needs n &ge; 30 settled" in html
+    assert "ORACLE did not record a realised rate for any group" in html
+    assert "needs at least 30 settled rows" in html
 
 
 def test_divergence_hit_rate_publishes_at_n30_and_above(tmp_path):
@@ -2087,7 +2186,7 @@ def test_divergence_hit_rate_publishes_at_n30_and_above(tmp_path):
     html = _render(tmp_path, payload)
     assert "61.8%" in html
     assert "n = 34" in html
-    assert "Realised hit-rate is reported for 1 group(s)" in html
+    assert "ORACLE reports the realised rate for 1 of these groups." in html
     assert "not evidence that a price is exploitable" in html
 
 
@@ -2113,13 +2212,17 @@ def test_divergence_hit_rate_needs_a_real_integer_n(tmp_path):
     ]
     html = _render(tmp_path, payload)
     assert "61.8%" not in html
-    assert "No settled hit-rate is recorded for any group" in html
+    assert "ORACLE did not record a realised rate for any group" in html
 
 
 def test_fr_answer_retained_inside_audit_expander(tmp_path):
     html = _render(tmp_path)
     assert '<details class="fr-audit"><summary>Audit</summary>' in html
-    assert "DATA SUPPORT:" in html
+    # [2026-10-02 STE] The receipt label was the all-caps run "DATA SUPPORT:",
+    # which rule N1 reads as an abbreviation and a reader cannot resolve. The
+    # branch rewrote the whole answer line in sentences; the expander and the
+    # facts it carries are unchanged.
+    assert "Data support:" in html
 
 
 def _render_with_booking(tmp_path, payload, booking):

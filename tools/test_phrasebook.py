@@ -122,6 +122,28 @@ def test_the_book_uses_one_term_for_each_thing():
 # ── the formatter itself ────────────────────────────────────────────────────
 
 
+def test_oracle_is_the_subject_of_every_decision_sentence():
+    """The owner's 2026-10-03 decision, enforced on the output.
+
+    The book was written from the plan, which said "The engine did not select".
+    The decision is applied on the way out so a template can never reintroduce
+    the other subject, which is why this asserts the rendered text rather than
+    the template text.
+    """
+    for code, entry in ENTRIES.items():
+        text = rendered(code)
+        assert "The engine" not in text, f"{code}: {text!r}"
+        assert "the engine" not in text, f"{code}: {text!r}"
+
+
+def test_the_subject_rewrite_covers_the_possessive():
+    # "the engine's" must not become "ORACLE's" plus a stranded apostrophe.
+    assert ste_phrase.normalise("The engine did not run. The engine's own rule.") == (
+        "ORACLE did not run. ORACLE's own rule."
+    )
+    assert ste_phrase.normalise("the engine did not run") == "ORACLE did not run"
+
+
 def test_a_missing_code_raises():
     with pytest.raises(KeyError):
         ste_phrase.phrase("veto.does_not_exist", {})
@@ -159,7 +181,8 @@ def test_cli_renders_one_code():
         capture_output=True, text=True, encoding="utf-8",
     )
     assert proc.returncode == 0, proc.stderr
-    assert proc.stdout.strip().startswith("The engine did not select Over 3.5 Goals.")
+    # ORACLE is the subject, per the owner's 2026-10-03 decision.
+    assert proc.stdout.strip().startswith("ORACLE did not select Over 3.5 Goals.")
 
 
 # ── both formatters agree ───────────────────────────────────────────────────

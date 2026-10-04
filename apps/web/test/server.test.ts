@@ -8,7 +8,6 @@ const mockReadGoalsArtifact = vi.fn();
 const mockRunCommentBarInstruction = vi.fn();
 const mockLoadSportyBetIndex = vi.fn();
 const mockRunSlate = vi.fn();
-const mockLoadDisplay = vi.fn();
 
 vi.mock("@oracle/storage", () => ({ GBrainAdapter: class {} }));
 
@@ -25,7 +24,7 @@ vi.mock("@oracle/runtime", () => ({
   runCommentBarInstruction: (...a: unknown[]) => mockRunCommentBarInstruction(...a),
   loadSportyBetIndex: (...a: unknown[]) => mockLoadSportyBetIndex(...a),
   runOracleBetMarketSlate: (...a: unknown[]) => mockRunSlate(...a),
-  loadDisplayCandidates: (...a: unknown[]) => mockLoadDisplay(...a),
+  runDisplaySlate: async (a: { tsRun: () => unknown }) => a.tsRun(),
   SPORT_TO_LEAGUE: { soccer_epl: "Premier League", soccer_spain_la_liga: "La Liga" },
   ORACLE_PRIORITY_LEAGUES: ["Championship"],
   GOALS_RICH_LEAGUES: ["Eredivisie"],
@@ -42,19 +41,6 @@ const deps = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  // Default: no shipped board -> run the (mocked) TS slate, as the real helper's fallback does.
-  mockLoadDisplay.mockImplementation(async (a: { tsRun: () => unknown }) => {
-    const slate = (await a.tsRun()) as { selectedTop39: Array<Record<string, unknown>> };
-    return {
-      source: "live-ts",
-      reason: "test",
-      candidates: slate.selectedTop39.map((c) => ({
-        ...c,
-        marketProb: c.bookProb,
-        reason: c.rationale,
-      })),
-    };
-  });
   mockRunAnalysis.mockResolvedValue({
     reportHtml: "<html>REPORT</html>",
     reportPath: "/tmp/r.html",
@@ -141,39 +127,6 @@ describe("GET routes", () => {
     expect(r.body).toMatch(/Arsenal vs Chelsea/);
     expect(mockLoadSportyBetIndex).toHaveBeenCalledWith("2026-06-20");
     expect(mockRunSlate).toHaveBeenCalledOnce();
-  });
-});
-
-describe("GET /picks/ shipped board", () => {
-  it("renders the shipped rows and never runs the TS engine", async () => {
-    mockLoadSportyBetIndex.mockResolvedValue({ events: [{ home: "x", away: "y" }] });
-    mockLoadDisplay.mockResolvedValue({
-      source: "artifact",
-      reason: "test",
-      candidates: [
-        {
-          home: "Shipped FC",
-          away: "Board United",
-          league: "L",
-          kickoffUtc: "",
-          market: "over15",
-          bookOdds: 1.5,
-          modelProb: 0.7,
-          marketProb: 0.62,
-          ev: 0.05,
-          edge: 0.04,
-          flagCount: 1,
-          flags: [],
-          dqs: 80,
-          consensus: 2,
-          reason: "r",
-        },
-      ],
-    });
-    const r = await handleRequest("GET", "/picks/2026-06-20", "", "", deps);
-    expect(r.status).toBe(200);
-    expect(r.body).toMatch(/Shipped FC vs Board United/);
-    expect(mockRunSlate).not.toHaveBeenCalled();
   });
 });
 

@@ -13,7 +13,10 @@
       "!ORACLE_v*.jsx",
       "!ORACLE_v*.js",
       "!**/dist",
-      "!apps/booking/probe_*.mjs"
+      "!apps/booking/probe_*.mjs",
+      "!tools/ste_lint/wordlists/vendor/**",
+      "!tools/ste_lint/wordlists/approved_words.txt",
+      "!tools/ste_lint/wordlists/alternatives.json"
     ]
   },
   "formatter": {
