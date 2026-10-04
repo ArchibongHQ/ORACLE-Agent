@@ -63,6 +63,32 @@ describe("withBookingCodes", () => {
     expect(out).toContain("Data: xg 172/224");
   });
 
+  it("substitutes the 5th (Supported) code too, and the caption stays <= 1024 chars", () => {
+    const caption = [CAPTION, "🧩 Supported (3) — not booked (not booked yet)"].join("\n");
+    writeBooking({
+      tickets: [
+        { kind: "full-board", label: "Full Board (14)", code: "ABC123", totalOdds: 38.4 },
+        { kind: "supported", label: "Supported (3)", code: "SUP789", totalOdds: 5.5 },
+      ],
+    });
+    const out = withBookingCodes(caption, "2026-10-02", root);
+    expect(out).toContain("🧩 Supported (3) — SUP789 · @5.50");
+    expect(out).toContain("Full Board (14) — ABC123 · @38.40");
+    expect(out.length).toBeLessThanOrEqual(1024);
+  });
+
+  it("keeps an unbooked Supported ticket 'not booked' with the booking step's reason", () => {
+    const caption = [CAPTION, "🧩 Supported (3) — not booked (not booked yet)"].join("\n");
+    writeBooking({
+      tickets: [
+        { kind: "supported", label: "Supported (3)", code: null, error: "no code returned" },
+      ],
+    });
+    expect(withBookingCodes(caption, "2026-10-02", root)).toContain(
+      "🧩 Supported (3) — not booked (no code returned)"
+    );
+  });
+
   it("keeps a failed ticket unbooked with the BOOKING step's reason", () => {
     writeBooking({
       tickets: [

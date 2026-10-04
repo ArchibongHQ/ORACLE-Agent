@@ -359,6 +359,189 @@ describe("B3 — the caption carries the four codes (R3)", () => {
   });
 });
 
+/** [2026-10-04 §4.3a] The 5th code. Earlier (P1) this gap was intentional and
+ *  pinned: `BookingCodeKind` was "still the 4 codes" and `track: "supported"`
+ *  could validate but not book (tools/oracle_engine/test_slate_contract.py).
+ *  The owner amended R2/R3 to FIVE codes, so the pin is lifted here. */
+describe("§4.3a — the Supported (5th) slip", () => {
+  const sup = (over: Partial<SlipRow> = {}): SlipRow =>
+    row({
+      track: "supported",
+      stakePct: 0,
+      evShip: -0.02,
+      marketFair: 0.55,
+      pShip: 0.56,
+      marketType: "over15",
+      bookOdds: 1.7,
+      ...over,
+    });
+  const MONEY_KINDS = ["full-board", "goals-only", "dc-only", "acca-builder"];
+  const board = (): SlipRow[] => [
+    row({ marketType: "over25" }),
+    row({ marketType: "dc_1x", bookOdds: 1.4, evShip: 0.05 }),
+    row({ marketType: "over15", bookOdds: 1.5, evShip: 0.06 }),
+    row({ marketType: "over35", bookOdds: 3.2, evShip: 0.05 }),
+  ];
+
+  it("a Supported row appears ONLY in `supported`, never in the four money codes", () => {
+    const s = sup({ home: "SUPHOME", away: "SUPAWAY" });
+    const codes = buildBookingCodes([...board(), s, sup()]);
+    expect(codes.map((c) => c.kind)).toEqual([...MONEY_KINDS, "supported"]);
+    for (const c of codes.filter((k) => MONEY_KINDS.includes(k.kind))) {
+      expect(c.legs.some((l) => l.track === "supported")).toBe(false);
+      expect(c.legs.some((l) => l.fixture === "SUPHOME v SUPAWAY")).toBe(false);
+    }
+    const supported = codes.find((c) => c.kind === "supported")!;
+    expect(supported.label).toBe("Supported (2)");
+    expect(supported.legs.every((l) => l.track === "supported")).toBe(true);
+    expect(supported.legs.map((l) => l.fixture)).toContain("SUPHOME v SUPAWAY");
+  });
+
+  it("the four money codes are identical with or without Supported rows", () => {
+    const b = board(); // one board instance: row() draws fresh fixtures on every call
+    const without = buildBookingCodes(b);
+    const withSup = buildBookingCodes([...b, sup(), sup()]).filter((c) =>
+      MONEY_KINDS.includes(c.kind)
+    );
+    expect(withSup).toEqual(without);
+  });
+
+  it("recognises the tier via `tier: 'supported'` as well as `track`", () => {
+    const codes = buildBookingCodes([...board(), sup({ track: "value", tier: "supported" })]);
+    expect(
+      codes.find((c) => c.kind === "full-board")!.legs.some((l) => l.track === "supported")
+    ).toBe(false);
+    expect(codes.find((c) => c.kind === "supported")!.legs).toHaveLength(1);
+  });
+
+  it("X' > 0 rows are excluded (X' = 0 / absent qualify)", () => {
+    const codes = buildBookingCodes([
+      ...board(),
+      sup({ x: 1 }),
+      sup({ x: 3 }),
+      sup({ x: 0, home: "OK0", away: "ZERO" }),
+      sup({ x: null, home: "OK1", away: "NULL" }),
+    ]);
+    const s = codes.find((c) => c.kind === "supported")!;
+    expect(s.legs.map((l) => l.fixture).sort()).toEqual(["OK0 v ZERO", "OK1 v NULL"]);
+  });
+
+  it("is omitted with a stated reason when there are no bookable Supported legs — never padded", () => {
+    const rows = [
+      ...board(),
+      sup({ x: 2 }),
+      sup({ stillToPlay: false }),
+      sup({ tailGuarded: true }),
+    ];
+    const codes = buildBookingCodes(rows);
+    expect(codes.map((c) => c.kind)).not.toContain("supported");
+    const policy = buildSlipPolicy(rows, "on");
+    expect(policy.omissions?.join(" ")).toMatch(/supported:.*omitted, not padded/);
+    // A board with no Supported rows at all says the same.
+    expect(buildSlipPolicy(board(), "on").omissions?.join(" ")).toMatch(/supported:/);
+  });
+
+  it("one Supported leg per fixture", () => {
+    const codes = buildBookingCodes([
+      ...board(),
+      sup({ home: "A", away: "B" }),
+      sup({ home: "A", away: "B", marketType: "dc_1x" }),
+    ]);
+    expect(codes.find((c) => c.kind === "supported")!.legs).toHaveLength(1);
+  });
+
+  it("combined Value + Banker + Supported <= 39, and Value/Banker take precedence", () => {
+    // 36 money rows + 10 Supported -> only 3 Supported fit under the ceiling.
+    const money = Array.from({ length: 36 }, () => row());
+    const supp = Array.from({ length: 10 }, () => sup());
+    const codes = buildBookingCodes([...supp, ...money]); // Supported listed FIRST on purpose
+    const full = codes.find((c) => c.kind === "full-board")!;
+    const s = codes.find((c) => c.kind === "supported")!;
+    expect(full.legs).toHaveLength(36); // no money row was displaced
+    expect(s.legs).toHaveLength(3);
+    expect(full.legs.length + s.legs.length).toBeLessThanOrEqual(BOOKING_CODE_MAX_LEGS);
+  });
+
+  it("a full 39-row money board leaves NO room: Supported is omitted", () => {
+    const money = Array.from({ length: 45 }, () => row());
+    const codes = buildBookingCodes([...money, sup(), sup()]);
+    expect(codes.map((c) => c.kind)).not.toContain("supported");
+    expect(codes.find((c) => c.kind === "full-board")!.legs).toHaveLength(BOOKING_CODE_MAX_LEGS);
+  });
+
+  it("a Supported-only board still builds the `supported` code and states the money omissions", () => {
+    const policy = buildSlipPolicy([sup(), sup()], "on");
+    expect(policy.codes.map((c) => c.kind)).toEqual(["supported"]);
+    expect(policy.omissions?.join(" ")).toMatch(/full-board: no bookable rows/);
+    expect(policy.legs).toHaveLength(2);
+  });
+
+  it("never books an Under or a late row on the Supported slip either", () => {
+    const codes = buildBookingCodes([
+      ...board(),
+      sup({ market: "Under 2.5 Goals", marketType: "under25" }),
+      sup({ lateSingleOnly: true }),
+    ]);
+    expect(codes.map((c) => c.kind)).not.toContain("supported");
+  });
+
+  it("five codes in the caption stay <= 1024 chars on a fat day, codes never dropped", () => {
+    const long = "Verein für Fußball超额 Sankt Pölten Großgespenster FC 1999";
+    const slips = [
+      ["full-board", "Full Board (36)", "AAA111"],
+      ["goals-only", "Goals Only (12)", "BBB222"],
+      ["dc-only", "DC Only (1X/12/X2) (6)", "CCC333"],
+      ["acca-builder", "ACCA Builder (5)", "DDD444"],
+      ["supported", "Supported (3)", "EEE555"],
+    ].map(([kind, label, code]) => ({
+      kind: kind as BookingCode["kind"],
+      label: label as string,
+      legs: 3,
+      combinedOdds: 12345.67,
+      code: code as string,
+      hitProbModel: 0.31,
+    }));
+    const caption = formatDeliveryCaption({
+      date: "2026-10-04",
+      picks: 39,
+      valueCount: 30,
+      bankerCount: 6,
+      pivotCount: 3,
+      slips,
+      bestValue: { fixture: `${long} v ${long}`, market: long, odds: 1.15, ev: 0.001 },
+      dataHealth: "xg 172/224 · goals 151/224 · h2h 180/224",
+      coverageAlerts: 3,
+      yesterday: { wins: 39, losses: 39, pushes: 39, roi: -1 },
+    });
+    expect(caption.length).toBeLessThanOrEqual(CAPTION_MAX_CHARS);
+    for (const code of ["AAA111", "BBB222", "CCC333", "DDD444", "EEE555"]) {
+      expect(caption).toContain(code);
+    }
+    expect(caption).toContain("Supported (3) — EEE555");
+  });
+
+  it("an omitted Supported slip prints its reason in the caption", () => {
+    const caption = formatDeliveryCaption({
+      date: "2026-10-04",
+      picks: 4,
+      valueCount: 4,
+      bankerCount: 0,
+      pivotCount: 0,
+      slips: [
+        {
+          kind: "supported",
+          label: "Supported",
+          legs: 0,
+          code: null,
+          reason: "none",
+          omitted: "no bookable Supported legs",
+        },
+      ],
+    });
+    expect(caption).toContain("Supported — not offered today (no bookable Supported legs)");
+  });
+});
+
 describe("B4 — the NO-BET day", () => {
   it("is a stated, successful delivery — not a failure and not an empty report", () => {
     const caption = formatNoBetCaption({

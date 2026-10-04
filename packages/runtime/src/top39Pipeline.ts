@@ -717,16 +717,18 @@ function withheldRowCodes(
   return [...new Set(harness.quarantine.filter((q) => ids.has(q.rowId)).flatMap((q) => q.codes))];
 }
 
-/** R2's four codes, in delivery order. The caption and the pipeline both sort
+/** The five codes, in delivery order (R2's four + the §4.3a `supported` slip,
+ *  owner amendment 2026-10-04). The caption and the pipeline both sort
  *  on this, so an omitted code still prints in its canonical position rather
  *  than being appended after the ones that did build. */
-const SLIP_ORDER = ["full-board", "goals-only", "dc-only", "acca-builder"] as const;
+const SLIP_ORDER = ["full-board", "goals-only", "dc-only", "acca-builder", "supported"] as const;
 
 const _SLIP_LABELS: Record<string, string> = {
   "full-board": "Full Board",
   "goals-only": "Goals Only",
   "dc-only": "DC Only (1X/12/X2)",
   "acca-builder": "ACCA Builder",
+  supported: "Supported",
 };
 
 const kindToLabel = (kind: string): string => _SLIP_LABELS[kind] ?? kind;
@@ -1442,6 +1444,10 @@ export async function runTop39Pipeline(
       ev: num(cr.ev),
       edge: num(cr.edge),
       track: (cr.track as string | undefined) ?? null,
+      // [2026-10-04 §4.3a] `tier` + `x` (X') feed the 5th `supported` slip;
+      // slipPolicy keeps Supported rows out of the four money codes.
+      tier: (cr.tier as string | undefined) ?? null,
+      x: num(cr.x),
       pivotedFrom: (cr.pivotedFrom as string | undefined) ?? null,
       lateSingleOnly: cr.lateSingleOnly === true,
       leagueFamily: (cr.leagueFamily as string | undefined) ?? null,
@@ -1452,8 +1458,8 @@ export async function runTop39Pipeline(
       tailGuarded: cr.tailGuard != null,
     };
   });
-  // [2026-10-02 B1/R2] The four codes (Full Board, Goals Only, DC Only, ACCA
-  // Builder). Built whenever the slip policy is on; published in the artifact,
+  // [2026-10-02 B1/R2] The five codes (Full Board, Goals Only, DC Only, ACCA
+  // Builder, + Supported per §4.3a). Built whenever the slip policy is on; published in the artifact,
   // booked on the on-path below, and read by the caption builder (B3) so the
   // caption and the HTML can never disagree about what was booked.
   const slipPolicy =
@@ -1716,8 +1722,9 @@ export async function runTop39Pipeline(
     try {
       const { isBannedEventId } = await import("@oracle/runtime");
       const { bookAccumulator } = await import("@oracle/booking");
-      // [2026-10-02 B1/B2/R2] ORACLE_SLIP_POLICY=on books the FOUR codes as
-      // four tickets — Full Board, Goals Only, DC Only, ACCA Builder — instead
+      // [2026-10-02 B1/B2/R2] ORACLE_SLIP_POLICY=on books the codes (four money
+      // codes + the §4.3a Supported slip) as separate tickets — Full Board,
+      // Goals Only, DC Only, ACCA Builder, Supported — instead
       // of the legacy all-rows accumulator. A code with no legs is omitted with
       // its reason recorded on the artifact; nothing is padded. The legacy
       // all-rows accumulator below only runs when the slip policy is OFF.
@@ -2146,7 +2153,7 @@ export async function runTop39Pipeline(
   // `withBookingCodes()`.
   const numOf = (v: unknown): number | null =>
     typeof v === "number" && Number.isFinite(v) ? v : null;
-  // [R2] R2 fixes the SET at four codes, but a code with no qualifying legs must
+  // [R2] The SET is fixed at five codes (four + Supported), but a code with no qualifying legs must
   // appear in the caption stating WHY — an omitted builder is information, a
   // silently missing one reads as a bug and quietly becomes three codes.
   const captionSlips = (): CaptionSlip[] => {

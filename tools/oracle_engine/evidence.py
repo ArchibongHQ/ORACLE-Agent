@@ -28,6 +28,7 @@ OU_RATE_EDGE = 0.10          # over25 rate must clear 0.5 +/- this to vote
 GOALS_MARGIN = 0.30          # expected total must clear the line by this
 H2H_MIN_MEETINGS = 3
 H2H_WIN_SHARE_GAP = 0.25
+STANDINGS_MIN_PLAYED = 4      # a 2-game table is noise (plan §1.1: >=4 per side)
 STANDINGS_PPG_GAP = 0.50
 STANDINGS_GD_PG_GAP = 0.40
 FORM_POINTS_GAP = 3.0        # last-5 points (max 15)
@@ -188,6 +189,8 @@ def _b_h2h(ev: dict, claim: dict) -> tuple[int, str | None]:
 def _b_standings(ev: dict, claim: dict) -> tuple[int, str | None]:
     st = (ev.get("stats") or {}).get("standings") or {}
     h, a = st.get("home"), st.get("away")
+    if min(_num((h or {}).get("played")) or 0, _num((a or {}).get("played")) or 0) < STANDINGS_MIN_PLAYED:
+        return 0, None
     if claim["kind"] == "result":
         hp, ap = _ppg(h, "points"), _ppg(a, "points")
         hd, ad = _ppg(h, "diff"), _ppg(a, "diff")

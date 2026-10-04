@@ -2171,3 +2171,162 @@ def test_long_combo_card_carries_illustrative_note(tmp_path):
     payload["slipPolicy"] = _slip_policy(rows)
     html = _render(tmp_path, payload)
     assert "illustrative, not a staking proposition" in html
+
+
+# ── [2026-10-04 §4.3a / §4.4] Supported tier + analyst column ───────────────
+
+def _supported_row(home, away, market, ev=-0.021):
+    c = _candidate(home, away, market, ev=ev)
+    c["track"] = "supported"
+    c["tier"] = "supported"
+    c["stakePct"] = 0
+    c["c"] = 6
+    c["x"] = 0
+    return c
+
+
+def _supported_payload(analyst=False):
+    payload = _payload()
+    sup = _supported_row("Lyon", "Nice", "Away or Draw")
+    payload["selectedTop39"].append(sup)
+    codes = payload["slipPolicy"]["codes"]
+    codes.append(
+        {
+            "kind": "supported",
+            "label": "Supported (1)",
+            "legs": [_slip_leg(sup)],
+            "combinedOdds": 2.0,
+            "hitProbModel": 0.55,
+            "hitProbFair": 0.47,
+            "evModel": 0.1,
+        }
+    )
+    if analyst:
+        payload["engineMeta"] = {"engine": "python", "analystStatus": "partial"}
+        rows = payload["selectedTop39"]
+        rows[0]["analyst"] = {"action": "KEEP", "note": "stats agree"}
+        rows[1]["analyst"] = {"action": "DOWNGRADE", "note": "<script>alert(1)</script>"}
+        sup["analyst"] = {"action": "VETO", "note": "draw-heavy profile"}
+    return payload
+
+
+def _supported_section(html):
+    return html.split('<section id="supported"')[1].split("</section>")[0]
+
+
+def test_old_shape_slate_renders_without_supported_or_analyst(tmp_path):
+    # The renderer runs unchanged on slates from before the Supported tier and
+    # the analyst stage: four cards, no new section, column or badge.
+    html = _render(tmp_path)
+    assert html.count('class="slip-card') == 4
+    assert "exactly four codes" in html
+    assert 'id="supported"' not in html
+    assert "Green-flag supported" not in html
+    assert "<th>Analyst</th>" not in html
+    assert "analyst:" not in html
+
+
+def test_supported_rows_get_their_own_section_not_the_board(tmp_path):
+    html = _render(tmp_path, _supported_payload())
+    sec = _supported_section(html)
+    assert "Green-flag supported — no price edge (1)" in html
+    assert "Lyon v Nice" in sec and "Away or Draw" in sec
+    assert "0% (not staked)" in sec
+    assert "-2.1%" in sec  # real, negative EV is shown, not hidden
+    assert re.search(r'<td class="tp-corr">6</td><td class="tp-corr">0</td>', sec)
+    # Value rows never appear in the Supported section ...
+    for name in ("Arsenal", "Barcelona", "BTTS Yes"):
+        assert name not in sec
+    # ... and the Supported row is not a pick: not in the table, not in the count.
+    board = re.search(r'<table class="pick-table">(.*?)</tbody>', html, re.DOTALL).group(1)
+    assert "Lyon" not in board
+    assert "ORACLE Daily Picks (3/39)" in html
+    assert "1 supported" in html
+
+
+def test_fifth_slip_card_is_supported_and_stays_off_the_full_board(tmp_path):
+    html = _render(tmp_path, _supported_payload())
+    assert html.count('class="slip-card') == 5
+    assert "four codes plus the Supported slip" in html
+    cards = re.findall(r'<article class="slip-card".*?</article>', html, re.DOTALL)
+    by_kind = {re.search(r'data-kind="([^"]+)"', c).group(1): c for c in cards}
+    assert "<h3>Supported (1)</h3>" in by_kind["supported"]
+    assert "Lyon v Nice" in by_kind["supported"]
+    for kind in ("full-board", "goals-only", "dc-only"):
+        assert "Lyon" not in by_kind[kind]
+
+
+def test_supported_leg_leaking_into_full_board_is_stripped_and_repriced(tmp_path):
+    payload = _supported_payload()
+    codes = {c["kind"]: c for c in payload["slipPolicy"]["codes"]}
+    codes["full-board"]["legs"].append(codes["supported"]["legs"][0])
+    html = _render(tmp_path, payload)
+    full = re.search(r'<article class="slip-card" data-kind="full-board">.*?</article>', html, re.DOTALL).group(0)
+    assert "Lyon" not in full
+    # EV re-priced from the 3 remaining legs (odds 2.0, p 0.55): 0.55^3*8-1
+    assert "Slip EV 33.10%" in full
+    assert "Slip EV 18.00%" not in full
+
+
+def test_supported_slip_without_legs_is_omitted_with_a_reason_never_padded(tmp_path):
+    payload = _supported_payload()
+    payload["slipPolicy"]["codes"] = [
+        c for c in payload["slipPolicy"]["codes"] if c["kind"] != "supported"
+    ]
+    payload["slipPolicy"]["omissions"] = ["supported: no bookable legs (all unmatched)"]
+    html = _render(tmp_path, payload)
+    card = re.search(r'<article class="slip-card omitted" data-kind="supported">.*?</article>', html, re.DOTALL).group(0)
+    assert "no bookable legs (all unmatched)" in card
+    assert html.count('class="slip-card') == 5
+    # an empty code is also an omission, not an empty card
+    payload["slipPolicy"]["omissions"] = []
+    payload["slipPolicy"]["codes"].append({"kind": "supported", "legs": []})
+    html2 = _render(tmp_path, payload)
+    assert "no bookable Supported legs today" in html2
+    assert html2.count('class="slip-card') == 5
+
+
+def test_analyst_column_badge_and_escaping(tmp_path):
+    html = _render(tmp_path, _supported_payload(analyst=True))
+    assert html.count("<th>Analyst</th>") == 2  # picks table + supported table
+    assert "analyst: partial" in html
+    assert '<span class="an an-keep">KEEP</span>' in html
+    assert '<span class="an an-downgrade">DOWNGRADE</span>' in html
+    assert '<span class="an an-veto">VETO</span>' in html
+    assert "draw-heavy profile" in html
+    # analyst notes are model output: never raw HTML
+    assert "<script>alert(1)</script>" not in html
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
+
+
+def test_analyst_absent_or_malformed_does_not_crash(tmp_path):
+    payload = _payload()
+    payload["engineMeta"] = {"analystStatus": "unavailable"}
+    html = _render(tmp_path, payload)
+    assert "<th>Analyst</th>" not in html  # nothing carries a verdict
+    assert "analyst: off" in html
+    payload["selectedTop39"][0]["analyst"] = {"action": "bogus", "note": None}
+    payload["selectedTop39"][1]["analyst"] = "KEEP"
+    html2 = _render(tmp_path, payload)
+    assert "<th>Analyst</th>" in html2
+    assert 'class="tp-analyst muted">—</td>' in html2
+
+
+def test_slip_ev_is_priced_on_booked_odds_and_hit_probability(tmp_path):
+    # [2026-10-04 latent fix] Slip EV used to be the policy's full-board EV
+    # (+18.00%) printed beside BOOKED odds and BOOKED hit probability.
+    booking = {
+        "tickets": [
+            {"label": "Full Board (3)", "code": "ABC123", "totalOdds": 10.0,
+             "hitProbModel": 0.2, "booked": 2, "unmatched": 1}
+        ]
+    }
+    html = _render_with_booking(tmp_path, _payload(), booking)
+    full = re.search(r'<article class="slip-card" data-kind="full-board">.*?</article>', html, re.DOTALL).group(0)
+    assert "Slip EV 100.00%" in full  # 0.2 x 10 - 1
+    assert "Slip EV 18.00%" not in full
+    # booked odds with no booked hit probability: no honest EV, so a dash
+    booking["tickets"][0].pop("hitProbModel")
+    html2 = _render_with_booking(tmp_path, _payload(), booking)
+    full2 = re.search(r'<article class="slip-card" data-kind="full-board">.*?</article>', html2, re.DOTALL).group(0)
+    assert "Slip EV —" in full2

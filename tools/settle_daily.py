@@ -103,6 +103,14 @@ from tools.oracle_audit import grading  # noqa: E402
 #: unknown kind rather than dropped.
 KNOWN_SLIP_KINDS: tuple[str, ...] = ("full-board", "goals-only", "dc-only", "acca-builder")
 
+#: Plan 4.3a: the "Supported" tier (C' >= 5, X' = 0, no price edge, 0% stake) has its
+#: own 5th booking slip and its own settlement bucket. Rows carry `track` or `tier`
+#: == "supported". They are NEVER mixed into the Value/Banker totals, the four money
+#: slips, or the money board's CLV / hit-rate numbers; they are graded by the SAME
+#: grader and reported under the `supported` key of the summary.
+SUPPORTED_TIER = "supported"
+SUPPORTED_SLIP_KIND = "supported"
+
 #: Where the worker's closing-odds sweep persists (`STORAGE_KEYS.closingOddsSnapshots`
 #: in `packages/storage/src/index.ts` = `oracle_v2026_closing_odds`). Read-only,
 #: opt-in via `--closing-odds`.
@@ -623,6 +631,16 @@ class Leg:
     stake_pct: Optional[float]
     on_board: bool
     slip_kinds: list[str] = field(default_factory=list)
+    #: Plan 4.3a Supported tier (`track`/`tier` == "supported"): settled and reported
+    #: separately from the money board.
+    supported: bool = False
+
+
+def _is_supported(r: dict) -> bool:
+    return SUPPORTED_TIER in (
+        str(r.get("track") or "").strip().lower(),
+        str(r.get("tier") or "").strip().lower(),
+    )
 
 
 def _f(v: Any) -> Optional[float]:
@@ -671,6 +689,7 @@ def _leg_from_board_row(r: dict) -> Leg:
         line=_f(r.get("hcpLine")) if r.get("hcpLine") is not None else None,
         stake_pct=_f(r.get("stakePct")),
         on_board=True,
+        supported=_is_supported(r),
     )
 
 
@@ -697,6 +716,7 @@ def _leg_from_slip_leg(l: dict) -> Leg:
         line=_f(l.get("hcpLine")) if l.get("hcpLine") is not None else None,
         stake_pct=_f(l.get("stakePct")),
         on_board=False,
+        supported=_is_supported(l),
     )
 
 
@@ -750,7 +770,9 @@ def collect_legs(payload: dict) -> tuple[list[Leg], list[dict]]:
     slips: list[dict] = []
     for code in codes or []:
         kind = str(code.get("kind") or "unknown")
+        is_sup_slip = kind == SUPPORTED_SLIP_KIND
         members: list[str] = []
+        excluded = 0
         for sl in code.get("legs") or []:
             leg = _leg_from_slip_leg(sl)
             leg.slip_kinds = [kind]
@@ -758,17 +780,35 @@ def collect_legs(payload: dict) -> tuple[list[Leg], list[dict]]:
                 parts = [p.strip() for p in str(sl.get("fixture") or "").split(" v ")]
                 if len(parts) == 2:
                     leg.home, leg.away = parts[0], parts[1]
+            on_board = legs.get(_leg_key(leg))
+            leg_is_sup = leg.supported or (on_board is not None and on_board.supported)
+            if is_sup_slip:
+                if leg_is_sup:
+                    leg.supported = True
+                elif leg.track is None and on_board is None:
+                    # A trackless leg in the Supported code that matches no board row is
+                    # the slip builder's own contract: it is a Supported leg.
+                    leg.supported = True
+                else:
+                    excluded += 1  # a Value/Banker row never joins the Supported slip
+                    continue
+            elif leg_is_sup:
+                excluded += 1  # a Supported row never joins one of the money slips
+                continue
             add(leg)
             members.append(_leg_key(leg))
-        slips.append(
-            {
-                "kind": kind,
-                "label": str(code.get("label") or kind),
-                "legs": members,
-                "combined_odds": _f(code.get("combinedOdds")),
-                "known_kind": kind in KNOWN_SLIP_KINDS,
-            }
-        )
+        if is_sup_slip and not members:
+            continue
+        entry = {
+            "kind": kind,
+            "label": str(code.get("label") or kind),
+            "legs": members,
+            "combined_odds": _f(code.get("combinedOdds")),
+            "known_kind": kind in KNOWN_SLIP_KINDS or is_sup_slip,
+        }
+        if excluded:
+            entry["excluded_legs"] = excluded
+        slips.append(entry)
     return [legs[k] for k in order], slips
 
 
@@ -895,7 +935,7 @@ def settle_slip(slip: dict, by_key: dict[str, SettledLeg]) -> dict:
         letters = {s.result_letter for s in legs if s is not None}
         result_letter = "L" if "L" in letters else ("W" if letters == {"W"} else "P")
         reason = f"{len(legs)} leg(s) resolved"
-    return {
+    out = {
         "kind": slip["kind"],
         "label": slip["label"],
         "legs": len(slip["legs"]),
@@ -904,6 +944,9 @@ def settle_slip(slip: dict, by_key: dict[str, SettledLeg]) -> dict:
         "pnl": pnl,
         "reason": reason,
     }
+    if slip.get("excluded_legs"):
+        out["excluded_legs"] = slip["excluded_legs"]
+    return out
 
 
 def to_ledger_row(sl: SettledLeg, date: str) -> dict:
@@ -916,7 +959,7 @@ def to_ledger_row(sl: SettledLeg, date: str) -> dict:
     """
     leg = sl.leg
     pnl = None if sl.pnl is None else round(sl.pnl, 6)
-    return {
+    row = {
         # ── C1 contract ──
         "date": date,
         "fixture": leg.fixture,
@@ -958,6 +1001,10 @@ def to_ledger_row(sl: SettledLeg, date: str) -> dict:
         "profit": pnl,
         "susp_key": f"{leg.fixture}|{leg.market_type}",
     }
+    if leg.supported:
+        # The CLV log / ledger tags the tier so its hit rate is tracked on its own.
+        row["tier"] = SUPPORTED_TIER
+    return row
 
 
 # ── orchestration ──────────────────────────────────────────────────────────────
@@ -1000,8 +1047,14 @@ def settle_payload(
         settled.append(settle_leg(l, res, quote))
 
     by_key = {_leg_key(sl.leg): sl for sl in settled}
-    slip_reports = [settle_slip(s, by_key) for s in slips]
-    rows = [to_ledger_row(sl, date) for sl in settled]
+    all_slip_reports = [settle_slip(s, by_key) for s in slips]
+    slip_reports = [s for s in all_slip_reports if s["kind"] != SUPPORTED_SLIP_KIND]
+    supported_slip = next((s for s in all_slip_reports if s["kind"] == SUPPORTED_SLIP_KIND), None)
+    # Supported rows are settled by the same grader above but tallied apart: every
+    # money-board number below is computed from the non-supported rows only.
+    all_rows = [to_ledger_row(sl, date) for sl in settled]
+    rows = [r for r in all_rows if r.get("tier") != SUPPORTED_TIER]
+    sup_rows = [r for r in all_rows if r.get("tier") == SUPPORTED_TIER]
 
     graded = [r for r in rows if r["result"] in ("W", "L", "P", "V", "U")]
     unsettleable = [r for r in rows if r["result"] is None]
@@ -1011,9 +1064,11 @@ def settle_payload(
     return {
         "date": date,
         "board_rows": sum(1 for r in rows if r["on_board"]),
-        "slip_legs": sum(len(s["legs"]) for s in slips),
+        "slip_legs": sum(len(s["legs"]) for s in slips if s["kind"] != SUPPORTED_SLIP_KIND),
         "legs_total": len(rows),
-        "slips": slip_reports,
+        # The Supported slip (5th code) rides last; `slip_legs` above and every other
+        # money-board number exclude it, `supported.slip_legs` carries its tally.
+        "slips": slip_reports + ([supported_slip] if supported_slip else []),
         "settled": len(graded),
         "wins": sum(1 for r in rows if r["result"] == "W"),
         "losses": sum(1 for r in rows if r["result"] == "L"),
@@ -1029,6 +1084,38 @@ def settle_payload(
         "by_result_source": by_source,
         "unsettleable_reasons": sorted({r["unsettleable_reason"] for r in unsettleable if r["unsettleable_reason"]}),
         "rows": rows,
+        "supported": _supported_summary(
+            sup_rows,
+            supported_slip,
+            sum(len(s["legs"]) for s in slips if s["kind"] == SUPPORTED_SLIP_KIND),
+        ),
+    }
+
+
+def _supported_summary(sup_rows: list[dict], slip: Optional[dict], slip_legs: int) -> dict:
+    """Plan 4.3a: the Supported tier's own tally. All zero/empty when there are none.
+
+    `hit_rate` is wins / (wins + losses) over decisive rows only (None when there
+    are none), so half-results, voids and unsettleable rows cannot inflate it.
+    """
+    wins = sum(1 for r in sup_rows if r["result"] == "W")
+    losses = sum(1 for r in sup_rows if r["result"] == "L")
+    return {
+        "tier": SUPPORTED_TIER,
+        "rows_total": len(sup_rows),
+        "settled": sum(1 for r in sup_rows if r["result"] in ("W", "L", "P", "V", "U")),
+        "wins": wins,
+        "losses": losses,
+        "half_win": sum(1 for r in sup_rows if r["result"] == "V"),
+        "half_loss": sum(1 for r in sup_rows if r["result"] == "U"),
+        "voids": sum(1 for r in sup_rows if r["result"] == "P"),
+        "unsettleable": sum(1 for r in sup_rows if r["result"] is None),
+        "hit_rate": round(wins / (wins + losses), 6) if (wins + losses) else None,
+        "clv_known": sum(1 for r in sup_rows if r["clv"] is not None),
+        "clv_usable": sum(1 for r in sup_rows if r["clv"] is not None and not r["clv_suspect"]),
+        "slip": slip,
+        "slip_legs": slip_legs,
+        "rows": sup_rows,
     }
 
 
@@ -1096,10 +1183,11 @@ def main(argv: Optional[list[str]] = None) -> int:
             if not isinstance(existing, list):
                 print(f"[settle] refusing to append: {led} is not a list", file=sys.stderr)
                 return 2
-        existing.extend(report["rows"])
+        new_rows = report["rows"] + report["supported"]["rows"]
+        existing.extend(new_rows)
         led.parent.mkdir(parents=True, exist_ok=True)
         led.write_text(json.dumps(existing, indent=2, ensure_ascii=False), encoding="utf-8")
-        print(f"[settle] ledger -> {led} (+{len(report['rows'])} rows)")
+        print(f"[settle] ledger -> {led} (+{len(new_rows)} rows)")
 
     if not args.quiet:
         print(
@@ -1125,6 +1213,13 @@ def main(argv: Optional[list[str]] = None) -> int:
         for s in report["slips"]:
             flag = "" if s["known_kind"] else "  (UNKNOWN KIND)"
             print(f"[settle]   {s['kind']:>13} {s['legs']:>3} leg(s) -> {s['result']} pnl={s['pnl']}{flag}")
+        sup = report["supported"]
+        if sup["rows_total"] or sup["slip"]:
+            print(
+                f"[settle] supported (separate): {sup['rows_total']} rows, settled {sup['settled']} "
+                f"(W{sup['wins']} L{sup['losses']} voids {sup['voids']}), "
+                f"unsettleable {sup['unsettleable']}, hit rate {sup['hit_rate']}"
+            )
         for reason in report["unsettleable_reasons"]:
             print(f"[settle]   unsettleable: {reason}")
         for r in report["rows"]:

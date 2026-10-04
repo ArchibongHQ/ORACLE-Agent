@@ -85,7 +85,8 @@ REFERENCE_VALUE_PICKS = [
 ]
 
 #: The four slip kinds R2 fixes.
-EXPECTED_SLIP_KINDS = {"full-board", "goals-only", "dc-only", "acca-builder"}
+# Owner amendment 2026-10-03: FIVE codes — the 5th is the Supported tier (plan §4.3a).
+EXPECTED_SLIP_KINDS = {"full-board", "goals-only", "dc-only", "acca-builder", "supported"}
 
 #: marketType families counted as "Double Chance" for the DC-share ceiling.
 DC_FAMILY_PREFIXES = ("dc", "sh_dc", "dnb")

@@ -31,6 +31,15 @@ NAMES = [
     # P2 (new, evidence + anchor).
     "anchor.py",
     "evidence.py",
+    # P3/P4/P5 new modules.
+    "gates_protocol.py",
+    "gates_policy.py",
+    "pivot.py",
+    "selection.py",
+    "staking.py",
+    "report.py",
+    "doctrine.py",
+    "shadow_fields.py",
 ]
 
 
