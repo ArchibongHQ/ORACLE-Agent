@@ -39,24 +39,44 @@ TRACKS = ("value", "banker", "supported")
 
 _AH_RE = re.compile(r"^ah_(home|away)_(plus|minus)(\d+)$")
 
+#: The AH ladder's digit codes -> absolute line. A TABLE, not arithmetic: the
+#: same table as TS ``AH_ABS_LINE_BY_DIGITS`` (oracleBetMarketEngine.ts). The AH
+#: ladder does not spell lines like the totals ladder: ``ah_*_25`` is the 2.25
+#: QUARTER line (``over25`` is 2.5), and ``ah_*_35`` is the 3.5 half line.
+AH_ABS_LINE_BY_DIGITS: dict[str, float] = {
+    "025": 0.25, "05": 0.5, "075": 0.75, "1": 1.0, "15": 1.5,
+    "2": 2.0, "25": 2.25, "3": 3.0, "35": 3.5,
+}
+
 
 def _finite(v: Any) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
+def ah_line_of(market_type: str) -> tuple[str, float] | None:
+    """``ah_away_minus25`` -> ("away", -2.25). None for a non-AH / unknown rung."""
+    m = _AH_RE.match(str(market_type or "").lower())
+    if m is None:
+        return None
+    a = AH_ABS_LINE_BY_DIGITS.get(m.group(3))
+    if a is None:
+        return None
+    return m.group(1), (-a if m.group(2) == "minus" else a)
+
+
 def is_push_capable_market(market_type: str) -> bool:
-    """DNB and whole-line AH can refund; half lines never push. Same
-    zero-padded-decimal reading as the TS ``ahLineOf`` ("plus05" = 0.5,
-    "plus1" = 1, "minus15" = 1.5)."""
+    """DNB, whole-line AH and QUARTER-line AH can refund (a quarter line is half
+    the stake on each neighbouring half/whole line, and the whole one refunds);
+    half lines never push. Digits decode through ``AH_ABS_LINE_BY_DIGITS``,
+    the TS ``ahLineOf`` table ("25" = 2.25, not 2.5)."""
     mt = str(market_type or "").lower()
     if mt in ("dnb_home", "dnb_away"):
         return True
-    m = _AH_RE.match(mt)
-    if m is None:
+    parsed = ah_line_of(mt)
+    if parsed is None:
         return False
-    digits = m.group(3)
-    line = int(digits) / 10 ** max(0, len(digits) - 1)
-    return abs(line - round(line)) < 1e-9
+    a = abs(parsed[1])
+    return abs(a * 2 - round(a * 2)) > 1e-9 or abs(a - round(a)) < 1e-9
 
 
 def full_kelly(p: float, odds: float) -> float:

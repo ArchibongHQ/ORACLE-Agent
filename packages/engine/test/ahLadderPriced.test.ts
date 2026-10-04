@@ -22,6 +22,7 @@
 import { describe, expect, it } from "vitest";
 import type { MarketType } from "../src/marketsV3/marketTypes.js";
 import {
+  AH_LADDER,
   ahWinPushSplit,
   MARKET_LABELS,
   marketProbFromLambda,
@@ -40,21 +41,9 @@ const RHO = -0.13;
  *  would disagree for a reason that has nothing to do with the line. */
 const cap99 = (p: number): number => Math.min(0.99, Math.max(0.01, p));
 
-/** `ahType`'s ladder: [absolute feed line, home-giving, home-receiving,
- *  away-receiving, away-giving]. Mirrors the table in oracleBetMarketEngine.ts —
- *  a rung absent here is not priced by the pricer and needs no expectation. */
-const AH_LADDER: ReadonlyArray<readonly [number, MarketType, MarketType, MarketType, MarketType]> =
-  [
-    [0.25, "ah_home_minus025", "ah_home_plus025", "ah_away_plus025", "ah_away_minus025"],
-    [0.5, "ah_home_minus05", "ah_home_plus05", "ah_away_plus05", "ah_away_minus05"],
-    [0.75, "ah_home_minus075", "ah_home_plus075", "ah_away_plus075", "ah_away_minus075"],
-    [1, "ah_home_minus1", "ah_home_plus1", "ah_away_plus1", "ah_away_minus1"],
-    [1.5, "ah_home_minus15", "ah_home_plus15", "ah_away_plus15", "ah_away_minus15"],
-    [2, "ah_home_minus2", "ah_home_plus2", "ah_away_plus2", "ah_away_minus2"],
-    [2.25, "ah_home_minus25", "ah_home_plus25", "ah_away_plus25", "ah_away_minus25"],
-    [3, "ah_home_minus3", "ah_home_plus3", "ah_away_plus3", "ah_away_minus3"],
-    [3.5, "ah_home_minus35", "ah_home_plus35", "ah_away_plus35", "ah_away_minus35"],
-  ];
+// `AH_LADDER` is `ahType`'s routing table, imported from source (not copied):
+// [absolute feed line, home-giving, home-receiving, away-receiving, away-giving].
+// A rung absent from it is not priced by the pricer and needs no expectation.
 
 /** The probability a bet at `line` paying on `side` is worth, from the
  *  definition of Asian settlement: wins outright except on an exact push,

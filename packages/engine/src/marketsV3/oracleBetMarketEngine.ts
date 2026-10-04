@@ -4754,22 +4754,7 @@ export function scanCataloguePrices(fx: OracleEngineFixture): Partial<Record<Mar
     // away-favourite fixture (Sporting, PSG, Al Hilal…) never priced.
     const giving = n < 0; // side gives goals (favourite)
     const abs = Math.abs(n);
-    const table: Array<[number, MarketType, MarketType, MarketType, MarketType]> = [
-      // [abs, home-giving, home-receiving, away-receiving, away-giving]
-      [0.25, "ah_home_minus025", "ah_home_plus025", "ah_away_plus025", "ah_away_minus025"],
-      [0.5, "ah_home_minus05", "ah_home_plus05", "ah_away_plus05", "ah_away_minus05"],
-      [0.75, "ah_home_minus075", "ah_home_plus075", "ah_away_plus075", "ah_away_minus075"],
-      [1, "ah_home_minus1", "ah_home_plus1", "ah_away_plus1", "ah_away_minus1"],
-      [1.5, "ah_home_minus15", "ah_home_plus15", "ah_away_plus15", "ah_away_minus15"],
-      [2, "ah_home_minus2", "ah_home_plus2", "ah_away_plus2", "ah_away_minus2"],
-      // [2026-09-26 FIX] These three rows used to point at "ah_home_plus2",
-      // collapsing +2.25/+3.0/+3.5 into the +2.0 market type. Now each maps to
-      // its own member (added to the union this session).
-      [2.25, "ah_home_minus25", "ah_home_plus25", "ah_away_plus25", "ah_away_minus25"],
-      [3, "ah_home_minus3", "ah_home_plus3", "ah_away_plus3", "ah_away_minus3"],
-      [3.5, "ah_home_minus35", "ah_home_plus35", "ah_away_plus35", "ah_away_minus35"],
-    ];
-    const hit = table.find(([v]) => Math.abs(v - abs) < 1e-9);
+    const hit = AH_LADDER.find(([v]) => Math.abs(v - abs) < 1e-9);
     if (!hit) return null;
     if (side === "home") return giving ? hit[1] : hit[2];
     return giving ? hit[4] : hit[3];
@@ -8422,6 +8407,26 @@ export function ahWinPushSplit(
   return winPushSplit(mat, (h, a) => (side === "home" ? h + line - a : a + line - h));
 }
 
+/** `ahType`'s ladder: the feed line each AH market type is routed from.
+ *  [abs, home-giving, home-receiving, away-receiving, away-giving]. Exported so
+ *  tests read the routing table itself rather than a copy of it. */
+export const AH_LADDER: ReadonlyArray<
+  readonly [number, MarketType, MarketType, MarketType, MarketType]
+> = [
+  [0.25, "ah_home_minus025", "ah_home_plus025", "ah_away_plus025", "ah_away_minus025"],
+  [0.5, "ah_home_minus05", "ah_home_plus05", "ah_away_plus05", "ah_away_minus05"],
+  [0.75, "ah_home_minus075", "ah_home_plus075", "ah_away_plus075", "ah_away_minus075"],
+  [1, "ah_home_minus1", "ah_home_plus1", "ah_away_plus1", "ah_away_minus1"],
+  [1.5, "ah_home_minus15", "ah_home_plus15", "ah_away_plus15", "ah_away_minus15"],
+  [2, "ah_home_minus2", "ah_home_plus2", "ah_away_plus2", "ah_away_minus2"],
+  // [2026-09-26 FIX] These three rows used to point at "ah_home_plus2",
+  // collapsing +2.25/+3.0/+3.5 into the +2.0 market type. Now each maps to
+  // its own member (added to the union this session).
+  [2.25, "ah_home_minus25", "ah_home_plus25", "ah_away_plus25", "ah_away_minus25"],
+  [3, "ah_home_minus3", "ah_home_plus3", "ah_away_plus3", "ah_away_minus3"],
+  [3.5, "ah_home_minus35", "ah_home_plus35", "ah_away_plus35", "ah_away_minus35"],
+];
+
 /** The AH ladder's digit codes → absolute line. A TABLE, not arithmetic.
  *
  *  The digits are a zero-padded decimal ("05" is 0.5, "15" is 1.5, a bare "1"
@@ -8473,8 +8478,8 @@ function ahLineOf(
  * 2-goal margin (the -2.0 leg pushes), -0.75 on a 1-goal margin, -0.25 on a draw
  * (the level leg pushes). Ignoring that is the E9 defect class this function
  * exists to prevent — the one that shipped a +9.5% EV row whose push-aware EV
- * was -21.4%. The fraction is the mean of the two legs' fractions, weighted the
- * same way the stake is.
+ * was -21.4%. The fraction is the refunded share of the settled stake summed
+ * over both legs (not the mean of the two legs' ratios).
  *
  * A FRACTION rather than an absolute probability on purpose. The shipped
  * probability is the market-anchored blend, which lives on a different scale from
@@ -8498,16 +8503,20 @@ export function pushFractionOf(marketType: string, lH: number, lA: number, rho: 
   if (parsed == null) return 0;
   if (!parsed.isQuarter) return fraction(ahWinPushSplit(lH, lA, rho, parsed.side, parsed.line));
 
-  // Half the stake sits on each adjacent half line, so half of whatever each
-  // refunds carries through. `Math.round` (not `floor`) is what makes this hold
-  // for negative lines too, where the boundary rounds toward zero:
-  // Math.round(-4.5) is -4, giving the -2.25 pair (-2.0, -2.5).
+  // Half the stake sits on each adjacent half line. `Math.round` (not `floor`)
+  // is what makes this hold for negative lines too, where the boundary rounds
+  // toward zero: Math.round(-4.5) is -4, giving the -2.25 pair (-2.0, -2.5).
+  //
+  // [2026-10-04 FIX] Settle the STAKE, not the ratios. Expected refunded stake is
+  // ½(P_lo+P_hi), expected winning stake ½(W_lo+W_hi), so the fraction is
+  // (P_lo+P_hi)/(W_lo+W_hi+P_lo+P_hi). Averaging the two legs' ratios is only
+  // equal when both legs have the same win+push mass; on -0.25, +0.75 and
+  // -2.25 they do not, and the average understated the push.
   const hi = Math.round(parsed.line * 2) / 2;
   const lo = hi - 0.5;
-  return (
-    0.5 * fraction(ahWinPushSplit(lH, lA, rho, parsed.side, lo)) +
-    0.5 * fraction(ahWinPushSplit(lH, lA, rho, parsed.side, hi))
-  );
+  const a = ahWinPushSplit(lH, lA, rho, parsed.side, lo);
+  const b = ahWinPushSplit(lH, lA, rho, parsed.side, hi);
+  return fraction({ pWin: a.pWin + b.pWin, pPush: a.pPush + b.pPush });
 }
 
 /** Corroboration-reason → independent evidence class (S1's "data sources").

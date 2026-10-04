@@ -241,3 +241,12 @@ def test_pivot_output_ships_through_select_board_end_to_end():
     both = select_board(p1 + p2)
     assert both["status"] == "OK", both["dropped"]
     assert sorted(r["fixture_id"] for r in both["rows"]) == ["fx-1", "fx-2"]
+
+
+def test_rung_market_type_uses_the_contract_digit_table():
+    """2.25 is the contract's ah_*_25 (not "225"); 2.5 has no contract type and must"""
+    """raise rather than collide with 2.25."""
+    assert P.rung_market_type("home", 2.25) == "ah_home_plus25"
+    assert P.rung_market_type("away", -2.25) == "ah_away_minus25"
+    with pytest.raises(ValueError):
+        P.rung_market_type("home", 2.5)

@@ -32,15 +32,15 @@ manifest being updated):
 - evidence:            add0dd8ede593b63
 - gates_protocol:     6aa95054be12437f
 - gates_policy:       b5e77144e9503f19
-- pivot:              a7c7ede24cdab41e
+- pivot:              ebf33f73875c9a08
 - selection:          e7af7310b2227ac9
-- staking:            5db18aa1a551c3d2
+- staking:            124c488ca5e77fb1
 - report:             2a70e494045c44c5
 - doctrine:           49670bee8f4bc6ff
 - shadow_fields:      08ddcf8a602f7623
 - analyst:             7ee6c537290e9e88
 - audit:               e511e112144ea919
-- market_map:          2adda73be8bd10d3
+- market_map:          7bbd8ab25bed72dd
 - candidates:          f6c96475ec30405f
 - run:                 c484cdd1879b6bea
 
