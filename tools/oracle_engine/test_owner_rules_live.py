@@ -57,6 +57,13 @@ from .gates_policy import gate_owner_overrides, league_tier, policy_gate_reasons
     ("U19 League", 4),
     ("Women Super League", 4),
     ("Some Unknown Competition", 4),
+    ("Serie A", 1),
+    ("Italian Serie A", 1),
+    ("Serie A Women", 1),      # TS `/serie a\b/` matches here too; follow TS
+    ("Serie AB", 4),           # no word boundary after "a": TS does not match
+    ("Serie Argentina", 4),
+    ("Brazilian Serie A", 1),  # TS tier-1 `serie a\b` wins before the tier-3 brazil pattern
+    ("Brasileirao", 3),
     (None, 4),
     ("", 4),
 ])
@@ -184,6 +191,16 @@ def _ah_market(home_odds="1.90", away_odds="1.90"):
             ]}
 
 
+def _x12_market(h="4.20", d="3.60", a="1.80"):
+    """Full-time 1X2 (market id 1). Away 1.80 de-vigs to ~0.52, i.e. above O3's
+    0.50 bar, while the MODEL p_a in `_analysis` is 0.55 — so the two sources
+    are distinguishable."""
+    return {"id": "1", "name": "1X2", "specifier": None,
+            "outcomes": [{"id": "1", "desc": "Home", "odds": h},
+                         {"id": "2", "desc": "Draw", "odds": d},
+                         {"id": "3", "desc": "Away", "odds": a}]}
+
+
 def _derby_event(**stats_extra):
     """A high-variance-league derby with an away favourite on -0.5 quoted —
     precisely the fixture O3 exists to catch."""
@@ -193,7 +210,7 @@ def _derby_event(**stats_extra):
         "away": "Rivals Town",
         "league": "U19 Northern League",
         "kickoff_utc": "2026-10-05T14:00:00Z",
-        "odds": {"allMarkets": [_ah_market()]},
+        "odds": {"allMarkets": [_ah_market(), _x12_market()]},
         "stats": stats_extra,
     }
 
@@ -243,10 +260,38 @@ def test_build_fixture_populates_the_flags_the_owner_rules_read():
     assert all(r["flags"]["league_tier"] == 4 for r in rows), \
         [r["flags"]["league_tier"] for r in rows]
 
-    # fair_away carries the model's away probability, not None.
+    # fair_away is the de-vigged MARKET fair (shared fair1x2[2], TS fair[2]),
+    # NOT the model's p_a (0.55 in `_analysis`).
+    from .core import devig_shin
+    expected = devig_shin([4.20, 3.60, 1.80])[2]
     ah = [r for r in rows if r.get("market_type") == "ah_away_minus05"]
     assert ah, f"no ah_away_minus05 candidate: {[r.get('market_type') for r in rows]}"
-    assert ah[0]["flags"]["fair_away"] == pytest.approx(0.55)
+    assert ah[0]["flags"]["fair_away"] == pytest.approx(expected)
+    assert ah[0]["flags"]["fair_away"] != pytest.approx(0.55, abs=1e-3)
+
+
+def test_fair_away_is_none_without_a_quoted_1x2():
+    """No 1X2 -> no market fair -> O3's conjunct stays silent (TS: fair null)."""
+    from .candidates import build_fixture
+
+    ev = _derby_event()
+    ev["odds"] = {"allMarkets": [_ah_market()]}
+    now = __import__("datetime").datetime(2026, 10, 4, 9, 0)
+    rows = build_fixture(ev, _analysis(), now=now).get("candidates") or []
+    assert rows and all(r["flags"]["fair_away"] is None for r in rows)
+
+
+def test_o3_keys_off_market_fair_not_model_p_a():
+    """Model says away 0.55 but the market (away 2.40) says ~0.41: O3 must NOT fire."""
+    from .candidates import build_fixture
+
+    ev = _derby_event()
+    ev["odds"] = {"allMarkets": [_ah_market(), _x12_market(h="2.80", d="3.30", a="2.40")]}
+    now = __import__("datetime").datetime(2026, 10, 4, 9, 0)
+    rows = build_fixture(ev, _analysis(), now=now).get("candidates") or []
+    ah = [r for r in rows if r.get("market_type") == "ah_away_minus05"]
+    assert ah and ah[0]["flags"]["fair_away"] < 0.5
+    assert "O3" not in " ".join(ah[0].get("gate_reasons") or [])
 
 
 def test_o3_now_actually_vetoes_a_travelling_favourite_through_build_fixture():
