@@ -81,21 +81,12 @@ describe("governance — EP2-11", () => {
       consensusZeroed: 12,
       tailGuardedRows: 2,
     });
-    // [2026-10-03 STE] These four assertions pinned the old free-text strings.
-    // The lines are now ASD-STE100 controlled English, so the tests assert the
-    // new wording. The substance each line carries is unchanged: the external
-    // data did not arrive, some matches have no source for goal data, player
-    // market data is absent, and some rows are shown for display only.
-    expect(g.unavailability.some((l) => l.includes("The external data did not arrive"))).toBe(true);
+    expect(g.unavailability.some((l) => l.includes("web-gate BLOCKED"))).toBe(true);
     expect(
-      g.unavailability.some((l) => l.includes("43 fixtures have no source for granular goal data"))
+      g.unavailability.some((l) => l.includes("43 fixture(s) have no granular goals source"))
     ).toBe(true);
-    expect(
-      g.unavailability.some((l) => l.includes("Data for player markets is not available"))
-    ).toBe(true);
-    expect(
-      g.unavailability.some((l) => l.includes("The report shows 2 rows for display only"))
-    ).toBe(true);
+    expect(g.unavailability.some((l) => l.includes("player props unavailable"))).toBe(true);
+    expect(g.unavailability.some((l) => l.includes("2 tail row(s) display-only"))).toBe(true);
   });
 
   it("clean run states no unavailability and quotes harness + funnel", () => {

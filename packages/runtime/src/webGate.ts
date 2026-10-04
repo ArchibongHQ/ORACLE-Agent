@@ -48,26 +48,26 @@ export function webGateStatus(
   selectedCount: number
 ): WebGateResult {
   if (selectedCount === 0) {
-    return { status: "BLOCKED", label: "BLOCKED", reason: "No selected rows need a check." };
+    return { status: "BLOCKED", label: "BLOCKED", reason: "no selected rows to verify" };
   }
   if (sidecarFixturesCovered === 0) {
     return {
       status: "BLOCKED",
       label: "BLOCKED",
-      reason: `All ${WEB_GATE_PROVIDERS.length} sources failed or are absent. The sidecar is empty. ORACLE does not create data.`,
+      reason: `all ${WEB_GATE_PROVIDERS.length} providers failed/absent — sidecar empty; external predictions NEVER synthesised`,
     };
   }
   if (sidecarFixturesCovered >= selectedCount) {
     return {
       status: "VERIFIED",
       label: "VERIFIED",
-      reason: `Every selected fixture has data from an external source (${sidecarFixturesCovered}/${selectedCount}).`,
+      reason: `every selected fixture carries captured platform predictions (${sidecarFixturesCovered}/${selectedCount})`,
     };
   }
   return {
     status: "PARTIAL",
     label: `PARTIAL(${sidecarFixturesCovered}/${selectedCount})`,
-    reason: `${sidecarFixturesCovered}/${selectedCount} selected fixtures have data from an external source.`,
+    reason: `${sidecarFixturesCovered}/${selectedCount} selected fixtures carry captured platform predictions`,
   };
 }
 

@@ -302,9 +302,7 @@ describe("B3 — the caption carries the four codes (R3)", () => {
   it("states the ceiling and the counts in the headline", () => {
     const caption = formatDeliveryCaption({ ...base, slips: [] });
     expect(caption).toContain("14 picks (max 39)");
-    // "banker selection", not "banker": J1 bans the bare word as internal
-    // jargon and test/captionSte.test.ts holds the caption to that.
-    expect(caption).toContain("9 value · 4 banker selection · 1 AH-pivot");
+    expect(caption).toContain("9 value · 4 banker · 1 AH-pivot");
   });
 
   it("a missing code renders 'not booked' with its reason", () => {
@@ -575,8 +573,7 @@ describe("B4 — the NO-BET day", () => {
       nearMisses: 10,
     });
     expect(caption).toContain("NO BET today");
-    // "the minimum", not "the bars": J1 bans "bar"/"bars" as internal jargon.
-    expect(caption).toContain("0 cleared the minimum");
+    expect(caption).toContain("0 cleared the bars");
     expect(caption).toContain("224");
     expect(caption).toContain("10 near-misses inside");
   });

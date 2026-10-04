@@ -33,12 +33,11 @@ import {
   type FixtureAnalysisPanel,
   type GoalsLine,
   lookupMarket,
-  type OracleBetMarketSlate,
   PRICEABLE_FAMILIES,
 } from "@oracle/engine";
 import ExcelJS from "exceljs";
 import { type DailyNewsRow, loadDailyNews, teamSlug } from "./dailyStore.js";
-import { runDisplaySlate } from "./engineDisplaySlate.js";
+import { loadDisplayCandidates } from "./displayCandidates.js";
 import { findLineupSummary, type LineupSummary, loadLineupSummaries } from "./lineups.js";
 import { runOracleBetMarketSlate, toOracleEngineFixture } from "./oracleBetMarketSlate.js";
 import {
@@ -50,6 +49,7 @@ import {
 } from "./reportPatterns.js";
 import { computeH2hAggregate, loadSportyBetIndex, type SportyBetEvent } from "./selectFixtures.js";
 import { buildMotivation } from "./sportyBetStats.js";
+import type { BetCandidate } from "./topBankers.js";
 import { buildTravel } from "./travel.js";
 
 /** Joined "2-0; 2-2; 3-1" string from the un-discarded H2H match-by-match detail. */
@@ -1048,11 +1048,13 @@ export async function renderFixturesMarketsPageAsync(
   // [2026-10-04 P8] The async (production) entry takes its Top-39 table from the
   // engine facade (display-only, ts mode). The sync entry above cannot await, so
   // it keeps the direct TS call inside the shared body.
-  const slate = await runDisplaySlate({
+  // [2026-10-04] Shipped board first; TS display run only as fallback (no Python).
+  const { candidates } = await loadDisplayCandidates({
+    root: process.cwd(),
     date: slateDateOf(date),
     tsRun: () => runOracleBetMarketSlate(events, { date: slateDateOf(date) }),
   });
-  return renderFixturesMarketsPageFromEngine(events, date, deps, engineByEvent, slate);
+  return renderFixturesMarketsPageFromEngine(events, date, deps, engineByEvent, candidates);
 }
 
 /** Shared body — takes the precomputed engine map so both the sync and async
@@ -1062,7 +1064,7 @@ function renderFixturesMarketsPageFromEngine(
   date: string,
   deps: FixtureWorkbookDeps,
   engineByEvent: Map<string, FixtureAnalysis>,
-  preSlate?: OracleBetMarketSlate
+  preCandidates?: BetCandidate[]
 ): string {
   const ranked: RankedFixture[] = events.map((event) => ({
     event,
@@ -1074,24 +1076,25 @@ function renderFixturesMarketsPageFromEngine(
   // Top-39 value picks — [2026-08-25 M8 collapse] consumed from THE SINGLE
   // ENGINE slate; the runtime rankBetCandidates path is retired for this
   // surface. selectedTop39 rows adapt onto BetCandidate for renderTopPicks.
-  const slate = preSlate ?? runOracleBetMarketSlate(events, { date: slateDateOf(date) });
-  const candidates = slate.selectedTop39.map((c) => ({
-    home: c.home,
-    away: c.away,
-    league: c.league,
-    kickoffUtc: c.kickoffUtc,
-    market: c.market,
-    bookOdds: c.bookOdds,
-    modelProb: c.modelProb,
-    marketProb: c.bookProb,
-    ev: c.ev,
-    edge: c.edge,
-    flagCount: c.flagCount,
-    flags: c.flags,
-    dqs: c.dqs,
-    consensus: c.consensus,
-    reason: c.rationale,
-  }));
+  const candidates: BetCandidate[] =
+    preCandidates ??
+    runOracleBetMarketSlate(events, { date: slateDateOf(date) }).selectedTop39.map((c) => ({
+      home: c.home,
+      away: c.away,
+      league: c.league,
+      kickoffUtc: c.kickoffUtc,
+      market: c.market,
+      bookOdds: c.bookOdds,
+      modelProb: c.modelProb,
+      marketProb: c.bookProb,
+      ev: c.ev,
+      edge: c.edge,
+      flagCount: c.flagCount,
+      flags: c.flags,
+      dqs: c.dqs,
+      consensus: c.consensus,
+      reason: c.rationale,
+    }));
   const topPicksHtml = renderTopPicksSection(candidates);
 
   const cards = ranked

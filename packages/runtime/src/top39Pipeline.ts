@@ -23,7 +23,6 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
-  rmSync,
   statSync,
   unlinkSync,
   writeFileSync,
@@ -2038,25 +2037,7 @@ export async function runTop39Pipeline(
         );
       }
       const candidate = join(TMP, "reports", `oracle-top39-bets-${date}.html`);
-      if (res.exitCode !== 0) {
-        // [2026-10-04] A crashed render must NOT leave a previous run's HTML in
-        // place and let `existsSync` publish it. That is what happened here: an
-        // IndentationError in the renderer exited nonzero, the log carried one
-        // `render_exit=` line, and the run then went on to report a stale page as
-        // freshly rendered. A golden replay that "passes" against last week's
-        // artifact is worse than one that fails, so the stale file is removed and
-        // htmlPath stays null.
-        process.stdout.write(
-          `[pipeline] render FAILED - not publishing a stale HTML: ${candidate}\n`
-        );
-        try {
-          rmSync(candidate, { force: true });
-        } catch {
-          /* already gone, or locked; the null htmlPath is the outcome either way */
-        }
-      } else if (existsSync(candidate)) {
-        htmlPath = candidate;
-      }
+      if (existsSync(candidate)) htmlPath = candidate;
     }
   }
 

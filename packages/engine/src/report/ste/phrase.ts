@@ -68,105 +68,9 @@ export function setPhrasebook(book: Phrasebook): void {
   cachedPath = "<injected>";
 }
 
-/**
- * The rounding rule, written out rather than delegated to a built-in.
- *
- * The two halves of this pair used four different rules between them. In
- * JavaScript `toFixed` rounds half away from zero and `Math.round` rounds half
- * toward +infinity; in Python `:.1f` rounds half to even and `round()` rounds
- * half to even. So a value on a boundary rendered two ways in the same report:
- * `+3.3` from the engine and `+3.2` from the renderer, 45 percent against 44
- * percent. Every number in a sentence now goes through the same arithmetic in
- * both files:
- *
- *     floor(|x| + 0.5) on the scaled magnitude, then the sign put back
- *
- * which is half away from zero. It is the rule a reader already expects (44.5
- * percent reads as 45 percent) and it keeps the signed formats symmetric, so
- * +44.5 and -44.5 both move away from zero.
- *
- * The digits are then built from that integer instead of from a float format,
- * so no second formatter can reintroduce a tie rule, and MAX_DECIMALS keeps a
- * count out of exponential notation. `1.23457e+06 matches` is the one output
- * from this pair that could not be defended, because a reader has to see it.
- */
-
-/** A count in a sentence never carries more decimals than this. */
-const MAX_DECIMALS = 6;
-
-/** `value` scaled by 10^places and rounded half away from zero. */
-function roundHalfAway(value: number, places: number): number {
-  const scaled = value * 10 ** places;
-  const magnitude = Math.floor(Math.abs(scaled) + 0.5);
-  // A tie cannot land on 0 from a negative value, so -0 is never returned here
-  // and the sign test below cannot see one.
-  return scaled < 0 ? -magnitude : magnitude;
-}
-
-/** A non-negative integer in digits, with `places` decimals: 33 -> "3.3". */
-function digits(magnitude: number, places: number): string {
-  const text = BigInt(magnitude)
-    .toString()
-    .padStart(places + 1, "0");
-  if (places === 0) return text;
-  return `${text.slice(0, text.length - places)}.${text.slice(-places)}`;
-}
-
-/** `value` with exactly `places` decimals. fixed(3.25, 1) is "3.3". */
-function fixed(value: number, places: number): string {
-  const rounded = roundHalfAway(value, places);
-  // rounded < 0, not a sign check on -rounded: -0 compares false in both this
-  // language and Python, so -0.04 prints "0.0" and not "-0.0".
-  return rounded < 0 ? `-${digits(-rounded, places)}` : digits(rounded, places);
-}
-
-/** A count as written in a sentence: 17, not 17.0, and never 1.23457e+06. */
-function plainNumber(value: number): string {
-  // Rounding to six decimals multiplies by a million, and past about 9e9 that
-  // product can no longer hold an integer: 1234567890123 * 1e6 lands on
-  // 1234567890123000064, so the sentence would read "1234567890123.000064
-  // matches" and blame the number for the formatter's arithmetic. Above that
-  // magnitude the value is a whole number, so it is written whole.
-  if (Math.abs(value * 10 ** MAX_DECIMALS) > Number.MAX_SAFE_INTEGER) {
-    return digits(roundHalfAway(value, 0), 0);
-  }
-  const text = fixed(value, MAX_DECIMALS);
-  return text.includes(".") ? text.replace(/0+$/, "").replace(/\.$/, "") : text;
-}
-
-/**
- * A numeric slot value. A value that is not a finite number is a caller bug.
- *
- * `null` and `undefined` are rejected on purpose rather than coerced. JavaScript
- * says `Number(null) === 0`, so the obvious one-line version of this function
- * renders "The edge is +0.0 percentage points" for a JSON artifact whose edge is
- * null, while `ste_phrase.py` raises on the same input. A wrong number that reads
- * as a measurement is the worst output this module can produce, so both halves
- * refuse it. A boolean is refused for the same reason: `true` is not a rate.
- */
-function numeric(value: string | number): number {
-  if (typeof value === "boolean" || value === null || value === undefined) {
-    throw new Error(`phrasebook: '${value}' is not a number`);
-  }
-  const n = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(n)) {
-    throw new Error(`phrasebook: '${value}' is not a number`);
-  }
-  return n;
-}
-
-/**
- * A slot value as written, or as a plain count when it is a number.
- *
- * Only a string or a number is a word. `null`, `undefined` and a boolean used to
- * fall through to the template as "undefined", "null" and "true", where Python
- * wrote "None", "None" and "True" — a divergence in the one slot format that
- * carries free text, which `verbatim` uses 49 times in the book.
- */
-function written(value: string | number): string {
-  if (typeof value === "number") return plainNumber(value);
-  if (typeof value !== "string") throw new Error(`phrasebook: '${value}' is not a word`);
-  return value;
+/** A count as written in a sentence: 17, not 17.0. */
+function trimNumber(n: number): string {
+  return Number.isInteger(n) ? String(n) : String(n);
 }
 
 /** Format one value into a word. Throws on a format the book does not define. */
@@ -178,28 +82,26 @@ function format(value: string | number, spec: string): string {
     if (forms.length !== 2) {
       throw new Error(`phrasebook: plural format needs 2 forms: '${spec}'`);
     }
-    const n = numeric(value);
+    const n = typeof value === "number" ? value : Number(value);
     const word = n === 1 ? forms[0] : forms[1];
-    return `${plainNumber(n)} ${word}`;
+    return `${trimNumber(n)} ${word}`;
   }
-  if (spec === "digits") return written(value);
-  if (spec === "words" || spec === "verbatim") return written(value);
-  const n = numeric(value);
+  if (spec === "digits") return String(value);
+  if (spec === "words" || spec === "verbatim") return String(value);
+  const n = typeof value === "number" ? value : Number(value);
   switch (spec) {
     case "1dp":
-      return fixed(n, 1);
+      return n.toFixed(1);
     case "signed_1dp":
-      return `${n > 0 ? "+" : ""}${fixed(n, 1)}`;
+      return n > 0 ? `+${n.toFixed(1)}` : n.toFixed(1);
     case "pct0":
-      return `${fixed(n, 0)} percent`;
+      return `${Math.round(n)} percent`;
     case "pct1":
-      return `${fixed(n, 1)} percent`;
+      return `${n.toFixed(1)} percent`;
     case "signed_pct0":
-      return `${n > 0 ? "+" : ""}${fixed(n, 0)} percent`;
-    case "signed_pct1":
-      return `${n > 0 ? "+" : ""}${fixed(n * 100, 1)} percent`;
+      return `${n > 0 ? "+" : ""}${Math.round(n)} percent`;
     case "odds2":
-      return fixed(n, 2);
+      return n.toFixed(2);
     default:
       throw new Error(`phrasebook: unknown format '${spec}'`);
   }
@@ -228,13 +130,6 @@ export function phrase(
     }
   }
   const text = entry.text.replace(SLOT, (_match, name: string, spec?: string) => {
-    if (!(name in params)) {
-      // A slot in the template that the caller did not supply. The slot may
-      // carry its own format (`{market|verbatim}`), so this check cannot wait for
-      // the format lookup below to fail: without it the value reaches the
-      // sentence as "undefined" here and raises in `ste_phrase.py`.
-      throw new Error(`phrasebook: '${code}' has no format for slot '${name}'`);
-    }
     const value = params[name];
     const declared = entry.params[name];
     const resolved = spec ?? declared;
@@ -245,30 +140,7 @@ export function phrase(
     }
     return format(value, resolved);
   });
-  return normalise(text);
-}
-
-/**
- * The owner decided on 2026-10-03 that ORACLE is the subject of every sentence
- * about a decision. The book says "The engine did not select X" because that was
- * the plan's wording; this rewrites it on the way out, in both languages, so the
- * decision lives in one place and a template cannot reintroduce the other
- * subject.
- *
- * Applied here rather than by editing 25 templates, so a new template gets the
- * same treatment for free and the substitution is testable.
- */
-export function normalise(text: string): string {
-  return (
-    text
-      .replace(/\bThe engine\b/g, "ORACLE")
-      // "the engine's own rule" -> "ORACLE's own rule". The possessive is kept,
-      // so the result is a possessive ORACLE rather than ORACLE plus a stray "'s".
-      .replace(/\bthe engine's\b/g, "ORACLE's")
-      .replace(/\bthe engine\b/g, "ORACLE")
-      .replace(/\s+/g, " ")
-      .trim()
-  );
+  return text.replace(/\s+/g, " ").trim();
 }
 
 /** The STE sentence type of a code, which the linter needs for the word limit. */

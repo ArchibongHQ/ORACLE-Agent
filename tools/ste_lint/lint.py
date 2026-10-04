@@ -59,16 +59,10 @@ class WordLists:
     """Every list the rules read, loaded once per process."""
 
     technical_names: frozenset[str] = frozenset()
-    # Approved abbreviations. Exempt from W1 like a technical name, but still
-    # held to the rule N1 definition form at first use, and each one needs a
-    # Glossary entry. tools/test_glossary.py enforces the pairing.
-    abbreviations: frozenset[str] = frozenset()
     technical_verbs: frozenset[str] = frozenset()
-    domain_words: frozenset[str] = frozenset()
     nouns: frozenset[str] = frozenset()
     avoid: dict[str, str] = field(default_factory=dict)
     synonyms: dict[str, dict] = field(default_factory=dict)
-    alternatives: dict[str, str] = field(default_factory=dict)
     approved: frozenset[str] | None = None
     approved_source: str | None = None
     matcher: object | None = None
@@ -91,23 +85,10 @@ def load_wordlists() -> WordLists:
     ``wordlists/approved_words.txt``. See ``wordlists/README.md``.
     """
     names = frozenset(n.lower() for n in _read_list(WORDLISTS / "technical_names.txt"))
-    # Abbreviations used to share technical_names.txt. They are split out
-    # because the two get opposite treatment from rule N1: a technical name is
-    # coined and needs no expansion, an abbreviation stands for a term and must
-    # give the term in brackets at first use. See wordlists/abbreviations.txt.
-    # A test asserts the two lists do not overlap, so a name cannot be given the
-    # weaker treatment by being listed twice.
-    abbrevs = frozenset(a.lower() for a in _read_list(WORDLISTS / "abbreviations.txt"))
     verbs = frozenset(v.lower() for v in _read_list(WORDLISTS / "technical_verbs.txt"))
-    domain = frozenset(w.lower() for w in _read_list(WORDLISTS / "domain_words.txt"))
     avoid = {
         k.lower(): v
         for k, v in _read_json(WORDLISTS / "avoid_words.json").items()
-        if not k.startswith("_")
-    }
-    alternatives = {
-        k.lower(): v
-        for k, v in _read_json(WORDLISTS / "alternatives.json").items()
         if not k.startswith("_")
     }
     raw_synonyms = _read_json(WORDLISTS / "synonyms.json")
@@ -125,13 +106,10 @@ def load_wordlists() -> WordLists:
     names_lower = frozenset(n.lower() for n in names)
     return WordLists(
         technical_names=names_lower,
-        abbreviations=frozenset(a.lower() for a in abbrevs),
         technical_verbs=verbs,
-        domain_words=domain,
-        nouns=names_lower | BASE_NOUNS | domain,
+        nouns=names_lower | BASE_NOUNS,
         avoid=avoid,
         synonyms=synonyms,
-        alternatives=alternatives,
         approved=approved,
         approved_source=source,
         matcher=build_protected_matcher(
@@ -141,13 +119,6 @@ def load_wordlists() -> WordLists:
 
 
 def _load_approved() -> tuple[frozenset[str] | None, str | None]:
-    """Find the baseline vocabulary. First match wins; see PROVENANCE.md.
-
-    A phrase entry such as "ask for" or "in progress" is kept whole: it is one
-    dictionary entry, and splitting it on whitespace would invent two words the
-    wordset never approved. The tokenizer matches multi-word names separately,
-    so a phrase here is harmless.
-    """
     candidates = []
     env = os.environ.get("ORACLE_STE_WORDLIST")
     if env:
@@ -156,14 +127,13 @@ def _load_approved() -> tuple[frozenset[str] | None, str | None]:
     candidates.append(repo_root / ".ste" / "approved_words.txt")
     candidates.append(WORDLISTS / "approved_words.txt")
     for path in candidates:
-        if not path.is_file() or path.stat().st_size == 0:
-            continue
-        words = frozenset(
-            line.strip().lower()
-            for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
-            if line.strip() and not line.lstrip().startswith("#")
-        )
-        return words, str(path)
+        if path.is_file():
+            words = frozenset(
+                line.strip().split()[0].lower()
+                for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
+                if line.strip() and not line.lstrip().startswith("#")
+            )
+            return words, str(path)
     return None, None
 
 
@@ -225,10 +195,7 @@ def _context(sentence: Sentence, kind: str, wl: WordLists) -> R.Context:
         is_prose=kind in DESCRIPTIVE_KINDS,
         approved=wl.approved,
         technical_names=wl.technical_names,
-        abbreviations=wl.abbreviations,
         technical_verbs=wl.technical_verbs,
-        domain_words=wl.domain_words,
-        alternatives=wl.alternatives,
         protected=wl.protected,
         protected_matcher=wl.matcher,
         nouns=wl.nouns,
@@ -357,25 +324,8 @@ class _Walker(HTMLParser):
         self.offset += len(data)
 
 
-def lint_html(
-    html: str,
-    wl: WordLists | None = None,
-    treat_untagged_as: str | None = None,
-    apply_kind_rules: bool = True,
-) -> Report:
-    """Lint a rendered report by reading each element's ``data-ste`` tag.
-
-    ``treat_untagged_as`` exists for measuring the debt before the tagging
-    lands. Pass a kind such as ``"prose"`` and every untagged node is linted as
-    if it carried that tag, while still being counted and reported as untagged.
-    Strict CI leaves it None, so an untagged node is a finding and nothing more
-    is assumed about it.
-
-    ``apply_kind_rules=False`` keeps the per-node rule selection but skips G4, so
-    the whole-document debt pass can be attributed to real findings rather than
-    to every heading in the file lacking a verb. That matters when measuring the
-    prose debt across a document the tagger has not classified yet.
-    """
+def lint_html(html: str, wl: WordLists | None = None) -> Report:
+    """Lint a rendered report by reading each element's ``data-ste`` tag."""
     wl = wl or load_wordlists()
     report = Report(w1_enabled=wl.approved is not None)
     if wl.approved is None:
@@ -398,50 +348,18 @@ def lint_html(
                     suggestion='Add data-ste="prose", "label", "data" or "quote".',
                 )
             )
-            if treat_untagged_as is None:
-                continue
-            kind = treat_untagged_as
+            continue
         report.nodes_linted += 1
-        report.violations.extend(_lint_node(kind, text, wl, apply_kind_rules))
+        report.violations.extend(_lint_node(kind, text, wl))
 
     return report
 
 
-# A run of text with no letter in it is punctuation or a symbol, not a
-# sentence: the absent-value marker the renderer prints for a missing number
-# ("Spread: —"), an emoji standing alone, a divider. Rule G4 asks every
-# sentence for a finite verb, and on "—" it fired 224 times on the shipped
-# report - one finding per row of a cross-market table, all of them the same
-# absent marker. There is no verb missing from a dash, because a dash was
-# never a clause, so the rule has nothing to say about it and calling it a
-# fragment buries the real G4s (4 on this report) under 224 false positives.
-#
-# The test is the absence of a letter, not the absence of punctuation: "0.5pp"
-# has digits and punctuation but no verb either, and it is just as not a
-# sentence. Node text is already stripped by the time it arrives here, so an
-# all-whitespace node cannot reach this line.
-NO_LETTER = re.compile(r"[^\W\d_]", re.UNICODE)
-
-
-def _lint_node(
-    kind: str, text: str, wl: WordLists, apply_kind_rules: bool = True
-) -> list[R.Violation]:
+def _lint_node(kind: str, text: str, wl: WordLists) -> list[R.Violation]:
     """Run the rules one tagged node allows, in that node's sentence type."""
     if kind in ("data", "quote"):
         return []
-    if not NO_LETTER.search(text):
-        # Not a sentence: a dash, a symbol, a number with a unit. Nothing to lint.
-        return []
     sentence_kind = _sentence_kind(kind, text)
-    if not apply_kind_rules:
-        # G4 is the only rule that depends on classifying the whole node rather
-        # than a word in it, so it is the only one safe to drop when the tagger
-        # has not classified the document yet.
-        return [
-            v
-            for v in lint_text(text, sentence_kind, wl=wl)
-            if v.rule != "G4"
-        ]
     return lint_text(text, sentence_kind, wl=wl)
 
 

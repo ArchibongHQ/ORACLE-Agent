@@ -19,11 +19,6 @@
     "allowed_in": ["data"],
     "note": "'game' is not the sport's word for a fixture. Scraped commentary is the only place it survives, and the commentary parser rewrites it."
   },
-  "fixture": {
-    "canonical": "match",
-    "allowed_in": ["data"],
-    "note": "The spec names 'match' as the one word for the event, so 'fixture' is the same W2 violation as 'game' and needs its own entry. It is a word the engine uses heavily for scheduling, and 1,605 occurrences of it reached the reader while only 'game' was listed."
-  },
   "contest": {
     "canonical": "match",
     "allowed_in": []

@@ -10,9 +10,7 @@ J1 no jargon.
 
 The verb lexicon below is a project-authored subset, not the ASD dictionary.
 It exists so the tense and voice rules keep working in CI, where the licensed
-dictionary is absent. It is deliberately incomplete: it holds the verbs this
-report's prose reaches. When a rule fires on a sentence a reader calls complete,
-the verb is missing from the list and belongs in it.
+dictionary is absent. It covers the verbs this report's prose actually uses.
 """
 from __future__ import annotations
 
@@ -51,12 +49,7 @@ class Violation:
 # ── the small closed-class lexicons the rules need ──────────────────────────
 
 # Base-form verbs used by the report, plus the auxiliaries the tense rules need.
-# This is a project list, not the ASD dictionary, and it is incomplete by
-# construction: it holds the verbs the report's prose already reaches, not every
-# verb in English. Roughly a quarter of its entries are never used by this
-# report while the verbs it does use have been missing, so padding the list is
-# not the repair. When G4 fires on a sentence a reader calls complete, the verb
-# is missing here, and the word belongs in this list.
+# This is a project list, not the ASD dictionary.
 COMMON_VERBS = frozenset(
     """
 accept add adjust advise affect agree aim allow analyse analyze apply approve arrive ask
@@ -83,9 +76,7 @@ start state stay step stop strike study submit succeed suggest supply support
 suppress suppose surprise survive switch take talk teach tell tend test think
 throw tie touch train transfer translate travel treat trust try turn understand
 undertake update upgrade use vary verify view visit wait want warn watch weigh
-    win wish work worry write
-    come group grow matter mind name own point rest wear wonder deal face care
-    appear block diverge flip lack
+win wish work worry write
 """.split()
 )
 
@@ -145,33 +136,10 @@ MARKET_ABBREVIATIONS = frozenset(
 # An all-caps token that carries a digit is a code, not an abbreviation: a
 # booking code, a market identifier, a status stamp. Rule N1 says nothing about
 # codes, and rule 4.1 of the plan tags them as data anyway.
-#
-# The digit is the test, not the length. "G1" and "X2" are two characters long
-# and the original shape required three, so both were judged as abbreviations
-# and a reader was told to spell out a gate id. A code is a code at any length:
-# no abbreviation in this report carries a digit, and no ordinary English word
-# is written in capitals with one.
-#
-# The colon is here for the event ids the sidecar carries, "SR:MATCH:12345". They
-# are codes for the same reason a booking code is, and the original shape
-# rejected them too.
-CODE_SHAPE = re.compile(r"^(?=.*\d)[A-Z0-9][A-Z0-9\-_/:]*$")
-
-# A possessive is not a contraction. "Netherlands's away record",
-# "Bray Wanderers's home game" and "the page's own boards" are nouns with a mark
-# of possession, and the old pattern had "'s" in the contraction tail next to
-# re/ve/ll/d/m, so G3 read every one of them as "is" and fired on every team
-# name in the report. The only thing that separates the two spellings is the
-# word in front of the mark: a possessive follows a noun, a contraction follows
-# a pronoun or a determiner. So "'s" counts as a contraction only after that
-# closed set. "it's", "that's", "there's", "here's", "who's" and "let's" still
-# fire, and "side's", "SportyBet's" and "O'Brien's" no longer do.
-CONTRACTION_HOSTS = "it|that|there|he|she|what|who|where|here|let|one"
+CODE_SHAPE = re.compile(r"^[A-Z0-9][A-Z0-9\-_/]{2,}$")
 
 CONTRACTIONS = re.compile(
-    r"\b\w+(?:n't|(?<=\w)'(?:re|ve|ll|d|m))\b"
-    r"|\b(?:" + CONTRACTION_HOSTS + r")'s\b",
-    re.IGNORECASE,
+    r"\b\w+(?:n't|(?<=\w)'(?:re|ve|ll|d|m|s))\b", re.IGNORECASE
 )
 
 ING_FORM = re.compile(r"^[a-z]{3,}ing$")
@@ -218,19 +186,15 @@ PASSIVE = re.compile(
 
 PARTICIPLE_SUFFIX = re.compile(r"^[a-z]{2,}(?:ed|en)$", re.IGNORECASE)
 
-# Irregular past participles and past forms that do not end in -ed/-en. The base
-# forms live in COMMON_VERBS and this list has to carry their pasts, because
-# neither the base nor the past is recognisable from the other: "come" says
-# nothing about "came". "came", "ran", "saw", "took" and "grew" were absent, so
-# G4 called "the goals came from wasteful finishing" a fragment.
+# Irregular past participles and past forms that do not end in -ed/-en.
 IRREGULAR_VERB_FORMS = frozenset(
     """
-    been born bought brought built came caught chose chosen come did done drew
-    drawn driven ate eaten fell fallen felt fought found flown forgot forgotten
-    gave given gone grew grown heard held hidden hit kept knew known laid led
-    left lost made meant met paid put ran read said saw seen sent set shot shown
-    shut sold sought spent stood struck swam swum taken thought took told
-    understood won wore worn written
+    been born bought brought built caught chose chosen come did done drew drawn
+    driven ate eaten fell fallen felt fought found flown forgot forgotten gave
+    given gone grew grown heard held hidden hit kept knew known laid led left
+    lost made meant met paid put read said seen sent set shot shown shut sold
+    sought spent stood struck swam swum taken thought told understood won wore
+    worn written
     """.split()
 )
 
@@ -256,12 +220,7 @@ class Context:
     is_prose: bool
     approved: frozenset[str] | None
     technical_names: frozenset[str]
-    # Approved abbreviations: exempt from W1, but held to the rule N1 definition
-    # form at first use, and each needs a Glossary entry.
-    abbreviations: frozenset[str]
     technical_verbs: frozenset[str]
-    domain_words: frozenset[str]
-    alternatives: dict[str, str]
     protected: frozenset[str]
     protected_matcher: object | None
     nouns: frozenset[str]
@@ -284,7 +243,7 @@ class Context:
 
     def is_verb(self, word: str) -> bool:
         """True for a base form or a third-person form of a known verb."""
-        w = _lookup_key(word)
+        w = word.lower()
         if w in COMMON_VERBS or w in self.technical_verbs:
             return True
         for stem in _third_person_stems(w):
@@ -299,7 +258,7 @@ class Context:
         a domain verb, does not count. "Value against the de-vigged market
         price." must read as a fragment, so "price" cannot rescue it.
         """
-        w = _lookup_key(word)
+        w = word.lower()
         if w in COMMON_VERBS or w in BE_VERBS or w in AUXILIARIES or w in MODALS_BANNED:
             return True
         if w in IRREGULAR_VERB_FORMS:
@@ -309,42 +268,6 @@ class Context:
         if self.is_verb(w):
             return True
         return bool(PARTICIPLE_SUFFIX.match(w))
-
-    def is_conjugated_verb(self, word: str) -> bool:
-        """True for a finite verb form, and false for a bare base form.
-
-        G4 has to tell a description that drops its subject from a label that
-        happens to be spelled like one. The report emits labels on the words
-        this rule would otherwise call subjects — "Rest edge home (+181.0d)"
-        from the engine's edge chips, "Round only at display: every number on
-        this card ..." from the governance panel — and "rest", "round", "form",
-        "draw" and "base" are all in COMMON_VERBS, so the subject test read each
-        chip as a sentence with no subject. What separates them from the real
-        defect is conjugation. "Survives on 5 sources." opens on a finite verb,
-        a third-person form. "Round only at display: ..." opens on a base form,
-        which is an imperative, and STE allows an instruction to open on a verb.
-        """
-        w = _lookup_key(word)
-        if not w or w in COMMON_VERBS or w in self.technical_verbs:
-            return False
-        return any(
-            stem in COMMON_VERBS or stem in self.technical_verbs
-            for stem in _third_person_stems(w)
-        )
-
-
-# The tokenizer keeps punctuation that its word pattern cannot absorb, so a
-# token arrives as "(need", "'edge" or "[Dundalk". A reader sees one word there
-# and a lexicon has to be able to find it, so every lookup in this module
-# normalises through this. Stripping a leading bracket is not a relaxation: it
-# is the difference between recognising "(need >= 2: ...)" as a sentence with a
-# verb in it and reading it as a sentence without one.
-_LEXICON_TRIM = "()[]{}\"'`,;:.\u2019\u201d"
-
-
-def _lookup_key(word: str) -> str:
-    """The word a lexicon would know, with surrounding punctuation removed."""
-    return word.strip(_LEXICON_TRIM).lower()
 
 
 def _third_person_stems(word: str) -> tuple[str, ...]:
@@ -389,7 +312,6 @@ def w1_approved_words(ctx: Context) -> list[Violation]:
             _is_approved(w, ctx)
             or w.isupper()
             or _is_proper_name(token.text, ctx)
-            or CODE_SHAPE.match(token.text)
         ):
             continue
         out.append(
@@ -397,7 +319,6 @@ def w1_approved_words(ctx: Context) -> list[Violation]:
                 "W1",
                 "error",
                 f"'{token.text}' is not an approved word.",
-                suggestion=_suggestion(w, ctx),
                 token=token,
             )
         )
@@ -426,32 +347,11 @@ def _inflections(word: str) -> tuple[str, ...]:
 
 
 def _is_approved(word: str, ctx: Context) -> bool:
-    """True when the word, or an inflection of it, is in scope for this report.
-
-    Every source the specification allows: the baseline dictionary, the
-    project's domain extension, technical names, technical verbs, the approved
-    abbreviations, the report's own noun list, and the closed-class grammar
-    words the rules themselves define.
-
-    ``ctx.abbreviations`` was missing, so W1 rejected "h2h" some 200-odd times
-    while ``wordlists/abbreviations.txt`` listed it and N1 already treated it as
-    approved. Adding it here only settles W1; N1 still holds an abbreviation to
-    the definition form at first use.
-
-    ``ctx.nouns`` is the set W5 and G5 already treat as the nouns of this
-    report. ``lint.py`` builds it as ``technical_names | BASE_NOUNS |
-    domain_words``, and the other two are consulted here already, so this line
-    adds exactly BASE_NOUNS and nothing else. That is the set holding "signal",
-    "line" and "time", which W1 rejected while the noun rules read them as
-    nouns — one word, two verdicts, from one linter.
-    """
+    """True when the word, or an inflection of it, is in scope for this report."""
     candidates = (word,) + _inflections(word)
     return any(
         c in ctx.approved
-        or c in ctx.domain_words
         or c in ctx.technical_names
-        or c in ctx.abbreviations
-        or c in ctx.nouns
         or c in ctx.technical_verbs
         or c in COMMON_VERBS
         or c in BE_VERBS
@@ -463,15 +363,6 @@ def _is_approved(word: str, ctx: Context) -> bool:
         or PARTICIPLE_SUFFIX.match(c)
         for c in candidates
     )
-
-
-def _suggestion(word: str, ctx: Context) -> str:
-    """The approved replacement, when the baseline knows one."""
-    for candidate in (word,) + _inflections(word):
-        replacement = ctx.alternatives.get(candidate)
-        if replacement:
-            return replacement
-    return ""
 
 
 def _is_proper_name(word: str, ctx: Context | None = None) -> bool:
@@ -684,17 +575,6 @@ def _expand(word: str) -> str:
         "they're": "they are",
         "we're": "we are",
         "you're": "you are",
-        # The "'s" forms that really are contractions, from CONTRACTION_HOSTS.
-        # A possessive never reaches here now, so each row is a true expansion
-        # rather than a guess.
-        "he's": "he is",
-        "she's": "she is",
-        "what's": "what is",
-        "who's": "who is",
-        "where's": "where is",
-        "here's": "here is",
-        "one's": "one is",
-        "let's": "let us",
     }
     return table.get(word.lower(), "write the full form")
 
@@ -707,9 +587,7 @@ def g4_no_omitted_words(ctx: Context) -> list[Violation]:
 
     Two ways to fail: no verb at all, or a description that opens on the verb
     and so drops its subject ("Survives on 5 sources."). An instruction is
-    allowed to open on a verb, so the subject test skips procedural text, and it
-    only runs on a conjugated opener, because the report's labels and chips open
-    on bare base forms. See ``Context.is_conjugated_verb``.
+    allowed to open on a verb, so the subject test skips procedural text.
     """
     if len(ctx.tokens) < 2:
         return [
@@ -735,7 +613,7 @@ def g4_no_omitted_words(ctx: Context) -> list[Violation]:
         (t for t in ctx.tokens if not t.label),
         ctx.tokens[0],
     )
-    if ctx.kind != "procedural" and ctx.is_conjugated_verb(opener.text):
+    if ctx.kind != "procedural" and ctx.is_verb(opener.text):
         return [
             ctx.hit(
                 "G4",
@@ -752,23 +630,11 @@ def g4_no_omitted_words(ctx: Context) -> list[Violation]:
 
 
 def g5_articles(ctx: Context) -> list[Violation]:
-    """Warn when a sentence opens with bare stacked nouns.
-
-    Both the opening noun and the token after it must be real words. A label
-    prefix is neither: "Method: ORACLE ranks 12 markets" opens with the label
-    `Method`, then the subject `ORACLE`, and `ORACLE` is in the noun list as a
-    proper noun, so taking `rest[0]` as the "second noun" read `Method` + `ORACLE`
-    as a stacked pair and asked for an article in front of a sentence that has a
-    subject and a finite verb. That fired 60 times on the shipped report, all on
-    "Data support: ... Method: ..." audit lines.
-
-    So the follower is the next non-label token, the same rule the head already
-    used. The pair is then judged on the words the clause actually contains.
-    """
+    """Warn when a sentence opens with bare stacked nouns."""
     if len(ctx.tokens) < 3:
         return []
     head = next((t for t in ctx.tokens if not t.label), ctx.tokens[0])
-    rest = [t for t in ctx.tokens if t is not head and not t.label]
+    rest = [t for t in ctx.tokens if t is not head]
     if head.lower in DETERMINERS or len(rest) < 2:
         return []
     if head.lower not in ctx.nouns or rest[0].lower not in ctx.nouns:
@@ -914,19 +780,8 @@ def n1_numbers_and_units(ctx: Context) -> list[Violation]:
             continue
         if word in MARKET_ABBREVIATIONS:
             continue
-        # A product name is a technical name and needs no expansion. Compared
-        # case-insensitively because the word lists are folded to lower case at
-        # load time, so this used to compare "ORACLE" against {"oracle", ...} and
-        # never match. The bug was invisible: CODE_SHAPE, which was any
-        # all-caps run of three or more characters, exempted ORACLE and DQS by
-        # accident on the way here. Tightening CODE_SHAPE to require a digit
-        # exposed it, which is why the two fixes belong in one commit.
-        if word.lower() in ctx.technical_names:
-            continue
-        if word.lower() in ctx.abbreviations:
-            # Approved as a word, so W1 is satisfied, but it stands for a term:
-            # it still needs the STE definition form, which is the check below.
-            pass
+        if word.upper() in ctx.technical_names:
+            continue  # a product name, such as ORACLE, is a technical name
         if CODE_SHAPE.match(word):
             continue  # a booking code, not an abbreviation
         if _is_definition_form(ctx.sentence.text, token):
