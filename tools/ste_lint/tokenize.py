@@ -34,9 +34,17 @@ _ABBREVIATIONS = frozenset(
     """.split()
 )
 
+# The ordinal has to be matched before the number, or "1st-half" lexes as the
+# number "1" and the word "st-half", and W1 then tells a developer to approve a
+# word that does not exist. An ordinal is a digit and a suffix, and it is one
+# unit, so it comes back as a Token with the same shape as any other word:
+# every rule then judges it the way it judges a word. It is not a number to N1,
+# which looks for spelled-out numbers and units glued to digits, and it is not a
+# spelled number to W1, which starts from a letter.
 _TOKEN_RE = re.compile(
     r"""
-      (?P<number>  [-+]?\d+(?:[.,]\d+)* )            # 7.4  1.52  1,234  -2.0
+      (?P<ordinal> \d+(?:st|nd|rd|th) )             # 1st  2nd  3rd  4th
+    | (?P<number>  [-+]?\d+(?:[.,]\d+)* )            # 7.4  1.52  1,234  -2.0
     | (?P<word>    [^\W\d_][\w'\u2019\-]* )          # model  don't  head-to-head
     | (?P<symbol>  [^\s]+ )                          # anything else, e.g. +0.5
     """,
@@ -142,6 +150,9 @@ def words(sentence: str, protected=frozenset()) -> list[Token]:
     technical names. Each becomes a single token, so "Over 2.5" and
     "head-to-head" count as one word and never trip a length limit. Sentence
     punctuation is stripped from the token text and from its span.
+
+    An ordinal is one token, so "1st-half" is the ordinal "1st" and the word
+    "half" rather than the number "1" and the word "st-half".
     """
     if isinstance(protected, re.Pattern):
         matcher = protected
@@ -166,8 +177,11 @@ def words(sentence: str, protected=frozenset()) -> list[Token]:
             continue
         raw = hit.group()
         start = hit.start()
-        if raw[:1].isdigit() or raw[:1] in "+-":
-            # A number or a symbol keeps every character, including a sign.
+        if (raw[:1].isdigit() or raw[:1] in "+-") and hit.lastgroup != "ordinal":
+            # A number or a symbol keeps every character, including a sign. An
+            # ordinal is the one digit-led token that does not: it is a word with
+            # a digit in front of it, so it falls through to the word branch and
+            # gives up its trailing punctuation, as "1st." must.
             tokens.append(Token(raw, start, hit.end()))
             pos = hit.end()
             continue

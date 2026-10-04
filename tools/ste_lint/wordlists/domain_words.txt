@@ -1,0 +1,337 @@
+# The ORACLE domain extension to the STE approved vocabulary.
+#
+# Rule 3 of the specification lets a project define its own technical names and
+# technical verbs. Two files already do that: technical_names.txt holds the
+# domain nouns, technical_verbs.txt the domain verbs. This file holds the third
+# thing a project legitimately needs, which the specification does not name: the
+# ordinary English that a football-betting report needs and the baseline
+# vocabulary does not carry.
+#
+# Why this file exists. The baseline is the OpenSTE wordset, an aerospace list
+# (tools/ste_lint/wordlists/PROVENANCE.md). It has no entry for "warning" or
+# "caution", which rule 16 of the specification itself prescribes, and it marks
+# ordinary English such as "avoid", "both", "already" and "insufficient"
+# unapproved for aerospace reasons that do not transfer to this report. Adding
+# those words here keeps the report readable while W1 still polices everything
+# outside this list.
+#
+# Every entry below is a gap in the baseline, not a synonym anyone likes. If a
+# word is in the baseline, it does not belong here. If the ASD dictionary later
+# approves it, delete the line.
+#
+# EVERY ENTRY HERE IS A JUDGEMENT CALL. On this file the standard is not ASD's,
+# it is ours, and the only defensible test is the one the reader of the report
+# supplies: would a competent reader of an English football-betting report
+# expect this word, in this meaning, without a glossary entry? A word that fails
+# that test does not go in here, however many times the report happens to print
+# it. Tipster shorthand ("tally", "bar", "seat", "combo", "gem") fails it, and
+# so does a banned word: exempting one of those from W1 would quietly undo the
+# rule that bans it, which is why avoid_words.json is never extended from here.
+#
+# Each addition was measured, not guessed. The words in the last section were
+# taken from a lint run over the full rendered report, which reported 203
+# distinct rejected W1 words, and each one was checked against this file, the
+# baseline, technical_names.txt, technical_verbs.txt and abbreviations.txt
+# before it was added. A word already covered by any of those was not added:
+# several candidates (corner, weather, injury, rate, depth) are approved by the
+# baseline, and others (venue, standings, shot, average, probability) are rule 3
+# technical names that belong in technical_names.txt instead. Where the report
+# prints only the plural, only the plural is listed: W1 approves an inflection
+# of any entry, so "boxes" already covers "box".
+#
+# Format: one word per line. Lines starting with # are comments.
+# ── ordinary English the aerospace baseline omits or rejects ────────────────
+# Rule 16 of the specification prescribes these two alert words as the opening
+# of an alert statement. The baseline has neither, so a report that follows the
+# specification would fail its own linter without this line.
+# The baseline marks these unapproved for aerospace reasons that do not carry
+# over: it prefers a different verb or a nominalisation. A betting report uses
+# them in their ordinary sense and cannot route around them.
+# ── the sport and the report, which the baseline is silent on ───────────────
+# ── units, which rule 3 of the specification makes mandatory here ───────────
+# The plan's own rule N1 says a sentence writes "percentage points" and a table
+# cell writes "%". The baseline wordset has no entry for "percentage", so the
+# stricter of the two rules, N1, has to name the words itself. ("point" and
+# "points" are already in the baseline.)
+# ── ordinary English the report cannot route around ─────────────────────────
+# A test asserts none of these is already in the baseline: an entry that the
+# baseline approves is not a gap, and keeping it would make the file a dumping
+# ground for words that needed no exemption.
+# ── reporting words the report defines in its glossary ──────────────────────
+# Each of these gets a definition sentence in the Glossary panel, so the reader
+# never meets one undefined. The linter needs to know they are words.
+# ── measured additions: what the rendered report actually needed ─────────────
+# Every word in this block came out of a lint run over the full rendered report,
+# not out of a brainstorm. The run reported 203 distinct rejected W1 words. Each
+# candidate was checked against this file, the baseline, technical_names.txt,
+# technical_verbs.txt and abbreviations.txt first, and one that any of those
+# already covered was dropped rather than added twice. Each survivor is then a
+# judgement call on top of the measurement: it is either ordinary English that
+# the aerospace baseline rejects for reasons that do not transfer, or a term a
+# reader of a betting report expects to meet without explanation.
+#
+# Ordinary English the baseline rejects. "came" and "either" are the two largest
+# findings in the whole report. "previous" and "evidence" are the ordinary way to
+# say what the report means; the baseline prefers "prior" and "proof", and a
+# betting report is not an aircraft manual. "recency", "corroboration",
+# "dominance", "profile", "quantitative" and "wasteful" are all standard English
+# words the baseline happens to omit. "flip", "stale", "present", "times",
+# "viable" and "defensive" are ordinary and unremarkable.
+# The sport, and the analysis the report does on it. "attack" and "attackers"
+# because the report describes a side's threat in goals per match; "boxes" for
+# the penalty box; "lineup" and "starters" for team sheets; "creator" and
+# "scorer" for the two attacking roles the commentary names; "signal" and
+# "games" for the profile lines; "encounters" for head-to-head meetings.
+# "insurance", "outright", "streak", "spot", "archetype" and "favourite" are
+# ordinary betting English. ("favourite" is listed beside the existing "favour":
+# they are different words and the report prints both.)
+#
+# A second measurement round added the entries from "absences" to "whole" in the
+# same alphabetical run, 33 words from a lint run over the golden fixture and the
+# synthetic test payload: 150 distinct rejected W1 words across the two, of which
+# these 33 and the 32 in technical_names.txt were approved. The rest were
+# deliberately left rejected, because approving them is the decision this file
+# exists to prevent a list to make for us:
+#
+#   - words another rule already owns, so approving them would silence one rule
+#     and leave the stronger one standing: "zero" (N1 spells numbers in digits),
+#     "pp" (N1 already reports "is an abbreviated unit"), "bar", "bars", "seat",
+#     "banker", "de-vig", "de-vigged" (all in avoid_words.json), and the
+#     possessive clitics "board's", "anyone's" and "market's", which are one word
+#     glued by the tokenizer and belong in tokenize.py, not in a word list;
+#   - symbols and data keys rather than English: "λ", "ρ", "p", "n", "v", "v3",
+#     "vtest", "tol", "dpp", "gate5", "last5". "v" is the sharpest of these: the
+#     linter already approves "vs", which the tokenizer also treats as an
+#     abbreviation, so the finding is the renderer printing "v";
+#   - internal coinages whose only reason for appearing is that the renderer
+#     emitted them without review: "cheaper-margin", "market-fitted",
+#     "data-fitted", "or-side", "priced-eligible", "tail-guarded", "soft-flagged",
+#     "screen-touched", "data-backing", "endpoint-coverage" and the rest of the
+#     gate-name cluster;
+#   - evaluative or self-congratulatory register, which is the wording problem
+#     W1 exists to keep out of a report that otherwise refuses to promise
+#     anything: "confident", "generous", "honesty";
+#   - tipster shorthand, which domain_words.txt rejected on the first pass and
+#     does not reverse now: "combo";
+#   - and ordinary English that is correct as a word but did not fit in this
+#     file, because the 200-entry cap in test_ste_lint.py leaves no room:
+#     "cap", "fifth", "payload", "status", "genuine", "duplicates", "conflicts",
+#     "precedence", "recommendation", "statements", "slice", "single",
+#     "invent", "durable", "exploitable", "max", "legacy", "owner",
+#     "downgrade", "detector", "guard". Those 21 words are the honest cost of
+#     the cap. The real fix is not this file: it is the one PROVENANCE.md
+#     already recommends, which is to point ORACLE_STE_WORDLIST at the ASD
+#     Issue 9 extract and let a real dictionary carry them.
+#
+# Rule 3 work went to technical_names.txt instead, because a term the reader must
+# know to use the report is a technical name and belongs there, not here:
+# "fair", "dispersion", "distribution", "independence", "threshold", "statistic",
+# "base-rate", "regression-to-mean", "high-scoring", "home-field", "data-driven",
+# "near-miss", "watchlist", "hit-rate", "drill-down", "drill-downs", "full-time",
+# "bookable", "builders", "singles", "ledger", "settlement", "integrity",
+# "governance", "manifest", "quarantine", "grade", "health", "index", "label",
+# "null map" and "edge map".
+#
+# "counter-case" is the one rule 3 term left here. A hyphenated technical name
+# becomes a protected token, the protected branch does not set the label flag, and
+# "Counter-case:" stopped being read as a label, so G5 asked for an article in
+# front of it. Approving it here does the same job without protecting it.
+absences
+absent
+aggregate
+aggregated
+alone
+already
+among
+analysis
+any
+archetype
+artifact
+aside
+attack
+attackers
+attend
+attendance
+avoid
+badge
+bank
+blind
+bookmaker
+bookmakers
+both
+boxes
+came
+caption
+card
+cards
+catalogue
+caution
+census
+code
+common
+computer
+confidence
+convert
+corroboration
+counter-case
+coverage
+creator
+daily
+defence
+defense
+defensive
+derive
+derived
+divergence
+document
+dominance
+dominant
+dormant
+draw
+drives
+either
+encounters
+endpoints
+evidence
+exactly
+exist
+fallback
+families
+family
+favour
+favourite
+fewer
+field
+fields
+file
+filled-in
+findings
+fixture
+fixtures
+flag
+flagged
+flags
+flip
+floor
+focus
+games
+goal
+goals
+granular
+guess
+half
+halves
+hand
+higher
+host
+independent
+informational
+instead
+insufficient
+insurance
+just
+kickoff
+larger
+last
+league
+least
+leg
+legs
+lineup
+main
+market
+markets
+match
+midfield
+minutes
+multi-leg
+never
+odds
+omission
+one-market
+outcome
+outrank
+outright
+over
+path
+paths
+penalty
+per
+percent
+percentage
+pick
+pivot
+policy
+poor
+positive
+possession
+present
+previous
+priority
+probability
+product
+profile
+provenance
+quantitative
+quarantined
+quietly
+rather
+real
+recency
+referee
+repoll
+resilience
+rest
+rule
+rules
+running
+sample
+scoreline
+scorer
+scrape
+season
+second
+separate
+separately
+shipped
+sidecar
+signal
+slate
+slip
+slips
+smallest
+snapshot
+soon
+specifier
+spot
+squad
+stale
+standing
+starters
+still
+streak
+striker
+substitution
+sufficient
+support
+team
+teams
+ticket
+tier
+time
+times
+tired
+tiredness
+today
+totals
+under
+untagged
+upstream
+valid
+viable
+vs
+warning
+wasteful
+whether
+whole
+yet

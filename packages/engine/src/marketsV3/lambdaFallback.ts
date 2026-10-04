@@ -205,7 +205,7 @@ export function computeLambdaFallback(input: LambdaFallbackInput): LambdaFallbac
             input.lakeBaselines
           ),
           basis: "hit-rate",
-          label: "priced on season O/U hit-rate inversion (F2)",
+          label: "priced on the season Over/Under rate (F2)",
         };
       }
     }

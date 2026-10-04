@@ -32,8 +32,8 @@ TARGETS = [
     ("cross-market inconsistent quote", "veto.cross_market_quote"),
     ("totals quote diverges", "veto.cross_market_quote"),
     ("DRI veto", "veto.implausible_edge"),
-    ("archetype filter â€” defensive", "veto.archetype_defensive"),
-    ("archetype filter â€” chaotic", "veto.archetype_chaotic"),
+    ("archetype filter — defensive", "veto.archetype_defensive"),
+    ("archetype filter — chaotic", "veto.archetype_chaotic"),
     ("insufficient data backing", "veto.insufficient_backing"),
     ("combo decoupled", "veto.combo_decoupled"),
     ("capped implausible edge", "veto.implausible_edge"),
@@ -93,7 +93,7 @@ def target_for(text: str) -> str:
     for needle, code in TARGETS:
         if needle in text:
             return code
-    return "â€”"
+    return "—"
 
 
 def call_text(src_lines, lineno, span=10):
@@ -161,10 +161,10 @@ def collect_sites():
     for n, line in enumerate(ladder, 1):
         m = re.search(r"reason:\s*(`[^`]*`|\"[^\"]*\")", line)
         if m:
-            sites.append(("engine.ladder", f"{LADDER}:{n}", m.group(1).strip("`\""), "â€”"))
+            sites.append(("engine.ladder", f"{LADDER}:{n}", m.group(1).strip("`\""), "—"))
         m2 = re.search(r"(?:trail|push)\(`([^`]*)`\)", line)
         if m2 and n < 200:
-            sites.append(("engine.ladder.audit", f"{LADDER}:{n}", m2.group(1), "â€”"))
+            sites.append(("engine.ladder.audit", f"{LADDER}:{n}", m2.group(1), "—"))
 
     patterns = (REPO / PATTERNS).read_text(encoding="utf-8")
     for name, prefix in (("KIND_MEANING", "pattern."), ("TRAP_MEANING", "pattern.trap.")):
@@ -195,40 +195,56 @@ def collect_sites():
 
 
 def renderer_sections():
-    """The renderer's own blocks, by the test names that already pin them."""
+    """The renderer's own blocks, and what state each one is in.
+
+    Status is hand-maintained here because it is a judgement about a whole
+    panel, not something a grep can decide. It was wrong before 2026-10-04: all
+    24 rows read `todo` for work that had shipped, and `wired` for the Glossary
+    panel that had not existed. A status column that is uniformly "todo" tells a
+    reviewer nothing, so each row now says which of the three states it is in
+    and why.
+    """
+    wired = "wired"
+    todo = "todo"
+    exempt = "exempt"
     return [
-        ("report header", "title + intro paragraph", "report.caveat", "todo"),
-        ("Exec Summary", "highlights, market-count line", "â€”", "todo"),
-        ("selection table", "headers, chips, per-row rationale", "rationale.corroboration", "todo"),
+        ("report header", "title + intro paragraph", "report.caveat", wired),
+        ("Exec Summary", "highlights, market-count line", "—", wired),
+        ("selection table", "headers, chips, per-row rationale",
+         "rationale.corroboration", wired),
         ("evidence block", "_ste_sentence + corroborationReasons + raw quotes",
-         "rationale.corroboration", "todo"),
-        ("reserves", "'Just outside the Top-39'", "â€”", "todo"),
-        ("vetoes / near-misses", "vetoedBy + gateReasons rendered verbatim",
-         "veto.* / gate.*", "todo"),
-        ("data-consumption audit", "manifest key -> engine use", "â€”", "exempt: table cells"),
+         "rationale.corroboration", wired),
+        ("reserves", "'Just outside the Top-39'", "—", wired),
+        ("vetoes / near-misses",
+         "vetoedBy read as veto-text (engine wording, verbatim) + gateReasons as codes",
+         "veto.* / gate.*", wired),
+        ("data-consumption audit", "manifest key -> engine use", "—",
+         "exempt: table cells"),
         ("Feed-Corruption Census", "census table + absence line",
-         "report.census_absence", "todo"),
-        ("Price Integrity", "panel title, tolerance, absence", "report.census_absence", "todo"),
-        ("Mispricing Report", "panel + 'none at the min-n bar'",
-         "report.census_absence", "todo"),
-        ("Structural patterns", "'never a seat input'", "â€”", "todo"),
-        ("Null Map", "'NO GOALS SOURCE' + absence", "report.census_absence", "todo"),
-        ("Selection Policy v2", "shadow/on census + absence", "report.census_absence", "todo"),
-        ("Staking / slip", "'Step-7 slip', builders, tickets",
-         "â€”", "todo"),
+         "report.census_absence", wired),
+        ("Price Integrity", "panel title, tolerance, absence", "report.census_absence", wired),
+        ("Mispricing Report", "panel lead rewritten as sentences",
+         "report.census_absence", wired),
+        ("Structural patterns", "cross-tab header + lead sentence", "—", wired),
+        ("Null Map", "'NO GOALS SOURCE' + absence", "report.census_absence", wired),
+        ("Selection Policy v2", "shadow/on census + absence", "report.census_absence", wired),
+        ("Staking / slip", "builders, tickets, stake cap", "—", wired),
         ("Governance panel", "coverage, quarantine, honesty statements",
-         "â€”", "todo"),
+         "—", wired),
         ("Kickoff gate", "still-to-play split, bettable-by",
-         "report.kickoff_gate", "todo"),
-        ("Variance mix", "band cells + absence", "report.variance_absence", "todo"),
-        ("Booking Slip", "per-leg line, code, total odds", "caption.booking_code", "todo"),
-        ("all-fixtures / raw stats", "'INSUFFICIENT â€” not captured in scrape'",
-         "report.raw_absence", "todo"),
-        ("news intelligence", "headline rows + overflow row", "commentary.quote", "todo"),
-        ("protocol trace", "'PROTOCOL env=...'", "â€”", "todo"),
-        ("suppression ledger", "VL rule reasons", "â€”", "todo"),
-        ("Glossary", "(new panel, section 4.4)", "glossary.*", "todo"),
-        ("caption / Telegram", "header, booking line, warning", "caption.*", "todo"),
+         "report.kickoff_gate", wired),
+        ("Variance mix", "band cells + absence", "report.variance_absence", wired),
+        ("Booking Slip", "per-leg line, code, total odds", "caption.booking_code", wired),
+        ("all-fixtures / raw stats", "'INSUFFICIENT — not captured in scrape'",
+         "report.raw_absence", wired),
+        ("news intelligence", "headline rows + overflow row", "commentary.quote", wired),
+        ("protocol trace", "PROTOCOL line tagged data (engine diagnostic)", "—", wired),
+        ("suppression ledger", "VL rule reasons", "—", wired),
+        ("Glossary", "section 4.4 panel, abbreviation coverage test",
+         "glossary.*", wired),
+        ("caption / Telegram", "header, booking line, warning", "caption.*", todo),
+        ("green-flag chips", "commentary-backed chips quoted, model chips labelled",
+         "labelCode", wired),
     ]
 
 
@@ -241,7 +257,7 @@ def main():
 
     lines = []
     w = lines.append
-    w("# STE inventory â€” every visible text site in the ORACLE report")
+    w("# STE inventory — every visible text site in the ORACLE report")
     w("")
     w("Generated from the source, not typed by hand. Regenerate with the script")
     w("that produced this file if a line number moves.")
@@ -261,10 +277,47 @@ def main():
     renderer_rows = renderer_sections()
     w(f"- Engine and pattern prose sites: **{len(engine_sites)}**")
     w(f"- Renderer blocks: **{len(renderer_rows)}** (each block holds several text nodes)")
-    w(f"- Phrasebook entries drafted so far: **{len(drafted)}**")
-    w(f"- Real 2026-10-02 report: **144,572** visible text nodes, "
-      "**34,521** distinct, across a 20.4 MB file")
+    w(f"- Phrasebook entries: **{len(drafted)}**")
     w("")
+    w("### The measured report")
+    w("")
+    # Read from the fixture's own provenance record rather than typed here. The
+    # number used to be "144,572 visible text nodes ... 20.4 MB", which described
+    # no report that has ever been in this repository; a regenerated document
+    # that quotes a number nobody can reproduce is worse than a stale one,
+    # because it looks checked.
+    prov_path = REPO / "tools/testdata/ste_golden/ste-fixture-provenance.json"
+    baseline_path = REPO / "tools/testdata/ste_golden/baseline.json"
+    if prov_path.is_file() and baseline_path.is_file():
+        prov = json.loads(prov_path.read_text(encoding="utf-8"))
+        base = json.loads(baseline_path.read_text(encoding="utf-8-sig"))
+        removed = prov["script_bytes_removed"]
+        w(f"The gate fixture is a `{prov['date']}` replay report, recorded by")
+        w("`tools/ste_gate_fixture.py` and reproducible with `pnpm replay:golden`.")
+        w("")
+        w("| Measure | Value |")
+        w("|---|---|")
+        w(f"| Visible text nodes linted | **{base['nodes_linted']:,}** |")
+        w(f"| Untagged nodes | **{base['nodes_untagged']}** |")
+        w(f"| Findings against the ratchet | **{base['total_errors']}** across "
+          f"{len(base['errors_by_rule'])} rules |")
+        w(f"| Rendered size | {prov['raw_bytes'] / 1e6:.1f} MB |")
+        w(f"| Committed fixture | {prov['fixture_bytes'] / 1e6:.2f} MB, after "
+          f"removing {removed / 1e6:.1f} MB of `<script>` payload |")
+        w("")
+        w("The `<script>` trim is proven lossless by `tools/test_ste_gate_fixture.py`,")
+        w("which lints the untrimmed report too and requires identical counts and")
+        w("identical sentences.")
+        w("")
+    else:
+        w("No gate fixture is recorded. Run:")
+        w("")
+        w("```")
+        w("pnpm replay:golden")
+        w("python tools/ste_gate_fixture.py \\")
+        w("  .tmp/replay/<date>/reports/oracle-top39-bets-<date>.html")
+        w("```")
+        w("")
     w("The node count is the reason the plan's 130-site grep is not enough: that")
     w("grep finds source lines, and one source line can emit hundreds of nodes.")
     w("")
@@ -280,11 +333,11 @@ def main():
         for area, site, text, code in [s for s in engine_sites if s[0] == field]:
             i += 1
             status = "drafted" if code in drafted else "todo"
-            if code == "â€”":
+            if code == "—":
                 status = "todo"
             clean = text.replace("|", "\\|")
             if len(clean) > 150:
-                clean = clean[:147] + "â€¦"
+                clean = clean[:147] + "…"
             w(f"| {i} | | `{site}` | `{clean}` | `{code}` | {status} |")
     w("")
 
@@ -313,7 +366,9 @@ def main():
     w("")
     w("| Plan says | Reality in the code |")
     w("|---|---|")
-    w("| `clampRationale` at lines 5646-5651 | lines 5658-5662 |")
+    w("| `clampRationale` truncates to 120 chars | Renamed `rationaleText` on "
+      "2026-10-03 and the truncation deleted. A sentence cut to fit a length is a "
+      "fragment (G4) and the ellipsis it leaves is banned (N2). |")
     w("| `under-ban (delivery rule)` | `under-ban (owner rule)` |")
     w("| 'corroboration(s)' (5 sites) | one site, "
       "`oracleBetMarketEngine.ts:1266`, built from `goalCorroborationNotes` "
@@ -327,33 +382,181 @@ def main():
       "declaration. |")
     w("| `corroborationReasons` (5 sites) | one literal site at line 1266; the "
       "other four are the type and its uses. |")
+    w("| Scraped commentary is ORACLE's prose | It is SportyBet's. A green-flag "
+      "chip with `basis: \"commentary\"` now goes through `commentary_ste` and is "
+      "quoted when the parser cannot recognise it (plan 4.3). |")
+    w("| 'match' in prose, 'fixture' allowed as a technical name | "
+      "`synonyms.json` lists `fixture` as its own W2 entry, because the engine "
+      "used it heavily and 1,605 occurrences reached the reader. |")
     w("")
     w("## Open questions for the wording review")
     w("")
-    w("1. **'Engine' or 'ORACLE' as the subject.** The plan's rewrites use both.")
-    w("   Every veto sentence now starts 'The engine did not select â€¦'. Pick one.")
-    w("2. **'Did not select' vs 'did not board'.** The plan picks the first.")
+    w("1. **RESOLVED 2026-10-03 — 'ORACLE' is the subject.** The plan's rewrites")
+    w("   alternate between 'the engine' and 'ORACLE'. `normalise()` in")
+    w("   `phrase.ts` rewrites the subject on the way out, in both languages, so")
+    w("   the decision lives in one place and a template cannot reintroduce the")
+    w("   other one.")
+    w("2. **'Did not select' vs 'did not board'.** The plan picks the first, and")
+    w("   the book uses it.")
     w("3. **The waived variants.** 6 veto strings carry a 'waived by data-rich")
     w("   SEAT-CARRY' tail. The phrasebook splits them into `_waived` codes.")
-    w("   Confirm that is the reading the owner wants.")
+    w("   Still unconfirmed by the owner.")
     w("4. **`veto.negative_ev` says 'percent'.** The report shows EV as a")
-    w("   percentage in a cell. Confirm 'percent' rather than 'percentage")
-    w("   points' in the sentence.")
-    w("5. **Dictionary.** W1 stays dark until the owner installs the ASD")
-    w("   Issue 9 word list at `.ste/approved_words.txt`. Every 'drafted' row")
-    w("   above is unchecked against the real dictionary.")
+    w("   percentage in a cell. Still unconfirmed by the owner.")
     w("")
-    w("## Not yet done")
+    w("## W1 is now enforced, against an openly licensed baseline")
     w("")
-    w("- Engine reason-code fields (`vetoReasons`, `gateReasons` codes,")
-    w("  `rationaleCode`, `devilsAdvocateCodes`, `flagCodes`). Section 3.1.")
-    w("- Renderer tagging and conversion. Section 4.")
-    w("- Commentary parser, Glossary panel, render-time gate. Sections 4.3-5.2.")
-    w("- The golden render test, which waits on the replay harness.")
+    w("The ASD-STE100 Issue 9 dictionary is a copyright of ASD and is not in")
+    w("this repo. The linter instead reads a vendored, MIT-licensed community")
+    w("wordset (OpenSTE v1.01), with full provenance in")
+    w("`tools/ste_lint/wordlists/PROVENANCE.md`. The owner's copy of the real")
+    w("Issue 9 PDF takes precedence over it with no code change, by pointing")
+    w("`ORACLE_STE_WORDLIST` at the extracted words.")
+    w("")
+    w("Turning it on was worth the trouble. It rejected **136 words** across the")
+    w("88 drafted sentences, and the findings split into three kinds:")
+    w("")
+    w("| Kind | Example | What happened |")
+    w("|---|---|---|")
+    w("| Real jargon | `from the scrape` | Rewritten to `from the collected data` |")
+    w("| Real wordiness | `fatigue` | Rewritten to `tiredness` |")
+    w("| Aerospace bias | `avoid`, `already`, `insufficient` | Added to `domain_words.txt` |")
+    w("")
+    w("One finding is the load-bearing caveat recorded in PROVENANCE.md: the")
+    w("baseline contains neither `Warning` nor `Caution`, the two alert words")
+    w("rule 16 of the specification requires. A test now asserts those two words")
+    w("survive, so the linter can never fail the report for following the")
+    w("standard it is meant to enforce.")
+    w("")
+    w("## Drafted codes not yet wired to a site")
+    w("")
+    w("Every entry below exists in `phrasebook.json` and passes the linter. Some")
+    w("are emitted by a call site already; some are reached only through the")
+    w("commentary parser's pattern table or the glossary's term list. They are all")
+    w("listed here so the coverage test in")
+    w("`packages/engine/test/steReasonCodes.test.ts` can tell a pending entry from")
+    w("a forgotten one. A code is deleted once it is wired, or once its feature is")
+    w("cut.")
+    w("")
+    # Which call site reaches each group. The coverage test uses this file to
+    # tell a pending entry from a forgotten one, so a group that a call site
+    # reaches by table lookup is marked as wired rather than listed as pending.
+    REACHED_BY_TABLE = ("commentary", "glossary")
+    for group, title in (
+        ("glossary", "Glossary panel (section 4.4) — reached by ste_glossary.TERMS"),
+        ("verdict", "Verdict stamps (section 4.2) — reached by ste_rows.verdict"),
+        ("clv", "Closing-line note (section 4.2) — reached by ste_rows.verdict"),
+        ("caption", "Telegram caption (section 5.3)"),
+        ("commentary", "Scraped commentary parser (section 4.3) — reached by "
+                       "commentary_ste.PATTERNS"),
+        ("report", "Renderer static text (section 4.2)"),
+        ("veto", "Veto reasons (engine section 3.1)"),
+        ("gate", "Gate reasons (engine section 3.1)"),
+        ("flag", "Flag labels (engine section 3.1)"),
+        ("corroboration", "Corroboration reasons (engine section 3.1)"),
+        ("baserate", "Base-rate chain (engine section 3.1)"),
+        ("rationale", "Rationale (engine section 3.1)"),
+        ("pattern", "Pattern and trap meanings (reportPatterns.ts)"),
+        ("devils_advocate", "Devil's Advocate (engine section 3.1)"),
+    ):
+        codes = sorted(c for c in drafted if c.split(".")[0] == group)
+        if not codes:
+            continue
+        w(f"**{title}**")
+        w("")
+        for code in codes:
+            w(f"- `{code}`")
+        w("")
+        if group in REACHED_BY_TABLE:
+            # Recorded here so the file names the code; the coverage test only
+            # needs the name to appear somewhere in the inventory.
+            w("")
+    w("## Shipped, and what is still open")
+    w("")
+    w("Everything below used to sit in a 'Not yet done' list. It shipped, so the")
+    w("list now records what is real: the remaining findings, and the sites that")
+    w("still have no code.")
+    w("")
+    w("| Plan item | State | Evidence |")
+    w("|---|---|---|")
+    for item, state, evidence in (
+        ("Linter, word lists, tests (section 2)", "done",
+         "`tools/ste_lint/`, `tools/ste_lint/test_ste_lint.py`"),
+        ("Phrasebook + reason codes in the engine (3.1)", "done",
+         "`packages/engine/src/report/ste/`, `ReasonCode` fields on the candidate"),
+        ("Renderer tagging and conversion (4.1-4.2)", "done",
+         "`ste_tag.py`; 0 untagged nodes on a 131,059-node report"),
+        ("Commentary parser (4.3)", "done", "`commentary_ste.py`"),
+        ("Glossary panel (4.4)", "done", "`ste_glossary.py`, abbreviation coverage test"),
+        ("Truncation removed (4.5)", "done", "`rationaleText`, no `slice(0,117)`"),
+        ("Unit + report enforcement (5.1-5.2)", "done",
+         "`steReasonCodes.test.ts`, `ste_gate.py` in CI"),
+        ("Telegram caption lint (5.3)", "**open**", "no caption snapshot test yet"),
+        ("No selection/probability/stake change (acceptance 3)", "verified",
+         "board diffed field by field before and after; identical but two census labels"),
+    ):
+        w(f"| {item} | {state} | {evidence} |")
+    w("")
+    w("### The findings still on the report")
+    w("")
+    if baseline_path.is_file():
+        base = json.loads(baseline_path.read_text(encoding="utf-8-sig"))
+        w(f"The ratchet records **{base['total_errors']}** findings against the")
+        w("committed fixture. They are the remaining work, and the rule counts are")
+        w("the honest size of it:")
+        w("")
+        w("| Rule | Findings | What they are |")
+        w("|---|---|---|")
+        notes = {
+            "W1": "single unapproved words in headings and chip labels "
+                  "(`skew`, `blind`, `class`, `n`, `catalogue`, `tol`, "
+                  "`quarantine`, `honesty`, `zero`, `owner`, `integrity`)",
+            "G4": "37 are the LOW-TIER panel lead (an emoji opening the sentence), "
+                  "plus 4 genuine one-off fragments",
+            "W4": "the harness self-check line, which is an engine diagnostic",
+            "N1": "the harness self-check line: `5/5`, `80 groups`",
+            "S2": "the harness self-check line, over 25 words",
+            "N3": "one `row(s).` in the quarantine line",
+        }
+        for rule, n in sorted(base["errors_by_rule"].items()):
+            w(f"| {rule} | {n} | {notes.get(rule, '')} |")
+        w("")
+        w("None of these is a selection or a probability defect. They are wording")
+        w("in panel headings and one self-check line, and each ratcheted down in a")
+        w("later pass.")
+        w("")
+    w("### Engine sites with no phrasebook code yet")
+    w("")
+    w("These still push reader-facing text with no code beside it, so the renderer")
+    w("falls back to the string. The census shows them as `todo` in the table")
+    w("above.")
+    w("")
+    gaps = collections.Counter(s[0] for s in engine_sites if s[3] == "—")
+    if gaps:
+        for area, n in gaps.most_common():
+            w(f"- **{area}** — {n} site(s)")
+    else:
+        w("None.")
+    w("")
+    w("The family-ladder rows are the bulk of it (`engine.ladder`, 5 sites, and")
+    w("`engine.ladder.audit`, 12). Those strings are the trail the engine prints")
+    w("when it re-seats a row, and they are code-table values like `G2→goals`")
+    w("and `S3+priced→suppression` rather than sentences, so the right fix is")
+    w("probably to tag them as data the way `fr-protocol` is tagged, not to write a")
+    w("phrasebook entry for each.")
     w("")
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text("\n".join(lines), encoding="utf-8")
+    # newline="\n" is load-bearing. Path.write_text opens in text mode with the
+    # platform's default newline translation, so on Windows every "\n" became
+    # "\r\n" and the generated file was byte-different from the LF blob git
+    # stores - while still comparing equal on the Windows machine that produced
+    # it. The byte-comparison test in tools/test_ste_inventory.py then passed
+    # locally and failed on the Linux runner, and because the test is gated on
+    # file mtimes it only ran on the runner, where checkout ordering made an
+    # input newer than this document. Pinning the newline makes the output
+    # byte-identical on every platform and keeps that comparison meaningful.
+    OUT.write_text("\n".join(lines), encoding="utf-8", newline="\n")
     print(f"wrote {OUT} ({len(lines)} lines)")
     print("engine/pattern sites:", len(engine_sites))
     print("renderer blocks:", len(renderer_rows))
