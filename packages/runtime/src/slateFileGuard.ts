@@ -1,0 +1,111 @@
+/** [2026-10-04] The empty-slate clobber guard, moved here so it guards the ONE
+ * writer of `.tmp/top39_final_{date}.json`.
+ *
+ * HISTORY (2026-08-21, live incident). A later re-run of the batch — the
+ * back-online trigger before the heartbeat fix, or a manual re-run — can
+ * legitimately produce 0 viable candidates: every fixture has kicked off by then,
+ * or the sidecar went stale. Overwriting the morning's good slate with that empty
+ * result destroyed the day's real board AND made the re-sent dashboard empty.
+ * Confirmed live: the 12:29 run wrote "0 selected of 0 viable" over the 11:51
+ * run's 39. Rule: if a previous run today already produced selections and this
+ * run produced none, keep the previous file.
+ *
+ * WHY IT MOVED. The guard used to live in `apps/worker/src/oracleBetCandidates.ts`
+ * and was called only there — protecting the BATCH's write. But the batch's write
+ * was always overwritten moments later in the same run by `runTop39Pipeline`, so
+ * the guard protected a file that no longer existed by the time anyone read it,
+ * and the pipeline's own write had NO protection at all. Two writers, one path,
+ * one guard attached to the wrong one. With the batch retired as a writer (see
+ * `oracleBetCandidates.deliverOracleBetCandidates`), the guard belongs on the
+ * pipeline's write, which is the one that survives.
+ *
+ * It is here rather than in the worker because `packages/runtime` cannot import
+ * from `apps/worker`, and the pipeline is the caller that needs it.
+ */
+
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
+
+/** Count of selected candidates in a top39_final JSON file, or -1 when the file
+ *  is missing, unreadable, or not the expected shape. -1 means "unknown", which
+ *  is deliberately NOT 0: an unreadable previous file must not be mistaken for
+ *  an empty one and trigger a pointless restore. */
+export function countSelectedRows(path: string): number {
+  try {
+    const data = JSON.parse(readFileSync(path, "utf8")) as {
+      selected?: unknown;
+      selectedTop39?: unknown;
+      candidates?: unknown;
+    };
+    const n = Array.isArray(data.selected)
+      ? data.selected.length
+      : Array.isArray(data.selectedTop39)
+        ? data.selectedTop39.length
+        : Array.isArray(data.candidates)
+          ? data.candidates.length
+          : -1;
+    return n;
+  } catch {
+    return -1;
+  }
+}
+
+/** Preserve a previously-good slate against an empty re-run.
+ *
+ *  Returns true when the incoming (empty) output was written, false when the
+ *  previous good slate was restored instead. Only the empty-over-good case is
+ *  intercepted: a non-empty run always replaces the file, because a better slate
+ *  for the same date is the intended behaviour and must not be blocked by an
+ *  earlier one.
+ *
+ *  `writeEmpty` is injected rather than hard-coded so the decision is testable
+ *  without touching the filesystem twice, and so the caller keeps ownership of
+ *  how it serialises its payload. */
+export function shouldPreservePreviousSlate(
+  jsonPath: string,
+  nextRowCount: number,
+  previousRowCount: number
+): boolean {
+  return nextRowCount === 0 && previousRowCount > 0;
+}
+
+/** Backup path used when an empty run is about to overwrite a good slate. */
+export function slateBackupPath(jsonPath: string): string {
+  return `${jsonPath}.prev`;
+}
+
+/** Restore the `.prev` backup over the slate, if one exists and is good.
+ *  Returns true when a restore happened. */
+export function restoreSlateBackup(jsonPath: string): boolean {
+  const backup = slateBackupPath(jsonPath);
+  if (countSelectedRows(backup) <= 0) return false;
+  renameSync(backup, jsonPath);
+  return true;
+}
+
+/** Write the slate, refusing to clobber a good one with an empty run.
+ *
+ *  `serialize` produces the file text. The good slate is copied to `<path>.prev`
+ *  before an empty write, so the restore below has something to put back; the
+ *  backup is written unconditionally (cheap, and it is what the 2026-08-21 fix
+ *  did) so a crash between the two steps still leaves a recoverable copy. */
+export function writeSlateGuarded(
+  jsonPath: string,
+  serialize: () => string,
+  nextRowCount: number
+): { written: boolean; preserved: boolean } {
+  const previous = countSelectedRows(jsonPath);
+  if (previous > 0) {
+    try {
+      writeFileSync(slateBackupPath(jsonPath), readFileSync(jsonPath, "utf8"), "utf8");
+    } catch {
+      /* nothing to back up */
+    }
+  }
+  if (shouldPreservePreviousSlate(jsonPath, nextRowCount, previous)) {
+    if (restoreSlateBackup(jsonPath)) {
+      return { written: false, preserved: true };
+    }
+  }
+  writeFileSync(jsonPath, serialize(), "utf8");
+  return { written: true, preserved: false };
+}

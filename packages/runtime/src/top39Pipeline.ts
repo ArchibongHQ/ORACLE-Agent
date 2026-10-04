@@ -58,6 +58,7 @@ import {
 import { kickoffGateCensus, stampKickoffGateRow } from "./kickoffGate.js";
 import { buildLearningRows } from "./learningLoop.js";
 import { SPORTYBET_SIDECAR_PATH } from "./selectFixtures.js";
+import { writeSlateGuarded } from "./slateFileGuard.js";
 import { buildSlipPolicy, buildSlipTicketPicks, resolveSlipPolicyMode } from "./slipPolicy.js";
 import {
   deterministicSample,
@@ -1613,7 +1614,24 @@ export async function runTop39Pipeline(
       detail: e.detail ?? null,
     })),
   };
-  writeFileSync(jsonPath, JSON.stringify(payload, null, 2));
+
+  // [2026-10-04] The pipeline is now the ONLY writer of this file (the worker
+  // batch's competing write is retired), so the 2026-08-21 empty-slate clobber
+  // guard moves here — it used to sit on the batch's write, which this same run
+  // overwrote moments later, leaving this write unprotected. A re-run that finds
+  // every fixture kicked off (or a stale sidecar) produces 0 rows; that must not
+  // overwrite a good board from earlier the same day.
+  const slateWrite = writeSlateGuarded(
+    jsonPath,
+    () => JSON.stringify(payload, null, 2),
+    boardRows.length
+  );
+  if (slateWrite.preserved) {
+    process.stdout.write(
+      `[pipeline] SLATE PRESERVED — this run produced 0 rows and an earlier good slate ` +
+        `for ${date} was kept (empty-slate clobber guard, 2026-08-21)\n`
+    );
+  }
 
   // Immutable archive — the settlement seeder joins against THIS, never the
   // overwriteable primary (the Aug-28 pre-settlement artifact was lost).
@@ -2182,9 +2200,18 @@ export async function runTop39Pipeline(
   // The caption + the four codes ride the BOARD artifact too, so the acceptance
   // oracle (tools/test_golden_acceptance.py) and the HTML renderer read the
   // same string the owner will read on Telegram.
-  writeFileSync(
+  // [2026-10-04] Guarded for the same reason as the write above. This second
+  // write re-persists the board with the caption, the NO-BET state and the four
+  // slip codes attached, so the acceptance oracle and the renderer read the same
+  // string the owner sees on Telegram. It is a separate statement because the
+  // renderer consumes the first write in between — but it lands on the SAME
+  // path, so an unguarded write here would quietly undo the empty-slate
+  // protection applied above: the good slate would be restored and then
+  // immediately overwritten with the empty payload.
+  writeSlateGuarded(
     jsonPath,
-    JSON.stringify({ ...payload, delivery: { caption, noBet, slipPolicy } }, null, 2)
+    () => JSON.stringify({ ...payload, delivery: { caption, noBet, slipPolicy } }, null, 2),
+    boardRows.length
   );
 
   return {
