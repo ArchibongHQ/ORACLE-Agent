@@ -337,7 +337,12 @@ def derived_fair(
     return {k: derived.get(k, fair[k]) for k in keys}
 
 
-def analyze_fixture(ev: dict, now: datetime) -> dict | None:
+def analyze_fixture(ev: dict, now: datetime, keep_vetoed: bool = False) -> dict | None:
+    """[2026-10-04 P8] ``keep_vetoed=True`` (used by ``run.py``, the one-engine
+    orchestrator) ALSO returns the priced entries ``_gate_notes`` vetoed, under
+    ``vetoed_entries`` (each keeps its ``gates`` list), plus the fixture's model
+    (``model``: FT score grid, 1X2, O2.5, lambdas) so the new gates re-judge
+    them. Default False: output is byte-for-byte the legacy shape."""
     ko_raw = ev.get("kickoff_utc")
     try:
         ko = datetime.fromisoformat(str(ko_raw).replace("Z", "+00:00"))
@@ -382,6 +387,7 @@ def analyze_fixture(ev: dict, now: datetime) -> dict | None:
     heavy_superior = lam_ratio >= 2.2
 
     candidates: list[dict] = []
+    vetoed_entries: list[dict] = []
     vetoes = 0
     # v4.1 Phase 2: 1X2 reference for derived DC/DNB fairs. DC outcomes
     # overlap (1X/12/X2 share results) so own-market normalization invents
@@ -566,10 +572,12 @@ def analyze_fixture(ev: dict, now: datetime) -> dict | None:
             }
             if notes:
                 vetoes += 1
+                if keep_vetoed:
+                    vetoed_entries.append(entry)
             else:
                 candidates.append(entry)
 
-    return {"status": "ANALYZED", "home": teams[0], "away": teams[1], "league": ev.get("league"),
+    out = {"status": "ANALYZED", "home": teams[0], "away": teams[1], "league": ev.get("league"),
             "kickoffUtc": ko_raw, "markets": len(markets), "fields": fields,
             "lambda": {"lh": round(lams["lh"], 3), "la": round(lams["la"], 3)},
             "sources": sorted(lams["sources"].keys()), "stability": round(stab, 4),
@@ -579,6 +587,13 @@ def analyze_fixture(ev: dict, now: datetime) -> dict | None:
             # quote it (and the audit can replay which mode admitted a Draw).
             "drawValue": draw_value,
             "drawValueMode": draw_value_mode()}
+    if keep_vetoed:
+        out["vetoed_entries"] = vetoed_entries
+        out["model"] = {"ft": dict(grid.ft), "res": tuple(res_ft), "o25": o25,
+                        "heavySuperior": heavy_superior, "drawSelected": draw_selected,
+                        "lh": lams["lh"], "la": lams["la"], "mu": lams["mu"],
+                        "hasRealXg": bool(lams["has_real_xg"])}
+    return out
 
 
 def _suspension_counts() -> dict:

@@ -24,6 +24,7 @@ vi.mock("@oracle/runtime", () => ({
   runCommentBarInstruction: (...a: unknown[]) => mockRunCommentBarInstruction(...a),
   loadSportyBetIndex: (...a: unknown[]) => mockLoadSportyBetIndex(...a),
   runOracleBetMarketSlate: (...a: unknown[]) => mockRunSlate(...a),
+  runDisplaySlate: async (a: { tsRun: () => unknown }) => a.tsRun(),
   SPORT_TO_LEAGUE: { soccer_epl: "Premier League", soccer_spain_la_liga: "La Liga" },
   ORACLE_PRIORITY_LEAGUES: ["Championship"],
   GOALS_RICH_LEAGUES: ["Eredivisie"],

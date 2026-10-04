@@ -29,6 +29,7 @@ import {
   generateAndWriteFixtureWorkbook,
   LEAGUE_TO_SPORT,
   loadSportyBetIndex,
+  runDisplaySlate,
   runOracleBetMarketSlate,
   runTop39Pipeline,
   SHARP_ODDS_STORAGE_KEY,
@@ -783,7 +784,13 @@ export async function sendDailyFixtureReport(): Promise<void> {
         // summarizeGreenFlags/rankBetCandidates path. selectedTop39 rows adapt
         // onto the BetCandidate shape so summarizeTopPicks/buildTopBankers keep
         // working unchanged.
-        const slate = runOracleBetMarketSlate(index.events, { date: today });
+        // [2026-10-04 P8] Through the engine facade (display-only, ts mode — the
+        // caption summary has no engine inputs file; the DELIVERED board is the
+        // one runTop39Pipeline decides under ORACLE_ENGINE).
+        const slate = await runDisplaySlate({
+          date: today,
+          tsRun: () => runOracleBetMarketSlate(index.events, { date: today }),
+        });
         const adapted = slate.selectedTop39.map((c) => ({
           home: c.home,
           away: c.away,

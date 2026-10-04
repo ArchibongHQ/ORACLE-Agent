@@ -1,1059 +1,1059 @@
 {
- "source": ".tmp/fixtures/sportybet_2026-10-03.golden.json (scraped_at 2026-10-03T18:16:56Z), event sr:match:72523958 only; allMarkets trimmed to ids 1,10,11,12,13,14,16,18; stats.commentary dropped",
- "event": {
-  "eventId": "sr:match:72523958",
-  "home": "La Roche Vendee Football",
-  "away": "SC Aubagne Air Bel",
-  "league": "Ligue 3",
-  "leagueId": "sr:tournament:183",
-  "kickoff_utc": "2026-10-03T18:45:00Z",
-  "marketCount": 199,
-  "odds": {
-   "1x2": {
-    "home": "1.77",
-    "draw": "3.70",
-    "away": "4.30"
-   },
-   "ou15": {
-    "over": "1.28",
-    "under": "3.60"
-   },
-   "ou25": {
-    "over": "1.85",
-    "under": "1.92"
-   },
-   "ou35": {
-    "over": "3.10",
-    "under": "1.36"
-   },
-   "tt_home_05": {
-    "over": "1.17",
-    "under": "4.50"
-   },
-   "tt_away_05": {
-    "over": "1.49",
-    "under": "2.45"
-   },
-   "btts": {
-    "yes": "1.76",
-    "no": "1.92"
-   },
-   "dc": {
-    "12": "1.26",
-    "1x": "1.21",
-    "x2": "1.89"
-   },
-   "dnb": {
-    "home": "1.32",
-    "away": "3.10"
-   },
-   "ah": {
-    "line": -0.5,
-    "home": "1.75",
-    "away": "2.00"
-   },
-   "ahLadder": {
-    "-2.5": {
-     "home": "5.80",
-     "away": "1.11"
-    },
-    "-1.5": {
-     "home": "3.00",
-     "away": "1.36"
-    },
-    "-0.5": {
-     "home": "1.75",
-     "away": "2.00"
-    },
-    "0.5": {
-     "home": "1.22",
-     "away": "4.00"
-    }
-   },
-   "half": {
-    "win_either_half": {
-     "home": {
-      "yes": "1.39",
-      "no": "2.55"
-     },
-     "away": {
-      "yes": "2.35",
-      "no": "1.46"
-     }
-    },
-    "both_halves_ou": {
-     "1.5": {
-      "over": "4.90",
-      "under": "2.45"
-     }
-    },
-    "ht_ou": {
-     "1": {
-      "over": "1.75",
-      "under": "1.97"
-     },
-     "2": {
-      "over": "4.90",
-      "under": "1.14"
-     },
-     "0.5": {
-      "over": "1.36",
-      "under": "2.90"
-     },
-     "1.5": {
-      "over": "2.60",
-      "under": "1.44"
-     },
-     "2.5": {
-      "over": "5.90",
-      "under": "1.10"
-     }
-    },
-    "h2_ou": {
-     "1": {
-      "over": "1.41",
-      "under": "2.70"
-     },
-     "2": {
-      "over": "3.33",
-      "under": "1.28"
-     },
-     "0.5": {
-      "over": "1.22",
-      "under": "3.80"
-     },
-     "1.5": {
-      "over": "2.05",
-      "under": "1.69"
-     },
-     "2.5": {
-      "over": "4.25",
-      "under": "1.18"
-     }
-    },
-    "ht_team_ou": {
-     "home": {
-      "0.5": {
-       "over": "1.70",
-       "under": "1.95"
+  "source": ".tmp/fixtures/sportybet_2026-10-03.golden.json (scraped_at 2026-10-03T18:16:56Z), event sr:match:72523958 only; allMarkets trimmed to ids 1,10,11,12,13,14,16,18; stats.commentary dropped",
+  "event": {
+    "eventId": "sr:match:72523958",
+    "home": "La Roche Vendee Football",
+    "away": "SC Aubagne Air Bel",
+    "league": "Ligue 3",
+    "leagueId": "sr:tournament:183",
+    "kickoff_utc": "2026-10-03T18:45:00Z",
+    "marketCount": 199,
+    "odds": {
+      "1x2": {
+        "home": "1.77",
+        "draw": "3.70",
+        "away": "4.30"
       },
-      "1.5": {
-       "over": "4.20",
-       "under": "1.16"
+      "ou15": {
+        "over": "1.28",
+        "under": "3.60"
       },
-      "2.5": {
-       "over": "8.60",
-       "under": "1.02"
+      "ou25": {
+        "over": "1.85",
+        "under": "1.92"
+      },
+      "ou35": {
+        "over": "3.10",
+        "under": "1.36"
+      },
+      "tt_home_05": {
+        "over": "1.17",
+        "under": "4.50"
+      },
+      "tt_away_05": {
+        "over": "1.49",
+        "under": "2.45"
+      },
+      "btts": {
+        "yes": "1.76",
+        "no": "1.92"
+      },
+      "dc": {
+        "12": "1.26",
+        "1x": "1.21",
+        "x2": "1.89"
+      },
+      "dnb": {
+        "home": "1.32",
+        "away": "3.10"
+      },
+      "ah": {
+        "line": -0.5,
+        "home": "1.75",
+        "away": "2.00"
+      },
+      "ahLadder": {
+        "-2.5": {
+          "home": "5.80",
+          "away": "1.11"
+        },
+        "-1.5": {
+          "home": "3.00",
+          "away": "1.36"
+        },
+        "-0.5": {
+          "home": "1.75",
+          "away": "2.00"
+        },
+        "0.5": {
+          "home": "1.22",
+          "away": "4.00"
+        }
+      },
+      "half": {
+        "win_either_half": {
+          "home": {
+            "yes": "1.39",
+            "no": "2.55"
+          },
+          "away": {
+            "yes": "2.35",
+            "no": "1.46"
+          }
+        },
+        "both_halves_ou": {
+          "1.5": {
+            "over": "4.90",
+            "under": "2.45"
+          }
+        },
+        "ht_ou": {
+          "1": {
+            "over": "1.75",
+            "under": "1.97"
+          },
+          "2": {
+            "over": "4.90",
+            "under": "1.14"
+          },
+          "0.5": {
+            "over": "1.36",
+            "under": "2.90"
+          },
+          "1.5": {
+            "over": "2.60",
+            "under": "1.44"
+          },
+          "2.5": {
+            "over": "5.90",
+            "under": "1.10"
+          }
+        },
+        "h2_ou": {
+          "1": {
+            "over": "1.41",
+            "under": "2.70"
+          },
+          "2": {
+            "over": "3.33",
+            "under": "1.28"
+          },
+          "0.5": {
+            "over": "1.22",
+            "under": "3.80"
+          },
+          "1.5": {
+            "over": "2.05",
+            "under": "1.69"
+          },
+          "2.5": {
+            "over": "4.25",
+            "under": "1.18"
+          }
+        },
+        "ht_team_ou": {
+          "home": {
+            "0.5": {
+              "over": "1.70",
+              "under": "1.95"
+            },
+            "1.5": {
+              "over": "4.20",
+              "under": "1.16"
+            },
+            "2.5": {
+              "over": "8.60",
+              "under": "1.02"
+            }
+          },
+          "away": {
+            "0.5": {
+              "over": "2.45",
+              "under": "1.44"
+            },
+            "1.5": {
+              "over": "7.30",
+              "under": "1.04"
+            },
+            "2.5": {
+              "over": "9.90",
+              "under": "1.01"
+            }
+          }
+        },
+        "h2_team_ou": {
+          "home": {
+            "0.5": {
+              "over": "1.52",
+              "under": "2.25"
+            },
+            "1.5": {
+              "over": "3.33",
+              "under": "1.25"
+            },
+            "2.5": {
+              "over": "7.30",
+              "under": "1.04"
+            }
+          },
+          "away": {
+            "0.5": {
+              "over": "2.10",
+              "under": "1.61"
+            },
+            "1.5": {
+              "over": "5.90",
+              "under": "1.08"
+            },
+            "2.5": {
+              "over": "9.60",
+              "under": "1.01"
+            }
+          }
+        }
+      },
+      "combo": {
+        "1x2_btts": {
+          "home_yes": "3.60",
+          "home_no": "2.90",
+          "draw_yes": "4.70",
+          "draw_no": "11.50",
+          "away_yes": "8.00",
+          "away_no": "7.60"
+        },
+        "ou_btts": {
+          "2.5": {
+            "over_yes": "2.15",
+            "under_yes": "6.75",
+            "over_no": "7.60",
+            "under_no": "2.30"
+          }
+        },
+        "1x2_ou": {
+          "1.5": {
+            "home_under": "7.40",
+            "home_over": "2.05",
+            "draw_under": "11.50",
+            "draw_over": "4.60",
+            "away_under": "13.00",
+            "away_over": "5.60"
+          },
+          "2.5": {
+            "home_under": "4.10",
+            "home_over": "2.65",
+            "draw_under": "4.40",
+            "draw_over": "13.00",
+            "away_under": "8.70",
+            "away_over": "7.10"
+          },
+          "3.5": {
+            "home_under": "2.45",
+            "home_over": "4.70",
+            "draw_under": "4.40",
+            "draw_over": "13.00",
+            "away_under": "5.20",
+            "away_over": "16.00"
+          },
+          "4.5": {
+            "home_under": "2.00",
+            "home_over": "8.10",
+            "draw_under": "3.50",
+            "draw_over": "71.00",
+            "away_under": "4.50",
+            "away_over": "26.00"
+          }
+        }
+      },
+      "allMarkets": [
+        {
+          "id": "1",
+          "name": "1X2",
+          "desc": "1X2",
+          "group": "Main",
+          "specifier": null,
+          "outcomes": [
+            {
+              "id": "1",
+              "desc": "Home",
+              "odds": "1.77"
+            },
+            {
+              "id": "2",
+              "desc": "Draw",
+              "odds": "3.70"
+            },
+            {
+              "id": "3",
+              "desc": "Away",
+              "odds": "4.30"
+            }
+          ]
+        },
+        {
+          "id": "18",
+          "name": "Over/Under",
+          "desc": "Over/Under",
+          "group": "Main",
+          "specifier": "total=1",
+          "outcomes": [
+            {
+              "id": "12",
+              "desc": "Over 1",
+              "odds": "1.06"
+            },
+            {
+              "id": "13",
+              "desc": "Under 1",
+              "odds": "8.30"
+            }
+          ]
+        },
+        {
+          "id": "18",
+          "name": "Over/Under",
+          "desc": "Over/Under",
+          "group": "Main",
+          "specifier": "total=2",
+          "outcomes": [
+            {
+              "id": "12",
+              "desc": "Over 2",
+              "odds": "1.42"
+            },
+            {
+              "id": "13",
+              "desc": "Under 2",
+              "odds": "2.80"
+            }
+          ]
+        },
+        {
+          "id": "18",
+          "name": "Over/Under",
+          "desc": "Over/Under",
+          "group": "Main",
+          "specifier": "total=3",
+          "outcomes": [
+            {
+              "id": "12",
+              "desc": "Over 3",
+              "odds": "2.45"
+            },
+            {
+              "id": "13",
+              "desc": "Under 3",
+              "odds": "1.53"
+            }
+          ]
+        },
+        {
+          "id": "18",
+          "name": "Over/Under",
+          "desc": "Over/Under",
+          "group": "Main",
+          "specifier": "total=4",
+          "outcomes": [
+            {
+              "id": "12",
+              "desc": "Over 4",
+              "odds": "5.00"
+            },
+            {
+              "id": "13",
+              "desc": "Under 4",
+              "odds": "1.16"
+            }
+          ]
+        },
+        {
+          "id": "18",
+          "name": "Over/Under",
+          "desc": "Over/Under",
+          "group": "Main",
+          "specifier": "total=1.5",
+          "outcomes": [
+            {
+              "id": "12",
+              "desc": "Over 1.5",
+              "odds": "1.28"
+            },
+            {
+              "id": "13",
+              "desc": "Under 1.5",
+              "odds": "3.60"
+            }
+          ]
+        },
+        {
+          "id": "18",
+          "name": "Over/Under",
+          "desc": "Over/Under",
+          "group": "Main",
+          "specifier": "total=2.5",
+          "outcomes": [
+            {
+              "id": "12",
+              "desc": "Over 2.5",
+              "odds": "1.85"
+            },
+            {
+              "id": "13",
+              "desc": "Under 2.5",
+              "odds": "1.92"
+            }
+          ]
+        },
+        {
+          "id": "18",
+          "name": "Over/Under",
+          "desc": "Over/Under",
+          "group": "Main",
+          "specifier": "total=3.5",
+          "outcomes": [
+            {
+              "id": "12",
+              "desc": "Over 3.5",
+              "odds": "3.10"
+            },
+            {
+              "id": "13",
+              "desc": "Under 3.5",
+              "odds": "1.36"
+            }
+          ]
+        },
+        {
+          "id": "10",
+          "name": "Double Chance",
+          "desc": "Double Chance",
+          "group": "Main",
+          "specifier": null,
+          "outcomes": [
+            {
+              "id": "9",
+              "desc": "Home or Draw",
+              "odds": "1.21"
+            },
+            {
+              "id": "10",
+              "desc": "Home or Away",
+              "odds": "1.26"
+            },
+            {
+              "id": "11",
+              "desc": "Draw or Away",
+              "odds": "1.89"
+            }
+          ]
+        },
+        {
+          "id": "14",
+          "name": "Handicap",
+          "desc": "Handicap 0:1",
+          "group": "Main",
+          "specifier": "hcp=0:1",
+          "outcomes": [
+            {
+              "id": "1711",
+              "desc": "Home (0:1)",
+              "odds": "3.00"
+            },
+            {
+              "id": "1712",
+              "desc": "Draw (0:1)",
+              "odds": "3.75"
+            },
+            {
+              "id": "1713",
+              "desc": "Away (0:1)",
+              "odds": "1.99"
+            }
+          ]
+        },
+        {
+          "id": "14",
+          "name": "Handicap",
+          "desc": "Handicap 0:2",
+          "group": "Main",
+          "specifier": "hcp=0:2",
+          "outcomes": [
+            {
+              "id": "1711",
+              "desc": "Home (0:2)",
+              "odds": "6.25"
+            },
+            {
+              "id": "1712",
+              "desc": "Draw (0:2)",
+              "odds": "5.10"
+            },
+            {
+              "id": "1713",
+              "desc": "Away (0:2)",
+              "odds": "1.34"
+            }
+          ]
+        },
+        {
+          "id": "14",
+          "name": "Handicap",
+          "desc": "Handicap 0:3",
+          "group": "Main",
+          "specifier": "hcp=0:3",
+          "outcomes": [
+            {
+              "id": "1711",
+              "desc": "Home (0:3)",
+              "odds": "14.00"
+            },
+            {
+              "id": "1712",
+              "desc": "Draw (0:3)",
+              "odds": "8.25"
+            },
+            {
+              "id": "1713",
+              "desc": "Away (0:3)",
+              "odds": "1.10"
+            }
+          ]
+        },
+        {
+          "id": "14",
+          "name": "Handicap",
+          "desc": "Handicap 1:0",
+          "group": "Main",
+          "specifier": "hcp=1:0",
+          "outcomes": [
+            {
+              "id": "1711",
+              "desc": "Home (1:0)",
+              "odds": "1.20"
+            },
+            {
+              "id": "1712",
+              "desc": "Draw (1:0)",
+              "odds": "5.80"
+            },
+            {
+              "id": "1713",
+              "desc": "Away (1:0)",
+              "odds": "10.50"
+            }
+          ]
+        },
+        {
+          "id": "14",
+          "name": "Handicap",
+          "desc": "Handicap 2:0",
+          "group": "Main",
+          "specifier": "hcp=2:0",
+          "outcomes": [
+            {
+              "id": "1711",
+              "desc": "Home (2:0)",
+              "odds": "1.04"
+            },
+            {
+              "id": "1712",
+              "desc": "Draw (2:0)",
+              "odds": "9.90"
+            },
+            {
+              "id": "1713",
+              "desc": "Away (2:0)",
+              "odds": "26.00"
+            }
+          ]
+        },
+        {
+          "id": "16",
+          "name": "Handicap",
+          "desc": "Asian Handicap -2.5",
+          "group": "Main",
+          "specifier": "hcp=-2.5",
+          "outcomes": [
+            {
+              "id": "1714",
+              "desc": "Home (-2.5)",
+              "odds": "5.80"
+            },
+            {
+              "id": "1715",
+              "desc": "Away (+2.5)",
+              "odds": "1.11"
+            }
+          ]
+        },
+        {
+          "id": "16",
+          "name": "Handicap",
+          "desc": "Asian Handicap -1.5",
+          "group": "Main",
+          "specifier": "hcp=-1.5",
+          "outcomes": [
+            {
+              "id": "1714",
+              "desc": "Home (-1.5)",
+              "odds": "3.00"
+            },
+            {
+              "id": "1715",
+              "desc": "Away (+1.5)",
+              "odds": "1.36"
+            }
+          ]
+        },
+        {
+          "id": "16",
+          "name": "Handicap",
+          "desc": "Asian Handicap -0.5",
+          "group": "Main",
+          "specifier": "hcp=-0.5",
+          "outcomes": [
+            {
+              "id": "1714",
+              "desc": "Home (-0.5)",
+              "odds": "1.75"
+            },
+            {
+              "id": "1715",
+              "desc": "Away (+0.5)",
+              "odds": "2.00"
+            }
+          ]
+        },
+        {
+          "id": "16",
+          "name": "Handicap",
+          "desc": "Asian Handicap 0.5",
+          "group": "Main",
+          "specifier": "hcp=0.5",
+          "outcomes": [
+            {
+              "id": "1714",
+              "desc": "Home (+0.5)",
+              "odds": "1.22"
+            },
+            {
+              "id": "1715",
+              "desc": "Away (-0.5)",
+              "odds": "4.00"
+            }
+          ]
+        },
+        {
+          "id": "11",
+          "name": "Draw No Bet",
+          "desc": "Draw No Bet",
+          "group": "Main",
+          "specifier": null,
+          "outcomes": [
+            {
+              "id": "4",
+              "desc": "Home",
+              "odds": "1.32"
+            },
+            {
+              "id": "5",
+              "desc": "Away",
+              "odds": "3.10"
+            }
+          ]
+        },
+        {
+          "id": "12",
+          "name": "Home No Bet",
+          "desc": "Home No Bet",
+          "group": "Main",
+          "specifier": null,
+          "outcomes": [
+            {
+              "id": "776",
+              "desc": "Draw",
+              "odds": "1.70"
+            },
+            {
+              "id": "778",
+              "desc": "Away",
+              "odds": "1.99"
+            }
+          ]
+        },
+        {
+          "id": "13",
+          "name": "Away No Bet",
+          "desc": "Away No Bet",
+          "group": "Main",
+          "specifier": null,
+          "outcomes": [
+            {
+              "id": "780",
+              "desc": "Home",
+              "odds": "1.38"
+            },
+            {
+              "id": "782",
+              "desc": "Draw",
+              "odds": "2.75"
+            }
+          ]
+        }
+      ]
+    },
+    "stats": {
+      "form": {
+        "home": {
+          "name": "La Roche",
+          "last5": "WWDDW",
+          "w": 3,
+          "d": 2,
+          "l": 0,
+          "streak": 2
+        },
+        "away": {
+          "name": "Aubagne Air Bel",
+          "last5": "WLLDW",
+          "w": 2,
+          "d": 1,
+          "l": 2,
+          "streak": 1
+        }
+      },
+      "standings": {
+        "home": {
+          "pos": 1,
+          "points": 18,
+          "played": 8,
+          "gf": 12,
+          "ga": 7,
+          "w": 5,
+          "d": 3,
+          "l": 0,
+          "diff": 5
+        },
+        "away": {
+          "pos": 16,
+          "points": 7,
+          "played": 8,
+          "gf": 5,
+          "ga": 9,
+          "w": 2,
+          "d": 1,
+          "l": 5,
+          "diff": -4
+        }
+      },
+      "goals": {
+        "home": {
+          "avg_scored": 1.5,
+          "avg_conceded": 0.875,
+          "n": 8,
+          "src": "standings"
+        },
+        "away": {
+          "avg_scored": 0.625,
+          "avg_conceded": 1.125,
+          "n": 8,
+          "src": "standings"
+        }
+      },
+      "overunder": {
+        "home": {
+          "over15_pct": 0.625,
+          "over25_pct": 0.375,
+          "over35_pct": 0.25,
+          "ht_over05_pct": 0.625,
+          "ht_over15_pct": 0.25
+        },
+        "away": {
+          "over15_pct": 0.5,
+          "over25_pct": 0.375,
+          "over35_pct": 0,
+          "ht_over05_pct": 0.625,
+          "ht_over15_pct": 0.25
+        }
+      },
+      "congestion": {
+        "home": {
+          "rest_days": 7,
+          "next_days": 12
+        },
+        "away": {
+          "rest_days": 7,
+          "next_days": 13.75
+        }
+      },
+      "possessionValue": {
+        "home": {
+          "shots_on_target_avg": 0.13,
+          "shots_off_target_avg": 0.63,
+          "shots_blocked_avg": 0,
+          "corners_avg": 0.25
+        },
+        "away": {
+          "shots_on_target_avg": 0,
+          "shots_off_target_avg": 0,
+          "shots_blocked_avg": 0,
+          "corners_avg": 0
+        }
+      },
+      "recentCorners": {
+        "home": 2
+      },
+      "recentCornersAgainst": {
+        "home": 7
+      },
+      "recentGoals": {
+        "home": {
+          "scored_avg": 1.4,
+          "conceded_avg": 0.8,
+          "n": 5
+        },
+        "away": {
+          "scored_avg": 1,
+          "conceded_avg": 0.8,
+          "n": 5
+        }
+      },
+      "recentMatchDetails": {
+        "home": [
+          {
+            "venue": "away",
+            "gf": 2,
+            "ga": 1,
+            "htGf": 0,
+            "htGa": 0,
+            "date": "26/09/26"
+          },
+          {
+            "venue": "home",
+            "gf": 3,
+            "ga": 2,
+            "htGf": 1,
+            "htGa": 1,
+            "date": "19/09/26"
+          },
+          {
+            "venue": "away",
+            "gf": 0,
+            "ga": 0,
+            "htGf": 0,
+            "htGa": 0,
+            "date": "12/09/26"
+          },
+          {
+            "venue": "home",
+            "gf": 1,
+            "ga": 1,
+            "htGf": 0,
+            "htGa": 1,
+            "date": "05/09/26"
+          },
+          {
+            "venue": "away",
+            "gf": 1,
+            "ga": 0,
+            "htGf": 0,
+            "htGa": 0,
+            "date": "29/08/26"
+          }
+        ],
+        "away": [
+          {
+            "venue": "away",
+            "gf": 2,
+            "ga": 1,
+            "htGf": 1,
+            "htGa": 1,
+            "date": "26/09/26"
+          },
+          {
+            "venue": "away",
+            "gf": 0,
+            "ga": 1,
+            "htGf": 0,
+            "htGa": 1,
+            "date": "19/09/26"
+          },
+          {
+            "venue": "home",
+            "gf": 1,
+            "ga": 2,
+            "htGf": 0,
+            "htGa": 0,
+            "date": "12/09/26"
+          },
+          {
+            "venue": "away",
+            "gf": 0,
+            "ga": 0,
+            "htGf": 0,
+            "htGa": 0,
+            "date": "05/09/26"
+          },
+          {
+            "venue": "home",
+            "gf": 2,
+            "ga": 0,
+            "htGf": 2,
+            "htGa": 0,
+            "date": "29/08/26"
+          }
+        ]
+      },
+      "scoringConceding": {
+        "home": {
+          "matches": 4,
+          "scored_avg": 2,
+          "conceded_avg": 1.5,
+          "btts_rate": 1,
+          "failed_to_score_rate": 0,
+          "scoring_1h_rate": 0.75,
+          "goals_1h_avg": 0.75,
+          "clean_sheet_rate": 0
+        },
+        "away": {
+          "matches": 4,
+          "scored_avg": 0.5,
+          "conceded_avg": 0.75,
+          "btts_rate": 0.25,
+          "failed_to_score_rate": 0.75,
+          "scoring_1h_rate": 0.25,
+          "goals_1h_avg": 0.25,
+          "clean_sheet_rate": 0.25
+        }
+      },
+      "disciplinary": {
+        "home": {
+          "yellow_avg": 0,
+          "red_avg": 0,
+          "total_avg": 0
+        }
+      },
+      "squadAverages": {
+        "home": {
+          "avg_age": 28.2,
+          "avg_height_cm": 181.2,
+          "avg_weight_kg": 68
+        },
+        "away": {
+          "avg_age": 29.7,
+          "avg_height_cm": 179.7,
+          "avg_weight_kg": 72.2
+        }
+      },
+      "teamProfiles": {
+        "home": {
+          "name": "La Roche",
+          "homejersey": {
+            "base": "D8D8D8",
+            "type": "short_sleeves",
+            "real": false
+          },
+          "awayjersey": {
+            "base": "585858",
+            "type": "short_sleeves",
+            "real": false
+          },
+          "awayjersey2": {
+            "base": "585858",
+            "type": "short_sleeves",
+            "real": false
+          },
+          "gkjersey": {
+            "base": "efc131",
+            "type": "short_sleeves",
+            "real": false
+          },
+          "manager": "Reculeau, Frederic"
+        },
+        "away": {
+          "name": "Aubagne Air Bel",
+          "homejersey": {
+            "base": "D8D8D8",
+            "type": "short_sleeves",
+            "real": false
+          },
+          "awayjersey": {
+            "base": "585858",
+            "type": "short_sleeves",
+            "real": false
+          },
+          "awayjersey2": {
+            "base": "344da5",
+            "type": "short_sleeves",
+            "real": true
+          },
+          "gkjersey": {
+            "base": "efc131",
+            "type": "short_sleeves",
+            "real": false
+          },
+          "manager": "Minhava dos Santos, Gabriel Tavares",
+          "stadium": {
+            "name": "Stade de Lattre-de-Tassigny",
+            "city": "Aubagne",
+            "capacity": "1000"
+          }
+        }
+      },
+      "xg": {
+        "home": {
+          "xgf": 1.042,
+          "xga": 0.475,
+          "src": "gismo-proxy",
+          "n": 8
+        },
+        "away": {
+          "xgf": 0.475,
+          "xga": 1.042,
+          "src": "gismo-proxy",
+          "n": 8
+        }
+      },
+      "availability": {
+        "home": null,
+        "away": null
       }
-     },
-     "away": {
-      "0.5": {
-       "over": "2.45",
-       "under": "1.44"
+    },
+    "statscoverage": {
+      "complexstat": true,
+      "livetable": true,
+      "halftimetable": true,
+      "overunder": true,
+      "overunderhalftime": true,
+      "fixtures": true,
+      "leaguetable": true,
+      "headtohead": true,
+      "formtable": true,
+      "secondhalftables": true,
+      "divisionview": true,
+      "goalscorer": true,
+      "goalminscorer": true,
+      "staffmanagers": false,
+      "staffteamofficials": false,
+      "staffassistantcoaches": false,
+      "jerseys": false,
+      "deepercoverage": false,
+      "referee": false,
+      "squadservice": false,
+      "stadium": false,
+      "insights": false,
+      "tablerules": true,
+      "granular": {
+        "possessionValue": true,
+        "recentCorners": true,
+        "recentCornersAgainst": true,
+        "recentGoals": true,
+        "recentMatchDetails": true,
+        "scoringConceding": true,
+        "topGoals": false,
+        "goalMinutes": false,
+        "injuries": false
       },
-      "1.5": {
-       "over": "7.30",
-       "under": "1.04"
+      "granularTs": 1791029609
+    },
+    "xg": {
+      "home": {
+        "xgf": 1.809,
+        "xga": 0.616,
+        "src": "gismo-proxy",
+        "n": 8
       },
-      "2.5": {
-       "over": "9.90",
-       "under": "1.01"
+      "away": {
+        "xgf": 0.616,
+        "xga": 1.809,
+        "src": "gismo-proxy",
+        "n": 8
       }
-     }
     },
-    "h2_team_ou": {
-     "home": {
-      "0.5": {
-       "over": "1.52",
-       "under": "2.25"
-      },
-      "1.5": {
-       "over": "3.33",
-       "under": "1.25"
-      },
-      "2.5": {
-       "over": "7.30",
-       "under": "1.04"
-      }
-     },
-     "away": {
-      "0.5": {
-       "over": "2.10",
-       "under": "1.61"
-      },
-      "1.5": {
-       "over": "5.90",
-       "under": "1.08"
-      },
-      "2.5": {
-       "over": "9.60",
-       "under": "1.01"
-      }
-     }
-    }
-   },
-   "combo": {
-    "1x2_btts": {
-     "home_yes": "3.60",
-     "home_no": "2.90",
-     "draw_yes": "4.70",
-     "draw_no": "11.50",
-     "away_yes": "8.00",
-     "away_no": "7.60"
+    "availability": {
+      "home": null,
+      "away": null
     },
-    "ou_btts": {
-     "2.5": {
-      "over_yes": "2.15",
-      "under_yes": "6.75",
-      "over_no": "7.60",
-      "under_no": "2.30"
-     }
-    },
-    "1x2_ou": {
-     "1.5": {
-      "home_under": "7.40",
-      "home_over": "2.05",
-      "draw_under": "11.50",
-      "draw_over": "4.60",
-      "away_under": "13.00",
-      "away_over": "5.60"
-     },
-     "2.5": {
-      "home_under": "4.10",
-      "home_over": "2.65",
-      "draw_under": "4.40",
-      "draw_over": "13.00",
-      "away_under": "8.70",
-      "away_over": "7.10"
-     },
-     "3.5": {
-      "home_under": "2.45",
-      "home_over": "4.70",
-      "draw_under": "4.40",
-      "draw_over": "13.00",
-      "away_under": "5.20",
-      "away_over": "16.00"
-     },
-     "4.5": {
-      "home_under": "2.00",
-      "home_over": "8.10",
-      "draw_under": "3.50",
-      "draw_over": "71.00",
-      "away_under": "4.50",
-      "away_over": "26.00"
-     }
-    }
-   },
-   "allMarkets": [
-    {
-     "id": "1",
-     "name": "1X2",
-     "desc": "1X2",
-     "group": "Main",
-     "specifier": null,
-     "outcomes": [
-      {
-       "id": "1",
-       "desc": "Home",
-       "odds": "1.77"
-      },
-      {
-       "id": "2",
-       "desc": "Draw",
-       "odds": "3.70"
-      },
-      {
-       "id": "3",
-       "desc": "Away",
-       "odds": "4.30"
-      }
-     ]
-    },
-    {
-     "id": "18",
-     "name": "Over/Under",
-     "desc": "Over/Under",
-     "group": "Main",
-     "specifier": "total=1",
-     "outcomes": [
-      {
-       "id": "12",
-       "desc": "Over 1",
-       "odds": "1.06"
-      },
-      {
-       "id": "13",
-       "desc": "Under 1",
-       "odds": "8.30"
-      }
-     ]
-    },
-    {
-     "id": "18",
-     "name": "Over/Under",
-     "desc": "Over/Under",
-     "group": "Main",
-     "specifier": "total=2",
-     "outcomes": [
-      {
-       "id": "12",
-       "desc": "Over 2",
-       "odds": "1.42"
-      },
-      {
-       "id": "13",
-       "desc": "Under 2",
-       "odds": "2.80"
-      }
-     ]
-    },
-    {
-     "id": "18",
-     "name": "Over/Under",
-     "desc": "Over/Under",
-     "group": "Main",
-     "specifier": "total=3",
-     "outcomes": [
-      {
-       "id": "12",
-       "desc": "Over 3",
-       "odds": "2.45"
-      },
-      {
-       "id": "13",
-       "desc": "Under 3",
-       "odds": "1.53"
-      }
-     ]
-    },
-    {
-     "id": "18",
-     "name": "Over/Under",
-     "desc": "Over/Under",
-     "group": "Main",
-     "specifier": "total=4",
-     "outcomes": [
-      {
-       "id": "12",
-       "desc": "Over 4",
-       "odds": "5.00"
-      },
-      {
-       "id": "13",
-       "desc": "Under 4",
-       "odds": "1.16"
-      }
-     ]
-    },
-    {
-     "id": "18",
-     "name": "Over/Under",
-     "desc": "Over/Under",
-     "group": "Main",
-     "specifier": "total=1.5",
-     "outcomes": [
-      {
-       "id": "12",
-       "desc": "Over 1.5",
-       "odds": "1.28"
-      },
-      {
-       "id": "13",
-       "desc": "Under 1.5",
-       "odds": "3.60"
-      }
-     ]
-    },
-    {
-     "id": "18",
-     "name": "Over/Under",
-     "desc": "Over/Under",
-     "group": "Main",
-     "specifier": "total=2.5",
-     "outcomes": [
-      {
-       "id": "12",
-       "desc": "Over 2.5",
-       "odds": "1.85"
-      },
-      {
-       "id": "13",
-       "desc": "Under 2.5",
-       "odds": "1.92"
-      }
-     ]
-    },
-    {
-     "id": "18",
-     "name": "Over/Under",
-     "desc": "Over/Under",
-     "group": "Main",
-     "specifier": "total=3.5",
-     "outcomes": [
-      {
-       "id": "12",
-       "desc": "Over 3.5",
-       "odds": "3.10"
-      },
-      {
-       "id": "13",
-       "desc": "Under 3.5",
-       "odds": "1.36"
-      }
-     ]
-    },
-    {
-     "id": "10",
-     "name": "Double Chance",
-     "desc": "Double Chance",
-     "group": "Main",
-     "specifier": null,
-     "outcomes": [
-      {
-       "id": "9",
-       "desc": "Home or Draw",
-       "odds": "1.21"
-      },
-      {
-       "id": "10",
-       "desc": "Home or Away",
-       "odds": "1.26"
-      },
-      {
-       "id": "11",
-       "desc": "Draw or Away",
-       "odds": "1.89"
-      }
-     ]
-    },
-    {
-     "id": "14",
-     "name": "Handicap",
-     "desc": "Handicap 0:1",
-     "group": "Main",
-     "specifier": "hcp=0:1",
-     "outcomes": [
-      {
-       "id": "1711",
-       "desc": "Home (0:1)",
-       "odds": "3.00"
-      },
-      {
-       "id": "1712",
-       "desc": "Draw (0:1)",
-       "odds": "3.75"
-      },
-      {
-       "id": "1713",
-       "desc": "Away (0:1)",
-       "odds": "1.99"
-      }
-     ]
-    },
-    {
-     "id": "14",
-     "name": "Handicap",
-     "desc": "Handicap 0:2",
-     "group": "Main",
-     "specifier": "hcp=0:2",
-     "outcomes": [
-      {
-       "id": "1711",
-       "desc": "Home (0:2)",
-       "odds": "6.25"
-      },
-      {
-       "id": "1712",
-       "desc": "Draw (0:2)",
-       "odds": "5.10"
-      },
-      {
-       "id": "1713",
-       "desc": "Away (0:2)",
-       "odds": "1.34"
-      }
-     ]
-    },
-    {
-     "id": "14",
-     "name": "Handicap",
-     "desc": "Handicap 0:3",
-     "group": "Main",
-     "specifier": "hcp=0:3",
-     "outcomes": [
-      {
-       "id": "1711",
-       "desc": "Home (0:3)",
-       "odds": "14.00"
-      },
-      {
-       "id": "1712",
-       "desc": "Draw (0:3)",
-       "odds": "8.25"
-      },
-      {
-       "id": "1713",
-       "desc": "Away (0:3)",
-       "odds": "1.10"
-      }
-     ]
-    },
-    {
-     "id": "14",
-     "name": "Handicap",
-     "desc": "Handicap 1:0",
-     "group": "Main",
-     "specifier": "hcp=1:0",
-     "outcomes": [
-      {
-       "id": "1711",
-       "desc": "Home (1:0)",
-       "odds": "1.20"
-      },
-      {
-       "id": "1712",
-       "desc": "Draw (1:0)",
-       "odds": "5.80"
-      },
-      {
-       "id": "1713",
-       "desc": "Away (1:0)",
-       "odds": "10.50"
-      }
-     ]
-    },
-    {
-     "id": "14",
-     "name": "Handicap",
-     "desc": "Handicap 2:0",
-     "group": "Main",
-     "specifier": "hcp=2:0",
-     "outcomes": [
-      {
-       "id": "1711",
-       "desc": "Home (2:0)",
-       "odds": "1.04"
-      },
-      {
-       "id": "1712",
-       "desc": "Draw (2:0)",
-       "odds": "9.90"
-      },
-      {
-       "id": "1713",
-       "desc": "Away (2:0)",
-       "odds": "26.00"
-      }
-     ]
-    },
-    {
-     "id": "16",
-     "name": "Handicap",
-     "desc": "Asian Handicap -2.5",
-     "group": "Main",
-     "specifier": "hcp=-2.5",
-     "outcomes": [
-      {
-       "id": "1714",
-       "desc": "Home (-2.5)",
-       "odds": "5.80"
-      },
-      {
-       "id": "1715",
-       "desc": "Away (+2.5)",
-       "odds": "1.11"
-      }
-     ]
-    },
-    {
-     "id": "16",
-     "name": "Handicap",
-     "desc": "Asian Handicap -1.5",
-     "group": "Main",
-     "specifier": "hcp=-1.5",
-     "outcomes": [
-      {
-       "id": "1714",
-       "desc": "Home (-1.5)",
-       "odds": "3.00"
-      },
-      {
-       "id": "1715",
-       "desc": "Away (+1.5)",
-       "odds": "1.36"
-      }
-     ]
-    },
-    {
-     "id": "16",
-     "name": "Handicap",
-     "desc": "Asian Handicap -0.5",
-     "group": "Main",
-     "specifier": "hcp=-0.5",
-     "outcomes": [
-      {
-       "id": "1714",
-       "desc": "Home (-0.5)",
-       "odds": "1.75"
-      },
-      {
-       "id": "1715",
-       "desc": "Away (+0.5)",
-       "odds": "2.00"
-      }
-     ]
-    },
-    {
-     "id": "16",
-     "name": "Handicap",
-     "desc": "Asian Handicap 0.5",
-     "group": "Main",
-     "specifier": "hcp=0.5",
-     "outcomes": [
-      {
-       "id": "1714",
-       "desc": "Home (+0.5)",
-       "odds": "1.22"
-      },
-      {
-       "id": "1715",
-       "desc": "Away (-0.5)",
-       "odds": "4.00"
-      }
-     ]
-    },
-    {
-     "id": "11",
-     "name": "Draw No Bet",
-     "desc": "Draw No Bet",
-     "group": "Main",
-     "specifier": null,
-     "outcomes": [
-      {
-       "id": "4",
-       "desc": "Home",
-       "odds": "1.32"
-      },
-      {
-       "id": "5",
-       "desc": "Away",
-       "odds": "3.10"
-      }
-     ]
-    },
-    {
-     "id": "12",
-     "name": "Home No Bet",
-     "desc": "Home No Bet",
-     "group": "Main",
-     "specifier": null,
-     "outcomes": [
-      {
-       "id": "776",
-       "desc": "Draw",
-       "odds": "1.70"
-      },
-      {
-       "id": "778",
-       "desc": "Away",
-       "odds": "1.99"
-      }
-     ]
-    },
-    {
-     "id": "13",
-     "name": "Away No Bet",
-     "desc": "Away No Bet",
-     "group": "Main",
-     "specifier": null,
-     "outcomes": [
-      {
-       "id": "780",
-       "desc": "Home",
-       "odds": "1.38"
-      },
-      {
-       "id": "782",
-       "desc": "Draw",
-       "odds": "2.75"
-      }
-     ]
-    }
-   ]
-  },
-  "stats": {
-   "form": {
-    "home": {
-     "name": "La Roche",
-     "last5": "WWDDW",
-     "w": 3,
-     "d": 2,
-     "l": 0,
-     "streak": 2
-    },
-    "away": {
-     "name": "Aubagne Air Bel",
-     "last5": "WLLDW",
-     "w": 2,
-     "d": 1,
-     "l": 2,
-     "streak": 1
-    }
-   },
-   "standings": {
-    "home": {
-     "pos": 1,
-     "points": 18,
-     "played": 8,
-     "gf": 12,
-     "ga": 7,
-     "w": 5,
-     "d": 3,
-     "l": 0,
-     "diff": 5
-    },
-    "away": {
-     "pos": 16,
-     "points": 7,
-     "played": 8,
-     "gf": 5,
-     "ga": 9,
-     "w": 2,
-     "d": 1,
-     "l": 5,
-     "diff": -4
-    }
-   },
-   "goals": {
-    "home": {
-     "avg_scored": 1.5,
-     "avg_conceded": 0.875,
-     "n": 8,
-     "src": "standings"
-    },
-    "away": {
-     "avg_scored": 0.625,
-     "avg_conceded": 1.125,
-     "n": 8,
-     "src": "standings"
-    }
-   },
-   "overunder": {
-    "home": {
-     "over15_pct": 0.625,
-     "over25_pct": 0.375,
-     "over35_pct": 0.25,
-     "ht_over05_pct": 0.625,
-     "ht_over15_pct": 0.25
-    },
-    "away": {
-     "over15_pct": 0.5,
-     "over25_pct": 0.375,
-     "over35_pct": 0,
-     "ht_over05_pct": 0.625,
-     "ht_over15_pct": 0.25
-    }
-   },
-   "congestion": {
-    "home": {
-     "rest_days": 7,
-     "next_days": 12
-    },
-    "away": {
-     "rest_days": 7,
-     "next_days": 13.75
-    }
-   },
-   "possessionValue": {
-    "home": {
-     "shots_on_target_avg": 0.13,
-     "shots_off_target_avg": 0.63,
-     "shots_blocked_avg": 0,
-     "corners_avg": 0.25
-    },
-    "away": {
-     "shots_on_target_avg": 0,
-     "shots_off_target_avg": 0,
-     "shots_blocked_avg": 0,
-     "corners_avg": 0
-    }
-   },
-   "recentCorners": {
-    "home": 2
-   },
-   "recentCornersAgainst": {
-    "home": 7
-   },
-   "recentGoals": {
-    "home": {
-     "scored_avg": 1.4,
-     "conceded_avg": 0.8,
-     "n": 5
-    },
-    "away": {
-     "scored_avg": 1,
-     "conceded_avg": 0.8,
-     "n": 5
-    }
-   },
-   "recentMatchDetails": {
-    "home": [
-     {
-      "venue": "away",
-      "gf": 2,
-      "ga": 1,
-      "htGf": 0,
-      "htGa": 0,
-      "date": "26/09/26"
-     },
-     {
-      "venue": "home",
-      "gf": 3,
-      "ga": 2,
-      "htGf": 1,
-      "htGa": 1,
-      "date": "19/09/26"
-     },
-     {
-      "venue": "away",
-      "gf": 0,
-      "ga": 0,
-      "htGf": 0,
-      "htGa": 0,
-      "date": "12/09/26"
-     },
-     {
-      "venue": "home",
-      "gf": 1,
-      "ga": 1,
-      "htGf": 0,
-      "htGa": 1,
-      "date": "05/09/26"
-     },
-     {
-      "venue": "away",
-      "gf": 1,
-      "ga": 0,
-      "htGf": 0,
-      "htGa": 0,
-      "date": "29/08/26"
-     }
-    ],
-    "away": [
-     {
-      "venue": "away",
-      "gf": 2,
-      "ga": 1,
-      "htGf": 1,
-      "htGa": 1,
-      "date": "26/09/26"
-     },
-     {
-      "venue": "away",
-      "gf": 0,
-      "ga": 1,
-      "htGf": 0,
-      "htGa": 1,
-      "date": "19/09/26"
-     },
-     {
-      "venue": "home",
-      "gf": 1,
-      "ga": 2,
-      "htGf": 0,
-      "htGa": 0,
-      "date": "12/09/26"
-     },
-     {
-      "venue": "away",
-      "gf": 0,
-      "ga": 0,
-      "htGf": 0,
-      "htGa": 0,
-      "date": "05/09/26"
-     },
-     {
-      "venue": "home",
-      "gf": 2,
-      "ga": 0,
-      "htGf": 2,
-      "htGa": 0,
-      "date": "29/08/26"
-     }
-    ]
-   },
-   "scoringConceding": {
-    "home": {
-     "matches": 4,
-     "scored_avg": 2,
-     "conceded_avg": 1.5,
-     "btts_rate": 1,
-     "failed_to_score_rate": 0,
-     "scoring_1h_rate": 0.75,
-     "goals_1h_avg": 0.75,
-     "clean_sheet_rate": 0
-    },
-    "away": {
-     "matches": 4,
-     "scored_avg": 0.5,
-     "conceded_avg": 0.75,
-     "btts_rate": 0.25,
-     "failed_to_score_rate": 0.75,
-     "scoring_1h_rate": 0.25,
-     "goals_1h_avg": 0.25,
-     "clean_sheet_rate": 0.25
-    }
-   },
-   "disciplinary": {
-    "home": {
-     "yellow_avg": 0,
-     "red_avg": 0,
-     "total_avg": 0
-    }
-   },
-   "squadAverages": {
-    "home": {
-     "avg_age": 28.2,
-     "avg_height_cm": 181.2,
-     "avg_weight_kg": 68
-    },
-    "away": {
-     "avg_age": 29.7,
-     "avg_height_cm": 179.7,
-     "avg_weight_kg": 72.2
-    }
-   },
-   "teamProfiles": {
-    "home": {
-     "name": "La Roche",
-     "homejersey": {
-      "base": "D8D8D8",
-      "type": "short_sleeves",
-      "real": false
-     },
-     "awayjersey": {
-      "base": "585858",
-      "type": "short_sleeves",
-      "real": false
-     },
-     "awayjersey2": {
-      "base": "585858",
-      "type": "short_sleeves",
-      "real": false
-     },
-     "gkjersey": {
-      "base": "efc131",
-      "type": "short_sleeves",
-      "real": false
-     },
-     "manager": "Reculeau, Frederic"
-    },
-    "away": {
-     "name": "Aubagne Air Bel",
-     "homejersey": {
-      "base": "D8D8D8",
-      "type": "short_sleeves",
-      "real": false
-     },
-     "awayjersey": {
-      "base": "585858",
-      "type": "short_sleeves",
-      "real": false
-     },
-     "awayjersey2": {
-      "base": "344da5",
-      "type": "short_sleeves",
-      "real": true
-     },
-     "gkjersey": {
-      "base": "efc131",
-      "type": "short_sleeves",
-      "real": false
-     },
-     "manager": "Minhava dos Santos, Gabriel Tavares",
-     "stadium": {
-      "name": "Stade de Lattre-de-Tassigny",
-      "city": "Aubagne",
-      "capacity": "1000"
-     }
-    }
-   },
-   "xg": {
-    "home": {
-     "xgf": 1.042,
-     "xga": 0.475,
-     "src": "gismo-proxy",
-     "n": 8
-    },
-    "away": {
-     "xgf": 0.475,
-     "xga": 1.042,
-     "src": "gismo-proxy",
-     "n": 8
-    }
-   },
-   "availability": {
-    "home": null,
-    "away": null
-   }
-  },
-  "statscoverage": {
-   "complexstat": true,
-   "livetable": true,
-   "halftimetable": true,
-   "overunder": true,
-   "overunderhalftime": true,
-   "fixtures": true,
-   "leaguetable": true,
-   "headtohead": true,
-   "formtable": true,
-   "secondhalftables": true,
-   "divisionview": true,
-   "goalscorer": true,
-   "goalminscorer": true,
-   "staffmanagers": false,
-   "staffteamofficials": false,
-   "staffassistantcoaches": false,
-   "jerseys": false,
-   "deepercoverage": false,
-   "referee": false,
-   "squadservice": false,
-   "stadium": false,
-   "insights": false,
-   "tablerules": true,
-   "granular": {
-    "possessionValue": true,
-    "recentCorners": true,
-    "recentCornersAgainst": true,
-    "recentGoals": true,
-    "recentMatchDetails": true,
-    "scoringConceding": true,
-    "topGoals": false,
-    "goalMinutes": false,
-    "injuries": false
-   },
-   "granularTs": 1791029609
-  },
-  "xg": {
-   "home": {
-    "xgf": 1.809,
-    "xga": 0.616,
-    "src": "gismo-proxy",
-    "n": 8
-   },
-   "away": {
-    "xgf": 0.616,
-    "xga": 1.809,
-    "src": "gismo-proxy",
-    "n": 8
-   }
-  },
-  "availability": {
-   "home": null,
-   "away": null
-  },
-  "weather": null,
-  "referee": null,
-  "liveInjuries": null
- }
+    "weather": null,
+    "referee": null,
+    "liveInjuries": null
+  }
 }

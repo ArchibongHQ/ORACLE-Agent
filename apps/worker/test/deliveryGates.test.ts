@@ -42,6 +42,7 @@ vi.mock("@oracle/runtime", () => ({
   generateAndWriteFixtureWorkbook: vi.fn(),
   LEAGUE_TO_SPORT: {},
   loadSportyBetIndex: vi.fn(),
+  runDisplaySlate: vi.fn(),
   runOracleBetMarketSlate: vi.fn(),
   runTop39Pipeline: vi.fn(),
   SHARP_ODDS_STORAGE_KEY: "sharpOdds",

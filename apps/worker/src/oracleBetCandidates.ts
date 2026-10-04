@@ -32,6 +32,7 @@ import {
   loadLakeBaselines,
   loadPlatformByFixture,
   loadSportyBetIndex,
+  runDisplaySlate,
   runOracleBetMarketSlate,
   slateRowsToAnalysisRecords,
   teamSlug,
@@ -186,45 +187,53 @@ export async function buildOracleBetCandidates(): Promise<{
     process.stderr.write(`[oracle-bet-candidates] WARN consensus attach failed: ${String(err)}\n`);
   }
 
-  const slate = runOracleBetMarketSlate(index.events, {
+  // [2026-10-04 P8] Routed through the engine facade in ts-equivalent form. This
+  // second writer carries its own opts (minMarkets, Gate-12 base rates) and has
+  // no engine inputs file, so it cannot delegate to runTop39Pipeline (that also
+  // renders + books) and cannot run Python; the delivered board is the pipeline's.
+  const slate = await runDisplaySlate({
     date: today,
-    ...(Number.isFinite(minMarketsEnv) ? { minMarkets: minMarketsEnv } : {}),
-    outputSize: OUTPUT_A_MAX,
-    // [BTB Gate 12] League Over-2.5 base RATES drive totals/BTTS anchoring — a
-    // probability in (0,1), NOT the artifact's goals/game. [2026-09-23 review R3]
-    // three fixes in one place:
-    //  (a) SCALE: the lake `byName` map stores gpg (2.5-3.2); handing it to the
-    //      gate as a "base rate" made every Over/BTTS estimate diverge from a
-    //      nonsensical base. Converted here with the engine's own Poisson tail.
-    //  (b) SAMPLE HONESTY: each league's gpg is shrunk toward the doctrine prior
-    //      by its match count — a gpg off a handful of matches must not be
-    //      trusted at full weight.
-    //  (c) PATH: the bare relative default silently misses the file when this
-    //      process's cwd is apps/worker — the same absolute-path fix
-    //      workerContext applies to the engine config.
-    ...(() => {
-      const gpg = loadLakeBaselines(LAKE_BASELINES_PATH);
-      if (!gpg) {
-        process.stderr.write(
-          `[oracle-bet-candidates] WARN Gate-12 base rates unavailable — ${LAKE_BASELINES_PATH} missing/empty (run tools/compute_league_baselines.py); totals/BTTS anchoring stays OFF (never assumed)\n`
-        );
-        return {};
-      }
-      const rates = deriveO25BaseRates(gpg, loadLakeBaselineSamples(LAKE_BASELINES_PATH));
-      return Object.keys(rates).length > 0 ? { leagueBaseO25: rates } : {};
-    })(),
-    ...(newsByTeam.size > 0 ? { newsByTeam } : {}),
-    ...(consensusByEvent.size > 0 ? { consensusByEvent } : {}),
-    // [BTB v3 Stage 18] Consensus Cross-Examination intake — cache written by
-    // tools/scrape_platform_predictions.py; absent ⇒ stage UNAVAILABLE.
-    ...(() => {
-      try {
-        const byFixture = loadPlatformByFixture(__dir ? ROOT : process.cwd(), today);
-        return byFixture.size > 0 ? { platformByFixture: byFixture } : {};
-      } catch {
-        return {};
-      }
-    })(),
+    tsRun: () =>
+      runOracleBetMarketSlate(index.events, {
+        date: today,
+        ...(Number.isFinite(minMarketsEnv) ? { minMarkets: minMarketsEnv } : {}),
+        outputSize: OUTPUT_A_MAX,
+        // [BTB Gate 12] League Over-2.5 base RATES drive totals/BTTS anchoring — a
+        // probability in (0,1), NOT the artifact's goals/game. [2026-09-23 review R3]
+        // three fixes in one place:
+        //  (a) SCALE: the lake `byName` map stores gpg (2.5-3.2); handing it to the
+        //      gate as a "base rate" made every Over/BTTS estimate diverge from a
+        //      nonsensical base. Converted here with the engine's own Poisson tail.
+        //  (b) SAMPLE HONESTY: each league's gpg is shrunk toward the doctrine prior
+        //      by its match count — a gpg off a handful of matches must not be
+        //      trusted at full weight.
+        //  (c) PATH: the bare relative default silently misses the file when this
+        //      process's cwd is apps/worker — the same absolute-path fix
+        //      workerContext applies to the engine config.
+        ...(() => {
+          const gpg = loadLakeBaselines(LAKE_BASELINES_PATH);
+          if (!gpg) {
+            process.stderr.write(
+              `[oracle-bet-candidates] WARN Gate-12 base rates unavailable — ${LAKE_BASELINES_PATH} missing/empty (run tools/compute_league_baselines.py); totals/BTTS anchoring stays OFF (never assumed)\n`
+            );
+            return {};
+          }
+          const rates = deriveO25BaseRates(gpg, loadLakeBaselineSamples(LAKE_BASELINES_PATH));
+          return Object.keys(rates).length > 0 ? { leagueBaseO25: rates } : {};
+        })(),
+        ...(newsByTeam.size > 0 ? { newsByTeam } : {}),
+        ...(consensusByEvent.size > 0 ? { consensusByEvent } : {}),
+        // [BTB v3 Stage 18] Consensus Cross-Examination intake — cache written by
+        // tools/scrape_platform_predictions.py; absent ⇒ stage UNAVAILABLE.
+        ...(() => {
+          try {
+            const byFixture = loadPlatformByFixture(__dir ? ROOT : process.cwd(), today);
+            return byFixture.size > 0 ? { platformByFixture: byFixture } : {};
+          } catch {
+            return {};
+          }
+        })(),
+      }),
   });
 
   const outputA = slate.selectedTop39;

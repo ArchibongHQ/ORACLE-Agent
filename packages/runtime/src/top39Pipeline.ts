@@ -39,7 +39,13 @@ import {
 } from "@oracle/engine";
 import { bindStakeGrade, gradeRow, strengthIndex, tallyScoreToCount } from "./confidenceGrade.js";
 import { type CaptionSlip, formatDeliveryCaption, formatNoBetCaption } from "./deliveryCaption.js";
-import { buildEngineInputs, resolveEngineMode, writeEngineInputs } from "./engineSeam.js";
+import {
+  buildEngineInputs,
+  resolveEngineMode,
+  resolveEngineTimeoutMs,
+  writeEngineInputs,
+} from "./engineSeam.js";
+import { type AnalystMode, runEngineSlate, type SpawnFn } from "./engineSlate.js";
 import { splitHtmlIntoParts, TELEGRAM_HTML_BUDGET_BYTES } from "./fixtureWorkbook.js";
 import { buildGovernance } from "./governance.js";
 import {
@@ -51,6 +57,7 @@ import {
 } from "./index.js";
 import { kickoffGateCensus, stampKickoffGateRow } from "./kickoffGate.js";
 import { buildLearningRows } from "./learningLoop.js";
+import { SPORTYBET_SIDECAR_PATH } from "./selectFixtures.js";
 import { buildSlipPolicy, buildSlipTicketPicks, resolveSlipPolicyMode } from "./slipPolicy.js";
 import {
   deterministicSample,
@@ -74,23 +81,17 @@ function teamSlugOf(team: string): string {
   return s.replace(/^_+|_+$/g, "");
 }
 
-// ── [Phase 3.4 cutover — ORACLE_PYTHON_ENGINE] ──────────────────────────────
-// Tri-state cutover for the canonical Python engine
-// (-m tools.oracle_engine.oracle_indep_run). Default ON since the 2026-10-01
-// owner flip-on: the pipeline runs the Python engine BEFORE the TS slate
-// merge and USES its board (agreement-first merge below, fail-open to
-// TS-only on any failure). `shadow` (reserved) and `off` keep the legacy
-// tail shadow-compare run that never blocks delivery.
-export type PythonEngineMode = "on" | "shadow" | "off";
-export function parsePythonEngineMode(raw: string | undefined): PythonEngineMode {
-  const v = (raw ?? "").trim().toLowerCase();
-  if (v === "off" || v === "shadow") return v;
-  return "on";
-}
+// ── [2026-10-04 P8 — ORACLE_ENGINE] ─────────────────────────────────────────
+// The Python engine is wired through the `runEngineSlate` facade (engineSlate.ts)
+// and the ORACLE_ENGINE flag (`ts | shadow | python`, engineSeam.ts). The old
+// pre-slate `runPythonEngineBoard` + agreement-first reorder
+// (`applyPythonBoardAgreement`) are DELETED: a second engine may no longer
+// silently reorder the TS board (owner ruling 2026-10-03, "one engine, one
+// truth"). `ORACLE_PYTHON_ENGINE=on` still maps to `shadow` in resolveEngineMode.
 
-/** Read the Python engine's board artifact for the date. Null on any miss
- *  (missing file, malformed JSON, no top39 array) so the caller falls back
- *  to the TS-only board — never throws, never blocks delivery. */
+/** Read the legacy `oracle_indep_run` board artifact for the date. Null on any
+ *  miss (missing file, malformed JSON, no top39 array). Only the crown-replay
+ *  accrual reads it now — it never touches the delivered board. */
 export function loadPythonBoard(root: string, date: string): Array<Record<string, unknown>> | null {
   try {
     const p = join(root, ".tmp", "oracle_engine", `oracle_indep_top39_${date}.json`);
@@ -102,110 +103,11 @@ export function loadPythonBoard(root: string, date: string): Array<Record<string
   }
 }
 
-/** Run the Python engine synchronously for the date, then load its board.
- *  Best-effort: any spawn/read failure ⇒ null (TS-only fallback). */
-export async function runPythonEngineBoard(args: {
-  root: string;
-  date: string;
-  pythonBin?: string;
-}): Promise<Array<Record<string, unknown>> | null> {
-  try {
-    const py = args.pythonBin ?? process.env.PYTHON_BIN ?? "python";
-    const proc = spawn(py, ["-m", "tools.oracle_engine.oracle_indep_run", args.date], {
-      cwd: args.root,
-      stdio: ["ignore", "ignore", "pipe"],
-      timeout: 10 * 60_000,
-    });
-    let err = "";
-    proc.stderr.on("data", (d: Buffer) => {
-      err += d.toString();
-    });
-    await new Promise<void>((resolve) => proc.on("close", () => resolve()));
-    process.stdout.write(
-      `[pipeline] python-engine exit=${proc.exitCode ?? "?"}${err ? ` ${err.slice(0, 500).trim()}` : ""}\n`
-    );
-    if (proc.exitCode !== 0) return null;
-    return loadPythonBoard(args.root, args.date);
-  } catch (err) {
-    process.stdout.write(`[pipeline] python-engine skipped: ${String(err).slice(0, 200)}\n`);
-    return null;
-  }
-}
-
 const normTeam = (s: unknown): string =>
   String(s ?? "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
-
-/** Coarse family for cross-engine agreement: the two engines name markets
- *  differently ("Over 2.5" vs "TOTAL GOALS OVER 2.5"), so agreement is
- *  fixture + family, never string equality on the market label. */
-function coarseFamilyOf(kind: "ts" | "py", row: Record<string, unknown>): string {
-  if (kind === "py") {
-    const g = String(row.familyGroup ?? "").toUpperCase();
-    if (g === "GOALS" || g === "TEAM") return "goals";
-    if (g === "BTTS") return "btts";
-    if (g === "DIRECTIONAL" || g === "AH") return "directional";
-    const fam = String(row.family ?? row.marketName ?? "").toUpperCase();
-    if (/TOTAL|TEAM.*OVER|1H TOTAL|2H TOTAL/.test(fam)) return "goals";
-    if (/BTTS/.test(fam)) return "btts";
-    if (/RESULT|HANDICAP|HALF\/RESULT|DOUBLE|DNB/.test(fam)) return "directional";
-    if (/CORNER/.test(fam)) return "corners";
-    if (/CARD/.test(fam)) return "cards";
-    return "other";
-  }
-  const mt = String(row.marketType ?? "").toLowerCase();
-  if (/^(over|under|team_|fh_|sh_|home_or_|away_or_|dc1x_and|dc12_and|dcx2_and)/.test(mt))
-    return "goals";
-  if (mt.startsWith("btts")) return "btts";
-  if (/^(match_result|dc_|dnb_|ah_)/.test(mt)) return "directional";
-  if (mt.startsWith("corners")) return "corners";
-  if (mt.startsWith("shots")) return "shots";
-  const mkt = String(row.market ?? "").toLowerCase();
-  if (/over|under|btts|total/.test(mkt)) return "goals";
-  if (/corner/.test(mkt)) return "corners";
-  if (/card|booking/.test(mkt)) return "cards";
-  return "other";
-}
-
-/** Merge the Python board into the TS selection: rows present on BOTH
- *  boards (same fixture + same coarse family) are stamped `pythonAgree` and
- *  ordered first (stable — relative order within each partition unchanged);
- *  TS-only rows keep their exact relative order behind them. Pure function
- *  (test seam); the pipeline falls back to the untouched TS board when the
- *  Python board is null/empty. */
-export function applyPythonBoardAgreement<T extends { home: string; away: string; market: string }>(
-  tsRows: T[],
-  pyRows: Array<Record<string, unknown>>
-): { rows: Array<T & { pythonAgree?: boolean }>; agreed: number } {
-  if (pyRows.length === 0) return { rows: tsRows.map((r) => ({ ...r })), agreed: 0 };
-  const pyKeys = new Set<string>();
-  for (const p of pyRows) {
-    const h = normTeam(p.home);
-    const a = normTeam(p.away);
-    const fam = coarseFamilyOf("py", p);
-    pyKeys.add(`${h}|${a}::${fam}`);
-    pyKeys.add(`${a}|${h}::${fam}`);
-  }
-  let agreed = 0;
-  const stamped: Array<T & { pythonAgree?: boolean }> = tsRows.map((r) => {
-    const key = `${normTeam(r.home)}|${normTeam(r.away)}::${coarseFamilyOf("ts", r as unknown as Record<string, unknown>)}`;
-    if (pyKeys.has(key)) {
-      agreed++;
-      return { ...r, pythonAgree: true as const };
-    }
-    return { ...r };
-  });
-  // Stable agreement-first partition (Array.prototype.sort is stable).
-  const rows = stamped
-    .map((r, i) => ({ r, i }))
-    .sort(
-      (x, y) => Number(y.r.pythonAgree === true) - Number(x.r.pythonAgree === true) || x.i - y.i
-    )
-    .map((e) => e.r);
-  return { rows, agreed };
-}
 
 // ── [Phase 3.4 observability — python-engine health] ────────────────────────
 /** One recorded pre-slate Python-engine run: did its board load? */
@@ -616,10 +518,17 @@ export interface Top39PipelineResult {
   harnessFailed?: boolean;
   /** [2026-09-17 E10b] Rows withheld by the quarantine (0 unless enforced). */
   quarantinedCount?: number;
-  /** [Phase 3.4 cutover] Python-engine board merge receipt (mode on only):
-   *  rows read from the Python board artifact + rows in agreement. Absent
-   *  when the flag is off/shadow or the board failed to load (TS fallback). */
+  /** [2026-10-04 P8] Dual-key receipt: Python rows + rows in agreement with the
+   *  TS board (shadow diff counts) or the Python board itself (python mode).
+   *  Absent when Python produced no valid board this run (single-engine day). */
   pythonBoard?: { rows: number; agreed: number };
+  /** [2026-10-04 P8] Which engine decided the board (ORACLE_ENGINE). */
+  engine?: {
+    mode: "ts" | "shadow" | "python";
+    used: "ts" | "python";
+    fallback?: { cause: string; detail: string };
+    shadowDiffPath?: string | null;
+  };
   /** [2026-10-02 — overhaul B3/R3] The delivery caption, built here (pure, in
    *  deliveryCaption.ts) so the worker never hand-rolls one and the codes can
    *  never be dropped on the way to Telegram. Rendered WITHOUT the booked code
@@ -863,6 +772,14 @@ export interface Top39PipelineOpts {
    *  stated by whoever injected it. Absent ⇒ the live index source string,
    *  which is what a normal run means by it. */
   sidecarPath?: string;
+  /** [2026-10-04 P8] Opus-analyst stage for the PYTHON engine spawn
+   *  (`--analyst`). Absent => `replay` when `sidecarPath` was stated (a golden
+   *  replay must never call a live model), else `on` only when
+   *  ORACLE_ANALYST=on, else `off`. Never read by the TS engine. */
+  analyst?: AnalystMode;
+  /** [2026-10-04 P8] Test seam: the child-process spawner the Python engine
+   *  facade uses (production leaves it undefined => node's real spawn). */
+  engineSpawnFn?: SpawnFn;
 }
 
 export async function runTop39Pipeline(
@@ -924,12 +841,16 @@ export async function runTop39Pipeline(
     : process.env.ORACLE_NOW_UTC
       ? new Date(process.env.ORACLE_NOW_UTC as string)
       : new Date();
+  // [2026-10-04 P8] A PATH the Python engine can open. `index.source` is only a
+  // tier label ("lake" | "feed" | "sidecar"), never a path, so a live run points
+  // at the live sidecar file; a replay states its frozen file via opts.sidecarPath.
+  const engineSidecarPath = opts.sidecarPath ?? SPORTYBET_SIDECAR_PATH;
   const inputsPath = writeEngineInputs(
     TMP,
     buildEngineInputs(
       {
         date,
-        sidecarPath: opts.sidecarPath ?? index.source ?? "sidecar",
+        sidecarPath: engineSidecarPath,
         nowUtc: pipelineClock,
         webGateBlocked,
         ...(calibrationFactor != null ? { calibrationFactor } : {}),
@@ -944,73 +865,92 @@ export async function runTop39Pipeline(
   );
   process.stdout.write(
     `[pipeline] engine-mode: ${engineMode.mode} (${engineMode.source})` +
-      `${inputsPath ? ` · inputs ${inputsPath}` : " · inputs write failed (inert until P8)"}\n`
+      `${inputsPath ? ` · inputs ${inputsPath}` : " · inputs write failed (python cannot run)"}\n`
   );
 
-  // [Phase 3.4 cutover] ORACLE_PYTHON_ENGINE=on (default): run the canonical
-  // Python engine FIRST so its board can merge into the TS selection below.
-  // Best-effort — any failure ⇒ null ⇒ TS-only board (fail-open, logged).
-  const pythonMode = parsePythonEngineMode(process.env.ORACLE_PYTHON_ENGINE);
-  const pythonBoard =
-    pythonMode === "on"
-      ? await runPythonEngineBoard({ root, date, pythonBin: opts.pythonBin })
-      : null;
-
-  const slate = runOracleBetMarketSlate(index.events, {
+  // [2026-10-04 P8 — engine-merge seam] ONE call site for the slate, whichever
+  // engine decides it. `ts` = the legacy engine untouched; `shadow` (default) =
+  // TS decides while Python runs beside it and a diff is written; `python` =
+  // Python decides, TS board on any failure (stamped `engineFallback`). The TS
+  // call below is byte-for-byte the previous direct call — shadow can never
+  // change it.
+  const analyst: AnalystMode =
+    opts.analyst ??
+    (opts.sidecarPath != null ? "replay" : process.env.ORACLE_ANALYST === "on" ? "on" : "off");
+  const engineRun = await runEngineSlate({
+    mode: engineMode.mode,
+    tsRun: () =>
+      runOracleBetMarketSlate(index.events, {
+        date,
+        // [2026-10-02 R1] The board ceiling is 39 and it is a CEILING, never a
+        // quota: fewer is allowed, 0 is allowed, and nothing pads to reach it. The
+        // old `outputSize: 50` ("exactly 50 picks") is superseded.
+        outputSize: BOARD_MAX_PICKS,
+        newsByTeam,
+        lakeBaselines,
+        ...(process.env.ORACLE_NOW_UTC || opts.nowUtc
+          ? { nowUtc: opts.nowUtc ?? new Date(process.env.ORACLE_NOW_UTC as string) }
+          : {}),
+        ...(consensusByEvent.size > 0 ? { consensusByEvent } : {}),
+        ...(platformByFixture.size > 0 ? { platformByFixture } : {}),
+        ...(webGateBlocked ? { webGateBlocked } : {}),
+        ...(calibrationFactor != null ? { calibrationFactor } : {}),
+      }),
     date,
-    // [2026-10-02 R1] The board ceiling is 39 and it is a CEILING, never a
-    // quota: fewer is allowed, 0 is allowed, and nothing pads to reach it. The
-    // old `outputSize: 50` ("exactly 50 picks") is superseded.
-    outputSize: BOARD_MAX_PICKS,
-    newsByTeam,
-    lakeBaselines,
-    ...(process.env.ORACLE_NOW_UTC || opts.nowUtc
-      ? { nowUtc: opts.nowUtc ?? new Date(process.env.ORACLE_NOW_UTC as string) }
-      : {}),
-    ...(consensusByEvent.size > 0 ? { consensusByEvent } : {}),
-    ...(platformByFixture.size > 0 ? { platformByFixture } : {}),
-    ...(webGateBlocked ? { webGateBlocked } : {}),
-    ...(calibrationFactor != null ? { calibrationFactor } : {}),
+    inputsPath,
+    sidecarPath: engineSidecarPath,
+    nowUtc: pipelineClock,
+    analyst,
+    tmpRoot: TMP,
+    ...(opts.pythonBin ? { pythonBin: opts.pythonBin } : {}),
+    timeoutMs: resolveEngineTimeoutMs(process.env, engineMode.mode),
+    ...(opts.engineSpawnFn ? { spawnFn: opts.engineSpawnFn } : {}),
+    // A hermetic replay (outDir set) must not write into the LIVE health window.
+    ...(opts.outDir
+      ? {}
+      : {
+          recordRun: (r: { date: string; ok: boolean }) => {
+            const pyHealth = recordPythonEngineRun(root, r.date, r.ok);
+            // [Phase 3.4 observability] A silent, sustained fallback (the Python
+            // engine failing while TS carries the board) surfaces as an ALERT
+            // instead of looking like a healthy run.
+            if (pyHealth.alert) {
+              process.stderr.write(
+                `[pipeline][ALERT] python-engine fallback rate ` +
+                  `${(pyHealth.fallbackRate * 100).toFixed(0)}% over last ${pyHealth.n} runs ` +
+                  `(${pyHealth.fallbacks} fallbacks) — TS-only board shipping\n`
+              );
+            }
+          },
+        }),
   });
-
+  const slate = engineRun.slate;
+  const pythonDecided = engineRun.engineUsed === "python";
   const slateSelected = slate.selectedTop39 ?? [];
-  // [Phase 3.4 cutover] When the Python board loaded, agreement rows sort
-  // first (stable) and carry the pythonAgree stamp; TS-only rows keep their
-  // exact relative order. Null/empty board ⇒ byte-identical TS selection.
-  const pythonMerge =
-    pythonBoard != null ? applyPythonBoardAgreement(slateSelected, pythonBoard) : null;
-  if (pythonMerge) {
-    process.stdout.write(
-      `[pipeline] python-engine merge: board rows=${pythonBoard!.length} agreed=${pythonMerge.agreed}/${slateSelected.length}\n`
-    );
-    // [2026-10-03] Low-agreement ALERT: a present-but-divergent second engine
-    // (e.g. 2/39 agreed on 2026-10-03) means the board ships uncorroborated.
-    // The recheck file carries the per-row verdicts; this line makes the day
-    // visible in the log without blocking delivery (the TS board is canonical
-    // when the engines disagree — agreement sorts first, never vetoes).
-    if (slateSelected.length > 0 && pythonMerge.agreed / slateSelected.length < 0.2) {
-      process.stderr.write(
-        `[pipeline][ALERT] dual-key agreement ${pythonMerge.agreed}/${slateSelected.length} ` +
-          `(<20%) — board ships TS-canonical, uncorroborated; see recheck + dual-key section\n`
-      );
-    }
-  } else if (pythonMode === "on") {
-    process.stdout.write(`[pipeline] python-engine merge: no board — TS-only fallback\n`);
-  }
-  // [Phase 3.4 observability] Record this run's outcome so a silent, sustained
-  // fallback (the Python engine failing while TS carries the board) surfaces as
-  // an ALERT instead of being indistinguishable from a healthy run.
-  if (pythonMode === "on") {
-    const pyHealth = recordPythonEngineRun(root, date, pythonBoard != null);
-    if (pyHealth.alert) {
-      process.stderr.write(
-        `[pipeline][ALERT] python-engine fallback rate ` +
-          `${(pyHealth.fallbackRate * 100).toFixed(0)}% over last ${pyHealth.n} runs ` +
-          `(${pyHealth.fallbacks} fallbacks) — TS-only board shipping\n`
-      );
-    }
-  }
-  const selected = pythonMerge?.rows ?? slateSelected;
+  // [2026-10-04 P8] Dual-key receipt for the renderer's chip + the result:
+  // present only when Python actually produced a valid board this run
+  // (shadow: the diff's own counts; python: the board IS Python's). Rows are
+  // Python's MONEY rows: stake-0 Supported rows (§4.3a) are not picks.
+  const pyMoneyRows = slateSelected.filter((r) => {
+    const t = r as { track?: string; tier?: string };
+    return t.track !== "supported" && t.tier !== "supported";
+  }).length;
+  const pythonReceipt: { mode: "shadow" | "python"; rows: number; agreed: number } | null =
+    pythonDecided
+      ? { mode: "python", rows: pyMoneyRows, agreed: pyMoneyRows }
+      : engineRun.shadow?.python.ok && engineRun.shadow.summary
+        ? {
+            mode: "shadow",
+            rows: engineRun.shadow.summary.pyRows - engineRun.shadow.summary.pySupportedRows,
+            agreed: engineRun.shadow.summary.bothMoney,
+          }
+        : null;
+  // "Single-engine day" caption warning: only when Python was the DECIDER and
+  // failed (`python` mode fell back). In `shadow` Python is an observer, so a
+  // Python miss must not alter the delivered caption (shadow never changes the
+  // TS board); `ts` is the operator's explicit choice.
+  const singleEngine = engineRun.mode === "python" && !pythonDecided;
+  const selected = slateSelected;
   const selectedSet = new Set(slateSelected);
   // ── [2026-09-14 E7+E9 — v3 X/H-7/B-6] Computed Confidence grade + Strength
   // Index. One computed answer for "what is best?": every row is graded
@@ -1020,7 +960,10 @@ export async function runTop39Pipeline(
   // Strength Index re-sorts the board best-first (grade ⇒ count ⇒ stake ⇒
   // price). DISPLAY-ONLY this slice (B2 shadow): the grades + the bound
   // stake ride the artifact; the engine's own stakePct is untouched.
-  const graded = selected.map((c) => {
+  // [2026-10-04 P8] When PYTHON decided the board, the TS grade / Strength-Index
+  // re-sort does not run: Python owns the ranking (and any `conf`/`strengthIndex`
+  // it stamped rides through untouched). TS-decided boards are byte-identical.
+  const graded = (pythonDecided ? [] : selected).map((c) => {
     const ladder = c.familyLadder;
     const family = ladder?.family ?? "GOALS";
     // [2026-09-19 tally-supremacy — Phase 5 wiring] The indicator count behind
@@ -1065,6 +1008,7 @@ export async function runTop39Pipeline(
   });
   const gradeByRow = new Map(graded.map((g) => [g.row, g]));
   const rendererRows = selected.map((c) => {
+    if (pythonDecided) return { ...c, odds: c.bookOdds ?? 0 };
     const g = gradeByRow.get(c);
     return { ...c, odds: c.bookOdds ?? 0, conf: g?.grade, gradeStakePct: g?.gradeStakePct };
   });
@@ -1385,26 +1329,30 @@ export async function runTop39Pipeline(
 
   // ── [2026-09-14 E7+E9 — v3 X/H-7/B-6] Strength Index (best-first) ────────
   // Computed AFTER the harness so a withheld row can never be recommended.
-  const strengthIndexList = strengthIndex(
-    graded
-      .filter((g) => !quarantinedRowIds.has(rowIdOf(g.row)))
-      .map((g) => ({
-        home: g.row.home,
-        away: g.row.away,
-        market: g.row.market,
-        grade: g.grade,
-        indicatorCount: g.indicatorCount,
-        stakePct: g.row.stakePct,
-        bookOdds: g.row.bookOdds ?? 0,
-      }))
-  ).map((r, i) => ({ rank: i + 1, ...r }));
+  const strengthIndexList: unknown[] = pythonDecided
+    ? (((slate as { strengthIndex?: unknown }).strengthIndex as unknown[] | undefined) ?? [])
+    : strengthIndex(
+        graded
+          .filter((g) => !quarantinedRowIds.has(rowIdOf(g.row)))
+          .map((g) => ({
+            home: g.row.home,
+            away: g.row.away,
+            market: g.row.market,
+            grade: g.grade,
+            indicatorCount: g.indicatorCount,
+            stakePct: g.row.stakePct,
+            bookOdds: g.row.bookOdds ?? 0,
+          }))
+      ).map((r, i) => ({ rank: i + 1, ...r }));
 
   // [C3] Just-outside reserves — next 5 ranked candidates not selected.
-  const reserves = (slate.candidates ?? [])
-    .filter((c) => !selectedSet.has(c))
-    .sort((a, b) => (b.consensus ?? 0) - (a.consensus ?? 0))
-    .slice(0, 5)
-    .map((c) => ({ ...c, odds: c.bookOdds ?? 0 }));
+  const reserves = pythonDecided
+    ? (slate.reserves ?? []).slice(0, 5).map((c) => ({ ...c, odds: c.bookOdds ?? 0 }))
+    : (slate.candidates ?? [])
+        .filter((c) => !selectedSet.has(c))
+        .sort((a, b) => (b.consensus ?? 0) - (a.consensus ?? 0))
+        .slice(0, 5)
+        .map((c) => ({ ...c, odds: c.bookOdds ?? 0 }));
 
   mkdirSync(TMP, { recursive: true });
   const jsonPath = join(TMP, `top39_final_${date}.json`);
@@ -1516,11 +1464,16 @@ export async function runTop39Pipeline(
     fixturesAnalyzed: slate.fixturesAnalyzed,
     viableCount: slate.viableCount,
     fixtureCount: slate.fixtureCount ?? selectedSet.size,
-    // [Phase 3.4 cutover] Python-board merge receipt (mode on + board
-    // loaded only); absent ⇒ TS-only board (flag off/shadow or fallback).
-    ...(pythonMerge && pythonBoard
-      ? { pythonBoard: { mode: pythonMode, rows: pythonBoard.length, agreed: pythonMerge.agreed } }
-      : {}),
+    // [2026-10-04 P8] Dual-key receipt (shadow ok / python decided only); absent
+    // ⇒ single-engine day. Replaces the retired agreement-merge receipt.
+    ...(pythonReceipt ? { pythonBoard: pythonReceipt } : {}),
+    // [2026-10-04 P8] Engine provenance, carried through from the facade. All
+    // four are schema keys; absent on a plain TS slate (mode ts) ⇒ the ts board
+    // is byte-identical to before.
+    ...(slate.engine ? { engine: slate.engine } : {}),
+    ...(slate.engineMeta ? { engineMeta: slate.engineMeta } : {}),
+    ...(slate.engineFallback ? { engineFallback: slate.engineFallback } : {}),
+    ...(slate.engineFallbackCause ? { engineFallbackCause: slate.engineFallbackCause } : {}),
     // [EP2-7] Kickoff-gate proof: the split the card states, stamped from the
     // pipeline clock. Absent only on pre-EP2-7 payloads (renderer states that).
     kickoffGate: kickoffGateCensus(
@@ -2087,8 +2040,12 @@ export async function runTop39Pipeline(
   // precision, full-board + AH-settlement parity) is a weekly manual review
   // until the promotion gates pass — see ENGINE_ROLES.md. Skipped when the
   // harness failed (no board to compare against), in slip-only runs, or when
-  // ORACLE_PYTHON_ENGINE=on already ran the engine pre-slate for the merge.
-  if (!harnessFailed && pythonMode !== "on") {
+  // [2026-10-04 P8] The pre-slate Python run + board merge are gone, so this
+  // legacy tail run now fires on every live run (it feeds only the crown-replay
+  // accrual below, never the delivered board). A hermetic replay (outDir set)
+  // skips it — it writes into the LIVE .tmp.
+  const legacyTailShadow = !harnessFailed && !opts.outDir;
+  if (legacyTailShadow) {
     try {
       const py = opts.pythonBin ?? process.env.PYTHON_BIN ?? "python";
       const shadow = spawn(py, ["-m", "tools.oracle_engine.oracle_indep_run", date], {
@@ -2120,8 +2077,7 @@ export async function runTop39Pipeline(
   // pool the crown actually saw. No board ⇒ nothing recorded (never a
   // synthetic empty set that would inflate the slate count).
   if (replayAccrualEnabled(process.env.ORACLE_REPLAY_ACCRUAL)) {
-    const shadowRan = pythonMode !== "on" && !harnessFailed;
-    const accrualBoard = pythonBoard ?? (shadowRan ? loadPythonBoard(root, date) : null);
+    const accrualBoard = legacyTailShadow ? loadPythonBoard(root, date) : null;
     if (accrualBoard != null) {
       const reserves = loadPythonBoardReserves(root, date) ?? [];
       const replay = buildReplaySets(date, accrualBoard, { reserves });
@@ -2187,7 +2143,12 @@ export async function runTop39Pipeline(
   const rowsForCaption = boardRows as unknown as Array<Record<string, unknown>>;
   const countTrack = (t: string): number =>
     rowsForCaption.filter((r) => String(r.track ?? "") === t).length;
-  const bestRow = rowsForCaption
+  // [P8 review] stake-0 Supported rows (§4.3a, Python engine) are not picks:
+  // they ride their own 5th code, never the pick count or "best value".
+  const moneyForCaption = rowsForCaption.filter(
+    (r) => r.track !== "supported" && r.tier !== "supported"
+  );
+  const bestRow = moneyForCaption
     .filter((r) => numOf(r.evShip ?? r.ev) != null && (numOf(r.bookOdds ?? r.odds) ?? 0) > 1)
     .sort((a, b) => (numOf(b.evShip ?? b.ev) ?? 0) - (numOf(a.evShip ?? a.ev) ?? 0))[0];
   // [2026-10-03 X5] `noBet` / `noBetCause` are computed with the quarantine
@@ -2200,7 +2161,7 @@ export async function runTop39Pipeline(
       })
     : formatDeliveryCaption({
         date,
-        picks: boardRows.length,
+        picks: moneyForCaption.length,
         maxPicks: BOARD_MAX_PICKS,
         valueCount: countTrack("value"),
         bankerCount: countTrack("banker"),
@@ -2216,7 +2177,7 @@ export async function runTop39Pipeline(
           : null,
         dataHealth: readCoverageLine(root, date),
         coverageAlerts: countCoverageAlerts(root, date),
-        singleEngine: pythonMode === "on" && pythonBoard == null,
+        singleEngine,
       });
   // The caption + the four codes ride the BOARD artifact too, so the acceptance
   // oracle (tools/test_golden_acceptance.py) and the HTML renderer read the
@@ -2249,9 +2210,16 @@ export async function runTop39Pipeline(
     /** [2026-09-17 E10b] Rows withheld by the quarantine (0 unless enforced). */
     quarantinedCount: quarantinedRows.length,
     ...(webGate != null ? { webGate } : {}),
-    ...(pythonMerge && pythonBoard
-      ? { pythonBoard: { rows: pythonBoard.length, agreed: pythonMerge.agreed } }
+    ...(pythonReceipt
+      ? { pythonBoard: { rows: pythonReceipt.rows, agreed: pythonReceipt.agreed } }
       : {}),
+    /** [2026-10-04 P8] Which engine decided + any fallback / shadow-diff path. */
+    engine: {
+      mode: engineRun.mode,
+      used: engineRun.engineUsed,
+      ...(engineRun.fallback ? { fallback: engineRun.fallback } : {}),
+      ...(engineRun.shadow ? { shadowDiffPath: engineRun.shadow.path } : {}),
+    },
     ...(webGate?.status === "BLOCKED" ? { deviationRiskRows: deviationRiskRows(boardRows) } : {}),
     ...(harness ? { harness } : {}),
     ...(harnessFailed ? { harnessFailed: true } : {}),

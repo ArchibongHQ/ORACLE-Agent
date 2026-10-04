@@ -49,7 +49,11 @@ export const SLATE_CONDITIONAL_KEYS = [
   { key: "selectionV3Census", flag: "ORACLE_SELECTION_V3", note: "defaults to on" },
   { key: "deviationRisk", flag: "—", note: "non-empty only when webGate is BLOCKED" },
   { key: "noBetCause", flag: "—", note: "present only when the board is empty" },
-  { key: "pythonBoard", flag: "ORACLE_PYTHON_ENGINE", note: "legacy merge receipt; deleted in P8" },
+  {
+    key: "pythonBoard",
+    flag: "ORACLE_PYTHON_ENGINE",
+    note: "P8 dual-key receipt (shadow ok / python decided); no longer a merge",
+  },
 ] as const;
 
 /** Keys the RUNTIME owns and TS keeps writing in every mode (plan §4.2): the

@@ -512,7 +512,18 @@ export type HarnessVerdict = "PASS" | "PARTIAL" | "FAIL";
  *  family — they catch runaway corruption, never legitimately rich data. */
 const COUNTER_CAPS = { goals: 10, fh: 3, corners: 5, suppression: 4 } as const;
 
-const KNOWN_STATUSES = new Set(["ANALYZED", "SKIPPED_STARTED", "GATE_VETOED", "INSUFFICIENT_DATA"]);
+// [2026-10-04 P8 review] + the Python engine's two data statuses
+// (oracle_indep_run.analyze_fixture / run.py): NO_GRANULAR (no granular goals
+// source) and BAD_KICKOFF (unparseable kickoff). ENGINE_ERROR stays unknown on
+// purpose — a crashed fixture must keep failing V2-STATUS.
+const KNOWN_STATUSES = new Set([
+  "ANALYZED",
+  "SKIPPED_STARTED",
+  "GATE_VETOED",
+  "INSUFFICIENT_DATA",
+  "NO_GRANULAR",
+  "BAD_KICKOFF",
+]);
 
 export interface HarnessSample {
   key: string;
