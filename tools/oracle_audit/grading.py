@@ -385,11 +385,22 @@ def parse_total_line(market_type: str) -> Optional[tuple[float, Literal["over", 
     return None
 
 
+#: AH digit code -> absolute line. A TABLE, not `digits / 100`: the engine's
+#: AH ladder (TS `AH_ABS_LINE_BY_DIGITS`, Python `staking.AH_ABS_LINE_BY_DIGITS`;
+#: equality is asserted by test_grading_ah_line.py). `25` is the 2.25 QUARTER
+#: line, `35` the 3.5 half line, `05` is 0.5 and `1` is 1.0.
+AH_ABS_LINE_BY_DIGITS: dict[str, float] = {
+    "025": 0.25, "05": 0.5, "075": 0.75, "1": 1.0, "15": 1.5,
+    "2": 2.0, "25": 2.25, "3": 3.0, "35": 3.5,
+}
+
+
 def parse_ah_line(market_type: str) -> Optional[tuple[float, Literal["home", "away"]]]:
     """`(line, side)` for an AH market type (`ah_home_plus05`, `ah_away_plus1`).
 
-    `ah_{side}_{plus|minus}{NN}` where NN is `line x 100`. A bare `ah_home` /
-    `ah_away` is the line-0 (DNB-equivalent) rung.
+    `ah_{side}_{plus|minus}{NN}` where NN decodes through `AH_ABS_LINE_BY_DIGITS`
+    (an unknown code is refused, never guessed). A bare `ah_home` / `ah_away` is
+    the line-0 (DNB-equivalent) rung.
     """
     mt = (market_type or "").lower()
     parts = mt.split("_")
@@ -403,10 +414,10 @@ def parse_ah_line(market_type: str) -> Optional[tuple[float, Literal["home", "aw
         return (0.0, side)
     for prefix, sign in (("plus", 1.0), ("minus", -1.0)):
         if tag.startswith(prefix):
-            digits = tag[len(prefix):]
-            if not digits.isdigit():
+            abs_line = AH_ABS_LINE_BY_DIGITS.get(tag[len(prefix):])
+            if abs_line is None:
                 return None
-            return (sign * int(digits) / 100, side)
+            return (sign * abs_line, side)
     return None
 
 

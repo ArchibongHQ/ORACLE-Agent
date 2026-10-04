@@ -31,6 +31,7 @@ import math
 from typing import Any, Callable
 
 from .core import devig_power
+from .staking import AH_ABS_LINE_BY_DIGITS
 from .evidence import (contradiction_veto, meets_corroboration, rank_multiplier,
                        result_claim, score_candidate)
 
@@ -203,6 +204,9 @@ def rung_label(side: str, line: float) -> str:
     return f"AH {side.capitalize()} {line:+.1f}"
 
 
+_AH_DIGITS_BY_ABS = {v: k for k, v in AH_ABS_LINE_BY_DIGITS.items()}
+
+
 def rung_market_type(side: str, line: float) -> str:
     """Contract MarketType for ``side`` receiving ``line`` (``ah_home_minus1``,
     ``ah_away_plus05``, ``dnb_home``) — the zero-padded-decimal spelling of
@@ -210,7 +214,9 @@ def rung_market_type(side: str, line: float) -> str:
     if line == 0:
         return f"dnb_{side}"
     a = abs(line)
-    digits = str(int(round(a))) if _is_whole(a) else f"{a:g}".replace(".", "")
+    digits = _AH_DIGITS_BY_ABS.get(round(a, 2))
+    if digits is None:
+        raise ValueError(f"no contract AH type for line {line:+g}")  # e.g. 2.5 would collide with 2.25
     return f"ah_{side}_{'plus' if line > 0 else 'minus'}{digits}"
 
 

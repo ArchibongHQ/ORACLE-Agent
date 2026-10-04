@@ -38,10 +38,12 @@ KNOWN LIMITS (deliberate, owner-visible)
   * 1X2 Home / Away -> unshippable. The contract's ``match_result`` is the
     FAVOURITE'S win (``max(pHome, pDraw, pAway)``), not "Home" or "Away"; mapping
     both outcomes to it would collapse two different bets. Draw -> ``match_result_draw``.
-  * AH +/-2.5 -> unshippable: pivot's naming would spell it ``ah_*_25``, the same
-    string the TS table uses for the 2.25 line (collision). AH +/-3.5 -> unshippable:
-    the TS pricer settles ``ah_*_35`` as a (-3, -3.5) blend = -3.25, not the -3.5 its
-    label and the feed line state. Both need a TS/contract fix before they can ship.
+  * AH +/-2.5 -> unshippable: the contract has no 2.5 AH type -- ``ah_*_25`` is
+    the 2.25 QUARTER line (digit table: ``staking.AH_ABS_LINE_BY_DIGITS`` == TS
+    ``AH_ABS_LINE_BY_DIGITS``). AH +/-3.5 -> still refused by ``_AH_ABS_OK``: the
+    original reason (TS priced ``ah_*_35`` as the -3.25 blend) was fixed in #148, so
+    ``ah_*_35`` is now the true 3.5 half line; admitting it is a behaviour change
+    left for a golden-day measurement, not done silently here.
   * Half-time / second-half handicaps (ids 66 / 88) carry their line in ``hcp`` but
     the contract has no half-AH type -> unshippable.
 Pure function, no I/O beyond the cached contract load.

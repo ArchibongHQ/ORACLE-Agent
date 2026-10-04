@@ -1,37 +1,38 @@
-// [2026-10-04] `pushFractionOf` returned 0 for all three QUARTER rungs of the AH
-// ladder (0.25 / 0.75 / 2.25), so every one of them was booked as though it
-// settled outright.
+// [2026-10-04] `pushFractionOf` — the refunded share of an AH bet's settled stake.
 //
-// A quarter line is half the stake on each of two adjacent half lines, and one
-// of them refunds:
-//   -0.25 = half on  0.0 + half on -0.5 -> the LEVEL leg pushes on a draw
-//   -0.75 = half on -0.5 + half on -1.0 -> the -1.0 leg pushes on a 1-goal margin
-//   -2.25 = half on -2.0 + half on -2.5 -> the -2.0 leg pushes on a 2-goal margin
+// History. The quarter rungs (0.25 / 0.75 / 2.25) first returned 0 (the digit
+// "25" was decoded as 2.5, a margin integer goals never produce). The fix for
+// that then AVERAGED the two legs' ratios, 0.5*P_a/(W_a+P_a) + 0.5*P_b/(W_b+P_b),
+// which is only right when both legs have the same win+push mass. Settling the
+// stake gives (P_a+P_b)/(W_a+W_b+P_a+P_b); the two differ on -0.25, +0.75 and
+// -2.25 (6 of the 12 quarter types, both sides), where the average understated
+// the push and so overstated EV.
 //
-// On the test grid the -2.25 rung refunds on ~20% of scorelines and was reported
-// as 0. That is the E9 defect class — the plan's §3 records a DNB row shipped at
-// +9.5% EV whose push-aware EV was -21.4% — and it survived here because the
-// digit-to-line decoding sent "25" to 2.5, a margin that integer goals can never
-// produce, which made the bug look like a correct zero.
-//
-// EXPECTATIONS ARE DERIVED, NOT PINS. Each expected fraction is computed from the
-// scoreline matrix directly: count the cells each leg wins on, pushes on and
-// loses on, and take push/(win+push). A hand-copied number would have been
-// copied out of the buggy code.
+// EXPECTATIONS ARE DERIVED, NOT PINS, AND NOT A RESTATEMENT OF THE CODE. Each
+// expected fraction comes from a brute-force settlement simulation: walk every
+// scoreline of the pricer's own Dixon-Coles grid, settle the stake exactly as a
+// bookmaker does (a quarter line is half the stake on each adjacent half line,
+// each half settling win / push / loss on its own), and take
+// refunded-stake / (winning-stake + refunded-stake). The line each market type
+// stands for is read from `AH_LADDER` — the source routing table `ahType` uses —
+// not decoded from the type name's digits.
 
 import { describe, expect, it } from "vitest";
-import { buildMatrix, pushFractionOf } from "../src/marketsV3/oracleBetMarketEngine.js";
+import type { MarketType } from "../src/marketsV3/marketTypes.js";
+import { AH_LADDER, buildMatrix, pushFractionOf } from "../src/marketsV3/oracleBetMarketEngine.js";
 
 const L_H = 1.9;
 const L_A = 1.1;
 const RHO = -0.13;
 
+type Cell = { h: number; a: number; p: number };
+
 /** Every scoreline in the grid, weighted by its Dixon-Coles cell probability.
- *  Uses the pricer's own `buildMatrix`, so the oracle cannot drift from the code
- *  under test — and `ahWinPushSplit` reads the same matrix. */
-function grid(): Array<{ h: number; a: number; p: number }> {
+ *  Uses the pricer's own `buildMatrix`, so the oracle cannot drift from the
+ *  scoreline model under test; the settlement logic below is independent. */
+function grid(): Cell[] {
   const mat = buildMatrix(L_H, L_A, RHO);
-  const cells: Array<{ h: number; a: number; p: number }> = [];
+  const cells: Cell[] = [];
   for (let h = 0; h < mat.length; h++) {
     for (let a = 0; a < mat[h]!.length; a++) {
       const p = mat[h]![a]!;
@@ -40,38 +41,58 @@ function grid(): Array<{ h: number; a: number; p: number }> {
   }
   return cells;
 }
-
-/** push / (win + push) for a single half line, counted off the scorelines. */
-function fractionOfLine(
-  cells: ReturnType<typeof grid>,
-  side: "home" | "away",
-  line: number
-): number {
-  let win = 0;
-  let push = 0;
-  for (const { h, a, p } of cells) {
-    const margin = side === "home" ? h + line - a : a + line - h;
-    if (margin > 1e-9) win += p;
-    else if (Math.abs(margin) <= 1e-9) push += p;
-  }
-  const total = win + push;
-  return total > 0 ? push / total : 0;
-}
-
-/** Half the stake on each adjacent half line. */
-function fractionOfQuarter(
-  cells: ReturnType<typeof grid>,
-  side: "home" | "away",
-  line: number
-): number {
-  const hi = Math.round(line * 2) / 2;
-  const lo = hi - 0.5;
-  return (fractionOfLine(cells, side, lo) + fractionOfLine(cells, side, hi)) / 2;
-}
-
 const CELLS = grid();
 
-describe("pushFractionOf — every refundable AH rung reports its refund", () => {
+const isQuarter = (line: number): boolean => Math.abs(line * 2 - Math.round(line * 2)) > 1e-9;
+
+/** The stake legs of a bet at `line`: a quarter line is ½ on each adjacent half
+ *  line (-2.25 -> -2.0 & -2.5; +0.75 -> +0.5 & +1.0); anything else is the full
+ *  stake on the line itself. */
+function stakeLegs(line: number): Array<{ line: number; stake: number }> {
+  if (!isQuarter(line)) return [{ line, stake: 1 }];
+  const down = Math.floor(line * 2) / 2;
+  return [
+    { line: down, stake: 0.5 },
+    { line: down + 0.5, stake: 0.5 },
+  ];
+}
+
+/** Brute-force settlement: expected winning and refunded STAKE of a bet. */
+function settle(side: "home" | "away", line: number): { win: number; push: number } {
+  let win = 0;
+  let push = 0;
+  for (const { h, a, p } of CELLS) {
+    const raw = side === "home" ? h - a : a - h;
+    for (const leg of stakeLegs(line)) {
+      const m = raw + leg.line;
+      if (m > 1e-9) win += p * leg.stake;
+      else if (Math.abs(m) <= 1e-9) push += p * leg.stake;
+    }
+  }
+  return { win, push };
+}
+
+function exactFraction(side: "home" | "away", line: number): number {
+  const { win, push } = settle(side, line);
+  return win + push > 0 ? push / (win + push) : 0;
+}
+
+/** The superseded formula: mean of the two legs' own push ratios. */
+function averagedRatios(side: "home" | "away", line: number): number {
+  const legs = stakeLegs(line);
+  return legs.reduce((s, leg) => s + exactFraction(side, leg.line), 0) / legs.length;
+}
+
+/** Every AH type with the side and signed line the source ladder routes it from. */
+const LADDER_CASES: Array<{ mt: MarketType; side: "home" | "away"; line: number }> =
+  AH_LADDER.flatMap(([abs, hG, hR, aR, aG]) => [
+    { mt: hG, side: "home" as const, line: -abs },
+    { mt: hR, side: "home" as const, line: abs },
+    { mt: aR, side: "away" as const, line: abs },
+    { mt: aG, side: "away" as const, line: -abs },
+  ]);
+
+describe("pushFractionOf — exact half-stake settlement", () => {
   it("the grid is non-degenerate (a zeroed grid would pass every case below)", () => {
     const mass = CELLS.reduce((s, c) => s + c.p, 0);
     expect(mass).toBeGreaterThan(0.9);
@@ -79,117 +100,69 @@ describe("pushFractionOf — every refundable AH rung reports its refund", () =>
     expect(CELLS.length).toBeGreaterThan(100);
   });
 
-  // The three rungs that were wrong.
-  it("ah_home_minus025 (-0.25) refunds on a draw", () => {
-    expect(pushFractionOf("ah_home_minus025", L_H, L_A, RHO)).toBeCloseTo(
-      fractionOfQuarter(CELLS, "home", -0.25),
-      10
-    );
-    expect(pushFractionOf("ah_home_minus025", L_H, L_A, RHO)).toBeGreaterThan(0);
+  it("the ladder is the full 36-type table", () => {
+    expect(new Set(LADDER_CASES.map((c) => c.mt)).size).toBe(36);
   });
 
-  it("ah_home_minus075 (-0.75) refunds on a 1-goal margin", () => {
-    expect(pushFractionOf("ah_home_minus075", L_H, L_A, RHO)).toBeCloseTo(
-      fractionOfQuarter(CELLS, "home", -0.75),
-      10
-    );
-    expect(pushFractionOf("ah_home_minus075", L_H, L_A, RHO)).toBeGreaterThan(0);
+  it.each(LADDER_CASES)("$mt equals the brute-force settlement", ({ mt, side, line }) => {
+    expect(pushFractionOf(mt, L_H, L_A, RHO)).toBeCloseTo(exactFraction(side, line), 12);
   });
 
-  it("ah_home_minus25 (-2.25) refunds on a 2-goal margin", () => {
-    // The headline case: ~20% of scorelines on this grid land on that margin.
-    expect(pushFractionOf("ah_home_minus25", L_H, L_A, RHO)).toBeCloseTo(
-      fractionOfQuarter(CELLS, "home", -2.25),
-      10
-    );
+  // The 6 quarter types where averaging ratios was wrong. Asserting the two
+  // formulas are SEPARABLE here is what stops this test from passing against
+  // the superseded implementation.
+  const DIFFERING: ReadonlyArray<[MarketType, "home" | "away", number]> = [
+    ["ah_home_minus025", "home", -0.25],
+    ["ah_away_minus025", "away", -0.25],
+    ["ah_home_plus075", "home", 0.75],
+    ["ah_away_plus075", "away", 0.75],
+    ["ah_home_minus25", "home", -2.25],
+    ["ah_away_minus25", "away", -2.25],
+  ];
+  it.each(DIFFERING)("%s: exact push, not the mean of ratios", (mt, side, line) => {
+    const exact = exactFraction(side, line);
+    const avg = averagedRatios(side, line);
+    expect(Math.abs(exact - avg)).toBeGreaterThan(1e-4);
+    expect(exact).toBeGreaterThan(avg); // the average understated the refund
+    expect(pushFractionOf(mt, L_H, L_A, RHO)).toBeCloseTo(exact, 12);
+  });
+
+  // The other 6 quarter types: one leg's win+push mass equals the other's, so
+  // the two formulas coincide. Pinned so the claim "6 of 12" stays true.
+  const COINCIDING: ReadonlyArray<[MarketType, "home" | "away", number]> = [
+    ["ah_home_plus025", "home", 0.25],
+    ["ah_away_plus025", "away", 0.25],
+    ["ah_home_minus075", "home", -0.75],
+    ["ah_away_minus075", "away", -0.75],
+    ["ah_home_plus25", "home", 2.25],
+    ["ah_away_plus25", "away", 2.25],
+  ];
+  it.each(COINCIDING)("%s: averaging happened to agree", (mt, side, line) => {
+    expect(averagedRatios(side, line)).toBeCloseTo(exactFraction(side, line), 12);
+    expect(pushFractionOf(mt, L_H, L_A, RHO)).toBeGreaterThan(0);
+  });
+
+  it("half lines report no push (a half-goal margin is unreachable)", () => {
+    for (const { mt, line } of LADDER_CASES) {
+      if (!isQuarter(line) && !Number.isInteger(line)) {
+        expect(pushFractionOf(mt, L_H, L_A, RHO)).toBe(0);
+      }
+    }
+  });
+
+  it("the 2.25 rung is not confused with a 2.5 margin", () => {
+    expect(exactFraction("home", -2.5)).toBe(0);
     expect(pushFractionOf("ah_home_minus25", L_H, L_A, RHO)).toBeGreaterThan(0.1);
   });
 
-  // Mirrored rungs (home -0.25 vs away +0.25) push on the SAME event, but this
-  // function returns push/(win+push) of each bet's OWN mass, and the home side
-  // wins far more often on this grid — so the two fractions are legitimately
-  // different numbers. What must hold is that each equals its own side's
-  // derivation; asserting equality between them would assert a falsehood.
-  it("each mirrored rung is derived against its own side", () => {
-    const cases: ReadonlyArray<[string, "home" | "away", number]> = [
-      ["ah_home_minus025", "home", -0.25],
-      ["ah_away_plus025", "away", 0.25],
-      ["ah_home_plus025", "home", 0.25],
-      ["ah_away_minus025", "away", -0.25],
-      ["ah_home_minus075", "home", -0.75],
-      ["ah_away_plus075", "away", 0.75],
-      ["ah_home_plus075", "home", 0.75],
-      ["ah_away_minus075", "away", -0.75],
-      ["ah_home_minus25", "home", -2.25],
-      ["ah_away_plus25", "away", 2.25],
-      ["ah_home_plus25", "home", 2.25],
-      ["ah_away_minus25", "away", -2.25],
-    ];
-    for (const [mt, side, line] of cases) {
-      expect(pushFractionOf(mt, L_H, L_A, RHO)).toBeCloseTo(
-        fractionOfQuarter(CELLS, side, line),
-        10
-      );
-      expect(pushFractionOf(mt, L_H, L_A, RHO)).toBeGreaterThan(0);
-    }
-  });
-
-  // The rungs that were already right, pinned so the fix cannot overshoot into
-  // them — a quarter blend must not leak onto a half line.
-  it("half lines report no push (a half-goal margin is unreachable)", () => {
-    for (const mt of [
-      "ah_home_minus05",
-      "ah_home_plus05",
-      "ah_home_minus15",
-      "ah_home_plus15",
-      "ah_home_minus35",
-      "ah_home_plus35",
-      "ah_away_minus05",
-      "ah_away_plus15",
-      "ah_away_minus35",
-    ]) {
-      expect(pushFractionOf(mt, L_H, L_A, RHO)).toBe(0);
-    }
-  });
-
-  it("whole lines report the push on their exact margin", () => {
-    for (const [mt, side, line] of [
-      ["ah_home_minus1", "home", -1],
-      ["ah_home_plus1", "home", 1],
-      ["ah_home_minus2", "home", -2],
-      ["ah_home_plus3", "home", 3],
-      ["ah_away_minus3", "away", -3],
-    ] as const) {
-      expect(pushFractionOf(mt, L_H, L_A, RHO)).toBeCloseTo(
-        fractionOfLine(CELLS, side as "home" | "away", line),
-        10
-      );
-      expect(pushFractionOf(mt, L_H, L_A, RHO)).toBeGreaterThan(0);
-    }
-  });
-
   it("DNB refunds the draw", () => {
-    expect(pushFractionOf("dnb_home", L_H, L_A, RHO)).toBeCloseTo(
-      fractionOfLine(CELLS, "home", 0),
-      10
-    );
-    expect(pushFractionOf("dnb_away", L_H, L_A, RHO)).toBeCloseTo(
-      fractionOfLine(CELLS, "away", 0),
-      10
-    );
+    expect(pushFractionOf("dnb_home", L_H, L_A, RHO)).toBeCloseTo(exactFraction("home", 0), 12);
+    expect(pushFractionOf("dnb_away", L_H, L_A, RHO)).toBeCloseTo(exactFraction("away", 0), 12);
   });
 
   it("a market that settles outright still reports no push", () => {
     for (const mt of ["over25", "under25", "btts_yes", "dc_1x", "match_result"]) {
       expect(pushFractionOf(mt, L_H, L_A, RHO)).toBe(0);
     }
-  });
-
-  it("the 2.25 rung is not confused with a 2.5 margin", () => {
-    // The regression in one assertion: a 2.5-goal margin is unreachable, so if
-    // the code decodes "25" as 2.5 it gets a structural 0 here and this fails.
-    const asTwoPointFive = fractionOfLine(CELLS, "home", -2.5);
-    expect(asTwoPointFive).toBe(0);
-    expect(pushFractionOf("ah_home_minus25", L_H, L_A, RHO)).toBeGreaterThan(asTwoPointFive);
   });
 });

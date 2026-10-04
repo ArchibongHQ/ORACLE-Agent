@@ -364,6 +364,46 @@ def test_push_capable_market():
     assert not K.is_push_capable_market("ah_home_minus15")
 
 
+def test_quarter_ah_is_push_capable_and_digits_use_the_ladder_table():
+    """[2026-10-04] Quarter rungs refund half the stake on one leg, so they are
+    push-capable. "25" is the 2.25 quarter line (not 2.5, which never pushes)."""
+    for mt in ("ah_home_minus025", "ah_away_plus025", "ah_home_plus075",
+               "ah_away_minus075", "ah_home_minus25", "ah_away_plus25"):
+        assert K.is_push_capable_market(mt), mt
+    assert not K.is_push_capable_market("ah_home_minus35")   # 3.5 half line
+    assert not K.is_push_capable_market("ah_home_plus4")     # not a ladder rung
+    assert K.ah_line_of("ah_away_minus25") == ("away", -2.25)
+    assert K.ah_line_of("ah_home_plus35") == ("home", 3.5)
+    assert K.ah_line_of("ah_home_plus075") == ("home", 0.75)
+
+
+def test_ah_digit_table_matches_ts_source_and_contract_labels():
+    """The Python table is the TS ``AH_ABS_LINE_BY_DIGITS`` and agrees with every
+    contract AH label ("AH Home -2.25") -- parity read from source, not copied."""
+    import json
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    ts = (root / "packages/engine/src/marketsV3/oracleBetMarketEngine.ts").read_text("utf-8")
+    block = re.search(r"AH_ABS_LINE_BY_DIGITS: Record<string, number> = \{(.*?)\};", ts, re.S)
+    assert block is not None
+    ts_table = {k: float(v) for k, v in re.findall(r'"(\d+)":\s*([\d.]+)', block.group(1))}
+    assert ts_table == K.AH_ABS_LINE_BY_DIGITS
+    contract = json.loads((root / "contract/market_types.json").read_text("utf-8"))
+    rows = contract if isinstance(contract, list) else next(
+        v for v in contract.values() if isinstance(v, list))
+    seen = 0
+    for row in rows:
+        mt = row.get("type", "")
+        if not mt.startswith("ah_"):
+            continue
+        m = re.fullmatch(r"AH (Home|Away) ([+-]\d+(?:\.\d+)?)", row["label"])
+        assert m is not None, row
+        assert K.ah_line_of(mt) == (m.group(1).lower(), float(m.group(2))), mt
+        seen += 1
+    assert seen == 36
+
+
 def test_push_capable_ev_never_loosened():
     c = cand(mt="dnb_away", odds=2.20, p=0.509, q=0.45, ev=0.12)  # payload claims +12%
     assert S.ship_ev(c) == pytest.approx(0.509 * 2.2 - 1)
