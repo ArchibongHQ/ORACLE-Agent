@@ -48,7 +48,11 @@ beforeEach(() => {
     return {
       source: "live-ts",
       reason: "test",
-      candidates: slate.selectedTop39.map((c) => ({ ...c, marketProb: c.bookProb, reason: c.rationale })),
+      candidates: slate.selectedTop39.map((c) => ({
+        ...c,
+        marketProb: c.bookProb,
+        reason: c.rationale,
+      })),
     };
   });
   mockRunAnalysis.mockResolvedValue({
