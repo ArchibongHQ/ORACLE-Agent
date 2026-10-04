@@ -27,7 +27,6 @@ from .oracle_indep_model import (  # noqa: E402
     build_grid,
     cards_model,
     corner_model,
-    devig,
     estimate_lambdas,
     ev_of,
     implied,
@@ -43,7 +42,16 @@ from .core import (  # noqa: E402  [2026-10-02 E5 / P4-T1] the shared core
     devig_power,
     devig_proportional,
     devig_shin,
+    margin_of,
 )
+
+# [P1 §1.4 bug 8] `oracle_indep_model.devig` (legacy multiplicative) and
+# `model.Grid` are NO LONGER used on any production path — de-vigging goes
+# through `core` above. They are deliberately still importable from their own
+# modules: `oracle_indep_selftest.py` and older parity fixtures reference
+# them, and deleting an export is a wider change than this bug warrants. What
+# matters is that `analyze_fixture` does not reach for them, and
+# `test_fixes_devig.py::test_bug8_*` pins that.
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT_DIR = ROOT / ".tmp" / "oracle_engine"
@@ -379,7 +387,24 @@ def analyze_fixture(ev: dict, now: datetime) -> dict | None:
         o1 = [num(o.get("odds")) for o in (m1.get("outcomes") or [])]
         d1 = [str(o.get("desc")) for o in (m1.get("outcomes") or [])]
         if len(o1) == 3 and all(o and o > 1.0 for o in o1):
-            fl, _ = devig(o1)
+            # [P1 §1.4 bug 8 -- was :382] The 1X2 reference was built with the
+            # LEGACY multiplicative `devig`. It now uses the shared core's
+            # `devig_shin`, which is the 1X2 default the TS core uses and the
+            # method `parity_cases.json` records for every three-way book.
+            #
+            # This dictionary feeds `derived_fair`, so the error propagated into
+            # every DC-1X and no-bet fair on the board -- and none of it was
+            # covered by the parity suite, which only ever exercised `core.py`.
+            try:
+                fl = devig_shin([float(o) for o in o1])
+            except DevigInputError:
+                fl = None
+            if fl is None:
+                # An unusable 1X2 book: leave `devig1` empty so those markets
+                # fall back to their own-market fair rather than a fabricated
+                # reference.
+                devig1 = {}
+                break
             for dd, ff in zip(d1, fl):
                 dl = dd.strip().lower()
                 if dl.startswith("home"):
@@ -413,13 +438,43 @@ def analyze_fixture(ev: dict, now: datetime) -> dict | None:
         keys = [k for k in priced if k in odds_map]
         if len(keys) < 2:
             continue
-        fair_list, overround = devig([odds_map[k] for k in keys])
+        # [P1 §1.4 bug 8 -- "production bypasses core.py", was :416]
+        #
+        # Was `fair_list, overround = devig(...)` -- the LEGACY multiplicative
+        # de-vig from `oracle_indep_model`, which this module imports in the
+        # block above while also importing `core`'s methods.
+        #
+        # That made two things true at once, and the second is the serious one:
+        #   (a) the shipped fair came from a method TS does not use. The frozen
+        #       parity contract records 270 `power` and 90 `shin` cases and ZERO
+        #       multiplicative ones.
+        #   (b) `test_core_parity.py` asserts `core.py` reproduces TS across all
+        #       360 cases -- but production never called `core.py`. Every one of
+        #       those assertions was passing against code that never ran. The
+        #       tests were checking the maths in a drawer nobody opened.
+        #
+        # Now routed through the shared core, with the SAME per-shape rule the
+        # TS core uses (recorded in `parity_cases.json`): a three-way book is
+        # Shin-de-vigged, anything else power. A `DevigInputError` means the
+        # book is unusable, so the market is DROPPED rather than normalised from
+        # garbage -- consistent with how `_shrink` already treats a bad book.
+        own_odds = [float(odds_map[k]) for k in keys]
+        try:
+            if len(own_odds) == 3:
+                fair_list = devig_shin(own_odds)
+                own_method = "shin"
+            else:
+                fair_list = devig_power(own_odds)
+                own_method = "power"
+        except DevigInputError:
+            continue
+        overround = margin_of(own_odds)
         fair = dict(zip(keys, fair_list))
         if mid in ("10", "11", "12", "13") and len(devig1) == 3:
             fair = derived_fair(mid, keys, fair, devig1)
             devig_method = "derived-1X2"
         else:
-            devig_method = "own-market"
+            devig_method = f"own-market:{own_method}"
 
         for desc in keys:
             p_win, push = priced[desc]
@@ -1004,7 +1059,12 @@ def score_candidate(c: dict) -> float:
     # shipping, only for ranking among rows that were already being vetoed.
     # v4.3: DC12 mass-guard penalty REMOVED per owner (conditioned rule above
     # governs instead; no per-board cap).
-    if c.get("devigMethod") == "own-market" and c["marketId"] in ("10", "11", "12", "13"):
+    # [P1 §1.4 bug 8] The predicate was `== "own-market"`. Bug 8 changed the tag to
+    # `own-market:<method>` so the shipped record names the de-vig actually used
+    # ("power" / "shin"), and an exact match would have silently stopped firing
+    # — quietly deleting this penalty rather than failing. A prefix test keeps the
+    # rule intact across both tag shapes.
+    if str(c.get("devigMethod") or "").startswith("own-market") and c["marketId"] in ("10", "11", "12", "13"):
         score -= 4.0                      # 1X2 reference missing: distrust
     try:
         if abs(c["modelProb"] - c["marketFair"]) >= MAX_DIVERGENCE:
