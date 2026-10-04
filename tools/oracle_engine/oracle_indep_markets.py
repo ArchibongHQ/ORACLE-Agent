@@ -46,6 +46,33 @@ def _f(v: Any) -> float | None:
         return None
 
 
+def _ah_line(d: dict, line: float | None) -> float | None:
+    """The handicap to price a two-way Asian handicap market against.
+
+    [P1 §1.4 bug 1 — "AH is never priced".] For markets 16 / 66 / 88 the
+    sidecar carries the handicap in the `hcp` field as `home:away`, e.g.
+    `hcp=-0.5:0.5`. The pricers were reading `spec["total"]` — the GOALS line —
+    so `line` was None for every AH market and the pricer returned None. The
+    market was silently UNPRICED: no candidate, no audit note, no error.
+
+    Plain English: an AH line says how many goals one side gives away. Read the
+    wrong field and you have no number at all, so the engine quietly drops the
+    market instead of pricing it wrongly — which is the worse failure, because
+    a wrong price looks like a finding.
+
+    `hcp` is signed for both sides (`-0.5:0.5`), so the HOME leg is the first
+    component and is used as-is. `total` is still honoured when present, so a
+    sidecar that ever carries the handicap there keeps working.
+    """
+    if line is not None:
+        return line
+    hc = d.get("hcp", "")
+    if ":" not in hc:
+        return None
+    hs, _, _as = hc.partition(":")
+    return _f(hs)
+
+
 # ---------------------------------------------------------------------------
 # corner grid
 # ---------------------------------------------------------------------------
@@ -220,10 +247,11 @@ def price_goal_market(mid: str, spec: str | None, descs, g: Grid) -> dict | None
             return None
         return _res_dict(descs, hcp3(ft, hh, aa))
     if mid == "16":
-        if line is None:
+        ah = _ah_line(d, line)
+        if ah is None:
             return None
-        hw, push = hcp2(ft, line, "home")
-        aw, _ = hcp2(ft, line, "away")
+        hw, push = hcp2(ft, ah, "home")
+        aw, _ = hcp2(ft, ah, "away")
         return _side_dict(descs, hw, aw, push)
     if mid == "15":
         out: dict[str, tuple[float, float]] = {}
@@ -316,11 +344,12 @@ def _half_hcp(mid: str, spec: str | None, descs, g: Grid) -> dict | None:
             return None
         return _res_dict(descs, hcp3(g.h1 if mid == "65" else g.h2, hh, aa))
     if mid in ("66", "88"):
-        if line is None:
+        ah = _ah_line(d, line)
+        if ah is None:
             return None
         grid = g.h1 if mid == "66" else g.h2
-        hw, push = hcp2(grid, line, "home")
-        aw, _ = hcp2(grid, line, "away")
+        hw, push = hcp2(grid, ah, "home")
+        aw, _ = hcp2(grid, ah, "away")
         return _side_dict(descs, hw, aw, push)
     return None
 

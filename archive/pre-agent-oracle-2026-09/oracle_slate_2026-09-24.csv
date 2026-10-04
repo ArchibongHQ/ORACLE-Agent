@@ -1,0 +1,51 @@
+fixture,league,status_in_payload,ko,model_treatment,lambda_data,lambda_market,note
+Andorra v Malta,UEFA Nations League,GATE_VETOED,2026-09-24 16:00,VETOED - not priced by engine; no qualifying market,,,'odds rows truncated; rmd shows 0.4/1.2 vs 1.0/2.0'
+Austria v Israel,UEFA Nations League,not extractable,n/e,SCREEN - odds rows truncated; rmd consumed (1.4/1.8 vs 2.0/1.2),,,'no prices captured - not priced'
+Kosovo v Ireland,UEFA Nations League,not extractable,n/e,SCREEN - rmd consumed; odds truncated,,,
+Luxembourg v Lithuania,UEFA Nations League,not extractable,n/e,SCREEN - rmd consumed; odds truncated,,,
+Netherlands v Germany,UEFA Nations League,not extractable,n/e,SCREEN - rmd consumed; odds truncated,,,
+Norway v Denmark,UEFA Nations League,not extractable,n/e,SCREEN - rmd consumed; odds truncated,,,
+[international panel - pair not extractable],International,not extractable,n/e,SCREEN - panel identified (managers Jorge Jesus / Craig Bellamy),,,
+Japan v Uruguay,International Friendly,not extractable,n/e,SCREEN - Japan rmd consumed (0.6/2.0); opponent rmd truncated; odds captured,,,
+UAE v Yemen,International Friendly,not extractable,n/e,SCREEN - rmd consumed (0.4/1.2 vs 1.0/2.0); only 1H odds captured,,,
+Qatar v Bahrain,Gulf Cup,ANALYZED (engine-published),n/e,MODELLED - DC X2 avoid (divergence 21.7pp; deviation-risk row),2.71,2.22,'published pick X2 @1.61; away O0.5 correlated'
+Rivers United v Kun Khalifat,Nigeria Premier League,not extractable,n/e,SCREEN - 2-market book only (1X2 1.25/5.30/9.10; O2.5 1.59/2.20); rmd partial,,,
+O'Higgins v Santa Cruz,Chilean league,not extractable,n/e,SCREEN - odds partial; rmd partial,,,
+CD Everton Vina del Mar v Universidad de Chile,Copa Chile,ANALYZED (engine-published),n/e,MODELLED - PLAY Home O0.5 @1.32 0.5u; FH O0.5 avoid (EV -5.1%); O1.5 avoid (floor),2.71 total,2.76,'published FH O0.5 @1.34; reserve O1.5 1.25; Home O0.5 1.32'
+SM Caen v FC Rouen,National (FRA),ANALYZED (engine-published),n/e,MODELLED - PLAY U2.5 @1.95 0.25u; DC X2/DNB avoid (trap tag),1.67,2.75,'published X2 @1.41 +9.6%; DNB Away 1.77; deviation-risk row'
+Kahrabaa Ismailia v Pharco,Egyptian league,not extractable,n/e,SCREEN - odds captured (1X2 2.20/2.85/3.40; O2.5 2.60/1.41); rmd not captured,,,
+[fixture - name not extractable],n/a,not extractable,n/e,SCREEN - odds captured (1X2 H1.57 fav; O2.5 2.35/1.51),,,
+Al Nasr Cairo v El Sekka El Hadid,Egyptian league,not extractable,n/e,SCREEN - odds captured (1X2 2.50/3.00/2.80; O2.5 2.55/1.44); rmd partial,,,
+[fixture - name not extractable],n/a,not extractable,n/e,SCREEN - rmd captured; odds truncated,,,
+Atletico Rojiblanco v Club Deportivo Cuenca Juniors,Ecuadorian league,not extractable,n/e,SCREEN - odds captured (1X2 2.00/2.90/3.50; O1.5 1.50/2.35; 10-market book),,,
+Independiente (Latacunga) v Vinotinto FC Ecuador,Ecuadorian league,not extractable,n/e,SCREEN - rmd captured; odds truncated,,,
+Kongahalla v Lindome,Swedish lower league,not extractable,n/e,SCREEN - odds captured (O2.5 1.33/2.95 - market lambda 3.55); rmd not captured,,,
+Hapoel Acre v Hapoel Afula,National League (ISR),ANALYZED (engine-published),n/e,MODELLED - PLAY O2.5 @1.71 0.5u; DC12 avoid (floor),3.98,2.87,'published DC12 @1.23; O3.5 correlated-exclude'
+Hapoel Rishon Lezion v Nazareth,National League (ISR),not extractable,n/e,MODELLED-screen - no qualifying market (O2.5 EV -3.4%; O1.5 below floor; team total below 72%),3.27,3.07,'push-risk listed (lambda 3.14, push 22.3%)'
+Ironi Modiin v FC Ashdod,National League (ISR),ANALYZED (engine-published),n/e,MODELLED - PLAY O2.5 @1.77 0.5u; O1.5 avoid (floor),3.93,2.79,'published FH O0.5 @1.32 EV -0.9% by model'
+Maccabi Herzliya v Hapoel Kiryat Yam,National League (ISR),ANALYZED (engine-published),n/e,MODELLED - PLAY O2.5 @1.76 0.5u; O1.5 avoid (floor); FH O0.5 avoid (EV -2.6%),3.83,2.80,'published O1.5 @1.24'
+CA Tembetary Ypane v [opponent not extractable],Paraguayan league,not extractable,n/e,SCREEN - rmd partial,,,
+Instituto AC Cordoba Reserves v Estudiantes de Rio Cuarto Reserve,Argentina reserve,not extractable,n/e,SCREEN - odds catalogue captured; rmd captured,,,
+Newells (Reserve) v Rosario Central Reserve,Argentina reserve,not extractable,n/e,SCREEN - odds captured (O2.5 2.10/1.62); rmd captured,,,
+Teteks 1953 v Rabotnicki Skopje,North Macedonian cup,not extractable,n/e,SCREEN - odds captured (1X2 4.25/3.60/1.71; O2.5 1.71/1.98); rmd partial (home 0.8/1.2),,,
+[Arsimi 1973 panel - opponent not extractable],North Macedonian league,not extractable,n/e,SCREEN - odds captured (1X2 H31.00/A1.01 extreme fav),,,
+[Jordanian fixture - pair not extractable],Jordanian league,not extractable,n/e,SCREEN - odds captured (1X2 1.66/3.70/4.40; O2.5 1.86/1.81),,,
+Sahl Horan SC v Hay AL Amir Hassan,Egyptian league,not extractable,n/e,SCREEN - odds captured (1X2 2.30/3.10/3.00; O2.5 2.20/1.58); rmd n=2/3 only,,,
+Portuguesa v Ponte Preta,Brazilian lower league,not extractable,n/e,SCREEN - odds captured (1X2 2.30/3.10/3.00; O1.5 1.39/2.70); rmd captured,,,
+Romania v Hungary,UEFA Nations League,not extractable,n/e,SCREEN - rmd captured; odds truncated,,,
+Serbia v Bulgaria,UEFA Nations League,not extractable,n/e,MODELLED - PLAY U2.5 @1.95 0.5u (under-ban suspended +9.1pp),2.29,2.77,'engine silent - fixture not analyzed'
+[Croatian fixture vs NK Uskok - pair not extractable],Croatian league,not extractable,n/e,SCREEN - odds captured (1X2 2.50/3.50/2.25; O2.5 1.54/2.25),,,
+Myanmar v Timor-Leste,Asian qualifier,not extractable,n/e,MODELLED-screen - no qualifying market (O2.5 EV -20.5%; O3.5 EV -31.3%),2.69,3.75,'push-risk listed (lambda 3.23, push 22.2%)'
+Jyty Turku v Abo Club de Futbol,Finnish lower league,not extractable,n/e,SCREEN - odds captured (O2.5 1.39/2.70; BTTS 1.41/2.55); rmd partial,,,
+Kontu v LPS,Finnish lower league,not extractable,n/e,SCREEN - rmd captured; odds truncated,,,
+Lautp/2 v Kultsu,Finnish lower league,not extractable,n/e,SCREEN - rmd captured; odds truncated,,,
+Ppj/Lauttasaari v Pakkalan Palloseura,Finnish lower league,not extractable,n/e,SCREEN - odds captured (1X2 1.05/11.0/19.0; O3.5 1.23/3.60); rmd captured,,,
+Mps v Sexypoxyt,Finnish lower league,not extractable,n/e,SCREEN - rmd captured; odds truncated,,,
+CD Audaz v Dragon,Salvadoran league,not extractable,n/e,SCREEN - odds captured (1X2 2.25/3.33/2.80; O2.5 1.71/1.98); rmd partial,,,
+Alianza FC v CD Fuerte San Francisco,Salvadoran league,GATE_VETOED,n/e,VETOED - engine stamp visible,,,
+Viborg FF v Broendby IF,Danish (reserve/lower),not extractable,n/e,SCREEN - odds captured (1X2 2.45/3.75/2.35; O2.5 1.49/2.40); rmd captured,,,
+Netherlands v Belgium (U21),U21 European Championship,not extractable,n/e,SCREEN - odds captured (1X2 2.15/3.70/2.90; O2.5 1.50/2.50); rmd captured (U21 class baseline 1.45 if priced),,,
+FK Podkonice v MFK Ruzomberok B,3. Liga (SVK),ANALYZED (engine-published),n/e,MODELLED - AVOID O2.5 (lambda 4.07 outside [2.8,3.5]); DC12 avoid (floor),4.92,2.85,'engine rank-1 pick O2.5 @1.70 EV +4.9% - model blocks; DC12 model 81.8% ~= engine 82.1%'
+[remaining ~52 panels of 100],mixed,not extractable,n/e,NOT CONSUMED - panel summary lines exceed per-line display cap; no fields inferred,,,
+
+

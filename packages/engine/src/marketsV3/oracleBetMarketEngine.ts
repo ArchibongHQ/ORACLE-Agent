@@ -81,6 +81,8 @@ import {
   classifyCompetition,
   computeResidual,
   forecastabilityScore,
+  isProxyXgSide,
+  isRealXgSide,
   marketDispersion,
   modelDisagreement,
 } from "./doctrineLayer.js";
@@ -110,11 +112,23 @@ import {
   buildV3HalfGrid,
   resultProbs as gridResultProbs,
   sumWhere as gridSumWhere,
+  winPushSplit,
 } from "./grid.js";
 // [Phase 2] imports for the absorbed modules below (absoluteSelection /
 // fixtureAnalysisPanel / evGate) — deduplicated across all three sources.
 import { classifyFixture, type ManualMethodVerdict, type MethodTag } from "./manualMethodLayer.js";
 import { computeMarketTally, tallyForCandidate } from "./marketTally.js";
+// [2026-10-03 P0 — engine-merge contract] The market vocabulary now lives in
+// its own module: MARKET_TYPES is an ARRAY (so Python can read the same list
+// off disk via contract/market_types.json), and `MarketType` is derived from it
+// rather than hand-written. `MARKET_LABELS` is still exported from here for
+// every existing caller, but it is now DERIVED from MARKET_TYPE_CLASS, so a
+// label can no longer drift from its side/bucket/Under classification.
+//
+// Only the values this file actually reads are imported; the re-export block
+// further down carries the rest (CONTRACT_VERSION, MARKET_TYPE_SET, the contract
+// row types) for the barrel.
+import { MARKET_TYPE_CLASS, MARKET_TYPES, type MarketType } from "./marketTypes.js";
 import type { MdScreenSummary } from "./matchPlausibility.js";
 import {
   buildNullMapRow,
@@ -149,6 +163,26 @@ import {
   policyRowOf,
   resolveSelectionV2Mode,
 } from "./selectionPolicyV2.js";
+import {
+  emptyCensus as emptySelectionV3Census,
+  evaluateS1,
+  expressionViewOf,
+  fillBoardV3,
+  kickoffLeadState,
+  marketMarginFromFair,
+  type PivotLegInput,
+  passesS1,
+  planUnderPivot,
+  pushProbFromEv,
+  resolveSelectionV3Mode,
+  type SelectionRow,
+  type SelectionTrack,
+  type SelectionV3Census,
+  type StrengthComponent,
+  type SubstitutableRow,
+  stakePctV3,
+  substituteEquivalentExpressions,
+} from "./selectionV3.js";
 import { getStrongBar, type StrongBar } from "./strongBar.js";
 
 // ── Math primitives (ported from analyze_bets.py §Math) ─────────────────────
@@ -252,6 +286,63 @@ export function devig2(o1: number, o2: number): [number, number] | null {
     p2 = 1 / o2;
   const half = (p1 + p2 - 1) / 2;
   return [p1 - half, p2 - half];
+}
+
+/* ── Double-Chance trio read (§4.1) ────────────────────────────────────────── */
+
+/** A Double Chance trio (1X / 12 / X2) read off the book in ONE pass.
+ *
+ *  The trio COVERS THE OUTCOME SPACE TWICE — p(1X) + p(12) + p(X2) = 2 — which
+ *  is why neither `devig2` nor `devig3` applies to it and why both readings
+ *  below come off a SINGLE booksum:
+ *
+ *      fair_i = 2·invᵢ / Σinv        margin-free probability of leg i
+ *      margin = Σinv / 2 − 1          what the book charges on the market
+ *
+ *  The ×2 was the 2026-08-28 audit fix ("DC de-vig ×2") — without it the missing
+ *  factor halved every DC reference. [2026-10-02 F3] the mirror-image fault was
+ *  still live in `marginOfMarket`: it halved the OVERROUND `(Σinv − 1)/2`
+ *  instead of the BOOKSUM, so a genuine 6.8% DC margin was reported as 56.8%
+ *  and every DC row was refused by the 12% Value / 10% Banker margin bar for a
+ *  phantom reason (measured on the 2026-10-02 golden board: the slate's own
+ *  near-miss census carried the literal string "margin 56.8% above 12%").
+ */
+export interface DcTrioRead {
+  /** 1/oᵢ per leg — index 0 = 1X, 1 = 12, 2 = X2. An unpriced leg reads 0. */
+  inv: readonly [number, number, number];
+  /** Σinv over the priced legs. */
+  sum: number;
+  /** True only when ALL THREE legs carry a price. */
+  complete: boolean;
+}
+
+/** Read a DC trio from prices in (1X, 12, X2) order. Numeric strings are
+ *  coerced (`scanCataloguePrices` already does this, but a typed block read
+ *  straight off a raw sidecar may not have been). Never throws. */
+export function readDcTrio(prices: ReadonlyArray<unknown>): DcTrioRead {
+  const inv = [0, 1, 2].map((i) => {
+    const o = prices[i];
+    const n = typeof o === "string" ? Number(o) : (o as number);
+    return typeof n === "number" && Number.isFinite(n) && n > 1 ? 1 / n : 0;
+  }) as [number, number, number];
+  return { inv, sum: inv[0] + inv[1] + inv[2], complete: inv[0] > 0 && inv[1] > 0 && inv[2] > 0 };
+}
+
+/** The margin-free probability of DC leg `i`, `2·invᵢ/Σinv`, clipped at 0.99.
+ *  `fallback` supplies the implied leg when the trio has no price for it (the
+ *  caller may pass the raw implied probability, which is then ×2-normalised
+ *  like any other leg). Returns null when the booksum is unusable. */
+export function dcTrioFair(trio: DcTrioRead, i: 0 | 1 | 2, fallback = 0): number | null {
+  if (!(trio.sum > 0)) return null;
+  const inv = trio.inv[i] || fallback;
+  return Math.min(0.99, (2 * inv) / trio.sum);
+}
+
+/** The DC trio's own overround. Null unless ALL THREE legs are priced — a
+ *  partial trio has no honest booksum, and guessing one is exactly the
+ *  fabricated margin this bar exists to catch. */
+export function dcTrioMargin(trio: DcTrioRead): number | null {
+  return trio.complete ? trio.sum / 2 - 1 : null;
 }
 
 /** [2026-09-19 tally-supremacy — value-ratio tiebreak] Fair odds for the
@@ -620,6 +711,13 @@ export interface OracleEngineOdds {
   dnb?: { home?: number; away?: number };
   /** Asian handicap at the sidecar's quoted line (usually ±0.5). */
   ah?: { home?: number; away?: number; line?: number };
+  /** [2026-10-02 F1/F3] The FULL Asian-handicap ladder, keyed by the HOME
+   *  handicap as SportyBet writes it in `specifier: "hcp=<line>"` — home
+   *  RECEIVING 0.5 lives under "0.5", away receiving 0.5 under "-0.5". Each row
+   *  carries BOTH sides of that line, so a row is the whole two-way market and
+   *  its de-vig partner is the SAME row's other side. `ah` above is only the
+   *  rung closest to zero. Absent ⇒ the fixture listed no id-16 market. */
+  ahLadder?: Record<string, { home?: number; away?: number }>;
   half?: {
     win_either_half?: {
       home?: { yes?: number };
@@ -669,7 +767,13 @@ export interface OracleEngineFixture {
       away?: { avg_scored?: number; avg_conceded?: number };
     };
     overunder?: { home?: Record<string, number>; away?: Record<string, number> };
-    xg?: { home?: { xgf?: number; xga?: number }; away?: { xgf?: number; xga?: number } };
+    /** [2026-10-03 B4] `src` is the scraper's provenance tag. `gismo-proxy*`
+     *  rows are a linear OLS fit on the SAME season goals inputs (R²≈0.17,
+     *  scrape_fixtures.py: "NEVER present as real xG") — see isRealXgSide. */
+    xg?: {
+      home?: { xgf?: number; xga?: number; src?: string };
+      away?: { xgf?: number; xga?: number; src?: string };
+    };
     h2h?: {
       total?: number;
       matches?: Array<{
@@ -1394,13 +1498,11 @@ export function comboLegsQualify(
       }
     } else if (legType === "dc_1x" || legType === "dc_12" || legType === "dc_x2") {
       legProb = marketProbFromLambda(lHg, lAg, legType, rho);
-      // DC trio covers the space twice — ×2 normalisation (audit FIX).
-      const dcLegs = [catalogue["dc_1x"], catalogue["dc_12"], catalogue["dc_x2"]].map((v) =>
-        typeof v === "number" && v > 1 ? 1 / v : null
-      );
-      const s = dcLegs.reduce<number>((acc, v) => acc + (v ?? 0), 0);
+      // DC trio covers the space twice — ×2 normalisation (audit FIX). One read,
+      // one arithmetic: see readDcTrio / dcTrioFair.
       const li = legType === "dc_1x" ? 0 : legType === "dc_12" ? 1 : 2;
-      if (s > 0 && dcLegs[li] != null) legFair = Math.min(0.99, (2 * (dcLegs[li] as number)) / s);
+      const trio = readDcTrio([catalogue["dc_1x"], catalogue["dc_12"], catalogue["dc_x2"]]);
+      if (trio.sum > 0 && trio.inv[li] > 0) legFair = dcTrioFair(trio, li);
     } else if (legType === "home") {
       legProb = marketProbFromLambda(lHg, lAg, "ah_home_minus05", rho);
       legFair = fairNaive ? fairNaive[0] : null;
@@ -1417,6 +1519,59 @@ export function comboLegsQualify(
   return { ok: true, leg: null };
 }
 
+/** [2026-10-03 B5] Bounds on the W2 recency λ tilt (per-side ratio AND the
+ *  combined attack/leak tilt). ±15%: five matches are a thin sample and the
+ *  tilt lands after the market anchor, so it must never flip a book favourite
+ *  on its own. Was 0.65–1.5. */
+export const RECENCY_TILT_MIN = 0.85;
+export const RECENCY_TILT_MAX = 1.15;
+
+// [2026-10-03 review] isProxyXgSide / isRealXgSide now live in doctrineLayer
+// (dependency-free, so forecastabilityScore can use them without a cycle) and
+// are re-exported here so every existing importer keeps working.
+export { isProxyXgSide, isRealXgSide };
+
+/** [2026-10-03 B7] The Independent-Pass v2 family bans (VL-7 BTTS, VL-1
+ *  combos) as ONE pure predicate — the per-fixture `top` filter, the re-rank
+ *  alternatives and the board pool all call this, so a ban cannot hold in one
+ *  place and leak through another. Absent protocol ⇒ nothing banned. */
+export function isProtocolBannedFamily(
+  protocol: Pick<ProtocolEvaluation, "bttsBanned" | "combosBanned"> | undefined,
+  mt: string
+): boolean {
+  if (!protocol) return false;
+  return (
+    (protocol.bttsBanned && /^btts_/.test(mt)) ||
+    (protocol.combosBanned && /and_(over|under|btts)/.test(mt))
+  );
+}
+
+/** [2026-10-03 B7] The board's candidate pool: drops (1) every candidate whose
+ *  family its fixture's protocol bans and (2) every candidate of a NO BET
+ *  fixture. [2026-10-03 review] `a.candidates` is ALREADY the post-ban `top`
+ *  (analyzeFixture filters it), so (1) is defence-in-depth here — the real
+ *  BTTS leak was the or-side re-rank alternatives drawing from the PRE-ban
+ *  pool, fixed at `sideSupportedAlternatives`. (2) was the genuine gap: NO BET
+ *  verdicts stopped at the fixture report.
+ *
+ *  [2026-10-03 review — owner decision] NO BET = no row that is `gatePass &&
+ *  ev > 0` AND no row that clears S1's banker track (which admits EV down to
+ *  OD1_BANKER_EV_TOLERANCE). Judging on `ev > 0` alone silently deleted the
+ *  banker tolerance: a fair-priced 1.25 banker at EV −0.25% never reached S1. */
+export function boardPoolOf(analyses: readonly FixtureAnalysis[]): OracleBetCandidate[] {
+  const pool: OracleBetCandidate[] = [];
+  for (const a of analyses) {
+    const kept = a.candidates.filter((c) => !isProtocolBannedFamily(a.protocol, c.marketType));
+    // NO BET judged AFTER the ban: a fixture whose only qualifying row was
+    // banned has nothing left that qualifies.
+    const qualifies = (c: OracleBetCandidate): boolean =>
+      c.gatePass && (c.ev > 0 || passesS1(selectionRowOf(c), "banker").ok);
+    if (!kept.some(qualifies)) continue;
+    pool.push(...kept);
+  }
+  return pool;
+}
+
 export function buildEnsembleLambda(
   fx: OracleEngineFixture,
   lakeBaselines?: Record<string, number>
@@ -1424,17 +1579,31 @@ export function buildEnsembleLambda(
   const leagueGpg = getLeagueParams(fx.league, lakeBaselines);
   const stats = fx.stats ?? {};
 
-  // Step 1 — Dixon-Coles primary λ from scoring/conceding rates (+ HFA).
-  const homeScored = stats.goals?.home?.avg_scored ?? leagueGpg / 2;
-  const awayScored = stats.goals?.away?.avg_scored ?? leagueGpg / 2;
-  const homeConceded = stats.goals?.home?.avg_conceded ?? leagueGpg / 2;
-  const awayConceded = stats.goals?.away?.avg_conceded ?? leagueGpg / 2;
+  // Step 1 [2026-10-03 lambda hotfix, PR-A: shrink ratings, not lambda] — Dixon-Coles primary λ from scoring/conceding rates (+ HFA).
+  const L = leagueGpg / 2;
+  const homeScored = stats.goals?.home?.avg_scored ?? L;
+  const awayScored = stats.goals?.away?.avg_scored ?? L;
+  const homeConceded = stats.goals?.home?.avg_conceded ?? L;
+  const awayConceded = stats.goals?.away?.avg_conceded ?? L;
 
   // Multiplicative attack×defence×league form (goals-prompt-v4 §3.1 preferred),
   // falling back to the simple average when no stable baseline exists.
-  const L = leagueGpg / 2;
-  let lHDc = L > 0 ? (homeScored / L) * (awayConceded / L) * L : (homeScored + awayConceded) / 2;
-  let lADc = L > 0 ? (awayScored / L) * (homeConceded / L) * L : (awayScored + homeConceded) / 2;
+  const nHome = fx.nHome ?? 0;
+  const nAway = fx.nAway ?? 0;
+  const n = nHome && nAway ? Math.min(nHome, nAway) : Math.max(nHome, nAway, 0);
+  const shrinkK = VL_CONSTS.ratingShrinkK;
+  // Empirical-Bayes trust in a side's own rate: 0 matches => 0, infinite => 1.
+  const trust = (sample: number): number => (sample > 0 ? sample / (sample + shrinkK) : 0);
+  // rating = rate / league-per-team (1.0 = league average), shrunk toward 1.0
+  // by the side's OWN sample size, so a 1-match 6-0 cannot price a mu of 6.
+  const rating = (rate: number, sample: number): number =>
+    L > 0 ? 1 + (rate / L - 1) * trust(sample) : 1;
+  const aH = rating(homeScored, nHome);
+  const aA = rating(awayScored, nAway);
+  const dH = rating(homeConceded, nHome);
+  const dA = rating(awayConceded, nAway);
+  let lHDc = L > 0 ? L * aH * dA : (homeScored + awayConceded) / 2;
+  let lADc = L > 0 ? L * aA * dH : (awayScored + homeConceded) / 2;
 
   // Step 1a — MANDATORY home-advantage adjustment unless venue-split data.
   const hfaApplied = !fx.venueSplitUsed;
@@ -1451,60 +1620,63 @@ export function buildEnsembleLambda(
   // Step 2 — xG-based adjustment: 60% DC / 40% real xG when both sides covered.
   const homeXg = stats.xg?.home?.xgf;
   const awayXg = stats.xg?.away?.xgf;
-  const hasRealXg =
-    typeof homeXg === "number" &&
-    Number.isFinite(homeXg) &&
-    typeof awayXg === "number" &&
-    Number.isFinite(awayXg);
+  // [2026-10-03 B4] Proxy xG (src gismo-proxy*) is not real xG — it stays out
+  // of the λ blend and the "real xG" credits keyed on hasRealXg / isRealXgSide
+  // (DQS, corroboration, rationale, forecastabilityScore, runtime completeness).
+  // [2026-10-03 review] Other readers of raw `xg.*.xgf` are NOT covered by
+  // this flag — each must call isRealXgSide itself.
+  const hasRealXg = isRealXgSide(stats.xg?.home) && isRealXgSide(stats.xg?.away);
   let lH = hasRealXg ? lHDc * 0.6 + (homeXg as number) * 0.4 : lHDc;
   let lA = hasRealXg ? lADc * 0.6 + (awayXg as number) * 0.4 : lADc;
 
-  // Step 3 — time-weighted form multiplier (60% recent / 40% season proxy):
+  // Step 3 [2026-10-03 lambda hotfix, PR-A: per-side form] — time-weighted form multiplier (60% recent / 40% season proxy):
   // boost/downgrade ±5% when last-5 win rate departs from 50%.
-  let formMultiplier = 1.0;
-  const formSide = (last5: string | undefined): void => {
-    if (!last5) return;
+  const formFactor = (last5: string | undefined): number => {
+    if (!last5) return 1.0;
     const s = last5.toUpperCase();
     const w = (s.match(/W/g) ?? []).length;
     const l = (s.match(/L/g) ?? []).length;
-    if (w + l === 0) return;
+    if (w + l === 0) return 1.0;
     const pct = w / (w + l);
-    if (pct > 0.6) formMultiplier *= 1.05;
-    else if (pct < 0.4) formMultiplier *= 0.95;
+    if (pct > 0.6) return 1.05;
+    if (pct < 0.4) return 0.95;
+    return 1.0;
   };
-  formSide(stats.form?.home?.last5);
-  formSide(stats.form?.away?.last5);
-  lH *= formMultiplier;
-  lA *= formMultiplier;
+  // Each lambda takes only its OWN side's form: a 5W home vs a 1W away side now
+  // SEPARATES the two lambdas instead of netting to ~1.0 on both (the old bug).
+  const formH = formFactor(stats.form?.home?.last5);
+  const formA = formFactor(stats.form?.away?.last5);
+  const formMultiplier = Math.sqrt(formH * formA); // reported only; per-side applied
+  lH *= formH;
+  lA *= formA;
 
-  // Step 4 — Bayesian shrinkage toward the league mean on thin samples.
-  const nHome = fx.nHome ?? 0;
-  const nAway = fx.nAway ?? 0;
-  const n = nHome && nAway ? Math.min(nHome, nAway) : Math.max(nHome, nAway, 0);
-  const shrinkageFactor = n > 0 ? 1 / (1 + 0.1 * n) : 1.0;
-  const leagueLambda = leagueGpg / 2;
-  if (n < 10) {
-    lH = lH * (1 - shrinkageFactor) + leagueLambda * shrinkageFactor;
-    lA = lA * (1 - shrinkageFactor) + leagueLambda * shrinkageFactor;
-  }
+  // Step 4 [SUPERSEDED 2026-10-03, PR-A: see Step 1] — Bayesian shrinkage toward the league mean on thin samples.
+  // The post-HFA lambda shrinkage toward the SHARED league mean is DELETED: it
+  // flattened supremacy and HFA (at n = 8 about 56% of the gap vanished) and
+  // had an n = 10 cliff. Ratings are shrunk BEFORE lambda is built (Step 1).
+  // shrinkageFactor is now reported as the rating-shrink trust weight.
+  const shrinkageFactor = trust(n);
 
   // [2026-09-07 owner — Step 2: market-anchored λ re-centering]
   // With thin per-team samples the 1-2 match λ carries almost no supremacy
   // resolution: the model prices sides as near-coin-flips while the book's
   // de-vigged 1X2 reflects real team quality (lineups, travel, motivation).
   // Ranked by edge, that produced the away-underdog flood — every away leg
-  // looked +EV against a home-shaded book. When samples <
-  // VL.marketAnchorMinSamples AND the book lists a 1X2, blend the SPLIT (not
-  // the total; totals depth still rides the model) toward the market-implied
-  // split via deriveOddsConsistentSplit. Benter: on thin data the de-vigged
-  // market is a better prior than a 1-match average.
+  // looked +EV against a home-shaded book. When the book lists a 1X2, blend the
+  // SPLIT (not the total; totals depth still rides the model) toward the
+  // market-implied split via deriveOddsConsistentSplit. Benter: on thin data
+  // the de-vigged market is a better prior than a 1-match average.
   let marketAnchored = false;
-  const anchorMin = VL_CONSTS.marketAnchorMinSamples;
-  const anchorW = VL_CONSTS.marketAnchorWeight;
+  // [2026-10-03 lambda hotfix, PR-A] The anchor weight is now CONTINUOUS:
+  // marketAnchorWeight fades as K/(n+K), so the thinnest data leans hardest on
+  // the de-vigged 1X2 (Benter) and thick data leans on the model -- with no
+  // `n < marketAnchorMinSamples` cliff. Applied on EVERY fixture whose book
+  // lists a full 1X2. The SPLIT is anchored, never the total.
+  const anchorW = VL_CONSTS.marketAnchorWeight * (shrinkK / (n + shrinkK));
   const oh1 = fx.odds?.["1x2"]?.home ?? null;
   const od1 = fx.odds?.["1x2"]?.draw ?? null;
   const oa1 = fx.odds?.["1x2"]?.away ?? null;
-  if (n < anchorMin && oh1 && od1 && oa1) {
+  if (anchorW > 0 && oh1 && od1 && oa1) {
     const fair1 = devig1x2(oh1, od1, oa1);
     if (fair1) {
       const split1 = deriveOddsConsistentSplit(lH + lA, fair1);
@@ -1575,7 +1747,8 @@ export function buildEnsembleLambda(
   // [2026-08-30 W2 — recency-weighted λ] BTB Loop directive: weight the last 5
   // matches exponentially, W = [0.40, 0.25, 0.15, 0.12, 0.08] (most-recent
   // first), past seasons dropping to zero. The recency attack/defence rates
-  // tilt the season-based λs multiplicatively (bounded ±35%), weighted by how
+  // tilt the season-based λs multiplicatively (bounded ±15% since 2026-10-03
+  // B5 — RECENCY_TILT_MIN/MAX), weighted by how
   // many recency matches exist (<3 ⇒ inert — a 1-match tilt is pure noise).
   // H2H is never involved. The tilt preserves the DC structure (attack ×
   // opponent-defence) and only corrects its SEASON inputs toward current form.
@@ -1595,22 +1768,37 @@ export function buildEnsembleLambda(
   const recGaH = recency(fx.stats?.recentMatches?.home?.map((m) => ({ gf: m.ga })));
   const recGaA = recency(fx.stats?.recentMatches?.away?.map((m) => ({ gf: m.ga })));
   if (recH != null || recA != null) {
-    // Recency ratios bounded ±35%: a rate vs the team's own season average —
-    // ratio >1 = current form hotter than season, <1 = colder.
+    // [2026-10-03 B5] Recency ratios bounded to RECENCY_TILT_MIN..MAX (±15%,
+    // was 0.65–1.5): a rate vs the team's own season average — ratio >1 =
+    // current form hotter than season, <1 = colder. Five matches cannot carry
+    // a ±35–50% move applied AFTER the market anchor: on 2026-10-03 it flipped
+    // the book favourite (Den Bosch 2.27–1.68 → 1.61–1.89 vs a 1.93/3.33 book).
+    // Dixon & Coles time-decay fits put the optimum near a one-year half-life,
+    // i.e. a gentle tilt, not a 5-match swing.
+    // [2026-10-03 lambda hotfix, PR-A] Scale the +/-15% bound by the fixture's
+    // sample trust n/(n+K): a 3-match tilt on a thin sample is nearly inert,
+    // while a well-sampled side keeps the full +/-15%.
+    const recTrust = trust(n);
+    const recMin = 1 - (1 - RECENCY_TILT_MIN) * recTrust;
+    const recMax = 1 + (RECENCY_TILT_MAX - 1) * recTrust;
     const tilt = (rate: number | null, seasonRate: number | null): number => {
       if (rate == null || seasonRate == null || seasonRate <= 0.2) return 1;
-      return Math.max(0.65, Math.min(1.5, rate / seasonRate));
+      return Math.max(recMin, Math.min(recMax, rate / seasonRate));
     };
     // Attack tilts: own recency goals vs own season average.
     const attackH = tilt(recH, fx.stats?.goals?.home?.avg_scored ?? null);
     const attackA = tilt(recA, fx.stats?.goals?.away?.avg_scored ?? null);
     // Defence-leak tilts: OPPONENT's recency concede rate vs their season
     // concede — a leaky away defence lifts the home λ, and vice versa.
-    const leakA = tilt(recGaH, fx.stats?.goals?.home?.avg_conceded ?? null);
-    const leakH = tilt(recGaA, fx.stats?.goals?.away?.avg_conceded ?? null);
+    // [2026-10-03 B5] The old code fed the HOME side's own conceding into the
+    // home λ (leakA = tilt(recGaH, home.avg_conceded)) — the opposite of this
+    // comment — so each side's OWN recent defending moved its OWN scoring λ.
+    // Each λ now reads the OPPONENT's defence.
+    const awayLeakForHome = tilt(recGaA, fx.stats?.goals?.away?.avg_conceded ?? null);
+    const homeLeakForAway = tilt(recGaH, fx.stats?.goals?.home?.avg_conceded ?? null);
     // Home λ ← home recency attack × away defence leak; away λ symmetric.
-    const homeTilt = Math.max(0.65, Math.min(1.5, (attackH + leakA) / 2));
-    const awayTilt = Math.max(0.65, Math.min(1.5, (attackA + leakH) / 2));
+    const homeTilt = Math.max(recMin, Math.min(recMax, (attackH + awayLeakForHome) / 2));
+    const awayTilt = Math.max(recMin, Math.min(recMax, (attackA + homeLeakForAway) / 2));
     lH *= homeTilt;
     lA *= awayTilt;
   }
@@ -1675,181 +1863,29 @@ export function deriveOddsConsistentSplit(
 
 // ── Market probability from the single λ distribution (Occam-compliant) ─────
 
-export type MarketType =
-  | "over05"
-  | "over15"
-  | "over175"
-  | "over25"
-  | "over225"
-  | "over275"
-  | "over325"
-  | "over35"
-  | "over45"
-  | "under15"
-  | "under175"
-  | "under225"
-  | "under25"
-  | "under275"
-  | "under325"
-  | "under35"
-  | "team_home_over05"
-  | "team_home_over15"
-  | "team_away_over05"
-  | "team_away_over15"
-  | "home_either_half"
-  | "away_either_half"
-  | "home_or_over25"
-  | "away_or_over25"
-  | "home_or_under25"
-  | "away_or_under25"
-  | "home_to_qualify"
-  | "away_to_qualify"
-  | "htft_home_home"
-  | "htft_draw_home"
-  | "htft_draw_draw"
-  | "htft_away_away"
-  | "htft_draw_away"
-  | "fh_over05"
-  | "fh_under05"
-  | "fh_over15"
-  | "fh_under15"
-  | "fh_over25"
-  | "fh_under25"
-  | "sh_over05"
-  | "sh_under05"
-  | "sh_over15"
-  | "sh_under15"
-  | "sh_over25"
-  | "sh_under25"
-  | "ah_home_minus025"
-  | "ah_home_minus05"
-  | "ah_home_minus075"
-  | "ah_home_minus1"
-  | "ah_home_minus15"
-  | "ah_away_plus025"
-  | "ah_away_plus05"
-  | "ah_away_plus075"
-  | "ah_away_plus1"
-  | "ah_away_plus15"
-  | "over10"
-  | "under10"
-  | "under05"
-  | "over20"
-  | "under20"
-  | "over30"
-  | "under30"
-  | "over40"
-  | "under40"
-  | "under45"
-  | "ah_home_minus2"
-  | "ah_home_minus25"
-  | "ah_home_minus3"
-  | "ah_home_minus35"
-  | "ah_away_plus2"
-  | "ah_away_plus25"
-  | "ah_away_plus3"
-  | "ah_away_plus35"
-  | "ah_away_minus025"
-  | "ah_away_minus05"
-  | "ah_away_minus075"
-  | "ah_away_minus1"
-  | "ah_away_minus15"
-  | "ah_away_minus2"
-  | "ah_away_minus25"
-  | "ah_away_minus3"
-  | "ah_away_minus35"
-  | "ah_home_plus025"
-  | "ah_home_plus05"
-  | "ah_home_plus075"
-  | "ah_home_plus1"
-  | "ah_home_plus15"
-  | "ah_home_plus2"
-  // [2026-09-26 FIX — AH ladder asymmetry] The home-plus ladder stopped at +2.0
-  // while every other AH ladder reached ±3.5, so `ahType` had to map Home
-  // (+2.25/+3.0/+3.5) onto `ah_home_plus2` — storing THREE different real book
-  // lines under ONE market type (last-scanned wins) and de-vigging the
-  // away-minus tails against a price for a different event. Measured: those
-  // pairs summed to 0.8656–0.9916 instead of 1.0. Found by the complement
-  // invariant in test/engineInvariants.test.ts.
-  | "ah_home_plus25"
-  | "ah_home_plus3"
-  | "ah_home_plus35"
-  | "sh_dc_1x"
-  | "sh_dc_12"
-  | "sh_dc_x2"
-  | "dc1x_and_over25"
-  | "dc12_and_over25"
-  | "dcx2_and_over25"
-  | "team_home_under05"
-  | "team_home_under15"
-  | "team_away_under05"
-  | "team_away_under15"
-  | "btts_yes"
-  | "btts_no"
-  | "dc_1x"
-  | "dc_12"
-  | "dc_x2"
-  | "dnb_home"
-  | "dnb_away"
-  // [2026-09-06 — P1.3 corners wiring, owner confluence directive] Match-total
-  // corner lines (SportyBet "Corners - Over/Under", specifier total=X.5, live
-  // catalogue 7.5-12.5). Over legs only enter the DELIVERY pool (owner-locked
-  // rule ② — no Under ever ships); the under types exist for the
-  // CATALOGUE_COMPLEMENT de-vig pair (the vig-free reference the EV pipeline
-  // needs), never as candidates.
-  | "corners_over_7_5"
-  | "corners_over_8_5"
-  | "corners_over_9_5"
-  | "corners_over_10_5"
-  | "corners_over_11_5"
-  | "corners_under_7_5"
-  | "corners_under_8_5"
-  | "corners_under_9_5"
-  | "corners_under_10_5"
-  | "corners_under_11_5"
-  // [2026-09-07 — B6 shots wiring] Match-total shots-on-target lines
-  // (SportyBet "Shots on Target Over/Under", specifier total=X.5, live
-  // catalogue 4.5-13.5). Same owner rule ② as corners: over legs
-  // only enter the DELIVERY pool; the under types exist for the de-vig pair,
-  // never as candidates.
-  | "shots_over_4_5"
-  | "shots_over_5_5"
-  | "shots_over_6_5"
-  | "shots_over_7_5"
-  | "shots_over_8_5"
-  | "shots_over_9_5"
-  | "shots_over_10_5"
-  | "shots_over_11_5"
-  | "shots_over_12_5"
-  | "shots_over_13_5"
-  | "shots_under_4_5"
-  | "shots_under_5_5"
-  | "shots_under_6_5"
-  | "shots_under_7_5"
-  | "shots_under_8_5"
-  | "shots_under_9_5"
-  | "shots_under_10_5"
-  | "shots_under_11_5"
-  | "shots_under_12_5"
-  | "shots_under_13_5"
-  // [2026-09-08 — owner allowed-markets] "Both Halves Under 1.5" (SportyBet
-  // id 59, Yes/No outcomes). The NO leg (≥1 half with 2+ goals) is the
-  // admissible goals-side form; Yes exists for the de-vig complement.
-  | "bh_under15_yes"
-  | "bh_under15_no"
-  // [2026-09-08 — owner allowed-markets] "Goal Bounds" team-goals bands
-  // ("Goal Bounds - Away", outcome "1-3+"). Side-markets — governed by the
-  // side-data gate like DNB/AH.
-  | "gb_home_0_1"
-  | "gb_home_1_3"
-  | "gb_home_2_4"
-  | "gb_home_3_5"
-  | "gb_away_0_1"
-  | "gb_away_1_3"
-  | "gb_away_2_4"
-  | "gb_away_3_5"
-  | "match_result"
-  | "match_result_draw";
+// [2026-10-03 P0] `MarketType` used to be a hand-written 150-member union here.
+// It is now `(typeof MARKET_TYPES)[number]`, derived from the array in
+// ./marketTypes.ts — re-exported below so every existing importer
+// (`import type { MarketType } from ".../oracleBetMarketEngine.js"`) keeps
+// working unchanged. The union's per-member doctrine comments moved with it.
+export type {
+  CONTRACT_VERSION,
+  MARKET_TYPE_CLASS,
+  MARKET_TYPE_SET,
+  MARKET_TYPES,
+  MarketBucket,
+  MarketSide,
+  MarketType,
+  MarketTypeClass,
+  MarketTypeContractRow,
+} from "./marketTypes.js";
+export { marketTypeContractRows } from "./marketTypes.js";
+
+/** [2026-10-03 review GB] The team Goal Bounds market's top band: its outcome
+ *  list ends at "3+", so every band whose upper bound reaches 3 is "x-3+" —
+ *  open-ended. (The match-total 450001 tops at "5+" but is never bound: the
+ *  scanner requires a side header.) */
+export const GOAL_BOUNDS_TEAM_TOP = 3;
 
 export function marketProbFromLambda(
   lH: number,
@@ -1957,7 +1993,13 @@ export function marketProbFromLambda(
     // INVENTED 1% probability. Unparseable ⇒ unpriceable ⇒ null.
     if (!m) return null;
     const lo = Number(m[2]);
-    const hi = Number(m[3]);
+    // [2026-10-03 review GB] SportyBet's team Goal Bounds (450002/450003) list
+    // `0, 0-1, 0-2, 1, 1-2, 1-3+, 2, 2-3+, 3+` — the "+" on the TOP band (3)
+    // means "or more": "1-3+" settles on ANY team total ≥ 1. Pricing it as
+    // the bounded P(1..3) under-priced it by P(≥4) (≈6pp at λ 2.0, ≈27pp at
+    // λ 3.5). A band reaching the top is therefore open-ended; the type name
+    // and label (the booking string) are unchanged.
+    const hi = Number(m[3]) >= GOAL_BOUNDS_TEAM_TOP ? Number.POSITIVE_INFINITY : Number(m[3]);
     const band =
       m[1] === "home"
         ? sumWhere(mat, (h) => h >= lo && h <= hi)
@@ -2241,7 +2283,15 @@ export function computeDqs(fx: OracleEngineFixture): number {
   if (stats.goals?.home?.avg_scored != null && stats.goals?.away?.avg_scored != null) dqs += 15;
   if (stats.goals?.home?.avg_conceded != null && stats.goals?.away?.avg_conceded != null) dqs += 15;
   if (stats.overunder?.home && stats.overunder?.away) dqs += 10;
-  if (stats.xg?.home && stats.xg?.away) dqs += 10;
+  // [2026-10-03 B4] The xG credit is for REAL xG only — a goals proxy adds no
+  // information beyond the goals rows already credited above.
+  if (
+    stats.xg?.home &&
+    stats.xg?.away &&
+    !isProxyXgSide(stats.xg.home) &&
+    !isProxyXgSide(stats.xg.away)
+  )
+    dqs += 10;
   if ((stats.h2h?.total ?? 0) > 0) dqs += 10;
   if (stats.availability?.home && stats.availability?.away) dqs += 5;
   if (stats.congestion?.home?.rest_days != null && stats.congestion?.away?.rest_days != null)
@@ -2640,6 +2690,11 @@ export interface OracleBetCandidate {
    *  qualifying draw assessment admitted this Draw leg past G2's >50% bar.
    *  Audit/replay provenance, never math. */
   drawValueAdmit?: { edgePp: number; regime: string };
+  /** [2026-10-02 E2] This row's fair came from the DE-VIGGED 1X2 because the
+   *  market's own pair disagreed with it by more than CROSS_MARKET_GAP_PP
+   *  (DC / DNB / AH are the 1X2 in disguise). The disagreement is reported, not
+   *  used as a veto. */
+  crossMarketGap?: boolean;
   dqs: number;
   consensus: number;
   overallScore: number;
@@ -2661,16 +2716,11 @@ export interface OracleBetCandidate {
   /** [Benter pillar 4] Raw model probability before the calibration factor
    *  was applied — present only when a factor is active (transparency). */
   preCalibrationProb?: number;
-  /** [2026-09-05 Phase 1 — owner decision 4; re-scoped 2026-09-19] True when
-   *  this selected fixture is LOW-TIER — its league sits in tier 3/4 or its
-   *  candidate conviction tier is D/E — so its stake is capped and the row is
-   *  flagged inline. [2026-09-19] This is NO LONGER a "filler included to
-   *  reach the 50 slate" marker: the slate pads with nothing (see
-   *  selectLumpedSlate — it ships what clears the evidence floor, up to
-   *  `outputSize`). The flag survives purely as an honest low-tier warning.
-   *  [2026-09-22 N6 fix] The row that actually refills an unfilled slate is
-   *  marked separately by `slateComplement` — never conflate the two. */
-  fillerTier3?: boolean;
+  /** [2026-10-02 E8 / plan §5 S4 — REMOVED] `fillerTier3` is gone with the
+   *  "Tier E / filler" board path it named: the fill no longer pads to a quota,
+   *  so there is no filler to flag. Low-tier honesty is now carried by the
+   *  row's own evidence (`tallyScore`, `dqs`, `corroborationCount`) and by the
+   *  v3 track label. */
   /** [2026-09-22 N6 fix — owner call "flip everything"] TRUE when this row
    *  boarded through the tally-supremacy COMPLEMENT refill (below the primary
    *  `tallyScore >= 1` bar, above VL.slateComplementMinTally) because the
@@ -2771,11 +2821,43 @@ export interface OracleBetCandidate {
    *  low-risk structural picks. Qualifying candidates (p ≥ 0.75, +EV, non-chaotic
    *  archetype) receive a one-step tier boost. */
   lowVariance?: boolean;
-  /** [Phase 1] Volatility-adjusted probability actually used for EV/staking:
+  /** [2026-08-29 Phase 1] Volatility-adjusted probability actually used for EV/staking:
    *  P_adj = qFair + (P_blend − qFair) × (1 − σ_model) × cardFactor
    *  ([2026-10-02 E1]) — the model's deviation from the market is damped, so
    *  P_adj always lies between P_blend and the de-vigged fair price. */
   pAdj?: number;
+  /** [2026-10-02 P3/S1] The MARKET MARGIN of this leg's market — Σ(1/oᵢ) − 1
+   *  over the market's own legs, measured where both legs are quoted. S1 gates
+   *  on it (≤ 12% Value / ≤ 10% Banker): a market with more margin than that is
+   *  a stale quote or not worth playing. Absent ⇒ S1 cannot verify the margin
+   *  and the row is NOT shippable (never a guessed zero). */
+  marketMargin?: number;
+  /** [2026-10-02 P3/S1] Which track selected this row — "value" or "banker".
+   *  The report labels every row with it. Absent ⇒ the row predates v3. */
+  track?: SelectionTrack;
+  /** [2026-10-02 P3/S2] The equivalent expression(s) this row displaced inside
+   *  its view, with their EV/margin and why they lost — the drill-down receipt. */
+  alternative?: Array<{
+    market: string;
+    marketType: string;
+    odds: number;
+    ev: number;
+    margin: number;
+    reason: string;
+  }>;
+  /** [2026-10-02 P3/S5] True when this row's fixture kicks off inside the
+   *  15–60 min window: table row only, NEVER eligible for a slip. */
+  lateSingleOnly?: boolean;
+  /** [2026-10-02 P3/S3] The 10-component strength score S (home − away) that
+   *  chose the pivot side. Absent on every non-pivot row. */
+  strength?: number;
+  /** [2026-10-02 P3/S3] The components behind `strength`, verbatim, so the
+   *  side choice is auditable rather than a bare number. */
+  strengthComponents?: Array<{ id: string; raw: number; z: number; contribution: number }>;
+  /** [2026-10-02 P3/S3] True when this row is an AH leg that replaced a
+   *  banned Under. The original Under stays in the shadow ledger under this
+   *  stamp so its real hit-rate is still measured. */
+  shadowUnder?: boolean;
   /** [2026-08-31 owner directive — goals-rich / low-ceiling emphasis] Profile
    *  of this candidate vs the directive: "goals-rich" when the market is a
    *  high-probability (odds ≤ 2.0, prob ≥ 0.70) +EV goal market with ≥1
@@ -2902,11 +2984,6 @@ export interface FixtureAnalysis {
    *  every other confluence counter reads. selectLumpedSlate re-seats off the
    *  slim stamp on candidates; the report renders the trail. */
   familyLadder?: FamilyLadderResult;
-  /** [2026-09-07 owner — Step 1 seatCarry] goals-family candidates carried
-   *  through the min-edge / EV bars on a goal-rich fixture (the Al Hilal case:
-   *  data carries the fixture, the book is efficient — the goals market still
-   *  ships at slim/zero edge rather than the fixture dying to side underdogs). */
-  seatCarryNotes?: string[];
   /** [2026-09-07 owner — Step 2] True when the ensemble λ split was
    *  market-anchored (thin per-team sample + 1X2 present) — the fix for the
    *  Al Hilal veto cascade: thin-data model λ diverged from the market, so
@@ -3027,6 +3104,10 @@ export interface OracleBetMarketSlate {
   /** [EP2-6 — S2 SHADOW ONLY] What Selection Policy v2 would board. Report-
    *  only: never ships, never books. Absent when ORACLE_SELECTION_V2 is off. */
   boardPolicyCensus?: BoardPolicyCensus;
+  /** [2026-10-02 P3 — Selection Policy v3] Track counts, pivot count,
+   *  near-misses and the per-reason drop census for the v3 fill. Absent when
+   *  ORACLE_SELECTION_V3 is off. */
+  selectionV3Census?: SelectionV3Census;
   /** [EP2-5b] Candidate-enumeration funnel — the end-to-end census the card
    *  states instead of guessing: veto attributions (first-trip per vetoed
    *  market, plus batch-level notes — an UPPER bound on raw markets
@@ -4035,6 +4116,23 @@ export function deriveOddsMovement(o: OddsMovement): OddsMovement {
   return { ...o, ...(direction ? { direction } : {}) };
 }
 
+/**
+ * [2026-10-02 overhaul E2] How far the 1X2-derived fair and the market's own
+ * de-vigged pair may disagree before the 1X2 value wins and the disagreement is
+ * flagged. 4pp is the plan's stated figure and it is deliberately a FLAG, not a
+ * veto: a material disagreement is information the report should show, not a
+ * reason to silently drop a price the book is offering.
+ */
+export const CROSS_MARKET_GAP_PP = 0.04;
+
+/** Result of deriving a 1X2-family fair (see `fair1x2Derived` in analyzeFixture). */
+export interface DerivedFair {
+  /** The probability to measure the model's edge against. */
+  fair: number | null;
+  /** True when the 1X2 value and the market's own pair disagreed by > 4pp. */
+  crossMarketGap: boolean;
+}
+
 /** Build the model-vs-market panel (PDF morphology) from an engine analysis. */
 export function buildEnginePanel(a: FixtureAnalysis): EnginePanel | null {
   const fx = a.fixture;
@@ -4258,173 +4356,23 @@ const FAMILY_PRIORITY: Partial<Record<MarketType, number>> = {
   match_result_draw: 99, // same last-resort seat as the 1X2 favourite leg
 };
 
-/** [2026-09-26 invariance harness] Exported so the invariant suite can sweep
- *  EVERY member of the MarketType union: this is a `Record<MarketType, string>`,
- *  so TypeScript fails the build if a union member is ever added without a
- *  label — which makes `Object.keys(MARKET_LABELS)` an exhaustive, self-
- *  maintaining runtime enumeration of the market vocabulary. The suite uses it
- *  to prove no member is left unpriceable-and-unclassified (the failure mode
- *  that let `home_or_under25` ship a 99% phantom probability). */
-export const MARKET_LABELS: Record<MarketType, string> = {
-  over05: "Over 0.5 Goals",
-  over15: "Over 1.5 Goals",
-  over25: "Over 2.5 Goals",
-  over35: "Over 3.5 Goals",
-  over45: "Over 4.5 Goals",
-  under15: "Under 1.5 Goals",
-  under25: "Under 2.5 Goals",
-  under35: "Under 3.5 Goals",
-  team_home_over05: "Home Over 0.5",
-  team_home_over15: "Home Over 1.5",
-  team_away_over05: "Away Over 0.5",
-  team_away_over15: "Away Over 1.5",
-  home_either_half: "Home Win Either Half",
-  away_either_half: "Away Win Either Half",
-  home_or_over25: "Home or Over 2.5",
-  away_or_over25: "Away or Over 2.5",
-  home_to_qualify: "Home To Qualify",
-  away_to_qualify: "Away To Qualify",
-  htft_home_home: "HT/FT Home/Home",
-  htft_draw_home: "HT/FT Draw/Home",
-  htft_draw_draw: "HT/FT Draw/Draw",
-  htft_away_away: "HT/FT Away/Away",
-  htft_draw_away: "HT/FT Draw/Away",
-  ah_home_minus05: "AH Home -0.5",
-  ah_away_plus05: "AH Away +0.5",
-  ah_home_minus1: "AH Home -1.0",
-  ah_away_plus1: "AH Away +1.0",
-  ah_home_minus15: "AH Home -1.5",
-  ah_away_plus15: "AH Away +1.5",
-  btts_yes: "BTTS Yes",
-  btts_no: "BTTS No",
-  dc_1x: "Double Chance 1X",
-  dc_12: "Double Chance 12",
-  dc_x2: "Double Chance X2",
-  dnb_home: "DNB Home",
-  dnb_away: "DNB Away",
-  fh_over05: "FH Over 0.5",
-  fh_under05: "FH Under 0.5",
-  fh_over15: "FH Over 1.5",
-  fh_under15: "FH Under 1.5",
-  fh_over25: "FH Over 2.5",
-  fh_under25: "FH Under 2.5",
-  // [2026-09-08 — owner allowed-markets]
-  bh_under15_no: "Both Halves Under 1.5 - No",
-  bh_under15_yes: "Both Halves Under 1.5 - Yes",
-  gb_home_1_3: "Goal Bounds - Home 1-3",
-  gb_away_1_3: "Goal Bounds - Away 1-3",
-  gb_home_3_5: "Goal Bounds - Home 3-5",
-  gb_away_3_5: "Goal Bounds - Away 3-5",
-  gb_home_0_1: "Goal Bounds - Home 0-1",
-  gb_away_0_1: "Goal Bounds - Away 0-1",
-  gb_home_2_4: "Goal Bounds - Home 2-4",
-  gb_away_2_4: "Goal Bounds - Away 2-4",
-  sh_over05: "SH Over 0.5",
-  sh_under05: "SH Under 0.5",
-  sh_over15: "SH Over 1.5",
-  sh_under15: "SH Under 1.5",
-  sh_over25: "SH Over 2.5",
-  sh_under25: "SH Under 2.5",
-  over10: "Over 1 Goals",
-  under10: "Under 1 Goals",
-  under05: "Under 0.5 Goals",
-  over20: "Over 2.0 Goals",
-  under20: "Under 2.0 Goals",
-  over30: "Over 3.0 Goals",
-  under30: "Under 3.0 Goals",
-  over40: "Over 4.0 Goals",
-  under40: "Under 4.0 Goals",
-  under45: "Under 4.5 Goals",
-  ah_home_minus2: "AH Home -2.0",
-  ah_home_minus25: "AH Home -2.25",
-  ah_home_minus3: "AH Home -3.0",
-  ah_home_minus35: "AH Home -3.5",
-  ah_away_plus2: "AH Away +2.0",
-  ah_away_plus25: "AH Away +2.25",
-  ah_away_plus3: "AH Away +3.0",
-  ah_away_plus35: "AH Away +3.5",
-  team_home_under05: "Home Under 0.5 Goals",
-  team_home_under15: "Home Under 1.5 Goals",
-  team_away_under05: "Away Under 0.5 Goals",
-  team_away_under15: "Away Under 1.5 Goals",
-  match_result: "Match Result",
-  // [ORACLE_DRAW_VALUE] Label carries "Draw" so the devigged-draw reference
-  // (qFair idx + consensus idx) selects the draw leg, not home/away.
-  match_result_draw: "Match Result — Draw",
-  over175: "Over 1.75 Goals",
-  over225: "Over 2.25 Goals",
-  over275: "Over 2.75 Goals",
-  over325: "Over 3.25 Goals",
-  under175: "Under 1.75 Goals",
-  under225: "Under 2.25 Goals",
-  under275: "Under 2.75 Goals",
-  under325: "Under 3.25 Goals",
-  home_or_under25: "Home or Under 2.5",
-  away_or_under25: "Away or Under 2.5",
-  ah_home_minus025: "AH Home -0.25",
-  ah_home_minus075: "AH Home -0.75",
-  ah_away_plus025: "AH Away +0.25",
-  ah_away_plus075: "AH Away +0.75",
-  // [2026-08-28 audit] Away-favourite / home-underdog AH directions + the
-  // owner-priority combo & half markets.
-  ah_away_minus025: "AH Away -0.25",
-  ah_away_minus05: "AH Away -0.5",
-  ah_away_minus075: "AH Away -0.75",
-  ah_away_minus1: "AH Away -1.0",
-  ah_away_minus15: "AH Away -1.5",
-  ah_away_minus2: "AH Away -2.0",
-  ah_away_minus25: "AH Away -2.25",
-  ah_away_minus3: "AH Away -3.0",
-  ah_away_minus35: "AH Away -3.5",
-  ah_home_plus025: "AH Home +0.25",
-  ah_home_plus05: "AH Home +0.5",
-  ah_home_plus075: "AH Home +0.75",
-  ah_home_plus1: "AH Home +1.0",
-  ah_home_plus15: "AH Home +1.5",
-  ah_home_plus2: "AH Home +2.0",
-  ah_home_plus25: "AH Home +2.25",
-  ah_home_plus3: "AH Home +3.0",
-  ah_home_plus35: "AH Home +3.5",
-  sh_dc_1x: "2nd Half DC Home or Draw",
-  sh_dc_12: "2nd Half DC Home or Away",
-  sh_dc_x2: "2nd Half DC Draw or Away",
-  dc1x_and_over25: "Home/Draw & Over 2.5",
-  dc12_and_over25: "Home/Away & Over 2.5",
-  dcx2_and_over25: "Draw/Away & Over 2.5",
-  // [2026-09-06 — P1.3] Total-corners lines (delivery: overs only per the
-  // owner-locked under-ban; unders exist for the de-vig complement pair).
-  corners_over_7_5: "Total Corners Over 7.5",
-  corners_over_8_5: "Total Corners Over 8.5",
-  corners_over_9_5: "Total Corners Over 9.5",
-  corners_over_10_5: "Total Corners Over 10.5",
-  corners_over_11_5: "Total Corners Over 11.5",
-  corners_under_7_5: "Total Corners Under 7.5",
-  corners_under_8_5: "Total Corners Under 8.5",
-  corners_under_9_5: "Total Corners Under 9.5",
-  corners_under_10_5: "Total Corners Under 10.5",
-  corners_under_11_5: "Total Corners Under 11.5",
-  // [2026-09-07 — B6] Shots-on-target labels (match-total O/U family).
-  shots_over_4_5: "Shots on Target Over 4.5",
-  shots_over_5_5: "Shots on Target Over 5.5",
-  shots_over_6_5: "Shots on Target Over 6.5",
-  shots_over_7_5: "Shots on Target Over 7.5",
-  shots_over_8_5: "Shots on Target Over 8.5",
-  shots_over_9_5: "Shots on Target Over 9.5",
-  shots_over_10_5: "Shots on Target Over 10.5",
-  shots_over_11_5: "Shots on Target Over 11.5",
-  shots_over_12_5: "Shots on Target Over 12.5",
-  shots_over_13_5: "Shots on Target Over 13.5",
-  shots_under_4_5: "Shots on Target Under 4.5",
-  shots_under_5_5: "Shots on Target Under 5.5",
-  shots_under_6_5: "Shots on Target Under 6.5",
-  shots_under_7_5: "Shots on Target Under 7.5",
-  shots_under_8_5: "Shots on Target Under 8.5",
-  shots_under_9_5: "Shots on Target Under 9.5",
-  shots_under_10_5: "Shots on Target Under 10.5",
-  shots_under_11_5: "Shots on Target Under 11.5",
-  shots_under_12_5: "Shots on Target Under 12.5",
-  shots_under_13_5: "Shots on Target Under 13.5",
-};
+/** [2026-09-26 invariance harness; REWIRED 2026-10-03 P0] Exported so the
+ *  invariant suite can sweep EVERY member of the market vocabulary. It is now
+ *  DERIVED from `MARKET_TYPE_CLASS` rather than hand-written: the 150 labels
+ *  were previously a second, independent list of the same 150 keys, which is
+ *  exactly the shape of drift the P0 contract exists to kill — a label could
+ *  say "Under 2.5" while the classification said `underLeg: false`. One table,
+ *  one truth; `MARKET_TYPE_CLASS`'s `Record<MarketType, …>` annotation is what
+ *  now fails the build when a member is unclassified (previously this Record's
+ *  own annotation did that job for labels alone).
+ *
+ *  `Object.keys(MARKET_LABELS)` remains an exhaustive runtime enumeration —
+ *  the invariant suite uses it to prove no member is left
+ *  unpriceable-and-unclassified (the failure mode that let
+ *  `home_or_under25` ship a 99% phantom probability). */
+export const MARKET_LABELS: Record<MarketType, string> = Object.fromEntries(
+  MARKET_TYPES.map((t) => [t, MARKET_TYPE_CLASS[t].label])
+) as Record<MarketType, string>;
 
 /** [2026-09-06 — P1.3 corners wiring] Line-string → MarketType lookup for the
  *  SportyBet "Corners - Over/Under" catalogue family (specifier total=X.5).
@@ -4688,6 +4636,16 @@ export const CATALOGUE_COMPLEMENT: Partial<Record<MarketType, MarketType>> = {
   ah_away_plus25: "ah_home_minus25",
   ah_away_plus3: "ah_home_minus3",
   ah_away_plus35: "ah_home_minus35",
+  // [2026-10-02 F1] The DNB pair was MISSING from this table, so every DNB leg
+  // had no same-market partner to de-vig against and the AH-pivot's line-0 rung
+  // had to reach sideways for one. DNB Home (home wins) and DNB Away (away
+  // wins) ARE a true two-leg catalogue pair — scanCataloguePrices stores both
+  // from the "Draw No Bet" group (see the `byPrefix("Home"/"Away")` scan) and
+  // the draw refunds on both, so the pair is exactly complementary and belongs
+  // here with every other pair. Completing it also makes the conflict guard
+  // cover DNB, which it never did.
+  dnb_home: "dnb_away",
+  dnb_away: "dnb_home",
 };
 export const COMPLEMENT_FIRST_LEG: ReadonlySet<string> = new Set([
   "over05",
@@ -5024,6 +4982,136 @@ export function scanCataloguePrices(fx: OracleEngineFixture): Partial<Record<Mar
   if (cacheKey) catalogueCache.set(cacheKey, out);
   return out;
 }
+/** [2026-10-02 P3/S3] The fixture's FULL-TIME 1X2 prices, read from the typed
+ *  block when the adapter supplied numbers and from the `allMarkets` catalogue
+ *  otherwise. The typed accessor alone is not enough: the sidecar stores its
+ *  odds as STRINGS, and the runtime adapter's numeric coercion then drops the
+ *  whole block — which silently removed the de-vigged 1X2 (the strength
+ *  score's anchor) and the market anchor for every fixture. Pure read, no
+ *  mutation. Returns null when the fixture lists no 1X2. */
+export function fullTime1x2Odds(fx: OracleEngineFixture): [number, number, number] | null {
+  const typed = fx.odds?.["1x2"];
+  const pick = (...vals: Array<number | undefined | null>): number | null => {
+    for (const v of vals) if (typeof v === "number" && Number.isFinite(v) && v > 1) return v;
+    return null;
+  };
+  const h = pick(typed?.home);
+  const d = pick(typed?.draw);
+  const a = pick(typed?.away);
+  if (h && d && a) return [h, d, a];
+  for (const entry of fx.odds?.allMarkets ?? []) {
+    const desc = String(entry.desc ?? "")
+      .trim()
+      .toLowerCase();
+    if (desc !== "1x2") continue;
+    const outcomes = Array.isArray(entry.outcomes) ? entry.outcomes : [];
+    const byPrefix = (prefix: string): number | null => {
+      for (const o of outcomes) {
+        if (String(o.desc ?? "").toLowerCase() === prefix) {
+          const n = Number(o.odds);
+          if (Number.isFinite(n) && n > 1) return n;
+        }
+      }
+      return null;
+    };
+    const ch = byPrefix("home");
+    const cd = byPrefix("draw");
+    const ca = byPrefix("away");
+    if (ch && cd && ca) return [ch, cd, ca];
+  }
+  return null;
+}
+
+/** Σ(1/oᵢ) − 1 over the legs the fixture actually quotes for `mt`, or null when
+ *  the leg set cannot be reconstructed (a market with no priced partner — a
+ *  combo, a goal-bounds band — has no honest margin, and S1 says so rather
+ *  than guessing). */
+function overroundOf(legs: ReadonlyArray<number | null | undefined>): number | null {
+  const inv = legs
+    .map((o) => (typeof o === "number" && Number.isFinite(o) && o > 1 ? 1 / o : null))
+    .filter((v): v is number => v !== null);
+  if (inv.length < 2) return null;
+  return inv.reduce((s, v) => s + v, 0) - 1;
+}
+
+/**
+ * [2026-10-02 P3/S1] The MARKET MARGIN of a market type — the overround the
+ * bookmaker actually charges on that market, measured from the fixture's own
+ * quoted legs. `m = Σ(1/oᵢ) − 1` for a two-way market; the 1X2 trio is three
+ * mutually exclusive outcomes summing to 1; the Double Chance trio
+ * (1X/12/X2) covers the outcome space TWICE, so its fair booksum is 2 and its
+ * margin is `Σ/2 − 1`. Pure read — never invents a leg.
+ *
+ * [2026-10-02 F3] Two defects made the low-variance complex report a margin
+ * that was either absurd or another market's:
+ *
+ * 1. The DC trio's margin was halved as `(Σinv − 1)/2` — halving the OVERROUND
+ *    instead of the BOOKSUM. Eldense's DC trio (1.36 / 1.37 / 1.49, Σinv =
+ *    2.1364) therefore reported 56.8% instead of 6.8%, and the 12% Value / 10%
+ *    Banker margin bar threw out all 202 golden DC candidates on a number that
+ *    is not a margin (the slate's own near-miss census carried the literal
+ *    string "margin 56.8% above 12%"). Correct arithmetic `Σinv/2 − 1`, read off
+ *    the SAME `readDcTrio` booksum as the DC fair, so the reference and its
+ *    margin can never disagree about the vig.
+ * 2. `sh_dc_*` (SECOND-half DC) was measured against the FULL-TIME trio in
+ *    `odds.dc`. The 2H trio lives only in the catalogue (market id 85), so
+ *    every 2H-DC row was stamped with a different market's margin. It now reads
+ *    `sh_dc_1x / sh_dc_12 / sh_dc_x2` from `scanCataloguePrices` — the very trio
+ *    the 2H-DC *fair* already uses.
+ *
+ * Both families therefore report a REAL margin, so `marginUnknown` is false for
+ * them and the 12% / 10% bars apply as designed. Everything with genuinely no
+ * partner price (combos, goal-bounds bands, `*_or_*` unions) still returns null
+ * and keeps the MARGIN_UNKNOWN_FAILS_CLOSED = false flag-not-veto behaviour.
+ */
+export function marginOfMarket(fx: OracleEngineFixture, mt: string): number | null {
+  const s = mt.toLowerCase();
+  const o = fx.odds ?? {};
+  const cat = scanCataloguePrices(fx);
+  const n = (v: unknown): number | null =>
+    typeof v === "number" && Number.isFinite(v) && v > 1 ? v : null;
+  if (s === "match_result" || s === "match_result_draw") {
+    const b = fullTime1x2Odds(fx);
+    return b ? overroundOf([b[0], b[1], b[2]]) : null;
+  }
+  if (/^sh_dc_/.test(s)) {
+    // The 2H trio (catalogue market id 85) — NEVER the full-time `odds.dc` trio.
+    return dcTrioMargin(readDcTrio([cat.sh_dc_1x, cat.sh_dc_12, cat.sh_dc_x2]));
+  }
+  if (s === "dc_1x" || s === "dc_12" || s === "dc_x2") {
+    return dcTrioMargin(readDcTrio([o.dc?.["1x"], o.dc?.["12"], o.dc?.x2]));
+  }
+  if (s === "btts_yes" || s === "btts_no") {
+    const m = overroundOf([n(o.btts?.yes), n(o.btts?.no)]);
+    if (m != null) return m;
+  }
+  if (s === "dnb_home" || s === "dnb_away") {
+    const m = overroundOf([n(o.dnb?.home), n(o.dnb?.away)]);
+    if (m != null) return m;
+  }
+  if (s === "over15" || s === "under15") {
+    const m = overroundOf([n(o.ou15?.over), n(o.ou15?.under)]);
+    if (m != null) return m;
+  }
+  if (s === "over25" || s === "under25") {
+    const m = overroundOf([n(o.ou25?.over), n(o.ou25?.under)]);
+    if (m != null) return m;
+  }
+  if (s === "over35" || s === "under35") {
+    const m = overroundOf([n(o.ou35?.over), n(o.ou35?.under)]);
+    if (m != null) return m;
+  }
+  if (s.startsWith("ah_") && o.ah && n(o.ah.home) && n(o.ah.away)) {
+    return overroundOf([n(o.ah.home), n(o.ah.away)]);
+  }
+  // Fall through to the catalogue: the typed accessors are frequently empty
+  // (the sidecar stores its odds as strings), so the catalogue is the leg set
+  // the engine actually priced the row off.
+  const comp = CATALOGUE_COMPLEMENT[mt as MarketType];
+  if (comp != null) return overroundOf([n(cat[mt as MarketType]), n(cat[comp])]);
+  return null;
+}
+
 /** Look up the bookmaker price for a market type from the sidecar's TYPED odds
  *  accessors first (scrape-verified field names), falling back to the raw
  *  allMarkets catalogue by desc keywords. */
@@ -5170,8 +5258,13 @@ export function isGoalsFamilyMarket(mt: string): boolean {
  *   - SIDE: only markets mechanically derivable from the de-vigged 1X2 —
  *     DC 1X/12/X2, DNB, and the AH ladder (the market-anchored grid reproduces
  *     the book's own 1X2 supremacy by construction).
+ *   - [2026-10-03 B6] *_either_half is SIDE too: it is a win-required bet on
+ *     one team, and as "other" it carried no side-consistency check at all —
+ *     the owner's "Win Either Half given to underdogs". The feed quotes only
+ *     the Yes leg, so it has no own de-vig pair for the grid check below; it
+ *     gets the favourite-consistency check in the gate body instead.
  *   - Everything else (htft_*, gb_*, bh_*, *_to_qualify, match_result,
- *     *_either_half, sh_dc_*) keeps its PRE-FIX behaviour deliberately: a
+ *     sh_dc_*) keeps its PRE-FIX behaviour deliberately: a
  *     previously unchecked market must not silently acquire a new veto on the
  *     day this lands. Tightening those is a separate, evidence-led change. */
 export type Gate5Family = "side" | "totals" | "physical" | "other";
@@ -5190,7 +5283,7 @@ const GATE5_COMBO_TOTALS: ReadonlySet<string> = new Set([
 export function gate5FamilyOf(mt: string): Gate5Family {
   if (/^(corners|shots)_/.test(mt)) return "physical";
   if (GATE5_COMBO_TOTALS.has(mt)) return "totals";
-  if (/^(dc_(1x|12|x2)$|dnb_(home|away)$|ah_)/.test(mt)) return "side";
+  if (/^(dc_(1x|12|x2)$|dnb_(home|away)$|ah_|(home|away)_either_half$)/.test(mt)) return "side";
   // Byte-identical to the pre-fix prefix chain, so nothing that used to be
   // treated as totals stops being treated as totals.
   if (/^(over|under|team_|fh_|sh_)/.test(mt)) return "totals";
@@ -5562,6 +5655,47 @@ export function analyzeFixture(
   // kill-switch (falls back to naive additive inside the shin path).
   const fair: [number, number, number] | null = oh && od && oa ? devig1x2(oh, od, oa) : null;
 
+  // [2026-10-02 overhaul E2] The 1X2-derived fair for the markets that ARE the
+  // 1X2 in disguise.
+  //
+  // DC / DNB / AH were each de-vigged from their OWN pair: DC via the
+  // proportional `2·inv_i/Σinv` over a trio that double-counts the outcome
+  // space, DNB via devig2 on its pair. Both spread the margin proportionally,
+  // which is the one assumption the bookmaker violates hardest - the margin is
+  // NOT proportional, it is heavier on longshots (favourite-longshot bias). The
+  // consequence is concentrated exactly where it does the most damage: the
+  // SHORT-priced DC/DNB legs are credited more fair probability than they are
+  // worth, so they clear the selection bars on phantom edge. That is how a
+  // single family came to hold ~60% of the board on 2026-10-02.
+  //
+  // E2's rule, now the live rule: derive these from the DE-VIGGED 1X2 (Shin -
+  // the right method for a three-way book, and already computed above), then
+  // cross-check against the market's own de-vigged pair. A gap over
+  // CROSS_MARKET_GAP_PP means the two disagree materially; the 1X2 value wins
+  // and the gap is FLAGGED for the report - never used as a veto, because a
+  // disagreement is information, not a reason to drop a price.
+  const fair1x2Derived = (marketType: string, ownFair: number | null): DerivedFair => {
+    if (!fair) return { fair: ownFair, crossMarketGap: false };
+    const [pH, pD, pA] = fair;
+    let derived: number | null = null;
+    if (marketType === "dc_1x") derived = pH + pD;
+    else if (marketType === "dc_12") derived = pH + pA;
+    else if (marketType === "dc_x2") derived = pD + pA;
+    else if (marketType === "dnb_home") derived = pH / Math.max(1e-9, pH + pA);
+    else if (marketType === "dnb_away") derived = pA / Math.max(1e-9, pH + pA);
+    else if (marketType === "ah_home_minus05" || marketType === "ah_home_plus05") derived = pH;
+    else if (marketType === "ah_away_minus05" || marketType === "ah_away_plus05") derived = pA;
+    if (derived == null || !Number.isFinite(derived) || derived <= 0 || derived >= 1) {
+      return { fair: ownFair, crossMarketGap: false };
+    }
+    // No own pair to disagree with ⇒ the 1X2 value simply IS the reference.
+    if (ownFair == null || !Number.isFinite(ownFair)) {
+      return { fair: derived, crossMarketGap: false };
+    }
+    const gap = Math.abs(derived - ownFair) > CROSS_MARKET_GAP_PP;
+    return { fair: gap ? derived : ownFair, crossMarketGap: gap };
+  };
+
   // [Benter framework / Kaunitz arXiv:1710.02824] Multi-book consensus intake:
   // when a reference consensus price exists (sharp feed / closing sweep),
   // the true test of an edge is model vs CONSENSUS, not model vs this single
@@ -5685,9 +5819,6 @@ export function analyzeFixture(
   // of these; a fixture with zero corroboration produces zero candidates
   // ("no corroborating flags" can no longer reach the Top-39).
   const statBacking: string[] = [];
-  // [2026-09-07 owner — Step 1 seatCarry] Fixture-level notes for goals-family
-  // candidates carried through the min-edge / EV bars on goal-rich fixtures.
-  const seatCarryNotes: string[] = [];
   if (info.hasRealXg) statBacking.push("real xG data");
   if (
     s0.goals?.home?.avg_scored != null &&
@@ -5741,20 +5872,13 @@ export function analyzeFixture(
   ) {
     statBacking.push("season standings sample");
   }
-  // [2026-09-12 — data-rich fixture guard (GATE_VETOED mislabel + rich-fixture
-  // starvation fix; owner flag: PSV/Bayern 09-10)]. A fixture whose METHOD
-  // verdict is GOALS-RICH, or whose analysis carries >=3 independent concrete
-  // stat corroborations, is genuinely data-rich — exactly the "all combined
-  // granular data" case the owner wants SHIPPED. For these fixtures the SOFT
-  // bars calibrated for thin-data leagues (min-edge, half-total scoring basis,
-  // deep-total real-xG guard, Gate-12 divergence/clamp, DA quantitative veto)
-  // step aside so the market the data supports can clear the gate — the fixture
-  // is never thrown away on value/data-depth bars. Hard evidence vetoes (news
-  // conflicts, cross-market inconsistency, archetype bans, O1–O3 risk guards,
-  // longshot contradiction, corroboration absence) still apply unconditionally.
-  const richOverride =
-    methodVerdict.tag === "GOALS-RICH" ||
-    (methodVerdict.tag !== "AVOID" && statBacking.length >= 3);
+  // [2026-10-02 E8 — DELETED] The `richOverride` data-rich waiver is gone. It
+  // (and the SEAT-CARRY sibling below) existed ONLY to let below-bar rows
+  // through — they were the mechanism that filled the board to its old quota,
+  // and the owner's ruling (plan §2 R1) is that 39 is a CEILING: fewer rows is
+  // allowed, zero is allowed, and nothing is padded. Selection Policy v3
+  // (selectionV3.ts, S1) replaces the fixed bars with two explicit tracks, so
+  // there is no bar left for a waiver to relax.
 
   // [2026-08-28 audit] Scraped-overs-evidence flags for the Gate-12 anchoring
   // exemption and the evidence-scaled edge bar. A totals/BTTS estimate that
@@ -6138,6 +6262,25 @@ export function analyzeFixture(
   // MIN_ODDS and SportyBet's practical quote floor. 1.19 was a TS-only bar with
   // no stated rationale; it silently dropped the shortest DC/DNB quotes.
   const MIN_ODDS = 1.15;
+  // [2026-10-02 P3/S1] Selection Policy v3 DECIDES the value/EV bars when it is
+  // `on` (its two tracks replace the fixed 2pp edge bar and the strict EV>0
+  // floor). `shadow` and `off` keep the pre-v3 behaviour byte-identical.
+  const v3Mode = resolveSelectionV3Mode();
+  const v3Decides = v3Mode === "on";
+  // [2026-10-02 P3/S3] Pivot bookkeeping: the Under the S3 pivot replaced, and
+  // whether the Under itself passed S1 (trigger clause 1). Read after the
+  // candidate loop by `buildUnderPivotCandidates`.
+  const underSignals: Array<{ label: string; marketType: string; odds: number }> = [];
+
+  // [EP2-5a] The fixture's corroboration inventory, hoisted OUT of the
+  // per-market loop: it is a FIXTURE property (identical on every candidate),
+  // and the S3 pivot needs it after the loop to price its AH leg.
+  const corroborationStamped = corroborationStamp(
+    goalCorroborationNotes,
+    info.marketAnchored === true,
+    statBacking
+  );
+  const corroboration = [...new Set([...regime.signals, ...statBacking, ...doctrineFlags])];
 
   for (const raw of raws) {
     if (raw.odds == null) continue; // never fabricate a price — no odds, no bet
@@ -6152,6 +6295,10 @@ export function analyzeFixture(
     // board-top Under label feeds the AH pivot annotation instead.
     if (isUnderDesc(raw.label)) {
       if (!bestUnderLabel) bestUnderLabel = raw.label;
+      // [2026-10-02 P3/S3] The Under never ships, but an Under SIGNAL is the
+      // pivot trigger (owner ruling R4): record it so selectionV3 can price the
+      // AH leg that replaces it after the candidate loop.
+      underSignals.push({ label: raw.label, marketType: raw.marketType, odds: raw.odds });
       vetoedBy.push(`${raw.label}: under-ban (delivery rule)`);
       continue;
     }
@@ -6177,22 +6324,18 @@ export function analyzeFixture(
           goalsBasis &&
           !flatFallback);
       if (!statsBasis || flatFallback) {
-        if (richOverride) {
-          vetoedBy.push(
-            `${raw.label}: half-total basis waived — data-rich SEAT-CARRY (${statBacking.length} corroborations)`
-          );
-        } else {
-          vetoedBy.push(
-            `${raw.label}: half-total lacks fixture scoring basis${flatFallback ? " (flat fallback λ)" : ""}`
-          );
-          // [STE] The veto's own string says "fixture", which W2 rejects in a
-          // sentence because the plan names "match" as the one word for the
-          // event. The renderer reads the code, so the code has to exist here;
-          // the string stays because the census and the logs still read it and
-          // it carries the flat-fallback detail this code does not slot.
-          vetoReasons.push({ code: "veto.half_total_no_basis", params: { market: raw.label } });
-          continue;
-        }
+        // [2026-10-02 E8] The data-rich SEAT-CARRY waiver is DELETED — see the
+        // richOverride note above. The guard now always applies.
+        vetoedBy.push(
+          `${raw.label}: half-total lacks fixture scoring basis${flatFallback ? " (flat fallback λ)" : ""}`
+        );
+        // [STE] The veto's own string says "fixture", which W2 rejects in a
+        // sentence because the plan names "match" as the one word for the
+        // event. The renderer reads the code, so the code has to exist here;
+        // the string stays because the census and the logs still read it and
+        // it carries the flat-fallback detail this code does not slot.
+        vetoReasons.push({ code: "veto.half_total_no_basis", params: { market: raw.label } });
+        continue;
       }
     }
     // [Post-mortem 2026-08-27 F1/F2] Deep-totals plausibility guard. Settled
@@ -6204,16 +6347,11 @@ export function analyzeFixture(
     const deepTotal = /^(over|under)(3[5-9]|4[0-9])$/.test(raw.marketType);
     const deepQuarter = /^(over|under)(32[5]|37[5])$/.test(raw.marketType);
     if ((deepTotal || deepQuarter) && !info.hasRealXg) {
-      if (richOverride) {
-        vetoedBy.push(
-          `${raw.label}: deep-total real-xG guard waived — data-rich SEAT-CARRY (${statBacking.length} corroborations)`
-        );
-      } else {
-        vetoedBy.push(
-          `${raw.label}: deep total line needs real-xG λ (post-mortem F1 — fallback λ tails over-price 4+ goal lines)`
-        );
-        continue;
-      }
+      // [2026-10-02 E8] The data-rich SEAT-CARRY waiver is DELETED.
+      vetoedBy.push(
+        `${raw.label}: deep total line needs real-xG λ (post-mortem F1 — fallback λ tails over-price 4+ goal lines)`
+      );
+      continue;
     }
     const bookProb = 1 / raw.odds;
     // [Benter pillar 4] Calibration refinement: ledger-derived factor applied to
@@ -6249,32 +6387,61 @@ export function analyzeFixture(
 
     // Per-family de-vigged reference probability q (falls back to raw implied).
     let qFair = bookProb;
+    // [2026-10-02 E2] Set when the 1X2-derived fair and the market's own pair
+    // disagreed by more than CROSS_MARKET_GAP_PP. Reported, never a veto.
+    let crossMarketGap = false;
     // [ORACLE_DRAW_VALUE] The Draw leg anchors to the devigged DRAW (idx 1 —
     // its label carries "Draw", see the poolTypes comment).
     if ((raw.marketType === "match_result" || raw.marketType === "match_result_draw") && fair) {
       const idx = raw.label.includes("Home") ? 0 : raw.label.includes("Draw") ? 1 : 2;
       qFair = fair[idx] ?? bookProb;
     } else if (raw.marketType.startsWith("dc_") || raw.marketType === "match_result") {
-      const legs = [odds.dc?.["1x"], odds.dc?.["12"], odds.dc?.x2].map((v) =>
-        typeof v === "number" && v > 1 ? 1 / v : null
-      );
-      const s = legs.reduce<number>((acc, v) => acc + (v ?? 0), 0);
-      if (s > 1) {
+      const trio = readDcTrio([odds.dc?.["1x"], odds.dc?.["12"], odds.dc?.x2]);
+      if (trio.sum > 1) {
         const li = raw.marketType === "dc_1x" ? 0 : raw.marketType === "dc_12" ? 1 : 2;
         // [2026-08-28 audit FIX — DC de-vig ×2] The DC trio (1X, 12, X2) covers
         // the outcome space TWICE — p(1X)+p(12)+p(X2) = 2 — so the normalized
         // fair probability is 2·inv_i/Σinv, not inv_i/Σinv. The missing factor
-        // halved every DC reference (DC 1X @1.25 → 39.7% instead of ~79%),
-        // crushing all DC edges and wiping the owner's Double Chance picks
-        // off the slate. Multiply by 2 (probBlended clamps to [0.01, 0.99]).
-        qFair = Math.min(0.99, (2 * (legs[li] ?? bookProb)) / s);
+        // halved every DC reference (DC 1X @1.25 → 39.7% instead of ~79%).
+        const ownPairFair = dcTrioFair(trio, li, bookProb) as number;
+        // [2026-10-02 E2] …but proportional over a double-counting trio is
+        // still the wrong reference: it over-credits the short-priced legs on
+        // phantom edge. Prefer the de-vigged 1X2 and flag a material gap.
+        const derived = fair1x2Derived(raw.marketType, ownPairFair);
+        qFair = derived.fair ?? qFair;
+        crossMarketGap = crossMarketGap || derived.crossMarketGap;
       }
     } else if (raw.marketType === "btts_yes" || raw.marketType === "btts_no") {
       const dv = devig2(odds.btts?.yes ?? 0, odds.btts?.no ?? 0);
       if (dv) qFair = raw.marketType === "btts_yes" ? dv[0] : dv[1];
+    } else if (raw.marketType.startsWith("sh_dc_")) {
+      // [2026-10-02 E2] SECOND-HALF Double Chance had NO de-vig branch at all,
+      // so its "fair" silently stayed the RAW implied probability (1/odds) —
+      // measured on the 2026-10-02 slate: 25 of 27 shipped rows, including all
+      // ten sh_dc rows, were pricing their edge against the raw price, which is
+      // exactly the defect the plan files as #8 ("Model vs Market = raw
+      // implied"). A short-priced 2H-DC leg at 1.65 therefore looked like it
+      // had ~4pp of edge purely because the margin had never been removed.
+      //
+      // The 2H DC trio lives only in the catalogue (market id 85), never in a
+      // typed sidecar block, so it is read through scanCataloguePrices. Same
+      // double-count correction as full-time DC: p(1X)+p(12)+p(X2) = 2.
+      const sh2h = scanCataloguePrices(fx);
+      const trio = readDcTrio([sh2h.sh_dc_1x, sh2h.sh_dc_12, sh2h.sh_dc_x2]);
+      const li = raw.marketType === "sh_dc_1x" ? 0 : raw.marketType === "sh_dc_12" ? 1 : 2;
+      if (trio.sum > 1 && trio.inv[li] > 0) {
+        qFair = dcTrioFair(trio, li) as number;
+      }
     } else if (raw.marketType === "dnb_home" || raw.marketType === "dnb_away") {
       const dv = devig2(odds.dnb?.home ?? 0, odds.dnb?.away ?? 0);
-      if (dv) qFair = raw.marketType === "dnb_home" ? dv[0] : dv[1];
+      if (dv) {
+        const derived = fair1x2Derived(
+          raw.marketType,
+          raw.marketType === "dnb_home" ? dv[0] : dv[1]
+        );
+        qFair = derived.fair ?? qFair;
+        crossMarketGap = crossMarketGap || derived.crossMarketGap;
+      }
     } else if (raw.marketType === "over15" || raw.marketType === "under15") {
       const dv = devig2(odds.ou15?.over ?? 0, odds.ou15?.under ?? 0);
       if (dv) qFair = raw.marketType === "over15" ? dv[0] : dv[1];
@@ -6391,6 +6558,30 @@ export function analyzeFixture(
         }
       }
     }
+    // [2026-10-03 B6] Either-half side consistency. The feed quotes only the
+    // Yes leg, so qFair stays the raw implied and the grid check above never
+    // runs for it. Without a check the model alone decided which side was
+    // stronger: a thin-sample or recency-tilted λ that flipped the book's
+    // favourite shipped "Win Either Half" on the book's underdog. Veto that
+    // case — the pick is on the de-vigged underdog AND the model rates that
+    // underdog the stronger side. Agreeing models (either side) are untouched.
+    if (
+      /^(home|away)_either_half$/.test(raw.marketType) &&
+      gate5FamilyOf(raw.marketType) === "side"
+    ) {
+      const ehFair = fairNaive ?? fair;
+      if (ehFair) {
+        const pickSide = raw.marketType.startsWith("home") ? "home" : "away";
+        const bookFav = ehFair[0] > ehFair[2] ? "home" : ehFair[2] > ehFair[0] ? "away" : null;
+        const modelFav = pHome > pAway ? "home" : pAway > pHome ? "away" : null;
+        if (bookFav != null && pickSide !== bookFav && modelFav === pickSide) {
+          vetoedBy.push(
+            `${raw.label}: side-consistency — model makes ${pickSide} the favourite (${(Math.max(pHome, pAway) * 100).toFixed(1)}%) but the de-vigged 1X2 favours ${bookFav} (${(Math.max(ehFair[0], ehFair[2]) * 100).toFixed(1)}%)`
+          );
+          continue;
+        }
+      }
+    }
     // [2026-08-29 Phase 1.2 — DRI blocking gate] Defensive Resilience Index
     // > 0.40 with a low-scoring model total vetoes Over 2.5 / BTTS-Yes: the
     // "clean-sheet home win" trap from the Aug-28 settlement (Cobresal 2-0,
@@ -6473,7 +6664,21 @@ export function analyzeFixture(
     const vol = volatilityAdjustedProb(probBlended, pModel, qFair, cardsProxy);
     const prob = vol.pAdj;
 
-    const ev = prob * raw.odds - 1;
+    // [2026-10-02 E9] A market that PUSHES must not be valued as though the push
+    // were a full win. `prob * odds - 1` treats DNB and every whole-line AH rung
+    // as if the refunded outcome paid out, which overstates EV by exactly
+    // `p_push * (odds - 1)`.
+    //
+    // Measured on the 2026-10-02 golden slate, Eldense DNB Away @2.05 shipped at
+    // EV +9.5%. Its push-aware EV is -21.4%: a bet the system presented as the
+    // best value on the board was, on its own numbers, a 21% expected loss. The
+    // whole +31pp of claimed edge was the draw being counted twice.
+    //
+    // The grid supplies the win/push PROPORTION; the shipped probability is split
+    // by it, so `prob` stays the single number every gate above already tested.
+    const pushFraction = pushFractionOf(raw.marketType, lH, lA, info.rho);
+    const pPush = prob * pushFraction;
+    const ev = pPush > 0 ? pushAwareEvLeg(prob - pPush, pPush, raw.odds) : prob * raw.odds - 1;
     const edge = prob - bookProb;
 
     // Implausible-edge cap (v4 §4.4): raw edge > 12pp ⇒ model running hot.
@@ -6617,41 +6822,21 @@ export function analyzeFixture(
     // full 2pp. The 12pp implausible-edge cap above still applies to both.
     const occam = occamPenaltyFor(raw.sourcesCited);
     const adjustedEdgePp = rawEdgePp - occam;
-    // [2026-09-07 owner — Step 1 seatCarry] The engine's objective is the
-    // market the fixture's DATA supports most, not the largest arithmetic edge.
-    // A goal-rich fixture (confluence >= bar) whose goals-family candidate is
-    // priced at a fair/slim market (efficient book — exactly Al Hilal @ 2.75
-    // gpg, 1002 markets) must still carry its goals market rather than dying on
-    // the min-edge bar and leaving the fixture to side underdogs. SeatCarry:
-    // goals-family pick on a goal-rich fixture sails through the min-edge bar
-    // at zero/slim edge and the EV floor at >= -0.5pp (never meaningfully -EV),
-    // flagged in gateReasons so the trade is visible.
-    const seatCarry =
-      ds.goalConfluence != null &&
-      ds.goalConfluence.count >= VL_CONSTS.goalRichConfluenceMin &&
-      isGoalsFamilyMarket(raw.marketType);
+    // [2026-09-07 owner — Step 1 seatCarry] DELETED [2026-10-02 E8]. The
+    // SEAT-CARRY waiver (and the `richOverride` sibling above) existed only to
+    // carry goals-family rows through these bars at zero or negative edge — the
+    // mechanism that filled the board to its old quota. The owner's ruling
+    // (plan §2 R1) is that 39 is a CEILING: fewer is allowed, zero is allowed,
+    // and nothing is padded. Selection Policy v3 (S1) replaces the fixed bars
+    // with two explicit tracks when ORACLE_SELECTION_V3=on.
     const minEdgePp = strongScrapedBacking ? 1.2 : MIN_EDGE_PCT;
-    if (adjustedEdgePp < minEdgePp && !seatCarry) {
+    if (adjustedEdgePp < minEdgePp && !v3Decides) {
       // [2026-08-31 RC5 fix] No longer silent — the report must answer
       // "why is this market missing?" (the 08-31 audit's unanswerable question).
-      // [2026-09-12] richOverride (data-rich fixture) waives the value bar so
-      // the data-supported market still ships — never a fabricated pick, the
-      // candidate cleared every hard gate; only the pp bar was missed.
-      if (richOverride) {
-        vetoedBy.push(
-          `${raw.label}: below min-edge (${adjustedEdgePp.toFixed(1)}pp < ${minEdgePp}pp bar) — waived by data-rich SEAT-CARRY (${statBacking.length} corroborations)`
-        );
-      } else {
-        vetoedBy.push(
-          `${raw.label}: below min-edge (${adjustedEdgePp.toFixed(1)}pp < ${minEdgePp}pp bar)`
-        );
-        continue;
-      }
-    }
-    if (seatCarry && adjustedEdgePp < minEdgePp) {
-      seatCarryNotes.push(
-        `${raw.label}: SEAT-CARRY goal-rich (${ds.goalConfluence?.count ?? 0}/${VL_CONSTS.goalRichConfluenceMin}) — edge ${adjustedEdgePp.toFixed(1)}pp below the ${minEdgePp}pp bar carried`
+      vetoedBy.push(
+        `${raw.label}: below min-edge (${adjustedEdgePp.toFixed(1)}pp < ${minEdgePp}pp bar)`
       );
+      continue;
     }
 
     // [Phase 7 #4] True-EV floor at the OFFERED price (evGate.ts's
@@ -6662,13 +6847,12 @@ export function analyzeFixture(
     // S-class gate at 3.17pts/4.7% while true EV = p*odds-1 = -1.16%). EV here
     // is computed from the REAL joined odds (findBookOdds), not de-vigged
     // fair-price proxies — exactly the "EV from real joined odds" defect fix.
-    // seatCarry relaxes the floor to -0.5pp (rounded-fair efficient market)
-    // but NEVER allows a meaningfully negative-EV recommendation.
-    const evFloor = seatCarry || richOverride ? -0.005 : V3_EV_FLOOR_DEFAULT;
-    if (!(ev > evFloor)) {
+    // [2026-10-02 E8] The `seatCarry || richOverride ? -0.005 : 0` waiver is
+    // DELETED; under ORACLE_SELECTION_V3=on this floor is S1's odds-banded EV
+    // requirement instead (selectionV3.ts), which is why it is inert here.
+    const evFloor = V3_EV_FLOOR_DEFAULT;
+    if (!v3Decides && !(ev > evFloor)) {
       // [2026-08-31 RC5 fix] Traced, not silent.
-      // [2026-09-12] richOverride relaxes to the same -0.5pp floor seatCarry
-      // uses (rounded-fair efficient market) — never a meaningfully -EV pick.
       vetoedBy.push(
         `${raw.label}: negative true EV at offered price (${(ev * 100).toFixed(1)}%) after market-prior blend`
       );
@@ -6697,7 +6881,7 @@ export function analyzeFixture(
     // [Owner fix] MANDATORY CORROBORATION — a candidate with zero stat-backed
     // support is never admitted, no matter how large its blended edge. This is
     // the direct fix for "no corroborating flags" picks reaching the Top-39.
-    const corroboration = [...new Set([...regime.signals, ...statBacking, ...doctrineFlags])];
+    // (`corroboration` is hoisted above the loop — it is fixture-invariant.)
     if (corroboration.length === 0) {
       // [2026-08-31 RC5 fix] Traced, not silent.
       vetoedBy.push(`${raw.label}: no corroborating scraped signal`);
@@ -6892,19 +7076,11 @@ export function analyzeFixture(
         info.hasRealXg ||
         (!earlySeason && minN >= 6);
       if (!devOk && Math.abs(probBlended - baseRate) > 0.05) {
-        // [2026-09-12] richOverride: a data-rich fixture's goals estimate is
-        // anchored by its own corroborated stats, not by the league base —
-        // waive the divergence bar for the data-supported market.
-        if (richOverride) {
-          vetoedBy.push(
-            `${raw.label}: Gate-12 base-rate divergence (blended ${(probBlended * 100).toFixed(1)}% vs league O2.5 base ${(baseRate * 100).toFixed(1)}%) — waived by data-rich SEAT-CARRY`
-          );
-        } else {
-          vetoedBy.push(
-            `${raw.label}: Gate-12 base-rate divergence (blended ${(probBlended * 100).toFixed(1)}% vs league O2.5 base ${(baseRate * 100).toFixed(1)}%)`
-          );
-          continue; // unanchored totals/BTTS estimate -> NO BET per doctrine v3
-        }
+        // [2026-10-02 E8] The data-rich SEAT-CARRY waiver is DELETED.
+        vetoedBy.push(
+          `${raw.label}: Gate-12 base-rate divergence (blended ${(probBlended * 100).toFixed(1)}% vs league O2.5 base ${(baseRate * 100).toFixed(1)}%)`
+        );
+        continue; // unanchored totals/BTTS estimate -> NO BET per doctrine v3
       }
       if (
         earlySeason &&
@@ -6912,16 +7088,11 @@ export function analyzeFixture(
         !evidenceBacked &&
         (probBlended < baseRate - 0.05 || probBlended > baseRate + 0.05)
       ) {
-        if (richOverride) {
-          vetoedBy.push(
-            `${raw.label}: Gate-12 early-season clamp (blended ${(probBlended * 100).toFixed(1)}% outside ±5pp of base ${(baseRate * 100).toFixed(1)}%) — waived by data-rich SEAT-CARRY`
-          );
-        } else {
-          vetoedBy.push(
-            `${raw.label}: Gate-12 early-season clamp (blended ${(probBlended * 100).toFixed(1)}% outside ±5pp of base ${(baseRate * 100).toFixed(1)}%, no xG, no scraped evidence)`
-          );
-          continue;
-        }
+        // [2026-10-02 E8] The data-rich SEAT-CARRY waiver is DELETED.
+        vetoedBy.push(
+          `${raw.label}: Gate-12 early-season clamp (blended ${(probBlended * 100).toFixed(1)}% outside ±5pp of base ${(baseRate * 100).toFixed(1)}%, no xG, no scraped evidence)`
+        );
+        continue;
       }
     }
 
@@ -6951,17 +7122,9 @@ export function analyzeFixture(
       }
     }
     if (daVetoReason) {
-      // [2026-09-12] richOverride: the DA risk flags are thin-sample/no-xG
-      // markers — noise on a fixture with >=3 corroborations. The data the
-      // fixture HAS carries the seat; the quantitative veto stands otherwise.
-      if (richOverride) {
-        vetoedBy.push(
-          `${raw.label}: DA quantitative veto waived — data-rich SEAT-CARRY (${statBacking.length} corroborations)`
-        );
-      } else {
-        vetoedBy.push(daVetoReason);
-        continue;
-      }
+      // [2026-10-02 E8] The data-rich SEAT-CARRY waiver is DELETED.
+      vetoedBy.push(daVetoReason);
+      continue;
     }
 
     const stabilityPp = lineSensitivity(lH, lA, raw.marketType);
@@ -7085,15 +7248,7 @@ export function analyzeFixture(
               : "balanced";
 
     // [EP2-5a] Publish the fixture's corroboration inventory on every
-    // shipped row: agreeing sources + n/total. The mapping onto the
-    // prompt's six named tests is documented in v6 STEP 5b — the engine's
-    // inventory is the implemented law, so where thresholds differ the
-    // mapping is recorded rather than the tests silently re-tuned.
-    const corroborationStamped = corroborationStamp(
-      goalCorroborationNotes,
-      info.marketAnchored === true,
-      statBacking
-    );
+    // shipped row: agreeing sources + n/total.
     // [STE] Whether this row carries a counter-case at all. Hoisted so the
     // legacy string below and `devilsAdvocateCodes` cannot drift apart: the
     // code is emitted exactly when the string is, and never otherwise.
@@ -7112,6 +7267,19 @@ export function analyzeFixture(
       // [Episode-1 G2] Persist the de-vigged reference the edge was measured
       // against, so the Mispricing Report is readable from the artifact alone.
       ...(Number.isFinite(qFair) ? { marketFair: qFair } : {}),
+      // [2026-10-02 E2] The 1X2-derived fair and the market's own de-vigged
+      // pair disagreed by more than CROSS_MARKET_GAP_PP on this row. The 1X2
+      // value was used; the disagreement is surfaced for the report rather than
+      // hidden, because a 4pp+ gap between two readings of the same claim is
+      // exactly what a reviewer needs to see.
+      ...(crossMarketGap ? { crossMarketGap: true } : {}),
+      // [2026-10-02 P3/S1] The market's own overround, stamped where BOTH legs
+      // are quoted (S1 gates on it; absent ⇒ the margin cannot be verified and
+      // the row is not shippable — never a guessed zero).
+      ...(() => {
+        const m = marginOfMarket(fx, raw.marketType);
+        return m != null && Number.isFinite(m) ? { marketMargin: m } : {};
+      })(),
       fairOdds: 1 / prob,
       ev,
       edge,
@@ -7269,6 +7437,45 @@ export function analyzeFixture(
     });
   }
 
+  // ── [2026-10-02 P3/S3] Under → Asian Handicap pivot (owner ruling R4) ───────
+  // Unders NEVER ship, but an Under SIGNAL is not wasted: the plan prices the
+  // AH leg that expresses the same claim for whichever side a 10-component
+  // strength score favours. The Under rows themselves were vetoed before they
+  // were priced, so this pass prices the AH legs from the fixture's own AH
+  // ladder (`fx.odds.ahLadder` when the D1 scraper supplied it, otherwise the
+  // catalogue scan the engine already performs) on the SAME λ the fixture was
+  // analysed with, then hands the decision to selectionV3 (`planUnderPivot`).
+  if (v3Decides && underSignals.length > 0) {
+    const pivotRows = buildUnderPivotCandidates(fx, {
+      lH,
+      lA,
+      rho: info.rho,
+      dqs: base.dqs,
+      hasRealXg: info.hasRealXg,
+      lambdaBasis: info.lambdaBasis,
+      fair1x2: fullTime1x2Odds(fx),
+      underSignals,
+      corroboration: corroborationStamped,
+      ...(ds.scoringN ? { sampleN: ds.scoringN } : {}),
+      flags: corroboration,
+    });
+    for (const p of pivotRows) {
+      // `consensus` is a FIXTURE property (the external-prediction consensus the
+      // adapter attached), not a market property — the pivot leg inherits it so
+      // it is not cut by the fixture's "keep the best 4 rows" slice before
+      // selection ever sees it.
+      p.consensus = candidates.reduce((m, c) => Math.max(m, c.consensus ?? 0), 0);
+      candidates.push(p);
+    }
+    if (pivotRows.length > 0) {
+      process.stdout.write(
+        `[selection-v3] pivot: ${pivotRows.length} Under→AH leg(s) for ${fx.home} v ${fx.away} (${pivotRows
+          .map((r) => `${r.market} @${r.bookOdds} strength ${r.strength?.toFixed(2)}`)
+          .join(", ")})\n`
+      );
+    }
+  }
+
   // ── [2026-09-14 E5 — v3 H-5] Pivot value guard on surfaced AH legs ────────
   // The Under→AH strip (owner rule ②: no Under ever ships) lets the best-EV
   // AH line surface with NO value check — a 1.14 insurance leg could ship
@@ -7318,12 +7525,27 @@ export function analyzeFixture(
   // [Episode-1 G3 2026-09-27 — null map] This fixture's granular-coverage row.
   // Computed here because the engine holds the stats block; aggregated at the
   // slate level so the census never re-reads a payload.
+  // [2026-10-03 overhaul X1] The Null Map census read `fx.stats`, which is the
+  // runtime adapter's TYPED PROJECTION. That projection renames three blocks
+  // (`recentMatchDetails`->`recentMatches`, `recentCorners`->`corners`,
+  // `disciplinary`->`cards`) and never forwards three others at all
+  // (`recentGoals`, `scoringConceding`, `lineup`). So six of the fourteen audited
+  // fields could never resolve and were reported absent for EVERY fixture:
+  //   recentGoals 206/206 absent (truth: 0 of the 206 audited)
+  //   scoringConceding 206/206 absent (truth: 13)
+  //   recentMatchDetails 206/206 absent (truth: 0)
+  // while the eight fields the projection does carry were counted correctly.
+  //
+  // `rawScraped` is the sidecar blob, forwarded verbatim. Preferred, with
+  // `fx.stats` as the fallback so a caller that only has the projection (tests,
+  // the lake path) still gets a real answer rather than a null.
+  const nullMapStats = fx.rawScraped ?? fx.stats;
   const nullMapRow = buildNullMapRow({
     key: fx.eventId ?? `${fx.home}|${fx.away}`,
     fixture: `${fx.home} v ${fx.away}`,
     league: fx.league,
-    stats: fx.stats,
-    hasGoalsSource: hasGranularGoalsSource(fx.stats),
+    stats: nullMapStats,
+    hasGoalsSource: hasGranularGoalsSource(nullMapStats),
     htInferred: fx.mdScreen?.htInferred ?? 0,
   });
 
@@ -7366,11 +7588,10 @@ export function analyzeFixture(
   // the §12.3 trace line rides on the analysis for the report.
   const protocol = evaluateProtocolGates(fx);
   if (protocol.bttsBanned || protocol.combosBanned) {
-    const isBannedFamily = (mt: string): boolean =>
-      (protocol.bttsBanned && /^btts_/.test(mt)) ||
-      (protocol.combosBanned && /and_(over|under|btts)/.test(mt));
+    // [2026-10-03 B7] Predicate hoisted to isProtocolBannedFamily so the board
+    // pool (boardPoolOf) and the re-rank alternatives below apply the SAME ban.
     const before = top.length;
-    top = top.filter((c) => !isBannedFamily(c.marketType));
+    top = top.filter((c) => !isProtocolBannedFamily(protocol, c.marketType));
     if (top.length < before) {
       vetoedBy.push(
         protocol.combosBanned
@@ -7428,12 +7649,16 @@ export function analyzeFixture(
     if (sideOfMarket(c.marketType) === "away") return pAway;
     return null;
   };
+  // [2026-10-03 B7] `candidates` is the PRE-ban pool: without the protocol
+  // predicate here a VL-7-banned BTTS No re-entered `top` as a "neutral"
+  // alternative (Haverfordwest v Flint shipped #3 with bttsBanned: true).
   const sideSupportedAlternatives = (drop: OracleBetCandidate): OracleBetCandidate[] =>
     candidates.filter(
       (alt) =>
         alt !== drop &&
         alt.gatePass &&
         alt.ev > 0 &&
+        !isProtocolBannedFamily(protocol, alt.marketType) &&
         !top.includes(alt) &&
         (isGoalsFamilyMarket(alt.marketType) ||
           sideOfMarket(alt.marketType) === "neutral" ||
@@ -7631,8 +7856,6 @@ export function analyzeFixture(
 
   const built: FixtureAnalysis = {
     ...base,
-    // [2026-09-07 owner — Step 1] goal-rich seat-carry notes for the report.
-    ...(seatCarryNotes.length > 0 ? { seatCarryNotes: [...seatCarryNotes] } : {}),
     status,
     lH,
     lA,
@@ -8060,6 +8283,701 @@ export function meetsMarketDepth(
   return depth >= floor;
 }
 
+/* ══ [2026-10-02 P3/S3] Under → Asian Handicap pivot ═════════════════════════ */
+
+/** One priced AH rung the pivot may choose, as read off the fixture. */
+export interface AhRung {
+  side: "home" | "away";
+  /** Goals RECEIVED by the side (0.5 / 1 / 0). 0 is the draw-refund leg. */
+  line: number;
+  marketType: MarketType;
+  label: string;
+  odds: number;
+  /** The paired leg's price — needed for the de-vig and the margin. ALWAYS the
+   *  other side of the SAME line (the complement), never the other side of the
+   *  OPPOSITE line — see ahPivotRungs. */
+  partnerOdds: number;
+}
+
+/** The three handicap rungs the pivot may price, as "who RECEIVES the line".
+ *
+ *  Each entry lists the two SIDES of one line — `ah_home_plus05` is home
+ *  receiving 0.5 (= home wins or draws), `ah_away_plus05` is away receiving 0.5
+ *  (= draw or away wins). These two OVERLAP on the draw; they are NOT a
+ *  de-vig pair. The partner of either is the other side of the same line, which
+ *  CATALOGUE_COMPLEMENT holds (`ah_home_plus05 → ah_away_minus05`,
+ *  `ah_away_plus05 → ah_home_minus05`, `dnb_home → dnb_away`). */
+const AH_PIVOT_RUNG_TYPES: ReadonlyArray<{ line: number; home: MarketType; away: MarketType }> = [
+  { line: 0.5, home: "ah_home_plus05", away: "ah_away_plus05" },
+  { line: 1, home: "ah_home_plus1", away: "ah_away_plus1" },
+  { line: 0, home: "dnb_home", away: "dnb_away" },
+];
+
+/** A ladder rung price as a usable number, or null. Coerces a numeric string
+ *  because the D1 scraper writes prices as JSON strings and the ladder mirror
+ *  must not go dead on a fixture that skipped the runtime adapter. Never
+ *  fabricates: anything that is not a finite number above 1 is null, which
+ *  leaves the rung to the catalogue scan. */
+function ladderPx(v: unknown): number | null {
+  const n = typeof v === "string" ? Number(v) : (v as number);
+  return typeof n === "number" && Number.isFinite(n) && n > 1 ? n : null;
+}
+
+/**
+ * The fixture's AH rungs the pivot may price. The typed `ah` block only carries
+ * the rung closest to zero, so the ladder is read from `fx.odds.ahLadder` when
+ * the D1 scraper supplied it and from the `allMarkets` catalogue scan otherwise
+ * (SportyBet keys the ladder by the HOME handicap in `specifier: "hcp=-0.5"`,
+ * so home receiving 0.5 lives under the key "0.5" and away receiving 0.5 under
+ * "-0.5"). Pure read — a missing rung is simply absent, never fabricated.
+ *
+ * [2026-10-02 F1 — CRITICAL, both paths paired each leg with the WRONG market.]
+ *
+ * The rung table above is a "who receives the gift" list, NOT a set of pairs:
+ * `ah_home_plus05` (1X) and `ah_away_plus05` (X2) both settle on a draw, so
+ * de-vigging one against the other manufactures a ~38% margin out of a ~7%
+ * book. Measured on the 2026-10-02 golden capture (Eldense v Oviedo,
+ * `ah_home_plus05` @1.38):
+ *
+ *     partner ah_away_plus05 1.52 → fair 0.5334, margin 38.3%  ← WRONG
+ *     partner ah_away_minus05 2.90 → fair 0.6899, margin  6.9%  ← RIGHT
+ *
+ * The correct reading is cross-checked by a DIFFERENT market: "AH Home +0.5" is
+ * the claim P[home wins or draws] = DC 1X, and the de-vigged DC 1X on the same
+ * fixture is 0.6884 (2·(1/1.36) / Σ(1/1.36, 1/1.37, 1/1.49)). 0.6899 agrees
+ * to 0.0015; 0.5334 is off by 15pp. So:
+ *
+ *   • CATALOGUE PATH — partner is `CATALOGUE_COMPLEMENT[mt]`, the same table the
+ *     main pricer already uses correctly. No second partner table.
+ *   • LADDER PATH — a ladder row IS the whole two-way market, so the partner is
+ *     `ladder[key][otherSide]`: the OTHER SIDE OF THE SAME LINE. It used to read
+ *     `ladder[String(-line)][side]` — the same side of the OPPOSITE line, which
+ *     is a different claim entirely (`ah_home_minus05` for home +0.5).
+ */
+export function ahPivotRungs(fx: OracleEngineFixture): AhRung[] {
+  const cat = scanCataloguePrices(fx);
+  const ladder = fx.odds?.ahLadder;
+  const out: AhRung[] = [];
+  for (const rung of AH_PIVOT_RUNG_TYPES) {
+    const ladderKey = rung.line === 0 ? "0" : String(rung.line === 0.5 ? 0.5 : rung.line);
+    for (const side of ["home", "away"] as const) {
+      const mt = side === "home" ? rung.home : rung.away;
+      let odds = cat[mt];
+      // The de-vig partner is the SAME-LINE, OPPOSITE-SIDE leg. On the DNB rung
+      // that is the other leg of the DNB pair, which CATALOGUE_COMPLEMENT now
+      // carries alongside every AH pair.
+      const partnerMt = CATALOGUE_COMPLEMENT[mt];
+      let partner = partnerMt != null ? cat[partnerMt] : undefined;
+      // The D1 ladder is keyed by the HOME handicap: the side receiving `line`
+      // is the home side when the key is POSITIVE, the away side when negative.
+      // ONE row carries both sides of that line, so the partner is the other
+      // side of the SAME row.
+      const key = side === "home" ? ladderKey : String(-rung.line);
+      const otherSide = side === "home" ? "away" : "home";
+      const ladderRow = ladder?.[key];
+      const ladderOdds = ladderPx(ladderRow?.[side]);
+      const ladderPartner = ladderPx(ladderRow?.[otherSide]);
+      if (ladderOdds != null) {
+        odds = ladderOdds;
+        if (ladderPartner != null) partner = ladderPartner;
+      }
+      if (typeof odds !== "number" || !(odds > 1)) continue;
+      if (typeof partner !== "number" || !(partner > 1)) continue;
+      out.push({
+        side,
+        line: rung.line,
+        marketType: mt,
+        label: MARKET_LABELS[mt],
+        odds,
+        partnerOdds: partner,
+      });
+    }
+  }
+  return out;
+}
+
+/** Win/push split of an AH cover from the fixture's own λ grid (pure). */
+export function ahWinPushSplit(
+  lH: number,
+  lA: number,
+  rho: number,
+  side: "home" | "away",
+  line: number
+): { pWin: number; pPush: number } {
+  const mat = buildMatrix(lH, lA, rho);
+  return winPushSplit(mat, (h, a) => (side === "home" ? h + line - a : a + line - h));
+}
+
+/** `ah_home_plus05` → {side:"home", line:+0.5}. `ah_away_minus15` → -1.5.
+ *
+ *  The digits are a zero-padded decimal, NOT an integer: "05" is 0.5 and "15" is
+ *  1.5, while a bare "1" is 1. Reading them with `Number("minus05".replace(...))`
+ *  yields -5, which is a real handicap line and a completely different bet.
+ *  Returns null for a half line (nothing to push) or an unrecognised name. */
+function ahLineOf(marketType: string): { side: "home" | "away"; line: number } | null {
+  const m = /^ah_(home|away)_(plus|minus)(\d+)$/.exec(marketType.toLowerCase());
+  if (m == null) return null;
+  const digits = m[3]!;
+  const magnitude = Number(digits) / 10 ** Math.max(0, digits.length - 1);
+  const line = m[2] === "minus" ? -magnitude : magnitude;
+  // A half line is settled by a half-goal: no push is possible, whatever the grid
+  // says at the boundary. Reported as null so the caller prices it outright.
+  if (Math.abs(line * 2 - Math.round(line * 2)) > 1e-9) return null;
+  return { side: m[1] as "home" | "away", line };
+}
+
+/**
+ * [2026-10-02 E9] The PUSH FRACTION of a market that can push, read off the grid.
+ *
+ * Returns 0 for every market that settles outright (a totals line, a 1X2 leg) and
+ * for the half-line AH rungs — a half line is decided by a half-goal, so there is
+ * no draw to refund.
+ *
+ * A FRACTION rather than an absolute probability on purpose. The shipped
+ * probability is the market-anchored blend, which lives on a different scale from
+ * the grid; taking the grid's win/push PROPORTION and applying it to the shipped
+ * probability keeps `prob` as the single number that was gated, and only changes
+ * how it is converted into money.
+ */
+export function pushFractionOf(marketType: string, lH: number, lA: number, rho: number): number {
+  const mt = marketType.toLowerCase();
+  let split: { pWin: number; pPush: number } | null = null;
+  if (mt === "dnb_home" || mt === "dnb_away") {
+    split = ahWinPushSplit(lH, lA, rho, mt === "dnb_home" ? "home" : "away", 0);
+  } else {
+    const parsed = ahLineOf(mt);
+    if (parsed != null) split = ahWinPushSplit(lH, lA, rho, parsed.side, parsed.line);
+  }
+  if (split == null) return 0;
+  const total = split.pWin + split.pPush;
+  return total > 0 ? Math.min(1, Math.max(0, split.pPush / total)) : 0;
+}
+
+/** Corroboration-reason → independent evidence class (S1's "data sources").
+ *
+ *  [merge note] Each pattern keeps its ORIGINAL alternative and gains the
+ *  report-language spelling of the same reason string. The strings are the
+ *  input, so a reader-facing rename must not silently delete an evidence
+ *  class: `dataSourcesOf()` counts DISTINCT classes and S1's Banker track
+ *  requires >= 2, so losing `overunder`/`form` here would gate rows out for
+ *  a wording change and nothing else. Same classification, new wording. */
+const EVIDENCE_CLASSES: ReadonlyArray<[RegExp, string]> = [
+  [/x\.?g/i, "xg"],
+  [/venue scoring|scoring rates|recency goals|goals\/match/i, "goals"],
+  [/^o\/u hit-rates|^over\/under rate/i, "overunder"],
+  [/h2h/i, "h2h"],
+  [/form edge|matched form|the home team won/i, "form"],
+  [/season standings/i, "standings"],
+  [/market-anchored/i, "market"],
+  [/card|availability|lineup|news/i, "news"],
+  [/league .*gpg|high-scoring|low-scoring|draw-heavy|balanced|dominant/i, "regime"],
+];
+
+export function evidenceClassesOf(reasons: readonly string[]): string[] {
+  const out = new Set<string>();
+  for (const r of reasons) {
+    for (const [re, cls] of EVIDENCE_CLASSES) if (re.test(r)) out.add(cls);
+  }
+  return [...out];
+}
+
+/** Contradicting corroboration sources (S1's X): the gate reasons that name a
+ *  contradiction, plus the news-intel conflict count. Zero is a real reading
+ *  ("we looked and nothing opposed this row"), never a default for "unknown". */
+function contradictingCountOf(c: OracleBetCandidate): number {
+  let x = (c.gateReasons ?? []).filter((r) =>
+    /contradict|inconsistent|consensus-edge|no-corroborating|conflict/i.test(r)
+  ).length;
+  x += (c.newsEvidence?.conflicts ?? 0) > 0 ? 1 : 0;
+  return x;
+}
+
+/** Build the plan's 10 strength components from what the fixture carries.
+ *  Missing data is `null` with a reason — never a fabricated zero. */
+export function strengthComponentsOf(
+  fx: OracleEngineFixture,
+  opts: { fair1x2: [number, number, number] | null; hasRealXg: boolean }
+): StrengthComponent[] {
+  const s = fx.stats ?? {};
+  const num = (v: unknown): number | null =>
+    typeof v === "number" && Number.isFinite(v) ? v : null;
+  const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
+  /** `a − b` when BOTH are numbers, else null — never a fabricated zero. */
+  const diff = (a: unknown, b: unknown): number | null => {
+    const x = num(a);
+    const y = num(b);
+    return x != null && y != null ? x - y : null;
+  };
+  const logit = (p: number): number => Math.log(clamp(p, 0.01, 0.99) / (1 - clamp(p, 0.01, 0.99)));
+
+  // 1 — the anchor: de-vigged 1X2 logit difference.
+  const anchor: number | null = opts.fair1x2
+    ? logit(opts.fair1x2[0]) - logit(opts.fair1x2[2])
+    : null;
+
+  // 2 — xG goal difference (a proxy xG counts at half weight, per the plan).
+  const xgRaw = diff(
+    diff(s.xg?.home?.xgf, s.xg?.home?.xga),
+    diff(s.xg?.away?.xgf, s.xg?.away?.xga)
+  );
+  const xgDiff = xgRaw == null ? null : xgRaw * (opts.hasRealXg ? 1 : 0.5);
+
+  const gh = s.goals?.home;
+  const ga = s.goals?.away;
+  // 3 — season goal difference per game (avg scored − avg conceded, per side).
+  const seasonDiff = diff(
+    diff(gh?.avg_scored, gh?.avg_conceded),
+    diff(ga?.avg_scored, ga?.avg_conceded)
+  );
+
+  // 4 — recent-5 goal difference per game.
+  const rmH = s.recentMatches?.home ?? [];
+  const rmA = s.recentMatches?.away ?? [];
+  const avg = (xs: ReadonlyArray<{ gf: number; ga: number }>): number | null =>
+    xs.length > 0 ? xs.reduce((a, m) => a + (m.gf - m.ga), 0) / xs.length : null;
+  const recentDiff = diff(avg(rmH), avg(rmA));
+
+  // 5 — last-5 points per game (W = 3, D = 1, L = 0).
+  const formPts = (last5: string | undefined): number | null => {
+    if (!last5) return null;
+    const seq = last5.toUpperCase().match(/[WDL]/g);
+    if (!seq || seq.length === 0) return null;
+    const pts = seq.reduce((a, c) => a + (c === "W" ? 3 : c === "D" ? 1 : 0), 0);
+    return pts / seq.length;
+  };
+  const recentPts = diff(formPts(s.form?.home?.last5), formPts(s.form?.away?.last5));
+
+  // 6 — points per game in the table (n ≥ 5, per the plan).
+  const stH = s.standings?.home;
+  const stA = s.standings?.away;
+  const ppg = (p: number | null, played: number | null): number | null =>
+    p != null && played != null && played >= 5 ? p / played : null;
+  const seasonPts = diff(
+    ppg(num(stH?.points), num(stH?.played)),
+    ppg(num(stA?.points), num(stA?.played))
+  );
+
+  // 7 — venue split: home scoring rate at home minus away scoring rate away.
+  const venueDiff = diff(gh?.avg_scored, ga?.avg_scored);
+
+  // 8 — shots on target per game.
+  const sotDiff = diff(
+    s.possessionValue?.home?.shots_on_target_avg,
+    s.possessionValue?.away?.shots_on_target_avg
+  );
+
+  // 9 — H2H dominance (h2hSideRecord resolves every meeting to THIS fixture
+  //   sides; the sidecar lists them most-recent-first, which is the recency
+  //   weighting the plan asks for).
+  const h2h = h2hSideRecord(fx);
+  const h2hDiff = diff(h2h.homeShare, h2h.awayShare);
+
+  // 10 — rest-days difference, capped at ±3.
+  const restRaw = diff(s.congestion?.home?.rest_days, s.congestion?.away?.rest_days);
+  const restDiff = restRaw == null ? null : clamp(restRaw, -3, 3);
+
+  return [
+    { id: "market-1x2-logit", weight: 0.3, raw: anchor, note: "no 1X2 listed on this fixture" },
+    { id: "xg-goal-difference", weight: 0.15, raw: xgDiff, note: "no xG for both sides" },
+    { id: "season-goal-diff", weight: 0.12, raw: seasonDiff, note: "no season scoring rates" },
+    { id: "recent5-goal-diff", weight: 0.1, raw: recentDiff, note: "no recent match details" },
+    { id: "recent5-points", weight: 0.08, raw: recentPts, note: "no last-5 form" },
+    { id: "season-points", weight: 0.07, raw: seasonPts, note: "no standings with n≥5" },
+    { id: "venue-split", weight: 0.06, raw: venueDiff, note: "no venue scoring split" },
+    { id: "shots-on-target", weight: 0.05, raw: sotDiff, note: "no shots-on-target averages" },
+    { id: "h2h-dominance", weight: 0.04, raw: h2hDiff, note: "no usable H2H sample" },
+    { id: "rest-days", weight: 0.03, raw: restDiff, note: "no rest-day data" },
+  ];
+}
+
+/**
+ * [2026-10-02 P3/S3] Build the AH pivot leg(s) for a fixture whose Under signal
+ * fired. Prices each rung on the fixture's OWN λ grid (push-aware for whole
+ * lines), blends toward the de-vigged market exactly the way every other
+ * candidate is blended, and lets `planUnderPivot` apply S1 and pick the max-EV
+ * survivor. Returns [] when the trigger does not fire or no leg clears S1 —
+ * "no pick for this fixture" is a valid outcome, never padding.
+ */
+export function buildUnderPivotCandidates(
+  fx: OracleEngineFixture,
+  ctx: {
+    lH: number;
+    lA: number;
+    rho: number;
+    dqs: number;
+    hasRealXg: boolean;
+    lambdaBasis?: string;
+    fair1x2: [number, number, number] | null;
+    underSignals: ReadonlyArray<{ label: string; marketType: string; odds: number }>;
+    corroboration: { corroborationCount: number; corroborationReasons: string[] };
+    sampleN?: { home: number | null; away: number | null };
+    flags: string[];
+  }
+): OracleBetCandidate[] {
+  if (ctx.underSignals.length === 0) return [];
+  const fair = ctx.fair1x2 ? devig1x2(ctx.fair1x2[0], ctx.fair1x2[1], ctx.fair1x2[2]) : null;
+  const pUnder25 = marketProbFromLambda(ctx.lH, ctx.lA, "under25", ctx.rho);
+  const mu = ctx.lH + ctx.lA;
+  // Trigger clause 1: does the best goals-family Under pass S1 on its own? The
+  // Under rows were banned before pricing, so its shipped p is rebuilt here from
+  // the same grid + blend the rest of the pool uses.
+  const underPassesS1 = ctx.underSignals.some((u) => {
+    if (
+      !/^under|^fh_under|^sh_under|^team_.*_under|^both halves under/.test(u.label.toLowerCase())
+    ) {
+      return false;
+    }
+    const odds = u.odds;
+    if (!(odds >= MIN_SHIPPABLE_ODDS_PRICING)) return false;
+    const comp = u.marketType as MarketType;
+    const partnerMarket = CATALOGUE_COMPLEMENT[comp];
+    const legs = scanCataloguePrices(fx);
+    const partner = partnerMarket != null ? legs[partnerMarket] : null;
+    const q = partner != null && partner > 1 ? devig2(odds, partner)?.[0] : undefined;
+    if (q == null || !(q > 0)) return false;
+    const pModel = marketProbFromLambda(ctx.lH, ctx.lA, comp, ctx.rho);
+    if (pModel == null) return false;
+    const w = pivotModelWeight(ctx.dqs, ctx.hasRealXg, true);
+    const blended = (1 - w) * q + w * pModel;
+    const pShip = blended; // the volatility damping is applied to the AH leg itself
+    const row: SelectionRow = {
+      fixtureKey: "",
+      home: fx.home,
+      away: fx.away,
+      league: fx.league,
+      kickoffUtc: fx.kickoffUtc,
+      market: u.label,
+      marketType: comp,
+      odds,
+      p: pShip,
+      fair: q,
+      margin: 1 / odds + 1 / partner! - 1,
+      corroborationCount: ctx.corroboration.corroborationCount,
+      contradictingCount: ctx.flags.filter((f) => /contradict|conflict/i.test(f)).length,
+      ...(ctx.sampleN ? { sampleN: ctx.sampleN } : {}),
+      dataWeightPositive: ctx.lambdaBasis !== "league-baseline",
+      dataSources: evidenceClassesOf(ctx.corroboration.corroborationReasons).length,
+      row: null,
+    };
+    return evaluateS1(row).track !== null;
+  });
+
+  const trigger = {
+    underLabel: ctx.underSignals[0]!.label,
+    pUnder25,
+    mu,
+    underPassesS1,
+  };
+  const components = strengthComponentsOf(fx, {
+    fair1x2: ctx.fair1x2,
+    hasRealXg: ctx.hasRealXg,
+  });
+  const dataSources = evidenceClassesOf(ctx.corroboration.corroborationReasons).length;
+  const legs: PivotLegInput[] = ahPivotRungs(fx).map((rung) => {
+    const split = ahWinPushSplit(ctx.lH, ctx.lA, ctx.rho, rung.side, rung.line);
+    const dv = devig2(rung.odds, rung.partnerOdds);
+    const qFair = dv ? dv[0] : 1 / rung.odds;
+    const w = pivotModelWeight(ctx.dqs, ctx.hasRealXg, true);
+    const blended = (1 - w) * qFair + w * (split.pWin + 0.5 * split.pPush);
+    const damped = volatilityAdjustedProb(blended, split.pWin + 0.5 * split.pPush, qFair, null);
+    // Split the SHIPPED probability into win/push by the grid's own conditional
+    // split, so the push-aware EV is measured at the same p S1 gated.
+    const gridTotal = split.pWin + split.pPush;
+    const pPush = gridTotal > 0 ? damped.pAdj * (split.pPush / gridTotal) : 0;
+    const pWin = damped.pAdj - pPush;
+    return {
+      marketType: rung.marketType,
+      label: rung.label,
+      side: rung.side,
+      line: rung.line,
+      odds: rung.odds,
+      pWin,
+      pPush,
+      fair: qFair,
+      margin: 1 / rung.odds + 1 / rung.partnerOdds - 1,
+      corroborationCount: ctx.corroboration.corroborationCount,
+      contradictingCount: ctx.flags.filter((f) => /contradict|conflict/i.test(f)).length,
+      ...(ctx.sampleN ? { sampleN: ctx.sampleN } : {}),
+      dataWeightPositive: ctx.lambdaBasis !== "league-baseline",
+      dataSources,
+    };
+  });
+  const decision = planUnderPivot(trigger, components, legs);
+  if (!decision || decision.winner == null) {
+    if (decision?.noPickReason) {
+      process.stdout.write(
+        `[selection-v3] pivot: ${fx.home} v ${fx.away} — ${decision.noPickReason}\n`
+      );
+    }
+    return [];
+  }
+  const w = decision.winner;
+  const ev = pushAwareEvLeg(w.pWin, w.pPush, w.odds);
+  const row: OracleBetCandidate = {
+    home: fx.home,
+    away: fx.away,
+    league: fx.league,
+    kickoffUtc: fx.kickoffUtc,
+    ...(fx.eventId ? { eventId: fx.eventId } : {}),
+    market: w.label,
+    marketType: w.marketType,
+    bookOdds: w.odds,
+    modelProb: w.pWin + w.pPush,
+    bookProb: 1 / w.odds,
+    marketFair: w.fair,
+    marketMargin: w.margin,
+    fairOdds: 1 / (w.pWin + w.pPush),
+    ev,
+    edge: w.pWin + w.pPush - w.fair,
+    flagCount: ctx.corroboration.corroborationCount,
+    flags: [...ctx.flags].slice(0, 6),
+    ...ctx.corroboration,
+    gateReasons: [],
+    gatePass: true,
+    dqs: ctx.dqs,
+    consensus: 0,
+    overallScore: 0,
+    classification: "Recommended",
+    tier: "B",
+    occamPenalty: 0,
+    regime: "pivot",
+    rationale: `Under→AH pivot (R4): ${trigger.underLabel}; strength ${decision.strength.score.toFixed(2)} favours ${decision.strength.side}.`,
+    source: "holistic",
+    gem: false,
+    lambda: { lH: ctx.lH, lA: ctx.lA, rho: ctx.rho, hfaApplied: false, hasRealXg: ctx.hasRealXg },
+    lambdaBasis: ctx.lambdaBasis as OracleBetCandidate["lambdaBasis"],
+    pAdj: w.pWin + w.pPush,
+    ...(ctx.sampleN ? { scoringN: ctx.sampleN } : {}),
+    lowVariance: false,
+    pivotValueGuard: undefined,
+    // [2026-10-02 P3/S3] Pivot provenance — the drill-down and the shadow
+    // ledger both read these.
+    pivotedFrom: trigger.underLabel,
+    shadowUnder: true,
+    strength: decision.strength.score,
+    strengthComponents: decision.strength.components,
+    stakePct: 0,
+  } as OracleBetCandidate;
+  // [2026-10-02 R4 audit] A pivot leg that does NOT clear S1 is the single most
+  // important thing to be able to see, and it used to be silent. `planUnderPivot`
+  // ranks S1-passers first but still returns the best leg when none passed, and
+  // `noPickReason` is null in that case — so an Under signal that fired, pivoted,
+  // and then died at S1 produced no output at all. The slate then reported
+  // `pivots 0/6` with nothing to explain it.
+  //
+  // Say it here, with the reason the leg actually failed. This is a report, not a
+  // veto: the leg still ships if S1 clears it later, and `no pivot` is never
+  // rewritten into a pick.
+  if (w.track == null) {
+    process.stdout.write(
+      `[selection-v3] pivot: ${fx.home} v ${fx.away} — ${trigger.underLabel} signal ` +
+        `pivoted to ${w.label} @${w.odds.toFixed(2)}, but the AH leg did not clear S1 ` +
+        `(${w.s1Reasons.join("; ") || "no track"}). No pick for this fixture.\n`
+    );
+  }
+  return [row];
+}
+
+/** The market-anchored model weight the blend uses for a side-family market —
+ *  the same formula `analyzeFixture` applies, isolated so the pivot prices its
+ *  AH legs exactly like every other candidate. */
+function pivotModelWeight(dqs: number, hasRealXg: boolean, sideFamily: boolean): number {
+  const completeness01 = Math.min(1, dqs / 100);
+  return Math.min(0.4, 0.15 + 0.15 * completeness01 + (hasRealXg ? 0.1 : 0)) * (sideFamily ? 1 : 1);
+}
+
+/** Local alias so the pivot does not import the whole S3 surface twice. */
+const MIN_SHIPPABLE_ODDS_PRICING = 1.15;
+function pushAwareEvLeg(pWin: number, pPush: number, odds: number): number {
+  return pWin * odds + pPush - 1;
+}
+
+/* ══ [2026-10-02 P3] Selection Policy v3 — slate-level adapter ══════════════ */
+
+/** Number of independent evidence classes behind a candidate (S1's
+ *  "≥ 2 independent data sources" on the Banker track). */
+function dataSourcesOf(c: OracleBetCandidate): number {
+  const reasons = [
+    ...(c.corroborationReasons ?? []),
+    ...(c.flags ?? []),
+    ...(c.h2hRecord ? [c.h2hRecord] : []),
+    ...(c.lambda?.hasRealXg ? ["real xG"] : []),
+  ];
+  return evidenceClassesOf(reasons).length;
+}
+
+/** Adapt a shipped candidate onto S1's row shape. Every input is read from the
+ *  row the engine already produced; nothing is re-derived and nothing is
+ *  invented. A missing de-vigged fair or a missing market margin stays MISSING
+ *  (NaN) and S1 then refuses the row — the plan's edge bar is measured against
+ *  the margin-FREE price, and a raw implied probability is not that. */
+export function selectionRowOf(c: OracleBetCandidate): SelectionRow {
+  const p = c.pAdj ?? c.modelProb;
+  const fair = c.marketFair;
+  return {
+    fixtureKey: `${c.home.toLowerCase()}|${c.away.toLowerCase()}`,
+    home: c.home,
+    away: c.away,
+    league: c.league,
+    kickoffUtc: c.kickoffUtc,
+    market: c.market,
+    marketType: c.marketType as string,
+    odds: c.bookOdds,
+    p,
+    fair: typeof fair === "number" && Number.isFinite(fair) ? fair : Number.NaN,
+    margin: c.marketMargin ?? Number.NaN,
+    corroborationCount: c.corroborationCount ?? 0,
+    contradictingCount: contradictingCountOf(c),
+    ...(c.scoringN ? { sampleN: c.scoringN } : {}),
+    // λ data weight: the engine's own basis label. A league-baseline λ carries no
+    // fixture data at all, so an edge claimed on it is not shippable (S1).
+    dataWeightPositive: c.lambdaBasis != null && c.lambdaBasis !== "league-baseline",
+    dataSources: dataSourcesOf(c),
+    row: c,
+  };
+}
+
+export interface SelectionV3Run {
+  rows: OracleBetCandidate[];
+  census: SelectionV3Census;
+}
+
+/**
+ * The slate-level v3 fill: S1 (two tracks) → S2 (equivalent-expression
+ * substitution) → S4 (one pick per fixture, ≤ 39, never padded) → S5 (lead
+ * time) → S6 (staking). Every returned row is stamped with the track S1
+ * selected, the alternative expression it displaced, the S5 late flag and the
+ * S6 stake, so the renderer and the audit read the policy's own verdict rather
+ * than recomputing it.
+ */
+export function runSelectionV3(
+  deduped: readonly OracleBetCandidate[],
+  nowUtc: Date,
+  opts: { ceiling?: number } = {}
+): SelectionV3Run {
+  const mode = resolveSelectionV3Mode();
+  const census = emptySelectionV3Census(mode, opts.ceiling ?? SLATE_CEILING);
+  census.seen = deduped.length;
+
+  // ── S1 — two tracks ────────────────────────────────────────────────────────
+  const s1Rows: Array<SubstitutableRow<OracleBetCandidate> & { track: SelectionTrack }> = [];
+  const nearMisses: SelectionV3Census["nearMisses"] = [];
+  for (const c of deduped) {
+    const row = selectionRowOf(c);
+    const verdict = evaluateS1(row);
+    if (verdict.track == null) {
+      census.droppedByReason.no_s1_track += 1;
+      if (nearMisses.length < 25) {
+        nearMisses.push({
+          fixture: `${c.home} v ${c.away}`,
+          market: c.market,
+          detail: verdict.reasons[0] ?? "no S1 track",
+        });
+      }
+      continue;
+    }
+    census.s1Passed += 1;
+    s1Rows.push({
+      fixtureKey: row.fixtureKey,
+      view: expressionViewOf(row.marketType),
+      row: c,
+      home: c.home,
+      away: c.away,
+      league: c.league,
+      kickoffUtc: c.kickoffUtc,
+      market: c.market,
+      marketType: row.marketType,
+      odds: c.bookOdds,
+      ev: verdict.ev,
+      p: row.p,
+      margin: row.margin,
+      track: verdict.track,
+      corroborationCount: row.corroborationCount,
+      ...(c.shadowUnder === true
+        ? {
+            pivot: {
+              from: c.pivotedFrom ?? "Under",
+              strength: c.strength ?? 0,
+              shadowUnder: true as const,
+            },
+          }
+        : {}),
+    });
+  }
+
+  // ── S2 — margin-aware equivalent-expression substitution ──────────────────
+  const kept = substituteEquivalentExpressions(s1Rows);
+  const keptCount = kept.length;
+  census.droppedByReason.expression_substituted = s1Rows.length - keptCount;
+
+  // ── S4 + S5 — crown, cap, never pad ───────────────────────────────────────
+  const fill = fillBoardV3(kept, {
+    nowUtc,
+    ceiling: opts.ceiling ?? SLATE_CEILING,
+    lateStateOf: (kickoffUtc, now) => kickoffLeadState(kickoffUtc, now),
+  });
+  census.boardSize = fill.rows.length;
+  census.byTrack = fill.byTrack;
+  census.byLeagueFamily = fill.byLeagueFamily;
+  census.lateRows = fill.lateRows.length;
+  census.droppedByReason.fixture_cap = fill.droppedByReason.fixture_cap;
+  census.droppedByReason.league_family_cap = fill.droppedByReason.league_family_cap;
+  census.droppedByReason.slate_full = fill.droppedByReason.slate_full;
+  census.nearMisses = nearMisses;
+  const pivotRows = fill.rows.filter((r) => r.pivot != null);
+  census.pivotsShipped = pivotRows.length;
+  census.pivotFixtures = new Set(
+    deduped.filter((c) => c.shadowUnder === true).map((c) => c.eventId ?? `${c.home}|${c.away}`)
+  ).size;
+
+  // ── S6 — staking, stamped on the row the report and the booker read ───────
+  const rows = fill.rows.map((r) => {
+    const c = r.row;
+    // [2026-10-03 review STAKE] r.ev is S1's push-aware EV, so the push share
+    // inside r.p is recoverable without re-deriving it here.
+    const pPush = pushProbFromEv(r.marketType, r.p, r.odds, r.ev);
+    return {
+      ...c,
+      track: r.track,
+      ...(r.alternative ? { alternative: r.alternative } : {}),
+      ...(c.marketMargin == null
+        ? {
+            marketMargin: marketMarginFromFair(c.bookOdds, c.marketFair ?? c.bookProb) ?? undefined,
+          }
+        : {}),
+      stakePct: stakePctV3({
+        track: r.track,
+        p: r.p,
+        odds: r.odds,
+        isPivot: r.pivot != null,
+        ledgerN: 0,
+        pPush,
+      }),
+      stakeCapPct: stakePctV3({
+        track: r.track,
+        p: r.p,
+        odds: r.odds,
+        isPivot: r.pivot != null,
+        ledgerN: 0,
+        pPush,
+      }),
+    };
+  });
+  return { rows, census };
+}
+
+/** [2026-10-02 P3/S5] Stamp the "late — single only" flag on rows inside the
+ *  15–60 min window. Used by the runtime's table renderer; a slip builder must
+ *  call `isSlipEligible` instead of trusting the flag alone. */
+export function lateSingleOnlyRows(
+  rows: readonly OracleBetCandidate[],
+  nowUtc: Date
+): OracleBetCandidate[] {
+  return rows.map((c) =>
+    kickoffLeadState(c.kickoffUtc, nowUtc) === "late" ? { ...c, lateSingleOnly: true } : c
+  );
+}
+
 export function runOracleBetMarketEngine(
   fixtures: OracleEngineFixture[],
   opts: EngineOptions
@@ -8214,7 +9132,9 @@ export function runOracleBetMarketEngine(
   );
 
   const allCandidates = analyses.flatMap((a) => a.candidates);
-  const viable = allCandidates.filter(
+  // [2026-10-03 B7] The board draws from boardPoolOf, not the raw flatMap:
+  // fixture-level protocol bans and NO BET verdicts must hold on the board.
+  const viable = boardPoolOf(analyses).filter(
     (c) => c.gatePass && c.classification !== "Avoid / Insufficient Evidence"
   );
 
@@ -8263,10 +9183,37 @@ export function runOracleBetMarketEngine(
     })
     .map((a) => a.fixture.eventId ?? `${a.fixture.home}-${a.fixture.away}`);
   const v2mode = resolveSelectionV2Mode();
+  // [2026-10-02 P3] Selection Policy v3. `on` DECIDES (it replaces the legacy
+  // fill and, at the candidate stage, the fixed 2pp edge bar + EV floor);
+  // `shadow` computes the v3 fill and reports the census without shipping;
+  // `off` is byte-identical to the pre-v3 engine.
+  const v3mode = resolveSelectionV3Mode();
   let selected: OracleBetCandidate[];
   let selectedFixtures: Set<string>;
   let boardPolicyCensusOut: BoardPolicyCensus | undefined;
-  if (v2mode === "on") {
+  let selectionV3CensusOut: SelectionV3Census | undefined;
+  if (v3mode !== "off") {
+    const v3 = runSelectionV3(deduped, nowUtc, { ceiling: outputSize });
+    selectionV3CensusOut = v3.census;
+    if (v3mode === "on") {
+      selected = v3.rows;
+      selectedFixtures = new Set(
+        v3.rows.map((c) => `${c.home.toLowerCase()}|${c.away.toLowerCase()}`)
+      );
+      process.stdout.write(
+        `[selection-v3] ON: board ${selected.length}/${v3.census.ceiling} ` +
+          `(value ${v3.census.byTrack.value} · banker ${v3.census.byTrack.banker} · ` +
+          `pivots ${v3.census.pivotsShipped}/${v3.census.pivotFixtures} · ` +
+          `late-only ${v3.census.lateRows}) — a ceiling, never a quota\n`
+      );
+    } else {
+      ({ selected, selectedFixtures } = selectLumpedSlate(deduped, outputSize));
+      process.stdout.write(
+        `[selection-v3] SHADOW: would board ${v3.rows.length}/${v3.census.ceiling} ` +
+          `(value ${v3.census.byTrack.value} · banker ${v3.census.byTrack.banker}); delivered board untouched\n`
+      );
+    }
+  } else if (v2mode === "on") {
     const census = buildBoardPolicyCensus(deduped.map(policyRowOf), {
       mode: "on",
       n: EP2_BOARD_N_DEFAULT,
@@ -8739,6 +9686,10 @@ export function runOracleBetMarketEngine(
     // delivered board above is untouched). On mode: the census that drove
     // the board. Absent when `off`, so `off` is byte-identical.
     ...(boardPolicyCensusOut ? { boardPolicyCensus: boardPolicyCensusOut } : {}),
+    // [2026-10-02 P3] The v3 census (track counts, pivot count, near-misses,
+    // drop reasons). Shadow: what v3 WOULD board. On: the census that drove the
+    // board. Absent when `off`, so `off` stays byte-identical.
+    ...(selectionV3CensusOut ? { selectionV3Census: selectionV3CensusOut } : {}),
     // Counted from the BOARD (not the candidate pool): how many delivered rows
     // carry a tail-guard reason. 0 ⇒ the guard found nothing on this card.
     tailGuardedRows: tailGuarded,
@@ -9246,7 +10197,7 @@ export function selectLumpedSlate(
     if (isComplement) complementUsed += 1;
     selected.push({
       ...c,
-      ...(lt >= 3 || candTierIdx(c.tier) >= 3 ? { fillerTier3: true } : {}),
+      // [2026-10-02 E8] `fillerTier3` deleted with the filler board path (S4).
       ...(isComplement ? { slateComplement: true } : {}),
       dataSupport: tallyScore != null && tallyScore >= 1,
       methodologyApplied: tallyScore != null,

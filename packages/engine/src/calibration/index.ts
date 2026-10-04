@@ -324,13 +324,24 @@ export const SIGNIFICANCE_MIN_N = 300;
 // decision/marketExecutor.ts). Before this guard the only envelope a factor
 // could escape into was the legacy per-level domain clamp — [0.5, 1.2] on the
 // global ratio (calculate() below) and [0.5, 1.5] on the league/segment raw
-// ratios — reached from as few as MIN_CALIB=10 resolved bets. `calibFactor` is
-// not a probability, it is a STAKE MULTIPLIER: `optimizedKelly` folds it in
-// linearly (`fraction = base * safeDQS * penaltyMod * varMultiplier *
-// drawdownPenalty * calibFactor`, math/index.ts), and the ensemble path reads it
-// as `calibDeficit = clamp(1 - calibFactor, 0, 0.3)` → `eloBoost = 0.03 +
-// calibDeficit * 0.2` (execution/index.ts). So a factor of 0.5 halves every stake
-// on the board AND nearly triples the Elo weight in the ensemble fusion.
+// ratios — reached from as few as MIN_CALIB=10 resolved bets.
+//
+// [X12, 2026-10-03] `calibFactor` is a STAKE MULTIPLIER, and it is applied as a
+// multiplier in exactly ONE place: `optimizedKelly` folds it in linearly
+// (`fraction = base * safeDQS * penaltyMod * varMultiplier * drawdownPenalty *
+// calibFactor`, math/index.ts), which is the corrected design — the calibrated
+// probability is what gets staked, once.
+//
+// It used to be applied a SECOND time, on the Elo/ensemble-weight path:
+// `calibDeficit = clamp(1 - calibFactor, 0, 0.3)` → `eloBoost = 0.03 +
+// calibDeficit * 0.2` (execution/index.ts) moved probability mass out of the
+// model layer and into the Elo layer, so a factor of 0.5 halved every stake on
+// the board AND nearly tripled the Elo weight at the same time — a compounded
+// correction nobody reasoned about. That second use is RETIRED. The Elo weight
+// is now pinned to `ELO_BASELINE_WEIGHT` and the factor's divergence is read as
+// a pure ALARM by `calibDriftGuard()` below — same signal, zero multiplication.
+// The bound still matters for exactly the same reason: at 0.5 the single
+// remaining stake multiplier still halves the whole board.
 //
 // [0.85, 1.15] is taken from the codebase's own calibration domain, not invented:
 //   - `math/index.ts` `formAdjustFactor` — the closest analogue, a learned
@@ -461,6 +472,82 @@ export function boundCalibFactor(
   };
   logCalibClampOnce(event);
   return { value: bounded, event };
+}
+
+// ── [X12] calibDriftGuard — the drift guard, DETACHED from the weights ────────
+// The retired second use of `calibFactor` (the Elo/ensemble-weight boost) was
+// load-bearing as a DETECTOR even though it was wrong as a MULTIPLIER: it was
+// the only place the size of the calibration's divergence off identity was
+// visible per fixture. Deleting it outright would have thrown that away, and
+// "the calibration has quietly gone stale" is exactly the failure nobody would
+// otherwise notice — the factor stays inside its drift bound and simply keeps
+// scaling every stake by an amount nobody chose.
+//
+// So the signal is KEPT and the multiplication is DROPPED. `calibDriftGuard` is
+// a pure function of the resolved factor: it reads the factor, reports how far
+// it sits from identity, and reports how many weight points the retired
+// multiplier WOULD have moved. It returns no number that feeds any other
+// number. `execution/index.ts` pins the Elo layer to `ELO_BASELINE_WEIGHT` and
+// attaches the guard to the run result as a census value.
+//
+// The alarm band is this file's own [CALIB_FACTOR_DRIFT_MIN, CALIB_FACTOR_DRIFT_MAX]
+// — deliberately NOT a new number. `alarmed` fires exactly when the factor
+// escaped the fail-safe bound, i.e. when `boundCalibFactor` had to clamp it.
+// That is the sharpest question the guard can ask and it needs no fresh tuning
+// to be worth asking: inside the band the drift is bounded and expected; outside
+// it the ledger is claiming something the estimator's own sampling noise cannot
+// support at MIN_CALIB=10.
+
+/** The Elo layer's fusion weight, pinned to the identity value (calibFactor=1.0
+ *  → calibDeficit 0 → 0.03). This is the value the retired multiplier degraded
+ *  to at factor 1.0, so pinning here is byte-identical for an uncalibrated
+ *  slate and changes nothing else. */
+export const ELO_BASELINE_WEIGHT = 0.03;
+
+/** Weight points per unit of `calibDeficit` that the retired Elo multiplier
+ *  applied. Retained ONLY so `calibDriftGuard` can report the size of what it
+ *  used to do — it must never be multiplied into a weight. Do not "reuse" this
+ *  as a live coefficient; that is the X12 bug in a new coat of paint. */
+export const ELO_WEIGHT_DRIFT_SENSITIVITY = 0.2;
+
+export interface CalibDriftGuard {
+  /** The resolved factor, read from the ledger metrics the same way the retired
+   *  Elo multiplier read it — the GLOBAL factor, so the alarm is
+   *  fixture-wide rather than per-segment. Non-finite/absent reads as EXACTLY
+   *  1.0 (identity), the same fail-open the rest of this file uses. */
+  calibFactor: number;
+  /** `|1 - calibFactor|` — distance from identity, the portable form for a
+   *  weekly histogram. 0 when uncalibrated. */
+  drift: number;
+  /** `clamp(1 - calibFactor, 0, 0.3)` — the deficit the retired Elo multiplier
+   *  was computed from. Reported so a reader can reproduce the old numbers. */
+  calibDeficit: number;
+  /** Weight points the RETIRED multiplier would have shifted the Elo layer by
+   *  (`calibDeficit * ELO_WEIGHT_DRIFT_SENSITIVITY`). Reported, never applied —
+   * this is the number X12 removed, kept visible so the removal is auditable
+   * and so a stale calibration is still legible. */
+  eloWeightShift: number;
+  /** True when the factor fell outside
+   *  [CALIB_FACTOR_DRIFT_MIN, CALIB_FACTOR_DRIFT_MAX] — i.e. when the drift
+   *  bound had to clamp it, or when the input was non-finite. The ALARM. */
+  alarmed: boolean;
+}
+
+/** Pure detector for calibration drift. See the block comment above: this
+ *  REPLACES a multiplier, it is not a second one. Never feed any returned field
+ *  into `optimizedKelly`, an ensemble weight, or a probability. */
+export function calibDriftGuard(calibFactor: number | undefined): CalibDriftGuard {
+  const factor =
+    typeof calibFactor === "number" && Number.isFinite(calibFactor) ? calibFactor : 1.0;
+  const drift = Math.abs(1 - factor);
+  const calibDeficit = clamp(1 - factor, 0, 0.3);
+  return {
+    calibFactor: factor,
+    drift,
+    calibDeficit,
+    eloWeightShift: calibDeficit * ELO_WEIGHT_DRIFT_SENSITIVITY,
+    alarmed: factor < CALIB_FACTOR_DRIFT_MIN || factor > CALIB_FACTOR_DRIFT_MAX,
+  };
 }
 
 /** [Wave 2, WS2-A] Deterministic key for a (league, market-family) segment —

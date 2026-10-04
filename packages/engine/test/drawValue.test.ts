@@ -162,17 +162,23 @@ describe("match_result_draw live selection", () => {
   });
 
   it("a non-qualifying draw is vetoed with the draw-specific reason", () => {
-    // Same rich fixture, but a colder model (outside the livable band) ⇒ the
-    // Draw leg pools (flag not off) yet cannot select.
+    // A LOPSIDED model (dominant home favourite) ⇒ the model draw sits below
+    // the 0.20 livable-band floor, so the Draw leg pools (flag not off) yet
+    // cannot select.
+    // [2026-10-03 lambda hotfix PR-A] Prior to the rating-shrinkage rewrite this
+    // case used a cold 1.0/1.0 profile, which the pre-fix engine priced at
+    // lambda ~0.81/0.67 (a ~0.37 draw, outside the band). Under the corrected
+    // shrinkage those same rates are a legitimate ~0.33 draw INSIDE the band,
+    // so the out-of-band case is now expressed with a genuinely lopsided model.
     const a = analyzeFixture(
       drawFixture({
         stats: {
           ...drawFixture().stats,
           goals: {
-            home: { avg_scored: 1.0, avg_conceded: 1.0 },
-            away: { avg_scored: 1.0, avg_conceded: 1.0 },
+            home: { avg_scored: 2.3, avg_conceded: 0.6 },
+            away: { avg_scored: 0.6, avg_conceded: 2.1 },
           },
-          xg: { home: { xgf: 1.0, xga: 1.0 }, away: { xgf: 1.0, xga: 1.0 } },
+          xg: { home: { xgf: 2.2, xga: 0.7 }, away: { xgf: 0.7, xga: 2.0 } },
         },
       }),
       new Date("2026-10-01T12:00:00Z")

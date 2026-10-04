@@ -1,7 +1,15 @@
-"""Anti-drift lock (audit F-E): the six merged engine files must match
+"""Anti-drift lock (audit F-E): the merged engine files must match
 SOURCE_MANIFEST.md. Update the manifest (and record why) when intentionally
 changing them — never silently. Hashes are computed over LF-normalized
-content so Windows (CRLF) and Linux (LF) checkouts agree."""
+content so Windows (CRLF) and Linux (LF) checkouts agree.
+
+SCOPE (widened at P1, 2026-10-03): the lock originally covered the eight files
+merged from Repo A. It now ALSO covers the two modules ported out of the TS
+engine in P1 (`rank_market.py`, `manual_method_layer.py`). Those are ports of
+specific TS functions, so "someone tweaked a weight and did not say so" is the
+exact failure the lock exists to catch — for a port, drift from the TS it
+mirrors is a defect, not a local preference.
+"""
 import hashlib
 from pathlib import Path
 
@@ -16,6 +24,22 @@ NAMES = [
     "oracle_indep_selftest.py",
     "oracle_indep_signals.py",
     "golden.py",
+    "core.py",
+    # P1 ports from packages/engine/src (TS -> Python).
+    "rank_market.py",
+    "manual_method_layer.py",
+    # P2 (new, evidence + anchor).
+    "anchor.py",
+    "evidence.py",
+    # P3/P4/P5 new modules.
+    "gates_protocol.py",
+    "gates_policy.py",
+    "pivot.py",
+    "selection.py",
+    "staking.py",
+    "report.py",
+    "doctrine.py",
+    "shadow_fields.py",
 ]
 
 

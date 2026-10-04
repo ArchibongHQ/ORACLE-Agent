@@ -6,8 +6,19 @@
  *  this family produces, and the weekly Kaggle dataset refresh. index.ts
  *  wires these into cron.schedule(...) and the --run-* one-shot flags. */
 
-import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  openSync,
+  readFileSync,
+  readSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import type { ClosingOddsSnapshot } from "@oracle/engine";
 import { sendTelegramDocument, sendTelegramText } from "@oracle/notify";
 import {
@@ -28,6 +39,7 @@ import {
 } from "@oracle/runtime";
 import { MemoryAdapter, STORAGE_KEYS } from "@oracle/storage";
 import { awaitAcquireOrTimeout, trackAcquireJob } from "./acquireChain.js";
+import { withBookingCodes } from "./captionCodes.js";
 import {
   minutesToKickoff,
   type SharpSweepCandidate,
@@ -113,6 +125,72 @@ export async function getDataHealthLine(): Promise<string | null> {
 // in-flight run's result instead of starting its own.
 let _acquireDailyInFlight: Promise<number> | null = null;
 
+/** [2026-10-03] Kill timer for acquire_daily.py / scrape_fixtures.py. MUST stay
+ *  above scrape_fixtures.py's ENRICH_BUDGET_SEC default (1200s) plus listing
+ *  and lake-write time, so the scraper's own graceful budget stop fires first.
+ *  It was 25 min under a 30-min budget — the kill always won ("timed out after
+ *  1500000ms", acquired:0, no lake write). Pinned by timeoutLadder.test.ts. */
+export const ACQUIRE_PY_TIMEOUT_MS = 40 * 60 * 1000; // 40 min
+
+/** [2026-10-03 A3] Kill timer for the `--enrich-missing` top-up. The Python side
+ *  budgets itself with ORACLE_TOPUP_BUDGET_SEC (default 600s) so its graceful
+ *  stop fires first. Pinned by timeoutLadder.test.ts. */
+export const TOPUP_ENRICH_TIMEOUT_MS = 15 * 60 * 1000; // 15 min
+
+/** Below this enrich coverage the main pass's budget evidently stopped early. */
+export const ENRICH_TOPUP_BELOW_PCT = 95;
+
+/** The sidecar's `coverage.enrichedPct` (null when absent/unreadable).
+ *  [2026-10-03 review F8] Tail-read only: write_sportybet_sidecar emits
+ *  date, scraped_at, events, coverage in that order, so the small coverage block
+ *  is at the END of a 33MB+ file - no full JSON.parse for one number. */
+export function readSidecarEnrichedPct(path: string = SPORTYBET_SIDECAR_PATH): number | null {
+  try {
+    const fd = openSync(path, "r");
+    try {
+      const size = fstatSync(fd).size;
+      const len = Math.min(size, 64 * 1024);
+      const buf = Buffer.alloc(len);
+      const read = readSync(fd, buf, 0, len, size - len);
+      const tail = buf.toString("utf8", 0, read);
+      const at = tail.lastIndexOf('"coverage"');
+      if (at < 0) return null;
+      const m = /"enrichedPct"\s*:\s*(-?\d+(?:\.\d+)?)/.exec(tail.slice(at));
+      return m ? Number(m[1]) : null;
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return null; // unknown -> caller does not spawn the top-up
+  }
+}
+
+/** [2026-10-03 A3] One top-up pass over fixtures the main scrape shipped with
+ *  odds/stats None (522/683 on 2026-10-03). Fail-open: any failure is logged and
+ *  swallowed - the daily must never wait on, or die from, the top-up. */
+export async function runEnrichTopUp(knownPct?: number | null): Promise<void> {
+  try {
+    const pct = knownPct === undefined ? readSidecarEnrichedPct() : knownPct;
+    if (pct === null || pct >= ENRICH_TOPUP_BELOW_PCT) return;
+    process.stdout.write(
+      `[enrich-topup] coverage ${pct}% < ${ENRICH_TOPUP_BELOW_PCT}% - running --enrich-missing\n`
+    );
+    const { err, stdout, stderr } = await runPythonScript(
+      PYTHON_BIN,
+      join(ROOT, "tools", "scrape_fixtures.py"),
+      ["--enrich-missing"],
+      { cwd: ROOT, timeoutMs: TOPUP_ENRICH_TIMEOUT_MS }
+    );
+    if (stdout) process.stdout.write(stdout);
+    if (stderr) process.stderr.write(stderr);
+    if (err) process.stderr.write(`enrich top-up error: ${err.message}\n`);
+  } catch (e) {
+    process.stderr.write(
+      `enrich top-up failed (ignored): ${e instanceof Error ? e.message : String(e)}\n`
+    );
+  }
+}
+
 // Exported: runDailyBatch's gap-fill scrape (dailyBatch.ts) shares this exact
 // in-flight guard with acquireDailyJob below — see the comment above.
 export function acquireDaily(): Promise<number> {
@@ -131,7 +209,7 @@ export function acquireDaily(): Promise<number> {
   const run = runPythonScript(python, script, [], {
     cwd: ROOT,
     retryOnNetworkError: true,
-    timeoutMs: 25 * 60 * 1000,
+    timeoutMs: ACQUIRE_PY_TIMEOUT_MS,
   })
     .then(({ err, stdout, stderr }) => {
       if (stdout) process.stdout.write(stdout);
@@ -200,9 +278,17 @@ function runCloudNewsSync(): Promise<void> {
  *  unrelated module with the identical "don't wait forever on acquisition"
  *  need) share one bound instead of independently hardcoding the same
  *  20-minute figure. */
-export const ACQUIRE_CHAIN_TIMEOUT_MS = 20 * 60 * 1000; // 20 min
+export const ACQUIRE_CHAIN_TIMEOUT_MS = 80 * 60 * 1000; // 80 min
+// [2026-10-03] 20 → 65 min. The tracked job is scrape + news + cloud sync and
+// ran 42-59 min live, so every day logged "still running after 20min —
+// proceeding anyway" and the report built on a half-enriched sidecar. 65 min =
+// ACQUIRE_PY_TIMEOUT_MS + NEWS_ENRICH_TIMEOUT_MS, the chain's worst case before
+// cloud sync (pinned by timeoutLadder.test.ts).
+// [2026-10-03 A3] 65 -> 80 min: the chain now also runs the enrich top-up
+// (TOPUP_ENRICH_TIMEOUT_MS, 15 min) between the scrape and news enrichment.
 
-/** Full 09:30 WAT acquisition job: scrape -> lake write -> news enrichment ->
+/** Full 09:30 WAT acquisition job: scrape -> lake write -> enrich top-up (only
+ *  when coverage.enrichedPct < 95; runEnrichTopUp) -> news enrichment ->
  *  cloud news/xG sync -> heartbeat. Only stamps lastAcquire when fixtures
  *  were actually acquired, so a failed run leaves the lake-staleness check
  *  above free to keep retrying rather than masking the failure with a fresh
@@ -228,6 +314,7 @@ export function acquireDailyJob(onAcquired?: (count: number) => void): Promise<v
   return trackAcquireJob(
     (async () => {
       const count = await acquireDaily();
+      if (count > 0) await runEnrichTopUp();
       await runNewsEnrichment();
       // Must run after runNewsEnrichment — see runCloudNewsSync's comment
       // above (write_table partition-replace semantics).
@@ -251,6 +338,75 @@ export function awaitAcquireDailyJobOrTimeout(timeoutMs: number): Promise<void> 
   });
 }
 
+/** Telegram sendDocument cap — mirrors TELEGRAM_SEND_CAP_BYTES in
+ *  @oracle/runtime's top39Pipeline (importing it here would create a module
+ *  cycle: top39Pipeline ← dailyAcquisition via runTop39Pipeline re-export
+ *  chain through index.ts). Kept as a literal with a test pinning equality. */
+export const WORKER_SEND_CAP_BYTES = 50 * 1024 * 1024;
+
+/** [2026-10-03] Fail-closed QC gate: the sha256 recorded in
+ *  `.tmp/reports/oracle-top39-qc-{date}.json` must match the HTML about to be
+ *  sent. A re-render that overwrote the file after QC (or a renderer exit-2
+ *  before the QC block, as on 2026-10-03) leaves a stale `qcPass:true`
+ *  certifying a different file — sending it would certify a lie. Missing QC
+ *  file ⇒ pass-through (older pipeline) with a loud line, so this gate only
+ *  ever blocks on POSITIVE evidence of staleness, never on absence. */
+export function verifyQcMatches(htmlPath: string, date: string): boolean {
+  const qcPath = join(ROOT, ".tmp", "reports", `oracle-top39-qc-${date}.json`);
+  if (!existsSync(qcPath)) {
+    process.stdout.write(
+      `[fixture-report] no QC file for ${date} — proceeding without the hash gate\n`
+    );
+    return true;
+  }
+  try {
+    const qc = JSON.parse(readFileSync(qcPath, "utf8")) as {
+      artifactSha256?: string;
+      artifactBytes?: number;
+    };
+    if (!qc.artifactSha256) {
+      process.stdout.write(`[fixture-report] QC file for ${date} carries no sha — proceeding\n`);
+      return true;
+    }
+    const actual = createHash("sha256").update(readFileSync(htmlPath)).digest("hex");
+    if (actual !== qc.artifactSha256) {
+      process.stderr.write(
+        `[fixture-report] QC STALE for ${date}: file sha ${actual.slice(0, 12)}… ≠ QC sha ${qc.artifactSha256.slice(0, 12)}… (QC bytes ${qc.artifactBytes}, disk bytes ${statSync(htmlPath).size}) — blocking send\n`
+      );
+      return false;
+    }
+    return true;
+  } catch (err) {
+    process.stderr.write(`[fixture-report] QC check failed open for ${date}: ${String(err)}\n`);
+    return true;
+  }
+}
+
+/** Gzip `partPath` when it exceeds the send cap; otherwise return unchanged.
+ *  Belt-and-braces behind the pipeline's own gzipOversizePart (which handles
+ *  the fresh-render path) — this one covers legacy part files already on disk.
+ *  Never throws: failure returns the original path. */
+export function gzipOversizeLocal(partPath: string): string {
+  let size = 0;
+  try {
+    size = statSync(partPath).size;
+  } catch {
+    return partPath;
+  }
+  if (size <= WORKER_SEND_CAP_BYTES || partPath.endsWith(".gz")) return partPath;
+  try {
+    const gzPath = `${partPath}.gz`;
+    writeFileSync(gzPath, gzipSync(readFileSync(partPath), { level: 9 }));
+    process.stdout.write(
+      `[fixture-report] ${partPath.split(/[\\/]/).pop()} is ${(size / 1024 / 1024).toFixed(1)}MB (>50MB cap) — sending gzipped (${(statSync(gzPath).size / 1024 / 1024).toFixed(1)}MB)\n`
+    );
+    return gzPath;
+  } catch (err) {
+    process.stderr.write(`[fixture-report] gzip fallback failed for ${partPath}: ${String(err)}\n`);
+    return partPath;
+  }
+}
+
 /** Daily raw-fixture-data report (item #5): every SportyBet fixture for the
  *  day + its accompanying odds/stats/lineups/news — independent of engine
  *  selection or the goals funnel. Generated + sent to Telegram as a document
@@ -264,13 +420,38 @@ export function awaitAcquireDailyJobOrTimeout(timeoutMs: number): Promise<void> 
 // so without this they could both pass the marketsEmpty check at once and
 // double-send the Telegram document.
 let fixtureReportInFlight = false;
+let fixtureReportInFlightSince = 0;
+/** Identity of the run that owns the lease, so a wedged run that finally
+ *  finishes cannot free the lock out from under the run that reclaimed it. */
+let fixtureReportRunId = 0;
+/** [2026-10-03] Bounded lease on the in-flight guard. A wedged run (e.g. the
+ *  09:00 enriched-followup holding the flag through three hourly ticks on
+ *  2026-10-03 while acquisition ran 59 min) used to block every retry until
+ *  process exit. Past the lease the flag is reclaimed with a loud line — the
+ *  new run still respects the deliveredDate guard, so this can never
+ *  double-send a delivered day. */
+export const FIXTURE_REPORT_LEASE_MS = 30 * 60 * 1000;
+
+/** Pure lease decision, exported for tests: true when a stale in-flight flag
+ *  may be reclaimed at `nowMs`. */
+export function shouldReclaimFixtureReportLease(inFlightSinceMs: number, nowMs: number): boolean {
+  return nowMs - inFlightSinceMs > FIXTURE_REPORT_LEASE_MS;
+}
 
 export async function sendDailyFixtureReport(): Promise<void> {
   if (fixtureReportInFlight) {
-    process.stdout.write("[fixture-report] skip — already running\n");
-    return;
+    if (shouldReclaimFixtureReportLease(fixtureReportInFlightSince, Date.now())) {
+      process.stderr.write(
+        `[fixture-report] lease expired after ${Math.round((Date.now() - fixtureReportInFlightSince) / 60000)}min — reclaiming (previous run wedged or still working past the lease)\n`
+      );
+    } else {
+      process.stdout.write("[fixture-report] skip — already running\n");
+      return;
+    }
   }
   fixtureReportInFlight = true;
+  fixtureReportInFlightSince = Date.now();
+  const myRunId = ++fixtureReportRunId;
   const startedAt = new Date();
   const today = watDateString(startedAt);
   const hasCreds = Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID);
@@ -362,27 +543,68 @@ export async function sendDailyFixtureReport(): Promise<void> {
       });
     }
     if (pipeline?.htmlPath && hasCreds) {
-      // [2026-09-12 — 413 delivery fix] The report may exceed Telegram's 50MB
-      // sendDocument limit (09-12: 81.6MB → 413 → workbook fallback). The
-      // pipeline now pre-splits oversized HTML into -part{i}of{n} files under
-      // the budget; deliver every part. Absent htmlPartPaths (older dist),
-      // fall back to the single file.
-      const partPaths =
+      // [2026-09-12 — 413 delivery fix] The report may approach Telegram's
+      // 50MB sendDocument limit (09-12: 81.6MB → 413 → workbook fallback).
+      // The pipeline pre-splits oversized HTML into -part{i}of{n} files under
+      // the budget and gzips anything still over; deliver every part. Absent
+      // htmlPartPaths (older dist), fall back to the single file.
+      //
+      // [2026-10-03] Fail-closed QC gate: the 2026-10-03 card was re-rendered
+      // to 14.4MB AFTER its 12:40 QC (5.9MB) — the 8MB renderer gate wrote the
+      // HTML then exited 2 before the QC block, leaving a stale `qcPass:true`
+      // certifying a file no longer on disk. The sha recorded in
+      // `oracle-top39-qc-{date}.json` must match the file about to be sent;
+      // on mismatch we stamp `qc-mismatch` (wiring the hourly retry) instead
+      // of shipping an uncertified artifact.
+      if (!verifyQcMatches(pipeline.htmlPath, today)) {
+        writeHeartbeat("fixtureReportPlaceholder", { date: today, reason: "qc-mismatch" });
+        return;
+      }
+      // [2026-10-03] Fail-closed caption gate: the 2026-10-03 artifact
+      // shipped with "`delivery.caption` is absent". An empty caption means
+      // the owner gets codes with no context — block and retry like QC.
+      if (!pipeline.caption || pipeline.caption.trim().length === 0) {
+        process.stderr.write(
+          `[fixture-report] caption absent for ${today} — blocking send (retry will re-run the pipeline)\n`
+        );
+        writeHeartbeat("fixtureReportPlaceholder", { date: today, reason: "caption-missing" });
+        return;
+      }
+      const rawPartPaths =
         pipeline.htmlPartPaths?.length && pipeline.htmlPartPaths.length > 0
           ? pipeline.htmlPartPaths
           : [pipeline.htmlPath];
+      // Belt-and-braces: any part over the cap that reached us un-gzipped
+      // (e.g. legacy part files on disk) is gzipped here, never skipped.
+      const partPaths = rawPartPaths.map((p) => gzipOversizeLocal(p));
       const total = partPaths.length;
       let succeeded = 0;
+      // [2026-10-02 overhaul B3/R3] The caption is BUILT by the pipeline
+      // (packages/runtime/src/deliveryCaption.ts) and carries all four booking
+      // codes (R2) plus the data-health line. The booked code strings only exist
+      // AFTER booking, so they are merged in here from the booking artifact;
+      // anything not booked keeps its "— not booked (reason)" line. The old
+      // hand-written caption ("Low-Variance Top-50 ... ") carried NO codes at
+      // all, which is the defect R3 fixes.
+      const caption = withBookingCodes(pipeline.caption, today, ROOT);
       for (let i = 0; i < total; i++) {
         const partSuffix = total > 1 ? ` [file ${i + 1}/${total}]` : "";
+        const path = partPaths[i] as string;
+        const zipped = path.endsWith(".gz");
         const ok = await sendTelegramDocument(
           env.TELEGRAM_BOT_TOKEN as string,
           env.TELEGRAM_CHAT_ID as string,
-          partPaths[i] as string,
+          path,
+          // Codes ride part 1 only: repeating four codes on every part of a
+          // split document makes the first line ambiguous about which part is
+          // the one to act on. A gzipped part notes it so the owner unzips.
           truncateCaption(
-            `ORACLE — Low-Variance Top-50 (${pipeline.selectedCount} picks, ${pipeline.viableCount} viable) — ${today}. Full per-fixture stats, news intel and gap provenance inside the report.${partSuffix}`
-          ),
-          { deliveryDate: today, ledgerRoot: ROOT }
+            i === 0
+              ? zipped
+                ? `${caption}\n[attachment zipped — unzip to open in browser]`
+                : caption
+              : `${caption.split("\n")[0] ?? ""}${partSuffix}${zipped ? " (zipped)" : ""}`
+          )
         );
         if (ok) succeeded++;
       }
@@ -661,7 +883,8 @@ export async function sendDailyFixtureReport(): Promise<void> {
       ).catch(() => {});
     }
   } finally {
-    fixtureReportInFlight = false;
+    // [2026-10-03 review] Release only if this run still owns the lease.
+    if (fixtureReportRunId === myRunId) fixtureReportInFlight = false;
   }
 }
 

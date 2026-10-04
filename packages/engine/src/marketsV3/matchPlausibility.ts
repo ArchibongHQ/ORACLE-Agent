@@ -48,11 +48,52 @@
  *  R5 lives in `detectFeedCorruptionClusters` (slate-level, pure) so E1b's
  *  Feed-Corruption Census can report which leagues/dates are corrupt.
  *
+ *  X15 — THE SOFT BAND IS NOW PARTIALLY AN EXCLUSION (2026-10-03 independent fix)
+ *  --------------------------------------------------------------------------
+ *  The 2026-10-02 golden day carried **42 MD-TOTAL-SOFT hits that were only
+ *  flagged** — annotated, counted, reported, and then shipped anyway. Every one
+ *  of those fixtures was priced off a feed value this module had already
+ *  declared it did not believe. "Report it and ship it anyway" is not a gate.
+ *
+ *  X15 promotes the top of the soft band to a real exclusion, but ONLY where a
+ *  10+ goal box is genuinely impossible:
+ *
+ *    · total > 9 (i.e. >= 10) AND the league is a SENIOR MEN'S competition
+ *      => EXCLUDED. A 9-goal box is NOT excluded (the bound is strictly > 9 and
+ *      that is pinned by a test, because 8-1 / 5-4 do occur).
+ *    · YOUTH / RESERVE / WOMEN => unchanged, FLAG-ONLY. Their highest-scoring
+ *      real results genuinely reach the low teens (8-0, 10-0 are common in the
+ *      feed), so the same bound is not evidence of corruption there. Excluding
+ *      them would delete real matches, not corrupt ones.
+ *
+ *  This REUSES the engine's own canonical youth/reserve/women classifier,
+ *  `shouldPivotGoalsOnly` (oracleBetMarketEngine.ts `PIVOT_GOALS_ONLY_RE`, which
+ *  is byte-identical to @oracle/runtime's `YOUTH_RESERVE_WOMEN_RE` and is pinned
+ *  equal to it by packages/runtime/test/srlPatterns.test.ts). A second regex here
+ *  would be a third definition that can silently drift from the engine's existing
+ *  youth/women policy — the exact carve-out X15 depends on.
+ *
+ *  Measured against the 95 leagues in the committed 2026-10-02 capture, that
+ *  classifier agrees with a hand read of every league label. The module's other
+ *  candidate classifier, doctrineLayer's `classifyCompetition`, does NOT: it
+ *  disagrees on 7 of the 95 (Serie B / Brasileiro Serie B / Liga Premier Serie B
+ *  / 2. Liga Division B / III Liga all mis-read as RESERVE, and "U21 UEFA European
+ *  Championship, Qualification" mis-read as INTERNATIONAL) — so it was rejected.
+ *
+ *  ⚠️ THE LEAGUE MUST BE PASSED IN (read the code comments at `MdScreenInput`).
+ *  `screenMatchDetails(details)` with no `league` cannot tell a senior's
+ *  competition from a women's one, and this module will NOT guess: it stays
+ *  flag-only and records the gap. That is deliberate, because the two league-less
+ *  call sites (dataConsumption.ts Ind 9 and runtime's validationHarness V-1
+ *  re-derivation) are a PARITY PAIR — guessing differently in either would
+ *  false-fail the board, which is worse than shipping one box.
+ *
  *  Pure, deterministic, never throws. No I/O beyond one-time env-override logs.
  *  Mirrored by @oracle/runtime's validationHarness V-1 re-derivation and by
  *  tools/goals_engine — all three MUST agree or V-1 false-fails the board. */
 
 import { V3_FIRST_HALF_SHARE_DEFAULT } from "./engines/half.js";
+import { shouldPivotGoalsOnly } from "./oracleBetMarketEngine.js";
 
 export type MdScreenMode = "on" | "shadow" | "off";
 
@@ -89,6 +130,104 @@ export const MD_SCREEN_ENV = "ORACLE_MD_SCREEN";
 export const MD_SOFT_ENV = "ORACLE_MD_SOFT";
 export const MD_HARD_MAX_ENV = "ORACLE_MD_MAX_HARD";
 export const MD_SOFT_MAX_ENV = "ORACLE_MD_MAX_SOFT";
+
+// ── X15 — senior men's soft-band exclusion ───────────────────────────────────
+
+/** [X15 — 2026-10-03] The senior-men's soft-band ceiling. The bound is
+ *  **STRICTLY greater than this**: a box is excluded only when
+ *  `total > MD_SOFT_MAX_SENIOR_MEN_TOTAL`, i.e. **total >= 10**.
+ *
+ *  A 9-goal box is therefore NOT excluded, and that is the point. The 9-goal
+ *  senior's shapes on the committed 2026-10-02 capture are "First Division"
+ *  4-5 and 5-4, "Kolmonen" 6-3 / 7-2 / 2-7 and "Liga 3" 0-9 — real results, so
+ *  excluding at >= 9 would delete them. Do not move this number to make a test
+ *  pass; it is the audit's specified bound.
+ *
+ *  It is deliberately INDEPENDENT of `softMaxTotal` (default 8). `softMaxTotal`
+ *  is where flagging starts; this is where senior men's exclusion starts. They
+ *  only coincide by accident and must not be conflated. */
+export const MD_SOFT_MAX_SENIOR_MEN_TOTAL = 9;
+
+/** Which pricing regime a league belongs to, as far as goal plausibility is
+ *  concerned. `UNKNOWN` means the CALLER did not supply a league — this module
+ *  never invents one. */
+export type MdLeagueArchetype = "SENIOR_MEN" | "YOUTH_WOMEN" | "UNKNOWN";
+
+/** Reuses the engine's canonical youth/reserve/women detector
+ *  (`shouldPivotGoalsOnly` — `PIVOT_GOALS_ONLY_RE`, byte-identical to @oracle/
+ *  runtime's `YOUTH_RESERVE_WOMEN_RE`, parity-pinned by
+ *  packages/runtime/test/srlPatterns.test.ts).
+ *
+ *  Deliberately NOT `doctrineLayer.classifyCompetition`: its `RESERVE_RE`
+ *  contains a bare `\bb\b`, so every "Serie B"-shaped senior men's league reads
+ *  as a reserve side, and its competition patterns outrank the youth/women ones
+ *  (so "U21 UEFA European Championship, Qualification" reads as INTERNATIONAL).
+ *  On the 2026-10-02 capture that is 7 wrong classifications out of 95 leagues —
+ *  the wrong answer in both directions: corrupt senior's boxes kept, real
+ *  youth/women boxes dropped.
+ *
+ *  Note the name is about the market-family PIVOT, not about goals; the token set
+ *  is the repo's one definition of "youth / reserve / women", which is exactly
+ *  the distinction X15's carve-out needs. */
+export function mdLeagueArchetype(league: string | null | undefined): MdLeagueArchetype {
+  const l = (league ?? "").trim();
+  if (l === "") return "UNKNOWN";
+  return shouldPivotGoalsOnly(l) ? "YOUTH_WOMEN" : "SENIOR_MEN";
+}
+
+/** Why a box cannot be shipped. `null` from `isFeedCorruptionExcluded` means
+ *  "not excluded" — the box stays, flagged. */
+export interface MdExclusionReason {
+  rule: MdScreenRule;
+  archetype: MdLeagueArchetype;
+  total: number;
+  /** Single self-contained sentence, verbatim numbers, naming the league, the
+   *  bound and the engine ceiling that makes the box impossible. This string is
+   *  what the ledger, the report and the row gate all quote — a reader must be
+   *  able to re-derive the decision from it alone. */
+  reason: string;
+}
+
+/** [X15] THE feed-corruption exclusion decision, as one pure predicate.
+ *
+ *  Excluded iff ALL of:
+ *    1. `cfg.mode === "on"` — "shadow" is the owner's review mode and by
+ *       construction excludes NOTHING; "off" is the byte-identical rollback.
+ *    2. the box already tripped the soft band (`rule === "MD-TOTAL-SOFT"`), i.e.
+ *       the caller has classified it — this predicate never re-derives `rule`;
+ *    3. `total > MD_SOFT_MAX_SENIOR_MEN_TOTAL` (so 10+), from the box's own
+ *       scored goals, NOT from a re-read of the raw box; and
+ *    4. the league archetype is `SENIOR_MEN`.
+ *
+ *  Returns `null` — box stays, flagged only — for youth/women (deliberate: an
+ *  8-0 or 10-0 is a real result there, not corruption) and for `UNKNOWN`
+ *  (no league supplied; guessing would break the dataConsumption/V-1 parity pair).
+ *
+ *  Called by `screenMatchDetailsSide` itself, so a league-aware call site gets
+ *  real enforcement with no extra wiring. */
+export function isFeedCorruptionExcluded(
+  row: Pick<MdExcludedBox, "gf" | "ga" | "rule">,
+  league: string | null | undefined,
+  cfg: MdScreenConfig
+): MdExclusionReason | null {
+  if (cfg.mode !== "on") return null;
+  if (row.rule !== "MD-TOTAL-SOFT") return null;
+  if (row.gf == null || row.ga == null) return null;
+  const total = row.gf + row.ga;
+  if (!(total > MD_SOFT_MAX_SENIOR_MEN_TOTAL)) return null;
+  const archetype = mdLeagueArchetype(league);
+  if (archetype !== "SENIOR_MEN") return null;
+  const l = (league ?? "").trim();
+  return {
+    rule: "MD-TOTAL-SOFT",
+    archetype,
+    total,
+    reason:
+      `total ${total} > ${MD_SOFT_MAX_SENIOR_MEN_TOTAL} in senior men's league "${l}" — ` +
+      `soft band promoted to exclusion (X15): LAMBDA_MAX is 4.5 PER SIDE, so a box of ` +
+      `this size cannot be a real result the engine can price from`,
+  };
+}
 
 /** Names already logged, so an owner override is announced ONCE (the
  *  protocolConstants.ts rule) without freezing the value at module load —
@@ -194,6 +333,10 @@ export interface MdExcludedBox {
   detail: string;
   /** False when the rule fired in report-only mode (box was still kept). */
   excluded: boolean;
+  /** [X15] Set only when the exclusion came from the senior-men's soft-band
+   *  promotion, so the census/report can separate "the impossible band" from
+   *  "the soft band we finally stopped shipping". Absent = not an X15 row. */
+  excludedBy?: "X15-SENIOR-MEN-SOFT";
 }
 
 export interface MdSideScreen {
@@ -242,11 +385,16 @@ const isInvalidInt = (v: unknown): boolean => {
 /** Screen ONE side's boxes. Pure: `mode: "off"` and `mode: "shadow"` both
  *  return every box with its scraped numbers untouched, so neither can change
  *  engine output — only "on" excludes, and only the soft rule when
- *  `cfg.softEnforce`. */
+ *  `cfg.softEnforce` OR when X15 fires (a >9-goal box in a senior men's league).
+ *
+ *  @param league The fixture's competition. Optional only for backwards
+ *    compatibility: WITHOUT IT the X15 senior-men's exclusion cannot be
+ *    evaluated and every soft-band box stays flagged-only. See `MdScreenInput`. */
 export function screenMatchDetailsSide(
   boxes: readonly MdBoxInput[] | null | undefined,
   side: "home" | "away",
-  cfg: MdScreenConfig
+  cfg: MdScreenConfig,
+  league?: string | null
 ): MdSideScreen {
   const list = Array.isArray(boxes) ? boxes : [];
   const out: MdSideScreen = { kept: [], rules: [], ledger: [], scraped: list.length };
@@ -307,10 +455,16 @@ export function screenMatchDetailsSide(
     }
 
     const isSoft = rule === "MD-TOTAL-SOFT";
-    // MD-NULL is purely informational; the soft band excludes only once
-    // ORACLE_MD_SOFT has been promoted to "on".
+    // MD-NULL is purely informational; the soft band excludes once
+    // ORACLE_MD_SOFT has been promoted to "on", OR once X15 fires (a >9-goal box
+    // in a senior men's league), which does not wait for that flag.
     const reportOnly = rule === "MD-NULL";
-    const excludes = rule != null && !reportOnly && (!isSoft || cfg.softEnforce);
+    // X15 — evaluated for the soft band only, and it is the ONE soft exclusion
+    // that does not require `softEnforce`: a 10+ goal senior's box is excluded
+    // out of the box because it is not a judgement call in that regime.
+    const x15 =
+      rule != null && !reportOnly ? isFeedCorruptionExcluded({ gf, ga, rule }, league, cfg) : null;
+    const excludes = rule != null && !reportOnly && (x15 != null || !isSoft || cfg.softEnforce);
     const enforced = cfg.mode === "on" && excludes;
 
     if (rule != null) {
@@ -324,8 +478,12 @@ export function screenMatchDetailsSide(
         htGa,
         date,
         rule,
-        detail: `${date ?? "no-date"} ${detail}`,
+        // The X15 reason is APPENDED, not substituted: the soft band's own
+        // finding (total >= softMaxTotal) stays visible so the reader can see
+        // both why it was flagged and why it is now fatal.
+        detail: `${date ?? "no-date"} ${detail}${x15 != null ? `; EXCLUDED — ${x15.reason}` : ""}`,
         excluded: enforced,
+        ...(x15 != null ? { excludedBy: "X15-SENIOR-MEN-SOFT" } : {}),
       });
     }
 
@@ -368,6 +526,19 @@ export interface MdScreenSummary {
   allLost: boolean;
   /** R4 — how many HT splits were inferred rather than scraped. */
   htInferred: number;
+  /** [X15] Which regime the league was resolved to. `UNKNOWN` when the call
+   *  site passed no league, which is exactly when the senior-men's exclusion is
+   *  inert — the census must be able to say so rather than reporting "no
+   *  corruption found" when it simply could not look. */
+  archetype: MdLeagueArchetype;
+  /** [X15] Boxes dropped by the senior-men's soft-band promotion (subset of
+   *  `excluded`). This is the number the X15 item is measured on. */
+  softExcluded: number;
+  /** [X15] Soft-band boxes with total > 9 that were NOT excluded because the
+   *  archetype was YOUTH_WOMEN (real results there) or UNKNOWN (no league
+   *  supplied). Non-zero with archetype `UNKNOWN` is the standing reminder that
+   *  a call site has not been wired yet. */
+  softOverSeniorBoundKept: number;
 }
 
 export interface MdScreenResult {
@@ -379,6 +550,26 @@ export interface MdScreenResult {
 export interface MdScreenInput {
   home?: readonly MdBoxInput[] | null;
   away?: readonly MdBoxInput[] | null;
+  /** [X15 — 2026-10-03] The fixture's competition label, e.g. "Kolmonen",
+   *  "Liga MX, Women", "U21 Friendly Games". Structural, so callers can pass
+   *  `e.league` straight through.
+   *
+   *  ⚠️ WITHOUT THIS FIELD THE SENIOR-MEN'S EXCLUSION IS INERT. A league-less
+   *  call keeps every soft-band box flagged-only — it does NOT exclude, and it
+   *  does not guess. Two reasons that is the right default rather than
+   *  fail-closed:
+   *    1. Youth/women is a CARVE-OUT, not a nuance. Guessing "senior men's"
+   *       when the label is unknown would drop real 8-0 / 10-0 youth and women's
+   *       results — the exact opposite of the intent.
+   *    2. `dataConsumption.ts` (engine Ind 9) and runtime's `validationHarness`
+   *       (the V-1 re-derivation) are a PARITY PAIR that both call this without
+   *       a league. Any asymmetric default between them false-fails the board.
+   *      A shared default keeps them agreeing until both are wired together.
+   *
+   *  The production call site that DOES have the league is the adapter,
+   *  `@oracle/runtime`'s `toOracleEngineFixture` (it sets `league: e.league ??
+   *  ""` a few lines below the screen call). */
+  league?: string | null;
 }
 
 /** R4 — infer absent HT splits from that SIDE's own scraped boxes, falling back
@@ -430,13 +621,24 @@ export function backfillHalfSplits(
 }
 
 /** The single entry point: screen both sides, then R4-backfill the survivors.
- *  Returns the boxes the engine may consume plus the summary the report needs. */
+ *  Returns the boxes the engine may consume plus the summary the report needs.
+ *
+ *  [X15] Pass `details.league` and this IS the enforcement point: a >9-goal soft
+ *  box in a senior men's competition never reaches `home`/`away`, so every
+ *  downstream consumer (applyTemporalDecay, the DRI tilt, csRate, the HT/SH
+ *  split, goalConfluence, dataConsumption Ind 2/Ind 9) is clean by construction.
+ *  No caller-side veto is needed — omitting a box from `kept` IS the exclusion.
+ *
+ *  Without `details.league` the screen still runs and still reports, but the
+ *  senior-men's promotion is inert (see `MdScreenInput.league`). */
 export function screenMatchDetails(
   details: MdScreenInput | null | undefined,
   cfg: MdScreenConfig = resolveMdScreenConfig()
 ): MdScreenResult {
-  const h = screenMatchDetailsSide(details?.home, "home", cfg);
-  const a = screenMatchDetailsSide(details?.away, "away", cfg);
+  const league = details?.league ?? null;
+  const archetype = mdLeagueArchetype(league);
+  const h = screenMatchDetailsSide(details?.home, "home", cfg, league);
+  const a = screenMatchDetailsSide(details?.away, "away", cfg, league);
   const bfh = backfillHalfSplits(h.kept);
   const bfa = backfillHalfSplits(a.kept);
   const ledger = [...h.ledger, ...a.ledger];
@@ -466,6 +668,16 @@ export function screenMatchDetails(
       allLost:
         (h.scraped > 0 && bfh.boxes.length === 0) || (a.scraped > 0 && bfa.boxes.length === 0),
       htInferred: bfh.inferred + bfa.inferred,
+      archetype,
+      softExcluded: ledger.filter((r) => r.excludedBy === "X15-SENIOR-MEN-SOFT").length,
+      softOverSeniorBoundKept: ledger.filter(
+        (r) =>
+          r.rule === "MD-TOTAL-SOFT" &&
+          !r.excluded &&
+          r.gf != null &&
+          r.ga != null &&
+          r.gf + r.ga > MD_SOFT_MAX_SENIOR_MEN_TOTAL
+      ).length,
     },
   };
 }
@@ -593,9 +805,13 @@ export function formatMdLedgerRow(r: MdExcludedBox): string {
   const score =
     r.gf != null && r.ga != null ? `${r.gf}-${r.ga}` : `gf=${String(r.gf)} ga=${String(r.ga)}`;
   const ht = r.htGf != null || r.htGa != null ? ` HT ${String(r.htGf)}-${String(r.htGa)}` : "";
-  return `${r.side}[${r.index}] ${score}${ht} ${r.date ?? "no-date"} — ${r.rule} (${
-    r.excluded ? "EXCLUDED" : "flagged"
-  }: ${r.detail})`;
+  // [X15] An X15 row's `detail` already carries the full sentence, so the
+  // trailing "(EXCLUDED: …)" wrapper would print it twice. Prefix the source of
+  // the exclusion instead — the reader still sees which rule fired and that the
+  // box did not ship, without the duplication.
+  const verdict =
+    r.excludedBy === "X15-SENIOR-MEN-SOFT" ? "EXCLUDED (X15)" : r.excluded ? "EXCLUDED" : "flagged";
+  return `${r.side}[${r.index}] ${score}${ht} ${r.date ?? "no-date"} — ${r.rule} (${verdict}: ${r.detail})`;
 }
 
 export const MD_HARD_MAX_DEFAULT = 12;

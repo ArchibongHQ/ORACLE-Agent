@@ -1,22 +1,25 @@
-"""[2026-08-29 C4] Regression tests for the Top-39 HTML renderer
+"""[2026-08-29 C4] Regression tests for the daily-picks HTML renderer
 (packages/runtime/scripts/render_top39_html.py).
 
 Locks the delivery-surface behaviours the owner depends on so they cannot
-silently break:
-  1. grouped multi-pick rendering (same-fixture picks share the fixture cell)
-  2. pick → fixture-analysis cross-links (D4: href matches the anchor id)
-  3. #40-just-outside reserves section renders when present and is omitted
-     when empty (C3)
+silently break. The newest group (2026-10-02 overhaul R5) pins the redesigned
+architecture: exactly four slip cards, a de-vigged "Fair p" column, ONE
+selection order across table/slips/highlights, the NO-BET variant and the size
+gate.
 
 Runs the real script as a subprocess against a seeded .tmp/top39_final_*.json
 inside pytest tmp_path, so nothing here touches the repo's real .tmp/ state.
 """
+import base64
 import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
+
+import pytest
 
 SCRIPT = (
     pathlib.Path(__file__).resolve().parents[1]
@@ -61,12 +64,19 @@ def _candidate(home, away, market, ev=0.05):
         "away": away,
         "league": "Test League",
         "market": market,
-        "marketType": "over25",
+        "marketType": market.lower().replace(" ", "_"),
+        "kickoffUtc": "2026-01-15T15:00:00Z",
         "odds": 2.0,
         "modelProb": 0.55,
         "bookProb": 0.5,
+        # [2026-10-02 R1] marketFair is the DE-VIGGED probability. It is
+        # deliberately different from 1/odds (0.5), so a renderer that falls back
+        # to the raw implied fails the Fair-p assertion instead of passing by
+        # accident. This is the whole of defect 8.
+        "marketFair": 0.47,
+        "marketMargin": 0.0638,
         "ev": ev,
-        "edge": 0.05,
+        "edge": 0.08,
         "flagCount": 3,
         "flags": ["Flag A", "Flag B"],
         "dqs": 80,
@@ -91,6 +101,73 @@ def _candidate(home, away, market, ev=0.05):
             "runnerUpTally": 2.1,
             "lead": 1.3,
         },
+        # [2026-10-02 S1/S6] the track badge and the stake, both of which the
+        # redesigned table prints as named columns.
+        "track": "value",
+        "stakePct": 2,
+        "stakeCapPct": 2,
+        "conf": "B",
+    }
+
+
+def _slip_leg(row):
+    return {
+        "fixture": f"{row['home']} v {row['away']}",
+        "league": row.get("league"),
+        "market": row["market"],
+        "marketType": row["marketType"],
+        "modelProb": row["modelProb"],
+        "marketFair": row["marketFair"],
+        "odds": row["odds"],
+        "stakePct": row.get("stakePct"),
+        "track": row.get("track"),
+    }
+
+
+def _slip_policy(rows, omissions=None):
+    """A slipPolicy block with the four R2 codes, built from real board rows."""
+    full = [_slip_leg(r) for r in rows]
+    goals = [
+        _slip_leg(r) for r in rows
+        if re.search(r"over|under|goals|btts", r["market"], re.I)
+    ]
+    dc = [
+        _slip_leg(r) for r in rows
+        if re.search(r"double chance|\bdc\b", r["market"], re.I)
+    ]
+    return {
+        "mode": "on",
+        "codes": [
+            {
+                "kind": "full-board",
+                "label": f"Full Board ({len(full)})",
+                "legs": full,
+                "combinedOdds": 8.0,
+                "hitProbModel": 0.0123,
+                "hitProbFair": 0.0071,
+                "evModel": 0.18,
+            },
+            {
+                "kind": "goals-only",
+                "label": "Goals Only",
+                "legs": goals,
+                "combinedOdds": 4.0,
+                "hitProbModel": 0.11,
+                "hitProbFair": 0.09,
+                "evModel": 0.21,
+            },
+            {
+                "kind": "dc-only",
+                "label": "DC Only (1X/12/X2)",
+                "legs": dc,
+                "combinedOdds": 2.1,
+                "hitProbModel": 0.55,
+                "hitProbFair": 0.50,
+                "evModel": 0.15,
+            },
+        ],
+        "legs": full,
+        "omissions": omissions or [],
     }
 
 
@@ -139,6 +216,13 @@ def _payload():
         ],
         "gapManifest": [],
         "reserves": [_candidate("Ajax", "PSV", "Over 2.5", ev=0.03)],
+        "slipPolicy": _slip_policy(
+            [
+                _candidate("Arsenal", "Chelsea", "Over 2.5"),
+                _candidate("Arsenal", "Chelsea", "Double Chance 1X"),
+                _candidate("Barcelona", "Real Madrid", "Over 1.5"),
+            ]
+        ),
     }
 
 
@@ -249,7 +333,11 @@ def test_grouped_multi_pick_fixture_shares_one_fixture_cell(tmp_path):
     assert 'rowspan="2"' in html
     # Both grouped markets render, adjacent, without a duplicated fixture cell
     assert "Over 2.5" in html and "BTTS Yes" in html
-    assert html.count("Arsenal v Chelsea") <= 2  # fixture cell + report summary
+    # …and the table still spans the group with ONE fixture cell per fixture,
+    # scoped to the picks table so the reserves table cannot inflate the count.
+    block = re.search(r'<table class="pick-table">(.*?)</tbody>', html, re.DOTALL).group(1)
+    assert block.count('class="tp-fx"') == 2  # Arsenal v Chelsea, Barcelona v RM
+    assert block.count('class="tp-multi"') == 1  # only the grouped fixture
 
 
 def test_pick_rows_cross_link_to_fixture_report_anchors(tmp_path):
@@ -263,10 +351,13 @@ def test_pick_rows_cross_link_to_fixture_report_anchors(tmp_path):
 
 def test_reserves_section_renders_when_present(tmp_path):
     html = _render(tmp_path)
-    assert "Just outside the Top-50" in html
+    # [2026-10-02 R3] "Top 50" is retired everywhere; the reserves section is
+    # named against the board, not a ceiling that no longer exists.
+    assert "Just outside the board" in html
+    assert "Top 50" not in html
+    assert "Top-50" not in html
     assert "Ajax v PSV" in html
-    # Reserve ranks continue after the Top-39 (#40 for a 39-row slate is
-    # generic; here the payload has 3 picks so the reserve is #4)
+    # Reserve ranks continue after the board (3 picks here ⇒ the reserve is #4)
     assert "#4" in html
 
 
@@ -274,7 +365,7 @@ def test_reserves_section_omitted_when_empty(tmp_path):
     payload = _payload()
     payload["reserves"] = []
     html = _render(tmp_path, payload)
-    assert "Just outside the Top-39" not in html
+    assert "Just outside the board" not in html
 
 
 # ── [2026-09-03 owner directive] Full raw scraped data per fixture ──────────────
@@ -298,8 +389,11 @@ def _raw_fixture(home, away, league="Test League", markets=100):
                 "btts": {"yes": None, "no": None},
                 "allMarkets": [
                     {
-                        "id": "m1",
-                        "desc": "Both halves over 1.5",
+                        # [2026-10-02 R2] id "1" is in EVALUATED_MARKET_IDS (1X2),
+                        # so this market is one the engine actually evaluates and
+                        # therefore one the card still embeds.
+                        "id": "1",
+                        "desc": "Full Time Result",
                         "group": "g1",
                         "specifier": None,
                         "outcomes": [{"id": "o1", "desc": "Over", "odds": "5.5"}],
@@ -355,7 +449,9 @@ def _payload_with_raw():
 
 def test_all_scraped_fixtures_render_full_raw_data(tmp_path):
     html = _render(tmp_path, _payload_with_raw())
-    assert "All scraped fixtures (2)" in html
+    # [2026-10-02 R1 §10] the section is "All fixtures" (one row each with
+    # status + reason, then the collapsed full payloads).
+    assert "All matches (2)" in html
     assert "fr-rawstats" in html and "fr-rawodds" in html
     for label in (
         "Scoring/conceding",
@@ -372,15 +468,20 @@ def test_all_scraped_fixtures_render_full_raw_data(tmp_path):
         # same row already used.
         "Over/Under rate",
         "Rest days",
-        "Which data came in",
-        "All markets from the scrape",
-        "Raw scrape data, nothing omitted",
+# [2026-10-02 R2] the block now says what it embeds: the markets the
+        # ENGINE evaluated, with the count and the sibling-catalogue pointer.
+        # The branch's STE wording is carried into main's shape.
+        "Markets the engine evaluated",
+        "Scrape data. Every market the engine evaluated",
         "Additional scraped fields (catch-all)",
     ):
-        assert label in html
+        assert label in html, label
     # every scraped fixture gets its own dropdown, engine-analyzed or not
     assert html.count('class="fr"') >= 2
     assert "Everton v Brighton" in html
+    # R1 §10: one row per fixture with its status, before the collapsibles.
+    assert '<th>The single bar it failed</th>' not in html  # near-miss table only
+    assert "<td>ANALYZED</td>" in html or ">ANALYZED<" in html
 
 
 def test_raw_fixture_without_engine_report_still_renders(tmp_path):
@@ -460,7 +561,7 @@ def test_audit_consumed_count_matches_manifest(tmp_path):
 
 def test_old_payload_without_raw_fixtures_degrades(tmp_path):
     html = _render(tmp_path)
-    assert "All scraped fixtures (2)" in html
+    assert "All matches (2)" in html
     # the CSS defines the class; the RENDERED raw-stats div must be absent
     assert '<div class="fr-rawstats">' not in html
 
@@ -496,8 +597,16 @@ def _render_with_qc(tmp_path, payload=None):
 
 def test_raw_dump_is_compact_script_tag_per_fixture(tmp_path):
     html, qc = _render_with_qc(tmp_path, _payload_with_raw())
-    # every scraped fixture's dump is a compact <script type="application/json">
-    assert html.count('type="application/json"') >= 2
+    # [2026-10-03 P6 Task 1] CHANGED FORMAT. Every scraped fixture's dump is one
+    # payload element, a <pre> carrying base64(gzip) rather than an inlined
+    # <script type="application/json"> JSON blob: the 224 scrape-JSON islands were
+    # 39.7% of the card, and they ship compressed now. The old assertion counted
+    # `type="application/json"` script tags; the equivalent invariant is one
+    # payload element per fixture, which is what the count below pins.
+    assert html.count('class="fr-rawjson-compact fr-rawjson-pre"') >= 2
+    assert html.count('data-oracle-payload=') >= 2
+    # And no fixture is left holding an inlined JSON island.
+    assert 'type="application/json"' not in html
 
 
 def test_confluence_indicator_chips_render_with_evidence_tooltip(tmp_path):
@@ -560,7 +669,9 @@ def test_ht_and_news_chips_render(tmp_path):
         "supported": False,
     }
     html = _render(tmp_path, payload)
-    assert "⏱ HT 3/3" in html
+    # [2026-10-02 R1] the half-time confluence chip reads "1H" (the other two
+    # counters are "goals" and "corners"), so all three labels are comparable.
+    assert "⏱ 1H 3/3" in html
     assert "FH share ≥55%" in html  # tooltip evidence, verbatim
     assert "📰 news ×4 ✓" in html
     assert "📰 news ×3 CONFLICT" in html
@@ -571,34 +682,465 @@ def test_news_chips_omitted_when_news_absent(tmp_path):
     # its own "News intelligence" block (pre-existing), so scope to the card.
     html = _render(tmp_path)
     assert "📰 news ×" not in html
-    assert "⏱ HT" not in html
+    assert "⏱ 1H" not in html
 
 
 def test_raw_dump_compact_no_pretty_print(tmp_path):
     html, qc = _render_with_qc(tmp_path, _payload_with_raw())
     # the 5×-quote-inflating HTML-escaped <pre> form is GONE
     assert '<div class="fr-rawjson"><pre>' not in html
-    # compact separators: the embedded payload has no pretty-print line breaks
+    # [2026-10-03 P6 Task 1] The embedded payload is now base64(gzip). "No
+    # pretty-print line breaks" is implied by the alphabet: base64 carries no
+    # newline at all, so this is now a stronger statement than it was.
     for block in re.findall(
-        r'<script type="application/json"[^>]*>(.*?)</script>', html, re.DOTALL
+        r'<pre class="fr-rawjson-compact fr-rawjson-pre"[^>]*>(.*?)</pre>', html, re.DOTALL
     ):
-        assert "\n " not in block and "\n}" not in block
+        assert "\n" not in block and "\r" not in block
+        assert set(block) <= set(
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/="
+        )
     assert qc["assertions"]["rawDumpCompact"] is True
+
+
+def test_raw_dump_payloads_are_compressed_and_measure_smaller(tmp_path):
+    """[2026-10-03 P6 Task 1] The compression is a MEASUREMENT, not a claim.
+
+    The QC artifact reports the plain bytes the payloads replace against the
+    bytes actually embedded, and the build fails if the encoded form is not
+    materially smaller. That is what stops "compressed" from quietly becoming
+    "the same size with extra steps".
+    """
+    html, qc = _render_with_qc(tmp_path, _payload_with_raw())
+    info = qc["informational"]
+    raw = info["embeddedPayloadRawBytes"]
+    enc = info["embeddedPayloadEncodedBytes"]
+    assert raw > 0, "no payload was measured at all"
+    assert info["embeddedPayloads"] >= 2
+    assert enc < raw, f"encoded {enc} B is not smaller than the {raw} B it replaces"
+    assert info["embeddedPayloadRatio"] <= 0.75
+    # The measurement walk must have matched every payload the document
+    # declares — otherwise "compressed" was measured over nothing.
+    assert info["embeddedPayloads"] == html.count('data-oracle-payload="')
+    # And the build asserts the same thing, independently of the report.
+    assert qc["assertions"]["rawDumpCompact"] is True
+    assert qc["assertions"]["payloadEncodingIsBreakoutSafe"] is True
+
+
+def test_raw_dump_round_trip_is_lossless_for_real_fixtures(tmp_path):
+    """[2026-10-03 P6 Task 1] Decompression must be byte-identical.
+
+    Built on a REAL fixture payload, not a toy: the golden sidecar's own
+    per-fixture detail (421 catalogue markets, nested stats maps, unicode) so
+    the round-trip is proven on the shape the card actually ships.
+    """
+    golden = (
+        pathlib.Path(__file__).resolve().parents[1]
+        / "docs"
+        / "evidence"
+        / "golden"
+        / "2026-10-02"
+        / "sportybet_sidecar_2026-10-02.trimmed.json.gz"
+    )
+    if not golden.exists():
+        pytest.skip("frozen golden sidecar absent - cannot prove the round trip on real data")
+    import gzip as _gzip
+
+    with _gzip.open(golden, "rt", encoding="utf-8") as fh:
+        sidecar = json.load(fh)
+    events = sidecar.get("events") or []
+    if not events:
+        pytest.skip("frozen sidecar carries no events")
+    detail = {
+        "eventId": events[0].get("id"),
+        "odds": {"allMarkets": (events[0].get("odds") or {}).get("allMarkets") or []},
+        "stats": events[0].get("stats") or {},
+        # A non-ASCII value and a `</script>` attempt in the same payload: the
+        # round-trip has to survive both.
+        "unicodeNote": "Bã☕©— 漢字 \\ \" ' </script> <!--",
+    }
+    payload = _payload_with_raw()
+    payload["rawFixtures"] = [
+        {
+            "key": "sr:match:real",
+            "eventId": detail["eventId"],
+            "home": "Real",
+            "away": "Fixture",
+            "league": "Real League",
+            "leagueId": None,
+            "kickoff_utc": "2026-01-15T19:00:00Z",
+            "marketCount": len(detail["odds"]["allMarkets"]),
+            "detail": detail,
+        }
+    ]
+    html, _qc = _render_with_qc(tmp_path, payload)
+
+    blocks = re.findall(
+        r'<pre class="fr-rawjson-compact fr-rawjson-pre"[^>]*>(.*?)</pre>',
+        html,
+        re.DOTALL,
+    )
+    assert len(blocks) == 1
+    packed = base64.b64decode(blocks[0].strip())
+    decoded = _gzip.decompress(packed).decode("utf-8")
+    # The decode must be valid JSON carrying every market the engine evaluated…
+    got = json.loads(decoded)
+    assert got["eventId"] == detail["eventId"]
+    assert got["unicodeNote"] == detail["unicodeNote"]
+    kept = got["odds"]["allMarkets"]
+    assert kept, "a real fixture must contribute evaluated markets"
+    # …and it must equal what the renderer itself packed, byte for byte. This is
+    # the losslessness claim: nothing was dropped, reordered or re-encoded.
+    import importlib.util as _ilu
+
+    spec = _ilu.spec_from_file_location("_renderer_under_test", SCRIPT)
+    mod = _ilu.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    slim = dict(detail)
+    slim_odds = {k: v for k, v in detail["odds"].items() if k != "allMarkets"}
+    slim_odds["allMarkets"] = [
+        m
+        for m in detail["odds"]["allMarkets"]
+        if isinstance(m, dict) and str(m.get("id")) in mod.EVALUATED_MARKET_IDS
+    ]
+    slim_odds["allMarketsOmitted"] = len(detail["odds"]["allMarkets"]) - len(slim_odds["allMarkets"])
+    slim = {**slim, "odds": slim_odds}
+    expected = json.dumps(slim, ensure_ascii=False, separators=(",", ":"), default=str)
+    assert decoded == expected, "gzip round-trip is not byte-identical"
 
 
 def test_raw_dump_is_valid_json_immune_to_script_breakout(tmp_path):
     payload = _payload_with_raw()
     # a scraped payload that literally contains a </script> sequence must not
-    # break the embedding — "<\/" is valid JSON and cannot close the element
+    # break the embedding.
+    #
+    # [2026-10-03 P6 Task 1] CHANGED MECHANISM, STRONGER GUARANTEE. The old
+    # defence was to rewrite `</` as a JSON solidus escape inside the inlined
+    # JSON, which only worked because the payload was escaped in the right
+    # places. The payload now travels as base64(gzip), and the base64 alphabet
+    # contains no '<', '>' or '&' at all — so `</script>` cannot be EXPRESSED
+    # in an encoded payload. This test now proves that (a) the hostile string
+    # survives the round trip intact, and (b) no encoded payload contains a
+    # character that could close an element. Same intent, no reliance on
+    # escaping.
     payload["rawFixtures"][0]["detail"]["odds"]["allMarkets"][0]["desc"] = (
         "Evil </script> market"
     )
+    payload["rawFixtures"][0]["detail"]["stats"]["hostile"] = (
+        "</script><script>alert(1)</script><!--"
+    )
     html, qc = _render_with_qc(tmp_path, payload)
-    assert "<\\/script>" in html
-    # exactly one REAL closing tag per embedded block (2 fixtures → 2 scripts,
-    # none injected by payload content)
-    assert html.count("</script>") <= html.count('<script type="application/json"')
+
+    import gzip as _gzip
+
+    decoded = [
+        _gzip.decompress(base64.b64decode(b.strip())).decode("utf-8")
+        for b in re.findall(
+            r'<pre class="fr-rawjson-compact fr-rawjson-pre"[^>]*>(.*?)</pre>',
+            html,
+            re.DOTALL,
+        )
+    ]
+    assert decoded, "no payload island found"
+    assert any("Evil </script> market" in d for d in decoded), (
+        "the hostile string did not survive the round trip"
+    )
+    assert any("</script><script>alert(1)</script><!--" in d for d in decoded)
+    # …and no encoded payload contains anything that could close an element.
+    for block in re.findall(
+        r'<pre class="fr-rawjson-compact fr-rawjson-pre"[^>]*>(.*?)</pre>',
+        html,
+        re.DOTALL,
+    ):
+        assert not (set(block) & set("<>&\"'"))
+    # The whole document now has exactly ONE script element: the card's own
+    # tap-to-copy + island hydrator. Two fixtures' payloads injected none. The
+    # old assertion (one </script> per embedded island) no longer describes the
+    # format — the islands are not scripts — so it is stated as the stronger
+    # invariant it was reaching for: payload content adds no script tags at all.
+    assert html.count("<script") == 1
+    assert html.count("</script>") == 1
+    assert html.count('class="fr-rawjson-compact') == 2
+    assert "<script>alert(1)" not in html
     assert qc["assertions"]["rawDumpCompact"] is True
+    assert qc["assertions"]["payloadEncodingIsBreakoutSafe"] is True
+
+
+# ── [2026-10-03 P6 Task 1] the PAGE side, executed for real ───────────────────
+#
+# The compression is only safe if the page really can decompress it, and only
+# honest if it really degrades. Both claims are about JAVASCRIPT, so they are
+# tested by EXTRACTING THE SHIPPED SCRIPT OUT OF THE RENDERED CARD and running
+# it under Node against a minimal DOM stub — not by re-implementing the same
+# logic in Python, which would prove nothing about what ships.
+#
+# DecompressionStream is handed to the sandbox only in the "supported" run, so
+# the fallback branch is exercised for real rather than asserted by reading it.
+
+_DOM_HARNESS = r"""
+'use strict';
+const vm = require('vm');
+// __ORACLE_TEST_INPUTS__
+
+// Minimal DOM: just the surface the card's script touches.
+function makeEl(attrs, text) {
+  const el = {
+    _attrs: Object.assign({}, attrs),
+    _text: text,
+    parentNode: null,
+    closest: null,
+    insertBefore(node) { this.parentNode.children.push(node); },
+  };
+  el.getAttribute = (n) => (n in el._attrs ? el._attrs[n] : null);
+  el.setAttribute = (n, v) => { el._attrs[n] = String(v); };
+  el.addEventListener = () => {};
+  Object.defineProperty(el, 'textContent', {
+    get() { return el._text; },
+    set(v) { el._text = v; },
+  });
+  return el;
+}
+
+const islands = payloadElements.map((p) => {
+  const el = makeEl(p.attrs, p.body);
+  el.parentNode = {
+    children: [],
+    insertBefore(node) { this.children.push(node); },
+  };
+  if (p.inClosedDetails) {
+    const box = {
+      open: false,
+      handlers: {},
+      addEventListener(type, fn) { this.handlers[type] = fn; },
+    };
+    el.closest = (sel) => (sel === 'details' ? box : null);
+    el._box = box;
+  }
+  return el;
+});
+
+const document = {
+  querySelectorAll: () => islands,
+  addEventListener: () => {},
+  createElement: () => makeEl({}, ''),
+};
+
+const sandbox = {
+  document, console, setTimeout, atob, Blob, Response, TextDecoder,
+  Uint8Array, Error, Number, Object, Array, String, RegExp, JSON, Math,
+};
+if (withDecompressionStream) sandbox.DecompressionStream = DecompressionStream;
+vm.createContext(sandbox);
+vm.runInContext(scriptSource, sandbox);
+
+const snap = (island) => ({
+  text: island.textContent,
+  done: island.getAttribute('data-oracle-done'),
+  warnings: island.parentNode.children.map((n) => n.textContent),
+});
+
+// Snapshot 1: script has run, nothing has been opened.
+const atLoad = islands.map(snap);
+// Open every closed <details>, exactly as a click would.
+islands.forEach((el) => {
+  if (!el._box) return;
+  el._box.open = true;
+  if (el._box.handlers.toggle) el._box.handlers.toggle();
+});
+
+// Let the DecompressionStream promise chains settle.
+setTimeout(() => {
+  process.stdout.write(JSON.stringify({
+    atLoad: atLoad,
+    afterOpen: islands.map(snap),
+  }));
+}, 400);
+"""
+
+
+def _payload_elements(html):
+    """Every payload element in the card, as {attrs, body} for the DOM stub."""
+    return [
+        {
+            "attrs": {
+                "data-oracle-payload": m.group(2),
+                "data-oracle-bytes": m.group(3),
+                "class": m.group(1),
+            },
+            "body": m.group(4),
+        }
+        for m in re.finditer(
+            r'<pre class="([^"]*)" data-oracle-payload="([^"]*)" '
+            r'data-oracle-bytes="(\d+)">(.*?)</pre>',
+            html,
+            re.DOTALL,
+        )
+    ]
+
+
+def _run_card_script(tmp_path, html, payloads, with_decompression_stream):
+    """Extract the card's <script> and run it under Node against a DOM stub.
+
+    `payloads` is a list of {attrs, body} for the `pre[data-oracle-payload]`
+    elements. Returns the post-run state of each island.
+    """
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not on PATH - cannot execute the card's own script")
+    sources = re.findall(r"<script>(.*?)</script>", html, re.DOTALL)
+    assert len(sources) == 1, f"expected exactly one inline script, got {len(sources)}"
+    runner = tmp_path / f"run_card_script_{int(bool(with_decompression_stream))}.cjs"
+    inputs = (
+        f"const payloadElements = {json.dumps(payloads)};\n"
+        f"const scriptSource = {json.dumps(sources[0])};\n"
+        f"const withDecompressionStream = {json.dumps(bool(with_decompression_stream))};\n"
+    )
+    runner.write_text(
+        _DOM_HARNESS.replace("// __ORACLE_TEST_INPUTS__\n", inputs),
+        encoding="utf-8",
+    )
+    proc = subprocess.run(
+        [node, str(runner)], capture_output=True, text=True, timeout=60
+    )
+    assert proc.returncode == 0, f"card script failed: {proc.stderr}"
+    return json.loads(proc.stdout)
+
+
+def _payload_fixture_payload():
+    payload = _payload_with_raw()
+    payload["rawFixtures"][0]["detail"]["stats"]["someNewField"] = {
+        "rows": ["abcdefghij"] * 12
+    }
+    return payload
+
+
+def test_card_script_inflates_every_payload_it_can(tmp_path):
+    """[2026-10-03 P6 Task 1] The supported path, run for real.
+
+    Node exposes the same DecompressionStream the browser does, so this is the
+    production code path rather than a simulation: the island's visible text must
+    become the original compact JSON.
+    """
+    html = _render(tmp_path, _payload_fixture_payload())
+    elements = _payload_elements(html)
+    run = _run_card_script(tmp_path, html, elements, True)
+    compressed = [
+        (i, e)
+        for i, e in zip(run["afterOpen"], elements)
+        if e["attrs"]["data-oracle-payload"] == "gzip+b64"
+    ]
+    assert compressed, "no compressed payload in the card - the test is vacuous"
+    assert all(i["done"] == "1" for i, _ in compressed), "an island was never hydrated"
+    for island, element in compressed:
+        # Every island now shows real JSON, not the base64 the file shipped.
+        assert island["text"] != element["body"].strip(), "island still shows base64"
+        json.loads(island["text"])
+        assert not island["warnings"], island["warnings"]
+    # …including a catch-all block, decompressed whole. The value legitimately
+    # appears TWICE per fixture (once in the raw-JSON island, which carries the
+    # whole detail map, once in the catch-all block), so the invariant is
+    # per-island: whichever island holds the field holds all 12 rows.
+    holders = [
+        i["text"] for i, _ in compressed if '"someNewField"' in i["text"]
+    ]
+    assert holders, "the added field is missing from every island"
+    for text in holders:
+        assert text.count("abcdefghij") == 12
+
+
+def test_card_script_degrades_loudly_without_decompressionstream(tmp_path):
+    """[2026-10-03 P6 Task 1] The fallback, run for real.
+
+    A browser with no DecompressionStream must still SHOW the payload and must
+    SAY it could not be shown. The requirement that makes this safe is that the
+    encoded bytes are never removed or blanked: a payload that silently vanished
+    would be worse than a large one, because the reader would conclude the
+    evidence had been dropped.
+    """
+    html = _render(tmp_path, _payload_fixture_payload())
+    elements = _payload_elements(html)
+    degraded = _run_card_script(tmp_path, html, elements, False)["afterOpen"]
+
+    assert degraded
+    compressed = [
+        (i, e)
+        for i, e in zip(degraded, elements)
+        if e["attrs"]["data-oracle-payload"] == "gzip+b64"
+    ]
+    assert compressed, "no compressed payload in the card - the test is vacuous"
+    for island, element in compressed:
+        # 1. NOTHING DISAPPEARED: the payload is on screen byte for byte as the
+        #    renderer wrote it — not removed, not emptied, not mangled.
+        assert island["text"] == element["body"]
+        assert island["text"].strip()
+        # 2. the reader is TOLD, per island, with the byte count and the command.
+        assert island["warnings"], "the fallback was silent"
+        note = island["warnings"][0]
+        assert "DecompressionStream" in note
+        assert "nothing has been dropped" in note
+        assert "base64 -d | gunzip" in note
+        assert str(element["attrs"]["data-oracle-bytes"]) in note.replace(",", "")
+        assert island["done"] == "1"
+
+
+def test_card_script_hydrates_lazily_so_load_does_not_inflate_the_slate(tmp_path):
+    """[2026-10-03 P6 Task 1] 224 islands must not all inflate on page load.
+
+    Every payload on this card sits inside a collapsed <details>. The hydrator
+    waits for the block to be opened, so opening the card costs nothing and the
+    work is spread across the reader's actual clicks.
+    """
+    html = _render(tmp_path, _payload_fixture_payload())
+    elements = _payload_elements(html)
+    for element in elements:
+        element["inClosedDetails"] = True
+    run = _run_card_script(tmp_path, html, elements, True)
+    assert run["atLoad"], "no islands observed"
+    for island in run["atLoad"]:
+        assert island["done"] is None, "an island was inflated before it was opened"
+        assert island["text"] == next(
+            e["body"] for e in elements if e["body"] == island["text"]
+        ), "a closed island's payload was modified at load"
+    # Opening them hydrates every one of them.
+    assert all(i["done"] == "1" for i in run["afterOpen"]), run["afterOpen"]
+
+
+def test_card_script_leaves_uncompressed_payloads_alone(tmp_path):
+    payload = _payload_fixture_payload()
+    payload["rawFixtures"][0]["detail"]["stats"]["tiny"] = {"v": "x" * 3}
+    html = _render(tmp_path, payload)
+    elements = _payload_elements(html)
+    plains = [e for e in elements if e["attrs"]["data-oracle-payload"] == "plain"]
+    assert plains, "expected at least one plain (uncompressed) payload"
+    islands = _run_card_script(tmp_path, html, elements, True)["afterOpen"]
+    for island in islands:
+        assert not island["warnings"]
+    for island, element in zip(islands, elements):
+        if element["attrs"]["data-oracle-payload"] == "plain":
+            assert island["text"] == element["body"]
+
+
+def test_payload_plain_fallback_is_also_breakout_safe(tmp_path):
+    """The `plain` branch of pack_payload is reachable — a few hundred bytes of
+    JSON is smaller escaped than gzipped. It must be escaped just as hard, or a
+    hostile short value would be the one payload that could break the document.
+    """
+    payload = _payload_with_raw()
+    # 60 bytes of JSON: below the size where gzip wins, so this takes the plain
+    # branch, and it contains a breakout attempt.
+    payload["rawFixtures"][0]["detail"]["stats"]["tiny"] = {
+        "v": "</script><!--",
+    }
+    html, _qc = _render_with_qc(tmp_path, payload)
+    plains = re.findall(
+        r'<pre class="fr-extra-pre" data-oracle-payload="plain"[^>]*>(.*?)</pre>',
+        html,
+        re.DOTALL,
+    )
+    assert plains, "expected the tiny payload to take the plain (uncompressed) branch"
+    for body in plains:
+        assert "<" not in body and ">" not in body
+    # The value is still present, just escaped.
+    assert "&lt;/script&gt;&lt;!--" in plains[0] or "&lt;/script&gt;" in html
 
 
 def test_qc_reports_html_bytes_under_50mb(tmp_path):
@@ -623,10 +1165,16 @@ def test_t3_filler_flag_and_stake_render_inline(tmp_path):
     html = _render(tmp_path, payload)
     # [2026-09-19 re-scope] fillerTier3 is no longer "included to reach the 50
     # slate" (the slate pads with nothing) — it renders as an honest LOW-TIER
-    # stake warning instead.
+    # stake warning inside the Stake column. [2026-10-02 R4] a sub-1% stake
+    # keeps two decimals, because that is the number an owner mistypes.
     assert "LOW-TIER" in html
     assert "T3 FILLER" not in html
-    assert "stake 0.25%" in html and "(cap 0.25%)" in html
+    assert "0.25%" in html
+    assert "late single only" not in html
+    # A row stamped lateSingleOnly says so inline in the same column.
+    payload["selectedTop39"][1]["lateSingleOnly"] = True
+    html2 = _render(tmp_path, payload)
+    assert "late single only" in html2
 
 
 # ── [2026-09-05 Phase 3] renderer audit + INSUFFICIENT markers ─────────────────
@@ -936,8 +1484,8 @@ def test_episode1_census_panels_quote_artifacts_verbatim(tmp_path):
     )
     assert "<b>107</b> candidate legs" in html
     assert "<b>3</b> unmirrored" in html
-    # G3 — Mispricing Report
-    assert "Mispricing Report — model vs book (shadow)" in html
+    # G3 — Model–market divergence  [2026-10-03 P6 X6: was "Mispricing Report"]
+    assert "Model–market divergence (shadow)" in html
     assert "<b>107</b> priced" in html
     # [2026-10-04 STE] This panel's lead paragraph was one run of abbreviations
     # ("mean|edge| 4.2pp · bars blind over 10pp, minN=3") and fired W1 nine
@@ -945,7 +1493,11 @@ def test_episode1_census_panels_quote_artifacts_verbatim(tmp_path):
     # with the unit spelled out, and the bars are named.
     assert "The mean edge is <b>4.2</b> percentage points" in html
     assert "Over/Under 2.5" in html  # ranked group row quoted verbatim
-    assert "No group met the smallest number of matches" in html
+    assert "No group met the smallest number of matches" in html  # empty blind-spot list stated
+    # X6: the section states it has no realised rate for any group, and the
+    # table says so per group rather than inventing a rate.
+    assert "ORACLE did not record a realised rate for any group" in html
+    assert "not measured" in html
     # EP2-10 — structural cross-tab quoted verbatim (family × class)
     assert "Structural patterns — family × class (top 10)" in html
     assert "The durable edge map uses only evidence about the book" in html
@@ -973,10 +1525,13 @@ def test_episode1_panels_state_absence_when_censuses_missing(tmp_path):
     html = _render(tmp_path)  # default payload carries no census keys
     assert "Feed-Corruption Census" in html
     assert "Price Integrity" in html
-    assert "Mispricing Report" in html
+    assert "Model–market divergence" in html
     assert "Null Map" in html
-    # 4 census panels + EP2-6 shadow-census + EP2-8 staking + EP2-11 governance, absent.
-    assert html.count("Not computed this run") == 7
+    # 4 census panels + EP2-6 shadow-census + EP2-11 governance = 6 stated
+    # absences. [2026-10-02 B1] the EP2-8 staking layer is NOT among them on a
+    # post-B1 payload: it renders the "Superseded by R2" note instead (pinned by
+    # test_staking_section_states_supersession_on_a_post_b1_payload).
+    assert html.count("Not computed this run") == 6
 
 
 def test_governance_panel_omits_details_on_pre_ep2_11_payload(tmp_path):
@@ -997,7 +1552,7 @@ def test_mispricing_panel_omits_matrix_on_pre_ep2_10_payload(tmp_path):
     payload = _payload_with_censuses()
     del payload["divergenceReport"]["byFamilyMatrix"]
     html = _render(tmp_path, payload)
-    assert "Mispricing Report — model vs book (shadow)" in html
+    assert "Model–market divergence (shadow)" in html
     assert "Over/Under 2.5" in html
     assert "Structural patterns" not in html
 
@@ -1060,7 +1615,10 @@ def test_harness_badge_degrades_when_new_summaries_absent(tmp_path):
 
 def test_kickoff_gate_header_and_column_render_when_stamped(tmp_path):
     # [EP2-7] A stamped payload renders the still-to-play split plus the
-    # per-row bettable-by deadline.
+    # per-row bettable-by deadline. [2026-10-02 R1] the deadline moved out of
+    # its own table column (the column set is now fixed at 14 named columns)
+    # and into the per-row Evidence receipt, which is where the rest of the
+    # row's provenance lives.
     payload = _payload()
     payload["kickoffGate"] = {
         "nowUtc": "2026-01-15T09:00:00Z",
@@ -1076,31 +1634,33 @@ def test_kickoff_gate_header_and_column_render_when_stamped(tmp_path):
     assert "Kickoff gate" in html
     assert "Still to play: <b>2/3</b>" in html
     assert "skipped started: <b>1</b>" in html
-    assert "Bettable by" in html
-    assert "by 2026-01-15 14:15" in html
+    assert "ORACLE accepts this selection until:" in html
+    assert "2026-01-15 14:15 UTC" in html
+    # the KO column is WAT, not UTC — 15:00Z is 16:00 WAT
+    assert '<td class="tp-ko">Thu 16:00</td>' in html
 
 
 def test_kickoff_gate_states_absence_when_unstamped(tmp_path):
     # [EP2-7] A pre-EP2-7 payload (no kickoffGate key, no row stamps) states
-    # the absence — header line present, column cells em-dashes.
+    # the absence — header line present, per-row cells state the gap.
     html = _render(tmp_path)
     assert "Kickoff gate" in html
     assert "Not stamped this run" in html
-    assert "Bettable by" in html
+    assert "ORACLE accepts this selection until: not stamped" in html
 
 
 def test_variance_column_and_mix_render_when_stamped(tmp_path):
-    # [EP2-9] Stamped rows render the band cell; the mix line counts them.
+    # [EP2-9] Stamped rows render the band; the mix line counts them. [R1] the
+    # band rides the Evidence receipt rather than a 15th table column.
     payload = _payload()
     payload["selectedTop39"][0]["varianceBand"] = "low"
     payload["selectedTop39"][1]["varianceBand"] = "med"
     payload["selectedTop39"][2]["varianceBand"] = "high"
     html = _render(tmp_path, payload)
-    assert "Variance" in html
-    assert '<td class="tp-var">low</td>' in html
-    assert '<td class="tp-var">med</td>' in html
-    assert '<td class="tp-var">high</td>' in html
     assert "Variance by band" in html
+    assert "Variance band: low" in html
+    assert "Variance band: med" in html
+    assert "Variance band: high" in html
     assert "low <b>1</b>" in html
     assert "med <b>1</b>" in html
     assert "high <b>1</b>" in html
@@ -1108,11 +1668,11 @@ def test_variance_column_and_mix_render_when_stamped(tmp_path):
 
 def test_variance_states_absence_when_unstamped(tmp_path):
     # [EP2-9] ORACLE_VARIANCE_BAND off ⇒ no row carries the key: the mix
-    # line states the absence and every cell is an em-dash.
+    # line states the absence and no per-row band line renders.
     html = _render(tmp_path)
     assert "Variance by band" in html
     assert "Not stamped this run (ORACLE_VARIANCE_BAND off)" in html
-    assert '<td class="tp-var">—</td>' in html
+    assert "Variance band:" not in html
 
 
 def test_corr_column_and_evidence_block_render_when_stamped(tmp_path):
@@ -1127,22 +1687,27 @@ def test_corr_column_and_evidence_block_render_when_stamped(tmp_path):
         "real xG data",
     ]
     html = _render(tmp_path, payload)
-    assert "Corr" in html
-    assert '<td class="tp-corr">3/7</td>' in html
+    # [2026-10-02 R1] the Evidence cell is a short human string PLUS the full
+    # receipt behind it: the corroboration tally leads, the reason strings
+    # follow, and nothing on the row is synthesised.
+    assert '<span class="tp-corr">3/7</span>' in html
     assert '<details class="tp-evidence">' in html
+    assert "3/7 corroborated" in html
     assert "H2H overs trend" in html
+    assert "venue scoring rates" in html
 
 
 def test_corr_states_absence_when_unstamped(tmp_path):
-    # A row with no corroboration count states the absence in both the column and
-    # the evidence block, never a guessed count.
+    # [EP2-5a] A pre-EP2-5a payload states the absence in the receipt — never a
+    # guessed count. The row still shows what it does carry (the tally), so the
+    # Evidence column is not blank.
     #
     # [2026-10-02 STE] The evidence line was "no reason strings stamped
     # (pre-EP2-5a row)". The parenthetical is a build tag a reader cannot
     # resolve, and "stamped" is not a word the report uses. It is now a sentence
     # that says what is missing.
     html = _render(tmp_path)
-    assert '<td class="tp-corr">—</td>' in html
+    assert '<span class="tp-corr">—</span>' in html
     assert "ORACLE did not write a reason for this count." in html
 
 
@@ -1251,9 +1816,21 @@ def test_staking_section_renders_shadow_slip(tmp_path):
 
 def test_staking_section_states_absence_when_off(tmp_path):
     # [EP2-8] ORACLE_SLIP_POLICY off ⇒ stated absence.
-    html = _render(tmp_path)
+    payload = _payload()
+    payload.pop("slipPolicy")
+    html = _render(tmp_path, payload)
     assert "Staking — the Step-7 card" in html
     assert "Not computed this run (ORACLE_SLIP_POLICY off)" in html
+
+
+def test_staking_section_states_supersession_on_a_post_b1_payload(tmp_path):
+    # [2026-10-02 R2/B1] the four codes replaced the singles + builders. A
+    # payload that carries only the new shape says so instead of rendering the
+    # old tables empty.
+    html = _render(tmp_path, _payload())
+    assert "Step-7 singles/builders layer" in html
+    assert "Superseded by owner ruling R2" in html
+    assert "Singles volume layer" not in html
 
 
 # -- [2026-09-05 Phase 9 SS12.3] protocol trace line renders per fixture ----------
@@ -1299,17 +1876,29 @@ def test_raw_extras_render_full_value_in_collapsed_details(tmp_path):
     }
     html = _render(tmp_path, payload)
     assert "someNewField" in html
-    # per-field collapsed <details> carrying the FULL pretty value — the old
-    # json.dumps(...)[:600] slice would have kept only ~2 of the 12 elements
+    # Per-field collapsed <details> carrying the FULL value — the old
+    # json.dumps(...)[:600] slice would have kept only ~2 of the 12 elements.
+    #
+    # [2026-10-03 P6 Task 1] The value now travels compressed, so the assertion
+    # has to inflate it before counting. The INTENT is unchanged and not
+    # weakened: all 12 elements must survive, and no ellipsis may appear.
+    import gzip as _gzip
+
     m = re.search(
         r'<details class="fr-raw-details fr-extra"><summary>someNewField</summary>'
-        r'<pre class="fr-extra-pre">(.*?)</pre></details>',
+        r'<pre class="fr-extra-pre" data-oracle-payload="([^"]*)"[^>]*>(.*?)</pre>'
+        r'</details>',
         html,
         re.DOTALL,
     )
     assert m, "extras field did not render as a collapsed details block"
-    assert m.group(1).count("&quot;abcdefghij&quot;") == 12
-    assert "…" not in m.group(1)
+    encoding, body = m.group(1), m.group(2)
+    if encoding == "gzip+b64":
+        value = _gzip.decompress(base64.b64decode(body.strip())).decode("utf-8")
+    else:
+        value = body
+    assert value.count('"abcdefghij"') == 12
+    assert "…" not in value
 
 
 # ── [2026-09-10 Phase E — booking slip] ───────────────────────────────────────
@@ -1402,7 +1991,11 @@ def test_ste_sentence_emitted_per_pick(tmp_path):
     assert "Select Over 2.5 because 3 data points agree, most support of all markets on this fixture." in html
 
 
-def test_top5_by_merit_not_position(tmp_path):
+def test_top5_highlights_are_the_head_of_the_selection_order(tmp_path):
+    # [2026-10-02 R4] The old highlight list re-sorted by classification, so it
+    # put the positionally-6th pick at position 1 while the table's #1 was a
+    # different row — four orders on one page. Now there is ONE order and the
+    # highlights are its head, in board order, whatever the classification says.
     payload = _payload()
     payload["selectedTop39"] = [
         _graded_candidate("Alpha", "A2", "Over 3.5", "Consider", 1, ev=0.01),
@@ -1413,28 +2006,430 @@ def test_top5_by_merit_not_position(tmp_path):
         _graded_candidate("Zeta", "Z2", "DC 1X", "STRONGLY Recommended", 9, ev=0.09),
     ]
     html = _render(tmp_path, payload)
-    hl = html.split('<div class="hl">')[1].split("</div>")[0]
-    assert "Zeta" in hl  # positionally 6th, merit 1st — must be highlighted
-    assert "Alpha" not in hl  # positionally 1st, merit last — must not be
+    hl = html.split('<section id="highlights"')[1].split("</section>")[0]
+    listed = re.findall(r"<li>#(\d+) ", hl)
+    assert listed == ["1", "2", "3", "4", "5"]  # the head of the ONE order
+    assert "#1 Alpha v A2" in hl
+    # Zeta (positionally 6th, merit 1st) is NOT promoted into the top 5.
+    assert "Zeta" not in hl
 
 
-def test_strong_bar_line_shows_both_numbers_and_confidence(tmp_path):
+def test_bar_threshold_is_withheld_below_100_settled_rows(tmp_path):
+    # [2026-10-02 R4] A threshold derived from 36 settled rows is not a finding.
+    # The verdict text is replaced by the size of its own basis.
     (tmp_path / "docs").mkdir(parents=True, exist_ok=True)
     (tmp_path / "docs" / "strong_bar_calibration.json").write_text(
         json.dumps({"overall_gt": 85, "prob_gt": 0.65, "ledgerRows": 36, "confidence": "low"}),
         encoding="utf-8",
     )
     html = _render(tmp_path)
-    # [2026-10-02 STE] Rewritten. The old line packed three facts into one
-    # parenthetical with an escaped "AND", which is not a sentence a reader can
-    # parse. The numbers and the confidence are unchanged.
-    assert "The minimum score is 85." in html
-    assert "The minimum probability is 65 percent." in html
-    assert "The rule uses 36 settled rows." in html
-    assert "The confidence is low." in html
+    assert "calibrating — n = 36 settled rows" in html
+    assert "below the 100 needed to publish a threshold" in html
+    assert "bar: score &gt; 85 AND prob &gt; 65%" not in html
+    assert "Strongly Rec" not in html
+    # The legacy verdict-table column is relabelled on the same basis.
+    assert "Model p claimed (calibrating — n = 36)" in html
+    assert "Prob Score" not in html
+
+
+def test_bar_threshold_publishes_at_100_settled_rows_and_above(tmp_path):
+    # Past the 100-row basis the threshold is a real measurement and prints.
+    (tmp_path / "docs").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "docs" / "strong_bar_calibration.json").write_text(
+        json.dumps({"overall_gt": 85, "prob_gt": 0.65, "ledgerRows": 140, "confidence": "high"}),
+        encoding="utf-8",
+    )
+    html = _render(tmp_path)
+    assert "bar: score &gt; 85 AND prob &gt; 65%" in html
+    assert "140 settled rows, high confidence" in html
+    assert "Strongly Rec" in html
+    assert "calibrating — n = 36" not in html
+
+
+def _write_calibration(tmp_path, ledger_rows):
+    (tmp_path / "docs").mkdir(parents=True, exist_ok=True)
+    body = {"overall_gt": 85, "prob_gt": 0.65, "confidence": "low"}
+    if ledger_rows is not ...:
+        body["ledgerRows"] = ledger_rows
+    (tmp_path / "docs" / "strong_bar_calibration.json").write_text(
+        json.dumps(body), encoding="utf-8"
+    )
+
+
+def _verdict_payload(classification):
+    payload = _payload()
+    payload["verdictTable"] = [
+        {
+            "rank": 1,
+            "market": "Alpha v A2 | Over 2.5",
+            "probabilityScore": "54.7%",
+            "classification": classification,
+            "modelMarketDiff": 4.65,
+            "why": "single-lambda; DQS 85",
+        }
+    ]
+    return payload
+
+
+def test_bar_verdict_labels_are_withheld_below_100_settled_rows(tmp_path):
+    # [2026-10-03 P6 X18] The leak R4 left. R4 hid the bar TEXT but the verdict
+    # table still quoted each row's `classification` verbatim — so a
+    # "STRONGLY Recommended" label still reached the reader on a 36-row basis. A
+    # label that says the bar was cleared IS the bar, so it is withheld too.
+    for label in ("STRONGLY Recommended", "Recommended"):
+        _write_calibration(tmp_path, 36)
+        html = _render(tmp_path, _verdict_payload(label))
+        cells = re.findall(r'<td class="vt-cls">(.*?)</td>', html, re.DOTALL)
+        assert cells, "the verdict table did not render at all"
+        for cell in cells:
+            assert label not in cell, f"{label!r} leaked below the bar: {cell}"
+            assert "bar withheld" in cell
+            assert "n = 36 of 100" in cell
+        # A descriptive tier claims nothing about a bar, so it stays visible.
+        _write_calibration(tmp_path, 36)
+        html = _render(tmp_path, _verdict_payload("Viable / Conservative"))
+        assert "Viable / Conservative" in re.findall(
+            r'<td class="vt-cls">(.*?)</td>', html, re.DOTALL
+        )[0]
+
+
+def test_bar_verdict_labels_publish_at_100_settled_rows(tmp_path):
+    # Above the bar's own basis the label is a real verdict and prints.
+    _write_calibration(tmp_path, 140)
+    html = _render(tmp_path, _verdict_payload("STRONGLY Recommended"))
+    cells = re.findall(r'<td class="vt-cls">(.*?)</td>', html, re.DOTALL)
+    assert "STRONGLY Recommended" in cells[0]
+
+
+def test_bar_is_hidden_whenever_the_settled_count_is_unusable(tmp_path):
+    # [2026-10-03 P6 X18] Never fabricate the count to get past the threshold.
+    # A missing, null, non-integer or negative ledgerRows all count as ZERO
+    # settled rows, which is the safe direction: the bar stays hidden.
+    for bad in (..., None, "140", 140.0, -5, True):
+        _write_calibration(tmp_path, bad)
+        html = _render(tmp_path, _verdict_payload("STRONGLY Recommended"))
+        assert "bar: score &gt; 85 AND prob &gt; 65%" not in html, (
+            f"the bar published on an unusable settled count: {bad!r}"
+        )
+        assert "Strongly Rec" not in html
+        cells = re.findall(r'<td class="vt-cls">(.*?)</td>', html, re.DOTALL)
+        assert cells and "STRONGLY Recommended" not in cells[0]
+
+
+def test_divergence_section_never_calls_a_price_exploitable(tmp_path):
+    # [2026-10-03 P6 X6] The panel used to be "Mispricing Report" and ranked
+    # "Most exploitable groups" over a column headed "Exploit.". `exploitability`
+    # is n x meanAbsEdgePp — a size statistic for ordering a table, not a
+    # realised return — so presenting it as exploitability was a claim about
+    # someone else's pricing with no settled evidence behind it.
+    html = _render(tmp_path, _payload_with_censuses())
+    panel = html.split('<div class="summary"><h2>Model–market divergence')[1]
+    panel = panel.split("</div>")[0]
+    assert "Model–market divergence (shadow)" in html
+    for banned in ("Mispricing", "Exploit.", "Most exploitable"):
+        assert banned not in panel, f"the divergence panel still says {banned!r}"
+    assert "Largest divergences (top 20)" in panel
+    assert "<th>Divergence</th>" in panel
+    assert "is not evidence that" in panel
+    # "exploitable" may appear ONLY inside the sentence that DENIES it. The word
+    # is allowed on the page, in a negation — what is forbidden is the panel
+    # presenting a divergence as someone else's exploitable error.
+    for m in re.finditer("exploitable", panel):
+        window = panel[max(0, m.start() - 160):m.end()]
+        assert "not evidence that" in window, (
+            f"the panel asserts exploitability here: ...{window[-120:]}"
+        )
+
+
+def test_divergence_hit_rate_is_refused_below_n30(tmp_path):
+    # [2026-10-03 P6 X6] A realised hit-rate computed from three rows is a
+    # number, not a finding. The column must refuse it rather than print it with
+    # a small n bolted on.
+    payload = _payload_with_censuses()
+    payload["divergenceReport"]["settledHitRate"] = [
+        {
+            "marketClass": "Total O/U",
+            "leagueFamily": "Ettan",
+            "market": "Over/Under 2.5",
+            "n": 3,
+            "hitRate": 0.67,
+        },
+        {
+            "marketClass": "Total O/U",
+            "leagueFamily": "Ettan",
+            "market": "Over/Under 2.5",
+            "n": 29,
+            "hitRate": 0.62,
+        },
+    ]
+    html = _render(tmp_path, payload)
+    assert "62.0%" not in html and "67.0%" not in html
+    assert "not measured" in html
+    # …and the section says why, rather than showing a thin number.
+    assert "ORACLE did not record a realised rate for any group" in html
+    assert "needs at least 30 settled rows" in html
+
+
+def test_divergence_hit_rate_publishes_at_n30_and_above(tmp_path):
+    # The positive half: where a settled rate genuinely exists at n >= 30 it is
+    # reported, with its own n, and the section says how many groups have one.
+    payload = _payload_with_censuses()
+    payload["divergenceReport"]["settledHitRate"] = [
+        {
+            "marketClass": "Total O/U",
+            "leagueFamily": "Ettan",
+            "market": "Over/Under 2.5",
+            "n": 34,
+            "hitRate": 0.618,
+        }
+    ]
+    html = _render(tmp_path, payload)
+    assert "61.8%" in html
+    assert "n = 34" in html
+    assert "ORACLE reports the realised rate for 1 of these groups." in html
+    assert "not evidence that a price is exploitable" in html
+
+
+def test_divergence_hit_rate_needs_a_real_integer_n(tmp_path):
+    # A rate with no usable n is not published. Only a genuine integer n >= 30
+    # opens the column.
+    payload = _payload_with_censuses()
+    payload["divergenceReport"]["settledHitRate"] = [
+        {
+            "marketClass": "Total O/U",
+            "leagueFamily": "Ettan",
+            "market": "Over/Under 2.5",
+            "n": "40",
+            "hitRate": 0.618,
+        },
+        {
+            "marketClass": "Total O/U",
+            "leagueFamily": "Ettan",
+            "market": "Over/Under 2.5",
+            "n": 40,
+            "hitRate": "0.618",
+        },
+    ]
+    html = _render(tmp_path, payload)
+    assert "61.8%" not in html
+    assert "ORACLE did not record a realised rate for any group" in html
 
 
 def test_fr_answer_retained_inside_audit_expander(tmp_path):
     html = _render(tmp_path)
     assert '<details class="fr-audit"><summary>Audit</summary>' in html
+    # [2026-10-02 STE] The receipt label was the all-caps run "DATA SUPPORT:",
+    # which rule N1 reads as an abbreviation and a reader cannot resolve. The
+    # branch rewrote the whole answer line in sentences; the expander and the
+    # facts it carries are unchanged.
     assert "Data support:" in html
+
+
+def _render_with_booking(tmp_path, payload, booking):
+    base = tmp_path / ".tmp"
+    base.mkdir(parents=True, exist_ok=True)
+    (base / f"booking_{DATE}.json").write_text(
+        json.dumps(booking), encoding="utf-8"
+    )
+    return _render(tmp_path, payload)
+
+
+def test_slip_card_uses_booked_totals_with_booked_legs_note(tmp_path):
+    # [2026-10-03] The policy card prices ALL board legs for the kind while
+    # the book only books the matched legs (2026-10-03 Full Board: policy
+    # 8.2B over 39 legs vs booked 797k over 24 legs). KPIs must show the
+    # BOOKED numbers with a booked n/m note.
+    payload = _payload()
+    booking = {
+        "tickets": [
+            {
+                "label": "Full Board (3)",
+                "code": "K04EHS",
+                "loadUrl": "http://www.sportybet.com/ng/?shareCode=K04EHS",
+                "totalOdds": 797818.43,
+                "hitProbModel": 0.000001,
+                "booked": 24,
+                "unmatched": 15,
+            }
+        ]
+    }
+    html = _render_with_booking(tmp_path, payload, booking)
+    assert "797818.43" in html  # booked total, not the policy 8.00 product
+    assert "Booked <b>24/39</b> legs" in html
+    assert "K04EHS" in html
+
+
+def test_slip_card_without_booking_states_not_booked(tmp_path):
+    # No booking artifact: the card must say so instead of silently showing
+    # policy numbers as if they were booked.
+    html = _render(tmp_path)
+    assert "not booked yet" in html
+
+
+def test_long_combo_card_carries_illustrative_note(tmp_path):
+    # [2026-10-03] A >10-leg combo's product odds/EV are honest arithmetic
+    # but not a betting proposition — the card says so.
+    rows = [_candidate(f"Home{i}", f"Away{i}", "Over 2.5") for i in range(11)]
+    payload = _payload()
+    payload["slipPolicy"] = _slip_policy(rows)
+    html = _render(tmp_path, payload)
+    assert "illustrative, not a staking proposition" in html
+
+
+# ── [2026-10-04 §4.3a / §4.4] Supported tier + analyst column ───────────────
+
+def _supported_row(home, away, market, ev=-0.021):
+    c = _candidate(home, away, market, ev=ev)
+    c["track"] = "supported"
+    c["tier"] = "supported"
+    c["stakePct"] = 0
+    c["c"] = 6
+    c["x"] = 0
+    return c
+
+
+def _supported_payload(analyst=False):
+    payload = _payload()
+    sup = _supported_row("Lyon", "Nice", "Away or Draw")
+    payload["selectedTop39"].append(sup)
+    codes = payload["slipPolicy"]["codes"]
+    codes.append(
+        {
+            "kind": "supported",
+            "label": "Supported (1)",
+            "legs": [_slip_leg(sup)],
+            "combinedOdds": 2.0,
+            "hitProbModel": 0.55,
+            "hitProbFair": 0.47,
+            "evModel": 0.1,
+        }
+    )
+    if analyst:
+        payload["engineMeta"] = {"engine": "python", "analystStatus": "partial"}
+        rows = payload["selectedTop39"]
+        rows[0]["analyst"] = {"action": "KEEP", "note": "stats agree"}
+        rows[1]["analyst"] = {"action": "DOWNGRADE", "note": "<script>alert(1)</script>"}
+        sup["analyst"] = {"action": "VETO", "note": "draw-heavy profile"}
+    return payload
+
+
+def _supported_section(html):
+    return html.split('<section id="supported"')[1].split("</section>")[0]
+
+
+def test_old_shape_slate_renders_without_supported_or_analyst(tmp_path):
+    # The renderer runs unchanged on slates from before the Supported tier and
+    # the analyst stage: four cards, no new section, column or badge.
+    html = _render(tmp_path)
+    assert html.count('class="slip-card') == 4
+    assert "exactly four codes" in html
+    assert 'id="supported"' not in html
+    assert "Green-flag supported" not in html
+    assert "<th>Analyst</th>" not in html
+    assert "analyst:" not in html
+
+
+def test_supported_rows_get_their_own_section_not_the_board(tmp_path):
+    html = _render(tmp_path, _supported_payload())
+    sec = _supported_section(html)
+    assert "Green-flag supported — no price edge (1)" in html
+    assert "Lyon v Nice" in sec and "Away or Draw" in sec
+    assert "0% (not staked)" in sec
+    assert "-2.1%" in sec  # real, negative EV is shown, not hidden
+    assert re.search(r'<td class="tp-corr">6</td><td class="tp-corr">0</td>', sec)
+    # Value rows never appear in the Supported section ...
+    for name in ("Arsenal", "Barcelona", "BTTS Yes"):
+        assert name not in sec
+    # ... and the Supported row is not a pick: not in the table, not in the count.
+    board = re.search(r'<table class="pick-table">(.*?)</tbody>', html, re.DOTALL).group(1)
+    assert "Lyon" not in board
+    assert "ORACLE Daily Picks (3/39)" in html
+    assert "1 supported" in html
+
+
+def test_fifth_slip_card_is_supported_and_stays_off_the_full_board(tmp_path):
+    html = _render(tmp_path, _supported_payload())
+    assert html.count('class="slip-card') == 5
+    assert "four codes plus the Supported slip" in html
+    cards = re.findall(r'<article class="slip-card".*?</article>', html, re.DOTALL)
+    by_kind = {re.search(r'data-kind="([^"]+)"', c).group(1): c for c in cards}
+    assert "<h3>Supported (1)</h3>" in by_kind["supported"]
+    assert "Lyon v Nice" in by_kind["supported"]
+    for kind in ("full-board", "goals-only", "dc-only"):
+        assert "Lyon" not in by_kind[kind]
+
+
+def test_supported_leg_leaking_into_full_board_is_stripped_and_repriced(tmp_path):
+    payload = _supported_payload()
+    codes = {c["kind"]: c for c in payload["slipPolicy"]["codes"]}
+    codes["full-board"]["legs"].append(codes["supported"]["legs"][0])
+    html = _render(tmp_path, payload)
+    full = re.search(r'<article class="slip-card" data-kind="full-board">.*?</article>', html, re.DOTALL).group(0)
+    assert "Lyon" not in full
+    # EV re-priced from the 3 remaining legs (odds 2.0, p 0.55): 0.55^3*8-1
+    assert "Slip EV 33.10%" in full
+    assert "Slip EV 18.00%" not in full
+
+
+def test_supported_slip_without_legs_is_omitted_with_a_reason_never_padded(tmp_path):
+    payload = _supported_payload()
+    payload["slipPolicy"]["codes"] = [
+        c for c in payload["slipPolicy"]["codes"] if c["kind"] != "supported"
+    ]
+    payload["slipPolicy"]["omissions"] = ["supported: no bookable legs (all unmatched)"]
+    html = _render(tmp_path, payload)
+    card = re.search(r'<article class="slip-card omitted" data-kind="supported">.*?</article>', html, re.DOTALL).group(0)
+    assert "no bookable legs (all unmatched)" in card
+    assert html.count('class="slip-card') == 5
+    # an empty code is also an omission, not an empty card
+    payload["slipPolicy"]["omissions"] = []
+    payload["slipPolicy"]["codes"].append({"kind": "supported", "legs": []})
+    html2 = _render(tmp_path, payload)
+    assert "no bookable Supported legs today" in html2
+    assert html2.count('class="slip-card') == 5
+
+
+def test_analyst_column_badge_and_escaping(tmp_path):
+    html = _render(tmp_path, _supported_payload(analyst=True))
+    assert html.count("<th>Analyst</th>") == 2  # picks table + supported table
+    assert "analyst: partial" in html
+    assert '<span class="an an-keep">KEEP</span>' in html
+    assert '<span class="an an-downgrade">DOWNGRADE</span>' in html
+    assert '<span class="an an-veto">VETO</span>' in html
+    assert "draw-heavy profile" in html
+    # analyst notes are model output: never raw HTML
+    assert "<script>alert(1)</script>" not in html
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
+
+
+def test_analyst_absent_or_malformed_does_not_crash(tmp_path):
+    payload = _payload()
+    payload["engineMeta"] = {"analystStatus": "unavailable"}
+    html = _render(tmp_path, payload)
+    assert "<th>Analyst</th>" not in html  # nothing carries a verdict
+    assert "analyst: off" in html
+    payload["selectedTop39"][0]["analyst"] = {"action": "bogus", "note": None}
+    payload["selectedTop39"][1]["analyst"] = "KEEP"
+    html2 = _render(tmp_path, payload)
+    assert "<th>Analyst</th>" in html2
+    assert 'class="tp-analyst muted">—</td>' in html2
+
+
+def test_slip_ev_is_priced_on_booked_odds_and_hit_probability(tmp_path):
+    # [2026-10-04 latent fix] Slip EV used to be the policy's full-board EV
+    # (+18.00%) printed beside BOOKED odds and BOOKED hit probability.
+    booking = {
+        "tickets": [
+            {"label": "Full Board (3)", "code": "ABC123", "totalOdds": 10.0,
+             "hitProbModel": 0.2, "booked": 2, "unmatched": 1}
+        ]
+    }
+    html = _render_with_booking(tmp_path, _payload(), booking)
+    full = re.search(r'<article class="slip-card" data-kind="full-board">.*?</article>', html, re.DOTALL).group(0)
+    assert "Slip EV 100.00%" in full  # 0.2 x 10 - 1
+    assert "Slip EV 18.00%" not in full
+    # booked odds with no booked hit probability: no honest EV, so a dash
+    booking["tickets"][0].pop("hitProbModel")
+    html2 = _render_with_booking(tmp_path, _payload(), booking)
+    full2 = re.search(r'<article class="slip-card" data-kind="full-board">.*?</article>', html2, re.DOTALL).group(0)
+    assert "Slip EV —" in full2

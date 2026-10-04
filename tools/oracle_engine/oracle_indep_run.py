@@ -37,6 +37,13 @@ from .oracle_indep_model import (  # noqa: E402
     stability,
 )
 from .oracle_indep_markets import corner_grids  # noqa: E402
+from .core import (  # noqa: E402  [2026-10-02 E5 / P4-T1] the shared core
+    DevigInputError,
+    blend_probability,
+    devig_power,
+    devig_proportional,
+    devig_shin,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT_DIR = ROOT / ".tmp" / "oracle_engine"
@@ -57,7 +64,23 @@ MAX_PUSH = 0.10                # integer-line push exposure
 MAX_ODDS = 6.00                # no lottery tickets
 MIN_ODDS = 1.15
 KO_BUFFER_MIN = 10             # v4.1: KO must be > now + 10min, tz-stamped
-SHRINK_ALPHA = 0.40            # v4.1 calibration shrink: (p-0.5)*0.40+0.5
+# [2026-10-02 E5 - overhaul P4] Calibration shrink, toward the MARKET: the
+# shrunk probability is `q + SHRINK_ALPHA*(p - q)` where `q` is the DE-VIGGED
+# fair for the same market (never 0.5). The constant used to be paired with
+# `p_s = 0.5 + (p - 0.5) * 0.40`: that shrinks toward a coin flip, turned a
+# true 0.80 into 0.62, capped every reachable shrunk probability at 0.70, and
+# therefore made any price below 1.57 structurally unshippable for engine #2
+# (its own comment admitted it) - a low-variance market could never be
+# championed by the second key, so the T2 dual-key gate would have been a
+# rubber stamp. The arithmetic now lives in `core.blend_probability`, the
+# shared core parity-tested against the TS side by T1.
+#
+# SHRINK_ALPHA is an UNCALIBRATED midpoint, not a tuned constant: it moves to
+# whatever isotonic calibration proves on n>=200 settled picks (plan section 4,
+# "calibrate (isotonic when n>=200 else identity)"). Do NOT raise it to make a
+# bar reachable - that is the failure mode this fix exists to remove.
+SHRINK_ALPHA = 0.50
+SHRINK_REFERENCE = "market"    # stamped on the digest so a reader can see it
 TIER_A_MIN_SHRUNK_EV = 0.10    # v4.1: Tier A needs shrunk EV >= +10%
 TIER_A_MAX_ODDS = 2.20         # v4.1: Tier A odds band
 # v4.1 suspensions (lift each only after n>=50 settled in ledger):
@@ -251,6 +274,55 @@ def _field_count(ev: dict) -> int:
     return n
 
 
+def derived_fair(
+    mid: str, keys: list[str], fair: dict[str, float], devig1: dict[str, float]
+) -> dict[str, float]:
+    """Fairs for markets 10-13, derived from the de-vigged 1X2 rather than
+    their own (skinny, heavily margined) two/three-way book.
+
+    EXTRACTED 2026-10-04 (P1 §1.4 bug 2) so tests call the production logic
+    directly instead of restating the formulas — the bug these tests cover was
+    invisible to a test that recomputed the arithmetic rather than calling it.
+    The maths is unchanged from the original inline block apart from the fix.
+
+    [P1 §1.4 bug 2 — "HNB/ANB fairs are wrong".] The no-bet legs (markets
+    11/12/13) used `h + a` as the denominator for BOTH sides. That prices a
+    no-bet market as though the draw and the loss were the same outcome. They
+    are not: a no-bet bet PUSHES on the draw, so the home leg's fair is
+    conditioned on the two outcomes that actually settle it — win or lose —
+    which is h / (h + d). The draw is the push weight, and putting it in the
+    denominator under-prices the side.
+
+    The bug pushed value in OPPOSITE directions on the two legs (home
+    under-priced ~8pp, away over-priced ~12pp on a 40/25/35 grid), so it could
+    invent edge on either side rather than being a consistent downstream bias.
+    `price_goal_market` already computes these correctly from the model grid
+    (markets.py :204-212); this block was overriding that correct value.
+    """
+    h, dr, a = devig1["home"], devig1["draw"], devig1["away"]
+    derived: dict[str, float] = {}
+    for k in keys:
+        dl = k.strip().lower()
+        if "home or draw" in dl:
+            derived[k] = h + dr
+        elif "home or away" in dl:
+            derived[k] = h + a
+        elif "draw or away" in dl:
+            derived[k] = dr + a
+        elif mid in ("11", "12", "13"):
+            if dl.startswith("home"):
+                denom = h + dr
+                derived[k] = h / denom if denom > 0 else fair[k]
+            elif dl.startswith("away"):
+                denom = dr + a
+                derived[k] = a / denom if denom > 0 else fair[k]
+            else:
+                derived[k] = fair[k]
+        else:
+            derived[k] = fair[k]
+    return {k: derived.get(k, fair[k]) for k in keys}
+
+
 def analyze_fixture(ev: dict, now: datetime) -> dict | None:
     ko_raw = ev.get("kickoff_utc")
     try:
@@ -344,31 +416,7 @@ def analyze_fixture(ev: dict, now: datetime) -> dict | None:
         fair_list, overround = devig([odds_map[k] for k in keys])
         fair = dict(zip(keys, fair_list))
         if mid in ("10", "11", "12", "13") and len(devig1) == 3:
-            # derived fairs from de-vigged 1X2 (v4.1); flag the method
-            h, dr, a = devig1["home"], devig1["draw"], devig1["away"]
-            derived: dict[str, float] = {}
-            for k in keys:
-                dl = k.strip().lower()
-                if "home or draw" in dl:
-                    derived[k] = h + dr
-                elif "home or away" in dl:
-                    derived[k] = h + a
-                elif "draw or away" in dl:
-                    derived[k] = dr + a
-                elif mid in ("11", "12", "13"):
-                    tot = h + a
-                    if dl.startswith("home"):
-                        derived[k] = h / tot if tot > 0 else fair[k]
-                    elif dl.startswith("away"):
-                        derived[k] = a / tot if tot > 0 else fair[k]
-                    elif dl.startswith("draw") and mid in ("12", "13"):
-                        tot2 = (dr + a) if "away" in str(spec or "").lower() or True else tot
-                        derived[k] = fair[k]  # keep own-normalized; flagged below
-                    else:
-                        derived[k] = fair[k]
-                else:
-                    derived[k] = fair[k]
-            fair = {k: derived.get(k, fair[k]) for k in keys}
+            fair = derived_fair(mid, keys, fair, devig1)
             devig_method = "derived-1X2"
         else:
             devig_method = "own-market"
@@ -379,9 +427,13 @@ def analyze_fixture(ev: dict, now: datetime) -> dict | None:
             if push > MAX_PUSH:
                 continue
             cond = p_win / max(1e-9, p_win + max(0.0, 1 - p_win - push)) if push > 0 else p_win
-            # v4.1 calibration shrink (09-29: claimed 80-95%, delivered 58.3%)
-            cond_s = 0.5 + (cond - 0.5) * SHRINK_ALPHA
             f = fair[desc]
+            # v4.1 calibration shrink (09-29: claimed 80-95%, delivered 58.3%).
+            # [2026-10-02 E5] the reference point is the MARKET (the de-vigged
+            # fair `f`), not 0.5: `p_s = q + alpha*(p - q)`. Monotone in the
+            # edge and able to move p only toward q, so it can never inflate a
+            # price the model merely likes.
+            cond_s = blend_probability(f, cond, SHRINK_ALPHA)
             edge = cond - f
             edge_s = cond_s - f
             ev_ = ev_of(p_win, push, odds)
@@ -512,7 +564,8 @@ def draw_regime(ctx: dict, draw_p: float | None) -> dict:
 
 
 def _dc12_case(ctx: dict, markets: list[dict], res_ft: dict,
-               dc_odds: float, lams: dict) -> tuple[bool, str]:
+               dc_odds: float, lams: dict,
+               dc_fair: float | None = None) -> tuple[bool, str]:
     """v4.3 conditioned DC12 (replaces the mass guard; no per-board cap).
 
     Ships only via:
@@ -522,6 +575,11 @@ def _dc12_case(ctx: dict, markets: list[dict], res_ft: dict,
         points diff >= 4) AND DC12 shrunk EV beats the 1X2-side and DNB-side
         alternatives head-to-head. Without price dominance the side bet
         (1X2/DNB) dominates the cover on EV, so the cover must not ship.
+
+    `dc_fair` is the de-vigged fair probability of the DC12 quote being
+    judged; it is the MARKET reference the E5 shrink pulls toward. When the
+    caller cannot supply it (null), the raw implied is used and said so, never
+    a silent 0.5.
     """
     try:
         from .oracle_indep_model import ev_of as _ev
@@ -579,21 +637,52 @@ def _dc12_case(ctx: dict, markets: list[dict], res_ft: dict,
                     dnb_h = _od
                 elif _dl.startswith("away") and dnb_a is None:
                     dnb_a = _od
-    def _sh(p: float) -> float:
-        return 0.5 + (p - 0.5) * SHRINK_ALPHA
+    # [2026-10-02 E5] Every shrink below is toward the MARKET, computed with
+    # the shared core's `blend_probability` (q + alpha*(p - q)). An alternative
+    # whose book is incomplete cannot be de-vigged, so it is DROPPED from the
+    # comparison rather than shrunk toward a fabricated reference - a comparison
+    # against an unknowable market is not a comparison.
+    def _shrink(model_p: float, market_fair: float) -> float | None:
+        try:
+            return blend_probability(market_fair, model_p, SHRINK_ALPHA)
+        except DevigInputError:
+            return None
+
+    q_dc12 = dc_fair if dc_fair is not None else 1.0 / dc_odds
+    ev_dc_s = _shrink(p_h + p_a, q_dc12)
     try:
-        ev_dc = _sh(p_h + p_a) * float(dc_odds) - 1.0
+        ev_dc = (ev_dc_s if ev_dc_s is not None else 0.0) * float(dc_odds) - 1.0
     except (TypeError, ValueError):
         return False, "DC12 rejected: bad odds"
     alts = []
-    if o1[0]:
-        alts.append((_sh(p_h) * o1[0] - 1.0, f"1X2-Home @{o1[0]}"))
-    if o1[2]:
-        alts.append((_sh(p_a) * o1[2] - 1.0, f"1X2-Away @{o1[2]}"))
-    if dnb_h and tot > 0:
-        alts.append((_sh(p_h / tot) * dnb_h - 1.0, f"DNB-Home @{dnb_h}"))
-    if dnb_a and tot > 0:
-        alts.append((_sh(p_a / tot) * dnb_a - 1.0, f"DNB-Away @{dnb_a}"))
+    q1: list[float] | None = None
+    if o1[0] and o1[1] and o1[2]:
+        # The 1X2 reference is Shin-de-vigged (the 1X2 default in the shared
+        # core) and must be a COMPLETE book - three legs or nothing.
+        try:
+            q1 = devig_shin([float(o1[0]), float(o1[1]), float(o1[2])])
+        except DevigInputError:
+            q1 = None
+        if q1 is not None:
+            _s = _shrink(p_h, q1[0])
+            if _s is not None:
+                alts.append((_s * o1[0] - 1.0, f"1X2-Home @{o1[0]}"))
+    if q1 is not None:
+        _s = _shrink(p_a, q1[2])
+        if _s is not None:
+            alts.append((_s * o1[2] - 1.0, f"1X2-Away @{o1[2]}"))
+    if dnb_h and dnb_a and tot > 0:
+        try:
+            qd = devig_power([float(dnb_h), float(dnb_a)])
+        except DevigInputError:
+            qd = None
+        if qd is not None:
+            _s = _shrink(p_h / tot, qd[0])
+            if _s is not None:
+                alts.append((_s * dnb_h - 1.0, f"DNB-Home @{dnb_h}"))
+            _s = _shrink(p_a / tot, qd[1])
+            if _s is not None:
+                alts.append((_s * dnb_a - 1.0, f"DNB-Away @{dnb_a}"))
     if alts and ev_dc >= max(a[0] for a in alts):
         return True, (f"DC12 strong-side cover: gap {gap:.2f}/form diff {fdiff}, "
                       f"shrunk EV {ev_dc * 100:.1f}% beats "
@@ -633,9 +722,12 @@ def _gate_notes(mid, desc, family, cond, cond_s, fair, edge, edge_s,
     # v4.1 Tier A calibration bars (09-29: 39/39 shipped at EV>+0%/+3%,
     # ROI -19.2%). Ship bars use UNSHRUNK model/EV with a raised +15% EV
     # floor; shrunk columns are reported, scored, and ledger-monitored.
-    # (Gating shipping on shrunk EV>=+10% at alpha=0.40 proved unreachable:
-    # max shrunk prob is 0.70, so odds<1.57 could never pass. Honesty via
-    # reporting + calibration block, not via an impossible bar.)
+    # [2026-10-02 E5] The old note here read: "gating on shrunk EV>=+10% at
+    # alpha=0.40 proved unreachable: max shrunk prob is 0.70, so odds<1.57
+    # could never pass". That ceiling was an ARTEFACT of shrinking toward 0.5,
+    # not a property of the markets. Shrinking toward the market removes it, so
+    # the Tier-A bar is now judged on the UNSHRUNK probability it always was:
+    # honesty via reporting + the calibration block, not via an impossible bar.
     if cond < 0.80 and not _draw_live:
         n.append(f"v4.1 Tier A needs model prob >= 80% (got {cond * 100:.1f}%)")
     # v4.3: DC12 carries its own +5% EV floor (short-odds cover can never
@@ -693,7 +785,7 @@ def _gate_notes(mid, desc, family, cond, cond_s, fair, edge, edge_s,
         if supp < 6:
             n.append("DC12 needs supp>=6 (strong granular floor)")
         else:
-            _ok, _note = _dc12_case(ctx, markets, res_ft, odds, lams)
+            _ok, _note = _dc12_case(ctx, markets, res_ft, odds, lams, dc_fair=fair)
             if _ok:
                 n.append(f"INFO {_note}")
             else:
@@ -902,8 +994,14 @@ def score_candidate(c: dict) -> float:
     # v4.1 settlement penalties (09-29 lessons)
     if c["meta"].get("outlierAffected") and c["signalsSupported"] < 6:
         score -= 6.0
-    if c["marketId"] in ("63", "64", "85", "86"):
-        score -= 8.0                      # half-DC/DNB artifact
+    # [2026-10-02 E8] The `-8.0` "half-DC/DNB artifact" penalty on market ids
+    # 63/64/85/86 is DELETED. It existed to compensate for DNB data that was
+    # mis-mapped by substring market matching (half-time DNB overwriting full
+    # time, `dnb.away` null 224/224, the wrong outcome ids). D1 fixed that data
+    # at the source; keeping the penalty would now tax a correct market for a
+    # bug that no longer exists, and the veto in `_gate_notes` already refuses
+    # those ids outright - so the penalty was never even load-bearing for
+    # shipping, only for ranking among rows that were already being vetoed.
     # v4.3: DC12 mass-guard penalty REMOVED per owner (conditioned rule above
     # governs instead; no per-board cap).
     if c.get("devigMethod") == "own-market" and c["marketId"] in ("10", "11", "12", "13"):
@@ -1222,7 +1320,8 @@ def main(argv: list[str]) -> int:
             "minEdgePp": MIN_EDGE, "minEv": MIN_EV, "maxDivergence": MAX_DIVERGENCE,
             "minModelProb": MIN_PROB, "minSignals": MIN_SUPPORTS,
             "minSignalAgreement": MIN_AGREEMENT, "maxOdds": MAX_ODDS,
-            "shrinkAlpha": SHRINK_ALPHA, "tierAShrunkEv": TIER_A_MIN_SHRUNK_EV,
+            "shrinkAlpha": SHRINK_ALPHA, "shrinkReference": SHRINK_REFERENCE,
+            "tierAShrunkEv": TIER_A_MIN_SHRUNK_EV,
             "tierAMaxOdds": TIER_A_MAX_ODDS, "maxPerFixture": MAX_PER_FIXTURE,
             "maxPerLeague": MAX_PER_LEAGUE, "koBufferMin": KO_BUFFER_MIN,
             "suspendMinN": SUSPEND_MIN_N,

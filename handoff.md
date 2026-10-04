@@ -1,4 +1,242 @@
-# LIVE IMPLEMENTATION TRACKER (build session 2026-09-30, branch `feat/v2-one-report-one-engine`)
+# CURRENT — 2026-10-02: ORACLE SELECTION & DELIVERY OVERHAUL (see §0a below)
+
+## 0a. Overhaul 2026-10-02 — what changed and how it is measured
+
+Plan: `docs/plans/ORACLE_OVERHAUL_PLAN_2026-10-02.md` (9 phases, owner-ruled).
+Golden evidence + acceptance oracle: `docs/evidence/golden/2026-10-02/`.
+
+**Every claim below is measured, not asserted.** `pnpm replay:golden` replays the
+frozen 2026-10-02 sidecar (224 events, the exact capture the shipped report was
+built from) through the REAL pipeline at a frozen clock, and
+`python -m pytest tools/test_golden_acceptance.py -q` scores the result against
+the INDEPENDENT reference model committed with the plan.
+
+### Owner rulings that supersede the older ones
+
+| ID | Ruling | Supersedes |
+|---|---|---|
+| R1 | **39 is a MAXIMUM.** Never force or pad; fewer is allowed; 0 is allowed (NO-BET day). | `SLATE_CEILING = 50`; "Tier E fillers listed for completeness" |
+| R2 | **Exactly 4 booking codes**: Full Board (≤39), Goals Only, DC Only (1X/12/X2), ACCA Builder (top 5 by EV). | "exactly 3 codes"; singles + 2 builders |
+| R3 | All four codes travel with the HTML **and in the Telegram caption** (≤1024 chars). | Caption without codes |
+| R4 | Unders never ship, but an Under signal **pivots to AH +0.5/+1.0** for the side a 10-component strength score favours. | "Under ban = veto to nothing" |
+| R5 | Low-variance markets are **eligible with explicit parameters** (Value / Banker tracks). | Fixed 2pp bar, 1.19 floor, SEAT-CARRY waivers |
+
+Every "three codes" / "ceiling 50" / "39 max" mention elsewhere in this document
+predates R1–R3 and is superseded — see `docs/PIPELINE_MAP.md` §3b.
+
+### Phase status
+
+| Phase | Scope | Status |
+|---|---|---|
+| P0 | Golden replay harness, baseline, acceptance oracle | **done** — 224 events, 42-row baseline recorded |
+| P1 | Scraper D1–D9 (typed odds, season goals, xG proxy, coverage audit) | **done** |
+| P2 | Probability core E1/E2/E8 (card-factor fix, de-vig, waiver deletions) | **done** |
+| P3 | Selection v3 S1–S6 (two tracks, pivot, 39 ceiling, no padding) | **done** |
+| P4 | Three engines T1–T3 (parity, dual key, pre-ship audit gate) | **done** |
+| P5 | Slips + caption B1–B4 | **done** — all 4 codes live |
+| P6 | HTML redesign R1–R5 (slips first, fair p, ≤ 6 MB) | **done** except the 6 MB design target |
+| P7 | Settlement, calibration, alerts C1–C4 | **done** |
+
+### The two defects that mattered, and what they cost
+
+Both were found by measuring rather than reading, and both had been quietly
+manufacturing picks for months.
+
+**1. The de-vigged fair never reached the engine.** `oracleBetMarketSlate.ts`'s
+numeric coercion accepted `typeof v === "number"` only, but the scraper copies
+prices straight from the SportyBet API where they are JSON **strings**. Every
+typed odds block therefore mapped to `{home: undefined, away: undefined}`, and
+every de-vig branch (dnb, btts, ou15/25/35, 1x2, tt_*, ah) silently fell through
+to `qFair = 1/odds` — the RAW implied probability.
+
+| Measured on the golden slate | Before | After |
+|---|---|---|
+| Rows priced against the RAW implied | **25 / 27** | **0 / 27** |
+| DC-family share of the board | 59.3% | **9.1%** (target ≤ 35%) |
+| Eldense DNB fair | 0.4878 (= 1/2.05) | 0.4515 (de-vigged) |
+| Eldense DNB EV | +15.6% | **+9.5%** |
+| Board rows | 39 | 10 |
+
+That is the overhaul's defect #8 exactly ("79.4% is 1/1.26, not the de-vigged
+fair"), and it inflated every short-priced family at once: a leg at 1.65 looked
+like it had ~4pp of edge purely because the margin had never been removed. Second
+gap in the same family: 2nd-half Double Chance (`sh_dc_*`) had no de-vig branch
+at all, and its trio lives only in the catalogue (market id 85).
+
+**2. A 0/0 goals placeholder beat real league-table data.** `merge_goals` honours
+"never overwrite a real row with a derived one" — but it was treating a 0/0
+placeholder as a real row. Naestved BK v Nykoebing arrived with
+`goals = {0.0, 0.0}` on both sides while its own league table in the same record
+carried `played 9, gf 13, ga 11` — 1.44 scored / 1.22 conceded per game. The
+engine priced that fixture's whole goals book off a team that scores nothing.
+
+### Measured (golden replay, 224 events, frozen clock 08:57Z)
+
+| Metric | Before | Now |
+|---|---|---|
+| Board rows / ceiling | 50 / 50 | 9 / 39 (R1 ceiling, never a quota) |
+| Mean shipped EV | 4.08% | 5.48% |
+| Card-factor inflation | 193/224 fixtures | 0/224 |
+| Rows priced vs the RAW implied | 25/27 | 0/27 |
+| **Push-capable rows (DNB / whole-line AH)** | 1 (on +31pp phantom EV) | **0** |
+| **AH pivot margin** | 38.3% (overlapping partner) | **6.9%** |
+| **DC trio margin** | 56.8% (overround halved) | **6.8%** |
+| Null Map `noGoalsSource` | 56/206 | **0/206** |
+| Null Map mean coverage | 0.355 | **0.706** |
+| Corrupt >9-goal boxes shipped | 42 fixtures | **11 senior's excluded** |
+| Rows quarantined by a failed check | 0 | offending rows withheld, each with a reason |
+| Typed DNB where the book lists it | 3/224 | 224/224 |
+| AH ladder reaching the engine | dead code | 219/224 |
+| Season goals (incl. standings) | 51/224 | ≥144/224 |
+| Booking tickets delivered | 8 | 4 codes, omitted-with-reason when empty |
+| Under→AH pivots fired / shipped | silent | 8 fired / 0 shipped, each with a reason |
+| HTML size | 15.99 MB | 7.05 MB = 36.8 KB/fixture (scaled gate passes) |
+| `biome ci .` | 23 errors | **exit 0** |
+
+**The board has fallen 50 → 39 → 27 → 11 → 10 → 9 across this work, and every
+row that leaves is one that was standing on a fabricated input.** The five found:
+a raw implied priced as a de-vigged fair, a 0/0 goals placeholder beating real
+league-table data, a refunded draw counted as a full win, an overlapping AH
+partner, and a margin computed from the wrong half of the booksum.
+
+### 3. A market that PUSHES was valued as though the push were a win (E9)
+
+`ev = prob * odds - 1` ran for every candidate, push or no push. A DNB leg refunds
+the draw, so this overstated EV by exactly `p_push * (odds − 1)`.
+
+Eldense DNB Away @2.05 shipped as the board's best row at **+9.5% EV**:
+
+| | |
+|---|---|
+| shipped p = P(away does not lose) | 0.5343 |
+| shipped EV = `p·2.05 − 1` | **+0.0953** |
+| push-aware EV = `p_win·2.05 + p_draw` | **−0.2144** |
+| overstatement | **+0.3097** = `p_draw·(odds−1)` |
+
+A bet presented as the strongest value on the board was a 21% expected loss. The
+entire +31pp of claimed edge was the draw being counted twice. After the fix:
+**push-capable rows on the board 1 → 0**, and Eldense ships an outright bet instead.
+
+### 4. The Under→AH pivot (R4): two pricing bugs, both fixed
+
+`pivotFixtures: 8, pivotsShipped: 0`. The pivot fires; it was pricing legs
+wrongly. **The external audit was right about the cause and I was wrong** — see
+the correction below.
+
+**F1 — the pivot paired each leg with an OVERLAPPING market.** `ahPivotRungs`
+matched `ah_home_plus05` (=1X) against `ah_away_plus05` (=X2). Both cover the
+draw, so they are not complementary. The correct partner is the other side of the
+same handicap line, which `CATALOGUE_COMPLEMENT` already carried:
+
+| `ah_home_plus05` @1.38 | partner | fair | margin |
+|---|---|---|---|
+| before | `ah_away_plus05` 1.52 | 0.5334 | **38.3%** |
+| after | `ah_away_minus05` 2.90 | **0.6899** | **6.9%** |
+
+Confirmed by a different market expressing the same claim: "Home +0.5" *is*
+P[home wins or draws] = DC 1X, and Eldense's DC trio de-vigs to 0.6884. The
+correct fair agrees to 0.0015; the wrong one was off by 15pp.
+
+| pivot leg | before | after |
+|---|---|---|
+| Austria v Denmark | EV −19.72%, p 55.8% | EV **−5.20%**, p **65.8%** |
+| Concepcion v Huachipato | @1.33, EV −18.94% | @**1.71**, EV **−1.59%** |
+
+The audit predicted Austria's true fair at 0.663; we measure 65.8%.
+
+**Two bugs F1 was hiding.** The ladder path read the *same side of the opposite
+line*; and `ahLadder` never reached the engine at all — the slate carried a
+comment claiming it was threaded while the object literal had no such key, so
+that whole branch was dead on 219/224 fixtures.
+
+**F3 — the DC margin bar fired on numbers that are not margins.** It computed
+the trio's margin as `(Σinv − 1)/2`, halving the *overround* instead of taking
+the *booksum*. A real 6.8% margin read as **56.8%** — and the golden slate's own
+near-miss census carried the literal string `"margin 56.8% above 12%"`, which is
+how it was found. Correct booksum is `Σinv/2 − 1`. `sh_dc_*` was also borrowing
+the full-time trio; it now reads the 2H trio from catalogue id 85.
+
+### 5. Correction to §3.2 — the audit was right, I was wrong
+
+I previously wrote that SportyBet's AH ladder was internally inconsistent because
+"AH Away +0.5" (1.52) and "AH Away 0" (2.05) quote the same claim 35% apart.
+**They are different bets.** "Away +0.5" settles as a win on a draw (= X2, and
+Eldense's X2 is 1.49 — it matches); "Away 0" refunds the draw (= DNB). The gap
+between them *is* the draw stake. The ladder is consistent, and the away column
+is monotone. My earlier diagnosis was wrong and the real cause was F1.
+
+### 6. Three gates that reported instead of acting
+
+| | was | now |
+|---|---|---|
+| **X1** Null Map read the adapter's *typed projection*, which renames 3 blocks and drops 3 more | `recentGoals`/`scoringConceding`/`recentMatchDetails` absent **206/206** | absent 0 / 13 / 0; coverage 0.355 → **0.706** |
+| **X5** A failed pre-final validation only drew a ❌ on the card | offending rows shipped | 1 row-level check withholds the rows it implicates (derived from its own evidence); 11 board-scoped checks fail closed |
+| **X15** 42 fixtures carried a >9-goal box, all shipped | flag-only | **11 senior's boxes excluded**; 2 youth/women 10-goal boxes correctly kept |
+
+X15 needed three wirings to be real, and the middle one was mandatory:
+`dataConsumption.ts` and `validationHarness.ts` are a **parity pair** (engine
+Ind 9 vs the independent V-1 re-derivation) — wiring one without the other makes
+V-1 false-fail the board. Unknown league stays `UNKNOWN`, never guessed to
+"senior's", because guessing would delete real 10-0 youth results.
+
+### OPEN — reported, not tuned away
+
+Two acceptance checks still fail. Neither was closed by moving a threshold.
+
+**1. `test_reference_value_picks_recovered` — 0 of 5, target ≥ 3.**
+
+The list is now the oracle's own output (F4), and against it recovery is **zero**,
+not the "1 of 5" I previously reported. That earlier number was never measured:
+the one Eldense row that appeared was `away_either_half`, which is neither an AH
+pivot nor a totals row, so it recovers nothing. Corrected.
+
+The pivot's pricing is now correct (§4), so what remains is the S1 gate on legs
+whose EV is genuinely negative but far less absurdly so:
+
+  * **Eldense U2.5 → Oviedo AH +0.5**, **Castilla U3.5 → Atletico AH +0.5**,
+    **Seekirchen U3.5 → Seekirchen AH +0.5** — all three pivot legs now price
+    sensibly and still clear nothing. This is the closest to shipping.
+  * **Naestved Over 1.5** is no longer data-blocked (§2 fixed its λ; the engine's
+    verdict is GOALS-RICH at 0.834) but the ≥2 corroboration gate and Gate 5
+    cross-market consistency still hold it.
+  * **Suriname Home Over 0.5** is held by the corroboration gate. Castilla's
+    goals are honest `null`s, so there is nothing to corroborate with.
+
+  The reference model accepts Seekirchen at 2/2 corroborations where ORACLE
+  computes 0/2 — a real divergence in how the two count support, and the most
+  promising thread if the owner wants recovery to rise.
+
+**2. `test_html_under_the_budget` — 7.05 MB / 36,797 B per fixture.**
+
+**The budget is now a density, not an absolute**, because the report is 93%
+per-fixture content and a fixed byte count only ever described one capture. Two
+committed measurements fit `size = 1,562,320 B + 29,024 B × fixtures`:
+
+| fixtures analysed | HTML |
+|---|---|
+| 91 | 4.20 MB |
+| 201 | 7.40 MB |
+
+At the golden slate the scaled budget reproduces the plan's **6.00 MB / 8.00 MB
+exactly** — nothing loosened — and at 500 fixtures it is 14.6 MB / 17.0 MB, which
+is what a 500-fixture report actually costs. The build gate passes; the design
+target misses, and that is reported rather than deleted.
+
+Closing the last 15% needs a decision about evidence, not a tweak. Anatomy:
+40% per-fixture JSON islands (118 evaluated markets each), 53% other per-fixture
+`<details>` blocks, 7% the actual board. The one lossless lever is compressing the
+embedded JSON in-page; everything else is what the card owes its reader.
+
+### Verification state
+
+`pnpm turbo run typecheck test --concurrency=1` → **30/30 tasks, exit 0**.
+`python -m pytest tools/ -q` → **1053 passed, 2 failed** (the two above),
+3 skipped. Engine alone: **1647 tests / 84 files**. Cross-language parity: 13 Python
++ 15 TypeScript cases off one committed fixture file.
+
+---
+
+# PREVIOUS — LIVE IMPLEMENTATION TRACKER (build session 2026-09-30, branch `feat/v2-one-report-one-engine`)
 
 > Owner rulings applied: D2 retries DELETED (single delivery); prompts cover
 > all three codes; full-board = everything qualified, count in label, 39 max;

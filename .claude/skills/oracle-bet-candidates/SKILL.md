@@ -1,11 +1,50 @@
 ---
 name: oracle-bet-candidates
-description: Generate and deliver ORACLE's daily Top-39 value-picks report — the consensus ranking (bookmaker de-vigged prior + green flags + positive EV) that powers the HTML report's Top-39 table and the Telegram caption summary. Includes the post-mortem v2 gates (2026-08-07, 46-bet review: 31W/15L/2V, 67.4% win rate) that veto known losing patterns. One-command daily run; also reusable scripts for manual date analysis.
+description: Generate and deliver ORACLE's daily value-picks board — the consensus ranking (bookmaker de-vigged prior + green flags + positive EV) behind the HTML board and the Telegram caption. 39 is a MAXIMUM, never a quota (fewer allowed, 0 allowed). Includes the Selection Policy v3 tracks, the Under→AH pivot, exactly 4 booking codes, and the post-mortem v2 gates (2026-08-07, 46-bet review: 31W/15L/2V, 67.4% win rate) that veto known losing patterns. One-command daily run; also reusable scripts for manual date analysis.
 triggers: /oracle-bet-candidates
 ---
+## Read this first — the three numbers that used to be wrong
+
+Three facts supersede anything older in this file (owner rulings R1–R5,
+`docs/PIPELINE_MAP.md` §3b is authoritative; rulings in `handoff.md` §0a):
+
+1. **39 is a MAXIMUM, never a quota.** Fewer is allowed, **0 is allowed** (a
+   NO-BET day). Nothing is ever added to reach it. The old `SLATE_CEILING = 50`
+   is superseded — the live value is `39` (`outputs.ts` `SLATE_CEILING`,
+   `top39Pipeline.ts` `BOARD_MAX_PICKS`, `selectionV3.ts`
+   `S4_BOARD_CEILING`). Three separate constants carry the same number on
+   purpose; all three are 39.
+2. **Exactly 4 booking codes**, not 8 tickets and not 3 codes: **Full Board**
+   (≤39), **Goals Only**, **DC Only** (full-time 1X/12/X2), **ACCA Builder**
+   (top 5 by EV). The three singles and the two 4-leg builders are deleted. All
+   four travel in the Telegram caption (≤1024 chars) beside the HTML. A code with
+   no qualifying legs is **omitted with a stated reason, never padded**.
+3. **Selection Policy v3 replaced the old selection** — two tracks (Value,
+   Banker) with explicit parameters, an Under→AH handicap pivot, and a
+   forbidden-padding rule. A board at exactly 39 three days running is treated as
+   a smell, not a success.
+
 ## One-command daily run (reusable scripts)
 
-The bet-candidate report is generated and delivered as part of the existing daily fixture report — no separate command is needed. It runs automatically at 09:35 WAT via `apps/worker/src/oracleBetCandidates.ts` → `runOracleBetMarketSlate()`.
+The bet-candidate report is generated and delivered as part of the existing daily fixture report — no separate command is needed. It runs automatically at 09:35 WAT via `apps/worker/src/unifiedBatch.ts` → `runOracleBetCandidatesBatch()` (`apps/worker/src/oracleBetCandidates.ts` → `runOracleBetMarketSlate()`); the same slate is built by `runTop39Pipeline` on the delivery path (`apps/worker/src/dailyAcquisition.ts:308`).
+
+**[2026-10-02, SELECTION & DELIVERY OVERHAUL]** The overhaul replaced the selection path and the delivery shape end to end. What an agent must know before reading a board or changing a number:
+
+- **`packages/engine/src/marketsV3/selectionV3.ts`** is now the selection policy. Two tracks — **Value** (odds 1.15–3.5, p ≥ 0.50, edge ≥ +1.5pp over the de-vigged fair, ≥2 corroborating sources, market margin ≤12%) and **Banker** (odds 1.15–1.45, p ≥ 0.78, edge ≥ +1.0pp, ≥3 corroborations, margin ≤10%) — replace the old fixed 2pp bar / 1.19 floor / SEAT-CARRY waivers. Rank key is `EV_ship × (1 + 0.05·C)`, Value ahead of Banker at an equal key.
+- **An Under signal pivots to Asian Handicap +0.5/+1.0** for the side a 10-component strength score favours. Unders never ship, but the Under is not simply vetoed to nothing — the pivot fires and its legs are priced and gated like any other.
+- **An unmeasurable market margin is flagged, not vetoed** (`MARGIN_UNKNOWN_FAILS_CLOSED = false`). DC/DNB rows quote one side of an outcome space whose partner price is never resolved, so their overround is not derivable — refusing those is what made every low-variance family structurally ineligible (384 of 392 golden candidates).
+- **`packages/engine/src/marketsV3/nullMap.ts`** is the absent-field census. It must be handed the **sidecar** object (`fx.rawScraped`), not the adapter's typed projection — the projection renames 3 stat blocks and drops 3 more, so reading sidecar names off it reported fields the feed delivers ~95% of the time as missing on *every* fixture. Absence is a map, not corruption and not a gap in the board.
+- **`pnpm replay:golden`** replays the whole selection path against the frozen 2026-10-02 capture (224 events, clock pinned at 08:57Z) — no network, no booking, no Telegram. `python -m pytest tools/test_golden_acceptance.py -q` scores the result against the independent reference model committed with the plan. Any claim that a selection change "improves the board" should be measured here, not asserted; before the harness existed every such claim was unfalsifiable.
+
+### The de-vig partner rule (silent when broken)
+
+The edge is always `model probability − the DE-VIGGED fair`. Three ways to get that wrong, all of which look like ordinary output:
+
+- **The partner is the other side of the SAME market.** Two-way pairs come from the canonical table `CATALOGUE_COMPLEMENT` (`packages/engine/src/marketsV3/oracleBetMarketEngine.ts:4575`) — `over25`↔`under25`, `ah_home_plus05`↔`ah_away_minus05`. Never hand-pair. Pairing `ah_home_plus05` (= 1X) with `ah_away_plus05` (= X2) — both cover the draw, so not complementary — manufactured a 38.3% margin on a book that charges 6.9%.
+- **A Double Chance trio sums to 2, not 1**, because each outcome is covered twice. Booksum `Σinv/2`, fair `2·invᵢ/Σinv`, margin `Σinv/2 − 1`. **Not** `(Σinv−1)/2`, which halves the overround: a real 6.8% margin read as **56.8%**, and every DC row was then refused by the 12%/10% margin bar for a phantom reason.
+- **Typed odds must be coerced to NUMBERS at the sidecar boundary.** SportyBet returns prices as JSON **strings** and the scraper stores them verbatim; a consumer that accepts only `typeof v === "number"` maps every typed odds block to `undefined` and every de-vig branch silently falls back to the **raw implied** probability `1/odds`. 25 of 27 golden rows priced their edge that way. Coerce at the boundary (`packages/runtime/src/oracleBetMarketSlate.ts`'s `num()`).
+
+**How to read a number**: a row with a **push** leg (DNB, whole-line AH) is not comparable to one without. `ev = p·odds − 1` overstates a push-capable row by exactly `p_push·(odds−1)`; one DNB leg shipped as the board's best row at a claimed +9.5% when the push-aware figure was **−21.4%**. The tell for a wrong partner or a wrong booksum is a margin far outside the book's real range — cross-check any two-way fair against a *different market expressing the same claim* ("AH Home +0.5" is DC 1X).
 
 **[2026-08-21, MERGED ENGINE]** The holistic layer (`scripts/analyze_bets.py`, RETIRED → `archive/analyze_bets.py.retired-2026-08-21`) and the deterministic ranker were merged into ONE engine: **`packages/engine/src/marketsV3/oracleBetMarketEngine.ts` — the "Oracle Bet Market & Deterministic Engine"**. One deterministic pass now produces everything: Dixon-Coles ensemble λ (with mandatory HFA 1.10 unless real venue-split data), de-vig, DQS, post-mortem gates G1–G7, A–E ranking + classification, Occam's-razor penalty, match-regime detection, insurance-market selection with the Under-goals ban, GEM/mispricing detection, cap-rate + direction-skew slate sanity gates, verdict table, and NO BET as a first-class outcome. Owner rules encoded: >150 scraped-markets depth floor, Under goals never recommended, 1X2 deprioritized to last resort.
 
@@ -34,9 +73,16 @@ cd ../..; python packages/runtime/scripts/render_top39_html.py 2026-08-07
 
 | Script | Role |
 |---|---|
-| `packages/engine/src/marketsV3/oracleBetMarketEngine.ts` | **THE merged engine** (single source of truth). Pure deterministic functions: `buildEnsembleLambda`, `marketProbFromLambda`, `computeDqs`, gates G1–G6, `rankMarket`, `detectRegime`, `analyzeFixture`, `runOracleBetMarketEngine`, plus the consolidated report producers `buildEngineGreenFlags`, `buildEngineAbsoluteSelection`, `buildEnginePanel`, the news-gating helpers `evaluateNewsIntel`/`applyNewsDqs`/`newsTierShift`, and the league-tier functions `leagueTier`/`isPriorityLeague`/`tierMinMarkets`. Enforces the Under ban, 1X2 deprioritization, implausible-edge cap (>12pp), min-edge bar (5pp), tiered top-league depth floors, and emits `slate.gapManifest` + `slate.fixtureReports`. |
-| `packages/runtime/scripts/top39_runner.mjs` | Date-parameterized consensus runner. Loads sidecar + optional targets, runs the merged engine in-process (`runOracleBetMarketSlate`), merges preselected targets into the engine pool by consensus, writes `.tmp/top39_final_{date}.json` in the renderer-compatible holistic shape (`selectedTop39` + `verdictTable` + `validationChecks`). |
+| `packages/engine/src/marketsV3/oracleBetMarketEngine.ts` | **THE merged engine** (single source of truth). Pure deterministic functions: `buildEnsembleLambda`, `marketProbFromLambda`, `computeDqs`, gates G1–G6, `rankMarket`, `detectRegime`, `analyzeFixture`, `runOracleBetMarketEngine`, plus the consolidated report producers `buildEngineGreenFlags`, `buildEngineAbsoluteSelection`, `buildEnginePanel`, the news-gating helpers `evaluateNewsIntel`/`applyNewsDqs`/`newsTierShift`, and the league-tier functions `leagueTier`/`isPriorityLeague`/`tierMinMarkets`. Enforces the Under ban, 1X2 deprioritization, implausible-edge cap (>12pp), min-edge bar (5pp), tiered top-league depth floors, and emits `slate.gapManifest` + `slate.fixtureReports`. Also owns `CATALOGUE_COMPLEMENT` (the de-vig partner table) and `marginOfMarket` (the per-market margin). |
+| `packages/engine/src/marketsV3/selectionV3.ts` | **Selection Policy v3** — the current selection: Value/Banker tracks, margin-aware equivalent-expression substitution, the Under→AH pivot, `S4_BOARD_CEILING = 39` never padded, kickoff lead time, v3 staking. `ORACLE_SELECTION_V3 = off\|shadow\|on`, default `on`. Every owner decision is one exported constant. |
+| `packages/engine/src/marketsV3/nullMap.ts` | Absent-field census + deep-line tail guard. Reads the sidecar object, not the adapter's typed projection. |
+| `packages/engine/src/core/` (`devig.ts`, `grid.ts`, `index.ts`) | The shared probability core: de-vig (power / Shin / proportional), the Dixon & Coles grid, and the market-anchored `blendProbability`. Mirrored by `tools/oracle_engine/core.py`; parity pinned from both sides off one committed fixture file. |
+| `packages/runtime/src/slipPolicy.ts` | **The 4 booking codes** — `buildBookingCodes(boardRows)` returns Full Board (≤39), Goals Only, DC Only, ACCA Builder (≤5 legs, ≤2 per league family, ≥+2% EV at ≥1.20, ≥3 qualifying or omitted-with-reason). No Under leg, no tail-guarded or kicked-off leg. `ORACLE_SLIP_POLICY`, default `on`. |
+| `packages/runtime/src/deliveryCaption.ts` | Builds the delivery caption as a pure function — all four codes beside the HTML, ≤1024 chars, dropping optional parts (never the codes) until it fits. `apps/worker/src/captionCodes.ts` merges the booked code strings back in afterwards. |
+| `packages/runtime/src/goldenReplay.ts` + `scripts/replay_golden.mjs` | The frozen 2026-10-02 capture + offline replay. `pnpm replay:golden` → `.tmp/replay/{date}/` (board, slips, summary, baseline). Nothing is booked or sent. |
+| `packages/runtime/scripts/top39_runner.mjs` | Date-parameterized consensus runner (manual path). Loads sidecar + optional targets, runs the merged engine in-process (`runOracleBetMarketSlate`), merges preselected targets into the engine pool by consensus, writes `.tmp/top39_final_{date}.json` in the renderer-compatible holistic shape (`selectedTop39` + `verdictTable` + `validationChecks`). |
 | `packages/runtime/scripts/render_top39_html.py` | Renders the styled dashboard from the runner's JSON to `.tmp/reports/oracle-top39-bets-{date}.html`. |
+| `tools/test_golden_acceptance.py` | The acceptance oracle — scores a replay board against the independent reference model committed in `docs/evidence/golden/2026-10-02/`. Run it before claiming a selection change is an improvement. |
 | `.tmp/top39_targets.json` | Optional preselected (fixture, market) list: `[["Home","Away","Market Label","kind",{"line":2.5}], ...]`. Kinds: `ou`, `ah`, `dc`, `dnb`, `weh`, `combo_away_or_over`, `combo_home_or_over`, `goal_bounds`, `bh_under15_no`, `h2_dc`. |
 
 ## The ranking math
@@ -98,11 +144,18 @@ Occam's razor theorizes that the +EV bet market with the least amount of variabl
 
 - **Variable-count penalty**: Among qualifying +EV markets, a market derived directly from the single λ distribution (1X2, DC, DNB, AH, O/U) scores higher than a multi-leg combo with correlated assumptions. The consensus score includes `(DQS/100)×3` but the ranker also subtracts `0.5pp per additional independent variable beyond the first` — this is the Occam's razor enforcement.
 - **Why it matters**: A de-vigged 1X2/DC/DNB/AH derived from one calibrated Poisson–DC λ distribution outranks a 3-leg combo (e.g., "Home AND Over 2.5 AND BTTS Yes") because the combo introduces conditional dependencies that inflate uncertainty without proportional edge gain.
-- **Implementation**: In `rankBetCandidates()`, after the initial sort, the top-39 tiered selection applies a "variable audit": any market whose rationale cites >2 independent data sources (e.g., "team A's form + weather + referee cards + news") gets a -1pp edge penalty. Markets citing 1 source (λ distribution derived) get 0 penalty.
+- **Implementation**: `rankBetCandidates()` is **retired** — the deterministic
+  ranker was merged into `oracleBetMarketEngine.ts` and that path was removed.
+  The variable audit now lives in `occamPenaltyFor(sourcesCited)`
+  (`oracleBetMarketEngine.ts:2526`), applied per candidate before ranking and
+  folded into the `overall` score. Selection Policy v3 sits on top of it and
+  applies its own equivalent-expression substitution, which is a different
+  mechanism: it swaps a candidate for another pricing the *same claim* rather
+  than penalising a multi-source one.
 
 ## Insurance-structured market focus
 
-The skill prioritizes "insurance-structured" markets — low-variance markets that provide downside protection while retaining positive expected value. The hard rule: **Under Goals is never proposed** (pivot to positive Asian Handicap instead, per issue #6).
+The skill prioritizes "insurance-structured" markets — low-variance markets that provide downside protection while retaining positive expected value. The hard rule: **Under Goals never ships**, and it does not simply veto to nothing either — an Under signal **pivots to Asian Handicap +0.5 / +1.0** for the side a 10-component strength score favours, and that pivot's legs are then priced and gated like any other candidate. (Owner ruling R4; implemented in `selectionV3.ts` S3.)
 
 ### Priority market family (ranked by structural safety):
 
@@ -283,15 +336,82 @@ When the engine identifies qualifying markets, the following insurance-market lo
 4. **If BTTS Yes qualifies** → vet through G3 (Heavy Superior veto) and the guardrails (Blowout Favorite check).
 5. **If no market hits the 75+ threshold** → return "Avoid / Insufficient Evidence" with the biggest risk itemized.
 
-## KL Kelly staking (v5.1, §7)
+## Staking (v5.1 §7, superseded by Selection v3 S6)
 
-Kelly staking is live — every surviving pick carries a real `optimizedKelly` stake (previously every pick reported 0.0% Kelly). The stake is computed from the final adjusted edge and odds, using the standard Kelly formula with a fractional Kelly cap (max 5% of bankroll per pick, adjustable via `ORACLE_KELLY_FRACTION` env var).
+Kelly staking is live — every surviving pick carries a real stake (previously every pick reported 0.0% Kelly). **The v3 numbers live in `selectionV3.ts` (`stakePctV3`), not in an env var**:
+
+| Track | Rule | Constant |
+|---|---|---|
+| Value | quarter-Kelly on `p_ship`, **capped at 2%** of bankroll | `S6_VALUE_KELLY_FRACTION = 0.25`, `S6_VALUE_STAKE_CAP_PCT = 2` |
+| Banker | flat **0.5%** | `S6_BANKER_STAKE_PCT = 0.5` |
+| An Under→AH pivot | **0.25%** until the shadow ledger carries n ≥ 50 | `S6_PIVOT_STAKE_PCT`, `S6_PIVOT_LEDGER_N` |
+
+`stakePctV3` deliberately does NOT multiply by the calibration `calibFactor`:
+the isotonic layer already moved `p`, so multiplying the stake by the same
+factor would count it twice. The drift guard stays an **alarm** (it logs the
+delta), never a multiplier. There is no `ORACLE_KELLY_FRACTION` env var — a
+reference to one in older docs is stale.
 
 ## Skill invocation
 
-- **Daily batch**: Runs automatically at 09:35 WAT via `apps/worker/src/oracleBetCandidates.ts`. The 07:00 WAT stats gap-fill (Deepseek/Cline chain) runs first to populate `.tmp/stats/{fixture_id}.json`.
+- **Daily batch**: Runs automatically at 09:35 WAT via `apps/worker/src/unifiedBatch.ts` → `runOracleBetCandidatesBatch()`. The 07:00 WAT stats gap-fill (Deepseek/Cline chain) runs first to populate `.tmp/stats/{fixture_id}.json`.
 - **Manual date analysis**: `cd packages/runtime; node scripts/top39_runner.mjs YYYY-MM-DD` then `python packages/runtime/scripts/render_top39_html.py YYYY-MM-DD`.
-- **Standing priorities (in order)**: (1) Honesty over volume — a thin or empty list is valid. (2) Low-variance markets with strong data support outrank higher-variance ones at comparable edge. (3) The market is the prior — edges are deviations you can defend with named data, and every candidate's probability is blended toward the de-vigged market price by `wModel` before it is gated, ranked, or staked.
+- **Measure a change**: `pnpm replay:golden` then `python -m pytest tools/test_golden_acceptance.py -q`.
+- **Standing priorities (in order)**: (1) Honesty over volume — a thin or empty list is valid, and **0 is a valid answer**. (2) Low-variance markets with strong data support outrank higher-variance ones at comparable edge. (3) The market is the prior — edges are deviations you can defend with named data, measured against the **de-vigged** price, never the raw implied.
+
+## Changelog
+
+- **2026-10-03 (review round)** — Full detail in the oracle-engine changelog. NO
+  BET on the board now keeps the banker track's −0.5% EV tolerance. A weak
+  or-side pick can no longer be re-ranked into a VL-7-banned BTTS row. Proxy xG
+  earns no forecastability or completeness credit. Goal Bounds "1-3+" prices as
+  team ≥ 1 goal (was 1–3 only). DNB / whole-line AH stakes use Kelly on the
+  win/push/lose split, not on P(win or push).
+- **2026-10-03** — Board-integrity fixes (branch `bugfix/oracle-audit-2026-10-03`; full
+  detail in `.claude/skills/oracle-engine/SKILL.md` changelog). The board pool is
+  now `boardPoolOf`. A fixture's protocol bans (VL-7 BTTS, VL-1 combos) and its
+  NO BET verdict now hold on the board as well as in the fixture report. Before
+  this, a `bttsBanned` fixture shipped BTTS No at #3. "Win Either Half" on the
+  book's underdog is vetoed when the model has flipped the favourite. The
+  recency λ tilt now reads the opponent's defence and is bounded to ±15%. Proxy
+  xG (`src: gismo-proxy*`) no longer earns "real xG" credit.
+- **2026-10-02** — Selection & Delivery overhaul, P0–P7 (branch
+  `feature/oracle-overhaul-p6-html-size`; rulings in `docs/PIPELINE_MAP.md` §3b,
+  measured table in `handoff.md` §0a). **Documentation only — no source file was
+  changed by this entry.** Frontmatter `description` rewritten: the board is no
+  longer described as "Top-39" without saying that **39 is a MAXIMUM, never a
+  quota** (fewer allowed, 0 allowed). New opening section carries the three
+  superseding facts: **39 is a maximum** (`SLATE_CEILING` / `BOARD_MAX_PICKS` /
+  `S4_BOARD_CEILING`, all `39`; the old `SLATE_CEILING = 50` is superseded),
+  **exactly 4 booking codes** (not 8 tickets, not 3 codes — `buildShadowSlip`
+  and the two 4-leg builders are deleted, and a code with no qualifying legs is
+  omitted-with-a-reason, never padded), and **Selection Policy v3** replacing
+  the old fixed bars with the Value/Banker tracks + the Under→AH pivot.
+  New "de-vig partner rule" section, because all three failure modes are
+  silent — they look like ordinary output: the partner is the other side of the
+  **same** market via `CATALOGUE_COMPLEMENT` (never hand-paired; the live
+  `ah_home_plus05`/`ah_away_plus05` mistake manufactured 38.3% on a 6.9% book);
+  a Double Chance trio sums to **2**, so booksum is `Σinv/2`, fair
+  `2·invᵢ/Σinv`, margin `Σinv/2 − 1` and **not** `(Σinv−1)/2` (which halved the
+  overround and reported a real 6.8% margin as 56.8%); and typed odds must be
+  coerced to **numbers** at the sidecar boundary because the feed returns JSON
+  strings and a `typeof === "number"`-only reader silently falls back to the raw
+  implied `1/odds` (25 of 27 golden rows). Also states the push rule: a DNB /
+  whole-line-AH row is not comparable to a row without a push leg — one shipped
+  at a claimed +9.5% EV whose push-aware figure was −21.4%.
+  Reusable-scripts table gained the modules the overhaul added
+  (`selectionV3.ts`, `nullMap.ts`, `core/`, `slipPolicy.ts`,
+  `deliveryCaption.ts`, `goldenReplay.ts`, `tools/test_golden_acceptance.py`).
+  **Three stale claims fixed**: the Under rule said "pivot per issue #6" and
+  omitted the pivot entirely — now states R4's actual behaviour (the pivot fires
+  and its legs are priced and gated); the Occam's-razor "Implementation" line
+  cited `rankBetCandidates()`, which is retired (the variable audit is
+  `occamPenaltyFor`, `oracleBetMarketEngine.ts:2526`); and the Kelly section
+  named an `ORACLE_KELLY_FRACTION` env var that **does not exist anywhere in the
+  codebase** — replaced with the real `stakePctV3` constants (Value quarter-Kelly
+  capped at 2%, Banker flat 0.5%, pivot 0.25% until n ≥ 50). Also added the
+  measurement command (`pnpm replay:golden` + the acceptance oracle) as the
+  answer to "does this change make the board better".
 
 ---
 **Audit available: Yes**

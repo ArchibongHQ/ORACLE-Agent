@@ -108,11 +108,13 @@ class TestEnrichPositiveRowPin:
         # production wraps the fetch in _bounded_sync(fn, timeout, default) —
         # execute fn synchronously so the transfermarkt row-path runs for real.
         monkeypatch.setattr(en, "_bounded_sync", lambda fn, timeout_s, default: fn())
-        monkeypatch.setattr(en, "_fetch_all_rss_feeds", lambda: {
+        # [2026-10-03] production passes a caller-owned dict the fetch fills, so
+        # a budget expiry keeps the feeds that loaded — the stub fills it too.
+        monkeypatch.setattr(en, "_fetch_all_rss_feeds", lambda out: out.update({
             "bbc_sport": [{"title": f"{hit_team} seal late win", "link": "http://x",
                            "pubDate": "Mon, 01 Jan 2024 00:00:00 GMT",
                            "description": f"{hit_team} news"}],
-        })
+        }) or out)
         # _DEDICATED_NEWS_FEEDS is emptied so the dedicated loop is a no-op;
         # _fetch_rss is stubbed to [] regardless so no feed fetch can escape
         # the sandbox even if a future edit re-adds a feed URL.
@@ -130,10 +132,10 @@ class TestEnrichPositiveRowPin:
 
         monkeypatch.setattr(en, "_run_browser_bounded", _fake_browser)
         monkeypatch.setattr(en, "_transfermarkt", type("TM", (), {
-            # production call is fetch_transfermarkt_batch(team_names) —
-            # single positional arg; the stub keeps that exact shape so the
-            # pin exercises the real call path, not a forgiving fake.
-            "fetch_transfermarkt_batch": staticmethod(lambda names: {}),
+            # production call is fetch_transfermarkt_batch(team_names, out=...)
+            # [2026-10-03] — the stub keeps that exact shape so the pin
+            # exercises the real call path, not a forgiving fake.
+            "fetch_transfermarkt_batch": staticmethod(lambda names, *, out, budget_s=None: out),
         })())
 
     def test_enrich_returns_positive_rows_and_writes_partition(self, tmp_path, monkeypatch):

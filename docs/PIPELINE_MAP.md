@@ -32,9 +32,54 @@ Recorded 2026-09-30:
 ## 3. Size numbers (F-01)
 
 - Telegram `sendDocument` cap: **50 MB**.
-- HTML split budget (`TELEGRAM_HTML_BUDGET_BYTES`): **45 MB**.
+- Telegram `sendDocument` **caption** cap: **1024 characters**.
+- HTML split budget (`TELEGRAM_HTML_BUDGET_BYTES`): **50 MB** ([2026-10-03]
+  owner ruling: the allowance IS the cap; was 45 MB with headroom).
+  Anything still over 50 MB after the `<details>`-boundary split is gzipped
+  by the sender (`gzipOversizePart` / worker fallback), never skipped.
+- HTML **design** budget (2026-10-02 owner ruling R3/§5 R2 of the overhaul plan):
+  **≤ 6 MB**, asserted in `tools/test_golden_acceptance.py`. The 2026-10-02 report
+  was 16–20 MB because every fixture's full catalogue was embedded twice.
+  **Status: the 50 MB build gate ([2026-10-03] owner ruling; was 8 MB — the 8 MB
+  gate is what left the 2026-10-03 14.4 MB card on disk with a stale QC file)
+  passes; the 6 MB design target is still missed and is reported as a target
+  miss rather than redefined into a pass.** What was removed was duplicate data; the residual is the per-fixture
+  stats and evaluated-markets rendering, which is reader-facing.
+- **Typed odds must survive the sidecar boundary as NUMBERS.** `sportybet`
+  returns prices as JSON strings and the scraper stores them verbatim, so any
+  consumer must coerce at the boundary. When this was missed, every de-vig
+  branch in the engine silently fell back to the raw implied probability and
+  25 of 27 shipped rows priced their edge against `1/odds`. See
+  `oracleBetMarketSlate.ts`'s `num()` and handoff §0a.
+
+- **The de-vig partner is the OTHER SIDE OF THE SAME MARKET.** Two rules that
+  look interchangeable and are not:
+  - *Two-way pair:* `over25`↔`under25`, `dnb_home`↔`dnb_away`,
+    `ah_home_plus05`↔`ah_away_minus05`. The canonical table is
+    `CATALOGUE_COMPLEMENT`; reuse it, never hand-pair.
+  - *Double-counting trio:* the DC trio (1X/12/X2) sums to **2**, not 1, because
+    each outcome is covered twice. Its booksum is `Σinv/2`, so the fair is
+    `2·invᵢ/Σinv` and the margin is `Σinv/2 − 1` — **not** `(Σinv−1)/2`, which
+    halves the overround and reported a real 6.8% margin as 56.8%.
+  Getting this wrong is silent and looks like an ordinary de-vig. The tell is a
+  margin far outside the book's real range; cross-check any two-way fair against
+  a *different market expressing the same claim* (AH Home +0.5 must agree with
+  DC 1X), which is how both bugs were caught.
 - xlsx budget: 1.8 MB (vestigial; spreadsheets no longer sent).
 - "59 MB" in three files was the REJECTED FILE SIZE on 2026-08-22, not the limit.
+
+## 3b. Board + booking invariants (2026-10-02 owner rulings)
+
+| ID | Rule | Where it lives |
+|---|---|---|
+| R1 | **39 is a MAXIMUM** daily picks. Never force or pad; fewer is allowed and 0 is allowed (NO-BET day). | `BOARD_MAX_PICKS` (top39Pipeline.ts), `SLATE_CEILING` (outputs.ts), `BOARD_MAX` (selectionV3) |
+| R2 | **Exactly 4 booking codes**: Full Board (≤39), Goals Only, DC Only (full-time 1X/12/X2), ACCA Builder (top 5 by EV). Singles and the two 4-leg builders are deleted. | `slipPolicy.ts` `buildBookingCodes` |
+| R3 | All four codes appear in the **Telegram caption** beside the HTML, plus the data-health line. Caption ≤ 1024 chars. | `deliveryCaption.ts`, `apps/worker/src/captionCodes.ts` |
+| R4 | Unders never ship, but an Under signal **pivots to AH +0.5 / +1.0** for the side a 10-component strength score favours. | `selectionV3.ts` (S3) |
+| R5 | Low-variance markets are **eligible with explicit parameters** (Value / Banker tracks), not blocked by five fixed filters. | `selectionV3.ts` (S1) |
+
+Measured with `pnpm replay:golden` against the frozen 2026-10-02 sidecar; scored
+by `tools/test_golden_acceptance.py`.
 
 ## 4. Cron table (WAT, `apps/worker/src/index.ts`)
 
@@ -63,6 +108,8 @@ Recorded 2026-09-30:
 - F-08: "matcher failure" framing wrong.
 - F-09: STRONGLY bar is a conjunction (>85 AND >0.65).
 - F-10: stale ticket names/ceiling in older plans (ceiling is 50; board ships max 39 per owner).
+- F-15: [2026-10-02, X20] "ceiling is 50" above is now WRONG — R1 fixes the board
+  ceiling at 39 and forbids padding. `SLATE_CEILING = 50` is superseded.
 - F-11: stale worktrees (6 pruned 2026-09-30; 2 retained with uncommitted work — see ledger).
 - F-12: Repo A is a separate git repository.
 - F-13: Top-5 by board position.

@@ -118,6 +118,7 @@ describe("mapMarket — Win Either Half", () => {
       sportyMarket: "Win Either Half",
       sportySelection: "Home",
       family: "half",
+      exact: { market: "Home Team to Win Either Half", outcome: "Yes" },
     });
   });
 
@@ -126,6 +127,20 @@ describe("mapMarket — Win Either Half", () => {
       sportyMarket: "Win Either Half",
       sportySelection: "Away",
       family: "half",
+      exact: { market: "Away Team to Win Either Half", outcome: "Yes" },
+    });
+  });
+});
+
+describe("[2026-10-03] engine Home/Away Win Either Half labels", () => {
+  it("maps to the real team markets with outcome Yes", () => {
+    expect(mapMarket("Away Win Either Half", null)?.exact).toEqual({
+      market: "Away Team to Win Either Half",
+      outcome: "Yes",
+    });
+    expect(mapMarket("Home Win Either Half", null)?.exact).toEqual({
+      market: "Home Team to Win Either Half",
+      outcome: "Yes",
     });
   });
 });
@@ -159,11 +174,13 @@ describe("mapMarket — catalog fallback (PR-15)", () => {
       sportyMarket: "Odd/Even",
       sportySelection: "Odd",
       family: "odd_even",
+      loose: true,
     });
     expect(mapMarket("Odd/Even", "Even")).toEqual({
       sportyMarket: "Odd/Even",
       sportySelection: "Even",
       family: "odd_even",
+      loose: true,
     });
   });
 
@@ -172,6 +189,7 @@ describe("mapMarket — catalog fallback (PR-15)", () => {
       sportyMarket: "Odd/Even",
       sportySelection: "Odd",
       family: "odd_even",
+      loose: true,
     });
   });
 
@@ -232,15 +250,23 @@ describe("mapMarket — DC&OU combos (2026-09-05 Phase 5, owner decision 2)", ()
     expect(m!.sportyMarket).not.toBe("1X2");
   });
 
-  it("falls back to the GOAL leg as ONE selection when the catalogue has no exact combo", () => {
-    // "Home or Over 2.5" has no catalogued combo outcome → the Over component
-    // as a single Over/Under selection, never a plain-DC substitute, never two legs.
-    const m = mapMarket("Combo", "Home or Over 2.5");
-    expect(m).not.toBeNull();
-    expect(m!.sportySelection).toBe("Over 2.5");
-    expect(m!.sportyMarket).toBe("Over/Under");
-    expect(m!.line).toBe(2.5);
-    expect(m!.family).toBe("goals_ou");
+  it("[2026-10-03] X or Over N binds its OWN market + Yes, never plain Over/Under", () => {
+    const cases = [
+      ["Home or Over 2.5", "Home Team or Over 2.5"],
+      ["Home Team or Over 2.5", "Home Team or Over 2.5"],
+      ["Away or Over 2.5", "Away or Over 2.5"],
+      ["Draw or Over 3.5", "Draw or Over 3.5"],
+    ] as const;
+    for (const [label, market] of cases) {
+      for (const m of [mapMarket(label, null), mapMarket("Combo", label)]) {
+        expect(m).toMatchObject({ sportyMarket: market, sportySelection: "Yes", family: "combo" });
+        expect(m?.sportyMarket).not.toBe("Over/Under");
+      }
+    }
+  });
+
+  it("[2026-10-03] unbindable combo is null, not a plain Over/Under substitute", () => {
+    expect(mapMarket("Combo", "Home or Under 2.5")).toBeNull();
   });
 
   it("exact combined market wins when the catalogue carries it (verbose cat too)", () => {
@@ -441,6 +467,7 @@ describe("[2026-09-08 — owner allowed-markets booking labels]", () => {
     expect(m?.sportyMarket).toBe("Goal Bounds");
     expect(m?.sportySelection).toBe("Away 1-3+");
     expect(m?.family).toBe("multigoals");
+    expect(m?.exact).toEqual({ market: "Goal Bounds - Away", band: { lo: 1, hi: 3 } });
     const home = mapMarket("Goal Bounds - Home 3-5", null);
     expect(home?.sportySelection).toBe("Home 3-5+");
   });

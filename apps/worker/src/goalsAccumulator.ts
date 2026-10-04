@@ -103,7 +103,9 @@ function scrapeFixtures(): Promise<number> {
   return runPythonScript(python, script, [], {
     cwd: ROOT,
     retryOnNetworkError: true,
-    timeoutMs: 25 * 60 * 1000,
+    // [2026-10-03] 25 → 40 min, matching dailyAcquisition.ts's ACQUIRE_PY_TIMEOUT_MS
+    // (must exceed scrape_fixtures.py's 1200s enrich budget + listing).
+    timeoutMs: 40 * 60 * 1000,
   }).then(({ err, stdout, stderr }) => {
     if (stdout) process.stdout.write(stdout);
     if (stderr) process.stderr.write(stderr);

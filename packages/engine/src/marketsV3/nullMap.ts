@@ -10,6 +10,33 @@
  *     evidence base is actually present", answerable from the delivered
  *     artifact instead of by re-reading 300 payloads.
  *
+ *  WHICH OBJECT THE MAP READS [X1 2026-10-02 — the audited-the-wrong-object fix]
+ *  --------------------------------------------------------------------------
+ *  The field NAMES in `NULL_MAP_FIELDS` are the SIDECAR's own stat-block names.
+ *  The map must therefore be handed a sidecar-keyed stats blob. Two shapes are
+ *  accepted, both already on the engine fixture, and both are unwrapped by
+ *  `statBlocks()` below:
+ *
+ *    · `fx.rawScraped` — the verbatim scraper detail (`{eventId, odds, stats,
+ *      statscoverage}`), the same input `dataConsumption.ts` reads via its own
+ *      `statsOf()`; every audited key is present verbatim. THIS IS THE COMPLETE
+ *      OBJECT and the one the census must be given.
+ *    · `fx.stats` — the adapter's TYPED PROJECTION of it, which is lossy: three
+ *      blocks are renamed and three more are never forwarded at all (see
+ *      `TYPED_FIELD_ALIASES` and the note on it).
+ *
+ *  Before this fix the map was handed `fx.stats` only and read sidecar names
+ *  from it, so every renamed block and every un-forwarded block was reported
+ *  ABSENT for every fixture: the 2026-10-02 golden replay claimed
+ *  `recentGoals` / `scoringConceding` / `recentMatchDetails` absent 206/206
+ *  when the sidecar itself carries them on 216 / 203 / 216 of 224 events. A
+ *  census that reports a field the feed delivers ~95% of the time as missing
+ *  for EVERY fixture is measuring the plumbing, not the feed — the X1 defect.
+ *
+ *  Presence is now resolved across every stats container the caller supplies,
+ *  under each field's sidecar name and its typed alias, so either object yields
+ *  a census of the FEED instead of a census of the plumbing.
+ *
  *  2. TAIL GUARD — the prompt's Step 6 variance surcharge. A deep goal line
  *     priced off a FALLBACK λ with NO real xG support is not a value bet, it is
  *     the Poisson tail's disagreement with the book: post-mortem F1 measured
@@ -79,7 +106,9 @@ export function resolveNullMapConfig(): { mode: NullMapMode } {
 // ── the null map ─────────────────────────────────────────────────────────────
 
 /** The granular groups the map audits. Keys are the sidecar's own stat-block
- *  names, so the census reads like the scrape it describes. */
+ *  names, so the census reads like the scrape it describes — and they are
+ *  resolved against a sidecar-keyed blob (see `statBlocks` /
+ *  `TYPED_FIELD_ALIASES` below), NOT blindly against `fx.stats`. */
 export const NULL_MAP_FIELDS: readonly string[] = [
   "xg",
   "goals",
@@ -112,24 +141,79 @@ function present(v: unknown): boolean {
   return false;
 }
 
+/** Sidecar stat-block name → the name the adapter gives it on `fx.stats`.
+ *
+ *  `toOracleEngineFixture` (runtime/src/oracleBetMarketSlate.ts) projects the
+ *  sidecar's stats down to the engine's typed fixture and RENAMES three blocks
+ *  on the way: `recentMatchDetails`→`recentMatches` (through `screenMatchDetails`),
+ *  `recentCorners`→`corners`, `disciplinary`→`cards`. Reading the sidecar name
+ *  off the projection misses all three (the X1 defect).
+ *
+ *  TWO audited blocks have NO typed counterpart at all: `recentGoals` and
+ *  `scoringConceding` are consumed via `fx.rawScraped` and are simply not
+ *  forwarded into `fx.stats`. No alias can invent them — a caller that supplies
+ *  only the typed projection genuinely cannot show them, and this module says so
+ *  (ABSENT) rather than pretending otherwise. Hand it `fx.rawScraped` and they
+ *  resolve. `lineup` is the same case: scraped, never projected. */
+const TYPED_FIELD_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  recentMatchDetails: ["recentMatches"],
+  recentCorners: ["corners"],
+  disciplinary: ["cards"],
+};
+
+/** Every stats container worth auditing for one fixture, most general first.
+ *
+ *  Accepts EITHER a sidecar-keyed blob (whose stat blocks may sit under its own
+ *  `stats` key — `fx.rawScraped`'s shape, identical to `dataConsumption.ts`'s
+ *  `statsOf()`) OR a flat block map (the merged `stats` object itself, or the
+ *  engine's typed projection). Both are kept rather than one being preferred,
+ *  mirroring that module's "sources each field from BOTH locations defensively":
+ *  the outer object is where a sidecar block can live when `stats` is null, and
+ *  the inner one is where every block lives when it is not. */
+function statBlocks(stats: unknown): readonly Record<string, unknown>[] {
+  const outer = isObj(stats) ? stats : undefined;
+  if (outer == null) return [];
+  const inner = outer["stats"];
+  return isObj(inner) ? [outer, inner] : [outer];
+}
+
+/** Is one audited field present-and-non-empty under its sidecar name OR under
+ *  the adapter's typed name for it? */
+function fieldPresent(field: string, blocks: readonly Record<string, unknown>[]): boolean {
+  if (blocks.some((b) => present(b[field]))) return true;
+  const aliases = TYPED_FIELD_ALIASES[field];
+  if (aliases == null) return false;
+  return aliases.some((alias) => blocks.some((b) => present(b[alias])));
+}
+
+/** The blocks that count as a granular goals source. Named once so the census
+ *  and this predicate can never drift apart. */
+const GOALS_SOURCE_FIELDS: readonly string[] = ["goals", "recentGoals", "recentMatchDetails", "xg"];
+
 /** True when the fixture carries ANY granular goals source — the prompt's Step
  *  2.2 coverage-gate question ("analyze only fixtures with ≥1 granular goals
  *  source"), answered from one place so the null map and any future floor read
  *  the same definition. Season scoring, recent goals, screened MD boxes and
- *  real xG all count; a league baseline or a market-implied λ does not. */
+ *  real xG all count; a league baseline or a market-implied λ does not.
+ *  Reads the same union as the census (sidecar blob or typed projection). */
 export function hasGranularGoalsSource(stats: unknown): boolean {
-  const st = isObj(stats) ? stats : {};
-  return (
-    present(st.goals) || present(st.recentGoals) || present(st.recentMatchDetails) || present(st.xg)
-  );
+  const blocks = statBlocks(stats);
+  return GOALS_SOURCE_FIELDS.some((f) => fieldPresent(f, blocks));
 }
 
 export interface NullMapFixture {
   key: string;
   fixture: string;
   league: string;
-  /** The engine fixture's own stats block (duck-typed: this module must not
-   *  import the engine's fixture type, which imports it). */
+  /** The stats blob to audit. Duck-typed: this module must not import the
+   *  engine's fixture type, which imports it.
+   *
+   *  [X1] Either shape is accepted and both are read: the sidecar-keyed detail
+   *  (`fx.rawScraped` — `fx.rawScraped.stats` is unwrapped automatically) or the
+   *  engine's typed projection (`fx.stats` — the renamed blocks resolve through
+   *  `TYPED_FIELD_ALIASES`; `recentGoals` / `scoringConceding` / `lineup` do not
+   *  exist in it at all and are honestly reported ABSENT). Pass
+   *  `fx.rawScraped` for a census of the FEED rather than of the plumbing. */
   stats: unknown;
   /** True when the fixture carries ANY granular goals source — the coverage
    *  gate's own question, answered here so the census can state it once. */
@@ -174,10 +258,10 @@ export interface NullMapReport {
  *  on the per-fixture analysis (the mdScreen pattern) and the slate can
  *  aggregate the stamped rows — one derivation, two consumers. */
 export function buildNullMapRow(fx: NullMapFixture): NullMapFixtureRow {
-  const st = isObj(fx.stats) ? fx.stats : {};
+  const blocks = statBlocks(fx.stats);
   const missing: string[] = [];
   for (const field of NULL_MAP_FIELDS) {
-    if (!present(st[field])) missing.push(field);
+    if (!fieldPresent(field, blocks)) missing.push(field);
   }
   const presentCount = NULL_MAP_FIELDS.length - missing.length;
   return {

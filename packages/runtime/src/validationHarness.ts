@@ -64,6 +64,16 @@
  *   FAIL     BOARD-scope failure (V-1 tally divergence / status mix / required
  *            checklist) ⇒ the counting itself is suspect, so the whole board is
  *            withheld — a clean row cannot be trusted when the counter is broken.
+ *
+ * PRE-FINAL VALIDATION (2026-10-03 X5 — "a ❌ that only decorates the report is
+ * a report card, not a gate"): the engine's Pre-Final Validation checklist
+ * (`slate.validationChecks` → the card's "Pre-Final Validation" panel) used to
+ * be read ONLY by the renderer, so a ❌ shipped with every offending row still
+ * on the board. It is now a GATE input: each failing check becomes a
+ * `HarnessCheck` and inherits this module's blast-radius law, so the pipeline
+ * withholds the offending rows (row scope) or the whole board (board scope).
+ * See the PRE-FINAL gate block below for the scope classification, the
+ * attribution rule and the stated GAP.
  */
 
 import { existsSync, readFileSync } from "node:fs";
@@ -210,7 +220,8 @@ function deltaPpIndep(odds: number, token: string): number | null {
  * Returns null when there is no stats blob to derive from (V-1 SKIPPED).
  */
 export function rederiveConfluence(
-  raw: Record<string, unknown> | null | undefined
+  raw: Record<string, unknown> | null | undefined,
+  league = ""
 ): RederivedCounters | null {
   if (!raw || typeof raw !== "object") return null;
   const st = statsOfIndep(raw);
@@ -338,7 +349,13 @@ export function rederiveConfluence(
   // packages/engine/test/matchPlausibility.test.ts.
   {
     const rmdRaw = st["recentMatchDetails"] as MdScreenInput | undefined;
-    const screened = screenMatchDetails(rmdRaw ?? null);
+    // [2026-10-03 overhaul X15] PARITY PAIR with
+    // packages/engine/src/marketsV3/dataConsumption.ts. Both must screen the same
+    // boxes or V-1 diverges from the engine it is re-deriving — and a V-1
+    // mismatch on clean data is itself reported as a defect. `league` is a
+    // parameter rather than read from the blob because `recentMatchDetails`
+    // carries only {home, away}.
+    const screened = screenMatchDetails(rmdRaw == null ? null : { ...rmdRaw, league });
     const rmd: {
       home?: Array<{ gf?: number; htGf?: number | null }>;
       away?: Array<{ gf?: number; htGf?: number | null }>;
@@ -503,6 +520,11 @@ export interface HarnessSample {
   engine: { goals: number; fh: number; corners: number; suppression: number };
   /** The fixture's raw scraped detail (null ⇒ V-1 SKIPPED for this sample). */
   rawStats: Record<string, unknown> | null;
+  /** [2026-10-03 overhaul X15] The fixture's league, needed by the plausibility
+   *  screen's senior's-vs-youth/women carve-out. `recentMatchDetails` carries
+   *  only {home, away}, so it cannot be recovered from `rawStats`. Absent ⇒
+   *  `UNKNOWN`, which keeps the screen fail-open rather than guessing. */
+  league?: string;
 }
 
 export interface HarnessRow {
@@ -535,6 +557,12 @@ export interface HarnessRow {
    *  the pipeline stamps false and the harness verifies the stamp. Absent ⇒
    *  treated as clean (pre-stamp rows). */
   divergenceSeated?: boolean;
+  /** [2026-10-03 X5] This row's CORE SIDE, stamped by the pipeline with the
+   *  engine's own `sideOfMarket(marketType)` — the same law the slate's
+   *  side-skew census counts with, so the Pre-Final flood attribution can
+   *  name the offending rows instead of guessing. Absent ⇒ "neutral"
+   *  (pre-stamp rows), which makes any count reconciliation fail closed. */
+  side?: "home" | "away" | "neutral";
 }
 
 export interface HarnessChecklist {
@@ -572,6 +600,11 @@ export interface HarnessInput {
     matched: number;
     mismatched: number;
     candidateLegsChecked: number;
+    /** [2026-10-03] Total legs the census examined across BOTH populations
+     *  (typed fixed-key + shipped candidates). `matched`/`mismatched` span both,
+     *  so this - not `candidateLegsChecked` - is their bound. Absent on older
+     *  callers, which fall back to the candidate-only count. */
+    legsChecked?: number;
   };
   /** [EP2-3 V-DIV] The divergence-report claim for this board (ranked table +
    *  blind-spot lists + the bars that tag them). Absent ⇒ V-DIV SKIP. */
@@ -600,6 +633,23 @@ export interface HarnessInput {
   };
   /** [EP2-3 V-NULL] True when ORACLE_TAIL_XG_GUARD=on. Absent ⇒ false. */
   tailGuardOn?: boolean;
+  /** [2026-10-03 X5] The engine's Pre-Final Validation checklist verbatim
+   *  (`slate.validationChecks` — `Record<name, pass/fail>`). Absent ⇒ the
+   *  checklist is not computed this run (never a guessed PASS, never a
+   *  fabricated ❌). A failing entry becomes a gate check, classified
+   *  row/board by `preFinalCheckScope`. */
+  preFinalValidation?: Record<string, boolean>;
+  /** [2026-10-03 X5] The side census the side-skew tripwire is computed from
+   *  (`slate.sanityGates`). This is the EVIDENCE a side-flood failure is
+   *  attributed from: which side flooded + the exact row counts. Absent ⇒ a
+   *  side-flood ❌ cannot name its rows (a stated GAP ⇒ board scope, never a
+   *  guess). */
+  preFinalSideCensus?: {
+    sideSkew: number;
+    sideSkewTripped: boolean;
+    sideAwayCount: number;
+    sideHomeCount: number;
+  };
 }
 
 export interface HarnessResult {
@@ -624,6 +674,14 @@ export interface HarnessResult {
   quarantinedRowIds: string[];
   /** True in live mode: the quarantined rows are withheld from the board. */
   quarantineEnforced: boolean;
+  /** [2026-10-03 X5] The Pre-Final Validation gate outcome — present iff the
+   *  engine shipped a checklist. Every failing check is listed here with its
+   *  classification, so an unattributable failure is a STATED gap on the
+   *  artifact rather than a silent whole-board withhold. */
+  preFinal: {
+    /** Every failing check name + the row it implicated, in report order. */
+    failures: Array<{ check: string; scope: "row" | "board"; rowIds: string[]; detail: string }>;
+  };
 }
 
 /** Even-spacing deterministic sample of up to `n` items (no RNG — re-runs
@@ -646,6 +704,165 @@ export function extractPriceCatalogue(detailJson: string): string[] {
   return [...new Set(tokens.map((t) => String(parseFloat(t))))];
 }
 
+// ── [2026-10-03 X5] Pre-Final Validation gate ─────────────────────────────────
+// The engine's slate carries TWO independent validation layers, and X5 is the
+// finding that only ONE of them could ever prevent anything:
+//
+//   · validationHarness (this file) — the post-slate harness. Always gated.
+//   · slate.validationChecks — the "Pre-Final Validation" checklist the card
+//     renders as ✅/❌. Until X5 it was REPORT-ONLY: a ❌ decorated the panel
+//     and every offending row still shipped, so it was a report card.
+//
+// The checklist is `Record<name, pass/fail>` — 12 slate-level claims, no row
+// identity anywhere in the shape. That single fact decides the blast radius:
+//
+//   ROW-level   "Side picks data-backed (no single-side flood)". A failure
+//               implicates the rows on the FLOODING side, and the census that
+//               tripped it (slate.sanityGates: sideAwayCount / sideHomeCount)
+//               names that side exactly. So the offending rows are DERIVED
+//               from the check's own evidence — never guessed.
+//   BOARD-level  "Fixture, date, time, status confirmed", "All sources
+//               genuine (no hallucinations)", "Duplicates removed, counted by
+//               evidence events", "Numerical conflicts reconciled with
+//               precedence rule", "Goal distribution reproducible &
+//               mathematically consistent", "All markets derived from same
+//               underlying λ", "No post-hoc cherry-picking", "Model-market
+//               differential & EV calculated correctly", "Recommendation
+//               classification follows normalized scoring rule", "No fabricated
+//               information or unsupported precision", "Under-goals ban enforced
+//               (no Under recommended)".
+//
+//               Decided by their own claim text: every one of them is a
+//               statement about the slate as a whole (fixture identity, source
+//               honesty, the λ/EV maths, the scoring rule, the under-ban). None
+//               of them points at a row, so a failure cannot be attributed to
+//               one. These are also constant-`true` literals in the engine today,
+//               so in practice only the side-flood check can fire.
+//
+// A board-scope failure with no row attribution is the honest GAP: the audit's
+// demand is that the offending rows be blocked, and guessing which rows were
+// bad is worse than saying so. So the harness WITHHOLDS THE WHOLE BOARD and
+// says exactly why (`attribution: "none"` + the check's own name + detail), and
+// `preFinal.failures` publishes the gap on the artifact. It is never a silent
+// partial withhold pretending to be a row-level quarantine.
+
+/** The side of a board row, defaulted to neutral when the stamp is absent —
+ *  matches the harness's other optional stamps (absent ⇒ treated as clean). */
+function sideOf(r: { side?: "home" | "away" | "neutral" }): "home" | "away" | "neutral" {
+  return r.side ?? "neutral";
+}
+
+/** Every Pre-Final check that is ROW-scoped. Explicit and closed: a check NOT
+ *  named here is board-scoped (fail-closed), so a new/renamed engine check can
+ *  never silently inherit a partial quarantine it has no evidence for. */
+const ROW_SCOPED_PRE_FINAL = new Set(["Side picks data-backed (no single-side flood)"]);
+
+/** One Pre-Final check + the rows it implicates, and WHY. */
+export interface PreFinalFailure {
+  /** The engine's own checklist name — quoted verbatim so the card and the
+   *  payload can name the exact failing claim. */
+  check: string;
+  scope: "row" | "board";
+  /** Row identities implicated. Empty for a board-scope failure and for a
+   *  row-scoped check whose evidence could not name its rows. */
+  rowIds: string[];
+  /** Human reason, quoted onto every quarantined row it implicates. */
+  detail: string;
+  /** "row" ⇒ rowIds names the offending rows. "none" ⇒ the failure carries no
+   *  row identity (board scope, fail-closed) — the GAP, stated. */
+  attribution: "row" | "none";
+}
+
+export interface PreFinalGateInput {
+  /** The engine checklist, verbatim (`slate.validationChecks`). */
+  checks: Record<string, boolean> | undefined;
+  /** The side census the flood check is computed from (`slate.sanityGates`).
+   *  Absent ⇒ a side-flood failure cannot be attributed. */
+  sideCensus?: {
+    sideSkew: number;
+    sideSkewTripped: boolean;
+    sideAwayCount: number;
+    sideHomeCount: number;
+  };
+  /** The board rows, carrying their `side` stamp, in board order. */
+  rows: HarnessRow[];
+}
+
+/** The rows a side-flood failure implicates: every side row on the FLOODING
+ *  side, derived from the census the check itself tripped on. The engine's
+ *  own tripwire (sideSkew > 0.7 over ≥8 side rows) is the evidence; this
+ *  returns `[]` when the census is absent/unreadable or its own tripwire flag
+ *  disagrees, because then the offending set is unknowable, not empty. */
+export function sideFloodOffenders(input: PreFinalGateInput): {
+  rowIds: string[];
+  side: "home" | "away" | null;
+} {
+  const c = input.sideCensus;
+  if (!c) return { rowIds: [], side: null };
+  const away = c.sideAwayCount;
+  const home = c.sideHomeCount;
+  if (!Number.isFinite(away) || !Number.isFinite(home) || away < 0 || home < 0) {
+    return { rowIds: [], side: null };
+  }
+  const floodSide = away > home ? "away" : home > away ? "home" : null;
+  if (floodSide == null) return { rowIds: [], side: null };
+  const rowIds = input.rows.filter((r) => sideOf(r) === floodSide).map((r) => r.rowId);
+  return { rowIds, side: floodSide };
+}
+
+/** Turn the engine's Pre-Final checklist into gate failures. Every failing
+ *  check is returned — none is dropped, and none is downgraded to a note. */
+export function runPreFinalGate(input: PreFinalGateInput): PreFinalFailure[] {
+  const checks = input.checks;
+  if (checks == null) return [];
+  const out: PreFinalFailure[] = [];
+  for (const [name, ok] of Object.entries(checks)) {
+    if (ok) continue;
+    if (ROW_SCOPED_PRE_FINAL.has(name)) {
+      const { rowIds, side } = sideFloodOffenders(input);
+      if (side != null && rowIds.length > 0) {
+        const census = input.sideCensus;
+        out.push({
+          check: name,
+          scope: "row",
+          rowIds,
+          attribution: "row",
+          detail:
+            `single-side flood: ${census?.sideAwayCount ?? 0} away / ` +
+            `${census?.sideHomeCount ?? 0} home of the slate's side-bearing rows ` +
+            `(skew ${(census?.sideSkew ?? 0).toFixed(2)}) — the ${side.toUpperCase()} side is ` +
+            `over-represented, so those ${rowIds.length} row(s) are not data-backed`,
+        });
+        continue;
+      }
+      // GAP (stated, never guessed): the check failed but the evidence that
+      // names its rows is absent ⇒ whole board, fail-closed, reason on record.
+      out.push({
+        check: name,
+        scope: "board",
+        rowIds: [],
+        attribution: "none",
+        detail:
+          "single-side flood tripped but the side census is absent or unreadable, " +
+          "so the offending rows cannot be identified — board withheld (fail-closed)",
+      });
+      continue;
+    }
+    // Board-level claim, or a row-scoped claim whose evidence is missing. The
+    // checklist carries no row identity for it, so no rows can be named.
+    out.push({
+      check: name,
+      scope: "board",
+      rowIds: [],
+      attribution: "none",
+      detail:
+        `slate-level pre-final claim "${name}" failed — it carries no row identity, ` +
+        `so no offending row can be named; board withheld (fail-closed)`,
+    });
+  }
+  return out;
+}
+
 export function runValidationHarness(input: HarnessInput): HarnessResult {
   const checks: HarnessCheck[] = [];
   const v1mismatches: string[] = [];
@@ -654,7 +871,7 @@ export function runValidationHarness(input: HarnessInput): HarnessResult {
 
   // ── V-1 two-path tally re-run ──
   for (const s of input.samples) {
-    const derived = rederiveConfluence(s.rawStats);
+    const derived = rederiveConfluence(s.rawStats, s.league ?? "");
     if (derived == null) {
       v1skipped++;
       continue;
@@ -833,7 +1050,7 @@ export function runValidationHarness(input: HarnessInput): HarnessResult {
       pi.matched >= 0 &&
       pi.mismatched >= 0 &&
       Number.isInteger(pi.candidateLegsChecked) &&
-      pi.matched + pi.mismatched <= pi.candidateLegsChecked;
+      pi.matched + pi.mismatched <= (pi.legsChecked ?? pi.candidateLegsChecked);
     if (!tolOk || !countsOk) {
       checks.push({
         code: "V-PI-CENSUS",
@@ -1098,16 +1315,57 @@ export function runValidationHarness(input: HarnessInput): HarnessResult {
     });
   }
 
+  // ── [2026-10-03 X5] Pre-Final Validation checklist → GATE checks ──────────
+  // Previously the checklist only reached the renderer, so a ❌ shipped with
+  // every offending row still on the board. Each failing check becomes a
+  // HarnessCheck and inherits the blast-radius law below: the rows it implicates
+  // are quarantined (row scope) or the whole board is withheld (board scope).
+  const preFinalFailures = runPreFinalGate({
+    checks: input.preFinalValidation,
+    ...(input.preFinalSideCensus ? { sideCensus: input.preFinalSideCensus } : {}),
+    rows: input.rows,
+  });
+  for (const f of preFinalFailures) {
+    // Row scope: ONE check per implicated row, so each quarantined row carries
+    // its own reason naming the failing check (a row listed with no stated
+    // reason is a bug — see QuarantineEntry.reasons below).
+    if (f.scope === "row") {
+      for (const rowId of f.rowIds) {
+        checks.push({
+          code: "PF-PRE-FINAL",
+          ok: false,
+          scope: "row",
+          rowId,
+          detail: `${f.check} — ${f.detail}`,
+        });
+      }
+      continue;
+    }
+    checks.push({
+      code: "PF-PRE-FINAL",
+      ok: false,
+      // Board scope: the claim carries no row identity ⇒ fail closed.
+      scope: "board",
+      detail: `${f.check} — ${f.detail}`,
+    });
+  }
+
   const failed = checks.filter((c) => !c.ok);
   // [2026-09-17 E10b — QUARANTINE rollout] Split the failures by blast radius:
   // board-scope ⇒ fail-closed (counting suspect / required gate missing);
   // row-scope ⇒ withhold THAT row, ship the rest of the board.
   const boardFailures = failed.filter((c) => c.scope !== "row");
-  const rowFailures = failed.filter((c) => c.scope === "row");
+  // [2026-10-03 X5] A row-scope failure that names NO row is not a quarantine —
+  // it is an unattributable failure, which fails the whole board closed. Without
+  // this, `c.detail` (below) would invent a synthetic rowId from the message
+  // text and ship a board with an un-removable phantom quarantine entry.
+  const rowFailures = failed.filter((c) => c.scope === "row" && c.rowId != null);
+  const unattributedRowFailures = failed.filter((c) => c.scope === "row" && c.rowId == null);
+  const boardBlocked = boardFailures.length > 0 || unattributedRowFailures.length > 0;
   const rowById = new Map(input.rows.map((r) => [r.rowId, r]));
   const grouped = new Map<string, QuarantineEntry>();
   for (const c of rowFailures) {
-    const id = c.rowId ?? c.detail;
+    const id = c.rowId as string;
     let e = grouped.get(id);
     if (!e) {
       const r = c.rowId != null ? rowById.get(c.rowId) : undefined;
@@ -1125,8 +1383,15 @@ export function runValidationHarness(input: HarnessInput): HarnessResult {
     e.reasons.push(c.detail);
   }
   const quarantine = [...grouped.values()];
-  const boardBlocked = boardFailures.length > 0;
   const enforce = input.enforce ?? input.v3Blocking;
+  // [2026-10-03 X5] A quarantined row with no reason is a bug, so the reason
+  // strings are asserted non-empty here rather than trusted downstream: every
+  // entry's reasons must quote at least one failing check's detail.
+  for (const q of quarantine) {
+    if (q.reasons.length === 0) {
+      q.reasons.push("quarantined by the validation harness (reason not recorded)");
+    }
+  }
   const vPiSummary = checks.find((c) => c.code === "V-PI");
   const vDivSummary = checks.find((c) => c.code === "V-DIV");
   const vNullSummary = checks.find((c) => c.code === "V-NULL");
@@ -1154,6 +1419,14 @@ export function runValidationHarness(input: HarnessInput): HarnessResult {
     quarantine,
     quarantinedRowIds: quarantine.map((q) => q.rowId),
     quarantineEnforced: enforce,
+    preFinal: {
+      failures: preFinalFailures.map((f) => ({
+        check: f.check,
+        scope: f.scope,
+        rowIds: f.rowIds,
+        detail: f.detail,
+      })),
+    },
   };
 }
 

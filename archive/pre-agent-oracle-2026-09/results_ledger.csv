@@ -1,0 +1,7 @@
+date,fixture,league,market,price,model_prob,ev_pct,stake_units,decision,engine_status,ledger_note
+2026-09-24,Ironi Modiin v FC Ashdod,National League (ISR),Over 2.5,1.77,0.674,19.3,0.5,PLAY-CORE,silent (engine pick FH O0.5),lambda 3.47 data/mkt 3.93/2.79
+2026-09-24,Maccabi Herzliya v Hapoel Kiryat Yam,National League (ISR),Over 2.5,1.76,0.662,16.5,0.5,PLAY-CORE,aligned-not-on-market (engine O1.5 blocked by 1.30 floor),lambda 3.41 data/mkt 3.83/2.80
+2026-09-24,Hapoel Acre v Hapoel Afula,National League (ISR),Over 2.5,1.71,0.653,11.7,0.5,PLAY-CORE,corroborated direction (engine DC12 @1.23 blocked by floor),lambda 3.36 data/mkt 3.98/2.87
+2026-09-24,Serbia v Bulgaria,UEFA Nations League,Under 2.5,1.95,0.569,11.0,0.5,PLAY-SECONDARY,silent (not analyzed by engine),under-ban suspended: +9.1pp vs devigged 47.9%
+2026-09-24,CD Everton Vina del Mar v Universidad de Chile,Copa Chile,Home Over 0.5,1.32,0.800,5.6,0.5,PLAY-SECONDARY,corroborated (engine reserve #12 +4.0%),team lambda 1.61 post cup/corner gates
+2026-09-24,SM Caen v FC Rouen,National (FRA),Under 2.5,1.95,0.664,29.5,0.25,PLAY-SECONDARY (halved),contradicted-by-policy (engine under-ban),trap-tag conflict documented; divergence +18.1pp

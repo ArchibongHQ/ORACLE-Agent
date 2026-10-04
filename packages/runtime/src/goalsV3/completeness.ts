@@ -25,7 +25,7 @@
  *
  *  Pure, synchronous — enrichment state arrives via the `enrich` param. */
 
-import type { V3PenaltyFlags } from "@oracle/engine";
+import { isRealXgSide, type V3PenaltyFlags } from "@oracle/engine";
 import type { SportyBetEventDetail } from "../selectFixtures.js";
 import { avgConceded, avgScored } from "../selectGoals.js";
 
@@ -154,7 +154,10 @@ export function scoreCompleteness(
   // ── Critical / valuable tiers (30) ────────────────────────────────────────
   const xgH = stats?.xg?.home;
   const xgA = stats?.xg?.away;
-  const hasXg = xgH?.xgf != null && xgA?.xgf != null;
+  // [2026-10-03 review R5] Proxy xG (src gismo-proxy*) is a function of the
+  // season goals already scored above — it must not earn the 10-pt xG weight
+  // or clear the §4.2 xgMissing penalty. Untagged legacy rows stay real.
+  const hasXg = isRealXgSide(xgH) && isRealXgSide(xgA);
   const xgSrcs = [xgH?.src, xgA?.src].filter((s): s is string => typeof s === "string");
   // Estimated when AI-Mode-sourced OR when the xGA half is a league-mean fill
   // (build_xg_table.py xgaSrc tag) — either way the softer §4.2 penalty applies.

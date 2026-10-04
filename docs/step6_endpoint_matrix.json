@@ -20,10 +20,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "flexiblebet",
-        "getOddsKey"
-      ],
+      "fragments": ["flexiblebet", "getOddsKey"],
       "status": "SCRAPED",
       "decision": "deliberate-unused",
       "decisionReason": "odds-key plumbing for booking/odds-refresh (fetch_sportybet_api.py, refresher_odds_delta.py, apps/booking); prices reach the engine via the captured fr-market-row catalogue, never this API",
@@ -46,10 +43,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "sportybet-78d53",
-        "installations"
-      ],
+      "fragments": ["sportybet-78d53", "installations"],
       "status": "SCRAPED",
       "decision": "deliberate-unused",
       "decisionReason": "device/push-registration config \u2014 no football data, no engine input",
@@ -71,19 +65,13 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "namespaces",
-        "firebase:fetch"
-      ],
+      "fragments": ["namespaces", "firebase:fetch"],
       "status": "SCRAPED",
       "decision": "deliberate-unused",
       "decisionReason": "external-firebase remote-config namespace fetch \u2014 third-party host, not ours to scrape; carries no match data",
       "lakeKeys": [],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/test_capture_network.py"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/test_capture_network.py"],
         "adapter": [],
         "engine": []
       }
@@ -95,9 +83,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_match_form"
-      ],
+      "fragments": ["stats_match_form"],
       "status": "SCRAPED",
       "decision": "consumed",
       "decisionReason": "lake keys form consumed via the engine manifest",
@@ -108,10 +94,7 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
         "adapter": [],
         "engine": []
       }
@@ -123,9 +106,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_match_form"
-      ],
+      "fragments": ["stats_match_form"],
       "status": "SCRAPED",
       "decision": "consumed",
       "decisionReason": "lake keys form consumed via the engine manifest",
@@ -136,10 +117,7 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
         "adapter": [],
         "engine": []
       }
@@ -151,9 +129,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_tables"
-      ],
+      "fragments": ["stats_season_tables"],
       "status": "SCRAPED",
       "decision": "consumed",
       "decisionReason": "lake keys standings consumed via the engine manifest",
@@ -180,9 +156,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_tables"
-      ],
+      "fragments": ["stats_season_tables"],
       "status": "SCRAPED",
       "decision": "consumed",
       "decisionReason": "lake keys standings consumed via the engine manifest",
@@ -209,9 +183,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_goals"
-      ],
+      "fragments": ["stats_season_goals"],
       "status": "SCRAPED",
       "decision": "consumed",
       "decisionReason": "lake keys goals consumed via the engine manifest",
@@ -238,9 +210,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_goals"
-      ],
+      "fragments": ["stats_season_goals"],
       "status": "SCRAPED",
       "decision": "consumed",
       "decisionReason": "lake keys goals consumed via the engine manifest",
@@ -267,9 +237,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_match_lineup"
-      ],
+      "fragments": ["stats_match_lineup"],
       "status": "SCRAPED",
       "decision": "consumed",
       "decisionReason": "lake keys lineup consumed via the engine manifest",
@@ -297,9 +265,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_match_lineup"
-      ],
+      "fragments": ["stats_match_lineup"],
       "status": "SCRAPED",
       "decision": "consumed",
       "decisionReason": "lake keys lineup consumed via the engine manifest",
@@ -327,9 +293,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_topassists"
-      ],
+      "fragments": ["stats_season_topassists"],
       "status": "SCRAPED",
       "decision": "consumed",
       "decisionReason": "lake keys topAssists consumed via the engine manifest",
@@ -357,9 +321,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_team_info"
-      ],
+      "fragments": ["stats_team_info"],
       "status": "SCRAPED",
       "decision": "consumed",
       "decisionReason": "lake keys teamProfiles consumed via the engine manifest",
@@ -387,9 +349,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_topassists"
-      ],
+      "fragments": ["stats_season_topassists"],
       "status": "SCRAPED",
       "decision": "consumed",
       "decisionReason": "lake keys topAssists consumed via the engine manifest",
@@ -417,9 +377,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_team_info"
-      ],
+      "fragments": ["stats_team_info"],
       "status": "SCRAPED",
       "decision": "consumed",
       "decisionReason": "lake keys teamProfiles consumed via the engine manifest",
@@ -447,9 +405,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_team_info"
-      ],
+      "fragments": ["stats_team_info"],
       "status": "SCRAPED",
       "decision": "consumed",
       "decisionReason": "lake keys teamProfiles consumed via the engine manifest",
@@ -477,9 +433,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_match_stats"
-      ],
+      "fragments": ["stats_match_stats"],
       "status": "SCRAPED",
       "decision": "consumed",
       "decisionReason": "lake keys matchStats consumed via the engine manifest",
@@ -490,10 +444,7 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
         "adapter": [],
         "engine": []
       }
@@ -505,9 +456,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_team_info"
-      ],
+      "fragments": ["stats_team_info"],
       "status": "SCRAPED",
       "decision": "consumed",
       "decisionReason": "lake keys teamProfiles consumed via the engine manifest",
@@ -535,9 +484,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_match_goalminutes"
-      ],
+      "fragments": ["stats_match_goalminutes"],
       "status": "SCRAPED",
       "decision": "shell",
       "decisionReason": "lake key(s) goalMinutes wired to a P8 SIR-token capture shell (manifest tier none) \u2014 blocked on a credentialed token",
@@ -548,10 +495,7 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
         "adapter": [],
         "engine": []
       }
@@ -563,9 +507,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_match_stats"
-      ],
+      "fragments": ["stats_match_stats"],
       "status": "SCRAPED",
       "decision": "consumed",
       "decisionReason": "lake keys matchStats consumed via the engine manifest",
@@ -576,10 +518,7 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
         "adapter": [],
         "engine": []
       }
@@ -591,9 +530,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_team_goalminutes"
-      ],
+      "fragments": ["stats_team_goalminutes"],
       "status": "SCRAPED",
       "decision": "shell",
       "decisionReason": "lake key(s) goalMinutes wired to a P8 SIR-token capture shell (manifest tier none) \u2014 blocked on a credentialed token",
@@ -604,10 +541,7 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
         "adapter": [],
         "engine": []
       }
@@ -619,9 +553,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_match_goalminutes"
-      ],
+      "fragments": ["stats_match_goalminutes"],
       "status": "SCRAPED",
       "decision": "shell",
       "decisionReason": "lake key(s) goalMinutes wired to a P8 SIR-token capture shell (manifest tier none) \u2014 blocked on a credentialed token",
@@ -632,10 +564,7 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
         "adapter": [],
         "engine": []
       }
@@ -647,9 +576,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_goalminutes"
-      ],
+      "fragments": ["stats_season_goalminutes"],
       "status": "SCRAPED",
       "decision": "shell",
       "decisionReason": "lake key(s) goalMinutes wired to a P8 SIR-token capture shell (manifest tier none) \u2014 blocked on a credentialed token",
@@ -660,10 +587,7 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
         "adapter": [],
         "engine": []
       }
@@ -675,9 +599,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_team_goalminutes"
-      ],
+      "fragments": ["stats_team_goalminutes"],
       "status": "SCRAPED",
       "decision": "shell",
       "decisionReason": "lake key(s) goalMinutes wired to a P8 SIR-token capture shell (manifest tier none) \u2014 blocked on a credentialed token",
@@ -688,10 +610,7 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
         "adapter": [],
         "engine": []
       }
@@ -703,9 +622,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_team_injurylist"
-      ],
+      "fragments": ["stats_team_injurylist"],
       "status": "SCRAPED",
       "decision": "shell",
       "decisionReason": "lake key(s) injuries wired to a P8 SIR-token capture shell (manifest tier none) \u2014 blocked on a credentialed token",
@@ -716,10 +633,7 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
         "adapter": [],
         "engine": []
       }
@@ -731,9 +645,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_team_injuries"
-      ],
+      "fragments": ["stats_team_injuries"],
       "status": "SCRAPED",
       "decision": "shell",
       "decisionReason": "lake key(s) injuries wired to a P8 SIR-token capture shell (manifest tier none) \u2014 blocked on a credentialed token",
@@ -744,10 +656,7 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
         "adapter": [],
         "engine": []
       }
@@ -759,9 +668,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_goalminutes"
-      ],
+      "fragments": ["stats_season_goalminutes"],
       "status": "SCRAPED",
       "decision": "shell",
       "decisionReason": "lake key(s) goalMinutes wired to a P8 SIR-token capture shell (manifest tier none) \u2014 blocked on a credentialed token",
@@ -772,10 +679,7 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
         "adapter": [],
         "engine": []
       }
@@ -787,9 +691,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_injurylist"
-      ],
+      "fragments": ["stats_season_injurylist"],
       "status": "SCRAPED",
       "decision": "shell",
       "decisionReason": "lake key(s) injuries wired to a P8 SIR-token capture shell (manifest tier none) \u2014 blocked on a credentialed token",
@@ -800,10 +702,7 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
         "adapter": [],
         "engine": []
       }
@@ -815,9 +714,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_team_injurylist"
-      ],
+      "fragments": ["stats_team_injurylist"],
       "status": "SCRAPED",
       "decision": "shell",
       "decisionReason": "lake key(s) injuries wired to a P8 SIR-token capture shell (manifest tier none) \u2014 blocked on a credentialed token",
@@ -828,10 +725,7 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
         "adapter": [],
         "engine": []
       }
@@ -843,9 +737,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_team_injuries"
-      ],
+      "fragments": ["stats_team_injuries"],
       "status": "SCRAPED",
       "decision": "shell",
       "decisionReason": "lake key(s) injuries wired to a P8 SIR-token capture shell (manifest tier none) \u2014 blocked on a credentialed token",
@@ -856,10 +748,7 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
         "adapter": [],
         "engine": []
       }
@@ -871,9 +760,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_injurylist"
-      ],
+      "fragments": ["stats_season_injurylist"],
       "status": "SCRAPED",
       "decision": "shell",
       "decisionReason": "lake key(s) injuries wired to a P8 SIR-token capture shell (manifest tier none) \u2014 blocked on a credentialed token",
@@ -884,10 +771,7 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
         "adapter": [],
         "engine": []
       }
@@ -899,10 +783,7 @@
       "hits": 8,
       "shapeStable": false,
       "needsLLM": true,
-      "fragments": [
-        "pages",
-        "getPages"
-      ],
+      "fragments": ["pages", "getPages"],
       "status": "FORWARDED",
       "decision": "deliberate-unused",
       "decisionReason": "SPA navigation scaffold (pages/getPages) \u2014 site chrome, not fixture data",
@@ -928,9 +809,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "match_info"
-      ],
+      "fragments": ["match_info"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys venue consumed via the engine manifest",
@@ -961,9 +840,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "match_info"
-      ],
+      "fragments": ["match_info"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys venue consumed via the engine manifest",
@@ -994,9 +871,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_team_versusrecent"
-      ],
+      "fragments": ["stats_team_versusrecent"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys h2h consumed via the engine manifest",
@@ -1007,14 +882,8 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
-        "adapter": [
-          "packages/runtime/src/h2h.ts",
-          "packages/runtime/src/selectFixtures.ts"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
+        "adapter": ["packages/runtime/src/h2h.ts", "packages/runtime/src/selectFixtures.ts"],
         "engine": []
       }
     },
@@ -1025,9 +894,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_team_versusrecent"
-      ],
+      "fragments": ["stats_team_versusrecent"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys h2h consumed via the engine manifest",
@@ -1038,14 +905,8 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
-        "adapter": [
-          "packages/runtime/src/h2h.ts",
-          "packages/runtime/src/selectFixtures.ts"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
+        "adapter": ["packages/runtime/src/h2h.ts", "packages/runtime/src/selectFixtures.ts"],
         "engine": []
       }
     },
@@ -1056,9 +917,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_fixtures"
-      ],
+      "fragments": ["stats_season_fixtures"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys congestion consumed via the engine manifest",
@@ -1074,9 +933,7 @@
           "tools/scrape_fixtures.py",
           "tools/test_gismo_parsers.py"
         ],
-        "adapter": [
-          "packages/runtime/src/selectFixtures.ts"
-        ],
+        "adapter": ["packages/runtime/src/selectFixtures.ts"],
         "engine": []
       }
     },
@@ -1087,9 +944,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "match_funfacts"
-      ],
+      "fragments": ["match_funfacts"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys commentary consumed via the engine manifest",
@@ -1100,13 +955,8 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
-        "adapter": [
-          "packages/runtime/src/selectFixtures.ts"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
+        "adapter": ["packages/runtime/src/selectFixtures.ts"],
         "engine": []
       }
     },
@@ -1117,9 +967,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_fixtures"
-      ],
+      "fragments": ["stats_season_fixtures"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys congestion consumed via the engine manifest",
@@ -1135,9 +983,7 @@
           "tools/scrape_fixtures.py",
           "tools/test_gismo_parsers.py"
         ],
-        "adapter": [
-          "packages/runtime/src/selectFixtures.ts"
-        ],
+        "adapter": ["packages/runtime/src/selectFixtures.ts"],
         "engine": []
       }
     },
@@ -1148,9 +994,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_uniqueteamstats"
-      ],
+      "fragments": ["stats_season_uniqueteamstats"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys possessionValue consumed via the engine manifest",
@@ -1161,13 +1005,8 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
-        "adapter": [
-          "packages/runtime/src/selectFixtures.ts"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
+        "adapter": ["packages/runtime/src/selectFixtures.ts"],
         "engine": []
       }
     },
@@ -1178,9 +1017,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "match_funfacts"
-      ],
+      "fragments": ["match_funfacts"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys commentary consumed via the engine manifest",
@@ -1191,13 +1028,8 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
-        "adapter": [
-          "packages/runtime/src/selectFixtures.ts"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
+        "adapter": ["packages/runtime/src/selectFixtures.ts"],
         "engine": []
       }
     },
@@ -1208,9 +1040,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_team_lastxextended"
-      ],
+      "fragments": ["stats_team_lastxextended"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys recentCorners, recentCornersAgainst, recentGoals, recentMatchDetails consumed via the engine manifest",
@@ -1238,9 +1068,7 @@
           "tools/scrape_fixtures.py",
           "tools/test_gismo_parsers.py"
         ],
-        "adapter": [
-          "packages/runtime/src/selectFixtures.ts"
-        ],
+        "adapter": ["packages/runtime/src/selectFixtures.ts"],
         "engine": []
       }
     },
@@ -1251,9 +1079,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_uniqueteamstats"
-      ],
+      "fragments": ["stats_season_uniqueteamstats"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys possessionValue consumed via the engine manifest",
@@ -1264,13 +1090,8 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
-        "adapter": [
-          "packages/runtime/src/selectFixtures.ts"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
+        "adapter": ["packages/runtime/src/selectFixtures.ts"],
         "engine": []
       }
     },
@@ -1281,9 +1102,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_team_lastxextended"
-      ],
+      "fragments": ["stats_team_lastxextended"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys recentCorners, recentCornersAgainst, recentGoals, recentMatchDetails consumed via the engine manifest",
@@ -1311,9 +1130,7 @@
           "tools/scrape_fixtures.py",
           "tools/test_gismo_parsers.py"
         ],
-        "adapter": [
-          "packages/runtime/src/selectFixtures.ts"
-        ],
+        "adapter": ["packages/runtime/src/selectFixtures.ts"],
         "engine": []
       }
     },
@@ -1324,9 +1141,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_team_lastxextended"
-      ],
+      "fragments": ["stats_team_lastxextended"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys recentCorners, recentCornersAgainst, recentGoals, recentMatchDetails consumed via the engine manifest",
@@ -1354,9 +1169,7 @@
           "tools/scrape_fixtures.py",
           "tools/test_gismo_parsers.py"
         ],
-        "adapter": [
-          "packages/runtime/src/selectFixtures.ts"
-        ],
+        "adapter": ["packages/runtime/src/selectFixtures.ts"],
         "engine": []
       }
     },
@@ -1367,9 +1180,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_teamscoringconceding"
-      ],
+      "fragments": ["stats_season_teamscoringconceding"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys scoringConceding consumed via the engine manifest",
@@ -1399,9 +1210,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_team_lastxextended"
-      ],
+      "fragments": ["stats_team_lastxextended"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys recentCorners, recentCornersAgainst, recentGoals, recentMatchDetails consumed via the engine manifest",
@@ -1429,9 +1238,7 @@
           "tools/scrape_fixtures.py",
           "tools/test_gismo_parsers.py"
         ],
-        "adapter": [
-          "packages/runtime/src/selectFixtures.ts"
-        ],
+        "adapter": ["packages/runtime/src/selectFixtures.ts"],
         "engine": []
       }
     },
@@ -1442,9 +1249,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_teamscoringconceding"
-      ],
+      "fragments": ["stats_season_teamscoringconceding"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys scoringConceding consumed via the engine manifest",
@@ -1474,9 +1279,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_teamscoringconceding"
-      ],
+      "fragments": ["stats_season_teamscoringconceding"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys scoringConceding consumed via the engine manifest",
@@ -1506,9 +1309,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_teamdisciplinary"
-      ],
+      "fragments": ["stats_season_teamdisciplinary"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys disciplinary consumed via the engine manifest",
@@ -1519,13 +1320,8 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
-        "adapter": [
-          "packages/runtime/src/selectFixtures.ts"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
+        "adapter": ["packages/runtime/src/selectFixtures.ts"],
         "engine": []
       }
     },
@@ -1536,9 +1332,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_teamscoringconceding"
-      ],
+      "fragments": ["stats_season_teamscoringconceding"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys scoringConceding consumed via the engine manifest",
@@ -1568,9 +1362,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_teamdisciplinary"
-      ],
+      "fragments": ["stats_season_teamdisciplinary"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys disciplinary consumed via the engine manifest",
@@ -1581,13 +1373,8 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
-        "adapter": [
-          "packages/runtime/src/selectFixtures.ts"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
+        "adapter": ["packages/runtime/src/selectFixtures.ts"],
         "engine": []
       }
     },
@@ -1598,9 +1385,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_teamdisciplinary"
-      ],
+      "fragments": ["stats_season_teamdisciplinary"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys disciplinary consumed via the engine manifest",
@@ -1611,13 +1396,8 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
-        "adapter": [
-          "packages/runtime/src/selectFixtures.ts"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
+        "adapter": ["packages/runtime/src/selectFixtures.ts"],
         "engine": []
       }
     },
@@ -1628,9 +1408,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_teampositionhistory"
-      ],
+      "fragments": ["stats_season_teampositionhistory"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys positionHistory consumed via the engine manifest",
@@ -1641,13 +1419,8 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
-        "adapter": [
-          "packages/runtime/src/selectFixtures.ts"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
+        "adapter": ["packages/runtime/src/selectFixtures.ts"],
         "engine": []
       }
     },
@@ -1658,9 +1431,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_teamdisciplinary"
-      ],
+      "fragments": ["stats_season_teamdisciplinary"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys disciplinary consumed via the engine manifest",
@@ -1671,13 +1442,8 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
-        "adapter": [
-          "packages/runtime/src/selectFixtures.ts"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
+        "adapter": ["packages/runtime/src/selectFixtures.ts"],
         "engine": []
       }
     },
@@ -1688,9 +1454,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_teampositionhistory"
-      ],
+      "fragments": ["stats_season_teampositionhistory"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys positionHistory consumed via the engine manifest",
@@ -1701,13 +1465,8 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
-        "adapter": [
-          "packages/runtime/src/selectFixtures.ts"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
+        "adapter": ["packages/runtime/src/selectFixtures.ts"],
         "engine": []
       }
     },
@@ -1718,9 +1477,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_teampositionhistory"
-      ],
+      "fragments": ["stats_season_teampositionhistory"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys positionHistory consumed via the engine manifest",
@@ -1731,13 +1488,8 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
-        "adapter": [
-          "packages/runtime/src/selectFixtures.ts"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
+        "adapter": ["packages/runtime/src/selectFixtures.ts"],
         "engine": []
       }
     },
@@ -1748,9 +1500,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_topgoals"
-      ],
+      "fragments": ["stats_season_topgoals"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys topGoals consumed via the engine manifest",
@@ -1761,13 +1511,8 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
-        "adapter": [
-          "packages/runtime/src/selectFixtures.ts"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
+        "adapter": ["packages/runtime/src/selectFixtures.ts"],
         "engine": []
       }
     },
@@ -1778,9 +1523,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_teampositionhistory"
-      ],
+      "fragments": ["stats_season_teampositionhistory"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys positionHistory consumed via the engine manifest",
@@ -1791,13 +1534,8 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
-        "adapter": [
-          "packages/runtime/src/selectFixtures.ts"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
+        "adapter": ["packages/runtime/src/selectFixtures.ts"],
         "engine": []
       }
     },
@@ -1808,9 +1546,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_team_squad"
-      ],
+      "fragments": ["stats_team_squad"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys squadAverages consumed via the engine manifest",
@@ -1826,9 +1562,7 @@
           "tools/scrape_fixtures.py",
           "tools/test_gismo_parsers.py"
         ],
-        "adapter": [
-          "packages/runtime/src/selectFixtures.ts"
-        ],
+        "adapter": ["packages/runtime/src/selectFixtures.ts"],
         "engine": []
       }
     },
@@ -1839,9 +1573,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_topgoals"
-      ],
+      "fragments": ["stats_season_topgoals"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys topGoals consumed via the engine manifest",
@@ -1852,13 +1584,8 @@
         }
       ],
       "refs": {
-        "scraped": [
-          "tools/endpoint_matrix.py",
-          "tools/scrape_fixtures.py"
-        ],
-        "adapter": [
-          "packages/runtime/src/selectFixtures.ts"
-        ],
+        "scraped": ["tools/endpoint_matrix.py", "tools/scrape_fixtures.py"],
+        "adapter": ["packages/runtime/src/selectFixtures.ts"],
         "engine": []
       }
     },
@@ -1869,9 +1596,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_team_squad"
-      ],
+      "fragments": ["stats_team_squad"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys squadAverages consumed via the engine manifest",
@@ -1887,9 +1612,7 @@
           "tools/scrape_fixtures.py",
           "tools/test_gismo_parsers.py"
         ],
-        "adapter": [
-          "packages/runtime/src/selectFixtures.ts"
-        ],
+        "adapter": ["packages/runtime/src/selectFixtures.ts"],
         "engine": []
       }
     },
@@ -1900,9 +1623,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_team_squad"
-      ],
+      "fragments": ["stats_team_squad"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys squadAverages consumed via the engine manifest",
@@ -1918,9 +1639,7 @@
           "tools/scrape_fixtures.py",
           "tools/test_gismo_parsers.py"
         ],
-        "adapter": [
-          "packages/runtime/src/selectFixtures.ts"
-        ],
+        "adapter": ["packages/runtime/src/selectFixtures.ts"],
         "engine": []
       }
     },
@@ -1931,9 +1650,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_team_squad"
-      ],
+      "fragments": ["stats_team_squad"],
       "status": "FORWARDED",
       "decision": "consumed",
       "decisionReason": "lake keys squadAverages consumed via the engine manifest",
@@ -1949,9 +1666,7 @@
           "tools/scrape_fixtures.py",
           "tools/test_gismo_parsers.py"
         ],
-        "adapter": [
-          "packages/runtime/src/selectFixtures.ts"
-        ],
+        "adapter": ["packages/runtime/src/selectFixtures.ts"],
         "engine": []
       }
     },
@@ -1962,10 +1677,7 @@
       "hits": 8,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "factsCenter",
-        "outrightEvents"
-      ],
+      "fragments": ["factsCenter", "outrightEvents"],
       "status": "CONSUMED",
       "decision": "acquisition",
       "decisionReason": "feeds build_outright_prior: the weekly league-strength prior + oddsBoost honesty flag (fetch_sportybet_api.py)",
@@ -1981,9 +1693,7 @@
           "packages/runtime/src/oddsProviders.ts",
           "packages/runtime/src/selectFixtures.ts"
         ],
-        "engine": [
-          "packages/engine/src/cdm/canonicalFields.ts"
-        ]
+        "engine": ["packages/engine/src/cdm/canonicalFields.ts"]
       }
     },
     {
@@ -1993,10 +1703,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "export",
-        "common_bet_ways"
-      ],
+      "fragments": ["export", "common_bet_ways"],
       "status": "CONSUMED",
       "decision": "deliberate-unused",
       "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
@@ -2029,10 +1736,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "export",
-        "common_dates"
-      ],
+      "fragments": ["export", "common_dates"],
       "status": "CONSUMED",
       "decision": "deliberate-unused",
       "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
@@ -2065,10 +1769,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "export",
-        "page_login"
-      ],
+      "fragments": ["export", "page_login"],
       "status": "CONSUMED",
       "decision": "deliberate-unused",
       "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
@@ -2101,10 +1802,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "export",
-        "page_deactivate"
-      ],
+      "fragments": ["export", "page_deactivate"],
       "status": "CONSUMED",
       "decision": "deliberate-unused",
       "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
@@ -2137,10 +1835,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "export",
-        "odds_format"
-      ],
+      "fragments": ["export", "odds_format"],
       "status": "CONSUMED",
       "decision": "deliberate-unused",
       "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
@@ -2173,10 +1868,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "export",
-        "common_sports"
-      ],
+      "fragments": ["export", "common_sports"],
       "status": "CONSUMED",
       "decision": "deliberate-unused",
       "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
@@ -2209,10 +1901,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "export",
-        "pc_layout_right"
-      ],
+      "fragments": ["export", "pc_layout_right"],
       "status": "CONSUMED",
       "decision": "deliberate-unused",
       "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
@@ -2245,10 +1934,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "export",
-        "html_tag"
-      ],
+      "fragments": ["export", "html_tag"],
       "status": "CONSUMED",
       "decision": "deliberate-unused",
       "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
@@ -2281,10 +1967,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "factsCenter",
-        "orderedSportList"
-      ],
+      "fragments": ["factsCenter", "orderedSportList"],
       "status": "CONSUMED",
       "decision": "deliberate-unused",
       "decisionReason": "browser-captured listing chrome \u2014 the equivalent taxonomy is fetched via popularAndSportList (fetch_sportybet_api.py:203); no separate fetch by design",
@@ -2300,9 +1983,7 @@
           "packages/runtime/src/oddsProviders.ts",
           "packages/runtime/src/selectFixtures.ts"
         ],
-        "engine": [
-          "packages/engine/src/cdm/canonicalFields.ts"
-        ]
+        "engine": ["packages/engine/src/cdm/canonicalFields.ts"]
       }
     },
     {
@@ -2312,10 +1993,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "factsCenter",
-        "outrightEventSize"
-      ],
+      "fragments": ["factsCenter", "outrightEventSize"],
       "status": "CONSUMED",
       "decision": "deliberate-unused",
       "decisionReason": "browser-captured listing pagination size \u2014 the repo's 3 pcUpcomingEvents sweeps carry their own pagination; no separate fetch by design",
@@ -2331,9 +2009,7 @@
           "packages/runtime/src/oddsProviders.ts",
           "packages/runtime/src/selectFixtures.ts"
         ],
-        "engine": [
-          "packages/engine/src/cdm/canonicalFields.ts"
-        ]
+        "engine": ["packages/engine/src/cdm/canonicalFields.ts"]
       }
     },
     {
@@ -2343,10 +2019,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "export",
-        "image_url"
-      ],
+      "fragments": ["export", "image_url"],
       "status": "CONSUMED",
       "decision": "deliberate-unused",
       "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
@@ -2379,10 +2052,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "factsCenter",
-        "sportList"
-      ],
+      "fragments": ["factsCenter", "sportList"],
       "status": "CONSUMED",
       "decision": "acquisition",
       "decisionReason": "browser variant of the sport taxonomy \u2014 the pipeline's taxonomy comes from popularAndSportList's sportList field (fetch_sportybet_api.py:237-244, build_fixture_feed.py); no separate fetch by design",
@@ -2398,9 +2068,7 @@
           "packages/runtime/src/oddsProviders.ts",
           "packages/runtime/src/selectFixtures.ts"
         ],
-        "engine": [
-          "packages/engine/src/cdm/canonicalFields.ts"
-        ]
+        "engine": ["packages/engine/src/cdm/canonicalFields.ts"]
       }
     },
     {
@@ -2410,10 +2078,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "config",
-        "overall"
-      ],
+      "fragments": ["config", "overall"],
       "status": "CONSUMED",
       "decision": "deliberate-unused",
       "decisionReason": "sportySim virtual-simulation games config \u2014 virtual football, not real fixtures; no engine input by design",
@@ -2446,10 +2111,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "config",
-        "query"
-      ],
+      "fragments": ["config", "query"],
       "status": "CONSUMED",
       "decision": "deliberate-unused",
       "decisionReason": "platform common-config query \u2014 site plumbing, no engine input",
@@ -2482,10 +2144,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "factsCenter",
-        "popularAndSportList"
-      ],
+      "fragments": ["factsCenter", "popularAndSportList"],
       "status": "CONSUMED",
       "decision": "acquisition",
       "decisionReason": "acquisition plumbing \u2014 sport/league listing for the sweep config (fail-open; no per-fixture payload)",
@@ -2501,9 +2160,7 @@
           "packages/runtime/src/oddsProviders.ts",
           "packages/runtime/src/selectFixtures.ts"
         ],
-        "engine": [
-          "packages/engine/src/cdm/canonicalFields.ts"
-        ]
+        "engine": ["packages/engine/src/cdm/canonicalFields.ts"]
       }
     },
     {
@@ -2513,10 +2170,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "promotion",
-        "query"
-      ],
+      "fragments": ["promotion", "query"],
       "status": "CONSUMED",
       "decision": "deliberate-unused",
       "decisionReason": "bonus/promotion plumbing \u2014 marketing config, no engine input",
@@ -2549,10 +2203,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "export",
-        "main_footer"
-      ],
+      "fragments": ["export", "main_footer"],
       "status": "CONSUMED",
       "decision": "deliberate-unused",
       "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
@@ -2585,10 +2236,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "export",
-        "sportybet_site_status"
-      ],
+      "fragments": ["export", "sportybet_site_status"],
       "status": "CONSUMED",
       "decision": "deliberate-unused",
       "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
@@ -2621,10 +2269,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "export",
-        "common_helps"
-      ],
+      "fragments": ["export", "common_helps"],
       "status": "CONSUMED",
       "decision": "deliberate-unused",
       "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
@@ -2657,10 +2302,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "export",
-        "common_games"
-      ],
+      "fragments": ["export", "common_games"],
       "status": "CONSUMED",
       "decision": "deliberate-unused",
       "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
@@ -2693,10 +2335,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "export",
-        "bet_builder"
-      ],
+      "fragments": ["export", "bet_builder"],
       "status": "CONSUMED",
       "decision": "deliberate-unused",
       "decisionReason": "CMS site chrome (ng/m/cms/pages/export) \u2014 static UI copy/layout, no fixture data, no engine input",
@@ -2729,10 +2368,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "plans",
-        "valid"
-      ],
+      "fragments": ["plans", "valid"],
       "status": "CONSUMED",
       "decision": "deliberate-unused",
       "decisionReason": "bonus/promotion plumbing \u2014 marketing config, no engine input",
@@ -2765,10 +2401,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "banned",
-        "events"
-      ],
+      "fragments": ["banned", "events"],
       "status": "CONSUMED",
       "decision": "acquisition",
       "decisionReason": "eventIds barred from coupon activity \u2014 an acquisition-level slate filter (fetch_sportybet_api.fetch_banned_events, fail-open)",
@@ -2801,10 +2434,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "config",
-        "cutbet"
-      ],
+      "fragments": ["config", "cutbet"],
       "status": "CONSUMED",
       "decision": "acquisition",
       "decisionReason": "cutbet availability config \u2014 low-priority operational note only (fetch_sportybet_api.fetch_cutbet_config); no engine input",
@@ -2837,10 +2467,7 @@
       "hits": 4,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "factsCenter",
-        "pcUpcomingEvents"
-      ],
+      "fragments": ["factsCenter", "pcUpcomingEvents"],
       "status": "CONSUMED",
       "decision": "acquisition",
       "decisionReason": "THE SLATE SOURCE \u2014 the 3 listing sweeps (todayGames + upcoming + 3-day) \u2192 _sportybet_event_to_record \u2192 sidecar events; the engine analyzes this universe (scrape_fixtures.py #sweeps, fetch_sportybet_api.py fetch_today_listing)",
@@ -2856,9 +2483,7 @@
           "packages/runtime/src/oddsProviders.ts",
           "packages/runtime/src/selectFixtures.ts"
         ],
-        "engine": [
-          "packages/engine/src/cdm/canonicalFields.ts"
-        ]
+        "engine": ["packages/engine/src/cdm/canonicalFields.ts"]
       }
     },
     {
@@ -2868,10 +2493,7 @@
       "hits": 2,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "factsCenter",
-        "event"
-      ],
+      "fragments": ["factsCenter", "event"],
       "status": "CONSUMED",
       "decision": "acquisition",
       "decisionReason": "per-fixture odds/markets payload \u2192 _parse_odds \u2192 sidecar `odds` (scrape_fixtures.py: _SB_EVENT_URL, #1 Markets)",
@@ -2904,9 +2526,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_overunder"
-      ],
+      "fragments": ["stats_season_overunder"],
       "status": "CONSUMED",
       "decision": "consumed",
       "decisionReason": "lake keys overunder consumed via the engine manifest",
@@ -2926,9 +2546,7 @@
           "packages/runtime/src/selectFixtures.ts",
           "packages/runtime/src/sportyBetStats.ts"
         ],
-        "engine": [
-          "packages/engine/src/types.ts"
-        ]
+        "engine": ["packages/engine/src/types.ts"]
       }
     },
     {
@@ -2938,9 +2556,7 @@
       "hits": 1,
       "shapeStable": true,
       "needsLLM": false,
-      "fragments": [
-        "stats_season_overunder"
-      ],
+      "fragments": ["stats_season_overunder"],
       "status": "CONSUMED",
       "decision": "consumed",
       "decisionReason": "lake keys overunder consumed via the engine manifest",
@@ -2960,9 +2576,7 @@
           "packages/runtime/src/selectFixtures.ts",
           "packages/runtime/src/sportyBetStats.ts"
         ],
-        "engine": [
-          "packages/engine/src/types.ts"
-        ]
+        "engine": ["packages/engine/src/types.ts"]
       }
     }
   ]
