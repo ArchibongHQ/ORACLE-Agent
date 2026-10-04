@@ -65,7 +65,14 @@ from .anchor import blend, model_weight
 from .contract import load_market_types
 from .core import DevigInputError, devig_power, devig_shin
 from .evidence import btts_claim, goals_claim, result_claim, score_candidate
-from .gates_policy import apply_news_dqs, detect_high_stakes, policy_gate_reasons
+from .gates_policy import (
+    HIGH_STAKES_ENV_DEFLATOR,
+    apply_news_dqs,
+    detect_high_stakes,
+    league_tier,
+    policy_gate_reasons,
+)
+from .manual_method_layer import H2HRecord, ManualMethodInput, classify_fixture
 from .gates_protocol import compute_dqs, evaluate_protocol_gates, screen_match_details
 from .market_map import map_market, winning_id
 from .oracle_indep_model import hcp2
@@ -287,6 +294,75 @@ def _short_reason(r: str) -> str:
 
 
 # --- the conversion ----------------------------------------------------------------
+def _h2h_record(ev: dict) -> H2HRecord:
+    """The fixture's H2H rows as the manual-method layer wants them. The layer
+    weights H2H by `sample`, so an unparsed history returns an EMPTY record (all
+    zeroes, sample 0) and contributes the minimum weight rather than being
+    invented."""
+    rows = ((ev.get("stats") or {}).get("h2h") or {}).get("matches") or []
+    rec = H2HRecord()
+    for m in rows:
+        hg, ag = _num(m.get("homeGoals") or m.get("hg")), _num(m.get("awayGoals") or m.get("ag"))
+        if hg is None or ag is None:
+            continue
+        rec.sample += 1
+        if hg > ag:
+            rec.home_wins += 1
+        elif hg < ag:
+            rec.away_wins += 1
+        else:
+            rec.draws += 1
+        if hg + ag > 2.5:
+            rec.overs += 1
+    return rec
+
+
+def _method_tag_for(ev: dict, fair1x2: list[float] | None, high: dict) -> str | None:
+    """The manual-method tag for this fixture — the label O2's GOALS-RICH
+    exemption is keyed on.
+
+    [2026-10-04] This was never called from the candidate path, so `method_tag`
+    was absent from every flags dict and O2's
+    ``method_tag != "GOALS-RICH"`` condition was permanently true: in a derby
+    EVERY Over 2.5 and BTTS-Yes leg was vetoed, including the ones the method
+    layer had cleared.
+
+    Every input is optional in `ManualMethodInput` and every one degrades to a
+    documented default, so a thin fixture yields a tag rather than an error.
+    Returns None only if classification itself raises, which leaves O2 on its
+    fail-closed branch instead of silently granting the exemption.
+    """
+    st = ev.get("stats") or {}
+    goals = st.get("goals") or {}
+    standings = st.get("standings") or {}
+
+    def side_g(block: dict, key: str) -> float | None:
+        return _num((goals.get(block) or {}).get(key))
+
+    def side_s(block: str, key: str) -> float | None:
+        return _num((standings.get(block) or {}).get(key))
+
+    inp = ManualMethodInput(
+        goals_home_scored=side_g("home", "avg_scored"),
+        goals_home_conceded=side_g("home", "avg_conceded"),
+        goals_away_scored=side_g("away", "avg_scored"),
+        goals_away_conceded=side_g("away", "avg_conceded"),
+        form_home=(ev.get("form") or {}).get("home"),
+        form_away=(ev.get("form") or {}).get("away"),
+        standings_home_points=side_s("home", "points"),
+        standings_home_played=side_s("home", "played"),
+        standings_away_points=side_s("away", "points"),
+        standings_away_played=side_s("away", "played"),
+        h2h=_h2h_record(ev),
+        market=tuple(fair1x2) if fair1x2 else (0.0, 0.0, 0.0),
+        env_deflator=HIGH_STAKES_ENV_DEFLATOR if high.get("high_stakes") else None,
+    )
+    try:
+        return classify_fixture(inp).tag
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+
+
 def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict | None = None) -> dict:
     """One ANALYZED fixture -> {candidates, fixture (report.py fx dict), census}.
 
@@ -319,6 +395,19 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
     high = detect_high_stakes(str(home or ""), str(away or ""), (ev.get("stats") or {}).get("standings"))
     goals = (ev.get("stats") or {}).get("goals") or {}
     probs = {"home": p_h, "draw": p_d, "away": p_a, "over25": o25, "btts": btts_yes}
+    # [2026-10-04] Hoisted out of the pivot block below: the owner rules and the
+    # manual-method tag both need the de-vigged 1X2, and it is the same number.
+    f1 = by_key.get(("1", None))
+    fair1x2 = None
+    if f1:
+        o1 = [_num(o.get("odds")) for o in f1.get("outcomes") or []]
+        if len(o1) == 3 and all(x and x > 1 for x in o1):
+            try:
+                fair1x2 = devig_shin(o1)
+            except (DevigInputError, ValueError):
+                fair1x2 = None
+    tier = league_tier(league)
+    method_tag = _method_tag_for(ev_e, fair1x2, high)
     ctx = None
     tally_cache: dict[tuple, dict] = {}
 
@@ -334,11 +423,21 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
         return hcp2(ft, line if side == "home" else -line, side)
 
     def flags_for(mt: str, side: str | None) -> dict:
+        # [2026-10-04 FIX] `league_tier`, `fair_away` and `method_tag` are the
+        # three inputs the owner rules read and this dict did not carry:
+        #   - `league_tier` absent  -> `is_high_variance_league(None)` is False
+        #     for every candidate, so O3 could never fire at all.
+        #   - `fair_away` hardcoded None -> O3's second conjunct unreachable even
+        #     with a tier.
+        #   - `method_tag` absent  -> O2's `!= "GOALS-RICH"` exemption could never
+        #     apply, so derby Over/BTTS legs were vetoed unconditionally.
         f: dict[str, Any] = {"heavy_superior": bool(model.get("heavySuperior")),
                              "draw_admitted": bool(model.get("drawSelected")),
                              "lean_1x2_available": dqs >= 70,
                              "high_stakes": high["high_stakes"], "high_stakes_reason": high["reason"],
-                             "fair_away": None}
+                             "league_tier": tier,
+                             "fair_away": p_a,
+                             "method_tag": method_tag}
         if mt in ("ah_home_minus15", "ah_away_minus15"):
             opp = "away" if mt.startswith("ah_home") else "home"
             f["fav_prob"] = p_h if opp == "away" else p_a
@@ -456,15 +555,6 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
         m11 = by_key.get(("11", None))
         if m11:
             dnb = {str(o.get("desc") or "").strip().lower(): _num(o.get("odds")) for o in m11.get("outcomes") or []}
-        f1 = by_key.get(("1", None))
-        fair1x2 = None
-        if f1:
-            o1 = [_num(o.get("odds")) for o in f1.get("outcomes") or []]
-            if len(o1) == 3 and all(x and x > 1 for x in o1):
-                try:
-                    fair1x2 = devig_shin(o1)
-                except (DevigInputError, ValueError):
-                    fair1x2 = None
         comps = strength_components(ev_e, fair1x2, has_real_xg)
         wp = model_weight(dqs, has_real_xg, min_n, "ah_")
         from .pivot import plan_under_pivot

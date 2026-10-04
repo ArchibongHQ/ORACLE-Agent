@@ -323,6 +323,42 @@ def detect_high_stakes(home: str, away: str, standings: dict | None = None) -> d
     return {"high_stakes": False, "reason": None}
 
 
+# Competition tiers. Ported from TS `leagueTier` (oracleBetMarketEngine.ts) so the
+# owner rules that key off a tier (O3's high-variance test) read the SAME number
+# in both engines. Tiers only order processing and set bar depth; they never
+# exclude a fixture, so an unmapped competition falls to 4 (last) rather than
+# being guessed upward.
+_TIER1_PATTERNS = (
+    "premier league", "la liga", "primera divisi", "serie a", "bundesliga",
+    "ligue 1", "champions league", "europa league", "conference league",
+)
+_TIER2_PATTERNS = (
+    "championship", "eredivisie", "primeira liga", "super lig", "süper lig",
+    "saudi pro league", "stars league", "eliteserien", "swiss super league",
+)
+_TIER3_PATTERNS = (
+    "jupiler", "pro league", "scottish premiership", "mls", "major league soccer",
+    "brasileir", "serie a (brazil)", "brazilian serie a", "liga mx",
+    "primera argentina", "argentina primera", "efa cup", "fa cup", "copa del rey",
+    "dfb pokal", "coupe de france",
+)
+
+
+def league_tier(league) -> int:
+    """Rank a competition into [1..4]. Mirrors TS `leagueTier` exactly."""
+    l = (league or "")
+    if not isinstance(l, str):
+        l = str(l)
+    low = l.lower()
+    if any(p in low for p in _TIER1_PATTERNS):
+        return 1
+    if any(p in low for p in _TIER2_PATTERNS):
+        return 2
+    if any(p in low for p in _TIER3_PATTERNS):
+        return 3
+    return 4  # youth / women / cups / lower leagues — last
+
+
 def is_high_variance_league(tier) -> bool:
     t = _num(tier)
     return t is not None and t >= HIGH_VARIANCE_TIER
