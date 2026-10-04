@@ -19,9 +19,9 @@ normalized so Windows CRLF and Linux LF checkouts agree; enforced by
 manifest being updated):
 
 - hygiene:  8cf024f40780997b
-- markets:  843c99eda2d5c7fb
+- markets:  1b5dd59b25ac1a1f
 - model:    5787baaa4a570e39
-- run:      b634b87f6470de5a
+- run:      00bfd820e8edc403
 - selftest: 626724d63e187690
 - signals:  ca27b14f3f4dc659
 - golden:   446befccf09884c4
@@ -30,6 +30,27 @@ manifest being updated):
 - manual_method_layer: 5c91abca7094b5a3
 
 Changelog (post-merge edits reflected above):
+- 2026-10-04 (engine-merge **P1**, §1.4 bugs 1 + 2). Both were written as
+  **red tests first** in `test_fixes_devig.py` (9 tests) and watched fail.
+  - **bug 1 — "AH is never priced"** (`markets.py` :196, :222-227, :318-324).
+    Markets 16 / 66 / 88 read the handicap from `spec["total"]` (the GOALS
+    line), but the sidecar carries it in `hcp` as `home:away`. So `line` was
+    None for every AH market and the pricer returned None — the market was
+    silently UNPRICED, which is worse than mispriced: a wrong price looks like
+    a finding, while a missing one leaves no trace at all. New `_ah_line()`
+    reads `hcp` and falls back to `total` if a sidecar ever carries it there.
+  - **bug 2 — "HNB/ANB fairs are wrong"** (`run.py` :381-386). Both no-bet
+    legs used `h + a` as the denominator, pricing a no-bet market as though
+    the draw and the loss were the same outcome. A no-bet bet PUSHES on the
+    draw, so the home leg is h/(h+d) and the away leg is a/(d+a). The two
+    errors push value in OPPOSITE directions (home under-priced ~8pp, away
+    over-priced ~12pp on a 40/25/35 grid), so this could manufacture edge on
+    either side. `price_goal_market` already computed these correctly from the
+    model grid (`markets.py` :204-212) — the inline block was overriding the
+    correct value with the wrong one. The block is now extracted as
+    `derived_fair()` so the tests call PRODUCTION code rather than restating
+    the arithmetic; the bug survived precisely because no test did.
+  - `markets` and `run` hashes recalculated above. `model` is untouched.
 - 2026-10-03 (engine-merge **P1**, foundation — SCOPE WIDENED by the P0
   reachability pass, `docs/PORT_REACHABILITY_2026-10-03.md`): two new ports,
   neither of which was in the plan's P1 row:

@@ -274,6 +274,55 @@ def _field_count(ev: dict) -> int:
     return n
 
 
+def derived_fair(
+    mid: str, keys: list[str], fair: dict[str, float], devig1: dict[str, float]
+) -> dict[str, float]:
+    """Fairs for markets 10-13, derived from the de-vigged 1X2 rather than
+    their own (skinny, heavily margined) two/three-way book.
+
+    EXTRACTED 2026-10-04 (P1 §1.4 bug 2) so tests call the production logic
+    directly instead of restating the formulas — the bug these tests cover was
+    invisible to a test that recomputed the arithmetic rather than calling it.
+    The maths is unchanged from the original inline block apart from the fix.
+
+    [P1 §1.4 bug 2 — "HNB/ANB fairs are wrong".] The no-bet legs (markets
+    11/12/13) used `h + a` as the denominator for BOTH sides. That prices a
+    no-bet market as though the draw and the loss were the same outcome. They
+    are not: a no-bet bet PUSHES on the draw, so the home leg's fair is
+    conditioned on the two outcomes that actually settle it — win or lose —
+    which is h / (h + d). The draw is the push weight, and putting it in the
+    denominator under-prices the side.
+
+    The bug pushed value in OPPOSITE directions on the two legs (home
+    under-priced ~8pp, away over-priced ~12pp on a 40/25/35 grid), so it could
+    invent edge on either side rather than being a consistent downstream bias.
+    `price_goal_market` already computes these correctly from the model grid
+    (markets.py :204-212); this block was overriding that correct value.
+    """
+    h, dr, a = devig1["home"], devig1["draw"], devig1["away"]
+    derived: dict[str, float] = {}
+    for k in keys:
+        dl = k.strip().lower()
+        if "home or draw" in dl:
+            derived[k] = h + dr
+        elif "home or away" in dl:
+            derived[k] = h + a
+        elif "draw or away" in dl:
+            derived[k] = dr + a
+        elif mid in ("11", "12", "13"):
+            if dl.startswith("home"):
+                denom = h + dr
+                derived[k] = h / denom if denom > 0 else fair[k]
+            elif dl.startswith("away"):
+                denom = dr + a
+                derived[k] = a / denom if denom > 0 else fair[k]
+            else:
+                derived[k] = fair[k]
+        else:
+            derived[k] = fair[k]
+    return {k: derived.get(k, fair[k]) for k in keys}
+
+
 def analyze_fixture(ev: dict, now: datetime) -> dict | None:
     ko_raw = ev.get("kickoff_utc")
     try:
@@ -367,31 +416,7 @@ def analyze_fixture(ev: dict, now: datetime) -> dict | None:
         fair_list, overround = devig([odds_map[k] for k in keys])
         fair = dict(zip(keys, fair_list))
         if mid in ("10", "11", "12", "13") and len(devig1) == 3:
-            # derived fairs from de-vigged 1X2 (v4.1); flag the method
-            h, dr, a = devig1["home"], devig1["draw"], devig1["away"]
-            derived: dict[str, float] = {}
-            for k in keys:
-                dl = k.strip().lower()
-                if "home or draw" in dl:
-                    derived[k] = h + dr
-                elif "home or away" in dl:
-                    derived[k] = h + a
-                elif "draw or away" in dl:
-                    derived[k] = dr + a
-                elif mid in ("11", "12", "13"):
-                    tot = h + a
-                    if dl.startswith("home"):
-                        derived[k] = h / tot if tot > 0 else fair[k]
-                    elif dl.startswith("away"):
-                        derived[k] = a / tot if tot > 0 else fair[k]
-                    elif dl.startswith("draw") and mid in ("12", "13"):
-                        tot2 = (dr + a) if "away" in str(spec or "").lower() or True else tot
-                        derived[k] = fair[k]  # keep own-normalized; flagged below
-                    else:
-                        derived[k] = fair[k]
-                else:
-                    derived[k] = fair[k]
-            fair = {k: derived.get(k, fair[k]) for k in keys}
+            fair = derived_fair(mid, keys, fair, devig1)
             devig_method = "derived-1X2"
         else:
             devig_method = "own-market"
