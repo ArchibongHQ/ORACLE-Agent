@@ -26,8 +26,42 @@ manifest being updated):
 - signals:  ca27b14f3f4dc659
 - golden:   446befccf09884c4
 - core:     4edd13b2386d7f3d
+- rank_market:         c11ef0e96c0efb9e
+- manual_method_layer: 5c91abca7094b5a3
 
 Changelog (post-merge edits reflected above):
+- 2026-10-03 (engine-merge **P1**, foundation — SCOPE WIDENED by the P0
+  reachability pass, `docs/PORT_REACHABILITY_2026-10-03.md`): two new ports,
+  neither of which was in the plan's P1 row:
+  * `rank_market.py` — TS `rankMarket` (`oracleBetMarketEngine.ts` :2510), the
+    A-E ranking framework. The plan §4.1 listed it as NOT PORTED ("patterns
+    trap-ranking"); it is REACHABLE and load-bearing, because
+    `runOracleBetMarketEngine` :9414-:9418 computes the TOP-LEVEL
+    `verdictSummary.confidence` from `top.overallScore`. Also carries
+    `confidence_of`, so the one live reader of the score is pinned by a test,
+    and `parse_strong_bar`, which reads the committed
+    `docs/strong_bar_calibration.json` (85 / **0.85**) rather than the
+    hard-coded 85 / 0.65 fallback — the calibrated `prob_gt` is the strict half
+    of the STRONG conjunction, so using the fallback would over-label STRONG
+    picks by a wide margin.
+  * `manual_method_layer.py` — TS `classifyFixture` (`manualMethodLayer.ts`
+    :94). Plan §4.1 listed it as NOT PORTED; it ships `methodTag` /
+    `methodPick` / `methodConfidence` on EVERY row plus again in
+    `fixtureReports`. Its `methodTag` is also read at :10218 and :9799, but
+    BOTH of those live inside `selectLumpedSlate` (:9923), which
+    `ORACLE_SELECTION_V3=on` never reaches — so this is an OUTPUT obligation,
+    not a selection gate. Recorded here because a future phase that revives
+    `selectLumpedSlate` must also port that gate.
+  * Both are placed at **P1, not P4**: P1 is where the candidate object is first
+    built, so a wrong port surfaces in golden replay instead of silently at
+    cutover. `contract/slate.schema.json` gains the nine row keys these and the
+    two shadow modules produce as DECLARED-OPTIONAL properties (P0's doc found
+    them entirely undeclared, so a board could drop `overallScore` and still
+    validate while the confidence field read nothing). Optional, not required,
+    because the 2026-10-02 TS golden snapshot is the authority on required-ness.
+  * `test_rank_and_manual_method.py` — 61 tests. `test_manifest.py` widened to
+    lock the two new ports. No pre-existing module's hash changes: P1 adds two
+    modules and declares nine schema keys; it moves no pricing logic.
 - 2026-10-03 (engine-merge **P0**, contract + seam scaffold): new `contract.py`
   — the Python half of the shared TS↔Python contract. It loads
   `contract/slate.schema.json` and `contract/market_types.json` (both GENERATED

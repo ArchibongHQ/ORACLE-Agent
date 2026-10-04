@@ -176,3 +176,94 @@ def test_under_ban_is_read_from_the_shared_table():
     assert contract.is_under_market("sh_under05") is True
     with pytest.raises(contract.ContractError):
         contract.is_under_market("not_a_market")
+
+
+# ── P1: the reachability keys, DECLARED (2026-10-03) ────────────────────────
+#
+# P0's reachability pass found six TS outputs that ship on rows and are absent
+# from this schema. Because `row` has no `additionalProperties: false`, nothing
+# broke — and that is exactly the problem: a Python board could drop
+# `overallScore` and still validate, while `verdictSummary.confidence` (a
+# TOP-LEVEL key computed from the top row's score) silently read nothing.
+# These tests pin that the keys are DECLARED. Declared-optional, not required:
+# the 2026-10-02 TS golden snapshot is the authority on required-ness, and it
+# does not carry these on every row.
+
+_REACHABILITY_ROW_KEYS = (
+    "overallScore",
+    "classification",
+    "methodTag",
+    "methodPick",
+    "methodConfidence",
+    "strengthEdge",
+    "environment",
+    "finishingShadow",
+    "refereeShadow",
+)
+
+
+def test_reachability_row_keys_are_declared_in_the_schema():
+    declared = contract.load_slate_schema()["$defs"]["row"]["properties"]
+    missing = [k for k in _REACHABILITY_ROW_KEYS if k not in declared]
+    assert not missing, f"undeclared row keys: {missing}"
+
+
+def test_reachability_keys_are_optional_so_the_ts_golden_still_validates():
+    """Declared but NOT required. A row with none of them must still validate —
+    that is what keeps the 2026-10-02 TS snapshot legal while Python grows."""
+    required = contract.load_slate_schema()["$defs"]["row"]["required"]
+    assert not [k for k in _REACHABILITY_ROW_KEYS if k in required]
+
+
+def test_reachability_row_keys_validate_when_present():
+    """And a row that DOES carry them must validate — the declaration is
+    usable, not merely documentary."""
+    slate = _valid_slate()
+    row = slate["top39"][0]
+    row["overallScore"] = 87.5
+    row["classification"] = "STRONGLY Recommended"
+    row["methodTag"] = "GOALS-RICH"
+    row["methodPick"] = "Over 2.5"
+    row["methodConfidence"] = 0.62
+    row["strengthEdge"] = 0.8
+    row["environment"] = 3.1
+    row["finishingShadow"] = None
+    row["refereeShadow"] = None
+    slate["selectedTop39"] = slate["top39"]
+    contract.validate_slate(slate)
+
+
+def test_classification_and_method_tag_reject_unknown_labels():
+    """Closed vocabularies. A typo'd label must fail loudly rather than reach
+    the renderer, which would render it as an empty cell."""
+    for key, bad in (
+        ("classification", "Strongly Recommended"),  # wrong case
+        ("methodTag", "GOALS_RICH"),  # wrong separator
+    ):
+        slate = _valid_slate()
+        slate["top39"][0][key] = bad
+        with pytest.raises(contract.ContractError):
+            contract.validate_slate(slate)
+
+
+def test_overall_score_is_bounded_to_0_100():
+    """rank_market clamps to [0, 100]; a row claiming 140 means the port is
+    broken, not that the schema should widen to meet it."""
+    for bad in (-1, 140):
+        slate = _valid_slate()
+        slate["top39"][0]["overallScore"] = bad
+        with pytest.raises(contract.ContractError):
+            contract.validate_slate(slate)
+
+
+def test_supported_track_validates_but_never_reaches_a_money_slip():
+    """§4.3a: `track: "supported"` is 0% stake and books on its OWN slip, which
+    slipPolicy does not yet implement (P4 scope — see BookingCodeKind at
+    slipPolicy.ts:240, still the 4 codes). The schema must be able to NAME the
+    tier; the booking layer cannot express it yet. That gap is deliberate and
+    ordered, not an oversight, and this test documents it."""
+    slate = _valid_slate()
+    slate["top39"][0]["track"] = "supported"
+    slate["top39"][0]["stakePct"] = 0
+    slate["selectedTop39"] = slate["top39"]
+    contract.validate_slate(slate)

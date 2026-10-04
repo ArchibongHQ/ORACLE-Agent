@@ -288,6 +288,49 @@ before assuming it affects picks.
 
 ## Changelog
 
+- **2026-10-04 (engine-merge P1 — foundation, SCOPE WIDENED)** — two TS modules
+  ported to Python that plan §4.1 had listed as **not ported**. The P0
+  reachability pass (`docs/PORT_REACHABILITY_2026-10-03.md`) proved both are
+  REACHABLE and ship delivered output, so a Python engine that skipped them
+  would quietly stop producing columns the report renders.
+  - `rankMarket` (`oracleBetMarketEngine.ts` :2510) → `tools/oracle_engine/rank_market.py`.
+    Read this one before touching the A-E labels: **`verdictSummary.confidence`
+    is computed from the top row's `overallScore`** at :9414-:9418, and
+    `verdictSummary` is a top-level slate key, so this is load-bearing on the
+    LIVE path. Note the STRONG bar is a **conjunction** (overall AND
+    `modelProb`), and the bar is data-derived from
+    `docs/strong_bar_calibration.json` — currently **85 / 0.85**, not the
+    85 / 0.65 hard-coded fallback. The calibrated `prob_gt` of 0.85 is the
+    strict half; using the fallback over-labels STRONGLY picks badly. Max
+    attainable score is 87.5 (30 + 22.5 + 20 + 15 + 0), which is why the
+    conjunction exists.
+  - `classifyFixture` (`manualMethodLayer.ts` :94) →
+    `tools/oracle_engine/manual_method_layer.py`. Ships `methodTag` /
+    `methodPick` / `methodConfidence` on **every** row plus again in
+    `fixtureReports`. Its doctrine is owner-approved: the de-vigged market is
+    the **sanity anchor** (a side tag only becomes STRONG-NONGOALS when the
+    market favourite agrees), AVOID is first-class, and the H2H weight is
+    sample-scaled (0.20 / 0.08 / 0.02) as a stale-H2H guard.
+  - **Reachability caveat, because it is easy to get backwards:** `methodTag`
+    is read at :10218 and :9799 and `classification` at :9219, but **all three
+    lines are inside `selectLumpedSlate` (:9923)**, which
+    `ORACLE_SELECTION_V3=on` never reaches (`runSelectionV3` :8934 decides
+    instead). Under defaults these are therefore **output obligations, not
+    selection gates**. If a later phase revives `selectLumpedSlate`, those
+    gates must be ported too.
+  - `contract/slate.schema.json` gains **9 declared-optional row keys**
+    (`overallScore`, `classification`, `methodTag`, `methodPick`,
+    `methodConfidence`, `strengthEdge`, `environment`, `finishingShadow`,
+    `refereeShadow`). They were entirely **undeclared** before, and rows are
+    not closed, so a board could drop `overallScore` and still validate while
+    the confidence field read nothing. Optional, NOT required — the 2026-10-02
+    TS golden snapshot is the authority on required-ness.
+  - No TS behaviour changed. Golden 10-02 is unchanged: board 8/39, viable 89,
+    mean EV 3.86%.
+  - Unrelated but found while verifying: `tools/test_settle_daily.py` has 2
+    PRE-EXISTING failures on `main` (`settled 5 vs 4`, `slip_legs 19 vs 18`)
+    — reproduced with an identical replay on a stashed tree. Not from this work.
+
 - **2026-10-03 (engine-merge P0 — contract + seam scaffold)** — new
   `packages/engine/src/marketsV3/marketTypes.ts`; `MARKET_LABELS` in
   `oracleBetMarketEngine.ts` is now DERIVED. **The 150-member `MarketType`
