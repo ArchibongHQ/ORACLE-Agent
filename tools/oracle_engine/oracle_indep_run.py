@@ -306,8 +306,16 @@ def derived_fair(
     invent edge on either side rather than being a consistent downstream bias.
     `price_goal_market` already computes these correctly from the model grid
     (markets.py :204-212); this block was overriding that correct value.
+
+    [P1 follow-up 2026-10-04] That fix applied h/(h+d), a/(d+a) to ALL of
+    11/12/13, which is wrong for 11. The push outcome differs per market (names
+    verified on the 10-02 sidecar): 11 "Draw No Bet" (Home/Away) pushes on the
+    DRAW -> h/(h+a), a/(h+a); 12 "Home No Bet" (Draw/Away) pushes on the HOME
+    win -> d/(d+a), a/(d+a); 13 "Away No Bet" (Home/Draw) pushes on the AWAY
+    win -> h/(h+d), d/(h+d). Each leg = its outcome over the two that settle.
     """
     h, dr, a = devig1["home"], devig1["draw"], devig1["away"]
+    push_of = {"11": "draw", "12": "home", "13": "away"}
     derived: dict[str, float] = {}
     for k in keys:
         dl = k.strip().lower()
@@ -317,15 +325,13 @@ def derived_fair(
             derived[k] = h + a
         elif "draw or away" in dl:
             derived[k] = dr + a
-        elif mid in ("11", "12", "13"):
-            if dl.startswith("home"):
-                denom = h + dr
-                derived[k] = h / denom if denom > 0 else fair[k]
-            elif dl.startswith("away"):
-                denom = dr + a
-                derived[k] = a / denom if denom > 0 else fair[k]
-            else:
+        elif mid in push_of:
+            leg = next((o for o in ("home", "draw", "away") if dl.startswith(o)), None)
+            if leg is None or leg == push_of[mid]:
                 derived[k] = fair[k]
+            else:
+                denom = sum(v for o, v in devig1.items() if o != push_of[mid])
+                derived[k] = devig1[leg] / denom if denom > 0 else fair[k]
         else:
             derived[k] = fair[k]
     return {k: derived.get(k, fair[k]) for k in keys}
@@ -353,7 +359,7 @@ def analyze_fixture(ev: dict, now: datetime) -> dict | None:
             or (_rmd.get("home") or _rmd.get("away"))):
         return {"status": "NO_GRANULAR", "home": ev.get("home"), "away": ev.get("away")}
 
-    lams = estimate_lambdas(ev)
+    lams = estimate_lambdas(ev, now=now)
     # Phase 1.5: per-league rho (falls back to default until fitted).
     lams["rho"] = rho_for_league(ev.get("league"))
     # v4.1: zero granular sources = NO BET (never price off the league prior
@@ -364,7 +370,7 @@ def analyze_fixture(ev: dict, now: datetime) -> dict | None:
     cm = corner_model(ev)
     cgrids = corner_grids(cm)
     cards = cards_model(ev)
-    ctx = sg.context(ev)
+    ctx = sg.context(ev, now=now)
     stab = stability(build_grid, lams)
     fields = _field_count(ev)
     teams = (str(ev.get("home") or ""), str(ev.get("away") or ""))
@@ -603,7 +609,9 @@ def draw_regime(ctx: dict, draw_p: float | None) -> dict:
     hn = h2h.get("n", 0) or 0
     hdr = 0.0
     if hn >= 3:
-        hdr = (h2h.get("draws", 0) or 0) / hn if hn else 0.0
+        # h2h_rates returns `n_draw`; raw sidecar blocks use `draws`.
+        hd = h2h.get("n_draw", h2h.get("draws", 0))
+        hdr = (hd or 0) / hn if hn else 0.0
     try:
         dp = float(draw_p) if draw_p is not None else None
     except (TypeError, ValueError):

@@ -19,11 +19,11 @@ normalized so Windows CRLF and Linux LF checkouts agree; enforced by
 manifest being updated):
 
 - hygiene:  8cf024f40780997b
-- markets:  1b5dd59b25ac1a1f
-- model:    10d4c9b956556078
-- run:      09d50c337001e303
+- markets:  929f6be0a4bfe191
+- model:    c345b18959100f35
+- run:      b3ae603070738ed2
 - selftest: 626724d63e187690
-- signals:  084e805eae8f514b
+- signals:  94bffb734bc7954d
 - golden:   446befccf09884c4
 - core:     4edd13b2386d7f3d
 - rank_market:         c11ef0e96c0efb9e
@@ -42,6 +42,18 @@ manifest being updated):
 - audit:               e511e112144ea919
 
 Changelog (post-merge edits reflected above):
+- 2026-10-04 (engine-merge **P1 follow-up**, verifier-found defects in the §1.4 fixes; red test first).
+  * AH (`oracle_indep_markets._ah_line`): real markets 16/66/88 carry ONE signed number
+    (`hcp=-0.5`); the earlier fix demanded `home:away`, so 0/1098 AH markets priced on
+    10-02 (now 1098/1098; colon form is the European handicap 14/65/87 and is refused on
+    16/66/88; quarter lines refused rather than settled as full win/loss).
+  * DNB (`derived_fair`): market 11 = h/(h+a); 12/13 drop their own push outcome. The
+    earlier tests locked in the wrong maths. `draw_regime` now reads `n_draw`.
+  * `now` threaded `analyze_fixture` -> `estimate_lambdas` / `context` -> `h2h_rates`
+    (replays were reading the wall clock). La Roche p(X2)=0.412 now asserted through
+    the Python model path (committed fixture). Known: legacy `ev_of` still trusts an
+    over-confident modelProb (e.g. Wisloka DNB +32.6%); the new run.py path bounds it
+    with G1 at 15/10pp vs the market's own fair.
 - 2026-10-04 (engine-merge **P1**, §1.4 bug 8 — "production bypasses core.py").
   Red test first in `test_fixes_devig.py`; watched fail with
   `AssertionError: analyze_fixture still calls the legacy multiplicative devig`.
