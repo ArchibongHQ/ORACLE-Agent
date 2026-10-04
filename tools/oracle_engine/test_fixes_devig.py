@@ -224,3 +224,94 @@ def test_bug2_zero_denominator_falls_back_instead_of_dividing():
     out2 = derived_fair("11", ["Home", "Away"], own, all_on_home)
     assert out2["Away"] == pytest.approx(0.79)  # dr + a == 0 -> fallback
     assert out2["Home"] == pytest.approx(1.0)
+
+
+# ── bug 3: double HFA ────────────────────────────────────────────────────────
+# Plan §1.4.3, model.py :402-404. The per-source `attack_defence` calls ALREADY
+# apply HFA (S2, S3, S5 pass `HFA` / `1/HFA`). Then, when the venue split is
+# not used, the blended result is scaled by HFA a SECOND time. 1.10 * 1.10 = 1.21.
+#
+# Plain English: "home teams score about 10% more". Applying it twice makes it
+# 21%. Every home lambda in that branch was inflated by 10% and every away
+# lambda cut by the same, which is a systematic bias in the direction the
+# model is already inclined to favour.
+
+
+def _minimal_ev(**overrides) -> dict:
+    """A fixture with ONE granular source (recent goals, n=1) so the HFA
+    branches are reachable without a venue split.
+
+    n=1 keeps the venue-split gate (>=2) closed, which is the branch that
+    triggers the double application."""
+    ev = {
+        "stats": {
+            "recentGoals": {
+                "home": {"n": 1, "scored_avg": 1.2, "conceded_avg": 1.1},
+                "away": {"n": 1, "scored_avg": 1.0, "conceded_avg": 1.3},
+            }
+        }
+    }
+    ev.update(overrides)
+    return ev
+
+
+def test_bug3_hfa_is_not_applied_twice():
+    """The blended home lambda must not carry HFA twice.
+
+    Pre-fix the effective factor was HFA**2 = 1.21 on the home side and
+    1/1.21 on the away side. This asserts the single-application property:
+    a fixture with no venue split still gets exactly ONE home-field bump."""
+    from tools.oracle_engine.oracle_indep_model import HFA, estimate_lambdas
+
+    lams = estimate_lambdas(_minimal_ev())
+    assert lams["venue_split_used"] is False
+
+    # Recompute what the blend would give with NO hfa applied at source level,
+    # then confirm the returned lambdas carry exactly one HFA factor and not two.
+    src_home = lams["sources"]["recent goals (last 5)"][0]
+    src_away = lams["sources"]["recent goals (last 5)"][1]
+
+    # `src_*` already include HFA (attack_defence was called with it). So the
+    # post-blend `lh` must equal the weighted source value, NOT that times HFA.
+    # With a single source the weighted blend IS the source value.
+    assert lams["lh"] == pytest.approx(src_home, rel=1e-9), (
+        "lh was scaled again after the source already applied HFA"
+    )
+    assert lams["la"] == pytest.approx(src_away, rel=1e-9), (
+        "la was divided by HFA a second time"
+    )
+    # And explicitly: not the double-applied value.
+    assert lams["lh"] != pytest.approx(src_home * HFA, rel=1e-6)
+    assert lams["la"] != pytest.approx(src_away / HFA, rel=1e-6)
+
+
+def test_bug3_home_lambda_ratio_is_not_inflated_by_the_double_hfa():
+    """The observable symptom, stated as a RATIO rather than per-side values.
+
+    With one source the blend IS the source, so the home/away ratio must equal
+    the source ratio exactly. Pre-fix the blend was scaled again, making the
+    ratio `(src_h * HFA) / src_a` — steeper by exactly HFA.
+
+    Naming note, because this is easy to get backwards: each HFA-bearing source
+    already applies HFA to the home side AND 1/HFA to the away side, so the
+    source ratio `src_h / src_a` already embodies BOTH halves of one
+    application. A single application is therefore `src_h / src_a`, and the
+    double-applied value is that times HFA. There is no third "HFA squared"
+    form — that would be three applications."""
+    from tools.oracle_engine.oracle_indep_model import HFA, estimate_lambdas
+
+    lams = estimate_lambdas(_minimal_ev())
+    src_h = lams["sources"]["recent goals (last 5)"][0]
+    src_a = lams["sources"]["recent goals (last 5)"][1]
+
+    ratio = lams["lh"] / lams["la"]
+    single = src_h / src_a  # one HFA up on home, one 1/HFA down on away
+    double = single * HFA  # what bug 3 produced
+
+    assert ratio == pytest.approx(single, rel=1e-9)
+    assert ratio != pytest.approx(double, rel=1e-6), (
+        f"ratio carries HFA twice ({double:.6f} instead of {single:.6f})"
+    )
+    # And the separation is material, not floating-point noise: the bug moved
+    # the ratio by 10%, which is far outside any rounding concern.
+    assert double / single == pytest.approx(HFA, rel=1e-9)

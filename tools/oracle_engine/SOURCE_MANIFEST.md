@@ -20,7 +20,7 @@ manifest being updated):
 
 - hygiene:  8cf024f40780997b
 - markets:  1b5dd59b25ac1a1f
-- model:    5787baaa4a570e39
+- model:    38862b50627d366c
 - run:      00bfd820e8edc403
 - selftest: 626724d63e187690
 - signals:  ca27b14f3f4dc659
