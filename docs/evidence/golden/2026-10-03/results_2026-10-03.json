@@ -1,0 +1,5 @@
+{
+  "date": "2026-10-03",
+  "results": null,
+  "reason": "Settled results not yet derived. Source per tools/settle_daily.py is the next-day sidecar (stats.recentMatchDetails) or gismo result docs; none was fed in by this close-out, so no result is asserted."
+}

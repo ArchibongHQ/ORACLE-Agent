@@ -24,7 +24,7 @@ manifest being updated):
 - run:      de55544a33ce7394
 - selftest: 626724d63e187690
 - signals:  94bffb734bc7954d
-- golden:   446befccf09884c4
+- golden:   81e36be92d3b7841
 - core:     4edd13b2386d7f3d
 - rank_market:         c11ef0e96c0efb9e
 - manual_method_layer: 5c91abca7094b5a3
