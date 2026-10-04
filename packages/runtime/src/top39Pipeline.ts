@@ -30,6 +30,7 @@ import {
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import {
+  CONTRACT_VERSION,
   parseStrongBar,
   resetStrongBar,
   setStrongBar,
@@ -38,6 +39,7 @@ import {
 } from "@oracle/engine";
 import { bindStakeGrade, gradeRow, strengthIndex, tallyScoreToCount } from "./confidenceGrade.js";
 import { type CaptionSlip, formatDeliveryCaption, formatNoBetCaption } from "./deliveryCaption.js";
+import { buildEngineInputs, resolveEngineMode, writeEngineInputs } from "./engineSeam.js";
 import { splitHtmlIntoParts, TELEGRAM_HTML_BUDGET_BYTES } from "./fixtureWorkbook.js";
 import { buildGovernance } from "./governance.js";
 import {
@@ -849,6 +851,16 @@ export interface Top39PipelineOpts {
    *  instead of `<root>/.tmp`. Used by the replay so a golden run never
    *  overwrites (or is archived beside) today's live artifacts. */
   outDir?: string;
+  /** [2026-10-03 P0 — engine-merge seam] The sidecar file ACTUALLY loaded.
+   *
+   *  WHY THIS IS AN OPT AND NOT A DERIVATION. Plan §4.2 requires the Python
+   *  spawn to receive `--sidecar <path> --now <iso>`, because the current
+   *  bridge passes only the DATE — so a replay silently used the LIVE sidecar
+   *  and the host clock while claiming to be a golden run. `index` can be
+   *  injected without saying which file it came from, so the path has to be
+   *  stated by whoever injected it. Absent ⇒ the live index source string,
+   *  which is what a normal run means by it. */
+  sidecarPath?: string;
 }
 
 export async function runTop39Pipeline(
@@ -866,10 +878,16 @@ export async function runTop39Pipeline(
 
   // [v2-P8 F-09] Apply the data-derived STRONGLY bar before the slate runs.
   // Best-effort: absent/invalid JSON ⇒ the 85 / 0.65 fallback (logged).
+  // [2026-10-03 P0] The resolved bar is kept for the engine inputs file — the
+  // Python engine gates on the SAME bar (plan §4.2 lists strongBar as an input),
+  // and a bar TS applied silently while Python assumed the default would be a
+  // divergence with no visible cause.
+  let strongBarForInputs: { overallGt: number; probGt: number } | undefined;
   try {
     const barPath = join(root, "docs", "strong_bar_calibration.json");
     const bar = parseStrongBar(existsSync(barPath) ? readFileSync(barPath, "utf8") : undefined);
     setStrongBar(bar);
+    strongBarForInputs = { overallGt: bar.overallGt, probGt: bar.probGt };
     process.stdout.write(
       `[pipeline] STRONG-BAR: overall > ${bar.overallGt} AND prob > ${(bar.probGt * 100).toFixed(0)}%\n`
     );
@@ -887,6 +905,45 @@ export async function runTop39Pipeline(
   // the BLOCKED flag into the slate (consensus zeroed, logged engine-side).
   const webGateBlocked = platformByFixture.size === 0;
   const calibrationFactor = loadCalibrationFactor(root);
+
+  // [2026-10-03 P0 — engine-merge seam] Resolve ORACLE_ENGINE and WRITE the
+  // inputs file the Python engine is spawned with. Both are deliberately
+  // side-effect-only at P0: nothing reads them until P8, so a live board today
+  // is byte-identical with or without this block. What P0 buys is that the
+  // spawn arguments, the clock and the sidecar path are already being recorded
+  // on every run — so P8's first act is wiring a file that already exists
+  // rather than inventing the handover under delivery pressure.
+  //
+  // Plain English: we now write down what we fed the old engine, so the new
+  // engine can be given exactly the same inputs when it takes over.
+  const engineMode = resolveEngineMode(process.env);
+  const pipelineClock = opts.nowUtc
+    ? opts.nowUtc
+    : process.env.ORACLE_NOW_UTC
+      ? new Date(process.env.ORACLE_NOW_UTC as string)
+      : new Date();
+  const inputsPath = writeEngineInputs(
+    TMP,
+    buildEngineInputs(
+      {
+        date,
+        sidecarPath: opts.sidecarPath ?? index.source ?? "sidecar",
+        nowUtc: pipelineClock,
+        webGateBlocked,
+        ...(calibrationFactor != null ? { calibrationFactor } : {}),
+        ...(strongBarForInputs ? { strongBar: strongBarForInputs } : {}),
+        newsByTeam: newsByTeam as unknown as Map<string, unknown[]>,
+        platformByFixture: platformByFixture as unknown as Map<string, unknown[]>,
+        consensusByEvent,
+        lakeBaselines,
+      },
+      CONTRACT_VERSION
+    )
+  );
+  process.stdout.write(
+    `[pipeline] engine-mode: ${engineMode.mode} (${engineMode.source})` +
+      `${inputsPath ? ` · inputs ${inputsPath}` : " · inputs write failed (inert until P8)"}\n`
+  );
 
   // [Phase 3.4 cutover] ORACLE_PYTHON_ENGINE=on (default): run the canonical
   // Python engine FIRST so its board can merge into the TS selection below.

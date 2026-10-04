@@ -1,0 +1,224 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://oracle.local/contract/slate.schema.json",
+  "title": "ORACLE engine slate",
+  "description": "The contract between the TS runtime and the Python engine (plan §4.2). Python WRITES this document to .tmp/oracle_engine/slate_{date}.json; TS validates it before the board ships. Validated in BOTH languages on every PR: ajv in vitest (packages/runtime/test/slateContract.test.ts) and jsonschema in pytest (tools/oracle_engine/test_slate_contract.py) — a schema only one side enforces is a schema one side can drift from. DESIGN RULE — closed at the top, open at the leaves: additionalProperties:false on the document, because an unknown top-level key is a key the renderer, the slips or settlement may not be reading, and a silent extra key is how 'Python shipped a board with no caption' happens. Rows stay open below that (the report-only evidence blobs keep growing), but every field a DECISION depends on is required and typed. Plain English: this is the shape both programs agree the board must have; anything either one adds must be declared here first.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "engine",
+    "date",
+    "nowUtc",
+    "engineMeta",
+    "boardCounts",
+    "fixturesAnalyzed",
+    "viableCount",
+    "fixtureCount",
+    "top39",
+    "selectedTop39",
+    "reserves",
+    "noBet"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "description": "Contract version. TS refuses a version it does not know rather than reading a slate it cannot fully understand.",
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "engine": {
+      "description": "Which engine produced this board: `ts` ships today, `python` from the P9 cutover.",
+      "enum": ["ts", "python"]
+    },
+    "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+    "nowUtc": {
+      "description": "The clock the engine priced against. Injected, never read from the host — a golden replay that silently used today's clock was a real defect.",
+      "type": "string"
+    },
+    "generatedAt": { "type": "string" },
+    "analysisVersion": { "type": "string" },
+    "engineMeta": {
+      "description": "Provenance. inputsHash makes a slate reproducible: same hash ⇒ byte-identical slate; a changed hash with an unchanged board is a finding.",
+      "type": "object",
+      "required": ["engine", "schemaVersion", "analystStatus", "inputsHash"],
+      "additionalProperties": true,
+      "properties": {
+        "engine": { "enum": ["ts", "python"] },
+        "schemaVersion": { "type": "string" },
+        "analystStatus": {
+          "description": "`on` = every pick reviewed; partial/unavailable = the deterministic board ships stamped (plan §4.4); replay = cache-only.",
+          "enum": ["on", "partial", "unavailable", "off", "replay"]
+        },
+        "inputsHash": { "type": "string", "minLength": 1 },
+        "engineVersion": { "type": "string" }
+      }
+    },
+    "boardCounts": {
+      "type": "object",
+      "required": ["ceiling", "selectedRows"],
+      "additionalProperties": true,
+      "properties": {
+        "ceiling": {
+          "description": "Owner rule 1: 39 is a MAXIMUM, never a quota. Fewer is fine, 0 is a NO-BET day, nothing is padded to reach it.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "selectedRows": { "type": "integer", "minimum": 0, "maximum": 39 },
+        "quarantinedRows": { "type": "integer", "minimum": 0 },
+        "fixtureReports": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "fixturesAnalyzed": { "type": "integer", "minimum": 0 },
+    "viableCount": { "type": "integer", "minimum": 0 },
+    "fixtureCount": {
+      "description": "DISTINCT fixtures on the board (one pick per fixture, owner rule). Never greater than selectedRows.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "noBet": { "type": "boolean" },
+    "noBetCause": {
+      "description": "Required whenever noBet is true: an empty board is a decision with a stated reason, never a silent hole.",
+      "type": "string"
+    },
+    "top39": { "$ref": "#/$defs/rows" },
+    "selectedTop39": { "$ref": "#/$defs/rows" },
+    "reserves": { "$ref": "#/$defs/rows" },
+    "verdictTable": { "type": "array", "items": { "type": "object" } },
+    "verdictSummary": { "type": "object" },
+    "sanityGates": { "type": "object" },
+    "validationChecks": {
+      "description": "The engine's pre-final checklist. Present ⇒ it ran; absent ⇒ NOT computed this run, never a guessed PASS.",
+      "type": "object"
+    },
+    "vetoCensus": { "type": "object" },
+    "tailGuardedRows": { "type": "integer", "minimum": 0 },
+    "fixtureReports": { "type": "array", "items": { "type": "object" } },
+    "gapManifest": { "type": "array", "items": { "type": "object" } },
+    "selectionV3Census": { "type": "object" },
+    "mdScreenCensus": { "type": "object" },
+    "priceIntegrityCensus": { "type": "object" },
+    "divergenceReport": { "type": "object" },
+    "nullMapCensus": { "type": "object" },
+    "candidateCensus": { "type": "object" },
+    "boardPolicyCensus": { "type": "object" },
+    "strengthIndex": { "type": "array", "items": { "type": "object" } },
+    "rawFixtures": { "type": "array", "items": { "type": "object" } },
+    "engineFallback": {
+      "description": "Set by TS, not Python: when TS fell back to its own board, `engine` says which one shipped and this says it was TS.",
+      "enum": ["ts"]
+    },
+    "engineFallbackCause": { "type": "string" }
+  },
+  "allOf": [
+    {
+      "description": "A NO-BET board must state its cause (owner rule 1: 0 picks is a valid, explained outcome).",
+      "if": { "properties": { "noBet": { "const": true } }, "required": ["noBet"] },
+      "then": { "required": ["noBetCause"] }
+    }
+  ],
+  "$defs": {
+    "rows": {
+      "description": "A board row list. The ≤39 ceiling is asserted here AND by the invariant tests; 0 rows is legal (a NO-BET day).",
+      "type": "array",
+      "maxItems": 39,
+      "items": { "$ref": "#/$defs/row" }
+    },
+    "row": {
+      "description": "One shipped pick. The required set is exactly what the slips, the caption, booking and settlement read — a row missing any of them cannot be delivered, so it must not validate.",
+      "type": "object",
+      "required": ["home", "away", "market", "marketType", "bookOdds", "ev", "track"],
+      "properties": {
+        "home": { "type": "string", "minLength": 1 },
+        "away": { "type": "string", "minLength": 1 },
+        "league": { "type": ["string", "null"] },
+        "kickoffUtc": { "type": ["string", "null"] },
+        "eventId": { "type": ["string", "null"] },
+        "market": {
+          "description": "Human label, taken from contract/market_types.json. Never free text invented by the engine.",
+          "type": "string",
+          "minLength": 1
+        },
+        "marketType": {
+          "description": "The contract key, pinned against contract/market_types.json by test/slateContract.test.ts — a row naming a market neither engine knows is a contract violation, not an unpriced row.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "bookOdds": {
+          "description": "Decimal odds > 1. A numeric STRING is accepted because the sidecar boundary coerces SportyBet's JSON-string prices (2026-10-02 E2 fix); failing an otherwise-correct board over that would be a pointless break.",
+          "type": ["number", "string"]
+        },
+        "modelProb": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "marketFair": {
+          "description": "The DE-VIGGED fair, not 1/odds. The whole point of the 2026-10-02 overhaul: an edge measured against the raw price is not an edge.",
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "pShip": {
+          "description": "The probability the board actually bets on (calibrated, then haircut by the winner's curse). OPTIONAL, not required: the TS board as replayed on 2026-10-02 carries `ev`/`pAdj` and does NOT stamp `pShip`/`evShip` on the row — slipPolicy reads them with a fallback to `ev`. Required-ness is pinned by test/slateContract.test.ts against the committed golden snapshot, so this cannot drift in either direction unnoticed.",
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "evShip": {
+          "description": "EV of the SHIPPED probability. Optional for the same reason as pShip; slipPolicy prefers it and falls back to `ev`.",
+          "type": ["number", "null"]
+        },
+        "ev": { "type": ["number", "null"] },
+        "edge": { "type": ["number", "null"] },
+        "track": {
+          "description": "Which selection track qualified. `supported` is the §4.3a tier (0% stake, its own 5th booking slip).",
+          "enum": ["value", "banker", "supported"]
+        },
+        "tier": { "type": ["string", "null"] },
+        "stakePct": {
+          "description": "% of bankroll: Value ≤ 2% (quarter-Kelly capped), Banker flat 0.5%, pivot 0.25%, Supported 0%.",
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 2
+        },
+        "pivotedFrom": {
+          "description": "Set when an Under signal was re-expressed as a handicap leg (owner rule 2). The Under itself never ships.",
+          "type": ["string", "null"]
+        },
+        "lateSingleOnly": { "type": ["boolean", "null"] },
+        "stillToPlay": { "type": ["boolean", "null"] },
+        "bettableByUtc": { "type": ["string", "null"] },
+        "marginSource": {
+          "description": "How a row with no own de-vig partner got its fair. `estimated` marks a grid fitted to the de-vigged 1X2 + O/U 2.5, so the owner can see which rows are priced from an estimate rather than a real partner.",
+          "enum": ["de-vig", "estimated", "dc-trio"]
+        },
+        "ledgerN": { "type": ["integer", "null"], "minimum": 0 },
+        "corroborationCount": { "type": ["integer", "null"], "minimum": 0 },
+        "cPrime": {
+          "description": "§4.3 C′ — agreeing green-flag blocks. The rank key is EV_ship·(1 + 0.05C′ − 0.05X′).",
+          "type": ["integer", "null"]
+        },
+        "xPrime": {
+          "description": "§4.3 X′ — contradicting blocks. X′ ≥ 2, or X′ > C′, vetoes the row (the fixture, not the market, moves on).",
+          "type": ["integer", "null"]
+        },
+        "analystVerdict": {
+          "description": "§4.4. The analyst may only KEEP / DOWNGRADE / VETO — it can never add a row or change a number, which is why this is an object ON the row rather than a new row.",
+          "type": ["object", "null"],
+          "required": ["action"],
+          "properties": {
+            "action": { "enum": ["KEEP", "DOWNGRADE", "VETO"] },
+            "reason": {
+              "enum": [
+                "STAT_CONTRADICTION",
+                "DRAW_HEAVY_PROFILE",
+                "MOTIVATION",
+                "NEWS_CONTEXT",
+                "DATA_SANITY",
+                "THIN_SAMPLE"
+              ]
+            },
+            "evidence": { "type": "array", "items": { "type": "string" } },
+            "note": { "type": "string", "maxLength": 200 }
+          }
+        }
+      }
+    }
+  }
+}

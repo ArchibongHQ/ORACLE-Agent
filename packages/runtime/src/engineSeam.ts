@@ -1,0 +1,191 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+/** [2026-10-03 P0 — engine-merge seam] Which engine decides the board.
+ *
+ *  THE THREE MODES (plan §4.2):
+ *   - `ts`      — the legacy TS engine decides. DEFAULT until P8. Nothing about
+ *                 today's behaviour changes because of this module; it exists so
+ *                 the cutover is a FLAG, not a code edit on delivery day.
+ *   - `shadow`  — TS decides; the Python engine runs and writes
+ *                 `shadow_diff_{date}.json`. Informational only, never a veto.
+ *                 P8 puts the default here, so a full day of divergence is
+ *                 visible BEFORE anyone flips to `python`.
+ *   - `python`  — Python decides and writes the slate; TS validates it against
+ *                 `contract/slate.schema.json` and falls back to its own board
+ *                 on any violation. Flipped by the P9 cutover.
+ *
+ *  Plain English: which program picks the bets. The switch is a setting, not a
+ *  rewrite, and there is always a working answer if the new one fails.
+ *
+ *  LEGACY FLAG. `ORACLE_PYTHON_ENGINE=on` (the 2026-10-01 flip-on, still the
+ *  default in `top39Pipeline`) maps to `shadow`. That is a deliberate DOWNGRADE
+ *  of behaviour, not an alias: the old "on" ran the Python engine and merged
+ *  its board into TS by *agreement-first ordering* (`applyPythonBoardAgreement`)
+ *  — exactly the silent two-engine arrangement the owner ruled out on
+ *  2026-10-03 ("three engines disagree silently; one engine, one truth"). Under
+ *  `shadow` the Python board can reorder nothing.
+ *
+ *  UNKNOWN VALUES FALL BACK TO `ts`. A typo in a service's environment must not
+ *  silently promote an unreleased engine to decider on a live morning. */
+export type EngineMode = "ts" | "shadow" | "python";
+
+export const ENGINE_MODE_ENV = "ORACLE_ENGINE";
+/** The 2026-10-01 flag. Retired in P8 (with `applyPythonBoardAgreement`
+ *  deleted); still read here so an unset ORACLE_ENGINE does not quietly flip an
+ *  operator off shadow. */
+export const LEGACY_ENGINE_MODE_ENV = "ORACLE_PYTHON_ENGINE";
+
+export function parseEngineMode(raw: string | undefined): EngineMode {
+  const v = (raw ?? "").trim().toLowerCase();
+  if (v === "ts" || v === "shadow" || v === "python") return v;
+  return "ts";
+}
+
+/** Resolve the mode from the environment, honouring the legacy flag only when
+ *  ORACLE_ENGINE is ABSENT — an explicit new flag always wins, so the migration
+ *  can be staged per service. Returns the mode plus a one-line reason for the
+ *  log: which engine decided the board must always be answerable from the
+ *  worker log, never guessed. */
+export function resolveEngineMode(env: NodeJS.ProcessEnv = process.env): {
+  mode: EngineMode;
+  source: string;
+} {
+  const raw = env[ENGINE_MODE_ENV];
+  if (raw != null && raw.trim() !== "") {
+    const v = raw.trim().toLowerCase();
+    const mode = parseEngineMode(raw);
+    return {
+      mode,
+      source:
+        mode === v
+          ? `${ENGINE_MODE_ENV}=${v}`
+          : `${ENGINE_MODE_ENV}=${raw} unrecognised — safe default ts kept`,
+    };
+  }
+  const legacy = env[LEGACY_ENGINE_MODE_ENV];
+  if (legacy != null && legacy.trim() !== "") {
+    const v = legacy.trim().toLowerCase();
+    if (v === "on") {
+      return {
+        mode: "shadow",
+        source: `${LEGACY_ENGINE_MODE_ENV}=on → shadow (retired flag reordered the TS board; the new flag never does)`,
+      };
+    }
+    if (v === "shadow") return { mode: "shadow", source: `${LEGACY_ENGINE_MODE_ENV}=shadow` };
+    return { mode: "ts", source: `${LEGACY_ENGINE_MODE_ENV}=off` };
+  }
+  return { mode: "ts", source: `${ENGINE_MODE_ENV} unset — default ts` };
+}
+
+/** [2026-10-03 P0] The inputs file the Python engine is SPAWNED with:
+ *  `.tmp/oracle_engine/inputs_{date}.json` (plan §4.2).
+ *
+ *  Plain English: everything TS knows and Python cannot fetch for itself — the
+ *  news lake, the platform predictions, the closing-odds consensus, the
+ *  calibration factor — handed over as one file, so both engines read the same
+ *  facts on the same run.
+ *
+ *  `sidecarPath` and `nowUtc` are FIELDS, not CLI arguments, because they are
+ *  the two inputs most likely to drift: a replay that silently used the live
+ *  sidecar and today's clock produced a "deterministic" board that was neither. */
+export interface EngineInputsFile {
+  contractVersion: string;
+  date: string;
+  /** The sidecar ACTUALLY loaded, verbatim. */
+  sidecarPath: string;
+  /** The clock the board was priced against. */
+  nowUtc: string;
+  /** [2026-10-03 P0] The web gate's own verdict. It was DROPPED at the slate
+   *  adapter boundary (`oracleBetMarketSlate.ts`), so the engine could not see
+   *  that every platform provider had failed; plan §4.2 fixes that here. */
+  webGateBlocked: boolean;
+  calibrationFactor?: number;
+  strongBar?: { overallGt: number; probGt: number };
+  bannedEventIds?: string[];
+  newsByTeam?: Record<string, unknown[]>;
+  platformByFixture?: Record<string, unknown[]>;
+  consensusByEvent?: Record<string, { home?: number; draw?: number; away?: number }>;
+  lakeBaselines?: Record<string, number>;
+  /** sha256 of the sidecar bytes, so a slate can name the exact capture it
+   *  read — the reproducibility anchor for the golden replay. */
+  sidecarSha256?: string;
+}
+
+/** Pure (test seam): assemble the inputs document. Maps become plain objects
+ *  because the artifact crosses a PROCESS boundary — a `Map` serialises to `{}`
+ *  and the Python engine would silently see no news at all. */
+export function buildEngineInputs(
+  args: EngineInputsArgs,
+  contractVersion: string
+): EngineInputsFile {
+  const mapToObj = <T>(m: Map<string, T> | undefined): Record<string, T> | undefined =>
+    m == null ? undefined : Object.fromEntries(m);
+  const news = mapToObj(args.newsByTeam);
+  const platform = mapToObj(args.platformByFixture);
+  const consensus = mapToObj(args.consensusByEvent);
+  return {
+    contractVersion,
+    date: args.date,
+    sidecarPath: args.sidecarPath,
+    nowUtc: args.nowUtc.toISOString(),
+    webGateBlocked: args.webGateBlocked,
+    ...(args.calibrationFactor != null ? { calibrationFactor: args.calibrationFactor } : {}),
+    ...(args.strongBar ? { strongBar: args.strongBar } : {}),
+    ...(args.bannedEventIds ? { bannedEventIds: [...args.bannedEventIds] } : {}),
+    ...(news ? { newsByTeam: news } : {}),
+    ...(platform ? { platformByFixture: platform } : {}),
+    ...(consensus ? { consensusByEvent: consensus } : {}),
+    ...(args.lakeBaselines ? { lakeBaselines: args.lakeBaselines } : {}),
+    ...(args.sidecarSha256 ? { sidecarSha256: args.sidecarSha256 } : {}),
+  };
+}
+
+/** The row shape TS hands over. Deliberately loose on the news / platform
+ *  payloads (those are the scraper's schema, not the contract's) and strict on
+ *  the fields Python prices against. */
+export interface EngineInputsArgs {
+  date: string;
+  sidecarPath: string;
+  nowUtc: Date;
+  webGateBlocked: boolean;
+  calibrationFactor?: number;
+  strongBar?: { overallGt: number; probGt: number };
+  bannedEventIds?: Iterable<string>;
+  newsByTeam?: Map<string, unknown[]>;
+  platformByFixture?: Map<string, unknown[]>;
+  consensusByEvent?: Map<string, { home?: number; draw?: number; away?: number }>;
+  lakeBaselines?: Record<string, number>;
+  sidecarSha256?: string;
+}
+
+/** Where the Python engine's inputs and slate live. Derived from the artifact
+ *  root rather than hard-coded, so a replay (TMP = `.tmp/replay/<date>`) is
+ *  hermetic and cannot read the live run's files. */
+export function engineOutDir(tmpRoot: string): string {
+  return join(tmpRoot, "oracle_engine");
+}
+
+export function engineInputsPath(tmpRoot: string, date: string): string {
+  return join(engineOutDir(tmpRoot), `inputs_${date}.json`);
+}
+
+export function engineSlatePath(tmpRoot: string, date: string): string {
+  return join(engineOutDir(tmpRoot), `slate_${date}.json`);
+}
+
+/** [2026-10-03 P0] Write the inputs file. Best-effort BY CONTRACT: it returns
+ *  the path on success and null on any failure, because the flag that consumes
+ *  it is not live until P8 — a P0 write error must never break a live board. */
+export function writeEngineInputs(tmpRoot: string, inputs: EngineInputsFile): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(inputs.date)) return null;
+  try {
+    const dir = engineOutDir(tmpRoot);
+    mkdirSync(dir, { recursive: true });
+    const p = engineInputsPath(tmpRoot, inputs.date);
+    writeFileSync(p, `${JSON.stringify(inputs, null, 2)}\n`, "utf8");
+    return p;
+  } catch {
+    return null;
+  }
+}

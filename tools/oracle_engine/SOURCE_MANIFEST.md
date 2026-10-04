@@ -28,6 +28,22 @@ manifest being updated):
 - core:     4edd13b2386d7f3d
 
 Changelog (post-merge edits reflected above):
+- 2026-10-03 (engine-merge **P0**, contract + seam scaffold): new `contract.py`
+  — the Python half of the shared TS↔Python contract. It loads
+  `contract/slate.schema.json` and `contract/market_types.json` (both GENERATED
+  by `packages/engine/src/marketsV3/marketTypes.ts` and locked by
+  `packages/engine/test/marketTypesContract.test.ts`) and exposes
+  `validate_slate`, `market_label`, `is_under_market`, `contract_version`.
+  Also new: `test_slate_contract.py` (the pytest mirror of
+  `packages/runtime/test/slateContract.test.ts`), `port_reachability.py`
+  (resolves the real call sites of every plan §4.1 "not ported" candidate — it
+  found FOUR of them are reachable, see `docs/PORT_REACHABILITY_2026-10-03.md`),
+  and `snapshot_ts_slate.py` (writes the committed golden key map
+  `docs/evidence/golden/2026-10-02/ts_slate_keys.json`).
+  No existing module's hash changes: P0 adds a contract, it does not move any
+  pricing logic. `requirements.txt` gains `jsonschema` — `contract.py` REFUSES
+  to validate (and therefore to ship) a slate without it, because a missing
+  dependency must never read as a pass.
 - 2026-10-02 (overhaul P4/T1+E5): new `core.py` — the canonical Python
   probability core (Poisson grid, de-vig power + Shin, market margin, the
   calibration shrink) extracted so `oracle_indep_run.py` and the TS engine

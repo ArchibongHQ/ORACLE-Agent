@@ -6,6 +6,12 @@ requests>=2.28.0
 playwright>=1.40.0
 defusedxml>=0.7.1
 pyarrow>=14.0.0
+# [2026-10-03 P0 - engine-merge contract] Validates .tmp/oracle_engine/slate_*.json
+# against contract/slate.schema.json. tools/oracle_engine/contract.py REFUSES to
+# write a slate without it (an unvalidated slate is never acceptable, and a
+# missing dependency must never read as a pass). The same schema is validated on
+# the TS side by ajv, so the contract is enforced in both languages.
+jsonschema>=4.20.0
 
 # Pre-existing data/ML tools (install separately if using gbm_residual.py):
 # numpy, pandas, xgboost

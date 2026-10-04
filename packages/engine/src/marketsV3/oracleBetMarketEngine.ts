@@ -112,6 +112,17 @@ import {
 // fixtureAnalysisPanel / evGate) — deduplicated across all three sources.
 import { classifyFixture, type ManualMethodVerdict, type MethodTag } from "./manualMethodLayer.js";
 import { computeMarketTally, tallyForCandidate } from "./marketTally.js";
+// [2026-10-03 P0 — engine-merge contract] The market vocabulary now lives in
+// its own module: MARKET_TYPES is an ARRAY (so Python can read the same list
+// off disk via contract/market_types.json), and `MarketType` is derived from it
+// rather than hand-written. `MARKET_LABELS` is still exported from here for
+// every existing caller, but it is now DERIVED from MARKET_TYPE_CLASS, so a
+// label can no longer drift from its side/bucket/Under classification.
+//
+// Only the values this file actually reads are imported; the re-export block
+// further down carries the rest (CONTRACT_VERSION, MARKET_TYPE_SET, the contract
+// row types) for the barrel.
+import { MARKET_TYPE_CLASS, MARKET_TYPES, type MarketType } from "./marketTypes.js";
 import type { MdScreenSummary } from "./matchPlausibility.js";
 import {
   buildNullMapRow,
@@ -1846,181 +1857,23 @@ export function deriveOddsConsistentSplit(
 
 // ── Market probability from the single λ distribution (Occam-compliant) ─────
 
-export type MarketType =
-  | "over05"
-  | "over15"
-  | "over175"
-  | "over25"
-  | "over225"
-  | "over275"
-  | "over325"
-  | "over35"
-  | "over45"
-  | "under15"
-  | "under175"
-  | "under225"
-  | "under25"
-  | "under275"
-  | "under325"
-  | "under35"
-  | "team_home_over05"
-  | "team_home_over15"
-  | "team_away_over05"
-  | "team_away_over15"
-  | "home_either_half"
-  | "away_either_half"
-  | "home_or_over25"
-  | "away_or_over25"
-  | "home_or_under25"
-  | "away_or_under25"
-  | "home_to_qualify"
-  | "away_to_qualify"
-  | "htft_home_home"
-  | "htft_draw_home"
-  | "htft_draw_draw"
-  | "htft_away_away"
-  | "htft_draw_away"
-  | "fh_over05"
-  | "fh_under05"
-  | "fh_over15"
-  | "fh_under15"
-  | "fh_over25"
-  | "fh_under25"
-  | "sh_over05"
-  | "sh_under05"
-  | "sh_over15"
-  | "sh_under15"
-  | "sh_over25"
-  | "sh_under25"
-  | "ah_home_minus025"
-  | "ah_home_minus05"
-  | "ah_home_minus075"
-  | "ah_home_minus1"
-  | "ah_home_minus15"
-  | "ah_away_plus025"
-  | "ah_away_plus05"
-  | "ah_away_plus075"
-  | "ah_away_plus1"
-  | "ah_away_plus15"
-  | "over10"
-  | "under10"
-  | "under05"
-  | "over20"
-  | "under20"
-  | "over30"
-  | "under30"
-  | "over40"
-  | "under40"
-  | "under45"
-  | "ah_home_minus2"
-  | "ah_home_minus25"
-  | "ah_home_minus3"
-  | "ah_home_minus35"
-  | "ah_away_plus2"
-  | "ah_away_plus25"
-  | "ah_away_plus3"
-  | "ah_away_plus35"
-  | "ah_away_minus025"
-  | "ah_away_minus05"
-  | "ah_away_minus075"
-  | "ah_away_minus1"
-  | "ah_away_minus15"
-  | "ah_away_minus2"
-  | "ah_away_minus25"
-  | "ah_away_minus3"
-  | "ah_away_minus35"
-  | "ah_home_plus025"
-  | "ah_home_plus05"
-  | "ah_home_plus075"
-  | "ah_home_plus1"
-  | "ah_home_plus15"
-  | "ah_home_plus2"
-  // [2026-09-26 FIX — AH ladder asymmetry] The home-plus ladder stopped at +2.0
-  // while every other AH ladder reached ±3.5, so `ahType` had to map Home
-  // (+2.25/+3.0/+3.5) onto `ah_home_plus2` — storing THREE different real book
-  // lines under ONE market type (last-scanned wins) and de-vigging the
-  // away-minus tails against a price for a different event. Measured: those
-  // pairs summed to 0.8656–0.9916 instead of 1.0. Found by the complement
-  // invariant in test/engineInvariants.test.ts.
-  | "ah_home_plus25"
-  | "ah_home_plus3"
-  | "ah_home_plus35"
-  | "sh_dc_1x"
-  | "sh_dc_12"
-  | "sh_dc_x2"
-  | "dc1x_and_over25"
-  | "dc12_and_over25"
-  | "dcx2_and_over25"
-  | "team_home_under05"
-  | "team_home_under15"
-  | "team_away_under05"
-  | "team_away_under15"
-  | "btts_yes"
-  | "btts_no"
-  | "dc_1x"
-  | "dc_12"
-  | "dc_x2"
-  | "dnb_home"
-  | "dnb_away"
-  // [2026-09-06 — P1.3 corners wiring, owner confluence directive] Match-total
-  // corner lines (SportyBet "Corners - Over/Under", specifier total=X.5, live
-  // catalogue 7.5-12.5). Over legs only enter the DELIVERY pool (owner-locked
-  // rule ② — no Under ever ships); the under types exist for the
-  // CATALOGUE_COMPLEMENT de-vig pair (the vig-free reference the EV pipeline
-  // needs), never as candidates.
-  | "corners_over_7_5"
-  | "corners_over_8_5"
-  | "corners_over_9_5"
-  | "corners_over_10_5"
-  | "corners_over_11_5"
-  | "corners_under_7_5"
-  | "corners_under_8_5"
-  | "corners_under_9_5"
-  | "corners_under_10_5"
-  | "corners_under_11_5"
-  // [2026-09-07 — B6 shots wiring] Match-total shots-on-target lines
-  // (SportyBet "Shots on Target Over/Under", specifier total=X.5, live
-  // catalogue 4.5-13.5). Same owner rule ② as corners: over legs
-  // only enter the DELIVERY pool; the under types exist for the de-vig pair,
-  // never as candidates.
-  | "shots_over_4_5"
-  | "shots_over_5_5"
-  | "shots_over_6_5"
-  | "shots_over_7_5"
-  | "shots_over_8_5"
-  | "shots_over_9_5"
-  | "shots_over_10_5"
-  | "shots_over_11_5"
-  | "shots_over_12_5"
-  | "shots_over_13_5"
-  | "shots_under_4_5"
-  | "shots_under_5_5"
-  | "shots_under_6_5"
-  | "shots_under_7_5"
-  | "shots_under_8_5"
-  | "shots_under_9_5"
-  | "shots_under_10_5"
-  | "shots_under_11_5"
-  | "shots_under_12_5"
-  | "shots_under_13_5"
-  // [2026-09-08 — owner allowed-markets] "Both Halves Under 1.5" (SportyBet
-  // id 59, Yes/No outcomes). The NO leg (≥1 half with 2+ goals) is the
-  // admissible goals-side form; Yes exists for the de-vig complement.
-  | "bh_under15_yes"
-  | "bh_under15_no"
-  // [2026-09-08 — owner allowed-markets] "Goal Bounds" team-goals bands
-  // ("Goal Bounds - Away", outcome "1-3+"). Side-markets — governed by the
-  // side-data gate like DNB/AH.
-  | "gb_home_0_1"
-  | "gb_home_1_3"
-  | "gb_home_2_4"
-  | "gb_home_3_5"
-  | "gb_away_0_1"
-  | "gb_away_1_3"
-  | "gb_away_2_4"
-  | "gb_away_3_5"
-  | "match_result"
-  | "match_result_draw";
+// [2026-10-03 P0] `MarketType` used to be a hand-written 150-member union here.
+// It is now `(typeof MARKET_TYPES)[number]`, derived from the array in
+// ./marketTypes.ts — re-exported below so every existing importer
+// (`import type { MarketType } from ".../oracleBetMarketEngine.js"`) keeps
+// working unchanged. The union's per-member doctrine comments moved with it.
+export type {
+  CONTRACT_VERSION,
+  MARKET_TYPE_CLASS,
+  MARKET_TYPE_SET,
+  MARKET_TYPES,
+  MarketBucket,
+  MarketSide,
+  MarketType,
+  MarketTypeClass,
+  MarketTypeContractRow,
+} from "./marketTypes.js";
+export { marketTypeContractRows } from "./marketTypes.js";
 
 /** [2026-10-03 review GB] The team Goal Bounds market's top band: its outcome
  *  list ends at "3+", so every band whose upper bound reaches 3 is "x-3+" —
@@ -4395,173 +4248,23 @@ const FAMILY_PRIORITY: Partial<Record<MarketType, number>> = {
   match_result_draw: 99, // same last-resort seat as the 1X2 favourite leg
 };
 
-/** [2026-09-26 invariance harness] Exported so the invariant suite can sweep
- *  EVERY member of the MarketType union: this is a `Record<MarketType, string>`,
- *  so TypeScript fails the build if a union member is ever added without a
- *  label — which makes `Object.keys(MARKET_LABELS)` an exhaustive, self-
- *  maintaining runtime enumeration of the market vocabulary. The suite uses it
- *  to prove no member is left unpriceable-and-unclassified (the failure mode
- *  that let `home_or_under25` ship a 99% phantom probability). */
-export const MARKET_LABELS: Record<MarketType, string> = {
-  over05: "Over 0.5 Goals",
-  over15: "Over 1.5 Goals",
-  over25: "Over 2.5 Goals",
-  over35: "Over 3.5 Goals",
-  over45: "Over 4.5 Goals",
-  under15: "Under 1.5 Goals",
-  under25: "Under 2.5 Goals",
-  under35: "Under 3.5 Goals",
-  team_home_over05: "Home Over 0.5",
-  team_home_over15: "Home Over 1.5",
-  team_away_over05: "Away Over 0.5",
-  team_away_over15: "Away Over 1.5",
-  home_either_half: "Home Win Either Half",
-  away_either_half: "Away Win Either Half",
-  home_or_over25: "Home or Over 2.5",
-  away_or_over25: "Away or Over 2.5",
-  home_to_qualify: "Home To Qualify",
-  away_to_qualify: "Away To Qualify",
-  htft_home_home: "HT/FT Home/Home",
-  htft_draw_home: "HT/FT Draw/Home",
-  htft_draw_draw: "HT/FT Draw/Draw",
-  htft_away_away: "HT/FT Away/Away",
-  htft_draw_away: "HT/FT Draw/Away",
-  ah_home_minus05: "AH Home -0.5",
-  ah_away_plus05: "AH Away +0.5",
-  ah_home_minus1: "AH Home -1.0",
-  ah_away_plus1: "AH Away +1.0",
-  ah_home_minus15: "AH Home -1.5",
-  ah_away_plus15: "AH Away +1.5",
-  btts_yes: "BTTS Yes",
-  btts_no: "BTTS No",
-  dc_1x: "Double Chance 1X",
-  dc_12: "Double Chance 12",
-  dc_x2: "Double Chance X2",
-  dnb_home: "DNB Home",
-  dnb_away: "DNB Away",
-  fh_over05: "FH Over 0.5",
-  fh_under05: "FH Under 0.5",
-  fh_over15: "FH Over 1.5",
-  fh_under15: "FH Under 1.5",
-  fh_over25: "FH Over 2.5",
-  fh_under25: "FH Under 2.5",
-  // [2026-09-08 — owner allowed-markets]
-  bh_under15_no: "Both Halves Under 1.5 - No",
-  bh_under15_yes: "Both Halves Under 1.5 - Yes",
-  gb_home_1_3: "Goal Bounds - Home 1-3",
-  gb_away_1_3: "Goal Bounds - Away 1-3",
-  gb_home_3_5: "Goal Bounds - Home 3-5",
-  gb_away_3_5: "Goal Bounds - Away 3-5",
-  gb_home_0_1: "Goal Bounds - Home 0-1",
-  gb_away_0_1: "Goal Bounds - Away 0-1",
-  gb_home_2_4: "Goal Bounds - Home 2-4",
-  gb_away_2_4: "Goal Bounds - Away 2-4",
-  sh_over05: "SH Over 0.5",
-  sh_under05: "SH Under 0.5",
-  sh_over15: "SH Over 1.5",
-  sh_under15: "SH Under 1.5",
-  sh_over25: "SH Over 2.5",
-  sh_under25: "SH Under 2.5",
-  over10: "Over 1 Goals",
-  under10: "Under 1 Goals",
-  under05: "Under 0.5 Goals",
-  over20: "Over 2.0 Goals",
-  under20: "Under 2.0 Goals",
-  over30: "Over 3.0 Goals",
-  under30: "Under 3.0 Goals",
-  over40: "Over 4.0 Goals",
-  under40: "Under 4.0 Goals",
-  under45: "Under 4.5 Goals",
-  ah_home_minus2: "AH Home -2.0",
-  ah_home_minus25: "AH Home -2.25",
-  ah_home_minus3: "AH Home -3.0",
-  ah_home_minus35: "AH Home -3.5",
-  ah_away_plus2: "AH Away +2.0",
-  ah_away_plus25: "AH Away +2.25",
-  ah_away_plus3: "AH Away +3.0",
-  ah_away_plus35: "AH Away +3.5",
-  team_home_under05: "Home Under 0.5 Goals",
-  team_home_under15: "Home Under 1.5 Goals",
-  team_away_under05: "Away Under 0.5 Goals",
-  team_away_under15: "Away Under 1.5 Goals",
-  match_result: "Match Result",
-  // [ORACLE_DRAW_VALUE] Label carries "Draw" so the devigged-draw reference
-  // (qFair idx + consensus idx) selects the draw leg, not home/away.
-  match_result_draw: "Match Result — Draw",
-  over175: "Over 1.75 Goals",
-  over225: "Over 2.25 Goals",
-  over275: "Over 2.75 Goals",
-  over325: "Over 3.25 Goals",
-  under175: "Under 1.75 Goals",
-  under225: "Under 2.25 Goals",
-  under275: "Under 2.75 Goals",
-  under325: "Under 3.25 Goals",
-  home_or_under25: "Home or Under 2.5",
-  away_or_under25: "Away or Under 2.5",
-  ah_home_minus025: "AH Home -0.25",
-  ah_home_minus075: "AH Home -0.75",
-  ah_away_plus025: "AH Away +0.25",
-  ah_away_plus075: "AH Away +0.75",
-  // [2026-08-28 audit] Away-favourite / home-underdog AH directions + the
-  // owner-priority combo & half markets.
-  ah_away_minus025: "AH Away -0.25",
-  ah_away_minus05: "AH Away -0.5",
-  ah_away_minus075: "AH Away -0.75",
-  ah_away_minus1: "AH Away -1.0",
-  ah_away_minus15: "AH Away -1.5",
-  ah_away_minus2: "AH Away -2.0",
-  ah_away_minus25: "AH Away -2.25",
-  ah_away_minus3: "AH Away -3.0",
-  ah_away_minus35: "AH Away -3.5",
-  ah_home_plus025: "AH Home +0.25",
-  ah_home_plus05: "AH Home +0.5",
-  ah_home_plus075: "AH Home +0.75",
-  ah_home_plus1: "AH Home +1.0",
-  ah_home_plus15: "AH Home +1.5",
-  ah_home_plus2: "AH Home +2.0",
-  ah_home_plus25: "AH Home +2.25",
-  ah_home_plus3: "AH Home +3.0",
-  ah_home_plus35: "AH Home +3.5",
-  sh_dc_1x: "2nd Half DC Home or Draw",
-  sh_dc_12: "2nd Half DC Home or Away",
-  sh_dc_x2: "2nd Half DC Draw or Away",
-  dc1x_and_over25: "Home/Draw & Over 2.5",
-  dc12_and_over25: "Home/Away & Over 2.5",
-  dcx2_and_over25: "Draw/Away & Over 2.5",
-  // [2026-09-06 — P1.3] Total-corners lines (delivery: overs only per the
-  // owner-locked under-ban; unders exist for the de-vig complement pair).
-  corners_over_7_5: "Total Corners Over 7.5",
-  corners_over_8_5: "Total Corners Over 8.5",
-  corners_over_9_5: "Total Corners Over 9.5",
-  corners_over_10_5: "Total Corners Over 10.5",
-  corners_over_11_5: "Total Corners Over 11.5",
-  corners_under_7_5: "Total Corners Under 7.5",
-  corners_under_8_5: "Total Corners Under 8.5",
-  corners_under_9_5: "Total Corners Under 9.5",
-  corners_under_10_5: "Total Corners Under 10.5",
-  corners_under_11_5: "Total Corners Under 11.5",
-  // [2026-09-07 — B6] Shots-on-target labels (match-total O/U family).
-  shots_over_4_5: "Shots on Target Over 4.5",
-  shots_over_5_5: "Shots on Target Over 5.5",
-  shots_over_6_5: "Shots on Target Over 6.5",
-  shots_over_7_5: "Shots on Target Over 7.5",
-  shots_over_8_5: "Shots on Target Over 8.5",
-  shots_over_9_5: "Shots on Target Over 9.5",
-  shots_over_10_5: "Shots on Target Over 10.5",
-  shots_over_11_5: "Shots on Target Over 11.5",
-  shots_over_12_5: "Shots on Target Over 12.5",
-  shots_over_13_5: "Shots on Target Over 13.5",
-  shots_under_4_5: "Shots on Target Under 4.5",
-  shots_under_5_5: "Shots on Target Under 5.5",
-  shots_under_6_5: "Shots on Target Under 6.5",
-  shots_under_7_5: "Shots on Target Under 7.5",
-  shots_under_8_5: "Shots on Target Under 8.5",
-  shots_under_9_5: "Shots on Target Under 9.5",
-  shots_under_10_5: "Shots on Target Under 10.5",
-  shots_under_11_5: "Shots on Target Under 11.5",
-  shots_under_12_5: "Shots on Target Under 12.5",
-  shots_under_13_5: "Shots on Target Under 13.5",
-};
+/** [2026-09-26 invariance harness; REWIRED 2026-10-03 P0] Exported so the
+ *  invariant suite can sweep EVERY member of the market vocabulary. It is now
+ *  DERIVED from `MARKET_TYPE_CLASS` rather than hand-written: the 150 labels
+ *  were previously a second, independent list of the same 150 keys, which is
+ *  exactly the shape of drift the P0 contract exists to kill — a label could
+ *  say "Under 2.5" while the classification said `underLeg: false`. One table,
+ *  one truth; `MARKET_TYPE_CLASS`'s `Record<MarketType, …>` annotation is what
+ *  now fails the build when a member is unclassified (previously this Record's
+ *  own annotation did that job for labels alone).
+ *
+ *  `Object.keys(MARKET_LABELS)` remains an exhaustive runtime enumeration —
+ *  the invariant suite uses it to prove no member is left
+ *  unpriceable-and-unclassified (the failure mode that let
+ *  `home_or_under25` ship a 99% phantom probability). */
+export const MARKET_LABELS: Record<MarketType, string> = Object.fromEntries(
+  MARKET_TYPES.map((t) => [t, MARKET_TYPE_CLASS[t].label])
+) as Record<MarketType, string>;
 
 /** [2026-09-06 — P1.3 corners wiring] Line-string → MarketType lookup for the
  *  SportyBet "Corners - Over/Under" catalogue family (specifier total=X.5).
