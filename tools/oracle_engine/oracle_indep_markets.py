@@ -60,17 +60,29 @@ def _ah_line(d: dict, line: float | None) -> float | None:
     market instead of pricing it wrongly — which is the worse failure, because
     a wrong price looks like a finding.
 
-    `hcp` is signed for both sides (`-0.5:0.5`), so the HOME leg is the first
-    component and is used as-is. `total` is still honoured when present, so a
-    sidecar that ever carries the handicap there keeps working.
+    [P1 follow-up 2026-10-04] The first fix assumed a `home:away` form
+    (`hcp=-0.5:0.5`) that the sidecar never emits, so it still priced 0 of the
+    1,098 AH markets on the 2026-10-02 golden day. The REAL specifier for
+    16/66/88 is a single signed number that is the HOME handicap: `hcp=-0.5`
+    has outcomes "Home (-0.5)" / "Away (+0.5)", `hcp=0.5` has "Home (+0.5)" /
+    "Away (-0.5)". The away leg is the mirror, which `hcp2(.., "away")` already
+    settles. A colon form is the European 3-way handicap of markets 14/65/87
+    (`hcp=0:1` = goals ADDED to each side) and is refused here rather than
+    misread as an Asian line.
+
+    Quarter lines (±0.25, ±0.75) split the stake across two lines; `hcp2`
+    settles whole/half lines only, so they are refused (unpriced) rather than
+    priced as a full win/loss. `total` is still honoured when present.
     """
     if line is not None:
         return line
     hc = d.get("hcp", "")
-    if ":" not in hc:
+    if ":" in hc:
         return None
-    hs, _, _as = hc.partition(":")
-    return _f(hs)
+    v = _f(hc)
+    if v is None or abs(v * 2 - round(v * 2)) > 1e-9:
+        return None
+    return v
 
 
 # ---------------------------------------------------------------------------

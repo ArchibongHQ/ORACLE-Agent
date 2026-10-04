@@ -41,57 +41,115 @@ def _uniform_grid(lh: float = 1.4, la: float = 1.1, ht_share: float = 0.46):
 # gets a number, drops the market, and reports nothing about it.
 
 
+# [P1 follow-up 2026-10-04] The first version of these tests used an invented
+# `hcp=-0.5:0.5` spec that the sidecar never emits, so they passed while 0 of
+# 1,098 AH markets priced on the golden day. Every spec below is copied from
+# the real 10-02 sidecar: a single signed HOME handicap, outcomes
+# "Home (-0.5)" / "Away (+0.5)".
+
+_AH_DESCS = {
+    "hcp=-0.5": ["Home (-0.5)", "Away (+0.5)"],
+    "hcp=0.5": ["Home (+0.5)", "Away (-0.5)"],
+    "hcp=-1.5": ["Home (-1.5)", "Away (+1.5)"],
+    "hcp=-1": ["Home (-1)", "Away (+1)"],
+    "hcp=0": ["Home (0)", "Away (0)"],
+}
+
+
 def test_bug1_ah_line_comes_from_hcp_not_total():
-    """Markets 16 / 66 / 88 must read the handicap from `hcp`.
-
-    The sidecar spec for an AH market is `hcp=-0.5:0.5`. Before the fix the
-    pricer looked for `total`, found nothing, and returned None."""
+    """Markets 16 / 66 / 88 read the single signed `hcp` the sidecar emits.
+    Pre-fix, `":" not in hc` returned None for every real spec."""
     grid = _uniform_grid()
-    descs = ["Home", "Away"]
-
-    spec = "hcp=-0.5:0.5"
-    assert spec_map(spec).get("hcp") == "-0.5:0.5"
+    spec = "hcp=-0.5"
     assert "total" not in spec_map(spec)
 
-    priced = price_goal_market("16", spec, descs, grid)
+    priced = price_goal_market("16", spec, _AH_DESCS[spec], grid)
     assert priced is not None, "AH market 16 priced as None — the bug"
-    assert set(priced) == {"Home", "Away"}
+    assert set(priced) == set(_AH_DESCS[spec])
+    h, d, a = _result_probs(grid.ft)
+    # Home -0.5 wins exactly when home wins; Away +0.5 when draw or away.
+    assert priced["Home (-0.5)"] == pytest.approx((h, 0.0), abs=1e-9)
+    assert priced["Away (+0.5)"][0] == pytest.approx(d + a, abs=1e-9)
 
-    # A -0.5 handicap (home gives half a goal) is priced, so the home side
-    # must win whenever it wins outright and must NOT push. Any push mass here
-    # would mean a quarter-line was read as a whole line.
-    home_win, home_push = priced["Home"]
-    assert home_push == pytest.approx(0.0)
+
+def test_bug1_ah_positive_home_line_is_the_mirror():
+    """`hcp=0.5` is the HOME getting half a goal: Home (+0.5) = H + D."""
+    grid = _uniform_grid()
+    h, d, a = _result_probs(grid.ft)
+    priced = price_goal_market("16", "hcp=0.5", _AH_DESCS["hcp=0.5"], grid)
+    assert priced["Home (+0.5)"][0] == pytest.approx(h + d, abs=1e-9)
+    assert priced["Away (-0.5)"][0] == pytest.approx(a, abs=1e-9)
 
 
 def test_bug1_ah_actually_uses_the_line():
-    """The priced probabilities must DEPEND on the handicap.
-
-    Guards against a "fix" that returns some plausible constant. A -1.5 line
-    (home gives 1.5) must settle strictly FEWER home wins than -0.5, because
-    fewer scorelines cover it."""
+    """A -1.5 line must settle strictly fewer home wins than -0.5."""
     grid = _uniform_grid()
-
-    mild = price_goal_market("16", "hcp=-0.5:0.5", ["Home", "Away"], grid)
-    deep = price_goal_market("16", "hcp=-1.5:1.5", ["Home", "Away"], grid)
-
+    mild = price_goal_market("16", "hcp=-0.5", _AH_DESCS["hcp=-0.5"], grid)
+    deep = price_goal_market("16", "hcp=-1.5", _AH_DESCS["hcp=-1.5"], grid)
     assert mild is not None and deep is not None
-    assert mild["Home"][0] > deep["Home"][0], (
-        "a deeper handicap must win less often; the line is not being applied"
-    )
+    assert mild["Home (-0.5)"][0] > deep["Home (-1.5)"][0]
 
 
 def test_bug1_zero_handicap_is_a_push_market():
-    """`hcp=0:0` is a level ball: draws push. The push mass must be the draw
-    probability, not zero. This is what proves the line is read at all — a
-    pricer ignoring the line would report a 0 push here too, just with the
-    wrong split."""
+    """`hcp=0` is level ball: the push mass is exactly the draw probability."""
     grid = _uniform_grid()
-    priced = price_goal_market("16", "hcp=0:0", ["Home", "Away"], grid)
+    priced = price_goal_market("16", "hcp=0", _AH_DESCS["hcp=0"], grid)
     assert priced is not None
-    home_win, home_push = priced["Home"]
     draw = sum(p for (i, j), p in grid.ft.items() if i == j)
-    assert home_push == pytest.approx(draw, abs=1e-9)
+    assert priced["Home (0)"][1] == pytest.approx(draw, abs=1e-9)
+    assert priced["Away (0)"][1] == pytest.approx(draw, abs=1e-9)
+
+
+def test_bug1_whole_line_pushes_on_the_exact_margin():
+    """`hcp=-1`: home wins by exactly one goal is a push, not a loss."""
+    grid = _uniform_grid()
+    priced = price_goal_market("16", "hcp=-1", _AH_DESCS["hcp=-1"], grid)
+    by_one = sum(p for (i, j), p in grid.ft.items() if i - j == 1)
+    by_two = sum(p for (i, j), p in grid.ft.items() if i - j >= 2)
+    assert priced["Home (-1)"] == pytest.approx((by_two, by_one), abs=1e-9)
+
+
+def test_bug1_half_markets_66_88_price_on_their_half_grid():
+    from tools.oracle_engine.oracle_indep_markets import price_extra_market
+
+    grid = _uniform_grid()
+    p66 = price_extra_market("66", "hcp=-0.5", _AH_DESCS["hcp=-0.5"], grid)
+    p88 = price_extra_market("88", "hcp=-0.5", _AH_DESCS["hcp=-0.5"], grid)
+    assert p66["Home (-0.5)"][0] == pytest.approx(_result_probs(grid.h1)[0], abs=1e-9)
+    assert p88["Home (-0.5)"][0] == pytest.approx(_result_probs(grid.h2)[0], abs=1e-9)
+
+
+def test_bug1_european_and_quarter_specs_are_not_read_as_asian_lines():
+    """Market 14's `hcp=0:1` is a European 3-way handicap; it must still price
+    via `hcp3`, and the same colon form must NOT be read as an AH line on 16.
+    Quarter lines are refused (hcp2 cannot split the stake)."""
+    grid = _uniform_grid()
+    eu = price_goal_market("14", "hcp=0:1", ["Home (0:1)", "Draw (0:1)", "Away (0:1)"], grid)
+    assert eu is not None and len(eu) == 3
+    assert price_goal_market("16", "hcp=0:1", ["Home", "Away"], grid) is None
+    assert price_goal_market("16", "hcp=-0.25", ["Home (-0.25)", "Away (+0.25)"], grid) is None
+
+
+def test_bug1_golden_day_ah_markets_now_price():
+    """On the REAL 10-02 sidecar, essentially every AH market prices (pre-fix: 0)."""
+    from tools.oracle_engine.golden import load_golden_events
+    from tools.oracle_engine.oracle_indep_markets import price_extra_market
+
+    total = priced = 0
+    grid = _uniform_grid()
+    for ev in load_golden_events():
+        for m in (ev.get("odds") or {}).get("allMarkets") or []:
+            mid = str(m.get("id"))
+            if mid not in ("16", "66", "88"):
+                continue
+            total += 1
+            descs = [o["desc"] for o in m.get("outcomes") or []]
+            fn = price_goal_market if mid == "16" else price_extra_market
+            out = fn(mid, m.get("specifier"), descs, grid)
+            if out and len(out) == 2:
+                priced += 1
+    assert total > 1000
+    assert priced / total > 0.95, f"only {priced}/{total} AH markets priced"
 
 
 # ── bug 2: HNB / ANB fairs are wrong ─────────────────────────────────────────
@@ -112,69 +170,110 @@ def _result_probs(ft: dict) -> tuple[float, float, float]:
     return h, d, a
 
 
-def test_bug2_hnb_fair_is_home_over_home_plus_draw():
-    """HNB fair = h / (h + d), via the PRODUCTION `derived_fair`.
+# [P1 follow-up 2026-10-04] The earlier tests here called `derived_fair("11")`
+# and asserted h/(h+d) — locking in the wrong maths for market 11, which is
+# DRAW NO BET (pushes on the draw). Market names verified on the 10-02 sidecar:
+# 11 "Draw No Bet" [Home, Away], 12 "Home No Bet" [Draw, Away],
+# 13 "Away No Bet" [Home, Draw].
 
-    With h=0.40, d=0.25, a=0.35 the correct fair is 0.40/0.65 = 0.6154. The
-    buggy form h/(h+a) gives 0.40/0.75 = 0.5333 — an ~8pp under-pricing, which
-    is the fake edge this bug produced.
 
-    This calls the real function rather than restating the formula: the bug was
-    invisible to tests that recomputed the arithmetic, which is how it
-    survived."""
+def test_bug2_dnb_fair_is_home_over_home_plus_away():
+    """DNB (11): fair = h/(h+a), a/(h+a). Pre-follow-up gave h/(h+d) = 0.6154
+    and a/(d+a) = 0.5833 here — legs summing to 1.20, i.e. fake edge."""
     from tools.oracle_engine.oracle_indep_run import derived_fair
 
     devig1 = {"home": 0.40, "draw": 0.25, "away": 0.35}
     own = {"Home": 0.10, "Away": 0.90}  # deliberately absurd, must be overridden
-
     out = derived_fair("11", ["Home", "Away"], own, devig1)
-    assert out["Home"] == pytest.approx(0.40 / 0.65, abs=1e-6)
-    # And it must differ from the buggy value, or this test could not tell the
-    # two implementations apart.
-    assert out["Home"] - 0.40 / 0.75 == pytest.approx(0.0820513, abs=1e-6)
+    assert out["Home"] == pytest.approx(0.40 / 0.75, abs=1e-9)
+    assert out["Away"] == pytest.approx(0.35 / 0.75, abs=1e-9)
+    assert out["Home"] + out["Away"] == pytest.approx(1.0)
 
 
-def test_bug2_anb_fair_is_away_over_away_plus_draw():
-    """ANB fair = a / (d + a), via the PRODUCTION `derived_fair`.
-
-    Correct fair 0.35/0.60 = 0.5833; buggy a/(h+a) = 0.4667, which OVERSTATES
-    the away side by ~11.7pp — the mirror image of the HNB error. The two bugs
-    push value in opposite directions, so a one-sided fix would trade one fake
-    edge for another."""
+def test_bug2_hnb_market_12_pushes_on_the_home_win():
+    """Home No Bet (12) legs Draw/Away: d/(d+a), a/(d+a)."""
     from tools.oracle_engine.oracle_indep_run import derived_fair
 
     devig1 = {"home": 0.40, "draw": 0.25, "away": 0.35}
-    own = {"Home": 0.10, "Away": 0.90}
-
-    out = derived_fair("11", ["Home", "Away"], own, devig1)
-    assert out["Away"] == pytest.approx(0.35 / 0.60, abs=1e-6)
-    assert out["Away"] - 0.35 / 0.75 == pytest.approx(0.1166667, abs=1e-6)
+    out = derived_fair("12", ["Draw", "Away"], {"Draw": 0.9, "Away": 0.1}, devig1)
+    assert out["Draw"] == pytest.approx(0.25 / 0.60, abs=1e-9)
+    assert out["Away"] == pytest.approx(0.35 / 0.60, abs=1e-9)
 
 
-def test_bug2_no_bet_fairs_exclude_the_push_outcome():
-    """The defining property of the fix: a no-bet leg's fair must not depend
-    on the push probability at all.
-
-    Move all mass from the away win into the draw and the two no-bet fairs must
-    NOT move — the draw cannot win or lose either leg, so it must not be in
-    either denominator. Pre-fix, `h + a` changed when the draw changed, which is
-    precisely the defect. This is the assertion that would have caught it."""
+def test_bug2_anb_market_13_pushes_on_the_away_win():
+    """Away No Bet (13) legs Home/Draw: h/(h+d), d/(h+d)."""
     from tools.oracle_engine.oracle_indep_run import derived_fair
 
-    base = {"home": 0.40, "draw": 0.20, "away": 0.40}
-    more_draws = {"home": 0.40, "draw": 0.40, "away": 0.20}
+    devig1 = {"home": 0.40, "draw": 0.25, "away": 0.35}
+    out = derived_fair("13", ["Home", "Draw"], {"Home": 0.1, "Draw": 0.9}, devig1)
+    assert out["Home"] == pytest.approx(0.40 / 0.65, abs=1e-9)
+    assert out["Draw"] == pytest.approx(0.25 / 0.65, abs=1e-9)
+
+
+def test_bug2_dnb_fair_does_not_depend_on_the_push_outcome():
+    """Move mass into the draw keeping h:a fixed — DNB fairs must not move."""
+    from tools.oracle_engine.oracle_indep_run import derived_fair
+
     own = {"Home": 0.5, "Away": 0.5}
-
-    a = derived_fair("11", ["Home", "Away"], own, base)
-    b = derived_fair("11", ["Home", "Away"], own, more_draws)
-
-    # Away cannot win or lose when all its mass is the draw, so its no-bet fair
-    # is 0 — the outcome that cannot settle the leg does not reach its price.
-    away_dropped_to_zero = {"home": 0.80, "draw": 0.20, "away": 0.00}
-    c = derived_fair("11", ["Home", "Away"], own, away_dropped_to_zero)
+    a = derived_fair("11", ["Home", "Away"], own, {"home": 0.40, "draw": 0.20, "away": 0.40})
+    b = derived_fair("11", ["Home", "Away"], own, {"home": 0.30, "draw": 0.40, "away": 0.30})
+    assert a["Home"] == pytest.approx(0.5) and b["Home"] == pytest.approx(0.5)
+    c = derived_fair("11", ["Home", "Away"], own, {"home": 0.80, "draw": 0.20, "away": 0.00})
     assert c["Away"] == pytest.approx(0.0)
-    assert a["Away"] == pytest.approx(0.40 / 0.60, abs=1e-6)
-    assert b["Away"] == pytest.approx(0.20 / 0.60, abs=1e-6)
+    assert c["Home"] == pytest.approx(1.0)
+
+
+def test_bug2_real_golden_dnb_market_equals_devigged_h_over_h_plus_a():
+    """A REAL DNB market from the 10-02 sidecar, priced through production's
+    1X2 Shin reference: fairs sum to 1 and equal h/(h+a)."""
+    from tools.oracle_engine.core import devig_shin
+    from tools.oracle_engine.golden import load_golden_events
+    from tools.oracle_engine.oracle_indep_run import derived_fair
+
+    checked = 0
+    for ev in load_golden_events():
+        ms = (ev.get("odds") or {}).get("allMarkets") or []
+        m1 = next((m for m in ms if str(m.get("id")) == "1"), None)
+        dnb = next((m for m in ms if str(m.get("id")) == "11"), None)
+        if not m1 or not dnb:
+            continue
+        o1 = {o["desc"].lower(): float(o["odds"]) for o in m1["outcomes"]}
+        h, d, a = devig_shin([o1["home"], o1["draw"], o1["away"]])
+        keys = [o["desc"] for o in dnb["outcomes"]]
+        assert keys == ["Home", "Away"]
+        out = derived_fair("11", keys, {k: 0.5 for k in keys},
+                           {"home": h, "draw": d, "away": a})
+        assert out["Home"] + out["Away"] == pytest.approx(1.0, abs=1e-9)
+        assert out["Home"] == pytest.approx(h / (h + a), abs=1e-9)
+        checked += 1
+        if checked >= 20:
+            break
+    assert checked >= 20
+
+
+def test_bug2_wisloka_dnb_fair_is_h_over_h_plus_a_in_production():
+    """KS Wisloka Debica v Pogon Sokol Lubaczow (real 10-02 event), DNB Home
+    @1.58: production's `marketFair` must be the Shin h/(h+a), not h/(h+d).
+
+    NOTE (2026-10-04 follow-up): correcting the fair does NOT remove this
+    candidate. Its EV (+32.6%) is `ev_of(modelProb=0.839, 1.58)` -- the fair
+    is not in the EV -- so the pick is driven by the model's lambdas
+    (2.09 v 0.83), not by `derived_fair`. Tracked as a separate defect."""
+    from datetime import datetime
+
+    from tools.oracle_engine.core import devig_shin
+    from tools.oracle_engine.golden import GOLDEN_NOW_UTC, load_golden_events
+    from tools.oracle_engine.oracle_indep_run import analyze_fixture
+
+    now = datetime.fromisoformat(GOLDEN_NOW_UTC.replace("Z", "+00:00"))
+    ev = next(e for e in load_golden_events() if "Wisloka" in str(e.get("home")))
+    m1 = next(m for m in ev["odds"]["allMarkets"] if str(m.get("id")) == "1")
+    o1 = {o["desc"].lower(): float(o["odds"]) for o in m1["outcomes"]}
+    h, _d, a = devig_shin([o1["home"], o1["draw"], o1["away"]])
+    out = analyze_fixture(ev, now)
+    dnb = [c for c in out["candidates"] if c["marketId"] == "11" and c["selection"] == "Home"]
+    for c in dnb:
+        assert c["marketFair"] == pytest.approx(h / (h + a), abs=1e-4)
 
 
 def test_bug2_double_chance_legs_are_unaffected_by_the_fix():
@@ -206,26 +305,18 @@ def test_bug2_unrecognised_leg_keeps_its_own_fair():
 
 
 def test_bug2_zero_denominator_falls_back_instead_of_dividing():
-    """A genuinely degenerate 1X2 makes a denominator zero and that must fall
-    back to the own-market fair, not raise ZeroDivisionError mid-board — an
-    exception here kills the whole fixture, not just the leg.
-
-    "Home" needs `h + dr == 0`, so BOTH home and draw must be zero: all mass on
-    the away leg. "Away" needs `dr + a == 0`, so both draw and away zero: all
-    mass on home. Both are exercised, because they are two different branches
-    and only one of them was obvious from the original code."""
+    """A degenerate 1X2 (all mass on the push outcome) makes the denominator
+    zero; that must fall back to the own-market fair, not raise mid-board."""
     from tools.oracle_engine.oracle_indep_run import derived_fair
 
-    all_on_away = {"home": 0.0, "draw": 0.0, "away": 1.0}
     own = {"Home": 0.21, "Away": 0.79}
-    out = derived_fair("11", ["Home", "Away"], own, all_on_away)
-    assert out["Home"] == pytest.approx(0.21)  # h + dr == 0 -> fallback
-    assert out["Away"] == pytest.approx(1.0)  # dr + a == 1 -> real division
+    all_on_draw = {"home": 0.0, "draw": 1.0, "away": 0.0}
+    out = derived_fair("11", ["Home", "Away"], own, all_on_draw)
+    assert out == pytest.approx(own)
 
     all_on_home = {"home": 1.0, "draw": 0.0, "away": 0.0}
-    out2 = derived_fair("11", ["Home", "Away"], own, all_on_home)
-    assert out2["Away"] == pytest.approx(0.79)  # dr + a == 0 -> fallback
-    assert out2["Home"] == pytest.approx(1.0)
+    out2 = derived_fair("12", ["Draw", "Away"], {"Draw": 0.3, "Away": 0.7}, all_on_home)
+    assert out2 == pytest.approx({"Draw": 0.3, "Away": 0.7})
 
 
 # ── bug 3: double HFA ────────────────────────────────────────────────────────
@@ -1107,4 +1198,6 @@ def test_bug8_production_1x2_matches_the_shared_core_exactly():
     # `derived_fair` consumes exactly this dict, so a DC-1X market priced from
     # it must reflect the Shin fair rather than a proportional one.
     out = derived_fair("11", ["Home", "Away"], {"Home": 0.5, "Away": 0.5}, devig1)
-    assert out["Home"] == pytest.approx(shin[0] / (shin[0] + shin[1]), rel=1e-9)
+    # DNB (11) pushes on the draw: h / (h + a). [P1 follow-up 2026-10-04 —
+    # this line previously asserted h / (h + d), the wrong DNB maths.]
+    assert out["Home"] == pytest.approx(shin[0] / (shin[0] + shin[2]), rel=1e-9)

@@ -11,7 +11,7 @@ Read-only with respect to the sidecar.
 from __future__ import annotations
 
 import math
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Iterable
 
 try:
@@ -194,6 +194,10 @@ def h2h_rates(h2h: dict | None, require_recent: bool = True,
     recent = 0
     n_home = n_away = n_draw = 0
     clock = now or datetime.now()
+    if clock.tzinfo is not None:
+        # Meeting dates are naive; an aware replay clock (analyze_fixture's UTC
+        # `now`) would raise TypeError on subtraction.
+        clock = clock.astimezone(timezone.utc).replace(tzinfo=None)
     for m in ms:
         h, a = num(m.get("home_goals")), num(m.get("away_goals"))
         if h is None or a is None:
@@ -338,7 +342,7 @@ def _weighted_lambda(sources: dict[str, tuple[float, float, float, int]]) -> tup
     return lh / tw, la / tw
 
 
-def estimate_lambdas(ev: dict) -> dict:
+def estimate_lambdas(ev: dict, *, now: datetime | None = None) -> dict:
     """Ensemble lambda from every independent granular goal-rate source.
 
     v4.1: recentMatchDetails is outlier-trimmed (>=12-total games excluded)
@@ -491,7 +495,8 @@ def estimate_lambdas(ev: dict) -> dict:
                     sources["standings goals/game"] = (s6h, s6a, 0.14, min(n6h, n6a))
 
     # S7 H2H goal rates
-    h2h = h2h_rates(stats.get("h2h"), ours=(ev.get("home"), ev.get("away")))
+    # `now` threaded from analyze_fixture so H2H recency is replay-deterministic.
+    h2h = h2h_rates(stats.get("h2h"), now=now, ours=(ev.get("home"), ev.get("away")))
     if h2h.get("n", 0) >= 2:
         hga, aga = h2h.get("home_goals_avg") or 0.0, h2h.get("away_goals_avg") or 0.0
         share_h = (hga / (hga + aga)) if (hga + aga) > 0.2 else 0.5

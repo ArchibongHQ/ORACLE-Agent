@@ -7,6 +7,7 @@ fabricated.
 """
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from .oracle_indep_model import (
@@ -38,7 +39,7 @@ def _s(side: str) -> str:
     return "home" if side == "home" else "away"
 
 
-def context(ev: dict) -> dict:
+def context(ev: dict, *, now: datetime | None = None) -> dict:
     """Pre-compute every raw-stat observation once per fixture."""
     st = ev.get("stats") or {}
     ctx: dict[str, Any] = {"ev": ev, "stats": st}
@@ -69,7 +70,7 @@ def context(ev: dict) -> dict:
     # unoriented, reporting our team's average as the sum of its home and away
     # rates -- and the head-to-head draw count (which `draw_regime` reads) was
     # always 0 because it was never tallied.
-    ctx["h2h"] = h2h_rates(st.get("h2h"), ours=(ev.get("home"), ev.get("away")))
+    ctx["h2h"] = h2h_rates(st.get("h2h"), now=now, ours=(ev.get("home"), ev.get("away")))
     ctx["sc"] = st.get("scoringConceding") or {}
     ctx["ou"] = st.get("overunder") or {}
     ctx["st"] = st.get("standings") or {}
