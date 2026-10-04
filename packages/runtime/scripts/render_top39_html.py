@@ -823,13 +823,19 @@ _SLIP_KIND_LABELS = {
     'goals-only': 'Goals Only',
     'dc-only': 'DC Only (1X / 12 / X2)',
     'acca-builder': 'ACCA Builder',
+    'supported': 'Supported',
 }
+#: [2026-10-04 §4.3a] The 5th slip. NOT in CANONICAL_SLIP_KINDS: the four-card
+#: set is unchanged on a slate with no Supported tier (old output renders as
+#: before); the fifth card is appended only when the slate carries the tier.
+SUPPORTED_SLIP_KIND = 'supported'
 #: Tokens that join a pre-B1 `.tmp/booking_{date}.json` ticket label to a kind.
 _SLIP_KIND_TOKENS = {
     'full-board': ('full board', 'full-board'),
     'goals-only': ('goals only', 'goals-only', 'goals'),
     'dc-only': ('dc only', 'dc-only', 'dc / 1-2', 'dc/1-2'),
     'acca-builder': ('acca builder', 'acca-builder', 'acca'),
+    'supported': ('supported',),
 }
 
 
@@ -1063,6 +1069,74 @@ def stake_label(row):
     return f'{s:.{dp}f}%{cap_txt}{low}{late}'
 
 
+def is_supported(row):
+    """[§4.3a] A "Supported" row: green-flag backed, no price edge, stake 0%."""
+    return any(
+        str(row.get(k) or '').strip().lower() == SUPPORTED_SLIP_KIND for k in ('track', 'tier')
+    )
+
+
+def _supported_leg_keys(rows):
+    """Every identity a slip leg of a Supported row could carry (event id, or
+    the `Home v Away` fixture string, plus the market)."""
+    keys = set()
+    for r in rows:
+        mk = str(r.get('marketType') or r.get('market') or '').strip().lower()
+        ev = str(r.get('eventId') or '')
+        fx = f"{r.get('home', '')} v {r.get('away', '')}".strip().lower()
+        if ev:
+            keys.add((ev, mk))
+        keys.add((fx, mk))
+    return keys
+
+
+def _recompute_slip(legs):
+    """(combinedOdds, hitModel, hitFair, evModel) from the legs themselves; a
+    missing leg number yields None rather than a partial product."""
+    if not legs:
+        return None, None, None, None
+
+    def prod(key):
+        out = 1.0
+        for l in legs:
+            if not _is_num(l.get(key)):
+                return None
+            out *= l[key]
+        return out
+
+    odds, hm, hf = prod('odds'), prod('modelProb'), prod('marketFair')
+    ev = hm * odds - 1 if hm is not None and odds is not None else None
+    return odds, hm, hf, ev
+
+
+_ANALYST_ACTIONS = ('KEEP', 'DOWNGRADE', 'VETO')
+
+
+def analyst_cell(row):
+    """[§4.4] Verdict + note from `row.analyst = {action, note}`. The note is
+    model output: it is escaped and clipped. Absent or malformed -> a dash."""
+    a = row.get('analyst')
+    action = str(a.get('action') or '').strip().upper() if isinstance(a, dict) else ''
+    if action not in _ANALYST_ACTIONS:
+        return '<td class="tp-analyst muted">—</td>'
+    note = str(a.get('note') or '').strip()
+    note_html = f'<span class="an-note">{esc(note[:200])}</span>' if note else ''
+    return (
+        f'<td class="tp-analyst"><span class="an an-{action.lower()}">{action}</span>'
+        f'{note_html}</td>'
+    )
+
+
+def analyst_status_label(data):
+    """`engineMeta.analystStatus` as on / partial / off, or '' when unstamped."""
+    meta = data.get('engineMeta')
+    raw = meta.get('analystStatus') if isinstance(meta, dict) else None
+    if not isinstance(raw, str) or not raw.strip():
+        return ''
+    v = raw.strip().lower()[:20]
+    return {'unavailable': 'off'}.get(v, v)
+
+
 def evidence_summary(row):
     """The short human Evidence string — reused from the row, never invented.
 
@@ -1158,6 +1232,17 @@ def main():
     # selection order (S1 bar → S2 expression → S3 pivot → S4 cap), so deriving
     # beats re-sorting: a second sort here is the bug the overhaul fixes.
     top39 = canonical_order(top39)
+    # [2026-10-04 §4.3a] Supported rows (stake 0%, no price edge) are split off
+    # BEFORE anything is derived from the board, so they can never inflate the
+    # pick count, the Value/Banker split, the Full Board slip or the table. A
+    # slate with none leaves `top39` untouched.
+    supported_rows = [c for c in top39 if is_supported(c)]
+    if supported_rows:
+        top39 = [c for c in top39 if not is_supported(c)]
+    supported_keys = _supported_leg_keys(supported_rows)
+    supported_order = canonical_index(supported_rows)
+    supported_card_rendered = False
+    show_analyst = any(isinstance(c.get('analyst'), dict) for c in top39 + supported_rows)
     order_index = canonical_index(top39)
     board_counts = data.get('boardCounts') or {}
     ceiling = board_counts.get('ceiling') or MAX_PICKS
@@ -1299,11 +1384,22 @@ def main():
         """R1 §2: one card per booking code — what the owner acts on first."""
         kind = str(code.get('kind') or '')
         label = str(code.get('label') or _SLIP_KIND_LABELS.get(kind, kind) or 'booking code')
-        legs = sort_legs(code.get('legs'), order_index)
+        is_supp = kind == SUPPORTED_SLIP_KIND
+        legs = sort_legs(code.get('legs'), supported_order if is_supp else order_index)
+        if is_supp:
+            label = f'Supported ({len(legs)})'
         combined = code.get('combinedOdds')
         hm = code.get('hitProbModel')
         hf = code.get('hitProbFair')
         ev = code.get('evModel')
+        # A Supported leg must never ride on the Full Board / Goals / DC / ACCA
+        # slips. The policy should already exclude them; if it did not, drop
+        # them here and re-price the card from the legs that remain.
+        if not is_supp and supported_keys:
+            _kept = [l for l in legs if leg_key(l) not in supported_keys]
+            if len(_kept) != len(legs):
+                legs = _kept
+                combined, hm, hf, ev = _recompute_slip(legs)
         booked = _booked_ticket(kind, label)
         code_str = (booked or {}).get('code') or ''
         load = (booked or {}).get('loadUrl') or ''
@@ -1324,6 +1420,17 @@ def main():
                 combined = (booked or {}).get('totalOdds')
             if _is_num((booked or {}).get('hitProbModel')):
                 hm = (booked or {}).get('hitProbModel')
+            # [2026-10-04 latent fix] The policy `evModel` is priced on the FULL
+            # board's odds and hit probability. Once either KPI shows the BOOKED
+            # number the EV must be hm x odds - 1 on those same booked legs; a
+            # booked total with no booked hit probability has no honest EV.
+            _b_odds, _b_hit = (booked or {}).get('totalOdds'), (booked or {}).get('hitProbModel')
+            if _is_num(_b_odds) or _is_num(_b_hit):
+                ev = (
+                    hm * combined - 1
+                    if _is_num(_b_odds) and _b_odds > 0 and _is_num(_b_hit)
+                    else None
+                )
         else:
             legs_note = f'<span>Legs <b>{len(legs)}</b> (not booked yet)</span>' if not code_str else f'<span>Legs <b>{len(legs)}</b></span>'
         # [2026-10-03] A 39-leg combo's product odds/EV are honest arithmetic
@@ -1364,9 +1471,16 @@ def main():
             )
         else:
             leg_block = '<p class="slip-note">No legs qualified for this code.</p>'
+        supp_note = (
+            '<p class="slip-note">Stake 0% — green-flag support without a price edge. '
+            'Tracked and settled separately from the Value/Banker board.</p>'
+            if is_supp
+            else ''
+        )
         return (
             f'<article class="slip-card" data-kind="{esc(kind)}">'
             f'<h3>{esc(label)}</h3>'
+            f'{supp_note}'
             f'<div class="slip-code">Code: {code_html}</div>'
             '<div class="slip-kpis">'
             f'<span>Total odds <b>{_f(combined)}</b></span>'
@@ -1390,13 +1504,19 @@ def main():
         kind = kind.strip()
         reason = (reason if sep else s).strip() or 'no reason recorded'
         label = _SLIP_KIND_LABELS.get(kind, kind or 'Booking code')
+        why_stated = (
+            'Stated rather than dropped: the Supported slip is never padded, and with '
+            'no bookable legs it must say why.'
+            if kind == SUPPORTED_SLIP_KIND
+            else 'Stated rather than dropped: R2 fixes the SET at four '
+            'codes, and a code with no qualifying legs must say why.'
+        )
         return (
             f'<article class="slip-card omitted" data-kind="{esc(kind)}">'
             f'<h3>{esc(label)}</h3>'
             '<div class="slip-code">Code: <span class="slip-pending">not offered today</span></div>'
             f'<p class="slip-omit">Reason: {esc(reason)}</p>'
-            '<p class="slip-note">Stated rather than dropped: R2 fixes the SET at four '
-            'codes, and a code with no qualifying legs must say why.</p>'
+            f'<p class="slip-note">{why_stated}</p>'
             '</article>'
         )
 
@@ -1426,11 +1546,42 @@ def main():
                     '<p class="slip-omit">Reason: the slip policy produced no code and no '
                     'omission note for this kind today.</p></article>'
                 )
+        # [2026-10-04 §4.3a] The 5th card exists only when the slate carries the
+        # Supported tier (a code, an omission, or Supported rows). A code with no
+        # legs is an omission with a stated reason, never an empty or padded card.
+        _sup_code = _by_kind.get(SUPPORTED_SLIP_KIND)
+        if _sup_code is not None or SUPPORTED_SLIP_KIND in _omit_by_kind or supported_rows:
+            supported_card_rendered = True
+            if _sup_code is not None and _sup_code.get('legs'):
+                _cards.append(render_slip_card(_sup_code))
+            elif SUPPORTED_SLIP_KIND in _omit_by_kind:
+                _cards.append(render_omission_card(_omit_by_kind[SUPPORTED_SLIP_KIND]))
+            else:
+                _cards.append(
+                    render_omission_card(
+                        'supported: '
+                        + (
+                            'no bookable Supported legs today.'
+                            if _sup_code is not None
+                            else 'the slip policy produced no Supported code and no omission '
+                            'note for this slate.'
+                        )
+                    )
+                )
         slip_cards_html = (
             '<section id="slips" class="section slips">'
-            '<h2>Booking slips — exactly four codes</h2>'
-            '<p class="slip-note">Owner ruling R2 fixes the set at four: Full Board, '
-            'Goals Only, DC Only and the ACCA Builder. Legs inside each card are in the '
+            + (
+                '<h2>Booking slips — four codes plus the Supported slip</h2>'
+                '<p class="slip-note">Owner ruling R2 fixes the board set at four: Full Board, '
+                'Goals Only, DC Only and the ACCA Builder. The fifth, Supported, carries only '
+                'the green-flag rows with no price edge (stake 0%); none of its legs are on '
+                'the other four. '
+                if supported_card_rendered
+                else '<h2>Booking slips — exactly four codes</h2>'
+                '<p class="slip-note">Owner ruling R2 fixes the set at four: Full Board, '
+                'Goals Only, DC Only and the ACCA Builder. '
+            )
+            + 'Legs inside each card are in the '
             'board\'s own selection order. Hit probabilities are the product over the '
             'legs; the fair column is the product of the DE-VIGGED leg prices.</p>'
             '<div class="slip-grid">' + ''.join(_cards) + '</div>'
@@ -1744,9 +1895,65 @@ def main():
                 f'{evidence_cell(c)}'
                 f'<td class="tp-grade">{esc(grade_label(c))}</td>'
                 f'<td class="tp-stake">{esc(stake_label(c))}</td>'
-                f'</tr>'
+                + (analyst_cell(c) if show_analyst else '')
+                + '</tr>'
             )
     rows_html = '\n'.join(rows)
+    analyst_th = '<th>Analyst</th>' if show_analyst else ''
+
+    # ── [2026-10-04 §4.3a] "Green-flag supported — no price edge" ─────────────
+    # Own section, own table class: the picks-table QC (rank order, de-vigged
+    # Fair-p) reads only `pick-table`, and a Supported row is never a pick.
+    supported_html = ''
+    if supported_rows:
+        sup_trs = []
+        for si, c in enumerate(supported_rows, 1):
+            sev = c.get('ev')
+            sev_txt = (
+                f'{"+" if sev >= 0 else ""}{sev * 100:.1f}%' if _is_num(sev) else '—'
+            )
+            sev_cls = 'pos' if _is_num(sev) and sev > 0 else 'neg'
+            pivot = (
+                f'<span class="tp-lg">AH pivot from {esc(str(c.get("pivotedFrom")))}</span>'
+                if c.get('pivotedFrom')
+                else ''
+            )
+            sup_trs.append(
+                f'<tr><td class="tp-rank">S{si}</td>'
+                f'<td class="tp-ko">{esc(fmt_ko_wat(c.get("kickoffUtc")))}</td>'
+                f'<td class="tp-fx">{esc(str(c.get("home", "")))} v {esc(str(c.get("away", "")))}'
+                f'<span class="tp-lg">{esc(str(c.get("league", "")))}</span></td>'
+                f'<td class="tp-mkt"><b>{esc(str(c.get("market", "")))}</b>{pivot}</td>'
+                '<td class="tp-trk"><span class="trk na">Supported</span></td>'
+                f'<td class="tp-odds">{_f(c.get("odds") or c.get("bookOdds"))}</td>'
+                f'<td class="tp-sfair">{_pct(fair_p(c))}</td>'
+                f'<td class="tp-prob">{_pct(c.get("modelProb"))}</td>'
+                f'<td class="tp-edge">{_pp(edge_pp(c))}</td>'
+                f'<td class="tp-ev {sev_cls}" title="EV against the de-vigged fair price, shown as it is">'
+                f'{sev_txt}</td>'
+                f'<td class="tp-mg">{margin_pct(c)}</td>'
+                f'<td class="tp-corr">{_f(c.get("c"), 0)}</td>'
+                f'<td class="tp-corr">{_f(c.get("x"), 0)}</td>'
+                + (analyst_cell(c) if show_analyst else '')
+                + '<td class="tp-stake">0% (not staked)</td></tr>'
+            )
+        supported_html = (
+            '<section id="supported" class="section">'
+            f'<h2>Green-flag supported — no price edge ({len(supported_rows)})</h2>'
+            '<p class="section-note">These markets have corroborating green flags and no '
+            'contradicting block, but did not clear the value bars. <b>Stake 0%</b>: they '
+            'are not on the money board and not on the Full Board, Goals, DC or ACCA slips. '
+            'EV is the real figure against the de-vigged fair price, negative where it is '
+            'negative. <b>C&prime;</b> / <b>X&prime;</b> are the agreeing / contradicting '
+            'evidence blocks.</p>'
+            '<div class="tblwrap"><table class="supported-table">'
+            '<thead><tr><th>#</th><th>KO (WAT)</th><th>Fixture / League</th><th>Market</th>'
+            '<th>Tier</th><th>Odds</th><th>Fair p</th><th>Model p</th><th>Edge pp</th>'
+            '<th>EV vs fair</th><th>Margin</th><th>C&prime;</th><th>X&prime;</th>'
+            + analyst_th
+            + '<th>Stake</th></tr></thead>'
+            f'<tbody>{"".join(sup_trs)}</tbody></table></div></section>'
+        )
 
     # ── [R1 §4] Per-pick drill-down ──────────────────────────────────────────
     def why_bullets(c):
@@ -2931,6 +3138,14 @@ def main():
             f'Dual-key: {_int_or(python_board.get("rows"), 0)} Python rows, '
             f'{_int_or(python_board.get("agreed"), 0)} agreed</span>'
         )
+    _an_status = analyst_status_label(data)
+    analyst_chip = (
+        f'<span class="chip chip-{"ok" if _an_status == "on" else "warn"}" '
+        f'title="engineMeta.analystStatus: the Opus analyst stage (KEEP / DOWNGRADE / VETO)">'
+        f'analyst: {esc(_an_status)}</span>'
+        if _an_status
+        else ''
+    )
     utc_stamp, wat_stamp = utc_wat_stamps()
     header_html = (
         '<header class="topbar">'
@@ -2942,6 +3157,13 @@ def main():
         f'<span class="chip">{n_banker} banker</span>'
         f'<span class="chip">{n_pivot} AH-pivot</span>'
         + (f'<span class="chip">{n_untracked} untracked</span>' if n_untracked else '')
+        + (
+            f'<span class="chip" title="Supported rows are stake 0%, outside the board">'
+            f'{len(supported_rows)} supported</span>'
+            if supported_rows
+            else ''
+        )
+        + analyst_chip
         + f'<span class="chip">{n_fixtures_on_board} fixtures on the board</span>'
         + health_chip
         + se_chip
@@ -3602,7 +3824,9 @@ def main():
 
     # [EP2-9] Variance mix per slate (owner allocates per band, not per
     # pick). Computed from the stamped rows; no stamped row ⇒ stated absence.
-    _top39 = data.get('selectedTop39') or data.get('top39') or []
+    _top39 = [
+        r for r in (data.get('selectedTop39') or data.get('top39') or []) if not is_supported(r)
+    ]
     _mix = {'low': 0, 'med': 0, 'high': 0}
     _unstamped = 0
     for _r in _top39:
@@ -3911,6 +4135,11 @@ h1{{font-size:22px;margin:16px 0 2px}}
 .slip-legs>summary,.fr-qc>summary,.fr-all>summary,.fr-raw-details>summary,.fr-audit>summary,.tp-evidence>summary{{cursor:pointer;min-height:40px;display:flex;align-items:center;gap:6px}}
 .slip-legs>summary{{color:var(--accent);font-size:12.5px}}
 .slip-rank{{text-align:center;color:var(--dim);width:34px}}
+.tp-analyst{{min-width:120px;white-space:normal}}
+.an{{display:inline-block;font-weight:700;font-size:11.5px;border:1px solid var(--border);border-radius:6px;padding:1px 6px;margin-right:6px}}
+.an-veto{{color:#e74c3c}}
+.an-downgrade{{color:#e67e22}}
+.an-note{{font-size:11.5px;color:var(--dim)}}
 .slip-market{{white-space:normal;min-width:110px}}
 .pick-table td,.pick-table th{{font-variant-numeric:tabular-nums}}
 .tp-ko{{white-space:nowrap;font-family:ui-monospace,Consolas,monospace;font-size:11.5px;color:var(--dim)}}
@@ -3989,7 +4218,7 @@ h1{{font-size:22px;margin:16px 0 2px}}
     <thead><tr>
       <th>#</th><th>KO (WAT)</th><th>Fixture / League</th><th>Market</th>
       <th>Track</th><th>Odds</th><th>Fair p</th><th>Model p</th><th>Edge pp</th>
-      <th>EV</th><th>Margin</th><th>Evidence</th><th>Data grade</th><th>Stake</th>
+      <th>EV</th><th>Margin</th><th>Evidence</th><th>Data grade</th><th>Stake</th>{analyst_th}
     </tr></thead>
     <tbody>{rows_html}</tbody>
   </table></div>
@@ -4001,6 +4230,8 @@ h1{{font-size:22px;margin:16px 0 2px}}
     {_strong_chip}
   </div>
 </section>
+
+{supported_html}
 
 {drilldown_html}
 
@@ -4230,7 +4461,9 @@ document.addEventListener('click', function (e) {{
         'artifactBytes': _artifact_bytes,
         'deliverableParts': [{'path': p, 'bytes': b} for p, b in zip(_part_paths, _part_bytes)] or [{'path': out, 'bytes': _artifact_bytes}],
         'assertions': {
-            'top39CountMatchesSlate': len(top39) == len(data.get('selectedTop39') or []),
+            'top39CountMatchesSlate': (
+                len(top39) + len(supported_rows) == len(data.get('selectedTop39') or [])
+            ),
             'verdictTablePresent': bool(verdict_table) or len(top39) == 0,
             # [2026-10-02 R1] The section summary was reworded from "All scraped
             # fixtures" to "All fixtures" when the one-row-per-fixture index
@@ -4281,7 +4514,8 @@ document.addEventListener('click', function (e) {{
             # SET at four, and an omitted code gets a stated card, so a day that
             # builds three codes can never render three cards.
             'fourSlipCards': (not slip_policy) or (
-                html_doc.count('class="slip-card') == len(CANONICAL_SLIP_KINDS)
+                html_doc.count('class="slip-card')
+                == len(CANONICAL_SLIP_KINDS) + (1 if supported_card_rendered else 0)
             ),
             # One selection order everywhere: the picks table rows, the
             # drill-down ids and the highlight list must all walk the board in
@@ -4310,7 +4544,8 @@ document.addEventListener('click', function (e) {{
                 )
             ),
             # The board is a ceiling, never padded.
-            'boardUnderCeiling': len(top39) <= int(ceiling),
+            # Value + Banker + Supported share the one ceiling (§4.3a).
+            'boardUnderCeiling': len(top39) + len(supported_rows) <= int(ceiling),
         },
         # Informational only — never gate the artifact:
         # - 'validationChecksAllTrue': the engine's side-skew tripwire is a

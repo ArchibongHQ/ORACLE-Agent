@@ -258,10 +258,9 @@ def test_overall_score_is_bounded_to_0_100():
 
 def test_supported_track_validates_but_never_reaches_a_money_slip():
     """§4.3a: `track: "supported"` is 0% stake and books on its OWN slip, which
-    slipPolicy does not yet implement (P4 scope — see BookingCodeKind at
-    slipPolicy.ts:240, still the 4 codes). The schema must be able to NAME the
-    tier; the booking layer cannot express it yet. That gap is deliberate and
-    ordered, not an oversight, and this test documents it."""
+    slipPolicy now builds as the 5th code (BookingCodeKind "supported", added
+    with P4). The schema must be able to NAME the tier; the slip-building rules
+    (Supported never in the other four codes) are pinned in slipPolicy.test.ts."""
     slate = _valid_slate()
     slate["top39"][0]["track"] = "supported"
     slate["top39"][0]["stakePct"] = 0

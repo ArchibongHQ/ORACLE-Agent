@@ -599,3 +599,164 @@ def test_deprecated_plausibility_shim_never_claims_a_verdict():
     ok, why = sd.clv_is_plausible(0.64, 1.49)
     assert ok is False
     assert "unverifiable" in why
+
+
+# ── 7. the Supported tier (plan 4.3a): settled and reported SEPARATELY ──────────
+
+def _row(home, away, mt, odds, *, track="value", market=None, eid=None):
+    return {
+        "home": home, "away": away, "market": market or mt, "marketType": mt,
+        "bookOdds": odds, "track": track, "pAdj": 0.6, "marketFair": 0.55, "ev": 0.03,
+        "leagueFamily": "L", "kickoffUtc": "2026-10-02T18:00:00Z", "eventId": eid,
+    }
+
+
+def _slip(kind, rows):
+    return {
+        "kind": kind, "label": kind,
+        "legs": [
+            {"fixture": f"{r['home']} v {r['away']}", "home": r["home"], "away": r["away"],
+             "market": r["market"], "marketType": r["marketType"], "odds": r["bookOdds"],
+             "track": r["track"]}
+            for r in rows
+        ],
+    }
+
+
+def _res(home, away, hg, ag):
+    return {"home": home, "away": away, "home_goals": hg, "away_goals": ag}
+
+
+MONEY = [
+    _row("A1", "B1", "over25", 1.80, eid="e1"),                    # 3-1 -> W
+    _row("A2", "B2", "btts_yes", 1.90, track="banker", eid="e2"),  # 1-0 -> L
+]
+SUPPORTED = [
+    _row("A3", "B3", "over15", 1.30, track="supported", eid="e3"),  # 2-0 -> W
+    _row("A4", "B4", "dc_x2", 1.40, track="supported", eid="e4"),   # 2-0 -> L
+    _row("A5", "B5", "over15", 1.35, track="supported", eid="e5"),  # no result
+]
+RESULTS = {"results": [
+    _res("A1", "B1", 3, 1), _res("A2", "B2", 1, 0),
+    _res("A3", "B3", 2, 0), _res("A4", "B4", 2, 0),
+]}
+
+
+def _board(rows, *, supported_slip=True, leak=False):
+    money = [r for r in rows if r["track"] != "supported"]
+    sup = [r for r in rows if r["track"] == "supported"]
+    full = money + (sup[:1] if leak else [])  # a Supported leg wrongly on a money slip
+    codes = [_slip("full-board", full), _slip("goals-only", [money[0]])]
+    if supported_slip and sup:
+        codes.append(_slip("supported", sup))
+    return {"top39": rows, "slipPolicy": {"codes": codes}}
+
+
+def test_supported_rows_do_not_move_the_money_board():
+    base = sd.settle_payload(_board(MONEY), BOARD_DATE, recorded=RESULTS, closing_snapshots=[])
+    mixed = sd.settle_payload(
+        _board(MONEY + SUPPORTED), BOARD_DATE, recorded=RESULTS, closing_snapshots=[]
+    )
+    # Everything the money board reports is identical except the appended 5th slip
+    # entry (and the `supported` key).
+    assert [s["kind"] for s in mixed["slips"]] == ["full-board", "goals-only", "supported"]
+    b = {k: v for k, v in base.items() if k != "supported"}
+    m = {k: v for k, v in mixed.items() if k != "supported"}
+    assert m.pop("slips")[:2] == b.pop("slips")
+    assert m == b
+    assert mixed["board_rows"] == 2 and mixed["legs_total"] == 2
+    assert (mixed["settled"], mixed["wins"], mixed["losses"], mixed["unsettleable"]) == (2, 1, 1, 0)
+    assert mixed["slip_legs"] == 3, "full-board 2 + goals-only 1; the Supported slip is not counted"
+    assert all(r.get("tier") != "supported" for r in mixed["rows"])
+
+
+def test_supported_tallies_are_correct_and_separate():
+    rep = sd.settle_payload(
+        _board(MONEY + SUPPORTED), BOARD_DATE, recorded=RESULTS, closing_snapshots=[]
+    )
+    sup = rep["supported"]
+    assert sup["rows_total"] == 3
+    assert (sup["settled"], sup["wins"], sup["losses"], sup["voids"], sup["unsettleable"]) == (2, 1, 1, 0, 1)
+    assert sup["hit_rate"] == 0.5
+    assert all(r["tier"] == "supported" for r in sup["rows"])
+    assert {r["fixture"]: r["result"] for r in sup["rows"]} == {
+        "A3 v B3": "W", "A4 v B4": "L", "A5 v B5": None,
+    }
+    # The 5th slip is tallied from the Supported rows only; one leg is unsettleable,
+    # so the slip is UNSETTLED as a whole, like any other slip.
+    slip = sup["slip"]
+    assert slip["kind"] == "supported" and slip["legs"] == 3 and slip["known_kind"]
+    assert slip["result"] is None and sup["slip_legs"] == 3
+    assert rep["slips"][-1] == slip
+
+
+def test_supported_leg_never_joins_a_money_slip():
+    rep = sd.settle_payload(
+        _board(MONEY + SUPPORTED, leak=True), BOARD_DATE, recorded=RESULTS, closing_snapshots=[]
+    )
+    full = next(s for s in rep["slips"] if s["kind"] == "full-board")
+    assert full["legs"] == 2, "the leaked Supported leg is excluded from the Full Board slip"
+    assert full["excluded_legs"] == 1
+    assert full["result"] == "L"  # W x L over the two money rows only
+    assert rep["slip_legs"] == 3
+    assert rep["supported"]["rows_total"] == 3
+
+
+def test_value_row_never_joins_the_supported_slip():
+    board = _board(MONEY + SUPPORTED)
+    board["slipPolicy"]["codes"][-1]["legs"].append(_slip("x", [MONEY[0]])["legs"][0])
+    rep = sd.settle_payload(board, BOARD_DATE, recorded=RESULTS, closing_snapshots=[])
+    slip = rep["supported"]["slip"]
+    assert slip["legs"] == 3 and slip["excluded_legs"] == 1
+
+
+def test_supported_rows_without_a_supported_slip():
+    rep = sd.settle_payload(
+        _board(MONEY + SUPPORTED, supported_slip=False), BOARD_DATE, recorded=RESULTS,
+        closing_snapshots=[],
+    )
+    assert rep["supported"]["slip"] is None
+    assert [s["kind"] for s in rep["slips"]] == ["full-board", "goals-only"]
+    assert rep["supported"]["wins"] == 1
+
+
+def test_tier_key_is_recognised_as_well_as_track():
+    row = _row("A3", "B3", "over15", 1.30, track="value", eid="e3")
+    row["tier"] = "supported"
+    rep = sd.settle_payload(
+        {"top39": [row], "slipPolicy": {"codes": []}}, BOARD_DATE, recorded=RESULTS,
+        closing_snapshots=[],
+    )
+    assert rep["legs_total"] == 0 and rep["supported"]["wins"] == 1
+
+
+def test_no_supported_rows_leaves_everything_else_untouched():
+    rep = sd.settle_payload(_board(MONEY), BOARD_DATE, recorded=RESULTS, closing_snapshots=[])
+    sup = rep["supported"]
+    assert sup["rows_total"] == sup["settled"] == sup["wins"] == sup["losses"] == 0
+    assert sup["voids"] == sup["unsettleable"] == sup["slip_legs"] == 0
+    assert sup["hit_rate"] is None and sup["slip"] is None and sup["rows"] == []
+    assert [s["kind"] for s in rep["slips"]] == ["full-board", "goals-only"]
+    assert all("excluded_legs" not in s for s in rep["slips"])
+    assert all("tier" not in r for r in rep["rows"])
+    assert rep["slip_legs"] == sum(s["legs"] for s in rep["slips"])
+    # And on the committed G2 baseline board: no Supported rows -> nothing moves.
+    base = sd.settle_payload(_load(COMMITTED_BASELINE), BOARD_DATE)
+    assert base["supported"]["rows_total"] == 0
+    assert all("tier" not in r for r in base["rows"])
+
+
+def test_ledger_out_appends_supported_rows_tagged_with_their_tier(tmp_path):
+    board, res, led = tmp_path / "b.json", tmp_path / "r.json", tmp_path / "ledger.json"
+    board.write_text(json.dumps(_board(MONEY + SUPPORTED)), encoding="utf-8")
+    res.write_text(json.dumps(RESULTS), encoding="utf-8")
+    rc = sd.main(["--date", BOARD_DATE, "--board", str(board), "--recorded-results", str(res),
+                  "--ledger-out", str(led), "--closing-odds", str(tmp_path / "none.json"),
+                  "--quiet"])
+    assert rc == 0
+    rows = json.loads(led.read_text(encoding="utf-8"))
+    assert len(rows) == 5
+    assert sorted(r["fixture"] for r in rows if r.get("tier") == "supported") == [
+        "A3 v B3", "A4 v B4", "A5 v B5",
+    ]
+    assert not any("tier" in r for r in rows if r["fixture"] in ("A1 v B1", "A2 v B2"))

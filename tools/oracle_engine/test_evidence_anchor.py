@@ -142,3 +142,10 @@ def test_anchor_lambdas_noop_without_a_full_book():
     assert anchor.anchor_lambdas(1.4, 0.4, None, 8) == (1.4, 0.4, False)
     lh, la, ok = anchor.anchor_lambdas(1.4, 0.4, (1.2, 0.8), 6)
     assert ok and 1.2 < lh < 1.4 and 0.4 < la < 0.8
+
+
+def test_standings_with_too_few_games_is_neutral():
+    ev = la_roche()
+    ev["stats"]["standings"]["home"]["played"] = 2
+    t = E.score_candidate(ev, E.result_claim("home"))
+    assert next(b for b in t["blocks"] if b["block"] == "standings")["vote"] == 0

@@ -16,9 +16,16 @@
  *  Pure, synchronous, no I/O, deterministic: same input ⇒ same caption.
  */
 
-/** The 4 booking codes R2 fixes. Kept as a literal union so a fifth kind is a
- *  compile error at every call site rather than a surprise in a caption. */
-export type CaptionSlipKind = "full-board" | "goals-only" | "dc-only" | "acca-builder";
+/** The 5 booking codes: R2's four plus `supported` (the §4.3a Green-flag-
+ *  supported tier's own slip, owner amendment 2026-10-04). Kept as a literal
+ *  union so a sixth kind is a compile error at every call site rather than a
+ *  surprise in a caption. */
+export type CaptionSlipKind =
+  | "full-board"
+  | "goals-only"
+  | "dc-only"
+  | "acca-builder"
+  | "supported";
 
 /** One slip line in the caption. `code: null` renders "— not booked (reason)". */
 export interface CaptionSlip {
@@ -78,6 +85,7 @@ const EMOJI: Record<CaptionSlipKind, string> = {
   "goals-only": "⚽",
   "dc-only": "🛡",
   "acca-builder": "🎯",
+  supported: "🧩",
 };
 
 const _fmt = (v: number, dp = 2): string => v.toFixed(dp);
@@ -128,7 +136,7 @@ export function formatCaptionDate(date: string): string {
 
 /**
  * Build the delivery caption. Priority order when over the limit: the headline
- * and the four code lines are never dropped; `yesterday` goes first, then
+ * and the five code lines are never dropped; `yesterday` goes first, then
  * `bestValue`, then the data-health line.
  */
 export function formatDeliveryCaption(input: CaptionInput): string {

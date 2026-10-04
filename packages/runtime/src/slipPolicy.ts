@@ -72,6 +72,13 @@ export interface SlipRow {
   edge?: number | null;
   /** [2026-10-02 S1] Which track the row qualified on. */
   track?: string | null;
+  /** [2026-10-04 §4.3a] Selection tier. `"supported"` (or `track: "supported"`)
+   *  marks a Green-flag-supported row: 0% stake, booked ONLY on the 5th
+   *  `supported` code, never on the four money codes. */
+  tier?: string | null;
+  /** [2026-10-04 §4.3a] X' — the count of contradicting evidence blocks. A
+   *  Supported row needs X' = 0; X' > 0 keeps it off every slip. */
+  x?: number | null;
   /** [2026-10-02 S3] Set when the row is an Under signal pivoted to an AH cover. */
   pivotedFrom?: string | null;
   /** [2026-10-02 S5] KO inside the +60-minute ship window: table-only, never a
@@ -230,6 +237,11 @@ export function buildSlipTicketPicks(
  *    2. Goals Only   — the goals bucket (bucketOf below).
  *    3. DC Only      — full-time 1X / 12 / X2 (OD-2 controls the 2H-DC legs).
  *    4. ACCA Builder — top 5 by EV then edge, with its own floors.
+ *    5. Supported    — [2026-10-04, owner amendment, plan §4.3a] the Green-flag
+ *                      supported tier's OWN slip. Codes 1-4 are built from Value +
+ *                      Banker rows ONLY; a Supported row (0% stake, no price edge)
+ *                      is never a leg of those. Combined Value + Banker + Supported
+ *                      <= 39, Value/Banker first; X' > 0 rows never qualify.
  *
  *  Deleted in the same change: buildShadowSlip + SINGLES_TYPES, the singles and
  *  the two 4-leg builders. A 39-leg Full Board at ~12,400 has a model hit
@@ -237,7 +249,12 @@ export function buildSlipTicketPicks(
  *  reporting artifact, not a bet; the three narrower codes are the actionable
  *  tickets.
  */
-export type BookingCodeKind = "full-board" | "goals-only" | "dc-only" | "acca-builder";
+export type BookingCodeKind =
+  | "full-board"
+  | "goals-only"
+  | "dc-only"
+  | "acca-builder"
+  | "supported";
 
 export interface BookingCode {
   kind: BookingCodeKind;
@@ -466,14 +483,52 @@ export function selectAccaLegs(
   return legs.length >= minLegs ? legs.map(toLeg) : [];
 }
 
+/** [2026-10-04 §4.3a] A Green-flag-supported row (0% stake, no price edge). */
+function isSupportedRow(r: SlipRow): boolean {
+  return r.track === "supported" || r.tier === "supported";
+}
+
+/** [2026-10-04 §4.3a] Supported slip rows: bookable, X' = 0 (any X' > 0 is
+ *  excluded), one per fixture, in board order, at most `cap` rows — `cap` is the
+ *  room left under the combined 39 once Value + Banker rows are seated, so
+ *  Value/Banker always take precedence and nothing is padded. */
+function selectSupportedRows(boardRows: readonly SlipRow[], cap: number): SlipRow[] {
+  if (cap <= 0) return [];
+  const norm = (s: string): string =>
+    s
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  const seen = new Set<string>();
+  const out: SlipRow[] = [];
+  for (const r of bookable(boardRows.filter(isSupportedRow))) {
+    if (out.length >= cap) break;
+    if ((r.x ?? 0) > 0) continue;
+    const k = `${norm(r.home)}|${norm(r.away)}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(r);
+  }
+  return out;
+}
+
 export function buildBookingCodes(
   boardRows: readonly SlipRow[],
   maxLegs = BOOKING_CODE_MAX_LEGS,
   opts: { nowUtc?: Date } = {}
 ): BookingCode[] {
-  const bookableRows = bookable(boardRows);
-  if (bookableRows.length === 0) return [];
-  const unmapped = bookableRows.filter((r) => bucketOf(String(r.marketType ?? "")) === null);
+  // [2026-10-04 §4.3a] Split the board FIRST: codes 1-4 read Value + Banker rows
+  // only, so a Supported row can never reach them by any path below.
+  const moneyBoard = boardRows.filter((r) => !isSupportedRow(r));
+  const bookableRows = bookable(moneyBoard);
+  const supportedRows = selectSupportedRows(
+    boardRows,
+    Math.max(0, maxLegs - Math.min(moneyBoard.length, maxLegs))
+  );
+  if (bookableRows.length === 0 && supportedRows.length === 0) return [];
+  const unmapped = [...bookableRows, ...supportedRows].filter(
+    (r) => bucketOf(String(r.marketType ?? "")) === null
+  );
 
   if (unmapped.length > 0) {
     throw new Error(
@@ -499,9 +554,9 @@ export function buildBookingCodes(
     };
   };
   const out: BookingCode[] = [];
-  // 1. Full Board — the whole board, in board order. A reporting artifact, not
-  //    a bet: its model hit probability is stated in the caption and the HTML so
-  //    nobody mistakes it for an accumulator they should play.
+  // 1. Full Board — the whole money board, in board order. A reporting artifact,
+  //    not a bet: its model hit probability is stated in the caption and the HTML
+  //    so nobody mistakes it for an accumulator they should play.
   const full = toCode(
     "full-board",
     `Full Board (${Math.min(bookableRows.length, maxLegs)})`,
@@ -533,6 +588,9 @@ export function buildBookingCodes(
       ? toCode("acca-builder", `ACCA Builder (${accaRows.length})`, [], accaRows)
       : null;
   if (acca) out.push(acca);
+  // 5. Supported — its own slip, built only from Supported rows (§4.3a).
+  const supported = toCode("supported", `Supported (${supportedRows.length})`, supportedRows);
+  if (supported) out.push(supported);
   return out;
 }
 
@@ -557,6 +615,10 @@ export function buildSlipPolicy(
   why(
     "acca-builder",
     `fewer than ${ACCA_MIN_LEGS} legs at EV >= ${(ACCA_MIN_EV * 100).toFixed(1)}% and odds >= ${ACCA_MIN_ODDS} — omitted, not padded`
+  );
+  why(
+    "supported",
+    "no bookable Supported legs (X'=0) within the 39-leg ceiling — omitted, not padded"
   );
   return {
     mode,
