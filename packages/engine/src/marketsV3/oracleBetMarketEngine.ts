@@ -2099,7 +2099,17 @@ export function marketProbFromLambda(
     case "ah_home_minus3":
       return cap99(ahLeg("home", -3));
     case "ah_home_minus35":
-      return cap99(0.5 * ahLeg("home", -3) + 0.5 * ahLeg("home", -3.5));
+      // [2026-10-04 FIX] This was `0.5*ahLeg(-3) + 0.5*ahLeg(-3.5)` — the -3.25
+      // quarter blend — but `ah_home_minus35` is reached by `ahType` ONLY from a
+      // feed line of exactly 3.5, which is the plain -3.5 HALF line and settles
+      // outright. So every -3.5 fixture was priced 0.25 goals too generous.
+      // `ahLineOf` (used by pushFractionOf) already read this name as -3.5, so
+      // the file contradicted itself: the pricer said -3.25, the push handler
+      // said -3.5. The AH ladder has no `ah_*_325` type, so the 3.5 slot had
+      // been filled with the 3.25 blend by mistake; -3.25 is simply not a type
+      // we price. Totals already get this right one screen up (`over325` is the
+      // 3.25 blend, `over35` is `tLeg(3.5)`).
+      return cap99(ahLeg("home", -3.5));
     case "ah_home_minus025":
       return cap99(0.5 * ahLeg("home", 0) + 0.5 * ahLeg("home", -0.5));
     case "ah_home_minus075":
@@ -2117,7 +2127,9 @@ export function marketProbFromLambda(
     case "ah_away_plus3":
       return cap99(ahLeg("away", 3));
     case "ah_away_plus35":
-      return cap99(0.5 * ahLeg("away", 3) + 0.5 * ahLeg("away", 3.5));
+      // [2026-10-04 FIX] See `ah_home_minus35`: this priced the -3.25 blend for a
+      // feed line of exactly +3.5.
+      return cap99(ahLeg("away", 3.5));
     case "ah_away_plus025":
       return cap99(0.5 * ahLeg("away", 0) + 0.5 * ahLeg("away", 0.5));
     case "ah_away_plus075":
@@ -2145,7 +2157,8 @@ export function marketProbFromLambda(
     case "ah_away_minus3":
       return cap99(ahLeg("away", -3));
     case "ah_away_minus35":
-      return cap99(0.5 * ahLeg("away", -3) + 0.5 * ahLeg("away", -3.5));
+      // [2026-10-04 FIX] See `ah_home_minus35`.
+      return cap99(ahLeg("away", -3.5));
     case "ah_home_plus025":
       return cap99(0.5 * ahLeg("home", 0) + 0.5 * ahLeg("home", 0.5));
     case "ah_home_plus05":
@@ -2166,7 +2179,8 @@ export function marketProbFromLambda(
     case "ah_home_plus3":
       return cap99(ahLeg("home", 3));
     case "ah_home_plus35":
-      return cap99(0.5 * ahLeg("home", 3) + 0.5 * ahLeg("home", 3.5));
+      // [2026-10-04 FIX] See `ah_home_minus35`.
+      return cap99(ahLeg("home", 3.5));
   }
 
   // ── Team goals ──
