@@ -58,7 +58,11 @@ import {
 import { kickoffGateCensus, stampKickoffGateRow } from "./kickoffGate.js";
 import { buildLearningRows } from "./learningLoop.js";
 import { SPORTYBET_SIDECAR_PATH } from "./selectFixtures.js";
-import { writeSlateGuarded } from "./slateFileGuard.js";
+import {
+  preservedBoardCaption,
+  readPreservedCaption,
+  writeSlateGuarded,
+} from "./slateFileGuard.js";
 import { buildSlipPolicy, buildSlipTicketPicks, resolveSlipPolicyMode } from "./slipPolicy.js";
 import {
   deterministicSample,
@@ -552,6 +556,9 @@ export interface Top39PipelineResult {
   noBet: boolean;
   /** [2026-10-03 X5] Why the board is empty (absent when rows shipped). */
   noBetCause?: string;
+  /** [2026-10-04] True when the empty-slate guard kept an earlier good board:
+   *  `caption`/`jsonPath`/HTML describe that board, `noBet` is false. */
+  boardPreserved?: boolean;
 }
 
 function loadCalibrationFactor(root: string): number | undefined {
@@ -1626,6 +1633,9 @@ export async function runTop39Pipeline(
     () => JSON.stringify(payload, null, 2),
     boardRows.length
   );
+  // [2026-10-04] A preserved board means caption/booking/return must describe the
+  // KEPT board, not this run's empty in-memory payload (see `caption` below).
+  const boardPreserved = slateWrite.preserved;
   if (slateWrite.preserved) {
     process.stdout.write(
       `[pipeline] SLATE PRESERVED — this run produced 0 rows and an earlier good slate ` +
@@ -2171,32 +2181,37 @@ export async function runTop39Pipeline(
     .sort((a, b) => (numOf(b.evShip ?? b.ev) ?? 0) - (numOf(a.evShip ?? a.ev) ?? 0))[0];
   // [2026-10-03 X5] `noBet` / `noBetCause` are computed with the quarantine
   // partition above (post-filter), so a gate-emptied board takes this path.
-  const caption = noBet
-    ? formatNoBetCaption({
-        date,
-        fixturesConsidered: (slate.fixtureReports ?? []).length || (index.events ?? []).length,
-        nearMisses: Math.min(10, reserves.length),
-      })
-    : formatDeliveryCaption({
-        date,
-        picks: moneyForCaption.length,
-        maxPicks: BOARD_MAX_PICKS,
-        valueCount: countTrack("value"),
-        bankerCount: countTrack("banker"),
-        pivotCount: rowsForCaption.filter((r) => r.pivotedFrom != null).length,
-        slips: captionSlips(),
-        bestValue: bestRow
-          ? {
-              fixture: `${bestRow.home} v ${bestRow.away}`,
-              market: String(bestRow.market ?? ""),
-              odds: numOf(bestRow.bookOdds ?? bestRow.odds) ?? 0,
-              ev: numOf(bestRow.evShip ?? bestRow.ev) ?? 0,
-            }
-          : null,
-        dataHealth: readCoverageLine(root, date),
-        coverageAlerts: countCoverageAlerts(root, date),
-        singleEngine,
-      });
+  // [2026-10-04] When the guard preserved an earlier board, the HTML and the
+  // slate file show THAT board, so the caption is the earlier run's caption with
+  // an explicit "board preserved" note — never this run's empty NO-BET card.
+  const caption = boardPreserved
+    ? preservedBoardCaption(date, readPreservedCaption(jsonPath))
+    : noBet
+      ? formatNoBetCaption({
+          date,
+          fixturesConsidered: (slate.fixtureReports ?? []).length || (index.events ?? []).length,
+          nearMisses: Math.min(10, reserves.length),
+        })
+      : formatDeliveryCaption({
+          date,
+          picks: moneyForCaption.length,
+          maxPicks: BOARD_MAX_PICKS,
+          valueCount: countTrack("value"),
+          bankerCount: countTrack("banker"),
+          pivotCount: rowsForCaption.filter((r) => r.pivotedFrom != null).length,
+          slips: captionSlips(),
+          bestValue: bestRow
+            ? {
+                fixture: `${bestRow.home} v ${bestRow.away}`,
+                market: String(bestRow.market ?? ""),
+                odds: numOf(bestRow.bookOdds ?? bestRow.odds) ?? 0,
+                ev: numOf(bestRow.evShip ?? bestRow.ev) ?? 0,
+              }
+            : null,
+          dataHealth: readCoverageLine(root, date),
+          coverageAlerts: countCoverageAlerts(root, date),
+          singleEngine,
+        });
   // The caption + the four codes ride the BOARD artifact too, so the acceptance
   // oracle (tools/test_golden_acceptance.py) and the HTML renderer read the
   // same string the owner will read on Telegram.
@@ -2223,8 +2238,10 @@ export async function runTop39Pipeline(
     viableCount: slate.viableCount,
     selectedCount: slate.fixtureCount ?? boardRows.length,
     caption,
-    noBet,
-    ...(noBetCause ? { noBetCause } : {}),
+    // A preserved board is not a no-bet day: the earlier run shipped picks.
+    noBet: noBet && !boardPreserved,
+    ...(boardPreserved ? { boardPreserved: true } : {}),
+    ...(noBetCause && !boardPreserved ? { noBetCause } : {}),
     slipCodes: (slipPolicy?.codes ?? []).map((c) => ({
       kind: c.kind,
       label: c.label,

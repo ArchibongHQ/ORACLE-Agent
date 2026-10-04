@@ -120,9 +120,10 @@ export async function buildOracleBetCandidates(): Promise<{
   topPicksSummary: string;
   topBankersSummary: string;
   fixtureCount: number;
-  /** [2026-09-12 — raw-scrape-in-HTML fix] Sidecar events verbatim, so the
-   *  batch producer can persist rawFixtures (full scraped details) into the
-   *  top39_final JSON the renderer turns into per-fixture raw sections. */
+  /** [2026-09-12 — raw-scrape-in-HTML fix] Sidecar events verbatim. The batch no
+   *  longer writes top39_final_{date}.json (2026-10-04); `runTop39Pipeline` is the
+   *  sole writer and loads its own index to persist rawFixtures, so this field is
+   *  for the batch's own telemetry/summary readers only. */
   index: NonNullable<Awaited<ReturnType<typeof loadSportyBetIndex>>>;
 } | null> {
   const today = watDateString();
@@ -278,7 +279,7 @@ export function top39JsonPath(today: string, dir: string = join(ROOT, ".tmp")): 
  *  ledger since 2026-08-25 shipped matched=0. Re-reading the artifact lets the
  *  sweep (and any settle cron) rebuild the ledger AFTER closing snapshots
  *  land. Reads the normalized selectedTop39 rows (odds/kickoff mirrors of
- *  bookOdds/kickoffUtc — the renderer contract, line ~313). */
+ *  bookOdds/kickoffUtc — the renderer contract, written by `runTop39Pipeline`). */
 export function readTodayClvPicks(today: string, dir: string = join(ROOT, ".tmp")): ClvPickInput[] {
   try {
     const data = JSON.parse(readFileSync(top39JsonPath(today, dir), "utf8")) as {

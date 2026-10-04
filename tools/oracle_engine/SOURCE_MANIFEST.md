@@ -31,7 +31,7 @@ manifest being updated):
 - anchor:              0cfacf5ca79ea34f
 - evidence:            5c4c8d483e491b0c
 - gates_protocol:     6aa95054be12437f
-- gates_policy:       f57c51268590a70c
+- gates_policy:       b5e77144e9503f19
 - pivot:              34cb4ea4dee19873
 - selection:          e7af7310b2227ac9
 - staking:            5db18aa1a551c3d2
@@ -41,7 +41,7 @@ manifest being updated):
 - analyst:             7ee6c537290e9e88
 - audit:               e511e112144ea919
 - market_map:          2adda73be8bd10d3
-- candidates:          77ea2d830049cc9f
+- candidates:          95ff35fafa80437c
 - run:                 fd1f1361798e923a
 
 Changelog (post-merge edits reflected above):
