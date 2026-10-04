@@ -55,6 +55,7 @@ export {
   loadDailyNews,
   teamSlug,
 } from "./dailyStore.js";
+export { type DisplayCandidates, loadDisplayCandidates } from "./displayCandidates.js";
 export type { DnbInput, DnbVerdict } from "./dnbDetector.js";
 export { evaluateDnb } from "./dnbDetector.js";
 export { runDisplaySlate } from "./engineDisplaySlate.js";

@@ -17,6 +17,7 @@ import {
   buildConfig,
   fetchFixtureByName,
   formatPuntResult,
+  loadDisplayCandidates,
   loadEnv,
   loadSportyBetIndex,
   markFulfilled,
@@ -24,7 +25,6 @@ import {
   readPuntState,
   runAnalysis,
   runCommentBarInstruction,
-  runDisplaySlate,
   runOracleBetMarketSlate,
   runPuntAnalysis,
 } from "@oracle/runtime";
@@ -243,27 +243,13 @@ export async function handleRequest(
       // renderPicksPage already renders.
       // [2026-10-04 P8] Through the engine facade (display-only, ts mode — a web
       // request has no engine inputs file, so it never spawns Python).
-      const slate = await runDisplaySlate({
+      // [2026-10-04] Shipped board first (.tmp/top39_final_{date}.json); the TS
+      // display run is only the fallback. Never spawns Python.
+      const { candidates } = await loadDisplayCandidates({
+        root: process.cwd(),
         date,
         tsRun: () => runOracleBetMarketSlate(index.events, { date }),
       });
-      const candidates = slate.selectedTop39.map((c) => ({
-        home: c.home,
-        away: c.away,
-        league: c.league,
-        kickoffUtc: c.kickoffUtc,
-        market: c.market,
-        bookOdds: c.bookOdds,
-        modelProb: c.modelProb,
-        marketProb: c.bookProb,
-        ev: c.ev,
-        edge: c.edge,
-        flagCount: c.flagCount,
-        flags: c.flags,
-        dqs: c.dqs,
-        consensus: c.consensus,
-        reason: c.rationale,
-      }));
       return html(200, renderPicksPage(date, candidates));
     } catch {
       return html(404, renderNotice("Not found", `No picks for ${date}.`));
