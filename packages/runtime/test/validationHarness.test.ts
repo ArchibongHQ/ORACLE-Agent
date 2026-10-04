@@ -297,6 +297,20 @@ describe("validationHarness — E10 v3 G-10", () => {
     expect(res.checks.find((c) => c.code === "V2-STATUS")?.detail).toContain("ANALYZED 1");
   });
 
+  it("V-2: the Python engine's NO_GRANULAR / BAD_KICKOFF are known; ENGINE_ERROR is not", () => {
+    const py = runValidationHarness(
+      harnessInput({
+        fixtureReports: [{ status: "NO_GRANULAR" }, { status: "BAD_KICKOFF" }],
+        fixturesScraped: 2,
+      })
+    );
+    expect(py.checks.find((c) => c.code === "V2-STATUS")?.ok).not.toBe(false);
+    const err = runValidationHarness(
+      harnessInput({ fixtureReports: [{ status: "ENGINE_ERROR" }], fixturesScraped: 1 })
+    );
+    expect(err.checks.some((c) => c.code === "V2-STATUS" && !c.ok)).toBe(true);
+  });
+
   it("V-2: an unknown status and a report-count mismatch each fail V2-STATUS", () => {
     const unknown = runValidationHarness(
       harnessInput({ fixtureReports: [{ status: "WEIRD" }], fixturesScraped: 1 })

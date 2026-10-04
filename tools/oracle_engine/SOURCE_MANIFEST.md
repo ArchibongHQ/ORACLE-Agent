@@ -21,7 +21,7 @@ manifest being updated):
 - hygiene:  8cf024f40780997b
 - markets:  929f6be0a4bfe191
 - model:    c345b18959100f35
-- run:      b3ae603070738ed2
+- run:      de55544a33ce7394
 - selftest: 626724d63e187690
 - signals:  94bffb734bc7954d
 - golden:   446befccf09884c4
@@ -33,15 +33,28 @@ manifest being updated):
 - gates_protocol:     6aa95054be12437f
 - gates_policy:       62dbf7dd4b5b7254
 - pivot:              34cb4ea4dee19873
-- selection:          e66938b963f4b20e
+- selection:          e7af7310b2227ac9
 - staking:            5db18aa1a551c3d2
 - report:             e38935a4c5a0e8f1
 - doctrine:           49670bee8f4bc6ff
 - shadow_fields:      08ddcf8a602f7623
 - analyst:             7ee6c537290e9e88
 - audit:               e511e112144ea919
+- market_map:          2adda73be8bd10d3
+- candidates:          a480b6710de1fb07
+- run:                 fd1f1361798e923a
 
 Changelog (post-merge edits reflected above):
+- 2026-10-04 (engine-merge **P8**, the TS seam; modules new, `oracle_indep_run.analyze_fixture` gains
+  an additive `keep_vetoed` flag, default off = legacy output unchanged).
+  `market_map` (SportyBet id+specifier+outcome -> contract MarketType; 1X2 Home/Away deliberately
+  unshippable because `match_result` = favourite's win; AH +-2.5/+-3.5 unshippable — TS prices
+  `ah_*35` as -3.25), `candidates` (priced entry -> canonical candidate: anchor blend, C'/X', gates,
+  pivot; legacy `_gate_notes` kept/dropped table in its docstring) and `run` (CLI `python -m
+  tools.oracle_engine run`; deterministic, atomic write, schema-validated, analyst + audit stages,
+  4-process pool). Independent review fixed 7 defects (shadow receipt counted Supported rows,
+  non-atomic slate write, stale-slate acceptance, caption counts, Supported odds floor 1.15,
+  H2H clock, harness statuses). penaltyblog note: docs/evidence/PENALTYBLOG_EVALUATION_2026-10-04.md.
 - 2026-10-04 (engine-merge **P1 follow-up**, verifier-found defects in the §1.4 fixes; red test first).
   * AH (`oracle_indep_markets._ah_line`): real markets 16/66/88 carry ONE signed number
     (`hcp=-0.5`); the earlier fix demanded `home:away`, so 0/1098 AH markets priced on

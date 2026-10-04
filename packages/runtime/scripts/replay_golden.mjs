@@ -37,6 +37,10 @@ mkdirSync(outDir, { recursive: true });
 // Booking is a Playwright/browser side effect and Telegram is a network call:
 // both are hard-off for a replay (the artifacts are the point, not the code).
 process.env.ENABLE_SPORTYBET_BOOKING = "false";
+// [2026-10-04 P8] The replay stays HERMETIC: `ts` (no Python spawn) unless the
+// caller explicitly sets ORACLE_ENGINE. The default flag is `shadow`, which would
+// otherwise make a replay wait on (and depend on) the Python engine.
+if (!process.env.ORACLE_ENGINE?.trim()) process.env.ORACLE_ENGINE = "ts";
 
 const started = Date.now();
 const result = await runtime.runTop39Pipeline({
@@ -44,12 +48,12 @@ const result = await runtime.runTop39Pipeline({
   root: ROOT,
   index,
   outDir,
-  nowUtc: new Date(runtime.GOLDEN_NOW_UTC),
-  // [2026-10-03 P0 — engine-merge seam] The frozen sidecar path AND clock are
-  // now stated explicitly. Without this the engine inputs file recorded
-  // "sidecar" as its source and the host clock, so a "golden" replay was
-  // quietly a live-shaped run — the exact drift plan §4.2 calls out.
-  sidecarPath: sidecar,
+  // [2026-10-03 P0 / 2026-10-04 P8 — engine-merge seam] The frozen sidecar path,
+  // the frozen clock AND analyst "replay" are stated explicitly, so a Python spawn
+  // gets `--sidecar <golden> --now <GOLDEN_NOW_UTC> --analyst replay`. Without
+  // them a replay silently used the live sidecar and the host clock — the exact
+  // drift plan §4.2 calls out.
+  ...runtime.goldenEngineOpts(sidecar),
 });
 
 if (!result) {

@@ -81,6 +81,14 @@ Recorded 2026-09-30:
 Measured with `pnpm replay:golden` against the frozen 2026-10-02 sidecar; scored
 by `tools/test_golden_acceptance.py`.
 
+**Engine selection (P8, 2026-10-04) — `ORACLE_ENGINE=ts|shadow|python`, default `shadow`.**
+`runTop39Pipeline` gets its slate through `runEngineSlate` (`packages/runtime/src/engineSlate.ts`).
+- `ts`: TS engine only, no Python spawn (the golden replay pins this for itself).
+- `shadow` (default): TS decides the board; `python -m tools.oracle_engine run` runs beside it and the comparison is written to `.tmp/oracle_engine/shadow_diff_{date}.json`. The shipped board is the TS board, unchanged. `ORACLE_ENGINE_TIMEOUT_MS` bounds the wait (default 5 min; 15 min in `python`).
+- `python`: the Python engine decides; any failure ships the TS board stamped `engineFallback:"ts"` + `engineFallbackCause`. TS still owns webGate, harness, kickoff gate, slips, governance, delivery, booking and caption.
+- Retired: `applyPythonBoardAgreement` and the pre-slate reorder merge. `ORACLE_PYTHON_ENGINE=on` now maps to `shadow`.
+- The web `/picks/` page, the fixtures-markets HTML table, the worker caption summary and the unified-batch candidates writer are display-only and always use `ts` (`runDisplaySlate`); only the delivered board honours the flag.
+
 ## 4. Cron table (WAT, `apps/worker/src/index.ts`)
 
 | Time | Job |

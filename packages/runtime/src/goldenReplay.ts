@@ -60,6 +60,19 @@ export const GOLDEN_DATE = "2026-10-02";
 /** Deterministic replay clock — the report shipped at 09:35 local (08:35 UTC). */
 export const GOLDEN_NOW_UTC = "2026-10-02T08:57:00Z";
 
+/** [2026-10-04 P8] The engine-seam arguments a golden replay must pass to
+ *  `runTop39Pipeline`, so the Python spawn gets
+ *  `--sidecar <golden> --now <GOLDEN_NOW_UTC> --analyst replay` instead of the
+ *  live sidecar, the host clock and a live model. Single definition: the replay
+ *  CLI and the wiring test both read it. */
+export function goldenEngineOpts(sidecarPath: string = GOLDEN_SIDECAR_PATH): {
+  sidecarPath: string;
+  nowUtc: Date;
+  analyst: "replay";
+} {
+  return { sidecarPath, nowUtc: new Date(GOLDEN_NOW_UTC), analyst: "replay" };
+}
+
 /** Read the gzipped golden sidecar and return its raw event records. */
 export function loadGoldenRecords(
   path: string = GOLDEN_SIDECAR_PATH

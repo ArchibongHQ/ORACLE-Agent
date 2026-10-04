@@ -7,19 +7,19 @@
 Status 2026-10-02: **wired into the delivery pipeline** (this replaces the
 earlier "runnable and smoke-tested but NOT yet wired — no app, cron, or tool
 invokes it" status).
-`packages/runtime/src/top39Pipeline.ts:863-867` runs
-`python -m tools.oracle_engine.oracle_indep_run <date>` on every slate when
-`ORACLE_PYTHON_ENGINE` is `on` — the tri-state default, unrecognised values
-falling back to `on` (`parsePythonEngineMode`, `top39Pipeline.ts:82`) — and the
-09:35 WAT delivery reaches that call via
-`apps/worker/src/dailyAcquisition.ts:308` (`runTop39Pipeline`). Any spawn,
-timeout (10 min) or artifact-read failure returns `null` and the board ships
-TS-only; `pythonEngineHealth` tracks the fallback rate. What the Python board
-still does is **merge, not decide**: `applyPythonBoardAgreement`
-(`top39Pipeline.ts:175`) stamps agreement and moves those rows to the front,
-stable. The stricter dual-key gate (`applyDualKey`, `packages/runtime/src/
-dualKey.ts`) is built and tested but **not yet wired into `top39Pipeline`** —
-do not read the reorder-only merge as the T2 gate.
+**P8 update (2026-10-04) — supersedes the paragraph this replaced.** The
+pre-slate `oracle_indep_run` call and `applyPythonBoardAgreement` (the
+agreement-first reorder merge) are deleted. `runTop39Pipeline` now calls the
+`runEngineSlate` facade (`packages/runtime/src/engineSlate.ts`), switched by
+`ORACLE_ENGINE=ts|shadow|python` (default **`shadow`**; legacy
+`ORACLE_PYTHON_ENGINE=on` maps to `shadow`). The Python engine **decides only in
+`python` mode**; in `shadow` the TS engine decides and the comparison lands in
+`.tmp/oracle_engine/shadow_diff_{date}.json`. Any Python failure (exit, timeout,
+schema or contract violation) ships the TS board stamped `engineFallback:"ts"`;
+`pythonEngineHealth` tracks the fallback rate. The legacy `oracle_indep_run` still
+runs once at the tail of each live run, only to feed the crown-replay accrual.
+The stricter dual-key gate (`applyDualKey`, `packages/runtime/src/dualKey.ts`)
+is built and tested but not wired.
 
 The Python side is now drift-locked: `tools/oracle_engine/SOURCE_MANIFEST.md`
 carries a sha256 per module and `tools/oracle_engine/test_manifest.py` fails CI
@@ -229,7 +229,7 @@ Python engine running first: two implementations by design, with the
 cross-language parity contract (`docs/evidence/golden/2026-10-02/
 parity_cases.json`, §Core) as the promotion contract on the arithmetic, and
 direction agreement + ledger precision as the contract on the picks. The
-cutover flag is `ORACLE_PYTHON_ENGINE` (`off|shadow|on`, default `on`); `off`
+cutover flag is `ORACLE_ENGINE` (`ts|shadow|python`, default `shadow`); `ts`
 is the instant rollback to the byte-identical TS path. No second engine ships
 to users before the gates pass.
 

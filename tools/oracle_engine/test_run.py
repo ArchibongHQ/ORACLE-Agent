@@ -1,0 +1,373 @@
+"""[2026-10-04 P8] End-to-end tests for the one-engine orchestrator (``run.py``)
+and the candidate adapter (``candidates.py``) on the REAL 2026-10-02 golden
+replay (224 fixtures). The golden run is computed once per module.
+
+    python -m pytest tools/oracle_engine/test_run.py -q
+"""
+from __future__ import annotations
+
+import io
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from tools.oracle_engine import analyst, candidates, contract, golden, report
+from tools.oracle_engine import oracle_indep_run as legacy
+from tools.oracle_engine import run as R
+from tools.oracle_engine.gates_policy import is_under_goals
+
+ROOT = Path(__file__).resolve().parents[2]
+DATE = golden.GOLDEN_DATE
+NOW = golden.GOLDEN_NOW_UTC
+SIDECAR = str(golden.GOLDEN_SIDECAR_PATH)
+
+
+def _inputs(tmp_path: Path, **kw) -> Path:
+    p = tmp_path / "inputs.json"
+    doc = {"contractVersion": contract.contract_version(), "date": DATE, "sidecarPath": SIDECAR,
+           "nowUtc": NOW, "webGateBlocked": False, **kw}
+    p.write_text(json.dumps(doc), encoding="utf-8")
+    return p
+
+
+@pytest.fixture(scope="module")
+def golden_run(tmp_path_factory):
+    out = tmp_path_factory.mktemp("golden_off")
+    buf = io.StringIO()
+    res = R.run(DATE, out / "absent_inputs.json", SIDECAR, NOW, out, analyst="off", stdout=buf)
+    return res, buf.getvalue(), out
+
+
+def _board(slate: dict) -> list[dict]:
+    return slate["selectedTop39"]
+
+
+# ── (a) + (g) golden replay end-to-end ───────────────────────────────────────
+def test_golden_run_writes_a_valid_slate(golden_run):
+    res, out_text, out = golden_run
+    assert res["exit"] == 0
+    path = out / f"slate_{DATE}.json"
+    assert res["path"] == path and path.is_file()
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    contract.validate_slate(doc)
+    assert doc["engineMeta"]["engine"] == "python"
+    assert doc["engineMeta"]["inputsHash"] == "none"
+    assert doc["engineMeta"]["analystStatus"] == "off"
+    assert doc["generatedAt"] == doc["nowUtc"] == NOW
+    lines = out_text.strip().splitlines()
+    assert lines[-1] == f"wrote {path}"
+    assert lines[-2].startswith("census: fixtures=224 ")
+
+
+def test_golden_engine_survives_every_fixture(golden_run):
+    res, _, _ = golden_run
+    c = res["census"]
+    assert c["fixtures"] == 224
+    assert c["errors"] == [], c["errors"][:5]
+    assert sum(c["byStatus"].values()) == 224
+    assert c["byStatus"].get("ANALYZED", 0) >= 200
+    assert c["priced"] > 1000 and c["shippable"] > 0
+    assert len(res["slate"]["fixtureReports"]) == 224
+
+
+def test_golden_invariants(golden_run):
+    """Plan §6 invariants on the real replay board."""
+    slate = golden_run[0]["slate"]
+    board = _board(slate)
+    types = contract.load_market_types()
+    assert len(board) <= 39                               # a ceiling, 0 allowed
+    assert slate["top39"] == board
+    ids = [r["eventId"] for r in board]
+    assert len(ids) == len(set(ids))                      # one row per fixture
+    for r in board:
+        assert r["marketType"] in types                   # contract vocabulary
+        assert not is_under_goals(r["marketType"]) and not types[r["marketType"]]["underLeg"]
+        assert "under" not in r["market"].lower()         # no Under goals row, ever
+        assert r["pShip"] <= r["pBlend"] + 1e-12          # shipped p <= blend
+        assert r["marginSource"] in ("de-vig", "estimated", "dc-trio")
+        if r["track"] == "supported":
+            assert r["stakePct"] == 0.0
+        elif r.get("isPivot"):
+            assert r["stakePct"] == 0.25
+        elif r["track"] == "banker":
+            assert r["stakePct"] == 0.5
+        else:
+            assert r["track"] == "value" and 0.0 <= r["stakePct"] <= 2.0
+    money = [r for r in board if r["track"] != "supported"]
+    assert slate["noBet"] is (len(money) == 0)
+    assert slate["boardCounts"]["selectedRows"] == len(board)
+    assert slate["fixtureCount"] == len(set((r["home"], r["away"]) for r in board))
+
+
+def test_cli_subprocess_is_byte_identical_to_in_process(golden_run, tmp_path):
+    """(b) determinism: a fresh process (fresh hash seed, no memo) writes the
+    same bytes as the in-process run."""
+    _, _, out = golden_run
+    p = subprocess.run(
+        [sys.executable, "-m", "tools.oracle_engine", "run", "--date", DATE, "--inputs",
+         str(tmp_path / "absent_inputs.json"), "--sidecar", SIDECAR, "--now", NOW,
+         "--out", str(tmp_path), "--analyst", "off"],
+        cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=600)
+    assert p.returncode == 0, p.stderr[-2000:]
+    lines = p.stdout.strip().splitlines()
+    assert lines[-1].startswith("wrote ") and lines[-2].startswith("census: ")
+    a = (out / f"slate_{DATE}.json").read_bytes()
+    b = (tmp_path / f"slate_{DATE}.json").read_bytes()
+    assert a == b
+    assert b"\r\n" not in b
+
+
+# ── (c) analyst replay with an empty cache ───────────────────────────────────
+def test_analyst_replay_empty_cache_keeps_the_board(golden_run, tmp_path):
+    off = golden_run[0]["slate"]
+    res = R.run(DATE, None, SIDECAR, NOW, tmp_path, analyst="replay", stdout=io.StringIO())
+    assert res["exit"] == 0
+    rep = res["slate"]
+    key = [(r["eventId"], r["marketType"], r["stakePct"], r["track"]) for r in _board(off)]
+    assert [(r["eventId"], r["marketType"], r["stakePct"], r["track"]) for r in _board(rep)] == key
+    want = "unavailable" if key else "replay"                 # a miss = KEEP stamped unavailable
+    assert rep["engineMeta"]["analystStatus"] == want
+    assert all(r.get("analystVerdict") is None for r in _board(rep))
+    contract.validate_slate(rep)
+
+
+# ── (d) analyst VETO removes the row and recomputes the board ────────────────
+def test_analyst_stub_veto_recomputes_board(golden_run, tmp_path):
+    off = golden_run[0]["slate"]
+    money = [r for r in _board(off) if r["track"] != "supported"]
+    if not money:
+        pytest.skip("golden board carries no money row to veto")
+    target = money[0]["pickId"]
+
+    def call_fn(prompt: str, timeout_s: float) -> str:
+        packets = json.loads(prompt[len(analyst._PROMPT_HEAD):])
+        vs = []
+        for pid in packets:
+            if pid == target:
+                vs.append({"pickId": pid, "action": "VETO", "reason": "STAT_CONTRADICTION",
+                           "evidence": ["pick.odds"], "note": "stub veto"})
+            else:
+                vs.append({"pickId": pid, "action": "KEEP", "evidence": [], "note": ""})
+        return json.dumps({"verdicts": vs})
+
+    res = R.run(DATE, None, SIDECAR, NOW, tmp_path, analyst="on", call_fn=call_fn, stdout=io.StringIO())
+    assert res["exit"] == 0
+    s = res["slate"]
+    contract.validate_slate(s)
+    board = _board(s)
+    assert target not in [r["pickId"] for r in board]
+    assert len(board) == len(_board(off)) - 1
+    left = [r for r in board if r["track"] != "supported"]
+    assert len(left) == len(money) - 1
+    assert s["boardCounts"]["selectedRows"] == len(board)
+    assert s["boardCounts"]["moneyRows"] == len(left)
+    assert s["noBet"] is (len(left) == 0)
+    if s["noBet"]:
+        assert s["noBetCause"]
+    vc = s["vetoCensus"]["analyst"]
+    assert vc["total"] == 1 and vc["vetoes"][0]["pickId"] == target
+    assert s["engineMeta"]["analystStatus"] == "on"
+    card = next(c for c in s["fixtureReports"] if c["key"] == target.split("|")[0])
+    assert card["analystVerdict"]["action"] == "VETO"
+
+
+# ── (e) exit codes ───────────────────────────────────────────────────────────
+def test_bad_contract_version_exits_2(tmp_path):
+    p = _inputs(tmp_path, contractVersion="9.9.9")
+    rc = R.main(["--date", DATE, "--inputs", str(p), "--sidecar", SIDECAR, "--now", NOW, "--out", str(tmp_path)])
+    assert rc == 2
+    assert not (tmp_path / f"slate_{DATE}.json").exists()
+
+
+def test_unreadable_sidecar_exits_2(tmp_path):
+    p = subprocess.run(
+        [sys.executable, "-m", "tools.oracle_engine", "run", "--date", DATE, "--inputs", "x.json",
+         "--sidecar", str(tmp_path / "missing.json.gz"), "--now", NOW, "--out", str(tmp_path)],
+        cwd=ROOT, capture_output=True, text=True, timeout=120)
+    assert p.returncode == 2, p.stderr
+    assert "sidecar unreadable" in p.stderr
+    bad = tmp_path / "bad.json"
+    bad.write_text("{not json", encoding="utf-8")
+    assert R.main(["--date", DATE, "--inputs", "x.json", "--sidecar", str(bad), "--now", NOW,
+                   "--out", str(tmp_path)]) == 2
+
+
+def test_bad_args_exit_2(tmp_path):
+    assert R.main(["--date", DATE]) == 2
+    assert R.main(["--date", "02-10-2026", "--inputs", "x", "--sidecar", SIDECAR, "--now", NOW,
+                   "--out", str(tmp_path)]) == 2
+    assert R.main(["--date", DATE, "--inputs", "x", "--sidecar", SIDECAR, "--now", "yesterday",
+                   "--out", str(tmp_path)]) == 2
+
+
+def test_invalid_slate_exits_3_and_writes_nothing(golden_run, tmp_path, monkeypatch, capsys):
+    real = report.assemble_slate
+
+    def bad(*a, **kw):
+        s = real(*a, **kw)
+        row = {"home": "A", "away": "B", "market": "x", "marketType": "Not A Type", "bookOdds": 2.0,
+               "ev": 0.1, "track": "value"}
+        s["top39"] = s["selectedTop39"] = [row] + s["selectedTop39"][:38]
+        return s
+
+    monkeypatch.setattr(report, "assemble_slate", bad)
+    monkeypatch.setattr(R.audit_mod, "audit_slate", lambda s, **kw: (s, {"status": "OK", "quarantined": []}))
+    rc = R.main(["--date", DATE, "--inputs", "x.json", "--sidecar", SIDECAR, "--now", NOW,
+                 "--out", str(tmp_path)])
+    assert rc == 3
+    assert not (tmp_path / f"slate_{DATE}.json").exists()
+    assert "contract violation" in capsys.readouterr().err
+
+
+def test_slate_write_is_atomic(golden_run, tmp_path, monkeypatch):
+    """[P8 review] A failed write must leave the previous slate intact (a
+    concurrent reader never sees a half-written file) and no temp file next to it."""
+    prev = tmp_path / f"slate_{DATE}.json"
+    prev.write_text('{"previous": true}\n', encoding="utf-8")
+
+    def broken_replace(src, dst):
+        raise OSError("synthetic replace failure")
+
+    monkeypatch.setattr(R.os, "replace", broken_replace)
+    with pytest.raises(OSError):
+        R.run(DATE, tmp_path / "absent.json", SIDECAR, NOW, tmp_path, analyst="off", stdout=io.StringIO())
+    assert prev.read_text(encoding="utf-8") == '{"previous": true}\n'
+    assert list(tmp_path.glob(".slate_*.tmp")) == []
+    monkeypatch.undo()
+    res = R.run(DATE, tmp_path / "absent.json", SIDECAR, NOW, tmp_path, analyst="off", stdout=io.StringIO())
+    assert res["exit"] == 0 and json.loads(prev.read_text(encoding="utf-8"))["date"] == DATE
+    assert list(tmp_path.glob(".slate_*.tmp")) == []
+
+
+def test_crash_exits_4(tmp_path, monkeypatch, capsys):
+    def boom(*a, **kw):
+        raise RuntimeError("synthetic crash")
+
+    monkeypatch.setattr(R.selection, "select_board", boom)
+    monkeypatch.setattr(R, "analyze_all", lambda *a, **kw: [])
+    rc = R.main(["--date", DATE, "--inputs", "x.json", "--sidecar", SIDECAR, "--now", NOW,
+                 "--out", str(tmp_path)])
+    assert rc == 4
+    assert "synthetic crash" in capsys.readouterr().err
+
+
+# ── (f) bannedEventIds ───────────────────────────────────────────────────────
+def test_banned_event_is_excluded(golden_run, tmp_path):
+    off = golden_run[0]["slate"]
+    board = _board(off)
+    banned = board[0]["eventId"] if board else off["fixtureReports"][0]["key"]
+    p = _inputs(tmp_path, bannedEventIds=[banned], calibrationFactor=0.5)
+    res = R.run(DATE, p, SIDECAR, NOW, tmp_path, analyst="off", stdout=io.StringIO())
+    assert res["exit"] == 0
+    s = res["slate"]
+    assert banned not in [r["eventId"] for r in _board(s)]
+    assert banned not in [c["key"] for c in s["fixtureReports"]]
+    assert res["census"]["banned"] == 1
+    assert s["engineMeta"]["inputsHash"] != "none" and len(s["engineMeta"]["inputsHash"]) == 16
+    # calibrationFactor is stamped, never multiplied into a stake (owner rule 8)
+    assert s["engineMeta"]["calibrationFactor"]["appliedToStakes"] is False
+    stakes = {(r["eventId"], r["marketType"]): r["stakePct"] for r in _board(off)}
+    for r in _board(s):
+        if (r["eventId"], r["marketType"]) in stakes:
+            assert r["stakePct"] == stakes[(r["eventId"], r["marketType"])]
+
+
+def test_web_gate_blocked_is_stamped(golden_run, tmp_path):
+    p = _inputs(tmp_path, webGateBlocked=True, consensusByEvent={"x": {"home": 0.5}})
+    res = R.run(DATE, p, SIDECAR, NOW, tmp_path, analyst="off", stdout=io.StringIO())
+    assert res["exit"] == 0
+    meta = res["slate"]["engineMeta"]
+    assert meta["webGateBlocked"] is True
+    assert any("webGateBlocked" in w for w in meta["warnings"])
+
+
+# ── candidates.py units ──────────────────────────────────────────────────────
+def test_market_fair_dc_trio_sums_to_two():
+    m = {"id": "10", "outcomes": [{"desc": "Home or Draw", "odds": "1.22"}, {"desc": "Home or Away", "odds": "1.34"},
+                                  {"desc": "Draw or Away", "odds": "1.83"}]}
+    qs = [candidates.market_fair(m, o["desc"])["q"] for o in m["outcomes"]]
+    assert abs(sum(qs) - 2.0) < 1e-9
+    f = candidates.market_fair(m, "Home or Draw")
+    inv = [1 / 1.22, 1 / 1.34, 1 / 1.83]
+    assert f["marginSource"] == "dc-trio" and abs(f["margin"] - (sum(inv) / 2 - 1)) < 1e-12
+
+
+def test_market_fair_two_way_is_power_devig_and_needs_a_partner():
+    m = {"id": "11", "outcomes": [{"desc": "Home", "odds": "1.38"}, {"desc": "Away", "odds": "3.10"}]}
+    f = candidates.market_fair(m, "Home")
+    g = candidates.market_fair(m, "Away")
+    assert abs(f["q"] + g["q"] - 1) < 1e-9 and f["q"] > 1 / 1.38 / (1 / 1.38 + 1 / 3.10)
+    assert candidates.market_fair({"id": "11", "outcomes": [{"desc": "Home", "odds": "1.38"}]}, "Home") is None
+
+
+def test_claim_for_directions():
+    assert candidates.claim_for("over25", None, 2.5) == {"kind": "goals", "side": "over", "line": 2.5}
+    assert candidates.claim_for("over175", None, None)["line"] == 1.75
+    assert candidates.claim_for("dc_x2", None, None) == {"kind": "result", "side": "away", "cover": "not_lose"}
+    assert candidates.claim_for("ah_home_minus1", None, None)["cover"] == "win"
+    assert candidates.claim_for("ah_away_plus05", None, None)["cover"] == "not_lose"
+    assert candidates.claim_for("dnb_home", None, None) == {"kind": "result", "side": "home", "cover": "win"}
+    assert candidates.claim_for("team_home_over05", None, None) is None   # no evidence analogue
+
+
+def test_news_for_maps_team_names():
+    ev = {"home": "FC Zürich", "away": "Grasshopper"}
+    news = {"FC Zürich": [{"category": "injury"}], "grasshopper": [{"category": "lineup"}]}
+    out = candidates.news_for(ev, news)
+    assert out["home"] == [{"category": "injury"}] and out["away"] == [{"category": "lineup"}]
+    assert candidates.news_for(ev, None) == {"home": [], "away": []}
+
+
+def test_dnb_is_conditional_on_no_push(golden_run):
+    """DNB p_model is P(win | no push) with the draw as the push share; the
+    legacy pricer returns it with push 0, which the adapter must not ship."""
+    events = R.load_sidecar(SIDECAR)
+    now = R._parse_now(NOW)
+    for ev in events:
+        a = legacy.analyze_fixture(ev, now, keep_vetoed=True)
+        if not a or a.get("status") != "ANALYZED":
+            continue
+        out = candidates.build_fixture(ev, a, now=now)
+        dnb = [c for c in out["candidates"] if c["market_type"] in ("dnb_home", "dnb_away")]
+        if not dnb:
+            continue
+        h, d, aw = a["model"]["res"]
+        for c in dnb:
+            assert abs(c["p_push"] - d) < 1e-9
+            p = h if c["market_type"] == "dnb_home" else aw
+            assert abs(c["p_model"] - p / (h + aw)) < 1e-9
+            assert abs(c["ev_ship"] - (1 - d) * (c["p_ship"] * c["odds"] - 1)) < 1e-12
+        return
+    pytest.skip("no DNB leg priced on the golden day")
+
+
+def test_keep_vetoed_default_is_legacy_shape():
+    events = R.load_sidecar(SIDECAR)
+    now = R._parse_now(NOW)
+    ev = next(e for e in events if (legacy.analyze_fixture(e, now) or {}).get("status") == "ANALYZED")
+    plain = legacy.analyze_fixture(ev, now)
+    kept = legacy.analyze_fixture(ev, now, keep_vetoed=True)
+    assert "vetoed_entries" not in plain and "model" not in plain
+    assert kept["candidates"] == plain["candidates"] and kept["vetoes"] == plain["vetoes"]
+    assert len(kept["vetoed_entries"]) == plain["vetoes"]
+    assert all(e["gates"] for e in kept["vetoed_entries"])
+
+
+def test_h2h_recency_uses_the_run_clock_not_the_wall_clock():
+    """[P8 review] Both h2h_rates callers (estimate_lambdas, signals.context)
+    read datetime.now(): a `--now` replay judged H2H recency at the HOST date.
+    The run clock (tz-aware, as run.py passes it) is now threaded through."""
+    from datetime import datetime, timezone
+
+    from tools.oracle_engine import oracle_indep_signals as sg
+
+    ev = {"home": "A", "away": "B", "stats": {"h2h": {"matches": [
+        {"home_team": "A", "away_team": "B", "home_goals": 1, "away_goals": 0, "date": "2021-01-01"},
+        {"home_team": "B", "away_team": "A", "home_goals": 2, "away_goals": 2, "date": "2021-06-01"},
+    ]}}}
+    then = datetime(2023, 6, 1, tzinfo=timezone.utc)   # both meetings < 3y old
+    assert sg.context(ev, now=then)["h2h"]["n_recent"] == 2
+    assert sg.context(ev)["h2h"]["n_recent"] == 0      # wall clock (>= 2026): stale

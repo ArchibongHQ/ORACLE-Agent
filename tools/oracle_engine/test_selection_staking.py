@@ -247,6 +247,17 @@ def test_supported_excluded_by_any_contradiction_or_low_c():
     assert S.select_board([sup(gate_reasons=["S5 kickoff"])])["supported"] == []
 
 
+def test_supported_respects_min_shippable_odds():
+    # [P8 review] 24/28 golden Supported rows were Over 1.5, some at 1.08: the
+    # 1.15 shippable floor is a rule gate, so it binds the Supported tier too.
+    assert S.select_board([sup(odds=1.08)])["supported"] == []
+    assert S.select_board([sup(odds=1.14)])["supported"] == []
+    assert len(S.select_board([sup(odds=S.MIN_SHIPPABLE_ODDS)])["supported"]) == 1
+    # a sub-floor leg yields to the fixture's next Supported leg at/above it
+    out = S.select_board([sup(label="lo", odds=1.08, margin=0.01), sup(label="ok", mt="btts_yes", odds=1.50)])
+    assert [r["label"] for r in out["supported"]] == ["ok"]
+
+
 def test_supported_only_on_fixtures_without_value_pick():
     out = S.select_board([cand(fx="F1"), sup(fx="F1", mt="btts_yes")])
     assert len(out["rows"]) == 1 and out["supported"] == []

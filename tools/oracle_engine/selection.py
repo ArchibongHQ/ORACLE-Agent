@@ -448,7 +448,9 @@ def select_board(candidates: list[dict], ceiling: int = S4_BOARD_CEILING,
         c, x = int(cand.get("c") or 0), int(cand.get("x") or 0)
         if not supported_tier_eligible(c, x) or rule_block(cand) is not None:
             continue
-        if not (_num(cand.get("odds")) or 0) > 1:
+        # MIN_SHIPPABLE_ODDS is a ship rule common to every track (checked
+        # before the value/banker split in passes_track), not a value bar.
+        if not (_num(cand.get("odds")) or 0) >= MIN_SHIPPABLE_ODDS:
             continue
         sup_by_fx.setdefault(fx, []).append(cand)
     sup_pool = [sorted(v, key=_supported_key)[0] for _, v in sorted(sup_by_fx.items())]

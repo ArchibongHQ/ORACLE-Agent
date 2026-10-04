@@ -4,13 +4,12 @@ import { join } from "node:path";
 /** [2026-10-03 P0 — engine-merge seam] Which engine decides the board.
  *
  *  THE THREE MODES (plan §4.2):
- *   - `ts`      — the legacy TS engine decides. DEFAULT until P8. Nothing about
- *                 today's behaviour changes because of this module; it exists so
- *                 the cutover is a FLAG, not a code edit on delivery day.
- *   - `shadow`  — TS decides; the Python engine runs and writes
- *                 `shadow_diff_{date}.json`. Informational only, never a veto.
- *                 P8 puts the default here, so a full day of divergence is
- *                 visible BEFORE anyone flips to `python`.
+ *   - `ts`      — the legacy TS engine decides; Python is not spawned. The
+ *                 hermetic mode (the golden replay pins it explicitly).
+ *   - `shadow`  — DEFAULT since P8 (2026-10-04). TS decides; the Python engine
+ *                 runs and writes `shadow_diff_{date}.json`. Informational
+ *                 only, never a veto, so a full day of divergence is visible
+ *                 BEFORE anyone flips to `python`.
  *   - `python`  — Python decides and writes the slate; TS validates it against
  *                 `contract/slate.schema.json` and falls back to its own board
  *                 on any violation. Flipped by the P9 cutover.
@@ -18,10 +17,10 @@ import { join } from "node:path";
  *  Plain English: which program picks the bets. The switch is a setting, not a
  *  rewrite, and there is always a working answer if the new one fails.
  *
- *  LEGACY FLAG. `ORACLE_PYTHON_ENGINE=on` (the 2026-10-01 flip-on, still the
- *  default in `top39Pipeline`) maps to `shadow`. That is a deliberate DOWNGRADE
- *  of behaviour, not an alias: the old "on" ran the Python engine and merged
- *  its board into TS by *agreement-first ordering* (`applyPythonBoardAgreement`)
+ *  LEGACY FLAG. `ORACLE_PYTHON_ENGINE=on` (the 2026-10-01 flip-on) maps to
+ *  `shadow`. That is a deliberate DOWNGRADE of behaviour, not an alias: the old
+ *  "on" ran the Python engine and merged its board into TS by
+ *  *agreement-first ordering* (`applyPythonBoardAgreement`, deleted in P8)
  *  — exactly the silent two-engine arrangement the owner ruled out on
  *  2026-10-03 ("three engines disagree silently; one engine, one truth"). Under
  *  `shadow` the Python board can reorder nothing.
@@ -31,9 +30,9 @@ import { join } from "node:path";
 export type EngineMode = "ts" | "shadow" | "python";
 
 export const ENGINE_MODE_ENV = "ORACLE_ENGINE";
-/** The 2026-10-01 flag. Retired in P8 (with `applyPythonBoardAgreement`
- *  deleted); still read here so an unset ORACLE_ENGINE does not quietly flip an
- *  operator off shadow. */
+/** The 2026-10-01 flag. Retired in P8 (`applyPythonBoardAgreement` deleted);
+ *  still read here so an operator who set it explicitly keeps the mode they
+ *  asked for (`off` ⇒ ts) when ORACLE_ENGINE is absent. */
 export const LEGACY_ENGINE_MODE_ENV = "ORACLE_PYTHON_ENGINE";
 
 export function parseEngineMode(raw: string | undefined): EngineMode {
@@ -75,7 +74,7 @@ export function resolveEngineMode(env: NodeJS.ProcessEnv = process.env): {
     if (v === "shadow") return { mode: "shadow", source: `${LEGACY_ENGINE_MODE_ENV}=shadow` };
     return { mode: "ts", source: `${LEGACY_ENGINE_MODE_ENV}=off` };
   }
-  return { mode: "ts", source: `${ENGINE_MODE_ENV} unset — default ts` };
+  return { mode: "shadow", source: `${ENGINE_MODE_ENV} unset — default shadow` };
 }
 
 /** [2026-10-03 P0] The inputs file the Python engine is SPAWNED with:
@@ -188,4 +187,24 @@ export function writeEngineInputs(tmpRoot: string, inputs: EngineInputsFile): st
   } catch {
     return null;
   }
+}
+
+/** [2026-10-04 P8] Env override for how long the pipeline waits on the Python
+ *  engine. The facade's shadow mode WAITS for Python (so the diff summary lands
+ *  on the result), so an unbounded default would stall the morning run. */
+export const ENGINE_TIMEOUT_ENV = "ORACLE_ENGINE_TIMEOUT_MS";
+/** Shadow waits at most 5 min; python mode (Python decides, analyst may run)
+ *  keeps the facade's 15 min. */
+export const ENGINE_SHADOW_TIMEOUT_MS = 5 * 60_000;
+export const ENGINE_PYTHON_TIMEOUT_MS = 15 * 60_000;
+
+/** `ORACLE_ENGINE_TIMEOUT_MS` (positive finite ms) wins; else 5 min for
+ *  shadow/ts, 15 min for python. */
+export function resolveEngineTimeoutMs(env: NodeJS.ProcessEnv, mode: EngineMode): number {
+  const raw = env[ENGINE_TIMEOUT_ENV];
+  if (raw != null && raw.trim() !== "") {
+    const n = Number(raw);
+    if (Number.isFinite(n) && n > 0) return Math.floor(n);
+  }
+  return mode === "python" ? ENGINE_PYTHON_TIMEOUT_MS : ENGINE_SHADOW_TIMEOUT_MS;
 }
