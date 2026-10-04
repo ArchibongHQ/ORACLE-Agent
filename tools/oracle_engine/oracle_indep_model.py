@@ -399,9 +399,30 @@ def estimate_lambdas(ev: dict) -> dict:
         }
 
     lh, la = _weighted_lambda(sources)
-    if not (venue_home_used and venue_away_used):
-        lh *= HFA
-        la /= HFA
+    # [P1 §1.4 bug 3 -- "Double HFA", was :402-404]
+    #
+    # REMOVED:
+    #     if not (venue_home_used and venue_away_used):
+    #         lh *= HFA
+    #         la /= HFA
+    #
+    # Every HFA-bearing source already applies it inside `attack_defence` --
+    # S2, S3 and S5 are all called with `HFA` for the home side and `1/HFA` for
+    # the away side. When the venue split was unavailable the blend was scaled
+    # by HFA a SECOND time, making the effective factor HFA**2 = 1.21 on home
+    # (and 1/1.21 on away).
+    #
+    # "Home teams score about 10% more" became "about 21% more". This was a
+    # one-directional systematic bias -- it always pushed the model toward
+    # the home side -- landing on exactly the fixtures (no venue split) most
+    # likely to be priced from thin data.
+    #
+    # S1 (venue-split recent goals) is the one source passed `1.0`, because it
+    # IS the venue split and must not be adjusted. The branch is now simply
+    # gone: if a venue split existed, S1 carries no HFA and no post-blend
+    # adjustment is wanted; if it did not, every source already carries HFA
+    # exactly once. The condition that selected this scaling was itself the
+    # bug, not a missing feature.
     lh, la = clamp(lh, 0.15, 4.6), clamp(la, 0.15, 4.6)
     agreement = 1.0 - clamp(stdev([v[0] + v[1] for v in sources.values()]) / 0.90, 0.0, 1.0)
 
