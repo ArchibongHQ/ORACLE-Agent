@@ -59,7 +59,7 @@ def test_a_prose_key_is_not_split_apart():
     cases = [
         "ORACLE did not invent any data",
         "Every market uses the same expected goals value",
-        "ORACLE did not choose the checks after seeing the results",
+        "ORACLE chose every check before it produced a result",
         "ORACLE confirmed the match, the date, the time and the status",
     ]
     for key in cases:

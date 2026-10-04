@@ -37,6 +37,10 @@ TERMS: list[tuple[str, str]] = [
     ("DQS", "glossary.dqs"),
     ("BTTS", "glossary.btts"),
     ("Head-to-head", "glossary.h2h"),
+    # [2026-10-04] The pick table's kickoff column is headed "KO (WAT)". WAT is
+    # a clock and is exempt beside UTC, but KO is a domain abbreviation the
+    # reader has to learn, so it gets a real definition rather than an exemption.
+    ("KO", "glossary.kickoff"),
     ("Asian Handicap +0.5", "glossary.asian_handicap_half"),
     ("Asian Handicap +1.0", "glossary.asian_handicap_one"),
 ]

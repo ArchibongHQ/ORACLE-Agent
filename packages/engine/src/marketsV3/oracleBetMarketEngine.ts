@@ -9351,7 +9351,11 @@ export function runOracleBetMarketEngine(
     "ORACLE reconciled the number conflicts by the precedence rule": true,
     "The goal distribution is the same in every run": true,
     "Every market uses the same expected goals value": true,
-    "ORACLE did not choose the checks after seeing the results": true,
+    // [2026-10-04 STE] Was "…after seeing the results". "seeing" is a real
+    // -ing form, so W4 was right to flag it: the sentence hid its verb behind
+    // a gerund. "chose every check before it produced a result" keeps the claim
+    // (the checks are fixed in advance) and gives the reader the verb.
+    "ORACLE chose every check before it produced a result": true,
     "ORACLE calculated the model difference and the expected value (EV) correctly": true,
     "The recommendation follows the normalized scoring rule": true,
     "ORACLE did not invent any number and did not claim more precision than it has": true,

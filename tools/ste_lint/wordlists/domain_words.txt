@@ -85,6 +85,58 @@
 # "insurance", "outright", "streak", "spot", "archetype" and "favourite" are
 # ordinary betting English. ("favourite" is listed beside the existing "favour":
 # they are different words and the report prints both.)
+#
+# A second measurement round added the entries from "absences" to "whole" in the
+# same alphabetical run, 33 words from a lint run over the golden fixture and the
+# synthetic test payload: 150 distinct rejected W1 words across the two, of which
+# these 33 and the 32 in technical_names.txt were approved. The rest were
+# deliberately left rejected, because approving them is the decision this file
+# exists to prevent a list to make for us:
+#
+#   - words another rule already owns, so approving them would silence one rule
+#     and leave the stronger one standing: "zero" (N1 spells numbers in digits),
+#     "pp" (N1 already reports "is an abbreviated unit"), "bar", "bars", "seat",
+#     "banker", "de-vig", "de-vigged" (all in avoid_words.json), and the
+#     possessive clitics "board's", "anyone's" and "market's", which are one word
+#     glued by the tokenizer and belong in tokenize.py, not in a word list;
+#   - symbols and data keys rather than English: "λ", "ρ", "p", "n", "v", "v3",
+#     "vtest", "tol", "dpp", "gate5", "last5". "v" is the sharpest of these: the
+#     linter already approves "vs", which the tokenizer also treats as an
+#     abbreviation, so the finding is the renderer printing "v";
+#   - internal coinages whose only reason for appearing is that the renderer
+#     emitted them without review: "cheaper-margin", "market-fitted",
+#     "data-fitted", "or-side", "priced-eligible", "tail-guarded", "soft-flagged",
+#     "screen-touched", "data-backing", "endpoint-coverage" and the rest of the
+#     gate-name cluster;
+#   - evaluative or self-congratulatory register, which is the wording problem
+#     W1 exists to keep out of a report that otherwise refuses to promise
+#     anything: "confident", "generous", "honesty";
+#   - tipster shorthand, which domain_words.txt rejected on the first pass and
+#     does not reverse now: "combo";
+#   - and ordinary English that is correct as a word but did not fit in this
+#     file, because the 200-entry cap in test_ste_lint.py leaves no room:
+#     "cap", "fifth", "payload", "status", "genuine", "duplicates", "conflicts",
+#     "precedence", "recommendation", "statements", "slice", "single",
+#     "invent", "durable", "exploitable", "max", "legacy", "owner",
+#     "downgrade", "detector", "guard". Those 21 words are the honest cost of
+#     the cap. The real fix is not this file: it is the one PROVENANCE.md
+#     already recommends, which is to point ORACLE_STE_WORDLIST at the ASD
+#     Issue 9 extract and let a real dictionary carry them.
+#
+# Rule 3 work went to technical_names.txt instead, because a term the reader must
+# know to use the report is a technical name and belongs there, not here:
+# "fair", "dispersion", "distribution", "independence", "threshold", "statistic",
+# "base-rate", "regression-to-mean", "high-scoring", "home-field", "data-driven",
+# "near-miss", "watchlist", "hit-rate", "drill-down", "drill-downs", "full-time",
+# "bookable", "builders", "singles", "ledger", "settlement", "integrity",
+# "governance", "manifest", "quarantine", "grade", "health", "index", "label",
+# "null map" and "edge map".
+#
+# "counter-case" is the one rule 3 term left here. A hyphenated technical name
+# becomes a protected token, the protected branch does not set the label flag, and
+# "Counter-case:" stopped being read as a label, so G5 asked for an article in
+# front of it. Approving it here does the same job without protecting it.
+absences
 absent
 aggregate
 aggregated
@@ -94,6 +146,7 @@ among
 analysis
 any
 archetype
+artifact
 aside
 attack
 attackers
@@ -102,34 +155,46 @@ attendance
 avoid
 badge
 bank
+blind
 bookmaker
 bookmakers
 both
 boxes
 came
+caption
 card
 cards
+catalogue
 caution
 census
 code
 common
+computer
 confidence
+convert
 corroboration
+counter-case
 coverage
 creator
+daily
 defence
 defense
 defensive
 derive
 derived
 divergence
+document
 dominance
+dominant
 dormant
 draw
+drives
 either
 encounters
+endpoints
 evidence
 exactly
+exist
 fallback
 families
 family
@@ -138,6 +203,8 @@ favourite
 fewer
 field
 fields
+file
+filled-in
 findings
 fixture
 fixtures
@@ -151,10 +218,12 @@ games
 goal
 goals
 granular
+guess
 half
 halves
 hand
 higher
+host
 independent
 informational
 instead
@@ -178,6 +247,7 @@ minutes
 multi-leg
 never
 odds
+omission
 one-market
 outcome
 outrank
@@ -190,6 +260,7 @@ per
 percent
 percentage
 pick
+pivot
 policy
 poor
 positive
@@ -198,10 +269,13 @@ present
 previous
 priority
 probability
+product
 profile
 provenance
 quantitative
 quarantined
+quietly
+rather
 real
 recency
 referee
@@ -217,10 +291,15 @@ scorer
 scrape
 season
 second
+separate
+separately
 shipped
 sidecar
 signal
 slate
+slip
+slips
+smallest
 snapshot
 soon
 specifier
@@ -232,6 +311,7 @@ starters
 still
 streak
 striker
+substitution
 sufficient
 support
 team
@@ -242,12 +322,16 @@ time
 times
 tired
 tiredness
+today
 totals
 under
 untagged
+upstream
+valid
 viable
 vs
 warning
 wasteful
 whether
+whole
 yet

@@ -926,6 +926,12 @@
     "params": {},
     "sample": {}
   },
+  "glossary.kickoff": {
+    "type": "descriptive",
+    "text": "Kickoff (KO) is the time the match starts.",
+    "params": {},
+    "sample": {}
+  },
   "verdict.no_selection_not_analyzed": {
     "type": "descriptive",
     "text": "ORACLE did not select a market for this match. ORACLE did not analyze the match.",

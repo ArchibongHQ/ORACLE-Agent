@@ -389,7 +389,11 @@ describe("the walk reads the shapes the engine and the renderer write", () => {
     // shipped report. A count that only ever goes down would have made that
     // improvement impossible to record, which is why this is an equality on the
     // measured number rather than a ceiling.
-    expect(WIRED.size).toBe(47);
+    // The count rose 47 -> 48 on 2026-10-04: `glossary.kickoff` gained a real call
+    // site in ste_glossary.py, because the pick table's kickoff column is headed
+    // "KO (WAT)" and KO is a domain abbreviation the reader has to learn. WAT is
+    // a clock and stays exempt beside UTC; KO needed a definition, not a waiver.
+    expect(WIRED.size).toBe(48);
   });
 });
 

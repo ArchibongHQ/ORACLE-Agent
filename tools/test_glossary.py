@@ -186,9 +186,10 @@ def test_an_abbreviation_found_in_the_report_has_a_glossary_entry(html):
                 found.add(token)
 
     # Tokens that are not domain abbreviations: engine codes, status stamps and
-    # the date parts of the header line.
+    # the date parts of the header line. WAT is West Africa Time and sits in
+    # that header beside UTC, so it is a clock, not a term the report teaches.
     not_abbreviations = re.compile(
-        r"^(UTC|GMT|EV|DQS|OK|INSUFFICIENT|UNAVAILABLE|PARTIAL|ANALYZED|"
+        r"^(UTC|GMT|WAT|EV|DQS|OK|INSUFFICIENT|UNAVAILABLE|PARTIAL|ANALYZED|"
         r"PROTOCOL|NOT|NO|YES|WARN|INFO|MD|TOTAL|SLATE)$"
         # T1-T5 are league and evidence tiers: a stamp in a cell, a value rather
         # than an abbreviation a reader must learn.

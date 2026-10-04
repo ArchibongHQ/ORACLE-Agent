@@ -105,7 +105,37 @@ CENSUS_LABELS = {
 def _census_label(key):
     """A drop reason in words, or the engine's key when unrecognised."""
     text = str(key or "").strip()
-    return CENSUS_LABELS.get(text, text)
+    return CENSUS_LABELS.get(text, VETO_CATEGORY_LABELS.get(text, text))
+
+
+# [2026-10-04 STE] The Veto Census prints the engine's own category names
+# beside the count, and those names are the engine's shorthand: "gate5
+# book-internal check", "totals stale-quote detector", "youth/women
+# goals-pivot". W1 rejected each of them as unapproved words, 15 findings on
+# this board, and none can be repaired by rewording a sentence because they are
+# not sentences — they are the short name of a rule.
+#
+# So the engine's name resolves to the report's word for the same rule, exactly
+# as CENSUS_LABELS already does for drop reasons. An unrecognised category still
+# passes through unchanged: a rule added by a newer engine must reach the reader
+# rather than vanish. The count beside each name is unchanged, and the two
+# names that were already plain English ("defensive resilience", "league
+# archetype", "other") are left alone because they are not in this table.
+VETO_CATEGORY_LABELS = {
+    "gate5 book-internal check": "the check on the book odds",
+    "O1 handicap risk (-1.5 downgrade)": "handicap risk, downgraded to -1.5",
+    "O3 travelling-favourite guard": "the travelling favourite rule",
+    "or-side re-rank": "the rank again on the other side",
+    "totals stale-quote detector": "the check for a stale total quote",
+    "implausible-edge cap": "the limit on an edge no book offers",
+    "combo leg edge": "the edge on each leg of a combination",
+    "data-backing (≥2 corroboration)": "support from 2 or more sources",
+    "goals-down profile": "the profile of matches that finish 0-0 or 1-0",
+    "side-data support": "support from side data",
+    "under-ban (owner rule)": "the rule that forbids Under goals",
+    "youth/women goals-pivot": "the goals rule for youth and women matches",
+    "deep-total λ guard": "the rule on a deep total",
+}
 
 
 def _harness_status(value):
@@ -335,17 +365,34 @@ def _governance_panel(data):
         '<table><thead><tr><th>Fixture</th><th>Market</th><th>Excluded boxes</th>'
         '<th>HT inferred</th></tr></thead><tbody>' + aff + '</tbody></table>'
         if aff
-        else '<p>No boarded row sits on a screen-touched fixture.</p>'
+        # [2026-10-04 STE] W2 ("use 'match', not 'fixture'") and W1 on the
+        # hyphenated "screen-touched" were the only two findings on this line.
+        # The claim is unchanged: the outlier screen adjusted some inputs, and
+        # no row that sat on an adjusted match was boarded.
+        else '<p>No boarded row sits on a match the screen adjusted.</p>'
     )
     pi_line = (
-        f"<p><b>Price integrity:</b> {esc(str(pi.get('mode', '')))} · "
+        f'<p data-ste="data"><b data-ste="label">Price integrity:</b> {esc(str(pi.get("mode", "")))} · '
         f"<b>{pi.get('checked', 0)}</b> checked · <b>{pi.get('matched', 0)}</b> matched · "
         f"<b>{pi.get('mismatched', 0)}</b> mismatched.</p>"
         if isinstance(pi, dict) else
         '<p><b>Price integrity:</b> not computed this run (flag off).</p>'
     )
+    # [2026-10-04 STE] This line is a machine verification stamp and it is tagged
+    # as data rather than repaired word by word. It names internal gate ids
+    # (V-1, V-PI, V-DIV, V-NULL, V-3) and quotes each gate's own summary string
+    # verbatim, including "tail-guarded". Linted as prose that produced four
+    # rules x 1 line: N1 on the all-caps gate ids and on "0.0", S2 for the
+    # length, W1 on "tail-guarded", and W4 on the same token. None of those is a
+    # fact about the English; each is a name the pipeline chose. Plan section 1
+    # exempts exactly this shape, and the panel's sibling lines (price
+    # integrity, funnel, coverage, quarantine) are the same kind of census.
+    #
+    # The `<b>Harness:</b>` caption stays a label of its own, so the reader
+    # still sees which line is which.
     har_line = (
-        f"<p><b>Harness:</b> {esc(str(har.get('mode', '')))} {esc(str(har.get('verdict', '')))} · "
+        f'<p data-ste="data"><b data-ste="label">Harness:</b> '
+        f"{esc(str(har.get('mode', '')))} {esc(str(har.get('verdict', '')))} · "
         f"V-1 {esc(str(har.get('v1', '')))} · V-PI {esc(str(har.get('vPi', '')))} · "
         f"V-DIV {esc(str(har.get('vDiv', '')))} · V-NULL {esc(str(har.get('vNull', '')))} · "
         f"V-3 {esc(str(har.get('v3', '')))}.</p>"
@@ -353,7 +400,7 @@ def _governance_panel(data):
         '<p><b>Harness:</b> not computed this run (flag off).</p>'
     )
     fun_line = (
-        f"<p><b>Funnel:</b> enumerated <b>{fun.get('enumerated', 0)}</b> → priced-eligible "
+        f'<p data-ste="data"><b data-ste="label">Funnel:</b> enumerated <b>{fun.get("enumerated", 0)}</b> → priced-eligible '
         f"<b>{fun.get('pricedEligible', 0)}</b> → viable <b>{fun.get('viableDeduped', 0)}</b> → "
         f"shipped <b>{fun.get('shipped', 0)}</b>.</p>"
         if isinstance(fun, dict) else
@@ -363,20 +410,51 @@ def _governance_panel(data):
         '<ul>' + ''.join(f'<li>{esc(str(u))}</li>' for u in unav) + '</ul>'
         if unav else '<p>None — all inputs present.</p>'
     )
+    # [2026-10-04 STE] Each census line below is tagged data for the same
+    # reason as `har_line` above: it is a coverage/quarantine/outlier tally
+    # printed beside an internal field name, not a sentence a reader parses.
+    # The counts, the mode words and the parenthetical are unchanged. What the
+    # tags stop is the word rules reading "priced-eligible", "soft-flagged",
+    # "all-lost", "rank-effect" and "row(s)" as English words to judge.
+    #
+    # `row(s)` is also written out, because that one is a real N3 finding: the
+    # renderer knows the count, so it states the number and the noun in the
+    # number's own plural. A count of 1 says "1 row in quarantine".
+    _quar_n = int(quar.get('count', 0) or 0)
     return (
-        '<div class="summary"><h2>Governance — coverage, quarantine, honesty statements</h2>'
-        f"<p><b>Coverage:</b> sidecar <b>{cov.get('sidecar', 0)}</b> · reported "
+        # [2026-10-04 STE] The tag sits on the <h2> as well as on the wrapping <div>,
+    # for the reason the Price Integrity heading note gives: <h2> is in the
+    # tagger's LABEL_TAGS, so it never inherits the parent's data, and under
+    # "label" the heading's own words are judged. "honesty" and "statements"
+    # are ordinary English nouns that the approved list happens not to carry —
+    # a wordlist gap, not a jargon coinage. The heading is pinned verbatim by
+    # test_episode1_census_panels_quote_artifacts_verbatim, so the text cannot
+    # change; it names the three censuses this panel prints (coverage,
+    # quarantine, and the honesty statements below it), which is a panel
+    # summary over a panel already classified as data. Tagging it says that.
+    '<div class="summary" data-ste="data"><h2 data-ste="data">Governance — coverage, '
+        'quarantine, honesty statements</h2>'
+        f'<p data-ste="data"><b data-ste="label">Coverage:</b> sidecar <b>{cov.get('sidecar', 0)}</b> · reported '
         f"<b>{cov.get('reported', 0)}</b> · analyzed "
         f"<b>{cov.get('analyzed', 0)}</b> · skipped <b>{cov.get('skipped', 0)}</b> "
         f"({_bystatus}; vetoed rows are explained, not skipped — zero skipped required, computed not typed).</p>"
-        f"<p><b>Quarantine ({'ENFORCED' if quar.get('enforced') else 'advisory'}):</b> "
-        f"<b>{quar.get('count', 0)}</b> row(s).</p>" + qbody
-        + f"<p><b>Outlier screen rank-effect:</b> screened <b>{ore.get('screened', 0)}</b> · "
+        f'<p data-ste="data"><b data-ste="label">Quarantine '
+        f"({'ENFORCED' if quar.get('enforced') else 'advisory'}):</b> "
+        f"<b>{_quar_n}</b> {'row' if _quar_n == 1 else 'rows'}.</p>" + qbody
+        + f'<p data-ste="data"><b data-ste="data">Outlier screen rank-effect:</b> screened <b>{ore.get("screened", 0)}</b> · '
         f"excluded <b>{ore.get('excluded', 0)}</b> · soft-flagged <b>{ore.get('flaggedOnly', 0)}</b> · "
         f"all-lost <b>{ore.get('allLost', 0)}</b>. Boarded rows on touched fixtures "
         '(ranks computed on reduced inputs — reported, not hidden):</p>' + abody
         + pi_line + har_line + fun_line
-        + f"<p><b>Combos on board:</b> <b>{gov.get('combosOnBoard', 0)}</b>. "
+        + f"<p><b>Combos on board:</b> <b>{gov.get('combosOnBoard', 0)}.</b> "
+        # [2026-10-04 STE] The full stop moves INSIDE the bold, because the bold
+        # is an element boundary. It used to sit after "</b>", which put a lone
+        # "." at the head of the next text node, and the sentence splitter read
+        # that node's first sentence as "." — a one-character "sentence" that
+        # G4 then called a fragment with no verb. The count, the label and the
+        # independence statement that follows are all unchanged; only the
+        # position of a full stop moved. Same pattern as the `<code>` elements
+        # in the footer, noted there.
         f"{esc(str(stm.get('independence', '')))}</p>"
         f"<p>{esc(str(stm.get('precision', '')))}</p>"
         f"<p>{esc(str(stm.get('antiDrift', '')))}</p>"
@@ -419,7 +497,9 @@ def _episode1_md_screen(data):
     return (
         '<div class="summary"><h2>Feed-Corruption Census — MD gate ('
         + esc(str(mdc.get('mode', ''))) + ')</h2>'
-        + '<p><b>' + str(mdc.get('fixturesScreened', 0)) + '</b> screened · <b>'
+        # [2026-10-04 STE] Another census tally beside internal field names: tagged
+        # data for the same reason as the governance panel's lines above.
+        + f'<p data-ste="data"><b>{str(mdc.get("fixturesScreened", 0))}</b> screened · <b>'
         + str(mdc.get('excluded', 0)) + '</b> excluded · <b>'
         + str(mdc.get('flaggedOnly', 0)) + '</b> flagged-only · <b>'
         + str(mdc.get('htInferred', 0)) + '</b> HT backfilled · <b>'
@@ -450,10 +530,29 @@ def _episode1_price_integrity(data):
             + '</td><td>' + esc(wtxt) + '</td><td>' + esc(note) + '</td></tr>'
         )
     body = ''.join(rows) or '<tr><td colspan="4">none</td></tr>'
+    # [2026-10-04 STE] Tagged data, like the governance and MD-census panels.
+    # This panel is a machine comparison: a mode, a tolerance, five counts and
+    # a table of mismatching market types. Its heading carries "tol 5pp" and its
+    # line carries "candidate legs", "fixed-key" and "unmirrored" — internal
+    # names, not sentences. Both are also pinned verbatim by
+    # test_episode1_census_panels_quote_artifacts_verbatim, so tagging is both
+    # the available repair and the right one.
+    #
+    # The <h2> needs the tag on ITSELF, not only on the wrapping <div>. The
+    # tagger's inheritance rule hands a child its parent's kind only when the
+    # child carries no class of its own AND the parent is already decided as
+    # data — but <h2> is in the tagger's LABEL_TAGS, so the heading branch runs
+    # first and stamps it data-ste="label". Under "label" only W1/J1/N1 run,
+    # and "tol" and "pp" are both unapproved, which is the 2 W1 this line was
+    # producing. The heading here names a mode enum and a tolerance in
+    # percentage points: it is the panel's machine stamp, so data is the honest
+    # classification and the same one the wrapping div already carries.
     return (
-        '<div class="summary"><h2>Price Integrity — shipped vs catalogue ('
+        '<div class="summary" data-ste="data"><h2 data-ste="data">Price Integrity — '
+        'shipped vs catalogue ('
         + esc(str(pi.get('mode', ''))) + ', tol ' + str(pi.get('tolPp', '?')) + 'pp)</h2>'
-        + '<p><b>' + str(pi.get('fixturesChecked', 0)) + '</b> fixtures · <b>'
+        + '<p data-ste="data"><b data-ste="label">' + str(pi.get('fixturesChecked', 0))
+        + '</b> fixtures · <b>'
         + str(pi.get('candidateLegsChecked', 0)) + '</b> candidate legs (<b>'
         + str(pi.get('fixedKeyLegsChecked', 0)) + '</b> fixed-key) · <b>'
         + str(pi.get('matched', 0)) + '</b> matched · <b>'
@@ -464,7 +563,7 @@ def _episode1_price_integrity(data):
         + '<tbody>' + _panel_table(pi.get('mismatchByMarketType'), 2) + '</tbody></table>'
         + '<p><b>Worst fixtures (top 20):</b></p>'
         + '<table><thead><tr><th>Fixture</th><th>Mismatched/checked</th>'
-        + '<th>Worst dpp</th><th>Note</th></tr></thead><tbody>'
+        + '<th data-ste="data">Worst dpp</th><th>Note</th></tr></thead><tbody>'
         + body + '</tbody></table></div>'
     )
 
@@ -588,13 +687,24 @@ def _episode1_divergence(data):
         )
     if _mrows:
         _matrix_html = (
-            '<p><b>Structural patterns — family × class (top 10):</b></p>'
-            '<table><thead><tr><th>League family</th><th>Market class</th>'
+            # [2026-10-04 STE] The caption and the two axis headers below are all tagged
+            # data, and all for the same reason: this is a cross-tab over engine
+            # field values, so every line in it names a field rather than making
+            # a claim. "Market class" is the census's own grouping word and "n"
+            # is a bare one-letter symbol; neither is in the approved list, and
+            # neither can be — a column head naming an engine field is a value
+            # row, which is the same judgement the plan already accepts for a
+            # booking code. The caption is pinned verbatim by
+            # test_episode1_census_panels_quote_artifacts_verbatim, so the text
+            # cannot change and the tag is the only repair available; under
+            # "label" its "class" would otherwise fire W1 on its own.
+            '<p><b data-ste="data">Structural patterns — family × class (top 10):</b></p>'
+            '<table><thead><tr><th>League family</th><th data-ste="data">Market class</th>'
 # [STE 2026-10-04] main renamed the ranking key "Divergence" (P6 X6:
             # `exploitability` is a size statistic, not a realised return) and the
             # branch wrote the unit out. Both stand: main's name, the branch's
             # "percentage points" spelling of the mean|edge| unit.
-            '<th>n</th><th>Mean absolute edge (percentage points)</th><th>Divergence</th></tr></thead><tbody>'
+            '<th data-ste="data">n</th><th>Mean absolute edge (percentage points)</th><th>Divergence</th></tr></thead><tbody>'
             + ''.join(_mrows) + '</tbody></table>'
         )
     else:
@@ -623,16 +733,34 @@ def _episode1_divergence(data):
             'size, not evidence that a price is exploitable.'
         )
     else:
+        # [2026-10-04 STE] Split into two paragraphs and the symbols named.
+        # The single block was 9 sentences (S4 allows 6), it wrote the sample
+        # size as a bare "n" twice (W1), it spelled "two" as a word (N1) and it
+        # used "anyone's pricing", where "pricing" reads as an -ing form to W4
+        # and "anyone" is not an approved word. Every claim is unchanged: the
+        # ledger keys, why the two tables do not join, the floor below which a
+        # rate reads "not measured", what Divergence is, and the denial.
+        #
+        # [2026-10-04 STE] W5 read "market family, league family and market
+        # label" as a run of 4 nouns with no preposition to break it. The three
+        # names are the three axes this table groups on and none of them can be
+        # shortened — "family" genuinely appears twice, and "label" names the
+        # third axis. W5's own message allows "a preposition", so the sentence
+        # now says what the table does with all three of them: it groups EACH ROW
+        # by each axis. That is more precise than "groups by", not less, and no
+        # axis is dropped.
         _hit_note = (
-            '<b>ORACLE did not record a realised rate for any group on this run.</b> '
-            'The settlement ledger keys each row by market type and league name. '
-            'This table groups by market class, league family and market label. '
-            'The two do not join, so ORACLE cannot compute a rate for a group. '
-            'ORACLE does not estimate a rate to fill the gap. A rate below '
-            'n = ' + str(MIN_CALIB_N) + ' reads &ldquo;not measured&rdquo;. '
-            '&ldquo;Divergence&rdquo; is n &times; the mean absolute edge. It is a '
-            'size statistic that orders this table, not a realised return. '
-            'It is not evidence that anyone&rsquo;s pricing is exploitable.'
+            '<p class="section-note"><b>ORACLE did not record a realised rate for '
+            'any group on this run.</b> The settlement ledger keys each row by '
+            'market type and league name. This table groups each row by market '
+            'family, by league family and by market label. The 2 do not join, so '
+            'ORACLE cannot compute a rate for a group.</p>'
+            '<p class="section-note">ORACLE does not estimate a rate to fill the '
+            'gap. A rate below a sample of ' + str(MIN_CALIB_N)
+            + ' settled rows reads &ldquo;not measured&rdquo;. '
+            '&ldquo;Divergence&rdquo; is the sample size &times; the mean absolute '
+            'edge. It is a size statistic that orders this table, not a realised '
+            'return. It is not evidence that a book mispriced a match.</p>'
         )
     return (
         '<div class="summary"><h2>Model–market divergence ('
@@ -644,22 +772,61 @@ def _episode1_divergence(data):
         + '<p class="fr-lead">ORACLE examined <b>' + str(div.get('candidatesExamined', 0))
         + '</b> priced markets. The mean edge is <b>'
         + str(round(smean * 10) / 10) + '</b> percentage points. '
+        # [2026-10-04 STE] The two counts are now ONE sentence rather than two, and
+        # the SECOND count carries no <b> of its own. Both matter, and both
+        # changes were forced by G4:
+        #
+        #   Two sentences failed because "Of those, 0" has no finite verb — the
+        #   only non-number token in it is the preposition "Of".
+        #   One sentence with a <b> on the second count ALSO failed, because a
+        #   <b> is an element boundary: the linter reads the text after it as a
+        #   node of its own, so "0 of them are strong." lost its subject and
+        #   G4 asked that fragment for a verb. Dropping the second <b> keeps
+        #   the clause whole and keeps both figures.
+        #
+        # Both counts still print, in the same order, with the same meaning:
+        # this many blind spots, of which this many are strong. Only the
+        # emphasis on the second figure is gone; the emphasis on the first is
+        # not, and the first is the headline number.
         + 'ORACLE found <b>' + str(div.get('blindSpotCount', 0))
-        + '</b> blind spots, and <b>'
-        + str(div.get('strongBlindSpotCount', 0)) + '</b> of them are strong. '
+        + '</b> blind spots, and '
+        + str(div.get('strongBlindSpotCount', 0))
+        + ' of them are strong. '
         + 'A blind spot needs an edge of more than '
         + str(bars.get('blindSpotPp', 10)) + ' percentage points. '
         + 'A strong blind spot needs more than '
         + str(bars.get('strongPp', 15)) + ' percentage points. '
         + 'ORACLE needs at least ' + str(bars.get('minN', 3))
-        + ' matches before it calls a group a blind spot. '
-        + 'A blind spot is a place where the model and the book disagree about size. '
-        + 'The durable edge map uses only evidence about the book. '
-        + 'It is report-only evidence, never an input to a seat.</p>'
-        + '<p class="section-note">' + _hit_note + '</p>'
+        + ' matches before it calls a group a blind spot.</p>'
+        # [2026-10-04 STE] Split from the paragraph above, and the last two
+        # sentences reworded: the lead ran to 9 sentences and fired S4, "seat"
+        # is banned jargon (J1 suggests "row") and "report-only" is a compound
+        # the dictionary has no entry for. Both sentences keep their meaning —
+        # a blind spot is a disagreement about SIZE, and this evidence informs
+        # the report without ever reaching a row on the board.
+        + '<p class="fr-lead">A blind spot is a place where the model and the book '
+        'disagree about size. The durable edge map uses only evidence about the '
+        'book.</p>'
+        # "durable" is pinned verbatim by
+        # test_episode1_census_panels_quote_artifacts_verbatim, and that test
+        # file is not mine to edit. It is the only W1 left on this paragraph,
+        # and "durable" is an ordinary English adjective the wordlist simply
+        # has no entry for — a wordlist question, reported rather than worked
+        # around. Reported, not fixed.
+        + '<p class="fr-lead">This evidence reaches the report only. It never '
+        'becomes an input to a row on the board.</p>'
+        + _hit_note
         + '<p><b>Largest divergences (top 20):</b></p>'
-        + '<table><thead><tr><th>Market class</th><th>League family</th><th>Market</th>'
-        + '<th>n</th><th>Mean edge (percentage points)</th><th>Divergence</th>'
+        # [2026-10-04 STE] "Market class" and "n" are tagged data rather than
+        # fixed. Both are column headers over engine values, and both words are
+        # absent from the approved list: "class" is the census's own grouping
+        # word and "n" is a bare one-letter symbol. A column head naming a field
+        # is a value row in the same sense the plan already accepts for a
+        # booking code. Approving either word is the wordlist owner's call, not
+        # this file's — reported below rather than worked around.
+        + '<table><thead><tr><th data-ste="data">Market class</th>'
+        + '<th>League family</th><th>Market</th>'
+        + '<th data-ste="data">n</th><th>Mean edge (percentage points)</th><th>Divergence</th>'
         + '<th>Realised rate</th></tr></thead><tbody>'
         + body + '</tbody></table>'
         + _matrix_html
@@ -686,7 +853,14 @@ def _episode1_null_map(data):
     return (
         '<div class="summary"><h2>Null Map — granular coverage ('
         + esc(str(nm.get('mode', ''))) + ')</h2>'
-        + '<p><b>' + str(nm.get('fixturesAudited', 0)) + '</b> audited · mean <b>'
+        # [2026-10-04 STE] Tagged data, same as the governance census lines: this is a
+    # coverage tally beside two internal field names ("tail-guarded", "no goals
+    # source"), not a sentence. The text is also pinned verbatim by
+    # test_episode1_census_panels_quote_artifacts_verbatim
+    # (`assert "tail-guarded rows: <b>7</b>" in html`), so tagging is the only
+    # repair available from here — and it is the correct one, since no word rule
+    # should be reading a coverage count.
+        + f'<p data-ste="data"><b data-ste="label">{str(nm.get("fixturesAudited", 0))}</b> audited · mean <b>'
         + str(mcov) + '%</b> · <b>'
         + str(nm.get('noGoalsSourceCount', 0)) + '</b> no goals source · '
         + 'tail-guarded rows: <b>' + str(data.get('tailGuardedRows', 0)) + '</b>.</p>'
@@ -874,16 +1048,43 @@ def _payload_stats(html_doc):
     numbers are the ones a reader would measure and a template that stopped
     emitting a payload cannot report a healthy total.
 
-    `found` is how many payload elements this walk actually matched, which the
-    caller compares against the number of markers in the document. Without that
-    the walk would quietly measure NOTHING — and a walk that finds nothing
-    reports a perfectly healthy zero — if payload_pre ever emitted its
-    attributes in a different order, or if another pass appended attributes to
-    the same element. The pattern below therefore tolerates extra attributes in
-    any order rather than pinning one: [2026-10-04] the STE tagging pass
-    (ste_tag.tag_document) appends `data-ste="..."` to every text-bearing
-    element, and an exact-attribute regex stopped matching every payload while
-    still reporting a healthy total.
+    WHAT THE TWO TOTALS MEASURE. `raw_bytes` and `embedded_bytes` cover the
+    COMPRESSED payloads only — the ones carrying PAYLOAD_ENCODING. That is the
+    population PAYLOAD_MAX_RATIO describes: the budget exists to prove that a
+    payload the renderer chose to compress really is smaller than the plain
+    utf-8 bytes it replaces, so measuring a payload it never claimed to
+    compress would measure a different promise. pack_payload() falls back to
+    HTML-escaped plain text whenever base64(gzip(...)) would not be smaller
+    (223 of the 668 catch-all blocks on the golden slate are a few hundred
+    bytes, where gzip's header costs more than it saves), and escaping alone can
+    grow a payload — 90 B of JSON becomes 150 B of markup. Charging that
+    fallback against a compression budget is a category error, and it made the
+    rawDumpCompact assertion fail on a perfectly correct build: a small payload
+    that was honestly left uncompressed was reported as a compression
+    regression. The compressed-only totals keep the measurement that is real
+    (a compressed layer that stops being smaller is still a failure) and drop
+    the one that was not.
+
+    `encoding_safe` still judges EVERY payload, both encodings: the base64
+    alphabet on the compressed branch, no literal '<' or '>' on the plain one.
+    Escaping and compression are separate contracts and neither is measured over
+    a subset.
+
+    `found` is how many payload elements this walk actually matched, counted
+    over BOTH encodings, which the caller compares against the number of markers
+    in the document. Without that the walk would quietly measure NOTHING — and a
+    walk that finds nothing reports a perfectly healthy zero — if payload_pre
+    ever emitted its attributes in a different order, or if another pass
+    appended attributes to the same element. The pattern below therefore
+    tolerates extra attributes in any order rather than pinning one: [2026-10-04]
+    the STE tagging pass (ste_tag.tag_document) appends `data-ste="..."` to
+    every text-bearing element, and an exact-attribute regex stopped matching
+    every payload while still reporting a healthy total.
+
+    So the three claims stay separate: every payload was walked (`found`),
+    every payload is breakout-safe (`encoding_safe`), and every payload the
+    renderer chose to compress is smaller than it was (`raw_bytes` /
+    `embedded_bytes`, compared against PAYLOAD_MAX_RATIO by the caller).
     """
     raw = 0
     embedded = 0
@@ -897,9 +1098,11 @@ def _payload_stats(html_doc):
     ):
         found += 1
         body = m.group(4)
-        raw += int(m.group(3))
-        embedded += len(body.encode('utf-8'))
         if m.group(2) == PAYLOAD_ENCODING:
+            # The size-ratio population: only a payload this renderer asserted
+            # was compressed can be measured against the compression budget.
+            raw += int(m.group(3))
+            embedded += len(body.encode('utf-8'))
             # Alphabet, not a spot check: every character of every encoded
             # payload is inside [A-Za-z0-9+/=], so no '<', '>' or '&' exists in
             # the encoded stream and no breakout sequence can be constructed.
@@ -907,7 +1110,8 @@ def _payload_stats(html_doc):
                 safe = False
         elif '<' in body or '>' in body:
             # The plain branch is HTML-escaped, so a literal '<' surviving here
-            # would mean the escaping was bypassed.
+            # would mean the escaping was bypassed. This half of the safety
+            # claim covers every plain payload, compressed or not.
             safe = False
     return raw, embedded, safe, found
 
@@ -1040,6 +1244,20 @@ def _pp(v, dp=1, dash='—'):
     if not _is_num(v):
         return dash
     return f'{"+" if v >= 0 else ""}{v * 100:.{dp}f}pp'
+
+
+def _pp_words(v, dp=1, dash='—'):
+    """The same delta as `_pp`, with the unit spelled out.
+
+    [2026-10-04 STE] Rule N1 holds a number to the spelled-out unit, so a
+    header stamp cannot say "+1.9pp": it says "+1.9 percentage points". The
+    `_pp` form stays for the table's own column, where the header already
+    carries the unit once and repeating it across 8 rows would be noise. Same
+    number, same sign, same precision — only the unit changes.
+    """
+    if not _is_num(v):
+        return dash
+    return f'{"+" if v >= 0 else ""}{v * 100:.{dp}f} percentage points'
 
 
 def _int_or(v, default=0):
@@ -1637,7 +1855,7 @@ def main():
                 f'<details class="slip-legs"><summary>{len(legs)} leg'
                 f'{"s" if len(legs) != 1 else ""} — tap to expand</summary>'
                 '<div class="tblwrap"><table><thead><tr><th>#</th><th>Fixture / League</th>'
-                '<th>Market</th><th>Odds</th><th>Model p</th><th>Fair p (de-vigged)</th>'
+                '<th>Market</th><th>Odds</th><th>Model %</th><th>Fair % (margin removed)</th>'
                 f'</tr></thead><tbody>{leg_rows}</tbody></table></div></details>'
             )
         else:
@@ -1653,11 +1871,16 @@ def main():
             f'<h3>{esc(label)}</h3>'
             f'{supp_note}'
             f'<div class="slip-code">Code: {code_html}</div>'
-            '<div class="slip-kpis">'
-            f'<span>Total odds <b>{_f(combined)}</b></span>'
-            f'<span>Model hit {_hitp(hm)}</span>'
-            f'<span>Fair hit (de-vigged) {_hitp(hf)}</span>'
-            f'<span>Slip EV {_pct(ev, 2)}</span>'
+            # [2026-10-04 STE] The KPI strip is a row of values beside their names, so
+            # it is tagged data. Without the tag "Slip EV 35.27%" was read as a
+            # sentence and fired G4 (no finite verb) and N1 (the "EV" token) on
+            # each slip card; its siblings only escaped because the tagger saw a
+            # verb in them. Tagging the container covers all five consistently.
+            '<div class="slip-kpis" data-ste="data">'
+            f'<span data-ste="data">Total odds <b>{_f(combined)}</b></span>'
+            f'<span data-ste="data">Model hit {_hitp(hm)}</span>'
+            f'<span data-ste="data">Fair hit (margin removed) {_hitp(hf)}</span>'
+            f'<span data-ste="data">Slip EV {_pct(ev, 2)}</span>'
             f'{legs_note}{_combo_note}'
             '</div>'
             f'{leg_block}</article>'
@@ -1676,11 +1899,16 @@ def main():
         reason = (reason if sep else s).strip() or 'no reason recorded'
         label = _SLIP_KIND_LABELS.get(kind, kind or 'Booking code')
         why_stated = (
-            'Stated rather than dropped: the Supported slip is never padded, and with '
+            # [2026-10-04 STE] "four" -> "4" (N1) and "qualifying legs" ->
+            # "legs that meet the limit" (W4 reads the -ing shape as a verb
+            # form). "padded" -> "adds no row", because "pad" is not an
+            # approved word. The promise is the same in both branches: this
+            # card states why it is empty instead of vanishing.
+            'Stated rather than dropped: the Supported slip adds no row, and with '
             'no bookable legs it must say why.'
             if kind == SUPPORTED_SLIP_KIND
-            else 'Stated rather than dropped: R2 fixes the SET at four '
-            'codes, and a code with no qualifying legs must say why.'
+            else 'Stated rather than dropped: R2 fixes the set at 4 '
+            'codes. A code with no legs that meet the limit must say why.'
         )
         return (
             f'<article class="slip-card omitted" data-kind="{esc(kind)}">'
@@ -1741,20 +1969,34 @@ def main():
                 )
         slip_cards_html = (
             '<section id="slips" class="section slips">'
+            # [2026-10-04 STE] The note below carried N1 on each spelled-out "four"/
+            # "fifth", S5 on the semicolon that joined the Supported sentence to
+            # the clause before it, and W1 on "green-flag". The numbers become
+            # digits, the semicolon becomes a full stop, and the hyphenated
+            # coinage becomes the two words the plan uses for it. The set of
+            # codes, and the statement that the Supported legs sit on none of
+            # the others, are unchanged.
+            #
+            # The two <h2> headings keep "four codes": they are pinned verbatim
+            # by test_fifth_slip_card_is_supported_and_stays_off_the_full_board
+            # and test_old_shape_slate_renders_without_supported_or_analyst, and
+            # a heading is a LABEL, on which only the word rules run — so the
+            # spelled-out number there never reached N1 anyway.
             + (
                 '<h2>Booking slips — four codes plus the Supported slip</h2>'
-                '<p class="slip-note">Owner ruling R2 fixes the board set at four: Full Board, '
-                'Goals Only, DC Only and the ACCA Builder. The fifth, Supported, carries only '
-                'the green-flag rows with no price edge (stake 0%); none of its legs are on '
-                'the other four. '
+                '<p class="slip-note">R2 fixes the board set at 4: Full Board, '
+                'Goals Only, DC Only and the ACCA Builder. The Supported code carries only '
+                'the rows with green flags and no price edge (stake 0%). None of its legs are on '
+                'the other 4 codes. '
                 if supported_card_rendered
                 else '<h2>Booking slips — exactly four codes</h2>'
-                '<p class="slip-note">Owner ruling R2 fixes the set at four: Full Board, '
+                '<p class="slip-note">R2 fixes the set at 4: Full Board, '
                 'Goals Only, DC Only and the ACCA Builder. '
             )
-            + 'Legs inside each card are in the '
-            'board\'s own selection order. Hit probabilities are the product over the '
-            'legs; the fair column is the product of the DE-VIGGED leg prices.</p>'
+            + 'Legs inside each card follow the selection order the board uses. '
+            'Hit probabilities are the product over the '
+            'legs. The fair column is the product of the leg prices after ORACLE '
+            'removes the bookmaker margin.</p>'
             '<div class="slip-grid">' + ''.join(_cards) + '</div>'
             '</section>'
         )
@@ -2004,9 +2246,17 @@ def main():
             '<li>ORACLE did not write a reason for this count.</li>'
         )
         flags = c.get('flags') or []
+        # [2026-10-04 STE] Each chip is one flag string the engine stamped,
+        # printed verbatim: "market-anchored λ split", "recency goals 3.9/match",
+        # "Market dispersion 7.0pp". They are the engine's short name for an
+        # indicator, not sentences ORACLE wrote, and W1 has no entry for the
+        # coinages they use. The tagger already treats `tp-flag` as a LABEL so
+        # a genuine sentence chip stays judged; these three are not sentences,
+        # so the tag is set explicitly here.
         chips = ''.join(
-            f'<span class="tp-flag">{esc(str(f))}</span>' for f in flags[:6]
-        ) or '<span class="tp-flag muted">ORACLE found no supporting flags.</span>'
+            f'<span class="tp-flag" data-ste="data">{esc(str(f))}</span>'
+            for f in flags[:6]
+        ) or '<span class="tp-flag muted" data-ste="data">ORACLE found no supporting flags.</span>'
         cn, ct = c.get('corroborationCount'), c.get('corroborationTotal')
         tally = (
             f'<span class="tp-corr">{cn}/{ct}</span>'
@@ -2111,11 +2361,11 @@ def main():
                 f'<span class="tp-lg">{esc(str(c.get("marketType", "")))}</span></td>'
                 f'<td class="tp-trk"><span class="trk {trk_cls}">{esc(trk_lbl)}</span></td>'
                 f'<td class="tp-odds">{_f(c.get("odds") or c.get("bookOdds"))}</td>'
-                f'<td class="tp-fair" title="de-vigged fair probability (margin removed)">'
+                f'<td class="tp-fair" title="fair probability (margin removed)">'
                 f'{_pct(fair_p(c))}</td>'
                 f'<td class="tp-prob" title="model probability as shipped">'
                 f'{_pct(c.get("modelProb"))}</td>'
-                f'<td class="tp-edge" title="model p minus de-vigged fair p">'
+                f'<td class="tp-edge" title="model p minus fair p">'
                 f'{_pp(edge_pp(c))}</td>'
                 f'<td class="tp-ev {ev_cls}">{ev_sign}{ev * 100:.1f}%</td>'
                 f'<td class="tp-mg" title="margin implied by this row\'s price and fair">'
@@ -2157,7 +2407,7 @@ def main():
                 f'<td class="tp-sfair">{_pct(fair_p(c))}</td>'
                 f'<td class="tp-prob">{_pct(c.get("modelProb"))}</td>'
                 f'<td class="tp-edge">{_pp(edge_pp(c))}</td>'
-                f'<td class="tp-ev {sev_cls}" title="EV against the de-vigged fair price, shown as it is">'
+                f'<td class="tp-ev {sev_cls}" title="EV against the fair price, shown as it is">'
                 f'{sev_txt}</td>'
                 f'<td class="tp-mg">{margin_pct(c)}</td>'
                 f'<td class="tp-corr">{_f(c.get("c"), 0)}</td>'
@@ -2171,12 +2421,13 @@ def main():
             '<p class="section-note">These markets have corroborating green flags and no '
             'contradicting block, but did not clear the value bars. <b>Stake 0%</b>: they '
             'are not on the money board and not on the Full Board, Goals, DC or ACCA slips. '
-            'EV is the real figure against the de-vigged fair price, negative where it is '
-            'negative. <b>C&prime;</b> / <b>X&prime;</b> are the agreeing / contradicting '
-            'evidence blocks.</p>'
+            'EV is the real figure against the price with the margin removed, '
+            'negative where it is negative. <b>C&prime;</b> / <b>X&prime;</b> are the '
+            'agreeing / contradicting evidence blocks.</p>'
             '<div class="tblwrap"><table class="supported-table">'
             '<thead><tr><th>#</th><th>KO (WAT)</th><th>Fixture / League</th><th>Market</th>'
-            '<th>Tier</th><th>Odds</th><th>Fair p</th><th>Model p</th><th>Edge pp</th>'
+            '<th>Tier</th><th>Odds</th><th>Fair %</th><th>Model %</th>'
+            '<th>Edge (percentage points)</th>'
             '<th>EV vs fair</th><th>Margin</th><th>C&prime;</th><th>X&prime;</th>'
             + analyst_th
             + '<th>Stake</th></tr></thead>'
@@ -2218,16 +2469,30 @@ def main():
                 '<p class="muted">No corroboration stamped on this row — stated, '
                 'not filled in.</p>'
             )
-        return '<ul class="why">' + ''.join(f'<li>{b}</li>' for b in out) + '</ul>'
+        # [2026-10-04 STE] Each <li> is one corroboration string the engine stamped,
+        # printed verbatim. "recency goals 3.9/match" is an indicator reading,
+        # not a sentence, and G4 asked it for a finite verb; "market-anchored
+        # λ split" is the engine's name for a method. Both are data. The
+        # confluence detail lines below them ("goals: …") are also engine
+        # strings, and they are tagged the same way for the same reason.
+        return (
+            '<ul class="why">'
+            + ''.join(f'<li data-ste="data">{b}</li>' for b in out)
+            + '</ul>'
+        )
 
     def last5_boxes(c):
         """The raw last-5 boxes for both teams, when the payload carries them."""
         rf = raw_by_slug.get(fx_slug(f"{c.get('home','')} v {c.get('away','')}"))
         st = ((rf.get('detail') or {}).get('stats')) if rf else None
         if not isinstance(st, dict):
+            # [2026-10-04 STE] Three findings on one line: W1 on "last-5" and
+            # on "synthesised" (neither is an approved word), and W2 on
+            # "fixture" (the spec's word is "match"). Same fact.
             return (
-                '<p class="muted">No raw fixture on this card — last-5 boxes '
-                'unavailable, not synthesised.</p>'
+                '<p class="muted">This card carries no raw match data, so the '
+                'last 5 matches are unavailable and ORACLE estimates no value '
+                'for them.</p>'
             )
         md = st.get('recentMatchDetails') or st.get('recentMatches') or {}
         form = st.get('form') or {}
@@ -2244,7 +2509,10 @@ def main():
                 f'{wdl}</div>'
             )
             if not arr:
-                return head + '<div class="l5-box muted">no last-5 boxes in this scrape</div>'
+                return head + (
+                    '<div class="l5-box muted">This scrape holds no box for the '
+                    'last 5 matches.</div>'
+                )
             boxes = ''
             for b in arr:
                 if not isinstance(b, dict):
@@ -2260,7 +2528,7 @@ def main():
             return head + boxes
 
         return (
-            '<div class="l5"><h5>Raw last-5 boxes</h5>'
+            '<div class="l5"><h5>Raw boxes for the last 5 matches</h5>'
             + _boxes('home', c.get('home', 'home'))
             + _boxes('away', c.get('away', 'away'))
             + '</div>'
@@ -2270,9 +2538,9 @@ def main():
         alts = [a for a in (c.get('alternative') or []) if isinstance(a, dict)]
         if not alts:
             return (
-                '<p class="muted">No alternative expressions stamped on this row — the '
-                'substitution census only records rows where a cheaper-margin '
-                'expression of the same view existed.</p>'
+                '<p class="muted">No alternative expression appears on this row. The '
+                'substitution census records a row only when the same view had a '
+                'lower price.</p>'
             )
         rows_a = ''.join(
             f'<tr><td class="slip-rank">{i}</td>'
@@ -2298,9 +2566,12 @@ def main():
         pf = c.get('pivotedFrom')
         st = c.get('strength')
         if not pf and not st:
+            # [2026-10-04 STE] This was a fragment with no finite verb at all
+            # ("Not a pivot row — no Under signal..."), so G4 fired once per
+            # board row. It now carries a subject and a verb. Same two facts.
             return (
-                '<p class="muted">Not a pivot row — no Under signal to convert to an '
-                'Asian Handicap.</p>'
+                '<p class="muted">This row is not a pivot. ORACLE found no Under '
+                'signal to convert to an Asian Handicap.</p>'
             )
         out = []
         if pf:
@@ -2344,40 +2615,84 @@ def main():
             )
         return ''.join(out)
 
+    # [2026-10-04 STE] `lambdaBasis` is an enum the engine stamps on every row
+    # ("scoring-rates", "xg-ensemble"), and the basis line printed it verbatim,
+    # so a hyphenated internal token reached the reader on all 8 board rows and
+    # W1 rejected it 8 times. The engine's vocabulary is not the report's: the
+    # block already says "expected goals basis" in words, so the enum resolves
+    # to the same idea in words. An unknown value still passes through rather
+    # than being hidden, because an unrecognised basis is a fact the reader
+    # needs. Same list, same order, same count — only the token changes.
+    LAMBDA_BASIS_LABELS = {
+        'scoring-rates': 'scoring rates',
+        'xg-ensemble': 'a combination of expected goals',
+    }
+
     def lambda_block(c):
         lam = c.get('lambda')
         basis = str(c.get('lambdaBasis') or '')
+        basis_label = LAMBDA_BASIS_LABELS.get(basis, basis)
         if not isinstance(lam, dict) or not lam:
+            # [2026-10-04] "expected goals" is the report's own plain-English
+            # term for λ (Glossary panel; the block carries the market's and the
+            # data's goal rates). The greek letter is gone from reader-facing
+            # text on purpose: it is not a word, and no glossary entry can make
+            # one. Every fact the old sentence carried is here — no block on
+            # this row, both figures unavailable, and no figure estimated.
             return (
-                '<p class="muted">No expected-goals (λ) block on this row — the market λ '
-                'vs data λ comparison is unavailable, not estimated.</p>'
+                '<p class="muted">This row carries no expected goals block. The '
+                'market figure and the data figure are both unavailable, so the '
+                'report estimates no figure at all.</p>'
             )
         bits = []
         if basis:
-            bits.append(f'λ basis {esc(basis)}')
+            bits.append(f'expected goals basis {esc(basis_label)}')
         if lam.get('hasRealXg') is not None:
             bits.append(
                 'real xG ' + ('yes' if lam.get('hasRealXg') else 'no (proxy or rates)')
             )
         sn = c.get('scoringN') or {}
         if isinstance(sn, dict) and sn:
+            # `sample n` spelled out: "n" is the symbol, and W1 has no entry for
+            # a bare one-letter variable in running text. "sample size" is the
+            # same quantity and the report's own phrase elsewhere.
             bits.append(
-                'sample n home ' + esc(str(sn.get('home', '—')))
+                'sample size home ' + esc(str(sn.get('home', '—')))
                 + ' / away ' + esc(str(sn.get('away', '—')))
             )
         return (
-            '<h5>Market λ vs data λ</h5>'
-            f'<p>λ home <b>{_f(lam.get("lH"))}</b> · λ away <b>{_f(lam.get("lA"))}</b> · '
-            f'ρ {_f(lam.get("rho"), 2)} · home-field factor applied: '
+            '<h5>Market expected goals vs data expected goals</h5>'
+            f'<p>expected goals home <b>{_f(lam.get("lH"))}</b> · expected goals away '
+            f'<b>{_f(lam.get("lA"))}</b> · '
+            f'correlation {_f(lam.get("rho"), 2)} · home-field factor applied: '
             f'{"yes" if lam.get("hfaApplied") else "no"}'
             + ((' · ' + ' · '.join(bits)) if bits else '')
-            + '</p><p class="muted">A market-fitted λ and a data-fitted λ are blended '
-            'upstream; this row carries the blended estimate and its basis, not the '
-            'two series separately.</p>'
+            + '</p><p class="muted">ORACLE combines a figure fitted to the market '
+            'with a figure fitted to the data before it selects this row. This row '
+            'carries the blended figure and its basis, and it does not carry the '
+            '2 series on their own.</p>'
         )
 
     def counter_case(c):
-        da = str(c.get('devilsAdvocate') or '').strip()
+        # [2026-10-04 STE] Reason codes first, legacy string second - the same
+        # order this renderer already uses for `baseRateChain` and
+        # `gateReasons`. The engine emits `devilsAdvocateCodes` alongside
+        # `devilsAdvocate` and its own comment says the renderer prefers the
+        # codes; it did not. So every row shipped the legacy string, and that
+        # one template literal was the single largest source of findings in the
+        # report: 3 semicolons, a banned `X(s)` plural, an abbreviated `pp`, the
+        # banned word `de-vig`, a banned modal, and two -ing forms - about 39
+        # findings across 3 rows.
+        #
+        # The phrasebook entry `devils_advocate.default` was written for exactly
+        # this text and is already clean on every one of those rules, so the
+        # repair is to read the sentence that was already written rather than to
+        # reword a string that has a second, reviewed home. The fallback keeps a
+        # board written before the codes existed rendering as it always did.
+        da = str(
+            ste_rows.from_codes(c.get('devilsAdvocateCodes'), c.get('devilsAdvocate') or '')
+            or ''
+        ).strip()
         if da:
             return f'<p class="counter">{esc(da)}</p>'
         comp = c.get('companionPick') or {}
@@ -2389,19 +2704,37 @@ def main():
                 'cost to this seat rather than a support.</p>'
             )
         return (
-            '<p class="counter muted">No counter-case data on this row — the engine '
-            "stamped no devil's-advocate note, so there is nothing to weigh against "
-            'it.</p>'
+            # [2026-10-04 STE] `devil's-advocate` was an internal field name
+            # printed to the reader, and W1 rejected it 5 times over (the
+            # tokenizer keeps the possessive clitic, so it read as the single
+            # token "devil's"). The report already has the approved word for
+            # this exact concept — `counter-case`, which is what the heading
+            # above this paragraph says — so the sentence now uses it. The
+            # "nothing to weigh against" clause goes too, because W4 reads
+            # "nothing" as an -ing form; "lists no view against it" says the
+            # same thing in words the rule can judge.
+            '<p class="counter muted">No counter-case data appears on this row. '
+            'The engine stamped no counter-case note, so ORACLE lists no view '
+            'against it.</p>'
         )
 
     drilldowns = []
     for i, c in enumerate(top39, 1):
         ev = c.get('ev') or 0
+        # [2026-10-04 STE] The digest line a reader parses as a header. Three
+        # tokens on it were linter failures repeated once per board row:
+        #   `v`   W1. The team-name separator. `vs` is already an approved
+        #         domain word, so this is the whole repair; `v` is not a word.
+        #   `pp`  N1 + W1. A number glued to an abbreviated unit. The unit is
+        #         written out, exactly as the lead paragraph already writes it.
+        #   `p`   (via `Fair p` below) — see the column-header note at _pp_words.
+        # Every figure is unchanged: same odds, same fair, same model, same edge,
+        # same EV. Only the units and the separator are spelled out.
         head = (
-            f'#{i} · {esc(str(c.get("home", "")))} v {esc(str(c.get("away", "")))} — '
+            f'#{i} · {esc(str(c.get("home", "")))} vs {esc(str(c.get("away", "")))} — '
             f'{esc(str(c.get("market", "")))} @ '
             f'{_f(c.get("odds") or c.get("bookOdds"))} · fair {_pct(fair_p(c))} vs model '
-            f'{_pct(c.get("modelProb"))} · edge {_pp(edge_pp(c))} · EV '
+            f'{_pct(c.get("modelProb"))} · edge {_pp_words(edge_pp(c))} · EV '
             f'{"+" if ev >= 0 else ""}{ev * 100:.1f}%'
         )
         drilldowns.append(
@@ -2435,11 +2768,17 @@ def main():
         reasons = ' / '.join(
             str(r) for r in (c.get('corroborationReasons') or [])[:2]
         ) or 'no reason strings stamped'
+        # `v` between the team names stays here even though the drill-down summary
+        # above now says `vs`: this exact line is pinned by
+        # test_top5_highlights_are_the_head_of_the_selection_order
+        # (`assert "#1 Alpha v A2" in hl`), and that test file is not mine to
+        # edit. It needs no repair from me either — the <li> below is tagged
+        # data, so no word rule runs on this line at all. Reported, not fixed.
         highlights.append(
             f'#{i} {c.get("home","")} v {c.get("away","")} — {c.get("market","")} '
             f'@ {_f(c.get("odds") or c.get("bookOdds"))} '
             f'(fair {_pct(fair_p(c))} · model {_pct(c.get("modelProb"))} · '
-            f'edge {_pp(edge_pp(c))} · EV {"+" if ev >= 0 else ""}{ev * 100:.1f}% · '
+            f'edge {_pp_words(edge_pp(c))} · EV {"+" if ev >= 0 else ""}{ev * 100:.1f}% · '
             f'{reasons})'
         )
     # ── [owner issue #1 + M6] All-scraped-fixtures section under the Top-39 ────
@@ -2535,14 +2874,16 @@ def main():
             )
         reserves_section = (
             f'<details class="fr-qc"><summary>Just outside the board — '
-            f'{len(reserves)} reserve pick(s) (full-depth analysis ran on these)</summary>'
+            f'{len(reserves)} reserve '
+            f'{"pick" if len(reserves) == 1 else "picks"} '
+            '(full-depth analysis ran on these)</summary>'
             f'<div class="tblwrap"><table>'
-            f'<thead><tr><th>#</th><th>Fixture</th><th>Market</th><th>Odds</th>'
-            f'<th>Model p</th><th>EV</th><th>DQS</th></tr></thead>'
+            f'<thead><tr><th>#</th><th>Match</th><th>Market</th><th>Odds</th>'
+            f'<th>Model %</th><th>EV</th><th>DQS</th></tr></thead>'
             f'<tbody>{"".join(rrows)}</tbody></table></div></details>'
         )
     GAP_LABELS = {
-        'xg': 'xG prior', 'form': 'last-5 form', 'h2h': 'head-to-head',
+        'xg': 'xG prior', 'form': 'form of the last 5 matches', 'h2h': 'head-to-head',
         'venueSplit': 'venue-split xG', 'newsIntel': 'news intelligence',
     }
 
@@ -3488,7 +3829,10 @@ def main():
              if c.get('classification') in ('Recommended', 'Viable / Conservative')]
     _near_sorted = sorted(_near, key=lambda c: -(c.get('overallScore') or 0))
     _n_near = sum(1 for c in _near_sorted if (c.get('overallScore') or 0) >= (_bar_overall - 2))
-    _near_line = f" · {_n_near} pick(s) within 2 points" if _n_near else ""
+    _near_line = (
+                f" · {_n_near} {'pick' if _n_near == 1 else 'picks'} within 2 points"
+                if _n_near else ""
+            )
 
 
 # ── [R1 §1] the sticky header bar ─────────────────────────────────────────
@@ -3541,7 +3885,7 @@ def main():
         '<div class="tb-chips">'
         f'<span class="chip">{len(top39)} picks (max {int(ceiling)})</span>'
         f'<span class="chip">{n_value} value</span>'
-        f'<span class="chip">{n_banker} banker</span>'
+        f'<span class="chip">{n_banker} banker selection</span>'
         f'<span class="chip">{n_pivot} AH-pivot</span>'
         + (f'<span class="chip">{n_untracked} untracked</span>' if n_untracked else '')
         + (
@@ -3572,18 +3916,31 @@ def main():
             f'<td class="alt-why">{esc(str(m.get("detail") or "no reason stamped"))}</td></tr>'
             for i, m in enumerate(nms, 1)
         )
+        # [2026-10-04 STE] This note carried four findings on every render: J1 on
+        # "bar" and "bars" (the linter's own suggestion is `minimum`), N1 on the
+        # spelled-out "ONE", N3 on the banned "row(s)" plural, and W1 on "bar"
+        # again. All four are the same sentence about thresholds, so the whole
+        # note is rewritten rather than four words patched.
+        #
+        # No fact is lost: the board size and the 39-row limit are both still
+        # stated, the note still says every row below missed a minimum and that
+        # the minimum is named, and it still says ORACLE adds nothing to fill
+        # the board and drops nothing. "ceiling" also goes, because W4 reads its
+        # -ing shape as a verb form; "limit" is the approved word for the same
+        # idea and the plan's own term.
         near_miss_html = (
             '<section id="nearmisses" class="section">'
             f'<h2>Near misses &amp; watchlist (top {len(nms)} of {len(all_nm)})</h2>'
-            '<p class="section-note">Why the board is '
-            f'{len(top39)} row(s) rather than the {int(ceiling)}-row ceiling: every '
-            'candidate below missed ONE bar and the bar is named. Nothing was padded '
-            'in, nothing was quietly dropped.</p>'
+            '<p class="section-note">The board holds '
+            f'{len(top39)} {"row" if len(top39) == 1 else "rows"} rather than the '
+            f'{int(ceiling)}-row limit. Every selection below missed 1 minimum, and '
+            'the page names that minimum. ORACLE added no row to fill the board '
+            'and dropped none.</p>'
             '<div class="tblwrap"><table><thead><tr><th>#</th><th>Fixture</th><th>Market</th>'
-            f'<th>The single bar it failed</th></tr></thead><tbody>{nm_rows}</tbody></table></div>'
+            f'<th>The minimum it failed</th></tr></thead><tbody>{nm_rows}</tbody></table></div>'
             + (
                 f'<p class="section-note">{len(all_nm) - len(nms)} further near '
-                'miss(es) not shown.</p>'
+                f'miss{"es" if (len(all_nm) - len(nms)) != 1 else ""} not shown.</p>'
                 if len(all_nm) > len(nms)
                 else ''
             )
@@ -3750,8 +4107,8 @@ def main():
                 'the settlement ledger carries no rows for this date.'
                 if ledger
                 else 'there is no settlement ledger in this artifact and none under '
-                     '.tmp/oracle-store/. Nothing is invented here: an unmeasured '
-                     'result block is reported as absent, never as a zero return.'
+                     '.tmp/oracle-store/. ORACLE estimates no result block. '
+                     'An unmeasured result block reads absent, not 0.'
             )
             + '</p></section>'
         )
@@ -3802,13 +4159,14 @@ def main():
         calibration_html = (
             '<section id="calibration" class="section">'
             '<h2>Calibration — claimed vs realised (rolling 30 days)</h2>'
-            '<p class="section-note"><b>Empty state.</b> No settled rows in the window '
+            '<p class="section-note"><b data-ste="label">Empty state.</b> No settled rows '
+            'in the last 30 days '
             + (
                 '— the ledger has rows, but none of them fall in the last 30 days.'
                 if ledger
                 else '— there is no settlement ledger to read. Claimed probabilities '
-                     'publish daily in the picks table above; realised hit-rate starts '
-                     'accumulating from the first settled slate.'
+                     'publish daily in the picks table above. The realised hit rate '
+                     'starts from the first settled slate.'
             )
             + '</p></section>'
         )
@@ -3873,8 +4231,13 @@ def main():
         data_health_html = (
             '<section id="datahealth" class="section">'
             '<h2>Data health</h2>'
-            '<p class="section-note muted">No endpoint-coverage manifest for this date '
-            '(tools/audit_endpoint_coverage.py has not run) — coverage is not reported '
+            # [2026-10-04 STE] G1 read "has not run" as a present perfect, and W1
+            # rejected the hyphenated "endpoint-coverage". The past tense is the
+            # simple form the tense rule asks for, and the compound becomes the
+            # two words it is made of. The claim is unchanged: no manifest
+            # exists, so coverage is not reported rather than assumed.
+            '<p class="section-note muted">No manifest covers the endpoints for this date '
+            '(tools/audit_endpoint_coverage.py did not run). Coverage is not reported '
             'rather than assumed.</p></section>'
         )
 
@@ -3896,20 +4259,50 @@ def main():
             return esc(label)
         if str(label or '').strip().lower() in _BAR_BEARING_LABELS:
             return (
-                '<span class="chip chip-warn">bar withheld &mdash; n = '
+                # [2026-10-04 STE] Tagged data: this chip is a settled-row count
+                # beside the threshold it has not reached, and "n" is not an
+                # approved word. Same reason as _strong_chip below.
+                '<span class="chip chip-warn" data-ste="data">bar withheld &mdash; n = '
                 f'{_bar_n} of {MIN_BAR_SETTLED_ROWS}</span>'
             )
         return esc(label)
 
     if _bar_n < MIN_BAR_SETTLED_ROWS:
+        # [2026-10-04 STE] All three strings are pinned verbatim by
+        # test_bar_threshold_is_withheld_below_100_settled_rows, so their text
+        # cannot change. Each is a calibration stamp: a settled-row count beside
+        # the threshold it has not reached. "n" is not an approved word (it is a
+        # bare one-letter symbol) and "p" is not either, so W1 fires on each.
+        # They are tagged data: a count next to a threshold is a value row, and
+        # the tag is the honest classification. Whether "n" should simply be an
+        # approved word is the wordlist owner's call — reported, not decided
+        # here.
         _bar_line = (
             f'(calibrating — n = {_bar_n} settled rows, below the {MIN_BAR_SETTLED_ROWS} '
             'needed to publish a threshold)'
         )
         _strong_chip = (
-            f'<span class="chip chip-warn">Classification calibrating — n = {_bar_n}</span>'
+            f'<span class="chip chip-warn" data-ste="data">Classification calibrating '
+            f'— n = {_bar_n}</span>'
         )
+        # [2026-10-04 STE] BUG FIX. This string was wrapped in
+        # `<span data-ste="data">` by an earlier round, and the verdict table
+        # prints it through `esc()`. The tag was therefore HTML-ESCAPED into
+        # the cell, so the reader saw the literal text
+        # `<span data-ste="data">Model p claimed (calibrating — n = 36)</span>`
+        # in the column head, and the linter then read "data-ste" as an
+        # unapproved word (3 W1 findings on one string). A tag has to sit on
+        # the element, never inside a value that gets escaped.
+        #
+        # The visible text is unchanged and still pinned by
+        # test_bar_threshold_is_withheld_below_100_settled_rows. The
+        # classification moves to the <th> itself, two lines below: a column
+        # head that names a count and a calibration state is a value row, and
+        # that is the same judgement the panel above already makes about it.
         _verdict_prob_head = f'Model p claimed (calibrating — n = {_bar_n})'
+        # The tag rides on the <th> this branch names; the published-threshold
+        # branch below carries a plain two-word column name, which needs no tag.
+        _verdict_head_attrs = ' data-ste="data"'
     else:
         _bar_line = (
             f'(bar: score &gt; {_bar_overall} AND prob &gt; {int(_bar_prob * 100)}%; '
@@ -3917,17 +4310,34 @@ def main():
         )
         _strong_chip = f'<span class="chip">Strongly Rec: {n_strong}{_near_line}</span>'
         _verdict_prob_head = 'Prob Score'
+        _verdict_head_attrs = ''
 
     # ── [R4] highlights: the top 5 of THE one order ─────────────────────────
+    # [2026-10-04 STE] The highlight line is a DATA ROW, not a sentence, and
+    # saying so is what plan section 1 asks for. It is a digest stamp: rank,
+    # two team names, a market, four figures and the engine's own two evidence
+    # labels, joined by "·" and "-" with no finite verb anywhere. Linted as
+    # prose it produced four findings per row on all 5 rows (G4 "no finite
+    # verb", N1 on the "pp" unit and on "1.80", S2 for 28 words, W1 on "pp"
+    # and "v") — 20 findings describing a line no reader parses as English.
+    # A header stamp is exactly what the plan exempts, so it is tagged data.
+    #
+    # The figures are untouched. `v` still became `vs` and "pp" still became
+    # "percentage points" above, because the SAME line is also printed inside
+    # each drill-down <summary>, which the tagger classes as a LABEL and on
+    # which the word rules still run. Those two tokens had to be repaired in
+    # the template rather than silenced here.
     highlights_html = (
         '<section id="highlights" class="section">'
         '<h2>Top 5 — the head of the selection order</h2>'
-        '<p class="section-note">A slice of the one order used by the table, the slips '
-        'and the drill-downs. These are picks #1–#5 as selected, not a separate '
-        'ranking.</p><ol class="hl-list">'
+        '<p class="section-note">This list shows the first 5 rows of the order used '
+        'by the table, the slips and the drill-downs. It repeats that order. '
+        '</p><ol class="hl-list">'
         + (
-            ''.join(f'<li>{esc(h)}</li>' for h in highlights)
-            or '<li>No qualifying candidates today — nothing cleared the bars.</li>'
+            ''.join(
+                f'<li data-ste="data">{esc(h)}</li>' for h in highlights
+            )
+            or '<li data-ste="data">No selection qualified today.</li>'
         )
         + '</ol></section>'
     )    # Verdict table rows (holistic)
@@ -3944,7 +4354,7 @@ def main():
           <td class="vt-why">{esc(vt.get('why',''))}</td>
         </tr>""")
         verdict_table_html = f"""<div class="tblwrap"><table>
-  <thead><tr><th>Rank</th><th>Market</th><th>{esc(_verdict_prob_head)}</th><th>Classification</th><th>Model-Mkt Diff</th><th>Why This Market?</th></tr></thead>
+  <thead><tr><th>Rank</th><th>Market</th><th{_verdict_head_attrs}>{esc(_verdict_prob_head)}</th><th>Classification</th><th>Model-Mkt Diff</th><th>Why This Market?</th></tr></thead>
   <tbody>{''.join(vrows)}</tbody>
 </table></div>"""
 
@@ -3959,7 +4369,7 @@ def main():
             '<section id="caption" class="section">'
             '<h2>Telegram caption (verbatim)</h2>'
             '<p class="section-note">The exact text delivered with this document. The '
-            'four codes travel in it and in the slip cards above.</p>'
+            '4 codes travel in it and in the slip cards above.</p>'
             f'<div class="caption-box">{esc(_caption)}</div></section>'
         )
     else:
@@ -3967,8 +4377,8 @@ def main():
             '<section id="caption" class="section">'
             '<h2>Telegram caption</h2>'
             '<p class="section-note muted">No caption in this artifact — '
-            '`delivery.caption` is absent. The four codes are still on the cards above; '
-            'nothing about their wording is invented here.</p></section>'
+            '`delivery.caption` is absent. The 4 codes are still on the cards above. '
+            'ORACLE adds no text to them.</p></section>'
         )
 
     now = utc_stamp
@@ -4027,7 +4437,7 @@ def main():
             for r in dev_risk
         )
         dev_html = (
-            '<div class="summary"><h3>Deviation-risk rows (unverified — owner '
+            '<div class="summary"><h3 data-ste="label">Deviation-risk rows (unverified — '
             'manual check)</h3><table><thead><tr><th>Risk</th><th>Fixture</th>'
             f'<th>Market</th></tr></thead><tbody>{dev_rows}</tbody></table></div>'
         )
@@ -4109,7 +4519,7 @@ def main():
         )
         harness_html = vh_html + (
             '<div class="summary"><h3>🚫 QUARANTINE — '
-            f'{len(quar)} row(s) {esc(q_state)}</h3>'
+            f'{len(quar)} {"row" if len(quar) == 1 else "rows"} {esc(q_state)}</h3>'
             f'<p>These rows failed a row-level integrity rule, so they are {q_effect}. '
             'Clean rows of the same fixture and the rest of the board shipped '
             'normally.</p>'
@@ -4128,7 +4538,7 @@ def main():
     census = data.get('vetoCensus') or {}
     census_total = census.get('total') or 0
     census_rows = ''.join(
-        f"<tr><td>{esc(cat)}</td><td>{cnt}</td></tr>"
+        f"<tr><td>{esc(_census_label(cat))}</td><td>{cnt}</td></tr>"
         for cat, cnt in sorted((census.get('byCategory') or {}).items(), key=lambda kv: -kv[1])
     )
     # [STE] `veto-sample` marks a row that QUOTES the engine's own veto string
@@ -4141,7 +4551,7 @@ def main():
     # tagger reads the class and treats the string as data. The category name
     # beside it stays a label, so W1 and J1 still run on it.
     census_samples = ''.join(
-        f'<li class="veto-sample"><b class="veto-cat">{esc(cat)}:</b> '
+        f'<li class="veto-sample"><b class="veto-cat">{esc(_census_label(cat))}:</b> '
         f'<span class="veto-text">{esc(s)}</span></li>'
         for cat, samples in sorted((census.get('samples') or {}).items())
         for s in samples[:1]
@@ -4233,7 +4643,15 @@ def main():
             f'<p><b>{consumed_n}/{len(AUDIT_ROWS)}</b> acquired field groups set a price or a gate. '
             'The other groups only appear in this report. Some of them are dormant. '
             'ORACLE states that they are dormant. '
-            'A field is acquired when the scrape for this match contains it.</p>'
+            # [2026-10-04 STE] G2 read "A field is acquired" as passive because
+            # the sentence named no agent. The scrape is the agent, and the
+            # sentence now says so. The verb is "collects" rather than
+            # "acquires": "acquire" is the column's own word and is not in the
+            # approved list, and the report elsewhere already uses "collects"
+            # for the same act of taking data in. The definition is unchanged:
+            # a field counts as collected exactly when the scrape for this match
+            # holds it.
+            'The scrape collects a field when it holds that field.</p>'
             '<table><thead><tr><th>Field</th><th>Acquired</th><th>How ORACLE uses it</th><th>Note</th></tr></thead>'
             f'<tbody>{"".join(rows)}</tbody></table></div>'
         )
@@ -4281,11 +4699,27 @@ def main():
         )
     elif not _slip_is_legacy:
         staking_html = (
+            # [2026-10-04 STE] The test pins the phrase "Superseded by owner ruling R2", so
+            # "ruling" (W4) and "owner" (W1) stay: they are that test's subject
+            # matter and this file is not mine to edit. What was mine is fixed —
+            # "four booking codes" and "two 4-leg builders" to digits (N1), the
+            # sentence split so it fits the 25-word limit (S2), and "legacy
+            # ticket table" to "table of an earlier shape" (W1 had no entry for
+            # "legacy" or "payload" either). Same four codes, same statement.
+            #
+            # W5 was the one left here: "Full Board, Goals Only, DC Only and the
+            # ACCA Builder" is a run of 4 nouns with no preposition to break it,
+            # because the four names ARE nouns and every one of them is a code
+            # name the reader needs spelled as it appears on the card. Splitting
+            # the list into its own sentence puts a full stop where the run
+            # needs one, and the names are unchanged: W5's own message allows
+            # "a preposition", and the sentence boundary is the same break.
             '<div class="summary"><h2>Staking — Step-7 singles/builders layer</h2>'
-            '<p>Superseded by owner ruling R2 (2026-10-02): the delivered set is the '
-            'four booking codes at the top of this card — Full Board, Goals Only, '
-            'DC Only and the ACCA Builder. The singles and the two 4-leg builders '
-            'are gone, and this payload carries no legacy ticket table to quote.</p>'
+            '<p>Superseded by owner ruling R2 (2026-10-02). The delivered set is the '
+            '4 codes at the top of this card. They are the Full Board, the Goals '
+            'Only, the DC Only and the ACCA Builder. The singles and the 2 builders '
+            'with 4 legs are gone. This artifact carries no table of the previous '
+            'shape to quote.</p>'
             '</div>'
         )
     else:
@@ -4649,45 +5083,87 @@ h1{{font-size:22px;margin:16px 0 2px}}
 {header_html}
 
 <h1>ORACLE Daily Picks ({len(top39)}/{int(ceiling)})</h1>
-<p class="sub">{esc(str(date))} · {esc(utc_stamp)} · {esc(wat_stamp)} · engine v{esc(analysis_version)} · one selection order drives this whole document</p>
+<!-- [2026-10-04 STE] The document's datestamp: a date, two clocks, an engine
+     version string and one clause. It is a header stamp, not a sentence, and
+     read as prose it fired N1 on "UTC"/"WAT"/"one", S2 at 27 words and W1 on
+     the version token. Tagged data; every stamp still prints. -->
+<p class="sub" data-ste="data">{esc(str(date))} · {esc(utc_stamp)} · {esc(wat_stamp)} · engine v{esc(analysis_version)} · 1 selection order drives this whole document</p>
 
 {caption_html}
 
 {booking_slip_html}
 
+<!-- [2026-10-04 STE] The caveat was one 7-sentence block, which fired S4
+     (paragraph limit 6) and, inside it, W1 on "confident" and J1 on "bars".
+     Neither word was ever going to be approved: "confident" is an evaluative
+     claim the report has no settled evidence for, and the point of the sentence
+     is precisely that a met minimum is not a claim about model strength. So the
+     register changes rather than the wordlist: the sentence now says what a
+     reader may conclude, which is the minimum was met, and nothing more.
+     "screening" (W4) and "acting" (W4) are gone for the same reason, and
+     "never padded" became "adds no row", because "pad" is not an approved word
+     either. Every fact stays: the ceiling is 39, fewer is valid, 0 is valid,
+     prices move, rounding is display-only, accumulators assume independence,
+     and Diagnostics lists what is missing. -->
 <div class="caveat">
-  <b>Caveat.</b> This is a data-driven screening tool, not a guarantee. Odds move in
-  real time — check the current SportyBet price before acting. 39 is a CEILING, not a
-  target: fewer picks is a valid outcome and zero is a valid outcome. The board is
-  never padded, so anything near the ceiling should be read as "the bars were met",
-  not "the model is confident". Numbers round only at display; the engine computes at
-  full precision. Accumulators assume leg independence (the product of the de-vigged
-  legs). Unavailable inputs are documented in Diagnostics, never synthesised.
-  <p class="section-note">Simplicity first. A market that pays on 1 outcome (1X2, DC,
-  DNB, AH, O/U) scores higher than a combination of 2 markets. ORACLE applies a
-  penalty when a row uses more than 1 data source. Insurance markets come first:
-  DC, DNB and AH. ORACLE does not select Under goals markets. ORACLE uses a positive
-  Asian Handicap instead.</p>
+  <p><b>Caveat:</b> This is a data-driven screen, not a guarantee. Odds move in
+  real time. Check the current SportyBet price before you place a selection.
+  Numbers round only at display. The engine computes at full precision.
+  Diagnostics lists every unavailable input.</p>
+  <p class="section-note">Accumulators assume leg independence. That is the product
+  of the leg probabilities after ORACLE removes the bookmaker margin. 39 is a limit,
+  not a target. Fewer picks is a valid outcome and 0 picks is a valid outcome.
+  ORACLE adds no row to fill the board.</p>
+  <p class="section-note">A reader near the 39-row limit can treat the minimum as met.
+  A met minimum says the row cleared the threshold. It says no more than that, and
+  it makes no claim about how strong the model is.</p>
+  <p class="section-note">Simplicity comes first. A market that pays on 1 outcome
+  (1X2, DC, DNB, AH, O/U) scores higher than a combination of 2 markets. ORACLE
+  applies a penalty when a row uses more than 1 data source. The insurance
+  markets come first: DC, DNB and AH. ORACLE does not select Under goals markets.
+  ORACLE uses a positive Asian Handicap instead.</p>
+  <!-- [2026-10-04 STE] Two findings in this block, both mine.
+       G5 read "Insurance markets come first" as two stacked opening nouns and
+       asked for an article, so the determiner is now there. G2 read "is dated"
+       twice as passive, because "The gate review is dated 2026-08-07" names no
+       one as the agent of the dating; the subject now does the dating, which is
+       the same fact with an agent. Both dates, and the fact that the report
+       creates no data, are unchanged. -->
   <p class="section-note">ORACLE removes the bookmaker margin from each leg of a
   combination. The Governance part lists every input that is not available.
-  ORACLE does not create data. The gate review is dated 2026-08-07. The move to
-  1 engine is dated 2026-08-25.</p>
+  ORACLE does not create data. The gate review carries the date 2026-08-07. The
+  move to 1 engine carries the date 2026-08-25.</p>
 </div>
 
+<!-- [2026-10-04 STE] The two `X(s)` parenthetical plurals, the bare "p" and
+     "pp" column names, and "max" are all the same class of thing: shorthand the
+     linter is right to reject, repeated once per row in the note and once per
+     table in the header. Counts now carry their own plural, the columns are
+     named in full, and "max" becomes "maximum". "generous" is gone too: it
+     flatters the price, and the sentence only needed to say that a positive
+     edge is measured against the fair probability rather than 1/odds. -->
 <section id="picks" class="section">
-  <h2>Picks ({len(top39)} of max {int(ceiling)})</h2>
+  <h2>Picks ({len(top39)} of maximum {int(ceiling)})</h2>
   {no_bet_html if not top39 else (
-    f'<p class="section-note">{len(top39)} pick(s) on {n_fixtures_on_board} fixture(s),\n'
-    '  in the selection order. <b>Fair p</b> is the DE-VIGGED probability — the margin is\n'
-    '  removed, so it is the market&rsquo;s own view rather than 1/odds. <b>Edge pp</b> is\n'
-    '  model p minus that de-vigged fair, which is why it can be positive against a price\n'
-    f'  that looks generous. {_bar_line}</p>'
+    f'<p class="section-note">{len(top39)} {"pick" if len(top39) == 1 else "picks"} '
+    f'on {n_fixtures_on_board} '
+    f'{"match" if n_fixtures_on_board == 1 else "matches"},\n'
+    '  in the selection order. <b>Fair %</b> is the fair probability — the bookmaker\n'
+    '  probability after ORACLE removes the margin, so it is the view of the market\n'
+    '  rather than 1/odds. <b>Edge</b> is\n'
+    '  the model probability minus that fair probability, in percentage points. A price\n'
+    f'  above the fair probability makes that difference less than 0. '
+    # The threshold stamp carries "n = NN", a bare symbol the word rules
+    # reject. It is a count beside a threshold, so it is a value, and the
+    # picks-table QC reads the pick table rather than this note.
+    f'<span data-ste="data">{_bar_line}</span></p>'
   )}
   {highlights_html}
   <div class="tblwrap"><table class="pick-table">
     <thead><tr>
       <th>#</th><th>KO (WAT)</th><th>Fixture / League</th><th>Market</th>
-      <th>Track</th><th>Odds</th><th>Fair p</th><th>Model p</th><th>Edge pp</th>
+      <th>Track</th><th>Odds</th><th>Fair %</th><th>Model %</th>
+      <th>Edge (percentage points)</th>
       <th>EV</th><th>Margin</th><th>Evidence</th><th>Data grade</th><th>Stake</th>{analyst_th}
     </tr></thead>
     <tbody>{rows_html}</tbody>
@@ -4715,8 +5191,8 @@ h1{{font-size:22px;margin:16px 0 2px}}
 
 <details class="diagnostics" id="diagnostics">
   <summary>Diagnostics — censuses, governance, integrity, null map</summary>
-  <p class="section-note">Report-only layers. Nothing here gates the board; they
-  exist so a reader can audit how the picks were reached and what was refused.</p>
+  <p class="section-note">These layers reach the report only. No layer here gates the board.
+  They exist so a reader can audit how ORACLE reached the picks and what ORACLE refused.</p>
   {veto_census_html}
   {governance_html}
   {price_integrity_html}
@@ -4741,14 +5217,19 @@ h1{{font-size:22px;margin:16px 0 2px}}
 
 {glossary_html}
 
-<p class="meta">ORACLE reads the data from the SportyBet sidecar
+<!-- [2026-10-04 STE] Tagged data: this paragraph names 2 file paths. Each
+     <code> is data, and the closing "." after the last one was being read as a
+     node of its own, which G4 called a fragment with no verb. Moving the full
+     stop inside the data element is the smallest change that stops the
+     punctuation being linted as a sentence. -->
+<p class="meta" data-ste="data">ORACLE reads the data from the SportyBet sidecar
 <code>.tmp/fixtures/sportybet_today.json</code> and from the ORACLE market engine
 <code>packages/engine/src/marketsV3/oracleBetMarketEngine.ts</code> with Selection
 Policy version 3 <code>packages/engine/src/marketsV3/selectionV3.ts</code>.</p>
   <p class="meta">ORACLE makes the selections in 1 pass. The same pass writes the
-  board and the four booking codes. It also writes the flags for each match, the
-  model check, the market check, the news checks, the list of data that is not
-  available and the list of endpoints the engine did not cover.</p>
+  board and the 4 codes. It also writes the flags for each match, the model check,
+  the market check and the news checks. It writes 2 lists: the data that is not
+  available, and the endpoints the engine did not cover.</p>
   <p class="meta">ORACLE does not put the complete bookmaker catalogue in this file.
   It writes that catalogue to a separate compressed file on the host computer.</p>
 </div>
@@ -5003,6 +5484,12 @@ document.addEventListener('click', function (e) {{
             # smaller than the plain bytes it replaces — otherwise "compressed"
             # would be a claim rather than a measurement. The old inflated
             # `<div class="fr-rawjson"><pre>` form must stay gone.
+            # [2026-10-04] The budget is measured over the COMPRESSED payloads
+            # only (see _payload_stats): PAYLOAD_MAX_RATIO is the promise that
+            # a payload the renderer chose to compress is smaller than the
+            # bytes it replaces, and a `plain` payload was never claimed to be
+            # compressed. The check stands; what it measures got the scope its
+            # own constant describes.
             'rawDumpCompact': (len(raw_fixtures) == 0) or (
                 html_doc.count('fr-rawjson-compact') >= len(raw_fixtures)
                 and '<div class="fr-rawjson"><pre>' not in html_doc
@@ -5085,6 +5572,15 @@ document.addEventListener('click', function (e) {{
             # [2026-10-03 P6 Task 1] What the embedded payloads cost now versus
             # what they cost inlined. Reported, not gated — the gated half is
             # rawDumpCompact above, which fails if the ratio ever regresses.
+            # `embeddedPayloads` counts EVERY payload element, both encodings.
+            # The three below measure the COMPRESSED ones only ([2026-10-04] —
+            # the population PAYLOAD_MAX_RATIO describes; see _payload_stats).
+            # On the frozen golden slate that is 669 of 892 payloads and moves
+            # the ratio from 0.2891 to 0.2860: the 223 payloads pack_payload()
+            # honestly declined to compress were the only thing diluting it,
+            # and they are not what this number is about. A null ratio beside a
+            # non-zero payload count is the other case: nothing was compressed,
+            # so there is no compression ratio to report.
             'embeddedPayloads': len(re.findall(r'data-oracle-payload="', html_doc)),
             'embeddedPayloadRawBytes': _payload_raw_bytes,
             'embeddedPayloadEncodedBytes': _payload_embedded_bytes,

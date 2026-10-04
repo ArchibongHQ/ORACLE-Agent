@@ -408,12 +408,10 @@ export {
   type WebGateStatus,
   webGateStatus,
 } from "./webGate.js";
-// [2026-10-02 - ORACLE overhaul P0/G1] Golden replay loader (frozen 2026-10-02 slate).
-export {
-  buildGoldenIndex,
-  GOLDEN_DATE,
-  GOLDEN_NOW_UTC,
-  GOLDEN_SIDECAR_PATH,
-  loadGoldenRecords,
-  loadGoldenSidecar,
-} from "./goldenReplay.js";
+// [merge 2026-10-04] The golden-replay re-export below used to sit HERE as well
+// as in its alphabetical position above. Git auto-merged this file - it never
+// conflicted, so no one owned it - and kept BOTH sides' block, which produced 12
+// TS2300 "Duplicate identifier" errors. The alphabetical one is kept because it
+// sorts with the other `g*` exports and it is the copy main wrote; this one is
+// gone. A duplicate export block is silent in review because the file looks
+// unchanged at a glance and both halves read correctly in isolation.
