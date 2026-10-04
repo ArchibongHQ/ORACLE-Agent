@@ -1,0 +1,13 @@
+{
+  "date": "2026-10-02",
+  "fixture": "tools/testdata/ste_golden/oracle-top39-bets-2026-10-02.html.gz",
+  "fixture_bytes": 1076149,
+  "fixture_sha256": "e53cd7a707fedabe76f06c53ae0703334c7c0709c058b95ee9d65d0bb2e33553",
+  "note": "Script bodies removed; every element and every reader-visible string is preserved. tools/test_ste_gate_fixture.py asserts the lint counts match a whole-document lint, so this trim cannot quietly narrow the gate.",
+  "raw_bytes": 18667257,
+  "script_bytes_removed": 8811768,
+  "script_share_removed": 0.472,
+  "source_report": ".tmp/replay/2026-10-02/reports/oracle-top39-bets-2026-10-02.html",
+  "source_sha256": "6bda17b95f38767830d0e205067eacfb984f5fdd0b3fc2bede2c9c4f9c7a2771",
+  "trimmed_bytes": 9855456
+}

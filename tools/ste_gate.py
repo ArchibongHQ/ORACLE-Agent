@@ -69,33 +69,29 @@ the PR. Note also that any edit to the rule set or the word lists moves every
 number, so the baseline has to be re-recorded on a quiet tree or the next run
 reports a regression that nobody caused in their own diff.
 
-Adding the fixture
-------------------
-This file does not ship the fixture. To record the recommended one (a real
-report, every reachable panel, 38,938 visible nodes, 3.8 MB raw / 546 KB gz):
+Adding or refreshing the fixture
+--------------------------------
+The fixture is RECORDED, not copied off someone's Downloads folder. It comes from
+the golden replay, which is deterministic against a committed sidecar, so anyone
+can rebuild it and get the same bytes:
 
-    mkdir -p tools/testdata/ste_golden
-    cp "$HOME/Downloads/oracle-top39-bets-2026-09-30.html" \\
-       tools/testdata/ste_golden/oracle-top39-bets-2026-09-30.html
+    pnpm replay:golden
+    python tools/ste_gate_fixture.py \\
+       .tmp/replay/2026-10-02/reports/oracle-top39-bets-2026-10-02.html
     python tools/ste_gate.py \\
-       tools/testdata/ste_golden/oracle-top39-bets-2026-09-30.html --baseline
+       tools/testdata/ste_golden/oracle-top39-bets-2026-10-02.html.gz --baseline
+    python -m pytest tools/test_ste_gate_fixture.py -q
 
-To keep it out of git as raw HTML, store it gzipped instead (this script reads
-``.gz`` transparently; the fixture above compresses 3.8 MB -> 546 KB):
+``ste_gate_fixture.py`` stores it gzipped (this script reads ``.gz``
+transparently) and removes every ``<script>`` body first: about half the rendered
+report is the raw JSON scrape payload, which the linter does not read and which
+would otherwise be a 2.4 MB blob in git. ``tools/test_ste_gate_fixture.py`` proves
+the trim is lossless by linting the whole document too and requiring identical
+counts AND identical sentences, so the fixture cannot quietly stop covering the
+report it claims to gate.
 
-    mkdir -p tools/testdata/ste_golden
-    python -c "import gzip,shutil; src=open(r'$HOME/Downloads/oracle-top39-bets-2026-09-30.html','rb'); \\
-dst=gzip.open(r'tools/testdata/ste_golden/oracle-top39-bets-2026-09-30.html.gz','wb',9); \\
-shutil.copyfileobj(src,dst)"
-    python tools/ste_gate.py \\
-       tools/testdata/ste_golden/oracle-top39-bets-2026-09-30.html.gz --baseline
-
-``gzip -9 -c "$HOME/Downloads/..." > ...html.gz`` is the same thing on a POSIX
-shell. gzip(1) is not on PATH in PowerShell on this machine, hence the Python
-form.
-
-The missing-fixture abort message repeats these commands, so the fix is always
-on screen at the moment it is needed.
+The missing-fixture abort message repeats these commands, so the fix is always on
+screen at the moment it is needed.
 """
 from __future__ import annotations
 
@@ -118,21 +114,24 @@ EXIT_ABORT = 3
 
 SCHEMA = 1
 
-FIXTURE_REL = "tools/testdata/ste_golden/oracle-top39-bets-2026-09-30.html"
-FIXTURE_SOURCE = "$HOME/Downloads/oracle-top39-bets-2026-09-30.html"
+# The board date of the committed fixture. It names the fixture the abort message
+# tells a reader to rebuild, and nothing reads it otherwise - the gate takes its
+# report path as an argument on purpose, so it lints whatever it is pointed at
+# rather than a path baked into the script.
+FIXTURE_DATE = "2026-10-02"
+FIXTURE_REL = f"tools/testdata/ste_golden/oracle-top39-bets-{FIXTURE_DATE}.html.gz"
+FIXTURE_REPORT = (
+    f".tmp/replay/{FIXTURE_DATE}/reports/oracle-top39-bets-{FIXTURE_DATE}.html"
+)
 
-ADD_FIXTURE = f"""mkdir -p tools/testdata/ste_golden
-cp "{FIXTURE_SOURCE}" \\
-   {FIXTURE_REL}
-python tools/ste_gate.py {FIXTURE_REL} --baseline"""
-
-ADD_FIXTURE_GZ = f"""mkdir -p tools/testdata/ste_golden
-python -c "import gzip,shutil; src=open(r'{FIXTURE_SOURCE}','rb'); \\
-dst=gzip.open(r'{FIXTURE_REL}.gz','wb',9); shutil.copyfileobj(src,dst)"
-python tools/ste_gate.py {FIXTURE_REL}.gz --baseline
-
-# on a POSIX shell with gzip(1) on PATH, the same thing in one line:
-#   gzip -9 -c "{FIXTURE_SOURCE}" > {FIXTURE_REL}.gz"""
+# [2026-10-04] The fixture is produced by the replay harness rather than copied
+# from a Downloads folder, so the abort message gives the two commands that
+# actually work. The previous hint told someone to `cp` a file off their own
+# machine, which is how the old fixture ended up unreproducible.
+ADD_FIXTURE = f"""pnpm replay:golden
+python tools/ste_gate_fixture.py {FIXTURE_REPORT}
+python tools/ste_gate.py {FIXTURE_REL} --baseline
+python -m pytest tools/test_ste_gate_fixture.py -q"""
 
 
 # ── loading the two halves of the toolchain ─────────────────────────────────
@@ -400,7 +399,7 @@ def main(argv: list[str] | None = None) -> int:
     if not report_path.is_file():
         return abort(
             f"report not found: {report_path}",
-            hint=f"{ADD_FIXTURE}\n\nor, stored gzipped:\n{ADD_FIXTURE_GZ}",
+            hint=ADD_FIXTURE,
         )
     try:
         html = read_html(report_path)
