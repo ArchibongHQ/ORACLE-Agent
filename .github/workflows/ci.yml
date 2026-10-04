@@ -75,3 +75,31 @@ jobs:
 
       - name: pytest tools/
         run: python -m pytest tools/ -q
+
+      # The linter above is certified against a synthetic 321-node fixture.
+      # This step gates the REAL delivered report (a committed golden fixture,
+      # 131,059 visible nodes) with a per-rule ratchet: no rule's error count
+      # and no untagged-node count may rise above
+      # tools/testdata/ste_golden/baseline.json. Deliberately NOT
+      # continue-on-error: a ratchet that cannot fail the PR is a log line. The
+      # renderer gate stays non-blocking by design; this is the one that can
+      # block.
+      #
+      # The fixture is recorded from a `pnpm replay:golden` run, so it is
+      # reproducible from the committed sidecar rather than copied off a machine,
+      # and tools/test_ste_gate_fixture.py (in the pytest step above) proves the
+      # committed copy still lints identically to the untrimmed report.
+      - name: STE ratchet gate on the real report fixture
+        run: |
+          python tools/ste_gate.py \
+            tools/testdata/ste_golden/oracle-top39-bets-2026-10-02.html.gz \
+            --findings .tmp/ste-gate/ste-gate-findings.json
+
+      - name: Upload STE gate findings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ste-gate-findings-${{ github.run_id }}
+          path: .tmp/ste-gate/ste-gate-findings.json
+          if-no-files-found: warn
+          retention-days: 14

@@ -22,7 +22,6 @@
     "instead of shipping."
   ],
   "version": 1,
-
   "rationale.default": {
     "type": "descriptive",
     "text": "The model probability is more than the fair probability.",
@@ -48,10 +47,9 @@
       "away_goals": 1.22,
       "regime": "a high rate of goals",
       "dqs": 78,
-      "basis": "expected goals from the scrape"
+      "basis": "expected goals from the collected data"
     }
   },
-
   "rationale.corroboration": {
     "type": "procedural",
     "text": "Select {market}. {n|plural:data source agrees|data sources agree} with this market. No other market for this match has more agreement.",
@@ -59,20 +57,25 @@
       "market": "verbatim",
       "n": "digits"
     },
-    "sample": { "market": "Double Chance 12", "n": 9 }
+    "sample": {
+      "market": "Double Chance 12",
+      "n": 9
+    }
   },
-
   "devils_advocate.default": {
     "type": "descriptive",
-    "text": "Risk: The odds can already include this data. Recent goal rates can decrease to the season average. The sample has only {n|plural:match|matches}. Support: {k|plural:data source agrees|data sources agree}. The edge is {edge|signed_1dp} percentage points.",
+    "text": "Risk: The odds can already include this data. The recent goal rates can decrease to the season average. The sample has only {n|plural:match|matches}. Support: {k|plural:data source agrees|data sources agree}. The edge is {edge|signed_1dp} percentage points.",
     "params": {
       "n": "digits",
       "k": "digits",
       "edge": "signed_1dp"
     },
-    "sample": { "n": 0, "k": 5, "edge": 7.4 }
+    "sample": {
+      "n": 0,
+      "k": 5,
+      "edge": 7.4
+    }
   },
-
   "veto.min_edge": {
     "type": "descriptive",
     "text": "The engine did not select {market}. The edge is {edge|signed_1dp} percentage points. The minimum edge is {min|1dp} percentage points.",
@@ -81,7 +84,11 @@
       "edge": "signed_1dp",
       "min": "1dp"
     },
-    "sample": { "market": "Double Chance 1X", "edge": -2.0, "min": 1.5 }
+    "sample": {
+      "market": "Double Chance 1X",
+      "edge": -2.0,
+      "min": 1.5
+    }
   },
   "veto.min_edge_waived": {
     "type": "descriptive",
@@ -92,140 +99,260 @@
       "min": "1dp",
       "k": "digits"
     },
-    "sample": { "market": "Over 2.5 Goals", "edge": -0.4, "min": 1.5, "k": 3 }
+    "sample": {
+      "market": "Over 2.5 Goals",
+      "edge": -0.4,
+      "min": 1.5,
+      "k": 3
+    }
   },
   "veto.half_total_no_basis": {
     "type": "descriptive",
     "text": "The engine did not select {market}. The goal data for this match is not sufficient.",
-    "params": { "market": "verbatim" },
-    "sample": { "market": "this market for the second half" }
+    "params": {
+      "market": "verbatim"
+    },
+    "sample": {
+      "market": "this market for the second half"
+    }
   },
   "veto.half_total_basis_waived": {
     "type": "descriptive",
     "text": "The engine did not select {market}. The goal data for this match is not sufficient. {k|plural:data source agrees|data sources agree} with this market.",
-    "params": { "market": "verbatim", "k": "digits" },
-    "sample": { "market": "this market for the second half", "k": 4 }
+    "params": {
+      "market": "verbatim",
+      "k": "digits"
+    },
+    "sample": {
+      "market": "this market for the second half",
+      "k": 4
+    }
   },
   "veto.deep_total_no_xg": {
     "type": "descriptive",
     "text": "The engine did not select {market}. This market needs expected goals data. This match has no expected goals data.",
-    "params": { "market": "verbatim" },
-    "sample": { "market": "Over 3.5 Goals" }
+    "params": {
+      "market": "verbatim"
+    },
+    "sample": {
+      "market": "Over 3.5 Goals"
+    }
   },
   "veto.deep_total_guard_waived": {
     "type": "descriptive",
     "text": "The engine did not select {market}. This market needs expected goals data. {k|plural:data source agrees|data sources agree} with this market.",
-    "params": { "market": "verbatim", "k": "digits" },
-    "sample": { "market": "Over 3.5 Goals", "k": 3 }
+    "params": {
+      "market": "verbatim",
+      "k": "digits"
+    },
+    "sample": {
+      "market": "Over 3.5 Goals",
+      "k": 3
+    }
   },
   "veto.under_ban": {
     "type": "descriptive",
     "text": "The data shows a match with few goals. ORACLE does not select Under markets. The engine selects {market} instead.",
-    "params": { "market": "verbatim" },
-    "sample": { "market": "Asian Handicap for the home team" }
+    "params": {
+      "market": "verbatim"
+    },
+    "sample": {
+      "market": "Asian Handicap for the home team"
+    }
   },
   "veto.implausible_edge": {
     "type": "descriptive",
     "text": "The engine did not select {market}. The edge of {edge|signed_1dp} percentage points is not possible.",
-    "params": { "market": "verbatim", "edge": "signed_1dp" },
-    "sample": { "market": "Over 2.5 Goals", "edge": 41.2 }
+    "params": {
+      "market": "verbatim",
+      "edge": "signed_1dp"
+    },
+    "sample": {
+      "market": "Over 2.5 Goals",
+      "edge": 41.2
+    }
   },
   "veto.no_corroborating_signal": {
     "type": "descriptive",
     "text": "The engine did not select {market}. No data source agrees with this market.",
-    "params": { "market": "verbatim" },
-    "sample": { "market": "Over 2.5 Goals" }
+    "params": {
+      "market": "verbatim"
+    },
+    "sample": {
+      "market": "Over 2.5 Goals"
+    }
   },
   "veto.combo_decoupled": {
     "type": "descriptive",
     "text": "The engine did not select {market}. The market for {leg} does not pass the edge test. Select {leg} on its own.",
-    "params": { "market": "verbatim", "leg": "verbatim" },
-    "sample": { "market": "a combination of 2 markets", "leg": "Over 2.5 Goals" }
+    "params": {
+      "market": "verbatim",
+      "leg": "verbatim"
+    },
+    "sample": {
+      "market": "a combination of 2 markets",
+      "leg": "Over 2.5 Goals"
+    }
   },
   "veto.negative_ev": {
     "type": "descriptive",
-    "text": "The engine did not select {market}. The expected value (EV) is {ev|signed_pct0} percent at the offered price.",
-    "params": { "market": "verbatim", "ev": "signed_pct0" },
-    "sample": { "market": "Over 2.5 Goals", "ev": -1.2 }
+    "text": "The engine did not select {market}. The expected value (EV) is {ev|signed_pct0} at the offered price.",
+    "params": {
+      "market": "verbatim",
+      "ev": "signed_pct0"
+    },
+    "sample": {
+      "market": "Over 2.5 Goals",
+      "ev": -1.2
+    }
   },
   "veto.base_rate_divergence": {
     "type": "descriptive",
-    "text": "The engine did not select {market}. The model probability is {model|pct1} percent. The league base rate is {base|pct1} percent.",
-    "params": { "market": "verbatim", "model": "pct1", "base": "pct1" },
-    "sample": { "market": "Over 2.5 Goals", "model": 62.3, "base": 55.1 }
+    "text": "The engine did not select {market}. The model probability is {model|pct1}. The league base rate is {base|pct1}.",
+    "params": {
+      "market": "verbatim",
+      "model": "pct1",
+      "base": "pct1"
+    },
+    "sample": {
+      "market": "Over 2.5 Goals",
+      "model": 62.3,
+      "base": 55.1
+    }
   },
   "veto.base_rate_early_season": {
     "type": "descriptive",
-    "text": "The engine did not select {market}. The model probability of {model|pct1} percent is outside the range near the league base rate of {base|pct1} percent.",
-    "params": { "market": "verbatim", "model": "pct1", "base": "pct1" },
-    "sample": { "market": "Over 2.5 Goals", "model": 68.0, "base": 54.0 }
+    "text": "The engine did not select {market}. The model probability of {model|pct1} is outside the range near the league base rate of {base|pct1}.",
+    "params": {
+      "market": "verbatim",
+      "model": "pct1",
+      "base": "pct1"
+    },
+    "sample": {
+      "market": "Over 2.5 Goals",
+      "model": 68.0,
+      "base": 54.0
+    }
   },
   "veto.travelling_favourite": {
     "type": "descriptive",
     "text": "The engine did not select {market}. The away team travels. The league has a high rate of goal difference.",
-    "params": { "market": "verbatim" },
-    "sample": { "market": "the away win market" }
+    "params": {
+      "market": "verbatim"
+    },
+    "sample": {
+      "market": "the away win market"
+    }
   },
   "veto.archetype_defensive": {
     "type": "descriptive",
     "text": "The engine did not select {market}. The league has a low rate of goals. This market needs expected goals data or a strong data source.",
-    "params": { "market": "verbatim" },
-    "sample": { "market": "Over 2.5 Goals" }
+    "params": {
+      "market": "verbatim"
+    },
+    "sample": {
+      "market": "Over 2.5 Goals"
+    }
   },
   "veto.archetype_chaotic": {
     "type": "descriptive",
     "text": "The engine did not select {market}. The league has a high rate of goal difference. This market needs a deep handicap.",
-    "params": { "market": "verbatim" },
-    "sample": { "market": "Asian Handicap -2.0" }
+    "params": {
+      "market": "verbatim"
+    },
+    "sample": {
+      "market": "Asian Handicap -2.0"
+    }
   },
   "veto.cross_market_quote": {
     "type": "descriptive",
     "text": "The engine did not select {market}. The price for this market is not equal to the price for the other markets on this match.",
-    "params": { "market": "verbatim" },
-    "sample": { "market": "Over 2.5 Goals" }
+    "params": {
+      "market": "verbatim"
+    },
+    "sample": {
+      "market": "Over 2.5 Goals"
+    }
   },
   "veto.goals_down_profile": {
     "type": "descriptive",
     "text": "The engine did not select {market}. The matches in this league have a low rate of goals.",
-    "params": { "market": "verbatim" },
-    "sample": { "market": "Over 2.5 Goals" }
+    "params": {
+      "market": "verbatim"
+    },
+    "sample": {
+      "market": "Over 2.5 Goals"
+    }
   },
   "veto.youth_league_pivot": {
     "type": "descriptive",
     "text": "The engine did not select {market}. This is a youth league or a reserve league. ORACLE selects only goal markets in this league.",
-    "params": { "market": "verbatim" },
-    "sample": { "market": "Over 2.5 Goals" }
+    "params": {
+      "market": "verbatim"
+    },
+    "sample": {
+      "market": "Over 2.5 Goals"
+    }
   },
   "veto.insufficient_backing": {
     "type": "descriptive",
     "text": "The engine did not select {market}. The basis is {basis}. {k|plural:data source agrees|data sources agree} with this market. ORACLE needs 2 data sources.",
-    "params": { "market": "verbatim", "basis": "verbatim", "k": "digits" },
-    "sample": { "market": "Over 2.5 Goals", "basis": "the league average", "k": 1 }
+    "params": {
+      "market": "verbatim",
+      "basis": "verbatim",
+      "k": "digits"
+    },
+    "sample": {
+      "market": "Over 2.5 Goals",
+      "basis": "the league average",
+      "k": 1
+    }
   },
-
   "gate.divergence": {
     "type": "descriptive",
     "text": "The gate failed. The edge for {leg} is {edge|signed_1dp} percentage points. The gate needs an absolute edge of more than {limit|1dp} percentage points.",
-    "params": { "leg": "verbatim", "edge": "signed_1dp", "limit": "1dp" },
-    "sample": { "leg": "Over 2.5 Goals", "edge": -12.4, "limit": 15.0 }
+    "params": {
+      "leg": "verbatim",
+      "edge": "signed_1dp",
+      "limit": "1dp"
+    },
+    "sample": {
+      "leg": "Over 2.5 Goals",
+      "edge": -12.4,
+      "limit": 15.0
+    }
   },
   "gate.draw_probability": {
     "type": "descriptive",
-    "text": "The gate failed. The model probability of a draw is {p|pct1} percent. The gate needs a lower probability.",
-    "params": { "p": "pct1" },
-    "sample": { "p": 21.4 }
+    "text": "The gate failed. The model probability of a draw is {p|pct1}. The gate needs a lower probability.",
+    "params": {
+      "p": "pct1"
+    },
+    "sample": {
+      "p": 21.4
+    }
   },
   "gate.model_below_half": {
     "type": "descriptive",
-    "text": "The gate failed. The model probability of {side} is {p|pct0} percent. The gate needs more than 50 percent.",
-    "params": { "side": "verbatim", "p": "pct0" },
-    "sample": { "side": "the home win", "p": 44 }
+    "text": "The gate failed. The model probability of {side} is {p|pct0}. The gate needs more than 50 percent.",
+    "params": {
+      "side": "verbatim",
+      "p": "pct0"
+    },
+    "sample": {
+      "side": "the home win",
+      "p": 44
+    }
   },
   "gate.data_quality": {
     "type": "descriptive",
     "text": "The gate failed. The data quality score is {got|digits}. The gate needs 70.",
-    "params": { "got": "digits" },
-    "sample": { "got": 62 }
+    "params": {
+      "got": "digits"
+    },
+    "sample": {
+      "got": 62
+    }
   },
   "gate.btts_yes_conflict": {
     "type": "descriptive",
@@ -242,14 +369,22 @@
   "gate.long_price": {
     "type": "descriptive",
     "text": "The gate failed. The price for the away win market is more than {limit|odds2}. The gate needs a lower price.",
-    "params": { "limit": "odds2" },
-    "sample": { "limit": 4.5 }
+    "params": {
+      "limit": "odds2"
+    },
+    "sample": {
+      "limit": 4.5
+    }
   },
   "gate.no_consensus_edge": {
     "type": "descriptive",
     "text": "The gate failed. The edge is {gap|1dp} percentage points short of the consensus edge.",
-    "params": { "gap": "1dp" },
-    "sample": { "gap": 2.1 }
+    "params": {
+      "gap": "1dp"
+    },
+    "sample": {
+      "gap": 2.1
+    }
   },
   "gate.draw_value_shadow": {
     "type": "descriptive",
@@ -259,122 +394,206 @@
   },
   "gate.audit_flagged": {
     "type": "descriptive",
-    "text": "The engine flagged this row. The model probability is {model|pct0} percent. The raw market probability is {market|pct0} percent. The engine did not remove this row.",
-    "params": { "model": "pct0", "market": "pct0" },
-    "sample": { "model": 58, "market": 47 }
+    "text": "The engine flagged this row. The model probability is {model|pct0}. The raw market probability is {market|pct0}. The engine did not remove this row.",
+    "params": {
+      "model": "pct0",
+      "market": "pct0"
+    },
+    "sample": {
+      "model": 58,
+      "market": 47
+    }
   },
-
   "flag.high_home_attack": {
     "type": "descriptive",
     "text": "The home team scores {rate|1dp} goals in each match. The away team concedes {conceded|1dp} goals in each match.",
-    "params": { "rate": "1dp", "conceded": "1dp" },
-    "sample": { "rate": 2.1, "conceded": 1.0 }
+    "params": {
+      "rate": "1dp",
+      "conceded": "1dp"
+    },
+    "sample": {
+      "rate": 2.1,
+      "conceded": 1.0
+    }
   },
   "flag.low_home_goal_env": {
     "type": "descriptive",
     "text": "The home team scores {rate|1dp} goals in each match. This is a low rate of goals.",
-    "params": { "rate": "1dp" },
-    "sample": { "rate": 0.9 }
+    "params": {
+      "rate": "1dp"
+    },
+    "sample": {
+      "rate": 0.9
+    }
   },
   "flag.high_away_attack": {
     "type": "descriptive",
     "text": "The away team scores {rate|1dp} goals in each match. The home team concedes {conceded|1dp} goals in each match.",
-    "params": { "rate": "1dp", "conceded": "1dp" },
-    "sample": { "rate": 1.8, "conceded": 1.1 }
+    "params": {
+      "rate": "1dp",
+      "conceded": "1dp"
+    },
+    "sample": {
+      "rate": 1.8,
+      "conceded": 1.1
+    }
   },
   "flag.low_away_goal_env": {
     "type": "descriptive",
     "text": "The away team scores {rate|1dp} goals in each match. This is a low rate of goals.",
-    "params": { "rate": "1dp" },
-    "sample": { "rate": 0.8 }
+    "params": {
+      "rate": "1dp"
+    },
+    "sample": {
+      "rate": 0.8
+    }
   },
   "flag.fast_starters": {
     "type": "descriptive",
-    "text": "The teams score {share|pct0} percent of the goals in the first half.",
-    "params": { "share": "pct0" },
-    "sample": { "share": 62 }
+    "text": "The teams score {share|pct0} of the goals in the first half.",
+    "params": {
+      "share": "pct0"
+    },
+    "sample": {
+      "share": 62
+    }
   },
   "flag.second_half_sides": {
     "type": "descriptive",
-    "text": "The teams score {share|pct0} percent of the goals in the second half.",
-    "params": { "share": "pct0" },
-    "sample": { "share": 58 }
+    "text": "The teams score {share|pct0} of the goals in the second half.",
+    "params": {
+      "share": "pct0"
+    },
+    "sample": {
+      "share": 58
+    }
   },
   "flag.corner_heavy": {
     "type": "descriptive",
     "text": "The teams have {rate|1dp} corners in each match. This is a high rate of corners.",
-    "params": { "rate": "1dp" },
-    "sample": { "rate": 10.4 }
+    "params": {
+      "rate": "1dp"
+    },
+    "sample": {
+      "rate": 10.4
+    }
   },
   "flag.low_corner": {
     "type": "descriptive",
     "text": "The teams have {rate|1dp} corners in each match. This is a low rate of corners.",
-    "params": { "rate": "1dp" },
-    "sample": { "rate": 4.2 }
+    "params": {
+      "rate": "1dp"
+    },
+    "sample": {
+      "rate": 4.2
+    }
   },
   "flag.card_heavy": {
     "type": "descriptive",
     "text": "The teams have {rate|1dp} cards in each match. This is a high rate of cards.",
-    "params": { "rate": "1dp" },
-    "sample": { "rate": 5.6 }
+    "params": {
+      "rate": "1dp"
+    },
+    "sample": {
+      "rate": 5.6
+    }
   },
   "flag.clean_fixture": {
     "type": "descriptive",
     "text": "The teams have {rate|1dp} cards in each match. This is a low rate of cards.",
-    "params": { "rate": "1dp" },
-    "sample": { "rate": 1.8 }
+    "params": {
+      "rate": "1dp"
+    },
+    "sample": {
+      "rate": 1.8
+    }
   },
   "flag.h2h_unders_trend": {
     "type": "descriptive",
     "text": "The last {n|plural:match|matches} include {k|digits} matches with fewer than 3 goals.",
-    "params": { "n": "digits", "k": "digits" },
-    "sample": { "n": 10, "k": 7 }
+    "params": {
+      "n": "digits",
+      "k": "digits"
+    },
+    "sample": {
+      "n": 10,
+      "k": 7
+    }
   },
   "flag.btts_friendly": {
     "type": "descriptive",
-    "text": "The teams score in {share|pct0} percent of the matches at this venue.",
-    "params": { "share": "pct0" },
-    "sample": { "share": 71 }
+    "text": "The teams score in {share|pct0} of the matches at this venue.",
+    "params": {
+      "share": "pct0"
+    },
+    "sample": {
+      "share": 71
+    }
   },
   "flag.home_clean_sheet": {
     "type": "descriptive",
-    "text": "The home team keeps a clean sheet in {share|pct0} percent of the matches.",
-    "params": { "share": "pct0" },
-    "sample": { "share": 44 }
+    "text": "The home team keeps a clean sheet in {share|pct0} of the matches.",
+    "params": {
+      "share": "pct0"
+    },
+    "sample": {
+      "share": 44
+    }
   },
   "flag.away_clean_sheet": {
     "type": "descriptive",
-    "text": "The away team keeps a clean sheet in {share|pct0} percent of the matches.",
-    "params": { "share": "pct0" },
-    "sample": { "share": 38 }
+    "text": "The away team keeps a clean sheet in {share|pct0} of the matches.",
+    "params": {
+      "share": "pct0"
+    },
+    "sample": {
+      "share": 38
+    }
   },
   "flag.high_shot_quality": {
     "type": "descriptive",
     "text": "The home team has {home|1dp} shots on target in each match. The away team has {away|1dp} shots on target in each match.",
-    "params": { "home": "1dp", "away": "1dp" },
-    "sample": { "home": 6.2, "away": 5.4 }
+    "params": {
+      "home": "1dp",
+      "away": "1dp"
+    },
+    "sample": {
+      "home": 6.2,
+      "away": 5.4
+    }
   },
   "flag.low_shot_quality": {
     "type": "descriptive",
     "text": "The home team has {home|1dp} shots on target in each match. The away team has {away|1dp} shots on target in each match.",
-    "params": { "home": "1dp", "away": "1dp" },
-    "sample": { "home": 3.1, "away": 2.8 }
+    "params": {
+      "home": "1dp",
+      "away": "1dp"
+    },
+    "sample": {
+      "home": 3.1,
+      "away": 2.8
+    }
   },
-
   "corroboration.market_anchored": {
     "type": "descriptive",
     "text": "The market price agrees with the model.",
     "params": {},
     "sample": {}
   },
-
   "baserate.chain": {
     "type": "descriptive",
-    "text": "The league base rate for Over 2.5 Goals is {base|pct1} percent. The model probability is {model|pct1} percent. The basis is {basis}.",
-    "params": { "base": "pct1", "model": "pct1", "basis": "verbatim" },
-    "sample": { "base": 55.1, "model": 62.3, "basis": "expected goals from the scrape" }
+    "text": "The league base rate for Over 2.5 Goals is {base|pct1}. The model probability is {model|pct1}. The basis is {basis}.",
+    "params": {
+      "base": "pct1",
+      "model": "pct1",
+      "basis": "verbatim"
+    },
+    "sample": {
+      "base": 55.1,
+      "model": 62.3,
+      "basis": "expected goals from the collected data"
+    }
   },
-
   "pattern.heavy_superior": {
     "type": "descriptive",
     "text": "One team scores more goals and concedes fewer goals at this venue. This shows a large difference in quality. The model selects the Asian Handicap for that team.",
@@ -417,7 +636,6 @@
     "params": {},
     "sample": {}
   },
-
   "pattern.trap.t1": {
     "type": "descriptive",
     "text": "A key player is absent. The old rates for this pattern used a full team. This reduces the reliability of the pattern.",
@@ -426,7 +644,7 @@
   },
   "pattern.trap.t2": {
     "type": "descriptive",
-    "text": "One team has fewer rest days than the other team. The season averages do not include the risk of fatigue or changes to the team.",
+    "text": "One team has fewer rest days than the other team. The season averages do not include the risk of tiredness or changes to the team.",
     "params": {},
     "sample": {}
   },
@@ -448,7 +666,6 @@
     "params": {},
     "sample": {}
   },
-
   "report.kickoff_gate": {
     "type": "procedural",
     "text": "Do not use a selection after its match starts. The engine selects only from matches that did not start.",
@@ -475,7 +692,7 @@
   },
   "report.raw_absence": {
     "type": "descriptive",
-    "text": "The scrape did not capture this field for this match.",
+    "text": "The collected data has no entry for this part of the match.",
     "params": {},
     "sample": {}
   },
@@ -485,43 +702,157 @@
     "params": {},
     "sample": {}
   },
-
   "commentary.no_win_streak": {
     "type": "descriptive",
     "text": "{team} did not win in the last {n|plural:match|matches}.",
-    "params": { "team": "verbatim", "n": "digits" },
-    "sample": { "team": "Moldova", "n": 17 }
+    "params": {
+      "team": "verbatim",
+      "n": "digits"
+    },
+    "sample": {
+      "team": "Moldova",
+      "n": 17
+    }
+  },
+  "commentary.no_loss_streak": {
+    "type": "descriptive",
+    "text": "{team} did not lose in the last {n|plural:match|matches}.",
+    "params": {
+      "team": "verbatim",
+      "n": "digits"
+    },
+    "sample": {
+      "team": "Arsenal",
+      "n": 9
+    }
   },
   "commentary.away_loss_streak": {
     "type": "descriptive",
     "text": "{team} lost the last {n|plural:away match|away matches}.",
-    "params": { "team": "verbatim", "n": "digits" },
-    "sample": { "team": "Celtic", "n": 5 }
+    "params": {
+      "team": "verbatim",
+      "n": "digits"
+    },
+    "sample": {
+      "team": "Celtic",
+      "n": 5
+    }
+  },
+  "commentary.away_win_streak": {
+    "type": "descriptive",
+    "text": "{team} won the last {n|plural:away match|away matches}.",
+    "params": {
+      "team": "verbatim",
+      "n": "digits"
+    },
+    "sample": {
+      "team": "Celtic",
+      "n": 4
+    }
+  },
+  "commentary.away_draw_streak": {
+    "type": "descriptive",
+    "text": "{team} drew the last {n|plural:away match|away matches}.",
+    "params": {
+      "team": "verbatim",
+      "n": "digits"
+    },
+    "sample": {
+      "team": "Shamrock",
+      "n": 3
+    }
+  },
+  "commentary.unbeaten_streak": {
+    "type": "descriptive",
+    "text": "{team} did not lose in the last {n|plural:match|matches}.",
+    "params": {
+      "team": "verbatim",
+      "n": "digits"
+    },
+    "sample": {
+      "team": "Bayern",
+      "n": 7
+    }
+  },
+  "commentary.no_goals_streak": {
+    "type": "descriptive",
+    "text": "{team} did not score in the last {n|plural:match|matches}.",
+    "params": {
+      "team": "verbatim",
+      "n": "digits"
+    },
+    "sample": {
+      "team": "Torino",
+      "n": 3
+    }
   },
   "commentary.home_record": {
     "type": "descriptive",
     "text": "At home this season, {team} won {w|plural:match|matches}. {team} drew {d|plural:match|matches}. {team} lost {l|plural:match|matches}.",
-    "params": { "team": "verbatim", "w": "digits", "d": "digits", "l": "digits" },
-    "sample": { "team": "Arsenal", "w": 8, "d": 4, "l": 2 }
+    "params": {
+      "team": "verbatim",
+      "w": "digits",
+      "d": "digits",
+      "l": "digits"
+    },
+    "sample": {
+      "team": "Arsenal",
+      "w": 8,
+      "d": 4,
+      "l": 2
+    }
+  },
+  "commentary.away_record": {
+    "type": "descriptive",
+    "text": "Away this season, {team} won {w|plural:match|matches}. {team} drew {d|plural:match|matches}. {team} lost {l|plural:match|matches}.",
+    "params": {
+      "team": "verbatim",
+      "w": "digits",
+      "d": "digits",
+      "l": "digits"
+    },
+    "sample": {
+      "team": "Arsenal",
+      "w": 5,
+      "d": 3,
+      "l": 6
+    }
   },
   "commentary.quote": {
     "type": "descriptive",
     "text": "The source is {provider}. ORACLE did not write this text.",
-    "params": { "provider": "verbatim" },
-    "sample": { "provider": "SportyBet" }
+    "params": {
+      "provider": "verbatim"
+    },
+    "sample": {
+      "provider": "SportyBet"
+    }
   },
-
   "caption.header": {
     "type": "descriptive",
     "text": "ORACLE has {n|plural:selection|selections} for {day}.",
-    "params": { "day": "verbatim", "n": "digits" },
-    "sample": { "day": "Friday 2 October 2026", "n": 14 }
+    "params": {
+      "day": "verbatim",
+      "n": "digits"
+    },
+    "sample": {
+      "day": "Friday 2 October 2026",
+      "n": 14
+    }
   },
   "caption.booking_code": {
     "type": "descriptive",
     "text": "The {ticket} booking code is {code}. The total odds are {odds|odds2}.",
-    "params": { "ticket": "verbatim", "code": "verbatim", "odds": "odds2" },
-    "sample": { "ticket": "Full Board", "code": "ABC123", "odds": 38.4 }
+    "params": {
+      "ticket": "verbatim",
+      "code": "verbatim",
+      "odds": "odds2"
+    },
+    "sample": {
+      "ticket": "Full Board",
+      "code": "ABC123",
+      "odds": 38.4
+    }
   },
   "caption.warning": {
     "type": "descriptive",
@@ -529,7 +860,6 @@
     "params": {},
     "sample": {}
   },
-
   "glossary.ev": {
     "type": "descriptive",
     "text": "Expected value (EV) is the average return for each unit of stake.",
@@ -593,6 +923,56 @@
   "glossary.h2h": {
     "type": "descriptive",
     "text": "Head-to-head (H2H) means the matches between the same teams.",
+    "params": {},
+    "sample": {}
+  },
+  "glossary.kickoff": {
+    "type": "descriptive",
+    "text": "Kickoff (KO) is the time the match starts.",
+    "params": {},
+    "sample": {}
+  },
+  "verdict.no_selection_not_analyzed": {
+    "type": "descriptive",
+    "text": "ORACLE did not select a market for this match. ORACLE did not analyze the match.",
+    "params": {},
+    "sample": {}
+  },
+  "verdict.no_selection_below_threshold": {
+    "type": "descriptive",
+    "text": "ORACLE did not select a market. No market met the limit for data and expected value.",
+    "params": {},
+    "sample": {}
+  },
+  "verdict.platform_unavailable": {
+    "type": "descriptive",
+    "text": "ORACLE did not use the other bookmakers. No bookmaker gave a price for this market. ORACLE does not make up a number.",
+    "params": {},
+    "sample": {}
+  },
+  "verdict.best_selection": {
+    "type": "descriptive",
+    "text": "The best selection is {market} at {odds|odds2}. The expected value (EV) is {ev|signed_pct1}.",
+    "params": {
+      "market": "verbatim",
+      "odds": "odds2",
+      "ev": "signed_pct1"
+    },
+    "sample": {
+      "market": "Double Chance X2",
+      "odds": 1.69,
+      "ev": 0.086
+    }
+  },
+  "verdict.pass": {
+    "type": "descriptive",
+    "text": "The value is high enough for ORACLE to use.",
+    "params": {},
+    "sample": {}
+  },
+  "clv.not_determinable": {
+    "type": "descriptive",
+    "text": "ORACLE cannot compare this price with the price at kickoff yet. The match does not start yet.",
     "params": {},
     "sample": {}
   }

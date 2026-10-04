@@ -148,7 +148,7 @@ export function formatDeliveryCaption(input: CaptionInput): string {
   const maxPicks = input.maxPicks ?? 39;
   const head =
     `ORACLE · ${formatCaptionDate(input.date)} · ${input.picks} picks (max ${maxPicks}) · ` +
-    `${input.valueCount} value · ${input.bankerCount} banker` +
+    `${input.valueCount} value · ${input.bankerCount} banker selection` +
     (input.pivotCount > 0 ? ` · ${input.pivotCount} AH-pivot` : "") +
     (input.singleEngine ? " · ⚠ single-engine day" : "");
 
@@ -194,7 +194,7 @@ export function formatNoBetCaption(input: {
 }): string {
   return (
     `ORACLE · ${formatCaptionDate(input.date)} · NO BET today ` +
-    `(${input.fixturesConsidered} considered, 0 cleared the bars) — ` +
+    `(${input.fixturesConsidered} considered, 0 cleared the minimum) — ` +
     `${input.nearMisses} near-misses inside`
   );
 }

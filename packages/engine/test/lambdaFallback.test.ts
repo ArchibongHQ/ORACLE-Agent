@@ -39,7 +39,15 @@ describe("computeLambdaFallback", () => {
       ou25PctA: 0.3,
     });
     expect(result?.basis).toBe("hit-rate");
-    expect(result?.label).toMatch(/hit-rate inversion \(F2\)/);
+    // [2026-10-04 STE] The label is reader-facing, so "hit-rate inversion" went to
+    // "the season Over/Under rate" - "hit-rate" is a compound outside the
+    // approved dictionary and this string reaches the report. The `basis` value
+    // above is deliberately NOT changed: it is the internal identifier this
+    // function's callers switch on, and W2 applies to prose, not to code.
+    // "(F2)" stays because it names which branch of the fallback produced the
+    // value, which is what this assertion is really about.
+    expect(result?.label).toMatch(/Over\/Under rate \(F2\)/);
+    expect(result?.label).not.toMatch(/hit-rate/);
     expect(result?.lambdas.mu).toBeGreaterThan(0);
   });
 
