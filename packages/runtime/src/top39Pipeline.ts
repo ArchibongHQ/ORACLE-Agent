@@ -77,6 +77,7 @@ import {
   type HarnessSample,
   loadHarnessChecklist,
   parseHarnessMode,
+  pythonTallySample,
   runValidationHarness,
 } from "./validationHarness.js";
 import { deviationRiskRows, type WebGateResult, webGateStatus } from "./webGate.js";
@@ -1130,27 +1131,47 @@ export async function runTop39Pipeline(
         divergenceSeated: false,
       };
     });
-    const samples: HarnessSample[] = deterministicSample(
-      [...rendererRows].sort((a, b) =>
-        `${(a as Record<string, unknown>).home}|${(a as Record<string, unknown>).away}`.localeCompare(
-          `${(b as Record<string, unknown>).home}|${(b as Record<string, unknown>).away}`
-        )
-      ),
-      5
-    ).map((c) => {
-      const cr = c as Record<string, unknown>;
-      const ev = eventByKey.get(`${norm(cr.home as string)}|${norm(cr.away as string)}`);
-      const detail = (ev as { detail?: unknown } | undefined)?.detail;
-      return {
-        key: `${cr.home}|${cr.away}`,
-        engine: countsOf(cr as unknown as IndexEvent),
-        rawStats: (detail ?? null) as Record<string, unknown> | null,
-        // [2026-10-03 overhaul X15] V-1 must apply the SAME plausibility screen
-        // as the engine, including its senior's-vs-youth/women carve-out. Absent
-        // ⇒ UNKNOWN ⇒ fail-open, never a guessed archetype.
-        league: (cr.league as string | undefined) ?? "",
-      };
-    });
+    // [2026-10-04 G] A PYTHON-decided board carries no family confluence
+    // counters; V-1 checks its C'/X' tally against the row's own block votes
+    // instead — on EVERY row (cheap), so one tampered row cannot hide outside a sample.
+    const samples: HarnessSample[] = pythonDecided
+      ? rendererRows.map((c, i) => {
+          const cr = c as Record<string, unknown>;
+          const k = `${norm(cr.home as string)}|${norm(cr.away as string)}`;
+          // Raw detail feeds the V-NULL recount — once per fixture, so a second
+          // row of the same fixture can never double-count a missing field.
+          const first =
+            rendererRows.findIndex((o) => {
+              const or = o as Record<string, unknown>;
+              return `${norm(or.home as string)}|${norm(or.away as string)}` === k;
+            }) === i;
+          const detail = (eventByKey.get(k) as { detail?: unknown } | undefined)?.detail;
+          return pythonTallySample(
+            cr,
+            first ? ((detail ?? null) as Record<string, unknown> | null) : null
+          );
+        })
+      : deterministicSample(
+          [...rendererRows].sort((a, b) =>
+            `${(a as Record<string, unknown>).home}|${(a as Record<string, unknown>).away}`.localeCompare(
+              `${(b as Record<string, unknown>).home}|${(b as Record<string, unknown>).away}`
+            )
+          ),
+          5
+        ).map((c) => {
+          const cr = c as Record<string, unknown>;
+          const ev = eventByKey.get(`${norm(cr.home as string)}|${norm(cr.away as string)}`);
+          const detail = (ev as { detail?: unknown } | undefined)?.detail;
+          return {
+            key: `${cr.home}|${cr.away}`,
+            engine: countsOf(cr as unknown as IndexEvent),
+            rawStats: (detail ?? null) as Record<string, unknown> | null,
+            // [2026-10-03 overhaul X15] V-1 must apply the SAME plausibility screen
+            // as the engine, including its senior's-vs-youth/women carve-out. Absent
+            // ⇒ UNKNOWN ⇒ fail-open, never a guessed archetype.
+            league: (cr.league as string | undefined) ?? "",
+          };
+        });
     harness = runValidationHarness({
       date,
       cutoffUtc: pipelineNow.toISOString(),
