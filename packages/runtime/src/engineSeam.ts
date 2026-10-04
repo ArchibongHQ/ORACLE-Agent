@@ -1,5 +1,6 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 
 /** [2026-10-03 P0 — engine-merge seam] Which engine decides the board.
  *
@@ -109,6 +110,9 @@ export interface EngineInputsFile {
   /** sha256 of the sidecar bytes, so a slate can name the exact capture it
    *  read — the reproducibility anchor for the golden replay. */
   sidecarSha256?: string;
+  /** [2026-10-04 F] Settled calibration-ledger count. Python's S6 stakes a
+   *  pivot at 0.25% until this reaches 50; absent, it assumed 0 forever. */
+  ledgerN?: number;
 }
 
 /** Pure (test seam): assemble the inputs document. Maps become plain objects
@@ -137,7 +141,56 @@ export function buildEngineInputs(
     ...(consensus ? { consensusByEvent: consensus } : {}),
     ...(args.lakeBaselines ? { lakeBaselines: args.lakeBaselines } : {}),
     ...(args.sidecarSha256 ? { sidecarSha256: args.sidecarSha256 } : {}),
+    ...(args.ledgerN != null ? { ledgerN: args.ledgerN } : {}),
   };
+}
+
+/** [2026-10-04 F] Settled records in the calibration ledger the worker's
+ *  resolve job writes (MemoryAdapter key `oracle_v2026_ledger` under
+ *  `<root>/.tmp/oracle-store`). win/loss/push only. Fail-open: absent or
+ *  malformed => undefined, so the inputs file omits it (Python defaults to 0)
+ *  rather than stating a count nobody measured. */
+export function readLedgerN(root: string): number | undefined {
+  const f = join(root, ".tmp", "oracle-store", "oracle_v2026_ledger.json");
+  if (!existsSync(f)) return undefined;
+  try {
+    const rows = JSON.parse(readFileSync(f, "utf8")) as unknown;
+    if (!Array.isArray(rows)) return undefined;
+    return rows.filter((r) => {
+      const o = (r as { outcome?: unknown } | null)?.outcome;
+      return o === "win" || o === "loss" || o === "push";
+    }).length;
+  } catch {
+    return undefined;
+  }
+}
+
+/** [2026-10-04 F] sha256 of the sidecar bytes handed to Python (relative paths
+ *  resolve against `root`). Unreadable => undefined (omitted, never guessed). */
+export function sidecarSha256(path: string, root: string): string | undefined {
+  try {
+    return createHash("sha256")
+      .update(readFileSync(isAbsolute(path) ? path : join(root, path)))
+      .digest("hex");
+  } catch {
+    return undefined;
+  }
+}
+
+/** [2026-10-04 F] The event ids the TS adapter treats as banned
+ *  (`oracleBetMarketSlate.ts`: the event's own flag OR the daily list), so the
+ *  Python engine drops exactly the fixtures TS drops. */
+export function engineBannedEventIds(
+  events: ReadonlyArray<{ eventId?: string | number | null; banned?: boolean }>,
+  isBanned: (eventId: string) => boolean
+): string[] {
+  const out: string[] = [];
+  for (const e of events) {
+    if (e.eventId == null || e.eventId === "") continue;
+    const id = String(e.eventId);
+    if (e.banned === true || isBanned(id)) out.push(id);
+  }
+  return out;
 }
 
 /** The row shape TS hands over. Deliberately loose on the news / platform
@@ -156,6 +209,7 @@ export interface EngineInputsArgs {
   consensusByEvent?: Map<string, { home?: number; draw?: number; away?: number }>;
   lakeBaselines?: Record<string, number>;
   sidecarSha256?: string;
+  ledgerN?: number;
 }
 
 /** Where the Python engine's inputs and slate live. Derived from the artifact

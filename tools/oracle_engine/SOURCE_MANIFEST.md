@@ -20,8 +20,8 @@ manifest being updated):
 
 - hygiene:  8cf024f40780997b
 - markets:  929f6be0a4bfe191
-- model:    c345b18959100f35
-- run:      de55544a33ce7394
+- model:    99504d4527920eea
+- run:      c649a94e1393248f
 - selftest: 626724d63e187690
 - signals:  94bffb734bc7954d
 - golden:   81e36be92d3b7841
@@ -29,20 +29,20 @@ manifest being updated):
 - rank_market:         c11ef0e96c0efb9e
 - manual_method_layer: 5c91abca7094b5a3
 - anchor:              0cfacf5ca79ea34f
-- evidence:            2c34ad72f95af51f
+- evidence:            add0dd8ede593b63
 - gates_protocol:     6aa95054be12437f
 - gates_policy:       b5e77144e9503f19
 - pivot:              a7c7ede24cdab41e
 - selection:          e7af7310b2227ac9
 - staking:            5db18aa1a551c3d2
-- report:             e38935a4c5a0e8f1
+- report:             2a70e494045c44c5
 - doctrine:           49670bee8f4bc6ff
 - shadow_fields:      08ddcf8a602f7623
 - analyst:             7ee6c537290e9e88
 - audit:               e511e112144ea919
 - market_map:          2adda73be8bd10d3
 - candidates:          f6c96475ec30405f
-- run:                 fd1f1361798e923a
+- run:                 c484cdd1879b6bea
 
 Changelog (post-merge edits reflected above):
 - 2026-10-04 (the **doctrine block** is wired into the evidence tally; `evidence` +

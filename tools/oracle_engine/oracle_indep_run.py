@@ -491,7 +491,13 @@ def analyze_fixture(ev: dict, now: datetime, keep_vetoed: bool = False) -> dict 
         for desc in keys:
             p_win, push = priced[desc]
             odds = odds_map[desc]
-            if push > MAX_PUSH:
+            # [2026-10-04 F] The legacy path still drops a leg with push > 10%
+            # (whole-line AH / totals, quarter totals). The one-engine path
+            # (keep_vetoed) keeps it as a vetoed entry carrying pPush, so the
+            # new push-aware gates (candidates.py ev_ship = (1-pPush)*(p*odds-1))
+            # re-judge it instead of it never being seen.
+            push_skip = push > MAX_PUSH
+            if push_skip and not keep_vetoed:
                 continue
             cond = p_win / max(1e-9, p_win + max(0.0, 1 - p_win - push)) if push > 0 else p_win
             f = fair[desc]
@@ -570,7 +576,12 @@ def analyze_fixture(ev: dict, now: datetime, keep_vetoed: bool = False) -> dict 
                 # which we deliberately leave on the table (owner policy).
                 "shippable": is_shippable_family(family),
             }
-            if notes:
+            if push_skip:
+                # Not counted in `vetoes`: the legacy digest never saw this leg.
+                entry["gates"] = notes + [f"legacy MAX_PUSH: push {push:.2f} > {MAX_PUSH:.2f}"]
+                entry["legacyPushSkip"] = True
+                vetoed_entries.append(entry)
+            elif notes:
                 vetoes += 1
                 if keep_vetoed:
                     vetoed_entries.append(entry)

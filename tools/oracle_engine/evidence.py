@@ -21,11 +21,25 @@ Pure functions, no I/O, no clock reads. Self-contained on purpose (local
 """
 from __future__ import annotations
 
+import math
 from typing import Any
 
 # --- tunables (all reviewed against the sidecar's units) -------------------
-OU_RATE_EDGE = 0.10          # over25 rate must clear 0.5 +/- this to vote
-GOALS_MARGIN = 0.30          # expected total must clear the line by this
+OU_RATE_EDGE = 0.10          # over-line rate must clear the line's BASE rate +/- this
+GOALS_MARGIN = 0.30          # floor of the line-aware margin (see _goals_margin)
+GOALS_MARGIN_PER_GOAL = 0.25  # margin grows with the line: max(0.30, 0.25*line)
+# [2026-10-04 F] Engine prior (== oracle_indep_model.LEAGUE_MU, kept local on
+# purpose, see the module doc). NOT the goals-vote reference any more: Poisson
+# at 2.65 says 74.2% / 49.4% of games go over 1.5 / 2.5, but the sidecar's own
+# team over/under blocks run hotter (review of PR #154).
+LEAGUE_MU_TOTAL = 2.65
+# [2026-10-04 F, review] EMPIRICAL base rates: the mean team over-line hit rate
+# across the 368 `stats.overunder.{home,away}` blocks of the committed golden
+# sidecar docs/evidence/golden/2026-10-02/sportybet_sidecar_2026-10-02.trimmed.json.gz
+# (224 events). Used when the run carries no per-league lake baseline.
+EMP_OVER_RATE = {1.5: 0.7691, 2.5: 0.5759, 3.5: 0.3574}
+_RATE_LINES = (1.5, 2.5, 3.5)
+_RATE_KEYS = {1.5: "over15_pct", 2.5: "over25_pct", 3.5: "over35_pct"}
 H2H_MIN_MEETINGS = 3
 H2H_WIN_SHARE_GAP = 0.25
 STANDINGS_MIN_PLAYED = 4      # a 2-game table is noise (plan §1.1: >=4 per side)
@@ -105,12 +119,106 @@ def _result_vote(adv_home: float | None, thr: float, claim: dict) -> int:
     return _signed(adv_home if side == "home" else -adv_home, thr, True, mult)
 
 
-def _over_vote(total: float | None, claim: dict, margin: float = GOALS_MARGIN) -> int:
+def _goals_margin(line: float) -> float:
+    """[2026-10-04 F] Line-aware margin: a flat 0.30 let an ordinary 2.6-goal
+    profile vote for Over 1.5 AND Over 3.5 alike; the bar now scales with the
+    line (1.5 -> 0.375, 2.5 -> 0.625, 3.5 -> 0.875)."""
+    return max(GOALS_MARGIN, GOALS_MARGIN_PER_GOAL * float(line))
+
+
+def _pk(k: int, mu: float) -> float:
+    return math.exp(-mu) * mu ** k / math.factorial(k)
+
+
+def _p_over_poisson(line: float, mu: float) -> float:
+    """Poisson P(over ``line``) at mean ``mu`` in the TS ``tLeg`` units
+    (oracleBetMarketEngine.ts marketProbFromLambda): a whole line's push counts
+    1/2, a quarter line is the average of its two half-stake legs -- the same
+    settlement ``oracle_indep_model.tot_ou`` prices. Continuous in the line."""
+    line = float(line)
+    frac = line - math.floor(line)
+    if abs(frac - 0.25) < 1e-9 or abs(frac - 0.75) < 1e-9:
+        return 0.5 * _p_over_poisson(line - 0.25, mu) + 0.5 * _p_over_poisson(line + 0.25, mu)
+    k = math.floor(line)
+    p_le = sum(_pk(i, mu) for i in range(k + 1))
+    if abs(frac) < 1e-9:                      # whole line: total == line pushes
+        return 1.0 - p_le + 0.5 * _pk(k, mu)
+    return 1.0 - p_le
+
+
+def _implied_mu(rate: float, line: float) -> float:
+    """The Poisson mean whose P(over ``line``) is ``rate`` (bisection)."""
+    rate = min(0.98, max(0.02, float(rate)))
+    lo, hi = 0.05, 10.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        if _p_over_poisson(line, mid) < rate:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2
+
+
+def _rate_mu(rates: dict, line: float) -> float | None:
+    """Implied mean for ``line`` from the over-rates at the NEAREST rate line(s)
+    (1.5/2.5/3.5; a tie such as 2.0 averages both neighbours). On a rate line
+    it reproduces that rate exactly; between them it moves continuously."""
+    avail = [x for x in _RATE_LINES if rates.get(x) is not None]
+    if not avail:
+        return None
+    d = min(abs(x - line) for x in avail)
+    near = [x for x in avail if abs(abs(x - line) - d) < 1e-9]
+    return sum(_implied_mu(rates[x], x) for x in near) / len(near)
+
+
+#: Mean match total implied by the empirical rates (~2.9): the "average fixture"
+#: a goals block's expected total must beat to back an Over.
+EMP_MU = sum(_implied_mu(r, x) for x, r in EMP_OVER_RATE.items()) / len(EMP_OVER_RATE)
+
+
+def base_over_rate(line: float, league_mu: float | None = None) -> float:
+    """[2026-10-04 F, review] P(over ``line``) for an average fixture, for ANY
+    line. Global: the empirical golden rates (exact on 1.5/2.5/3.5). With a
+    per-league lake mean: the same empirical shape scaled by league_mu/EMP_MU."""
+    mu = _rate_mu(EMP_OVER_RATE, float(line))
+    if league_mu:
+        mu *= float(league_mu) / EMP_MU
+    return _p_over_poisson(line, mu)
+
+
+def _league_mu(ev: dict) -> float | None:
+    """Per-league goals/game from the engine inputs' ``lakeBaselines``, stamped
+    on the event by run.py as ``leagueGoalsMu``. None => global empirical."""
+    v = _num((ev or {}).get("leagueGoalsMu"))
+    return v if v is not None and v > 0 else None
+
+
+def _goals_support(total: float, side: str, line: float, margin: float, mu: float) -> bool:
+    if side == "over":
+        return total - line >= margin and total >= mu
+    return line - total >= margin and total <= mu
+
+
+def _over_vote(total: float | None, claim: dict, margin: float | None = None,
+               mu: float | None = None) -> int:
+    """[2026-10-04 F, review] A block backs a goals side only if its expected
+    total clears the line by the line-aware margin AND sits on that side of the
+    league mean (``mu``; default the empirical EMP_MU) -- a 2.0-goal profile is
+    over the 1.5 line but below an average fixture, so it backs nothing. A
+    contradiction is exactly support for the opposite side, so Over and Under
+    votes are mirror images."""
     if total is None:
         return 0
-    over = claim["side"] == "over"
-    diff = total - claim["line"]
-    return _signed(diff if over else -diff, margin, True)
+    line = claim["line"]
+    m = _goals_margin(line) if margin is None else margin
+    ref = EMP_MU if mu is None else mu
+    side = claim["side"]
+    other = "under" if side == "over" else "over"
+    if _goals_support(total, side, line, m, ref):
+        return 1
+    if _goals_support(total, other, line, m, ref):
+        return -1
+    return 0
 
 
 def _btts_vote(rate_or_val: float | None, hi: float, lo: float, claim: dict) -> int:
@@ -135,15 +243,23 @@ def _b_ou(ev: dict, claim: dict) -> tuple[int, str | None]:
     if claim["kind"] != "goals":
         return 0, None
     ou = (ev.get("stats") or {}).get("overunder") or {}
-    key = {1.5: "over15_pct", 2.5: "over25_pct", 3.5: "over35_pct"}.get(claim["line"])
-    if key is None:
+    rates = {x: _mean([_num((ou.get("home") or {}).get(k)), _num((ou.get("away") or {}).get(k))])
+             for x, k in _RATE_KEYS.items()}
+    line = claim["line"]
+    mu_obs = _rate_mu(rates, line)
+    if mu_obs is None:
         return 0, None
-    rate = _mean([_num((ou.get("home") or {}).get(key)), _num((ou.get("away") or {}).get(key))])
-    if rate is None:
-        return 0, None
+    # [2026-10-04 F, review] every line is voted (no 1.5/2.5/3.5-only lookup):
+    # observed and base are both P(over line) in the same settlement units.
+    obs = _p_over_poisson(line, mu_obs)
+    base = base_over_rate(line, _league_mu(ev))
+    d = obs - base
     over = claim["side"] == "over"
-    d = rate - 0.5
-    return _signed(d if over else -d, OU_RATE_EDGE, True), f"{key} {rate:.0%}"
+    return _signed(d if over else -d, OU_RATE_EDGE, True), f"over{line:g} {obs:.0%} vs base {base:.0%}"
+
+
+def _mu_ref(ev: dict) -> float:
+    return _league_mu(ev) or EMP_MU
 
 
 def _norm(s: Any) -> str:
@@ -163,7 +279,7 @@ def _b_h2h(ev: dict, claim: dict) -> tuple[int, str | None]:
         return 0, None
     n = len(rows)
     if claim["kind"] == "goals":
-        return _over_vote(sum(h + a for _, h, a in rows) / n, claim), f"avg {sum(h + a for _, h, a in rows) / n:.2f} (n={n})"
+        return _over_vote(sum(h + a for _, h, a in rows) / n, claim, mu=_mu_ref(ev)), f"avg {sum(h + a for _, h, a in rows) / n:.2f} (n={n})"
     if claim["kind"] == "btts":
         rate = sum(1 for _, h, a in rows if h >= 1 and a >= 1) / n
         return _btts_vote(rate, 0.65, 0.35, claim), f"btts {rate:.0%} (n={n})"
@@ -205,7 +321,7 @@ def _b_standings(ev: dict, claim: dict) -> tuple[int, str | None]:
         if None in parts:
             return 0, None
         tot = (parts[0] + parts[3] + parts[2] + parts[1]) / 2
-        return _over_vote(tot, claim), f"table total {tot:.2f}"
+        return _over_vote(tot, claim, mu=_mu_ref(ev)), f"table total {tot:.2f}"
     return 0, None
 
 
@@ -244,7 +360,7 @@ def _b_xg(ev: dict, claim: dict) -> tuple[int, str | None]:
         return _result_vote((h[0] - h[1]) - (a[0] - a[1]), XG_NET_GAP, claim), f"xG net {h[0] - h[1]:+.2f} v {a[0] - a[1]:+.2f}"
     if claim["kind"] == "goals":
         tot = ((h[0] + a[1]) + (a[0] + h[1])) / 2
-        return _over_vote(tot, claim), f"xG total {tot:.2f}"
+        return _over_vote(tot, claim, mu=_mu_ref(ev)), f"xG total {tot:.2f}"
     return _btts_vote(min(h[0], a[0]), 1.1, 0.8, claim), f"min xGF {min(h[0], a[0]):.2f}"
 
 
@@ -273,7 +389,7 @@ def _b_venue(ev: dict, claim: dict) -> tuple[int, str | None]:
         return _result_vote(net, VENUE_NET_GAP, claim), f"venue net {net:+.2f} (n={len(h)}/{len(a)})"
     if claim["kind"] == "goals":
         tot = ((_avg(h, 0) + _avg(a, 1)) + (_avg(a, 0) + _avg(h, 1))) / 2
-        return _over_vote(tot, claim), f"venue total {tot:.2f}"
+        return _over_vote(tot, claim, mu=_mu_ref(ev)), f"venue total {tot:.2f}"
     both = min(_avg(h, 0), _avg(a, 0))
     return _btts_vote(both, 1.2, 0.8, claim), f"venue min GF {both:.2f}"
 
@@ -287,7 +403,7 @@ def _b_recent(ev: dict, claim: dict) -> tuple[int, str | None]:
         return _result_vote(net, RECENT_NET_GAP, claim), f"recent net {net:+.2f}"
     if claim["kind"] == "goals":
         tot = _mean([_avg(h, 0) + _avg(h, 1), _avg(a, 0) + _avg(a, 1)])
-        return _over_vote(tot, claim), f"recent total {tot:.2f}"
+        return _over_vote(tot, claim, mu=_mu_ref(ev)), f"recent total {tot:.2f}"
     rate = _mean([sum(1 for g, c in rows if g >= 1 and c >= 1) / len(rows) for rows in (h, a)])
     return _btts_vote(rate, 0.65, 0.35, claim), f"recent btts {rate:.0%}"
 

@@ -41,8 +41,11 @@ import { bindStakeGrade, gradeRow, strengthIndex, tallyScoreToCount } from "./co
 import { type CaptionSlip, formatDeliveryCaption, formatNoBetCaption } from "./deliveryCaption.js";
 import {
   buildEngineInputs,
+  engineBannedEventIds,
+  readLedgerN,
   resolveEngineMode,
   resolveEngineTimeoutMs,
+  sidecarSha256,
   writeEngineInputs,
 } from "./engineSeam.js";
 import { type AnalystMode, runEngineSlate, type SpawnFn } from "./engineSlate.js";
@@ -50,6 +53,7 @@ import { splitHtmlIntoParts, TELEGRAM_HTML_BUDGET_BYTES } from "./fixtureWorkboo
 import { buildGovernance } from "./governance.js";
 import {
   buildNewsByTeam,
+  isBannedEventId,
   loadLakeBaselines,
   loadPlatformByFixture,
   loadSportyBetIndex,
@@ -867,6 +871,12 @@ export async function runTop39Pipeline(
         platformByFixture: platformByFixture as unknown as Map<string, unknown[]>,
         consensusByEvent,
         lakeBaselines,
+        // [2026-10-04 F] Python read none of these three: pivots staked as if
+        // the ledger were empty, banned fixtures TS drops were priced, and the
+        // slate could not prove which capture it read.
+        ledgerN: readLedgerN(root),
+        bannedEventIds: engineBannedEventIds(index.events, isBannedEventId),
+        sidecarSha256: sidecarSha256(engineSidecarPath, root),
       },
       CONTRACT_VERSION
     )
