@@ -1,5 +1,5 @@
 """Tests for `tools/settle_daily.py` (plan §5 C1) — and, through it, for the
-grading contract `tools/oracle_audit/grading.py` publishes.
+grading contract `tools/settlement/grading.py` publishes.
 
 WHAT IS LOCKED HERE (and why each one is load-bearing)
 -----------------------------------------------------
@@ -50,8 +50,8 @@ if str(ROOT) not in sys.path:
 import pytest  # noqa: E402
 
 from tools import settle_daily as sd  # noqa: E402
-from tools.oracle_audit import families as fam  # noqa: E402
-from tools.oracle_audit import grading  # noqa: E402
+from tools.settlement import families as fam  # noqa: E402
+from tools.settlement import grading  # noqa: E402
 
 # ── the committed fixtures ─────────────────────────────────────────────────────
 

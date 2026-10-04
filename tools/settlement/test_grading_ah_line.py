@@ -18,7 +18,7 @@ if str(ROOT) not in sys.path:
 
 import pytest  # noqa: E402
 
-from tools.oracle_audit import grading  # noqa: E402
+from tools.settlement import grading  # noqa: E402
 from tools.oracle_engine import staking  # noqa: E402
 
 

@@ -50,7 +50,7 @@ from gismo and 7 from the sidecar is legible instead of invisible.
 
 GRADING
 -------
-`tools/oracle_audit/grading.py` does the arithmetic and is NOT reimplemented
+`tools/settlement/grading.py` does the arithmetic and is NOT reimplemented
 here. That module grades whole / half / quarter Asian handicaps and Asian totals
 correctly (`Over 2.25` at exactly 2 goals is a HALF-WIN, which the TS mirror
 `calibrationFeed.settlePick` grades as a push), plus DC, DNB, BTTS, goal bounds,
@@ -63,7 +63,7 @@ closing_odds, result, pnl, pivotedFrom, shadowUnder}` — plus `family`,
 `marketType`, `eventId`, `league`, `kickoffUtc`, `slipKinds`, `score`, `source`
 and `unsettleable_reason`.
 
-The row ALSO carries the aliases `tools/oracle_audit/settlement.py` documents
+The row ALSO carries the aliases `tools/settlement/settlement.py` documents
 (`model_prob`, `odds_publish`, `devig_prob`, `profit`, `ev`, `corr`), so a row
 written here is readable by `settlement.settled()`, `settlement.summary()`,
 `settlement.calibration()` and `tools/reliability_curves.py` with no translation
@@ -95,8 +95,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tools.oracle_audit import families as fam  # noqa: E402
-from tools.oracle_audit import grading  # noqa: E402
+from tools.settlement import families as fam  # noqa: E402
+from tools.settlement import grading  # noqa: E402
 
 #: The four booking codes (owner ruling R2). A slip kind this module does not
 #: know about is still settled leg-by-leg — it is named in the report as an

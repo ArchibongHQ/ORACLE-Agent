@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-LEDGER = ROOT / "tools" / "oracle_audit" / "data" / "settlement_2026-09-29.json"
+LEDGER = ROOT / "tools" / "settlement" / "data" / "settlement_2026-09-29.json"
 
 
 def main() -> int:
