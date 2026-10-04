@@ -1,0 +1,131 @@
+"""[2026-10-04] One tally per candidate: the lambdas a row is DISPLAYED with are
+the lambdas it was GATED with.
+
+`build_fixture` threads the fixture's lambdas into `score_candidate` (the
+doctrine block's A5 residual needs them), but the Under -> AH pivot scored its
+rungs with no lambdas. A pivot row therefore passed or failed the S1
+corroboration bar (C' >= 2, X' = 0) on one tally and carried another in its
+`tally` field. These tests pin the single-tally invariant at both layers: the
+pivot module itself, and the `build_fixture` wiring that feeds it.
+"""
+from __future__ import annotations
+
+from datetime import datetime
+
+from . import candidates as C
+from . import evidence as E
+from . import pivot as P
+from .test_pivot import HOME_STRONG, LA_ROCHE_LADDER, TRIGGER, _p_cover, la_roche
+
+# La Roche last-5 goals-for means: home 1.5, away 0.25. With these lambdas the
+# residual is persistent (R_H +0.8, R_A -0.75), so the doctrine block votes +1
+# for the home side — the lambdas CHANGE the tally, which is what makes the
+# consistency checks below able to fail.
+LAM = {"lam_h": 0.7, "lam_a": 1.0}
+
+
+def test_the_lambdas_actually_move_the_home_tally():
+    """Guard for the tests below: without this, 'consistent' could just mean
+    'the lambdas do nothing on this fixture'."""
+    claim = E.result_claim("home", "win")
+    without = E.score_candidate(la_roche(), claim)
+    with_ = E.score_candidate(la_roche(), claim, **LAM)
+    assert with_["c"] == without["c"] + 1
+
+
+def test_evaluate_rung_scores_with_the_lambdas_it_is_given():
+    rungs = P.ah_pivot_rungs("home", LA_ROCHE_LADDER)
+    assert rungs
+    for rung in rungs:
+        r = P.evaluate_rung(rung, la_roche(), _p_cover(2.0, 0.55), **LAM)
+        t = E.score_candidate(la_roche(), r["claim"], **LAM)
+        assert (r["c"], r["x"]) == (t["c"], t["x"]), rung
+
+
+def test_pivot_pick_tally_matches_the_lambda_tally():
+    """The shipped pivot pick's C'/X' are the lambda-aware tally, so the
+    corroboration gate and the displayed tally are the same numbers."""
+    picks = P.build_under_pivot_candidates(la_roche(), TRIGGER, HOME_STRONG,
+                                           LA_ROCHE_LADDER, _p_cover(2.0, 0.55), **LAM)
+    assert len(picks) == 1
+    pick = picks[0]
+    t = E.score_candidate(la_roche(), pick["claim"], **LAM)
+    assert (pick["c"], pick["x"]) == (t["c"], t["x"])
+
+
+def test_pivot_without_lambdas_keeps_its_old_tally():
+    """Lambdas are optional: a caller that passes none gets the 8-signal tally
+    it always had (doctrine abstains)."""
+    picks = P.build_under_pivot_candidates(la_roche(), TRIGGER, HOME_STRONG,
+                                           LA_ROCHE_LADDER, _p_cover(2.0, 0.55))
+    assert picks
+    t = E.score_candidate(la_roche(), picks[0]["claim"])
+    assert (picks[0]["c"], picks[0]["x"]) == (t["c"], t["x"])
+
+
+# --- the build_fixture wiring -------------------------------------------------------
+def _ah_market(spec: str, home: str, away: str) -> dict:
+    line = float(spec)
+    return {"id": "16", "name": "Handicap", "specifier": f"hcp={spec}",
+            "outcomes": [{"id": "1714", "desc": f"Home ({line:+g})", "odds": home},
+                         {"id": "1715", "desc": f"Away ({-line:+g})", "odds": away}]}
+
+
+def _event() -> dict:
+    ev = la_roche()
+    ev.update({
+        "eventId": "sr:match:42",
+        "league": "France National",
+        "kickoff_utc": "2026-10-05T14:00:00Z",
+        "odds": {"allMarkets": [
+            {"id": "1", "name": "1X2", "specifier": None, "outcomes": [
+                {"id": "1", "desc": "Home", "odds": "1.45"},
+                {"id": "2", "desc": "Draw", "odds": "4.20"},
+                {"id": "3", "desc": "Away", "odds": "7.50"}]},
+            _ah_market("0.5", "1.12", "6.0"),
+            _ah_market("0", "1.22", "4.0"),
+            _ah_market("-0.5", "2.05", "1.85"),
+            _ah_market("-1", "1.95", "1.85"),
+            _ah_market("-1.5", "2.90", "1.40"),
+        ]},
+    })
+    return ev
+
+
+def _analysis() -> dict:
+    import math
+    pmf = lambda k, l: math.exp(-l) * l ** k / math.factorial(k)  # noqa: E731
+    ft = {(h, a): pmf(h, 3.0) * pmf(a, 0.3) for h in range(10) for a in range(10)}
+    return {
+        "candidates": [{"marketId": "16", "specifier": "hcp=-0.5", "marketName": "Handicap",
+                        "selection": "Home (-0.5)", "bookOdds": "2.05", "modelProb": 0.70}],
+        "model": {"res": [0.70, 0.18, 0.12], "ft": ft, "o25": 0.35, "hasRealXg": False,
+                  "mu": 2.2, "lh": LAM["lam_h"], "la": LAM["lam_a"]},
+    }
+
+
+def test_build_fixture_threads_the_model_lambdas_into_every_tally(monkeypatch):
+    """Every `score_candidate` call `build_fixture` makes — the candidate tally
+    AND the pivot path — carries the model's lambdas."""
+    seen: list[tuple] = []
+    real = E.score_candidate
+
+    def spy(ev, claim, **kw):
+        seen.append((claim.get("kind"), kw.get("lam_h"), kw.get("lam_a")))
+        return real(ev, claim, **kw)
+
+    monkeypatch.setattr(C, "score_candidate", spy)
+    monkeypatch.setattr(P, "score_candidate", spy)
+    C.build_fixture(_event(), _analysis(), now=datetime(2026, 10, 4, 9, 0))
+    assert seen, "build_fixture made no tally calls"
+    missing = [s for s in seen if (s[1], s[2]) != (LAM["lam_h"], LAM["lam_a"])]
+    assert not missing, f"tally calls without the model lambdas: {missing}"
+
+
+def test_build_fixture_pivot_rows_gate_on_the_tally_they_display():
+    out = C.build_fixture(_event(), _analysis(), now=datetime(2026, 10, 4, 9, 0))
+    rows = out.get("candidates") or []
+    assert rows
+    for r in rows:
+        assert (r["c"], r["x"]) == (r["tally"]["c"], r["tally"]["x"]), (
+            r["market_type"], r.get("is_pivot"))
