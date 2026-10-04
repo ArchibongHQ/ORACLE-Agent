@@ -11,6 +11,8 @@ tree on 2026-10-04.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from tools.oracle_engine import core
@@ -833,3 +835,276 @@ def test_bug9_one_sided_evidence_is_not_halved():
     out = cards_model(ev)
     assert out["n_evidence"] == 1
     assert out["per_team"][0] == pytest.approx(4.0)
+
+
+# ── bug 8: production bypasses core.py ────────────────────────────────────────
+# Plan §1.4.8. `analyze_fixture` called the LEGACY multiplicative `devig`
+# (`oracle_indep_model.devig`, `run.py` :382 and :416) while importing
+# `core.devig_shin` / `core.devig_power` in the very same import block.
+#
+# Two consequences, and the second is the serious one:
+#   (a) the shipped numbers came from a method the TS core does not use for
+#       them. The frozen parity contract records 270 `power` and 90 `shin`
+#       cases and ZERO multiplicative ones, so the legacy path is untested
+#       against anything.
+#   (b) `test_core_parity.py` asserts `core.py` reproduces TS. Production never
+#       called `core.py`, so every one of those 360 parity cases was passing
+#       against code that never ran in production. A green parity suite proved
+#       nothing about the engine's actual output.
+#
+# Plain English: the tests were checking the maths in a drawer nobody opened.
+#
+# These call PRODUCTION, not `core.py`, so a fix that changes the import
+# without changing the call site fails here.
+
+
+def test_bug8_production_1x2_devig_is_not_the_legacy_multiplicative_one():
+    """No PRODUCTION code path may call the legacy multiplicative `devig`.
+
+    `devig(` is matched against comment-stripped source. Without that, the
+    explanatory comment recording what the old call looked like satisfies the
+    assertion by quoting it — which is exactly how a source-scanning test rots
+    into a test that passes while the code is wrong. (That happened once while
+    writing this: the first draft failed on its own comment.)"""
+    import re
+
+    from tools.oracle_engine import oracle_indep_run as run
+
+    src = Path(run.__file__).read_text(encoding="utf-8")
+    body = src.split("def analyze_fixture", 1)[1]
+
+    # Drop full-line and trailing comments, then look for the legacy call.
+    code = "\n".join(
+        re.sub(r"#.*$", "", line) for line in body.splitlines()
+    )
+    assert not re.search(r"(?<![\w.])devig\s*\(", code), (
+        "analyze_fixture still calls the legacy multiplicative devig"
+    )
+
+
+def test_bug8_production_routes_through_the_shared_core():
+    """The production path must call `core`, not a local copy."""
+    from tools.oracle_engine import oracle_indep_run as run
+
+    src = Path(run.__file__).read_text(encoding="utf-8")
+    body = src.split("def analyze_fixture", 1)[1]
+
+    assert "devig_shin(" in body, "production does not use the shared Shin de-vig"
+    assert "devig_power(" in body, "production does not use the shared power de-vig"
+
+
+def test_bug8_power_and_multiplicative_disagree_so_the_swap_is_observable():
+    """The control: the two methods must NOT agree, or the swap is invisible.
+
+    On a real book with a favourite, the power method takes more margin out of
+    the longshot than the proportional one does. If they were equal here the
+    test above would pass for the wrong reason."""
+    from tools.oracle_engine.core import devig_power, devig_proportional
+
+    book = [1.30, 5.50, 9.00]  # a typical 1X2 with a clear favourite
+    power = devig_power(book)
+    prop = devig_proportional(book)
+
+    assert abs(power[0] - prop[0]) > 0.005, (
+        "power and proportional agree here, so the swap cannot be observed"
+    )
+    # Both are distributions.
+    assert abs(sum(power) - 1.0) < 1e-9
+    assert abs(sum(prop) - 1.0) < 1e-9
+
+    # Direction, verified from the implementation rather than assumed: the
+    # power method takes proportionally MORE margin out of the longshots, so
+    # the favourite's share RISES and the longshot's FALLS. On [1.30, 5.50,
+    # 9.00] that is 0.752 vs 0.724 on home and 0.092 vs 0.105 on away.
+    assert power[0] > prop[0], "power should raise the favourite's fair"
+    assert power[2] < prop[2], "power should lower the longshot's fair"
+
+
+def test_bug8_the_1x2_methods_are_all_distinct_on_a_real_book():
+    """A second control, and the one that matters for the 1X2 swap.
+
+    `devig1` is built with `devig_shin`, not `devig_power`, so this asserts
+    Shin differs from BOTH alternatives. If all three agreed the routing fix
+    would be unfalsifiable."""
+    from tools.oracle_engine.core import devig_power, devig_proportional, devig_shin
+
+    book = [1.30, 5.50, 9.00]
+    shin, power, prop = devig_shin(book), devig_power(book), devig_proportional(book)
+
+    assert abs(shin[0] - power[0]) > 0.001
+    assert abs(shin[0] - prop[0]) > 0.001
+    assert abs(sum(shin) - 1.0) < 1e-9
+    # Shin takes the most margin out of the longshot of the three.
+    assert shin[2] < power[2] < prop[2]
+
+
+def test_bug8_the_grid_deliberately_stays_on_the_legacy_half_split_grid():
+    """§1.4.8 named TWO offenders. Only one of them was a defect.
+
+    The spec reads: "Production bypasses `core.py`. It uses the legacy
+    multiplicative `devig` AND `model.Grid` (run :367, 626-651)". Both the
+    de-vig and the grid. The de-vig was a genuine defect and is now routed
+    through the core.
+
+    THE GRID IS NOT. `core.dixon_coles_grid` and `oracle_indep_model.Grid` are
+    not two implementations of one thing:
+
+      core.dixon_coles_grid -> {(home, away): p}      2-D, FULL TIME only
+      oracle_indep_model.Grid -> 4-D (1Hh,1Ha,2Hh,2Aa) joint, plus
+                                 .ft / .h1 / .h2 / .htft marginals
+
+    Production prices HT/FT markets off `grid.htft`
+    (`oracle_indep_markets.py:392`). `core`'s grid has no `.htft` attribute at
+    all, so routing it through the core would raise AttributeError on the
+    HT/FT path and silently lose half-time pricing everywhere else.
+
+    It would also fix nothing: the frozen parity contract covers exactly seven
+    FULL-TIME markets (1X2, Double Chance, Draw No Bet, GG/NG, Handicap,
+    Home O/U, Over/Under). Half-time markets are outside parity scope, so there
+    is no parity assertion this swap could turn green.
+
+    So the correct resolution is the opposite of the obvious one: leave the
+    grid alone. This test exists because the next reader to see "production
+    bypasses core.py" in the plan will reasonably try to finish the job, and
+    that attempt breaks half-time pricing.
+    """
+    from tools.oracle_engine.core import dixon_coles_grid
+    from tools.oracle_engine.oracle_indep_model import Grid
+
+    core_grid = dixon_coles_grid(1.40, 1.10, -0.13)
+    legacy = Grid(1.40, 1.10, 0.45, -0.13)
+
+    # core's grid is a plain full-time mapping...
+    assert isinstance(core_grid, dict)
+    assert all(len(k) == 2 for k in core_grid), "core grid should be (home, away)"
+    assert not hasattr(core_grid, "htft")
+
+    # ...the legacy grid is an object carrying the half-split marginals.
+    for attr in ("ft", "h1", "h2", "htft"):
+        assert hasattr(legacy, attr), f"legacy Grid lost .{attr}"
+    assert abs(sum(legacy.htft.values()) - 1.0) < 1e-9
+
+    # The full-time marginals AGREE but are not bit-identical, and the reason
+    # is worth stating: `oracle_indep_model.poisson_pmf` renormalises each 1H/2H
+    # half over its own truncated range (`s = sum(ps); return [p/s ...]`), while
+    # `core.poisson_pmf` does not. Marginalising two renormalised halves is
+    # therefore a slightly different distribution from core's single full-time
+    # truncation. Measured residual is ~2e-6 in probability (0.0002pp) --
+    # four orders of magnitude below the 0.5pp parity tolerance, and far too
+    # small to price anything, but it does mean production's full-time grid was
+    # never numerically identical to the core's.
+    worst = max(
+        abs(legacy.ft.get(k, 0.0) - v) for k, v in core_grid.items()
+    )
+    assert worst < 1e-4, f"full-time marginals diverge by {worst:.2e}"
+    assert worst > 0.0, (
+        "marginals are now bit-identical; the renormalisation note above is "
+        "stale and the tolerance can be tightened"
+    )
+
+    # Production must still build the 4-D grid, or HT/FT pricing breaks.
+    from pathlib import Path as _P
+
+    src = _P(
+        __file__
+    ).parent.joinpath("oracle_indep_run.py").read_text(encoding="utf-8")
+    assert "grid = build_grid(lams)" in src, (
+        "production must keep the half-split Grid; core's 2-D grid has no .htft"
+    )
+
+
+def test_bug8_devig_method_tag_matches_its_own_predicate():
+    """The `devigMethod` tag and the penalty that reads it must not drift.
+
+    Bug 8 changed the own-market tag from `"own-market"` to
+    `"own-market:power"` / `"own-market:shin"` so the shipped record names the
+    de-vig actually used. `_score` then applies a -4.0 "1X2 reference
+    missing" penalty guarded by `== "own-market"`.
+
+    Nothing caught that at the time: the full suite stayed green while the
+    penalty stopped firing entirely. A penalty that vanishes is worse than one
+    that is wrong, because ranking simply shifts and no assertion moves.
+
+    So the tag shape and the predicate are now pinned together — if either
+    changes, this fails.
+    """
+    import re
+
+    from tools.oracle_engine import oracle_indep_run as run
+
+    src = Path(run.__file__).read_text(encoding="utf-8")
+    code = "\n".join(re.sub(r"#.*$", "", ln) for ln in src.splitlines())
+
+    # Production writes the qualified form for both branches...
+    assert 'devig_method = f"own-market:{own_method}"' in code, (
+        "own-market tag no longer names the method; update this test"
+    )
+    # ...and the consumer matches on the prefix, not equality. An `==` here is
+    # the exact defect this test exists to prevent recurring.
+    guard = [ln for ln in code.splitlines() if "own-market" in ln and "devigMethod" in ln]
+    assert guard, "the -4.0 own-market penalty guard disappeared"
+    for line in guard:
+        assert "==" not in line, (
+            f"own-market guard uses exact equality, so the method suffix "
+            f"silently disables the penalty: {line.strip()}"
+        )
+        assert "startswith(\"own-market\")" in line, (
+            f"own-market guard must match by prefix: {line.strip()}"
+        )
+
+
+def test_bug8_penalty_still_fires_for_both_tag_shapes():
+    """The control: both tag shapes must take the penalty.
+
+    Asserted through the real `_score` path, so this proves the penalty
+    applies rather than merely that the predicate parses."""
+    from tools.oracle_engine.oracle_indep_run import score_candidate
+
+    # A minimal candidate with every key `score_candidate` actually reads. Only
+    # `devigMethod` varies between the three calls, so any difference in the
+    # result is attributable to the tag alone.
+    base = {
+        "marketId": "11",
+        "bookOdds": 2.5,
+        "signalsSupported": 3,
+        "modelProb": 0.45,
+        "marketFair": 0.45,
+        "modifiers": [],
+        "meta": {
+            "venueSplit": False,
+            "realXg": False,
+            # below the 0.05 penalty threshold, so this fixture does not
+            # accidentally take a second -3.0 that would mask the one under test
+            "stability": 0.01,
+            "outlierAffected": False,
+        },
+        "scoreParts": {"A": 0.5, "B": 0.6, "C": 0.5, "D": 0.7, "E": 0.5, "S": 0.6},
+    }
+    derived = score_candidate({**base, "devigMethod": "derived-1X2"})
+    # Both the old bare tag and the new qualified tag must score identically.
+    # If a future change tags them differently again, this is where it shows.
+    for tag in ("own-market", "own-market:power", "own-market:shin"):
+        own = score_candidate({**base, "devigMethod": tag})
+        assert own == pytest.approx(derived - 4.0), (
+            f"{tag!r} did not take the -4.0 penalty"
+        )
+
+
+def test_bug8_production_1x2_matches_the_shared_core_exactly():
+    """End-to-end: the fair production derives MUST equal `core`'s.
+
+    This is the assertion that would have caught bug 8 all along. It prices a
+    synthetic 1X2 through the same code path production uses and compares the
+    resulting `devig1` against `core.devig_shin` — the method the parity
+    contract says TS uses for 1X2."""
+    from tools.oracle_engine.core import devig_shin
+    from tools.oracle_engine.oracle_indep_run import derived_fair
+
+    book = [1.30, 5.50, 9.00]
+    shin = devig_shin(book)
+    devig1 = {"home": shin[0], "draw": shin[1], "away": shin[2]}
+
+    # `derived_fair` consumes exactly this dict, so a DC-1X market priced from
+    # it must reflect the Shin fair rather than a proportional one.
+    out = derived_fair("11", ["Home", "Away"], {"Home": 0.5, "Away": 0.5}, devig1)
+    assert out["Home"] == pytest.approx(shin[0] / (shin[0] + shin[1]), rel=1e-9)

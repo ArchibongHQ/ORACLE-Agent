@@ -21,7 +21,7 @@ manifest being updated):
 - hygiene:  8cf024f40780997b
 - markets:  1b5dd59b25ac1a1f
 - model:    10d4c9b956556078
-- run:      00bfd820e8edc403
+- run:      09d50c337001e303
 - selftest: 626724d63e187690
 - signals:  084e805eae8f514b
 - golden:   446befccf09884c4
@@ -40,6 +40,68 @@ manifest being updated):
 - shadow_fields:      08ddcf8a602f7623
 
 Changelog (post-merge edits reflected above):
+- 2026-10-04 (engine-merge **P1**, §1.4 bug 8 — "production bypasses core.py").
+  Red test first in `test_fixes_devig.py`; watched fail with
+  `AssertionError: analyze_fixture still calls the legacy multiplicative devig`.
+  - Both de-vig call sites in `analyze_fixture` routed through the shared
+    `core.py`, replacing the legacy `oracle_indep_model.devig`:
+    * `was :382` — the 1X2 reference (`devig1`) is now `core.devig_shin`,
+      the 1X2 default the TS core uses and the method `parity_cases.json`
+      records for every three-way book. This dictionary feeds `derived_fair`,
+      so the old error propagated into every DC-1X and no-bet fair.
+    * `was :416` — the own-market fair is now `core.devig_power` for a
+      two-way book, `core.devig_shin` for three, matching the shape rule the
+      frozen contract records (270 power / 90 shin / 0 multiplicative).
+      `DevigInputError` now DROPS the market rather than normalising garbage,
+      consistent with how `_shrink` already treats an unusable book.
+  - **Why this was the worst of the nine.** `test_core_parity.py` asserts
+    `core.py` reproduces TS across 360 frozen cases. Production never called
+    `core.py`, so every one of those assertions was checking code that never
+    ran — the tests were validating the maths in a drawer nobody opened. A
+    green parity suite proved nothing about the engine's actual output.
+  - `devig` removed from `run.py`'s imports. It and `model.Grid` stay
+    importable from their own modules (`oracle_indep_selftest.py` and older
+    parity fixtures reference them); what matters is that no PRODUCTION path
+    reaches for them, which `test_fixes_devig.py::test_bug8_*` now pins.
+  - `test_bug8_*` asserts against comment-stripped source, because the first
+    draft of that test was satisfied by the very comment recording the old
+    call — a source-scanning test that rots into passing while the code is
+    wrong.
+  - `run` hash recalculated above.
+  - **Follow-on caught during review, not by any test.** Changing the own-market
+    tag to `own-market:<method>` collided with a consumer that compared the tag
+    for EQUALITY: `score_candidate`'s -4.0 "1X2 reference missing" penalty on
+    market ids 10-13. An exact match would have stopped firing and silently
+    deleted the penalty — the full suite stayed green because a vanishing
+    penalty only shifts ranking, no assertion moves. The guard is now a
+    `startswith("own-market")` prefix test, and two tests pin the tag shape to
+    its own predicate. Both were mutation-checked: reverting the guard to exact
+    equality fails them (2 failed, 36 passed); restored, 38 pass.
+  - `run` hash recalculated again after the guard fix.
+  - **`/gstack-review` follow-up: §1.4.8 named TWO offenders; only one was a
+    defect.** The plan reads "Production bypasses `core.py`. It uses the legacy
+    multiplicative `devig` AND `model.Grid`". The de-vig was a real defect and
+    is fixed. THE GRID IS NOT, and routing it through the core would be a
+    REGRESSION:
+    * `core.dixon_coles_grid` -> `{(home, away): p}`, 2-D, full time only.
+    * `oracle_indep_model.Grid` -> 4-D (1Hh, 1Ha, 2Hh, 2Aa) joint carrying
+      `.ft` / `.h1` / `.h2` / `.htft` marginals.
+    * Production prices HT/FT markets off `grid.htft`
+      (`oracle_indep_markets.py:392`). core's grid has no `.htft`, so the swap
+      raises `AttributeError` on that path.
+    * It would also turn nothing green: the frozen parity contract covers seven
+      FULL-TIME markets only (1X2, Double Chance, Draw No Bet, GG/NG, Handicap,
+      Home O/U, Over/Under). Half-time sits outside parity scope entirely.
+    Left alone deliberately, and pinned by
+    `test_bug8_the_grid_deliberately_stays_on_the_legacy_half_split_grid` so the
+    next reader to see "production bypasses core.py" does not "finish the job".
+  - **Numerical finding from that review.** The two grids' FULL-TIME marginals
+    agree to ~2e-6 (0.0002pp) but are NOT bit-identical, because
+    `oracle_indep_model.poisson_pmf` renormalises each half over its own
+    truncated range while `core.poisson_pmf` does not. Four orders of magnitude
+    under the 0.5pp parity tolerance and far too small to price anything, but
+    it does mean production's full-time grid was never numerically identical to
+    the core's. Recorded rather than silently tolerated.
 - 2026-10-04 (engine-merge **P1**, §1.4 bugs 4, 5, 6, 7, 9). Each written
   as a **red test first** in `test_fixes_devig.py` and watched fail. Together
   these are the "model reads fields it does not understand" cluster — five
