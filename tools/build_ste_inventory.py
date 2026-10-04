@@ -547,7 +547,16 @@ def main():
     w("")
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text("\n".join(lines), encoding="utf-8")
+    # newline="\n" is load-bearing. Path.write_text opens in text mode with the
+    # platform's default newline translation, so on Windows every "\n" became
+    # "\r\n" and the generated file was byte-different from the LF blob git
+    # stores - while still comparing equal on the Windows machine that produced
+    # it. The byte-comparison test in tools/test_ste_inventory.py then passed
+    # locally and failed on the Linux runner, and because the test is gated on
+    # file mtimes it only ran on the runner, where checkout ordering made an
+    # input newer than this document. Pinning the newline makes the output
+    # byte-identical on every platform and keeps that comparison meaningful.
+    OUT.write_text("\n".join(lines), encoding="utf-8", newline="\n")
     print(f"wrote {OUT} ({len(lines)} lines)")
     print("engine/pattern sites:", len(engine_sites))
     print("renderer blocks:", len(renderer_rows))

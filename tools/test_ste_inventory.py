@@ -152,25 +152,19 @@ def test_the_renderer_blocks_are_not_all_todo():
 
 
 def test_regenerating_reproduces_the_committed_file():
-    """The committed copy is never older than the source it was built from.
+    """The committed copy is byte-identical to what the generator produces now.
 
-    Skipped when the generator and its inputs are all older than the document,
-    so this costs nothing on a quiet tree and catches the case that matters: a
-    new prose site added to the engine with the inventory left behind.
+    This used to short-circuit on file mtimes - "if no input is newer than the
+    document, it is already current" - which made the check's outcome depend on
+    filesystem timestamps rather than on content. On a Windows dev box the
+    document was regenerated last, so the mtime gate returned early and the
+    comparison never ran; on the Linux runner, `actions/checkout` wrote the
+    engine after the document, the gate opened, and the byte comparison failed
+    on line endings. A freshness check that only sometimes checks is not a
+    freshness check, so the comparison now always runs. It costs well under a
+    second, which is the right price for a test that means the same thing on
+    every machine.
     """
-    doc_mtime = INVENTORY.stat().st_mtime
-    inputs = [GENERATOR, REPO / "packages/engine/src/report/ste/phrasebook.json"]
-    for rel in (
-        "tools/build_ste_inventory.py",
-        "packages/engine/src/marketsV3/oracleBetMarketEngine.ts",
-        "packages/engine/src/marketsV3/familyLadder.ts",
-        "packages/runtime/src/reportPatterns.ts",
-    ):
-        inputs.append(REPO / rel)
-    newest = max(p.stat().st_mtime for p in inputs if p.is_file())
-    if newest <= doc_mtime:
-        return  # the document is already current
-
     before = INVENTORY.read_bytes()
     subprocess.run(
         [sys.executable, str(GENERATOR)], cwd=REPO, check=True, capture_output=True

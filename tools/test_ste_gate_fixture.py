@@ -25,6 +25,8 @@ import json
 import pathlib
 import sys
 
+import pytest
+
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
@@ -93,10 +95,19 @@ def test_the_fixture_still_lints_the_whole_report():
     """
     fixture = _fixture()
     whole = _whole_report()
-    assert whole is not None, (
-        "the untrimmed report is not on disk, so the trim cannot be checked. "
-        "Rebuild: pnpm replay:golden"
-    )
+    if whole is None:
+        # `_whole_report()` returns None precisely for this case: the untrimmed
+        # report lives under `.tmp/`, which is gitignored, so it exists on a
+        # machine that has run `pnpm replay:golden` and nowhere else. Asserting
+        # it is present made this fail on every clean checkout - CI included -
+        # while `_whole_report`'s own signature already said absence was
+        # expected. The cross-check needs both documents, so it is skipped, and
+        # the sibling tests above still run because they read only the
+        # committed fixture.
+        pytest.skip(
+            "the untrimmed report is not on disk, so the trim cannot be "
+            "cross-checked here; run `pnpm replay:golden` to exercise it"
+        )
 
     wl = load_wordlists()
     trimmed_html = gzip.open(fixture, "rt", encoding="utf-8").read()

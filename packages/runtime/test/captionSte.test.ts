@@ -118,7 +118,9 @@ const SAMPLE = {
   valueCount: 3,
   bankerCount: 1,
   pivotCount: 2,
-  slips: [{ kind: "full-board", label: "Full board", legs: [], combinedOdds: 38.4, code: "ABC123" }],
+  slips: [
+    { kind: "full-board", label: "Full board", legs: [], combinedOdds: 38.4, code: "ABC123" },
+  ],
   bestValue: {
     fixture: "Bray Wanderers v Cobh Ramblers",
     market: "Over 2.5 Goals",
@@ -152,8 +154,10 @@ const W1_ALLOWED = new Set(["v", "alerts", "yesterday", "today", "near-misses"])
  *  the reader's phone and the plan lists both as defects, with no exemption. */
 function assertNoJargonOrAbbreviations(findings: Finding[]): void {
   expect(
-    findings.filter((f) => f.rule === "J1" || f.rule === "N1").map((f) => `${f.rule}: ${f.message}`),
-    "banned jargon or an unexpanded abbreviation reached the reader",
+    findings
+      .filter((f) => f.rule === "J1" || f.rule === "N1")
+      .map((f) => `${f.rule}: ${f.message}`),
+    "banned jargon or an unexpanded abbreviation reached the reader"
   ).toEqual([]);
 }
 
@@ -164,7 +168,7 @@ function assertNoNewUnapprovedWords(findings: Finding[]): void {
     .filter((word) => !W1_ALLOWED.has(word));
   expect(
     [...new Set(unexpected)],
-    `a word outside W1_ALLOWED reached the caption; add it to the wordlist or to W1_ALLOWED with a reason`,
+    `a word outside W1_ALLOWED reached the caption; add it to the wordlist or to W1_ALLOWED with a reason`
   ).toEqual([]);
 }
 
