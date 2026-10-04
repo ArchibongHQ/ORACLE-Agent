@@ -2,8 +2,8 @@
 
 Fits the per-league rho that `tools/oracle_engine/oracle_indep_model.py`
 consumes from `RHO_BY_LEAGUE`, from ORACLE's OWN settled ledger
-(`tools/oracle_audit/data/settlement_*.json`, row schema documented in
-`tools/oracle_audit/settlement.py`'s header: date, fixture, league, market,
+(`tools/settlement/data/settlement_*.json`, row schema documented in
+`tools/settlement/settlement.py`'s header: date, fixture, league, market,
 odds_publish, model_prob, devig_prob, ev, corr, result in {W,L,P,V,U},
 profit, plus the `score` and `source` keys owner-graded ledgers carry).
 
@@ -77,12 +77,12 @@ RHO_HI = 0.02
 #: cannot change which cells are corrected.
 KMAX = 10
 
-LEDGER_GLOB = "oracle_audit/data/settlement_*.json"
+LEDGER_GLOB = "settlement/data/settlement_*.json"
 DEFAULT_OUT = ".tmp/oracle_engine/rho_by_league_fit.json"
 
 #: A settled ledger row: the bet resolved. U (unsettled) and V (void) rows
 #: prove nothing about the result and are excluded (same rule as
-#: oracle_audit/settlement.py's `settled`, widened to include a push).
+#: settlement/settlement.py's `settled`, widened to include a push).
 SETTLED_RESULTS = ("W", "L", "P", "D")
 _UNSETTLED_RESULTS = ("U", "V")
 

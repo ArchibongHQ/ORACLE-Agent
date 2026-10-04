@@ -52,7 +52,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tools.oracle_audit import settlement  # noqa: E402
+from tools.settlement import settlement  # noqa: E402
 from tools import reliability_curves as rc  # noqa: E402
 
 import pytest  # noqa: E402
