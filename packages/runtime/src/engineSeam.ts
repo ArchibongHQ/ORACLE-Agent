@@ -7,13 +7,16 @@ import { isAbsolute, join } from "node:path";
  *  THE THREE MODES (plan §4.2):
  *   - `ts`      — the legacy TS engine decides; Python is not spawned. The
  *                 hermetic mode (the golden replay pins it explicitly).
- *   - `shadow`  — DEFAULT since P8 (2026-10-04). TS decides; the Python engine
+ *   - `shadow`  — TS decides (the default P8 → P9; 2026-10-04 until the cutover); the Python engine
  *                 runs and writes `shadow_diff_{date}.json`. Informational
  *                 only, never a veto, so a full day of divergence is visible
  *                 BEFORE anyone flips to `python`.
- *   - `python`  — Python decides and writes the slate; TS validates it against
- *                 `contract/slate.schema.json` and falls back to its own board
- *                 on any violation. Flipped by the P9 cutover.
+ *   - `python`  — DEFAULT since the P9 cutover (2026-10-04, owner rule: golden
+ *                 acceptance green on 10-02 AND 10-03 and the validation harness
+ *                 accepts Python boards). Python decides and writes the slate;
+ *                 TS validates it against `contract/slate.schema.json` and falls
+ *                 back to its own board on any violation (a stamped fallback).
+ *                 Set ORACLE_ENGINE=shadow|ts to roll back without a rebuild.
  *
  *  Plain English: which program picks the bets. The switch is a setting, not a
  *  rewrite, and there is always a working answer if the new one fails.
@@ -75,7 +78,7 @@ export function resolveEngineMode(env: NodeJS.ProcessEnv = process.env): {
     if (v === "shadow") return { mode: "shadow", source: `${LEGACY_ENGINE_MODE_ENV}=shadow` };
     return { mode: "ts", source: `${LEGACY_ENGINE_MODE_ENV}=off` };
   }
-  return { mode: "shadow", source: `${ENGINE_MODE_ENV} unset — default shadow` };
+  return { mode: "python", source: `${ENGINE_MODE_ENV} unset — default python (P9 cutover)` };
 }
 
 /** [2026-10-03 P0] The inputs file the Python engine is SPAWNED with:

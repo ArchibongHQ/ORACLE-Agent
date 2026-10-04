@@ -286,16 +286,16 @@ describe("golden TS slate snapshot ↔ schema", () => {
 });
 
 describe("ORACLE_ENGINE flag", () => {
-  it("defaults to shadow (P8) when unset, and refuses to promote on a typo", () => {
+  it("defaults to python (P9 cutover) when unset, and a typo falls back to ts, never to python", () => {
     // parseEngineMode is the RAW-string parser: an absent/garbage string is ts.
     // resolveEngineMode owns the unset-flag default, which P8 moved to shadow.
     expect(parseEngineMode(undefined)).toBe("ts");
     expect(parseEngineMode("")).toBe("ts");
     expect(parseEngineMode("on")).toBe("ts");
     expect(parseEngineMode("PYTHON ")).toBe("python");
-    expect(resolveEngineMode({}).mode).toBe("shadow");
-    expect(resolveEngineMode({}).source).toContain("default shadow");
-    expect(resolveEngineMode({ ORACLE_ENGINE: "  " }).mode).toBe("shadow");
+    expect(resolveEngineMode({}).mode).toBe("python");
+    expect(resolveEngineMode({}).source).toContain("default python");
+    expect(resolveEngineMode({ ORACLE_ENGINE: "  " }).mode).toBe("python");
     expect(resolveEngineMode({ ORACLE_ENGINE: "pythno" }).mode).toBe("ts");
     expect(resolveEngineMode({ ORACLE_ENGINE: "pythno" }).source).toContain("unrecognised");
   });
