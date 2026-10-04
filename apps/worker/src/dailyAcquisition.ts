@@ -22,12 +22,16 @@ import { gzipSync } from "node:zlib";
 import type { ClosingOddsSnapshot } from "@oracle/engine";
 import { sendTelegramDocument, sendTelegramText } from "@oracle/notify";
 import {
+  adaptShippedRows,
+  type BetCandidate,
   buildTopBankers,
   fetchSharpFairPrice,
   findSportyBetEventId,
+  formatShippedBankers,
   formatTopBankers,
   generateAndWriteFixtureWorkbook,
   LEAGUE_TO_SPORT,
+  loadShippedSlate,
   loadSportyBetIndex,
   runDisplaySlate,
   runOracleBetMarketSlate,
@@ -787,39 +791,76 @@ export async function sendDailyFixtureReport(): Promise<void> {
         // [2026-10-04 P8] Through the engine facade (display-only, ts mode — the
         // caption summary has no engine inputs file; the DELIVERED board is the
         // one runTop39Pipeline decides under ORACLE_ENGINE).
-        const slate = await runDisplaySlate({
-          date: today,
-          tsRun: () => runOracleBetMarketSlate(index.events, { date: today }),
-        });
-        const adapted = slate.selectedTop39.map((c) => ({
-          home: c.home,
-          away: c.away,
-          league: c.league,
-          kickoffUtc: c.kickoffUtc,
-          market: c.market,
-          bookOdds: c.bookOdds,
-          modelProb: c.modelProb,
-          marketProb: c.bookProb,
-          ev: c.ev,
-          edge: c.edge,
-          flagCount: c.flagCount,
-          flags: c.flags,
-          dqs: c.dqs,
-          consensus: c.consensus,
-          reason: c.rationale,
-        }));
+        // [2026-10-04] Describe the board that SHIPPED, not a fresh re-run. A
+        // re-run at send time is a different board: kickoff gates move, prices
+        // drift, and after cutover it is a different engine entirely. The
+        // pipeline's artifact is the decided board, so it wins when present;
+        // the live re-run remains for intraday sends before delivery.
+        const shipped = loadShippedSlate(ROOT, today);
+        process.stdout.write(
+          `[fixture-report] caption summary source: ${shipped.source} (${shipped.reason}` +
+            (shipped.decidedBy ? `, decided by ${shipped.decidedBy}` : ``) +
+            `)\n`
+        );
+        // The artifact's rows are the pipeline's decided candidates, with a few
+        // key names that differ between the TS and Python paths. The typed
+        // adapter maps both, leaves stake-0 Supported rows out of the picks
+        // (context, not bets), and drops a row it cannot describe (no home/away/
+        // odds/EV/p) rather than inventing a number — every drop is logged.
+        let gapManifest: Array<Record<string, unknown>> = shipped.gapManifest;
+        let adapted: BetCandidate[];
+        // Python-decided boards: the engine already chose its bankers and their
+        // stake (flat 0.5%), so the caption quotes those rows as decided instead
+        // of letting buildTopBankers re-class them L/X at 3-5%.
+        let pythonBankers: string | null = null;
+        if (shipped.source === "artifact") {
+          const a = adaptShippedRows(shipped.rows);
+          const dropped = Object.entries(a.dropped);
+          if (dropped.length > 0) {
+            const n = dropped.reduce((t, [, c]) => t + c, 0);
+            process.stdout.write(
+              `[fixture-report] caption adapter dropped ${n} row(s): ` +
+                `${dropped.map(([why, c]) => `${why}=${c}`).join(", ")}\n`
+            );
+          }
+          adapted = a.bets;
+          if (shipped.decidedBy === "python") pythonBankers = formatShippedBankers(shipped.rows);
+        } else {
+          const live = await runDisplaySlate({
+            date: today,
+            tsRun: () => runOracleBetMarketSlate(index.events, { date: today }),
+          });
+          gapManifest = live.gapManifest as Array<Record<string, unknown>>;
+          adapted = live.selectedTop39.map((c) => ({
+            home: c.home,
+            away: c.away,
+            league: c.league,
+            kickoffUtc: c.kickoffUtc,
+            market: c.market,
+            bookOdds: c.bookOdds,
+            modelProb: c.modelProb,
+            marketProb: c.bookProb,
+            ev: c.ev,
+            edge: c.edge,
+            flagCount: c.flagCount,
+            flags: c.flags,
+            dqs: c.dqs,
+            consensus: c.consensus,
+            reason: c.rationale,
+          }));
+        }
         topPicksSummary = summarizeTopPicks(adapted);
         // Output B — Top 5 Bankers (issue #1/#3): the five highest-conviction
         // picks from Output A, each with EV/flag-count/DQS and an L/X stake
         // class. Sent alongside the report content per the owner's request.
-        topBankersSummary = formatTopBankers(buildTopBankers(adapted));
+        topBankersSummary = pythonBankers ?? formatTopBankers(buildTopBankers(adapted));
         // [Phase 5 hybrid flow] Surface the engine's gap manifest so the
         // second-pass gap-fill (07:00 stats job) knows which inputs were
         // missing for today's fixtures. Log-only here — fail-open summary.
-        if (slate.gapManifest.length > 0) {
+        if (gapManifest.length > 0) {
           process.stdout.write(
-            `[fixture-report] gap manifest: ${slate.gapManifest.length} fixture(s) with missing inputs ` +
-              `(top gaps: ${[...new Set(slate.gapManifest.flatMap((g) => g.missing))].slice(0, 5).join(", ")})\n`
+            `[fixture-report] gap manifest: ${gapManifest.length} fixture(s) with missing inputs ` +
+              `(top gaps: ${[...new Set(gapManifest.flatMap((g) => g.missing))].slice(0, 5).join(", ")})\n`
           );
         }
       }

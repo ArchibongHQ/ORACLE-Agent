@@ -416,7 +416,11 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
             return {"claim": None, "c": 0, "x": 0, "greenFlagScore": 0, "blocks": []}
         k = tuple(sorted(claim.items()))
         if k not in tally_cache:
-            tally_cache[k] = score_candidate(ev_e, claim)
+            # [2026-10-04] Lambdas threaded for the doctrine block's A5 residual.
+            # Without them the block abstains (see evidence._b_doctrine).
+            tally_cache[k] = score_candidate(
+                ev_e, claim, lam_h=model.get("lh"), lam_a=model.get("la")
+            )
         return tally_cache[k]
 
     def p_cover(line: float, side: str) -> tuple[float, float]:
@@ -559,8 +563,12 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
         comps = strength_components(ev_e, fair1x2, has_real_xg)
         wp = model_weight(dqs, has_real_xg, min_n, "ah_")
         from .pivot import plan_under_pivot
-        pivot_decision = plan_under_pivot({**ev_e, "dqs": dqs}, trigger, comps, ladder, p_cover, dnb, wp)
-        for pc in build_under_pivot_candidates({**ev_e, "dqs": dqs}, trigger, comps, ladder, p_cover, dnb, wp):
+        # [2026-10-04] Same lambdas as `tally()`, so a pivot rung is gated on
+        # the tally it displays (pivot.evaluate_rung).
+        lam = {"lam_h": model.get("lh"), "lam_a": model.get("la")}
+        pivot_decision = plan_under_pivot({**ev_e, "dqs": dqs}, trigger, comps, ladder, p_cover, dnb, wp, **lam)
+        for pc in build_under_pivot_candidates({**ev_e, "dqs": dqs}, trigger, comps, ladder, p_cover, dnb, wp,
+                                               **lam):
             mt = pc["market_type"]
             if mt not in load_market_types():
                 census["unshippable"]["pivot_not_in_contract"] = census["unshippable"].get("pivot_not_in_contract", 0) + 1
@@ -570,7 +578,7 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
             c = {**pc, "fixture_id": fid, "label": load_market_types()[mt]["label"],
                  "p_model": pw / (pw + pl) if pw + pl > 0 else 0.0, "p_blend": pc["p_ship"],
                  "margin_source": "de-vig", "model_weight": wp,
-                 "tally": score_candidate(ev_e, pc["claim"]), "dqs": dqs, "league": league,
+                 "tally": tally(pc["claim"]), "dqs": dqs, "league": league,
                  "sample_n": sample_n, "data_sources": 0, "data_weight_positive": True,
                  "probs": probs, "flags": flags_for(mt, pc["side"]), "fixture": ev_e,
                  "market_id": "16", "specifier": None}
