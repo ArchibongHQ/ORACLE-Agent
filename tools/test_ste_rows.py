@@ -157,7 +157,7 @@ def test_every_engine_verdict_string_becomes_a_sentence():
     BET, a section sign, and one 190-character sentence repeated 224 times.
     """
     cases = {
-        "NO BET \u2014 fixture not analyzed.": "did not analyze",
+        "NO BET \u2014 match not analyzed.": "did not analyze",
         "NO BET \u2014 no market meets the evidence/EV threshold (BTB \u00a731).": "did not select",
         (
             "PARTIAL/UNAVAILABLE - only 0 platform prediction(s) available; stage "
@@ -197,7 +197,7 @@ def test_every_verdict_sentence_passes_the_linter():
     from tools.ste_lint import lint_text
 
     for raw in (
-        "NO BET \u2014 fixture not analyzed.",
+        "NO BET \u2014 match not analyzed.",
         "NO BET \u2014 no market meets the evidence/EV threshold (BTB \u00a731).",
         "PARTIAL/UNAVAILABLE - only 0 platform prediction(s) available; "
         "stage skipped and documented (anti-herding guard: never fabricated).",

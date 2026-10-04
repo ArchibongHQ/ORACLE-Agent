@@ -1407,7 +1407,7 @@ def main():
             f'away ×{news.get("away", 0)} — consumed by gating (DQS/tier/GEM/NO-BET)</div>'
             + news_rows
             if news_rows
-            else f'<div class="fr-news">📰 ORACLE found no news for this fixture. The data fill supplies it instead.</div>'
+            else f'<div class="fr-news">📰 ORACLE found no news for this match. The data fill supplies it instead.</div>'
         )
         # [2026-08-29 W1 — ISSUES-4 #1] The per-fixture SCRAPED STATS block the
         # engine has always emitted — form, goals, xG, standings, H2H, market
@@ -1973,7 +1973,7 @@ def main():
             f'<div class="fr-news">ORACLE found {n_home} news items for the home team and {n_away} for the away team. The gates use them.</div>'
             + news_rows
             if news_rows
-            else '<div class="fr-news">ORACLE found no news for this fixture. The data fill supplies it instead.</div>'
+            else '<div class="fr-news">ORACLE found no news for this match. The data fill supplies it instead.</div>'
         )
         gap_chips = ''.join(
             f'<span class="fr-gap">{esc(GAP_LABELS.get(m, m))}</span>' for m in gaps
@@ -1997,7 +1997,7 @@ def main():
             eng = f'<div class="fr-engine"><b>Engine analysis</b>{eng_inner}</div>'
         else:
             eng = ('<div class="fr-engine muted"><b>Engine analysis</b> '
-                    'No engine analysis - fixture not analyzed (raw scraped data, news intel and gap-fill below(.</div>')
+                    'No engine analysis - match not analyzed (raw scraped data, news intel and gap-fill below).</div>')
         return (
             f'<details class="fr" id="fxr-{anchor}">{summary}'
             f'{rawstats_html}{extras_html}{scov_html}{rawodds_html}{news_html}{gaps_html}{sups_html}{eng}{rawjson_html}'
@@ -2694,7 +2694,7 @@ blockquote.fr-commentary{{margin:4px 0;padding:4px 10px;border-left:3px solid va
 
 {glossary_html}
 
-<p class="meta">ORACLE reads the data from the SportyBet sidecar (.tmp/fixtures/sportybet_today.json) and the ORACLE market engine (packages/engine/src/marketsV3/oracleBetMarketEngine.ts).</p>
+<p class="meta">ORACLE reads the data from the SportyBet sidecar <code>.tmp/fixtures/sportybet_today.json</code> and the ORACLE market engine <code>packages/engine/src/marketsV3/oracleBetMarketEngine.ts</code>.</p>
   <p class="meta">ORACLE makes the selections in 1 pass. The same pass writes the flags for each match. It also writes each market in full, the model check, the market check, the news checks and the list of data that is not available.</p>
   <p class="meta">The consensus method is set by the market selection rules. The gate review is dated 2026-08-07. The move to 1 engine is dated 2026-08-25.</p>
 </div></body></html>"""

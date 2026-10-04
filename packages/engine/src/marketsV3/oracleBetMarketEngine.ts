@@ -58,6 +58,11 @@ import {
 import { resolveRho } from "../goalsV3/lambda.js";
 import { devigThreeWay, devigTwoWay } from "../markets/index.js";
 import { poissonPMF } from "../math/index.js";
+// [STE §4.5] The reader-facing rationale comes from the phrasebook, so the
+// engine holds no second copy of a sentence. This is the only phrase() call in
+// the engine; the import is deliberately kept to one symbol so the boundary
+// between the pricer and the wording stays one line wide.
+import { phrase } from "../report/ste/phrase.js";
 import type { ReasonCode } from "../report/ste/reasonCodes.js";
 import { isUnderDesc } from "../safety/underBan.js";
 import type { AllMarketEntry } from "../types.js";
@@ -5737,12 +5742,54 @@ export function analyzeFixture(
   const strongScrapedBacking = statBacking.length >= 2 && base.dqs >= 70;
 
   // Build the full priced market pool from the single λ distribution.
-  /** [owner 2026-08-26 #9] Rationale is ALWAYS populated and ALWAYS ≤120 chars
-   *  (ASD-STE100-friendly short active sentences; single whitespace runs). */
-  function clampRationale(s: string): string {
+  /** [owner 2026-08-26 #9] Rationale is ALWAYS populated and carries single
+   *  whitespace runs.
+   *
+   *  [2026-10-03 — STE §4.5] It is NEVER TRUNCATED.
+   *
+   *  The old contract here was "ALWAYS ≤120 chars", served by
+   *  `t.slice(0, 117) + "…"`. That is the defect the STE plan names: a sentence
+   *  cut to fit a length stops being a sentence, and a fragment violates rule G4
+   *  (every sentence carries a subject and a finite verb) as surely as a missing
+   *  verb does. Cutting mid-clause also manufactures a lie — the reader cannot
+   *  tell a shortened sentence from a complete one — and rule N2 bans the
+   *  ellipsis it leaves behind.
+   *
+   *  STE says shorten by rewriting, so the sentence is rewritten rather than
+   *  shortened: the reader-facing rationale is a phrasebook code, and a code
+   *  renders one whole sentence of whatever length that sentence is. See
+   *  `rationaleCode` on the candidate and `rationale.single_lambda` in
+   *  phrasebook.json. The string this function still receives is the engine's own
+   *  provenance line for the logs and the veto census, and it is now shipped
+   *  whole.
+   *
+   *  The empty case used to return the hand-written string
+   *  "Value against the de-vigged market price.", which breaks three rules at
+   *  once: "de-vigged" is not an approved word (W1) and is banned jargon (J1),
+   *  and the sentence has no finite verb, so it is a fragment (G4). It now reads
+   *  the sentence the phrasebook already holds for exactly this case,
+   *  `rationale.default`, so the wording lives in one place.
+   *
+   *  A code or a book file the book does not hold is a programming error, not
+   *  user input, so `phrase` throws rather than rendering half a sentence. That
+   *  is deliberate: the renderer must not silently substitute a different
+   *  rationale for one row.
+   */
+  function rationaleText(s: string): string {
     const t = s.trim().replace(/\s+/g, " ");
-    if (!t) return "Value against the de-vigged market price.";
-    return t.length <= 120 ? t : `${t.slice(0, 117)}…`;
+    if (!t) return phrase("rationale.default");
+    return t;
+  }
+
+  /** "1 source" / "3 sources".
+   *
+   *  [2026-10-03 — STE §4.5] Rule N3 bans the bracket form. `corroboration(s)`
+   *  was not a word: it was a template that admitted it had not decided whether
+   *  the count was one, and it shipped that admission to the reader. The count is
+   *  always known here, so the two forms are chosen instead of guessed at.
+   */
+  function plural(n: number, one: string, many: string): string {
+    return `${n} ${n === 1 ? one : many}`;
   }
 
   const poolTypes: MarketType[] = [
@@ -7110,8 +7157,8 @@ export function analyzeFixture(
       ...(thinSample ? { thinSample: true } : {}),
       ...(ds.dominantSide ? { dominantSide: ds.dominantSide } : {}),
       methodConfidence: Number(methodVerdict.confidence.toFixed(2)),
-      rationale: clampRationale(
-        `single-λ (${lH.toFixed(2)}–${lA.toFixed(2)}) ${regimeTag}; DQS ${base.dqs}; λ-basis ${info.lambdaBasis}${info.hfaApplied ? "; HFA 1.10" : "; venue-split"}${info.hasRealXg ? "; real xG" : `; ${goalCorroborations} goal corroboration(s)`}${newsNote}${goalRich.aligned ? `; GOALS-RICH aligned ${(goalRich.alignment * 100).toFixed(0)}% (${goalRich.reasons.slice(0, 4).join(", ")})` : ""}`
+      rationale: rationaleText(
+        `single-λ (${lH.toFixed(2)}–${lA.toFixed(2)}) ${regimeTag}; DQS ${base.dqs}; λ-basis ${info.lambdaBasis}${info.hfaApplied ? "; HFA 1.10" : "; venue-split"}${info.hasRealXg ? "; real xG" : `; ${plural(goalCorroborations, "goal corroboration", "goal corroborations")}`}${newsNote}${goalRich.aligned ? `; GOALS-RICH aligned ${(goalRich.alignment * 100).toFixed(0)}% (${goalRich.reasons.slice(0, 4).join(", ")})` : ""}`
       ),
       source: "holistic",
       gem,
@@ -9305,7 +9352,7 @@ function buildEmptyAbsoluteSelection(): EngineAbsoluteSelection {
     bestAsianTotal: null,
     bestGem: null,
     avoid: null,
-    verdict: "NO BET — fixture not analyzed.",
+    verdict: "NO BET — match not analyzed.",
     noBet: true,
   };
 }

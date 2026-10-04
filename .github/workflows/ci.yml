@@ -86,7 +86,7 @@ jobs:
       - name: STE ratchet gate on the real report fixture
         run: |
           python tools/ste_gate.py \
-            tools/testdata/ste_golden/oracle-top39-bets-2026-09-30.html \
+            tools/testdata/ste_golden/oracle-top39-bets-2026-09-30.html.gz \
             --findings .tmp/ste-gate/ste-gate-findings.json
 
       - name: Upload STE gate findings

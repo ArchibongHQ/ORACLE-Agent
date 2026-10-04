@@ -385,7 +385,7 @@ def test_raw_fixture_without_engine_report_still_renders(tmp_path):
     html = _render(tmp_path, payload)
     assert "Rouen v Valenciennes" in html
     assert "No engine analysis" in html
-    assert "ORACLE found no news for this fixture" in html
+    assert "ORACLE found no news for this match" in html
 
 
 # ── [2026-09-06 C10b/D16] audit-table parity with the engine manifest ──────────
