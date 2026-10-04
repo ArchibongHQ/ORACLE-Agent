@@ -45,6 +45,11 @@ const result = await runtime.runTop39Pipeline({
   index,
   outDir,
   nowUtc: new Date(runtime.GOLDEN_NOW_UTC),
+  // [2026-10-03 P0 — engine-merge seam] The frozen sidecar path AND clock are
+  // now stated explicitly. Without this the engine inputs file recorded
+  // "sidecar" as its source and the host clock, so a "golden" replay was
+  // quietly a live-shaped run — the exact drift plan §4.2 calls out.
+  sidecarPath: sidecar,
 });
 
 if (!result) {

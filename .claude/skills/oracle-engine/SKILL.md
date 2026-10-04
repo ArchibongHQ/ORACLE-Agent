@@ -288,6 +288,29 @@ before assuming it affects picks.
 
 ## Changelog
 
+- **2026-10-03 (engine-merge P0 — contract + seam scaffold)** — new
+  `packages/engine/src/marketsV3/marketTypes.ts`; `MARKET_LABELS` in
+  `oracleBetMarketEngine.ts` is now DERIVED. **The 150-member `MarketType`
+  union is gone**: `MARKET_TYPES` is an array, `MarketType` is
+  `(typeof MARKET_TYPES)[number]`, and `MARKET_TYPE_CLASS`
+  (`Record<MarketType, {label, side, bucket, varianceBand, underLeg}>`) is the
+  single table every consumer reads. Consequence: adding a market without
+  classifying it is a **build error**, where before the two hand-maintained
+  lists (the union and the label map) could disagree — and a label could say
+  "Under 2.5" while nothing recorded that the row was Under-barred.
+  `side` is proven equal to the live `sideOfMarket()` predicate and `underLeg`
+  to the live `isUnderDesc()` regex by `test/marketTypesContract.test.ts`.
+  Generated artifacts: `contract/market_types.json` (regenerate with
+  `UPDATE_CONTRACT=1`) and `contract/slate.schema.json` (hand-written, validated
+  by ajv in vitest AND jsonschema in pytest). New seam modules
+  `packages/runtime/src/engineSeam.ts` (the `ORACLE_ENGINE` flag, default `ts`;
+  the retired `ORACLE_PYTHON_ENGINE=on` maps to `shadow`, never `python`) and
+  `slateKeyMap.ts`. `runTop39Pipeline` now WRITES
+  `.tmp/oracle_engine/inputs_{date}.json` (news, platform preds, consensus,
+  lake baselines, calibration, strong bar, **the sidecar path and clock actually
+  used**) and takes a new `sidecarPath` opt — inert until P8, but the handover
+  file exists before the cutover needs it. **No pricing behaviour changed**;
+  golden replay is byte-identical (board 8/39, viable 89).
 - **2026-10-03 (PR-A lambda hotfix)** — `buildEnsembleLambda` rewritten;
   tests `packages/engine/test/lambdaShrinkage20261003.test.ts`.
   **Shrink ratings, not lambda**: each side's attack/defence rating

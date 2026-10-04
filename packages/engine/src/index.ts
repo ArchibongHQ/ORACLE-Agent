@@ -370,6 +370,25 @@ export {
   tallyForCandidate,
 } from "./marketsV3/marketTally.js";
 export type {
+  MarketBucket,
+  MarketSide,
+  MarketType,
+  MarketTypeClass,
+  MarketTypeContractRow,
+} from "./marketsV3/marketTypes.js";
+// [2026-10-03 P0 — engine-merge contract] The market vocabulary. Exported from
+// the barrel because it is now a CONTRACT, not an internal detail: the Python
+// engine reads `contract/market_types.json` (generated from MARKET_TYPE_CLASS
+// and locked by test/marketTypesContract.test.ts), so both engines classify a
+// market from one source.
+export {
+  CONTRACT_VERSION,
+  MARKET_TYPE_CLASS,
+  MARKET_TYPE_SET,
+  MARKET_TYPES,
+  marketTypeContractRows,
+} from "./marketsV3/marketTypes.js";
+export type {
   CleanMdBox,
   CorruptionCluster,
   FixtureMdLedger,
