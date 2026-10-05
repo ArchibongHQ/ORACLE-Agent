@@ -760,3 +760,91 @@ def test_ledger_out_appends_supported_rows_tagged_with_their_tier(tmp_path):
         "A3 v B3", "A4 v B4", "A5 v B5",
     ]
     assert not any("tier" in r for r in rows if r["fixture"] in ("A1 v B1", "A2 v B2"))
+
+def test_board_row_without_event_id_settles_by_team_pair():
+    """A board row with no eventId must fall back to the sorted team pair.
+
+    Regression: resolve_results keys the fallback as "p:<pair>" but
+    settle_payload looked it up without the prefix, so eventId-less rows
+    (every TS-engine board) never settled even with a matching result.
+    """
+    payload = {
+        "top39": [
+            {
+                "home": "Saint Lucia",
+                "away": "Guadeloupe",
+                "kickoffUtc": "2026-10-02T19:00:00Z",
+                "market": "Home Over 0.5",
+                "marketType": "team_home_over05",
+                "bookOdds": 1.23,
+                "modelProb": 0.85,
+            }
+        ]
+    }
+    recorded = {
+        "results": [
+            {"home": "Guadeloupe", "away": "Saint Lucia", "home_goals": 1, "away_goals": 2}
+        ]
+    }
+    report = sd.settle_payload(payload, "2026-10-02", recorded=recorded)
+    assert report["settled"] == 1
+    assert report["rows"][0]["result"] == "W"
+
+
+def test_pair_key_hit_is_oriented_to_the_board_home_team():
+    """A source listing the teams the other way round must not grade a Home market
+    on the away team's goals (Saint Lucia scored 0 -> Home Over 0.5 must LOSE)."""
+    payload = {
+        "top39": [
+            {
+                "home": "Saint Lucia",
+                "away": "Guadeloupe",
+                "kickoffUtc": "2026-10-02T19:00:00Z",
+                "market": "Home Over 0.5",
+                "marketType": "team_home_over05",
+                "bookOdds": 1.23,
+                "modelProb": 0.85,
+            }
+        ]
+    }
+    recorded = {
+        "results": [
+            {"home": "Guadeloupe", "away": "Saint Lucia", "home_goals": 2, "away_goals": 0}
+        ]
+    }
+    report = sd.settle_payload(payload, "2026-10-02", recorded=recorded)
+    assert report["rows"][0]["result"] == "L"
+
+
+def test_event_id_hit_is_oriented_to_the_board_home_team():
+    """A result matched by eventId but listing the teams the other way round
+    must still be oriented (resolve_results keys the pair fallback under the
+    raw eventId out-key, so the eventId branch can return a swapped row)."""
+    payload = {
+        "top39": [
+            {
+                "eventId": "ev-swapped-1",
+                "home": "Saint Lucia",
+                "away": "Guadeloupe",
+                "kickoffUtc": "2026-10-02T19:00:00Z",
+                "market": "Home Over 0.5",
+                "marketType": "team_home_over05",
+                "bookOdds": 1.23,
+                "modelProb": 0.85,
+            }
+        ]
+    }
+    recorded = {
+        "results": [
+            {
+                "event_id": "ev-swapped-1",
+                "home": "Guadeloupe",
+                "away": "Saint Lucia",
+                "home_goals": 2,
+                "away_goals": 0,
+            }
+        ]
+    }
+    report = sd.settle_payload(payload, "2026-10-02", recorded=recorded)
+    assert report["settled"] == 1
+    assert report["rows"][0]["result"] == "L"
