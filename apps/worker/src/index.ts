@@ -962,20 +962,6 @@ if (!IS_ONE_SHOT) {
     timezone: WAT_TZ,
   });
 
-  // 6c. Independent audit — 09:45 WAT (C7). After the 09:35 batch + 09:42
-  // catalog diff, before 10:00 resolve: runs the Python audit + HTML renderer
-  // against the morning sidecar, fail-open (a failure logs one line — the
-  // board already shipped). ORACLE_AUDIT=off skips; default shadow.
-  cron.schedule(
-    "45 9 * * *",
-    () =>
-      logJob("independent-audit@09:45-WAT", async () => {
-        const { runIndependentAudit } = await import("./auditSlot.js");
-        await runIndependentAudit(watDateString());
-      }),
-    { timezone: WAT_TZ }
-  );
-
   // 7. Heartbeat freshness check — every hour, on the hour (timezone is a
   // no-op for an every-hour cadence, but pinned for consistency).
   cron.schedule("0 * * * *", () => void checkHeartbeatFreshness(), { timezone: WAT_TZ });

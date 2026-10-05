@@ -12,11 +12,10 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-# The live ledger (`settle_daily.py --ledger-out`) still lives at its historical
-# path under tools/oracle_audit/ (audit_run.py reads it there too); moving it is a
-# data move owed before that fork is deleted, not part of this code move.
+# The live ledger (`settle_daily.py --ledger-out`) lives beside the frozen 09-29
+# ledger under tools/settlement/data/ (moved from the retired audit fork, P10).
 FILES = [ROOT / "data" / "settlement_2026-09-29.json",
-         ROOT.parent / "oracle_audit" / "oracle_settlement.json"]
+         ROOT / "data" / "oracle_settlement.json"]
 
 
 def load_rows() -> list[dict]:

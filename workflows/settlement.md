@@ -4,7 +4,7 @@
 
 Two ledgers, one schema family. TS `BetRecord` (`engine/src/calibration/index.ts`)
 is canonical for the live path; the Python settlement rows
-(`tools/oracle_audit/data/settlement_*.json`) use the same field names:
+(`tools/settlement/data/settlement_*.json` + live `tools/settlement/data/oracle_settlement.json`) use the same field names:
 
 | Canonical | Python row | Notes |
 |---|---|---|

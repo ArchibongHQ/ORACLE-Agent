@@ -140,32 +140,17 @@ Measured effect across the overhaul: board rows 50 → 39 → 27 → 11 → 10 �
 mean shipped EV 4.08% → 5.48%, rows priced against the raw implied 25/27 → 0/27,
 push-capable rows shipped 1 → 0. Full before/after table in `handoff.md` §0a.
 
-## De-vig note: the audit is still post-hoc
+## Audit: `tools/oracle_engine/audit.py` (pre-ship, per-row fail-closed)
 
-`tools/oracle_audit/` (below) runs at 09:45 WAT, **ten minutes after** the
-09:35 board shipped, in `shadow` (`apps/worker/src/auditSlot.ts:23`,
-`parseAuditMode`, default `shadow`). It can describe a board that has already
-gone out and nothing gates it. `packages/runtime/src/auditGate.ts` is the
-row-level, fail-closed pre-ship gate that replaces that (`ORACLE_AUDIT` gains
-`gate` as its new default) — it is built and unit-tested but **not yet called
-from `top39Pipeline.ts`**. Until it is, treat "the audit agrees" as a report,
-not a guarantee.
-
-## Veto: `tools/oracle_audit/` (Python gate, fail-closed)
-
-`audit_run.py` + `slots.py` + `divergence.py` (+ `dual_audit.py`,
-`settlement.py`, `board_gate.py`, `families.py`). Test: `tools/oracle_audit/`
-(pytest, incl. the audit-mismatch-refuses-board case).
-
-**Fail-closed applies per row, not to the board.** `evaluateAuditReport`
-(`packages/runtime/src/auditGate.ts:160`) quarantines the rows it implicates —
-price drift > 5pp vs the catalogue, a kickoff already passed, an unmapped
-market, an Under that leaked past selection, a duplicate fixture — and nothing
-else, so one bad leg never empties a good board. Infrastructure failures (crash,
-non-zero exit, 120s timeout, unreadable output) return `ok: true` with an empty
-quarantine and a populated `infrastructureFailure`: a broken audit script must
-never empty the board, which is the same failure mode as shipping an unpriced
-board, only louder. See the de-vig note above for where this actually runs.
+P10 (2026-10-05) retired the old post-hoc audit: the `tools/oracle_audit/` fork,
+the 09:45 WAT `apps/worker/src/auditSlot.ts` job (`ORACLE_AUDIT`, no longer read)
+and the never-wired `packages/runtime/src/auditGate.ts` are deleted. The audit now
+runs inside the Python engine before the board ships: a row finding (price drift
+> 5pp, kickoff passed, unmapped market, leaked Under, duplicate fixture)
+quarantines THAT row only; an infrastructure failure fails OPEN and never empties
+the board. Test: `tools/oracle_engine/test_audit_gate.py`. Settlement, grading and
+the ledger live in `tools/settlement/` (live ledger:
+`tools/settlement/data/oracle_settlement.json`).
 
 ## Live path: `packages/engine` (TypeScript pricer)
 
@@ -187,7 +172,6 @@ engine modules). Verified locations — check a path before citing it:
 | `packages/runtime/src/slipPolicy.ts` | the **4** booking codes (`buildBookingCodes`) + the leg join; `buildShadowSlip` and `SINGLES_TYPES` deleted |
 | `packages/runtime/src/deliveryCaption.ts` | the caption carrying all four codes, ≤ 1024 chars (`CAPTION_MAX_CHARS`) |
 | `packages/runtime/src/dualKey.ts` | `applyDualKey` — the T2 second key. **Built, not wired** into `top39Pipeline` |
-| `packages/runtime/src/auditGate.ts` | row-level pre-ship audit gate. **Built, not wired** |
 | `packages/runtime/src/calibrationPanel.ts` | claimed-vs-realised hit rate per family; thin cells stay visible and labelled `insufficient`. **Built, not wired** |
 | `packages/runtime/src/pipelineAlerts.ts` | the four `[pipeline][ALERT]` conditions (incl. "board size exactly 39 three days running" — the R1 padding smell). **Built, not wired** |
 | `packages/runtime/src/goldenReplay.ts` | the frozen 2026-10-02 capture + `buildGoldenIndex`; wired via `pnpm replay:golden` |

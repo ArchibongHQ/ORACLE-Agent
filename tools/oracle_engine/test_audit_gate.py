@@ -1,7 +1,7 @@
 """Tests for audit.py: the pre-ship row-level fail-closed / infrastructure fail-open stage.
 
-Ported intent from tools/oracle_audit/board_gate.py (drift, kickoff, unmapped, Under leak,
-duplicate fixture) and packages/runtime/src/auditGate.ts (a row finding quarantines THAT row;
+Ported intent from the retired audit fork's board_gate.py (drift, kickoff, unmapped, Under leak,
+duplicate fixture) and the retired runtime auditGate.ts (a row finding quarantines THAT row;
 a crash returns the board unchanged). Plain English: each rule must catch exactly its own
 case, a clean board must pass untouched, and a broken checker must never empty the board.
 """

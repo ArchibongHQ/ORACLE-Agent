@@ -79,7 +79,7 @@ USAGE
 
     # write the report + append the ledger (explicit opt-in, named path only)
     python tools/settle_daily.py ... --out .tmp/settlement/settle_2026-10-03.json \
-        --ledger-out tools/oracle_audit/oracle_settlement.json
+        --ledger-out tools/settlement/data/oracle_settlement.json
 """
 from __future__ import annotations
 

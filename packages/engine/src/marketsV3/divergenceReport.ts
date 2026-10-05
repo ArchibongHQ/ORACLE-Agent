@@ -10,10 +10,10 @@
  *  That difference is the most durable asset in the whole pipeline. A pick is a
  *  single bet that resolves in 90 minutes; "this book's 2nd-Half Double Chance
  *  is systematically priced 20-57pp away from a Poisson grid" is a structural
- *  claim about the BOOK that persists across fixtures and days. The audit
- *  package (`tools/oracle_audit/divergence.py`) produces it independently; this
- *  module produces it inside the engine so the delivered HTML can render it and
- *  the two can be DIFFED — and that diff is itself the anti-drift asset.
+ *  claim about the BOOK that persists across fixtures and days. The retired
+ *  Python audit fork (`divergence.py`, deleted in P10) produced it independently;
+ *  this module produces it inside the engine so the delivered HTML can render it
+ *  (the fork's copy was the diff target for anti-drift).
  *
  *  TALLY GUARD — READ THIS BEFORE EXTENDING
  *  ----------------------------------------
@@ -98,7 +98,7 @@ const WOMEN_YOUTH_MARKER = /\b(women'?s?|ladies|female|girls|youth|juniors?|acad
  *  one pricing regime masquerade as another — and, in the audit's diversity-cap
  *  use, lets a group satisfy the cap twice.
  *
- *  DELIBERATE DIVERGENCE FROM tools/oracle_audit/classify.py: that module's
+ *  DELIBERATE DIVERGENCE FROM the retired audit fork's classify.py: that module's
  *  `league_family` documents the same "markers are KEPT" intent but its
  *  comma-split executes AFTER the strip, so "Regionalliga, Women" collapses to
  *  "Regionalliga" anyway. The engine follows the intent, not the accident, which
