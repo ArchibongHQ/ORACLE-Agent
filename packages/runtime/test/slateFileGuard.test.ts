@@ -34,6 +34,7 @@ import { describe, expect, it } from "vitest";
 import {
   countSelectedRows,
   preservedBoardCaption,
+  readPreservedBoardSummary,
   readPreservedCaption,
   restoreSlateBackup,
   shouldPreservePreviousSlate,
@@ -310,3 +311,113 @@ describe("preserved board — caption coherence (empty re-run kept the good slat
 });
 
 const PIPELINE_PATH = "packages/runtime/src/top39Pipeline.ts";
+
+describe("preserved board — slip codes and counts come from the KEPT board", () => {
+  const policy = {
+    codes: [
+      {
+        kind: "full-board",
+        label: "Full Board (2)",
+        legs: [{}, {}],
+        combinedOdds: 4.2,
+        hitProbModel: 0.12,
+        hitProbFair: 0.09,
+        evModel: 0.2,
+      },
+      { kind: "goals-only", label: "Goals Only", legs: [{}], combinedOdds: 1.9, hitProbModel: 0.5 },
+    ],
+  };
+
+  it("reads delivery.slipPolicy codes, fixtureCount and viableCount from the preserved file", () => {
+    const d = tmpDir();
+    try {
+      const p = join(d, "top39_final_2026-10-04.json");
+      writeFileSync(
+        p,
+        JSON.stringify({
+          selectedTop39: [{ id: 1 }, { id: 2 }],
+          fixtureCount: 2,
+          viableCount: 17,
+          delivery: { caption: "c", slipPolicy: policy },
+        }),
+        "utf8"
+      );
+      // An empty re-run is refused, then the summary describes the earlier board.
+      expect(writeSlateGuarded(p, () => EMPTY, 0).preserved).toBe(true);
+      const s = readPreservedBoardSummary(p);
+      expect(s?.selectedCount).toBe(2);
+      expect(s?.viableCount).toBe(17);
+      expect(s?.slipCodes).toHaveLength(2);
+      expect(s?.slipCodes[0]).toEqual({
+        kind: "full-board",
+        label: "Full Board (2)",
+        legs: 2,
+        combinedOdds: 4.2,
+        hitProbModel: 0.12,
+        hitProbFair: 0.09,
+        evModel: 0.2,
+      });
+      // Missing optional numbers degrade to a stated null/0, never NaN.
+      expect(s?.slipCodes[1]).toMatchObject({ hitProbFair: null, evModel: 0, legs: 1 });
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  it("falls back to top-level slipPolicy (first-write-only file) and to null when unreadable", () => {
+    const d = tmpDir();
+    try {
+      const p = join(d, "top39_final_2026-10-04.json");
+      writeFileSync(p, JSON.stringify({ selectedTop39: [{ id: 1 }], slipPolicy: policy }), "utf8");
+      expect(readPreservedBoardSummary(p)?.slipCodes).toHaveLength(2);
+      expect(readPreservedBoardSummary(p)?.selectedCount).toBe(1);
+      expect(readPreservedBoardSummary(join(d, "missing.json"))).toBeNull();
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  it("the pipeline returns the preserved summary instead of the empty run's slips and counts", () => {
+    const pipeline = read(join(REPO, PIPELINE_PATH), "utf8");
+    expect(pipeline).toContain("readPreservedBoardSummary(jsonPath)");
+    expect(pipeline).toMatch(/preservedSummary\?\.slipCodes \?\?/);
+    expect(pipeline).toMatch(/preservedSummary\?\.selectedCount \?\?/);
+  });
+});
+
+describe("booking surface — non-contract AH codes are never booked", () => {
+  it("flags AH-shaped codes outside the contract vocabulary, passes every contract rung", async () => {
+    const { isNonContractAhType } = await import("../src/top39Pipeline.js");
+    for (const bad of [
+      "ah_home_minus125",
+      "ah_away_plus175",
+      "ah_home_plus45",
+      "ah_away_minus0125",
+    ]) {
+      expect(isNonContractAhType(bad), bad).toBe(true);
+    }
+    for (const ok of [
+      "ah_home_minus025",
+      "ah_away_plus05",
+      "ah_home_minus075",
+      "ah_away_plus1",
+      "ah_home_minus15",
+      "ah_away_plus2",
+      "ah_home_minus25",
+      "ah_away_plus3",
+      "ah_home_minus35",
+    ]) {
+      expect(isNonContractAhType(ok), ok).toBe(false);
+    }
+    // Non-AH and absent types are not this filter's business.
+    for (const other of ["over25", "dc_1x", "dnb_home", "", null, undefined]) {
+      expect(isNonContractAhType(other as string | null | undefined)).toBe(false);
+    }
+  });
+
+  it("both booking paths in the pipeline filter on it", () => {
+    const pipeline = read(join(REPO, PIPELINE_PATH), "utf8");
+    expect(pipeline).toContain("t.legs.filter((l) => !isNonContractAhType(l.marketType))");
+    expect(pipeline).toMatch(/boardRows\s*\.filter\(\(c\) => !isNonContractAhType\(/);
+  });
+});

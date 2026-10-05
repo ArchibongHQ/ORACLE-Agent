@@ -2058,7 +2058,7 @@ def main():
         'over10': 'Asian line: push on exactly 1 goal (stake refunded)',
         'under10': 'Asian line: push on exactly 1 goal (stake refunded)',
         'fh_over25': 'First-half line: need 3+ first-half goals to win fully',
-        'fh_under25': 'First-half line: wins with ≤2 first-half goals; 3 refunds',
+        'fh_under25': 'First-half line: wins with ≤2 first-half goals; 3+ loses (half line — no refund)',
         'sh_over05': 'Second-half total: one goal after the break settles it',
         'sh_under05': 'Second-half scoreless — the pick needs no second-half goal',
         'sh_over15': 'Second-half line: need 2+ goals after the break',

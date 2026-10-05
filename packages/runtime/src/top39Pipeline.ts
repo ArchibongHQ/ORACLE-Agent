@@ -32,6 +32,7 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import {
   CONTRACT_VERSION,
+  MARKET_TYPE_SET,
   parseStrongBar,
   resetStrongBar,
   setStrongBar,
@@ -65,6 +66,7 @@ import { buildLearningRows } from "./learningLoop.js";
 import { SPORTYBET_SIDECAR_PATH } from "./selectFixtures.js";
 import {
   preservedBoardCaption,
+  readPreservedBoardSummary,
   readPreservedCaption,
   writeSlateGuarded,
 } from "./slateFileGuard.js";
@@ -565,6 +567,21 @@ export interface Top39PipelineResult {
   /** [2026-10-04] True when the empty-slate guard kept an earlier good board:
    *  `caption`/`jsonPath`/HTML describe that board, `noBet` is false. */
   boardPreserved?: boolean;
+}
+
+/** [2026-10-05] An AH-shaped market type (`ah_home_minus125`) that is not in the
+ *  contract vocabulary. The settlement grader refuses such codes (its AH digit
+ *  table is the contract's; an unknown code is never guessed), so a leg carrying
+ *  one must not reach a booking slip. No emitter of such a code was found — the
+ *  Python engine's `rung_market_type` / `_ah_type` refuse them and
+ *  `contractViolations` rejects unknown types at the engine seam — so this is a
+ *  last-line filter at the booking surface, not a fix for a known producer. */
+export function isNonContractAhType(marketType: string | null | undefined): boolean {
+  return (
+    typeof marketType === "string" &&
+    /^ah_(home|away)_(plus|minus)\d+$/.test(marketType) &&
+    !MARKET_TYPE_SET.has(marketType)
+  );
 }
 
 function loadCalibrationFactor(root: string): number | undefined {
@@ -1763,8 +1780,19 @@ export async function runTop39Pipeline(
         }> = [];
         for (const t of tickets) {
           const src = bookingCodes.find((c) => c.kind === t.kind);
+          const contractLegs = t.legs.filter((l) => !isNonContractAhType(l.marketType));
+          const nonContract = t.legs.length - contractLegs.length;
+          if (nonContract > 0) {
+            process.stderr.write(
+              `[pipeline] SLIP-BOOK ${t.kind}: refused ${nonContract} non-contract AH leg(s) ` +
+                `(${t.legs
+                  .filter((l) => isNonContractAhType(l.marketType))
+                  .map((l) => l.marketType)
+                  .join(", ")}) — never booked\n`
+            );
+          }
           const { picks: ticketPicks, unmatchedLegs: bannedOut } = buildSlipTicketPicks(
-            t.legs,
+            contractLegs,
             eventIdByKey,
             isBannedEventId
           );
@@ -1789,7 +1817,9 @@ export async function runTop39Pipeline(
               error:
                 bannedOut > 0
                   ? `${bannedOut} leg(s) on banned events — never booked`
-                  : "no bookable legs (all unmatched)",
+                  : nonContract > 0
+                    ? `no bookable legs (${nonContract} non-contract AH code(s) refused)`
+                    : "no bookable legs (all unmatched)",
             });
             continue;
           }
@@ -1801,7 +1831,7 @@ export async function runTop39Pipeline(
             loadUrl: booking.loadUrl,
             totalOdds: booking.totalOdds,
             booked: booking.bookedLegs.length,
-            unmatched: booking.unmatched.length + bannedOut,
+            unmatched: booking.unmatched.length + bannedOut + nonContract,
             ...(src
               ? {
                   hitProbModel: src.hitProbModel,
@@ -1867,6 +1897,7 @@ export async function runTop39Pipeline(
         // [2026-09-17 E10b] Only the SHIPPED rows are booked — a quarantined row
         // must never reach the booking slip (its price/legality is unverified).
         const picks = boardRows
+          .filter((c) => !isNonContractAhType((c as { marketType?: string | null }).marketType))
           .map((c) => ({
             home: c.home,
             away: c.away,
@@ -2279,28 +2310,34 @@ export async function runTop39Pipeline(
     boardRows.length
   );
 
+  // [2026-10-05] A preserved board: the counts and slip codes returned must
+  // describe the KEPT board, not this run's empty in-memory state (0 picks, no
+  // slips) — the worker logs/heartbeats them as what was delivered.
+  const preservedSummary = boardPreserved ? readPreservedBoardSummary(jsonPath) : null;
   return {
     date,
     jsonPath,
     archivePath,
     htmlPath: harnessFailed ? null : htmlPath,
     htmlPartPaths,
-    viableCount: slate.viableCount,
-    selectedCount: slate.fixtureCount ?? boardRows.length,
+    viableCount: preservedSummary?.viableCount ?? slate.viableCount,
+    selectedCount: preservedSummary?.selectedCount ?? slate.fixtureCount ?? boardRows.length,
     caption,
     // A preserved board is not a no-bet day: the earlier run shipped picks.
     noBet: noBet && !boardPreserved,
     ...(boardPreserved ? { boardPreserved: true } : {}),
     ...(noBetCause && !boardPreserved ? { noBetCause } : {}),
-    slipCodes: (slipPolicy?.codes ?? []).map((c) => ({
-      kind: c.kind,
-      label: c.label,
-      legs: c.legs.length,
-      combinedOdds: c.combinedOdds,
-      hitProbModel: c.hitProbModel,
-      hitProbFair: c.hitProbFair,
-      evModel: c.evModel,
-    })),
+    slipCodes:
+      preservedSummary?.slipCodes ??
+      (slipPolicy?.codes ?? []).map((c) => ({
+        kind: c.kind,
+        label: c.label,
+        legs: c.legs.length,
+        combinedOdds: c.combinedOdds,
+        hitProbModel: c.hitProbModel,
+        hitProbFair: c.hitProbFair,
+        evModel: c.evModel,
+      })),
     /** [2026-09-17 E10b] Rows withheld by the quarantine (0 unless enforced). */
     quarantinedCount: quarantinedRows.length,
     ...(webGate != null ? { webGate } : {}),
