@@ -1177,6 +1177,17 @@ def test_t3_filler_flag_and_stake_render_inline(tmp_path):
     assert "late single only" in html2
 
 
+def test_fh_under25_settlement_note_matches_grading_semantics(tmp_path):
+    # fh_under25 is a HALF line (2.5): 3+ first-half goals LOSE, nothing is
+    # refunded (tools/settlement/grading.py grades it as a plain under 2.5).
+    payload = _payload()
+    payload["selectedTop39"][0]["marketType"] = "fh_under25"
+    html = _render(tmp_path, payload)
+    assert "Settlement: First-half line: wins with ≤2 first-half goals" in html
+    assert "3 refunds" not in html
+    assert "no refund" in html
+
+
 # ── [2026-09-05 Phase 3] renderer audit + INSUFFICIENT markers ─────────────────
 
 def test_data_consumption_audit_renders_and_acquired_marks_present(tmp_path):

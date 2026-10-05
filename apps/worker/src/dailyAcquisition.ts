@@ -75,12 +75,52 @@ import { formatXgCoverageNote } from "./xgCoverageNote.js";
  *  "Bad Request: message caption is too long"). Truncate to the hard limit,
  *  cutting at a newline boundary when possible so the visible text stays clean. */
 const TELEGRAM_CAPTION_LIMIT = 1024;
-function truncateCaption(caption: string): string {
-  if (caption.length <= TELEGRAM_CAPTION_LIMIT) return caption;
-  const cut = caption.slice(0, TELEGRAM_CAPTION_LIMIT);
+const CAPTION_TRUNCATED_TAIL = "\n… (caption truncated)";
+/** Lines the preserved-board body fit must never drop: the booking-code slip
+ *  lines (anchored on the same emoji prefixes captionCodes.ts keys on) and the
+ *  "attachment zipped" instruction. */
+const PROTECTED_BODY_LINE_RE = /^(🎟|⚽|🛡|🎯|🧩|\[attachment zipped)/u;
+
+/** Cut `text` to at most `max` UTF-16 units without splitting a surrogate pair
+ *  (an emoji cut in half is an invalid character), preferring a newline boundary
+ *  so the visible text stays clean. */
+function cutCleanly(text: string, max: number): string {
+  if (text.length <= max) return text;
+  let cut = text.slice(0, Math.max(0, max));
+  const last = cut.charCodeAt(cut.length - 1);
+  if (last >= 0xd800 && last <= 0xdbff) cut = cut.slice(0, -1);
   const lastNewline = cut.lastIndexOf("\n");
-  const end = lastNewline > TELEGRAM_CAPTION_LIMIT * 0.7 ? lastNewline : TELEGRAM_CAPTION_LIMIT;
-  return `${cut.slice(0, end)}\n… (caption truncated)`;
+  return lastNewline > max * 0.7 ? cut.slice(0, lastNewline) : cut;
+}
+
+/** The result is ALWAYS within TELEGRAM_CAPTION_LIMIT (the old version appended
+ *  its marker after cutting at the limit, so it could exceed it).
+ *
+ *  `keepHead` (the preserved-board note) is never truncated: only the body after
+ *  it is shortened. Body lines that are not booking-code lines are dropped from
+ *  the bottom up first, so the codes the owner acts on survive; a clean hard cut
+ *  is the last resort. */
+export function truncateCaption(caption: string, keepHead = ""): string {
+  if (caption.length <= TELEGRAM_CAPTION_LIMIT) return caption;
+  if (keepHead && caption.startsWith(keepHead)) {
+    const budget = TELEGRAM_CAPTION_LIMIT - keepHead.length - CAPTION_TRUNCATED_TAIL.length;
+    // lines[0] is the empty remainder of the head's own line (or the blank
+    // separator); it always stays.
+    const lines = caption.slice(keepHead.length).split("\n");
+    for (let i = lines.length - 1; i > 0 && lines.join("\n").length > budget; i--) {
+      if (!PROTECTED_BODY_LINE_RE.test(lines[i] as string)) lines.splice(i, 1);
+    }
+    return `${keepHead}${cutCleanly(lines.join("\n"), budget)}${CAPTION_TRUNCATED_TAIL}`;
+  }
+  const body = cutCleanly(caption, TELEGRAM_CAPTION_LIMIT - CAPTION_TRUNCATED_TAIL.length);
+  return `${body}${CAPTION_TRUNCATED_TAIL}`;
+}
+
+/** The preserved-board note is the first paragraph of the pipeline caption
+ *  (`preservedBoardCaption` = `${note}\n\n${priorCaption}`). */
+export function preservedCaptionHead(caption: string): string {
+  const i = caption.indexOf("\n\n");
+  return i > 0 ? caption.slice(0, i) : caption;
 }
 
 /** PR-26: the acquisition-artifact freshness/yield line (tools/lib/
@@ -592,6 +632,22 @@ export async function sendDailyFixtureReport(): Promise<void> {
       // hand-written caption ("Low-Variance Top-50 ... ") carried NO codes at
       // all, which is the defect R3 fixes.
       const caption = withBookingCodes(pipeline.caption, today, ROOT);
+      // [2026-10-05] The empty-slate guard kept an earlier good board (PR #153):
+      // the HTML, slip codes, counts and `caption` all describe THAT board and the
+      // caption leads with an explicit "Board preserved" note, so delivering it is
+      // not a contradiction — and it is the right call here, because the
+      // deliveredDate guard at the top proves this day's board was never
+      // delivered. Staying silent would leave the owner with nothing while the
+      // hourly retry re-ran the same preserved result. What must NOT happen is a
+      // fresh NO-BET / "new board" message (the pipeline never builds one for a
+      // preserved board), so this only logs + heartbeats the preservation.
+      const boardPreserved = pipeline.boardPreserved === true;
+      if (boardPreserved) {
+        process.stdout.write(
+          `[fixture-report] BOARD PRESERVED for ${today} — empty re-run refused, delivering the earlier board (${pipeline.selectedCount} picks) with its labelled caption\n`
+        );
+        writeHeartbeat("boardPreserved", { date: today, picks: pipeline.selectedCount });
+      }
       for (let i = 0; i < total; i++) {
         const partSuffix = total > 1 ? ` [file ${i + 1}/${total}]` : "";
         const path = partPaths[i] as string;
@@ -608,7 +664,9 @@ export async function sendDailyFixtureReport(): Promise<void> {
               ? zipped
                 ? `${caption}\n[attachment zipped — unzip to open in browser]`
                 : caption
-              : `${caption.split("\n")[0] ?? ""}${partSuffix}${zipped ? " (zipped)" : ""}`
+              : `${caption.split("\n")[0] ?? ""}${partSuffix}${zipped ? " (zipped)" : ""}`,
+            // Preserved board: the note is never the part that gets cut.
+            boardPreserved ? preservedCaptionHead(caption) : ""
           )
         );
         if (ok) succeeded++;
@@ -620,6 +678,7 @@ export async function sendDailyFixtureReport(): Promise<void> {
           path: "top39-pipeline",
           picks: pipeline.selectedCount,
           viable: pipeline.viableCount,
+          ...(boardPreserved ? { boardPreserved: true } : {}),
         });
         process.stdout.write(
           `[fixture-report] DELIVERED engine top39 report for ${today} (${pipeline.selectedCount} picks / ${pipeline.viableCount} viable)\n`

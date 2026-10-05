@@ -34,6 +34,7 @@ vi.mock("@oracle/notify", () => ({
 // @oracle/runtime exports dailyAcquisition.ts imports are not reached on this
 // code path but must still exist on the mock or the ESM import itself fails.
 const generateAndWriteFixtureWorkbookMock = vi.fn();
+const runTop39PipelineMock = vi.fn();
 vi.mock("@oracle/runtime", () => ({
   fetchSharpFairPrice: vi.fn(),
   findSportyBetEventId: vi.fn(),
@@ -41,6 +42,7 @@ vi.mock("@oracle/runtime", () => ({
     generateAndWriteFixtureWorkbookMock(...args),
   LEAGUE_TO_SPORT: {},
   loadSportyBetIndex: vi.fn(),
+  runTop39Pipeline: (...args: unknown[]) => runTop39PipelineMock(...args),
   SHARP_ODDS_STORAGE_KEY: "sharpOdds",
   sharpOddsRecordId: vi.fn(),
 }));
@@ -110,6 +112,8 @@ const {
   acquireDailyJob,
   runEnrichTopUp,
   readSidecarEnrichedPct,
+  truncateCaption,
+  preservedCaptionHead,
 } = await import("../src/dailyAcquisition.js");
 
 describe("sendDailyFixtureReport — blocked-state Telegram alert suppression", () => {
@@ -508,5 +512,122 @@ describe("runEnrichTopUp / readSidecarEnrichedPct [2026-10-03 review F8]", () =>
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+/** [2026-10-05] PR #153 follow-up: the worker must CONSUME `boardPreserved`. */
+describe("sendDailyFixtureReport — preserved board (empty re-run kept the good slate)", () => {
+  const NOTE =
+    "Board preserved (2026-07-15): a later re-run produced 0 rows, so the earlier board is kept.";
+  const SLIP_LINES = [
+    "🎟 Full Board (39) — not booked yet",
+    "⚽ Goals Only — ABC123 · @4.00",
+    "🛡 DC Only (1X/12/X2) — DEF456",
+    "🎯 ACCA Builder (5) — GHI789",
+  ];
+
+  // A successful top39 delivery returns from sendDailyFixtureReport's FIRST try
+  // block, whose `finally` is attached to the later workbook try — so the
+  // in-flight flag is only freed by its 30-minute lease. Step the clock past the
+  // lease between tests so each one starts from a clean module state.
+  let clockMs = Date.now();
+  beforeEach(() => {
+    clockMs += 31 * 60 * 1000;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(clockMs);
+    heartbeat = {};
+    writeHeartbeatCallOrder = [];
+    sendTelegramTextMock.mockClear();
+    sendTelegramDocumentMock.mockReset();
+    sendTelegramDocumentMock.mockResolvedValue(true);
+    runTop39PipelineMock.mockReset();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const pipelineResult = (caption: string, preserved: boolean) => ({
+    htmlPath: "does-not-exist.html",
+    caption,
+    boardPreserved: preserved,
+    selectedCount: 39,
+    viableCount: 61,
+    harnessFailed: false,
+  });
+
+  it("delivers the preserved board with its labelled caption, no NO-BET text, and stamps boardPreserved", async () => {
+    runTop39PipelineMock.mockResolvedValue(
+      pipelineResult(`${NOTE}\n\n39 picks today\n${SLIP_LINES.join("\n")}`, true)
+    );
+    await sendDailyFixtureReport();
+
+    expect(sendTelegramDocumentMock).toHaveBeenCalledTimes(1);
+    const caption = sendTelegramDocumentMock.mock.calls[0]?.[3] as string;
+    expect(caption.startsWith(NOTE)).toBe(true);
+    expect(caption).not.toMatch(/NO[- ]BET/i);
+    // No separate "new board" text message is sent.
+    expect(sendTelegramTextMock).not.toHaveBeenCalled();
+    expect(writeHeartbeatCallOrder).toContain("boardPreserved");
+    expect(writeHeartbeatCallOrder).toContain("fixtureReportDelivered");
+  });
+
+  it("does not stamp boardPreserved on a normal board", async () => {
+    runTop39PipelineMock.mockResolvedValue(
+      pipelineResult(`39 picks today\n${SLIP_LINES.join("\n")}`, false)
+    );
+    await sendDailyFixtureReport();
+    expect(sendTelegramDocumentMock).toHaveBeenCalledTimes(1);
+    expect(writeHeartbeatCallOrder).not.toContain("boardPreserved");
+    expect(writeHeartbeatCallOrder).toContain("fixtureReportDelivered");
+  });
+
+  it("keeps the note intact and every slip line when the preserved caption is over 1024 chars", async () => {
+    const filler = Array.from({ length: 30 }, (_, i) => `detail line ${i} ${"x".repeat(30)}`);
+    const body = `39 picks today\n${filler.join("\n")}\n${SLIP_LINES.join("\n")}`;
+    runTop39PipelineMock.mockResolvedValue(pipelineResult(`${NOTE}\n\n${body}`, true));
+    await sendDailyFixtureReport();
+
+    const caption = sendTelegramDocumentMock.mock.calls[0]?.[3] as string;
+    expect(caption.length).toBeLessThanOrEqual(1024);
+    expect(caption.startsWith(NOTE)).toBe(true);
+    for (const line of SLIP_LINES) expect(caption).toContain(line);
+    expect(caption.endsWith("… (caption truncated)")).toBe(true);
+  });
+});
+
+describe("truncateCaption / preservedCaptionHead (Telegram 1024-char caption limit)", () => {
+  it("passes a short caption through untouched", () => {
+    expect(truncateCaption("short")).toBe("short");
+  });
+
+  it("is always within 1024 chars (the old marker pushed it past the limit)", () => {
+    const out = truncateCaption("a".repeat(5000));
+    expect(out.length).toBeLessThanOrEqual(1024);
+    expect(out.endsWith("… (caption truncated)")).toBe(true);
+  });
+
+  it("never splits a surrogate pair (emoji) at the cut point", () => {
+    // ASCII pad + emoji pairs: depending on pad, the naive cut lands inside a pair.
+    for (const pad of [0, 1]) {
+      const out = truncateCaption(`${"a".repeat(1000 + pad)}${"🎟".repeat(40)}`);
+      expect(out.length).toBeLessThanOrEqual(1024);
+      // A lone surrogate would make encodeURIComponent throw.
+      expect(() => encodeURIComponent(out)).not.toThrow();
+    }
+  });
+
+  it("with keepHead, truncates the body and never the note", () => {
+    const note = "Board preserved (2026-07-15): kept.";
+    const caption = `${note}\n\n${"body line\n".repeat(200)}🎟 Full Board — CODE1`;
+    const out = truncateCaption(caption, preservedCaptionHead(caption));
+    expect(out.length).toBeLessThanOrEqual(1024);
+    expect(out.startsWith(note)).toBe(true);
+    expect(out).toContain("🎟 Full Board — CODE1");
+    expect(() => encodeURIComponent(out)).not.toThrow();
+  });
+
+  it("preservedCaptionHead returns the first paragraph (the note)", () => {
+    expect(preservedCaptionHead("NOTE\n\nbody\nmore")).toBe("NOTE");
+    expect(preservedCaptionHead("NOTE only")).toBe("NOTE only");
   });
 });

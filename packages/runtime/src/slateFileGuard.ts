@@ -122,6 +122,64 @@ export function readPreservedCaption(path: string): string | null {
   }
 }
 
+/** The summary numbers a run returns about its board, as read back from the
+ *  PRESERVED file. When the guard keeps an earlier board the in-memory run is
+ *  empty, so slip codes / pick counts taken from it would describe a board that
+ *  was never delivered (0 picks, zero slips). */
+export interface PreservedBoardSummary {
+  selectedCount: number;
+  viableCount: number | null;
+  slipCodes: Array<{
+    kind: string;
+    label: string;
+    legs: number;
+    combinedOdds: number;
+    hitProbModel: number;
+    hitProbFair: number | null;
+    evModel: number;
+  }>;
+}
+
+/** Read slip codes + counts from the preserved slate. The earlier run's second
+ *  write put the final policy at `delivery.slipPolicy`; a file that only got the
+ *  first write carries it at top-level `slipPolicy`. Null when unreadable. */
+export function readPreservedBoardSummary(path: string): PreservedBoardSummary | null {
+  try {
+    const data = JSON.parse(readFileSync(path, "utf8")) as {
+      fixtureCount?: unknown;
+      viableCount?: unknown;
+      slipPolicy?: { codes?: unknown };
+      delivery?: { slipPolicy?: { codes?: unknown } };
+    };
+    const rows = countSelectedRows(path);
+    if (rows < 0) return null;
+    const rawCodes = data.delivery?.slipPolicy?.codes ?? data.slipPolicy?.codes;
+    const num = (v: unknown, d: number): number =>
+      typeof v === "number" && Number.isFinite(v) ? v : d;
+    const slipCodes = (Array.isArray(rawCodes) ? rawCodes : []).map(
+      (c: Record<string, unknown>) => ({
+        kind: String(c.kind ?? ""),
+        label: String(c.label ?? ""),
+        legs: Array.isArray(c.legs) ? c.legs.length : 0,
+        combinedOdds: num(c.combinedOdds, 0),
+        hitProbModel: num(c.hitProbModel, 0),
+        hitProbFair:
+          typeof c.hitProbFair === "number" && Number.isFinite(c.hitProbFair)
+            ? c.hitProbFair
+            : null,
+        evModel: num(c.evModel, 0),
+      })
+    );
+    return {
+      selectedCount: num(data.fixtureCount, rows),
+      viableCount: typeof data.viableCount === "number" ? data.viableCount : null,
+      slipCodes,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** Caption for a run whose empty result was refused by the guard. The delivered
  *  HTML shows the preserved board, so the message must describe THAT board —
  *  never the empty run's NO-BET card, which would contradict the attachment.
