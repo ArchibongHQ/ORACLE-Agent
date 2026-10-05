@@ -39,7 +39,7 @@ manifest being updated):
 - doctrine:           49670bee8f4bc6ff
 - shadow_fields:      08ddcf8a602f7623
 - analyst:             7ee6c537290e9e88
-- audit:               e511e112144ea919
+- audit:               17c8a57def6be632
 - market_map:          7bbd8ab25bed72dd
 - candidates:          f6c96475ec30405f
 - run:                 c484cdd1879b6bea
@@ -213,7 +213,7 @@ Changelog (post-merge edits reflected above):
 - 2026-10-04 (engine-merge **P6/P7 modules**, new files, not yet wired — wiring is P8).
   `audit` (pre-ship row-level fail-CLOSED quarantine: price drift > 5pp, kickoff passed or
   <10 min lead, unmapped market, Under leak, duplicate fixture; infrastructure errors fail
-  OPEN; ported from `tools/oracle_audit/board_gate.py`, which stays until P10 because
+  OPEN; ported from `tools/oracle_audit/board_gate.py`, which was deleted in P10 (settle_daily / reliability_curves / fit_rho now use tools/settlement); previously
   settle_daily / reliability_curves / fit_rho still import it) and `analyst` (Opus
   KEEP/DOWNGRADE/VETO stage via `claude -p`, cited-key validation, tree-kill timeout,
   per-pick cache, replay mode, injected-news clause, `analyst-v2` prompt). An independent

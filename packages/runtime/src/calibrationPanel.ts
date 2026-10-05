@@ -14,7 +14,7 @@
  *  OLD ledger shape (`model_prob` / `odds_publish` / `result` letters) and cuts
  *  by league x family — the plan asks for FAMILY x WINDOW, and by the time a
  *  live ledger exists the family has to come from the stamped `family` field
- *  `tools/oracle_audit/families.py` writes, not from a market-label substring.
+ *  `tools/settlement/families.py` writes, not from a market-label substring.
  *  This module is the pure function over the C1 ledger row shape; the Python
  *  tool remains the offline report generator and the two share
  *  `families.family_of` as the single source of the family map.

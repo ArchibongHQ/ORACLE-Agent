@@ -4,7 +4,7 @@ WHY THIS MODULE EXISTS
 ----------------------
 Plan §5 C1 requires the daily settlement to grade *every* shipped row and every
 slip leg, including whole/half/quarter Asian handicaps and Asian totals. The
-plan names `tools/oracle_audit/settlement.py` (now `tools/settlement/settlement.py`) as the place that grading already
+plan names the audit fork's `settlement.py` (now `tools/settlement/settlement.py`) as the place that grading already
 lives. It does not: `settlement.py` is a *reporting* module over the Python
 ledger (summary / by_corr / by_league / by_market / calibration /
 by_odds_band / draw_bias) and contains no grading function at all — that line of
@@ -24,8 +24,8 @@ THE TWO GRADING PATHS THAT ALREADY EXIST, AND WHY THIS IS THE THIRD
   a half-settlement at all. It also has no HT score (so no 2nd-half market) and no
   corner/SOT counts. The 2.25/2.75 gap is named in the hand-off as the TS mirror
   still owed.
-* `tools/oracle_audit/audit_run.py` — the independent audit's *pricing* path. It
-  computes push-aware EV but never grades a shipped leg.
+* the retired audit fork's `audit_run.py` (deleted in P10) — the independent
+  audit's *pricing* path. It computed push-aware EV but never graded a shipped leg.
 
 LINE-VOCABULARY LAWS (a wrong line silently inverts a settlement)
 ----------------------------------------------------------------

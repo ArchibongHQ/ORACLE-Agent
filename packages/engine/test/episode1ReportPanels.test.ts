@@ -330,7 +330,7 @@ describe("[G2] divergence: the Mispricing Report", () => {
     expect(leagueFamily("Tercera Federacion, Group 7")).toBe("Tercera Federacion");
     expect(leagueFamily("2. Liga, Division B, Group 2")).toBe("2. Liga");
     expect(leagueFamily("Regionalliga Women")).toBe("Regionalliga Women");
-    // DELIBERATE DIVERGENCE from tools/oracle_audit/classify.py, which collapses
+    // DELIBERATE DIVERGENCE from the retired audit fork's classify.py, which collapsed
     // this form to "Regionalliga" despite its own docstring. A women's league is
     // a different pricing regime and must not be folded into its parent family.
     expect(leagueFamily("Regionalliga, Women")).toBe("Regionalliga, Women");

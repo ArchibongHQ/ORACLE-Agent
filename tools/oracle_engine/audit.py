@@ -7,13 +7,13 @@ bet on the same match -- and lists each with the reason. One bad pick never empt
 board. If the checker itself breaks, the board goes out UNTOUCHED with a warning, because a
 broken audit must never be worse than no audit.
 
-Ported (logic, not imports) from:
-  * ``tools/oracle_audit/board_gate.py``  -- the five row rules + the fail-open contract;
-  * ``tools/oracle_audit/divergence.py``  -- read for the "evidence about the book, never the
+Ported (logic, not imports) from (all three sources deleted in P10):
+  * the audit fork's ``board_gate.py``  -- the five row rules + the fail-open contract;
+  * the audit fork's ``divergence.py``  -- read for the "evidence about the book, never the
     fixture" stance: nothing here feeds the tally or the seat (the audit only withholds);
-  * ``packages/runtime/src/auditGate.ts`` -- the semantics: fail CLOSED per row, fail OPEN on
+  * the runtime's ``auditGate.ts`` -- the semantics: fail CLOSED per row, fail OPEN on
     infrastructure, a quarantined row never empties the rest of the board.
-``tools/oracle_audit`` is a fork scheduled for deletion, so nothing is imported from it.
+Nothing was ever imported from the fork.
 
 Quarantine rules (a row can hit several; ``reason`` is the first by this priority and
 ``detail`` lists them all):
@@ -62,9 +62,9 @@ Missing inputs are "no opinion", not a verdict: ``catalogue`` None/empty skips r
 (board_gate: an absent sidecar is an infrastructure fail-open) and ``now_utc`` None skips
 rule 3; each skip adds a warning and never quarantines.
 
-Boundaries: TS ``auditGate.ts`` stays the runtime-side net until P8 wires this in. The 09:45
-post-ship job (``apps/worker/src/auditSlot.ts`` -> ``tools/oracle_audit/audit_run.py``) is
-already shadow / fail-open / non-gating = report-only and is NOT changed by this module.
+Boundaries: the TS ``auditGate.ts`` (never wired) and the 09:45 post-ship report-only job
+(worker ``auditSlot.ts`` -> the fork's ``audit_run.py``) were both retired in P10; this module
+is the only audit stage.
 
 Pure: no I/O, no clock, inputs never mutated (copies returned), output order deterministic.
 """
