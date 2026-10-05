@@ -16,16 +16,19 @@
  *  Pure, synchronous, no I/O, deterministic: same input ⇒ same caption.
  */
 
-/** The 5 booking codes: R2's four plus `supported` (the §4.3a Green-flag-
- *  supported tier's own slip, owner amendment 2026-10-04). Kept as a literal
- *  union so a sixth kind is a compile error at every call site rather than a
- *  surprise in a caption. */
+/** The 6 booking codes: R2's four plus `supported` (the §4.3a Green-flag-
+ *  supported tier's own slip, owner amendment 2026-10-04) plus `lean` (the
+ *  Phase 6 near-zero-EV watchlist code, owner decision 2026-10-05: booked at
+ *  0% stake for review, never to bet). Kept as a literal union so a seventh
+ *  kind is a compile error at every call site rather than a surprise in a
+ *  caption. */
 export type CaptionSlipKind =
   | "full-board"
   | "goals-only"
   | "dc-only"
   | "acca-builder"
-  | "supported";
+  | "supported"
+  | "lean";
 
 /** One slip line in the caption. `code: null` renders "— not booked (reason)". */
 export interface CaptionSlip {
@@ -91,6 +94,7 @@ const EMOJI: Record<CaptionSlipKind, string> = {
   "dc-only": "🛡",
   "acca-builder": "🎯",
   supported: "🧩",
+  lean: "👁",
 };
 
 const _fmt = (v: number, dp = 2): string => v.toFixed(dp);

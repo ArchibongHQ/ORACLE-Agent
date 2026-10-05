@@ -11,6 +11,16 @@ import { type PriceDrift, resolveSelection, type SportyBetEventData } from "./re
 
 export type { LoadedSlip, RawLeg } from "./loadCode.js";
 export { loadBookingCode } from "./loadCode.js";
+/** [Phase 6 R8] Re-exported for the runtime's live re-price, which binds the
+ *  exact (marketId, specifier, outcome) through the SAME matcher the booking
+ *  step uses — one matcher, never two. */
+export { mapMarket, type MarketMapping } from "./marketMap.js";
+export {
+  type MappedPickTarget,
+  resolveSelection,
+  type SelectionResolution,
+  type SportyBetEventData,
+} from "./resolveSelection.js";
 
 const API_BASE = "https://www.sportybet.com/api/ng";
 const SHARE_URL = `${API_BASE}/orders/share`;
@@ -67,8 +77,11 @@ function fetchWithTimeout(url: string, opts: RequestInit = {}): Promise<Response
 
 /** [2026-10-03 review F2] ActionablePick plus an optional explicit model
  *  probability, set ONLY by slipPolicy.buildSlipTicketPicks. `confidence` is
- *  NOT a reliable p (punt legs carry 0/grade values). */
-export type BookablePick = ActionablePick & { modelProb?: number };
+ *  NOT a reliable p (punt legs carry 0/grade values).
+ *
+ *  [Phase 6 R7] `pushProb` = P(push) on a push-capable leg, threaded from the
+ *  same slip join. See resolveSelection.MappedPickTarget for the conventions. */
+export type BookablePick = ActionablePick & { modelProb?: number; pushProb?: number };
 
 export interface BookedLeg {
   pick: BookablePick;
@@ -137,7 +150,13 @@ async function fetchEventDataOnce(
  *  without blocking report delivery. */
 const EVENT_FETCH_RETRY_DELAY_MS = 1_200;
 
-async function fetchEventData(
+/** [Phase 6] EXPORTED (was module-private) so the runtime's live re-price reads
+ *  the live book through the SAME fetcher the booking step uses — its exact
+ *  `HEADERS`, `EVENT_URL`, `FETCH_TIMEOUT_MS` (15s) and one-retry-at-1200ms
+ *  transport retry. A second fetcher here would be a second set of headers,
+ *  timeout and retry policy against an endpoint that blocks plain curl, and the
+ *  two would drift on the first incident. Returns in-band, never throws. */
+export async function fetchEventData(
   eventId: string
 ): Promise<{ data: SportyBetEventData | null; reason: string | null }> {
   const first = await fetchEventDataOnce(eventId);
@@ -241,6 +260,8 @@ export async function bookAccumulator(picks: BookablePick[]): Promise<BookingRes
       awayTeam: pick.away,
       // [2026-10-03 review F2] only the explicit slip-path ship p enables the EV rule
       ...(pick.modelProb !== undefined ? { modelProb: pick.modelProb } : {}),
+      // [Phase 6 R7] …and only an explicit push share makes that rule push-aware.
+      ...(pick.pushProb !== undefined ? { pushProb: pick.pushProb } : {}),
     });
     if (!resolution.matched) {
       const um = resolution.unmatched;

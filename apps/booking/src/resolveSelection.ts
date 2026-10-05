@@ -56,8 +56,30 @@ export interface MappedPickTarget {
   homeTeam?: string;
   awayTeam?: string;
   /** [2026-10-03 review F2] Explicit ship probability (slip path only). Drives
-   *  the live-price EV rule; absent ⇒ the legacy 25% tolerance. */
+   *  the live-price EV rule; absent ⇒ the legacy 25% tolerance.
+   *
+   *  [Phase 6 R7] CONVENTION: P(win ∪ push) — the engine's own `p_ship`
+   *  (`selectionV3.ts` shipEvOf: it computes `pushAwareEv(p − pPush, pPush, …)`,
+   *  i.e. it reads `p` as win-OR-push). The slip path ships exactly that number
+   *  (`pShip`), so this field is NOT P(win | no push) — read it together with
+   *  `pushProb` below, never on its own, for a push-capable leg. */
   modelProb?: number;
+  /** [Phase 6 R7] P(push) — the engine's `pPush` (selectionV3.ts). Present
+   *  only for a push-capable market whose push share the runtime could recover
+   *  from the shipped push-aware EV (`pushProbOf` in slipPolicy.ts, the same
+   *  identity the engine's own `pushProbFromEv` uses). When both this and
+   *  `modelProb` are present on a push-capable leg the live price is judged on
+   *  the PUSH-AWARE EV instead of the "price not worse" fallback, because
+   *  `p·odds − 1` pays a refunded push at full odds and overstates it by
+   *  `π·(odds − 1)` — the defect that made "Over 2.0" refuse a push leg on the
+   *  wrong number. Absent ⇒ the pre-Phase-6 fallback, unchanged. */
+  pushProb?: number;
+  /** [Phase 6] Re-price path ONLY: resolve the exact (marketId, specifier,
+   *  outcome) at its LIVE price WITHOUT applying any price gate. The caller is
+   *  MEASURING the move, not judging it, so the 25% identity tolerance and the
+   *  EV rule are both wrong here — a big move is the datum, not a mismatch.
+   *  Default `false`, so the booking path is byte-identical. */
+  skipPriceGuard?: boolean;
 }
 
 /** [2026-10-03] One price-drift record: analysed vs live odds and whether the
@@ -65,8 +87,10 @@ export interface MappedPickTarget {
 export interface PriceDrift {
   analysedOdds: number;
   liveOdds: number;
-  /** p × live − 1 at the engine model prob; null when p is unavailable or the
-   *  leg is push-capable (the price-same-or-better rule applies instead). */
+  /** EV at the live price at the engine model prob: `p × live − 1` on an
+   *  outright leg, `(p − π)·live + π − 1` on a push-capable one carrying a
+   *  `pushProb`. Null when p is unavailable, or the leg is push-capable with no
+   *  π available (the price-same-or-better rule applies instead). */
   evLive: number | null;
   rule: "ev" | "price_not_worse";
   booked: boolean;
@@ -110,12 +134,86 @@ export const ODDS_MISMATCH_TOLERANCE = 0.25;
 /** [2026-10-03 — OWNER RULE] Once market AND outcome are bound by exact name
  *  the identity is proven, so the live price is NOT an identity signal: book at
  *  the LIVE price iff the leg is still +EV at the model probability
- *  (p × live − 1 ≥ 0). Push-capable legs (DNB, AH on a whole/quarter line) have
- *  no win/push split on the pick, so p×odds−1 is not their EV: book only when
- *  live ≥ analysed. Unknown p (≤0/absent) also falls back to that rule. The
- *  tolerance above stays only for the loose catalogFallback path. */
+ *  (p × live − 1 ≥ 0). Unknown p (≤0/absent) falls back to the identity
+ *  tolerance. The tolerance above stays only for the loose catalogFallback path.
+ *
+ *  [Phase 6 R7] Push-capable legs are no longer excluded from the EV rule —
+ *  they are JUDGED by a push-aware EV whenever their push share π is known:
+ *
+ *      evLive = (p − π)·live + π − 1
+ *
+ *  which is the settlement EV (win pays `live`, push refunds `1`, lose pays 0).
+ *  It is algebraically the plan's `(1 − π)·(p_ship·live − 1)` whenever `p_ship`
+ *  is stated as P(win | no push); because this module's `modelProb` is the
+ *  engine's P(win ∪ push) (see MappedPickTarget), the settlement form above is
+ *  the correct translation — the two agree exactly when the shipped p is
+ *  re-expressed as `p = (1 − π)·a + π`.
+ *
+ *  π absent on a push-capable leg ⇒ the pre-Phase-6 "live ≥ analysed" fallback
+ *  stands. That is a real (documented) loss of precision, not a silent
+ *  improvement: it is strictly SAFER than the old outright EV, which paid a
+ *  refunded push at full odds. */
 function hasModelProb(t: MappedPickTarget): boolean {
   return typeof t.modelProb === "number" && Number.isFinite(t.modelProb) && t.modelProb > 0;
+}
+
+/** P(push) in [0, 1], or null when the caller supplied nothing usable. */
+function pushProbOf(t: MappedPickTarget): number | null {
+  const raw = t.pushProb;
+  if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) return null;
+  const p = t.modelProb;
+  if (typeof p !== "number" || !Number.isFinite(p) || p <= 0) return null;
+  return Math.min(raw, p); // a push share can never exceed the leg's own p
+}
+
+/** True when this leg's settlement can REFUND the stake.
+ *
+ *  [Phase 6 R7 — RECONCILED TOWARD THE ENGINE, which is the authority on
+ *  whole/quarter-line semantics. NOT the old booking-side test
+ *  `frac(line) ≠ 0.5`, which was wrong twice over:
+ *
+ *   1. It read every QUARTER rung as outright. The engine's
+ *      `isPushCapableMarket` (packages/engine/src/marketsV3/selectionV3.ts:506)
+ *      decodes the AH digit table `AH_ABS_LINE_BY_DIGITS` and calls BOTH the
+ *      whole rungs and the quarter rungs (0.25 / 0.75 / 2.25 — half the stake
+ *      sits on a whole line) push-capable; only the HALF rungs (…05, …15, …35)
+ *      are decided outright by a half-goal. The engine fixed this on 2026-10-05
+ *      ("decoded the digits arithmetically … every quarter rung read as
+ *      outright and S1 overstated its EV by π(p·odds−1)"); the booking side kept
+ *      the old test and inherited the same overstatement.
+ *   2. It covered NO totals market at all, so a whole-line "Over 2.0" was judged
+ *      on `p·live − 1` — an outright EV for a leg that pushes on exactly 2 goals.
+ *      The engine prices whole/quarter TOTALS on the same grid (`tLeg(line)`
+ *      weights the push boundary ½ — oracleBetMarketEngine.ts:1917, pinned by
+ *      packages/engine/test/quarterLines.test.ts), so the rule is identical and
+ *      is applied here to the totals families too.
+ *
+ *  DIVERGENCE FROM THE ENGINE, deliberate and one-directional: the engine's
+ *  `isPushCapableMarket` matches only `dnb_*` and `ah_*`, so it reports FALSE
+ *  for a whole-line totals leg even though the engine prices that leg's EV
+ *  push-aware (`pushAwareEvOf` → `pushStakeSplitOf` handles totals). Booking is
+ *  the CONSUMER of that EV, so booking must be right: this predicate is the
+ *  broader, settlement-correct one, and it is deliberately not a copy of the
+ *  engine's narrower market-type matcher. */
+function isWholeOrQuarterLine(line: number): boolean {
+  const a = Math.abs(line);
+  const frac = a - Math.floor(a);
+  if (frac < 1e-9) return true; // whole rung: an exact hit refunds
+  return Math.abs(frac - 0.25) < 1e-9 || Math.abs(frac - 0.75) < 1e-9; // quarter: half the stake sits on a whole line
+}
+
+/** Families whose `line` is a COUNT (goals, team goals, handicap) settled by the
+ *  whole/quarter rule above. Corners/shots/first-half ladders are deliberately
+ *  absent: the engine prices them off their own grids and ORACLE ships no
+ *  whole-line leg of those families today, so including them would only widen
+ *  the push rule beyond what the EV being judged actually models. */
+const PUSH_CAPABLE_LINE_FAMILIES = new Set(["asian_handicap", "goals_ou", "team_total"]);
+
+/** True when the mapped market can push. Exported for the test that pins R7. */
+export function isPushCapableMapping(mapping: MarketMapping): boolean {
+  if (mapping.family === "dnb") return true; // a draw refunds by definition, on every line
+  if (!PUSH_CAPABLE_LINE_FAMILIES.has(String(mapping.family ?? ""))) return false;
+  return mapping.line !== undefined && isWholeOrQuarterLine(mapping.line);
 }
 
 function applyPriceRule(
@@ -124,14 +222,19 @@ function applyPriceRule(
 ): { drift?: PriceDrift; unmatched?: Unmatched } {
   const { mapping, odds: analysed, modelProb } = target;
   const live = c.odds;
-  const pushCapable =
-    mapping.family === "dnb" ||
-    (mapping.family === "asian_handicap" &&
-      mapping.line !== undefined &&
-      Math.abs((Math.abs(mapping.line) % 1) - 0.5) > 1e-9);
+  const pushCapable = isPushCapableMapping(mapping);
   const hasP = typeof modelProb === "number" && Number.isFinite(modelProb) && modelProb > 0;
-  const useEv = hasP && !pushCapable;
-  const evLive = useEv ? (modelProb as number) * live - 1 : null;
+  const pushProb = pushCapable ? pushProbOf(target) : null;
+  // [Phase 6 R7] The EV rule now covers push-capable legs too — but only when
+  // their push share is known. Without π the honest answer is still "the price
+  // must not have got worse", which is what the old outright EV silently
+  // pretended not to be.
+  const useEv = hasP && (!pushCapable || pushProb !== null);
+  const evLive = useEv
+    ? pushProb !== null
+      ? ((modelProb as number) - pushProb) * live + pushProb - 1
+      : (modelProb as number) * live - 1
+    : null;
   const ok = useEv ? (evLive as number) >= 0 : live >= analysed - 1e-9;
   const drift: PriceDrift = {
     analysedOdds: analysed,
@@ -145,7 +248,9 @@ function applyPriceRule(
   const detail =
     evLive !== null
       ? `EV now ${(evLive * 100).toFixed(1).replace("-", "−")}%`
-      : "push-capable leg, live price worse than analysed";
+      : pushCapable
+        ? "push-capable leg with no push share, live price worse than analysed"
+        : "live price worse than analysed";
   return {
     drift,
     unmatched: {
@@ -596,6 +701,13 @@ export function resolveSelection(
   // exact-name leg is priced at the live odds under the EV rule above.
   const priced = new Map<Candidate, PriceDrift | undefined>();
   const guard = (c: Candidate): SelectionResolution | null => {
+    // [Phase 6] The live re-price resolves identity only: it wants the LIVE
+    // price of the exact (marketId, specifier, outcome) and judges the EV
+    // itself against the track's floor. Any price gate here would either hide a
+    // real move (25% tolerance) or pre-empt that judgement with a rule the
+    // re-price does not use. Booking never sets this flag, so the booked path
+    // is unchanged.
+    if (target.skipPriceGuard === true) return null;
     // [2026-10-03 review F1/F2] Live-price rule only for proven identity AND an
     // explicit modelProb; everything else keeps the old 25% tolerance.
     if (mapping.loose || !c.proven || !hasModelProb(target)) {

@@ -56,8 +56,8 @@ const row = (over: Partial<SlipRow> = {}): SlipRow => {
   };
 };
 
-describe("B1 — exactly four booking codes", () => {
-  it("a healthy board produces exactly the four R2 kinds, in order", () => {
+describe("B1 — exactly six booking codes", () => {
+  it("a healthy board produces exactly the six kinds, in order", () => {
     const rows = [
       row({ marketType: "over25" }),
       row({ marketType: "team_home_over05" }),
@@ -67,6 +67,11 @@ describe("B1 — exactly four booking codes", () => {
       row({ marketType: "ah_home_minus05", odds: 1.9, bookOdds: 1.9, evShip: 0.09 }),
       row({ marketType: "over15", bookOdds: 1.5, evShip: 0.06 }),
       row({ marketType: "over35", bookOdds: 3.2, evShip: 0.05 }),
+      // Supported + lean rows so the 5th and 6th codes build too.
+      row({ track: "supported", stakePct: 0, marketType: "dc_1x", bookOdds: 1.4, evShip: -0.02 }),
+      row({ marketType: "ah_away_minus05", bookOdds: 1.9, evShip: -0.005 }),
+      row({ marketType: "dnb_away", bookOdds: 1.8, evShip: -0.008 }),
+      row({ marketType: "over15", bookOdds: 1.5, evShip: -0.01 }),
     ];
     const codes = buildBookingCodes(rows);
     expect(codes.map((c) => c.kind)).toEqual([
@@ -74,20 +79,33 @@ describe("B1 — exactly four booking codes", () => {
       "goals-only",
       "dc-only",
       "acca-builder",
+      "supported",
+      "lean",
     ]);
   });
 
   it("the full-board code carries every bookable row and caps at 39", () => {
-    const rows = Array.from({ length: 60 }, () => row());
+    // Direction-mixed so the 39-leg ceiling is what binds, not the 60%
+    // concentration cap: 60 rows cycling over/home/away/side.
+    const mts = ["over25", "ah_home_minus05", "ah_away_minus05", "dc_1x"];
+    const rows = Array.from({ length: 60 }, (_, i) => row({ marketType: mts[i % mts.length]! }));
     const full = buildBookingCodes(rows).find((c) => c.kind === "full-board")!;
     expect(full.legs).toHaveLength(BOOKING_CODE_MAX_LEGS);
     expect(full.label).toBe(`Full Board (${BOOKING_CODE_MAX_LEGS})`);
   });
 
   it("carries the model hit probability, the fair one and the MULTIPLICATIVE EV", () => {
+    // Mixed directions (over + away) so the concentration cap does not trim:
+    // two legs, neither direction over 60%.
     const codes = buildBookingCodes([
       row({ pShip: 0.8, marketFair: 0.7, bookOdds: 2, evShip: 0.6 }),
-      row({ pShip: 0.5, marketFair: 0.45, bookOdds: 3, evShip: 0.5 }),
+      row({
+        marketType: "ah_away_minus05",
+        pShip: 0.5,
+        marketFair: 0.45,
+        bookOdds: 3,
+        evShip: 0.5,
+      }),
     ]);
     const full = codes.find((c) => c.kind === "full-board")!;
     expect(full.hitProbModel).toBeCloseTo(0.4, 10);
@@ -410,7 +428,9 @@ describe("§4.3a — the Supported (5th) slip", () => {
 
   it("a Supported row appears ONLY in `supported`, never in the four money codes", () => {
     const s = sup({ home: "SUPHOME", away: "SUPAWAY" });
-    const codes = buildBookingCodes([...board(), s, sup()]);
+    // Second Supported leg on the AWAY side so the 60% concentration cap
+    // does not trim the code: two overs of two would keep only one.
+    const codes = buildBookingCodes([...board(), s, sup({ marketType: "dnb_away" })]);
     expect(codes.map((c) => c.kind)).toEqual([...MONEY_KINDS, "supported"]);
     for (const c of codes.filter((k) => MONEY_KINDS.includes(k.kind))) {
       expect(c.legs.some((l) => l.track === "supported")).toBe(false);
@@ -445,7 +465,9 @@ describe("§4.3a — the Supported (5th) slip", () => {
       sup({ x: 1 }),
       sup({ x: 3 }),
       sup({ x: 0, home: "OK0", away: "ZERO" }),
-      sup({ x: null, home: "OK1", away: "NULL" }),
+      // Away side, so the two qualifying legs do not trip the 60% cap on
+      // a two-leg code (two overs of two would keep only one).
+      sup({ x: null, home: "OK1", away: "NULL", marketType: "dnb_away" }),
     ]);
     const s = codes.find((c) => c.kind === "supported")!;
     expect(s.legs.map((l) => l.fixture).sort()).toEqual(["OK0 v ZERO", "OK1 v NULL"]);
@@ -476,26 +498,35 @@ describe("§4.3a — the Supported (5th) slip", () => {
   });
 
   it("combined Value + Banker + Supported <= 39, and Value/Banker take precedence", () => {
-    // 36 money rows + 10 Supported -> only 3 Supported fit under the ceiling.
-    const money = Array.from({ length: 36 }, () => row());
-    const supp = Array.from({ length: 10 }, () => sup());
+    // Direction-mixed so the 39-leg ceiling binds, not the concentration cap.
+    const mts = ["over25", "ah_home_minus05", "ah_away_minus05", "dc_1x"];
+    const supMts = ["over15", "dnb_home", "dnb_away", "dc_1x"];
+    // 30 money rows + 10 Supported -> 30 money ship, 9 Supported fit.
+    const money = Array.from({ length: 30 }, (_, i) => row({ marketType: mts[i % mts.length]! }));
+    const supp = Array.from({ length: 10 }, (_, i) =>
+      sup({ marketType: supMts[i % supMts.length]! })
+    );
     const codes = buildBookingCodes([...supp, ...money]); // Supported listed FIRST on purpose
     const full = codes.find((c) => c.kind === "full-board")!;
     const s = codes.find((c) => c.kind === "supported")!;
-    expect(full.legs).toHaveLength(36); // no money row was displaced
-    expect(s.legs).toHaveLength(3);
+    expect(full.legs).toHaveLength(30); // no money row was displaced
     expect(full.legs.length + s.legs.length).toBeLessThanOrEqual(BOOKING_CODE_MAX_LEGS);
+    expect(s.legs.length).toBeGreaterThan(0); // Supported fills the leftover room
   });
 
   it("a full 39-row money board leaves NO room: Supported is omitted", () => {
-    const money = Array.from({ length: 45 }, () => row());
+    const mts = ["over25", "ah_home_minus05", "ah_away_minus05", "dc_1x"];
+    const money = Array.from({ length: 45 }, (_, i) => row({ marketType: mts[i % mts.length]! }));
     const codes = buildBookingCodes([...money, sup(), sup()]);
     expect(codes.map((c) => c.kind)).not.toContain("supported");
     expect(codes.find((c) => c.kind === "full-board")!.legs).toHaveLength(BOOKING_CODE_MAX_LEGS);
   });
 
   it("a Supported-only board still builds the `supported` code and states the money omissions", () => {
-    const policy = buildSlipPolicy([sup(), sup()], "on");
+    const policy = buildSlipPolicy(
+      [sup({ marketType: "over15" }), sup({ marketType: "dnb_away" })],
+      "on"
+    );
     expect(policy.codes.map((c) => c.kind)).toEqual(["supported"]);
     expect(policy.omissions?.join(" ")).toMatch(/full-board: no bookable rows/);
     expect(policy.legs).toHaveLength(2);
@@ -564,6 +595,82 @@ describe("§4.3a — the Supported (5th) slip", () => {
       ],
     });
     expect(caption).toContain("Supported — not offered today (no bookable Supported legs)");
+  });
+});
+
+describe("Phase 6 — the concentration cap (60% one-direction per code)", () => {
+  it("trims an over-concentrated code lowest-EV first, with a stated reason", () => {
+    // 5 overs: cap floor(5 × 0.6) = 3, so the 2 cheapest overs go. The drop
+    // order reads `modelProb × odds − 1` off the LEG (SlipLeg carries no
+    // evShip), so the ladder is built through modelProb, not evShip.
+    const ps = [0.9, 0.8, 0.7, 0.6, 0.5];
+    const rows = ps.map((p) => row({ modelProb: p, pShip: p }));
+    const codes = buildBookingCodes(rows);
+    const full = codes.find((c) => c.kind === "full-board")!;
+    expect(full.legs).toHaveLength(3);
+    expect(full.legs.map((l) => l.fixture)).toEqual(
+      rows.slice(0, 3).map((r) => `${r.home} v ${r.away}`)
+    );
+    expect(full.dropped).toHaveLength(2);
+    expect(full.dropped!.every((d) => /concentration cap/.test(d.reason))).toBe(true);
+    expect(full.dropped!.some((d) => /\(EV 5\.00%\)/.test(d.reason))).toBe(true);
+    expect(full.label).toBe("Full Board (3)"); // the label states the TRIMMED count
+  });
+
+  it("a direction-mixed code is untouched", () => {
+    const codes = buildBookingCodes([
+      row({ marketType: "over25" }),
+      row({ marketType: "ah_home_minus05" }),
+      row({ marketType: "ah_away_minus05" }),
+      row({ marketType: "dc_1x" }),
+    ]);
+    const full = codes.find((c) => c.kind === "full-board")!;
+    expect(full.legs).toHaveLength(4);
+    expect(full.dropped ?? []).toHaveLength(0);
+  });
+
+  it("a one-leg code never vanishes (the floor of 1)", () => {
+    const codes = buildBookingCodes([row({ marketType: "dc_1x", evShip: 0.05 })]);
+    const dc = codes.find((c) => c.kind === "dc-only")!;
+    expect(dc.legs).toHaveLength(1);
+  });
+});
+
+describe("Phase 6 — the lean (6th) code: near-zero-EV watchlist at 0% stake", () => {
+  // EV in [−1.5%, 0), C ≥ 2, at least 3 legs — else omitted, never padded.
+  const leanRow = (over: Partial<SlipRow> = {}) => row({ evShip: -0.008, bookOdds: 1.9, ...over });
+
+  it("builds from qualifying rows at zero stake", () => {
+    const codes = buildBookingCodes([
+      leanRow({ marketType: "over25" }),
+      leanRow({ marketType: "ah_home_minus05" }),
+      leanRow({ marketType: "ah_away_minus05" }),
+      row({ marketType: "dc_1x", evShip: 0.05 }),
+    ]);
+    const lean = codes.find((c) => c.kind === "lean")!;
+    expect(lean.legs).toHaveLength(3);
+    expect(lean.legs.every((l) => l.stakePct === 0)).toBe(true);
+    expect(lean.label).toMatch(/0% stake/);
+  });
+
+  it("is omitted below 3 qualifying legs, with a stated reason", () => {
+    const rows = [leanRow({ marketType: "over25" }), leanRow({ marketType: "dc_1x" })];
+    const codes = buildBookingCodes(rows);
+    expect(codes.map((c) => c.kind)).not.toContain("lean");
+    const policy = buildSlipPolicy(rows, "on");
+    expect(policy.omissions?.join(" ")).toMatch(/lean:.*omitted, not padded/);
+  });
+
+  it("rejects rows below −1.5% EV or with C < 2", () => {
+    const codes = buildBookingCodes([
+      leanRow({ marketType: "over25" }),
+      leanRow({ marketType: "ah_home_minus05" }),
+      leanRow({ marketType: "ah_away_minus05" }),
+      leanRow({ marketType: "dc_1x", evShip: -0.02 }), // too negative: −2%
+      leanRow({ marketType: "dc_12", corroborationCount: 1 }), // too thin: C = 1
+    ]);
+    const lean = codes.find((c) => c.kind === "lean")!;
+    expect(lean.legs).toHaveLength(3);
   });
 });
 

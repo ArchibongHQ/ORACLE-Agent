@@ -33,10 +33,12 @@ import { gzipSync } from "node:zlib";
 import {
   CONTRACT_VERSION,
   MARKET_TYPE_SET,
+  OD1_BANKER_EV_TOLERANCE,
   parseStrongBar,
   resetStrongBar,
   setStrongBar,
   sideOfMarket,
+  valueEvFloorFor,
   varianceBandFor,
 } from "@oracle/engine";
 import { bindStakeGrade, gradeRow, strengthIndex, tallyScoreToCount } from "./confidenceGrade.js";
@@ -70,7 +72,14 @@ import {
   readPreservedCaption,
   writeSlateGuarded,
 } from "./slateFileGuard.js";
-import { buildSlipPolicy, buildSlipTicketPicks, resolveSlipPolicyMode } from "./slipPolicy.js";
+import {
+  buildSlipPolicy,
+  buildSlipTicketPicks,
+  pushAwareEvOf,
+  pushProbOf,
+  resolveSlipPolicyMode,
+} from "./slipPolicy.js";
+import { repriceBoardRows, resolveRepriceMode } from "./reprice.js";
 import {
   deterministicSample,
   extractPriceCatalogue,
@@ -657,11 +666,20 @@ function withheldRowCodes(
   return [...new Set(harness.quarantine.filter((q) => ids.has(q.rowId)).flatMap((q) => q.codes))];
 }
 
-/** The five codes, in delivery order (R2's four + the §4.3a `supported` slip,
- *  owner amendment 2026-10-04). The caption and the pipeline both sort
- *  on this, so an omitted code still prints in its canonical position rather
- *  than being appended after the ones that did build. */
-const SLIP_ORDER = ["full-board", "goals-only", "dc-only", "acca-builder", "supported"] as const;
+/** The six codes, in delivery order (R2's four + the §4.3a `supported` slip,
+ *  owner amendment 2026-10-04, + the Phase 6 `lean` watchlist code, owner
+ *  decision 2026-10-05: booked at 0% stake for review, never to bet). The
+ *  caption and the pipeline both sort on this, so an omitted code still prints
+ *  in its canonical position rather than being appended after the ones that
+ *  did build. */
+const SLIP_ORDER = [
+  "full-board",
+  "goals-only",
+  "dc-only",
+  "acca-builder",
+  "supported",
+  "lean",
+] as const;
 
 const _SLIP_LABELS: Record<string, string> = {
   "full-board": "Full Board",
@@ -669,6 +687,7 @@ const _SLIP_LABELS: Record<string, string> = {
   "dc-only": "DC Only (1X/12/X2)",
   "acca-builder": "ACCA Builder",
   supported: "Supported",
+  lean: "Lean (0% stake)",
 };
 
 const kindToLabel = (kind: string): string => _SLIP_LABELS[kind] ?? kind;
@@ -1420,7 +1439,99 @@ export async function runTop39Pipeline(
   // carry it (the booking block stays where it is — render reads the booking
   // file, so booking must land before render).
   const slipMode = resolveSlipPolicyMode();
-  const slipInputRows = boardRows.map((c) => {
+  // [Phase 6 R8] Live re-price: every board row is re-checked against the LIVE
+  // book before the slip policy builds codes. Rows whose live EV falls below
+  // the track floor (or that suspended) are dropped with a census reason;
+  // fetch failures KEEP the row. `off` (ORACLE_REPRICE=off) is byte-identical
+  // to the pre-Phase-6 pipeline.
+  const repriceMode = resolveRepriceMode();
+  let repricedRows = boardRows;
+  let repriceCensus = null as null | Awaited<ReturnType<typeof repriceBoardRows>>["census"];
+  if (repriceMode === "on" && boardRows.length > 0) {
+    const booking = await import("@oracle/booking");
+    const repriced = await repriceBoardRows(
+      boardRows.map((c) => {
+        const cr = c as Record<string, unknown>;
+        const n = (v: unknown): number | null =>
+          typeof v === "number" && Number.isFinite(v) ? v : null;
+        return {
+          eventId: (cr.eventId as string | undefined) ?? null,
+          market: c.market,
+          marketType: (cr.marketType as string | undefined) ?? null,
+          odds: (cr.bookOdds as number | undefined) ?? (cr.odds as number | undefined) ?? null,
+          pShip: n(cr.pShip) ?? n(cr.modelProb),
+          pPush: n(cr.pPush),
+          track: (cr.track as string | undefined) ?? null,
+        };
+      }),
+      {
+        fetchEventData: booking.fetchEventData,
+        resolveLive: (liveData, target) => {
+          const res = booking.resolveSelection(
+            liveData as Parameters<typeof booking.resolveSelection>[0],
+            target as Parameters<typeof booking.resolveSelection>[1]
+          );
+          if (res.matched) {
+            return { matched: true, liveOdds: res.selection.odds, suspended: false };
+          }
+          const reason = res.unmatched?.reason ?? null;
+          return { matched: false, liveOdds: null, suspended: reason === "suspended" };
+        },
+        mapMarket: (market, selection) => booking.mapMarket(market, selection),
+        evFloorFor: (track, odds) =>
+          track === "banker" ? OD1_BANKER_EV_TOLERANCE : valueEvFloorFor(odds),
+        pushAwareEv: (p, pushProb, odds) => pushAwareEvOf(p, pushProb, odds),
+      }
+    );
+    repriceCensus = repriced.census;
+    const liveByRow = new Map(
+      repriced.rows.map((r) => [`${r.eventId}|${r.market}|${r.marketType}`, r])
+    );
+    const kept = new Set(repriced.rows.map((r) => `${r.eventId}|${r.market}|${r.marketType}`));
+    repricedRows = boardRows
+      .filter((c) => {
+        const cr = c as Record<string, unknown>;
+        return kept.has(`${cr.eventId}|${c.market}|${cr.marketType}`);
+      })
+      .map((c) => {
+        const cr = c as Record<string, unknown>;
+        const r = liveByRow.get(`${cr.eventId}|${c.market}|${cr.marketType}`);
+        if (!r) return c;
+        return {
+          ...c,
+          liveOdds: r.liveOdds,
+          evLive: r.evLive,
+          ...(r.repriceFailed ? { repriceFailed: true } : {}),
+          ...(r.repriceSkipped ? { repriceSkipped: true } : {}),
+        };
+      });
+    // Thread the recovered push share onto the slip rows below: the booking
+    // step judges push-capable legs on a push-aware live EV (R7).
+    for (const c of repricedRows) {
+      const cr = c as Record<string, unknown>;
+      if (cr.pushProb == null) {
+        const pi = pushProbOf({
+          marketType: (cr.marketType as string | undefined) ?? null,
+          pShip: (cr.pShip as number | undefined) ?? null,
+          modelProb: (cr.modelProb as number | undefined) ?? null,
+          evShip: (cr.evShip as number | undefined) ?? null,
+          ev: (cr.ev as number | undefined) ?? null,
+        });
+        if (pi != null) (c as Record<string, unknown>).pushProb = pi;
+      }
+    }
+    process.stdout.write(
+      `[pipeline] REPRICE (${repriceMode}): checked ${repriceCensus.checked}, ` +
+        `kept ${repriceCensus.kept}, dropped ${repriceCensus.dropped.length}, ` +
+        `fetch-failed ${repriceCensus.fetchFailed.length}\n`
+    );
+    // The repriced set IS the board from here on: a row that cannot be booked
+    // at its floor is not presented as a pick anywhere downstream (slips,
+    // caption, HTML, learning). Splice in place so every later `boardRows`
+    // reader sees the same set; when the mode is off the arrays are identical.
+    boardRows.splice(0, boardRows.length, ...repricedRows);
+  }
+  const slipInputRows = repricedRows.map((c) => {
     const cr = c as Record<string, unknown>;
     const num = (v: unknown): number | null =>
       typeof v === "number" && Number.isFinite(v) ? v : null;
@@ -1521,6 +1632,10 @@ export async function runTop39Pipeline(
     fixturesAnalyzed: slate.fixturesAnalyzed,
     viableCount: slate.viableCount,
     fixtureCount: slate.fixtureCount ?? selectedSet.size,
+    // [Phase 6 R8] The live re-price census: every measured drop with its
+    // reason, every fetch failure (row kept, price stale). Absent when the
+    // re-price is off — never an empty object pretending to have measured.
+    ...(repriceCensus ? { repriceCensus } : {}),
     // [2026-10-04 P8] Dual-key receipt (shadow ok / python decided only); absent
     // ⇒ single-engine day. Replaces the retired agreement-merge receipt.
     ...(pythonReceipt ? { pythonBoard: pythonReceipt } : {}),
