@@ -197,7 +197,9 @@ const AH_TOKENS: Record<string, string> = {
   "1.5": "15",
   "2": "2",
   "2.25": "25",
-  "2.5": "25",
+  // No "2.5": the AH ladder has no 2.5 rung (2.25 then 3; token "25" IS
+  // 2.25), so a 2.5 row must stay unlabelled (null → view-only) rather than
+  // masquerade as 2.25 and false-match it in the exact-market test.
   "3": "3",
   "3.5": "35",
 };
