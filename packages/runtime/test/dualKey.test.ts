@@ -324,6 +324,11 @@ describe("T2 — the python market vocabulary is conservative", () => {
     expect(
       pythonMarketType({ marketId: "16", specifier: null, selection: "Home (-0.5)" })
     ).toBeNull();
+    // No AH 2.5 rung exists (AH_LADDER: 2.25 then 3; token "25" IS 2.25) —
+    // a 2.5 row must stay unlabelled, never masquerade as 2.25.
+    expect(
+      pythonMarketType({ marketId: "16", specifier: "hcp=2.5", selection: "Home (+2.5)" })
+    ).toBeNull();
     expect(pythonMarketType({ marketId: "999999", specifier: null, selection: "Home" })).toBeNull();
     expect(pythonMarketType({ marketId: "45", specifier: null, selection: "2:1" })).toBeNull();
     expect(pythonMarketType({})).toBeNull();
