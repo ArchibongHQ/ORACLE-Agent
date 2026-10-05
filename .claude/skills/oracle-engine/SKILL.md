@@ -288,6 +288,22 @@ before assuming it affects picks.
 
 ## Changelog
 
+- **2026-10-05 (push-aware EV unit fix)** — `analyzeFixture`'s E9 EV line split
+  `prob` by `pushFractionOf` (P/(W+P)) as if it were P(win OR push), but on DNB /
+  whole-line / quarter AH `prob` is **P(win | no push)** (de-vigged two-way + DNB
+  `pH/(pH+pA)`). Every refund was booked as a loss. New exported
+  `pushAwareEvOf(mt, p, odds, lH, lA, ρ)` = `(1-π)(p·odds-1)` with π the
+  unconditional refunded stake (½ per adjacent leg on quarters) — Python's
+  `selection.py` `ev_ship` contract. `pushFractionOf` kept (tests) but no longer
+  feeds EV. Golden 2026-10-02: 46 DNB rows +3.0…+35.4pp EV (Encarnacion DNB Away
+  @2.10 −35.5% → −7.1%), viable 89 → 103, shipped board unchanged (8 rows).
+  The Under→AH pivot row (`buildUnderPivotCandidates`) ships `pushAwareEvOf` too
+  (Belgium DNB Home @1.26 −11.3% → −3.7%). Test:
+  `packages/engine/test/pushEvScale.test.ts`. Open: `planUnderPivot`'s in-pivot
+  ranking / S1 log still use `selectionV3`'s share-split contract (p = P(win ∪
+  push)); `isPushCapableMarket` misses quarter rungs; TS `pModel` for AH is W+½P
+  (Python uses W/(W+L)); AH `qFair` de-vigs the main line for every rung.
+
 - **2026-10-04 (engine-merge P1 — foundation, SCOPE WIDENED)** — two TS modules
   ported to Python that plan §4.1 had listed as **not ported**. The P0
   reachability pass (`docs/PORT_REACHABILITY_2026-10-03.md`) proved both are
