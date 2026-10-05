@@ -50,8 +50,8 @@ const ROOT = join(__dir, "../../..");
  *  an absolute path to buildConfig. */
 const LAKE_BASELINES_PATH = join(STORE_PATH, "league_baselines.json");
 
-/** Output A size — the Top-50 ceiling. [2026-09-24 D-4 owner ruling] 50 is a
- *  CEILING, not a floor: min(50, qualifiers) best-first. Re-exports the
+/** Output A size — the Top-39 ceiling. [2026-09-24 D-4 owner ruling] 39 is a
+ *  CEILING, not a floor: min(39, qualifiers) best-first. Re-exports the
  *  engine's single SLATE_CEILING so the two can never drift again (the old
  *  39-vs-50 two-constant drift shipped truncated cards). */
 export const OUTPUT_A_MAX = SLATE_CEILING;

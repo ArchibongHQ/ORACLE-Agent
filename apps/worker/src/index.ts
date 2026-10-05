@@ -1,7 +1,7 @@
 /** ORACLE scheduled worker — thin cron shell.
  *  node-cron, single morning sequence (WAT = UTC+1): acquire-daily + fixture
  *  report @09:30 WAT -> unified batch @09:35 WAT (the deterministic engine's
- *  all-markets slate — oracle-bet-candidates OUTPUT-A Top-50 + OUTPUT-B Top-5
+ *  all-markets slate — oracle-bet-candidates OUTPUT-A Top-39 + OUTPUT-B Top-5
  *  Bankers — delivered as the ONE daily HTML report document by the
  *  fixture-report chain, per the SINGLE-DELIVERY LAW; the legacy
  *  runDailyBatch + runGoalsBatch text-message sequence is retired) -> resolve-
