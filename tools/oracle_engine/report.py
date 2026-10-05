@@ -434,8 +434,8 @@ DIV_STRONG_BLIND_SPOT_PP = 15
 DIV_MIN_N_FOR_PATTERN = 3
 DIV_MIN_BLIND_SHARE = 0.5
 _WOMEN_YOUTH = re.compile(r"\b(women'?s?|ladies|female|girls|youth|juniors?|academy|reserves?)\b",
-                          re.I | re.A)
-_LEAGUE_SUBGROUP = re.compile(r"\s*[,—-]\s*(group|grp|division|div)\b[^,]*$", re.I | re.A)
+                          re.I)
+_LEAGUE_SUBGROUP = re.compile(r"\s*[,—-]\s*(group|grp|division|div)\b[^,]*$", re.I)
 
 
 def league_family(league: Any) -> str:
@@ -551,7 +551,9 @@ def build_divergence_report(candidates: Iterable[dict], *, generated_at: str,
     """TS ``buildDivergenceReport``. ``candidates`` carry home, away, league,
     market (label), marketType, modelProb and marketFair; a row without a finite
     pair is counted in ``candidatesSkippedNoMarketFair``, never guessed. Mode
-    "off" -> None (the caller omits the key)."""
+    "off" -> None (the caller omits the key). The Python caller feeds the whole
+    priced pool while the TS caller feeds each fixture's top candidates, so
+    ``candidatesExamined`` is deliberately not comparable across engines."""
     if mode == "off":
         return None
     examined, skipped = [], 0
@@ -562,7 +564,7 @@ def build_divergence_report(candidates: Iterable[dict], *, generated_at: str,
             skipped += 1
     groups: dict[tuple, list[dict]] = {}
     for c in examined:
-        label = str(c.get("market") or "").strip() or (c.get("marketType") or "unknown")
+        label = str(c.get("market") or "").strip() or (c.get("marketType") if c.get("marketType") is not None else "unknown")
         key = (market_class(c.get("marketType"), c.get("market")), league_family(c.get("league")), label)
         groups.setdefault(key, []).append(c)
     all_g = [_div_group(k, rows) for k, rows in groups.items()]

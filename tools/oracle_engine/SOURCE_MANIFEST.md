@@ -35,14 +35,14 @@ manifest being updated):
 - pivot:              ebf33f73875c9a08
 - selection:          e7af7310b2227ac9
 - staking:            124c488ca5e77fb1
-- report:             b5af565762e431e8
+- report:             a5e6cf2d37129d25
 - doctrine:           49670bee8f4bc6ff
 - shadow_fields:      08ddcf8a602f7623
 - analyst:             7ee6c537290e9e88
 - audit:               17c8a57def6be632
 - market_map:          7bbd8ab25bed72dd
 - candidates:          48a4bd500e8f87a7
-- run:                 d6c3863b978f3d71
+- run:                 d37dbac7a28b0e13
 
 Changelog (post-merge edits reflected above):
 - 2026-10-04 (the **doctrine block** is wired into the evidence tally; `evidence` +

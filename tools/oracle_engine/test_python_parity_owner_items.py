@@ -208,3 +208,14 @@ def test_divergence_report_off_and_league_family_markers():
     assert market_class("sh_dc_1x", "2nd Half - Double Chance 1X") == "2H DC"
     assert market_class("match_result_draw", "Draw") == "1X2"
     assert market_class("weird", "nothing") == "Other"
+    assert league_family("Foo,\u00a0Group 2") == "Foo"  # NBSP is \s, as in JS
+
+
+def test_divergence_report_empty_market_type_stays_empty():
+    """TS parity: ``(c.market ?? "").trim() || (c.marketType ?? "unknown")`` keeps
+    an empty-string marketType as "", mapping only null/None to "unknown"."""
+    from .report import build_divergence_report
+    rows = [_dc("A", 0.80, 0.60, market="", mt=""),
+            _dc("B", 0.75, 0.62, market="", mt=None)]
+    dv = build_divergence_report(rows, generated_at="x")
+    assert sorted(g["group"][2] for g in dv["marketGroupsRanked"]) == ["", "unknown"]

@@ -411,8 +411,11 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
                                   analyst_status=ares["analystStatus"])
     slate["generatedAt"] = now_iso
     # [2026-10-05 C] The Mispricing Report over the BROAD priced pool (gated and
-    # Under legs included), as TS builds it from allCandidates. Report-only: built
-    # after the board is decided and read by nothing that prices or selects.
+    # Under legs included). Deliberately broader than the TS caller, which feeds
+    # per-fixture top candidates (analyzeFixture returns `candidates: top`, so the
+    # TS report covers ~1k rows vs ~12k here on 10-04): do not diff the two reports
+    # row-for-row. Report-only: built after the board is decided and read by
+    # nothing that prices or selects.
     # ORACLE_DIVERGENCE tri-state as TS (unrecognised -> shadow; off -> no key).
     div_mode = (os.environ.get("ORACLE_DIVERGENCE") or "").strip().lower()
     div = report.build_divergence_report(
