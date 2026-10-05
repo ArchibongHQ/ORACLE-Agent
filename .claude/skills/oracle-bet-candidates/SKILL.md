@@ -31,7 +31,7 @@ The bet-candidate report is generated and delivered as part of the existing dail
 **[2026-10-02, SELECTION & DELIVERY OVERHAUL]** The overhaul replaced the selection path and the delivery shape end to end. What an agent must know before reading a board or changing a number:
 
 - **`packages/engine/src/marketsV3/selectionV3.ts`** is now the selection policy. Two tracks — **Value** (odds 1.15–3.5, p ≥ 0.50, edge ≥ +1.5pp over the de-vigged fair, ≥2 corroborating sources, market margin ≤12%) and **Banker** (odds 1.15–1.45, p ≥ 0.78, edge ≥ +1.0pp, ≥3 corroborations, margin ≤10%) — replace the old fixed 2pp bar / 1.19 floor / SEAT-CARRY waivers. Rank key is `EV_ship × (1 + 0.05·C)`, Value ahead of Banker at an equal key.
-- **An Under signal pivots to Asian Handicap +0.5/+1.0** for the side a 10-component strength score favours. Unders never ship, but the Under is not simply vetoed to nothing — the pivot fires and its legs are priced and gated like any other.
+- **An Under signal pivots to the full Asian Handicap ladder (−1.5…+1.5, only lines actually offered)** for the side favoured by BOTH the green-flag tally and the 10-component strength score (disagreement → no pivot). Unders never ship, but the Under is not simply vetoed to nothing — the pivot fires and its legs are priced and gated like any other.
 - **An unmeasurable market margin is flagged, not vetoed** (`MARGIN_UNKNOWN_FAILS_CLOSED = false`). DC/DNB rows quote one side of an outcome space whose partner price is never resolved, so their overround is not derivable — refusing those is what made every low-variance family structurally ineligible (384 of 392 golden candidates).
 - **`packages/engine/src/marketsV3/nullMap.ts`** is the absent-field census. It must be handed the **sidecar** object (`fx.rawScraped`), not the adapter's typed projection — the projection renames 3 stat blocks and drops 3 more, so reading sidecar names off it reported fields the feed delivers ~95% of the time as missing on *every* fixture. Absence is a map, not corruption and not a gap in the board.
 - **`pnpm replay:golden`** replays the whole selection path against the frozen 2026-10-02 capture (224 events, clock pinned at 08:57Z) — no network, no booking, no Telegram. `python -m pytest tools/test_golden_acceptance.py -q` scores the result against the independent reference model committed with the plan. Any claim that a selection change "improves the board" should be measured here, not asserted; before the harness existed every such claim was unfalsifiable.
@@ -155,7 +155,7 @@ Occam's razor theorizes that the +EV bet market with the least amount of variabl
 
 ## Insurance-structured market focus
 
-The skill prioritizes "insurance-structured" markets — low-variance markets that provide downside protection while retaining positive expected value. The hard rule: **Under Goals never ships**, and it does not simply veto to nothing either — an Under signal **pivots to Asian Handicap +0.5 / +1.0** for the side a 10-component strength score favours, and that pivot's legs are then priced and gated like any other candidate. (Owner ruling R4; implemented in `selectionV3.ts` S3.)
+The skill prioritizes "insurance-structured" markets — low-variance markets that provide downside protection while retaining positive expected value. The hard rule: **Under Goals never ships**, and it does not simply veto to nothing either — an Under signal **pivots to the full Asian Handicap ladder (−1.5…+1.5, only lines actually offered)** for the side favoured by BOTH the green-flag tally and the 10-component strength score (disagreement → no pivot), and that pivot's legs are then priced and gated like any other candidate. (Owner ruling R4 as amended 2026-10-03; implemented in `selectionV3.ts` S3 / `tools/oracle_engine/pivot.py`.)
 
 ### Priority market family (ranked by structural safety):
 
@@ -361,6 +361,12 @@ reference to one in older docs is stale.
 
 ## Changelog
 
+- **2026-10-05 (P10 retirement + engine close-out)** — the post-ship audit fork
+  is deleted; settlement lives in `tools/settlement/`, audit is
+  `tools/oracle_engine/audit.py`. R4 now reads the full AH ladder (−1.5…+1.5)
+  with the exact push fraction (amended 2026-10-03). Default engine is Python;
+  Python boards carry `divergenceReport` (V-DIV PASS) and pivots settle with
+  `pivotedFrom` provenance. Full detail in the oracle-engine changelog.
 - **2026-10-03 (review round)** — Full detail in the oracle-engine changelog. NO
   BET on the board now keeps the banker track's −0.5% EV tolerance. A weak
   or-side pick can no longer be re-ranked into a VL-7-banned BTTS row. Proxy xG
