@@ -303,6 +303,20 @@ before assuming it affects picks.
   ranking / S1 log still use `selectionV3`'s share-split contract (p = P(win ∪
   push)); `isPushCapableMarket` misses quarter rungs; TS `pModel` for AH is W+½P
   (Python uses W/(W+L)); AH `qFair` de-vigs the main line for every rung.
+- **2026-10-05 (Shin 1/booksum term)** — `shinDevig3` (TS) and `devig_shin`
+  (Python `core.py`) omitted Shin's `/B` inside the square root. Correct form
+  (Štrumbelj 2014; R `implied::shin_func`; penaltyblog `_shin_func`):
+  `p_i = (√(z² + 4(1−z)·q_i²/B) − z) / (2(1−z))`, `q_i = 1/o_i`, `B = Σq`.
+  Both sides now go through one n-way solver (`shinSolve` / `shin_solve`,
+  returns `{probs, z}`), pinned by the shared fixture
+  `packages/engine/test/fixtures/shin_reference.json` (2 cases from the
+  mberk/shin README + 6 cases solved at 50 digits). Effect: 1X2 fair moves
+  mean 1.25–1.40pp, max 5.22pp per book across the three golden sidecars
+  (1,467 books); z roughly halves (1.20/6.00/12.00: 0.1025 → 0.0447). The
+  2026-10-02 parity contract's 90 Shin `fair` + `pBlend` fields were
+  regenerated from the TS core (λ/pModel untouched). Golden replays: row
+  sets unchanged on all 3 days for both engines; TS mean EV +0.01–0.04pp,
+  Python unchanged; acceptance suite unchanged (24 pass / 6 skip / 1 xfail).
 
 - **2026-10-04 (engine-merge P1 — foundation, SCOPE WIDENED)** — two TS modules
   ported to Python that plan §4.1 had listed as **not ported**. The P0

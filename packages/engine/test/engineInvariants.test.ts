@@ -140,12 +140,14 @@ describe("invariant: market vocabulary is exhaustively classified", () => {
 // ── 2. De-vig: normalised distribution or null. Never a rescaled guess. ─────
 
 /** Real-shaped 1X2 books with the CORRECT Shin solution (solved independently,
- *  raw-inverse prior, z interior). Pinned so the defect cannot return silently. */
+ *  raw-inverse prior, z interior). Pinned so the defect cannot return silently.
+ *  [2026-10-05] Re-solved WITH Shin's 1/booksum term (see
+ *  test/fixtures/shin_reference.json, 50-digit Decimal bisection). */
 const BOOKS: Array<{ odds: [number, number, number]; z: number; pct: [number, number, number] }> = [
-  { odds: [1.2, 6.0, 12.0], z: 0.10252, pct: [82.44, 12.79, 4.78] },
-  { odds: [2.1, 3.3, 3.4], z: 0.07638, pct: [45.59, 27.67, 26.75] },
-  { odds: [1.6, 4.0, 6.0], z: 0.04328, pct: [61.68, 23.4, 14.93] },
-  { odds: [1.9, 3.4, 4.2], z: 0.06076, pct: [51.17, 27.29, 21.55] },
+  { odds: [1.2, 6.0, 12.0], z: 0.04469, pct: [79.61, 14.21, 6.18] },
+  { odds: [2.1, 3.3, 3.4], z: 0.03675, pct: [44.96, 27.96, 27.08] },
+  { odds: [1.6, 4.0, 6.0], z: 0.02101, pct: [60.83, 23.71, 15.47] },
+  { odds: [1.9, 3.4, 4.2], z: 0.02938, pct: [50.43, 27.54, 22.02] },
 ];
 
 describe("invariant: de-vig yields a normalised distribution or null", () => {
