@@ -75,13 +75,13 @@ Recorded 2026-09-30:
 | R1 | **39 is a MAXIMUM** daily picks. Never force or pad; fewer is allowed and 0 is allowed (NO-BET day). | `BOARD_MAX_PICKS` (top39Pipeline.ts), `SLATE_CEILING` (outputs.ts), `BOARD_MAX` (selectionV3) |
 | R2 | **Exactly 4 booking codes**: Full Board (≤39), Goals Only, DC Only (full-time 1X/12/X2), ACCA Builder (top 5 by EV). Singles and the two 4-leg builders are deleted. | `slipPolicy.ts` `buildBookingCodes` |
 | R3 | All four codes appear in the **Telegram caption** beside the HTML, plus the data-health line. Caption ≤ 1024 chars. | `deliveryCaption.ts`, `apps/worker/src/captionCodes.ts` |
-| R4 | Unders never ship, but an Under signal **pivots to AH +0.5 / +1.0** for the side a 10-component strength score favours. | `selectionV3.ts` (S3) |
+| R4 | Unders never ship, but an Under signal **pivots to the full AH ladder (−1.5…+1.5, only lines actually offered)** for the side favoured by BOTH the green-flag tally and the 10-component strength score (disagreement → no pivot). Each rung is priced P(win \| no push) with the exact push fraction (`EV = p_win·(odds−1) − p_loss`; quarter lines split stake half/half). | `selectionV3.ts` (S3), `tools/oracle_engine/pivot.py` (R4 AMENDED 2026-10-03) |
 | R5 | Low-variance markets are **eligible with explicit parameters** (Value / Banker tracks), not blocked by five fixed filters. | `selectionV3.ts` (S1) |
 
 Measured with `pnpm replay:golden` against the frozen 2026-10-02 sidecar; scored
 by `tools/test_golden_acceptance.py`.
 
-**Engine selection (P8, 2026-10-04) — `ORACLE_ENGINE=ts|shadow|python`, default `shadow`.**
+**Engine selection (P8, 2026-10-04; default `python` since #161, 2026-10-05) — `ORACLE_ENGINE=ts|shadow|python` like so.**
 `runTop39Pipeline` gets its slate through `runEngineSlate` (`packages/runtime/src/engineSlate.ts`).
 - `ts`: TS engine only, no Python spawn (the golden replay pins this for itself).
 - `shadow` (default): TS decides the board; `python -m tools.oracle_engine run` runs beside it and the comparison is written to `.tmp/oracle_engine/shadow_diff_{date}.json`. The shipped board is the TS board, unchanged. `ORACLE_ENGINE_TIMEOUT_MS` bounds the wait (default 5 min; 15 min in `python`).
@@ -99,7 +99,6 @@ by `tools/test_golden_acceptance.py`.
 | 09:35 | main batch (`runUnifiedBatchOnce` + fixture report) |
 | 09:40 | goals-only batch |
 | 09:42 | catalog diff |
-| 09:45 | independent audit |
 | 10:00 | resolve yesterday; calibration recompute 10:05; punt prompt (single) |
 | hourly / 10min / 5min | heartbeat freshness / bot heartbeat / closing-odds sweep |
 | Sat 04:00 / Sun 03:00 | Kaggle refresh / GBM revalidation |

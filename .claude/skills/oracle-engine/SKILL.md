@@ -288,6 +288,18 @@ before assuming it affects picks.
 
 ## Changelog
 
+- **2026-10-05 (P10 retirement + engine close-out)** — `tools/oracle_audit/`
+  fork, 09:45 `auditSlot.ts` job and `auditGate.ts` deleted (#165); settlement
+  lives in `tools/settlement/` (ledger
+  `tools/settlement/data/oracle_settlement.json`), audit is
+  `tools/oracle_engine/audit.py` (pre-ship, per-row fail-closed). Owner parity
+  items closed: push-aware EV (#166), Shin 1/booksum term (#168), settled
+  golden results 10-02…10-04 (#169), 1X2-by-label + pivot-only `ledgerN` +
+  Python `divergenceReport` (#167), `pivotedFrom` stamped on ledger rows
+  (#171), settle pair-key prefix + swapped-source orient (#170), AH
+  conditional unit + per-rung de-vig (#173). Default `ORACLE_ENGINE=python`
+  (#161). Still open (deferred): whole/quarter TOTALS push handling in TS,
+  `lam_dc_h` (A12) unwired in Python.
 - **2026-10-05 (AH conditional unit + per-rung de-vig — closes the 4 opens below)** —
   (1) `marketProbFromLambda` AH legs now price **P(win | no push) = ΣW/(ΣW+ΣL)**
   (stake-weighted over a quarter line's two halves; half lines unchanged) instead
@@ -310,7 +322,6 @@ before assuming it affects picks.
   pivot case moved Belgium → Racing Club). Still open: whole/quarter TOTALS
   (`over20`, `over175`…) are W+½P and not push-aware in EV; `execution/index.ts`
   and `math/index.ts` keep their own W+½P AH helpers.
-
 - **2026-10-05 (push-aware EV unit fix)** — `analyzeFixture`'s E9 EV line split
   `prob` by `pushFractionOf` (P/(W+P)) as if it were P(win OR push), but on DNB /
   whole-line / quarter AH `prob` is **P(win | no push)** (de-vigged two-way + DNB

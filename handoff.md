@@ -10,8 +10,8 @@ Rollback with no rebuild: set `ORACLE_ENGINE=shadow` (or `ts`) in the service en
 **Python boards now:** 10-02 7 rows (was 24, all Over 1.5), 10-03 6 (was 21), 10-04 34 (was 39; 20 Over 1.5).
 **10-04 head-to-head vs the TS board delivered today (informational):** Python 34 rows / mean EV 0.75% / stake sum 37.8% vs TS 12 rows / 5.2% / 17.8%; 3 fixtures overlap, 0 identical fixture+market. Look at this before trusting live stakes. Settled hit rate: none yet.
 
-**Owner items NOT changed:** TS caller EV scale bug (`oracleBetMarketEngine.ts` ~6499: DNB/whole-line/quarter AH EV understated; Python pivot is correct) · Shin 1/booksum term · O2 GOALS-RICH exemption unreachable · `ledgerN` counts all settled markets vs the S6 pivot-only 50 · 1X2 read positionally in `candidates.py` (TS reads by label) · Python emits no `divergenceReport` (V-DIV SKIP).
-**P10:** settlement/grading absorb into `tools/settlement/` is a separate PR (branch `chore/p10-audit-absorb`); the `tools/oracle_audit` fork is NOT deleted yet. TS fallback stays 30 days.
+**Owner items FIXED since:** TS caller EV scale (`pushAwareEvOf`, #166) · Shin 1/booksum term (#168) · `ledgerN` counts pivotedFrom-only rows (#167) with the resolve job stamping `pivotedFrom` (#171) · 1X2 read by label in `candidates.py` (#167) · Python emits `divergenceReport` from the broad priced pool (#167, V-DIV PASS on 10-04).
+**P10 LANDED (#165):** settlement/grading live in `tools/settlement/`; the `tools/oracle_audit` fork, the 09:45 `auditSlot.ts` job and `auditGate.ts` are deleted; audit is `tools/oracle_engine/audit.py` (pre-ship, per-row fail-closed).
 **Process lesson:** never `git reset --soft origin/main` (shared refs across worktrees → a squash silently reverted #156). After every squash-merge compare `gh pr view N --json files` with `git diff-tree --name-only` of the merge commit.
 Full log: plan `parallel-percolating-snowflake.md` §8 last row; memory `oracle_engine_merge_plan_2026_10_03.md`.
 
@@ -37,7 +37,7 @@ the INDEPENDENT reference model committed with the plan.
 | R1 | **39 is a MAXIMUM.** Never force or pad; fewer is allowed; 0 is allowed (NO-BET day). | `SLATE_CEILING = 50`; "Tier E fillers listed for completeness" |
 | R2 | **Exactly 4 booking codes**: Full Board (≤39), Goals Only, DC Only (1X/12/X2), ACCA Builder (top 5 by EV). | "exactly 3 codes"; singles + 2 builders |
 | R3 | All four codes travel with the HTML **and in the Telegram caption** (≤1024 chars). | Caption without codes |
-| R4 | Unders never ship, but an Under signal **pivots to AH +0.5/+1.0** for the side a 10-component strength score favours. | "Under ban = veto to nothing" |
+| R4 | Unders never ship, but an Under signal **pivots to the full AH ladder (−1.5…+1.5, only lines actually offered)** for the side favoured by BOTH the green-flag tally and the 10-component strength score (disagreement → no pivot). Each rung is priced P(win \| no push) with the exact push fraction. | "Under ban = veto to nothing" |
 | R5 | Low-variance markets are **eligible with explicit parameters** (Value / Banker tracks). | Fixed 2pp bar, 1.19 floor, SEAT-CARRY waivers |
 
 Every "three codes" / "ceiling 50" / "39 max" mention elsewhere in this document
