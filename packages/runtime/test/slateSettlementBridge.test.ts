@@ -98,6 +98,17 @@ describe("slateRowsToAnalysisRecords", () => {
     expect(records[0]!.deterministicTopPick?.mp).toBe(0.6);
   });
 
+  it("forwards pivotedFrom onto the top pick (S6 pivot gate population)", () => {
+    const { records } = slateRowsToAnalysisRecords(
+      [shipped({ marketType: "ah_away_plus05", market: "AH Away +0.5", pivotedFrom: "Under 2.5" })],
+      "2026-09-20"
+    );
+    expect(records).toHaveLength(1);
+    expect(records[0]!.deterministicTopPick?.pivotedFrom).toBe("Under 2.5");
+    const { records: plain } = slateRowsToAnalysisRecords([shipped()], "2026-09-20");
+    expect(plain[0]!.deterministicTopPick?.pivotedFrom).toBeUndefined();
+  });
+
   it("skips rows without a lambda panel (never fabricates a 1x2)", () => {
     const { records, skippedNoLambda } = slateRowsToAnalysisRecords(
       [shipped({ lambda: null }), shipped({ lambda: { lH: NaN, lA: 1, rho: 0 } })],

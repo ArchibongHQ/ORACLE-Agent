@@ -138,6 +138,11 @@ export interface BetRecord {
    *  insurance / result / half). Mirrors ALPHA's methodTag taxonomy. Optional
    *  so legacy ledger rows stay valid. */
   methodTag?: string;
+  /** [BTB §4.8 pivot] The Under market label this shipped AH pick was pivoted
+   *  from (see `EVMarket.pivotedFrom`). The S6 pivot gate counts settled rows
+   *  carrying this field (`readLedgerN`), so pivots stay at 0.25% until 50
+   *  real pivots have settled. Absent on non-pivots and legacy rows. */
+  pivotedFrom?: string;
   /** [2026-09-05 Phase 4] Override tags O1-O5 that fired on this pick
    *  (ownerOverrides/manualMethodLayer), e.g. ["O2"] for a derby-deflator
    *  pivot. Lets compute_calibration.py group factor accumulation by override

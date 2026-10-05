@@ -165,6 +165,11 @@ export interface EVMarket {
    *  via the assessment) so settlement can grade AH as a pure function.
    *  Absent on every other family. */
   hcpLine?: number;
+  /** [BTB §4.8 pivot] Set on the AH pick that replaced a banned Under: the
+   *  original Under market label this pick was pivoted from. Threaded to the
+   *  calibration ledger so `readLedgerN` can count the measured pivot
+   *  population (S6 pivot gate). Absent on every non-pivot pick. */
+  pivotedFrom?: string;
   ip: number; // implied probability (1/odds)
   rawEdge: number; // mp - ip
   ev: number;

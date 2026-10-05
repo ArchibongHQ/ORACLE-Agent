@@ -243,6 +243,7 @@ function betFromPick(
     marketType: pick.cat,
     family: pick.family,
     methodTag: methodTagOf(pick.family),
+    ...(pick.pivotedFrom ? { pivotedFrom: pick.pivotedFrom } : {}),
     ...(overridesOf(rec) ? { overrides: overridesOf(rec) } : {}),
     ...(failureTagOf(rec) ? { failureTag: failureTagOf(rec) } : {}),
     resolvedAt: res.resolvedAt,
