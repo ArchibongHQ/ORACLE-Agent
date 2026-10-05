@@ -526,10 +526,10 @@ describe("sendDailyFixtureReport — preserved board (empty re-run kept the good
     "🎯 ACCA Builder (5) — GHI789",
   ];
 
-  // A successful top39 delivery returns from sendDailyFixtureReport's FIRST try
-  // block, whose `finally` is attached to the later workbook try — so the
-  // in-flight flag is only freed by its 30-minute lease. Step the clock past the
-  // lease between tests so each one starts from a clean module state.
+  // A successful top39 delivery returns from sendDailyFixtureReport's pipeline
+  // path; the in-flight flag is released by the function-wide finally, so no
+  // lease-stepping is needed between tests. Step the clock past the 30-minute
+  // lease anyway so each test starts from a clean module state regardless.
   let clockMs = Date.now();
   beforeEach(() => {
     clockMs += 31 * 60 * 1000;
@@ -592,6 +592,24 @@ describe("sendDailyFixtureReport — preserved board (empty re-run kept the good
     expect(caption.startsWith(NOTE)).toBe(true);
     for (const line of SLIP_LINES) expect(caption).toContain(line);
     expect(caption.endsWith("… (caption truncated)")).toBe(true);
+  });
+
+  it("releases the in-flight flag on early return: a retry after harness-fail re-runs the pipeline", async () => {
+    runTop39PipelineMock.mockResolvedValue({
+      harnessFailed: true,
+      harness: { checks: [{ code: "V-X", ok: false }], quarantine: [] },
+    });
+    const writeSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    try {
+      await sendDailyFixtureReport();
+      await sendDailyFixtureReport();
+      expect(runTop39PipelineMock).toHaveBeenCalledTimes(2);
+      expect(writeSpy.mock.calls.map((c) => String(c[0])).join("")).not.toContain(
+        "already running"
+      );
+    } finally {
+      writeSpy.mockRestore();
+    }
   });
 });
 
