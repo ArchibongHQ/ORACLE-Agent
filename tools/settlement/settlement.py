@@ -12,17 +12,46 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-# The live ledger (`settle_daily.py --ledger-out`) lives beside the frozen 09-29
-# ledger under tools/settlement/data/ (moved from the retired audit fork, P10).
+#: The live engine ledger `oracle_indep_run.py` appends to, and the one
+#: `tools/settlement/writeback.py` fills. It lives in gitignored `.tmp/`, so it is
+#: absent on a fresh clone — `load_rows` tolerates that (below) rather than
+#: failing, because a reporting module that raises when a scratch ledger is
+#: missing is a reporting module nobody runs.
+ENGINE_LEDGER = ROOT.parents[1] / ".tmp" / "oracle_engine" / "oracle_settlement.json"
+
+#: The frozen 09-29 import adapter output, plus the settlement-output ledger
+#: (`settle_daily.py --ledger-out`), plus the live engine ledger.
+#:
+#: [Phase 8] The engine ledger was MISSING from this list. That is the
+#: third reason the 185-row ledger looked empty even to the reporter: it was
+#: written to `.tmp/oracle_engine/` and read from `tools/settlement/data/`, so
+#: no reader and no writer ever named the same file.
 FILES = [ROOT / "data" / "settlement_2026-09-29.json",
-         ROOT / "data" / "oracle_settlement.json"]
+         ROOT / "data" / "oracle_settlement.json",
+         ENGINE_LEDGER]
+
+
+def _rows_from(doc: object) -> list[dict]:
+    """Rows out of either ledger shape: a bare array, or `{rows: [...]}`.
+
+    `settle_daily.py --out` writes an object with a `rows` array beside its
+    `summary`; `oracle_indep_run.py` writes a bare array. Accepting both is what
+    lets one reader serve both ledgers.
+    """
+    if isinstance(doc, list):
+        return [r for r in doc if isinstance(r, dict)]
+    if isinstance(doc, dict):
+        rows = doc.get("rows")
+        if isinstance(rows, list):
+            return [r for r in rows if isinstance(r, dict)]
+    return []
 
 
 def load_rows() -> list[dict]:
     rows: list[dict] = []
     for f in FILES:
         try:
-            rows.extend(json.loads(f.read_text(encoding="utf-8")))
+            rows.extend(_rows_from(json.loads(f.read_text(encoding="utf-8"))))
         except (OSError, ValueError):
             continue
     return rows
@@ -33,13 +62,52 @@ def settled(rows: list[dict] | None = None) -> list[dict]:
             if r.get("result") in ("W", "L")]
 
 
+def _f(v: object) -> float | None:
+    """float(v), or None. Never raises on a string/None/bool cell."""
+    if v is None or isinstance(v, bool):
+        return None
+    try:
+        f = float(v)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    return f if f == f and abs(f) != float("inf") else None
+
+
+def _row_pnl(r: dict) -> float | None:
+    """A settled row's P&L, from the recorded value when there is one.
+
+    [Phase 8] The recorded `pnl`/`profit` is preferred over re-deriving
+    `(odds - 1)`, because the re-derivation cannot express a HALF outcome: a
+    half-win `V` and a half-loss `U` are the whole reason `grading.py` exists,
+    and the old flat formula scored both as a full loss. `settled()` already
+    filters to W/L, so the flat path only runs where it is correct — but the
+    recorded value is still preferred, because a future caller widening that
+    filter must not silently mis-price the halves.
+    """
+    for key in ("pnl", "profit"):
+        v = _f(r.get(key))
+        if v is not None:
+            return v
+    odds = _f(r.get("odds_publish")) if r.get("odds_publish") is not None else _f(r.get("odds"))
+    if odds is None:
+        return None
+    return (odds - 1.0) if str(r.get("result")) == "W" else -1.0
+
+
 def summary(rows: list[dict] | None = None) -> dict:
     s = settled(rows)
     w = sum(1 for r in s if r["result"] == "W")
     n = len(s)
-    net = round(sum((r["odds_publish"] - 1) if r["result"] == "W" else -1.0 for r in s), 2)
+    pnls = [_row_pnl(r) for r in s]
+    # Rows with no recoverable P&L are EXCLUDED from the net rather than counted
+    # as zero, and the exclusion is published as `pnl_missing`. A win with no
+    # captured price is an unknown P&L; scoring it 0 is how a broken feed hides
+    # inside a green report.
+    known = [p for p in pnls if p is not None]
+    net = round(sum(known), 2)
     return {"n": n, "w": w, "hit": round(w / n, 4) if n else 0.0,
-            "net": net, "roi": round(net / n, 4) if n else 0.0}
+            "net": net, "roi": round(net / len(known), 4) if known else 0.0,
+            "pnl_known": len(known), "pnl_missing": len(pnls) - len(known)}
 
 
 def _band(r: dict) -> str:
@@ -180,11 +248,37 @@ def draw_bias(rows: list[dict] | None = None) -> dict:
     }
 
 
+def clv_summary(rows: list[dict] | None = None, **kw) -> dict:
+    """Mean CLV over the settled rows — the log form, per `settlement.clv`.
+
+    Re-exported here so a consumer that already imports this module for
+    `summary`/`calibration` gets CLV from the same place rather than reaching
+    for a second import path. `calibration()` and this function answer the same
+    question from opposite ends: one asks "were the claims right", the other
+    "were the prices good". Both are needed, because a model can be well
+    calibrated and still take bad prices, and vice versa.
+    """
+    from tools.settlement import clv as _clv
+
+    return _clv.mean_clv(settled(rows), **kw)
+
+
 def report() -> str:
     rows = load_rows()
     L = ["# Settlement report", ""]
     s = summary(rows)
     L.append(f"Overall: {s['w']}/{s['n']} hit={s['hit'] * 100:.1f}% net={s['net']} roi={s['roi'] * 100:.1f}%")
+    if s["pnl_missing"]:
+        L.append(f"({s['pnl_missing']} settled rows carried no recoverable price and are "
+                 f"excluded from net/roi, not scored as 0)")
+    L.append("")
+    L.append("## Closing-line value (log form)")
+    c = clv_summary(rows)
+    if c["n"]:
+        L.append(f"- mean CLV {c['mean_pct']}% over n={c['n']} of {c['rows']} settled rows "
+                 f"(median {c['median']:.4f}, sd {c['stdev']:.4f})")
+    else:
+        L.append("- unavailable: no settled row carried both a taken price and a closing price")
     L.append("")
     L.append("## By corr")
     for k, v in by_corr(rows).items():
