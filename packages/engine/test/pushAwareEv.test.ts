@@ -81,7 +81,11 @@ describe("pushFractionOf", () => {
   });
 
   it("shows how much EV the old formula invented on a real DNB leg", () => {
-    // Eldense DNB Away @2.05, model P(away does not lose) = 0.5343.
+    // Eldense DNB Away @2.05, shipped prob 0.5343. NOTE [2026-10-05]: that prob
+    // is P(win | no push), not P(away does not lose), so `honest` below is only
+    // the pushFractionOf share-split arithmetic this test pins — it books every
+    // refund as a loss. The settlement EV is (1-P(draw))·(prob·odds-1); the
+    // engine computes it with `pushAwareEvOf` (see pushEvScale.test.ts).
     const prob = 0.5343087772304743;
     const odds = 2.05;
     const naive = prob * odds - 1;

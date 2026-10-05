@@ -6673,11 +6673,12 @@ export function analyzeFixture(
     // best value on the board was, on its own numbers, a 21% expected loss. The
     // whole +31pp of claimed edge was the draw being counted twice.
     //
-    // The grid supplies the win/push PROPORTION; the shipped probability is split
-    // by it, so `prob` stays the single number every gate above already tested.
-    const pushFraction = pushFractionOf(raw.marketType, lH, lA, info.rho);
-    const pPush = prob * pushFraction;
-    const ev = pPush > 0 ? pushAwareEvLeg(prob - pPush, pPush, raw.odds) : prob * raw.odds - 1;
+    // [2026-10-05 FIX] …but `prob` on these legs is P(win | no push) — the
+    // de-vigged two-way quote and the DNB model leg are both conditional — not
+    // P(win OR push). Splitting it by the push SHARE booked every refund as a
+    // loss (golden Encarnacion DNB Away @2.10: -35.5% shipped vs -7.1% settled).
+    // See `pushAwareEvOf`.
+    const ev = pushAwareEvOf(raw.marketType, prob, raw.odds, lH, lA, info.rho);
     const edge = prob - bookProb;
 
     // Implausible-edge cap (v4 §4.4): raw edge > 12pp ⇒ model running hot.
@@ -8486,22 +8487,57 @@ function ahLineOf(
  * the grid; taking the grid's win/push PROPORTION and applying it to the shipped
  * probability keeps `prob` as the single number that was gated, and only changes
  * how it is converted into money.
+ *
+ * [2026-10-05] No longer used for EV: splitting a P(win | no push) by this share
+ * booked refunds as losses. EV now goes through `pushAwareEvOf`.
  */
 export function pushFractionOf(marketType: string, lH: number, lA: number, rho: number): number {
-  const mt = marketType.toLowerCase();
-  const fraction = (s: { pWin: number; pPush: number } | null): number => {
-    if (s == null) return 0;
-    const total = s.pWin + s.pPush;
-    return total > 0 ? Math.min(1, Math.max(0, s.pPush / total)) : 0;
-  };
+  const s = pushStakeSplitOf(marketType, lH, lA, rho);
+  if (s == null) return 0;
+  const total = s.pWin + s.pPush;
+  return total > 0 ? Math.min(1, Math.max(0, s.pPush / total)) : 0;
+}
 
+/**
+ * [2026-10-05] Push-aware EV of a leg whose shipped `prob` is P(win | no push).
+ *
+ * That is the unit the gates and the de-vig use on DNB / whole-line / quarter AH:
+ * a two-way quote on a line that can refund prices the conditional win chance,
+ * and the DNB model leg is pH/(pH+pA). With π the UNCONDITIONAL refunded stake
+ * (P(draw) for DNB; ½ of each adjacent leg's push on a quarter line):
+ *   P(win) = p(1-π),  P(lose) = (1-p)(1-π),  EV = (1-π)(p·odds - 1).
+ * Same contract as the Python engine (selection.py `ev_ship`). A leg that cannot
+ * push gets plain p·odds - 1.
+ */
+export function pushAwareEvOf(
+  marketType: string,
+  prob: number,
+  odds: number,
+  lH: number,
+  lA: number,
+  rho: number
+): number {
+  const pPush = pushStakeSplitOf(marketType, lH, lA, rho)?.pPush ?? 0;
+  return pPush > 0 ? pushAwareEvLeg(prob * (1 - pPush), pPush, odds) : prob * odds - 1;
+}
+
+/** Expected winning / refunded STAKE (unconditional) of a DNB or AH leg off the
+ *  grid; null for a market that is neither. A quarter line is ½ the stake on
+ *  each adjacent half line. */
+function pushStakeSplitOf(
+  marketType: string,
+  lH: number,
+  lA: number,
+  rho: number
+): { pWin: number; pPush: number } | null {
+  const mt = marketType.toLowerCase();
   if (mt === "dnb_home" || mt === "dnb_away") {
-    return fraction(ahWinPushSplit(lH, lA, rho, mt === "dnb_home" ? "home" : "away", 0));
+    return ahWinPushSplit(lH, lA, rho, mt === "dnb_home" ? "home" : "away", 0);
   }
 
   const parsed = ahLineOf(mt);
-  if (parsed == null) return 0;
-  if (!parsed.isQuarter) return fraction(ahWinPushSplit(lH, lA, rho, parsed.side, parsed.line));
+  if (parsed == null) return null;
+  if (!parsed.isQuarter) return ahWinPushSplit(lH, lA, rho, parsed.side, parsed.line);
 
   // Half the stake sits on each adjacent half line. `Math.round` (not `floor`)
   // is what makes this hold for negative lines too, where the boundary rounds
@@ -8516,7 +8552,7 @@ export function pushFractionOf(marketType: string, lH: number, lA: number, rho: 
   const lo = hi - 0.5;
   const a = ahWinPushSplit(lH, lA, rho, parsed.side, lo);
   const b = ahWinPushSplit(lH, lA, rho, parsed.side, hi);
-  return fraction({ pWin: a.pWin + b.pWin, pPush: a.pPush + b.pPush });
+  return { pWin: 0.5 * (a.pWin + b.pWin), pPush: 0.5 * (a.pPush + b.pPush) };
 }
 
 /** Corroboration-reason → independent evidence class (S1's "data sources").
@@ -8778,7 +8814,9 @@ export function buildUnderPivotCandidates(
     return [];
   }
   const w = decision.winner;
-  const ev = pushAwareEvLeg(w.pWin, w.pPush, w.odds);
+  // [2026-10-05] w.pWin + w.pPush is the shipped P(win | no push) (`damped.pAdj`),
+  // so the row's EV is the settlement EV, same as `analyzeFixture`'s.
+  const ev = pushAwareEvOf(w.marketType, w.pWin + w.pPush, w.odds, ctx.lH, ctx.lA, ctx.rho);
   const row: OracleBetCandidate = {
     home: fx.home,
     away: fx.away,
