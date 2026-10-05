@@ -500,219 +500,225 @@ export async function sendDailyFixtureReport(): Promise<void> {
   const startedAt = new Date();
   const today = watDateString(startedAt);
   const hasCreds = Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID);
-  process.stdout.write(`[fixture-report] start ${startedAt.toISOString()} (creds=${hasCreds})\n`);
-  // [2026-08-05, duplicate-send fix] Daily-delivered guard: if the report was
-  // already successfully delivered for today, short-circuit immediately. This
-  // stops the hourly enriched-followup retry (checkHeartbeatFreshness) and the
-  // back-online trigger from re-sending the full report (HTML + fixtures +
-  // N markets files) multiple times per day — the 10x duplicate-send incident.
-  // The guard reads the heartbeat fresh on every call (not cached) so a
-  // legitimate same-day re-run (e.g. a manual --run-report-now after a
-  // delivery failure) still works: the heartbeat only stamps
-  // fixtureReportDelivered when ALL files actually delivered (succeeded === total).
-  const deliveredState = readFixtureReportState();
-  if (deliveredState.deliveredDate === today) {
-    process.stdout.write(
-      `[fixture-report] skip — already delivered for ${today} (${deliveredState.deliveredDate})\n`
-    );
-    return;
-  }
-  // [2026-08-29 W0 — delivery diagnostics + W3 unified pipeline] Every run
-  // stamps an ATTEMPT heartbeat (outcome+reason on every exit path) — the
-  // Aug-29/30 silent non-delivery was invisible because this function only
-  // heartbeat DELIVERED. Primary path: the ONE Top-39 pipeline (engine report
-  // with per-fixture stats + news intel + gap provenance embedded). The
-  // workbook flow below stays as the fail-safe fallback so delivery can never
-  // regress, but it is no longer the daily analysis report.
-  writeHeartbeat("fixtureReportAttempt", {
-    at: new Date().toISOString(),
-    date: today,
-    path: "top39-pipeline",
-  });
+  // [2026-10-05] One finally for the whole post-acquire body: the flag used
+  // to be released only by the workbook try below, so every early return
+  // below (delivered guard, harness-fail, QC/caption gates) left it set for
+  // the 30-minute lease and retries logged "already running". The date/creds
+  // consts stay above the try so the catch's FAILED ping can read them.
   try {
-    const pipeline = await runTop39Pipeline({ date: today, root: ROOT, pythonBin: PYTHON_BIN });
-    // [2026-09-17 E10 — v3 G-10] The validation harness runs LIVE-mode-blocking
-    // only (ORACLE_V3_HARNESS=live; default shadow never fails). A FAIL means
-    // the board did NOT render — the operational alert deliberately BYPASSES
-    // the picks gate (same class as no-fixtures/delivery-failed), and the
-    // placeholder stamp wires the failure into the hourly heartbeat retry.
-    // Repeat alerts are suppressed for the (date, reason) like the no-fixtures
-    // branch above, so an hourly retry doesn't spam the chat all day.
-    if (pipeline?.harnessFailed) {
-      const failed = (pipeline.harness?.checks ?? [])
-        .filter((c) => !c.ok)
-        .map((c) => c.code)
-        .join(", ");
-      process.stderr.write(
-        `[fixture-report] V-HARNESS: FAIL for ${today} — board NOT rendered (codes: ${failed || "none"})\n`
+    process.stdout.write(`[fixture-report] start ${startedAt.toISOString()} (creds=${hasCreds})\n`);
+    // [2026-08-05, duplicate-send fix] Daily-delivered guard: if the report was
+    // already successfully delivered for today, short-circuit immediately. This
+    // stops the hourly enriched-followup retry (checkHeartbeatFreshness) and the
+    // back-online trigger from re-sending the full report (HTML + fixtures +
+    // N markets files) multiple times per day — the 10x duplicate-send incident.
+    // The guard reads the heartbeat fresh on every call (not cached) so a
+    // legitimate same-day re-run (e.g. a manual --run-report-now after a
+    // delivery failure) still works: the heartbeat only stamps
+    // fixtureReportDelivered when ALL files actually delivered (succeeded === total).
+    const deliveredState = readFixtureReportState();
+    if (deliveredState.deliveredDate === today) {
+      process.stdout.write(
+        `[fixture-report] skip — already delivered for ${today} (${deliveredState.deliveredDate})\n`
       );
-      const harnessState = readFixtureReportState();
-      const harnessFlagged =
-        harnessState.placeholderDate === today && harnessState.placeholderReason === "harness-fail";
-      if (hasCreds && !harnessFlagged) {
-        await sendTelegramText(
-          env.TELEGRAM_BOT_TOKEN as string,
-          env.TELEGRAM_CHAT_ID as string,
-          `ORACLE — V-HARNESS FAIL for ${today} — the board was NOT rendered. ` +
-            `Codes: ${failed || "none"}. Inspect .tmp/top39_final_${today}.json → validationHarness.checks`
-        );
-      }
-      if (!harnessFlagged) {
-        writeHeartbeat("fixtureReportPlaceholder", { date: today, reason: "harness-fail" });
-      }
       return;
     }
-    // [2026-09-17 E10b — QUARANTINE rollout, owner Option B] A ROW-scope
-    // failure does NOT block the board: the card must always arrive. The
-    // withheld rows are already excluded from the HTML table, the Strength
-    // Index and the booking slip, and the report's own QUARANTINE section
-    // accounts for each one. No extra Telegram message is sent — the
-    // single-delivery law allows exactly ONE document per day and the card
-    // carries the full detail — but the worker log + heartbeat record the
-    // count so a rising quarantine rate is visible without opening the report.
-    const quarantined = pipeline?.harness?.quarantine ?? [];
-    if (quarantined.length > 0) {
-      const quarantinedEnforced = Boolean(pipeline?.harness?.quarantineEnforced);
-      process.stderr.write(
-        `[fixture-report] V-HARNESS: PARTIAL for ${today} — ${quarantined.length} row(s) ` +
-          `${quarantinedEnforced ? "WITHHELD" : "detected (advisory — nothing withheld)"}: ` +
-          `${quarantined
-            .slice(0, 8)
-            .map((q) => `${q.key} ${q.market} [${q.codes.join("+")}]`)
-            .join("; ")}\n`
-      );
-      writeHeartbeat("validationQuarantine", {
-        date: today,
-        count: quarantined.length,
-        enforced: quarantinedEnforced,
-      });
-    }
-    if (pipeline?.htmlPath && hasCreds) {
-      // [2026-09-12 — 413 delivery fix] The report may approach Telegram's
-      // 50MB sendDocument limit (09-12: 81.6MB → 413 → workbook fallback).
-      // The pipeline pre-splits oversized HTML into -part{i}of{n} files under
-      // the budget and gzips anything still over; deliver every part. Absent
-      // htmlPartPaths (older dist), fall back to the single file.
-      //
-      // [2026-10-03] Fail-closed QC gate: the 2026-10-03 card was re-rendered
-      // to 14.4MB AFTER its 12:40 QC (5.9MB) — the 8MB renderer gate wrote the
-      // HTML then exited 2 before the QC block, leaving a stale `qcPass:true`
-      // certifying a file no longer on disk. The sha recorded in
-      // `oracle-top39-qc-{date}.json` must match the file about to be sent;
-      // on mismatch we stamp `qc-mismatch` (wiring the hourly retry) instead
-      // of shipping an uncertified artifact.
-      if (!verifyQcMatches(pipeline.htmlPath, today)) {
-        writeHeartbeat("fixtureReportPlaceholder", { date: today, reason: "qc-mismatch" });
-        return;
-      }
-      // [2026-10-03] Fail-closed caption gate: the 2026-10-03 artifact
-      // shipped with "`delivery.caption` is absent". An empty caption means
-      // the owner gets codes with no context — block and retry like QC.
-      if (!pipeline.caption || pipeline.caption.trim().length === 0) {
+    // [2026-08-29 W0 — delivery diagnostics + W3 unified pipeline] Every run
+    // stamps an ATTEMPT heartbeat (outcome+reason on every exit path) — the
+    // Aug-29/30 silent non-delivery was invisible because this function only
+    // heartbeat DELIVERED. Primary path: the ONE Top-39 pipeline (engine report
+    // with per-fixture stats + news intel + gap provenance embedded). The
+    // workbook flow below stays as the fail-safe fallback so delivery can never
+    // regress, but it is no longer the daily analysis report.
+    writeHeartbeat("fixtureReportAttempt", {
+      at: new Date().toISOString(),
+      date: today,
+      path: "top39-pipeline",
+    });
+    try {
+      const pipeline = await runTop39Pipeline({ date: today, root: ROOT, pythonBin: PYTHON_BIN });
+      // [2026-09-17 E10 — v3 G-10] The validation harness runs LIVE-mode-blocking
+      // only (ORACLE_V3_HARNESS=live; default shadow never fails). A FAIL means
+      // the board did NOT render — the operational alert deliberately BYPASSES
+      // the picks gate (same class as no-fixtures/delivery-failed), and the
+      // placeholder stamp wires the failure into the hourly heartbeat retry.
+      // Repeat alerts are suppressed for the (date, reason) like the no-fixtures
+      // branch above, so an hourly retry doesn't spam the chat all day.
+      if (pipeline?.harnessFailed) {
+        const failed = (pipeline.harness?.checks ?? [])
+          .filter((c) => !c.ok)
+          .map((c) => c.code)
+          .join(", ");
         process.stderr.write(
-          `[fixture-report] caption absent for ${today} — blocking send (retry will re-run the pipeline)\n`
+          `[fixture-report] V-HARNESS: FAIL for ${today} — board NOT rendered (codes: ${failed || "none"})\n`
         );
-        writeHeartbeat("fixtureReportPlaceholder", { date: today, reason: "caption-missing" });
+        const harnessState = readFixtureReportState();
+        const harnessFlagged =
+          harnessState.placeholderDate === today &&
+          harnessState.placeholderReason === "harness-fail";
+        if (hasCreds && !harnessFlagged) {
+          await sendTelegramText(
+            env.TELEGRAM_BOT_TOKEN as string,
+            env.TELEGRAM_CHAT_ID as string,
+            `ORACLE — V-HARNESS FAIL for ${today} — the board was NOT rendered. ` +
+              `Codes: ${failed || "none"}. Inspect .tmp/top39_final_${today}.json → validationHarness.checks`
+          );
+        }
+        if (!harnessFlagged) {
+          writeHeartbeat("fixtureReportPlaceholder", { date: today, reason: "harness-fail" });
+        }
         return;
       }
-      const rawPartPaths =
-        pipeline.htmlPartPaths?.length && pipeline.htmlPartPaths.length > 0
-          ? pipeline.htmlPartPaths
-          : [pipeline.htmlPath];
-      // Belt-and-braces: any part over the cap that reached us un-gzipped
-      // (e.g. legacy part files on disk) is gzipped here, never skipped.
-      const partPaths = rawPartPaths.map((p) => gzipOversizeLocal(p));
-      const total = partPaths.length;
-      let succeeded = 0;
-      // [2026-10-02 overhaul B3/R3] The caption is BUILT by the pipeline
-      // (packages/runtime/src/deliveryCaption.ts) and carries all four booking
-      // codes (R2) plus the data-health line. The booked code strings only exist
-      // AFTER booking, so they are merged in here from the booking artifact;
-      // anything not booked keeps its "— not booked (reason)" line. The old
-      // hand-written caption ("Low-Variance Top-50 ... ") carried NO codes at
-      // all, which is the defect R3 fixes.
-      const caption = withBookingCodes(pipeline.caption, today, ROOT);
-      // [2026-10-05] The empty-slate guard kept an earlier good board (PR #153):
-      // the HTML, slip codes, counts and `caption` all describe THAT board and the
-      // caption leads with an explicit "Board preserved" note, so delivering it is
-      // not a contradiction — and it is the right call here, because the
-      // deliveredDate guard at the top proves this day's board was never
-      // delivered. Staying silent would leave the owner with nothing while the
-      // hourly retry re-ran the same preserved result. What must NOT happen is a
-      // fresh NO-BET / "new board" message (the pipeline never builds one for a
-      // preserved board), so this only logs + heartbeats the preservation.
-      const boardPreserved = pipeline.boardPreserved === true;
-      if (boardPreserved) {
+      // [2026-09-17 E10b — QUARANTINE rollout, owner Option B] A ROW-scope
+      // failure does NOT block the board: the card must always arrive. The
+      // withheld rows are already excluded from the HTML table, the Strength
+      // Index and the booking slip, and the report's own QUARANTINE section
+      // accounts for each one. No extra Telegram message is sent — the
+      // single-delivery law allows exactly ONE document per day and the card
+      // carries the full detail — but the worker log + heartbeat record the
+      // count so a rising quarantine rate is visible without opening the report.
+      const quarantined = pipeline?.harness?.quarantine ?? [];
+      if (quarantined.length > 0) {
+        const quarantinedEnforced = Boolean(pipeline?.harness?.quarantineEnforced);
+        process.stderr.write(
+          `[fixture-report] V-HARNESS: PARTIAL for ${today} — ${quarantined.length} row(s) ` +
+            `${quarantinedEnforced ? "WITHHELD" : "detected (advisory — nothing withheld)"}: ` +
+            `${quarantined
+              .slice(0, 8)
+              .map((q) => `${q.key} ${q.market} [${q.codes.join("+")}]`)
+              .join("; ")}\n`
+        );
+        writeHeartbeat("validationQuarantine", {
+          date: today,
+          count: quarantined.length,
+          enforced: quarantinedEnforced,
+        });
+      }
+      if (pipeline?.htmlPath && hasCreds) {
+        // [2026-09-12 — 413 delivery fix] The report may approach Telegram's
+        // 50MB sendDocument limit (09-12: 81.6MB → 413 → workbook fallback).
+        // The pipeline pre-splits oversized HTML into -part{i}of{n} files under
+        // the budget and gzips anything still over; deliver every part. Absent
+        // htmlPartPaths (older dist), fall back to the single file.
+        //
+        // [2026-10-03] Fail-closed QC gate: the 2026-10-03 card was re-rendered
+        // to 14.4MB AFTER its 12:40 QC (5.9MB) — the 8MB renderer gate wrote the
+        // HTML then exited 2 before the QC block, leaving a stale `qcPass:true`
+        // certifying a file no longer on disk. The sha recorded in
+        // `oracle-top39-qc-{date}.json` must match the file about to be sent;
+        // on mismatch we stamp `qc-mismatch` (wiring the hourly retry) instead
+        // of shipping an uncertified artifact.
+        if (!verifyQcMatches(pipeline.htmlPath, today)) {
+          writeHeartbeat("fixtureReportPlaceholder", { date: today, reason: "qc-mismatch" });
+          return;
+        }
+        // [2026-10-03] Fail-closed caption gate: the 2026-10-03 artifact
+        // shipped with "`delivery.caption` is absent". An empty caption means
+        // the owner gets codes with no context — block and retry like QC.
+        if (!pipeline.caption || pipeline.caption.trim().length === 0) {
+          process.stderr.write(
+            `[fixture-report] caption absent for ${today} — blocking send (retry will re-run the pipeline)\n`
+          );
+          writeHeartbeat("fixtureReportPlaceholder", { date: today, reason: "caption-missing" });
+          return;
+        }
+        const rawPartPaths =
+          pipeline.htmlPartPaths?.length && pipeline.htmlPartPaths.length > 0
+            ? pipeline.htmlPartPaths
+            : [pipeline.htmlPath];
+        // Belt-and-braces: any part over the cap that reached us un-gzipped
+        // (e.g. legacy part files on disk) is gzipped here, never skipped.
+        const partPaths = rawPartPaths.map((p) => gzipOversizeLocal(p));
+        const total = partPaths.length;
+        let succeeded = 0;
+        // [2026-10-02 overhaul B3/R3] The caption is BUILT by the pipeline
+        // (packages/runtime/src/deliveryCaption.ts) and carries all four booking
+        // codes (R2) plus the data-health line. The booked code strings only exist
+        // AFTER booking, so they are merged in here from the booking artifact;
+        // anything not booked keeps its "— not booked (reason)" line. The old
+        // hand-written caption ("Low-Variance Top-50 ... ") carried NO codes at
+        // all, which is the defect R3 fixes.
+        const caption = withBookingCodes(pipeline.caption, today, ROOT);
+        // [2026-10-05] The empty-slate guard kept an earlier good board (PR #153):
+        // the HTML, slip codes, counts and `caption` all describe THAT board and the
+        // caption leads with an explicit "Board preserved" note, so delivering it is
+        // not a contradiction — and it is the right call here, because the
+        // deliveredDate guard at the top proves this day's board was never
+        // delivered. Staying silent would leave the owner with nothing while the
+        // hourly retry re-ran the same preserved result. What must NOT happen is a
+        // fresh NO-BET / "new board" message (the pipeline never builds one for a
+        // preserved board), so this only logs + heartbeats the preservation.
+        const boardPreserved = pipeline.boardPreserved === true;
+        if (boardPreserved) {
+          process.stdout.write(
+            `[fixture-report] BOARD PRESERVED for ${today} — empty re-run refused, delivering the earlier board (${pipeline.selectedCount} picks) with its labelled caption\n`
+          );
+          writeHeartbeat("boardPreserved", { date: today, picks: pipeline.selectedCount });
+        }
+        for (let i = 0; i < total; i++) {
+          const partSuffix = total > 1 ? ` [file ${i + 1}/${total}]` : "";
+          const path = partPaths[i] as string;
+          const zipped = path.endsWith(".gz");
+          const ok = await sendTelegramDocument(
+            env.TELEGRAM_BOT_TOKEN as string,
+            env.TELEGRAM_CHAT_ID as string,
+            path,
+            // Codes ride part 1 only: repeating four codes on every part of a
+            // split document makes the first line ambiguous about which part is
+            // the one to act on. A gzipped part notes it so the owner unzips.
+            truncateCaption(
+              i === 0
+                ? zipped
+                  ? `${caption}\n[attachment zipped — unzip to open in browser]`
+                  : caption
+                : `${caption.split("\n")[0] ?? ""}${partSuffix}${zipped ? " (zipped)" : ""}`,
+              // Preserved board: the note is never the part that gets cut.
+              boardPreserved ? preservedCaptionHead(caption) : ""
+            )
+          );
+          if (ok) succeeded++;
+        }
+        if (succeeded === total) {
+          writeHeartbeat("fixtureReportDelivered", {
+            at: new Date().toISOString(),
+            date: today,
+            path: "top39-pipeline",
+            picks: pipeline.selectedCount,
+            viable: pipeline.viableCount,
+            ...(boardPreserved ? { boardPreserved: true } : {}),
+          });
+          process.stdout.write(
+            `[fixture-report] DELIVERED engine top39 report for ${today} (${pipeline.selectedCount} picks / ${pipeline.viableCount} viable)\n`
+          );
+          return;
+        }
         process.stdout.write(
-          `[fixture-report] BOARD PRESERVED for ${today} — empty re-run refused, delivering the earlier board (${pipeline.selectedCount} picks) with its labelled caption\n`
+          `[fixture-report] engine-report send failed (${succeeded}/${total}) — falling back to workbook flow\n`
         );
-        writeHeartbeat("boardPreserved", { date: today, picks: pipeline.selectedCount });
-      }
-      for (let i = 0; i < total; i++) {
-        const partSuffix = total > 1 ? ` [file ${i + 1}/${total}]` : "";
-        const path = partPaths[i] as string;
-        const zipped = path.endsWith(".gz");
-        const ok = await sendTelegramDocument(
-          env.TELEGRAM_BOT_TOKEN as string,
-          env.TELEGRAM_CHAT_ID as string,
-          path,
-          // Codes ride part 1 only: repeating four codes on every part of a
-          // split document makes the first line ambiguous about which part is
-          // the one to act on. A gzipped part notes it so the owner unzips.
-          truncateCaption(
-            i === 0
-              ? zipped
-                ? `${caption}\n[attachment zipped — unzip to open in browser]`
-                : caption
-              : `${caption.split("\n")[0] ?? ""}${partSuffix}${zipped ? " (zipped)" : ""}`,
-            // Preserved board: the note is never the part that gets cut.
-            boardPreserved ? preservedCaptionHead(caption) : ""
-          )
-        );
-        if (ok) succeeded++;
-      }
-      if (succeeded === total) {
-        writeHeartbeat("fixtureReportDelivered", {
+        writeHeartbeat("fixtureReportAttempt", {
           at: new Date().toISOString(),
           date: today,
-          path: "top39-pipeline",
-          picks: pipeline.selectedCount,
-          viable: pipeline.viableCount,
-          ...(boardPreserved ? { boardPreserved: true } : {}),
+          path: "workbook-fallback",
+          reason: "pipeline-send-failed",
         });
+      } else if (pipeline && !pipeline.htmlPath) {
         process.stdout.write(
-          `[fixture-report] DELIVERED engine top39 report for ${today} (${pipeline.selectedCount} picks / ${pipeline.viableCount} viable)\n`
+          "[fixture-report] pipeline produced JSON but no HTML (renderer missing?) — falling back to workbook flow\n"
         );
-        return;
       }
+      // pipeline === null → no fixtures: fall through to the legacy no-fixtures
+      // branch below (it owns the placeholder/UX for that state).
+    } catch (pipelineErr) {
       process.stdout.write(
-        `[fixture-report] engine-report send failed (${succeeded}/${total}) — falling back to workbook flow\n`
+        `[fixture-report] top39-pipeline failed: ${pipelineErr instanceof Error ? pipelineErr.message : String(pipelineErr)} — falling back to workbook flow\n`
       );
       writeHeartbeat("fixtureReportAttempt", {
         at: new Date().toISOString(),
         date: today,
         path: "workbook-fallback",
-        reason: "pipeline-send-failed",
+        reason: "pipeline-throw",
       });
-    } else if (pipeline && !pipeline.htmlPath) {
-      process.stdout.write(
-        "[fixture-report] pipeline produced JSON but no HTML (renderer missing?) — falling back to workbook flow\n"
-      );
     }
-    // pipeline === null → no fixtures: fall through to the legacy no-fixtures
-    // branch below (it owns the placeholder/UX for that state).
-  } catch (pipelineErr) {
-    process.stdout.write(
-      `[fixture-report] top39-pipeline failed: ${pipelineErr instanceof Error ? pipelineErr.message : String(pipelineErr)} — falling back to workbook flow\n`
-    );
-    writeHeartbeat("fixtureReportAttempt", {
-      at: new Date().toISOString(),
-      date: today,
-      path: "workbook-fallback",
-      reason: "pipeline-throw",
-    });
-  }
-  try {
     // Spreadsheets (.xlsx) replace the old HTML report — a small Fixtures file
     // (one row per fixture, every captured field) plus per-outcome Markets
     // file(s), split under the Telegram per-file size budget.
