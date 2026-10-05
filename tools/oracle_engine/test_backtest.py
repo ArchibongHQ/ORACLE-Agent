@@ -67,6 +67,145 @@ WANT_LL_Q = (-math.log(0.6) - math.log(0.5) - math.log(0.4) - math.log(0.3)) / 4
 WANT_ROI = 0.25                   # (+1.00 - 1.00 + 2.00 - 1.00) / 4
 WANT_HIT = 0.50                   # 2 wins / (2 wins + 2 losses)
 
+#: Paired per-row Brier deltas for BASE, `(p_ship - y)^2 - (q - y)^2`:
+#:   r0 y=1: (0.80-1)^2 - (0.60-1)^2 = 0.0400 - 0.1600 = -0.1200
+#:   r1 y=0: (0.70-0)^2 - (0.50-0)^2 = 0.4900 - 0.2500 = +0.2400
+#:   r2 y=1: (0.60-1)^2 - (0.40-1)^2 = 0.1600 - 0.3600 = -0.2000
+#:   r3 y=0: (0.90-0)^2 - (0.70-0)^2 = 0.8100 - 0.4900 = +0.3200
+WANT_D_BRIER_MEAN = (-0.12 + 0.24 - 0.20 + 0.32) / 4   # = +0.06
+#:   -> the MODEL is worse than the price on BASE (positive = q closer to truth)
+WANT_ROWS_PRICE_CLOSER = 2       # r0, r2
+WANT_ROWS_MODEL_CLOSER = 2       # r1, r3
+
+
+def test_paired_comparison_matches_hand_computed_deltas():
+    """The paired view is the one immune to the single-bin blind spot, so it is
+    checked against longhand arithmetic exactly like the aggregates are.
+
+    On BASE the model is the CLOSER call on r1 and r3 and the worse one on r0
+    and r2, and the mean signed Brier delta is POSITIVE (+0.06) — i.e. `q` beat
+    the model overall even though they tied 2-2 on rows. A win-count-only view
+    would call that a draw; the mean is what says which one is better.
+    """
+    rep = bt.backtest(BASE)
+    p = rep["brier_log_loss"]["overall"]["paired"]
+    assert p["n"] == 4
+    assert p["d_brier_mean"] == pytest.approx(WANT_D_BRIER_MEAN, abs=1e-12)
+    assert p["rows_price_closer"] == WANT_ROWS_PRICE_CLOSER
+    assert p["rows_model_closer"] == WANT_ROWS_MODEL_CLOSER
+    assert p["rows_tied"] == 0
+    # Positive d_brier means q was closer to the outcome on average.
+    assert p["d_brier_mean"] > 0
+
+
+def test_paired_joins_on_the_row_not_by_zipping_two_independent_lists():
+    """A row missing `q` must not shift the pairing.
+
+    The `p_ship` and `q` pair lists drop rows independently, so a naive zip
+    would pair row A's prediction with row B's price. Here r1 has no `q`, so
+    only r0/r2/r3 are paired; if the implementation zipped the two filtered
+    lists the mean would be built from the wrong triples.
+    """
+    rows = [dict(r) for r in BASE]
+    rows[1].pop("q")
+    p = bt.backtest(rows)["brier_log_loss"]["overall"]["paired"]
+    assert p["n"] == 3
+    # r0 (-0.12), r2 (-0.20), r3 (+0.32) -> (+0.00)/3 = 0.0
+    assert p["d_brier_mean"] == pytest.approx(0.0, abs=1e-12)
+
+
+def test_paired_reports_a_confidence_interval_and_withholds_a_verdict_when_it_cannot():
+    """`model_beats_price` is derived from the 95% band, so it must be withheld
+    (None) on a population too small to support one, not defaulted to False."""
+    tiny = bt.backtest(BASE[:1])["brier_log_loss"]["overall"]["paired"]
+    assert tiny["n"] == 1
+    assert tiny["d_brier_stderr"] is None
+    assert tiny["d_brier_ci95"] is None
+    assert tiny["model_beats_price"] is None
+
+
+@pytest.mark.skipif(not Path(bt.DEFAULT_ROWS).is_file(),
+                    reason=f"golden rows not present: {bt.DEFAULT_ROWS}")
+def test_concentration_exposes_the_single_bin_blind_spot():
+    """The reason `_paired` exists.
+
+    On the real golden slice 100 of 134 rows land in the 0.8-0.9 decile, so an
+    aggregate Brier is close to one bin's calibration. This asserts the
+    diagnostic that makes that visible, and asserts it on the golden data where
+    the concentration actually is severe.
+    """
+    base = bt.backtest(BASE)["brier_log_loss"]["overall"]["concentration"]
+    # BASE predictions 0.80, 0.70, 0.60, 0.90 land in bins 8, 7, 6, 9 — one row
+    # each, so the top share is 1/4. (0.90 is bin 9: the top bin is closed on
+    # the right only for p == 1.0.)
+    assert base["p_ship"]["n"] == 4
+    assert base["p_ship"]["bins_used"] == 4
+    assert base["p_ship"]["top_bin_share"] == pytest.approx(0.25)
+
+    golden = bt.backtest(bt.load_rows(bt.DEFAULT_ROWS))
+    conc = golden["brier_log_loss"]["overall"]["concentration"]["p_ship"]
+    assert conc["top_bin"] == 8
+    assert conc["top_bin_share"] > 0.70, (
+        "the golden slice is ~75% one decile; if this ever drops, the single-bin "
+        "blind spot that motivated `_paired` has changed and the reasoning in "
+        "its docstring must be revisited"
+    )
+
+
+def test_resolution_separates_a_calibrated_but_useless_model_from_a_skilled_one():
+    """A model that predicts the base rate everywhere is perfectly calibrated and
+    worthless. Brier skill score is what tells the two apart, and it is not
+    readable off the reliability table."""
+    flat = [
+        _row("over15", "W", 0.50, 0.50, 2.00, 1.00),
+        _row("over25", "L", 0.50, 0.50, 1.50, -1.00),
+        _row("over25", "W", 0.50, 0.50, 3.00, 2.00),
+        _row("dc_12", "L", 0.50, 0.50, 1.80, -1.00),
+    ]
+    res = bt.backtest(flat)["brier_log_loss"]["overall"]["resolution"]["p_ship"]
+    assert res["stdev_pred"] == pytest.approx(0.0)
+    assert res["brier_skill_score"] == pytest.approx(0.0, abs=1e-12)
+
+    # A model that SPREADS its predictions but is worse than the base rate
+    # scores NEGATIVE. BASE is exactly that: Brier 0.375 against a base-rate
+    # Brier of 0.25 (base rate 0.5, so every row misses by 0.5), giving
+    # 1 - 0.375/0.25 = -0.5. Spread alone is not skill, which is the whole
+    # reason this metric exists next to the reliability table.
+    res2 = bt.backtest(BASE)["brier_log_loss"]["overall"]["resolution"]["p_ship"]
+    assert res2["stdev_pred"] > 0.0
+    assert res2["brier_skill_score"] == pytest.approx(-0.5, abs=1e-12)
+
+    # A model that actually discriminates scores positive: confident on the rows
+    # it got right, humble on the ones it did not.
+    skilled = [
+        _row("over15", "W", 0.95, 0.60, 2.00, 1.00),
+        _row("over25", "L", 0.55, 0.50, 1.50, -1.00),
+        _row("over25", "W", 0.85, 0.55, 3.00, 2.00),
+        _row("dc_12", "L", 0.30, 0.45, 1.80, -1.00),
+    ]
+    res3 = bt.backtest(skilled)["brier_log_loss"]["overall"]["resolution"]["p_ship"]
+    assert res3["brier_skill_score"] > 0.0
+
+
+@pytest.mark.skipif(not Path(bt.DEFAULT_ROWS).is_file(),
+                    reason=f"golden rows not present: {bt.DEFAULT_ROWS}")
+def test_golden_paired_result_shows_the_model_is_not_separably_better_than_the_price():
+    """Pins the plan's central empirical claim at the row level.
+
+    The model is closer on 97 of 134 rows yet its mean paired Brier advantage is
+    NOT separable from zero (the 95% band straddles 0), because it is closer by
+    a little on many rows and much worse on a few. Counting wins alone would
+    have reported a decisive win; the paired mean does not. This is the exact
+    failure mode the paired diagnostic was added to prevent.
+    """
+    golden = bt.backtest(bt.load_rows(bt.DEFAULT_ROWS))
+    p = golden["brier_log_loss"]["overall"]["paired"]
+    assert p["n"] == 134
+    assert p["rows_model_closer"] > p["rows_price_closer"]
+    assert p["model_beats_price"] is False
+    lo, hi = p["d_brier_ci95"]
+    assert lo < 0 < hi
+
 
 # ── the exact-value test: hand arithmetic, computed independently ─────────────
 def test_brier_and_log_loss_match_hand_computed_values():

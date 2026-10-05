@@ -322,6 +322,148 @@ def _reliability(pairs: list[tuple[float, float]]) -> list[dict]:
     return bins
 
 
+def _triples(rows: list[dict]) -> list[tuple[float, float, float]]:
+    """`(p_ship, q, y)` for rows where BOTH probabilities are present.
+
+    Built from the ROW, not by zipping the `p_ship` and `q` pair lists: those two
+    lists drop rows independently when a field is missing, so zipping them would
+    silently pair row A's prediction with row B's price and report a confident,
+    meaningless delta. The join key here is the row object itself.
+    """
+    out: list[tuple[float, float, float]] = []
+    for r in rows:
+        p_ship, q = _f(r, "p_ship"), _f(r, "q")
+        if p_ship is None or q is None:
+            continue
+        shares = _shares_for(r.get("result"))
+        if shares is None:
+            continue
+        out.append((p_ship, q, shares[0]))
+    return out
+
+
+def _paired(pairs: list[tuple[float, float, float]]) -> dict:
+    """Per-row paired comparison of `p_ship` against `q`, from `(p_ship, q, y)`.
+
+    WHY THIS EXISTS (the aggregate-Brier blind spot)
+    -------------------------------------------------
+    On the 2026-10 golden slice, 100 of 134 graded rows land in the 0.8-0.9
+    decile. That makes the aggregate Brier close to a single bin's calibration
+    plus a thin tail, which has three consequences a later phase can fall into:
+
+      * a change that moves rows *within* 0.8-0.9 barely moves the aggregate,
+      * a change that moves rows *out* of 0.8-0.9 dominates it, and
+      * two different futures with the same aggregate can be very different
+        engines (one confident, one merely calibrated).
+
+    The paired view is immune to all three: it asks, row by row and on the SAME
+    row, which probability was closer to the outcome. It cannot be gamed by
+    moving mass between bins, because both probabilities on a row move together
+    with that row's outcome.
+
+    Signed per-row error is `e_p - e_q` where `e = p - y`, so a POSITIVE mean
+    means `q` was further from the truth than `p_ship` on average, i.e. the
+    model beat the price. Brier and log-loss are reported as paired means of
+    their own per-row losses for the same reason.
+    """
+    if not pairs:
+        return {"n": 0}
+    n = len(pairs)
+    d_brier = [(p - y) ** 2 - (q - y) ** 2 for p, q, y in pairs]
+    d_signed = [(p - y) - (q - y) for p, q, y in pairs]
+    # log-loss is only finite when both p and q are strictly inside (0,1); a
+    # row at exactly 0 or 1 is dropped from THIS mean only, never from Brier.
+    ll = [(p, q, y) for p, q, y in pairs if 0.0 < p < 1.0 and 0.0 < q < 1.0]
+
+    def _mean(xs: list[float]) -> float:
+        return math.fsum(xs) / len(xs) if xs else 0.0
+
+    def _stdev(xs: list[float]) -> float | None:
+        if len(xs) < 2:
+            return None
+        m = _mean(xs)
+        return math.sqrt(math.fsum((x - m) ** 2 for x in xs) / (len(xs) - 1))
+
+    d_brier_mean = _mean(d_brier)
+    sd = _stdev(d_brier)
+    # Paired standard error. A model that only ties the price has d_brier_mean ~ 0;
+    # the interval says whether an observed gap is separable from row noise.
+    se = (sd / math.sqrt(n)) if sd is not None else None
+    win = sum(1 for d in d_brier if d < 0)
+    loss = sum(1 for d in d_brier if d > 0)
+    return {
+        "n": n,
+        "d_brier_mean": d_brier_mean,
+        "d_brier_stdev": sd,
+        "d_brier_stderr": se,
+        "d_brier_ci95": [d_brier_mean - 1.96 * se, d_brier_mean + 1.96 * se] if se is not None else None,
+        "d_log_loss_mean": _mean([math.log(1.0 - q + 1e-12) - math.log(1.0 - p + 1e-12)
+                                  for p, q, y in ll]),
+        "mean_signed_error_p_minus_q": _mean(d_signed),
+        "rows_model_closer": win,
+        "rows_price_closer": loss,
+        "rows_tied": n - win - loss,
+        "log_loss_n": len(ll),
+        # A paired mean inside its own 95% band is indistinguishable from "the
+        # model is exactly as good as the price". Reported, never enforced.
+        "model_beats_price": (d_brier_mean - 1.96 * se) > 0 if se is not None else None,
+    }
+
+
+def _resolution(pairs: list[tuple[float, float]]) -> dict | None:
+    """How much SPREAD the probabilities have, and the base rate they centre on.
+
+    A model can be perfectly calibrated and still useless: predict the base rate
+    everywhere and you are calibrated by definition. Discrimination is the part
+    of skill that calibration does not measure, and it is invisible in a
+    reliability table whose bins are 75% full.
+    """
+    if len(pairs) < 3:
+        return None
+    ps = [p for p, _ in pairs]
+    ys = [y for _, y in pairs]
+    m = math.fsum(ps) / len(ps)
+    var = math.fsum((p - m) ** 2 for p in ps) / len(ps)
+    base = math.fsum(ys) / len(ys)
+    # Brier of always predicting the population base rate: the no-skill floor.
+    base_brier = math.fsum((base - y) ** 2 for _, y in pairs) / len(pairs)
+    actual = math.fsum((p - y) ** 2 for p, y in pairs) / len(pairs)
+    # Brier skill score in [0,1]: 0 = no better than the base rate, 1 = perfect.
+    skill = None if base_brier <= 0 else 1.0 - (actual / base_brier)
+    return {
+        "n": len(pairs),
+        "mean_pred": m,
+        "stdev_pred": math.sqrt(var),
+        "base_rate": base,
+        "base_rate_brier": base_brier,
+        "actual_brier": actual,
+        "brier_skill_score": skill,
+    }
+
+
+def _concentration(pairs: list[tuple[float, float]]) -> dict:
+    """How concentrated the predicted probabilities are in the decile bins.
+
+    This is the diagnostic that makes the aggregate-Brier blind spot VISIBLE
+    instead of leaving it to be discovered. `top_bin_share` is the fraction of
+    rows in the single fullest decile: at 0.75 an aggregate score is close to
+    one bin's calibration, and a later phase reading only the aggregate could
+    not tell a real improvement from mass reshuffling inside one bin.
+    """
+    if not pairs:
+        return {"n": 0, "top_bin_share": None, "bins_used": 0}
+    bins = _reliability(pairs)
+    counts = [b["n"] for b in bins] or [0]
+    top = max(counts)
+    return {
+        "n": len(pairs),
+        "top_bin": bins[counts.index(top)]["bin"] if bins else None,
+        "top_bin_share": top / len(pairs),
+        "bins_used": len(bins),
+        "of_deciles": N_BINS,
+    }
+
+
 def _score_block(rows: list[dict]) -> dict:
     """All scores for one set of rows (used for `overall` and per family).
 
@@ -347,6 +489,12 @@ def _score_block(rows: list[dict]) -> dict:
             "n": len(pairs),
         }
     out["reliability"] = {"p_ship": _reliability(ps), "q": _reliability(qs)}
+    # The paired view and the concentration diagnostic exist because 100 of 134
+    # golden rows sit in ONE decile, which makes the aggregate above nearly a
+    # single-bin measurement. See _paired / _concentration for the full argument.
+    out["paired"] = _paired(_triples(rows))
+    out["concentration"] = {"p_ship": _concentration(ps), "q": _concentration(qs)}
+    out["resolution"] = {"p_ship": _resolution(ps), "q": _resolution(qs)}
     return out
 
 
@@ -705,6 +853,42 @@ def render_markdown(report: dict) -> str:
     for b in o["reliability"]["q"]:
         L.append(f"| {b['bin']} | {b['lo']:.1f}–{b['hi']:.1f} | {b['n']} "
                  f"| {_fmt(b['mean_pred'])} | {_fmt(b['hit_rate'])} |")
+    L.append("")
+    L.append("## Model vs price, paired on the same rows")
+    L.append("")
+    pr = o.get("paired") or {}
+    if pr.get("n"):
+        ci = pr.get("d_brier_ci95")
+        ci_s = f"[{ci[0]:+.5f}, {ci[1]:+.5f}]" if ci else "n/a"
+        verdict = {True: "**model beats the price**",
+                   False: "**model does NOT beat the price**",
+                   None: "insufficient n for a verdict"}[pr.get("model_beats_price")]
+        L.append(f"- paired Brier delta (`p_ship` − `q`, negative = model closer): "
+                 f"**{pr['d_brier_mean']:+.5f}**  95% CI {ci_s}")
+        L.append(f"- closer on **{pr['rows_model_closer']}** rows, price closer on "
+                 f"**{pr['rows_price_closer']}**, tied {pr['rows_tied']}")
+        L.append(f"- verdict: {verdict}")
+        L.append("")
+        L.append("This paired view is reported because the aggregate Brier above is "
+                 f"nearly a single bin: {_fmt((o.get('concentration') or {}).get('p_ship', {}).get('top_bin_share'), pct=True)} "
+                 "of graded rows land in one decile. A per-row paired mean cannot be "
+                 "gamed by moving probability mass between bins.")
+    L.append("")
+    L.append("## Resolution — spread, and skill against the base rate")
+    L.append("")
+    L.append("| prob | mean | stdev | base rate | Brier | Brier skill score |")
+    L.append("|---|---|---|---|---|---|")
+    for key in ("p_ship", "q"):
+        rz = (o.get("resolution") or {}).get(key) or {}
+        if not rz:
+            continue
+        L.append(f"| `{key}` | {_fmt(rz['mean_pred'])} | {_fmt(rz['stdev_pred'])} "
+                 f"| {_fmt(rz['base_rate'])} | {_fmt(rz['actual_brier'])} "
+                 f"| {_fmt(rz['brier_skill_score'])} |")
+    L.append("")
+    L.append("A model that predicts the base rate everywhere scores 0 on the skill "
+             "column while being perfectly calibrated. That is why calibration alone "
+             "cannot promote a flag.")
     L.append("")
     L.append("## Flat-stake P&L (unit stake per row, pushes excluded)")
     L.append("")
