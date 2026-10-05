@@ -364,7 +364,15 @@ def analyze_fixture(ev: dict, now: datetime, keep_vetoed: bool = False) -> dict 
             or (_rmd.get("home") or _rmd.get("away"))):
         return {"status": "NO_GRANULAR", "home": ev.get("home"), "away": ev.get("away")}
 
-    lams = estimate_lambdas(ev, now=now)
+    # [2026-10-05 plan Phase 2] `markets` is the list already read at :355 and
+    # re-walked at :435. It is passed so `ORACLE_LAMBDA_BASE=market` can fit the
+    # lambdas to the book. Passing the list this function already holds (rather
+    # than re-reading `ev["odds"]` inside `estimate_lambdas`) keeps the ONE
+    # definition of "this fixture's markets" at the top of the function, next to
+    # the `if not markets` gate that already returns INSUFFICIENT_DATA for an
+    # empty book - so a market lambda fit can never run on a book this runner
+    # would have refused.
+    lams = estimate_lambdas(ev, now=now, markets=markets)
     # Phase 1.5: per-league rho (falls back to default until fitted).
     lams["rho"] = rho_for_league(ev.get("league"))
     # v4.1: zero granular sources = NO BET (never price off the league prior

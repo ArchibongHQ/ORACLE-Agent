@@ -20,12 +20,12 @@ manifest being updated):
 
 - hygiene:  8cf024f40780997b
 - markets:  929f6be0a4bfe191
-- model:    2cc14e96c7d0d074
-- run:      c649a94e1393248f
+- model:    c45c29daa23f6764
+- run:      f6b6cf48ffe7e1c6
 - selftest: 626724d63e187690
 - signals:  94bffb734bc7954d
 - golden:   81e36be92d3b7841
-- core:     86f45cd99091c885
+- core:     d6347c42c4802428
 - rank_market:         c11ef0e96c0efb9e
 - manual_method_layer: 5c91abca7094b5a3
 - anchor:              0cfacf5ca79ea34f
@@ -45,6 +45,41 @@ manifest being updated):
 - run:                 d37dbac7a28b0e13
 
 Changelog (post-merge edits reflected above):
+- 2026-10-05 (plan **Phase 2** — "market-fitted lambda base", defect **R1**;
+  `core` + `model` + `run` hashes move).
+  `anchor_lambdas` had NO production call site, so lambda came 100% from 3-5
+  match granular stats that were never adjusted for opponent strength. `core`
+  gains `fit_market_lambdas`: a least-squares Dixon-Coles fit to the book's OWN
+  de-vigged prices (1X2 weight 1.0, x.5 totals via market id 18 weight 1.0,
+  BTTS id 29 weight 0.7, x.5 team totals ids 19/20 weight 0.5; whole and quarter
+  lines are not fitted), minimised over (ln lh, ln la). Books with margin > 25%
+  are skipped, a residual above 0.005 rejects the fit, and fewer than 5 targets or
+  a missing 1X2 returns None — a thin book is a NORMAL outcome, not an error.
+
+  Stdlib-only: a coarse log-grid followed by Nelder-Mead refinement. scipy is
+  NOT a dependency and `core.py` is an exact mirror of `packages/engine/src/core/`,
+  so `DC_RHO_DEFAULT` and `GRID_KMAX` are passed explicitly rather than changed.
+
+  The stats ensemble survives only as a CAPPED TILT on the market base:
+  `w = 0.15 * min(n,5)/5`, `lh = lh_mkt * exp(clamp(w*ln(lh_stats/lh_mkt), ±0.10))`,
+  per team. The ±0.10 log cap is the property, not a convergence nicety: the
+  uncapped version was measured producing the France v Belgium "edge" (Belgium
+  at +0.57 goals against a market -1.24). `ORACLE_LAMBDA_BASE` selects the base
+  and defaults to `stats` until Phase 9; anything unrecognised resolves to
+  `stats`, never to a partial application of the new path.
+
+  **Measured effect on the `la_roche` fixture** (market p(X2) = 0.458, fitted
+  residual 3.8e-06): `stats` gives lambda 1.348/0.878 and p(X2) 0.539; `market`
+  gives 1.700/0.977 and p(X2) **0.471**. This is the intended repair of the
+  Phase 3 consequence recorded below — re-anchoring on the book directly instead
+  of letting a goals proxy do it by accident — and it lands the model back on
+  the price.
+
+  Empty-source branch: `mu` now reports `lh + la` like the populated branch.
+  It used to report the `LEAGUE_MU` constant (2.65) while its own lambdas summed
+  to 2.7825, and `mu` is read downstream as "the total" (`oracle_indep_run.py:567`
+  rounds it into the report; `pivot.py:135` pairs it with `p_under25`).
+
 - 2026-10-05 (plan Phase 3 / defect **R2** — "proxy xG double counting";
   `model` + `evidence` + `doctrine` + `gates_protocol` + `analyst` hashes move).
   `estimate_lambdas` S4 read `ev["xg"]` with NO `src` filter, so a `gismo-proxy`

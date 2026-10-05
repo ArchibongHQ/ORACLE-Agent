@@ -26,6 +26,7 @@ from pathlib import Path
 
 import pytest
 
+from tools.oracle_engine import oracle_indep_model as model
 from tools.oracle_engine.oracle_indep_model import estimate_lambdas
 from tools.oracle_engine.xg_source import is_proxy_xg_side, is_real_xg_side
 
@@ -318,10 +319,23 @@ def test_estimate_lambdas_binds_the_overunder_block_before_reading_it():
 
 
 def test_a_fixture_with_no_sources_and_no_overunder_still_prices():
-    """The control for the `ou` fix: the empty path must not raise."""
+    """The control for the `ou` fix: the empty path must not raise.
+
+    `mu` is asserted as `lh + la`, NOT as the `LEAGUE_MU` constant. The empty
+    branch used to report the constant 2.65 while its own `lh`/`la` were
+    `half_mu*HFA + half_mu` = 2.7825 — i.e. `mu` disagreed with the two numbers
+    it is supposed to summarize, and `mu` is read downstream as "the total"
+    (`oracle_indep_run.py:567` rounds it into the report, `pivot.py:135` pairs it
+    with `p_under25`). Phase 2 routed both branches through the same market
+    helper, which made `mu == lh + la` true everywhere. That is the fix; the
+    constant was the inconsistency.
+    """
     lams = estimate_lambdas({"home": "H", "away": "A", "stats": {}})
     assert lams["sources"] == {}
-    assert lams["mu"] == pytest.approx(2.65)
+    assert lams["mu"] == pytest.approx(lams["lh"] + lams["la"])
+    # and the prior is the league base rate, not an invented one
+    assert lams["mu"] == pytest.approx(model.LEAGUE_MU * (1 + model.HFA) / 2)
+    assert lams["lambdaBase"] == "stats"
 
 
 def test_the_proxy_exclusion_is_not_gated_behind_an_env_flag():
