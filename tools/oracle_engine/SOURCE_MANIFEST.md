@@ -20,7 +20,7 @@ manifest being updated):
 
 - hygiene:  8cf024f40780997b
 - markets:  929f6be0a4bfe191
-- model:    99504d4527920eea
+- model:    2cc14e96c7d0d074
 - run:      c649a94e1393248f
 - selftest: 626724d63e187690
 - signals:  94bffb734bc7954d
@@ -29,22 +29,49 @@ manifest being updated):
 - rank_market:         c11ef0e96c0efb9e
 - manual_method_layer: 5c91abca7094b5a3
 - anchor:              0cfacf5ca79ea34f
-- evidence:            add0dd8ede593b63
-- gates_protocol:     6aa95054be12437f
+- evidence:            7b45775141fc38a5
+- gates_protocol:     914eb055424211ac
 - gates_policy:       b5e77144e9503f19
 - pivot:              ebf33f73875c9a08
 - selection:          e7af7310b2227ac9
 - staking:            124c488ca5e77fb1
 - report:             a5e6cf2d37129d25
-- doctrine:           49670bee8f4bc6ff
+- doctrine:           467e152a222891ad
 - shadow_fields:      08ddcf8a602f7623
-- analyst:             7ee6c537290e9e88
+- analyst:             495e8b1dd14aaf95
 - audit:               17c8a57def6be632
 - market_map:          7bbd8ab25bed72dd
 - candidates:          48a4bd500e8f87a7
 - run:                 d37dbac7a28b0e13
 
 Changelog (post-merge edits reflected above):
+- 2026-10-05 (plan Phase 3 / defect **R2** — "proxy xG double counting";
+  `model` + `evidence` + `doctrine` + `gates_protocol` + `analyst` hashes move).
+  `estimate_lambdas` S4 read `ev["xg"]` with NO `src` filter, so a `gismo-proxy`
+  row was accepted as real xG. That row is a fit on the SAME season goals S1/S3
+  already read, so the ensemble was counting the goals signal twice and calling one
+  copy "xG"; it also inflated `has_real_xg`, which feeds `anchor.model_weight`'s
+  +0.10 term and therefore every shipped `p_blend`. The four copies of the
+  provenance predicate are now ONE definition in the new leaf module
+  `xg_source.py` (it imports nothing from the package, so `oracle_indep_model`
+  can use it without a cycle, and `core.py` stays a pure mirror of the TS core).
+  `gates_protocol._is_proxy_xg_side` had a latent bug — it matched ONLY
+  `gismo-proxy` and did not case-fold, so a `"Gismo-Proxy"` src skipped the DQS
+  proxy penalty entirely; the shared predicate fixes that.
+
+  **Measured consequence, recorded because it moved a pinned guard.** On the
+  `la_roche` fixture (proxy xG, `xgf` 1.809 / `xga` 0.616) dropping S4 moves
+  lambda from 1.80/0.62 to 1.35/0.88 and p(X2) from ~0.41 to 0.539 — i.e. AWAY
+  from the market, which prices p(X2) = 0.458 (1X2 1.77/3.70/4.30 de-vigged and
+  fitted). That is the honest direction: the proxy was a coincidentally
+  market-anchored signal, and removing a double-count cannot be justified by it
+  staying near the price. It breaks
+  `test_fixes_p1_followup.test_la_roche_python_model_x2_below_047_and_no_ah_away_plus_half`,
+  which pinned p(X2) < 0.47 to stop AH Away +0.5 shipping. Left FAILING on
+  purpose — see the note appended to that test. Plan Phase 2 (market-fitted
+  lambda base) is the intended fix: it re-anchors lambda on the market directly
+  instead of relying on a proxy to do it by accident.
+
 - 2026-10-04 (the **doctrine block** is wired into the evidence tally; `evidence` +
   `candidates` hashes move). `doctrine_votes` has shipped since P3 with a docstring
   promising "ONE block vote for evidence.py's tally (`doctrine` block)" — and `doctrine`

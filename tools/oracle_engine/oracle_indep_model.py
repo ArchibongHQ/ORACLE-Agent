@@ -22,6 +22,14 @@ except ImportError:
     except ImportError:  # pragma: no cover
         _fixture_trim = None
 
+try:
+    # [2026-10-03 R2] the canonical xG-provenance predicate (leaf module: it
+    # imports nothing from the package, so this low-level model can use it
+    # without any import cycle). Same rule the TS `isRealXgSide` applies.
+    from .xg_source import is_real_xg_side
+except ImportError:  # standalone use (module run directly, not as package)
+    from xg_source import is_real_xg_side  # type: ignore[no-redef]
+
 # ---------------------------------------------------------------------------
 # constants (project conventions: oracle-bet-candidates SKILL + marketsV3 engine)
 # ---------------------------------------------------------------------------
@@ -349,6 +357,13 @@ def estimate_lambdas(ev: dict, *, now: datetime | None = None) -> dict:
     before venue splits; trim/affected flags ride along for selection gates.
     HT share is the single engine definition (clamp [0.36,0.56], default
     0.45) computed on retained HT-non-null games only.
+
+    Every source here must be an INDEPENDENT estimate of the same quantity.
+    `gismo-proxy` xG is not: it is a fit on the same season goals S1/S3 read, so
+    including it would count the goals signal twice and would credit
+    `has_real_xg` (which feeds `anchor.model_weight` -> `p_blend`) for a
+    derived row. Such a fixture therefore drops S4 entirely -- either side
+    being proxy is enough -- and the ensemble blends the genuine sources only.
     """
     stats = ev.get("stats") or {}
     half_mu = LEAGUE_MU / 2.0
@@ -430,7 +445,27 @@ def estimate_lambdas(ev: dict, *, now: datetime | None = None) -> dict:
     xgf_h = xgf_h if xgf_h is not None else num(xh.get("xgf"))
     xga_a = xga_a if xga_a is not None else num(xa.get("xga"))
     xgf_a, xga_h = num(xa.get("xgf")), num(xh.get("xga"))
-    if None not in (xgf_h, xga_a, xgf_a, xga_h):
+    # [2026-10-03 R2 -- "proxy xG never enters the lambda ensemble"]
+    #
+    # This block used to read `ev["xg"]` with no `src` check at all, so a
+    # `gismo-proxy` row was accepted as xG evidence. But that row is a FIT ON THE
+    # SAME SEASON GOALS the S1/S3 sources already use (`evidence.py`'s xG rule
+    # documents this: "proxy xG is a deterministic function of the same season
+    # goals the DC lambda already uses"). Accepting it double-counts one signal
+    # -- the ensemble was not reading four independent goal-rate estimates plus
+    # xG, it was reading the goals data twice and calling one copy xG.
+    #
+    # It also inflated `has_real_xg` (below), which feeds
+    # `anchor.model_weight`'s +0.10 term, which feeds `p_blend`, which is the
+    # number every shipped probability comes from. So the mislabel reached
+    # production, not just a diagnostics field.
+    #
+    # The rule is "EITHER side proxy => skip": home attack and away defence are
+    # one product, and a half-proxy product is a proxy product. Provenance is
+    # tested with the SHARED predicate in `xg_source` (case-insensitive;
+    # absent `src` stays real) rather than a fourth local copy.
+    xg_real = is_real_xg_side(xh) and is_real_xg_side(xa)
+    if xg_real and None not in (xgf_h, xga_a, xgf_a, xga_h):
         # [P1 §1.4 bug 4 -- "xG source divides by 2.65", was :337-338]
         #
         # Was dividing by `LEAGUE_MU` (2.65), the league-average MATCH TOTAL.
@@ -509,8 +544,14 @@ def estimate_lambdas(ev: dict, *, now: datetime | None = None) -> dict:
         )
 
     # S8 over/under hit-rate total calibration applied to the existing blend
+    # [2026-10-03 R2] `ou` is bound HERE, before the `if sources:` block. It was
+    # previously bound inside that block but read again further down (the
+    # `ht_over15_pct` half-time share), so a fixture with NO surviving sources
+    # raised `NameError: name 'ou' is not defined` on the way out. It only ever
+    # survived because the early-return for the empty case is a separate branch
+    # placed above; the two were one refactor away from each other.
+    ou = stats.get("overunder") or {}
     if sources:
-        ou = stats.get("overunder") or {}
         ouh, oua = ou.get("home") or {}, ou.get("away") or {}
         hit25 = mean([num(ouh.get("over25_pct")), num(oua.get("over25_pct"))])
         hit15 = mean([num(ouh.get("over15_pct")), num(oua.get("over15_pct"))])

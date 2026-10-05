@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from .staking import S6_VALUE_STAKE_CAP_PCT, stake_pct_v3
+from .xg_source import is_proxy_xg_side
 
 PROMPT_VERSION = "analyst-v2"  # v2: packet-is-untrusted-data clause (cache keys change with it)
 MODEL = "opus"
@@ -106,14 +107,19 @@ def _h2h_wdl(h2h: dict, home: Any) -> dict | None:
 
 
 def _xg_flagged(xg: Any) -> dict | None:
+    """Tag each xG side real/proxy for the stats packet.
+
+    [2026-10-03 R2] Tagging comes from the shared ``xg_source`` predicate, so
+    the LLM packet cannot disagree with the engine about whether a row is the
+    goals proxy. Return shape unchanged (``kind`` string per side).
+    """
     if not isinstance(xg, dict):
         return None
     out = {}
     for side in ("home", "away"):
         s = xg.get(side)
         if isinstance(s, dict):
-            src = str(s.get("src") or "").lower()
-            out[side] = {**s, "kind": "proxy" if src.startswith(("gismo-proxy", "proxy")) else "real"}
+            out[side] = {**s, "kind": "proxy" if is_proxy_xg_side(s) else "real"}
     return out or None
 
 

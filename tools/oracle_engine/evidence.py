@@ -24,6 +24,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from .xg_source import is_proxy_xg_side
+
 # --- tunables (all reviewed against the sidecar's units) -------------------
 OU_RATE_EDGE = 0.10          # over-line rate must clear the line's BASE rate +/- this
 GOALS_MARGIN = 0.30          # floor of the line-aware margin (see _goals_margin)
@@ -343,9 +345,14 @@ def _b_form(ev: dict, claim: dict) -> tuple[int, str | None]:
 
 
 def _real_xg(side: Any) -> tuple[float, float] | None:
-    if not isinstance(side, dict):
-        return None
-    if str(side.get("src") or "").lower().startswith(("gismo-proxy", "proxy")):
+    """(xgf, xga) when this side is real xG, else None.
+
+    [2026-10-03 R2] The provenance test is the shared ``xg_source`` predicate
+    (same one doctrine/gates_protocol/analyst/the lambda ensemble use), not a
+    local copy of the exclusion tuple. This function keeps its own return
+    contract: a PAIR, and it needs BOTH legs present.
+    """
+    if not isinstance(side, dict) or is_proxy_xg_side(side):
         return None
     f, a = _num(side.get("xgf")), _num(side.get("xga"))
     return (f, a) if f is not None and a is not None else None
