@@ -507,11 +507,24 @@ export function isPushCapableMarket(marketType: string): boolean {
   const mt = marketType.toLowerCase();
   if (mt === "dnb_home" || mt === "dnb_away") return true;
   const m = /^ah_(home|away)_(plus|minus)(\d+)$/.exec(mt);
-  if (m == null) return false;
-  const line = AH_ABS_LINE_BY_DIGITS[m[3]!];
-  if (line == null) return false;
-  const quarter = Math.abs(line * 2 - Math.round(line * 2)) > 1e-9;
-  return quarter || Math.abs(line - Math.round(line)) < 1e-9;
+  if (m != null) {
+    const line = AH_ABS_LINE_BY_DIGITS[m[3]!];
+    if (line == null) return false;
+    const quarter = Math.abs(line * 2 - Math.round(line * 2)) > 1e-9;
+    return quarter || Math.abs(line - Math.round(line)) < 1e-9;
+  }
+  // [2026-10-05 totals push] Full-time totals that can refund: whole lines
+  // (10/20/30/40 push on the exact total) and quarter lines (175/225/275/325
+  // refund the adjacent whole-total half at half stake). Half lines never push.
+  const t = /^(over|under)(\d{2,3})$/.exec(mt);
+  if (t != null) {
+    const digits = t[2]!;
+    const line = Number(`${digits[0]}.${digits.slice(1)}`);
+    if (!Number.isFinite(line)) return false;
+    const frac = line - Math.floor(line);
+    return frac === 0 || frac === 0.25 || frac === 0.75;
+  }
+  return false;
 }
 
 /**

@@ -1916,57 +1916,77 @@ export function marketProbFromLambda(
   // adjacent-leg blends; unders are exact complements of their overs.
   const tLeg = (line: number): number =>
     sumWhere(mat, (h, a) => h + a > line) + 0.5 * sumWhere(mat, (h, a) => h + a === line);
+  // [2026-10-05 totals push] The CONDITIONAL unit pushAwareEvOf + the de-vig
+  // use on refundable lines: P(over | no push) = W/(W+L), mirroring Python
+  // `tot_ou` → `p_cond = p_win/(p_win+p_loss)`. Quarter lines pool both
+  // halves (ΣW/(ΣW+ΣL)), exactly Python's half-stake split, NOT the mean of
+  // two conditionals. Half lines are unchanged (no push possible).
+  const tWinLoss = (line: number): { w: number; l: number } => ({
+    w: sumWhere(mat, (h, a) => h + a > line),
+    l: sumWhere(mat, (h, a) => h + a < line),
+  });
+  const tCond = (line: number): number => {
+    const s = tWinLoss(line);
+    return s.w + s.l > 0 ? s.w / (s.w + s.l) : 0.5;
+  };
+  const tCondQuarter = (line: number): number => {
+    const lo = tWinLoss(line - 0.25);
+    const hi = tWinLoss(line + 0.25);
+    const w = lo.w + hi.w;
+    const l = lo.l + hi.l;
+    return w + l > 0 ? w / (w + l) : 0.5;
+  };
   switch (marketType) {
     case "over05":
       return cap99(tLeg(0.5));
     case "under05":
       return cap99(1 - tLeg(0.5));
     case "over10":
-      return cap99(tLeg(1));
+      return cap99(tCond(1));
     case "under10":
-      return cap99(1 - tLeg(1));
+      return cap99(1 - tCond(1));
     case "over15":
       return cap99(tLeg(1.5));
     case "over175":
-      return cap99(0.5 * tLeg(1.5) + 0.5 * tLeg(2));
+      return cap99(tCondQuarter(1.75));
     case "over20":
-      return cap99(tLeg(2));
+      return cap99(tCond(2));
     case "over225":
-      return cap99(0.5 * tLeg(2) + 0.5 * tLeg(2.5));
+      return cap99(tCondQuarter(2.25));
     case "over25":
       return cap99(tLeg(2.5));
     case "over275":
-      return cap99(0.5 * tLeg(2.5) + 0.5 * tLeg(3));
+      return cap99(tCondQuarter(2.75));
     case "over30":
-      return cap99(tLeg(3));
+      return cap99(tCond(3));
     case "over325":
-      return cap99(0.5 * tLeg(3) + 0.5 * tLeg(3.5));
+      return cap99(tCondQuarter(3.25));
     case "over35":
       return cap99(tLeg(3.5));
     case "over40":
-      return cap99(tLeg(4));
+      return cap99(tCond(4));
     case "over45":
       return cap99(tLeg(4.5));
     case "under15":
       return cap99(1 - tLeg(1.5));
     case "under175":
-      return cap99(1 - (0.5 * tLeg(1.5) + 0.5 * tLeg(2)));
+      return cap99(1 - tCondQuarter(1.75));
     case "under20":
-      return cap99(1 - tLeg(2));
+      return cap99(1 - tCond(2));
     case "under225":
-      return cap99(1 - (0.5 * tLeg(2) + 0.5 * tLeg(2.5)));
+      return cap99(1 - tCondQuarter(2.25));
     case "under25":
       return cap99(1 - tLeg(2.5));
     case "under275":
-      return cap99(1 - (0.5 * tLeg(2.5) + 0.5 * tLeg(3)));
+      return cap99(1 - tCondQuarter(2.75));
     case "under30":
-      return cap99(1 - tLeg(3));
+      return cap99(1 - tCond(3));
     case "under325":
-      return cap99(1 - (0.5 * tLeg(3) + 0.5 * tLeg(3.5)));
+      return cap99(1 - tCondQuarter(3.25));
     case "under35":
       return cap99(1 - tLeg(3.5));
     case "under40":
-      return cap99(1 - tLeg(4));
+      return cap99(1 - tCond(4));
     case "under45":
       return cap99(1 - tLeg(4.5));
   }
@@ -8518,9 +8538,10 @@ function ahLineOf(
 /**
  * [2026-10-02 E9] The PUSH FRACTION of a market that can push, read off the grid.
  *
- * Returns 0 for every market that settles outright (a totals line, a 1X2 leg) and
- * for the half-line AH rungs — a half line is decided by a half-goal, so there is
- * no draw to refund.
+ * Returns 0 for every market that settles outright (a 1X2 leg) and
+ * for the half-line AH rungs and half-line totals — a half line is decided
+ * by a half-goal, so there is no draw to refund. Whole-line and
+ * quarter-line totals DO carry push mass (see `pushStakeSplitOf`).
  *
  * [2026-10-04 FIX] The QUARTER rungs (0.25 / 0.75 / 2.25) were also returning 0,
  * and that is not a rounding detail: a quarter line is half the stake on each of
@@ -8570,6 +8591,21 @@ export function pushAwareEvOf(
   return pPush > 0 ? pushAwareEvLeg(prob * (1 - pPush), pPush, odds) : prob * odds - 1;
 }
 
+/** `over20` → {line: 2}, `under225` → {line: 2.25}. `isQuarter` marks the
+ *  .25/.75 rungs, which refund on exactly one adjacent whole total.
+ *  Team-total and half (fh/sh) keys never reach here with a push line;
+ *  returns null for an unrecognised name. */
+function totLineOf(marketType: string): { over: boolean; line: number; isQuarter: boolean } | null {
+  const m = /^(over|under)(\d{2,3})$/.exec(marketType.toLowerCase());
+  if (m == null) return null;
+  const digits = m[2]!;
+  const line = Number(`${digits[0]}.${digits.slice(1)}`);
+  if (!Number.isFinite(line)) return null;
+  const frac = line - Math.floor(line);
+  if (frac !== 0 && frac !== 0.25 && frac !== 0.5 && frac !== 0.75) return null;
+  return { over: m[1] === "over", line, isQuarter: frac === 0.25 || frac === 0.75 };
+}
+
 /** Expected winning / refunded STAKE (unconditional) of a DNB or AH leg off the
  *  grid; null for a market that is neither. A quarter line is ½ the stake on
  *  each adjacent half line. */
@@ -8585,7 +8621,24 @@ function pushStakeSplitOf(
   }
 
   const parsed = ahLineOf(mt);
-  if (parsed == null) return null;
+  if (parsed == null) {
+    // Full-time totals that can refund: whole lines push on the exact total,
+    // quarter lines on the adjacent whole total at half stake (mirrors the
+    // tCondQuarter blend and Python `tot_ou`). Half lines (x.5) never push.
+    const tot = totLineOf(mt);
+    if (tot == null) return null;
+    const mat = buildMatrix(lH, lA, rho);
+    const split = (line: number): { pWin: number; pPush: number } => ({
+      pWin: tot.over
+        ? sumWhere(mat, (h, a) => h + a > line)
+        : sumWhere(mat, (h, a) => h + a < line),
+      pPush: sumWhere(mat, (h, a) => h + a === line),
+    });
+    if (!tot.isQuarter) return split(tot.line);
+    const lo = split(tot.line - 0.25);
+    const hi = split(tot.line + 0.25);
+    return { pWin: 0.5 * (lo.pWin + hi.pWin), pPush: 0.5 * (lo.pPush + hi.pPush) };
+  }
   if (!parsed.isQuarter) return ahWinPushSplit(lH, lA, rho, parsed.side, parsed.line);
 
   // Half the stake sits on each adjacent half line. `Math.round` (not `floor`)
