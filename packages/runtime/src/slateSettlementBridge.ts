@@ -57,6 +57,11 @@ export interface ShippedSlateRow {
   varianceBand?: string | null;
   marketFair?: number | null;
   edge?: number | null;
+  /** [BTB §4.8 pivot] The Under market label this shipped AH row was pivoted
+   *  from. Carried by delivered-board rows (Python stamps `pivotedFrom`; TS
+   *  candidates carry `OracleBetCandidate.pivotedFrom`) and forwarded onto the
+   *  top pick so the settled ledger row feeds the S6 pivot count. */
+  pivotedFrom?: string | null;
 }
 
 /** marketType → settle family. Unsettleable-from-FT-score ⇒ still mapped so
@@ -176,6 +181,7 @@ export function slateRowsToAnalysisRecords(
       stakeAmt: 0,
       rankingScore: 0,
       varianceMod: 1,
+      ...(row.pivotedFrom ? { pivotedFrom: row.pivotedFrom } : {}),
     };
     records.push({
       analysisId: `${fixtureId}:ORACLE_SLATE:calib_${date}`,

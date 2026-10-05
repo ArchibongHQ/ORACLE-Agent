@@ -257,6 +257,26 @@ describe("appendResolvedToLedger", () => {
     expect(ledger.find((b) => b.id === "f1")!.family).toBe("goals_ou"); // family carried through
   });
 
+  it("stamps pivotedFrom onto pivot ledger rows (S6 pivot gate population)", async () => {
+    const store = new MockStore();
+    const records = [
+      analysisRecord(
+        "p1",
+        pick("asian_handicap", "AH Away +0.5", { hcpLine: 0.5, pivotedFrom: "Under 2.5" })
+      ),
+      analysisRecord("p2", pick("match_result", "Home")),
+    ];
+    const resolved = [resolution("p1", 0, 1), resolution("p2", 2, 0)];
+
+    const { appended } = await appendResolvedToLedger(mockStorage(store), resolved, records);
+    expect(appended).toBe(2);
+
+    const ledger = (await store.get<BetRecord[]>(STORAGE_KEYS.calibrationLedger))!;
+    expect(ledger.find((b) => b.id === "p1")!.outcome).toBe("win");
+    expect(ledger.find((b) => b.id === "p1")!.pivotedFrom).toBe("Under 2.5");
+    expect(ledger.find((b) => b.id === "p2")!.pivotedFrom).toBeUndefined();
+  });
+
   it("S2 pilot: grades top-3 discarded legs into the counterfactual ledger; calibration holds only the shipped pick", async () => {
     const store = new MockStore();
     const mk = (family: string, label: string, score: number) =>
