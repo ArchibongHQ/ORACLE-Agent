@@ -1,0 +1,125 @@
+{
+  "families": {
+    "ah": {
+      "applied_k": 0.0,
+      "k": 0.0,
+      "log_loss": 0.623429,
+      "log_loss_at_k0": 0.623429,
+      "log_loss_at_k1": 0.676055,
+      "n": 8,
+      "source": "global"
+    },
+    "btts": {
+      "applied_k": 0.0,
+      "k": 1.0,
+      "log_loss": null,
+      "log_loss_at_k0": null,
+      "log_loss_at_k1": null,
+      "n": 0,
+      "source": "global"
+    },
+    "corners": {
+      "applied_k": 0.0,
+      "k": 1.0,
+      "log_loss": null,
+      "log_loss_at_k0": null,
+      "log_loss_at_k1": null,
+      "n": 0,
+      "source": "global"
+    },
+    "dc": {
+      "applied_k": 0.0,
+      "k": 0.0,
+      "log_loss": 0.550074,
+      "log_loss_at_k0": 0.550074,
+      "log_loss_at_k1": 0.568705,
+      "n": 53,
+      "source": "family"
+    },
+    "dnb": {
+      "applied_k": 0.0,
+      "k": 1.0,
+      "log_loss": 0.535127,
+      "log_loss_at_k0": 0.565595,
+      "log_loss_at_k1": 0.535127,
+      "n": 3,
+      "source": "global"
+    },
+    "goal-bounds": {
+      "applied_k": 0.0,
+      "k": 0.0,
+      "log_loss": 0.709168,
+      "log_loss_at_k0": 0.709168,
+      "log_loss_at_k1": 0.75665,
+      "n": 4,
+      "source": "global"
+    },
+    "half": {
+      "applied_k": 0.0,
+      "k": 1.0,
+      "log_loss": null,
+      "log_loss_at_k0": null,
+      "log_loss_at_k1": null,
+      "n": 0,
+      "source": "global"
+    },
+    "match": {
+      "applied_k": 0.0,
+      "k": 1.0,
+      "log_loss": null,
+      "log_loss_at_k0": null,
+      "log_loss_at_k1": null,
+      "n": 0,
+      "source": "global"
+    },
+    "other": {
+      "applied_k": 0.0,
+      "k": 0.0,
+      "log_loss": 0.724563,
+      "log_loss_at_k0": 0.724563,
+      "log_loss_at_k1": 0.771623,
+      "n": 1,
+      "source": "global"
+    },
+    "sot": {
+      "applied_k": 0.0,
+      "k": 1.0,
+      "log_loss": null,
+      "log_loss_at_k0": null,
+      "log_loss_at_k1": null,
+      "n": 0,
+      "source": "global"
+    },
+    "totals": {
+      "applied_k": 0.0,
+      "k": 0.0,
+      "log_loss": 0.516142,
+      "log_loss_at_k0": 0.516142,
+      "log_loss_at_k1": 0.528886,
+      "n": 65,
+      "source": "family"
+    }
+  },
+  "fit_date": "2026-10-05",
+  "formula": "p_final = q + k * (p_ship - q)",
+  "global": {
+    "k": 0.0,
+    "log_loss": 0.544393,
+    "log_loss_at_k0": 0.544393,
+    "log_loss_at_k1": 0.562172,
+    "n": 134,
+    "usable": true
+  },
+  "min_family_n": 30,
+  "n_graded": 134,
+  "note": "k=1 is the identity (pre-Phase-4 behaviour); k=0 ships the de-vigged price and discards the model. `source` records which rung of the n>=30 ladder produced `applied_k`.",
+  "objective": "log_loss",
+  "schema": 1,
+  "search": "golden_section",
+  "search_domain": [
+    0.0,
+    1.0
+  ],
+  "source_rows": "docs/evidence/golden/settled_rows_2026-10.json",
+  "tool": "tools.oracle_engine.calibrate"
+}

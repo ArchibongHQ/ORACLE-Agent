@@ -21,14 +21,14 @@ manifest being updated):
 - hygiene:  8cf024f40780997b
 - markets:  929f6be0a4bfe191
 - model:    c45c29daa23f6764
-- run:      f6b6cf48ffe7e1c6
+- run:      9595eb27c005d738
 - selftest: 626724d63e187690
 - signals:  94bffb734bc7954d
 - golden:   81e36be92d3b7841
 - core:     d6347c42c4802428
 - rank_market:         c11ef0e96c0efb9e
 - manual_method_layer: 5c91abca7094b5a3
-- anchor:              0cfacf5ca79ea34f
+- anchor:              187e32f2a7f4d544
 - evidence:            7b45775141fc38a5
 - gates_protocol:     914eb055424211ac
 - gates_policy:       b5e77144e9503f19
@@ -41,10 +41,49 @@ manifest being updated):
 - analyst:             495e8b1dd14aaf95
 - audit:               17c8a57def6be632
 - market_map:          7bbd8ab25bed72dd
-- candidates:          48a4bd500e8f87a7
+- candidates:          4fca28951ca4c169
 - run:                 d37dbac7a28b0e13
 
 Changelog (post-merge edits reflected above):
+- 2026-10-05 (plan **Phase 4** — "weight, damping and calibration", defects
+  **R4/R5**; `anchor` + `candidates` + `run` hashes move).
+  `model_weight` gains the lambda-base inner caps: 0.25 under a market base
+  (the price is already inside the lambdas, so a further 0.40 blend restates
+  the prior) and 0.15 under a stats fallback (the least anchored case).
+  `sample_damp` now covers goals-SUM families with the same 0.4/0.6/1.0 bands:
+  `min_n` counts recent-match rows and the same thin sample feeds a sum and a
+  difference through the same ensemble, so the old exemption let a totals leg
+  on 2 games carry more model weight than a handicap leg on 8. `MODEL_W_CAP`
+  (0.40) stays the outer owner ceiling; the caps are strictly inner.
+  `lambdaBase` is forwarded per-fixture through `analyze_fixture`'s `model`
+  dict (not re-derived) so a thin-book market-mode fallback reports "stats".
+
+  New `calibrate.py`: `p_final = q + k*(p_ship - q)`, one `k` per canonical
+  family fitted by golden-section log-loss minimisation, `MIN_FAMILY_N = 30`
+  per the owner decision (below it the family inherits the global `k`; a thin
+  global runs at `k = 1`, i.e. pre-Phase-4 behaviour). Applied in
+  `candidates.py` BEFORE `ev_ship`; `p_blend` kept as a diagnostic; the stake
+  is deliberately NOT scaled by `k`.
+
+  **Measured result (the honest one).** On the 134 graded rows the fitted `k`
+  is 0.0 for EVERY family and globally (objective: k=0 → 0.5444, k=0.5 →
+  0.5506, k=1 → 0.5622, monotonic). The engine's blend carries no information
+  against the price on this data, so the best calibrated probability IS the
+  price. Calibration therefore ships behind `ORACLE_CALIBRATION=on` (default
+  OFF): at `k = 0`, `p_ship := q` exactly, the S1 edge `p_ship - q` is
+  identically 0, and no candidate could ever pass — a fitted table must not
+  silently convert the engine into a no-op. Phase 9 owns the flip decision.
+  The weight caps and damping ARE live (they are the R4 fix); only the fitted
+  `k` application is gated.
+
+  Collateral, verified correct: the caps + damping take the golden day from 4
+  S1 passers to 0. The old passers' edges (+2.4 to +4.5pp, EV +0.3 to +3.0%)
+  collapse to ~+1pp with negative EV — including Suriname v Guatemala over15
+  @1.28 ("EV +3.0%"), which the settled ledger records as a 0-0 LOSS (-1.0u).
+  The tightening killed a phantom edge on a leg we know lost. `test_board_quality`
+  now states the reserves contract conditionally (empty S1 is valid; reserves
+  fall back to supported-eligible overflow).
+
 - 2026-10-05 (plan **Phase 2** — "market-fitted lambda base", defect **R1**;
   `core` + `model` + `run` hashes move).
   `anchor_lambdas` had NO production call site, so lambda came 100% from 3-5

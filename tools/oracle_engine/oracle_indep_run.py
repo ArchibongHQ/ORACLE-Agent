@@ -611,6 +611,12 @@ def analyze_fixture(ev: dict, now: datetime, keep_vetoed: bool = False) -> dict 
         out["model"] = {"ft": dict(grid.ft), "res": tuple(res_ft), "o25": o25,
                         "heavySuperior": heavy_superior, "drawSelected": draw_selected,
                         "lh": lams["lh"], "la": lams["la"], "mu": lams["mu"],
+                        # [Phase 4] The per-fixture lambda base, which is what
+                        # decides the blend-weight inner cap in candidates.py.
+                        # Forwarded (not re-derived) so a thin-book fallback in
+                        # market mode reports "stats" and gets the 0.15 cap,
+                        # not the requested mode's 0.25.
+                        "lambdaBase": lams.get("lambdaBase"),
                         "hasRealXg": bool(lams["has_real_xg"])}
     return out
 
