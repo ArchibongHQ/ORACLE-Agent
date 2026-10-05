@@ -585,20 +585,73 @@ _OVERISH = {
 }
 
 
+def is_overish(market_type: str | None) -> bool:
+    """True when a leg claims the Over side of the board. Public so the skew
+    action in run.py counts the SAME legs the tripwire counted — a private copy
+    here and another in run.py would drift on the first new market type."""
+    return str(market_type or "") in _OVERISH
+
+
+#: Corroboration floor the majority-direction legs must clear when the skew
+#: tripwire fires (plan §5.3). Below it the row drops with reason
+#: `skew_tighten`, never padded back.
+SLATE_SKEW_TIGHTEN_C = 3
+
+
+def tighten_skewed_board(rows: list[dict], sanity: dict) -> tuple[list[dict], list[dict]]:
+    """Enforce the skew action on a tripped board: majority-direction rows need
+    C >= `SLATE_SKEW_TIGHTEN_C`. Returns (kept, drops) where each drop carries
+    reason `skew_tighten`. A non-tripped board (or one with no majority side)
+    passes through untouched with no drops — the action is "flag", and flagging
+    never removes a row by itself.
+
+    Lives here (not in run.py) so the tripwire, the majority definition and
+    the action share one module: three copies of "which side is over" would
+    drift on the first new market type.
+    """
+    if not sanity.get("directionSkewTripped") or sanity.get("majoritySide") is None:
+        return list(rows), []
+    maj = sanity["majoritySide"]
+    kept, drops = [], []
+    for r in rows:
+        side = "over" if is_overish(r.get("market_type")) else "rest"
+        if side == maj and int(r.get("c") or 0) < SLATE_SKEW_TIGHTEN_C:
+            drops.append({
+                "fixture_id": r.get("fixture_id"), "label": r.get("label"),
+                "reason": "skew_tighten",
+                "detail": (f"slate skew {sanity['directionSkew'] * 100:.0f}% "
+                           f"{maj}-sided with C={int(r.get('c') or 0)} < "
+                           f"{SLATE_SKEW_TIGHTEN_C}"),
+            })
+        else:
+            kept.append(r)
+    return kept, drops
+
+
 def slate_sanity(candidates: list[dict], capped_count: int) -> dict:
-    """Cap-rate (capped / candidates > 25%) and direction skew (one-sided > 70%) tripwires."""
+    """Cap-rate (capped / candidates > 25%) and direction skew (one-sided > 70%) tripwires.
+
+    [Phase 5] Also reports `majoritySide` ("over" / "rest" / None on an empty
+    board) and `action` ("flag" when the skew tripped, else "ok"), so the
+    caller can tighten the majority side without re-deriving which side won.
+    Additive keys only — every pre-Phase-5 reader keeps working.
+    """
     n = len(candidates)
     cap_rate = capped_count / n if n else 0.0
-    overs = sum(1 for c in candidates if c.get("market_type") in _OVERISH)
+    overs = sum(1 for c in candidates if is_overish(c.get("market_type")))
     skew = max(overs, n - overs) / n if n else 0.0
+    skew_tripped = skew > SLATE_DIRECTION_SKEW_MAX + _EPS
+    majority = None if n == 0 else ("over" if overs * 2 >= n else "rest")
     notes = []
     if cap_rate > SLATE_CAP_RATE_MAX + _EPS:
         notes.append(f"cap-rate {cap_rate * 100:.0f}% > 25% — model likely miscalibrated for this slate")
-    if skew > SLATE_DIRECTION_SKEW_MAX + _EPS:
+    if skew_tripped:
         notes.append(f"direction skew {skew * 100:.0f}% one-sided — verify stale baselines vs genuine cluster")
     return {
         "capRate": cap_rate, "capRateTripped": cap_rate > SLATE_CAP_RATE_MAX + _EPS,
-        "directionSkew": skew, "directionSkewTripped": skew > SLATE_DIRECTION_SKEW_MAX + _EPS,
+        "directionSkew": skew, "directionSkewTripped": skew_tripped,
+        "majoritySide": majority,
+        "action": "flag" if skew_tripped else "ok",
         "notes": notes,
     }
 

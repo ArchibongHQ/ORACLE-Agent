@@ -45,6 +45,7 @@ from . import analyst as analyst_mod
 from . import audit as audit_mod
 from . import candidates as cand_mod
 from . import contract
+from . import gates_policy
 from . import oracle_indep_run as legacy
 from . import report
 from . import selection
@@ -371,6 +372,23 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
     sel = selection.select_board(pool, ceiling=CEILING, max_per_league_family=MAX_PER_LEAGUE_FAMILY,
                                  ledger_n=ledger_n)
     census["selection"] = dict(sorted(sel["census"].items()))
+    # [Phase 5 R6] Slate sanity: cap-rate + direction-skew tripwires over the
+    # board, EMITTED on the slate (previously computed nowhere — report.py said
+    # "not built here" and the TS adapter fell back to "not computed").
+    # When the skew trips, the board is KEPT but flagged, and
+    # majority-direction rows need C >= SLATE_SKEW_TIGHTEN_C: they drop with
+    # reason `skew_tighten`, never padded back.
+    capped = sum(1 for d in sel["dropped"]
+                 if d.get("reason") in ("slate_full", "league_family_cap"))
+    sanity = gates_policy.slate_sanity(sel["rows"], capped)
+    kept, cut = gates_policy.tighten_skewed_board(sel["rows"], sanity)
+    if cut:
+        sel["dropped"].extend(cut)
+        sanity["notes"].append(
+            f"skew tighten: {len(cut)} {sanity['majoritySide']}-side row(s) below "
+            f"C>={gates_policy.SLATE_SKEW_TIGHTEN_C} withheld (never padded)")
+    sel["rows"] = kept
+    slate_sanity = sanity
     fixtures_by_id = {fx["eventId"]: fx for fx in fixtures}
     money, supp = report.rows_from_selection(sel, fixtures_by_id)
     money = _enrich(money, sel["rows"], ledger_n)
@@ -425,6 +443,10 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
         generated_at=now_iso, mode=div_mode if div_mode in ("on", "shadow", "off") else "shadow")
     if div is not None:
         slate["divergenceReport"] = div
+    # [Phase 5 R6] The sanity tripwires, computed above over the POST-tighten
+    # board. Always present now — engineSlate.ts keeps its "not computed"
+    # fallback only for older slates.
+    slate["sanityGates"] = slate_sanity
     # analyst census rides vetoCensus under its own key (vetoCensus is schema-open)
     slate.setdefault("vetoCensus", {})["analyst"] = {
         "total": len(ares["vetoCensus"]), "vetoes": ares["vetoCensus"], "downgraded": ares["downgraded"],

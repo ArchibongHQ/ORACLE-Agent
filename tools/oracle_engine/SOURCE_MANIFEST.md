@@ -31,7 +31,7 @@ manifest being updated):
 - anchor:              187e32f2a7f4d544
 - evidence:            7b45775141fc38a5
 - gates_protocol:     914eb055424211ac
-- gates_policy:       b5e77144e9503f19
+- gates_policy:       4ae6f1cdb3004f17
 - pivot:              ebf33f73875c9a08
 - selection:          e7af7310b2227ac9
 - staking:            124c488ca5e77fb1
@@ -42,9 +42,27 @@ manifest being updated):
 - audit:               17c8a57def6be632
 - market_map:          7bbd8ab25bed72dd
 - candidates:          4fca28951ca4c169
-- run:                 d37dbac7a28b0e13
+- run:                 cd34b1de743cb0c7
 
 Changelog (post-merge edits reflected above):
+- 2026-10-05 (plan **Phase 5** — "selection integrity", defects **R6/R12**;
+  `gates_policy` + `run` hashes move).
+  `slate_sanity` is EMITTED now: run.py calls it over the board and stamps
+  `slate["sanityGates"]` (schema already allows the key). Two additive keys —
+  `majoritySide` ("over"/"rest"/None) and `action` ("flag"/"ok") — plus the
+  public `is_overish` predicate and `tighten_skewed_board`, so the tripwire,
+  the majority definition and the action share one module. On a tripped board
+  the majority side needs C >= `SLATE_SKEW_TIGHTEN_C` (3); thinner rows drop
+  as `skew_tighten`, never padded. Verified end-to-end on the golden sidecar
+  (exit 0, contract validates, sanityGates present).
+
+  R12 dedupe needs NO new layer: S2's (fixture, view, side) substitution
+  already keeps one expression per same-claim group (verified: ah_home_plus05
+  vs dc_1x → one survives as `expression_substituted`), and DNB ≡ AH 0 cannot
+  co-occur because AH 0 maps to the `dnb_*` token upstream in `market_map`
+  (both asserted in `test_selection_staking.py`). A redundant second dedupe
+  with a different ordering would be worse than the one tested layer.
+
 - 2026-10-05 (plan **Phase 4** — "weight, damping and calibration", defects
   **R4/R5**; `anchor` + `candidates` + `run` hashes move).
   `model_weight` gains the lambda-base inner caps: 0.25 under a market base
