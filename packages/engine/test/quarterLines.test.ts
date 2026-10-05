@@ -38,9 +38,11 @@ describe("BTB v3 §4 — AH quarter-line mechanics", () => {
       // Monotone: -0.25 <= -0.5 <= -0.75 (harder for the home side).
       expect(m025).toBeGreaterThanOrEqual(m05);
       expect(m05).toBeGreaterThanOrEqual(m075);
-      // Analytic forms (50/50 split across adjacent lines):
-      expect(m025).toBeCloseTo(pHome + 0.25 * pDraw, 3);
-      expect(m075).toBeCloseTo(pHome - 0.25 * winBy1, 3);
+      // Analytic forms (half the stake on each adjacent line), in the
+      // [2026-10-05] P(win | no push) unit: ΣW / (ΣW + ΣL) over both halves.
+      expect(m025).toBeCloseTo(pHome / (pHome + pAway + 0.5 * pDraw), 3);
+      const by2 = pHome - winBy1;
+      expect(m075).toBeCloseTo((0.5 * (pHome + by2)) / (0.5 * (pHome + by2) + pDraw + pAway), 3);
 
       const a025 = marketProbFromLambda(lH, lA, "ah_away_plus025");
       const a05 = marketProbFromLambda(lH, lA, "ah_away_plus05");
@@ -49,16 +51,18 @@ describe("BTB v3 §4 — AH quarter-line mechanics", () => {
       // than +0.5, which is less favourable than +0.75 -> probability rises.
       expect(a025).toBeLessThanOrEqual(a05);
       expect(a05).toBeLessThanOrEqual(a075);
-      expect(a025).toBeCloseTo(pAway + 0.75 * pDraw, 3);
+      expect(a025).toBeCloseTo((pAway + 0.5 * pDraw) / (pAway + 0.5 * pDraw + pHome), 3);
       // Away +0.75 pushes on HOME-win-by-exactly-1 (= away loses by 1).
-      expect(a075).toBeCloseTo(pAway + pDraw + 0.25 * winBy1, 3);
+      expect(a075).toBeCloseTo((pAway + pDraw) / (pAway + pDraw + 0.5 * (pHome + by2)), 3);
     }
   });
 
   it("quarter-line prob never outside [min,max] of its two legs", () => {
     const { lH, lA } = L[0];
-    // Each quarter line must equal the 50/50 blend of its two adjacent
-    // PUSH-ADJUSTED legs computed straight from the scoreline grid.
+    // Each quarter line is half the stake on each of its two adjacent legs,
+    // settled straight from the scoreline grid. [2026-10-05] Unit is
+    // P(win | no push) = ΣW / (ΣW + ΣL) over both halves (was W + ½P).
+    const cond = (w: number, l: number): number => w / (w + l);
     const mat = buildMatrix(lH, lA, -0.13);
     const grid = {
       pH: sumWhere(mat, (h, a) => h > a),
@@ -70,22 +74,22 @@ describe("BTB v3 §4 — AH quarter-line mechanics", () => {
     };
     // Home -0.25 = 1/2 AH(0) + 1/2 AH(-0.5)
     expect(marketProbFromLambda(lH, lA, "ah_home_minus025")).toBeCloseTo(
-      0.5 * (grid.pH + 0.5 * grid.pD) + 0.5 * grid.pH,
+      cond(0.5 * (grid.pH + grid.pH), 0.5 * (grid.pA + grid.pA + grid.pD)),
       4
     );
     // Home -0.75 = 1/2 AH(-0.5) + 1/2 AH(-1) [push on win-by-1]
     expect(marketProbFromLambda(lH, lA, "ah_home_minus075")).toBeCloseTo(
-      0.5 * grid.pH + 0.5 * (grid.by2p + 0.5 * grid.winBy1),
+      cond(0.5 * (grid.pH + grid.by2p), 0.5 * (2 * (grid.pD + grid.pA))),
       4
     );
     // Away +0.25 = 1/2 AH(0) + 1/2 AH(+0.5)
     expect(marketProbFromLambda(lH, lA, "ah_away_plus025")).toBeCloseTo(
-      0.5 * (grid.pA + 0.5 * grid.pD) + 0.5 * (grid.pA + grid.pD),
+      cond(0.5 * (grid.pA + grid.pA + grid.pD), 0.5 * (grid.pH + grid.pH)),
       4
     );
     // Away +0.75 = 1/2 AH(+0.5) + 1/2 AH(+1) [push on lose-by-1]
     expect(marketProbFromLambda(lH, lA, "ah_away_plus075")).toBeCloseTo(
-      0.5 * (grid.pA + grid.pD) + 0.5 * (grid.pA + grid.pD + 0.5 * grid.homeWinBy1),
+      cond(0.5 * (2 * (grid.pA + grid.pD)), 0.5 * (grid.pH + (grid.pH - grid.homeWinBy1))),
       4
     );
   });

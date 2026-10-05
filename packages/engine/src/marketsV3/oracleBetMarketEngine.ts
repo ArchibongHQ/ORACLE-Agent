@@ -2096,12 +2096,25 @@ export function marketProbFromLambda(
   if (marketType === "match_result_draw") return cap99(rp.pDraw);
 
   // ── Asian Handicap — ONE generic settlement path (BTB v3 §4/§8):
-  // adjusted margin off the grid; push weighted ½; quarter-lines are
-  // adjacent-leg blends. Covers the full listed ladder −3.5…+3.5.
-  const ahLeg = (side: "home" | "away", line: number): number => {
-    const win = sumWhere(mat, (h, a) => (side === "home" ? h + line > a : a + line > h));
-    const push = sumWhere(mat, (h, a) => (side === "home" ? h + line === a : a + line === h));
-    return win + 0.5 * push;
+  // adjusted margin off the grid; quarter-lines are half the stake on each of
+  // the two adjacent lines. Covers the full listed ladder −3.5…+3.5.
+  //
+  // [2026-10-05 FIX] The unit is P(win | no push) = W/(W+L), stake-weighted
+  // over the legs (a quarter line: ΣW/(ΣW+ΣL) over its two halves). It used to
+  // be W + ½P, but every consumer reads this number as the conditional: the
+  // de-vigged two-way quote it blends with prices exactly that, and
+  // `pushAwareEvOf` settles it as (1-π)(p·odds-1). W + ½P overstated a line
+  // with a fat push mass — ah_away_minus1 @2.30 (λ 1.0/1.6, ρ -0.13) shipped
+  // EV -8.98% for a -15.03% bet. Half lines have no push, so W/(W+L) = W
+  // (unchanged). Same unit as the Python engine (candidates.py p_cond).
+  const ahLeg = (side: "home" | "away", ...lines: number[]): number => {
+    let win = 0;
+    let lose = 0;
+    for (const line of lines) {
+      win += sumWhere(mat, (h, a) => (side === "home" ? h + line > a : a + line > h));
+      lose += sumWhere(mat, (h, a) => (side === "home" ? h + line < a : a + line < h));
+    }
+    return win + lose > 0 ? win / (win + lose) : 0.5;
   };
   switch (marketType) {
     case "ah_home_minus05":
@@ -2113,7 +2126,7 @@ export function marketProbFromLambda(
     case "ah_home_minus2":
       return cap99(ahLeg("home", -2));
     case "ah_home_minus25":
-      return cap99(0.5 * ahLeg("home", -2) + 0.5 * ahLeg("home", -2.5));
+      return cap99(ahLeg("home", -2, -2.5));
     case "ah_home_minus3":
       return cap99(ahLeg("home", -3));
     case "ah_home_minus35":
@@ -2129,9 +2142,9 @@ export function marketProbFromLambda(
       // 3.25 blend, `over35` is `tLeg(3.5)`).
       return cap99(ahLeg("home", -3.5));
     case "ah_home_minus025":
-      return cap99(0.5 * ahLeg("home", 0) + 0.5 * ahLeg("home", -0.5));
+      return cap99(ahLeg("home", 0, -0.5));
     case "ah_home_minus075":
-      return cap99(0.5 * ahLeg("home", -0.5) + 0.5 * ahLeg("home", -1));
+      return cap99(ahLeg("home", -0.5, -1));
     case "ah_away_plus05":
       return cap99(ahLeg("away", 0.5));
     case "ah_away_plus1":
@@ -2141,7 +2154,7 @@ export function marketProbFromLambda(
     case "ah_away_plus2":
       return cap99(ahLeg("away", 2));
     case "ah_away_plus25":
-      return cap99(0.5 * ahLeg("away", 2) + 0.5 * ahLeg("away", 2.5));
+      return cap99(ahLeg("away", 2, 2.5));
     case "ah_away_plus3":
       return cap99(ahLeg("away", 3));
     case "ah_away_plus35":
@@ -2149,21 +2162,21 @@ export function marketProbFromLambda(
       // feed line of exactly +3.5.
       return cap99(ahLeg("away", 3.5));
     case "ah_away_plus025":
-      return cap99(0.5 * ahLeg("away", 0) + 0.5 * ahLeg("away", 0.5));
+      return cap99(ahLeg("away", 0, 0.5));
     case "ah_away_plus075":
-      return cap99(0.5 * ahLeg("away", 0.5) + 0.5 * ahLeg("away", 1));
+      return cap99(ahLeg("away", 0.5, 1));
     // [2026-08-28 audit] Away-favourite handicaps ("Away (-1.0)" etc.) and
     // home-underdog handicaps ("Home (+1.0)") — previously UNSCANABLE: the
     // catalogue parser rejected away-minus/home-plus outcome descs outright,
     // so half the AH ladder never priced and every away-favourite fixture
     // collapsed into the same three insurance families. Same settlement
-    // semantics as the existing legs (push ½, quarter blends).
+    // semantics as the existing legs (P(win | no push), quarter = two half stakes).
     case "ah_away_minus025":
-      return cap99(0.5 * ahLeg("away", 0) + 0.5 * ahLeg("away", -0.5));
+      return cap99(ahLeg("away", 0, -0.5));
     case "ah_away_minus05":
       return cap99(ahLeg("away", -0.5));
     case "ah_away_minus075":
-      return cap99(0.5 * ahLeg("away", -0.5) + 0.5 * ahLeg("away", -1));
+      return cap99(ahLeg("away", -0.5, -1));
     case "ah_away_minus1":
       return cap99(ahLeg("away", -1));
     case "ah_away_minus15":
@@ -2171,18 +2184,18 @@ export function marketProbFromLambda(
     case "ah_away_minus2":
       return cap99(ahLeg("away", -2));
     case "ah_away_minus25":
-      return cap99(0.5 * ahLeg("away", -2) + 0.5 * ahLeg("away", -2.5));
+      return cap99(ahLeg("away", -2, -2.5));
     case "ah_away_minus3":
       return cap99(ahLeg("away", -3));
     case "ah_away_minus35":
       // [2026-10-04 FIX] See `ah_home_minus35`.
       return cap99(ahLeg("away", -3.5));
     case "ah_home_plus025":
-      return cap99(0.5 * ahLeg("home", 0) + 0.5 * ahLeg("home", 0.5));
+      return cap99(ahLeg("home", 0, 0.5));
     case "ah_home_plus05":
       return cap99(ahLeg("home", 0.5));
     case "ah_home_plus075":
-      return cap99(0.5 * ahLeg("home", 0.5) + 0.5 * ahLeg("home", 1));
+      return cap99(ahLeg("home", 0.5, 1));
     case "ah_home_plus1":
       return cap99(ahLeg("home", 1));
     case "ah_home_plus15":
@@ -2190,10 +2203,10 @@ export function marketProbFromLambda(
     case "ah_home_plus2":
       return cap99(ahLeg("home", 2));
     // [2026-09-26 FIX] The three home-plus lines that previously collided onto
-    // ah_home_plus2. Same generic ahLeg settlement path (push ½, quarter
+    // ah_home_plus2. Same generic ahLeg settlement path (P(win | no push), quarter
     // blends), mirroring the away-plus ladder exactly.
     case "ah_home_plus25":
-      return cap99(0.5 * ahLeg("home", 2) + 0.5 * ahLeg("home", 2.5));
+      return cap99(ahLeg("home", 2, 2.5));
     case "ah_home_plus3":
       return cap99(ahLeg("home", 3));
     case "ah_home_plus35":
@@ -5075,6 +5088,20 @@ function overroundOf(legs: ReadonlyArray<number | null | undefined>): number | n
  * partner price (combos, goal-bounds bands, `*_or_*` unions) still returns null
  * and keeps the MARGIN_UNKNOWN_FAILS_CLOSED = false flag-not-veto behaviour.
  */
+/** [2026-10-05 FIX] Is `mt` the rung the TYPED `odds.ah` block quotes? That
+ *  block is ONE line (`line` = the HOME handicap; home receives `line`, away
+ *  receives `-line`), so its pair is the de-vig partner and margin of that rung
+ *  only. Every other rung has its own two-way market in the catalogue
+ *  (`CATALOGUE_COMPLEMENT`); using the typed pair there referenced, e.g.,
+ *  Belgium AH Home -0.5 @1.57 to the AH 0 pair (0.769) instead of its own
+ *  (0.610) — a +16pp phantom edge. Unknown line ⇒ false (never assumed). */
+function isTypedAhRung(ah: OracleEngineOdds["ah"], mt: string): boolean {
+  const parsed = ahLineOf(mt);
+  if (ah?.line == null || parsed == null) return false;
+  const received = parsed.side === "home" ? ah.line : -ah.line;
+  return Math.abs(parsed.line - received) < 1e-9;
+}
+
 export function marginOfMarket(fx: OracleEngineFixture, mt: string): number | null {
   const s = mt.toLowerCase();
   const o = fx.odds ?? {};
@@ -5112,7 +5139,7 @@ export function marginOfMarket(fx: OracleEngineFixture, mt: string): number | nu
     const m = overroundOf([n(o.ou35?.over), n(o.ou35?.under)]);
     if (m != null) return m;
   }
-  if (s.startsWith("ah_") && o.ah && n(o.ah.home) && n(o.ah.away)) {
+  if (s.startsWith("ah_") && o.ah && isTypedAhRung(o.ah, s) && n(o.ah.home) && n(o.ah.away)) {
     return overroundOf([n(o.ah.home), n(o.ah.away)]);
   }
   // Fall through to the catalogue: the typed accessors are frequently empty
@@ -5187,10 +5214,14 @@ function findBookOdds(fx: OracleEngineFixture, mt: MarketType): number | null {
       return pick(odds.tt_home_05?.over);
     case "team_away_over05":
       return pick(odds.tt_away_05?.over);
+    // [2026-10-05 FIX] The typed block is the price of ITS line only. `<= -0.5`
+    // / `>= -0.5` handed these rungs the -1.5 / AH 0 / +0.5 price whenever the
+    // catalogue lacked the rung (golden FC Aarau: "AH Away +0.5" @1.34 was the
+    // Away -0.5 price). A rung the feed does not quote is not priced.
     case "ah_home_minus05":
-      return pick(odds.ah?.line != null && odds.ah.line <= -0.5 ? odds.ah.home : undefined);
+      return pick(isTypedAhRung(odds.ah, mt) ? odds.ah?.home : undefined);
     case "ah_away_plus05":
-      return pick(odds.ah?.line != null && odds.ah.line >= -0.5 ? odds.ah.away : undefined);
+      return pick(isTypedAhRung(odds.ah, mt) ? odds.ah?.away : undefined);
     case "home_either_half":
       return pick(odds.half?.win_either_half?.home?.yes);
     case "away_either_half":
@@ -6462,7 +6493,13 @@ export function analyzeFixture(
     } else if (raw.marketType === "over35" || raw.marketType === "under35") {
       const dv = devig2(odds.ou35?.over ?? 0, odds.ou35?.under ?? 0);
       if (dv) qFair = raw.marketType === "over35" ? dv[0] : dv[1];
-    } else if (raw.marketType.startsWith("ah_") && odds.ah) {
+    } else if (
+      raw.marketType.startsWith("ah_") &&
+      odds.ah &&
+      isTypedAhRung(odds.ah, raw.marketType)
+    ) {
+      // [2026-10-05 FIX] Only the rung the typed block quotes; every other rung
+      // falls through to its own catalogue pair below (see `isTypedAhRung`).
       const dv = devig2(odds.ah.home ?? 0, odds.ah.away ?? 0);
       // [2026-08-28 audit FIX] Leg-selection bug: endsWith("home") never
       // matched ("ah_home_minus05" ends "05"), so EVERY typed-AH market —
@@ -8792,8 +8829,12 @@ export function buildUnderPivotCandidates(
     const dv = devig2(rung.odds, rung.partnerOdds);
     const qFair = dv ? dv[0] : 1 / rung.odds;
     const w = pivotModelWeight(ctx.dqs, ctx.hasRealXg, true);
-    const blended = (1 - w) * qFair + w * (split.pWin + 0.5 * split.pPush);
-    const damped = volatilityAdjustedProb(blended, split.pWin + 0.5 * split.pPush, qFair, null);
+    // [2026-10-05 FIX] The model leg is P(win | no push) = W/(W+L) — the unit
+    // qFair and `pushAwareEvOf` use (was W + ½P; see `marketProbFromLambda`).
+    const settles = 1 - split.pPush;
+    const pModelCond = settles > 0 ? split.pWin / settles : 0.5;
+    const blended = (1 - w) * qFair + w * pModelCond;
+    const damped = volatilityAdjustedProb(blended, pModelCond, qFair, null);
     // Split the SHIPPED probability into win/push by the grid's own conditional
     // split, so the push-aware EV is measured at the same p S1 gated.
     const gridTotal = split.pWin + split.pPush;
@@ -8807,6 +8848,9 @@ export function buildUnderPivotCandidates(
       odds: rung.odds,
       pWin,
       pPush,
+      // [2026-10-05 FIX] The settlement EV of the SHIPPED p, so planUnderPivot
+      // ranks, gates and logs on the same number the row ships.
+      ev: pushAwareEvOf(rung.marketType, damped.pAdj, rung.odds, ctx.lH, ctx.lA, ctx.rho),
       fair: qFair,
       margin: 1 / rung.odds + 1 / rung.partnerOdds - 1,
       corroborationCount: ctx.corroboration.corroborationCount,

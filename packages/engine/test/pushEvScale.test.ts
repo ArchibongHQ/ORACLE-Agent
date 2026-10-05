@@ -151,8 +151,11 @@ describe("analyzeFixture ships the settlement EV on push-capable legs (golden 20
 
   // The Under→AH pivot prices its own legs (`buildUnderPivotCandidates`). Its
   // shipped `modelProb` is the same conditional blend, so the same EV applies.
+  // [2026-10-05] Belgium's pivot row is displaced by its own DNB row once its
+  // phantom AH -0.5 row (de-vigged against the AH 0 pair) is gone; Racing Club
+  // is a DNB Home pivot on the same slate.
   it.each([
-    ["Belgium", "dnb_home"],
+    ["Racing Club", "dnb_home"],
     ["CA San Lorenzo de Almagro", "dnb_home"],
   ])("pivot row: %s %s", (home, mt) => {
     const raw = events.find((e) => String(e.home) === home);
