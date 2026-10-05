@@ -1025,8 +1025,10 @@ def test_bug8_the_1x2_methods_are_all_distinct_on_a_real_book():
     assert abs(shin[0] - power[0]) > 0.001
     assert abs(shin[0] - prop[0]) > 0.001
     assert abs(sum(shin) - 1.0) < 1e-9
-    # Shin takes the most margin out of the longshot of the three.
-    assert shin[2] < power[2] < prop[2]
+    # Shin and power both shade the longshot below proportional. [2026-10-05]
+    # The old `shin < power` ordering held only for the Shin solve WITHOUT the
+    # 1/booksum term; correct Shin gives 0.0942 vs power 0.0917 on this book.
+    assert shin[2] < prop[2] and power[2] < prop[2]
 
 
 def test_bug8_the_grid_deliberately_stays_on_the_legacy_half_split_grid():

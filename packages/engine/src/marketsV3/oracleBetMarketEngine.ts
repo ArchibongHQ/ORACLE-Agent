@@ -396,13 +396,53 @@ export function valueRatio(bookOdds: number, modelProb: number): number | null {
 
 export const SHIN_Z_MAX = 0.35;
 
-/** Σπ_i(z) for RAW inverse prices at insider proportion z. Shin's π function. */
-function shinPiSumAt(z: number, inv: readonly number[]): number {
+/** Shin's p_i(z) = (√(z² + 4(1−z)·q_i²/B) − z) / (2(1−z)), q_i = 1/o_i, B = Σq.
+ *  [2026-10-05 FIX] The `/B` term was missing: Shin (1993) as written by
+ *  Štrumbelj (2014), R `implied::shin_func` and penaltyblog `_shin_func` all
+ *  divide q_i² by the booksum. Without it the root moves (1.20/6.00/12.00:
+ *  z 0.1025 → 0.0447, home 82.44% → 79.61%); max 1.69pp on the 2026-10-02
+ *  parity contract. Pinned by test/fixtures/shin_reference.json (shared with
+ *  tools/oracle_engine/test_shin_devig.py). */
+function shinPiAt(z: number, inv: readonly number[], bookSum: number): number[] {
   const om = 1 - z;
-  if (om < 1e-9) return inv.reduce((s, v) => s + v, 0); // z→1 degenerate
-  let s = 0;
-  for (const ph of inv) s += (Math.sqrt(z * z + 4 * om * ph * ph) - z) / (2 * om);
-  return s;
+  return inv.map((ph) => (Math.sqrt(z * z + (4 * om * ph * ph) / bookSum) - z) / (2 * om));
+}
+
+const sumOf = (xs: readonly number[]): number => xs.reduce((s, v) => s + v, 0);
+
+/** n-way Shin solve (n ≥ 2): `{ probs, z }` with Σp = 1, or null. f(z) = Σp_i(z) − 1
+ *  is decreasing with f(0) = √B − 1 > 0 on an over-round book, so bisection
+ *  on [0, SHIN_Z_MAX] finds the root. Mirrors Python `core.shin_solve`. */
+export function shinSolve(
+  odds: readonly number[],
+  iterations = 80
+): { probs: number[]; z: number } | null {
+  if (odds.length < 2 || odds.some((o) => !(o > 1) || !Number.isFinite(o))) return null;
+  const inv = odds.map((o) => 1 / o);
+  const bookSum = sumOf(inv);
+  if (!(bookSum > 1) || !Number.isFinite(bookSum)) return null; // no vig → nothing to correct
+  if (!(sumOf(shinPiAt(SHIN_Z_MAX, inv, bookSum)) - 1 < 0)) return null; // root past the cap
+
+  let lo = 0;
+  let hi = SHIN_Z_MAX;
+  let mid = 0;
+  for (let i = 0; i < iterations; i++) {
+    mid = (lo + hi) / 2;
+    const f = sumOf(shinPiAt(mid, inv, bookSum)) - 1;
+    if (Math.abs(f) < 1e-12) break;
+    if (f > 0) {
+      // decreasing sum: f>0 ⇒ still left of the root
+      lo = mid;
+    } else hi = mid;
+  }
+
+  const out = shinPiAt(mid, inv, bookSum);
+  const total = sumOf(out);
+  if (!Number.isFinite(total) || total <= 0) return null;
+  // No rescale: the solved root already satisfies Σ = 1 by construction. A
+  // residual here means the solve failed, which is a null — never a rescale.
+  if (Math.abs(total - 1) > 1e-6) return null;
+  return { probs: out, z: mid };
 }
 
 export function shinDevig3(
@@ -411,36 +451,8 @@ export function shinDevig3(
   o3: number,
   iterations = 80
 ): [number, number, number] | null {
-  if (o1 <= 1 || o2 <= 1 || o3 <= 1) return null;
-  const inv = [1 / o1, 1 / o2, 1 / o3];
-  const bookSum = inv[0] + inv[1] + inv[2];
-  if (!(bookSum > 1) || !Number.isFinite(bookSum)) return null; // no vig → nothing to correct
-
-  // f is decreasing in z, so the range to bracket is [0, zMax]; the root only
-  // exists when the book is over-round at the low end and under-1 at the cap.
-  if (!(shinPiSumAt(0, inv) - 1 > 0) || !(shinPiSumAt(SHIN_Z_MAX, inv) - 1 < 0)) return null;
-
-  let lo = 0;
-  let hi = SHIN_Z_MAX;
-  let mid = 0;
-  for (let i = 0; i < iterations; i++) {
-    mid = (lo + hi) / 2;
-    const f = shinPiSumAt(mid, inv) - 1;
-    if (Math.abs(f) < 1e-12) break;
-    if (f > 0) {
-      // decreasing sum: f>0 ⇒ still left of the root
-      lo = mid;
-    } else hi = mid;
-  }
-
-  const om = 1 - mid;
-  const out = inv.map((ph) => (Math.sqrt(mid * mid + 4 * om * ph * ph) - mid) / (2 * om));
-  const total = out.reduce((s, v) => s + v, 0);
-  if (!Number.isFinite(total) || total <= 0) return null;
-  // No rescale: the solved root already satisfies Σ = 1 by construction. A
-  // residual here means the solve failed, which is a null — never a rescale.
-  if (Math.abs(total - 1) > 1e-6) return null;
-  return out as [number, number, number];
+  const r = shinSolve([o1, o2, o3], iterations);
+  return r ? (r.probs as [number, number, number]) : null;
 }
 
 /** De-vig method (plan Phase 4.2, PROMOTED 2026-10-01 by owner flip-on):

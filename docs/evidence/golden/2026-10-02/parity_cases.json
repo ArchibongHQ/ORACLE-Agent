@@ -58,7 +58,7 @@
           "specifier": null,
           "odds": [2.5, 3.1, 2.8],
           "margin": 0.079724,
-          "fair": [0.374909, 0.294645, 0.330446],
+          "fair": [0.372644, 0.296738, 0.330618],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -68,7 +68,7 @@
           "fairProportional": [0.370465, 0.298762, 0.330773],
           "pModel": 0.374909,
           "pPush": 0,
-          "pBlend": 0.374909
+          "pBlend": 0.373776
         },
         {
           "key": "1x2_draw",
@@ -79,7 +79,7 @@
           "specifier": null,
           "odds": [2.5, 3.1, 2.8],
           "margin": 0.079724,
-          "fair": [0.374909, 0.294645, 0.330446],
+          "fair": [0.372644, 0.296738, 0.330618],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -89,7 +89,7 @@
           "fairProportional": [0.370465, 0.298762, 0.330773],
           "pModel": 0.313914,
           "pPush": 0,
-          "pBlend": 0.304279
+          "pBlend": 0.305326
         },
         {
           "key": "1x2_away",
@@ -100,7 +100,7 @@
           "specifier": null,
           "odds": [2.5, 3.1, 2.8],
           "margin": 0.079724,
-          "fair": [0.374909, 0.294645, 0.330446],
+          "fair": [0.372644, 0.296738, 0.330618],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -110,7 +110,7 @@
           "fairProportional": [0.370465, 0.298762, 0.330773],
           "pModel": 0.311177,
           "pPush": 0,
-          "pBlend": 0.320812
+          "pBlend": 0.320898
         },
         {
           "key": "dc_1x2",
@@ -335,7 +335,7 @@
           "specifier": null,
           "odds": [3.1, 3.4, 2.15],
           "margin": 0.081815,
-          "fair": [0.293796, 0.26434, 0.441864],
+          "fair": [0.296052, 0.268178, 0.43577],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -345,7 +345,7 @@
           "fairProportional": [0.298185, 0.271874, 0.429941],
           "pModel": 0.293796,
           "pPush": 0,
-          "pBlend": 0.293796
+          "pBlend": 0.294924
         },
         {
           "key": "1x2_draw",
@@ -356,7 +356,7 @@
           "specifier": null,
           "odds": [3.1, 3.4, 2.15],
           "margin": 0.081815,
-          "fair": [0.293796, 0.26434, 0.441864],
+          "fair": [0.296052, 0.268178, 0.43577],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -366,7 +366,7 @@
           "fairProportional": [0.298185, 0.271874, 0.429941],
           "pModel": 0.289054,
           "pPush": 0,
-          "pBlend": 0.276697
+          "pBlend": 0.278616
         },
         {
           "key": "1x2_away",
@@ -377,7 +377,7 @@
           "specifier": null,
           "odds": [3.1, 3.4, 2.15],
           "margin": 0.081815,
-          "fair": [0.293796, 0.26434, 0.441864],
+          "fair": [0.296052, 0.268178, 0.43577],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -387,7 +387,7 @@
           "fairProportional": [0.298185, 0.271874, 0.429941],
           "pModel": 0.41715,
           "pPush": 0,
-          "pBlend": 0.429507
+          "pBlend": 0.42646
         },
         {
           "key": "dc_1x2",
@@ -612,7 +612,7 @@
           "specifier": null,
           "odds": [2.75, 3.33, 2.4],
           "margin": 0.080603,
-          "fair": [0.336847, 0.271246, 0.391907],
+          "fair": [0.33669, 0.274624, 0.388686],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -622,7 +622,7 @@
           "fairProportional": [0.336512, 0.277901, 0.385587],
           "pModel": 0.336847,
           "pPush": 0,
-          "pBlend": 0.336847
+          "pBlend": 0.336769
         },
         {
           "key": "1x2_draw",
@@ -633,7 +633,7 @@
           "specifier": null,
           "odds": [2.75, 3.33, 2.4],
           "margin": 0.080603,
-          "fair": [0.336847, 0.271246, 0.391907],
+          "fair": [0.33669, 0.274624, 0.388686],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -643,7 +643,7 @@
           "fairProportional": [0.336512, 0.277901, 0.385587],
           "pModel": 0.284093,
           "pPush": 0,
-          "pBlend": 0.277669
+          "pBlend": 0.279358
         },
         {
           "key": "1x2_away",
@@ -654,7 +654,7 @@
           "specifier": null,
           "odds": [2.75, 3.33, 2.4],
           "margin": 0.080603,
-          "fair": [0.336847, 0.271246, 0.391907],
+          "fair": [0.33669, 0.274624, 0.388686],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -664,7 +664,7 @@
           "fairProportional": [0.336512, 0.277901, 0.385587],
           "pModel": 0.37906,
           "pPush": 0,
-          "pBlend": 0.385484
+          "pBlend": 0.383873
         },
         {
           "key": "dc_1x2",
@@ -889,7 +889,7 @@
           "specifier": null,
           "odds": [3.2, 3.6, 2.05],
           "margin": 0.078083,
-          "fair": [0.28467, 0.24881, 0.46652],
+          "fair": [0.287344, 0.253312, 0.459344],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -899,7 +899,7 @@
           "fairProportional": [0.289866, 0.257659, 0.452474],
           "pModel": 0.28467,
           "pPush": 0,
-          "pBlend": 0.28467
+          "pBlend": 0.286007
         },
         {
           "key": "1x2_draw",
@@ -910,7 +910,7 @@
           "specifier": null,
           "odds": [3.2, 3.6, 2.05],
           "margin": 0.078083,
-          "fair": [0.28467, 0.24881, 0.46652],
+          "fair": [0.287344, 0.253312, 0.459344],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -920,7 +920,7 @@
           "fairProportional": [0.289866, 0.257659, 0.452474],
           "pModel": 0.258142,
           "pPush": 0,
-          "pBlend": 0.253476
+          "pBlend": 0.255727
         },
         {
           "key": "1x2_away",
@@ -931,7 +931,7 @@
           "specifier": null,
           "odds": [3.2, 3.6, 2.05],
           "margin": 0.078083,
-          "fair": [0.28467, 0.24881, 0.46652],
+          "fair": [0.287344, 0.253312, 0.459344],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -941,7 +941,7 @@
           "fairProportional": [0.289866, 0.257659, 0.452474],
           "pModel": 0.457188,
           "pPush": 0,
-          "pBlend": 0.461854
+          "pBlend": 0.458266
         },
         {
           "key": "dc_1x2",
@@ -1166,7 +1166,7 @@
           "specifier": null,
           "odds": [1.7, 4, 4.2],
           "margin": 0.076331,
-          "fair": [0.57119, 0.220523, 0.208287],
+          "fair": [0.558563, 0.226549, 0.214887],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -1176,7 +1176,7 @@
           "fairProportional": [0.546519, 0.232271, 0.22121],
           "pModel": 0.57119,
           "pPush": 0,
-          "pBlend": 0.57119
+          "pBlend": 0.564877
         },
         {
           "key": "1x2_draw",
@@ -1187,7 +1187,7 @@
           "specifier": null,
           "odds": [1.7, 4, 4.2],
           "margin": 0.076331,
-          "fair": [0.57119, 0.220523, 0.208287],
+          "fair": [0.558563, 0.226549, 0.214887],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -1197,7 +1197,7 @@
           "fairProportional": [0.546519, 0.232271, 0.22121],
           "pModel": 0.236831,
           "pPush": 0,
-          "pBlend": 0.228677
+          "pBlend": 0.23169
         },
         {
           "key": "1x2_away",
@@ -1208,7 +1208,7 @@
           "specifier": null,
           "odds": [1.7, 4, 4.2],
           "margin": 0.076331,
-          "fair": [0.57119, 0.220523, 0.208287],
+          "fair": [0.558563, 0.226549, 0.214887],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -1218,7 +1218,7 @@
           "fairProportional": [0.546519, 0.232271, 0.22121],
           "pModel": 0.19198,
           "pPush": 0,
-          "pBlend": 0.200133
+          "pBlend": 0.203434
         },
         {
           "key": "dc_1x2",
@@ -1443,7 +1443,7 @@
           "specifier": null,
           "odds": [3.5, 3.4, 1.97],
           "margin": 0.087446,
-          "fair": [0.253425, 0.262124, 0.48445],
+          "fair": [0.258192, 0.266406, 0.475402],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -1453,7 +1453,7 @@
           "fairProportional": [0.262739, 0.270466, 0.466795],
           "pModel": 0.253425,
           "pPush": 0,
-          "pBlend": 0.253425
+          "pBlend": 0.255809
         },
         {
           "key": "1x2_draw",
@@ -1464,7 +1464,7 @@
           "specifier": null,
           "odds": [3.5, 3.4, 1.97],
           "margin": 0.087446,
-          "fair": [0.253425, 0.262124, 0.48445],
+          "fair": [0.258192, 0.266406, 0.475402],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -1474,7 +1474,7 @@
           "fairProportional": [0.262739, 0.270466, 0.466795],
           "pModel": 0.280392,
           "pPush": 0,
-          "pBlend": 0.271258
+          "pBlend": 0.273399
         },
         {
           "key": "1x2_away",
@@ -1485,7 +1485,7 @@
           "specifier": null,
           "odds": [3.5, 3.4, 1.97],
           "margin": 0.087446,
-          "fair": [0.253425, 0.262124, 0.48445],
+          "fair": [0.258192, 0.266406, 0.475402],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -1495,7 +1495,7 @@
           "fairProportional": [0.262739, 0.270466, 0.466795],
           "pModel": 0.466183,
           "pPush": 0,
-          "pBlend": 0.475316
+          "pBlend": 0.470793
         },
         {
           "key": "dc_1x2",
@@ -1720,7 +1720,7 @@
           "specifier": null,
           "odds": [2.85, 3.6, 2.2],
           "margin": 0.0832,
-          "fair": [0.322635, 0.246931, 0.430434],
+          "fair": [0.323324, 0.251757, 0.424919],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -1730,7 +1730,7 @@
           "fairProportional": [0.323926, 0.256442, 0.419632],
           "pModel": 0.322635,
           "pPush": 0,
-          "pBlend": 0.322635
+          "pBlend": 0.32298
         },
         {
           "key": "1x2_draw",
@@ -1741,7 +1741,7 @@
           "specifier": null,
           "odds": [2.85, 3.6, 2.2],
           "margin": 0.0832,
-          "fair": [0.322635, 0.246931, 0.430434],
+          "fair": [0.323324, 0.251757, 0.424919],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -1751,7 +1751,7 @@
           "fairProportional": [0.323926, 0.256442, 0.419632],
           "pModel": 0.268885,
           "pPush": 0,
-          "pBlend": 0.257908
+          "pBlend": 0.260321
         },
         {
           "key": "1x2_away",
@@ -1762,7 +1762,7 @@
           "specifier": null,
           "odds": [2.85, 3.6, 2.2],
           "margin": 0.0832,
-          "fair": [0.322635, 0.246931, 0.430434],
+          "fair": [0.323324, 0.251757, 0.424919],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -1772,7 +1772,7 @@
           "fairProportional": [0.323926, 0.256442, 0.419632],
           "pModel": 0.40848,
           "pPush": 0,
-          "pBlend": 0.419457
+          "pBlend": 0.4167
         },
         {
           "key": "dc_1x2",
@@ -1997,7 +1997,7 @@
           "specifier": null,
           "odds": [1.85, 3.7, 3.75],
           "margin": 0.077477,
-          "fair": [0.521416, 0.241149, 0.237435],
+          "fair": [0.511316, 0.246107, 0.242576],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -2007,7 +2007,7 @@
           "fairProportional": [0.501672, 0.250836, 0.247492],
           "pModel": 0.521416,
           "pPush": 0,
-          "pBlend": 0.521416
+          "pBlend": 0.516366
         },
         {
           "key": "1x2_draw",
@@ -2018,7 +2018,7 @@
           "specifier": null,
           "odds": [1.85, 3.7, 3.75],
           "margin": 0.077477,
-          "fair": [0.521416, 0.241149, 0.237435],
+          "fair": [0.511316, 0.246107, 0.242576],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -2028,7 +2028,7 @@
           "fairProportional": [0.501672, 0.250836, 0.247492],
           "pModel": 0.261312,
           "pPush": 0,
-          "pBlend": 0.25123
+          "pBlend": 0.253709
         },
         {
           "key": "1x2_away",
@@ -2039,7 +2039,7 @@
           "specifier": null,
           "odds": [1.85, 3.7, 3.75],
           "margin": 0.077477,
-          "fair": [0.521416, 0.241149, 0.237435],
+          "fair": [0.511316, 0.246107, 0.242576],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -2049,7 +2049,7 @@
           "fairProportional": [0.501672, 0.250836, 0.247492],
           "pModel": 0.217272,
           "pPush": 0,
-          "pBlend": 0.227354
+          "pBlend": 0.229924
         },
         {
           "key": "dc_1x2",
@@ -2274,7 +2274,7 @@
           "specifier": null,
           "odds": [2.05, 4.1, 3],
           "margin": 0.065041,
-          "fair": [0.470225, 0.218924, 0.310851],
+          "fair": [0.464014, 0.224019, 0.311967],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -2284,7 +2284,7 @@
           "fairProportional": [0.458015, 0.229008, 0.312977],
           "pModel": 0.470225,
           "pPush": 0,
-          "pBlend": 0.470225
+          "pBlend": 0.46712
         },
         {
           "key": "1x2_draw",
@@ -2295,7 +2295,7 @@
           "specifier": null,
           "odds": [2.05, 4.1, 3],
           "margin": 0.065041,
-          "fair": [0.470225, 0.218924, 0.310851],
+          "fair": [0.464014, 0.224019, 0.311967],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -2305,7 +2305,7 @@
           "fairProportional": [0.458015, 0.229008, 0.312977],
           "pModel": 0.224138,
           "pPush": 0,
-          "pBlend": 0.221531
+          "pBlend": 0.224079
         },
         {
           "key": "1x2_away",
@@ -2316,7 +2316,7 @@
           "specifier": null,
           "odds": [2.05, 4.1, 3],
           "margin": 0.065041,
-          "fair": [0.470225, 0.218924, 0.310851],
+          "fair": [0.464014, 0.224019, 0.311967],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -2326,7 +2326,7 @@
           "fairProportional": [0.458015, 0.229008, 0.312977],
           "pModel": 0.305637,
           "pPush": 0,
-          "pBlend": 0.308244
+          "pBlend": 0.308802
         },
         {
           "key": "dc_1x2",
@@ -2551,7 +2551,7 @@
           "specifier": null,
           "odds": [1.82, 3.2, 4.6],
           "margin": 0.079342,
-          "fair": [0.530117, 0.283937, 0.185945],
+          "fair": [0.519355, 0.286885, 0.19376],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -2561,7 +2561,7 @@
           "fairProportional": [0.509061, 0.289528, 0.201411],
           "pModel": 0.530117,
           "pPush": 0,
-          "pBlend": 0.530117
+          "pBlend": 0.524736
         },
         {
           "key": "1x2_draw",
@@ -2572,7 +2572,7 @@
           "specifier": null,
           "odds": [1.82, 3.2, 4.6],
           "margin": 0.079342,
-          "fair": [0.530117, 0.283937, 0.185945],
+          "fair": [0.519355, 0.286885, 0.19376],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -2582,7 +2582,7 @@
           "fairProportional": [0.509061, 0.289528, 0.201411],
           "pModel": 0.301923,
           "pPush": 0,
-          "pBlend": 0.29293
+          "pBlend": 0.294404
         },
         {
           "key": "1x2_away",
@@ -2593,7 +2593,7 @@
           "specifier": null,
           "odds": [1.82, 3.2, 4.6],
           "margin": 0.079342,
-          "fair": [0.530117, 0.283937, 0.185945],
+          "fair": [0.519355, 0.286885, 0.19376],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -2603,7 +2603,7 @@
           "fairProportional": [0.509061, 0.289528, 0.201411],
           "pModel": 0.16796,
           "pPush": 0,
-          "pBlend": 0.176953
+          "pBlend": 0.18086
         },
         {
           "key": "dc_1x2",
@@ -2828,7 +2828,7 @@
           "specifier": null,
           "odds": [2.2, 3.5, 2.95],
           "margin": 0.079243,
-          "fair": [0.431654, 0.256628, 0.311718],
+          "fair": [0.426303, 0.260746, 0.312951],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -2838,7 +2838,7 @@
           "fairProportional": [0.421171, 0.264736, 0.314093],
           "pModel": 0.431654,
           "pPush": 0,
-          "pBlend": 0.431654
+          "pBlend": 0.428979
         },
         {
           "key": "1x2_draw",
@@ -2849,7 +2849,7 @@
           "specifier": null,
           "odds": [2.2, 3.5, 2.95],
           "margin": 0.079243,
-          "fair": [0.431654, 0.256628, 0.311718],
+          "fair": [0.426303, 0.260746, 0.312951],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -2859,7 +2859,7 @@
           "fairProportional": [0.421171, 0.264736, 0.314093],
           "pModel": 0.275996,
           "pPush": 0,
-          "pBlend": 0.266312
+          "pBlend": 0.268371
         },
         {
           "key": "1x2_away",
@@ -2870,7 +2870,7 @@
           "specifier": null,
           "odds": [2.2, 3.5, 2.95],
           "margin": 0.079243,
-          "fair": [0.431654, 0.256628, 0.311718],
+          "fair": [0.426303, 0.260746, 0.312951],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -2880,7 +2880,7 @@
           "fairProportional": [0.421171, 0.264736, 0.314093],
           "pModel": 0.29235,
           "pPush": 0,
-          "pBlend": 0.302034
+          "pBlend": 0.302651
         },
         {
           "key": "dc_1x2",
@@ -3105,7 +3105,7 @@
           "specifier": null,
           "odds": [3.1, 3.5, 2.1],
           "margin": 0.084485,
-          "fair": [0.292797, 0.254624, 0.452579],
+          "fair": [0.295198, 0.259122, 0.44568],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -3115,7 +3115,7 @@
           "fairProportional": [0.29745, 0.263456, 0.439093],
           "pModel": 0.292797,
           "pPush": 0,
-          "pBlend": 0.292797
+          "pBlend": 0.293998
         },
         {
           "key": "1x2_draw",
@@ -3126,7 +3126,7 @@
           "specifier": null,
           "odds": [3.1, 3.5, 2.1],
           "margin": 0.084485,
-          "fair": [0.292797, 0.254624, 0.452579],
+          "fair": [0.295198, 0.259122, 0.44568],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -3136,7 +3136,7 @@
           "fairProportional": [0.29745, 0.263456, 0.439093],
           "pModel": 0.266168,
           "pPush": 0,
-          "pBlend": 0.260396
+          "pBlend": 0.262645
         },
         {
           "key": "1x2_away",
@@ -3147,7 +3147,7 @@
           "specifier": null,
           "odds": [3.1, 3.5, 2.1],
           "margin": 0.084485,
-          "fair": [0.292797, 0.254624, 0.452579],
+          "fair": [0.295198, 0.259122, 0.44568],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -3157,7 +3157,7 @@
           "fairProportional": [0.29745, 0.263456, 0.439093],
           "pModel": 0.441035,
           "pPush": 0,
-          "pBlend": 0.446807
+          "pBlend": 0.443358
         },
         {
           "key": "dc_1x2",
@@ -3382,7 +3382,7 @@
           "specifier": null,
           "odds": [2.7, 3.2, 2.65],
           "margin": 0.060229,
-          "fair": [0.350767, 0.291276, 0.357957],
+          "fair": [0.350041, 0.293033, 0.356926],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -3392,7 +3392,7 @@
           "fairProportional": [0.349331, 0.294748, 0.355922],
           "pModel": 0.350767,
           "pPush": 0,
-          "pBlend": 0.350767
+          "pBlend": 0.350404
         },
         {
           "key": "1x2_draw",
@@ -3403,7 +3403,7 @@
           "specifier": null,
           "odds": [2.7, 3.2, 2.65],
           "margin": 0.060229,
-          "fair": [0.350767, 0.291276, 0.357957],
+          "fair": [0.350041, 0.293033, 0.356926],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -3413,7 +3413,7 @@
           "fairProportional": [0.349331, 0.294748, 0.355922],
           "pModel": 0.306728,
           "pPush": 0,
-          "pBlend": 0.299002
+          "pBlend": 0.299881
         },
         {
           "key": "1x2_away",
@@ -3424,7 +3424,7 @@
           "specifier": null,
           "odds": [2.7, 3.2, 2.65],
           "margin": 0.060229,
-          "fair": [0.350767, 0.291276, 0.357957],
+          "fair": [0.350041, 0.293033, 0.356926],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -3434,7 +3434,7 @@
           "fairProportional": [0.349331, 0.294748, 0.355922],
           "pModel": 0.342505,
           "pPush": 0,
-          "pBlend": 0.350231
+          "pBlend": 0.349716
         },
         {
           "key": "dc_1x2",
@@ -3659,7 +3659,7 @@
           "specifier": null,
           "odds": [3.1, 3.2, 2.4],
           "margin": 0.051747,
-          "fair": [0.304633, 0.294311, 0.401056],
+          "fair": [0.305687, 0.295736, 0.398577],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -3669,7 +3669,7 @@
           "fairProportional": [0.306709, 0.297125, 0.396166],
           "pModel": 0.304633,
           "pPush": 0,
-          "pBlend": 0.304633
+          "pBlend": 0.30516
         },
         {
           "key": "1x2_draw",
@@ -3680,7 +3680,7 @@
           "specifier": null,
           "odds": [3.1, 3.2, 2.4],
           "margin": 0.051747,
-          "fair": [0.304633, 0.294311, 0.401056],
+          "fair": [0.305687, 0.295736, 0.398577],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -3690,7 +3690,7 @@
           "fairProportional": [0.306709, 0.297125, 0.396166],
           "pModel": 0.316923,
           "pPush": 0,
-          "pBlend": 0.305617
+          "pBlend": 0.30633
         },
         {
           "key": "1x2_away",
@@ -3701,7 +3701,7 @@
           "specifier": null,
           "odds": [3.1, 3.2, 2.4],
           "margin": 0.051747,
-          "fair": [0.304633, 0.294311, 0.401056],
+          "fair": [0.305687, 0.295736, 0.398577],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -3711,7 +3711,7 @@
           "fairProportional": [0.306709, 0.297125, 0.396166],
           "pModel": 0.378445,
           "pPush": 0,
-          "pBlend": 0.38975
+          "pBlend": 0.388511
         },
         {
           "key": "dc_1x2",
@@ -3936,7 +3936,7 @@
           "specifier": null,
           "odds": [2.05, 3.1, 4],
           "margin": 0.060386,
-          "fair": [0.471552, 0.301466, 0.226982],
+          "fair": [0.465693, 0.302886, 0.231421],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -3946,7 +3946,7 @@
           "fairProportional": [0.460026, 0.304211, 0.235763],
           "pModel": 0.471552,
           "pPush": 0,
-          "pBlend": 0.471552
+          "pBlend": 0.468623
         },
         {
           "key": "1x2_draw",
@@ -3957,7 +3957,7 @@
           "specifier": null,
           "odds": [2.05, 3.1, 4],
           "margin": 0.060386,
-          "fair": [0.471552, 0.301466, 0.226982],
+          "fair": [0.465693, 0.302886, 0.231421],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -3967,7 +3967,7 @@
           "fairProportional": [0.460026, 0.304211, 0.235763],
           "pModel": 0.316823,
           "pPush": 0,
-          "pBlend": 0.309144
+          "pBlend": 0.309855
         },
         {
           "key": "1x2_away",
@@ -3978,7 +3978,7 @@
           "specifier": null,
           "odds": [2.05, 3.1, 4],
           "margin": 0.060386,
-          "fair": [0.471552, 0.301466, 0.226982],
+          "fair": [0.465693, 0.302886, 0.231421],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -3988,7 +3988,7 @@
           "fairProportional": [0.460026, 0.304211, 0.235763],
           "pModel": 0.211626,
           "pPush": 0,
-          "pBlend": 0.219304
+          "pBlend": 0.221523
         },
         {
           "key": "dc_1x2",
@@ -4213,7 +4213,7 @@
           "specifier": null,
           "odds": [1.61, 4.73, 5.33],
           "margin": 0.020152,
-          "fair": [0.617205, 0.203405, 0.17939],
+          "fair": [0.612999, 0.205338, 0.181663],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -4223,7 +4223,7 @@
           "fairProportional": [0.608849, 0.20724, 0.183911],
           "pModel": 0.617205,
           "pPush": 0,
-          "pBlend": 0.617205
+          "pBlend": 0.615102
         },
         {
           "key": "1x2_draw",
@@ -4234,7 +4234,7 @@
           "specifier": null,
           "odds": [1.61, 4.73, 5.33],
           "margin": 0.020152,
-          "fair": [0.617205, 0.203405, 0.17939],
+          "fair": [0.612999, 0.205338, 0.181663],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -4244,7 +4244,7 @@
           "fairProportional": [0.608849, 0.20724, 0.183911],
           "pModel": 0.216842,
           "pPush": 0,
-          "pBlend": 0.210123
+          "pBlend": 0.21109
         },
         {
           "key": "1x2_away",
@@ -4255,7 +4255,7 @@
           "specifier": null,
           "odds": [1.61, 4.73, 5.33],
           "margin": 0.020152,
-          "fair": [0.617205, 0.203405, 0.17939],
+          "fair": [0.612999, 0.205338, 0.181663],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -4265,7 +4265,7 @@
           "fairProportional": [0.608849, 0.20724, 0.183911],
           "pModel": 0.165954,
           "pPush": 0,
-          "pBlend": 0.172672
+          "pBlend": 0.173808
         },
         {
           "key": "dc_1x2",
@@ -4490,7 +4490,7 @@
           "specifier": null,
           "odds": [1.49, 4.98, 6.72],
           "margin": 0.020754,
-          "fair": [0.667623, 0.192415, 0.139962],
+          "fair": [0.662524, 0.194592, 0.142883],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -4500,7 +4500,7 @@
           "fairProportional": [0.657495, 0.196721, 0.145784],
           "pModel": 0.667623,
           "pPush": 0,
-          "pBlend": 0.667623
+          "pBlend": 0.665074
         },
         {
           "key": "1x2_draw",
@@ -4511,7 +4511,7 @@
           "specifier": null,
           "odds": [1.49, 4.98, 6.72],
           "margin": 0.020754,
-          "fair": [0.667623, 0.192415, 0.139962],
+          "fair": [0.662524, 0.194592, 0.142883],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -4521,7 +4521,7 @@
           "fairProportional": [0.657495, 0.196721, 0.145784],
           "pModel": 0.206603,
           "pPush": 0,
-          "pBlend": 0.199509
+          "pBlend": 0.200597
         },
         {
           "key": "1x2_away",
@@ -4532,7 +4532,7 @@
           "specifier": null,
           "odds": [1.49, 4.98, 6.72],
           "margin": 0.020754,
-          "fair": [0.667623, 0.192415, 0.139962],
+          "fair": [0.662524, 0.194592, 0.142883],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -4542,7 +4542,7 @@
           "fairProportional": [0.657495, 0.196721, 0.145784],
           "pModel": 0.125775,
           "pPush": 0,
-          "pBlend": 0.132868
+          "pBlend": 0.134329
         },
         {
           "key": "dc_1x2",
@@ -4767,7 +4767,7 @@
           "specifier": null,
           "odds": [1.97, 3.39, 4.61],
           "margin": 0.019519,
-          "fair": [0.502723, 0.288032, 0.209245],
+          "fair": [0.500295, 0.288692, 0.211012],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -4777,7 +4777,7 @@
           "fairProportional": [0.497896, 0.289338, 0.212767],
           "pModel": 0.502723,
           "pPush": 0,
-          "pBlend": 0.502723
+          "pBlend": 0.501509
         },
         {
           "key": "1x2_draw",
@@ -4788,7 +4788,7 @@
           "specifier": null,
           "odds": [1.97, 3.39, 4.61],
           "margin": 0.019519,
-          "fair": [0.502723, 0.288032, 0.209245],
+          "fair": [0.500295, 0.288692, 0.211012],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -4798,7 +4798,7 @@
           "fairProportional": [0.497896, 0.289338, 0.212767],
           "pModel": 0.302701,
           "pPush": 0,
-          "pBlend": 0.295366
+          "pBlend": 0.295697
         },
         {
           "key": "1x2_away",
@@ -4809,7 +4809,7 @@
           "specifier": null,
           "odds": [1.97, 3.39, 4.61],
           "margin": 0.019519,
-          "fair": [0.502723, 0.288032, 0.209245],
+          "fair": [0.500295, 0.288692, 0.211012],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -4819,7 +4819,7 @@
           "fairProportional": [0.497896, 0.289338, 0.212767],
           "pModel": 0.194576,
           "pPush": 0,
-          "pBlend": 0.201911
+          "pBlend": 0.202794
         },
         {
           "key": "dc_1x2",
@@ -5044,7 +5044,7 @@
           "specifier": null,
           "odds": [6.72, 4.08, 1.6],
           "margin": 0.018908,
-          "fair": [0.140766, 0.237869, 0.621365],
+          "fair": [0.143412, 0.239228, 0.61736],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -5054,7 +5054,7 @@
           "fairProportional": [0.146048, 0.24055, 0.613402],
           "pModel": 0.140766,
           "pPush": 0,
-          "pBlend": 0.140766
+          "pBlend": 0.142089
         },
         {
           "key": "1x2_draw",
@@ -5065,7 +5065,7 @@
           "specifier": null,
           "odds": [6.72, 4.08, 1.6],
           "margin": 0.018908,
-          "fair": [0.140766, 0.237869, 0.621365],
+          "fair": [0.143412, 0.239228, 0.61736],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -5075,7 +5075,7 @@
           "fairProportional": [0.146048, 0.24055, 0.613402],
           "pModel": 0.262131,
           "pPush": 0,
-          "pBlend": 0.25
+          "pBlend": 0.25068
         },
         {
           "key": "1x2_away",
@@ -5086,7 +5086,7 @@
           "specifier": null,
           "odds": [6.72, 4.08, 1.6],
           "margin": 0.018908,
-          "fair": [0.140766, 0.237869, 0.621365],
+          "fair": [0.143412, 0.239228, 0.61736],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -5096,7 +5096,7 @@
           "fairProportional": [0.146048, 0.24055, 0.613402],
           "pModel": 0.597103,
           "pPush": 0,
-          "pBlend": 0.609234
+          "pBlend": 0.607232
         },
         {
           "key": "dc_1x2",
@@ -5321,7 +5321,7 @@
           "specifier": null,
           "odds": [2.28, 3.47, 3.42],
           "margin": 0.019179,
-          "fair": [0.433138, 0.281305, 0.285557],
+          "fair": [0.431733, 0.282037, 0.28623],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -5331,7 +5331,7 @@
           "fairProportional": [0.430343, 0.282761, 0.286895],
           "pModel": 0.433138,
           "pPush": 0,
-          "pBlend": 0.433138
+          "pBlend": 0.432436
         },
         {
           "key": "1x2_draw",
@@ -5342,7 +5342,7 @@
           "specifier": null,
           "odds": [2.28, 3.47, 3.42],
           "margin": 0.019179,
-          "fair": [0.433138, 0.281305, 0.285557],
+          "fair": [0.431733, 0.282037, 0.28623],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -5352,7 +5352,7 @@
           "fairProportional": [0.430343, 0.282761, 0.286895],
           "pModel": 0.294332,
           "pPush": 0,
-          "pBlend": 0.287818
+          "pBlend": 0.288184
         },
         {
           "key": "1x2_away",
@@ -5363,7 +5363,7 @@
           "specifier": null,
           "odds": [2.28, 3.47, 3.42],
           "margin": 0.019179,
-          "fair": [0.433138, 0.281305, 0.285557],
+          "fair": [0.431733, 0.282037, 0.28623],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -5373,7 +5373,7 @@
           "fairProportional": [0.430343, 0.282761, 0.286895],
           "pModel": 0.27253,
           "pPush": 0,
-          "pBlend": 0.279043
+          "pBlend": 0.27938
         },
         {
           "key": "dc_1x2",
@@ -5598,7 +5598,7 @@
           "specifier": null,
           "odds": [5.04, 3.81, 1.79],
           "margin": 0.019539,
-          "fair": [0.190552, 0.255189, 0.554259],
+          "fair": [0.192589, 0.256324, 0.551087],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -5608,7 +5608,7 @@
           "fairProportional": [0.19461, 0.257437, 0.547953],
           "pModel": 0.190552,
           "pPush": 0,
-          "pBlend": 0.190552
+          "pBlend": 0.191571
         },
         {
           "key": "1x2_draw",
@@ -5619,7 +5619,7 @@
           "specifier": null,
           "odds": [5.04, 3.81, 1.79],
           "margin": 0.019539,
-          "fair": [0.190552, 0.255189, 0.554259],
+          "fair": [0.192589, 0.256324, 0.551087],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -5629,7 +5629,7 @@
           "fairProportional": [0.19461, 0.257437, 0.547953],
           "pModel": 0.279095,
           "pPush": 0,
-          "pBlend": 0.267142
+          "pBlend": 0.26771
         },
         {
           "key": "1x2_away",
@@ -5640,7 +5640,7 @@
           "specifier": null,
           "odds": [5.04, 3.81, 1.79],
           "margin": 0.019539,
-          "fair": [0.190552, 0.255189, 0.554259],
+          "fair": [0.192589, 0.256324, 0.551087],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -5650,7 +5650,7 @@
           "fairProportional": [0.19461, 0.257437, 0.547953],
           "pModel": 0.530353,
           "pPush": 0,
-          "pBlend": 0.542306
+          "pBlend": 0.54072
         },
         {
           "key": "dc_1x2",
@@ -5875,7 +5875,7 @@
           "specifier": null,
           "odds": [2.79, 3.73, 2.54],
           "margin": 0.02022,
-          "fair": [0.351861, 0.260648, 0.387491],
+          "fair": [0.35159, 0.261719, 0.386691],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -5885,7 +5885,7 @@
           "fairProportional": [0.351319, 0.262783, 0.385898],
           "pModel": 0.351861,
           "pPush": 0,
-          "pBlend": 0.351861
+          "pBlend": 0.351726
         },
         {
           "key": "1x2_draw",
@@ -5896,7 +5896,7 @@
           "specifier": null,
           "odds": [2.79, 3.73, 2.54],
           "margin": 0.02022,
-          "fair": [0.351861, 0.260648, 0.387491],
+          "fair": [0.35159, 0.261719, 0.386691],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -5906,7 +5906,7 @@
           "fairProportional": [0.351319, 0.262783, 0.385898],
           "pModel": 0.26989,
           "pPush": 0,
-          "pBlend": 0.265269
+          "pBlend": 0.265805
         },
         {
           "key": "1x2_away",
@@ -5917,7 +5917,7 @@
           "specifier": null,
           "odds": [2.79, 3.73, 2.54],
           "margin": 0.02022,
-          "fair": [0.351861, 0.260648, 0.387491],
+          "fair": [0.35159, 0.261719, 0.386691],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -5927,7 +5927,7 @@
           "fairProportional": [0.351319, 0.262783, 0.385898],
           "pModel": 0.378249,
           "pPush": 0,
-          "pBlend": 0.38287
+          "pBlend": 0.38247
         },
         {
           "key": "dc_1x2",
@@ -6152,7 +6152,7 @@
           "specifier": null,
           "odds": [1.68, 4.43, 5.03],
           "margin": 0.019779,
-          "fair": [0.591144, 0.218013, 0.190843],
+          "fair": [0.587395, 0.219698, 0.192908],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -6162,7 +6162,7 @@
           "fairProportional": [0.583693, 0.221355, 0.194951],
           "pModel": 0.591144,
           "pPush": 0,
-          "pBlend": 0.591144
+          "pBlend": 0.58927
         },
         {
           "key": "1x2_draw",
@@ -6173,7 +6173,7 @@
           "specifier": null,
           "odds": [1.68, 4.43, 5.03],
           "margin": 0.019779,
-          "fair": [0.591144, 0.218013, 0.190843],
+          "fair": [0.587395, 0.219698, 0.192908],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -6183,7 +6183,7 @@
           "fairProportional": [0.583693, 0.221355, 0.194951],
           "pModel": 0.230946,
           "pPush": 0,
-          "pBlend": 0.224479
+          "pBlend": 0.225322
         },
         {
           "key": "1x2_away",
@@ -6194,7 +6194,7 @@
           "specifier": null,
           "odds": [1.68, 4.43, 5.03],
           "margin": 0.019779,
-          "fair": [0.591144, 0.218013, 0.190843],
+          "fair": [0.587395, 0.219698, 0.192908],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -6204,7 +6204,7 @@
           "fairProportional": [0.583693, 0.221355, 0.194951],
           "pModel": 0.17791,
           "pPush": 0,
-          "pBlend": 0.184376
+          "pBlend": 0.185409
         },
         {
           "key": "dc_1x2",
@@ -6429,7 +6429,7 @@
           "specifier": null,
           "odds": [2.29, 3.32, 3.53],
           "margin": 0.021172,
-          "fair": [0.430627, 0.293737, 0.275636],
+          "fair": [0.429118, 0.294353, 0.276529],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -6439,7 +6439,7 @@
           "fairProportional": [0.427627, 0.29496, 0.277413],
           "pModel": 0.430627,
           "pPush": 0,
-          "pBlend": 0.430627
+          "pBlend": 0.429873
         },
         {
           "key": "1x2_draw",
@@ -6450,7 +6450,7 @@
           "specifier": null,
           "odds": [2.29, 3.32, 3.53],
           "margin": 0.021172,
-          "fair": [0.430627, 0.293737, 0.275636],
+          "fair": [0.429118, 0.294353, 0.276529],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -6460,7 +6460,7 @@
           "fairProportional": [0.427627, 0.29496, 0.277413],
           "pModel": 0.304398,
           "pPush": 0,
-          "pBlend": 0.299067
+          "pBlend": 0.299376
         },
         {
           "key": "1x2_away",
@@ -6471,7 +6471,7 @@
           "specifier": null,
           "odds": [2.29, 3.32, 3.53],
           "margin": 0.021172,
-          "fair": [0.430627, 0.293737, 0.275636],
+          "fair": [0.429118, 0.294353, 0.276529],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -6481,7 +6481,7 @@
           "fairProportional": [0.427627, 0.29496, 0.277413],
           "pModel": 0.264975,
           "pPush": 0,
-          "pBlend": 0.270306
+          "pBlend": 0.270752
         },
         {
           "key": "dc_1x2",
@@ -6706,7 +6706,7 @@
           "specifier": null,
           "odds": [2.07, 3.27, 4.35],
           "margin": 0.018787,
-          "fair": [0.478159, 0.299224, 0.222617],
+          "fair": [0.47616, 0.299703, 0.224137],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -6716,7 +6716,7 @@
           "fairProportional": [0.474183, 0.300171, 0.225646],
           "pModel": 0.478159,
           "pPush": 0,
-          "pBlend": 0.478159
+          "pBlend": 0.47716
         },
         {
           "key": "1x2_draw",
@@ -6727,7 +6727,7 @@
           "specifier": null,
           "odds": [2.07, 3.27, 4.35],
           "margin": 0.018787,
-          "fair": [0.478159, 0.299224, 0.222617],
+          "fair": [0.47616, 0.299703, 0.224137],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -6737,7 +6737,7 @@
           "fairProportional": [0.474183, 0.300171, 0.225646],
           "pModel": 0.316442,
           "pPush": 0,
-          "pBlend": 0.307833
+          "pBlend": 0.308073
         },
         {
           "key": "1x2_away",
@@ -6748,7 +6748,7 @@
           "specifier": null,
           "odds": [2.07, 3.27, 4.35],
           "margin": 0.018787,
-          "fair": [0.478159, 0.299224, 0.222617],
+          "fair": [0.47616, 0.299703, 0.224137],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -6758,7 +6758,7 @@
           "fairProportional": [0.474183, 0.300171, 0.225646],
           "pModel": 0.205399,
           "pPush": 0,
-          "pBlend": 0.214008
+          "pBlend": 0.214768
         },
         {
           "key": "dc_1x2",
@@ -6983,7 +6983,7 @@
           "specifier": null,
           "odds": [2.95, 3.33, 2.25],
           "margin": 0.083728,
-          "fair": [0.310148, 0.270064, 0.419789],
+          "fair": [0.311514, 0.273644, 0.414842],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -6993,7 +6993,7 @@
           "fairProportional": [0.312794, 0.277099, 0.410107],
           "pModel": 0.310148,
           "pPush": 0,
-          "pBlend": 0.310148
+          "pBlend": 0.310831
         },
         {
           "key": "1x2_draw",
@@ -7004,7 +7004,7 @@
           "specifier": null,
           "odds": [2.95, 3.33, 2.25],
           "margin": 0.083728,
-          "fair": [0.310148, 0.270064, 0.419789],
+          "fair": [0.311514, 0.273644, 0.414842],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -7014,7 +7014,7 @@
           "fairProportional": [0.312794, 0.277099, 0.410107],
           "pModel": 0.2893,
           "pPush": 0,
-          "pBlend": 0.279682
+          "pBlend": 0.281472
         },
         {
           "key": "1x2_away",
@@ -7025,7 +7025,7 @@
           "specifier": null,
           "odds": [2.95, 3.33, 2.25],
           "margin": 0.083728,
-          "fair": [0.310148, 0.270064, 0.419789],
+          "fair": [0.311514, 0.273644, 0.414842],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -7035,7 +7035,7 @@
           "fairProportional": [0.312794, 0.277099, 0.410107],
           "pModel": 0.400552,
           "pPush": 0,
-          "pBlend": 0.41017
+          "pBlend": 0.407697
         },
         {
           "key": "dc_1x2",
@@ -7260,7 +7260,7 @@
           "specifier": null,
           "odds": [2.5, 3, 3],
           "margin": 0.066667,
-          "fair": [0.379175, 0.310413, 0.310413],
+          "fair": [0.377052, 0.311474, 0.311474],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -7270,7 +7270,7 @@
           "fairProportional": [0.375, 0.3125, 0.3125],
           "pModel": 0.379175,
           "pPush": 0,
-          "pBlend": 0.379175
+          "pBlend": 0.378114
         },
         {
           "key": "1x2_draw",
@@ -7281,7 +7281,7 @@
           "specifier": null,
           "odds": [2.5, 3, 3],
           "margin": 0.066667,
-          "fair": [0.379175, 0.310413, 0.310413],
+          "fair": [0.377052, 0.311474, 0.311474],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -7291,7 +7291,7 @@
           "fairProportional": [0.375, 0.3125, 0.3125],
           "pModel": 0.330264,
           "pPush": 0,
-          "pBlend": 0.320338
+          "pBlend": 0.320869
         },
         {
           "key": "1x2_away",
@@ -7302,7 +7302,7 @@
           "specifier": null,
           "odds": [2.5, 3, 3],
           "margin": 0.066667,
-          "fair": [0.379175, 0.310413, 0.310413],
+          "fair": [0.377052, 0.311474, 0.311474],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -7312,7 +7312,7 @@
           "fairProportional": [0.375, 0.3125, 0.3125],
           "pModel": 0.290561,
           "pPush": 0,
-          "pBlend": 0.300487
+          "pBlend": 0.301018
         },
         {
           "key": "dc_1x2",
@@ -7537,7 +7537,7 @@
           "specifier": null,
           "odds": [1.56, 4.3, 4.75],
           "margin": 0.08411,
-          "fair": [0.624267, 0.19916, 0.176572],
+          "fair": [0.607341, 0.207086, 0.185573],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -7547,7 +7547,7 @@
           "fairProportional": [0.591292, 0.214515, 0.194193],
           "pModel": 0.624267,
           "pPush": 0,
-          "pBlend": 0.624267
+          "pBlend": 0.615804
         },
         {
           "key": "1x2_draw",
@@ -7558,7 +7558,7 @@
           "specifier": null,
           "odds": [1.56, 4.3, 4.75],
           "margin": 0.08411,
-          "fair": [0.624267, 0.19916, 0.176572],
+          "fair": [0.607341, 0.207086, 0.185573],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -7568,7 +7568,7 @@
           "fairProportional": [0.591292, 0.214515, 0.194193],
           "pModel": 0.218178,
           "pPush": 0,
-          "pBlend": 0.208669
+          "pBlend": 0.212632
         },
         {
           "key": "1x2_away",
@@ -7579,7 +7579,7 @@
           "specifier": null,
           "odds": [1.56, 4.3, 4.75],
           "margin": 0.08411,
-          "fair": [0.624267, 0.19916, 0.176572],
+          "fair": [0.607341, 0.207086, 0.185573],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -7589,7 +7589,7 @@
           "fairProportional": [0.591292, 0.214515, 0.194193],
           "pModel": 0.157554,
           "pPush": 0,
-          "pBlend": 0.167063
+          "pBlend": 0.171563
         },
         {
           "key": "dc_1x2",
@@ -7814,7 +7814,7 @@
           "specifier": null,
           "odds": [3, 3.7, 2.1],
           "margin": 0.079794,
-          "fair": [0.305618, 0.24043, 0.453952],
+          "fair": [0.307224, 0.245438, 0.447338],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -7824,7 +7824,7 @@
           "fairProportional": [0.308701, 0.250298, 0.441001],
           "pModel": 0.305618,
           "pPush": 0,
-          "pBlend": 0.305618
+          "pBlend": 0.306421
         },
         {
           "key": "1x2_draw",
@@ -7835,7 +7835,7 @@
           "specifier": null,
           "odds": [3, 3.7, 2.1],
           "margin": 0.079794,
-          "fair": [0.305618, 0.24043, 0.453952],
+          "fair": [0.307224, 0.245438, 0.447338],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -7845,7 +7845,7 @@
           "fairProportional": [0.308701, 0.250298, 0.441001],
           "pModel": 0.273398,
           "pPush": 0,
-          "pBlend": 0.256914
+          "pBlend": 0.259418
         },
         {
           "key": "1x2_away",
@@ -7856,7 +7856,7 @@
           "specifier": null,
           "odds": [3, 3.7, 2.1],
           "margin": 0.079794,
-          "fair": [0.305618, 0.24043, 0.453952],
+          "fair": [0.307224, 0.245438, 0.447338],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -7866,7 +7866,7 @@
           "fairProportional": [0.308701, 0.250298, 0.441001],
           "pModel": 0.420984,
           "pPush": 0,
-          "pBlend": 0.437468
+          "pBlend": 0.434161
         },
         {
           "key": "dc_1x2",
@@ -8091,7 +8091,7 @@
           "specifier": null,
           "odds": [1.8, 4.1, 3.6],
           "margin": 0.077236,
-          "fair": [0.537053, 0.214032, 0.248915],
+          "fair": [0.526141, 0.220335, 0.253523],
           "quotedSide": 0,
           "quotedDesc": "Home",
           "model": {
@@ -8101,7 +8101,7 @@
           "fairProportional": [0.515723, 0.226415, 0.257862],
           "pModel": 0.537053,
           "pPush": 0,
-          "pBlend": 0.537053
+          "pBlend": 0.531597
         },
         {
           "key": "1x2_draw",
@@ -8112,7 +8112,7 @@
           "specifier": null,
           "odds": [1.8, 4.1, 3.6],
           "margin": 0.077236,
-          "fair": [0.537053, 0.214032, 0.248915],
+          "fair": [0.526141, 0.220335, 0.253523],
           "quotedSide": 1,
           "quotedDesc": "Draw",
           "model": {
@@ -8122,7 +8122,7 @@
           "fairProportional": [0.515723, 0.226415, 0.257862],
           "pModel": 0.238785,
           "pPush": 0,
-          "pBlend": 0.226409
+          "pBlend": 0.22956
         },
         {
           "key": "1x2_away",
@@ -8133,7 +8133,7 @@
           "specifier": null,
           "odds": [1.8, 4.1, 3.6],
           "margin": 0.077236,
-          "fair": [0.537053, 0.214032, 0.248915],
+          "fair": [0.526141, 0.220335, 0.253523],
           "quotedSide": 2,
           "quotedDesc": "Away",
           "model": {
@@ -8143,7 +8143,7 @@
           "fairProportional": [0.515723, 0.226415, 0.257862],
           "pModel": 0.224163,
           "pPush": 0,
-          "pBlend": 0.236539
+          "pBlend": 0.238843
         },
         {
           "key": "dc_1x2",

@@ -222,12 +222,58 @@ def devig_power(odds: Sequence[float]) -> list[float]:
     return [v / total for v in powered]
 
 
-def _shin_pi_sum_at(z: float, inv: Sequence[float]) -> float:
-    """Σπ_i(z) for RAW inverse prices at insider proportion ``z``."""
+def _shin_pi_at(z: float, inv: Sequence[float], book_sum: float) -> list[float]:
+    """Shin's p_i(z) = (sqrt(z^2 + 4(1-z) q_i^2 / B) - z) / (2(1-z)), q_i = 1/o_i,
+    B = Σq. The ``/ B`` term is Shin (1993) as written by Strumbelj (2014), R
+    ``implied::shin_func`` and penaltyblog ``_shin_func``; without it the
+    solver lands on a different z (1.20/6.00/12.00: 0.1025 vs 0.0447)."""
     om = 1.0 - z
-    if om < 1e-9:  # z -> 1 degenerate
-        return math.fsum(inv)
-    return math.fsum((math.sqrt(z * z + 4.0 * om * ph * ph) - z) / (2.0 * om) for ph in inv)
+    return [(math.sqrt(z * z + 4.0 * om * ph * ph / book_sum) - z) / (2.0 * om) for ph in inv]
+
+
+def shin_solve(odds: Sequence[float]) -> tuple[list[float], float]:
+    """n-way Shin solve: ``(probabilities, z)`` with Σp = 1, or raise.
+
+    Mirrors TS ``shinSolve``. f(z) = Σp_i(z) - 1 is decreasing in z with
+    f(0) = sqrt(B) - 1 > 0 for an over-round book, so bisection on
+    [0, SHIN_Z_MAX] finds the root. A vig-free book (B <= 1) or a root past the
+    cap raises - a failed solve is never rescaled.
+    """
+    if len(odds) < 2:
+        raise DevigInputError("shin_solve: Shin needs at least 2 outcomes", odds)
+    inv = implied_probabilities(odds)
+    book_sum = math.fsum(inv)
+    if not book_sum > 1.0 or not math.isfinite(book_sum):
+        raise DevigInputError(
+            "devig_shin: vig-free or degenerate book - a failed solve is never rescaled", odds
+        )
+    if not math.fsum(_shin_pi_at(SHIN_Z_MAX, inv, book_sum)) - 1.0 < 0:
+        raise DevigInputError(
+            "devig_shin: no interior Shin root (vig-free or degenerate book) - a failed solve "
+            "is never rescaled",
+            odds,
+        )
+
+    lo, hi, mid = 0.0, SHIN_Z_MAX, 0.0
+    for _ in range(SHIN_ITERATIONS):
+        mid = (lo + hi) / 2.0
+        f = math.fsum(_shin_pi_at(mid, inv, book_sum)) - 1.0
+        if abs(f) < SHIN_RESIDUAL_TOL:
+            break
+        if f > 0:  # decreasing sum: f > 0 => still left of the root
+            lo = mid
+        else:
+            hi = mid
+
+    out = _shin_pi_at(mid, inv, book_sum)
+    total = math.fsum(out)
+    if not math.isfinite(total) or total <= 0 or abs(total - 1.0) > 1e-6:
+        raise DevigInputError(
+            "devig_shin: no interior Shin root (vig-free or degenerate book) - a failed solve "
+            "is never rescaled",
+            odds,
+        )
+    return out, mid
 
 
 def devig_shin(odds: Sequence[float]) -> list[float]:
@@ -247,43 +293,7 @@ def devig_shin(odds: Sequence[float]) -> list[float]:
             f"{len(odds)} - use devig_power",
             odds,
         )
-    # Validate here so the rejection set is identical across the module.
-    inv = implied_probabilities(odds)
-    book_sum = math.fsum(inv)
-    if not book_sum > 1.0 or not math.isfinite(book_sum):
-        raise DevigInputError(
-            "devig_shin: vig-free or degenerate book - a failed solve is never rescaled", odds
-        )
-    # f(z) is decreasing, so the bracket is [0, zMax]; the root exists only when
-    # the book is over-round at z = 0 and under-1 at the cap.
-    if not (_shin_pi_sum_at(0.0, inv) - 1.0 > 0) or not (_shin_pi_sum_at(SHIN_Z_MAX, inv) - 1.0 < 0):
-        raise DevigInputError(
-            "devig_shin: no interior Shin root (vig-free or degenerate book) - a failed solve "
-            "is never rescaled",
-            odds,
-        )
-
-    lo, hi, mid = 0.0, SHIN_Z_MAX, 0.0
-    for _ in range(SHIN_ITERATIONS):
-        mid = (lo + hi) / 2.0
-        f = _shin_pi_sum_at(mid, inv) - 1.0
-        if abs(f) < SHIN_RESIDUAL_TOL:
-            break
-        if f > 0:  # decreasing sum: f > 0 => still left of the root
-            lo = mid
-        else:
-            hi = mid
-
-    om = 1.0 - mid
-    out = [(math.sqrt(mid * mid + 4.0 * om * ph * ph) - mid) / (2.0 * om) for ph in inv]
-    total = math.fsum(out)
-    if not math.isfinite(total) or total <= 0 or abs(total - 1.0) > 1e-6:
-        raise DevigInputError(
-            "devig_shin: no interior Shin root (vig-free or degenerate book) - a failed solve "
-            "is never rescaled",
-            odds,
-        )
-    return out
+    return shin_solve(odds)[0]
 
 
 # ---------------------------------------------------------------------------
