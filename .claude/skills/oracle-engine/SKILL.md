@@ -288,6 +288,29 @@ before assuming it affects picks.
 
 ## Changelog
 
+- **2026-10-05 (AH conditional unit + per-rung de-vig — closes the 4 opens below)** —
+  (1) `marketProbFromLambda` AH legs now price **P(win | no push) = ΣW/(ΣW+ΣL)**
+  (stake-weighted over a quarter line's two halves; half lines unchanged) instead
+  of W+½P — the unit `pushAwareEvOf`, the de-vig and Python `p_cond` use
+  (ah_away_minus1 @2.30, λ 1.0/1.6, ρ −0.13: true EV −15.03%, was shipped −8.98%).
+  The pivot's model leg likewise. (2) `PivotLegInput.ev` (caller's
+  `pushAwareEvOf`) is `planUnderPivot`'s rank key and S1 EV, so log == row;
+  `shipEvOf`'s payload-ev cap is now `min(max(outright,0), ev)` (the old
+  `min(outright, ev)` reported the outright figure for every −EV push leg;
+  Python `ship_ev` parity). (3) `isPushCapableMarket` reads an AH digit table
+  (quarter 0.25/0.75/2.25 → true; `25` = 2.25, `35` = 3.5 half). (4) New
+  `isTypedAhRung`: the typed `odds.ah` pair is the de-vig partner, margin and
+  `findBookOdds` fallback of ITS line only; every other rung uses its catalogue
+  pair (Belgium AH Home −0.5 @1.57 had been referenced to the AH 0 pair: q 0.769
+  vs own 0.610, fake EV +17.9%; FC Aarau "AH Away +0.5" @1.34 was the Away −0.5
+  price). Golden replay (ts): 10-02 board 8→8 (Ranheim FH O1.5 → AH Home −0.5),
+  mean EV 3.86→3.91%, viable 103→70; 10-03 1→1, viable 45→20; 10-04 15→16, mean
+  EV 5.97→5.69%, viable 205→164. Test: `packages/engine/test/ahConditionalUnit.test.ts`
+  (+ `ahLadderPriced`/`quarterLines` re-derived on the new unit; pushEvScale's
+  pivot case moved Belgium → Racing Club). Still open: whole/quarter TOTALS
+  (`over20`, `over175`…) are W+½P and not push-aware in EV; `execution/index.ts`
+  and `math/index.ts` keep their own W+½P AH helpers.
+
 - **2026-10-05 (push-aware EV unit fix)** — `analyzeFixture`'s E9 EV line split
   `prob` by `pushFractionOf` (P/(W+P)) as if it were P(win OR push), but on DNB /
   whole-line / quarter AH `prob` is **P(win | no push)** (de-vigged two-way + DNB

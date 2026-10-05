@@ -12,8 +12,8 @@
 // (marketType -> expected probability) would have passed while the bug was
 // live: whoever wrote it would have copied the number out of the buggy switch.
 // Instead this derives the expected value from the DEFINITION of the bet — a
-// half line settles as win + 1/2*push, a quarter line is the mean of its two
-// adjacent half lines — and asserts the pricer agrees. It cannot be satisfied
+// line settles as P(win | no push) = W/(W+L), a quarter line is half the stake
+// on each of its two adjacent lines — and asserts the pricer agrees. It cannot be satisfied
 // by restating the implementation.
 //
 // The ladder is checked in full, not just the four rungs that were wrong, so the
@@ -45,12 +45,19 @@ const cap99 = (p: number): number => Math.min(0.99, Math.max(0.01, p));
 // [absolute feed line, home-giving, home-receiving, away-receiving, away-giving].
 // A rung absent from it is not priced by the pricer and needs no expectation.
 
-/** The probability a bet at `line` paying on `side` is worth, from the
+/** Expected (win, lose) stake of a bet at `line` paying on `side`, from the
  *  definition of Asian settlement: wins outright except on an exact push,
- *  which refunds. Derived independently of the pricer. */
-function worth(side: "home" | "away", line: number): number {
+ *  which refunds. Derived independently of the pricer.
+ *  [2026-10-05] The priced unit is P(win | no push) = W / (W + L) (was
+ *  W + ½P); see `marketProbFromLambda`. */
+function settleLine(side: "home" | "away", line: number): { w: number; l: number } {
   const { pWin, pPush } = ahWinPushSplit(L_H, L_A, RHO, side, line);
-  return cap99(pWin + 0.5 * pPush);
+  return { w: pWin, l: 1 - pWin - pPush };
+}
+
+function worth(side: "home" | "away", line: number): number {
+  const s = settleLine(side, line);
+  return cap99(s.w / (s.w + s.l));
 }
 
 /** The two half lines a QUARTER line splits across: -2.25 -> (-2.0, -2.5),
@@ -69,7 +76,10 @@ function worthLine(side: "home" | "away", line: number): number {
   const isQuarter = Math.abs(line * 2 - Math.round(line * 2)) > 1e-9;
   if (!isQuarter) return worth(side, line);
   const [lo, hi] = quarterLegs(line);
-  return cap99((worth(side, lo) + worth(side, hi)) / 2);
+  // Half the stake on each leg: ΣW / (ΣW + ΣL) over both halves.
+  const a = settleLine(side, lo);
+  const b = settleLine(side, hi);
+  return cap99((a.w + b.w) / (a.w + b.w + a.l + b.l));
 }
 
 /** What the bet the market type NAMES is actually worth.

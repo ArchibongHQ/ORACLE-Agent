@@ -254,6 +254,11 @@ export interface PivotLegInput {
   pWin: number;
   /** Settlement: push probability (whole lines only). */
   pPush: number;
+  /** [2026-10-05] The leg's settlement EV as the caller computed it
+   *  (`pushAwareEvOf`: p = P(win | no push), EV = (1-π)(p·odds-1)). When
+   *  present it is the rank key AND the EV S1 gates on, so the pivot's ranking,
+   *  its log and the row it ships agree. Absent ⇒ the share-split fallback. */
+  ev?: number;
   /** The de-vigged fair probability of THIS leg. */
   fair: number;
   /** The market margin of the leg's market (Σ1/oᵢ − 1). */
@@ -370,7 +375,7 @@ export function planUnderPivot(
   });
   const scored = eligible
     .map((l) => {
-      const ev = pushAwareEv(l.pWin, l.pPush, l.odds);
+      const ev = l.ev ?? pushAwareEv(l.pWin, l.pPush, l.odds);
       const verdict = evaluateS1({
         fixtureKey: "",
         home: "",
@@ -382,7 +387,9 @@ export function planUnderPivot(
         odds: l.odds,
         p: l.pWin + l.pPush,
         // [2026-10-03] S1 used to gate the AH 0 / +1 legs on (pWin+pPush)·odds−1.
-        pPush: l.pPush,
+        // [2026-10-05] With a caller EV, S1 reads that (via the payload `ev`)
+        // instead of re-deriving the share split from pPush.
+        ...(l.ev == null ? { pPush: l.pPush } : {}),
         fair: l.fair,
         margin: l.margin,
         corroborationCount: l.corroborationCount,
@@ -390,7 +397,7 @@ export function planUnderPivot(
         ...(l.sampleN ? { sampleN: l.sampleN } : {}),
         dataWeightPositive: l.dataWeightPositive,
         dataSources: l.dataSources,
-        row: l,
+        row: l.ev == null ? l : { ev: l.ev },
       });
       return {
         ...l,
@@ -472,18 +479,39 @@ export function evOf(p: number, odds: number): number {
   return p * odds - 1;
 }
 
-/** [2026-10-03] True for a leg whose settlement can REFUND (push): DNB and the
- *  whole-line AH rungs (`ah_away_plus1`, `ah_home_minus2`, `ah_home_plus0`).
- *  Half lines (`…05`, `…15`) are decided by a half-goal and never push. Same
- *  zero-padded-decimal reading as the engine's `ahLineOf`. */
+/** The AH ladder's digit codes → absolute line. A TABLE, not arithmetic: the
+ *  same table as the engine's `AH_ABS_LINE_BY_DIGITS` (oracleBetMarketEngine.ts,
+ *  not imported — the engine imports this module) and Python staking.py.
+ *  `ah_*_25` is the 2.25 QUARTER line, `ah_*_35` the 3.5 half line. */
+const AH_ABS_LINE_BY_DIGITS: Record<string, number> = {
+  "025": 0.25,
+  "05": 0.5,
+  "075": 0.75,
+  "1": 1,
+  "15": 1.5,
+  "2": 2,
+  "25": 2.25,
+  "3": 3,
+  "35": 3.5,
+};
+
+/** [2026-10-03] True for a leg whose settlement can REFUND (push): DNB, the
+ *  whole-line AH rungs (`ah_away_plus1`, `ah_home_minus2`) and the QUARTER
+ *  rungs (0.25 / 0.75 / 2.25 — half the stake sits on a whole line). Half lines
+ *  (`…05`, `…15`, `…35`) are decided by a half-goal and never push.
+ *
+ *  [2026-10-05 FIX] Decoded the digits arithmetically ("025" → 0.25 not whole,
+ *  "25" → 2.5), so every quarter rung read as outright and S1 overstated its EV
+ *  by π(p·odds−1). Now reads the digit table (Python `is_push_capable_market`). */
 export function isPushCapableMarket(marketType: string): boolean {
   const mt = marketType.toLowerCase();
   if (mt === "dnb_home" || mt === "dnb_away") return true;
   const m = /^ah_(home|away)_(plus|minus)(\d+)$/.exec(mt);
   if (m == null) return false;
-  const digits = m[3]!;
-  const line = Number(digits) / 10 ** Math.max(0, digits.length - 1);
-  return Math.abs(line - Math.round(line)) < 1e-9;
+  const line = AH_ABS_LINE_BY_DIGITS[m[3]!];
+  if (line == null) return false;
+  const quarter = Math.abs(line * 2 - Math.round(line * 2)) > 1e-9;
+  return quarter || Math.abs(line - Math.round(line)) < 1e-9;
 }
 
 /**
@@ -515,8 +543,13 @@ export function shipEvOf(row: SelectionRow): number {
         : null;
   if (pPush != null) return pushAwareEv(row.p - pPush, pPush, row.odds);
   if (typeof payload.ev === "number" && Number.isFinite(payload.ev)) {
-    // Never let a payload LOOSEN the gate: the push-aware figure is ≤ outright.
-    return Math.min(outright, payload.ev);
+    // Never let a payload LOOSEN the gate. [2026-10-05] The settlement EV is
+    // (1-π)(p·odds-1): ≤ outright when outright > 0, but ABOVE it (less
+    // negative) when outright < 0. Capping at outright there reported the
+    // outright figure for every −EV push leg (Racing Club DNB pivot: log -3.25%,
+    // row -2.27%). The cap is now max(outright, 0): a payload can never turn a
+    // −EV leg positive nor raise a +EV one. Same guard as Python `ship_ev`.
+    return Math.min(Math.max(outright, 0), payload.ev);
   }
   return outright;
 }
