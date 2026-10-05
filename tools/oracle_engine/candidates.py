@@ -74,7 +74,7 @@ from .gates_policy import (
 )
 from .manual_method_layer import H2HRecord, ManualMethodInput, classify_fixture
 from .gates_protocol import compute_dqs, evaluate_protocol_gates, screen_match_details
-from .market_map import map_market, winning_id
+from .market_map import _canon, map_market, winning_id
 from .oracle_indep_model import hcp2
 from .oracle_indep_run import _dc12_case
 from .pivot import build_under_pivot_candidates
@@ -169,6 +169,30 @@ def market_fair(market: dict, desc: str) -> dict | None:
     if not 0.0 < q < 1.0:
         return None
     return {"q": q, "margin": s - 1.0, "marginSource": "de-vig"}
+
+
+_1X2_DESC_SLOT = {"home": 0, "1": 0, "draw": 1, "x": 1, "away": 2, "2": 2}
+#: SportyBet 1X2 outcome ids, used only when an outcome's desc is unreadable.
+_1X2_ID_SLOT = {"1": 0, "2": 1, "3": 2}
+
+
+def _odds_1x2(market: dict, home: Any = None, away: Any = None) -> list[float] | None:
+    """[2026-10-05 A] The 1X2 prices as [home, draw, away], placed by each
+    outcome's LABEL (Home/Draw/Away, 1/X/2, or the fixture's team names), falling
+    back to the outcome id (1/2/3) only when the label is unreadable. The old read
+    took ``outcomes[0..2]`` by list position, so a feed in any other order swapped
+    home and away in every number derived from it (O3's fair_away, the method
+    tag, the pivot anchor). None unless all three sides resolve exactly once."""
+    slots: list[float | None] = [None, None, None]
+    for o in market.get("outcomes") or []:
+        od = _num(o.get("odds"))
+        i = _1X2_DESC_SLOT.get(_canon(str(o.get("desc") or ""), home, away))
+        if i is None:
+            i = _1X2_ID_SLOT.get(str(o.get("id") or "").strip())
+        if i is None or slots[i] is not None or od is None or od <= 1.0:
+            return None
+        slots[i] = od
+    return [float(x) for x in slots] if all(x is not None for x in slots) else None
 
 
 # --- per-fixture context ---------------------------------------------------------
@@ -295,26 +319,52 @@ def _short_reason(r: str) -> str:
 
 # --- the conversion ----------------------------------------------------------------
 def _h2h_record(ev: dict) -> H2HRecord:
-    """The fixture's H2H rows as the manual-method layer wants them. The layer
-    weights H2H by `sample`, so an unparsed history returns an EMPTY record (all
-    zeroes, sample 0) and contributes the minimum weight rather than being
-    invented."""
+    """The fixture's H2H rows as the manual-method layer wants them, a port of TS
+    ``h2hSideRecord``. The layer weights H2H by `sample`, so an unparsed history
+    returns an EMPTY record (all zeroes, sample 0) rather than being invented.
+
+    [2026-10-05 D] Read the sidecar spelling (``home_goals``/``home_team``) as
+    well as camelCase, and orient each meeting by its own home team (an H2H list
+    mixes venues). Before, only ``homeGoals``/``hg`` were read, so every sidecar
+    row was skipped and the record was always empty -- and had one ever parsed,
+    the in-place ``+=`` on the frozen dataclass would have raised. As in TS,
+    sample/overs count every scored meeting; W/D/L needs the sides to resolve."""
+    def norm(t: Any) -> str:
+        return re.sub(r"[^a-z0-9]", "", str(t or "").lower())
+
+    def pick(m: dict, *keys: str) -> Any:
+        return next((m[k] for k in keys if m.get(k) is not None), None)
+
+    home_n, away_n = norm(ev.get("home")), norm(ev.get("away"))
     rows = ((ev.get("stats") or {}).get("h2h") or {}).get("matches") or []
-    rec = H2HRecord()
+    hw = dr = aw = ov = n = 0
     for m in rows:
-        hg, ag = _num(m.get("homeGoals") or m.get("hg")), _num(m.get("awayGoals") or m.get("ag"))
+        hg, ag = _num(pick(m, "home_goals", "homeGoals", "hg")), _num(pick(m, "away_goals", "awayGoals", "ag"))
         if hg is None or ag is None:
             continue
-        rec.sample += 1
-        if hg > ag:
-            rec.home_wins += 1
-        elif hg < ag:
-            rec.away_wins += 1
-        else:
-            rec.draws += 1
+        n += 1
         if hg + ag > 2.5:
-            rec.overs += 1
-    return rec
+            ov += 1
+        mh, ma = norm(pick(m, "home_team", "homeTeam")), norm(pick(m, "away_team", "awayTeam"))
+        same = None
+        if home_n and mh and (home_n in mh or mh in home_n):
+            same = True
+        elif home_n and ma and (home_n in ma or ma in home_n):
+            same = False
+        elif away_n and mh and (away_n in mh or mh in away_n):
+            same = False
+        elif away_n and ma and (away_n in ma or ma in away_n):
+            same = True
+        if same is None:
+            continue
+        fh, fa = (hg, ag) if same else (ag, hg)
+        if fh > fa:
+            hw += 1
+        elif fh < fa:
+            aw += 1
+        else:
+            dr += 1
+    return H2HRecord(home_wins=hw, draws=dr, away_wins=aw, overs=ov, sample=n)
 
 
 def _method_tag_for(ev: dict, fair1x2: list[float] | None, high: dict) -> str | None:
@@ -342,13 +392,21 @@ def _method_tag_for(ev: dict, fair1x2: list[float] | None, high: dict) -> str | 
     def side_s(block: str, key: str) -> float | None:
         return _num((standings.get(block) or {}).get(key))
 
+    # [2026-10-05 D] Form lives at stats.form.<side>.last5 (TS s0.form.home.last5);
+    # the top-level ev["form"] this read never exists on a sidecar event.
+    form = st.get("form") or {}
+
+    def last5(side: str) -> str | None:
+        v = (form.get(side) or {}).get("last5") if isinstance(form.get(side), dict) else None
+        return v if isinstance(v, str) and v else None
+
     inp = ManualMethodInput(
         goals_home_scored=side_g("home", "avg_scored"),
         goals_home_conceded=side_g("home", "avg_conceded"),
         goals_away_scored=side_g("away", "avg_scored"),
         goals_away_conceded=side_g("away", "avg_conceded"),
-        form_home=(ev.get("form") or {}).get("home"),
-        form_away=(ev.get("form") or {}).get("away"),
+        form_home=last5("home"),
+        form_away=last5("away"),
         standings_home_points=side_s("home", "points"),
         standings_home_played=side_s("home", "played"),
         standings_away_points=side_s("away", "points"),
@@ -399,13 +457,12 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
     # manual-method tag both need the de-vigged 1X2, and it is the same number.
     f1 = by_key.get(("1", None))
     fair1x2 = None
-    if f1:
-        o1 = [_num(o.get("odds")) for o in f1.get("outcomes") or []]
-        if len(o1) == 3 and all(x and x > 1 for x in o1):
-            try:
-                fair1x2 = devig_shin(o1)
-            except (DevigInputError, ValueError):
-                fair1x2 = None
+    o1 = _odds_1x2(f1, home, away) if f1 else None
+    if o1:
+        try:
+            fair1x2 = devig_shin(o1)
+        except (DevigInputError, ValueError):
+            fair1x2 = None
     tier = league_tier(league)
     method_tag = _method_tag_for(ev_e, fair1x2, high)
     ctx = None

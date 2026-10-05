@@ -35,18 +35,32 @@ function writeLedger(dir: string, records: unknown): void {
 }
 
 describe("engine inputs helpers", () => {
-  it("readLedgerN counts settled ledger records only, fail-open to undefined", () => {
+  it("readLedgerN counts settled PIVOT records only, fail-open to undefined", () => {
     expect(readLedgerN(root)).toBeUndefined();
     writeLedger(root, [
-      { status: "resolved", outcome: "win" },
-      { status: "resolved", outcome: "loss" },
-      { status: "resolved", outcome: "push" },
-      { status: "pending" },
-      { status: "resolved", outcome: "void" },
+      { status: "resolved", outcome: "win", pivotedFrom: "Under 2.5" },
+      { status: "resolved", outcome: "loss", pivotedFrom: "Under 3.5" },
+      { status: "resolved", outcome: "push", pivotedFrom: "Under 2.5" },
+      { status: "pending", pivotedFrom: "Under 2.5" },
+      { status: "resolved", outcome: "void", pivotedFrom: "Under 2.5" },
+      { status: "resolved", outcome: "win", pivotedFrom: "" },
     ]);
     expect(readLedgerN(root)).toBe(3);
     writeLedger(root, { not: "an array" });
     expect(readLedgerN(root)).toBeUndefined();
+  });
+
+  /** [2026-10-05 B] S6: "a pivot ships at 0.25% until the shadow ledger carries
+   *  n ≥ 50" — n is the measured PIVOT population (plan S3 records each pivot so
+   *  its real hit-rate is measured). Counting every settled calibration record
+   *  (DNB, Over 1.5, …) would lift pivots to full quarter-Kelly once 50 unrelated
+   *  bets settle, with zero pivots ever measured. */
+  it("readLedgerN does not count non-pivot settlements toward the S6 pivot gate", () => {
+    writeLedger(
+      root,
+      Array.from({ length: 60 }, () => ({ status: "resolved", outcome: "win", family: "dnb" }))
+    );
+    expect(readLedgerN(root)).toBe(0);
   });
 
   it("sidecarSha256 hashes the file bytes, undefined when unreadable", () => {
@@ -89,8 +103,9 @@ describe("runTop39Pipeline writes the three inputs", () => {
     process.env.ENABLE_SPORTYBET_BOOKING = "false";
     try {
       writeLedger(root, [
+        { status: "resolved", outcome: "win", pivotedFrom: "Under 2.5" },
+        { status: "resolved", outcome: "loss", pivotedFrom: "Under 2.5" },
         { status: "resolved", outcome: "win" },
-        { status: "resolved", outcome: "loss" },
       ]);
       const full = buildGoldenIndex();
       const events = full.events.slice(0, 20).map((e, i) => (i === 0 ? { ...e, banned: true } : e));

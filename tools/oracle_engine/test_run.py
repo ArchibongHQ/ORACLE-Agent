@@ -102,6 +102,28 @@ def test_golden_invariants(golden_run):
     assert slate["fixtureCount"] == len(set((r["home"], r["away"]) for r in board))
 
 
+def test_golden_slate_carries_a_divergence_report(golden_run):
+    """[2026-10-05 C] V-DIV SKIPped on every Python board: no divergenceReport.
+    Built from the BROAD priced pool (gated/Under legs included), and it passes
+    the harness's own re-derivation rules (exploitability = n x meanAbs, ranked
+    desc, slices bounded by their populations, listed blind spots obey the bars)."""
+    res = golden_run[0]
+    dv = res["slate"].get("divergenceReport")
+    assert dv is not None and dv["mode"] == "shadow"
+    assert dv["candidatesExamined"] + dv["candidatesSkippedNoMarketFair"] == res["census"]["priced"] \
+        + res["census"]["pivotLegs"]
+    assert dv["candidatesExamined"] > 1000 and dv["generatedAt"] == NOW
+    ranked = dv["marketGroupsRanked"]
+    assert len(ranked) == min(80, dv["marketGroups"])
+    for i, g in enumerate(ranked):
+        assert g["exploitability"] == pytest.approx(g["n"] * (g["meanAbsEdgePp"] or 0))
+        if i:
+            assert g["exploitability"] <= ranked[i - 1]["exploitability"] + 1e-9
+    assert len(dv["blindSpots"]) <= min(60, dv["blindSpotCount"])
+    for b in dv["blindSpots"]:
+        assert b["n"] >= 3 and b["shareOver10pp"] >= 0.5 and b["meanAbsEdgePp"] > 10
+
+
 def test_cli_subprocess_is_byte_identical_to_in_process(golden_run, tmp_path):
     """(b) determinism: a fresh process (fresh hash seed, no memo) writes the
     same bytes as the in-process run."""
