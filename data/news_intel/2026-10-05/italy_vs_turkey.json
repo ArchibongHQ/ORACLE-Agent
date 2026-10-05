@@ -1,0 +1,33 @@
+{
+  "home": "Italy",
+  "away": "Turkey",
+  "league": "UEFA Nations League",
+  "kickoff": "2026-10-05T19:45:00+01:00",
+  "injuries": [
+    "Moise Kean (Italy) — withdrew from camp, recurring knock",
+    "Giacomo Raspadori (Italy) — injured",
+    "Federico Dimarco (Italy) — injured",
+    "Bryan Cristante (Italy) — injured",
+    "Manuel Locatelli (Italy) — injured",
+    "Hakan Çalhanoğlu (Turkey) — injured",
+    "Kenan Yıldız (Turkey) — injured"
+  ],
+  "suspensions": [
+    "Arda Güler (Turkey) — suspended (yellow accumulation)",
+    "Barış Alper Yılmaz (Turkey) — suspended (yellow accumulation)"
+  ],
+  "lineupHints": [
+    "Italy expected to rotate heavily; Scamacca pushing to replace Pio Esposito; Barella and Gianluca Mancini expected back",
+    "Turkey expected to field highly experimental side"
+  ],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [
+    "https://www.sportsmole.co.uk/football/italy/uefa-nations-league/preview/italy-vs-turkey-prediction-team-news-lineups_606152.html",
+    "https://football-italia.net/kean-a-big-doubt-for-italy-vs-turkiye-injury/",
+    "https://africasoccer.com/italy-v-turkey-mancinis-side-set-for-nations-league-clash-with-key-absences/"
+  ],
+  "confidence": 0.5,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-05T06:47:53.715438+00:00"
+}

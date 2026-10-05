@@ -1,0 +1,16 @@
+{
+  "date": "2026-10-05",
+  "slateSize": 8,
+  "attempted": 8,
+  "written": 8,
+  "withNews": 8,
+  "sourcesUsed": {
+    "rss": 0,
+    "transfermarkt": 0,
+    "perplexity": 0,
+    "agentic": 18
+  },
+  "startedAt": "2026-10-05T06:47:53.715438+00:00",
+  "finishedAt": "2026-10-05T06:47:53.715438+00:00",
+  "note": "scrapers returned 0 fixtures; slate from Sky Sports via WebFetch; top UNL fixtures only"
+}

@@ -1,0 +1,24 @@
+{
+  "home": "Bosnia and Herzegovina",
+  "away": "Poland",
+  "league": "UEFA Nations League",
+  "kickoff": "2026-10-05T19:45:00+01:00",
+  "injuries": [
+    "Edin Džeko (Bosnia) — retired from internationals, left camp"
+  ],
+  "suspensions": [
+    "Robert Lewandowski (Poland) — suspended (booking accumulation)"
+  ],
+  "lineupHints": [
+    "Mateusz Zukowski to deputise for Lewandowski; Tabakovic expected to lead Bosnia line"
+  ],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [
+    "https://www.sportsmole.co.uk/football/bosnia-herzegovina/uefa-nations-league/preview/bosnia-hvina-vs-poland-prediction-team-news-lineups_606185.html",
+    "https://www.vavel.com/en-us/soccer/2026/09/25/1272742-poland-vs-bosnia-herzegovina-live-score-uefa-nations-league.amp.html"
+  ],
+  "confidence": 0.4,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-05T06:47:53.715438+00:00"
+}

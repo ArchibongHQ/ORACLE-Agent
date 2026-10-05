@@ -1,0 +1,28 @@
+{
+  "home": "Romania",
+  "away": "Sweden",
+  "league": "UEFA Nations League",
+  "kickoff": "2026-10-05T19:45:00+01:00",
+  "injuries": [
+    "Alexander Isak (Sweden) — minor injury, left squad",
+    "Emil Holm (Sweden) — thigh",
+    "Carl Starfelt (Sweden) — thigh",
+    "Yasin Ayari, Patrik Wålemark, Benjamin Nygren, Elliot Stroud, Gustaf Lagerbielke (Sweden) — injured"
+  ],
+  "suspensions": [
+    "Radu Drăgușin (Romania) — suspended (red card)",
+    "Virgil Ghiță (Romania) — suspended (booking accumulation)"
+  ],
+  "lineupHints": [
+    "Gyökeres expected to lead Sweden line"
+  ],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [
+    "https://www.sportsmole.co.uk/football/romania/uefa-nations-league/preview/romania-vs-sweden-prediction-team-news-lineups_606184.html",
+    "https://swedenherald.com/article/emil-holm-leaves-sweden-squad-after-thigh-injury-against-romania"
+  ],
+  "confidence": 0.5,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-05T06:47:53.715438+00:00"
+}

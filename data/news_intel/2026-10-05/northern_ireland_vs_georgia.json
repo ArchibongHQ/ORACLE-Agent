@@ -1,0 +1,22 @@
+{
+  "home": "Northern Ireland",
+  "away": "Georgia",
+  "league": "UEFA Nations League",
+  "kickoff": "2026-10-05T19:45:00+01:00",
+  "injuries": [
+    "Dan Ballard (N. Ireland) — hamstring",
+    "Conor Bradley (N. Ireland) — injured",
+    "Otar Kiteishvili (Georgia) — injured"
+  ],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [
+    "https://www.sportsmole.co.uk/football/northern-ireland/uefa-nations-league/preview/n-ireland-vs-georgia-prediction-team-news-lineups_606190.html",
+    "https://thefootballfaithful.com/northern-ireland-vs-georgia-match-preview/"
+  ],
+  "confidence": 0.4,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-05T06:47:53.715438+00:00"
+}

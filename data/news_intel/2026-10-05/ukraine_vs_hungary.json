@@ -1,0 +1,33 @@
+{
+  "home": "Ukraine",
+  "away": "Hungary",
+  "league": "UEFA Nations League",
+  "kickoff": "2026-10-05T19:45:00+01:00",
+  "injuries": [
+    "Vitaliy Mykolenko (Ukraine) — left camp injured",
+    "Georgiy Sudakov (Ukraine) — injured",
+    "Shaparenko (Ukraine) — leg injury",
+    "Zubkov (Ukraine) — back pain",
+    "Bendeguz Volla (Hungary) — ankle",
+    "Damir Redzic (Hungary) — ankle recovery",
+    "Roland Sallai (Hungary) — doubtful, muscle"
+  ],
+  "suspensions": [
+    "Danylo Sikan (Ukraine) — suspended",
+    "Mykola Matviyenko (Ukraine) — suspended",
+    "Milos Kerkez (Hungary) — suspended"
+  ],
+  "lineupHints": [
+    "Yaremchuk to start up top for Ukraine; Markgraf likely at left-back for Hungary"
+  ],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [
+    "https://www.sportsmole.co.uk/football/ukraine/uefa-nations-league/preview/ukraine-vs-hungary-prediction-team-news-lineups_606189.html",
+    "https://112.ua/en/zbirna-ukraini-zaznala-kadrovih-vtrat-pered-matcem-z-ugorsinou-travmi-troh-gravciv-189212",
+    "https://mezha.net/eng/news/ab9fcc52_georgiy_sudakov_leaves/"
+  ],
+  "confidence": 0.6,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-05T06:47:53.715438+00:00"
+}

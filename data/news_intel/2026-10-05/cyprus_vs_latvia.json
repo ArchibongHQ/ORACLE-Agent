@@ -1,0 +1,25 @@
+{
+  "home": "Cyprus",
+  "away": "Latvia",
+  "league": "UEFA Nations League",
+  "kickoff": "2026-10-05T17:00:00+01:00",
+  "injuries": [
+    "Roberts Savalnieks (Latvia) — injured",
+    "Danila Patijcuks (Latvia) — injured, may be rested"
+  ],
+  "suspensions": [
+    "Kostas Pileas (Cyprus) — suspended (red card)",
+    "Antonijs Cernomordijs (Latvia) — suspended"
+  ],
+  "lineupHints": [
+    "Malekkidis likely at left-back for Cyprus"
+  ],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [
+    "https://www.sportsmole.co.uk/football/cyprus/preview/cyprus-vs-latvia-prediction-team-news-lineups_606186.html"
+  ],
+  "confidence": 0.4,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-05T06:47:53.715438+00:00"
+}

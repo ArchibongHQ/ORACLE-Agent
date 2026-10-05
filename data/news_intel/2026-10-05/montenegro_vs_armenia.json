@@ -1,0 +1,26 @@
+{
+  "home": "Montenegro",
+  "away": "Armenia",
+  "league": "UEFA Nations League",
+  "kickoff": "2026-10-05T19:45:00+01:00",
+  "injuries": [
+    "Milan Vukotić (Montenegro) — ankle, left camp",
+    "Adam Marušić (Montenegro) — injured",
+    "Artem Bandikyan (Armenia) — ankle ligaments",
+    "Ognen Čančarević (Armenia) — injured, not in squad"
+  ],
+  "suspensions": [],
+  "lineupHints": [
+    "Armenia manager reports 14 absentees; to change formation",
+    "Jovetić likely to start with Krstović and Osmajić"
+  ],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [
+    "https://www.sportsmole.co.uk/football/montenegro/preview/montenegro-vs-armenia-prediction-team-news-lineups_606188.html",
+    "https://sportaran.com/en/post/melikyan-pered-matchem-s-chernogoriej-u-nas-uzhe-14-poter-pomenyaem-shemu-i-poprobuem-chto-to-novoe/"
+  ],
+  "confidence": 0.5,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-05T06:47:53.715438+00:00"
+}
