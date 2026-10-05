@@ -1,8 +1,8 @@
-/** [2026-10-02 — ORACLE overhaul B1/B3/B4] The four booking codes and the
- *  delivery caption.
+/** [2026-10-02 — ORACLE overhaul B1/B3/B4] The six booking codes and the
+ *  delivery caption (four R2 codes + Supported §4.3a + Lean Phase 6).
  *
  *  What these tests exist to prevent:
- *   - the delivered ticket list drifting away from "exactly four" (it was eight
+ *   - the delivered ticket list drifting away from "exactly six" (it was eight
  *     on 2026-10-02: 3 singles + 2 builders + full board + goals + DC);
  *   - a code reaching the HTML but not the Telegram caption — the 2026-10-02
  *     caption carried NO codes at all, which is R3's exact defect;
@@ -239,7 +239,7 @@ describe("B1 — the ACCA Builder", () => {
   });
 });
 
-describe("B3 — the caption carries the four codes (R3)", () => {
+describe("B3 — the caption carries the six codes (R3)", () => {
   const base = {
     date: "2026-10-02",
     picks: 14,

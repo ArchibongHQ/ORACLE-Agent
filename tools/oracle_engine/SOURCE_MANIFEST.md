@@ -35,16 +35,36 @@ manifest being updated):
 - pivot:              ebf33f73875c9a08
 - selection:          e7af7310b2227ac9
 - staking:            124c488ca5e77fb1
-- report:             a5e6cf2d37129d25
+- report:             325fdfeb45650a0b
 - doctrine:           467e152a222891ad
 - shadow_fields:      08ddcf8a602f7623
 - analyst:             495e8b1dd14aaf95
 - audit:               17c8a57def6be632
 - market_map:          7bbd8ab25bed72dd
 - candidates:          4fca28951ca4c169
-- run:                 cd34b1de743cb0c7
+- run:                 916d114d2454b906
 
 Changelog (post-merge edits reflected above):
+- 2026-10-05 (plan **Phase 7** — "report and HTML", defects **R9/R10/R13**;
+  `report` hash moves; `run` + `backtest` move outside the lock).
+  `build_green_flags` recommends the best GATE-PASSING leg (was `cands[0]`,
+  rank order including gated rows — the card could show a gated "Over 4.0 @
+  3.90" while the board shipped another leg) or "NO BET". `strength` is the
+  tally's own C-minus-X score (was `overallScore`, which Python never sets —
+  0 on all 77 fixtures). Slate rows carry the evidence/calibration trail:
+  `tally`, `pBlend`, `calibrationK/Source`, `modelWeight`, `lambdaBase`,
+  `lamMarket/lamStats/tiltPct/fitResidual`, `liveOdds/evLive` (all additive,
+  declared-optional in `contract/slate.schema.json`). R13 `display_name`
+  disambiguates duplicate fixture names with league + kickoff.
+
+  Replay-memo fix (`run`, outside the lock): the in-process memo keyed on
+  (sidecar, now, news) but NOT behaviour flags, so backtest replays under two
+  `ORACLE_LAMBDA_BASE` values returned the first run's cached fixtures for
+  the second — a confident delta of 0.0 on numbers never recomputed. The key
+  now includes the three `ORACLE_*` flags. Re-measured: slates differ, joined
+  delta Brier +0.0064 (n=1 — the board ships one supported row, correctly
+  weak evidence, not zero).
+
 - 2026-10-05 (plan **Phase 5** — "selection integrity", defects **R6/R12**;
   `gates_policy` + `run` hashes move).
   `slate_sanity` is EMITTED now: run.py calls it over the board and stamps

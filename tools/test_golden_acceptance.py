@@ -109,9 +109,10 @@ REFERENCE_VALUE_PICKS = [
     (("Real Madrid Castilla", "Atletico Madrid B"), {"ah_away_cover"}, "Atletico B AH +0.5 (pivot of Under 3.5)"),
 ]
 
-#: The four slip kinds R2 fixes.
-# Owner amendment 2026-10-03: FIVE codes — the 5th is the Supported tier (plan §4.3a).
-EXPECTED_SLIP_KINDS = {"full-board", "goals-only", "dc-only", "acca-builder", "supported"}
+#: The six slip kinds: R2's four, plus Supported (owner amendment 2026-10-03,
+#: plan §4.3a) and Lean (owner decision 2026-10-05, Phase 6: near-zero-EV
+#: watchlist at 0% stake, booked for review, never to bet).
+EXPECTED_SLIP_KINDS = {"full-board", "goals-only", "dc-only", "acca-builder", "supported", "lean"}
 
 #: marketType families counted as "Double Chance" for the DC-share ceiling.
 DC_FAMILY_PREFIXES = ("dc", "sh_dc", "dnb")
@@ -390,12 +391,12 @@ def test_no_probability_lift_above_the_blend(rows: list[dict]) -> None:
 
 
 def test_only_the_four_r2_slip_kinds(board: dict) -> None:
-    """R2 fixes the four booking codes; R1 forbids padding them.
+    """R2 fixes the booking codes (four, plus Supported and Lean); R1 forbids padding them.
 
-    So the invariant is NOT "four kinds always". It is: every kind present is one
-    of the four, and every kind ABSENT says why. A slip with no qualifying legs
+    So the invariant is NOT "six kinds always". It is: every kind present is one
+    of the six, and every kind ABSENT says why. A slip with no qualifying legs
     is omitted with its reason rather than padded to look populated — asserting
-    four kinds unconditionally would force the pipeline to invent a DC-only slip
+    six kinds unconditionally would force the pipeline to invent a DC-only slip
     on a day with no full-time 1X/12/X2 rows, which is precisely the failure R1
     was written to stop.
 
@@ -413,9 +414,9 @@ def test_only_the_four_r2_slip_kinds(board: dict) -> None:
     assert omitted_kinds <= EXPECTED_SLIP_KINDS, (
         f"omission reasons name unknown kinds {omitted_kinds - EXPECTED_SLIP_KINDS}"
     )
-    # The two views must agree exactly: built + omitted == the four.
+    # The two views must agree exactly: built + omitted == the six.
     assert kinds | omitted_kinds == EXPECTED_SLIP_KINDS, (
-        f"the four R2 kinds must each be either built or omitted with a reason; "
+        f"the six kinds must each be either built or omitted with a reason; "
         f"built={sorted(kinds)} omitted={sorted(omitted_kinds)}"
     )
     for omission in omissions:
@@ -425,9 +426,10 @@ def test_only_the_four_r2_slip_kinds(board: dict) -> None:
 
 
 def test_the_caption_carries_every_code(board: dict) -> None:
-    """R3: the caption carries all four codes. Read the caption the pipeline
-    actually built (`caption` is returned on the pipeline result and mirrored
-    into the board payload's delivery block)."""
+    """R3: the caption carries all six codes (built or omitted-with-reason —
+    the pipeline emits omission lines, so every kind is always present). Read
+    the caption the pipeline actually built (`caption` is returned on the
+    pipeline result and mirrored into the board payload's delivery block)."""
     caption = (board.get("delivery") or {}).get("caption")
     if caption is None:
         pytest.skip("payload predates the caption block - rerun `pnpm replay:golden`")
@@ -435,7 +437,7 @@ def test_the_caption_carries_every_code(board: dict) -> None:
     if (board.get("delivery") or {}).get("noBet"):
         assert "NO BET today" in caption
         return
-    for label in ("Full Board", "Goals Only", "DC Only", "ACCA Builder"):
+    for label in ("Full Board", "Goals Only", "DC Only", "ACCA Builder", "Supported", "Lean"):
         assert label in caption, f"caption is missing the {label} line:\n{caption}"
 
 

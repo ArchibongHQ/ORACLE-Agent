@@ -189,12 +189,14 @@ function pushProbOf(t: MappedPickTarget): number | null {
  *      is applied here to the totals families too.
  *
  *  DIVERGENCE FROM THE ENGINE, deliberate and one-directional: the engine's
- *  `isPushCapableMarket` matches only `dnb_*` and `ah_*`, so it reports FALSE
- *  for a whole-line totals leg even though the engine prices that leg's EV
- *  push-aware (`pushAwareEvOf` → `pushStakeSplitOf` handles totals). Booking is
- *  the CONSUMER of that EV, so booking must be right: this predicate is the
- *  broader, settlement-correct one, and it is deliberately not a copy of the
- *  engine's narrower market-type matcher. */
+ *  `isPushCapableMarket` matches only `dnb_*` and `ah_*`, and its shipped EV
+ *  for totals legs is OUTRIGHT today (`pushStakeSplitOf` handles DNB + AH
+ *  only — its own doc says it returns 0 for a totals line). So on a totals leg
+ *  the recovered π is 0, `pushProbOf` returns null, and this leg routes to the
+ *  conservative price-not-worse fallback — never to a mismatched EV rule. The
+ *  totals branch therefore only SELECTS the fallback today; if the engine ever
+ *  ships push-aware totals EV, π recovery will silently activate here, which
+ *  is the correct behavior, but a reader should expect the change. */
 function isWholeOrQuarterLine(line: number): boolean {
   const a = Math.abs(line);
   const frac = a - Math.floor(a);

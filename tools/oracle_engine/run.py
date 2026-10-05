@@ -334,8 +334,15 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
     lake = inputs.get("lakeBaselines") if isinstance(inputs.get("lakeBaselines"), dict) else None
     events = _with_league_mu(events, lake)
     lake_sha = hashlib.sha256(json.dumps(lake or {}, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+    # [Replay fix] The memo key MUST include every behaviour flag the analysis
+    # reads: without them, two in-process runs under different
+    # ORACLE_LAMBDA_BASE values (exactly what backtest --replay-date does)
+    # return the first run's cached fixtures for the second, reporting a
+    # confident delta of 0.0 on numbers that were never recomputed.
+    flags_key = "|".join(f"{k}={(os.environ.get(k) or '').strip().lower()}" for k in
+                         ("ORACLE_LAMBDA_BASE", "ORACLE_CALIBRATION", "ORACLE_DIVERGENCE"))
     results = analyze_all(events, now_iso, news_by_team, workers,
-                          memo_key=f"{sidecar_sha}|{now_iso}|{news_sha}|lake:{lake_sha}")
+                          memo_key=f"{sidecar_sha}|{now_iso}|{news_sha}|lake:{lake_sha}|{flags_key}")
 
     # census + candidate pool
     census: dict[str, Any] = {"fixtures": len(events), "banned": 0, "byStatus": {}, "errors": [],

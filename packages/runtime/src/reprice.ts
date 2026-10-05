@@ -35,8 +35,12 @@ export interface RepriceRow {
   odds?: number | null;
   /** Shipped probability (engine convention: P(win ∪ push)). */
   pShip?: number | null;
-  /** P(push), when the row carries it. */
+  /** P(push), when the row carries it explicitly. */
   pPush?: number | null;
+  /** Shipped EV at the scrape price — the SAME leg's triple (p, ev, odds) the
+   *  push share is recovered from when no explicit pPush rides the row. */
+  evShip?: number | null;
+  ev?: number | null;
   track?: string | null;
 }
 
@@ -63,6 +67,20 @@ export interface RepriceCensus {
 
 export interface RepriceDeps {
   fetchEventData: (eventId: string) => Promise<{ data: unknown | null; reason: string | null }>;
+  /** Recover P(push) from the shipped (p, ev, odds) triple — the same identity
+   *  the slip path uses. Null when the market cannot push or the triple is
+   *  inconsistent. Injected (not imported) so tests can pin it. */
+  pushProbOf: (r: {
+    marketType?: string | null;
+    pShip?: number | null;
+    modelProb?: number | null;
+    evShip?: number | null;
+    ev?: number | null;
+    odds?: number | null;
+    bookOdds?: number | null;
+  }) => number | null;
+  /** True when this marketType can push (DNB, whole/quarter AH + totals). */
+  isPushCapableMarketType: (marketType: string) => boolean;
   resolveLive: (
     liveData: unknown,
     target: {
@@ -188,7 +206,20 @@ export async function repriceBoardRows(
     const floored = track === "value" || track === "banker";
     let evLive: number | null = null;
     if (p != null && scrape != null) {
-      evLive = deps.pushAwareEv(p, num(r.pPush), liveOdds);
+      // [Review fix] π comes from the row's explicit pPush when present, else
+      // recovered from the shipped (p, ev, odds) triple — the same identity
+      // the slip path uses. Judging a push-capable leg on outright EV here
+      // would overstate it by π·(live−1) and keep legs the floor should drop.
+      const pi =
+        num(r.pPush) ??
+        deps.pushProbOf({
+          marketType: r.marketType ?? null,
+          pShip: p,
+          evShip: num(r.evShip),
+          ev: num(r.ev),
+          odds: scrape,
+        });
+      evLive = deps.pushAwareEv(p, pi, liveOdds);
     }
     if (floored && scrape != null && evLive != null) {
       const floor = deps.evFloorFor(track, scrape);
@@ -214,9 +245,11 @@ export async function repriceBoardRows(
   return { rows: out, census };
 }
 
-/** ORACLE_REPRICE: `off` skips the live re-price (byte-identical to the
- *  pre-Phase-6 pipeline). Default on: every failure mode keeps the row, so
- *  `on` without a network degrades to the same board with flags set. */
+/** ORACLE_REPRICE: `off` skips the live re-price step (no fetch, no census key).
+ *  Default on: every failure mode keeps the row, so `on` without a network
+ *  degrades to the same board with flags set. Note the scope: this flag gates
+ *  only the R8 re-price — R7 (push-aware booking EV), the concentration cap
+ *  and the lean code always apply. */
 export function resolveRepriceMode(raw?: string): "on" | "off" {
   const v = (raw ?? process.env.ORACLE_REPRICE ?? "on").trim().toLowerCase();
   return v === "off" ? "off" : "on";

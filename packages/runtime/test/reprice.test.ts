@@ -22,7 +22,9 @@ const deps = (overrides: Partial<RepriceDeps> = {}): RepriceDeps => ({
   resolveLive: () => ({ matched: true, liveOdds: 2.0, suspended: false }),
   mapMarket: () => ({ family: "goals_ou", line: 2.5 }),
   evFloorFor: () => 0.02,
-  pushAwareEv: (p, _pi, odds) => p * odds - 1,
+  pushAwareEv: (p, pi, odds) => (pi == null ? p * odds - 1 : (p - pi) * odds + pi - 1),
+  pushProbOf: () => null,
+  isPushCapableMarketType: () => false,
   ...overrides,
 });
 
@@ -171,6 +173,44 @@ describe("reprice — review tiers are measured, never dropped", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]!.evLive).toBeLessThan(0);
     expect(census.dropped).toHaveLength(0);
+  });
+});
+
+describe("reprice — push share is recovered, not assumed zero", () => {
+  // A DNB leg at p=0.7 (win ∪ push), scrape 1.7, live 1.55, recovered π=0.12:
+  // outright 0.7·1.55−1 = +0.085 (would keep); push-aware
+  // (0.7−0.12)·1.55+0.12−1 = −0.001 (drops below the 0.02 floor).
+  const dnb = {
+    eventId: "sr:match:5",
+    market: "DNB Home",
+    marketType: "dnb_home",
+    odds: 1.7,
+    pShip: 0.7,
+    evShip: 0.7 * 1.7 - 1 - 0.12 * (1.7 - 1),
+    track: "value",
+  };
+  const d = () =>
+    deps({
+      resolveLive: () => ({ matched: true, liveOdds: 1.55, suspended: false }),
+      pushProbOf: () => 0.12,
+      isPushCapableMarketType: (mt) => mt === "dnb_home",
+    });
+  it("drops the DNB leg the outright EV would have kept", async () => {
+    const { rows, census } = await repriceBoardRows([dnb], d());
+    expect(rows).toHaveLength(0);
+    expect(census.dropped).toHaveLength(1);
+    expect(census.dropped[0]!.evLive).toBeCloseTo(-0.001, 9);
+  });
+
+  it("an explicit pPush wins over the recovered share", async () => {
+    const { rows } = await repriceBoardRows([{ ...dnb, pPush: 0.0 }], {
+      ...d(),
+      pushAwareEv: (p, pi) => {
+        expect(pi).toBe(0.0);
+        return p * 1.55 - 1;
+      },
+    });
+    expect(rows).toHaveLength(1);
   });
 });
 

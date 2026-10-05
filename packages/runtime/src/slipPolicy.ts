@@ -205,12 +205,13 @@ const EPS = 1e-9;
  *  note on `isPushCapableMapping` in apps/booking/src/resolveSelection.ts. The
  *  engine's `isPushCapableMarket` (selectionV3.ts:506) reads the AH digit table
  *  `AH_ABS_LINE_BY_DIGITS` and treats whole AND quarter rungs as push-capable;
- *  only half rungs (…05/…15/…35) are outright. It also prices whole/quarter
- *  TOTALS on the same push boundary (`tLeg`, oracleBetMarketEngine.ts:1917 —
- *  pinned by packages/engine/test/quarterLines.test.ts) while its matcher names
- *  only `dnb_*`/`ah_*`. This predicate is the settlement-correct union: it must
- *  match the EV the engine actually computed, or π recovered from that EV would
- *  be 0 for a leg that pushes.
+ *  only half rungs (…05/…15/…35) are outright. It names only `dnb_*`/`ah_*`,
+ *  and its shipped EV for totals legs is OUTRIGHT today (`pushStakeSplitOf`
+ *  handles DNB + AH only). So on a totals leg the recovered π is 0 and the
+ *  leg routes to the conservative fallback — the totals branch selects the
+ *  fallback, it does not match a push-aware EV the engine did not compute.
+ *  If the engine ever ships push-aware totals EV, π recovery will silently
+ *  activate here, which is then the correct behavior.
  *
  *  WHY THIS LIVES HERE RATHER THAN BEING IMPORTED: the engine's helper is not
  *  exported from the `@oracle/engine` barrel, and `packages/engine/src/index.ts`

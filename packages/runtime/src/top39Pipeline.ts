@@ -75,6 +75,7 @@ import {
 import {
   buildSlipPolicy,
   buildSlipTicketPicks,
+  isPushCapableMarketType,
   pushAwareEvOf,
   pushProbOf,
   resolveSlipPolicyMode,
@@ -1461,6 +1462,8 @@ export async function runTop39Pipeline(
           odds: (cr.bookOdds as number | undefined) ?? (cr.odds as number | undefined) ?? null,
           pShip: n(cr.pShip) ?? n(cr.modelProb),
           pPush: n(cr.pPush),
+          evShip: n(cr.evShip),
+          ev: n(cr.ev),
           track: (cr.track as string | undefined) ?? null,
         };
       }),
@@ -1481,6 +1484,8 @@ export async function runTop39Pipeline(
         evFloorFor: (track, odds) =>
           track === "banker" ? OD1_BANKER_EV_TOLERANCE : valueEvFloorFor(odds),
         pushAwareEv: (p, pushProb, odds) => pushAwareEvOf(p, pushProb, odds),
+        pushProbOf: (r) => pushProbOf(r),
+        isPushCapableMarketType,
       }
     );
     repriceCensus = repriced.census;
@@ -1506,7 +1511,9 @@ export async function runTop39Pipeline(
         };
       });
     // Thread the recovered push share onto the slip rows below: the booking
-    // step judges push-capable legs on a push-aware live EV (R7).
+    // step judges push-capable legs on a push-aware live EV (R7). The odds
+    // are required — pushProbOf recovers π from the (p, ev, odds) triple,
+    // and without them it always returns null (a silent no-op loop).
     for (const c of repricedRows) {
       const cr = c as Record<string, unknown>;
       if (cr.pushProb == null) {
@@ -1516,6 +1523,7 @@ export async function runTop39Pipeline(
           modelProb: (cr.modelProb as number | undefined) ?? null,
           evShip: (cr.evShip as number | undefined) ?? null,
           ev: (cr.ev as number | undefined) ?? null,
+          odds: (cr.bookOdds as number | undefined) ?? (cr.odds as number | undefined) ?? null,
         });
         if (pi != null) (c as Record<string, unknown>).pushProb = pi;
       }
@@ -1574,8 +1582,8 @@ export async function runTop39Pipeline(
       tailGuarded: cr.tailGuard != null,
     };
   });
-  // [2026-10-02 B1/R2] The five codes (Full Board, Goals Only, DC Only, ACCA
-  // Builder, + Supported per §4.3a). Built whenever the slip policy is on; published in the artifact,
+  // [2026-10-02 B1/R2] The six codes (Full Board, Goals Only, DC Only, ACCA
+  // Builder, + Supported per §4.3a, + Lean per Phase 6). Built whenever the slip policy is on; published in the artifact,
   // booked on the on-path below, and read by the caption builder (B3) so the
   // caption and the HTML can never disagree about what was booked.
   const slipPolicy =
@@ -1868,8 +1876,9 @@ export async function runTop39Pipeline(
       const { isBannedEventId } = await import("@oracle/runtime");
       const { bookAccumulator } = await import("@oracle/booking");
       // [2026-10-02 B1/B2/R2] ORACLE_SLIP_POLICY=on books the codes (four money
-      // codes + the §4.3a Supported slip) as separate tickets — Full Board,
-      // Goals Only, DC Only, ACCA Builder, Supported — instead
+      // codes + the §4.3a Supported slip + the Phase 6 Lean slip) as separate
+      // tickets — Full Board, Goals Only, DC Only, ACCA Builder, Supported,
+      // Lean — instead
       // of the legacy all-rows accumulator. A code with no legs is omitted with
       // its reason recorded on the artifact; nothing is padded. The legacy
       // all-rows accumulator below only runs when the slip policy is OFF.
@@ -2333,7 +2342,7 @@ export async function runTop39Pipeline(
   // `withBookingCodes()`.
   const numOf = (v: unknown): number | null =>
     typeof v === "number" && Number.isFinite(v) ? v : null;
-  // [R2] The SET is fixed at five codes (four + Supported), but a code with no qualifying legs must
+  // [R2] The SET is fixed at six codes (four + Supported + Lean), but a code with no qualifying legs must
   // appear in the caption stating WHY — an omitted builder is information, a
   // silently missing one reads as a bug and quietly becomes three codes.
   const captionSlips = (): CaptionSlip[] => {
@@ -2408,11 +2417,11 @@ export async function runTop39Pipeline(
           coverageAlerts: countCoverageAlerts(root, date),
           singleEngine,
         });
-  // The caption + the four codes ride the BOARD artifact too, so the acceptance
+  // The caption + the six codes ride the BOARD artifact too, so the acceptance
   // oracle (tools/test_golden_acceptance.py) and the HTML renderer read the
   // same string the owner will read on Telegram.
   // [2026-10-04] Guarded for the same reason as the write above. This second
-  // write re-persists the board with the caption, the NO-BET state and the four
+  // write re-persists the board with the caption, the NO-BET state and the six
   // slip codes attached, so the acceptance oracle and the renderer read the same
   // string the owner sees on Telegram. It is a separate statement because the
   // renderer consumes the first write in between — but it lands on the SAME

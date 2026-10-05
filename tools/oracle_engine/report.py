@@ -149,7 +149,37 @@ def _key_of(fx: dict) -> str:
 
 
 def _name_of(fx: dict) -> str:
+    """The fixture's plain display name, ``home v away``.
+
+    NOT unique. [R13] Two fixtures on one slate share this string routinely —
+    a senior and a U21 "Montenegro v Armenia" on 2026-10-05, for instance — so
+    anything that KEYED on this name read the wrong fixture's stats, flags and
+    gaps. Every key in this module is ``eventId`` (via :func:`_key_of`) or the
+    row's ``eventId``; :func:`display_name` is for prose only, and it
+    disambiguates a duplicate by appending league and kickoff.
+    """
     return f"{fx.get('home')} v {fx.get('away')}"
+
+
+def display_name(fx: dict, *, all_fixtures: Optional[Iterable[dict]] = None) -> str:
+    """``home v away``, disambiguated when a sibling fixture carries the same name.
+
+    [R13] "Montenegro v Armenia — U21, 14:30Z" rather than two indistinguishable
+    "Montenegro v Armenia" lines on the same page. Only fires on a genuine
+    collision, so the ordinary single-fixture case is byte-for-byte unchanged.
+    """
+    name = _name_of(fx)
+    others = [
+        o for o in (all_fixtures or ())
+        if _name_of(o) == name and str(_key_of(o)) != str(_key_of(fx))
+    ]
+    if not others:
+        return name
+    league = str(fx.get("league") or "").strip()
+    ko = str(fx.get("kickoffUtc") or fx.get("kickoff_utc") or "").strip()
+    ko_short = f"{ko[11:16]}Z" if len(ko) >= 16 and ko[10:11] in ("T", " ") else ko
+    tail = ", ".join(p for p in (league, ko_short) if p)
+    return f"{name} — {tail}" if tail else name
 
 
 def _is_analyzed(fx: dict) -> bool:
@@ -816,16 +846,26 @@ def build_green_flags(fx: dict) -> dict:
                 "dir": _norm_dir(side if v > 0 else f"against:{side}"),
             }
         )
-    top = cands[0] if cands else None
+    # [Phase 7 R9] The "recommended" leg is the best GATE-PASSING candidate —
+    # never `cands[0]`, which is rank order INCLUDING gated rows. A card that
+    # shows "Over 4.0 @ 3.90" while the board ships a different leg is the
+    # defect this fixes. No gate-passer => "NO BET", never a gated leg.
+    passing = [c for c in cands if c.get("gatePass")]
+    top = passing[0] if passing else None
+    tally = fx.get("tally") or {}
     gf = {
         "flags": flags,
         "flagCount": len(flags),
-        "strength": (_num(top.get("overallScore")) or 0) if top else 0,
+        # [Phase 7 R10] `overallScore` is never set by the Python candidates, so
+        # this read 0 on every fixture. Strength is the tally's own
+        # C-minus-X score, which is what the gate actually counted.
+        "strength": tally.get("greenFlagScore", tally.get("c", 0) - tally.get("x", 0))
+        if tally.get("claim") else 0,
         "completeness": fx.get("dqs") or 0,
         "regime": fx.get("regime") or "balanced",
         "dqs": fx.get("dqs") or 0,
         "recommended": (
-            f"{top.get('market')} @ {_fixed(_num(top.get('bookOdds')) or 0, 2)}" if top else None
+            f"{top.get('market')} @ {_fixed(_num(top.get('bookOdds')) or 0, 2)}" if top else "NO BET"
         ),
     }
     gf["greenFlagScore"] = green_flag_score_of(gf)
@@ -1059,6 +1099,7 @@ def _slate_row(r: dict, fx: dict, *, supported: bool) -> dict:
     ev = _num(r.get("ev_ship"))
     stake = 0.0 if supported else _num(r.get("stake_pct"))
     kickoff = r.get("kickoff_utc") or fx.get("kickoffUtc") or fx.get("kickoff_utc")
+    fxm = r.get("fixture") if isinstance(r.get("fixture"), dict) else {}
     out = {
         "home": home,
         "away": away,
@@ -1083,7 +1124,29 @@ def _slate_row(r: dict, fx: dict, *, supported: bool) -> dict:
         "isPivot": bool(r.get("is_pivot")),
         "margin": _num(r.get("margin")),
         "dqs": _num(r.get("dqs")),
+        # [Phase 7 §1/§4] The evidence and calibration trail, per row. `tally`
+        # is the `evidence.score_candidate` result for THIS row's claim (every
+        # block's vote + observed value), so the card's evidence strip shows
+        # what the C'/X' gate counted. `pBlend` vs `pShip` IS the calibration
+        # gap (Phase 4); the lambda keys say where the lambdas came from.
+        # All additive and None-tolerant: older producers omit them.
+        "pBlend": _num(r.get("p_blend")),
+        "calibrationK": _num(r.get("calibration_k")),
+        "calibrationSource": r.get("calibration_source"),
+        "modelWeight": _num(r.get("model_weight")),
+        "tally": r.get("tally"),
+        "lambdaBase": fxm.get("lambdaBase"),
+        # Live re-price fields ride through untouched when present (TS pipeline
+        # stamps them; the Python engine leaves them None).
+        "liveOdds": _num(r.get("liveOdds")),
+        "evLive": _num(r.get("evLive")),
     }
+    # Lambda diagnostics (Phase 2) ride on the candidate's `fixture` mapping
+    # when the producer forwarded them; otherwise None. Never guessed.
+    out["lamMarket"] = fxm.get("lamMarket")
+    out["lamStats"] = fxm.get("lamStats")
+    out["tiltPct"] = fxm.get("tiltPct")
+    out["fitResidual"] = _num(fxm.get("fitResidual"))
     return out
 
 

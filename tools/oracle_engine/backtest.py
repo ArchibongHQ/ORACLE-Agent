@@ -73,10 +73,12 @@ NEVER the fixture name: R13 records that fixture names are not unique (teams
 replay each other inside a season), so a name join silently cross-wires legs and
 then reports a confident, wrong delta.
 
-`ORACLE_LAMBDA_BASE` does not exist in the engine yet (it lands in a later
-phase). Replay therefore runs both settings anyway and records the delta; on the
-current tree that delta is `0.0` for every row, which is the honest answer
-("the flag is inert") rather than a crash. Every failure mode — unreadable
+`ORACLE_LAMBDA_BASE` selects the lambda base (Phase 2: `stats` default,
+`market` fits the book). Both replays set it via the environment around an
+in-process `run.run()` call. CAUTION, recorded because it bit once: `run`'s
+in-process memo MUST key on behaviour flags, or the second replay returns the
+first replay's cached fixtures and the delta reads a confident 0.0 on numbers
+that were never recomputed. Every failure mode — unreadable
 sidecar, engine exit 2/3/4, zero joined rows — is recorded in the report under
 `replay` and never raised. A measuring instrument that crashes tells you nothing
 about the thing it was measuring.
@@ -792,7 +794,7 @@ def replay(replay_date: str, sidecar: str, rows: Iterable[dict], *,
                           if (good[0].get("mean_pred") is not None and good[1].get("mean_pred") is not None) else None),
             "from": good[0]["lambda_base"],
             "to": good[1]["lambda_base"],
-            "note": "0.0 while ORACLE_LAMBDA_BASE is not yet consumed by the engine",
+            "note": "joined-row delta between the stats-base and market-base replays",
         }
     return result
 

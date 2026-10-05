@@ -3,7 +3,7 @@
  *  The 2026-10-02 report shipped eight booking tickets and a caption carrying NO
  *  codes: the owner acts on the caption, so a code that lives only inside a
  *  document is a code nobody uses. This module builds the caption as a pure,
- *  tested function so "the caption carries all four codes" is an assertion
+ *  tested function so "the caption carries all six codes" is an assertion
  *  rather than a hope, and so the same string is reproducible in tests, in the
  *  golden replay, and in the worker.
  *
@@ -145,7 +145,7 @@ export function formatCaptionDate(date: string): string {
 
 /**
  * Build the delivery caption. Priority order when over the limit: the headline
- * and the five code lines are never dropped; `yesterday` goes first, then
+ * and the six code lines are never dropped; `yesterday` goes first, then
  * `bestValue`, then the data-health line.
  */
 export function formatDeliveryCaption(input: CaptionInput): string {
