@@ -38,8 +38,9 @@ INPUTS NO PYTHON MODULE PRODUCES YET (accepted as arguments, never recomputed):
     * ``finishingShadow`` / ``refereeShadow`` maths (TS ``shadowFinishingRegression``
       / ``shadowRefereeCards``) -- field-shaped, stay in P5 per the P1 log; the
       maths is NOT ported, only the row fields are stamped (None = not computed).
-    * ``divergenceReport`` / ``mdScreenCensus`` / ``selectionV3Census`` /
-      ``sanityGates`` -- other phases own them; not built here.
+    * ``mdScreenCensus`` / ``selectionV3Census`` / ``sanityGates`` -- other
+      phases own them; not built here. (``divergenceReport`` is built by
+      ``build_divergence_report`` from the broad priced pool; ``run.py`` attaches it.)
     * ``analystVerdict`` -- ``analyst.py`` (P7); the fixture card carries ``None``.
 """
 from __future__ import annotations
@@ -59,6 +60,7 @@ __all__ = [
     "build_absolute_selection",
     "build_board_policy_census",
     "build_candidate_census",
+    "build_divergence_report",
     "build_fixture_reports",
     "build_gap_manifest",
     "build_green_flags",
@@ -420,6 +422,187 @@ def build_null_map_census(rows: list[dict], mode: str = "shadow") -> Optional[di
             "is the coverage statement, and `missingByField` describes the FEED rather "
             "than any one fixture."
         ),
+    }
+
+
+# ── divergence report (TS divergenceReport.ts, verbatim port) ────────────────
+# [2026-10-05 C] Model-vs-de-vigged-market edge over the BROAD priced set, grouped
+# by (market class, league family, label). Evidence about the BOOK: report-only,
+# never read by any pricing/gating/selection path (same law as TS).
+DIV_BLIND_SPOT_PP = 10
+DIV_STRONG_BLIND_SPOT_PP = 15
+DIV_MIN_N_FOR_PATTERN = 3
+DIV_MIN_BLIND_SHARE = 0.5
+_WOMEN_YOUTH = re.compile(r"\b(women'?s?|ladies|female|girls|youth|juniors?|academy|reserves?)\b",
+                          re.I)
+_LEAGUE_SUBGROUP = re.compile(r"\s*[,—-]\s*(group|grp|division|div)\b[^,]*$", re.I)
+
+
+def league_family(league: Any) -> str:
+    """TS ``leagueFamily``: strip a league's sub-group so one competition is one
+    family; a women's/youth marker the strip would erase keeps the original."""
+    name = str(league or "").strip()
+    if name == "":
+        return "Unknown"
+    trimmed = _LEAGUE_SUBGROUP.sub("", name, count=1).strip()
+    if "," in trimmed:
+        trimmed = trimmed.split(",")[0].strip()
+    if trimmed == "":
+        trimmed = name
+    if _WOMEN_YOUTH.search(name) and not _WOMEN_YOUTH.search(trimmed):
+        return name
+    return trimmed
+
+
+def market_class(market_type: Any, market: Any = None) -> str:
+    """TS ``marketClass``: half prefix, then family, then "Other"."""
+    mt = str(market_type or "").lower()
+    low = str(market or "").lower()
+    is_sh = "2nd half" in low or low.startswith("2h") or mt.startswith("sh_")
+    is_fh = "1st half" in low or low.startswith("1h") or mt.startswith("fh_")
+    prefix = "2H " if is_sh else "1H " if is_fh else ""
+
+    def has(*needles: str) -> bool:
+        return any(mt.startswith(n) or n in low for n in needles)
+
+    if has("dc1x_and", "dc12_and", "dcx2_and") or "& over" in low or "& over/under" in low:
+        return f"{prefix}Combo"
+    if mt.startswith("bh_") or "both halves" in low:
+        return f"{prefix}Both Halves"
+    if mt.startswith("gb_") or "goal bounds" in low:
+        return f"{prefix}Goal Bounds"
+    if has("corner"):
+        return f"{prefix}Corners"
+    if has("shots_"):
+        return f"{prefix}Shots"
+    if mt.startswith("team_") or ("team" in low and ("over" in low or "under" in low)):
+        return f"{prefix}Team Total"
+    if mt.startswith("dc_") or "double chance" in low:
+        return f"{prefix}DC"
+    if mt.startswith("dnb_") or "draw no bet" in low:
+        return f"{prefix}DNB"
+    if mt.startswith("btts_") or "gg/ng" in low or "both teams" in low:
+        return f"{prefix}BTTS"
+    if mt.startswith("ah_") or "asian handicap" in low:
+        return f"{prefix}AH"
+    if mt.startswith("home_or_") or mt.startswith("away_or_") or " or over" in low:
+        return f"{prefix}Side-or-Over"
+    if mt.startswith("over") or mt.startswith("under") or "over/under" in low:
+        return f"{prefix}Total O/U"
+    if mt.startswith("match_result"):
+        return "1X2"
+    return "Other"
+
+
+def _finite(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _jsum(xs: Iterable[float]) -> float:
+    """Left-to-right float sum, as JS ``reduce((a, b) => a + b, 0)``. Python
+    3.12+ ``sum`` of floats is compensated (Neumaier) and rounds differently,
+    which reorders exploitability ties against the TS report."""
+    t = 0.0
+    for x in xs:
+        t += x
+    return t
+
+
+def _mean(xs: list[float]) -> Optional[float]:
+    return None if not xs else _jsum(xs) / len(xs)
+
+
+def _div_group(key: tuple, bucket: list[dict]) -> dict:
+    edges = [(c["modelProb"] - c["marketFair"]) * 100 for c in bucket]
+    abss = [abs(e) for e in edges]
+    n = len(bucket)
+    m_abs = _mean(abss)
+    return {
+        "group": list(key), "marketClass": key[0], "leagueFamily": key[1],
+        "fixtures": len({f"{c.get('home')}|{c.get('away')}" for c in bucket}),
+        "n": n, "meanEdgePp": _mean(edges), "meanAbsEdgePp": m_abs,
+        "shareOver10pp": 0 if n == 0 else sum(1 for a in abss if a > DIV_BLIND_SPOT_PP) / n,
+        "shareOver15pp": 0 if n == 0 else sum(1 for a in abss if a > DIV_STRONG_BLIND_SPOT_PP) / n,
+        "maxAbsEdgePp": max(abss) if abss else None,
+        "exploitability": n * (m_abs or 0),
+    }
+
+
+def _div_rollup(rows: list[dict], pick) -> list[dict]:
+    acc: dict[str, dict] = {}
+    for r in rows:
+        a = acc.setdefault(pick(r), {"n": 0, "edge": [], "abs": []})
+        a["n"] += r["n"]
+        if _finite(r["meanEdgePp"]):
+            a["edge"].append(r["meanEdgePp"] * r["n"])
+        if _finite(r["meanAbsEdgePp"]):
+            a["abs"].append(r["meanAbsEdgePp"] * r["n"])
+    out = []
+    for k, a in acc.items():
+        me = None if a["n"] == 0 else _jsum(a["edge"]) / a["n"]
+        ma = None if a["n"] == 0 else _jsum(a["abs"]) / a["n"]
+        out.append({"key": k, "n": a["n"], "meanEdgePp": me, "meanAbsEdgePp": ma,
+                    "exploitability": a["n"] * (ma or 0)})
+    return sorted(out, key=lambda e: -e["exploitability"])
+
+
+def build_divergence_report(candidates: Iterable[dict], *, generated_at: str,
+                            mode: str = "shadow") -> Optional[dict]:
+    """TS ``buildDivergenceReport``. ``candidates`` carry home, away, league,
+    market (label), marketType, modelProb and marketFair; a row without a finite
+    pair is counted in ``candidatesSkippedNoMarketFair``, never guessed. Mode
+    "off" -> None (the caller omits the key). The Python caller feeds the whole
+    priced pool while the TS caller feeds each fixture's top candidates, so
+    ``candidatesExamined`` is deliberately not comparable across engines."""
+    if mode == "off":
+        return None
+    examined, skipped = [], 0
+    for c in candidates or []:
+        if _finite(c.get("modelProb")) and _finite(c.get("marketFair")):
+            examined.append(c)
+        else:
+            skipped += 1
+    groups: dict[tuple, list[dict]] = {}
+    for c in examined:
+        label = str(c.get("market") or "").strip() or (c.get("marketType") if c.get("marketType") is not None else "unknown")
+        key = (market_class(c.get("marketType"), c.get("market")), league_family(c.get("league")), label)
+        groups.setdefault(key, []).append(c)
+    all_g = [_div_group(k, rows) for k, rows in groups.items()]
+    ranked = sorted(all_g, key=lambda g: -g["exploitability"])
+    blind = [r for r in ranked if r["n"] >= DIV_MIN_N_FOR_PATTERN and r["shareOver10pp"] >= DIV_MIN_BLIND_SHARE
+             and (r["meanAbsEdgePp"] or 0) > DIV_BLIND_SPOT_PP]
+    strong = [r for r in blind if (r["meanAbsEdgePp"] or 0) > DIV_STRONG_BLIND_SPOT_PP]
+    abs_edges = [abs((c["modelProb"] - c["marketFair"]) * 100) for c in examined]
+    matrix = []
+    for e in _div_rollup(all_g, lambda r: f"{r['leagueFamily']}\u0000{r['marketClass']}")[:40]:
+        fam, _, cls = e["key"].partition("\u0000")
+        matrix.append({"leagueFamily": fam, "marketClass": cls, "n": e["n"],
+                       "meanAbsEdgePp": e["meanAbsEdgePp"], "exploitability": e["exploitability"]})
+    return {
+        "mode": mode,
+        "generatedAt": generated_at,
+        "bars": {"blindSpotPp": DIV_BLIND_SPOT_PP, "strongPp": DIV_STRONG_BLIND_SPOT_PP,
+                 "minN": DIV_MIN_N_FOR_PATTERN, "minBlindShare": DIV_MIN_BLIND_SHARE},
+        "candidatesExamined": len(examined),
+        "candidatesSkippedNoMarketFair": skipped,
+        "marketGroups": len(all_g),
+        "summary": {
+            "meanAbsEdgePp": _mean(abs_edges),
+            "shareOver10pp": 0 if not abs_edges else sum(1 for a in abs_edges if a > DIV_BLIND_SPOT_PP) / len(abs_edges),
+            "shareOver15pp": 0 if not abs_edges else
+            sum(1 for a in abs_edges if a > DIV_STRONG_BLIND_SPOT_PP) / len(abs_edges),
+        },
+        "blindSpotCount": len(blind),
+        "strongBlindSpotCount": len(strong),
+        "marketGroupsRanked": ranked[:80],
+        "blindSpots": blind[:60],
+        "strongBlindSpots": strong[:30],
+        "byMarketClass": _div_rollup(all_g, lambda r: r["marketClass"]),
+        "byLeagueFamily": _div_rollup(all_g, lambda r: r["leagueFamily"])[:40],
+        "byFamilyMatrix": matrix,
+        "note": ("Divergence is evidence about the BOOK, never about the fixture. It does not enter the "
+                 "tally and does not select the seat — it has its own ranking key (exploitability). "
+                 f"Groups with n < {DIV_MIN_N_FOR_PATTERN} are reported but never tagged a pattern."),
     }
 
 

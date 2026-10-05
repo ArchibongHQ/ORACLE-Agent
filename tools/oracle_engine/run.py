@@ -410,6 +410,21 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
                                   now_utc=now_iso, inputs_hash=inputs_hash,
                                   analyst_status=ares["analystStatus"])
     slate["generatedAt"] = now_iso
+    # [2026-10-05 C] The Mispricing Report over the BROAD priced pool (gated and
+    # Under legs included). Deliberately broader than the TS caller, which feeds
+    # per-fixture top candidates (analyzeFixture returns `candidates: top`, so the
+    # TS report covers ~1k rows vs ~12k here on 10-04): do not diff the two reports
+    # row-for-row. Report-only: built after the board is decided and read by
+    # nothing that prices or selects.
+    # ORACLE_DIVERGENCE tri-state as TS (unrecognised -> shadow; off -> no key).
+    div_mode = (os.environ.get("ORACLE_DIVERGENCE") or "").strip().lower()
+    div = report.build_divergence_report(
+        ({"home": c.get("home"), "away": c.get("away"), "league": c.get("league"), "market": c.get("label"),
+          "marketType": c.get("market_type"), "modelProb": c.get("p_model"), "marketFair": c.get("q_fair")}
+         for c in pool),
+        generated_at=now_iso, mode=div_mode if div_mode in ("on", "shadow", "off") else "shadow")
+    if div is not None:
+        slate["divergenceReport"] = div
     # analyst census rides vetoCensus under its own key (vetoCensus is schema-open)
     slate.setdefault("vetoCensus", {})["analyst"] = {
         "total": len(ares["vetoCensus"]), "vetoes": ares["vetoCensus"], "downgraded": ares["downgraded"],

@@ -27,10 +27,14 @@
  *
  *  WHAT IT READS
  *  -------------
- *  The BROAD priced set — every candidate the engine priced, whether it was
- *  subsequently gated, vetoed or seated. Filtering to the board first would hide
- *  the very markets the engine declines to ship, which is where a book's
- *  structural blind spots live.
+ *  Whatever candidate rows the caller feeds it — currently each fixture's top
+ *  candidates (`analyzeFixture` returns `candidates: top`), NOT literally every
+ *  row the engine priced. Filtering to the board first would hide the very
+ *  markets the engine declines to ship, which is where a book's structural
+ *  blind spots live — hence top-candidates rather than board-only. The Python
+ *  engine's port (`tools/oracle_engine/report.py:build_divergence_report`) feeds
+ *  the whole priced pool instead, so the two reports' row counts are
+ *  deliberately NOT comparable; do not diff them row-for-row.
  *
  *  MODES (ORACLE_DIVERGENCE — house tri-state law):
  *    "shadow"  (DEFAULT) compute + attach to the artifact; ranks nothing.

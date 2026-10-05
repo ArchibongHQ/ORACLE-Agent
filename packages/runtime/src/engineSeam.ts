@@ -113,8 +113,8 @@ export interface EngineInputsFile {
   /** sha256 of the sidecar bytes, so a slate can name the exact capture it
    *  read — the reproducibility anchor for the golden replay. */
   sidecarSha256?: string;
-  /** [2026-10-04 F] Settled calibration-ledger count. Python's S6 stakes a
-   *  pivot at 0.25% until this reaches 50; absent, it assumed 0 forever. */
+  /** [2026-10-04 F] Settled PIVOT count in the calibration ledger (see
+   *  `readLedgerN`). Python's S6 stakes a pivot at 0.25% until this reaches 50. */
   ledgerN?: number;
 }
 
@@ -152,7 +152,15 @@ export function buildEngineInputs(
  *  resolve job writes (MemoryAdapter key `oracle_v2026_ledger` under
  *  `<root>/.tmp/oracle-store`). win/loss/push only. Fail-open: absent or
  *  malformed => undefined, so the inputs file omits it (Python defaults to 0)
- *  rather than stating a count nobody measured. */
+ *  rather than stating a count nobody measured.
+ *
+ *  [2026-10-05 B] Python reads `ledgerN` ONLY for the S6 pivot gate ("0.25%
+ *  until the shadow ledger carries n ≥ 50", staking.py / selectionV3.ts), so n
+ *  is the settled PIVOT population — rows carrying a non-empty `pivotedFrom`.
+ *  Counting every settled bet unlocked full quarter-Kelly on pivots once 50
+ *  unrelated DNB/Over rows settled, with no pivot ever measured. The resolve
+ *  job does not stamp `pivotedFrom` today, so this is 0 (pivots stay at 0.25%,
+ *  the same as the TS engine's hard-coded `ledgerN: 0`) until it does. */
 export function readLedgerN(root: string): number | undefined {
   const f = join(root, ".tmp", "oracle-store", "oracle_v2026_ledger.json");
   if (!existsSync(f)) return undefined;
@@ -160,8 +168,10 @@ export function readLedgerN(root: string): number | undefined {
     const rows = JSON.parse(readFileSync(f, "utf8")) as unknown;
     if (!Array.isArray(rows)) return undefined;
     return rows.filter((r) => {
-      const o = (r as { outcome?: unknown } | null)?.outcome;
-      return o === "win" || o === "loss" || o === "push";
+      const rec = r as { outcome?: unknown; pivotedFrom?: unknown } | null;
+      const o = rec?.outcome;
+      const settled = o === "win" || o === "loss" || o === "push";
+      return settled && typeof rec?.pivotedFrom === "string" && rec.pivotedFrom !== "";
     }).length;
   } catch {
     return undefined;
