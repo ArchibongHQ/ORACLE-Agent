@@ -87,7 +87,7 @@ import argparse
 import json
 import math
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
@@ -1009,6 +1009,25 @@ def to_ledger_row(sl: SettledLeg, date: str) -> dict:
 
 # ── orchestration ──────────────────────────────────────────────────────────────
 
+def _orient_to_leg(res: Optional[FixtureResult], leg: Leg) -> Optional[FixtureResult]:
+    """A pair-key hit ignores home/away order; flip the numbers when the source lists
+    the teams the other way round so a "Home" market is never graded on away goals."""
+    if res is None or _norm(res.home) == _norm(leg.home):
+        return res
+    return replace(
+        res,
+        home=res.away,
+        away=res.home,
+        home_goals=res.away_goals,
+        away_goals=res.home_goals,
+        home_goals_ht=res.away_goals_ht,
+        away_goals_ht=res.home_goals_ht,
+        corners=res.corners[::-1] if res.corners else None,
+        shots_on_target=res.shots_on_target[::-1] if res.shots_on_target else None,
+        matched_by=res.matched_by + "+swapped",
+    )
+
+
 def settle_payload(
     payload: dict,
     date: str,
@@ -1038,7 +1057,8 @@ def settle_payload(
         if l.event_id:
             res = results.get(str(l.event_id))
         if res is None:
-            res = results.get(_pair_key(l.home, l.away))
+            res = results.get(f"p:{_pair_key(l.home, l.away)}")
+        res = _orient_to_leg(res, l)
         quote = closing_quote_for_target(
             {"eventId": l.event_id, "home": l.home, "away": l.away,
              "kickoffUtc": l.kickoff_utc, "marketType": l.market_type},
