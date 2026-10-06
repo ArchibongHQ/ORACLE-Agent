@@ -3,8 +3,8 @@
 The renderer (`packages/runtime/scripts/render_top39_html.py`) is a script, not
 a package, so this test loads it by path. It renders a SYNTHETIC artifact —
 small, fast, and shaped like the real payload — asserting the Phase 7 sections
-exist; byte-identical rendering on real data is verified manually per release
-(two renders of the golden replay differ only in the generation stamp).
+exist; identical rendering on real data is verified manually per release
+(two renders of the golden replay differ only in the date stamp).
 """
 from __future__ import annotations
 

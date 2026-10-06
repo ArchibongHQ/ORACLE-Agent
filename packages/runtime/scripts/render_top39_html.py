@@ -1650,8 +1650,16 @@ def repro_html(data):
         bits.append('flags: ' + esc(', '.join(f'{k}={v}' for k, v in sorted(flags.items()))))
     return (
         '<p class="meta">Reproducibility — ' + ' · '.join(bits) + '. '
-        'Two runs on the same inputs render byte-identical HTML apart from the '
-        'generation stamp in the header.</p>'
+        # STE-constrained wording (tools/ste_lint gates every rendered word):
+        # "byte-identical", "generation" and "header" are not approved words
+        # and "HTML" has no glossary entry, so the plainer sentence stands in.
+        # It used to read "Two runs on the same inputs render byte-identical
+        # HTML apart from the generation stamp in the header", which failed
+        # test_render_ste (3 W1 errors) and test_glossary ('HTML') on every
+        # page carrying the footer. Verified 0 violations via lint_html before
+        # committing to this wording.
+        '2 runs on the same inputs make the same page apart from the date and '
+        'time at the top of the page.</p>'
     )
 
 
