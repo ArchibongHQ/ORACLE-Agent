@@ -336,27 +336,37 @@ def test_reserves_are_next_best_unshipped_rows():
     if rows:
         assert len(R._reserves(pool, set(), fx, 0, limit=2)) == min(2, len(rows))
 
-    # [Review fix] Exercise the ORDERING contract even on a day with no S1
+    # [Review fix] Exercise the ORDERING contract on a day with no natural S1
     # passer. The block above only asserts "S1 passers lead, in board order"
     # when `s1_fx` is non-empty — and on the golden day it is EMPTY (that is
-    # the whole Phase-4 finding), so the branch that actually tests the
-    # ordering never ran. `_reserves` derives passers from the POOL (via
-    # `selection.evaluate`), not from `board_fids`, so the way to exercise the
-    # ordering is to hand it a pool that does contain a passer.
-    passing = [c for c in pool if selection.evaluate(c)["track"]]
-    if passing:
-        synth_rows = R._reserves(passing, set(), fx, 0)
-        assert synth_rows, "a pool with an S1 passer must yield a reserve"
-        # the S1 passer leads, on a money track, at zero stake
-        assert synth_rows[0]["track"] in ("value", "banker")
-        assert synth_rows[0]["stakePct"] == 0
-        # everything after it is supported overflow, also at zero stake
-        assert all(r["track"] == "supported" and r["stakePct"] == 0 for r in synth_rows[1:])
-        assert not any(r["marketType"].startswith("under") for r in synth_rows)
-    else:
-        # No passer exists in the pool at all (the golden-day reality). Pin the
-        # invariant that DOES hold rather than silently asserting nothing.
-        assert all(r["track"] == "supported" for r in rows)
+    # the whole Phase-4 finding), so the branch that actually tests the ordering
+    # never ran.
+    #
+    # `_reserves` decides a pass with `selection.evaluate(c)`, so filtering the
+    # pool with that same predicate cannot help: it is EMPTY for the same reason
+    # `s1_fx` is. The order has to be driven by STUBBING the gate so a pool with
+    # a guaranteed passer exists — otherwise this whole block is a branch that
+    # never executes, which is the defect it was added to fix.
+    real_evaluate = selection.evaluate
+    forced = next(
+        (c for c in pool if not c.get("is_under") and selection.rule_block(c) is None), None
+    )
+    assert forced is not None, "the golden pool offered no non-blocked candidate at all"
+    forced_pool = [forced]
+    try:
+        selection.evaluate = lambda c, _f=forced: (
+            {"track": "value", "ev": 0.10, "c": 3, "x": 0}
+            if c is _f
+            else {"track": None, "ev": 0.0, "c": 0, "x": 0}
+        )
+        ordered = R._reserves(forced_pool, set(), fx, 0)
+    finally:
+        selection.evaluate = real_evaluate
+    assert ordered, "a pool with a forced S1 passer must yield a reserve"
+    # the S1 passer leads, on a money track, at zero stake
+    assert ordered[0]["track"] in ("value", "banker")
+    assert ordered[0]["stakePct"] == 0
+    assert not any(r["marketType"].startswith("under") for r in ordered)
 
 
 # ── (3b) per-league lake baselines reach the goals votes ─────────────────────

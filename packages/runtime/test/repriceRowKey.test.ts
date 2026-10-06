@@ -131,12 +131,21 @@ describe("repriceRowKey — the join must not delete rows", () => {
       eventId: "sr:2",
     };
     expect(repriceRowKey(senior)).not.toBe(repriceRowKey(u21));
-    // with neither, the pair cannot separate them — that is why eventId is first
-    expect(
-      repriceRowKey({ home: "Montenegro", away: "Armenia", market: "X", marketType: "over25" })
-    ).toBe(
-      repriceRowKey({ home: "Montenegro", away: "Armenia", market: "X", marketType: "over25" })
-    );
+    // With NEITHER, the key is the explicit fixture-pair form — asserted against
+    // the literal so the test discriminates. (Comparing two identical object
+    // literals, as this used to, could only fail if the function were
+    // nondeterministic, which is not a property of the key.)
+    const pairKey = repriceRowKey({
+      home: "Montenegro",
+      away: "Armenia",
+      market: "X",
+      marketType: "over25",
+    });
+    expect(pairKey).toBe("Montenegro|Armenia|X|over25");
+    // ...and that pair-keyed form is NOT what the eventId-bearing rows produce,
+    // which is the whole reason eventId is read first.
+    expect(pairKey).not.toBe(repriceRowKey(senior));
+    expect(pairKey).not.toBe(repriceRowKey(u21));
   });
 
   it("the merge is LOSSLESS for a whole board of eventId-less rows", () => {

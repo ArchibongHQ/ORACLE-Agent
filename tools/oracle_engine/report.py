@@ -1165,6 +1165,10 @@ def _slate_row(r: dict, fx: dict, *, supported: bool) -> dict:
     out["lamStats"] = r.get("lamStats")
     out["tiltPct"] = r.get("tiltPct")
     out["fitResidual"] = _num(r.get("fitResidual"))
+    # The recorded fit failure, if any. Absent on the overwhelming majority of
+    # rows; present when `core.fit_market_lambdas` raised, so a bug in the fit
+    # is visible on the row rather than indistinguishable from a thin book.
+    out["lambdaFitError"] = r.get("lambdaFitError")
     return out
 
 

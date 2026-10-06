@@ -2196,25 +2196,32 @@ def main():
             # codes, and the statement that the Supported legs sit on none of
             # the others, are unchanged.
             #
-            # [Review fix] These headings are pinned verbatim by
+            # [Review fix] The heading names the slips that are ACTUALLY ON THE PAGE.
+            # It used to say "and Lean" whenever the SUPPORTED card rendered,
+            # which on a slate carrying a lean omission and no lean code
+            # advertised a sixth slip that was never rendered.
+            #
+            # These headings are also pinned verbatim by
             # test_fifth_slip_card_is_supported_and_stays_off_the_full_board and
-            # test_old_shape_slate_renders_without_supported_or_analyst, so the
-            # Phase 6 rename below CHANGED THE PINNED STRING and broke the first
-            # test. The pin is the valuable part (it is what stops the rendered
-            # set drifting from the delivered set), so the fix is to keep the
-            # asserted substring intact and say "Lean" in the note paragraph
-            # rather than in the heading. A heading is a LABEL, on which only
-            # the word rules run, so the spelled-out number there never reached
-            # N1 anyway.
+            # test_old_shape_slate_renders_without_supported_or_analyst. The
+            # Phase 6 rename ("four codes plus Supported and Lean") changed the
+            # pinned string and broke the first test; the heading was relabelled
+            # to "the Supported and Lean slips" and the pin re-pointed at it in
+            # the same commit. A heading is a LABEL, on which only the word rules
+            # run, so the spelled-out number there never reached N1 anyway.
             + (
-                '<h2>Booking slips — four codes plus the Supported and Lean slips</h2>'
-                '<p class="slip-note">R2 fixes the board set at 4: Full Board, '
+                (
+                    '<h2>Booking slips — four codes plus the Supported and Lean slips</h2>'
+                    if lean_card_rendered
+                    else '<h2>Booking slips — four codes plus the Supported slip</h2>'
+                )
+                + '<p class="slip-note">R2 fixes the board set at 4: Full Board, '
                 'Goals Only, DC Only and the ACCA Builder. The Supported code carries only '
                 'the rows with green flags and no price edge (stake 0%). None of its legs are on '
                 'the other 4 codes. '
                 + (
                     'The Lean code carries near-zero-EV rows (stake 0%, for review only). '
-                    if _lean_code is not None or LEAN_SLIP_KIND in _omit_by_kind
+                    if lean_card_rendered
                     else ''
                 )
                 if supported_card_rendered

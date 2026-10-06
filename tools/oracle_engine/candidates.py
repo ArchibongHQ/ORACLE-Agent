@@ -473,6 +473,12 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
         "lamStats": model.get("lamStats"),
         "tiltPct": model.get("tiltPct"),
         "fitResidual": model.get("fitResidual"),
+        # The fit-failure mark (see oracle_indep_model._apply_market_base). It
+        # rides the row too: a bug inside the fit and a genuinely thin book both
+        # land on `lambdaBase: "stats"`, and without this the row cannot tell
+        # them apart in the delivered artifact — which is the whole point of
+        # recording it.
+        "lambdaFitError": model.get("lambdaFitError"),
     }
     sample_n = _sample_n(ev_e)
     ns = [v for v in sample_n.values() if v]

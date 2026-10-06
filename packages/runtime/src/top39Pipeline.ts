@@ -1572,13 +1572,40 @@ export async function runTop39Pipeline(
     // is how the `undefined`/`null` bug above deleted the whole board with an
     // empty `dropped` list — invisible in the artifact. Fail loudly instead:
     // a board cannot ship silently smaller than the re-price measured.
-    const expectedKept = boardRows.length - repriceCensus.dropped.length;
-    if (repricedRows.length !== expectedKept) {
+    // Every BOARD row must be accounted for: either it survived, or its key is one
+    // the re-price actually dropped. Counted over ROWS, not keys — comparing
+    // `boardRows.length - dropped.length` against the merged count mixed two
+    // populations and would have aborted delivery on a key COLLISION (two
+    // same-named fixtures), which is a data problem, not the join failure this
+    // guard exists to catch.
+    //
+    // A drop record always carries an eventId (rows without one are kept and
+    // flagged `repriceSkipped`, never dropped), so its key is reconstructible.
+    const droppedKeys = new Set(
+      repriceCensus.dropped.map((d) =>
+        rowKeyOf({ eventId: d.eventId, market: d.market, marketType: d.marketType })
+      )
+    );
+    const droppedBoardRows = boardRows.filter((c) => droppedKeys.has(rowKeyOf(c))).length;
+    const expectedSurvivors = boardRows.length - droppedBoardRows;
+    if (repricedRows.length !== expectedSurvivors) {
       throw new Error(
         `[pipeline] REPRICE join lost rows: ${boardRows.length} board rows, ` +
-          `${repriceCensus.dropped.length} measured drop(s) ⇒ expected ${expectedKept} ` +
-          `kept, merged ${repricedRows.length}. The re-price join key does not ` +
-          `round-trip; refusing to ship a silently truncated board.`
+          `${droppedBoardRows} matched a measured drop ⇒ expected ` +
+          `${expectedSurvivors} survivors, merged ${repricedRows.length}. ` +
+          `The re-price join key does not round-trip; refusing to ship a ` +
+          `silently truncated board.`
+      );
+    }
+    // A key collision would hand two different fixtures ONE row's live price.
+    // It cannot truncate the board (so it must not abort delivery), but it is
+    // never correct, so it is loud rather than silent.
+    if (kept.size !== repriced.rows.length) {
+      throw new Error(
+        `[pipeline] REPRICE join key COLLISION: ${repriced.rows.length} re-priced ` +
+          `rows collapse to ${kept.size} distinct keys. Two fixtures share a ` +
+          `market label and have no eventId to separate them, so one would ` +
+          `inherit the other's live price. Give them eventIds (R13).`
       );
     }
     // The repriced set IS the board from here on: a row that cannot be booked
@@ -1820,6 +1847,21 @@ export async function runTop39Pipeline(
     ...(slate.nullMapCensus ? { nullMapCensus: slate.nullMapCensus } : {}),
     ...(slate.candidateCensus ? { candidateCensus: slate.candidateCensus } : {}),
     ...(slate.boardPolicyCensus ? { boardPolicyCensus: slate.boardPolicyCensus } : {}),
+    // [review fix] The fitted calibration table this run applied, so the Phase 7
+    // reproducibility footer can name the fit WITHOUT reading
+    // `tools/oracle_engine/fixtures/calibration_k.json` off the render box —
+    // that file is absent in some checkouts and may hold a different fit than
+    // the one this board was built with, either of which breaks the
+    // byte-identical-render property the footer asserts.
+    //
+    // THIS PASS-THROUGH IS LOAD-BEARING AND WAS MISSING. The renderer reads
+    // `.tmp/top39_final_{date}.json` — the TS payload built HERE — not the engine
+    // slate. Every engine-owned key reaches the renderer only by being named
+    // here, so stamping `slate["calibrationFit"]` in run.py was not enough: the
+    // footer would have read `not stamped` on every run, in every mode, and the
+    // unit test passed only because it called `repro_html()` with a hand-built
+    // dict. Absent when ORACLE_CALIBRATION is off — the honest "no fit applied".
+    ...(slate.calibrationFit ? { calibrationFit: slate.calibrationFit } : {}),
     tailGuardedRows: slate.tailGuardedRows ?? 0,
     fixtureReports: slate.fixtureReports ?? [],
     gapManifest: slate.gapManifest ?? [],

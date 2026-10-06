@@ -824,6 +824,10 @@ function directionOfMarketType(mt: string, label: string): SlipDirection {
   // them. That is an owner-visible call on an approved rule, so it is recorded
   // here rather than made silently. Pinned by
   // `test/slipPolicy.test.ts > Phase 6 — directionOf`.
+  //
+  // TODO(OWNER): settle the DC∧Over direction. Until then `side` stands and the
+  // test above pins it, so changing the reading means editing that test
+  // deliberately rather than tripping a guard by accident.
   if (mt.startsWith("dc") || mt.startsWith("sh_dc")) return "side"; // 1X / 12 / X2
   if (mt.startsWith("dnb")) return mt.endsWith("away") ? "away" : "home";
   if (mt.startsWith("ah_")) return mt.includes("_away_") ? "away" : "home";

@@ -289,6 +289,10 @@
           "description": "[Phase 7 §4] The market-fit residual (rejected above 0.005). Optional.",
           "type": ["number", "null"]
         },
+        "lambdaFitError": {
+          "description": "Set only when `core.fit_market_lambdas` RAISED while fitting this row's lambdas, so the row records the exception type and message. Without it a bug in the fit is indistinguishable from a legitimately thin book: both fall back to `lambdaBase: \"stats\"`. Absent ⇒ no failure occurred. Optional; never present on a successful fit.",
+          "type": ["string", "null"]
+        },
         "liveOdds": {
           "description": "[Phase 7 §4] The live price at re-price time (TS pipeline stamps it; the Python engine leaves it null). Optional.",
           "type": ["number", "null"]

@@ -35,13 +35,13 @@ manifest being updated):
 - pivot:              ebf33f73875c9a08
 - selection:          e7af7310b2227ac9
 - staking:            124c488ca5e77fb1
-- report:             1d8dc2b3b12a6ce9
+- report:             adaf8c9729ff0e9c
 - doctrine:           467e152a222891ad
 - shadow_fields:      08ddcf8a602f7623
 - analyst:             495e8b1dd14aaf95
 - audit:               17c8a57def6be632
 - market_map:          7bbd8ab25bed72dd
-- candidates:          8565239fe95f2188
+- candidates:          003d0135d08aac6b
 - run:                 6fe4454eef3ff7d1
 
 Changelog (post-merge edits reflected above):
@@ -87,11 +87,25 @@ Changelog (post-merge edits reflected above):
   `run.py` additionally stamps `slate["calibrationFit"]` (the fitted `k` table
   actually applied, gated by `ORACLE_CALIBRATION=on`) so the Phase 7
   reproducibility footer can name the fit from the artifact instead of reading
-  `fixtures/calibration_k.json` off the render box — a file absent in some
-  checkouts and possibly a different fit than the run used, either of which
-  broke the byte-identical render the footer asserts. Declared in
+  the fitted table off the render box — a file absent in some checkouts and
+  possibly a different fit than the run used, either of which broke the
+  byte-identical render the footer asserts. Declared in
   `contract/slate.schema.json`. REPORTING ONLY: no stake is scaled by `k`
   (`test_the_stake_is_not_scaled_by_the_calibration` still guards that).
+
+  NOTE — the payload pass-through is load-bearing and was missed the first
+  time. The renderer reads `.tmp/top39_final_{date}.json` (the TS payload built
+  in `top39Pipeline.ts`), NOT the engine slate, and every engine-owned key
+  reaches it only by being named in that payload. Stamping the slate alone left
+  the footer reading "not stamped" on every run, and the unit test missed it
+  because it called `repro_html()` with a hand-built dict. The key is now
+  forwarded in the payload alongside the other report-only panels.
+
+  `lambdaFitError` (defect 4) rides the ROW, not just `analysis["model"]`: it is
+  stamped by `candidates.build_fixture` and read back by `report._slate_row`,
+  and declared in `contract/slate.schema.json`. Without that it stopped at the
+  intermediate mapping and was on no delivered row — which is exactly the
+  invisibility the change was made to remove.
 
 - 2026-10-05 (plan **Phase 7** — "report and HTML", defects **R9/R10/R13**;
   `report` hash moves; `run` + `backtest` move outside the lock).

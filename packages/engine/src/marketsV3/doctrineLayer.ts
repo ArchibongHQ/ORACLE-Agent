@@ -48,6 +48,15 @@ const INTER_RE = /world cup|euro|nations league|international|qualifying/i;
 
 /** Structural view of a fixture — intentionally minimal so the layer stays
  *  decoupled from the engine's richer type (no import cycle). */
+/** `src` prefixes that mean "this xG row was derived from the goals data".
+ *  Mirrors `tools/oracle_engine/xg_source.py::PROXY_XG_SRC_PREFIXES`, which is
+ *  the Python authority for the same rule.
+ *
+ *  [review fix] Declared ABOVE the `isProxyXgSide` docstring, not between it and
+ *  the function — it used to sit there, which orphaned that docstring onto this
+ *  constant and left the one function it documents undocumented. */
+const PROXY_XG_SRC_PREFIXES = ["gismo-proxy", "proxy"] as const;
+
 /** [2026-10-03 B4] True only for an event-level xG side that is NOT the
  *  scraper's goals proxy. A `gismo-proxy*` row is a deterministic function of
  *  the same season goals the DC λ already uses, so blending it double-counts
@@ -56,11 +65,6 @@ const INTER_RE = /world cup|euro|nations league|international|qualifying/i;
  *  `src` stays real: legacy/test producers predate the tag.
  *  [2026-10-03 review] Moved here from oracleBetMarketEngine (which re-exports
  *  it) so this dependency-free module can use it without an import cycle. */
-/** `src` prefixes that mean "this xG row was derived from the goals data".
- *  Mirrors `tools/oracle_engine/xg_source.py::PROXY_XG_SRC_PREFIXES`, which is
- *  the Python authority for the same rule. */
-const PROXY_XG_SRC_PREFIXES = ["gismo-proxy", "proxy"] as const;
-
 export function isProxyXgSide(side: { src?: string } | null | undefined): boolean {
   // [review fix] Case-insensitive, and matching the `proxy*` family as well as
   // `gismo-proxy*`. This used to be `startsWith("gismo-proxy")` with no case

@@ -105,6 +105,10 @@ export interface EngineSlateStamp {
   engineFallback?: "ts";
   /** "<cause>: <detail truncated to 300>". */
   engineFallbackCause?: string;
+  /** The fitted calibration table this run applied (gated by
+   *  ORACLE_CALIBRATION=on; absent otherwise). Read through by the TS payload
+   *  so the Phase 7 reproducibility footer can name the fit. */
+  calibrationFit?: Record<string, unknown>;
 }
 
 /** The slate every caller receives, whichever engine decided it. */
