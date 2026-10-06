@@ -31,6 +31,13 @@ export interface RepriceRow {
   /** Display label, e.g. "Over 2.5 Goals" — bound via mapMarket. */
   market?: string | null;
   marketType?: string | null;
+  /** Fixture names. NOT read by the re-price itself — they ride the row so the
+   *  CALLER can build a collision-free join key. Two different fixtures can
+   *  carry the same market label (the golden board has four rows reading
+   *  "Goal Bounds - Away 1-3"), so `eventId|market|marketType` alone is not a
+   *  row identity on any board where eventId is absent. */
+  home?: string | null;
+  away?: string | null;
   /** Scrape price. */
   odds?: number | null;
   /** Shipped probability (engine convention: P(win ∪ push)). */
@@ -79,7 +86,11 @@ export interface RepriceDeps {
     odds?: number | null;
     bookOdds?: number | null;
   }) => number | null;
-  /** True when this marketType can push (DNB, whole/quarter AH + totals). */
+  /** True when this marketType can push (DNB, whole/quarter AH + totals).
+   *  GATES the push-share recovery below: without it an outright market whose
+   *  shipped EV merely sits below `p·odds − 1` would have a positive π
+   *  fabricated out of the EV gap and be judged on a push-aware EV it has no
+   *  push on — understating its EV and dropping a row the floor would keep. */
   isPushCapableMarketType: (marketType: string) => boolean;
   resolveLive: (
     liveData: unknown,
@@ -210,15 +221,22 @@ export async function repriceBoardRows(
       // recovered from the shipped (p, ev, odds) triple — the same identity
       // the slip path uses. Judging a push-capable leg on outright EV here
       // would overstate it by π·(live−1) and keep legs the floor should drop.
-      const pi =
-        num(r.pPush) ??
-        deps.pushProbOf({
-          marketType: r.marketType ?? null,
-          pShip: p,
-          evShip: num(r.evShip),
-          ev: num(r.ev),
-          odds: scrape,
-        });
+      // RECOVERY IS GATED ON PUSH CAPABILITY (the dep that was declared but
+      // unread until now): π recovered on a market that cannot push is a
+      // fabrication, not a measurement — the EV gap alone would imply a
+      // positive share and quietly depress the outright EV it is judged on.
+      const mt = String(r.marketType ?? "");
+      const canPush = mt !== "" && deps.isPushCapableMarketType(mt);
+      const pi = canPush
+        ? (num(r.pPush) ??
+          deps.pushProbOf({
+            marketType: r.marketType ?? null,
+            pShip: p,
+            evShip: num(r.evShip),
+            ev: num(r.ev),
+            odds: scrape,
+          }))
+        : null;
       evLive = deps.pushAwareEv(p, pi, liveOdds);
     }
     if (floored && scrape != null && evLive != null) {

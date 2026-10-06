@@ -617,6 +617,22 @@ def analyze_fixture(ev: dict, now: datetime, keep_vetoed: bool = False) -> dict 
                         # market mode reports "stats" and gets the 0.15 cap,
                         # not the requested mode's 0.25.
                         "lambdaBase": lams.get("lambdaBase"),
+                        # [Review fix] The other four Phase-2 diagnostics ride
+                        # here too. Only `lambdaBase` was forwarded, so
+                        # candidates.py never saw the market-fitted pair, the
+                        # stats pair, the capped tilt or the fit residual — and
+                        # report._slate_row read all four off `r["fixture"]`,
+                        # which is the RAW sidecar event and carries none of
+                        # them. Every one was therefore always None on the row,
+                        # the Phase 7 price panel's lambda branch could never
+                        # fire, and SOURCE_MANIFEST.md's claim that these keys
+                        # ship was false. Forwarded (not re-derived) for the
+                        # same reason as `lambdaBase` above.
+                        "lamMarket": lams.get("lamMarket"),
+                        "lamStats": lams.get("lamStats"),
+                        "tiltPct": lams.get("tiltPct"),
+                        "fitResidual": lams.get("fitResidual"),
+                        "lambdaFitError": lams.get("lambdaFitError"),
                         "hasRealXg": bool(lams["has_real_xg"])}
     return out
 

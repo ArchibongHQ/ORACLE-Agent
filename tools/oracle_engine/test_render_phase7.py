@@ -65,7 +65,75 @@ def _artifact() -> dict:
                                   "evModel": 0.189}],
                        "omissions": ["lean: fewer than 3 bookable rows"]},
         "selectionV3Census": {"nearMisses": []},
+        "calibrationFit": {"fit_date": "2026-10-05", "global": {"k": 0.0, "n": 134}},
     }
+
+
+# ── [Phase 7 §5] the slate-checks banner ──────────────────────────────────────
+def test_sanity_banner_states_trips_drops_and_stale_prices():
+    r = _renderer()
+    art = _artifact()
+    art["sanityGates"] = {"capRate": 0.1, "capRateTripped": False,
+                          "directionSkew": 0.78, "directionSkewTripped": True,
+                          "skewTightenC": 3, "majoritySide": "over",
+                          "action": "flag", "notes": ["one-sided skew"]}
+    art["repriceCensus"] = {"checked": 3, "kept": 2,
+                            "dropped": [{"market": "Over 2.5", "reason": "below floor"}],
+                            "fetchFailed": [{"eventId": "e1"}], "skipped": 0}
+    html = r.sanity_html(art)
+    assert "TRIPPED (majority side needs C ≥ 3)" in html
+    assert "within limit" in html                      # cap rate did not trip
+    assert "one-sided skew" in html                    # notes ride through
+    assert "live re-price: checked 3, kept 2, dropped 1" in html
+    assert "dropped at re-price: Over 2.5 (below floor)" in html
+    assert "price stale on 1" in html
+
+
+def test_sanity_banner_reads_the_threshold_from_the_artifact_not_a_literal():
+    """The threshold used to be hardcoded "C ≥ 3" here. Raising the engine
+    constant must change the page, and an UNSTAMPED threshold must not invent
+    a number."""
+    r = _renderer()
+    art = _artifact()
+    art["sanityGates"] = {"directionSkew": 0.8, "directionSkewTripped": True,
+                          "skewTightenC": 5}
+    assert "C ≥ 5" in r.sanity_html(art)
+    art["sanityGates"] = {"directionSkew": 0.8, "directionSkewTripped": True}
+    unstamped = r.sanity_html(art)
+    assert "TRIPPED" in unstamped
+    assert "C ≥ 3" not in unstamped
+    assert "not stamped" in unstamped
+
+
+def test_absent_banner_keys_read_as_not_measured_never_all_clear():
+    r = _renderer()
+    # nothing stamped at all -> no section (an absent banner is not an all-clear)
+    assert r.sanity_html({}) == ""
+    assert r.sanity_html({"sanityGates": {}, "repriceCensus": {}}) == ""
+    # gates absent, census present -> say the gates were not measured
+    assert "sanity gates not measured on this run" in r.sanity_html(
+        {"repriceCensus": {"checked": 0, "kept": 0, "dropped": [], "fetchFailed": []}})
+    # a stamp present but carrying no numbers reads as not measured, not as 0.0
+    stamped = r.sanity_html({"sanityGates": {"majoritySide": "over", "action": "ok"}})
+    assert "direction skew not measured" in stamped
+    assert "cap rate not measured" in stamped
+
+
+# ── [Phase 7 §8] the reproducibility footer ──────────────────────────────────
+def test_repro_footer_never_guesses_a_missing_stamp():
+    r = _renderer()
+    html = r.repro_html({"date": "2026-10-02"})
+    assert "artifact date: 2026-10-02" in html
+    assert "analysis version: not stamped" in html
+    assert "calibration fit: not stamped" in html
+    # and it is deterministic: no read off the render box
+    assert r.repro_html({"date": "2026-10-02"}) == html
+
+
+def test_repro_footer_reads_the_calibration_fit_from_the_artifact():
+    r = _renderer()
+    html = r.repro_html(_artifact())
+    assert "calibration fit: 2026-10-05 (global k=0.0, n=134)" in html
 
 
 def test_evidence_strip_renders_for_against_and_abstained_votes():
@@ -100,11 +168,20 @@ def test_tally_block_votes_match_the_gate_tally():
     assert abst == ["news"]
 
 
-def test_display_name_only_fires_on_collision():
-    # Tested at the engine layer (test_report.py); the renderer keys every
-    # card by eventId (row_key) so a name collision cannot cross-wire rows.
+def test_row_key_separates_two_fixtures_sharing_a_market():
+    """`row_key` is the renderer's row identity — the reason a name collision
+    cannot cross-wire rows. `report.display_name` itself is tested at the engine
+    layer (test_report.py); this test was previously NAMED for it while only
+    asserting that `row_key` is deterministic, which any function satisfies.
+    """
     r = _renderer()
+    # same eventId + same everything -> same row (the only self-comparison here)
     assert r.row_key({"eventId": "sr:1", "home": "A", "away": "B", "market": "X"}) == \
         r.row_key({"eventId": "sr:1", "home": "A", "away": "B", "market": "X"})
+    # different eventId, identical fixture + market -> DIFFERENT rows: this is
+    # the R13 case (a senior and a U21 "Montenegro v Armenia")
+    assert r.row_key({"eventId": "sr:1", "home": "A", "away": "B", "market": "X"}) != \
+        r.row_key({"eventId": "sr:2", "home": "A", "away": "B", "market": "X"})
+    # no eventId at all -> the team pair still separates them
     assert r.row_key({"home": "A", "away": "B", "market": "X"}) != \
         r.row_key({"home": "A", "away": "C", "market": "X"})

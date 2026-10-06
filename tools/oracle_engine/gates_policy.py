@@ -650,6 +650,11 @@ def slate_sanity(candidates: list[dict], capped_count: int) -> dict:
     return {
         "capRate": cap_rate, "capRateTripped": cap_rate > SLATE_CAP_RATE_MAX + _EPS,
         "directionSkew": skew, "directionSkewTripped": skew_tripped,
+        # The corroboration floor the skew action applies, stamped rather than
+        # left to the consumer. The Phase 7 renderer used to hardcode "C ≥ 3"
+        # in its banner, so raising this constant would have left the page
+        # asserting a threshold the engine no longer applies.
+        "skewTightenC": SLATE_SKEW_TIGHTEN_C,
         "majoritySide": majority,
         "action": "flag" if skew_tripped else "ok",
         "notes": notes,

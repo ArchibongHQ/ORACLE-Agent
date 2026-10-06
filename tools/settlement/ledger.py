@@ -67,7 +67,7 @@ ENGINE_LEDGER = REPO_ROOT / ".tmp" / "oracle_engine" / "oracle_settlement.json"
 
 #: Where the reporting module reads ledgers from. `settlement.FILES` is the
 #: authority; this is a convenience alias for callers that just want "the live
-#: one".
+#: one". The write-back CLI defaults to it, so the alias has its intended caller.
 LIVE_LEDGER = ENGINE_LEDGER
 
 

@@ -25,6 +25,11 @@ import {
   buildBookingCodes,
   buildSlipPolicy,
   DC_ONLY_INCLUDES_SECOND_HALF,
+  directionOf,
+  isLeanRow,
+  isPushCapableMarketType,
+  LEAN_MIN_EV,
+  pushProbOf,
   type SlipRow,
   selectAccaLegs,
 } from "../src/slipPolicy.js";
@@ -55,6 +60,197 @@ const row = (over: Partial<SlipRow> = {}): SlipRow => {
     ...over,
   };
 };
+
+// ── [Phase 6 R7] the push-capable market-type grammar ────────────────────────
+// `isPushCapableMarketType` is ~40 lines of hand-rolled digit decoding whose own
+// docstring names the exact bug the engine fixed on 2026-10-05 ("a first-digit +
+// the-rest split would read `over05` as 5"). It had NO direct test: the reprice
+// suite only STUBBED it, so deleting the function outright would have left every
+// suite green. This table is the cheap pin.
+describe("Phase 6 R7 — push-capable digit grammar", () => {
+  it("decodes whole/quarter rungs and refuses half rungs", () => {
+    const T: [string, boolean][] = [
+      // DNB — always push-capable
+      ["dnb_home", true],
+      ["dnb_away", true],
+      ["DNB_HOME", true],
+      // totals: whole + quarter push, half does not
+      ["over20", true],
+      ["over30", true],
+      ["over225", true],
+      ["under20", true],
+      ["over05", false],
+      ["over15", false],
+      ["over25", false],
+      ["over35", false],
+      ["under25", false],
+      ["under15", false],
+      // team totals + half + corners
+      ["team_home_over20", true],
+      ["team_home_over225", true],
+      ["team_home_over15", false],
+      ["team_away_over20", true],
+      ["fh_over20", true],
+      ["sh_over20", true],
+      // AH ladder is keyed in DIGITS, decoded through the engine's own table, whose
+      // values are 0.25/0.5/0.75/1/1.5/2/2.25/3/3.5. Push-capable = the WHOLE
+      // rungs (1, 2, 3) and the QUARTER rungs (0.25, 0.75, 2.25); the half rungs
+      // (0.5, 1.5, 3.5) are settled outright by the half-goal. Note "25" decodes
+      // to 2.25 — a quarter — not 2.5.
+      ["ah_home_minus1", true],
+      ["ah_away_plus1", true],
+      ["ah_home_minus2", true],
+      ["ah_away_plus3", true],
+      ["ah_home_minus025", true],
+      ["ah_away_plus075", true],
+      ["ah_home_minus25", true],
+      ["ah_home_minus05", false],
+      ["ah_home_minus15", false],
+      ["ah_away_plus35", false],
+      // outright markets have no push at all
+      ["dc_1x", false],
+      ["dc_12", false],
+      ["gb_home_1_3", false],
+      ["match_result_home", false],
+      // unknown / empty never guesses
+      ["", false],
+      ["nonsense", false],
+      ["corners_over_9_5", false],
+    ];
+    for (const [mt, want] of T) expect(isPushCapableMarketType(mt), mt).toBe(want);
+  });
+});
+
+// ── [Phase 6 R7] the push share, recovered from the shipped EV ────────────────
+// `pushProbOf` is the load-bearing input to BOTH the booking EV rule (R7) and
+// the re-price floor. `toLeg` calls it for every row, so a bug here silently
+// changes every slip leg. Its guard branches had no coverage.
+describe("Phase 6 R7 — pushProbOf", () => {
+  it("recovers exactly the share the engine bet on", () => {
+    // ev = p·odds − 1 − π·(odds − 1) with p=0.6, odds=2.2, π=0.2
+    const ev = 0.6 * 2.2 - 1 - 0.2 * (2.2 - 1);
+    expect(pushProbOf({ marketType: "dnb_home", pShip: 0.6, evShip: ev, odds: 2.2 })).toBeCloseTo(
+      0.2,
+      12
+    );
+  });
+
+  it("clamps the recovered share to the leg's own p, never above", () => {
+    const pi = pushProbOf({ marketType: "dnb_away", pShip: 0.4, evShip: -0.9, odds: 2.0 })!;
+    expect(pi).toBeGreaterThan(0);
+    expect(pi).toBeLessThanOrEqual(0.4);
+  });
+
+  it("refuses rather than clamping an inconsistent p/ev pair", () => {
+    // ev ABOVE the outright figure implies a NEGATIVE π: refuse, do not clamp
+    expect(pushProbOf({ marketType: "dnb_home", pShip: 0.6, evShip: 0.9, odds: 2.0 })).toBeNull();
+    // no push share at all (ev exactly the outright figure)
+    expect(pushProbOf({ marketType: "dnb_home", pShip: 0.6, evShip: 0.2, odds: 2.0 })).toBeNull();
+  });
+
+  it("returns null on every unusable row rather than guessing", () => {
+    expect(pushProbOf({ marketType: "dnb_home", pShip: 0, evShip: 0.1, odds: 2.0 })).toBeNull();
+    expect(pushProbOf({ marketType: "dnb_home", pShip: 0.6, evShip: 0.1, odds: 1.0 })).toBeNull();
+    expect(pushProbOf({ marketType: "dnb_home", odds: 2.0 })).toBeNull();
+    expect(pushProbOf({ marketType: "dnb_home", pShip: 0.6, odds: 2.0 })).toBeNull();
+    // a market that cannot push is never given one
+    expect(pushProbOf({ marketType: "over25", pShip: 0.6, evShip: 0.1, odds: 2.0 })).toBeNull();
+    // no marketType ⇒ no push semantics ⇒ never guess
+    expect(pushProbOf({ marketType: "", pShip: 0.6, evShip: 0.1, odds: 2.0 })).toBeNull();
+    expect(pushProbOf({ pShip: 0.6, evShip: 0.1, odds: 2.0 })).toBeNull();
+  });
+});
+
+// ── [Phase 6] the concentration cap's direction classifier ───────────────────
+// A ~40-branch classifier that decides what the owner-approved 60% cap counts.
+// A misclassification silently disables or misapplies the cap.
+describe("Phase 6 — directionOf", () => {
+  it("classifies every documented direction", () => {
+    const T: [string, string][] = [
+      // DC is a direction of its own, NOT folded into home/away
+      ["dc_1x", "side"],
+      ["dc_12", "side"],
+      ["dc_x2", "side"],
+      ["sh_dc_12", "side"],
+      ["htft_home_home", "side"],
+      ["dnb_home", "home"],
+      ["dnb_away", "away"],
+      ["ah_home_minus1", "home"],
+      ["ah_away_minus1", "away"],
+      ["gb_home_1_3", "home"],
+      ["gb_away_1_3", "away"],
+      ["home_either_half", "home"],
+      ["away_either_half", "away"],
+      ["home_to_qualify", "home"],
+      ["away_to_qualify", "away"],
+      ["home_or_over25", "over"],
+      ["away_or_over25", "over"],
+      ["home_or_under25", "under"],
+      ["away_or_under25", "under"],
+      ["btts_yes", "over"],
+      ["btts_no", "under"],
+      ["over25", "over"],
+      ["under25", "under"],
+      ["fh_over15", "over"],
+      ["sh_over25", "over"],
+      ["team_home_over15", "over"],
+      ["team_away_over15", "over"],
+      ["corners_over_9_5", "over"],
+      ["shots_over_4_5", "over"],
+      // DC∧Over combos: FIRST MATCH WINS, so the DC rule above catches them and
+      // they count as `side`. A dead `and_over25 -> "over"` branch used to sit
+      // at the bottom of the classifier claiming the opposite; it was
+      // unreachable. `side` is kept (it is the documented DC policy and what
+      // the golden board already did) and the alternative is flagged in the
+      // source rather than decided here.
+      ["dc1x_and_over25", "side"],
+      ["dc12_and_over25", "side"],
+      // a lone draw backs neither side
+      ["draw", "none"],
+      ["x", "none"],
+      // unrecognised never guesses
+      ["totally_unknown", "none"],
+    ];
+    for (const [mt, want] of T) expect(directionOf({ marketType: mt }), mt).toBe(want);
+  });
+
+  it("falls back to the LABEL only when there is no marketType", () => {
+    expect(directionOf({ market: "Over 2.5 Goals" })).toBe("over");
+    expect(directionOf({ market: "Under 2.5 Goals" })).toBe("under");
+    expect(directionOf({ market: "Home" })).toBe("home");
+    expect(directionOf({ market: "Some Unknown Prop" })).toBe("none");
+    // and marketType WINS when both are present (the DC-labelled-Over fixture)
+    expect(directionOf({ marketType: "dc_1x", market: "Over 2.5 Goals" })).toBe("side");
+  });
+});
+
+// ── [Phase 6] the lean band boundaries ───────────────────────────────────────
+// The band is `LEAN_MIN_EV ≤ EV < 0`. The existing test used -0.008 (in) and
+// -0.02 (out), so NEITHER edge was pinned.
+describe("Phase 6 — the lean band edges", () => {
+  const mk = (evShip: number): SlipRow => row({ evShip, bookOdds: 1.9 });
+
+  it("pins both edges: inclusive low, exclusive high", () => {
+    expect(isLeanRow(mk(LEAN_MIN_EV))).toBe(true); // inclusive lower edge
+    expect(isLeanRow(mk(LEAN_MIN_EV - 1e-9))).toBe(false); // one ulp below
+    expect(isLeanRow(mk(LEAN_MIN_EV - 0.001))).toBe(false);
+    expect(isLeanRow(mk(-1e-9))).toBe(true); // just below zero is IN
+    expect(isLeanRow(mk(0))).toBe(false); // exactly zero is a money row
+    expect(isLeanRow(mk(0.05))).toBe(false);
+  });
+
+  it("requires C >= 2: a near miss backed by one source is a guess", () => {
+    expect(isLeanRow(mk(-0.01))).toBe(true); // default row has C = 3
+    expect(isLeanRow({ ...mk(-0.01), corroborationCount: 2 })).toBe(true);
+    expect(isLeanRow({ ...mk(-0.01), corroborationCount: 1 })).toBe(false);
+    expect(isLeanRow({ ...mk(-0.01), corroborationCount: null })).toBe(false);
+  });
+
+  it("the Supported tier owns the 5th code and never doubles as lean", () => {
+    const sup: SlipRow = { ...mk(-0.01), track: "supported", stakePct: 0 };
+    expect(isLeanRow(sup)).toBe(false);
+  });
+});
 
 describe("B1 — exactly six booking codes", () => {
   it("a healthy board produces exactly the six kinds, in order", () => {
@@ -511,7 +707,12 @@ describe("§4.3a — the Supported (5th) slip", () => {
     const s = codes.find((c) => c.kind === "supported")!;
     expect(full.legs).toHaveLength(30); // no money row was displaced
     expect(full.legs.length + s.legs.length).toBeLessThanOrEqual(BOOKING_CODE_MAX_LEGS);
-    expect(s.legs.length).toBeGreaterThan(0); // Supported fills the leftover room
+    // EXACT, not `> 0`. The ceiling arithmetic is the thing under test: 39 − 30
+    // = 9, and the Phase 6 cap pass trimmed this assertion to `> 0` when the
+    // lean code landed, which let the head-room computation (and the
+    // `moneyBoard.length` vs `bookableRows.length` question behind it) drift
+    // without a single failure.
+    expect(s.legs).toHaveLength(BOOKING_CODE_MAX_LEGS - 30);
   });
 
   it("a full 39-row money board leaves NO room: Supported is omitted", () => {

@@ -43,6 +43,7 @@ from typing import Any, Callable, Optional
 
 from . import analyst as analyst_mod
 from . import audit as audit_mod
+from . import calibrate as calibrate_mod
 from . import candidates as cand_mod
 from . import contract
 from . import gates_policy
@@ -387,6 +388,13 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
     # reason `skew_tighten`, never padded back.
     capped = sum(1 for d in sel["dropped"]
                  if d.get("reason") in ("slate_full", "league_family_cap"))
+    # [Review fix] MEASURED OVER THE PRE-TIGHTEN BOARD, deliberately. The
+    # tripwire watches how the board was BUILT: after `tighten_skewed_board`
+    # removes the majority-side rows the skew is definitionally resolved, so a
+    # post-tighten re-measurement would report "within limit" for a board that
+    # visibly tripped (the 7/9-Overs case). The comment here used to claim the
+    # opposite of what the code does, which would have led a reader auditing
+    # `sanityGates` to believe the numbers describe the shipped rows.
     sanity = gates_policy.slate_sanity(sel["rows"], capped)
     kept, cut = gates_policy.tighten_skewed_board(sel["rows"], sanity)
     if cut:
@@ -450,10 +458,23 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
         generated_at=now_iso, mode=div_mode if div_mode in ("on", "shadow", "off") else "shadow")
     if div is not None:
         slate["divergenceReport"] = div
-    # [Phase 5 R6] The sanity tripwires, computed above over the POST-tighten
-    # board. Always present now — engineSlate.ts keeps its "not computed"
+    # [Phase 5 R6] The sanity tripwires. Always present now — engineSlate.ts keeps its "not computed"
     # fallback only for older slates.
     slate["sanityGates"] = slate_sanity
+    # [Review fix] The calibration fit rides the ARTIFACT so the Phase 7
+    # reproducibility footer can state which fit produced this board without
+    # reading the fitted table off the render box — a file that is absent in
+    # some checkouts and may hold a different fit than the one this run used,
+    # either of which breaks the byte-identical render the footer asserts. Read
+    # through the same gate production application uses, so a gated-off run
+    # stamps nothing rather than claiming a fit it did not use.
+    #
+    # REPORTING ONLY. This never touches a stake: `test_the_stake_is_not_scaled
+    # _by_the_calibration` guards that staking.py/selection.py/run.py never
+    # read `k` for sizing, and this is the read that guard is about — a stamp
+    # for the footer, taken under the same gate.
+    if calibrate_mod.calibration_enabled():
+        slate["calibrationFit"] = calibrate_mod.load_table()
     # analyst census rides vetoCensus under its own key (vetoCensus is schema-open)
     slate.setdefault("vetoCensus", {})["analyst"] = {
         "total": len(ares["vetoCensus"]), "vetoes": ares["vetoCensus"], "downgraded": ares["downgraded"],

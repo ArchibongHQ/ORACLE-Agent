@@ -278,7 +278,15 @@ def _stat(fx: dict, name: str) -> Any:
 
 
 def build_gap_manifest(fixtures: Iterable[dict]) -> list[dict]:
-    """Which inputs each eligible fixture lacks (never fabricated)."""
+    """Which inputs each eligible fixture lacks (never fabricated).
+
+    [R13] Fixture NAMES go through `display_name(..., all_fixtures=fixtures)`, so
+    two same-named fixtures (a senior and a U21 "Montenegro v Armenia") are
+    distinguishable in the manifest instead of appearing as two identical rows.
+    This site used the bare `_name_of`, which is why `display_name` shipped with
+    no production caller and the R13 guarantee was not actually delivered here.
+    """
+    fixtures = list(fixtures)
     out = []
     for fx in fixtures:
         if not fx.get("eligible", True):
@@ -299,7 +307,7 @@ def build_gap_manifest(fixtures: Iterable[dict]) -> list[dict]:
         if not news.get("home") and not news.get("away"):
             missing.append("newsIntel")
         if missing:
-            out.append({"key": _key_of(fx), "fixture": _name_of(fx), "missing": missing})
+            out.append({"key": _key_of(fx), "fixture": display_name(fx, all_fixtures=fixtures), "missing": missing})
     return out
 
 
@@ -401,7 +409,7 @@ def _field_present(field: str, blocks: list[dict]) -> bool:
     return any(_present(b.get(a)) for a in _NULL_MAP_ALIASES.get(field, ()) for b in blocks)
 
 
-def build_null_map_row(fx: dict) -> dict:
+def build_null_map_row(fx: dict, *, all_fixtures: Optional[Iterable[dict]] = None) -> dict:
     """One fixture's coverage row, from its sidecar-style ``stats`` blob.
     ``hasGoalsSource`` defaults to 'any of goals/recentGoals/recentMatchDetails/xg
     present' when the caller does not state it."""
@@ -413,7 +421,9 @@ def build_null_map_row(fx: dict) -> dict:
     present_count = len(NULL_MAP_FIELDS) - len(missing)
     return {
         "key": _key_of(fx),
-        "fixture": _name_of(fx),
+        # [R13] Pass the sibling set when the caller has it, so a shared name is
+        # disambiguated here as well as on the card and the gap manifest.
+        "fixture": display_name(fx, all_fixtures=all_fixtures),
         "league": fx.get("league") or "",
         "missing": missing,
         "presentCount": present_count,
@@ -676,6 +686,9 @@ def build_price_integrity_census(
     unmirrored_types: set[str] = set()
     quarantined: list[str] = []
     checked = matched = mismatched = unmirrored = cand_legs = with_twin = 0
+    # [R13] Same disambiguation as the gap manifest and the fixture cards: a
+    # name shared by two fixtures must not produce two identical report rows.
+    fixtures = list(fixtures)
     for fx in fixtures:
         catalogue = fx.get("catalogue") or {}
         findings = []
@@ -712,7 +725,7 @@ def build_price_integrity_census(
             rows.append(
                 {
                     "key": _key_of(fx),
-                    "fixture": _name_of(fx),
+                    "fixture": display_name(fx, all_fixtures=fixtures),
                     "league": fx.get("league") or "",
                     "fixedKeyLegs": 0,
                     "candidateLegs": len(findings),
@@ -1035,7 +1048,9 @@ def build_fixture_reports(fixtures: list[dict]) -> list[dict]:
         mv = _method_verdict(fx.get("methodVerdict"))
         card = {
             "key": _key_of(fx),
-            "fixture": _name_of(fx),
+            # [R13] Disambiguated on a genuine name collision, so two
+            # same-named fixtures are two distinguishable cards.
+            "fixture": display_name(fx, all_fixtures=fixtures),
             "tier": fx.get("tier"),
             "league": fx.get("league") or "",
             "status": fx.get("status", "ANALYZED"),
@@ -1099,7 +1114,6 @@ def _slate_row(r: dict, fx: dict, *, supported: bool) -> dict:
     ev = _num(r.get("ev_ship"))
     stake = 0.0 if supported else _num(r.get("stake_pct"))
     kickoff = r.get("kickoff_utc") or fx.get("kickoffUtc") or fx.get("kickoff_utc")
-    fxm = r.get("fixture") if isinstance(r.get("fixture"), dict) else {}
     out = {
         "home": home,
         "away": away,
@@ -1135,18 +1149,22 @@ def _slate_row(r: dict, fx: dict, *, supported: bool) -> dict:
         "calibrationSource": r.get("calibration_source"),
         "modelWeight": _num(r.get("model_weight")),
         "tally": r.get("tally"),
-        "lambdaBase": fxm.get("lambdaBase"),
+        "lambdaBase": r.get("lambdaBase"),
         # Live re-price fields ride through untouched when present (TS pipeline
         # stamps them; the Python engine leaves them None).
         "liveOdds": _num(r.get("liveOdds")),
         "evLive": _num(r.get("evLive")),
     }
-    # Lambda diagnostics (Phase 2) ride on the candidate's `fixture` mapping
-    # when the producer forwarded them; otherwise None. Never guessed.
-    out["lamMarket"] = fxm.get("lamMarket")
-    out["lamStats"] = fxm.get("lamStats")
-    out["tiltPct"] = fxm.get("tiltPct")
-    out["fitResidual"] = _num(fxm.get("fitResidual"))
+    # Lambda diagnostics (Phase 2) are read off the CANDIDATE, which is where
+    # candidates.build_fixture stamps them. They used to be read off `fxm`
+    # (`r["fixture"]`) — the raw sidecar event — which carries none of them, so
+    # every one of these keys was unconditionally None and the Phase 7 price
+    # panel's lambda branch was dead code. Never guessed: an absent key stays
+    # None and the renderer says "not stamped".
+    out["lamMarket"] = r.get("lamMarket")
+    out["lamStats"] = r.get("lamStats")
+    out["tiltPct"] = r.get("tiltPct")
+    out["fitResidual"] = _num(r.get("fitResidual"))
     return out
 
 
@@ -1214,7 +1232,7 @@ def build_report(result: dict) -> dict:
     }
     rep["boardPolicyCensus"]["supportedBoarded"] = len(result.get("supported") or [])
     null_map = build_null_map_census(
-        [build_null_map_row(fx) for fx in fixtures if _is_analyzed(fx)], result.get("nullMapMode", "shadow")
+        [build_null_map_row(fx, all_fixtures=fixtures) for fx in fixtures if _is_analyzed(fx)], result.get("nullMapMode", "shadow")
     )
     if null_map is not None:
         rep["nullMapCensus"] = null_map

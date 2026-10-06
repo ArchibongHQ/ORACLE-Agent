@@ -76,7 +76,12 @@ DEFAULT_HORIZON_HOURS = 3.0
 #: Closing-odds store, same key `settle_daily.py` reads.
 CLOSING_ODDS_STORE = ledger_mod.REPO_ROOT / ".tmp" / "oracle-store" / "oracle_v2026_closing_odds.json"
 
-SETTLED_LETTERS = frozenset({"W", "L", "P", "V", "U"})
+#: The settlement vocabulary, read from `clv` — the one module in this package
+#: that owns it and documents which letters count and why. This used to be a
+#: second, independent copy of `clv.SETTLED_LETTERS` in the same package, so a
+#: change to the vocabulary (a new half-result letter, say) could land in one
+#: and silently not the other.
+SETTLED_LETTERS = clv.SETTLED_LETTERS
 
 
 def _iso(dt: datetime) -> str:
@@ -406,8 +411,8 @@ def save_rows(path: Path, rows: list[dict]) -> None:
 
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--ledger", default=str(ledger_mod.ENGINE_LEDGER),
-                    help=f"ledger to fill in place (default {ledger_mod.ENGINE_LEDGER})")
+    ap.add_argument("--ledger", default=str(ledger_mod.LIVE_LEDGER),
+                    help=f"ledger to fill in place (default {ledger_mod.LIVE_LEDGER})")
     ap.add_argument("--recorded-results", action="append", default=[],
                     help="normalised results JSON (repeatable; sidecar/gismo/recorded are "
                          "tried in that order)")

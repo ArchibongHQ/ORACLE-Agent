@@ -132,7 +132,14 @@ def clv_linear(odds_taken: Any, closing_odds: Any) -> Optional[float]:
 
 
 def clv_pct(odds_taken: Any, closing_odds: Any) -> Optional[float]:
-    """`clv_log` as a percentage. `-3.0` means 3% behind the close."""
+    """`clv_log` as a percentage. `-3.0` means 3% behind the close.
+
+    Part of the public CLV surface alongside `clv_log` / `clv_linear`: the
+    ledger stores the log form and a reader wanting a percentage multiplies by
+    100 (as `mean_clv` does internally). Kept as a named entry point so the
+    three forms cannot drift apart, and pinned by
+    `test_settlement_writeback.py::test_all_three_clv_forms_are_one_transform`.
+    """
     v = clv_log(odds_taken, closing_odds)
     return None if v is None else v * 100.0
 

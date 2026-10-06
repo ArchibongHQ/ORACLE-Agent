@@ -20,31 +20,79 @@ manifest being updated):
 
 - hygiene:  8cf024f40780997b
 - markets:  929f6be0a4bfe191
-- model:    c45c29daa23f6764
-- run:      9595eb27c005d738
+- model:    cdd4afde261030b5
+- run:      b849a82e23cbadec
 - selftest: 626724d63e187690
 - signals:  94bffb734bc7954d
 - golden:   81e36be92d3b7841
 - core:     d6347c42c4802428
 - rank_market:         c11ef0e96c0efb9e
 - manual_method_layer: 5c91abca7094b5a3
-- anchor:              187e32f2a7f4d544
+- anchor:              1b2452b6c650e964
 - evidence:            7b45775141fc38a5
 - gates_protocol:     914eb055424211ac
-- gates_policy:       4ae6f1cdb3004f17
+- gates_policy:       f91ad0e095005130
 - pivot:              ebf33f73875c9a08
 - selection:          e7af7310b2227ac9
 - staking:            124c488ca5e77fb1
-- report:             325fdfeb45650a0b
+- report:             1d8dc2b3b12a6ce9
 - doctrine:           467e152a222891ad
 - shadow_fields:      08ddcf8a602f7623
 - analyst:             495e8b1dd14aaf95
 - audit:               17c8a57def6be632
 - market_map:          7bbd8ab25bed72dd
-- candidates:          4fca28951ca4c169
-- run:                 916d114d2454b906
+- candidates:          8565239fe95f2188
+- run:                 6fe4454eef3ff7d1
 
 Changelog (post-merge edits reflected above):
+- 2026-10-05 (`/gstack-review` pass on the market-anchored branch; `anchor`,
+  `candidates`, `gates_policy`, `model`, `run` hashes move). Six defects the
+  pre-merge review surfaced, each reproduced before it was fixed:
+  1. **`report._slate_row` read the Phase-2 lambda diagnostics off the wrong
+     object.** `lambdaBase`/`lamMarket`/`lamStats`/`tiltPct`/`fitResidual` were
+     read from `r["fixture"]` — the RAW sidecar event, which carries none of
+     them — so all five were unconditionally `None` on every slate row and the
+     Phase 7 price panel's lambda branch could never fire. `lambdaBase` had
+     escaped only because `model_weight` consumes it earlier in `candidates`;
+     the other four had no path to the row at all. Fixed by forwarding all five
+     off `model` in `oracle_indep_run`, stamping them onto each candidate in
+     `candidates`, and reading them off the candidate in `report`. The manifest
+     claim that these keys ship was previously false.
+  2. **`report.display_name` had no production caller**, so the R13 guarantee
+     (duplicate fixture names disambiguated by league + kickoff) was not
+     actually delivered at any of the four name sites. All four now go through
+     it with the sibling fixture set.
+  3. **`gates_policy.slate_sanity` did not stamp `skewTightenC`**, while the
+     Phase 7 banner hardcoded "C ≥ 3" — so raising the constant would have left
+     the page asserting a threshold the engine no longer applies. The constant
+     is now stamped and the banner reads it, falling back to an explicit
+     "not stamped" rather than inventing a number.
+  4. **`oracle_indep_model._apply_market_base` swallowed every fit failure.**
+     A bare `except Exception: fit = None` made a real bug inside
+     `core.fit_market_lambdas` indistinguishable from a legitimately thin book:
+     both stamp `lambdaBase: "stats"` with no distinguishing mark. The exception
+     is still broad on purpose (a bug must not take a fixture off the board) but
+     is now recorded as `lambdaFitError` on the row.
+  5. **`xg_source._finite` coerced numeric STRINGS**, while the TS mirror
+     requires `typeof xgf === 'number'` — so a quoted xG was REAL in Python and
+     not-real in TS, the same row read two ways by the two engines. Python is
+     now numbers-only. No golden fixture carries a string `xgf`, so this closes
+     a gap rather than changing measured behaviour. (The TS side's case-sensitivity
+     and `proxy*` gap, recorded under Phase 3 above, is closed by the same pass.)
+  6. **`run.py` computed `sanityGates` over the PRE-tighten board** while its
+     comment claimed POST-tighten. Kept pre-tighten deliberately — the tripwire
+     watches how the board was BUILT, and a post-tighten re-measurement reports
+     "within limit" for a board that visibly tripped — and the comment now says so.
+
+  `run.py` additionally stamps `slate["calibrationFit"]` (the fitted `k` table
+  actually applied, gated by `ORACLE_CALIBRATION=on`) so the Phase 7
+  reproducibility footer can name the fit from the artifact instead of reading
+  `fixtures/calibration_k.json` off the render box — a file absent in some
+  checkouts and possibly a different fit than the run used, either of which
+  broke the byte-identical render the footer asserts. Declared in
+  `contract/slate.schema.json`. REPORTING ONLY: no stake is scaled by `k`
+  (`test_the_stake_is_not_scaled_by_the_calibration` still guards that).
+
 - 2026-10-05 (plan **Phase 7** — "report and HTML", defects **R9/R10/R13**;
   `report` hash moves; `run` + `backtest` move outside the lock).
   `build_green_flags` recommends the best GATE-PASSING leg (was `cands[0]`,

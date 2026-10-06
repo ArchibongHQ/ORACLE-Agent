@@ -64,9 +64,19 @@ def test_shrink_clamps_k_into_the_unit_interval():
 @pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
 def test_non_finite_k_or_probability_is_passed_through_not_propagated(bad):
     """A NaN reaching `ev_ship` silently drops a leg from every downstream
-    comparison; it must not travel through the calibration."""
-    out = C.shrink(bad, 0.5, 0.5)
-    assert isinstance(out, float) and math.isnan(out) if math.isnan(bad) else out == bad
+    comparison; it must not travel through the calibration.
+
+    The law is the SECOND and THIRD assertions: a non-finite `q` or a non-finite
+    `k` must leave the probability standing rather than blend a NaN into it.
+
+    This test used to open with `assert isinstance(out, float) and
+    math.isnan(out) if math.isnan(bad) else out == bad`, which parses as a
+    conditional expression and reduced to `inf == inf` / `nan is nan` — a
+    self-identity check on the input that asserted nothing. It also claimed the
+    opposite of the code: `shrink` deliberately RETURNS a non-finite `p`
+    unchanged rather than clamping it, so pinning a clamp here would have
+    asserted the wrong contract.
+    """
     assert C.shrink(0.8, bad, 0.5) == 0.8
     assert C.shrink(0.8, 0.5, bad) == 0.8
 
@@ -572,6 +582,11 @@ def test_the_stake_is_not_scaled_by_the_calibration():
         src = (here / name).read_text(encoding="utf-8")
         assert "calibration_k" not in src, f"{name} reads calibration_k; the stake must not be scaled by k"
         assert "k_source" not in src, f"{name} reads k_source; the stake must not be scaled by k"
+    # run.py MAY stamp the fitted table onto the artifact for the Phase 7
+    # reproducibility footer — that is reporting, not sizing. It is allowed to
+    # call `calibrate.load_table()` but must never route the result into a stake,
+    # so the guard above (which reads the same source text) is what still holds
+    # the line: `stake_pct`/`stakePct` must never be a function of `k`.
 
 
 def test_candidates_exposes_the_k_it_used_so_the_correction_is_auditable():

@@ -190,6 +190,17 @@ class TestClv:
             assert math.expm1(clv.clv_log(taken, close)) == pytest.approx(
                 clv.clv_linear(taken, close))
 
+    def test_all_three_clv_forms_are_one_transform(self):
+        """`clv_pct` is the third member of the CLV surface. It had no caller
+        AND no test, so it could have drifted from `clv_log` unnoticed."""
+        for taken, close in [(2.0, 1.8), (1.4, 1.9), (3.0, 2.2), (1.25, 1.25)]:
+            assert clv.clv_pct(taken, close) == pytest.approx(
+                math.log(taken / close) * 100.0)
+        assert clv.clv_pct(1.9, 1.9) == pytest.approx(0.0)
+        # missing stays missing — never 0.0, which is a real CLV claim
+        assert clv.clv_pct(None, 1.9) is None
+        assert clv.clv_pct(1.9, None) is None
+
     @pytest.mark.parametrize("bad", [None, 0, 1.0, -2.0, "", "abc", float("nan"), float("inf"), True])
     def test_missing_price_is_none_never_zero(self, bad):
         """0.0 CLV is a real claim. Using it for 'no price' would make an

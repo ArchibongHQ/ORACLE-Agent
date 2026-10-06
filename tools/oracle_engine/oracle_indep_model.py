@@ -450,15 +450,31 @@ def _apply_market_base(lh_stats: float, la_stats: float,
     """
     if base_mode != "market" or not markets:
         return {"lh": lh_stats, "la": la_stats, "diag": {"lambdaBase": "stats"}}
+    fit_error: str | None = None
     try:
         fit = _fit_market_lambdas(markets)
-    except Exception:
+    except Exception as exc:  # noqa: BLE001 - deliberately broad, but RECORDED
         # A fitting failure must never take a fixture off the board: the stats
         # ensemble is a complete, shippable lambda on its own, so the only
         # correct response to a broken book is to ignore the book.
+        #
+        # [Review fix] The failure is RECORDED, not just swallowed. A bare
+        # `except Exception: fit = None` made a real bug inside
+        # `core.fit_market_lambdas` (TypeError, AttributeError — anything) look
+        # exactly like a legitimately thin book: both stamp
+        # `lambdaBase: "stats"` with no distinguishing mark, and nothing on the
+        # row or the fixture said which had happened. `core.fit_market_lambdas`
+        # goes to some length to keep its three failure reasons distinct for
+        # exactly this reason; the caller now honours that. The exception is
+        # still broad on purpose — a bug must not take a fixture off the board —
+        # but it is no longer invisible.
         fit = None
+        fit_error = f"{type(exc).__name__}: {exc}"
     if not fit:
-        return {"lh": lh_stats, "la": la_stats, "diag": {"lambdaBase": "stats"}}
+        diag: dict[str, Any] = {"lambdaBase": "stats"}
+        if fit_error is not None:
+            diag["lambdaFitError"] = fit_error[:200]
+        return {"lh": lh_stats, "la": la_stats, "diag": diag}
 
     n = _recent_goals_n(sources)
     w = MARKET_TILT_W_MAX * min(n, MARKET_TILT_N_FULL) / float(MARKET_TILT_N_FULL)

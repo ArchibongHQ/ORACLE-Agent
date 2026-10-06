@@ -12,8 +12,8 @@
 import { describe, expect, it } from "vitest";
 import {
   emptyRepriceCensus,
-  repriceBoardRows,
   type RepriceDeps,
+  repriceBoardRows,
   resolveRepriceMode,
 } from "../src/reprice.js";
 
@@ -177,29 +177,47 @@ describe("reprice — review tiers are measured, never dropped", () => {
 });
 
 describe("reprice — push share is recovered, not assumed zero", () => {
-  // A DNB leg at p=0.7 (win ∪ push), scrape 1.7, live 1.55, recovered π=0.12:
-  // outright 0.7·1.55−1 = +0.085 (would keep); push-aware
-  // (0.7−0.12)·1.55+0.12−1 = −0.001 (drops below the 0.02 floor).
+  // A DNB leg at p=0.7 (win ∪ push), scrape 1.7, live 1.5, recovered π=0.12:
+  //   outright      0.7·1.5 − 1                = +0.050  (clears the 0.02 floor)
+  //   push-aware    (0.7−0.12)·1.5 + 0.12 − 1  = −0.010  (drops below it)
+  // The gap is 6bp, not the 1bp the first draft of this fixture used: a drop
+  // decided by 0.001 is a flake waiting for a float-formatting change, and the
+  // asserted value is written as the SAME arithmetic the production code runs
+  // rather than a hand-copied literal.
+  const P = 0.7;
+  const PI = 0.12;
+  const SCRAPE = 1.7;
+  const LIVE = 1.5;
+  const OUTRIGHT_LIVE = P * LIVE - 1;
+  const PUSH_AWARE_LIVE = (P - PI) * LIVE + PI - 1;
   const dnb = {
     eventId: "sr:match:5",
     market: "DNB Home",
     marketType: "dnb_home",
-    odds: 1.7,
-    pShip: 0.7,
-    evShip: 0.7 * 1.7 - 1 - 0.12 * (1.7 - 1),
+    odds: SCRAPE,
+    pShip: P,
+    evShip: P * SCRAPE - 1 - PI * (SCRAPE - 1),
     track: "value",
   };
   const d = () =>
     deps({
-      resolveLive: () => ({ matched: true, liveOdds: 1.55, suspended: false }),
-      pushProbOf: () => 0.12,
+      resolveLive: () => ({ matched: true, liveOdds: LIVE, suspended: false }),
+      pushProbOf: () => PI,
       isPushCapableMarketType: (mt) => mt === "dnb_home",
     });
+  it("the fixture really does separate the two EV readings", () => {
+    // Guards the guard: if these ever stop straddling the 0.02 floor the test
+    // below is no longer testing what its name says.
+    expect(OUTRIGHT_LIVE).toBeGreaterThan(0.02);
+    expect(PUSH_AWARE_LIVE).toBeLessThan(0.02);
+  });
   it("drops the DNB leg the outright EV would have kept", async () => {
     const { rows, census } = await repriceBoardRows([dnb], d());
     expect(rows).toHaveLength(0);
     expect(census.dropped).toHaveLength(1);
-    expect(census.dropped[0]!.evLive).toBeCloseTo(-0.001, 9);
+    expect(census.dropped[0]!.evLive).toBeCloseTo(PUSH_AWARE_LIVE, 9);
+    // and it is the push-aware reading, not the outright one, that dropped it
+    expect(census.dropped[0]!.evLive).not.toBeCloseTo(OUTRIGHT_LIVE, 3);
   });
 
   it("an explicit pPush wins over the recovered share", async () => {
@@ -207,10 +225,43 @@ describe("reprice — push share is recovered, not assumed zero", () => {
       ...d(),
       pushAwareEv: (p, pi) => {
         expect(pi).toBe(0.0);
-        return p * 1.55 - 1;
+        return p * LIVE - 1;
       },
     });
     expect(rows).toHaveLength(1);
+  });
+
+  it("does not fabricate a push share on a market that cannot push", async () => {
+    // The push-capability gate: an outright leg whose shipped EV merely sits
+    // below `p·odds − 1` must be judged OUTRIGHT. Without the gate, π = 0.12 is
+    // recovered from the gap and the row is dropped on a push it cannot have.
+    let consulted = false;
+    const { rows, census } = await repriceBoardRows(
+      [
+        {
+          eventId: "sr:match:6",
+          market: "Over 2.5 Goals",
+          marketType: "over25",
+          odds: 2.1,
+          pShip: 0.58,
+          evShip: 0.58 * 2.1 - 1 - 0.12 * (2.1 - 1),
+          track: "value",
+        },
+      ],
+      deps({
+        resolveLive: () => ({ matched: true, liveOdds: 1.8, suspended: false }),
+        pushProbOf: () => 0.12,
+        isPushCapableMarketType: (mt) => {
+          consulted = true;
+          return mt === "dnb_home";
+        },
+      })
+    );
+    expect(consulted).toBe(true);
+    // outright at 1.8 = 0.58·1.8 − 1 = +0.044 ⇒ KEPT
+    expect(rows).toHaveLength(1);
+    expect(census.dropped).toHaveLength(0);
+    expect(rows[0]!.evLive).toBeCloseTo(0.58 * 1.8 - 1, 9);
   });
 });
 

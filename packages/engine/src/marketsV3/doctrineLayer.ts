@@ -56,8 +56,26 @@ const INTER_RE = /world cup|euro|nations league|international|qualifying/i;
  *  `src` stays real: legacy/test producers predate the tag.
  *  [2026-10-03 review] Moved here from oracleBetMarketEngine (which re-exports
  *  it) so this dependency-free module can use it without an import cycle. */
+/** `src` prefixes that mean "this xG row was derived from the goals data".
+ *  Mirrors `tools/oracle_engine/xg_source.py::PROXY_XG_SRC_PREFIXES`, which is
+ *  the Python authority for the same rule. */
+const PROXY_XG_SRC_PREFIXES = ["gismo-proxy", "proxy"] as const;
+
 export function isProxyXgSide(side: { src?: string } | null | undefined): boolean {
-  return String(side?.src ?? "").startsWith("gismo-proxy");
+  // [review fix] Case-insensitive, and matching the `proxy*` family as well as
+  // `gismo-proxy*`. This used to be `startsWith("gismo-proxy")` with no case
+  // folding, so `"Gismo-Proxy"` — the same scraper row, capitalised differently
+  // — was credited as REAL xG by the TS engine (the 0.10 blend bonus, the DQS,
+  // the corroboration) while the Python engine correctly treated it as a proxy.
+  // A predicate that can be defeated by capitalisation is not a predicate, and
+  // two engines disagreeing on the same row is exactly the double-count this
+  // layer exists to stop. `tools/oracle_engine/test_proxy_xg.py` pins the Python
+  // side and asserts this file's prefixes match it.
+  return PROXY_XG_SRC_PREFIXES.some((p) =>
+    String(side?.src ?? "")
+      .toLowerCase()
+      .startsWith(p)
+  );
 }
 export function isRealXgSide(side: { xgf?: number; src?: string } | null | undefined): boolean {
   return typeof side?.xgf === "number" && Number.isFinite(side.xgf) && !isProxyXgSide(side);

@@ -426,6 +426,93 @@ def test_la_roche_market_base_never_ships_ah_away_plus_half(monkeypatch):
     assert bad == []
 
 
+def test_the_lambda_diagnostics_actually_reach_the_slate_row(monkeypatch):
+    """[review fix] The Phase-2 diagnostics were DEAD on the shipped row.
+
+    `report._slate_row` read `lambdaBase` / `lamMarket` / `lamStats` / `tiltPct`
+    / `fitResidual` off `r["fixture"]` — the RAW sidecar event, which carries
+    none of them — so all five were unconditionally `None` and the Phase 7 price
+    panel's lambda branch could never fire. `lambdaBase` had escaped notice only
+    because `anchor.model_weight` consumes it earlier, inside `candidates`; the
+    other four had no path to the row at all. SOURCE_MANIFEST.md claimed these
+    keys ship.
+
+    The chain now runs analyze_fixture -> candidate -> `_slate_row`, and this
+    test walks it end to end so a break anywhere in it fails here rather than as
+    a silently blank panel on a live board.
+    """
+    import tools.oracle_engine.candidates as CD
+    import tools.oracle_engine.report as RP
+    from tools.oracle_engine.oracle_indep_run import analyze_fixture
+
+    monkeypatch.setenv("ORACLE_LAMBDA_BASE", "market")
+    out = analyze_fixture(_la_roche(), GOLDEN_NOW, keep_vetoed=True)
+    assert out["status"] == "ANALYZED"
+
+    # (a) forwarded off `model` by analyze_fixture. `model` is only present on
+    # the `keep_vetoed=True` path — the one `run.py` uses and the one
+    # `candidates.build_fixture` is documented to receive.
+    assert out["model"]["lambdaBase"] == "market"
+    assert out["model"]["lamMarket"] is not None
+    assert out["model"]["lamStats"] is not None
+    assert out["model"]["fitResidual"] is not None
+
+    # (b) stamped onto every candidate by candidates.build_fixture
+    built = CD.build_fixture(_la_roche(), out, now=GOLDEN_NOW)
+    market_cands = [c for c in built["candidates"] if c.get("lambdaBase") == "market"]
+    assert market_cands, "no candidate carries the market base"
+    for c in market_cands:
+        assert c["lamMarket"] is not None and len(c["lamMarket"]) == 2
+        assert c["lamStats"] is not None and len(c["lamStats"]) == 2
+        assert c["tiltPct"] is not None and len(c["tiltPct"]) == 2
+        assert c["fitResidual"] is not None
+
+    # (c) read back onto the slate row by _slate_row — the read that was broken
+    row = RP._slate_row(market_cands[0], built["fixture"], supported=False)
+    assert row["lambdaBase"] == "market"
+    assert row["lamMarket"] is not None, "lamMarket still None on the slate row"
+    assert row["lamStats"] is not None, "lamStats still None on the slate row"
+    assert row["tiltPct"] is not None, "tiltPct still None on the slate row"
+    assert row["fitResidual"] is not None, "fitResidual still None on the slate row"
+
+
+def test_a_failing_market_fit_is_recorded_not_silently_a_thin_book(monkeypatch):
+    """[review fix] `_apply_market_base` wrapped the fit in a bare
+    `except Exception: fit = None`. A real bug inside `fit_market_lambdas`
+    (TypeError, AttributeError, anything) was then indistinguishable from a
+    legitimately thin book: both stamped `lambdaBase: "stats"` with no
+    distinguishing mark. The exception stays broad on purpose — a bug must not
+    take a fixture off the board — but it is no longer invisible."""
+    import tools.oracle_engine.oracle_indep_model as M
+    from tools.oracle_engine.oracle_indep_run import analyze_fixture
+
+    monkeypatch.setenv("ORACLE_LAMBDA_BASE", "market")
+    monkeypatch.setattr(
+        M, "_fit_market_lambdas",
+        lambda markets: (_ for _ in ()).throw(TypeError("synthetic fit bug")),
+    )
+    out = analyze_fixture(_la_roche(), GOLDEN_NOW, keep_vetoed=True)
+    assert out["status"] == "ANALYZED", "a fit failure must not take the fixture off the board"
+    assert out["model"]["lambdaBase"] == "stats"
+    err = out["model"].get("lambdaFitError")
+    assert err is not None, "the failure was swallowed again"
+    assert "synthetic fit bug" in err
+
+
+def test_a_thin_book_records_no_error_because_none_occurred(monkeypatch):
+    """The control for the test above: a genuinely unfittable book takes the
+    `fit is None` path, NOT the exception path, so it must carry no error mark.
+    Without this, 'always stamp something' would satisfy both."""
+    import tools.oracle_engine.oracle_indep_model as M
+    from tools.oracle_engine.oracle_indep_run import analyze_fixture
+
+    monkeypatch.setenv("ORACLE_LAMBDA_BASE", "market")
+    monkeypatch.setattr(M, "_fit_market_lambdas", lambda markets: None)
+    out = analyze_fixture(_la_roche(), GOLDEN_NOW, keep_vetoed=True)
+    assert out["model"]["lambdaBase"] == "stats"
+    assert out["model"].get("lambdaFitError") is None
+
+
 # ---------------------------------------------------------------------------
 # 5. the residual guard, and what counts as a quotable price
 # ---------------------------------------------------------------------------

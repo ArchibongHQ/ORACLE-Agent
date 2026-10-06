@@ -2361,7 +2361,7 @@ def test_supported_rows_get_their_own_section_not_the_board(tmp_path):
 def test_fifth_slip_card_is_supported_and_stays_off_the_full_board(tmp_path):
     html = _render(tmp_path, _supported_payload())
     assert html.count('class="slip-card') == 5
-    assert "four codes plus the Supported slip" in html
+    assert "four codes plus the Supported and Lean slips" in html
     cards = re.findall(r'<article class="slip-card".*?</article>', html, re.DOTALL)
     by_kind = {re.search(r'data-kind="([^"]+)"', c).group(1): c for c in cards}
     assert "<h3>Supported (1)</h3>" in by_kind["supported"]

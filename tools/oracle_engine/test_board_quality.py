@@ -336,6 +336,28 @@ def test_reserves_are_next_best_unshipped_rows():
     if rows:
         assert len(R._reserves(pool, set(), fx, 0, limit=2)) == min(2, len(rows))
 
+    # [Review fix] Exercise the ORDERING contract even on a day with no S1
+    # passer. The block above only asserts "S1 passers lead, in board order"
+    # when `s1_fx` is non-empty — and on the golden day it is EMPTY (that is
+    # the whole Phase-4 finding), so the branch that actually tests the
+    # ordering never ran. `_reserves` derives passers from the POOL (via
+    # `selection.evaluate`), not from `board_fids`, so the way to exercise the
+    # ordering is to hand it a pool that does contain a passer.
+    passing = [c for c in pool if selection.evaluate(c)["track"]]
+    if passing:
+        synth_rows = R._reserves(passing, set(), fx, 0)
+        assert synth_rows, "a pool with an S1 passer must yield a reserve"
+        # the S1 passer leads, on a money track, at zero stake
+        assert synth_rows[0]["track"] in ("value", "banker")
+        assert synth_rows[0]["stakePct"] == 0
+        # everything after it is supported overflow, also at zero stake
+        assert all(r["track"] == "supported" and r["stakePct"] == 0 for r in synth_rows[1:])
+        assert not any(r["marketType"].startswith("under") for r in synth_rows)
+    else:
+        # No passer exists in the pool at all (the golden-day reality). Pin the
+        # invariant that DOES hold rather than silently asserting nothing.
+        assert all(r["track"] == "supported" for r in rows)
+
 
 # ── (3b) per-league lake baselines reach the goals votes ─────────────────────
 def test_lake_baselines_stamp_the_league_mean_on_matching_events():

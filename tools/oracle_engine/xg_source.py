@@ -19,8 +19,8 @@ RULE
 
 WHY A NEW MODULE (import graph, not taste)
     This file imports NOTHING from the package, so it cannot take part in an
-    import cycle no matter who imports it. That matters because the four
-    call sites sit at four different depths:
+    import cycle no matter who imports it. That matters because the call sites
+    sit at five different depths:
       * ``doctrine.py`` :125 ``_is_real_xg_side``  -- trust layer
       * ``evidence.py`` :345 ``_real_xg``          -- B-evidence votes
       * ``analyst.py``  :108 ``_xg_flagged``       -- stats packet for the LLM
@@ -32,11 +32,18 @@ WHY A NEW MODULE (import graph, not taste)
     would break its own "same names" contract). So: a leaf module.
 
 THE TS MIRROR
-    ``packages/engine/src/marketsV3/doctrineLayer.ts`` :59 ``isProxyXgSide`` /
-    :62 ``isRealXgSide``. Those were moved out of ``oracleBetMarketEngine.ts``
-    for the same reason. NOTE the TS side still matches ``gismo-proxy`` only and
-    without case folding, so ``"proxy*"``/``"Gismo-Proxy"`` are handled here and
-    not there -- see the R2 handoff for the parity gap.
+    ``packages/engine/src/marketsV3/doctrineLayer.ts`` ``isProxyXgSide`` /
+    ``isRealXgSide``. Those were moved out of ``oracleBetMarketEngine.ts``
+    for the same reason.
+
+    THE PARITY GAP IS CLOSED. TS used to match ``gismo-proxy`` only and without
+    case folding, so ``"Gismo-Proxy"`` — the same scraper row — was credited as
+    REAL xG by the TS engine (+0.10 blend bonus, DQS, corroboration) while this
+    module correctly treated it as a proxy. Two engines reading one row two ways
+    is the double-count this layer exists to prevent. ``doctrineLayer.ts`` now
+    folds case and matches the ``proxy*`` family, and
+    ``test_proxy_xg.py::test_ts_mirror_shares_the_python_proxy_prefixes`` reads
+    the TS source and pins the two prefix lists together.
 """
 from __future__ import annotations
 
@@ -50,11 +57,20 @@ PROXY_XG_SRC_PREFIXES = ("gismo-proxy", "proxy")
 
 def _finite(value: Any) -> float | None:
     """A finite float, or None. Shared here so the xG predicate needs no
-    import from any other engine module."""
-    try:
-        f = float(value)
-    except (TypeError, ValueError):
+    import from any other engine module.
+
+    NUMBERS ONLY — a string is not a number. The TS mirror
+    (``doctrineLayer.isRealXgSide``) requires ``typeof xgf === 'number'`` and
+    this used to ``float()`` a numeric string straight through, so an xG value
+    that arrived quoted was REAL here and not-real there. Two engines disagreeing
+    about one row is the double-count this module exists to stop, and on the
+    trust side the stricter reading is the right one: a quoted xG is not an
+    observation. No golden fixture carries a string ``xgf`` (checked), so this
+    closes the gap rather than changing any measured behaviour.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
+    f = float(value)
     return f if f == f and f not in (float("inf"), float("-inf")) else None
 
 
@@ -64,15 +80,17 @@ def is_proxy_xg_side(side: Any) -> bool:
     Case-insensitive on purpose: ``gates_protocol.py`` used a bare
     ``startswith("gismo-proxy")``, so a ``"Gismo-Proxy"`` src slipped past the
     DQS proxy penalty. A predicate that can be defeated by capitalisation is
-    not a predicate.
+    not a predicate. The ``proxy*`` family and the case fold are mirrored by
+    ``packages/engine/src/marketsV3/doctrineLayer.ts`` and pinned by
+    ``test_proxy_xg.py::test_ts_mirror_shares_the_python_proxy_prefixes``.
     """
     src = side.get("src") if isinstance(side, dict) else None
     return str(src or "").lower().startswith(PROXY_XG_SRC_PREFIXES)
 
 
 def is_real_xg_side(side: Any) -> bool:
-    """True when this xG side is real xG: a finite ``xgf`` and not a proxy row
-    (TS ``isRealXgSide``). Absent ``src`` counts as real."""
+    """True when this xG side is real xG: a finite NUMBER ``xgf`` and not a
+    proxy row (TS ``isRealXgSide``). Absent ``src`` counts as real."""
     if not isinstance(side, dict) or _finite(side.get("xgf")) is None:
         return False
     return not is_proxy_xg_side(side)

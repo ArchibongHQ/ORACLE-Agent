@@ -459,6 +459,21 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
     # `lambdaBase`, and an absent key resolves to the pre-Phase-4 behaviour
     # (see `anchor.inner_cap`), never to a guessed cap.
     lambda_base = model.get("lambdaBase")
+    # [Review fix] The remaining four Phase-2 diagnostics, lifted off `model`
+    # ONCE here and stamped onto every candidate. They used to be read by
+    # report._slate_row off `r["fixture"]` — the raw sidecar event, which
+    # carries none of them — so all five keys were always None on the row and
+    # the Phase 7 price panel's lambda branch could never fire. `lambdaBase`
+    # worked only because `model_weight` consumed it here; the other four had
+    # no path to the row at all. Read with `.get()` so a hand-built analysis
+    # in an older test stays valid; never guessed, never defaulted.
+    lam_diag = {
+        "lambdaBase": lambda_base,
+        "lamMarket": model.get("lamMarket"),
+        "lamStats": model.get("lamStats"),
+        "tiltPct": model.get("tiltPct"),
+        "fitResidual": model.get("fitResidual"),
+    }
     sample_n = _sample_n(ev_e)
     ns = [v for v in sample_n.values() if v]
     min_n = min(ns) if len(ns) == 2 else None
@@ -624,7 +639,8 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
              "is_pivot": False, "kickoff_utc": kickoff, "league": league, "home": home, "away": away,
              "sample_n": sample_n, "data_sources": len(e.get("sources") or []),
              "data_weight_positive": True, "probs": probs, "flags": flags_for(mt, mm.side),
-             "fixture": ev_e, "market_id": mid, "specifier": e.get("specifier")}
+             "fixture": ev_e, "market_id": mid, "specifier": e.get("specifier"),
+              **lam_diag}
         c["gate_reasons"] = gates(c, list(e.get("gates") or []))
         census["priced"] += 1
         census["under"] += int(is_under)
@@ -699,7 +715,8 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
                  "tally": tally(pc["claim"]), "dqs": dqs, "league": league,
                  "sample_n": sample_n, "data_sources": 0, "data_weight_positive": True,
                  "probs": probs, "flags": flags_for(mt, pc["side"]), "fixture": ev_e,
-                 "market_id": "16", "specifier": None}
+                 "market_id": "16", "specifier": None,
+                  **lam_diag}
             c.pop("track", None)
             c.pop("stake_pct", None)
             c["gate_reasons"] = gates(c, [])

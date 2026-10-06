@@ -14,7 +14,7 @@ export { loadBookingCode } from "./loadCode.js";
 /** [Phase 6 R8] Re-exported for the runtime's live re-price, which binds the
  *  exact (marketId, specifier, outcome) through the SAME matcher the booking
  *  step uses — one matcher, never two. */
-export { mapMarket, type MarketMapping } from "./marketMap.js";
+export { type MarketMapping, mapMarket } from "./marketMap.js";
 export {
   type MappedPickTarget,
   resolveSelection,

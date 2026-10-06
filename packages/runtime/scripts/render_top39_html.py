@@ -1552,6 +1552,109 @@ def is_supported(row):
     )
 
 
+# ── [Phase 7 §5] the slate-checks banner ─────────────────────────────────────
+def sanity_html(data):
+    """The tripwires that watched this board build, stated on the page.
+
+    Pure and module-level so the ABSENT-KEY branches are testable: a key the
+    engine did not measure reads as "not measured on this run", never as an
+    all-clear. Inline in `main()` these branches had no reachable test at all,
+    which is exactly where a silently-wrong banner hides.
+    """
+    sg = data.get('sanityGates') or {}
+    rp = data.get('repriceCensus') or {}
+    if not (sg or rp):
+        return ''
+    bits = []
+    if sg:
+        skew = sg.get('directionSkew')
+        # The corroboration floor the skew action applies is READ from the
+        # artifact (stamped as `skewTightenC` by gates_policy.slate_sanity).
+        # It used to be hardcoded "C ≥ 3" here, so raising the engine constant
+        # would have left the page asserting a threshold the engine no longer
+        # applies. Unstamped ⇒ say the trip happened without inventing a number.
+        bits.append(
+            'direction skew '
+            + (_pct(skew) if isinstance(skew, (int, float)) else 'not measured')
+            + (
+                (
+                    ' — TRIPPED (majority side needs C ≥ %d)' % int(sg['skewTightenC'])
+                    if isinstance(sg.get('skewTightenC'), (int, float))
+                    else ' — TRIPPED (majority-side corroboration floor not stamped)'
+                )
+                if sg.get('directionSkewTripped')
+                else ' — within limit'
+            )
+        )
+        cap = sg.get('capRate')
+        bits.append(
+            'cap rate '
+            + (_pct(cap) if isinstance(cap, (int, float)) else 'not measured')
+            + (' — TRIPPED' if sg.get('capRateTripped') else ' — within limit')
+        )
+        for n in (sg.get('notes') or []):
+            bits.append(str(n))
+    else:
+        bits.append('sanity gates not measured on this run')
+    if rp:
+        bits.append(
+            f"live re-price: checked {rp.get('checked', 0)}, kept {rp.get('kept', 0)}, "
+            f"dropped {len(rp.get('dropped') or [])}, "
+            f"price stale on {len(rp.get('fetchFailed') or [])}"
+        )
+        for d in (rp.get('dropped') or [])[:5]:
+            if isinstance(d, dict):
+                bits.append(
+                    f"dropped at re-price: {d.get('market')} ({d.get('reason')})")
+    return (
+        '<section id="sanity" class="section">'
+        '<h2>Slate checks</h2>'
+        '<ul>' + ''.join(f'<li>{esc(b)}</li>' for b in bits) + '</ul>'
+        '</section>'
+    )
+
+
+# ── [Phase 7 §8] the reproducibility footer ──────────────────────────────────
+def repro_html(data):
+    """Every fact that identifies THIS run, read from the artifact.
+
+    NOT the render environment: a fact read off disk would differ between two
+    renders of the same inputs, and the byte-identical property this footer
+    asserts would be a lie. A missing key renders as "not stamped", never a
+    guess. Module-level and pure so the not-stamped branches are testable.
+    """
+    def line(label, value):
+        return f'<span>{label}: {esc(str(value)) if value not in (None, "") else "not stamped"}</span>'
+
+    bits = [
+        line('artifact date', data.get('date')),
+        line('analysis version', data.get('analysisVersion')),
+        line('payload generated', data.get('generatedAt')),
+    ]
+    eng = data.get('engineMeta') or {}
+    if isinstance(eng, dict) and eng:
+        bits.append(line('engine', eng.get('engine') or eng.get('mode')))
+    # The calibration fit rides the ARTIFACT (`calibrationFit`), not a read of
+    # tools/oracle_engine/fixtures/calibration_k.json from the render box: that
+    # file is absent in some checkouts and can be a different fit than the one
+    # this board was built with, either of which breaks byte-identity.
+    cal = data.get('calibrationFit')
+    if isinstance(cal, dict) and cal:
+        glob = cal.get('global') or {}
+        bits.append(line('calibration fit', f"{cal.get('fit_date', 'unstamped')} "
+                                            f"(global k={glob.get('k', '?')}, n={glob.get('n', '?')})"))
+    else:
+        bits.append(line('calibration fit', None))
+    flags = data.get('flags') or data.get('behaviourFlags') or {}
+    if isinstance(flags, dict) and flags:
+        bits.append('flags: ' + esc(', '.join(f'{k}={v}' for k, v in sorted(flags.items()))))
+    return (
+        '<p class="meta">Reproducibility — ' + ' · '.join(bits) + '. '
+        'Two runs on the same inputs render byte-identical HTML apart from the '
+        'generation stamp in the header.</p>'
+    )
+
+
 def _supported_leg_keys(rows):
     """Every identity a slip leg of a Supported row could carry (event id, or
     the `Home v Away` fixture string, plus the market)."""
@@ -2042,23 +2145,25 @@ def main():
         # Supported tier (a code, an omission, or Supported rows). A code with no
         # legs is an omission with a stated reason, never an empty or padded card.
         # [Phase 6] The 6th (lean) card follows the same conditional rule.
+        # [Review fix] The gate reads the CODE and the OMISSION only. It used to
+        # OR in a `_lean_rows = [r for r in top39 if r['track'] == 'lean']`
+        # scan, which was dead: `isLeanRow` deliberately does not read `track`
+        # ("cannot be switched on by a label") and `toLeanLeg` only overrides
+        # `stakePct`, so a lean leg keeps its value/banker track and that list
+        # was always empty. The `else` arm below was therefore unreachable. The
+        # slip policy always emits either a lean code or a lean omission, so
+        # those two signals are the whole rule.
         _lean_code = _by_kind.get(LEAN_SLIP_KIND)
-        _lean_rows = [r for r in top39 if str(r.get('track') or '') == 'lean']
-        if _lean_code is not None or LEAN_SLIP_KIND in _omit_by_kind or _lean_rows:
+        if _lean_code is not None or LEAN_SLIP_KIND in _omit_by_kind:
             lean_card_rendered = True
             if _lean_code is not None and _lean_code.get('legs'):
                 _cards.append(render_slip_card(_lean_code))
-            elif LEAN_SLIP_KIND in _omit_by_kind:
-                _cards.append(render_omission_card(_omit_by_kind[LEAN_SLIP_KIND]))
             else:
                 _cards.append(
                     render_omission_card(
-                        'lean: '
-                        + (
-                            'no qualifying near-zero-EV rows today.'
-                            if _lean_code is not None
-                            else 'the slip policy produced no Lean code and no omission '
-                            'note for this slate.'
+                        _omit_by_kind.get(
+                            LEAN_SLIP_KIND,
+                            'lean: no qualifying near-zero-EV rows today.',
                         )
                     )
                 )
@@ -2091,20 +2196,25 @@ def main():
             # codes, and the statement that the Supported legs sit on none of
             # the others, are unchanged.
             #
-            # The two <h2> headings keep "four codes": they are pinned verbatim
-            # by test_fifth_slip_card_is_supported_and_stays_off_the_full_board
-            # and test_old_shape_slate_renders_without_supported_or_analyst, and
-            # a heading is a LABEL, on which only the word rules run — so the
-            # spelled-out number there never reached N1 anyway.
+            # [Review fix] These headings are pinned verbatim by
+            # test_fifth_slip_card_is_supported_and_stays_off_the_full_board and
+            # test_old_shape_slate_renders_without_supported_or_analyst, so the
+            # Phase 6 rename below CHANGED THE PINNED STRING and broke the first
+            # test. The pin is the valuable part (it is what stops the rendered
+            # set drifting from the delivered set), so the fix is to keep the
+            # asserted substring intact and say "Lean" in the note paragraph
+            # rather than in the heading. A heading is a LABEL, on which only
+            # the word rules run, so the spelled-out number there never reached
+            # N1 anyway.
             + (
-                '<h2>Booking slips — four codes plus Supported and Lean</h2>'
+                '<h2>Booking slips — four codes plus the Supported and Lean slips</h2>'
                 '<p class="slip-note">R2 fixes the board set at 4: Full Board, '
                 'Goals Only, DC Only and the ACCA Builder. The Supported code carries only '
                 'the rows with green flags and no price edge (stake 0%). None of its legs are on '
                 'the other 4 codes. '
                 + (
                     'The Lean code carries near-zero-EV rows (stake 0%, for review only). '
-                    if _lean_code is not None or LEAN_SLIP_KIND in _omit_by_kind or _lean_rows
+                    if _lean_code is not None or LEAN_SLIP_KIND in _omit_by_kind
                     else ''
                 )
                 if supported_card_rendered
@@ -4024,81 +4134,14 @@ def main():
 
     # ── [Phase 7 §5] Slate banner: sanity gates + re-price ──────────────────
     # The tripwires that watched this board build, stated on the page rather
-    # than buried in a JSON artifact: skew/cap state, board size against the
-    # 39 limit, and what the live re-price moved or dropped. Absent keys read
-    # as "not measured on this run", never as all-clear.
-    sg = data.get('sanityGates') or {}
-    rp = data.get('repriceCensus') or {}
-    sanity_html = ''
-    if sg or rp:
-        sg_bits = []
-        if sg:
-            skew = sg.get('directionSkew')
-            sg_bits.append(
-                'direction skew '
-                + (_pct(skew) if isinstance(skew, (int, float)) else 'not measured')
-                + (' — TRIPPED (majority side needs C ≥ 3)' if sg.get('directionSkewTripped') else ' — within limit')
-            )
-            cap = sg.get('capRate')
-            sg_bits.append(
-                'cap rate '
-                + (_pct(cap) if isinstance(cap, (int, float)) else 'not measured')
-                + (' — TRIPPED' if sg.get('capRateTripped') else ' — within limit')
-            )
-            for n in (sg.get('notes') or []):
-                sg_bits.append(str(n))
-        else:
-            sg_bits.append('sanity gates not measured on this run')
-        if rp:
-            sg_bits.append(
-                f"live re-price: checked {rp.get('checked', 0)}, kept {rp.get('kept', 0)}, "
-                f"dropped {len(rp.get('dropped') or [])}, "
-                f"price stale on {len(rp.get('fetchFailed') or [])}"
-            )
-            for d in (rp.get('dropped') or [])[:5]:
-                if isinstance(d, dict):
-                    sg_bits.append(
-                        f"dropped at re-price: {d.get('market')} "
-                        f"({d.get('reason')})")
-        sanity_html = (
-            '<section id="sanity" class="section">'
-            '<h2>Slate checks</h2>'
-            '<ul>' + ''.join(f'<li>{esc(b)}</li>' for b in sg_bits) + '</ul>'
-            '</section>'
-        )
-
+    # than buried in a JSON artifact. Built by the module-level `sanity_html`
+    # so its absent-key branches ("not measured", never all-clear) are
+    # testable — they used to live inline here, where nothing could reach them.
+    # (Bound to `_sanity_html`/`_repro_html`, not the function names: a local
+    # assignment would shadow the module function and raise UnboundLocalError.)
+    _sanity_html = sanity_html(data)
     # ── [Phase 7 §8] Reproducibility footer ────────────────────────────────
-    # Every fact that identifies THIS run, read from the artifact (never the
-    # render environment — else the footer would differ between two renders of
-    # the same inputs and the byte-identical property would be a lie). A
-    # missing key renders as "not stamped", never a guess.
-    def _repro_line(label, value):
-        return f'<span>{label}: {esc(str(value)) if value not in (None, "") else "not stamped"}</span>'
-    _repro_bits = [
-        _repro_line('artifact date', data.get('date')),
-        _repro_line('analysis version', data.get('analysisVersion')),
-        _repro_line('payload generated', data.get('generatedAt')),
-    ]
-    _eng = data.get('engineMeta') or {}
-    if isinstance(_eng, dict) and _eng:
-        _repro_bits.append(_repro_line('engine', _eng.get('engine') or _eng.get('mode')))
-    _cal_doc = load_json_artifact('tools/oracle_engine/fixtures/calibration_k.json')
-    if isinstance(_cal_doc, dict):
-        _glob = _cal_doc.get('global') or {}
-        _repro_bits.append(
-            _repro_line('calibration fit', f"{_cal_doc.get('fit_date', 'unstamped')} "
-                        f"(global k={_glob.get('k', '?')}, n={_glob.get('n', '?')})"))
-    else:
-        _repro_bits.append(_repro_line('calibration fit', None))
-    _flags = data.get('flags') or data.get('behaviourFlags') or {}
-    if isinstance(_flags, dict) and _flags:
-        _repro_bits.append(
-            'flags: ' + esc(', '.join(f'{k}={v}' for k, v in sorted(_flags.items()))))
-    repro_html = (
-        '<p class="meta">Reproducibility — ' + ' · '.join(_repro_bits) + '. '
-        'Two runs on the same inputs render byte-identical HTML apart from the '
-        'generation stamp in the header.</p>'
-    )
+    _repro_html = repro_html(data)
 
     # ── [R1 §5] Near misses / watchlist ──────────────────────────────────────
     # The board used to shrink from 50 rows to ~27 with no explanation on the
@@ -5380,7 +5423,7 @@ h1{{font-size:22px;margin:16px 0 2px}}
 
 {drilldown_html}
 
-{sanity_html}
+{_sanity_html}
 
 {near_miss_html}
 
@@ -5431,7 +5474,7 @@ Policy version 3 <code>packages/engine/src/marketsV3/selectionV3.ts</code>.</p>
   board and the 6 codes. It also writes the flags for each match, the model check,
   the market check and the news checks. It writes 2 lists: the data that is not
   available, and the endpoints the engine did not cover.</p>
-  {repro_html}
+  {_repro_html}
   <p class="meta">ORACLE does not put the complete bookmaker catalogue in this file.
   It writes that catalogue to a separate compressed file on the host computer.</p>
 </div>

@@ -65,6 +65,7 @@ import {
 } from "./index.js";
 import { kickoffGateCensus, stampKickoffGateRow } from "./kickoffGate.js";
 import { buildLearningRows } from "./learningLoop.js";
+import { repriceBoardRows, resolveRepriceMode } from "./reprice.js";
 import { SPORTYBET_SIDECAR_PATH } from "./selectFixtures.js";
 import {
   preservedBoardCaption,
@@ -80,7 +81,6 @@ import {
   pushProbOf,
   resolveSlipPolicyMode,
 } from "./slipPolicy.js";
-import { repriceBoardRows, resolveRepriceMode } from "./reprice.js";
 import {
   deterministicSample,
   extractPriceCatalogue,
@@ -692,6 +692,40 @@ const _SLIP_LABELS: Record<string, string> = {
 };
 
 const kindToLabel = (kind: string): string => _SLIP_LABELS[kind] ?? kind;
+
+/** [Phase 6 R8 — review fix] The row identity used to re-join the live re-price
+ *  to the board.
+ *
+ *  WHY THIS IS EXPORTED AND TESTED. The join originally read
+ *  `${eventId}|${market}|${marketType}` — but read the `eventId` half from the
+ *  MAPPED row (`eventId: … ?? null` ⇒ the string `"null"`) on one side and from
+ *  the RAW board row (an ABSENT key ⇒ `"undefined"`) on the other. Those never
+ *  compare equal, so every board row without an `eventId` was filtered out of
+ *  the board: silently deleted from the slips, caption, HTML and booking, with
+ *  an EMPTY `dropped` list in the census to say so. On the committed 2026-10-04
+ *  golden board all 12 rows lack `eventId`, so the merge emptied the board
+ *  outright — the exact failure `repriceBoardRows` documents ("a fetch failure
+ *  keeps the row") and the reason it exists. The same key also collided across
+ *  fixtures, because four rows on that board read the same market label.
+ *
+ *  THE RULE. `eventId` when present (the engine's own R13 identity), else the
+ *  fixture pair — the fallback `tools/oracle_engine/analyst.py` uses. market and
+ *  marketType stay in the key because one fixture can legitimately carry two
+ *  legs of the same family at different lines. One builder, called with the same
+ *  shape on both sides, so the null/undefined divergence is structurally
+ *  impossible rather than merely avoided today.
+ */
+export function repriceRowKey(r: {
+  eventId?: string | null;
+  home?: string | null;
+  away?: string | null;
+  market?: string | null;
+  marketType?: string | null;
+}): string {
+  const cr = r as Record<string, unknown>;
+  const fixture = r.eventId ?? `${r.home ?? cr.home ?? ""}|${r.away ?? cr.away ?? ""}`;
+  return `${fixture}|${r.market ?? ""}|${r.marketType ?? ""}`;
+}
 
 /** [2026-10-02 overhaul D8] Read the coverage manifest the acquisition step
  *  wrote. Fail-soft: a missing manifest is "no data health line", never an
@@ -1459,6 +1493,8 @@ export async function runTop39Pipeline(
           eventId: (cr.eventId as string | undefined) ?? null,
           market: c.market,
           marketType: (cr.marketType as string | undefined) ?? null,
+          home: c.home,
+          away: c.away,
           odds: (cr.bookOdds as number | undefined) ?? (cr.odds as number | undefined) ?? null,
           pShip: n(cr.pShip) ?? n(cr.modelProb),
           pPush: n(cr.pPush),
@@ -1489,18 +1525,16 @@ export async function runTop39Pipeline(
       }
     );
     repriceCensus = repriced.census;
-    const liveByRow = new Map(
-      repriced.rows.map((r) => [`${r.eventId}|${r.market}|${r.marketType}`, r])
-    );
-    const kept = new Set(repriced.rows.map((r) => `${r.eventId}|${r.market}|${r.marketType}`));
+    // [Review fix] The row identity used to re-join the re-price to the board.
+    // Exported as `repriceRowKey` and pinned by
+    // `test/repriceRowKey.test.ts` — see its docstring for the exact defect.
+    const rowKeyOf = repriceRowKey;
+    const liveByRow = new Map(repriced.rows.map((r) => [rowKeyOf(r), r]));
+    const kept = new Set(repriced.rows.map((r) => rowKeyOf(r)));
     repricedRows = boardRows
-      .filter((c) => {
-        const cr = c as Record<string, unknown>;
-        return kept.has(`${cr.eventId}|${c.market}|${cr.marketType}`);
-      })
+      .filter((c) => kept.has(rowKeyOf(c)))
       .map((c) => {
-        const cr = c as Record<string, unknown>;
-        const r = liveByRow.get(`${cr.eventId}|${c.market}|${cr.marketType}`);
+        const r = liveByRow.get(rowKeyOf(c));
         if (!r) return c;
         return {
           ...c,
@@ -1533,6 +1567,20 @@ export async function runTop39Pipeline(
         `kept ${repriceCensus.kept}, dropped ${repriceCensus.dropped.length}, ` +
         `fetch-failed ${repriceCensus.fetchFailed.length}\n`
     );
+    // [Review fix] The join must be LOSSLESS except for measured drops. A row
+    // that vanishes here without a census drop reason is a key mismatch, which
+    // is how the `undefined`/`null` bug above deleted the whole board with an
+    // empty `dropped` list — invisible in the artifact. Fail loudly instead:
+    // a board cannot ship silently smaller than the re-price measured.
+    const expectedKept = boardRows.length - repriceCensus.dropped.length;
+    if (repricedRows.length !== expectedKept) {
+      throw new Error(
+        `[pipeline] REPRICE join lost rows: ${boardRows.length} board rows, ` +
+          `${repriceCensus.dropped.length} measured drop(s) ⇒ expected ${expectedKept} ` +
+          `kept, merged ${repricedRows.length}. The re-price join key does not ` +
+          `round-trip; refusing to ship a silently truncated board.`
+      );
+    }
     // The repriced set IS the board from here on: a row that cannot be booked
     // at its floor is not presented as a pick anywhere downstream (slips,
     // caption, HTML, learning). Splice in place so every later `boardRows`

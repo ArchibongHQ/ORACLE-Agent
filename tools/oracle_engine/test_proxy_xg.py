@@ -28,7 +28,11 @@ import pytest
 
 from tools.oracle_engine import oracle_indep_model as model
 from tools.oracle_engine.oracle_indep_model import estimate_lambdas
-from tools.oracle_engine.xg_source import is_proxy_xg_side, is_real_xg_side
+from tools.oracle_engine.xg_source import (
+    PROXY_XG_SRC_PREFIXES,
+    is_proxy_xg_side,
+    is_real_xg_side,
+)
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
@@ -98,6 +102,76 @@ def test_real_xg_still_produces_the_source():
     lams = estimate_lambdas(_ev({"src": "understat"}, {"src": "understat"}))
     assert XG_KEY in lams["sources"]
     assert lams["sources"][XG_KEY][2] == pytest.approx(0.30)
+
+
+# ── 3. cross-engine parity ────────────────────────────────────────────────────
+_TS_DOCTRINE = (
+    Path(__file__).resolve().parents[2]
+    / "packages" / "engine" / "src" / "marketsV3" / "doctrineLayer.ts"
+)
+
+
+def _ts_source() -> str:
+    assert _TS_DOCTRINE.is_file(), f"TS mirror missing at {_TS_DOCTRINE}"
+    return _TS_DOCTRINE.read_text(encoding="utf-8")
+
+
+def test_ts_mirror_shares_the_python_proxy_prefixes():
+    """The TS `isProxyXgSide` and this module state the SAME rule, and the repo
+    already has the pattern for pinning it (`test_selection_staking.py` reads the
+    TS source and asserts equality).
+
+    They did NOT agree: TS matched only the literal `"gismo-proxy"`, case-
+    sensitively, so `"Gismo-Proxy"` was credited as REAL xG by the TS engine
+    (+0.10 blend bonus, DQS, corroboration) while Python correctly treated it as
+    a proxy — the same row read two ways by the two engines, which is the exact
+    double-count this layer exists to prevent. TS has been aligned; this test is
+    what stops it drifting back.
+    """
+    src = _ts_source()
+    assert "PROXY_XG_SRC_PREFIXES" in src, (
+        "the TS predicate no longer declares a named prefix list — if it was "
+        "inlined, re-point this test at whatever now owns the rule"
+    )
+    for prefix in PROXY_XG_SRC_PREFIXES:
+        assert f'"{prefix}"' in src, (
+            f"TS isProxyXgSide no longer matches the {prefix!r} prefix this "
+            f"module treats as a proxy; the two engines would disagree"
+        )
+
+
+@pytest.mark.parametrize(
+    "src_value,proxy",
+    [
+        ("gismo-proxy", True),
+        ("gismo-proxy-v2", True),
+        ("Gismo-Proxy", True),      # the case that used to defeat TS
+        ("GISMO-PROXY", True),
+        ("proxy", True),
+        ("proxy-2", True),
+        ("understat", False),
+        ("sofascore", False),
+        ("", False),
+        (None, False),              # absent src stays real, never assumed proxy
+    ],
+)
+def test_proxy_predicate_is_case_insensitive_and_covers_the_family(src_value, proxy):
+    """The predicate a capitalisation bug defeated. Python is the authority;
+    TS is asserted to match by the test above."""
+    assert is_proxy_xg_side({"src": src_value, "xgf": 1.5}) is proxy
+
+
+def test_real_xg_requires_a_finite_number_and_a_non_proxy_src():
+    assert is_real_xg_side({"src": "understat", "xgf": 1.5}) is True
+    assert is_real_xg_side({"src": "gismo-proxy", "xgf": 1.5}) is False
+    assert is_real_xg_side({"src": "Gismo-Proxy", "xgf": 1.5}) is False
+    assert is_real_xg_side({"src": "understat", "xgf": float("nan")}) is False
+    assert is_real_xg_side({"src": "understat", "xgf": float("inf")}) is False
+    assert is_real_xg_side({"src": "understat"}) is False
+    # a numeric STRING is not a real observation — the TS side requires a number
+    assert is_real_xg_side({"src": "understat", "xgf": "1.5"}) is False
+    assert is_real_xg_side(None) is False
+    assert is_real_xg_side("nonsense") is False
 
 
 def test_la_roche_real_sidecar_fixture_is_a_proxy_and_is_rejected():

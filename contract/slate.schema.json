@@ -86,6 +86,10 @@
     "verdictTable": { "type": "array", "items": { "type": "object" } },
     "verdictSummary": { "type": "object" },
     "sanityGates": { "type": "object" },
+    "calibrationFit": {
+      "description": "The fitted k table this run actually applied, so the Phase 7 reproducibility footer can name the fit WITHOUT reading fixtures/calibration_k.json off the render box (a file absent in some checkouts, and possibly a different fit than this run used — either would break the byte-identical render the footer asserts). Present only when ORACLE_CALIBRATION=on, i.e. only when a fit was applied; absent ⇒ calibration was off, never 'a fit of unknown shape'.",
+      "type": "object"
+    },
     "validationChecks": {
       "description": "The engine's pre-final checklist. Present ⇒ it ran; absent ⇒ NOT computed this run, never a guessed PASS.",
       "type": "object"

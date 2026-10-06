@@ -597,15 +597,8 @@ function _score(
   const fairKnown = legs.every((l) => l.marketFair != null);
   const hitProbFair = fairKnown ? _prod(legs.map((l) => l.marketFair as number)) : null;
   const evModel =
-    _prod(legs.map((l, i) => (l.modelProb != null ? l.modelProb : 0) * Math.max(1, l.odds))) - 1;
-  void i_unused(hitProbFair);
+    _prod(legs.map((l) => (l.modelProb != null ? l.modelProb : 0) * Math.max(1, l.odds))) - 1;
   return { hitProbModel, hitProbFair, evModel };
-}
-
-// Tiny helper so the unused-variable intent stays explicit rather than a
-// `void` dance at each site.
-function i_unused<T>(_v: T): null {
-  return null;
 }
 
 /** [R2 #4] ACCA Builder legs: top 5 board rows by EV then edge (OD-3), with the
@@ -815,6 +808,22 @@ export function directionOf(leg: {
 }
 
 function directionOfMarketType(mt: string, label: string): SlipDirection {
+  // FIRST MATCH WINS, and the DC rule is first, so a DC∧Over combo
+  // (`dc1x_and_over25` = "Home/Draw & Over 2.5") counts as `side`, not `over`.
+  //
+  // [Review fix] An `mt.includes("and_over25") -> "over"` branch used to sit
+  // near the bottom of this function with the comment "the Over leg dominates".
+  // It was UNREACHABLE: every such marketType starts with `dc`, which the line
+  // above already returns on. So the function stated two contradictory intents
+  // and shipped the first one silently. The reading kept here is the DC policy
+  // documented on `SlipDirection` — such a leg backs a DC side, so it is capped
+  // among DC legs — and it is what the golden board already behaved as.
+  //
+  // FLAGGED, NOT DECIDED: counting these as `over` instead would put them in the
+  // Over pile, which changes which legs the 60% cap drops on a board carrying
+  // them. That is an owner-visible call on an approved rule, so it is recorded
+  // here rather than made silently. Pinned by
+  // `test/slipPolicy.test.ts > Phase 6 — directionOf`.
   if (mt.startsWith("dc") || mt.startsWith("sh_dc")) return "side"; // 1X / 12 / X2
   if (mt.startsWith("dnb")) return mt.endsWith("away") ? "away" : "home";
   if (mt.startsWith("ah_")) return mt.includes("_away_") ? "away" : "home";
@@ -842,7 +851,6 @@ function directionOfMarketType(mt: string, label: string): SlipDirection {
     return "over";
   if (mt.startsWith("corners_") || mt.startsWith("shots_"))
     return mt.includes("under") ? "under" : "over";
-  if (mt.includes("and_over25")) return "over"; // DC ∧ Over combos: the Over leg dominates
   if (mt.startsWith("htft_")) return "side"; // HT/FT covers several outcomes
   // Unrecognised: use the label as a last resort, else `none` (never a guess).
   if (isUnderDesc(label)) return "under";

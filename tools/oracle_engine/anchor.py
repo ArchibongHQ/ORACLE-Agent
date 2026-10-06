@@ -50,6 +50,14 @@ _DAMPED_PREFIXES = _SIDE_PREFIXES + ("over", "under", "btts", "gg", "team_home_"
 
 
 def is_side_family(market_type: str) -> bool:
+    """A STRICT SUBSET of `is_damped_family` — the original side/handicap set.
+
+    Not on any live path: `model_weight` calls `is_damped_family`, which since
+    Phase 4 also covers the goals-SUM families. Kept because it names the
+    side-only rule in isolation and `_SIDE_PREFIXES` (its basis, and the head of
+    `_DAMPED_PREFIXES`) reads as a subset declaration. Do NOT wire it back in
+    as the gate — that is the Phase 4 regression it predates.
+    """
     return market_type.startswith(_SIDE_PREFIXES)
 
 
