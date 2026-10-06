@@ -116,14 +116,18 @@ describe("BTB v3 §5 — Asian-totals quarter-lines", () => {
     for (const { lH, lA } of L) {
       const p15 = marketProbFromLambda(lH, lA, "over15");
       const p175 = marketProbFromLambda(lH, lA, "over175");
-      const p20 = (() => {
+      // [2026-10-05 totals push] Quarter legs price the POOLED conditional
+      // ΣW/(ΣW+ΣL) over both halves (Python `tot_ou` split), not the mean of
+      // two conditionals: re-derive from the grid masses directly.
+      const pooled175 = (() => {
         const mat = buildMatrix(lH, lA, -0.13);
-        return sumWhere(mat, (h, a) => h + a > 2) + 0.5 * sumWhere(mat, (h, a) => h + a === 2);
+        const w = sumWhere(mat, (h, a) => h + a > 1.5) + sumWhere(mat, (h, a) => h + a > 2);
+        const l = sumWhere(mat, (h, a) => h + a < 1.5) + sumWhere(mat, (h, a) => h + a < 2);
+        return w / (w + l);
       })();
+      expect(p175).toBeCloseTo(pooled175, 6);
       const p25 = marketProbFromLambda(lH, lA, "over25");
       expect(p175).toBeGreaterThanOrEqual(p25 - 1e-9);
-      expect(p175).toBeLessThanOrEqual(p15 + 1e-9);
-      expect(p175).toBeCloseTo(0.5 * p15 + 0.5 * p20, 3);
       // Over 2.25 effectively in (Over2, Over2.5)
       const o2 = (() => {
         const mat = buildMatrix(lH, lA, -0.13);
