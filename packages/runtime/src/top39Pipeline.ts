@@ -43,9 +43,11 @@ import {
 } from "@oracle/engine";
 import { bindStakeGrade, gradeRow, strengthIndex, tallyScoreToCount } from "./confidenceGrade.js";
 import { type CaptionSlip, formatDeliveryCaption, formatNoBetCaption } from "./deliveryCaption.js";
+import { applyDualKey, type DualKeyBoardRow, dualKeyLogLine } from "./dualKey.js";
 import {
   buildEngineInputs,
   engineBannedEventIds,
+  engineSlatePath,
   readLedgerN,
   resolveEngineMode,
   resolveEngineTimeoutMs,
@@ -121,6 +123,57 @@ export function loadPythonBoard(root: string, date: string): Array<Record<string
     if (!existsSync(p)) return null;
     const parsed = JSON.parse(readFileSync(p, "utf8")) as { top39?: unknown };
     return Array.isArray(parsed.top39) ? (parsed.top39 as Array<Record<string, unknown>>) : null;
+  } catch {
+    return null;
+  }
+}
+
+// ── [Phase 4 — dual-key second-key wiring (SHADOW ONLY by default)] ───────────
+// `ORACLE_DUALKEY=off|shadow|on` (legacy `ORACLE_DUAL_KEY` accepted as an
+// alias; `ORACLE_DUALKEY` wins when both are set). Default `shadow`: the
+// verdict is computed and logged, nothing is withheld. Unrecognised ⇒
+// `shadow` — fail-safe toward visibility, never toward silent withholding
+// (`on`) or silent pass-through (`off`).
+export type DualKeyPipelineMode = "off" | "shadow" | "on";
+
+export function resolveDualKeyMode(raw: string | undefined): DualKeyPipelineMode {
+  const v = (raw ?? "").trim().toLowerCase();
+  if (v === "off" || v === "shadow" || v === "on") return v;
+  return "shadow";
+}
+
+/** The raw value that `resolveDualKeyMode` did not recognise (empty when the
+ *  value was valid or unset) — the caller logs it once. */
+export function dualKeyPipelineWarning(raw: string | undefined): string {
+  const v = (raw ?? "").trim();
+  if (v === "" || resolveDualKeyMode(raw) === v.toLowerCase()) return "";
+  return `[pipeline] ORACLE_DUALKEY=${v} unrecognised — default "shadow" kept (off|shadow|on)`;
+}
+
+/** Read the Python engine's decided slate (`slate_{date}.json` in the
+ *  artifact root) and return its shipped rows (`selectedTop39`, falling back
+ *  to `top39`). Null on any miss — missing file, malformed JSON, a slate for
+ *  a different date (a concurrent run's file must never gate this run), or no
+ *  rows. Null ⇒ the gate keeps every TS row and stamps `singleEngine`. */
+export function readPythonSlateBoard(
+  tmpRoot: string,
+  date: string
+): Array<Record<string, unknown>> | null {
+  try {
+    const p = engineSlatePath(tmpRoot, date);
+    if (!existsSync(p)) return null;
+    const parsed = JSON.parse(readFileSync(p, "utf8")) as {
+      date?: unknown;
+      selectedTop39?: unknown;
+      top39?: unknown;
+    };
+    if (parsed.date !== date) return null;
+    for (const list of [parsed.selectedTop39, parsed.top39]) {
+      if (Array.isArray(list) && list.length > 0) {
+        return list as Array<Record<string, unknown>>;
+      }
+    }
+    return null;
   } catch {
     return null;
   }
@@ -1041,7 +1094,39 @@ export async function runTop39Pipeline(
   // Python miss must not alter the delivered caption (shadow never changes the
   // TS board); `ts` is the operator's explicit choice.
   const singleEngine = engineRun.mode === "python" && !pythonDecided;
-  const selected = slateSelected;
+  // ── [Phase 4 — dual-key second key] Python engine mode ONLY, on the TS
+  // fallback board (when Python decided there are no TS rows to cross-check).
+  // `shadow` (default) computes the verdict and logs it, NEVER withholds;
+  // `on` withholds demoted rows; `off` skips. `ts` / `shadow` engine modes
+  // never reach this block, so the default path is byte-identical.
+  let selected = slateSelected;
+  if (engineRun.mode === "python" && !pythonDecided) {
+    const dkRaw = process.env.ORACLE_DUALKEY ?? process.env.ORACLE_DUAL_KEY;
+    const dkMode = resolveDualKeyMode(dkRaw);
+    const dkWarn = dualKeyPipelineWarning(dkRaw);
+    if (dkWarn) process.stdout.write(`${dkWarn}\n`);
+    if (dkMode !== "off") {
+      // A missing/unreadable slate ⇒ null ⇒ singleEngine keeps every TS row.
+      // Casts are structural only (`OracleBetCandidate` lacks the gate's
+      // index signature): `verdict.rows` holds the SAME row objects, so the
+      // `on`-path reassignment is identity-preserving.
+      const verdict = applyDualKey(
+        selected as unknown as DualKeyBoardRow[],
+        readPythonSlateBoard(TMP, date),
+        { mode: dkMode }
+      );
+      process.stdout.write(`${dualKeyLogLine(verdict)}\n`);
+      if (verdict.demoted.length > 0) {
+        process.stdout.write(
+          `[pipeline] dual-key detail: ${verdict.demoted
+            .slice(0, 12)
+            .map((d) => `${d.key} · ${d.reason}`)
+            .join("; ")}\n`
+        );
+      }
+      if (dkMode === "on") selected = verdict.rows as unknown as typeof selected;
+    }
+  }
   const selectedSet = new Set(slateSelected);
   // ── [2026-09-14 E7+E9 — v3 X/H-7/B-6] Computed Confidence grade + Strength
   // Index. One computed answer for "what is best?": every row is graded

@@ -16,6 +16,13 @@ from datetime import datetime, timezone
 from typing import Any, Iterable
 
 try:
+    # [2026-10-05 Phase 2] the market lambda anchor. `core.py` is a leaf (math +
+    # typing only) so this adds no import cycle.
+    from .core import fit_market_lambdas
+except ImportError:  # standalone use (module run directly, not as package)
+    from core import fit_market_lambdas  # type: ignore[no-redef]
+
+try:
     from .oracle_indep_hygiene import fixture_trim as _fixture_trim
 except ImportError:
     try:  # standalone use (module run directly, not as package)
@@ -820,7 +827,7 @@ def estimate_lambdas(ev: dict, *, now: datetime | None = None,
 
     return {
         "lh": lh, "la": la, "sources": sources, "agreement": agreement, "mu": lh + la,
-        "ht_share": clamp(ht_share, 0.36, 0.56),
+        "ht_share": clamp(ht_share, 0.36, 0.56), **diag,
         "venue_split_used": bool(venue_home_used and venue_away_used),
         "has_real_xg": "xG attack x defence" in sources,
         "source_count": len(sources),
@@ -893,6 +900,18 @@ def res(g: dict) -> dict[int, float]:
     for (i, j), p in g.items():
         out[0 if i > j else (1 if i == j else 2)] += p
     return {0: out[0], 1: out[1], 2: out[2]}
+
+
+def dc_home_lambda(ft: dict) -> float:
+    """Pure Dixon-Coles home expectation: E[home goals] off the DC joint grid
+    (TS ``info.lHDc`` = ``expectedGoals(mat, "home")``). The grid's rho
+    shifts the marginal means off the input lambdas; the A12 disagreement
+    signal reads that shift against the blended ``lam_h``. Empty grid -> 0.0
+    (never guessed)."""
+    tot = sum(ft.values())
+    if not tot:
+        return 0.0
+    return sum(h * p for (h, _a), p in ft.items()) / tot
 
 
 def _quarter_legs(line: float) -> tuple[float, float] | None:

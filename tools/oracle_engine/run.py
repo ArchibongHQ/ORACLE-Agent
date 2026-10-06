@@ -164,9 +164,20 @@ _MEMO: dict[str, Any] = {}
 
 def analyze_all(events: list[dict], now_iso: str, news_by_team: Optional[dict], workers: int,
                 memo_key: Optional[str] = None) -> list[dict]:
-    """Results in sidecar order. The per-fixture stage is pure, so the last result
-    set is memoised in-process by (sidecar sha, now, news) - a CLI run is one
-    process, so this only speeds repeated in-process runs (tests)."""
+    """Results in sidecar order. The per-fixture stage is pure for a given
+    ``ORACLE_LAMBDA_BASE``, so the last result set is memoised in-process by
+    (sidecar sha, now, news, lambda base) - a CLI run is one process, so this
+    only speeds repeated in-process runs (tests).
+
+    [2026-10-05 Phase 2] The lambda base joined the memo key because the memo's
+    own premise -- "the per-fixture stage is pure" -- stopped being true once
+    ``ORACLE_LAMBDA_BASE`` became an env input. Without it, two in-process runs
+    over the SAME sidecar with different flag values returned byte-identical
+    results, the second silently served from the first's cache. A CLI run sets
+    one flag per process so it never hit this; anything that replays both ways
+    in one process (an A/B harness, a test) would have concluded the flag does
+    nothing.
+    """
     if memo_key is not None and _MEMO.get("key") == memo_key:
         return _MEMO["value"]
     _cache_suspensions()

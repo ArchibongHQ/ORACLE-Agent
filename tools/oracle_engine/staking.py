@@ -38,6 +38,7 @@ SUPPORTED_STAKE_PCT = 0.0
 TRACKS = ("value", "banker", "supported")
 
 _AH_RE = re.compile(r"^ah_(home|away)_(plus|minus)(\d+)$")
+_TOTALS_RE = re.compile(r"^(over|under)(\d+)$")
 
 #: The AH ladder's digit codes -> absolute line. A TABLE, not arithmetic: the
 #: same table as TS ``AH_ABS_LINE_BY_DIGITS`` (oracleBetMarketEngine.ts). The AH
@@ -64,19 +65,41 @@ def ah_line_of(market_type: str) -> tuple[str, float] | None:
     return m.group(1), (-a if m.group(2) == "minus" else a)
 
 
+def totals_line_of(market_type: str) -> float | None:
+    """``over225`` -> 2.25, ``under20`` -> 2.0. None for a non-totals type or
+    an unknown digit width. The contract spells lines without the point:
+    2 digits are tenths (``over05`` = 0.5, ``over20`` = 2.0), 3 digits are
+    hundredths (``over175`` = 1.75). Only match-totals ``over*``/``under*``
+    (never ``fh_``/``sh_``/``team_``/``corners_``/``shots_``)."""
+    m = _TOTALS_RE.match(str(market_type or "").lower())
+    if m is None:
+        return None
+    digits = m.group(2)
+    if len(digits) == 2:
+        return int(digits) / 10.0
+    if len(digits) == 3:
+        return int(digits) / 100.0
+    return None
+
+
 def is_push_capable_market(market_type: str) -> bool:
     """DNB, whole-line AH and QUARTER-line AH can refund (a quarter line is half
     the stake on each neighbouring half/whole line, and the whole one refunds);
-    half lines never push. Digits decode through ``AH_ABS_LINE_BY_DIGITS``,
-    the TS ``ahLineOf`` table ("25" = 2.25, not 2.5)."""
+    whole-line TOTALS (``over20``) refund in full and QUARTER-line totals
+    (``over225``) refund half the stake on the whole-line leg; half lines
+    never push. AH digits decode through ``AH_ABS_LINE_BY_DIGITS``, the TS
+    ``ahLineOf`` table ("25" = 2.25, not 2.5)."""
     mt = str(market_type or "").lower()
     if mt in ("dnb_home", "dnb_away"):
         return True
     parsed = ah_line_of(mt)
-    if parsed is None:
+    if parsed is not None:
+        a = abs(parsed[1])
+        return abs(a * 2 - round(a * 2)) > 1e-9 or abs(a - round(a)) < 1e-9
+    line = totals_line_of(mt)
+    if line is None:
         return False
-    a = abs(parsed[1])
-    return abs(a * 2 - round(a * 2)) > 1e-9 or abs(a - round(a)) < 1e-9
+    return abs(line * 2 - round(line * 2)) > 1e-9 or abs(line - round(line)) < 1e-9
 
 
 def full_kelly(p: float, odds: float) -> float:

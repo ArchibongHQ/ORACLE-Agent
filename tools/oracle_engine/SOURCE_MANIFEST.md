@@ -20,8 +20,8 @@ manifest being updated):
 
 - hygiene:  8cf024f40780997b
 - markets:  929f6be0a4bfe191
-- model:    cdd4afde261030b5
-- run:      b849a82e23cbadec
+- model:    77a2acf668187c2e
+- run:      744e64a6c5a3a9cc
 - selftest: 626724d63e187690
 - signals:  94bffb734bc7954d
 - golden:   81e36be92d3b7841
@@ -32,17 +32,17 @@ manifest being updated):
 - evidence:            7b45775141fc38a5
 - gates_protocol:     914eb055424211ac
 - gates_policy:       f91ad0e095005130
-- pivot:              ebf33f73875c9a08
+- pivot:              a22334393b5b2484
 - selection:          e7af7310b2227ac9
-- staking:            124c488ca5e77fb1
+- staking:            339ab2922ff24769
 - report:             adaf8c9729ff0e9c
 - doctrine:           467e152a222891ad
 - shadow_fields:      08ddcf8a602f7623
 - analyst:             495e8b1dd14aaf95
 - audit:               17c8a57def6be632
 - market_map:          7bbd8ab25bed72dd
-- candidates:          003d0135d08aac6b
-- run:                 6fe4454eef3ff7d1
+- candidates:          d3df461610b0a355
+- run:                 97b8f2dd76c3149f
 
 Changelog (post-merge edits reflected above):
 - 2026-10-05 (`/gstack-review` pass on the market-anchored branch; `anchor`,
@@ -538,3 +538,45 @@ Changelog (post-merge edits reflected above):
   ORACLE_CROWN_OBJECTIVE + band/gain scales + AH title (Phase 1.1-1.4); rho
   stamp + shippable predicate/filter (Phase 1.5/1.7); drawValue shadow +
   draw_regime() generalization (Phase 4.1/4.4); per-league rho plumbing.
+- 2026-10-06 (python-evidence-ports: DC12 relax + totals push; `model`,
+  `run`(oracle_indep_run), `staking`, `run`(run.py) hashes move).
+  Pre-existing tree state recorded: `core.fit_market_lambdas` (Phase 2 market
+  lambda base), `estimate_lambdas(markets=)` + `ORACLE_LAMBDA_BASE`, the
+  `run.analyze_all` memo-key fix, and the `candidates` lam_dc_h threading all
+  landed without manifest updates — this entry refreshes every stale hash at
+  once rather than attributing each to its unlanded phase.
+  - **DC12 relax (`oracle_indep_run._dc12_case`)**: thresholds parameterized
+    (`DC12_DRAW_P_MAX=0.25`, `DC12_GAP_MIN=0.30`, `DC12_FORM_DIFF_MIN=4` +
+    `ORACLE_DC12_*` env overrides); `ORACLE_DC12_RELAX=off|shadow|on`
+    (default off = byte-identical, proven over a 55k-combo grid; shadow tags
+    `[shadow-would-pass]`; on admits under relaxed bars). New
+    `test_dc12_relax.py` (13 tests).
+  - **Totals push (`staking.is_push_capable_market`)**: whole/quarter totals
+    (over20/under20/…/over175/…) now push-capable like AH; half lines never
+    push. `ship_ev`/`push_prob_from_ev`/`stake_pct_v3` needed no edits (already
+    market-generic). New `test_totals_push.py` (38 tests).
+  - **lam_dc_h verified wired** (model→candidates→evidence→doctrine A12);
+    new `test_lamdc_verify.py` (4 tests), zero production edits.
+  - **Calibration report-only**: new `calibration_report.py`
+    (`build_calibration_panel`, min_rows=30, never applied to stakes) + 5
+    tests. Owner rule 8 untouched.
+- 2026-10-06 (rebase onto `origin/main` past PR #179 market-anchored merge;
+  `model`, `oracle_indep_run`, `pivot`, `staking`, `candidates`, `run.py`
+  hashes move). Main is the reviewed successor everywhere it overlaps:
+  - `model.py`: main's `_apply_market_base` tilt machinery kept; the older
+    `resolve_lambda_base`/`apply_lambda_base` (nested) removed with its
+    `LAMBDA_BASE_*`/`LAMBDA_TILT_*` constants and `n_tilt` block. `run.py`
+    keeps main's `flags_key` memo (covers BASE+CALIBRATION+DIVERGENCE).
+  - `oracle_indep_run.py`: main's Phase-4 lambda diagnostics
+    (`lambdaBase`/`lamMarket`/`lamStats`/`tiltPct`/`fitResidual`/
+    `lambdaFitError`) kept; `lam_dc_h` model entry dropped — main removed
+    the `dc_home_lambda` producer, so the import would have been a
+    `NameError` at module load. `candidates` still threads
+    `model.get("lam_dc_h")` (None-safe; doctrine abstains without it), and
+    `test_lamdc_verify.py` still passes (drives `score_candidate` directly).
+  - `core.py`/`anchor.py`/`test_fixes_p1_followup.py` and the five add/add
+    files (`backtest`, `xg_source`, `test_backtest`, `test_market_lambdas`,
+    `test_proxy_xg`): taken from main (reviewed successors; e.g. the TS
+    proxy-prefix parity gap is closed there).
+  - Surviving own work, verified below: DC12 relax (default off),
+    totals push, dualKey shadow wiring, calibration report-only.
