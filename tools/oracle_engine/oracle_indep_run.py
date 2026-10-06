@@ -27,6 +27,7 @@ from .oracle_indep_model import (  # noqa: E402
     build_grid,
     cards_model,
     corner_model,
+    dc_home_lambda,
     estimate_lambdas,
     ev_of,
     implied,
@@ -633,6 +634,7 @@ def analyze_fixture(ev: dict, now: datetime, keep_vetoed: bool = False) -> dict 
                         "tiltPct": lams.get("tiltPct"),
                         "fitResidual": lams.get("fitResidual"),
                         "lambdaFitError": lams.get("lambdaFitError"),
+                        "lam_dc_h": dc_home_lambda(dict(grid.ft)),
                         "hasRealXg": bool(lams["has_real_xg"])}
     return out
 

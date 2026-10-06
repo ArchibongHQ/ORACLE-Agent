@@ -20,7 +20,7 @@ manifest being updated):
 
 - hygiene:  8cf024f40780997b
 - markets:  929f6be0a4bfe191
-- model:    cdd4afde261030b5
+- model:    f5ca87940afbb16e
 - run:      b849a82e23cbadec
 - selftest: 626724d63e187690
 - signals:  94bffb734bc7954d
@@ -32,7 +32,7 @@ manifest being updated):
 - evidence:            7b45775141fc38a5
 - gates_protocol:     914eb055424211ac
 - gates_policy:       f91ad0e095005130
-- pivot:              ebf33f73875c9a08
+- pivot:              a22334393b5b2484
 - selection:          e7af7310b2227ac9
 - staking:            124c488ca5e77fb1
 - report:             adaf8c9729ff0e9c
@@ -41,8 +41,8 @@ manifest being updated):
 - analyst:             495e8b1dd14aaf95
 - audit:               17c8a57def6be632
 - market_map:          7bbd8ab25bed72dd
-- candidates:          003d0135d08aac6b
-- run:                 6fe4454eef3ff7d1
+- candidates:          d3df461610b0a355
+- run:                 500f6bfec6910a5d
 
 Changelog (post-merge edits reflected above):
 - 2026-10-05 (`/gstack-review` pass on the market-anchored branch; `anchor`,
