@@ -288,6 +288,22 @@ before assuming it affects picks.
 
 ## Changelog
 
+- **2026-10-05 (market-anchored engine, Phases 1–9 — NO-FLIP)** — Programme
+  branch `feature/market-anchored-engine`. Settled evidence: engine Brier
+  0.1863 / log-loss 0.5622 vs market q 0.1805 / 0.5444, overconfidence +6.5pp,
+  flat ROI −5.6%. New: `backtest.py` (harness + paired/skill/concentration
+  diagnostics), `xg_source.py` (one proxy-xG predicate; R2), `core.fit_market_lambdas`
+  (stdlib DC fit to the book; `ORACLE_LAMBDA_BASE`, default `stats`),
+  `calibrate.py` (per-family k, owner min n=30; **fitted k=0.0 everywhere** —
+  gated behind `ORACLE_CALIBRATION=on`, default off), weight caps 0.25/0.15 +
+  totals damping, `slate_sanity` emission + skew-tighten (C≥3),
+  settlement write-back + CLV (`tools/settlement/`), 6th `lean` booking code +
+  60% concentration cap + live re-price (TS), report/HTML evidence strip +
+  price panel + sanity banner. **Phase 9 verdict NO-FLIP**: log-loss 0.5622 >
+  0.5444, overconfidence 6.5pp > 2pp, paired 95% CI straddles 0, acceptance
+  green. `anchor_lambdas` stays dead (TODO P9). Honest summary: fewer picks
+  (golden day 4→0 money passers — the old edges included a settled 0-0 loss
+  shipped at "EV +3%"), empty boards valid.
 - **2026-10-05 (P10 retirement + engine close-out)** — `tools/oracle_audit/`
   fork, 09:45 `auditSlot.ts` job and `auditGate.ts` deleted (#165); settlement
   lives in `tools/settlement/` (ledger

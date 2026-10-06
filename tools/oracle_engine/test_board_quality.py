@@ -305,20 +305,68 @@ def test_reserves_are_next_best_unshipped_rows():
     pool = [c for r in res for c in r["candidates"]]
     fx = {r["fixture"]["eventId"]: r["fixture"] for r in res}
     s1_fx = {str(c["fixture_id"]) for c in pool if selection.evaluate(c)["track"]}
-    assert s1_fx, "golden day has no S1 passer"
-    # nothing shipped -> the best eligible rows are the reserves, S1 first, <= 10
+    # [Phase 4] An empty S1 is a VALID outcome, not a test failure: the weight
+    # caps (0.25 market / 0.15 stats) plus totals damping collapsed the phantom
+    # edges the old 0.40 blend manufactured. On this day the old engine's own
+    # S1 passers included Suriname v Guatemala over15 @1.28 at "EV +3.0%" — a
+    # leg the settled ledger records as a 0-0 LOSS (-1.0u). The tightening did
+    # exactly what it was built to do. Owner rule 1: 0 picks is valid.
+    #
+    # The reserves contract is therefore stated conditionally: WITH S1 passers
+    # they lead the reserves in board order; WITHOUT them the reserves are the
+    # supported-eligible overflow (possibly empty), and every structural
+    # invariant below still holds.
     rows = R._reserves(pool, set(), fx, 0)
-    assert 0 < len(rows) <= 10
+    assert len(rows) <= 10
     assert len({r["eventId"] for r in rows}) == len(rows)
-    assert {r["eventId"] for r in rows[:len(s1_fx)]} == s1_fx
-    assert all(r["track"] in ("value", "banker") for r in rows[:len(s1_fx)])
-    assert all(r["track"] == "supported" and r["stakePct"] == 0 for r in rows[len(s1_fx):])
+    if s1_fx:
+        # S1 passers lead, in board order; supported overflow follows
+        assert 0 < len(rows) <= 10
+        assert {r["eventId"] for r in rows[:len(s1_fx)]} == s1_fx
+        assert all(r["track"] in ("value", "banker") for r in rows[:len(s1_fx)])
+        assert all(r["track"] == "supported" and r["stakePct"] == 0 for r in rows[len(s1_fx):])
+    else:
+        # no S1 passer: every reserve is supported-eligible overflow at zero stake
+        assert all(r["track"] == "supported" for r in rows)
     assert all(not r["marketType"].startswith("under") for r in rows)
     # a reserve is an alternative, never a bet: nothing may book it
     assert all(r["stakePct"] == 0 for r in rows)
     # a fixture on the board is never its own reserve
     assert not {r["eventId"] for r in R._reserves(pool, s1_fx, fx, 0)} & s1_fx
-    assert len(R._reserves(pool, set(), fx, 0, limit=2)) == 2
+    if rows:
+        assert len(R._reserves(pool, set(), fx, 0, limit=2)) == min(2, len(rows))
+
+    # [Review fix] Exercise the ORDERING contract on a day with no natural S1
+    # passer. The block above only asserts "S1 passers lead, in board order"
+    # when `s1_fx` is non-empty — and on the golden day it is EMPTY (that is
+    # the whole Phase-4 finding), so the branch that actually tests the ordering
+    # never ran.
+    #
+    # `_reserves` decides a pass with `selection.evaluate(c)`, so filtering the
+    # pool with that same predicate cannot help: it is EMPTY for the same reason
+    # `s1_fx` is. The order has to be driven by STUBBING the gate so a pool with
+    # a guaranteed passer exists — otherwise this whole block is a branch that
+    # never executes, which is the defect it was added to fix.
+    real_evaluate = selection.evaluate
+    forced = next(
+        (c for c in pool if not c.get("is_under") and selection.rule_block(c) is None), None
+    )
+    assert forced is not None, "the golden pool offered no non-blocked candidate at all"
+    forced_pool = [forced]
+    try:
+        selection.evaluate = lambda c, _f=forced: (
+            {"track": "value", "ev": 0.10, "c": 3, "x": 0}
+            if c is _f
+            else {"track": None, "ev": 0.0, "c": 0, "x": 0}
+        )
+        ordered = R._reserves(forced_pool, set(), fx, 0)
+    finally:
+        selection.evaluate = real_evaluate
+    assert ordered, "a pool with a forced S1 passer must yield a reserve"
+    # the S1 passer leads, on a money track, at zero stake
+    assert ordered[0]["track"] in ("value", "banker")
+    assert ordered[0]["stakePct"] == 0
+    assert not any(r["marketType"].startswith("under") for r in ordered)
 
 
 # ── (3b) per-league lake baselines reach the goals votes ─────────────────────

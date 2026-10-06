@@ -14,11 +14,15 @@ Three facts supersede anything older in this file (owner rulings R1–R5,
    `top39Pipeline.ts` `BOARD_MAX_PICKS`, `selectionV3.ts`
    `S4_BOARD_CEILING`). Three separate constants carry the same number on
    purpose; all three are 39.
-2. **Exactly 4 booking codes**, not 8 tickets and not 3 codes: **Full Board**
-   (≤39), **Goals Only**, **DC Only** (full-time 1X/12/X2), **ACCA Builder**
-   (top 5 by EV). The three singles and the two 4-leg builders are deleted. All
-   four travel in the Telegram caption (≤1024 chars) beside the HTML. A code with
-   no qualifying legs is **omitted with a stated reason, never padded**.
+2. **Exactly 6 booking codes**: R2's four — **Full Board** (≤39), **Goals
+   Only**, **DC Only** (full-time 1X/12/X2), **ACCA Builder** (top 5 by EV) —
+   plus **Supported** (§4.3a: green-flag rows with no price edge, stake 0%) and
+   **Lean** (Phase 6, owner decision 2026-10-05: near-zero-EV rows, −1.5% ≤ EV
+   < 0 with C ≥ 2, booked at 0% stake for review, never to bet). The three
+   singles and the two 4-leg builders are deleted. All six travel in the
+   Telegram caption (≤1024 chars) beside the HTML. A code with no qualifying
+   legs is **omitted with a stated reason, never padded**. No code may hold
+   more than 60% of legs on one direction (concentration cap, owner-approved).
 3. **Selection Policy v3 replaced the old selection** — two tracks (Value,
    Banker) with explicit parameters, an Under→AH handicap pivot, and a
    forbidden-padding rule. A board at exactly 39 three days running is treated as
@@ -77,8 +81,8 @@ cd ../..; python packages/runtime/scripts/render_top39_html.py 2026-08-07
 | `packages/engine/src/marketsV3/selectionV3.ts` | **Selection Policy v3** — the current selection: Value/Banker tracks, margin-aware equivalent-expression substitution, the Under→AH pivot, `S4_BOARD_CEILING = 39` never padded, kickoff lead time, v3 staking. `ORACLE_SELECTION_V3 = off\|shadow\|on`, default `on`. Every owner decision is one exported constant. |
 | `packages/engine/src/marketsV3/nullMap.ts` | Absent-field census + deep-line tail guard. Reads the sidecar object, not the adapter's typed projection. |
 | `packages/engine/src/core/` (`devig.ts`, `grid.ts`, `index.ts`) | The shared probability core: de-vig (power / Shin / proportional), the Dixon & Coles grid, and the market-anchored `blendProbability`. Mirrored by `tools/oracle_engine/core.py`; parity pinned from both sides off one committed fixture file. |
-| `packages/runtime/src/slipPolicy.ts` | **The 4 booking codes** — `buildBookingCodes(boardRows)` returns Full Board (≤39), Goals Only, DC Only, ACCA Builder (≤5 legs, ≤2 per league family, ≥+2% EV at ≥1.20, ≥3 qualifying or omitted-with-reason). No Under leg, no tail-guarded or kicked-off leg. `ORACLE_SLIP_POLICY`, default `on`. |
-| `packages/runtime/src/deliveryCaption.ts` | Builds the delivery caption as a pure function — all four codes beside the HTML, ≤1024 chars, dropping optional parts (never the codes) until it fits. `apps/worker/src/captionCodes.ts` merges the booked code strings back in afterwards. |
+| `packages/runtime/src/slipPolicy.ts` | **The 6 booking codes** — `buildBookingCodes(boardRows)` returns Full Board (≤39), Goals Only, DC Only, ACCA Builder (≤5 legs, ≤2 per league family, ≥+2% EV at ≥1.20, ≥3 qualifying or omitted-with-reason), Supported (stake 0%), Lean (near-zero-EV watchlist, stake 0%, ≥3 legs or omitted). No Under leg, no tail-guarded or kicked-off leg; 60%-per-direction cap per code. Live re-price (`reprice.ts`, `ORACLE_REPRICE` default on) drops rows whose live EV falls below the track floor, keeps rows on fetch failure. `ORACLE_SLIP_POLICY`, default `on`. |
+| `packages/runtime/src/deliveryCaption.ts` | Builds the delivery caption as a pure function — all six codes beside the HTML, ≤1024 chars, dropping optional parts (never the codes) until it fits. `apps/worker/src/captionCodes.ts` merges the booked code strings back in afterwards. |
 | `packages/runtime/src/goldenReplay.ts` + `scripts/replay_golden.mjs` | The frozen 2026-10-02 capture + offline replay. `pnpm replay:golden` → `.tmp/replay/{date}/` (board, slips, summary, baseline). Nothing is booked or sent. |
 | `packages/runtime/scripts/top39_runner.mjs` | Date-parameterized consensus runner (manual path). Loads sidecar + optional targets, runs the merged engine in-process (`runOracleBetMarketSlate`), merges preselected targets into the engine pool by consensus, writes `.tmp/top39_final_{date}.json` in the renderer-compatible holistic shape (`selectedTop39` + `verdictTable` + `validationChecks`). |
 | `packages/runtime/scripts/render_top39_html.py` | Renders the styled dashboard from the runner's JSON to `.tmp/reports/oracle-top39-bets-{date}.html`. |
@@ -361,6 +365,17 @@ reference to one in older docs is stale.
 
 ## Changelog
 
+- **2026-10-05 (market-anchored engine, Phases 1–9 — NO-FLIP)** — Branch
+  `feature/market-anchored-engine`. Selection: market-fitted λ base
+  (`ORACLE_LAMBDA_BASE`, default `stats`), weight caps 0.25/0.15 + totals
+  damping, per-family calibration (fitted k=0.0 everywhere — gated behind
+  `ORACLE_CALIBRATION=on`), slate sanity emission + skew-tighten, settlement
+  write-back + CLV. Delivery: 6th `lean` code (near-zero-EV, 0% stake),
+  60%-per-direction cap, live re-price (`ORACLE_REPRICE`), push-aware booking
+  EV, report evidence strip + price panel + sanity banner + reproducibility
+  footer. **Phase 9 verdict NO-FLIP** (log-loss 0.5622 > 0.5444, paired band
+  straddles 0). Engine default stays `stats`; calibration stays off. Full
+  detail in the oracle-engine changelog.
 - **2026-10-05 (P10 retirement + engine close-out)** — the post-ship audit fork
   is deleted; settlement lives in `tools/settlement/`, audit is
   `tools/oracle_engine/audit.py`. R4 now reads the full AH ladder (−1.5…+1.5)

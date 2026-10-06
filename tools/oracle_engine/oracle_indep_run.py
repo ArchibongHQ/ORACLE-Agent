@@ -364,7 +364,15 @@ def analyze_fixture(ev: dict, now: datetime, keep_vetoed: bool = False) -> dict 
             or (_rmd.get("home") or _rmd.get("away"))):
         return {"status": "NO_GRANULAR", "home": ev.get("home"), "away": ev.get("away")}
 
-    lams = estimate_lambdas(ev, now=now)
+    # [2026-10-05 plan Phase 2] `markets` is the list already read at :355 and
+    # re-walked at :435. It is passed so `ORACLE_LAMBDA_BASE=market` can fit the
+    # lambdas to the book. Passing the list this function already holds (rather
+    # than re-reading `ev["odds"]` inside `estimate_lambdas`) keeps the ONE
+    # definition of "this fixture's markets" at the top of the function, next to
+    # the `if not markets` gate that already returns INSUFFICIENT_DATA for an
+    # empty book - so a market lambda fit can never run on a book this runner
+    # would have refused.
+    lams = estimate_lambdas(ev, now=now, markets=markets)
     # Phase 1.5: per-league rho (falls back to default until fitted).
     lams["rho"] = rho_for_league(ev.get("league"))
     # v4.1: zero granular sources = NO BET (never price off the league prior
@@ -603,6 +611,28 @@ def analyze_fixture(ev: dict, now: datetime, keep_vetoed: bool = False) -> dict 
         out["model"] = {"ft": dict(grid.ft), "res": tuple(res_ft), "o25": o25,
                         "heavySuperior": heavy_superior, "drawSelected": draw_selected,
                         "lh": lams["lh"], "la": lams["la"], "mu": lams["mu"],
+                        # [Phase 4] The per-fixture lambda base, which is what
+                        # decides the blend-weight inner cap in candidates.py.
+                        # Forwarded (not re-derived) so a thin-book fallback in
+                        # market mode reports "stats" and gets the 0.15 cap,
+                        # not the requested mode's 0.25.
+                        "lambdaBase": lams.get("lambdaBase"),
+                        # [Review fix] The other four Phase-2 diagnostics ride
+                        # here too. Only `lambdaBase` was forwarded, so
+                        # candidates.py never saw the market-fitted pair, the
+                        # stats pair, the capped tilt or the fit residual — and
+                        # report._slate_row read all four off `r["fixture"]`,
+                        # which is the RAW sidecar event and carries none of
+                        # them. Every one was therefore always None on the row,
+                        # the Phase 7 price panel's lambda branch could never
+                        # fire, and SOURCE_MANIFEST.md's claim that these keys
+                        # ship was false. Forwarded (not re-derived) for the
+                        # same reason as `lambdaBase` above.
+                        "lamMarket": lams.get("lamMarket"),
+                        "lamStats": lams.get("lamStats"),
+                        "tiltPct": lams.get("tiltPct"),
+                        "fitResidual": lams.get("fitResidual"),
+                        "lambdaFitError": lams.get("lambdaFitError"),
                         "hasRealXg": bool(lams["has_real_xg"])}
     return out
 

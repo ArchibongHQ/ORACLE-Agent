@@ -86,6 +86,10 @@
     "verdictTable": { "type": "array", "items": { "type": "object" } },
     "verdictSummary": { "type": "object" },
     "sanityGates": { "type": "object" },
+    "calibrationFit": {
+      "description": "The fitted k table this run actually applied, so the Phase 7 reproducibility footer can name the fit WITHOUT reading fixtures/calibration_k.json off the render box (a file absent in some checkouts, and possibly a different fit than this run used — either would break the byte-identical render the footer asserts). Present only when ORACLE_CALIBRATION=on, i.e. only when a fit was applied; absent ⇒ calibration was off, never 'a fit of unknown shape'.",
+      "type": "object"
+    },
     "validationChecks": {
       "description": "The engine's pre-final checklist. Present ⇒ it ran; absent ⇒ NOT computed this run, never a guessed PASS.",
       "type": "object"
@@ -244,6 +248,58 @@
         "xPrime": {
           "description": "§4.3 X′ — contradicting blocks. X′ ≥ 2, or X′ > C′, vetoes the row (the fixture, not the market, moves on).",
           "type": ["integer", "null"]
+        },
+        "pBlend": {
+          "description": "[Phase 7 §4] The model-vs-price blend BEFORE per-family calibration. pBlend vs pShip IS the calibration gap (Phase 4); the report renders both. Optional: older producers omit it.",
+          "type": ["number", "null"]
+        },
+        "calibrationK": {
+          "description": "[Phase 7 §4] The k applied to this row's canonical family (pShip = q + k·(pBlend − q)). Optional.",
+          "type": ["number", "null"]
+        },
+        "calibrationSource": {
+          "description": "[Phase 7 §4] Which rung of the calibration ladder produced k: family / global / identity.",
+          "type": ["string", "null"]
+        },
+        "modelWeight": {
+          "description": "[Phase 7 §4] The anchor blend weight w behind pBlend (inner caps 0.25 market / 0.15 stats, totals damped). Optional.",
+          "type": ["number", "null"]
+        },
+        "tally": {
+          "description": "[Phase 7 §1] The evidence.score_candidate result for THIS row's claim (every block's vote + observed value). The card's evidence strip shows what the C'/X' gate counted. Optional.",
+          "type": ["object", "null"]
+        },
+        "lambdaBase": {
+          "description": "[Phase 7 §4] Where the row's lambdas came from: market (fitted to the book) or stats (thin-book fallback). Optional.",
+          "type": ["string", "null"]
+        },
+        "lamMarket": {
+          "description": "[Phase 7 §4] The market-fitted (lh, la), when lambdaBase is market. Optional.",
+          "type": ["array", "null"]
+        },
+        "lamStats": {
+          "description": "[Phase 7 §4] The stats-ensemble (lh, la) the tilt started from. Optional.",
+          "type": ["array", "null"]
+        },
+        "tiltPct": {
+          "description": "[Phase 7 §4] The capped stats tilt in percent, per team. Optional.",
+          "type": ["array", "null"]
+        },
+        "fitResidual": {
+          "description": "[Phase 7 §4] The market-fit residual (rejected above 0.005). Optional.",
+          "type": ["number", "null"]
+        },
+        "lambdaFitError": {
+          "description": "Set only when `core.fit_market_lambdas` RAISED while fitting this row's lambdas, so the row records the exception type and message. Without it a bug in the fit is indistinguishable from a legitimately thin book: both fall back to `lambdaBase: \"stats\"`. Absent ⇒ no failure occurred. Optional; never present on a successful fit.",
+          "type": ["string", "null"]
+        },
+        "liveOdds": {
+          "description": "[Phase 7 §4] The live price at re-price time (TS pipeline stamps it; the Python engine leaves it null). Optional.",
+          "type": ["number", "null"]
+        },
+        "evLive": {
+          "description": "[Phase 7 §4] Push-aware EV at the live price. Optional.",
+          "type": ["number", "null"]
         },
         "analystVerdict": {
           "description": "§4.4. The analyst may only KEEP / DOWNGRADE / VETO — it can never add a row or change a number, which is why this is an object ON the row rather than a new row.",

@@ -120,10 +120,51 @@ def test_model_weight_capped_at_040_and_floor_015():
     assert anchor.model_weight(0, False, 20, "over25") == pytest.approx(0.15)
 
 
-def test_thin_samples_damp_side_markets_only():
+def test_thin_samples_damp_side_and_totals_families():
+    """[Phase 4] Totals are now damped too.
+
+    The old rule exempted goals-SUM families from `sample_damp` on the
+    reasoning that a sum is stabler than a difference. That was true of the
+    data and false of the model: `min_n` counts recent-match rows, and the SAME
+    thin sample feeds both a sum and a difference through the same ensemble.
+    Left undamped, a totals leg on 2 games carried a HIGHER model weight than a
+    handicap leg on 8. Bands are unchanged (0.4 / 0.6 / 1.0); only the family
+    set grew.
+    """
     assert anchor.model_weight(100, True, 2, "ah_away") == pytest.approx(0.40 * 0.4)
     assert anchor.model_weight(100, True, 5, "dc_x2") == pytest.approx(0.40 * 0.6)
-    assert anchor.model_weight(100, True, 2, "over25") == pytest.approx(0.40)
+    # previously the un-damped 0.40
+    assert anchor.model_weight(100, True, 2, "over25") == pytest.approx(0.40 * 0.4)
+    assert anchor.model_weight(100, True, 5, "under35") == pytest.approx(0.40 * 0.6)
+    # n >= 6 is undamped, so a deep-sample totals leg still gets the full weight
+    assert anchor.model_weight(100, True, 8, "over25") == pytest.approx(0.40)
+    # a family with no separate sample dependency is NOT damped
+    assert anchor.is_damped_family("over25") is True
+    assert anchor.is_damped_family("ah_away") is True
+    assert anchor.is_damped_family("corners_over85") is False
+
+
+def test_inner_cap_tightens_the_blend_once_the_lambda_base_is_known():
+    """[Phase 4] With `lambdaBase == "market"` the price is already inside the
+    lambdas, so blending a further 0.40 of model restates the prior. The cap
+    drops to 0.25; a stats fallback (the least anchored case) drops to 0.15.
+
+    `lambda_base` is keyword-only and defaults to None, which is the pre-Phase-4
+    behaviour — so every caller that has not been threaded yet is unchanged.
+    """
+    assert anchor.inner_cap("market") == 0.25
+    assert anchor.inner_cap("stats") == 0.15
+    assert anchor.inner_cap(None) == anchor.MODEL_W_CAP
+    assert anchor.inner_cap("nonsense") == anchor.MODEL_W_CAP
+
+    # deep sample, no damping, so the cap is the only thing acting
+    assert anchor.model_weight(100, True, 20, "over25", lambda_base="market") == pytest.approx(0.25)
+    assert anchor.model_weight(100, True, 20, "over25", lambda_base="stats") == pytest.approx(0.15)
+    # an unknown base must not silently fall back to the stricter cap
+    assert anchor.model_weight(100, True, 20, "over25", lambda_base="") == pytest.approx(0.40)
+    # the inner caps never exceed the owner ceiling
+    assert anchor.inner_cap("market") <= anchor.MODEL_W_CAP
+    assert anchor.inner_cap("stats") <= anchor.MODEL_W_CAP
 
 
 def test_blend_never_exceeds_cap_even_if_caller_asks():

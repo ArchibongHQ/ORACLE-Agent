@@ -33,10 +33,12 @@ import { gzipSync } from "node:zlib";
 import {
   CONTRACT_VERSION,
   MARKET_TYPE_SET,
+  OD1_BANKER_EV_TOLERANCE,
   parseStrongBar,
   resetStrongBar,
   setStrongBar,
   sideOfMarket,
+  valueEvFloorFor,
   varianceBandFor,
 } from "@oracle/engine";
 import { bindStakeGrade, gradeRow, strengthIndex, tallyScoreToCount } from "./confidenceGrade.js";
@@ -63,6 +65,7 @@ import {
 } from "./index.js";
 import { kickoffGateCensus, stampKickoffGateRow } from "./kickoffGate.js";
 import { buildLearningRows } from "./learningLoop.js";
+import { repriceBoardRows, resolveRepriceMode } from "./reprice.js";
 import { SPORTYBET_SIDECAR_PATH } from "./selectFixtures.js";
 import {
   preservedBoardCaption,
@@ -70,7 +73,14 @@ import {
   readPreservedCaption,
   writeSlateGuarded,
 } from "./slateFileGuard.js";
-import { buildSlipPolicy, buildSlipTicketPicks, resolveSlipPolicyMode } from "./slipPolicy.js";
+import {
+  buildSlipPolicy,
+  buildSlipTicketPicks,
+  isPushCapableMarketType,
+  pushAwareEvOf,
+  pushProbOf,
+  resolveSlipPolicyMode,
+} from "./slipPolicy.js";
 import {
   deterministicSample,
   extractPriceCatalogue,
@@ -657,11 +667,20 @@ function withheldRowCodes(
   return [...new Set(harness.quarantine.filter((q) => ids.has(q.rowId)).flatMap((q) => q.codes))];
 }
 
-/** The five codes, in delivery order (R2's four + the §4.3a `supported` slip,
- *  owner amendment 2026-10-04). The caption and the pipeline both sort
- *  on this, so an omitted code still prints in its canonical position rather
- *  than being appended after the ones that did build. */
-const SLIP_ORDER = ["full-board", "goals-only", "dc-only", "acca-builder", "supported"] as const;
+/** The six codes, in delivery order (R2's four + the §4.3a `supported` slip,
+ *  owner amendment 2026-10-04, + the Phase 6 `lean` watchlist code, owner
+ *  decision 2026-10-05: booked at 0% stake for review, never to bet). The
+ *  caption and the pipeline both sort on this, so an omitted code still prints
+ *  in its canonical position rather than being appended after the ones that
+ *  did build. */
+const SLIP_ORDER = [
+  "full-board",
+  "goals-only",
+  "dc-only",
+  "acca-builder",
+  "supported",
+  "lean",
+] as const;
 
 const _SLIP_LABELS: Record<string, string> = {
   "full-board": "Full Board",
@@ -669,9 +688,44 @@ const _SLIP_LABELS: Record<string, string> = {
   "dc-only": "DC Only (1X/12/X2)",
   "acca-builder": "ACCA Builder",
   supported: "Supported",
+  lean: "Lean (0% stake)",
 };
 
 const kindToLabel = (kind: string): string => _SLIP_LABELS[kind] ?? kind;
+
+/** [Phase 6 R8 — review fix] The row identity used to re-join the live re-price
+ *  to the board.
+ *
+ *  WHY THIS IS EXPORTED AND TESTED. The join originally read
+ *  `${eventId}|${market}|${marketType}` — but read the `eventId` half from the
+ *  MAPPED row (`eventId: … ?? null` ⇒ the string `"null"`) on one side and from
+ *  the RAW board row (an ABSENT key ⇒ `"undefined"`) on the other. Those never
+ *  compare equal, so every board row without an `eventId` was filtered out of
+ *  the board: silently deleted from the slips, caption, HTML and booking, with
+ *  an EMPTY `dropped` list in the census to say so. On the committed 2026-10-04
+ *  golden board all 12 rows lack `eventId`, so the merge emptied the board
+ *  outright — the exact failure `repriceBoardRows` documents ("a fetch failure
+ *  keeps the row") and the reason it exists. The same key also collided across
+ *  fixtures, because four rows on that board read the same market label.
+ *
+ *  THE RULE. `eventId` when present (the engine's own R13 identity), else the
+ *  fixture pair — the fallback `tools/oracle_engine/analyst.py` uses. market and
+ *  marketType stay in the key because one fixture can legitimately carry two
+ *  legs of the same family at different lines. One builder, called with the same
+ *  shape on both sides, so the null/undefined divergence is structurally
+ *  impossible rather than merely avoided today.
+ */
+export function repriceRowKey(r: {
+  eventId?: string | null;
+  home?: string | null;
+  away?: string | null;
+  market?: string | null;
+  marketType?: string | null;
+}): string {
+  const cr = r as Record<string, unknown>;
+  const fixture = r.eventId ?? `${r.home ?? cr.home ?? ""}|${r.away ?? cr.away ?? ""}`;
+  return `${fixture}|${r.market ?? ""}|${r.marketType ?? ""}`;
+}
 
 /** [2026-10-02 overhaul D8] Read the coverage manifest the acquisition step
  *  wrote. Fail-soft: a missing manifest is "no data health line", never an
@@ -1420,7 +1474,147 @@ export async function runTop39Pipeline(
   // carry it (the booking block stays where it is — render reads the booking
   // file, so booking must land before render).
   const slipMode = resolveSlipPolicyMode();
-  const slipInputRows = boardRows.map((c) => {
+  // [Phase 6 R8] Live re-price: every board row is re-checked against the LIVE
+  // book before the slip policy builds codes. Rows whose live EV falls below
+  // the track floor (or that suspended) are dropped with a census reason;
+  // fetch failures KEEP the row. `off` (ORACLE_REPRICE=off) is byte-identical
+  // to the pre-Phase-6 pipeline.
+  const repriceMode = resolveRepriceMode();
+  let repricedRows = boardRows;
+  let repriceCensus = null as null | Awaited<ReturnType<typeof repriceBoardRows>>["census"];
+  if (repriceMode === "on" && boardRows.length > 0) {
+    const booking = await import("@oracle/booking");
+    const repriced = await repriceBoardRows(
+      boardRows.map((c) => {
+        const cr = c as Record<string, unknown>;
+        const n = (v: unknown): number | null =>
+          typeof v === "number" && Number.isFinite(v) ? v : null;
+        return {
+          eventId: (cr.eventId as string | undefined) ?? null,
+          market: c.market,
+          marketType: (cr.marketType as string | undefined) ?? null,
+          home: c.home,
+          away: c.away,
+          odds: (cr.bookOdds as number | undefined) ?? (cr.odds as number | undefined) ?? null,
+          pShip: n(cr.pShip) ?? n(cr.modelProb),
+          pPush: n(cr.pPush),
+          evShip: n(cr.evShip),
+          ev: n(cr.ev),
+          track: (cr.track as string | undefined) ?? null,
+        };
+      }),
+      {
+        fetchEventData: booking.fetchEventData,
+        resolveLive: (liveData, target) => {
+          const res = booking.resolveSelection(
+            liveData as Parameters<typeof booking.resolveSelection>[0],
+            target as Parameters<typeof booking.resolveSelection>[1]
+          );
+          if (res.matched) {
+            return { matched: true, liveOdds: res.selection.odds, suspended: false };
+          }
+          const reason = res.unmatched?.reason ?? null;
+          return { matched: false, liveOdds: null, suspended: reason === "suspended" };
+        },
+        mapMarket: (market, selection) => booking.mapMarket(market, selection),
+        evFloorFor: (track, odds) =>
+          track === "banker" ? OD1_BANKER_EV_TOLERANCE : valueEvFloorFor(odds),
+        pushAwareEv: (p, pushProb, odds) => pushAwareEvOf(p, pushProb, odds),
+        pushProbOf: (r) => pushProbOf(r),
+        isPushCapableMarketType,
+      }
+    );
+    repriceCensus = repriced.census;
+    // [Review fix] The row identity used to re-join the re-price to the board.
+    // Exported as `repriceRowKey` and pinned by
+    // `test/repriceRowKey.test.ts` — see its docstring for the exact defect.
+    const rowKeyOf = repriceRowKey;
+    const liveByRow = new Map(repriced.rows.map((r) => [rowKeyOf(r), r]));
+    const kept = new Set(repriced.rows.map((r) => rowKeyOf(r)));
+    repricedRows = boardRows
+      .filter((c) => kept.has(rowKeyOf(c)))
+      .map((c) => {
+        const r = liveByRow.get(rowKeyOf(c));
+        if (!r) return c;
+        return {
+          ...c,
+          liveOdds: r.liveOdds,
+          evLive: r.evLive,
+          ...(r.repriceFailed ? { repriceFailed: true } : {}),
+          ...(r.repriceSkipped ? { repriceSkipped: true } : {}),
+        };
+      });
+    // Thread the recovered push share onto the slip rows below: the booking
+    // step judges push-capable legs on a push-aware live EV (R7). The odds
+    // are required — pushProbOf recovers π from the (p, ev, odds) triple,
+    // and without them it always returns null (a silent no-op loop).
+    for (const c of repricedRows) {
+      const cr = c as Record<string, unknown>;
+      if (cr.pushProb == null) {
+        const pi = pushProbOf({
+          marketType: (cr.marketType as string | undefined) ?? null,
+          pShip: (cr.pShip as number | undefined) ?? null,
+          modelProb: (cr.modelProb as number | undefined) ?? null,
+          evShip: (cr.evShip as number | undefined) ?? null,
+          ev: (cr.ev as number | undefined) ?? null,
+          odds: (cr.bookOdds as number | undefined) ?? (cr.odds as number | undefined) ?? null,
+        });
+        if (pi != null) (c as Record<string, unknown>).pushProb = pi;
+      }
+    }
+    process.stdout.write(
+      `[pipeline] REPRICE (${repriceMode}): checked ${repriceCensus.checked}, ` +
+        `kept ${repriceCensus.kept}, dropped ${repriceCensus.dropped.length}, ` +
+        `fetch-failed ${repriceCensus.fetchFailed.length}\n`
+    );
+    // [Review fix] The join must be LOSSLESS except for measured drops. A row
+    // that vanishes here without a census drop reason is a key mismatch, which
+    // is how the `undefined`/`null` bug above deleted the whole board with an
+    // empty `dropped` list — invisible in the artifact. Fail loudly instead:
+    // a board cannot ship silently smaller than the re-price measured.
+    // Every BOARD row must be accounted for: either it survived, or its key is one
+    // the re-price actually dropped. Counted over ROWS, not keys — comparing
+    // `boardRows.length - dropped.length` against the merged count mixed two
+    // populations and would have aborted delivery on a key COLLISION (two
+    // same-named fixtures), which is a data problem, not the join failure this
+    // guard exists to catch.
+    //
+    // A drop record always carries an eventId (rows without one are kept and
+    // flagged `repriceSkipped`, never dropped), so its key is reconstructible.
+    const droppedKeys = new Set(
+      repriceCensus.dropped.map((d) =>
+        rowKeyOf({ eventId: d.eventId, market: d.market, marketType: d.marketType })
+      )
+    );
+    const droppedBoardRows = boardRows.filter((c) => droppedKeys.has(rowKeyOf(c))).length;
+    const expectedSurvivors = boardRows.length - droppedBoardRows;
+    if (repricedRows.length !== expectedSurvivors) {
+      throw new Error(
+        `[pipeline] REPRICE join lost rows: ${boardRows.length} board rows, ` +
+          `${droppedBoardRows} matched a measured drop ⇒ expected ` +
+          `${expectedSurvivors} survivors, merged ${repricedRows.length}. ` +
+          `The re-price join key does not round-trip; refusing to ship a ` +
+          `silently truncated board.`
+      );
+    }
+    // A key collision would hand two different fixtures ONE row's live price.
+    // It cannot truncate the board (so it must not abort delivery), but it is
+    // never correct, so it is loud rather than silent.
+    if (kept.size !== repriced.rows.length) {
+      throw new Error(
+        `[pipeline] REPRICE join key COLLISION: ${repriced.rows.length} re-priced ` +
+          `rows collapse to ${kept.size} distinct keys. Two fixtures share a ` +
+          `market label and have no eventId to separate them, so one would ` +
+          `inherit the other's live price. Give them eventIds (R13).`
+      );
+    }
+    // The repriced set IS the board from here on: a row that cannot be booked
+    // at its floor is not presented as a pick anywhere downstream (slips,
+    // caption, HTML, learning). Splice in place so every later `boardRows`
+    // reader sees the same set; when the mode is off the arrays are identical.
+    boardRows.splice(0, boardRows.length, ...repricedRows);
+  }
+  const slipInputRows = repricedRows.map((c) => {
     const cr = c as Record<string, unknown>;
     const num = (v: unknown): number | null =>
       typeof v === "number" && Number.isFinite(v) ? v : null;
@@ -1463,8 +1657,8 @@ export async function runTop39Pipeline(
       tailGuarded: cr.tailGuard != null,
     };
   });
-  // [2026-10-02 B1/R2] The five codes (Full Board, Goals Only, DC Only, ACCA
-  // Builder, + Supported per §4.3a). Built whenever the slip policy is on; published in the artifact,
+  // [2026-10-02 B1/R2] The six codes (Full Board, Goals Only, DC Only, ACCA
+  // Builder, + Supported per §4.3a, + Lean per Phase 6). Built whenever the slip policy is on; published in the artifact,
   // booked on the on-path below, and read by the caption builder (B3) so the
   // caption and the HTML can never disagree about what was booked.
   const slipPolicy =
@@ -1521,6 +1715,10 @@ export async function runTop39Pipeline(
     fixturesAnalyzed: slate.fixturesAnalyzed,
     viableCount: slate.viableCount,
     fixtureCount: slate.fixtureCount ?? selectedSet.size,
+    // [Phase 6 R8] The live re-price census: every measured drop with its
+    // reason, every fetch failure (row kept, price stale). Absent when the
+    // re-price is off — never an empty object pretending to have measured.
+    ...(repriceCensus ? { repriceCensus } : {}),
     // [2026-10-04 P8] Dual-key receipt (shadow ok / python decided only); absent
     // ⇒ single-engine day. Replaces the retired agreement-merge receipt.
     ...(pythonReceipt ? { pythonBoard: pythonReceipt } : {}),
@@ -1649,6 +1847,21 @@ export async function runTop39Pipeline(
     ...(slate.nullMapCensus ? { nullMapCensus: slate.nullMapCensus } : {}),
     ...(slate.candidateCensus ? { candidateCensus: slate.candidateCensus } : {}),
     ...(slate.boardPolicyCensus ? { boardPolicyCensus: slate.boardPolicyCensus } : {}),
+    // [review fix] The fitted calibration table this run applied, so the Phase 7
+    // reproducibility footer can name the fit WITHOUT reading
+    // `tools/oracle_engine/fixtures/calibration_k.json` off the render box —
+    // that file is absent in some checkouts and may hold a different fit than
+    // the one this board was built with, either of which breaks the
+    // byte-identical-render property the footer asserts.
+    //
+    // THIS PASS-THROUGH IS LOAD-BEARING AND WAS MISSING. The renderer reads
+    // `.tmp/top39_final_{date}.json` — the TS payload built HERE — not the engine
+    // slate. Every engine-owned key reaches the renderer only by being named
+    // here, so stamping `slate["calibrationFit"]` in run.py was not enough: the
+    // footer would have read `not stamped` on every run, in every mode, and the
+    // unit test passed only because it called `repro_html()` with a hand-built
+    // dict. Absent when ORACLE_CALIBRATION is off — the honest "no fit applied".
+    ...(slate.calibrationFit ? { calibrationFit: slate.calibrationFit } : {}),
     tailGuardedRows: slate.tailGuardedRows ?? 0,
     fixtureReports: slate.fixtureReports ?? [],
     gapManifest: slate.gapManifest ?? [],
@@ -1753,8 +1966,9 @@ export async function runTop39Pipeline(
       const { isBannedEventId } = await import("@oracle/runtime");
       const { bookAccumulator } = await import("@oracle/booking");
       // [2026-10-02 B1/B2/R2] ORACLE_SLIP_POLICY=on books the codes (four money
-      // codes + the §4.3a Supported slip) as separate tickets — Full Board,
-      // Goals Only, DC Only, ACCA Builder, Supported — instead
+      // codes + the §4.3a Supported slip + the Phase 6 Lean slip) as separate
+      // tickets — Full Board, Goals Only, DC Only, ACCA Builder, Supported,
+      // Lean — instead
       // of the legacy all-rows accumulator. A code with no legs is omitted with
       // its reason recorded on the artifact; nothing is padded. The legacy
       // all-rows accumulator below only runs when the slip policy is OFF.
@@ -2218,7 +2432,7 @@ export async function runTop39Pipeline(
   // `withBookingCodes()`.
   const numOf = (v: unknown): number | null =>
     typeof v === "number" && Number.isFinite(v) ? v : null;
-  // [R2] The SET is fixed at five codes (four + Supported), but a code with no qualifying legs must
+  // [R2] The SET is fixed at six codes (four + Supported + Lean), but a code with no qualifying legs must
   // appear in the caption stating WHY — an omitted builder is information, a
   // silently missing one reads as a bug and quietly becomes three codes.
   const captionSlips = (): CaptionSlip[] => {
@@ -2293,11 +2507,11 @@ export async function runTop39Pipeline(
           coverageAlerts: countCoverageAlerts(root, date),
           singleEngine,
         });
-  // The caption + the four codes ride the BOARD artifact too, so the acceptance
+  // The caption + the six codes ride the BOARD artifact too, so the acceptance
   // oracle (tools/test_golden_acceptance.py) and the HTML renderer read the
   // same string the owner will read on Telegram.
   // [2026-10-04] Guarded for the same reason as the write above. This second
-  // write re-persists the board with the caption, the NO-BET state and the four
+  // write re-persists the board with the caption, the NO-BET state and the six
   // slip codes attached, so the acceptance oracle and the renderer read the same
   // string the owner sees on Telegram. It is a separate statement because the
   // renderer consumes the first write in between — but it lands on the SAME

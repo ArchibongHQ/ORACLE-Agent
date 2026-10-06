@@ -44,6 +44,8 @@ import math
 import re
 from typing import Any
 
+from .xg_source import is_real_xg_side  # noqa: F401  (re-exported as _is_real_xg_side)
+
 __all__ = [
     "classify_competition", "forecastability_score", "compute_residual",
     "model_disagreement", "market_dispersion", "fixture_view",
@@ -122,12 +124,11 @@ def classify_competition(league: Any) -> dict:
 
 
 # --- fixture adapter (sidecar ev -> the TS ForecastFixture shape) ---------------------
-def _is_real_xg_side(side: Any) -> bool:
-    """TS isRealXgSide: finite xgf and src NOT ``gismo-proxy*`` (absent src =
-    real). ``proxy*`` is also excluded to match evidence.py's ``_real_xg``."""
-    if not isinstance(side, dict) or _num(side.get("xgf")) is None:
-        return False
-    return not str(side.get("src") or "").lower().startswith(("gismo-proxy", "proxy"))
+# [2026-10-03 R2] The xG provenance predicate now lives in the leaf module
+# ``xg_source.py`` (one definition, shared with evidence/analyst/gates_protocol
+# and the lambda ensemble). It is re-exported here under the old private name so
+# existing doctrine call sites and tests keep working.
+_is_real_xg_side = is_real_xg_side
 
 
 def fixture_view(ev: dict) -> dict:

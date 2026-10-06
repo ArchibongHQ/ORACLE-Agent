@@ -11,6 +11,7 @@ Read-only with respect to the sidecar.
 from __future__ import annotations
 
 import math
+import os
 from datetime import datetime, timezone
 from typing import Any, Iterable
 
@@ -21,6 +22,24 @@ except ImportError:
         from oracle_indep_hygiene import fixture_trim as _fixture_trim
     except ImportError:  # pragma: no cover
         _fixture_trim = None
+
+try:
+    # [2026-10-05 plan Phase 2] the market lambda fit. Imported here (not
+    # reimplemented) so the market read and the scoreline grid it is fitted
+    # against cannot be two different models - the same rule the module already
+    # follows for `fixture_trim`. `core.py` imports nothing from this package,
+    # so there is no cycle.
+    from .core import fit_market_lambdas as _fit_market_lambdas
+except ImportError:  # standalone use (module run directly, not as package)
+    from core import fit_market_lambdas as _fit_market_lambdas  # type: ignore[no-redef]
+
+try:
+    # [2026-10-03 R2] the canonical xG-provenance predicate (leaf module: it
+    # imports nothing from the package, so this low-level model can use it
+    # without any import cycle). Same rule the TS `isRealXgSide` applies.
+    from .xg_source import is_real_xg_side
+except ImportError:  # standalone use (module run directly, not as package)
+    from xg_source import is_real_xg_side  # type: ignore[no-redef]
 
 # ---------------------------------------------------------------------------
 # constants (project conventions: oracle-bet-candidates SKILL + marketsV3 engine)
@@ -342,14 +361,192 @@ def _weighted_lambda(sources: dict[str, tuple[float, float, float, int]]) -> tup
     return lh / tw, la / tw
 
 
-def estimate_lambdas(ev: dict, *, now: datetime | None = None) -> dict:
+#: [2026-10-05 plan Phase 2] Cap on how far the market-anchored lambda may be
+#: tilted by the stats ensemble, in LOG space (so it is a symmetric +/- ratio).
+#:
+#: THIS CAP IS LOAD-BEARING AND WAS FOUND EMPIRICALLY. An earlier uncapped
+#: version of this blend produced a contrarian "edge" on France v Belgium: the
+#: stats ensemble liked Belgium, the market priced it -1.24, and the blend
+#: carried Belgium to +0.57 goals - i.e. it moved lambda FURTHER from the market
+#: than the stats-only estimate already was, on the fixture where the stats were
+#: least trustworthy. The tilt is a correction toward the market, so it must not
+#: be able to invert the market's own view. Do not widen this without the same
+#: measurement that found it.
+MARKET_TILT_LOG_CAP = 0.10
+#: Weight the stats ensemble can carry against the market base, at full sample.
+#: 0.15 is the floor of `anchor.MODEL_W_FLOOR`, so the stats never hold the
+#: lambda on a fixture where the market disagrees; they only nudge it.
+MARKET_TILT_W_MAX = 0.15
+#: Recent-goals sample size at which the stats reach full weight.
+MARKET_TILT_N_FULL = 5
+
+
+def lambda_base_mode() -> str:
+    """``"market"`` or ``"stats"`` from ``ORACLE_LAMBDA_BASE`` (default stats).
+
+    Tri-state style as ``run.py``'s ``ORACLE_DIVERGENCE``: read once, strip,
+    lower-case, and accept ONLY the two documented values. Anything else -
+    including a typo, an empty string, or a value meant for a future phase -
+    resolves to ``"stats"``, the behaviour that shipped before this flag existed.
+    An unrecognised value must never be a partial application of the new path:
+    a fixture priced by half the market anchor and half the stats ensemble is
+    harder to reason about than either, and it is what a typo would produce.
+    """
+    raw = (os.environ.get("ORACLE_LAMBDA_BASE") or "").strip().lower()
+    return "market" if raw == "market" else "stats"
+
+
+def _recent_goals_n(sources: dict[str, tuple[float, float, float, int]]) -> int:
+    """The sample size behind the RECENT-GOALS reading, for the market tilt.
+
+    The smaller of the two teams' recent-goal counts, and only ever the sources
+    that are literally recent goals: the venue split (S1) and, when it is absent,
+    the last-5 block (S5). A season total or a standings row is not a recent
+    sample no matter how many games it covers, and folding it in here would let
+    a fixture with no recent form at all claim full confidence in its tilt.
+
+    Read off `sources` rather than off `venue_split` directly so the number the
+    tilt uses is the number that actually contributed an estimate.
+    """
+    best = 0
+    for key in ("venue-split recent goals", "recent goals (last 5)"):
+        s = sources.get(key)
+        if s is not None:
+            best = max(best, int(s[3] or 0))
+    return best
+
+
+def _apply_market_base(lh_stats: float, la_stats: float,
+                       sources: dict[str, tuple[float, float, float, int]],
+                       markets: list[dict] | None, base_mode: str) -> dict:
+    """Apply ``ORACLE_LAMBDA_BASE`` to a stats lambda. Returns lh/la + diagnostics.
+
+    THE MARKET PATH, in full:
+
+    1. ``fit_market_lambdas(markets)`` -> ``(lh_mkt, la_mkt)`` or None.
+    2. ``w = 0.15 * min(n, 5) / 5`` where ``n`` is the recent-goals sample.
+    3. ``lam_final = lam_mkt * exp(clamp(w * ln(lam_stats / lam_mkt), ±0.10))``,
+       per team.
+
+    Step 3 is a TILT, not a blend, and the distinction is the whole safety
+    argument. A blend ``(1-w)*mkt + w*stats`` moves lambda by an ABSOLUTE
+    amount, so on a fixture where the market prices 0.7 goals and the stats say
+    2.5, any weight above ~0.2 lands nearer the stats than the market. A log-space
+    tilt moves lambda by a RATIO, capped at 10% either way, so the market always
+    holds the base and the stats can only correct it - and the correction is
+    largest exactly where the market and the stats disagree most in RELATIVE
+    terms, which is not the same as disagreeing most in absolute terms.
+
+    The uncapped version of this was measured producing the France v Belgium
+    "edge" (Belgium at +0.57 goals against a market -1.24); see
+    ``MARKET_TILT_LOG_CAP``. The cap is not a convergence nicety, it is the
+    property.
+
+    A None fit is a NORMAL outcome, not an error: it means the book is too thin,
+    has no 1X2, or cannot be described by one Dixon-Coles pair. The caller then
+    keeps the stats lambda unchanged and the fixture is stamped
+    ``lambdaBase: "stats"`` so the fallback is visible on the row rather than
+    inferred from a number that looks the same as a genuine market read.
+    """
+    if base_mode != "market" or not markets:
+        return {"lh": lh_stats, "la": la_stats, "diag": {"lambdaBase": "stats"}}
+    fit_error: str | None = None
+    try:
+        fit = _fit_market_lambdas(markets)
+    except Exception as exc:  # noqa: BLE001 - deliberately broad, but RECORDED
+        # A fitting failure must never take a fixture off the board: the stats
+        # ensemble is a complete, shippable lambda on its own, so the only
+        # correct response to a broken book is to ignore the book.
+        #
+        # [Review fix] The failure is RECORDED, not just swallowed. A bare
+        # `except Exception: fit = None` made a real bug inside
+        # `core.fit_market_lambdas` (TypeError, AttributeError — anything) look
+        # exactly like a legitimately thin book: both stamp
+        # `lambdaBase: "stats"` with no distinguishing mark, and nothing on the
+        # row or the fixture said which had happened. `core.fit_market_lambdas`
+        # goes to some length to keep its three failure reasons distinct for
+        # exactly this reason; the caller now honours that. The exception is
+        # still broad on purpose — a bug must not take a fixture off the board —
+        # but it is no longer invisible.
+        fit = None
+        fit_error = f"{type(exc).__name__}: {exc}"
+    if not fit:
+        diag: dict[str, Any] = {"lambdaBase": "stats"}
+        if fit_error is not None:
+            diag["lambdaFitError"] = fit_error[:200]
+        return {"lh": lh_stats, "la": la_stats, "diag": diag}
+
+    n = _recent_goals_n(sources)
+    w = MARKET_TILT_W_MAX * min(n, MARKET_TILT_N_FULL) / float(MARKET_TILT_N_FULL)
+    tilt: list[float] = []
+    out: list[float] = []
+    for stats_side, mkt_side in ((lh_stats, fit["lh"]), (la_stats, fit["la"])):
+        if mkt_side <= 0 or stats_side <= 0:
+            out.append(stats_side)
+            tilt.append(0.0)
+            continue
+        raw = w * math.log(stats_side / mkt_side)
+        capped = clamp(raw, -MARKET_TILT_LOG_CAP, MARKET_TILT_LOG_CAP)
+        tilt.append(capped)
+        out.append(mkt_side * math.exp(capped))
+    return {
+        "lh": out[0], "la": out[1],
+        "diag": {
+            "lambdaBase": "market",
+            "lamMarket": [fit["lh"], fit["la"]],
+            "lamStats": [lh_stats, la_stats],
+            "tiltPct": [t * 100.0 for t in tilt],
+            "fitResidual": fit["residual"],
+        },
+    }
+
+
+def estimate_lambdas(ev: dict, *, now: datetime | None = None,
+                     markets: list[dict] | None = None) -> dict:
     """Ensemble lambda from every independent granular goal-rate source.
 
     v4.1: recentMatchDetails is outlier-trimmed (>=12-total games excluded)
     before venue splits; trim/affected flags ride along for selection gates.
     HT share is the single engine definition (clamp [0.36,0.56], default
     0.45) computed on retained HT-non-null games only.
+
+    Every source here must be an INDEPENDENT estimate of the same quantity.
+    `gismo-proxy` xG is not: it is a fit on the same season goals S1/S3 read, so
+    including it would count the goals signal twice and would credit
+    `has_real_xg` (which feeds `anchor.model_weight` -> `p_blend`) for a
+    derived row. Such a fixture therefore drops S4 entirely -- either side
+    being proxy is enough -- and the ensemble blends the genuine sources only.
+
+    THE MARKET BASE (``ORACLE_LAMBDA_BASE=market``, plan Phase 2)
+    ------------------------------------------------------------
+    ``markets`` is the sidecar's ``odds.allMarkets`` list, passed through from
+    ``analyze_fixture``. It is optional and defaults to None so every existing
+    call site keeps the stats-only behaviour unchanged - including all the tests
+    that call this with a hand-built ``ev``.
+
+    When the flag is on and ``core.fit_market_lambdas`` succeeds, the returned
+    ``lh``/``la`` are the MARKET-fitted lambdas, nudged toward the stats ensemble
+    by at most ``MARKET_TILT_LOG_CAP`` (see that constant - the cap is the
+    point, not a rounding guard). The stats ensemble is still computed in full
+    and still returned as ``lamStats``; it is used for the nudge and for the
+    diagnostics, never as the base.
+
+    The ordering matters. The ensemble is NOT deleted when the flag is on,
+    because the two answers are different questions - "what do these teams look
+    like" vs "what does the market believe" - and only the first of those is
+    something this engine can claim to measure independently. A lambda anchored
+    on the market cannot also be the independent second opinion the two-engine
+    setup exists to provide, which is why ``lambdaBase`` rides along on every
+    row: a consumer that wants the independent view must be able to tell which
+    one it is being handed.
+
+    Returns ``lambdaBase``, ``lamMarket``, ``lamStats``, ``tiltPct`` and
+    ``fitResidual`` on the market path; ``lambdaBase: "stats"`` (and no market
+    keys) when the flag is off or the book was too thin to fit.
     """
+    # Read the flag ONCE, at the top, beside the other inputs. Reading it deep in
+    # the function is how a flag ends up honoured on one branch and not another.
+    base_mode = lambda_base_mode()
     stats = ev.get("stats") or {}
     half_mu = LEAGUE_MU / 2.0
     sources: dict[str, tuple[float, float, float, int]] = {}
@@ -430,7 +627,27 @@ def estimate_lambdas(ev: dict, *, now: datetime | None = None) -> dict:
     xgf_h = xgf_h if xgf_h is not None else num(xh.get("xgf"))
     xga_a = xga_a if xga_a is not None else num(xa.get("xga"))
     xgf_a, xga_h = num(xa.get("xgf")), num(xh.get("xga"))
-    if None not in (xgf_h, xga_a, xgf_a, xga_h):
+    # [2026-10-03 R2 -- "proxy xG never enters the lambda ensemble"]
+    #
+    # This block used to read `ev["xg"]` with no `src` check at all, so a
+    # `gismo-proxy` row was accepted as xG evidence. But that row is a FIT ON THE
+    # SAME SEASON GOALS the S1/S3 sources already use (`evidence.py`'s xG rule
+    # documents this: "proxy xG is a deterministic function of the same season
+    # goals the DC lambda already uses"). Accepting it double-counts one signal
+    # -- the ensemble was not reading four independent goal-rate estimates plus
+    # xG, it was reading the goals data twice and calling one copy xG.
+    #
+    # It also inflated `has_real_xg` (below), which feeds
+    # `anchor.model_weight`'s +0.10 term, which feeds `p_blend`, which is the
+    # number every shipped probability comes from. So the mislabel reached
+    # production, not just a diagnostics field.
+    #
+    # The rule is "EITHER side proxy => skip": home attack and away defence are
+    # one product, and a half-proxy product is a proxy product. Provenance is
+    # tested with the SHARED predicate in `xg_source` (case-insensitive;
+    # absent `src` stays real) rather than a fourth local copy.
+    xg_real = is_real_xg_side(xh) and is_real_xg_side(xa)
+    if xg_real and None not in (xgf_h, xga_a, xgf_a, xga_h):
         # [P1 §1.4 bug 4 -- "xG source divides by 2.65", was :337-338]
         #
         # Was dividing by `LEAGUE_MU` (2.65), the league-average MATCH TOTAL.
@@ -509,8 +726,14 @@ def estimate_lambdas(ev: dict, *, now: datetime | None = None) -> dict:
         )
 
     # S8 over/under hit-rate total calibration applied to the existing blend
+    # [2026-10-03 R2] `ou` is bound HERE, before the `if sources:` block. It was
+    # previously bound inside that block but read again further down (the
+    # `ht_over15_pct` half-time share), so a fixture with NO surviving sources
+    # raised `NameError: name 'ou' is not defined` on the way out. It only ever
+    # survived because the early-return for the empty case is a separate branch
+    # placed above; the two were one refactor away from each other.
+    ou = stats.get("overunder") or {}
     if sources:
-        ou = stats.get("overunder") or {}
         ouh, oua = ou.get("home") or {}, ou.get("away") or {}
         hit25 = mean([num(ouh.get("over25_pct")), num(oua.get("over25_pct"))])
         hit15 = mean([num(ouh.get("over15_pct")), num(oua.get("over15_pct"))])
@@ -523,14 +746,28 @@ def estimate_lambdas(ev: dict, *, now: datetime | None = None) -> dict:
             sources["O/U hit-rates"] = (ref[0] * scale, ref[1] * scale, 0.12, 0)
 
     if not sources:
+        # No granular source survived. `analyze_fixture` rejects this fixture on
+        # `source_count == 0` (NO_GRANULAR, v4.1: never price off the league
+        # prior alone), so these lambdas are diagnostics for the selftest and for
+        # direct readers, never a shipped price.
+        #
+        # Routed through the SAME market helper as the populated branch, with the
+        # source list empty. That is not a no-op under `ORACLE_LAMBDA_BASE=market`:
+        # with zero stats the tilt weight is zero, so the lambdas become the pure
+        # market fit. It is uniform on purpose - a fixture reporting
+        # `lambdaBase: "market"` must always be reporting market lambdas, or the
+        # key means two different things depending on which branch built it.
+        base = _apply_market_base(half_mu * HFA, half_mu, {}, markets, base_mode)
         return {
-            "lh": half_mu * HFA, "la": half_mu, "sources": {}, "agreement": 0.0,
-            "mu": LEAGUE_MU, "ht_share": HT_SHARE_DEFAULT, "venue_split_used": False,
+            "lh": base["lh"], "la": base["la"], "sources": {}, "agreement": 0.0,
+            "mu": base["lh"] + base["la"], "ht_share": HT_SHARE_DEFAULT,
+            "venue_split_used": False,
             "has_real_xg": False, "source_count": 0,
             "trim_excluded": len(_trim.get("excluded", [])),
             "trim_flagged": len(_trim.get("flagged", [])),
             "outlier_affected": bool(_trim.get("affected")),
             "outlier_reason": _trim.get("affected_reason"),
+            **base["diag"],
         }
 
     lh, la = _weighted_lambda(sources)
@@ -572,6 +809,15 @@ def estimate_lambdas(ev: dict, *, now: datetime | None = None) -> dict:
             shares.append(clamp(_total_from_over15(p15) / max(0.6, LEAGUE_MU), 0.25, 0.60))
     ht_share = mean(shares) if shares else HT_SHARE_DEFAULT
 
+    # [2026-10-05 plan Phase 2] `ORACLE_LAMBDA_BASE=market` swaps the BASE of
+    # lh/la for the market fit, tilting it toward the stats ensemble by at most
+    # ±10% in log space. Everything else on this dict is unchanged: `sources`,
+    # `agreement`, `has_real_xg` and the trim flags all still describe the stats
+    # ensemble, because that ensemble is still what produced `lamStats`, and a
+    # consumer reading `has_real_xg` is asking about the stats side.
+    base = _apply_market_base(lh, la, sources, markets, base_mode)
+    lh, la = base["lh"], base["la"]
+
     return {
         "lh": lh, "la": la, "sources": sources, "agreement": agreement, "mu": lh + la,
         "ht_share": clamp(ht_share, 0.36, 0.56),
@@ -582,6 +828,7 @@ def estimate_lambdas(ev: dict, *, now: datetime | None = None) -> dict:
         "trim_flagged": len(_trim.get("flagged", [])),
         "outlier_affected": bool(_trim.get("affected")),
         "outlier_reason": _trim.get("affected_reason"),
+        **base["diag"],
     }
 
 

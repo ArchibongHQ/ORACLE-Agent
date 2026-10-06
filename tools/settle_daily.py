@@ -101,7 +101,21 @@ from tools.settlement import grading  # noqa: E402
 #: The four booking codes (owner ruling R2). A slip kind this module does not
 #: know about is still settled leg-by-leg — it is named in the report as an
 #: unknown kind rather than dropped.
-KNOWN_SLIP_KINDS: tuple[str, ...] = ("full-board", "goals-only", "dc-only", "acca-builder")
+KNOWN_SLIP_KINDS: tuple[str, ...] = (
+    "full-board",
+    "goals-only",
+    "dc-only",
+    "acca-builder",
+    # [Phase 6] The 6th code (owner decision 2026-10-05). It MUST be listed: an
+    # unrecognised kind is reported as `(UNKNOWN KIND)` and trips
+    # test_settle_daily.py's `all(s["known_kind"] for s in report["slips"])`.
+    # That assertion is the ONLY thing standing between a new booking code and a
+    # settlement report that mislabels it, so the tuple is the registry a code
+    # has to be added to — see contract/slate.schema.json and
+    # tools/test_golden_acceptance.py's EXPECTED_SLIP_KINDS, which carry the
+    # same six.
+    "lean",
+)
 
 #: Plan 4.3a: the "Supported" tier (C' >= 5, X' = 0, no price edge, 0% stake) has its
 #: own 5th booking slip and its own settlement bucket. Rows carry `track` or `tier`

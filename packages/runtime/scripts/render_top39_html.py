@@ -1194,11 +1194,16 @@ _SLIP_KIND_LABELS = {
     'dc-only': 'DC Only (1X / 12 / X2)',
     'acca-builder': 'ACCA Builder',
     'supported': 'Supported',
+    'lean': 'Lean (0% stake)',
 }
 #: [2026-10-04 §4.3a] The 5th slip. NOT in CANONICAL_SLIP_KINDS: the four-card
 #: set is unchanged on a slate with no Supported tier (old output renders as
 #: before); the fifth card is appended only when the slate carries the tier.
 SUPPORTED_SLIP_KIND = 'supported'
+#: [Phase 6] The 6th slip: the near-zero-EV watchlist code (owner decision
+#: 2026-10-05: booked at 0% stake for review, never to bet). Same conditional
+#: treatment as Supported — old slates render exactly as before.
+LEAN_SLIP_KIND = 'lean'
 #: Tokens that join a pre-B1 `.tmp/booking_{date}.json` ticket label to a kind.
 _SLIP_KIND_TOKENS = {
     'full-board': ('full board', 'full-board'),
@@ -1206,6 +1211,7 @@ _SLIP_KIND_TOKENS = {
     'dc-only': ('dc only', 'dc-only', 'dc / 1-2', 'dc/1-2'),
     'acca-builder': ('acca builder', 'acca-builder', 'acca'),
     'supported': ('supported',),
+    'lean': ('lean',),
 }
 
 
@@ -1305,6 +1311,92 @@ def utc_wat_stamps():
     """(utc, wat) generation stamps for the sticky header bar."""
     now = datetime.now(timezone.utc)
     return now.strftime('%Y-%m-%d %H:%M UTC'), (now + WAT_OFFSET).strftime('%Y-%m-%d %H:%M WAT')
+
+
+# ── [Phase 7 §1/§4] Per-row evidence strip + price panel ─────────────────────
+# The Python slate rows carry `tally` (the evidence.score_candidate result for
+# THIS row's claim), `pBlend` vs `pShip` (the calibration gap), and the lambda
+# diagnostics. These helpers render them; every field is optional, and an
+# absent field renders a stated gap, never a guess.
+
+def _tally_blocks(tally):
+    """(for_votes, against_votes, abstentions) from a score_candidate tally."""
+    if not isinstance(tally, dict):
+        return [], [], []
+    for_v, against_v, abst = [], [], []
+    for b in tally.get('blocks') or []:
+        if not isinstance(b, dict):
+            continue
+        v = b.get('vote', 0)
+        label = f"{b.get('block')}: {b.get('observed')}"
+        if v and v > 0:
+            for_v.append(label)
+        elif v and v < 0:
+            against_v.append(label)
+        else:
+            abst.append(str(b.get('block')))
+    return for_v, against_v, abst
+
+
+def evidence_strip_html(row):
+    """[Phase 7 §1] One strip per shipped row: blocks for / against /
+    abstained, each with its observed value — the SAME votes the C'/X' gate
+    counted, never a second opinion."""
+    tally = row.get('tally')
+    if not isinstance(tally, dict) or not tally.get('blocks'):
+        return ''
+    for_v, against_v, abst = _tally_blocks(tally)
+    claim = tally.get('claim') or {}
+    bits = [f'<span class="tl-claim">claim: {esc(str(claim))}</span>']
+    bits += [f'<span class="tl-for">for: {esc(v)}</span>' for v in for_v]
+    bits += [f'<span class="tl-against">against: {esc(v)}</span>' for v in against_v]
+    if abst:
+        bits.append(f'<span class="tl-abstain">no vote: {esc(", ".join(abst))}</span>')
+    score = tally.get('greenFlagScore')
+    if score is not None:
+        bits.append(f'<span class="tl-score">tally score {esc(str(score))}</span>')
+    return '<div class="tally-strip">' + ''.join(bits) + '</div>'
+
+
+def price_panel_html(row):
+    """[Phase 7 §4] Book odds → live odds → drift; fair q | blend | ship |
+    push; push-aware EV at both prices; market λ vs final λ with tilt %."""
+    book = _num_or(row.get('bookOdds'), None)
+    live = _num_or(row.get('liveOdds'), None)
+    if book is None and live is None and row.get('pBlend') is None and row.get('lamMarket') is None:
+        return ''
+    bits = []
+    if book is not None or live is not None:
+        drift = ''
+        if book and live:
+            drift = f' · move {((live / book) - 1) * 100:+.1f}%'
+        bits.append(
+            f'<span>book {_f(book)} → live {_f(live)}{drift}</span>')
+    probs = []
+    for label, key in (('fair', 'marketFair'), ('blend', 'pBlend'),
+                       ('ship', 'pShip'), ('push', 'pPush')):
+        v = row.get(key)
+        if isinstance(v, (int, float)):
+            probs.append(f'{label} {_pct(v)}')
+    if probs:
+        bits.append('<span>' + ' | '.join(esc(p) for p in probs) + '</span>')
+    evs = []
+    for label, key in (('EV book', 'evShip'), ('EV live', 'evLive')):
+        v = row.get(key)
+        if isinstance(v, (int, float)):
+            evs.append(f'{label} {v * 100:+.2f}%')
+    if evs:
+        bits.append('<span>' + ' | '.join(esc(e) for e in evs) + '</span>')
+    lam_mkt = row.get('lamMarket')
+    lam_base = row.get('lambdaBase')
+    if lam_mkt is not None or lam_base is not None:
+        tilt = row.get('tiltPct')
+        tilt_s = ''
+        if isinstance(tilt, (list, tuple)) and len(tilt) >= 2:
+            tilt_s = f' · tilt {tilt[0]:+.2f}% / {tilt[1]:+.2f}%'
+        bits.append(
+            f'<span>expected goals market {esc(str(lam_mkt))} · base {esc(str(lam_base))}{tilt_s}</span>')
+    return '<div class="price-panel">' + ' · '.join(bits) + '</div>'
 
 
 def prev_day(date):
@@ -1457,6 +1549,117 @@ def is_supported(row):
     """[§4.3a] A "Supported" row: green-flag backed, no price edge, stake 0%."""
     return any(
         str(row.get(k) or '').strip().lower() == SUPPORTED_SLIP_KIND for k in ('track', 'tier')
+    )
+
+
+# ── [Phase 7 §5] the slate-checks banner ─────────────────────────────────────
+def sanity_html(data):
+    """The tripwires that watched this board build, stated on the page.
+
+    Pure and module-level so the ABSENT-KEY branches are testable: a key the
+    engine did not measure reads as "not measured on this run", never as an
+    all-clear. Inline in `main()` these branches had no reachable test at all,
+    which is exactly where a silently-wrong banner hides.
+    """
+    sg = data.get('sanityGates') or {}
+    rp = data.get('repriceCensus') or {}
+    if not (sg or rp):
+        return ''
+    bits = []
+    if sg:
+        skew = sg.get('directionSkew')
+        # The corroboration floor the skew action applies is READ from the
+        # artifact (stamped as `skewTightenC` by gates_policy.slate_sanity).
+        # It used to be hardcoded "C ≥ 3" here, so raising the engine constant
+        # would have left the page asserting a threshold the engine no longer
+        # applies. Unstamped ⇒ say the trip happened without inventing a number.
+        bits.append(
+            'direction skew '
+            + (_pct(skew) if isinstance(skew, (int, float)) else 'not measured')
+            + (
+                (
+                    ' — TRIPPED (majority side needs C ≥ %d)' % int(sg['skewTightenC'])
+                    if isinstance(sg.get('skewTightenC'), (int, float))
+                    else ' — TRIPPED (majority-side corroboration floor not stamped)'
+                )
+                if sg.get('directionSkewTripped')
+                else ' — within limit'
+            )
+        )
+        cap = sg.get('capRate')
+        bits.append(
+            'cap rate '
+            + (_pct(cap) if isinstance(cap, (int, float)) else 'not measured')
+            + (' — TRIPPED' if sg.get('capRateTripped') else ' — within limit')
+        )
+        for n in (sg.get('notes') or []):
+            bits.append(str(n))
+    else:
+        bits.append('sanity gates not measured on this run')
+    if rp:
+        bits.append(
+            f"live re-price: checked {rp.get('checked', 0)}, kept {rp.get('kept', 0)}, "
+            f"dropped {len(rp.get('dropped') or [])}, "
+            f"price stale on {len(rp.get('fetchFailed') or [])}"
+        )
+        for d in (rp.get('dropped') or [])[:5]:
+            if isinstance(d, dict):
+                bits.append(
+                    f"dropped at re-price: {d.get('market')} ({d.get('reason')})")
+    return (
+        '<section id="sanity" class="section">'
+        '<h2>Slate checks</h2>'
+        '<ul>' + ''.join(f'<li>{esc(b)}</li>' for b in bits) + '</ul>'
+        '</section>'
+    )
+
+
+# ── [Phase 7 §8] the reproducibility footer ──────────────────────────────────
+def repro_html(data):
+    """Every fact that identifies THIS run, read from the artifact.
+
+    NOT the render environment: a fact read off disk would differ between two
+    renders of the same inputs, and the byte-identical property this footer
+    asserts would be a lie. A missing key renders as "not stamped", never a
+    guess. Module-level and pure so the not-stamped branches are testable.
+    """
+    def line(label, value):
+        return f'<span>{label}: {esc(str(value)) if value not in (None, "") else "not stamped"}</span>'
+
+    bits = [
+        line('artifact date', data.get('date')),
+        line('analysis version', data.get('analysisVersion')),
+        line('payload generated', data.get('generatedAt')),
+    ]
+    eng = data.get('engineMeta') or {}
+    if isinstance(eng, dict) and eng:
+        bits.append(line('engine', eng.get('engine') or eng.get('mode')))
+    # The calibration fit rides the ARTIFACT (`calibrationFit`), not a read of
+    # tools/oracle_engine/fixtures/calibration_k.json from the render box: that
+    # file is absent in some checkouts and can be a different fit than the one
+    # this board was built with, either of which breaks byte-identity.
+    cal = data.get('calibrationFit')
+    if isinstance(cal, dict) and cal:
+        glob = cal.get('global') or {}
+        bits.append(line('calibration fit', f"{cal.get('fit_date', 'unstamped')} "
+                                            f"(global k={glob.get('k', '?')}, n={glob.get('n', '?')})"))
+    else:
+        bits.append(line('calibration fit', None))
+    flags = data.get('flags') or data.get('behaviourFlags') or {}
+    if isinstance(flags, dict) and flags:
+        bits.append('flags: ' + esc(', '.join(f'{k}={v}' for k, v in sorted(flags.items()))))
+    return (
+        '<p class="meta">Reproducibility — ' + ' · '.join(bits) + '. '
+        # STE-constrained wording (tools/ste_lint gates every rendered word):
+        # "byte-identical", "generation" and "header" are not approved words
+        # and "HTML" has no glossary entry, so the plainer sentence stands in.
+        # It used to read "Two runs on the same inputs render byte-identical
+        # HTML apart from the generation stamp in the header", which failed
+        # test_render_ste (3 W1 errors) and test_glossary ('HTML') on every
+        # page carrying the footer. Verified 0 violations via lint_html before
+        # committing to this wording.
+        '2 runs on the same inputs make the same page apart from the date and '
+        'time at the top of the page.</p>'
     )
 
 
@@ -1626,6 +1829,7 @@ def main():
     supported_keys = _supported_leg_keys(supported_rows)
     supported_order = canonical_index(supported_rows)
     supported_card_rendered = False
+    lean_card_rendered = False
     show_analyst = any(isinstance(c.get('analyst'), dict) for c in top39 + supported_rows)
     order_index = canonical_index(top39)
     board_counts = data.get('boardCounts') or {}
@@ -1708,7 +1912,7 @@ def main():
                 '<h3>Booking codes — single selections first, combinations after</h3>'
                 '<p class="slip-note">ORACLE read this from '
                 '<code>.tmp/booking_' + esc(str(date)) + '.json</code>. '
-                'The four codes above are the codes the page is built around. '
+                'The six codes above are the codes the page is built around. '
                 'This block is what the book returned.</p>'
                 + ''.join(rows)
                 + '</div>'
@@ -1948,6 +2152,29 @@ def main():
         # [2026-10-04 §4.3a] The 5th card exists only when the slate carries the
         # Supported tier (a code, an omission, or Supported rows). A code with no
         # legs is an omission with a stated reason, never an empty or padded card.
+        # [Phase 6] The 6th (lean) card follows the same conditional rule.
+        # [Review fix] The gate reads the CODE and the OMISSION only. It used to
+        # OR in a `_lean_rows = [r for r in top39 if r['track'] == 'lean']`
+        # scan, which was dead: `isLeanRow` deliberately does not read `track`
+        # ("cannot be switched on by a label") and `toLeanLeg` only overrides
+        # `stakePct`, so a lean leg keeps its value/banker track and that list
+        # was always empty. The `else` arm below was therefore unreachable. The
+        # slip policy always emits either a lean code or a lean omission, so
+        # those two signals are the whole rule.
+        _lean_code = _by_kind.get(LEAN_SLIP_KIND)
+        if _lean_code is not None or LEAN_SLIP_KIND in _omit_by_kind:
+            lean_card_rendered = True
+            if _lean_code is not None and _lean_code.get('legs'):
+                _cards.append(render_slip_card(_lean_code))
+            else:
+                _cards.append(
+                    render_omission_card(
+                        _omit_by_kind.get(
+                            LEAN_SLIP_KIND,
+                            'lean: no qualifying near-zero-EV rows today.',
+                        )
+                    )
+                )
         _sup_code = _by_kind.get(SUPPORTED_SLIP_KIND)
         if _sup_code is not None or SUPPORTED_SLIP_KIND in _omit_by_kind or supported_rows:
             supported_card_rendered = True
@@ -1977,17 +2204,34 @@ def main():
             # codes, and the statement that the Supported legs sit on none of
             # the others, are unchanged.
             #
-            # The two <h2> headings keep "four codes": they are pinned verbatim
-            # by test_fifth_slip_card_is_supported_and_stays_off_the_full_board
-            # and test_old_shape_slate_renders_without_supported_or_analyst, and
-            # a heading is a LABEL, on which only the word rules run — so the
-            # spelled-out number there never reached N1 anyway.
+            # [Review fix] The heading names the slips that are ACTUALLY ON THE PAGE.
+            # It used to say "and Lean" whenever the SUPPORTED card rendered,
+            # which on a slate carrying a lean omission and no lean code
+            # advertised a sixth slip that was never rendered.
+            #
+            # These headings are also pinned verbatim by
+            # test_fifth_slip_card_is_supported_and_stays_off_the_full_board and
+            # test_old_shape_slate_renders_without_supported_or_analyst. The
+            # Phase 6 rename ("four codes plus Supported and Lean") changed the
+            # pinned string and broke the first test; the heading was relabelled
+            # to "the Supported and Lean slips" and the pin re-pointed at it in
+            # the same commit. A heading is a LABEL, on which only the word rules
+            # run, so the spelled-out number there never reached N1 anyway.
             + (
-                '<h2>Booking slips — four codes plus the Supported slip</h2>'
-                '<p class="slip-note">R2 fixes the board set at 4: Full Board, '
+                (
+                    '<h2>Booking slips — four codes plus the Supported and Lean slips</h2>'
+                    if lean_card_rendered
+                    else '<h2>Booking slips — four codes plus the Supported slip</h2>'
+                )
+                + '<p class="slip-note">R2 fixes the board set at 4: Full Board, '
                 'Goals Only, DC Only and the ACCA Builder. The Supported code carries only '
                 'the rows with green flags and no price edge (stake 0%). None of its legs are on '
                 'the other 4 codes. '
+                + (
+                    'The Lean code carries near-zero-EV rows (stake 0%, for review only). '
+                    if lean_card_rendered
+                    else ''
+                )
                 if supported_card_rendered
                 else '<h2>Booking slips — exactly four codes</h2>'
                 '<p class="slip-note">R2 fixes the set at 4: Full Board, '
@@ -2742,6 +2986,8 @@ def main():
             '<div class="pick-body">'
             '<h5>Why</h5>' + why_bullets(c)
             + '<h5>Counter-case</h5>' + counter_case(c)
+            + evidence_strip_html(c)
+            + price_panel_html(c)
             + lambda_block(c)
             + alternatives_block(c)
             + pivot_block(c)
@@ -3900,6 +4146,17 @@ def main():
         + se_chip
         + '</div></header>'
     )
+
+    # ── [Phase 7 §5] Slate banner: sanity gates + re-price ──────────────────
+    # The tripwires that watched this board build, stated on the page rather
+    # than buried in a JSON artifact. Built by the module-level `sanity_html`
+    # so its absent-key branches ("not measured", never all-clear) are
+    # testable — they used to live inline here, where nothing could reach them.
+    # (Bound to `_sanity_html`/`_repro_html`, not the function names: a local
+    # assignment would shadow the module function and raise UnboundLocalError.)
+    _sanity_html = sanity_html(data)
+    # ── [Phase 7 §8] Reproducibility footer ────────────────────────────────
+    _repro_html = repro_html(data)
 
     # ── [R1 §5] Near misses / watchlist ──────────────────────────────────────
     # The board used to shrink from 50 rows to ~27 with no explanation on the
@@ -5181,6 +5438,8 @@ h1{{font-size:22px;margin:16px 0 2px}}
 
 {drilldown_html}
 
+{_sanity_html}
+
 {near_miss_html}
 
 {results_html}
@@ -5227,9 +5486,10 @@ h1{{font-size:22px;margin:16px 0 2px}}
 <code>packages/engine/src/marketsV3/oracleBetMarketEngine.ts</code> with Selection
 Policy version 3 <code>packages/engine/src/marketsV3/selectionV3.ts</code>.</p>
   <p class="meta">ORACLE makes the selections in 1 pass. The same pass writes the
-  board and the 4 codes. It also writes the flags for each match, the model check,
+  board and the 6 codes. It also writes the flags for each match, the model check,
   the market check and the news checks. It writes 2 lists: the data that is not
   available, and the endpoints the engine did not cover.</p>
+  {_repro_html}
   <p class="meta">ORACLE does not put the complete bookmaker catalogue in this file.
   It writes that catalogue to a separate compressed file on the host computer.</p>
 </div>
@@ -5518,12 +5778,18 @@ document.addEventListener('click', function (e) {{
             'catalogueSiblingWritten': bool(_catalogue_path) and os.path.exists(_catalogue_path or ''),
             'gapManifestPresent': 'gapManifest' in data,
             # ── [2026-10-02 overhaul R1/R5] the new architecture's contracts ──
-            # Exactly four slip cards whenever the slip policy ran: R2 fixes the
-            # SET at four, and an omitted code gets a stated card, so a day that
-            # builds three codes can never render three cards.
-            'fourSlipCards': (not slip_policy) or (
+            # One card per code in the SET whenever the slip policy ran: four
+            # canonical kinds, plus the conditional Supported and Lean cards
+            # when the slate carries those tiers (code, omission, or rows). An
+            # omitted code gets a stated card, so a day that builds three codes
+            # can never render three cards.
+            # [Phase 6] Renamed key, same law: the old `fourSlipCards` name
+            # counted four and would now fail every day.
+            'slipCardsMatchSet': (not slip_policy) or (
                 html_doc.count('class="slip-card')
-                == len(CANONICAL_SLIP_KINDS) + (1 if supported_card_rendered else 0)
+                == len(CANONICAL_SLIP_KINDS)
+                + (1 if supported_card_rendered else 0)
+                + (1 if lean_card_rendered else 0)
             ),
             # One selection order everywhere: the picks table rows, the
             # drill-down ids and the highlight list must all walk the board in

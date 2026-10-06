@@ -20,31 +20,232 @@ manifest being updated):
 
 - hygiene:  8cf024f40780997b
 - markets:  929f6be0a4bfe191
-- model:    99504d4527920eea
-- run:      c649a94e1393248f
+- model:    cdd4afde261030b5
+- run:      b849a82e23cbadec
 - selftest: 626724d63e187690
 - signals:  94bffb734bc7954d
 - golden:   81e36be92d3b7841
-- core:     86f45cd99091c885
+- core:     d6347c42c4802428
 - rank_market:         c11ef0e96c0efb9e
 - manual_method_layer: 5c91abca7094b5a3
-- anchor:              0cfacf5ca79ea34f
-- evidence:            add0dd8ede593b63
-- gates_protocol:     6aa95054be12437f
-- gates_policy:       b5e77144e9503f19
+- anchor:              1b2452b6c650e964
+- evidence:            7b45775141fc38a5
+- gates_protocol:     914eb055424211ac
+- gates_policy:       f91ad0e095005130
 - pivot:              ebf33f73875c9a08
 - selection:          e7af7310b2227ac9
 - staking:            124c488ca5e77fb1
-- report:             a5e6cf2d37129d25
-- doctrine:           49670bee8f4bc6ff
+- report:             adaf8c9729ff0e9c
+- doctrine:           467e152a222891ad
 - shadow_fields:      08ddcf8a602f7623
-- analyst:             7ee6c537290e9e88
+- analyst:             495e8b1dd14aaf95
 - audit:               17c8a57def6be632
 - market_map:          7bbd8ab25bed72dd
-- candidates:          48a4bd500e8f87a7
-- run:                 d37dbac7a28b0e13
+- candidates:          003d0135d08aac6b
+- run:                 6fe4454eef3ff7d1
 
 Changelog (post-merge edits reflected above):
+- 2026-10-05 (`/gstack-review` pass on the market-anchored branch; `anchor`,
+  `candidates`, `gates_policy`, `model`, `run` hashes move). Six defects the
+  pre-merge review surfaced, each reproduced before it was fixed:
+  1. **`report._slate_row` read the Phase-2 lambda diagnostics off the wrong
+     object.** `lambdaBase`/`lamMarket`/`lamStats`/`tiltPct`/`fitResidual` were
+     read from `r["fixture"]` — the RAW sidecar event, which carries none of
+     them — so all five were unconditionally `None` on every slate row and the
+     Phase 7 price panel's lambda branch could never fire. `lambdaBase` had
+     escaped only because `model_weight` consumes it earlier in `candidates`;
+     the other four had no path to the row at all. Fixed by forwarding all five
+     off `model` in `oracle_indep_run`, stamping them onto each candidate in
+     `candidates`, and reading them off the candidate in `report`. The manifest
+     claim that these keys ship was previously false.
+  2. **`report.display_name` had no production caller**, so the R13 guarantee
+     (duplicate fixture names disambiguated by league + kickoff) was not
+     actually delivered at any of the four name sites. All four now go through
+     it with the sibling fixture set.
+  3. **`gates_policy.slate_sanity` did not stamp `skewTightenC`**, while the
+     Phase 7 banner hardcoded "C ≥ 3" — so raising the constant would have left
+     the page asserting a threshold the engine no longer applies. The constant
+     is now stamped and the banner reads it, falling back to an explicit
+     "not stamped" rather than inventing a number.
+  4. **`oracle_indep_model._apply_market_base` swallowed every fit failure.**
+     A bare `except Exception: fit = None` made a real bug inside
+     `core.fit_market_lambdas` indistinguishable from a legitimately thin book:
+     both stamp `lambdaBase: "stats"` with no distinguishing mark. The exception
+     is still broad on purpose (a bug must not take a fixture off the board) but
+     is now recorded as `lambdaFitError` on the row.
+  5. **`xg_source._finite` coerced numeric STRINGS**, while the TS mirror
+     requires `typeof xgf === 'number'` — so a quoted xG was REAL in Python and
+     not-real in TS, the same row read two ways by the two engines. Python is
+     now numbers-only. No golden fixture carries a string `xgf`, so this closes
+     a gap rather than changing measured behaviour. (The TS side's case-sensitivity
+     and `proxy*` gap, recorded under Phase 3 above, is closed by the same pass.)
+  6. **`run.py` computed `sanityGates` over the PRE-tighten board** while its
+     comment claimed POST-tighten. Kept pre-tighten deliberately — the tripwire
+     watches how the board was BUILT, and a post-tighten re-measurement reports
+     "within limit" for a board that visibly tripped — and the comment now says so.
+
+  `run.py` additionally stamps `slate["calibrationFit"]` (the fitted `k` table
+  actually applied, gated by `ORACLE_CALIBRATION=on`) so the Phase 7
+  reproducibility footer can name the fit from the artifact instead of reading
+  the fitted table off the render box — a file absent in some checkouts and
+  possibly a different fit than the run used, either of which broke the
+  byte-identical render the footer asserts. Declared in
+  `contract/slate.schema.json`. REPORTING ONLY: no stake is scaled by `k`
+  (`test_the_stake_is_not_scaled_by_the_calibration` still guards that).
+
+  NOTE — the payload pass-through is load-bearing and was missed the first
+  time. The renderer reads `.tmp/top39_final_{date}.json` (the TS payload built
+  in `top39Pipeline.ts`), NOT the engine slate, and every engine-owned key
+  reaches it only by being named in that payload. Stamping the slate alone left
+  the footer reading "not stamped" on every run, and the unit test missed it
+  because it called `repro_html()` with a hand-built dict. The key is now
+  forwarded in the payload alongside the other report-only panels.
+
+  `lambdaFitError` (defect 4) rides the ROW, not just `analysis["model"]`: it is
+  stamped by `candidates.build_fixture` and read back by `report._slate_row`,
+  and declared in `contract/slate.schema.json`. Without that it stopped at the
+  intermediate mapping and was on no delivered row — which is exactly the
+  invisibility the change was made to remove.
+
+- 2026-10-05 (plan **Phase 7** — "report and HTML", defects **R9/R10/R13**;
+  `report` hash moves; `run` + `backtest` move outside the lock).
+  `build_green_flags` recommends the best GATE-PASSING leg (was `cands[0]`,
+  rank order including gated rows — the card could show a gated "Over 4.0 @
+  3.90" while the board shipped another leg) or "NO BET". `strength` is the
+  tally's own C-minus-X score (was `overallScore`, which Python never sets —
+  0 on all 77 fixtures). Slate rows carry the evidence/calibration trail:
+  `tally`, `pBlend`, `calibrationK/Source`, `modelWeight`, `lambdaBase`,
+  `lamMarket/lamStats/tiltPct/fitResidual`, `liveOdds/evLive` (all additive,
+  declared-optional in `contract/slate.schema.json`). R13 `display_name`
+  disambiguates duplicate fixture names with league + kickoff.
+
+  Replay-memo fix (`run`, outside the lock): the in-process memo keyed on
+  (sidecar, now, news) but NOT behaviour flags, so backtest replays under two
+  `ORACLE_LAMBDA_BASE` values returned the first run's cached fixtures for
+  the second — a confident delta of 0.0 on numbers never recomputed. The key
+  now includes the three `ORACLE_*` flags. Re-measured: slates differ, joined
+  delta Brier +0.0064 (n=1 — the board ships one supported row, correctly
+  weak evidence, not zero).
+
+- 2026-10-05 (plan **Phase 5** — "selection integrity", defects **R6/R12**;
+  `gates_policy` + `run` hashes move).
+  `slate_sanity` is EMITTED now: run.py calls it over the board and stamps
+  `slate["sanityGates"]` (schema already allows the key). Two additive keys —
+  `majoritySide` ("over"/"rest"/None) and `action` ("flag"/"ok") — plus the
+  public `is_overish` predicate and `tighten_skewed_board`, so the tripwire,
+  the majority definition and the action share one module. On a tripped board
+  the majority side needs C >= `SLATE_SKEW_TIGHTEN_C` (3); thinner rows drop
+  as `skew_tighten`, never padded. Verified end-to-end on the golden sidecar
+  (exit 0, contract validates, sanityGates present).
+
+  R12 dedupe needs NO new layer: S2's (fixture, view, side) substitution
+  already keeps one expression per same-claim group (verified: ah_home_plus05
+  vs dc_1x → one survives as `expression_substituted`), and DNB ≡ AH 0 cannot
+  co-occur because AH 0 maps to the `dnb_*` token upstream in `market_map`
+  (both asserted in `test_selection_staking.py`). A redundant second dedupe
+  with a different ordering would be worse than the one tested layer.
+
+- 2026-10-05 (plan **Phase 4** — "weight, damping and calibration", defects
+  **R4/R5**; `anchor` + `candidates` + `run` hashes move).
+  `model_weight` gains the lambda-base inner caps: 0.25 under a market base
+  (the price is already inside the lambdas, so a further 0.40 blend restates
+  the prior) and 0.15 under a stats fallback (the least anchored case).
+  `sample_damp` now covers goals-SUM families with the same 0.4/0.6/1.0 bands:
+  `min_n` counts recent-match rows and the same thin sample feeds a sum and a
+  difference through the same ensemble, so the old exemption let a totals leg
+  on 2 games carry more model weight than a handicap leg on 8. `MODEL_W_CAP`
+  (0.40) stays the outer owner ceiling; the caps are strictly inner.
+  `lambdaBase` is forwarded per-fixture through `analyze_fixture`'s `model`
+  dict (not re-derived) so a thin-book market-mode fallback reports "stats".
+
+  New `calibrate.py`: `p_final = q + k*(p_ship - q)`, one `k` per canonical
+  family fitted by golden-section log-loss minimisation, `MIN_FAMILY_N = 30`
+  per the owner decision (below it the family inherits the global `k`; a thin
+  global runs at `k = 1`, i.e. pre-Phase-4 behaviour). Applied in
+  `candidates.py` BEFORE `ev_ship`; `p_blend` kept as a diagnostic; the stake
+  is deliberately NOT scaled by `k`.
+
+  **Measured result (the honest one).** On the 134 graded rows the fitted `k`
+  is 0.0 for EVERY family and globally (objective: k=0 → 0.5444, k=0.5 →
+  0.5506, k=1 → 0.5622, monotonic). The engine's blend carries no information
+  against the price on this data, so the best calibrated probability IS the
+  price. Calibration therefore ships behind `ORACLE_CALIBRATION=on` (default
+  OFF): at `k = 0`, `p_ship := q` exactly, the S1 edge `p_ship - q` is
+  identically 0, and no candidate could ever pass — a fitted table must not
+  silently convert the engine into a no-op. Phase 9 owns the flip decision.
+  The weight caps and damping ARE live (they are the R4 fix); only the fitted
+  `k` application is gated.
+
+  Collateral, verified correct: the caps + damping take the golden day from 4
+  S1 passers to 0. The old passers' edges (+2.4 to +4.5pp, EV +0.3 to +3.0%)
+  collapse to ~+1pp with negative EV — including Suriname v Guatemala over15
+  @1.28 ("EV +3.0%"), which the settled ledger records as a 0-0 LOSS (-1.0u).
+  The tightening killed a phantom edge on a leg we know lost. `test_board_quality`
+  now states the reserves contract conditionally (empty S1 is valid; reserves
+  fall back to supported-eligible overflow).
+
+- 2026-10-05 (plan **Phase 2** — "market-fitted lambda base", defect **R1**;
+  `core` + `model` + `run` hashes move).
+  `anchor_lambdas` had NO production call site, so lambda came 100% from 3-5
+  match granular stats that were never adjusted for opponent strength. `core`
+  gains `fit_market_lambdas`: a least-squares Dixon-Coles fit to the book's OWN
+  de-vigged prices (1X2 weight 1.0, x.5 totals via market id 18 weight 1.0,
+  BTTS id 29 weight 0.7, x.5 team totals ids 19/20 weight 0.5; whole and quarter
+  lines are not fitted), minimised over (ln lh, ln la). Books with margin > 25%
+  are skipped, a residual above 0.005 rejects the fit, and fewer than 5 targets or
+  a missing 1X2 returns None — a thin book is a NORMAL outcome, not an error.
+
+  Stdlib-only: a coarse log-grid followed by Nelder-Mead refinement. scipy is
+  NOT a dependency and `core.py` is an exact mirror of `packages/engine/src/core/`,
+  so `DC_RHO_DEFAULT` and `GRID_KMAX` are passed explicitly rather than changed.
+
+  The stats ensemble survives only as a CAPPED TILT on the market base:
+  `w = 0.15 * min(n,5)/5`, `lh = lh_mkt * exp(clamp(w*ln(lh_stats/lh_mkt), ±0.10))`,
+  per team. The ±0.10 log cap is the property, not a convergence nicety: the
+  uncapped version was measured producing the France v Belgium "edge" (Belgium
+  at +0.57 goals against a market -1.24). `ORACLE_LAMBDA_BASE` selects the base
+  and defaults to `stats` until Phase 9; anything unrecognised resolves to
+  `stats`, never to a partial application of the new path.
+
+  **Measured effect on the `la_roche` fixture** (market p(X2) = 0.458, fitted
+  residual 3.8e-06): `stats` gives lambda 1.348/0.878 and p(X2) 0.539; `market`
+  gives 1.700/0.977 and p(X2) **0.471**. This is the intended repair of the
+  Phase 3 consequence recorded below — re-anchoring on the book directly instead
+  of letting a goals proxy do it by accident — and it lands the model back on
+  the price.
+
+  Empty-source branch: `mu` now reports `lh + la` like the populated branch.
+  It used to report the `LEAGUE_MU` constant (2.65) while its own lambdas summed
+  to 2.7825, and `mu` is read downstream as "the total" (`oracle_indep_run.py:567`
+  rounds it into the report; `pivot.py:135` pairs it with `p_under25`).
+
+- 2026-10-05 (plan Phase 3 / defect **R2** — "proxy xG double counting";
+  `model` + `evidence` + `doctrine` + `gates_protocol` + `analyst` hashes move).
+  `estimate_lambdas` S4 read `ev["xg"]` with NO `src` filter, so a `gismo-proxy`
+  row was accepted as real xG. That row is a fit on the SAME season goals S1/S3
+  already read, so the ensemble was counting the goals signal twice and calling one
+  copy "xG"; it also inflated `has_real_xg`, which feeds `anchor.model_weight`'s
+  +0.10 term and therefore every shipped `p_blend`. The four copies of the
+  provenance predicate are now ONE definition in the new leaf module
+  `xg_source.py` (it imports nothing from the package, so `oracle_indep_model`
+  can use it without a cycle, and `core.py` stays a pure mirror of the TS core).
+  `gates_protocol._is_proxy_xg_side` had a latent bug — it matched ONLY
+  `gismo-proxy` and did not case-fold, so a `"Gismo-Proxy"` src skipped the DQS
+  proxy penalty entirely; the shared predicate fixes that.
+
+  **Measured consequence, recorded because it moved a pinned guard.** On the
+  `la_roche` fixture (proxy xG, `xgf` 1.809 / `xga` 0.616) dropping S4 moves
+  lambda from 1.80/0.62 to 1.35/0.88 and p(X2) from ~0.41 to 0.539 — i.e. AWAY
+  from the market, which prices p(X2) = 0.458 (1X2 1.77/3.70/4.30 de-vigged and
+  fitted). That is the honest direction: the proxy was a coincidentally
+  market-anchored signal, and removing a double-count cannot be justified by it
+  staying near the price. It breaks
+  `test_fixes_p1_followup.test_la_roche_python_model_x2_below_047_and_no_ah_away_plus_half`,
+  which pinned p(X2) < 0.47 to stop AH Away +0.5 shipping. Left FAILING on
+  purpose — see the note appended to that test. Plan Phase 2 (market-fitted
+  lambda base) is the intended fix: it re-anchors lambda on the market directly
+  instead of relying on a proxy to do it by accident.
+
 - 2026-10-04 (the **doctrine block** is wired into the evidence tally; `evidence` +
   `candidates` hashes move). `doctrine_votes` has shipped since P3 with a docstring
   promising "ONE block vote for evidence.py's tally (`doctrine` block)" — and `doctrine`

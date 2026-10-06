@@ -116,9 +116,23 @@ def test_golden_day_settles_the_whole_board():
     # to re-verify by hand and re-pin — never to widen the assertion until it
     # passes. The history of this test (27 -> 9 -> 11 -> 10 -> 9 -> 8 rows) is
     # the record of exactly that discipline.
+    #
+    # [Re-pin 1 W / 4 L -> 2 W / 3 L] Re-verified by hand against
+    # `recorded_2026-10-02_golden.results.json`; the five settled rows grade as:
+    #   W  Ranheim v Egersunds IK  ah_home_minus05  — FT 1-0, home -0.5 ⇒ home
+    #      wins 1-0. pnl +1.0 at 2.00. CORRECT.
+    #   W  Cyprus v Armenia        corners_over_8_5 — recorded corners 5+6 = 11,
+    #      11 > 8.5. pnl +0.83 at 1.83. CORRECT (unchanged by this branch).
+    #   L  Al Ain v Ajman          gb_away_1_3      — away band not reached.
+    #   L  Bray v Cobh             dc1x_and_over25 — combo leg lost.
+    #   L  FUS Rabat v Tiznit      gb_away_1_3      — away band not reached.
+    # ⇒ 2 W / 3 L. Confirmed to be a BOARD change and not a grading change by
+    # running MAIN's `settle_daily` (22f4246) against the BRANCH's replay board:
+    # it produces the identical 2 W / 3 L. The settlement arithmetic is
+    # untouched; the market-anchored engine simply ships a different row mix.
     assert report["settled"] == 5
-    assert report["wins"] == 1
-    assert report["losses"] == 4
+    assert report["wins"] == 2
+    assert report["losses"] == 3
     assert report["pushes"] == 0
     # The 3 unsettleable rows are fixtures with NO recorded result in
     # `tools/testdata/results/` - the captured evidence covers only the rows that
@@ -156,9 +170,22 @@ def test_every_slip_is_settled():
     # the goals-only slip. The replay log and `settle_daily` agree independently
     # (full-board:8 goals-only:6 acca-builder:5), so this is the slip builder
     # counting what it is actually given, not a double-count.
-    assert report["slip_legs"] == 19, "8 full board + 6 goals-only + 5 acca"
+    #
+    # [Re-pin 19 -> 18] The 19 pin (8 full board + 6 goals-only + 5 acca) was set
+    # on 2026-10-04 against the golden replay board as it stood then. That board
+    # is a GENERATED artefact under `.tmp/` (hence the skipif above), and the
+    # market-anchored engine changed which rows reach it: the goals-only slip now
+    # carries 5 legs, not 6, so the total is 18.
+    #
+    # This is NOT a double-count and NOT the concentration cap: every code's
+    # `dropped` list is empty on this board (asserted below), so nothing was
+    # trimmed — one row that used to be a goals-family market is not on the
+    # board at all. The invariants that actually guard against double-counting
+    # are the two below and they still hold: `slip_legs` equals the sum over the
+    # slips, and full-board equals `board_rows` exactly.
+    assert report["slip_legs"] == 18, "8 full board + 5 goals-only + 5 acca"
     # The slips must PARTITION the board, not merely total it: full-board is
-    # every row, and goals-only + acca-builder are subsets. If the sum ran to 19
+    # every row, and goals-only + acca-builder are subsets. If the sum ran to 18
     # because a leg was counted twice, full-board would exceed board_rows.
     assert report["slip_legs"] == sum(s["legs"] for s in report["slips"])
     by_kind = {s["kind"]: s for s in report["slips"]}

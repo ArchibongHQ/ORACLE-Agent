@@ -1218,6 +1218,100 @@ describe("[2026-10-03 review] F1 — name-equality gates the live-price rule", (
   });
 });
 
+describe("[Phase 6 R7] — whole-line totals are judged on a push-aware EV", () => {
+  // A whole-line "Over 2.0": exactly 2 goals refunds the stake, so the
+  // outright EV p·live − 1 pays a refunded push at full odds and overstates
+  // the leg by π·(live − 1). The settlement EV is (p − π)·live + π − 1.
+  const over20 = (odds: string): SportyBetEventData =>
+    ({
+      eventId: "sr:match:1",
+      gameId: "1",
+      markets: [
+        {
+          id: "18",
+          name: "Over/Under",
+          specifier: "total=2",
+          outcomes: [
+            { id: "o2", desc: "Over 2", odds },
+            { id: "u2", desc: "Under 2", odds: "2.00" },
+          ],
+        },
+      ],
+    }) as unknown as SportyBetEventData;
+
+  it("books Over 2.0 when the push-aware EV >= 0", () => {
+    const mapping = mapMarket("Goals O/U", "Over 2")!;
+    // p = 0.7 (win OR push), π = 0.1, live 1.55:
+    // (0.7 − 0.1)·1.55 + 0.1 − 1 = +0.03 → books.
+    const res = resolveSelection(over20("1.55"), {
+      mapping,
+      odds: 1.55,
+      modelProb: 0.7,
+      pushProb: 0.1,
+    });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("x");
+    expect(res.selection.marketId).toBe("18");
+  });
+
+  it("refuses Over 2.0 when the push-aware EV < 0 — even where the outright EV says book", () => {
+    const mapping = mapMarket("Goals O/U", "Over 2")!;
+    // live 1.45: outright 0.7·1.45 − 1 = +0.015 (would book — WRONGLY, it pays
+    // the push at full odds); push-aware 0.6·1.45 + 0.1 − 1 = −0.03 → refuse.
+    const res = resolveSelection(over20("1.45"), {
+      mapping,
+      odds: 1.55,
+      modelProb: 0.7,
+      pushProb: 0.1,
+    });
+    expect(res.matched).toBe(false);
+    if (res.matched) throw new Error("x");
+    expect(res.unmatched.reason).toBe("price_moved");
+    expect(res.unmatched.drift?.evLive).toBeCloseTo(-0.03, 9);
+    expect(res.unmatched.drift?.rule).toBe("ev");
+  });
+
+  it("without a push share the legacy price-not-worse fallback stands", () => {
+    const mapping = mapMarket("Goals O/U", "Over 2")!;
+    const worse = resolveSelection(over20("1.50"), { mapping, odds: 1.55, modelProb: 0.7 });
+    expect(worse.matched).toBe(false);
+    if (worse.matched) throw new Error("x");
+    expect(worse.unmatched.drift?.rule).toBe("price_not_worse");
+    const better = resolveSelection(over20("1.60"), { mapping, odds: 1.55, modelProb: 0.7 });
+    expect(better.matched).toBe(true);
+  });
+
+  it("a half-line Over 2.5 stays on the outright EV (nothing pushes on a half line)", () => {
+    const mapping = mapMarket("Goals O/U", "Over 2.5")!;
+    const ev = {
+      eventId: "sr:match:1",
+      gameId: "1",
+      markets: [
+        {
+          id: "18",
+          name: "Over/Under",
+          specifier: "total=2.5",
+          outcomes: [
+            { id: "o", desc: "Over 2.5", odds: "1.55" },
+            { id: "u", desc: "Under 2.5", odds: "2.00" },
+          ],
+        },
+      ],
+    } as unknown as SportyBetEventData;
+    // p = 0.7, live 1.55: outright 0.7·1.55 − 1 = +0.085 → books, even with a
+    // pushProb present (it must be IGNORED on a non-push-capable leg).
+    const res = resolveSelection(ev, {
+      mapping,
+      odds: 1.55,
+      modelProb: 0.7,
+      pushProb: 0.1,
+    });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("x");
+    expect(res.selection.marketId).toBe("18");
+  });
+});
+
 describe("[2026-10-03 review] F2 — only an explicit modelProb enables the EV rule", () => {
   const data = (odds: string) =>
     event([

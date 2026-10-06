@@ -1,3 +1,19 @@
+# CURRENT — 2026-10-05 (programme): MARKET-ANCHORED ENGINE — all 9 phases built, NO-FLIP verdict
+
+Branch `feature/market-anchored-engine` (9 commits on `origin/main` 22f4246).
+Plan: `C:\Users\HP PC\.claude\plans\curried-tickling-pond.md`.
+**Owner decisions applied:** lean tier = 6th booking code at 0% stake (watchlist + booked, rule now "exactly 6 codes"); concentration cap 60% approved; calibration min sample 30 approved; paired 95%-band as the primary gate (tightened per owner).
+
+**Settled evidence (the deciding fact):** engine Brier 0.1863 / log-loss 0.5622 vs market q 0.1805 / 0.5444; overconfidence +6.5pp; flat ROI −5.6%. The engine's probability is less accurate than the price it claims to beat.
+
+**Phase 9 verdict NO-FLIP (all gates fail, measured):** (a) log-loss 0.5622 > 0.5444; (b) overconfidence 6.5pp > 2pp; (c) paired 95% CI [−0.0019, +0.0135] straddles 0 (model closer on 97/134 rows yet not separably better — wins often by a little, loses badly on a few); fitted calibration k=0.0 everywhere (the log-loss-optimal model IS the price). Defaults unchanged: `ORACLE_LAMBDA_BASE=stats`, `ORACLE_CALIBRATION` off. `anchor_lambdas` stays dead.
+
+**What shipped anyway (gated or always-safe):** proxy-xG removal (R2); weight caps + totals damping (golden day 4→0 money passers — the old edges included Suriname v Guatemala over15 @1.28 "EV +3%", settled 0-0 LOSS); sanity emission + skew-tighten; settlement write-back + CLV; push-aware booking EV + live re-price + lean code + 60% cap; report/HTML evidence strip + price panel + sanity banner + footer. Replay memo bug fixed (flags now in memo key — it reported delta 0.0 on cached numbers). Acceptance green (10 passed). Python suite 971 clean. News fallback already existed (`tools/enrich_news.py`) — no gap.
+
+**Next action:** `/gstack-review` (diff > 50 lines per git-workflow rule 4), then PR. Operational gaps: no cron/workflow invokes `writeback.py`; TS totals shipped EV still outright (booking routes to fallback — safe).
+
+---
+
 # CURRENT — 2026-10-05 (final): ENGINE MERGE CLOSED — Python decided live; 9-row board delivered
 
 **Next action:** watch the next 09:xx live board; only open work is TS totals push handling and `lam_dc_h` (A12).

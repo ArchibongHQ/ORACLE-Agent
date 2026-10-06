@@ -24,6 +24,8 @@ import re
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
+from .xg_source import is_proxy_xg_side
+
 # ── frozen constants (protocolConstants.ts defaults; env overrides deliberately dropped) ──
 
 ENV_BAND = {"min": 1.2, "max": 4.5}
@@ -111,8 +113,13 @@ def _block(ev: dict, name: str) -> Any:
 # ═════════════════════════════════════════════════════════════════════════════
 
 
+# [2026-10-03 R2] The proxy-xG test is the shared ``xg_source`` predicate, not a
+# local copy. This copy was a latent bug waiting to happen: it matched ONLY
+# "gismo-proxy" and did NOT case-fold, so a "Gismo-Proxy" src -- or any other
+# "proxy*" tag -- skipped the DQS proxy penalty entirely. Same module, one
+# definition. Return type is still bool.
 def _is_proxy_xg_side(side: Any) -> bool:
-    return str(_d(side).get("src") or "").startswith("gismo-proxy")
+    return is_proxy_xg_side(_d(side))
 
 
 def compute_dqs(ev: dict) -> int:

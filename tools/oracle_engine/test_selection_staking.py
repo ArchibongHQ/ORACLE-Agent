@@ -433,3 +433,82 @@ def test_grade_row_and_strength_index():
             {"grade": "B", "indicator_count": 5, "stake_pct": 1, "book_odds": 1.6}]
     out = K.strength_index(rows)
     assert [r["book_odds"] for r in out] == [1.9, 1.6, 1.8] and rows[0]["book_odds"] == 1.8
+
+
+# --- Phase 5: selection integrity (R6, R12) ----------------------------------
+def test_same_claim_dedupe_dnb_and_ah05_style_pairs_keep_one_row():
+    """R12: two expressions of one bet never both rank.
+
+    AH +0.5 home and DC 1X are the same claim (home not to lose); the higher
+    push-aware EV survives as `expression_substituted`, the worse price never
+    wins. (DNB ≡ AH 0 needs no dedupe: AH 0 already maps to the `dnb_*` token
+    upstream in `market_map`, so the pair cannot co-occur — asserted here.)
+    """
+    from .market_map import map_market
+    assert map_market("16", "hcp=0", "Home (0)", market_name="Asian Handicap").market_type == "dnb_home"
+    from . import gates_policy as G
+    assert G.is_overish("over25") and not G.is_overish("dc_1x")
+    pool = [
+        cand(fx="F1", mt="ah_home_plus05", odds=1.90, p=0.60, q=0.55, ev=0.05),
+        cand(fx="F1", mt="dc_1x", odds=1.40, p=0.72, q=0.68, ev=0.03),
+    ]
+    out = S.select_board(pool)
+    assert [r["market_type"] for r in out["rows"]] == ["ah_home_plus05"]
+    reasons = [d["reason"] for d in out["dropped"]]
+    assert "expression_substituted" in reasons
+
+
+def test_same_claim_dedupe_is_side_aware():
+    """`ah_home_plus05` and `ah_away_plus05` are opposite sides of different
+    claims and must NEVER substitute for each other."""
+    pool = [
+        cand(fx="F1", mt="ah_home_plus05", odds=1.90, p=0.60, q=0.55, ev=0.05),
+        cand(fx="F2", mt="ah_away_plus05", odds=1.90, p=0.60, q=0.55, ev=0.05),
+    ]
+    out = S.select_board(pool)
+    assert sorted(r["market_type"] for r in out["rows"]) == ["ah_away_plus05", "ah_home_plus05"]
+
+
+def test_old_over_heavy_board_trips_direction_skew():
+    """R6: the 2026-10-05 shape — 7 of 9 Overs (78%) — trips
+    `directionSkewTripped`, which is what gates the C>=3 tighten."""
+    from . import gates_policy as G
+    rows = ([{"market_type": "over25"}] * 7 + [{"market_type": "dc_1x"}] * 2)
+    r = G.slate_sanity(rows, 0)
+    assert r["directionSkewTripped"] is True
+    assert r["majoritySide"] == "over"
+    assert r["action"] == "flag"
+    # ...while a balanced board does not trip.
+    even = [{"market_type": "over25"}] * 5 + [{"market_type": "dc_1x"}] * 5
+    r2 = G.slate_sanity(even, 0)
+    assert r2["directionSkewTripped"] is False
+    assert r2["action"] == "ok"
+
+
+def test_skew_tighten_drops_thin_majority_rows_and_nothing_else():
+    """§5.3: on a tripped board, majority-side rows need C >= 3. The minority
+    side is untouched at any C, majority rows at C >= 3 stay, and drops carry
+    the `skew_tighten` reason. A non-tripped board passes through whole."""
+    from . import gates_policy as G
+    rows = ([{"fixture_id": f"O{i}", "label": f"O{i}", "market_type": "over25", "c": 2}
+             for i in range(8)] +
+            [{"fixture_id": "S1", "label": "S1", "market_type": "dc_1x", "c": 2}])
+    sanity = G.slate_sanity(rows, 0)
+    assert sanity["directionSkewTripped"] is True  # 8/9 overs
+    kept, drops = G.tighten_skewed_board(rows, sanity)
+    assert len(kept) == 1 and kept[0]["fixture_id"] == "S1"  # minority survives at C=2
+    assert len(drops) == 8 and all(d["reason"] == "skew_tighten" for d in drops)
+
+    strong = ([{"fixture_id": f"O{i}", "label": f"O{i}", "market_type": "over25", "c": 4}
+               for i in range(8)] +
+              [{"fixture_id": "S1", "label": "S1", "market_type": "dc_1x", "c": 2}])
+    kept2, drops2 = G.tighten_skewed_board(strong, G.slate_sanity(strong, 0))
+    assert len(kept2) == 9 and drops2 == []  # corroborated majority stays
+
+    calm = ([{"fixture_id": f"O{i}", "label": f"O{i}", "market_type": "over25", "c": 1}
+             for i in range(5)] +
+            [{"fixture_id": f"S{i}", "label": f"S{i}", "market_type": "dc_1x", "c": 1}
+             for i in range(5)])
+    assert G.slate_sanity(calm, 0)["directionSkewTripped"] is False
+    kept3, drops3 = G.tighten_skewed_board(calm, G.slate_sanity(calm, 0))
+    assert kept3 == calm and drops3 == []  # untripped: flagging never removes

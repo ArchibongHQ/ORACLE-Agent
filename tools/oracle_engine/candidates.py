@@ -21,8 +21,17 @@ PROBABILITY SEMANTICS (contract, see ``selection.py``)
     (``price_goal_market``: ``h/(h+a)``, push 0.0), so DNB is re-priced off the
     FT grid with ``hcp2(ft, 0, side)`` -> (win, push=draw), the same basis as
     the AH ladder. Every other push-capable leg carries the model push.
-  * ``p_ship`` = ``anchor.blend(q_fair, p_model, anchor.model_weight(...))``:
-    the shipped probability IS the blend (model alone never ships).
+  * ``p_blend`` = ``anchor.blend(q_fair, p_model, anchor.model_weight(...))``:
+    the model-vs-price blend. Model alone never ships.
+  * ``p_ship`` = ``calibrate.calibrate(p_blend, q_fair, market_type)``, i.e.
+    ``q_fair + k * (p_blend - q_fair)`` with ``k`` fitted per canonical family
+    ([Phase 4]). THE SHIPPED PROBABILITY IS THE CALIBRATED ONE, and it is
+    computed BEFORE ``ev_ship`` so every consumer of ``p_ship`` — EV, the
+    selection track bands, the gates, the stake and the report — reads the
+    corrected number. ``p_blend`` is retained as a diagnostic: the gap between
+    the two fields IS the calibration, and Phase 7 renders both.
+    ``stake_pct_v3`` is NOT scaled by ``k`` — it already reads ``p``, so scaling
+    both would apply the same correction twice.
   * ``ev_ship`` = ``(1 - p_push) * (p_ship*odds - 1)``.
   The legacy ``marketFair`` is NOT used: for market 11 ``derived_fair`` prices
   the home leg as h/(h+d) (the Away-No-Bet formula), and the legacy ``devig``
@@ -62,6 +71,7 @@ from typing import Any
 
 from . import oracle_indep_signals as sg
 from .anchor import blend, model_weight
+from .calibrate import calibrate, k_for, k_source
 from .contract import load_market_types
 from .core import DevigInputError, devig_power, devig_shin
 from .evidence import btts_claim, goals_claim, result_claim, score_candidate
@@ -79,6 +89,7 @@ from .oracle_indep_model import hcp2
 from .oracle_indep_run import _dc12_case
 from .pivot import build_under_pivot_candidates
 from .selection import passes_track
+from tools.settlement.families import family_of
 
 #: Legacy ``_gate_notes`` prefixes that still veto (see the module docstring table).
 LEGACY_NOTE_KEEP = ("v4.1 tail BLOCKED", "v4.1 half-DC/DNB", "SUSPENDED")
@@ -440,6 +451,35 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
     o25 = model.get("o25")
     btts_yes = sum(p for (i, j), p in ft.items() if i >= 1 and j >= 1) if ft else None
     has_real_xg = bool(model.get("hasRealXg"))
+    # [Phase 4] WHERE the lambdas came from, which is what decides how much model
+    # is allowed on top of them. Forwarded per-fixture by `analyze_fixture`
+    # (see the `model` dict there), so a thin-book fallback in market mode
+    # reports "stats" and gets the 0.15 cap — not the requested mode's 0.25.
+    # Read through `.get()`: hand-built analyses in older tests carry no
+    # `lambdaBase`, and an absent key resolves to the pre-Phase-4 behaviour
+    # (see `anchor.inner_cap`), never to a guessed cap.
+    lambda_base = model.get("lambdaBase")
+    # [Review fix] The remaining four Phase-2 diagnostics, lifted off `model`
+    # ONCE here and stamped onto every candidate. They used to be read by
+    # report._slate_row off `r["fixture"]` — the raw sidecar event, which
+    # carries none of them — so all five keys were always None on the row and
+    # the Phase 7 price panel's lambda branch could never fire. `lambdaBase`
+    # worked only because `model_weight` consumed it here; the other four had
+    # no path to the row at all. Read with `.get()` so a hand-built analysis
+    # in an older test stays valid; never guessed, never defaulted.
+    lam_diag = {
+        "lambdaBase": lambda_base,
+        "lamMarket": model.get("lamMarket"),
+        "lamStats": model.get("lamStats"),
+        "tiltPct": model.get("tiltPct"),
+        "fitResidual": model.get("fitResidual"),
+        # The fit-failure mark (see oracle_indep_model._apply_market_base). It
+        # rides the row too: a bug inside the fit and a genuinely thin book both
+        # land on `lambdaBase: "stats"`, and without this the row cannot tell
+        # them apart in the delivered artifact — which is the whole point of
+        # recording it.
+        "lambdaFitError": model.get("lambdaFitError"),
+    }
     sample_n = _sample_n(ev_e)
     ns = [v for v in sample_n.values() if v]
     min_n = min(ns) if len(ns) == 2 else None
@@ -567,21 +607,46 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
             p_win, p_push = float(e.get("modelProb") or 0.0), float(e.get("pPush") or 0.0)
         p_loss = max(0.0, 1.0 - p_win - p_push)
         p_cond = p_win / (p_win + p_loss) if (p_win + p_loss) > 0 else 0.0
-        w = model_weight(dqs, has_real_xg, min_n, mt)
+        w = model_weight(dqs, has_real_xg, min_n, mt, lambda_base=lambda_base)
         p_blend = blend(fair["q"], p_cond, w)
+        # [Phase 4] CALIBRATION HAPPENS HERE, BEFORE `ev_ship`.
+        #
+        # `p_blend` is the model-vs-price blend. `p_ship` is what the engine
+        # claims, and it is the blend shrunk toward the same price by the `k`
+        # fitted for this leg's canonical family. Order matters and is not
+        # cosmetic: `ev_ship`, every selection track band, every gate, the stake
+        # and the report all read `p_ship`. Calibrating after any of them would
+        # leave the number the owner acted on uncorrected while the probability
+        # looked calibrated in a diagnostics field.
+        #
+        # The STAKE IS NOT SCALED BY `k`. `staking.stake_pct_v3` reads `p`, so
+        # scaling the stake as well would apply the same correction twice — once
+        # as a smaller probability and once as a smaller bet — which is not a
+        # conservative version of the same thing, it is a different (and
+        # double-discounted) policy. Phase 4 changes the PROBABILITY; the
+        # staking curve consumes it.
+        p_ship = calibrate(p_blend, fair["q"], mt)
         claim = claim_for(mt, mm.side, mm.line)
         t = tally(claim)
         is_under = bool(load_market_types()[mt].get("underLeg")) or mt.startswith("under")
         c = {"fixture_id": fid, "market_type": mt, "label": load_market_types()[mt]["label"],
              "side": mm.side, "odds": odds, "q_fair": fair["q"], "p_model": p_cond,
-             "p_blend": p_blend, "p_ship": p_blend, "p_push": p_push,
-             "ev_ship": (1.0 - p_push) * (p_blend * odds - 1.0), "margin": fair["margin"],
+             # `p_blend` is KEPT as a diagnostic, not deleted: Phase 7 renders
+             # both, and the gap between them IS the calibration. Collapsing them
+             # into one field would make the correction unauditable after the
+             # fact — the exact defect Phase 1's `paired` diagnostic exists to
+             # make visible.
+             "p_blend": p_blend, "p_ship": p_ship, "p_push": p_push,
+             "calibration_k": k_for(family_of(mt)),
+             "calibration_source": k_source(family_of(mt)),
+             "ev_ship": (1.0 - p_push) * (p_ship * odds - 1.0), "margin": fair["margin"],
              "margin_source": fair["marginSource"], "model_weight": w,
              "c": t["c"], "x": t["x"], "tally": t, "dqs": dqs, "is_under": is_under,
              "is_pivot": False, "kickoff_utc": kickoff, "league": league, "home": home, "away": away,
              "sample_n": sample_n, "data_sources": len(e.get("sources") or []),
              "data_weight_positive": True, "probs": probs, "flags": flags_for(mt, mm.side),
-             "fixture": ev_e, "market_id": mid, "specifier": e.get("specifier")}
+             "fixture": ev_e, "market_id": mid, "specifier": e.get("specifier"),
+              **lam_diag}
         c["gate_reasons"] = gates(c, list(e.get("gates") or []))
         census["priced"] += 1
         census["under"] += int(is_under)
@@ -618,7 +683,7 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
         if m11:
             dnb = {str(o.get("desc") or "").strip().lower(): _num(o.get("odds")) for o in m11.get("outcomes") or []}
         comps = strength_components(ev_e, fair1x2, has_real_xg)
-        wp = model_weight(dqs, has_real_xg, min_n, "ah_")
+        wp = model_weight(dqs, has_real_xg, min_n, "ah_", lambda_base=lambda_base)
         from .pivot import plan_under_pivot
         # [2026-10-04] Same lambdas as `tally()`, so a pivot rung is gated on
         # the tally it displays (pivot.evaluate_rung).
@@ -632,13 +697,32 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
                 continue
             pw, pp = pc["p_model_win"], pc["p_push"]
             pl = max(0.0, 1.0 - pw - pp)
+            # [Phase 4] A pivot rung reaches this dict with `p_ship` ALREADY
+            # aliased to its own blend (`pivot.evaluate_rung` line 248 blends the
+            # rung's cover probability toward the rung's `q`). It therefore has
+            # the SAME overconfidence the main path has, and leaving it
+            # uncalibrated would make `ah`/`dnb` rows calibrated on one code path
+            # and uncalibrated on the other — a family whose `k` depends on which
+            # branch priced it. So the rung is calibrated here too, and its
+            # `ev_ship`/`edge` are RECOMPUTED from the calibrated probability
+            # (pivot's own values are stale the moment `p_ship` moves).
+            from .pivot import push_aware_ev
+
+            p_pivot_blend = pc["p_ship"]
+            p_pivot_ship = calibrate(p_pivot_blend, pc.get("q_fair", pc.get("q")), mt)
+            pc_ev = push_aware_ev(p_pivot_ship * (1.0 - pp), pp, float(pc["odds"]))
             c = {**pc, "fixture_id": fid, "label": load_market_types()[mt]["label"],
-                 "p_model": pw / (pw + pl) if pw + pl > 0 else 0.0, "p_blend": pc["p_ship"],
+                 "p_model": pw / (pw + pl) if pw + pl > 0 else 0.0,
+                 "p_blend": p_pivot_blend, "p_ship": p_pivot_ship,
+                 "ev_ship": pc_ev, "edge": p_pivot_ship - float(pc.get("q_fair", pc.get("q") or 0.0)),
+                 "calibration_k": k_for(family_of(mt)),
+                 "calibration_source": k_source(family_of(mt)),
                  "margin_source": "de-vig", "model_weight": wp,
                  "tally": tally(pc["claim"]), "dqs": dqs, "league": league,
                  "sample_n": sample_n, "data_sources": 0, "data_weight_positive": True,
                  "probs": probs, "flags": flags_for(mt, pc["side"]), "fixture": ev_e,
-                 "market_id": "16", "specifier": None}
+                 "market_id": "16", "specifier": None,
+                  **lam_diag}
             c.pop("track", None)
             c.pop("stake_pct", None)
             c["gate_reasons"] = gates(c, [])

@@ -92,4 +92,5 @@ export const SLATE_ENGINE_OWNED_KEYS = [
   "boardPolicyCensus",
   "selectionV3Census",
   "strengthIndex",
+  "calibrationFit",
 ] as const;

@@ -319,6 +319,8 @@ def test_green_flags_carry_dir_and_tally_votes():
             {"kind": "xg", "label": "Real xG", "basis": "xg", "strength": "data"},
         ],
     )
+    # The card's candidate passes its gates, so it is the recommended leg.
+    fx["candidates"] = [{**fx["candidates"][0], "gatePass": True}]
     gf = report.build_green_flags(fx)
     assert [f["dir"] for f in gf["flags"][:3]] == ["home", "neutral", "neutral"]
     tally_flags = [f for f in gf["flags"] if f["kind"] == "tally"]
@@ -329,6 +331,49 @@ def test_green_flags_carry_dir_and_tally_votes():
     assert gf["greenFlagScore"] == report.green_flag_score_of(gf)
     assert report.green_flag_score_of({"flags": [{"strength": "data"}] * 9}) == 1.0
     assert report.green_flag_score_of({"flags": [{"strength": "signal"}, {"strength": "?"}]}) == pytest.approx(0.5 / 6)
+
+
+def test_recommended_is_the_best_gate_passing_leg_never_cands_zero():
+    """R9: `cands[0]` is rank order INCLUDING gated rows. A card that shows a
+    gated "Over 4.0 @ 3.90" while the board ships another leg is the defect."""
+    gated = {
+        "market": "Over 4.0 Goals", "marketType": "over40", "bookOdds": 3.90,
+        "ev": 0.30, "modelProb": 0.30, "gatePass": False,
+    }
+    passing = {
+        "market": "Over 2.5 Goals", "marketType": "over25", "bookOdds": 1.29,
+        "ev": 0.03, "modelProb": 0.78, "gatePass": True,
+    }
+    fx = _fx(0, candidates=[gated, passing])
+    gf = report.build_green_flags(fx)
+    assert gf["recommended"] == "Over 2.5 Goals @ 1.29"
+    # ...and with NOTHING passing, the card says NO BET rather than a gated leg.
+    gf2 = report.build_green_flags(_fx(0, candidates=[gated]))
+    assert gf2["recommended"] == "NO BET"
+
+
+def test_strength_is_the_tally_score_never_a_constant_zero():
+    """R10: `overallScore` is never set by the Python candidates, so strength
+    read 0 on every fixture. It is the tally's own C-minus-X score now."""
+    tally = {"claim": {"side": "home"}, "c": 4, "x": 1, "greenFlagScore": 3, "blocks": []}
+    gf = report.build_green_flags(_fx(0, tally=tally, candidates=[]))
+    assert gf["strength"] == 3
+    gf2 = report.build_green_flags(_fx(0, tally={}, candidates=[]))
+    assert gf2["strength"] == 0
+
+
+def test_display_name_disambiguates_only_on_collision():
+    """R13: senior and U21 'Montenegro v Armenia' on one slate."""
+    senior = {"eventId": "sr:1", "home": "Montenegro", "away": "Armenia",
+              "league": "Nations League", "kickoffUtc": "2026-10-05T18:00:00Z"}
+    u21 = {"eventId": "sr:2", "home": "Montenegro", "away": "Armenia",
+           "league": "U21 EURO qual.", "kickoffUtc": "2026-10-05T14:30:00Z"}
+    assert report.display_name(senior, all_fixtures=[senior, u21]) != \
+        report.display_name(u21, all_fixtures=[senior, u21])
+    assert "14:30Z" in report.display_name(u21, all_fixtures=[senior, u21])
+    # No collision: byte-identical plain name.
+    solo = {"eventId": "sr:3", "home": "France", "away": "Belgium"}
+    assert report.display_name(solo, all_fixtures=[solo]) == "France v Belgium"
 
 
 def test_against_votes_are_tagged_against():
