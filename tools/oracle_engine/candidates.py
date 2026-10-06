@@ -516,7 +516,8 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
             # [2026-10-04] Lambdas threaded for the doctrine block's A5 residual.
             # Without them the block abstains (see evidence._b_doctrine).
             tally_cache[k] = score_candidate(
-                ev_e, claim, lam_h=model.get("lh"), lam_a=model.get("la")
+                ev_e, claim, lam_h=model.get("lh"), lam_a=model.get("la"),
+                lam_dc_h=model.get("lam_dc_h")
             )
         return tally_cache[k]
 
@@ -687,7 +688,8 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
         from .pivot import plan_under_pivot
         # [2026-10-04] Same lambdas as `tally()`, so a pivot rung is gated on
         # the tally it displays (pivot.evaluate_rung).
-        lam = {"lam_h": model.get("lh"), "lam_a": model.get("la")}
+        lam = {"lam_h": model.get("lh"), "lam_a": model.get("la"),
+               "lam_dc_h": model.get("lam_dc_h")}
         pivot_decision = plan_under_pivot({**ev_e, "dqs": dqs}, trigger, comps, ladder, p_cover, dnb, wp, **lam)
         for pc in build_under_pivot_candidates({**ev_e, "dqs": dqs}, trigger, comps, ladder, p_cover, dnb, wp,
                                                **lam):

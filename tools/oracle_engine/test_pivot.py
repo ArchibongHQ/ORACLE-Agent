@@ -7,6 +7,7 @@ import pytest
 
 from . import pivot as P
 from .core import devig_power
+from .oracle_indep_model import dc_home_lambda
 
 
 def _rows(venue, pairs):
@@ -250,3 +251,20 @@ def test_rung_market_type_uses_the_contract_digit_table():
     assert P.rung_market_type("away", -2.25) == "ah_away_minus25"
     with pytest.raises(ValueError):
         P.rung_market_type("home", 2.5)
+
+
+# --- lam_dc_h (A12 pure Dixon-Coles home lambda) -------------------------------
+def test_dc_home_lambda_is_the_grid_home_mean():
+    ft = {(2, 1): 0.5, (1, 1): 0.5}
+    assert dc_home_lambda(ft) == pytest.approx(1.5)
+    assert dc_home_lambda({}) == 0.0
+
+def test_disagreement_sees_the_dc_member():
+    """A12: with lam_dc_h wired, disagreement measures 2 members. """
+    from .doctrine import signal_disagreement
+    ev = {"league": "Premier League"}
+    claim = {"kind": "goals", "side": "over", "line": 2.5}
+    wired = signal_disagreement(ev, claim, lam_h=1.8, lam_dc_h=1.5)
+    assert wired["value"] == pytest.approx(0.15)
+    bare = signal_disagreement(ev, claim, lam_h=1.8)
+    assert bare["value"] == 0.0
