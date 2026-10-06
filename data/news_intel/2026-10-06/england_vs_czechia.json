@@ -1,0 +1,29 @@
+{
+  "home": "England",
+  "away": "Czechia",
+  "league": "UEFA Nations League A",
+  "kickoff": "2026-10-06T19:45:00+01:00",
+  "injuries": [
+    "Alex Scott (England) — out ~2 months, quadriceps",
+    "Ezri Konsa (England) — withdrew, minor calf",
+    "Nico O'Reilly (England) — withdrew, training discomfort"
+  ],
+  "suspensions": [
+    "Ladislav Krejčí (Czechia) — suspended, red card vs Spain"
+  ],
+  "lineupHints": [
+    "Harry Kane expected to play (start or bench), 125th cap",
+    "Pavel Šulc (Czechia) — available after serving suspension",
+    "Rico Lewis called up"
+  ],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [
+    "https://sports.yahoo.com/articles/england-xi-vs-czech-republic-084603904.html",
+    "https://www.sportsmole.co.uk/football/england/uefa-nations-league/preview/england-vs-czech-republic-prediction-team-news-lineups_606204.html",
+    "https://www.givemesport.com/england-czechia-team-news-lineups-nations-league-2026/"
+  ],
+  "confidence": 0.6,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-06T07:00:00Z"
+}

@@ -1,0 +1,32 @@
+{
+  "home": "Scotland",
+  "away": "Slovenia",
+  "league": "UEFA Nations League B",
+  "kickoff": "2026-10-06T19:45:00+01:00",
+  "injuries": [
+    "Kenny McLean (Scotland) — withdrew, fitness",
+    "Kieran Tierney (Scotland) — withdrew, fitness",
+    "Che Adams (Scotland) — unavailable",
+    "Lawrence Shankland (Scotland) — unavailable",
+    "Benjamin Šeško (Slovenia) — out, shin",
+    "Kenan Bajrić (Slovenia) — out, club injury",
+    "Marcel Ratnik (Slovenia) — out, club injury"
+  ],
+  "suspensions": [
+    "Scott McKenna (Scotland) — suspended, red card vs North Macedonia"
+  ],
+  "lineupHints": [
+    "Scotland 3-man back line likely Hendry/Welsh/Binks; Robertson LWB",
+    "Slovenia striker likely Šporar or Vipotnik"
+  ],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [
+    "https://www.sportsmole.co.uk/football/scotland/uefa-nations-league/preview/scotland-vs-slovenia-prediction-team-news-lineups_606231.html",
+    "https://www.101greatgoals.com/match-previews/scotland-v-slovenia-preview-expected-line-ups-stats-stream-where-to-watch/",
+    "https://heavy.com/sports/soccer/slovenia-scotland-lineups-pocognoli-how-to-watch/"
+  ],
+  "confidence": 0.55,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-06T07:00:00Z"
+}
