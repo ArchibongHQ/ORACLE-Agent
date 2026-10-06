@@ -827,7 +827,7 @@ def estimate_lambdas(ev: dict, *, now: datetime | None = None,
 
     return {
         "lh": lh, "la": la, "sources": sources, "agreement": agreement, "mu": lh + la,
-        "ht_share": clamp(ht_share, 0.36, 0.56), **diag,
+        "ht_share": clamp(ht_share, 0.36, 0.56), **base["diag"],
         "venue_split_used": bool(venue_home_used and venue_away_used),
         "has_real_xg": "xG attack x defence" in sources,
         "source_count": len(sources),
