@@ -7,8 +7,11 @@ value below is the plan's formula evaluated by hand.
 """
 from __future__ import annotations
 
+import json
+
 import pytest
 
+from . import contract
 from . import directive_model as M
 from .directive import (
     DEFAULT_LEAGUE_GPG,
@@ -734,3 +737,426 @@ def test_a_directive_failure_prices_by_the_ensemble_and_says_why(monkeypatch):
     assert "ValueError: no" in dl["error"]
     assert dl["lambdaPoissonSource"] == "ensemble_fallback"
     assert out["model"]["lh"] == out["model"]["lamEnsemble"][0]
+
+
+# --------------------------------------------------------------------------- #
+# [2026-10-07 WS2 review] fix 3 — the derby rule's INTENT, proven against the
+# reason strings `detect_high_stakes` actually emits.
+#
+# The plan says the trigger is a reason "containing 'derby'". The function emits
+# "rivalry pair" and "top-4 clash, PPG gap <= 0.5". These tests drive the REAL
+# helper and then the REAL directive model, so the vocabulary question is
+# answered by the engine rather than by a restatement of it: whatever
+# `detect_high_stakes` says for a genuine derby MUST produce the adjustment, and
+# whatever it says for a non-derby MUST NOT.
+# --------------------------------------------------------------------------- #
+
+def _stakes_reason(home: str, away: str, standings: dict | None = None) -> str:
+    """The reason string the shared helper really produces, asserted non-empty so
+    a change to `gates_policy`'s vocabulary fails HERE loudly instead of quietly
+    making a derby test pass for the wrong reason."""
+    from .gates_policy import detect_high_stakes
+    reason = detect_high_stakes(home, away, standings).get("reason")
+    assert reason, f"expected a high-stakes reason for {home} v {away}"
+    return str(reason)
+
+
+@pytest.mark.parametrize("home,away", [
+    ("Arsenal", "Tottenham"),
+    ("Braga", "Guimaraes"),
+    ("Inter", "Milan"),
+    ("Celtic", "Rangers"),
+])
+def test_the_reason_the_helper_emits_for_a_real_derby_fires_the_adjustment(home, away):
+    """The intent, end to end: a fixture `detect_high_stakes` calls high-stakes
+    via its rivalry branch gets x0.95 on both sides -- even though the string it
+    emits is not the one the plan names."""
+    reason = _stakes_reason(home, away)
+    assert "derby" not in reason.lower(), (
+        f"{home} v {away} emitted a reason containing 'derby'; if the vocabulary "
+        "has changed, update DERBY_REASONS and this test together")
+    assert reason.lower() in M.DERBY_REASONS
+    ev = _no_xg({"home": home, "away": away, "leagueId": "sr:tournament:999",
+                 "stats": {"scoringConceding": _sc(10, 1.8, 1.1, 10, 1.2, 1.4)},
+                 "newsIntel": {"home": [], "away": []}})
+    r = M.directive_lambdas(ev, lake_baselines=LAKE)
+    assert [(a["code"], a["side"], a["factor"]) for a in r["adjustments"]] == [
+        ("DERBY", "home", 0.95), ("DERBY", "away", 0.95)]
+    assert r["lh"] == pytest.approx(0.95 * r["lamPois"][0], abs=1e-6)
+    assert r["la"] == pytest.approx(0.95 * r["lamPois"][1], abs=1e-6)
+    # Both factors are recorded, and the reason that caused them travels with
+    # them so a report line cannot claim a derby the helper did not call.
+    assert all("rivalry pair" in a["plain"] for a in r["adjustments"])
+
+
+def test_a_top_four_clash_is_not_a_derby_and_does_not_take_the_derby_discount():
+    """The OTHER reason the helper emits is deliberately not derby vocabulary.
+    Two sides in the top four with a PPG gap <= 0.5 is a title signal, and it is
+    already handled by the standings rule (+1.03 on a top-2 side). Reading it as
+    a derby too would fight that rule on the same fixture."""
+    standings = {"home": {"pos": 1, "points": 26, "played": 26},
+                 "away": {"pos": 2, "points": 25, "played": 26}}
+    reason = _stakes_reason("Alpha FC", "Beta United", standings)
+    assert reason == "top-4 clash, PPG gap <= 0.5"
+    assert "derby" not in reason.lower()
+    assert reason.lower() not in M.DERBY_REASONS
+    ev = _no_xg({"home": "Alpha FC", "away": "Beta United", "leagueId": "sr:tournament:999",
+                 "stats": {"scoringConceding": _sc(26, 1.8, 1.1, 26, 1.2, 1.4),
+                           "standings": standings},
+                 "newsIntel": {"home": [], "away": []}})
+    r = M.directive_lambdas(ev, lake_baselines=LAKE)
+    codes = [a["code"] for a in r["adjustments"]]
+    assert "DERBY" not in codes
+    # And the half that SHOULD fire does: the home side is top 2 on 26 played.
+    assert "TITLE_RACE" in codes
+
+
+def test_a_plain_fixture_with_no_high_stakes_reason_takes_no_derby_factor():
+    """The negative case, so the two above cannot both pass by accident."""
+    from .gates_policy import detect_high_stakes
+    assert detect_high_stakes("Alpha FC", "Beta United", None).get("reason") is None
+    ev = _no_xg({"home": "Alpha FC", "away": "Beta United", "leagueId": "sr:tournament:999",
+                 "stats": {"scoringConceding": _sc(10, 1.8, 1.1, 10, 1.2, 1.4)},
+                 "newsIntel": {"home": [], "away": []}})
+    assert M.directive_lambdas(ev, lake_baselines=LAKE)["adjustments"] == []
+
+
+def test_the_literal_plan_string_would_have_been_dead_code():
+    """Why this file exists: pinned so a future reader who thinks the plan's
+    wording needs 'fixing' in `gates_policy` sees the cost first. It asserts a
+    fact about the CURRENT vocabulary -- no emitted reason contains "derby" --
+    which is precisely why DERBY_REASONS carries "rivalry pair" instead."""
+    from .gates_policy import RIVALRY_PAIRS, detect_high_stakes
+    emitted = set()
+    for x, y in RIVALRY_PAIRS:
+        emitted.add(detect_high_stakes(x.title(), y.title(), None)["reason"])
+    emitted.add(detect_high_stakes("A", "B", {"home": {"pos": 1, "points": 26, "played": 26},
+                                              "away": {"pos": 2, "points": 25, "played": 26}})["reason"])
+    assert all(r is None or "derby" not in r.lower() for r in emitted)
+    assert "rivalry pair" in emitted
+
+
+# --------------------------------------------------------------------------- #
+# [2026-10-07 WS2 review] fix 2 — the bottom-3 half, now decidable.
+# --------------------------------------------------------------------------- #
+
+def _standings_event(home_row: dict, away_row: dict, table_size: int | None) -> dict:
+    """A fixture whose only standings signal is the two rows under test."""
+    ev = _no_xg(_event())
+    st: dict = {"home": home_row, "away": away_row}
+    if table_size is not None:
+        st["tableSize"] = table_size
+    ev["stats"] = {**ev["stats"], "standings": st}
+    return ev
+
+
+def test_bottom_three_of_twenty_takes_the_stakes_factor():
+    ev = _standings_event({"pos": 18, "played": 30}, {"pos": 12, "played": 30}, 20)
+    r = M.directive_lambdas(ev, lake_baselines=LAKE)
+    assert [(a["code"], a["side"], a["factor"]) for a in r["adjustments"]] == [
+        ("RELEGATION_FIGHT", "home", 1.03)]
+    assert r["lh"] == pytest.approx(1.03 * r["lamPois"][0], abs=1e-6)
+
+
+def test_bottom_three_of_ten_is_a_different_set_of_teams_than_of_twenty():
+    """The defect this fixes, stated as a test. The SAME position means different
+    things in different-sized tables, so the position alone cannot decide it:
+    8th of 10 is bottom 3 (fires), 8th of 20 is mid-table (does not), and 12th of
+    14 is bottom 3 while 12th of 20 is not. An assumed league size picks one of
+    those answers for every fixture and is wrong for the rest."""
+    def _codes(pos: int, size: int) -> list[str]:
+        ev = _standings_event({"pos": pos, "played": 24}, {"pos": 4, "played": 24}, size)
+        return [a["code"] for a in M.directive_lambdas(ev, lake_baselines=LAKE)["adjustments"]]
+
+    assert _codes(8, 10) == ["RELEGATION_FIGHT"]      # 8 >= 10-3+1
+    assert _codes(8, 20) == []                       # 8 <  20-3+1
+    assert _codes(12, 14) == ["RELEGATION_FIGHT"]     # 12 >= 14-3+1
+    assert _codes(12, 20) == []                      # 12 <  20-3+1
+
+
+def test_the_boundary_positions_of_bottom_three_are_exact():
+    """18th, 19th and 20th of 20 qualify; 17th does not. Off-by-one here means a
+    relegation discount on a team with four games of margin, or none for a team
+    about to go down."""
+    for pos, expect in ((17, False), (18, True), (19, True), (20, True)):
+        ev = _standings_event({"pos": pos, "played": 30}, {"pos": 1, "played": 30}, 20)
+        codes = [a["code"] for a in M.directive_lambdas(ev, lake_baselines=LAKE)["adjustments"]]
+        assert ("RELEGATION_FIGHT" in codes) is expect, pos
+
+
+def test_no_table_size_means_the_bottom_three_half_is_skipped_not_guessed():
+    """THE load-bearing case for fix 2. With no `tableSize` the bottom-3 half
+    does not fire at all, on any position. Assuming a league size here would put
+    a relegation discount on a mid-table team of a small league, silently."""
+    for pos in (1, 5, 8, 15, 18, 20):
+        ev = _standings_event({"pos": pos, "played": 30}, {"pos": 30, "played": 1}, None)
+        codes = [a["code"] for a in M.directive_lambdas(ev, lake_baselines=LAKE)["adjustments"]]
+        assert "RELEGATION_FIGHT" not in codes, pos
+    # And the top-2 half, which needs no table size, still works without one.
+    ev = _standings_event({"pos": 2, "played": 30}, {"pos": 18, "played": 30}, None)
+    assert [a["code"] for a in M.directive_lambdas(ev, lake_baselines=LAKE)["adjustments"]] == [
+        "TITLE_RACE"]
+
+
+def test_top_two_keeps_working_and_is_unaffected_by_the_table_size():
+    """The top-2 half was already correct and must not have been broken by the
+    bottom-3 work: identical result with and without `tableSize`."""
+    for size in (None, 10, 20):
+        ev = _standings_event({"pos": 1, "played": 22}, {"pos": 2, "played": 22}, size)
+        got = [(a["code"], a["side"], a["factor"])
+               for a in M.directive_lambdas(ev, lake_baselines=LAKE)["adjustments"]]
+        assert got == [("TITLE_RACE", "home", 1.03), ("TITLE_RACE", "away", 1.03)], size
+
+
+def test_bottom_three_still_needs_twenty_played():
+    """`played >= 20` gates BOTH halves of the standings rule; a table position
+    in a five-match season is noise, not a season."""
+    ev = _standings_event({"pos": 19, "played": 19}, {"pos": 1, "played": 19}, 20)
+    codes = [a["code"] for a in M.directive_lambdas(ev, lake_baselines=LAKE)["adjustments"]]
+    assert "RELEGATION_FIGHT" not in codes
+
+
+def test_a_tiny_table_does_not_put_the_whole_league_in_a_relegation_fight():
+    """In a 3-team table every team is in the bottom 3, so the rule would fire on
+    the entire slate and mean nothing. The floor is on WHEN the rule is
+    meaningful; it never invents a size to satisfy the rule. Both sides here are
+    top 2 as well, so the top-2 half still fires — only the bottom-3 half is
+    suppressed by the floor."""
+    ev = _standings_event({"pos": 2, "played": 30}, {"pos": 1, "played": 30}, 3)
+    codes = [a["code"] for a in M.directive_lambdas(ev, lake_baselines=LAKE)["adjustments"]]
+    assert codes == ["TITLE_RACE", "TITLE_RACE"]
+    assert "RELEGATION_FIGHT" not in codes
+    # The same rows in a 10-team table: 2nd is still top 2, and now the third
+    # place exists, so a 3rd-placed side qualifies where it did not before.
+    ten = _standings_event({"pos": 2, "played": 30}, {"pos": 3, "played": 30}, 10)
+    assert [a["code"] for a in M.directive_lambdas(ten, lake_baselines=LAKE)["adjustments"]] == [
+        "TITLE_RACE"]
+
+
+def test_an_unusable_table_size_is_treated_as_absent():
+    """A garbage `tableSize` must not become an arithmetic accident (`pos >=
+    "18" - 2` would raise; `pos >= 0 - 2` would fire on everyone). `_count`
+    turns any non-number into 0, which is below the floor, so the half skips."""
+    for bad in (None, 0, 1, -5, "twenty", [], {}, True, 2.5):
+        ev = _standings_event({"pos": 18, "played": 30}, {"pos": 12, "played": 30}, bad)
+        if bad is None:
+            ev["stats"]["standings"].pop("tableSize", None)
+        codes = [a["code"] for a in M.directive_lambdas(ev, lake_baselines=LAKE)["adjustments"]]
+        assert "RELEGATION_FIGHT" not in codes, bad
+
+
+def test_the_skip_is_reported_by_the_relegation_half_being_absent():
+    """The skip is observable: a priced lambda whose adjustment list does not
+    contain RELEGATION_FIGHT is making no claim about one. This is the "reported
+    on the row" half of fix 2 — the row is `adjustments`."""
+    with_size = M.directive_lambdas(
+        _standings_event({"pos": 19, "played": 30}, {"pos": 5, "played": 30}, 20),
+        lake_baselines=LAKE)
+    without = M.directive_lambdas(
+        _standings_event({"pos": 19, "played": 30}, {"pos": 5, "played": 30}, None),
+        lake_baselines=LAKE)
+    assert "RELEGATION_FIGHT" in {a["code"] for a in with_size["adjustments"]}
+    assert "RELEGATION_FIGHT" not in {a["code"] for a in without["adjustments"]}
+    # Both lambdas are valid prices; the one without the size is simply unadjusted.
+    assert without["lh"] > 0 and without["la"] > 0
+    assert with_size["lh"] == pytest.approx(1.03 * without["lh"], abs=1e-6)
+
+
+# --------------------------------------------------------------------------- #
+# [2026-10-07 WS2 review] fix 2, scraper side — the contract `directive_model`
+# depends on. `_parse_standings` is what supplies `tableSize`, so the guard above
+# is only as trustworthy as the producer of the field.
+# --------------------------------------------------------------------------- #
+
+def _tables_doc(totalrows, row_positions=(1, 2), home_id=111, away_id=222, played=22):
+    """A `stats_season_tables` payload in the live shape: `tables[0]` with a
+    declared `totalrows` and `tablerows` carrying the nested team `_id`. `played`
+    defaults past §4.1's 20-match gate so these rows can qualify at all."""
+    return {"tables": [{"totalrows": totalrows, "tablerows": [
+        {"team": {"_id": away_id}, "pos": row_positions[1], "pointsTotal": 40,
+         "total": played, "goalsForTotal": 32, "goalsAgainstTotal": 25},
+        {"team": {"_id": home_id}, "pos": row_positions[0], "pointsTotal": 50,
+         "total": played, "goalsForTotal": 40, "goalsAgainstTotal": 20},
+    ]}]}
+
+
+def test_the_standings_parse_stamps_the_table_size_from_totalrows():
+    from tools.scrape_fixtures import _parse_standings
+    out = _parse_standings(_tables_doc(20), 111, 222)
+    assert out["tableSize"] == 20
+    # It is table-level, so it is NOT duplicated into the two per-team rows.
+    assert "tableSize" not in out["home"] and "tableSize" not in out["away"]
+
+
+def test_the_standings_parse_omits_the_size_rather_than_inventing_one():
+    """The never-guess half, at the producer. A payload with no `totalrows` must
+    yield a standings dict with NO size key — not 20, not 0, not None. Every
+    value other than absent is a guess the directive guard would then trust."""
+    from tools.scrape_fixtures import _parse_standings
+    out = _parse_standings({"tables": [{"tablerows": _tables_doc(20)["tables"][0]["tablerows"]}]},
+                           111, 222)
+    assert out is not None and "home" in out and "away" in out
+    assert "tableSize" not in out
+    # The five base fields are untouched by this change.
+    assert out["home"] == {"pos": 1, "points": 50, "played": 22, "gf": 40, "ga": 20}
+
+
+def test_the_size_is_read_from_totalrows_and_not_from_the_row_count():
+    """A live 2026-10-07 World Cup group capture reports `totalrows: 4` with
+    only 2 rows in the page (still paginating). `len(tablerows)` would call that
+    a 2-team league, and under it 'bottom 3' is every team — the rule would fire
+    on the whole group. The table's own declaration is the authority."""
+    from tools.scrape_fixtures import _parse_standings
+    doc = {"tables": [{"totalrows": 4, "tablerows": [
+        {"team": {"_id": 222}, "pos": 1, "pointsTotal": 6, "total": 2,
+         "goalsForTotal": 4, "goalsAgainstTotal": 1},
+        {"team": {"_id": 111}, "pos": 2, "pointsTotal": 3, "total": 2,
+         "goalsForTotal": 2, "goalsAgainstTotal": 3},
+    ]}]}
+    assert _parse_standings(doc, 111, 222)["tableSize"] == 4
+
+
+def test_a_paginated_partial_table_does_not_reach_the_directive_bottom_three():
+    """The end-to-end consequence of the previous test, through the real parser
+    and the real model: a 4-team group is below `MOTIVATION_BOTTOM_MIN_SIZE`, so
+    the bottom-3 half stays off for the whole group even though the payload DID
+    supply a size. A size the rule can use is not the same as a size it should."""
+    from tools.scrape_fixtures import _parse_standings
+    parsed = _parse_standings(
+        {"tables": [{"totalrows": 4, "tablerows": [
+            {"team": {"_id": 222}, "pos": 1, "pointsTotal": 30, "total": 22,
+             "goalsForTotal": 30, "goalsAgainstTotal": 22},
+            {"team": {"_id": 111}, "pos": 2, "pointsTotal": 24, "total": 22,
+             "goalsForTotal": 24, "goalsAgainstTotal": 30},
+        ]}]}, 111, 222)
+    ev = _no_xg(_event())
+    ev["stats"] = {**ev["stats"], "standings": parsed}
+    codes = [a["code"] for a in M.directive_lambdas(ev, lake_baselines=LAKE)["adjustments"]]
+    assert "RELEGATION_FIGHT" not in codes
+
+
+def test_the_top_two_half_fires_on_a_real_parsed_payload():
+    """The half that already worked, still working on a genuinely parsed row
+    rather than a hand-built one — the two sides of Fix 2 in one test. Both rows
+    here are 1st and 2nd, so both qualify; nothing about the new `tableSize`
+    changes that."""
+    from tools.scrape_fixtures import _parse_standings
+    parsed = _parse_standings(_tables_doc(20, row_positions=(1, 2)), 111, 222)
+    ev = _no_xg(_event())
+    ev["stats"] = {**ev["stats"], "standings": parsed}
+    got = [(a["code"], a["side"]) for a in M.directive_lambdas(ev, lake_baselines=LAKE)["adjustments"]]
+    assert got == [("TITLE_RACE", "home"), ("TITLE_RACE", "away")]
+
+
+def test_a_real_parsed_payload_drives_the_bottom_three_half_too():
+    """Same producer, the half that needed it: 19th of 20 on 22 played."""
+    from tools.scrape_fixtures import _parse_standings
+    parsed = _parse_standings(_tables_doc(20, row_positions=(19, 4)), 111, 222)
+    ev = _no_xg(_event())
+    ev["stats"] = {**ev["stats"], "standings": parsed}
+    got = [(a["code"], a["side"]) for a in M.directive_lambdas(ev, lake_baselines=LAKE)["adjustments"]]
+    assert got == [("RELEGATION_FIGHT", "home")]
+
+
+def test_the_parse_still_returns_none_when_no_team_matches():
+    """Unchanged behaviour: the size must not make an empty match set non-empty."""
+    from tools.scrape_fixtures import _parse_standings
+    assert _parse_standings(_tables_doc(20), 999, 888) is None
+
+
+# --------------------------------------------------------------------------- #
+# [2026-10-07 WS2 review] fix 1 — production reachability of `league_baselines`.
+# --------------------------------------------------------------------------- #
+
+def test_analyze_one_forwards_the_baselines_it_is_given(monkeypatch):
+    """THE defect. `analyze_one` is `run.py`'s only per-fixture call, and it used
+    to call `analyze_fixture` without the baselines argument at all — so §4.1's
+    per-league rate was unreachable in production and `muSource` was always
+    "global" on every fixture of every run, while the unit test below proved the
+    argument worked when supplied by hand."""
+    from . import run as R
+    from .oracle_indep_run import analyze_fixture
+    seen: dict = {}
+
+    def spy(ev, now, keep_vetoed=False, league_baselines=None):
+        seen["baselines"] = league_baselines
+        return analyze_fixture(ev, now, keep_vetoed=keep_vetoed,
+                               league_baselines=league_baselines)
+
+    monkeypatch.setattr(R.legacy, "analyze_fixture", spy)
+    R.analyze_one(_analysable_event(), _NOW().isoformat(), None,
+                  league_baselines={"byLeagueId": {"sr:tournament:999": 3.10}})
+    assert seen["baselines"] == {"byLeagueId": {"sr:tournament:999": 3.10}}
+
+
+def test_analyze_all_threads_the_baselines_to_every_job():
+    """`analyze_all` builds the job tuples that reach `analyze_one`; if it does
+    not carry the argument, the fix above is unreachable through the CLI."""
+    from . import run as R
+    got: list = []
+    monkey = pytest.MonkeyPatch()
+    try:
+        monkey.setattr(R, "analyze_one", lambda *a: got.append(a[3]))
+        R.analyze_all([_analysable_event(), _analysable_event()], _NOW().isoformat(),
+                      None, 1, memo_key=None, league_baselines={"byLeagueId": {}})
+        assert got == [{"byLeagueId": {}}, {"byLeagueId": {}}]
+    finally:
+        monkey.undo()
+
+
+def test_the_run_call_site_passes_the_lake_it_already_parsed(tmp_path, monkeypatch):
+    """End to end from `run()`: the `lake` it parses from `inputs.lakeBaselines`
+    is the same object it hands to the analysis stage. Without this the fix is
+    correct code on an unreachable path."""
+    from . import golden, run as R
+    seen: dict = {}
+
+    class Stop(Exception):
+        pass
+
+    def fake(events, now_iso, news, workers, memo_key=None, league_baselines=None):
+        seen["baselines"] = league_baselines
+        raise Stop
+
+    monkeypatch.setattr(R, "analyze_all", fake)
+    lake = {"Championship": 2.507, "byLeagueId": {"sr:tournament:140756": 2.507}}
+    inp = tmp_path / "inputs.json"
+    inp.write_text(json.dumps({"contractVersion": contract.contract_version(),
+                               "date": golden.GOLDEN_DATE, "lakeBaselines": lake}),
+                   encoding="utf-8")
+    with pytest.raises(Stop):
+        R.run(golden.GOLDEN_DATE, inp, str(golden.GOLDEN_SIDECAR_PATH),
+              golden.GOLDEN_NOW_UTC, tmp_path)
+    assert seen["baselines"] == lake
+
+
+def test_forwarding_the_baselines_is_a_no_op_in_legacy_mode(monkeypatch):
+    """Pinning the no-op claim. In legacy mode `analyze_fixture` never consults
+    `league_baselines` (it is read only on the `selection_mode() == "directive"`
+    branch), so the same fixture with and without baselines must produce a
+    byte-identical analysis in legacy mode — including the absence of the
+    `directiveLambda` stamp entirely."""
+    from .oracle_indep_run import analyze_fixture
+    monkeypatch.setenv("ORACLE_SELECTION_MODE", "legacy")
+    ev = _analysable_event()
+    without = analyze_fixture(ev, _NOW(), keep_vetoed=True)
+    with_lake = analyze_fixture(ev, _NOW(), keep_vetoed=True,
+                                league_baselines={"byLeagueId": {"sr:tournament:999": 3.20}})
+    assert without == with_lake
+    # The directive path is genuinely off, not merely equal by coincidence.
+    assert "directiveLambda" not in without["model"]
+
+
+def test_in_directive_mode_the_baselines_actually_change_the_price(monkeypatch):
+    """The other half of the no-op claim: forwarding them must NOT be a no-op in
+    directive mode, or fix 1 would be a cosmetic change."""
+    from .oracle_indep_run import analyze_fixture
+    monkeypatch.setenv("ORACLE_SELECTION_MODE", "directive")
+    ev = _analysable_event()
+    without = analyze_fixture(ev, _NOW(), keep_vetoed=True)["model"]["directiveLambda"]
+    with_lake = analyze_fixture(ev, _NOW(), keep_vetoed=True,
+                                league_baselines={"byLeagueId": {"sr:tournament:999": 3.20}}
+                                )["model"]["directiveLambda"]
+    assert without["muSource"] == "global"
+    assert with_lake["muSource"] == "byLeagueId"
+    assert with_lake["muTeam"] != without["muTeam"]

@@ -42,9 +42,35 @@ manifest being updated):
 - audit:               17c8a57def6be632
 - market_map:          7bbd8ab25bed72dd
 - candidates:          d3df461610b0a355
-- run:                 97b8f2dd76c3149f
+- run:                 1175aa4eb2ae5806
 
 Changelog (post-merge edits reflected above):
+- 2026-10-07 (WS2 review, four defects closed). `run` hash moves;
+  `oracle_indep_run` (`run:` at the head of the list) is UNCHANGED, as is every
+  other locked file. 1. **`run.py` now forwards `inputs.lakeBaselines` into
+  `analyze_fixture`.** `analyze_one` — `run.py`'s only per-fixture call site —
+  called `analyze_fixture(ev, now, keep_vetoed=True)` and silently dropped the
+  `league_baselines` keyword that §2a had already added. So in every directive
+  run `directive_model.mu_team_for` saw no baselines on every fixture,
+  `muSource` was unconditionally `"global"`, and §4.1's per-league rate was dead
+  in production while `test_directive_model` proved the argument worked when a
+  test supplied it by hand — the exact "correct code on an unreachable path"
+  failure this manifest exists to catch. `analyze_one` and `analyze_all` both
+  gained a default-`None` keyword (every existing call site unchanged) and
+  `run()` passes the `lake` it already parsed at the `lake_sha` line. No-op in
+  legacy mode by construction: `analyze_fixture` reads the argument only on the
+  `selection_mode() == "directive"` branch, and both directions are now pinned —
+  byte-identical analysis in legacy mode with and without baselines, and a
+  changed `muSource`/`muTeam` in directive mode. `analyze_all`'s memo key
+  already carried `lake:<sha>`, so two runs differing only by baselines still
+  cannot be served from each other's cache. 2. `scrape_fixtures` and
+  `directive_model` are NOT locked files, so they carry no digest; they gained
+  the league-table size (§4.1's "bottom 3" half, previously undecidable) and
+  the accompanying skip-when-absent guard. 3. `gates_policy` is deliberately
+  NOT edited: its derby reason vocabulary is shared, hash-locked, and appears
+  verbatim in legacy report text, so the plan's "reason contains 'derby'" wording
+  is reconciled in `directive_model.DERBY_REASONS` and pinned by tests that
+  drive the real `detect_high_stakes` instead of by rewriting the helper.
 - 2026-10-07 (WS2 §2a, directive lambda model). `model` and `run` hashes move.
   `model` gains ONE keyword, `include_xg: bool = True`, on `estimate_lambdas`,
   gating only the S4 xG source: the directive model runs its own blend at the

@@ -80,6 +80,8 @@ __all__ = [
     "LAM_MAX",
     "INJURY_MAX_ROWS",
     "MOTIVATION_MIN_PLAYED",
+    "MOTIVATION_BOTTOM_N",
+    "MOTIVATION_BOTTOM_MIN_SIZE",
     "DERBY_REASONS",
     "adjustments_for",
     "apply_adjustments",
@@ -104,6 +106,17 @@ INJURY_MAX_ROWS = 2
 #: §4.1's standings gate: "team in top 2 or bottom 3 with played >= 20". Twenty
 #: games is the point where a position is a season rather than a start.
 MOTIVATION_MIN_PLAYED = 20
+#: "bottom 3" is not a position, it is a distance from last, so deciding it
+#: needs the league-table size (`scrape_fixtures._parse_standings` reads the
+#: upstream table's `totalrows` into `standings.tableSize`). Three places from
+#: the bottom, inclusive: `pos >= tableSize - MOTIVATION_BOTTOM_N + 1`.
+MOTIVATION_BOTTOM_N = 3
+#: Below this many teams, "bottom 3" is most of the table and the discount stops
+#: meaning anything about a relegation fight -- in a 3-team league every team is
+#: in the bottom 3, so the rule would fire on the whole slate. This is a floor on
+#: WHEN the rule is meaningful, not a substitute for the size: it never invents
+#: one, and a table that does not report its size is still skipped.
+MOTIVATION_BOTTOM_MIN_SIZE = 6
 #: §4.1's derby rule reads the reason of ``gates_policy.detect_high_stakes``.
 #: That function emits exactly two reasons -- ``"rivalry pair"`` and
 #: ``"top-4 clash, PPG gap <= 0.5"`` -- and NEITHER contains the substring
@@ -111,7 +124,10 @@ MOTIVATION_MIN_PLAYED = 20
 #: pairs in ``RIVALRY_PAIRS`` ARE the engine's derby list (Braga-Guimaraes,
 #: Arsenal-Spurs, Milan-Inter, …), so ``"rivalry pair"`` is read as the derby
 #: signal and ``"derby"`` is accepted alongside it for a future reason string.
-#: Changing the reason vocabulary is ``gates_policy``'s file, not this one's.
+#: Changing the reason vocabulary is ``gates_policy``'s file, not this one's --
+#: it is shared, hash-locked, and its strings appear in legacy report text.
+#: Only the DERBY half is here: "top-4 clash" is a title signal, not a derby, and
+#: belongs to the standings rule. See ``_motivation_adjustments``.
 DERBY_REASONS = ("derby", "rivalry pair")
 
 # --- context factors (§4.1) -------------------------------------------------- #
@@ -394,22 +410,42 @@ def _motivation_adjustments(ev: dict) -> list[dict]:
     ``RIVALRY_PAIRS`` is the project's list of derbies and "rivalry pair" is what
     the shared helper calls them.
 
-    THE STANDINGS HALF, AND WHAT IS DELIBERATELY MISSING. §4.1 says "team in top
-    2 or bottom 3 with played >= 20". The top-2 half is implemented. The bottom-3
-    half is NOT, because "bottom 3" needs the size of the league table and the
-    sidecar does not carry it: ``scrape_fixtures._parse_standings`` emits
-    ``pos``/``points``/``played``/``gf``/``ga`` for the two fixtures' teams only,
-    with no row count and no table total (verified against the 2026-10-02 and
-    10-03 golden sidecars: 1,235 standings rows, keys ``played/pos/points/...``
-    only). Deciding "bottom 3" would mean assuming a table size -- 18th of 20 is
-    bottom 3, 8th of 10 is not -- and an assumed table size would apply a
-    relegation-fight discount to mid-table teams in ten-team leagues. That is the
-    "never guess" rule, so the half is left out and reported here rather than
-    approximated. It needs a league size in the sidecar, which is a
-    ``scrape_fixtures.py`` change.
+    NOTE FOR THE NEXT READER, because the plan's wording is misleading: do NOT
+    "fix" this by editing ``gates_policy`` to emit "derby". That file is shared
+    and hash-locked, its reason strings appear verbatim in legacy report text,
+    and renaming them would churn every downstream reader of that text for no
+    modelling gain. The mismatch is between the PLAN's vocabulary and the
+    ENGINE's, and the engine is the one that has to run. Both strings are
+    accepted here instead; ``"top-4 clash, PPG gap <= 0.5"`` is deliberately NOT
+    one of them. It is a different concept, not a synonym: "rivalry pair" names
+    a specific fixture (``RIVALRY_PAIRS``), while "top-4 clash" is the generic
+    title-contender signal and fires on most of the table in a close season.
+    Reading it as a derby would put a 0.95 scoring discount on ordinary
+    title-deciders, and it would disagree with the standings half below, which
+    gives top 2 a +1.03 for the same underlying situation.
+
+    THE STANDINGS HALF. §4.1 says "team in top 2 or bottom 3 with played >= 20".
+    The top-2 half needs only a position. The bottom-3 half needs the SIZE of
+    the league table as well, because "bottom 3" is not a position -- it is
+    "within 3 of last", and that is a different pair of teams in a 20-team
+    league than in a 10-team one. 18th of 20 is bottom 3; 8th of 10 is not.
+
+    THE TABLE SIZE, AND WHY THE HALF IS SKIPPED WHEN IT IS ABSENT.
+    ``scrape_fixtures._parse_standings`` now stamps ``tableSize`` from the
+    upstream table's own ``totalrows`` (fix 2, 2026-10-07). When that field is
+    missing -- an older sidecar, a payload from a producer that does not
+    declare it -- the bottom-3 half is SKIPPED, not approximated. There is no
+    default league size anywhere in this function, and there must never be one:
+    assuming 20 would apply a relegation-fight discount to a mid-table team in
+    a ten-team league, silently, on every fixture that lacks the field. A rule
+    that fires wrongly is worse than a rule that does not fire, and §4.1's own
+    companion rule ("no role info -> no adjustment, never guess") is the same
+    rule applied to motivation. The skip is silent on the row, which is the
+    intended reading: a missing ``tableSize`` means the rule did not apply, and
+    a priced lambda must not claim a motivation adjustment it did not make.
 
     The standings factor is recorded as two entries (one per side) for the derby
-    and one for the qualified team, so the per-side product arithmetic stays
+    and one for each qualified team, so the per-side product arithmetic stays
     uniform.
     """
     stats = _dict(ev.get("stats"))
@@ -426,6 +462,7 @@ def _motivation_adjustments(ev: dict) -> list[dict]:
             out.append({"code": "DERBY", "side": side, "factor": MOTIVATION_DERBY_FACTOR,
                         "plain": f"derby fixture ({reason}); {side} side plays tighter"})
 
+    table_size = _count(standings.get("tableSize"))
     for side in ("home", "away"):
         row = _side(standings, side)
         pos, played = _num(row.get("pos")), _count(row.get("played"))
@@ -434,6 +471,10 @@ def _motivation_adjustments(ev: dict) -> list[dict]:
         if pos <= 2:
             out.append({"code": "TITLE_RACE", "side": side, "factor": MOTIVATION_STAKES_FACTOR,
                         "plain": f"{side} side is {pos:.0f}th with {played} played"})
+        elif table_size >= MOTIVATION_BOTTOM_MIN_SIZE and pos >= table_size - MOTIVATION_BOTTOM_N + 1:
+            # `pos >= size - 2` for bottom 3: in a 20-team table that is 18th-20th.
+            out.append({"code": "RELEGATION_FIGHT", "side": side, "factor": MOTIVATION_STAKES_FACTOR,
+                        "plain": f"{side} side is {pos:.0f}th of {table_size} with {played} played"})
     return out
 
 

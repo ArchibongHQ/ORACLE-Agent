@@ -118,12 +118,24 @@ def _base_fx(ev: dict, status: str) -> dict:
             "kickoffUtc": ev.get("kickoff_utc"), "status": status, "eligible": False}
 
 
-def analyze_one(ev: dict, now_iso: str, news_by_team: Optional[dict]) -> dict:
+def analyze_one(ev: dict, now_iso: str, news_by_team: Optional[dict],
+                league_baselines: Optional[dict] = None) -> dict:
     """Price + convert ONE fixture. Never raises: an engine error on one fixture
-    becomes an ``ENGINE_ERROR`` fixture row (counted, reported), not a crash."""
+    becomes an ``ENGINE_ERROR`` fixture row (counted, reported), not a crash.
+
+    ``league_baselines`` is ``inputs.lakeBaselines``, forwarded verbatim to
+    ``analyze_fixture``. [2026-10-07 WS2 review fix 1] It was previously dropped
+    on the floor here: ``analyze_fixture`` has read a ``league_baselines``
+    keyword since §2a, but this call site never passed it, so in a directive run
+    ``directive_model`` saw no baselines on ANY fixture and every league fell
+    through to the global prior -- ``muSource`` was unconditionally ``"global"``
+    and §4.1's per-league rate was dead in production while unit-tested. Defaults
+    to None so the pre-existing three-argument call sites are unchanged, and in
+    legacy mode it is never read at all (pinned by test).
+    """
     now = _parse_now(now_iso)
     try:
-        a = legacy.analyze_fixture(ev, now, keep_vetoed=True)
+        a = legacy.analyze_fixture(ev, now, keep_vetoed=True, league_baselines=league_baselines)
         if a is None:
             return {"fixture": _base_fx(ev, "BAD_KICKOFF"), "candidates": [], "census": None, "error": None}
         if a.get("status") != "ANALYZED":
@@ -163,7 +175,7 @@ _MEMO: dict[str, Any] = {}
 
 
 def analyze_all(events: list[dict], now_iso: str, news_by_team: Optional[dict], workers: int,
-                memo_key: Optional[str] = None) -> list[dict]:
+                memo_key: Optional[str] = None, league_baselines: Optional[dict] = None) -> list[dict]:
     """Results in sidecar order. The per-fixture stage is pure for a given
     ``ORACLE_LAMBDA_BASE``, so the last result set is memoised in-process by
     (sidecar sha, now, news, lambda base) - a CLI run is one process, so this
@@ -177,11 +189,17 @@ def analyze_all(events: list[dict], now_iso: str, news_by_team: Optional[dict], 
     one flag per process so it never hit this; anything that replays both ways
     in one process (an A/B harness, a test) would have concluded the flag does
     nothing.
+
+    [2026-10-07 WS2 review fix 1] ``league_baselines`` joins the signature for
+    the same reason it is already in ``memo_key`` (``lake:`` segment, set by
+    the caller): it is now a real input to the per-fixture stage, so it must
+    reach every job AND the memo must already separate two runs that differ
+    only by it. It does -- ``run()`` builds the key from ``lake_sha``.
     """
     if memo_key is not None and _MEMO.get("key") == memo_key:
         return _MEMO["value"]
     _cache_suspensions()
-    jobs = [(ev, now_iso, news_by_team) for ev in events]
+    jobs = [(ev, now_iso, news_by_team, league_baselines) for ev in events]
     if workers > 1 and len(jobs) > 1:
         with cf.ProcessPoolExecutor(max_workers=workers, initializer=_worker_init) as ex:
             out = list(ex.map(_analyze_star, jobs, chunksize=4))
@@ -354,7 +372,8 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
     flags_key = "|".join(f"{k}={(os.environ.get(k) or '').strip().lower()}" for k in
                          ("ORACLE_LAMBDA_BASE", "ORACLE_CALIBRATION", "ORACLE_DIVERGENCE"))
     results = analyze_all(events, now_iso, news_by_team, workers,
-                          memo_key=f"{sidecar_sha}|{now_iso}|{news_sha}|lake:{lake_sha}|{flags_key}")
+                          memo_key=f"{sidecar_sha}|{now_iso}|{news_sha}|lake:{lake_sha}|{flags_key}",
+                          league_baselines=lake)
 
     # census + candidate pool
     census: dict[str, Any] = {"fixtures": len(events), "banned": 0, "byStatus": {}, "errors": [],
