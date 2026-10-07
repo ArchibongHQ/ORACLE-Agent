@@ -304,6 +304,16 @@ before assuming it affects picks.
   green. `anchor_lambdas` stays dead (TODO P9). Honest summary: fewer picks
   (golden day 4→0 money passers — the old edges included a settled 0-0 loss
   shipped at "EV +3%"), empty boards valid.
+- **2026-10-05 (totals push unit + split)** — refundable full-time totals
+  (whole 10/20/30/40, quarter 175/225/275/325) priced P(over | no push):
+  whole legs `W/(W+L)`, quarters the pooled `ΣW/(ΣW+ΣL)` over both halves
+  (Python `tot_ou`/`p_cond` parity), unders exact complements. New `totLineOf`
+  feeds `pushStakeSplitOf` (whole: push on the exact total; quarter: adjacent
+  whole-total half at half stake) so `pushAwareEvOf` matches brute-force
+  settlement EV; `isPushCapableMarket` covers refundable totals. Golden replay
+  (ts): boards unchanged 8/1/16. Test: `packages/engine/test/totalsPush.test.ts`
+  (+ `quarterLines` pooled-formula re-derivation). FH/2H totals are all
+  half-lines — untouched.
 - **2026-10-05 (P10 retirement + engine close-out)** — `tools/oracle_audit/`
   fork, 09:45 `auditSlot.ts` job and `auditGate.ts` deleted (#165); settlement
   lives in `tools/settlement/` (ledger

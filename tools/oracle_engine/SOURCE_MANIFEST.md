@@ -21,7 +21,7 @@ manifest being updated):
 - hygiene:  8cf024f40780997b
 - markets:  929f6be0a4bfe191
 - model:    77a2acf668187c2e
-- run:      744e64a6c5a3a9cc
+- run:      1d488724e500c919
 - selftest: 626724d63e187690
 - signals:  94bffb734bc7954d
 - golden:   81e36be92d3b7841
@@ -45,6 +45,19 @@ manifest being updated):
 - run:                 97b8f2dd76c3149f
 
 Changelog (post-merge edits reflected above):
+- 2026-10-07 (merge `origin/main` into `fix/python-lam-dc-h`; `model`,
+  `run` hashes move). Both sides had independently landed the SAME
+  `dc_home_lambda` + `lam_dc_h` threading change (ours as part of the
+  python-evidence-ports series, theirs as `7ea6ddb` #180), so
+  `pivot.py`, `candidates.py` and `test_pivot.py` auto-merged with
+  content-identical results and their digests are unchanged.
+  `model` moves only because our branch additionally carries the
+  Phase-2 market-lambda-anchor import and the `base["diag"]` spread
+  (the `70563fb` NameError fix). `run` moves because `origin/main`'s
+  two-line `lam_dc_h` stamp (`dc_home_lambda(dict(grid.ft))` onto the
+  model dict) had no counterpart on this branch, so the merged file is
+  the union of both series. Digests recomputed from the MERGED tree,
+  not taken from either side.
 - 2026-10-05 (`/gstack-review` pass on the market-anchored branch; `anchor`,
   `candidates`, `gates_policy`, `model`, `run` hashes move). Six defects the
   pre-merge review surfaced, each reproduced before it was fixed:
