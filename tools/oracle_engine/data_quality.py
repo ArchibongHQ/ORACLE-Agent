@@ -26,6 +26,11 @@ THE TWO PRICES
     in for "someone else had a look at this too". Without it the pick is a
     single-book bet and says so.
 
+    The second-price test therefore has TWO halves and BOTH belong to the leg:
+    a tight margin SUPPRESSES the deduction (the leg does have a second price)
+    and a wide margin applies it. Only implementing the penalty half charges
+    every tight leg for the one thing it actually has — see ``leg_dq``.
+
 READS NOTHING, WRITES NOTHING
     Pure functions over the sidecar event dict. ``league_known`` and
     ``sharp_price`` arrive as parameters because this module must not read the
@@ -291,6 +296,26 @@ def directive_dq(ev: dict, *, league_known: bool, sharp_price: bool) -> dict:
     return {"score": round(max(0.0, 1.0 - total), 6), "deductions": out}
 
 
+#: ``SINGLE_BOOK`` is the only deduction ``leg_dq`` may ADD or REMOVE. It is
+#: matched by code, not by index, because the fixture score's row list is
+#: rebuilt by every caller that composes it and an index would silently start
+#: removing somebody else's deduction.
+_SINGLE_BOOK_CODE = "SINGLE_BOOK"
+
+
+def _drop_single_book(deductions: list[dict]) -> tuple[list[dict], float]:
+    """Remove every SINGLE_BOOK row; return (what is left, the amount refunded)."""
+    kept: list[dict] = []
+    refunded = 0.0
+    for d in deductions:
+        if isinstance(d, dict) and d.get("code") == _SINGLE_BOOK_CODE:
+            amount = _num(d.get("amount"))
+            refunded += amount if amount is not None else DQ_SINGLE_BOOK
+        else:
+            kept.append(d)
+    return kept, refunded
+
+
 def leg_dq(fixture_dq: dict | float, *, margin: float | None, sharp_price: bool) -> dict:
     """Apply the per-leg single-book rule to a fixture DQ score.
 
@@ -298,21 +323,29 @@ def leg_dq(fixture_dq: dict | float, *, margin: float | None, sharp_price: bool)
     can only book one bookmaker, so "did anyone else price this?" is answered per
     market. A fixture-level sharp price (a real Pinnacle fair) answers it for
     every leg at once. When there is none, this leg's OWN market margin is the
-    fallback evidence: a book whose two outcomes imply almost the same
-    overround is a book that agrees the price is efficient (margin <
-    ``DQ_SECOND_PRICE_MARGIN``), so the leg is NOT penalised; a wide margin means
-    one book, one opinion, and the leg loses ``DQ_SINGLE_BOOK``.
+    evidence — and the plan's ``sharp_price`` definition has BOTH halves, so
+    both are implemented here:
 
-    The two penalties stack by design, because they answer different questions.
-    The fixture score asks whether a second book had a look at this game at all;
-    the leg score asks whether this particular price looks efficient. A fixture
-    with no sharp feed anywhere AND a wide own-market margin is genuinely the
-    least double-checked price on the slate, and both deductions say so.
+    * SUPPRESSION (``margin < DQ_SECOND_PRICE_MARGIN``) — a book whose own
+      outcomes imply almost the same overround is a book that agrees the price
+      is efficient. That IS the second-price evidence the deduction is asking
+      for, so this leg has a second price and ``SINGLE_BOOK`` must NOT apply to
+      it. It does not merely decline to add a row: ``directive_dq`` was handed
+      ``sharp_price=False`` (no sharp feed reached the engine) and charged the
+      0.10 on that basis, so the row has to come back OFF. A tight leg priced by
+      one book is the OPPOSITE of an unchecked price, and charging it the
+      single-book penalty twice over is how a 0-row board happened.
+    * PENALTY (``margin >= DQ_SECOND_PRICE_MARGIN``) — a wide overround means one
+      book, one opinion, and the leg loses ``DQ_SINGLE_BOOK`` on top of the
+      fixture view. The two stack here by design because they answer different
+      questions: the fixture score asks whether a second book had a look at this
+      game at all, the leg score asks whether THIS price looks efficient.
 
     ``margin=None`` means there is no own-market price to compare (no partner
-    outcome, nothing to de-vig against), so the margin rule cannot fire and the
-    fixture-level view stands on its own. Unknown is not evidence of a wide
-    book.
+    outcome, nothing to de-vig against). Neither half can fire, so the
+    fixture-level view stands untouched — neither adding a row nor refunding one.
+    Unknown is not evidence of a wide book, and it is equally not evidence of an
+    efficient one; guessing either way would move a gate on missing data.
 
     Returns the same shape as ``directive_dq``, clamped at 0.0.
     """
@@ -323,10 +356,14 @@ def leg_dq(fixture_dq: dict | float, *, margin: float | None, sharp_price: bool)
         score = 1.0
 
     m = _num(margin)
-    if not sharp_price and m is not None and m >= DQ_SECOND_PRICE_MARGIN:
-        out.append(_deduction(
-            "SINGLE_BOOK", DQ_SINGLE_BOOK,
-            f"own-market margin {m:.1%}, no second price for this market"))
-        score -= DQ_SINGLE_BOOK
+    if not sharp_price and m is not None:
+        if m < DQ_SECOND_PRICE_MARGIN:
+            out, refunded = _drop_single_book(out)
+            score += refunded
+        else:
+            out.append(_deduction(
+                "SINGLE_BOOK", DQ_SINGLE_BOOK,
+                f"own-market margin {m:.1%}, no second price for this market"))
+            score -= DQ_SINGLE_BOOK
 
     return {"score": round(max(0.0, score), 6), "deductions": out}

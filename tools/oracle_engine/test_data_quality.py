@@ -380,41 +380,161 @@ def test_kazakhstan_v_faroe_worked_example():
 
 # --- leg_dq (S3) -------------------------------------------------------------
 
-def test_leg_dq_no_penalty_for_a_tight_own_market():
-    """S3: a tight book is evidence the price is efficient, so a leg priced that
-    way is not penalised for lacking a second price."""
+def test_leg_dq_suppresses_single_book_on_a_tight_own_market():
+    """S3, SUPPRESSION half — the plan's own ``sharp_price`` definition.
+
+    ``sharp_price`` is True when a sharp fair exists OR the leg's own-market
+    margin < ``DQ_SECOND_PRICE_MARGIN``. A tight leg therefore HAS a second
+    price, and ``directive_dq`` — which only knew there was no sharp FEED, and
+    charged the 0.10 on that basis — must have the row taken back OFF, not merely
+    left alone. Before this, a tight leg kept the penalty and could never reach
+    DQ_MIN; that is what emptied the board on the 10-02 replay.
+    """
     base = D.directive_dq(full_event(), league_known=True, sharp_price=False)
     assert base["score"] == 1.0 - DQ_SINGLE_BOOK
+    assert _codes(base) == ["SINGLE_BOOK"]
     tight = D.leg_dq(base, margin=DQ_SECOND_PRICE_MARGIN / 2, sharp_price=False)
-    assert tight["score"] == base["score"]
+    assert tight["score"] == 1.0
+    assert _codes(tight) == []
 
 
-def test_leg_dq_penalises_a_wide_own_market():
+def test_leg_dq_penalty_applies_at_the_threshold_and_above():
+    """The PENALTY half is unchanged: at exactly the threshold the leg is NOT
+    tight (the plan says margin < 8% counts), so the deduction applies."""
     base = D.directive_dq(full_event(), league_known=True, sharp_price=False)
-    wide = D.leg_dq(base, margin=DQ_SECOND_PRICE_MARGIN, sharp_price=False)
-    assert wide["score"] == base["score"] - DQ_SINGLE_BOOK
-    assert [d["code"] for d in wide["deductions"]] == ["SINGLE_BOOK", "SINGLE_BOOK"]
+    at = D.leg_dq(base, margin=DQ_SECOND_PRICE_MARGIN, sharp_price=False)
+    assert at["score"] == base["score"] - DQ_SINGLE_BOOK
+    assert [d["code"] for d in at["deductions"]] == ["SINGLE_BOOK", "SINGLE_BOOK"]
+    just_under = D.leg_dq(base, margin=DQ_SECOND_PRICE_MARGIN - 1e-9, sharp_price=False)
+    assert just_under["score"] == 1.0
+    assert _codes(just_under) == []
+
+
+def test_leg_dq_just_below_the_threshold_is_tight():
+    """Boundary from the other side, so the comparison cannot quietly become
+    ``<=`` (which would move 8.00% from penalised to suppressed)."""
+    base = D.directive_dq(full_event(), league_known=True, sharp_price=False)
+    leg = D.leg_dq(base, margin=0.0799, sharp_price=False)
+    assert leg["score"] == 1.0
+    assert _codes(leg) == []
+
+
+def test_leg_dq_tight_refund_survives_the_fixture_floor():
+    """The refund is added to the fixture score, so a fixture already docked for
+    something else must not have that deduction eaten by the refund."""
+    ev = full_event()
+    ev["stats"]["h2h"]["matches"] = ev["stats"]["h2h"]["matches"][:1]   # NO_H2H -0.10
+    base = D.directive_dq(ev, league_known=True, sharp_price=False)
+    assert _codes(base) == ["NO_H2H", "SINGLE_BOOK"]
+    assert base["score"] == 1.0 - DQ_NO_H2H - DQ_SINGLE_BOOK
+    tight = D.leg_dq(base, margin=0.02, sharp_price=False)
+    assert _codes(tight) == ["NO_H2H"]
+    assert tight["score"] == pytest.approx(1.0 - DQ_NO_H2H, abs=1e-9)
+
+
+def test_leg_dq_refunds_only_single_book():
+    """The refund is scoped to one code. A leg must not regain NO_XG because its
+    margin happened to be tight."""
+    ev = full_event()
+    ev["xg"] = {"home": {}, "away": {}}
+    ev["stats"]["h2h"]["matches"] = []
+    base = D.directive_dq(ev, league_known=True, sharp_price=False)
+    assert set(_codes(base)) == {"NO_XG", "NO_H2H", "SINGLE_BOOK"}
+    tight = D.leg_dq(base, margin=0.01, sharp_price=False)
+    assert set(_codes(tight)) == {"NO_XG", "NO_H2H"}
+    assert tight["score"] == pytest.approx(
+        1.0 - DQ_MISSING_CORE - DQ_NO_H2H, abs=1e-9)
+
+
+def test_leg_dq_tight_does_not_touch_a_fixture_with_no_single_book_row():
+    """A sharp-priced fixture has no SINGLE_BOOK row to remove; the tight call is
+    a no-op, not a phantom refund that would INFLATE the score above the
+    fixture's own."""
+    base = D.directive_dq(full_event(), league_known=True, sharp_price=True)
+    ev = dict(full_event())
+    ev["stats"]["h2h"]["matches"] = []
+    base = D.directive_dq(ev, league_known=True, sharp_price=True)
+    assert base["score"] == 1.0 - DQ_NO_H2H
+    tight = D.leg_dq(base, margin=0.01, sharp_price=False)
+    assert tight["score"] == pytest.approx(base["score"], abs=1e-9)
+    assert _codes(tight) == ["NO_H2H"]
 
 
 def test_leg_dq_no_penalty_with_a_sharp_price_whatever_the_margin():
+    """A real sharp fair already answered the question, so the margin rule never
+    engages: tight does not refund (there is nothing to refund) and wide does not
+    penalise."""
     base = D.directive_dq(full_event(), league_known=True, sharp_price=True)
     assert base["score"] == 1.0
     assert D.leg_dq(base, margin=0.90, sharp_price=True)["score"] == 1.0
+    assert D.leg_dq(base, margin=0.01, sharp_price=True)["score"] == 1.0
 
 
 def test_leg_dq_ignores_a_margin_of_none():
-    """No own-market price to compare is unknown, not wide: the fixture view
-    stands on its own."""
+    """No own-market price to compare is unknown, not wide AND not tight. Neither
+    half may fire, so the fixture view stands exactly as ``directive_dq`` left it
+    — including keeping its SINGLE_BOOK row. Unknown is not evidence of an
+    efficient book either; this is the one place where guessing would move a gate
+    on missing data."""
     base = D.directive_dq(full_event(), league_known=True, sharp_price=False)
-    assert D.leg_dq(base, margin=None, sharp_price=False)["score"] == base["score"]
+    unknown = D.leg_dq(base, margin=None, sharp_price=False)
+    assert unknown["score"] == base["score"]
+    assert _codes(unknown) == ["SINGLE_BOOK"]
+
+
+def test_leg_dq_a_non_numeric_margin_is_treated_as_unknown():
+    """A broken producer must not read as a tight book and silently refund a
+    gate. Same rule as ``_num`` everywhere else: quoted/NaN/inf are not numbers."""
+    base = D.directive_dq(full_event(), league_known=True, sharp_price=False)
+    for junk in ("0.01", True, float("nan"), float("inf"), [0.01]):
+        leg = D.leg_dq(base, margin=junk, sharp_price=False)
+        assert leg["score"] == base["score"], junk
+        assert _codes(leg) == ["SINGLE_BOOK"], junk
 
 
 def test_leg_dq_does_not_mutate_the_fixture_score():
+    """Both directions copy: the wide call appends, the tight call refunds. The
+    fixture score is reused across every leg of the fixture, so an in-place edit
+    would let leg 1's answer leak into leg 2's."""
     base = D.directive_dq(full_event(), league_known=True, sharp_price=False)
-    before = len(base["deductions"])
-    D.leg_dq(base, margin=0.50, sharp_price=False)
-    assert len(base["deductions"]) == before
+    wide = D.leg_dq(base, margin=0.50, sharp_price=False)
+    tight = D.leg_dq(base, margin=0.01, sharp_price=False)
+    assert len(base["deductions"]) == 1
     assert base["score"] == 1.0 - DQ_SINGLE_BOOK
+    # ...and the two legs do not see each other either.
+    assert wide["score"] == 1.0 - 2 * DQ_SINGLE_BOOK
+    assert tight["score"] == 1.0
+    assert len(wide["deductions"]) == 2 and len(tight["deductions"]) == 0
+
+
+def test_leg_dq_accepts_a_bare_float_fixture_score():
+    """Callers that only hold a number (a report re-computation, an A/B harness)
+    must still work: a float has no row list, so the tight leg has nothing to
+    refund and the wide leg adds its row as before."""
+    assert D.leg_dq(1.0, margin=0.01, sharp_price=False)["score"] == 1.0
+    wide = D.leg_dq(1.0, margin=0.20, sharp_price=False)
+    assert wide["score"] == 1.0 - DQ_SINGLE_BOOK
+    assert _codes(wide) == ["SINGLE_BOOK"]
+
+
+def test_leg_dq_refund_never_pushes_a_score_above_one():
+    """A malformed input (a deduction list whose rows do not sum to the score)
+    must not become free money for the leg."""
+    weird = {"score": 0.5, "deductions": [{"code": "SINGLE_BOOK", "amount": 0.10, "plain": "x"}]}
+    leg = D.leg_dq(weird, margin=0.01, sharp_price=False)
+    assert leg["score"] == pytest.approx(0.60, abs=1e-9)
+    assert leg["score"] <= 1.0
+
+
+def test_leg_dq_clamps_at_zero_on_the_wide_side_too():
+    """The fixture floor is applied AFTER the refund, so a refund that lifts a
+    docked score back over the floor is not clipped, and a wide leg that would go
+    negative still lands on 0.0."""
+    base = D.directive_dq(_worst_possible_event(), league_known=False, sharp_price=False)
+    assert base["score"] == pytest.approx(0.10, abs=1e-9)
+    assert D.leg_dq(base, margin=0.50, sharp_price=False)["score"] == 0.0
+    assert D.leg_dq(base, margin=0.01, sharp_price=False)["score"] == pytest.approx(
+        0.10 + DQ_SINGLE_BOOK, abs=1e-9)
 
 
 # --- selection_mode (the rollback flag) ---------------------------------------
