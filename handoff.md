@@ -1,3 +1,12 @@
+# NEXT — 2026-10-07: DIRECTIVE ALIGNMENT (pattern-first, value-filtered) — PLANNED, NOT IMPLEMENTED
+
+Plan (implementation-ready, written for an offline coding LLM): `docs/plans/ORACLE_DIRECTIVE_ALIGNMENT_PLAN_2026-10-07.md`.
+Audit found the live Python engine EV-first and pattern-blind: model weight crushed to 9–15% before edge (`anchor.py`), G1 15pp divergence veto, EV-ranked crown, no tally for corners/half/team-total/union, 1X2 home/away unmapped, Banker EV −0.5% (3 −EV picks on 10-06), HTML reasoning blank on 11/11 picks, results tally settles the TS display slate not the delivered board.
+Owner decisions D1–D6: §4.7 shrink + empirical/model agreement check; Unders never ship → AH −1/−0.5/+0.5/+1 on the strong side; one G1–G7 gate set; pattern-first ranking (families → p → edge → odds → DQ); DQ adapted to SportyBet-only; ALL legacy vetoes removed (SUSPENDED, tail, news, policy G1–G7, VL bans, league cap) → risks only.
+**Next action:** WS0 baseline on a fresh `feature/directive-pattern-first` branch after merging `fix/python-lam-dc-h` (70563fb NameError fix).
+
+---
+
 # CURRENT — 2026-10-05 (programme): MARKET-ANCHORED ENGINE — all 9 phases built, NO-FLIP verdict
 
 Branch `feature/market-anchored-engine` (9 commits on `origin/main` 22f4246).
