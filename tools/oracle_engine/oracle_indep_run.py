@@ -37,6 +37,8 @@ from .oracle_indep_model import (  # noqa: E402
     rho_for_league,
     stability,
 )
+from .directive import selection_mode  # noqa: E402
+from .directive_model import directive_lambdas  # noqa: E402
 from .oracle_indep_markets import corner_grids  # noqa: E402
 from .core import (  # noqa: E402  [2026-10-02 E5 / P4-T1] the shared core
     DevigInputError,
@@ -339,12 +341,21 @@ def derived_fair(
     return {k: derived.get(k, fair[k]) for k in keys}
 
 
-def analyze_fixture(ev: dict, now: datetime, keep_vetoed: bool = False) -> dict | None:
+def analyze_fixture(ev: dict, now: datetime, keep_vetoed: bool = False,
+                    league_baselines: dict | None = None) -> dict | None:
     """[2026-10-04 P8] ``keep_vetoed=True`` (used by ``run.py``, the one-engine
     orchestrator) ALSO returns the priced entries ``_gate_notes`` vetoed, under
     ``vetoed_entries`` (each keeps its ``gates`` list), plus the fixture's model
     (``model``: FT score grid, 1X2, O2.5, lambdas) so the new gates re-judge
-    them. Default False: output is byte-for-byte the legacy shape."""
+    them. Default False: output is byte-for-byte the legacy shape.
+
+    [2026-10-07 WS2 §2a] ``league_baselines`` is the ``lake_baselines`` artifact
+    from the engine inputs, used ONLY by the directive lambda path to resolve
+    ``mu_team`` by tournament id. It defaults to None so every existing call site
+    (and every legacy test) is untouched, and so a caller that has no baselines
+    cannot accidentally pass the wrong dict. It is a keyword because it is
+    genuinely optional: with None, ``mu_team`` resolves to the global prior and
+    ``muSource`` says so."""
     ko_raw = ev.get("kickoff_utc")
     try:
         ko = datetime.fromisoformat(str(ko_raw).replace("Z", "+00:00"))
@@ -377,6 +388,45 @@ def analyze_fixture(ev: dict, now: datetime, keep_vetoed: bool = False) -> dict 
     lams = estimate_lambdas(ev, now=now, markets=markets)
     # Phase 1.5: per-league rho (falls back to default until fitted).
     lams["rho"] = rho_for_league(ev.get("league"))
+    # [2026-10-07 WS2 §2a] Directive lambdas, GATED ON THE ROLLBACK FLAG.
+    #
+    # The `estimate_lambdas` above is NOT skipped in directive mode: the plan
+    # keeps it as the diagnostic `lamEnsemble`, and it is what computes
+    # `ht_share`, `source_count`, the trim flags and the market-base diagnostics
+    # that everything downstream reads. Only `lh`/`la` — the numbers the Grid is
+    # built from — are replaced. So a directive run can always be compared
+    # against the legacy number for the same fixture, which is the only way to
+    # tell a directive improvement from a directive accident.
+    #
+    # The flag is read HERE, at the one place the lambdas are chosen, rather than
+    # inside `directive_model`: a mode branch buried in the model would apply to
+    # the ensemble fallback tier too, and the fallback tier must stay
+    # byte-identical to legacy in both modes. In legacy mode this block is not
+    # entered and `lams` is the dict `estimate_lambdas` returned, untouched.
+    lam_directive: dict | None = None
+    lam_ensemble_h, lam_ensemble_la = lams["lh"], lams["la"]
+    mode, mode_warning = selection_mode()
+    if mode == "directive":
+        try:
+            lam_directive = directive_lambdas(
+                ev, lake_baselines=league_baselines, now=now, markets=markets)
+        except Exception as exc:  # noqa: BLE001 - a pricing fallback must not abort a run
+            # NEVER A CRASH AND NEVER A SILENT LEGACY PRICE. A fixture that cannot
+            # be priced by the directive model still gets analysed, priced by the
+            # ensemble, and carries this reason where the report can show it.
+            lam_directive = {
+                "error": f"{type(exc).__name__}: {exc}",
+                "lh": lams["lh"], "la": lams["la"],
+                "lambdaPoissonSource": "ensemble_fallback",
+            }
+        lams["lh"], lams["la"] = lam_directive["lh"], lam_directive["la"]
+        lams["mu"] = lams["lh"] + lams["la"]
+        if mode_warning:
+            # An unrecognised ORACLE_SELECTION_MODE resolves to "directive" (see
+            # directive.selection_mode) and the reason travels with the fixture
+            # rather than being printed once and lost, so a typo'd service env is
+            # visible in the artifact instead of only in someone's terminal.
+            lam_directive["modeWarning"] = mode_warning
     # v4.1: zero granular sources = NO BET (never price off the league prior
     # alone; Fakenham-style fallbacks priced 1X2 off MU/2 otherwise).
     if not lams.get("source_count"):
@@ -627,7 +677,19 @@ def analyze_fixture(ev: dict, now: datetime, keep_vetoed: bool = False) -> dict 
                         "fitResidual": lams.get("fitResidual"),
                         "lambdaFitError": lams.get("lambdaFitError"),
                         "lam_dc_h": dc_home_lambda(dict(grid.ft)),
-                        "hasRealXg": bool(lams["has_real_xg"])}
+                        "hasRealXg": bool(lams["has_real_xg"]),
+                        # [2026-10-07 WS2 §2a] The legacy ensemble lambdas,
+                        # captured BEFORE the directive path replaced lh/la. §4.1
+                        # keeps `estimate_lambdas` as the diagnostic `lamEnsemble`,
+                        # and a directive row that cannot say what the legacy
+                        # number was cannot be compared with it.
+                        "lamEnsemble": (lam_ensemble_h, lam_ensemble_la)}
+        if lam_directive is not None:
+            # Every number the directive lambda model produced, verbatim. Stamped
+            # as a unit (not spliced into the flat model dict) so a consumer can
+            # tell "the directive said 1.42 and here is why" from a set of scalars
+            # that were assembled from two different models.
+            out["model"]["directiveLambda"] = lam_directive
     return out
 
 

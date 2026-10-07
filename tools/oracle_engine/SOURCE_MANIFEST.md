@@ -20,8 +20,8 @@ manifest being updated):
 
 - hygiene:  8cf024f40780997b
 - markets:  929f6be0a4bfe191
-- model:    77a2acf668187c2e
-- run:      1d488724e500c919
+- model:    8eb00eeca36dd152
+- run:      f5bb3c04cfd2f636
 - selftest: 626724d63e187690
 - signals:  94bffb734bc7954d
 - golden:   81e36be92d3b7841
@@ -45,6 +45,18 @@ manifest being updated):
 - run:                 97b8f2dd76c3149f
 
 Changelog (post-merge edits reflected above):
+- 2026-10-07 (WS2 §2a, directive lambda model). `model` and `run` hashes move.
+  `model` gains ONE keyword, `include_xg: bool = True`, on `estimate_lambdas`,
+  gating only the S4 xG source: the directive model runs its own blend at the
+  directive's weights (0.6/0.4) and must not receive the xG term already
+  weighted at the ensemble's 0.30. Default `True` keeps every existing call site
+  byte-identical, and `test_directive_model.py` pins that with a full-dict
+  comparison. `run` gains the mode-gated directive lambda: `estimate_lambdas` is
+  still called first and kept as the diagnostic `lamEnsemble`, and only
+  `lh`/`la` are replaced, under `directive.selection_mode()`. In `legacy` mode
+  `directive_lambdas` is never called and the Grid is unchanged — also pinned by
+  test. `analyze_fixture` takes one new optional keyword, `league_baselines`
+  (default None), used only to resolve `mu_team` by tournament id.
 - 2026-10-07 (merge `origin/main` into `fix/python-lam-dc-h`; `model`,
   `run` hashes move). Both sides had independently landed the SAME
   `dc_home_lambda` + `lam_dc_h` threading change (ours as part of the
