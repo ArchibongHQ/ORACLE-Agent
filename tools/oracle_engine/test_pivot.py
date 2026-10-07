@@ -260,7 +260,7 @@ def test_dc_home_lambda_is_the_grid_home_mean():
     assert dc_home_lambda({}) == 0.0
 
 def test_disagreement_sees_the_dc_member():
-"""A12: with lam_dc_h wired, disagreement measures 2 members; without, it
+    """A12: with lam_dc_h wired, disagreement measures 2 members; without, it
     collapses to a single-member 0.0 (the unwired state)."""
     from .doctrine import signal_disagreement
     ev = {"league": "Premier League"}
