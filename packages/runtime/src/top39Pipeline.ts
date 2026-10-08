@@ -71,8 +71,8 @@ import { repriceBoardRows, resolveRepriceMode } from "./reprice.js";
 import { SPORTYBET_SIDECAR_PATH } from "./selectFixtures.js";
 import {
   preservedBoardCaption,
+  readPreservedBoardRows,
   readPreservedBoardSummary,
-  readPreservedCaption,
   writeSlateGuarded,
 } from "./slateFileGuard.js";
 import {
@@ -1699,7 +1699,7 @@ export async function runTop39Pipeline(
     // reader sees the same set; when the mode is off the arrays are identical.
     boardRows.splice(0, boardRows.length, ...repricedRows);
   }
-  const slipInputRows = repricedRows.map((c) => {
+  const slipInputOf = (c: (typeof repricedRows)[number]) => {
     const cr = c as Record<string, unknown>;
     const num = (v: unknown): number | null =>
       typeof v === "number" && Number.isFinite(v) ? v : null;
@@ -1741,7 +1741,8 @@ export async function runTop39Pipeline(
       stillToPlay: (cr.stillToPlay as boolean | undefined) ?? null,
       tailGuarded: cr.tailGuard != null,
     };
-  });
+  };
+  const slipInputRows = repricedRows.map(slipInputOf);
   // [2026-10-02 B1/R2] The six codes (Full Board, Goals Only, DC Only, ACCA
   // Builder, + Supported per §4.3a, + Lean per Phase 6). Built whenever the slip policy is on; published in the artifact,
   // booked on the on-path below, and read by the caption builder (B3) so the
@@ -1989,6 +1990,32 @@ export async function runTop39Pipeline(
         `for ${date} was kept (empty-slate clobber guard, 2026-08-21)\n`
     );
   }
+  // [2026-10-07] Metadata refresh on preserve. The KEPT rows stay byte-for-byte,
+  // but the six-code slipPolicy and the caption are rebuilt from them by CURRENT
+  // code: the guard's restore pins the earlier run's `delivery` block forever,
+  // so Phase-6 `lean` (owner decision 2026-10-05) never reached the preserved
+  // golden boards and tools/test_golden_acceptance.py saw five kinds, not six.
+  const preservedMetaRows: Array<Record<string, unknown>> | null = boardPreserved
+    ? readPreservedBoardRows(jsonPath)
+    : null;
+  const slipPolicyMeta =
+    preservedMetaRows && slipMode !== "off"
+      ? buildSlipPolicy(
+          preservedMetaRows.map((r) => slipInputOf(r as (typeof repricedRows)[number])),
+          slipMode,
+          { nowUtc: pipelineNow }
+        )
+      : null;
+  if (slipPolicyMeta) {
+    process.stdout.write(
+      `[pipeline] SLIP (meta-refresh): rebuilt on ${preservedMetaRows?.length ?? 0} kept rows — ` +
+        (slipPolicyMeta.omissions?.length
+          ? `omitted: ${slipPolicyMeta.omissions.join("; ")}`
+          : "all six built") +
+        "\n"
+    );
+  }
+  const captionMetaRows: ReadonlyArray<Record<string, unknown>> = preservedMetaRows ?? boardRows;
 
   // Immutable archive — the settlement seeder joins against THIS, never the
   // overwriteable primary (the Aug-28 pre-settlement artifact was lost).
@@ -2520,8 +2547,9 @@ export async function runTop39Pipeline(
   // [R2] The SET is fixed at six codes (four + Supported + Lean), but a code with no qualifying legs must
   // appear in the caption stating WHY — an omitted builder is information, a
   // silently missing one reads as a bug and quietly becomes three codes.
+  const captionPolicy = slipPolicyMeta ?? slipPolicy;
   const captionSlips = (): CaptionSlip[] => {
-    const built: CaptionSlip[] = (slipPolicy?.codes ?? []).map((c) => ({
+    const built: CaptionSlip[] = (captionPolicy?.codes ?? []).map((c) => ({
       kind: c.kind,
       label: c.label,
       legs: c.legs.length,
@@ -2530,7 +2558,7 @@ export async function runTop39Pipeline(
       reason: "not booked yet",
       hitProbModel: c.hitProbModel,
     }));
-    for (const raw of slipPolicy?.omissions ?? []) {
+    for (const raw of captionPolicy?.omissions ?? []) {
       const [kind, ...rest] = raw.split(":");
       const why = rest.join(":").trim() || "no qualifying legs";
       built.push({
@@ -2548,7 +2576,7 @@ export async function runTop39Pipeline(
       (a, b) => SLIP_ORDER.indexOf(a.kind as never) - SLIP_ORDER.indexOf(b.kind as never)
     );
   };
-  const rowsForCaption = boardRows as unknown as Array<Record<string, unknown>>;
+  const rowsForCaption = captionMetaRows as unknown as Array<Record<string, unknown>>;
   const countTrack = (t: string): number =>
     rowsForCaption.filter((r) => String(r.track ?? "") === t).length;
   // [P8 review] stake-0 Supported rows (§4.3a, Python engine) are not picks:
@@ -2564,34 +2592,39 @@ export async function runTop39Pipeline(
   // [2026-10-04] When the guard preserved an earlier board, the HTML and the
   // slate file show THAT board, so the caption is the earlier run's caption with
   // an explicit "board preserved" note — never this run's empty NO-BET card.
+  const freshCaption = formatDeliveryCaption({
+    date,
+    picks: moneyForCaption.length,
+    maxPicks: BOARD_MAX_PICKS,
+    valueCount: countTrack("value"),
+    bankerCount: countTrack("banker"),
+    pivotCount: rowsForCaption.filter((r) => r.pivotedFrom != null).length,
+    slips: captionSlips(),
+    bestValue: bestRow
+      ? {
+          fixture: `${bestRow.home} v ${bestRow.away}`,
+          market: String(bestRow.market ?? ""),
+          odds: numOf(bestRow.bookOdds ?? bestRow.odds) ?? 0,
+          ev: numOf(bestRow.evShip ?? bestRow.ev) ?? 0,
+        }
+      : null,
+    dataHealth: readCoverageLine(root, date),
+    coverageAlerts: countCoverageAlerts(root, date),
+    singleEngine,
+  });
+  // [2026-10-07] On preserve the caption is BUILT from the kept rows with
+  // current code (all six slip kinds) and then wrapped with the note — the
+  // earlier run's frozen caption is no longer reused, so a preserved board
+  // cannot ship a caption that predates a slip kind or a wording fix.
   const caption = boardPreserved
-    ? preservedBoardCaption(date, readPreservedCaption(jsonPath))
+    ? preservedBoardCaption(date, freshCaption)
     : noBet
       ? formatNoBetCaption({
           date,
           fixturesConsidered: (slate.fixtureReports ?? []).length || (index.events ?? []).length,
           nearMisses: Math.min(10, reserves.length),
         })
-      : formatDeliveryCaption({
-          date,
-          picks: moneyForCaption.length,
-          maxPicks: BOARD_MAX_PICKS,
-          valueCount: countTrack("value"),
-          bankerCount: countTrack("banker"),
-          pivotCount: rowsForCaption.filter((r) => r.pivotedFrom != null).length,
-          slips: captionSlips(),
-          bestValue: bestRow
-            ? {
-                fixture: `${bestRow.home} v ${bestRow.away}`,
-                market: String(bestRow.market ?? ""),
-                odds: numOf(bestRow.bookOdds ?? bestRow.odds) ?? 0,
-                ev: numOf(bestRow.evShip ?? bestRow.ev) ?? 0,
-              }
-            : null,
-          dataHealth: readCoverageLine(root, date),
-          coverageAlerts: countCoverageAlerts(root, date),
-          singleEngine,
-        });
+      : freshCaption;
   // The caption + the six codes ride the BOARD artifact too, so the acceptance
   // oracle (tools/test_golden_acceptance.py) and the HTML renderer read the
   // same string the owner will read on Telegram.
@@ -2603,10 +2636,33 @@ export async function runTop39Pipeline(
   // path, so an unguarded write here would quietly undo the empty-slate
   // protection applied above: the good slate would be restored and then
   // immediately overwritten with the empty payload.
+  // [2026-10-07] On preserve the ROWS come from the kept file (the in-memory
+  // payload is this run's empty one) and only `delivery` is refreshed; the
+  // guard's row count is the KEPT count, so the metadata write passes and the
+  // rows stay byte-for-byte.
+  const deliveryBlock = {
+    caption,
+    noBet: noBet && !boardPreserved,
+    slipPolicy: slipPolicyMeta ?? slipPolicy,
+  };
+  const secondPayload = preservedMetaRows
+    ? (() => {
+        // The kept file carries slipPolicy at TOP level (first write) and at
+        // `delivery.slipPolicy` (second write) — refresh BOTH, or the
+        // acceptance oracle (which reads the top level) keeps the old run's
+        // kinds while the caption shows the new ones.
+        const kept = JSON.parse(readFileSync(jsonPath, "utf8")) as Record<string, unknown>;
+        return {
+          ...kept,
+          ...(slipPolicyMeta ? { slipPolicy: slipPolicyMeta } : {}),
+          delivery: deliveryBlock,
+        };
+      })()
+    : { ...payload, delivery: deliveryBlock };
   writeSlateGuarded(
     jsonPath,
-    () => JSON.stringify({ ...payload, delivery: { caption, noBet, slipPolicy } }, null, 2),
-    boardRows.length
+    () => JSON.stringify(secondPayload, null, 2),
+    preservedMetaRows ? preservedMetaRows.length : boardRows.length
   );
 
   // [2026-10-05] A preserved board: the counts and slip codes returned must
@@ -2627,8 +2683,7 @@ export async function runTop39Pipeline(
     ...(boardPreserved ? { boardPreserved: true } : {}),
     ...(noBetCause && !boardPreserved ? { noBetCause } : {}),
     slipCodes:
-      preservedSummary?.slipCodes ??
-      (slipPolicy?.codes ?? []).map((c) => ({
+      (slipPolicyMeta ?? slipPolicy)?.codes.map((c) => ({
         kind: c.kind,
         label: c.label,
         legs: c.legs.length,
@@ -2636,7 +2691,9 @@ export async function runTop39Pipeline(
         hitProbModel: c.hitProbModel,
         hitProbFair: c.hitProbFair,
         evModel: c.evModel,
-      })),
+      })) ??
+      preservedSummary?.slipCodes ??
+      [],
     /** [2026-09-17 E10b] Rows withheld by the quarantine (0 unless enforced). */
     quarantinedCount: quarantinedRows.length,
     ...(webGate != null ? { webGate } : {}),
