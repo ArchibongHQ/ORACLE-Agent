@@ -254,7 +254,11 @@ _MID_FAMILY: dict[str, str] = {
 #: home side receives is `-1.0`; `hcp=0:1` gives the away side `+1.0`. The
 #: selection's own `(1:0)` is used to CHECK that reading, never to replace it.
 _HCP_RE = re.compile(r"^(-?\d+(?:\.\d+)?):(-?\d+(?:\.\d+)?)$")
-_SEL_AH_RE = re.compile(r"^(home|away)\s*\((\d+(?:\.\d+)?)(?::(\d+(?:\.\d+)?))?\)")
+#: Asian single signed line (`hcp=2.5`): the HOME handicap, the convention
+#: `oracle_indep_markets.py` documents for markets 16/66/88 — `hcp=0.5`
+#: has outcomes "Home (+0.5)" / "Away (-0.5)".
+_SIGNED_HCP_RE = re.compile(r"^[+-]?\d+(?:\.\d+)?$")
+_SEL_AH_RE = re.compile(r"^(home|away)\s*\(([+-]?\d+(?:\.\d+)?)(?::([+-]?\d+(?:\.\d+)?))?\)")
 
 
 def _sel_key(v: Any) -> str:
@@ -301,26 +305,44 @@ def contract_for_row(row: dict) -> LedgerContract:
     if mid_family is None:
         return _no(f"marketId {mid!r} is not in the ledger market table - refused, never guessed")
 
-    # ── AH (marketId 14/16): the line lives in the colon specifier ─────────────
+    # ── AH (marketId 14/16): the line lives in the specifier ─────────────
     if mid_family == "ah":
-        m = _HCP_RE.match(_sel_key(spec.get("hcp")))
-        if not m:
-            return _no(f"handicap specifier {spec.get('hcp')!r} is not the hcp=H:A form - refusing to guess a line")
-        gh, ga = float(m.group(1)), float(m.group(2))
         side_m = _SEL_AH_RE.match(sel)
         if not side_m:
             return _no(f"handicap selection {sel_raw!r} is not 'Home (H:A)' / 'Away (H:A)' - refusing to guess a side")
         side = side_m.group(1)
-        # Home receives -gh; away receives +ga. The selection's own bracket must
-        # be the SAME PAIR, not the same number: `Home (1:0)` shows a 1 where
-        # the line home receives is -1, so comparing the first number against the
-        # line would refuse every handicap in the ledger. Compare pair to pair.
-        line = -gh if side == "home" else ga
-        sel_h, sel_a = _num(side_m.group(2)), _num(side_m.group(3) or 0)
-        if sel_h is None or sel_a is None or abs(sel_h - gh) > 1e-9 or abs(sel_a - ga) > 1e-9:
+        raw = _sel_key(spec.get("hcp"))
+        m = _HCP_RE.match(raw)
+        if m:
+            gh, ga = float(m.group(1)), float(m.group(2))
+            # Home receives -gh; away receives +ga. The selection's own bracket must
+            # be the SAME PAIR, not the same number: `Home (1:0)` shows a 1 where
+            # the line home receives is -1, so comparing the first number against the
+            # line would refuse every handicap in the ledger. Compare pair to pair.
+            line = -gh if side == "home" else ga
+            sel_h, sel_a = _num(side_m.group(2)), _num(side_m.group(3) or 0)
+            if sel_h is None or sel_a is None or abs(sel_h - gh) > 1e-9 or abs(sel_a - ga) > 1e-9:
+                return _no(
+                    f"handicap {sel_raw!r} bracket ({sel_h}:{sel_a}) disagrees with specifier "
+                    f"hcp={m.group(1)}:{m.group(2)} - refusing to grade"
+                )
+            return _ah_type(side, line)
+        # Market 16 carries a single signed number (the Asian line, HOME
+        # perspective). The selection's bracket is CHECKED against it —
+        # `Home (+2.5)` must be the line home receives — never used to replace
+        # it. Market 14 keeps the pair form only: its numbers are goals given,
+        # so reading a plain number there would flip the sign by guesswork.
+        if mid != "16":
+            return _no(f"handicap specifier {spec.get('hcp')!r} is not the hcp=H:A form - refusing to guess a line")
+        if not _SIGNED_HCP_RE.match(raw):
+            return _no(f"handicap specifier {spec.get('hcp')!r} is not a signed line - refusing to guess a line")
+        home_line = float(raw)
+        line = home_line if side == "home" else -home_line
+        sel_h = _num(side_m.group(2))
+        if sel_h is None or abs(sel_h - line) > 1e-9:
             return _no(
-                f"handicap {sel_raw!r} bracket ({sel_h}:{sel_a}) disagrees with specifier "
-                f"hcp={m.group(1)}:{m.group(2)} - refusing to grade"
+                f"handicap {sel_raw!r} bracket ({sel_h}) disagrees with specifier "
+                f"hcp={home_line:g} read as the home line - refusing to grade"
             )
         return _ah_type(side, line)
 

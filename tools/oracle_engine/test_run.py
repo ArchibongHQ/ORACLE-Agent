@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from tools.oracle_engine import analyst, candidates, contract, golden, report
+from tools.oracle_engine import analyst, candidates, claims, contract, golden, report
 from tools.oracle_engine import oracle_indep_run as legacy
 from tools.oracle_engine import run as R
 from tools.oracle_engine.gates_policy import is_under_goals
@@ -71,6 +71,41 @@ def test_golden_engine_survives_every_fixture(golden_run):
     assert c["byStatus"].get("ANALYZED", 0) >= 200
     assert c["priced"] > 1000 and c["shippable"] > 0
     assert len(res["slate"]["fixtureReports"]) == 224
+
+
+def test_golden_uncomputable_census_and_top10_panel(golden_run):
+    """[2026-10-07 WS3 §3d] Run-level roll-up + the report's top-ten panel.
+
+    Fixture dicts arrive pre-filtered to non-zero buckets, so the roll-up must
+    equal the sum of the fixture counts, must stay frequency-sorted (the panel
+    slices the first ten WITHOUT re-sorting, and the WS7 renderer reads the
+    same slice off ``engineMeta.census``), and ``census_line`` must print
+    exactly that slice over the closed-set reason vocabulary.
+    """
+    res, out_text, _ = golden_run
+    c = res["census"]
+    un = c["uncomputable"]
+    # Roll-up mechanics. The golden capture legitimately yields {} today: the
+    # refused types never REACH the claim table -- `SUPPORTED_IDS` excludes the
+    # gb/bh/shots/to-qualify ids, and half-DC books 63/85 die at the Shin
+    # de-vig because their three outcomes overlap (implied sum ~= 2.1, "no
+    # interior root"). The census keeps those buckets VISIBLE as zeros rather
+    # than pretending the refusal cannot occur (claims.UncomputableCensus
+    # design). Opening enumeration is part of plan D8's implementation note.
+    assert c["uncomputableTotal"] == sum(un.values())
+    assert set(un) <= set(claims.CENSUS_REASONS)
+    # frequency first, name on ties -- the exact key the roll-up sorted with
+    assert list(un) == sorted(un, key=lambda k: (-un[k], k))
+    # §6 criterion 2: the directive hard rules are greppable in `gated` today --
+    # UNCOMPUTABLE_SIGNALS from the neutral-tally interlock (corners/cards/half
+    # claims until WS4 scores them) and UNSETTLEABLE_MARKET from cards (WS3c).
+    assert c["gated"].get("UNCOMPUTABLE_SIGNALS", 0) > 0
+    assert c["gated"].get("UNSETTLEABLE_MARKET", 0) > 0
+    panels = [ln for ln in out_text.splitlines() if ln.startswith("census: ")]
+    assert panels, "census_line did not print"
+    ten = ", ".join(f"{k}={v}" for k, v in list(un.items())[:10])
+    assert f"uncomputable={c['uncomputableTotal']}" in panels[-1]
+    assert f"uncomputable_top[{ten}]" in panels[-1]
 
 
 def test_golden_invariants(golden_run):
@@ -332,7 +367,25 @@ def test_claim_for_directions():
     assert candidates.claim_for("ah_home_minus1", None, None)["cover"] == "win"
     assert candidates.claim_for("ah_away_plus05", None, None)["cover"] == "not_lose"
     assert candidates.claim_for("dnb_home", None, None) == {"kind": "result", "side": "home", "cover": "win"}
-    assert candidates.claim_for("team_home_over05", None, None) is None   # no evidence analogue
+
+
+def test_claim_for_team_total_was_none_and_is_now_a_claim():
+    """[2026-10-07 WS3 §3b] This assertion used to live in
+    ``test_claim_for_directions`` as ``... is None  # no evidence analogue``.
+    That is audit defect A4 verbatim: a team total had no claim, so its tally was
+    a hard 0/0, so it could never clear the directive's G5 (c >= 3) and the family
+    could never ship however strong the signal was.
+
+    Plan §7.5 governs the change: the retired expectation is PARAMETRISED onto
+    ``legacy`` with its original wording and is never deleted, and the directive
+    counterpart is a new assertion. Both run.
+    """
+    # The pre-WS3 expectation, verbatim, under the rollback flag.
+    assert claims.claim_for("team_home_over05", None, None, mode="legacy") is None
+
+    # And the directive table, which is the default.
+    assert candidates.claim_for("team_home_over05", None, None) == {
+        "kind": "team_goals", "team": "home", "side": "over", "line": 0.5, "cover": "win"}
 
 
 def test_news_for_maps_team_names():

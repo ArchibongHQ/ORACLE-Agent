@@ -401,7 +401,8 @@ def test_ah_digit_table_matches_ts_source_and_contract_labels():
         assert m is not None, row
         assert K.ah_line_of(mt) == (m.group(1).lower(), float(m.group(2))), mt
         seen += 1
-    assert seen == 36
+    # 36 pre-2026-10-07 + the four AH ±2.5 types ("250" digit code).
+    assert seen == 40
 
 
 def test_push_capable_ev_never_loosened():

@@ -219,7 +219,7 @@ def rung_market_type(side: str, line: float) -> str:
     a = abs(line)
     digits = _AH_DIGITS_BY_ABS.get(round(a, 2))
     if digits is None:
-        raise ValueError(f"no contract AH type for line {line:+g}")  # e.g. 2.5 would collide with 2.25
+        raise ValueError(f"no contract AH type for line {line:+g}")  # e.g. 2.75 has no digit code
     return f"ah_{side}_{'plus' if line > 0 else 'minus'}{digits}"
 
 

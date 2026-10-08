@@ -245,12 +245,15 @@ def test_pivot_output_ships_through_select_board_end_to_end():
 
 
 def test_rung_market_type_uses_the_contract_digit_table():
-    """2.25 is the contract's ah_*_25 (not "225"); 2.5 has no contract type and must"""
-    """raise rather than collide with 2.25."""
+    """2.25 is the contract's ah_*_25 (not "225"); 2.5 is ah_*_250 (x100 — "25" is
+    taken by the 2.25 quarter line, so 2.5 gets its own code rather than
+    colliding); 2.75 has no contract type and must raise."""
     assert P.rung_market_type("home", 2.25) == "ah_home_plus25"
     assert P.rung_market_type("away", -2.25) == "ah_away_minus25"
+    assert P.rung_market_type("home", 2.5) == "ah_home_plus250"
+    assert P.rung_market_type("away", -2.5) == "ah_away_minus250"
     with pytest.raises(ValueError):
-        P.rung_market_type("home", 2.5)
+        P.rung_market_type("home", 2.75)
 
 
 # --- lam_dc_h (A12 pure Dixon-Coles home lambda) -------------------------------

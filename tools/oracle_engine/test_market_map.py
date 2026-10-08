@@ -14,6 +14,7 @@ from functools import lru_cache
 import pytest
 
 from . import gates_policy as GP
+from . import claims
 from .contract import load_market_types
 from .golden import GOLDEN_DIR, GOLDEN_SIDECAR_PATH, load_golden
 from .market_map import (MARKET_ID_PRECEDENCE, MarketMap, _canon, map_market,
@@ -76,22 +77,67 @@ def test_all_246_market_ids_resolved_to_a_decision():
 
 
 # --- (2) injectivity ---------------------------------------------------------
+#: Types the contract deliberately spells ONE way for TWO outcomes of ONE market.
+#: The identity tuple is (id, line, SIDE, canonical desc), so a type that carries
+#: a direction resolves to exactly one (id, line, side) -- except for these,
+#: which are the two documented multi-outcome types.
+#:
+#: * ``match_result`` -- 1X2 Home and Away. Audit A6 refused both because the
+#:   contract type read as "the favourite's win"; [WS3 §3a] they now carry the
+#:   outcome on ``side``, exactly as ``dnb_home``/``dnb_away`` and
+#:   ``ah_home_*``/``ah_away_*`` already do. Two bets, one type, two sides.
+#: * ``dnb_home`` / ``dnb_away`` -- market 11 (Draw No Bet) and market 16 with
+#:   hcp=0 (the 0 rung of Asian Handicap). One bet, TWO ids; 11 wins.
+SAME_ID_MULTI_OUTCOME = {
+    "match_result": {"home", "away"},
+    "match_result_draw": {"draw"},
+}
+
+
 def test_injective_one_bet_per_type_except_documented_dnb_duplicate():
-    """Each contract type is produced by exactly one (id, line, outcome) bet; the
+    """Each contract type is produced by exactly one (id, line, side) bet; the
     only cross-id sharing is Draw No Bet (market 11 vs Asian Handicap 0, market 16)."""
     ident: dict[str, set] = defaultdict(set)
+    spelling: dict[str, set] = defaultdict(set)
     for (mid, _spec, desc, home, away), mm in _shippable().items():
-        ident[mm.market_type].add((mid, mm.line, _canon(desc, home, away)))
+        ident[mm.market_type].add((mid, mm.line, mm.side))
+        spelling[mm.market_type].add(_canon(desc, home, away))
     multi_id = {}
     for mt, s in ident.items():
         ids = {x[0] for x in s}
+        sides = {x[2] for x in s}
         if len(ids) > 1:
             multi_id[mt] = ids
+        elif sides == SAME_ID_MULTI_OUTCOME.get(mt, set()) and len(sides) > 1:
+            # Documented: one id, several outcomes, each its own direction.
+            assert len(spelling[mt]) == len(sides), (mt, s, spelling[mt])
         else:
-            assert len(s) == 1, (mt, s)              # same id => ONE line+outcome spelling
+            assert len(s) == 1, (mt, s)              # same id => ONE line+side+outcome
+            assert len(spelling[mt]) == 1, (mt, spelling[mt])
     assert multi_id == {"dnb_home": {"11", "16"}, "dnb_away": {"11", "16"}}
     for mt, ids in multi_id.items():
         assert set(MARKET_ID_PRECEDENCE[mt]) == ids
+
+
+def test_1x2_home_and_away_are_two_sides_of_one_type_not_one_collapsed_bet():
+    """[WS3 §3a, audit A6] The reason the old code refused these: collapsing Home
+    and Away into one directionless type would name two different bets as one.
+    The fix is the SIDE, not two types -- so this pins both halves of it."""
+    home = map_market("1", None, "Home")
+    away = map_market("1", None, "Away")
+    draw = map_market("1", None, "Draw")
+    assert (home.market_type, home.side, home.line) == ("match_result", "home", None)
+    assert (away.market_type, away.side, away.line) == ("match_result", "away", None)
+    assert (draw.market_type, draw.side) == ("match_result_draw", "draw")
+    # the numeric spellings the feed also uses resolve to the same two sides
+    assert map_market("1", None, "1").side == "home"
+    assert map_market("1", None, "2").side == "away"
+    # and each resolves to a DIFFERENT claim, so the tally counts them apart
+    assert claims.claim_for(*_as_args(home)) != claims.claim_for(*_as_args(away))
+
+
+def _as_args(mm):
+    return (mm.market_type, mm.side, mm.line)
 
 
 def test_different_bets_never_share_a_type_hand_picked():
@@ -132,6 +178,19 @@ def test_same_total_from_every_spelling_is_one_type_and_one_id_wins():
 
 
 # --- (3) contract agreement ---------------------------------------------------
+#: Types the contract deliberately records as team-``neutral`` while the MAP still
+#: resolves a team direction onto them. [WS3 §3a] ``match_result`` is the one:
+#: the contract type names the match result generically (TS ``sideOfMarket``
+#: returns ``"neutral"`` for it, which ``marketTypesContract.test.ts`` pins), so
+#: the direction cannot live in the contract row -- it lives on the ``MarketMap``
+#: the map returns, and on the claim ``claims.claim_for`` builds from it.
+#:
+#: Every other team-bearing type (``dnb_home``, ``ah_away_plus05``,
+#: ``home_either_half``, ``gb_home_1_3`` ...) names its team in the TYPE, so its
+#: contract ``side`` and its map ``side`` must agree exactly.
+CONTRACT_NEUTRAL_BUT_DIRECTIONAL = {"match_result"}
+
+
 def test_side_underleg_and_label_agree_with_contract():
     for k, mm in _shippable().items():
         t = TYPES[mm.market_type]
@@ -141,11 +200,23 @@ def test_side_underleg_and_label_agree_with_contract():
         if mm.side == "over":
             assert not t["underLeg"] and "over" in t["label"].lower(), (k, mm)
         if mm.side in ("home", "away"):
-            assert t["side"] == mm.side, (k, mm)
+            if mm.market_type in CONTRACT_NEUTRAL_BUT_DIRECTIONAL:
+                # The direction is on the map, so it must at least be a real one.
+                assert t["side"] == "neutral" and mm.side in ("home", "away"), (k, mm)
+            else:
+                assert t["side"] == mm.side, (k, mm)
         if mm.side == "draw":
             assert t["side"] == "neutral", (k, mm)
         if t["underLeg"]:
             assert mm.side in ("under", "yes", "no"), (k, mm)   # never an Over/side leg
+
+
+def test_the_only_neutral_but_directional_type_is_match_result():
+    """If a second type ever joins this set, the contract needs a direction field
+    it does not have today -- so the set is pinned, not allowed to grow quietly."""
+    seen = {mm.market_type for mm in _shippable().values()
+            if mm.side in ("home", "away") and TYPES[mm.market_type]["side"] == "neutral"}
+    assert seen == set(CONTRACT_NEUTRAL_BUT_DIRECTIONAL), seen
 
 
 def test_line_agrees_with_contract_label_for_line_bearing_types():
@@ -208,6 +279,10 @@ def test_every_underleg_type_the_map_can_return_is_visible_to_the_under_ban():
     (("16", "hcp=-1.5", "Away (+1.5)"), "ah_away_plus15", "away", 1.5),
     (("16", "hcp=1.5", "Home (+1.5)"), "ah_home_plus15", "home", 1.5),
     (("16", "hcp=1.5", "Away (-1.5)"), "ah_away_minus15", "away", -1.5),
+    (("16", "hcp=-2.5", "Home (-2.5)"), "ah_home_minus250", "home", -2.5),
+    (("16", "hcp=-2.5", "Away (+2.5)"), "ah_away_plus250", "away", 2.5),
+    (("16", "hcp=2.5", "Home (+2.5)"), "ah_home_plus250", "home", 2.5),
+    (("16", "hcp=2.5", "Away (-2.5)"), "ah_away_minus250", "away", -2.5),
     (("16", "hcp=0", "Home (0)"), "dnb_home", "home", 0.0),
     (("19", "total=0.5", "Over 0.5"), "team_home_over05", "over", 0.5),
     (("20", "total=0.5", "Over 0.5"), "team_away_over05", "over", 0.5),
@@ -225,12 +300,109 @@ def test_every_underleg_type_the_map_can_return_is_visible_to_the_under_ban():
     (("59", "total=1.5", "No"), "bh_under15_no", "no", 1.5),
     (("166", "total=9.5", "Under 9.5"), "corners_under_9_5", "under", 9.5),
     (("900393", "total=4.5", "Over 4.5"), "shots_over_4_5", "over", 4.5),
+    (("1", None, "Home"), "match_result", "home", None),
+    (("1", None, "Away"), "match_result", "away", None),
+    (("800063", None, "4+"), "cards_over_3_5", "over", 3.5),
 ])
 def test_hand_picked_bets(args, mt, side, line):
     mm = map_market(*args)
     assert mm.market_type == mt and mm.unshippable_reason is None, mm
     assert mm.side == side
     assert mm.line == line
+
+
+# --- (3b) cards: WS3 §3c -----------------------------------------------------
+class TestCardMarkets:
+    """[2026-10-07 WS3 §3c] Match card ladder, and the four ids the contract has
+    no word for.
+
+    The desc is ``N+`` ("N or more"), NOT "Over N.5" -- verified against the live
+    catalogue row for id 800063 and against both golden sidecars, where the descs
+    are ``3+`` .. ``9+``. On an integer count ``N+`` IS the half line N-0.5, so
+    ``4+`` maps to ``cards_over_3_5``.
+    """
+
+    @pytest.mark.parametrize("desc,mt,line", [
+        ("3+", "cards_over_2_5", 2.5),
+        ("4+", "cards_over_3_5", 3.5),
+        ("5+", "cards_over_4_5", 4.5),
+        ("6+", "cards_over_5_5", 5.5),
+        ("7+", "cards_over_6_5", 6.5),
+    ])
+    def test_match_card_ladder(self, desc, mt, line):
+        mm = map_market("800063", None, desc)
+        assert (mm.market_type, mm.side, mm.line) == (mt, "over", line)
+        assert mm.unshippable_reason is None
+
+    def test_the_ladder_is_read_as_at_least_n_not_as_a_two_way_book(self):
+        """`4+` is Over 3.5. Reading it as Over 4.0 would settle a 4-card match
+        the wrong way -- the single most consequential thing to get right here."""
+        assert map_market("800063", None, "4+").line == 3.5
+        assert map_market("800063", None, "7+").line == 6.5
+
+    @pytest.mark.parametrize("desc", ["2+", "8+", "9+"])
+    def test_lines_outside_the_contract_are_refused_not_widened(self, desc):
+        """The plan admits N in 2..6. The feed quotes 2+ and 8+/9+ on some
+        fixtures; widening the contract to fit whatever arrived is how a
+        vocabulary stops meaning anything."""
+        mm = map_market("800063", None, desc)
+        assert mm.market_type is None
+        assert mm.unshippable_reason == f"no_contract_type:800063:cards_{desc}"
+
+    @pytest.mark.parametrize("mid,detail", [
+        ("800060", "team_cards"),        # Team Cards, full time
+        ("800061", "team_cards_1h"),     # Team Cards 1st half (x0.42)
+        ("800062", "team_cards_2h"),     # Team Cards 2nd half (x0.58)
+        ("800064", "match_cards_1h"),    # Match Cards 1st half (x0.42)
+        ("800065", "match_cards_2h"),    # Match Cards 2nd half (x0.58)
+    ])
+    def test_team_and_half_card_markets_are_refused_by_name(self, mid, detail):
+        """Each gets its OWN reason, so the census can say which of the four it
+        is. A team card total is not a match card total, and neither is a half's;
+        mapping them onto ``cards_over_N_5`` would name one bet as another."""
+        mm = map_market(mid, None, "4+", home="Armenia", away="Lithuania")
+        assert mm.market_type is None
+        assert mm.unshippable_reason == f"no_contract_type:{mid}:{detail}:no_contract_type"
+
+    def test_a_team_card_desc_is_not_silently_read_as_a_match_card(self):
+        """The desc ``"Armenia 4+"`` canonicalises to ``"home 4+"``. On the
+        match-total id that is a malformed ladder and is refused, NOT coerced
+        into a match total."""
+        mm = map_market("800063", None, "Armenia 4+", home="Armenia", away="Lithuania")
+        assert mm.market_type is None
+        assert mm.unshippable_reason == "unresolved_outcome:800063"
+
+    @pytest.mark.parametrize("desc", ["", "4", "Over 4.5", "4+ cards", "x+", "-1+"])
+    def test_a_malformed_card_desc_is_never_guessed(self, desc):
+        mm = map_market("800063", None, desc)
+        assert mm.market_type is None
+        assert mm.side is None and mm.line is None
+
+    def test_every_mapped_card_type_is_in_the_contract(self):
+        for desc in ("3+", "4+", "5+", "6+", "7+"):
+            mt = map_market("800063", None, desc).market_type
+            assert mt in TYPES, (desc, mt)
+            assert TYPES[mt]["side"] == "neutral"
+            assert TYPES[mt]["bucket"] == "physical"
+            assert TYPES[mt]["underLeg"] is False
+
+    def test_every_mapped_card_type_is_unsettleable(self):
+        """The contract admits cards and the pricer prices them, but NO result
+        source in this repo carries a card count -- so every one of them is gated
+        ``UNSETTLEABLE_MARKET`` and can never ship. See
+        ``claims.UNSETTLEABLE_FAMILIES`` for the evidence."""
+        for desc in ("3+", "4+", "5+", "6+", "7+"):
+            mt = map_market("800063", None, desc).market_type
+            assert claims.settle_gate_reason(mt) == claims.UNSETTLEABLE_MARKET, mt
+
+    def test_card_ids_never_collide_with_a_corners_or_shots_type(self):
+        """Same N.5 spelling, different market. A card line must not resolve to a
+        corners or shots type, or the Under ban and the settlement gate would
+        both be reading the wrong family."""
+        for n in range(2, 7):
+            mt = map_market("800063", None, f"{n + 1}+").market_type
+            assert mt is not None and mt.startswith("cards_")
+            assert mt not in TYPES or TYPES[mt]["bucket"] == "physical"
 
 
 def test_quarter_line_ah_maps_to_its_own_type_the_contract_has_it():
@@ -249,13 +421,11 @@ def test_quarter_line_ah_maps_to_its_own_type_the_contract_has_it():
 
 
 @pytest.mark.parametrize("args,reason", [
-    (("16", "hcp=-2.5", "Home (-2.5)"), "no_contract_type:16:hcp=-2.5"),   # 2.5 == TS 'minus25' (=2.25)
     (("16", "hcp=3.5", "Home (+3.5)"), "no_contract_type:16:hcp=3.5"),     # TS prices 35 as -3.25
     (("66", "hcp=-0.5", "Home (-0.5)"), "no_contract_type:66"),            # no half-AH type
     (("88", "hcp=-0.5", "Home (-0.5)"), "no_contract_type:88"),
     (("14", "hcp=0:1", "Home (0:1)"), "no_contract_type:14"),              # European handicap
-    (("1", None, "Home"), "match_result_is_favourite_leg:1"),
-    (("1", None, "Away"), "match_result_is_favourite_leg:1"),
+    (("1", None, "Neutral"), "unresolved_outcome:1"),
     (("18", "total=6.5", "Over 6.5"), "no_contract_type:18:total=6.5"),
     (("19", "total=2.5", "Over 2.5"), "no_contract_type:19:total=2.5"),
     (("50", None, "No"), "no_contract_type:50:no"),

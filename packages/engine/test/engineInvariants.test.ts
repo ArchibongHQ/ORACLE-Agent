@@ -77,10 +77,10 @@ const RANDOM_TUPLES: Array<[number, number, number]> = (() => {
 
 const ALL_TUPLES = [...LAMBDAS, ...RANDOM_TUPLES];
 
-/** Every market the goals grid prices. Physical families (corners/shots) are
- *  priced by their own negative-binomial engines in the caller, so the grid
+/** Every market the goals grid prices. Physical families (corners/shots/cards)
+ *  are priced by their own engines in the caller, so the grid
  *  MUST report them as unpriceable rather than inventing a goals-based number. */
-const OFF_GRID = /^(corners|shots)_/;
+const OFF_GRID = /^(corners|shots|cards)_/;
 const MARKET_KEYS = Object.keys(MARKET_LABELS) as MarketType[];
 
 // ── 1. Market vocabulary is exhaustively classified ─────────────────────────
@@ -534,11 +534,11 @@ describe("invariant: [B3] Gate-5 family classification", () => {
     }
   });
 
-  it("corners/shots are PHYSICAL — never subjected to a goals-grid check", () => {
-    for (const mt of MARKET_KEYS.filter((m) => /^(corners|shots)_/.test(m))) {
+  it("corners/shots/cards are PHYSICAL — never subjected to a goals-grid check", () => {
+    for (const mt of MARKET_KEYS.filter((m) => /^(corners|shots|cards)_/.test(m))) {
       expect(gate5FamilyOf(mt), `${mt} must be physical`).toBe("physical");
     }
-    expect(MARKET_KEYS.filter((m) => /^(corners|shots)_/.test(m)).length).toBeGreaterThan(10);
+    expect(MARKET_KEYS.filter((m) => /^(corners|shots|cards)_/.test(m)).length).toBeGreaterThan(10);
   });
 
   it("1X2-derivable markets are SIDE", () => {

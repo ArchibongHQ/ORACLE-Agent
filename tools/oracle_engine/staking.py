@@ -47,6 +47,10 @@ _TOTALS_RE = re.compile(r"^(over|under)(\d+)$")
 AH_ABS_LINE_BY_DIGITS: dict[str, float] = {
     "025": 0.25, "05": 0.5, "075": 0.75, "1": 1.0, "15": 1.5,
     "2": 2.0, "25": 2.25, "3": 3.0, "35": 3.5,
+    # [2026-10-07] "250" = the 2.5 half line (x100, because "25" is the 2.25
+    # quarter line). Evidence: the 2026-10-06 run shipped AH Home (+2.5)
+    # and the settlement ledger could not grade it.
+    "250": 2.5,
 }
 
 

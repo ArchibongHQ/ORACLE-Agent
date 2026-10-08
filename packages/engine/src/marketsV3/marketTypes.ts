@@ -129,6 +129,13 @@ export const MARKET_TYPES = [
   "ah_home_plus25",
   "ah_home_plus3",
   "ah_home_plus35",
+  // [2026-10-07 — AH ±2.5 admitted] The digit code is "250" (x100), because
+  // "25" is already the 2.25 QUARTER line. Evidence: the 2026-10-06 run
+  // shipped AH Home (+2.5) and the settlement ledger could not grade it.
+  "ah_home_minus250",
+  "ah_home_plus250",
+  "ah_away_minus250",
+  "ah_away_plus250",
   "sh_dc_1x",
   "sh_dc_12",
   "sh_dc_x2",
@@ -187,6 +194,35 @@ export const MARKET_TYPES = [
   "shots_under_11_5",
   "shots_under_12_5",
   "shots_under_13_5",
+  // [2026-10-07 — WS3 §3c cards contract] Match-total card lines (SportyBet
+  // id 800063 "Match Cards", outcome descs `3+` … `9+`, i.e. "N or more cards",
+  // which on an integer count is the half line N-0.5 — `4+` IS Over 3.5). The
+  // pricer already existed (`oracle_indep_markets.price_card_market`) but the
+  // types were not in the contract, so a priced card leg could never become a
+  // candidate (audit A10).
+  //
+  // WHY BOTH DIRECTIONS EXIST WHEN THE FEED ONLY QUOTES `N+`: same reason as the
+  // corners block above — the Over types are the candidates, and the Under types
+  // are the vig-free complement the de-vig pair needs. Owner rule ② (Under never
+  // ships) is enforced off `underLeg` below.
+  //
+  // WHY THEY STILL NEVER SHIP: no result source in this repo carries a card
+  // count (`tools/settle_daily.py::FixtureResult` has `corners` and
+  // `shots_on_target` but no `cards`; the gismo match-result document carries
+  // `corners` on 28/30 captured matches and no card key at all). The Python
+  // side therefore stamps `UNSETTLEABLE_MARKET` on every card leg — a mapped,
+  // priced, claimable market that the tally cannot grade, which is exactly the
+  // state "do not ship what the tally cannot grade" is meant to catch.
+  "cards_over_2_5",
+  "cards_over_3_5",
+  "cards_over_4_5",
+  "cards_over_5_5",
+  "cards_over_6_5",
+  "cards_under_2_5",
+  "cards_under_3_5",
+  "cards_under_4_5",
+  "cards_under_5_5",
+  "cards_under_6_5",
   // [2026-09-08 — owner allowed-markets] "Both Halves Under 1.5" (SportyBet
   // id 59, Yes/No outcomes). The NO leg (≥1 half with 2+ goals) is the
   // admissible goals-side form; Yes exists for the de-vig complement.
@@ -924,6 +960,34 @@ export const MARKET_TYPE_CLASS: Record<MarketType, MarketTypeClass> = {
     varianceBand: "med",
     underLeg: false,
   },
+  ah_home_minus250: {
+    label: "AH Home -2.5",
+    side: "home",
+    bucket: "asian-handicap",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  ah_home_plus250: {
+    label: "AH Home +2.5",
+    side: "home",
+    bucket: "asian-handicap",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  ah_away_minus250: {
+    label: "AH Away -2.5",
+    side: "away",
+    bucket: "asian-handicap",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  ah_away_plus250: {
+    label: "AH Away +2.5",
+    side: "away",
+    bucket: "asian-handicap",
+    varianceBand: "med",
+    underLeg: false,
+  },
   sh_dc_1x: {
     label: "2nd Half DC Home or Draw",
     side: "home",
@@ -1108,6 +1172,82 @@ export const MARKET_TYPE_CLASS: Record<MarketType, MarketTypeClass> = {
   },
   corners_under_11_5: {
     label: "Total Corners Under 11.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  // [2026-10-07 — WS3 §3c] Match-total cards. Shape copied from the corners
+  // block above on purpose: same `physical` bucket, same `neutral` side (a card
+  // total belongs to neither team), same `med` variance band, and `underLeg`
+  // derived from the label by the same `isUnderDesc` predicate the corners
+  // entries obey — see the union-array comment for why the Under legs exist when
+  // the feed only quotes `N+`, and why none of these can ship today.
+  cards_over_2_5: {
+    label: "Total Cards Over 2.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  cards_over_3_5: {
+    label: "Total Cards Over 3.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  cards_over_4_5: {
+    label: "Total Cards Over 4.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  cards_over_5_5: {
+    label: "Total Cards Over 5.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  cards_over_6_5: {
+    label: "Total Cards Over 6.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  cards_under_2_5: {
+    label: "Total Cards Under 2.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  cards_under_3_5: {
+    label: "Total Cards Under 3.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  cards_under_4_5: {
+    label: "Total Cards Under 4.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  cards_under_5_5: {
+    label: "Total Cards Under 5.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  cards_under_6_5: {
+    label: "Total Cards Under 6.5",
     side: "neutral",
     bucket: "physical",
     varianceBand: "med",

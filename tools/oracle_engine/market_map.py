@@ -35,17 +35,41 @@ RULES
     so the Under ban (``gates_policy.is_under_goals``) sees what this returns.
 
 KNOWN LIMITS (deliberate, owner-visible)
-  * 1X2 Home / Away -> unshippable. The contract's ``match_result`` is the
-    FAVOURITE'S win (``max(pHome, pDraw, pAway)``), not "Home" or "Away"; mapping
-    both outcomes to it would collapse two different bets. Draw -> ``match_result_draw``.
-  * AH +/-2.5 -> unshippable: the contract has no 2.5 AH type -- ``ah_*_25`` is
-    the 2.25 QUARTER line (digit table: ``staking.AH_ABS_LINE_BY_DIGITS`` == TS
-    ``AH_ABS_LINE_BY_DIGITS``). AH +/-3.5 -> still refused by ``_AH_ABS_OK``: the
-    original reason (TS priced ``ah_*_35`` as the -3.25 blend) was fixed in #148, so
-    ``ah_*_35`` is now the true 3.5 half line; admitting it is a behaviour change
-    left for a golden-day measurement, not done silently here.
+  * AH +/-3.5 -> still refused by ``_AH_ABS_OK``: the original reason (TS priced
+    ``ah_*_35`` as the -3.25 blend) was fixed in #148, so ``ah_*_35`` is now the
+    true 3.5 half line; admitting it is a behaviour change left for a golden-day
+    measurement, not done silently here.
+  * [2026-10-07] AH +/-2.5 -> now maps to ``ah_*_plus/minus250`` (digit code
+    "250", because ``ah_*_25`` is the 2.25 QUARTER line). Evidence: the
+    2026-10-06 run SHIPPED AH Home (+2.5) and the settlement ledger could not
+    grade it — ship-ability and settle-ability must move together.
   * Half-time / second-half handicaps (ids 66 / 88) carry their line in ``hcp`` but
     the contract has no half-AH type -> unshippable.
+  * [2026-10-07 WS3 §3a] 1X2 Home / Away -> ``match_result`` with the outcome on
+    ``side``, matching how ``dnb_*`` / ``ah_*`` / ``gb_*`` already carry a
+    direction. The old ``match_result_is_favourite_leg:1`` refusal is gone (audit
+    A6): a team-win pattern could not be named, so it could not be counted, so it
+    could not ship. Draw -> ``match_result_draw`` is unchanged.
+  * [2026-10-07 WS3 §3c] Card markets 800063 (match cards, full time) map to
+    ``cards_over_N_5``. 800060-800062 are TEAM cards and 800064-800065 are
+    half-scaled, and the contract has no type for either, so they stay
+    unshippable -- stated, not guessed. The mapped card types are additionally
+    gated ``UNSETTLEABLE_MARKET`` (``claims.settle_gate_reason``): no result
+    source in this repo carries a card count, so the tally could not grade them.
+  * [2026-10-07 WS3 §3c — DEFECT VISIBLE IN THE REJECTED CANDIDATES] id 800063 is
+    a NESTED LADDER, not a two-way book. Its outcomes are `3+ 4+ 5+ 6+ 7+ 8+`
+    and P(>=3) strictly contains P(>=4), so those legs do NOT partition the
+    outcome space: the measured sum of 1/odds on both golden sidecars is
+    2.29-3.28, against ~1.06 for the corners market, which IS a two-way book.
+    ``candidates.market_fair`` de-vigs "this market's own outcomes", so on a card
+    leg it treats a nested ladder as a mutually-exclusive outcome set and the
+    resulting ``q_fair`` is NOT P(cards >= N). This cannot reach a shipped row --
+    every card leg is gated ``UNSETTLEABLE_MARKET`` -- but the number is wrong and
+    IS visible on the rejected candidate. Fixing it means de-vigging a ladder in
+    ratio-to-cumulative form (the shape TS ``oracleBetMarketEngine`` already uses
+    for corner ladders), which is a change to ``market_fair`` and outside WS3's
+    file ownership. Recorded so the next reader does not mistake it for a working
+    de-vig.
 Pure function, no I/O beyond the cached contract load.
 """
 from __future__ import annotations
@@ -163,7 +187,7 @@ def _totals(mid: str, spec: str | None, d: str, *, lines: tuple[float, ...], fmt
     return _ok(mt, ou[0], line) if mt in load_market_types() else _no(mid, f"total={line:g}")
 
 
-_AH_ABS_OK = (0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 2.25, 3.0)
+_AH_ABS_OK = (0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 2.25, 2.5, 3.0)
 
 
 def _ah_type(side: str, line: float) -> str | None:
@@ -241,6 +265,65 @@ _HALF_LINES = (0.5, 1.5, 2.5)
 _TEAM_LINES = (0.5, 1.5)
 _CORNER_LINES = _sorted_lines(7.5, 11.5)
 _SHOT_LINES = _sorted_lines(4.5, 13.5)
+#: [2026-10-07 WS3 §3c] Match-card lines. Read off the live catalogue
+#: (`archive/pre-agent-oracle-2026-09/scripts/oracle_catalog_20260927.txt`,
+#: id 800063 "Match Cards", descs `4+ 5+ 6+ 7+ 8+ 9+`) and cross-checked against
+#: both golden sidecars, where id 800063 carries descs `3+` .. `9+`. An `N+` desc
+#: is "N or more cards", which on an integer count is the same event as the half
+#: line N-0.5 -- `4+` is Over 3.5. The plan admits N in 2..6, so the mapped descs
+#: are `3+`..`7+`; `2+` and `8+`/`9+` are stated refusals rather than silently
+#: widening the contract to fit whatever the feed happened to quote.
+_CARD_LINES = (2.5, 3.5, 4.5, 5.5, 6.5)
+
+#: Card market ids and what each one IS, from
+#: ``oracle_indep_markets.price_card_market`` (:612) plus the catalogue rows for
+#: the same ids:
+#:
+#:   * 800060 Team Cards        (FT)  -- per-team lambda, descs "Armenia 3+"
+#:   * 800061 Team Cards 1st H  (x0.42)
+#:   * 800062 Team Cards 2nd H  (x0.58)
+#:   * 800063 Match Cards       (FT)  -- total lambda, descs "4+": the only id
+#:                                       whose count is the MATCH's card total
+#:   * 800064 Match Cards 1st H (x0.42)
+#:   * 800065 Match Cards 2nd H (x0.58)
+#:
+#: The vocabulary added in §3c is match-total only (``cards_over_N_5``), so
+#: 800063 is the sole mappable id. Mapping 800060-800062 (a TEAM's cards) or
+#: 800064-800065 (a HALF's cards) onto a match-total type would name one bet as
+#: another -- the exact failure this module exists to prevent -- so each keeps its
+#: own reason string rather than inheriting the generic one.
+_CARD_MATCH_TOTAL_ID = "800063"
+_CARD_UNSUPPORTED = {
+    "800060": "team_cards",
+    "800061": "team_cards_1h",
+    "800062": "team_cards_2h",
+    "800064": "match_cards_1h",
+    "800065": "match_cards_2h",
+}
+
+
+def _cards(mid: str, d: str) -> MarketMap:
+    """Match-total card ladder.
+
+    The desc is ``N+`` ("N or more"), never "Over N.5" -- a different spelling
+    from corners and from the goal totals, so it gets its own parser rather than
+    ``_totals``'s Over/Under one. Team-name outcomes (``"Armenia 3+"``) are
+    already canonicalised to ``"home 3+"``/``"away 3+"`` by ``_canon`` before we
+    get here, and those ids are refused above, so nothing here reads a name."""
+    if mid in _CARD_UNSUPPORTED:
+        return _no(mid, f"{_CARD_UNSUPPORTED[mid]}:no_contract_type")
+    m = re.fullmatch(r"(\d+)\s*\+", d)
+    if m is None:
+        return _no(mid, reason=f"unresolved_outcome:{mid}")
+    k = int(m.group(1))
+    line = k - 0.5
+    if not any(abs(line - x) < 1e-9 for x in _CARD_LINES):
+        return _no(mid, f"cards_{k}+")
+    # Same spelling as corners (`corners_{side}_{N}_5`), NOT `_lstr` -- the card
+    # types are dot-separated like the corner types, and `_lstr(3.5)` would give
+    # "35", producing a type the contract does not have.
+    mt = f"cards_{'over' if line > 0 else 'under'}_{int(line)}_5"
+    return _ok(mt, "over", line) if mt in load_market_types() else _no(mid, f"cards_{k}+")
 
 
 def map_market(market_id: str, specifier: str | None, outcome_desc: str, *,
@@ -259,8 +342,18 @@ def map_market(market_id: str, specifier: str | None, outcome_desc: str, *,
     if mid == "1":
         if d in ("draw", "x"):
             return _ok("match_result_draw", "draw", None)
-        if d in ("home", "1", "away", "2"):
-            return _no(mid, reason="match_result_is_favourite_leg:1")
+        # [2026-10-07 WS3 §3a] Home and Away now map. The contract's
+        # `match_result` is documented as the match-result market and carries the
+        # outcome on `side`, and `claims.claim_for` reads that side -- so "Home"
+        # and "Away" are the SAME type in two directions, exactly as `dnb_home` /
+        # `dnb_away` or `ah_home_*` / `ah_away_*` already are. They were refused
+        # because the favourite-side reading could not express them (audit A6:
+        # team-win patterns could therefore never ship), not because the contract
+        # lacks the words.
+        if d in ("home", "1"):
+            return _ok("match_result", "home", None)
+        if d in ("away", "2"):
+            return _ok("match_result", "away", None)
         return _no(mid, reason=f"unresolved_outcome:{mid}")
     # --- double chance / DNB ---------------------------------------------------
     if mid == "10":
@@ -296,6 +389,8 @@ def map_market(market_id: str, specifier: str | None, outcome_desc: str, *,
     if mid == "900393":                                    # Shots on Target O/U (NOT 900394 'Shots')
         return _totals(mid, specifier, d, lines=_SHOT_LINES,
                        fmt=lambda s, ln: f"shots_{s}_{int(ln)}_5")
+    if mid == _CARD_MATCH_TOTAL_ID or mid in _CARD_UNSUPPORTED:
+        return _cards(mid, d)
     # --- BTTS / both halves ---------------------------------------------------------
     if mid == "29":
         if d in ("yes", "no"):

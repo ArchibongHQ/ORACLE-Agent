@@ -378,7 +378,12 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
     # census + candidate pool
     census: dict[str, Any] = {"fixtures": len(events), "banned": 0, "byStatus": {}, "errors": [],
                               "entries": 0, "priced": 0, "unshippable": {}, "noPartner": 0, "duplicate": 0,
-                              "underLegs": 0, "pivotLegs": 0, "gated": {}}
+                              "underLegs": 0, "pivotLegs": 0, "gated": {},
+                              # [2026-10-07 WS3 §3d] Markets that reached the claim table and got
+                              # none, by reason (claims.UncomputableCensus). Rolled up by key like
+                              # `unshippable`/`gated`; `run.py` keeps the full counts and the report
+                              # prints the non-zero top ten.
+                              "uncomputable": {}, "uncomputableTotal": 0}
     fixtures: list[dict] = []
     pool: list[dict] = []
     for ev, res in zip(events, results):
@@ -403,9 +408,17 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
                 census["unshippable"][k] = census["unshippable"].get(k, 0) + v
             for k, v in (c.get("gated") or {}).items():
                 census["gated"][k] = census["gated"].get(k, 0) + v
+            # [2026-10-07 WS3 §3d] claims.py refusals (UNCOMPUTABLE_SIGNALS sources).
+            # Fixture-level dicts arrive pre-filtered to non-zero buckets, so an
+            # all-zero fixture contributes nothing and the run-level table stays
+            # sorted by frequency for the report's top-ten panel.
+            for k, v in (c.get("uncomputable") or {}).items():
+                census["uncomputable"][k] = census["uncomputable"].get(k, 0) + v
+            census["uncomputableTotal"] += int(c.get("uncomputableTotal") or 0)
     census["shippable"] = sum(1 for c in pool if not c["gate_reasons"] and not c["is_under"])
     census["unshippable"] = dict(sorted(census["unshippable"].items()))
     census["gated"] = dict(sorted(census["gated"].items(), key=lambda kv: (-kv[1], kv[0])))
+    census["uncomputable"] = dict(sorted(census["uncomputable"].items(), key=lambda kv: (-kv[1], kv[0])))
 
     sel = selection.select_board(pool, ceiling=CEILING, max_per_league_family=MAX_PER_LEAGUE_FAMILY,
                                  ledger_n=ledger_n)
@@ -585,12 +598,19 @@ def census_line(c: dict) -> str:
     st = c.get("byStatus") or {}
     gated = c.get("gated") or {}
     top = ", ".join(f"{k}={v}" for k, v in list(gated.items())[:8])
+    # [2026-10-07 WS3 §3d] The report's top-ten uncomputable panel. The run-level
+    # dict arrives FREQUENCY-SORTED from the roll-up above, so the panel is a
+    # plain slice: re-sorting here could drift from the slate's engineMeta.census
+    # that the WS7 renderer reads the same first-ten from.
+    un = c.get("uncomputable") or {}
+    un_top = ", ".join(f"{k}={v}" for k, v in list(un.items())[:10])
     return (f"census: fixtures={c.get('fixtures')} analyzed={st.get('ANALYZED', 0)} banned={c.get('banned')} "
             f"errors={len(c.get('errors') or [])} entries={c.get('entries')} priced={c.get('priced')} "
             f"unshippable={sum((c.get('unshippable') or {}).values())} no_partner={c.get('noPartner')} "
             f"under={c.get('underLegs')} pivot={c.get('pivotLegs')} shippable={c.get('shippable')} "
             f"board={c.get('board')} money={c.get('money')} analyst={c.get('analyst', {}).get('status')} "
-            f"quarantined={c.get('audit', {}).get('quarantined')} vetoed_by[{top}]")
+            f"quarantined={c.get('audit', {}).get('quarantined')} vetoed_by[{top}] "
+            f"uncomputable={c.get('uncomputableTotal', 0)} uncomputable_top[{un_top}]")
 
 
 # ── CLI ───────────────────────────────────────────────────────────────────────

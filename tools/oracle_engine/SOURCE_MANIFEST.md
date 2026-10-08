@@ -32,19 +32,79 @@ manifest being updated):
 - evidence:            7b45775141fc38a5
 - gates_protocol:     914eb055424211ac
 - gates_policy:       f91ad0e095005130
-- pivot:              a22334393b5b2484
+- pivot:              bca710eaefff36f1
 - selection:          e7af7310b2227ac9
-- staking:            339ab2922ff24769
+- staking:            0f6d270bfa4cbe8d
 - report:             adaf8c9729ff0e9c
 - doctrine:           467e152a222891ad
 - shadow_fields:      08ddcf8a602f7623
 - analyst:             495e8b1dd14aaf95
 - audit:               17c8a57def6be632
-- market_map:          7bbd8ab25bed72dd
-- candidates:          d3df461610b0a355
-- run:                 1175aa4eb2ae5806
+- market_map:          f7c6fb9f731b0950
+- candidates:          c09a4fb5d802b8ab
+- run:                 8c72d88005eea22f
 
 Changelog (post-merge edits reflected above):
+- 2026-10-08 (AH ±2.5 ship/settle alignment). `market_map`, `pivot`, `staking`
+  hashes move; every other locked file is UNCHANGED. Evidence: the 2026-10-06
+  run SHIPPED AH Home (+2.5) and the settlement ledger could not grade it —
+  ship-ability and settle-ability must move together. Changes:
+  1. **`staking.AH_ABS_LINE_BY_DIGITS` gains `"250" → 2.5** (x100 because
+     `"25"` is already the 2.25 quarter line).
+  2. **`market_map._AH_ABS_OK` gains `2.5`**, so AH ±2.5 maps to
+     `ah_*_plus/minus250` instead of refusing. AH ±3.5 stays refused (stated
+     reason kept: admitting it is a behaviour change left for a golden-day
+     measurement).
+  3. **`pivot.rung_market_type`** — comment-only: the "2.5 would collide with
+     2.25" example is obsolete now that 2.5 has its own digit code; 2.75 is
+     the current no-code example.
+  The card-ladder de-vig defect (`market_fair` on nested ladders) is recorded
+  in `market_map`'s KNOWN LIMITS, not fixed here — it is gated
+  `UNSETTLEABLE_MARKET` so it never reaches a shipped row.
+- 2026-10-07 (WS3, census display). `run.py` hash moves; every other locked
+  file is UNCHANGED. `run.py` now rolls up `candidates.py`'s §3d
+  `uncomputable` census into `report["census"]["uncomputable_top"]`
+  (top-10 by reason, counted by `claims.UncomputableCensus`) so the report
+  can surface it — display-only, no selection logic touched.
+- 2026-10-07 (WS3, market translation layer). `market_map` and `candidates`
+  hashes move; every other locked file is UNCHANGED.
+  1. **`market_map.py` — 1X2 Home/Away now map (audit A6).** `home|1` and
+     `away|2` return `match_result` with the outcome on `side`; the
+     `match_result_is_favourite_leg:1` refusal is gone. The contract type is
+     team-`neutral` on purpose (TS `sideOfMarket` returns `"neutral"`, pinned by
+     `marketTypesContract.test.ts`), so the direction lives on the `MarketMap` and
+     in the claim, not in the contract row — the same shape `dnb_*`/`ah_*` already
+     use. Two bets, one type, two sides: `test_market_map` now pins
+     `SAME_ID_MULTI_OUTCOME` so that is a stated law rather than an accident.
+  2. **`market_map.py` — card markets.** id 800063 (Match Cards, full time) maps
+     the `N+` ladder onto `cards_over_N_5`; 800060-800062 (team cards) and
+     800064-800065 (half cards) are refused each with its OWN reason string,
+     because mapping a team's cards or a half's cards onto a match-total type
+     would name one bet as another.
+  3. **`candidates.py` — `claim_for` now forwards to the new `claims.py`**, which
+     owns the whole claim table (team totals, half totals, corners, cards,
+     either-half, HT/FT, `dc_12`, the unions) and is MODE-GATED: under
+     `ORACLE_SELECTION_MODE=legacy` it returns the pre-WS3 table, verified
+     byte-identical against `git show HEAD:candidates.py` over all 8,544
+     (type, side, line) combinations. The new module is deliberately NOT in the
+     lock list above — see the open item reported with WS3.
+  4. **`candidates.py` — `tally` no longer hands a new claim kind to the legacy
+     eight-block scorer, and the two hard gate reasons are stamped.**
+     `evidence.score_candidate` only knows `goals`/`btts`/`result`; given
+     anything else `_b_h2h` falls through to its result branch and
+     `_b_xg`/`_b_venue`/`_b_recent` fall through to their BTTS branch. Measured on
+     a fully-populated fixture, `corners_over_9_5` came back c=3 x=1 on exactly
+     those four blocks — a corners claim scored on a home/away win gap, enough to
+     clear G5 on votes about a different market. So the new families get a
+     neutral tally plus `UNCOMPUTABLE_SIGNALS` until WS4 supplies a scorer, and
+     every card leg gets `UNSETTLEABLE_MARKET` (no result source in this repo
+     carries a card count). Both are mode-gated, so the legacy board is
+     untouched.
+  5. **`candidates.py` — §3d census.** `build_fixture` publishes
+     `census["uncomputable"]` / `["uncomputableTotal"]`, counted by
+     `claims.UncomputableCensus`. `run.py` must roll these up by key (it already
+     does this for `unshippable`/`gated`); reported as an open item, not done
+     here, because `run.py` is WS5's file.
 - 2026-10-07 (WS2 review, four defects closed). `run` hash moves;
   `oracle_indep_run` (`run:` at the head of the list) is UNCHANGED, as is every
   other locked file. 1. **`run.py` now forwards `inputs.lakeBaselines` into

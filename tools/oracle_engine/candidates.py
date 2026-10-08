@@ -70,11 +70,13 @@ from datetime import datetime
 from typing import Any
 
 from . import oracle_indep_signals as sg
+from . import claims
 from .anchor import blend, model_weight
 from .calibrate import calibrate, k_for, k_source
 from .contract import load_market_types
 from .core import DevigInputError, devig_power, devig_shin
-from .evidence import btts_claim, goals_claim, result_claim, score_candidate
+from .directive import selection_mode
+from .evidence import score_candidate
 from .gates_policy import (
     HIGH_STAKES_ENV_DEFLATOR,
     apply_news_dqs,
@@ -102,6 +104,17 @@ GATES_CHECKED = ("under-ban", "S5-kickoff", "G1", "G2", "G3", "G4", "G5", "G6", 
 _COMBO_RE = re.compile(r"and_(over|under|btts)")
 _GOALS_TYPE = re.compile(r"^(over|under)(\d+)$")
 
+#: [2026-10-07 WS3] The selection mode, resolved ONCE at import.
+#:
+#: Read from the environment at import rather than per candidate because
+#: ``claims.claim_for`` reads it too, and a mode that could change mid-run would
+#: let one fixture's tally use the legacy table and the next fixture's use the
+#: directive one -- a board assembled from two vocabularies. The env var is a
+#: service setting changed by a restart, so caching it is correct; ``tests``
+#: that need the other mode pass ``mode=`` to ``claims.claim_for`` directly or
+#: set the var and re-import.
+_MODE: tuple[str] = (selection_mode()[0],)
+
 
 def _num(v: Any) -> float | None:
     if v is None or isinstance(v, bool):
@@ -127,32 +140,19 @@ def _line_of(mt: str) -> float | None:
 
 
 def claim_for(market_type: str, side: str | None, line: float | None) -> dict | None:
-    """The claim a leg needs to be true (evidence.py). None = no evidence analogue
-    (team / half totals, combos, goal bounds, corners, HT/FT...) -> neutral 0/0."""
-    mt = market_type
-    gl = _line_of(mt)
-    if gl is not None:
-        return goals_claim("over" if mt.startswith("over") else "under", gl)
-    if mt in ("btts_yes", "btts_no"):
-        return btts_claim(mt[5:])
-    if mt == "dc_1x":
-        return result_claim("home", "not_lose")
-    if mt == "dc_x2":
-        return result_claim("away", "not_lose")
-    if mt in ("dnb_home", "dnb_away"):
-        return result_claim(mt[4:], "win")
-    if mt == "match_result_draw":
-        return result_claim("draw", "win")
-    m = re.match(r"^ah_(home|away)_(plus|minus)(\d+)$", mt)
-    if m:
-        digits = m.group(3)
-        ln = int(digits) / 10 ** max(0, len(digits) - 1)
-        if m.group(2) == "minus":
-            ln = -ln
-        return result_claim(m.group(1), "not_lose" if ln >= 0.5 else "win")
-    if mt == "match_result" and side in ("home", "away"):
-        return result_claim(side, "win")
-    return None
+    """The claim a leg needs to be true. None = no evidence analogue -> neutral 0/0.
+
+    [2026-10-07 WS3 §3b] The TABLE moved to :mod:`tools.oracle_engine.claims`,
+    which adds the families the audit found unreachable (defect A4): team totals,
+    half totals, corners, cards, either-half, HT/FT, ``dc_12`` and the union
+    markets. It is mode-gated, so ``ORACLE_SELECTION_MODE=legacy`` returns exactly
+    what this function returned before (plan §6 criterion 7) and the rollback board
+    is byte-for-byte unchanged.
+
+    This wrapper stays because it is the name every existing caller and test
+    imports; the behaviour it forwards to is now stated in one place.
+    """
+    return claims.claim_for(market_type, side, line)
 
 
 def market_fair(market: dict, desc: str) -> dict | None:
@@ -438,7 +438,19 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
     ``analysis`` is ``analyze_fixture(ev, now, keep_vetoed=True)``. Candidates
     include Under legs (``is_under=True``, never ship) and pivot rungs."""
     census: dict[str, Any] = {"entries": 0, "unshippable": {}, "no_partner": 0, "duplicate": 0,
-                              "priced": 0, "under": 0, "pivot": 0}
+                              "priced": 0, "under": 0, "pivot": 0,
+                              # [2026-10-07 WS3 §3d] The uncomputable census. Kept as
+                              # a plain {reason: count} dict (not an
+                              # `UncomputableCensus` object) because `run.py`
+                              # roll-ups this dict by key and the slate schema
+                              # serialises it; the counting logic itself lives in
+                              # `claims.UncomputableCensus`.
+                              "uncomputable": {}}
+    # [WS3 §3d] One census per fixture, folded into the dict above at the end.
+    # Held separately so `claim_for` can be called with it (it is the function
+    # that learns a market type has no claim) without threading the dict through
+    # the pricing loop.
+    uncomputable = claims.UncomputableCensus()
     news = news_for(ev, news_by_team)
     ev_n = {**ev, "newsIntel": news}
     ev_e, plaus = screened_event(ev_n)
@@ -511,6 +523,27 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
     def tally(claim: dict | None) -> dict:
         if claim is None:
             return {"claim": None, "c": 0, "x": 0, "greenFlagScore": 0, "blocks": []}
+        # [2026-10-07 WS3 §3b] The legacy eight-block tally knows three claim
+        # kinds. Handed anything else it does NOT abstain -- `_b_h2h` falls
+        # through to its RESULT branch and `_b_xg`/`_b_venue`/`_b_recent` fall
+        # through to their BTTS branch, so a `corners(side, 9.5)` claim is scored
+        # on a home/away win gap and a minimum goals-for figure. Measured on a
+        # fully-populated fixture: `corners_over_9_5`, `cards_over_4_5`,
+        # `team_home_over15`, `fh_over05`, `home_or_over25` and `dc_12` all came
+        # back c=3 x=1 on those four blocks -- enough to clear G5 on votes about
+        # a completely different market. That is the exact fabrication the
+        # directive programme exists to remove (audit A4's mirror image: not
+        # "no tally", but a WRONG one).
+        #
+        # So the claim is recorded -- the census, the report and WS4's
+        # `signal_families` all need to see it -- but the tally is neutral until
+        # WS4 supplies a scorer that understands the family, and the candidate is
+        # stamped UNCOMPUTABLE_SIGNALS so it cannot ship meanwhile. Mode-gated:
+        # under `legacy` `claim_for` only ever returns the three kinds this
+        # function can score, so the legacy path is untouched by construction.
+        if claims.needs_signal_families(claim):
+            return {"claim": claim, "c": 0, "x": 0, "greenFlagScore": 0,
+                    "blocks": [], "uncomputable": claims.UNCOMPUTABLE_SIGNALS}
         k = tuple(sorted(claim.items()))
         if k not in tally_cache:
             # [2026-10-04] Lambdas threaded for the doctrine block's A5 residual.
@@ -552,6 +585,15 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
         nonlocal ctx
         reasons = policy_gate_reasons(c, now)
         mt = c["market_type"]
+        # [2026-10-07 WS3 §3b/§3c] The two hard rules WS3 owns, checked BEFORE the
+        # policy gates so the reason a leg is dead is the first thing on the row.
+        # Both are mode-gated because they did not exist before WS3 and adding
+        # them unconditionally would change the legacy board (plan §6 criterion 7).
+        if _MODE[0] == "directive":
+            if c["tally"].get("uncomputable"):
+                reasons.append(claims.UNCOMPUTABLE_SIGNALS)
+            if claims.settle_gate_reason(mt):
+                reasons.append(claims.UNSETTLEABLE_MARKET)
         if protocol.get("bttsBanned") and mt.startswith("btts_"):
             reasons.append("VL-7 BTTS banned (protocol)")
         if protocol.get("combosBanned") and _COMBO_RE.search(mt):
@@ -627,7 +669,12 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
         # double-discounted) policy. Phase 4 changes the PROBABILITY; the
         # staking curve consumes it.
         p_ship = calibrate(p_blend, fair["q"], mt)
-        claim = claim_for(mt, mm.side, mm.line)
+        # [2026-10-07 WS3 §3b/§3d] The census rides this call: it is the only
+        # place that learns "this contract type has no claim". Under `legacy`
+        # `claims.claim_for` never touches the census, so the legacy census is
+        # unchanged (it keeps counting through `unshippable`, which is what it
+        # always counted).
+        claim = claims.claim_for(mt, mm.side, mm.line, census=uncomputable)
         t = tally(claim)
         is_under = bool(load_market_types()[mt].get("underLeg")) or mt.startswith("under")
         c = {"fixture_id": fid, "market_type": mt, "label": load_market_types()[mt]["label"],
@@ -735,6 +782,14 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
         for r in c["gate_reasons"]:
             k = _short_reason(r)
             census.setdefault("gated", {})[k] = census.setdefault("gated", {}).get(k, 0) + 1
+
+    # [2026-10-07 WS3 §3d] Publish the census: every market type that reached the
+    # claim table and got nothing, with the reason. `run.py` rolls this up by key
+    # and the report shows the top ten. Only non-zero buckets are published --
+    # the empty ones live in `claims.CENSUS_REASONS` and are a constant, and a
+    # fixture-level dict padded with zeros would be noise on every one of 162 rows.
+    census["uncomputable"] = {r: n for r, n in uncomputable.counts().items() if n}
+    census["uncomputableTotal"] = uncomputable.total()
 
     fx = {
         "eventId": fid, "home": home, "away": away, "league": league, "kickoffUtc": kickoff,
