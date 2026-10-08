@@ -1,9 +1,9 @@
-# NEXT — 2026-10-07: DIRECTIVE ALIGNMENT (pattern-first, value-filtered) — PLANNED, NOT IMPLEMENTED
+# NEXT — 2026-10-08: DIRECTIVE ALIGNMENT (pattern-first, value-filtered) — WS0–WS3 DONE, WS4+ PENDING
 
 Plan (implementation-ready, written for an offline coding LLM): `docs/plans/ORACLE_DIRECTIVE_ALIGNMENT_PLAN_2026-10-07.md`.
-Audit found the live Python engine EV-first and pattern-blind: model weight crushed to 9–15% before edge (`anchor.py`), G1 15pp divergence veto, EV-ranked crown, no tally for corners/half/team-total/union, 1X2 home/away unmapped, Banker EV −0.5% (3 −EV picks on 10-06), HTML reasoning blank on 11/11 picks, results tally settles the TS display slate not the delivered board.
-Owner decisions D1–D6: §4.7 shrink + empirical/model agreement check; Unders never ship → AH −1/−0.5/+0.5/+1 on the strong side; one G1–G7 gate set; pattern-first ranking (families → p → edge → odds → DQ); DQ adapted to SportyBet-only; ALL legacy vetoes removed (SUSPENDED, tail, news, policy G1–G7, VL bans, league cap) → risks only.
-**Next action:** WS0 baseline on a fresh `feature/directive-pattern-first` branch after merging `fix/python-lam-dc-h` (70563fb NameError fix).
+**Read its §10 (Implementation Status / Session Handoff) before doing anything** — it records the landed commits (`083c5df` WS3 translation layer + AH ±2.5 ship/settle, `d4a93f1` runtime caption/slipPolicy, `04d7ed6` STE fixture, `27ce785` GBM ground truth), the verified-green state (pytest tools 3052 passed; turbo typecheck/test/lint/build green), the ordered todo list (§10.4: WS4 `signal_families.py` → WS5 → WS6 → WS7+D10 → WS8 → WS9 + D8/D9 remainders), out-of-scope findings (§10.5), reference implementations (§10.6), and the next-session kickoff prompt (§10.7).
+Branch: `feature/directive-pattern-first`. Owner decisions D1–D6 in plan §2 (plus D7 senior boost, D8 claims lift, D9 contract gaps, D10 interactive report — all written into §2). Owner rejected 2026-10-07/08 sidecars as golden.
+**Next action:** start at plan §10.4 WS4 (`tools/oracle_engine/signal_families.py`), one commit per WS, §7 verification after each; never push `main`.
 
 ---
 
