@@ -33,7 +33,8 @@ from typing import Any, Callable
 from .core import devig_power
 from .staking import AH_ABS_LINE_BY_DIGITS
 from .evidence import (contradiction_veto, meets_corroboration, rank_multiplier,
-                       result_claim, score_candidate)
+                       result_claim)
+from .signal_families import score_tally
 
 # --- constants (TS selectionV3.ts PIVOT_*) ------------------------------------
 PIVOT_TRIGGER_MIN_P_UNDER25 = 0.58
@@ -162,14 +163,22 @@ def compute_strength_score(components: list[dict]) -> dict:
 
 
 def tally_side(ev: dict, lam_h: float | None = None, lam_a: float | None = None,
-               lam_dc_h: float | None = None) -> dict:
-    """The side the green-flag tally favours: higher net (C'-X') on a plain win
-    claim. Equal nets -> 'both' (no tally lean). ``lam_h``/``lam_a`` as in
-    ``evaluate_rung`` (same tally the rungs are gated on)."""
-    h = score_candidate(ev, result_claim("home", "win"), lam_h=lam_h, lam_a=lam_a,
-                        lam_dc_h=lam_dc_h)
-    a = score_candidate(ev, result_claim("away", "win"), lam_h=lam_h, lam_a=lam_a,
-                        lam_dc_h=lam_dc_h)
+               lam_dc_h: float | None = None, *, mu_team: float | None = None,
+               league_corners_mu: float | None = None) -> dict:
+    """The side the tally favours: higher net (c − x) on a plain win claim.
+    Equal nets -> 'both' (no tally lean). ``lam_h``/``lam_a`` as in
+    ``evaluate_rung`` (same tally the rungs are gated on).
+
+    [2026-10-08 WS4 §6] Goes through ``score_tally``: directive mode reads
+    F1-F10, legacy the pre-WS4 eight blocks — so the side agreement the D2
+    pivot requires is decided by the same engine a candidate row is, never
+    by two vocabularies in one decision."""
+    h = score_tally(ev, result_claim("home", "win"), lam_h=lam_h, lam_a=lam_a,
+                    lam_dc_h=lam_dc_h, mu_team=mu_team,
+                    league_corners_mu=league_corners_mu)
+    a = score_tally(ev, result_claim("away", "win"), lam_h=lam_h, lam_a=lam_a,
+                    lam_dc_h=lam_dc_h, mu_team=mu_team,
+                    league_corners_mu=league_corners_mu)
     nh, na = h["c"] - h["x"], a["c"] - a["x"]
     side = "home" if nh > na else "away" if na > nh else "both"
     return {"side": side, "home_net": nh, "away_net": na}
@@ -234,14 +243,16 @@ def _odds_floor(line: float) -> float:
 def evaluate_rung(rung: dict, ev: dict, p_cover: PCover,
                   model_weight: float = PIVOT_MAX_MODEL_WEIGHT, *,
                   lam_h: float | None = None, lam_a: float | None = None,
-                  lam_dc_h: float | None = None) -> dict:
+                  lam_dc_h: float | None = None,
+                  mu_team: float | None = None,
+                  league_corners_mu: float | None = None) -> dict:
     """Price, gate and score one rung. Returns the rung dict extended with the
     numbers and ``reasons`` (empty => it passes every bar).
 
-    [2026-10-04] ``lam_h``/``lam_a`` are the fixture's lambdas, passed to
-    ``score_candidate`` so the rung is gated on the SAME tally ``build_fixture``
-    displays for it (the doctrine block's residual needs them; without them it
-    abstains and C' can differ by one from the row's shown tally)."""
+    [2026-10-04] ``lam_h``/``lam_a`` are the fixture's lambdas, passed to the
+    tally so the rung is gated on the SAME tally ``build_fixture`` displays
+    for it. [2026-10-08 WS4] the tally itself comes from ``score_tally`` —
+    directive mode reads F1-F10 families, legacy the eight blocks."""
     side, line, odds, partner = rung["side"], rung["line"], rung["odds"], rung["partner_odds"]
     w = max(0.0, min(PIVOT_MAX_MODEL_WEIGHT, model_weight))
     q = devig_power([odds, partner])[0]
@@ -253,7 +264,8 @@ def evaluate_rung(rung: dict, ev: dict, p_cover: PCover,
     p_win, p_loss = p_ship * (1.0 - pp), (1.0 - p_ship) * (1.0 - pp)
     ev_ship = push_aware_ev(p_win, pp, odds)
     claim = result_claim(side, "not_lose" if line >= 0.5 else "win")
-    t = score_candidate(ev, claim, lam_h=lam_h, lam_a=lam_a, lam_dc_h=lam_dc_h)
+    t = score_tally(ev, claim, lam_h=lam_h, lam_a=lam_a, lam_dc_h=lam_dc_h,
+                    mu_team=mu_team, league_corners_mu=league_corners_mu)
     reasons = []
     floor = _odds_floor(line)
     if not (floor <= odds <= VALUE_MAX_ODDS):
@@ -297,7 +309,9 @@ def plan_under_pivot(ev: dict, trigger: dict, strength_components: list[dict],
                      ah_ladder: dict | None, p_cover: PCover, dnb: dict | None = None,
                      model_weight: float = PIVOT_MAX_MODEL_WEIGHT, *,
                      lam_h: float | None = None, lam_a: float | None = None,
-                     lam_dc_h: float | None = None) -> dict | None:
+                     lam_dc_h: float | None = None,
+                     mu_team: float | None = None,
+                     league_corners_mu: float | None = None) -> dict | None:
     """Trigger -> side (tally AND strength) -> offered ladder -> bars -> best
     rank_key. None when the trigger does not fire; otherwise a decision dict
     with ``winner`` (or None + ``no_pick_reason``) and every ``ranked`` rung."""
@@ -305,7 +319,8 @@ def plan_under_pivot(ev: dict, trigger: dict, strength_components: list[dict],
     if clause is None:
         return None
     strength = compute_strength_score(strength_components)
-    tally = tally_side(ev, lam_h, lam_a, lam_dc_h)
+    tally = tally_side(ev, lam_h, lam_a, lam_dc_h, mu_team=mu_team,
+                       league_corners_mu=league_corners_mu)
     base = {"clause": clause, "strength": strength, "tally": tally, "side": None,
             "ranked": [], "winner": None, "no_pick_reason": None}
     if not strength["sufficient"]:
@@ -317,7 +332,8 @@ def plan_under_pivot(ev: dict, trigger: dict, strength_components: list[dict],
                 f"({strength['score']:+.2f}), tally={tally['side']} - no pivot"}
     side = strength["side"]
     ranked = [evaluate_rung(r, ev, p_cover, model_weight, lam_h=lam_h, lam_a=lam_a,
-                          lam_dc_h=lam_dc_h)
+                            lam_dc_h=lam_dc_h, mu_team=mu_team,
+                            league_corners_mu=league_corners_mu)
               for r in ah_pivot_rungs(side, ah_ladder, dnb)]
     ranked.sort(key=lambda r: (bool(r["reasons"]), -r["rank_key"], r["odds"]))
     winner = ranked[0] if ranked and not ranked[0]["reasons"] else None
@@ -334,12 +350,15 @@ def build_under_pivot_candidates(ev: dict, trigger: dict, strength_components: l
                                  model_weight: float = PIVOT_MAX_MODEL_WEIGHT, *,
                                  lam_h: float | None = None,
                                  lam_a: float | None = None,
-                                 lam_dc_h: float | None = None) -> list[dict]:
+                                 lam_dc_h: float | None = None,
+                                 mu_team: float | None = None,
+                                 league_corners_mu: float | None = None) -> list[dict]:
     """[] or [one pivot pick]. The pick is flagged ``stake_pct`` 0.25
     (pivot ledger n < 50; staking.py owns the switch). ``lam_h``/``lam_a``:
     see ``evaluate_rung``."""
     d = plan_under_pivot(ev, trigger, strength_components, ah_ladder, p_cover, dnb, model_weight,
-                         lam_h=lam_h, lam_a=lam_a, lam_dc_h=lam_dc_h)
+                         lam_h=lam_h, lam_a=lam_a, lam_dc_h=lam_dc_h,
+                         mu_team=mu_team, league_corners_mu=league_corners_mu)
     if not d or d["winner"] is None:
         return []
     w = {k: v for k, v in d["winner"].items() if k != "reasons"}

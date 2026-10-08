@@ -46,11 +46,16 @@ def test_the_lambdas_actually_move_the_home_tally():
 
 
 def test_evaluate_rung_scores_with_the_lambdas_it_is_given():
+    # [2026-10-08 WS4] The expectation goes through `score_tally` — the same
+    # dispatcher `evaluate_rung` uses — not `evidence.score_candidate`
+    # directly: in directive mode the rung is gated on F1-F10, and comparing
+    # it against the legacy eight blocks would assert the two engines agree
+    # when the whole point of WS4 is that only one of them is asked.
     rungs = P.ah_pivot_rungs("home", LA_ROCHE_LADDER)
     assert rungs
     for rung in rungs:
         r = P.evaluate_rung(rung, la_roche(), _p_cover(2.0, 0.55), **LAM)
-        t = E.score_candidate(la_roche(), r["claim"], **LAM)
+        t = P.score_tally(la_roche(), r["claim"], **LAM)
         assert (r["c"], r["x"]) == (t["c"], t["x"]), rung
 
 
@@ -61,17 +66,17 @@ def test_pivot_pick_tally_matches_the_lambda_tally():
                                            LA_ROCHE_LADDER, _p_cover(2.0, 0.55), **LAM)
     assert len(picks) == 1
     pick = picks[0]
-    t = E.score_candidate(la_roche(), pick["claim"], **LAM)
+    t = P.score_tally(la_roche(), pick["claim"], **LAM)
     assert (pick["c"], pick["x"]) == (t["c"], t["x"])
 
 
 def test_pivot_without_lambdas_keeps_its_old_tally():
-    """Lambdas are optional: a caller that passes none gets the 8-signal tally
-    it always had (doctrine abstains)."""
+    """Lambdas are optional: a caller that passes none gets the same tally a
+    lambda-less direct call returns (mode's own engine, doctrine abstains)."""
     picks = P.build_under_pivot_candidates(la_roche(), TRIGGER, HOME_STRONG,
                                            LA_ROCHE_LADDER, _p_cover(2.0, 0.55))
     assert picks
-    t = E.score_candidate(la_roche(), picks[0]["claim"])
+    t = P.score_tally(la_roche(), picks[0]["claim"])
     assert (picks[0]["c"], picks[0]["x"]) == (t["c"], t["x"])
 
 
@@ -117,17 +122,23 @@ def _analysis() -> dict:
 
 
 def test_build_fixture_threads_the_model_lambdas_into_every_tally(monkeypatch):
-    """Every `score_candidate` call `build_fixture` makes — the candidate tally
-    AND the pivot path — carries the model's lambdas."""
+    """Every `score_tally` call `build_fixture` makes — the candidate tally
+    AND the pivot path — carries the model's lambdas.
+
+    [2026-10-08 WS4] The spy moved from `score_candidate` to `score_tally`:
+    directive mode dispatches through the families, and a spy on the legacy
+    eight-block scorer would see ZERO calls while the assertion below passed
+    vacuously on the name it used to patch. The claim (same lambdas, every
+    tally) is unchanged; only the callee's name is."""
     seen: list[tuple] = []
-    real = E.score_candidate
+    real = C.score_tally
 
     def spy(ev, claim, **kw):
         seen.append((claim.get("kind"), kw.get("lam_h"), kw.get("lam_a")))
         return real(ev, claim, **kw)
 
-    monkeypatch.setattr(C, "score_candidate", spy)
-    monkeypatch.setattr(P, "score_candidate", spy)
+    monkeypatch.setattr(C, "score_tally", spy)
+    monkeypatch.setattr(P, "score_tally", spy)
     C.build_fixture(_event(), _analysis(), now=datetime(2026, 10, 4, 9, 0))
     assert seen, "build_fixture made no tally calls"
     missing = [s for s in seen if (s[1], s[2]) != (LAM["lam_h"], LAM["lam_a"])]

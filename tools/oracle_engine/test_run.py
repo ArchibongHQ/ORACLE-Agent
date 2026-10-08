@@ -96,10 +96,17 @@ def test_golden_uncomputable_census_and_top10_panel(golden_run):
     assert set(un) <= set(claims.CENSUS_REASONS)
     # frequency first, name on ties -- the exact key the roll-up sorted with
     assert list(un) == sorted(un, key=lambda k: (-un[k], k))
-    # §6 criterion 2: the directive hard rules are greppable in `gated` today --
-    # UNCOMPUTABLE_SIGNALS from the neutral-tally interlock (corners/cards/half
-    # claims until WS4 scores them) and UNSETTLEABLE_MARKET from cards (WS3c).
-    assert c["gated"].get("UNCOMPUTABLE_SIGNALS", 0) > 0
+    # §6 criterion 2: the directive hard rules are greppable in `gated` -- and
+    # which of them appear CHANGED with WS4 (2026-10-08). The neutral-tally
+    # interlock stamped UNCOMPUTABLE_SIGNALS on corners/cards/half claims "until
+    # WS4 scores them" (plan §10.4); WS4's score_families now votes all ten
+    # families on every claim kind the directive table yields, so the stamp is
+    # gone from the directive board -- 0, asserted rather than dropped, because
+    # a regression that reintroduces it (a claim kind losing its scorer) must
+    # fail loudly here, not silently. UNSETTLEABLE_MARKET is unchanged: cards
+    # have no result source (WS3c), and WS4 scoring them changes nothing about
+    # that hard rule.
+    assert c["gated"].get("UNCOMPUTABLE_SIGNALS", 0) == 0
     assert c["gated"].get("UNSETTLEABLE_MARKET", 0) > 0
     panels = [ln for ln in out_text.splitlines() if ln.startswith("census: ")]
     assert panels, "census_line did not print"

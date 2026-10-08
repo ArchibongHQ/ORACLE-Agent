@@ -76,7 +76,7 @@ from .calibrate import calibrate, k_for, k_source
 from .contract import load_market_types
 from .core import DevigInputError, devig_power, devig_shin
 from .directive import selection_mode
-from .evidence import score_candidate
+from .signal_families import score_tally
 from .gates_policy import (
     HIGH_STAKES_ENV_DEFLATOR,
     apply_news_dqs,
@@ -87,7 +87,7 @@ from .gates_policy import (
 from .manual_method_layer import H2HRecord, ManualMethodInput, classify_fixture
 from .gates_protocol import compute_dqs, evaluate_protocol_gates, screen_match_details
 from .market_map import _canon, map_market, winning_id
-from .oracle_indep_model import hcp2
+from .oracle_indep_model import CORNER_MU, hcp2
 from .oracle_indep_run import _dc12_case
 from .pivot import build_under_pivot_candidates
 from .selection import passes_track
@@ -523,34 +523,29 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
     def tally(claim: dict | None) -> dict:
         if claim is None:
             return {"claim": None, "c": 0, "x": 0, "greenFlagScore": 0, "blocks": []}
-        # [2026-10-07 WS3 §3b] The legacy eight-block tally knows three claim
-        # kinds. Handed anything else it does NOT abstain -- `_b_h2h` falls
-        # through to its RESULT branch and `_b_xg`/`_b_venue`/`_b_recent` fall
-        # through to their BTTS branch, so a `corners(side, 9.5)` claim is scored
-        # on a home/away win gap and a minimum goals-for figure. Measured on a
-        # fully-populated fixture: `corners_over_9_5`, `cards_over_4_5`,
-        # `team_home_over15`, `fh_over05`, `home_or_over25` and `dc_12` all came
-        # back c=3 x=1 on those four blocks -- enough to clear G5 on votes about
-        # a completely different market. That is the exact fabrication the
-        # directive programme exists to remove (audit A4's mirror image: not
-        # "no tally", but a WRONG one).
-        #
-        # So the claim is recorded -- the census, the report and WS4's
-        # `signal_families` all need to see it -- but the tally is neutral until
-        # WS4 supplies a scorer that understands the family, and the candidate is
-        # stamped UNCOMPUTABLE_SIGNALS so it cannot ship meanwhile. Mode-gated:
-        # under `legacy` `claim_for` only ever returns the three kinds this
-        # function can score, so the legacy path is untouched by construction.
-        if claims.needs_signal_families(claim):
-            return {"claim": claim, "c": 0, "x": 0, "greenFlagScore": 0,
-                    "blocks": [], "uncomputable": claims.UNCOMPUTABLE_SIGNALS}
-        k = tuple(sorted(claim.items()))
+        # [2026-10-08 WS4 §6] THE tally dispatcher. Directive mode scores the
+        # claim with the ten signal families (F1-F10) — the neutral-tally +
+        # UNCOMPUTABLE_SIGNALS interlock this replaces was explicitly
+        # temporary ("until WS4 scores them", plan §10.4) and retires here:
+        # every claim kind the directive table yields now has a scorer.
+        # Legacy mode is untouched by construction: `claim_for` under
+        # `ORACLE_SELECTION_MODE=legacy` only ever returns the three kinds
+        # `evidence.score_candidate` has always scored, so the rollback board
+        # is byte-for-byte unchanged (plan §6 criterion 7). The mode is read
+        # per call — the same `selection_mode()` `claims.claim_for` reads, so
+        # a claim and its tally can never be resolved from different modes
+        # within one fixture. Cache key includes the mode for the same reason.
+        k = (selection_mode()[0],) + tuple(sorted(claim.items()))
         if k not in tally_cache:
-            # [2026-10-04] Lambdas threaded for the doctrine block's A5 residual.
-            # Without them the block abstains (see evidence._b_doctrine).
-            tally_cache[k] = score_candidate(
-                ev_e, claim, lam_h=model.get("lh"), lam_a=model.get("la"),
-                lam_dc_h=model.get("lam_dc_h")
+            tally_cache[k] = score_tally(
+                ev_e, claim,
+                lam_h=model.get("lh"), lam_a=model.get("la"),
+                lam_dc_h=model.get("lam_dc_h"),
+                # mu_team rides the directive lambda block when the analysis
+                # produced one; otherwise score_tally derives it from the
+                # event's stamped leagueGoalsMu (same arithmetic, no lake).
+                mu_team=(model.get("directiveLambda") or {}).get("muTeam"),
+                league_corners_mu=CORNER_MU,
             )
         return tally_cache[k]
 
@@ -736,7 +731,14 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
         # [2026-10-04] Same lambdas as `tally()`, so a pivot rung is gated on
         # the tally it displays (pivot.evaluate_rung).
         lam = {"lam_h": model.get("lh"), "lam_a": model.get("la"),
-               "lam_dc_h": model.get("lam_dc_h")}
+               "lam_dc_h": model.get("lam_dc_h"),
+               # [2026-10-08 WS4] The pivot's rung gate and side agreement run
+               # through `score_tally` now, so they take the SAME mu_team /
+               # league_corners_mu the row tally does — two engines agreeing on
+               # a side but disagreeing on the league prior would be the split
+               # vocabulary this whole programme removes.
+               "mu_team": (model.get("directiveLambda") or {}).get("muTeam"),
+               "league_corners_mu": CORNER_MU}
         pivot_decision = plan_under_pivot({**ev_e, "dqs": dqs}, trigger, comps, ladder, p_cover, dnb, wp, **lam)
         for pc in build_under_pivot_candidates({**ev_e, "dqs": dqs}, trigger, comps, ladder, p_cover, dnb, wp,
                                                **lam):

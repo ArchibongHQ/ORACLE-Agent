@@ -32,7 +32,7 @@ manifest being updated):
 - evidence:            7b45775141fc38a5
 - gates_protocol:     914eb055424211ac
 - gates_policy:       f91ad0e095005130
-- pivot:              bca710eaefff36f1
+- pivot:              4f8e6666470d808a
 - selection:          e7af7310b2227ac9
 - staking:            0f6d270bfa4cbe8d
 - report:             adaf8c9729ff0e9c
@@ -41,10 +41,28 @@ manifest being updated):
 - analyst:             495e8b1dd14aaf95
 - audit:               17c8a57def6be632
 - market_map:          f7c6fb9f731b0950
-- candidates:          c09a4fb5d802b8ab
+- candidates:          4ad0974cd3003756
 - run:                 8c72d88005eea22f
 
 Changelog (post-merge edits reflected above):
+- 2026-10-08 (WS4, ten signal families). `pivot` and `candidates` hashes move;
+  every other locked file is UNCHANGED.
+  1. **`signal_families.py` NEW (not in the lock list above).** The ten
+     independent signal families F1–F10 (plan §6): one vote per family,
+     `p_f >= 0.60 → +1`, `p_f <= 0.40 → −1`, else 0; k=4 shrink on every team
+     rate before use; numeric evidence strings on every non-abstain row; F7
+     votes honestly with the tie-breaker subtraction left to WS5's G5 gate.
+  2. **`candidates.py` — `tally` now dispatches through
+     `signal_families.score_tally`.** The neutral-tally +
+     `UNCOMPUTABLE_SIGNALS` interlock this replaces was explicitly temporary
+     ("until WS4 scores them", plan §10.4); every claim kind the directive
+     table yields now has a scorer. Legacy mode is untouched by construction:
+     `claim_for` under `ORACLE_SELECTION_MODE=legacy` only ever returns the
+     three kinds `evidence.score_candidate` has always scored, so the legacy
+     board is byte-for-byte unchanged (plan §6 criterion 7).
+  3. **`pivot.py` — `tally_side`/`evaluate_rung` forward `mu_team` and
+     `league_corners_mu` into the family tally** so the pivot path reads the
+     same scorer as the candidate path.
 - 2026-10-08 (AH ±2.5 ship/settle alignment). `market_map`, `pivot`, `staking`
   hashes move; every other locked file is UNCHANGED. Evidence: the 2026-10-06
   run SHIPPED AH Home (+2.5) and the settlement ledger could not grade it —

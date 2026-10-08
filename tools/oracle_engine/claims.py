@@ -457,9 +457,10 @@ UNSETTLEABLE_FAMILIES = ("cards",)
 #: ``evidence.score_candidate`` only knows how to vote three kinds. Anything else
 #: reaching it today falls through ``_b_h2h`` into the RESULT branch, where a
 #: corners claim is scored on a home/away win gap -- a vote about a different
-#: market. WS4 replaces the consumer with ``signal_families.score_families``;
-#: until then this set is the honest statement of what the legacy tally may be
-#: asked about, and ``candidates.tally`` must not pass the rest to it.
+#: market. WS4's ``signal_families.score_families`` is that consumer (wired in
+#: ``candidates.tally``); the neutral-tally path in ``score_tally`` keeps the
+#: honest statement for any caller that still reaches the legacy scorer with
+#: a non-legacy kind.
 LEGACY_SCORED_KINDS = frozenset({"goals", "btts", "result"})
 
 
