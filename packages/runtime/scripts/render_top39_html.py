@@ -4351,7 +4351,7 @@ def main():
             + roi_30
             + f'<div class="kpi">{clv_line}</div>'
             '<div class="tblwrap"><table><thead><tr><th>Fixture</th><th>Market</th>'
-            '<th>Odds</th><th>Claimed p</th><th>Score</th><th>Outcome</th>'
+            '<th>Odds</th><th>Claimed probability</th><th>Score</th><th>Outcome</th>'
             '<th>P&amp;L</th><th>CLV</th></tr></thead>'
             f'<tbody>{yrows_html}</tbody></table></div></section>'
         )
@@ -4404,12 +4404,12 @@ def main():
             '<section id="calibration" class="section">'
             f'<h2>Calibration — claimed vs realised ({esc(window_start)} → '
             f'{esc(prev or "—")})</h2>'
-            '<p class="section-note">Claimed p is the probability the row shipped; realised '
-            'is the settled win-rate over the same rows. A cell below n = '
-            f'{MIN_CALIB_N} is marked insufficient rather than published as a verdict. '
-            'The acceptance target is a gap of 3pp or less per family.</p>'
-            '<div class="tblwrap"><table><thead><tr><th>Family</th><th>n</th>'
-            '<th>Claimed p</th><th>Realised</th><th>Gap</th><th>Status</th></tr></thead>'
+            '<p class="section-note">Claimed probability is the chance the row shipped. '
+            'Realised is the settled hit rate over the same rows. We mark a family below '
+            f'{MIN_CALIB_N} matches insufficient rather than publish it as a verdict. '
+            'The target is a gap of 3 percentage points or less per family.</p>'
+            '<div class="tblwrap"><table><thead><tr><th>Family</th><th data-ste="data">n</th>'
+            '<th>Claimed probability</th><th>Realised</th><th>Gap</th><th>Status</th></tr></thead>'
             f'<tbody>{crows}</tbody></table></div></section>'
         )
     else:
