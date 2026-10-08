@@ -57,6 +57,10 @@ that settles exactly what was delivered and measures whether the directive's edg
 | D5 Data score | Directive deductions **adapted to Oracle's sources**: single-bookmaker −0.10 only when no second price exists; proxy xG = half-missing (−0.075); baseline needs ≥ 10 matches/team (not 20); line shopping shown as "SportyBet only (bookable)". |
 
 | D6 No pre-filtering | **Remove all legacy gating** (owner, 2026-10-07): every fixture is analysed and every priceable market is scored. SUSPENDED notes, tail-without-real-xG block, half-DC/DNB note, news-conflict veto, old policy G1–G7, VL-1/VL-7 protocol bans, O1–O3 overrides, skew-tighten, league-family cap, S5 60-min lead and the fixture pre-gates `NO_GRANULAR` / thin data are **no longer vetoes** — each becomes a visible `risks` line (and, where it is a data gap, a DQ deduction). The ONLY things that stop a pick: directive G1–G7, Under-never-ships (→ AH pivot), betting closed (kickoff ≤ 10 min away or started — physically unbookable), and markets the engine cannot compute or settle (`UNCOMPUTABLE_SIGNALS`, `UNSETTLEABLE_MARKET`). |
+| D7 Senior priority (asked 2026-10-07, weighted) | **All fixtures are still analysed** (D6 unchanged); this is selection only. The pattern-first key becomes `(−(c + boost), −p_ship, −edge, −odds, −dq)` with `boost = SENIOR_PRIORITY_BOOST = 2` for **senior men's** fixtures and 0 for women's / youth / junior / reserve (markers: `_WOMEN_YOUTH` **plus `U18`–`U23` / `Under NN`** — the current regex misses age-band sides). Only an overwhelming high-variance pattern (e.g. 8 families vs 3) outranks a senior fixture. The boost NEVER touches gates: G5 always counts real corroborating families. |
+| D8 Claims lift (owner Q6) | `sh_dc_*`, team `gb_*` and `bh_under15_*` are **no longer refused a claim**; §3b's refusal row keeps only `shots_*`, `*_to_qualify` and `*_and_over25`. `bh_*` additionally needs a grading rule (`FH < 1.5 AND SH < 1.5`) in `tools/settlement/grading.py` plus F9 family inputs. Until WS4 lands, the interlock stands: neutral tally, `UNCOMPUTABLE_SIGNALS` visible in the census — never silent. The census buckets stay in `CENSUS_REASONS` (zero rows are the point). **Implementation note (2026-10-07):** today these types never *reach* the claim table — `oracle_indep_markets.SUPPORTED_IDS` excludes the `gb`/`bh`/`shots`/`to_qualify` ids, and half-DC books `63`/`85` are dropped at the Shin de-vig (`DevigInputError`, their three outcomes overlap so implieds sum ≈ 2.1) — so `census.uncomputable` reads zero on the golden capture. Part of D8 is opening enumeration, which forces its own decision: an overlapping-book de-vig rule (base-2 proportional normalisation is the candidate) must be parity-verified before it changes the shared analysis path. |
+| D9 Contract gaps (owner Q6) | Add contract types + mapping + claims + grading for **match-level Goal Bounds** (feed labels "Goal Bounds 3-5+" / "2-5+"; band set verified against the capture at implementation time — only `gb_home/away_*` exist today) and **SH - Draw** (the Draw outcome of SportyBet's `2nd Half - 1X2`; e.g. `sh_draw` — grading already works via the `sh_` half-strip). Regenerate `contract/market_types.json` + the TS mirror via the `marketTypesContract.test.ts` generator. "FT Markets" is a section header, not a market — no-op. |
+| D10 Interactive report (owner Q4) | WS7 gains a zero-dependency vanilla-JS layer (works from `file://`, no build step): click-to-sort columns, filter chips (league · market · track · NO BET reason), text search, expand/collapse-all pick cards, live KPI counters — layered on the §7b mobile-first layout. |
 
 Standing owner rules that remain: 39 is a **maximum** (never padded, 0 allowed); one pick per
 fixture; booking slips (6 codes, `slipPolicy.ts`) unchanged in count; Opus analyst stays veto-only.
@@ -260,7 +264,7 @@ type the pricer can price. New claim kinds (add constructors to `signal_families
 | `(home|away)_either_half` | `either_half(team)` |
 | `(home|away)_or_over25` | `union(team, line=2.5)` |
 | HT/FT types | `htft(ht_side, ft_side)` |
-| `sh_dc_*`, `bh_*`, goal bounds, shots | return `None` → candidate stamped `UNCOMPUTABLE_SIGNALS`, never ships (R4: "SKIP, do not guess") |
+| `shots_*`, `*_to_qualify`, `*_and_over25` | return `None` → candidate stamped `UNCOMPUTABLE_SIGNALS`, never ships (R4: "SKIP, do not guess"). **Amended 2026-10-07 (D8/D9):** `sh_dc_*`, team `gb_*` and `bh_*` are lifted to real claims (owner Q6); match-level goal bounds and `sh_draw` become new contract types. |
 
 **3c. Cards contract** — add `cards_over_N_5` / `cards_under_N_5` (N ∈ 2..6) to
 `packages/engine/src/marketsV3/marketTypes.ts` (follow the `corners_*` entries' shape exactly), then
@@ -455,6 +459,8 @@ Files: `packages/runtime/scripts/render_top39_html.py`, `packages/runtime/src/to
 - `TNone` in All-matches tier column → "—"; round all odds/totals to 2 dp (`total 10.0984…` bug); slip label uses actual leg count ("11-leg combo", not "39-leg"); "1 banker selection" / "7 banker selections" pluralisation; Supported slip with 0 mapped legs is hidden, not "Total odds 0.00".
 - Update the test fixture at `tools/test_render_top39_html.py:77` to the real row keys (`margin`, `directive`) so tests match production rows.
 
+*(D10: add the zero-dependency interactive layer — click-sort columns, filter chips (league · market · track · NO BET reason), text search, expand/collapse-all pick cards, live KPI counters — vanilla JS that works from `file://`, no build step.)*
+
 **7b. New page order (mobile-first, max-width 760px, 16px gutter, no horizontal scroll):**
 1. Header: "ORACLE Daily Picks — {date}" (single H1), one line: "{n} picks · {k} NO BET · {m} fixtures analysed · engine python/directive".
 2. Booking codes card (once): each code, leg count, total odds (2 dp), stake. No separate "Booking slips" + "Booking codes" duplication.
@@ -577,3 +583,78 @@ Reuse, do not rewrite: `core.devig_shin/devig_power`, `candidates.market_fair`, 
 
 ## 9. Estimated effort
 WS0 0.5h · WS1 2h · WS2 5h · WS3 4h · WS4 8h · WS5 7h · WS6 4h · WS7 8h · WS8 6h · WS9 3h ≈ **47–50 hours** for one implementer; WS1/WS3 and WS7a/WS8 can run in parallel (separate files).
+
+
+---
+
+## 10. IMPLEMENTATION STATUS / SESSION HANDOFF (updated 2026-10-08)
+
+> This section is the single source of truth for resuming work. A session ends
+> when its context window fills; the next session reads THIS section first,
+> verifies the stated state with the commands given, and continues at **WS4**.
+
+### 10.1 Branch & commit state
+
+- Branch: `feature/directive-pattern-first` (HEAD moves with the status commit below; base was `27ce785`).
+- Commits landed this phase (all pre-commit hooks green: turbo typecheck, Biome,
+  SOURCE_MANIFEST lock):
+  | Commit | Content |
+  |---|---|
+  | `083c5df` | **WS3** market translation layer + AH ±2.5 ship/settle alignment (23 files: `claims.py`+`test_claims.py` NEW, `market_map`, `candidates`, `run`, `staking`, `pivot` + tests, `contract/market_types.json`, TS `marketTypes.ts`/`oracleBetMarketEngine.ts`/`selectionV3.ts` + 3 engine tests, `tools/settlement/{grading,ledger}` + tests, `SOURCE_MANIFEST.md`) |
+  | `d4a93f1` | runtime: slipPolicy refresh (top-level + delivery) + caption-before-render + slate file guard hardening (`top39Pipeline.ts`, `slateFileGuard.ts`, test) |
+  | `04d7ed6` | STE: plain-English calibration wording in `render_top39_html.py` + **re-recorded** `tools/testdata/ste_golden/` fixture (via `python tools/ste_gate_fixture.py <report> --date 2026-10-02`) + `docs/evidence/STE_INVENTORY.md` |
+  | `27ce785` | `gbm.test.ts` ground-truth vectors regenerated for the 2026-10-04 weekly-retrained artifact (test-only) |
+- **Working tree after this doc's commit: only `.tmp/` scratch (gitignored).** No uncommitted work remains.
+- Do NOT push `main`; PR flow per `.claude/rules/git-workflow.md` (diff > 50 lines → `/gstack-review`).
+
+### 10.2 Completed (verified green at handoff)
+
+- **WS0** baseline · **WS1** `directive.py` (§2 constants + `SELECTION_MODE` rollback) + `data_quality.py` (G6/D5) — commits `9f102a8`, `3acd69b`.
+- **WS2** `directive_model.py` §4.1 λ chain + id-keyed league baselines + DC ρ −0.05 + FH 0.42 — commits `0324359`, `47467c0` (4 review defects closed).
+- **WS3 COMPLETE** (`083c5df`): full claim table in `claims.py`; 1X2 Home/Away map (audit A6); cards contract (`cards_over/under_N_5`, `gate5FamilyOf`=physical, still `UNSETTLEABLE_MARKET` by design — no card result source); **AH ±2.5 ships AND settles** (digit `"250"`; `marketProbFromLambda` prices the four names as plain half lines; ladder tests 36→40); `run.py` rolls `census.uncomputable` up sorted and `census_line` prints `uncomputable_top[...]` (the WS7 top-10 panel data source); `test_golden_uncomputable_census_and_top10_panel` pins it.
+- **Owner decisions D7–D10 written into §2** (senior boost rank-only; D8 claims lift; D9 match-level Goal Bounds + `sh_draw`; D10 interactive report) + §3b row amended + WS7 D10 note.
+- 2026-10-07/08 sidecars **rejected as golden** by owner (selections may be subpar); temp copy deleted; golden = 10-02 (canonical), 10-03, 10-04 only.
+
+### 10.3 Verification state at handoff (all green)
+
+- `python -m pytest tools -q` → **3052 passed**, 10 skipped, 2 xfailed (≈6 min; use `--basetemp=.tmp\pytest_tmp` — the default pytest temp dir throws `PermissionError [WinError 5]` on this box).
+- `pnpm turbo run typecheck test build lint` → typecheck 19/19, **test 19/19**, lint 10/10, build green.
+- `pnpm replay:golden` (10-02) runs; preserved-board flow works ("later re-run produced 0 rows → earlier board kept").
+- STE suite (`test_ste_gate_fixture`, `test_ste_inventory`, `test_render_ste`, `test_ste_rows`, `ste_gate`) → 99 passed after fixture re-record.
+
+### 10.4 PENDING — owner request todo list (execute in this order)
+
+- [ ] **WS4** `tools/oracle_engine/signal_families.py` + `test_signal_families.py` — F1–F10 (home/away attack, defence weakness, venue splits, league base, H2H, recent form, half tendency, referee/weather/rest/news), one vote per family (`+1` at p ≥ `FAMILY_SUPPORT_P`, `−1` at ≤ `FAMILY_CONTRA_P`), **P2 independence** (F1/F2 must NOT emit identical p on goals claims — use attack×leak cross paths), `shrink_rate` k=4 (`SMALL_SAMPLE_K`) on every team rate before use, **numeric evidence strings** (every family cites the numbers used — the §6 anti-hallucination law), F7 may vote but cannot count toward the required 3 (G5: `c − F7_voted ≥ 2`). Per-claim family table in plan §6 including corners/cards/team/half/union claims. Until WS4 lands the D8 interlock holds: neutral tally + `UNCOMPUTABLE_SIGNALS` visible in census — never silent.
+- [ ] **WS5** `tools/oracle_engine/directive_select.py` + `run.py` mode dispatch + D6 legacy-gates→`risks`: gates G1–G7 exactly as §2 constants; pattern-first `rank_key = (−(c + SENIOR_PRIORITY_BOOST), −p_ship, −edge, −odds, −dq)` with `boost=2` for senior men's fixtures (rank only, never gates; extend `_WOMEN_YOUTH` markers with `U18`–`U23` / `Under NN`); union rule (`p_side ≥ 0.60 ∧ p_O2.5 ≥ 0.62 ∧ p_side > p_other`); §8 tie tolerances → `CONFLICTING_SIGNALS`; NO BET enum incl. `BETTING_CLOSED` (10-min buffer) with `closest_candidate.why_rejected`; D2 Under→AH pivot over `PIVOT_LINES`, side agreed by BOTH the 10-component strength score AND the family tally, ladder read the way the feed stores it (reference: `directive_final.py` `ladder_rungs()`); `ORACLE_SELECTION_MODE=legacy` must reproduce the golden board byte-for-byte.
+- [ ] **WS6** `tools/oracle_engine/directive_output.py` (§10 JSON, exactly one entry per analysed fixture: pick OR reason+closest candidate; `confidence = 0.5·p_ship + 0.3·min(1, c/6) + 0.2·dq`; `top_alt_scores`, `rejected_candidates ≤ 5`, `reasoning` 3–5 sentences) + `directive_audit.py` (§11: recompute edge/EV from fields, family floor, DQ floor, JSON round-trip — **a failing self-audit REPLACES the pick with NO BET**) + `noBetFixtures` on report rows + `contract/slate.schema.json` update.
+- [ ] **WS7** `packages/runtime/scripts/render_top39_html.py` redesign §8 items 1–10 (per-pick gates checklist with actual numbers, λ block + top-3 scorelines, DQ deductions plain-English, risks bullets, per-fixture NO BET rows, diagnostics funnel from `engineMeta.census`, **uncomputable top-10 panel** from `report["census"]["uncomputable_top"]`, booking-codes card, tally panel, glossary, `RENDERER_VERSION="directive-1"`) + **D10 interactive layer** (zero-dep vanilla JS from `file://`: click-sort, filter chips, search, expand/collapse, live KPIs) + delete the doubled fixture render (`main()` ~L5339–5490). Caption-before-render already done (`d4a93f1`).
+- [ ] **WS8** settle delivered board via `tools/settle_daily.py` → ledger → tally: Brier + log-loss of `p_ship` vs `implied` (`p_anchor` diagnostic only), average claimed-vs-realised edge, per-family hit rates (n shown, "too small" until n ≥ 20, no auto re-weight before n ≥ 50).
+- [ ] **WS9** TS fallback guard (worker: Python engine not deciding ⇒ guarded TS path), **`tools/verify_directive_slate.py`** adapted from `C:\Users\HP PC\AppData\Local\Temp\opencode\independent_verify.py` (odds verbatim in raw `payload.odds`, gate arithmetic, λ chain, AH-label-verbatim + AH-sign vs DNB, one-per-fixture/ceiling-39, numeric family evidence, Under-ban join-bug guard) wired into §7 acceptance with evidence under `docs/evidence/directive/`; docs/HANDOFF/SKILLS update.
+- [ ] **D8 remainder** — open enumeration (`oracle_indep_markets.SUPPORTED_IDS` for `gb`/`bh`/`shots`/`to_qualify` ids) + overlapping-book de-vig rule for half-DC books `63`/`85` (base-2 proportional normalisation candidate; parity-verify before touching the shared path) + `bh_*` grading rule (`FH < 1.5 AND SH < 1.5`) in `tools/settlement/grading.py` + F9 family inputs.
+- [ ] **D9 remainder** — contract types for match-level Goal Bounds (band set verified against feed labels "Goal Bounds 3-5+"/"2-5+" — 1,196 occurrences in golden sidecar) and `sh_draw`; regen via `UPDATE_CONTRACT=1 pnpm --filter @oracle/engine exec vitest run test/marketTypesContract.test.ts`.
+- [ ] **Commits** — one conventional commit per WS with tests (rule); run §7 verification after each.
+- [ ] **Sub-agents** — this harness has NO spawn-agent tool; parallelize with batched concurrent tool calls (multiple `run_commands`/`read_files` per turn).
+
+
+### 10.5 Out-of-scope findings (NOT fixed — recorded so they are not rediscovered)
+
+1. **Card-ladder de-vig defect** (`market_map.py` KNOWN LIMITS): id 800063 is a nested ladder (`3+ 4+ …` overlap); `candidates.market_fair` de-vigs it as if outcomes were disjoint ⇒ `q_fair` on rejected card candidates is NOT P(cards ≥ N). Never reaches a shipped row (all card legs `UNSETTLEABLE_MARKET`). Fix = ratio-to-cumulative de-vig (TS `oracleBetMarketEngine` corner-ladder shape), touches `market_fair` — outside WS3 ownership.
+2. **`priceIntegrity.ts` `AH_LADDER` copy** mirrors only lines 0.25–2 (six rungs) — predates this change, deliberately shadow/non-gating; it does not see 2.5/3/3.5. If a 7th row is ever added there, keep the sign convention `[abs, homeGiving, homeReceiving, awayReceiving, awayGiving]`.
+3. **Live-env leak into tests** (this box): the interactive shell inherits `ORACLE_LOCAL_DECISION=true`, `ORACLE_PRICE_INTEGRITY=on`, `ORACLE_TAIL_XG_GUARD=on` (= `NULL_MAP_ENV`), `ORACLE_V3_*`, etc. Running `vitest` DIRECTLY with those set fails default-mode tests (`decision.test`, `episode1ReportPanels.test`, `batch.test` timeouts). **This is not a code defect** — `pnpm turbo run test` strips them (strict env mode) and is the canonical verification. If you must run vitest directly, `Remove-Item Env:ORACLE_*` first.
+4. **GBM artifact** `.tmp/models/gbm_residual.json` is locally present; `gbm.test.ts` is `skipIf(!existsSync(MODEL_PATH))` — CI skips without it. Re-verify with `iteration_range=(0, best_iteration+1)` if the model retrains again (weekly).
+5. **pytest default basetemp** → `PermissionError [WinError 5]`; always pass `--basetemp=.tmp\pytest_tmp`.
+6. **`rg` (ripgrep) is NOT installed** on this box — use `Select-String`.
+7. **No sub-agent/spawn tool** in this harness — parallelize with batched concurrent tool calls (multiple `run_commands`/`read_files` in one turn).
+8. **Owner rejected 2026-10-07/08 sidecars as golden** (selections may be subpar); `docs/evidence/golden/` holds 10-02 (canonical), 10-03, 10-04 only. Never re-add a same-day sidecar without owner sign-off.
+
+### 10.6 Reference implementations (read, don't re-derive)
+
+- `C:\Users\HP PC\AppData\Local\Temp\opencode\directive_final.py` — full single-file replay: F1–F10 with numeric evidence, `ladder_rungs()` pivot reference, `strength_score`/`tally_side`, §10 output, §11 self-audit, constants block mirroring `directive.py`. Use its module-boundary header as the skeleton for WS4/WS5/WS6 file layout. **Its DQ, rank key, gates and league cap predate the plan — the plan wins on conflict.**
+- `C:\Users\HP PC\AppData\Local\Temp\opencode\independent_verify.py` — the verifier to adapt for WS9 (`tools/verify_directive_slate.py`).
+- The pasted "revised replay" in the 2026-10-07 session prompt (D6 risks, 10-min buffer, rank `(-c,-p,-edge,-odds,-dq)`, NO BET enum incl. `BETTING_CLOSED`) — same rule: plan wins on conflict; use as behaviour reference.
+- Temp files are volatile — copy them into `docs/evidence/directive/artifacts/` early in the next session if still present.
+
+### 10.7 Next-session kickoff prompt
+
+> Continue implementing `docs/plans/ORACLE_DIRECTIVE_ALIGNMENT_PLAN_2026-10-07.md` on branch `feature/directive-pattern-first`. **Read §10 (Implementation Status / Session Handoff) of that plan FIRST** — it records what is done (WS0–WS3 with commit hashes `083c5df`, `d4a93f1`, `04d7ed6`, `27ce785`; owner decisions D7–D10 in §2), the verified-green state (`python -m pytest tools -q` 3052 passed with `--basetemp=.tmp\pytest_tmp`; `pnpm turbo run typecheck test build lint` all green), the ordered todo list (§10.4), out-of-scope findings (§10.5: live-env leak ⇒ always verify via `pnpm turbo run test`, no ripgrep, no sub-agent tool, golden excludes 10-07/08), and reference implementations (§10.6: `directive_final.py` + `independent_verify.py` under `%TEMP%\opencode\` — plan wins on conflict). Confirm state with `git status` + `git log --oneline -5` and the §7 verification commands, then start at **WS4: `tools/oracle_engine/signal_families.py`** (F1–F10, P2 independence, k=4 shrink, numeric evidence strings, F7 tie-breaker) + tests, then WS5 → WS6 → WS7 (incl. D10 interactive layer) → WS8 → WS9 + D8/D9 remainders, one conventional commit per WS, running §7 verification after each. Never push `main`.
+
