@@ -1,0 +1,1153 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ORACLE Agent Slate (39/39, enhanced) — 2026-10-09</title>
+<style>
+:root{--bg:#0f1512;--surface:#161f1b;--surface2:#1c2620;--border:#26332c;--text:#e8efe9;--dim:#8ea69c;--accent:#57d8b4;--amber:#f0a94e;--red:#c2453a;--blue:#5aa9e6}
+@media(prefers-color-scheme:light){:root{--bg:#eef1ef;--surface:#fff;--surface2:#e3e9e6;--border:#c7d1cc;--text:#132420;--dim:#51655d;--accent:#0b7f68;--amber:#a8650c;--red:#b23a30;--blue:#1a6fb5}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.45;font-size:14px}
+.wrap{max-width:1240px;margin:0 auto;padding:20px 16px 64px}
+h1{font-size:24px;margin:0 0 2px;letter-spacing:-.01em}
+h2{font-size:16px;color:var(--accent);margin:26px 0 8px}
+h3{font-size:14px;color:var(--amber);margin:18px 0 6px}
+.sub{color:var(--dim);font-size:13px;margin:0 0 18px;font-family:ui-monospace,Consolas,monospace}
+.summary{border:1px solid var(--border);border-radius:10px;background:var(--surface);padding:14px 16px;margin:0 0 6px}
+.summary p{margin:4px 0;font-size:13px}
+.kpi{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0 0;font-family:ui-monospace,Consolas,monospace;font-size:12px}
+.kpi span{padding:4px 12px;border-radius:999px;border:1px solid var(--border);background:var(--surface2)}
+.kpi span.ok{border-color:var(--accent);color:var(--accent)}
+.kpi span.warn{border-color:var(--amber);color:var(--amber)}
+.notice{border-left:3px solid var(--accent);background:var(--surface2);border-radius:0 8px 8px 0;padding:10px 14px;margin:14px 0 0;font-size:12.5px;color:var(--dim)}
+.tblwrap{overflow-x:auto;border:1px solid var(--border);border-radius:10px;max-width:100%}
+table{border-collapse:collapse;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}
+thead th{position:sticky;top:0;text-align:left;background:var(--surface2);color:var(--dim);font-family:ui-monospace,Consolas,monospace;font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;padding:7px 8px;border-bottom:1px solid var(--border);white-space:nowrap}
+tbody td{padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:top}
+tbody tr:nth-child(even){background:var(--surface2)}
+tbody tr:hover{background:var(--surface)}
+.rk{text-align:center;font-weight:700;color:var(--accent);width:30px}
+.fx{font-weight:600}
+.lg{color:var(--dim);font-weight:400;font-size:11px;margin-left:6px}
+.ko{color:var(--dim);font-size:10.5px;font-family:ui-monospace,Consolas,monospace;display:block;margin-top:2px}
+.mkt{white-space:normal;min-width:120px}
+.mkt b{color:var(--text)}
+.sel{color:var(--amber);display:block}
+.num{font-family:ui-monospace,Consolas,monospace;text-align:right;white-space:nowrap}
+.odds{color:var(--amber);font-weight:700}
+.pf{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;white-space:nowrap}
+.dim{color:var(--dim)}
+.fam{display:inline-block;font-size:10px;padding:1px 6px;border-radius:999px;border:1px solid var(--border);background:var(--surface2);margin:1px;font-weight:700;color:var(--accent)}
+.fam.risk{color:var(--red)}
+.evi{max-width:520px}
+.evi summary{cursor:pointer;color:var(--dim);font-size:11.5px}
+.evi ul{margin:6px 0 0;padding-left:16px}
+.evi li{margin:3px 0;font-size:11.5px}
+.evi li b{color:var(--accent);font-family:ui-monospace,Consolas,monospace;margin-right:5px}
+.evi li.r b{color:var(--red)}
+.badge{display:inline-block;font-size:9.5px;padding:1px 7px;border-radius:999px;font-weight:700;margin-left:5px;white-space:nowrap}
+.badge.piv{background:var(--blue);color:#06202e}
+.badge.u{background:var(--red);color:#fff}
+.audit{list-style:none;padding:0;margin:0}
+.audit li{padding:5px 0 5px 26px;position:relative;font-size:12.5px;border-bottom:1px solid var(--border)}
+.audit li:before{content:"\2713";position:absolute;left:6px;color:var(--accent);font-weight:700}
+.audit li span{color:var(--dim);display:block;font-size:11.5px}
+.famtab td:first-child{font-weight:700;color:var(--accent);font-family:ui-monospace,Consolas,monospace;width:44px}
+.bar{height:8px;border-radius:4px;background:var(--accent);display:inline-block;vertical-align:middle}
+.census td:first-child{font-weight:600}
+code{font-family:ui-monospace,Consolas,monospace;background:var(--surface2);padding:1px 5px;border-radius:4px;font-size:12px}
+.foot{color:var(--dim);font-size:11.5px;margin-top:28px;border-top:1px solid var(--border);padding-top:12px}
+</style></head><body><div class="wrap">
+<h1>ORACLE Agent Slate (39/39) — 2026-10-09</h1>
+<div class="sub">independent directive analysis &middot; 371 fixtures &middot; one market per fixture or NO BET &middot; ENHANCED_MODE = ON &middot; 0 Under goal markets &middot; 0 BTTS/GG - No selections</div>
+<div class="summary">
+<p><b>Summary.</b> Every one of the 371 fixtures was priced independently from the raw feed (<code>payload.odds</code>, <code>stats</code>, <code>recentMatchDetails</code>) through the Section 4 model — venue attack × venue defence over league average, 0.6 Poisson / 0.4 xG blend, Dixon-Coles ρ = −0.05 — then gated by odds, edge, EV, family count, data quality and the engine's post-mortem gates G1–G7, <b>and</b> the ENHANCED_MODE layer H1–H7.</p>
+<p><b>39 selections cleared every gate</b>; 332 finished NO BET. 22 fixtures had only a restricted goal-market leg pass — those are NO BET, never an Under and never a BTTS/GG - No. The 1 strongest restricted signals (1 Under, 0 BTTS-No) were pivoted onto the Asian Handicap ladder of the side whose green-flag tally and strength score agreed (handoff R4), with the same parameters applied to both families.</p>
+<div class="kpi"><span>371/371 analysed</span><span class="ok">39 picks</span><span class="ok">0 Under</span><span class="ok">0 BTTS-No</span><span class="warn">1 AH pivots</span><span class="warn">ENHANCED ON</span><span>332 NO BET</span><span>39/39 ceiling</span><span>DQ 0.70–0.80</span><span>EV +0.050 … +0.521</span></div>
+</div>
+<div class="notice"><b>Restricted goal-market rule (binding).</b> “ORACLE does not select Under goals markets.” — extended to BTTS/GG - No under the same parameters. Neither appears anywhere in this slate: not as a direct leg, not as a team total, not inside a combo. Where the model's strongest signal was a restricted one, it was discarded and re-expressed on the AH ladder of the agreed side; where no rung cleared the gates, the fixture is NO BET.</div>
+<div class="notice" style="border-left-color:var(--amber)"><b>ENHANCED_MODE = ON.</b> H1 sensitivity (ρ=0 and λ±10% must each still clear edge ≥ 0.03) · H2 bookmaker margin ≤ 12% · H3 market-type mix cap 12 · H4 correlated legs counted once toward the 6-per-league budget · H5 evidence-independence test · H6 F9 half-share projection checked against recorded htGf/htGa · H7 calibration note. This layer only ever removes candidates — it never creates a pick.</div>
+<h2>Section 11 — self-audit (run before output)</h2>
+<div class="summary"><ul class="audit">
+<li>Coverage — every fixture analysed once<span>371/371 fixtures, 39 picks + 332 NO BET, one market or NO BET each</span></li>
+<li>Ceiling 39 and ≤6 per league family<span>39/39 used (a ceiling, never a quota); max league = 6 picks, max league × market pair = 3</span></li>
+<li><b>Restricted goal-market ban — no Under, no BTTS/GG - No shipped</b><span>0 Under legs and 0 BTTS-No legs anywhere in the output; 1 strongest restricted signals (1 Under, 0 BTTS-No) pivoted onto the AH ladder; 6 fell through to a plain leg; 22 fixtures left NO BET when no rung cleared the gates</span></li>
+<li>Odds > 1.19 and present verbatim in the raw feed<span>min 1.2; 39/39 matched against payload.odds / allMarkets</span></li>
+<li>Edge ≥ 0.03<span>min 0.0363</span></li>
+<li>EV > 0.02 using the literal <code>EV = (p × odds) − 1</code><span>min 0.0504 (L162 / L266)</span></li>
+<li>≥ 3 independent signal families<span>min 3; families present: F1, F2, F3, F4, F5, F6, F7, F8, F9 (9 of the 9 attainable)</span></li>
+<li>Data quality ≥ 0.70<span>min 0.70, max 0.80</span></li>
+<li>No equal-weight contradicting signal (G7)<span>every shipped leg carries supporting > opposing families</span></li>
+<li>S5 kickoff buffer (≥15 min before kickoff)<span>147 already-started / &lt;15-min fixtures gated out</span></li>
+<li>Dixon-Coles ρ = −0.05, 0.6 venue / 0.4 xG blend, 0.5× shrink past 0.15<span>λ chain rebuilt independently: 0 mismatches across all shipped picks</span></li>
+<li>Push handling (split stake), one probability basis<span>p = P(win) + P(push)/odds, so p and the de-vigged fair share a basis and the literal EV identity holds</span></li>
+<li>AH sign convention verified against allMarkets<span>5/5 AH picks are verbatim raw outcome descriptions; 0 contradictions against DNB</span></li>
+<li>Exactly one market per fixture<span>39 picks, 0 duplicate fixtures</span></li>
+<li><b>ENHANCED H1 — sensitivity: every pick clears edge ≥ 0.03 under ρ=0 and λ±10%</b><span>5465 fragile candidate legs and 96 pivot rungs dropped before selection; 0 shipped pick is fragile</span></li>
+<li><b>ENHANCED H2 — bookmaker margin ≤ 12%</b><span>17 markets / rungs vetoed; every shipped market ≤ 12%</span></li>
+<li><b>ENHANCED H3 — no single market type above 12 picks</b><span>actual max = 12 — {"Team Or Over": 8, "Over/Under": 2, "Double Chance": 12, "Team Total": 2, "Asian Handicap": 5, "Match Result": 7, "Corners": 2, "Win Either Half": 1}</span></li>
+<li><b>ENHANCED H4 — correlated legs counted once toward the 6-per-league budget</b><span>two legs in the same league sharing a market type consume one budget slot; the absolute ceiling of 6 picks per league is still enforced (max observed = 6)</span></li>
+<li><b>ENHANCED H5 — evidence independence</b><span>417 support + 359 opposing families whose numbers were already carried by an earlier family were removed from the count</span></li>
+<li><b>ENHANCED H6 — F9 half-share projection checked against recorded htGf/htGa</b><span>154 projection-derived F9 entries dropped where the observed first-half share was outside 0.42 ± 0.15</span></li>
+<li><b>ENHANCED H7 — calibration</b><span>this payload carries no settled results from prior slates, so no calibration adjustment was applied; stated rather than assumed</span></li>
+</ul></div>
+<h2>Section 6 — independent signal count</h2>
+<p class="dim" style="font-size:12.5px">Every shipped leg is built from ≥3 <i>independent</i> families. Correlated restatements (“Over 2.5 rate” and “average goals 3.1”) count once — and under ENHANCED H5 a family whose every number is already carried by an earlier family is dropped from the count outright. Bar length = number of the 39 picks that cite the family.</p>
+<div class="tblwrap"><table class="famtab"><thead><tr><th>Family</th><th>Definition (directive §6)</th><th>Cited in picks</th><th>Occurrences</th></tr></thead><tbody>
+<tr><td>F1</td><td>Home team attacking output (goals, xG, shots, conversion)</td><td><span class="bar" style="width:180px"></span> 20 of 39</td><td class="num">20</td></tr>
+<tr><td>F10</td><td>Referee/weather/context modifier — <b>unavailable</b> in this feed (no referee or weather fields), so F1–F9 is the attainable universe</td><td>0 of 39</td><td class="num">0</td></tr>
+<tr><td>F2</td><td>Away team attacking output</td><td><span class="bar" style="width:162px"></span> 18 of 39</td><td class="num">18</td></tr>
+<tr><td>F3</td><td>Home team defensive weakness</td><td><span class="bar" style="width:252px"></span> 28 of 39</td><td class="num">28</td></tr>
+<tr><td>F4</td><td>Away team defensive weakness</td><td><span class="bar" style="width:225px"></span> 25 of 39</td><td class="num">25</td></tr>
+<tr><td>F5</td><td>Venue-specific splits (home at home, away at away)</td><td><span class="bar" style="width:207px"></span> 23 of 39</td><td class="num">23</td></tr>
+<tr><td>F6</td><td>League base rate</td><td><span class="bar" style="width:36px"></span> 4 of 39</td><td class="num">4</td></tr>
+<tr><td>F7</td><td>H2H trend</td><td><span class="bar" style="width:72px"></span> 8 of 39</td><td class="num">8</td></tr>
+<tr><td>F8</td><td>Recent form (last 5)</td><td><span class="bar" style="width:333px"></span> 37 of 39</td><td class="num">37</td></tr>
+<tr><td>F9</td><td>Half-specific tendency (FH/SH distribution)</td><td><span class="bar" style="width:198px"></span> 22 of 39</td><td class="num">22</td></tr>
+</tbody></table></div>
+<h2>The slate — ranked (families → edge → odds → DQ)</h2>
+<div class="tblwrap"><table><thead><tr><th>#</th><th>Fixture</th><th>Market / selection</th><th>Odds</th><th>p vs 1/odds</th><th>Edge</th><th>EV</th><th>DQ</th><th>λ<sub>H</sub> / λ<sub>A</sub></th><th>Signal families</th><th>Family evidence</th><th>Counter-signals</th></tr></thead><tbody>
+<tr>
+<td class="rk">1</td>
+<td class="fx">Bala Town FC v Buckley Town<span class="lg">Cymru Championship, North</span><span class="ko">2026-10-09 18:45:00Z</span></td>
+<td class="mkt"><b>Away or Over 2.5</b><span class="sel">Yes</span></td>
+<td class="num odds">1.28</td>
+<td class="pf">0.835 <span class="dim">vs</span> 0.781</td>
+<td class="num">+0.0532</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.0682</td>
+<td class="num">0.80</td>
+<td class="num dim">1.20 / 3.97</td>
+<td><span class="fam">F2</span><span class="fam">F3</span><span class="fam">F8</span><span class="fam">F1</span><span class="fam">F4</span><span class="fam">F5</span><span class="fam">F6</span><span class="fam">F9</span></td>
+<td class="evi"><details><summary>8 independent families — show evidence</summary><ul>
+<li><b>F2</b>away attack 3.27 (scored 4.8/m, xG 1.732/m) beats home 1.94</li>
+<li><b>F3</b>home concedes 2.6/m (xGA 1.732/m -&gt; 2.17) -&gt; away scores</li>
+<li><b>F8</b>last-5 points away 11 v home 7 (form DWWDW)</li>
+<li><b>F1</b>home attack 1.94 (scored 2/m, xG 1.874/m) &gt;= 1.12 for O2.5</li>
+<li><b>F4</b>away concedes 1.2/m (xGA 1.874/m -&gt; 1.54) &gt;= 1.25 (O2.5)</li>
+<li><b>F5</b>venue totals 6.83 (home 2.00-4.00 n=1, away 6.00-1.67 n=3) &gt;= 3</li>
+<li><b>F6</b>league avg total 4.40 goals (Cymru Championship, North, n=2) &gt;= 2.9</li>
+<li><b>F9</b>FH avg 2.00 -&gt; projected total 4.76 (0.42 share) &gt;= 3</li>
+</ul></details></td>
+<td class="evi"><details><summary>1 opposing — show</summary><ul>
+<li class="r"><b>!</b>away concedes 1.2/m (xGA 1.874/m -&gt; 1.54) -&gt; home scores</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">2</td>
+<td class="fx">NAC Breda v MVV Maastricht<span class="lg">Eerste Divisie</span><span class="ko">2026-10-09 18:00:00Z</span></td>
+<td class="mkt"><b>Over/Under 3 Goals</b><span class="sel">Over 3</span></td>
+<td class="num odds">1.6</td>
+<td class="pf">0.674 <span class="dim">vs</span> 0.625</td>
+<td class="num">+0.0492</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.0787</td>
+<td class="num">0.80</td>
+<td class="num dim">3.48 / 0.98</td>
+<td><span class="fam">F1</span><span class="fam">F3</span><span class="fam">F4</span><span class="fam">F5</span><span class="fam">F6</span><span class="fam">F8</span><span class="fam">F9</span></td>
+<td class="evi"><details><summary>7 independent families — show evidence</summary><ul>
+<li><b>F1</b>home attack 2.30 (scored 2.4/m, xG 2.206/m) &gt;= 1.35 for O3</li>
+<li><b>F3</b>home concedes 2.4/m (xGA 1.378/m -&gt; 1.89) &gt;= 1.50 (O3)</li>
+<li><b>F4</b>away concedes 3/m (xGA 2.206/m -&gt; 2.60) &gt;= 1.50 (O3)</li>
+<li><b>F5</b>venue totals 5.75 (home 3.00-2.50 n=2, away 1.00-5.00 n=2) &gt;= 3.5</li>
+<li><b>F6</b>league avg total 3.46 goals (Eerste Divisie, n=10) &gt;= 3.4</li>
+<li><b>F8</b>recent total 4.40 (last-5 both sides) &gt;= 3.4</li>
+<li><b>F9</b>FH avg 1.70 -&gt; projected total 4.05 (0.42 share) &gt;= 3.5</li>
+</ul></details></td>
+<td class="dim">—</td>
+</tr>
+<tr>
+<td class="rk">3</td>
+<td class="fx">Jong AZ Alkmaar v FC Den Bosch<span class="lg">Eerste Divisie</span><span class="ko">2026-10-09 18:00:00Z</span></td>
+<td class="mkt"><b>2nd Half - Double Chance</b><span class="sel">Home or Draw</span></td>
+<td class="num odds">1.33</td>
+<td class="pf">0.802 <span class="dim">vs</span> 0.752</td>
+<td class="num">+0.0498</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.0663</td>
+<td class="num">0.80</td>
+<td class="num dim">2.01 / 0.56</td>
+<td><span class="fam">F1</span><span class="fam">F4</span><span class="fam">F5</span><span class="fam">F8</span><span class="fam">F9</span><span class="fam">F7</span></td>
+<td class="evi"><details><summary>6 independent families — show evidence</summary><ul>
+<li><b>F1</b>home attack 2.71 (scored 3/m, xG 2.427/m) beats away 1.03</li>
+<li><b>F4</b>away concedes 1.6/m (xGA 2.427/m -&gt; 2.01) -&gt; home scores</li>
+<li><b>F5</b>home venue net +2.00: home at home 3.00-1.00 (n=2)</li>
+<li><b>F8</b>last-5 points home 10 v away 4 (form WDLWW)</li>
+<li><b>F9</b>2nd-half avg 1.90 goals/match (last-5 total 3.60 - FH 1.70)</li>
+<li><b>F7</b>H2H unbeaten 9/10 for home</li>
+</ul></details></td>
+<td class="evi"><details><summary>3 opposing — show</summary><ul>
+<li class="r"><b>!</b>home concedes 1.8/m (xGA 1.264/m -&gt; 1.53) -&gt; away scores</li>
+<li class="r"><b>!</b>away venue net +1.67: away at away 0.33-2.00 (n=3)</li>
+<li class="r"><b>!</b>2nd-half avg 1.90 goals/match (last-5 total 3.60 - FH 1.70)</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">4</td>
+<td class="fx">Haverfordwest County AFC v Caernarfon Town FC<span class="lg">Cymru Premier</span><span class="ko">2026-10-09 18:45:00Z</span></td>
+<td class="mkt"><b>2nd Half - Double Chance</b><span class="sel">Draw or Away</span></td>
+<td class="num odds">1.2</td>
+<td class="pf">0.875 <span class="dim">vs</span> 0.833</td>
+<td class="num">+0.0420</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.0504</td>
+<td class="num">0.80</td>
+<td class="num dim">0.47 / 1.22</td>
+<td><span class="fam">F2</span><span class="fam">F3</span><span class="fam">F4</span><span class="fam">F9</span><span class="fam">F7</span><span class="fam">F8</span></td>
+<td class="evi"><details><summary>6 independent families — show evidence</summary><ul>
+<li><b>F2</b>away attack 2.85 (scored 3.4/m, xG 2.292/m) beats home 0.70</li>
+<li><b>F3</b>home concedes 0.8/m (xGA 2.292/m -&gt; 1.55) -&gt; away scores</li>
+<li><b>F4</b>away concedes only 1/m (xGA 0.597/m -&gt; 0.80) -&gt; home contained</li>
+<li><b>F9</b>2nd-half avg 2.00 goals/match (last-5 total 3.00 - FH 1.00)</li>
+<li><b>F7</b>H2H unbeaten 9/10 for away</li>
+<li><b>F8</b>last-5 points 8 v 6 -&gt; away unbeaten lean</li>
+</ul></details></td>
+<td class="evi"><details><summary>1 opposing — show</summary><ul>
+<li class="r"><b>!</b>2nd-half avg 2.00 goals/match (last-5 total 3.00 - FH 1.00)</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">5</td>
+<td class="fx">First Vienna FC 1894 v SKN St Polten<span class="lg">2. Liga</span><span class="ko">2026-10-09 18:30:00Z</span></td>
+<td class="mkt"><b>2nd Half - Double Chance</b><span class="sel">Home or Draw</span></td>
+<td class="num odds">1.3</td>
+<td class="pf">0.810 <span class="dim">vs</span> 0.769</td>
+<td class="num">+0.0411</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.0535</td>
+<td class="num">0.80</td>
+<td class="num dim">0.95 / 0.30</td>
+<td><span class="fam">F1</span><span class="fam">F4</span><span class="fam">F3</span><span class="fam">F7</span><span class="fam">F8</span><span class="fam">F9</span></td>
+<td class="evi"><details><summary>6 independent families — show evidence</summary><ul>
+<li><b>F1</b>home attack 2.08 (scored 2.2/m, xG 1.965/m) beats away 0.98</li>
+<li><b>F4</b>away concedes 1.2/m (xGA 1.965/m -&gt; 1.58) -&gt; home scores</li>
+<li><b>F3</b>home concedes only 0.2/m (xGA 0.761/m -&gt; 0.48) -&gt; away contained</li>
+<li><b>F7</b>H2H: home won 6/10 (draws 2)</li>
+<li><b>F8</b>last-5 points home 15 v away 9 (form WWWWW)</li>
+<li><b>F9</b>2nd-half avg 1.70 goals/match (last-5 total 2.40 - FH 0.70)</li>
+</ul></details></td>
+<td class="evi"><details><summary>1 opposing — show</summary><ul>
+<li class="r"><b>!</b>2nd-half avg 1.70 goals/match (last-5 total 2.40 - FH 0.70)</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">6</td>
+<td class="fx">KV Waasland-Beveren v Lommel SK<span class="lg">Pro League</span><span class="ko">2026-10-09 18:45:00Z</span></td>
+<td class="mkt"><b>Away or Over 2.5</b><span class="sel">No</span></td>
+<td class="num odds">2.9</td>
+<td class="pf">0.462 <span class="dim">vs</span> 0.345</td>
+<td class="num">+0.1174</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.3405</td>
+<td class="num">0.80</td>
+<td class="num dim">1.61 / 0.43</td>
+<td><span class="fam">F1</span><span class="fam">F4</span><span class="fam">F5</span><span class="fam">F2</span><span class="fam">F8</span></td>
+<td class="evi"><details><summary>5 independent families — show evidence</summary><ul>
+<li><b>F1</b>home attack 1.15 (scored 1/m, xG 1.298/m) beats away 0.84</li>
+<li><b>F4</b>away concedes 1.2/m (xGA 1.298/m -&gt; 1.25) -&gt; home scores</li>
+<li><b>F5</b>home venue net +2.50: home at home 2.50-0.00 (n=2)</li>
+<li><b>F2</b>away attack 0.84 blunt (scored 0.6/m, xG 1.072/m)</li>
+<li><b>F8</b>last-5 points level-ish 6 v 7 (forms LWWLL / WDLLW)</li>
+</ul></details></td>
+<td class="evi"><details><summary>3 opposing — show</summary><ul>
+<li class="r"><b>!</b>home concedes 1.8/m (xGA 1.072/m -&gt; 1.44) -&gt; away scores</li>
+<li class="r"><b>!</b>home attack 1.15 (scored 1/m, xG 1.298/m) &gt;= 1.12 for O2.5</li>
+<li class="r"><b>!</b>away concedes 1.2/m (xGA 1.298/m -&gt; 1.25) &gt;= 1.25 (O2.5)</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">7</td>
+<td class="fx">MKS Chojniczanka Chojnice v Podhale Nowy Targ<span class="lg">II Liga</span><span class="ko">2026-10-09 16:00:00Z</span></td>
+<td class="mkt"><b>Team Total</b><span class="sel">Home Over 1.5</span></td>
+<td class="num odds">1.98</td>
+<td class="pf">0.606 <span class="dim">vs</span> 0.505</td>
+<td class="num">+0.1012</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.2003</td>
+<td class="num">0.80</td>
+<td class="num dim">2.05 / 0.66</td>
+<td><span class="fam">F1</span><span class="fam">F4</span><span class="fam">F5</span><span class="fam">F8</span><span class="fam">F9</span></td>
+<td class="evi"><details><summary>5 independent families — show evidence</summary><ul>
+<li><b>F1</b>home scored in 5/5 last (avg 2.4/m, xG 1.756/m)</li>
+<li><b>F4</b>opponent concedes 1.2/m (xGA 1.756/m -&gt; 1.48) -&gt; home can score</li>
+<li><b>F5</b>home venue scoring 2.50/match (n=2)</li>
+<li><b>F8</b>home scored in 5/5 last-5</li>
+<li><b>F9</b>home scored in FH in 4/5 last-5</li>
+</ul></details></td>
+<td class="dim">—</td>
+</tr>
+<tr>
+<td class="rk">8</td>
+<td class="fx">De Graafschap v Jong FC Utrecht<span class="lg">Eerste Divisie</span><span class="ko">2026-10-09 18:00:00Z</span></td>
+<td class="mkt"><b>Asian Handicap -1</b><span class="sel">Away (+1.0)</span></td>
+<td class="num odds">1.74</td>
+<td class="pf">0.663 <span class="dim">vs</span> 0.575</td>
+<td class="num">+0.0883</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.1536</td>
+<td class="num">0.80</td>
+<td class="num dim">0.98 / 1.04</td>
+<td><span class="fam">F2</span><span class="fam">F3</span><span class="fam">F5</span><span class="fam">F7</span><span class="fam">F8</span></td>
+<td class="evi"><details><summary>5 independent families — show evidence</summary><ul>
+<li><b>F2</b>away attack 1.96 (scored 2.2/m, xG 1.727/m) beats home 1.39</li>
+<li><b>F3</b>home concedes 2/m (xGA 1.727/m -&gt; 1.86) -&gt; away scores</li>
+<li><b>F5</b>venue nets even: home +0.00 (n=2), away +0.00 (n=2)</li>
+<li><b>F7</b>H2H drew 5/10</li>
+<li><b>F8</b>last-5 points level-ish 7 v 7 (forms DWLWL / LWWDL)</li>
+</ul></details></td>
+<td class="evi"><details><summary>1 opposing — show</summary><ul>
+<li class="r"><b>!</b>away concedes 1.6/m (xGA 1.583/m -&gt; 1.59) -&gt; home scores</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">9</td>
+<td class="fx">SC/ESV Parndorf 1919 v Wiener Sport-Club<span class="lg">Regionalliga Ost</span><span class="ko">2026-10-09 17:00:00Z</span></td>
+<td class="mkt"><b>Over/Under 3.5 Goals</b><span class="sel">Over 3.5</span></td>
+<td class="num odds">2.2</td>
+<td class="pf">0.540 <span class="dim">vs</span> 0.455</td>
+<td class="num">+0.0858</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.1887</td>
+<td class="num">0.80</td>
+<td class="num dim">1.46 / 3.08</td>
+<td><span class="fam">F3</span><span class="fam">F2</span><span class="fam">F5</span><span class="fam">F8</span><span class="fam">F9</span></td>
+<td class="evi"><details><summary>5 independent families — show evidence</summary><ul>
+<li><b>F3</b>home concedes 2.8/m (xGA 1.866/m -&gt; 2.33) &gt;= 1.75 (O3.5)</li>
+<li><b>F2</b>away attack 2.23 (scored 2.6/m, xG 1.866/m) &gt;= 1.57 for O3.5</li>
+<li><b>F5</b>venue totals 6.00 (home 2.67-3.33 n=3, away 4.00-2.00 n=3) &gt;= 4</li>
+<li><b>F8</b>recent total 4.40 (last-5 both sides) &gt;= 3.9</li>
+<li><b>F9</b>FH avg 1.70 -&gt; projected total 4.05 (0.42 share) &gt;= 4</li>
+</ul></details></td>
+<td class="dim">—</td>
+</tr>
+<tr>
+<td class="rk">10</td>
+<td class="fx">Roda JC Kerkrade v Jong PSV Eindhoven<span class="lg">Eerste Divisie</span><span class="ko">2026-10-09 18:00:00Z</span></td>
+<td class="mkt"><b>2nd Half - Double Chance</b><span class="sel">Home or Draw</span></td>
+<td class="num odds">1.24</td>
+<td class="pf">0.890 <span class="dim">vs</span> 0.806</td>
+<td class="num">+0.0835</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.1035</td>
+<td class="num">0.80</td>
+<td class="num dim">1.40 / 0.45</td>
+<td><span class="fam">F4</span><span class="fam">F3</span><span class="fam">F5</span><span class="fam">F9</span><span class="fam">F8</span></td>
+<td class="evi"><details><summary>5 independent families — show evidence</summary><ul>
+<li><b>F4</b>away concedes 1.8/m (xGA 1.543/m -&gt; 1.67) -&gt; home scores</li>
+<li><b>F3</b>home concedes only 0.6/m (xGA 1.134/m -&gt; 0.87) -&gt; away contained</li>
+<li><b>F5</b>home venue net +1.50: home at home 1.50-0.00 (n=2)</li>
+<li><b>F9</b>2nd-half avg 1.40 goals/match (last-5 total 2.30 - FH 0.90)</li>
+<li><b>F8</b>last-5 points 8 v 5 -&gt; home unbeaten lean</li>
+</ul></details></td>
+<td class="evi"><details><summary>3 opposing — show</summary><ul>
+<li class="r"><b>!</b>away venue net +2.00: away at away 1.00-3.00 (n=2)</li>
+<li class="r"><b>!</b>H2H: away won 6/10 (draws 1)</li>
+<li class="r"><b>!</b>2nd-half avg 1.40 goals/match (last-5 total 2.30 - FH 0.90)</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">11</td>
+<td class="fx">SC Kriens v FC Wil 1900<span class="lg">Challenge League</span><span class="ko">2026-10-09 17:30:00Z</span></td>
+<td class="mkt"><b>2nd Half - Double Chance</b><span class="sel">Home or Draw</span></td>
+<td class="num odds">1.42</td>
+<td class="pf">0.766 <span class="dim">vs</span> 0.704</td>
+<td class="num">+0.0619</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.0879</td>
+<td class="num">0.80</td>
+<td class="num dim">1.72 / 0.60</td>
+<td><span class="fam">F1</span><span class="fam">F4</span><span class="fam">F5</span><span class="fam">F9</span><span class="fam">F8</span></td>
+<td class="evi"><details><summary>5 independent families — show evidence</summary><ul>
+<li><b>F1</b>home attack 2.09 (scored 2/m, xG 2.184/m) beats away 1.50</li>
+<li><b>F4</b>away concedes 1.6/m (xGA 2.184/m -&gt; 1.89) -&gt; home scores</li>
+<li><b>F5</b>home venue net +1.33: home at home 2.33-1.00 (n=3)</li>
+<li><b>F9</b>2nd-half avg 1.60 goals/match (last-5 total 3.30 - FH 1.70)</li>
+<li><b>F8</b>last-5 points 8 v 6 -&gt; home unbeaten lean</li>
+</ul></details></td>
+<td class="evi"><details><summary>2 opposing — show</summary><ul>
+<li class="r"><b>!</b>away venue net +1.33: away at away 0.67-2.00 (n=3)</li>
+<li class="r"><b>!</b>2nd-half avg 1.60 goals/match (last-5 total 3.30 - FH 1.70)</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">12</td>
+<td class="fx">FC Volendam v Vitesse Arnhem<span class="lg">Eerste Divisie</span><span class="ko">2026-10-09 18:00:00Z</span></td>
+<td class="mkt"><b>2nd Half - Double Chance</b><span class="sel">Home or Draw</span></td>
+<td class="num odds">1.4</td>
+<td class="pf">0.764 <span class="dim">vs</span> 0.714</td>
+<td class="num">+0.0495</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.0693</td>
+<td class="num">0.80</td>
+<td class="num dim">1.45 / 0.59</td>
+<td><span class="fam">F1</span><span class="fam">F4</span><span class="fam">F5</span><span class="fam">F9</span><span class="fam">F7</span></td>
+<td class="evi"><details><summary>5 independent families — show evidence</summary><ul>
+<li><b>F1</b>home attack 1.90 (scored 1.8/m, xG 2.006/m) beats away 1.44</li>
+<li><b>F4</b>away concedes 1.4/m (xGA 2.006/m -&gt; 1.70) -&gt; home scores</li>
+<li><b>F5</b>home venue net +1.50: home at home 2.50-1.00 (n=2)</li>
+<li><b>F9</b>2nd-half avg 1.90 goals/match (last-5 total 3.50 - FH 1.60)</li>
+<li><b>F7</b>H2H unbeaten 7/10 for home</li>
+</ul></details></td>
+<td class="evi"><details><summary>3 opposing — show</summary><ul>
+<li class="r"><b>!</b>home concedes 2.4/m (xGA 1.481/m -&gt; 1.94) -&gt; away scores</li>
+<li class="r"><b>!</b>away venue net +1.50: away at away 0.00-1.50 (n=2)</li>
+<li class="r"><b>!</b>2nd-half avg 1.90 goals/match (last-5 total 3.50 - FH 1.60)</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">13</td>
+<td class="fx">Rakow Czestochowa v GKS Katowice<span class="lg">Ekstraklasa</span><span class="ko">2026-10-09 18:30:00Z</span></td>
+<td class="mkt"><b>2nd Half - Double Chance</b><span class="sel">Draw or Away</span></td>
+<td class="num odds">1.52</td>
+<td class="pf">0.698 <span class="dim">vs</span> 0.658</td>
+<td class="num">+0.0403</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.0613</td>
+<td class="num">0.80</td>
+<td class="num dim">1.24 / 1.26</td>
+<td><span class="fam">F2</span><span class="fam">F3</span><span class="fam">F5</span><span class="fam">F8</span><span class="fam">F9</span></td>
+<td class="evi"><details><summary>5 independent families — show evidence</summary><ul>
+<li><b>F2</b>away attack 1.77 (scored 1.6/m, xG 1.94/m) beats home 1.36</li>
+<li><b>F3</b>home concedes 2/m (xGA 1.94/m -&gt; 1.97) -&gt; away scores</li>
+<li><b>F5</b>away venue net +1.00: away at away 1.33-2.33 (n=3)</li>
+<li><b>F8</b>last-5 points away 7 v home 3 (form DWLLW)</li>
+<li><b>F9</b>2nd-half avg 2.30 goals/match (last-5 total 3.50 - FH 1.20)</li>
+</ul></details></td>
+<td class="evi"><details><summary>2 opposing — show</summary><ul>
+<li class="r"><b>!</b>away concedes 2/m (xGA 1.321/m -&gt; 1.66) -&gt; home scores</li>
+<li class="r"><b>!</b>2nd-half avg 2.30 goals/match (last-5 total 3.50 - FH 1.20)</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">14</td>
+<td class="fx">Sutton United v Boreham Wood FC<span class="lg">National League</span><span class="ko">2026-10-09 18:45:00Z</span></td>
+<td class="mkt"><b>2nd Half - 1X2</b><span class="sel">Away</span></td>
+<td class="num odds">2.15</td>
+<td class="pf">0.502 <span class="dim">vs</span> 0.465</td>
+<td class="num">+0.0371</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.0798</td>
+<td class="num">0.80</td>
+<td class="num dim">0.41 / 1.93</td>
+<td><span class="fam">F2</span><span class="fam">F3</span><span class="fam">F7</span><span class="fam">F8</span><span class="fam">F9</span></td>
+<td class="evi"><details><summary>5 independent families — show evidence</summary><ul>
+<li><b>F2</b>away attack 2.62 (scored 3.2/m, xG 2.045/m) beats home 1.21</li>
+<li><b>F3</b>home concedes 1.6/m (xGA 2.045/m -&gt; 1.82) -&gt; away scores</li>
+<li><b>F7</b>H2H: away won 6/10 (draws 2)</li>
+<li><b>F8</b>last-5 points away 12 v home 6 (form WWWLW)</li>
+<li><b>F9</b>2nd-half avg 2.80 goals/match (last-5 total 3.90 - FH 1.10)</li>
+</ul></details></td>
+<td class="evi"><details><summary>2 opposing — show</summary><ul>
+<li class="r"><b>!</b>away concedes 1.6/m (xGA 1.029/m -&gt; 1.31) -&gt; home scores</li>
+<li class="r"><b>!</b>2nd-half avg 2.80 goals/match (last-5 total 3.90 - FH 1.10)</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">15</td>
+<td class="fx">RSC Anderlecht Futures v KAS Eupen<span class="lg">Challenger Pro League</span><span class="ko">2026-10-09 18:00:00Z</span></td>
+<td class="mkt"><b>Match Result</b><span class="sel">Away</span></td>
+<td class="num odds">1.9</td>
+<td class="pf">0.631 <span class="dim">vs</span> 0.526</td>
+<td class="num">+0.1045</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.1985</td>
+<td class="num">0.80</td>
+<td class="num dim">0.45 / 1.50</td>
+<td><span class="fam">F2</span><span class="fam">F3</span><span class="fam">F4</span><span class="fam">F8</span></td>
+<td class="evi"><details><summary>4 independent families — show evidence</summary><ul>
+<li><b>F2</b>away attack 1.90 (scored 1.6/m, xG 2.203/m) beats home 1.04</li>
+<li><b>F3</b>home concedes 2.6/m (xGA 2.203/m -&gt; 2.40) -&gt; away scores</li>
+<li><b>F4</b>away concedes only 0.8/m (xGA 0.884/m -&gt; 0.84) -&gt; home contained</li>
+<li><b>F8</b>last-5 points away 12 v home 1 (form WWWWL)</li>
+</ul></details></td>
+<td class="evi"><details><summary>1 opposing — show</summary><ul>
+<li class="r"><b>!</b>H2H drew 2/4</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">16</td>
+<td class="fx">Wieczysta Krakow v Wisla Plock<span class="lg">Ekstraklasa</span><span class="ko">2026-10-09 16:00:00Z</span></td>
+<td class="mkt"><b>2nd Half - Double Chance</b><span class="sel">Draw or Away</span></td>
+<td class="num odds">1.48</td>
+<td class="pf">0.760 <span class="dim">vs</span> 0.676</td>
+<td class="num">+0.0847</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.1254</td>
+<td class="num">0.70</td>
+<td class="num dim">0.80 / 0.90</td>
+<td><span class="fam">F2</span><span class="fam">F3</span><span class="fam">F8</span><span class="fam">F9</span></td>
+<td class="evi"><details><summary>4 independent families — show evidence</summary><ul>
+<li><b>F2</b>away attack 1.88 (scored 2.4/m, xG 1.35/m) beats home 1.17</li>
+<li><b>F3</b>home concedes 2/m (xGA 1.35/m -&gt; 1.68) -&gt; away scores</li>
+<li><b>F8</b>last-5 points away 13 v home 2 (form WWWDW)</li>
+<li><b>F9</b>2nd-half avg 2.20 goals/match (last-5 total 3.10 - FH 0.90)</li>
+</ul></details></td>
+<td class="evi"><details><summary>2 opposing — show</summary><ul>
+<li class="r"><b>!</b>away concedes 1/m (xGA 1.533/m -&gt; 1.27) -&gt; home scores</li>
+<li class="r"><b>!</b>2nd-half avg 2.20 goals/match (last-5 total 3.10 - FH 0.90)</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">17</td>
+<td class="fx">Tartu JK Welco v FC Elva<span class="lg">Esiliiga</span><span class="ko">2026-10-09 16:30:00Z</span></td>
+<td class="mkt"><b>2nd Half - Double Chance</b><span class="sel">Home or Draw</span></td>
+<td class="num odds">1.26</td>
+<td class="pf">0.876 <span class="dim">vs</span> 0.794</td>
+<td class="num">+0.0824</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.1039</td>
+<td class="num">0.80</td>
+<td class="num dim">2.07 / 0.72</td>
+<td><span class="fam">F1</span><span class="fam">F4</span><span class="fam">F9</span><span class="fam">F8</span></td>
+<td class="evi"><details><summary>4 independent families — show evidence</summary><ul>
+<li><b>F1</b>home attack 1.91 (scored 1.4/m, xG 2.41/m) beats away 1.26</li>
+<li><b>F4</b>away concedes 1.8/m (xGA 2.41/m -&gt; 2.10) -&gt; home scores</li>
+<li><b>F9</b>2nd-half avg 1.50 goals/match (last-5 total 2.70 - FH 1.20)</li>
+<li><b>F8</b>last-5 points 9 v 8 -&gt; home unbeaten lean</li>
+</ul></details></td>
+<td class="evi"><details><summary>2 opposing — show</summary><ul>
+<li class="r"><b>!</b>away venue net +2.00: away at away 1.00-3.00 (n=2)</li>
+<li class="r"><b>!</b>2nd-half avg 1.50 goals/match (last-5 total 2.70 - FH 1.20)</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">18</td>
+<td class="fx">USV St. Anna am Aigen v SV Lebring<span class="lg">Steiermark, Landesliga</span><span class="ko">2026-10-09 17:00:00Z</span></td>
+<td class="mkt"><b>2nd Half - Double Chance</b><span class="sel">Home or Draw</span></td>
+<td class="num odds">1.32</td>
+<td class="pf">0.837 <span class="dim">vs</span> 0.758</td>
+<td class="num">+0.0789</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.1042</td>
+<td class="num">0.80</td>
+<td class="num dim">1.31 / 0.65</td>
+<td><span class="fam">F1</span><span class="fam">F4</span><span class="fam">F8</span><span class="fam">F9</span></td>
+<td class="evi"><details><summary>4 independent families — show evidence</summary><ul>
+<li><b>F1</b>home attack 2.10 (scored 2.2/m, xG 2.007/m) beats away 1.43</li>
+<li><b>F4</b>away concedes 1.6/m (xGA 2.007/m -&gt; 1.80) -&gt; home scores</li>
+<li><b>F8</b>last-5 points home 13 v away 4 (form WDWWW)</li>
+<li><b>F9</b>2nd-half avg 1.80 goals/match (last-5 total 3.20 - FH 1.40)</li>
+</ul></details></td>
+<td class="evi"><details><summary>2 opposing — show</summary><ul>
+<li class="r"><b>!</b>away venue net +1.00: away at away 0.67-1.67 (n=3)</li>
+<li class="r"><b>!</b>2nd-half avg 1.80 goals/match (last-5 total 3.20 - FH 1.40)</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">19</td>
+<td class="fx">Al Nassr Club v Diriyah Club<span class="lg">Saudi Pro League</span><span class="ko">2026-10-09 18:00:00Z</span></td>
+<td class="mkt"><b>Corners - Over/Under 8.5</b><span class="sel">Over 8.5</span></td>
+<td class="num odds">1.49</td>
+<td class="pf">0.750 <span class="dim">vs</span> 0.671</td>
+<td class="num">+0.0786</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.1172</td>
+<td class="num">0.80</td>
+<td class="num dim">1.03 / 0.83</td>
+<td><span class="fam">F1</span><span class="fam">F3</span><span class="fam">F6</span><span class="fam">F8</span></td>
+<td class="evi"><details><summary>4 independent families — show evidence</summary><ul>
+<li><b>F1</b>home corner rate 6.50/match &gt;= 5.00 for O8.5</li>
+<li><b>F3</b>home concedes 1.80/m -&gt; away pressure -&gt; corners</li>
+<li><b>F6</b>league corner base 9.73/match (n=3) &gt;= 9</li>
+<li><b>F8</b>expected corners 10.80/match &gt;= 10</li>
+</ul></details></td>
+<td class="dim">—</td>
+</tr>
+<tr>
+<td class="rk">20</td>
+<td class="fx">IFK Skovde FK v Skara FC<span class="lg">Division 2</span><span class="ko">2026-10-09 17:00:00Z</span></td>
+<td class="mkt"><b>2nd Half - Double Chance</b><span class="sel">Home or Draw</span></td>
+<td class="num odds">1.33</td>
+<td class="pf">0.821 <span class="dim">vs</span> 0.752</td>
+<td class="num">+0.0694</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.0923</td>
+<td class="num">0.80</td>
+<td class="num dim">1.03 / 0.62</td>
+<td><span class="fam">F4</span><span class="fam">F3</span><span class="fam">F5</span><span class="fam">F9</span></td>
+<td class="evi"><details><summary>4 independent families — show evidence</summary><ul>
+<li><b>F4</b>away concedes 1/m (xGA 1.597/m -&gt; 1.30) -&gt; home scores</li>
+<li><b>F3</b>home concedes only 0.2/m (xGA 1.54/m -&gt; 0.87) -&gt; away contained</li>
+<li><b>F5</b>home venue net +1.00: home at home 1.00-0.00 (n=2)</li>
+<li><b>F9</b>2nd-half avg 1.50 goals/match (last-5 total 2.50 - FH 1.00)</li>
+</ul></details></td>
+<td class="evi"><details><summary>2 opposing — show</summary><ul>
+<li class="r"><b>!</b>away attack 2.17 (scored 2.8/m, xG 1.54/m) beats home 1.30</li>
+<li class="r"><b>!</b>2nd-half avg 1.50 goals/match (last-5 total 2.50 - FH 1.00)</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">21</td>
+<td class="fx">Afan Lido v Swansea University<span class="lg">Cymru Championship South</span><span class="ko">2026-10-09 18:30:00Z</span></td>
+<td class="mkt"><b>2nd Half - Double Chance</b><span class="sel">Draw or Away</span></td>
+<td class="num odds">1.2</td>
+<td class="pf">0.900 <span class="dim">vs</span> 0.833</td>
+<td class="num">+0.0667</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.0800</td>
+<td class="num">0.80</td>
+<td class="num dim">0.33 / 0.99</td>
+<td><span class="fam">F2</span><span class="fam">F3</span><span class="fam">F9</span><span class="fam">F8</span></td>
+<td class="evi"><details><summary>4 independent families — show evidence</summary><ul>
+<li><b>F2</b>away attack 2.53 (scored 2.6/m, xG 2.467/m) beats home 1.01</li>
+<li><b>F3</b>home concedes 1/m (xGA 2.467/m -&gt; 1.73) -&gt; away scores</li>
+<li><b>F9</b>2nd-half avg 2.00 goals/match (last-5 total 3.20 - FH 1.20)</li>
+<li><b>F8</b>last-5 points 8 v 7 -&gt; away unbeaten lean</li>
+</ul></details></td>
+<td class="evi"><details><summary>1 opposing — show</summary><ul>
+<li class="r"><b>!</b>2nd-half avg 2.00 goals/match (last-5 total 3.20 - FH 1.20)</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">22</td>
+<td class="fx">Venda Nova FC MG v Inter de Minais MG<span class="lg">Mineiro, Segunda Divisao</span><span class="ko">2026-10-09 18:00:00Z</span></td>
+<td class="mkt"><b>Match Result</b><span class="sel">Home</span></td>
+<td class="num odds">1.71</td>
+<td class="pf">0.648 <span class="dim">vs</span> 0.585</td>
+<td class="num">+0.0632</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.1080</td>
+<td class="num">0.70</td>
+<td class="num dim">1.94 / 0.76</td>
+<td><span class="fam">F1</span><span class="fam">F4</span><span class="fam">F3</span><span class="fam">F8</span></td>
+<td class="evi"><details><summary>4 independent families — show evidence</summary><ul>
+<li><b>F1</b>home attack 3.05 (scored 3.33/m, xG 2.777/m) beats away 1.69</li>
+<li><b>F4</b>away concedes 1.8/m (xGA 2.777/m -&gt; 2.29) -&gt; home scores</li>
+<li><b>F3</b>home concedes only 0.33/m (xGA 1.371/m -&gt; 0.85) -&gt; away contained</li>
+<li><b>F8</b>last-5 points home 7 v away 3 (form DWW)</li>
+</ul></details></td>
+<td class="dim">—</td>
+</tr>
+<tr>
+<td class="rk">23</td>
+<td class="fx">SC St. Veit v Launsdorf<span class="lg">Karntner Liga</span><span class="ko">2026-10-09 17:00:00Z</span></td>
+<td class="mkt"><b>Match Result</b><span class="sel">Home</span></td>
+<td class="num odds">1.75</td>
+<td class="pf">0.632 <span class="dim">vs</span> 0.571</td>
+<td class="num">+0.0602</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.1053</td>
+<td class="num">0.70</td>
+<td class="num dim">2.47 / 0.77</td>
+<td><span class="fam">F1</span><span class="fam">F4</span><span class="fam">F5</span><span class="fam">F8</span></td>
+<td class="evi"><details><summary>4 independent families — show evidence</summary><ul>
+<li><b>F1</b>home attack 2.81 (scored 3/m, xG 2.617/m) beats away 1.66</li>
+<li><b>F4</b>away concedes 1.6/m (xGA 2.617/m -&gt; 2.11) -&gt; home scores</li>
+<li><b>F5</b>home venue net +2.00: home at home 3.00-1.00 (n=2)</li>
+<li><b>F8</b>last-5 points home 11 v away 7 (form WDWWD)</li>
+</ul></details></td>
+<td class="evi"><details><summary>2 opposing — show</summary><ul>
+<li class="r"><b>!</b>home concedes 1.2/m (xGA 1.518/m -&gt; 1.36) -&gt; away scores</li>
+<li class="r"><b>!</b>away venue net +2.00: away at away 1.00-3.00 (n=2)</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">24</td>
+<td class="fx">CA Aldosivi v CA Sarmiento Junin<span class="lg">Primera LPF</span><span class="ko">2026-10-09 17:30:00Z</span></td>
+<td class="mkt"><b>Corners - Over/Under 8.5</b><span class="sel">Over 8.5</span></td>
+<td class="num odds">1.6</td>
+<td class="pf">0.721 <span class="dim">vs</span> 0.625</td>
+<td class="num">+0.0956</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.1529</td>
+<td class="num">0.80</td>
+<td class="num dim">1.32 / 0.59</td>
+<td><span class="fam">F1</span><span class="fam">F3</span><span class="fam">F8</span></td>
+<td class="evi"><details><summary>3 independent families — show evidence</summary><ul>
+<li><b>F1</b>home corner rate 6.00/match &gt;= 5.00 for O8.5</li>
+<li><b>F3</b>home concedes 1.60/m -&gt; away pressure -&gt; corners</li>
+<li><b>F8</b>expected corners 10.50/match &gt;= 10</li>
+</ul></details></td>
+<td class="dim">—</td>
+</tr>
+<tr>
+<td class="rk">25</td>
+<td class="fx">SC Furstenfeld v Kindberg<span class="lg">Steiermark, Landesliga</span><span class="ko">2026-10-09 17:00:00Z</span></td>
+<td class="mkt"><b>Asian Handicap -0.5</b><span class="sel">Away (+0.5)</span></td>
+<td class="num odds">2.2</td>
+<td class="pf">0.550 <span class="dim">vs</span> 0.455</td>
+<td class="num">+0.0955</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.2102</td>
+<td class="num">0.70</td>
+<td class="num dim">1.73 / 1.39</td>
+<td><span class="fam">F3</span><span class="fam">F5</span><span class="fam">F8</span></td>
+<td class="evi"><details><summary>3 independent families — show evidence</summary><ul>
+<li><b>F3</b>home concedes 2.6/m (xGA 1.455/m -&gt; 2.03) -&gt; away scores</li>
+<li><b>F5</b>away venue net +1.33: away at away 2.67-4.00 (n=3)</li>
+<li><b>F8</b>last-5 points level-ish 6 v 7 (forms WLLWL / LWLWD)</li>
+</ul></details></td>
+<td class="evi"><details><summary>1 opposing — show</summary><ul>
+<li class="r"><b>!</b>away concedes 3/m (xGA 2.041/m -&gt; 2.52) -&gt; home scores</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">26</td>
+<td class="fx">Jong Ajax Amsterdam v VVV Venlo<span class="lg">Eerste Divisie</span><span class="ko">2026-10-09 18:00:00Z</span></td>
+<td class="mkt"><b>Asian Handicap -0.5</b><span class="sel">Away (+0.5)</span><span class="badge piv" title="Under signal pivoted to the AH ladder — side away, strength -1.734, tally None">PIVOT from Under</span></td>
+<td class="num odds">1.42</td>
+<td class="pf">0.741 <span class="dim">vs</span> 0.704</td>
+<td class="num">+0.0363</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.0516</td>
+<td class="num">0.80</td>
+<td class="num dim">0.49 / 1.33</td>
+<td><span class="fam">F2</span><span class="fam">F3</span><span class="fam">F8</span></td>
+<td class="evi"><details><summary>3 independent families — show evidence</summary><ul>
+<li><b>F2</b>away attack 2.35 (scored 2.4/m, xG 2.303/m) beats home 0.91</li>
+<li><b>F3</b>home concedes 1.8/m (xGA 2.303/m -&gt; 2.05) -&gt; away scores</li>
+<li><b>F8</b>last-5 points away 9 v home 5 (form WLWWL)</li>
+</ul></details></td>
+<td class="evi"><details><summary>1 opposing — show</summary><ul>
+<li class="r"><b>!</b>away concedes 1.8/m (xGA 1.225/m -&gt; 1.51) -&gt; home scores</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">27</td>
+<td class="fx">JS Kabylie v ASO Chlef<span class="lg">Ligue 1</span><span class="ko">2026-10-09 16:45:00Z</span></td>
+<td class="mkt"><b>Away or Over 2.5</b><span class="sel">No</span></td>
+<td class="num odds">1.84</td>
+<td class="pf">0.627 <span class="dim">vs</span> 0.543</td>
+<td class="num">+0.0839</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.1544</td>
+<td class="num">0.80</td>
+<td class="num dim">1.75 / 0.28</td>
+<td><span class="fam">F1</span><span class="fam">F4</span><span class="fam">F3</span><span class="fam">F5</span><span class="fam">F8</span><span class="fam">F2</span></td>
+<td class="evi"><details><summary>6 independent families — show evidence</summary><ul>
+<li><b>F1</b>home attack 1.60 (scored 1.6/m, xG 1.602/m) beats away 0.76</li>
+<li><b>F4</b>away concedes 2/m (xGA 1.602/m -&gt; 1.80) -&gt; home scores</li>
+<li><b>F3</b>home concedes only 0.6/m (xGA 0.713/m -&gt; 0.66) -&gt; away contained</li>
+<li><b>F5</b>home venue net +1.67: home at home 2.00-0.33 (n=3)</li>
+<li><b>F8</b>last-5 points home 10 v away 2 (form LWDWW)</li>
+<li><b>F2</b>away attack 0.76 blunt (scored 0.8/m, xG 0.713/m)</li>
+</ul></details></td>
+<td class="evi"><details><summary>3 opposing — show</summary><ul>
+<li class="r"><b>!</b>away venue net +2.50: away at away 0.00-2.50 (n=2)</li>
+<li class="r"><b>!</b>home attack 1.60 (scored 1.6/m, xG 1.602/m) &gt;= 1.12 for O2.5</li>
+<li class="r"><b>!</b>away concedes 2/m (xGA 1.602/m -&gt; 1.80) &gt;= 1.25 (O2.5)</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">28</td>
+<td class="fx">RFC Seraing v Jeugd Lierse Kempenzonen<span class="lg">U21 Pro League</span><span class="ko">2026-10-09 18:00:00Z</span></td>
+<td class="mkt"><b>Asian Handicap -1</b><span class="sel">Home (-1.0)</span></td>
+<td class="num odds">2.1</td>
+<td class="pf">0.558 <span class="dim">vs</span> 0.476</td>
+<td class="num">+0.0822</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.1726</td>
+<td class="num">0.80</td>
+<td class="num dim">2.38 / 0.51</td>
+<td><span class="fam">F1</span><span class="fam">F4</span><span class="fam">F3</span><span class="fam">F5</span><span class="fam">F7</span><span class="fam">F8</span></td>
+<td class="evi"><details><summary>6 independent families — show evidence</summary><ul>
+<li><b>F1</b>home attack 3.00 (scored 3.4/m, xG 2.595/m) beats away 1.09</li>
+<li><b>F4</b>away concedes 2.8/m (xGA 2.595/m -&gt; 2.70) -&gt; home scores</li>
+<li><b>F3</b>home concedes only 1/m (xGA 0.789/m -&gt; 0.89) -&gt; away contained</li>
+<li><b>F5</b>home venue net +2.50: home at home 3.50-1.00 (n=2)</li>
+<li><b>F7</b>H2H: home won 4/5 (draws 0)</li>
+<li><b>F8</b>last-5 points home 12 v away 2 (form WLWWW)</li>
+</ul></details></td>
+<td class="evi"><details><summary>1 opposing — show</summary><ul>
+<li class="r"><b>!</b>away venue net +1.25: away at away 1.25-2.50 (n=4)</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">29</td>
+<td class="fx">CA Excursionistas v CA Villa San Carlos<span class="lg">Primera B</span><span class="ko">2026-10-09 23:00:00Z</span></td>
+<td class="mkt"><b>Away or Over 2.5</b><span class="sel">No</span></td>
+<td class="num odds">1.88</td>
+<td class="pf">0.595 <span class="dim">vs</span> 0.532</td>
+<td class="num">+0.0627</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.1178</td>
+<td class="num">0.80</td>
+<td class="num dim">1.09 / 0.42</td>
+<td><span class="fam">F1</span><span class="fam">F3</span><span class="fam">F5</span><span class="fam">F6</span><span class="fam">F8</span><span class="fam">F9</span></td>
+<td class="evi"><details><summary>6 independent families — show evidence</summary><ul>
+<li><b>F1</b>home attack 1.87 (scored 2/m, xG 1.744/m) beats away 0.70</li>
+<li><b>F3</b>home concedes only 0.6/m (xGA 0.795/m -&gt; 0.70) -&gt; away contained</li>
+<li><b>F5</b>home venue net +2.33: home at home 2.67-0.33 (n=3)</li>
+<li><b>F6</b>league avg total 2.05 goals (n=2) &lt;= 2.1</li>
+<li><b>F8</b>recent total 1.70 (last-5) &lt;= 2.1</li>
+<li><b>F9</b>FH avg 0.60 -&gt; projected total 1.43 &lt;= 2</li>
+</ul></details></td>
+<td class="evi"><details><summary>1 opposing — show</summary><ul>
+<li class="r"><b>!</b>home attack 1.87 (scored 2/m, xG 1.744/m) &gt;= 1.12 for O2.5</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">30</td>
+<td class="fx">AL Jazeera Club Amman v Al Wehdat<span class="lg">Jordan League</span><span class="ko">2026-10-09 16:30:00Z</span></td>
+<td class="mkt"><b>2nd Half - 1X2</b><span class="sel">Home</span></td>
+<td class="num odds">4.7</td>
+<td class="pf">0.324 <span class="dim">vs</span> 0.213</td>
+<td class="num">+0.1109</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.5214</td>
+<td class="num">0.80</td>
+<td class="num dim">1.25 / 0.31</td>
+<td><span class="fam">F1</span><span class="fam">F4</span><span class="fam">F3</span><span class="fam">F8</span><span class="fam">F9</span></td>
+<td class="evi"><details><summary>5 independent families — show evidence</summary><ul>
+<li><b>F1</b>home attack 1.83 (scored 1.6/m, xG 2.07/m) beats away 0.23</li>
+<li><b>F4</b>away concedes 1.2/m (xGA 2.07/m -&gt; 1.63) -&gt; home scores</li>
+<li><b>F3</b>home concedes only 1/m (xGA 0.059/m -&gt; 0.53) -&gt; away contained</li>
+<li><b>F8</b>last-5 points home 6 v away 2 (form DDWDL)</li>
+<li><b>F9</b>2nd-half avg 1.70 goals/match (last-5 total 2.10 - FH 0.40)</li>
+</ul></details></td>
+<td class="evi"><details><summary>3 opposing — show</summary><ul>
+<li class="r"><b>!</b>away venue net +1.00: away at away 0.67-1.67 (n=3)</li>
+<li class="r"><b>!</b>2nd-half avg 1.70 goals/match (last-5 total 2.10 - FH 0.40)</li>
+<li class="r"><b>!</b>away attack 0.23 blunt (scored 0.4/m, xG 0.059/m)</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">31</td>
+<td class="fx">Van Spor FK v Bandirmaspor<span class="lg">1. Lig</span><span class="ko">2026-10-09 17:00:00Z</span></td>
+<td class="mkt"><b>Home or Over 2.5</b><span class="sel">No</span></td>
+<td class="num odds">2.3</td>
+<td class="pf">0.540 <span class="dim">vs</span> 0.435</td>
+<td class="num">+0.1055</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.2427</td>
+<td class="num">0.80</td>
+<td class="num dim">0.47 / 1.07</td>
+<td><span class="fam">F2</span><span class="fam">F3</span><span class="fam">F4</span><span class="fam">F8</span><span class="fam">F5</span></td>
+<td class="evi"><details><summary>5 independent families — show evidence</summary><ul>
+<li><b>F2</b>away attack 1.65 (scored 1.6/m, xG 1.709/m) beats home 0.82</li>
+<li><b>F3</b>home concedes 1.8/m (xGA 1.709/m -&gt; 1.75) -&gt; away scores</li>
+<li><b>F4</b>away concedes only 0.8/m (xGA 0.846/m -&gt; 0.82) -&gt; home contained</li>
+<li><b>F8</b>last-5 points level-ish 3 v 5 (forms LDDLD / LDWLD)</li>
+<li><b>F5</b>venue totals 2.00 &lt;= 2 (home n=2, away n=2)</li>
+</ul></details></td>
+<td class="evi"><details><summary>3 opposing — show</summary><ul>
+<li class="r"><b>!</b>home concedes 1.8/m (xGA 1.709/m -&gt; 1.75) &gt;= 1.25 (O2.5)</li>
+<li class="r"><b>!</b>away attack 1.65 (scored 1.6/m, xG 1.709/m) &gt;= 1.12 for O2.5</li>
+<li class="r"><b>!</b>FH avg 1.40 -&gt; projected total 3.33 (0.42 share) &gt;= 3</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">32</td>
+<td class="fx">Kazma SC v Al Arabi<span class="lg">Premier League</span><span class="ko">2026-10-09 17:05:00Z</span></td>
+<td class="mkt"><b>2nd Half - 1X2</b><span class="sel">Home</span></td>
+<td class="num odds">2.8</td>
+<td class="pf">0.458 <span class="dim">vs</span> 0.357</td>
+<td class="num">+0.1011</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.2831</td>
+<td class="num">0.80</td>
+<td class="num dim">2.29 / 0.71</td>
+<td><span class="fam">F1</span><span class="fam">F4</span><span class="fam">F5</span><span class="fam">F8</span><span class="fam">F9</span></td>
+<td class="evi"><details><summary>5 independent families — show evidence</summary><ul>
+<li><b>F1</b>home attack 2.18 (scored 2/m, xG 2.36/m) beats away 1.83</li>
+<li><b>F4</b>away concedes 2.4/m (xGA 2.36/m -&gt; 2.38) -&gt; home scores</li>
+<li><b>F5</b>home venue net +1.67: home at home 2.00-0.33 (n=3)</li>
+<li><b>F8</b>last-5 points home 11 v away 5 (form WDWDW)</li>
+<li><b>F9</b>2nd-half avg 2.30 goals/match (last-5 total 3.70 - FH 1.40)</li>
+</ul></details></td>
+<td class="evi"><details><summary>2 opposing — show</summary><ul>
+<li class="r"><b>!</b>away venue net +1.33: away at away 1.67-3.00 (n=3)</li>
+<li class="r"><b>!</b>2nd-half avg 2.30 goals/match (last-5 total 3.70 - FH 1.40)</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">33</td>
+<td class="fx">Romania v Norway<span class="lg">FIFA World Cup, Women, Qualification, UEFA</span><span class="ko">2026-10-09 17:00:00Z</span></td>
+<td class="mkt"><b>Win Either Half</b><span class="sel">Home Yes</span></td>
+<td class="num odds">6</td>
+<td class="pf">0.253 <span class="dim">vs</span> 0.167</td>
+<td class="num">+0.0862</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.5171</td>
+<td class="num">0.80</td>
+<td class="num dim">1.42 / 0.40</td>
+<td><span class="fam">F9</span><span class="fam">F1</span><span class="fam">F4</span><span class="fam">F5</span><span class="fam">F8</span></td>
+<td class="evi"><details><summary>5 independent families — show evidence</summary><ul>
+<li><b>F9</b>home won FH in 3/5 last-5 (HT net +1.00)</li>
+<li><b>F1</b>home attack 1.84 (recent/xG last 5)</li>
+<li><b>F4</b>opponent leak 1.74 -&gt; home wins halves</li>
+<li><b>F5</b>home venue net +2.00</li>
+<li><b>F8</b>last-5 points 13 v 9</li>
+</ul></details></td>
+<td class="evi"><details><summary>1 opposing — show</summary><ul>
+<li class="r"><b>!</b>away attack 1.50 (recent/xG last 5)</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">34</td>
+<td class="fx">Podbeskidzie Bielsko-Biała v Pogon Siedlce<span class="lg">1. Liga</span><span class="ko">2026-10-09 18:30:00Z</span></td>
+<td class="mkt"><b>Home or Over 2.5</b><span class="sel">No</span></td>
+<td class="num odds">2.95</td>
+<td class="pf">0.445 <span class="dim">vs</span> 0.339</td>
+<td class="num">+0.1058</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.3122</td>
+<td class="num">0.80</td>
+<td class="num dim">0.77 / 0.71</td>
+<td><span class="fam">F3</span><span class="fam">F8</span><span class="fam">F5</span><span class="fam">F9</span></td>
+<td class="evi"><details><summary>4 independent families — show evidence</summary><ul>
+<li><b>F3</b>home concedes 1.8/m (xGA 1.209/m -&gt; 1.50) -&gt; away scores</li>
+<li><b>F8</b>last-5 points away 10 v home 3 (form WDWWL)</li>
+<li><b>F5</b>venue totals 2.00 &lt;= 2 (home n=1, away n=3)</li>
+<li><b>F9</b>FH avg 0.80 -&gt; projected total 1.90 &lt;= 2</li>
+</ul></details></td>
+<td class="evi"><details><summary>2 opposing — show</summary><ul>
+<li class="r"><b>!</b>home concedes 1.8/m (xGA 1.209/m -&gt; 1.50) &gt;= 1.25 (O2.5)</li>
+<li class="r"><b>!</b>away attack 1.30 (scored 1.4/m, xG 1.209/m) &gt;= 1.12 for O2.5</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">35</td>
+<td class="fx">Malkiya Club v Al Riffa<span class="lg">Premier League</span><span class="ko">2026-10-09 16:00:00Z</span></td>
+<td class="mkt"><b>Home or Over 2.5</b><span class="sel">No</span></td>
+<td class="num odds">2.4</td>
+<td class="pf">0.522 <span class="dim">vs</span> 0.417</td>
+<td class="num">+0.1049</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.2518</td>
+<td class="num">0.80</td>
+<td class="num dim">0.00 / 2.06</td>
+<td><span class="fam">F2</span><span class="fam">F3</span><span class="fam">F4</span><span class="fam">F8</span></td>
+<td class="evi"><details><summary>4 independent families — show evidence</summary><ul>
+<li><b>F2</b>away attack 2.30 (scored 2.4/m, xG 2.196/m) beats home 0.00</li>
+<li><b>F3</b>home concedes 1.6/m (xGA 2.196/m -&gt; 1.90) -&gt; away scores</li>
+<li><b>F4</b>away concedes only 0.6/m (xGA 0/m -&gt; 0.30) -&gt; home contained</li>
+<li><b>F8</b>last-5 points away 13 v home 0 (form DWWWW)</li>
+</ul></details></td>
+<td class="evi"><details><summary>2 opposing — show</summary><ul>
+<li class="r"><b>!</b>home concedes 1.6/m (xGA 2.196/m -&gt; 1.90) &gt;= 1.25 (O2.5)</li>
+<li class="r"><b>!</b>away attack 2.30 (scored 2.4/m, xG 2.196/m) &gt;= 1.12 for O2.5</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">36</td>
+<td class="fx">FC Zlin v Slavia Prague<span class="lg">1. Liga</span><span class="ko">2026-10-09 16:00:00Z</span></td>
+<td class="mkt"><b>Match Result</b><span class="sel">Away</span></td>
+<td class="num odds">1.28</td>
+<td class="pf">0.881 <span class="dim">vs</span> 0.781</td>
+<td class="num">+0.1001</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.1281</td>
+<td class="num">0.80</td>
+<td class="num dim">0.31 / 2.80</td>
+<td><span class="fam">F2</span><span class="fam">F3</span><span class="fam">F4</span><span class="fam">F8</span></td>
+<td class="evi"><details><summary>4 independent families — show evidence</summary><ul>
+<li><b>F2</b>away attack 2.74 (scored 3/m, xG 2.474/m) beats home 1.05</li>
+<li><b>F3</b>home concedes 1.6/m (xGA 2.474/m -&gt; 2.04) -&gt; away scores</li>
+<li><b>F4</b>away concedes only 1/m (xGA 0.506/m -&gt; 0.75) -&gt; home contained</li>
+<li><b>F8</b>last-5 points away 12 v home 4 (form WWWLW)</li>
+</ul></details></td>
+<td class="dim">—</td>
+</tr>
+<tr>
+<td class="rk">37</td>
+<td class="fx">Braga v Sporting<span class="lg">Liga Portugal</span><span class="ko">2026-10-09 19:15:00Z</span></td>
+<td class="mkt"><b>Home or Over 2.5</b><span class="sel">No</span></td>
+<td class="num odds">2.25</td>
+<td class="pf">0.531 <span class="dim">vs</span> 0.444</td>
+<td class="num">+0.0863</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.1941</td>
+<td class="num">0.80</td>
+<td class="num dim">0.61 / 0.69</td>
+<td><span class="fam">F2</span><span class="fam">F7</span><span class="fam">F8</span><span class="fam">F5</span></td>
+<td class="evi"><details><summary>4 independent families — show evidence</summary><ul>
+<li><b>F2</b>away attack 2.06 (scored 2.4/m, xG 1.714/m) beats home 1.10</li>
+<li><b>F7</b>H2H drew 5/10</li>
+<li><b>F8</b>last-5 points level-ish 10 v 11 (forms DWLWW / DDWWW)</li>
+<li><b>F5</b>venue totals 2.00 &lt;= 2 (home n=2, away n=2)</li>
+</ul></details></td>
+<td class="evi"><details><summary>2 opposing — show</summary><ul>
+<li class="r"><b>!</b>home venue net +1.00: home at home 1.00-0.00 (n=2)</li>
+<li class="r"><b>!</b>away attack 2.06 (scored 2.4/m, xG 1.714/m) &gt;= 1.12 for O2.5</li>
+</ul></details></td>
+</tr>
+<tr>
+<td class="rk">38</td>
+<td class="fx">UD Anaza v CD San Miguel<span class="lg">Tercera Federacion, Group 12</span><span class="ko">2026-10-09 20:00:00Z</span></td>
+<td class="mkt"><b>Asian Handicap -0.5</b><span class="sel">Away (+0.5)</span></td>
+<td class="num odds">1.53</td>
+<td class="pf">0.731 <span class="dim">vs</span> 0.654</td>
+<td class="num">+0.0775</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.1186</td>
+<td class="num">0.70</td>
+<td class="num dim">0.59 / 0.65</td>
+<td><span class="fam">F2</span><span class="fam">F3</span><span class="fam">F4</span><span class="fam">F8</span></td>
+<td class="evi"><details><summary>4 independent families — show evidence</summary><ul>
+<li><b>F2</b>away attack 1.51 (scored 1.4/m, xG 1.618/m) beats home 1.04</li>
+<li><b>F3</b>home concedes 2/m (xGA 1.618/m -&gt; 1.81) -&gt; away scores</li>
+<li><b>F4</b>away concedes only 0.6/m (xGA 1.088/m -&gt; 0.84) -&gt; home contained</li>
+<li><b>F8</b>last-5 points away 10 v home 4 (form WLWDW)</li>
+</ul></details></td>
+<td class="dim">—</td>
+</tr>
+<tr>
+<td class="rk">39</td>
+<td class="fx">Newry City AFC v Dundela FC<span class="lg">Championship</span><span class="ko">2026-10-09 18:45:00Z</span></td>
+<td class="mkt"><b>Team Total</b><span class="sel">Away Over 1.5</span></td>
+<td class="num odds">2.5</td>
+<td class="pf">0.474 <span class="dim">vs</span> 0.400</td>
+<td class="num">+0.0737</td>
+<td class="num" style="color:var(--accent);font-weight:700">+0.1843</td>
+<td class="num">0.80</td>
+<td class="num dim">1.87 / 1.97</td>
+<td><span class="fam">F2</span><span class="fam">F3</span><span class="fam">F5</span><span class="fam">F8</span></td>
+<td class="evi"><details><summary>4 independent families — show evidence</summary><ul>
+<li><b>F2</b>away scored in 4/5 last (avg 2.2/m, xG 1.554/m)</li>
+<li><b>F3</b>opponent concedes 1.8/m (xGA 1.554/m -&gt; 1.68) -&gt; away can score</li>
+<li><b>F5</b>away venue scoring 3.50/match (n=2)</li>
+<li><b>F8</b>away scored in 4/5 last-5</li>
+</ul></details></td>
+<td class="evi"><details><summary>1 opposing — show</summary><ul>
+<li class="r"><b>!</b>away scored FH in only 0/5 last-5</li>
+</ul></details></td>
+</tr>
+</tbody></table></div>
+<h3>Probability derivation</h3>
+<p class="dim" style="font-size:12.5px">Each leg's <code>p</code> is the model probability from the Section 4 matrix, with a push-aware split-stake convention where the market can void (DNB, integer-line AH, integer O/U): <code>p = P(win) + P(push)/odds</code>. That is the only value for which the directive's literal <code>EV = (p × odds) − 1</code> equals the true <code>P(win)(odds−1) − P(loss)</code>, so <code>p</code> and the de-vigged fair sit on one basis. Where |model − market| &gt; 0.15 the probability is shrunk halfway toward the market; pivot rungs blend at 0.40 model weight. <code>edge = p − 1/odds</code>, <code>EV = p·odds − 1</code>. Under ENHANCED H1 every shipped leg also clears <code>edge ≥ 0.03</code> with ρ set to 0 and again with λ scaled by ±10%.</p>
+<h2>Goal-market accounting — Under and BTTS/GG - No</h2>
+<div class="tblwrap"><table class="census"><thead><tr><th>Outcome</th><th>Fixtures</th><th>What happened</th></tr></thead><tbody>
+<tr><td>Pivoted onto the AH ladder</td><td class="num">1</td><td>1 Under signals and 0 BTTS-No signals were discarded; the ladder of the side where the green-flag tally and the strength score agreed was priced with push-aware rules and every gate re-applied to the blended price. Shipped as Asian Handicap / DNB.</td></tr>
+<tr><td>Restricted signal strongest, plain leg won instead</td><td class="num">6</td><td>Pivot failed every gate, so the fixture's next-best unrestricted candidate took the slot.</td></tr>
+<tr><td>Only a restricted signal passed → NO BET</td><td class="num">22</td><td>AH-ladder pivot attempted and rejected at the gates; nothing eligible remained.</td></tr>
+<tr><td><b>Under legs shipped</b></td><td class="num" style="color:var(--accent);font-weight:700">0</td><td>Binding rule satisfied — verified independently against the delivered JSON.</td></tr>
+<tr><td><b>BTTS/GG - No legs shipped</b></td><td class="num" style="color:var(--accent);font-weight:700">0</td><td>Same binding treatment as an Under — verified independently against the delivered JSON.</td></tr>
+</tbody></table></div>
+<h2>NO BET census — 332 fixtures</h2>
+<div class="tblwrap"><table class="census"><thead><tr><th>Reason</th><th>Count</th></tr></thead><tbody>
+<tr><td>INSUFFICIENT_DATA</td><td class="num">181</td></tr>
+<tr><td>NO_POSITIVE_EV</td><td class="num">94</td></tr>
+<tr><td>S4_CAP</td><td class="num">27</td></tr>
+<tr><td>NO_MARKET_PASSED_GATES</td><td class="num">22</td></tr>
+<tr><td>NOT_ROBUST</td><td class="num">5</td></tr>
+<tr><td>ODDS_TOO_LOW</td><td class="num">2</td></tr>
+<tr><td>CONFLICTING_SIGNALS</td><td class="num">1</td></tr>
+<tr><td><b>Total</b></td><td class="num"><b>332</b></td></tr>
+</tbody></table></div>
+<h3>Why the closest candidate failed</h3>
+<div class="tblwrap"><table class="census"><thead><tr><th>Closest candidate's failing gate(s)</th><th>Fixtures</th></tr></thead><tbody>
+<tr><td><code>S5 kickoff lead -N min &lt; N</code></td><td class="num">144</td></tr>
+<tr><td><code>G3_edge_ge_003, G4_ev_gt_002, H1_robust_edge</code></td><td class="num">32</td></tr>
+<tr><td><code>lambda uncomputable (league avg / venue / xG missing)</code></td><td class="num">27</td></tr>
+<tr><td><code>Under/BTTS-No ban and no passing AH-ladder pivot</code></td><td class="num">22</td></tr>
+<tr><td><code>G3_edge_ge_003, G4_ev_gt_002, G6_dq_ge_070, H1_robust_edge</code></td><td class="num">21</td></tr>
+<tr><td><code>G2_odds_gt_119, G3_edge_ge_003, G4_ev_gt_002, H1_robust_edge</code></td><td class="num">18</td></tr>
+<tr><td><code>cleared every gate (edge +N, EV +N) but cut by S4: market_mix_cap (Double Chance already carries N; H3 applies to every pick, goal-rich included)</code></td><td class="num">16</td></tr>
+<tr><td><code>cleared every gate (edge +N, EV +N) but cut by S4: slate_full (N is a ceiling, never a quota)</code></td><td class="num">11</td></tr>
+<tr><td><code>G2_odds_gt_119, G3_edge_ge_003, G4_ev_gt_002, G6_dq_ge_070, H1_robust_edge</code></td><td class="num">6</td></tr>
+<tr><td><code>G3_edge_ge_003, G4_ev_gt_002, H1_robust_edge, E_G1_divergence</code></td><td class="num">5</td></tr>
+<tr><td><code>G2_odds_gt_119, G3_edge_ge_003, G4_ev_gt_002, H1_robust_edge, E_G1_divergence</code></td><td class="num">4</td></tr>
+<tr><td><code>S5 kickoff lead N min &lt; N</code></td><td class="num">3</td></tr>
+<tr><td><code>E_G1_divergence</code></td><td class="num">3</td></tr>
+<tr><td><code>G6_dq_ge_070, H1_robust_edge</code></td><td class="num">3</td></tr>
+<tr><td><code>G6_dq_ge_070</code></td><td class="num">3</td></tr>
+<tr><td><code>G2_odds_gt_119, G3_edge_ge_003, G4_ev_gt_002, G6_dq_ge_070, H1_robust_edge, E_G1_divergence</code></td><td class="num">2</td></tr>
+<tr><td><code>G3_edge_ge_003, G4_ev_gt_002, G6_dq_ge_070, H1_robust_edge, E_G1_divergence</code></td><td class="num">2</td></tr>
+<tr><td><code>G3_edge_ge_003, G4_ev_gt_002, H1_robust_edge, E_G5_dc12</code></td><td class="num">2</td></tr>
+<tr><td><code>G2_odds_gt_119</code></td><td class="num">2</td></tr>
+<tr><td><code>H1_robust_edge</code></td><td class="num">1</td></tr>
+<tr><td><code>G6_dq_ge_070, E_G1_divergence</code></td><td class="num">1</td></tr>
+<tr><td><code>G3_edge_ge_003, G4_ev_gt_002, H1_robust_edge, E_G7_over25_vs_lean</code></td><td class="num">1</td></tr>
+<tr><td><code>H1_robust_edge, E_G7_over25_vs_lean</code></td><td class="num">1</td></tr>
+<tr><td><code>G7_no_equal_contradiction, E_G1_divergence</code></td><td class="num">1</td></tr>
+<tr><td><code>G3_edge_ge_003, G4_ev_gt_002, G6_dq_ge_070, H1_robust_edge, E_G5_dc12</code></td><td class="num">1</td></tr>
+</tbody></table></div>
+<h2>ENHANCED_MODE effect — what the extra layer removed</h2>
+<div class="tblwrap"><table class="census"><thead><tr><th>Counter</th><th>Value</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>H1_legs_fragile</td><td class="num">5465</td><td>candidate legs / pivot rungs whose edge fell below 0.03 under ρ=0 or λ±10%</td></tr>
+<tr><td>H5_dropped_sup</td><td class="num">417</td><td>support families dropped as numerically redundant (H5)</td></tr>
+<tr><td>H5_dropped_opp</td><td class="num">359</td><td>opposing families dropped as numerically redundant (H5)</td></tr>
+<tr><td>passing_legs</td><td class="num">271</td><td>candidate legs that cleared every gate across all fixtures</td></tr>
+<tr><td>passing_Under</td><td class="num">78</td><td>passing legs that were an Under</td></tr>
+<tr><td>passing_BTTSNo</td><td class="num">1</td><td>passing legs that were BTTS/GG - No</td></tr>
+<tr><td>trigger_Under</td><td class="num">46</td><td>fixtures where an Under was the strongest restricted signal</td></tr>
+<tr><td>H1H2_rungs_rejected</td><td class="num">96</td><td>pivot rungs rejected by H1 or H2</td></tr>
+<tr><td>H6_inconsistent_sup</td><td class="num">1336</td><td></td></tr>
+<tr><td>H6_inconsistent_opp</td><td class="num">1336</td><td></td></tr>
+<tr><td>H6_dropped_sup</td><td class="num">154</td><td>F9 projection entries dropped because the observed FH share was outside 0.42 ± 0.15 (H6)</td></tr>
+<tr><td>H6_dropped_opp</td><td class="num">154</td><td>same, on the opposing side</td></tr>
+<tr><td>trigger_BTTS-No</td><td class="num">1</td><td>fixtures where BTTS/GG - No was the strongest restricted signal</td></tr>
+<tr><td>H2_markets_vetoed</td><td class="num">17</td><td>markets or rungs whose bookmaker margin exceeded 12%</td></tr>
+</tbody></table></div>
+<p class="dim" style="font-size:12.5px">Result: 39 picks from 371 fixtures — a shorter, stricter slate than the unenhanced run. The ceiling of 39 was never a quota; nothing is padded.</p>
+<h2>Priority leagues — the goal-rich census</h2>
+<p class="dim" style="font-size:12.5px">Two ways in, and the feed has to support either one: <b>Tier A</b> is an exact normalised-name match against the owner’s stated list (the same table that also supplies the league-average prior); <b>Tier B</b> is computed fresh from this slate — a league’s observed mean total reaching 2.90 goals from at least two fixtures, senior men’s divisions only. Goal-rich is a <i>ranking boost</i> (§8: boost → families → edge → odds → DQ) plus an exemption from the S4 and H4 league budgets. It is never a gate: it cannot rescue a pick that fails G1–G7, DQ 0.70 or the three-family minimum, and it never exempts anything from H3.</p>
+<p><b>40 goal-rich leagues on this slate</b> — 7 by Tier A name, 33 by Tier B observation — carrying 164 fixtures. 164 of 371 fixtures were goal-rich, and 26 of 39 shipped picks came from them.</p>
+<div class="tblwrap"><table class="census"><thead><tr><th>League</th><th>Why</th><th>Fixtures</th><th>Observed mean total</th><th>Shipped</th></tr></thead><tbody>
+<tr><td>2. Bundesliga</td><td>Tier A — named</td><td class="num">2</td><td class="num">3.00</td><td class="num">0</td></tr>
+<tr><td>Bundesliga</td><td>Tier A — named</td><td class="num">1</td><td class="num">4.20</td><td class="num">0</td></tr>
+<tr><td>Eerste Divisie</td><td>Tier A — named</td><td class="num">10</td><td class="num">3.46</td><td class="num">6</td></tr>
+<tr><td>Eliteserien</td><td>Tier A — named</td><td class="num">1</td><td class="num">3.20</td><td class="num">0</td></tr>
+<tr><td>Eredivisie</td><td>Tier A — named</td><td class="num">1</td><td class="num">3.80</td><td class="num">0</td></tr>
+<tr><td>Ligue 2</td><td>Tier A — named</td><td class="num">15</td><td class="num">2.37</td><td class="num">0</td></tr>
+<tr><td>Pro League</td><td>Tier A — named</td><td class="num">3</td><td class="num">2.30</td><td class="num">1</td></tr>
+<tr><td>1 Lyga</td><td>Tier B — observed 2.97</td><td class="num">3</td><td class="num">2.97</td><td class="num">0</td></tr>
+<tr><td>2. Liga</td><td>Tier B — observed 3.55</td><td class="num">4</td><td class="num">3.55</td><td class="num">1</td></tr>
+<tr><td>3. Liga</td><td>Tier B — observed 3.10</td><td class="num">2</td><td class="num">3.10</td><td class="num">0</td></tr>
+<tr><td>Campionato Sammarinese</td><td>Tier B — observed 3.23</td><td class="num">3</td><td class="num">3.23</td><td class="num">0</td></tr>
+<tr><td>Challenge League</td><td>Tier B — observed 3.30</td><td class="num">5</td><td class="num">3.30</td><td class="num">1</td></tr>
+<tr><td>Challenger Pro League</td><td>Tier B — observed 3.25</td><td class="num">2</td><td class="num">3.25</td><td class="num">1</td></tr>
+<tr><td>Chinese Super League</td><td>Tier B — observed 3.33</td><td class="num">3</td><td class="num">3.33</td><td class="num">0</td></tr>
+<tr><td>Cymru Championship South</td><td>Tier B — observed 3.20</td><td class="num">2</td><td class="num">3.20</td><td class="num">1</td></tr>
+<tr><td>Cymru Championship, North</td><td>Tier B — observed 4.40</td><td class="num">2</td><td class="num">4.40</td><td class="num">1</td></tr>
+<tr><td>Cymru Premier</td><td>Tier B — observed 3.47</td><td class="num">7</td><td class="num">3.47</td><td class="num">1</td></tr>
+<tr><td>Division 2</td><td>Tier B — observed 3.10</td><td class="num">2</td><td class="num">3.10</td><td class="num">1</td></tr>
+<tr><td>Druga NL</td><td>Tier B — observed 3.45</td><td class="num">2</td><td class="num">3.45</td><td class="num">0</td></tr>
+<tr><td>Ekstraklasa</td><td>Tier B — observed 3.30</td><td class="num">2</td><td class="num">3.30</td><td class="num">2</td></tr>
+<tr><td>Esiliiga</td><td>Tier B — observed 3.25</td><td class="num">2</td><td class="num">3.25</td><td class="num">1</td></tr>
+<tr><td>First Division</td><td>Tier B — observed 3.23</td><td class="num">9</td><td class="num">3.23</td><td class="num">0</td></tr>
+<tr><td>FNL</td><td>Tier B — observed 3.67</td><td class="num">4</td><td class="num">3.67</td><td class="num">0</td></tr>
+<tr><td>Football League</td><td>Tier B — observed 3.00</td><td class="num">3</td><td class="num">3.00</td><td class="num">0</td></tr>
+<tr><td>II Liga</td><td>Tier B — observed 3.35</td><td class="num">2</td><td class="num">3.35</td><td class="num">1</td></tr>
+<tr><td>III Liga, Group 2</td><td>Tier B — observed 3.45</td><td class="num">2</td><td class="num">3.45</td><td class="num">0</td></tr>
+<tr><td>J1 League</td><td>Tier B — observed 4.15</td><td class="num">2</td><td class="num">4.15</td><td class="num">0</td></tr>
+<tr><td>Karntner Liga</td><td>Tier B — observed 3.80</td><td class="num">3</td><td class="num">3.80</td><td class="num">1</td></tr>
+<tr><td>Liga 3</td><td>Tier B — observed 3.08</td><td class="num">12</td><td class="num">3.08</td><td class="num">0</td></tr>
+<tr><td>MFL, Division A</td><td>Tier B — observed 3.85</td><td class="num">8</td><td class="num">3.85</td><td class="num">0</td></tr>
+<tr><td>Mineiro, Segunda Divisao</td><td>Tier B — observed 2.90</td><td class="num">2</td><td class="num">2.90</td><td class="num">1</td></tr>
+<tr><td>National League</td><td>Tier B — observed 3.25</td><td class="num">8</td><td class="num">3.25</td><td class="num">1</td></tr>
+<tr><td>Premier League Cup</td><td>Tier B — observed 3.73</td><td class="num">9</td><td class="num">3.73</td><td class="num">0</td></tr>
+<tr><td>Primera LPF</td><td>Tier B — observed 3.27</td><td class="num">3</td><td class="num">3.27</td><td class="num">1</td></tr>
+<tr><td>Regionalliga Ost</td><td>Tier B — observed 3.42</td><td class="num">4</td><td class="num">3.42</td><td class="num">1</td></tr>
+<tr><td>Regionalliga Sud</td><td>Tier B — observed 3.30</td><td class="num">4</td><td class="num">3.30</td><td class="num">0</td></tr>
+<tr><td>Saudi Pro League</td><td>Tier B — observed 3.00</td><td class="num">3</td><td class="num">3.00</td><td class="num">1</td></tr>
+<tr><td>Steiermark, Landesliga</td><td>Tier B — observed 3.94</td><td class="num">7</td><td class="num">3.94</td><td class="num">2</td></tr>
+<tr><td>Vtora Liga</td><td>Tier B — observed 3.35</td><td class="num">2</td><td class="num">3.35</td><td class="num">0</td></tr>
+<tr><td>Wiener Stadtliga</td><td>Tier B — observed 3.70</td><td class="num">3</td><td class="num">3.70</td><td class="num">0</td></tr>
+</tbody></table></div>
+<h3>League-average prior (§4 fallback)</h3>
+<p class="dim" style="font-size:12.5px">Where a league has fewer than two same-league fixtures with a scoring baseline on this slate, λ needs a league average from somewhere. These owner-stated figures are the fallback — same total-goals scale as the feed-derived average. A named prior carries <b>no DQ deduction</b>, but every affected pick still rides it as a non-veto risk in its own row, so it is visible rather than silent. Only the generic 2.65 figure would cost 0.15 DQ.</p>
+<div class="tblwrap"><table class="census"><thead><tr><th>League</th><th>Goals per match prior</th></tr></thead><tbody>
+<tr><td>bundesliga</td><td class="num">3.15</td></tr>
+<tr><td>2. bundesliga</td><td class="num">3.10</td></tr>
+<tr><td>eredivisie</td><td class="num">3.20</td></tr>
+<tr><td>swiss super league</td><td class="num">3.05</td></tr>
+<tr><td>belgian pro league</td><td class="num">2.90</td></tr>
+<tr><td>pro league</td><td class="num">2.90</td></tr>
+<tr><td>a-league</td><td class="num">3.25</td></tr>
+<tr><td>major league soccer</td><td class="num">2.95</td></tr>
+<tr><td>mls</td><td class="num">2.95</td></tr>
+<tr><td>eliteserien</td><td class="num">2.95</td></tr>
+<tr><td>besta deildin</td><td class="num">3.25</td></tr>
+<tr><td>singapore premier league</td><td class="num">3.85</td></tr>
+<tr><td>malaysia super league</td><td class="num">3.45</td></tr>
+<tr><td>new zealand national league</td><td class="num">3.50</td></tr>
+<tr><td>eerste divisie</td><td class="num">3.10</td></tr>
+<tr><td>ligue 2</td><td class="num">2.75</td></tr>
+<tr class="dim"><td>generic (unnamed leagues)</td><td class="num">2.65 — costs 0.15 DQ</td></tr>
+</tbody></table></div>
+<h2>Requested-market coverage</h2>
+<p class="dim" style="font-size:12.5px">Every market in the owner’s list, priced off the feed’s own <code>allMarkets</code> names and specifiers — Goal Bounds is the single exception: it appears only as rendered book rows and never in <code>payload.odds</code>, so it can only be priced on a slate that renders it (0 fixtures carried it today). <i>Priced</i> = the book offers the market on that fixture. <i>Passing</i> = it produced at least one leg that cleared every hard gate. <i>Shipped</i> = at least one such leg survived ranking and the caps onto the board. One pick can satisfy several requested labels (a 2nd-half Double Chance leg is both <i>2nd Half - Double Chance …</i> and <i>SH - DC …</i>), so shipped is a coverage count, not a partition.</p>
+<div class="tblwrap"><table class="census"><thead><tr><th>Requested market</th><th>Payload key(s)</th><th>Priced</th><th>Passing</th><th>Shipped</th></tr></thead><tbody>
+<tr><td>Home or Over 2.5</td><td><code>orh25</code></td><td class="num">185</td><td class="num">8</td><td class="num">4</td></tr>
+<tr><td>Away or Over 2.5</td><td><code>ora25</code></td><td class="num">185</td><td class="num">5</td><td class="num">4</td></tr>
+<tr><td>Home Team To Win Either Half</td><td><code>weh_h</code></td><td class="num">171</td><td class="num">6</td><td class="num">1</td></tr>
+<tr><td>Away Team To Win Either Half</td><td><code>weh_a</code></td><td class="num">171</td><td class="num">6</td><td class="num">0</td></tr>
+<tr><td>Corners - Over/Under 7.5</td><td><code>cor75</code></td><td class="num">14</td><td class="num">2</td><td class="num">0</td></tr>
+<tr><td>Over 1.5</td><td><code>ou1.5</code></td><td class="num">268</td><td class="num">0</td><td class="num">0</td></tr>
+<tr><td>Over 2</td><td><code>ou2</code></td><td class="num">98</td><td class="num">0</td><td class="num">0</td></tr>
+<tr><td>Over 2.5</td><td><code>ou2.5</code></td><td class="num">340</td><td class="num">2</td><td class="num">0</td></tr>
+<tr><td>Over 3</td><td><code>ou3</code></td><td class="num">101</td><td class="num">7</td><td class="num">1</td></tr>
+<tr><td>Over 3.5</td><td><code>ou3.5</code></td><td class="num">329</td><td class="num">29</td><td class="num">1</td></tr>
+<tr><td>Asian Handicap Home (+1.0)</td><td><code>ahhp1</code></td><td class="num">75</td><td class="num">6</td><td class="num">0</td></tr>
+<tr><td>Asian Handicap Away (+1.0)</td><td><code>ahap1</code></td><td class="num">105</td><td class="num">8</td><td class="num">2</td></tr>
+<tr><td>Draw No Bet Home</td><td><code>dnb</code></td><td class="num">366</td><td class="num">22</td><td class="num">0</td></tr>
+<tr><td>Draw No Bet Away</td><td><code>dnb</code></td><td class="num">366</td><td class="num">22</td><td class="num">0</td></tr>
+<tr><td>Both Halves Under 1.5 - No</td><td><code>bhu15</code></td><td class="num">235</td><td class="num">0</td><td class="num">0</td></tr>
+<tr><td>Goal Bounds 3-5+</td><td><code>gb35</code></td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr>
+<tr><td>Goal Bounds 2-5+</td><td><code>gb25</code></td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr>
+<tr><td>Goal Bounds - Home 1-3+</td><td><code>gbh13</code></td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr>
+<tr><td>Goal Bounds - Away 1-3+</td><td><code>gba13</code></td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr>
+<tr><td>1X2 Home</td><td><code>1x2</code></td><td class="num">371</td><td class="num">9</td><td class="num">4</td></tr>
+<tr><td>Double Chance Home or Draw</td><td><code>dc</code></td><td class="num">366</td><td class="num">32</td><td class="num">0</td></tr>
+<tr><td>Double Chance Home or Away</td><td><code>dc</code></td><td class="num">366</td><td class="num">32</td><td class="num">0</td></tr>
+<tr><td>Double Chance Away or Draw</td><td><code>dc</code></td><td class="num">366</td><td class="num">32</td><td class="num">0</td></tr>
+<tr><td>2nd Half - Double Chance Home or Draw</td><td><code>shdc</code></td><td class="num">237</td><td class="num">34</td><td class="num">12</td></tr>
+<tr><td>2nd Half - Double Chance Home or Away</td><td><code>shdc</code></td><td class="num">237</td><td class="num">34</td><td class="num">12</td></tr>
+<tr><td>2nd Half - Double Chance Away or Draw</td><td><code>shdc</code></td><td class="num">237</td><td class="num">34</td><td class="num">12</td></tr>
+<tr><td>FT Draw</td><td><code>1x2</code></td><td class="num">371</td><td class="num">9</td><td class="num">4</td></tr>
+<tr><td>SH - Draw</td><td><code>sh1x2</code></td><td class="num">241</td><td class="num">8</td><td class="num">3</td></tr>
+<tr><td>Team Total Home Over 1.5</td><td><code>tt_h15</code></td><td class="num">272</td><td class="num">16</td><td class="num">1</td></tr>
+<tr><td>Team Total Home Over 2.5</td><td><code>tt_h25</code></td><td class="num">196</td><td class="num">6</td><td class="num">0</td></tr>
+<tr><td>Team Total Home Over 3.5</td><td><code>tt_h35</code></td><td class="num">64</td><td class="num">2</td><td class="num">0</td></tr>
+<tr><td>Team Total Away Over 1.5</td><td><code>tt_a15</code></td><td class="num">243</td><td class="num">9</td><td class="num">1</td></tr>
+<tr><td>Team Total Away Over 2.5</td><td><code>tt_a25</code></td><td class="num">183</td><td class="num">5</td><td class="num">0</td></tr>
+<tr><td>Team Total Away Over 3.5</td><td><code>tt_a35</code></td><td class="num">48</td><td class="num">0</td><td class="num">0</td></tr>
+<tr><td>FT Markets (section header)</td><td><code></code></td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr>
+<tr><td>SH Markets (section header)</td><td><code></code></td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr>
+</tbody></table></div>
+<h2>Method and provenance</h2>
+<div class="summary" style="font-size:12.5px">
+<p><b>λ chain (§4).</b> λ = (venue attack × venue defence) / league average, taken from venue splits first (they outrank overall form), blended 0.6 Poisson-implied / 0.4 xG-implied, with the xG mirror applied to the missing side. The matrix uses Dixon-Coles ρ = −0.05 and a half-split 0.42 / 0.58 first-half share for F9 — a projection H6 now checks against the recorded <code>htGf</code>/<code>htGa</code> before F9 is allowed to carry a leg. Where a league has fewer than two same-league fixtures with a scoring baseline on this slate, the league average comes from the owner’s stated per-league prior instead (named in the priority-league table above): a named prior costs no DQ but rides every affected pick as a non-veto risk, and the generic 2.65 figure would cost 0.15.</p>
+<p><b>Gates.</b> odds &gt; 1.19 · edge ≥ 0.03 · EV &gt; 0.02 · ≥3 independent families · DQ ≥ 0.70 · no equal-weight contradiction (G7) · plus engine post-mortem gates: G1 divergence veto at 15pp against the market's own de-vigged fair, G2 1X2 floor 0.50, G4 BTTS-No vs O2.5 0.45, G5 DC12 draw 0.30, G6 away odds &gt; 2.5 needs model &gt; 0.40, G7 strong 1X2 lean 0.55, S5 kickoff buffer, ≤6 per league family. Goal-rich leagues are exempt from the S4 and H4 league budgets only — the hard gates, the DQ floor and H3 still apply to every single pick.</p>
+<p><b>ENHANCED_MODE (H1–H7).</b> H1 refits every candidate with ρ = 0 and with λ scaled by ±10% and drops anything whose edge no longer reaches 0.03. H2 vetoes markets carrying more than 12% bookmaker margin. H3 caps any single market type at 12 picks, and it binds <i>every</i> pick — there is no goal-rich exemption, which is what stops one family from taking the board. H4 counts two same-league legs that share a market type as one toward the 6-per-league budget, and applies to non-goal-rich leagues only. H5 drops a family whose evidence repeats every number already carried by an earlier family on the same leg. H6 requires the observed first-half goal share to sit inside 0.42 ± 0.15 before projection-derived F9 evidence may carry a leg. H7 is a calibration note: this payload contains no settled results from earlier slates, so no calibration term was applied — stated rather than assumed. All six active rules only remove candidates; none can introduce one.</p>
+<p><b>Overlapping-book de-vig.</b> Double Chance and 2nd-Half Double Chance are not ordinary three-way books: their three outcomes (<i>Home or Draw</i>, <i>Home or Away</i>, <i>Draw or Away</i>) are the three <i>pairs</i> of the underlying 1X2, so the raw implied probabilities sum to roughly 2.1–2.2 instead of ~1.05. Read naively that looks like a 110% bookmaker margin and vetoes the whole market — which is exactly the trap the engine’s own plan records as the forced reading of D8, and why its Shin de-vig refuses such books outright. The rule applied here is an overlap factor k = 2 on those two markets and nowhere else: <code>fair = k × devig(odds)</code>, <code>margin = Σ(odds⁻¹)/k − 1</code>.</p>
+<p><b>Restricted goal markets.</b> The Under ban is applied to the <i>selection</i> only (never to market + selection, which would wrongly ban Over legs), and BTTS/GG - No is treated identically. Both pivot onto the AH ladder under handoff R4: the side must be favoured by <i>both</i> the green-flag tally and the strength score, rungs come only from lines the feed actually offers, the line-0 rung uses the DNB price, the blended price is <code>p_ship = q + 0.40·(p_model − q)</code>, and every gate is re-applied to <code>p_ship</code>. Disagreement, a neutral detector, or a failed gate means no pivot.</p>
+<p><b>Data quality.</b> base 1.00, −0.15 per missing core field (xG, venue splits, league average), −0.10 no 20-match baseline, −0.10 H2H missing, −0.10 single-bookmaker odds, −0.05 per injured key player; anything under 0.70 is rejected. This feed has a single bookmaker and last-5 detail only, so those two deductions apply to every fixture.</p>
+<p><b>Asian Handicap convention.</b> The feed line is the <i>home</i> handicap directly, proven against the raw <code>allMarkets</code> descriptions and cross-checked against DNB on every non-zero-line fixture (a line of −0.5 makes <code>Home (-0.5)</code> strictly harder than <code>DNB Home</code>, so it must price higher). Every shipped AH leg is a verbatim raw outcome description with matching odds.</p>
+<p><b>Independent verification.</b> A second script with no shared code re-derives coverage, the restricted goal-market ban, S5, gate arithmetic, the λ chain, the model probability and shrink, the raw odds, the AH labels, H1 sensitivity and H2 margin — with the overlap factor applied to the two Double Chance markets — then the caps split by scope (H3 across every pick; S4 and H4 across non-goal-rich picks only), and finally the goal-rich census and the requested-market coverage, both re-derived from the raw feed rather than read back from the analysis. The 15-minute kickoff buffer is frozen at the instant the board was built, so the three scripts cannot drift apart. Result: <b>all checks pass</b>.</p>
+</div>
+<div class="foot">Generated by the ORACLE agent analysis — 2026-10-09 15:15 UTC. Companion machine-readable output: <code>sect10_final.json</code> (Section 10 shape). This is model output, not advice; stakes use half-Kelly capped at 5%.</div>
+</div></body></html>

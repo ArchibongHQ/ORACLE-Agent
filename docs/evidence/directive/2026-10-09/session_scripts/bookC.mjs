@@ -1,0 +1,11 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+const R = "c:/Users/HP PC/Documents/ORACLE/ORACLE Agent";
+const { bookAccumulator } = await import(pathToFileURL(R + "/apps/booking/dist/index.js").href);
+const [SP, inF, outF] = process.argv.slice(2);
+const legs = JSON.parse(readFileSync(SP + "/" + inF, "utf8"));
+const cs = (l) => l.cat === "Goal Bounds - Home" ? ["Goal Bounds", "Home 1-3+"] : l.cat === "Goal Bounds - Away" ? ["Goal Bounds", "Away 1-3+"] : [l.cat, l.side];
+const picks = legs.map((l) => { const [c, s] = cs(l); return { home: l.home, away: l.away, league: l.league, kickoff: l.ko, eventId: l.eid, market: c, side: s, odds: l.odds, stakePct: 0, confidence: 0, tier: "qualified" }; });
+const res = await bookAccumulator(picks);
+writeFileSync(SP + "/" + outF, JSON.stringify({ legs, res }, null, 1));
+console.log(JSON.stringify({ code: res.code, totalOdds: res.totalOdds, booked: res.bookedLegs.length, unmatched: res.unmatched.map((p) => `${p.home}|${p.market} ${p.side}@${p.odds}`), error: res.error }));
