@@ -182,6 +182,37 @@ function Get-FileAgeMinutes {
   }
 }
 
+# [2026-10-09] PowerShell mirror of the worker's runLock.ts (isStaleLock):
+# `.tmp/oracle_report.lock` / `oracle_acquire.lock` are written by the daemon
+# process by the same atomic-create rule, and this side only has to agree on
+# WHEN a lock counts as free — dead pid, expired lease, corrupt or missing
+# file all count as free, and the child re-decides atomically at start. This
+# check exists to avoid an avoidable double-run, not to be the enforcement
+# point. TTL kept identical to RUN_LOCK_TTL_MS. Known, deliberate divergence:
+# where TS rejects a non-integer pid as corrupt (=> free), PS coerces
+# "1234"/1234.5 to a live pid and stays conservative — the safe direction,
+# since the child re-decides atomically either way.
+$RunLockTtlMinutes = 90
+
+function Get-LiveRunLockHolder {
+  param([string]$Path)
+  try {
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    $obj = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+    if ($obj.PSObject.Properties.Name -notcontains 'pid') { return $null }
+    $holderPid = 0
+    try { $holderPid = [int]$obj.pid } catch { return $null }
+    if ($holderPid -le 0) { return $null }
+    $started = ([DateTimeOffset]::Parse([string]$obj.startedAt)).UtcDateTime
+    $ageMin = ((Get-Date).ToUniversalTime() - $started).TotalMinutes
+    if ($ageMin -gt $RunLockTtlMinutes) { return $null }
+    if (-not (Get-Process -Id $holderPid -ErrorAction SilentlyContinue)) { return $null }
+    return "pid $holderPid ($([math]::Round($ageMin))min old)"
+  } catch {
+    return $null
+  }
+}
+
 # Resolve node.exe explicitly. The scheduled task runs as SYSTEM, whose PATH is
 # NOT the interactive user's, so a bare `node` call can resolve to nothing and
 # silently skip every catch-up.
@@ -373,6 +404,23 @@ function Invoke-MissedSlotCatchUp {
     return
   }
 
+  # [2026-10-09] Never start a second pipeline on top of a live one: the daemon
+  # holds .tmp/oracle_report.lock while it builds/delivers the card (and
+  # oracle_acquire.lock while it scrapes). On 2026-10-09 both processes ran at
+  # once and the child's TS-only board overwrote the python board mid-render.
+  # WAIT (not an alert, no marker written) so the next tick re-checks.
+  # NOTE: the repo root here is $Root (the param, defaulted at line 71) — the
+  # catch-up previously referenced an undefined $RepoRoot, which threw out of
+  # this whole function on every qualifying tick and never launched the child.
+  foreach ($lockName in @('oracle_report.lock', 'oracle_acquire.lock')) {
+    $lockPath = Join-Path $Root ".tmp\$lockName"
+    $holderDesc = Get-LiveRunLockHolder -Path $lockPath
+    if ($holderDesc) {
+      Write-WdLog "WAIT a worker run is already in progress ($lockName held by $holderDesc) - not starting a second pipeline"
+      return
+    }
+  }
+
   Write-WdLog "CATCHUP no card delivered for $today at ${minutes}m WAT - running --run-acquire-and-report"
   if ($DryRun) { return }
 
@@ -403,9 +451,21 @@ function Invoke-MissedSlotCatchUp {
     $code = $LASTEXITCODE
     $tail = (($out | Select-Object -Last 5) -join ' | ')
     if ($code -eq 0) {
-      Set-Content -LiteralPath $marker -Value (Get-Date).ToUniversalTime().ToString('o') -Encoding utf8
-      $script:Changed = $true
-      Write-WdLog "CATCHUP done (exit 0): $tail"
+      # [2026-10-09] Exit 0 is NOT proof of a card: the child also exits 0 when
+      # it SKIPPED both jobs because another process owned the run locks. Stamping
+      # the once-per-day marker on that would silence the watchdog for the rest of
+      # the day if the other process then died. Stamp only on evidence of the
+      # card; otherwise leave the marker unwritten so the next tick re-checks.
+      $after = Get-WorkerHeartbeat
+      $afterDelivered = $null
+      try { $afterDelivered = [string]$after.fixtureReportDelivered.date } catch { $afterDelivered = $null }
+      if ($afterDelivered -eq $today) {
+        Set-Content -LiteralPath $marker -Value (Get-Date).ToUniversalTime().ToString('o') -Encoding utf8
+        $script:Changed = $true
+        Write-WdLog "CATCHUP done (exit 0, card delivered for $today): $tail"
+      } else {
+        Write-WdLog "CATCHUP exit 0 but no card delivered for $today - marker NOT written, will re-check next tick: $tail"
+      }
     } else {
       Write-WdLog "CATCHUP FAILED (exit $code): $tail"
     }
