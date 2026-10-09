@@ -1,0 +1,1057 @@
+# ORACLE Method Specification
+
+**METHOD_VERSION:** `2026-10-09.1` (must equal `METHOD_VERSION` in `contract/method_params.json`)
+**Status:** normative. The analysis engine (`tools/oracle_engine`) and the verification engine (`tools/oracle_verify`) are each implemented from this document and `contract/method_params.json` alone. They MUST NOT share code (D20).
+**Reference run:** `docs/evidence/directive/2026-10-09/` (frozen per D22). The reference script is `session_scripts/myindep.py`, the reference output is `session_outputs/myindep.json`, and the slip builder is `session_scripts/myslips.py`.
+**Approved decisions:** D1–D24 in the 2026-10-09 plan ("Approved decisions"). Where the reference script and an approved decision differ, the decision is normative here and the difference is listed in §13.
+
+Conventions:
+- "MUST", "MUST NOT" and "SHOULD" are normative.
+- `P.x.y` means the value at key path `x.y` in `contract/method_params.json`. A number written inline beside a key is the value at the time of writing and is informative only: the params file wins.
+- All arithmetic is IEEE-754 double precision. Where an operation order changes the result at the last bit and that change can flip a threshold, the order is stated.
+- "Home" and "away" always refer to the fixture as listed in the sidecar (`events[].home`, `events[].away`).
+- The plain-English meaning of every term is in §15.
+
+---
+
+## §1 Principle
+
+1.1 ORACLE picks, for each fixture, **the market most supported by the most green flags from granular data**. A green flag is one independent data family (§3) whose own probability for the outcome beats the bookmaker's de-vigged fair probability by a margin (§7).
+
+1.2 **Value is a filter, never the ranking driver.** "Edge" (combined probability minus fair probability) MUST clear a minimum (`P.gates.edge_min`) and a veto ceiling (`P.gates.veto_abs_gap`), but among markets that pass, a market with more green flags always ranks ahead of a market with fewer, whatever their edges.
+
+1.3 **Expected value (EV) is shown, not gated.** EV (§7.6) is computed and displayed for every pick. No gate reads it.
+
+1.4 **No per-fixture anchoring to the market.** The bookmaker price enters only (a) as the fair probability that flags and edge are measured against, (b) through slate-wide calibration constants (§6), and (c) through per-market-type de-bias offsets (§6.5). A fixture's own price MUST NOT be blended into its model probability.
+
+1.5 **Restricted markets never ship** (§8): Under, BTTS–No, and "Home/Away/Draw or Over N – No". When the best-supported market is restricted, the engine pivots to the Asian Handicap ladder.
+
+1.6 **One pick per fixture**, ranked across the slate (§9), packed into five slips (§10), and independently re-derived by the verifier before delivery (§11).
+
+---
+
+## §2 Inputs and eligibility
+
+### 2.1 The sidecar
+
+The input is one sidecar JSON object (the 10-09 reference is `sportybet_sidecar_2026-10-09.json.gz`, gzip). Top level: `date`, `scraped_at` (ISO-8601 Z), `events[]`, `coverage`. Each event uses these fields:
+
+| Field path (per event) | Type | Used by |
+|---|---|---|
+| `eventId` | string, e.g. `sr:match:72478616` | identity everywhere |
+| `home`, `away` | string | display, H2H orientation (§3.6) |
+| `league` | string, **not country-unique** (e.g. `Premier League` covers several countries) | league μ grouping (§3.2), thin detection (§2.5); never used for goal-rich |
+| `leagueId` | string, e.g. `sr:tournament:8`, country-unique Sportradar tournament id | goal-rich Tier A and Tier B (§9.5) |
+| `kickoff_utc` | ISO-8601 with `Z` | kickoff exclusion (§2.3), booking (§10.6) |
+| `odds.allMarkets[]` | `{name, specifier (string or null), outcomes[]: {desc, odds (decimal string)}}` | all market prices (§5) |
+| `odds.ahLadder` | object keyed by the **HOME handicap** as a string (`"-1"`, `"0.5"`, …), each value `{home: "<odds>", away: "<odds>"}` | AH ladder (§4.4, §5.4) |
+| `stats` | object or `null` (8 of 371 events on 10-09 are `null`) | — |
+| `stats.standings.{home,away}` | `{played, gf, ga, points, w, d, l, pos, diff}` | league μ (§3.2), Season (§3.3), Table (§3.7), DQ (§9.6) |
+| `stats.overunder.{home,away}` | `{over15_pct, over25_pct, over35_pct, …}`, **fractions 0–1** | Season O/U rate blend (§3.3) |
+| `stats.form.{home,away}` | `{last5 (string e.g. "LLDDL"), w, d, l, streak}` | Table (§3.7) |
+| `stats.recentMatchDetails.{home,away}[]` | `{venue: "home"/"away", gf, ga, htGf, htGa, date}`, newest first, at most 5 rows on 10-09 | Recent5 (§3.4), first-half share (§3.9), minimums (§2.4) |
+| `stats.h2h.matches[]` | `{uts (unix seconds), home_team, away_team, home_goals, away_goals, date, winner}` | H2H (§3.6), DQ |
+| `stats.congestion.{home,away}.rest_days` | number (days) | Context (§3.8) |
+| `availability.{home,away}` | `{idx, keyPlayerPresent (0/1)}`, often `{}` (only 10 of 371 populated on 10-09) | Context (§3.8), DQ |
+| `xg.{home,away}` | `{xgf, xga, src, …}`; `xg` may be `null` | xG(real) (§3.5), DQ |
+| `stats.recentCorners.{home,away}`, `stats.recentCornersAgainst.{home,away}` | number (corners per game, last 5) | corners (§4.6) |
+| `stats.possessionValue.{home,away}.corners_avg` | number (season corners per game) | corners (§4.6) |
+
+`stats.goals` duplicates `standings` (`src: "standings"`) and is NOT used. All other fields are ignored by the method.
+
+Missing-value rule: a field that is absent, `null`, or not convertible to a number is "missing". An odds string is converted with `float()`; a non-convertible or zero value is missing. When the same `(name, specifier)` market appears twice in `allMarkets`, the **last** occurrence wins, and likewise for a repeated `desc` inside one market (reference behaviour). The market lookup key is `(name, specifier or "")`; a `null` specifier becomes `""`.
+
+### 2.2 The clock
+
+The run has one clock value `NOW` (UTC). Production uses the wall clock at the start of the analysis. Reproduction runs MUST pin it (§11.6).
+
+### 2.3 Kickoff exclusion (D8)
+
+A fixture is **not analysed** when `kickoff_utc ≤ NOW + P.kickoff.analysis_min_minutes` (25 min). Its record is NO BET with reason `BETTING_CLOSED`. Note the `≤`: a kickoff exactly 25 minutes away is excluded.
+
+### 2.4 Hard minimums (D7)
+
+A fixture that passes §2.3 is analysed only if **both** of these hold:
+- the Season family is applicable: both teams have `standings.played ≥ P.minimums.season_games_min` (5);
+- the Recent5 family is applicable: both teams have at least `P.minimums.recent_records_min` (4) rows in `recentMatchDetails`.
+
+If either fails (including `stats` being `null` or standings missing), the record is NO BET with reason `INSUFFICIENT_DATA`. No other data minimum exists. DQ (§9.6) is displayed and used only as the last rank tie-break.
+
+### 2.5 Youth, women and reserve detection (D15)
+
+A fixture is **thin** (not senior men's) when its `league` string matches the case-insensitive regular expression `P.senior.non_senior_league_pattern`:
+
+```
+women|\bw\b|u1[0-9]|u2[0-3]|reserve|youth|olympic
+```
+
+`senior = not thin`. Thin fixtures are analysed and can be picked. They are labelled, rank behind senior fixtures at equal support (§9.3), are never goal-rich (§9.5), and are excluded from Bankers (§10.2).
+
+### 2.6 Proxy-xG detection
+
+An xG side record `xg.<side>` is **real** only when all of the following hold:
+- `src` is present and non-empty;
+- the substring `proxy` does not occur in `str(src)`;
+- `xgf` and `xga` are both non-missing.
+
+On 10-09 the `src` values were `gismo-proxy` (590 sides), `gismo-proxy-recent5` (93), `understat` (23), `fotmob` (12), `google_ai` (7) and missing (17). Proxy xG is derived from goals, so it MUST NOT count as an independent family (plan mistake #5).
+
+### 2.7 Census (10-09 reference)
+
+There were 371 events. With `NOW` = 2026-10-09T14:25:00Z the census is:
+- 133 `BETTING_CLOSED`;
+- 72 `INSUFFICIENT_DATA`;
+- 166 analysed, of which 71 were STRONG, 4 SUPPORTED and 91 NO BET.
+
+See §11.6 for the clock note.
+
+---
+
+## §3 Families by data source
+
+A **family** is one independent data source that produces its own pair of expected goals `(λh, λa)` for the fixture. Each family has a weight `w`, a sample size `n`, and a class that says which markets it may vote on (§3.10). The families are fixed. There are exactly six, and the F1–F10 names are report wording only (D2).
+
+| Family | Data | Weight w | Votes on |
+|---|---|---|---|
+| `Season` | standings goals for/against plus season O/U rates | `min(nh, na, P.families.season_weight_cap_games) / P.families.season_weight_cap_games` | all markets |
+| `Recent5` | last-N match rows, venue-weighted | `P.families.recent_weight` (0.7) | all markets |
+| `xG(real)` | real xG only (§2.6) | `P.families.xg_weight` (0.8) | all markets |
+| `H2H` | previous meetings within the time window | `P.families.h2h_weight_base · min(n, P.families.h2h_weight_cap_meetings) / P.families.h2h_weight_cap_meetings` | all markets |
+| `Table` | points per game plus last-5 form points | `P.families.table_weight` (0.6) | result markets only (class R) |
+| `Context` | rest-day gap or key-player availability gap | `P.families.context_weight` (0.0, so it votes only) | result and AH markets only (class R) |
+
+Family names MUST be spelled exactly as above (`xG(real)` included). The TS V-1 harness vocabulary depends on them (plan mistake #10).
+
+### 3.1 Helper functions
+
+- `shrink(r, n, m, k) = (r·n + m·k) / (n + k)`. This pulls a rate `r` measured on `n` games toward a prior `m` with pseudo-count `k`.
+- `lam_mult(Ah, Dh, Aa, Da, μ, (hh, ha))`:
+  - `λh = max(P.families.lambda_floor, Ah · Da / μ · hh)`
+  - `λa = max(P.families.lambda_floor, Aa · Dh / μ · ha)`
+  - Here A is attack (goals scored per game), D is defence (goals conceded per game), μ is the league mean per team per game, and `(hh, ha)` is that family's home-advantage pair.
+- `P.families.lambda_floor` = 0.12. It applies at family construction, **before** calibration scaling (§6.4). After scaling, a λ may fall below the floor. That is correct reference behaviour.
+
+### 3.2 League scoring mean μ
+
+1. **Samples.** For **every event in the sidecar**, including events later excluded by §2.3 or §2.4, and for each side `s ∈ {home, away}` with `stats.standings.s.played ≥ P.families.league_mu_min_played` (4), take one sample: `x = (gf + ga) / (2 · played)`. That is goals per team per game in that team's matches.
+2. **Grouping.** Group the samples by the exact `league` string. This is reference behaviour; see the ambiguity note in §13.3.
+3. **Global mean.** `GMU = mean(all samples across all leagues)`. This is the mean of the samples, not of the league means. On 10-09, GMU = 1.489757287919845.
+4. **League mean.** `μ_L = shrink(mean(samples_L), n_L, GMU, P.families.league_mu_shrink_k)` with k = 4, where `n_L` is the league's sample count.
+5. A league with no samples uses `μ = GMU`.
+
+### 3.3 Season family
+
+- **Applicable** when both teams have `played ≥ P.minimums.season_games_min` (5).
+- With `nh, na` = played:
+  - `Ah = shrink(gf_h/nh, nh, μ, P.families.season_shrink_k)`
+  - `Dh = shrink(ga_h/nh, nh, μ, k)`
+  - `Aa = shrink(gf_a/na, na, μ, k)`
+  - `Da = shrink(ga_a/na, na, μ, k)`
+  - with `k = 4`.
+- `(λh, λa) = lam_mult(Ah, Dh, Aa, Da, μ, P.families.season_hfa)`, where `season_hfa` = (1.08, 0.93).
+- `w = min(nh, na, 15)/15`; `n = min(nh, na)`.
+- **Season O/U rates.** For each line `L ∈ {1.5, 2.5, 3.5}` with keys `over15_pct`, `over25_pct`, `over35_pct`: when both teams' values are non-missing, `rate_L = (home_pct + away_pct) / 2`.
+- **Rate blend.** For the Season family only, on markets of the `Over/Under` market (full-time match total) at a line `L` that has a `rate_L`, the family's market probability is `p = (1 − β)·p_grid + β·rate_L` for Over, with `β = P.families.season_ou_rate_blend` = 0.5. Under (scored only for the restricted trigger, §8) uses `1 − rate_L`. Here `p_grid` is the conditional probability from §4.7. Whole lines (2, 3) have no rate. Team totals have no rate.
+- `ppg_h = points_h / nh` and `ppg_a = points_a / na` are used by Table. Each is missing when `points` is missing.
+
+### 3.4 Recent5 family
+
+- **Rows.** `R_h` = the first `P.families.recent_n` (5) rows of `recentMatchDetails.home`, and likewise `R_a` for away. Feed order is newest first. On 10-09 no team had more than 5 rows.
+- **Applicable** when `|R_h| ≥ 4` and `|R_a| ≥ 4` (`P.minimums.recent_records_min`).
+- **Venue weight.** A row whose `venue` equals the team's role in this fixture (`"home"` for the home team's rows, `"away"` for the away team's rows) has weight `P.families.recent_venue_weight` (2.0). Every other row has weight 1.0.
+- `wavg(rows, key) = Σ(row[key] · weight) / Σ weight`.
+- With `k = P.families.recent_shrink_k` = 3, `nh = |R_h|`, `na = |R_a|`:
+  - `Ah = shrink(wavg(R_h, gf), nh, μ, k)`
+  - `Dh = shrink(wavg(R_h, ga), nh, μ, k)`
+  - `Aa = shrink(wavg(R_a, gf), na, μ, k)`
+  - `Da = shrink(wavg(R_a, ga), na, μ, k)`
+- `(λh, λa) = lam_mult(…, P.families.recent_hfa)`, where `recent_hfa` = (1.04, 0.965).
+- `w = 0.7`; `n = min(nh, na)`.
+
+### 3.5 xG(real) family
+
+- **Applicable** only when **both** sides are real (§2.6).
+- `(λh, λa) = lam_mult(xgf_h, xga_h, xgf_a, xga_a, μ, P.families.xg_hfa)`, where `xg_hfa` = (1.08, 0.93). There is no shrink. Venue xG fields are not used.
+- `w = 0.8`; `n = P.families.xg_nominal_n` (8, display only).
+
+### 3.6 H2H family
+
+1. **Time window.** Use only meetings with non-missing `uts` and `NOW.timestamp() − uts ≤ P.families.h2h_max_years · 365 · 86400` seconds (6 years of 365 days).
+2. **Name normalisation.** `norm(s)` applies Unicode NFKD, drops non-ASCII, lower-cases, and replaces every character outside `[a-z0-9 ]` with a space. `tokens(s)` = the words of `norm(s)` with length > 2, excluding `P.labels.h2h_name_stopwords` = `["club","sport","fc","afc","united"]`. `same_team(a, b)` ⇔ `tokens(a) ∩ tokens(b) ≠ ∅`.
+3. **Orientation.** For each meeting, in this order:
+   - if `same_team(m.home_team, home)` and not `same_team(m.home_team, away)`, then `gh += home_goals`, `ga += away_goals`, `n += 1`;
+   - else if `same_team(m.away_team, home)` and not `same_team(m.away_team, away)`, then `gh += away_goals`, `ga += home_goals`, `n += 1`;
+   - otherwise skip the meeting.
+4. **Applicable** when `n ≥ P.families.h2h_min_meetings` (3).
+5. With `k = P.families.h2h_shrink_k` = 3 and `(hh, ha) = P.families.h2h_mu_hfa` = (1.08, 0.93):
+   - `λh = shrink(gh/n, n, μ·hh, k)`
+   - `λa = shrink(ga/n, n, μ·ha, k)`
+   - There is no floor and no `lam_mult`.
+6. `w = 0.35 · min(n, 6)/6`; `n` = meetings used.
+
+### 3.7 Table family (results only)
+
+- **Applicable** when Season is applicable and both `ppg_h` and `ppg_a` are non-missing.
+- **Form points.** For each team, when `form.<side>.last5` is non-empty, `fp = (3·w + d) / 5`, using the `w` and `d` fields with missing treated as 0, and always dividing by 5. Otherwise `fp` is missing.
+- **Superiority.**
+  `sup = c_ppg·(ppg_h − ppg_a) + [c_form·(fp_h − fp_a) if both fp present, else 0] + c_home`
+  with `c_ppg = P.families.table_ppg_coef` (0.55), `c_form = P.families.table_form_coef` (0.35), `c_home = P.families.table_home_const` (0.25).
+- **Total.** `T = λh_Season + λa_Season`, using the Season family's **uncalibrated** λ (before §6.4).
+- **Lambdas.**
+  - `λh = max(P.families.table_lambda_floor, (T + sup)/2)`
+  - `λa = max(0.15, (T − sup)/2)`
+- `w = 0.6`; `n` = Season n.
+- The Table family votes only on class-R markets (§3.10).
+
+### 3.8 Context family (D16, results/AH only)
+
+This family is not in the reference script (§13). Normative definition:
+
+1. **Rest signal.** Let `rh = stats.congestion.home.rest_days` and `ra = stats.congestion.away.rest_days`. If both are present and `|rh − ra| ≥ P.families.context_rest_gap_days` (2), the rest signal favours the side with more rest.
+2. **Availability signal.** Let `kh = availability.home.keyPlayerPresent` and `ka = availability.away.keyPlayerPresent`. If both are present and exactly one equals 0, the availability signal favours the side whose value is 1.
+3. **Neutral.** If no signal fires, or the two signals favour different sides, the family is **not applicable**. "Neutral if absent" means it neither votes nor counts toward the applicable set.
+4. **Tilt.** Otherwise let `t = P.families.context_tilt · (number of signals fired)`, where `context_tilt` = 0.05. This is 1 or 2 signals, both favouring the same side. Starting from the Season family's **calibrated** λ pair, multiply the favoured side's λ by `(1 + t)` and divide the other side's λ by `(1 + t)`.
+5. `w = P.families.context_weight` (0.0). With weight 0 the family changes no combined probability, push, edge or EV. It only adds a green, opposing or neutral vote and counts in the applicable set.
+6. Calibration (§6.2) MUST exclude Context.
+
+### 3.9 First-half share
+
+The first-half share is one number per fixture:
+- Over all rows of both teams' `recentMatchDetails` (no `recent_n` cut) with non-missing `htGf` and `htGa`:
+  - `fh = Σ(htGf + htGa)`
+  - `ft = Σ(gf + ga)`
+- `sh = clamp((P.families.fh_share_prior · W + fh) / (W + ft), lo, hi)` with:
+  - `fh_share_prior` = 0.44;
+  - `W = P.families.fh_share_prior_weight` (25);
+  - `[lo, hi] = P.families.fh_share_clamp` ([0.40, 0.50]).
+
+### 3.10 Market classes and applicability
+
+Every market in the universe (§4.8) has a class:
+- **G (goals)** markets: full-time totals, team totals, "X or Over N", Both Halves Under, Goal Bounds and BTTS. Table and Context MUST NOT vote on them.
+- **R (result)** markets: 1X2, Double Chance, Draw No Bet, Win Either Half, 2nd-half 1X2 and Double Chance, and AH. All applicable families vote.
+- **C (corners)**: only the corner families vote (§4.6).
+
+A family is applicable to a market when the family is applicable to the fixture (above) and the class allows it. A candidate needs at least `P.gates.candidate_min_applicable` (2) applicable families to be scored at all.
+
+---
+
+## §4 Scoreline grid and market probabilities
+
+### 4.1 Grid
+
+For a λ pair `(λh, λa)` and the calibrated `ρ` (§6), the grid is defined for `i, j ∈ {0, …, M}` with `M = P.grid.max_goals` (10). That is an 11×11 matrix with row `i` = home goals and column `j` = away goals.
+
+1. `pois(λ)_k = exp(−λ' + k·ln λ' − lnΓ(k+1))` with `λ' = max(λ, 1e-6)`.
+2. `G[i,j] = pois(λh)_i · pois(λa)_j`.
+3. Dixon–Coles correction:
+   - `G[0,0] ·= 1 − λh·λa·ρ`
+   - `G[0,1] ·= 1 + λh·ρ`
+   - `G[1,0] ·= 1 + λa·ρ`
+   - `G[1,1] ·= 1 − ρ`
+4. `G ← G / ΣG`. This normalisation also absorbs the truncation at M.
+
+Notation used below: `D = i − j` (home margin) and `T = i + j` (total goals).
+- `Ph(G) = Σ_{D>0} G`
+- `Px(G) = Σ_{D=0} G` (the trace)
+- `Pa(G) = Σ_{D<0} G`
+
+### 4.2 Half grids
+
+Using the fixture share `sh` (§3.9), each family has three grids:
+- `G` = full time, `grid(λh, λa, ρ)`;
+- `F` = first half, `grid(sh·λh, sh·λa, ρ)`;
+- `S` = second half, `grid((1−sh)·λh, (1−sh)·λa, ρ)`.
+
+The same ρ is used for all three. F and S are treated as independent.
+
+### 4.3 Event probabilities: win `W` and push `Q`
+
+Every selection is scored as a pair `(W, Q)` = (probability the bet wins, probability it is refunded). Losing is `1 − W − Q`.
+
+| Selection | W | Q |
+|---|---|---|
+| 1X2 Home / Draw / Away | `Ph(G)` / `Px(G)` / `Pa(G)` | 0 |
+| DC Home or Draw / Draw or Away / Home or Away | `1−Pa(G)` / `1−Ph(G)` / `1−Px(G)` | 0 |
+| DNB Home / Away | `Ph(G)` / `Pa(G)` | `Px(G)` |
+| Over L (match total), L half-line | `Σ_{T>L} G` | 0 |
+| Over L, L whole number | `Σ_{T>L} G` | `Σ_{T=L} G` |
+| Under L (restricted) | `Σ_{T<L} G` | as Over |
+| Home team Over L / Away team Over L | `Σ_{i>L} G` / `Σ_{j>L} G` | `Σ_{i=L}` / `Σ_{j=L}` if L is whole |
+| Team Under L (restricted) | complement as above | as above |
+| BTTS Yes / No (No restricted) | `Σ_{i≥1,j≥1} G` / `1 − Yes` | 0 |
+| Home or Over N – Yes | `Ph(G) + Σ_{T>N, D≤0} G` | 0 |
+| Away or Over N – Yes | `Pa(G) + Σ_{T>N, D≥0} G` | 0 |
+| Draw or Over N – Yes | `Px(G) + Σ_{T>N, D≠0} G` | 0 |
+| X or Over N – No (restricted, D24) | `1 − Yes` | 0 |
+| Home / Away To Win Either Half – Yes | `1 − (1−Ph(F))·(1−Ph(S))` / `1 − (1−Pa(F))·(1−Pa(S))` | 0 |
+| Both Halves Under 1.5 – No / Yes | `1 − F(T≤1)·S(T≤1)` / `F(T≤1)·S(T≤1)` | 0 |
+| 2nd Half 1X2 Draw (= SH Draw) | `Px(S)` | 0 |
+| 2nd Half DC Home or Draw / Draw or Away / Home or Away | `1−Pa(S)` / `1−Ph(S)` / `1−Px(S)` | 0 |
+| 2nd Half Over L | as Over L on S | as Over L on S |
+| HT/FT r1/r2 | `Σ F[a,b]·S[c,d]` over HT result r1 from (a,b) and FT result r2 from (a+c, b+d) | 0 |
+| Goal Bounds (match) `3-5+` / `2-5+` | `Σ_{T≥3} G` / `Σ_{T≥2} G` (≡ Over 2.5 / Over 1.5) | 0 |
+| Goal Bounds – Home / – Away `1-3+` | `Σ_{i≥1} G` / `Σ_{j≥1} G` (≡ team Over 0.5) | 0 |
+
+HT/FT, 2nd Half Over, BTTS Yes and Draw or Over Yes are defined for completeness. They are **not** in the selectable universe (§4.8) and MUST NOT be picked.
+
+### 4.4 Asian Handicap, any line
+
+A rung is identified by the ladder key `k` (the **home** handicap) and a side:
+- **Home at key k:** the home team receives handicap `k`, so the margin is `m = D + k`.
+- **Away at key k:** the away team receives handicap `−k`, so the margin is `m = −D − k` (i.e. `−D + h` where `h = −k` is the away handicap).
+
+The sign convention is proved in §5.4.
+
+- **Whole or half line:**
+  - `W = Σ_{m > ε} G`
+  - `Q = Σ_{|m| ≤ ε} G`
+  - with `ε = 1e-9`. A half line has `Q = 0`.
+- **Quarter line** (`h mod 0.5 = 0.25`): split the stake into two halves at `h − 0.25` and `h + 0.25`. Score each half as above to get `(W1, Q1)` and `(W2, Q2)`. Define the win-equivalent `W = (W1 + W2)/2` and push-equivalent `Q = (Q1 + Q2)/2`. These feed §4.7 unchanged. There are no quarter keys in the 10-09 sidecar.
+- **Display labels:**
+  - `cat = "Asian Handicap"`
+  - `side = "Home (" + fmt(k) + ")"` for Home, or `"Away (" + fmt(−k) + ")"` for Away
+  - `fmt(x)` = `"0"` for 0, `"+"` followed by `%g` for x > 0, and `%g` (which carries the minus sign) for x < 0.
+  - Examples: ladder key `-1` Away → `Away (+1)`; key `1` Home → `Home (+1)`.
+
+### 4.5 Totals with quarter lines
+
+Quarter O/U lines (if ever offered) use the same half-stake split as §4.4.
+
+### 4.6 Corners O/U 7.5 (D11)
+
+Corners are scored only when all three of these hold:
+1. `allMarkets` has `Corners - Over/Under` with specifier `total=` + `P.corners.line` (7.5), and both Over and Under are priced;
+2. both teams' `recentCorners` and `recentCornersAgainst` are present;
+3. at least one more corner family exists (below).
+
+Otherwise the report states "no corner data". The selection is **Over only**. Corner Under is never scored.
+
+Two corner families (class C), each giving a Poisson total `λc`:
+- **`Recent5` (corners):**
+  - `ch = clamp((recentCorners.home + recentCornersAgainst.away)/2, P.corners.lambda_clamp)`
+  - `ca = clamp((recentCorners.away + recentCornersAgainst.home)/2, [1.5, 12])`
+  - `λc = ch + ca`
+  - `w = P.families.recent_weight`
+- **`Season` (corners):** `λc = possessionValue.home.corners_avg + possessionValue.away.corners_avg`, applicable when both are present. `w = 1.0`.
+
+`W = 1 − Σ_{c=0}^{⌊line⌋} Pois(c; λc)`, `Q = 0`. Corners take no calibration scaling. De-bias (§6.5) applies as for any type.
+
+### 4.7 Family probability, combined probability, push
+
+For a candidate selection and each applicable family `k` with grids `(G, F, S)`:
+1. Compute `(W_k, Q_k)` per §4.3–4.6.
+2. **Conditional probability:** `p_k = W_k / (1 − Q_k)` if `Q_k < P.grid.push_cap` (0.999), else 0. Markets without a push have `p_k = W_k`.
+3. Apply the Season O/U rate blend (§3.3) when it applies.
+4. **Combined:**
+   - `p_raw = Σ_k w_k · p_k / Σ_k w_k`
+   - `Q = Σ_k w_k · Q_k / Σ_k w_k`
+   - Both sums run over applicable families **with w > 0**. A zero-weight family (Context) is excluded from both sums, but its `p_k` is still computed for voting.
+
+Push markets are therefore compared with their two-way fair price on a no-push basis. That is correct: a refunded bet is not a loss, and the bookmaker's two-way price already prices that way.
+
+### 4.8 The selectable universe (D11) and canonical order
+
+Candidates are generated in this canonical order. The order is the final within-fixture tie-break (§9.2), so it MUST be preserved. Rows 1–18 are the reference markets in reference order. `ref` marks markets the reference scored.
+
+| # | id | cat / side (display; de-bias type = `cat + " " + side`) | priced from (`allMarkets` name, specifier → selection / partner) | class | ref |
+|---|---|---|---|---|---|
+| 1 | `ou_o15` | Over/Under / Over 1.5 | `Over/Under`, `total=1.5` → `Over 1.5` / `Under 1.5` | G | ✓ |
+| 2 | `ou_o2` | Over/Under / Over 2 | `Over/Under`, `total=2` → `Over 2` / `Under 2` | G | ✓ |
+| 3 | `ou_o25` | Over/Under / Over 2.5 (+ `Goal Bounds` `3-5+` alt price) | `Over/Under`, `total=2.5` | G | ✓ |
+| 4 | `ou_o3` | Over/Under / Over 3 | `Over/Under`, `total=3` | G | ✓ |
+| 5 | `orh25` | Home Team Or Over / Home or Over 2.5 | `Home Team Or Over X.5`, `total=2.5` → `Yes` / `No` | G | ✓ |
+| 6 | `ora25` | Away Team Or Over / Away or Over 2.5 | `Away Team Or Over X.5`, `total=2.5` → `Yes` / `No` | G | ✓ |
+| 7 | `weh_h` | Home To Win Either Half / Yes | `Home To Win Either Half`, `""` → `Yes` / `No` | R | ✓ |
+| 8 | `weh_a` | Away To Win Either Half / Yes | `Away To Win Either Half`, `""` → `Yes` / `No` | R | ✓ |
+| 9 | `bhu15_no` | Both Halves Under 1.5 / No | `Both Halves Under X.5`, `total=1.5` → `No` / `Yes` | G | ✓ |
+| 10 | `dnb_h` | Draw No Bet / Home | `Draw No Bet`, `""` → `Home` / `Away` | R | ✓ |
+| 11 | `dnb_a` | Draw No Bet / Away | `Draw No Bet` → `Away` / `Home` | R | ✓ |
+| 12 | `x12_h` | 1X2 / Home | `1X2`, `""` → `Home`, 3-way | R | ✓ |
+| 13 | `x12_d` | 1X2 / Draw | `1X2` → `Draw`, 3-way | R | ✓ |
+| 14 | `dc_1x` | Double Chance / Home or Draw | `Double Chance`, `""`, sum-2 | R | ✓ |
+| 15 | `dc_x2` | Double Chance / Draw or Away | sum-2 | R | ✓ |
+| 16 | `dc_12` | Double Chance / Home or Away | sum-2 | R | ✓ |
+| 17 | `sh_d` | 2nd Half - 1X2 / Draw | `2nd Half - 1X2`, `""` → `Draw`, 3-way | R | ✓ |
+| 18 | `shdc_12` | 2nd Half - Double Chance / Home or Away | `2nd Half - Double Chance`, `""`, sum-2 | R | ✓ |
+| 19 | `ou_o35` | Over/Under / Over 3.5 | `Over/Under`, `total=3.5` | G | |
+| 20 | `shdc_1x` | 2nd Half - Double Chance / Home or Draw | sum-2 | R | |
+| 21 | `shdc_x2` | 2nd Half - Double Chance / Draw or Away | sum-2 | R | |
+| 22–24 | `tth_o15/25/35` | Home O/U / Over 1.5, 2.5, 3.5 | `Home O/U`, `total=L` → `Over L` / `Under L` | G | |
+| 25–27 | `tta_o15/25/35` | Away O/U / Over 1.5, 2.5, 3.5 | `Away O/U`, `total=L` | G | |
+| 28 | `tth_o05` | Home O/U / Over 0.5 (+ `Goal Bounds - Home` `1-3+` alt price) | `Home O/U`, `total=0.5` | G | |
+| 29 | `tta_o05` | Away O/U / Over 0.5 (+ `Goal Bounds - Away` `1-3+` alt price) | `Away O/U`, `total=0.5` | G | |
+| 30 | `cor75` | Corners - Over/Under / Over 7.5 | `Corners - Over/Under`, `total=7.5` | C | |
+| — | `ou_o15` alt | `Goal Bounds` `2-5+` is the alt price of row 1 | | | |
+| 31… | AH Home rungs | Asian Handicap / Home (fmt k), for each ladder key k with `P.ah_ladder.min ≤ k ≤ P.ah_ladder.max`, ascending k | `odds.ahLadder[k].home` / `.away` | R | only k = +1 |
+| … | AH Away rungs | Asian Handicap / Away (fmt −k), for each key with `min ≤ −k ≤ max`, ascending −k | `odds.ahLadder[k].away` / `.home` | R | only key −1 |
+| R1… | restricted (§8) | Over/Under / Under L (L ∈ {1.5, 2, 2.5, 3, 3.5}); Home O/U and Away O/U / Under L (L ∈ {0.5, 1.5, 2.5, 3.5}); GG/NG / No; Home Team Or Over / Home or Over 2.5 - No; Away Team Or Over / Away or Over 2.5 - No; Draw Or Over / Draw or Over 2.5 - No | partner = the opposite outcome of the same market | G | |
+
+In the reference, the AH rungs came last after row 18: Home (+1), then Away (+1). Rows 19+ are appended after row 18 and before the AH rungs. Restricted rows come last. Owner-list markets not listed here are not in the universe (1X2 Away, BTTS Yes, Draw or Over Yes, HT/FT, 2nd Half totals, Both Halves Under – Yes, corner Under). See §13.3.
+
+### 4.9 Candidate admission
+
+A selection becomes a **candidate** only when all of these hold:
+1. its fair probability is defined and non-zero (§5);
+2. its odds `o` (the booked price, §5.5) satisfy `P.gates.odds_min ≤ o ≤ P.gates.odds_max` (1.25 ≤ o ≤ 3.20);
+3. it has at least `P.gates.candidate_min_applicable` (2) applicable families with w > 0, or with any weight in the case of corners.
+
+Non-candidates are dropped silently. They do not enter de-bias pools.
+
+---
+
+## §5 Fair price (de-vig)
+
+`inv(o) = 1/o`. All odds are the decimal values parsed from the feed strings.
+
+### 5.1 Two-way markets
+
+O/U, team totals, X or Over N, Win Either Half, Both Halves Under, DNB, corners and AH:
+
+`fair_sel = inv(o_sel) / (inv(o_sel) + inv(o_partner))`
+
+The partner is the opposite outcome of the same `(name, specifier)` market (table §4.8). If the partner is missing, fair is undefined and the selection is not a candidate.
+
+### 5.2 Three-way markets
+
+1X2 and 2nd Half 1X2 use proportional de-vig:
+
+`fair_sel = inv(o_sel) / Σ_{every priced outcome of that market} inv(o)`
+
+This requires at least 3 priced outcomes. Otherwise fair is undefined.
+
+### 5.3 Double Chance and 2nd-Half Double Chance (sum-2)
+
+The three DC outcomes overlap: each match result is covered twice, so true probabilities sum to 2. Therefore:
+
+`fair_sel = 2 · inv(o_sel) / Σ_{the three outcomes} inv(o)`
+
+This requires all 3 outcomes. Example (Rostov v Akron, 2H DC): odds Home or Draw 1.23, Home or Away 1.47, Draw or Away 1.58 give Σinv = 2.126191, so fair(Home or Away) = 2 × 0.680272 / 2.126191 = 0.639890.
+
+### 5.4 Asian Handicap: partner and sign proof
+
+- **Rung key.** A rung at key `k` reads `odds.ahLadder[k]`. String keys are parsed as numbers. When both `"1"` and `"1.0"` exist, the exact feed string `str(k)` is tried first, then `str(k) + ".0"` (reference rule).
+- **Fair.**
+  - `fair_home(k) = inv(home_k) / (inv(home_k) + inv(away_k))`
+  - `fair_away(k) = inv(away_k) / (inv(home_k) + inv(away_k))`
+  - The partner is always the other side **at the same key**.
+- **Sign proof** (why the key is the home handicap and the away side carries `−k`). The verifier MUST re-check all three of these on every slate:
+  1. **Label identity.** For every ladder key k with a matching `allMarkets` market `Handicap` with specifier `hcp=k` (a 2-way market, specifier without `:`), the outcome labelled `Home (<k>)` has exactly the price `ahLadder[k].home`, and the outcome labelled `Away (<−k>)` has exactly the price `ahLadder[k].away`. Example: `hcp=-1` → `Home (-1.0)` 4.90 and `Away (+1.0)` 1.18 = `ahLadder["-1"]`. On 10-09: 1168 of 1168 rungs matched.
+  2. **DNB anchor.** When `ahLadder["0"]` and `Draw No Bet` both exist, the cheaper side is the same in both, and the two-way fair prices differ by at most `P.verify.ah_dnb_fair_tol` (0.02). Rung 0 *is* DNB, but the two are priced separately, so equality is not verbatim. On 10-09: 123 of 123 orderings agreed, and the maximum fair gap was 0.0066.
+  3. **Monotonicity.** Across ascending keys, `home` odds are non-increasing and `away` odds are non-decreasing: more start for home means the home bet is easier. On 10-09: 812 of 812 adjacent pairs passed.
+
+  A slate failing (1) or (3) for a fixture MUST NOT ship an AH pick on that fixture.
+
+### 5.5 Goal Bounds equivalence and "better price" (D11)
+
+`Goal Bounds 3-5+` ≡ Over 2.5, `Goal Bounds 2-5+` ≡ Over 1.5, `Goal Bounds - Home 1-3+` ≡ Home Over 0.5, and `Goal Bounds - Away 1-3+` ≡ Away Over 0.5. Each equivalent pair is **one** candidate under the O/U type key (row 3, 1, 28 or 29):
+- **fair** is from the O/U two-way pair. If that pair is missing, fair is from the Goal Bounds complement pair (`3-5+` vs `0-2`, `2-5+` vs `0-1`, team `1-3+` vs `0`) by §5.1.
+- **booked odds** `o = max(o_OU, o_GB)` over whichever is priced. Ties go to O/U. The record stores `book_as` (the market and selection actually to be booked).
+- The odds band (§4.9) and EV use the booked odds.
+
+---
+
+## §6 Slate calibration and de-bias (D3)
+
+### 6.1 Purpose
+
+All families share the same Poisson/Dixon–Coles model, so they share its bias. Agreement between families is meaningless until that common bias is removed (plan mistake #4). The removal is done slate-wide, never per fixture.
+
+### 6.2 Target set
+
+The target set is every analysed fixture (passed §2.3 and §2.4) whose `1X2` has `Home`, `Draw` and `Away` all priced **and** whose `Over/Under total=2.5` has `Over 2.5` and `Under 2.5` both priced. For each target fixture compute the market probabilities:
+- `mh`, `md` = proportional 3-way de-vig of 1X2 Home and Draw (§5.2);
+- `mo` = two-way de-vig of Over 2.5 (§5.1).
+
+The slate means of these are `M_H`, `M_D` and `M_O`. On 10-09: n = 156, `M_H` = 0.432, `M_D` = 0.243, `M_O` = 0.576.
+
+### 6.3 Grid search
+
+For each `H ∈ P.calibration.H_grid`, then each `ρ ∈ P.calibration.rho_grid`, then each `S ∈ P.calibration.S_grid` (nested in exactly that order: H outer, S inner):
+
+1. For each target fixture, compute the model's `ph`, `pd` and `po`. Each is the **w-weighted mean over all the fixture's applicable families except Context** (Season, Recent5, xG(real), H2H **and Table**: Table is included here even for O2.5) of `Ph(G)`, `Px(G)` and `Σ_{T>2.5} G` respectively. Here `G = grid(λh·S·H, λa·S/H, ρ)` uses the family's uncalibrated λ. No conditional step, no rate blend, no offsets.
+2. Average over the target set to get `Ph̄`, `Pd̄` and `Pō`.
+3. `err = (Ph̄ − M_H)² + (Pd̄ − M_D)² + (Pō − M_O)²`.
+
+Keep the triple with the smallest `err`, using strict `<` so the first-visited triple wins ties. Grids:
+- `H_grid` = [1.0, 1.04, 1.08, 1.12, 1.16, 1.2]
+- `rho_grid` = [−0.05, −0.1, −0.15, −0.2]
+- `S_grid` = [0.9, 0.95, 1.0, 1.05, 1.1]
+
+On 10-09 the result is `(H, ρ, S) = (1.04, −0.10, 1.05)`, with model means 0.421 / 0.244 / 0.589.
+
+### 6.4 Applying the calibration
+
+For every analysed fixture and every family, including those not in the target set, set `λh ← λh·S·H` and `λa ← λa·S/H`. The calibrated `ρ` is used in every grid from here on. Context is built **after** this step from the calibrated Season λ (§3.8). Corners are not scaled.
+
+### 6.5 Per-market-type de-bias
+
+1. Score every candidate on every analysed fixture (§4.7, §4.9), including restricted ones. Its **type key** is `cat + " " + side`, e.g. `Draw No Bet Away`, `Asian Handicap Away (+1)`, `Over/Under Under 2.5`.
+2. For each type τ, compute `off_τ = mean over all candidates of type τ of (p_raw − fair)`, where `n_τ` is the candidate count.
+3. If `n_τ < P.calibration.debias_min_n` (15), τ is **not selectable**. Its candidates are reported but can never be picked, can never be "closest" for a NO BET, and cannot trigger a pivot.
+4. Otherwise, for each candidate of type τ:
+   - `p = p_raw − off_τ`
+   - `edge = p − fair`
+   - per family `k`: `p̂_k = q3(p_k) − off_τ`, where `q3(x) = rint(x · 1000) / 1000` and `rint` is round-half-to-even applied to the double product (numpy `round(x, 3)` semantics). **Per-family values are quantised to 3 decimals before the offset is subtracted, while `p_raw` is not quantised.** This is reference behaviour and MUST be reproduced exactly, because flags are decided on `p̂_k`.
+
+On 10-09 the offsets were (n in brackets):
+
+| Type | Offset (n) | Type | Offset (n) |
+|---|---|---|---|
+| Over/Under Over 1.5 | +0.0185 (41) | Draw No Bet Home | −0.0082 (118) |
+| Over/Under Over 2 | +0.0247 (40) | Draw No Bet Away | +0.0051 (117) |
+| Over/Under Over 2.5 | +0.0121 (152) | 1X2 Home | −0.0173 (137) |
+| Over/Under Over 3 | +0.0002 (67) | 1X2 Draw | −0.0007 (16) |
+| Home Team Or Over Home or Over 2.5 | +0.0202 (68) | Double Chance Home or Draw | −0.0029 (109) |
+| Away Team Or Over Away or Over 2.5 | +0.0230 (81) | Double Chance Draw or Away | −0.0005 (144) |
+| Home To Win Either Half Yes | −0.0252 (84) | Double Chance Home or Away | +0.0165 (82) |
+| Away To Win Either Half Yes | −0.0107 (91) | 2nd Half - 1X2 Draw | +0.0216 (130) |
+| Both Halves Under 1.5 No | +0.0297 (113) | 2nd Half - Double Chance Home or Away | −0.0253 (138) |
+| Asian Handicap Away (+1) | +0.0816 (45) | Asian Handicap Home (+1) | +0.0306 (19) |
+
+After de-bias, every type's mean `(p − fair)` is 0 to 4 dp. These constants MUST be stamped into the slate output and the report.
+
+---
+
+## §7 Flags and gates
+
+For a selectable candidate with fair `f`, de-biased `p`, `edge` and per-family `p̂_k`:
+
+### 7.1 Votes (D1)
+
+- **Green** ⇔ `p̂_k ≥ f + P.flags.green_margin` (0.02).
+- **Opposing** ⇔ `p̂_k ≤ f − P.flags.oppose_margin` (0.02).
+- **Neutral** otherwise.
+
+Let `app` be the applicable families, `grn` the green ones and `opp` the opposing ones. The agreement share is `|grn| / |app|`.
+
+### 7.2 Combined p
+
+`p` (§6.5) is the de-biased weighted mean. It is not the mean of the `p̂_k`.
+
+### 7.3 Value gates (D4, D5)
+
+- **G-edge:** `edge ≥ P.gates.edge_min` (0.03).
+- **G-veto:** `|edge| ≤ P.gates.veto_abs_gap` (0.15). A larger gap means the data disagree with a liquid market too much to trust. Failing it is `DATA_DISAGREEMENT`.
+- **G-p:** `p ≥ P.gates.p_min` (0.50).
+
+### 7.4 STRONG (D6)
+
+`|grn| ≥ P.gates.strong_min_flags` (3) and `|opp| ≤ P.gates.strong_max_opposing` (0) and G-edge, G-veto and G-p.
+
+### 7.5 SUPPORTED (D6)
+
+Not STRONG, and all of: `|app| ≥ P.gates.supported_min_applicable` (2), `|grn| = |app|`, `|opp| = 0`, G-edge, G-veto and G-p. SUPPORTED picks only fill the 39-acca (§10.5).
+
+### 7.6 EV (display only)
+
+`EV = p·(1 − Q)·o + Q − 1`. For markets with no push this is `p·o − 1`. Here `o` is the booked odds and `Q` the combined push.
+
+---
+
+## §8 Restricted markets and the AH pivot
+
+### 8.1 Restricted list (D9/10, D24)
+
+`P.restricted.markets` lists patterns `"<market name>:<outcome desc glob>"`:
+
+```
+Over/Under:Under *      Home O/U:Under *      Away O/U:Under *
+GG/NG:No                Home Team Or Over X.5:No
+Away Team Or Over X.5:No                      Draw Or Over X.5:No
+```
+
+A restricted selection is scored (rows R1… in §4.8) **only** to detect when it is a fixture's best-supported market. It MUST NOT ship. The booking tool may still bind both Yes and No (D24). That is a booking capability, not an analysis permission.
+
+### 8.2 Selection with pivot
+
+For a fixture, let:
+- `C` = selectable candidates;
+- `C_S` = those passing STRONG;
+- `C_P` = those passing SUPPORTED;
+- `K_m(c) = (|grn|, |grn|/|app|, edge, p)`, compared descending, with ties broken by canonical order (§4.8, earlier wins).
+
+Steps:
+1. `pool = C_S` if non-empty, else `C_P`. If `pool` is empty, the fixture is NO BET (§8.3).
+2. `top = argmax_{K_m} pool`. If `top` is not restricted, the pick is `top` and the tier is STRONG if `pool = C_S`, else SUPPORTED.
+3. If `top` is restricted, **pivot**, taking the first non-empty step:
+   1. AH rungs (both sides, every key in `[P.ah_ladder.min, P.ah_ladder.max]`) in `C_S`: take the best by `K_m`, tier STRONG.
+   2. Non-restricted, non-AH candidates in `C_S`: best by `K_m`, tier STRONG.
+   3. AH rungs in `C_P`: best, tier SUPPORTED.
+   4. Non-restricted, non-AH candidates in `C_P`: best, tier SUPPORTED.
+   5. Otherwise NO BET `RESTRICTED_NO_PIVOT`.
+
+   The pick records `pivot = {from: <restricted type key>, step: a|b|c|d}`.
+
+AH rungs are also ordinary candidates on every fixture. They can win in step 2 without any pivot.
+
+### 8.3 NO BET reasons and closest candidate
+
+The `no_bet.reason` enum has exactly five values, assigned in this priority order:
+
+| Reason | When |
+|---|---|
+| `BETTING_CLOSED` | §2.3 kickoff exclusion (also used when the owner bans the event). |
+| `INSUFFICIENT_DATA` | §2.4 hard minimums fail. |
+| `RESTRICTED_NO_PIVOT` | §8.2 step 3.5. |
+| `DATA_DISAGREEMENT` | No candidate passes, and the closest candidate's **only** failing gate is G-veto. |
+| `NO_MARKET_PASSES` | Everything else, including "no selectable candidate". |
+
+The **closest candidate** is the `K_m`-maximal candidate among selectable, non-restricted candidates, ignoring all gates. It is null when there is none. Its record is `{cat, side, odds, fair, p, edge, green, opposing, applicable, why_rejected}`. `why_rejected` lists **every** failing check in this fixed order:
+1. `OPPOSING(n)`
+2. `FLAGS(g of a)` (when not STRONG-flagged and not all-agree)
+3. `EDGE(<0.03)`
+4. `VETO(|edge|>0.15)`
+5. `P(<0.50)`
+
+The first entry is the headline.
+
+On 10-09 the closest-candidate failures for the 91 NO BETs were:
+- opposing 52;
+- flags 14;
+- p 14;
+- veto only 8 (→ `DATA_DISAGREEMENT`);
+- edge 2;
+- no selectable candidate 1.
+
+---
+
+## §9 Selection and ranking
+
+### 9.1 One pick per fixture
+
+Each analysed fixture yields at most one pick (§8.2). Each slip contains at most one leg per fixture.
+
+### 9.2 Within-fixture choice
+
+The within-fixture choice is `K_m` (§8.2). Priority and DQ are constant within a fixture, so the D13 key reduces to `K_m`.
+
+### 9.3 Cross-fixture rank key (D13)
+
+The board, the 39-acca, Goals and Goal-rich are ordered by:
+
+`K_f = (|grn|, |grn|/|app|, priority, edge, p, DQ)`, all compared descending.
+
+Remaining ties keep sidecar event order, using a stable sort. Priority is defined as:
+- 2 if the fixture is goal-rich (§9.5, which implies senior);
+- 1 if senior and not goal-rich;
+- 0 if thin.
+
+Because a SUPPORTED pick has at most 2 green flags and every STRONG pick has at least 3, STRONG always ranks above SUPPORTED.
+
+The reference ranked with `rk = (|grn|, |grn|/|app|, edge, p)`, i.e. with no priority and no DQ (§13.5).
+
+### 9.4 Caps (D12)
+
+- `P.caps.max_picks` (39) is a **maximum, never a quota**. It bounds the leg count of the 39-acca, Goals, Goal-rich and Bankers slips. Bankers has its own smaller cap.
+- `P.caps.max_same_market_per_slip` (12) bounds the legs of one **cap type** in any money slip, Full board included. Cap type = `(allMarkets market name, specifier)` of the priced market, with every AH rung counting as the single type `Asian Handicap`. So all three DC selections share one type; Over 1.5 and Over 2.5 are different types; DNB Home and DNB Away share one.
+- There is no league cap.
+- **Cap walk.** Walk the ranked list in order, skip any leg whose cap type is already at 12, and stop at the slip's leg limit. Skipped legs stay on the report board.
+
+### 9.5 Goal-rich (D14)
+
+A fixture is goal-rich when it is **senior** (§2.5) and either of the following holds.
+
+**Tier A — named list `P.goal_rich.leagues`, keyed by Sportradar tournament id.** Each entry is `{name, tournament_id, id_verified}`. A fixture matches **if and only if** the sidecar event's `leagueId` is in the set of entry `tournament_id`s.
+
+- League **names MUST NOT be matched** in any form: not substring, not exact, not normalised. The sidecar has no country field, and names collide across countries. For example, "Ligue 2" exists for France (`sr:tournament:182`) and Algeria (`sr:tournament:14321`), there are 8+ "Premier League"s and 3 "National League"s, "Pro League" covers Belgium (38) and Iran (915), and "Super League" covers Switzerland and Indonesia (1015).
+- `name` is display only.
+- `id_verified` records whether the id was confirmed against a real sidecar. It does not change matching, and the report SHOULD list entries with `id_verified = false`.
+- The entries derive from myindep.py's list. Ids seen in the 10-09 sidecar (`id_verified = true`):
+  - Bundesliga `sr:tournament:35`
+  - 2. Bundesliga 44
+  - Eredivisie 37
+  - Eerste Divisie 131
+  - Eliteserien 20
+  - Ligue 2 (France) 182
+  - Challenge League (SUI) 216
+  - Pro League (BEL) 38
+- The remaining entries carry ids from the params file and are not verified on 10-09:
+  - Swiss Super League
+  - OBOS-ligaen
+  - A-League
+  - MLS
+  - Besta deild
+  - Singapore Premier League
+  - Malaysia Super League
+  - New Zealand National League
+
+**Tier B — slate evidence.** Group **all** sidecar events by `leagueId`. An event with no `leagueId` cannot be Tier B; it is never grouped by name. A fixture contributes `t = ((gf_h+ga_h)/played_h + (gf_a+ga_a)/played_a) / 2` when both sides have `played ≥ P.families.league_mu_min_played`. A group is goal-rich when it is senior, has at least `P.goal_rich.min_fixtures` (2) contributing fixtures, and has `mean(t) ≥ P.goal_rich.slate_mean_min` (2.90). On 10-09 this admits 34 leagues, e.g. Eerste Divisie 3.633, Challenge League 3.022 and Saudi Pro League 2.905.
+
+Goal-rich is used for ranking (priority) and the Goal-rich slip only (D14). It never relaxes a gate.
+
+### 9.6 DQ (data quality; display + last tie-break)
+
+`DQ = max(0, 1 − Σ deductions)`, rounded to 6 dp. It is computed from the sidecar only, using these deductions:
+
+| Code | Amount | When |
+|---|---|---|
+| `NO_XG` | `P.dq.no_real_xg` (0.15) | neither side has any xG record |
+| `PROXY_XG` | `P.dq.proxy_xg` (0.075) | an xG record exists but xG(real) is not applicable (replaces `NO_XG`) |
+| `NO_BASELINE` | `P.dq.no_baseline` (0.10) | either team `played < P.dq.baseline_n` (10) |
+| `NO_H2H` | `P.dq.no_h2h` (0.10) | H2H family not applicable |
+| `KEY_PLAYER_OUT` | `P.dq.key_player_out` (0.05) per side | `availability.<side>.keyPlayerPresent == 0` |
+| `NO_LEAGUE_MU` | `P.dq.no_league_mu` (0.15) | the league has no μ sample (uses GMU) |
+
+---
+
+## §10 Slips (D19) and booking safety (D17)
+
+### 10.1 Pools
+
+- `STRONG_RANKED` = STRONG picks sorted by `K_f`.
+- `SUPPORTED_RANKED` = SUPPORTED picks sorted by `K_f`.
+- Every slip applies §9.4.
+
+### 10.2 Bankers
+
+- **Members:** STRONG picks with:
+  - `p ≥ P.slips.bankers.p_min` (0.70);
+  - `|grn| = |app|`;
+  - senior when `P.slips.bankers.senior_only` (true);
+  - booked odds `≤ P.slips.bankers.odds_max` (1.65).
+- **Order:** `(|grn|, p)` descending, then `K_f`, then sidecar order.
+- **Limit:** `P.slips.bankers.max_legs` (6).
+
+### 10.3 Goals
+
+- **Per fixture:** from all of that fixture's selectable, non-restricted **class-G** candidates passing STRONG, take the best by `K_m`. This can be a different market from the fixture's board pick.
+- **Order:** `K_f` using that candidate's values.
+- **Limit:** `P.caps.max_picks`.
+
+### 10.4 Goal-rich
+
+STRONG_RANKED filtered to goal-rich fixtures, limited to `P.caps.max_picks`.
+
+### 10.5 39-acca
+
+STRONG_RANKED, then SUPPORTED_RANKED appended, cap-walked and limited to `P.caps.max_picks` (39). SUPPORTED legs enter only after every STRONG leg (D6).
+
+### 10.6 Full board
+
+All of STRONG_RANKED, cap-walked (12 per type). There is no count limit: the 10-09 Full slip had 65 legs (§13.9). SUPPORTED picks are not included.
+
+### 10.7 Booking safety (applies to every slip)
+
+1. **Live re-price.** Immediately before booking, re-fetch each leg's live price. Let `o_live` be the live price and `o` the analysed (stale) price.
+2. **Drop a leg** when any of these hold:
+   - `o_live < P.booking.odds_min` (1.25);
+   - `o_live < P.booking.reprice_min_ratio · o` (0.96, i.e. a fall of more than 4%);
+   - `kickoff_utc − now < P.kickoff.booking_min_minutes` (10 min);
+   - the leg is unbookable;
+   - the bound market fails item 3 below.
+3. **Bound-market verification.** The market and selection that SportyBet actually bound (`bookedLegs[].sportyMarket`, `selectionLabel`) MUST equal the expected binding for the leg's market. Observed bindings on 10-09 (market / selection):
+   - `Over/Under / Over L`
+   - `Home Team or Over 2.5 / Yes`
+   - `Away or Over 2.5 / Yes`
+   - `Win Either Half / Yes` (side not visible in the binding, see §13)
+   - `Both Halves Under 1.5 / No`
+   - `Draw No Bet / Home|Away`
+   - `1X2 / Home|Draw`
+   - `Double Chance / <side>`
+   - `2nd Half - 1X2 / Draw`
+   - `2nd Half - Double Chance / <side>`
+
+   For markets not observed yet, the expected market name is the `allMarkets` name of `book_as`. A mismatch is dropped and logged (`WRONG MARKET BOUND`). A leg is never re-bound to another market.
+4. **Refill.** Add the dropped legs' fixtures to a per-slip blacklist, rebuild the slip from its ranked pool without them (re-applying the cap walk and limit, so the next-ranked legs fill in), and re-book. Repeat up to `P.booking.max_rounds` (8) times. When a round has no drops, the code is final.
+5. A dropped leg is dropped from that slip only. It stays on the report board with its drop reason.
+
+---
+
+## §11 Verification contract (D20, D20e)
+
+The verifier (`tools/oracle_verify`) has zero imports from `tools/oracle_engine`. It reads the raw sidecar, `contract/method_params.json` and the engine's slate output.
+
+### 11.1 Independent re-derivation
+
+From the sidecar the verifier MUST re-derive:
+- eligibility (§2);
+- μ (§3.2);
+- all families (§3) and the first-half share (§3.9);
+- calibration (§6.3);
+- offsets (§6.5);
+- every candidate's fair, p, per-family votes and edge;
+- tier, pivot and pick per fixture;
+- `K_f` ranks;
+- slip memberships.
+
+### 11.2 Per-pick safety checks
+
+These checks are always run, including in safety-only mode:
+1. **Odds verbatim.** The pick's odds equal the sidecar outcome price for its `(name, specifier, desc)`, or the `ahLadder[k]` side price, or the Goal Bounds price when `book_as` is Goal Bounds.
+2. **Label match.** That `(name, specifier, desc)` exists in `allMarkets` (or as a ladder rung) and the display label maps to it per §4.8 and §4.4.
+3. **AH sign proof.** §5.4 checks (1)–(3) for any AH pick.
+4. **No restricted market.** §8.1.
+5. **One pick per fixture.**
+6. **Slip limits.** Leg counts are within §9.4 and §10 for every slip, and no cap type exceeds 12 in any money slip.
+7. **Kickoff.** Analysis kickoff is more than 25 min after `NOW`; booked legs are at least 10 min from kickoff at booking time.
+8. **Arithmetic.**
+   - `fair` is recomputed from the odds per §5;
+   - `edge = p − fair`;
+   - EV per §7.6;
+   - `0.03 ≤ edge ≤ 0.15`;
+   - `p ≥ 0.50`;
+   - green and opposing sets recomputed from the stated `p̂_k` and fair;
+   - tolerance `1e-9` on all floats.
+9. **Bound market.** §10.7(3) for every booked leg.
+
+### 11.3 Method checks and disagreement
+
+A pick **agrees** when the verifier's pick for that fixture has the same `(eventId, type key)` and the same tier. A NO BET on one side and a pick on the other is a disagreement.
+
+`share = disagreements / (fixtures where either engine ships a pick)`.
+
+- `share ≤ P.disagreement.engine_mismatch_share` (0.25): disagreeing picks are dropped from all slips, the slips are refilled and re-booked (§10.7(4)), and an alert is raised listing them.
+- `share > 0.25`: this is an **engine mismatch**. Picks that pass all §11.2 safety checks ship, labelled `ENGINE_MISMATCH`, and an alert is raised.
+
+### 11.4 Version guard
+
+If the engine's stamped `METHOD_VERSION` ≠ the verifier's `METHOD_VERSION`, or ≠ `P.METHOD_VERSION`, the verifier runs §11.2 **only** (safety-only mode). It never vetoes on method and raises an alert.
+
+### 11.5 Output
+
+The verifier emits a per-pick verdict `{eventId, safety: PASS|FAIL [checks], method: AGREE|DISAGREE|SKIPPED, detail}` and a final line `ALL CHECKS PASS` only when every shipped pick passes §11.2 and no disagreement remains.
+
+### 11.6 CI lock and the 10-09 fixture (D22, D20e-4)
+
+1. **CI lock.** On the frozen 10-09 sidecar, under the **normative** method, the analysis engine and the verifier MUST produce identical picks: the same `(eventId, type key, tier)` set and the same `K_f` order.
+2. **Reproduction test (W9).** Under the **reference profile** (§13.1), the engine MUST reproduce `myindep.json`:
+   - calibration `(1.04, −0.10, 1.05)`;
+   - the 166 analysed eventIds;
+   - 71 STRONG + 4 SUPPORTED picks, matching on fixture, cat, side, green list, applicable list and opposing list;
+   - floats within 1e-9;
+   - the pre-reprice 39-acca order = first 39 STRONG by the reference `rk`.
+3. **Clock.**
+   - With `NOW = 2026-10-09T14:21:00Z` (the plan's value), all 166 analysed eventIds and all 75 picks reproduce exactly. The census differs by one fixture: `sr:match:75264146`, kicking off 14:50Z, is counted `INSUFFICIENT_DATA` instead of `BETTING_CLOSED`.
+   - With `NOW = 2026-10-09T14:25:00Z` the census also matches exactly: 133 closed, 72 insufficient.
+   - Both were verified by re-running the reference script with a pinned clock.
+   - The test MUST pin `NOW` and assert on the eventId set (the README's rule).
+
+---
+
+## §12 Output record per fixture
+
+Every sidecar event yields exactly one record:
+
+```
+{
+  method_version, eventId, home, away, league, leagueId, kickoff_utc,
+  labels: { senior, thin, goal_rich, goal_rich_tier: "A"|"B"|null, goal_rich_reason },
+  status: "PICK" | "NO_BET",
+  mu_league, gmu, fh_share,
+  calibration: { H, rho, S, target_n },                  // slate-level, repeated for audit
+  families: { <name>: { applicable, lh, la, w, n, reason_if_not } },   // calibrated λ, 2 dp in display, full in data
+  dq: { score, deductions: [ {code, amount, plain} ] },
+  pick: null | {
+    market_id, cat, side, type_key, cap_type,
+    market_name, specifier, selection_desc,              // the exact feed triple (or "ahLadder", key, side)
+    book_as: { market_name, specifier, selection_desc, odds },
+    odds, fair, fair_method: "two_way"|"three_way"|"sum2"|"ah_ladder"|"goal_bounds_complement",
+    p_raw, offset, p, push, edge, ev,
+    per_family: { <name>: { p_raw, p_q3, p_debiased, vote: "green"|"opposing"|"neutral" } },
+    green: [..], opposing: [..], applicable: [..], share,
+    tier: "STRONG"|"SUPPORTED",
+    pivot: null | { from_type_key, step },
+    rank: { key: [flags, share, priority, edge, p, dq], position },
+    slips: [ "BANKERS"|"GOALS"|"GOALRICH"|"ACCA39"|"FULL" ],
+    booking: { live_odds, bound_market, bound_selection, dropped_from: [ {slip, reason} ] }
+  },
+  no_bet: null | { reason, detail, closest_candidate: null | { cat, side, odds, fair, p, edge,
+                    green, opposing, applicable, why_rejected: [..] } },
+  candidates: [ ...every scored candidate with the pick fields above, selectable: bool ]
+}
+```
+
+The slate envelope carries:
+- `METHOD_VERSION`;
+- `NOW`;
+- `calibration`;
+- `offsets` (type → `{offset, n, selectable}`);
+- the census;
+- the five slip codes.
+
+---
+
+## §13 Deltas from the 2026-10-09 reference script
+
+### 13.1 Reference profile (for the W9 reproduction test only)
+
+The normative method differs from `myindep.py`. To reproduce `myindep.json` bit-for-bit, the reproduction test runs the engine with these overrides. The profile is reached through the params key `reference_profile`.
+- Universe = rows 1–18 plus exactly two AH rungs: Home at key `1` and Away at key `-1`. No restricted rows, no pivot, no rows 19–30.
+- Families: no Context.
+- Rank and order: `rk` with no priority and no DQ. The 39-acca is STRONG-only, with no type caps.
+- Goal-rich: the reference substring list. Goal-rich does not affect the picks.
+
+Everything else (§2–§7 arithmetic, rounding and order) is identical, and the reproduction is exact (§11.6).
+
+### 13.2 Deltas: normative behaviour that MAY legitimately differ from `myindep.json`
+
+| # | Topic | Reference (`myindep.py` / `myslips.py`) | Normative (decision) | Effect on 10-09 |
+|---|---|---|---|---|
+| 1 | AH universe | only Home (+1) and Away (+1) | every offered rung −2.5…+2.5, both sides (D9/10) | new AH candidates; an AH rung may win a fixture |
+| 2 | Restricted markets | never scored; no pivot | Under, BTTS-No and X-or-Over-No scored; pivot per §8.2 (D9/10, D24) | fixtures whose best is restricted re-route to AH (step a) |
+| 3 | Market list | 18 markets | adds Over 3.5, 2H DC 1X/X2, team totals, Goal Bounds equivalents at the better price, corners 7.5 (D11) | more candidates per fixture; Over 2.5 and Over 1.5 may carry a Goal Bounds price |
+| 4 | Context family | absent | D16 (§3.8) | can add a green vote, or an opposing vote that blocks STRONG |
+| 5 | Rank key | `(flags, share, edge, p)` | `(flags, share, priority, edge, p, DQ)` (D13) | cross-fixture order and 39-acca membership change; per-fixture choice unchanged |
+| 6 | Goal-rich | substring name tokens on `norm(league)` (flagged Saudi Pro League, Challenger Pro League, USL Super League Women; would also catch Algeria's Ligue 2 and Iran's Pro League) | Tier A by `leagueId ∈ {tournament_id}` only (never by name), plus Tier B by `leagueId`, senior only (D14) | 34 Tier B leagues on 10-09; USL Women no longer goal-rich |
+| 7 | Senior priority | thin label only | senior ranks ahead at equal support; thin excluded from Bankers (D15) | Bankers unchanged (the reference already excluded thin) |
+| 8 | 39-acca fill | STRONG only | STRONG, then SUPPORTED fill (D6) | none on 10-09 (71 ≥ 39) |
+| 9 | Type cap | none (Full slip had 17 DC, 15 2H-DC) | ≤ 12 per cap type per money slip (D12) | Full board drops the 13th and later DC and 2H-DC legs |
+| 10 | Booking kickoff | not checked | drop below 10 min (D8, D17) | — |
+| 11 | Goals slip key | per-fixture `(flags, edge, p)`, order `(flags, edge)` | `K_m` / `K_f` | order may differ |
+| 12 | Bound check | `startswith` prefix map | exact market and selection equality (§10.7) | stricter |
+| 13 | Odds band with Goal Bounds | O/U price | booked (better) price | band edge cases only |
+| 14 | Season Under blend | n/a | `1 − rate` (extension for the restricted trigger) | trigger detection only |
+| 15 | DQ | absent | §9.6 | last tie-break only |
+| 16 | Clock | wall clock ≈ 14:25–14:30Z | pinned | see §11.6 |
+
+### 13.3 Known reference behaviours kept (decision needed before changing)
+
+- ~~μ grouped by `league` name~~ — superseded by §13.4 (a).
+- The Table family **is** included in calibration for the O2.5 target even though it never votes on goals markets.
+- Half grids reuse the full-time ρ.
+
+### 13.4 Orchestrator decisions on open ambiguities (2026-10-09, under owner delegation "find and decide a fix")
+
+| # | Ambiguity | Decision | Params |
+|---|---|---|---|
+| a | League μ pooled by name ("Premier League" mixed 21 events from several countries) | **Normative: group μ by `leagueId`.** Reference profile keeps name grouping so the reproduction stays exact. | `families.league_mu_group` = `leagueId`; `reference_profile.league_mu_group` = `name` |
+| b | Full board size | Every STRONG pick that survives booking safety and the type caps; not limited to 39. The 39 maximum (D12) applies to the 39-acca and every other money slip. | `caps.max_picks` |
+| c | "One market type" for the 12 cap | Market name + line; all AH rungs count as one type ("Asian Handicap"). | `caps.max_same_market_per_slip` |
+| d | Context family formula | Votes only (weight 0, tilt 0.05 per signal for the vote's p). Revisit after ≥50 settled Context votes (W7 tally). | `families.context_weight`, `families.context_tilt` |
+| e | Reserve/B teams inside senior leagues | A fixture is also non-senior when either **team name** matches `senior.non_senior_team_pattern`. Off in the reference profile. | `senior.non_senior_team_pattern` |
+| f | NO BET reason names | §8.3's five reasons are normative. Legacy `directive_select.py` names (e.g. `NO_MARKET_PASSED_GATES`) map onto them in W2. | — |
+| g | Corners can never reach STRONG (≤2 families) | Accepted: corners ship only as SUPPORTED filler in the 39-acca, never in Bankers. | `corners.line` |
+| h | Win Either Half side not visible in the bound market name | The bound check compares the SportyBet **outcome id/description** as well as the market name (W5a). | — |
+
+---
+
+## §14 Worked examples (from `myindep.json`, cal = (1.04, −0.10, 1.05))
+
+### 14.1 Malaga CF v Espanyol (LaLiga, KO 19:00Z) — STRONG, Draw No Bet Away @1.83
+
+1. **μ.** LaLiga has 2 samples, giving μ = 1.40984.
+2. **Season** (played 7/7; Malaga gf 3, ga 12; Espanyol gf 10, ga 10; k = 4):
+   - Malaga: A = (3+4μ)/11 = 0.78540, D = 1.60358
+   - Espanyol: A = D = 1.42176
+   - λh = 0.78540·1.42176/μ·1.08 = 0.85540
+   - λa = 1.42176·1.60358/μ·0.93 = 1.50393
+   - calibrated: ×S·H = 1.092 → **0.9341**; ×S/H = 1.009615 → **1.5184**
+   - w = 7/15
+3. **Recent5:**
+   - Malaga venues A, H, A, H, A have weights 1, 2, 1, 2, 1, so gf = 3/7 and ga = 12/7.
+   - Espanyol's away rows have weight 2: gf = 10/8, ga = 12/8.
+   - shrink k = 3, n = 5, HFA (1.04, 0.965) → calibrated **0.9408 / 1.4485**.
+4. **xG(real)** (understat, both sides): calibrated **1.0358 / 1.4415**.
+5. **H2H:** not applicable. Only 2 meetings fall inside 6 years; the 2020-09-02 meeting is about 6.1 years old.
+6. **Table:**
+   - ppg 0.4286 vs 1.0; form points 0.4 vs 0.8
+   - sup = 0.55(−0.5714) + 0.35(−0.4) + 0.25 = −0.2043
+   - T = 2.3593
+   - λ = (1.0775, 1.2818) → calibrated **1.1767 / 1.2941**
+7. **First-half share:** (11 + 15)/(25 + 25) = 0.52 → clamped to **0.50**.
+8. **Fair.** DNB odds 1.99 / 1.83 give fair(Away) = 0.546448 / (0.502513 + 0.546448) = **0.52094**.
+9. **De-bias.** Offset (DNB Away) = +0.00511. p_raw = 0.63367 → **p = 0.62856**, combined push Q = 0.2907.
+10. **Votes** (thresholds: green ≥ 0.54094, opposing ≤ 0.50094):
+    - Season 0.6879 green
+    - Recent5 0.6669 green
+    - xG 0.6309 green
+    - Table 0.5349 neutral
+    - Result: 3 green / 4 applicable, 0 opposing.
+11. **Gates.** edge = **0.10762** (passes 0.03 ≤ edge ≤ 0.15), p ≥ 0.50 → **STRONG**.
+12. **Competing candidates:**
+    - DC Draw or Away (3/4, edge 0.0784) and Away WEH (3/4, edge 0.0615) tie on flags and share and lose on edge.
+    - 2H Draw (4/4, share 1.0) has p = 0.4107 < 0.50, so it fails.
+13. **EV** = 0.62856·(1 − 0.2907)·1.83 + 0.2907 − 1 = **+0.107** (display only).
+
+### 14.2 FK Rostov v FK Akron Tolyatti (Premier League RUS) — STRONG, 2nd Half DC Home or Away @1.47
+
+1. **Families:** Season, Recent5, H2H (6 meetings) and Table. xG is `gismo-proxy`, so xG(real) is not applicable.
+2. **First-half share:** clamped to **0.40**, so the second half carries 60% of goals.
+3. **Fair (sum-2):** **0.63989** (see §5.3). The offset is −0.0253, so p = **0.7023** and edge = **0.0624**.
+4. **Votes:** Season 0.6983, Recent5 0.7263, H2H 0.6703 and Table 0.6963 are all ≥ 0.6599. Result: **4/4 green**.
+5. **Higher-edge markets lost to the veto:**
+   - DNB Away (4/4, edge 0.1768) and Away WEH (4/4, edge 0.1534) both fail **G-veto** (> 0.15).
+   - Over 1.5, 2, 2.5 and 3 have only 3 applicable families (Table does not vote on goals markets), so they rank below 4 flags.
+6. **EV** = 0.7023·1.47 − 1 = **+0.032**.
+7. This is principle §1.2 in action: the pick is the best-supported market, not the highest edge.
+
+### 14.3 Sutton United v Boreham Wood (National League) — STRONG, Over 1.5 @1.26
+
+1. **Applicable families:** Season, Recent5 and H2H (4 meetings, w = 0.2333). Table is excluded because this is a goals market.
+2. **Season rate blend:**
+   - grid P(T > 1.5) = 0.838641
+   - rate = (0.833 + 1.0)/2 = 0.9165
+   - blend 0.877571 → q3 → 0.878 → minus offset 0.01851 → **0.8595**
+3. **Fair.** O/U 1.26 / 3.80 give fair = **0.75099**. p = **0.8728**, edge = **0.1219**.
+4. **Votes:** 3/3 green → STRONG.
+5. **Runner-up:** Home or Over 2.5 (3/3, edge 0.1155) loses on edge.
+6. **EV** = 0.8728·1.26 − 1 = **+0.100**.
+
+### 14.4 CD Egues v Doneztebe (Tercera Federación G15) — SUPPORTED, Over 2.5 @1.73
+
+1. **Applicable families:** only Season and Recent5. There is no H2H or real xG, and Table does not vote on goals.
+2. **Fair** = 0.52988; p = 0.5788; edge = 0.0489.
+3. **Votes:** 2/2 green, 0 opposing → SUPPORTED (39-acca fill only).
+4. **EV** = 0.5788·1.73 − 1 = **+0.001**. The pick clears the edge gate, but EV at the bookmaker's price is near zero. That is why EV is shown and not gated (§1.3).
+
+### 14.5 Galatasaray v Kasimpasa (Super Lig) — NO BET, `DATA_DISAGREEMENT`
+
+1. **Closest candidate:** Asian Handicap Away (+1) @2.95, ladder key `-1`, away 2.95 vs home 1.41.
+2. **Fair** = 0.338983 / (0.338983 + 0.709220) = **0.32339**.
+3. **Model:** offset +0.0816, p = 0.6472, 4/4 green, edge **0.3238**.
+4. **Verdict:** the only failing gate is VETO(|edge| > 0.15) → `DATA_DISAGREEMENT`. The veto stops the model's known pro-underdog AH bias from becoming a bet.
+
+---
+
+## §15 Glossary (plain English)
+
+| Term | Meaning |
+|---|---|
+| Agreement share | Green flags divided by the number of families that could vote. 3 of 4 = 0.75. |
+| AH (Asian Handicap) | A bet where one team gets a goal start or deficit. "Away (+1)" wins if the away team, given one extra goal, finishes ahead. If it finishes level, the stake is refunded. |
+| AH ladder / rung | The list of handicap lines the bookmaker offers for one match. One line is one rung. |
+| Applicable family | A data source with enough data for this match and allowed to vote on this kind of market. |
+| Booked price / book_as | The price and exact market actually placed with the bookmaker. |
+| BTTS | "Both teams to score". |
+| Calibration | Three slate-wide dials (home advantage H, low-score correction ρ, goal level S). They are tuned so the model's average home-win, draw and over-2.5 rates match the bookmaker's across today's matches. |
+| Cap type | The market family used for the "no more than 12 of one kind per slip" rule. |
+| Class G / R / C | Goals markets / result markets / corner markets. They decide which families may vote. |
+| Closest candidate | For a no-bet match, the market that came nearest to qualifying, with the reasons it failed. |
+| Conditional probability (push markets) | The chance of winning given the bet is not refunded. It is what the bookmaker's two-way price measures. |
+| Context family | Rest days and missing key players. It votes on result bets only. |
+| De-bias / offset | Today's average gap between the model and the market for one bet type, removed so a model quirk does not look like an edge. |
+| De-vig / fair price | The bookmaker's price with its profit margin taken out, turned into a probability. |
+| Dixon–Coles (ρ) | A small correction to the goals model that makes 0-0, 1-0, 0-1 and 1-1 more realistic. |
+| DNB (Draw No Bet) | Back a team. If the match is drawn, the stake is refunded. |
+| DQ (data quality) | A 0–1 score of how complete the match's data is. It is shown, and used only to break exact ties. |
+| Double Chance / sum-2 | A bet covering two of the three results. The three DC prices together cover every result twice, so their fair probabilities add up to 2. |
+| Edge | Our probability minus the fair probability. It must be at least 3 points and at most 15 points. |
+| EV (expected value) | Average profit per unit staked at the actual price. It is shown, never used to decide. |
+| Family | One independent source of evidence: Season, Recent5, xG(real), H2H, Table or Context. |
+| First-half share | The fraction of a match's goals expected before half-time, estimated from recent matches and kept between 40% and 50%. |
+| Fixture | One match. |
+| Green flag / opposing flag | A family that rates the bet at least 2 points above fair (green) or at least 2 points below fair (opposing). |
+| Goal Bounds | Bets on a range of total goals (e.g. "3-5+" = three or more). They are priced as the matching "Over" bet. |
+| Goal-rich | A league that produces many goals: on the owner's named list, or averaging at least 2.90 goals today across at least 2 matches. It moves picks up the ranking but never relaxes a rule. |
+| Grid | The table of every possible score (0-0 up to 10-10) with its probability. |
+| H2H | Head-to-head: previous meetings between the two teams, last 6 years only. |
+| HFA | Home-field advantage multiplier. |
+| λ (lambda) | Expected goals for one team in this match. |
+| League μ (mu) | The league's average goals per team per game, from today's league tables, pulled toward the all-league average when the sample is small. |
+| METHOD_VERSION | The version stamp of this document. Both engines must carry the same one. |
+| NO BET | The match gets no pick. The reason is always stated. |
+| Pivot | When the best-supported bet is a banned type (e.g. Under), switch to the best qualifying Asian Handicap line instead. |
+| Proxy xG | "Expected goals" figures that were derived from actual goals rather than shot data. They are not independent, so they do not count. |
+| Push | A refunded bet (e.g. DNB on a draw, Over 2 when exactly 2 goals are scored). |
+| q3 | Rounding to 3 decimals, done exactly as the reference did, before de-bias. |
+| Restricted market | A bet ORACLE never places: Under, BTTS-No, "X or Over N – No". |
+| Senior / thin | Senior = adult men's competition. Thin = women's, youth, reserve or Olympic. |
+| Shrink | Pulling a small-sample average toward a sensible prior so a few games cannot dominate. |
+| Sidecar | The daily scraped data file with every match's odds and stats. |
+| Slip | A booked accumulator with a SportyBet code: Bankers, Goals, Goal-rich, 39-acca or Full board. |
+| STRONG | At least 3 green flags, none opposing, and the value gates passed. |
+| SUPPORTED | Every family that could vote agrees (at least 2), none opposing, and the value gates passed. Used only to fill the 39-acca. |
+| Veto (DATA_DISAGREEMENT) | If our probability is more than 15 points away from the market's, the data is treated as unreliable and the bet is refused. |
+| Verifier | The second, independently written engine that re-checks every pick before delivery. |
+| xG | Expected goals from shot quality. Real xG counts as its own family. |
