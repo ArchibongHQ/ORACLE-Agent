@@ -357,6 +357,12 @@ def analyze_fixture(ev: dict, now: datetime, keep_vetoed: bool = False,
     genuinely optional: with None, ``mu_team`` resolves to the global prior and
     ``muSource`` says so."""
     ko_raw = ev.get("kickoff_utc")
+    # [2026-10-08 WS5 D6] Resolved ONCE here (not at the lambda block below):
+    # the fixture pre-gates are mode-gated too. Directive mode NEVER returns
+    # NO_GRANULAR — thin data is priced (λ falls back to the league prior per
+    # WS2a) and shows up as DQ deductions, so the fixture is analysed AND listed
+    # (usually as NO BET INSUFFICIENT_DATA), instead of vanishing.
+    mode, mode_warning = selection_mode()
     try:
         ko = datetime.fromisoformat(str(ko_raw).replace("Z", "+00:00"))
     except (TypeError, ValueError):
@@ -369,10 +375,11 @@ def analyze_fixture(ev: dict, now: datetime, keep_vetoed: bool = False,
     if not markets:
         return {"status": "INSUFFICIENT_DATA", "home": ev.get("home"), "away": ev.get("away")}
 
-    # v4.1: >=1 granular goals source or NO BET (never synthesize priors)
+    # v4.1: >=1 granular goals source or NO BET (never synthesize priors).
+    # Directive mode (D6): analyse anyway — see WS5 note above.
     _st = ev.get("stats") or {}
     _rmd = _st.get("recentMatchDetails") or {}
-    if not ((_st.get("recentGoals") and (_st["recentGoals"].get("home") or _st["recentGoals"].get("away")))
+    if mode != "directive" and not ((_st.get("recentGoals") and (_st["recentGoals"].get("home") or _st["recentGoals"].get("away")))
             or (_st.get("goals") and (_st["goals"].get("home") or _st["goals"].get("away")))
             or (_rmd.get("home") or _rmd.get("away"))):
         return {"status": "NO_GRANULAR", "home": ev.get("home"), "away": ev.get("away")}
@@ -405,7 +412,6 @@ def analyze_fixture(ev: dict, now: datetime, keep_vetoed: bool = False,
     # entered and `lams` is the dict `estimate_lambdas` returned, untouched.
     lam_directive: dict | None = None
     lam_ensemble_h, lam_ensemble_la = lams["lh"], lams["la"]
-    mode, mode_warning = selection_mode()
     if mode == "directive":
         try:
             lam_directive = directive_lambdas(
@@ -429,7 +435,11 @@ def analyze_fixture(ev: dict, now: datetime, keep_vetoed: bool = False,
             lam_directive["modeWarning"] = mode_warning
     # v4.1: zero granular sources = NO BET (never price off the league prior
     # alone; Fakenham-style fallbacks priced 1X2 off MU/2 otherwise).
-    if not lams.get("source_count"):
+    # [WS5 D6] Directive mode prices it ANYWAY: the prior-based lambda IS the
+    # documented WS2a fallback chain, and the thinness lands in DQ — the fixture
+    # gets analysed and listed (usually NO BET INSUFFICIENT_DATA) instead of
+    # silently missing from the output.
+    if mode != "directive" and not lams.get("source_count"):
         return {"status": "NO_GRANULAR", "home": ev.get("home"), "away": ev.get("away")}
     grid = build_grid(lams)
     cm = corner_model(ev)

@@ -15,6 +15,17 @@ from . import selection as S
 from . import staking as K
 
 
+@pytest.fixture(autouse=True)
+def _legacy_mode(monkeypatch):
+    """[2026-10-08 WS5 §7 item 5] The S1 bands / S6 staking curve asserted here
+    are the legacy policy — pinned to ORACLE_SELECTION_MODE=legacy (plus the
+    import-time `candidates._MODE` cache). Directive stakes: half-Kelly ≤ 5%,
+    test_directive_select.py."""
+    monkeypatch.setenv("ORACLE_SELECTION_MODE", "legacy")
+    from . import candidates as _cand
+    monkeypatch.setattr(_cand, "_MODE", ("legacy",))
+
+
 def cand(fx="F1", mt="dc_1x", label=None, odds=1.80, p=0.60, q=0.56, ev=None,
          margin=0.05, c=3, x=0, dqs=80, is_under=False, gate_reasons=None, **kw) -> dict:
     d = {"fixture_id": fx, "market_type": mt, "label": label or f"{fx}:{mt}",

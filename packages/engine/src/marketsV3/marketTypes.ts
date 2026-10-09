@@ -239,6 +239,16 @@ export const MARKET_TYPES = [
   "gb_away_1_3",
   "gb_away_2_4",
   "gb_away_3_5",
+  // [2026-10-09 W8 / D9] MATCH-level Goal Bounds (SportyBet id 450001, feed bands
+  // "3-5+" and "2-5+" -- both open-ended: 3 or more / 2 or more total goals). They
+  // settle on the full-time total exactly like Over 2.5 / Over 1.5, but are a
+  // separate book with its own price, so they are their own types rather than
+  // aliases of over25/over15.
+  "gb_match_3_5",
+  "gb_match_2_5",
+  // [2026-10-09 W8 / D9] Second-half Draw (SportyBet id 83 "2nd Half - 1X2",
+  // Draw outcome): the 2nd-half goals (FT minus HT) are level.
+  "sh_draw",
   "match_result",
   "match_result_draw",
 ] as const;
@@ -1460,6 +1470,27 @@ export const MARKET_TYPE_CLASS: Record<MarketType, MarketTypeClass> = {
     label: "Goal Bounds - Away 3-5",
     side: "away",
     bucket: "goal-bounds",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  gb_match_3_5: {
+    label: "Goal Bounds - Match 3-5",
+    side: "neutral",
+    bucket: "goal-bounds",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  gb_match_2_5: {
+    label: "Goal Bounds - Match 2-5",
+    side: "neutral",
+    bucket: "goal-bounds",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  sh_draw: {
+    label: "2nd Half Draw",
+    side: "neutral",
+    bucket: "result",
     varianceBand: "med",
     underLeg: false,
   },

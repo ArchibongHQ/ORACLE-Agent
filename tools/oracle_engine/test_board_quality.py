@@ -19,6 +19,16 @@ from . import oracle_indep_model as M
 from . import report
 
 
+@pytest.fixture(autouse=True)
+def _legacy_mode(monkeypatch):
+    """[2026-10-08 WS5 §7 item 5] Board-quality expectations written against the
+    legacy pipeline — pinned to ORACLE_SELECTION_MODE=legacy (plus the
+    import-time `candidates._MODE` cache); never deleted, never re-tuned."""
+    monkeypatch.setenv("ORACLE_SELECTION_MODE", "legacy")
+    from . import candidates as _cand
+    monkeypatch.setattr(_cand, "_MODE", ("legacy",))
+
+
 # ── (1) line-aware goals votes ───────────────────────────────────────────────
 GRID = [x / 4 for x in range(2, 19)]   # 0.5 .. 4.5 in quarter steps
 

@@ -10,6 +10,19 @@ from .core import devig_power
 from .oracle_indep_model import dc_home_lambda
 
 
+@pytest.fixture(autouse=True)
+def _legacy_mode(monkeypatch):
+    """[2026-10-08 WS5 §7 item 5] This file encodes RETIRED legacy policy — run
+    under ORACLE_SELECTION_MODE=legacy so every assertion stays byte-for-byte
+    valid. `candidates._MODE` is resolved once at import (the env is a service
+    setting changed by restart), so patch BOTH the env (per-call readers:
+    claims.claim_for, pivot, oracle_indep_run, run) and that import-time cache.
+    Directive-mode counterparts live in test_directive_select.py."""
+    monkeypatch.setenv("ORACLE_SELECTION_MODE", "legacy")
+    from . import candidates as _cand
+    monkeypatch.setattr(_cand, "_MODE", ("legacy",))
+
+
 def _rows(venue, pairs):
     return [{"venue": venue, "gf": g, "ga": c} for g, c in pairs]
 

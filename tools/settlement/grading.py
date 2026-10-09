@@ -467,6 +467,15 @@ _DC_AND_TOTAL_RE = re.compile(r"^dc(1x|x2|12)_and_((?:over|under)\d+)$")
 #: Team Goal Bounds top band; any band reaching it is open-ended ("1-3+").
 #: Mirrors packages/engine GOAL_BOUNDS_TEAM_TOP. [2026-10-03 audit]
 GOAL_BOUNDS_TEAM_TOP = 3
+#: Match-level Goal Bounds top band ("3-5+", "2-5+" on SportyBet id 450001): the
+#: band reaching 5 is open-ended, so `gb_match_3_5` = 3 OR MORE total goals (it
+#: settles exactly like Over 2.5) and `gb_match_2_5` = 2 or more (Over 1.5).
+GOAL_BOUNDS_MATCH_TOP = 5
+
+#: `bh_under15_yes` / `bh_over05_no` -> (direction, digits, answer). Both Halves:
+#: the line must hold in EACH half on its own (1H goals and 2H goals), never on
+#: the full-time total. [2026-10-09 W8 / D8]
+_BH_RE = re.compile(r"^bh_(over|under)(\d+)_(yes|no)$")
 
 #: Market types with a grading rule. Anything else is skipped+counted with a
 #: reason (never guessed) — see `unsettled_reason`.
@@ -521,6 +530,15 @@ def unsettled_reason(
             return f"goals line {ln} is not a whole/half/quarter line — feed bug, refusing to guess"
         return None
     if base in _SETTLEABLE_EXACT or base.startswith("gb_"):
+        return None
+    bh = _BH_RE.match(mt)
+    if bh:
+        if result.first_half is None:
+            return ("half-time score absent — a Both Halves market needs the 1H and 2H "
+                    "goals separately and cannot be graded from the full-time score")
+        ln = _digits_line(bh.group(2))
+        if ln is None or not is_half(ln):
+            return f"Both Halves line {ln} is not a half line (x.5) — refusing to guess"
         return None
     # [2026-10-02 C3] The two families C3 added grading rules for. They reach
     # this point only when the DATA is missing, never because the rule is absent.
@@ -586,6 +604,17 @@ def _grade(mt: str, result: MatchResult, line: Optional[float]) -> Optional[Outc
             result.away_goals,
             "home" if base_mt.startswith("home") else "away",
         )
+    bh = _BH_RE.match(mt)
+    if bh:
+        fh, sh = result.first_half, result.second_half
+        ln = _digits_line(bh.group(2))
+        if fh is None or sh is None or ln is None or not is_half(ln):
+            return None
+        direction = bh.group(1)
+        holds = all(
+            (sum(half) > ln) if direction == "over" else (sum(half) < ln) for half in (fh, sh)
+        )
+        return "win" if holds == (bh.group(3) == "yes") else "loss"
     if mt.startswith("sh_"):
         sh = result.second_half
         return None if sh is None else _grade_full(sh[0], sh[1], mt[3:], line)
@@ -715,6 +744,10 @@ def _grade_full(h: int, a: int, mt: str, line: Optional[float]) -> Optional[Outc
             lo, hi = int(parts[2]), int(parts[3])
         except ValueError:
             return None
+        if parts[1] == "match":
+            # [2026-10-09 W8 / D9] Match-level bands count TOTAL goals; the top band
+            # ("3-5+", "2-5+") is open-ended.
+            return grade_bound(h + a, lo, 10**6 if hi >= GOAL_BOUNDS_MATCH_TOP else hi)
         # [2026-10-03 audit] The team bounds top band is open-ended on SportyBet
         # ("1-3+" = 1 or more), mirroring the engine's GOAL_BOUNDS_TEAM_TOP.
         if hi >= GOAL_BOUNDS_TEAM_TOP:

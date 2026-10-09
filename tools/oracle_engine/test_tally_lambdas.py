@@ -64,10 +64,17 @@ def test_pivot_pick_tally_matches_the_lambda_tally():
     corroboration gate and the displayed tally are the same numbers."""
     picks = P.build_under_pivot_candidates(la_roche(), TRIGGER, HOME_STRONG,
                                            LA_ROCHE_LADDER, _p_cover(2.0, 0.55), **LAM)
-    assert len(picks) == 1
-    pick = picks[0]
-    t = P.score_tally(la_roche(), pick["claim"], **LAM)
-    assert (pick["c"], pick["x"]) == (t["c"], t["x"])
+    assert picks
+    from .directive import selection_mode
+    if selection_mode()[0] != "directive":
+        # [WS5] Legacy keeps its single legacy-key winner, asserted as always;
+        # directive (D2) returns every rung that clears the local bars and the
+        # selector's pattern-first key picks among them — the PROPERTY below
+        # (displayed tally == lambda tally) is what both modes must honour.
+        assert len(picks) == 1
+    for pick in picks:
+        t = P.score_tally(la_roche(), pick["claim"], **LAM)
+        assert (pick["c"], pick["x"]) == (t["c"], t["x"])
 
 
 def test_pivot_without_lambdas_keeps_its_old_tally():
@@ -145,7 +152,15 @@ def test_build_fixture_threads_the_model_lambdas_into_every_tally(monkeypatch):
     assert not missing, f"tally calls without the model lambdas: {missing}"
 
 
-def test_build_fixture_pivot_rows_gate_on_the_tally_they_display():
+def test_build_fixture_pivot_rows_gate_on_the_tally_they_display(monkeypatch):
+    # [2026-10-08 WS5 §7 item 5] The fixture triggers via the LEGACY low-total
+    # rule (P(U2.5) >= 0.58, no Under leg in the book at all); directive mode
+    # replaced that trigger (D2: best-ranked candidate is an Under) and this
+    # file's other tests already cover the directive tally property. Pinned to
+    # legacy so the assertion stays byte-for-byte — never deleted.
+    monkeypatch.setenv("ORACLE_SELECTION_MODE", "legacy")
+    from . import candidates as _cand
+    monkeypatch.setattr(_cand, "_MODE", ("legacy",))
     out = C.build_fixture(_event(), _analysis(), now=datetime(2026, 10, 4, 9, 0))
     rows = out.get("candidates") or []
     assert any(r.get("is_pivot") for r in rows), "fixture must ship a pivot row"

@@ -310,7 +310,11 @@ def test_crash_exits_4(tmp_path, monkeypatch, capsys):
     def boom(*a, **kw):
         raise RuntimeError("synthetic crash")
 
+    # [WS5] Patch BOTH dispatch targets: run.py picks the selector by
+    # ORACLE_SELECTION_MODE (default directive), so crashing only the legacy
+    # one would let the default path slip through and report exit 0.
     monkeypatch.setattr(R.selection, "select_board", boom)
+    monkeypatch.setattr(R.directive_select, "select_board", boom)
     monkeypatch.setattr(R, "analyze_all", lambda *a, **kw: [])
     rc = R.main(["--date", DATE, "--inputs", "x.json", "--sidecar", SIDECAR, "--now", NOW,
                  "--out", str(tmp_path)])

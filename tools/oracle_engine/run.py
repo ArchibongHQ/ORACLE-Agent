@@ -46,10 +46,12 @@ from . import audit as audit_mod
 from . import calibrate as calibrate_mod
 from . import candidates as cand_mod
 from . import contract
+from . import directive_select
 from . import gates_policy
 from . import oracle_indep_run as legacy
 from . import report
 from . import selection
+from .directive import selection_mode
 from .shadow_fields import shadow_fields
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -386,10 +388,12 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
                               "uncomputable": {}, "uncomputableTotal": 0}
     fixtures: list[dict] = []
     pool: list[dict] = []
+    banned_fx: list[dict] = []   # [WS5] owner-banned fixtures still get a NO BET line
     for ev, res in zip(events, results):
         fx = res["fixture"]
         if fx["eventId"] in banned:
             census["banned"] += 1
+            banned_fx.append(fx)
             continue
         census["byStatus"][fx["status"]] = census["byStatus"].get(fx["status"], 0) + 1
         if res.get("error"):
@@ -420,8 +424,25 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
     census["gated"] = dict(sorted(census["gated"].items(), key=lambda kv: (-kv[1], kv[0])))
     census["uncomputable"] = dict(sorted(census["uncomputable"].items(), key=lambda kv: (-kv[1], kv[0])))
 
-    sel = selection.select_board(pool, ceiling=CEILING, max_per_league_family=MAX_PER_LEAGUE_FAMILY,
-                                 ledger_n=ledger_n)
+    # [2026-10-08 WS5] Mode dispatch (plan WS5 D7): default `directive`, an
+    # unrecognised ORACLE_SELECTION_MODE resolves to directive with a census
+    # warning (directive.selection_mode — never silently to legacy). Legacy
+    # reproduces the golden board byte-for-byte (plan §6 criterion 7).
+    mode, mode_warning = selection_mode()
+    census["selectionMode"] = mode
+    if mode_warning:
+        warnings.append(mode_warning)
+    if mode == "directive":
+        sel = directive_select.select_board(pool, fixtures=fixtures, banned=banned_fx,
+                                            now=now_dt, ceiling=CEILING, ledger_n=ledger_n)
+        # The acceptance census (plan §6 item 2): gated holds ONLY the four hard
+        # rules and G1..G7 once the selector's per-gate counts are folded in.
+        for k, v in (sel["census"].get("gated") or {}).items():
+            census["gated"][k] = census["gated"].get(k, 0) + v
+        census["noBetFixtures"] = len(sel.get("no_bet") or [])
+    else:
+        sel = selection.select_board(pool, ceiling=CEILING, max_per_league_family=MAX_PER_LEAGUE_FAMILY,
+                                     ledger_n=ledger_n)
     census["selection"] = dict(sorted(sel["census"].items()))
     # [Phase 5 R6] Slate sanity: cap-rate + direction-skew tripwires over the
     # board, EMITTED on the slate (previously computed nowhere — report.py said
@@ -439,13 +460,20 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
     # opposite of what the code does, which would have led a reader auditing
     # `sanityGates` to believe the numbers describe the shipped rows.
     sanity = gates_policy.slate_sanity(sel["rows"], capped)
-    kept, cut = gates_policy.tighten_skewed_board(sel["rows"], sanity)
-    if cut:
-        sel["dropped"].extend(cut)
-        sanity["notes"].append(
-            f"skew tighten: {len(cut)} {sanity['majoritySide']}-side row(s) below "
-            f"C>={gates_policy.SLATE_SKEW_TIGHTEN_C} withheld (never padded)")
-    sel["rows"] = kept
+    if mode == "legacy":
+        kept, cut = gates_policy.tighten_skewed_board(sel["rows"], sanity)
+        if cut:
+            sel["dropped"].extend(cut)
+            sanity["notes"].append(
+                f"skew tighten: {len(cut)} {sanity['majoritySide']}-side row(s) below "
+                f"C>={gates_policy.SLATE_SKEW_TIGHTEN_C} withheld (never padded)")
+        sel["rows"] = kept
+    else:
+        # [WS5 D6] skew-tighten is a TRIPWIRE, never a veto, in directive mode:
+        # `slate_sanity` still measures and flags the board above, but no row is
+        # cut here — rows die only at G1-G7, the four hard rules and the 39
+        # ceiling. (The legacy branch above is byte-for-byte untouched.)
+        pass
     slate_sanity = sanity
     fixtures_by_id = {fx["eventId"]: fx for fx in fixtures}
     money, supp = report.rows_from_selection(sel, fixtures_by_id)

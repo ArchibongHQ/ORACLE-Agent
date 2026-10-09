@@ -31,6 +31,7 @@ import math
 from typing import Any, Callable
 
 from .core import devig_power
+from .directive import PIVOT_LINES, selection_mode
 from .staking import AH_ABS_LINE_BY_DIGITS
 from .evidence import (contradiction_veto, meets_corroboration, rank_multiplier,
                        result_claim)
@@ -199,7 +200,11 @@ def ah_pivot_rungs(side: str, ah_ladder: dict | None, dnb: dict | None = None) -
         except (TypeError, ValueError):
             continue
     out = []
-    for line in PIVOT_LADDER:
+    # [2026-10-08 WS5 D2] Directive mode pivots over exactly PIVOT_LINES
+    # (-1.0/-0.5/+0.5/+1.0, plan §2/WS5) — the legacy ±1.5 and DNB/0.0 rungs
+    # (and their old 1.25/1.30 floors) are legacy-only; G2 does the odds work.
+    lines = PIVOT_LADDER if selection_mode()[0] != "directive" else tuple(PIVOT_LINES)
+    for line in lines:
         row = rows.get(line if side == "home" else (-line or 0.0))
         if line == 0.0 and (row is None or _px(row.get(side)) is None):
             row = dnb
@@ -267,32 +272,40 @@ def evaluate_rung(rung: dict, ev: dict, p_cover: PCover,
     t = score_tally(ev, claim, lam_h=lam_h, lam_a=lam_a, lam_dc_h=lam_dc_h,
                     mu_team=mu_team, league_corners_mu=league_corners_mu)
     reasons = []
-    floor = _odds_floor(line)
-    if not (floor <= odds <= VALUE_MAX_ODDS):
-        reasons.append(f"odds {odds:.2f} outside {floor:.2f}-{VALUE_MAX_ODDS:.2f}")
-    if line == 0.0 and pw < PIVOT_AH0_MIN_WIN_PROB:
-        reasons.append(f"DNB win prob {pw:.3f} < {PIVOT_AH0_MIN_WIN_PROB}")
-    if p_ship < VALUE_MIN_P:
-        reasons.append(f"p {p_ship:.3f} < {VALUE_MIN_P}")
-    if p_ship - q < VALUE_MIN_EDGE:
-        reasons.append(f"edge {(p_ship - q) * 100:+.2f}pp < +{VALUE_MIN_EDGE * 100:.1f}pp")
-    if margin > VALUE_MAX_MARGIN:
-        reasons.append(f"margin {margin:.1%} > {VALUE_MAX_MARGIN:.0%}")
-    # Selection's per-band EV floor and divergence bar, applied HERE so the
-    # winning rung is one S1 will actually ship (else the fixture is lost).
-    from .selection import VALUE_MAX_DIVERGENCE_PP, value_ev_floor_for
-    ev_floor = value_ev_floor_for(odds)
-    if ev_ship <= 0:
-        reasons.append(f"EV {ev_ship:+.3f} <= 0")
-    elif ev_ship < ev_floor:
-        reasons.append(f"EV {ev_ship:.2%} below the +{ev_floor:.1%} floor at {odds:.2f}")
-    if abs(p_ship - q) > VALUE_MAX_DIVERGENCE_PP:
-        reasons.append(f"|p-q| {abs(p_ship - q) * 100:.1f}pp above "
-                       f"{VALUE_MAX_DIVERGENCE_PP * 100:.0f}pp")
-    if not meets_corroboration("value", t["c"]):
-        reasons.append(f"C'={t['c']} < 2")
-    if contradiction_veto(t["c"], t["x"]):
-        reasons.append(f"tally_contradiction C'={t['c']} X'={t['x']}")
+    if selection_mode()[0] != "directive":
+        # [2026-10-08 WS5 D2] LEGACY ONLY, byte-for-byte. The odds floors
+        # 1.25/1.30, the Value-band floors, the per-band EV floor, the 15pp
+        # divergence bar and the C'>=2 corroboration check are all retired in
+        # directive mode: every rung is priced here and then gated by
+        # `directive_select.gate_candidate` G1-G7 like any other candidate, so
+        # there must be exactly ONE gate vocabulary per mode (two would split
+        # the meaning of "passed" between the rung and the row it becomes).
+        floor = _odds_floor(line)
+        if not (floor <= odds <= VALUE_MAX_ODDS):
+            reasons.append(f"odds {odds:.2f} outside {floor:.2f}-{VALUE_MAX_ODDS:.2f}")
+        if line == 0.0 and pw < PIVOT_AH0_MIN_WIN_PROB:
+            reasons.append(f"DNB win prob {pw:.3f} < {PIVOT_AH0_MIN_WIN_PROB}")
+        if p_ship < VALUE_MIN_P:
+            reasons.append(f"p {p_ship:.3f} < {VALUE_MIN_P}")
+        if p_ship - q < VALUE_MIN_EDGE:
+            reasons.append(f"edge {(p_ship - q) * 100:+.2f}pp < +{VALUE_MIN_EDGE * 100:.1f}pp")
+        if margin > VALUE_MAX_MARGIN:
+            reasons.append(f"margin {margin:.1%} > {VALUE_MAX_MARGIN:.0%}")
+        # Selection's per-band EV floor and divergence bar, applied HERE so the
+        # winning rung is one S1 will actually ship (else the fixture is lost).
+        from .selection import VALUE_MAX_DIVERGENCE_PP, value_ev_floor_for
+        ev_floor = value_ev_floor_for(odds)
+        if ev_ship <= 0:
+            reasons.append(f"EV {ev_ship:+.3f} <= 0")
+        elif ev_ship < ev_floor:
+            reasons.append(f"EV {ev_ship:.2%} below the +{ev_floor:.1%} floor at {odds:.2f}")
+        if abs(p_ship - q) > VALUE_MAX_DIVERGENCE_PP:
+            reasons.append(f"|p-q| {abs(p_ship - q) * 100:.1f}pp above "
+                           f"{VALUE_MAX_DIVERGENCE_PP * 100:.0f}pp")
+        if not meets_corroboration("value", t["c"]):
+            reasons.append(f"C'={t['c']} < 2")
+        if contradiction_veto(t["c"], t["x"]):
+            reasons.append(f"tally_contradiction C'={t['c']} X'={t['x']}")
     # Contract keys: p_ship = P(win | no push) (same basis as q_fair), p_push
     # the model push share, ev_ship push-aware. ``market``/``fair`` are aliases.
     label = rung_label(side, line)
@@ -331,6 +344,19 @@ def plan_under_pivot(ev: dict, trigger: dict, strength_components: list[dict],
                 f"side disagreement: strength={strength['side']} "
                 f"({strength['score']:+.2f}), tally={tally['side']} - no pivot"}
     side = strength["side"]
+    if selection_mode()[0] == "directive":
+        # [2026-10-08 WS5 D2] Side agreement is BOTH the 10-component strength
+        # score and the F1-F10 family tally — and the tally's net on that side's
+        # not_lose claim must be >= 2 (plan §WS5). `score_tally` reads F1-F10 in
+        # directive mode (WS4), the same vocabulary a row's tally uses; failing
+        # this bar means no pivot, and the fixture falls through to its next
+        # non-Under candidate (never forced onto the ladder).
+        tal = score_tally(ev, result_claim(side, "not_lose"),
+                          lam_h=lam_h, lam_a=lam_a, lam_dc_h=lam_dc_h,
+                          mu_team=mu_team, league_corners_mu=league_corners_mu)
+        if tal["c"] - tal["x"] < 2:
+            return {**base, "no_pick_reason":
+                    f"family tally {side} not_lose: C'={tal['c']} X'={tal['x']} net < 2 - no pivot"}
     ranked = [evaluate_rung(r, ev, p_cover, model_weight, lam_h=lam_h, lam_a=lam_a,
                             lam_dc_h=lam_dc_h, mu_team=mu_team,
                             league_corners_mu=league_corners_mu)
@@ -359,15 +385,31 @@ def build_under_pivot_candidates(ev: dict, trigger: dict, strength_components: l
     d = plan_under_pivot(ev, trigger, strength_components, ah_ladder, p_cover, dnb, model_weight,
                          lam_h=lam_h, lam_a=lam_a, lam_dc_h=lam_dc_h,
                          mu_team=mu_team, league_corners_mu=league_corners_mu)
-    if not d or d["winner"] is None:
+    if not d:
         return []
-    w = {k: v for k, v in d["winner"].items() if k != "reasons"}
+    # [2026-10-08 WS5 D2] Directive: return EVERY rung that carries no local bar
+    # failure (in directive mode `evaluate_rung` applies none — G1-G7 live in
+    # `directive_select`), so the pattern-first key picks among passing rungs
+    # like any other candidate. Legacy: the single legacy-key winner, exactly
+    # as before (plan §6 criterion 7). Both modes return [] when the strength
+    # score or the family tally refused the pivot — the fixture then falls
+    # through to its next non-Under candidate (never forced onto the ladder).
+    if selection_mode()[0] == "directive":
+        winners = [r for r in d.get("ranked") or [] if not r.get("reasons")]
+    else:
+        winners = [d["winner"]] if d.get("winner") is not None else []
+    if not winners:
+        return []
     home, away = ev.get("home"), ev.get("away")
     fixture_id = ev.get("eventId") or ev.get("fixture_id") or f"{home}|{away}"
-    return [{**w, "fixture_id": str(fixture_id), "home": home, "away": away,
-             "dqs": ev.get("dqs"),
-             "kickoff_utc": ev.get("kickoff_utc") or ev.get("kickoffUtc"),
-             "is_under": False, "is_pivot": True, "gate_reasons": [], "track": "value",
-             "regime": "pivot", "pivoted_from": trigger.get("under_label"),
-             "pivot_clause": d["clause"], "strength_score": d["strength"]["score"],
-             "stake_pct": PIVOT_STAKE_PCT}]
+    out: list[dict] = []
+    for win in winners:
+        w = {k: v for k, v in win.items() if k != "reasons"}
+        out.append({**w, "fixture_id": str(fixture_id), "home": home, "away": away,
+                    "dqs": ev.get("dqs"),
+                    "kickoff_utc": ev.get("kickoff_utc") or ev.get("kickoffUtc"),
+                    "is_under": False, "is_pivot": True, "gate_reasons": [], "track": "value",
+                    "regime": "pivot", "pivoted_from": trigger.get("under_label"),
+                    "pivot_clause": d["clause"], "strength_score": d["strength"]["score"],
+                    "stake_pct": PIVOT_STAKE_PCT})
+    return out

@@ -11,7 +11,10 @@ nothing -- ``selection.select_board`` does.
 
 PROBABILITY SEMANTICS (contract, see ``selection.py``)
   * ``q_fair``  de-vigged fair of WIN from the SAME market (same line):
-      - DC trio (id 10): sums to 2 -> ``2*inv_i / sum(inv)`` (owner rule 6);
+      - DC trio (id 10) and half-time / 2nd-half DC (ids 63 / 85): each outcome
+        covers two of three results, so the fairs sum to 2 ->
+        ``2*inv_i / sum(inv)`` (owner rule 6; D8 remainder extended it to the
+        half-DC books, which were being normalised to 1);
       - 1X2 (id 1): Shin (the 1X2 default of ``core.py``);
       - every other book: power method over that market's own outcomes.
     A two-way quote on a push-capable line (DNB, whole-line AH) already prices
@@ -155,6 +158,16 @@ def claim_for(market_type: str, side: str | None, line: float | None) -> dict | 
     return claims.claim_for(market_type, side, line)
 
 
+#: Overlapping-cover books (every outcome wins on TWO of the three results, so the
+#: true probabilities sum to 2, not 1). Full-time Double Chance (10) has always
+#: been de-vigged this way; the 1st-half / 2nd-half DC books (63 / 85) were being
+#: normalised to 1 (power method), putting their fair at ~half its true value.
+#: [2026-10-09 D8] Fixed in DIRECTIVE mode only: the legacy rollback board must
+#: stay byte-for-byte (plan §6 criterion 7), so legacy keeps the old path for 63/85.
+_SUM2_MARKET_IDS = frozenset({"10"})
+_SUM2_HALF_DC_IDS = frozenset({"63", "85"})
+
+
 def market_fair(market: dict, desc: str) -> dict | None:
     """De-vigged fair of ``desc`` from its OWN market's outcomes. Returns
     {q, margin, marginSource} or None (no partner / unusable book)."""
@@ -171,7 +184,8 @@ def market_fair(market: dict, desc: str) -> dict | None:
     s = sum(inv)
     mid = str(market.get("id"))
     try:
-        if mid == "10" and len(outs) == 3:
+        if len(outs) == 3 and (mid in _SUM2_MARKET_IDS
+                               or (mid in _SUM2_HALF_DC_IDS and _MODE[0] == "directive")):
             return {"q": 2.0 * inv[idx[0]] / s, "margin": s / 2.0 - 1.0, "marginSource": "dc-trio"}
         fair = devig_shin(odds) if (mid == "1" and len(outs) == 3) else devig_power(odds)
     except (DevigInputError, ValueError, ZeroDivisionError):
@@ -578,17 +592,51 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
 
     def gates(c: dict, legacy: list[str]) -> list[str]:
         nonlocal ctx
-        reasons = policy_gate_reasons(c, now)
         mt = c["market_type"]
-        # [2026-10-07 WS3 §3b/§3c] The two hard rules WS3 owns, checked BEFORE the
-        # policy gates so the reason a leg is dead is the first thing on the row.
-        # Both are mode-gated because they did not exist before WS3 and adding
-        # them unconditionally would change the legacy board (plan §6 criterion 7).
         if _MODE[0] == "directive":
+            # [2026-10-08 WS5 D6] Directive mode: `gates()` returns ONLY the four
+            # hard rules that stop a pick — under-never-ships, betting closed
+            # (10-min buffer / started / unparseable), UNCOMPUTABLE_SIGNALS and
+            # UNSETTLEABLE_MARKET. Everything `policy_gate_reasons` / the legacy
+            # `_gate_notes` / the protocol bans / the dc12 case note would have
+            # vetoed is DEMOTED to `c["policy_risks"]` (copied to `c["risks"]`,
+            # plan §WS5) — visible on the row, never a veto. Legacy mode below
+            # is untouched byte-for-byte (plan §6 criterion 7).
+            hard: list[str] = []
+            risks: list[str] = []
+            for r in policy_gate_reasons(c, now):
+                if r.startswith("Under ban"):
+                    hard.append(f"under_never_ships: {r.split(':', 1)[-1].strip()}"
+                                if ":" in r else "under_never_ships: an Under never ships as itself")
+                elif r.startswith("kickoff"):
+                    hard.append(f"betting_closed: {r}")
+                elif r.startswith("S5"):
+                    risks.append("late — under 60 min to kickoff (policy S5 demoted by D6)")
+                else:
+                    risks.append(f"policy: {r}")
+            if protocol.get("bttsBanned") and mt.startswith("btts_"):
+                risks.append("VL-7 BTTS banned (protocol)")
+            if protocol.get("combosBanned") and _COMBO_RE.search(mt):
+                risks.append(f"VL-1 combo banned ({protocol.get('comboBanReason')})")
+            risks += [n for n in legacy if n.startswith(LEGACY_NOTE_KEEP)]
+            if mt == "dc_12":
+                if ctx is None:
+                    ctx = sg.context(ev_e, now=now)
+                ok, note = _dc12_case(ctx, markets, tuple(model.get("res") or (0, 0, 0)), c["odds"],
+                                      {"lh": model.get("lh"), "la": model.get("la")},
+                                      dc_fair=c["q_fair"])
+                if not ok:
+                    risks.append(f"dc12-case: {note}")
             if c["tally"].get("uncomputable"):
-                reasons.append(claims.UNCOMPUTABLE_SIGNALS)
+                hard.append(claims.UNCOMPUTABLE_SIGNALS)
             if claims.settle_gate_reason(mt):
-                reasons.append(claims.UNSETTLEABLE_MARKET)
+                hard.append(claims.UNSETTLEABLE_MARKET)
+            c["policy_risks"] = risks
+            c["risks"] = list(risks)
+            return hard
+        reasons = policy_gate_reasons(c, now)
+        # (WS3's directive-only UNCOMPUTABLE/UNSETTLEABLE block now lives in the
+        # directive branch above — it was unreachable in legacy either way.)
         if protocol.get("bttsBanned") and mt.startswith("btts_"):
             reasons.append("VL-7 BTTS banned (protocol)")
         if protocol.get("combosBanned") and _COMBO_RE.search(mt):
@@ -697,13 +745,34 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
 
     # --- Under -> AH pivot (owner rule 2) ----------------------------------------
     unders = [c for c in cands if c["is_under"] and _line_of(c["market_type"]) is not None]
-    under_s1 = [c for c in unders if passes_track({**c, "gate_reasons": []}, "value")[0]
-                or passes_track({**c, "gate_reasons": []}, "banker")[0]]
-    trigger = {"under_passes_s1": bool(under_s1),
-               "p_under25": (1.0 - o25) if o25 is not None else None, "mu": model.get("mu"),
-               "under_label": (under_s1 or unders or [{}])[0].get("label")}
     pivot_decision = None
-    if ft and (trigger["under_passes_s1"] or (trigger["p_under25"] or 0) >= 0.58):
+    if _MODE[0] == "directive":
+        # [2026-10-08 WS5 D2] The legacy trigger (S1 pass or P(U2.5) >= 0.58) is
+        # retired in directive mode: the pivot fires when the fixture's
+        # BEST-RANKED G2..G7-passing candidate (pattern key, Under ban ignored —
+        # an Under is exactly what can trigger it) is an Under-goals leg. No rung
+        # passes -> the fixture falls through to its next non-Under candidate.
+        from .directive_select import gate_candidate, pattern_key
+        best = None
+        for c in cands:
+            g = gate_candidate(c)
+            if not all(g[k]["ok"] for k in ("G2", "G3", "G4", "G5", "G6", "G7")):
+                continue
+            if best is None or pattern_key(c) < pattern_key(best):
+                best = c
+        fire_pivot = best is not None and bool(best.get("is_under"))
+        _under_label_src = best if fire_pivot else (unders or [{}])[0]
+        trigger = {"under_passes_s1": fire_pivot,
+                   "p_under25": (1.0 - o25) if o25 is not None else None, "mu": model.get("mu"),
+                   "under_label": _under_label_src.get("label")}
+    else:
+        under_s1 = [c for c in unders if passes_track({**c, "gate_reasons": []}, "value")[0]
+                    or passes_track({**c, "gate_reasons": []}, "banker")[0]]
+        trigger = {"under_passes_s1": bool(under_s1),
+                   "p_under25": (1.0 - o25) if o25 is not None else None, "mu": model.get("mu"),
+                   "under_label": (under_s1 or unders or [{}])[0].get("label")}
+        fire_pivot = trigger["under_passes_s1"] or (trigger["p_under25"] or 0) >= 0.58
+    if ft and fire_pivot:
         ladder: dict[float, dict] = {}
         for m in markets:
             if str(m.get("id")) != "16":

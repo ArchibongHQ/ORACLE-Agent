@@ -12,6 +12,17 @@ import pytest
 
 from tools.oracle_engine import gates_policy as gp
 
+
+@pytest.fixture(autouse=True)
+def _legacy_mode(monkeypatch):
+    """[2026-10-08 WS5 §7 item 5] G1-G7/Under-ban/S5/O1-O3 here are the RETIRED
+    legacy vocabulary — pinned to ORACLE_SELECTION_MODE=legacy (plus the
+    import-time `candidates._MODE` cache) so the expectations stay valid.
+    Directive gates G1-G7 live in test_directive_select.py."""
+    monkeypatch.setenv("ORACLE_SELECTION_MODE", "legacy")
+    from tools.oracle_engine import candidates as _cand
+    monkeypatch.setattr(_cand, "_MODE", ("legacy",))
+
 NOW = datetime(2026, 10, 2, 8, 57, tzinfo=timezone.utc)
 
 _GOLDEN = (Path(__file__).resolve().parents[2]

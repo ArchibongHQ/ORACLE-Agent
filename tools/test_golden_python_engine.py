@@ -16,6 +16,7 @@ expectations: La Roche Vendee (home) is absent, and Le Puy-En-Velay has no AH Aw
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from datetime import datetime
@@ -42,12 +43,16 @@ def run_day(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFac
     cfg = golden.GOLDEN_DAYS[date]
     assert Path(cfg["sidecar"]).is_file(), f"missing golden sidecar for {date}"
     out = tmp_path_factory.mktemp(f"py_{date}")
+    # [2026-10-08 WS5 §7 item 5] Pinned to ORACLE_SELECTION_MODE=legacy: the
+    # stake/band assertions below encode the pre-alignment policy and must stay
+    # byte-for-byte (plan §6 criterion 7). The directive counterpart is at the
+    # bottom of this file.
     proc = subprocess.run(
         [sys.executable, "-m", "tools.oracle_engine", "run", "--date", date,
          "--inputs", str(out / "absent_inputs.json"), "--sidecar", str(cfg["sidecar"]),
          "--now", cfg["nowUtc"], "--out", str(out), "--analyst", "replay"],
         cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=1500,
-        env={**__import__("os").environ, "PYTHONUTF8": "1"})
+        env={**os.environ, "PYTHONUTF8": "1", "ORACLE_SELECTION_MODE": "legacy"})
     assert proc.returncode == 0, proc.stderr[-3000:]
     slate = json.loads((out / f"slate_{date}.json").read_text(encoding="utf-8"))
     return date, cfg, slate

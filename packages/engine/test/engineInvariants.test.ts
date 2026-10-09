@@ -80,7 +80,10 @@ const ALL_TUPLES = [...LAMBDAS, ...RANDOM_TUPLES];
 /** Every market the goals grid prices. Physical families (corners/shots/cards)
  *  are priced by their own engines in the caller, so the grid
  *  MUST report them as unpriceable rather than inventing a goals-based number. */
-const OFF_GRID = /^(corners|shots|cards)_/;
+// [2026-10-09 W8 / D9] `gb_match_*` and `sh_draw` are contract types priced by the
+// PYTHON engine only (match Goal Bounds / 2nd-half 1X2 draw). The TS goals grid
+// deliberately does not price them, so they must report null rather than a guess.
+const OFF_GRID = /^((corners|shots|cards)_|gb_match_|sh_draw$)/;
 const MARKET_KEYS = Object.keys(MARKET_LABELS) as MarketType[];
 
 // ── 1. Market vocabulary is exhaustively classified ─────────────────────────
@@ -502,6 +505,9 @@ const EXPECTED_UNCHECKED = [
   "gb_home_1_3",
   "gb_home_2_4",
   "gb_home_3_5",
+  // [2026-10-09 W8 / D9] match-level Goal Bounds: Python-priced, no Gate-5 grid check.
+  "gb_match_2_5",
+  "gb_match_3_5",
   "home_to_qualify",
   "htft_away_away",
   "htft_draw_away",

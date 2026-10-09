@@ -40,6 +40,17 @@ from . import gates_policy as G
 from .gates_policy import gate_owner_overrides, league_tier, policy_gate_reasons
 
 
+@pytest.fixture(autouse=True)
+def _legacy_mode(monkeypatch):
+    """[2026-10-08 WS5 §7 item 5] Retired legacy policy (O1-O3, G1-G7, S5, VL
+    bans) — pinned to ORACLE_SELECTION_MODE=legacy so the assertions stay
+    byte-for-byte valid; `candidates._MODE` is import-time cached, hence the
+    second patch. Directive counterparts: test_directive_select.py."""
+    monkeypatch.setenv("ORACLE_SELECTION_MODE", "legacy")
+    from . import candidates as _cand
+    monkeypatch.setattr(_cand, "_MODE", ("legacy",))
+
+
 # ── league_tier: the port TS already had ────────────────────────────────────
 
 @pytest.mark.parametrize("league,tier", [

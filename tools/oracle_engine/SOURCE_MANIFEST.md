@@ -21,7 +21,7 @@ manifest being updated):
 - hygiene:  8cf024f40780997b
 - markets:  929f6be0a4bfe191
 - model:    8eb00eeca36dd152
-- run:      f5bb3c04cfd2f636
+- run:      d19fe47094a94591
 - selftest: 626724d63e187690
 - signals:  94bffb734bc7954d
 - golden:   81e36be92d3b7841
@@ -32,7 +32,7 @@ manifest being updated):
 - evidence:            7b45775141fc38a5
 - gates_protocol:     914eb055424211ac
 - gates_policy:       f91ad0e095005130
-- pivot:              4f8e6666470d808a
+- pivot:              3496133aaffb4eac
 - selection:          e7af7310b2227ac9
 - staking:            0f6d270bfa4cbe8d
 - report:             adaf8c9729ff0e9c
@@ -41,10 +41,32 @@ manifest being updated):
 - analyst:             495e8b1dd14aaf95
 - audit:               17c8a57def6be632
 - market_map:          f7c6fb9f731b0950
-- candidates:          4ad0974cd3003756
-- run:                 8c72d88005eea22f
+- candidates:          2deccdc39a4ee556
+- run:                 c2c5eafe5bf4a047
 
 Changelog (post-merge edits reflected above):
+- 2026-10-09 (W8 / D8). `candidates.py` hash moves again: `market_fair` applies
+  the sum-2 (overlapping-cover) de-vig to the 1st-/2nd-half Double Chance books
+  (ids 63 / 85) in DIRECTIVE mode only (they were normalised to 1; legacy keeps
+  the old path byte-for-byte). Full-time DC (id 10) was already sum-2.
+- 2026-10-09 (WS5, directive selection engine). `run`, `pivot` and
+  `candidates` hashes move; every other locked file is UNCHANGED.
+  1. **`directive_select.py` NEW (not in the lock list above).** The
+     pattern-first selector (plan §2 G1–G7 + §8 board rules): `c` leads with
+     p/edge/odds/DQ tiebreakers, senior-men's `+2` rank-only boost, D4 union
+     gate, §8 tie/conflict → NO BET, 39-ceiling never padded, half-Kelly ≤5%,
+     `no_bet` coverage for every analysed fixture without a pick.
+  2. **`candidates.py` — D6 legacy gates demoted to `policy_risks`** in
+     directive mode; `gates()` returns only the four hard rules. D2 pivot
+     trigger: the best-ranked G2–G7-passing candidate being an Under.
+  3. **`pivot.py` — directive ladder over `PIVOT_LINES`**, dual side agreement
+     (strength score AND F1–F10 tally net ≥ 2), every passing rung returned.
+  4. **`run.py` — mode dispatch** on `ORACLE_SELECTION_MODE` (default
+     directive; unknown → directive + census warning); skew-tighten stays
+     legacy-only; banned fixtures get a NO BET line in directive mode.
+  5. **`oracle_indep_run.py` — directive mode analyses thin-data fixtures**
+     (DQ deductions instead of `NO_GRANULAR` skips) so every fixture is
+     listed. Legacy paths byte-for-byte (plan §6 criterion 7).
 - 2026-10-08 (WS4, ten signal families). `pivot` and `candidates` hashes move;
   every other locked file is UNCHANGED.
   1. **`signal_families.py` NEW (not in the lock list above).** The ten
