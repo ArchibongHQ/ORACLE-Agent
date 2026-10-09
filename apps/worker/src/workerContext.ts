@@ -9,10 +9,9 @@
  *  module — never from each other — so there is no circular import between
  *  index.ts and the pipeline files it wires together. */
 
-import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildConfig, buildGoalsV3Config, loadEnv } from "@oracle/runtime";
+import { buildConfig, buildGoalsV3Config, loadEnv, resolvePythonBin } from "@oracle/runtime";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 export const ROOT = join(__dir, "../../..");
@@ -44,17 +43,15 @@ export const ANALYSIS_CHUNK_SIZE = Math.max(1, Number(env.ANALYSIS_CHUNK_SIZE ??
 // only on this user's PATH, not the machine PATH) — causing a silent spawn
 // ENOENT under Servy while working fine from a terminal. Resolve an absolute
 // path up front so the scrapers/tools run identically in both contexts.
+//
+// [2026-10-09] This file used to carry its OWN older copy of that resolution
+// (env → LOCALAPPDATA candidates → bare "python"), i.e. one WITHOUT the
+// user-profile scan `@oracle/runtime`'s `resolvePythonBin` has. Under any
+// context whose LOCALAPPDATA is not the installing user's (the SYSTEM-driven
+// watchdog catch-up, a service account) every candidate missed and the copy
+// fell back to bare `"python"` — so `spawnPythonEngine` failed
+// `spawn: python: spawn python ENOENT`, the board shipped as the degraded TS
+// fallback with `engineFallback:"ts"`, and the run raced the worker's own
+// python run for the same artifact. One resolver, the one that scans
+// `C:\Users\<each>\AppData\Local\Programs\Python\Python3*`, for both.
 export const PYTHON_BIN = resolvePythonBin();
-
-function resolvePythonBin(): string {
-  if (process.env.PYTHON_BIN && existsSync(process.env.PYTHON_BIN)) return process.env.PYTHON_BIN;
-  if (process.platform === "win32") {
-    const candidates = [
-      join(process.env.LOCALAPPDATA ?? "", "Programs", "Python", "Python313", "python.exe"),
-      join(process.env.LOCALAPPDATA ?? "", "Python", "bin", "python.exe"),
-    ];
-    for (const c of candidates) if (existsSync(c)) return c;
-    return "python"; // fall back to PATH resolution (works in an interactive shell)
-  }
-  return "python3";
-}

@@ -200,6 +200,51 @@ function Resolve-NodeExe {
   return $null
 }
 
+# Resolve python.exe the way the worker's `resolvePythonBin()` does, because
+# the same two facts that break bare `node` under a SYSTEM task break bare
+# `python`: the task inherits neither the user's PATH nor the user's
+# LOCALAPPDATA. Before 2026-10-09 the child therefore saw only the string
+# "python", `spawnPythonEngine` failed with `spawn: python: spawn python
+# ENOENT`, and every catch-up shipped the degraded TS board (and then crashed
+# in the renderer on the same ENOENT). Order: explicit override → a real PATH
+# hit (the WindowsApps store stub cannot run headless, so it never counts) →
+# LOCALAPPDATA → every user profile's install → Program Files.
+function Resolve-PythonExe {
+  if ($env:PYTHON_BIN -and (Test-Path -LiteralPath $env:PYTHON_BIN)) { return $env:PYTHON_BIN }
+  # Get-Command can answer with several entries (PATH order + the WindowsApps
+  # store stub) and its .Source would then coerce to a space-joined string —
+  # take the first real install, never the store stub (it cannot run headless).
+  $cmd = Get-Command python -ErrorAction SilentlyContinue |
+    Where-Object { $_.Source -and ($_.Source -notmatch 'WindowsApps') } |
+    Select-Object -First 1
+  if ($cmd) { return $cmd.Source }
+  # Join-Path THROWS on a null $env:LOCALAPPDATA, and this runs outside the
+  # catch-up's try — a bare throw here would abort the whole catch-up before
+  # the child ever starts. Build the candidate list defensively instead.
+  $guesses = @()
+  if ($env:LOCALAPPDATA) {
+    $guesses += (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python313\python.exe')
+    $guesses += (Join-Path $env:LOCALAPPDATA 'Python\bin\python.exe')
+  }
+  $usersDir = Join-Path $env:SystemDrive '\Users'
+  foreach ($u in @(Get-ChildItem -LiteralPath $usersDir -Directory -ErrorAction SilentlyContinue)) {
+    $pyRoot = Join-Path $u.FullName 'AppData\Local\Programs\Python'
+    foreach ($d in @(Get-ChildItem -LiteralPath $pyRoot -Directory -Filter 'Python3*' -ErrorAction SilentlyContinue)) {
+      $guesses += (Join-Path $d.FullName 'python.exe')
+    }
+  }
+  foreach ($p in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+    if (-not $p) { continue }
+    foreach ($d in @(Get-ChildItem -LiteralPath $p -Directory -Filter 'Python3*' -ErrorAction SilentlyContinue)) {
+      $guesses += (Join-Path $d.FullName 'python.exe')
+    }
+  }
+  foreach ($g in $guesses) {
+    if ($g -and (Test-Path -LiteralPath $g)) { return $g }
+  }
+  return $null
+}
+
 
 
 # ── Read the worker heartbeat's delivered-date + lastBatch (best effort). ────
@@ -337,6 +382,22 @@ function Invoke-MissedSlotCatchUp {
     return
   }
 
+  # [2026-10-09] Give the child a resolvable python. The worker honours
+  # PYTHON_BIN first, and prepending its directory also rescues any inner spawn
+  # that still says a bare `python`. Exported only around the catch-up so the
+  # rest of the watchdog keeps its own environment.
+  $savedPythonBin = $env:PYTHON_BIN
+  $savedPath = $env:PATH
+  $pythonExe = $null
+  try { $pythonExe = Resolve-PythonExe } catch { Write-WdLog "ALERT python resolution threw: $($_.Exception.Message)" }
+  if ($pythonExe) {
+    $env:PYTHON_BIN = $pythonExe
+    $env:PATH = (Split-Path -Parent $pythonExe) + ';' + $env:PATH
+    Write-WdLog "  python=$pythonExe"
+  } else {
+    Write-WdLog "ALERT python.exe not found - the child falls back to PATH resolution, which a SYSTEM task does not have (expect spawn ENOENT / a degraded TS board)"
+  }
+
   try {
     $out = & $nodeExe --max-old-space-size=4096 $WorkerDist --run-acquire-and-report 2>&1
     $code = $LASTEXITCODE
@@ -350,6 +411,9 @@ function Invoke-MissedSlotCatchUp {
     }
   } catch {
     Write-WdLog "CATCHUP threw: $($_.Exception.Message)"
+  } finally {
+    if ($savedPythonBin) { $env:PYTHON_BIN = $savedPythonBin } else { Remove-Item Env:PYTHON_BIN -ErrorAction SilentlyContinue }
+    $env:PATH = $savedPath
   }
 }
 

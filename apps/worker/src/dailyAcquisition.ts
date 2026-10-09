@@ -545,12 +545,20 @@ export async function sendDailyFixtureReport(): Promise<void> {
       // Repeat alerts are suppressed for the (date, reason) like the no-fixtures
       // branch above, so an hourly retry doesn't spam the chat all day.
       if (pipeline?.harnessFailed) {
-        const failed = (pipeline.harness?.checks ?? [])
-          .filter((c) => !c.ok)
-          .map((c) => c.code)
-          .join(", ");
+        // [2026-10-09] Collapsed by code + the first board-scope reason. The
+        // old `.join(", ")` emitted the code once per failing check, so a
+        // vocabulary drift reached the owner as 40 identical `V1-MISMATCH`
+        // tokens with no cause — the message has to name WHY the board was
+        // withheld, and stay well inside Telegram's 4096-char text limit.
+        const notOk = (pipeline.harness?.checks ?? []).filter((c) => !c.ok);
+        const byCode = new Map<string, number>();
+        for (const c of notOk) byCode.set(c.code, (byCode.get(c.code) ?? 0) + 1);
+        const failed =
+          [...byCode.entries()].map(([code, n]) => (n > 1 ? `${code} ×${n}` : code)).join(", ") ||
+          "none";
+        const firstBoardReason = notOk.find((c) => c.scope !== "row")?.detail ?? "";
         process.stderr.write(
-          `[fixture-report] V-HARNESS: FAIL for ${today} — board NOT rendered (codes: ${failed || "none"})\n`
+          `[fixture-report] V-HARNESS: FAIL for ${today} — board NOT rendered (codes: ${failed})\n`
         );
         const harnessState = readFixtureReportState();
         const harnessFlagged =
@@ -561,7 +569,9 @@ export async function sendDailyFixtureReport(): Promise<void> {
             env.TELEGRAM_BOT_TOKEN as string,
             env.TELEGRAM_CHAT_ID as string,
             `ORACLE — V-HARNESS FAIL for ${today} — the board was NOT rendered. ` +
-              `Codes: ${failed || "none"}. Inspect .tmp/top39_final_${today}.json → validationHarness.checks`
+              `Codes: ${failed}. ` +
+              (firstBoardReason ? `Cause: ${firstBoardReason.slice(0, 700)}. ` : "") +
+              `Inspect .tmp/top39_final_${today}.json → validationHarness.checks`
           );
         }
         if (!harnessFlagged) {

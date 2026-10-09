@@ -2388,7 +2388,19 @@ export async function runTop39Pipeline(
       const exportScript = join(root, "packages", "runtime", "scripts", "export_engine_stats.mjs");
       if (existsSync(exportScript)) {
         const exRes = spawn(process.execPath, [exportScript], { cwd: root, stdio: "ignore" });
-        await new Promise<void>((resolve) => exRes.on("close", () => resolve()));
+        // No-listener 'error' ⇒ uncaught exception, and the close-await below
+        // would never settle. Same 2026-10-09 fix as the renderer spawn.
+        await new Promise<void>((done) => {
+          let settled = false;
+          const finish = () => {
+            if (!settled) {
+              settled = true;
+              done();
+            }
+          };
+          exRes.on("error", finish);
+          exRes.on("close", finish);
+        });
       }
       const py = opts.pythonBin ?? process.env.PYTHON_BIN ?? "python";
       // [2026-09-14 E8 — render robustness] stdio "ignore" made render crashes
@@ -2409,10 +2421,39 @@ export async function runTop39Pipeline(
       res.stderr.on("data", (d: Buffer) => {
         renderErr += d.toString();
       });
-      await new Promise<void>((resolve) => res.on("close", () => resolve()));
-      if (res.exitCode !== 0 && res.exitCode != null) {
+      // [2026-10-09 — renderer ENOENT] `spawn()` emits `'error'` when the
+      // binary cannot be resolved, and an `'error'` event with NO listener is
+      // an uncaught exception in Node: the whole run died before it could log
+      // a line. That is the chronic `CATCHUP FAILED (exit 1)` whose watchdog
+      // tail was `spawnargs: [..., '…oracle-top39-bets-{date}.html']` — a
+      // `python`-less environment (the SYSTEM watchdog task) killed the run
+      // instead of degrading to "no HTML" + the workbook fallback. Listen, and
+      // settle the await on EITHER event (`close` is not guaranteed to follow
+      // a failed spawn).
+      let spawnError: string | null = null;
+      res.on("error", (err: Error) => {
+        spawnError = err.message;
+        renderErr += `spawn error: ${err.message}\n`;
+      });
+      await new Promise<void>((done) => {
+        let settled = false;
+        const finish = () => {
+          if (!settled) {
+            settled = true;
+            done();
+          }
+        };
+        res.on("close", finish);
+        res.on("error", finish);
+      });
+      if (spawnError != null) {
         process.stdout.write(
-          `[pipeline] render_exit=${res.exitCode} ${renderErr.slice(0, 2000).trim()}\n`
+          `[pipeline] renderer spawn FAILED (${spawnError}) — publishing no HTML from this run\n`
+        );
+      }
+      if ((res.exitCode !== 0 && res.exitCode != null) || spawnError != null) {
+        process.stdout.write(
+          `[pipeline] render_exit=${res.exitCode ?? "spawn-error"} ${renderErr.slice(0, 2000).trim()}\n`
         );
       }
       const candidate = join(TMP, "reports", `oracle-top39-bets-${date}.html`);
@@ -2492,9 +2533,30 @@ export async function runTop39Pipeline(
       shadow.stderr.on("data", (d: Buffer) => {
         shadowErr += d.toString();
       });
-      await new Promise<void>((resolve) => shadow.on("close", () => resolve()));
+      // [2026-10-09] Best-effort means best-effort: a `python` that cannot be
+      // resolved must log and continue (the board is already on disk and
+      // delivery happens after this hook), never take the process down with an
+      // unhandled 'error' event. `close` is not guaranteed after a failed
+      // spawn, so settle on either.
+      let shadowSpawnError: string | null = null;
+      shadow.on("error", (e: Error) => {
+        shadowSpawnError = e.message;
+      });
+      await new Promise<void>((done) => {
+        let settled = false;
+        const finish = () => {
+          if (!settled) {
+            settled = true;
+            done();
+          }
+        };
+        shadow.on("close", finish);
+        shadow.on("error", finish);
+      });
       process.stdout.write(
-        `[pipeline] python-shadow exit=${shadow.exitCode ?? "?"}${shadowErr ? ` ${shadowErr.slice(0, 500).trim()}` : ""}\n`
+        shadowSpawnError != null
+          ? `[pipeline] python-shadow skipped: ${shadowSpawnError}\n`
+          : `[pipeline] python-shadow exit=${shadow.exitCode ?? "?"}${shadowErr ? ` ${shadowErr.slice(0, 500).trim()}` : ""}\n`
       );
     } catch (err) {
       process.stdout.write(`[pipeline] python-shadow skipped: ${String(err).slice(0, 200)}\n`);

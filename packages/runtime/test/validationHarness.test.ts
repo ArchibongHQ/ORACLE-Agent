@@ -260,6 +260,64 @@ describe("validationHarness — E10 v3 G-10", () => {
     expect(res.v1.mismatches[0]).toContain("unknown block vibes");
   });
 
+  // [2026-10-09 — the 09:23 card] WS4 emits F1-F10 in directive mode. The
+  // harness knew only the legacy nine, so every row failed `unknown block F1`
+  // WITH MATCHING COUNTS and the board was withheld on a vocabulary drift.
+  const familyRow = (c: number, x: number, votes: number[]): Record<string, unknown> => ({
+    home: "Alpha",
+    away: "Beta",
+    cPrime: c,
+    xPrime: x,
+    corroborationCount: c,
+    tally: {
+      claim: { kind: "half_goals", half: "fh", side: "over", line: 0.5, cover: "win" },
+      c,
+      x,
+      blocks: ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10"].map((block, i) => ({
+        block,
+        vote: votes[i] ?? 0,
+        observed: "p_f 0.68",
+      })),
+    },
+  });
+
+  it("V-1 python: an untampered F1-F10 (directive) row PASSes", () => {
+    // votes: F1 +1, F2 +1, F5 +1, F6 +1, F8 +1, F9 +1 ⇒ C'=6, X'=0 — the
+    // exact shape of every row on the blocked 2026-10-09 board.
+    const row = familyRow(6, 0, [1, 1, 0, 0, 1, 1, 0, 1, 1, 0]);
+    const res = runValidationHarness(harnessInput({ samples: [pythonTallySample(row)] }));
+    expect(res.v1).toEqual({ sampled: 1, matched: 1, skipped: 0, mismatches: [] });
+    expect(res.checks.find((c) => c.code === "V1-TALLY")?.ok).toBe(true);
+    expect(res.verdict).toBe("PASS");
+    expect(res.boardBlocked).toBe(false);
+  });
+
+  it("V-1 python: a row mixing the legacy blocks with F1-F10 FAILs closed", () => {
+    const row = pyRow(3, 0, [1, 1]);
+    (row.tally as { blocks: unknown[] }).blocks.push({ block: "F10", vote: 1, observed: null });
+    const res = runValidationHarness(harnessInput({ samples: [pythonTallySample(row)] }));
+    expect(res.verdict).toBe("FAIL");
+    expect(res.boardBlocked).toBe(true);
+    expect(res.v1.mismatches[0]).toContain("mixed tally vocabularies");
+  });
+
+  it("V-1 python: a vocabulary drift whose counts AGREE still FAILs, and the detail says so", () => {
+    // 3 legacy votes + 1 F11 vote ⇒ C'=4, and the row CLAIMS 4 — every count
+    // agrees, only the name F11 is outside the harness's vocabulary.
+    const row = pyRow(4, 0, [1, 1, 1]);
+    (row.tally as { blocks: unknown[] }).blocks.push({ block: "F11", vote: 1, observed: null });
+    const res = runValidationHarness(harnessInput({ samples: [pythonTallySample(row)] }));
+    expect(res.verdict).toBe("FAIL");
+    expect(res.boardBlocked).toBe(true);
+    const check = res.checks.find((c) => c.code === "V1-MISMATCH" && !c.ok);
+    // the old detail read "block votes disagree with the claimed C'/X' tally",
+    // which is FALSE when only the name is unknown — that misdirection cost
+    // the owner the card with no usable cause in the alert.
+    expect(check?.detail).toContain("unknown block F11");
+    expect(check?.detail).toContain("counts agree");
+    expect(check?.scope).toBe("board");
+  });
+
   it("V-NULL python: the independent recount runs over python samples' raw stats", () => {
     const census = (missing: number) => ({
       fixturesAudited: 1,
