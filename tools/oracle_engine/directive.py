@@ -37,18 +37,34 @@ THE ROLLBACK FLAG
 """
 from __future__ import annotations
 
+import json
 import os
+from pathlib import Path as _Path
+
+# --------------------------------------------------------------------------- #
+# [W1] Method parameters: loaded ONCE from contract/method_params.json, the
+# single source read by both independent Python engines (D20e). Repo root is
+# located relative to this file (tools/oracle_engine/directive.py -> root).
+# --------------------------------------------------------------------------- #
+METHOD_PARAMS_PATH = _Path(__file__).resolve().parents[2] / "contract" / "method_params.json"
+with METHOD_PARAMS_PATH.open(encoding="utf-8") as _fh:
+    METHOD_PARAMS: dict = json.load(_fh)
+METHOD_VERSION: str = METHOD_PARAMS["METHOD_VERSION"]
+
+_MP = METHOD_PARAMS
 
 # --- G-gates (directive §7) ---
 ODDS_MIN_EXCLUSIVE   = 1.19   # G2: odds  > 1.19
-EDGE_MIN             = 0.03   # G3: p_ship - 1/odds >= 0.03   (implied = 1/odds, vig INCLUDED)
+EDGE_MIN             = _MP["gates"]["edge_min"]   # G3 (0.03; from method_params): p_ship - 1/odds >= 0.03   (implied = 1/odds, vig INCLUDED)
 EV_MIN_EXCLUSIVE     = 0.02   # G4: EV > 0.02  (push-aware: (1-p_push)*(p_win_cond*odds-1))
-MIN_FAMILIES         = 3      # G5: >= 3 independent families vote +1
+MIN_FAMILIES         = _MP["gates"]["strong_min_flags"]   # G5 (3; from method_params): >= 3 independent families vote +1
 DQ_MIN               = 0.70   # G6
 MIN_FAMILY_MARGIN    = 2      # G7 + §8: c - x >= 2  AND  x < c
 # --- §4.7 calibration + D1 agreement check ---
-SHRINK_TRIGGER       = 0.15   # |p_model - q_fair| > 0.15 -> shrink
-SHRINK_FACTOR        = 0.5    # p_ship = q_fair + 0.5*(p_model - q_fair)
+SHRINK_TRIGGER       = 0.15   # superseded in directive mode by method_params (W2)
+#                              |p_model - q_fair| > 0.15 -> shrink
+SHRINK_FACTOR        = 0.5    # superseded in directive mode by method_params (W2)
+#                              p_ship = q_fair + 0.5*(p_model - q_fair)
 AGREEMENT_MAX_GAP    = 0.15   # |p_model - p_empirical| > 0.15 -> PATTERN_DISAGREEMENT
 EMPIRICAL_MIN_N      = 6      # pooled matches needed before p_empirical exists
 # --- §4.1 lambdas ---
@@ -61,8 +77,9 @@ VENUE_MIN_MATCHES    = 3
 DC_RHO_DEFAULT       = -0.05  # replaces RHO=-0.13 default (per-league fit still wins if present)
 FH_SHARE_DEFAULT     = 0.42   # replaces 0.45 default; team-data share (clamp 0.36-0.56) still wins
 # --- families (§6) ---
-FAMILY_SUPPORT_P     = 0.60   # family's own estimate of P(claim) >= 0.60 -> +1
-FAMILY_CONTRA_P      = 0.40   # <= 0.40 -> -1   (i.e. the opposite is >= 60% likely)
+FAMILY_SUPPORT_P     = 0.60   # superseded in directive mode by method_params (W2)
+#                              family's own estimate of P(claim) >= 0.60 -> +1
+FAMILY_CONTRA_P      = 0.40   # superseded in directive mode by method_params (W2); was: <= 0.40 -> -1   (i.e. the opposite is >= 60% likely)
 # --- union (attachment §"three conditions") ---
 UNION_SIDE_MIN_P     = 0.60
 UNION_OVER_MIN_P     = 0.62
@@ -79,9 +96,48 @@ DQ_INJURED_KEY       = 0.05   # per injured key player w/o replacement info, max
 DQ_SINGLE_BOOK       = 0.10   # only if no second price (see §5.6)
 DQ_SECOND_PRICE_MARGIN = 0.08 # sidecar own-market margin < 8% counts as "second price" proxy
 # --- AH pivot (D2) ---
-PIVOT_LINES          = (-1.0, -0.5, 0.5, 1.0)
+PIVOT_LINES          = (-1.0, -0.5, 0.5, 1.0)   # superseded in directive mode by method_params (W2)
 # --- tie tolerances (§8) ---
 TIE_P, TIE_EDGE, TIE_ODDS, TIE_DQ = 0.005, 0.002, 0.01, 0.01
+# --- [W1] method parameters (contract/method_params.json) — directive-mode method ---
+GREEN_MARGIN             = _MP["flags"]["green_margin"]
+OPPOSE_MARGIN            = _MP["flags"]["oppose_margin"]
+VETO_ABS_GAP             = _MP["gates"]["veto_abs_gap"]
+P_MIN                    = _MP["gates"]["p_min"]
+STRONG_MIN_FLAGS         = _MP["gates"]["strong_min_flags"]
+STRONG_MAX_OPPOSING      = _MP["gates"]["strong_max_opposing"]
+SUPPORTED_MIN_APPLICABLE = _MP["gates"]["supported_min_applicable"]
+METHOD_ODDS_MIN          = _MP["gates"]["odds_min"]
+METHOD_ODDS_MAX          = _MP["gates"]["odds_max"]
+H_GRID                   = tuple(_MP["calibration"]["H_grid"])
+RHO_GRID                 = tuple(_MP["calibration"]["rho_grid"])
+S_GRID                   = tuple(_MP["calibration"]["S_grid"])
+DEBIAS_MIN_N             = _MP["calibration"]["debias_min_n"]
+GRID_MAX_GOALS           = _MP["grid"]["max_goals"]
+RECENT_N                 = _MP["families"]["recent_n"]
+RECENT_VENUE_WEIGHT      = _MP["families"]["recent_venue_weight"]
+SEASON_SHRINK_K          = _MP["families"]["season_shrink_k"]
+RECENT_SHRINK_K          = _MP["families"]["recent_shrink_k"]
+H2H_MIN_MEETINGS         = _MP["families"]["h2h_min_meetings"]
+H2H_MAX_YEARS            = _MP["families"]["h2h_max_years"]
+FH_SHARE_PRIOR_W         = _MP["families"]["fh_share_prior_weight"]
+FH_SHARE_CLAMP           = tuple(_MP["families"]["fh_share_clamp"])
+LEAGUE_MU_SHRINK_K       = _MP["families"]["league_mu_shrink_k"]
+CONTEXT_REST_GAP_DAYS    = _MP["families"]["context_rest_gap_days"]
+SEASON_GAMES_MIN         = _MP["minimums"]["season_games_min"]
+RECENT_RECORDS_MIN       = _MP["minimums"]["recent_records_min"]
+KICKOFF_ANALYSIS_MIN     = _MP["kickoff"]["analysis_min_minutes"]
+KICKOFF_BOOKING_MIN      = _MP["kickoff"]["booking_min_minutes"]
+REPRICE_MIN_RATIO        = _MP["booking"]["reprice_min_ratio"]
+BOOKING_ODDS_MIN         = _MP["booking"]["odds_min"]
+MAX_PICKS                = _MP["caps"]["max_picks"]
+MAX_SAME_MARKET_PER_SLIP = _MP["caps"]["max_same_market_per_slip"]
+GOAL_RICH_SLATE_MEAN_MIN = _MP["goal_rich"]["slate_mean_min"]
+GOAL_RICH_MIN_FIXTURES   = _MP["goal_rich"]["min_fixtures"]
+PIVOT_AH_MIN             = _MP["ah_ladder"]["min"]
+PIVOT_AH_MAX             = _MP["ah_ladder"]["max"]
+CORNERS_LINE             = _MP["corners"]["line"]
+ENGINE_MISMATCH_SHARE    = _MP["disagreement"]["engine_mismatch_share"]
 # --- rollback flag ---
 SELECTION_MODE_ENV   = "ORACLE_SELECTION_MODE"   # "directive" (default) | "legacy"
 
@@ -147,6 +203,48 @@ def selection_mode(raw: str | None = None) -> tuple[str, str | None]:
 
 
 __all__ = [
+    # [W1] method parameters loader
+    "METHOD_PARAMS",
+    "METHOD_PARAMS_PATH",
+    "METHOD_VERSION",
+    "GREEN_MARGIN",
+    "OPPOSE_MARGIN",
+    "VETO_ABS_GAP",
+    "P_MIN",
+    "STRONG_MIN_FLAGS",
+    "STRONG_MAX_OPPOSING",
+    "SUPPORTED_MIN_APPLICABLE",
+    "METHOD_ODDS_MIN",
+    "METHOD_ODDS_MAX",
+    "H_GRID",
+    "RHO_GRID",
+    "S_GRID",
+    "DEBIAS_MIN_N",
+    "GRID_MAX_GOALS",
+    "RECENT_N",
+    "RECENT_VENUE_WEIGHT",
+    "SEASON_SHRINK_K",
+    "RECENT_SHRINK_K",
+    "H2H_MIN_MEETINGS",
+    "H2H_MAX_YEARS",
+    "FH_SHARE_PRIOR_W",
+    "FH_SHARE_CLAMP",
+    "LEAGUE_MU_SHRINK_K",
+    "CONTEXT_REST_GAP_DAYS",
+    "SEASON_GAMES_MIN",
+    "RECENT_RECORDS_MIN",
+    "KICKOFF_ANALYSIS_MIN",
+    "KICKOFF_BOOKING_MIN",
+    "REPRICE_MIN_RATIO",
+    "BOOKING_ODDS_MIN",
+    "MAX_PICKS",
+    "MAX_SAME_MARKET_PER_SLIP",
+    "GOAL_RICH_SLATE_MEAN_MIN",
+    "GOAL_RICH_MIN_FIXTURES",
+    "PIVOT_AH_MIN",
+    "PIVOT_AH_MAX",
+    "CORNERS_LINE",
+    "ENGINE_MISMATCH_SHARE",
     # G-gates (directive §7)
     "ODDS_MIN_EXCLUSIVE",
     "EDGE_MIN",

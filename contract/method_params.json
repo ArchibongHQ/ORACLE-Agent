@@ -1,0 +1,282 @@
+{
+  "_doc": "Single source of ORACLE method parameters, read by BOTH independent Python engines (tools/oracle_engine and tools/oracle_verify). Method specification: docs/method/ORACLE_METHOD.md. Values are the approved 2026-10-09 reference method (session_scripts/myindep.py + myslips.py) and owner decisions D1-D24. Change a value here ONLY with a METHOD_VERSION bump; a version mismatch between engines downgrades the verifier to safety-checks-only (D20e).",
+  "METHOD_VERSION": "2026-10-09.1",
+  "flags": {
+    "_doc": "D1: a family is a green flag when its p >= fair + green_margin; opposing when p <= fair - oppose_margin.",
+    "green_margin": 0.02,
+    "oppose_margin": 0.02
+  },
+  "gates": {
+    "_doc": "D4-D6 + script odds window. edge = combined p - de-vigged fair. veto when |edge| > veto_abs_gap (DATA_DISAGREEMENT). STRONG = >= strong_min_flags green and <= strong_max_opposing opposing. SUPPORTED = >= supported_min_applicable applicable families, ALL green, 0 opposing.",
+    "edge_min": 0.03,
+    "veto_abs_gap": 0.15,
+    "p_min": 0.5,
+    "strong_min_flags": 3,
+    "strong_max_opposing": 0,
+    "supported_min_applicable": 2,
+    "odds_min": 1.25,
+    "odds_max": 3.2,
+    "candidate_min_applicable": 2
+  },
+  "calibration": {
+    "_doc": "D3: grid-search (H, rho, S) per run so model slate means of P(home), P(draw), P(over 2.5) match the de-vigged market (least squares). Iteration order is H outer, rho middle, S inner, strict '<' so the FIRST minimum wins (ties resolve by grid order; do not re-sort). Per-market-type slate-mean (p - fair) is subtracted only when n >= debias_min_n; smaller types are not selectable.",
+    "H_grid": [1.0, 1.04, 1.08, 1.12, 1.16, 1.2],
+    "rho_grid": [-0.05, -0.1, -0.15, -0.2],
+    "S_grid": [0.9, 0.95, 1.0, 1.05, 1.1],
+    "debias_min_n": 15
+  },
+  "grid": {
+    "_doc": "Score grid is (max_goals+1) x (max_goals+1) (script N=11 cells per side, goals 0..10), Dixon-Coles tau on 0-0/0-1/1-0/1-1, renormalised. push_cap: conditional win prob = win/(1-push) only when push < push_cap, else 0.",
+    "max_goals": 10,
+    "n_cells": 11,
+    "push_cap": 0.999
+  },
+  "families": {
+    "_doc": "D2 families. Lambda for a side = attack * opp_defence / mu * hfa (floor lambda_floor). Season/xG/H2H hfa=(home,away) multipliers below. Family weights: season=min(n,season_weight_cap_games)/cap; recent=recent_weight; xg=xg_weight; h2h=h2h_weight_base*min(n,h2h_weight_cap_meetings)/cap; table=table_weight. Shrink: (r*n + mu*k)/(n+k).",
+    "recent_n": 5,
+    "recent_venue_weight": 2,
+    "season_shrink_k": 4,
+    "recent_shrink_k": 3,
+    "h2h_shrink_k": 3,
+    "h2h_min_meetings": 3,
+    "h2h_max_years": 6,
+    "h2h_weight_base": 0.35,
+    "h2h_weight_cap_meetings": 6,
+    "h2h_mu_hfa": [1.08, 0.93],
+    "fh_share_prior": 0.44,
+    "fh_share_prior_weight": 25,
+    "fh_share_clamp": [0.4, 0.5],
+    "league_mu_shrink_k": 4,
+    "league_mu_min_played": 4,
+    "lambda_floor": 0.12,
+    "season_hfa": [1.08, 0.93],
+    "recent_hfa": [1.04, 0.965],
+    "xg_hfa": [1.08, 0.93],
+    "season_weight_cap_games": 15,
+    "recent_weight": 0.7,
+    "xg_weight": 0.8,
+    "table_weight": 0.6,
+    "table_ppg_coef": 0.55,
+    "table_form_coef": 0.35,
+    "table_home_const": 0.25,
+    "table_lambda_floor": 0.15,
+    "season_ou_rate_blend": 0.5,
+    "context_rest_gap_days": 2,
+    "xg_nominal_n": 8,
+    "context_tilt": 0.05,
+    "context_weight": 0.0,
+    "league_mu_group": "leagueId"
+  },
+  "minimums": {
+    "_doc": "D7 hard minimums per team.",
+    "season_games_min": 5,
+    "recent_records_min": 4
+  },
+  "kickoff": {
+    "_doc": "D8, minutes before kickoff.",
+    "analysis_min_minutes": 25,
+    "booking_min_minutes": 10
+  },
+  "booking": {
+    "_doc": "D17 live re-price: drop a leg when live < reprice_min_ratio * stale odds (a fall > 4%) or live < odds_min.",
+    "reprice_min_ratio": 0.96,
+    "odds_min": 1.25,
+    "max_rounds": 8
+  },
+  "caps": {
+    "_doc": "D12: 39 is a maximum, never a quota; no league cap.",
+    "max_picks": 39,
+    "max_same_market_per_slip": 12
+  },
+  "slips": {
+    "_doc": "D19 Bankers: senior men's only (see senior), every applicable family agrees (bankers_require_all_families_agree), p >= p_min, odds <= odds_max, at most max_legs.",
+    "bankers": {
+      "max_legs": 6,
+      "p_min": 0.7,
+      "odds_max": 1.65,
+      "senior_only": true
+    },
+    "bankers_require_all_families_agree": true
+  },
+  "senior": {
+    "_doc": "D15: a league whose name matches this regex (case-insensitive) is non-senior (women/youth/reserve); labelled and excluded from Bankers.",
+    "non_senior_league_pattern": "women|\\bw\\b|u1[0-9]|u2[0-3]|reserve|youth|olympic",
+    "non_senior_team_pattern": "(\\s(B|II|U1[0-9]|U2[0-3])|\\sReserves?|\\sYouth)$"
+  },
+  "goal_rich": {
+    "_doc": "D14: a fixture is goal-rich when its sidecar `leagueId` equals a listed `tournament_id` (Sportradar id; globally unique, so 'Ligue 2' Algeria sr:tournament:14321 or 'National League' England/Israel/Myanmar can never match), OR its league is senior men's with slate mean goals >= slate_mean_min over >= min_fixtures fixtures. NEVER match on league name: the sidecar has no country field and names collide (8+ 'Premier League's on 2026-10-09). country/league/aliases are labels for humans only. id_verified=false = id from Sofascore convention not yet seen in a sidecar; confirm on first sighting. Ranking/slips only.",
+    "slate_mean_min": 2.9,
+    "min_fixtures": 2,
+    "leagues": [
+      {
+        "country": "Germany",
+        "league": "Bundesliga",
+        "tournament_id": "sr:tournament:35",
+        "id_verified": true
+      },
+      {
+        "country": "Germany",
+        "league": "2. Bundesliga",
+        "tournament_id": "sr:tournament:44",
+        "id_verified": true
+      },
+      {
+        "country": "Netherlands",
+        "league": "Eredivisie",
+        "tournament_id": "sr:tournament:37",
+        "id_verified": true
+      },
+      {
+        "country": "Netherlands",
+        "league": "Eerste Divisie",
+        "tournament_id": "sr:tournament:131",
+        "id_verified": true
+      },
+      {
+        "country": "Switzerland",
+        "league": "Super League",
+        "tournament_id": "sr:tournament:215",
+        "id_verified": true
+      },
+      {
+        "country": "Switzerland",
+        "league": "Challenge League",
+        "tournament_id": "sr:tournament:216",
+        "id_verified": true
+      },
+      {
+        "country": "Belgium",
+        "league": "Pro League",
+        "aliases": ["Jupiler Pro League"],
+        "tournament_id": "sr:tournament:38",
+        "id_verified": true
+      },
+      {
+        "country": "Australia",
+        "league": "A-League",
+        "aliases": ["A League", "A-League Men"],
+        "tournament_id": "sr:tournament:136",
+        "id_verified": false
+      },
+      {
+        "country": "USA",
+        "league": "MLS",
+        "aliases": ["Major League Soccer"],
+        "tournament_id": "sr:tournament:242",
+        "id_verified": false
+      },
+      {
+        "country": "Norway",
+        "league": "Eliteserien",
+        "tournament_id": "sr:tournament:20",
+        "id_verified": true
+      },
+      {
+        "country": "Norway",
+        "league": "OBOS-ligaen",
+        "aliases": ["OBOS Ligaen", "1. Divisjon"],
+        "tournament_id": "sr:tournament:22",
+        "id_verified": false
+      },
+      {
+        "country": "Iceland",
+        "league": "Besta Deildin",
+        "aliases": ["Besta deild karla"],
+        "tournament_id": "sr:tournament:188",
+        "id_verified": true
+      },
+      {
+        "country": "Singapore",
+        "league": "Singapore Premier League",
+        "aliases": ["Premier League"],
+        "tournament_id": "sr:tournament:634",
+        "id_verified": true
+      },
+      {
+        "country": "Malaysia",
+        "league": "Malaysia Super League",
+        "aliases": ["Super League"],
+        "tournament_id": "sr:tournament:1000",
+        "id_verified": true
+      },
+      {
+        "country": "New Zealand",
+        "league": "New Zealand National League",
+        "aliases": ["National League"],
+        "tournament_id": "sr:tournament:594",
+        "id_verified": true
+      },
+      {
+        "country": "France",
+        "league": "Ligue 2",
+        "tournament_id": "sr:tournament:182",
+        "id_verified": true
+      }
+    ]
+  },
+  "restricted": {
+    "_doc": "D9/D10/D24: markets that NEVER ship from the analysis engine (effectively Under N / BTTS No). If a fixture's best-supported market is restricted it pivots to Asian Handicap (ah_ladder). A market is restricted when ANY rule matches: re.search(category_pattern, category, IGNORECASE) AND re.search(side_pattern, side, IGNORECASE). The booking tool may still bind both Yes and No of these markets.",
+    "markets": [
+      {
+        "id": "under",
+        "category_pattern": ".*",
+        "side_pattern": "^Under\\b"
+      },
+      {
+        "id": "btts_no",
+        "category_pattern": "^(Both Teams To Score|BTTS|GG/NG)\\b",
+        "side_pattern": "^(No|NG)$"
+      },
+      {
+        "id": "x_or_over_no",
+        "category_pattern": "^(Home|Away|Draw)( Team)? or Over\\b",
+        "side_pattern": "(^|[\\s-])No$"
+      }
+    ]
+  },
+  "ah_ladder": {
+    "_doc": "D10: pivot scores every offered AH line in [min, max] for both sides, ranked by green flags, same gates.",
+    "min": -2.5,
+    "max": 2.5
+  },
+  "corners": {
+    "_doc": "D11: Corners O/U priced at this line only when both teams' corner averages and a corner market exist; otherwise 'no corner data'.",
+    "line": 7.5,
+    "lambda_clamp": [1.5, 12]
+  },
+  "disagreement": {
+    "_doc": "D20e(3): if more than this share of picks disagree between the two engines it is an engine mismatch (safety-checked picks ship labelled + alert).",
+    "engine_mismatch_share": 0.25
+  },
+  "dq": {
+    "_doc": "§9.6 data-quality penalties (display + last tie-break only). DQ = 1 - sum(fired penalties).",
+    "no_real_xg": 0.15,
+    "proxy_xg": 0.075,
+    "no_baseline": 0.1,
+    "baseline_n": 10,
+    "no_h2h": 0.1,
+    "key_player_out": 0.05,
+    "no_league_mu": 0.15
+  },
+  "verify": {
+    "_doc": "§11 verifier tolerances.",
+    "ah_dnb_fair_tol": 0.02
+  },
+  "labels": {
+    "_doc": "§3.6 H2H team-name matching.",
+    "h2h_name_stopwords": ["club", "sport", "fc", "afc", "united"]
+  },
+  "reference_profile": {
+    "_doc": "§13.1 overrides used ONLY by the W9 reproduction test to match myindep.json bit-for-bit.",
+    "ah_rungs": [1, -1],
+    "restricted_pivot": false,
+    "extra_markets": false,
+    "context_family": false,
+    "rank_key": "reference",
+    "supported_fill": false,
+    "type_caps": false,
+    "league_mu_group": "name",
+    "team_name_senior_check": false,
+    "goal_rich": "reference_tokens"
+  }
+}
