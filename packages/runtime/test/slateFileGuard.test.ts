@@ -423,7 +423,7 @@ describe("booking surface — non-contract AH codes are never booked", () => {
 
   it("both booking paths in the pipeline filter on it", () => {
     const pipeline = read(join(REPO, PIPELINE_PATH), "utf8");
-    expect(pipeline).toContain("t.legs.filter((l) => !isNonContractAhType(l.marketType))");
+    expect(pipeline).toContain("legs.filter((l) => !isNonContractAhType(l.marketType))");
     expect(pipeline).toMatch(/boardRows\s*\.filter\(\(c\) => !isNonContractAhType\(/);
   });
 });

@@ -67,7 +67,15 @@ import {
 } from "./index.js";
 import { kickoffGateCensus, stampKickoffGateRow } from "./kickoffGate.js";
 import { buildLearningRows } from "./learningLoop.js";
-import { repriceBoardRows, resolveRepriceMode } from "./reprice.js";
+import {
+  applyMarketTypeCap,
+  type BookingSafetyParams,
+  bookSlipWithSafety,
+  loadBookingSafetyParams,
+  repriceBoardRows,
+  resolveRepriceMode,
+  type SafetyDrop,
+} from "./reprice.js";
 import { SPORTYBET_SIDECAR_PATH } from "./selectFixtures.js";
 import {
   preservedBoardCaption,
@@ -76,12 +84,15 @@ import {
   writeSlateGuarded,
 } from "./slateFileGuard.js";
 import {
+  BOOKING_CODE_MAX_LEGS,
+  buildBookingCodes,
   buildSlipPolicy,
   buildSlipTicketPicks,
   isPushCapableMarketType,
   pushAwareEvOf,
   pushProbOf,
   resolveSlipPolicyMode,
+  type SlipLeg,
 } from "./slipPolicy.js";
 import {
   deterministicSample,
@@ -630,6 +641,18 @@ export interface Top39PipelineResult {
   /** [2026-10-04] True when the empty-slate guard kept an earlier good board:
    *  `caption`/`jsonPath`/HTML describe that board, `noBet` is false. */
   boardPreserved?: boolean;
+  /** [W5a — METHOD §10.7] Per-slip booking-safety record: every leg dropped
+   *  before/after booking (fixture, reason, stale vs live odds) so the report
+   *  can show it. Absent when no slip was booked through the safety loop. */
+  bookingSafety?: {
+    params: BookingSafetyParams;
+    slips: Array<{
+      kind: string;
+      rounds: number;
+      exhausted: boolean;
+      drops: SafetyDrop[];
+    }>;
+  };
 }
 
 /** [2026-10-05] An AH-shaped market type (`ah_home_minus125`) that is not in the
@@ -2055,6 +2078,8 @@ export async function runTop39Pipeline(
   // outcome inside `market` with no side — mapMarket now splits combined
   // labels (the rawOutcome fix), so side stays null here.
   const bookingEnabled = process.env.ENABLE_SPORTYBET_BOOKING !== "false";
+  // [W5a — §10.7] Per-slip drop record, filled by the slip on-path below.
+  let bookingSafety: Top39PipelineResult["bookingSafety"];
   if (bookingEnabled && boardRows.length > 0) {
     // [2026-09-07 owner fix] The engine candidates carry NO eventId (they are
     // ranked rows, not SportyBet events) — resolve it from the loaded index by
@@ -2076,7 +2101,9 @@ export async function runTop39Pipeline(
     }
     try {
       const { isBannedEventId } = await import("@oracle/runtime");
-      const { bookAccumulator } = await import("@oracle/booking");
+      const { bookAccumulator, fetchEventData, mapMarket, resolveSelection } = await import(
+        "@oracle/booking"
+      );
       // [2026-10-02 B1/B2/R2] ORACLE_SLIP_POLICY=on books the codes (four money
       // codes + the §4.3a Supported slip + the Phase 6 Lean slip) as separate
       // tickets — Full Board, Goals Only, DC Only, ACCA Builder, Supported,
@@ -2102,28 +2129,115 @@ export async function runTop39Pipeline(
           hitProbFair?: number | null;
           evModel?: number;
           legs: Array<Record<string, unknown>>;
+          safetyDrops?: SafetyDrop[];
+          safetyRounds?: number;
           error?: string;
         }> = [];
+        // [W5a — METHOD §10.7] Every slip is live re-priced, booked, bound-market
+        // verified, and refilled/re-booked from its ranked pool (dropped fixtures
+        // blacklisted per slip) up to booking.max_rounds. With no drop this books
+        // the initial legs exactly once — the pre-W5a behaviour.
+        const safetyParams = loadBookingSafetyParams();
+        const safetySlips: NonNullable<Top39PipelineResult["bookingSafety"]>["slips"] = [];
         for (const t of tickets) {
           const src = bookingCodes.find((c) => c.kind === t.kind);
-          const contractLegs = t.legs.filter((l) => !isNonContractAhType(l.marketType));
-          const nonContract = t.legs.length - contractLegs.length;
-          if (nonContract > 0) {
-            process.stderr.write(
-              `[pipeline] SLIP-BOOK ${t.kind}: refused ${nonContract} non-contract AH leg(s) ` +
-                `(${t.legs
-                  .filter((l) => isNonContractAhType(l.marketType))
-                  .map((l) => l.marketType)
-                  .join(", ")}) — never booked\n`
+          // The last book() call's refusal counts, for the stated error / unmatched total.
+          let nonContract = 0;
+          let bannedOut = 0;
+          const bookLegs = async (legs: readonly SlipLeg[]) => {
+            const contractLegs = legs.filter((l) => !isNonContractAhType(l.marketType));
+            nonContract = legs.length - contractLegs.length;
+            if (nonContract > 0) {
+              process.stderr.write(
+                `[pipeline] SLIP-BOOK ${t.kind}: refused ${nonContract} non-contract AH leg(s) ` +
+                  `(${legs
+                    .filter((l) => isNonContractAhType(l.marketType))
+                    .map((l) => l.marketType)
+                    .join(", ")}) — never booked\n`
+              );
+            }
+            const { picks, unmatchedLegs } = buildSlipTicketPicks(
+              contractLegs,
+              eventIdByKey,
+              isBannedEventId
             );
-          }
-          const { picks: ticketPicks, unmatchedLegs: bannedOut } = buildSlipTicketPicks(
-            contractLegs,
-            eventIdByKey,
-            isBannedEventId
+            bannedOut = unmatchedLegs;
+            if (picks.length === 0) {
+              return {
+                code: null,
+                bookedLegs: [],
+                unmatched: [],
+                raw: null as Awaited<ReturnType<typeof bookAccumulator>> | null,
+              };
+            }
+            const b = await bookAccumulator(picks);
+            return {
+              code: b.code,
+              error: b.error ?? null,
+              bookedLegs: b.bookedLegs,
+              unmatched: b.unmatched,
+              raw: b as Awaited<ReturnType<typeof bookAccumulator>> | null,
+            };
+          };
+          // The slip's ranked pool = the board rows in board order, minus the
+          // fixtures this slip has dropped; the per-type cap is applied over the
+          // pool so the next-ranked rows fill in, then the slip's own builder
+          // re-applies its bucket, 39-leg limit and concentration cap.
+          const rebuild = (blacklist: ReadonlySet<string>): SlipLeg[] => {
+            const pool = slipInputRows.filter(
+              (r) =>
+                !(r.eventId && blacklist.has(r.eventId)) && !blacklist.has(`${r.home} v ${r.away}`)
+            );
+            const capped = applyMarketTypeCap(
+              pool,
+              (r) => r.marketType ?? r.market,
+              safetyParams.maxSameMarketPerSlip,
+              Number.POSITIVE_INFINITY,
+              (r) => (r.track === "supported" || r.tier === "supported" ? "S" : "M")
+            );
+            const rebuilt = buildBookingCodes(capped, BOOKING_CODE_MAX_LEGS, {
+              nowUtc: pipelineNow,
+            });
+            return rebuilt.find((c) => c.kind === t.kind)?.legs ?? [];
+          };
+          const safety = await bookSlipWithSafety(
+            t.legs,
+            {
+              fetchEventData,
+              resolveLive: (liveData, target) => {
+                const res = resolveSelection(
+                  liveData as Parameters<typeof resolveSelection>[0],
+                  target as unknown as Parameters<typeof resolveSelection>[1]
+                );
+                if (res.matched) {
+                  return { matched: true, liveOdds: res.selection.odds, suspended: false };
+                }
+                return {
+                  matched: false,
+                  liveOdds: null,
+                  suspended: res.unmatched?.reason === "suspended",
+                };
+              },
+              mapMarket: (market, selection) => mapMarket(market, selection),
+              book: bookLegs,
+              rebuild,
+            },
+            safetyParams
           );
-          const picks = ticketPicks;
-          if (picks.length === 0) {
+          if (safety.drops.length > 0 || safety.exhausted) {
+            safetySlips.push({
+              kind: t.kind,
+              rounds: safety.rounds,
+              exhausted: safety.exhausted,
+              drops: safety.drops,
+            });
+          }
+          const booking = safety.outcome?.raw ?? null;
+          const safetyNote =
+            safety.drops.length > 0
+              ? { safetyDrops: safety.drops, safetyRounds: safety.rounds }
+              : {};
+          if (!booking) {
             ticketResults.push({
               kind: t.kind,
               label: t.label,
@@ -2140,16 +2254,19 @@ export async function runTop39Pipeline(
                   }
                 : {}),
               legs: [],
-              error:
-                bannedOut > 0
-                  ? `${bannedOut} leg(s) on banned events — never booked`
-                  : nonContract > 0
-                    ? `no bookable legs (${nonContract} non-contract AH code(s) refused)`
-                    : "no bookable legs (all unmatched)",
+              ...safetyNote,
+              error: safety.exhausted
+                ? `booking safety: ${safety.drops.length} leg(s) dropped, max_rounds (${safetyParams.maxRounds}) exhausted — no code shipped`
+                : safety.legs.length === 0 && safety.drops.length > 0
+                  ? `no bookable legs left (${safety.drops.length} dropped by booking safety)`
+                  : bannedOut > 0
+                    ? `${bannedOut} leg(s) on banned events — never booked`
+                    : nonContract > 0
+                      ? `no bookable legs (${nonContract} non-contract AH code(s) refused)`
+                      : "no bookable legs (all unmatched)",
             });
             continue;
           }
-          const booking = await bookAccumulator(picks);
           ticketResults.push({
             kind: t.kind,
             label: t.label,
@@ -2175,14 +2292,17 @@ export async function runTop39Pipeline(
               league: bl.pick.league ?? "",
               kickoff: bl.pick.kickoff ?? "",
             })),
+            ...safetyNote,
             ...(booking.code ? {} : { error: booking.error ?? "no code returned" }),
           });
           process.stdout.write(
             `[pipeline] SLIP-BOOKED ${t.kind} ${t.label}: code=${booking.code ?? "none"} ` +
               `booked=${booking.bookedLegs.length} unmatched=${booking.unmatched.length} ` +
+              `safetyDrops=${safety.drops.length} rounds=${safety.rounds} ` +
               `modelHit=${src ? `${(src.hitProbModel * 100).toFixed(1)}%` : "n/a"}\n`
           );
         }
+        if (safetySlips.length > 0) bookingSafety = { params: safetyParams, slips: safetySlips };
         const allLegs = ticketResults.flatMap((t) => t.legs);
         const firstCode = ticketResults.find((t) => t.code)?.code ?? null;
         writeFileSync(
@@ -2205,8 +2325,13 @@ export async function runTop39Pipeline(
                 hitProbModel: t.hitProbModel,
                 hitProbFair: t.hitProbFair ?? null,
                 evModel: t.evModel,
+                ...(t.safetyDrops
+                  ? { safetyDrops: t.safetyDrops, safetyRounds: t.safetyRounds }
+                  : {}),
                 ...(t.error ? { error: t.error } : {}),
               })),
+              // [W5a — §10.7] Every leg the booking safety dropped, per slip.
+              ...(bookingSafety ? { bookingSafety } : {}),
               // Codes that did NOT qualify, with their reason — so the caption
               // can print "— not booked (reason)" instead of silently dropping.
               omissions: slipPolicy.omissions ?? [],
@@ -2772,5 +2897,6 @@ export async function runTop39Pipeline(
     ...(webGate?.status === "BLOCKED" ? { deviationRiskRows: deviationRiskRows(boardRows) } : {}),
     ...(harness ? { harness } : {}),
     ...(harnessFailed ? { harnessFailed: true } : {}),
+    ...(bookingSafety ? { bookingSafety } : {}),
   };
 }

@@ -1,3 +1,7 @@
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
 /** [Phase 6 R8] Live re-price: re-check every board row against the LIVE book
  *  between the scrape and the booking step.
  *
@@ -271,4 +275,498 @@ export async function repriceBoardRows(
 export function resolveRepriceMode(raw?: string): "on" | "off" {
   const v = (raw ?? process.env.ORACLE_REPRICE ?? "on").trim().toLowerCase();
   return v === "off" ? "off" : "on";
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// [W5a — METHOD §10.7 / §13.4(h)] Per-slip booking safety.
+//
+// WHAT IT IS (plain English): the board re-price above judges ROWS against the
+// EV floor. This section judges each SLIP right before its code is minted:
+//   1. re-fetch every leg's live price and DROP legs whose price fell > 4%,
+//      sank under 1.25, vanished, or kick off in < 10 minutes;
+//   2. REFILL the slip from its ranked pool (dropped fixtures blacklisted for
+//      this slip only), so the next-ranked legs fill the gap;
+//   3. after booking, VERIFY SportyBet bound the market + outcome we asked for;
+//      a mismatch drops that fixture and the slip is refilled and re-booked;
+//   4. repeat up to `booking.max_rounds`; a round with no drop is final.
+// Every drop is recorded (fixture, reason, stale vs live odds) for the report.
+//
+// Every number comes from contract/method_params.json (loadBookingSafetyParams)
+// — none is duplicated here. Pure except for the injected deps: tests inject
+// fakes, so there is no network in the suite.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+/** packages/runtime/{src,dist} → repo root (same resolution engineSlate.ts uses). */
+const DEFAULT_REPO_ROOT = resolve(HERE, "..", "..", "..");
+
+export interface BookingSafetyParams {
+  /** booking.reprice_min_ratio — drop when live < ratio × stale. */
+  repriceMinRatio: number;
+  /** booking.odds_min — drop when live < this. */
+  oddsMin: number;
+  /** kickoff.booking_min_minutes — drop when kickoff − now is below this. */
+  bookingMinMinutes: number;
+  /** booking.max_rounds — refill/re-book rounds before giving up. */
+  maxRounds: number;
+  /** caps.max_same_market_per_slip — per market-type cap on one slip. */
+  maxSameMarketPerSlip: number;
+  /** caps.max_picks — slip size limit. */
+  maxPicks: number;
+}
+
+/** Read the booking-safety constants from `contract/method_params.json`.
+ *  Throws on a missing/non-numeric key: a silent default here would let a
+ *  contract edit change nothing, which is exactly the drift the file prevents. */
+export function loadBookingSafetyParams(repoRoot: string = DEFAULT_REPO_ROOT): BookingSafetyParams {
+  const raw = JSON.parse(
+    readFileSync(join(repoRoot, "contract", "method_params.json"), "utf8")
+  ) as {
+    booking?: Record<string, unknown>;
+    kickoff?: Record<string, unknown>;
+    caps?: Record<string, unknown>;
+  };
+  const need = (v: unknown, name: string): number => {
+    if (typeof v !== "number" || !Number.isFinite(v)) {
+      throw new Error(
+        `[booking-safety] contract/method_params.json: ${name} missing or not a number`
+      );
+    }
+    return v;
+  };
+  return {
+    repriceMinRatio: need(raw.booking?.reprice_min_ratio, "booking.reprice_min_ratio"),
+    oddsMin: need(raw.booking?.odds_min, "booking.odds_min"),
+    bookingMinMinutes: need(raw.kickoff?.booking_min_minutes, "kickoff.booking_min_minutes"),
+    maxRounds: need(raw.booking?.max_rounds, "booking.max_rounds"),
+    maxSameMarketPerSlip: need(raw.caps?.max_same_market_per_slip, "caps.max_same_market_per_slip"),
+    maxPicks: need(raw.caps?.max_picks, "caps.max_picks"),
+  };
+}
+
+/** The "type" a leg counts under for the per-slip cap (§13.4 c): market id +
+ *  line, with every Asian-Handicap rung collapsed into ONE type. */
+export function marketCapKey(marketTypeOrLabel: string | null | undefined): string {
+  const k = String(marketTypeOrLabel ?? "").trim();
+  return /^ah_/i.test(k) || /^(asian handicap|ah)\b/i.test(k) ? "ah" : k.toLowerCase();
+}
+
+/** Keep items in order, at most `maxPerType` per cap key and `maxTotal` overall.
+ *  `groupOf` lets a caller keep separate pools (e.g. money vs supported rows)
+ *  from eating each other's allowance. */
+export function applyMarketTypeCap<T>(
+  items: readonly T[],
+  typeOf: (item: T) => string | null | undefined,
+  maxPerType: number,
+  maxTotal = Number.POSITIVE_INFINITY,
+  groupOf: (item: T) => string = () => ""
+): T[] {
+  const seen = new Map<string, number>();
+  const out: T[] = [];
+  for (const it of items) {
+    if (out.length >= maxTotal) break;
+    const key = `${groupOf(it)}|${marketCapKey(typeOf(it))}`;
+    const n = seen.get(key) ?? 0;
+    if (n >= maxPerType) continue;
+    seen.set(key, n + 1);
+    out.push(it);
+  }
+  return out;
+}
+
+/** Minimal leg shape the safety loop reads (a `SlipLeg` satisfies it). */
+export interface SafetyLeg {
+  /** "Home v Away". */
+  fixture: string;
+  eventId?: string | null;
+  market: string;
+  marketType?: string | null;
+  /** Stale (analysed) odds. */
+  odds: number;
+  kickoffUtc?: string | null;
+}
+
+/** What `mapMarket` returns that the bound-market check needs (a superset of
+ *  the {family, line} the board re-price already reads). */
+export interface SafetyMapping {
+  family?: string;
+  line?: number;
+  sportyMarket: string;
+  sportySelection: string;
+  exact?: { market: string; outcome?: string; band?: { lo: number; hi: number } };
+  loose?: boolean;
+}
+
+export interface SafetyPickRef {
+  home: string;
+  away: string;
+  market: string;
+  eventId?: string;
+}
+
+/** One leg as SportyBet reports it bound (mirrors booking's `BookedLeg`).
+ *  `boundMarket` / `boundOutcomeId` are OPTIONAL: `BookedLeg` does not carry
+ *  them today (the booker reports the MAPPING's market name, not the live
+ *  header it bound). When the booker starts emitting them the check uses them. */
+export interface SafetyBoundLeg {
+  pick: SafetyPickRef;
+  /** The bound outcome's live description (booking: `selectionLabel`). */
+  selectionLabel: string;
+  sportyMarket: string;
+  boundMarket?: string;
+  boundOutcomeId?: string;
+}
+
+export interface SafetyBookOutcome<R = unknown> {
+  code: string | null;
+  error?: string | null;
+  bookedLegs: SafetyBoundLeg[];
+  unmatched: SafetyPickRef[];
+  /** Caller's own payload (the pipeline keeps its raw booking result here). */
+  raw: R;
+}
+
+export type SafetyDropReason =
+  | "ODDS_DRIFT"
+  | "ODDS_BELOW_MIN"
+  | "KICKOFF_TOO_CLOSE"
+  | "NOT_OFFERED"
+  | "UNMAPPABLE"
+  | "UNBOOKABLE"
+  | "WRONG MARKET BOUND";
+
+export interface SafetyDrop {
+  round: number;
+  stage: "reprice" | "booked";
+  fixture: string;
+  eventId: string | null;
+  market: string;
+  marketType: string | null;
+  reason: SafetyDropReason;
+  staleOdds: number | null;
+  liveOdds: number | null;
+  detail: string;
+}
+
+export interface SlipSafetyDeps<L extends SafetyLeg, R> {
+  fetchEventData: (eventId: string) => Promise<{ data: unknown | null; reason: string | null }>;
+  resolveLive: (
+    liveData: unknown,
+    target: {
+      mapping: SafetyMapping;
+      odds: number;
+      homeTeam?: string;
+      awayTeam?: string;
+      skipPriceGuard: true;
+    }
+  ) => { matched: boolean; liveOdds: number | null; suspended: boolean };
+  mapMarket: (market: string, selection: string | null) => SafetyMapping | null;
+  /** Book the legs (the pipeline wraps its banned/contract filters + bookAccumulator). */
+  book: (legs: readonly L[]) => Promise<SafetyBookOutcome<R>>;
+  /** Rebuild the slip from its ranked pool without the blacklisted fixtures,
+   *  re-applying the slip's own caps and limit. `blacklist` holds eventIds and
+   *  "Home v Away" strings; a pool row is excluded when either matches. */
+  rebuild: (blacklist: ReadonlySet<string>) => L[];
+  now?: () => Date;
+  log?: (line: string) => void;
+}
+
+export interface SlipSafetyResult<L extends SafetyLeg, R> {
+  /** Intended legs of the FINAL round. */
+  legs: L[];
+  /** The final booking, or null when nothing was booked / rounds ran out. */
+  outcome: SafetyBookOutcome<R> | null;
+  drops: SafetyDrop[];
+  rounds: number;
+  /** True when max_rounds ended on a round that still had drops: no code ships. */
+  exhausted: boolean;
+}
+
+const legId = (l: SafetyLeg): string => `${l.eventId ?? l.fixture}|${l.market}`;
+
+const splitFixture = (fixture: string): { home?: string; away?: string } => {
+  const i = fixture.indexOf(" v ");
+  return i < 0 ? {} : { home: fixture.slice(0, i), away: fixture.slice(i + 3) };
+};
+
+function kickoffMsOf(data: unknown, fallbackIso: string | null | undefined): number | null {
+  const est = (data as { estimateStartTime?: unknown } | null)?.estimateStartTime;
+  if (typeof est === "number" && Number.isFinite(est)) return est > 1e12 ? est : est * 1000;
+  if (fallbackIso) {
+    const t = Date.parse(fallbackIso);
+    if (Number.isFinite(t)) return t;
+  }
+  return null;
+}
+
+/** Normalise an outcome label for the bound check: case, spacing, brackets and
+ *  a trailing ".0" on a line ("+1.0" ≡ "+1") are not identity differences. */
+function normOutcome(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/[()\s]+/g, "")
+    .replace(/(\d)\.0+(?!\d)/g, "$1");
+}
+
+/** Double Chance codes ↔ SportyBet's outcome descriptions (normalised). */
+const DC_ALIAS: Record<string, string> = {
+  "1x": "homeordraw",
+  x2: "draworaway",
+  "12": "homeoraway",
+};
+
+/** §10.7(3) bound-market verification for ONE booked leg. Returns null when the
+ *  binding is right, else a human-readable mismatch.
+ *  - market NAME: exact (trimmed, case-insensitive) equality with the expected
+ *    market for the leg's own label — "Draw No Bet" is NOT "2nd Half - Draw No
+ *    Bet"; no prefix match.
+ *  - OUTCOME: exact equality of the bound outcome description with the expected
+ *    outcome (`exact.outcome`, else the mapping's selection), so a side-blind
+ *    market name ("Win Either Half" / "Yes") cannot hide a wrong side.
+ *  - a live bound header, when the booker supplies one, is compared too. */
+export function boundMarketMismatch(
+  bound: SafetyBoundLeg,
+  expected: SafetyMapping | null
+): string | null {
+  if (!expected) return "no expected binding for the leg's market";
+  const eq = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
+  if (!eq(bound.sportyMarket, expected.sportyMarket)) {
+    return `market "${bound.sportyMarket}" bound, "${expected.sportyMarket}" intended`;
+  }
+  if (bound.boundMarket != null) {
+    const want = expected.exact?.market ?? expected.sportyMarket;
+    if (!eq(bound.boundMarket, want)) {
+      return `bound header "${bound.boundMarket}", "${want}" intended`;
+    }
+  }
+  // Goal-bounds bands and loose catalogue matches carry their identity in the
+  // header / a fuzzy search, not in an outcome name: market checks only.
+  if (expected.exact?.band || expected.loose) return null;
+  const wantOutcome = expected.exact?.outcome ?? expected.sportySelection;
+  const got = normOutcome(bound.selectionLabel);
+  const want = normOutcome(wantOutcome);
+  if (got !== want && got !== (DC_ALIAS[want] ?? want)) {
+    return `outcome "${bound.selectionLabel}" bound, "${wantOutcome}" intended`;
+  }
+  return null;
+}
+
+type FetchResult = { data: unknown | null; reason: string | null };
+type LegCheck =
+  | { ok: true; liveOdds: number | null }
+  | { ok: false; drop: Omit<SafetyDrop, "round" | "stage"> };
+
+/** Step 1: re-price ONE leg against the live book. A fetch failure KEEPS the
+ *  leg (a network blip must not delete picks; the booker re-fetches and reports
+ *  it unbookable if it truly cannot be priced). */
+async function checkLegLive<L extends SafetyLeg>(
+  leg: L,
+  deps: Pick<SlipSafetyDeps<L, unknown>, "fetchEventData" | "resolveLive" | "mapMarket">,
+  params: BookingSafetyParams,
+  nowMs: number,
+  eventCache: Map<string, Promise<FetchResult>>
+): Promise<LegCheck> {
+  const base = {
+    fixture: leg.fixture,
+    eventId: leg.eventId ?? null,
+    market: leg.market,
+    marketType: leg.marketType ?? null,
+    staleOdds: Number.isFinite(leg.odds) ? leg.odds : null,
+  };
+  const minMs = params.bookingMinMinutes * 60_000;
+  const kickoffDrop = (ko: number): LegCheck => ({
+    ok: false,
+    drop: {
+      ...base,
+      reason: "KICKOFF_TOO_CLOSE",
+      liveOdds: null,
+      detail: `kickoff in ${((ko - nowMs) / 60_000).toFixed(1)} min (< ${params.bookingMinMinutes})`,
+    },
+  });
+  const ko0 = kickoffMsOf(null, leg.kickoffUtc);
+  if (ko0 != null && ko0 - nowMs < minMs) return kickoffDrop(ko0);
+  const eventId = leg.eventId;
+  if (!eventId) return { ok: true, liveOdds: null };
+
+  let fetched = eventCache.get(eventId);
+  if (!fetched) {
+    fetched = (async (): Promise<FetchResult> => {
+      try {
+        return await deps.fetchEventData(eventId);
+      } catch (err) {
+        return { data: null, reason: err instanceof Error ? err.message : "fetch_threw" };
+      }
+    })();
+    eventCache.set(eventId, fetched);
+  }
+  const { data } = await fetched;
+  if (!data) return { ok: true, liveOdds: null };
+
+  const koLive = kickoffMsOf(data, leg.kickoffUtc);
+  if (koLive != null && koLive - nowMs < minMs) return kickoffDrop(koLive);
+
+  const mapping = deps.mapMarket(leg.market, null);
+  if (!mapping) {
+    return {
+      ok: false,
+      drop: {
+        ...base,
+        reason: "UNMAPPABLE",
+        liveOdds: null,
+        detail: "no SportyBet market mapping",
+      },
+    };
+  }
+  const { home, away } = splitFixture(leg.fixture);
+  const res = deps.resolveLive(data, {
+    mapping,
+    odds: leg.odds,
+    ...(home ? { homeTeam: home } : {}),
+    ...(away ? { awayTeam: away } : {}),
+    skipPriceGuard: true,
+  });
+  if (!res.matched || res.liveOdds == null || !Number.isFinite(res.liveOdds)) {
+    return {
+      ok: false,
+      drop: {
+        ...base,
+        reason: "NOT_OFFERED",
+        liveOdds: null,
+        detail: res.suspended ? "market suspended" : "market/outcome no longer offered",
+      },
+    };
+  }
+  const live = res.liveOdds;
+  if (live < params.oddsMin) {
+    return {
+      ok: false,
+      drop: {
+        ...base,
+        reason: "ODDS_BELOW_MIN",
+        liveOdds: live,
+        detail: `live ${live} < odds_min ${params.oddsMin}`,
+      },
+    };
+  }
+  if (live < params.repriceMinRatio * leg.odds) {
+    return {
+      ok: false,
+      drop: {
+        ...base,
+        reason: "ODDS_DRIFT",
+        liveOdds: live,
+        detail:
+          `live ${live} < ${params.repriceMinRatio} x stale ${leg.odds} ` +
+          `(ratio ${(live / leg.odds).toFixed(3)})`,
+      },
+    };
+  }
+  return { ok: true, liveOdds: live };
+}
+
+/** §10.7 end to end for ONE slip: re-price → (drop, refill) → book → verify the
+ *  bound market → (drop, refill, re-book) … up to `maxRounds`. A round with no
+ *  drop is final. With no drops at all this books the initial legs exactly once
+ *  — the pre-W5a behaviour. A leg is never re-bound to another market. */
+export async function bookSlipWithSafety<L extends SafetyLeg, R>(
+  initialLegs: readonly L[],
+  deps: SlipSafetyDeps<L, R>,
+  params: BookingSafetyParams
+): Promise<SlipSafetyResult<L, R>> {
+  const now = deps.now ?? (() => new Date());
+  const log = deps.log ?? ((line: string) => process.stderr.write(`${line}\n`));
+  const capLegs = (ls: readonly L[]): L[] =>
+    applyMarketTypeCap(
+      ls,
+      (l) => l.marketType ?? l.market,
+      params.maxSameMarketPerSlip,
+      params.maxPicks
+    );
+  const drops: SafetyDrop[] = [];
+  const blacklist = new Set<string>();
+  const passed = new Set<string>();
+  let legs = capLegs(initialLegs);
+  let rounds = 0;
+
+  const dropAndRefill = (found: SafetyDrop[]): void => {
+    for (const d of found) {
+      drops.push(d);
+      log(
+        `[booking-safety] DROP ${d.fixture} | ${d.market} | ${d.reason} | ` +
+          `stale ${d.staleOdds ?? "n/a"} live ${d.liveOdds ?? "n/a"} | ${d.detail} ` +
+          `(round ${d.round}, ${d.stage})`
+      );
+      if (d.eventId) blacklist.add(d.eventId);
+      blacklist.add(d.fixture);
+    }
+    legs = capLegs(deps.rebuild(blacklist));
+  };
+
+  for (let round = 1; round <= params.maxRounds; round++) {
+    rounds = round;
+    if (legs.length === 0) return { legs, outcome: null, drops, rounds, exhausted: false };
+
+    // 1. live re-price of every leg not already cleared on this slip
+    const eventCache = new Map<string, Promise<FetchResult>>();
+    const priceDrops: SafetyDrop[] = [];
+    for (const leg of legs) {
+      if (passed.has(legId(leg))) continue;
+      const chk = await checkLegLive(leg, deps, params, now().getTime(), eventCache);
+      if (chk.ok) passed.add(legId(leg));
+      else priceDrops.push({ ...chk.drop, round, stage: "reprice" });
+    }
+    if (priceDrops.length > 0) {
+      dropAndRefill(priceDrops);
+      if (round === params.maxRounds)
+        return { legs, outcome: null, drops, rounds, exhausted: true };
+      continue;
+    }
+
+    // 2. book
+    const out = await deps.book(legs);
+
+    // 3. bound-market verification (+ legs the booker could not bind at all)
+    const roundLegs = legs;
+    const legFor = (p: SafetyPickRef): L | undefined =>
+      roundLegs.find((l) => {
+        if (l.market !== p.market) return false;
+        if (l.eventId && p.eventId) return l.eventId === p.eventId;
+        return l.fixture === `${p.home} v ${p.away}`;
+      });
+    const bookedDrops: SafetyDrop[] = [];
+    const flagged = new Set<L>();
+    const flag = (leg: L, reason: SafetyDropReason, detail: string): void => {
+      flagged.add(leg);
+      bookedDrops.push({
+        round,
+        stage: "booked",
+        fixture: leg.fixture,
+        eventId: leg.eventId ?? null,
+        market: leg.market,
+        marketType: leg.marketType ?? null,
+        reason,
+        staleOdds: Number.isFinite(leg.odds) ? leg.odds : null,
+        liveOdds: null,
+        detail,
+      });
+    };
+    for (const bl of out.bookedLegs) {
+      const leg = legFor(bl.pick);
+      if (!leg || flagged.has(leg)) continue;
+      const why = boundMarketMismatch(bl, deps.mapMarket(leg.market, null));
+      if (why) flag(leg, "WRONG MARKET BOUND", why);
+    }
+    // Unbookable legs only drive a refill when the booker demonstrably works
+    // (at least one leg bound): an outage must not burn every round.
+    if (out.bookedLegs.length > 0) {
+      for (const u of out.unmatched) {
+        const leg = legFor(u);
+        if (leg && !flagged.has(leg)) flag(leg, "UNBOOKABLE", "booker could not bind the leg");
+      }
+    }
+    if (bookedDrops.length === 0) return { legs, outcome: out, drops, rounds, exhausted: false };
+    dropAndRefill(bookedDrops);
+    if (round === params.maxRounds) return { legs, outcome: null, drops, rounds, exhausted: true };
+  }
+  return { legs, outcome: null, drops, rounds, exhausted: true };
 }
