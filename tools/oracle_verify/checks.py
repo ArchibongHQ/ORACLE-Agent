@@ -1,0 +1,578 @@
+"""Verifier checks (spec §11.2 safety, §11.3 method agreement, §11.4 version guard, D20e).
+
+Input slate: per-pick fields from spec §12. Accepted shapes (extra fields tolerated):
+  * {"METHOD_VERSION", "NOW"?, "records": [§12 record, ...]}  — picks are records with a non-null `pick`;
+  * {"METHOD_VERSION", "picks": [flat pick, ...]}               — a flat pick carries `eventId` plus the §12 pick fields
+                                                                  (a nested `pick` object is merged in too).
+Optional: top-level `slips` {name: [leg, ...]} (leg = {eventId, type_key?} or an eventId string; otherwise
+membership is read from each pick's `slips` list) and top-level `bookedLegs` [{eventId, slip?, sportyMarket,
+selectionLabel, booked_at?}] (or per-pick `booking` {bound_market, bound_selection, booked_at?}).
+"""
+
+from __future__ import annotations
+
+import re
+
+from . import VERIFIER_METHOD_VERSION
+from . import method as mt
+from .data import ladder_keys, ladder_lookup, ladder_of, market_index, num, odds_num, parse_iso, resolve_profile
+from .devig import fair_two_way
+
+TOL = 1e-9
+NUM_TOL = 1e-6  # engine-vs-verifier numeric agreement (JSON round-trip safe); gates keep TOL
+REQUIRED = ("eventId", "cat", "side", "odds", "fair", "p", "edge", "tier", "green", "opposing", "applicable", "per_family")
+MONEY_SLIPS = ("BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL")
+
+# §10.7(3) observed SportyBet bindings, keyed by universe row id.
+_OBSERVED_BIND = {
+    "orh25": ("Home Team or Over 2.5", "Yes"),
+    "ora25": ("Away or Over 2.5", "Yes"),
+    "weh_h": ("Win Either Half", "Yes"),
+    "weh_a": ("Win Either Half", "Yes"),
+    "bhu15_no": ("Both Halves Under 1.5", "No"),
+}
+
+_AH_SIDE = re.compile(r"^(Home|Away) \(([+-]?\d+(?:\.\d+)?)\)$")
+
+
+# ---------------------------------------------------------------------------
+# Label -> universe row (§4.8, §4.4)
+# ---------------------------------------------------------------------------
+
+_LABELS = None
+
+
+def _label_rows():
+    global _LABELS
+    if _LABELS is None:
+        _LABELS = {}
+        for row in mt.base_rows(True) + mt.restricted_rows():
+            _LABELS.setdefault((row["cat"], row["side"]), row)
+        corners = {"id": "cor75", "cat": "Corners - Over/Under", "cls": "C", "restricted": False}
+        _LABELS[("Corners - Over/Under", "Over 7.5")] = dict(
+            corners, side="Over 7.5",
+            price={"kind": "two", "name": "Corners - Over/Under", "spec": "total=7.5", "sel": "Over 7.5", "partner": "Under 7.5", "gb": None})
+    return _LABELS
+
+
+def row_for_label(cat, side, P, prof=None):
+    """Universe row for a display label, or None. AH labels map to the ladder key.
+    Without the profile's extra markets (reference §13.1) there is no Goal Bounds alt price."""
+    if cat == "Asian Handicap":
+        m = _AH_SIDE.match(side or "")
+        if not m:
+            return None
+        h = float(m.group(2))
+        sd = m.group(1).lower()
+        key = h if sd == "home" else -h
+        if key == 0:
+            key = 0.0
+        return {"id": f"ah_{sd}_{key:g}", "cat": cat, "side": side, "cls": "R", "restricted": False,
+                "price": {"kind": "ah", "key": key, "side": sd}}
+    if cat == "Corners - Over/Under":
+        L = P["corners"]["line"]
+        if side != "Over %g" % L:
+            return None
+    row = _label_rows().get((cat, side))
+    if row is not None and prof is not None and not prof["extra_markets"] and row["price"].get("gb"):
+        row = dict(row, price=dict(row["price"], gb=None))
+    return row
+
+
+def expected_cap_type(row) -> str:
+    if row["cat"] == "Asian Handicap":
+        return "Asian Handicap"
+    return f"{row['price']['name']}|{row['price']['spec']}"
+
+
+# ---------------------------------------------------------------------------
+# AH sign proof (§5.4)
+# ---------------------------------------------------------------------------
+
+def _hcp_value(desc, side):
+    m = re.match(r"^" + side + r" \(([+-]?\d+(?:\.\d+)?)\)$", desc or "")
+    return float(m.group(1)) if m else None
+
+
+def ah_sign_proof(ev, P) -> list:
+    """Returns the list of failed §5.4 checks for this fixture (empty = proven)."""
+    fails = []
+    ladder = ladder_of(ev)
+    mk = market_index(ev)
+    # (1) label identity
+    for (name, spec), sel in mk.items():
+        if name != "Handicap" or not spec.startswith("hcp=") or ":" in spec:
+            continue
+        k = num(spec[4:])
+        if k is None:
+            continue
+        ks, rung = ladder_lookup(ladder, k)
+        if rung is None:
+            continue
+        for desc, o in sel.items():
+            hv, av = _hcp_value(desc, "Home"), _hcp_value(desc, "Away")
+            if hv is not None and hv == k and o != odds_num(rung.get("home")):
+                fails.append(f"AH_LABEL_IDENTITY(hcp={spec[4:]} home {o} != ladder {rung.get('home')})")
+            if av is not None and av == -k and o != odds_num(rung.get("away")):
+                fails.append(f"AH_LABEL_IDENTITY(hcp={spec[4:]} away {o} != ladder {rung.get('away')})")
+    # (2) DNB anchor
+    _, r0 = ladder_lookup(ladder, 0.0)
+    dnb = mk.get(("Draw No Bet", ""))
+    if r0 is not None and dnb:
+        lh, la = odds_num(r0.get("home")), odds_num(r0.get("away"))
+        dh, da = dnb.get("Home"), dnb.get("Away")
+        if lh and la and dh and da:
+            if (lh < la) != (dh < da) or (lh == la) != (dh == da):
+                fails.append("AH_DNB_ORDER(cheaper side differs)")
+            gap = abs(fair_two_way(lh, la) - fair_two_way(dh, da))
+            if gap > P["verify"]["ah_dnb_fair_tol"]:
+                fails.append(f"AH_DNB_FAIR(gap {gap:.4f} > {P['verify']['ah_dnb_fair_tol']})")
+    # (3) monotonicity
+    prev = None
+    for k in ladder_keys(ladder):
+        _, rung = ladder_lookup(ladder, k)
+        h, a = odds_num(rung.get("home")), odds_num(rung.get("away"))
+        if h is None or a is None:
+            continue
+        if prev is not None and (h > prev[1] or a < prev[2]):
+            fails.append(f"AH_MONOTONIC(key {prev[0]:g} -> {k:g})")
+        prev = (k, h, a)
+    return fails
+
+
+# ---------------------------------------------------------------------------
+# Slate normalisation
+# ---------------------------------------------------------------------------
+
+def _version_of(slate):
+    for k in ("METHOD_VERSION", "method_version"):
+        if slate.get(k):
+            return slate[k]
+    for r in slate.get("records") or []:
+        if r.get("method_version"):
+            return r["method_version"]
+    for p in ([] if isinstance(slate.get("records"), list) else slate.get("picks") or []):
+        if isinstance(p, dict) and p.get("method_version"):
+            return p["method_version"]
+    return None
+
+
+def normalise_slate(slate: dict):
+    """-> (picks, engine_no_bet_ids, slips{name: [eventId...]}, booked{(eventId): [leg...]})."""
+    picks, nobet = [], set()
+    if isinstance(slate.get("records"), list):
+        for r in slate["records"]:
+            if not isinstance(r, dict):
+                continue
+            if r.get("pick"):
+                p = dict(r["pick"])
+                for k in ("eventId", "home", "away", "kickoff_utc", "method_version"):
+                    if k in r and k not in p:
+                        p[k] = r[k]
+                picks.append(p)
+            elif r.get("eventId"):
+                nobet.add(r["eventId"])
+    for p in ([] if isinstance(slate.get("records"), list) else slate.get("picks") or []):
+        if not isinstance(p, dict):
+            continue
+        q = dict(p)
+        if isinstance(p.get("pick"), dict):
+            q.update(p["pick"])
+        picks.append(q)
+    for p in picks:
+        if "type_key" not in p and p.get("cat") is not None and p.get("side") is not None:
+            p["type_key"] = f"{p['cat']} {p['side']}"
+    slips: dict = {}
+    if isinstance(slate.get("slips"), dict):
+        for name, legs in slate["slips"].items():
+            ids = []
+            for leg in legs or []:
+                ids.append(leg if isinstance(leg, str) else (leg or {}).get("eventId"))
+            slips[name] = ids
+    else:
+        for p in picks:
+            for name in p.get("slips") or []:
+                slips.setdefault(name, []).append(p.get("eventId"))
+    booked: dict = {}
+    for leg in slate.get("bookedLegs") or []:
+        if isinstance(leg, dict) and leg.get("eventId"):
+            booked.setdefault(leg["eventId"], []).append(leg)
+    for p in picks:
+        b = p.get("booking")
+        if isinstance(b, dict) and (b.get("bound_market") is not None or b.get("bound_selection") is not None):
+            booked.setdefault(p.get("eventId"), []).append(
+                {"eventId": p.get("eventId"), "sportyMarket": b.get("bound_market"),
+                 "selectionLabel": b.get("bound_selection"), "booked_at": b.get("booked_at")})
+    return picks, nobet, slips, booked
+
+
+# ---------------------------------------------------------------------------
+# Per-pick safety (§11.2)
+# ---------------------------------------------------------------------------
+
+def _feed_triple(p, row):
+    """The (name, specifier, desc) the pick claims it is booked at."""
+    ba = p.get("book_as") if isinstance(p.get("book_as"), dict) else None
+    if ba and ba.get("market_name") is not None:
+        return ba.get("market_name"), ba.get("specifier") or "", ba.get("selection_desc")
+    if p.get("market_name") is not None:
+        return p.get("market_name"), p.get("specifier") or "", p.get("selection_desc")
+    if row is None:
+        return None
+    pr = row["price"]
+    if pr["kind"] == "ah":
+        return "ahLadder", None, pr["side"]
+    return pr["name"], pr["spec"], pr["sel"]
+
+
+def _expected_triples(row):
+    pr = row["price"]
+    if pr["kind"] == "ah":
+        return None
+    out = [(pr["name"], pr["spec"], pr["sel"])]
+    if pr.get("gb"):
+        out.append((pr["gb"][0], pr["gb"][1], pr["gb"][2]))
+    return out
+
+
+def _f(x):
+    return num(x)
+
+
+def _close(a, b):
+    return a is not None and b is not None and abs(a - b) <= NUM_TOL
+
+
+def safety_checks(p, ev, P, now, prof) -> list:
+    """Returns the failure reasons (empty = pass) for checks 1-4, 7, 8 and 9 of §11.2."""
+    reasons = []
+    G_ = P["gates"]
+    cat, side = p.get("cat"), p.get("side")
+    row = row_for_label(cat, side, P, prof) if cat is not None else None
+
+    # 4. restricted (label and the booked triple)
+    if cat is not None and (mt.is_restricted(cat, side or "", P) or (row is not None and row.get("restricted"))):
+        reasons.append("RESTRICTED_MARKET")
+    trip = _feed_triple(p, row)
+    if trip is not None and trip[0] not in (None, "ahLadder") and mt.is_restricted(trip[0], trip[2] or "", P):
+        if "RESTRICTED_MARKET" not in reasons:
+            reasons.append("RESTRICTED_MARKET")
+
+    # 2. label match
+    if row is None:
+        reasons.append(f"LABEL_UNKNOWN({cat} / {side})")
+        return reasons
+    mk = market_index(ev)
+    ladder = ladder_of(ev)
+    feed_price = None
+    if row["price"]["kind"] == "ah":
+        key = row["price"]["key"]
+        if trip[0] != "ahLadder":
+            reasons.append(f"LABEL_MISMATCH(AH label booked as {trip[0]})")
+        else:
+            if trip[1] not in (None, "") and num(trip[1]) != key:
+                reasons.append(f"AH_SIGN(label {side} = key {key:g}, pick uses key {trip[1]})")
+            if (trip[2] or "").lower() != row["price"]["side"]:
+                reasons.append(f"AH_SIGN(label {side} is the {row['price']['side']} side, pick uses {trip[2]})")
+        ks, rung = ladder_lookup(ladder, key)
+        if rung is None:
+            reasons.append(f"LABEL_MISSING(ahLadder key {key:g})")
+        else:
+            feed_price = odds_num(rung.get(row["price"]["side"]))
+        # 3. AH sign proof
+        reasons.extend(ah_sign_proof(ev, P))
+    else:
+        exp = _expected_triples(row)
+        if trip not in exp:
+            reasons.append(f"LABEL_MISMATCH({cat} / {side} cannot be booked as {trip})")
+        else:
+            m = mk.get((trip[0], trip[1]))
+            if m is None or trip[2] not in m:
+                reasons.append(f"LABEL_MISSING({trip} not in allMarkets)")
+            else:
+                feed_price = m.get(trip[2])
+
+    # 1. odds verbatim
+    o = _f(p.get("odds"))
+    if feed_price is None or o is None or o != feed_price:
+        reasons.append(f"ODDS_NOT_VERBATIM(slate {p.get('odds')} vs sidecar {feed_price})")
+    ba = p.get("book_as") if isinstance(p.get("book_as"), dict) else None
+    if ba and ba.get("odds") is not None and _f(ba.get("odds")) != feed_price:
+        reasons.append(f"ODDS_NOT_VERBATIM(book_as {ba.get('odds')} vs sidecar {feed_price})")
+
+    # 7. kickoff
+    ko = ev.get("kickoff_utc")
+    try:
+        ko_ts = parse_iso(ko).timestamp()
+    except (TypeError, ValueError, AttributeError):
+        ko_ts = None
+    if ko_ts is None or ko_ts <= now.timestamp() + P["kickoff"]["analysis_min_minutes"] * 60:
+        reasons.append("KICKOFF_TOO_CLOSE")
+
+    # 8. arithmetic
+    priced = mt.price_row(row, mk, ladder)
+    fair_s, p_s, edge_s = _f(p.get("fair")), _f(p.get("p")), _f(p.get("edge"))
+    if priced is None:
+        reasons.append("FAIR_UNDEFINED")
+    else:
+        o_v, fair_v, _, _ = priced
+        if not _close(fair_v, fair_s):
+            reasons.append(f"FAIR_MISMATCH(slate {fair_s} vs recomputed {fair_v})")
+        if o is not None and o_v != o:
+            reasons.append(f"BOOKED_PRICE_NOT_BEST(slate {o} vs {o_v})")
+    if p_s is not None and fair_s is not None and not _close(edge_s, p_s - fair_s):
+        reasons.append(f"EDGE_ARITH(edge {edge_s} != p - fair {p_s - fair_s if p_s is not None else None})")
+    if edge_s is None or edge_s < G_["edge_min"] - TOL:
+        reasons.append(f"EDGE_GATE(edge {edge_s} < {G_['edge_min']})")
+    if edge_s is None or abs(edge_s) > G_["veto_abs_gap"] + TOL:
+        reasons.append(f"VETO_GATE(|edge| {edge_s} > {G_['veto_abs_gap']})")
+    if p_s is None or p_s < G_["p_min"] - TOL:
+        reasons.append(f"P_GATE(p {p_s} < {G_['p_min']})")
+    ev_s = _f(p.get("ev"))
+    if ev_s is not None and p_s is not None and o is not None:
+        q = _f(p.get("push")) or 0.0
+        if not _close(ev_s, p_s * (1 - q) * o + q - 1):
+            reasons.append(f"EV_ARITH(ev {ev_s} != {p_s * (1 - q) * o + q - 1})")
+    pf = p.get("per_family")
+    app = list(p.get("applicable") or [])
+    if isinstance(pf, dict) and fair_s is not None:
+        gthr = fair_s + P["flags"]["green_margin"]
+        othr = fair_s - P["flags"]["oppose_margin"]
+        grn, opp = [], []
+        for n in app:
+            v = pf.get(n)
+            v = _f(v.get("p_debiased")) if isinstance(v, dict) else _f(v)
+            if v is None:
+                reasons.append(f"FLAG_INPUT_MISSING({n})")
+                continue
+            if v >= gthr:
+                grn.append(n)
+            elif v <= othr:
+                opp.append(n)
+        if set(grn) != set(p.get("green") or []):
+            reasons.append(f"GREEN_RECOMPUTE(slate {sorted(p.get('green') or [])} vs {sorted(grn)})")
+        if set(opp) != set(p.get("opposing") or []):
+            reasons.append(f"OPPOSING_RECOMPUTE(slate {sorted(p.get('opposing') or [])} vs {sorted(opp)})")
+    g, a, op = len(p.get("green") or []), len(app), len(p.get("opposing") or [])
+    tier = p.get("tier")
+    if tier == "STRONG":
+        if not (g >= G_["strong_min_flags"] and op <= G_["strong_max_opposing"]):
+            reasons.append(f"TIER_FLAGS(STRONG with {g} green, {op} opposing)")
+    elif tier == "SUPPORTED":
+        if not (a >= G_["supported_min_applicable"] and g == a and op == 0):
+            reasons.append(f"TIER_FLAGS(SUPPORTED with {g} of {a} green, {op} opposing)")
+    else:
+        reasons.append(f"TIER_UNKNOWN({tier})")
+    return reasons
+
+
+def bound_market_check(p, row, legs, P) -> list:
+    """§10.7(3) for every booked leg of this pick."""
+    reasons = []
+    if row is None:
+        return reasons
+    pr = row["price"]
+    if row["id"] in _OBSERVED_BIND:
+        exp_m, exp_s = _OBSERVED_BIND[row["id"]]
+    elif pr["kind"] == "ah":
+        exp_m, exp_s = "Handicap", row["side"]
+    else:
+        trip = _feed_triple(p, row)
+        exp_m, exp_s = trip[0], trip[2]
+    for leg in legs:
+        bm, bs = leg.get("sportyMarket"), leg.get("selectionLabel")
+        ok_m = bm == exp_m
+        if pr["kind"] == "ah":
+            # AH binding not yet observed (spec §10.7(3)); accept the allMarkets label of the same handicap value.
+            h = _hcp_value(bs or "", row["price"]["side"].capitalize())
+            sh = _hcp_value(row["side"], row["price"]["side"].capitalize())
+            ok_s = h is not None and sh is not None and h == sh
+            ok_m = bm in ("Handicap", "Asian Handicap")
+        else:
+            ok_s = bs == exp_s
+        if not (ok_m and ok_s):
+            reasons.append(f"WRONG_MARKET_BOUND(bound {bm} / {bs}, expected {exp_m} / {exp_s})")
+        bat = leg.get("booked_at")
+        if bat:
+            try:
+                ko = parse_iso(p.get("kickoff_utc") or "").timestamp()
+                if ko - parse_iso(bat).timestamp() < P["kickoff"]["booking_min_minutes"] * 60:
+                    reasons.append("BOOKED_TOO_CLOSE_TO_KICKOFF")
+            except (TypeError, ValueError, AttributeError):
+                pass
+    return reasons
+
+
+def slip_checks(slips, picks_by_id, P, prof) -> dict:
+    """§11.2(6). Returns {eventId: [reasons]} for legs that break a slip limit."""
+    out: dict = {}
+    lim = P["caps"]["max_picks"]
+    cmax = P["caps"]["max_same_market_per_slip"]
+    bmax = P["slips"]["bankers"]["max_legs"]
+    for name, ids in slips.items():
+        limit = None if name == "FULL" else (min(bmax, lim) if name == "BANKERS" else lim)
+        counts: dict = {}
+        seen = set()
+        for i, eid in enumerate(ids):
+            if eid in seen:
+                out.setdefault(eid, []).append(f"SLIP_DUPLICATE_FIXTURE({name})")
+                continue
+            seen.add(eid)
+            if limit is not None and i >= limit:
+                out.setdefault(eid, []).append(f"SLIP_OVER_LIMIT({name} > {limit})")
+            p = picks_by_id.get(eid)
+            if p is None:
+                out.setdefault(eid, []).append(f"SLIP_LEG_NOT_A_PICK({name})")
+                continue
+            if name in MONEY_SLIPS and prof["type_caps"]:
+                row = row_for_label(p.get("cat"), p.get("side"), P, prof)
+                if row is not None:
+                    ct = expected_cap_type(row)
+                    counts[ct] = counts.get(ct, 0) + 1
+                    if counts[ct] > cmax:
+                        out.setdefault(eid, []).append(f"SLIP_TYPE_CAP({name}: {ct} > {cmax})")
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Verdict
+# ---------------------------------------------------------------------------
+
+def _method_diff(p, vp) -> list:
+    """Compare an engine pick with the verifier's pick for the same fixture."""
+    if vp is None:
+        return ["METHOD_DISAGREE(verifier: NO BET)"]
+    diffs = []
+    if p.get("type_key") != vp["type_key"]:
+        diffs.append(f"METHOD_DISAGREE(market: engine {p.get('type_key')}, verifier {vp['type_key']})")
+    elif p.get("tier") != vp["tier"]:
+        diffs.append(f"METHOD_DISAGREE(tier: engine {p.get('tier')}, verifier {vp['tier']})")
+    else:
+        for k_e, k_v in (("green", "green"), ("opposing", "opposing"), ("applicable", "applicable")):
+            if list(p.get(k_e) or []) != list(vp[k_v]) and set(p.get(k_e) or []) != set(vp[k_v]):
+                diffs.append(f"METHOD_DISAGREE({k_e}: engine {p.get(k_e)}, verifier {vp[k_v]})")
+        for k in ("fair", "p", "edge"):
+            if not _close(_f(p.get(k)), vp[k]):
+                diffs.append(f"METHOD_DISAGREE({k}: engine {p.get(k)}, verifier {vp[k]})")
+    return diffs
+
+
+def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "normative", derived=None) -> dict:
+    prof = resolve_profile(P, profile)
+    now = parse_iso(now_iso)
+    events = {e.get("eventId"): e for e in sidecar.get("events") or []}
+    picks, nobet, slips, booked = normalise_slate(slate)
+    alerts = []
+
+    eng_ver = _version_of(slate)
+    safety_only = eng_ver != VERIFIER_METHOD_VERSION or eng_ver != P["METHOD_VERSION"] \
+        or VERIFIER_METHOD_VERSION != P["METHOD_VERSION"]
+    if safety_only:
+        alerts.append(f"VERSION_MISMATCH: engine {eng_ver!r}, verifier {VERIFIER_METHOD_VERSION!r}, "
+                      f"params {P['METHOD_VERSION']!r} -> safety checks only, no method veto (§11.4)")
+
+    per = []  # [pick, reasons_safety, reasons_info]
+    count_by_id: dict = {}
+    for p in picks:
+        count_by_id[p.get("eventId")] = count_by_id.get(p.get("eventId"), 0) + 1
+    picks_by_id = {p.get("eventId"): p for p in picks}
+    slip_fail = slip_checks(slips, picks_by_id, P, prof)
+
+    for p in picks:
+        eid = p.get("eventId")
+        safety, info = [], []
+        missing = [k for k in REQUIRED if p.get(k) is None]
+        if missing:
+            info.append(f"MISSING_FIELDS({', '.join(missing)})")
+        ev = events.get(eid)
+        if ev is None:
+            safety.append("UNKNOWN_EVENT")
+        else:
+            if p.get("kickoff_utc") is None:
+                p["kickoff_utc"] = ev.get("kickoff_utc")
+            safety.extend(safety_checks(p, ev, P, now, prof))
+            row = row_for_label(p.get("cat"), p.get("side"), P, prof)
+            safety.extend(bound_market_check(p, row, booked.get(eid, []), P))
+        if count_by_id.get(eid, 0) > 1:
+            safety.append("DUPLICATE_FIXTURE")
+        safety.extend(slip_fail.get(eid, []))
+        per.append([p, safety, info])
+
+    # §11.3 method agreement
+    mode = "SAFETY_ONLY" if safety_only else "NORMAL"
+    disagree_ids: dict = {}
+    share = None
+    verifier_only = []
+    if not safety_only:
+        d = derived if derived is not None else mt.derive(sidecar, P, profile, now_iso)
+        vpicks = {}
+        for r in d["fixtures"]:
+            if r.get("pick"):
+                c = r["pick"]
+                vpicks[r["eventId"]] = {"type_key": c["type_key"], "tier": c["tier"], "green": c["green"],
+                                        "opposing": c["opposing"], "applicable": c["applicable"],
+                                        "fair": c["fair"], "p": c["p"], "edge": c["edge"]}
+        eng_ids = set()
+        for p, _, info in per:
+            if any(x.startswith("MISSING_FIELDS") for x in info):
+                continue
+            eid = p.get("eventId")
+            eng_ids.add(eid)
+            diffs = _method_diff(p, vpicks.get(eid))
+            if diffs:
+                disagree_ids[eid] = diffs
+        for eid in vpicks:
+            if eid not in eng_ids and eid not in picks_by_id:
+                verifier_only.append(eid)
+        either = eng_ids | set(vpicks)
+        n_dis = len(disagree_ids) + len(verifier_only)
+        share = (n_dis / len(either)) if either else 0.0
+        if share > P["disagreement"]["engine_mismatch_share"]:
+            mode = "ENGINE_MISMATCH"
+            alerts.append(f"ENGINE_MISMATCH: disagreement share {share:.3f} > {P['disagreement']['engine_mismatch_share']} "
+                          f"({n_dis} of {len(either)} fixtures); safety-passing picks ship labelled ENGINE_MISMATCH (§11.3)")
+        elif n_dis:
+            alerts.append(f"METHOD_DISAGREEMENT: {n_dis} fixture(s) disagree (share {share:.3f}); engine picks dropped: "
+                          f"{sorted(disagree_ids)}; verifier-only picks: {sorted(verifier_only)}")
+
+    out = []
+    for p, safety, info in per:
+        eid = p.get("eventId")
+        reasons = list(safety)
+        if safety:
+            verdict = "DROP"
+        elif mode == "SAFETY_ONLY":
+            verdict, reasons = "SAFETY_ONLY", ["VERSION_MISMATCH"] + info
+        elif info:
+            verdict, reasons = "SAFETY_ONLY", info
+        elif mode == "ENGINE_MISMATCH":
+            verdict, reasons = "SAFETY_ONLY", ["ENGINE_MISMATCH"] + disagree_ids.get(eid, [])
+        elif eid in disagree_ids:
+            verdict, reasons = "DROP", disagree_ids[eid]
+        else:
+            verdict = "PASS"
+        if safety and info:
+            reasons += info
+        out.append({"eventId": eid, "market": p.get("type_key"), "verdict": verdict, "reasons": reasons})
+
+    drops = [o for o in out if o["verdict"] == "DROP" and not o["reasons"][0].startswith("METHOD_DISAGREE")]
+    if drops:
+        alerts.append(f"SAFETY_DROP: {len(drops)} pick(s) failed §11.2 safety checks: {sorted(str(o['eventId']) for o in drops)}")
+    summary = {"total": len(out), "PASS": 0, "DROP": 0, "SAFETY_ONLY": 0}
+    for o in out:
+        summary[o["verdict"]] += 1
+    all_pass = summary["PASS"] == summary["total"] and not verifier_only and mode == "NORMAL"
+    return {
+        "verifier": "oracle_verify",
+        "METHOD_VERSION": VERIFIER_METHOD_VERSION,
+        "engine_METHOD_VERSION": eng_ver,
+        "NOW": now_iso,
+        "profile": prof["name"],
+        "mode": mode,
+        "disagreement": {"share": share, "threshold": P["disagreement"]["engine_mismatch_share"],
+                         "engine_picks_disagreeing": sorted(disagree_ids), "verifier_only_picks": sorted(verifier_only)},
+        "picks": out,
+        "summary": summary,
+        "alerts": alerts,
+        "all_checks_pass": all_pass,
+    }

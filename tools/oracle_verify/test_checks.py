@@ -1,0 +1,241 @@
+"""Check-level tests for the verifier (spec §11.2–§11.4, D20e)."""
+
+from __future__ import annotations
+
+import copy
+import subprocess
+import sys
+
+import pytest
+
+from tools.oracle_verify import checks
+from tools.oracle_verify.conftest import NOW, SIDECAR
+from tools.oracle_verify.data import REPO_ROOT, market_index
+
+
+def _v(slate, sidecar, P, derived, profile="reference", now=NOW):
+    return checks.verify(slate, sidecar, P, now, profile, derived=derived)
+
+
+def _verdict(v, eid):
+    return [p for p in v["picks"] if p["eventId"] == eid]
+
+
+def _event(sidecar, eid):
+    return next(e for e in sidecar["events"] if e["eventId"] == eid)
+
+
+# --- happy paths --------------------------------------------------------------
+
+def test_myindep_slate_all_checks_pass(ref_slate, sidecar, P, ref_derived):
+    v = _v(ref_slate, sidecar, P, ref_derived)
+    assert v["summary"] == {"total": 75, "PASS": 75, "DROP": 0, "SAFETY_ONLY": 0}, v["picks"][:3]
+    assert v["all_checks_pass"] and v["mode"] == "NORMAL" and v["alerts"] == []
+    assert v["disagreement"]["share"] == 0.0
+
+
+def test_normative_self_slate_all_checks_pass(norm_output, sidecar, P, norm_derived):
+    """The verifier's own §12 normative output (records + slips) verifies clean."""
+    v = _v(norm_output, sidecar, P, norm_derived, profile="normative")
+    assert v["all_checks_pass"], [p for p in v["picks"] if p["verdict"] != "PASS"][:5]
+    assert v["summary"]["PASS"] == len(norm_output["picks"])
+
+
+def test_cli_verify_prints_all_checks_pass(tmp_path, ref_slate):
+    import json
+    s = tmp_path / "slate.json"
+    s.write_text(json.dumps(ref_slate), encoding="utf-8")
+    out = tmp_path / "verdict.json"
+    r = subprocess.run([sys.executable, "-m", "tools.oracle_verify", "--slate", str(s), "--sidecar", str(SIDECAR),
+                        "--now", NOW, "--profile", "reference", "--out", str(out)],
+                       cwd=REPO_ROOT, capture_output=True, text=True, timeout=600)
+    assert r.returncode == 0, r.stderr
+    assert "ALL CHECKS PASS" in r.stdout
+    assert json.loads(out.read_text(encoding="utf-8"))["summary"]["PASS"] == 75
+
+
+# --- §11.2 safety ---------------------------------------------------------------
+
+def test_tampered_odds_dropped(ref_slate, sidecar, P, ref_derived):
+    p = ref_slate["picks"][0]
+    p["odds"] = round(p["odds"] + 0.05, 2)
+    v = _v(ref_slate, sidecar, P, ref_derived)
+    (o,) = _verdict(v, p["eventId"])
+    assert o["verdict"] == "DROP" and any(r.startswith("ODDS_NOT_VERBATIM") for r in o["reasons"])
+    assert not v["all_checks_pass"] and any(a.startswith("SAFETY_DROP") for a in v["alerts"])
+    assert v["summary"]["PASS"] == 74
+
+
+def test_restricted_market_dropped(ref_slate, sidecar, P, ref_derived):
+    for p in ref_slate["picks"]:
+        mk = market_index(_event(sidecar, p["eventId"]))
+        u = (mk.get(("Over/Under", "total=2.5")) or {}).get("Under 2.5")
+        if u:
+            break
+    p.update(cat="Over/Under", side="Under 2.5", type_key="Over/Under Under 2.5", odds=u)
+    v = _v(ref_slate, sidecar, P, ref_derived)
+    (o,) = _verdict(v, p["eventId"])
+    assert o["verdict"] == "DROP" and "RESTRICTED_MARKET" in o["reasons"]
+
+
+@pytest.mark.parametrize("cat,side", [("GG/NG", "No"), ("Home Team Or Over", "Home or Over 2.5 - No"),
+                                      ("Home O/U", "Under 1.5")])
+def test_restricted_labels_detected(P, cat, side):
+    from tools.oracle_verify import method as mt
+    assert mt.is_restricted(cat, side, P)
+
+
+def test_duplicate_fixture_dropped(ref_slate, sidecar, P, ref_derived):
+    ref_slate["picks"].append(copy.deepcopy(ref_slate["picks"][3]))
+    v = _v(ref_slate, sidecar, P, ref_derived)
+    dup = _verdict(v, ref_slate["picks"][3]["eventId"])
+    assert len(dup) == 2 and all(o["verdict"] == "DROP" and "DUPLICATE_FIXTURE" in o["reasons"] for o in dup)
+
+
+def test_edge_arithmetic_and_flags_recomputed(ref_slate, sidecar, P, ref_derived):
+    a, b = ref_slate["picks"][1], ref_slate["picks"][2]
+    a["edge"] += 0.01
+    extra = [n for n in b["applicable"] if n not in b["green"]]
+    b["green"] = b["green"] + extra[:1] if extra else b["green"][:-1]
+    v = _v(ref_slate, sidecar, P, ref_derived)
+    assert any(r.startswith("EDGE_ARITH") for r in _verdict(v, a["eventId"])[0]["reasons"])
+    assert any(r.startswith("GREEN_RECOMPUTE") for r in _verdict(v, b["eventId"])[0]["reasons"])
+
+
+def test_kickoff_too_close_dropped(ref_slate, sidecar, P, ref_derived):
+    p = ref_slate["picks"][0]
+    ko = _event(sidecar, p["eventId"])["kickoff_utc"]
+    from datetime import timedelta
+    from tools.oracle_verify.data import parse_iso
+    now = (parse_iso(ko) - timedelta(minutes=P["kickoff"]["analysis_min_minutes"])).strftime("%Y-%m-%dT%H:%M:%SZ")
+    v = _v(ref_slate, sidecar, P, ref_derived, now=now)
+    assert "KICKOFF_TOO_CLOSE" in _verdict(v, p["eventId"])[0]["reasons"]
+
+
+def _ah_pick(norm_output):
+    for r in norm_output["records"]:
+        if r.get("pick") and r["pick"]["cat"] == "Asian Handicap":
+            return r
+    raise AssertionError("no AH pick on the normative slate")
+
+
+def test_ah_sign_flipped_label_dropped(norm_output, sidecar, P, norm_derived):
+    slate = copy.deepcopy(norm_output)
+    rec = _ah_pick(slate)
+    ba = rec["pick"]["book_as"]
+    flipped = -float(ba["specifier"])
+    ba["specifier"] = "%g" % flipped if flipped != 0 else "1"
+    v = _v(slate, sidecar, P, norm_derived, profile="normative")
+    (o,) = _verdict(v, rec["eventId"])
+    assert o["verdict"] == "DROP" and any(r.startswith("AH_SIGN") for r in o["reasons"])
+
+
+def test_ah_ladder_swapped_fails_sign_proof(norm_output, sidecar, P, norm_derived):
+    """Swap home/away on the sidecar ladder: the §5.4 DNB anchor and monotonicity proofs fail."""
+    slate = copy.deepcopy(norm_output)
+    rec = _ah_pick(slate)
+    sc = copy.deepcopy(sidecar)
+    ev = _event(sc, rec["eventId"])
+    for k, rung in ev["odds"]["ahLadder"].items():
+        rung["home"], rung["away"] = rung["away"], rung["home"]
+    assert checks.ah_sign_proof(_event(sidecar, rec["eventId"]), P) == []
+    v = _v(slate, sc, P, norm_derived, profile="normative")
+    (o,) = _verdict(v, rec["eventId"])
+    assert o["verdict"] == "DROP"
+    assert any(r.startswith("AH_MONOTONIC") for r in o["reasons"])
+    assert any(r.startswith(("AH_DNB_ORDER", "AH_DNB_FAIR", "AH_LABEL_IDENTITY")) for r in o["reasons"])
+
+
+def test_ah_sign_proof_holds_on_whole_sidecar(sidecar, P):
+    """§5.4 on 10-09: 1168/1168 label identities, 123/123 DNB anchors, 812/812 monotone pairs."""
+    fails = {e["eventId"]: checks.ah_sign_proof(e, P) for e in sidecar["events"]}
+    assert {k: v for k, v in fails.items() if v} == {}
+
+
+def test_slip_type_cap_and_limits(norm_output, sidecar, P, norm_derived):
+    slate = copy.deepcopy(norm_output)
+    shdc = [p["eventId"] for p in slate["picks"] if p["type_key"].startswith("2nd Half - Double Chance")]
+    assert len(shdc) > P["caps"]["max_same_market_per_slip"]
+    strong = [p["eventId"] for p in slate["picks"] if p["tier"] == "STRONG"]
+    slate["slips"] = {"ACCA39": shdc, "BANKERS": strong[: P["slips"]["bankers"]["max_legs"] + 1]}
+    v = _v(slate, sidecar, P, norm_derived, profile="normative")
+    cap13 = _verdict(v, shdc[P["caps"]["max_same_market_per_slip"]])[0]
+    assert cap13["verdict"] == "DROP" and any(r.startswith("SLIP_TYPE_CAP(ACCA39") for r in cap13["reasons"])
+    over = _verdict(v, strong[P["slips"]["bankers"]["max_legs"]])[0]
+    assert any(r.startswith("SLIP_OVER_LIMIT(BANKERS") for r in over["reasons"])
+    assert _verdict(v, shdc[0])[0]["verdict"] == "PASS"
+
+
+def test_bound_market(norm_output, sidecar, P, norm_derived):
+    slate = copy.deepcopy(norm_output)
+    picks = [r for r in slate["records"] if r.get("pick") and r["pick"]["cat"] == "Draw No Bet"]
+    good, bad = picks[0], picks[1]
+    slate["bookedLegs"] = [
+        {"eventId": good["eventId"], "sportyMarket": "Draw No Bet", "selectionLabel": good["pick"]["side"]},
+        {"eventId": bad["eventId"], "sportyMarket": "1X2", "selectionLabel": bad["pick"]["side"]},
+    ]
+    v = _v(slate, sidecar, P, norm_derived, profile="normative")
+    assert _verdict(v, good["eventId"])[0]["verdict"] == "PASS"
+    o = _verdict(v, bad["eventId"])[0]
+    assert o["verdict"] == "DROP" and any(r.startswith("WRONG_MARKET_BOUND") for r in o["reasons"])
+
+
+def test_unknown_event_dropped(ref_slate, sidecar, P, ref_derived):
+    ref_slate["picks"][0]["eventId"] = "sr:match:0"
+    v = _v(ref_slate, sidecar, P, ref_derived)
+    assert "UNKNOWN_EVENT" in _verdict(v, "sr:match:0")[0]["reasons"]
+
+
+# --- §11.4 / D20e safeguards ------------------------------------------------------
+
+def test_version_mismatch_safety_only(ref_slate, sidecar, P, ref_derived):
+    ref_slate["METHOD_VERSION"] = "2026-01-01.0"
+    ref_slate["picks"][0]["odds"] += 0.05
+    v = _v(ref_slate, sidecar, P, None)  # no derive needed in safety-only mode
+    assert v["mode"] == "SAFETY_ONLY" and not v["all_checks_pass"]
+    assert any(a.startswith("VERSION_MISMATCH") for a in v["alerts"])
+    assert v["summary"] == {"total": 75, "PASS": 0, "DROP": 1, "SAFETY_ONLY": 74}
+    assert all(o["reasons"][0] == "VERSION_MISMATCH" for o in v["picks"] if o["verdict"] == "SAFETY_ONLY")
+
+
+def test_missing_fields_safety_only(ref_slate, sidecar, P, ref_derived):
+    del ref_slate["picks"][5]["per_family"]
+    v = _v(ref_slate, sidecar, P, ref_derived)
+    (o,) = _verdict(v, ref_slate["picks"][5]["eventId"])
+    assert o["verdict"] == "SAFETY_ONLY" and o["reasons"][0].startswith("MISSING_FIELDS(per_family")
+
+
+def test_single_disagreement_dropped(ref_slate, sidecar, P, ref_derived):
+    """An engine pick that is a valid STRONG market but not the method's best -> DROP + alert."""
+    picks = {p["eventId"]: p for p in ref_slate["picks"]}
+    for r in ref_derived["fixtures"]:
+        if r["eventId"] in picks and r.get("pick"):
+            alt = [c for c in r["cands"] if c["strong"] and c["selectable"] and c["type_key"] != r["pick"]["type_key"]]
+            if alt:
+                c = alt[0]
+                break
+    p = picks[r["eventId"]]
+    p.update(cat=c["cat"], side=c["side"], type_key=c["type_key"], odds=c["odds"], fair=c["fair"], p=c["p"],
+             push=c["push"], edge=c["edge"], tier="STRONG", green=c["green"], opposing=c["opposing"],
+             applicable=c["applicable"], per_family={n: {"p_debiased": x} for n, x in c["p_hat"].items()})
+    v = _v(ref_slate, sidecar, P, ref_derived)
+    (o,) = _verdict(v, p["eventId"])
+    assert o["verdict"] == "DROP" and o["reasons"][0].startswith("METHOD_DISAGREE(market")
+    assert v["mode"] == "NORMAL" and v["summary"]["PASS"] == 74
+    assert any(a.startswith("METHOD_DISAGREEMENT") for a in v["alerts"])
+
+
+def test_engine_mismatch_over_threshold(ref_slate, sidecar, P, ref_derived):
+    ref_slate["picks"] = ref_slate["picks"][:45]  # 30 verifier-only picks: share 30/75 = 0.40 > 0.25
+    v = _v(ref_slate, sidecar, P, ref_derived)
+    assert v["mode"] == "ENGINE_MISMATCH" and v["disagreement"]["share"] == pytest.approx(0.4)
+    assert v["summary"] == {"total": 45, "PASS": 0, "DROP": 0, "SAFETY_ONLY": 45}
+    assert all(o["reasons"][0] == "ENGINE_MISMATCH" for o in v["picks"])
+    assert any(a.startswith("ENGINE_MISMATCH") for a in v["alerts"]) and not v["all_checks_pass"]
+
+
+def test_disagreement_under_threshold_is_not_mismatch(ref_slate, sidecar, P, ref_derived):
+    ref_slate["picks"] = ref_slate["picks"][:70]  # 5 / 75 = 0.067
+    v = _v(ref_slate, sidecar, P, ref_derived)
+    assert v["mode"] == "NORMAL" and v["summary"]["PASS"] == 70
+    assert len(v["disagreement"]["verifier_only_picks"]) == 5 and not v["all_checks_pass"]
