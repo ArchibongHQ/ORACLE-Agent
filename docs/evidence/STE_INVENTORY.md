@@ -28,8 +28,8 @@ The gate fixture is a `2026-10-02` replay report, recorded by
 | Visible text nodes linted | **131,059** |
 | Untagged nodes | **0** |
 | Findings against the ratchet | **111** across 6 rules |
-| Rendered size | 6.2 MB |
-| Committed fixture | 1.28 MB, after removing 0.0 MB of `<script>` payload |
+| Rendered size | 6.1 MB |
+| Committed fixture | 1.26 MB, after removing 0.0 MB of `<script>` payload |
 
 The `<script>` trim is proven lossless by `tools/test_ste_gate_fixture.py`,
 which lints the untrimmed report too and requires identical counts and
