@@ -666,3 +666,21 @@ Same-day ops hardening (not WS work): a cross-process run lock (`.tmp/oracle_acq
 
 > Continue implementing `docs/plans/ORACLE_DIRECTIVE_ALIGNMENT_PLAN_2026-10-07.md` on branch `feature/directive-pattern-first`. **Read §10 (Implementation Status / Session Handoff) of that plan FIRST** — it records what is done (WS0–WS3 with commit hashes `083c5df`, `d4a93f1`, `04d7ed6`, `27ce785`; owner decisions D7–D10 in §2), the verified-green state (`python -m pytest tools -q` 3052 passed with `--basetemp=.tmp\pytest_tmp`; `pnpm turbo run typecheck test build lint` all green), the ordered todo list (§10.4), out-of-scope findings (§10.5: live-env leak ⇒ always verify via `pnpm turbo run test`, no ripgrep, no sub-agent tool, golden excludes 10-07/08), and reference implementations (§10.6: `directive_final.py` + `independent_verify.py` under `%TEMP%\opencode\` — plan wins on conflict). Confirm state with `git status` + `git log --oneline -5` and the §7 verification commands, then start at **WS4: `tools/oracle_engine/signal_families.py`** (F1–F10, P2 independence, k=4 shrink, numeric evidence strings, F7 tie-breaker) + tests, then WS5 → WS6 → WS7 (incl. D10 interactive layer) → WS8 → WS9 + D8/D9 remainders, one conventional commit per WS, running §7 verification after each. Never push `main`.
 
+> **Superseded by §10.8 (2026-10-11).** The kickoff prompt above is kept for history only.
+
+### 10.8 Status table — 2026-10-11 (the directive method is implemented)
+
+The method now lives in `docs/method/ORACLE_METHOD.md` (METHOD_VERSION `2026-10-09.1`) and `contract/method_params.json`. The W-numbers below are the names used from 2026-10-10 onward; the WS-numbers are this plan's original workstreams.
+
+| Plan item | Status | What happened |
+|---|---|---|
+| **WS5** `directive_select.py` (gates, pivot, ranking) | Superseded | Replaced by the 2026-10-09 method, reworked in place. The 10-08 gates and rank key are no longer used. |
+| **WS6** §10 output + §11 self-audit | Done as **W3** | `directive_audit.py` (failing pick becomes NO BET `AUDIT_FAIL(<check>)`) + `noBetFixtures` on the slate. |
+| **WS7** HTML report + caption redesign | In progress as **W6** | Report redesign still being finished. Caption-before-render was done earlier (`d4a93f1`). |
+| **WS8** results tally overhaul | Done as **W7** | Settlement panel (`tools/settlement/directive.py`, `panel.py`) via `tools/settle_daily.py --method`. |
+| **WS9** TS fallback guard, verifier, docs | Reproduction + CI lock done (**W9**); runtime wiring in progress | Reproduction test against the frozen 10-09 reference and CI lock (`tools/test_ci_lock_20261009.py`) are done. TS fallback retired (Python failure = NO-BET card + alert) and verifier-before-booking are being finished. |
+| **D8 remainder** (open enumeration, half-DC de-vig, `bh_*` grading) | Done as **W8** | |
+| **D9 remainder** (match-level Goal Bounds, `sh_draw` contract types) | Done as **W8** | |
+
+Remaining after this table: W6 (report) and the runtime wiring above. Commit history for each workstream is in `git log` on `feature/directive-pattern-first`.
+

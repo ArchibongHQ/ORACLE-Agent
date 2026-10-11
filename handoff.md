@@ -1,4 +1,35 @@
-# NEXT — 2026-10-09: DIRECTIVE ALIGNMENT — WS0–WS4 DONE, WS5 IN FLIGHT · TODAY'S HARNESS-DRIFT INCIDENT CLOSED
+# NEXT — 2026-10-11: DIRECTIVE METHOD IMPLEMENTED (green-flag-first)
+
+**Plain English:** ORACLE now picks, per match, the market that the most independent data families back (a "green flag" = a family rating the bet at least 2 points above the bookmaker's fair price). Edge (our probability minus fair) is a filter, never the ranking driver. Under, BTTS-No and "X or Over N - No" never ship; the engine pivots to the best Asian Handicap line. 39 is a maximum, never a quota. User-facing explanation: `README.md` "How ORACLE picks".
+
+Spec: `docs/method/ORACLE_METHOD.md` (METHOD_VERSION `2026-10-09.1`). Every number: `contract/method_params.json`.
+
+**Done:**
+1. Engine modules in `tools/oracle_engine/`: `source_families.py` (the six data families), `slate_calibration.py` (slate-wide dial tuning and per-market de-bias), `market_scorer.py` (fair prices and probabilities), `directive_select.py` (flags, gates, pivot, ranking, the five slips).
+2. `directive_audit.py` (W3): re-checks every pick; a failing pick becomes NO BET `AUDIT_FAIL(<check>)`; NO BET fixtures listed in `noBetFixtures` on the slate.
+3. Independent verifier `tools/oracle_verify/`: zero imports from the engine, so it is a genuine second reading of the method.
+4. Settlement: `tools/settlement/directive.py` + `panel.py`, run by `python tools/settle_daily.py --method <method_file> ...` (W7 tally: Brier and log-loss of our probability against the market's, per-family hit rates shown as "too few" until n >= 20).
+5. Reproduction test (W9): the engine re-runs the frozen 2026-10-09 reference and must match its output. CI lock: `tools/test_ci_lock_20261009.py` (the engine and the verifier must pick identically on that fixture).
+6. Booking safety: `packages/runtime/src/reprice.ts` (live re-price; drop a leg if odds fell below 0.96 x stale, fell below 1.25, or kickoff is under 10 minutes away; refill from rank).
+
+**In progress (not yet verified complete):**
+- W6: HTML report redesign (`packages/runtime/scripts/render_top39_html.py`).
+- Runtime wiring: TS fallback retired. A Python failure now produces a NO-BET card plus an alert, and the verifier runs before booking.
+
+**Rollback:** `ORACLE_SELECTION_MODE=legacy` (`directive` is the default).
+
+**Commands:**
+1. Engine: `python -m tools.oracle_engine run --date YYYY-MM-DD --sidecar <path> --now <ISO> --out <dir> --analyst off`
+2. Verifier: `python -m tools.oracle_verify --slate <out>/method_<date>.json --sidecar <path> --now <ISO> --profile normative --out <out>/verify_<date>.json`
+3. Settle the previous day's board: `python tools/settle_daily.py --method <out>/method_<date>.json ...`
+
+**Next action:** open `<out>/verify_<date>.json` for the day's run and confirm its last line reads `ALL CHECKS PASS`. Never push `main`.
+
+Status table: `docs/plans/ORACLE_DIRECTIVE_ALIGNMENT_PLAN_2026-10-07.md` §10.8.
+
+---
+
+# (superseded by the 2026-10-11 block above) NEXT — 2026-10-09: DIRECTIVE ALIGNMENT — WS0–WS4 DONE, WS5 IN FLIGHT · TODAY'S HARNESS-DRIFT INCIDENT CLOSED
 
 Plan (implementation-ready, written for an offline coding LLM): `docs/plans/ORACLE_DIRECTIVE_ALIGNMENT_PLAN_2026-10-07.md`.
 **Read its §10 (Implementation Status / Session Handoff) before doing anything** — it records the landed commits (`083c5df` WS3 translation layer + AH ±2.5 ship/settle, `d4a93f1` runtime caption/slipPolicy, `04d7ed6` STE fixture, `27ce785` GBM ground truth, **`03fd1c1` WS4 `signal_families.py` F1–F10 + `test_signal_families.py`**), the verified-green state (pytest tools 3052 passed; turbo typecheck/test/lint/build green), the ordered todo list (§10.4: **WS5 in flight** → WS6 → WS7+D10 → WS8 → WS9 + D8/D9 remainders), out-of-scope findings (§10.5), reference implementations (§10.6), and the next-session kickoff prompt (§10.7).
