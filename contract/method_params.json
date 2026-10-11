@@ -1,6 +1,6 @@
 {
   "_doc": "Single source of ORACLE method parameters, read by BOTH independent Python engines (tools/oracle_engine and tools/oracle_verify). Method specification: docs/method/ORACLE_METHOD.md. Values are the approved 2026-10-09 reference method (session_scripts/myindep.py + myslips.py) and owner decisions D1-D24. Change a value here ONLY with a METHOD_VERSION bump; a version mismatch between engines downgrades the verifier to safety-checks-only (D20e).",
-  "METHOD_VERSION": "2026-10-12.1",
+  "METHOD_VERSION": "2026-10-12.2",
   "flags": {
     "_doc": "D1: a family is a green flag when its p >= fair + green_margin; opposing when p <= fair - oppose_margin.",
     "green_margin": 0.02,
@@ -17,14 +17,19 @@
     "odds_min": 1.25,
     "odds_max": 3.2,
     "candidate_min_applicable": 2,
-    "ev_min": 0.0
+    "ev_min": 0.0,
+    "odds_min_goalrich_over": 1.1,
+    "goalrich_over_markets": ["ou_o1.5", "total_o0.5", "tth_o0.5", "tta_o0.5"],
+    "pick_edge_on": "p_vote"
   },
   "calibration": {
     "_doc": "D3: grid-search (H, rho, S) per run so model slate means of P(home), P(draw), P(over 2.5) match the de-vigged market (least squares). Iteration order is H outer, rho middle, S inner, strict '<' so the FIRST minimum wins (ties resolve by grid order; do not re-sort). Per-market-type slate-mean (p - fair) is subtracted only when n >= debias_min_n; smaller types are not selectable.",
     "H_grid": [1.0, 1.04, 1.08, 1.12, 1.16, 1.2],
     "rho_grid": [-0.05, -0.1, -0.15, -0.2],
     "S_grid": [0.9, 0.95, 1.0, 1.05, 1.1],
-    "debias_min_n": 15
+    "debias_min_n": 15,
+    "kappa_grid": [1.0, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35, 1.4, 1.45, 1.5],
+    "kappa_min_n": 15
   },
   "grid": {
     "_doc": "Score grid is (max_goals+1) x (max_goals+1) (script N=11 cells per side, goals 0..10), Dixon-Coles tau on 0-0/0-1/1-0/1-1, renormalised. push_cap: conditional win prob = win/(1-push) only when push < push_cap, else 0.",
@@ -89,7 +94,8 @@
     "max_picks": 39,
     "max_same_market_per_slip": 12,
     "goal_markets_uncapped": true,
-    "_goal_markets_doc": "Owner 2026-10-12: goal markets (Over/Under Over lines, team-total Overs, Goal Bounds, Both Halves Under 1.5 No) are NOT capped per market type in any slip; only the 39-leg booking-code limit (caps.max_picks) applies."
+    "_goal_markets_doc": "Owner 2026-10-12: goal markets (Over/Under Over lines, team-total Overs, Goal Bounds, Both Halves Under 1.5 No) are NOT capped per market type in any slip; only the 39-leg booking-code limit (caps.max_picks) applies.",
+    "dc12_uncapped": true
   },
   "slips": {
     "_doc": "D19 Bankers: senior men's only (see senior), every applicable family agrees (bankers_require_all_families_agree), p >= p_min, odds <= odds_max, at most max_legs.",
@@ -110,6 +116,67 @@
       "_doc": "§17.3 ACCA39/FULL are reported but only booked when env ORACLE_BOOK_LONG_SHOTS=on.",
       "book_by_default": false,
       "env": "ORACLE_BOOK_LONG_SHOTS"
+    },
+    "_doc18": "§18 (2026-10-12.2): eleven daily booking slips replace the five of §10/§17.3 in the normative profile (reference profile keeps the five). Every slip is booked by default and holds at most caps.max_picks legs (owner: 39 for all). Gate % g = p_vote - fair (vote edge). Slips 3 (OVER15) and 10 (GOALS_FAV) lift the odds floor to low_odds_floor; 3, 9 and 10 need only g >= 0.",
+    "eleven": true,
+    "kinds": [
+      "ELITE",
+      "GOALS_RICH",
+      "OVER15",
+      "AH",
+      "INSURANCE",
+      "MORNING",
+      "EVENING",
+      "LONGSHOTS",
+      "RANDOM",
+      "GOALS_FAV",
+      "DC12"
+    ],
+    "book_all_by_default": true,
+    "max_legs": 39,
+    "low_odds_floor": 1.01,
+    "gate_g_min": 0.03,
+    "elite": {
+      "p_vote_min": 0.7,
+      "g_min": 0.05,
+      "odds_max": 1.65,
+      "min_applicable": 2
+    },
+    "goals_rich": {
+      "over_lines": [2.5, 3.0, 3.5],
+      "team_total_any_line": true
+    },
+    "over15": {
+      "over_lines": [1.5],
+      "asian_over_lines": [2.0],
+      "both_halves_under_1_5_no": true,
+      "g_min": 0.0
+    },
+    "morning": {
+      "start_utc": "10:00",
+      "end_utc": "14:00"
+    },
+    "evening": {
+      "start_utc": "14:00"
+    },
+    "longshots": {
+      "odds_min": 1.6
+    },
+    "random": {
+      "g_min": 0.0,
+      "weight": "fair*(1+green_group_share)",
+      "hash": "sha256",
+      "one_per_fixture": true
+    },
+    "goals_fav": {
+      "lambda_fav_min": 2.0,
+      "lambda_total_min": 2.5,
+      "odds_max_exclusive": 1.2,
+      "g_min": 0.0,
+      "markets": ["ou_o1.5", "tth_o0.5_fav", "total_o0.5"]
+    },
+    "ah": {
+      "uncapped": true
     }
   },
   "senior": {
@@ -302,7 +369,16 @@
     "h2h_fix": false,
     "reserve_pattern": "2026-10-09",
     "shrink_to_market": false,
-    "ah_class": false
+    "ah_class": false,
+    "eleven_slips": false,
+    "dc12": false,
+    "identity_votes": false,
+    "ev_gate_picks": true,
+    "strength_gap": false,
+    "odds_floor_goalrich_over": false,
+    "km_lowest_odds": false,
+    "kf_market_chance": false,
+    "pick_edge_on_vote": false
   },
   "evidence_groups": {
     "_doc": "§16.3 votes are counted per evidence group, not per family. A group is applicable if any member is applicable; GREEN iff every applicable member is green; OPPOSING iff any applicable member is opposing; else NEUTRAL. Context is display-only (§16.2).",
@@ -337,13 +413,16 @@
     "slate_min_n": 15,
     "outcomes_min_n": 1500,
     "b_clamp": [0.3, 1.5],
-    "p_clip": [0.01, 0.99]
+    "p_clip": [0.01, 0.99],
+    "interim_source": "identity",
+    "interim_b": 1.0
   },
   "benter": {
     "_doc": "§16.6 gate/stake probability only (owner waived §1.4 for this use). c = p^a f^b / (p^a f^b + (1-p)^a (1-f)^b) with f = Shin fair. Interim a=b=0.5 until fitted by MLE on settled outcomes (method_state.json) with n >= outcomes_min_n.",
     "alpha_default": 0.5,
     "beta_default": 0.5,
-    "outcomes_min_n": 1500
+    "outcomes_min_n": 1500,
+    "ev_gate_picks": false
   },
   "devig": {
     "_doc": "§16.5 fair price method. shin for 2-way and n-way books; DC/2H-DC fair = sum of the two Shin 1X2 (or 2H 1X2) fair outcomes when that book exists, else sum-2. proportional kept as display (fair_prop).",
@@ -383,5 +462,31 @@
     "w_cap_ah": 0.1,
     "outcomes_min_n": 1500,
     "classes": ["R", "G", "H", "C", "A"]
+  },
+  "dc12": {
+    "_doc": "§18.5 Double Chance 'Home or Away' (full time) draw-risk screen and slip DC12. Each check is evaluable only when its data exists; pass = no evaluable check fails and >= min_evaluable evaluable.",
+    "odds_min_exclusive": 1.25,
+    "g_min": 0.0,
+    "draw_odds_min": 3.6,
+    "total_lambda_min": 2.5,
+    "fair_over25_min": 0.5,
+    "h2h_last_n": 5,
+    "h2h_min_meetings": 3,
+    "h2h_draws_max": 1,
+    "recent_draws_max": 1,
+    "favourite_fair_min": 0.5,
+    "min_evaluable": 3,
+    "uncapped": true
+  },
+  "evidence_groups_extra": {
+    "Draw": {
+      "applies_to": "DC12 only",
+      "counts_in_group_tallies": true
+    }
+  },
+  "rank19": {
+    "_doc": "§19.2/19.6",
+    "km": ["grn", "goal_pref", "-odds", "share", "edge_vote", "p_vote"],
+    "kf": ["grn", "share", "priority", "fair", "edge_vote", "p_vote", "dq"]
   }
 }

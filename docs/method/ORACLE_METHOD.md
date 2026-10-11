@@ -1,6 +1,6 @@
 # ORACLE Method Specification
 
-**METHOD_VERSION:** `2026-10-12.1` (§1–§15 = 2026-10-09.1 base; §16 = 2026-10-11.1; §17 = 2026-10-12.1) (must equal `METHOD_VERSION` in `contract/method_params.json`)
+**METHOD_VERSION:** `2026-10-12.2` (§1–§15 = 2026-10-09.1 base; §16 = 2026-10-11.1; §17 = 2026-10-12.1; §18 = 2026-10-12.2) (must equal `METHOD_VERSION` in `contract/method_params.json`)
 **Status:** normative. The analysis engine (`tools/oracle_engine`) and the verification engine (`tools/oracle_verify`) are each implemented from this document and `contract/method_params.json` alone. They MUST NOT share code (D20).
 **Reference run:** `docs/evidence/directive/2026-10-09/` (frozen per D22). The reference script is `session_scripts/myindep.py`, the reference output is `session_outputs/myindep.json`, and the slip builder is `session_scripts/myslips.py`.
 **Approved decisions:** D1–D24 in the 2026-10-09 plan ("Approved decisions"). Where the reference script and an approved decision differ, the decision is normative here and the difference is listed in §13.
@@ -1143,3 +1143,80 @@ Nightly settlement adds hit rate and realised edge by number of green groups (0�
 
 ### 17.5 What stays
 Flags, groups, restricted markets, AH pivot, caps, Shin fair, Benter `c` blend, recalibration (§16.4) for votes, all D1–D24 not mentioned above.
+
+---
+
+## §18 Eleven daily booking slips (METHOD_VERSION 2026-10-12.2; owner-approved 2026-10-12)
+
+Supersedes §10.1–§10.6 and §17.3 for the normative profile: the five old slips (BANKERS, GOALS, GOALRICH, ACCA39, FULL) are replaced by the eleven below. All eleven are booked by default (one code each, ≤ `caps.max_picks` = 39 legs). Reference profile unchanged.
+
+### 18.1 Candidate pool and shared rules
+- **Pool** = every scored candidate of every analysed fixture (not only the fixture's single pick) with: not restricted (§8.1), `selectable`, kickoff more than `kickoff.analysis_min_minutes` away, `|p_vote − fair| ≤ gates.veto_abs_gap`, and odds within `[gates.odds_min, gates.odds_max]` (1.25 – 3.2) — **except slips 3 and 10**, whose lower odds bound is `slips10.low_odds_floor` (1.01).
+- **Gate %** `g = p_vote − fair` (the vote edge, §17.1). A leg *passes the gate* when `g ≥ gates.edge_min` (0.03). No EV gate and no Benter `c` test apply to slip legs (the §16.6 EV gate still applies to single picks and stakes). Slips 3, 9 and 10 require only `g ≥ 0`.
+- **One leg per fixture per slip.** Within a slip, if several candidates of one fixture qualify, the one ranked first by that slip's rank key is used. Fixtures may appear in several slips.
+- **Leg cap** `caps.max_picks` (39) per slip, and `caps.max_same_market_per_slip` (12) legs of one cap type per slip (§9.4) except slips 3 and 10 and the AH slip (4) (single-market-family by definition; owner 2026-10-12: the AH slip fills up to 39), **all goal markets** (owner 2026-10-12: "do not cap goals markets" — `caps.goal_markets_uncapped`), and the market Double Chance "Home or Away" (full time), which is exempt in every slip. **Exempt legs are outside the count:** they neither are blocked by nor use up the 12 of any cap type they share (e.g. "Home or Away" legs do not consume the full-time Double Chance budget of "Home or Draw" / "Draw or Away" legs). Cap walk: walk the ranked list, skip a non-exempt leg whose type already holds 12, stop at 39 legs. Fewer legs (or none) when fewer qualify; a slip with 0 legs gets no code.
+- **Common tie-break chain** `T` (used where a slip says "then T"): green-group count ↓, odds ↑, league priority (goal-rich tier A before B before none, senior before thin) ↓, `g` ↓, `ev` ↓ (display EV, `p_val·odds − 1`), tier (STRONG before SUPPORTED) ↓, then eventId ↑ for determinism.
+- **Goal-rich** = §9.5 (tier A by leagueId, or tier B by slate mean).
+- **Goal markets** = Over/Under *Over* lines and Home/Away team-total *Over* lines (the Under side is restricted).
+
+### 18.2 The eleven slips (key — rule — rank)
+1. **ELITE** ("Elite Gate"): every applicable evidence group green, 0 opposing, ≥ 2 applicable groups, `p_vote ≥ 0.70`, `g ≥ 0.05`, odds ≤ 1.65. Rank: odds ↑, then `g` ↓, then T.
+2. **GOALS_RICH**: goal markets in goal-rich fixtures with Over line ∈ {2.5, 3.0, 3.5} (full-time total) or team-total Over (Home/Away, any offered line); gate passes. Rank: T.
+3. **OVER15**: goal-rich fixtures; markets Over 1.5 (FT), Asian Over 2.0 (FT) or "Both Halves Under 1.5 – No"; odds floor 1.01; `g ≥ 0`. Rank: T.
+4. **AH**: Asian Handicap rungs (any line, both sides, §8.2 ladder); gate passes. Rank: `g` ↓, odds ↑.
+5. **INSURANCE**: markets 2nd-Half Double Chance, 2nd-Half DNB, 2nd-Half 1X2 (Draw), Both Halves Under 1.5 – No, "Home/Away/Draw or Over N" (Yes side), Double Chance, Draw No Bet, 1X2; gate passes. Rank: odds ↑, then `g` ↓.
+6. **MORNING**: kickoff ≥ 10:00 UTC and < 14:00 UTC; any non-restricted market; gate passes. Rank: `g` ↓, then T.
+7. **EVENING**: kickoff ≥ 14:00 UTC; any non-restricted market; gate passes. Rank: `g` ↓, then T.
+8. **LONGSHOTS**: odds ≥ 1.60 (≤ `gates.odds_max`); gate passes. Rank: `g` ↓, then T.
+9. **RANDOM**: `g ≥ 0`. Weighted random choice, one leg per fixture, ≤ 39 legs. Weight `w = fair · (1 + green_group_share)` (favourites and bookmaker agreement weigh more). Deterministic draw: for each candidate `u = int(sha256(f"{date}|{eventId}|{type_key}").hexdigest()[:13], 16) / 16**13` (clip to [1e-12, 1−1e-12]); key `= ln(u)/w`; per fixture keep the candidate with the largest key; take the 39 fixtures with the largest keys.
+10. **GOALS_FAV**: fixtures where the favourite's expected goals `λ_fav > 2.0` or the total expected goals `λ_h + λ_a > 2.5` (λ = mean of the applicable families' calibrated λ; favourite = the side with the larger λ); markets Over 1.5 (FT), Home Over 0.5, Away Over 0.5 (the favourite's team-total only), Total Over 0.5; odds `< 1.20` and ≥ 1.01; `g ≥ 0`. Rank: T.
+
+11. **DC12** ("12 Double Chance Home or Away"): full-time Double Chance "Home or Away" candidates with odds `> 1.25` (and `≤ gates.odds_max`), `g ≥ 0`, that pass the §18.5 draw-risk screen. Rank: market fair draw probability ↑ (lowest draw chance first), then T. ≤ 39 legs. **No per-market-type cap** applies to this market in any slip (§18.1 cap exemption), only the 39-leg limit.
+
+### 18.3 Booking rules specific to slips 3 and 10
+`booking.odds_min` (1.25) does not apply to slips OVER15 and GOALS_FAV (floor 1.01); the live checks still drop a leg whose live price fell below `booking.reprice_min_ratio` × stale or that kicks off in < 10 min. The §16.11 live *value* re-check for every slip uses that slip's own gate (`p_vote − fair_live ≥` the slip's gate; none for slips 3, 9, 10 beyond `≥ 0`), not the EV gate.
+
+### 18.4 Output and settlement
+`method_<date>.json.slips` has the eleven keys above; `slips_meta[KIND]` = {`max_legs`, `legs`, `fair_joint` (Π fair), `p_joint` (Π p_val), `total_odds`, `description`}. Settlement settles all eleven slips, and the nightly table "slip → n days, hit rate, average legs, market-fair joint chance" lets the owner see which slips earn their place.
+
+### 18.5 Draw-risk screen for Double Chance "Home or Away" (DC12) and its evidence group
+Computed for every full-time DC12 candidate (not 2nd-half). Each check is **evaluable** only when its data exists, and then returns pass/fail:
+- **C1 draw odds:** the 1X2 Draw price of the fixture `≥ P.dc12.draw_odds_min` (3.60) (market draw probability ≤ 1/3.6).
+- **C2 high scoring:** total expected goals `λ_h + λ_a > P.dc12.total_lambda_min` (2.5) (mean of the applicable families' calibrated λ), or the market's fair Over 2.5 probability ≥ 0.50.
+- **C3 H2H draws:** among the last `P.dc12.h2h_last_n` (5) meetings within the H2H window (§3.6; needs ≥ `families.h2h_min_meetings` meetings), draws ≤ `P.dc12.h2h_draws_max` (1).
+- **C4 recent draws:** each team's draws in its last `families.recent_n` (5) matches ≤ `P.dc12.recent_draws_max` (1) (needs ≥ `minimums.recent_records_min` records).
+- **C5 clear favourite:** `max(fair_home, fair_away) ≥ P.dc12.favourite_fair_min` (0.50), using the 1X2 Shin fair.
+The screen **passes** when no evaluable check fails and at least `P.dc12.min_evaluable` (3) checks are evaluable. Report `{checks: {C1..C5: pass|fail|na}, score, passed}` on the candidate (`dc12_screen`).
+**Evidence group "Draw"** (applicable only to DC12 candidates): GREEN iff the screen passes, OPPOSING iff any evaluable check among C1–C4 fails, else NEUTRAL; it counts in the §16.3 group tallies for DC12 candidates only. Motivation / cup-knockout / relegation / dead-rubber context is **not** modelled in this version (no match-stage data); noted as future work.
+
+---
+
+## §19 Selection-bias corrections (METHOD_VERSION 2026-10-12.2; owner-approved 2026-10-12 after the audit `docs/audit/2026-10-12_engine_report_audit.md`)
+
+Normative profile only. The reference profile keeps its 2026-10-09 behaviour (switches `reference_profile.identity_votes`, `ev_gate_picks`, `strength_gap`, `odds_floor_goalrich_over`, `km_lowest_odds`, `kf_market_chance` all false-valued as in the params). Evidence: the §16.4 recalibration pulled every vote toward 50% (b ≈ 0.66 on 10-11) while the market price was untouched, so long-odds sides looked like value and short-odds sides like over-priced; 53% of picks were at odds ≥ 2.0 and Over 1.5 failed 135 of 140 times.
+
+### 19.1 Votes use the model's own probabilities (audit proposal 1)
+Interim source for the §16.4 recalibration is **identity**: `b_k = 1`, `a_k = 0` for every class until `method_state.json` holds an outcomes fit with n ≥ `P.recalibration.outcomes_min_n` for that class (then the fitted `b_k`, clamped to `b_clamp`, applies as in §16.4). `p_vote` (§17.1) is therefore the model's probability after the (H, ρ, S, κ) slate calibration (§6.3, §19.4) with no logit pull. Everything else in §16.4 (symmetric, p_clip, stamping) is unchanged; stamp source `"identity"`. The §17 shrink to market for `p_val` is unchanged.
+
+### 19.2 Within-fixture choice: flags, goal preference, lowest odds (audit proposals 2 and 11)
+Replace `K_m` (§8.2) in the normative profile by
+`K_m(c) = (|grn|, gp, −odds, |grn|/|app|, edge_vote, p_vote)`, compared descending, ties by canonical order (§4.8, earlier wins), where `gp = 1` when the fixture is goal-rich (§9.5) and `c` is a goal market (§18.1) and `gp = 0` otherwise; `−odds` means the lowest decimal odds ranks first; `edge_vote = p_vote − fair`. The closest candidate (§8.3), the pivot choices (§8.2 step 3), Goals/Goal-rich slips (when a per-fixture choice is needed) and every other use of `K_m` use this key.
+
+### 19.3 EV gate off for picks (audit proposal 3)
+`P.benter.ev_gate_picks = false` in the normative profile: the §16.6 EV gate (`EV_gate ≥ ev_min`) is **not** a pass/fail test for single picks or slips; `c` and `ev_gate` are still computed and displayed, and `EV_NEGATIVE` is dropped from `why_rejected` and the NO BET census. The gate stays mandatory for **staking** (`tools/staking/plan.py` already requires `ev_gate ≥ ev_min`); it also stays the live re-price value test for staked singles only. When a Benter fit with n ≥ `P.benter.outcomes_min_n` exists in `method_state.json`, set `ev_gate_picks` true again (a params change, version bump).
+
+### 19.4 Strength-gap factor κ (audit proposal 8)
+The goal model compresses the gap between the teams, so favourites look too weak and underdog "+" lines too strong (plus-line sides rated 4.6 pts high, won 5.5 pts below the market). Normative profile, after each family's (λ_h, λ_a) is built (§3) and before the score grid: `T = λ_h + λ_a`, `r = ln(λ_h / λ_a)`, `r' = κ·r`, `λ_h' = T / (1 + e^(−r'))`, `λ_a' = T − λ_h'` (total goals unchanged, only the split widens; κ = 1 is the identity). κ is a slate constant:
+1. Fit (H, ρ, S) per §6.3 with κ = 1.
+2. For each κ in `P.calibration.kappa_grid` (ascending, default 1.00, 1.05, …, 1.50), build the combined model P(Home) and P(Away) for every fixture that has a 1X2 book and compute `D_model(κ) = mean_f |P_model(Home) − P_model(Away)|`; `D_mkt = mean_f |fair_Home − fair_Away|` (Shin fair, §16.5). Choose κ minimising `|D_model(κ) − D_mkt|`, strict `<` so the **first** minimum wins.
+3. Refit (H, ρ, S) once more with that κ (same grids, same order). Stamp `{H, rho, S, kappa}`.
+Fewer than `P.calibration.kappa_min_n` (15) fixtures with a 1X2 book: κ = 1. Reference profile: κ ≡ 1.
+
+### 19.5 Over 1.5 / Over 0.5 odds floor in goal-rich fixtures (audit proposal 10)
+For the single-pick candidate pool (§2/§7 odds window) the lower odds bound is `P.gates.odds_min_goalrich_over` (1.10) instead of `gates.odds_min` (1.25) for the full-time total Over 1.5, and total / home / away Over 0.5, in goal-rich fixtures only. All other markets and fixtures keep 1.25. Booking (§16.11/§18.3): such a leg is not dropped by `booking.odds_min` while live odds ≥ the same 1.10 floor. The edge gate (`g ≥ gates.edge_min`) still applies.
+
+### 19.6 Cross-fixture rank key (audit proposal 4)
+Normative `K_f = (|grn|, |grn|/|app|, priority, fair, edge_vote, p_vote, DQ)`, all descending: after flags, agreement share and priority, the **market's chance** (`fair`, higher first) ranks ahead of edge. Edge remains a filter, never the lead ranker. Slips with their own rank keys (§18.2) are unaffected except through ties (T chain unchanged).
+
+### 19.7 Pick edge and probability floor use the vote probability (owner decision 2026-10-12)
+The shrunk value probability made the single board nearly empty (0 picks on 10-09, 1 on 10-11 with w ≤ 0.15). In the normative profile the single-pick gates use `p_vote` (the model's own probability, §19.1), like the slips: **edge gate** `p_vote − fair ≥ gates.edge_min` and **probability floor** `p_vote ≥ gates.p_min`; the veto already uses `p_vote`. `p_val` (§17.1) is retained for **stakes** (Benter `c`, `ev_gate` and the flat/Kelly stake plan, which still require `ev_gate ≥ ev_min` per §19.3), EV display and the report's "trust in our numbers" line; the reported `edge` of a pick is `p_vote − fair` and `edge_val = p_val − fair` is shown separately. `P.gates.pick_edge_on = "p_vote"`; reference profile `pick_edge_on_vote: false` keeps its behaviour (reference profile has no shrink at all).
