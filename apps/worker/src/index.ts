@@ -30,6 +30,7 @@ import {
   acquireDailyJob,
   awaitAcquireDailyJobOrTimeout,
   closingOddsSweepJob,
+  learningLoopJob,
   runCatalogDiffRefresh,
   runWeeklyKaggleRefresh,
   sendDailyFixtureReport,
@@ -37,6 +38,7 @@ import {
 import { runDailyBatch } from "./dailyBatch.js";
 import { printEffectiveConfig } from "./effectiveConfig.js";
 import { runGoalsBatch } from "./goalsAccumulator.js";
+import { LEARNING_LOOP_CRON, LEARNING_LOOP_NAME } from "./learningLoop.js";
 import { resolveYesterdayFixtures } from "./resolveYesterday.js";
 import { isStatsGapFillFreshForToday, runStatsGapFill } from "./statsGapFill.js";
 // [Audit 2026] BatchTriggerPolicy extraction (deferred item #8) — the shared
@@ -1019,6 +1021,14 @@ if (!IS_ONE_SHOT) {
   // the hourly/10-min jobs above. Restart-safe: re-derives "who's due" from
   // storage every tick rather than tracking any in-memory per-fixture timer.
   cron.schedule("*/5 * * * *", () => logJob("closing-odds-sweep", closingOddsSweepJob), {
+    timezone: WAT_TZ,
+  });
+
+  // 9b. Learning loop — nightly settle (every analysed fixture's candidates -> outcomes.jsonl)
+  // then refit contract/method_state.json. [2026-10-11 L16] The closing-odds capture it needs
+  // rides the 5-min sweep above (ORACLE_CLOSING_ODDS); this is the nightly half
+  // (ORACLE_LEARNING_LOOP, default on). Schedule/name constants: learningLoop.ts.
+  cron.schedule(LEARNING_LOOP_CRON, () => logJob(LEARNING_LOOP_NAME, learningLoopJob), {
     timezone: WAT_TZ,
   });
 

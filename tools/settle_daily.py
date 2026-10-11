@@ -1382,6 +1382,34 @@ def _append_ledger(led: Path, new_rows: list[dict]) -> tuple[int, int]:
     return len(new_rows), replaced
 
 
+def _run_learning(args: Any, method: dict, date: str, srcs: dict) -> int:
+    """[L16] All-fixture outcome rows -> learning dataset (see tools/settlement/learning.py)."""
+    from tools.settlement import closing_odds as co  # noqa: PLC0415
+    from tools.settlement import learning  # noqa: PLC0415
+
+    cdir = Path(args.closing_dir) if args.closing_dir else co.DEFAULT_OUT_DIR
+    rows, summ = learning.build_rows(
+        method, date,
+        sidecar=srcs["sidecar"], gismo=srcs["gismo"], recorded=srcs["recorded"],
+        closing_rows=co.read_rows(cdir / f"{date}.jsonl"),
+        legacy_snapshots=srcs["closing_snapshots"],
+    )
+    dest = Path(args.outcomes_out) if args.outcomes_out else learning.OUTCOMES_PATH
+    if args.dry_run:
+        print(f"[settle] dry-run: would upsert {len(rows)} outcome rows -> {dest}")
+    else:
+        ins, rep = learning.upsert_rows(rows, dest)
+        print(f"[settle] learning -> {dest} (+{ins} new, {rep} replaced)")
+    if not args.quiet:
+        print(f"[settle] learning {date}: {summ['fixtures']} fixtures, {summ['candidates']} candidates, "
+              f"{summ['rows']} rows ({summ['graded']} graded 1/0), no-result skipped "
+              f"{summ['skipped_no_result']}, closing odds on {summ['closing']}, CLV on {summ['clv']}")
+        allrows = rows if args.dry_run else learning.load_outcomes(dest)
+        print("[settle] " + panel.weekly_headline(learning.panel_rows(allrows))["line"])
+        print("[settle] CLV all candidates: " + json.dumps(panel.clv_block(allrows)))
+    return 0
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--date", default=None,
@@ -1408,6 +1436,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--out", default=None, help="write the report JSON here (opt-in)")
     ap.add_argument("--ledger-out", default=None,
                     help="append the ledger rows here (opt-in, named path only)")
+    ap.add_argument("--learning", action="store_true",
+                    help="[L16, --method only] ALSO grade EVERY scored candidate of EVERY analysed "
+                         "fixture (not just picks) and upsert them into the learning dataset "
+                         "(.tmp/learning/outcomes.jsonl) with closing odds + CLV; --dry-run writes nothing")
+    ap.add_argument("--outcomes-out", default=None,
+                    help="[--learning] dataset path (default .tmp/learning/outcomes.jsonl)")
+    ap.add_argument("--closing-dir", default=None,
+                    help="[--learning] closing-odds capture dir (default .tmp/closing_odds)")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
 
@@ -1475,6 +1511,14 @@ def main(argv: Optional[list[str]] = None) -> int:
         report = settle_method(payload, date, history_rows=history, booking=booking, **srcs)
     else:
         report = settle_payload(payload, date, **srcs)
+
+    if args.learning:
+        if not args.method:
+            print("[settle] --learning needs --method", file=sys.stderr)
+            return 1
+        rc = _run_learning(args, payload, date, srcs)
+        if rc:
+            return rc
 
     if args.out:
         out = Path(args.out)

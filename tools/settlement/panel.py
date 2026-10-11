@@ -45,6 +45,9 @@ _SETTLED = ("W", "L", "P", "V", "U")
 
 SOURCE_FAMILIES: tuple[str, ...] = ("Season", "Recent5", "xG(real)", "H2H", "Table", "Context")
 
+#: Window of the weekly headline (Brier skill + CLV).
+HEADLINE_DAYS = 7
+
 
 def _f(v: Any) -> Optional[float]:
     if isinstance(v, bool) or v is None:
@@ -249,6 +252,80 @@ def caption_line(board_rows: list[dict], slips: list[dict], label: str = "Yester
     return f"{label}: " + "; ".join(parts)
 
 
+def clv_block(rows: Iterable[dict]) -> dict:
+    """Closing-line value, the headline edge measure (spec §16.10): `clv = odds / closing_odds - 1`.
+
+    A row's own `clv` is used when present, else recomputed from `odds` / `closing_odds`; a row
+    with no closing price is COUNTED in `rows` but not averaged (missing is not zero), and a
+    `clv_suspect` row (uncorroborated closing quote) is excluded. The result letter does not
+    matter: CLV is known before the score is.
+
+        mean_clv       = mean( odds / closing - 1 )
+        pct_beating    = share of measured rows with clv > 0   (we beat the close)
+    """
+    vals: list[float] = []
+    n_rows = 0
+    for r in rows:
+        n_rows += 1
+        if r.get("clv_suspect"):
+            continue
+        v = _f(r.get("clv"))
+        if v is None:
+            o, c = _f(r.get("odds") if r.get("odds") is not None else r.get("odds_publish")), _f(r.get("closing_odds"))
+            v = (o / c - 1.0) if (o and c and o > 0 and c > 1.0) else None
+        if v is not None:
+            vals.append(v)
+    n = len(vals)
+    return {
+        "rows": n_rows,
+        "n": n,
+        "mean_clv": _r(_mean(vals)),
+        "mean_clv_pct": _r(100.0 * _mean(vals), 3) if vals else None,
+        "pct_beating_close": _r(100.0 * sum(1 for v in vals if v > 0) / n, 2) if n else None,
+    }
+
+
+def weekly_headline(rows: list[dict], days: int = HEADLINE_DAYS) -> dict:
+    """The weekly headline: CLV (mean, % beating the close) BESIDE Brier skill vs the market.
+
+    The window is the last `days` calendar days ending at the newest row `date`
+    (`YYYY-MM-DD`); rows without a date are skipped."""
+    from datetime import date as _date, timedelta  # noqa: PLC0415
+
+    ds = []
+    for r in rows:
+        try:
+            ds.append(_date.fromisoformat(str(r.get("date"))[:10]))
+        except ValueError:
+            continue
+    if not ds:
+        return {"window_days": days, "from": None, "to": None, "clv": clv_block([]),
+                "brier_skill": None, "brier_n": 0, "line": "No dated rows yet - no weekly headline."}
+    end = max(ds)
+    start = end - timedelta(days=days - 1)
+    win = []
+    for r in rows:
+        try:
+            d = _date.fromisoformat(str(r.get("date"))[:10])
+        except ValueError:
+            continue
+        if start <= d <= end:
+            win.append(r)
+    cb = clv_block(win)
+    cal = calibration_block(win)
+    skill = cal.get("brier_skill")
+    clv_txt = (
+        f"CLV {cb['mean_clv_pct']:+.2f}% mean, {cb['pct_beating_close']:.0f}% beat the close (n={cb['n']})"
+        if cb["n"] else "CLV n/a (no closing prices)"
+    )
+    sk_txt = f"Brier skill {skill:+.3f} vs market (n={cal['n']})" if skill is not None else "Brier skill n/a"
+    return {
+        "window_days": days, "from": start.isoformat(), "to": end.isoformat(), "clv": cb,
+        "brier_skill": skill, "brier_n": cal["n"],
+        "line": f"Week {start.isoformat()}..{end.isoformat()}: {clv_txt}; {sk_txt}",
+    }
+
+
 def build_panel(rows: list[dict], board_rows: Optional[list[dict]] = None) -> dict:
     """The panel for one population of ledger rows (`board_rows`: the delivered subset)."""
     out = {
@@ -260,6 +337,8 @@ def build_panel(rows: list[dict], board_rows: Optional[list[dict]] = None) -> di
     if board_rows is not None:
         out["board"] = calibration_block(board_rows)
     out["summary_line"] = summary_line(out["all"])
+    out["clv"] = clv_block(rows)
+    out["weekly"] = weekly_headline(rows)
     return out
 
 

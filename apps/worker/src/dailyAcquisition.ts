@@ -51,6 +51,7 @@ import {
   selectDueFixtures,
   selectDueSharpFixtures,
 } from "./closingOddsSweep.js";
+import { type LoopDeps, runLearningLoop, runMethodClosingCapture } from "./learningLoop.js";
 import { refreshClvLedgerFromArtifacts } from "./oracleBetCandidates.js";
 import { acquireRunLock, releaseRunLock } from "./runLock.js";
 import {
@@ -65,6 +66,7 @@ import {
   readFixtureReportState,
   runPythonScript,
   watDateString,
+  watYesterdayString,
   writeHeartbeat,
 } from "./workerUtils.js";
 import { formatXgCoverageNote } from "./xgCoverageNote.js";
@@ -1518,7 +1520,7 @@ function sharpCandidatesFromSweep(candidates: SweepCandidate[]): SharpSweepCandi
  *  below have a chance to early-return, so a fixture with nothing new for
  *  the SportyBet snapshot (already captured, no eventId, etc.) still gets a
  *  sharp-close attempt. */
-export async function closingOddsSweepJob(): Promise<void> {
+async function legacyClosingOddsSweep(): Promise<void> {
   const storage = new MemoryAdapter(STORE_PATH);
   const today = watDateString();
 
@@ -1611,4 +1613,43 @@ export async function closingOddsSweepJob(): Promise<void> {
   // see them: rebuild today's ledger so matched/meanCLV reflect post-report
   // captures instead of the one-shot 08:55 write that predated every window.
   await refreshClvLedgerFromArtifacts(today);
+}
+
+// ── [2026-10-11 L16] learning data loop (spec §16.9-§16.10) ─────────────────
+// Logic + flags live in learningLoop.ts (unit-tested, dependency-free); this is the wiring.
+function learningDeps(): LoopDeps {
+  return {
+    root: ROOT,
+    python: PYTHON_BIN,
+    env: { ...env, ...process.env },
+    runPython: (python, script, args, opts) => runPythonScript(python, script, args, opts),
+  };
+}
+
+/** The closing-odds sweep tick: the legacy T-30m parsed-market snapshot (unchanged) PLUS the
+ *  capture of every scored candidate's booked-outcome price for fixtures kicking off within 20
+ *  min (ORACLE_CLOSING_ODDS, default on). One cron slot, one job: the capture runs in `finally`
+ *  so the legacy sweep's early returns can never skip it, and it never throws. */
+export async function closingOddsSweepJob(): Promise<void> {
+  try {
+    await legacyClosingOddsSweep();
+  } finally {
+    try {
+      await runMethodClosingCapture(watDateString(), learningDeps());
+    } catch (err) {
+      process.stderr.write(
+        `[closing-odds] method capture error — ${err instanceof Error ? err.message : String(err)}\n`
+      );
+    }
+  }
+}
+
+/** Nightly: settle EVERY analysed fixture's candidates for yesterday (and the day before, to
+ *  pick up late results/closes) into .tmp/learning/outcomes.jsonl, then refit
+ *  contract/method_state.json. Flag ORACLE_LEARNING_LOOP (default on). */
+export async function learningLoopJob(): Promise<void> {
+  const now = new Date();
+  const dayBefore = watYesterdayString(new Date(now.getTime() - 86_400_000));
+  const status = await runLearningLoop([watYesterdayString(now), dayBefore], learningDeps());
+  process.stdout.write(`[learning] nightly loop: ${status}\n`);
 }
