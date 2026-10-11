@@ -58,7 +58,7 @@ const UNDER_WITH_LINE = /\bunder\s*-?\d/i;
 // "Both Halves Under X.5 - No" = at least one half reaches the line: an
 // Over-type claim, so it is NOT an Under leg. Pinned to the 1.5 line: only
 // that market is on the owner's list; 0.5 / 2.5 stay Under.
-const BOTH_HALVES_UNDER_NO = /^\s*both halves under\s*1\.5\s*-\s*no\s*$/i;
+const BOTH_HALVES_UNDER_NO = /^\s*both halves under\s*1\.5\s*-?\s*no\s*$/i;
 
 /** True when a raw outcome-description string contains a standalone "Under"
  *  attached to a numeric line — covers plain totals ("Under 2.5"), combo

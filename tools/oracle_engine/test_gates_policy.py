@@ -434,3 +434,12 @@ def test_o3_sample_uses_real_recent_match_details(golden_events):
     expect = sum(1 for m in away if m["ga"] == 0) / len(away)
     assert gp.away_clean_sheet_rate(ev) == expect
     assert gp.away_clean_sheet_rate({"stats": {"recentMatches": {"away": away}}}) is None  # old key is dead
+
+
+def test_both_halves_under_no_label_accepts_dashless_board_spelling():
+    """The board writes "Both Halves Under 1.5 No" (no dash); it must not count as an Under."""
+    from tools.oracle_engine.gates_policy import _BH_UNDER_NO_LABEL
+    assert _BH_UNDER_NO_LABEL.search("Both Halves Under 1.5 No")
+    assert _BH_UNDER_NO_LABEL.search("Both Halves Under 1.5 - No")
+    assert not _BH_UNDER_NO_LABEL.search("Both Halves Under 2.5 No")
+    assert not _BH_UNDER_NO_LABEL.search("Both Halves Under 1.5 Yes")

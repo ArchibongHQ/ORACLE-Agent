@@ -123,7 +123,7 @@ _UNDER_DESC = re.compile(r"\bunder\s*-?\d", re.IGNORECASE)  # safety/underBan.ts
 
 # "Both Halves Under 1.5 - No" is an Over-type claim; pinned to the 1.5 line (only that market is on the owner's list)
 _BH_UNDER_NO = re.compile(r"^bh_under15_no$")
-_BH_UNDER_NO_LABEL = re.compile(r"^\s*both halves under\s*1\.5\s*-\s*no\s*$", re.I)
+_BH_UNDER_NO_LABEL = re.compile(r"^\s*both halves under\s*1\.5\s*-?\s*no\s*$", re.I)
 
 
 def is_under_goals(market_type: str | None) -> bool:

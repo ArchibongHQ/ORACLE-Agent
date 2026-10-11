@@ -31,7 +31,7 @@ manifest being updated):
 - anchor:              1b2452b6c650e964
 - evidence:            7b45775141fc38a5
 - gates_protocol:     914eb055424211ac
-- gates_policy:       2b97c2a41cad8969
+- gates_policy:       599be14d1c4aaa0e
 - pivot:              3496133aaffb4eac
 - selection:          e7af7310b2227ac9
 - staking:            0f6d270bfa4cbe8d
@@ -805,3 +805,4 @@ Changelog (post-merge edits reflected above):
     totals push, dualKey shadow wiring, calibration report-only.
 
 - 2026-10-11 (orchestrator): `audit.py` 73bd2f7d28c27f34 — the board audit's label Under check now exempts "Both Halves Under 1.5 - No" (an Over-type claim; it had quarantined 4 STRONG picks on 10-09). `slate_calibration.py` — §16.4 recalibration fit made symmetric (a ≡ 0) so recalibrated complements sum to 1 (Over L + Under L had come to ≈1.031).
+- 2026-10-11 (orchestrator): `gates_policy.py` 599be14d1c4aaa0e — Both Halves Under 1.5 No label match accepts the board's dash-less spelling (it quarantined 3 STRONG picks in the 10-11 dry run).
