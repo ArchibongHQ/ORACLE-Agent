@@ -168,7 +168,10 @@ def test_ah_sign_proof_holds_on_whole_sidecar(sidecar, P):
 
 def test_slip_type_cap_and_limits(norm_output, sidecar, P, norm_derived):
     slate = copy.deepcopy(norm_output)
-    shdc = [p["eventId"] for p in slate["picks"] if p["type_key"].startswith("2nd Half - Double Chance")]
+    # the most frequent cap type among the normative picks (2nd Half DC before 2026-10-11.1, AH after)
+    cts = {r["eventId"]: r["pick"]["cap_type"] for r in slate["records"] if r.get("pick")}
+    top = max(set(cts.values()), key=lambda t: sum(1 for v in cts.values() if v == t))
+    shdc = [p["eventId"] for p in slate["picks"] if cts[p["eventId"]] == top]
     assert len(shdc) > P["caps"]["max_same_market_per_slip"]
     strong = [p["eventId"] for p in slate["picks"] if p["tier"] == "STRONG"]
     slate["slips"] = {"ACCA39": shdc, "BANKERS": strong[: P["slips"]["bankers"]["max_legs"] + 1]}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 import math
 from datetime import datetime, timezone
@@ -37,6 +38,17 @@ def resolve_profile(params: dict, profile: str) -> dict:
             "league_mu_group": params["families"]["league_mu_group"],
             "team_name_senior_check": True,
             "goal_rich": "tournament_id",
+            # §16 (METHOD_VERSION 2026-10-11.1)
+            "ev_gate": True,
+            "evidence_groups": True,
+            "context_votes": False,
+            "recalibration": "logit",
+            "benter": True,
+            "devig": params["devig"]["method"],
+            "halves_coherent": bool(params["halves"]["coherent"]),
+            "h2h_fix": True,
+            "reserve_pattern": "2026-10-11",
+            "method_state": True,
         }
     rp = params["reference_profile"]
     return {
@@ -51,7 +63,39 @@ def resolve_profile(params: dict, profile: str) -> dict:
         "league_mu_group": rp["league_mu_group"],
         "team_name_senior_check": bool(rp["team_name_senior_check"]),
         "goal_rich": rp["goal_rich"],
+        "ev_gate": bool(rp.get("ev_gate", False)),
+        "evidence_groups": bool(rp.get("evidence_groups", False)),
+        "context_votes": bool(rp.get("context_votes", True)),
+        "recalibration": rp.get("recalibration", "offsets"),
+        "benter": bool(rp.get("benter", False)),
+        "devig": rp.get("devig", "proportional"),
+        "halves_coherent": bool(rp.get("halves_coherent", False)),
+        "h2h_fix": bool(rp.get("h2h_fix", False)),
+        "reserve_pattern": rp.get("reserve_pattern", "2026-10-09"),
+        "method_state": False,  # the reference profile never reads learned state
     }
+
+
+def method_state_path(params: dict) -> Path:
+    rel = (params.get("method_state") or {}).get("path") or "contract/method_state.json"
+    p = Path(rel)
+    return p if p.is_absolute() else REPO_ROOT / p
+
+
+def load_method_state(params: dict, path: str | Path | None = None):
+    """§16.9: (state dict or None, sha256 hex of the file bytes or None). A missing or
+    unparseable file gives (None, sha-or-None) -> interim behaviour everywhere."""
+    p = Path(path) if path is not None else method_state_path(params)
+    try:
+        raw = p.read_bytes()
+    except OSError:
+        return None, None
+    sha = hashlib.sha256(raw).hexdigest()
+    try:
+        state = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None, sha
+    return (state if isinstance(state, dict) else None), sha
 
 
 def load_json_any(path: str | Path):

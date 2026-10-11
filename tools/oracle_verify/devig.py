@@ -199,3 +199,51 @@ def dc_trio_margin(trio):
     if len(trio) != 3 or not all(o and o > 1 for o in trio):
         return None
     return sum(1 / o for o in trio) / 2 - 1
+
+
+# ---- spec §16.5 Shin de-vig (the normative method from 2026-10-11.1) -------
+
+def _shin_at(z: float, pis: list, B: float) -> list:
+    """fair_i(z) = (sqrt(z² + 4(1−z)·π_i²/B) − z) / (2(1−z))."""
+    om = 1 - z
+    return [(math.sqrt(z * z + 4 * om * q * q / B) - z) / (2 * om) for q in pis]
+
+
+def shin_book(odds, z_tol: float = 1e-12, max_iter: int = 200):
+    """§16.5 Shin over a whole book (two-way or n-way, same formula).
+
+    Bisection on z ∈ [0, 1) for Σ fair_i(z) = 1 until the bracket is narrower than
+    z_tol (or max_iter halvings). Σ fair_i is √B at z = 0 and tends to Σπ²/B < 1 as
+    z → 1, so a root exists whenever the book has an overround (B > 1). A book with
+    B ≤ 1 has no Shin root; it falls back to proportional (z = 0). Returns
+    (fair list, z) or None when any price is missing or ≤ 0."""
+    if not odds or any((o is None) or not (o > 0) for o in odds):
+        return None
+    pis = [1 / o for o in odds]
+    B = 0.0
+    for q in pis:
+        B += q
+    if not (B > 1):
+        return [q / B for q in pis], 0.0
+    lo, hi = 0.0, 1.0
+    for _ in range(max_iter):
+        if hi - lo < z_tol:
+            break
+        mid = (lo + hi) / 2
+        s = 0.0
+        for v in _shin_at(mid, pis, B):
+            s += v
+        if s > 1:
+            lo = mid
+        else:
+            hi = mid
+    z = (lo + hi) / 2
+    return _shin_at(z, pis, B), z
+
+
+def shin_two_way(o_sel, o_partner, z_tol: float = 1e-12, max_iter: int = 200):
+    """§16.5 two-way Shin fair of the selection; None when either price is missing."""
+    if not o_sel or not o_partner:
+        return None
+    r = shin_book([o_sel, o_partner], z_tol, max_iter)
+    return None if r is None else r[0][0]

@@ -15,7 +15,9 @@ import re
 
 from . import VERIFIER_METHOD_VERSION
 from . import method as mt
-from .data import ladder_keys, ladder_lookup, ladder_of, market_index, num, odds_num, parse_iso, resolve_profile
+from .data import (
+    ladder_keys, ladder_lookup, ladder_of, load_method_state, market_index, num, odds_num, parse_iso, resolve_profile,
+)
 from .devig import fair_two_way
 
 TOL = 1e-9
@@ -263,7 +265,7 @@ def _close(a, b):
     return a is not None and b is not None and abs(a - b) <= NUM_TOL
 
 
-def safety_checks(p, ev, P, now, prof) -> list:
+def safety_checks(p, ev, P, now, prof, bent=None) -> list:
     """Returns the failure reasons (empty = pass) for checks 1-4, 7, 8 and 9 of §11.2."""
     reasons = []
     G_ = P["gates"]
@@ -337,14 +339,18 @@ def safety_checks(p, ev, P, now, prof) -> list:
         reasons.append("KICKOFF_TOO_CLOSE")
 
     # 8. arithmetic
-    priced = mt.price_row(row, mk, ladder)
+    # §5 / §16.5: fair recomputed with the profile's de-vig (Shin in the normative profile).
+    priced = mt.price_row(row, mk, ladder, prof["devig"], P)
     fair_s, p_s, edge_s = _f(p.get("fair")), _f(p.get("p")), _f(p.get("edge"))
     if priced is None:
         reasons.append("FAIR_UNDEFINED")
     else:
-        o_v, fair_v, _, _ = priced
+        o_v, fair_v, _, _, fprop_v = priced
         if not _close(fair_v, fair_s):
-            reasons.append(f"FAIR_MISMATCH(slate {fair_s} vs recomputed {fair_v})")
+            reasons.append(f"FAIR_MISMATCH(slate {fair_s} vs recomputed {prof['devig']} {fair_v})")
+        fp_s = _f(p.get("fair_prop"))
+        if fp_s is not None and not _close(fprop_v, fp_s):
+            reasons.append(f"FAIR_PROP_MISMATCH(slate {fp_s} vs recomputed {fprop_v})")
         if o is not None and o_v != o:
             reasons.append(f"BOOKED_PRICE_NOT_BEST(slate {o} vs {o_v})")
     if p_s is not None and fair_s is not None and not _close(edge_s, p_s - fair_s):
@@ -360,6 +366,8 @@ def safety_checks(p, ev, P, now, prof) -> list:
         q = _f(p.get("push")) or 0.0
         if not _close(ev_s, p_s * (1 - q) * o + q - 1):
             reasons.append(f"EV_ARITH(ev {ev_s} != {p_s * (1 - q) * o + q - 1})")
+    if prof["ev_gate"]:
+        reasons.extend(ev_gate_check(p, P, prof, bent, fair_s, p_s, o))
     pf = p.get("per_family")
     app = list(p.get("applicable") or [])
     if isinstance(pf, dict) and fair_s is not None:
@@ -368,7 +376,7 @@ def safety_checks(p, ev, P, now, prof) -> list:
         grn, opp = [], []
         for n in app:
             v = pf.get(n)
-            v = _f(v.get("p_debiased")) if isinstance(v, dict) else _f(v)
+            v = _family_p(v)
             if v is None:
                 reasons.append(f"FLAG_INPUT_MISSING({n})")
                 continue
@@ -380,17 +388,85 @@ def safety_checks(p, ev, P, now, prof) -> list:
             reasons.append(f"GREEN_RECOMPUTE(slate {sorted(p.get('green') or [])} vs {sorted(grn)})")
         if set(opp) != set(p.get("opposing") or []):
             reasons.append(f"OPPOSING_RECOMPUTE(slate {sorted(p.get('opposing') or [])} vs {sorted(opp)})")
-    g, a, op = len(p.get("green") or []), len(app), len(p.get("opposing") or [])
     tier = p.get("tier")
-    if tier == "STRONG":
-        if not (g >= G_["strong_min_flags"] and op <= G_["strong_max_opposing"]):
-            reasons.append(f"TIER_FLAGS(STRONG with {g} green, {op} opposing)")
-    elif tier == "SUPPORTED":
-        if not (a >= G_["supported_min_applicable"] and g == a and op == 0):
-            reasons.append(f"TIER_FLAGS(SUPPORTED with {g} of {a} green, {op} opposing)")
+    if prof["evidence_groups"]:
+        reasons.extend(group_tier_check(p, P))
     else:
-        reasons.append(f"TIER_UNKNOWN({tier})")
+        g, a, op = len(p.get("green") or []), len(app), len(p.get("opposing") or [])
+        if tier == "STRONG":
+            if not (g >= G_["strong_min_flags"] and op <= G_["strong_max_opposing"]):
+                reasons.append(f"TIER_FLAGS(STRONG with {g} green, {op} opposing)")
+        elif tier == "SUPPORTED":
+            if not (a >= G_["supported_min_applicable"] and g == a and op == 0):
+                reasons.append(f"TIER_FLAGS(SUPPORTED with {g} of {a} green, {op} opposing)")
+        else:
+            reasons.append(f"TIER_UNKNOWN({tier})")
     return reasons
+
+
+def _family_p(v):
+    """The family probability flags are decided on: §6.5 p_debiased (reference) or the
+    §16.4 recalibrated value (accepted under any of the names below)."""
+    if isinstance(v, dict):
+        for k in ("p_debiased", "p_recal", "p_cal", "p"):
+            if _f(v.get(k)) is not None:
+                return _f(v.get(k))
+        return None
+    return _f(v)
+
+
+def group_tier_check(p, P) -> list:
+    """§16.3 group-tier consistency: evidence-group votes rebuilt from the pick's family
+    green / opposing / applicable lists must support the stated tier; group lists or
+    counts the slate states must match the rebuilt ones."""
+    out = []
+    gv = mt.group_votes(p.get("applicable") or [], p.get("green") or [], p.get("opposing") or [], P)
+    grn = [g["group"] for g in gv if g["vote"] == "green"]
+    opp = [g["group"] for g in gv if g["vote"] == "opposing"]
+    app = [g["group"] for g in gv]
+    for key, mine in (("green_groups", grn), ("opposing_groups", opp), ("applicable_groups", app)):
+        st = p.get(key)
+        if st is None:
+            continue
+        if isinstance(st, (int, float)) and not isinstance(st, bool):
+            if int(st) != len(mine):
+                out.append(f"GROUP_RECOMPUTE({key}: slate {st} vs {len(mine)})")
+        elif set(st) != set(mine):
+            out.append(f"GROUP_RECOMPUTE({key}: slate {sorted(st)} vs {sorted(mine)})")
+    strong, supp = mt.flag_tiers(len(grn), len(opp), len(app), P, True)
+    tier = p.get("tier")
+    if tier == "STRONG" and not strong:
+        out.append(f"TIER_GROUPS(STRONG with {len(grn)} of {len(app)} groups green, {len(opp)} opposing)")
+    elif tier == "SUPPORTED" and not supp:
+        out.append(f"TIER_GROUPS(SUPPORTED with {len(grn)} of {len(app)} groups green, {len(opp)} opposing)")
+    elif tier not in ("STRONG", "SUPPORTED"):
+        out.append(f"TIER_UNKNOWN({tier})")
+    return out
+
+
+def ev_gate_check(p, P, prof, bent, fair_s, p_s, o) -> list:
+    """§16.6 EV-gate recomputation: c from the pick's p and fair with (α, β), EV_gate at
+    the booked odds (book_as.odds, else odds). DROP when EV_gate < ev_min; a stated c or
+    ev_gate must match the recomputation."""
+    if fair_s is None or p_s is None:
+        return ["EV_GATE_INPUT_MISSING"]
+    ba = p.get("book_as") if isinstance(p.get("book_as"), dict) else {}
+    ob = _f(ba.get("odds")) or o
+    if ob is None:
+        return ["EV_GATE_INPUT_MISSING(odds)"]
+    q = _f(p.get("push")) or 0.0
+    a, b = (bent["alpha"], bent["beta"]) if (prof["benter"] and bent) else (1.0, 0.0)
+    c = mt.benter_c(p_s, fair_s, a, b)
+    evg = c * (1 - q) * ob + q - 1
+    out = []
+    c_s, evg_s = _f(p.get("c")), _f(p.get("ev_gate"))
+    if c_s is not None and not _close(c_s, c):
+        out.append(f"BENTER_C_ARITH(c {c_s} != {c})")
+    if evg_s is not None and not _close(evg_s, evg):
+        out.append(f"EV_GATE_ARITH(ev_gate {evg_s} != {evg})")
+    if evg < P["gates"]["ev_min"] - TOL:
+        out.append(f"EV_GATE(ev_gate {evg:.6f} < {P['gates']['ev_min']})")
+    return out
 
 
 def bound_market_check(p, row, legs, P) -> list:
@@ -484,7 +560,19 @@ def _method_diff(p, vp) -> list:
     return diffs
 
 
-def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "normative", derived=None) -> dict:
+def _sha_of(slate):
+    """The engine's stamped method_state sha256 (top level, else the first record that
+    carries it); null or absent -> None."""
+    if "method_state_sha256" in slate:
+        return slate.get("method_state_sha256") or None
+    for r in slate.get("records") or []:
+        if isinstance(r, dict) and "method_state_sha256" in r:
+            return r.get("method_state_sha256") or None
+    return None
+
+
+def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "normative", derived=None,
+           state_path=None) -> dict:
     prof = resolve_profile(P, profile)
     now = parse_iso(now_iso)
     events = {e.get("eventId"): e for e in sidecar.get("events") or []}
@@ -494,9 +582,19 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
     eng_ver = _version_of(slate)
     safety_only = eng_ver != VERIFIER_METHOD_VERSION or eng_ver != P["METHOD_VERSION"] \
         or VERIFIER_METHOD_VERSION != P["METHOD_VERSION"]
+    so_reason = "VERSION_MISMATCH"
     if safety_only:
         alerts.append(f"VERSION_MISMATCH: engine {eng_ver!r}, verifier {VERIFIER_METHOD_VERSION!r}, "
                       f"params {P['METHOD_VERSION']!r} -> safety checks only, no method veto (§11.4)")
+    state, my_sha = load_method_state(P, state_path)
+    bent = mt.benter_params(P, prof, state)
+    if prof.get("method_state"):
+        # §16.9: a learned-state sha mismatch is treated like a METHOD_VERSION mismatch (§11.4).
+        eng_sha = _sha_of(slate)
+        if eng_sha != my_sha:
+            safety_only, so_reason = True, ("METHOD_STATE_MISMATCH" if not safety_only else "VERSION_MISMATCH")
+            alerts.append(f"METHOD_STATE_MISMATCH: engine method_state_sha256 {eng_sha!r}, verifier {my_sha!r} "
+                          f"-> safety checks only, no method veto (§16.9, §11.4)")
 
     per = []  # [pick, reasons_safety, reasons_info]
     count_by_id: dict = {}
@@ -517,7 +615,7 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
         else:
             if p.get("kickoff_utc") is None:
                 p["kickoff_utc"] = ev.get("kickoff_utc")
-            safety.extend(safety_checks(p, ev, P, now, prof))
+            safety.extend(safety_checks(p, ev, P, now, prof, bent))
             row = row_for_label(p.get("cat"), p.get("side"), P, prof)
             safety.extend(bound_market_check(p, row, booked.get(eid, []), P))
         if count_by_id.get(eid, 0) > 1:
@@ -531,7 +629,7 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
     share = None
     verifier_only = []
     if not safety_only:
-        d = derived if derived is not None else mt.derive(sidecar, P, profile, now_iso)
+        d = derived if derived is not None else mt.derive(sidecar, P, profile, now_iso, state_path)
         vpicks = {}
         for r in d["fixtures"]:
             if r.get("pick"):
@@ -569,7 +667,7 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
         if safety:
             verdict = "DROP"
         elif mode == "SAFETY_ONLY":
-            verdict, reasons = "SAFETY_ONLY", ["VERSION_MISMATCH"] + info
+            verdict, reasons = "SAFETY_ONLY", [so_reason] + info
         elif info:
             verdict, reasons = "SAFETY_ONLY", info
         elif mode == "ENGINE_MISMATCH":

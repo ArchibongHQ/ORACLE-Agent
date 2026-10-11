@@ -168,3 +168,41 @@ def corners_over(lam: float, line: float) -> float:
     for c in range(int(math.floor(line)) + 1):
         s += pois_pmf(c, lam)
     return 1 - s
+
+
+# ---- §16.7 coherent half-time / full-time model ------------------------------
+
+def convolve_halves(F: np.ndarray, S: np.ndarray) -> np.ndarray:
+    """G(i, j) = Σ_{a,b} F(a, b)·S(i−a, j−b). F and S are (n×n); G is the full
+    (2n−1)×(2n−1) support, so no mass is truncated and ΣG = ΣF·ΣS = 1."""
+    n = F.shape[0]
+    G = np.zeros((2 * n - 1, 2 * n - 1))
+    for a in range(n):
+        for b in range(n):
+            G[a:a + n, b:b + n] += F[a, b] * S
+    return G
+
+
+def _diag_dists(Gs: np.ndarray, M: int):
+    """Batch (N, M+1, M+1) -> margin distribution over d = −M..M and total over t = 0..2M."""
+    c = _consts(M)
+    D, T = c["D"], c["T"]
+    pd = np.stack([Gs[:, D == d].sum(axis=1) for d in range(-M, M + 1)], axis=1)
+    pt = np.stack([Gs[:, T == t].sum(axis=1) for t in range(0, 2 * M + 1)], axis=1)
+    return pd, pt
+
+
+def coherent_batch_probs(Fs: np.ndarray, Ss: np.ndarray, M: int):
+    """For the §6.3 search under §16.7: P(home win), P(draw), P(total > 2.5) of the
+    convolved full-time grid, from the half grids' margin / total distributions
+    (FT margin = HT margin + 2H margin; FT total likewise)."""
+    dF, tF = _diag_dists(Fs, M)
+    dS, tS = _diag_dists(Ss, M)
+    r = np.arange(-M, M + 1)
+    msum = r[:, None] + r[None, :]
+    t = np.arange(0, 2 * M + 1)
+    tsum = t[:, None] + t[None, :]
+    ph = np.einsum("ni,nj,ij->n", dF, dS, (msum > 0).astype(float))
+    px = np.einsum("ni,nj,ij->n", dF, dS, (msum == 0).astype(float))
+    po = np.einsum("ni,nj,ij->n", tF, tS, (tsum > 2.5).astype(float))
+    return ph, px, po

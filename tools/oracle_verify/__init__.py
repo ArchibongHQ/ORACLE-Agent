@@ -9,4 +9,4 @@ separately written reading of the same method.
 # The METHOD_VERSION this code implements (§11.4 version guard). Bump it only together
 # with a re-implementation against the new spec; it is compared with both the engine's
 # stamp and `contract/method_params.json`.
-VERIFIER_METHOD_VERSION = "2026-10-09.1"
+VERIFIER_METHOD_VERSION = "2026-10-11.1"
