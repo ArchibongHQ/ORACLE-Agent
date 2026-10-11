@@ -54,7 +54,7 @@ from . import audit as audit_mod
 from . import calibrate as calibrate_mod
 from . import candidates as cand_mod
 from . import contract
-from . import directive_select
+from . import directive_audit, directive_select
 from . import gates_policy
 from . import oracle_indep_run as legacy
 from . import report
@@ -229,6 +229,14 @@ def _enrich(slate_rows: list[dict], contract_rows: list[dict], ledger_n: int) ->
     out = []
     for r, c in zip(slate_rows, contract_rows):
         t = c.get("tally") or {}
+        m = c.get("method")
+        if m and not t.get("blocks"):
+            # [2026-10-10 W3] Directive-mode rows carry the method's per-source votes (Season,
+            # Recent5, xG(real), H2H, Table, Context) instead of an F1-F10 tally; stamp them so the
+            # TS harness V-1 re-count (C'/X' = +1/-1 votes) agrees with cPrime/xPrime.
+            t = {"claim": None, "c": len(m["green"]), "x": len(m["opposing"]),
+                 "blocks": [{"block": k, "vote": 1 if k in m["green"] else -1 if k in m["opposing"] else 0,
+                             "observed": None} for k in m["applicable"]]}
         r = {**r,
              "pickId": f"{r.get('eventId')}|{r.get('marketType')}",
              "tier": c.get("tier"),
@@ -452,6 +460,11 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
         # divergence report, but none of its gates, tally thresholds or pivots
         # choose a pick here.
         method_res = directive_select.run_method(raw_events, now_dt, profile=profile, banned=banned)
+        # [2026-10-10 W3] Self-audit BEFORE the board is cut: a pick that fails an
+        # arithmetic/provenance check becomes NO BET AUDIT_FAIL(<check>) here.
+        aud_m = directive_audit.audit_method(method_res, raw_events, profile)
+        census["directiveAudit"] = {"checked": aud_m["checked"], "passed": aud_m["passed"],
+                                    "failed": len(aud_m["failed"]), "slipTrims": len(aud_m["slipTrims"])}
         sel = directive_select.select_board(method_res)
         census["noBetFixtures"] = len(sel.get("no_bet") or [])
         census["method"] = {"profile": profile, **method_res["census"]}
@@ -529,6 +542,9 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
                                   now_utc=now_iso, inputs_hash=inputs_hash,
                                   analyst_status=ares["analystStatus"])
     slate["generatedAt"] = now_iso
+    if method_res is not None:
+        # [2026-10-10 W3] Every NO BET fixture, with its reason and closest market (directive mode only).
+        slate["noBetFixtures"] = directive_audit.no_bet_fixtures(method_res["records"])
     # [2026-10-05 C] The Mispricing Report over the BROAD priced pool (gated and
     # Under legs included). Deliberately broader than the TS caller, which feeds
     # per-fixture top candidates (analyzeFixture returns `candidates: top`, so the

@@ -42,9 +42,22 @@ manifest being updated):
 - audit:               17c8a57def6be632
 - market_map:          9a9df7de80fcaee8
 - candidates:          336feaef774ab7e1
-- run:                 79d089f02236df3d
+- run:                 25c6a766259b3242
 
 Changelog (post-merge edits reflected above):
+- 2026-10-10 (W3, directive self-audit). `run` hash moves; every other locked
+  file is UNCHANGED. `run.py` (directive branch only): (1) calls
+  `directive_audit.audit_method` (new, unlocked helper) between `run_method` and
+  `select_board` - a pick failing ODDS/FAIR/EDGE/VETO/TIER/RESTRICTED/
+  ONE_PER_FIXTURE becomes NO BET `AUDIT_FAIL(<check>)`, slip legs over the CAP
+  limits are trimmed; counts land in `census.directiveAudit` and
+  `method_{date}.json` `audit`; (2) emits the optional slate key
+  `noBetFixtures` (contract/slate.schema.json); (3) `_enrich` stamps the
+  method's per-source votes (Season, Recent5, xG(real), H2H, Table, Context) as
+  `tally.blocks` with `c`/`x` = green/opposing counts on method-decided rows -
+  before this the tally was empty (`c=0`) while `cPrime` was 5, which the TS
+  harness V-1 re-count would fail. The harness registers the source-family
+  names (`PYTHON_TALLY_SOURCE_BLOCKS`). Legacy mode untouched.
 - 2026-10-09 (W2, ORACLE method = directive mode). `candidates`, `run` and
   `market_map` hashes move; every other locked file is UNCHANGED. Legacy mode
   (`ORACLE_SELECTION_MODE=legacy`) is byte-for-byte (golden tests green).
