@@ -1,6 +1,6 @@
 {
   "_doc": "Single source of ORACLE method parameters, read by BOTH independent Python engines (tools/oracle_engine and tools/oracle_verify). Method specification: docs/method/ORACLE_METHOD.md. Values are the approved 2026-10-09 reference method (session_scripts/myindep.py + myslips.py) and owner decisions D1-D24. Change a value here ONLY with a METHOD_VERSION bump; a version mismatch between engines downgrades the verifier to safety-checks-only (D20e).",
-  "METHOD_VERSION": "2026-10-11.1",
+  "METHOD_VERSION": "2026-10-12.1",
   "flags": {
     "_doc": "D1: a family is a green flag when its p >= fair + green_margin; opposing when p <= fair - oppose_margin.",
     "green_margin": 0.02,
@@ -87,7 +87,9 @@
   "caps": {
     "_doc": "D12: 39 is a maximum, never a quota; no league cap.",
     "max_picks": 39,
-    "max_same_market_per_slip": 12
+    "max_same_market_per_slip": 12,
+    "goal_markets_uncapped": true,
+    "_goal_markets_doc": "Owner 2026-10-12: goal markets (Over/Under Over lines, team-total Overs, Goal Bounds, Both Halves Under 1.5 No) are NOT capped per market type in any slip; only the 39-leg booking-code limit (caps.max_picks) applies."
   },
   "slips": {
     "_doc": "D19 Bankers: senior men's only (see senior), every applicable family agrees (bankers_require_all_families_agree), p >= p_min, odds <= odds_max, at most max_legs.",
@@ -97,7 +99,18 @@
       "odds_max": 1.65,
       "senior_only": true
     },
-    "bankers_require_all_families_agree": true
+    "bankers_require_all_families_agree": true,
+    "goals": {
+      "max_legs": 39
+    },
+    "goalrich": {
+      "max_legs": 39
+    },
+    "long_shots": {
+      "_doc": "§17.3 ACCA39/FULL are reported but only booked when env ORACLE_BOOK_LONG_SHOTS=on.",
+      "book_by_default": false,
+      "env": "ORACLE_BOOK_LONG_SHOTS"
+    }
   },
   "senior": {
     "_doc": "D15: a league whose name matches this regex (case-insensitive) is non-senior (women/youth/reserve); labelled and excluded from Bankers.",
@@ -287,7 +300,9 @@
     "devig": "proportional",
     "halves_coherent": false,
     "h2h_fix": false,
-    "reserve_pattern": "2026-10-09"
+    "reserve_pattern": "2026-10-09",
+    "shrink_to_market": false,
+    "ah_class": false
   },
   "evidence_groups": {
     "_doc": "§16.3 votes are counted per evidence group, not per family. A group is applicable if any member is applicable; GREEN iff every applicable member is green; OPPOSING iff any applicable member is opposing; else NEUTRAL. Context is display-only (§16.2).",
@@ -361,5 +376,12 @@
     "same_league_extra_factor": 0.5,
     "kelly_min_settled_picks": 300,
     "kelly_min_brier_skill": 0.0
+  },
+  "shrink": {
+    "_doc": "§17.2 shrink of the value probability toward the market. w_k interim = cap; learned w from method_state.shrink when n >= outcomes_min_n (cap lifted when w-1.96se > 0).",
+    "w_cap_default": 0.15,
+    "w_cap_ah": 0.1,
+    "outcomes_min_n": 1500,
+    "classes": ["R", "G", "H", "C", "A"]
   }
 }

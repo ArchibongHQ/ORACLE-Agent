@@ -1,6 +1,6 @@
 # ORACLE Method Specification
 
-**METHOD_VERSION:** `2026-10-11.1` (§1–§15 = 2026-10-09.1 base; §16 amendments) (must equal `METHOD_VERSION` in `contract/method_params.json`)
+**METHOD_VERSION:** `2026-10-12.1` (§1–§15 = 2026-10-09.1 base; §16 = 2026-10-11.1; §17 = 2026-10-12.1) (must equal `METHOD_VERSION` in `contract/method_params.json`)
 **Status:** normative. The analysis engine (`tools/oracle_engine`) and the verification engine (`tools/oracle_verify`) are each implemented from this document and `contract/method_params.json` alone. They MUST NOT share code (D20).
 **Reference run:** `docs/evidence/directive/2026-10-09/` (frozen per D22). The reference script is `session_scripts/myindep.py`, the reference output is `session_outputs/myindep.json`, and the slip builder is `session_scripts/myslips.py`.
 **Approved decisions:** D1–D24 in the 2026-10-09 plan ("Approved decisions"). Where the reference script and an approved decision differ, the decision is normative here and the difference is listed in §13.
@@ -1114,3 +1114,32 @@ Nightly, settlement records for **every analysed fixture** (not only picks): fin
 ### 16.11 Report honesty (proposal #5) and live re-check (proposal #6)
 - Report: per slip, P(win) = Π leg probability under the model (`p`) and under the market (`fair`), and expected return under both; EV column on the main table; red badge when `ev_gate < 0`; Bankers renamed **"Shortest-priced, all sources agree"** (key BANKERS unchanged in data).
 - Booking (§10.7 addition): at the live price, recompute Shin fair from the live two-way/n-way book of the leg's market, edge = p − fair_live and EV_gate at live odds; drop with reason `LIVE_VALUE_GONE` when edge < `P.gates.edge_min` or EV_gate < `P.gates.ev_min`, then refill.
+
+---
+
+## §17 Amendments for METHOD_VERSION 2026-10-12.1 (owner-approved 2026-10-11 after the settlement probe, `docs/audit/2026-10-11_probe_report.md`)
+
+Evidence: over 305 finished fixtures on two days the model's weight beyond the market price was −0.01 (95% CI −0.35…+0.28); picks realised 49.6% against 59.9% promised; Asian Handicap plus-line sides were over-rated by 3.6 pts; recalibration shrank toward 0.5, not toward the market. Applies to the **normative** profile only (reference profile unchanged; `P.reference_profile` switches `shrink_to_market: false`, `ah_class: false`).
+
+### 17.1 Two probabilities per candidate
+- **Vote probability** `p_vote` (families and combined): exactly the §16.4 recalibrated probabilities. Flags (§7.1), green/opposing groups (§16.3), the veto `|p_vote − fair| > gates.veto_abs_gap` (§7.3) and the rank key (§9.3) use `p_vote` only. The owner's rule "rank by most green flags" is unchanged.
+- **Value probability** `p_val` = the combined probability shrunk toward the market:
+  `logit(p_val) = logit(fair) + w_k · ( logit(p_raw_combined) − logit(fair) )`,
+  where `p_raw_combined` is the §16.4 pre-recalibration combined probability (push markets: the conditional no-push probability and `fair` the matching two-way fair), `k` is the candidate's class and `w_k ∈ [0, 1]` as in §17.2. Both logits use `P.recalibration.p_clip`.
+- **Gates that use `p_val`:** edge `p_val − fair ≥ gates.edge_min`; `p_val ≥ gates.p_min`; the Benter gate probability `c` (§16.6, with `p := p_val`); `EV_gate`; stakes; slip leg probabilities; displayed `p`/`edge` in the report's value columns. Report both `p_vote` and `p_val` per pick.
+- Because `w_k ≤ 0.15` initially, few candidates will clear the 3-pt edge on `p_val`; days with 0 picks are allowed and are shown as NO BET with closest-candidate reason `EDGE` (existing enum value).
+
+### 17.2 Shrink weight `w_k`
+Classes: R, G, H, C (§16.4) **plus class A = every Asian Handicap rung** (AH rungs leave class R/H for A in the value path; their `p_vote` recalibration class is unchanged).
+- Interim (no learned state): `w_k = P.shrink.w_cap_default` (0.15); class A: `P.shrink.w_cap_ah` (0.10); class C: `P.shrink.w_cap_default`.
+- Learned: `contract/method_state.json` → `shrink[k] = {w, se, n}` where `w` is the maximum-likelihood coefficient of the one-parameter offset model `P(y=1) = σ( logit fair + w·(logit p_raw − logit fair) )` (pushes and voids excluded; each row paired with its complement). When `n ≥ P.shrink.outcomes_min_n`: `w_fit = clamp(w, 0, 1)`; if `w − 1.96·se > 0` then `w_k = w_fit` (cap lifted), else `w_k = min(w_fit, w_cap_k)`.
+- Stamp `{k: {w_used, source: interim|outcomes, n}}` in the output (`shrink`), and the method_state sha as in §16.9.
+
+### 17.3 Slips (default booked set)
+`P.slips`: BANKERS ≤ 6 legs (unchanged); GOALS and GOALRICH are **not capped** below the booking-code limit (`slips.goals.max_legs` = `slips.goalrich.max_legs` = 39 = `caps.max_picks`, owner decision 2026-10-12). Goal markets (Over/Under Over lines, team-total Overs, Goal Bounds, Both Halves Under 1.5 – No) are also exempt from the per-market-type cap `caps.max_same_market_per_slip` in every slip (`caps.goal_markets_uncapped`). ACCA39 and FULL are still computed and reported, labelled **optional long shot**, and are NOT booked unless the run is started with `ORACLE_BOOK_LONG_SHOTS=on`. Per-slip report values: market-fair chance of winning `Π fair`, model chance `Π p_val`, total odds; no "return if model right" multiples.
+
+### 17.4 Evidence for the rule (report + learning)
+Nightly settlement adds hit rate and realised edge by number of green groups (0…4+), by class and by pick type; the report prints them with n and the text "too few" below n = 20. No automatic change to ranking from these numbers.
+
+### 17.5 What stays
+Flags, groups, restricted markets, AH pivot, caps, Shin fair, Benter `c` blend, recalibration (§16.4) for votes, all D1–D24 not mentioned above.
