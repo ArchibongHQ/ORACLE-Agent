@@ -29,6 +29,7 @@ import {
   formatCaptionDate,
   formatDeliveryCaption,
   formatNoBetCaption,
+  formatOneIn,
 } from "../src/deliveryCaption.js";
 import {
   type ActiveMethod,
@@ -39,6 +40,8 @@ import {
   buildSlipPolicy,
   buildSlipTicketPicks,
   getActiveMethod,
+  isGoalMarketType,
+  isLongShotKind,
   isPushCapableMarketType,
   MAX_SAME_CAP_TYPE_PER_SLIP,
   type MethodCandidateLike,
@@ -47,13 +50,18 @@ import {
   type MethodSlipEntry,
   methodLegIndex,
   methodLegKey,
+  methodSlipMetaOf,
   methodSlipsOf,
+  parseBookLongShots,
   pushProbOf,
   SLIP_KINDS,
   SLIP_MAX_LEGS,
   SLIP_NAMES,
   type SlipRow,
   setActiveMethod,
+  shouldBookSlip,
+  slipCeiling,
+  slipFairJoint,
 } from "../src/slipPolicy.js";
 
 afterEach(() => {
@@ -356,7 +364,7 @@ describe("W5b — defensive checks (never membership)", () => {
     expect(bankers?.dropped?.[0]?.reason).toContain("6-leg ceiling for BANKERS");
   });
 
-  it("GOALS / GOALRICH / ACCA39 are capped at 39; FULL has NO count limit (spec §10.6: 65 legs on 10-09)", () => {
+  it("GOALS / GOALRICH / ACCA39 are capped at 39 (§17.3: goals are NOT cut to 6); FULL has NO count limit (spec §10.6: 65 legs on 10-09)", () => {
     const codes = codesOf(bigFile(65)).codes;
     const n = (k: string): number => codes.find((c) => c.kind === k)?.legs.length ?? -1;
     expect(n("BANKERS")).toBe(6);
@@ -368,7 +376,9 @@ describe("W5b — defensive checks (never membership)", () => {
   });
 
   it("at most 12 legs of one cap_type per slip, in the method's own order", () => {
-    const records = range(15).map((i) => rec(i, cand({ cap_type: "over25" })));
+    const records = range(15).map((i) =>
+      rec(i, cand({ cap_type: "over25", contract_market_type: "match_result" }))
+    );
     const all = range(15).map((i) => entry(i));
     const file: MethodFileLike = { records, slips: { GOALS: all, FULL: all } };
     const full = codesOf(file).codes.find((c) => c.kind === "FULL");
@@ -377,6 +387,27 @@ describe("W5b — defensive checks (never membership)", () => {
     expect(full?.dropped?.map((d) => d.reason)).toEqual(
       Array(3).fill("cap_type over25 already holds 12 legs")
     );
+  });
+
+  it("[§17.3] goal markets are exempt from the 12-per-cap_type cap in every slip; other markets still are not", () => {
+    const goalTypes = [
+      "over25",
+      "team_home_over15",
+      "fh_over05",
+      "sh_over15",
+      "gb_match_3_5",
+      "bh_under15_no",
+    ];
+    for (const mt of goalTypes) expect(isGoalMarketType(mt), mt).toBe(true);
+    for (const mt of ["under25", "match_result", "dnb_home", "ah_home_plus05", "btts_yes", null]) {
+      expect(isGoalMarketType(mt), String(mt)).toBe(false);
+    }
+    const records = range(20).map((i) => rec(i, cand({ cap_type: "over25" })));
+    const all = range(20).map((i) => entry(i));
+    const file: MethodFileLike = { records, slips: { GOALS: all, GOALRICH: all, FULL: all } };
+    const codes = codesOf(file).codes;
+    expect(codes.find((c) => c.kind === "GOALS")?.legs).toHaveLength(20);
+    expect(codes.find((c) => c.kind === "FULL")?.legs).toHaveLength(20);
   });
 
   it("one leg per fixture per slip, no Under, no unpriced leg, no leg without a method record", () => {
@@ -768,5 +799,130 @@ describe("D20a — the engine-failure NO-BET caption", () => {
     expect(caption).toContain("NO BET - engine failure (exit 4 (crash))");
     expect(caption).toContain("no picks were invented, operator alerted");
     expect(caption).not.toContain("near-misses");
+  });
+});
+
+// ── §17.3: optional long shots, slips_meta, caption wording ──────────────────
+describe("§17.3 — optional long shots and slips_meta", () => {
+  it("parseBookLongShots accepts on|true|1|yes (any case) and nothing else", () => {
+    for (const v of ["on", "ON", "true", "1", "yes", " Yes "])
+      expect(parseBookLongShots(v)).toBe(true);
+    for (const v of [undefined, "", "off", "0", "false", "no", "maybe"]) {
+      expect(parseBookLongShots(v)).toBe(false);
+    }
+  });
+
+  it("only ACCA39 and FULL are long shots; they book on the env alone, whatever slips_meta says", () => {
+    expect(SLIP_KINDS.filter(isLongShotKind)).toEqual(["ACCA39", "FULL"]);
+    expect(shouldBookSlip("ACCA39", { book_by_default: true }, false)).toBe(false);
+    expect(shouldBookSlip("FULL", undefined, false)).toBe(false);
+    expect(shouldBookSlip("FULL", undefined, true)).toBe(true);
+    expect(shouldBookSlip("GOALS", undefined, false)).toBe(true);
+    expect(shouldBookSlip("BANKERS", { book_by_default: true }, false)).toBe(true);
+    expect(shouldBookSlip("GOALRICH", { book_by_default: false }, true)).toBe(false);
+  });
+
+  it("slips_meta.max_legs tightens a ceiling and never loosens it", () => {
+    expect(slipCeiling("BANKERS", { max_legs: 4 })).toBe(4);
+    expect(slipCeiling("BANKERS", { max_legs: 9 })).toBe(6);
+    expect(slipCeiling("GOALS", undefined)).toBe(39);
+    expect(slipCeiling("GOALRICH", { max_legs: 39 })).toBe(39);
+    expect(slipCeiling("FULL", undefined)).toBeNull();
+    expect(slipCeiling("FULL", { max_legs: 20 })).toBe(20);
+    const file: MethodFileLike = {
+      ...bigFile(8),
+      slips_meta: { BANKERS: { max_legs: 3 }, FULL: {} },
+    };
+    expect(methodSlipMetaOf(file)).toEqual({ BANKERS: { max_legs: 3 }, FULL: {} });
+    const out = buildMethodSlipCodes({
+      slips: methodSlipsOf(file),
+      slipMeta: methodSlipMetaOf(file),
+      legs: methodLegIndex(file),
+    });
+    expect(out.codes.find((c) => c.kind === "BANKERS")?.legs).toHaveLength(3);
+    expect(out.codes.find((c) => c.kind === "BANKERS")?.dropped?.[0]?.reason).toContain(
+      "3-leg ceiling"
+    );
+    expect(out.codes.find((c) => c.kind === "ACCA39")?.optionalLongShot).toBe(true);
+    expect(out.codes.find((c) => c.kind === "GOALS")?.optionalLongShot).toBeUndefined();
+  });
+
+  it("market-fair chance comes from the legs, else from slips_meta.fair_joint", () => {
+    const withFair = codesOf(bigFile(3)).codes[0] as BookingCode;
+    expect(slipFairJoint(withFair, { fair_joint: 0.5 })).toBe(withFair.hitProbFair);
+    expect(slipFairJoint({ hitProbFair: null }, { fair_joint: 0.002 })).toBe(0.002);
+    expect(slipFairJoint({ hitProbFair: null }, undefined)).toBeNull();
+  });
+});
+
+describe("§17.3 — the caption lists booked codes first, then the optional long shots", () => {
+  const base = {
+    date: "2026-10-12",
+    picks: 7,
+    maxPicks: 39,
+    valueCount: 5,
+    bankerCount: 2,
+    pivotCount: 0,
+  };
+  const slips: CaptionSlip[] = [
+    { kind: "BANKERS", label: "Bankers (4)", legs: 4, combinedOdds: 5.1, code: "ABC123" },
+    { kind: "GOALS", label: "Goals (6)", legs: 6, combinedOdds: 12.4, code: "DEF456" },
+    { kind: "GOALRICH", label: "Goal-rich (5)", legs: 5, combinedOdds: 9.2, code: "GHI789" },
+    {
+      kind: "ACCA39",
+      label: "ACCA 39 (31)",
+      legs: 31,
+      code: null,
+      optionalLongShot: true,
+      marketFair: 1 / 5200,
+    },
+    {
+      kind: "FULL",
+      label: "Full board (44)",
+      legs: 44,
+      code: null,
+      optionalLongShot: true,
+      marketFair: 2.5e-14,
+    },
+  ];
+
+  it("prints 'optional long shot — not booked' with the market chance and no code", () => {
+    const caption = formatDeliveryCaption({ ...base, slips, verifierStatus: "ALL CHECKS PASS" });
+    const lines = caption.split("\n");
+    expect(lines).toContain("🎟 ACCA 39 (31) — optional long shot — not booked · market 1 in 5,200");
+    expect(lines).toContain(
+      "📋 Full board (44) — optional long shot — not booked · market more than 1 in 1,000,000,000,000"
+    );
+    expect(caption).toContain("Shortest-priced, all sources agree (4) — ABC123 · @5.10");
+    expect(caption.indexOf("GHI789")).toBeLessThan(caption.indexOf("ACCA 39"));
+  });
+
+  it("booked codes come before unbooked lines even when the input order differs", () => {
+    const shuffled = [slips[3], slips[0], slips[4], slips[1]] as CaptionSlip[];
+    const lines = formatDeliveryCaption({ ...base, slips: shuffled }).split("\n");
+    const at = (n: string): number => lines.findIndex((l) => l.includes(n));
+    expect(at("ABC123")).toBeLessThan(at("DEF456") + 5);
+    expect(Math.max(at("ABC123"), at("DEF456"))).toBeLessThan(
+      Math.min(at("ACCA 39"), at("Full board"))
+    );
+  });
+
+  it("a booked long shot (env on) prints its code like any other slip", () => {
+    const booked: CaptionSlip = {
+      ...(slips[3] as CaptionSlip),
+      code: "JKL012",
+      combinedOdds: 912.5,
+    };
+    const caption = formatDeliveryCaption({ ...base, slips: [booked] });
+    expect(caption).toContain("ACCA 39 (31) — JKL012 · @912.50");
+    expect(caption).not.toContain("optional long shot");
+  });
+
+  it("formatOneIn is deterministic and refuses unusable chances", () => {
+    expect(formatOneIn(0.2)).toBe("1 in 5.0");
+    expect(formatOneIn(1 / 1234567)).toBe("1 in 1,234,567");
+    expect(formatOneIn(0)).toBeNull();
+    expect(formatOneIn(null)).toBeNull();
+    expect(formatOneIn(Number.NaN)).toBeNull();
   });
 });

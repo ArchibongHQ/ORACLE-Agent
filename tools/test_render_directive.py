@@ -614,16 +614,21 @@ def test_slip_value_is_computed_from_the_legs():
     legs = [{"eventId": "a"}, {"eventId": "b"}]
     v = rd.slip_value(legs, lambda l: cands[l["eventId"]], 2.8)
     assert v["p_model"] == pytest.approx(0.40) and v["p_market"] == pytest.approx(0.42)
-    assert v["er_model"] == pytest.approx(0.40 * 2.8 - 1) and v["er_market"] == pytest.approx(0.42 * 2.8 - 1)
     assert v["one_in_market"] == pytest.approx(1 / 0.42) and v["one_in_model"] == pytest.approx(2.5)
+    # [§17.3] no return multiple is computed any more
+    assert not [k for k in v if k.startswith("er_")]
     # a missing number makes that side unknown, never a guess
     cands["b"]["fair"] = None
     v = rd.slip_value(legs, lambda l: cands[l["eventId"]], 2.8)
-    assert v["p_market"] is None and v["er_market"] is None and v["p_model"] == pytest.approx(0.40)
-    assert rd.slip_value([], lambda l: {}, None)["p_model"] is None
+    assert v["p_market"] is None and v["one_in_market"] is None and v["p_model"] == pytest.approx(0.40)
+    # ... unless the method wrote its own joint chance for the slip
+    v = rd.slip_value(legs, lambda l: cands[l["eventId"]], 2.8, {"fair_joint": 0.25, "p_joint": 0.9})
+    assert v["p_market"] == 0.25 and v["one_in_market"] == pytest.approx(4.0)
+    assert v["p_model"] == pytest.approx(0.40)  # complete legs win over the meta
+    assert rd.slip_value([], lambda l: {}, None, {"fair_joint": 0.25})["p_market"] is None
 
 
-def test_each_slip_shows_p_win_and_expected_return_under_model_and_market(board):
+def test_each_slip_shows_market_chance_model_chance_and_total_odds_and_no_return(board):
     method = _load(f"method_{DATE}.json")
     html = board["html"]
     for key in rd.SLIP_ORDER:
@@ -638,16 +643,15 @@ def test_each_slip_shows_p_win_and_expected_return_under_model_and_market(board)
             pk *= c["fair"]
         row = re.search(rf'<tr data-slipvalue="{key}".*?</tr>', html, re.S).group(0)
         cells = [_text(c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)]
-        want = [
-            rd._chance(pm),
-            rd._chance(pk),
-            f"{(pm * total - 1) * 100:+,.1f}%",
-            f"{(pk * total - 1) * 100:+,.1f}%",
-        ]
-        assert cells[1:] == want, (key, cells, want)
+        assert cells[1:] == [rd._chance(pk), rd._chance(pm), rd._total(total)], (key, cells)
         assert f"about 1 in {rd._one_in(1 / pk)}" in cells[0]
     assert html.count("<tr data-slipvalue=") == 5
-    assert "Chance and return of each slip" in html
+    text = _text(html)
+    assert "Chance of each slip" in text
+    for gone in ("Return if our chance is right", "Return at the market chance", "Chance and return of each slip"):
+        assert gone not in text
+    table = re.search(r'<table[^>]*id="slip-value-table".*?</table>', html, re.S).group(0)
+    assert not re.search(r"[+-][\d,]+\.\d%", _text(table)), "no +45,678%-style return figures"
 
 
 def test_one_in_and_chance_are_readable_for_slips_that_almost_never_win():
@@ -760,9 +764,17 @@ def test_stake_plan_absent_says_not_generated(board):
     assert 'id="stakes-table"' not in board["html"]
 
 
-def test_every_slip_is_labelled_optional_long_shot(board):
-    assert board["html"].count("optional – long shot") == len(rd.SLIP_ORDER)
-    assert "Every slip is an optional ticket and a long shot" in _text(board["html"])
+def test_only_the_two_long_shots_are_labelled_optional(board):
+    html = board["html"]
+    for key in rd.SLIP_ORDER:
+        row = re.search(rf'<tr data-slip="{key}".*?</tr>', html, re.S).group(0)
+        assert ("optional long shot" in row) == (key in ("ACCA39", "FULL")), key
+    for key in ("ACCA39", "FULL"):
+        row = re.search(rf'<tr data-slip="{key}".*?</tr>', html, re.S).group(0)
+        assert "not booked" in _text(row)
+    text = _text(html)
+    assert "optional long shots: ORACLE books them only when you switch them on" in text
+    assert "Every slip is an optional ticket" not in text
 
 
 def test_stake_plan_numbers_equal_the_stakes_file(tmp_path):
@@ -842,3 +854,125 @@ def test_full_real_pair_renders_with_matching_counts(tmp_path):
     assert _kpi(text, "matches on the list") == len(method["records"])
     qc = json.loads((out.parent / f"oracle-top39-qc-{DATE}.json").read_text(encoding="utf-8"))
     assert qc["qcPass"] and qc["informational"]["selfAuditAllPass"]
+
+
+# ───────────────────────────── §17: two probabilities, shrink, green groups ──
+
+
+def _s17_edit(m):
+    m["slips_meta"] = {
+        k: {"max_legs": 6 if k == "BANKERS" else 39, "optional_long_shot": k in ("ACCA39", "FULL"), "book_by_default": k not in ("ACCA39", "FULL")}
+        for k in m["slips"]
+    }
+    m["shrink"] = {
+        "R": {"w_used": 0.15, "source": "interim", "n": 0},
+        "A": {"w_used": 0.1, "source": "interim", "n": 0},
+        "G": {"w_used": 0.42, "source": "outcomes", "n": 1800},
+    }
+    for r in m["records"]:
+        if r.get("pick"):
+            r["pick"]["p_vote"] = round(r["pick"]["p"] + 0.03, 4)
+            r["pick"]["w"] = 0.15
+            r["pick"]["shrink_class"] = "R"
+
+
+def _outcome_rows(n_by_groups):
+    rows = []
+    for g, (n, wins) in n_by_groups.items():
+        groups = {f"g{i}": ("green" if i < g else "neutral") for i in range(6)}
+        for i in range(n):
+            rows.append({"outcome": 1 if i < wins else 0, "fair": 0.5, "groups": groups})
+    return rows
+
+
+def _write_outcomes(path, rows):
+    path.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
+def board17(tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("s17")
+    d = _stage(tmp, method_edit=_s17_edit)
+    # 0 groups: 10 rows (too few); 1: 40 rows, 24 wins; 2: 20 rows, 14 wins; 5 (=4+): 25 rows, 20 wins
+    op = d / "outcomes.jsonl"
+    _write_outcomes(op, _outcome_rows({0: (10, 3), 1: (40, 24), 2: (20, 14), 5: (25, 20)}))
+    res, out = _render(tmp, d, ("--outcomes", str(op)))
+    assert res.returncode == 0, res.stdout + res.stderr
+    return {"html": out.read_text(encoding="utf-8"), "dir": d}
+
+
+def test_s17_page_is_ste_clean(board17):
+    _assert_ste_clean(board17["html"])
+
+
+def test_shrink_panel_shows_class_weight_source_and_matches_with_a_plain_gloss(board17):
+    html = board17["html"]
+    tbl = re.search(r'<table id="shrink-table".*?</table>', html, re.S).group(0)
+    body = re.findall(r"<tr>.*?</tr>", tbl, re.S)[1:]
+    rows = [[_text(c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", r, re.S)] for r in body]
+    by = {r[0].split(" ")[0]: r for r in rows}
+    assert by["R"][1:] == ["0.15", "default limit (not learned yet)", "0"]
+    assert by["A"][1:3] == ["0.10", "default limit (not learned yet)"]
+    assert by["G"][1:] == ["0.42", "learned from settled bets", "1800"]
+    text = _text(html)
+    assert "how much ORACLE trusts its own numbers over the price of the bookmaker: 0 means not at all, 1 means fully" in text
+
+
+def test_shrink_panel_is_absent_without_the_key(board):
+    assert 'id="shrink-table"' not in board["html"]
+
+
+def test_card_shows_vote_and_value_probability_and_trust_weight(board17):
+    text = _text(board17["html"])
+    assert "sets the green flags and the rank" in text and "sets the edge, the value test and the slips" in text
+    assert "Trust in our numbers" in text and "0 means the market price, 1 means our own number" in text
+    assert "Veto gap |vote p − fair|" in text
+
+
+def test_card_without_vote_probability_keeps_the_old_label(board):
+    text = _text(board["html"])
+    assert "sets the green flags and the rank" not in text and "Trust in our numbers" not in text
+
+
+def test_green_group_section_reads_the_outcomes_file(board17):
+    html = board17["html"]
+    assert "Hit rate by number of green groups" in _text(html)
+    rows = {}
+    for row in re.findall(r"<tr data-groups=.*?</tr>", html, re.S):
+        cells = [_text(c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)]
+        rows[cells[0]] = cells
+    assert set(rows) == {"0", "1", "2", "3", "4+"}
+    assert rows["0"][1:] == ["10", "too few", "—"]
+    assert rows["1"][1:3] == ["40", "60.0%"] and rows["1"][3] == "+10.0 pts"  # 24/40 - 0.5
+    assert rows["2"][1:3] == ["20", "70.0%"]
+    assert rows["3"][1:3] == ["0", "too few"]
+    assert rows["4+"][1:3] == ["25", "80.0%"]
+
+
+def test_green_group_section_without_a_file_says_not_enough_results(tmp_path):
+    d = _stage(tmp_path)
+    res, out = _render(tmp_path, d, ("--outcomes", str(tmp_path / "missing.jsonl")))
+    assert res.returncode == 0, res.stdout + res.stderr
+    html = out.read_text(encoding="utf-8")
+    assert "Hit rate by number of green groups" in _text(html)
+    assert "There are not enough settled results yet" in _text(html)
+    assert "data-groups=" not in html
+
+
+def test_self_audit_exempts_goal_markets_from_the_per_type_cap():
+    # [§17.3] caps.goal_markets_uncapped: 3 x 14 legs of one goal market type are fine ...
+    def build(contract):
+        method = _load(f"method_{DATE}.json")
+        for r in method["records"]:
+            for c in [r.get("pick"), *(r.get("candidates") or [])]:
+                if c:
+                    c["contract_market_type"], c["cap_type"] = contract, "one-type"
+        method["slips"]["FULL"] = method["slips"]["FULL"] * 3
+        return _model(method)
+
+    assert "cap_per_type" not in _fail_ids(build("over25"))
+    assert "cap_per_type" not in _fail_ids(build("gb_match_3_5"))
+    # ... but the same count of any other market type still fails
+    assert "cap_per_type" in _fail_ids(build("dnb_home"))
+    assert rd.is_goal_market({"contract_market_type": "bh_under15_no"})
+    assert not rd.is_goal_market({"contract_market_type": "under25"})

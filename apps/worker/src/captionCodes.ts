@@ -29,6 +29,9 @@ export interface BookedTicket {
   /** [2026-10-11] Booked legs whose live price could not be fetched (kept at the
    *  stale price, no live value re-check) - the caption must say so. */
   liveUnverified?: Array<{ fixture?: string }>;
+  /** [§17.3] ACCA39 / FULL left unbooked on purpose (ORACLE_BOOK_LONG_SHOTS off):
+   *  the caption keeps its "optional long shot - not booked" line as built. */
+  optionalLongShot?: boolean;
 }
 
 /** [2026-10-11 W5b] The five slip names the caption prints (deliveryCaption.ts
@@ -76,6 +79,10 @@ export function withBookingCodes(caption: string, date: string, root: string): s
       if (!SLIP_NAMES.has(name)) return line;
       const t = byName.get(name);
       if (!t) return line;
+      // [§17.3] An optional long shot that was not booked on purpose keeps the
+      // pipeline's line ("optional long shot - not booked, market 1 in N"): it is
+      // not a failed booking, so it must not be rewritten to "not booked (reason)".
+      if (t.optionalLongShot && !t.code) return line;
       // The booked ticket's own label carries the booked leg count.
       const label = (typeof t.label === "string" && t.label.trim()) || (m[2] ?? "").trim();
       if (!t.code) {

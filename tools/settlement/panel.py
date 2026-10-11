@@ -204,6 +204,81 @@ def family_block(rows: list[dict], families: Iterable[str] = SOURCE_FAMILIES) ->
     return out
 
 
+#: Top bucket of the green-group table: 4 means "4 or more".
+GREEN_GROUP_TOP = 4
+
+
+def n_green_groups(r: dict) -> Optional[int]:
+    """How many evidence groups were green for this row, or None when the row cannot say.
+
+    Reads, in order: `n_green_groups`, a `green_groups` list, a `groups` {name: vote} map
+    (vote "green"), then the `green` family list of a reference-profile row."""
+    v = r.get("n_green_groups")
+    if isinstance(v, int) and not isinstance(v, bool) and v >= 0:
+        return v
+    gg = r.get("green_groups")
+    if isinstance(gg, list):
+        return len(gg)
+    groups = r.get("groups")
+    if isinstance(groups, dict) and groups:
+        return sum(1 for x in groups.values() if x == "green")
+    g = r.get("green")
+    if isinstance(g, list):
+        return len(g)
+    return None
+
+
+def _outcome_y(r: dict) -> Optional[int]:
+    """1 / 0 for a decisive row. Ledger rows carry `result` W/L, learning rows `outcome` 1/0."""
+    res = r.get("result")
+    if res in _DECISIVE:
+        return 1 if res == "W" else 0
+    o = r.get("outcome")
+    if isinstance(o, bool):
+        return None
+    if o in (0, 1) and isinstance(o, int):
+        return int(o)
+    return None
+
+
+def green_group_table(rows: Iterable[dict]) -> list[dict]:
+    """[§17.4] Hit rate and realised edge by number of green groups (0, 1, 2, 3, 4+).
+
+    One output row per bucket, always all five: `{groups, label, n, wins, hit_rate,
+    realised_edge, hit_label}`. `n` counts decisive (win / loss) rows that say how many
+    groups were green; pushes, voids and unsettled rows are excluded. `hit_rate` = wins / n.
+    `realised_edge` = mean(y - fair) over the bucket's rows that carry `fair` (what the
+    bucket really earned above the market price). Both are None below MIN_SHOW_N rows
+    ("too few"). DISPLAY ONLY: nothing here changes ranking or any weight."""
+    acc = {g: {"n": 0, "wins": 0, "edge": []} for g in range(GREEN_GROUP_TOP + 1)}
+    for r in rows:
+        g = n_green_groups(r)
+        y = _outcome_y(r)
+        if g is None or y is None:
+            continue
+        b = acc[min(g, GREEN_GROUP_TOP)]
+        b["n"] += 1
+        b["wins"] += y
+        q = _f(r.get("fair") if r.get("fair") is not None else r.get("q"))
+        if q is not None:
+            b["edge"].append(y - q)
+    out: list[dict] = []
+    for g in range(GREEN_GROUP_TOP + 1):
+        b = acc[g]
+        n, wins = b["n"], b["wins"]
+        ok = n >= MIN_SHOW_N
+        out.append({
+            "groups": g,
+            "label": f"{g}+" if g == GREEN_GROUP_TOP else str(g),
+            "n": n,
+            "wins": wins,
+            "hit_rate": _r(wins / n) if ok else None,
+            "realised_edge": _r(_mean(b["edge"])) if ok and b["edge"] else None,
+            "hit_label": hit_rate_label(wins, n),
+        })
+    return out
+
+
 def counts(rows: list[dict]) -> dict[str, int]:
     """W / L / voids(P) / half-wins(V) / half-losses(U) / unsettled."""
     c = {"W": 0, "L": 0, "P": 0, "V": 0, "U": 0, "unsettled": 0}
@@ -331,6 +406,7 @@ def build_panel(rows: list[dict], board_rows: Optional[list[dict]] = None) -> di
     out = {
         "all": calibration_block(rows),
         "families": family_block(rows),
+        "by_green_groups": green_group_table(rows),
         "thresholds": {"min_show_n": MIN_SHOW_N, "min_reweight_n": MIN_REWEIGHT_N,
                        "note": "display only - nothing is re-weighted automatically"},
     }

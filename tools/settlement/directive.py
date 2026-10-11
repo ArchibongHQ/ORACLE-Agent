@@ -144,6 +144,18 @@ def _cal(record: dict, method: dict) -> dict:
     return {"H": _num(c.get("H")), "rho": _num(c.get("rho")), "S": _num(c.get("S"))}
 
 
+def _n_green_groups(cand: dict, green: list) -> int:
+    """[§17.4] Green evidence groups of a candidate (the `green_groups` list, else the `groups`
+    map, else the green family list of a reference-profile file)."""
+    gg = cand.get("green_groups")
+    if isinstance(gg, list):
+        return len(gg)
+    groups = cand.get("groups")
+    if isinstance(groups, dict) and groups:
+        return sum(1 for v in groups.values() if v == "green")
+    return len(green)
+
+
 def leg_spec(record: dict, cand: dict, tier: Optional[str], method: dict) -> dict:
     """One settleable leg from a record + (its pick | one of its candidates)."""
     ah = cand.get("ah") if isinstance(cand.get("ah"), dict) else None
@@ -174,6 +186,7 @@ def leg_spec(record: dict, cand: dict, tier: Optional[str], method: dict) -> dic
             "method_version": method.get("METHOD_VERSION") or record.get("method_version"),
             "tier": tier,
             "green": green,
+            "n_green_groups": _n_green_groups(cand, green),
             "opposing": list(cand.get("opposing") or []),
             "applicable": list(cand.get("applicable") or []),
             "per_family": _compact_families(cand.get("per_family")),

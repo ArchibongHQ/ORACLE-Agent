@@ -10,10 +10,13 @@
  *  failure the owner ruled out. What this file still does is turn the method's
  *  entries into bookable legs (`SlipLeg`) and run DEFENSIVE checks on them.
  *
- *  THE FIVE SLIPS (spec §10, order is the delivery order):
+ *  THE FIVE SLIPS (spec §10 + §17.3, order is the delivery order; BANKERS, GOALS
+ *  and GOALRICH are booked by default, ACCA39 and FULL are "optional long shots"
+ *  booked only on ORACLE_BOOK_LONG_SHOTS=on):
  *      BANKERS   — at most 6 legs (p >= 0.70, every family agrees, odds <= 1.65).
- *      GOALS     — best class-G (goals) candidate per fixture, <= 39.
- *      GOALRICH  — STRONG picks in goal-rich fixtures, <= 39.
+ *      GOALS     — best class-G (goals) candidate per fixture, <= 39 (§17.3: NOT
+ *                  capped below the booking-code limit).
+ *      GOALRICH  — STRONG picks in goal-rich fixtures, <= 39 (same).
  *      ACCA39    — STRONG then SUPPORTED, <= 39.
  *      FULL      — every STRONG pick. NO count limit (spec §10.6: the 10-09 Full
  *                  slip had 65 legs; verifier §11.2(6) checks "within §10"). The
@@ -26,7 +29,8 @@
  *     (live re-price / booking-safety blacklist) is skipped, the next entry in
  *     the method's own order stays;
  *   - at most `MAX_SAME_CAP_TYPE_PER_SLIP` (12) legs of one `cap_type` per slip
- *     (contract/method_params.json caps.max_same_market_per_slip);
+ *     (contract/method_params.json caps.max_same_market_per_slip), EXCEPT goal
+ *     markets, which are uncapped (caps.goal_markets_uncapped, §17.3);
  *   - per-slip leg ceilings above; one leg per fixture; no Under leg;
  *   - an entry with no matching candidate record in the method file is dropped
  *     with that reason rather than invented.
@@ -374,13 +378,31 @@ export const SLIP_NAMES: Readonly<Record<BookingCodeKind, string>> = {
 
 /** The 39-leg ceiling (caps.max_picks) — a MAXIMUM, never a quota. */
 export const BOOKING_CODE_MAX_LEGS = 39;
+
+/** [§17.3 / METHOD_VERSION 2026-10-12.1] The two slips the report still shows but
+ *  the runtime does NOT book by default: ACCA39 and FULL need every leg to win, so
+ *  they are "optional long shots". Booked only when the run is started with
+ *  `ORACLE_BOOK_LONG_SHOTS=on|true|1|yes` (contract/method_params.json
+ *  `slips.long_shots.env`). */
+export const LONG_SHOT_KINDS = ["ACCA39", "FULL"] as const;
+export const BOOK_LONG_SHOTS_ENV = "ORACLE_BOOK_LONG_SHOTS";
+export const isLongShotKind = (kind: string): boolean =>
+  (LONG_SHOT_KINDS as readonly string[]).includes(kind);
+
+/** `on|true|1|yes` (any case) turns long-shot booking on; anything else is off. */
+export function parseBookLongShots(raw: string | undefined): boolean {
+  return ["on", "true", "1", "yes"].includes((raw ?? "").trim().toLowerCase());
+}
+export function bookLongShotsEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return parseBookLongShots(env[BOOK_LONG_SHOTS_ENV]);
+}
 /** caps.max_same_market_per_slip — legs of one `cap_type` per money slip. */
 export const MAX_SAME_CAP_TYPE_PER_SLIP = 12;
 /** Per-slip leg ceilings. FULL = null: spec §10.6 sets no count limit. */
 export const SLIP_MAX_LEGS: Readonly<Record<BookingCodeKind, number | null>> = {
   BANKERS: 6, // slips.bankers.max_legs
-  GOALS: BOOKING_CODE_MAX_LEGS,
-  GOALRICH: BOOKING_CODE_MAX_LEGS,
+  GOALS: BOOKING_CODE_MAX_LEGS, // slips.goals.max_legs = 39 (§17.3, owner 2026-10-12)
+  GOALRICH: BOOKING_CODE_MAX_LEGS, // slips.goalrich.max_legs = 39
   ACCA39: BOOKING_CODE_MAX_LEGS,
   FULL: null,
 };
@@ -406,7 +428,23 @@ export interface BookingCode {
   /** Legs the method listed that this code did NOT carry, each with its reason,
    *  so a trimmed ticket can never shrink silently. */
   dropped?: TrimmedLeg[];
+  /** [§17.3] True for ACCA39 / FULL: reported, but booked only on
+   *  `ORACLE_BOOK_LONG_SHOTS=on`. */
+  optionalLongShot?: boolean;
 }
+
+/** [§17.3] `method_<date>.json` -> `slips_meta[KIND]`, written by the engine. Every
+ *  field may be absent (older engine output); readers fall back to the defaults. */
+export interface MethodSlipMeta {
+  max_legs?: number | null;
+  optional_long_shot?: boolean;
+  book_by_default?: boolean;
+  /** Π fair over the slip's legs (market chance of winning). */
+  fair_joint?: number | null;
+  /** Π p over the slip's legs (model chance, p = value probability). */
+  p_joint?: number | null;
+}
+export type MethodSlipMetas = Partial<Record<BookingCodeKind, MethodSlipMeta>>;
 
 /** One entry of `method_<date>.json` → `slips.<KIND>[]`. */
 export interface MethodSlipEntry {
@@ -445,6 +483,7 @@ export interface MethodRecordLike {
 export interface MethodFileLike {
   METHOD_VERSION?: string;
   slips?: Record<string, readonly MethodSlipEntry[] | undefined>;
+  slips_meta?: Record<string, MethodSlipMeta | undefined>;
   records?: readonly MethodRecordLike[];
 }
 
@@ -523,6 +562,67 @@ export function methodSlipsOf(file: MethodFileLike): MethodSlips {
   return out;
 }
 
+/** The well-formed `slips_meta` entries of a method file (anything else ignored). */
+export function methodSlipMetaOf(file: MethodFileLike): MethodSlipMetas {
+  const out: MethodSlipMetas = {};
+  const raw = file.slips_meta;
+  if (!raw || typeof raw !== "object") return out;
+  for (const k of SLIP_KINDS) {
+    const m = raw[k];
+    if (m && typeof m === "object") out[k] = m;
+  }
+  return out;
+}
+
+const _finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+/** [§17.3] Should this slip be booked? ACCA39/FULL only when the long-shot env is
+ *  on (whatever the engine wrote); every other slip follows the method's
+ *  `book_by_default` (default true when the engine did not say). */
+export function shouldBookSlip(
+  kind: BookingCodeKind,
+  meta: MethodSlipMeta | undefined,
+  bookLongShots: boolean
+): boolean {
+  if (isLongShotKind(kind)) return bookLongShots;
+  return meta?.book_by_default !== false;
+}
+
+/** [§17.3] Market-fair chance (Π fair) of a built slip: from its own legs when
+ *  every leg carries a fair price, else the method's `fair_joint`. */
+export function slipFairJoint(
+  code: Pick<BookingCode, "hitProbFair">,
+  meta: MethodSlipMeta | undefined
+): number | null {
+  if (code.hitProbFair != null && code.hitProbFair > 0) return code.hitProbFair;
+  return _finite(meta?.fair_joint) && meta.fair_joint > 0 ? meta.fair_joint : null;
+}
+
+/** [§17.3, owner 2026-10-12] Goal markets are NOT capped per market type in any slip
+ *  (`caps.goal_markets_uncapped`): Over/Under Over lines, team-total Overs, Goal
+ *  Bounds and Both Halves Under 1.5 - No. Decided on the method's contract market
+ *  type; only the 39-leg booking limit applies to them. */
+export function isGoalMarketType(marketType: string | null | undefined): boolean {
+  const mt = String(marketType ?? "").toLowerCase();
+  return (
+    /^(?:fh_|sh_)?(?:team_(?:home|away)_)?over_?\d+(?:_\d+)?$/.test(mt) ||
+    /^gb_/.test(mt) ||
+    mt === "bh_under15_no"
+  );
+}
+
+/** The leg ceiling for a slip: the tighter of the fixed `SLIP_MAX_LEGS` and the
+ *  method's own `slips_meta.max_legs` (never looser than the fixed one). */
+export function slipCeiling(
+  kind: BookingCodeKind,
+  meta: MethodSlipMeta | undefined
+): number | null {
+  const fixed = SLIP_MAX_LEGS[kind];
+  const m = _finite(meta?.max_legs) && meta.max_legs > 0 ? Math.floor(meta.max_legs) : null;
+  if (fixed === null) return m;
+  return m === null ? fixed : Math.min(fixed, m);
+}
+
 const _prod = (xs: readonly number[]): number => xs.reduce((a, b) => a * b, 1);
 
 /** Model / fair hit probability and MULTIPLICATIVE EV for a set of legs.
@@ -541,6 +641,8 @@ function _score(
 
 export interface BuildMethodSlipsInput {
   slips: MethodSlips;
+  /** [§17.3] The method's `slips_meta` (per-slip `max_legs` tightens the ceiling). */
+  slipMeta?: MethodSlipMetas;
   legs: ReadonlyMap<string, SlipLeg>;
   /** eventId → why it is out (verifier DROP, removed from the board, ...). */
   exclude?: ReadonlyMap<string, string>;
@@ -560,7 +662,7 @@ export function buildMethodSlipCodes(input: BuildMethodSlipsInput): {
     const dropped: TrimmedLeg[] = [];
     const seenEvents = new Set<string>();
     const perType = new Map<string, number>();
-    const ceiling = SLIP_MAX_LEGS[kind];
+    const ceiling = slipCeiling(kind, input.slipMeta?.[kind]);
     for (const e of entries) {
       const typeKey = e.type_key ?? "";
       const leg = input.legs.get(methodLegKey(e.eventId, typeKey));
@@ -588,11 +690,17 @@ export function buildMethodSlipCodes(input: BuildMethodSlipsInput): {
         why("second leg on one fixture in the same slip");
       } else if (ceiling !== null && legs.length >= ceiling) {
         why(`over the ${ceiling}-leg ceiling for ${kind}`);
-      } else if (leg.capType && (perType.get(leg.capType) ?? 0) >= MAX_SAME_CAP_TYPE_PER_SLIP) {
+      } else if (
+        leg.capType &&
+        !isGoalMarketType(leg.marketType) &&
+        (perType.get(leg.capType) ?? 0) >= MAX_SAME_CAP_TYPE_PER_SLIP
+      ) {
         why(`cap_type ${leg.capType} already holds ${MAX_SAME_CAP_TYPE_PER_SLIP} legs`);
       } else {
         seenEvents.add(e.eventId);
-        if (leg.capType) perType.set(leg.capType, (perType.get(leg.capType) ?? 0) + 1);
+        if (leg.capType && !isGoalMarketType(leg.marketType)) {
+          perType.set(leg.capType, (perType.get(leg.capType) ?? 0) + 1);
+        }
         legs.push(leg);
       }
     }
@@ -613,6 +721,7 @@ export function buildMethodSlipCodes(input: BuildMethodSlipsInput): {
       combinedOdds: _prod(legs.map((l) => (l.odds > 1 ? l.odds : 1))),
       ..._score(legs),
       ...(dropped.length > 0 ? { dropped } : {}),
+      ...(isLongShotKind(kind) ? { optionalLongShot: true } : {}),
     });
   }
   return { codes, omissions };
@@ -623,6 +732,8 @@ export function buildMethodSlipCodes(input: BuildMethodSlipsInput): {
 export interface ActiveMethod {
   date: string;
   slips: MethodSlips;
+  /** [§17.3] The method's `slips_meta`, when the facade carries it. */
+  slipMeta?: MethodSlipMetas;
   legs: ReadonlyMap<string, SlipLeg>;
   /** Fixtures on the board when it was handed to the pipeline. A fixture here
    *  that is MISSING from the rows later passed to `buildSlipPolicy` /
@@ -671,7 +782,12 @@ function codesFromRows(
   for (const id of opts.exclude ?? []) {
     if (!exclude.has(id)) exclude.set(id, "excluded by the caller (booking-safety blacklist)");
   }
-  return buildMethodSlipCodes({ slips: m.slips, legs: m.legs, exclude });
+  return buildMethodSlipCodes({
+    slips: m.slips,
+    legs: m.legs,
+    exclude,
+    ...(m.slipMeta ? { slipMeta: m.slipMeta } : {}),
+  });
 }
 
 /** The five codes for the CURRENT board. `boardRows` is only used to learn which

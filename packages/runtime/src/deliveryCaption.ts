@@ -50,6 +50,14 @@ export interface CaptionSlip {
    * — an omitted builder is information, a silently missing one is a bug.
    */
   omitted?: string | null;
+  /**
+   * [§17.3] True for ACCA39 / FULL left unbooked ON PURPOSE (env
+   * `ORACLE_BOOK_LONG_SHOTS` off). The line reads "optional long shot - not
+   * booked" with the market-fair chance, and never carries a code.
+   */
+  optionalLongShot?: boolean;
+  /** Market-fair chance of winning the slip (Π fair), 0-1. */
+  marketFair?: number | null;
 }
 
 export interface CaptionInput {
@@ -111,12 +119,26 @@ function _pct(v: number): string {
   return `${v >= 0 ? "+" : ""}${(v * 100).toFixed(1)}%`;
 }
 
+/** "1 in 5,000" for a chance of 0.0002; null when the chance is unusable. Whole
+ *  numbers with thousands separators (deterministic, no locale dependency). */
+export function formatOneIn(chance: number | null | undefined): string | null {
+  if (typeof chance !== "number" || !Number.isFinite(chance) || !(chance > 0)) return null;
+  const n = 1 / chance;
+  if (n >= 1e12) return "more than 1 in 1,000,000,000,000";
+  const whole = n < 10 ? n.toFixed(1) : String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `1 in ${whole}`;
+}
+
 function _slipLine(s: CaptionSlip): string {
   const name = CAPTION_SLIP_NAMES[s.kind] ?? s.label;
   // "<name> (<legs>)" is the same text as the booking ticket label ("Bankers (5)"), which
   // is what the worker's captionCodes merge keys on.
   const head = `${EMOJI[s.kind] ?? "•"} ${name} (${s.legs})`;
   if (s.omitted) return `${head} — not offered today (${s.omitted})`;
+  if (s.optionalLongShot && !s.code) {
+    const oneIn = formatOneIn(s.marketFair);
+    return `${head} — optional long shot — not booked${oneIn ? ` · market ${oneIn}` : ""}`;
+  }
   if (s.code) {
     const odds = s.combinedOdds != null ? ` · @${_fmt(s.combinedOdds)}` : "";
     return `${head} — ${s.code}${odds}`;
@@ -164,7 +186,13 @@ export function formatDeliveryCaption(input: CaptionInput): string {
     (input.pivotCount > 0 ? ` · ${input.pivotCount} AH-pivot` : "") +
     (input.singleEngine ? " · ⚠ single-engine day" : "");
 
-  const slipLines = input.slips.map(_slipLine);
+  // [§17.3] Booked codes first, then the slips with no code, and the optional long
+  // shots (not booked on purpose) last. Stable inside each group.
+  const rank = (s: CaptionSlip): number => (s.code ? 0 : s.optionalLongShot && !s.omitted ? 2 : 1);
+  const slipLines = input.slips
+    .map((s, i) => ({ s, i }))
+    .sort((a, b) => rank(a.s) - rank(b.s) || a.i - b.i)
+    .map(({ s }) => _slipLine(s));
   const bestLine = input.bestValue
     ? `⭐ Best value: ${input.bestValue.fixture} — ${input.bestValue.market} @${_fmt(
         input.bestValue.odds

@@ -94,20 +94,25 @@ import {
   BOOKING_CODE_MAX_LEGS,
   type BookingCode,
   type BookingCodeKind,
+  bookLongShotsEnabled,
   buildBookingCodes,
   buildMethodSlipCodes,
   buildSlipPolicy,
   buildSlipTicketPicks,
+  isLongShotKind,
   isPushCapableMarketType,
   type MethodFileLike,
   methodLegIndex,
   methodLegKey,
+  methodSlipMetaOf,
   methodSlipsOf,
   pushAwareEvOf,
   pushProbOf,
   resolveSlipPolicyMode,
   SLIP_KINDS,
   type SlipLeg,
+  shouldBookSlip,
+  slipFairJoint,
   type TrimmedLeg,
 } from "./slipPolicy.js";
 import {
@@ -740,6 +745,14 @@ export interface DirectiveBookedCode {
   legCount: number;
   /** Why there is no code (absent when there is one). */
   error?: string;
+  /** [§17.3] True for ACCA39 / FULL that were NOT booked on purpose (the
+   *  `ORACLE_BOOK_LONG_SHOTS` env is off): the caption prints them as "optional
+   *  long shot - not booked" with their market-fair chance, never with a code. */
+  optionalLongShot?: boolean;
+  /** [§17.3] Market-fair chance of winning the slip (Π fair), 0-1. */
+  marketFair?: number | null;
+  /** [§17.3] Legs the slip would carry (set when it was not booked on purpose). */
+  plannedLegs?: number;
 }
 
 interface DirectiveTicket extends DirectiveBookedCode {
@@ -885,9 +898,14 @@ export async function bookDirectiveSlips(input: {
   verify: unknown | null;
   params: BookingSafetyParams;
   deps: DirectiveBookingDeps;
+  /** [§17.3] Book the optional long shots (ACCA39, FULL) too. Default: the
+   *  `ORACLE_BOOK_LONG_SHOTS` env (`on|true|1|yes`); off = they are reported only. */
+  bookLongShots?: boolean;
 }): Promise<DirectiveBookingOutcome> {
   const { method, verify, params, deps } = input;
+  const bookLongShots = input.bookLongShots ?? bookLongShotsEnabled();
   const slips = methodSlipsOf(method);
+  const slipMeta = methodSlipMetaOf(method);
   const legIndex = methodLegIndex(method);
   const binds = directiveBindIndex(method);
   const verifierDrops = verifierDropMap(verify);
@@ -917,7 +935,12 @@ export async function bookDirectiveSlips(input: {
         exclude.set(e.eventId, "no book_as outcome on the method candidate");
       }
     }
-    const built = buildMethodSlipCodes({ slips: { [kind]: entries }, legs: legIndex, exclude });
+    const built = buildMethodSlipCodes({
+      slips: { [kind]: entries },
+      slipMeta,
+      legs: legIndex,
+      exclude,
+    });
     const code = built.codes.find((c) => c.kind === kind) ?? null;
     const legs: DirectiveLeg[] = (code?.legs ?? []).flatMap((l) => {
       const bind = binds.get(methodLegKey(l.eventId ?? "", l.typeKey ?? ""));
@@ -933,6 +956,35 @@ export async function bookDirectiveSlips(input: {
       continue;
     }
     const code0 = first.code;
+
+    // [§17.3] ACCA39 / FULL are reported but not booked unless the long-shot env
+    // is on; BANKERS / GOALS / GOALRICH follow the method's `book_by_default`.
+    if (!shouldBookSlip(kind, slipMeta[kind], bookLongShots)) {
+      const fair = slipFairJoint(code0, slipMeta[kind]);
+      tickets.push({
+        kind,
+        label: code0.label,
+        code: null,
+        loadUrl: null,
+        totalOdds: 0,
+        legCount: 0,
+        error: isLongShotKind(kind)
+          ? "optional long shot - not booked"
+          : "the method sets book_by_default to false",
+        ...(isLongShotKind(kind) ? { optionalLongShot: true } : {}),
+        marketFair: fair,
+        plannedLegs: first.legs.length,
+        booked: 0,
+        unmatched: 0,
+        hitProbModel: code0.hitProbModel,
+        hitProbFair: code0.hitProbFair,
+        evModel: code0.evModel,
+        verifierDropped: (code0.dropped ?? []).filter((d) => d.reason.startsWith("verifier DROP")),
+        droppedLegs: (code0.dropped ?? []).filter((d) => !d.reason.startsWith("verifier DROP")),
+        legs: [],
+      });
+      continue;
+    }
 
     const bookLegs = async (legs: readonly DirectiveLeg[]) => {
       const labelByEvent = new Map<string, string>();
@@ -1120,6 +1172,7 @@ export function directiveBookingArtifact(
     date,
     mode: "directive",
     ...(methodVersion ? { methodVersion } : {}),
+    longShotsBooked: tickets.some((t) => t.code && isLongShotKind(t.kind)),
     codes,
     tickets: tickets.map((t) => ({
       kind: t.kind,
@@ -1135,6 +1188,14 @@ export function directiveBookingArtifact(
       evModel: t.evModel,
       droppedLegs: t.droppedLegs,
       verifierDropped: t.verifierDropped,
+      ...(t.optionalLongShot
+        ? {
+            optionalLongShot: true,
+            notBooked: true,
+            plannedLegs: t.plannedLegs ?? 0,
+            marketFair: t.marketFair ?? null,
+          }
+        : {}),
       ...(t.safetyDrops ? { safetyDrops: t.safetyDrops, safetyRounds: t.safetyRounds } : {}),
       ...(t.liveUnverified ? { liveUnverified: t.liveUnverified } : {}),
       ...(t.error ? { error: t.error } : {}),
@@ -2629,6 +2690,13 @@ export async function runTop39Pipeline(
             totalOdds: t.totalOdds,
             legCount: t.legCount,
             ...(t.error ? { error: t.error } : {}),
+            ...(t.optionalLongShot
+              ? {
+                  optionalLongShot: true,
+                  marketFair: t.marketFair ?? null,
+                  plannedLegs: t.plannedLegs ?? 0,
+                }
+              : {}),
           }));
           for (const t of directiveOutcome.tickets) {
             process.stdout.write(
@@ -3307,6 +3375,9 @@ export async function runTop39Pipeline(
   // appear in the caption stating WHY — an omitted builder is information, a
   // silently missing one reads as a bug and quietly becomes three codes.
   const captionPolicy = slipPolicyMeta ?? slipPolicy;
+  // [§17.3] ACCA39 / FULL are optional long shots: with ORACLE_BOOK_LONG_SHOTS off they
+  // are NOT booked, and the caption says so with their market-fair chance (no code).
+  const longShotsOptional = directiveMode && !bookLongShotsEnabled();
   const captionSlips = (): CaptionSlip[] => {
     const built: CaptionSlip[] = (captionPolicy?.codes ?? []).map((c) => ({
       kind: c.kind,
@@ -3316,12 +3387,21 @@ export async function runTop39Pipeline(
       code: null,
       reason: "not booked yet",
       hitProbModel: c.hitProbModel,
+      ...(longShotsOptional && isLongShotKind(c.kind)
+        ? { optionalLongShot: true, marketFair: c.hitProbFair, reason: "optional long shot" }
+        : {}),
     }));
     // [W5c] Directive mode: booking ran above, so the caption carries the real codes.
     if (directiveBooked) {
       for (const b of directiveBooked) {
         const row = built.find((x) => x.kind === b.kind);
         if (!row) continue;
+        if (row.optionalLongShot) {
+          // Not booked on purpose: keep the long-shot line; take the booking
+          // step's market-fair chance when it has one.
+          if (b.marketFair != null) row.marketFair = b.marketFair;
+          continue;
+        }
         row.code = b.code;
         if (b.code) {
           row.legs = b.legCount;

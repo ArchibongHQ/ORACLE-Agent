@@ -168,4 +168,54 @@ describe("withBookingCodes", () => {
     writeBooking({ tickets: [{ label: "Something Else (2)", code: "ZZZ999" }] });
     expect(withBookingCodes(CAPTION, "2026-10-02", root)).toBe(CAPTION);
   });
+  it("[§17.3] keeps the 'optional long shot - not booked' line for ACCA39 / FULL and still fills the booked codes", () => {
+    const caption = [
+      "ORACLE · Mon 12 Oct 2026 · 7 picks (max 39)",
+      "🏦 Shortest-priced, all sources agree (4) — not booked (not booked yet)",
+      "⚽ Goals (6) — not booked (not booked yet)",
+      "🎟 ACCA 39 (31) — optional long shot — not booked · market 1 in 5,200",
+      "📋 Full board (44) — optional long shot — not booked · market 1 in 90,000",
+    ].join("\n");
+    writeBooking({
+      tickets: [
+        {
+          kind: "BANKERS",
+          label: "Shortest-priced, all sources agree (4)",
+          code: "ABC123",
+          totalOdds: 5.1,
+        },
+        { kind: "GOALS", label: "Goals (6)", code: "DEF456", totalOdds: 12.4 },
+        {
+          kind: "ACCA39",
+          label: "ACCA 39 (31)",
+          code: null,
+          optionalLongShot: true,
+          error: "optional long shot - not booked",
+        },
+        {
+          kind: "FULL",
+          label: "Full board (44)",
+          code: null,
+          optionalLongShot: true,
+          error: "optional long shot - not booked",
+        },
+      ],
+    });
+    const lines = withBookingCodes(caption, "2026-10-02", root).split("\n");
+    expect(lines[1]).toBe("🏦 Shortest-priced, all sources agree (4) — ABC123 · @5.10");
+    expect(lines[2]).toBe("⚽ Goals (6) — DEF456 · @12.40");
+    expect(lines[3]).toBe("🎟 ACCA 39 (31) — optional long shot — not booked · market 1 in 5,200");
+    expect(lines[4]).toBe(
+      "📋 Full board (44) — optional long shot — not booked · market 1 in 90,000"
+    );
+  });
+
+  it("[§17.3] with the long-shot env on, a booked ACCA39 ticket prints its code as before", () => {
+    writeBooking({
+      tickets: [{ kind: "ACCA39", label: "ACCA 39 (14)", code: "JKL012", totalOdds: 912.5 }],
+    });
+    expect(withBookingCodes(CAPTION, "2026-10-02", root)).toContain(
+      "ACCA 39 (14) — JKL012 · @912.50"
+    );
+  });
 });
