@@ -338,15 +338,20 @@ def grade_either_half(
 def grade_side_or_total(
     home: int,
     away: int,
-    side: Literal["home", "away"],
+    side: Literal["home", "away", "draw"],
     line: float,
 ) -> Outcome:
-    """`Home/Away or Over n` — the side wins the match OR the total clears n.
+    """`Home/Away/Draw or Over n` — the side wins the match (or, for `draw`, the
+    match is drawn) OR the total clears n.
 
     A union of two mutually exclusive legs, so it can never push: exactly one of
     the two conditions holds or neither does. `line` is the total-goals line.
+    [2026-10-11] `draw` added: `draw_or_over25` used to fall through the
+    `"home" if startswith("home") else "away"` choice in `_grade_full` and was
+    graded as `away_or_over25`, i.e. every "Draw or Over N - No" learning row
+    carried the wrong outcome.
     """
-    side_won = (home > away) if side == "home" else (away > home)
+    side_won = {"home": home > away, "away": away > home, "draw": home == away}[side]
     total_over = (home + away) > line
     return "win" if (side_won or total_over) else "loss"
 
@@ -715,7 +720,9 @@ def _grade_full(h: int, a: int, mt: str, line: Optional[float]) -> Optional[Outc
         total_won = (h + a) > ln if direction == "over" else (h + a) < ln
         return "win" if (dc_won and total_won) else "loss"
     if "_or_over" in mt or "_or_under" in mt:
-        side: Literal["home", "away"] = "home" if mt.startswith("home") else "away"
+        side: Literal["home", "away", "draw"] = (
+            "home" if mt.startswith("home") else ("draw" if mt.startswith("draw") else "away")
+        )
         parsed_union = parse_total_line(mt.split("_or_", 1)[1])
         if parsed_union is None:
             return None

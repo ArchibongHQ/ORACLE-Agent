@@ -578,7 +578,11 @@ export function buildMethodSlipCodes(input: BuildMethodSlipsInput): {
         why("no candidate record for this entry in the method file");
       } else if (!(leg.odds > 1)) {
         why(`unpriced leg (odds ${String(leg.odds)})`);
-      } else if (isUnderDesc(`${leg.market} ${leg.marketType ?? ""}`)) {
+      } else if (isUnderDesc(leg.market) || isUnderDesc(leg.marketType)) {
+        // [2026-10-11] each field on its own: `isUnderDesc` exempts "Both Halves Under 1.5 No" only when the
+        // WHOLE string is that label, so the old `${market} ${marketType}` concatenation
+        // ("Both Halves Under 1.5 No bh_under15_no") defeated the exemption and dropped that Over-type pick
+        // from every booked slip as an "Under leg" (13 drops across the five codes on 2026-10-11).
         why("Under leg (owner rule 2 - never ships)");
       } else if (seenEvents.has(e.eventId)) {
         why("second leg on one fixture in the same slip");

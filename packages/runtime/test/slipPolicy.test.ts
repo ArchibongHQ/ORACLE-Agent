@@ -401,6 +401,32 @@ describe("W5b — defensive checks (never membership)", () => {
     expect(why[3]).toContain("no candidate record");
   });
 
+  it("Both Halves Under 1.5 No is an Over-type pick and stays on the slips; other BH Under lines stay Unders", () => {
+    // 2026-10-11: the market label and the contract type used to be concatenated before the Under test, which
+    // defeated isUnderDesc's whole-string exemption and dropped this pick from all five booked codes.
+    const bh15 = cand({
+      type_key: "Both Halves Under 1.5 No",
+      cat: "Both Halves Under 1.5",
+      side: "No",
+      cap_type: "bh15",
+      contract_market_type: "bh_under15_no",
+    });
+    const bh25 = cand({
+      type_key: "Both Halves Under 2.5 No",
+      cat: "Both Halves Under 2.5",
+      side: "No",
+      cap_type: "bh25",
+      contract_market_type: "bh_under25_no",
+    });
+    const file: MethodFileLike = {
+      records: [rec(1, bh15), rec(2, bh25)],
+      slips: { FULL: [entry(1, "Both Halves Under 1.5 No"), entry(2, "Both Halves Under 2.5 No")] },
+    };
+    const full = codesOf(file).codes.find((c) => c.kind === "FULL");
+    expect(full?.legs.map((l) => l.eventId)).toEqual(["sr:match:1"]);
+    expect(full?.dropped?.map((d) => d.reason)).toEqual(["Under leg (owner rule 2 - never ships)"]);
+  });
+
   it("an `exclude` entry (verifier DROP / removed from board) leaves every slip; the rest keep their order", () => {
     const file = bigFile(6);
     const { codes } = codesOf(file, new Map([["sr:match:2", "verifier DROP: METHOD_DISAGREE"]]));
