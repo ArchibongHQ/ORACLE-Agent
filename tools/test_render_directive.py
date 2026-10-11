@@ -24,7 +24,9 @@ import pytest
 REPO = pathlib.Path(__file__).resolve().parents[1]
 SCRIPTS = REPO / "packages" / "runtime" / "scripts"
 RENDERER = SCRIPTS / "render_top39_html.py"
-FIXTURES = REPO / "packages" / "runtime" / "test" / "fixtures" / "directive_render"
+REF_FIXTURES = REPO / "packages" / "runtime" / "test" / "fixtures" / "directive_render"
+#: METHOD_VERSION 2026-10-11.1 (Shin fair, EV gate, evidence groups, logit recalibration)
+FIXTURES = REF_FIXTURES / "normative"
 DATE = "2026-10-09"
 FULL_PAIR = REPO / ".tmp" / "w6"
 
@@ -109,9 +111,9 @@ def _picks(method):
 
 
 def test_directive_board_is_stamped_and_qc_passes(board):
-    assert rd.RENDERER_VERSION == "directive-2"
-    assert '<meta name="oracle-renderer-version" content="directive-2">' in board["html"]
-    assert board["qc"]["rendererVersion"] == "directive-2"
+    assert rd.RENDERER_VERSION == "directive-3"
+    assert '<meta name="oracle-renderer-version" content="directive-3">' in board["html"]
+    assert board["qc"]["rendererVersion"] == "directive-3"
     assert board["qc"]["qcPass"] is True, board["qc"]["assertions"]
     assert "directive board" in board["stdout"]
 
@@ -121,7 +123,7 @@ def test_renderer_exposes_version_constant():
     import importlib
 
     mod = importlib.import_module("render_top39_html")
-    assert mod.RENDERER_VERSION == "directive-2"
+    assert mod.RENDERER_VERSION == "directive-3"
 
 
 def test_is_directive_slate_detection():
@@ -147,7 +149,7 @@ def test_method_flag_overrides_sibling_lookup(tmp_path):
     shutil.copy(FIXTURES / f"method_{DATE}.json", elsewhere / "m.json")
     res, out = _render(tmp_path, d, ["--method", str(elsewhere / "m.json")])
     assert res.returncode == 0, res.stdout + res.stderr
-    assert "directive-2" in out.read_text(encoding="utf-8")
+    assert "directive-3" in out.read_text(encoding="utf-8")
 
 
 def test_missing_method_records_fall_back_to_legacy(tmp_path, capsys):
@@ -173,12 +175,12 @@ def test_title_counts_come_from_the_data(board):
     assert f"ORACLE Daily Picks ({n}/39)" in board["html"]
 
 
-def test_summary_table_has_seven_columns_and_one_row_per_pick(board):
+def test_summary_table_has_eight_columns_and_one_row_per_pick(board):
     method = _load(f"method_{DATE}.json")
     picks = _picks(method)
     html = board["html"]
     head = re.search(r'<table[^>]*id="summary-table"[^>]*>.*?</thead>', html, re.S).group(0)
-    assert len(re.findall(r"<th\b", head)) == 7
+    assert len(re.findall(r"<th\b", head)) == 8
     assert html.count('class="pick-row"') == len(picks)
     assert html.count('<details class="pick-card"') == len(picks)
 
@@ -228,14 +230,14 @@ def test_codes_card_has_one_row_per_slip_with_legs_and_total_odds(board):
 def test_booking_codes_are_shown_when_a_booking_file_exists(tmp_path):
     d = _stage(tmp_path)
     (d / f"booking_{DATE}.json").write_text(
-        json.dumps({"codes": {"BANKERS": "ABC123", "ACCA39": {"code": "XYZ789", "legs": 13, "totalOdds": 12.5}}}),
+        json.dumps({"codes": {"BANKERS": "ABC123", "ACCA39": {"code": "XYZ789", "legs": 7, "totalOdds": 12.5}}}),
         encoding="utf-8",
     )
     res, out = _render(tmp_path, d, ["--booking", str(d / f"booking_{DATE}.json")])
     assert res.returncode == 0, res.stdout + res.stderr
     html = out.read_text(encoding="utf-8")
     assert "ABC123" in html and "XYZ789" in html
-    assert "booked 13" in html
+    assert "booked 7" in html
 
 
 def test_summary_rows_carry_the_pick_values(board):
@@ -247,7 +249,9 @@ def test_summary_rows_carry_the_pick_values(board):
         row = re.search(rf'<tr class="pick-row"[^>]*>(?:(?!</tr>).)*?#{pos} .*?</tr>', html, re.S).group(0)
         assert f'{p["odds"]:.2f}' in row
         assert f'{p["edge"] * 100:+.1f} pts' in row
-        assert f'{len(p["green"])}/{len(p["applicable"])} green' in row
+        g, o, a, by_group = rd.flag_counts(p)
+        assert by_group and f'{g}/{a} groups green' in row
+        assert f'{p["ev_gate"] * 100:+.1f}%' in row and f'{p["ev"] * 100:+.1f}%' in row
         assert p["tier"] in row
 
 
@@ -265,7 +269,13 @@ def test_pick_card_shows_family_gate_lambda_and_booking_blocks(board):
     assert "Veto gap" in text and "met" in text
     assert "Combined" in text and "Top 3 scores" in text
     assert p["book_as"]["market_name"] in text
-    assert f'{p["offset"] * 100:+.2f}' in text
+    rc = p["recal"]
+    assert f'a {rc["a"]:.3f}, b {rc["b"]:.3f}' in text
+    assert f'{p["c"] * 100:.1f}%' in text and f'{p["fair_prop"] * 100:.1f}%' in text
+    assert f'{p["ev_gate"] * 100:+.1f}%' in text and "EV gate" in text
+    assert "Do the groups of sources agree?" in text
+    for g in p["groups"]:
+        assert g in text
     assert f'{r["dq"]["score"]:.3f}' in text
     assert "✓ green" in card
 
@@ -305,14 +315,33 @@ def test_no_bet_census_counts_each_reason_and_explains_the_closest_failure(board
             assert rd.why_plain(cc["why_rejected"][0], rd.load_params()) in text
 
 
-def test_calibration_panel_shows_dials_and_every_offset(board):
+def test_calibration_panel_shows_dials_recalibration_and_every_market_type(board):
     method = _load(f"method_{DATE}.json")
     cal = method["calibration"]
     text = _text(board["html"])
     assert f'{cal["H"]:.2f}' in text and f'{cal["rho"]:.2f}' in text and f'{cal["S"]:.2f}' in text
-    for k, v in method["offsets"].items():
+    for k in method["offsets"]:
         assert k in text
-    assert f'Corrections for {len(method["offsets"])} market types' in text
+    assert f'Matches for {len(method["offsets"])} market types' in text
+    # the normative profile has no per-type offsets: the table must not claim any
+    assert "Corrections for" not in text
+    # recalibration (a, b, source, n) per class, as the engine wrote it
+    for k, v in method["recalibration"].items():
+        row = re.search(rf"<tr><td[^>]*>{k}<div.*?</tr>", board["html"], re.S).group(0)
+        cells = _text(row)
+        assert f'{v["a"]:.3f}' in cells and f'{v["b"]:.3f}' in cells and str(v["n"]) in cells
+    bt = method["benter"]
+    assert f'alpha {bt["alpha"]:.2f}, beta {bt["beta"]:.2f}' in text
+    assert method["method_state_sha256"] is None and "Learned state file not learned yet" in text
+
+
+def test_calibration_panel_shows_the_state_file_stamp_when_learned(tmp_path):
+    sha = "ab12" * 16
+    d = _stage(tmp_path, method_edit=lambda m: m.update(method_state_sha256=sha))
+    res, out = _render(tmp_path, d)
+    assert res.returncode == 0, res.stdout + res.stderr
+    text = _text(out.read_text(encoding="utf-8"))
+    assert sha[:16] in text and "not learned yet" not in text.split("Learned state file")[1][:40]
 
 
 # ───────────────────────────── self audit ─────────────────────────────────
@@ -355,11 +384,26 @@ def test_self_audit_catches_two_picks_for_one_fixture_and_oversized_slips():
 def test_self_audit_catches_weak_flags_bad_edge_and_late_kickoff():
     method = _load(f"method_{DATE}.json")
     p = _picks(method)
-    p[0]["pick"]["opposing"] = ["Season"]
+    p[0]["pick"]["opposing_groups"] = ["Recent5"]
     p[1]["pick"]["edge"] = 0.2
     p[2]["kickoff_utc"] = "2026-10-09T14:30:00Z"
     ids = _fail_ids(_model(method))
     assert {"flags", "value_gates", "kickoff"} <= ids
+
+
+def test_self_audit_flags_rule_falls_back_to_families_without_groups():
+    method = _load(f"method_{DATE}.json")
+    p = _picks(method)[0]["pick"]
+    for k in ("groups", "green_groups", "opposing_groups"):
+        p.pop(k, None)
+    p["opposing"] = ["Season"]
+    assert "flags" in _fail_ids(_model(method))
+
+
+def test_self_audit_catches_a_negative_ev_gate():
+    method = _load(f"method_{DATE}.json")
+    _picks(method)[0]["pick"]["ev_gate"] = -0.01
+    assert "ev_gate" in _fail_ids(_model(method))
 
 
 def test_self_audit_catches_census_and_board_mismatch():
@@ -441,7 +485,7 @@ def test_no_bet_fixtures_count_form_and_absent_form_are_fine(tmp_path):
         d = _stage(sub, slate_edit=edit)
         res, out = _render(sub, d)
         assert res.returncode == 0, res.stdout + res.stderr
-        assert "directive-2" in out.read_text(encoding="utf-8")
+        assert "directive-3" in out.read_text(encoding="utf-8")
 
 
 def test_empty_board_renders_a_no_bet_day(tmp_path):
@@ -521,8 +565,9 @@ def test_scoreline_grid_reproduces_the_engines_1x2_probability():
             f = r["families"][fam]
             if not (f["applicable"] and f["w"] and f["w"] > 0):
                 continue
-            g = rd.score_grid(f["lh"], f["la"], rho)
-            ph = sum(g[i][j] for i in range(11) for j in range(11) if i > j)
+            # METHOD 16.7: full time is the convolution of the two half grids
+            g = rd.score_grid_ft(f["lh"], f["la"], rho, r["fh_share"], method["method"]["halves_coherent"])
+            ph = sum(g[i][j] for i in range(len(g)) for j in range(len(g)) if i > j)
             sw += f["w"]
             acc += f["w"] * ph
         assert abs(acc / sw - cand["p_raw"]) < 1e-6, r["home"]
@@ -533,10 +578,166 @@ def test_scoreline_grid_reproduces_the_engines_1x2_probability():
 def test_top_scorelines_are_sorted_and_sum_below_one():
     method = _load(f"method_{DATE}.json")
     r = _picks(method)[0]
-    s = rd.top_scorelines(r)
+    s = rd.top_scorelines(r, coherent=method["method"]["halves_coherent"])
     assert len(s) == 3
     assert s[0]["p"] >= s[1]["p"] >= s[2]["p"] > 0
     assert sum(x["p"] for x in s) < 1
+
+
+# ───────────────────────────── [§16.11] honest report ─────────────────────
+
+
+def _leg_cand(method, leg):
+    rec = next(r for r in method["records"] if r["eventId"] == leg["eventId"])
+    p = rec["pick"]
+    if p and p["type_key"] == leg["type_key"]:
+        return p
+    return next(c for c in rec["candidates"] if c["type_key"] == leg["type_key"])
+
+
+def test_bankers_display_name_everywhere_and_no_word_safe(board):
+    name = "Shortest-priced, all sources agree"
+    assert rd.SLIP_LABELS["BANKERS"] == name and rd.BANKERS_LABEL == name
+    html = board["html"]
+    text = _text(html)
+    assert name in text
+    assert not re.search(r"\bBankers?\b", text), re.findall(r".{30}\bBankers?\b.{30}", text)[:3]
+    assert not re.search(r"\bsafe\b", text, re.I)
+    # the data key is unchanged
+    assert 'data-slip="BANKERS"' in html and '<option value="BANKERS"' in html
+    assert "safe" not in " ".join(rd.slip_notes(rd.load_params()).values()).lower().split()
+
+
+def test_slip_value_is_computed_from_the_legs():
+    # hand numbers: p 0.8 and 0.5 -> 0.40; fair 0.7 and 0.6 -> 0.42; odds 1.4 x 2.0 = 2.8
+    cands = {"a": {"p": 0.8, "fair": 0.7}, "b": {"p": 0.5, "fair": 0.6}}
+    legs = [{"eventId": "a"}, {"eventId": "b"}]
+    v = rd.slip_value(legs, lambda l: cands[l["eventId"]], 2.8)
+    assert v["p_model"] == pytest.approx(0.40) and v["p_market"] == pytest.approx(0.42)
+    assert v["er_model"] == pytest.approx(0.40 * 2.8 - 1) and v["er_market"] == pytest.approx(0.42 * 2.8 - 1)
+    assert v["one_in_market"] == pytest.approx(1 / 0.42) and v["one_in_model"] == pytest.approx(2.5)
+    # a missing number makes that side unknown, never a guess
+    cands["b"]["fair"] = None
+    v = rd.slip_value(legs, lambda l: cands[l["eventId"]], 2.8)
+    assert v["p_market"] is None and v["er_market"] is None and v["p_model"] == pytest.approx(0.40)
+    assert rd.slip_value([], lambda l: {}, None)["p_model"] is None
+
+
+def test_each_slip_shows_p_win_and_expected_return_under_model_and_market(board):
+    method = _load(f"method_{DATE}.json")
+    html = board["html"]
+    for key in rd.SLIP_ORDER:
+        legs = method["slips"][key]
+        cands = [_leg_cand(method, l) for l in legs]
+        total = 1.0
+        for l in legs:
+            total *= l["odds"]
+        pm, pk = 1.0, 1.0
+        for c in cands:
+            pm *= c["p"]
+            pk *= c["fair"]
+        row = re.search(rf'<tr data-slipvalue="{key}".*?</tr>', html, re.S).group(0)
+        cells = [_text(c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)]
+        want = [
+            rd._chance(pm),
+            rd._chance(pk),
+            f"{(pm * total - 1) * 100:+,.1f}%",
+            f"{(pk * total - 1) * 100:+,.1f}%",
+        ]
+        assert cells[1:] == want, (key, cells, want)
+        assert f"about 1 in {rd._one_in(1 / pk)}" in cells[0]
+    assert html.count("<tr data-slipvalue=") == 5
+    assert "Chance and return of each slip" in html
+
+
+def test_one_in_and_chance_are_readable_for_slips_that_almost_never_win():
+    assert rd._one_in(14.2) == "14" and rd._one_in(5.31) == "5.3" and rd._one_in(7101441721568.0) == "7,101,441,721,568"
+    assert rd._one_in(1e21) == "more than 1,000,000,000,000,000" and rd._one_in(None) == "—"
+    assert rd._chance(0.19012) == "19.01%" and rd._chance(1e-9) == "less than 0.01%" and rd._chance(None) == "—"
+
+
+def test_ev_column_shows_ev_and_ev_gate_and_no_badge_on_a_clean_board(board):
+    method = _load(f"method_{DATE}.json")
+    html = board["html"]
+    head = re.search(r'<table[^>]*id="summary-table"[^>]*>.*?</thead>', html, re.S).group(0)
+    assert ">EV</button>" in head
+    assert "negative value at these odds" not in html
+    for r in _picks(method):
+        p = r["pick"]
+        row = re.search(rf'<tr class="pick-row"[^>]*>(?:(?!</tr>).)*?#{p["rank"]["position"]} .*?</tr>', html, re.S).group(0)
+        assert f'{p["ev_gate"] * 100:+.1f}%' in row and f'{p["ev"] * 100:+.1f}%' in row
+
+
+def test_red_badge_when_ev_gate_is_negative(tmp_path):
+    def edit(m):
+        _picks(m)[0]["pick"]["ev_gate"] = -0.0123
+
+    d = _stage(tmp_path, method_edit=edit)
+    res, out = _render(tmp_path, d)
+    assert res.returncode == 0, res.stdout + res.stderr
+    html = out.read_text(encoding="utf-8")
+    pos = _picks(_load(f"method_{DATE}.json"))[0]["pick"]["rank"]["position"]
+    row = re.search(rf'<tr class="pick-row"[^>]*>(?:(?!</tr>).)*?#{pos} .*?</tr>', html, re.S).group(0)
+    assert "negative value at these odds" in row and "chip bad" in row and "-1.2%" in row
+    card = re.search(rf'<details class="pick-card" id="pick-{pos}".*?</details>', html, re.S).group(0)
+    assert "negative value at these odds" in card and "✗ not met" in card
+    assert html.count("negative value at these odds") == 2
+
+
+def test_badge_falls_back_to_ev_when_there_is_no_ev_gate():
+    assert "negative value" in rd._neg_badge({"ev": -0.02})
+    assert rd._neg_badge({"ev": 0.02}) == "" and rd._neg_badge({}) == ""
+    # ev_gate decides when present, even if ev is negative
+    assert rd._neg_badge({"ev": -0.02, "ev_gate": 0.01}) == ""
+    assert "negative value" in rd._neg_badge({"ev": 0.5, "ev_gate": -0.01})
+
+
+def test_flags_are_counted_in_evidence_groups_not_families(board):
+    method = _load(f"method_{DATE}.json")
+    html = board["html"]
+    text = _text(html)
+    assert not re.search(r"\d+/\d+ green(?!\s*groups)", re.sub(r"\d+/\d+ groups green", "", text))
+    for r in _picks(method):
+        p = r["pick"]
+        assert f'{len(p["green_groups"])}/{len(p["groups"])} groups green' in text
+    # the family table stays as detail
+    assert "Do the sources agree?" in html and "Do the groups of sources agree?" in html
+
+
+def test_reference_profile_records_without_groups_keep_the_family_phrase():
+    p = {"green": ["Season", "Recent5"], "applicable": ["Season", "Recent5", "H2H"], "opposing": ["H2H"]}
+    assert rd._flag_text(p) == "2/3 green, 1 against"
+    assert rd._flag_text({**p, "groups": {"SeasonTable": "green", "H2H": "opposing"}}) == "1/2 groups green, 1 against"
+    assert rd.flag_counts({"groups": {"A": "green"}})[3] is True and rd.flag_counts(p)[3] is False
+
+
+def test_closest_market_reason_explains_ev_negative():
+    assert "value test is negative" in rd.why_plain("EV_NEGATIVE", rd.load_params())
+
+
+def test_reference_profile_fixture_still_renders_with_family_phrases(tmp_path):
+    """Boards written before the groups / EV gate existed (no `groups`, no `ev_gate`)
+    render with the family wording, a plain EV and the per-type correction table."""
+    d = tmp_path / "ref"
+    d.mkdir()
+    for n in ("slate", "method", "verify"):
+        shutil.copy(REF_FIXTURES / f"{n}_{DATE}.json", d / f"{n}_{DATE}.json")
+    res, out = _render(tmp_path, d)
+    assert res.returncode == 0, res.stdout + res.stderr
+    html = out.read_text(encoding="utf-8")
+    text = _text(html)
+    method = json.loads((REF_FIXTURES / f"method_{DATE}.json").read_text(encoding="utf-8"))
+    p = _picks(method)[0]["pick"]
+    assert f'{len(p["green"])}/{len(p["applicable"])} green' in text and "groups green" not in text
+    # no EV gate on these boards: the badge follows plain EV (and it does fire here)
+    negative = sum(1 for r in _picks(method) if r["pick"]["ev"] < 0)
+    assert negative >= 1
+    assert html.count("negative value at these odds") == 2 * negative  # summary row + card
+    assert "Do the groups of sources agree?" not in html
+    assert "Corrections for" in text and "Recalibration for each kind of market" not in text
+    qc = json.loads((out.parent / f"oracle-top39-qc-{DATE}.json").read_text(encoding="utf-8"))
+    assert qc["qcPass"] and qc["informational"]["selfAuditAllPass"]
+    _assert_ste_clean(html)
 
 
 # ───────────────────────────── the full real pair (optional) ──────────────
