@@ -1,42 +1,41 @@
 /**
- * [2026-10-04 P8 — engine-merge TS seam] The facade entry for the SECONDARY,
+ * [2026-10-04 P8 / rewritten 2026-10-11 W5b] The facade entry for the SECONDARY,
  * display-only slate callers: the web `/picks/` page, the fixtures-markets HTML
  * top-picks table, the worker's caption summary and the unified-batch candidates
  * writer.
  *
  * Plain English: these four places only need "today's picks" to show on a page or
- * in a caption — they are not the delivered board and they have no engine inputs
- * file to hand to Python. So they ask the one engine facade for a board but always
- * in `ts` mode (the TS engine, untouched). That keeps "which engine?" answerable in
- * one place (engineSlate.ts) without letting a web request spawn Python or
- * overwrite the daily run's shadow diff.
- *
- * WHY NOT `resolveEngineMode`. `shadow` and `python` both need a real inputs file
- * (`writeEngineInputs`, written once per day by `runTop39Pipeline`). These callers
- * have none, so `shadow` would just record a bogus "python failed" diff over the
- * pipeline's real one. The delivered board is the one that honours ORACLE_ENGINE.
+ * in a caption. They show the PYTHON board - the one the daily run decided and the
+ * independent verifier checked - read from the files that run wrote
+ * (`.tmp/oracle_engine/slate_{date}.json` + `verify_{date}.json`). They never run
+ * the TS engine (retired as a decision-maker, D20a) and never spawn Python (they
+ * have no engine inputs file, and a web request must not start a pipeline). If the
+ * daily run has not produced a board yet, they get an explicit NO-BET card that
+ * says so, never a guessed board.
  *
  * PUBLIC API: `runDisplaySlate(args): Promise<SlateResult>`.
  */
 
 import { join } from "node:path";
-import type { OracleBetMarketSlate } from "@oracle/engine";
-import { runEngineSlate, type SlateResult } from "./engineSlate.js";
+import { engineFailureSlate, loadPythonSlateFromDisk, type SlateResult } from "./engineSlate.js";
 
 export async function runDisplaySlate(args: {
   date: string;
-  /** The existing TS engine call, e.g. `() => runOracleBetMarketSlate(events, {...})`. */
-  tsRun: () => Promise<OracleBetMarketSlate> | OracleBetMarketSlate;
+  /** Repo/work root that holds `.tmp/`. Default: the process cwd. */
+  root?: string;
 }): Promise<SlateResult> {
-  const run = await runEngineSlate({
-    mode: "ts",
-    tsRun: args.tsRun,
+  const tmpRoot = join(args.root ?? process.cwd(), ".tmp");
+  const loaded = loadPythonSlateFromDisk({ tmpRoot, date: args.date });
+  if (loaded.ok) return loaded.slate;
+  // No board yet: a NO-BET card with the reason. Not an engine failure alert -
+  // a display surface cannot tell "not run yet" from "run failed"; the daily run
+  // raises its own alert when Python fails.
+  return engineFailureSlate({
     date: args.date,
-    inputsPath: null,
-    sidecarPath: "",
-    nowUtc: new Date(),
-    analyst: "off",
-    tmpRoot: join(process.cwd(), ".tmp"),
+    nowUtc: new Date().toISOString(),
+    inputsHash: null,
+    cause: "spawn",
+    detail: `no python board to display yet: ${loaded.detail}`,
+    alerts: [],
   });
-  return run.slate;
 }

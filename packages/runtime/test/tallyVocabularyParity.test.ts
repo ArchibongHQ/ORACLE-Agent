@@ -27,6 +27,7 @@ import {
   PYTHON_TALLY_BLOCKS,
   PYTHON_TALLY_BLOCKS_LEGACY,
   PYTHON_TALLY_FAMILY_BLOCKS,
+  PYTHON_TALLY_SOURCE_BLOCKS,
 } from "../src/validationHarness.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -64,17 +65,43 @@ describe("python tally vocabulary parity (harness ⇄ engine source)", () => {
     for (const name of PYTHON_TALLY_FAMILY_BLOCKS) expect(engine.has(name)).toBe(true);
   });
 
-  it("PYTHON_TALLY_BLOCKS is the union of both vocabularies (and only that)", () => {
-    const union = new Set([...PYTHON_TALLY_BLOCKS_LEGACY, ...PYTHON_TALLY_FAMILY_BLOCKS]);
+  it("harness source-family set == source_families.py FAMILY_ORDER (+ the `xG` short alias)", () => {
+    // `SEASON, RECENT, XG, H2H, TABLE, CONTEXT = "Season", "Recent5", ...` — the
+    // method's data-source families (spec §3), stamped by run.py::_enrich.
+    const src = readFileSync(resolve(ROOT, "tools/oracle_engine/source_families.py"), "utf8");
+    const m = /^SEASON,[^=]*=\s*(.+)$/m.exec(src);
+    if (!m) throw new Error('source_families.py: no `SEASON, ... = ".."` anchor');
+    const engine = [...(m[1] ?? "").matchAll(/"([^"]+)"/g)].map((x) => x[1] as string);
+    expect(engine.length).toBe(6);
+    const harness = [...PYTHON_TALLY_SOURCE_BLOCKS].filter((n) => n !== "xG");
+    expect(harness.sort()).toEqual([...engine].sort());
+    expect(PYTHON_TALLY_SOURCE_BLOCKS.has("xG")).toBe(true);
+  });
+
+  it("PYTHON_TALLY_BLOCKS is the union of all three vocabularies (and only that)", () => {
+    const union = new Set([
+      ...PYTHON_TALLY_BLOCKS_LEGACY,
+      ...PYTHON_TALLY_FAMILY_BLOCKS,
+      ...PYTHON_TALLY_SOURCE_BLOCKS,
+    ]);
     expect([...PYTHON_TALLY_BLOCKS].sort()).toEqual([...union].sort());
     expect(PYTHON_TALLY_BLOCKS.size).toBe(
-      PYTHON_TALLY_BLOCKS_LEGACY.size + PYTHON_TALLY_FAMILY_BLOCKS.size
+      PYTHON_TALLY_BLOCKS_LEGACY.size +
+        PYTHON_TALLY_FAMILY_BLOCKS.size +
+        PYTHON_TALLY_SOURCE_BLOCKS.size
     );
   });
 
-  it("the two vocabularies are disjoint (a name cannot mean two things)", () => {
-    for (const name of PYTHON_TALLY_FAMILY_BLOCKS) {
-      expect(PYTHON_TALLY_BLOCKS_LEGACY.has(name)).toBe(false);
+  it("the three vocabularies are pairwise disjoint (a name cannot mean two things)", () => {
+    const sets = [
+      PYTHON_TALLY_BLOCKS_LEGACY,
+      PYTHON_TALLY_FAMILY_BLOCKS,
+      PYTHON_TALLY_SOURCE_BLOCKS,
+    ];
+    for (const [i, a] of sets.entries()) {
+      for (const [j, b] of sets.entries()) {
+        if (i < j) for (const name of a) expect(b.has(name)).toBe(false);
+      }
     }
   });
 });

@@ -1,8 +1,11 @@
-// Display surfaces (/picks/, fixtures-markets) read the shipped board first and
-// run the TS engine only when no usable board exists. They must never spawn Python.
+// Display surfaces (/picks/, fixtures-markets) read the shipped board first and,
+// when none exists, the PYTHON board the daily run wrote to disk (verifier verdicts
+// applied) or an explicit NO-BET card. They never run the TS engine (retired, D20a)
+// and never spawn Python.
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CONTRACT_VERSION } from "@oracle/engine";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const spawnSpy = vi.fn();
@@ -28,8 +31,15 @@ vi.mock("node:child_process", async (orig) => {
 const { loadDisplayCandidates } = await import("../src/displayCandidates.js");
 
 const DATE = "2026-10-04";
-function root(body?: unknown): string {
+function root(body?: unknown, python?: { slate: unknown; verify?: unknown }): string {
   const dir = mkdtempSync(join(tmpdir(), "display-cand-"));
+  if (python !== undefined) {
+    const out = join(dir, ".tmp", "oracle_engine");
+    mkdirSync(out, { recursive: true });
+    writeFileSync(join(out, `slate_${DATE}.json`), JSON.stringify(python.slate), "utf8");
+    if (python.verify !== undefined)
+      writeFileSync(join(out, `verify_${DATE}.json`), JSON.stringify(python.verify), "utf8");
+  }
   if (body !== undefined) {
     mkdirSync(join(dir, ".tmp"), { recursive: true });
     writeFileSync(
@@ -56,9 +66,59 @@ const ROW = {
   consensus: 2,
   rationale: "why",
 };
-const tsRun = vi.fn(() => ({
-  selectedTop39: [{ ...ROW, home: "Live TS", bookProb: 0.5 }],
-}));
+
+function pyRow(i: number): Record<string, unknown> {
+  return {
+    home: `Py Home ${i}`,
+    away: `Py Away ${i}`,
+    league: "L",
+    kickoffUtc: "2026-10-04T17:00:00Z",
+    eventId: `sr:match:${i}`,
+    market: "Over 2.5 Goals",
+    marketType: "over25",
+    bookOdds: 1.9,
+    modelProb: 0.6,
+    bookProb: 0.52,
+    ev: 0.05,
+    edge: 0.04,
+    track: "value",
+    stakePct: 1,
+  };
+}
+function pySlate(rows: Array<Record<string, unknown>>): Record<string, unknown> {
+  return {
+    schemaVersion: CONTRACT_VERSION,
+    engine: "python",
+    date: DATE,
+    nowUtc: "2026-10-04T08:57:00Z",
+    engineMeta: {
+      engine: "python",
+      schemaVersion: CONTRACT_VERSION,
+      analystStatus: "off",
+      inputsHash: "abc",
+    },
+    boardCounts: { ceiling: 39, selectedRows: rows.length },
+    fixturesAnalyzed: 5,
+    viableCount: rows.length,
+    fixtureCount: rows.length,
+    top39: rows,
+    selectedTop39: rows,
+    reserves: [],
+    noBet: false,
+  };
+}
+const verdicts = (drop: string[]): Record<string, unknown> => ({
+  mode: "NORMAL",
+  picks: [1, 2].map((i) => ({
+    eventId: `sr:match:${i}`,
+    market: "over25",
+    verdict: drop.includes(`sr:match:${i}`) ? "DROP" : "PASS",
+    reasons: drop.includes(`sr:match:${i}`) ? ["METHOD_DISAGREE"] : [],
+  })),
+  summary: { total: 2, PASS: 2 - drop.length, DROP: drop.length, SAFETY_ONLY: 0 },
+  alerts: [],
+  all_checks_pass: drop.length === 0,
+});
 
 afterEach(() => {
   vi.clearAllMocks();
@@ -66,45 +126,48 @@ afterEach(() => {
 });
 
 describe("loadDisplayCandidates", () => {
-  it("shipped board present: shows shipped rows, no TS run, no child process (ORACLE_ENGINE=python)", async () => {
+  it("shipped board present: shows shipped rows, no child process (ORACLE_ENGINE=python)", async () => {
     vi.stubEnv("ORACLE_ENGINE", "python");
     const r = await loadDisplayCandidates({
       root: root({ engine: "python", selectedTop39: [ROW] }),
       date: DATE,
-      tsRun: tsRun as never,
     });
     expect(r.source).toBe("artifact");
     expect(r.candidates.map((c) => c.home)).toEqual(["Shipped FC"]);
     expect(r.candidates[0]?.marketProb).toBe(0.62);
-    expect(tsRun).not.toHaveBeenCalled();
     expect(spawnSpy).not.toHaveBeenCalled();
   });
 
-  it("shipped board present but empty: shows zero picks, does not fall back", async () => {
+  it("shipped board present but empty: shows zero picks, does not fall back to the python files", async () => {
     const r = await loadDisplayCandidates({
-      root: root({ selectedTop39: [] }),
+      root: root({ selectedTop39: [] }, { slate: pySlate([pyRow(1)]) }),
       date: DATE,
-      tsRun: tsRun as never,
     });
     expect(r.source).toBe("artifact");
     expect(r.candidates).toEqual([]);
-    expect(tsRun).not.toHaveBeenCalled();
   });
 
   it.each([
     ["absent", undefined],
     ["malformed", "{not json"],
     ["non-object", "null"],
-  ])("%s: falls back to the TS display run, never spawning Python", async (_n, body) => {
+  ])("%s shipped artifact: falls back to the PYTHON board on disk, verdicts applied, never spawning", async (_n, body) => {
     vi.stubEnv("ORACLE_ENGINE", "python");
     const r = await loadDisplayCandidates({
-      root: root(body),
+      root: root(body, { slate: pySlate([pyRow(1), pyRow(2)]), verify: verdicts(["sr:match:2"]) }),
       date: DATE,
-      tsRun: tsRun as never,
     });
-    expect(r.source).toBe("live-ts");
-    expect(r.candidates.map((c) => c.home)).toEqual(["Live TS"]);
-    expect(tsRun).toHaveBeenCalledOnce();
+    expect(r.source).toBe("python-slate");
+    // the verifier-DROPped pick is not displayed
+    expect(r.candidates.map((c) => c.home)).toEqual(["Py Home 1"]);
+    expect(r.candidates[0]?.marketProb).toBe(0.52);
+    expect(spawnSpy).not.toHaveBeenCalled();
+  });
+
+  it("no shipped artifact and no python board yet: an explicit NO-BET card (zero picks), never a TS board", async () => {
+    const r = await loadDisplayCandidates({ root: root(), date: DATE });
+    expect(r.source).toBe("python-slate");
+    expect(r.candidates).toEqual([]);
     expect(spawnSpy).not.toHaveBeenCalled();
   });
 });

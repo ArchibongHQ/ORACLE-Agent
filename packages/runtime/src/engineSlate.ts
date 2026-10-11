@@ -1,66 +1,70 @@
 /**
- * [2026-10-04 P8 — engine-merge TS seam] The ONE facade every board caller uses
- * to get a slate, whichever engine decides it (plan §4.2).
+ * [2026-10-04 P8 / rewritten 2026-10-11 W5b] The ONE facade every board caller
+ * uses to get a slate. PYTHON is the only deciding engine.
  *
- * Plain English: callers ask this file for "today's board". Depending on the
- * `ORACLE_ENGINE` setting it returns the old TS engine's board, the new Python
- * engine's board, or the TS board while quietly running Python next to it for
- * comparison. If Python fails in any way, the TS board ships instead and the
- * failure is written on the board — there is always a working answer.
+ * Plain English: callers ask this file for "today's board". The Python engine
+ * decides it, then an INDEPENDENT second program (`tools/oracle_verify`)
+ * re-derives the same picks from the raw data and checks them. If Python fails,
+ * the answer is a NO-BET card plus an operator alert - the old TS engine is never
+ * asked to invent a board (owner decision D20a). If the verifier disagrees with
+ * a pick, the pick is removed; if the verifier itself breaks, the picks ship
+ * stamped UNVERIFIED with an alert. Nothing is ever silent.
  *
- * ── PUBLIC API (stable; the P8 wiring wave builds on exactly these names) ────
+ * ── PUBLIC API ────────────────────────────────────────────────────────────────
  *
  *   type   SlateResult            = OracleBetMarketSlate & EngineSlateStamp
- *   type   EngineSlateStamp       — optional provenance keys a slate may carry
- *                                   (engine, engineMeta, engineFallback,
- *                                   engineFallbackCause, top39, reserves, ...)
- *   type   PythonEngineSlate      — a slate as Python writes it (schema shape)
+ *   type   EngineSlateStamp       - optional provenance keys a slate may carry
+ *                                   (engine, engineMeta, verifier, engineAlerts,
+ *                                   engineFailure, methodSlips, top39, reserves...)
+ *   type   PythonEngineSlate      - a slate as Python writes it (schema shape)
  *   type   EngineFailureCause     = "exit" | "timeout" | "spawn" | "schema" | "contract"
  *   type   AnalystMode            = "on" | "off" | "replay"
- *   type   SpawnFn / EngineChild  — injectable child-process seam (tests)
- *   type   EngineSpawnResult      — spawnPythonEngine's resolution
- *   type   EngineValidation       — validateEngineSlate's result
- *   type   RunEngineSlateOpts     — runEngineSlate's options
- *   type   EngineSlateRun         — runEngineSlate's result
- *   type   EngineRunRecord        — what `recordRun` is called with
+ *   type   SpawnFn / EngineChild  - injectable child-process seam (tests)
+ *   type   EngineSpawnResult / VerifierSpawnResult / VerifierOutput / VerifierSummary
+ *   type   EngineValidation, RunEngineSlateOpts, EngineSlateRun, EngineRunRecord
  *
- *   const  ENGINE_DEFAULT_TIMEOUT_MS = 15 min
- *   const  ENGINE_TAIL_BYTES         = 4096
- *   const  ENGINE_CAUSE_DETAIL_MAX   = 300
- *   const  PYTHON_EXIT_MEANING       — 0 ok · 2 bad args/inputs · 3 invalid slate · 4 crash
+ *   const  ENGINE_DEFAULT_TIMEOUT_MS = 15 min · VERIFIER_DEFAULT_TIMEOUT_MS = 5 min
+ *   const  PYTHON_EXIT_MEANING       - 0 ok · 2 bad args/inputs · 3 invalid slate · 4 crash
  *
- *   fn     spawnPythonEngine(opts): Promise<EngineSpawnResult>
- *   fn     killProcessTree(pid)                  — taskkill /T /F (win32) | kill(-pgid) (POSIX)
- *   fn     validateEngineSlate(slate, opts?): EngineValidation
- *   fn     contractViolations(slate): string[]   — the owner-rule checks alone (pure)
- *   fn     pythonSlateToResult(py): SlateResult  — the documented Python→TS adapter
- *   fn     runEngineSlate(opts): Promise<EngineSlateRun>
+ *   fn     spawnPythonEngine(opts)   - `python -m tools.oracle_engine run ...`
+ *   fn     spawnVerifier(opts)       - `python -m tools.oracle_verify ...` (same python,
+ *                                      cwd, timeout + process-tree kill)
+ *   fn     killProcessTree(pid)
+ *   fn     validateEngineSlate / contractViolations
+ *   fn     pythonSlateToResult(py)   - the documented Python->TS adapter
+ *   fn     engineFailureSlate(...)   - the NO-BET card for a Python failure
+ *   fn     applyVerifierVerdicts(...) - DROP removes, SAFETY_ONLY / ENGINE_MISMATCH /
+ *                                      UNVERIFIED label (pure)
+ *   fn     loadPythonSlateFromDisk() - display-only read of a finished run
+ *   fn     runEngineSlate(opts)
  *
  * ── MODES (EngineMode from engineSeam.ts) ────────────────────────────────────
- *   ts      tsRun only; the TS slate passes through UNTOUCHED (no engineMeta).
- *   shadow  tsRun DECIDES. Python is spawned concurrently, best-effort; its slate
- *           is read + validated and `<tmpRoot>/oracle_engine/shadow_diff_{date}.json`
- *           is written. The returned slate is the TS object, by reference,
- *           unmodified. Nothing Python does (crash, hang, bad slate, diff-write
- *           failure) can throw out of shadow mode. NOTE: shadow WAITS for Python
- *           (bounded by timeoutMs) so the diff summary is on the result.
- *   python  Python decides. ok + valid ⇒ the Python slate via pythonSlateToResult,
- *           stamped engineMeta.engine = "python". ANY failure ⇒ tsRun's slate
- *           stamped `engineFallback: "ts"` + `engineFallbackCause: "<cause>: <detail≤300>"`.
- *   In shadow and python, `recordRun` (inject `recordPythonEngineRun` from
- *   top39Pipeline — injected, not imported, to avoid an import cycle) is called
- *   once with the Python outcome. A throwing recorder is swallowed.
+ *   python  The only deciding engine.
+ *   ts, shadow  RETIRED (D20a). Still readable from ORACLE_ENGINE for back-compat;
+ *           each logs a deprecation warning and behaves exactly like `python`.
+ *           `tsRun` is accepted for call compatibility and NEVER called.
+ *
+ * ── FAILURE MODES (all stated, none silent) ──────────────────────────────────
+ *   Python fails (spawn / exit / timeout / bad slate / contract)
+ *       -> NO-BET slate (`noBet: true`, `noBetCause: "ENGINE_FAILURE ..."`,
+ *          `engineFailure`), an operational alert, `recordRun(ok:false)`.
+ *   Verifier says DROP for a pick  -> removed from the board and every slip.
+ *   Verifier mode SAFETY_ONLY / ENGINE_MISMATCH -> picks that passed the safety
+ *          checks ship with `verifierLabel` + an alert.
+ *   Verifier crashes / times out / writes unreadable output / method file missing
+ *       -> engine picks ship labelled `verifierLabel: "UNVERIFIED"` + an alert.
+ *   Clean path: verifier exit 0 AND "ALL CHECKS PASS" on stdout.
  *
  * ── VALIDATION ORDER ─────────────────────────────────────────────────────────
- *   Both the JSON schema (contract/slate.schema.json, ajv 2020 — the same
+ *   Both the JSON schema (contract/slate.schema.json, ajv 2020 - the same
  *   validator slateContract.test.ts uses) and the owner-rule contract checks
- *   run. Any contract violation ⇒ cause "contract" (the more specific, owner-
+ *   run. Any contract violation => cause "contract" (the more specific, owner-
  *   facing reason, e.g. "Under leg shipped" beats "row/3 must match pattern");
- *   otherwise any schema error ⇒ cause "schema". The violations list carries both.
+ *   otherwise any schema error => cause "schema". The violations list carries both.
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -73,7 +77,17 @@ import {
 } from "@oracle/engine";
 import AjvModule, { type ErrorObject, type ValidateFunction } from "ajv/dist/2020.js";
 import { type EngineMode, engineOutDir } from "./engineSeam.js";
-import { diffSlates, type ShadowDiff, shadowDiffPath, writeShadowDiff } from "./shadowDiff.js";
+import { ALERT_PREFIX } from "./pipelineAlerts.js";
+import type { ShadowDiff } from "./shadowDiff.js";
+import {
+  type ActiveMethod,
+  type MethodFileLike,
+  type MethodSlips,
+  methodLegIndex,
+  methodSlipsOf,
+  SLIP_KINDS,
+  setActiveMethod,
+} from "./slipPolicy.js";
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -101,10 +115,21 @@ export interface EngineSlateStamp {
   top39?: OracleBetCandidate[];
   reserves?: OracleBetCandidate[];
   noBetCause?: string;
-  /** Set by TS when it fell back to its own board in `python` mode. */
+  /** Retired (D20a): the TS fallback board no longer exists, so this is never set
+   *  by the facade. Kept in the type because the schema and older artifacts carry it. */
   engineFallback?: "ts";
-  /** "<cause>: <detail truncated to 300>". */
   engineFallbackCause?: string;
+  /** [W5b D20a] Set when the Python engine failed and this slate is the NO-BET
+   *  card: why it failed. */
+  engineFailure?: { cause: EngineFailureCause; detail: string };
+  /** [W5b D20e] What the independent verifier concluded about this board. */
+  verifier?: VerifierStamp;
+  /** [W5b] Operational alert lines raised while building this slate (engine
+   *  failure, verifier disagreement, UNVERIFIED, ...). Empty/absent = none. */
+  engineAlerts?: string[];
+  /** [W5b D19] The method's five slips (eventId + type_key in rank order), with
+   *  verifier-dropped fixtures removed. Membership is the engine's, not TS's. */
+  methodSlips?: MethodSlips;
   /** The fitted calibration table this run applied (gated by
    *  ORACLE_CALIBRATION=on; absent otherwise). Read through by the TS payload
    *  so the Phase 7 reproducibility footer can name the fit. */
@@ -132,7 +157,20 @@ export interface PythonEngineSlate {
   reserves: Array<Record<string, unknown>>;
   noBet: boolean;
   noBetCause?: string;
+  /** Directive mode only: every fixture the method did not bet, with reason + closest market. */
+  noBetFixtures?: PythonNoBetFixture[];
   [k: string]: unknown;
+}
+
+/** One `noBetFixtures` entry (contract/slate.schema.json). `reason` is a spec §8.3 reason or `AUDIT_FAIL(<check>)`. */
+export interface PythonNoBetFixture {
+  eventId: string;
+  home: string;
+  away: string;
+  league: string | null;
+  kickoff_utc: string | null;
+  reason: string;
+  closest: { type_key: string; why_rejected: string[] } | null;
 }
 
 /** Minimal child-process surface the spawner needs (node's ChildProcess fits). */
@@ -173,10 +211,41 @@ export interface EngineRunRecord {
   detail?: string;
 }
 
+/** An operational alert raised by the facade (also logged with ALERT_PREFIX). */
+export interface EngineAlert {
+  code:
+    | "engine_failure"
+    | "verifier_unverified"
+    | "verifier_mismatch"
+    | "verifier_safety_only"
+    | "verifier_drop"
+    | "verifier_other";
+  line: string;
+}
+
+/** What the verifier concluded, as stamped on the slate. */
+export interface VerifierStamp {
+  /** One line for the caption: `ALL CHECKS PASS` | `2 dropped ...` | `UNVERIFIED`. */
+  status: string;
+  /** `clean` | `partial` (drops / labels) | `unverified` (verifier did not run or crashed). */
+  outcome: "clean" | "partial" | "unverified";
+  /** The verifier's own mode (NORMAL | SAFETY_ONLY | ENGINE_MISMATCH), when it ran. */
+  mode: string | null;
+  dropped: number;
+  labelled: number;
+  /** Fixtures the verifier DROPped. */
+  droppedEventIds: string[];
+  /** Why UNVERIFIED, when it is. */
+  reason?: string;
+  outPath?: string;
+}
+
 export interface RunEngineSlateOpts {
+  /** RETIRED values `ts` / `shadow` log a deprecation warning and behave as `python`. */
   mode: EngineMode;
-  /** The existing TS engine call (e.g. `() => runOracleBetMarketSlate(...)`). */
-  tsRun: () => Promise<OracleBetMarketSlate> | OracleBetMarketSlate;
+  /** @deprecated D20a - the TS engine no longer decides or backs up a board. Accepted
+   *  so existing call sites compile; it is NEVER called. */
+  tsRun?: () => Promise<OracleBetMarketSlate> | OracleBetMarketSlate;
   date: string;
   /** Path returned by `writeEngineInputs`; null ⇒ Python cannot run (cause "spawn"). */
   inputsPath: string | null;
@@ -187,6 +256,8 @@ export interface RunEngineSlateOpts {
   tmpRoot: string;
   pythonBin?: string;
   timeoutMs?: number;
+  /** Verifier timeout; default VERIFIER_DEFAULT_TIMEOUT_MS. */
+  verifierTimeoutMs?: number;
   /** Repo root = Python cwd + schema location. Default: derived from this file. */
   repoRoot?: string;
   spawnFn?: SpawnFn;
@@ -197,13 +268,20 @@ export interface RunEngineSlateOpts {
   recordRun?: (record: EngineRunRecord) => void;
   /** One-line log sink; default process.stdout. */
   log?: (line: string) => void;
+  /** Operational-alert sink (in addition to the `[pipeline][ALERT]` log line). */
+  alert?: (alert: EngineAlert) => void;
 }
 
 export interface EngineSlateRun {
   slate: SlateResult;
+  /** Always "python" now. When Python FAILED the slate is the NO-BET card and
+   *  `fallback` says why (the name is historical: nothing falls back to TS). */
   engineUsed: "ts" | "python";
   mode: EngineMode;
   fallback?: { cause: EngineFailureCause; detail: string };
+  /** The alerts raised this run (also on `slate.engineAlerts`). */
+  alerts?: string[];
+  /** Retired (shadow mode no longer exists); never set. */
   shadow?: {
     /** Written diff path, null when the write failed. */
     path: string | null;
@@ -215,6 +293,7 @@ export interface EngineSlateRun {
 // ── Constants ───────────────────────────────────────────────────────────────
 
 export const ENGINE_DEFAULT_TIMEOUT_MS = 15 * 60_000;
+export const VERIFIER_DEFAULT_TIMEOUT_MS = 5 * 60_000;
 export const ENGINE_TAIL_BYTES = 4096;
 export const ENGINE_CAUSE_DETAIL_MAX = 300;
 /** The Python CLI's exit-code contract (tools/oracle_engine `run`). */
@@ -265,6 +344,107 @@ const defaultSpawn: SpawnFn = (command, args, options) =>
     windowsHide: true,
   });
 
+// ── shared python-module runner ─────────────────────────────────────────────
+
+interface RunPyModuleOpts {
+  args: readonly string[];
+  repoRoot?: string;
+  pythonBin?: string;
+  timeoutMs: number;
+  spawnFn?: SpawnFn;
+  killTree?: (pid: number | undefined) => void;
+  /** Exit codes that count as "the process finished" (engine: [0]; verifier: [0, 1]). */
+  okCodes: readonly number[];
+  exitMeaning: (code: number | null, signal: string | null) => string;
+}
+
+type RunPyModuleResult =
+  | { ok: true; code: number; stdoutTail: string; stderrTail: string; durationMs: number }
+  | {
+      ok: false;
+      cause: "exit" | "timeout" | "spawn";
+      detail: string;
+      stdoutTail: string;
+      stderrTail: string;
+      durationMs: number;
+    };
+
+/** Spawn `<python> <args...>` with the engine's cwd / env / process-group rules,
+ *  a hard timeout that kills the whole tree, and bounded stdout/stderr tails.
+ *  Never rejects. The one place python is spawned, so the engine and the
+ *  verifier cannot drift apart on resolution, cwd or timeout handling. */
+function runPythonModule(o: RunPyModuleOpts): Promise<RunPyModuleResult> {
+  const started = Date.now();
+  const py = o.pythonBin ?? process.env.PYTHON_BIN ?? "python";
+  const killTree = o.killTree ?? killProcessTree;
+  const spawnFn = o.spawnFn ?? defaultSpawn;
+
+  return new Promise<RunPyModuleResult>((resolvePromise) => {
+    let out = "";
+    let err = "";
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const settle = (
+      r:
+        | { ok: true; code: number }
+        | { ok: false; cause: "exit" | "timeout" | "spawn"; detail: string }
+    ): void => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolvePromise({
+        ...r,
+        stdoutTail: tail(out),
+        stderrTail: tail(err),
+        durationMs: Date.now() - started,
+      });
+    };
+
+    let child: EngineChild;
+    try {
+      child = spawnFn(py, o.args, {
+        cwd: o.repoRoot ?? DEFAULT_REPO_ROOT,
+        env: process.env,
+        detached: process.platform !== "win32",
+      });
+    } catch (e) {
+      settle({ ok: false, cause: "spawn", detail: `${py}: ${String(e)}` });
+      return;
+    }
+
+    child.stdout?.on("data", (d) => {
+      out = tail(out + d.toString());
+    });
+    child.stderr?.on("data", (d) => {
+      err = tail(err + d.toString());
+    });
+    child.on("error", (e) => settle({ ok: false, cause: "spawn", detail: `${py}: ${e.message}` }));
+    child.on("close", (code, signal) => {
+      if (settled) return;
+      if (code != null && o.okCodes.includes(code)) {
+        settle({ ok: true, code });
+        return;
+      }
+      const errTail = err.trim().slice(-200);
+      settle({
+        ok: false,
+        cause: "exit",
+        detail: `exit ${code ?? "null"} (${o.exitMeaning(code, signal)})${errTail ? ` — ${errTail}` : ""}`,
+      });
+    });
+
+    timer = setTimeout(() => {
+      if (settled) return;
+      killTree(child.pid);
+      settle({
+        ok: false,
+        cause: "timeout",
+        detail: `no exit after ${o.timeoutMs}ms — process tree killed`,
+      });
+    }, o.timeoutMs);
+  });
+}
+
 // ── spawnPythonEngine ───────────────────────────────────────────────────────
 
 export interface SpawnPythonEngineOpts {
@@ -285,9 +465,7 @@ export interface SpawnPythonEngineOpts {
 /** Run `python -m tools.oracle_engine run ...` and report how it ended. Only
  *  produces causes exit / timeout / spawn — reading and validating the slate
  *  is the caller's job (see runEngineSlate). Never rejects. */
-export function spawnPythonEngine(opts: SpawnPythonEngineOpts): Promise<EngineSpawnResult> {
-  const started = Date.now();
-  const py = opts.pythonBin ?? process.env.PYTHON_BIN ?? "python";
+export async function spawnPythonEngine(opts: SpawnPythonEngineOpts): Promise<EngineSpawnResult> {
   const nowIso = opts.nowUtc instanceof Date ? opts.nowUtc.toISOString() : opts.nowUtc;
   const args = [
     "-m",
@@ -306,73 +484,92 @@ export function spawnPythonEngine(opts: SpawnPythonEngineOpts): Promise<EngineSp
     "--analyst",
     opts.analyst,
   ];
-  const slatePath = join(opts.outDir, `slate_${opts.date}.json`);
-  const timeoutMs = opts.timeoutMs ?? ENGINE_DEFAULT_TIMEOUT_MS;
-  const killTree = opts.killTree ?? killProcessTree;
-  const spawnFn = opts.spawnFn ?? defaultSpawn;
+  const r = await runPythonModule({
+    args,
+    ...(opts.repoRoot ? { repoRoot: opts.repoRoot } : {}),
+    ...(opts.pythonBin ? { pythonBin: opts.pythonBin } : {}),
+    timeoutMs: opts.timeoutMs ?? ENGINE_DEFAULT_TIMEOUT_MS,
+    ...(opts.spawnFn ? { spawnFn: opts.spawnFn } : {}),
+    ...(opts.killTree ? { killTree: opts.killTree } : {}),
+    okCodes: [0],
+    exitMeaning: (code, signal) =>
+      code != null ? (PYTHON_EXIT_MEANING[code] ?? "unknown") : `signal ${signal}`,
+  });
+  if (!r.ok) return r;
+  return {
+    ok: true,
+    slatePath: join(opts.outDir, `slate_${opts.date}.json`),
+    stdoutTail: r.stdoutTail,
+    durationMs: r.durationMs,
+  };
+}
 
-  return new Promise<EngineSpawnResult>((resolvePromise) => {
-    let out = "";
-    let err = "";
-    let settled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const fail = (cause: EngineFailureCause, detail: string): void => {
-      if (settled) return;
-      settled = true;
-      if (timer) clearTimeout(timer);
-      resolvePromise({
-        ok: false,
-        cause,
-        detail,
-        stdoutTail: tail(out),
-        stderrTail: tail(err),
-        durationMs: Date.now() - started,
-      });
+// ── spawnVerifier ───────────────────────────────────────────────────────────
+
+export interface SpawnVerifierOpts {
+  /** `method_<date>.json` written by the engine. */
+  slatePath: string;
+  sidecarPath: string;
+  nowUtc: Date | string;
+  /** `verify_<date>.json` is written here by the verifier (`--out`). */
+  outPath: string;
+  repoRoot?: string;
+  pythonBin?: string;
+  timeoutMs?: number;
+  spawnFn?: SpawnFn;
+  killTree?: (pid: number | undefined) => void;
+}
+
+export type VerifierSpawnResult =
+  | { ok: true; exitCode: 0 | 1; stdoutTail: string; stderrTail: string; durationMs: number }
+  | {
+      ok: false;
+      cause: "exit" | "timeout" | "spawn";
+      detail: string;
+      stdoutTail: string;
+      stderrTail: string;
+      durationMs: number;
     };
 
-    let child: EngineChild;
-    try {
-      child = spawnFn(py, args, {
-        cwd: opts.repoRoot ?? DEFAULT_REPO_ROOT,
-        env: process.env,
-        detached: process.platform !== "win32",
-      });
-    } catch (e) {
-      fail("spawn", `${py}: ${String(e)}`);
-      return;
-    }
-
-    child.stdout?.on("data", (d) => {
-      out = tail(out + d.toString());
-    });
-    child.stderr?.on("data", (d) => {
-      err = tail(err + d.toString());
-    });
-    child.on("error", (e) => fail("spawn", `${py}: ${e.message}`));
-    child.on("close", (code, signal) => {
-      if (settled) return;
-      if (code === 0) {
-        settled = true;
-        if (timer) clearTimeout(timer);
-        resolvePromise({
-          ok: true,
-          slatePath,
-          stdoutTail: tail(out),
-          durationMs: Date.now() - started,
-        });
-        return;
-      }
-      const meaning = code != null ? (PYTHON_EXIT_MEANING[code] ?? "unknown") : `signal ${signal}`;
-      const errTail = err.trim().slice(-200);
-      fail("exit", `exit ${code ?? "null"} (${meaning})${errTail ? ` — ${errTail}` : ""}`);
-    });
-
-    timer = setTimeout(() => {
-      if (settled) return;
-      killTree(child.pid);
-      fail("timeout", `no exit after ${timeoutMs}ms — process tree killed`);
-    }, timeoutMs);
+/** Run `python -m tools.oracle_verify --slate ... --profile normative --out ...`.
+ *  Exit 0 = ALL CHECKS PASS, exit 1 = checks ran and found something (the verdicts
+ *  are in the `--out` file); any other exit, a timeout or a spawn failure is a
+ *  verifier CRASH. NOTE: an uncaught Python exception also exits 1, so the
+ *  caller must still require a readable `--out` file before trusting exit 1.
+ *  Never rejects. */
+export async function spawnVerifier(opts: SpawnVerifierOpts): Promise<VerifierSpawnResult> {
+  const nowIso = opts.nowUtc instanceof Date ? opts.nowUtc.toISOString() : opts.nowUtc;
+  const r = await runPythonModule({
+    args: [
+      "-m",
+      "tools.oracle_verify",
+      "--slate",
+      opts.slatePath,
+      "--sidecar",
+      opts.sidecarPath,
+      "--now",
+      nowIso,
+      "--profile",
+      "normative",
+      "--out",
+      opts.outPath,
+    ],
+    ...(opts.repoRoot ? { repoRoot: opts.repoRoot } : {}),
+    ...(opts.pythonBin ? { pythonBin: opts.pythonBin } : {}),
+    timeoutMs: opts.timeoutMs ?? VERIFIER_DEFAULT_TIMEOUT_MS,
+    ...(opts.spawnFn ? { spawnFn: opts.spawnFn } : {}),
+    ...(opts.killTree ? { killTree: opts.killTree } : {}),
+    okCodes: [0, 1],
+    exitMeaning: (code, signal) => (code != null ? "verifier crash" : `signal ${signal}`),
   });
+  if (!r.ok) return r;
+  return {
+    ok: true,
+    exitCode: r.code as 0 | 1,
+    stdoutTail: r.stdoutTail,
+    stderrTail: r.stderrTail,
+    durationMs: r.durationMs,
+  };
 }
 
 // ── validateEngineSlate ─────────────────────────────────────────────────────
@@ -549,6 +746,217 @@ export function pythonSlateToResult(py: PythonEngineSlate): SlateResult {
   };
 }
 
+// ── NO-BET card for an engine failure (D20a) ────────────────────────────────
+
+/** The slate shipped when the Python engine failed: an EMPTY board that says why.
+ *  Schema-valid (`noBet: true` + `noBetCause`), `engineFailure` names the cause.
+ *  The TS engine is never asked to invent picks instead. */
+export function engineFailureSlate(args: {
+  date: string;
+  nowUtc: string;
+  inputsHash: string | null;
+  cause: EngineFailureCause;
+  detail: string;
+  alerts: string[];
+}): SlateResult {
+  const py: PythonEngineSlate = {
+    schemaVersion: CONTRACT_VERSION,
+    engine: "python",
+    date: args.date,
+    nowUtc: args.nowUtc,
+    engineMeta: {
+      engine: "python",
+      schemaVersion: CONTRACT_VERSION,
+      analystStatus: "unavailable",
+      inputsHash: args.inputsHash ?? "unavailable",
+      engineVersion: "none (engine failed)",
+    },
+    boardCounts: { ceiling: 39, selectedRows: 0 },
+    fixturesAnalyzed: 0,
+    viableCount: 0,
+    fixtureCount: 0,
+    top39: [],
+    selectedTop39: [],
+    reserves: [],
+    noBet: true,
+    noBetCause: `ENGINE_FAILURE ${args.cause}: ${args.detail}`,
+    noBetFixtures: [],
+  };
+  return {
+    ...pythonSlateToResult(py),
+    engineFailure: { cause: args.cause, detail: args.detail },
+    engineAlerts: [...args.alerts],
+    methodSlips: {},
+    verifier: {
+      status: "NOT RUN (engine failed)",
+      outcome: "unverified",
+      mode: null,
+      dropped: 0,
+      labelled: 0,
+      droppedEventIds: [],
+      reason: "engine failed",
+    },
+  };
+}
+
+// ── Verifier output + verdicts ───────────────────────────────────────────────
+
+export interface VerifierPickVerdict {
+  eventId: string;
+  market?: string | null;
+  verdict: "PASS" | "DROP" | "SAFETY_ONLY";
+  reasons: string[];
+}
+
+/** `verify_<date>.json` as far as the facade reads it (tools/oracle_verify). */
+export interface VerifierOutput {
+  mode: string;
+  picks: VerifierPickVerdict[];
+  summary: { total?: number; PASS?: number; DROP?: number; SAFETY_ONLY?: number };
+  alerts: string[];
+  all_checks_pass: boolean;
+  NOW?: string;
+}
+
+/** Strict-enough parse: anything that is not the documented shape is rejected
+ *  (and so treated as a verifier crash), never half-trusted. */
+export function parseVerifierOutput(raw: unknown): VerifierOutput | null {
+  if (!isRecord(raw)) return null;
+  if (typeof raw.mode !== "string" || !Array.isArray(raw.picks)) return null;
+  if (typeof raw.all_checks_pass !== "boolean" || !isRecord(raw.summary)) return null;
+  const picks: VerifierPickVerdict[] = [];
+  for (const p of raw.picks) {
+    if (!isRecord(p) || typeof p.eventId !== "string") return null;
+    if (p.verdict !== "PASS" && p.verdict !== "DROP" && p.verdict !== "SAFETY_ONLY") return null;
+    picks.push({
+      eventId: p.eventId,
+      market: typeof p.market === "string" ? p.market : null,
+      verdict: p.verdict,
+      reasons: Array.isArray(p.reasons) ? p.reasons.map(String) : [],
+    });
+  }
+  return {
+    mode: raw.mode,
+    picks,
+    summary: raw.summary as VerifierOutput["summary"],
+    alerts: Array.isArray(raw.alerts) ? raw.alerts.map(String) : [],
+    all_checks_pass: raw.all_checks_pass,
+    ...(typeof raw.NOW === "string" ? { NOW: raw.NOW } : {}),
+  };
+}
+
+const eventIdOfRow = (r: unknown): string | null =>
+  isRecord(r) && typeof r.eventId === "string" && r.eventId !== "" ? r.eventId : null;
+
+/** Apply the verifier's verdicts to a Python-decided slate. Pure.
+ *   - `v === null` (verifier missing / crashed): every board row is labelled
+ *     `verifierLabel: "UNVERIFIED"`; nothing is removed.
+ *   - DROP verdict: the pick is removed from `selectedTop39`, `top39` and
+ *     `candidates`. If that empties the board it becomes a NO-BET with a cause.
+ *   - SAFETY_ONLY verdict (version mismatch / ENGINE_MISMATCH / missing fields):
+ *     the pick ships with `verifierLabel` = `ENGINE_MISMATCH` or `SAFETY_ONLY`.
+ *   - A board row with NO verdict at all is labelled `UNVERIFIED` (the verifier
+ *     must account for every shipped pick; a gap is not a pass).
+ *  Returns the new slate, the dropped eventIds (for slip exclusion) and a count
+ *  of labelled rows. */
+export function applyVerifierVerdicts(
+  slate: SlateResult,
+  v: VerifierOutput | null
+): { slate: SlateResult; droppedIds: Map<string, string>; labelled: number } {
+  const droppedIds = new Map<string, string>();
+  const label = (r: OracleBetCandidate, text: string): OracleBetCandidate =>
+    ({ ...r, verifierLabel: text }) as unknown as OracleBetCandidate;
+  if (v === null) {
+    const all = (rows: OracleBetCandidate[]): OracleBetCandidate[] =>
+      rows.map((r) => label(r, "UNVERIFIED"));
+    const selected = all(slate.selectedTop39);
+    return {
+      slate: {
+        ...slate,
+        selectedTop39: selected,
+        top39: all(slate.top39 ?? []),
+        candidates: all(slate.candidates),
+      },
+      droppedIds,
+      labelled: selected.length,
+    };
+  }
+  const byId = new Map<string, VerifierPickVerdict>();
+  for (const p of v.picks) {
+    byId.set(p.eventId, p);
+    if (p.verdict === "DROP") droppedIds.set(p.eventId, `verifier DROP: ${p.reasons.join("; ")}`);
+  }
+  const mismatch = v.mode === "ENGINE_MISMATCH";
+  const apply = (rows: OracleBetCandidate[]): OracleBetCandidate[] => {
+    const out: OracleBetCandidate[] = [];
+    for (const r of rows) {
+      const id = eventIdOfRow(r);
+      if (id !== null && droppedIds.has(id)) continue;
+      const verdict = id !== null ? byId.get(id) : undefined;
+      if (!verdict) out.push(label(r, "UNVERIFIED"));
+      else if (verdict.verdict === "SAFETY_ONLY") {
+        out.push(
+          label(
+            r,
+            mismatch || verdict.reasons.includes("ENGINE_MISMATCH")
+              ? "ENGINE_MISMATCH"
+              : "SAFETY_ONLY"
+          )
+        );
+      } else out.push(r);
+    }
+    return out;
+  };
+  const selected = apply(slate.selectedTop39);
+  const labelled = selected.filter(
+    (r) => (r as unknown as { verifierLabel?: string }).verifierLabel
+  ).length;
+  const next: SlateResult = {
+    ...slate,
+    selectedTop39: selected,
+    top39: apply(slate.top39 ?? []),
+    candidates: apply(slate.candidates),
+    ...(slate.boardCounts
+      ? { boardCounts: { ...slate.boardCounts, selectedRows: selected.length } }
+      : {}),
+  };
+  if (selected.length === 0 && slate.selectedTop39.length > 0) {
+    next.noBet = true;
+    next.noBetCause = `verifier dropped all ${slate.selectedTop39.length} engine pick(s)`;
+  }
+  return { slate: next, droppedIds, labelled };
+}
+
+/** The one-line status the caption prints. */
+export function verifierStatusLine(
+  outcome: VerifierStamp["outcome"],
+  v: VerifierOutput | null,
+  dropped: number,
+  labelled: number,
+  reason?: string
+): string {
+  if (outcome === "unverified") return `UNVERIFIED${reason ? ` (${reason})` : ""}`;
+  if (outcome === "clean") return "ALL CHECKS PASS";
+  const parts: string[] = [];
+  if (dropped > 0) parts.push(`${dropped} dropped`);
+  if (labelled > 0) {
+    parts.push(
+      `${labelled} labelled ${v?.mode === "ENGINE_MISMATCH" ? "ENGINE_MISMATCH" : "SAFETY_ONLY"}`
+    );
+  }
+  if (parts.length === 0) parts.push("checks not clean");
+  return parts.join(" · ");
+}
+
+function stampVerifierSlips(slips: MethodSlips, dropped: ReadonlyMap<string, string>): MethodSlips {
+  const out: MethodSlips = {};
+  for (const k of SLIP_KINDS) {
+    const arr = slips[k];
+    if (arr) out[k] = arr.filter((e) => !dropped.has(e.eventId));
+  }
+  return out;
+}
+
 // ── runEngineSlate ──────────────────────────────────────────────────────────
 
 type PythonOutcome =
@@ -605,7 +1013,7 @@ async function runAndValidatePython(opts: RunEngineSlateOpts): Promise<PythonOut
   }
   // [P8 review] The slate path is per DATE, so a concurrent run on the same date
   // (live + manual) could leave another run's slate there. Accept only the slate
-  // priced for THIS run's date and clock; a mismatch is never diffed or shipped.
+  // priced for THIS run's date and clock; a mismatch is never shipped.
   const got = raw as { date?: unknown; nowUtc?: unknown };
   const wantNow = opts.nowUtc instanceof Date ? opts.nowUtc.getTime() : Date.parse(opts.nowUtc);
   if (got.date !== opts.date || Date.parse(String(got.nowUtc)) !== wantNow) {
@@ -637,83 +1045,302 @@ function inputsHashOf(opts: RunEngineSlateOpts): string | null {
   }
 }
 
-/** The facade. See the file header for the per-mode contract. */
+/** `method_<date>.json` / `verify_<date>.json` live next to `slate_<date>.json`. */
+export const methodFilePath = (outDir: string, date: string): string =>
+  join(outDir, `method_${date}.json`);
+export const verifyFilePath = (outDir: string, date: string): string =>
+  join(outDir, `verify_${date}.json`);
+
+type VerifierRun =
+  | { ok: true; out: VerifierOutput; clean: boolean; method: MethodFileLike }
+  | { ok: false; reason: string; method: MethodFileLike | null };
+
+/** Read this run's method file, run the verifier, read + parse its verdicts. A
+ *  stale `verify_<date>.json` from an earlier run is deleted first so it can never
+ *  be mistaken for this run's. Never throws. */
+async function runVerifier(opts: RunEngineSlateOpts, nowIso: string): Promise<VerifierRun> {
+  const outDir = engineOutDir(opts.tmpRoot);
+  const methodPath = methodFilePath(outDir, opts.date);
+  const outPath = verifyFilePath(outDir, opts.date);
+  const read = opts.readFile ?? ((p: string) => readFileSync(p, "utf8"));
+  let method: MethodFileLike;
+  try {
+    const parsed: unknown = JSON.parse(read(methodPath));
+    if (!isRecord(parsed)) throw new Error("not an object");
+    const mNow = (parsed as { NOW?: unknown }).NOW;
+    if (Date.parse(String(mNow)) !== Date.parse(nowIso)) {
+      return {
+        ok: false,
+        reason: `method file is not this run's (NOW ${String(mNow)}, expected ${nowIso})`,
+        method: null,
+      };
+    }
+    method = parsed as MethodFileLike;
+  } catch (e) {
+    return {
+      ok: false,
+      reason: `method file unreadable at ${methodPath}: ${String(e)}`,
+      method: null,
+    };
+  }
+  if (!opts.sidecarPath) return { ok: false, reason: "no sidecar path for the verifier", method };
+  try {
+    rmSync(outPath, { force: true });
+  } catch {
+    // a leftover that cannot be removed is caught by the NOW check below
+  }
+  const spawned = await spawnVerifier({
+    slatePath: methodPath,
+    sidecarPath: opts.sidecarPath,
+    nowUtc: nowIso,
+    outPath,
+    ...(opts.repoRoot ? { repoRoot: opts.repoRoot } : {}),
+    ...(opts.pythonBin ? { pythonBin: opts.pythonBin } : {}),
+    timeoutMs: opts.verifierTimeoutMs ?? VERIFIER_DEFAULT_TIMEOUT_MS,
+    ...(opts.spawnFn ? { spawnFn: opts.spawnFn } : {}),
+    ...(opts.killTree ? { killTree: opts.killTree } : {}),
+  });
+  if (!spawned.ok) {
+    return {
+      ok: false,
+      reason: `verifier ${spawned.cause}: ${truncate(spawned.detail, 200)}`,
+      method,
+    };
+  }
+  let out: VerifierOutput | null;
+  try {
+    out = parseVerifierOutput(JSON.parse(read(outPath)));
+  } catch (e) {
+    return {
+      ok: false,
+      reason: `verifier exit ${spawned.exitCode} but no readable verdicts at ${outPath}: ${truncate(String(e), 120)}`,
+      method,
+    };
+  }
+  if (out === null) {
+    return { ok: false, reason: "verifier output has an unexpected shape", method };
+  }
+  if (out.NOW !== undefined && Date.parse(out.NOW) !== Date.parse(nowIso)) {
+    return { ok: false, reason: `verifier output is not this run's (NOW ${out.NOW})`, method };
+  }
+  const marker = spawned.stdoutTail.includes("ALL CHECKS PASS");
+  if (spawned.exitCode === 0 && !(marker && out.all_checks_pass)) {
+    return {
+      ok: false,
+      reason: "verifier exit 0 without ALL CHECKS PASS + all_checks_pass (inconsistent)",
+      method,
+    };
+  }
+  if (spawned.exitCode === 1 && out.all_checks_pass) {
+    return {
+      ok: false,
+      reason: "verifier exit 1 yet reports all_checks_pass (inconsistent)",
+      method,
+    };
+  }
+  return { ok: true, out, clean: spawned.exitCode === 0, method };
+}
+
+/** The facade. Python decides; the independent verifier checks. See the header. */
 export async function runEngineSlate(opts: RunEngineSlateOpts): Promise<EngineSlateRun> {
   const log = opts.log ?? ((line: string) => process.stdout.write(`${line}\n`));
-  const nowIso = opts.nowUtc instanceof Date ? opts.nowUtc.toISOString() : opts.nowUtc;
-
-  if (opts.mode === "ts") {
-    const slate: SlateResult = await opts.tsRun();
-    return { slate, engineUsed: "ts", mode: "ts" };
-  }
-
-  if (opts.mode === "shadow") {
-    // Python starts first and runs alongside tsRun; it can never reject.
-    const pyPromise: Promise<PythonOutcome> = runAndValidatePython(opts).catch(
-      (e: unknown): PythonOutcome => ({ ok: false, cause: "spawn", detail: String(e), raw: null })
-    );
-    const slate: SlateResult = await opts.tsRun();
-    const py = await pyPromise;
-    let path: string | null = null;
-    let summary: ShadowDiff["counts"] | null = null;
+  const safeLog = (line: string): void => {
     try {
-      const diff = diffSlates(slate, py.raw, {
-        date: opts.date,
-        nowUtc: nowIso,
-        inputsHash: inputsHashOf(opts),
-        python: py.ok ? { ok: true } : { ok: false, cause: py.cause, detail: py.detail },
-      });
-      summary = diff.counts;
-      path = writeShadowDiff(opts.tmpRoot, opts.date, diff, opts.writeFile);
-    } catch {
-      path = null;
-    }
-    safeRecord(opts, {
-      date: opts.date,
-      ok: py.ok,
-      mode: "shadow",
-      ...(py.ok ? {} : { cause: py.cause, detail: py.detail }),
-    });
-    try {
-      log(
-        `[engine] shadow: TS decided · python ${py.ok ? "ok" : `${py.cause}: ${truncate(py.detail, 200)}`}` +
-          ` · diff ${path ?? `write failed (${shadowDiffPath(opts.tmpRoot, opts.date)})`}`
-      );
+      log(line);
     } catch {
       // a broken log sink must not break the board
     }
-    return {
-      slate,
-      engineUsed: "ts",
-      mode: "shadow",
-      shadow: {
-        path,
-        summary,
-        python: py.ok ? { ok: true } : { ok: false, cause: py.cause, detail: py.detail },
-      },
-    };
+  };
+  const nowIso = opts.nowUtc instanceof Date ? opts.nowUtc.toISOString() : opts.nowUtc;
+  const alerts: string[] = [];
+  const raise = (code: EngineAlert["code"], text: string): void => {
+    const line = `${ALERT_PREFIX} engine ${text}`;
+    alerts.push(line);
+    safeLog(line);
+    try {
+      opts.alert?.({ code, line });
+    } catch {
+      // alerting must never break the board
+    }
+  };
+
+  if (opts.mode !== "python") {
+    safeLog(
+      `[engine][DEPRECATED] ORACLE_ENGINE=${opts.mode} is retired (D20a): the TS engine no longer ` +
+        `decides or backs up a board. Behaving as python.`
+    );
   }
 
-  // mode === "python"
+  // ── 1. Python decides ───────────────────────────────────────────────────────
   let py: PythonOutcome;
   try {
     py = await runAndValidatePython(opts);
   } catch (e) {
     py = { ok: false, cause: "spawn", detail: String(e), raw: null };
   }
-  if (py.ok) {
-    safeRecord(opts, { date: opts.date, ok: true, mode: "python" });
-    log(`[engine] python decided the board (${py.slate.selectedTop39.length} rows)`);
-    return { slate: pythonSlateToResult(py.slate), engineUsed: "python", mode: "python" };
+  if (!py.ok) {
+    const detail = truncate(py.detail, ENGINE_CAUSE_DETAIL_MAX);
+    safeRecord(opts, { date: opts.date, ok: false, mode: "python", cause: py.cause, detail });
+    setActiveMethod(null);
+    raise(
+      "engine_failure",
+      `python failed (${py.cause}: ${detail}) — NO-BET card shipped, no TS board invented`
+    );
+    return {
+      slate: engineFailureSlate({
+        date: opts.date,
+        nowUtc: nowIso,
+        inputsHash: inputsHashOf(opts),
+        cause: py.cause,
+        detail,
+        alerts,
+      }),
+      engineUsed: "python",
+      mode: "python",
+      fallback: { cause: py.cause, detail },
+      alerts,
+    };
   }
-  const detail = truncate(py.detail, ENGINE_CAUSE_DETAIL_MAX);
-  safeRecord(opts, { date: opts.date, ok: false, mode: "python", cause: py.cause, detail });
-  log(`[engine][ALERT] python failed (${py.cause}: ${detail}) — TS board ships (engineFallback)`);
-  const ts = await opts.tsRun();
-  const slate: SlateResult = {
-    ...ts,
-    engineFallback: "ts",
-    engineFallbackCause: `${py.cause}: ${detail}`,
+  safeRecord(opts, { date: opts.date, ok: true, mode: "python" });
+  safeLog(`[engine] python decided the board (${py.slate.selectedTop39.length} rows)`);
+  const decided = pythonSlateToResult(py.slate);
+
+  // ── 2. The independent verifier checks it ───────────────────────────────────
+  let run: VerifierRun;
+  try {
+    run = await runVerifier(opts, nowIso);
+  } catch (e) {
+    run = {
+      ok: false,
+      reason: `verifier wrapper threw: ${truncate(String(e), 200)}`,
+      method: null,
+    };
+  }
+  const outPath = verifyFilePath(engineOutDir(opts.tmpRoot), opts.date);
+  let slate: SlateResult;
+  let stamp: VerifierStamp;
+  let droppedIds = new Map<string, string>();
+  if (!run.ok) {
+    const applied = applyVerifierVerdicts(decided, null);
+    slate = applied.slate;
+    stamp = {
+      status: verifierStatusLine("unverified", null, 0, applied.labelled, run.reason),
+      outcome: "unverified",
+      mode: null,
+      dropped: 0,
+      labelled: applied.labelled,
+      droppedEventIds: [],
+      reason: run.reason,
+    };
+    raise(
+      "verifier_unverified",
+      `verifier did not complete (${run.reason}) — engine picks ship UNVERIFIED`
+    );
+  } else {
+    const applied = applyVerifierVerdicts(decided, run.out);
+    slate = applied.slate;
+    droppedIds = applied.droppedIds;
+    const outcome: VerifierStamp["outcome"] = run.clean ? "clean" : "partial";
+    stamp = {
+      status: verifierStatusLine(outcome, run.out, droppedIds.size, applied.labelled),
+      outcome,
+      mode: run.out.mode,
+      dropped: droppedIds.size,
+      labelled: applied.labelled,
+      droppedEventIds: [...droppedIds.keys()],
+      outPath,
+    };
+    if (droppedIds.size > 0) {
+      raise(
+        "verifier_drop",
+        `verifier DROPped ${droppedIds.size} pick(s): ${[...droppedIds.keys()].slice(0, 10).join(", ")}`
+      );
+    }
+    if (run.out.mode === "ENGINE_MISMATCH") {
+      raise(
+        "verifier_mismatch",
+        `ENGINE_MISMATCH — ${applied.labelled} safety-passing pick(s) ship labelled ENGINE_MISMATCH`
+      );
+    } else if (run.out.mode === "SAFETY_ONLY" || applied.labelled > 0) {
+      raise(
+        "verifier_safety_only",
+        `verifier mode ${run.out.mode}: ${applied.labelled} pick(s) ship labelled (SAFETY_ONLY / UNVERIFIED)`
+      );
+    }
+    for (const a of run.out.alerts) {
+      if (!/^(ENGINE_MISMATCH|SAFETY_DROP|VERSION_MISMATCH)/.test(a))
+        raise("verifier_other", `verifier: ${a}`);
+    }
+  }
+
+  // ── 3. Slips: the method's membership, minus anything the verifier dropped ──
+  let methodSlips: MethodSlips = {};
+  if (run.method) {
+    methodSlips = stampVerifierSlips(methodSlipsOf(run.method), droppedIds);
+    const active: ActiveMethod = {
+      date: opts.date,
+      slips: methodSlipsOf(run.method),
+      legs: methodLegIndex(run.method),
+      boardEventIds: new Set(
+        slate.selectedTop39.map((r) => eventIdOfRow(r)).filter((x): x is string => x !== null)
+      ),
+      excluded: droppedIds,
+    };
+    setActiveMethod(active);
+  } else {
+    setActiveMethod(null);
+  }
+
+  return {
+    slate: { ...slate, verifier: stamp, engineAlerts: alerts, methodSlips },
+    engineUsed: "python",
+    mode: "python",
+    alerts,
   };
-  return { slate, engineUsed: "ts", mode: "python", fallback: { cause: py.cause, detail } };
+}
+
+// ── display-only read of a finished run ──────────────────────────────────────
+
+/** Load the board a previous `runEngineSlate` produced, from disk, without
+ *  spawning anything: `slate_<date>.json` (validated) plus, when present,
+ *  `verify_<date>.json` (verdicts applied). For the display surfaces (`/picks/`,
+ *  fixtures-markets HTML, the caption summary), which describe the Python board
+ *  but have no engine inputs file to run it themselves. Never throws. */
+export function loadPythonSlateFromDisk(args: {
+  tmpRoot: string;
+  date: string;
+  repoRoot?: string;
+  readFile?: (path: string) => string;
+}): { ok: true; slate: SlateResult; verified: boolean } | { ok: false; detail: string } {
+  const outDir = engineOutDir(args.tmpRoot);
+  const read = args.readFile ?? ((p: string) => readFileSync(p, "utf8"));
+  const slatePath = join(outDir, `slate_${args.date}.json`);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(read(slatePath));
+  } catch (e) {
+    return {
+      ok: false,
+      detail: `no readable python slate at ${slatePath}: ${truncate(String(e), 120)}`,
+    };
+  }
+  const v = validateEngineSlate(raw, args.repoRoot ? { repoRoot: args.repoRoot } : {});
+  if (!v.ok) {
+    return {
+      ok: false,
+      detail: `python slate at ${slatePath} is invalid (${v.cause}): ${v.violations.slice(0, 3).join("; ")}`,
+    };
+  }
+  let slate = pythonSlateToResult(raw as PythonEngineSlate);
+  let verified = false;
+  try {
+    const out = parseVerifierOutput(JSON.parse(read(verifyFilePath(outDir, args.date))));
+    if (out !== null) {
+      slate = applyVerifierVerdicts(slate, out).slate;
+      verified = true;
+    }
+  } catch {
+    // no verdicts yet (pipeline still running) - show the board as the engine wrote it
+  }
+  return { ok: true, slate, verified };
 }

@@ -1,33 +1,50 @@
 import { EventEmitter } from "node:events";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CONTRACT_VERSION, type OracleBetMarketSlate } from "@oracle/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  ENGINE_CAUSE_DETAIL_MAX,
+  applyVerifierVerdicts,
+  type EngineAlert,
   type EngineChild,
   type EngineRunRecord,
+  loadPythonSlateFromDisk,
+  parseVerifierOutput,
   pythonSlateToResult,
   type RunEngineSlateOpts,
   runEngineSlate,
+  type SlateResult,
   type SpawnFn,
   spawnPythonEngine,
+  spawnVerifier,
   validateEngineSlate,
+  verifierStatusLine,
 } from "../src/engineSlate.js";
+import { buildSlipPolicy, getActiveMethod, setActiveMethod } from "../src/slipPolicy.js";
 
-/** [2026-10-04 P8] The engine facade. No real python runs here: every spawn
- *  goes through a fake child that writes (or does not write) the slate. */
+/** [2026-10-11 W5b] The engine facade. No real python runs here: every spawn goes
+ *  through a fake child that writes (or does not write) the slate, the method file
+ *  and the verifier verdicts. The TS engine is RETIRED (D20a): `tsRun` is passed to
+ *  every run and asserted NEVER called.
+ *
+ *  Replaced vs the pre-W5b file (and why):
+ *   - "mode ts" test (TS slate passed through untouched): TS is no longer a decider.
+ *   - "falls back to TS on <cause>" x10 + timeout + inputs-missing: the fallback is
+ *     retired; the same failure causes now assert the NO-BET card + alert.
+ *   - "mode shadow" x5: shadow is retired (behaves as python + deprecation log). */
 
 let tmpRoot: string;
 beforeEach(() => {
   tmpRoot = mkdtempSync(join(tmpdir(), "engineSlate-"));
 });
 afterEach(() => {
+  setActiveMethod(null);
   rmSync(tmpRoot, { recursive: true, force: true });
 });
 
 const DATE = "2026-10-02";
+const NOW_ISO = "2026-10-02T08:57:00.000Z";
 
 function pyRow(i: number, over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -35,6 +52,7 @@ function pyRow(i: number, over: Record<string, unknown> = {}): Record<string, un
     away: `Away${i}`,
     league: "1st Division",
     kickoffUtc: "2026-10-02T17:00:00Z",
+    eventId: `sr:match:${i}`,
     market: "Over 2.5 Goals",
     marketType: "over25",
     bookOdds: 1.9,
@@ -68,42 +86,89 @@ function pySlate(rows: Array<Record<string, unknown>>): Record<string, unknown> 
   };
 }
 
-function tsSlate(): OracleBetMarketSlate {
+/** `method_<date>.json` for a set of board rows: one STRONG over-2.5 pick each,
+ *  and the five slips (BANKERS = first 2, GOALRICH = first 3, the rest = all). */
+function methodFor(
+  rows: Array<Record<string, unknown>>,
+  over: Record<string, unknown> = {}
+): Record<string, unknown> {
+  const entry = (r: Record<string, unknown>): Record<string, unknown> => ({
+    eventId: r.eventId,
+    type_key: "over25",
+    tier: "STRONG",
+  });
+  const all = rows.map(entry);
   return {
-    date: DATE,
-    analysisVersion: "ts-test",
-    fixturesAnalyzed: 10,
-    viableCount: 1,
-    candidates: [],
-    selectedTop39: [pyRow(1) as unknown as OracleBetMarketSlate["selectedTop39"][number]],
-    fixtureCount: 1,
-    verdictTable: [],
-    verdictSummary: { bestSupported: "", userSelected: "", biggestRisk: "", confidence: "Low" },
-    sanityGates: {
-      capRate: 0,
-      capRateTripped: false,
-      directionSkew: 0,
-      directionSkewTripped: false,
-      sideSkew: 0,
-      sideSkewTripped: false,
-      sideAwayCount: 0,
-      sideHomeCount: 0,
-      note: "",
+    METHOD_VERSION: "test",
+    NOW: NOW_ISO,
+    slips: {
+      BANKERS: all.slice(0, 2),
+      GOALS: all,
+      GOALRICH: all.slice(0, 3),
+      ACCA39: all,
+      FULL: all,
     },
-    noBet: false,
-    validationChecks: {},
-    gapManifest: [],
-    vetoCensus: { total: 0, byCategory: {}, samples: {} },
-    tailGuardedRows: 0,
-    fixtureReports: [],
+    records: rows.map((r) => ({
+      eventId: r.eventId,
+      home: r.home,
+      away: r.away,
+      league: r.league,
+      kickoff_utc: r.kickoffUtc,
+      pick: {
+        type_key: "over25",
+        cat: "Over/Under",
+        side: "Over 2.5",
+        cap_type: "over25",
+        contract_market_type: "over25",
+        odds: 1.9,
+        p: 0.6,
+        fair: 0.5,
+        tier: "STRONG",
+      },
+      candidates: [],
+    })),
+    ...over,
+  };
+}
+
+function verdictFor(
+  rows: Array<Record<string, unknown>>,
+  per: Record<string, "PASS" | "DROP" | "SAFETY_ONLY"> = {},
+  over: Record<string, unknown> = {}
+): Record<string, unknown> {
+  const picks = rows.map((r) => ({
+    eventId: r.eventId,
+    market: "over25",
+    verdict: per[String(r.eventId)] ?? "PASS",
+    reasons: per[String(r.eventId)] === "DROP" ? ["METHOD_DISAGREE"] : [],
+  }));
+  const count = (v: string): number => picks.filter((p) => p.verdict === v).length;
+  const clean = picks.every((p) => p.verdict === "PASS");
+  return {
+    mode: "NORMAL",
+    picks,
+    summary: {
+      total: picks.length,
+      PASS: count("PASS"),
+      DROP: count("DROP"),
+      SAFETY_ONLY: count("SAFETY_ONLY"),
+    },
+    alerts: [],
+    all_checks_pass: clean,
+    NOW: NOW_ISO,
+    ...over,
   };
 }
 
 type FakeChild = EngineChild & EventEmitter & { stdout: EventEmitter; stderr: EventEmitter };
+interface Call {
+  cmd: string;
+  args: readonly string[];
+  cwd: string;
+}
 
-/** A fake python. `slate` = what it writes to --out; `code` = exit code;
- *  `hang` = never exits; `spawnThrows` / `errorEvent` simulate a missing binary. */
-function fakeSpawn(behaviour: {
+interface Behaviour {
+  // ── python engine ──
   slate?: unknown;
   rawSlate?: string;
   code?: number;
@@ -111,42 +176,79 @@ function fakeSpawn(behaviour: {
   spawnThrows?: boolean;
   errorEvent?: boolean;
   stderr?: string;
-}): { spawnFn: SpawnFn; calls: Array<{ cmd: string; args: readonly string[]; cwd: string }> } {
-  const calls: Array<{ cmd: string; args: readonly string[]; cwd: string }> = [];
+  /** What lands in method_<date>.json. Default: `methodFor(slate rows)`. `false` = not written. */
+  method?: unknown;
+  // ── verifier ──
+  verifier?: {
+    /** Written to --out. Default: every pick PASS. `false` = nothing written. */
+    verdict?: unknown;
+    rawVerdict?: string;
+    code?: number;
+    stdout?: string;
+    hang?: boolean;
+    spawnThrows?: boolean;
+    errorEvent?: boolean;
+  };
+}
+
+/** A fake python. Dispatches on the module name: tools.oracle_engine writes the
+ *  slate + method files into --out; tools.oracle_verify writes its verdicts to --out. */
+function fakeSpawn(b: Behaviour): { spawnFn: SpawnFn; calls: Call[] } {
+  const calls: Call[] = [];
   const spawnFn: SpawnFn = (cmd, args, options) => {
     calls.push({ cmd, args, cwd: options.cwd });
-    if (behaviour.spawnThrows) throw new Error("ENOENT python");
+    const isVerifier = args[1] === "tools.oracle_verify";
+    const v = b.verifier ?? {};
+    if (isVerifier ? v.spawnThrows : b.spawnThrows) throw new Error("ENOENT python");
     const child = Object.assign(new EventEmitter(), {
-      pid: 4242,
+      pid: isVerifier ? 5252 : 4242,
       stdout: new EventEmitter(),
       stderr: new EventEmitter(),
     }) as FakeChild;
     setImmediate(() => {
-      if (behaviour.errorEvent) {
+      if (isVerifier ? v.errorEvent : b.errorEvent) {
         child.emit("error", new Error("spawn python ENOENT"));
         return;
       }
-      if (behaviour.hang) return;
-      const out = args[args.indexOf("--out") + 1];
-      if (behaviour.rawSlate != null)
-        writeFileSync(join(out, `slate_${DATE}.json`), behaviour.rawSlate);
-      else if (behaviour.slate !== undefined)
-        writeFileSync(join(out, `slate_${DATE}.json`), JSON.stringify(behaviour.slate));
+      if (isVerifier ? v.hang : b.hang) return;
+      const out = args[args.indexOf("--out") + 1] as string;
+      if (isVerifier) {
+        const rows = ((b.slate as { selectedTop39?: Array<Record<string, unknown>> } | undefined)
+          ?.selectedTop39 ?? []) as Array<Record<string, unknown>>;
+        if (v.rawVerdict != null) writeFileSync(out, v.rawVerdict);
+        else if (v.verdict !== false)
+          writeFileSync(out, JSON.stringify(v.verdict ?? verdictFor(rows)));
+        child.stdout.emit("data", Buffer.from(v.stdout ?? "ALL CHECKS PASS\n"));
+        child.emit("close", v.code ?? 0, null);
+        return;
+      }
+      if (b.rawSlate != null) writeFileSync(join(out, `slate_${DATE}.json`), b.rawSlate);
+      else if (b.slate !== undefined) {
+        writeFileSync(join(out, `slate_${DATE}.json`), JSON.stringify(b.slate));
+        const rows = (b.slate as { selectedTop39: Array<Record<string, unknown>> }).selectedTop39;
+        if (b.method !== false)
+          writeFileSync(
+            join(out, `method_${DATE}.json`),
+            JSON.stringify(b.method ?? methodFor(rows))
+          );
+      }
       child.stdout.emit("data", Buffer.from("python says hi\n"));
-      if (behaviour.stderr) child.stderr.emit("data", Buffer.from(behaviour.stderr));
-      child.emit("close", behaviour.code ?? 0, null);
+      if (b.stderr) child.stderr.emit("data", Buffer.from(b.stderr));
+      child.emit("close", b.code ?? 0, null);
     });
     return child;
   };
   return { spawnFn, calls };
 }
 
-function baseOpts(over: Partial<RunEngineSlateOpts>): RunEngineSlateOpts {
+function baseOpts(over: Partial<RunEngineSlateOpts> = {}): RunEngineSlateOpts & {
+  alerts: EngineAlert[];
+} {
   const inputsPath = join(tmpRoot, "inputs.json");
   writeFileSync(inputsPath, '{"date":"2026-10-02"}');
+  const alerts: EngineAlert[] = [];
   return {
     mode: "python",
-    tsRun: async () => tsSlate(),
     date: DATE,
     inputsPath,
     sidecarPath: "sidecar.json.gz",
@@ -154,9 +256,25 @@ function baseOpts(over: Partial<RunEngineSlateOpts>): RunEngineSlateOpts {
     analyst: "off",
     tmpRoot,
     log: () => {},
+    alert: (a) => alerts.push(a),
     ...over,
+    alerts,
   };
 }
+
+const SCHEMA_KEYS = new Set(
+  Object.keys(
+    (
+      JSON.parse(
+        readFileSync(new URL("../../../contract/slate.schema.json", import.meta.url), "utf8")
+      ) as { properties: Record<string, unknown> }
+    ).properties
+  )
+);
+
+const tsNever = (): OracleBetMarketSlate => {
+  throw new Error("tsRun must never be called (D20a)");
+};
 
 describe("spawnPythonEngine", () => {
   it("passes the full plan §4.2 argument list", async () => {
@@ -173,9 +291,9 @@ describe("spawnPythonEngine", () => {
       spawnFn,
     });
     expect(r.ok).toBe(true);
-    expect(calls[0].cmd).toBe("py3");
-    expect(calls[0].cwd).toBe("/repo");
-    expect(calls[0].args).toEqual([
+    expect(calls[0]?.cmd).toBe("py3");
+    expect(calls[0]?.cwd).toBe("/repo");
+    expect(calls[0]?.args).toEqual([
       "-m",
       "tools.oracle_engine",
       "run",
@@ -212,6 +330,58 @@ describe("spawnPythonEngine", () => {
       expect(r.detail).toContain("exit 3 (invalid slate)");
       expect(r.stderrTail).toContain("Under leg");
     }
+  });
+});
+
+describe("spawnVerifier", () => {
+  it("runs `python -m tools.oracle_verify --slate <METHOD file> ... --profile normative --out <verify file>`", async () => {
+    const rows = [pyRow(1)];
+    const { spawnFn, calls } = fakeSpawn({ slate: pySlate(rows) });
+    const r = await spawnVerifier({
+      slatePath: "out/method_2026-10-02.json",
+      sidecarPath: "side.json",
+      nowUtc: new Date("2026-10-02T08:57:00Z"),
+      outPath: join(tmpRoot, "verify_2026-10-02.json"),
+      pythonBin: "py3",
+      repoRoot: "/repo",
+      spawnFn,
+    });
+    expect(r.ok).toBe(true);
+    expect(calls[0]?.cmd).toBe("py3");
+    expect(calls[0]?.cwd).toBe("/repo");
+    expect(calls[0]?.args).toEqual([
+      "-m",
+      "tools.oracle_verify",
+      "--slate",
+      "out/method_2026-10-02.json",
+      "--sidecar",
+      "side.json",
+      "--now",
+      NOW_ISO,
+      "--profile",
+      "normative",
+      "--out",
+      join(tmpRoot, "verify_2026-10-02.json"),
+    ]);
+  });
+
+  it("exit 1 is a finished run (verdicts in --out); any other exit is a crash", async () => {
+    const one = await spawnVerifier({
+      slatePath: "m",
+      sidecarPath: "s",
+      nowUtc: NOW_ISO,
+      outPath: join(tmpRoot, "v.json"),
+      spawnFn: fakeSpawn({ verifier: { code: 1, stdout: "" } }).spawnFn,
+    });
+    expect(one).toMatchObject({ ok: true, exitCode: 1 });
+    const two = await spawnVerifier({
+      slatePath: "m",
+      sidecarPath: "s",
+      nowUtc: NOW_ISO,
+      outPath: join(tmpRoot, "v.json"),
+      spawnFn: fakeSpawn({ verifier: { code: 2 } }).spawnFn,
+    });
+    expect(two).toMatchObject({ ok: false, cause: "exit" });
   });
 });
 
@@ -258,38 +428,73 @@ describe("validateEngineSlate", () => {
   });
 });
 
-describe("runEngineSlate — mode ts", () => {
-  it("runs TS only and passes the slate through untouched", async () => {
-    const ts = tsSlate();
-    const { spawnFn, calls } = fakeSpawn({ slate: pySlate([]) });
-    const r = await runEngineSlate(baseOpts({ mode: "ts", tsRun: () => ts, spawnFn }));
-    expect(r.slate).toBe(ts);
-    expect(r.engineUsed).toBe("ts");
-    expect(calls).toHaveLength(0);
-    expect("engineMeta" in r.slate).toBe(false);
+describe("runEngineSlate — clean path", () => {
+  it("python decides, the verifier passes it: stamped clean, TS never called, 5 slips built from the method file", async () => {
+    const rows = [pyRow(1), pyRow(2, { bookOdds: "2.10" }), pyRow(3)];
+    const { spawnFn, calls } = fakeSpawn({ slate: pySlate(rows) });
+    const tsRun = vi.fn(tsNever);
+    const records: EngineRunRecord[] = [];
+    const opts = baseOpts({ tsRun, spawnFn, recordRun: (x) => records.push(x) });
+    const r = await runEngineSlate(opts);
+
+    expect(r.engineUsed).toBe("python");
+    expect(r.fallback).toBeUndefined();
+    expect(tsRun).not.toHaveBeenCalled();
+    expect(r.slate.engineMeta?.engine).toBe("python");
+    expect(r.slate.selectedTop39).toHaveLength(3);
+    expect(r.slate.selectedTop39[1]?.bookOdds).toBe(2.1);
+    expect(r.slate.noBet).toBe(false);
+    expect(r.slate.verifier).toMatchObject({ status: "ALL CHECKS PASS", outcome: "clean" });
+    expect(r.slate.engineAlerts).toEqual([]);
+    expect(opts.alerts).toEqual([]);
+    expect(records).toEqual([{ date: DATE, ok: true, mode: "python" }]);
+
+    // engine first, then the verifier, with the METHOD file as --slate
+    expect(calls.map((c) => c.args[1])).toEqual(["tools.oracle_engine", "tools.oracle_verify"]);
+    const v = calls[1]?.args ?? [];
+    expect(v[v.indexOf("--slate") + 1]).toBe(join(tmpRoot, "oracle_engine", `method_${DATE}.json`));
+    expect(v[v.indexOf("--out") + 1]).toBe(join(tmpRoot, "oracle_engine", `verify_${DATE}.json`));
+    expect(v[v.indexOf("--profile") + 1]).toBe("normative");
+    expect(v[v.indexOf("--now") + 1]).toBe(NOW_ISO);
+    expect(v[v.indexOf("--sidecar") + 1]).toBe("sidecar.json.gz");
+
+    // five slips, in the method's own order
+    expect(Object.keys(r.slate.methodSlips ?? {})).toEqual([
+      "BANKERS",
+      "GOALS",
+      "GOALRICH",
+      "ACCA39",
+      "FULL",
+    ]);
+    const policy = buildSlipPolicy(r.slate.selectedTop39 as never, "on");
+    expect(policy.codes.map((c) => c.kind)).toEqual([
+      "BANKERS",
+      "GOALS",
+      "GOALRICH",
+      "ACCA39",
+      "FULL",
+    ]);
+    expect(policy.codes.map((c) => c.legs.length)).toEqual([2, 3, 3, 3, 3]);
+  });
+
+  it.each([
+    "ts",
+    "shadow",
+  ] as const)("ORACLE_ENGINE=%s is retired: logs a deprecation warning and behaves as python", async (mode) => {
+    const { spawnFn, calls } = fakeSpawn({ slate: pySlate([pyRow(1)]) });
+    const tsRun = vi.fn(tsNever);
+    const lines: string[] = [];
+    const r = await runEngineSlate(baseOpts({ mode, tsRun, spawnFn, log: (l) => lines.push(l) }));
+    expect(lines.join("\n")).toContain("DEPRECATED");
+    expect(r.engineUsed).toBe("python");
+    expect(r.slate.selectedTop39).toHaveLength(1);
+    expect(calls.map((c) => c.args[1])).toEqual(["tools.oracle_engine", "tools.oracle_verify"]);
+    expect(tsRun).not.toHaveBeenCalled();
   });
 });
 
-describe("runEngineSlate — mode python", () => {
-  it("returns the python slate stamped engineMeta.engine python", async () => {
-    const { spawnFn } = fakeSpawn({ slate: pySlate([pyRow(1), pyRow(2, { bookOdds: "2.10" })]) });
-    const tsRun = vi.fn(async () => tsSlate());
-    const records: EngineRunRecord[] = [];
-    const r = await runEngineSlate(baseOpts({ tsRun, spawnFn, recordRun: (x) => records.push(x) }));
-    expect(r.engineUsed).toBe("python");
-    expect(r.fallback).toBeUndefined();
-    expect(r.slate.engineMeta?.engine).toBe("python");
-    expect(r.slate.selectedTop39).toHaveLength(2);
-    expect(r.slate.selectedTop39[1].bookOdds).toBe(2.1);
-    expect(tsRun).not.toHaveBeenCalled();
-    expect(records).toEqual([{ date: DATE, ok: true, mode: "python" }]);
-  });
-
-  const fallbackCases: Array<{
-    name: string;
-    cause: string;
-    behaviour: Parameters<typeof fakeSpawn>[0];
-  }> = [
+describe("runEngineSlate — Python failure => NO-BET card (D20a)", () => {
+  const failureCases: Array<{ name: string; cause: string; behaviour: Behaviour }> = [
     { name: "non-zero exit", cause: "exit", behaviour: { code: 4, stderr: "Traceback boom" } },
     { name: "spawn throws", cause: "spawn", behaviour: { spawnThrows: true } },
     { name: "spawn error event", cause: "spawn", behaviour: { errorEvent: true } },
@@ -331,42 +536,65 @@ describe("runEngineSlate — mode python", () => {
     },
   ];
 
-  for (const c of fallbackCases) {
-    it(`falls back to TS on ${c.name} (cause ${c.cause})`, async () => {
-      const { spawnFn } = fakeSpawn(c.behaviour);
+  for (const c of failureCases) {
+    it(`ships a NO-BET card + alert on ${c.name} (cause ${c.cause}); tsRun never called`, async () => {
+      const { spawnFn, calls } = fakeSpawn(c.behaviour);
+      const tsRun = vi.fn(tsNever);
       const records: EngineRunRecord[] = [];
-      const r = await runEngineSlate(baseOpts({ spawnFn, recordRun: (x) => records.push(x) }));
-      expect(r.engineUsed).toBe("ts");
+      const opts = baseOpts({ tsRun, spawnFn, recordRun: (x) => records.push(x) });
+      const r = await runEngineSlate(opts);
+
+      expect(tsRun).not.toHaveBeenCalled();
       expect(r.fallback?.cause).toBe(c.cause);
-      expect(r.slate.engineFallback).toBe("ts");
-      expect(r.slate.engineFallbackCause?.startsWith(`${c.cause}: `)).toBe(true);
-      expect(r.slate.engineFallbackCause!.length).toBeLessThanOrEqual(
-        c.cause.length + 2 + ENGINE_CAUSE_DETAIL_MAX + 1
-      );
-      expect(r.slate.analysisVersion).toBe("ts-test");
+      const s = r.slate;
+      expect(s.noBet).toBe(true);
+      expect(s.noBetCause?.startsWith(`ENGINE_FAILURE ${c.cause}: `)).toBe(true);
+      expect(s.selectedTop39).toEqual([]);
+      expect(s.top39).toEqual([]);
+      expect(s.engineFailure?.cause).toBe(c.cause);
+      expect(s.engineFallback).toBeUndefined();
+      expect(s.methodSlips).toEqual({});
+      expect(s.verifier?.outcome).toBe("unverified");
+      // the schema-governed part of the card is a valid slate (the TS-side stamps -
+      // engineFailure / verifier / methodSlips / candidates - are outside the contract)
+      const inSchema = Object.fromEntries(Object.entries(s).filter(([k]) => SCHEMA_KEYS.has(k)));
+      expect(validateEngineSlate(inSchema)).toEqual({ ok: true });
+      // verifier was never started (nothing to verify)
+      expect(calls.every((x) => x.args[1] === "tools.oracle_engine")).toBe(true);
+      // operational alert on both channels: log-prefixed line on the slate + the sink
+      expect(opts.alerts.map((a) => a.code)).toEqual(["engine_failure"]);
+      expect(opts.alerts[0]?.line).toContain("[pipeline][ALERT]");
+      expect(s.engineAlerts).toEqual(opts.alerts.map((a) => a.line));
       expect(records).toHaveLength(1);
-      expect(records[0].ok).toBe(false);
-      expect(records[0].cause).toBe(c.cause);
+      expect(records[0]?.ok).toBe(false);
+      expect(records[0]?.cause).toBe(c.cause);
+      // no stale method slot survives a failed run
+      expect(getActiveMethod()).toBeNull();
     });
   }
 
-  it("falls back on timeout and kills the whole process tree", async () => {
+  it("on timeout kills the whole process tree and ships the NO-BET card", async () => {
     const { spawnFn } = fakeSpawn({ hang: true });
     const killTree = vi.fn();
-    const r = await runEngineSlate(baseOpts({ spawnFn, killTree, timeoutMs: 30 }));
+    const tsRun = vi.fn(tsNever);
+    const r = await runEngineSlate(baseOpts({ tsRun, spawnFn, killTree, timeoutMs: 30 }));
     expect(r.fallback?.cause).toBe("timeout");
     expect(killTree).toHaveBeenCalledWith(4242);
-    expect(r.slate.engineFallbackCause).toContain("timeout:");
+    expect(r.slate.noBetCause).toContain("ENGINE_FAILURE timeout:");
+    expect(tsRun).not.toHaveBeenCalled();
   });
 
-  it("falls back when the inputs file was never written", async () => {
+  it("with no inputs file Python is never spawned; NO-BET card + alert", async () => {
     const { spawnFn, calls } = fakeSpawn({ slate: pySlate([]) });
-    const r = await runEngineSlate(baseOpts({ spawnFn, inputsPath: null }));
+    const opts = baseOpts({ spawnFn, inputsPath: null });
+    const r = await runEngineSlate(opts);
     expect(r.fallback?.cause).toBe("spawn");
     expect(calls).toHaveLength(0);
+    expect(r.slate.noBet).toBe(true);
+    expect(opts.alerts.map((a) => a.code)).toEqual(["engine_failure"]);
   });
 
-  it("a throwing recorder never breaks the board", async () => {
+  it("a throwing recorder, alert sink or log sink never breaks the card", async () => {
     const { spawnFn } = fakeSpawn({ code: 2 });
     const r = await runEngineSlate(
       baseOpts({
@@ -374,93 +602,253 @@ describe("runEngineSlate — mode python", () => {
         recordRun: () => {
           throw new Error("disk full");
         },
-      })
-    );
-    expect(r.engineUsed).toBe("ts");
-  });
-});
-
-describe("runEngineSlate — mode shadow", () => {
-  it("TS decides; python runs; the diff is written; the TS slate is untouched", async () => {
-    const ts = tsSlate();
-    const before = JSON.stringify(ts);
-    const { spawnFn, calls } = fakeSpawn({
-      slate: pySlate([pyRow(1), pyRow(7, { marketType: "btts_yes" })]),
-    });
-    const records: EngineRunRecord[] = [];
-    const r = await runEngineSlate(
-      baseOpts({ mode: "shadow", tsRun: () => ts, spawnFn, recordRun: (x) => records.push(x) })
-    );
-    expect(r.slate).toBe(ts);
-    expect(JSON.stringify(r.slate)).toBe(before);
-    expect(r.engineUsed).toBe("ts");
-    expect(calls).toHaveLength(1);
-    expect(r.shadow?.python).toEqual({ ok: true });
-    expect(r.shadow?.summary).toMatchObject({ tsRows: 1, pyRows: 2, both: 1, pyOnly: 1 });
-    const path = r.shadow?.path as string;
-    expect(path).toBe(join(tmpRoot, "oracle_engine", `shadow_diff_${DATE}.json`));
-    const diff = JSON.parse(readFileSync(path, "utf8"));
-    expect(diff.generatedFrom.inputsHash).toMatch(/^[0-9a-f]{64}$/);
-    expect(records).toEqual([{ date: DATE, ok: true, mode: "shadow" }]);
-  });
-
-  it("still writes a diff (python side empty) when python fails", async () => {
-    const { spawnFn } = fakeSpawn({ slate: pySlate([pyRow(1, { marketType: "under25" })]) });
-    const ts = tsSlate();
-    const r = await runEngineSlate(baseOpts({ mode: "shadow", tsRun: () => ts, spawnFn }));
-    expect(r.slate).toBe(ts);
-    expect(r.shadow?.python).toMatchObject({ ok: false, cause: "contract" });
-    expect(existsSync(r.shadow?.path as string)).toBe(true);
-    // An invalid slate is still diffed: the Under leg is the evidence.
-    expect(r.shadow?.summary?.pyUnderLegs).toBe(1);
-  });
-
-  it("never diffs another run's slate left at the same date's path", async () => {
-    const stale = { ...pySlate([pyRow(1), pyRow(2)]), nowUtc: "2026-10-02T06:00:00Z" };
-    const { spawnFn } = fakeSpawn({ slate: stale });
-    const ts = tsSlate();
-    const r = await runEngineSlate(baseOpts({ mode: "shadow", tsRun: () => ts, spawnFn }));
-    expect(r.slate).toBe(ts);
-    expect(r.shadow?.python).toMatchObject({ ok: false, cause: "contract" });
-    expect(r.shadow?.summary?.pyRows).toBe(0);
-  });
-
-  it("never throws and never alters TS when python AND the diff writer both fail", async () => {
-    const ts = tsSlate();
-    const before = JSON.stringify(ts);
-    const { spawnFn } = fakeSpawn({ spawnThrows: true });
-    const r = await runEngineSlate(
-      baseOpts({
-        mode: "shadow",
-        tsRun: () => ts,
-        spawnFn,
-        writeFile: () => {
-          throw new Error("EACCES");
-        },
-        recordRun: () => {
-          throw new Error("also broken");
+        alert: () => {
+          throw new Error("sink down");
         },
         log: () => {
           throw new Error("log sink broken");
         },
       })
     );
-    expect(r.slate).toBe(ts);
-    expect(JSON.stringify(r.slate)).toBe(before);
-    expect(r.shadow?.path).toBeNull();
-    expect(r.shadow?.python).toMatchObject({ ok: false, cause: "spawn" });
+    expect(r.slate.noBet).toBe(true);
+  });
+});
+
+describe("runEngineSlate — independent verifier (D20 / D20e)", () => {
+  it("DROP removes the pick from the board AND from every slip, and alerts", async () => {
+    const rows = [pyRow(1), pyRow(2), pyRow(3)];
+    const { spawnFn } = fakeSpawn({
+      slate: pySlate(rows),
+      verifier: { verdict: verdictFor(rows, { "sr:match:2": "DROP" }), code: 1, stdout: "" },
+    });
+    const opts = baseOpts({ spawnFn });
+    const r = await runEngineSlate(opts);
+    const ids = (xs: Array<Record<string, unknown>>): unknown[] => xs.map((x) => x.eventId);
+
+    expect(ids(r.slate.selectedTop39 as never)).toEqual(["sr:match:1", "sr:match:3"]);
+    expect(ids(r.slate.top39 as never)).toEqual(["sr:match:1", "sr:match:3"]);
+    expect(ids(r.slate.candidates as never)).not.toContain("sr:match:2");
+    expect(r.slate.boardCounts?.selectedRows).toBe(2);
+    expect(r.slate.verifier).toMatchObject({
+      outcome: "partial",
+      dropped: 1,
+      droppedEventIds: ["sr:match:2"],
+      status: "1 dropped",
+    });
+    // slips: the dropped fixture is gone from the method's lists and from the built codes
+    for (const k of ["BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL"] as const) {
+      expect((r.slate.methodSlips?.[k] ?? []).map((e) => e.eventId)).not.toContain("sr:match:2");
+    }
+    const policy = buildSlipPolicy(r.slate.selectedTop39 as never, "on");
+    const legEvents = policy.codes.flatMap((c) => c.legs.map((l) => l.eventId));
+    expect(legEvents).not.toContain("sr:match:2");
+    expect(policy.codes.find((c) => c.kind === "FULL")?.legs).toHaveLength(2);
+    expect(policy.codes.find((c) => c.kind === "FULL")?.dropped?.[0]?.reason).toContain(
+      "verifier DROP"
+    );
+    expect(opts.alerts.map((a) => a.code)).toContain("verifier_drop");
   });
 
-  it("does not wait past the timeout for a hung python", async () => {
-    const { spawnFn } = fakeSpawn({ hang: true });
-    const killTree = vi.fn();
-    const ts = tsSlate();
-    const r = await runEngineSlate(
-      baseOpts({ mode: "shadow", tsRun: () => ts, spawnFn, killTree, timeoutMs: 30 })
+  it("dropping every pick turns the board into a NO-BET with a stated cause", async () => {
+    const rows = [pyRow(1)];
+    const { spawnFn } = fakeSpawn({
+      slate: pySlate(rows),
+      verifier: { verdict: verdictFor(rows, { "sr:match:1": "DROP" }), code: 1, stdout: "" },
+    });
+    const r = await runEngineSlate(baseOpts({ spawnFn }));
+    expect(r.slate.selectedTop39).toEqual([]);
+    expect(r.slate.noBet).toBe(true);
+    expect(r.slate.noBetCause).toContain("verifier dropped all 1");
+  });
+
+  it("ENGINE_MISMATCH: safety-passing picks ship labelled ENGINE_MISMATCH + alert", async () => {
+    const rows = [pyRow(1), pyRow(2)];
+    const { spawnFn } = fakeSpawn({
+      slate: pySlate(rows),
+      verifier: {
+        verdict: verdictFor(
+          rows,
+          { "sr:match:1": "SAFETY_ONLY", "sr:match:2": "SAFETY_ONLY" },
+          { mode: "ENGINE_MISMATCH", alerts: ["ENGINE_MISMATCH share 0.40"] }
+        ),
+        code: 1,
+        stdout: "",
+      },
+    });
+    const opts = baseOpts({ spawnFn });
+    const r = await runEngineSlate(opts);
+    const labels = r.slate.selectedTop39.map(
+      (x) => (x as unknown as { verifierLabel?: string }).verifierLabel
     );
-    expect(r.slate).toBe(ts);
-    expect(killTree).toHaveBeenCalledWith(4242);
-    expect(r.shadow?.python).toMatchObject({ ok: false, cause: "timeout" });
+    expect(labels).toEqual(["ENGINE_MISMATCH", "ENGINE_MISMATCH"]);
+    expect(r.slate.verifier).toMatchObject({
+      outcome: "partial",
+      mode: "ENGINE_MISMATCH",
+      labelled: 2,
+    });
+    expect(r.slate.verifier?.status).toContain("ENGINE_MISMATCH");
+    expect(opts.alerts.map((a) => a.code)).toContain("verifier_mismatch");
+    // labelled picks still ship on the slips (only DROP removes)
+    expect(buildSlipPolicy(r.slate.selectedTop39 as never, "on").codes).toHaveLength(5);
+  });
+
+  it("SAFETY_ONLY (version guard): picks ship labelled SAFETY_ONLY + alert", async () => {
+    const rows = [pyRow(1)];
+    const { spawnFn } = fakeSpawn({
+      slate: pySlate(rows),
+      verifier: {
+        verdict: verdictFor(rows, { "sr:match:1": "SAFETY_ONLY" }, { mode: "SAFETY_ONLY" }),
+        code: 1,
+        stdout: "",
+      },
+    });
+    const opts = baseOpts({ spawnFn });
+    const r = await runEngineSlate(opts);
+    expect((r.slate.selectedTop39[0] as unknown as { verifierLabel?: string }).verifierLabel).toBe(
+      "SAFETY_ONLY"
+    );
+    expect(opts.alerts.map((a) => a.code)).toContain("verifier_safety_only");
+  });
+
+  const crashCases: Array<{ name: string; verifier: NonNullable<Behaviour["verifier"]> }> = [
+    { name: "exit 2 (crash)", verifier: { code: 2, verdict: false, stdout: "" } },
+    { name: "spawn error event", verifier: { errorEvent: true } },
+    { name: "spawn throws", verifier: { spawnThrows: true } },
+    {
+      name: "exit 1 with no readable verdicts (uncaught python exception)",
+      verifier: { code: 1, verdict: false, stdout: "" },
+    },
+    { name: "unparseable verdicts", verifier: { code: 1, rawVerdict: "{oops", stdout: "" } },
+    {
+      name: "verdicts of the wrong shape",
+      verifier: { code: 1, rawVerdict: '{"mode":"NORMAL"}', stdout: "" },
+    },
+    {
+      name: "verdicts from another clock",
+      verifier: { code: 0, verdict: verdictFor([pyRow(1)], {}, { NOW: "2026-10-02T06:00:00Z" }) },
+    },
+    { name: "exit 0 without the ALL CHECKS PASS marker", verifier: { code: 0, stdout: "" } },
+  ];
+  for (const c of crashCases) {
+    it(`verifier ${c.name}: picks ship labelled UNVERIFIED + alert, nothing removed`, async () => {
+      const rows = [pyRow(1), pyRow(2)];
+      const { spawnFn } = fakeSpawn({ slate: pySlate(rows), verifier: c.verifier });
+      const opts = baseOpts({ spawnFn });
+      const r = await runEngineSlate(opts);
+      expect(r.slate.selectedTop39).toHaveLength(2);
+      expect(
+        r.slate.selectedTop39.map((x) => (x as unknown as { verifierLabel?: string }).verifierLabel)
+      ).toEqual(["UNVERIFIED", "UNVERIFIED"]);
+      expect(r.slate.verifier?.outcome).toBe("unverified");
+      expect(r.slate.verifier?.status.startsWith("UNVERIFIED")).toBe(true);
+      expect(opts.alerts.map((a) => a.code)).toContain("verifier_unverified");
+      expect(r.slate.noBet).toBe(false);
+      // slips are still the method's (nothing was dropped)
+      expect(buildSlipPolicy(r.slate.selectedTop39 as never, "on").codes).toHaveLength(5);
+    });
+  }
+
+  it("verifier timeout kills its process tree and ships UNVERIFIED", async () => {
+    const { spawnFn } = fakeSpawn({ slate: pySlate([pyRow(1)]), verifier: { hang: true } });
+    const killTree = vi.fn();
+    const opts = baseOpts({ spawnFn, killTree, verifierTimeoutMs: 30 });
+    const r = await runEngineSlate(opts);
+    expect(killTree).toHaveBeenCalledWith(5252);
+    expect(r.slate.verifier?.outcome).toBe("unverified");
+    expect(r.slate.verifier?.reason).toContain("timeout");
+  });
+
+  it("a missing / stale method file means the verifier is not run: UNVERIFIED + no slips", async () => {
+    const rows = [pyRow(1)];
+    for (const method of [false, methodFor(rows, { NOW: "2026-10-02T06:00:00Z" })] as const) {
+      const { spawnFn, calls } = fakeSpawn({ slate: pySlate(rows), method });
+      const opts = baseOpts({ spawnFn });
+      const r = await runEngineSlate(opts);
+      expect(calls.map((c) => c.args[1])).toEqual(["tools.oracle_engine"]);
+      expect(r.slate.verifier?.outcome).toBe("unverified");
+      expect(r.slate.methodSlips).toEqual({});
+      expect(getActiveMethod()).toBeNull();
+      expect(opts.alerts.map((a) => a.code)).toContain("verifier_unverified");
+    }
+  });
+});
+
+describe("applyVerifierVerdicts / verifierStatusLine / parseVerifierOutput (pure)", () => {
+  const slate = (rows: Array<Record<string, unknown>>): SlateResult =>
+    pythonSlateToResult(pySlate(rows) as never);
+
+  it("a board row the verifier never mentions is UNVERIFIED, not PASS", () => {
+    const s = slate([pyRow(1), pyRow(2)]);
+    const v = parseVerifierOutput(verdictFor([pyRow(1)]));
+    const out = applyVerifierVerdicts(s, v);
+    expect(
+      out.slate.selectedTop39.map((x) => (x as unknown as { verifierLabel?: string }).verifierLabel)
+    ).toEqual([undefined, "UNVERIFIED"]);
+    expect(out.labelled).toBe(1);
+  });
+
+  it("null verifier output labels every row UNVERIFIED and removes none", () => {
+    const out = applyVerifierVerdicts(slate([pyRow(1)]), null);
+    expect(out.droppedIds.size).toBe(0);
+    expect(out.slate.selectedTop39).toHaveLength(1);
+  });
+
+  it("status lines", () => {
+    expect(verifierStatusLine("clean", null, 0, 0)).toBe("ALL CHECKS PASS");
+    expect(verifierStatusLine("partial", null, 2, 0)).toBe("2 dropped");
+    expect(verifierStatusLine("unverified", null, 0, 0, "verifier timeout")).toBe(
+      "UNVERIFIED (verifier timeout)"
+    );
+  });
+
+  it("parseVerifierOutput rejects anything but the documented shape", () => {
+    expect(parseVerifierOutput(null)).toBeNull();
+    expect(parseVerifierOutput({ mode: "NORMAL" })).toBeNull();
+    expect(parseVerifierOutput({ ...verdictFor([pyRow(1)]), picks: [{ eventId: 5 }] })).toBeNull();
+    expect(parseVerifierOutput(verdictFor([pyRow(1)]))?.all_checks_pass).toBe(true);
+  });
+});
+
+describe("loadPythonSlateFromDisk (display-only)", () => {
+  const outDir = (): string => {
+    const d = join(tmpRoot, "oracle_engine");
+    mkdirSync(d, { recursive: true });
+    return d;
+  };
+
+  it("reads the Python board and applies the verifier's DROPs", () => {
+    const rows = [pyRow(1), pyRow(2)];
+    const d = outDir();
+    writeFileSync(join(d, `slate_${DATE}.json`), JSON.stringify(pySlate(rows)));
+    writeFileSync(
+      join(d, `verify_${DATE}.json`),
+      JSON.stringify(verdictFor(rows, { "sr:match:2": "DROP" }))
+    );
+    const r = loadPythonSlateFromDisk({ tmpRoot, date: DATE });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.verified).toBe(true);
+      expect(r.slate.selectedTop39.map((x) => x.home)).toEqual(["Home1"]);
+    }
+  });
+
+  it("no verdicts yet: shows the board as written, verified=false", () => {
+    const d = outDir();
+    writeFileSync(join(d, `slate_${DATE}.json`), JSON.stringify(pySlate([pyRow(1)])));
+    const r = loadPythonSlateFromDisk({ tmpRoot, date: DATE });
+    expect(r.ok && r.verified).toBe(false);
+    expect(r.ok && r.slate.selectedTop39).toHaveLength(1);
+  });
+
+  it("no slate / invalid slate: ok=false with a reason", () => {
+    expect(loadPythonSlateFromDisk({ tmpRoot, date: DATE }).ok).toBe(false);
+    const d = outDir();
+    writeFileSync(
+      join(d, `slate_${DATE}.json`),
+      JSON.stringify(pySlate([pyRow(1, { marketType: "under25" })]))
+    );
+    const r = loadPythonSlateFromDisk({ tmpRoot, date: DATE });
+    expect(r.ok).toBe(false);
   });
 });
 
@@ -474,7 +862,7 @@ describe("pythonSlateToResult", () => {
     expect(r.validationChecks).toEqual({});
     expect(r.vetoCensus.total).toBe(3);
     expect(r.candidates).toHaveLength(1);
-    expect(r.selectedTop39[0].flags).toEqual([]);
+    expect(r.selectedTop39[0]?.flags).toEqual([]);
     expect(r.engine).toBe("python");
     expect(r.boardCounts?.ceiling).toBe(39);
   });

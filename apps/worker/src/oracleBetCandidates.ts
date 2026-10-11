@@ -18,7 +18,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ClosingOddsSnapshot, OracleBetCandidate, OracleBetMarketSlate } from "@oracle/engine";
-import { deriveO25BaseRates, SLATE_CEILING } from "@oracle/engine";
+import { SLATE_CEILING } from "@oracle/engine";
 import type { BatchSummary } from "@oracle/notify";
 import { buildNotifiers, notifyAll } from "@oracle/notify";
 import type { BetCandidate } from "@oracle/runtime";
@@ -28,12 +28,8 @@ import {
   type ClvPickInput,
   formatTopBankers,
   loadDailyNews,
-  loadLakeBaselineSamples,
-  loadLakeBaselines,
-  loadPlatformByFixture,
   loadSportyBetIndex,
   runDisplaySlate,
-  runOracleBetMarketSlate,
   slateRowsToAnalysisRecords,
   teamSlug,
 } from "@oracle/runtime";
@@ -42,13 +38,6 @@ import { allowPicksText, watDateString, writeHeartbeat } from "./workerUtils.js"
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dir, "../../..");
-
-/** Absolute lake-baselines artifact path. This process's cwd is the Servy
- *  StartupDirectory (apps/worker), so the runtime loaders' bare relative
- *  default would silently miss the file tools/compute_league_baselines.py
- *  writes at <repo root>/.tmp/oracle-store/ — same reason workerContext passes
- *  an absolute path to buildConfig. */
-const LAKE_BASELINES_PATH = join(STORE_PATH, "league_baselines.json");
 
 /** Output A size — the Top-39 ceiling. [2026-09-24 D-4 owner ruling] 39 is a
  *  CEILING, not a floor: min(39, qualifiers) best-first. Re-exports the
@@ -133,8 +122,6 @@ export async function buildOracleBetCandidates(): Promise<{
     return null;
   }
 
-  // >150 scraped-markets depth floor (owner rule), env-overridable.
-  const minMarketsEnv = Number.parseInt(process.env.ORACLE_MIN_MARKETS ?? "", 10);
   // [2026-08-22 owner fix D; SUPERSEDED 2026-08-25 M1] News-intel is now a
   // GATING input inside the engine (DQS adjust, tier shift, GEM evidence,
   // conflicting-source NO BET) — no longer a non-gating annotation.
@@ -192,50 +179,11 @@ export async function buildOracleBetCandidates(): Promise<{
   // second writer carries its own opts (minMarkets, Gate-12 base rates) and has
   // no engine inputs file, so it cannot delegate to runTop39Pipeline (that also
   // renders + books) and cannot run Python; the delivered board is the pipeline's.
-  const slate = await runDisplaySlate({
-    date: today,
-    tsRun: () =>
-      runOracleBetMarketSlate(index.events, {
-        date: today,
-        ...(Number.isFinite(minMarketsEnv) ? { minMarkets: minMarketsEnv } : {}),
-        outputSize: OUTPUT_A_MAX,
-        // [BTB Gate 12] League Over-2.5 base RATES drive totals/BTTS anchoring — a
-        // probability in (0,1), NOT the artifact's goals/game. [2026-09-23 review R3]
-        // three fixes in one place:
-        //  (a) SCALE: the lake `byName` map stores gpg (2.5-3.2); handing it to the
-        //      gate as a "base rate" made every Over/BTTS estimate diverge from a
-        //      nonsensical base. Converted here with the engine's own Poisson tail.
-        //  (b) SAMPLE HONESTY: each league's gpg is shrunk toward the doctrine prior
-        //      by its match count — a gpg off a handful of matches must not be
-        //      trusted at full weight.
-        //  (c) PATH: the bare relative default silently misses the file when this
-        //      process's cwd is apps/worker — the same absolute-path fix
-        //      workerContext applies to the engine config.
-        ...(() => {
-          const gpg = loadLakeBaselines(LAKE_BASELINES_PATH);
-          if (!gpg) {
-            process.stderr.write(
-              `[oracle-bet-candidates] WARN Gate-12 base rates unavailable — ${LAKE_BASELINES_PATH} missing/empty (run tools/compute_league_baselines.py); totals/BTTS anchoring stays OFF (never assumed)\n`
-            );
-            return {};
-          }
-          const rates = deriveO25BaseRates(gpg, loadLakeBaselineSamples(LAKE_BASELINES_PATH));
-          return Object.keys(rates).length > 0 ? { leagueBaseO25: rates } : {};
-        })(),
-        ...(newsByTeam.size > 0 ? { newsByTeam } : {}),
-        ...(consensusByEvent.size > 0 ? { consensusByEvent } : {}),
-        // [BTB v3 Stage 18] Consensus Cross-Examination intake — cache written by
-        // tools/scrape_platform_predictions.py; absent ⇒ stage UNAVAILABLE.
-        ...(() => {
-          try {
-            const byFixture = loadPlatformByFixture(__dir ? ROOT : process.cwd(), today);
-            return byFixture.size > 0 ? { platformByFixture: byFixture } : {};
-          } catch {
-            return {};
-          }
-        })(),
-      }),
-  });
+  // [2026-10-11 W5b D20a] Display-only: the Python board the daily run wrote
+  // (verifier verdicts applied), or an explicit NO-BET card. The TS engine no
+  // longer decides anything, so the TS-engine inputs prepared above (news,
+  // consensus, Gate-12 base rates) are not consumed here any more.
+  const slate = await runDisplaySlate({ date: today });
 
   const outputA = slate.selectedTop39;
   const outputB = buildTopBankers(outputA.map(toBetCandidate));

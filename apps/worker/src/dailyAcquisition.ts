@@ -34,7 +34,6 @@ import {
   loadShippedSlate,
   loadSportyBetIndex,
   runDisplaySlate,
-  runOracleBetMarketSlate,
   runTop39Pipeline,
   SHARP_ODDS_STORAGE_KEY,
   type SharpOddsRecord,
@@ -968,10 +967,7 @@ export async function sendDailyFixtureReport(): Promise<void> {
           adapted = a.bets;
           if (shipped.decidedBy === "python") pythonBankers = formatShippedBankers(shipped.rows);
         } else {
-          const live = await runDisplaySlate({
-            date: today,
-            tsRun: () => runOracleBetMarketSlate(index.events, { date: today }),
-          });
+          const live = await runDisplaySlate({ date: today });
           gapManifest = live.gapManifest as Array<Record<string, unknown>>;
           adapted = live.selectedTop39.map((c) => ({
             home: c.home,

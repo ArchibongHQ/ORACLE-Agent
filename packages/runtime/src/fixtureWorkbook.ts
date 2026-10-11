@@ -1046,13 +1046,13 @@ export async function renderFixturesMarketsPageAsync(
     }
   }
   // [2026-10-04 P8] The async (production) entry takes its Top-39 table from the
-  // engine facade (display-only, ts mode). The sync entry above cannot await, so
-  // it keeps the direct TS call inside the shared body.
-  // [2026-10-04] Shipped board first; TS display run only as fallback (no Python).
+  // engine facade (display-only). The sync entry above cannot await, so it keeps
+  // the direct TS call inside the shared body (test/export path only).
+  // [2026-10-11 W5b] Shipped board first; else the Python board from disk (never
+  // the TS engine, never a spawn).
   const { candidates } = await loadDisplayCandidates({
     root: process.cwd(),
     date: slateDateOf(date),
-    tsRun: () => runOracleBetMarketSlate(events, { date: slateDateOf(date) }),
   });
   return renderFixturesMarketsPageFromEngine(events, date, deps, engineByEvent, candidates);
 }

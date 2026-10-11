@@ -598,10 +598,28 @@ export const PYTHON_TALLY_FAMILY_BLOCKS: ReadonlySet<string> = new Set([
   "F10",
 ]);
 
-/** Every block name the engine can cast a vote under (either mode). */
+/** [2026-10-10 W3] The ORACLE method's data-source families (directive mode,
+ *  `docs/method/ORACLE_METHOD.md` §3) — verbatim from `SEASON, RECENT, XG, H2H,
+ *  TABLE, CONTEXT` in `tools/oracle_engine/source_families.py`. `run.py::_enrich`
+ *  stamps one vote per applicable family on every method-decided row. The engine
+ *  spells the xG family `xG(real)`; plain `xG` is accepted as its short alias so
+ *  a producer using the spec's §3 shorthand is not failed on spelling alone.
+ *  Parity-pinned (engine names) by `tallyVocabularyParity.test.ts`. */
+export const PYTHON_TALLY_SOURCE_BLOCKS: ReadonlySet<string> = new Set([
+  "Season",
+  "Recent5",
+  "xG(real)",
+  "xG",
+  "H2H",
+  "Table",
+  "Context",
+]);
+
+/** Every block name the engine can cast a vote under (any mode). */
 export const PYTHON_TALLY_BLOCKS: ReadonlySet<string> = new Set([
   ...PYTHON_TALLY_BLOCKS_LEGACY,
   ...PYTHON_TALLY_FAMILY_BLOCKS,
+  ...PYTHON_TALLY_SOURCE_BLOCKS,
 ]);
 
 /** [2026-10-04 G] Build a V-1 sample from a Python slate row (`cPrime`/`xPrime`/
@@ -643,20 +661,23 @@ function rederivePythonTally(blocks: Array<{ block?: unknown; vote?: unknown }>)
   const seen = new Set<string>();
   let usedLegacy = false;
   let usedFamily = false;
+  let usedSource = false;
   let defect: string | null = null;
   for (const b of blocks) {
     const name = String(b.block);
     if (!PYTHON_TALLY_BLOCKS.has(name)) defect ??= `unknown block ${name}`;
     if (PYTHON_TALLY_BLOCKS_LEGACY.has(name)) usedLegacy = true;
     if (PYTHON_TALLY_FAMILY_BLOCKS.has(name)) usedFamily = true;
+    if (PYTHON_TALLY_SOURCE_BLOCKS.has(name)) usedSource = true;
     if (seen.has(name)) defect ??= `block ${name} votes twice`;
     seen.add(name);
     const v = typeof b.vote === "number" ? b.vote : 0;
     if (v > 0) c++;
     else if (v < 0) x++;
   }
-  if (usedLegacy && usedFamily) {
-    defect ??= "mixed tally vocabularies (legacy blocks + F1-F10 families)";
+  if (Number(usedLegacy) + Number(usedFamily) + Number(usedSource) > 1) {
+    defect ??=
+      "mixed tally vocabularies (legacy blocks / F1-F10 families / method source families)";
   }
   return { c, x, defect };
 }

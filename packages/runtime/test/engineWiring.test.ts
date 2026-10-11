@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CONTRACT_VERSION } from "@oracle/engine";
@@ -9,13 +9,19 @@ import { buildGoldenIndex, GOLDEN_DATE, goldenEngineOpts } from "../src/goldenRe
 import * as pipeline from "../src/top39Pipeline.js";
 import { runTop39Pipeline } from "../src/top39Pipeline.js";
 
-/** [2026-10-04 P8 wave 2] The facade wired into runTop39Pipeline. No real
- *  python: every spawn goes through an injected fake child. A 40-fixture slice of
- *  the golden sidecar keeps each pipeline run to seconds. */
+/** [2026-10-04 P8 wave 2 / rewritten 2026-10-11 W5b] The facade wired into
+ *  runTop39Pipeline. No real python: every spawn goes through an injected fake
+ *  child. A 40-fixture slice of the golden sidecar keeps each pipeline run to seconds.
+ *
+ *  The TS engine is retired (D20a), so there is no "TS baseline board" to compare
+ *  against any more. Replaced vs the pre-W5b file: "shadow ships the byte-for-byte
+ *  same board as ts" and "python mode falls back to the TS board" (both assert a TS
+ *  board that no longer exists) became NO-BET-card tests; the Python-decided tests
+ *  take their rows from the real directive-mode fixture, retargeted onto golden-slice
+ *  fixtures, instead of from a TS run. */
 
 const SLICE = 40;
 let root: string;
-let outDir: string;
 const saved: Record<string, string | undefined> = {};
 const KEYS = [
   "ORACLE_ENGINE",
@@ -30,8 +36,7 @@ beforeEach(() => {
   delete process.env.ORACLE_NOW_UTC;
   process.env.ENABLE_SPORTYBET_BOOKING = "false";
   root = mkdtempSync(join(tmpdir(), "engineWiring-"));
-  outDir = join(root, "out");
-  mkdirSync(outDir, { recursive: true });
+  mkdirSync(join(root, "out"), { recursive: true });
 });
 afterEach(() => {
   for (const k of KEYS) {
@@ -46,26 +51,21 @@ function goldenSlice() {
   return { ...full, events: full.events.slice(0, SLICE) };
 }
 
-/** Fake child that closes with `code` (and optionally writes a slate first). */
-function fakeSpawn(
-  code: number,
-  captured: string[][],
-  beforeClose?: (args: readonly string[]) => void
-): SpawnFn {
+type FakeChild = EventEmitter & { pid: number; stdout: EventEmitter; stderr: EventEmitter };
+const newChild = (): FakeChild => {
+  const child = new EventEmitter() as FakeChild;
+  child.pid = 4242;
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  return child;
+};
+
+/** Fake child that closes with `code` and writes nothing. */
+function fakeSpawn(code: number, captured: string[][]): SpawnFn {
   return (_cmd, args) => {
     captured.push([...args]);
-    const child = new EventEmitter() as EventEmitter & {
-      pid: number;
-      stdout: EventEmitter;
-      stderr: EventEmitter;
-    };
-    child.pid = 4242;
-    child.stdout = new EventEmitter();
-    child.stderr = new EventEmitter();
-    setImmediate(() => {
-      beforeClose?.(args);
-      child.emit("close", code, null);
-    });
+    const child = newChild();
+    setImmediate(() => child.emit("close", code, null));
     return child as never;
   };
 }
@@ -96,20 +96,91 @@ async function run(
   return { result, board, dir };
 }
 
-/** The decision-bearing parts of a board (generatedAt etc. legitimately differ). */
-const boardCore = (b: Record<string, unknown>): string =>
-  JSON.stringify({
-    top39: b.top39,
-    selectedTop39: b.selectedTop39,
-    reserves: b.reserves,
-    strengthIndex: b.strengthIndex,
-    boardCounts: b.boardCounts,
-    noBet: b.noBet,
-    verdictTable: b.verdictTable,
-    slipPolicy: b.slipPolicy,
-    fixturesAnalyzed: b.fixturesAnalyzed,
-    viableCount: b.viableCount,
+const FIXTURE = JSON.parse(
+  readFileSync(join(__dirname, "fixtures", "directive_slate_2026-10-09.json"), "utf8")
+) as { selectedTop39: Array<Record<string, unknown>> };
+
+/** `n` Python-shaped rows (real directive-mode rows, tally included) retargeted
+ *  onto the first `n` events of the golden slice so the renderer joins resolve. */
+function directiveRows(n: number): Array<Record<string, unknown>> {
+  const events = goldenSlice().events;
+  return FIXTURE.selectedTop39.slice(0, n).map((r, i) => {
+    const ev = events[i] as { home: string; away: string; league?: string; eventId?: string };
+    const eventId = ev.eventId ?? `sr:match:90000${i}`;
+    return {
+      ...r,
+      home: ev.home,
+      away: ev.away,
+      league: ev.league ?? "L",
+      kickoffUtc: "2026-10-02T17:00:00Z",
+      eventId,
+      pickId: `${eventId}|${String(r.marketType)}`,
+    };
   });
+}
+
+const slateOf = (rows: unknown[]) => ({
+  schemaVersion: CONTRACT_VERSION,
+  engine: "python",
+  date: GOLDEN_DATE,
+  nowUtc: "2026-10-02T08:57:00Z",
+  engineMeta: {
+    engine: "python",
+    schemaVersion: CONTRACT_VERSION,
+    analystStatus: "replay",
+    inputsHash: "x",
+  },
+  boardCounts: { ceiling: 39, selectedRows: rows.length },
+  fixturesAnalyzed: 40,
+  viableCount: rows.length,
+  fixtureCount: rows.length,
+  top39: rows,
+  selectedTop39: rows,
+  reserves: [],
+  noBet: false,
+});
+
+/** Fake python AND verifier. The engine call writes the slate + method files; the
+ *  verifier call writes an all-PASS verdict file and prints the pass marker. */
+function pythonThatDecides(rows: Array<Record<string, unknown>>, calls: string[][]): SpawnFn {
+  const nowIso = "2026-10-02T08:57:00.000Z";
+  return (_cmd, args) => {
+    calls.push([...args]);
+    const child = newChild();
+    setImmediate(() => {
+      const out = argOf(args, "--out") as string;
+      if (args[1] === "tools.oracle_verify") {
+        writeFileSync(
+          out,
+          JSON.stringify({
+            mode: "NORMAL",
+            picks: rows.map((r) => ({
+              eventId: r.eventId,
+              market: r.marketType,
+              verdict: "PASS",
+              reasons: [],
+            })),
+            summary: { total: rows.length, PASS: rows.length, DROP: 0, SAFETY_ONLY: 0 },
+            alerts: [],
+            all_checks_pass: true,
+            NOW: nowIso,
+          })
+        );
+        child.stdout.emit("data", Buffer.from("ALL CHECKS PASS\n"));
+        child.emit("close", 0, null);
+        return;
+      }
+      mkdirSync(out, { recursive: true });
+      writeFileSync(join(out, `slate_${GOLDEN_DATE}.json`), JSON.stringify(slateOf(rows)));
+      writeFileSync(
+        join(out, `method_${GOLDEN_DATE}.json`),
+        JSON.stringify({ METHOD_VERSION: "test", NOW: nowIso, slips: {}, records: [] })
+      );
+      child.emit("close", 0, null);
+    });
+    return child as never;
+  };
+}
 
 describe("runTop39Pipeline engine wiring", () => {
   it("retired the agreement-merge: applyPythonBoardAgreement / runPythonEngineBoard are gone", () => {
@@ -121,41 +192,27 @@ describe("runTop39Pipeline engine wiring", () => {
     expect(src).not.toMatch(/pythonAgree/);
   });
 
-  it("shadow with a failing python ships the byte-for-byte same board as ts", async () => {
-    const tsCalls: string[][] = [];
-    const ts = await run("ts", fakeSpawn(4, tsCalls));
-    const shCalls: string[][] = [];
-    const sh = await run("shadow", fakeSpawn(4, shCalls));
-    expect(tsCalls).toHaveLength(0); // ts never spawns python
-    expect(shCalls).toHaveLength(1); // shadow does
-    expect((ts.board.selectedTop39 as unknown[]).length).toBeGreaterThan(0);
-    expect(boardCore(sh.board)).toBe(boardCore(ts.board));
-    expect(sh.result.caption).toBe(ts.result.caption); // no single-engine warning in shadow
-    // shadow never stamps a fallback or a python engine on the TS board
-    expect(sh.board.engineFallback).toBeUndefined();
-    expect(sh.board.engine).toBeUndefined();
-    expect(sh.result.engine).toMatchObject({ mode: "shadow", used: "ts" });
-    // and the diff was written, recording the python failure
-    const diff = JSON.parse(
-      readFileSync(join(sh.dir, "oracle_engine", `shadow_diff_${GOLDEN_DATE}.json`), "utf8")
-    ) as { python: { ok: boolean; cause?: string } };
-    expect(diff.python).toMatchObject({ ok: false, cause: "exit" });
-  }, 180_000);
-
-  it("python mode falls back to the TS board stamped engineFallback + cause", async () => {
+  it.each([
+    "python",
+    "ts",
+    "shadow",
+  ])("ORACLE_ENGINE=%s with a failing python ships a NO-BET board (no TS board is invented)", async (mode) => {
     const calls: string[][] = [];
-    const ts = await run("ts", fakeSpawn(4, []));
-    const py = await run("python", fakeSpawn(4, calls));
+    const r = await run(mode, fakeSpawn(4, calls));
+    // python was spawned once; the verifier never started (nothing to verify)
     expect(calls).toHaveLength(1);
-    expect(py.board.engineFallback).toBe("ts");
-    expect(String(py.board.engineFallbackCause)).toMatch(/^exit: exit 4/);
-    expect(py.result.engine).toMatchObject({ mode: "python", used: "ts" });
-    expect(boardCore(py.board)).toBe(boardCore(ts.board));
+    expect(calls[0]?.[1]).toBe("tools.oracle_engine");
+    expect(r.board.noBet).toBe(true);
+    expect(r.board.selectedTop39).toEqual([]);
+    expect(r.board.engineFallback).toBeUndefined();
+    expect(r.result.caption).toContain("NO BET");
+    // retired modes behave as python and never write a shadow diff
+    expect(existsSync(join(r.dir, "oracle_engine", `shadow_diff_${GOLDEN_DATE}.json`))).toBe(false);
   }, 180_000);
 
   it("a golden replay hands python the golden sidecar, clock, analyst replay and a hermetic out dir", async () => {
     const calls: string[][] = [];
-    const { dir } = await run("shadow", fakeSpawn(4, calls));
+    const { dir } = await run("python", fakeSpawn(4, calls));
     const args = calls[0] ?? [];
     expect(args.slice(0, 3)).toEqual(["-m", "tools.oracle_engine", "run"]);
     const g = goldenEngineOpts();
@@ -170,55 +227,28 @@ describe("runTop39Pipeline engine wiring", () => {
   it("a live-shaped run (no sidecarPath) defaults the analyst to off, or on via ORACLE_ANALYST", async () => {
     const live = { index: goldenSlice() };
     const a: string[][] = [];
-    await run("shadow", fakeSpawn(4, a), { ...live, sidecarPath: undefined, analyst: undefined });
+    await run("python", fakeSpawn(4, a), { ...live, sidecarPath: undefined, analyst: undefined });
     expect(argOf(a[0] ?? [], "--analyst")).toBe("off");
     process.env.ORACLE_ANALYST = "on";
     try {
       const b: string[][] = [];
-      await run("shadow", fakeSpawn(4, b), { ...live, sidecarPath: undefined, analyst: undefined });
+      await run("python", fakeSpawn(4, b), { ...live, sidecarPath: undefined, analyst: undefined });
       expect(argOf(b[0] ?? [], "--analyst")).toBe("on");
     } finally {
       delete process.env.ORACLE_ANALYST;
     }
   }, 180_000);
 
-  it("python decided: the TS grade / strength re-sort is skipped and python's rows ship", async () => {
-    const ts = await run("ts", fakeSpawn(4, []));
-    const rows = (ts.board.selectedTop39 as Array<Record<string, unknown>>).slice(0, 3).map((r) => {
-      const { conf: _c, gradeStakePct: _g, ...rest } = r;
-      return rest;
-    });
-    expect(rows.length).toBeGreaterThan(1);
+  it("python decided + verifier clean: python's rows ship, the verifier ran on the METHOD file, no TS re-sort", async () => {
+    const rows = directiveRows(3);
     // [P8 review] one stake-0 Supported row: the dual-key receipt counts money rows only
     rows[rows.length - 1] = { ...rows[rows.length - 1], track: "supported", stakePct: 0 };
-    const slate = {
-      schemaVersion: CONTRACT_VERSION,
-      engine: "python",
-      date: GOLDEN_DATE,
-      nowUtc: "2026-10-02T08:57:00Z",
-      engineMeta: {
-        engine: "python",
-        schemaVersion: CONTRACT_VERSION,
-        analystStatus: "replay",
-        inputsHash: "x",
-      },
-      boardCounts: { ceiling: 39, selectedRows: rows.length },
-      fixturesAnalyzed: 40,
-      viableCount: rows.length,
-      fixtureCount: rows.length,
-      top39: rows,
-      selectedTop39: rows,
-      reserves: [],
-      noBet: false,
-    };
-    const py = await run(
-      "python",
-      fakeSpawn(0, [], (args) => {
-        const out = argOf(args, "--out") as string;
-        mkdirSync(out, { recursive: true });
-        writeFileSync(join(out, `slate_${GOLDEN_DATE}.json`), JSON.stringify(slate));
-      })
-    );
+    const calls: string[][] = [];
+    const py = await run("python", pythonThatDecides(rows, calls));
+    expect(calls.map((c) => c[1])).toEqual(["tools.oracle_engine", "tools.oracle_verify"]);
+    const v = calls[1] ?? [];
+    expect(argOf(v, "--slate")).toBe(join(py.dir, "oracle_engine", `method_${GOLDEN_DATE}.json`));
+    expect(argOf(v, "--profile")).toBe("normative");
     expect(py.result.engine).toMatchObject({ mode: "python", used: "python" });
     expect(py.board.engine).toBe("python");
     expect((py.board.engineMeta as { analystStatus: string }).analystStatus).toBe("replay");
@@ -238,76 +268,25 @@ describe("runTop39Pipeline engine wiring", () => {
   }, 180_000);
 
   it("[G] the harness V-1 checks a python board's C'/X' against its block votes (tamper FAILs)", async () => {
-    const ts = await run("ts", fakeSpawn(4, []));
-    // Python-shaped rows: no family confluence counters, a C'/X' tally instead.
-    const pyRows = (tamperC: number | null) =>
-      (ts.board.selectedTop39 as Array<Record<string, unknown>>).slice(0, 3).map((r, i) => {
-        const {
-          conf: _c,
-          gradeStakePct: _g,
-          goalConfluence: _gc,
-          fhConfluence: _fc,
-          cornerConfluence: _cc,
-          suppressionConfluence: _sc,
-          ...rest
-        } = r;
-        const blocks = [
-          "ou",
-          "h2h",
-          "standings",
-          "form",
-          "xg",
-          "venue",
-          "recent",
-          "news",
-          "doctrine",
-        ].map((block, j) => ({ block, vote: j < 2 ? 1 : 0, observed: null }));
-        const c = i === 0 && tamperC != null ? tamperC : 2;
-        return { ...rest, cPrime: c, xPrime: 0, corroborationCount: c, tally: { c, x: 0, blocks } };
-      });
-    const slateOf = (rows: unknown[]) => ({
-      schemaVersion: CONTRACT_VERSION,
-      engine: "python",
-      date: GOLDEN_DATE,
-      nowUtc: "2026-10-02T08:57:00Z",
-      engineMeta: {
-        engine: "python",
-        schemaVersion: CONTRACT_VERSION,
-        analystStatus: "replay",
-        inputsHash: "x",
-      },
-      boardCounts: { ceiling: 39, selectedRows: rows.length },
-      fixturesAnalyzed: 40,
-      viableCount: rows.length,
-      fixtureCount: rows.length,
-      top39: rows,
-      selectedTop39: rows,
-      reserves: [],
-      noBet: false,
-    });
-    const runPy = (rows: unknown[]) =>
-      run(
-        "python",
-        fakeSpawn(0, [], (args) => {
-          const out = argOf(args, "--out") as string;
-          mkdirSync(out, { recursive: true });
-          writeFileSync(join(out, `slate_${GOLDEN_DATE}.json`), JSON.stringify(slateOf(rows)));
-        })
-      );
+    const tamper = (rows: Array<Record<string, unknown>>, c: number | null) =>
+      rows.map((r, i) => (i === 0 && c != null ? { ...r, cPrime: c, corroborationCount: c } : r));
+    const runPy = (rows: Array<Record<string, unknown>>) =>
+      run("python", pythonThatDecides(rows, []));
     type H = {
       v1: { sampled: number; matched: number; mismatches: string[] };
       checks: Array<{ code: string; ok: boolean }>;
     };
-    const cleanRun = await runPy(pyRows(null));
+    const base = directiveRows(3);
+    const cleanRun = await runPy(tamper(base, null));
     const n = (cleanRun.board.selectedTop39 as unknown[]).length;
     expect(n).toBeGreaterThan(1);
     const clean = cleanRun.board.validationHarness as H;
     // every python row is checked (no 5-row sample), and every one matches
     expect(clean.v1).toMatchObject({ sampled: n, matched: n, mismatches: [] });
     expect(clean.checks.some((c) => c.code === "V1-MISMATCH")).toBe(false);
-    const tampered = (await runPy(pyRows(5))).board.validationHarness as H;
+    const tampered = (await runPy(tamper(base, 2))).board.validationHarness as H;
     expect(tampered.v1.mismatches).toHaveLength(1);
-    expect(tampered.v1.mismatches[0]).toContain("engine=C'5/X'0 rederived=C'2/X'0");
+    expect(tampered.v1.mismatches[0]).toMatch(/engine=C'2.*rederived=C'5\/X'0/);
     expect(tampered.checks.some((c) => c.code === "V1-MISMATCH" && !c.ok)).toBe(true);
   }, 300_000);
 });
