@@ -676,11 +676,11 @@ The method now lives in `docs/method/ORACLE_METHOD.md` (METHOD_VERSION `2026-10-
 |---|---|---|
 | **WS5** `directive_select.py` (gates, pivot, ranking) | Superseded | Replaced by the 2026-10-09 method, reworked in place. The 10-08 gates and rank key are no longer used. |
 | **WS6** §10 output + §11 self-audit | Done as **W3** | `directive_audit.py` (failing pick becomes NO BET `AUDIT_FAIL(<check>)`) + `noBetFixtures` on the slate. |
-| **WS7** HTML report + caption redesign | In progress as **W6** | Report redesign still being finished. Caption-before-render was done earlier (`d4a93f1`). |
+| **WS7** HTML report + caption redesign | Report done as **W6**; caption partly done | Report done: `render_directive.py` (renderer `directive-2`), dispatched from `render_top39_html.py`. Caption-before-render was done earlier (`d4a93f1`); the 5-code caption with verifier status is part of the runtime wiring. |
 | **WS8** results tally overhaul | Done as **W7** | Settlement panel (`tools/settlement/directive.py`, `panel.py`) via `tools/settle_daily.py --method`. |
 | **WS9** TS fallback guard, verifier, docs | Reproduction + CI lock done (**W9**); runtime wiring in progress | Reproduction test against the frozen 10-09 reference and CI lock (`tools/test_ci_lock_20261009.py`) are done. TS fallback retired (Python failure = NO-BET card + alert) and verifier-before-booking are being finished. |
 | **D8 remainder** (open enumeration, half-DC de-vig, `bh_*` grading) | Done as **W8** | |
 | **D9 remainder** (match-level Goal Bounds, `sh_draw` contract types) | Done as **W8** | |
 
-Remaining after this table: W6 (report) and the runtime wiring above. Commit history for each workstream is in `git log` on `feature/directive-pattern-first`.
+Remaining after this table: the runtime wiring above (Python-failure NO-BET card, verifier before booking, live re-price of the 5 slips, 5-code caption with verifier status). W6 (report) and W7 (settlement) are done. Commit history for each workstream is in `git log` on `feature/directive-pattern-first`.
 

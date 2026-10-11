@@ -13,7 +13,7 @@ The live selection is the **directive method** (`ORACLE_SELECTION_MODE=directive
 4. **39 is a maximum, never a quota.** 0 is allowed.
 5. **Five slips**: Bankers, Goals, Goal-rich, 39-acca, Full board. Caps: at most 12 legs of one market type per slip; no league cap. Bankers = senior men's only, at most 6 legs, probability at least 70%, odds 1.65 or less, every applicable family agreeing.
 6. **Before booking**: the independent verifier (`tools/oracle_verify`) re-derives every pick from raw data. `packages/runtime/src/reprice.ts` drops any leg whose live odds fell below 0.96 x analysed odds, fell below 1.25, or are under 10 minutes from kickoff.
-7. **Settle** the previous day with `python tools/settle_daily.py --method <method_file> ...`; results land in the tally panel.
+7. **Settle** the previous day with `python tools/settle_daily.py --method <method_file> --recorded-results <results.json> [--dry-run]`. The tally panel shows Brier score and log-loss against the market price (Brier skill above 0 means ORACLE beat the market), claimed vs realised edge, per-family hit rates ("too few" below 20 settled bets), and per-slip results.
 
 Anything below labelled **History** (and the older Phase 0–10, insured-selection and staking sections) describes the pre-2026-10-09 legacy TS path. It is kept for reference, not as current behaviour.
 

@@ -12,16 +12,20 @@ Spec: `docs/method/ORACLE_METHOD.md` (METHOD_VERSION `2026-10-09.1`). Every numb
 5. Reproduction test (W9): the engine re-runs the frozen 2026-10-09 reference and must match its output. CI lock: `tools/test_ci_lock_20261009.py` (the engine and the verifier must pick identically on that fixture).
 6. Booking safety: `packages/runtime/src/reprice.ts` (live re-price; drop a leg if odds fell below 0.96 x stale, fell below 1.25, or kickoff is under 10 minutes away; refill from rank).
 
+**Done since the first draft:**
+- W6 HTML report: finished. `packages/runtime/scripts/render_directive.py` builds the directive board page; `render_top39_html.py` hands off to it automatically for directive slates (or when `--method <method_<date>.json>` is passed). Renderer version `directive-2`.
+- W7 settlement panel: finished (Brier skill, claimed vs realised edge, per-family hit rates, per-slip results).
+- W3 self-audit: finished (every pick's odds, fair price, edge, tier and restriction are recomputed before the slate is written).
+
 **In progress (not yet verified complete):**
-- W6: HTML report redesign (`packages/runtime/scripts/render_top39_html.py`).
-- Runtime wiring: TS fallback retired. A Python failure now produces a NO-BET card plus an alert, and the verifier runs before booking.
+- Runtime wiring: TS fallback retired on paper. A Python failure should produce a NO-BET card plus an alert (not yet confirmed end to end). The verifier should run before booking. The 5 slips should be booked with a live re-price. The caption should carry all 5 codes plus the verifier status.
 
 **Rollback:** `ORACLE_SELECTION_MODE=legacy` (`directive` is the default).
 
 **Commands:**
 1. Engine: `python -m tools.oracle_engine run --date YYYY-MM-DD --sidecar <path> --now <ISO> --out <dir> --analyst off`
 2. Verifier: `python -m tools.oracle_verify --slate <out>/method_<date>.json --sidecar <path> --now <ISO> --profile normative --out <out>/verify_<date>.json`
-3. Settle the previous day's board: `python tools/settle_daily.py --method <out>/method_<date>.json ...`
+3. Settle the previous day's board: `python tools/settle_daily.py --method <out>/method_<date>.json --recorded-results <results.json> [--dry-run]`
 
 **Next action:** open `<out>/verify_<date>.json` for the day's run and confirm its last line reads `ALL CHECKS PASS`. Never push `main`.
 
