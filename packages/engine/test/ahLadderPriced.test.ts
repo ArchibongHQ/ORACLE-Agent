@@ -132,7 +132,9 @@ const ALL_AH_TYPES = AH_LADDER.flatMap(([, homeGiving, homeRec, awayRec, awayGiv
 
 describe("AH ladder — every rung prices the line its own name states", () => {
   it("covers all 10 rungs (a rung silently dropped from AH_LADDER must fail here)", () => {
-    expect(new Set(ALL_AH_TYPES).size).toBe(36);
+    // 10 rungs × 4 names. [2026-10-07] was 36 (9 rungs) before ±2.5 ("250")
+    // joined the ladder.
+    expect(new Set(ALL_AH_TYPES).size).toBe(40);
   });
 
   it.each(ALL_AH_TYPES)("%s is priced at the line the ladder routes it to", (mt) => {

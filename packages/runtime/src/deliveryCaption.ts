@@ -3,7 +3,7 @@
  *  The 2026-10-02 report shipped eight booking tickets and a caption carrying NO
  *  codes: the owner acts on the caption, so a code that lives only inside a
  *  document is a code nobody uses. This module builds the caption as a pure,
- *  tested function so "the caption carries all six codes" is an assertion
+ *  tested function so "the caption carries all five codes" is an assertion
  *  rather than a hope, and so the same string is reproducible in tests, in the
  *  golden replay, and in the worker.
  *
@@ -16,19 +16,21 @@
  *  Pure, synchronous, no I/O, deterministic: same input ⇒ same caption.
  */
 
-/** The 6 booking codes: R2's four plus `supported` (the §4.3a Green-flag-
- *  supported tier's own slip, owner amendment 2026-10-04) plus `lean` (the
- *  Phase 6 near-zero-EV watchlist code, owner decision 2026-10-05: booked at
- *  0% stake for review, never to bet). Kept as a literal union so a seventh
- *  kind is a compile error at every call site rather than a surprise in a
- *  caption. */
-export type CaptionSlipKind =
-  | "full-board"
-  | "goals-only"
-  | "dc-only"
-  | "acca-builder"
-  | "supported"
-  | "lean";
+/** The 5 booking codes (ORACLE method section 10 / D19), in delivery order:
+ *  BANKERS (<= 6 legs), GOALS, GOALRICH, ACCA39, FULL. Kept as a literal union so
+ *  a sixth kind is a compile error at every call site rather than a surprise in a
+ *  caption. (The pre-W5b six - full-board, goals-only, dc-only, acca-builder,
+ *  supported, lean - are retired.) */
+export type CaptionSlipKind = "BANKERS" | "GOALS" | "GOALRICH" | "ACCA39" | "FULL";
+
+/** Slip names the caption prints next to the leg count. */
+export const CAPTION_SLIP_NAMES: Readonly<Record<CaptionSlipKind, string>> = {
+  BANKERS: "Shortest-priced, all sources agree",
+  GOALS: "Goals",
+  GOALRICH: "Goal-rich",
+  ACCA39: "ACCA 39",
+  FULL: "Full board",
+};
 
 /** One slip line in the caption. `code: null` renders "— not booked (reason)". */
 export interface CaptionSlip {
@@ -43,8 +45,8 @@ export interface CaptionSlip {
   /** Model hit probability Π p_ship over the slip's legs, 0-1. */
   hitProbModel?: number | null;
   /**
-   * [2026-10-02 B1] Set when this code did NOT qualify today. R2 fixes the SET
-   * at four, but a code with no qualifying legs must say why rather than vanish
+   * [2026-10-02 B1] Set when this code did NOT qualify today. The SET is fixed
+   * at five, but a code with no qualifying legs must say why rather than vanish
    * — an omitted builder is information, a silently missing one is a bug.
    */
   omitted?: string | null;
@@ -84,17 +86,23 @@ export interface CaptionInput {
    * `unavailable` (no verdicts) or `off`. Omitted until the engine stamps it.
    */
   analystStatus?: "on" | "partial" | "unavailable" | "off" | null;
+  /**
+   * [W5b D20e] The independent verifier's one-line verdict, e.g.
+   * `ALL CHECKS PASS`, `2 dropped`, `UNVERIFIED`. Printed on its own line right
+   * under the codes and never shed. Omitted only when no verifier ran at all
+   * (display-only callers); the pipeline must pass it.
+   */
+  verifierStatus?: string | null;
 }
 
 export const CAPTION_MAX_CHARS = 1024;
 
 const EMOJI: Record<CaptionSlipKind, string> = {
-  "full-board": "🎟",
-  "goals-only": "⚽",
-  "dc-only": "🛡",
-  "acca-builder": "🎯",
-  supported: "🧩",
-  lean: "👁",
+  BANKERS: "🏦",
+  GOALS: "⚽",
+  GOALRICH: "🔥",
+  ACCA39: "🎟",
+  FULL: "📋",
 };
 
 const _fmt = (v: number, dp = 2): string => v.toFixed(dp);
@@ -104,17 +112,16 @@ function _pct(v: number): string {
 }
 
 function _slipLine(s: CaptionSlip): string {
-  const head = `${EMOJI[s.kind] ?? "•"} ${s.label}`;
+  const name = CAPTION_SLIP_NAMES[s.kind] ?? s.label;
+  // "<name> (<legs>)" is the same text as the booking ticket label ("Bankers (5)"), which
+  // is what the worker's captionCodes merge keys on.
+  const head = `${EMOJI[s.kind] ?? "•"} ${name} (${s.legs})`;
   if (s.omitted) return `${head} — not offered today (${s.omitted})`;
   if (s.code) {
     const odds = s.combinedOdds != null ? ` · @${_fmt(s.combinedOdds)}` : "";
-    const hit =
-      s.hitProbModel != null && s.kind === "acca-builder"
-        ? ` · model hit ≈ ${Math.round(s.hitProbModel * 100)}%`
-        : "";
-    return `${head} — ${s.code}${odds}${hit}`;
+    return `${head} — ${s.code}${odds}`;
   }
-  return `${head} — — not booked${s.reason ? ` (${s.reason})` : ""}`;
+  return `${head} — not booked${s.reason ? ` (${s.reason})` : ""}`;
 }
 
 /** "Fri 2 Oct 2026" from `YYYY-MM-DD`. Pure, no locale/timezone dependency on
@@ -144,9 +151,10 @@ export function formatCaptionDate(date: string): string {
 }
 
 /**
- * Build the delivery caption. Priority order when over the limit: the headline
- * and the six code lines are never dropped; `yesterday` goes first, then
- * `bestValue`, then the data-health line.
+ * Build the delivery caption. Priority order when over the limit: the headline,
+ * the five code lines and the verifier line are never dropped. The optional tail
+ * sheds from the END: yesterday's results go first, then the analyst line, then the
+ * data-health line, then the best-value line.
  */
 export function formatDeliveryCaption(input: CaptionInput): string {
   const maxPicks = input.maxPicks ?? 39;
@@ -177,9 +185,10 @@ export function formatDeliveryCaption(input: CaptionInput): string {
   const join = (...parts: Array<string | null | undefined>): string =>
     parts.filter((p): p is string => !!p).join("\n");
 
-  // Order: headline, codes, best value, data health, analyst, yesterday. Then shed the
+  // Order: headline, codes, verifier, best value, data health, analyst, yesterday. Then shed the
   // optional tail until it fits — the codes are never shed (R3).
-  const required = [head, ...slipLines];
+  const verifierLine = input.verifierStatus ? `Verifier: ${input.verifierStatus}` : null;
+  const required = [head, ...slipLines, ...(verifierLine ? [verifierLine] : [])];
   const optionalTail = [bestLine, dataLine, analystLine, yLine].filter((p): p is string => !!p);
   for (let keep = optionalTail.length; keep >= 0; keep--) {
     const text = join(...required, ...optionalTail.slice(0, keep));
@@ -195,7 +204,16 @@ export function formatNoBetCaption(input: {
   date: string;
   fixturesConsidered: number;
   nearMisses: number;
+  /** [W5b D20a] Set when the NO-BET is an ENGINE FAILURE (not a real no-edge
+   *  day): the caption says so, so a dead engine can never read as "no value". */
+  engineFailure?: string | null;
 }): string {
+  if (input.engineFailure) {
+    return (
+      `ORACLE · ${formatCaptionDate(input.date)} · NO BET - engine failure ` +
+      `(${input.engineFailure}); no picks were invented, operator alerted`
+    );
+  }
   return (
     `ORACLE · ${formatCaptionDate(input.date)} · NO BET today ` +
     `(${input.fixturesConsidered} considered, 0 cleared the minimum) — ` +

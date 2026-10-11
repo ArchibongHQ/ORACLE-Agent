@@ -19,12 +19,17 @@
  *  `dual-key: python EV x% / Δp y pp`.
  *
  *  WHAT IS COMPARED. Each engine's own SHIPPED probability and EV — TS `pAdj`
- *  (falling back to `modelProb`) and `ev`; Python `modelProbShrunk` and
- *  `evShrunk`. Comparing raw model to raw model would flatter the gate (the
- *  engines' raw models diverge by up to 0.58 goals of λ), and comparing a
- *  shrunk Python probability against an unshrunk TS one would be worse than
- *  meaningless. Both field names are overridable through `DualKeyOptions` and
- *  the demotion reason records the numbers actually used.
+ *  (falling back to `modelProb`) and `ev`. Python's shipped numbers moved
+ *  house between board shapes: legacy `oracle_indep` rows carry
+ *  `modelProbShrunk` / `evShrunk` (plus `marketId`/`specifier`/`selection`
+ *  for the market vocabulary), while the new slate
+ *  (`tools/oracle_engine/report.py:_slate_row`) writes `pShip` (= shipped
+ *  prob, duplicated as `modelProb`) and `evShip` (= shipped EV, duplicated
+ *  as `ev`) with `marketType` already in the contract vocabulary. The gate
+ *  therefore resolves each Python number down a fallback chain —
+ *  `modelProbShrunk → pShip → modelProb`,
+ *  `evShrunk → evShip → ev` — first non-null wins, missing stays missing
+ *  (never 0). Both chains are overridable through `DualKeyOptions`.
  *
  *  "SAME VIEW" is the plan's S2 grouping, imported from the engine
  *  (`expressionViewOf`) rather than re-implemented, so the dual key and
@@ -94,6 +99,14 @@ export interface DualKeyOptions {
   pythonProbField: string;
   /** Python board field holding its shipped EV (post-shrink). */
   pythonEvField: string;
+  /** Ordered Python-side fallbacks tried AFTER `pythonProbField`, first
+   *  non-null number wins. Absent ⇒ the new-slate chain (`pShip`,
+   *  `modelProb`). A supplied array replaces the default chain (the primary
+   *  is always tried first regardless). */
+  pythonProbFields?: string[];
+  /** Ordered Python-side fallbacks tried AFTER `pythonEvField`. Absent ⇒ the
+   *  new-slate chain (`evShip`, `ev`). */
+  pythonEvFields?: string[];
 }
 
 export const DEFAULT_DUAL_KEY_OPTIONS: DualKeyOptions = {
@@ -105,6 +118,39 @@ export const DEFAULT_DUAL_KEY_OPTIONS: DualKeyOptions = {
   pythonProbField: "modelProbShrunk",
   pythonEvField: "evShrunk",
 };
+
+/** Default Python-side shipped-probability resolution:
+ *  legacy `oracle_indep` key first, then the new slate's `pShip` /
+ *  `modelProb` (`report.py:_slate_row` writes both, equal). */
+export const DEFAULT_PYTHON_PROB_FIELD_ORDER: readonly string[] = [
+  "modelProbShrunk",
+  "pShip",
+  "modelProb",
+];
+/** Default Python-side shipped-EV resolution: legacy `evShrunk` first, then
+ *  the new slate's `evShip` / `ev` (both equal to `ev_ship`). */
+export const DEFAULT_PYTHON_EV_FIELD_ORDER: readonly string[] = ["evShrunk", "evShip", "ev"];
+
+/** Full resolution order for one side: the primary first, then the alias
+ *  chain (custom aliases replace the default chain), de-duplicated. */
+function fieldOrder(
+  primary: string,
+  aliases: readonly string[] | undefined,
+  defaults: readonly string[]
+): string[] {
+  const chain = aliases ?? defaults.filter((f) => f !== primary);
+  return [...new Set([primary, ...chain])];
+}
+
+/** First non-null finite number across the field order, or null when no
+ *  field carries one. Missing stays missing — never 0. */
+function firstNum(row: Record<string, unknown>, fields: readonly string[]): number | null {
+  for (const f of fields) {
+    const n = num(row[f]);
+    if (n !== null) return n;
+  }
+  return null;
+}
 
 /** One withheld row, with the numbers that demoted it. `pythonEv`/`deltaPp`
  *  are `null` when Python priced neither the market nor the view — a missing
@@ -318,6 +364,22 @@ export function pythonMarketType(row: Record<string, unknown>): string | null {
   }
 }
 
+/** A Python board row's market type in the TS vocabulary.
+ *
+ *  New-slate rows (`report.py:_slate_row`) already carry `marketType` in the
+ *  contract vocabulary (`over25`, `dnb_home`, … — the same set TS rows use,
+ *  produced by `market_map.map_market`), so it is used verbatim. Legacy
+ *  `oracle_indep` rows carry no `marketType` key — only
+ *  `marketId`/`specifier`/`selection` — and go through the conservative
+ *  `pythonMarketType` translation. The verbatim path cannot false-match a
+ *  legacy row (they have no `marketType` to read), and the translation path
+ *  cannot fire on a new-slate row that states its type. */
+function pythonRowMarketType(row: Record<string, unknown>): string | null {
+  const direct = row.marketType;
+  if (typeof direct === "string" && direct.trim() !== "") return direct.trim();
+  return pythonMarketType(row);
+}
+
 /** TS `MarketType` on a board row, falling back to the `market` label so an
  *  unlabelled row can still be view-matched instead of being demoted blind. */
 function tsMarketTypeOf(row: Record<string, unknown>): string {
@@ -349,6 +411,15 @@ export function applyDualKey<T extends DualKeyBoardRow>(
   const considered = boardRows.length;
   const pythonMissing = !pythonBoard || pythonBoard.length === 0;
   const singleEngine = pythonMissing && o.mode !== "off";
+  // Python-side field chains: legacy shrunk keys first, then the new slate's
+  // shipped keys (`report.py:_slate_row`). Custom aliases replace the chain;
+  // the primary is always tried first regardless.
+  const probFields = fieldOrder(
+    o.pythonProbField,
+    o.pythonProbFields,
+    DEFAULT_PYTHON_PROB_FIELD_ORDER
+  );
+  const evFields = fieldOrder(o.pythonEvField, o.pythonEvFields, DEFAULT_PYTHON_EV_FIELD_ORDER);
 
   if (o.mode === "off") {
     return {
@@ -392,10 +463,10 @@ export function applyDualKey<T extends DualKeyBoardRow>(
       const tsType = tsMarketTypeOf(rec);
       const tsView = expressionViewOf(tsType);
       // (1) same market — the strong test, tried first.
-      const exact = candidates.filter((p) => pythonMarketType(p) === tsType);
+      const exact = candidates.filter((p) => pythonRowMarketType(p) === tsType);
       // (2) same view — the plan's S2 grouping, imported not re-implemented.
       const byView = candidates.filter((p) => {
-        const pt = pythonMarketType(p);
+        const pt = pythonRowMarketType(p);
         return pt !== null && expressionViewOf(pt) === tsView && tsView !== "ungrouped";
       });
       const pool = exact.length > 0 ? exact : byView;
@@ -408,8 +479,8 @@ export function applyDualKey<T extends DualKeyBoardRow>(
       let bestEv = -Infinity;
       let bestDelta = Infinity;
       for (const p of pool) {
-        const ev = num(p[o.pythonEvField]);
-        const pyProb = num(p[o.pythonProbField]);
+        const ev = firstNum(p, evFields);
+        const pyProb = firstNum(p, probFields);
         if (ev === null || pyProb === null || tsProb === null) continue;
         const delta = Math.abs(tsProb - pyProb);
         if (best === null || ev > bestEv || (ev === bestEv && delta < bestDelta)) {

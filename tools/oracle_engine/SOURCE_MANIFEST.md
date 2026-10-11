@@ -20,8 +20,8 @@ manifest being updated):
 
 - hygiene:  8cf024f40780997b
 - markets:  929f6be0a4bfe191
-- model:    f5ca87940afbb16e
-- run:      b849a82e23cbadec
+- model:    8eb00eeca36dd152
+- run:      d19fe47094a94591
 - selftest: 626724d63e187690
 - signals:  94bffb734bc7954d
 - golden:   81e36be92d3b7841
@@ -31,20 +31,243 @@ manifest being updated):
 - anchor:              1b2452b6c650e964
 - evidence:            7b45775141fc38a5
 - gates_protocol:     914eb055424211ac
-- gates_policy:       f91ad0e095005130
-- pivot:              a22334393b5b2484
+- gates_policy:       599be14d1c4aaa0e
+- pivot:              3496133aaffb4eac
 - selection:          e7af7310b2227ac9
-- staking:            124c488ca5e77fb1
+- staking:            0f6d270bfa4cbe8d
 - report:             adaf8c9729ff0e9c
 - doctrine:           467e152a222891ad
 - shadow_fields:      08ddcf8a602f7623
 - analyst:             495e8b1dd14aaf95
-- audit:               17c8a57def6be632
-- market_map:          7bbd8ab25bed72dd
-- candidates:          d3df461610b0a355
-- run:                 500f6bfec6910a5d
+- audit:               73bd2f7d28c27f34
+- market_map:          9a9df7de80fcaee8
+- candidates:          336feaef774ab7e1
+- run:                 c18658922986b88e
 
 Changelog (post-merge edits reflected above):
+- 2026-10-11 (METHOD_VERSION 2026-10-11.1, spec §16). `run` hash moves; every
+  other locked file is UNCHANGED (legacy mode untouched). `run.py` (directive
+  branch only): `engineMeta.method` also stamps `recalibration` (per class a, b,
+  source, n), `benter` (alpha, beta), `method_state_sha256` (null when
+  contract/method_state.json is absent) and the §16 switches (`method`), and the
+  CLI prints the recalibration line. Unlocked helpers changed with it:
+  `source_families` (§16.1 case-insensitive reserve pattern, §16.8 H2H
+  orientation `h2h_orient`), `market_scorer` (§16.5 Shin `shin`/`fair_prop`,
+  DC from the Shin 1X2 book; §16.7 `convolve_halves` + shape-aware masks;
+  display-only families; recal class H), `slate_calibration` (§16.7 coherent
+  grid search, §16.4 `fit_recalibration`/`apply_recalibration`),
+  `directive_select` (§16.2 display-only, §16.3 evidence groups, §16.6 Benter c
+  + EV gate with `EV_NEGATIVE` in why_rejected, §16.9 `load_method_state`) and
+  `directive_audit` (Shin FAIR, group TIER, new EV check). Reference profile
+  (switches in `reference_profile`) still reproduces myindep.json exactly.
+- 2026-10-11 (review fixes: audit price trace, Under-ban pin, settlement). `run` and
+  `gates_policy` hashes move; every other locked file is UNCHANGED. Legacy mode
+  untouched (golden tests green). (a) `run.py` (directive branch only): the audit
+  catalogue is now filled from the SIDECAR's own price of each pick's `book_as`
+  outcome (`_sidecar_book_price`: `odds.allMarkets`, else the `ahLadder` rung), no
+  longer from the pick itself, so the slate audit's price trace can fail; an
+  unfindable price leaves no entry and the row fails closed (`no_catalogue_price`).
+  (b) `gates_policy.py`: the "Both Halves Under - No" exemption
+  (`_BH_UNDER_NO`, new `_BH_UNDER_NO_LABEL`) is pinned to the 1.5 line only
+  (`bh_under15_no` / "Both Halves Under 1.5 - No"); `bh_under05_no` and
+  `bh_under25_no` are Unders again. Mirrors `packages/engine/src/safety/underBan.ts`.
+  Unlocked helpers also changed: `directive_audit._trim_slips` counts a slip leg
+  under the LEG's own cap type; `directive_select` keeps a universe row's own
+  `restricted` flag; `market_scorer.hcp_label` prints quarter lines exactly
+  ("+0.25", whole/half lines keep the feed's "+1.0"/"-0.5" spelling).
+- 2026-10-10 (W3, directive self-audit). `run` hash moves; every other locked
+  file is UNCHANGED. `run.py` (directive branch only): (1) calls
+  `directive_audit.audit_method` (new, unlocked helper) between `run_method` and
+  `select_board` - a pick failing ODDS/FAIR/EDGE/VETO/TIER/RESTRICTED/
+  ONE_PER_FIXTURE becomes NO BET `AUDIT_FAIL(<check>)`, slip legs over the CAP
+  limits are trimmed; counts land in `census.directiveAudit` and
+  `method_{date}.json` `audit`; (2) emits the optional slate key
+  `noBetFixtures` (contract/slate.schema.json); (3) `_enrich` stamps the
+  method's per-source votes (Season, Recent5, xG(real), H2H, Table, Context) as
+  `tally.blocks` with `c`/`x` = green/opposing counts on method-decided rows -
+  before this the tally was empty (`c=0`) while `cPrime` was 5, which the TS
+  harness V-1 re-count would fail. The harness registers the source-family
+  names (`PYTHON_TALLY_SOURCE_BLOCKS`). Legacy mode untouched.
+- 2026-10-09 (W2, ORACLE method = directive mode). `candidates`, `run` and
+  `market_map` hashes move; every other locked file is UNCHANGED. Legacy mode
+  (`ORACLE_SELECTION_MODE=legacy`) is byte-for-byte (golden tests green).
+  1. **`directive_select.py` REWORKED IN PLACE** to docs/method/ORACLE_METHOD.md
+     (METHOD_VERSION 2026-10-09.1): §2 eligibility, §7 flags/gates, §8
+     restricted list + full-ladder AH pivot (steps a-d) + the five NO BET
+     reasons + closest_candidate.why_rejected, §9 K_m/K_f ranking, 12-per-type
+     cap walk, goal-rich by tournament id / leagueId only, §10 slip pools, §12
+     records; `normative` and `reference` (§13.1) profiles. New helper
+     modules (not locked): `source_families.py` (§3, 067000ad9bc6195a),
+     `market_scorer.py` (§4-§5, 6cc79fa990a517c5), `slate_calibration.py`
+     (§6, 317c00bbeadf0d83); `directive_select.py` c6ac950061a04d53 (+ team Over 2.5/3.5 contract map). The
+     2026-10-07 G1-G7 / F1-F10 0.60 threshold / SHRINK / PIVOT_LINES logic is
+     no longer read in directive mode. Reproduces session_outputs/myindep.json
+     exactly (test_reproduce_20261009.py).
+  2. **`run.py`** - directive branch calls `run_method` on the RAW sidecar and
+     adapts the 39-acca into slate rows; stamps `engineMeta.method`
+     (METHOD_VERSION, NOW, profile, calibration, offsets, census, slips) and
+     writes the §12 records to `method_{date}.json`; new `--profile`
+     (normative|reference); `--inputs` optional; method picks' booked prices
+     enter the audit catalogue.
+  3. **`candidates.py`** - the directive-mode Under->AH pivot trigger (which
+     imported the retired `gate_candidate`/`pattern_key`) is off: the method's
+     §8.2 pivot replaces it. Legacy branch untouched.
+  4. **`market_map.py`** - id 450001 (match Goal Bounds) -> `gb_match_*` via the
+     team-bounds grammar (450001 is unpriced in the legacy pricer, so no pool
+     change). id 83 Draw -> `sh_draw` was tried and REVERTED: 83 is priced, so
+     it moved the legacy slate (priced 10459 -> 10647 on 10-09); the method
+     names its own 2H-Draw picks `sh_draw`.
+- 2026-10-09 (W8 / D8). `candidates.py` hash moves again: `market_fair` applies
+  the sum-2 (overlapping-cover) de-vig to the 1st-/2nd-half Double Chance books
+  (ids 63 / 85) in DIRECTIVE mode only (they were normalised to 1; legacy keeps
+  the old path byte-for-byte). Full-time DC (id 10) was already sum-2.
+- 2026-10-09 (WS5, directive selection engine). `run`, `pivot` and
+  `candidates` hashes move; every other locked file is UNCHANGED.
+  1. **`directive_select.py` NEW (not in the lock list above).** The
+     pattern-first selector (plan §2 G1–G7 + §8 board rules): `c` leads with
+     p/edge/odds/DQ tiebreakers, senior-men's `+2` rank-only boost, D4 union
+     gate, §8 tie/conflict → NO BET, 39-ceiling never padded, half-Kelly ≤5%,
+     `no_bet` coverage for every analysed fixture without a pick.
+  2. **`candidates.py` — D6 legacy gates demoted to `policy_risks`** in
+     directive mode; `gates()` returns only the four hard rules. D2 pivot
+     trigger: the best-ranked G2–G7-passing candidate being an Under.
+  3. **`pivot.py` — directive ladder over `PIVOT_LINES`**, dual side agreement
+     (strength score AND F1–F10 tally net ≥ 2), every passing rung returned.
+  4. **`run.py` — mode dispatch** on `ORACLE_SELECTION_MODE` (default
+     directive; unknown → directive + census warning); skew-tighten stays
+     legacy-only; banned fixtures get a NO BET line in directive mode.
+  5. **`oracle_indep_run.py` — directive mode analyses thin-data fixtures**
+     (DQ deductions instead of `NO_GRANULAR` skips) so every fixture is
+     listed. Legacy paths byte-for-byte (plan §6 criterion 7).
+- 2026-10-08 (WS4, ten signal families). `pivot` and `candidates` hashes move;
+  every other locked file is UNCHANGED.
+  1. **`signal_families.py` NEW (not in the lock list above).** The ten
+     independent signal families F1–F10 (plan §6): one vote per family,
+     `p_f >= 0.60 → +1`, `p_f <= 0.40 → −1`, else 0; k=4 shrink on every team
+     rate before use; numeric evidence strings on every non-abstain row; F7
+     votes honestly with the tie-breaker subtraction left to WS5's G5 gate.
+  2. **`candidates.py` — `tally` now dispatches through
+     `signal_families.score_tally`.** The neutral-tally +
+     `UNCOMPUTABLE_SIGNALS` interlock this replaces was explicitly temporary
+     ("until WS4 scores them", plan §10.4); every claim kind the directive
+     table yields now has a scorer. Legacy mode is untouched by construction:
+     `claim_for` under `ORACLE_SELECTION_MODE=legacy` only ever returns the
+     three kinds `evidence.score_candidate` has always scored, so the legacy
+     board is byte-for-byte unchanged (plan §6 criterion 7).
+  3. **`pivot.py` — `tally_side`/`evaluate_rung` forward `mu_team` and
+     `league_corners_mu` into the family tally** so the pivot path reads the
+     same scorer as the candidate path.
+- 2026-10-08 (AH ±2.5 ship/settle alignment). `market_map`, `pivot`, `staking`
+  hashes move; every other locked file is UNCHANGED. Evidence: the 2026-10-06
+  run SHIPPED AH Home (+2.5) and the settlement ledger could not grade it —
+  ship-ability and settle-ability must move together. Changes:
+  1. **`staking.AH_ABS_LINE_BY_DIGITS` gains `"250" → 2.5** (x100 because
+     `"25"` is already the 2.25 quarter line).
+  2. **`market_map._AH_ABS_OK` gains `2.5`**, so AH ±2.5 maps to
+     `ah_*_plus/minus250` instead of refusing. AH ±3.5 stays refused (stated
+     reason kept: admitting it is a behaviour change left for a golden-day
+     measurement).
+  3. **`pivot.rung_market_type`** — comment-only: the "2.5 would collide with
+     2.25" example is obsolete now that 2.5 has its own digit code; 2.75 is
+     the current no-code example.
+  The card-ladder de-vig defect (`market_fair` on nested ladders) is recorded
+  in `market_map`'s KNOWN LIMITS, not fixed here — it is gated
+  `UNSETTLEABLE_MARKET` so it never reaches a shipped row.
+- 2026-10-07 (WS3, census display). `run.py` hash moves; every other locked
+  file is UNCHANGED. `run.py` now rolls up `candidates.py`'s §3d
+  `uncomputable` census into `report["census"]["uncomputable_top"]`
+  (top-10 by reason, counted by `claims.UncomputableCensus`) so the report
+  can surface it — display-only, no selection logic touched.
+- 2026-10-07 (WS3, market translation layer). `market_map` and `candidates`
+  hashes move; every other locked file is UNCHANGED.
+  1. **`market_map.py` — 1X2 Home/Away now map (audit A6).** `home|1` and
+     `away|2` return `match_result` with the outcome on `side`; the
+     `match_result_is_favourite_leg:1` refusal is gone. The contract type is
+     team-`neutral` on purpose (TS `sideOfMarket` returns `"neutral"`, pinned by
+     `marketTypesContract.test.ts`), so the direction lives on the `MarketMap` and
+     in the claim, not in the contract row — the same shape `dnb_*`/`ah_*` already
+     use. Two bets, one type, two sides: `test_market_map` now pins
+     `SAME_ID_MULTI_OUTCOME` so that is a stated law rather than an accident.
+  2. **`market_map.py` — card markets.** id 800063 (Match Cards, full time) maps
+     the `N+` ladder onto `cards_over_N_5`; 800060-800062 (team cards) and
+     800064-800065 (half cards) are refused each with its OWN reason string,
+     because mapping a team's cards or a half's cards onto a match-total type
+     would name one bet as another.
+  3. **`candidates.py` — `claim_for` now forwards to the new `claims.py`**, which
+     owns the whole claim table (team totals, half totals, corners, cards,
+     either-half, HT/FT, `dc_12`, the unions) and is MODE-GATED: under
+     `ORACLE_SELECTION_MODE=legacy` it returns the pre-WS3 table, verified
+     byte-identical against `git show HEAD:candidates.py` over all 8,544
+     (type, side, line) combinations. The new module is deliberately NOT in the
+     lock list above — see the open item reported with WS3.
+  4. **`candidates.py` — `tally` no longer hands a new claim kind to the legacy
+     eight-block scorer, and the two hard gate reasons are stamped.**
+     `evidence.score_candidate` only knows `goals`/`btts`/`result`; given
+     anything else `_b_h2h` falls through to its result branch and
+     `_b_xg`/`_b_venue`/`_b_recent` fall through to their BTTS branch. Measured on
+     a fully-populated fixture, `corners_over_9_5` came back c=3 x=1 on exactly
+     those four blocks — a corners claim scored on a home/away win gap, enough to
+     clear G5 on votes about a different market. So the new families get a
+     neutral tally plus `UNCOMPUTABLE_SIGNALS` until WS4 supplies a scorer, and
+     every card leg gets `UNSETTLEABLE_MARKET` (no result source in this repo
+     carries a card count). Both are mode-gated, so the legacy board is
+     untouched.
+  5. **`candidates.py` — §3d census.** `build_fixture` publishes
+     `census["uncomputable"]` / `["uncomputableTotal"]`, counted by
+     `claims.UncomputableCensus`. `run.py` must roll these up by key (it already
+     does this for `unshippable`/`gated`); reported as an open item, not done
+     here, because `run.py` is WS5's file.
+- 2026-10-07 (WS2 review, four defects closed). `run` hash moves;
+  `oracle_indep_run` (`run:` at the head of the list) is UNCHANGED, as is every
+  other locked file. 1. **`run.py` now forwards `inputs.lakeBaselines` into
+  `analyze_fixture`.** `analyze_one` — `run.py`'s only per-fixture call site —
+  called `analyze_fixture(ev, now, keep_vetoed=True)` and silently dropped the
+  `league_baselines` keyword that §2a had already added. So in every directive
+  run `directive_model.mu_team_for` saw no baselines on every fixture,
+  `muSource` was unconditionally `"global"`, and §4.1's per-league rate was dead
+  in production while `test_directive_model` proved the argument worked when a
+  test supplied it by hand — the exact "correct code on an unreachable path"
+  failure this manifest exists to catch. `analyze_one` and `analyze_all` both
+  gained a default-`None` keyword (every existing call site unchanged) and
+  `run()` passes the `lake` it already parsed at the `lake_sha` line. No-op in
+  legacy mode by construction: `analyze_fixture` reads the argument only on the
+  `selection_mode() == "directive"` branch, and both directions are now pinned —
+  byte-identical analysis in legacy mode with and without baselines, and a
+  changed `muSource`/`muTeam` in directive mode. `analyze_all`'s memo key
+  already carried `lake:<sha>`, so two runs differing only by baselines still
+  cannot be served from each other's cache. 2. `scrape_fixtures` and
+  `directive_model` are NOT locked files, so they carry no digest; they gained
+  the league-table size (§4.1's "bottom 3" half, previously undecidable) and
+  the accompanying skip-when-absent guard. 3. `gates_policy` is deliberately
+  NOT edited: its derby reason vocabulary is shared, hash-locked, and appears
+  verbatim in legacy report text, so the plan's "reason contains 'derby'" wording
+  is reconciled in `directive_model.DERBY_REASONS` and pinned by tests that
+  drive the real `detect_high_stakes` instead of by rewriting the helper.
+- 2026-10-07 (WS2 §2a, directive lambda model). `model` and `run` hashes move.
+  `model` gains ONE keyword, `include_xg: bool = True`, on `estimate_lambdas`,
+  gating only the S4 xG source: the directive model runs its own blend at the
+  directive's weights (0.6/0.4) and must not receive the xG term already
+  weighted at the ensemble's 0.30. Default `True` keeps every existing call site
+  byte-identical, and `test_directive_model.py` pins that with a full-dict
+  comparison. `run` gains the mode-gated directive lambda: `estimate_lambdas` is
+  still called first and kept as the diagnostic `lamEnsemble`, and only
+  `lh`/`la` are replaced, under `directive.selection_mode()`. In `legacy` mode
+  `directive_lambdas` is never called and the Grid is unchanged — also pinned by
+  test. `analyze_fixture` takes one new optional keyword, `league_baselines`
+  (default None), used only to resolve `mu_team` by tournament id.
+- 2026-10-07 (merge `origin/main` into `fix/python-lam-dc-h`; `model`,
+  `run` hashes move). Both sides had independently landed the SAME
+  `dc_home_lambda` + `lam_dc_h` threading change (ours as part of the
+  python-evidence-ports series, theirs as `7ea6ddb` #180), so
+  `pivot.py`, `candidates.py` and `test_pivot.py` auto-merged with
+  content-identical results and their digests are unchanged.
+  `model` moves only because our branch additionally carries the
+  Phase-2 market-lambda-anchor import and the `base["diag"]` spread
+  (the `70563fb` NameError fix). `run` moves because `origin/main`'s
+  two-line `lam_dc_h` stamp (`dc_home_lambda(dict(grid.ft))` onto the
+  model dict) had no counterpart on this branch, so the merged file is
+  the union of both series. Digests recomputed from the MERGED tree,
+  not taken from either side.
 - 2026-10-05 (`/gstack-review` pass on the market-anchored branch; `anchor`,
   `candidates`, `gates_policy`, `model`, `run` hashes move). Six defects the
   pre-merge review surfaced, each reproduced before it was fixed:
@@ -538,3 +761,48 @@ Changelog (post-merge edits reflected above):
   ORACLE_CROWN_OBJECTIVE + band/gain scales + AH title (Phase 1.1-1.4); rho
   stamp + shippable predicate/filter (Phase 1.5/1.7); drawValue shadow +
   draw_regime() generalization (Phase 4.1/4.4); per-league rho plumbing.
+- 2026-10-06 (python-evidence-ports: DC12 relax + totals push; `model`,
+  `run`(oracle_indep_run), `staking`, `run`(run.py) hashes move).
+  Pre-existing tree state recorded: `core.fit_market_lambdas` (Phase 2 market
+  lambda base), `estimate_lambdas(markets=)` + `ORACLE_LAMBDA_BASE`, the
+  `run.analyze_all` memo-key fix, and the `candidates` lam_dc_h threading all
+  landed without manifest updates — this entry refreshes every stale hash at
+  once rather than attributing each to its unlanded phase.
+  - **DC12 relax (`oracle_indep_run._dc12_case`)**: thresholds parameterized
+    (`DC12_DRAW_P_MAX=0.25`, `DC12_GAP_MIN=0.30`, `DC12_FORM_DIFF_MIN=4` +
+    `ORACLE_DC12_*` env overrides); `ORACLE_DC12_RELAX=off|shadow|on`
+    (default off = byte-identical, proven over a 55k-combo grid; shadow tags
+    `[shadow-would-pass]`; on admits under relaxed bars). New
+    `test_dc12_relax.py` (13 tests).
+  - **Totals push (`staking.is_push_capable_market`)**: whole/quarter totals
+    (over20/under20/…/over175/…) now push-capable like AH; half lines never
+    push. `ship_ev`/`push_prob_from_ev`/`stake_pct_v3` needed no edits (already
+    market-generic). New `test_totals_push.py` (38 tests).
+  - **lam_dc_h verified wired** (model→candidates→evidence→doctrine A12);
+    new `test_lamdc_verify.py` (4 tests), zero production edits.
+  - **Calibration report-only**: new `calibration_report.py`
+    (`build_calibration_panel`, min_rows=30, never applied to stakes) + 5
+    tests. Owner rule 8 untouched.
+- 2026-10-06 (rebase onto `origin/main` past PR #179 market-anchored merge;
+  `model`, `oracle_indep_run`, `pivot`, `staking`, `candidates`, `run.py`
+  hashes move). Main is the reviewed successor everywhere it overlaps:
+  - `model.py`: main's `_apply_market_base` tilt machinery kept; the older
+    `resolve_lambda_base`/`apply_lambda_base` (nested) removed with its
+    `LAMBDA_BASE_*`/`LAMBDA_TILT_*` constants and `n_tilt` block. `run.py`
+    keeps main's `flags_key` memo (covers BASE+CALIBRATION+DIVERGENCE).
+  - `oracle_indep_run.py`: main's Phase-4 lambda diagnostics
+    (`lambdaBase`/`lamMarket`/`lamStats`/`tiltPct`/`fitResidual`/
+    `lambdaFitError`) kept; `lam_dc_h` model entry dropped — main removed
+    the `dc_home_lambda` producer, so the import would have been a
+    `NameError` at module load. `candidates` still threads
+    `model.get("lam_dc_h")` (None-safe; doctrine abstains without it), and
+    `test_lamdc_verify.py` still passes (drives `score_candidate` directly).
+  - `core.py`/`anchor.py`/`test_fixes_p1_followup.py` and the five add/add
+    files (`backtest`, `xg_source`, `test_backtest`, `test_market_lambdas`,
+    `test_proxy_xg`): taken from main (reviewed successors; e.g. the TS
+    proxy-prefix parity gap is closed there).
+  - Surviving own work, verified below: DC12 relax (default off),
+    totals push, dualKey shadow wiring, calibration report-only.
+
+- 2026-10-11 (orchestrator): `audit.py` 73bd2f7d28c27f34 — the board audit's label Under check now exempts "Both Halves Under 1.5 - No" (an Over-type claim; it had quarantined 4 STRONG picks on 10-09). `slate_calibration.py` — §16.4 recalibration fit made symmetric (a ≡ 0) so recalibrated complements sum to 1 (Over L + Under L had come to ≈1.031).
+- 2026-10-11 (orchestrator): `gates_policy.py` 599be14d1c4aaa0e — Both Halves Under 1.5 No label match accepts the board's dash-less spelling (it quarantined 3 STRONG picks in the 10-11 dry run).

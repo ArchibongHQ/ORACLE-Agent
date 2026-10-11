@@ -3,6 +3,26 @@
 ## Objective
 Run ORACLE's analysis engine against today's fixtures, produce a self-contained HTML report, and persist analysis records for post-match scoring.
 
+## Current daily run — directive method (2026-10-11)
+
+The picks come from the green-flag-first method (spec: `docs/method/ORACLE_METHOD.md`; numbers: `contract/method_params.json`). Plain English: each match gets the market that the most independent data sources back, or a NO BET with a reason. Zero picks is a valid day. Never add picks to reach 39.
+
+Steps (run in order; each step's output is the next step's input):
+1. **Acquire the data** (09:30 WAT, job `acquire-daily`). Builds the day's sidecar: one JSON file with every match's odds and stats (`sportybet_sidecar_<date>.json`).
+2. **Run the engine.** `python -m tools.oracle_engine run --date <date> --sidecar <sidecar> --now <ISO time> --out <dir> --analyst off`. `--now` pins the clock; a match kicking off 25 minutes or less after it is not analysed. Output: `<dir>/method_<date>.json`.
+3. **Verify.** `python -m tools.oracle_verify --slate <dir>/method_<date>.json --sidecar <sidecar> --now <ISO time> --profile normative --out <dir>/verify_<date>.json`. The independent verifier re-derives every pick from the raw sidecar. The final line must read `ALL CHECKS PASS`.
+4. **Handle a verifier disagreement.** If at most 25% of picks disagree between the two engines, the disagreeing picks are dropped, the slips refilled, and an alert sent. If more than 25% disagree, the picks that pass the safety checks ship labelled `ENGINE_MISMATCH`, and an alert is sent.
+5. **Render the HTML report.** `packages/runtime/scripts/render_top39_html.py` hands off to `render_directive.py` automatically when the slate is directive (or when `--method <dir>/method_<date>.json` is passed). The page has: booking codes for the 5 slips; a filterable, sortable picks table; a card per pick (each data family's probability against fair, gates with their numbers, expected goals and top-3 scorelines, de-bias offset, data quality, any Asian Handicap pivot note, the bound SportyBet market, the verifier verdict); a calibration panel; pivot accounting; a NO BET census showing why the closest candidate failed; a self-audit checklist (computed, not typed); a verifier panel; and a glossary. It reads `verify_<date>.json` and `booking_<date>.json` beside the slate when present. Each fixture's self-audit (odds, fair price, edge, tier, restriction) is recomputed before the slate is written; a failure becomes NO BET `AUDIT_FAIL(<check>)`. **Still in progress:** if the Python engine fails, the day should ship a NO-BET card plus an alert with no TS fallback (runtime wiring not yet finished).
+6. **Book.** Immediately before booking, `packages/runtime/src/reprice.ts` re-fetches each leg's live odds. It drops a leg if the odds fell below 0.96 x the analysed odds, fell below 1.25, or kickoff is under 10 minutes away. Dropped legs are replaced from the ranked list, up to 8 rounds.
+7. **Settle the next day.** `python tools/settle_daily.py --method <dir>/method_<date>.json --recorded-results <results.json> [--dry-run] [--out report.json] [--ledger-out ledger.json] [--history-ledger old.json]`. `--dry-run` prints without writing. The tally panel shows:
+   - **Brier score and log-loss** of ORACLE's probability against the de-vigged market price. Brier skill above 0 means ORACLE beat the market.
+   - **Claimed vs realised edge** (the edge we promised against the edge the results delivered).
+   - **Per-family hit rates.** Shown as "too few" below 20 settled bets. Weights are never auto-adjusted below 50.
+   - **Per-slip results**, and one caption line.
+   Win Either Half is graded as "the side outscores the opponent in the 1st or the 2nd half".
+
+Rollback to the legacy TS path: set `ORACLE_SELECTION_MODE=legacy`. Sections below this one that mention the "All-markets v3" flow and the TS batch are the legacy path, kept for reference.
+
 ## All-markets v3 engine + v4 upgrade (2026-07-02+, v4 2026-07-04+)
 Candidate generation runs through the deterministic all-markets v3 engine by default (`ORACLE_MARKETS_V3=on`) instead of the legacy `scanMarkets` cascade. The v4 upgrade (PRs #39–#44 + PR-7/PR-8) added the HFA λ term, v4 gates/completeness, slate pre-filter, Outputs A–D, R10 cross-check, corners/cards, the calibration feedback loop, and LLM posture A (demote draft cascade + arbiter top-N only) — see `workflows/markets_v3.md` for the full spec-to-code map, all env flags, and per-PR rollback.
 

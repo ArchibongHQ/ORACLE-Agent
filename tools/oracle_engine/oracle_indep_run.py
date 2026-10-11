@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import math
 import os
 import sys
 from datetime import datetime, timedelta, timezone
@@ -36,6 +37,8 @@ from .oracle_indep_model import (  # noqa: E402
     rho_for_league,
     stability,
 )
+from .directive import selection_mode  # noqa: E402
+from .directive_model import directive_lambdas  # noqa: E402
 from .oracle_indep_markets import corner_grids  # noqa: E402
 from .core import (  # noqa: E402  [2026-10-02 E5 / P4-T1] the shared core
     DevigInputError,
@@ -338,13 +341,28 @@ def derived_fair(
     return {k: derived.get(k, fair[k]) for k in keys}
 
 
-def analyze_fixture(ev: dict, now: datetime, keep_vetoed: bool = False) -> dict | None:
+def analyze_fixture(ev: dict, now: datetime, keep_vetoed: bool = False,
+                    league_baselines: dict | None = None) -> dict | None:
     """[2026-10-04 P8] ``keep_vetoed=True`` (used by ``run.py``, the one-engine
     orchestrator) ALSO returns the priced entries ``_gate_notes`` vetoed, under
     ``vetoed_entries`` (each keeps its ``gates`` list), plus the fixture's model
     (``model``: FT score grid, 1X2, O2.5, lambdas) so the new gates re-judge
-    them. Default False: output is byte-for-byte the legacy shape."""
+    them. Default False: output is byte-for-byte the legacy shape.
+
+    [2026-10-07 WS2 §2a] ``league_baselines`` is the ``lake_baselines`` artifact
+    from the engine inputs, used ONLY by the directive lambda path to resolve
+    ``mu_team`` by tournament id. It defaults to None so every existing call site
+    (and every legacy test) is untouched, and so a caller that has no baselines
+    cannot accidentally pass the wrong dict. It is a keyword because it is
+    genuinely optional: with None, ``mu_team`` resolves to the global prior and
+    ``muSource`` says so."""
     ko_raw = ev.get("kickoff_utc")
+    # [2026-10-08 WS5 D6] Resolved ONCE here (not at the lambda block below):
+    # the fixture pre-gates are mode-gated too. Directive mode NEVER returns
+    # NO_GRANULAR — thin data is priced (λ falls back to the league prior per
+    # WS2a) and shows up as DQ deductions, so the fixture is analysed AND listed
+    # (usually as NO BET INSUFFICIENT_DATA), instead of vanishing.
+    mode, mode_warning = selection_mode()
     try:
         ko = datetime.fromisoformat(str(ko_raw).replace("Z", "+00:00"))
     except (TypeError, ValueError):
@@ -357,10 +375,11 @@ def analyze_fixture(ev: dict, now: datetime, keep_vetoed: bool = False) -> dict 
     if not markets:
         return {"status": "INSUFFICIENT_DATA", "home": ev.get("home"), "away": ev.get("away")}
 
-    # v4.1: >=1 granular goals source or NO BET (never synthesize priors)
+    # v4.1: >=1 granular goals source or NO BET (never synthesize priors).
+    # Directive mode (D6): analyse anyway — see WS5 note above.
     _st = ev.get("stats") or {}
     _rmd = _st.get("recentMatchDetails") or {}
-    if not ((_st.get("recentGoals") and (_st["recentGoals"].get("home") or _st["recentGoals"].get("away")))
+    if mode != "directive" and not ((_st.get("recentGoals") and (_st["recentGoals"].get("home") or _st["recentGoals"].get("away")))
             or (_st.get("goals") and (_st["goals"].get("home") or _st["goals"].get("away")))
             or (_rmd.get("home") or _rmd.get("away"))):
         return {"status": "NO_GRANULAR", "home": ev.get("home"), "away": ev.get("away")}
@@ -376,9 +395,51 @@ def analyze_fixture(ev: dict, now: datetime, keep_vetoed: bool = False) -> dict 
     lams = estimate_lambdas(ev, now=now, markets=markets)
     # Phase 1.5: per-league rho (falls back to default until fitted).
     lams["rho"] = rho_for_league(ev.get("league"))
+    # [2026-10-07 WS2 §2a] Directive lambdas, GATED ON THE ROLLBACK FLAG.
+    #
+    # The `estimate_lambdas` above is NOT skipped in directive mode: the plan
+    # keeps it as the diagnostic `lamEnsemble`, and it is what computes
+    # `ht_share`, `source_count`, the trim flags and the market-base diagnostics
+    # that everything downstream reads. Only `lh`/`la` — the numbers the Grid is
+    # built from — are replaced. So a directive run can always be compared
+    # against the legacy number for the same fixture, which is the only way to
+    # tell a directive improvement from a directive accident.
+    #
+    # The flag is read HERE, at the one place the lambdas are chosen, rather than
+    # inside `directive_model`: a mode branch buried in the model would apply to
+    # the ensemble fallback tier too, and the fallback tier must stay
+    # byte-identical to legacy in both modes. In legacy mode this block is not
+    # entered and `lams` is the dict `estimate_lambdas` returned, untouched.
+    lam_directive: dict | None = None
+    lam_ensemble_h, lam_ensemble_la = lams["lh"], lams["la"]
+    if mode == "directive":
+        try:
+            lam_directive = directive_lambdas(
+                ev, lake_baselines=league_baselines, now=now, markets=markets)
+        except Exception as exc:  # noqa: BLE001 - a pricing fallback must not abort a run
+            # NEVER A CRASH AND NEVER A SILENT LEGACY PRICE. A fixture that cannot
+            # be priced by the directive model still gets analysed, priced by the
+            # ensemble, and carries this reason where the report can show it.
+            lam_directive = {
+                "error": f"{type(exc).__name__}: {exc}",
+                "lh": lams["lh"], "la": lams["la"],
+                "lambdaPoissonSource": "ensemble_fallback",
+            }
+        lams["lh"], lams["la"] = lam_directive["lh"], lam_directive["la"]
+        lams["mu"] = lams["lh"] + lams["la"]
+        if mode_warning:
+            # An unrecognised ORACLE_SELECTION_MODE resolves to "directive" (see
+            # directive.selection_mode) and the reason travels with the fixture
+            # rather than being printed once and lost, so a typo'd service env is
+            # visible in the artifact instead of only in someone's terminal.
+            lam_directive["modeWarning"] = mode_warning
     # v4.1: zero granular sources = NO BET (never price off the league prior
     # alone; Fakenham-style fallbacks priced 1X2 off MU/2 otherwise).
-    if not lams.get("source_count"):
+    # [WS5 D6] Directive mode prices it ANYWAY: the prior-based lambda IS the
+    # documented WS2a fallback chain, and the thinness lands in DQ — the fixture
+    # gets analysed and listed (usually NO BET INSUFFICIENT_DATA) instead of
+    # silently missing from the output.
+    if mode != "directive" and not lams.get("source_count"):
         return {"status": "NO_GRANULAR", "home": ev.get("home"), "away": ev.get("away")}
     grid = build_grid(lams)
     cm = corner_model(ev)
@@ -619,23 +680,26 @@ def analyze_fixture(ev: dict, now: datetime, keep_vetoed: bool = False) -> dict 
                         # not the requested mode's 0.25.
                         "lambdaBase": lams.get("lambdaBase"),
                         # [Review fix] The other four Phase-2 diagnostics ride
-                        # here too. Only `lambdaBase` was forwarded, so
-                        # candidates.py never saw the market-fitted pair, the
-                        # stats pair, the capped tilt or the fit residual — and
-                        # report._slate_row read all four off `r["fixture"]`,
-                        # which is the RAW sidecar event and carries none of
-                        # them. Every one was therefore always None on the row,
-                        # the Phase 7 price panel's lambda branch could never
-                        # fire, and SOURCE_MANIFEST.md's claim that these keys
-                        # ship was false. Forwarded (not re-derived) for the
-                        # same reason as `lambdaBase` above.
+                        # here too (see SOURCE_MANIFEST.md Phase 2 entry).
                         "lamMarket": lams.get("lamMarket"),
                         "lamStats": lams.get("lamStats"),
                         "tiltPct": lams.get("tiltPct"),
                         "fitResidual": lams.get("fitResidual"),
                         "lambdaFitError": lams.get("lambdaFitError"),
                         "lam_dc_h": dc_home_lambda(dict(grid.ft)),
-                        "hasRealXg": bool(lams["has_real_xg"])}
+                        "hasRealXg": bool(lams["has_real_xg"]),
+                        # [2026-10-07 WS2 §2a] The legacy ensemble lambdas,
+                        # captured BEFORE the directive path replaced lh/la. §4.1
+                        # keeps `estimate_lambdas` as the diagnostic `lamEnsemble`,
+                        # and a directive row that cannot say what the legacy
+                        # number was cannot be compared with it.
+                        "lamEnsemble": (lam_ensemble_h, lam_ensemble_la)}
+        if lam_directive is not None:
+            # Every number the directive lambda model produced, verbatim. Stamped
+            # as a unit (not spliced into the flat model dict) so a consumer can
+            # tell "the directive said 1.42 and here is why" from a set of scalars
+            # that were assembled from two different models.
+            out["model"]["directiveLambda"] = lam_directive
     return out
 
 
@@ -650,6 +714,61 @@ def _suspension_counts() -> dict:
         return _agg()
     except (ImportError, OSError, ValueError):
         return {}
+
+
+# --- DC12 looseness parameterization (python-evidence-ports plan Phase 1) ---
+# Base admission bars for `_dc12_case` (v4.3 uncalibrated constants; the
+# `off` relax mode reproduces the legacy byte-identical verdicts off these).
+DC12_DRAW_P_MAX = 0.25
+DC12_GAP_MIN = 0.30
+DC12_FORM_DIFF_MIN = 4
+# Relax deltas applied on top of the EFFECTIVE (env-overridden) base bars:
+# DRAW_P_MAX + 0.05, GAP_MIN - 0.10, FORM_DIFF_MIN - 1.
+DC12_RELAX_DRAW_BUMP = 0.05
+DC12_RELAX_GAP_RELIEF = 0.10
+DC12_RELAX_FORM_RELIEF = 1
+DC12_SHADOW_TAG = "[shadow-would-pass]"
+
+
+def _dc12_float_env(name: str, default: float) -> float:
+    """Read a float env override; missing/blank/unparseable/non-finite
+    falls back to `default` (never raises, never ships NaN)."""
+    raw = os.environ.get(name)
+    if raw is None or not str(raw).strip():
+        return default
+    try:
+        v = float(str(raw).strip())
+    except (TypeError, ValueError):
+        return default
+    return v if math.isfinite(v) else default
+
+
+def dc12_thresholds() -> tuple[float, float, float]:
+    """Effective (DRAW_P_MAX, GAP_MIN, FORM_DIFF_MIN): module constants
+    overridden by ORACLE_DC12_DRAW_P_MAX / ORACLE_DC12_GAP_MIN /
+    ORACLE_DC12_FORM_DIFF_MIN. Read per call so tests and replays can
+    flip env without a restart."""
+    return (
+        _dc12_float_env("ORACLE_DC12_DRAW_P_MAX", DC12_DRAW_P_MAX),
+        _dc12_float_env("ORACLE_DC12_GAP_MIN", DC12_GAP_MIN),
+        _dc12_float_env("ORACLE_DC12_FORM_DIFF_MIN", DC12_FORM_DIFF_MIN),
+    )
+
+
+def dc12_relax_mode() -> str:
+    """ORACLE_DC12_RELAX tri-state: `off` (default; legacy verdicts
+    byte-identical), `shadow` (verdict unchanged, rejection notes gain a
+    `[shadow-would-pass]` tag when the relaxed bars would admit), `on`
+    (admit under the relaxed bars). Unrecognised values fall back to
+    `off`, never to silent admission.
+
+    No caller change is required in `candidates.py`: the mode is honored
+    inside `_dc12_case`, whose signature is unchanged, so the
+    `candidates.py:523` call keeps working as-is in all three modes
+    (shadow still returns not-ok so the row stays dropped but tagged;
+    on returns ok so the row ships)."""
+    v = (os.environ.get("ORACLE_DC12_RELAX", "off") or "off").strip().lower()
+    return v if v in ("off", "shadow", "on") else "off"
 
 
 def draw_regime(ctx: dict, draw_p: float | None) -> dict:
@@ -684,16 +803,17 @@ def draw_regime(ctx: dict, draw_p: float | None) -> dict:
     }
 
 
-def _dc12_case(ctx: dict, markets: list[dict], res_ft: dict,
+def _dc12_eval(ctx: dict, markets: list[dict], res_ft: dict,
                dc_odds: float, lams: dict,
+               draw_p_max: float, gap_min: float, form_diff_min: float,
                dc_fair: float | None = None) -> tuple[bool, str]:
-    """v4.3 conditioned DC12 (replaces the mass guard; no per-board cap).
+    """v4.3 conditioned DC12 core under EXPLICIT thresholds (no env reads).
 
     Ships only via:
-    (a) fade-the-draw: model draw_p <= 25% AND both sides decisive
+    (a) fade-the-draw: model draw_p <= draw_p_max AND both sides decisive
         (combined last-5 draws <= 2 AND H2H draw rate <= 25% when n>=3).
-    (b) strong-side cover: one side superior (lambda gap > 0.30 or form
-        points diff >= 4) AND DC12 shrunk EV beats the 1X2-side and DNB-side
+    (b) strong-side cover: one side superior (lambda gap > gap_min or form
+        points diff >= form_diff_min) AND DC12 shrunk EV beats the 1X2-side and DNB-side
         alternatives head-to-head. Without price dominance the side bet
         (1X2/DNB) dominates the cover on EV, so the cover must not ship.
 
@@ -714,7 +834,7 @@ def _dc12_case(ctx: dict, markets: list[dict], res_ft: dict,
     reg = draw_regime(ctx, draw_p)
     fd, hn, hdr, decisive = reg["form_draws_10"], reg["h2h_n"], reg["h2h_draw_rate"], reg["decisive"]
     dp = reg["draw_p"] if reg["draw_p"] is not None else 0.0
-    if reg["low_draw"] and decisive:
+    if reg["draw_p"] is not None and reg["draw_p"] <= draw_p_max and decisive:
         return True, (f"DC12 fade-the-draw: draw_p {dp * 100:.0f}%<=25%, "
                       f"form draws {fd}/10, H2H draws {hdr * 100:.0f}% (n={hn})")
     # (b) superiority + price dominance over side alternatives
@@ -724,7 +844,7 @@ def _dc12_case(ctx: dict, markets: list[dict], res_ft: dict,
         s5 = ((form.get(s) or {}).get("last5") or "")
         return sum(3 if ch == "W" else (1 if ch == "D" else 0) for ch in s5)
     fdiff = abs(_pts("home") - _pts("away"))
-    if gap <= 0.30 and fdiff < 4:
+    if gap <= gap_min and fdiff < form_diff_min:
         return False, (f"DC12 rejected: no fade (draw_p {draw_p * 100:.0f}%) and "
                        f"no superiority (gap {gap:.2f}, form diff {fdiff})")
     # price dominance vs 1X2-side and DNB-side alternatives
@@ -813,6 +933,40 @@ def _dc12_case(ctx: dict, markets: list[dict], res_ft: dict,
                        f"(DC12 {ev_dc * 100:.1f}% vs best alt "
                        f"{max(a[0] for a in alts) * 100:.1f}%)")
     return False, "DC12 rejected: no side-alternative prices to dominate"
+
+
+def _dc12_case(ctx: dict, markets: list[dict], res_ft: dict,
+               dc_odds: float, lams: dict,
+               dc_fair: float | None = None) -> tuple[bool, str]:
+    """v4.3 conditioned DC12 entry point (signature unchanged for
+    `candidates.py:523`): resolves `dc12_thresholds()` +
+    `dc12_relax_mode()` and dispatches to `_dc12_eval`.
+
+    `off` evaluates the effective base bars (legacy byte-identical at
+    default env); `on` evaluates the relaxed bars (DRAW_P_MAX + 0.05,
+    GAP_MIN - 0.10, FORM_DIFF_MIN - 1); `shadow` returns the base
+    verdict but tags a rejection with `[shadow-would-pass]` when the
+    relaxed bars would admit.
+    """
+    draw_p_max, gap_min, form_diff_min = dc12_thresholds()
+    mode = dc12_relax_mode()
+    if mode == "off":
+        return _dc12_eval(ctx, markets, res_ft, dc_odds, lams,
+                          draw_p_max, gap_min, form_diff_min, dc_fair=dc_fair)
+    relaxed = (draw_p_max + DC12_RELAX_DRAW_BUMP,
+               gap_min - DC12_RELAX_GAP_RELIEF,
+               form_diff_min - DC12_RELAX_FORM_RELIEF)
+    if mode == "on":
+        return _dc12_eval(ctx, markets, res_ft, dc_odds, lams,
+                          *relaxed, dc_fair=dc_fair)
+    ok, note = _dc12_eval(ctx, markets, res_ft, dc_odds, lams,
+                          draw_p_max, gap_min, form_diff_min, dc_fair=dc_fair)
+    if not ok:
+        rok, _ = _dc12_eval(ctx, markets, res_ft, dc_odds, lams,
+                            *relaxed, dc_fair=dc_fair)
+        if rok:
+            note = f"{note} {DC12_SHADOW_TAG}"
+    return ok, note
 
 
 def _gate_notes(mid, desc, family, cond, cond_s, fair, edge, edge_s,

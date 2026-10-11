@@ -103,6 +103,7 @@ describe("contract/market_types.json", () => {
     expect(MARKET_TYPE_CLASS.home_or_under25.underLeg).toBe(true);
     expect(MARKET_TYPE_CLASS.away_or_under25.underLeg).toBe(true);
     expect(MARKET_TYPE_CLASS.bh_under15_yes.underLeg).toBe(true);
+    expect(MARKET_TYPE_CLASS.bh_under15_no.underLeg).toBe(false);
     expect(MARKET_TYPE_CLASS.sh_under05.underLeg).toBe(true);
     // No `under*` type may escape the ban.
     for (const t of MARKET_TYPES.filter((m) => m.startsWith("under"))) {

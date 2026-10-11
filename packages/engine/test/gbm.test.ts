@@ -53,10 +53,19 @@ describe.skipIf(!existsSync(MODEL_PATH))(
       expect(GBM_FEAT_COLS.length).toBe(model.numFeature);
     });
 
+    // Ground truth regenerated 2026-10-07 against the weekly-retrained
+    // artifact (gbm_residual.json, mtime 2026-10-04 03:00, best_iteration=122
+    // of 459 trees — early stopping now leaves 337 post-best trees, which is
+    // why a naive full-booster predict DIVERGES from both sklearn's
+    // predict_proba and this walker). Procedure:
+    //   bst = xgb.Booster(); bst.load_model(MODEL_PATH)
+    //   bst.predict(DMatrix(x), iteration_range=(0, best_iteration + 1))
+    // — iteration_range mirrors XGBClassifier.predict_proba's best_iteration
+    // cut, which is the ground truth this test has always claimed to be.
     it("matches Python on an all-zeros feature row", () => {
       const x = new Array(120).fill(0);
       const probs = predictGbm(model, x);
-      const expected = [0.6228882670402527, 0.2038373202085495, 0.173274427652359];
+      const expected = [0.5759996771812439, 0.23555310070514679, 0.18844722211360931];
       expect(probs[0]).toBeCloseTo(expected[0]!, 4);
       expect(probs[1]).toBeCloseTo(expected[1]!, 4);
       expect(probs[2]).toBeCloseTo(expected[2]!, 4);
@@ -71,7 +80,7 @@ describe.skipIf(!existsSync(MODEL_PATH))(
       x[76] = 1480; // eloAway
       x[77] = 70; // eloDiff
       const probs = predictGbm(model, x);
-      const expected = [0.5592502951622009, 0.24929431080818176, 0.1914554089307785];
+      const expected = [0.53959619998931885, 0.27800458669662476, 0.1823992133140564];
       expect(probs[0]).toBeCloseTo(expected[0]!, 4);
       expect(probs[1]).toBeCloseTo(expected[1]!, 4);
       expect(probs[2]).toBeCloseTo(expected[2]!, 4);
@@ -111,7 +120,7 @@ describe.skipIf(!existsSync(MODEL_PATH))(
         0.23267621135470395, 0.02185214552344288, 1.6017788913209154, -0.23935562747302427,
       ];
       const probs = predictGbm(model, x);
-      const expected = [0.35443800687789917, 0.1851782500743866, 0.46038374304771423];
+      const expected = [0.352163165807724, 0.20577289164066315, 0.44206392765045166];
       expect(probs[0]).toBeCloseTo(expected[0]!, 4);
       expect(probs[1]).toBeCloseTo(expected[1]!, 4);
       expect(probs[2]).toBeCloseTo(expected[2]!, 4);

@@ -1,0 +1,176 @@
+{
+  "verifier": "oracle_verify",
+  "METHOD_VERSION": "2026-10-11.1",
+  "engine_METHOD_VERSION": "2026-10-11.1",
+  "NOW": "2026-10-09T14:25:00Z",
+  "profile": "normative",
+  "mode": "NORMAL",
+  "disagreement": {
+    "share": 0.0,
+    "threshold": 0.25,
+    "engine_picks_disagreeing": [],
+    "verifier_only_picks": []
+  },
+  "picks": [
+    {
+      "eventId": "sr:match:72041158",
+      "market": "Asian Handicap Away (+1.5)",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "eventId": "sr:match:72037368",
+      "market": "Asian Handicap Away (+0.5)",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "eventId": "sr:match:72037378",
+      "market": "2nd Half - Double Chance Home or Draw",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "eventId": "sr:match:72364130",
+      "market": "Asian Handicap Away (+0.5)",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "eventId": "sr:match:71925044",
+      "market": "Asian Handicap Away (+1)",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "eventId": "sr:match:71913082",
+      "market": "Both Halves Under 1.5 No",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "eventId": "sr:match:73215752",
+      "market": "Asian Handicap Home (+1.5)",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "eventId": "sr:match:72176606",
+      "market": "Asian Handicap Away (-0.5)",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "eventId": "sr:match:72176600",
+      "market": "Asian Handicap Home (+0.5)",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "eventId": "sr:match:72044710",
+      "market": "Asian Handicap Away (+1)",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "eventId": "sr:match:72044714",
+      "market": "Double Chance Draw or Away",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "eventId": "sr:match:72044712",
+      "market": "Over/Under Over 3.5",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "eventId": "sr:match:72044722",
+      "market": "Over/Under Over 3",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "eventId": "sr:match:74458758",
+      "market": "Asian Handicap Away (+1)",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "eventId": "sr:match:72044348",
+      "market": "Asian Handicap Away (+0.5)",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "eventId": "sr:match:72522118",
+      "market": "Draw No Bet Away",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "eventId": "sr:match:72522120",
+      "market": "Both Halves Under 1.5 No",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "eventId": "sr:match:66854210",
+      "market": "Asian Handicap Away (+1.5)",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "eventId": "sr:match:72440700",
+      "market": "Both Halves Under 1.5 No",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "eventId": "sr:match:72440688",
+      "market": "Over/Under Over 3.5",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "eventId": "sr:match:72440692",
+      "market": "Asian Handicap Home (-0.5)",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "eventId": "sr:match:72587356",
+      "market": "Both Halves Under 1.5 No",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    { "eventId": "sr:match:67605002", "market": "1X2 Home", "verdict": "PASS", "reasons": [] },
+    {
+      "eventId": "sr:match:72415040",
+      "market": "Over/Under Over 3.5",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "eventId": "sr:match:72727218",
+      "market": "Draw No Bet Home",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "eventId": "sr:match:73273762",
+      "market": "Home O/U Over 0.5",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "eventId": "sr:match:72548422",
+      "market": "Asian Handicap Away (+1.5)",
+      "verdict": "PASS",
+      "reasons": []
+    }
+  ],
+  "summary": { "total": 27, "PASS": 27, "DROP": 0, "SAFETY_ONLY": 0 },
+  "alerts": [],
+  "all_checks_pass": true
+}

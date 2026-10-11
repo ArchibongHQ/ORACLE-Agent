@@ -3,17 +3,18 @@
  *  Plain English: these pages describe "today's picks". They show the board that
  *  actually shipped (`.tmp/top39_final_{date}.json`) when it exists, and only
  *  re-run the TS engine when it does not (before delivery, or a date that never
- *  ran). Nothing here ever spawns Python: the fallback goes through
- *  `runDisplaySlate`, which is hard-wired to `ts` mode.
+ *  ran). Nothing here ever spawns Python or runs the TS engine (retired as a
+ *  decision-maker, D20a): the fallback goes through `runDisplaySlate`, which reads
+ *  the PYTHON board the daily run wrote (`.tmp/oracle_engine/slate_{date}.json`,
+ *  verifier verdicts applied) or returns an explicit NO-BET card.
  */
 
-import type { OracleBetMarketSlate } from "@oracle/engine";
 import { runDisplaySlate } from "./engineDisplaySlate.js";
 import { loadShippedSlate, shippedRowToBet } from "./shippedSlate.js";
 import type { BetCandidate } from "./topBankers.js";
 
 export interface DisplayCandidates {
-  source: "artifact" | "live-ts";
+  source: "artifact" | "python-slate";
   reason: string;
   candidates: BetCandidate[];
 }
@@ -21,7 +22,6 @@ export interface DisplayCandidates {
 export async function loadDisplayCandidates(args: {
   root: string;
   date: string;
-  tsRun: () => Promise<OracleBetMarketSlate> | OracleBetMarketSlate;
 }): Promise<DisplayCandidates> {
   const shipped = loadShippedSlate(args.root, args.date);
   if (shipped.source === "artifact") {
@@ -32,7 +32,7 @@ export async function loadDisplayCandidates(args: {
     }
     return { source: "artifact", reason: shipped.reason, candidates };
   }
-  const slate = await runDisplaySlate({ date: args.date, tsRun: args.tsRun });
+  const slate = await runDisplaySlate({ date: args.date, root: args.root });
   const candidates: BetCandidate[] = slate.selectedTop39.map((c) => ({
     home: c.home,
     away: c.away,
@@ -50,5 +50,5 @@ export async function loadDisplayCandidates(args: {
     consensus: c.consensus,
     reason: c.rationale,
   }));
-  return { source: "live-ts", reason: shipped.reason, candidates };
+  return { source: "python-slate", reason: shipped.reason, candidates };
 }

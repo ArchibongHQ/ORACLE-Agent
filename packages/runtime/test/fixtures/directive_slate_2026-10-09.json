@@ -1,0 +1,1626 @@
+{
+  "schemaVersion": "1.0.0",
+  "engine": "python",
+  "date": "2026-10-09",
+  "nowUtc": "2026-10-09T14:25:00Z",
+  "engineMeta": {
+    "engine": "python",
+    "schemaVersion": "1.0.0",
+    "analystStatus": "off",
+    "inputsHash": "none",
+    "note": "Trimmed fixture derived from: python -m tools.oracle_engine run --date 2026-10-09 --sidecar docs/evidence/directive/2026-10-09/sportybet_sidecar_2026-10-09.json.gz --now 2026-10-09T14:25:00Z --analyst off (directive mode, normative profile). Rows and noBetFixtures are a subset; the last noBetFixtures entry is synthetic (AUDIT_FAIL shape)."
+  },
+  "boardCounts": {
+    "ceiling": 39,
+    "selectedRows": 8
+  },
+  "fixturesAnalyzed": 240,
+  "viableCount": 7273,
+  "fixtureCount": 8,
+  "top39": [
+    {
+      "home": "De Graafschap",
+      "away": "Jong FC Utrecht",
+      "league": "Eerste Divisie",
+      "kickoffUtc": "2026-10-09T18:00:00Z",
+      "eventId": "sr:match:72044714",
+      "market": "Double Chance Draw or Away",
+      "marketType": "dc_x2",
+      "bookOdds": 2.05,
+      "modelProb": 0.5985748576106826,
+      "marketFair": 0.45719064063056514,
+      "pShip": 0.5985748576106826,
+      "evShip": 0.2270784581018992,
+      "ev": 0.2270784581018992,
+      "edge": 0.1413842169801175,
+      "track": "value",
+      "stakePct": 2.0,
+      "pPush": 0.0,
+      "cPrime": 5,
+      "xPrime": 0,
+      "isPivot": false,
+      "margin": null,
+      "dqs": 0.825,
+      "pBlend": 0.5985748576106826,
+      "calibrationK": null,
+      "calibrationSource": null,
+      "modelWeight": null,
+      "tally": {
+        "claim": null,
+        "c": 5,
+        "x": 0,
+        "blocks": [
+          {
+            "block": "Season",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Recent5",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "H2H",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Table",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Context",
+            "vote": 1,
+            "observed": null
+          }
+        ]
+      },
+      "lambdaBase": null,
+      "liveOdds": null,
+      "evLive": null,
+      "lamMarket": null,
+      "lamStats": null,
+      "tiltPct": null,
+      "fitResidual": null,
+      "lambdaFitError": null,
+      "pickId": "sr:match:72044714|dc_x2",
+      "tier": "STRONG",
+      "marginSource": "de-vig",
+      "pModel": null,
+      "corroborationCount": 5,
+      "ledgerN": 0,
+      "gatesPassed": [
+        "under-ban",
+        "S5-kickoff",
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5",
+        "G6",
+        "G7",
+        "O1-O3",
+        "news",
+        "VL-1-combos",
+        "VL-7-btts",
+        "dc12-case",
+        "legacy-safety",
+        "tally-veto"
+      ],
+      "finishingShadow": {
+        "thresholdPct": 0.25,
+        "candidates": []
+      },
+      "refereeShadow": null
+    },
+    {
+      "home": "Malaga CF",
+      "away": "Espanyol",
+      "league": "LaLiga",
+      "kickoffUtc": "2026-10-09T19:00:00Z",
+      "eventId": "sr:match:72478616",
+      "market": "2nd Half - Double Chance Draw or Away",
+      "marketType": "sh_dc_x2",
+      "bookOdds": 1.36,
+      "modelProb": 0.7663870091696894,
+      "marketFair": 0.6963568087489294,
+      "pShip": 0.7663870091696894,
+      "evShip": 0.04228633247077762,
+      "ev": 0.04228633247077762,
+      "edge": 0.07003020042076002,
+      "track": "banker",
+      "stakePct": 0.5,
+      "pPush": 0.0,
+      "cPrime": 5,
+      "xPrime": 0,
+      "isPivot": false,
+      "margin": null,
+      "dqs": 0.75,
+      "pBlend": 0.7663870091696894,
+      "calibrationK": null,
+      "calibrationSource": null,
+      "modelWeight": null,
+      "tally": {
+        "claim": null,
+        "c": 5,
+        "x": 0,
+        "blocks": [
+          {
+            "block": "Season",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Recent5",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "xG(real)",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Table",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Context",
+            "vote": 1,
+            "observed": null
+          }
+        ]
+      },
+      "lambdaBase": null,
+      "liveOdds": null,
+      "evLive": null,
+      "lamMarket": null,
+      "lamStats": null,
+      "tiltPct": null,
+      "fitResidual": null,
+      "lambdaFitError": null,
+      "pickId": "sr:match:72478616|sh_dc_x2",
+      "tier": "STRONG",
+      "marginSource": "de-vig",
+      "pModel": null,
+      "corroborationCount": 5,
+      "ledgerN": 0,
+      "gatesPassed": [
+        "under-ban",
+        "S5-kickoff",
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5",
+        "G6",
+        "G7",
+        "O1-O3",
+        "news",
+        "VL-1-combos",
+        "VL-7-btts",
+        "dc12-case",
+        "legacy-safety",
+        "tally-veto"
+      ],
+      "finishingShadow": {
+        "thresholdPct": 0.25,
+        "candidates": []
+      },
+      "refereeShadow": null
+    },
+    {
+      "home": "Eintracht Braunschweig",
+      "away": "Holstein Kiel",
+      "league": "2. Bundesliga",
+      "kickoffUtc": "2026-10-09T16:30:00Z",
+      "eventId": "sr:match:72513902",
+      "market": "2nd Half - Double Chance Home or Away",
+      "marketType": "sh_dc_12",
+      "bookOdds": 1.39,
+      "modelProb": 0.7111422337946661,
+      "marketFair": 0.675635326679527,
+      "pShip": 0.7111422337946661,
+      "evShip": -0.011512295025414176,
+      "ev": -0.011512295025414176,
+      "edge": 0.03550690711513915,
+      "track": "banker",
+      "stakePct": 0.5,
+      "pPush": 0.0,
+      "cPrime": 5,
+      "xPrime": 0,
+      "isPivot": false,
+      "margin": null,
+      "dqs": 0.775,
+      "pBlend": 0.7111422337946661,
+      "calibrationK": null,
+      "calibrationSource": null,
+      "modelWeight": null,
+      "tally": {
+        "claim": null,
+        "c": 5,
+        "x": 0,
+        "blocks": [
+          {
+            "block": "Season",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Recent5",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "H2H",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Table",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Context",
+            "vote": 1,
+            "observed": null
+          }
+        ]
+      },
+      "lambdaBase": null,
+      "liveOdds": null,
+      "evLive": null,
+      "lamMarket": null,
+      "lamStats": null,
+      "tiltPct": null,
+      "fitResidual": null,
+      "lambdaFitError": null,
+      "pickId": "sr:match:72513902|sh_dc_12",
+      "tier": "STRONG",
+      "marginSource": "de-vig",
+      "pModel": null,
+      "corroborationCount": 5,
+      "ledgerN": 0,
+      "gatesPassed": [
+        "under-ban",
+        "S5-kickoff",
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5",
+        "G6",
+        "G7",
+        "O1-O3",
+        "news",
+        "VL-1-combos",
+        "VL-7-btts",
+        "dc12-case",
+        "legacy-safety",
+        "tally-veto"
+      ],
+      "finishingShadow": {
+        "thresholdPct": 0.25,
+        "candidates": []
+      },
+      "refereeShadow": null
+    },
+    {
+      "home": "SFC Etar Veliko Tarnovo",
+      "away": "FC Fratria Varna",
+      "league": "Vtora Liga",
+      "kickoffUtc": "2026-10-09T17:00:00Z",
+      "eventId": "sr:match:72466554",
+      "market": "Asian Handicap Away (-0.5)",
+      "marketType": "ah_away_minus05",
+      "bookOdds": 2.2,
+      "modelProb": 0.5562163108717193,
+      "marketFair": 0.417989417989418,
+      "pShip": 0.5562163108717193,
+      "evShip": 0.2236758839177826,
+      "ev": 0.2236758839177826,
+      "edge": 0.13822689288230128,
+      "track": "value",
+      "stakePct": 2.0,
+      "pPush": 0.0,
+      "cPrime": 5,
+      "xPrime": 0,
+      "isPivot": false,
+      "margin": null,
+      "dqs": 0.925,
+      "pBlend": 0.5562163108717193,
+      "calibrationK": null,
+      "calibrationSource": null,
+      "modelWeight": null,
+      "tally": {
+        "claim": null,
+        "c": 5,
+        "x": 0,
+        "blocks": [
+          {
+            "block": "Season",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Recent5",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "H2H",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Table",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Context",
+            "vote": 1,
+            "observed": null
+          }
+        ]
+      },
+      "lambdaBase": null,
+      "liveOdds": null,
+      "evLive": null,
+      "lamMarket": null,
+      "lamStats": null,
+      "tiltPct": null,
+      "fitResidual": null,
+      "lambdaFitError": null,
+      "pickId": "sr:match:72466554|ah_away_minus05",
+      "tier": "STRONG",
+      "marginSource": "de-vig",
+      "pModel": null,
+      "corroborationCount": 5,
+      "ledgerN": 0,
+      "gatesPassed": [
+        "under-ban",
+        "S5-kickoff",
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5",
+        "G6",
+        "G7",
+        "O1-O3",
+        "news",
+        "VL-1-combos",
+        "VL-7-btts",
+        "dc12-case",
+        "legacy-safety",
+        "tally-veto"
+      ],
+      "finishingShadow": {
+        "thresholdPct": 0.25,
+        "candidates": []
+      },
+      "refereeShadow": null
+    },
+    {
+      "home": "Shelbourne FC",
+      "away": "Sligo Rovers FC",
+      "league": "Premier Division",
+      "kickoffUtc": "2026-10-09T18:45:00Z",
+      "eventId": "sr:match:66854210",
+      "market": "Asian Handicap Away (+1.5)",
+      "marketType": "ah_away_plus15",
+      "bookOdds": 1.89,
+      "modelProb": 0.5830677348719181,
+      "marketFair": 0.4946524064171124,
+      "pShip": 0.5830677348719181,
+      "evShip": 0.10199801890792504,
+      "ev": 0.10199801890792504,
+      "edge": 0.08841532845480571,
+      "track": "value",
+      "stakePct": 2.0,
+      "pPush": 0.0,
+      "cPrime": 5,
+      "xPrime": 0,
+      "isPivot": false,
+      "margin": null,
+      "dqs": 0.925,
+      "pBlend": 0.5830677348719181,
+      "calibrationK": null,
+      "calibrationSource": null,
+      "modelWeight": null,
+      "tally": {
+        "claim": null,
+        "c": 5,
+        "x": 0,
+        "blocks": [
+          {
+            "block": "Season",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Recent5",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "H2H",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Table",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Context",
+            "vote": 1,
+            "observed": null
+          }
+        ]
+      },
+      "lambdaBase": null,
+      "liveOdds": null,
+      "evLive": null,
+      "lamMarket": null,
+      "lamStats": null,
+      "tiltPct": null,
+      "fitResidual": null,
+      "lambdaFitError": null,
+      "pickId": "sr:match:66854210|ah_away_plus15",
+      "tier": "STRONG",
+      "marginSource": "de-vig",
+      "pModel": null,
+      "corroborationCount": 5,
+      "ledgerN": 0,
+      "gatesPassed": [
+        "under-ban",
+        "S5-kickoff",
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5",
+        "G6",
+        "G7",
+        "O1-O3",
+        "news",
+        "VL-1-combos",
+        "VL-7-btts",
+        "dc12-case",
+        "legacy-safety",
+        "tally-veto"
+      ],
+      "finishingShadow": {
+        "thresholdPct": 0.25,
+        "candidates": []
+      },
+      "refereeShadow": null
+    },
+    {
+      "home": "Sporting Jacksonville",
+      "away": "DC Power FC",
+      "league": "USL Super League, Women",
+      "kickoffUtc": "2026-10-09T23:00:00Z",
+      "eventId": "sr:match:72322430",
+      "market": "Asian Handicap Away (+0.5)",
+      "marketType": "ah_away_plus05",
+      "bookOdds": 1.75,
+      "modelProb": 0.570695729342994,
+      "marketFair": 0.5152354570637119,
+      "pShip": 0.570695729342994,
+      "evShip": -0.0012824736497605294,
+      "ev": -0.0012824736497605294,
+      "edge": 0.055460272279282075,
+      "track": "value",
+      "stakePct": 0.0,
+      "pPush": 0.0,
+      "cPrime": 5,
+      "xPrime": 0,
+      "isPivot": false,
+      "margin": null,
+      "dqs": 0.825,
+      "pBlend": 0.570695729342994,
+      "calibrationK": null,
+      "calibrationSource": null,
+      "modelWeight": null,
+      "tally": {
+        "claim": null,
+        "c": 5,
+        "x": 0,
+        "blocks": [
+          {
+            "block": "Season",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Recent5",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "H2H",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Table",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Context",
+            "vote": 1,
+            "observed": null
+          }
+        ]
+      },
+      "lambdaBase": null,
+      "liveOdds": null,
+      "evLive": null,
+      "lamMarket": null,
+      "lamStats": null,
+      "tiltPct": null,
+      "fitResidual": null,
+      "lambdaFitError": null,
+      "pickId": "sr:match:72322430|ah_away_plus05",
+      "tier": "STRONG",
+      "marginSource": "de-vig",
+      "pModel": null,
+      "corroborationCount": 5,
+      "ledgerN": 0,
+      "gatesPassed": [
+        "under-ban",
+        "S5-kickoff",
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5",
+        "G6",
+        "G7",
+        "O1-O3",
+        "news",
+        "VL-1-combos",
+        "VL-7-btts",
+        "dc12-case",
+        "legacy-safety",
+        "tally-veto"
+      ],
+      "finishingShadow": {
+        "thresholdPct": 0.25,
+        "candidates": []
+      },
+      "refereeShadow": null
+    },
+    {
+      "home": "First Vienna FC 1894",
+      "away": "SKN St Polten",
+      "league": "2. Liga",
+      "kickoffUtc": "2026-10-09T18:30:00Z",
+      "eventId": "sr:match:72440692",
+      "market": "Home To Win Either Half Yes",
+      "marketType": "home_either_half",
+      "bookOdds": 1.53,
+      "modelProb": 0.7290262422990728,
+      "marketFair": 0.5898123324396783,
+      "pShip": 0.7290262422990728,
+      "evShip": 0.11541015071758132,
+      "ev": 0.11541015071758132,
+      "edge": 0.1392139098593944,
+      "track": "value",
+      "stakePct": 2.0,
+      "pPush": 0.0,
+      "cPrime": 4,
+      "xPrime": 0,
+      "isPivot": false,
+      "margin": null,
+      "dqs": 0.825,
+      "pBlend": 0.7290262422990728,
+      "calibrationK": null,
+      "calibrationSource": null,
+      "modelWeight": null,
+      "tally": {
+        "claim": null,
+        "c": 4,
+        "x": 0,
+        "blocks": [
+          {
+            "block": "Season",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Recent5",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "H2H",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Table",
+            "vote": 1,
+            "observed": null
+          }
+        ]
+      },
+      "lambdaBase": null,
+      "liveOdds": null,
+      "evLive": null,
+      "lamMarket": null,
+      "lamStats": null,
+      "tiltPct": null,
+      "fitResidual": null,
+      "lambdaFitError": null,
+      "pickId": "sr:match:72440692|home_either_half",
+      "tier": "STRONG",
+      "marginSource": "de-vig",
+      "pModel": null,
+      "corroborationCount": 4,
+      "ledgerN": 0,
+      "gatesPassed": [
+        "under-ban",
+        "S5-kickoff",
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5",
+        "G6",
+        "G7",
+        "O1-O3",
+        "news",
+        "VL-1-combos",
+        "VL-7-btts",
+        "dc12-case",
+        "legacy-safety",
+        "tally-veto"
+      ],
+      "finishingShadow": {
+        "thresholdPct": 0.25,
+        "candidates": []
+      },
+      "refereeShadow": null
+    },
+    {
+      "home": "FC Volendam",
+      "away": "Vitesse Arnhem",
+      "league": "Eerste Divisie",
+      "kickoffUtc": "2026-10-09T18:00:00Z",
+      "eventId": "sr:match:72044728",
+      "market": "Asian Handicap Home (0)",
+      "marketType": "dnb_home",
+      "bookOdds": 1.81,
+      "modelProb": 0.6460548193025066,
+      "marketFair": 0.5160427807486632,
+      "pShip": 0.6460548193025066,
+      "evShip": 0.1301624237460517,
+      "ev": 0.1301624237460517,
+      "edge": 0.13001203855384347,
+      "track": "value",
+      "stakePct": 2.0,
+      "pPush": 0.23144177513108882,
+      "cPrime": 4,
+      "xPrime": 0,
+      "isPivot": false,
+      "margin": null,
+      "dqs": 0.825,
+      "pBlend": 0.6460548193025066,
+      "calibrationK": null,
+      "calibrationSource": null,
+      "modelWeight": null,
+      "tally": {
+        "claim": null,
+        "c": 4,
+        "x": 0,
+        "blocks": [
+          {
+            "block": "Season",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Recent5",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "H2H",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Table",
+            "vote": 1,
+            "observed": null
+          }
+        ]
+      },
+      "lambdaBase": null,
+      "liveOdds": null,
+      "evLive": null,
+      "lamMarket": null,
+      "lamStats": null,
+      "tiltPct": null,
+      "fitResidual": null,
+      "lambdaFitError": null,
+      "pickId": "sr:match:72044728|dnb_home",
+      "tier": "STRONG",
+      "marginSource": "de-vig",
+      "pModel": null,
+      "corroborationCount": 4,
+      "ledgerN": 0,
+      "gatesPassed": [
+        "under-ban",
+        "S5-kickoff",
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5",
+        "G6",
+        "G7",
+        "O1-O3",
+        "news",
+        "VL-1-combos",
+        "VL-7-btts",
+        "dc12-case",
+        "legacy-safety",
+        "tally-veto"
+      ],
+      "finishingShadow": {
+        "thresholdPct": 0.25,
+        "candidates": []
+      },
+      "refereeShadow": null
+    }
+  ],
+  "selectedTop39": [
+    {
+      "home": "De Graafschap",
+      "away": "Jong FC Utrecht",
+      "league": "Eerste Divisie",
+      "kickoffUtc": "2026-10-09T18:00:00Z",
+      "eventId": "sr:match:72044714",
+      "market": "Double Chance Draw or Away",
+      "marketType": "dc_x2",
+      "bookOdds": 2.05,
+      "modelProb": 0.5985748576106826,
+      "marketFair": 0.45719064063056514,
+      "pShip": 0.5985748576106826,
+      "evShip": 0.2270784581018992,
+      "ev": 0.2270784581018992,
+      "edge": 0.1413842169801175,
+      "track": "value",
+      "stakePct": 2.0,
+      "pPush": 0.0,
+      "cPrime": 5,
+      "xPrime": 0,
+      "isPivot": false,
+      "margin": null,
+      "dqs": 0.825,
+      "pBlend": 0.5985748576106826,
+      "calibrationK": null,
+      "calibrationSource": null,
+      "modelWeight": null,
+      "tally": {
+        "claim": null,
+        "c": 5,
+        "x": 0,
+        "blocks": [
+          {
+            "block": "Season",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Recent5",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "H2H",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Table",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Context",
+            "vote": 1,
+            "observed": null
+          }
+        ]
+      },
+      "lambdaBase": null,
+      "liveOdds": null,
+      "evLive": null,
+      "lamMarket": null,
+      "lamStats": null,
+      "tiltPct": null,
+      "fitResidual": null,
+      "lambdaFitError": null,
+      "pickId": "sr:match:72044714|dc_x2",
+      "tier": "STRONG",
+      "marginSource": "de-vig",
+      "pModel": null,
+      "corroborationCount": 5,
+      "ledgerN": 0,
+      "gatesPassed": [
+        "under-ban",
+        "S5-kickoff",
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5",
+        "G6",
+        "G7",
+        "O1-O3",
+        "news",
+        "VL-1-combos",
+        "VL-7-btts",
+        "dc12-case",
+        "legacy-safety",
+        "tally-veto"
+      ],
+      "finishingShadow": {
+        "thresholdPct": 0.25,
+        "candidates": []
+      },
+      "refereeShadow": null
+    },
+    {
+      "home": "Malaga CF",
+      "away": "Espanyol",
+      "league": "LaLiga",
+      "kickoffUtc": "2026-10-09T19:00:00Z",
+      "eventId": "sr:match:72478616",
+      "market": "2nd Half - Double Chance Draw or Away",
+      "marketType": "sh_dc_x2",
+      "bookOdds": 1.36,
+      "modelProb": 0.7663870091696894,
+      "marketFair": 0.6963568087489294,
+      "pShip": 0.7663870091696894,
+      "evShip": 0.04228633247077762,
+      "ev": 0.04228633247077762,
+      "edge": 0.07003020042076002,
+      "track": "banker",
+      "stakePct": 0.5,
+      "pPush": 0.0,
+      "cPrime": 5,
+      "xPrime": 0,
+      "isPivot": false,
+      "margin": null,
+      "dqs": 0.75,
+      "pBlend": 0.7663870091696894,
+      "calibrationK": null,
+      "calibrationSource": null,
+      "modelWeight": null,
+      "tally": {
+        "claim": null,
+        "c": 5,
+        "x": 0,
+        "blocks": [
+          {
+            "block": "Season",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Recent5",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "xG(real)",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Table",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Context",
+            "vote": 1,
+            "observed": null
+          }
+        ]
+      },
+      "lambdaBase": null,
+      "liveOdds": null,
+      "evLive": null,
+      "lamMarket": null,
+      "lamStats": null,
+      "tiltPct": null,
+      "fitResidual": null,
+      "lambdaFitError": null,
+      "pickId": "sr:match:72478616|sh_dc_x2",
+      "tier": "STRONG",
+      "marginSource": "de-vig",
+      "pModel": null,
+      "corroborationCount": 5,
+      "ledgerN": 0,
+      "gatesPassed": [
+        "under-ban",
+        "S5-kickoff",
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5",
+        "G6",
+        "G7",
+        "O1-O3",
+        "news",
+        "VL-1-combos",
+        "VL-7-btts",
+        "dc12-case",
+        "legacy-safety",
+        "tally-veto"
+      ],
+      "finishingShadow": {
+        "thresholdPct": 0.25,
+        "candidates": []
+      },
+      "refereeShadow": null
+    },
+    {
+      "home": "Eintracht Braunschweig",
+      "away": "Holstein Kiel",
+      "league": "2. Bundesliga",
+      "kickoffUtc": "2026-10-09T16:30:00Z",
+      "eventId": "sr:match:72513902",
+      "market": "2nd Half - Double Chance Home or Away",
+      "marketType": "sh_dc_12",
+      "bookOdds": 1.39,
+      "modelProb": 0.7111422337946661,
+      "marketFair": 0.675635326679527,
+      "pShip": 0.7111422337946661,
+      "evShip": -0.011512295025414176,
+      "ev": -0.011512295025414176,
+      "edge": 0.03550690711513915,
+      "track": "banker",
+      "stakePct": 0.5,
+      "pPush": 0.0,
+      "cPrime": 5,
+      "xPrime": 0,
+      "isPivot": false,
+      "margin": null,
+      "dqs": 0.775,
+      "pBlend": 0.7111422337946661,
+      "calibrationK": null,
+      "calibrationSource": null,
+      "modelWeight": null,
+      "tally": {
+        "claim": null,
+        "c": 5,
+        "x": 0,
+        "blocks": [
+          {
+            "block": "Season",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Recent5",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "H2H",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Table",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Context",
+            "vote": 1,
+            "observed": null
+          }
+        ]
+      },
+      "lambdaBase": null,
+      "liveOdds": null,
+      "evLive": null,
+      "lamMarket": null,
+      "lamStats": null,
+      "tiltPct": null,
+      "fitResidual": null,
+      "lambdaFitError": null,
+      "pickId": "sr:match:72513902|sh_dc_12",
+      "tier": "STRONG",
+      "marginSource": "de-vig",
+      "pModel": null,
+      "corroborationCount": 5,
+      "ledgerN": 0,
+      "gatesPassed": [
+        "under-ban",
+        "S5-kickoff",
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5",
+        "G6",
+        "G7",
+        "O1-O3",
+        "news",
+        "VL-1-combos",
+        "VL-7-btts",
+        "dc12-case",
+        "legacy-safety",
+        "tally-veto"
+      ],
+      "finishingShadow": {
+        "thresholdPct": 0.25,
+        "candidates": []
+      },
+      "refereeShadow": null
+    },
+    {
+      "home": "SFC Etar Veliko Tarnovo",
+      "away": "FC Fratria Varna",
+      "league": "Vtora Liga",
+      "kickoffUtc": "2026-10-09T17:00:00Z",
+      "eventId": "sr:match:72466554",
+      "market": "Asian Handicap Away (-0.5)",
+      "marketType": "ah_away_minus05",
+      "bookOdds": 2.2,
+      "modelProb": 0.5562163108717193,
+      "marketFair": 0.417989417989418,
+      "pShip": 0.5562163108717193,
+      "evShip": 0.2236758839177826,
+      "ev": 0.2236758839177826,
+      "edge": 0.13822689288230128,
+      "track": "value",
+      "stakePct": 2.0,
+      "pPush": 0.0,
+      "cPrime": 5,
+      "xPrime": 0,
+      "isPivot": false,
+      "margin": null,
+      "dqs": 0.925,
+      "pBlend": 0.5562163108717193,
+      "calibrationK": null,
+      "calibrationSource": null,
+      "modelWeight": null,
+      "tally": {
+        "claim": null,
+        "c": 5,
+        "x": 0,
+        "blocks": [
+          {
+            "block": "Season",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Recent5",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "H2H",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Table",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Context",
+            "vote": 1,
+            "observed": null
+          }
+        ]
+      },
+      "lambdaBase": null,
+      "liveOdds": null,
+      "evLive": null,
+      "lamMarket": null,
+      "lamStats": null,
+      "tiltPct": null,
+      "fitResidual": null,
+      "lambdaFitError": null,
+      "pickId": "sr:match:72466554|ah_away_minus05",
+      "tier": "STRONG",
+      "marginSource": "de-vig",
+      "pModel": null,
+      "corroborationCount": 5,
+      "ledgerN": 0,
+      "gatesPassed": [
+        "under-ban",
+        "S5-kickoff",
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5",
+        "G6",
+        "G7",
+        "O1-O3",
+        "news",
+        "VL-1-combos",
+        "VL-7-btts",
+        "dc12-case",
+        "legacy-safety",
+        "tally-veto"
+      ],
+      "finishingShadow": {
+        "thresholdPct": 0.25,
+        "candidates": []
+      },
+      "refereeShadow": null
+    },
+    {
+      "home": "Shelbourne FC",
+      "away": "Sligo Rovers FC",
+      "league": "Premier Division",
+      "kickoffUtc": "2026-10-09T18:45:00Z",
+      "eventId": "sr:match:66854210",
+      "market": "Asian Handicap Away (+1.5)",
+      "marketType": "ah_away_plus15",
+      "bookOdds": 1.89,
+      "modelProb": 0.5830677348719181,
+      "marketFair": 0.4946524064171124,
+      "pShip": 0.5830677348719181,
+      "evShip": 0.10199801890792504,
+      "ev": 0.10199801890792504,
+      "edge": 0.08841532845480571,
+      "track": "value",
+      "stakePct": 2.0,
+      "pPush": 0.0,
+      "cPrime": 5,
+      "xPrime": 0,
+      "isPivot": false,
+      "margin": null,
+      "dqs": 0.925,
+      "pBlend": 0.5830677348719181,
+      "calibrationK": null,
+      "calibrationSource": null,
+      "modelWeight": null,
+      "tally": {
+        "claim": null,
+        "c": 5,
+        "x": 0,
+        "blocks": [
+          {
+            "block": "Season",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Recent5",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "H2H",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Table",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Context",
+            "vote": 1,
+            "observed": null
+          }
+        ]
+      },
+      "lambdaBase": null,
+      "liveOdds": null,
+      "evLive": null,
+      "lamMarket": null,
+      "lamStats": null,
+      "tiltPct": null,
+      "fitResidual": null,
+      "lambdaFitError": null,
+      "pickId": "sr:match:66854210|ah_away_plus15",
+      "tier": "STRONG",
+      "marginSource": "de-vig",
+      "pModel": null,
+      "corroborationCount": 5,
+      "ledgerN": 0,
+      "gatesPassed": [
+        "under-ban",
+        "S5-kickoff",
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5",
+        "G6",
+        "G7",
+        "O1-O3",
+        "news",
+        "VL-1-combos",
+        "VL-7-btts",
+        "dc12-case",
+        "legacy-safety",
+        "tally-veto"
+      ],
+      "finishingShadow": {
+        "thresholdPct": 0.25,
+        "candidates": []
+      },
+      "refereeShadow": null
+    },
+    {
+      "home": "Sporting Jacksonville",
+      "away": "DC Power FC",
+      "league": "USL Super League, Women",
+      "kickoffUtc": "2026-10-09T23:00:00Z",
+      "eventId": "sr:match:72322430",
+      "market": "Asian Handicap Away (+0.5)",
+      "marketType": "ah_away_plus05",
+      "bookOdds": 1.75,
+      "modelProb": 0.570695729342994,
+      "marketFair": 0.5152354570637119,
+      "pShip": 0.570695729342994,
+      "evShip": -0.0012824736497605294,
+      "ev": -0.0012824736497605294,
+      "edge": 0.055460272279282075,
+      "track": "value",
+      "stakePct": 0.0,
+      "pPush": 0.0,
+      "cPrime": 5,
+      "xPrime": 0,
+      "isPivot": false,
+      "margin": null,
+      "dqs": 0.825,
+      "pBlend": 0.570695729342994,
+      "calibrationK": null,
+      "calibrationSource": null,
+      "modelWeight": null,
+      "tally": {
+        "claim": null,
+        "c": 5,
+        "x": 0,
+        "blocks": [
+          {
+            "block": "Season",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Recent5",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "H2H",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Table",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Context",
+            "vote": 1,
+            "observed": null
+          }
+        ]
+      },
+      "lambdaBase": null,
+      "liveOdds": null,
+      "evLive": null,
+      "lamMarket": null,
+      "lamStats": null,
+      "tiltPct": null,
+      "fitResidual": null,
+      "lambdaFitError": null,
+      "pickId": "sr:match:72322430|ah_away_plus05",
+      "tier": "STRONG",
+      "marginSource": "de-vig",
+      "pModel": null,
+      "corroborationCount": 5,
+      "ledgerN": 0,
+      "gatesPassed": [
+        "under-ban",
+        "S5-kickoff",
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5",
+        "G6",
+        "G7",
+        "O1-O3",
+        "news",
+        "VL-1-combos",
+        "VL-7-btts",
+        "dc12-case",
+        "legacy-safety",
+        "tally-veto"
+      ],
+      "finishingShadow": {
+        "thresholdPct": 0.25,
+        "candidates": []
+      },
+      "refereeShadow": null
+    },
+    {
+      "home": "First Vienna FC 1894",
+      "away": "SKN St Polten",
+      "league": "2. Liga",
+      "kickoffUtc": "2026-10-09T18:30:00Z",
+      "eventId": "sr:match:72440692",
+      "market": "Home To Win Either Half Yes",
+      "marketType": "home_either_half",
+      "bookOdds": 1.53,
+      "modelProb": 0.7290262422990728,
+      "marketFair": 0.5898123324396783,
+      "pShip": 0.7290262422990728,
+      "evShip": 0.11541015071758132,
+      "ev": 0.11541015071758132,
+      "edge": 0.1392139098593944,
+      "track": "value",
+      "stakePct": 2.0,
+      "pPush": 0.0,
+      "cPrime": 4,
+      "xPrime": 0,
+      "isPivot": false,
+      "margin": null,
+      "dqs": 0.825,
+      "pBlend": 0.7290262422990728,
+      "calibrationK": null,
+      "calibrationSource": null,
+      "modelWeight": null,
+      "tally": {
+        "claim": null,
+        "c": 4,
+        "x": 0,
+        "blocks": [
+          {
+            "block": "Season",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Recent5",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "H2H",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Table",
+            "vote": 1,
+            "observed": null
+          }
+        ]
+      },
+      "lambdaBase": null,
+      "liveOdds": null,
+      "evLive": null,
+      "lamMarket": null,
+      "lamStats": null,
+      "tiltPct": null,
+      "fitResidual": null,
+      "lambdaFitError": null,
+      "pickId": "sr:match:72440692|home_either_half",
+      "tier": "STRONG",
+      "marginSource": "de-vig",
+      "pModel": null,
+      "corroborationCount": 4,
+      "ledgerN": 0,
+      "gatesPassed": [
+        "under-ban",
+        "S5-kickoff",
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5",
+        "G6",
+        "G7",
+        "O1-O3",
+        "news",
+        "VL-1-combos",
+        "VL-7-btts",
+        "dc12-case",
+        "legacy-safety",
+        "tally-veto"
+      ],
+      "finishingShadow": {
+        "thresholdPct": 0.25,
+        "candidates": []
+      },
+      "refereeShadow": null
+    },
+    {
+      "home": "FC Volendam",
+      "away": "Vitesse Arnhem",
+      "league": "Eerste Divisie",
+      "kickoffUtc": "2026-10-09T18:00:00Z",
+      "eventId": "sr:match:72044728",
+      "market": "Asian Handicap Home (0)",
+      "marketType": "dnb_home",
+      "bookOdds": 1.81,
+      "modelProb": 0.6460548193025066,
+      "marketFair": 0.5160427807486632,
+      "pShip": 0.6460548193025066,
+      "evShip": 0.1301624237460517,
+      "ev": 0.1301624237460517,
+      "edge": 0.13001203855384347,
+      "track": "value",
+      "stakePct": 2.0,
+      "pPush": 0.23144177513108882,
+      "cPrime": 4,
+      "xPrime": 0,
+      "isPivot": false,
+      "margin": null,
+      "dqs": 0.825,
+      "pBlend": 0.6460548193025066,
+      "calibrationK": null,
+      "calibrationSource": null,
+      "modelWeight": null,
+      "tally": {
+        "claim": null,
+        "c": 4,
+        "x": 0,
+        "blocks": [
+          {
+            "block": "Season",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Recent5",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "H2H",
+            "vote": 1,
+            "observed": null
+          },
+          {
+            "block": "Table",
+            "vote": 1,
+            "observed": null
+          }
+        ]
+      },
+      "lambdaBase": null,
+      "liveOdds": null,
+      "evLive": null,
+      "lamMarket": null,
+      "lamStats": null,
+      "tiltPct": null,
+      "fitResidual": null,
+      "lambdaFitError": null,
+      "pickId": "sr:match:72044728|dnb_home",
+      "tier": "STRONG",
+      "marginSource": "de-vig",
+      "pModel": null,
+      "corroborationCount": 4,
+      "ledgerN": 0,
+      "gatesPassed": [
+        "under-ban",
+        "S5-kickoff",
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5",
+        "G6",
+        "G7",
+        "O1-O3",
+        "news",
+        "VL-1-combos",
+        "VL-7-btts",
+        "dc12-case",
+        "legacy-safety",
+        "tally-veto"
+      ],
+      "finishingShadow": {
+        "thresholdPct": 0.25,
+        "candidates": []
+      },
+      "refereeShadow": null
+    }
+  ],
+  "reserves": [],
+  "noBet": false,
+  "noBetFixtures": [
+    {
+      "eventId": "sr:match:72513220",
+      "home": "Borussia Dortmund",
+      "away": "Werder Bremen",
+      "league": "Bundesliga",
+      "kickoff_utc": "2026-10-09T18:30:00Z",
+      "reason": "INSUFFICIENT_DATA",
+      "closest": null
+    },
+    {
+      "eventId": "sr:match:72036204",
+      "home": "Lens",
+      "away": "Lyon",
+      "league": "Ligue 1",
+      "kickoff_utc": "2026-10-09T18:45:00Z",
+      "reason": "NO_MARKET_PASSES",
+      "closest": {
+        "type_key": "Draw No Bet Away",
+        "why_rejected": ["OPPOSING(1)"]
+      }
+    },
+    {
+      "eventId": "sr:match:72037366",
+      "home": "USL Dunkerque",
+      "away": "FC Annecy",
+      "league": "Ligue 2",
+      "kickoff_utc": "2026-10-09T18:00:00Z",
+      "reason": "RESTRICTED_NO_PIVOT",
+      "closest": {
+        "type_key": "Asian Handicap Away (-0.5)",
+        "why_rejected": ["P(<0.50)"]
+      }
+    },
+    {
+      "eventId": "sr:match:74606380",
+      "home": "Ajman Club",
+      "away": "Baniyas Club",
+      "league": "Pro League Cup",
+      "kickoff_utc": "2026-10-09T13:10:00Z",
+      "reason": "BETTING_CLOSED",
+      "closest": null
+    },
+    {
+      "eventId": "sr:match:72723244",
+      "home": "Galatasaray Istanbul",
+      "away": "Kasimpasa Istanbul",
+      "league": "Super Lig",
+      "kickoff_utc": "2026-10-09T17:00:00Z",
+      "reason": "DATA_DISAGREEMENT",
+      "closest": {
+        "type_key": "Asian Handicap Away (+1)",
+        "why_rejected": ["VETO(|edge|>0.15)"]
+      }
+    },
+    {
+      "eventId": "sr:match:0",
+      "home": "Example FC",
+      "away": "Sample United",
+      "league": null,
+      "kickoff_utc": null,
+      "reason": "AUDIT_FAIL(FAIR)",
+      "closest": {
+        "type_key": "Over/Under Over 2.5",
+        "why_rejected": ["AUDIT_FAIL(FAIR)"]
+      }
+    }
+  ]
+}

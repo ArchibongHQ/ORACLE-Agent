@@ -1,3 +1,49 @@
+# NEXT — 2026-10-11: DIRECTIVE METHOD IMPLEMENTED (green-flag-first)
+
+**Plain English:** ORACLE now picks, per match, the market that the most independent data families back (a "green flag" = a family rating the bet at least 2 points above the bookmaker's fair price). Edge (our probability minus fair) is a filter, never the ranking driver. Under, BTTS-No and "X or Over N - No" never ship; the engine pivots to the best Asian Handicap line. 39 is a maximum, never a quota. User-facing explanation: `README.md` "How ORACLE picks".
+
+Spec: `docs/method/ORACLE_METHOD.md` (METHOD_VERSION `2026-10-09.1`). Every number: `contract/method_params.json`.
+
+**Done:**
+1. Engine modules in `tools/oracle_engine/`: `source_families.py` (the six data families), `slate_calibration.py` (slate-wide dial tuning and per-market de-bias), `market_scorer.py` (fair prices and probabilities), `directive_select.py` (flags, gates, pivot, ranking, the five slips).
+2. `directive_audit.py` (W3): re-checks every pick; a failing pick becomes NO BET `AUDIT_FAIL(<check>)`; NO BET fixtures listed in `noBetFixtures` on the slate.
+3. Independent verifier `tools/oracle_verify/`: zero imports from the engine, so it is a genuine second reading of the method.
+4. Settlement: `tools/settlement/directive.py` + `panel.py`, run by `python tools/settle_daily.py --method <method_file> ...` (W7 tally: Brier and log-loss of our probability against the market's, per-family hit rates shown as "too few" until n >= 20).
+5. Reproduction test (W9): the engine re-runs the frozen 2026-10-09 reference and must match its output. CI lock: `tools/test_ci_lock_20261009.py` (the engine and the verifier must pick identically on that fixture).
+6. Booking safety: `packages/runtime/src/reprice.ts` (live re-price; drop a leg if odds fell below 0.96 x stale, fell below 1.25, or kickoff is under 10 minutes away; refill from rank).
+
+**Done since the first draft:**
+- W6 HTML report: finished. `packages/runtime/scripts/render_directive.py` builds the directive board page; `render_top39_html.py` hands off to it automatically for directive slates (or when `--method <method_<date>.json>` is passed). Renderer version `directive-2`.
+- W7 settlement panel: finished (Brier skill, claimed vs realised edge, per-family hit rates, per-slip results).
+- W3 self-audit: finished (every pick's odds, fair price, edge, tier and restriction are recomputed before the slate is written).
+
+**In progress (not yet verified complete):**
+- Runtime wiring: TS fallback retired on paper. A Python failure should produce a NO-BET card plus an alert (not yet confirmed end to end). The verifier should run before booking. The 5 slips should be booked with a live re-price. The caption should carry all 5 codes plus the verifier status.
+
+**Rollback:** `ORACLE_SELECTION_MODE=legacy` (`directive` is the default).
+
+**Commands:**
+1. Engine: `python -m tools.oracle_engine run --date YYYY-MM-DD --sidecar <path> --now <ISO> --out <dir> --analyst off`
+2. Verifier: `python -m tools.oracle_verify --slate <out>/method_<date>.json --sidecar <path> --now <ISO> --profile normative --out <out>/verify_<date>.json`
+3. Settle the previous day's board: `python tools/settle_daily.py --method <out>/method_<date>.json --recorded-results <results.json> [--dry-run]`
+
+**Next action:** open `<out>/verify_<date>.json` for the day's run and confirm its last line reads `ALL CHECKS PASS`. Never push `main`.
+
+Status table: `docs/plans/ORACLE_DIRECTIVE_ALIGNMENT_PLAN_2026-10-07.md` §10.8.
+
+---
+
+# (superseded by the 2026-10-11 block above) NEXT — 2026-10-09: DIRECTIVE ALIGNMENT — WS0–WS4 DONE, WS5 IN FLIGHT · TODAY'S HARNESS-DRIFT INCIDENT CLOSED
+
+Plan (implementation-ready, written for an offline coding LLM): `docs/plans/ORACLE_DIRECTIVE_ALIGNMENT_PLAN_2026-10-07.md`.
+**Read its §10 (Implementation Status / Session Handoff) before doing anything** — it records the landed commits (`083c5df` WS3 translation layer + AH ±2.5 ship/settle, `d4a93f1` runtime caption/slipPolicy, `04d7ed6` STE fixture, `27ce785` GBM ground truth, **`03fd1c1` WS4 `signal_families.py` F1–F10 + `test_signal_families.py`**), the verified-green state (pytest tools 3052 passed; turbo typecheck/test/lint/build green), the ordered todo list (§10.4: **WS5 in flight** → WS6 → WS7+D10 → WS8 → WS9 + D8/D9 remainders), out-of-scope findings (§10.5), reference implementations (§10.6), and the next-session kickoff prompt (§10.7).
+Branch: `feature/directive-pattern-first`. Owner decisions D1–D6 in plan §2 (plus D7 senior boost, D8 claims lift, D9 contract gaps, D10 interactive report — all written into §2). Owner rejected 2026-10-07/08 sidecars as golden.
+**2026-10-09 incident (closed):** WS4's python board stamped F1–F10 block names that the TS harness's legacy `PYTHON_TALLY_BLOCKS` never knew, so V-1 fail-closed 0/39 and the card was withheld (placeholder alert only). Fixed in **`f2b0d59`** — F1–F10 added as a second vocabulary, a parity test that parses the python sources pins the two lists together, spawn `error` handlers on the renderer/export/shadow children (the chronic `CATCHUP FAILED (exit 1)`), and the watchdog now resolves a real python for the child. Today's card was recovered and delivered at 10:40Z. **The 2026-10-10 09:30 WAT run is the first unattended proof** — success looks like `V-HARNESS: PASS … V-1 39/39`, `fixtureReportDelivered.date = 2026-10-10`, and no harness alert.
+**Same day, ops hardening:** cross-process run lock `.tmp/oracle_{acquire,report}.lock` (worker takes it in `acquireDailyJob`/`sendDailyFixtureReport`, watchdog waits on it) so the daemon and the catch-up can no longer run two pipelines over one board; `sync_cloud_news.py` bounded at 5 min instead of the 15-min default it was hanging on (it made today's card 15 min late). Still open: `PERPLEXITY_API_KEY` unset (paid Sonar tier skipped).
+**Next action:** WS5 acceptance — `ORACLE_SELECTION_MODE=legacy` must reproduce the golden board byte-for-byte, then §7 verification and one commit per WS; never push `main`.
+
+---
+
 # CURRENT — 2026-10-05 (programme): MARKET-ANCHORED ENGINE — all 9 phases built, NO-FLIP verdict
 
 Branch `feature/market-anchored-engine` (9 commits on `origin/main` 22f4246).

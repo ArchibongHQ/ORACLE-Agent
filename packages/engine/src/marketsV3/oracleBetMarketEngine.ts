@@ -2232,6 +2232,18 @@ export function marketProbFromLambda(
     case "ah_home_plus35":
       // [2026-10-04 FIX] See `ah_home_minus35`.
       return cap99(ahLeg("home", 3.5));
+    // [2026-10-07] ±2.5 admitted to the ladder (digit code "250", x100 — "25"
+    // is the 2.25 quarter line). A plain HALF line: settles outright, no push,
+    // no quarter blend. Evidence: the 2026-10-06 run shipped AH Home (+2.5)
+    // and the settlement ledger could not grade it.
+    case "ah_home_minus250":
+      return cap99(ahLeg("home", -2.5));
+    case "ah_home_plus250":
+      return cap99(ahLeg("home", 2.5));
+    case "ah_away_minus250":
+      return cap99(ahLeg("away", -2.5));
+    case "ah_away_plus250":
+      return cap99(ahLeg("away", 2.5));
   }
 
   // ── Team goals ──
@@ -5343,7 +5355,11 @@ const GATE5_COMBO_TOTALS: ReadonlySet<string> = new Set([
 ]);
 
 export function gate5FamilyOf(mt: string): Gate5Family {
-  if (/^(corners|shots)_/.test(mt)) return "physical";
+  // [2026-10-07 WS3 §3c] `cards_` joins corners/shots as PHYSICAL: a card
+  // total is a physical count priced by the cards engine, never by the goals
+  // grid — so gate5 refuses the grid comparison instead of running a totals
+  // stale-quote detector against a number that does not describe this market.
+  if (/^(corners|shots|cards)_/.test(mt)) return "physical";
   if (GATE5_COMBO_TOTALS.has(mt)) return "totals";
   if (/^(dc_(1x|12|x2)$|dnb_(home|away)$|ah_|(home|away)_either_half$)/.test(mt)) return "side";
   // Byte-identical to the pre-fix prefix chain, so nothing that used to be
@@ -8495,6 +8511,9 @@ export const AH_LADDER: ReadonlyArray<
   [2.25, "ah_home_minus25", "ah_home_plus25", "ah_away_plus25", "ah_away_minus25"],
   [3, "ah_home_minus3", "ah_home_plus3", "ah_away_plus3", "ah_away_minus3"],
   [3.5, "ah_home_minus35", "ah_home_plus35", "ah_away_plus35", "ah_away_minus35"],
+  // [2026-10-07] ±2.5 admitted — digit code "250" (x100; "25" is the 2.25
+  // quarter line). The 2026-10-06 run shipped AH Home (+2.5) unsettled.
+  [2.5, "ah_home_minus250", "ah_home_plus250", "ah_away_plus250", "ah_away_minus250"],
 ];
 
 /** The AH ladder's digit codes → absolute line. A TABLE, not arithmetic.
@@ -8517,6 +8536,8 @@ const AH_ABS_LINE_BY_DIGITS: Record<string, number> = {
   "25": 2.25,
   "3": 3,
   "35": 3.5,
+  // [2026-10-07] "250" = the 2.5 half line (x100; "25" is the 2.25 quarter line).
+  "250": 2.5,
 };
 
 /** `ah_home_plus05` → {side:"home", line:+0.5}. `ah_away_minus15` → -1.5.

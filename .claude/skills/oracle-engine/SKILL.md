@@ -85,6 +85,28 @@ exact symbol per row); the single-engine model and the de-vig rules are in
   odds block to `undefined` and every de-vig branch silently falls back to the
   RAW implied probability (`oracleBetMarketSlate.ts`'s `num()`, `:126`).
 
+### 1c. 2026-10-09 directive method (Python, green-flag-first) — `tools/oracle_engine/`
+
+Spec: `docs/method/ORACLE_METHOD.md`; every number: `contract/method_params.json`.
+Default selection mode is `directive`; `ORACLE_SELECTION_MODE=legacy` is the rollback.
+Plain English: this path picks, per match, the market most supported by green flags
+(independent data families rating the bet 2+ points above fair price). It does not use
+the TS selection path.
+
+| Module | Status | Where documented |
+|---|---|---|
+| `source_families.py` | Live — the six data families (Season, Recent5, xG(real), H2H, Table, Context) turn the sidecar into each family's own expected goals (spec §3). Mirrors `myindep.py` op for op | `ORACLE_METHOD.md` §3 |
+| `slate_calibration.py` | Live — slate-wide dials (home advantage H, low-score correction rho, goal level S) tuned by grid search so model means match the de-vigged market; then per-market-type de-bias (spec §6) | `ORACLE_METHOD.md` §6 |
+| `market_scorer.py` | Live — scoreline grid (0-0 to 10-10), market win/refund probabilities, de-vigged fair prices, canonical selectable universe (spec §4–§5) | `ORACLE_METHOD.md` §4–§5 |
+| `directive_select.py` | Live — flags, STRONG/SUPPORTED gates, restricted-market pivot to Asian Handicap, NO BET reasons, cross-fixture ranking, caps, the five slips (spec §7–§10) | `ORACLE_METHOD.md` §7–§10 |
+| `directive_audit.py` | Live (W3) — in-engine self-audit; a failing pick becomes NO BET `AUDIT_FAIL(<check>)`; caps trimmed; `noBetFixtures` emitted | `ORACLE_METHOD.md` §11; `SOURCE_MANIFEST.md` 2026-10-10 entry |
+| `directive.py` | Live — the single home for every directive constant; loads `contract/method_params.json` as `METHOD_PARAMS`; `ORACLE_SELECTION_MODE` resolver | module header |
+| `tools/oracle_verify/` (separate package) | Live — independent verifier. Zero imports from `tools/oracle_engine`; re-derives every pick from the raw sidecar and runs safety checks (odds verbatim, AH sign, kickoff, caps) (spec §11). CLI: `python -m tools.oracle_verify` | `ORACLE_METHOD.md` §11 |
+| `tools/test_ci_lock_20261009.py` | Live (W9) — CI lock: engine and verifier must pick identically on the frozen 2026-10-09 fixture | `ORACLE_METHOD.md` §11.6 |
+| `tools/settlement/directive.py`, `panel.py` | Live (W7) — settles the directive board and builds the results panel (hit rates, Brier, log-loss) | `ORACLE_METHOD.md` §11; plan §10.8 |
+
+Engine CLI: `python -m tools.oracle_engine run --date YYYY-MM-DD --sidecar <path> --now <ISO> --out <dir> --analyst off [--profile reference]`.
+
 ## 2. Pipeline shape (decision tree, not a fixed sequence)
 
 `batch/index.ts:processOne` threads through, roughly in order: v3 goals →
@@ -288,6 +310,13 @@ before assuming it affects picks.
 
 ## Changelog
 
+- **2026-10-11 (directive method implemented — green-flag-first)** — New Python
+  modules `source_families.py`, `slate_calibration.py`, `market_scorer.py`,
+  `directive_select.py`, `directive_audit.py`, plus `directive.py` as the constants
+  home; independent verifier package `tools/oracle_verify/`; CI lock
+  `tools/test_ci_lock_20261009.py`; settlement `tools/settlement/directive.py` +
+  `panel.py`. Default `ORACLE_SELECTION_MODE=directive`; `legacy` is the rollback.
+  Module table in §1c. Spec: `docs/method/ORACLE_METHOD.md`.
 - **2026-10-05 (market-anchored engine, Phases 1–9 — NO-FLIP)** — Programme
   branch `feature/market-anchored-engine`. Settled evidence: engine Brier
   0.1863 / log-loss 0.5622 vs market q 0.1805 / 0.5444, overconfidence +6.5pp,

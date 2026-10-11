@@ -25,7 +25,6 @@ import {
   readPuntState,
   runAnalysis,
   runCommentBarInstruction,
-  runOracleBetMarketSlate,
   runPuntAnalysis,
 } from "@oracle/runtime";
 import type { StoragePort } from "@oracle/storage";
@@ -243,12 +242,12 @@ export async function handleRequest(
       // renderPicksPage already renders.
       // [2026-10-04 P8] Through the engine facade (display-only, ts mode — a web
       // request has no engine inputs file, so it never spawns Python).
-      // [2026-10-04] Shipped board first (.tmp/top39_final_{date}.json); the TS
-      // display run is only the fallback. Never spawns Python.
+      // [2026-10-04] Shipped board first (.tmp/top39_final_{date}.json); else the
+      // Python board the daily run wrote (W5b: the TS engine is retired). Never
+      // spawns Python.
       const { candidates } = await loadDisplayCandidates({
         root: process.cwd(),
         date,
-        tsRun: () => runOracleBetMarketSlate(index.events, { date }),
       });
       return html(200, renderPicksPage(date, candidates));
     } catch {

@@ -16,6 +16,13 @@ from datetime import datetime, timezone
 from typing import Any, Iterable
 
 try:
+    # [2026-10-05 Phase 2] the market lambda anchor. `core.py` is a leaf (math +
+    # typing only) so this adds no import cycle.
+    from .core import fit_market_lambdas
+except ImportError:  # standalone use (module run directly, not as package)
+    from core import fit_market_lambdas  # type: ignore[no-redef]
+
+try:
     from .oracle_indep_hygiene import fixture_trim as _fixture_trim
 except ImportError:
     try:  # standalone use (module run directly, not as package)
@@ -502,8 +509,19 @@ def _apply_market_base(lh_stats: float, la_stats: float,
 
 
 def estimate_lambdas(ev: dict, *, now: datetime | None = None,
-                     markets: list[dict] | None = None) -> dict:
+                     markets: list[dict] | None = None,
+                     include_xg: bool = True) -> dict:
     """Ensemble lambda from every independent granular goal-rate source.
+
+    ``include_xg`` (``True``, so every existing call site is byte-identical)
+    gates ONLY the S4 xG source below. It exists for the directive lambda model
+    (``directive_model.py``), which runs its own blend at the directive's own
+    weights (0.6 Poisson / 0.4 xG, ``directive.LAMBDA_*_W``) and must not have
+    the xG term arrive pre-weighted at the ensemble's 0.30 to be weighted again.
+    ``has_real_xg`` and ``sources`` describe the ENSEMBLE this call produced, so
+    with ``include_xg=False`` both correctly say the xG term was not used; a
+    caller that needs the event's xG provenance rather than the ensemble's reads
+    ``xg_source.is_real_xg_side`` itself.
 
     v4.1: recentMatchDetails is outlier-trimmed (>=12-total games excluded)
     before venue splits; trim/affected flags ride along for selection gates.
@@ -646,7 +664,7 @@ def estimate_lambdas(ev: dict, *, now: datetime | None = None,
     # one product, and a half-proxy product is a proxy product. Provenance is
     # tested with the SHARED predicate in `xg_source` (case-insensitive;
     # absent `src` stays real) rather than a fourth local copy.
-    xg_real = is_real_xg_side(xh) and is_real_xg_side(xa)
+    xg_real = include_xg and is_real_xg_side(xh) and is_real_xg_side(xa)
     if xg_real and None not in (xgf_h, xga_a, xgf_a, xga_h):
         # [P1 §1.4 bug 4 -- "xG source divides by 2.65", was :337-338]
         #
@@ -820,7 +838,7 @@ def estimate_lambdas(ev: dict, *, now: datetime | None = None,
 
     return {
         "lh": lh, "la": la, "sources": sources, "agreement": agreement, "mu": lh + la,
-        "ht_share": clamp(ht_share, 0.36, 0.56),
+        "ht_share": clamp(ht_share, 0.36, 0.56), **base["diag"],
         "venue_split_used": bool(venue_home_used and venue_away_used),
         "has_real_xg": "xG attack x defence" in sources,
         "source_count": len(sources),

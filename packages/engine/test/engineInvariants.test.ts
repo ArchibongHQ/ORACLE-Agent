@@ -77,10 +77,13 @@ const RANDOM_TUPLES: Array<[number, number, number]> = (() => {
 
 const ALL_TUPLES = [...LAMBDAS, ...RANDOM_TUPLES];
 
-/** Every market the goals grid prices. Physical families (corners/shots) are
- *  priced by their own negative-binomial engines in the caller, so the grid
+/** Every market the goals grid prices. Physical families (corners/shots/cards)
+ *  are priced by their own engines in the caller, so the grid
  *  MUST report them as unpriceable rather than inventing a goals-based number. */
-const OFF_GRID = /^(corners|shots)_/;
+// [2026-10-09 W8 / D9] `gb_match_*` and `sh_draw` are contract types priced by the
+// PYTHON engine only (match Goal Bounds / 2nd-half 1X2 draw). The TS goals grid
+// deliberately does not price them, so they must report null rather than a guess.
+const OFF_GRID = /^((corners|shots|cards)_|gb_match_|sh_draw$|team_(home|away)_over(25|35)$)/;
 const MARKET_KEYS = Object.keys(MARKET_LABELS) as MarketType[];
 
 // ── 1. Market vocabulary is exhaustively classified ─────────────────────────
@@ -502,6 +505,9 @@ const EXPECTED_UNCHECKED = [
   "gb_home_1_3",
   "gb_home_2_4",
   "gb_home_3_5",
+  // [2026-10-09 W8 / D9] match-level Goal Bounds: Python-priced, no Gate-5 grid check.
+  "gb_match_2_5",
+  "gb_match_3_5",
   "home_to_qualify",
   "htft_away_away",
   "htft_draw_away",
@@ -534,11 +540,11 @@ describe("invariant: [B3] Gate-5 family classification", () => {
     }
   });
 
-  it("corners/shots are PHYSICAL — never subjected to a goals-grid check", () => {
-    for (const mt of MARKET_KEYS.filter((m) => /^(corners|shots)_/.test(m))) {
+  it("corners/shots/cards are PHYSICAL — never subjected to a goals-grid check", () => {
+    for (const mt of MARKET_KEYS.filter((m) => /^(corners|shots|cards)_/.test(m))) {
       expect(gate5FamilyOf(mt), `${mt} must be physical`).toBe("physical");
     }
-    expect(MARKET_KEYS.filter((m) => /^(corners|shots)_/.test(m)).length).toBeGreaterThan(10);
+    expect(MARKET_KEYS.filter((m) => /^(corners|shots|cards)_/.test(m)).length).toBeGreaterThan(10);
   });
 
   it("1X2-derivable markets are SIDE", () => {

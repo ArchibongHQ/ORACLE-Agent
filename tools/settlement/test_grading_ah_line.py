@@ -34,6 +34,8 @@ from tools.oracle_engine import staking  # noqa: E402
     ("ah_away_plus25", (2.25, "away")),
     ("ah_away_minus3", (-3.0, "away")),
     ("ah_home_minus35", (-3.5, "home")),
+    ("ah_home_plus250", (2.5, "home")),    # the 2026-10-07 addition: 2.5, digit code "250"
+    ("ah_away_minus250", (-2.5, "away")),
     ("ah_home", (0.0, "home")),
 ])
 def test_parse_ah_line_uses_the_ladder_table(mt, expected):

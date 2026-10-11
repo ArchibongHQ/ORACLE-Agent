@@ -256,9 +256,9 @@ describe("resolveSelection — correct bind succeeds (c)", () => {
         name: "1X2",
         specifier: "",
         outcomes: [
-          { id: "h", desc: "1", odds: "1.90" },
-          { id: "d", desc: "X", odds: "3.40" },
-          { id: "a", desc: "2", odds: "4.20" },
+          { id: "h", desc: "Home", odds: "1.90" },
+          { id: "d", desc: "Draw", odds: "3.40" },
+          { id: "a", desc: "Away", odds: "4.20" },
         ],
       },
     ]);
@@ -270,7 +270,10 @@ describe("resolveSelection — correct bind succeeds (c)", () => {
       specifier: "",
       outcomeId: "h",
       odds: 1.9,
-      label: "1",
+      label: "Home",
+      marketName: "1X2",
+      marketDesc: null,
+      outcomeDesc: "Home",
     });
   });
 
@@ -380,7 +383,7 @@ describe("resolveSelection — odds guard (e)", () => {
         id: "1x2",
         name: "1X2",
         specifier: "",
-        outcomes: [{ id: "h", desc: "1", odds: "1.90" }],
+        outcomes: [{ id: "h", desc: "Home", odds: "1.90" }],
       },
     ]);
     // identity guard applies only to the LOOSE (catalogFallback) path
@@ -397,7 +400,7 @@ describe("resolveSelection — odds guard (e)", () => {
         id: "1x2",
         name: "1X2",
         specifier: "",
-        outcomes: [{ id: "h", desc: "1", odds: "1.90" }],
+        outcomes: [{ id: "h", desc: "Home", odds: "1.90" }],
       },
     ]);
     // 10% drift, inside ODDS_MISMATCH_TOLERANCE (0.25).
@@ -426,7 +429,7 @@ describe("resolveSelection — unmapped market stays unmatched (f)", () => {
         id: "1x2",
         name: "1X2",
         specifier: "",
-        outcomes: [{ id: "h", desc: "1", odds: "1.90" }],
+        outcomes: [{ id: "h", desc: "Home", odds: "1.90" }],
       },
       {
         id: "ou-1.5",
@@ -450,13 +453,13 @@ describe("resolveSelection — line-free pick rejects a lined specifier", () => 
         id: "1x2-windowed",
         name: "1X2",
         specifier: "total=10",
-        outcomes: [{ id: "windowed-h", desc: "1", odds: "1.95" }],
+        outcomes: [{ id: "windowed-h", desc: "Home", odds: "1.95" }],
       },
       {
         id: "1x2-plain",
         name: "1X2",
         specifier: "",
-        outcomes: [{ id: "plain-h", desc: "1", odds: "1.90" }],
+        outcomes: [{ id: "plain-h", desc: "Home", odds: "1.90" }],
       },
     ]);
     const res = resolveSelection(data, { mapping: mapping!, odds: 1.9 });
@@ -475,7 +478,7 @@ describe("resolveSelection — suspended and no-outcome reasons", () => {
         id: "1x2",
         name: "1X2",
         specifier: "",
-        outcomes: [{ id: "h", desc: "1", odds: "1.00" }],
+        outcomes: [{ id: "h", desc: "Home", odds: "1.00" }],
       },
     ]);
     const res = resolveSelection(data, { mapping: mapping!, odds: 1.9 });
@@ -491,7 +494,7 @@ describe("resolveSelection — suspended and no-outcome reasons", () => {
         id: "1x2",
         name: "1X2",
         specifier: "",
-        outcomes: [{ id: "d", desc: "X", odds: "3.40" }],
+        outcomes: [{ id: "d", desc: "Draw", odds: "3.40" }],
       },
     ]);
     const res = resolveSelection(data, { mapping: mapping!, odds: 1.9 });
@@ -1198,13 +1201,13 @@ describe("[2026-10-03 review] F1 — name-equality gates the live-price rule", (
         id: "1UP",
         name: "1X2 - 1UP",
         specifier: "",
-        outcomes: [{ id: "h1", desc: "1", odds: "1.60" }],
+        outcomes: [{ id: "h1", desc: "Home", odds: "1.60" }],
       },
       {
         id: "1",
         name: "1X2",
         specifier: "",
-        outcomes: [{ id: "h", desc: "1", odds: "2.00" }],
+        outcomes: [{ id: "h", desc: "Home", odds: "2.00" }],
       },
     ]);
     const res = resolveSelection(data, {
@@ -1381,4 +1384,27 @@ describe("[2026-10-03 review] F9 — live name/desc pairs for combo + either-hal
       expect(res.selection.marketId).toBe(id);
     });
   }
+});
+
+describe("[2026-10-09] slate-shaped or-Over No outcome", () => {
+  it('"Away or Over 2.5" + "No" binds 858 outcome No (live ids Yes=74, No=76)', () => {
+    const data = event([
+      {
+        id: "858",
+        name: "Away Team Or Over X.5",
+        desc: "Away or Over 2.5",
+        specifier: "total=2.5",
+        outcomes: [
+          { id: "74", desc: "Yes", odds: "1.40" },
+          { id: "76", desc: "No", odds: "2.90" },
+        ],
+      },
+    ]);
+    const mapping = mapMarket("Away or Over 2.5", "No")!;
+    const res = resolveSelection(data, { mapping, odds: 2.9 });
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("expected match");
+    expect(res.selection.marketId).toBe("858");
+    expect(res.selection.outcomeId).toBe("76");
+  });
 });

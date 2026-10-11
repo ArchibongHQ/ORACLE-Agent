@@ -1,0 +1,141 @@
+/** [2026-10-11 L16] Learning data loop wiring: flag handling, closing-odds capture invocation,
+ *  nightly settle -> fit chain, and that the schedule is actually registered in index.ts /
+ *  dailyAcquisition.ts. No Python is run: `runPython` is a recording fake. */
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import cron from "node-cron";
+import { describe, expect, it } from "vitest";
+import {
+  CLOSING_ODDS_FLAG,
+  CLOSING_WINDOW_MIN,
+  flagEnabled,
+  LEARNING_LOOP_CRON,
+  LEARNING_LOOP_FLAG,
+  type LoopDeps,
+  methodFilePath,
+  type PythonResult,
+  runLearningLoop,
+  runMethodClosingCapture,
+} from "../src/learningLoop.js";
+
+const ROOT = "/repo";
+const fwd = (p: string): string => p.split(String.fromCharCode(92)).join("/");
+const NOW = new Date("2026-10-09T18:50:00.000Z");
+
+function fakes(
+  over: Partial<LoopDeps> & { fail?: (script: string) => boolean; existing?: string[] } = {}
+) {
+  const calls: Array<{ script: string; args: string[] }> = [];
+  const deps: LoopDeps = {
+    root: ROOT,
+    python: "python",
+    env: {},
+    exists: (p) =>
+      (
+        over.existing ?? [methodFilePath(ROOT, "2026-10-09"), methodFilePath(ROOT, "2026-10-08")]
+      ).includes(p),
+    log: () => undefined,
+    runPython: async (_py, script, args): Promise<PythonResult> => {
+      calls.push({ script, args });
+      return over.fail?.(script)
+        ? { err: new Error("boom"), stdout: "", stderr: "" }
+        : { err: null, stdout: "ok", stderr: "" };
+    },
+    ...over,
+  };
+  return { deps, calls };
+}
+
+describe("flagEnabled", () => {
+  it("is ON by default and for any value but an explicit off", () => {
+    expect(flagEnabled({}, CLOSING_ODDS_FLAG)).toBe(true);
+    expect(flagEnabled({ [CLOSING_ODDS_FLAG]: "on" }, CLOSING_ODDS_FLAG)).toBe(true);
+    expect(flagEnabled({ [CLOSING_ODDS_FLAG]: "1" }, CLOSING_ODDS_FLAG)).toBe(true);
+  });
+  it.each(["off", "OFF", "false", "0", "no"])("is OFF for %s", (v) => {
+    expect(flagEnabled({ [CLOSING_ODDS_FLAG]: v }, CLOSING_ODDS_FLAG)).toBe(false);
+  });
+});
+
+describe("runMethodClosingCapture", () => {
+  it("runs closing_odds.py on today's method file with the 20-min window", async () => {
+    const { deps, calls } = fakes();
+    expect(await runMethodClosingCapture("2026-10-09", deps, NOW)).toBe("ok");
+    expect(calls).toHaveLength(1);
+    expect(fwd(calls[0].script)).toBe("/repo/tools/settlement/closing_odds.py");
+    expect(calls[0].args).toEqual([
+      "--method",
+      methodFilePath(ROOT, "2026-10-09"),
+      "--date",
+      "2026-10-09",
+      "--now",
+      NOW.toISOString(),
+      "--window-min",
+      String(CLOSING_WINDOW_MIN),
+    ]);
+    expect(CLOSING_WINDOW_MIN).toBe(20);
+  });
+  it("does nothing when ORACLE_CLOSING_ODDS=off or there is no method file; failure is soft", async () => {
+    const off = fakes({ env: { [CLOSING_ODDS_FLAG]: "off" } });
+    expect(await runMethodClosingCapture("2026-10-09", off.deps, NOW)).toBe("disabled");
+    expect(off.calls).toHaveLength(0);
+    const none = fakes({ existing: [] });
+    expect(await runMethodClosingCapture("2026-10-09", none.deps, NOW)).toBe("no-method");
+    expect(none.calls).toHaveLength(0);
+    const bad = fakes({ fail: () => true });
+    expect(await runMethodClosingCapture("2026-10-09", bad.deps, NOW)).toBe("failed");
+  });
+});
+
+describe("runLearningLoop", () => {
+  it("settles each date that has a method file with --learning, then fits once", async () => {
+    const { deps, calls } = fakes();
+    expect(await runLearningLoop(["2026-10-09", "2026-10-08", "2026-10-07"], deps)).toBe("ok");
+    const scripts = calls.map((c) => fwd(c.script).split("/").pop());
+    expect(scripts).toEqual(["settle_daily.py", "settle_daily.py", "fit_method_state.py"]); // 10-07 has no method
+    expect(calls[0].args).toEqual(
+      expect.arrayContaining(["--method", methodFilePath(ROOT, "2026-10-09"), "--learning"])
+    );
+    expect(calls[0].args).not.toContain("--sidecar-results"); // no next-day sidecar on disk in this fake
+  });
+  it("passes the next-day sidecar when present, honours the flag, and reports failures", async () => {
+    const sidecar = join(ROOT, ".tmp", "fixtures", "sportybet_today.json");
+    const withSidecar = fakes({
+      exists: (p) => p === sidecar || p === methodFilePath(ROOT, "2026-10-09"),
+    });
+    await runLearningLoop(["2026-10-09"], withSidecar.deps);
+    expect(withSidecar.calls[0].args).toEqual(
+      expect.arrayContaining(["--sidecar-results", sidecar])
+    );
+
+    const off = fakes({ env: { [LEARNING_LOOP_FLAG]: "off" } });
+    expect(await runLearningLoop(["2026-10-09"], off.deps)).toBe("disabled");
+    expect(off.calls).toHaveLength(0);
+
+    const settleFails = fakes({ fail: (s) => s.endsWith("settle_daily.py") });
+    expect(await runLearningLoop(["2026-10-09"], settleFails.deps)).toBe("failed");
+    const fitFails = fakes({ fail: (s) => s.endsWith("fit_method_state.py") });
+    expect(await runLearningLoop(["2026-10-09"], fitFails.deps)).toBe("failed");
+  });
+});
+
+describe("schedule wiring", () => {
+  const src = (f: string) =>
+    readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "src", f), "utf8");
+  it("the nightly cron expression is valid and is registered by index.ts", () => {
+    expect(cron.validate(LEARNING_LOOP_CRON)).toBe(true);
+    const index = src("index.ts");
+    expect(index).toContain("cron.schedule(LEARNING_LOOP_CRON");
+    expect(index).toContain("learningLoopJob");
+  });
+  it("the closing-odds capture rides the existing 5-minute closing-odds-sweep job", () => {
+    const index = src("index.ts");
+    expect(index).toContain(
+      'cron.schedule("*/5 * * * *", () => logJob("closing-odds-sweep", closingOddsSweepJob)'
+    );
+    const acq = src("dailyAcquisition.ts");
+    expect(acq).toContain("runMethodClosingCapture(watDateString()");
+    expect(acq).toMatch(/export async function closingOddsSweepJob/);
+  });
+});

@@ -100,8 +100,9 @@ describe("pushFractionOf — exact half-stake settlement", () => {
     expect(CELLS.length).toBeGreaterThan(100);
   });
 
-  it("the ladder is the full 36-type table", () => {
-    expect(new Set(LADDER_CASES.map((c) => c.mt)).size).toBe(36);
+  it("the ladder is the full 40-type table", () => {
+    // [2026-10-07] 36 → 40: ±2.5 ("250") joined the ladder as the 10th rung.
+    expect(new Set(LADDER_CASES.map((c) => c.mt)).size).toBe(40);
   });
 
   it.each(LADDER_CASES)("$mt equals the brute-force settlement", ({ mt, side, line }) => {

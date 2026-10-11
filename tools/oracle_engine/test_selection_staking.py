@@ -15,6 +15,17 @@ from . import selection as S
 from . import staking as K
 
 
+@pytest.fixture(autouse=True)
+def _legacy_mode(monkeypatch):
+    """[2026-10-08 WS5 §7 item 5] The S1 bands / S6 staking curve asserted here
+    are the legacy policy — pinned to ORACLE_SELECTION_MODE=legacy (plus the
+    import-time `candidates._MODE` cache). Directive stakes: half-Kelly ≤ 5%,
+    test_directive_select.py."""
+    monkeypatch.setenv("ORACLE_SELECTION_MODE", "legacy")
+    from . import candidates as _cand
+    monkeypatch.setattr(_cand, "_MODE", ("legacy",))
+
+
 def cand(fx="F1", mt="dc_1x", label=None, odds=1.80, p=0.60, q=0.56, ev=None,
          margin=0.05, c=3, x=0, dqs=80, is_under=False, gate_reasons=None, **kw) -> dict:
     d = {"fixture_id": fx, "market_type": mt, "label": label or f"{fx}:{mt}",
@@ -104,12 +115,17 @@ def test_gate_reasons_block_candidate():
 # --- rule 2: Under never ships ---------------------------------------------
 @pytest.mark.parametrize("mt,flag", [("under25", True), ("under25", False), ("fh_under15", False),
                                      ("team_home_under15", False), ("over25", True),
-                                     ("bh_under15_yes", False), ("bh_under15_no", False),
+                                     ("bh_under15_yes", False),
                                      ("home_or_under25", False)])
 def test_no_under_ever_ships(mt, flag):
     c = cand(mt=mt, is_under=flag, c=6, x=0)
     out = S.select_board([c])
     assert out["rows"] == [] and out["supported"] == []
+
+
+def test_both_halves_under_no_is_not_an_under():
+    """"Both Halves Under 1.5 - No" = one half reaches 2+ goals: an Over-type claim (owner list)."""
+    assert not S.is_under_goals(cand(mt="bh_under15_no", is_under=False))
 
 
 # --- rule 4: 1X2 last resort ------------------------------------------------
@@ -401,7 +417,8 @@ def test_ah_digit_table_matches_ts_source_and_contract_labels():
         assert m is not None, row
         assert K.ah_line_of(mt) == (m.group(1).lower(), float(m.group(2))), mt
         seen += 1
-    assert seen == 36
+    # 36 pre-2026-10-07 + the four AH ±2.5 types ("250" digit code).
+    assert seen == 40
 
 
 def test_push_capable_ev_never_loosened():

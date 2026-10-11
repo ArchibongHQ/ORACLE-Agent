@@ -1,0 +1,689 @@
+{
+ "code": "WVESSP",
+ "loadUrl": "http://www.sportybet.com/ng/?shareCode=WVESSP",
+ "totalOdds": 173118175.9325539,
+ "bookedLegs": [
+  {
+   "pick": {
+    "home": "Bala Town FC",
+    "away": "Buckley Town",
+    "league": "Cymru Championship, North",
+    "kickoff": "2026-10-09T18:45:00Z",
+    "eventId": "sr:match:72546644",
+    "market": "Goals Over/Under",
+    "side": "Over 3.5",
+    "odds": 1.96,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Over 3.5",
+   "odds": "1.96",
+   "sportyMarket": "Over/Under",
+   "sportySelection": "Over 3.5",
+   "line": 3.5
+  },
+  {
+   "pick": {
+    "home": "RFC Seraing",
+    "away": "Jeugd Lierse Kempenzonen",
+    "league": "U21 Pro League",
+    "kickoff": "2026-10-09T18:00:00Z",
+    "eventId": "sr:match:73831568",
+    "market": "1X2",
+    "side": "Home",
+    "odds": 1.67,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Home",
+   "odds": "1.62",
+   "sportyMarket": "1X2",
+   "sportySelection": "Home"
+  },
+  {
+   "pick": {
+    "home": "NAC Breda",
+    "away": "MVV Maastricht",
+    "league": "Eerste Divisie",
+    "kickoff": "2026-10-09T18:00:00Z",
+    "eventId": "sr:match:72044722",
+    "market": "Goals Over/Under",
+    "side": "Over 3.5",
+    "odds": 2,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Over 3.5",
+   "odds": "1.98",
+   "sportyMarket": "Over/Under",
+   "sportySelection": "Over 3.5",
+   "line": 3.5
+  },
+  {
+   "pick": {
+    "home": "NR Beni Oulbene",
+    "away": "JS Djidjel",
+    "league": "Ligue 2",
+    "kickoff": "2026-10-09T14:00:00Z",
+    "eventId": "sr:match:75237448",
+    "market": "Draw No Bet",
+    "side": "Home",
+    "odds": 1.47,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Home",
+   "odds": "1.38",
+   "sportyMarket": "Draw No Bet",
+   "sportySelection": "Home"
+  },
+  {
+   "pick": {
+    "home": "SC/ESV Parndorf 1919",
+    "away": "Wiener Sport-Club",
+    "league": "Regionalliga Ost",
+    "kickoff": "2026-10-09T17:00:00Z",
+    "eventId": "sr:match:72548742",
+    "market": "Goals Over/Under",
+    "side": "Over 3.5",
+    "odds": 2.2,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Over 3.5",
+   "odds": "2.2",
+   "sportyMarket": "Over/Under",
+   "sportySelection": "Over 3.5",
+   "line": 3.5
+  },
+  {
+   "pick": {
+    "home": "AL Jazeera Club Amman",
+    "away": "Al Wehdat",
+    "league": "Jordan League",
+    "kickoff": "2026-10-09T16:30:00Z",
+    "eventId": "sr:match:75178818",
+    "market": "Asian Handicap",
+    "side": "Home (+1.5)",
+    "odds": 1.41,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Home (+1.5)",
+   "odds": "1.41",
+   "sportyMarket": "Asian Handicap",
+   "sportySelection": "Home 1.5",
+   "line": 1.5
+  },
+  {
+   "pick": {
+    "home": "AL-Khaldiya SC",
+    "away": "Al-Muharraq SC",
+    "league": "Premier League",
+    "kickoff": "2026-10-09T16:00:00Z",
+    "eventId": "sr:match:75113104",
+    "market": "Asian Handicap",
+    "side": "Home (-1.5)",
+    "odds": 4,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Home (-1.5)",
+   "odds": "3.9",
+   "sportyMarket": "Asian Handicap",
+   "sportySelection": "Home -1.5",
+   "line": -1.5
+  },
+  {
+   "pick": {
+    "home": "AS Kigali",
+    "away": "Gicumbi FC",
+    "league": "Premier League",
+    "kickoff": "2026-10-09T14:00:00Z",
+    "eventId": "sr:match:73806026",
+    "market": "Asian Handicap",
+    "side": "Away (+0.5)",
+    "odds": 1.47,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Away (+0.5)",
+   "odds": "1.47",
+   "sportyMarket": "Asian Handicap",
+   "sportySelection": "Away 0.5",
+   "line": 0.5
+  },
+  {
+   "pick": {
+    "home": "We SC",
+    "away": "El Mansurah",
+    "league": "2. Division A",
+    "kickoff": "2026-10-09T12:30:00Z",
+    "eventId": "sr:match:73078764",
+    "market": "1X2",
+    "side": "Home",
+    "odds": 2.05,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Home",
+   "odds": "2.05",
+   "sportyMarket": "1X2",
+   "sportySelection": "Home"
+  },
+  {
+   "pick": {
+    "home": "Be1 Nfa",
+    "away": "Dfk Dainava Alytus",
+    "league": "1 Lyga",
+    "kickoff": "2026-10-09T14:30:00Z",
+    "eventId": "sr:match:72224062",
+    "market": "Draw No Bet",
+    "side": "Home",
+    "odds": 1.46,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Home",
+   "odds": "1.46",
+   "sportyMarket": "Draw No Bet",
+   "sportySelection": "Home"
+  },
+  {
+   "pick": {
+    "home": "RSC Anderlecht Futures",
+    "away": "KAS Eupen",
+    "league": "Challenger Pro League",
+    "kickoff": "2026-10-09T18:00:00Z",
+    "eventId": "sr:match:72302158",
+    "market": "1X2",
+    "side": "Away",
+    "odds": 1.9,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Away",
+   "odds": "1.9",
+   "sportyMarket": "1X2",
+   "sportySelection": "Away"
+  },
+  {
+   "pick": {
+    "home": "FC Zlin",
+    "away": "Slavia Prague",
+    "league": "1. Liga",
+    "kickoff": "2026-10-09T16:00:00Z",
+    "eventId": "sr:match:72608010",
+    "market": "1X2",
+    "side": "Away",
+    "odds": 1.28,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Away",
+   "odds": "1.27",
+   "sportyMarket": "1X2",
+   "sportySelection": "Away"
+  },
+  {
+   "pick": {
+    "home": "Maleyat Kafr El Zayat",
+    "away": "Baladiyyat AL Mehalla",
+    "league": "2. Division A",
+    "kickoff": "2026-10-09T12:30:00Z",
+    "eventId": "sr:match:73078762",
+    "market": "Asian Handicap",
+    "side": "Home (-0.5)",
+    "odds": 2.5,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Home (-0.5)",
+   "odds": "2.4",
+   "sportyMarket": "Asian Handicap",
+   "sportySelection": "Home -0.5",
+   "line": -0.5
+  },
+  {
+   "pick": {
+    "home": "Zakho FC",
+    "away": "Newroz SC",
+    "league": "Stars League",
+    "kickoff": "2026-10-09T15:00:00Z",
+    "eventId": "sr:match:74203172",
+    "market": "Asian Handicap",
+    "side": "Away (+0.5)",
+    "odds": 1.4,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Away (+0.5)",
+   "odds": "1.4",
+   "sportyMarket": "Asian Handicap",
+   "sportySelection": "Away 0.5",
+   "line": 0.5
+  },
+  {
+   "pick": {
+    "home": "Sutton United",
+    "away": "Boreham Wood FC",
+    "league": "National League",
+    "kickoff": "2026-10-09T18:45:00Z",
+    "eventId": "sr:match:72740694",
+    "market": "1X2",
+    "side": "Away",
+    "odds": 1.84,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Away",
+   "odds": "1.83",
+   "sportyMarket": "1X2",
+   "sportySelection": "Away"
+  },
+  {
+   "pick": {
+    "home": "UD Anaza",
+    "away": "CD San Miguel",
+    "league": "Tercera Federacion, Group 12",
+    "kickoff": "2026-10-09T20:00:00Z",
+    "eventId": "sr:match:73585700",
+    "market": "Asian Handicap",
+    "side": "Away (+0.5)",
+    "odds": 1.53,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Away (+0.5)",
+   "odds": "1.5",
+   "sportyMarket": "Asian Handicap",
+   "sportySelection": "Away 0.5",
+   "line": 0.5
+  },
+  {
+   "pick": {
+    "home": "Jong AZ Alkmaar",
+    "away": "FC Den Bosch",
+    "league": "Eerste Divisie",
+    "kickoff": "2026-10-09T18:00:00Z",
+    "eventId": "sr:match:72044720",
+    "market": "Draw No Bet",
+    "side": "Home",
+    "odds": 1.52,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Home",
+   "odds": "1.52",
+   "sportyMarket": "Draw No Bet",
+   "sportySelection": "Home"
+  },
+  {
+   "pick": {
+    "home": "USM Annaba",
+    "away": "US Chaouia",
+    "league": "Ligue 2",
+    "kickoff": "2026-10-09T14:00:00Z",
+    "eventId": "sr:match:75237442",
+    "market": "Asian Handicap",
+    "side": "Home (-0.5)",
+    "odds": 1.93,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Home (-0.5)",
+   "odds": "1.88",
+   "sportyMarket": "Asian Handicap",
+   "sportySelection": "Home -0.5",
+   "line": -0.5
+  },
+  {
+   "pick": {
+    "home": "Umraniyespor",
+    "away": "Sariyer SK",
+    "league": "1. Lig",
+    "kickoff": "2026-10-09T17:00:00Z",
+    "eventId": "sr:match:72735798",
+    "market": "Asian Handicap",
+    "side": "Away (+0.5)",
+    "odds": 1.5,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Away (+0.5)",
+   "odds": "1.5",
+   "sportyMarket": "Asian Handicap",
+   "sportySelection": "Away 0.5",
+   "line": 0.5
+  },
+  {
+   "pick": {
+    "home": "AL Ittifaq",
+    "away": "Al-Dhaid",
+    "league": "First Division",
+    "kickoff": "2026-10-09T13:15:00Z",
+    "eventId": "sr:match:73062242",
+    "market": "Draw No Bet",
+    "side": "Away",
+    "odds": 1.59,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Away",
+   "odds": "1.68",
+   "sportyMarket": "Draw No Bet",
+   "sportySelection": "Away"
+  },
+  {
+   "pick": {
+    "home": "JSM Tiaret",
+    "away": "ASM Oran",
+    "league": "Ligue 2",
+    "kickoff": "2026-10-09T14:00:00Z",
+    "eventId": "sr:match:75238360",
+    "market": "Asian Handicap",
+    "side": "Away (+0.5)",
+    "odds": 1.58,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Away (+0.5)",
+   "odds": "1.58",
+   "sportyMarket": "Asian Handicap",
+   "sportySelection": "Away 0.5",
+   "line": 0.5
+  },
+  {
+   "pick": {
+    "home": "PFK Arsenal Tula",
+    "away": "Spartak Kostroma",
+    "league": "1. Liga",
+    "kickoff": "2026-10-09T16:30:00Z",
+    "eventId": "sr:match:72578348",
+    "market": "Asian Handicap",
+    "side": "Away (-0.5)",
+    "odds": 2.8,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Away (-0.5)",
+   "odds": "2.8",
+   "sportyMarket": "Asian Handicap",
+   "sportySelection": "Away -0.5",
+   "line": -0.5
+  },
+  {
+   "pick": {
+    "home": "Venda Nova FC MG",
+    "away": "Inter de Minais MG",
+    "league": "Mineiro, Segunda Divisao",
+    "kickoff": "2026-10-09T18:00:00Z",
+    "eventId": "sr:match:72654140",
+    "market": "1X2",
+    "side": "Home",
+    "odds": 1.71,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Home",
+   "odds": "1.73",
+   "sportyMarket": "1X2",
+   "sportySelection": "Home"
+  },
+  {
+   "pick": {
+    "home": "SC St. Veit",
+    "away": "Launsdorf",
+    "league": "Karntner Liga",
+    "kickoff": "2026-10-09T17:00:00Z",
+    "eventId": "sr:match:72562674",
+    "market": "1X2",
+    "side": "Home",
+    "odds": 1.75,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Home",
+   "odds": "1.68",
+   "sportyMarket": "1X2",
+   "sportySelection": "Home"
+  },
+  {
+   "pick": {
+    "home": "Magesi FC",
+    "away": "North West University",
+    "league": "Championship",
+    "kickoff": "2026-10-09T13:30:00Z",
+    "eventId": "sr:match:74058062",
+    "market": "Draw No Bet",
+    "side": "Home",
+    "odds": 1.23,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Home",
+   "odds": "1.23",
+   "sportyMarket": "Draw No Bet",
+   "sportySelection": "Home"
+  },
+  {
+   "pick": {
+    "home": "Rakow Czestochowa",
+    "away": "GKS Katowice",
+    "league": "Ekstraklasa",
+    "kickoff": "2026-10-09T18:30:00Z",
+    "eventId": "sr:match:72043190",
+    "market": "Draw No Bet",
+    "side": "Away",
+    "odds": 2.35,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Away",
+   "odds": "2.15",
+   "sportyMarket": "Draw No Bet",
+   "sportySelection": "Away"
+  },
+  {
+   "pick": {
+    "home": "Al-Gharraf SC",
+    "away": "AL Julan",
+    "league": "Stars League",
+    "kickoff": "2026-10-09T17:30:00Z",
+    "eventId": "sr:match:74203180",
+    "market": "Asian Handicap",
+    "side": "Away (+0.5)",
+    "odds": 1.49,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Away (+0.5)",
+   "odds": "1.49",
+   "sportyMarket": "Asian Handicap",
+   "sportySelection": "Away 0.5",
+   "line": 0.5
+  },
+  {
+   "pick": {
+    "home": "CF Villarreal C",
+    "away": "CD Bunol",
+    "league": "Tercera Federacion, Group 6",
+    "kickoff": "2026-10-09T16:30:00Z",
+    "eventId": "sr:match:73578892",
+    "market": "Draw No Bet",
+    "side": "Home",
+    "odds": 1.21,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Home",
+   "odds": "1.21",
+   "sportyMarket": "Draw No Bet",
+   "sportySelection": "Home"
+  },
+  {
+   "pick": {
+    "home": "Hapoel Acre FC",
+    "away": "Maccabi Bney Reine",
+    "league": "National League",
+    "kickoff": "2026-10-09T13:00:00Z",
+    "eventId": "sr:match:72284118",
+    "market": "Asian Handicap",
+    "side": "Away (-0.5)",
+    "odds": 1.42,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Away (-0.5)",
+   "odds": "1.42",
+   "sportyMarket": "Asian Handicap",
+   "sportySelection": "Away -0.5",
+   "line": -0.5
+  },
+  {
+   "pick": {
+    "home": "Jong Ajax Amsterdam",
+    "away": "VVV Venlo",
+    "league": "Eerste Divisie",
+    "kickoff": "2026-10-09T18:00:00Z",
+    "eventId": "sr:match:72044718",
+    "market": "1X2",
+    "side": "Away",
+    "odds": 2.15,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Away",
+   "odds": "2.2",
+   "sportyMarket": "1X2",
+   "sportySelection": "Away"
+  },
+  {
+   "pick": {
+    "home": "Deportivo Maldonado",
+    "away": "Liverpool Montevideo",
+    "league": "Primera Division",
+    "kickoff": "2026-10-09T23:00:00Z",
+    "eventId": "sr:match:75164458",
+    "market": "Draw No Bet",
+    "side": "Home",
+    "odds": 1.72,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Home",
+   "odds": "1.72",
+   "sportyMarket": "Draw No Bet",
+   "sportySelection": "Home"
+  },
+  {
+   "pick": {
+    "home": "SC Kriens",
+    "away": "FC Wil 1900",
+    "league": "Challenge League",
+    "kickoff": "2026-10-09T17:30:00Z",
+    "eventId": "sr:match:72176608",
+    "market": "Draw No Bet",
+    "side": "Home",
+    "odds": 1.89,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Home",
+   "odds": "1.89",
+   "sportyMarket": "Draw No Bet",
+   "sportySelection": "Home"
+  },
+  {
+   "pick": {
+    "home": "USV St. Anna am Aigen",
+    "away": "SV Lebring",
+    "league": "Steiermark, Landesliga",
+    "kickoff": "2026-10-09T17:00:00Z",
+    "eventId": "sr:match:72573064",
+    "market": "Draw No Bet",
+    "side": "Home",
+    "odds": 1.58,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Home",
+   "odds": "1.58",
+   "sportyMarket": "Draw No Bet",
+   "sportySelection": "Home"
+  },
+  {
+   "pick": {
+    "home": "SFC Etar Veliko Tarnovo",
+    "away": "FC Fratria Varna",
+    "league": "Vtora Liga",
+    "kickoff": "2026-10-09T17:00:00Z",
+    "eventId": "sr:match:72466554",
+    "market": "Draw No Bet",
+    "side": "Away",
+    "odds": 1.64,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Away",
+   "odds": "1.64",
+   "sportyMarket": "Draw No Bet",
+   "sportySelection": "Away"
+  },
+  {
+   "pick": {
+    "home": "Newington FC",
+    "away": "Ards FC",
+    "league": "Championship",
+    "kickoff": "2026-10-09T18:45:00Z",
+    "eventId": "sr:match:72346926",
+    "market": "Draw No Bet",
+    "side": "Home",
+    "odds": 1.42,
+    "stakePct": 0,
+    "confidence": 0,
+    "tier": "qualified"
+   },
+   "selectionLabel": "Home",
+   "odds": "1.45",
+   "sportyMarket": "Draw No Bet",
+   "sportySelection": "Home"
+  }
+ ],
+ "unmatched": [],
+ "bookedAt": "2026-10-09T12:01:28.778Z"
+}

@@ -93,4 +93,5 @@ export const SLATE_ENGINE_OWNED_KEYS = [
   "selectionV3Census",
   "strengthIndex",
   "calibrationFit",
+  "noBetFixtures",
 ] as const;

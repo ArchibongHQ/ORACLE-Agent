@@ -493,6 +493,8 @@ const AH_ABS_LINE_BY_DIGITS: Record<string, number> = {
   "25": 2.25,
   "3": 3,
   "35": 3.5,
+  // [2026-10-07] "250" = the 2.5 half line (x100; "25" is the 2.25 quarter line).
+  "250": 2.5,
 };
 
 /** [2026-10-03] True for a leg whose settlement can REFUND (push): DNB, the

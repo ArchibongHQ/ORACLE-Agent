@@ -1,0 +1,69 @@
+"""Shared fixtures: the frozen 10-09 sidecar derived once per session in each profile."""
+
+from __future__ import annotations
+
+import copy
+import json
+
+import pytest
+
+from tools.oracle_verify import method
+from tools.oracle_verify.data import REPO_ROOT, load_json_any, load_params
+
+EVID = REPO_ROOT / "docs" / "evidence" / "directive" / "2026-10-09"
+SIDECAR = EVID / "sportybet_sidecar_2026-10-09.json.gz"
+MYINDEP = EVID / "session_outputs" / "myindep.json"
+PARITY = REPO_ROOT / "docs" / "evidence" / "golden" / "2026-10-02" / "parity_cases.json"
+NOW = "2026-10-09T14:25:00Z"
+
+
+@pytest.fixture(scope="session")
+def P():
+    return load_params()
+
+
+@pytest.fixture(scope="session")
+def sidecar():
+    return load_json_any(SIDECAR)
+
+
+@pytest.fixture(scope="session")
+def myindep():
+    with open(MYINDEP, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+@pytest.fixture(scope="session")
+def ref_derived(sidecar, P):
+    return method.derive(sidecar, P, "reference", NOW)
+
+
+@pytest.fixture(scope="session")
+def norm_derived(sidecar, P):
+    return method.derive(sidecar, P, "normative", NOW)
+
+
+@pytest.fixture(scope="session")
+def norm_output(norm_derived, P):
+    return method.to_output(norm_derived, P, include_candidates=False)
+
+
+def myindep_slate(ref: dict, version: str) -> dict:
+    """myindep.json converted to the verifier's flat slate form (§12 per-pick fields)."""
+    picks = []
+    for o in ref["out"]:
+        b = o["best"]
+        if not b:
+            continue
+        picks.append({
+            "eventId": o["eid"], "home": o["home"], "away": o["away"], "cat": b["cat"], "side": b["side"],
+            "odds": b["odds"], "fair": b["fair"], "p": b["p"], "push": b["push"], "edge": b["edge"], "offset": b["off"],
+            "tier": o["tier"], "green": list(b["sup"]), "opposing": list(b["opp"]), "applicable": list(b["app"]),
+            "per_family": {n: {"p_debiased": v} for n, v in b["per"].items()},
+        })
+    return {"METHOD_VERSION": version, "NOW": NOW, "picks": picks}
+
+
+@pytest.fixture()
+def ref_slate(myindep, P):
+    return copy.deepcopy(myindep_slate(myindep, P["METHOD_VERSION"]))

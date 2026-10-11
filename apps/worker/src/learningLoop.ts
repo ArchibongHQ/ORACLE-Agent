@@ -1,0 +1,148 @@
+/** [2026-10-11 L16] Learning data loop — scheduling logic (spec §16.9-§16.10).
+ *
+ *  Two steps, both thin wrappers over the Python tools that own the work:
+ *   1. closing-odds capture (`tools/settlement/closing_odds.py`) — runs INSIDE the existing
+ *      5-min `closing-odds-sweep` tick (dailyAcquisition.ts `closingOddsSweepJob`), not as a
+ *      parallel cron. For every fixture in today's `method_<date>.json` kicking off in the next
+ *      20 min it records the live price of every scored candidate's booked outcome to
+ *      `.tmp/closing_odds/<date>.jsonl`. Flag: ORACLE_CLOSING_ODDS (default ON).
+ *   2. nightly learning (`LEARNING_LOOP_CRON`): `tools/settle_daily.py --method ... --learning`
+ *      for yesterday (and the day before, to pick up late results / closes) appends EVERY
+ *      analysed fixture's candidates to `.tmp/learning/outcomes.jsonl`, then
+ *      `python -m tools.settlement.fit_method_state` refits `contract/method_state.json`.
+ *      Flag: ORACLE_LEARNING_LOOP (default ON).
+ *
+ *  Dependency-free on purpose (no workerContext / storage imports) so the decisions are unit
+ *  testable; the real `runPython`, ROOT and PYTHON_BIN are injected by the caller. Every function
+ *  here fails soft: a missing file or a Python failure is logged and returns a status, it never
+ *  throws into the cron daemon. */
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
+/** Env flag names. */
+export const CLOSING_ODDS_FLAG = "ORACLE_CLOSING_ODDS";
+export const LEARNING_LOOP_FLAG = "ORACLE_LEARNING_LOOP";
+
+/** Nightly job, 10:20 WAT: after the 09:30 scrape has landed the sidecar whose
+ *  `recentMatchDetails` carry yesterday's final scores, and after resolve-yesterday (10:00). */
+export const LEARNING_LOOP_CRON = "20 10 * * *";
+export const LEARNING_LOOP_NAME = "learning-loop@10:20-WAT";
+
+/** Capture window (minutes before kickoff) — the Python default, kept explicit here. */
+export const CLOSING_WINDOW_MIN = 20;
+const TIMEOUT_MS = 10 * 60_000;
+
+type EnvLike = Record<string, string | undefined>;
+
+/** ON unless explicitly switched off ("off" | "false" | "0" | "no", case-insensitive). */
+export function flagEnabled(env: EnvLike, name: string): boolean {
+  const v = env[name]?.trim().toLowerCase();
+  return !(v === "off" || v === "false" || v === "0" || v === "no");
+}
+
+export const methodFilePath = (root: string, date: string): string =>
+  join(root, ".tmp", "oracle_engine", `method_${date}.json`);
+
+export interface PythonResult {
+  err: Error | null;
+  stdout: string;
+  stderr: string;
+}
+
+export interface LoopDeps {
+  root: string;
+  python: string;
+  env: EnvLike;
+  runPython: (
+    python: string,
+    script: string,
+    args: string[],
+    opts: { cwd: string; timeoutMs?: number }
+  ) => Promise<PythonResult>;
+  exists?: (path: string) => boolean;
+  log?: (line: string) => void;
+}
+
+export type ClosingCaptureStatus = "disabled" | "no-method" | "ok" | "failed";
+
+/** One closing-odds capture tick for `date` (the WAT board date). */
+export async function runMethodClosingCapture(
+  date: string,
+  deps: LoopDeps,
+  now: Date = new Date()
+): Promise<ClosingCaptureStatus> {
+  const log = deps.log ?? ((l: string) => process.stdout.write(l));
+  if (!flagEnabled(deps.env, CLOSING_ODDS_FLAG)) return "disabled";
+  const method = methodFilePath(deps.root, date);
+  if (!(deps.exists ?? existsSync)(method)) return "no-method";
+  const r = await deps.runPython(
+    deps.python,
+    join(deps.root, "tools", "settlement", "closing_odds.py"),
+    [
+      "--method",
+      method,
+      "--date",
+      date,
+      "--now",
+      now.toISOString(),
+      "--window-min",
+      String(CLOSING_WINDOW_MIN),
+    ],
+    { cwd: deps.root, timeoutMs: TIMEOUT_MS }
+  );
+  if (r.stderr) process.stderr.write(r.stderr);
+  if (r.err) {
+    log(`[closing-odds] method capture FAILED — ${r.err.message}\n`);
+    return "failed";
+  }
+  if (r.stdout.trim()) log(r.stdout.endsWith("\n") ? r.stdout : `${r.stdout}\n`);
+  return "ok";
+}
+
+export type LearningStatus = "disabled" | "ok" | "partial" | "failed";
+
+/** The nightly settle -> fit chain. `dates` are board dates (newest first), each settled
+ *  when its method file exists. The fit runs once, after the last settle. */
+export async function runLearningLoop(dates: string[], deps: LoopDeps): Promise<LearningStatus> {
+  const log = deps.log ?? ((l: string) => process.stdout.write(l));
+  if (!flagEnabled(deps.env, LEARNING_LOOP_FLAG)) return "disabled";
+  const exists = deps.exists ?? existsSync;
+  const sidecar = join(deps.root, ".tmp", "fixtures", "sportybet_today.json");
+  let settled = 0;
+  let failed = 0;
+  for (const date of dates) {
+    const method = methodFilePath(deps.root, date);
+    if (!exists(method)) {
+      log(`[learning] ${date}: no method file — skipped\n`);
+      continue;
+    }
+    const args = ["--method", method, "--date", date, "--learning", "--quiet"];
+    if (exists(sidecar)) args.push("--sidecar-results", sidecar);
+    const r = await deps.runPython(deps.python, join(deps.root, "tools", "settle_daily.py"), args, {
+      cwd: deps.root,
+      timeoutMs: TIMEOUT_MS,
+    });
+    if (r.stderr) process.stderr.write(r.stderr);
+    if (r.err) {
+      failed++;
+      log(`[learning] ${date}: settle FAILED — ${r.err.message}\n`);
+    } else {
+      settled++;
+      if (r.stdout.trim()) log(r.stdout.endsWith("\n") ? r.stdout : `${r.stdout}\n`);
+    }
+  }
+  // Fit even when only some days settled: it reads the whole dataset, not the new rows.
+  const fit = await deps.runPython(
+    deps.python,
+    join(deps.root, "tools", "settlement", "fit_method_state.py"),
+    [],
+    { cwd: deps.root, timeoutMs: TIMEOUT_MS }
+  );
+  if (fit.stderr) process.stderr.write(fit.stderr);
+  if (fit.err) {
+    log(`[learning] fit FAILED — ${fit.err.message}\n`);
+    return "failed";
+  }
+  if (fit.stdout.trim()) log(fit.stdout.endsWith("\n") ? fit.stdout : `${fit.stdout}\n`);
+  return failed > 0 && settled === 0 ? "failed" : failed > 0 ? "partial" : "ok";
+}

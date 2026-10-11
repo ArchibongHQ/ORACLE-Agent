@@ -1,7 +1,15 @@
 """[2026-10-04 P8] The one-engine orchestrator: sidecar + inputs file -> slate.
 
-    python -m tools.oracle_engine run --date D --inputs F --sidecar S --now ISO \\
-        --out DIR [--analyst on|off|replay] [--workers N]
+    python -m tools.oracle_engine run --date D [--inputs F] --sidecar S --now ISO \\
+        --out DIR [--analyst on|off|replay] [--workers N] [--profile normative|reference]
+
+[2026-10-09 W2] In directive mode (the default) the board is chosen by the
+ORACLE method (``directive_select.run_method``, docs/method/ORACLE_METHOD.md):
+the slate carries ``engineMeta.method`` (METHOD_VERSION, NOW, profile,
+calibration, de-bias offsets, census, slip memberships) and the full §12
+per-fixture records are written to ``DIR/method_{D}.json``. ``--profile
+reference`` is the §13.1 reproduction profile. ``--inputs`` is optional (an
+offline run uses defaults).
 
 **Plain English:** this is the glue that runs the whole Python engine end to
 end. It prices every fixture (legacy pricer), turns each priced market into a
@@ -46,10 +54,13 @@ from . import audit as audit_mod
 from . import calibrate as calibrate_mod
 from . import candidates as cand_mod
 from . import contract
+from . import directive_audit, directive_select
 from . import gates_policy
+from . import market_scorer
 from . import oracle_indep_run as legacy
 from . import report
 from . import selection
+from .directive import selection_mode
 from .shadow_fields import shadow_fields
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -118,12 +129,24 @@ def _base_fx(ev: dict, status: str) -> dict:
             "kickoffUtc": ev.get("kickoff_utc"), "status": status, "eligible": False}
 
 
-def analyze_one(ev: dict, now_iso: str, news_by_team: Optional[dict]) -> dict:
+def analyze_one(ev: dict, now_iso: str, news_by_team: Optional[dict],
+                league_baselines: Optional[dict] = None) -> dict:
     """Price + convert ONE fixture. Never raises: an engine error on one fixture
-    becomes an ``ENGINE_ERROR`` fixture row (counted, reported), not a crash."""
+    becomes an ``ENGINE_ERROR`` fixture row (counted, reported), not a crash.
+
+    ``league_baselines`` is ``inputs.lakeBaselines``, forwarded verbatim to
+    ``analyze_fixture``. [2026-10-07 WS2 review fix 1] It was previously dropped
+    on the floor here: ``analyze_fixture`` has read a ``league_baselines``
+    keyword since §2a, but this call site never passed it, so in a directive run
+    ``directive_model`` saw no baselines on ANY fixture and every league fell
+    through to the global prior -- ``muSource`` was unconditionally ``"global"``
+    and §4.1's per-league rate was dead in production while unit-tested. Defaults
+    to None so the pre-existing three-argument call sites are unchanged, and in
+    legacy mode it is never read at all (pinned by test).
+    """
     now = _parse_now(now_iso)
     try:
-        a = legacy.analyze_fixture(ev, now, keep_vetoed=True)
+        a = legacy.analyze_fixture(ev, now, keep_vetoed=True, league_baselines=league_baselines)
         if a is None:
             return {"fixture": _base_fx(ev, "BAD_KICKOFF"), "candidates": [], "census": None, "error": None}
         if a.get("status") != "ANALYZED":
@@ -163,14 +186,31 @@ _MEMO: dict[str, Any] = {}
 
 
 def analyze_all(events: list[dict], now_iso: str, news_by_team: Optional[dict], workers: int,
-                memo_key: Optional[str] = None) -> list[dict]:
-    """Results in sidecar order. The per-fixture stage is pure, so the last result
-    set is memoised in-process by (sidecar sha, now, news) - a CLI run is one
-    process, so this only speeds repeated in-process runs (tests)."""
+                memo_key: Optional[str] = None, league_baselines: Optional[dict] = None) -> list[dict]:
+    """Results in sidecar order. The per-fixture stage is pure for a given
+    ``ORACLE_LAMBDA_BASE``, so the last result set is memoised in-process by
+    (sidecar sha, now, news, lambda base) - a CLI run is one process, so this
+    only speeds repeated in-process runs (tests).
+
+    [2026-10-05 Phase 2] The lambda base joined the memo key because the memo's
+    own premise -- "the per-fixture stage is pure" -- stopped being true once
+    ``ORACLE_LAMBDA_BASE`` became an env input. Without it, two in-process runs
+    over the SAME sidecar with different flag values returned byte-identical
+    results, the second silently served from the first's cache. A CLI run sets
+    one flag per process so it never hit this; anything that replays both ways
+    in one process (an A/B harness, a test) would have concluded the flag does
+    nothing.
+
+    [2026-10-07 WS2 review fix 1] ``league_baselines`` joins the signature for
+    the same reason it is already in ``memo_key`` (``lake:`` segment, set by
+    the caller): it is now a real input to the per-fixture stage, so it must
+    reach every job AND the memo must already separate two runs that differ
+    only by it. It does -- ``run()`` builds the key from ``lake_sha``.
+    """
     if memo_key is not None and _MEMO.get("key") == memo_key:
         return _MEMO["value"]
     _cache_suspensions()
-    jobs = [(ev, now_iso, news_by_team) for ev in events]
+    jobs = [(ev, now_iso, news_by_team, league_baselines) for ev in events]
     if workers > 1 and len(jobs) > 1:
         with cf.ProcessPoolExecutor(max_workers=workers, initializer=_worker_init) as ex:
             out = list(ex.map(_analyze_star, jobs, chunksize=4))
@@ -190,6 +230,14 @@ def _enrich(slate_rows: list[dict], contract_rows: list[dict], ledger_n: int) ->
     out = []
     for r, c in zip(slate_rows, contract_rows):
         t = c.get("tally") or {}
+        m = c.get("method")
+        if m and not t.get("blocks"):
+            # [2026-10-10 W3] Directive-mode rows carry the method's per-source votes (Season,
+            # Recent5, xG(real), H2H, Table, Context) instead of an F1-F10 tally; stamp them so the
+            # TS harness V-1 re-count (C'/X' = +1/-1 votes) agrees with cPrime/xPrime.
+            t = {"claim": None, "c": len(m["green"]), "x": len(m["opposing"]),
+                 "blocks": [{"block": k, "vote": 1 if k in m["green"] else -1 if k in m["opposing"] else 0,
+                             "observed": None} for k in m["applicable"]]}
         r = {**r,
              "pickId": f"{r.get('eventId')}|{r.get('marketType')}",
              "tier": c.get("tier"),
@@ -285,26 +333,52 @@ def dumps(slate: dict) -> str:
     return json.dumps(slate, ensure_ascii=False, indent=1, allow_nan=False) + "\n"
 
 
+def _sidecar_book_price(ev: Optional[dict], book_as: Optional[dict]) -> Optional[float]:
+    """The sidecar's own decimal price of a ``book_as`` outcome: ``odds.allMarkets``
+    (name, specifier, outcome desc), else the ``ahLadder`` rung for a ``Handicap`` pick."""
+    if not ev or not book_as:
+        return None
+    name, spec, desc = book_as.get("market_name"), str(book_as.get("specifier") or ""), book_as.get("selection_desc")
+    odds = ev.get("odds") or {}
+    for m in odds.get("allMarkets") or []:
+        if m.get("name") == name and str(m.get("specifier") or "") == spec:
+            for o in m.get("outcomes") or []:
+                if o.get("desc") == desc:
+                    v = market_scorer.num(o.get("odds"))
+                    if v:
+                        return float(v)
+    if name == "Handicap" and spec.startswith("hcp="):
+        rung = market_scorer.ladder_rung(odds.get("ahLadder") or {}, spec[4:])
+        side = str(desc or "").split(" ")[0].lower()
+        v = market_scorer.num(rung.get(side))
+        if v:
+            return float(v)
+    return None
+
+
 # ── the run ───────────────────────────────────────────────────────────────────
 def run(date: str, inputs_path: Optional[str | Path], sidecar: Optional[str | Path], now: Optional[str],
         out_dir: str | Path, analyst: str = "off", call_fn: Optional[Callable] = None,
-        *, workers: Optional[int] = None, stdout=None, stderr=None) -> dict:
+        *, workers: Optional[int] = None, stdout=None, stderr=None, profile: str = "normative") -> dict:
     """In-process API. Returns {"slate", "path", "exit", "census"}; ``exit`` 0/2/3
     (4 is ``main``'s: an exception escaping here is a crash)."""
     stdout = stdout or sys.stdout
     stderr = stderr or sys.stderr
     try:
-        return _run(date, inputs_path, sidecar, now, out_dir, analyst, call_fn, workers, stdout)
+        return _run(date, inputs_path, sidecar, now, out_dir, analyst, call_fn, workers, stdout, profile)
     except EngineExit as ex:
         print(f"oracle_engine run: {ex}", file=stderr)
         return {"slate": None, "path": None, "exit": ex.code, "census": None}
 
 
-def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, workers, stdout) -> dict:
+def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, workers, stdout,
+         profile="normative") -> dict:
     if not isinstance(date, str) or not _DATE_RE.match(date):
         raise EngineExit(2, f"--date must be YYYY-MM-DD, got {date!r}")
     if analyst_mode not in ("on", "off", "replay"):
         raise EngineExit(2, f"--analyst must be on|off|replay, got {analyst_mode!r}")
+    if profile not in directive_select.PROFILES:
+        raise EngineExit(2, f"--profile must be one of {directive_select.PROFILES}, got {profile!r}")
     inputs, inputs_hash, warnings = load_inputs(inputs_path)
     sidecar = sidecar or inputs.get("sidecarPath")
     now = now or inputs.get("nowUtc")
@@ -315,6 +389,7 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
     now_dt = _parse_now(now)
     now_iso = now_dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
     events = load_sidecar(sidecar)
+    raw_events = events
     try:
         sidecar_sha = hashlib.sha256(Path(sidecar).read_bytes()).hexdigest()
     except OSError as err:
@@ -343,18 +418,26 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
     flags_key = "|".join(f"{k}={(os.environ.get(k) or '').strip().lower()}" for k in
                          ("ORACLE_LAMBDA_BASE", "ORACLE_CALIBRATION", "ORACLE_DIVERGENCE"))
     results = analyze_all(events, now_iso, news_by_team, workers,
-                          memo_key=f"{sidecar_sha}|{now_iso}|{news_sha}|lake:{lake_sha}|{flags_key}")
+                          memo_key=f"{sidecar_sha}|{now_iso}|{news_sha}|lake:{lake_sha}|{flags_key}",
+                          league_baselines=lake)
 
     # census + candidate pool
     census: dict[str, Any] = {"fixtures": len(events), "banned": 0, "byStatus": {}, "errors": [],
                               "entries": 0, "priced": 0, "unshippable": {}, "noPartner": 0, "duplicate": 0,
-                              "underLegs": 0, "pivotLegs": 0, "gated": {}}
+                              "underLegs": 0, "pivotLegs": 0, "gated": {},
+                              # [2026-10-07 WS3 §3d] Markets that reached the claim table and got
+                              # none, by reason (claims.UncomputableCensus). Rolled up by key like
+                              # `unshippable`/`gated`; `run.py` keeps the full counts and the report
+                              # prints the non-zero top ten.
+                              "uncomputable": {}, "uncomputableTotal": 0}
     fixtures: list[dict] = []
     pool: list[dict] = []
+    banned_fx: list[dict] = []   # [WS5] owner-banned fixtures still get a NO BET line
     for ev, res in zip(events, results):
         fx = res["fixture"]
         if fx["eventId"] in banned:
             census["banned"] += 1
+            banned_fx.append(fx)
             continue
         census["byStatus"][fx["status"]] = census["byStatus"].get(fx["status"], 0) + 1
         if res.get("error"):
@@ -373,12 +456,45 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
                 census["unshippable"][k] = census["unshippable"].get(k, 0) + v
             for k, v in (c.get("gated") or {}).items():
                 census["gated"][k] = census["gated"].get(k, 0) + v
+            # [2026-10-07 WS3 §3d] claims.py refusals (UNCOMPUTABLE_SIGNALS sources).
+            # Fixture-level dicts arrive pre-filtered to non-zero buckets, so an
+            # all-zero fixture contributes nothing and the run-level table stays
+            # sorted by frequency for the report's top-ten panel.
+            for k, v in (c.get("uncomputable") or {}).items():
+                census["uncomputable"][k] = census["uncomputable"].get(k, 0) + v
+            census["uncomputableTotal"] += int(c.get("uncomputableTotal") or 0)
     census["shippable"] = sum(1 for c in pool if not c["gate_reasons"] and not c["is_under"])
     census["unshippable"] = dict(sorted(census["unshippable"].items()))
     census["gated"] = dict(sorted(census["gated"].items(), key=lambda kv: (-kv[1], kv[0])))
+    census["uncomputable"] = dict(sorted(census["uncomputable"].items(), key=lambda kv: (-kv[1], kv[0])))
 
-    sel = selection.select_board(pool, ceiling=CEILING, max_per_league_family=MAX_PER_LEAGUE_FAMILY,
-                                 ledger_n=ledger_n)
+    # [2026-10-08 WS5] Mode dispatch (plan WS5 D7): default `directive`, an
+    # unrecognised ORACLE_SELECTION_MODE resolves to directive with a census
+    # warning (directive.selection_mode — never silently to legacy). Legacy
+    # reproduces the golden board byte-for-byte (plan §6 criterion 7).
+    mode, mode_warning = selection_mode()
+    census["selectionMode"] = mode
+    if mode_warning:
+        warnings.append(mode_warning)
+    method_res = None
+    if mode == "directive":
+        # [2026-10-09 W2] The ORACLE method decides the directive board from the
+        # RAW sidecar (slate-wide mu + calibration need every event). The legacy
+        # per-fixture analysis above still feeds the fixture cards / catalogue /
+        # divergence report, but none of its gates, tally thresholds or pivots
+        # choose a pick here.
+        method_res = directive_select.run_method(raw_events, now_dt, profile=profile, banned=banned)
+        # [2026-10-10 W3] Self-audit BEFORE the board is cut: a pick that fails an
+        # arithmetic/provenance check becomes NO BET AUDIT_FAIL(<check>) here.
+        aud_m = directive_audit.audit_method(method_res, raw_events, profile)
+        census["directiveAudit"] = {"checked": aud_m["checked"], "passed": aud_m["passed"],
+                                    "failed": len(aud_m["failed"]), "slipTrims": len(aud_m["slipTrims"])}
+        sel = directive_select.select_board(method_res)
+        census["noBetFixtures"] = len(sel.get("no_bet") or [])
+        census["method"] = {"profile": profile, **method_res["census"]}
+    else:
+        sel = selection.select_board(pool, ceiling=CEILING, max_per_league_family=MAX_PER_LEAGUE_FAMILY,
+                                     ledger_n=ledger_n)
     census["selection"] = dict(sorted(sel["census"].items()))
     # [Phase 5 R6] Slate sanity: cap-rate + direction-skew tripwires over the
     # board, EMITTED on the slate (previously computed nowhere — report.py said
@@ -396,13 +512,20 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
     # opposite of what the code does, which would have led a reader auditing
     # `sanityGates` to believe the numbers describe the shipped rows.
     sanity = gates_policy.slate_sanity(sel["rows"], capped)
-    kept, cut = gates_policy.tighten_skewed_board(sel["rows"], sanity)
-    if cut:
-        sel["dropped"].extend(cut)
-        sanity["notes"].append(
-            f"skew tighten: {len(cut)} {sanity['majoritySide']}-side row(s) below "
-            f"C>={gates_policy.SLATE_SKEW_TIGHTEN_C} withheld (never padded)")
-    sel["rows"] = kept
+    if mode == "legacy":
+        kept, cut = gates_policy.tighten_skewed_board(sel["rows"], sanity)
+        if cut:
+            sel["dropped"].extend(cut)
+            sanity["notes"].append(
+                f"skew tighten: {len(cut)} {sanity['majoritySide']}-side row(s) below "
+                f"C>={gates_policy.SLATE_SKEW_TIGHTEN_C} withheld (never padded)")
+        sel["rows"] = kept
+    else:
+        # [WS5 D6] skew-tighten is a TRIPWIRE, never a veto, in directive mode:
+        # `slate_sanity` still measures and flags the board above, but no row is
+        # cut here — rows die only at G1-G7, the four hard rules and the 39
+        # ceiling. (The legacy branch above is byte-for-byte untouched.)
+        pass
     slate_sanity = sanity
     fixtures_by_id = {fx["eventId"]: fx for fx in fixtures}
     money, supp = report.rows_from_selection(sel, fixtures_by_id)
@@ -443,6 +566,9 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
                                   now_utc=now_iso, inputs_hash=inputs_hash,
                                   analyst_status=ares["analystStatus"])
     slate["generatedAt"] = now_iso
+    if method_res is not None:
+        # [2026-10-10 W3] Every NO BET fixture, with its reason and closest market (directive mode only).
+        slate["noBetFixtures"] = directive_audit.no_bet_fixtures(method_res["records"])
     # [2026-10-05 C] The Mispricing Report over the BROAD priced pool (gated and
     # Under legs included). Deliberately broader than the TS caller, which feeds
     # per-fixture top candidates (analyzeFixture returns `candidates: top`, so the
@@ -483,6 +609,18 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
 
     # pre-ship audit: row-level fail-closed, infrastructure fail-open
     catalogue = {(fx["eventId"], mt): od for fx in fixtures for mt, od in (fx.get("catalogue") or {}).items()}
+    if method_res is not None:
+        # The audit traces each row's price against the SIDECAR's own price of the
+        # pick's booked outcome (book_as) -- never against the pick itself, which
+        # would make the price trace vacuous. An unfindable price leaves no entry,
+        # so the row fails closed (no_catalogue_price).
+        ev_by_id = {str(e.get("eventId")): e for e in raw_events}
+        for rec in method_res["records"]:
+            pk = rec.get("pick")
+            if pk and pk.get("contract_market_type"):
+                px = _sidecar_book_price(ev_by_id.get(str(rec["eventId"])), pk.get("book_as"))
+                if px is not None:
+                    catalogue[(rec["eventId"], pk["contract_market_type"])] = px
     slate, aud = audit_mod.audit_slate(slate, catalogue=catalogue, now_utc=now_iso)
     census["audit"] = {"status": aud.get("status"), "quarantined": len(aud.get("quarantined") or [])}
     warnings += list(aud.get("warnings") or [])
@@ -503,6 +641,13 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
                      "quarantined": aud.get("quarantined") or [], "warnings": aud.get("warnings") or []}
     meta["census"] = census
     meta["warnings"] = warnings
+    if method_res is not None:
+        # [2026-10-11 §16.9] METHOD_VERSION 2026-10-11.1 also stamps the learned-state sha256 (null when
+        # contract/method_state.json is absent), the per-class recalibration (a, b, source, n), the Benter
+        # (alpha, beta) of the EV gate and the §16 switches in force.
+        meta["method"] = {k: method_res.get(k) for k in ("METHOD_VERSION", "NOW", "profile", "league_mu_group",
+                                                         "calibration", "offsets", "recalibration", "benter",
+                                                         "method_state_sha256", "method", "census", "slips")}
     slate = _sanitize(slate)
 
     try:
@@ -524,6 +669,22 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
     except OSError:
         tmp.unlink(missing_ok=True)
         raise
+    if method_res is not None:
+        mpath = out / f"method_{date}.json"
+        mtmp = out / f".method_{date}.{os.getpid()}.tmp"
+        with open(mtmp, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(_sanitize(method_res), ensure_ascii=False, indent=1, allow_nan=False) + "\n")
+        os.replace(mtmp, mpath)
+        print(f"method: {method_res['METHOD_VERSION']} profile={profile} "
+              f"cal=(H={method_res['calibration']['H']}, rho={method_res['calibration']['rho']}, "
+              f"S={method_res['calibration']['S']}) census={json.dumps(method_res['census'], sort_keys=True)}",
+              file=stdout)
+        if method_res.get("recalibration"):
+            print("recalibration: " + "; ".join(
+                f"{k}=(a={v['a']:.4f}, b={v['b']:.4f}, {v['source']}, n={v['n']})"
+                for k, v in method_res["recalibration"].items())
+                + f" benter={method_res.get('benter')} method_state_sha256={method_res.get('method_state_sha256')}",
+                file=stdout)
     print(census_line(census), file=stdout)
     print(f"wrote {path}", file=stdout)
     return {"slate": slate, "path": path, "exit": 0, "census": census}
@@ -555,12 +716,19 @@ def census_line(c: dict) -> str:
     st = c.get("byStatus") or {}
     gated = c.get("gated") or {}
     top = ", ".join(f"{k}={v}" for k, v in list(gated.items())[:8])
+    # [2026-10-07 WS3 §3d] The report's top-ten uncomputable panel. The run-level
+    # dict arrives FREQUENCY-SORTED from the roll-up above, so the panel is a
+    # plain slice: re-sorting here could drift from the slate's engineMeta.census
+    # that the WS7 renderer reads the same first-ten from.
+    un = c.get("uncomputable") or {}
+    un_top = ", ".join(f"{k}={v}" for k, v in list(un.items())[:10])
     return (f"census: fixtures={c.get('fixtures')} analyzed={st.get('ANALYZED', 0)} banned={c.get('banned')} "
             f"errors={len(c.get('errors') or [])} entries={c.get('entries')} priced={c.get('priced')} "
             f"unshippable={sum((c.get('unshippable') or {}).values())} no_partner={c.get('noPartner')} "
             f"under={c.get('underLegs')} pivot={c.get('pivotLegs')} shippable={c.get('shippable')} "
             f"board={c.get('board')} money={c.get('money')} analyst={c.get('analyst', {}).get('status')} "
-            f"quarantined={c.get('audit', {}).get('quarantined')} vetoed_by[{top}]")
+            f"quarantined={c.get('audit', {}).get('quarantined')} vetoed_by[{top}] "
+            f"uncomputable={c.get('uncomputableTotal', 0)} uncomputable_top[{un_top}]")
 
 
 # ── CLI ───────────────────────────────────────────────────────────────────────
@@ -573,18 +741,20 @@ def main(argv: Optional[list[str]] = None) -> int:
     try:
         p = _Parser(prog="python -m tools.oracle_engine run", description=__doc__.split("\n\n")[0])
         p.add_argument("--date", required=True)
-        p.add_argument("--inputs", required=True)
+        p.add_argument("--inputs", default=None)
         p.add_argument("--sidecar", required=True)
         p.add_argument("--now", required=True)
         p.add_argument("--out", required=True)
         p.add_argument("--analyst", default="off", choices=("on", "off", "replay"))
         p.add_argument("--workers", type=int, default=None)
+        p.add_argument("--profile", default="normative", choices=directive_select.PROFILES)
         a = p.parse_args(argv)
     except EngineExit as ex:
         print(f"oracle_engine run: {ex}", file=sys.stderr)
         return 2
     try:
-        res = run(a.date, a.inputs, a.sidecar, a.now, a.out, analyst=a.analyst, workers=a.workers)
+        res = run(a.date, a.inputs, a.sidecar, a.now, a.out, analyst=a.analyst, workers=a.workers,
+                  profile=a.profile)
         return int(res["exit"])
     except Exception:  # noqa: BLE001 - exit 4 = unexpected crash, traceback for the operator
         traceback.print_exc(file=sys.stderr)

@@ -7,7 +7,6 @@ const mockParseList = vi.fn();
 const mockReadGoalsArtifact = vi.fn();
 const mockRunCommentBarInstruction = vi.fn();
 const mockLoadSportyBetIndex = vi.fn();
-const mockRunSlate = vi.fn();
 const mockLoadDisplay = vi.fn();
 
 vi.mock("@oracle/storage", () => ({ GBrainAdapter: class {} }));
@@ -24,7 +23,6 @@ vi.mock("@oracle/runtime", () => ({
   readGoalsArtifact: (...a: unknown[]) => mockReadGoalsArtifact(...a),
   runCommentBarInstruction: (...a: unknown[]) => mockRunCommentBarInstruction(...a),
   loadSportyBetIndex: (...a: unknown[]) => mockLoadSportyBetIndex(...a),
-  runOracleBetMarketSlate: (...a: unknown[]) => mockRunSlate(...a),
   loadDisplayCandidates: (...a: unknown[]) => mockLoadDisplay(...a),
   SPORT_TO_LEAGUE: { soccer_epl: "Premier League", soccer_spain_la_liga: "La Liga" },
   ORACLE_PRIORITY_LEAGUES: ["Championship"],
@@ -42,19 +40,8 @@ const deps = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  // Default: no shipped board -> run the (mocked) TS slate, as the real helper's fallback does.
-  mockLoadDisplay.mockImplementation(async (a: { tsRun: () => unknown }) => {
-    const slate = (await a.tsRun()) as { selectedTop39: Array<Record<string, unknown>> };
-    return {
-      source: "live-ts",
-      reason: "test",
-      candidates: slate.selectedTop39.map((c) => ({
-        ...c,
-        marketProb: c.bookProb,
-        reason: c.rationale,
-      })),
-    };
-  });
+  // Default: no shipped board and no python board yet -> the real helper returns zero picks.
+  mockLoadDisplay.mockResolvedValue({ source: "python-slate", reason: "test", candidates: [] });
   mockRunAnalysis.mockResolvedValue({
     reportHtml: "<html>REPORT</html>",
     reportPath: "/tmp/r.html",
@@ -105,17 +92,20 @@ describe("GET routes", () => {
     mockLoadSportyBetIndex.mockResolvedValue(null);
     const r = await handleRequest("GET", "/picks/2026-06-20", "", "", deps);
     expect(r.status).toBe(404);
-    expect(mockRunSlate).not.toHaveBeenCalled();
+    expect(mockLoadDisplay).not.toHaveBeenCalled();
   });
 
   it("GET /picks/<date> with fixtures → renders the Top-39 table", async () => {
     mockLoadSportyBetIndex.mockResolvedValue({
       events: [{ home: "Arsenal", away: "Chelsea", league: "Premier League" }],
     });
-    // [2026-08-25 engine-consolidation, M8] /picks consumes THE SINGLE ENGINE
-    // slate — mock runOracleBetMarketSlate, not the retired rank path.
-    mockRunSlate.mockReturnValue({
-      selectedTop39: [
+    // [2026-10-11 W5b D20a] /picks has no TS engine behind it any more: with no
+    // shipped board it shows the PYTHON board (verifier verdicts applied) that
+    // loadDisplayCandidates reads from disk.
+    mockLoadDisplay.mockResolvedValue({
+      source: "python-slate",
+      reason: "test",
+      candidates: [
         {
           home: "Arsenal",
           away: "Chelsea",
@@ -124,14 +114,14 @@ describe("GET routes", () => {
           market: "Home Win",
           bookOdds: 1.85,
           modelProb: 0.6,
-          bookProb: 0.54,
+          marketProb: 0.54,
           ev: 0.11,
           edge: 0.06,
           flagCount: 2,
           flags: ["Goal Machine"],
           dqs: 80,
           consensus: 3,
-          rationale: "Home Win @ 1.85",
+          reason: "Home Win @ 1.85",
         },
       ],
     });
@@ -140,12 +130,17 @@ describe("GET routes", () => {
     expect(r.body).toMatch(/Top-39 Value Picks/);
     expect(r.body).toMatch(/Arsenal vs Chelsea/);
     expect(mockLoadSportyBetIndex).toHaveBeenCalledWith("2026-06-20");
-    expect(mockRunSlate).toHaveBeenCalledOnce();
+    expect(mockLoadDisplay).toHaveBeenCalledOnce();
+    // the call carries no TS-engine callback
+    expect(mockLoadDisplay.mock.calls[0]?.[0]).toEqual({
+      root: process.cwd(),
+      date: "2026-06-20",
+    });
   });
 });
 
 describe("GET /picks/ shipped board", () => {
-  it("renders the shipped rows and never runs the TS engine", async () => {
+  it("renders the shipped rows", async () => {
     mockLoadSportyBetIndex.mockResolvedValue({ events: [{ home: "x", away: "y" }] });
     mockLoadDisplay.mockResolvedValue({
       source: "artifact",
@@ -173,7 +168,6 @@ describe("GET /picks/ shipped board", () => {
     const r = await handleRequest("GET", "/picks/2026-06-20", "", "", deps);
     expect(r.status).toBe(200);
     expect(r.body).toMatch(/Shipped FC vs Board United/);
-    expect(mockRunSlate).not.toHaveBeenCalled();
   });
 });
 

@@ -2023,10 +2023,29 @@ def _parse_standings(tables_data: dict, home_id: Optional[int], away_id: Optiona
     lossTotal/goalDiffTotal confirmed live-present in the same row already
     being read for pos/points/played/gf/ga (2026-07-20) — previously fetched
     but discarded.
+
+    [2026-10-07 WS2 review fix 2] `tableSize`, from the table's own `totalrows`.
+    The two per-team rows carry no league-table size, so "bottom 3" was
+    undecidable downstream and §4.1's relegation half of the motivation rule
+    could not be evaluated without inventing one — and an invented 20 would
+    misprice 8th place in a ten-team league as a relegation fight.
+
+    WHY `totalrows` AND NOT `len(tablerows)`: the two disagree, and the payload
+    says which is right. A live 2026-10-07 capture of a World Cup group table
+    reports `totalrows: 4` with only 2 `tablerows` in the page (the group is
+    still being paginated), while a Premier League table reports
+    `totalrows: 20` with 20 rows. `len()` would report a 2-team league for that
+    group — under which "bottom 3" is every team, i.e. the rule would fire on
+    all of them. `totalrows` is the table's own declared size.
+
+    Emitted ONLY when the payload carries it (see the omit-rather-than-null
+    convention above): `tableSize` is absent on a table that does not expose it,
+    and the consumer skips the bottom-3 half rather than guessing.
     """
     if not tables_data:
         return None
-    rows = (tables_data.get("tables") or [{}])[0].get("tablerows", [])
+    table = (tables_data.get("tables") or [{}])[0]
+    rows = table.get("tablerows", [])
     result: dict[str, Optional[dict]] = {}
     for row in rows:
         tid = (row.get("team") or {}).get("_id")
@@ -2057,7 +2076,15 @@ def _parse_standings(tables_data: dict, home_id: Optional[int], away_id: Optiona
             result[label] = entry
         if len(result) == 2:
             break
-    return result or None
+    if not result:
+        return None
+    # Table-level, not row-level, so it is stamped on the standings object
+    # itself rather than duplicated into both sides. Emitted only when the
+    # upstream table declares a usable size; there is deliberately no default.
+    size = table.get("totalrows")
+    if isinstance(size, (int, float)) and not isinstance(size, bool) and size >= 2:
+        result["tableSize"] = int(size)
+    return result
 
 
 # [2026-10-03 A1] stats_season_goals sums a goals-by-MINUTE breakdown, i.e. only

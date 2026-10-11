@@ -19,6 +19,16 @@ from . import oracle_indep_model as M
 from . import report
 
 
+@pytest.fixture(autouse=True)
+def _legacy_mode(monkeypatch):
+    """[2026-10-08 WS5 §7 item 5] Board-quality expectations written against the
+    legacy pipeline — pinned to ORACLE_SELECTION_MODE=legacy (plus the
+    import-time `candidates._MODE` cache); never deleted, never re-tuned."""
+    monkeypatch.setenv("ORACLE_SELECTION_MODE", "legacy")
+    from . import candidates as _cand
+    monkeypatch.setattr(_cand, "_MODE", ("legacy",))
+
+
 # ── (1) line-aware goals votes ───────────────────────────────────────────────
 GRID = [x / 4 for x in range(2, 19)]   # 0.5 .. 4.5 in quarter steps
 
@@ -390,8 +400,9 @@ def test_run_hands_the_lake_baselines_to_the_analysis(tmp_path, monkeypatch):
     class Stop(Exception):
         pass
 
-    def fake(events, now_iso, news, workers, memo_key=None):
+    def fake(events, now_iso, news, workers, memo_key=None, league_baselines=None):
         seen["events"], seen["key"] = events, memo_key
+        seen["baselines"] = league_baselines
         raise Stop
 
     monkeypatch.setattr(R, "analyze_all", fake)
@@ -404,3 +415,9 @@ def test_run_hands_the_lake_baselines_to_the_analysis(tmp_path, monkeypatch):
     assert champ and all(e["leagueGoalsMu"] == 2.507 for e in champ)
     assert all("leagueGoalsMu" not in e for e in seen["events"] if e.get("league") != "Championship")
     assert "lake" in seen["key"]          # a different baseline is a different memo entry
+    # [2026-10-07 WS2 review fix 1] The baselines are not only stamped onto events
+    # (`leagueGoalsMu`, for the goals votes); the SAME dict is now forwarded to the
+    # analysis stage, which is what §4.1's per-league lambda rate reads. Without
+    # this the directive model saw no baselines in production and `muSource` was
+    # unconditionally "global".
+    assert seen["baselines"] == {"Championship": 2.507}

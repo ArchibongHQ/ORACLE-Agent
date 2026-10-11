@@ -1,0 +1,379 @@
+"""[2026-10-11 W7] Directive-mode (green-flag-first) boards -> settlement legs.
+
+WHAT THIS IS
+------------
+`python -m tools.oracle_engine run` in directive mode writes `method_<date>.json`
+beside `slate_<date>.json` (spec `docs/method/ORACLE_METHOD.md` §12). The old
+settlement path (`settle_daily.collect_legs`) reads the *slate* board and cannot
+see what makes a directive pick learnable: the green / opposing / applicable
+source-family lists, the per-family probabilities, the fair price the edge is
+measured against, the slate calibration and the de-bias offset. This module reads
+the METHOD file and turns it into plain "leg specs" (dicts) that
+`settle_daily.py` wraps into its own `Leg` objects, so there is exactly one
+grader (`grading.py`) and one result reader and this module owns only the
+translation.
+
+THREE THINGS THAT ARE EASY TO GET WRONG (each has a test)
+---------------------------------------------------------
+1. **A Goals-slip leg is not always the fixture's board pick.** Spec §10.3 picks,
+   per fixture, the best class-G candidate by `K_m`, which can be a different
+   market from the fixture's board pick. Slip legs are therefore resolved from the
+   envelope's `slips` lists by `(eventId, type_key)` against the pick FIRST and the
+   record's `candidates` SECOND. A leg that resolves in neither makes the slip
+   unsettled (a reason, never a guess).
+2. **`match_result` does not say which side.** The contract type is shared by
+   Home and Away (`match_result_draw` is the Draw). The grader speaks `home` /
+   `away` / `draw`, so the side is read off the pick's own `side` text and an
+   unreadable side is refused rather than defaulted to Home.
+3. **An AH sign mismatch inverts a settlement.** When the pick carries its
+   `ah {handicap, side}` it is cross-checked against what the grader parses out
+   of the contract type; a disagreement is refused with a reason.
+
+Pure functions only: no file or network access beyond `load_method`.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, Optional
+
+from tools.settlement import grading
+
+#: The five directive slips (spec §10), in the order they are reported.
+METHOD_SLIP_KINDS: tuple[str, ...] = ("BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL")
+
+#: Short names for the one-line caption.
+SLIP_LABELS: dict[str, str] = {
+    "BANKERS": "Bankers",
+    "GOALS": "Goals",
+    "GOALRICH": "Goal-rich",
+    "ACCA39": "39-acca",
+    "FULL": "Full",
+}
+
+#: The slip whose members ARE the delivered board (spec §10.5: 39 legs max).
+BOARD_SLIP_KIND = "ACCA39"
+
+TIERS: tuple[str, ...] = ("STRONG", "SUPPORTED")
+
+#: The six data-source families whose votes the panel scores (spec §3).
+SOURCE_FAMILIES: tuple[str, ...] = ("Season", "Recent5", "xG(real)", "H2H", "Table", "Context")
+
+
+def load_method(path: Path) -> dict:
+    with Path(path).open(encoding="utf-8") as fh:
+        doc = json.load(fh)
+    if not isinstance(doc, dict) or not isinstance(doc.get("records"), list):
+        raise ValueError(f"{path}: not a method file (no `records` array)")
+    return doc
+
+
+def board_date(method: dict, path: Optional[Path] = None) -> Optional[str]:
+    """The board date: `method_YYYY-MM-DD.json` file name first, else NOW's date."""
+    if path is not None:
+        stem = Path(path).stem
+        tail = stem.rsplit("_", 1)[-1]
+        if len(tail) == 10 and tail[4] == "-" and tail[7] == "-":
+            return tail
+    now = str(method.get("NOW") or "")
+    return now[:10] if len(now) >= 10 else None
+
+
+def _num(v: Any) -> Optional[float]:
+    if isinstance(v, bool) or v is None:
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if f == f and abs(f) != float("inf") else None
+
+
+def grading_type(
+    contract_type: Any, side: Any = None, ah: Any = None
+) -> tuple[Optional[str], Optional[str]]:
+    """`(grader market type, None)` or `(None, reason)`.
+
+    Everything except `match_result*` and the AH family already speaks the
+    grader's vocabulary and passes straight through.
+    """
+    ct = str(contract_type or "").strip().lower()
+    if not ct:
+        return None, "pick carries no contract_market_type - nothing to grade"
+    if ct == "match_result_draw":
+        return "draw", None
+    if ct == "match_result":
+        s = str(side or "").strip().lower()
+        if s in ("home", "1"):
+            return "home", None
+        if s in ("away", "2"):
+            return "away", None
+        return None, f"match_result with unreadable side {side!r} - refusing to guess Home/Away"
+    if ct in ("home_either_half", "away_either_half"):
+        # Spec §4.3: wins if the side outscores the opponent in EITHER half. The
+        # legacy `*_either_half` grader ("led at HT or FT") mis-grades it - see
+        # grading.WIN_EITHER_HALF_TYPES.
+        return "weh_" + ct.split("_", 1)[0], None
+    if ct.startswith("ah_") and isinstance(ah, dict):
+        parsed = grading.parse_ah_line(ct)
+        hc, sd = _num(ah.get("handicap")), str(ah.get("side") or "").lower()
+        if parsed is None:
+            return None, f"unparseable AH contract type {ct!r}"
+        if hc is None or sd not in ("home", "away") or abs(parsed[0] - hc) > 1e-9 or parsed[1] != sd:
+            return None, (
+                f"AH sign/side mismatch: contract {ct!r} parses as {parsed[1]} {parsed[0]:+g} "
+                f"but the pick says {sd} {hc} - refusing to grade"
+            )
+    return ct, None
+
+
+def _compact_families(per_family: Any) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    for name, v in (per_family or {}).items():
+        if isinstance(v, dict):
+            out[name] = {
+                "p_raw": _num(v.get("p_raw")),
+                "p_debiased": _num(v.get("p_debiased")),
+                "vote": v.get("vote"),
+            }
+    return out
+
+
+def _cal(record: dict, method: dict) -> dict:
+    c = record.get("calibration") or method.get("calibration") or {}
+    return {"H": _num(c.get("H")), "rho": _num(c.get("rho")), "S": _num(c.get("S"))}
+
+
+def leg_spec(record: dict, cand: dict, tier: Optional[str], method: dict) -> dict:
+    """One settleable leg from a record + (its pick | one of its candidates)."""
+    ah = cand.get("ah") if isinstance(cand.get("ah"), dict) else None
+    gtype, err = grading_type(cand.get("contract_market_type"), cand.get("side"), ah)
+    pivot = cand.get("pivot") if isinstance(cand.get("pivot"), dict) else None
+    green = list(cand.get("green") or [])
+    cal = _cal(record, method)
+    dq = record.get("dq") or {}
+    labels = record.get("labels") or {}
+    return {
+        "key": f"{record.get('eventId')}|{cand.get('type_key')}",
+        "event_id": record.get("eventId"),
+        "home": str(record.get("home") or ""),
+        "away": str(record.get("away") or ""),
+        "league": record.get("league"),
+        "kickoff_utc": record.get("kickoff_utc"),
+        "market": str(cand.get("type_key") or ""),
+        "market_type": gtype or str(cand.get("contract_market_type") or ""),
+        "grade_error": err,
+        "odds": _num(cand.get("odds")),
+        "p": _num(cand.get("p")),
+        "fair": _num(cand.get("fair")),
+        "ev": _num(cand.get("ev")),
+        "corr": len(green),
+        "line": _num(ah.get("handicap")) if ah else None,
+        "pivoted_from": (str(pivot.get("from_type_key")) if pivot and pivot.get("from_type_key") else None),
+        "row_extra": {
+            "method_version": method.get("METHOD_VERSION") or record.get("method_version"),
+            "tier": tier,
+            "green": green,
+            "opposing": list(cand.get("opposing") or []),
+            "applicable": list(cand.get("applicable") or []),
+            "per_family": _compact_families(cand.get("per_family")),
+            "p": _num(cand.get("p")),
+            "p_raw": _num(cand.get("p_raw")),
+            "fair": _num(cand.get("fair")),
+            "fair_method": cand.get("fair_method"),
+            "edge": _num(cand.get("edge")),
+            "push": _num(cand.get("push")),
+            "share": _num(cand.get("share")),
+            "offset": _num(cand.get("offset")),
+            "calibration": cal,
+            "pivot": pivot,
+            "type_key": cand.get("type_key"),
+            "contract_market_type": cand.get("contract_market_type"),
+            "dq_score": _num(dq.get("score")),
+            "goal_rich": bool(labels.get("goal_rich")),
+        },
+    }
+
+
+def _booked_tickets(booking: Any) -> dict[str, dict]:
+    """`{KIND: {code, legs: [leg dict], total_odds}}` from a `booking_<date>.json`.
+
+    Accepts the producer's shape (`packages/runtime/src/top39Pipeline.ts`
+    `directiveBookingArtifact`: `tickets: [{kind, code, totalOdds, legs: [{eventId, bookAs, odds,
+    ...}]}]` plus `codes: {KIND: {code, ...}}`), the older `{codes: {KIND: code}, slips: {KIND: {code,
+    legs, dropped}}}` shape, and a flat top-level `legs` list carrying `slip`. A kind with no code is
+    returned with `code: None` (nothing was bet)."""
+    out: dict[str, dict] = {}
+    if not isinstance(booking, dict):
+        return out
+
+    def code_of(v: Any) -> Optional[str]:
+        if isinstance(v, dict):
+            v = v.get("code")
+        return str(v) if isinstance(v, (str, int)) and str(v).strip() else None
+
+    codes = booking.get("codes") if isinstance(booking.get("codes"), dict) else {}
+    for t in booking.get("tickets") or []:
+        if isinstance(t, dict) and t.get("kind"):
+            out[str(t["kind"])] = {
+                "code": code_of(t), "legs": [x for x in t.get("legs") or [] if isinstance(x, dict)],
+                "total_odds": _num(t.get("totalOdds")),
+            }
+    sl = booking.get("slips") if isinstance(booking.get("slips"), dict) else {}
+    for kind, t in sl.items():
+        if kind in out or not isinstance(t, dict):
+            continue
+        out[str(kind)] = {
+            "code": code_of(t) or code_of(codes.get(kind)),
+            "legs": [x for x in t.get("legs") or [] if isinstance(x, dict)],
+            "total_odds": _num(t.get("totalOdds")),
+        }
+    flat = [x for x in booking.get("legs") or [] if isinstance(x, dict)]
+    for kind, c in codes.items():
+        if kind in out:
+            continue
+        out[str(kind)] = {
+            "code": code_of(c),
+            "legs": [x for x in flat if x.get("slip") == kind],
+            "total_odds": _num(c.get("totalOdds")) if isinstance(c, dict) else None,
+        }
+    return out
+
+
+def _booked_type_key(leg: dict, rec: Optional[dict]) -> Optional[str]:
+    """The method `type_key` of a booked leg: its own `type_key`, else the record's pick/candidate whose
+    `book_as` equals the leg's `bookAs` (market_name, specifier, selection_desc)."""
+    if leg.get("type_key"):
+        return str(leg["type_key"])
+    ba = leg.get("bookAs") or leg.get("book_as")
+    if not isinstance(ba, dict) or rec is None:
+        return None
+    want = (ba.get("market_name"), str(ba.get("specifier") or ""), ba.get("selection_desc"))
+    for c in [rec.get("pick"), *(rec.get("candidates") or [])]:
+        b = c.get("book_as") if isinstance(c, dict) else None
+        if isinstance(b, dict) and (
+            b.get("market_name"), str(b.get("specifier") or ""), b.get("selection_desc")
+        ) == want:
+            return c.get("type_key")
+    return None
+
+
+def collect_method_legs(method: dict, booking: Any = None) -> tuple[list[dict], list[dict]]:
+    """`(leg specs, slips)` for the whole directive board and all slips.
+
+    Specs: every PICK record's pick (the delivered picks) plus any slip leg that is
+    NOT a pick (a Goals-slip alternative market), each exactly once. `slips`:
+    `[{kind, label, legs: [spec keys], dropped, combined_odds, known_kind}]` in
+    `METHOD_SLIP_KINDS` order, unknown kinds after.
+    """
+    records = {r.get("eventId"): r for r in method.get("records") or [] if isinstance(r, dict)}
+    envelope = method.get("slips") if isinstance(method.get("slips"), dict) else {}
+
+    specs: dict[str, dict] = {}
+    order: list[str] = []
+    for r in records.values():
+        pick = r.get("pick")
+        if r.get("status") == "NO_BET" or not isinstance(pick, dict):
+            continue
+        s = leg_spec(r, pick, pick.get("tier"), method)
+        s["row_extra"]["is_pick"] = True
+        specs[s["key"]] = s
+        order.append(s["key"])
+
+    # Board = the ACCA39 members; with no ACCA39 in the file, every pick is "board".
+    acca = envelope.get(BOARD_SLIP_KIND)
+    board_keys = (
+        {f"{e.get('eventId')}|{e.get('type_key')}" for e in acca if isinstance(e, dict)}
+        if isinstance(acca, list)
+        else set(order)
+    )
+
+    slips: list[dict] = []
+    kinds = [k for k in METHOD_SLIP_KINDS if k in envelope] + [
+        k for k in envelope if k not in METHOD_SLIP_KINDS
+    ]
+    membership: dict[str, list[str]] = {}
+    tickets = _booked_tickets(booking)
+    for kind in kinds:
+        members: list[str] = []
+        dropped = 0
+        odds_product: Optional[float] = 1.0
+        # Settle what was ACTUALLY BET: booking drops/refills legs after the method cut the slip, so the
+        # booked ticket (when it has a code and legs) replaces the method's pre-booking membership.
+        tk = tickets.get(kind)
+        booked = bool(tk and tk["code"] and tk["legs"])
+        method_keys = [f"{e.get('eventId')}|{e.get('type_key')}" for e in envelope.get(kind) or []
+                       if isinstance(e, dict)]
+        leg_odds_override: dict[str, float] = {}
+        if booked:
+            entries = []
+            for bl in tk["legs"]:
+                eid = bl.get("eventId")
+                entries.append({"eventId": eid, "type_key": _booked_type_key(bl, records.get(eid)),
+                                "tier": bl.get("tier"), "odds": _num(bl.get("odds"))})
+        else:
+            entries = envelope.get(kind) or []
+        for e in entries:
+            if not isinstance(e, dict):
+                continue
+            key = f"{e.get('eventId')}|{e.get('type_key')}"
+            rec = records.get(e.get("eventId"))
+            if key not in specs:
+                cand = None
+                if rec is not None:
+                    cand = next(
+                        (c for c in rec.get("candidates") or [] if c.get("type_key") == e.get("type_key")),
+                        None,
+                    )
+                if cand is not None:
+                    s = leg_spec(rec, cand, e.get("tier"), method)
+                else:
+                    s = {
+                        "key": key, "event_id": e.get("eventId"), "home": "", "away": "",
+                        "league": None, "kickoff_utc": None, "market": str(e.get("type_key") or ""),
+                        "market_type": "", "odds": _num(e.get("odds")), "p": None, "fair": None,
+                        "ev": None, "corr": 0, "line": None, "pivoted_from": None,
+                        "grade_error": (
+                            f"slip leg {key!r} is in neither the record's pick nor its candidates"
+                        ),
+                        "row_extra": {"method_version": method.get("METHOD_VERSION"),
+                                      "tier": e.get("tier")},
+                    }
+                s["row_extra"]["is_pick"] = False     # a slip-only alternative: never a delivered single
+                specs[key] = s
+                order.append(key)
+            # Spec §10.7.5: a leg dropped at booking is dropped from THAT slip only.
+            drops = (((rec or {}).get("pick") or {}).get("booking") or {}).get("dropped_from") or []
+            if not booked and any(isinstance(d, dict) and d.get("slip") == kind for d in drops):
+                dropped += 1
+                continue
+            members.append(key)
+            if booked and _num(e.get("odds")):
+                leg_odds_override[key] = _num(e.get("odds"))
+            leg_odds = leg_odds_override.get(key) or specs[key].get("odds")
+            odds_product = None if (odds_product is None or leg_odds is None) else odds_product * leg_odds
+            membership.setdefault(key, []).append(kind)
+        if booked:
+            dropped = len([k for k in method_keys if k not in members])
+        entry = {
+            "kind": kind,
+            "label": SLIP_LABELS.get(kind, kind),
+            "legs": members,
+            "dropped": dropped,
+            "combined_odds": round(odds_product, 4) if (odds_product is not None and members) else None,
+            "known_kind": kind in METHOD_SLIP_KINDS,
+            "booked": booked,
+        }
+        if booked:
+            entry["booking_code"] = tk["code"]
+            entry["leg_odds"] = leg_odds_override
+        slips.append(entry)
+
+    out: list[dict] = []
+    for key in order:
+        s = specs[key]
+        s["slips"] = [k for k in kinds if k in membership.get(key, [])]
+        s["on_board"] = key in board_keys
+        s["row_extra"]["slips"] = list(s["slips"])
+        out.append(s)
+    return out, slips

@@ -1,0 +1,1369 @@
+"""Independent re-derivation of the ORACLE method (spec §2–§10).
+
+Written from docs/method/ORACLE_METHOD.md and contract/method_params.json only.
+Every constant is read from params; operation order follows the spec where it
+says the order matters (q3 before offset, H outer / ρ / S inner, strict '<').
+"""
+
+from __future__ import annotations
+
+import math
+import re
+import unicodedata
+
+import numpy as np
+
+from . import grid as gr
+from .data import (
+    ladder_keys, ladder_lookup, ladder_of, load_method_state, market_index, num, odds_num, parse_iso, resolve_profile,
+)
+from .devig import fair_sum2, fair_three_way, fair_two_way, shin_book, shin_two_way
+
+FAMILY_ORDER = ("Season", "Recent5", "xG(real)", "H2H", "Table", "Context")
+CLASS_FAMILIES = {
+    "G": ("Season", "Recent5", "xG(real)", "H2H"),
+    "R": FAMILY_ORDER,
+}
+DC_TRIO = ("Home or Draw", "Home or Away", "Draw or Away")
+# §16.5: DC selection -> the two 1X2 outcomes it covers; DC market -> its 1X2 book.
+DC_PARTS = {"Home or Draw": ("Home", "Draw"), "Home or Away": ("Home", "Away"), "Draw or Away": ("Draw", "Away")}
+DC_BOOK = {"Double Chance": "1X2", "2nd Half - Double Chance": "2nd Half - 1X2"}
+# §16.4 recalibration class "H" (half-time / 2nd-half markets): every universe row
+# whose settlement reads a half grid (§4.3: Win Either Half, Both Halves Under, 2nd Half 1X2 / DC).
+HALF_ROW_IDS = frozenset({"weh_h", "weh_a", "bhu15_no", "sh_d", "shdc_12", "shdc_1x", "shdc_x2"})
+
+CENSUS_KEYS = ("BETTING_CLOSED", "INSUFFICIENT_DATA", "STRONG", "SUPPORTED", "NO_BET")
+
+
+def q3(x: float) -> float:
+    """§6.5 numpy round(x, 3): round-half-even of the double product x·1000."""
+    return round(x * 1000) / 1000
+
+
+def shrink(r, n, m, k):
+    return (r * n + m * k) / (n + k)
+
+
+def fmt_h(x: float) -> str:
+    """§4.4 display: '0' for 0, '+%g' for x > 0, '%g' for x < 0."""
+    if x == 0:
+        return "0"
+    if x > 0:
+        return "+" + ("%g" % x)
+    return "%g" % x
+
+
+# ---------------------------------------------------------------------------
+# Universe (§4.8)
+# ---------------------------------------------------------------------------
+
+def _two(name, spec, sel, partner, gb=None):
+    return {"kind": "two", "name": name, "spec": spec, "sel": sel, "partner": partner, "gb": gb}
+
+
+def _three(name, spec, sel):
+    return {"kind": "three", "name": name, "spec": spec, "sel": sel}
+
+
+def _sum2(name, spec, sel):
+    return {"kind": "sum2", "name": name, "spec": spec, "sel": sel}
+
+
+def _ou_over(L):
+    return lambda g: gr.total_over(g["G"], L)
+
+
+def _ou_under(L):
+    return lambda g: gr.total_under(g["G"], L)
+
+
+def _lspec(L):
+    return "total=" + ("%g" % L)
+
+
+def _row(cid, cat, side, cls, price, ev, rate=None, restricted=False, bind=None):
+    return {"id": cid, "cat": cat, "side": side, "cls": cls, "price": price, "ev": ev,
+            "rate": rate, "restricted": restricted, "bind": bind}
+
+
+def base_rows(extra: bool) -> list:
+    """Rows 1–18 in reference order; rows 19–30 when `extra` (normative)."""
+    gb15 = ("Goal Bounds", "", "2-5+", "0-1") if extra else None
+    gb25 = ("Goal Bounds", "", "3-5+", "0-2") if extra else None
+    rows = [
+        _row("ou_o15", "Over/Under", "Over 1.5", "G", _two("Over/Under", "total=1.5", "Over 1.5", "Under 1.5", gb15), _ou_over(1.5), rate=(1.5, "over")),
+        _row("ou_o2", "Over/Under", "Over 2", "G", _two("Over/Under", "total=2", "Over 2", "Under 2"), _ou_over(2.0)),
+        _row("ou_o25", "Over/Under", "Over 2.5", "G", _two("Over/Under", "total=2.5", "Over 2.5", "Under 2.5", gb25), _ou_over(2.5), rate=(2.5, "over")),
+        _row("ou_o3", "Over/Under", "Over 3", "G", _two("Over/Under", "total=3", "Over 3", "Under 3"), _ou_over(3.0)),
+        _row("orh25", "Home Team Or Over", "Home or Over 2.5", "G", _two("Home Team Or Over X.5", "total=2.5", "Yes", "No"),
+             lambda g: (gr.or_over_yes(g["G"], "home", 2.5), 0.0), bind=("Home Team or Over 2.5", "Yes")),
+        _row("ora25", "Away Team Or Over", "Away or Over 2.5", "G", _two("Away Team Or Over X.5", "total=2.5", "Yes", "No"),
+             lambda g: (gr.or_over_yes(g["G"], "away", 2.5), 0.0), bind=("Away or Over 2.5", "Yes")),
+        _row("weh_h", "Home To Win Either Half", "Yes", "R", _two("Home To Win Either Half", "", "Yes", "No"),
+             lambda g: (1 - (1 - gr.Ph(g["F"])) * (1 - gr.Ph(g["S"])), 0.0), bind=("Win Either Half", "Yes")),
+        _row("weh_a", "Away To Win Either Half", "Yes", "R", _two("Away To Win Either Half", "", "Yes", "No"),
+             lambda g: (1 - (1 - gr.Pa(g["F"])) * (1 - gr.Pa(g["S"])), 0.0), bind=("Win Either Half", "Yes")),
+        _row("bhu15_no", "Both Halves Under 1.5", "No", "G", _two("Both Halves Under X.5", "total=1.5", "No", "Yes"),
+             lambda g: (1 - gr.le_total(g["F"], 1) * gr.le_total(g["S"], 1), 0.0), bind=("Both Halves Under 1.5", "No")),
+        _row("dnb_h", "Draw No Bet", "Home", "R", _two("Draw No Bet", "", "Home", "Away"),
+             lambda g: (gr.Ph(g["G"]), gr.Px(g["G"]))),
+        _row("dnb_a", "Draw No Bet", "Away", "R", _two("Draw No Bet", "", "Away", "Home"),
+             lambda g: (gr.Pa(g["G"]), gr.Px(g["G"]))),
+        _row("x12_h", "1X2", "Home", "R", _three("1X2", "", "Home"), lambda g: (gr.Ph(g["G"]), 0.0)),
+        _row("x12_d", "1X2", "Draw", "R", _three("1X2", "", "Draw"), lambda g: (gr.Px(g["G"]), 0.0)),
+        _row("dc_1x", "Double Chance", "Home or Draw", "R", _sum2("Double Chance", "", "Home or Draw"), lambda g: (1 - gr.Pa(g["G"]), 0.0)),
+        _row("dc_x2", "Double Chance", "Draw or Away", "R", _sum2("Double Chance", "", "Draw or Away"), lambda g: (1 - gr.Ph(g["G"]), 0.0)),
+        _row("dc_12", "Double Chance", "Home or Away", "R", _sum2("Double Chance", "", "Home or Away"), lambda g: (1 - gr.Px(g["G"]), 0.0)),
+        _row("sh_d", "2nd Half - 1X2", "Draw", "R", _three("2nd Half - 1X2", "", "Draw"), lambda g: (gr.Px(g["S"]), 0.0)),
+        _row("shdc_12", "2nd Half - Double Chance", "Home or Away", "R", _sum2("2nd Half - Double Chance", "", "Home or Away"),
+             lambda g: (1 - gr.Px(g["S"]), 0.0)),
+    ]
+    if not extra:
+        return rows
+    rows += [
+        _row("ou_o35", "Over/Under", "Over 3.5", "G", _two("Over/Under", "total=3.5", "Over 3.5", "Under 3.5"), _ou_over(3.5), rate=(3.5, "over")),
+        _row("shdc_1x", "2nd Half - Double Chance", "Home or Draw", "R", _sum2("2nd Half - Double Chance", "", "Home or Draw"),
+             lambda g: (1 - gr.Pa(g["S"]), 0.0)),
+        _row("shdc_x2", "2nd Half - Double Chance", "Draw or Away", "R", _sum2("2nd Half - Double Chance", "", "Draw or Away"),
+             lambda g: (1 - gr.Ph(g["S"]), 0.0)),
+    ]
+    for team, nm, pre in (("home", "Home O/U", "tth"), ("away", "Away O/U", "tta")):
+        for L in (1.5, 2.5, 3.5):
+            rows.append(_row(f"{pre}_o{str(L).replace('.', '')}", nm, f"Over {L:g}", "G",
+                             _two(nm, _lspec(L), f"Over {L:g}", f"Under {L:g}"),
+                             (lambda t, l: lambda g: gr.team_over(g["G"], t, l))(team, L)))
+    for team, nm, pre, gbn in (("home", "Home O/U", "tth", "Goal Bounds - Home"), ("away", "Away O/U", "tta", "Goal Bounds - Away")):
+        rows.append(_row(f"{pre}_o05", nm, "Over 0.5", "G", _two(nm, "total=0.5", "Over 0.5", "Under 0.5", (gbn, "", "1-3+", "0")),
+                         (lambda t: lambda g: gr.team_over(g["G"], t, 0.5))(team)))
+    return rows
+
+
+def restricted_rows() -> list:
+    rows = []
+    for L in (1.5, 2.0, 2.5, 3.0, 3.5):
+        rate = (L, "under") if L in (1.5, 2.5, 3.5) else None
+        rows.append(_row(f"r_ou_u{L:g}", "Over/Under", f"Under {L:g}", "G",
+                         _two("Over/Under", _lspec(L), f"Under {L:g}", f"Over {L:g}"), _ou_under(L), rate=rate, restricted=True))
+    for team, nm in (("home", "Home O/U"), ("away", "Away O/U")):
+        for L in (0.5, 1.5, 2.5, 3.5):
+            rows.append(_row(f"r_{team}_u{L:g}", nm, f"Under {L:g}", "G",
+                             _two(nm, _lspec(L), f"Under {L:g}", f"Over {L:g}"),
+                             (lambda t, l: lambda g: gr.team_under(g["G"], t, l))(team, L), restricted=True))
+    rows.append(_row("r_btts_no", "GG/NG", "No", "G", _two("GG/NG", "", "No", "Yes"),
+                     lambda g: (1 - gr.btts_yes(g["G"]), 0.0), restricted=True))
+    for who, cat, mname in (("home", "Home Team Or Over", "Home Team Or Over X.5"),
+                            ("away", "Away Team Or Over", "Away Team Or Over X.5"),
+                            ("draw", "Draw Or Over", "Draw Or Over X.5")):
+        rows.append(_row(f"r_{who}_or_over_no", cat, f"{who.capitalize()} or Over 2.5 - No", "G",
+                         _two(mname, "total=2.5", "No", "Yes"),
+                         (lambda w: lambda g: (1 - gr.or_over_yes(g["G"], w, 2.5), 0.0))(who), restricted=True))
+    return rows
+
+
+def ah_rows(ladder: dict, prof: dict, P: dict) -> list:
+    rows = []
+
+    def mk(side, k):
+        lbl = ("Home (" + fmt_h(k) + ")") if side == "home" else ("Away (" + fmt_h(-k) + ")")
+        return _row(f"ah_{side}_{k:g}", "Asian Handicap", lbl, "R",
+                    {"kind": "ah", "key": k, "side": side},
+                    (lambda s, kk: lambda g: gr.ah_event(g["G"], s, kk))(side, k))
+
+    if prof["ah_rungs"] is not None:
+        hk, ak = prof["ah_rungs"]
+        return [mk("home", hk), mk("away", ak)]
+    lo, hi = P["ah_ladder"]["min"], P["ah_ladder"]["max"]
+    keys = ladder_keys(ladder)
+    for k in keys:
+        if lo <= k <= hi:
+            rows.append(mk("home", k))
+    for k in sorted(keys, key=lambda x: -x):
+        if lo <= -k <= hi:
+            rows.append(mk("away", k))
+    return rows
+
+
+def is_restricted(cat: str, side: str, P: dict) -> bool:
+    for r in P["restricted"]["markets"]:
+        if re.search(r["category_pattern"], cat, re.IGNORECASE) and re.search(r["side_pattern"], side, re.IGNORECASE):
+            return True
+    return False
+
+
+def cap_type(row_or_cand: dict) -> str:
+    """§9.4 / §13.4(c): (allMarkets name, specifier) of the PRICED market; every AH
+    rung is the single type 'Asian Handicap'. A Goal Bounds booking counts under its
+    O/U equivalent (§5.5 'one candidate under the O/U type key'), so the 12 cap
+    cannot be dodged by booking Over 2.5 as Goal Bounds 3-5+."""
+    if row_or_cand.get("cat") == "Asian Handicap":
+        return "Asian Handicap"
+    pr = row_or_cand.get("price") or {}
+    return f"{pr.get('name')}|{pr.get('spec') or ''}"
+
+
+# ---------------------------------------------------------------------------
+# Pricing (§5)
+# ---------------------------------------------------------------------------
+
+def _shin_n_way(m: dict, sel, P):
+    """§16.5 Shin over every priced outcome of an n-way book (needs ≥ 3), fair of `sel`."""
+    priced = [(d, v) for d, v in m.items() if v]
+    if len(priced) < 3 or not m.get(sel):
+        return None
+    dv = P["devig"] if P else {}
+    r = shin_book([v for _, v in priced], dv.get("z_tol", 1e-12), dv.get("max_iter", 200))
+    if r is None:
+        return None
+    return dict(zip([d for d, _ in priced], r[0]))[sel]
+
+
+def price_row(row: dict, mk: dict, ladder: dict, devig: str = "proportional", P: dict | None = None):
+    """Returns (odds, fair, fair_method, book_as, fair_prop) or None when fair undefined.
+
+    devig "proportional" = §5 (reference); "shin" = §16.5 (normative). fair_prop is the
+    §5 proportional value, kept for display (§16.5 "keep the proportional value")."""
+    shin = devig == "shin"
+    dv = (P or {}).get("devig") or {}
+    zt, mi = dv.get("z_tol", 1e-12), dv.get("max_iter", 200)
+
+    def two(a, b):
+        return shin_two_way(a, b, zt, mi) if shin else fair_two_way(a, b)
+
+    pr = row["price"]
+    kind = pr["kind"]
+    if kind == "ah":
+        ks, rung = ladder_lookup(ladder, pr["key"])
+        if rung is None:
+            return None
+        oh, oa = odds_num(rung.get("home")), odds_num(rung.get("away"))
+        o, op = (oh, oa) if pr["side"] == "home" else (oa, oh)
+        f = two(o, op)
+        if f is None:
+            return None
+        return (o, f, "ah_ladder", {"market_name": "ahLadder", "specifier": ks, "selection_desc": pr["side"], "odds": o},
+                fair_two_way(o, op))
+    m = mk.get((pr["name"], pr["spec"])) or {}
+    o = m.get(pr["sel"])
+    if kind == "two":
+        f = two(o, m.get(pr["partner"]))
+        fp = fair_two_way(o, m.get(pr["partner"]))
+        method = "two_way"
+        book = {"market_name": pr["name"], "specifier": pr["spec"], "selection_desc": pr["sel"], "odds": o}
+        gb = pr.get("gb")
+        if gb is not None:
+            gm = mk.get((gb[0], gb[1])) or {}
+            ogb = gm.get(gb[2])
+            if f is None:
+                f = two(ogb, gm.get(gb[3]))
+                fp = fair_two_way(ogb, gm.get(gb[3]))
+                method = "goal_bounds_complement"
+            if ogb is not None and (o is None or ogb > o):
+                o = ogb
+                book = {"market_name": gb[0], "specifier": gb[1], "selection_desc": gb[2], "odds": ogb}
+        if f is None or o is None:
+            return None
+        return o, f, method, book, fp
+    book = {"market_name": pr["name"], "specifier": pr["spec"], "selection_desc": pr["sel"], "odds": o}
+    if kind == "three":
+        fp = fair_three_way(o, list(m.values()))
+        f = _shin_n_way(m, pr["sel"], P) if shin else fp
+        return (o, f, "three_way", book, fp) if f is not None else None
+    if kind == "sum2":
+        trio = [v for d, v in m.items() if d in DC_TRIO]
+        fp = fair_sum2(o, trio) if len(trio) == 3 else None
+        if shin and o:
+            # §16.5: fair(DC xy) = fair_x + fair_y of the Shin-de-vigged 1X2 (2H 1X2) book
+            # of the same fixture when that book is offered; otherwise the §5.3 sum-2 rule.
+            x12 = mk.get((DC_BOOK[pr["name"]], "")) or {}
+            x, y = DC_PARTS[pr["sel"]]
+            if all(x12.get(d) for d in ("Home", "Draw", "Away")):
+                fx, fy = _shin_n_way(x12, x, P), _shin_n_way(x12, y, P)
+                if fx is not None and fy is not None:
+                    return o, fx + fy, "shin_1x2_sum", book, fp
+        if len(trio) != 3:
+            return None
+        return (o, fp, "sum2", book, fp) if fp is not None else None
+    raise ValueError(kind)
+
+
+# ---------------------------------------------------------------------------
+# Families (§3)
+# ---------------------------------------------------------------------------
+
+def _g(d, *path):
+    for p in path:
+        if not isinstance(d, dict):
+            return None
+        d = d.get(p)
+    return d
+
+
+def norm_name(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s or "")
+    s = s.encode("ascii", "ignore").decode("ascii").lower()
+    return re.sub(r"[^a-z0-9 ]", " ", s)
+
+
+def tokens(s: str, stop) -> set:
+    return {w for w in norm_name(s).split() if len(w) > 2 and w not in stop}
+
+
+def same_team(a, b, stop) -> bool:
+    return bool(tokens(a, stop) & tokens(b, stop))
+
+
+def full_name(s: str) -> str:
+    """§16.8 'normalised full name': norm() with whitespace collapsed."""
+    return " ".join(norm_name(s).split())
+
+
+def h2h_orient(mh, ma, home, away, stop):
+    """§16.8 orientation of one past meeting (mh v ma) against this fixture (home v away).
+
+    Returns +1 (meeting's home team = this home team), −1 (reversed) or 0 (skip).
+    1. Exact match of the normalised full names, in the §3.6 order (meeting home team
+       first, then meeting away team).
+    2. Otherwise token matching on DISTINCTIVE tokens only: a token in both fixture
+       names (e.g. "istanbul") is ignored rather than disqualifying."""
+    fh, fa = full_name(home), full_name(away)
+    for name, sign in ((mh, 1), (ma, -1)):
+        n = full_name(name)
+        if n and n == fh and n != fa:
+            return sign
+        if n and n == fa and n != fh:
+            return -sign
+    th, ta = tokens(home, stop), tokens(away, stop)
+    uh, ua = th - ta, ta - th
+    for name, sign in ((mh, 1), (ma, -1)):
+        t = tokens(name, stop)
+        if t & uh and not t & ua:
+            return sign
+        if t & ua and not t & uh:
+            return -sign
+    return 0
+
+
+def lam_mult(Ah, Dh, Aa, Da, mu, hfa, floor):
+    return max(floor, Ah * Da / mu * hfa[0]), max(floor, Aa * Dh / mu * hfa[1])
+
+
+def league_mu(events, P, group_by: str):
+    F = P["families"]
+    groups: dict = {}
+    allx = []
+    for ev in events:
+        st = _g(ev, "stats", "standings")
+        if not isinstance(st, dict):
+            continue
+        key = ev.get("league") if group_by == "name" else ev.get("leagueId")
+        for s in ("home", "away"):
+            r = st.get(s) or {}
+            pl, gf, ga = num(r.get("played")), num(r.get("gf")), num(r.get("ga"))
+            if pl is None or gf is None or ga is None or pl < F["league_mu_min_played"]:
+                continue
+            x = (gf + ga) / (2 * pl)
+            allx.append(x)
+            if key is not None:
+                groups.setdefault(key, []).append(x)
+    gmu = sum(allx) / len(allx) if allx else 1.0
+    mus = {}
+    for k, xs in groups.items():
+        mus[k] = shrink(sum(xs) / len(xs), len(xs), gmu, F["league_mu_shrink_k"])
+    return gmu, mus
+
+
+def recent_rows(ev, side, n):
+    rows = _g(ev, "stats", "recentMatchDetails", side)
+    return list(rows[:n]) if isinstance(rows, list) else []
+
+
+def wavg(rows, key, role, vw):
+    num_, den = 0.0, 0.0
+    for r in rows:
+        v = num(r.get(key))
+        if v is None:
+            continue
+        w = vw if r.get("venue") == role else 1.0
+        num_ += v * w
+        den += w
+    return num_ / den if den else None
+
+
+def xg_real(rec) -> bool:
+    if not isinstance(rec, dict):
+        return False
+    src = rec.get("src")
+    if src is None or str(src) == "" or "proxy" in str(src):
+        return False
+    return num(rec.get("xgf")) is not None and num(rec.get("xga")) is not None
+
+
+def build_families(ev, mu, P, now_ts, h2h_fix=False):
+    """Uncalibrated families (§3.3–§3.7). Returns (fams, aux)."""
+    F = P["families"]
+    floor = F["lambda_floor"]
+    fams = {}
+    aux = {}
+    st = _g(ev, "stats", "standings") or {}
+    sh_, sa_ = st.get("home") or {}, st.get("away") or {}
+    nh, na = num(sh_.get("played")), num(sa_.get("played"))
+    gfh, gah, gfa, gaa = num(sh_.get("gf")), num(sh_.get("ga")), num(sa_.get("gf")), num(sa_.get("ga"))
+    smin = P["minimums"]["season_games_min"]
+
+    # Season
+    if None not in (nh, na, gfh, gah, gfa, gaa) and nh >= smin and na >= smin:
+        k = F["season_shrink_k"]
+        Ah = shrink(gfh / nh, nh, mu, k)
+        Dh = shrink(gah / nh, nh, mu, k)
+        Aa = shrink(gfa / na, na, mu, k)
+        Da = shrink(gaa / na, na, mu, k)
+        lh, la = lam_mult(Ah, Dh, Aa, Da, mu, F["season_hfa"], floor)
+        cap = F["season_weight_cap_games"]
+        fams["Season"] = {"lh": lh, "la": la, "w": min(nh, na, cap) / cap, "n": min(nh, na)}
+    # Season O/U rates
+    rates = {}
+    ou = _g(ev, "stats", "overunder") or {}
+    for L, key in ((1.5, "over15_pct"), (2.5, "over25_pct"), (3.5, "over35_pct")):
+        a, b = num(_g(ou, "home", key)), num(_g(ou, "away", key))
+        if a is not None and b is not None:
+            rates[L] = (a + b) / 2
+    aux["rates"] = rates
+
+    # Recent5
+    rn = F["recent_n"]
+    Rh, Ra = recent_rows(ev, "home", rn), recent_rows(ev, "away", rn)
+    if len(Rh) >= P["minimums"]["recent_records_min"] and len(Ra) >= P["minimums"]["recent_records_min"]:
+        k = F["recent_shrink_k"]
+        vw = F["recent_venue_weight"]
+        nrh, nra = len(Rh), len(Ra)
+        a1, d1 = wavg(Rh, "gf", "home", vw), wavg(Rh, "ga", "home", vw)
+        a2, d2 = wavg(Ra, "gf", "away", vw), wavg(Ra, "ga", "away", vw)
+        if None not in (a1, d1, a2, d2):
+            Ah = shrink(a1, nrh, mu, k)
+            Dh = shrink(d1, nrh, mu, k)
+            Aa = shrink(a2, nra, mu, k)
+            Da = shrink(d2, nra, mu, k)
+            lh, la = lam_mult(Ah, Dh, Aa, Da, mu, F["recent_hfa"], floor)
+            fams["Recent5"] = {"lh": lh, "la": la, "w": F["recent_weight"], "n": min(nrh, nra)}
+
+    # xG(real)
+    xg = ev.get("xg") if isinstance(ev.get("xg"), dict) else None
+    xh, xa = (xg or {}).get("home"), (xg or {}).get("away")
+    if xg_real(xh) and xg_real(xa):
+        lh, la = lam_mult(num(xh["xgf"]), num(xh["xga"]), num(xa["xgf"]), num(xa["xga"]), mu, F["xg_hfa"], floor)
+        fams["xG(real)"] = {"lh": lh, "la": la, "w": F["xg_weight"], "n": F["xg_nominal_n"]}
+    aux["xg_any"] = bool(xg) and (bool(xh) or bool(xa))
+
+    # H2H
+    stop = set(P["labels"]["h2h_name_stopwords"])
+    home, away = ev.get("home") or "", ev.get("away") or ""
+    gh = ga = 0.0
+    n = 0
+    window = F["h2h_max_years"] * 365 * 86400
+    for m in _g(ev, "stats", "h2h", "matches") or []:
+        uts = num(m.get("uts"))
+        if uts is None or now_ts - uts > window:
+            continue
+        hg, ag = num(m.get("home_goals")), num(m.get("away_goals"))
+        if hg is None or ag is None:
+            continue
+        if h2h_fix:
+            o = h2h_orient(m.get("home_team"), m.get("away_team"), home, away, stop)
+            if o == 1:
+                gh += hg
+                ga += ag
+                n += 1
+            elif o == -1:
+                gh += ag
+                ga += hg
+                n += 1
+        elif same_team(m.get("home_team"), home, stop) and not same_team(m.get("home_team"), away, stop):
+            gh += hg
+            ga += ag
+            n += 1
+        elif same_team(m.get("away_team"), home, stop) and not same_team(m.get("away_team"), away, stop):
+            gh += ag
+            ga += hg
+            n += 1
+    aux["h2h_n"] = n
+    if n >= F["h2h_min_meetings"]:
+        k = F["h2h_shrink_k"]
+        hh, ha = F["h2h_mu_hfa"]
+        cap = F["h2h_weight_cap_meetings"]
+        fams["H2H"] = {"lh": shrink(gh / n, n, mu * hh, k), "la": shrink(ga / n, n, mu * ha, k),
+                       "w": F["h2h_weight_base"] * min(n, cap) / cap, "n": n}
+
+    # Table
+    if "Season" in fams:
+        ph_ = num(sh_.get("points"))
+        pa_ = num(sa_.get("points"))
+        if ph_ is not None and pa_ is not None:
+            ppg_h, ppg_a = ph_ / nh, pa_ / na
+
+            def fp(side):
+                f = _g(ev, "stats", "form", side) or {}
+                if not f.get("last5"):
+                    return None
+                w = num(f.get("w")) or 0.0
+                d = num(f.get("d")) or 0.0
+                return (3 * w + d) / 5
+
+            fh_, fa_ = fp("home"), fp("away")
+            sup = F["table_ppg_coef"] * (ppg_h - ppg_a)
+            if fh_ is not None and fa_ is not None:
+                sup = sup + F["table_form_coef"] * (fh_ - fa_)
+            sup = sup + F["table_home_const"]
+            T = fams["Season"]["lh"] + fams["Season"]["la"]
+            tf = F["table_lambda_floor"]
+            fams["Table"] = {"lh": max(tf, (T + sup) / 2), "la": max(tf, (T - sup) / 2),
+                             "w": F["table_weight"], "n": fams["Season"]["n"]}
+
+    # first-half share (§3.9)
+    fh = ft = 0.0
+    for side in ("home", "away"):
+        for r in _g(ev, "stats", "recentMatchDetails", side) or []:
+            a, b, c, d = num(r.get("htGf")), num(r.get("htGa")), num(r.get("gf")), num(r.get("ga"))
+            if a is None or b is None or c is None or d is None:
+                continue
+            fh += a + b
+            ft += c + d
+    W = F["fh_share_prior_weight"]
+    lo, hi = F["fh_share_clamp"]
+    aux["fh"] = min(hi, max(lo, (F["fh_share_prior"] * W + fh) / (W + ft)))
+    return fams, aux
+
+
+def context_family(ev, season_cal, P):
+    """§3.8 (normative only). Built from the CALIBRATED Season λ pair."""
+    F = P["families"]
+    fav = []
+    rh, ra = num(_g(ev, "stats", "congestion", "home", "rest_days")), num(_g(ev, "stats", "congestion", "away", "rest_days"))
+    if rh is not None and ra is not None and abs(rh - ra) >= F["context_rest_gap_days"]:
+        fav.append("home" if rh > ra else "away")
+    kh, ka = num(_g(ev, "availability", "home", "keyPlayerPresent")), num(_g(ev, "availability", "away", "keyPlayerPresent"))
+    if kh is not None and ka is not None and ((kh == 0) != (ka == 0)):
+        fav.append("home" if ka == 0 else "away")
+    if not fav or len(set(fav)) > 1:
+        return None
+    t = F["context_tilt"] * len(fav)
+    lh, la = season_cal["lh"], season_cal["la"]
+    if fav[0] == "home":
+        lh, la = lh * (1 + t), la / (1 + t)
+    else:
+        lh, la = lh / (1 + t), la * (1 + t)
+    return {"lh": lh, "la": la, "w": F["context_weight"], "n": len(fav), "signals": fav}
+
+
+# ---------------------------------------------------------------------------
+# Derivation
+# ---------------------------------------------------------------------------
+
+def _thin(ev, P, prof) -> bool:
+    if re.search(P["senior"]["non_senior_league_pattern"], ev.get("league") or "", re.IGNORECASE):
+        return True
+    if prof["team_name_senior_check"]:
+        pat = P["senior"]["non_senior_team_pattern"]
+        # §16.1: the team-name pattern is case-insensitive from 2026-10-11.1.
+        fl = 0 if prof.get("reserve_pattern") == "2026-10-09" else re.IGNORECASE
+        if re.search(pat, ev.get("home") or "", fl) or re.search(pat, ev.get("away") or "", fl):
+            return True
+    return False
+
+
+def km(c):
+    """K_m (§8.2); vote units are families (reference) or evidence groups (§16.3)."""
+    g = c["vg"]
+    return (g, g / c["va"], c["edge"], c["p"])
+
+
+def best_km(cands):
+    best = None
+    for c in cands:  # canonical order: replace only on strictly greater K_m
+        if best is None or km(c) > km(best):
+            best = c
+    return best
+
+
+def display_only_families(P, prof, state) -> tuple:
+    """§16.2 / §16.8: families that are computed and reported but never vote, never
+    count as applicable and never enter the combined p. Returns (set, h2h_drop_info)."""
+    out = set()
+    if not prof["context_votes"]:
+        out |= set((P.get("evidence_groups") or {}).get("display_only_families") or ["Context"])
+    drop = None
+    if prof.get("method_state") and isinstance(state, dict):
+        h = state.get("h2h") if isinstance(state.get("h2h"), dict) else {}
+        bs, n = num(h.get("brier_skill")), num(h.get("n"))
+        if bs is not None and n is not None and n >= P["h2h"]["skill_min_n"] and bs <= P["h2h"]["drop_if_brier_skill_le"]:
+            out.add("H2H")
+            drop = {"brier_skill": bs, "n": n}
+    return out, drop
+
+
+def benter_params(P, prof, state) -> dict:
+    """§16.6 (α, β): fitted values from method_state when n ≥ outcomes_min_n, else the defaults."""
+    B = P["benter"]
+    if prof.get("method_state") and isinstance(state, dict) and isinstance(state.get("benter"), dict):
+        b = state["benter"]
+        a, be, n = num(b.get("alpha")), num(b.get("beta")), num(b.get("n"))
+        if a is not None and be is not None and n is not None and n >= B["outcomes_min_n"]:
+            return {"alpha": a, "beta": be, "source": "outcomes", "n": n}
+    return {"alpha": B["alpha_default"], "beta": B["beta_default"], "source": "default", "n": None}
+
+
+def benter_c(p, f, alpha, beta):
+    """§16.6 c = p^α f^β / (p^α f^β + (1−p)^α (1−f)^β)."""
+    if p <= 0 or f <= 0:
+        return 0.0
+    if p >= 1 or f >= 1:
+        return 1.0
+    a = p ** alpha * f ** beta
+    b = (1 - p) ** alpha * (1 - f) ** beta
+    return a / (a + b)
+
+
+def _clip(x, lo, hi):
+    return min(hi, max(lo, x))
+
+
+def logit(x):
+    return math.log(x / (1 - x))
+
+
+def sigmoid(y):
+    if y >= 0:
+        return 1 / (1 + math.exp(-y))
+    e = math.exp(y)
+    return e / (1 + e)
+
+
+def fit_ols(xs, ys):
+    """Ordinary least squares y = a + b·x. Returns (a, b); b = 1, a = 0 when var(x) = 0."""
+    n = len(xs)
+    mx = sum(xs) / n
+    my = sum(ys) / n
+    sxx = sxy = 0.0
+    for x, y in zip(xs, ys):
+        sxx += (x - mx) * (x - mx)
+        sxy += (x - mx) * (y - my)
+    if sxx == 0:
+        return 0.0, 1.0
+    b = sxy / sxx
+    return my - b * mx, b
+
+
+def recal_class(c) -> str:
+    """§16.4 class: C corners, H half-time / 2nd-half markets, else the §3.10 class (R / G)."""
+    if c["cls"] == "C":
+        return "C"
+    if c["market_id"] in HALF_ROW_IDS:
+        return "H"
+    return c["cls"]
+
+
+def fit_recalibration(cands, P, prof, state) -> dict:
+    """§16.4: (a_k, b_k, source, n) per class. Outcome fit from method_state when its
+    n ≥ outcomes_min_n; otherwise the interim slate OLS of logit(fair) on logit(p_raw)
+    over the class's non-restricted candidates (n ≥ slate_min_n), else identity.
+    b is clamped to b_clamp; for a slate fit the intercept is the least-squares
+    intercept given the clamped slope (a = ȳ − b·x̄)."""
+    R = P["recalibration"]
+    lo, hi = R["p_clip"]
+    blo, bhi = R["b_clamp"]
+    st = (state or {}).get("recalibration") if prof.get("method_state") and isinstance(state, dict) else None
+    out = {}
+    for k in R["classes"]:
+        xs, ys = [], []
+        for c in cands:
+            if c["rcls"] != k or c["restricted"]:
+                continue
+            xs.append(logit(_clip(c["p_raw"], lo, hi)))
+            ys.append(logit(_clip(c["fair"], lo, hi)))
+        n = len(xs)
+        sk = st.get(k) if isinstance(st, dict) and isinstance(st.get(k), dict) else None
+        if sk is not None and num(sk.get("a")) is not None and num(sk.get("b")) is not None \
+                and num(sk.get("n")) is not None and num(sk.get("n")) >= R["outcomes_min_n"]:
+            out[k] = {"a": 0.0, "b": _clip(num(sk["b"]), blo, bhi), "source": "outcomes", "n": num(sk["n"])}
+            continue
+        if n >= R["slate_min_n"]:
+            # Symmetric (complement-paired) least squares: line through the origin,
+            # so complementary outcomes keep summing to 1 after recalibration.
+            sxx = sum(x * x for x in xs)
+            b = sum(x * y for x, y in zip(xs, ys)) / sxx if sxx > 0 else 1.0
+            out[k] = {"a": 0.0, "b": _clip(b, blo, bhi), "source": "slate", "n": n, "b_unclamped": b}
+        else:
+            out[k] = {"a": 0.0, "b": 1.0, "source": "identity", "n": n}
+    return out
+
+
+def recal_fn(fit, P):
+    lo, hi = P["recalibration"]["p_clip"]
+    a, b = fit["a"], fit["b"]
+    return lambda x: sigmoid(a + b * logit(_clip(x, lo, hi)))
+
+
+def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) -> dict:
+    prof = resolve_profile(P, profile)
+    state, state_sha = load_method_state(P, state_path)  # sha always stamped; state read only when the profile uses it
+    disp, h2h_drop = display_only_families(P, prof, state)
+    now = parse_iso(now_iso)
+    now_ts = now.timestamp()
+    M = P["grid"]["max_goals"]
+    G_ = P["gates"]
+    F = P["families"]
+    events = sidecar.get("events") or []
+
+    gmu, mus = league_mu(events, P, prof["league_mu_group"])
+    cut = now_ts + P["kickoff"]["analysis_min_minutes"] * 60
+
+    fx = []  # one entry per event, sidecar order
+    for idx, ev in enumerate(events):
+        rec = {"idx": idx, "ev": ev, "eventId": ev.get("eventId"), "status": None}
+        ko = ev.get("kickoff_utc")
+        try:
+            ko_ts = parse_iso(ko).timestamp() if ko else None
+        except ValueError:
+            ko_ts = None
+        if ko_ts is None or ko_ts <= cut:
+            rec["status"] = "BETTING_CLOSED"
+            fx.append(rec)
+            continue
+        gkey = ev.get("league") if prof["league_mu_group"] == "name" else ev.get("leagueId")
+        mu = mus.get(gkey, gmu) if gkey is not None else gmu
+        rec["mu"] = mu
+        rec["mu_sampled"] = gkey in mus
+        fams, aux = build_families(ev, mu, P, now_ts, prof["h2h_fix"])
+        rec["fams_raw"] = fams
+        rec["aux"] = aux
+        if "Season" not in fams or "Recent5" not in fams:
+            rec["status"] = "INSUFFICIENT_DATA"
+        else:
+            rec["status"] = "ANALYSED"
+        fx.append(rec)
+    analysed = [r for r in fx if r["status"] == "ANALYSED"]
+    for r in analysed:
+        r["mk"] = market_index(r["ev"])
+        r["ladder"] = ladder_of(r["ev"])
+
+    cal = calibrate(analysed, P, M, coherent=prof["halves_coherent"], exclude=disp | {"Context"})
+    H, rho, S = cal["H"], cal["rho"], cal["S"]
+
+    # §6.4 apply calibration, then Context (normative), then grids
+    for r in analysed:
+        fams = {}
+        for name in FAMILY_ORDER:
+            f = r["fams_raw"].get(name)
+            if f is None:
+                continue
+            fams[name] = dict(f, lh=f["lh"] * S * H, la=f["la"] * S / H)
+        if prof["context_family"]:
+            cf = context_family(r["ev"], fams["Season"], P)
+            if cf is not None:
+                fams["Context"] = cf
+        r["fams"] = fams
+        sh = r["aux"]["fh"]
+        r["grids"] = {}
+        for n, f in fams.items():
+            Fg = gr.dc_grid(sh * f["lh"], sh * f["la"], rho, M)
+            Sg = gr.dc_grid((1 - sh) * f["lh"], (1 - sh) * f["la"], rho, M)
+            # §16.7: the full-time grid is the convolution of the two half grids.
+            Gg = gr.convolve_halves(Fg, Sg) if prof["halves_coherent"] else gr.dc_grid(f["lh"], f["la"], rho, M)
+            r["grids"][n] = {"G": Gg, "F": Fg, "S": Sg}
+
+    # §6.5 step 1: score every candidate
+    rows_fixed = base_rows(prof["extra_markets"])
+    rrows = restricted_rows() if prof["restricted_pivot"] else []
+    all_cands = []
+    for r in analysed:
+        rows = list(rows_fixed) + ah_rows(r["ladder"], prof, P) + rrows
+        cands = []
+        for order, row in enumerate(rows):
+            c = score_row(r, row, P, prof, disp)
+            if c is not None:
+                c["order"] = order
+                cands.append(c)
+        if prof["extra_markets"]:
+            c = score_corners(r, P, prof)
+            if c is not None:
+                c["order"] = len(rows_fixed) - 0.5  # §4.8 row 30: after row 29, before the AH rungs
+                cands.append(c)
+                cands.sort(key=lambda x: x["order"])
+        r["cands"] = cands
+        all_cands.extend(cands)
+
+    # §6.5 steps 2–4
+    by_type: dict = {}
+    for c in all_cands:
+        by_type.setdefault(c["type_key"], []).append(c["p_raw"] - c["fair"])
+    offsets = {}
+    use_offsets = prof["recalibration"] == "offsets"
+    for t, xs in by_type.items():
+        # §6.5 step 3 (n_τ ≥ debias_min_n -> selectable) is kept in the normative profile;
+        # §16.4 only removes the offsets themselves.
+        offsets[t] = {"offset": (sum(xs) / len(xs)) if use_offsets else None, "n": len(xs),
+                      "selectable": len(xs) >= P["calibration"]["debias_min_n"]}
+    for c in all_cands:
+        c["rcls"] = recal_class(c)
+    recal = None if use_offsets else fit_recalibration(all_cands, P, prof, state)
+    fns = {} if recal is None else {k: recal_fn(v, P) for k, v in recal.items()}
+    bent = benter_params(P, prof, state)
+    for c in all_cands:
+        o = offsets[c["type_key"]]
+        c["selectable"] = o["selectable"]
+        c["offset"] = o["offset"]
+        finish_candidate(c, P, prof, fns.get(c["rcls"]), bent)
+
+    # §8 selection per fixture
+    for r in analysed:
+        select_fixture(r, P, prof)
+
+    # labels, DQ, priority (§2.5, §9.5, §9.6)
+    goal_rich_labels(fx, P, prof)
+    for r in fx:
+        r["thin"] = _thin(r["ev"], P, prof)
+        r["senior"] = not r["thin"]
+        if r["status"] in ("ANALYSED",):
+            r["dq"] = dq_of(r, P)
+        r["priority"] = 2 if r.get("goal_rich") else (1 if r["senior"] else 0)
+
+    picks = [r for r in analysed if r.get("pick")]
+    ranked = rank(picks, prof)
+    for pos, r in enumerate(ranked):
+        r["rank_pos"] = pos + 1
+    slips = build_slips(analysed, ranked, P, prof)
+
+    census = {k: 0 for k in CENSUS_KEYS}
+    for r in fx:
+        if r["status"] in ("BETTING_CLOSED", "INSUFFICIENT_DATA"):
+            census[r["status"]] += 1
+        elif r.get("pick"):
+            census[r["pick"]["tier"]] += 1
+        else:
+            census["NO_BET"] += 1
+    census["ANALYSED"] = len(analysed)
+
+    return {
+        "METHOD_VERSION": P["METHOD_VERSION"],
+        "NOW": now_iso,
+        "profile": prof["name"],
+        "calibration": {k: cal[k] for k in ("H", "rho", "S", "target_n", "M_H", "M_D", "M_O", "model_H", "model_D", "model_O")},
+        "gmu": gmu,
+        "offsets": offsets,
+        "recalibration": recal,
+        "benter": bent if prof["benter"] else None,
+        "devig": prof["devig"],
+        "display_only_families": sorted(disp),
+        "h2h_auto_drop": h2h_drop,
+        "method_state_sha256": state_sha,
+        "census": census,
+        "fixtures": fx,
+        "ranked": ranked,
+        "slips": slips,
+    }
+
+
+def calibrate(analysed, P, M, coherent=False, exclude=frozenset({"Context"})):
+    """§6.2–§6.3. With `coherent` (§16.7) the model G of each family is the convolution
+    of its half grids. Families in `exclude` (Context, display-only) are left out."""
+    targets = []
+    for r in analysed:
+        x = r["mk"].get(("1X2", "")) or {}
+        ou = r["mk"].get(("Over/Under", "total=2.5")) or {}
+        oh, od, oa = x.get("Home"), x.get("Draw"), x.get("Away")
+        oo, ouu = ou.get("Over 2.5"), ou.get("Under 2.5")
+        if not (oh and od and oa and oo and ouu):
+            continue
+        s = 1 / oh + 1 / od + 1 / oa
+        mh, md = (1 / oh) / s, (1 / od) / s
+        mo = fair_two_way(oo, ouu)
+        sh = r["aux"]["fh"]
+        fl = [(r["fams_raw"][n]["lh"], r["fams_raw"][n]["la"], r["fams_raw"][n]["w"], sh)
+              for n in FAMILY_ORDER if n in r["fams_raw"] and n not in exclude and r["fams_raw"][n]["w"] > 0]
+        targets.append((mh, md, mo, fl))
+    n = len(targets)
+    if n == 0:
+        # Spec gap (§6.3 is silent on an empty target set): every err would be equal,
+        # and strict '<' keeps the first-visited triple, so that is what we return.
+        C_ = P["calibration"]
+        return {"H": C_["H_grid"][0], "rho": C_["rho_grid"][0], "S": C_["S_grid"][0], "target_n": 0, "err": None,
+                "M_H": None, "M_D": None, "M_O": None, "model_H": None, "model_D": None, "model_O": None}
+    MH = sum(t[0] for t in targets) / n
+    MD = sum(t[1] for t in targets) / n
+    MO = sum(t[2] for t in targets) / n
+    lh = np.array([f[0] for t in targets for f in t[3]])
+    la = np.array([f[1] for t in targets for f in t[3]])
+    shs = np.array([f[3] for t in targets for f in t[3]])
+    cnt = [len(t[3]) for t in targets]
+    c = gr._consts(M)
+    mD, mT = c["D"], c["T"]
+    best = None
+    for H in P["calibration"]["H_grid"]:
+        for rho in P["calibration"]["rho_grid"]:
+            for S in P["calibration"]["S_grid"]:
+                if coherent:
+                    lhs, las = lh * S * H, la * S / H
+                    Fs = gr.dc_grids_batch(shs * lhs, shs * las, rho, M)
+                    Ss = gr.dc_grids_batch((1 - shs) * lhs, (1 - shs) * las, rho, M)
+                    phs, pds, pos = gr.coherent_batch_probs(Fs, Ss, M)
+                else:
+                    Gs = gr.dc_grids_batch(lh * S * H, la * S / H, rho, M)
+                    phs = Gs[:, mD > 0].sum(axis=1)
+                    pds = Gs[:, mD == 0].sum(axis=1)
+                    pos = Gs[:, mT > 2.5].sum(axis=1)
+                sph = spd = spo = 0.0
+                i = 0
+                for t, k in zip(targets, cnt):
+                    nw = dw = 0.0
+                    a = b = cc = 0.0
+                    for j, f in enumerate(t[3]):
+                        w = f[2]
+                        a += w * phs[i + j]
+                        b += w * pds[i + j]
+                        cc += w * pos[i + j]
+                        dw += w
+                    sph += a / dw
+                    spd += b / dw
+                    spo += cc / dw
+                    i += k
+                ph_, pd_, po_ = sph / n, spd / n, spo / n
+                err = (ph_ - MH) ** 2 + (pd_ - MD) ** 2 + (po_ - MO) ** 2
+                if best is None or err < best[0]:
+                    best = (err, H, rho, S, ph_, pd_, po_)
+    return {"H": best[1], "rho": best[2], "S": best[3], "target_n": n, "err": best[0],
+            "M_H": MH, "M_D": MD, "M_O": MO, "model_H": float(best[4]), "model_D": float(best[5]), "model_O": float(best[6])}
+
+
+def score_row(r, row, P, prof=None, disp=frozenset()):
+    priced = price_row(row, r["mk"], r["ladder"], (prof or {}).get("devig", "proportional"), P)
+    if priced is None:
+        return None
+    o, fair, method, book, fair_prop = priced
+    if not fair:
+        return None
+    G_ = P["gates"]
+    if not (G_["odds_min"] <= o <= G_["odds_max"]):
+        return None
+    allowed = CLASS_FAMILIES[row["cls"]]
+    present = [n for n in FAMILY_ORDER if n in r["fams"] and n in allowed]
+    app = [n for n in present if n not in disp]
+    shown = [n for n in present if n in disp]  # §16.2 display-only: computed, never voting
+    wpos = [n for n in app if r["fams"][n]["w"] > 0]
+    if len(wpos) < G_["candidate_min_applicable"]:
+        return None
+    per = {}
+    pushes = {}
+    beta = P["families"]["season_ou_rate_blend"]
+    cap = P["grid"]["push_cap"]
+    for n in app + shown:
+        W, Q = row["ev"](r["grids"][n])
+        if Q == 0:
+            p = W
+        else:
+            p = W / (1 - Q) if Q < cap else 0.0
+        if n == "Season" and row["rate"] is not None and row["rate"][0] in r["aux"]["rates"]:
+            rate = r["aux"]["rates"][row["rate"][0]]
+            p = (1 - beta) * p + beta * (rate if row["rate"][1] == "over" else 1 - rate)
+        per[n] = p
+        pushes[n] = Q
+    num_ = den = qn = 0.0
+    for n in wpos:
+        w = r["fams"][n]["w"]
+        num_ += w * per[n]
+        qn += w * pushes[n]
+        den += w
+    restricted = row["restricted"] or is_restricted(row["cat"], row["side"], P)
+    c = {"market_id": row["id"], "cat": row["cat"], "side": row["side"], "type_key": row["cat"] + " " + row["side"],
+         "cls": row["cls"], "restricted": restricted, "odds": o, "fair": fair, "fair_method": method,
+         "fair_prop": fair_prop, "book_as": book, "p_raw": num_ / den, "push": qn / den,
+         "per": {n: per[n] for n in app}, "per_display": {n: per[n] for n in shown}, "applicable": app,
+         "bind": row.get("bind"), "price": row["price"]}
+    c["cap_type"] = cap_type(c)
+    return c
+
+
+def score_corners(r, P, prof=None):
+    """§4.6, Over 7.5 only."""
+    C = P["corners"]
+    L = C["line"]
+    m = r["mk"].get(("Corners - Over/Under", "total=" + ("%g" % L))) or {}
+    o, ou = m.get("Over %g" % L), m.get("Under %g" % L)
+    if not o or not ou:
+        return None
+    ev = r["ev"]
+    rc = _g(ev, "stats", "recentCorners") or {}
+    rca = _g(ev, "stats", "recentCornersAgainst") or {}
+    vals = [num(rc.get("home")), num(rc.get("away")), num(rca.get("home")), num(rca.get("away"))]
+    pv_h, pv_a = num(_g(ev, "stats", "possessionValue", "home", "corners_avg")), num(_g(ev, "stats", "possessionValue", "away", "corners_avg"))
+    if None in vals or pv_h is None or pv_a is None:
+        return None
+    lo, hi = C["lambda_clamp"]
+    ch = min(hi, max(lo, (vals[0] + vals[3]) / 2))
+    ca = min(hi, max(lo, (vals[1] + vals[2]) / 2))
+    fams = {"Recent5": (ch + ca, P["families"]["recent_weight"]), "Season": (pv_h + pv_a, 1.0)}
+    fair_prop = fair_two_way(o, ou)
+    if (prof or {}).get("devig") == "shin":
+        fair = shin_two_way(o, ou, P["devig"]["z_tol"], P["devig"]["max_iter"])
+    else:
+        fair = fair_prop
+    G_ = P["gates"]
+    if not fair or not (G_["odds_min"] <= o <= G_["odds_max"]):
+        return None
+    per = {n: gr.corners_over(lam, L) for n, (lam, _) in fams.items()}
+    num_ = den = 0.0
+    app = ["Season", "Recent5"]
+    for n in app:
+        w = fams[n][1]
+        num_ += w * per[n]
+        den += w
+    side = "Over %g" % L
+    c = {"market_id": "cor75", "cat": "Corners - Over/Under", "side": side, "type_key": "Corners - Over/Under " + side,
+         "cls": "C", "restricted": False, "odds": o, "fair": fair, "fair_method": "two_way", "fair_prop": fair_prop,
+         "book_as": {"market_name": "Corners - Over/Under", "specifier": "total=%g" % L, "selection_desc": side, "odds": o},
+         "p_raw": num_ / den, "push": 0.0, "per": per, "per_display": {}, "applicable": app, "bind": None,
+         "price": {"kind": "two", "name": "Corners - Over/Under", "spec": "total=%g" % L, "sel": side, "partner": "Under %g" % L, "gb": None}}
+    c["cap_type"] = cap_type(c)
+    return c
+
+
+def group_votes(applicable, green, opposing, P) -> list:
+    """§16.3 evidence-group votes: [{group, members (applicable ones), vote}] for the
+    applicable groups only. GREEN iff every applicable member is green; OPPOSING iff any
+    applicable member is opposing; else NEUTRAL."""
+    app, grn, opp = set(applicable), set(green), set(opposing)
+    out = []
+    for g in P["evidence_groups"]["groups"]:
+        mem = [m for m in g["members"] if m in app]
+        if not mem:
+            continue
+        if any(m in opp for m in mem):
+            vote = "opposing"
+        elif all(m in grn for m in mem):
+            vote = "green"
+        else:
+            vote = "neutral"
+        out.append({"group": g["name"], "members": mem, "vote": vote})
+    return out
+
+
+def flag_tiers(vg, vo, va, P, groups: bool):
+    """Flag part of STRONG / SUPPORTED (value and EV gates excluded).
+    Families (§7.4/§7.5) or evidence groups (§16.3)."""
+    if groups:
+        E = P["evidence_groups"]
+        alt = vg >= E["strong_alt_min_groups"] and (vg == va or not E.get("strong_alt_requires_all_applicable_green", True))
+        strong = vo <= E["strong_max_opposing"] and (vg >= E["strong_min_groups"] or alt)
+        supp = va >= E["supported_min_applicable"] and vg == va and vo == 0
+        return strong, supp
+    G_ = P["gates"]
+    return (vg >= G_["strong_min_flags"] and vo <= G_["strong_max_opposing"],
+            va >= G_["supported_min_applicable"] and vg == va and vo == 0)
+
+
+def finish_candidate(c, P, prof=None, recal=None, bent=None):
+    """Offsets (§6.5, reference) or logit recalibration (§16.4, normative), then §7 votes,
+    §16.3 groups, §7.3 value gates and the §16.6 EV gate."""
+    prof = prof or {"evidence_groups": False, "ev_gate": False, "benter": False}
+    G_ = P["gates"]
+    Fl = P["flags"]
+    if recal is None:
+        off = c["offset"]
+        c["p"] = c["p_raw"] - off
+        c["p_hat"] = {n: q3(v) - off for n, v in c["per"].items()}
+    else:
+        # §16.4: the same class map is applied to every family p and to the combined p.
+        c["p"] = recal(c["p_raw"])
+        c["p_hat"] = {n: recal(v) for n, v in c["per"].items()}
+        c["p_hat_display"] = {n: recal(v) for n, v in c.get("per_display", {}).items()}
+    c["edge"] = c["p"] - c["fair"]
+    gthr = c["fair"] + Fl["green_margin"]
+    othr = c["fair"] - Fl["oppose_margin"]
+    c["green"] = [n for n in c["applicable"] if c["p_hat"][n] >= gthr]
+    c["opposing"] = [n for n in c["applicable"] if c["p_hat"][n] <= othr]
+    c["ev"] = c["p"] * (1 - c["push"]) * c["odds"] + c["push"] - 1
+    if prof["evidence_groups"]:
+        gv = group_votes(c["applicable"], c["green"], c["opposing"], P)
+        c["groups"] = gv
+        c["green_groups"] = [g["group"] for g in gv if g["vote"] == "green"]
+        c["opposing_groups"] = [g["group"] for g in gv if g["vote"] == "opposing"]
+        c["applicable_groups"] = [g["group"] for g in gv]
+        g, o, a = len(c["green_groups"]), len(c["opposing_groups"]), len(c["applicable_groups"])
+    else:
+        g, o, a = len(c["green"]), len(c["opposing"]), len(c["applicable"])
+    c["vg"], c["vo"], c["va"] = g, o, a
+    c["gate_edge"] = c["edge"] >= G_["edge_min"]
+    c["gate_veto"] = abs(c["edge"]) <= G_["veto_abs_gap"]
+    c["gate_p"] = c["p"] >= G_["p_min"]
+    gates = c["gate_edge"] and c["gate_veto"] and c["gate_p"]
+    if prof["ev_gate"]:
+        # §16.6: c from the conditional combined p and the Shin fair; EV_gate at the booked odds.
+        a_, b_ = (bent["alpha"], bent["beta"]) if (prof["benter"] and bent) else (1.0, 0.0)
+        c["c"] = benter_c(c["p"], c["fair"], a_, b_)
+        o_book = (c.get("book_as") or {}).get("odds") or c["odds"]
+        c["ev_gate"] = c["c"] * (1 - c["push"]) * o_book + c["push"] - 1
+        c["gate_ev"] = c["ev_gate"] >= G_["ev_min"]
+        gates = gates and c["gate_ev"]
+    fs, fp = flag_tiers(g, o, a, P, prof["evidence_groups"])
+    c["strong"] = fs and gates
+    c["supported"] = (not c["strong"]) and fp and gates
+    why = []
+    if o > 0:
+        why.append(f"OPPOSING({o})")
+    fs0, fp0 = flag_tiers(g, 0, a, P, prof["evidence_groups"])  # count part only; opposing is its own entry
+    if not fs0 and not fp0:
+        why.append(f"FLAGS({g} of {a})")
+    if not c["gate_edge"]:
+        why.append(f"EDGE(<{G_['edge_min']:g})")
+    if not c["gate_veto"]:
+        why.append(f"VETO(|edge|>{G_['veto_abs_gap']:g})")
+    if not c["gate_p"]:
+        why.append(f"P(<{G_['p_min']:.2f})")
+    if prof["ev_gate"] and not c["gate_ev"]:
+        why.append("EV_NEGATIVE")
+    c["why_rejected"] = why
+
+
+def select_fixture(r, P, prof):
+    C = [c for c in r["cands"] if c["selectable"]]
+    CS = [c for c in C if c["strong"]]
+    CP = [c for c in C if c["supported"]]
+    r["pick"] = None
+    r["no_bet"] = None
+    pool, tier = (CS, "STRONG") if CS else (CP, "SUPPORTED")
+    pick = None
+    pivot = None
+    if pool:
+        top = best_km(pool)
+        if not top["restricted"]:
+            pick = top
+        else:
+            steps = [
+                ("a", [c for c in CS if c["cat"] == "Asian Handicap"], "STRONG"),
+                ("b", [c for c in CS if not c["restricted"] and c["cat"] != "Asian Handicap"], "STRONG"),
+                ("c", [c for c in CP if c["cat"] == "Asian Handicap"], "SUPPORTED"),
+                ("d", [c for c in CP if not c["restricted"] and c["cat"] != "Asian Handicap"], "SUPPORTED"),
+            ]
+            for step, cs, t in steps:
+                if cs:
+                    pick, tier = best_km(cs), t
+                    pivot = {"from_type_key": top["type_key"], "step": step}
+                    break
+    if pick is not None:
+        r["pick"] = dict(pick, tier=tier, pivot=pivot)
+        return
+    closest = best_km([c for c in C if not c["restricted"]])
+    if pool:
+        reason = "RESTRICTED_NO_PIVOT"
+    elif closest is not None and len(closest["why_rejected"]) == 1 and closest["why_rejected"][0].startswith("VETO"):
+        reason = "DATA_DISAGREEMENT"
+    else:
+        reason = "NO_MARKET_PASSES"
+    r["no_bet"] = {"reason": reason, "closest": closest}
+
+
+def goal_rich_labels(fx, P, prof):
+    GRp = P["goal_rich"]
+    ids = {e["tournament_id"] for e in GRp["leagues"]}
+    pat = P["senior"]["non_senior_league_pattern"]
+    mn = P["families"]["league_mu_min_played"]
+    groups: dict = {}
+    for r in fx:
+        ev = r["ev"]
+        lid = ev.get("leagueId")
+        if not lid:
+            continue
+        g = groups.setdefault(lid, {"t": [], "senior": True})
+        if re.search(pat, ev.get("league") or "", re.IGNORECASE):
+            g["senior"] = False
+        st = _g(ev, "stats", "standings") or {}
+        a, b = st.get("home") or {}, st.get("away") or {}
+        vals = [num(a.get(k)) for k in ("played", "gf", "ga")] + [num(b.get(k)) for k in ("played", "gf", "ga")]
+        if None in vals or vals[0] < mn or vals[3] < mn:
+            continue
+        g["t"].append(((vals[1] + vals[2]) / vals[0] + (vals[4] + vals[5]) / vals[3]) / 2)
+    tier_b = {lid for lid, g in groups.items()
+              if g["senior"] and len(g["t"]) >= GRp["min_fixtures"] and sum(g["t"]) / len(g["t"]) >= GRp["slate_mean_min"]}
+    for r in fx:
+        lid = r["ev"].get("leagueId")
+        senior = not _thin(r["ev"], P, prof)
+        tier = None
+        if senior and lid in ids:
+            tier = "A"
+        elif senior and lid in tier_b:
+            tier = "B"
+        r["goal_rich"] = tier is not None
+        r["goal_rich_tier"] = tier
+    return tier_b
+
+
+def dq_of(r, P):
+    D = P["dq"]
+    ded = []
+    fams = r["fams_raw"]
+    if not r["aux"]["xg_any"]:
+        ded.append(("NO_XG", D["no_real_xg"]))
+    elif "xG(real)" not in fams:
+        ded.append(("PROXY_XG", D["proxy_xg"]))
+    st = _g(r["ev"], "stats", "standings") or {}
+    pls = [num(_g(st, s, "played")) for s in ("home", "away")]
+    if any(p is None or p < D["baseline_n"] for p in pls):
+        ded.append(("NO_BASELINE", D["no_baseline"]))
+    if "H2H" not in fams:
+        ded.append(("NO_H2H", D["no_h2h"]))
+    for s in ("home", "away"):
+        if num(_g(r["ev"], "availability", s, "keyPlayerPresent")) == 0:
+            ded.append(("KEY_PLAYER_OUT", D["key_player_out"]))
+    if not r.get("mu_sampled"):
+        ded.append(("NO_LEAGUE_MU", D["no_league_mu"]))
+    tot = 0.0
+    for _, a in ded:
+        tot += a
+    return {"score": round(max(0.0, 1 - tot), 6), "deductions": [{"code": c, "amount": a} for c, a in ded]}
+
+
+def kf_of(c, r, prof):
+    g = c["vg"]
+    share = g / c["va"]
+    if prof["rank_key"] == "reference":
+        return (g, share, c["edge"], c["p"])
+    return (g, share, r["priority"], c["edge"], c["p"], r["dq"]["score"])
+
+
+def rank(picks, prof):
+    return sorted(picks, key=lambda r: tuple(-x for x in kf_of(r["pick"], r, prof)))
+
+
+def cap_walk(entries, limit, caps_on, cap_max):
+    out, counts = [], {}
+    for r, c in entries:
+        if limit is not None and len(out) >= limit:
+            break
+        ct = c["cap_type"]
+        if caps_on and counts.get(ct, 0) >= cap_max:
+            continue
+        counts[ct] = counts.get(ct, 0) + 1
+        out.append((r, c))
+    return out
+
+
+def build_slips(analysed, ranked, P, prof):
+    caps_on = prof["type_caps"]
+    cmax = P["caps"]["max_same_market_per_slip"]
+    lim = P["caps"]["max_picks"]
+    B = P["slips"]["bankers"]
+    strong = [(r, r["pick"]) for r in ranked if r["pick"]["tier"] == "STRONG"]
+    supported = [(r, r["pick"]) for r in ranked if r["pick"]["tier"] == "SUPPORTED"]
+    bk = []
+    for r, c in strong:
+        if c["p"] < B["p_min"] or c["odds"] > B["odds_max"]:
+            continue
+        # all applicable groups green <=> all applicable (voting) families green (§16.3 GREEN rule)
+        if P["slips"].get("bankers_require_all_families_agree", True) and len(c["green"]) != len(c["applicable"]):
+            continue
+        if B["senior_only"] and not r["senior"]:
+            continue
+        bk.append((r, c))
+    bk.sort(key=lambda rc: (-rc[1]["vg"], -rc[1]["p"]))
+    goals = []
+    for r in analysed:
+        gc = [c for c in r["cands"] if c["selectable"] and not c["restricted"] and c["cls"] == "G" and c["strong"]]
+        b = best_km(gc)
+        if b is not None:
+            goals.append((r, b))
+    goals.sort(key=lambda rc: tuple(-x for x in kf_of(rc[1], rc[0], prof)))
+    acca = strong + (supported if prof["supported_fill"] else [])
+    slips = {
+        "BANKERS": cap_walk(bk, min(B["max_legs"], lim), caps_on, cmax),
+        "GOALS": cap_walk(goals, lim, caps_on, cmax),
+        "GOALRICH": cap_walk([(r, c) for r, c in strong if r.get("goal_rich")], lim, caps_on, cmax),
+        "ACCA39": cap_walk(acca, lim, caps_on, cmax),
+        "FULL": cap_walk(strong, None, caps_on, cmax),
+    }
+    return {k: [{"eventId": r["eventId"], "type_key": c["type_key"], "cap_type": c["cap_type"]} for r, c in v]
+            for k, v in slips.items()}
+
+
+# ---------------------------------------------------------------------------
+# Serialisation (§12 shape)
+# ---------------------------------------------------------------------------
+
+def cand_record(c, with_rows=True):
+    out = {
+        "market_id": c["market_id"], "cat": c["cat"], "side": c["side"], "type_key": c["type_key"],
+        "cap_type": c["cap_type"], "market_name": c["book_as"]["market_name"] if c["price"]["kind"] == "ah" else c["price"]["name"],
+        "specifier": c["book_as"]["specifier"] if c["price"]["kind"] == "ah" else c["price"]["spec"],
+        "selection_desc": c["book_as"]["selection_desc"] if c["price"]["kind"] == "ah" else c["price"]["sel"],
+        "book_as": c["book_as"], "odds": c["odds"], "fair": c["fair"], "fair_method": c["fair_method"],
+        "p_raw": c["p_raw"], "offset": c["offset"], "p": c["p"], "push": c["push"], "edge": c["edge"], "ev": c["ev"],
+        "per_family": {n: {"p_raw": c["per"][n], "p_q3": q3(c["per"][n]), "p_debiased": c["p_hat"][n],
+                           "vote": "green" if n in c["green"] else ("opposing" if n in c["opposing"] else "neutral")}
+                       for n in c["applicable"]},
+        "green": c["green"], "opposing": c["opposing"], "applicable": c["applicable"],
+        "share": c["vg"] / c["va"], "restricted": c["restricted"], "selectable": c["selectable"],
+    }
+    if "fair_prop" in c:
+        out["fair_prop"] = c["fair_prop"]
+    for n, v in (c.get("per_display") or {}).items():  # §16.2 display-only families
+        out["per_family"][n] = {"p_raw": v, "p_debiased": (c.get("p_hat_display") or {}).get(n), "vote": "display"}
+    if "groups" in c:
+        out.update(recal_class=c["rcls"], groups=c["groups"], green_groups=c["green_groups"],
+                   opposing_groups=c["opposing_groups"], applicable_groups=c["applicable_groups"])
+    if "ev_gate" in c:
+        out.update(c=c["c"], ev_gate=c["ev_gate"])
+    return out
+
+
+def to_output(d: dict, P: dict, include_candidates: bool = True) -> dict:
+    slip_of: dict = {}
+    for name, legs in d["slips"].items():
+        for leg in legs:
+            slip_of.setdefault((leg["eventId"], leg["type_key"]), []).append(name)
+    prof = resolve_profile(P, d["profile"])
+    recs = []
+    for r in d["fixtures"]:
+        ev = r["ev"]
+        rec = {"method_version": d["METHOD_VERSION"], "eventId": r["eventId"], "home": ev.get("home"), "away": ev.get("away"),
+               "league": ev.get("league"), "leagueId": ev.get("leagueId"), "kickoff_utc": ev.get("kickoff_utc"),
+               "labels": {"senior": r["senior"], "thin": r["thin"], "goal_rich": r.get("goal_rich", False),
+                          "goal_rich_tier": r.get("goal_rich_tier")},
+               "status": "PICK" if r.get("pick") else "NO_BET"}
+        if r["status"] in ("BETTING_CLOSED", "INSUFFICIENT_DATA"):
+            rec["no_bet"] = {"reason": r["status"], "detail": None, "closest_candidate": None}
+            rec["pick"] = None
+            recs.append(rec)
+            continue
+        rec.update({"mu_league": r["mu"], "gmu": d["gmu"], "fh_share": r["aux"]["fh"],
+                    "calibration": {k: d["calibration"][k] for k in ("H", "rho", "S", "target_n")},
+                    "families": {n: {"applicable": True, "lh": f["lh"], "la": f["la"], "w": f["w"], "n": f["n"]}
+                                 for n, f in r["fams"].items()},
+                    "dq": r["dq"]})
+        if r.get("pick"):
+            c = r["pick"]
+            pr = cand_record(c)
+            pr["tier"] = c["tier"]
+            pr["pivot"] = c["pivot"]
+            pr["rank"] = {"key": list(kf_of(c, r, prof)), "position": r.get("rank_pos")}
+            pr["slips"] = slip_of.get((r["eventId"], c["type_key"]), [])
+            rec["pick"] = pr
+            rec["no_bet"] = None
+        else:
+            rec["pick"] = None
+            cl = r["no_bet"]["closest"]
+            rec["no_bet"] = {"reason": r["no_bet"]["reason"], "detail": None,
+                             "closest_candidate": None if cl is None else {
+                                 k: cl[k] for k in ("cat", "side", "odds", "fair", "p", "edge", "green", "opposing", "applicable",
+                                                    "green_groups", "opposing_groups", "applicable_groups", "ev_gate",
+                                                    "why_rejected") if k in cl}}
+        if include_candidates:
+            rec["candidates"] = [cand_record(c) for c in r["cands"]]
+        recs.append(rec)
+    return {
+        "METHOD_VERSION": d["METHOD_VERSION"], "NOW": d["NOW"], "profile": d["profile"], "engine": "oracle_verify",
+        "calibration": d["calibration"], "offsets": d["offsets"], "census": d["census"],
+        "recalibration": d["recalibration"], "benter": d["benter"], "devig": d["devig"],
+        "display_only_families": d["display_only_families"], "h2h_auto_drop": d["h2h_auto_drop"],
+        "method_state_sha256": d["method_state_sha256"],
+        "picks": [{"eventId": r["eventId"], "type_key": r["pick"]["type_key"], "tier": r["pick"]["tier"],
+                   "rank": list(kf_of(r["pick"], r, prof))} for r in d["ranked"]],
+        "slips": d["slips"],
+        "records": recs,
+    }

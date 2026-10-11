@@ -305,8 +305,14 @@ describe("preserved board — caption coherence (empty re-run kept the good slat
 
   it("the pipeline wires the preserved state into caption and return value", () => {
     const pipeline = read(join(REPO, PIPELINE_PATH), "utf8");
-    expect(pipeline).toContain("preservedBoardCaption(date, readPreservedCaption(jsonPath))");
+    // [2026-10-07] The caption is REBUILT from the kept rows with current code
+    // (all six slip kinds, fresh wording) and only then wrapped with the
+    // preservation note — it is no longer the earlier run's frozen string.
+    expect(pipeline).toContain("preservedBoardCaption(date, freshCaption)");
     expect(pipeline).toMatch(/noBet:\s*noBet && !boardPreserved/);
+    // The refresh reads the KEPT rows and rebuilds slipPolicy from them.
+    expect(pipeline).toContain("readPreservedBoardRows(jsonPath)");
+    expect(pipeline).toContain("slipPolicyMeta");
   });
 });
 
@@ -417,7 +423,7 @@ describe("booking surface — non-contract AH codes are never booked", () => {
 
   it("both booking paths in the pipeline filter on it", () => {
     const pipeline = read(join(REPO, PIPELINE_PATH), "utf8");
-    expect(pipeline).toContain("t.legs.filter((l) => !isNonContractAhType(l.marketType))");
+    expect(pipeline).toContain("legs.filter((l) => !isNonContractAhType(l.marketType))");
     expect(pipeline).toMatch(/boardRows\s*\.filter\(\(c\) => !isNonContractAhType\(/);
   });
 });

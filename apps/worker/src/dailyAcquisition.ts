@@ -34,7 +34,6 @@ import {
   loadShippedSlate,
   loadSportyBetIndex,
   runDisplaySlate,
-  runOracleBetMarketSlate,
   runTop39Pipeline,
   SHARP_ODDS_STORAGE_KEY,
   type SharpOddsRecord,
@@ -52,7 +51,9 @@ import {
   selectDueFixtures,
   selectDueSharpFixtures,
 } from "./closingOddsSweep.js";
+import { type LoopDeps, runLearningLoop, runMethodClosingCapture } from "./learningLoop.js";
 import { refreshClvLedgerFromArtifacts } from "./oracleBetCandidates.js";
+import { acquireRunLock, releaseRunLock } from "./runLock.js";
 import {
   config,
   env,
@@ -65,6 +66,7 @@ import {
   readFixtureReportState,
   runPythonScript,
   watDateString,
+  watYesterdayString,
   writeHeartbeat,
 } from "./workerUtils.js";
 import { formatXgCoverageNote } from "./xgCoverageNote.js";
@@ -284,6 +286,18 @@ export function acquireDaily(): Promise<number> {
 // instead of none at all.
 export const NEWS_ENRICH_TIMEOUT_MS = 25 * 60 * 1000; // 25 min
 
+// [2026-10-09] Cloud news/xG sync bound. Best-effort enrichment, so the cap is
+// deliberately small: on 2026-10-09 it had no explicit timeoutMs and burned the
+// full 15-min default before being killed, pushing the day's card 15 min late
+// for data that was never going to affect the board. tools/sync_cloud_news.py
+// DOES bound each of its own git calls (GIT_TIMEOUT_S = 60), but that did not
+// bound the process — a hung git whose pipes stay open keeps the parent in
+// subprocess.run past its own timeout on Windows, so the only reliable bound
+// is this worker-side one, which kills the whole process tree. A kill leaves
+// the news partition untouched (this step only ever merges rows it has
+// fetched), so the next day's sync picks up where it left off.
+export const CLOUD_NEWS_SYNC_TIMEOUT_MS = 5 * 60 * 1000; // 5 min
+
 export function runNewsEnrichment(): Promise<void> {
   if (!config.enableNewsIntel) return Promise.resolve();
   const python = PYTHON_BIN;
@@ -308,7 +322,17 @@ function runCloudNewsSync(): Promise<void> {
   if (!config.cloudNewsSync) return Promise.resolve();
   const python = PYTHON_BIN;
   const script = join(ROOT, "tools", "sync_cloud_news.py");
-  return runPythonScript(python, script, [], { cwd: ROOT }).then(({ err, stdout, stderr }) => {
+  return runPythonScript(python, script, [], {
+    cwd: ROOT,
+    // [2026-10-09] Explicit 5-min bound. With no timeoutMs this silently fell
+    // back to runPythonScript's DEFAULT_PYTHON_TIMEOUT_MS (15 min) — the
+    // longest step of the 2026-10-09 acquire, where the script's internal
+    // `git fetch` hung on the network for the full 900s. It is a
+    // best-effort merge of already-fetched cloud rows (minutes of work at
+    // most on a healthy day), and it sits on the acquire->report path, so
+    // every second it hangs is a second today's card is late.
+    timeoutMs: CLOUD_NEWS_SYNC_TIMEOUT_MS,
+  }).then(({ err, stdout, stderr }) => {
     if (stdout) process.stdout.write(stdout);
     if (stderr) process.stderr.write(stderr);
     if (err) process.stderr.write(`sync_cloud_news error: ${err.message}\n`);
@@ -331,6 +355,12 @@ export const ACQUIRE_CHAIN_TIMEOUT_MS = 80 * 60 * 1000; // 80 min
 // cloud sync (pinned by timeoutLadder.test.ts).
 // [2026-10-03 A3] 65 -> 80 min: the chain now also runs the enrich top-up
 // (TOPUP_ENRICH_TIMEOUT_MS, 15 min) between the scrape and news enrichment.
+// [2026-10-09] cloud sync now has its own explicit 5-min cap
+// (CLOUD_NEWS_SYNC_TIMEOUT_MS) instead of the 15-min default, so the ladder's
+// worst case drops from ~95 min to ~85 (scrape 40 + top-up 15 + news 25 +
+// cloud 5). The 80-min bound above is a "stop WAITING" bound for callers, not
+// a kill — the job itself keeps running past it — and timeoutLadder.test.ts
+// only pins `chain >= kill + topup + news` (80 >= 80), never the cloud step.
 
 /** Full 09:30 WAT acquisition job: scrape -> lake write -> enrich top-up (only
  *  when coverage.enrichedPct < 95; runEnrichTopUp) -> news enrichment ->
@@ -356,17 +386,35 @@ export const ACQUIRE_CHAIN_TIMEOUT_MS = 80 * 60 * 1000; // 80 min
  *  wires the two together instead. Callers that don't need the downstream
  *  cascade (e.g. the --run-acquire-now one-shot CLI flag) simply omit it. */
 export function acquireDailyJob(onAcquired?: (count: number) => void): Promise<void> {
+  // [2026-10-09] Cross-process guard: the watchdog catch-up drives this same
+  // job from a SECOND node process, where the in-process
+  // `_acquireDailyInFlight`/trackAcquireJob state below simply does not exist,
+  // so two processes can scrape the lake/sidecar underneath each other
+  // (observed 2026-10-09 09:30). A separate lock name from "report" so a slow
+  // scrape can never delay delivery.
+  const lock = acquireRunLock(ROOT, "acquire");
+  if (!lock.ok) {
+    process.stdout.write(
+      `[acquire-daily] skip — ${lock.reason} (another process is already running the job)\n`
+    );
+    return Promise.resolve();
+  }
+  if (lock.note) process.stdout.write(`[acquire-daily] run-lock: ${lock.note}\n`);
   return trackAcquireJob(
     (async () => {
-      const count = await acquireDaily();
-      if (count > 0) await runEnrichTopUp();
-      await runNewsEnrichment();
-      // Must run after runNewsEnrichment — see runCloudNewsSync's comment
-      // above (write_table partition-replace semantics).
-      await runCloudNewsSync();
-      if (count > 0) {
-        writeHeartbeat("lastAcquire", { date: watDateString(), fixtures: count });
-        onAcquired?.(count);
+      try {
+        const count = await acquireDaily();
+        if (count > 0) await runEnrichTopUp();
+        await runNewsEnrichment();
+        // Must run after runNewsEnrichment — see runCloudNewsSync's comment
+        // above (write_table partition-replace semantics).
+        await runCloudNewsSync();
+        if (count > 0) {
+          writeHeartbeat("lastAcquire", { date: watDateString(), fixtures: count });
+          onAcquired?.(count);
+        }
+      } finally {
+        releaseRunLock(lock.handle);
       }
     })()
   );
@@ -494,18 +542,38 @@ export async function sendDailyFixtureReport(): Promise<void> {
       return;
     }
   }
-  fixtureReportInFlight = true;
-  fixtureReportInFlightSince = Date.now();
-  const myRunId = ++fixtureReportRunId;
+  // [2026-10-09] Cross-process guard, taken BEFORE the in-process lease is
+  // claimed: the watchdog catch-up drives this exact function from a second
+  // node process, and on 2026-10-09 both pipelines wrote the board and the
+  // HTML concurrently (the TS-only board overwrote the python board
+  // mid-render). The lease only ever dedupes within ONE process; this lock
+  // dedupes across them. Fail-open (never skip because a lock file
+  // misbehaved) — the delivered-guard and the lease still stand behind it.
   const startedAt = new Date();
   const today = watDateString(startedAt);
   const hasCreds = Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID);
+  const reportLock = acquireRunLock(ROOT, "report");
+  if (!reportLock.ok) {
+    process.stdout.write(
+      `[fixture-report] skip — ${reportLock.reason} (another process owns the pipeline)\n`
+    );
+    return;
+  }
+  if (reportLock.note) process.stdout.write(`[fixture-report] run-lock: ${reportLock.note}\n`);
   // [2026-10-05] One finally for the whole post-acquire body: the flag used
   // to be released only by the workbook try below, so every early return
   // below (delivered guard, harness-fail, QC/caption gates) left it set for
   // the 30-minute lease and retries logged "already running". The date/creds
   // consts stay above the try so the catch's FAILED ping can read them.
+  let myRunId = 0;
   try {
+    // [2026-10-09] The lease is claimed INSIDE the try, so the cross-process
+    // lock taken above and its release in the finally are adjacent — nothing
+    // that could throw sits between acquiring a lock and the code that
+    // releases it (a throw there would leak the lock until its 90-min TTL).
+    fixtureReportInFlight = true;
+    fixtureReportInFlightSince = Date.now();
+    myRunId = ++fixtureReportRunId;
     process.stdout.write(`[fixture-report] start ${startedAt.toISOString()} (creds=${hasCreds})\n`);
     // [2026-08-05, duplicate-send fix] Daily-delivered guard: if the report was
     // already successfully delivered for today, short-circuit immediately. This
@@ -545,12 +613,20 @@ export async function sendDailyFixtureReport(): Promise<void> {
       // Repeat alerts are suppressed for the (date, reason) like the no-fixtures
       // branch above, so an hourly retry doesn't spam the chat all day.
       if (pipeline?.harnessFailed) {
-        const failed = (pipeline.harness?.checks ?? [])
-          .filter((c) => !c.ok)
-          .map((c) => c.code)
-          .join(", ");
+        // [2026-10-09] Collapsed by code + the first board-scope reason. The
+        // old `.join(", ")` emitted the code once per failing check, so a
+        // vocabulary drift reached the owner as 40 identical `V1-MISMATCH`
+        // tokens with no cause — the message has to name WHY the board was
+        // withheld, and stay well inside Telegram's 4096-char text limit.
+        const notOk = (pipeline.harness?.checks ?? []).filter((c) => !c.ok);
+        const byCode = new Map<string, number>();
+        for (const c of notOk) byCode.set(c.code, (byCode.get(c.code) ?? 0) + 1);
+        const failed =
+          [...byCode.entries()].map(([code, n]) => (n > 1 ? `${code} ×${n}` : code)).join(", ") ||
+          "none";
+        const firstBoardReason = notOk.find((c) => c.scope !== "row")?.detail ?? "";
         process.stderr.write(
-          `[fixture-report] V-HARNESS: FAIL for ${today} — board NOT rendered (codes: ${failed || "none"})\n`
+          `[fixture-report] V-HARNESS: FAIL for ${today} — board NOT rendered (codes: ${failed})\n`
         );
         const harnessState = readFixtureReportState();
         const harnessFlagged =
@@ -561,7 +637,9 @@ export async function sendDailyFixtureReport(): Promise<void> {
             env.TELEGRAM_BOT_TOKEN as string,
             env.TELEGRAM_CHAT_ID as string,
             `ORACLE — V-HARNESS FAIL for ${today} — the board was NOT rendered. ` +
-              `Codes: ${failed || "none"}. Inspect .tmp/top39_final_${today}.json → validationHarness.checks`
+              `Codes: ${failed}. ` +
+              (firstBoardReason ? `Cause: ${firstBoardReason.slice(0, 700)}. ` : "") +
+              `Inspect .tmp/top39_final_${today}.json → validationHarness.checks`
           );
         }
         if (!harnessFlagged) {
@@ -891,10 +969,7 @@ export async function sendDailyFixtureReport(): Promise<void> {
           adapted = a.bets;
           if (shipped.decidedBy === "python") pythonBankers = formatShippedBankers(shipped.rows);
         } else {
-          const live = await runDisplaySlate({
-            date: today,
-            tsRun: () => runOracleBetMarketSlate(index.events, { date: today }),
-          });
+          const live = await runDisplaySlate({ date: today });
           gapManifest = live.gapManifest as Array<Record<string, unknown>>;
           adapted = live.selectedTop39.map((c) => ({
             home: c.home,
@@ -998,6 +1073,10 @@ export async function sendDailyFixtureReport(): Promise<void> {
   } finally {
     // [2026-10-03 review] Release only if this run still owns the lease.
     if (fixtureReportRunId === myRunId) fixtureReportInFlight = false;
+    // [2026-10-09] Every exit path above (delivered guard, harness-fail,
+    // QC/caption gate, success, throw) funnels through here, so the
+    // cross-process lock can never outlive the run it is guarding.
+    releaseRunLock(reportLock.handle);
   }
 }
 
@@ -1441,7 +1520,7 @@ function sharpCandidatesFromSweep(candidates: SweepCandidate[]): SharpSweepCandi
  *  below have a chance to early-return, so a fixture with nothing new for
  *  the SportyBet snapshot (already captured, no eventId, etc.) still gets a
  *  sharp-close attempt. */
-export async function closingOddsSweepJob(): Promise<void> {
+async function legacyClosingOddsSweep(): Promise<void> {
   const storage = new MemoryAdapter(STORE_PATH);
   const today = watDateString();
 
@@ -1534,4 +1613,43 @@ export async function closingOddsSweepJob(): Promise<void> {
   // see them: rebuild today's ledger so matched/meanCLV reflect post-report
   // captures instead of the one-shot 08:55 write that predated every window.
   await refreshClvLedgerFromArtifacts(today);
+}
+
+// ── [2026-10-11 L16] learning data loop (spec §16.9-§16.10) ─────────────────
+// Logic + flags live in learningLoop.ts (unit-tested, dependency-free); this is the wiring.
+function learningDeps(): LoopDeps {
+  return {
+    root: ROOT,
+    python: PYTHON_BIN,
+    env: { ...env, ...process.env },
+    runPython: (python, script, args, opts) => runPythonScript(python, script, args, opts),
+  };
+}
+
+/** The closing-odds sweep tick: the legacy T-30m parsed-market snapshot (unchanged) PLUS the
+ *  capture of every scored candidate's booked-outcome price for fixtures kicking off within 20
+ *  min (ORACLE_CLOSING_ODDS, default on). One cron slot, one job: the capture runs in `finally`
+ *  so the legacy sweep's early returns can never skip it, and it never throws. */
+export async function closingOddsSweepJob(): Promise<void> {
+  try {
+    await legacyClosingOddsSweep();
+  } finally {
+    try {
+      await runMethodClosingCapture(watDateString(), learningDeps());
+    } catch (err) {
+      process.stderr.write(
+        `[closing-odds] method capture error — ${err instanceof Error ? err.message : String(err)}\n`
+      );
+    }
+  }
+}
+
+/** Nightly: settle EVERY analysed fixture's candidates for yesterday (and the day before, to
+ *  pick up late results/closes) into .tmp/learning/outcomes.jsonl, then refit
+ *  contract/method_state.json. Flag ORACLE_LEARNING_LOOP (default on). */
+export async function learningLoopJob(): Promise<void> {
+  const now = new Date();
+  const dayBefore = watYesterdayString(new Date(now.getTime() - 86_400_000));
+  const status = await runLearningLoop([watYesterdayString(now), dayBefore], learningDeps());
+  process.stdout.write(`[learning] nightly loop: ${status}\n`);
 }

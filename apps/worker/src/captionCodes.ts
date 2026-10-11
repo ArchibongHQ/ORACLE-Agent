@@ -4,7 +4,8 @@
  *  slips and the data-health line, none of which exist yet otherwise), so at that
  *  point each slip line reads "— not booked". Booking happens later and writes
  *  `.tmp/booking_{date}.json`. This reads that artifact and substitutes the real
- *  code, load URL and combined odds into the same five slip lines (4 money codes + Supported) — so the caption
+ *  code, load URL and combined odds into the same five slip lines (BANKERS, GOALS,
+ *  GOALRICH, ACCA39, FULL) — so the caption
  *  and the HTML can never disagree about what was booked, and a code can never
  *  be silently dropped on the way to Telegram.
  *
@@ -27,9 +28,21 @@ export interface BookedTicket {
   hitProbModel?: number;
 }
 
-/** The emoji prefix each slip line carries — the anchor the substitution keys on,
- *  so the caption's own text is never rewritten from scratch. */
-const _LINE_RE = /^(🎟|⚽|🛡|🎯|🧩)\s+([^—\n]+?)\s+—\s+(.*)$/;
+/** [2026-10-11 W5b] The five slip names the caption prints (deliveryCaption.ts
+ *  CAPTION_SLIP_NAMES), keyed by the ticket `kind`. A caption line is a slip line
+ *  when its text before the " — " is one of these names plus its leg count, e.g.
+ *  "Bankers (5)"; the caption's own text is never rewritten from scratch. */
+const SLIP_NAME_BY_KIND: Readonly<Record<string, string>> = {
+  BANKERS: "Shortest-priced, all sources agree",
+  GOALS: "Goals",
+  GOALRICH: "Goal-rich",
+  ACCA39: "ACCA 39",
+  FULL: "Full board",
+};
+const SLIP_NAMES = new Set(Object.values(SLIP_NAME_BY_KIND));
+const _LINE_RE = /^(\S+)\s+([^—\n]+?)\s+—\s+(.*)$/;
+/** "Bankers (5)" / "Bankers (5 legs)" -> "Bankers". */
+const nameOf = (label: string): string => label.replace(/\s*\(\d+(?: legs?)?\)\s*$/, "").trim();
 
 export function withBookingCodes(caption: string, date: string, root: string): string {
   const path = join(root, ".tmp", `booking_${date}.json`);
@@ -42,18 +55,26 @@ export function withBookingCodes(caption: string, date: string, root: string): s
   } catch {
     return caption; // malformed artifact: the pipeline caption stands
   }
-  const byLabel = new Map<string, BookedTicket>();
+  // Keyed by slip NAME (ticket kind, else its label minus the count), not the full
+  // label: the booked leg count can differ from the count the caption was built with.
+  const byName = new Map<string, BookedTicket>();
   for (const t of tickets) {
-    if (typeof t.label === "string") byLabel.set(t.label.trim(), t);
+    const name =
+      (t.kind ? SLIP_NAME_BY_KIND[t.kind] : undefined) ??
+      (typeof t.label === "string" ? nameOf(t.label) : undefined);
+    if (name) byName.set(name, t);
   }
   return caption
     .split("\n")
     .map((line) => {
       const m = _LINE_RE.exec(line);
       if (!m) return line;
-      const label = (m[2] ?? "").trim();
-      const t = byLabel.get(label);
+      const name = nameOf((m[2] ?? "").trim());
+      if (!SLIP_NAMES.has(name)) return line;
+      const t = byName.get(name);
       if (!t) return line;
+      // The booked ticket's own label carries the booked leg count.
+      const label = (typeof t.label === "string" && t.label.trim()) || (m[2] ?? "").trim();
       if (!t.code) {
         // Stays "not booked", but carries the booking step's own reason when it
         // has one — a banned leg and "no code returned" are different problems.
@@ -63,7 +84,7 @@ export function withBookingCodes(caption: string, date: string, root: string): s
       const odds =
         typeof t.totalOdds === "number" && t.totalOdds > 1 ? ` · @${t.totalOdds.toFixed(2)}` : "";
       const hit =
-        label.startsWith("ACCA") && typeof t.hitProbModel === "number"
+        name.startsWith("ACCA") && typeof t.hitProbModel === "number"
           ? ` · model hit ≈ ${Math.round(t.hitProbModel * 100)}%`
           : "";
       return `${m[1]} ${label} — ${t.code}${odds}${hit}`;

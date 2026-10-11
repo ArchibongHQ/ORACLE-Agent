@@ -56,6 +56,12 @@ describe("isUnderDesc", () => {
     expect(isUnderDesc("2-1")).toBe(false);
   });
 
+  it("exempts 'Both Halves Under 1.5 - No' only; other lines stay Under", () => {
+    expect(isUnderDesc("Both Halves Under 1.5 - No")).toBe(false);
+    expect(isUnderDesc("Both Halves Under 0.5 - No")).toBe(true);
+    expect(isUnderDesc("Both Halves Under 2.5 - No")).toBe(true);
+  });
+
   it("does NOT false-positive on 'Sunderland' or other words containing 'under' as a substring", () => {
     expect(isUnderDesc("Sunderland")).toBe(false);
     expect(isUnderDesc("Sunderland To Win")).toBe(false);

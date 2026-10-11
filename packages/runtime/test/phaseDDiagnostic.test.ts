@@ -133,7 +133,12 @@ describe.skipIf(!hasSidecar)(
             `fc=${c.fhConfluence?.count ?? "-"}`
         );
       }
-    });
+      // [2026-10-09] Explicit timeout: this runs the REAL engine over the LIVE
+      // sidecar (a 40 MB, 371-event card), and it measured 20.6s green on an
+      // idle box but flips past vitest's 30s default under ordinary load — a
+      // diagnostic that turns the suite red depending on machine traffic is
+      // worse than a slow test. Behaviour is unchanged; only the ceiling is.
+    }, 120_000);
 
     it("derive-layer confluence sweep over all 200 live fixtures", () => {
       // The evidence layer, measured WITHOUT engine gating: how many fixtures on

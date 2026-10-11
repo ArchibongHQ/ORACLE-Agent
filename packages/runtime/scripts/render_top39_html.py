@@ -2,9 +2,20 @@
 
 Usage (PowerShell, from repo root):
     python packages/runtime/scripts/render_top39_html.py 2026-08-07 [<src> <out>]
+        [--method <method_{date}.json>] [--verify <verify_{date}.json>]
+        [--booking <booking_{date}.json>]
 
 Reads .tmp/top39_final_{date}.json (or <src>) and writes
 .tmp/reports/oracle-top39-bets-{date}.html (or <out>).
+
+[W6] Directive boards (the Python method engine, green-flag-first) are drawn by
+render_directive.py, version "directive-3". A slate is a directive board when
+engineMeta.census.selectionMode == "directive" or engineMeta.method carries a
+METHOD_VERSION (or --method is given). The per-fixture records are read from
+--method, else method_{date}.json beside <src>, in .tmp/oracle_engine/ or in
+.tmp/. verify_{date}.json and booking_{date}.json are found the same way. With no
+method records the legacy renderer below runs unchanged. Legacy boards (TS engine)
+never reach render_directive.py.
 
 [2026-10-02 overhaul R3] The document is titled "ORACLE Daily Picks (N/39)" — 39
 is a CEILING (owner ruling R1), never a target. The FILENAME stays
@@ -33,6 +44,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import commentary_ste  # noqa: E402
 import ste_phrase  # noqa: E402
 import ste_rows  # noqa: E402
+import render_directive  # noqa: E402
+
+#: [W6] Directive (green-flag-first) boards are drawn by render_directive.py and
+#: stamped with this version. Legacy boards keep their existing output.
+RENDERER_VERSION = render_directive.RENDERER_VERSION
 
 
 def esc(v):
@@ -1783,6 +1799,9 @@ def load_json_artifact(relpath):
 
 
 def main():
+    # [W6] Optional --method/--verify/--booking flags are removed first, so the
+    # three positional arguments the TS caller passes keep their meaning.
+    _directive_opts = render_directive.pop_cli_options(sys.argv)
     date = sys.argv[1] if len(sys.argv) > 1 else datetime.now(timezone.utc).strftime('%Y-%m-%d')
     # [2026-10-02 - overhaul P0/G1] Optional positional src/out so the golden
     # replay renders from its own directory. Omitted => the live paths,
@@ -1795,6 +1814,15 @@ def main():
         sys.exit(1)
 
     data = json.load(open(src, encoding='utf-8'))
+
+    # [W6, owner decision D18] A board written by the Python method engine in
+    # directive mode is drawn by render_directive.py. It needs the per-fixture
+    # method records (method_{date}.json); without them the legacy path below
+    # still renders the board exactly as before.
+    if render_directive.is_directive_slate(data) or _directive_opts.get('method'):
+        _rc = render_directive.run(data, date, src, out, _directive_opts, repo_root=_ste_paths()[0])
+        if _rc is not None:
+            sys.exit(_rc)
 
     # Detect shape: holistic (analyze_bets.py) vs deterministic (top39_runner.mjs)
     is_holistic = 'selectedTop39' in data or 'verdictTable' in data
@@ -4351,7 +4379,7 @@ def main():
             + roi_30
             + f'<div class="kpi">{clv_line}</div>'
             '<div class="tblwrap"><table><thead><tr><th>Fixture</th><th>Market</th>'
-            '<th>Odds</th><th>Claimed p</th><th>Score</th><th>Outcome</th>'
+            '<th>Odds</th><th>Claimed probability</th><th>Score</th><th>Outcome</th>'
             '<th>P&amp;L</th><th>CLV</th></tr></thead>'
             f'<tbody>{yrows_html}</tbody></table></div></section>'
         )
@@ -4404,12 +4432,12 @@ def main():
             '<section id="calibration" class="section">'
             f'<h2>Calibration — claimed vs realised ({esc(window_start)} → '
             f'{esc(prev or "—")})</h2>'
-            '<p class="section-note">Claimed p is the probability the row shipped; realised '
-            'is the settled win-rate over the same rows. A cell below n = '
-            f'{MIN_CALIB_N} is marked insufficient rather than published as a verdict. '
-            'The acceptance target is a gap of 3pp or less per family.</p>'
-            '<div class="tblwrap"><table><thead><tr><th>Family</th><th>n</th>'
-            '<th>Claimed p</th><th>Realised</th><th>Gap</th><th>Status</th></tr></thead>'
+            '<p class="section-note">Claimed probability is the chance the row shipped. '
+            'Realised is the settled hit rate over the same rows. We mark a family below '
+            f'{MIN_CALIB_N} matches insufficient rather than publish it as a verdict. '
+            'The target is a gap of 3 percentage points or less per family.</p>'
+            '<div class="tblwrap"><table><thead><tr><th>Family</th><th data-ste="data">n</th>'
+            '<th>Claimed probability</th><th>Realised</th><th>Gap</th><th>Status</th></tr></thead>'
             f'<tbody>{crows}</tbody></table></div></section>'
         )
     else:

@@ -1,0 +1,180 @@
+"""Loading: params, profile resolution, sidecar, clock, and the raw market index (spec §2.1)."""
+
+from __future__ import annotations
+
+import gzip
+import hashlib
+import json
+import math
+from datetime import datetime, timezone
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_PARAMS = REPO_ROOT / "contract" / "method_params.json"
+
+PROFILES = ("normative", "reference")
+
+
+def load_params(path: str | Path | None = None) -> dict:
+    with open(path or DEFAULT_PARAMS, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def resolve_profile(params: dict, profile: str) -> dict:
+    """Flatten the switches the method reads. Normative values come from the main
+    keys; the reference profile overrides them from `reference_profile` (§13.1)."""
+    if profile not in PROFILES:
+        raise ValueError(f"unknown profile {profile!r} (expected one of {PROFILES})")
+    if profile == "normative":
+        return {
+            "name": "normative",
+            "ah_rungs": None,  # every offered rung in [ah_ladder.min, ah_ladder.max]
+            "restricted_pivot": True,
+            "extra_markets": True,
+            "context_family": True,
+            "rank_key": "normative",
+            "supported_fill": True,
+            "type_caps": True,
+            "league_mu_group": params["families"]["league_mu_group"],
+            "team_name_senior_check": True,
+            "goal_rich": "tournament_id",
+            # §16 (METHOD_VERSION 2026-10-11.1)
+            "ev_gate": True,
+            "evidence_groups": True,
+            "context_votes": False,
+            "recalibration": "logit",
+            "benter": True,
+            "devig": params["devig"]["method"],
+            "halves_coherent": bool(params["halves"]["coherent"]),
+            "h2h_fix": True,
+            "reserve_pattern": "2026-10-11",
+            "method_state": True,
+        }
+    rp = params["reference_profile"]
+    return {
+        "name": "reference",
+        "ah_rungs": list(rp["ah_rungs"]),
+        "restricted_pivot": bool(rp["restricted_pivot"]),
+        "extra_markets": bool(rp["extra_markets"]),
+        "context_family": bool(rp["context_family"]),
+        "rank_key": rp["rank_key"],
+        "supported_fill": bool(rp["supported_fill"]),
+        "type_caps": bool(rp["type_caps"]),
+        "league_mu_group": rp["league_mu_group"],
+        "team_name_senior_check": bool(rp["team_name_senior_check"]),
+        "goal_rich": rp["goal_rich"],
+        "ev_gate": bool(rp.get("ev_gate", False)),
+        "evidence_groups": bool(rp.get("evidence_groups", False)),
+        "context_votes": bool(rp.get("context_votes", True)),
+        "recalibration": rp.get("recalibration", "offsets"),
+        "benter": bool(rp.get("benter", False)),
+        "devig": rp.get("devig", "proportional"),
+        "halves_coherent": bool(rp.get("halves_coherent", False)),
+        "h2h_fix": bool(rp.get("h2h_fix", False)),
+        "reserve_pattern": rp.get("reserve_pattern", "2026-10-09"),
+        "method_state": False,  # the reference profile never reads learned state
+    }
+
+
+def method_state_path(params: dict) -> Path:
+    rel = (params.get("method_state") or {}).get("path") or "contract/method_state.json"
+    p = Path(rel)
+    return p if p.is_absolute() else REPO_ROOT / p
+
+
+def load_method_state(params: dict, path: str | Path | None = None):
+    """§16.9: (state dict or None, sha256 hex of the file bytes or None). A missing or
+    unparseable file gives (None, sha-or-None) -> interim behaviour everywhere."""
+    p = Path(path) if path is not None else method_state_path(params)
+    try:
+        raw = p.read_bytes()
+    except OSError:
+        return None, None
+    sha = hashlib.sha256(raw).hexdigest()
+    try:
+        state = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None, sha
+    return (state if isinstance(state, dict) else None), sha
+
+
+def load_json_any(path: str | Path):
+    p = str(path)
+    if p.endswith(".gz"):
+        with gzip.open(p, "rt", encoding="utf-8") as fh:
+            return json.load(fh)
+    with open(p, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def parse_iso(s: str) -> datetime:
+    s = s.strip()
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    dt = datetime.fromisoformat(s)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def num(x):
+    """§2.1 missing-value rule: absent, null, or not convertible -> None."""
+    if x is None or isinstance(x, bool):
+        return None
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return None
+    if math.isnan(v) or math.isinf(v):
+        return None
+    return v
+
+
+def odds_num(x):
+    """An odds string converted with float(); non-convertible or zero is missing."""
+    v = num(x)
+    if v is None or v == 0:
+        return None
+    return v
+
+
+def market_index(event: dict) -> dict:
+    """(name, specifier or "") -> {desc: odds|None}. Last market occurrence wins and
+    a repeated desc inside one market also keeps the last value (§2.1)."""
+    out: dict = {}
+    odds = event.get("odds") or {}
+    for m in odds.get("allMarkets") or []:
+        key = (m.get("name"), m.get("specifier") or "")
+        sel: dict = {}
+        for o in m.get("outcomes") or []:
+            sel[o.get("desc")] = odds_num(o.get("odds"))
+        out[key] = sel
+    return out
+
+
+def ladder_of(event: dict) -> dict:
+    return (event.get("odds") or {}).get("ahLadder") or {}
+
+
+def ladder_lookup(ladder: dict, k: float):
+    """§5.4 rung key: the exact feed string str(k) first, then str(k) + '.0'."""
+    if float(k).is_integer():
+        base = str(int(k))
+    else:
+        base = repr(float(k))
+    for s in (base, base + ".0"):
+        if s in ladder:
+            return s, ladder[s]
+    for s, v in ladder.items():  # e.g. "+1" or other spellings of the same number
+        if num(s) is not None and num(s) == float(k):
+            return s, v
+    return None, None
+
+
+def ladder_keys(ladder: dict) -> list:
+    keys = set()
+    for s in ladder:
+        v = num(s)
+        if v is not None:
+            keys.add(v)
+    return sorted(keys)

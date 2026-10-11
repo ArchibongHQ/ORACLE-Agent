@@ -49,6 +49,31 @@ export function countSelectedRows(path: string): number {
   }
 }
 
+/** [2026-10-07] The KEPT board's rows, for the metadata refresh on preserve.
+ *  The clobber guard restores the earlier run's file byte-for-byte, so the rows
+ *  are correct but the file's `delivery.caption` / `slipPolicy` are whatever
+ *  code ran when that board was first produced — a later kind (Phase-6 `lean`)
+ *  or wording fix never reaches it. The pipeline rebuilds those two blocks from
+ *  THESE rows with current code and re-writes them alongside the untouched rows.
+ *  Null when the file is unreadable or carries no rows. */
+export function readPreservedBoardRows(path: string): Array<Record<string, unknown>> | null {
+  try {
+    const data = JSON.parse(readFileSync(path, "utf8")) as {
+      selectedTop39?: unknown;
+      top39?: unknown;
+      selected?: unknown;
+    };
+    for (const list of [data.selectedTop39, data.top39, data.selected]) {
+      if (Array.isArray(list) && list.length > 0) {
+        return list as Array<Record<string, unknown>>;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /** Preserve a previously-good slate against an empty re-run.
  *
  *  Returns true when the incoming (empty) output was written, false when the

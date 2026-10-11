@@ -553,10 +553,27 @@ export interface HarnessSample {
   };
 }
 
-/** The engine's tally blocks, verbatim from `BLOCKS` in
- *  `tools/oracle_engine/evidence.py` — keep the two in sync. A vote from any
- *  other name is not one the engine can cast (inflated or tampered tally). */
-export const PYTHON_TALLY_BLOCKS: ReadonlySet<string> = new Set([
+/** [2026-10-09 WS4 vocabulary drift] The python engine votes in TWO
+ *  vocabularies, selected by `ORACLE_SELECTION_MODE()` (directive is the
+ *  default), so the harness has to know both or every directive-mode board
+ *  fails V-1 on names alone:
+ *
+ *    · LEGACY — verbatim from `BLOCKS` in `tools/oracle_engine/evidence.py`
+ *      (`score_tally` dispatches to `evidence.score_candidate` in legacy mode).
+ *    · FAMILY — verbatim from `FAMILIES` in
+ *      `tools/oracle_engine/signal_families.py` (`score_families` emits one
+ *      `{"block": fid}` vote per F1-F10 family in directive mode).
+ *
+ *  Both are the engine's OWN names: a vote from outside the union is not one
+ *  the engine can cast (inflated or tampered tally) and still fails closed.
+ *  `packages/runtime/test/tallyVocabularyParity.test.ts` pins both sets to the
+ *  python source, so the next vocabulary change fails CI instead of the
+ *  owner's card — that test is the "keep the two in sync" mechanism this set
+ *  used to ask for in a comment. Live evidence 2026-10-09: WS4 landed the F
+ *  families at 00:32 and the 09:23 board then failed V-1 0/39 on
+ *  `(unknown block F1)` with the counts agreeing on every row — a vocabulary
+ *  drift, not a counting bug, and it withholds the board. */
+export const PYTHON_TALLY_BLOCKS_LEGACY: ReadonlySet<string> = new Set([
   "ou",
   "h2h",
   "standings",
@@ -566,6 +583,43 @@ export const PYTHON_TALLY_BLOCKS: ReadonlySet<string> = new Set([
   "recent",
   "news",
   "doctrine",
+]);
+
+export const PYTHON_TALLY_FAMILY_BLOCKS: ReadonlySet<string> = new Set([
+  "F1",
+  "F2",
+  "F3",
+  "F4",
+  "F5",
+  "F6",
+  "F7",
+  "F8",
+  "F9",
+  "F10",
+]);
+
+/** [2026-10-10 W3] The ORACLE method's data-source families (directive mode,
+ *  `docs/method/ORACLE_METHOD.md` §3) — verbatim from `SEASON, RECENT, XG, H2H,
+ *  TABLE, CONTEXT` in `tools/oracle_engine/source_families.py`. `run.py::_enrich`
+ *  stamps one vote per applicable family on every method-decided row. The engine
+ *  spells the xG family `xG(real)`; plain `xG` is accepted as its short alias so
+ *  a producer using the spec's §3 shorthand is not failed on spelling alone.
+ *  Parity-pinned (engine names) by `tallyVocabularyParity.test.ts`. */
+export const PYTHON_TALLY_SOURCE_BLOCKS: ReadonlySet<string> = new Set([
+  "Season",
+  "Recent5",
+  "xG(real)",
+  "xG",
+  "H2H",
+  "Table",
+  "Context",
+]);
+
+/** Every block name the engine can cast a vote under (any mode). */
+export const PYTHON_TALLY_BLOCKS: ReadonlySet<string> = new Set([
+  ...PYTHON_TALLY_BLOCKS_LEGACY,
+  ...PYTHON_TALLY_FAMILY_BLOCKS,
+  ...PYTHON_TALLY_SOURCE_BLOCKS,
 ]);
 
 /** [2026-10-04 G] Build a V-1 sample from a Python slate row (`cPrime`/`xPrime`/
@@ -593,7 +647,10 @@ export function pythonTallySample(
 }
 
 /** C'/X' from block votes, or the reason the votes are not a valid tally
- *  (one vote per block — a repeated block would double-count). */
+ *  (one vote per block — a repeated block would double-count; every name must
+ *  come from ONE of the engine's two vocabularies — a row mixing the legacy
+ *  blocks with the F1-F10 families is a row no single `score_tally` call can
+ *  produce, so it is structural corruption, not a mode quirk). */
 function rederivePythonTally(blocks: Array<{ block?: unknown; vote?: unknown }>): {
   c: number;
   x: number;
@@ -602,15 +659,25 @@ function rederivePythonTally(blocks: Array<{ block?: unknown; vote?: unknown }>)
   let c = 0;
   let x = 0;
   const seen = new Set<string>();
+  let usedLegacy = false;
+  let usedFamily = false;
+  let usedSource = false;
   let defect: string | null = null;
   for (const b of blocks) {
     const name = String(b.block);
     if (!PYTHON_TALLY_BLOCKS.has(name)) defect ??= `unknown block ${name}`;
+    if (PYTHON_TALLY_BLOCKS_LEGACY.has(name)) usedLegacy = true;
+    if (PYTHON_TALLY_FAMILY_BLOCKS.has(name)) usedFamily = true;
+    if (PYTHON_TALLY_SOURCE_BLOCKS.has(name)) usedSource = true;
     if (seen.has(name)) defect ??= `block ${name} votes twice`;
     seen.add(name);
     const v = typeof b.vote === "number" ? b.vote : 0;
     if (v > 0) c++;
     else if (v < 0) x++;
+  }
+  if (Number(usedLegacy) + Number(usedFamily) + Number(usedSource) > 1) {
+    defect ??=
+      "mixed tally vocabularies (legacy blocks / F1-F10 families / method source families)";
   }
   return { c, x, defect };
 }
@@ -976,15 +1043,33 @@ export function runValidationHarness(input: HarnessInput): HarnessResult {
         v1matched++;
         continue;
       }
+      // [2026-10-09] The check's DETAIL must name the real cause. The generic
+      // "block votes disagree" was factually false on the WS4 drift run: all
+      // 39 rows had engine == re-derived counts and failed only on
+      // `(unknown block F1)`, so the alert and the log line pointed the owner
+      // at a counting bug that did not exist.
+      const claimsStr = `C'${[...new Set(claimsC)].join("|")}/X'${[...new Set(claimsX)].join("|")}`;
+      const countsAgree =
+        d.defect != null &&
+        d.defect !== "no tally blocks" &&
+        claimsC.every((v) => v === d.c) &&
+        claimsX.every((v) => v === d.x);
+      const detail = countsAgree
+        ? `${d.defect} for ${s.key} — counts agree (${claimsStr} = C'${d.c}/X'${d.x}), ` +
+          `so this is a tally-vocabulary/structure defect, not a counting divergence`
+        : d.defect != null
+          ? `${d.defect} for ${s.key} — engine ${claimsStr} vs re-derived C'${d.c}/X'${d.x}`
+          : `block votes disagree with the claimed C'/X' tally for ${s.key} ` +
+            `(engine ${claimsStr} vs re-derived C'${d.c}/X'${d.x})`;
       v1mismatches.push(
-        `${s.key} engine=C'${[...new Set(claimsC)].join("|")}/X'${[...new Set(claimsX)].join("|")} rederived=C'${d.c}/X'${d.x}` +
+        `${s.key} engine=${claimsStr} rederived=C'${d.c}/X'${d.x}` +
           (d.defect ? ` (${d.defect})` : "")
       );
       checks.push({
         code: "V1-MISMATCH",
         ok: false,
         scope: "board",
-        detail: `block votes disagree with the claimed C'/X' tally for ${s.key}`,
+        detail,
       });
       continue;
     }

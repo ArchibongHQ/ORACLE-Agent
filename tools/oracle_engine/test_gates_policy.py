@@ -12,6 +12,17 @@ import pytest
 
 from tools.oracle_engine import gates_policy as gp
 
+
+@pytest.fixture(autouse=True)
+def _legacy_mode(monkeypatch):
+    """[2026-10-08 WS5 §7 item 5] G1-G7/Under-ban/S5/O1-O3 here are the RETIRED
+    legacy vocabulary — pinned to ORACLE_SELECTION_MODE=legacy (plus the
+    import-time `candidates._MODE` cache) so the expectations stay valid.
+    Directive gates G1-G7 live in test_directive_select.py."""
+    monkeypatch.setenv("ORACLE_SELECTION_MODE", "legacy")
+    from tools.oracle_engine import candidates as _cand
+    monkeypatch.setattr(_cand, "_MODE", ("legacy",))
+
 NOW = datetime(2026, 10, 2, 8, 57, tzinfo=timezone.utc)
 
 _GOLDEN = (Path(__file__).resolve().parents[2]
@@ -129,6 +140,16 @@ def test_is_under_goals():
         assert gp.is_under_goals(t), t
     for t in ("over25", "btts_no", "dc_12", "ah_away_plus05", "sunderland_win", "", None):
         assert not gp.is_under_goals(t), t
+
+
+def test_both_halves_under_no_exemption_is_pinned_to_the_1_5_line():
+    # only "Both Halves Under 1.5 - No" is on the owner's list; other lines stay Under
+    assert not gp.is_under_goals("bh_under15_no")
+    assert gp.is_under_goals("bh_under05_no") and gp.is_under_goals("bh_under25_no")
+    assert gp.gate_under_ban(cand(market_type="bh_under15_no", label="Both Halves Under 1.5 - No"))["ok"]
+    for ln in ("0.5", "2.5"):
+        assert not gp.gate_under_ban(cand(market_type="x", label=f"Both Halves Under {ln} - No"))["ok"]
+    assert not gp.gate_under_ban(cand(market_type="bh_under05_no", label=""))["ok"]
 
 
 def test_gate_under_ban_label_and_type():
@@ -413,3 +434,12 @@ def test_o3_sample_uses_real_recent_match_details(golden_events):
     expect = sum(1 for m in away if m["ga"] == 0) / len(away)
     assert gp.away_clean_sheet_rate(ev) == expect
     assert gp.away_clean_sheet_rate({"stats": {"recentMatches": {"away": away}}}) is None  # old key is dead
+
+
+def test_both_halves_under_no_label_accepts_dashless_board_spelling():
+    """The board writes "Both Halves Under 1.5 No" (no dash); it must not count as an Under."""
+    from tools.oracle_engine.gates_policy import _BH_UNDER_NO_LABEL
+    assert _BH_UNDER_NO_LABEL.search("Both Halves Under 1.5 No")
+    assert _BH_UNDER_NO_LABEL.search("Both Halves Under 1.5 - No")
+    assert not _BH_UNDER_NO_LABEL.search("Both Halves Under 2.5 No")
+    assert not _BH_UNDER_NO_LABEL.search("Both Halves Under 1.5 Yes")

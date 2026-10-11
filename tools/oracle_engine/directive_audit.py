@@ -1,0 +1,275 @@
+"""[2026-10-10 W3] In-engine self-audit of the directive (method) board.
+
+Plain English: after the method has chosen its picks and before the slate is
+written, every pick is re-checked with plain arithmetic taken straight from the
+sidecar - is the odds the real price, is the fair price right, is the edge
+p - fair, does the tier match the green-flag counts, is it a banned market, is
+there only one pick per fixture. A pick that fails any check is not shipped: it
+becomes NO BET with reason ``AUDIT_FAIL(<check>)`` and is listed with the other
+NO BET fixtures (``noBetFixtures`` on the slate). Constants come from
+``contract/method_params.json`` via ``directive.METHOD_PARAMS``; the fair price
+is recomputed here from the sidecar prices, not by calling the scorer's
+``fair_of`` (an independent second path, spec §11.1 style).
+
+Checks (names appear inside ``AUDIT_FAIL(...)``): ODDS, FAIR, EDGE, VETO, TIER,
+EV, RESTRICTED, ONE_PER_FIXTURE. METHOD_VERSION 2026-10-11.1 (§16): FAIR is
+recomputed with Shin (normative) or proportionally (reference), DC / 2H-DC from
+the fixture's Shin 1X2 book when the pick says so; TIER re-derives the §16.3
+evidence-group votes when the pick carries them; EV re-derives the §16.6 Benter
+gate probability ``c`` and ``EV_gate`` at the booked odds. CAP is a slip-level check (``caps.max_picks`` /
+``max_same_market_per_slip`` / bankers ``max_legs``): excess tail legs are
+trimmed from the slip, the picks themselves stay picks.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from . import market_scorer as MS
+from .directive import METHOD_PARAMS as P
+from .source_families import num
+
+_G, _FL, _CAPS, _EG = P["gates"], P["flags"], P["caps"], P["evidence_groups"]
+_RESTRICTED = [(re.compile(r["category_pattern"], re.I), re.compile(r["side_pattern"], re.I))
+               for r in P["restricted"]["markets"]]
+TOL = 1e-9
+CHECKS = ("ODDS", "FAIR", "EDGE", "VETO", "TIER", "EV", "RESTRICTED", "ONE_PER_FIXTURE")
+_DC_1X2 = {"Double Chance": "1X2", "2nd Half - Double Chance": "2nd Half - 1X2"}
+_DC_PAIR = {"Home or Draw": ("Home", "Draw"), "Draw or Away": ("Draw", "Away"), "Home or Away": ("Home", "Away")}
+
+
+def _shin_book(odds: list[float]) -> list[float]:
+    """Shin fair probabilities of one book, solved independently of the scorer:
+    bisection on the insider share z until ``sum fair(z)`` is 1 to 1e-15."""
+    pi = [1.0 / o for o in odds]
+    book = sum(pi)
+    if book <= 1:
+        return [x / book for x in pi]
+
+    def fair(z: float) -> list[float]:
+        return [((z * z + 4.0 * (1.0 - z) * x * x / book) ** 0.5 - z) / (2.0 * (1.0 - z)) for x in pi]
+
+    lo, hi = 0.0, 1.0
+    for _ in range(200):
+        z = 0.5 * (lo + hi)
+        tot = sum(fair(z))
+        if abs(tot - 1.0) < 1e-15 or hi - lo < 1e-16:
+            break
+        lo, hi = (z, hi) if tot > 1.0 else (lo, z)
+    return fair(z)
+
+
+def _devig(odds: list[float], i: int, devig: str) -> float:
+    if devig == "shin":
+        return _shin_book(odds)[i]
+    return (1 / odds[i]) / sum(1 / o for o in odds)
+
+
+def _fair_from_feed(ev: dict, row: dict, method: str, devig: str = "proportional") -> float | None:
+    """Fair price recomputed from the sidecar prices of ``row``'s market and partner."""
+    name, spec, sel, partner = row["src"]
+    if name == "ahLadder":
+        rung = MS.ladder_rung((ev.get("odds") or {}).get("ahLadder") or {}, spec)
+        o, oo = num(rung.get(sel)), num(rung.get(partner))
+        return _devig([o, oo], 0, devig) if o and oo else None
+    if method == "goal_bounds_complement":
+        gname, gspec, gsel, gpartner = row["gb"]
+        g = MS.market_book(ev).get((gname, gspec)) or {}
+        return _devig([g[gsel], g[gpartner]], 0, devig) if g.get(gsel) and g.get(gpartner) else None
+    book = MS.market_book(ev)
+    m = book.get((name, spec)) or {}
+    if not m.get(sel):
+        return None
+    if method == "dc_from_1x2":
+        x = book.get((_DC_1X2.get(name, ""), "")) or {}
+        legs = _DC_PAIR.get(sel)
+        if not legs or not all(x.get(k) for k in ("Home", "Draw", "Away")):
+            return None
+        f = _shin_book([x["Home"], x["Draw"], x["Away"]])
+        idx = {"Home": 0, "Draw": 1, "Away": 2}
+        return f[idx[legs[0]]] + f[idx[legs[1]]]
+    if method == "sum2":
+        inv = sum(1 / v for v in m.values() if v)
+        return 2 * (1 / m[sel]) / inv
+    if method == "three_way":
+        descs = [d for d, v in m.items() if v]
+        return _devig([m[d] for d in descs], descs.index(sel), devig)
+    return _devig([m[sel], m[partner]], 0, devig) if m.get(partner) else None
+
+
+def _group_votes(per: dict, fair: float) -> tuple[list, list, list, dict]:
+    """Family votes (non-display) and the §16.3 group votes recomputed from the stated per-family p."""
+    app = [k for k, v in per.items() if v.get("vote") != "display"]
+    green = [k for k in app if per[k]["p_debiased"] >= fair + _FL["green_margin"]]
+    opp = [k for k in app if per[k]["p_debiased"] <= fair - _FL["oppose_margin"]]
+    groups = {}
+    for gr in _EG["groups"]:
+        mem = [k for k in gr["members"] if k in app]
+        if mem:
+            groups[gr["name"]] = ("opposing" if any(k in opp for k in mem) else
+                                  "green" if all(k in green for k in mem) else "neutral")
+    return app, green, opp, groups
+
+
+def _bound_price(ev: dict, pk: dict, row: dict) -> float | None:
+    """The sidecar price of the outcome the pick is booked on (``book_as``)."""
+    if row["src"][0] == "ahLadder":
+        return num(MS.ladder_rung((ev.get("odds") or {}).get("ahLadder") or {}, row["src"][1]).get(row["src"][2]))
+    b = pk["book_as"]
+    return (MS.market_book(ev).get((b["market_name"], str(b["specifier"] or ""))) or {}).get(b["selection_desc"])
+
+
+def check_pick(pk: dict, ev: dict | None, rows: dict[str, dict], devig: str = "proportional",
+               benter: dict | None = None) -> list[str]:
+    """Names of the failed checks for one pick (empty list = clean). ONE_PER_FIXTURE is cross-pick.
+
+    ``devig`` is the profile's de-vig (``shin`` normative); ``benter`` the slate's
+    ``{alpha, beta}`` when the §16.6 EV gate is in force (None = reference)."""
+    if ev is None or pk["market_id"] not in rows:
+        return ["ODDS"]                                   # cannot trace the pick to the sidecar
+    row, fails = rows[pk["market_id"]], []
+    bound = _bound_price(ev, pk, row)
+    if bound is None or abs(bound - pk["odds"]) > TOL or abs(pk["book_as"]["odds"] - pk["odds"]) > TOL:
+        fails.append("ODDS")
+    fair = _fair_from_feed(ev, row, pk["fair_method"], devig)
+    prop_method = "sum2" if pk["fair_method"] == "dc_from_1x2" else pk["fair_method"]
+    prop = _fair_from_feed(ev, row, prop_method, "proportional") if pk.get("fair_prop") is not None else None
+    if (fair is None or abs(fair - pk["fair"]) > TOL
+            or (pk.get("fair_prop") is not None and (prop is None or abs(prop - pk["fair_prop"]) > TOL))):
+        fails.append("FAIR")
+    if abs(pk["edge"] - (pk["p"] - pk["fair"])) > TOL:
+        fails.append("EDGE")
+    if abs(pk["p"] - pk["fair"]) > _G["veto_abs_gap"]:
+        fails.append("VETO")
+    per = pk["per_family"]
+    app, green, opp, groups = _group_votes(per, pk["fair"])
+    if "groups" in pk:                                   # §16.3 evidence groups
+        g, a = sum(v == "green" for v in groups.values()), len(groups)
+        o = sum(v == "opposing" for v in groups.values())
+        strong = o <= _EG["strong_max_opposing"] and (
+            g >= _EG["strong_min_groups"]
+            or (g >= _EG["strong_alt_min_groups"] and (g == a or not _EG["strong_alt_requires_all_applicable_green"])))
+        supported = a >= _EG["supported_min_applicable"] and g == a and o == 0
+        groups_ok = groups == pk["groups"]
+    else:
+        g, a, o = len(green), len(app), len(opp)
+        strong = g >= _G["strong_min_flags"] and o <= _G["strong_max_opposing"]
+        supported = a >= _G["supported_min_applicable"] and g == a and o == 0
+        groups_ok = True
+    tier_ok = strong if pk["tier"] == "STRONG" else (supported and not strong) if pk["tier"] == "SUPPORTED" else False
+    if (not tier_ok or not groups_ok or green != pk["green"] or opp != pk["opposing"] or app != pk["applicable"]
+            or pk["edge"] < _G["edge_min"] or pk["p"] < _G["p_min"]):
+        fails.append("TIER")
+    if benter is not None:                               # §16.6 Benter c + EV gate at the booked odds
+        p, f, al, be = pk["p"], pk["fair"], benter["alpha"], benter["beta"]
+        c = p ** al * f ** be / (p ** al * f ** be + (1 - p) ** al * (1 - f) ** be)
+        q = pk["push"]
+        evg = c * (1 - q) * pk["book_as"]["odds"] + q - 1
+        if (pk.get("c") is None or pk.get("ev_gate") is None or abs(c - pk["c"]) > TOL
+                or abs(evg - pk["ev_gate"]) > TOL or evg < _G["ev_min"]):
+            fails.append("EV")
+    if any(c.search(pk["cat"] or "") and s.search(pk["side"] or "") for c, s in _RESTRICTED):
+        fails.append("RESTRICTED")
+    return fails
+
+
+def _to_no_bet(rec: dict, fails: list[str]) -> None:
+    pk = rec["pick"]
+    rec["status"], rec["pick"] = "NO_BET", None
+    rec["no_bet"] = dict(
+        reason=f"AUDIT_FAIL({fails[0]})", detail=f"self-audit failed: {', '.join(fails)}",
+        closest_candidate=dict(cat=pk["cat"], side=pk["side"], type_key=pk["type_key"], odds=pk["odds"],
+                               fair=pk["fair"], p=pk["p"], edge=pk["edge"], green=pk["green"],
+                               opposing=pk["opposing"], applicable=pk["applicable"],
+                               why_rejected=[f"AUDIT_FAIL({c})" for c in fails]))
+
+
+def _leg_cap_type(leg: dict, rec: dict) -> str:
+    """The LEG's own cap type: a GOALS-slip leg is the fixture's best goals candidate, not its pick, so
+    it counts under its own market type. Source: ``leg['cap_type']``, else the record's candidate with
+    the leg's ``type_key``, else the pick's (a leg that is the pick itself)."""
+    if leg.get("cap_type"):
+        return leg["cap_type"]
+    tk = leg.get("type_key")
+    if tk is not None and tk != rec["pick"].get("type_key"):
+        for c in rec.get("candidates") or []:
+            if c.get("type_key") == tk and c.get("cap_type"):
+                return c["cap_type"]
+    return rec["pick"]["cap_type"]
+
+
+def _trim_slips(result: dict, by_id: dict) -> list[dict]:
+    """CAP: drop tail legs beyond a slip's leg limit or the per-cap-type limit (FULL has no leg limit)."""
+    limits = {"BANKERS": P["slips"]["bankers"]["max_legs"], "GOALS": _CAPS["max_picks"],
+              "GOALRICH": _CAPS["max_picks"], "ACCA39": _CAPS["max_picks"], "FULL": None}
+    out = []
+    for name, legs in result["slips"].items():
+        kept, n_type = [], {}
+        for leg in legs:
+            ct = _leg_cap_type(leg, by_id[leg["eventId"]])
+            full = limits.get(name) is not None and len(kept) >= limits[name]
+            if full or n_type.get(ct, 0) >= _CAPS["max_same_market_per_slip"]:
+                out.append(dict(slip=name, eventId=leg["eventId"], check="CAP"))
+                continue
+            n_type[ct] = n_type.get(ct, 0) + 1
+            kept.append(leg)
+        result["slips"][name] = kept
+    return out
+
+
+def audit_method(result: dict, events: list[dict], profile: str = "normative") -> dict:
+    """Audit every pick of a ``run_method`` result IN PLACE (before ``select_board``).
+
+    Failing picks become NO BET ``AUDIT_FAIL(<check>)``, their slip legs are
+    removed and ``result['census']`` is corrected. Returns
+    ``{checked, passed, failed: [{eventId, checks}], slipTrims: [...]}`` and
+    stores it as ``result['audit']``."""
+    ev_by_id = {str(e.get("eventId")): e for e in events}
+    devig = (result.get("method") or {}).get("devig") or ("proportional" if profile == "reference"
+                                                           else P["devig"]["method"])
+    benter = result.get("benter")
+    rows_by_ev: dict[str, dict[str, dict]] = {}
+    cen, failed, seen, checked = result["census"], [], set(), 0
+    for rec in result["records"]:
+        pk = rec["pick"]
+        if not pk:
+            continue
+        checked += 1
+        ev = ev_by_id.get(rec["eventId"])
+        if ev is not None and rec["eventId"] not in rows_by_ev:
+            rows_by_ev[rec["eventId"]] = {r["id"]: r for r in MS.universe(ev, reference=profile == "reference")}
+        fails = check_pick(pk, ev, rows_by_ev.get(rec["eventId"], {}), devig, benter)
+        if rec["eventId"] in seen or pk.get("eventId", rec["eventId"]) != rec["eventId"]:
+            fails.append("ONE_PER_FIXTURE")
+        seen.add(rec["eventId"])
+        if fails:
+            cen[pk["tier"]] -= 1
+            cen["pivots"] -= int(pk.get("pivot") is not None)
+            cen["NO_BET"] += 1
+            cen["no_bet_reasons"]["AUDIT_FAIL"] = cen["no_bet_reasons"].get("AUDIT_FAIL", 0) + 1
+            _to_no_bet(rec, fails)
+            failed.append(dict(eventId=rec["eventId"], checks=fails))
+    bad = {f["eventId"] for f in failed}
+    for name, legs in result["slips"].items():
+        result["slips"][name] = [leg for leg in legs if leg["eventId"] not in bad]
+    by_id = {r["eventId"]: r for r in result["records"] if r["pick"]}
+    trims = _trim_slips(result, by_id)
+    result["audit"] = dict(checked=checked, passed=checked - len(failed), failed=failed, slipTrims=trims)
+    return result["audit"]
+
+
+def no_bet_fixtures(records: list[dict]) -> list[dict]:
+    """The slate's ``noBetFixtures`` census: one entry per NO BET record (spec §8.3 reasons or AUDIT_FAIL)."""
+    out: list[dict[str, Any]] = []
+    for r in records:
+        nb = r.get("no_bet")
+        if not nb:
+            continue
+        c = nb.get("closest_candidate")
+        out.append(dict(eventId=r["eventId"], home=r["home"], away=r["away"], league=r.get("league"),
+                        kickoff_utc=r.get("kickoff_utc"), reason=nb["reason"],
+                        closest=None if not c else dict(type_key=c["type_key"], why_rejected=list(c["why_rejected"]))))
+    return out
+
+
+__all__ = ["CHECKS", "audit_method", "check_pick", "no_bet_fixtures"]

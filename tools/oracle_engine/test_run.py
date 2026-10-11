@@ -14,10 +14,10 @@ from pathlib import Path
 
 import pytest
 
-from tools.oracle_engine import analyst, candidates, contract, golden, report
+from tools.oracle_engine import analyst, candidates, claims, contract, golden, report
 from tools.oracle_engine import oracle_indep_run as legacy
 from tools.oracle_engine import run as R
-from tools.oracle_engine.gates_policy import is_under_goals
+from tools.oracle_engine.gates_policy import _BH_UNDER_NO_LABEL, is_under_goals
 
 ROOT = Path(__file__).resolve().parents[2]
 DATE = golden.GOLDEN_DATE
@@ -73,6 +73,48 @@ def test_golden_engine_survives_every_fixture(golden_run):
     assert len(res["slate"]["fixtureReports"]) == 224
 
 
+def test_golden_uncomputable_census_and_top10_panel(golden_run):
+    """[2026-10-07 WS3 §3d] Run-level roll-up + the report's top-ten panel.
+
+    Fixture dicts arrive pre-filtered to non-zero buckets, so the roll-up must
+    equal the sum of the fixture counts, must stay frequency-sorted (the panel
+    slices the first ten WITHOUT re-sorting, and the WS7 renderer reads the
+    same slice off ``engineMeta.census``), and ``census_line`` must print
+    exactly that slice over the closed-set reason vocabulary.
+    """
+    res, out_text, _ = golden_run
+    c = res["census"]
+    un = c["uncomputable"]
+    # Roll-up mechanics. The golden capture legitimately yields {} today: the
+    # refused types never REACH the claim table -- `SUPPORTED_IDS` excludes the
+    # gb/bh/shots/to-qualify ids, and half-DC books 63/85 die at the Shin
+    # de-vig because their three outcomes overlap (implied sum ~= 2.1, "no
+    # interior root"). The census keeps those buckets VISIBLE as zeros rather
+    # than pretending the refusal cannot occur (claims.UncomputableCensus
+    # design). Opening enumeration is part of plan D8's implementation note.
+    assert c["uncomputableTotal"] == sum(un.values())
+    assert set(un) <= set(claims.CENSUS_REASONS)
+    # frequency first, name on ties -- the exact key the roll-up sorted with
+    assert list(un) == sorted(un, key=lambda k: (-un[k], k))
+    # §6 criterion 2: the directive hard rules are greppable in `gated` -- and
+    # which of them appear CHANGED with WS4 (2026-10-08). The neutral-tally
+    # interlock stamped UNCOMPUTABLE_SIGNALS on corners/cards/half claims "until
+    # WS4 scores them" (plan §10.4); WS4's score_families now votes all ten
+    # families on every claim kind the directive table yields, so the stamp is
+    # gone from the directive board -- 0, asserted rather than dropped, because
+    # a regression that reintroduces it (a claim kind losing its scorer) must
+    # fail loudly here, not silently. UNSETTLEABLE_MARKET is unchanged: cards
+    # have no result source (WS3c), and WS4 scoring them changes nothing about
+    # that hard rule.
+    assert c["gated"].get("UNCOMPUTABLE_SIGNALS", 0) == 0
+    assert c["gated"].get("UNSETTLEABLE_MARKET", 0) > 0
+    panels = [ln for ln in out_text.splitlines() if ln.startswith("census: ")]
+    assert panels, "census_line did not print"
+    ten = ", ".join(f"{k}={v}" for k, v in list(un.items())[:10])
+    assert f"uncomputable={c['uncomputableTotal']}" in panels[-1]
+    assert f"uncomputable_top[{ten}]" in panels[-1]
+
+
 def test_golden_invariants(golden_run):
     """Plan §6 invariants on the real replay board."""
     slate = golden_run[0]["slate"]
@@ -85,7 +127,8 @@ def test_golden_invariants(golden_run):
     for r in board:
         assert r["marketType"] in types                   # contract vocabulary
         assert not is_under_goals(r["marketType"]) and not types[r["marketType"]]["underLeg"]
-        assert "under" not in r["market"].lower()         # no Under goals row, ever
+        # no Under goals row, ever ("Both Halves Under 1.5 No" is an Over-type claim)
+        assert "under" not in r["market"].lower() or _BH_UNDER_NO_LABEL.search(r["market"])
         assert r["pShip"] <= r["pBlend"] + 1e-12          # shipped p <= blend
         assert r["marginSource"] in ("de-vig", "estimated", "dc-trio")
         if r["track"] == "supported":
@@ -268,7 +311,11 @@ def test_crash_exits_4(tmp_path, monkeypatch, capsys):
     def boom(*a, **kw):
         raise RuntimeError("synthetic crash")
 
+    # [WS5] Patch BOTH dispatch targets: run.py picks the selector by
+    # ORACLE_SELECTION_MODE (default directive), so crashing only the legacy
+    # one would let the default path slip through and report exit 0.
     monkeypatch.setattr(R.selection, "select_board", boom)
+    monkeypatch.setattr(R.directive_select, "select_board", boom)
     monkeypatch.setattr(R, "analyze_all", lambda *a, **kw: [])
     rc = R.main(["--date", DATE, "--inputs", "x.json", "--sidecar", SIDECAR, "--now", NOW,
                  "--out", str(tmp_path)])
@@ -291,10 +338,20 @@ def test_banned_event_is_excluded(golden_run, tmp_path):
     assert s["engineMeta"]["inputsHash"] != "none" and len(s["engineMeta"]["inputsHash"]) == 16
     # calibrationFactor is stamped, never multiplied into a stake (owner rule 8)
     assert s["engineMeta"]["calibrationFactor"]["appliedToStakes"] is False
-    stakes = {(r["eventId"], r["marketType"]): r["stakePct"] for r in _board(off)}
-    for r in _board(s):
-        if (r["eventId"], r["marketType"]) in stakes:
-            assert r["stakePct"] == stakes[(r["eventId"], r["marketType"])]
+    if "method" in s["engineMeta"]:
+        # [2026-10-09 W2] Directive mode: a ban removes a fixture from the §6
+        # calibration target set, so p (and hence a Kelly stake) may legitimately
+        # move. The owner-rule check is therefore direct: every stake is the
+        # display function of the row's OWN p / push / odds, with no factor.
+        from tools.oracle_engine.directive_select import display_stake
+        for r in _board(s):
+            assert r["stakePct"] == display_stake(r["pShip"], r["pPush"], r["bookOdds"], r["track"],
+                                                  bool(r.get("isPivot")))
+    else:
+        stakes = {(r["eventId"], r["marketType"]): r["stakePct"] for r in _board(off)}
+        for r in _board(s):
+            if (r["eventId"], r["marketType"]) in stakes:
+                assert r["stakePct"] == stakes[(r["eventId"], r["marketType"])]
 
 
 def test_web_gate_blocked_is_stamped(golden_run, tmp_path):
@@ -332,7 +389,25 @@ def test_claim_for_directions():
     assert candidates.claim_for("ah_home_minus1", None, None)["cover"] == "win"
     assert candidates.claim_for("ah_away_plus05", None, None)["cover"] == "not_lose"
     assert candidates.claim_for("dnb_home", None, None) == {"kind": "result", "side": "home", "cover": "win"}
-    assert candidates.claim_for("team_home_over05", None, None) is None   # no evidence analogue
+
+
+def test_claim_for_team_total_was_none_and_is_now_a_claim():
+    """[2026-10-07 WS3 §3b] This assertion used to live in
+    ``test_claim_for_directions`` as ``... is None  # no evidence analogue``.
+    That is audit defect A4 verbatim: a team total had no claim, so its tally was
+    a hard 0/0, so it could never clear the directive's G5 (c >= 3) and the family
+    could never ship however strong the signal was.
+
+    Plan §7.5 governs the change: the retired expectation is PARAMETRISED onto
+    ``legacy`` with its original wording and is never deleted, and the directive
+    counterpart is a new assertion. Both run.
+    """
+    # The pre-WS3 expectation, verbatim, under the rollback flag.
+    assert claims.claim_for("team_home_over05", None, None, mode="legacy") is None
+
+    # And the directive table, which is the default.
+    assert candidates.claim_for("team_home_over05", None, None) == {
+        "kind": "team_goals", "team": "home", "side": "over", "line": 0.5, "cover": "win"}
 
 
 def test_news_for_maps_team_names():
@@ -394,3 +469,47 @@ def test_h2h_recency_uses_the_run_clock_not_the_wall_clock():
     then = datetime(2023, 6, 1, tzinfo=timezone.utc)   # both meetings < 3y old
     assert sg.context(ev, now=then)["h2h"]["n_recent"] == 2
     assert sg.context(ev)["h2h"]["n_recent"] == 0      # wall clock (>= 2026): stale
+
+
+# ── directive audit price trace is against the SIDECAR, not the pick itself ──
+def test_audit_price_trace_uses_the_sidecar_price_not_the_pick(tmp_path, monkeypatch):
+    from tools.oracle_engine import directive_audit, directive_select
+    seen = {}
+    real_audit = R.audit_mod.audit_slate
+
+    def spy(slate, **kw):
+        seen["catalogue"] = dict(kw.get("catalogue") or {})
+        return real_audit(slate, **kw)
+
+    real_run = directive_select.run_method
+    tampered = {}
+
+    def run_method_tampered(*a, **kw):
+        res = real_run(*a, **kw)
+        pk = next(r["pick"] for r in res["records"] if r["pick"])
+        pk["odds"] = round(pk["odds"] * 1.4, 3)           # the pick drifts away from the sidecar's price
+        tampered.update(eid=pk["eventId"], mt=pk["contract_market_type"], odds=pk["odds"])
+        return res
+
+    monkeypatch.setattr(R.audit_mod, "audit_slate", spy)
+    monkeypatch.setattr(directive_select, "run_method", run_method_tampered)
+    # neutralise the pre-board self-audit so only the slate audit's price trace can catch the drift
+    monkeypatch.setattr(directive_audit, "audit_method",
+                        lambda r, e, p="normative": dict(checked=0, passed=0, failed=[], slipTrims=[]))
+    res = R.run(DATE, tmp_path / "absent.json", SIDECAR, NOW, tmp_path, analyst="off", stdout=io.StringIO())
+    assert res["exit"] == 0
+    px = seen["catalogue"][(tampered["eid"], tampered["mt"])]
+    assert px != tampered["odds"]                              # NOT copied from the pick
+    assert res["census"]["audit"]["quarantined"] >= 1          # so the price trace catches the drift
+
+
+def test_sidecar_book_price_lookup():
+    ev = {"odds": {"allMarkets": [{"name": "Over/Under", "specifier": "total=2.5",
+                                   "outcomes": [{"desc": "Over 2.5", "odds": "1.90"}]}],
+                   "ahLadder": {"-0.5": {"home": 2.1, "away": 1.8}}}}
+    ba = lambda n, s, d: dict(market_name=n, specifier=s, selection_desc=d, odds=9.9)  # noqa: E731
+    assert R._sidecar_book_price(ev, ba("Over/Under", "total=2.5", "Over 2.5")) == 1.9
+    assert R._sidecar_book_price(ev, ba("Handicap", "hcp=-0.5", "Home (-0.5)")) == 2.1
+    assert R._sidecar_book_price(ev, ba("Handicap", "hcp=-0.5", "Away (+0.5)")) == 1.8
+    assert R._sidecar_book_price(ev, ba("Over/Under", "total=3.5", "Over 3.5")) is None
+    assert R._sidecar_book_price(None, ba("x", "", "y")) is None

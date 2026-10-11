@@ -1,12 +1,26 @@
 ---
 name: oracle-bet-candidates
-description: Generate and deliver ORACLE's daily value-picks board — the consensus ranking (bookmaker de-vigged prior + green flags + positive EV) behind the HTML board and the Telegram caption. 39 is a MAXIMUM, never a quota (fewer allowed, 0 allowed). Includes the Selection Policy v3 tracks, the Under→AH pivot, exactly 4 booking codes, and the post-mortem v2 gates (2026-08-07, 46-bet review: 31W/15L/2V, 67.4% win rate) that veto known losing patterns. One-command daily run; also reusable scripts for manual date analysis.
+description: Generate and deliver ORACLE's daily picks board under the green-flag-first directive method (2026-10-09). The market most supported by independent data families (green flags) wins; edge is a filter, not the ranking. Under, BTTS-No and "X or Over N - No" never ship (the engine pivots to Asian Handicap). 39 is a MAXIMUM, never a quota (0 allowed). Five slips: Bankers, Goals, Goal-rich, 39-acca, Full board. Older 6-code / Selection Policy v3 / post-mortem gate text is history.
 triggers: /oracle-bet-candidates
 ---
-## Read this first — the three numbers that used to be wrong
+## Read this first — current method (2026-10-09, green-flag-first)
 
-Three facts supersede anything older in this file (owner rulings R1–R5,
-`docs/PIPELINE_MAP.md` §3b is authoritative; rulings in `handoff.md` §0a):
+The live selection is the **directive method** (`ORACLE_SELECTION_MODE=directive`, the default; `legacy` is the rollback). Spec: `docs/method/ORACLE_METHOD.md`. Every number: `contract/method_params.json`. Engine: Python in `tools/oracle_engine/` (module table in the `oracle-engine` skill, §1c).
+
+1. **How a pick is chosen.** ORACLE picks the market supported by the most **green flags**. A green flag is one independent data family (season, last 5, real xG, head-to-head, league table, context) rating the bet at least 2 points above the bookmaker's **fair price** (the price with the margin removed). **Edge** (our probability minus fair) must be between 3 and 15 points. It is a filter only and never ranks picks.
+2. **Gates.** STRONG = at least 3 green flags, zero opposing flags (a family rating it 2+ points below fair), edge and probability gates passed (probability at least 50%). SUPPORTED = at least 2 applicable families, all green, none opposing. SUPPORTED picks only fill the 39-acca.
+3. **Banned markets never ship.** Under N, BTTS-No and "Home/Away/Draw or Over N - No". If the best-supported market is one of these, the engine **pivots** to the best-supported Asian Handicap line (between -2.5 and +2.5). A match with no qualifying market is a NO BET with a stated reason and its closest candidate.
+4. **39 is a maximum, never a quota.** 0 is allowed.
+5. **Five slips**: Bankers, Goals, Goal-rich, 39-acca, Full board. Caps: at most 12 legs of one market type per slip; no league cap. Bankers = senior men's only, at most 6 legs, probability at least 70%, odds 1.65 or less, every applicable family agreeing.
+6. **Before booking**: the independent verifier (`tools/oracle_verify`) re-derives every pick from raw data. `packages/runtime/src/reprice.ts` drops any leg whose live odds fell below 0.96 x analysed odds, fell below 1.25, or are under 10 minutes from kickoff.
+7. **Settle** the previous day with `python tools/settle_daily.py --method <method_file> --recorded-results <results.json> [--dry-run]`. The tally panel shows Brier score and log-loss against the market price (Brier skill above 0 means ORACLE beat the market), claimed vs realised edge, per-family hit rates ("too few" below 20 settled bets), and per-slip results.
+
+Anything below labelled **History** (and the older Phase 0–10, insured-selection and staking sections) describes the pre-2026-10-09 legacy TS path. It is kept for reference, not as current behaviour.
+
+## History — pre-2026-10-09 rules (superseded; kept for reference)
+
+Three facts that were correct until 2026-10-09 (owner rulings R1–R5,
+`docs/PIPELINE_MAP.md` §3b; rulings in `handoff.md` §0a):
 
 1. **39 is a MAXIMUM, never a quota.** Fewer is allowed, **0 is allowed** (a
    NO-BET day). Nothing is ever added to reach it. The old `SLATE_CEILING = 50`
@@ -75,6 +89,17 @@ cd ../..; python packages/runtime/scripts/render_top39_html.py 2026-08-07
 
 ### Reusable scripts
 
+Current (directive method):
+
+| Script | Role |
+|---|---|
+| `python -m tools.oracle_engine run --date YYYY-MM-DD --sidecar <path> --now <ISO> --out <dir> --analyst off [--profile reference]` | Builds the directive board (`method_<date>.json`), including `noBetFixtures`. |
+| `python -m tools.oracle_verify --slate <out>/method_<date>.json --sidecar <path> --now <ISO> --profile normative --out <out>/verify_<date>.json` | Independent re-derivation and safety checks. Exit 0 only on `ALL CHECKS PASS`. |
+| `python -m tools.oracle_verify derive ...` | Re-derives picks from the raw sidecar alone (no engine output needed). |
+| `python tools/settle_daily.py --method <method_file> ...` | Settles the board and feeds the tally panel. |
+
+Legacy path (TS, rollback only, pre-2026-10-09; the 6-code table below is history):
+
 | Script | Role |
 |---|---|
 | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts` | **THE merged engine** (single source of truth). Pure deterministic functions: `buildEnsembleLambda`, `marketProbFromLambda`, `computeDqs`, gates G1–G6, `rankMarket`, `detectRegime`, `analyzeFixture`, `runOracleBetMarketEngine`, plus the consolidated report producers `buildEngineGreenFlags`, `buildEngineAbsoluteSelection`, `buildEnginePanel`, the news-gating helpers `evaluateNewsIntel`/`applyNewsDqs`/`newsTierShift`, and the league-tier functions `leagueTier`/`isPriorityLeague`/`tierMinMarkets`. Enforces the Under ban, 1X2 deprioritization, implausible-edge cap (>12pp), min-edge bar (5pp), tiered top-league depth floors, and emits `slate.gapManifest` + `slate.fixtureReports`. Also owns `CATALOGUE_COMPLEMENT` (the de-vig partner table) and `marginOfMarket` (the per-market margin). |
@@ -89,9 +114,11 @@ cd ../..; python packages/runtime/scripts/render_top39_html.py 2026-08-07
 | `tools/test_golden_acceptance.py` | The acceptance oracle — scores a replay board against the independent reference model committed in `docs/evidence/golden/2026-10-02/`. Run it before claiming a selection change is an improvement. |
 | `.tmp/top39_targets.json` | Optional preselected (fixture, market) list: `[["Home","Away","Market Label","kind",{"line":2.5}], ...]`. Kinds: `ou`, `ah`, `dc`, `dnb`, `weh`, `combo_away_or_over`, `combo_home_or_over`, `goal_bounds`, `bh_under15_no`, `h2_dc`. |
 
-## The ranking math
+## History: the legacy consensus score (retired for the directive method)
 
-The consensus score ranks best-to-worst using three independent signals:
+The directive method ranks by green-flag count first, then agreement share, league priority, edge, probability and data quality (`ORACLE_METHOD.md` §9.3). The score below belongs to the legacy path only.
+
+The legacy consensus score ranks best-to-worst using three independent signals:
 
 ```
 flagCount: number of post-mortem gates that did NOT veto the candidate
@@ -102,7 +129,9 @@ Consensus score = flagCount + (DQS/100)×3 + min(1, ev×3)
 
 Higher flags, fuller data, and larger EV all raise a pick.
 
-## Post-mortem gates (v2, 2026-08-07) — veto known losing patterns
+## History: post-mortem gates v2 (2026-08-07) — legacy path only
+
+The directive method does not apply these gates; its own gates are in `ORACLE_METHOD.md` §7.
 
 A 46-bet review (31W / 15L / 2V, 67.4% win rate) identified 8 losses with reproducible causes. The runner now applies these gates **before** a candidate can be selected. Each gate is a hard veto (the candidate is excluded from the tiered selection) and is surfaced in the report as a red gate-note.
 
@@ -365,6 +394,12 @@ reference to one in older docs is stale.
 
 ## Changelog
 
+- **2026-10-11 (directive method implemented — green-flag-first)** — Current
+  selection is the directive method (`ORACLE_SELECTION_MODE=directive`, default).
+  Five slips (Bankers, Goals, Goal-rich, 39-acca, Full board) replace the old
+  6 booking codes; Under / BTTS-No / "X or Over N - No" never ship (AH pivot);
+  edge is a filter (3–15 points), not the ranking. Old sections re-labelled
+  History. Spec: `docs/method/ORACLE_METHOD.md`.
 - **2026-10-05 (market-anchored engine, Phases 1–9 — NO-FLIP)** — Branch
   `feature/market-anchored-engine`. Selection: market-fitted λ base
   (`ORACLE_LAMBDA_BASE`, default `stats`), weight caps 0.25/0.15 + totals

@@ -124,6 +124,10 @@ def family_of(market_type: str) -> str:
         return "btts"
     if base.startswith("gb_"):
         return "goal-bounds"
+    # [W7] "Win Either Half" (`home_either_half`): a two-window product with no
+    # full-time analogue, so the half-scope defines its family (like `bh_*`).
+    if base.endswith("either_half") or base.startswith("weh_"):
+        return "half"
     if base in ("home", "away", "draw"):
         return "match"
     # ── goals counts ─────────────────────────────────────────────────────────

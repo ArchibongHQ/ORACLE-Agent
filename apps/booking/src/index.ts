@@ -7,7 +7,13 @@
 
 import type { ActionablePick } from "@oracle/notify";
 import { mapMarket } from "./marketMap.js";
-import { type PriceDrift, resolveSelection, type SportyBetEventData } from "./resolveSelection.js";
+import {
+  type BookAs,
+  type PriceDrift,
+  type ResolvedSelection,
+  resolveSelection,
+  type SportyBetEventData,
+} from "./resolveSelection.js";
 
 export type { LoadedSlip, RawLeg } from "./loadCode.js";
 export { loadBookingCode } from "./loadCode.js";
@@ -16,6 +22,8 @@ export { loadBookingCode } from "./loadCode.js";
  *  step uses — one matcher, never two. */
 export { type MarketMapping, mapMarket } from "./marketMap.js";
 export {
+  type BookAs,
+  exactNorm,
   type MappedPickTarget,
   resolveSelection,
   type SelectionResolution,
@@ -81,7 +89,17 @@ function fetchWithTimeout(url: string, opts: RequestInit = {}): Promise<Response
  *
  *  [Phase 6 R7] `pushProb` = P(push) on a push-capable leg, threaded from the
  *  same slip join. See resolveSelection.MappedPickTarget for the conventions. */
-export type BookablePick = ActionablePick & { modelProb?: number; pushProb?: number };
+export type BookablePick = ActionablePick & {
+  modelProb?: number;
+  pushProb?: number;
+  /** [2026-10-11 — exact bind] The engine's exact SportyBet outcome. When set,
+   *  the leg is bound ONLY by exact equality to it (never via mapMarket). */
+  bookAs?: BookAs;
+};
+
+/** An unbooked pick plus WHY (e.g. "BOOK_AS_NOT_OFFERED", "no_outcome",
+ *  "kickoff_too_close", "fetch_failed:http_500"). */
+export type UnmatchedPick = BookablePick & { unmatchedReason?: string };
 
 export interface BookedLeg {
   pick: BookablePick;
@@ -95,6 +113,17 @@ export interface BookedLeg {
   sportyMarket: string;
   sportySelection: string;
   line?: number;
+  /** [2026-10-11] What the live book ACTUALLY bound — read off the live
+   *  factsCenter market, not the mapping — so the caller can verify the bind
+   *  against what it intended: market id, its `name` and `desc`, specifier,
+   *  outcome id, outcome `desc` and the live odds booked. */
+  boundMarketId: string;
+  boundMarket: string;
+  boundMarketDesc: string | null;
+  boundSpecifier: string;
+  boundOutcomeId: string;
+  boundOutcome: string;
+  boundOdds: number;
 }
 
 export interface BookingResult {
@@ -102,7 +131,7 @@ export interface BookingResult {
   loadUrl: string | null;
   totalOdds: number;
   bookedLegs: BookedLeg[];
-  unmatched: ActionablePick[];
+  unmatched: UnmatchedPick[];
   bookedAt: string;
   error?: string;
   /** [2026-10-03] Every leg whose live price differed from the analysed price:
@@ -170,6 +199,72 @@ export async function fetchEventData(
   return second.ok ? { data: second.data, reason: null } : { data: null, reason: second.reason };
 }
 
+/** Outcome of binding ONE pick against one event's live market list. */
+export type BindResult =
+  | { ok: true; leg: BookedLeg; selection: ResolvedSelection; drift?: PriceDrift }
+  | { ok: false; reason: string; message?: string; drift?: PriceDrift };
+
+/** [2026-10-11] Bind ONE pick to a live (market, specifier, outcome) — pure, no
+ *  network. Exported so tests (and the runtime's fakes) drive the REAL booking
+ *  bind on mocked event data.
+ *
+ *  - `pick.bookAs` present ⇒ exact-bind path ONLY: resolveSelection matches the
+ *    engine's exact outcome by equality; `mapMarket` is never called, so a leg
+ *    whose outcome is not on the book is BOOK_AS_NOT_OFFERED, never re-mapped.
+ *  - absent ⇒ the legacy label path (mapMarket → resolveSelection), unchanged.
+ *  Either way the returned leg carries what the live book ACTUALLY bound. */
+export function bindPick(eventData: SportyBetEventData, pick: BookablePick): BindResult {
+  const bookAs = pick.bookAs;
+  const mapping = bookAs
+    ? { sportyMarket: bookAs.market_name, sportySelection: bookAs.selection_desc }
+    : mapMarket(pick.market, pick.side);
+  if (!mapping) return { ok: false, reason: "no_mapping" };
+
+  // Never book a leg whose market/outcome/line/odds don't ALL check out —
+  // resolveSelection collects every surviving candidate and only returns a
+  // match when exactly one distinct (market, outcome) survives every gate.
+  // [2026-09-20 — team-relative desc fix] Team-total ladders are published
+  // under generic internal names ("Home O/U") with the per-fixture label in
+  // the desc ("Man City Over/Under"), so the resolver needs the picked
+  // fixture's team names to pin the right side. Feed them from the pick.
+  const resolution = resolveSelection(eventData, {
+    mapping,
+    ...(bookAs ? { bookAs } : {}),
+    odds: pick.odds,
+    homeTeam: pick.home,
+    awayTeam: pick.away,
+    // [2026-10-03 review F2] only the explicit slip-path ship p enables the EV rule
+    ...(pick.modelProb !== undefined ? { modelProb: pick.modelProb } : {}),
+    // [Phase 6 R7] …and only an explicit push share makes that rule push-aware.
+    ...(pick.pushProb !== undefined ? { pushProb: pick.pushProb } : {}),
+  });
+  if (!resolution.matched) {
+    const um = resolution.unmatched;
+    return {
+      ok: false,
+      reason: um.reason,
+      ...(um.message ? { message: um.message } : {}),
+      ...(um.drift ? { drift: um.drift } : {}),
+    };
+  }
+  const sel = resolution.selection;
+  const leg: BookedLeg = {
+    pick,
+    selectionLabel: sel.label,
+    odds: String(sel.odds),
+    sportyMarket: mapping.sportyMarket,
+    sportySelection: mapping.sportySelection,
+    ...("line" in mapping && mapping.line != null ? { line: mapping.line } : {}),
+    boundMarketId: sel.marketId,
+    boundMarket: sel.marketName,
+    boundMarketDesc: sel.marketDesc,
+    boundSpecifier: sel.specifier,
+    boundOutcomeId: sel.outcomeId,
+    boundOutcome: sel.outcomeDesc,
+    boundOdds: sel.odds,
+  };
+  return { ok: true, leg, selection: sel, ...(sel.drift ? { drift: sel.drift } : {}) };
+}
 /** Book all picks as a single accumulator on SportyBet (anonymous, no-stake).
  *  Uses the SportyBet REST API directly — no Playwright needed.
  *  Never throws — returns error in-band so it never blocks report delivery. */
@@ -187,7 +282,7 @@ export async function bookAccumulator(picks: BookablePick[]): Promise<BookingRes
   if (!picks.length) return { ...empty, unmatched: [], error: "no actionable picks to book" };
 
   const bookedLegs: BookedLeg[] = [];
-  const unmatched: ActionablePick[] = [];
+  const unmatched: UnmatchedPick[] = [];
   const priceDrift: NonNullable<BookingResult["priceDrift"]> = [];
   const selections: Array<{
     eventId: string;
@@ -201,7 +296,7 @@ export async function bookAccumulator(picks: BookablePick[]): Promise<BookingRes
   for (const pick of picks) {
     if (!pick.eventId) {
       process.stderr.write(`[booking] no eventId for ${pick.home} vs ${pick.away} — skipping\n`);
-      unmatched.push(pick);
+      unmatched.push({ ...pick, unmatchedReason: "no_event_id" });
       continue;
     }
 
@@ -213,7 +308,7 @@ export async function bookAccumulator(picks: BookablePick[]): Promise<BookingRes
       process.stderr.write(
         `[booking] could not fetch event data for ${pick.home} vs ${pick.away} (${pick.eventId}) [${fetched.reason ?? "unknown"}]\n`
       );
-      unmatched.push(pick);
+      unmatched.push({ ...pick, unmatchedReason: `fetch_failed:${fetched.reason ?? "unknown"}` });
       continue;
     }
     const eventData = fetched.data;
@@ -230,71 +325,31 @@ export async function bookAccumulator(picks: BookablePick[]): Promise<BookingRes
         process.stderr.write(
           `[booking] ${pick.home} vs ${pick.away}: kickoff passed or inside ${KICKOFF_BUFFER_MS / 60_000}-min buffer — skipping leg\n`
         );
-        unmatched.push(pick);
+        unmatched.push({ ...pick, unmatchedReason: "kickoff_too_close" });
         continue;
       }
     }
 
-    const mapping = mapMarket(pick.market, pick.side);
-    if (!mapping) {
+    const bound = bindPick(eventData, pick);
+    if (bound.drift)
+      priceDrift.push({ ...bound.drift, home: pick.home, away: pick.away, market: pick.market });
+    if (!bound.ok) {
       process.stderr.write(
-        `[booking] no market mapping for ${pick.home} vs ${pick.away}: ${pick.market} / ${pick.side ?? ""}\n`
+        `[booking] no market match for ${pick.home} vs ${pick.away}: ${pick.market} / ${pick.side ?? ""} (${bound.reason}${bound.message ? `: ${bound.message}` : ""})\n`
       );
-      unmatched.push(pick);
+      unmatched.push({ ...pick, unmatchedReason: bound.reason });
       continue;
     }
-
-    // Never book a leg whose market/outcome/line/odds don't ALL check out —
-    // resolveSelection collects every surviving candidate and only returns a
-    // match when exactly one distinct (market, outcome) survives every gate
-    // (see apps/booking/src/resolveSelection.ts). More unmatched legs is the
-    // accepted trade-off for eliminating wrong-market binds.
-    // [2026-09-20 — team-relative desc fix] Team-total ladders are published
-    // under generic internal names ("Home O/U") with the per-fixture label in
-    // the desc ("Man City Over/Under"), so the resolver needs the picked
-    // fixture's team names to pin the right side. Feed them from the pick.
-    const resolution = resolveSelection(eventData, {
-      mapping,
-      odds: pick.odds,
-      homeTeam: pick.home,
-      awayTeam: pick.away,
-      // [2026-10-03 review F2] only the explicit slip-path ship p enables the EV rule
-      ...(pick.modelProb !== undefined ? { modelProb: pick.modelProb } : {}),
-      // [Phase 6 R7] …and only an explicit push share makes that rule push-aware.
-      ...(pick.pushProb !== undefined ? { pushProb: pick.pushProb } : {}),
-    });
-    if (!resolution.matched) {
-      const um = resolution.unmatched;
-      if (um.drift)
-        priceDrift.push({ ...um.drift, home: pick.home, away: pick.away, market: pick.market });
-      process.stderr.write(
-        `[booking] no market match for ${pick.home} vs ${pick.away}: ${pick.market} / ${pick.side ?? ""} (${um.reason}${um.message ? `: ${um.message}` : ""})\n`
-      );
-      unmatched.push(pick);
-      continue;
-    }
-
-    const sel = resolution.selection;
-    if (sel.drift)
-      priceDrift.push({ ...sel.drift, home: pick.home, away: pick.away, market: pick.market });
-    bookedLegs.push({
-      pick,
-      selectionLabel: sel.label,
-      odds: String(sel.odds),
-      sportyMarket: mapping.sportyMarket,
-      sportySelection: mapping.sportySelection,
-      ...(mapping.line != null ? { line: mapping.line } : {}),
-    });
+    bookedLegs.push(bound.leg);
     selections.push({
       eventId: pick.eventId,
       gameId: String(eventData.gameId),
-      marketId: sel.marketId,
-      specifier: sel.specifier,
-      outcomeId: sel.outcomeId,
-      odds: sel.odds,
+      marketId: bound.selection.marketId,
+      specifier: bound.selection.specifier,
+      outcomeId: bound.selection.outcomeId,
+      odds: bound.selection.odds,
     });
   }
-
   if (!bookedLegs.length) {
     return {
       ...empty,

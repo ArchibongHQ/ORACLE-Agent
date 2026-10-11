@@ -135,6 +135,7 @@ class TestLedgerContract:
             ("20", "total=0.5", "Under 0.5"), ("29", None, "Yes"),
             ("68", "total=1.5", "Over 1.5"), ("69", "total=0.5", "Over 0.5"),
             ("70", "total=0.5", "Over 0.5"), ("14", "hcp=1:0", "Home (1:0)"),
+            ("16", "hcp=2.5", "Home (+2.5)"), ("16", "hcp=-2.5", "Away (+2.5)"),
         ]
         for mid, spec, sel in cases:
             c = ledger_mod.contract_for_row(_row(marketId=mid, specifier=spec, selection=sel))

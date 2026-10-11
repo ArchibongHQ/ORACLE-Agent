@@ -14,6 +14,7 @@ Output: .tmp/oracle-store/league_baselines.json
     "source": ".tmp/backfill",
     "seasonsUsed": ["2021", ..., "2425"],   # most-recent `--seasons` per league
     "byName":   {"Premier League": 3.08, ...},   # recency-weighted goals/game
+    "byLeagueId": {"sr:tournament:17": 2.98, ...},  # same figures, keyed by id
     "detail":   {"Premier League": {"2425": {"gpg": 3.03, "matches": 380}, ...}}
   }
 
@@ -26,6 +27,28 @@ Usage:
     python tools/compute_league_baselines.py            # write JSON
     python tools/compute_league_baselines.py --report   # write + print diff
     python tools/compute_league_baselines.py --dry-run   # print, don't write
+
+WHY `byLeagueId` IS USUALLY EMPTY (read before "adding" a league to it)
+    ``byName`` is keyed by DISPLAY NAME, and the sidecar reuses league names
+    across countries. On the 2026-10-02 golden slate ``"Championship"`` resolves
+    to two unrelated Sportradar tournament ids (Northern Ireland, Indonesia) and
+    a name-keyed lookup therefore prices those fixtures with the English second
+    tier's figure. `leagueId` is the correct key: 224/224 events carry it, 97
+    distinct values, zero name collisions.
+
+    Populating `byLeagueId` needs a mapping from a lake league (a
+    football-data.co.uk div code: E0, SP1, B1, …) to a Sportradar tournament id.
+    THE LAKE CSVs DO NOT CARRY THAT ID — they are 120-column football-data.co.uk
+    result files keyed by filename — and the only name→id map in the repo is
+    itself name-keyed (`.tmp/feeds/league_cache.json`, "first name wins"), i.e.
+    built on exactly the ambiguity being fixed. So the tool emits an empty
+    `byLeagueId` and says why, rather than shipping a table that looks verified
+    and is not.
+
+    To populate it honestly, supply a VERIFIED id map — one human-checked entry
+    per league, e.g. ``{"E0": "sr:tournament:17"}`` — with ``--league-id-map``.
+    The tool then keys that league's own computed figure by that id, and every
+    entry it emits is traceable to one lake CSV and one verified id.
 """
 
 from __future__ import annotations
@@ -176,6 +199,65 @@ def compute_baselines(
     return by_name, hfa_by_name, detail, sorted(seasons_used_global)
 
 
+def build_by_league_id(
+    by_name: dict[str, float], league_id_map: dict[str, str]
+) -> tuple[dict[str, float], list[str]]:
+    """Key the computed figures by Sportradar tournament id. Returns
+    ``(by_league_id, warnings)``.
+
+    ``league_id_map`` maps a lake league's FDCO div code (``"E0"``) to a
+    VERIFIED tournament id (``"sr:tournament:17"``). Only entries the caller has
+    verified are used: this function never invents an id, never guesses one from a
+    league NAME (that is the collision this table exists to remove), and never
+    reuses an id already claimed by another league. An id claimed twice is a
+    contradiction in the map and is dropped with a warning rather than resolved
+    in favour of either league — a table with one league's figure filed under
+    another league's id is worse than a missing entry, because it is wrong
+    invisibly.
+
+    Warnings are returned rather than printed so ``main`` decides where they go,
+    and so a caller that only wants the table is not forced to have stdout.
+    """
+    # Duplicates are counted UP FRONT, not detected while emitting, because the
+    # rule is that NEITHER league is emitted: detecting mid-loop would leave the
+    # first claim standing, which is exactly the "filed under the wrong id"
+    # outcome this function refuses to produce.
+    claims: dict[str, list[str]] = {}
+    for fdco in (league_id_map or {}):
+        league_id = str((league_id_map or {}).get(fdco) or "").strip()
+        if league_id:
+            claims.setdefault(league_id, []).append(fdco)
+
+    by_id: dict[str, float] = {}
+    warnings: list[str] = []
+    warned_ids: set[str] = set()
+    for fdco, raw_id in (league_id_map or {}).items():
+        league_id = str(raw_id or "").strip()
+        if not league_id:
+            warnings.append(f"{fdco}: empty tournament id, skipped")
+            continue
+        name = FDCO_TO_NAME.get(fdco)
+        if name is None:
+            warnings.append(f"{fdco}: not a lake league (no FDCO_TO_NAME entry), skipped")
+            continue
+        if name not in by_name:
+            warnings.append(f"{fdco} ({name}): no lake CSV produced a baseline, skipped")
+            continue
+        if len(claims[league_id]) > 1:
+            # One warning per contested id, not one per claim: the operator has to
+            # fix ONE map entry, and a log that says the same thing twice reads
+            # as two separate problems.
+            if league_id not in warned_ids:
+                warned_ids.add(league_id)
+                warnings.append(
+                    f"{league_id}: claimed by {', '.join(sorted(claims[league_id]))}; "
+                    f"no entry emitted for any of them (an id cannot mean two leagues)"
+                )
+            continue
+        by_id[league_id] = by_name[name]
+    return by_id, warnings
+
+
 def build_report(by_name: dict[str, float], hfa_by_name: dict[str, float]) -> list[str]:
     """Lines comparing computed baselines to the static reference table, plus the
     fitted per-league HFA multiplier (static global default is 1.10)."""
@@ -204,6 +286,10 @@ def main() -> None:
                         help="print the staleness diff vs the static table")
     parser.add_argument("--dry-run", action="store_true",
                         help="print without writing the JSON")
+    parser.add_argument("--league-id-map", type=Path, default=None,
+                        help="JSON file of VERIFIED lake-league -> tournament-id pairs, "
+                             'e.g. {"E0": "sr:tournament:17"}. Populates byLeagueId. '
+                             "Omitted, byLeagueId is emitted empty (see module docstring).")
     args = parser.parse_args()
 
     by_name, hfa_by_name, detail, seasons_used = compute_baselines(BACKFILL_DIR, args.seasons)
@@ -211,7 +297,32 @@ def main() -> None:
         print(f"[baselines] ERROR: no usable CSVs in {BACKFILL_DIR}", file=sys.stderr)
         sys.exit(1)
 
+    league_id_map: dict[str, str] = {}
+    if args.league_id_map:
+        try:
+            raw = json.loads(args.league_id_map.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as err:
+            print(f"[baselines] ERROR: --league-id-map unreadable: {err}", file=sys.stderr)
+            sys.exit(1)
+        if not isinstance(raw, dict):
+            print("[baselines] ERROR: --league-id-map must be a JSON object", file=sys.stderr)
+            sys.exit(1)
+        league_id_map = raw
+
+    by_league_id, id_warnings = build_by_league_id(by_name, league_id_map)
+    for line in id_warnings:
+        print(f"[baselines] WARN {line}", file=sys.stderr)
+
     print(f"[baselines] {len(by_name)} leagues, seasons={seasons_used}")
+    if by_league_id:
+        print(f"[baselines] byLeagueId: {len(by_league_id)} verified tournament ids")
+    else:
+        # Said out loud, every run, because an empty table is a legitimate state
+        # and a silent one is indistinguishable from "we looked and there was
+        # nothing to find". The reason is in the module docstring.
+        print("[baselines] byLeagueId: EMPTY — the lake CSVs carry no tournament id and "
+              "no verified id map was supplied (--league-id-map). Consumers fall back "
+              "to the global league prior rather than a name lookup.")
     if args.report:
         for line in build_report(by_name, hfa_by_name):
             print(line)
@@ -225,12 +336,16 @@ def main() -> None:
         "source": str(BACKFILL_DIR.relative_to(ROOT)),
         "seasonsUsed": seasons_used,
         "byName": by_name,
+        # Empty unless a verified id map was supplied; see the module docstring
+        # for why it is never derived from league names.
+        "byLeagueId": by_league_id,
         "hfaByName": hfa_by_name,
         "detail": detail,
     }
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     OUT_PATH.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    print(f"[baselines] -> {OUT_PATH}  ({len(by_name)} leagues)")
+    print(f"[baselines] -> {OUT_PATH}  ({len(by_name)} leagues, "
+          f"{len(by_league_id)} keyed by leagueId)")
 
 
 if __name__ == "__main__":

@@ -10,6 +10,19 @@ from .core import devig_power
 from .oracle_indep_model import dc_home_lambda
 
 
+@pytest.fixture(autouse=True)
+def _legacy_mode(monkeypatch):
+    """[2026-10-08 WS5 §7 item 5] This file encodes RETIRED legacy policy — run
+    under ORACLE_SELECTION_MODE=legacy so every assertion stays byte-for-byte
+    valid. `candidates._MODE` is resolved once at import (the env is a service
+    setting changed by restart), so patch BOTH the env (per-call readers:
+    claims.claim_for, pivot, oracle_indep_run, run) and that import-time cache.
+    Directive-mode counterparts live in test_directive_select.py."""
+    monkeypatch.setenv("ORACLE_SELECTION_MODE", "legacy")
+    from . import candidates as _cand
+    monkeypatch.setattr(_cand, "_MODE", ("legacy",))
+
+
 def _rows(venue, pairs):
     return [{"venue": venue, "gf": g, "ga": c} for g, c in pairs]
 
@@ -245,12 +258,15 @@ def test_pivot_output_ships_through_select_board_end_to_end():
 
 
 def test_rung_market_type_uses_the_contract_digit_table():
-    """2.25 is the contract's ah_*_25 (not "225"); 2.5 has no contract type and must"""
-    """raise rather than collide with 2.25."""
+    """2.25 is the contract's ah_*_25 (not "225"); 2.5 is ah_*_250 (x100 — "25" is
+    taken by the 2.25 quarter line, so 2.5 gets its own code rather than
+    colliding); 2.75 has no contract type and must raise."""
     assert P.rung_market_type("home", 2.25) == "ah_home_plus25"
     assert P.rung_market_type("away", -2.25) == "ah_away_minus25"
+    assert P.rung_market_type("home", 2.5) == "ah_home_plus250"
+    assert P.rung_market_type("away", -2.5) == "ah_away_minus250"
     with pytest.raises(ValueError):
-        P.rung_market_type("home", 2.5)
+        P.rung_market_type("home", 2.75)
 
 
 # --- lam_dc_h (A12 pure Dixon-Coles home lambda) -------------------------------
@@ -260,7 +276,8 @@ def test_dc_home_lambda_is_the_grid_home_mean():
     assert dc_home_lambda({}) == 0.0
 
 def test_disagreement_sees_the_dc_member():
-    """A12: with lam_dc_h wired, disagreement measures 2 members. """
+    """A12: with lam_dc_h wired, disagreement measures 2 members; without, it
+    collapses to a single-member 0.0 (the unwired state)."""
     from .doctrine import signal_disagreement
     ev = {"league": "Premier League"}
     claim = {"kind": "goals", "side": "over", "line": 2.5}

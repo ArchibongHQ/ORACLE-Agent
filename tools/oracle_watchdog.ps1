@@ -182,6 +182,37 @@ function Get-FileAgeMinutes {
   }
 }
 
+# [2026-10-09] PowerShell mirror of the worker's runLock.ts (isStaleLock):
+# `.tmp/oracle_report.lock` / `oracle_acquire.lock` are written by the daemon
+# process by the same atomic-create rule, and this side only has to agree on
+# WHEN a lock counts as free — dead pid, expired lease, corrupt or missing
+# file all count as free, and the child re-decides atomically at start. This
+# check exists to avoid an avoidable double-run, not to be the enforcement
+# point. TTL kept identical to RUN_LOCK_TTL_MS. Known, deliberate divergence:
+# where TS rejects a non-integer pid as corrupt (=> free), PS coerces
+# "1234"/1234.5 to a live pid and stays conservative — the safe direction,
+# since the child re-decides atomically either way.
+$RunLockTtlMinutes = 90
+
+function Get-LiveRunLockHolder {
+  param([string]$Path)
+  try {
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    $obj = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+    if ($obj.PSObject.Properties.Name -notcontains 'pid') { return $null }
+    $holderPid = 0
+    try { $holderPid = [int]$obj.pid } catch { return $null }
+    if ($holderPid -le 0) { return $null }
+    $started = ([DateTimeOffset]::Parse([string]$obj.startedAt)).UtcDateTime
+    $ageMin = ((Get-Date).ToUniversalTime() - $started).TotalMinutes
+    if ($ageMin -gt $RunLockTtlMinutes) { return $null }
+    if (-not (Get-Process -Id $holderPid -ErrorAction SilentlyContinue)) { return $null }
+    return "pid $holderPid ($([math]::Round($ageMin))min old)"
+  } catch {
+    return $null
+  }
+}
+
 # Resolve node.exe explicitly. The scheduled task runs as SYSTEM, whose PATH is
 # NOT the interactive user's, so a bare `node` call can resolve to nothing and
 # silently skip every catch-up.
@@ -194,6 +225,51 @@ function Resolve-NodeExe {
     (Join-Path $env:LOCALAPPDATA 'Programs\nodejs\node.exe'),
     (Join-Path $env:APPDATA 'nvm\node.exe')
   )
+  foreach ($g in $guesses) {
+    if ($g -and (Test-Path -LiteralPath $g)) { return $g }
+  }
+  return $null
+}
+
+# Resolve python.exe the way the worker's `resolvePythonBin()` does, because
+# the same two facts that break bare `node` under a SYSTEM task break bare
+# `python`: the task inherits neither the user's PATH nor the user's
+# LOCALAPPDATA. Before 2026-10-09 the child therefore saw only the string
+# "python", `spawnPythonEngine` failed with `spawn: python: spawn python
+# ENOENT`, and every catch-up shipped the degraded TS board (and then crashed
+# in the renderer on the same ENOENT). Order: explicit override → a real PATH
+# hit (the WindowsApps store stub cannot run headless, so it never counts) →
+# LOCALAPPDATA → every user profile's install → Program Files.
+function Resolve-PythonExe {
+  if ($env:PYTHON_BIN -and (Test-Path -LiteralPath $env:PYTHON_BIN)) { return $env:PYTHON_BIN }
+  # Get-Command can answer with several entries (PATH order + the WindowsApps
+  # store stub) and its .Source would then coerce to a space-joined string —
+  # take the first real install, never the store stub (it cannot run headless).
+  $cmd = Get-Command python -ErrorAction SilentlyContinue |
+    Where-Object { $_.Source -and ($_.Source -notmatch 'WindowsApps') } |
+    Select-Object -First 1
+  if ($cmd) { return $cmd.Source }
+  # Join-Path THROWS on a null $env:LOCALAPPDATA, and this runs outside the
+  # catch-up's try — a bare throw here would abort the whole catch-up before
+  # the child ever starts. Build the candidate list defensively instead.
+  $guesses = @()
+  if ($env:LOCALAPPDATA) {
+    $guesses += (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python313\python.exe')
+    $guesses += (Join-Path $env:LOCALAPPDATA 'Python\bin\python.exe')
+  }
+  $usersDir = Join-Path $env:SystemDrive '\Users'
+  foreach ($u in @(Get-ChildItem -LiteralPath $usersDir -Directory -ErrorAction SilentlyContinue)) {
+    $pyRoot = Join-Path $u.FullName 'AppData\Local\Programs\Python'
+    foreach ($d in @(Get-ChildItem -LiteralPath $pyRoot -Directory -Filter 'Python3*' -ErrorAction SilentlyContinue)) {
+      $guesses += (Join-Path $d.FullName 'python.exe')
+    }
+  }
+  foreach ($p in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+    if (-not $p) { continue }
+    foreach ($d in @(Get-ChildItem -LiteralPath $p -Directory -Filter 'Python3*' -ErrorAction SilentlyContinue)) {
+      $guesses += (Join-Path $d.FullName 'python.exe')
+    }
+  }
   foreach ($g in $guesses) {
     if ($g -and (Test-Path -LiteralPath $g)) { return $g }
   }
@@ -328,6 +404,23 @@ function Invoke-MissedSlotCatchUp {
     return
   }
 
+  # [2026-10-09] Never start a second pipeline on top of a live one: the daemon
+  # holds .tmp/oracle_report.lock while it builds/delivers the card (and
+  # oracle_acquire.lock while it scrapes). On 2026-10-09 both processes ran at
+  # once and the child's TS-only board overwrote the python board mid-render.
+  # WAIT (not an alert, no marker written) so the next tick re-checks.
+  # NOTE: the repo root here is $Root (the param, defaulted at line 71) — the
+  # catch-up previously referenced an undefined $RepoRoot, which threw out of
+  # this whole function on every qualifying tick and never launched the child.
+  foreach ($lockName in @('oracle_report.lock', 'oracle_acquire.lock')) {
+    $lockPath = Join-Path $Root ".tmp\$lockName"
+    $holderDesc = Get-LiveRunLockHolder -Path $lockPath
+    if ($holderDesc) {
+      Write-WdLog "WAIT a worker run is already in progress ($lockName held by $holderDesc) - not starting a second pipeline"
+      return
+    }
+  }
+
   Write-WdLog "CATCHUP no card delivered for $today at ${minutes}m WAT - running --run-acquire-and-report"
   if ($DryRun) { return }
 
@@ -337,19 +430,50 @@ function Invoke-MissedSlotCatchUp {
     return
   }
 
+  # [2026-10-09] Give the child a resolvable python. The worker honours
+  # PYTHON_BIN first, and prepending its directory also rescues any inner spawn
+  # that still says a bare `python`. Exported only around the catch-up so the
+  # rest of the watchdog keeps its own environment.
+  $savedPythonBin = $env:PYTHON_BIN
+  $savedPath = $env:PATH
+  $pythonExe = $null
+  try { $pythonExe = Resolve-PythonExe } catch { Write-WdLog "ALERT python resolution threw: $($_.Exception.Message)" }
+  if ($pythonExe) {
+    $env:PYTHON_BIN = $pythonExe
+    $env:PATH = (Split-Path -Parent $pythonExe) + ';' + $env:PATH
+    Write-WdLog "  python=$pythonExe"
+  } else {
+    Write-WdLog "ALERT python.exe not found - the child falls back to PATH resolution, which a SYSTEM task does not have (expect spawn ENOENT / a degraded TS board)"
+  }
+
   try {
     $out = & $nodeExe --max-old-space-size=4096 $WorkerDist --run-acquire-and-report 2>&1
     $code = $LASTEXITCODE
     $tail = (($out | Select-Object -Last 5) -join ' | ')
     if ($code -eq 0) {
-      Set-Content -LiteralPath $marker -Value (Get-Date).ToUniversalTime().ToString('o') -Encoding utf8
-      $script:Changed = $true
-      Write-WdLog "CATCHUP done (exit 0): $tail"
+      # [2026-10-09] Exit 0 is NOT proof of a card: the child also exits 0 when
+      # it SKIPPED both jobs because another process owned the run locks. Stamping
+      # the once-per-day marker on that would silence the watchdog for the rest of
+      # the day if the other process then died. Stamp only on evidence of the
+      # card; otherwise leave the marker unwritten so the next tick re-checks.
+      $after = Get-WorkerHeartbeat
+      $afterDelivered = $null
+      try { $afterDelivered = [string]$after.fixtureReportDelivered.date } catch { $afterDelivered = $null }
+      if ($afterDelivered -eq $today) {
+        Set-Content -LiteralPath $marker -Value (Get-Date).ToUniversalTime().ToString('o') -Encoding utf8
+        $script:Changed = $true
+        Write-WdLog "CATCHUP done (exit 0, card delivered for $today): $tail"
+      } else {
+        Write-WdLog "CATCHUP exit 0 but no card delivered for $today - marker NOT written, will re-check next tick: $tail"
+      }
     } else {
       Write-WdLog "CATCHUP FAILED (exit $code): $tail"
     }
   } catch {
     Write-WdLog "CATCHUP threw: $($_.Exception.Message)"
+  } finally {
+    if ($savedPythonBin) { $env:PYTHON_BIN = $savedPythonBin } else { Remove-Item Env:PYTHON_BIN -ErrorAction SilentlyContinue }
+    $env:PATH = $savedPath
   }
 }
 

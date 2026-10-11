@@ -106,3 +106,74 @@ def test_fdco_and_season_parsers() -> None:
     assert clb._season_from_filename("2425_E0.csv") == "2425"
     assert clb._fdco_from_filename("2425_SC0.csv") == "SC0"
     assert clb._fdco_from_filename("2425_E0.csv") == "E0"
+
+
+# --- byLeagueId (2026-10-07 WS2 Task A) ---------------------------------------
+#
+# The lake CSVs carry no Sportradar tournament id, so byLeagueId is populated
+# ONLY from a caller-supplied verified map. These tests pin the three properties
+# that make the table safe to consume: it never invents an id, it never emits a
+# league whose CSV produced nothing, and it refuses an id claimed twice.
+
+def test_by_league_id_is_empty_without_a_verified_map() -> None:
+    by_id, warnings = clb.build_by_league_id({"Premier League": 2.978}, {})
+    assert by_id == {}
+    assert warnings == []
+
+
+def test_by_league_id_keys_the_lakes_own_figure() -> None:
+    by_id, warnings = clb.build_by_league_id(
+        {"Premier League": 2.978, "La Liga": 2.582},
+        {"E0": "sr:tournament:17", "SP1": "sr:tournament:54"})
+    assert by_id == {"sr:tournament:17": 2.978, "sr:tournament:54": 2.582}
+    assert warnings == []
+
+
+def test_by_league_id_skips_a_div_code_with_no_lake_league() -> None:
+    by_id, warnings = clb.build_by_league_id(
+        {"Premier League": 2.978}, {"ZZZ": "sr:tournament:1"})
+    assert by_id == {}
+    assert any("ZZZ" in w for w in warnings)
+
+
+def test_by_league_id_skips_an_empty_id() -> None:
+    by_id, warnings = clb.build_by_league_id({"Premier League": 2.978}, {"E0": "   "})
+    assert by_id == {}
+    assert any("empty tournament id" in w for w in warnings)
+
+
+def test_by_league_id_skips_a_league_with_no_computed_baseline() -> None:
+    by_id, warnings = clb.build_by_league_id(
+        {"Premier League": 2.978}, {"E1": "sr:tournament:18"})
+    assert by_id == {}
+    assert any("no lake CSV" in w for w in warnings)
+
+
+def test_by_league_id_refuses_an_id_claimed_by_two_leagues() -> None:
+    """A duplicated id is a contradiction in the map. Emitting either league's
+    figure under that id would file one league's number under another league's
+    key -- wrong invisibly, which is the failure this whole table exists to stop.
+    So NEITHER entry is emitted and the caller is told."""
+    by_id, warnings = clb.build_by_league_id(
+        {"Premier League": 2.978, "La Liga": 2.582},
+        {"E0": "sr:tournament:17", "SP1": "sr:tournament:17"})
+    assert by_id == {}
+    assert len(warnings) == 1
+    assert "cannot mean two leagues" in warnings[0]
+
+
+def test_by_league_id_never_looks_a_league_up_by_name() -> None:
+    """The whole point of the table. There is deliberately no ``name -> id`` code
+    path: ``byName`` is what collides across countries (2026-10-02 golden:
+    "Championship" -> Northern-Irish and Indonesian fixtures priced with the
+    English second tier's figure), so a name-keyed id would rebuild the exact
+    defect it is meant to remove."""
+    import inspect
+    src = inspect.getsource(clb.build_by_league_id)
+    # The legitimate direction is div code -> canonical name -> figure. The
+    # forbidden one is name -> tournament id, which is what a caller might be
+    # tempted to add using `.tmp/feeds/league_cache.json` ("first name wins").
+    assert "FDCO_TO_NAME.get(fdco)" in src
+    assert "league_cache" not in src
+    assert "by_name[ev" not in src
+    assert "by_name[league" not in src

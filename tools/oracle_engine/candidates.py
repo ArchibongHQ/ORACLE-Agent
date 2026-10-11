@@ -11,7 +11,10 @@ nothing -- ``selection.select_board`` does.
 
 PROBABILITY SEMANTICS (contract, see ``selection.py``)
   * ``q_fair``  de-vigged fair of WIN from the SAME market (same line):
-      - DC trio (id 10): sums to 2 -> ``2*inv_i / sum(inv)`` (owner rule 6);
+      - DC trio (id 10) and half-time / 2nd-half DC (ids 63 / 85): each outcome
+        covers two of three results, so the fairs sum to 2 ->
+        ``2*inv_i / sum(inv)`` (owner rule 6; D8 remainder extended it to the
+        half-DC books, which were being normalised to 1);
       - 1X2 (id 1): Shin (the 1X2 default of ``core.py``);
       - every other book: power method over that market's own outcomes.
     A two-way quote on a push-capable line (DNB, whole-line AH) already prices
@@ -70,11 +73,13 @@ from datetime import datetime
 from typing import Any
 
 from . import oracle_indep_signals as sg
+from . import claims
 from .anchor import blend, model_weight
 from .calibrate import calibrate, k_for, k_source
 from .contract import load_market_types
 from .core import DevigInputError, devig_power, devig_shin
-from .evidence import btts_claim, goals_claim, result_claim, score_candidate
+from .directive import selection_mode
+from .signal_families import score_tally
 from .gates_policy import (
     HIGH_STAKES_ENV_DEFLATOR,
     apply_news_dqs,
@@ -85,7 +90,7 @@ from .gates_policy import (
 from .manual_method_layer import H2HRecord, ManualMethodInput, classify_fixture
 from .gates_protocol import compute_dqs, evaluate_protocol_gates, screen_match_details
 from .market_map import _canon, map_market, winning_id
-from .oracle_indep_model import hcp2
+from .oracle_indep_model import CORNER_MU, hcp2
 from .oracle_indep_run import _dc12_case
 from .pivot import build_under_pivot_candidates
 from .selection import passes_track
@@ -101,6 +106,17 @@ GATES_CHECKED = ("under-ban", "S5-kickoff", "G1", "G2", "G3", "G4", "G5", "G6", 
 
 _COMBO_RE = re.compile(r"and_(over|under|btts)")
 _GOALS_TYPE = re.compile(r"^(over|under)(\d+)$")
+
+#: [2026-10-07 WS3] The selection mode, resolved ONCE at import.
+#:
+#: Read from the environment at import rather than per candidate because
+#: ``claims.claim_for`` reads it too, and a mode that could change mid-run would
+#: let one fixture's tally use the legacy table and the next fixture's use the
+#: directive one -- a board assembled from two vocabularies. The env var is a
+#: service setting changed by a restart, so caching it is correct; ``tests``
+#: that need the other mode pass ``mode=`` to ``claims.claim_for`` directly or
+#: set the var and re-import.
+_MODE: tuple[str] = (selection_mode()[0],)
 
 
 def _num(v: Any) -> float | None:
@@ -127,32 +143,29 @@ def _line_of(mt: str) -> float | None:
 
 
 def claim_for(market_type: str, side: str | None, line: float | None) -> dict | None:
-    """The claim a leg needs to be true (evidence.py). None = no evidence analogue
-    (team / half totals, combos, goal bounds, corners, HT/FT...) -> neutral 0/0."""
-    mt = market_type
-    gl = _line_of(mt)
-    if gl is not None:
-        return goals_claim("over" if mt.startswith("over") else "under", gl)
-    if mt in ("btts_yes", "btts_no"):
-        return btts_claim(mt[5:])
-    if mt == "dc_1x":
-        return result_claim("home", "not_lose")
-    if mt == "dc_x2":
-        return result_claim("away", "not_lose")
-    if mt in ("dnb_home", "dnb_away"):
-        return result_claim(mt[4:], "win")
-    if mt == "match_result_draw":
-        return result_claim("draw", "win")
-    m = re.match(r"^ah_(home|away)_(plus|minus)(\d+)$", mt)
-    if m:
-        digits = m.group(3)
-        ln = int(digits) / 10 ** max(0, len(digits) - 1)
-        if m.group(2) == "minus":
-            ln = -ln
-        return result_claim(m.group(1), "not_lose" if ln >= 0.5 else "win")
-    if mt == "match_result" and side in ("home", "away"):
-        return result_claim(side, "win")
-    return None
+    """The claim a leg needs to be true. None = no evidence analogue -> neutral 0/0.
+
+    [2026-10-07 WS3 §3b] The TABLE moved to :mod:`tools.oracle_engine.claims`,
+    which adds the families the audit found unreachable (defect A4): team totals,
+    half totals, corners, cards, either-half, HT/FT, ``dc_12`` and the union
+    markets. It is mode-gated, so ``ORACLE_SELECTION_MODE=legacy`` returns exactly
+    what this function returned before (plan §6 criterion 7) and the rollback board
+    is byte-for-byte unchanged.
+
+    This wrapper stays because it is the name every existing caller and test
+    imports; the behaviour it forwards to is now stated in one place.
+    """
+    return claims.claim_for(market_type, side, line)
+
+
+#: Overlapping-cover books (every outcome wins on TWO of the three results, so the
+#: true probabilities sum to 2, not 1). Full-time Double Chance (10) has always
+#: been de-vigged this way; the 1st-half / 2nd-half DC books (63 / 85) were being
+#: normalised to 1 (power method), putting their fair at ~half its true value.
+#: [2026-10-09 D8] Fixed in DIRECTIVE mode only: the legacy rollback board must
+#: stay byte-for-byte (plan §6 criterion 7), so legacy keeps the old path for 63/85.
+_SUM2_MARKET_IDS = frozenset({"10"})
+_SUM2_HALF_DC_IDS = frozenset({"63", "85"})
 
 
 def market_fair(market: dict, desc: str) -> dict | None:
@@ -171,7 +184,8 @@ def market_fair(market: dict, desc: str) -> dict | None:
     s = sum(inv)
     mid = str(market.get("id"))
     try:
-        if mid == "10" and len(outs) == 3:
+        if len(outs) == 3 and (mid in _SUM2_MARKET_IDS
+                               or (mid in _SUM2_HALF_DC_IDS and _MODE[0] == "directive")):
             return {"q": 2.0 * inv[idx[0]] / s, "margin": s / 2.0 - 1.0, "marginSource": "dc-trio"}
         fair = devig_shin(odds) if (mid == "1" and len(outs) == 3) else devig_power(odds)
     except (DevigInputError, ValueError, ZeroDivisionError):
@@ -438,7 +452,19 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
     ``analysis`` is ``analyze_fixture(ev, now, keep_vetoed=True)``. Candidates
     include Under legs (``is_under=True``, never ship) and pivot rungs."""
     census: dict[str, Any] = {"entries": 0, "unshippable": {}, "no_partner": 0, "duplicate": 0,
-                              "priced": 0, "under": 0, "pivot": 0}
+                              "priced": 0, "under": 0, "pivot": 0,
+                              # [2026-10-07 WS3 §3d] The uncomputable census. Kept as
+                              # a plain {reason: count} dict (not an
+                              # `UncomputableCensus` object) because `run.py`
+                              # roll-ups this dict by key and the slate schema
+                              # serialises it; the counting logic itself lives in
+                              # `claims.UncomputableCensus`.
+                              "uncomputable": {}}
+    # [WS3 §3d] One census per fixture, folded into the dict above at the end.
+    # Held separately so `claim_for` can be called with it (it is the function
+    # that learns a market type has no claim) without threading the dict through
+    # the pricing loop.
+    uncomputable = claims.UncomputableCensus()
     news = news_for(ev, news_by_team)
     ev_n = {**ev, "newsIntel": news}
     ev_e, plaus = screened_event(ev_n)
@@ -511,13 +537,29 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
     def tally(claim: dict | None) -> dict:
         if claim is None:
             return {"claim": None, "c": 0, "x": 0, "greenFlagScore": 0, "blocks": []}
-        k = tuple(sorted(claim.items()))
+        # [2026-10-08 WS4 §6] THE tally dispatcher. Directive mode scores the
+        # claim with the ten signal families (F1-F10) — the neutral-tally +
+        # UNCOMPUTABLE_SIGNALS interlock this replaces was explicitly
+        # temporary ("until WS4 scores them", plan §10.4) and retires here:
+        # every claim kind the directive table yields now has a scorer.
+        # Legacy mode is untouched by construction: `claim_for` under
+        # `ORACLE_SELECTION_MODE=legacy` only ever returns the three kinds
+        # `evidence.score_candidate` has always scored, so the rollback board
+        # is byte-for-byte unchanged (plan §6 criterion 7). The mode is read
+        # per call — the same `selection_mode()` `claims.claim_for` reads, so
+        # a claim and its tally can never be resolved from different modes
+        # within one fixture. Cache key includes the mode for the same reason.
+        k = (selection_mode()[0],) + tuple(sorted(claim.items()))
         if k not in tally_cache:
-            # [2026-10-04] Lambdas threaded for the doctrine block's A5 residual.
-            # Without them the block abstains (see evidence._b_doctrine).
-            tally_cache[k] = score_candidate(
-                ev_e, claim, lam_h=model.get("lh"), lam_a=model.get("la"),
-                lam_dc_h=model.get("lam_dc_h")
+            tally_cache[k] = score_tally(
+                ev_e, claim,
+                lam_h=model.get("lh"), lam_a=model.get("la"),
+                lam_dc_h=model.get("lam_dc_h"),
+                # mu_team rides the directive lambda block when the analysis
+                # produced one; otherwise score_tally derives it from the
+                # event's stamped leagueGoalsMu (same arithmetic, no lake).
+                mu_team=(model.get("directiveLambda") or {}).get("muTeam"),
+                league_corners_mu=CORNER_MU,
             )
         return tally_cache[k]
 
@@ -550,8 +592,51 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
 
     def gates(c: dict, legacy: list[str]) -> list[str]:
         nonlocal ctx
-        reasons = policy_gate_reasons(c, now)
         mt = c["market_type"]
+        if _MODE[0] == "directive":
+            # [2026-10-08 WS5 D6] Directive mode: `gates()` returns ONLY the four
+            # hard rules that stop a pick — under-never-ships, betting closed
+            # (10-min buffer / started / unparseable), UNCOMPUTABLE_SIGNALS and
+            # UNSETTLEABLE_MARKET. Everything `policy_gate_reasons` / the legacy
+            # `_gate_notes` / the protocol bans / the dc12 case note would have
+            # vetoed is DEMOTED to `c["policy_risks"]` (copied to `c["risks"]`,
+            # plan §WS5) — visible on the row, never a veto. Legacy mode below
+            # is untouched byte-for-byte (plan §6 criterion 7).
+            hard: list[str] = []
+            risks: list[str] = []
+            for r in policy_gate_reasons(c, now):
+                if r.startswith("Under ban"):
+                    hard.append(f"under_never_ships: {r.split(':', 1)[-1].strip()}"
+                                if ":" in r else "under_never_ships: an Under never ships as itself")
+                elif r.startswith("kickoff"):
+                    hard.append(f"betting_closed: {r}")
+                elif r.startswith("S5"):
+                    risks.append("late — under 60 min to kickoff (policy S5 demoted by D6)")
+                else:
+                    risks.append(f"policy: {r}")
+            if protocol.get("bttsBanned") and mt.startswith("btts_"):
+                risks.append("VL-7 BTTS banned (protocol)")
+            if protocol.get("combosBanned") and _COMBO_RE.search(mt):
+                risks.append(f"VL-1 combo banned ({protocol.get('comboBanReason')})")
+            risks += [n for n in legacy if n.startswith(LEGACY_NOTE_KEEP)]
+            if mt == "dc_12":
+                if ctx is None:
+                    ctx = sg.context(ev_e, now=now)
+                ok, note = _dc12_case(ctx, markets, tuple(model.get("res") or (0, 0, 0)), c["odds"],
+                                      {"lh": model.get("lh"), "la": model.get("la")},
+                                      dc_fair=c["q_fair"])
+                if not ok:
+                    risks.append(f"dc12-case: {note}")
+            if c["tally"].get("uncomputable"):
+                hard.append(claims.UNCOMPUTABLE_SIGNALS)
+            if claims.settle_gate_reason(mt):
+                hard.append(claims.UNSETTLEABLE_MARKET)
+            c["policy_risks"] = risks
+            c["risks"] = list(risks)
+            return hard
+        reasons = policy_gate_reasons(c, now)
+        # (WS3's directive-only UNCOMPUTABLE/UNSETTLEABLE block now lives in the
+        # directive branch above — it was unreachable in legacy either way.)
         if protocol.get("bttsBanned") and mt.startswith("btts_"):
             reasons.append("VL-7 BTTS banned (protocol)")
         if protocol.get("combosBanned") and _COMBO_RE.search(mt):
@@ -627,7 +712,12 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
         # double-discounted) policy. Phase 4 changes the PROBABILITY; the
         # staking curve consumes it.
         p_ship = calibrate(p_blend, fair["q"], mt)
-        claim = claim_for(mt, mm.side, mm.line)
+        # [2026-10-07 WS3 §3b/§3d] The census rides this call: it is the only
+        # place that learns "this contract type has no claim". Under `legacy`
+        # `claims.claim_for` never touches the census, so the legacy census is
+        # unchanged (it keeps counting through `unshippable`, which is what it
+        # always counted).
+        claim = claims.claim_for(mt, mm.side, mm.line, census=uncomputable)
         t = tally(claim)
         is_under = bool(load_market_types()[mt].get("underLeg")) or mt.startswith("under")
         c = {"fixture_id": fid, "market_type": mt, "label": load_market_types()[mt]["label"],
@@ -655,13 +745,30 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
 
     # --- Under -> AH pivot (owner rule 2) ----------------------------------------
     unders = [c for c in cands if c["is_under"] and _line_of(c["market_type"]) is not None]
-    under_s1 = [c for c in unders if passes_track({**c, "gate_reasons": []}, "value")[0]
-                or passes_track({**c, "gate_reasons": []}, "banker")[0]]
-    trigger = {"under_passes_s1": bool(under_s1),
-               "p_under25": (1.0 - o25) if o25 is not None else None, "mu": model.get("mu"),
-               "under_label": (under_s1 or unders or [{}])[0].get("label")}
     pivot_decision = None
-    if ft and (trigger["under_passes_s1"] or (trigger["p_under25"] or 0) >= 0.58):
+    if _MODE[0] == "directive":
+        # [2026-10-08 WS5 D2] The legacy trigger (S1 pass or P(U2.5) >= 0.58) is
+        # retired in directive mode: the pivot fires when the fixture's
+        # BEST-RANKED G2..G7-passing candidate (pattern key, Under ban ignored —
+        # an Under is exactly what can trigger it) is an Under-goals leg. No rung
+        # passes -> the fixture falls through to its next non-Under candidate.
+        # [2026-10-09 W2] Retired in directive mode: the board is chosen by the
+        # ORACLE method (directive_select.run_method), whose §8.2 restricted-
+        # market pivot walks the full AH ladder itself. This per-fixture pool
+        # now only feeds the report cards, so no pivot legs are built here.
+        fire_pivot = False
+        _under_label_src = (unders or [{}])[0]
+        trigger = {"under_passes_s1": fire_pivot,
+                   "p_under25": (1.0 - o25) if o25 is not None else None, "mu": model.get("mu"),
+                   "under_label": _under_label_src.get("label")}
+    else:
+        under_s1 = [c for c in unders if passes_track({**c, "gate_reasons": []}, "value")[0]
+                    or passes_track({**c, "gate_reasons": []}, "banker")[0]]
+        trigger = {"under_passes_s1": bool(under_s1),
+                   "p_under25": (1.0 - o25) if o25 is not None else None, "mu": model.get("mu"),
+                   "under_label": (under_s1 or unders or [{}])[0].get("label")}
+        fire_pivot = trigger["under_passes_s1"] or (trigger["p_under25"] or 0) >= 0.58
+    if ft and fire_pivot:
         ladder: dict[float, dict] = {}
         for m in markets:
             if str(m.get("id")) != "16":
@@ -689,7 +796,14 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
         # [2026-10-04] Same lambdas as `tally()`, so a pivot rung is gated on
         # the tally it displays (pivot.evaluate_rung).
         lam = {"lam_h": model.get("lh"), "lam_a": model.get("la"),
-               "lam_dc_h": model.get("lam_dc_h")}
+               "lam_dc_h": model.get("lam_dc_h"),
+               # [2026-10-08 WS4] The pivot's rung gate and side agreement run
+               # through `score_tally` now, so they take the SAME mu_team /
+               # league_corners_mu the row tally does — two engines agreeing on
+               # a side but disagreeing on the league prior would be the split
+               # vocabulary this whole programme removes.
+               "mu_team": (model.get("directiveLambda") or {}).get("muTeam"),
+               "league_corners_mu": CORNER_MU}
         pivot_decision = plan_under_pivot({**ev_e, "dqs": dqs}, trigger, comps, ladder, p_cover, dnb, wp, **lam)
         for pc in build_under_pivot_candidates({**ev_e, "dqs": dqs}, trigger, comps, ladder, p_cover, dnb, wp,
                                                **lam):
@@ -735,6 +849,14 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
         for r in c["gate_reasons"]:
             k = _short_reason(r)
             census.setdefault("gated", {})[k] = census.setdefault("gated", {}).get(k, 0) + 1
+
+    # [2026-10-07 WS3 §3d] Publish the census: every market type that reached the
+    # claim table and got nothing, with the reason. `run.py` rolls this up by key
+    # and the report shows the top ten. Only non-zero buckets are published --
+    # the empty ones live in `claims.CENSUS_REASONS` and are a constant, and a
+    # fixture-level dict padded with zeros would be noise on every one of 162 rows.
+    census["uncomputable"] = {r: n for r, n in uncomputable.counts().items() if n}
+    census["uncomputableTotal"] = uncomputable.total()
 
     fx = {
         "eventId": fid, "home": home, "away": away, "league": league, "kickoffUtc": kickoff,
