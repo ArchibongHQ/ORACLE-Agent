@@ -18,7 +18,7 @@ import { withBookingCodes } from "../src/captionCodes.js";
 let root: string;
 const CAPTION = [
   "ORACLE · Fri 2 Oct 2026 · 14 picks (max 39) · 9 value · 4 banker selection · 1 AH-pivot",
-  "🏦 Bankers (5) — not booked (not booked yet)",
+  "🏦 Shortest-priced, all sources agree (5) — not booked (not booked yet)",
   "⚽ Goals (6) — not booked (not booked yet)",
   "🔥 Goal-rich (3) — not booked (not booked yet)",
   "🎟 ACCA 39 (14) — not booked (not booked yet)",
@@ -48,7 +48,12 @@ describe("withBookingCodes", () => {
   it("substitutes all five booked codes with their odds", () => {
     writeBooking({
       tickets: [
-        { kind: "BANKERS", label: "Bankers (5)", code: "ABC123", totalOdds: 5.1 },
+        {
+          kind: "BANKERS",
+          label: "Shortest-priced, all sources agree (5)",
+          code: "ABC123",
+          totalOdds: 5.1,
+        },
         { kind: "GOALS", label: "Goals (6)", code: "DEF456", totalOdds: 4.1 },
         { kind: "GOALRICH", label: "Goal-rich (3)", code: "GHI789", totalOdds: 2.05 },
         {
@@ -62,7 +67,7 @@ describe("withBookingCodes", () => {
       ],
     });
     const out = withBookingCodes(CAPTION, "2026-10-02", root);
-    expect(out).toContain("🏦 Bankers (5) — ABC123 · @5.10");
+    expect(out).toContain("🏦 Shortest-priced, all sources agree (5) — ABC123 · @5.10");
     expect(out).toContain("⚽ Goals (6) — DEF456 · @4.10");
     expect(out).toContain("🔥 Goal-rich (3) — GHI789 · @2.05");
     expect(out).toContain("🎟 ACCA 39 (14) — JKL012 · @912.50 · model hit ≈ 31%");
@@ -86,7 +91,12 @@ describe("withBookingCodes", () => {
   it("keeps an unbooked ticket 'not booked' with the booking step's reason", () => {
     writeBooking({
       tickets: [
-        { kind: "BANKERS", label: "Bankers (5)", code: "ABC123", totalOdds: 5.1 },
+        {
+          kind: "BANKERS",
+          label: "Shortest-priced, all sources agree (5)",
+          code: "ABC123",
+          totalOdds: 5.1,
+        },
         {
           kind: "GOALRICH",
           label: "Goal-rich (3)",
@@ -99,7 +109,7 @@ describe("withBookingCodes", () => {
     expect(out).toContain(
       "🔥 Goal-rich (3) — not booked (2 leg(s) on banned events — never booked)"
     );
-    expect(out).toContain("Bankers (5) — ABC123");
+    expect(out).toContain("Shortest-priced, all sources agree (5) — ABC123");
   });
 
   it("reports 0-of-N matched when a ticket has no stated error", () => {
