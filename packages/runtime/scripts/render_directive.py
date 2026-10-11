@@ -1112,11 +1112,19 @@ def _badge(text) -> str:
     return f'<span class="badge">{esc(text)}</span>'
 
 
+#: NO BET reasons given before any analysis (kickoff gate, hard data minimums).
+_NOT_ANALYSED = ("BETTING_CLOSED", "INSUFFICIENT_DATA")
+
+
 def render_header(m: dict) -> str:
     meth = m["method"]
     picks, cen = m["picks"], m["census"]
     n_strong = sum(1 for r in picks if r["pick"].get("tier") == "STRONG")
     n_sup = sum(1 for r in picks if r["pick"].get("tier") == "SUPPORTED")
+    # [audit 2026-10-12] A match that kicked off (or had too little data) was never
+    # analysed: counting it as a NO BET made 731 "NO BET" tiles on 10-11 against a
+    # census NO_BET of 176. The two populations are shown apart.
+    not_analysed = sum(1 for r in m["nobets"] if (r.get("no_bet") or {}).get("reason") in _NOT_ANALYSED)
     kp = "".join(
         [
             _kpi(len(m["by_event"]), "matches on the list"),
@@ -1124,7 +1132,8 @@ def render_header(m: dict) -> str:
             _kpi(len(picks), "selections in all"),
             _kpi(n_strong, f"{_badge('STRONG')} selections"),
             _kpi(n_sup, f"{_badge('SUPPORTED')} selections"),
-            _kpi(len(m["nobets"]), f"matches with {_badge('NO BET')}"),
+            _kpi(len(m["nobets"]) - not_analysed, f"matches with {_badge('NO BET')} after analysis"),
+            _kpi(not_analysed, "matches not analysed (started, near the start, or not enough data)"),
             _kpi(sum(1 for r in picks if r["pick"].get("pivot")), "moved to Asian Handicap"),
         ]
     )
@@ -1139,7 +1148,7 @@ def render_header(m: dict) -> str:
         f"Value is a test. It does not set the rank. The number {m['ceiling']} is a maximum, not a target.</p>"
         f'<div class="kpis">{kp}</div>{banner}'
         '<nav class="toc" aria-label="Sections">'
-        '<a href="#staking">Stakes</a><a href="#codes">Codes</a><a href="#summary">Selections</a><a href="#cards">Cards</a>'
+        '<a href="#staking">Stakes</a><a href="#codes">Codes</a><a href="#summary">Selections</a><a href="#odds">Odds</a><a href="#cards">Cards</a>'
         '<a href="#calibration">Calibration</a><a href="#pivots">Pivots</a><a href="#nobet">No selection</a>'
         '<a href="#audit">Self-audit</a><a href="#verifier">Verifier</a><a href="#glossary">Glossary</a></nav>'
     )
@@ -1454,6 +1463,194 @@ def render_summary(m: dict) -> str:
         + "</thead><tbody>"
         + ("".join(rows) if rows else '<tr><td colspan="8">No selections today.</td></tr>')
         + "</tbody></table></div></section>"
+    )
+
+
+# ───────────────────────── odds profile (audit 2026-10-12) ─────────────────
+
+#: Odds bands of the owner's question "why so many long odds?": (label, low, high).
+ODDS_BANDS = (("below 1.60", 0.0, 1.6), ("1.60 to 1.99", 1.6, 2.0), ("2.00 to 2.99", 2.0, 3.0), ("3.00 or more", 3.0, 1e9))
+#: Fewer settled rows than this in a band: the hit rate is shown as "too few".
+ODDS_BAND_MIN_N = 20
+
+
+def odds_band(o):
+    """Label of the odds band of `o`, or None when `o` is not a number."""
+    if not _is_num(o):
+        return None
+    for label, lo, hi in ODDS_BANDS:
+        if lo <= o < hi:
+            return label
+    return None
+
+
+def _mean(xs):
+    xs = [x for x in xs if _is_num(x)]
+    return sum(xs) / len(xs) if xs else None
+
+
+def odds_profile(m: dict) -> list:
+    """One row per odds band: selections, share of the board, mean market (fair)
+    and model (p) probability of the selections in that band."""
+    picks = [r["pick"] for r in m["picks"]]
+    out = []
+    for label, _lo, _hi in ODDS_BANDS:
+        sel = [p for p in picks if odds_band(p.get("odds")) == label]
+        out.append(
+            {
+                "band": label,
+                "n": len(sel),
+                "share": len(sel) / len(picks) if picks else None,
+                "fair": _mean(p.get("fair") for p in sel),
+                "p": _mean(p.get("p") for p in sel),
+                "slips": {k: sum(1 for leg in m["slips"].get(k, []) if odds_band(leg.get("odds")) == label) for k in SLIP_ORDER},
+            }
+        )
+    return out
+
+
+def _passes_all_tests(c: dict, P: dict) -> bool:
+    """STRONG test (§7.3, §16.3, §16.6) from the numbers the engine wrote."""
+    g, o, a, by_group = flag_counts(c)
+    if by_group:
+        flags = o == 0 and (
+            g >= _pget(P, "evidence_groups.strong_min_groups", 3)
+            or (g >= _pget(P, "evidence_groups.strong_alt_min_groups", 2) and g == a)
+        )
+    else:
+        flags = o == 0 and g >= _pget(P, "gates.strong_min_flags", 3)
+    edge, p, evg = c.get("edge"), c.get("p"), c.get("ev_gate")
+    if not (flags and _is_num(edge) and _is_num(p)):
+        return False
+    return (
+        edge >= _pget(P, "gates.edge_min", 0.03)
+        and abs(edge) <= _pget(P, "gates.veto_abs_gap", 0.15)
+        and p >= _pget(P, "gates.p_min", 0.5)
+        and (not _is_num(evg) or evg >= _pget(P, "gates.ev_min", 0.0))
+    )
+
+
+def lower_odds_alternative(rec: dict, P: dict):
+    """The same match's selectable, shippable candidate with LOWER odds than the
+    pick, 0 groups against and at least as many green groups as the pick. Most
+    green groups first, then the lowest odds. None when there is none."""
+    p = rec.get("pick") or {}
+    g_pick = flag_counts(p)[0]
+    best = None
+    for c in rec.get("candidates") or []:
+        if c.get("type_key") == p.get("type_key") or not c.get("selectable") or c.get("ah_blocked"):
+            continue
+        if c.get("restricted") or _restricted(P, c.get("cat"), c.get("side")):
+            continue
+        if not (_is_num(c.get("odds")) and _is_num(p.get("odds")) and c["odds"] < p["odds"]):
+            continue
+        g, o, _a, _b = flag_counts(c)
+        if o or g < g_pick:
+            continue
+        if best is None or (g, -c["odds"]) > (flag_counts(best)[0], -best["odds"]):
+            best = c
+    return best
+
+
+def outcome_band_rows(rows) -> list:
+    """Settled hit rate by odds band for the shipped selections and for every
+    candidate, from the learning file. Pushes and voids are left out."""
+    out = []
+    for label, _lo, _hi in ODDS_BANDS:
+        row = {"band": label}
+        for key, keep in (("picks", lambda r: r.get("is_pick")), ("all", lambda r: True)):
+            dec = [r for r in rows or [] if keep(r) and r.get("outcome") in (0, 1) and odds_band(r.get("odds")) == label]
+            n = len(dec)
+            row[key] = {
+                "n": n,
+                "hit": (sum(r["outcome"] for r in dec) / n) if n >= ODDS_BAND_MIN_N else None,
+                "fair": _mean(r.get("fair") for r in dec) if n >= ODDS_BAND_MIN_N else None,
+            }
+        out.append(row)
+    return out
+
+
+def render_odds_profile(m: dict) -> str:
+    P = m["P"]
+    prof = odds_profile(m)
+    n_picks = len(m["picks"])
+    long_n = sum(r["n"] for r in prof if r["band"] in ("2.00 to 2.99", "3.00 or more"))
+    band_rows = "".join(
+        f'<tr data-band="{esc(r["band"])}"><td data-label="Odds">{esc(r["band"])}</td>'
+        f'<td class="n" data-label="Selections">{esc(r["n"])}</td>'
+        f'<td class="n" data-label="Part of all selections">{pct(r["share"], 0)}</td>'
+        f'<td class="n" data-label="Market chance">{pct(r["fair"])}</td>'
+        f'<td class="n" data-label="Our chance">{pct(r["p"])}</td>'
+        + "".join(f'<td class="n" data-label="{esc(SLIP_LABELS[k])}">{esc(r["slips"][k])}</td>' for k in SLIP_ORDER)
+        + "</tr>"
+        for r in prof
+    )
+    alts = []
+    for rec in m["picks"]:
+        c = lower_odds_alternative(rec, P)
+        if c is None:
+            continue
+        p = rec["pick"]
+        g, _o, a, _b = flag_counts(c)
+        alts.append(
+            f'<tr data-alt="{esc(rec.get("eventId"))}"><td data-label="Match">{_fx(rec)}</td>'
+            f'<td data-label="Selection">{esc(p.get("type_key"))} at {num(p.get("odds"))}'
+            f'<div class="mut cell">market chance {pct(p.get("fair"))}</div></td>'
+            f'<td data-label="Lower odds">{esc(c.get("type_key"))} at {num(c.get("odds"))}'
+            f'<div class="mut cell">market chance {pct(c.get("fair"))}, {g} of {a} groups green</div></td>'
+            f'<td data-label="All tests">{"yes" if _passes_all_tests(c, P) else "no"}</td></tr>'
+        )
+    hist = outcome_band_rows(m.get("outcomes"))
+    if any(h["picks"]["n"] or h["all"]["n"] for h in hist):
+
+        def cell(x):
+            if x["hit"] is None:
+                return f'<span class="mut cell">too few ({x["n"]})</span>'
+            return f'{pct(x["hit"])} <span class="mut cell">(market {pct(x["fair"])}, {x["n"]} results)</span>'
+
+        hist_html = (
+            "<h3>Settled results by odds</h3>"
+            "<p>This table shows how often the selections won in each odds band. "
+            "It also shows the market chance. "
+            f"A band with fewer than {ODDS_BAND_MIN_N} results shows too few.</p>"
+            '<div class="tblwrap"><table class="stack" id="odds-history-table"><thead><tr><th>Odds</th>'
+            "<th>Our selections</th><th>All markets</th></tr></thead><tbody>"
+            + "".join(
+                f'<tr data-histband="{esc(h["band"])}"><td data-label="Odds">{esc(h["band"])}</td>'
+                f'<td data-label="Our selections">{cell(h["picks"])}</td><td data-label="All markets">{cell(h["all"])}</td></tr>'
+                for h in hist
+            )
+            + "</tbody></table></div>"
+        )
+    else:
+        hist_html = "<p>There are no settled results yet.</p>"
+    slip_heads = "".join(f'<th class="n">{esc(SLIP_LABELS[k])}</th>' for k in SLIP_ORDER)
+    return (
+        '<section class="panel" id="odds"><h2>Odds of the selections</h2>'
+        f"<p>{long_n} of {n_picks} selections have odds of 2.00 or more. "
+        "A selection with high odds wins less often. "
+        "The market chance is the bookmaker chance without its margin. "
+        "Our chance is the chance from our model. "
+        "The slip columns show the number of legs in each odds band.</p>"
+        '<div class="tblwrap"><table class="stack" id="odds-band-table"><thead><tr><th>Odds</th>'
+        '<th class="n">Selections</th><th class="n">Part of all selections</th>'
+        '<th class="n">Market chance</th><th class="n">Our chance</th>'
+        + slip_heads
+        + "</tr></thead><tbody>"
+        + band_rows
+        + "</tbody></table></div>"
+        "<h3>Lower odds in the same match</h3>"
+        f"<p>{len(alts)} of {n_picks} matches have a market with lower odds, 0 groups against "
+        "and the same number of green groups or more. "
+        "The last column shows if that market also passes all tests.</p>"
+        + (
+            '<div class="tblwrap"><table class="stack" id="odds-alt-table"><thead><tr><th>Match</th><th>Selection</th>'
+            "<th>Lower odds</th><th>All tests</th></tr></thead><tbody>" + "".join(alts) + "</tbody></table></div>"
+            if alts
+            else ""
+        )
+        + hist_html
+        + "</section>"
     )
 
 
@@ -2173,6 +2370,7 @@ def render_page(m: dict) -> str:
         + render_stakes(m)
         + render_codes(m)
         + render_summary(m)
+        + render_odds_profile(m)
         + render_cards(m)
         + render_calibration(m)
         + render_green_groups(m)

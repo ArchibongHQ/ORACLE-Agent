@@ -140,6 +140,19 @@ function num(v: unknown): number | null {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
 
+/** [audit 2026-10-12] A directive (Python method) row ships `p` = P(win | no push)
+ *  (ORACLE_METHOD §4.7) and `pPush` = Q, but `RepriceRow.pShip` is P(win ∪ push).
+ *  Passing the conditional `p` straight through made the push-aware live EV
+ *  `p·o − 1 − Q·(o − 1)` instead of the method's `p·(1 − Q)·o + Q − 1`, and the
+ *  2026-10-11 re-price dropped 6 push-capable board rows (AH ±1, Over 3, DNB) at
+ *  "live EV −2% … −16%" whose method EV at the live price was +8% … +19%.
+ *  Returns `p·(1 − Q) + Q`; `p` unchanged when Q is absent or 0. */
+export function directiveWinOrPushProb(pCond: number | null, pPush: number | null): number | null {
+  if (pCond == null) return null;
+  if (pPush == null || !(pPush > 0)) return pCond;
+  return pCond * (1 - pPush) + pPush;
+}
+
 /** [Phase 6] Re-price every row with an eventId; keep the rest untouched.
  *  Sequential fetches (not parallel): the census order is then deterministic
  *  and a burst of 39 concurrent scrapes does not look like an attack. */

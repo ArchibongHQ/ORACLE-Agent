@@ -165,7 +165,7 @@ def test_missing_method_records_fall_back_to_legacy(tmp_path, capsys):
 
 
 def test_all_sections_present(board):
-    for sid in ("codes", "summary", "cards", "calibration", "pivots", "nobet", "audit", "verifier", "glossary"):
+    for sid in ("codes", "summary", "odds", "cards", "calibration", "pivots", "nobet", "audit", "verifier", "glossary"):
         assert f'id="{sid}"' in board["html"], sid
 
 
@@ -207,7 +207,12 @@ def test_header_kpis_equal_json_counts(board):
     assert _kpi(text, "selections in all") == len(picks)
     assert _kpi(text, "STRONG selections") == sum(1 for r in picks if r["pick"]["tier"] == "STRONG")
     assert _kpi(text, "SUPPORTED selections") == sum(1 for r in picks if r["pick"]["tier"] == "SUPPORTED")
-    assert _kpi(text, "matches with NO BET") == sum(1 for r in method["records"] if r["status"] == "NO_BET")
+    # [audit 2026-10-12] NO BET after analysis and "not analysed" are separate tiles
+    # (10-11 printed 731 "NO BET" against a census NO_BET of 176).
+    pre = ("BETTING_CLOSED", "INSUFFICIENT_DATA")
+    nob = [r for r in method["records"] if r["status"] == "NO_BET"]
+    assert _kpi(text, "matches with NO BET after analysis") == sum(1 for r in nob if r["no_bet"]["reason"] not in pre)
+    assert _kpi(text, "matches not analysed") == sum(1 for r in nob if r["no_bet"]["reason"] in pre)
     assert _kpi(text, "moved to Asian Handicap") == sum(1 for r in picks if r["pick"]["pivot"])
 
 
@@ -831,6 +836,100 @@ def test_stake_plan_daily_cap_note_and_halved_chip():
     kelly = rd.render_stakes({"stakes": {**plan, "mode": "kelly"}})
     assert "Kelly stakes are on" in _text(kelly)
     assert "No single qualifies" in _text(rd.render_stakes({"stakes": {**plan, "stakes": []}}))
+
+
+# ───────────────────────────── odds profile (audit 2026-10-12) ────────────
+
+
+def _band(o):
+    return "below 1.60" if o < 1.6 else "1.60 to 1.99" if o < 2.0 else "2.00 to 2.99" if o < 3.0 else "3.00 or more"
+
+
+def test_odds_band_table_counts_every_pick_and_slip_leg(board):
+    method = _load(f"method_{DATE}.json")
+    html = board["html"]
+    picks = _picks(method)
+    assert sum(1 for p in picks if p["pick"]["odds"] >= 2.0) > 0, "fixture must contain a long-odds pick"
+    for label in ("below 1.60", "1.60 to 1.99", "2.00 to 2.99", "3.00 or more"):
+        row = re.search(r'<tr data-band="' + re.escape(label) + r'">(.*?)</tr>', html, re.S).group(1)
+        n = int(re.search(r'data-label="Selections"[^>]*>(\d+)<', row).group(1))
+        assert n == sum(1 for p in picks if _band(p["pick"]["odds"]) == label), label
+        for key, name in rd.SLIP_LABELS.items():
+            legs = int(re.search(r'data-label="' + re.escape(name) + r'"[^>]*>(\d+)<', row).group(1))
+            assert legs == sum(1 for leg in method["slips"][key] if _band(leg["odds"]) == label), (label, key)
+    long_n = sum(1 for p in picks if p["pick"]["odds"] >= 2.0)
+    assert f"{long_n} of {len(picks)} selections have odds of 2.00 or more." in _text(html)
+
+
+def _with_alternatives(m):
+    """Give the first pick 4 extra candidates: 1 that qualifies, 1 with a group
+    against, 1 restricted and 1 with higher odds (only the first may be shown)."""
+    rec = next(r for r in m["records"] if r["status"] == "PICK")
+    p = rec["pick"]
+    base = {k: v for k, v in p.items() if k not in ("rank", "slips", "booking", "tier", "pivot", "eventId")}
+    ok = dict(base, type_key="Asian Handicap Away (+2.5)", cat="Asian Handicap", side="Away (+2.5)",
+              odds=round(p["odds"] - 0.2, 2), restricted=False, selectable=True)
+    against = dict(ok, type_key="Double Chance Home or Draw", cat="Double Chance", side="Home or Draw",
+                   odds=round(p["odds"] - 0.3, 2), opposing_groups=["Recent5"])
+    restricted = dict(ok, type_key="Over/Under Under 3.5", cat="Over/Under", side="Under 3.5",
+                      odds=round(p["odds"] - 0.25, 2), restricted=True)
+    higher = dict(ok, type_key="1X2 Home", cat="1X2", side="Home", odds=round(p["odds"] + 0.5, 2))
+    rec["candidates"] = list(rec.get("candidates") or []) + [ok, against, restricted, higher]
+
+
+def test_lower_odds_alternative_follows_its_written_rule(tmp_path):
+    """Same match, selectable, not restricted, lower odds, 0 groups against and at
+    least the pick's green groups; most green groups first, then lowest odds."""
+    d = _stage(tmp_path, method_edit=_with_alternatives)
+    res, out = _render(tmp_path, d)
+    assert res.returncode == 0, res.stdout + res.stderr
+    board = {"html": out.read_text(encoding="utf-8")}
+    method = json.loads((d / f"method_{DATE}.json").read_text(encoding="utf-8"))
+    P = rd.load_params()
+    want = {}
+    for r in _picks(method):
+        p = r["pick"]
+        gp = len(p["green_groups"])
+        best = None
+        for c in r["candidates"]:
+            if (c["type_key"] == p["type_key"] or not c["selectable"] or c.get("ah_blocked") or c["restricted"]
+                    or rd._restricted(P, c["cat"], c["side"]) or c["odds"] >= p["odds"]
+                    or c["opposing_groups"] or len(c["green_groups"]) < gp):
+                continue
+            if best is None or (len(c["green_groups"]), -c["odds"]) > (len(best["green_groups"]), -best["odds"]):
+                best = c
+        if best is not None:
+            want[r["eventId"]] = best
+    got = dict(re.findall(r'<tr data-alt="([^"]+)">(.*?)</tr>', board["html"], re.S))
+    assert set(got) == set(want)
+    assert want, "fixture must contain at least one lower-odds alternative"
+    for eid, c in want.items():
+        assert f'{c["type_key"]} at {c["odds"]:.2f}' in _text(got[eid])
+
+
+def test_odds_history_table_reads_settled_outcomes(tmp_path):
+    d = _stage(tmp_path)
+    rows = [{"is_pick": True, "odds": 1.4, "fair": 0.7, "outcome": int(i < 15)} for i in range(25)]
+    rows += [{"is_pick": True, "odds": 2.2, "fair": 0.44, "outcome": 1} for _ in range(5)]
+    rows += [{"is_pick": True, "odds": 2.2, "fair": 0.44, "outcome": "push"}]
+    rows += [{"is_pick": False, "odds": 1.4, "fair": 0.7, "outcome": 1, "restricted": True}]
+    path = tmp_path / "outcomes.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+    res, out = _render(tmp_path, d, ["--outcomes", str(path)])
+    assert res.returncode == 0, res.stdout + res.stderr
+    html = out.read_text(encoding="utf-8")
+    low = _text(re.search(r'<tr data-histband="below 1.60">(.*?)</tr>', html, re.S).group(1))
+    assert "60.0% (market 70.0%, 25 results)" in low
+    mid = _text(re.search(r'<tr data-histband="2.00 to 2.99">(.*?)</tr>', html, re.S).group(1))
+    assert "too few (5)" in mid
+    _assert_ste_clean(html)
+
+
+def test_odds_history_says_so_when_nothing_is_settled(tmp_path):
+    d = _stage(tmp_path)
+    res, out = _render(tmp_path, d, ["--outcomes", str(tmp_path / "absent.jsonl")])
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "There are no settled results yet." in _text(out.read_text(encoding="utf-8"))
 
 
 # ───────────────────────────── the full real pair (optional) ──────────────

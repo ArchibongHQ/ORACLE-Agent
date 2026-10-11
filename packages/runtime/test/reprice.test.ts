@@ -11,6 +11,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  directiveWinOrPushProb,
   emptyRepriceCensus,
   type RepriceDeps,
   repriceBoardRows,
@@ -173,6 +174,54 @@ describe("reprice — review tiers are measured, never dropped", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]!.evLive).toBeLessThan(0);
     expect(census.dropped).toHaveLength(0);
+  });
+});
+
+describe("reprice — directive rows ship p conditional on no push (audit 2026-10-12)", () => {
+  // SV Babelsberg v Lokomotive Leipzig, 2026-10-11, Draw No Bet Home: the method's
+  // p = P(win | no push) = 0.51631, Q = 0.23772, scrape = live = 2.15, method EV
+  // p(1−Q)o + Q − 1 = +0.0839. Fed raw, the re-price read −0.1633 and dropped it.
+  const P_COND = 0.5163096058818251;
+  const Q = 0.23772094466543806;
+  const ODDS = 2.15;
+  const METHOD_EV = P_COND * (1 - Q) * ODDS + Q - 1;
+  const realPushAware = (p: number, pi: number | null, odds: number) =>
+    pi == null ? p * odds - 1 : (p - pi) * odds + pi - 1;
+  const row = (pShip: number | null) => ({
+    eventId: "sr:match:72406380",
+    market: "Draw No Bet Home",
+    marketType: "dnb_home",
+    odds: ODDS,
+    pShip,
+    pPush: Q,
+    track: "value",
+  });
+  const d = () =>
+    deps({
+      resolveLive: () => ({ matched: true, liveOdds: ODDS, suspended: false }),
+      pushAwareEv: realPushAware,
+      evFloorFor: () => 0.035,
+      isPushCapableMarketType: (mt) => mt === "dnb_home",
+    });
+
+  it("converts p|no-push to P(win ∪ push) and leaves no-push rows unchanged", () => {
+    expect(directiveWinOrPushProb(0.6, 0.25)).toBeCloseTo(0.7, 12);
+    expect(directiveWinOrPushProb(0.6, 0)).toBe(0.6);
+    expect(directiveWinOrPushProb(0.6, null)).toBe(0.6);
+    expect(directiveWinOrPushProb(null, 0.2)).toBeNull();
+  });
+
+  it("the raw conditional p reproduces the wrong drop of 2026-10-11", async () => {
+    const { rows, census } = await repriceBoardRows([row(P_COND)], d());
+    expect(rows).toHaveLength(0);
+    expect(census.dropped[0]!.evLive).toBeCloseTo(-0.1633, 3);
+  });
+
+  it("the converted p gives the method's EV at the live price and keeps the row", async () => {
+    const { rows } = await repriceBoardRows([row(directiveWinOrPushProb(P_COND, Q))], d());
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.evLive).toBeCloseTo(METHOD_EV, 12);
+    expect(METHOD_EV).toBeCloseTo(0.0839, 4);
   });
 });
 

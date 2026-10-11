@@ -77,6 +77,7 @@ import {
   applyMarketTypeCap,
   type BookingSafetyParams,
   bookSlipWithSafety,
+  directiveWinOrPushProb,
   type LiveUnverified,
   loadBookingSafetyParams,
   repriceBoardRows,
@@ -2143,7 +2144,11 @@ export async function runTop39Pipeline(
           home: c.home,
           away: c.away,
           odds: (cr.bookOdds as number | undefined) ?? (cr.odds as number | undefined) ?? null,
-          pShip: n(cr.pShip) ?? n(cr.modelProb),
+          // A directive row's p is conditional on no push (METHOD §4.7); the
+          // re-price reads P(win ∪ push). Legacy rows already ship that.
+          pShip: bind
+            ? directiveWinOrPushProb(n(cr.pShip) ?? n(cr.modelProb), n(cr.pPush))
+            : (n(cr.pShip) ?? n(cr.modelProb)),
           pPush: n(cr.pPush),
           evShip: n(cr.evShip),
           ev: n(cr.ev),
