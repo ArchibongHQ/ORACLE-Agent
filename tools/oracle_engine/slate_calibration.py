@@ -220,3 +220,14 @@ def apply_recalibration(c: dict, fit: dict) -> None:
     c["p"] = recal(c["p_raw"], ab)
     c["edge"] = c["p"] - c["fair"]
     c["per"] = {k: recal(v, ab) for k, v in c["per_raw"].items()}
+
+
+# ── §17.1 value probability: shrink toward the market (normative) ────────────
+def shrink_to_market(p_raw: float, fair: float, w: float) -> float:
+    """``p_val``: ``logit p_val = logit fair + w * (logit p_raw - logit fair)``,
+    both logits clipped to ``recalibration.p_clip``. ``p_raw`` is the §16.4
+    PRE-recalibration combined probability (conditional on no push for push
+    markets; ``fair`` is then the matching two-way fair). ``w = 0`` returns the
+    (clipped) fair price, ``w = 1`` the (clipped) raw model probability."""
+    lf = logit(fair)
+    return 1 / (1 + math.exp(-(lf + w * (logit(p_raw) - lf))))

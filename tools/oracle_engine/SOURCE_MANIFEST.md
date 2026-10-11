@@ -42,7 +42,7 @@ manifest being updated):
 - audit:               73bd2f7d28c27f34
 - market_map:          9a9df7de80fcaee8
 - candidates:          336feaef774ab7e1
-- run:                 c18658922986b88e
+- run:                 55240f18ddfd1d9a
 
 Changelog (post-merge edits reflected above):
 - 2026-10-11 (METHOD_VERSION 2026-10-11.1, spec §16). `run` hash moves; every
@@ -806,3 +806,4 @@ Changelog (post-merge edits reflected above):
 
 - 2026-10-11 (orchestrator): `audit.py` 73bd2f7d28c27f34 — the board audit's label Under check now exempts "Both Halves Under 1.5 - No" (an Over-type claim; it had quarantined 4 STRONG picks on 10-09). `slate_calibration.py` — §16.4 recalibration fit made symmetric (a ≡ 0) so recalibrated complements sum to 1 (Over L + Under L had come to ≈1.031).
 - 2026-10-11 (orchestrator): `gates_policy.py` 599be14d1c4aaa0e — Both Halves Under 1.5 No label match accepts the board's dash-less spelling (it quarantined 3 STRONG picks in the 10-11 dry run).
+- 2026-10-12 (§17, METHOD_VERSION 2026-10-12.1): `run.py` 55240f18ddfd1d9a — `engineMeta.method` also stamps the §17.2 per-class shrink weights (`shrink`) and the §17.3 `slips_meta` (normative only), and the run log prints the shrink line. Unguarded files changed in the same item: `directive_select.py` (p_vote / p_val split, class A, GOALS/GOALRICH at slips.*.max_legs (39), goal markets exempt from the per-type cap, slips_meta), `directive_audit.py` (p_val re-derivation, veto on p_vote, normative GOALS/GOALRICH limit + goal-market type-cap exemption in the CAP trim), `slate_calibration.py` (`shrink_to_market`).

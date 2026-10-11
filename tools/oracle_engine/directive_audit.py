@@ -16,12 +16,17 @@ EV, RESTRICTED, ONE_PER_FIXTURE. METHOD_VERSION 2026-10-11.1 (§16): FAIR is
 recomputed with Shin (normative) or proportionally (reference), DC / 2H-DC from
 the fixture's Shin 1X2 book when the pick says so; TIER re-derives the §16.3
 evidence-group votes when the pick carries them; EV re-derives the §16.6 Benter
-gate probability ``c`` and ``EV_gate`` at the booked odds. CAP is a slip-level check (``caps.max_picks`` /
+gate probability ``c`` and ``EV_gate`` at the booked odds. METHOD_VERSION
+2026-10-12.1 (§17): the pick's ``p`` / ``edge`` are the VALUE probability
+``p_val``; EDGE also re-derives ``p_val`` from ``p_raw``, ``fair`` and the stated
+shrink weight ``w`` (logit shrink toward fair), the value gates (edge, p_min, EV)
+read ``p_val`` and VETO reads the vote probability ``p_vote``. CAP is a slip-level check (``caps.max_picks`` /
 ``max_same_market_per_slip`` / bankers ``max_legs``): excess tail legs are
 trimmed from the slip, the picks themselves stay picks.
 """
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -35,6 +40,7 @@ _RESTRICTED = [(re.compile(r["category_pattern"], re.I), re.compile(r["side_patt
 TOL = 1e-9
 CHECKS = ("ODDS", "FAIR", "EDGE", "VETO", "TIER", "EV", "RESTRICTED", "ONE_PER_FIXTURE")
 _DC_1X2 = {"Double Chance": "1X2", "2nd Half - Double Chance": "2nd Half - 1X2"}
+_CLIP = P["recalibration"]["p_clip"]
 _DC_PAIR = {"Home or Draw": ("Home", "Draw"), "Draw or Away": ("Draw", "Away"), "Home or Away": ("Home", "Away")}
 
 
@@ -97,6 +103,17 @@ def _fair_from_feed(ev: dict, row: dict, method: str, devig: str = "proportional
     return _devig([m[sel], m[partner]], 0, devig) if m.get(partner) else None
 
 
+def _logit(x: float) -> float:
+    x = min(_CLIP[1], max(_CLIP[0], x))
+    return math.log(x / (1.0 - x))
+
+
+def _p_val(p_raw: float, fair: float, w: float) -> float:
+    """§17.1 re-derived: ``logit p_val = logit fair + w (logit p_raw - logit fair)``."""
+    lf = _logit(fair)
+    return 1.0 / (1.0 + math.exp(-(lf + w * (_logit(p_raw) - lf))))
+
+
 def _group_votes(per: dict, fair: float) -> tuple[list, list, list, dict]:
     """Family votes (non-display) and the §16.3 group votes recomputed from the stated per-family p."""
     app = [k for k, v in per.items() if v.get("vote") != "display"]
@@ -139,7 +156,10 @@ def check_pick(pk: dict, ev: dict | None, rows: dict[str, dict], devig: str = "p
         fails.append("FAIR")
     if abs(pk["edge"] - (pk["p"] - pk["fair"])) > TOL:
         fails.append("EDGE")
-    if abs(pk["p"] - pk["fair"]) > _G["veto_abs_gap"]:
+    elif "w" in pk and (abs(pk["p"] - _p_val(pk["p_raw"], pk["fair"], pk["w"])) > TOL
+                        or abs(pk["edge_vote"] - (pk["p_vote"] - pk["fair"])) > TOL):
+        fails.append("EDGE")                              # §17.1 p_val / edge_vote re-derived
+    if abs(pk.get("p_vote", pk["p"]) - pk["fair"]) > _G["veto_abs_gap"]:     # §17.1 veto on p_vote
         fails.append("VETO")
     per = pk["per_family"]
     app, green, opp, groups = _group_votes(per, pk["fair"])
@@ -198,17 +218,35 @@ def _leg_cap_type(leg: dict, rec: dict) -> str:
     return rec["pick"]["cap_type"]
 
 
-def _trim_slips(result: dict, by_id: dict) -> list[dict]:
-    """CAP: drop tail legs beyond a slip's leg limit or the per-cap-type limit (FULL has no leg limit)."""
-    limits = {"BANKERS": P["slips"]["bankers"]["max_legs"], "GOALS": _CAPS["max_picks"],
-              "GOALRICH": _CAPS["max_picks"], "ACCA39": _CAPS["max_picks"], "FULL": None}
+def _leg_market_id(leg: dict, rec: dict) -> str | None:
+    """``market_id`` of the candidate the leg is booked on (the pick, else the record's candidate
+    with the leg's ``type_key``)."""
+    pk = rec["pick"]
+    if leg.get("type_key") in (None, pk.get("type_key")):
+        return pk.get("market_id")
+    c = next((c for c in rec.get("candidates") or [] if c.get("type_key") == leg["type_key"]), None)
+    return (c or {}).get("market_id")
+
+
+def _trim_slips(result: dict, by_id: dict, profile: str = "normative") -> list[dict]:
+    """CAP: drop tail legs beyond a slip's leg limit or the per-cap-type limit (FULL has no leg limit).
+    §17.3 (normative): GOALS / GOALRICH at ``slips.goals/goalrich.max_legs``; goal markets are exempt
+    from the per-type cap when ``caps.goal_markets_uncapped``."""
+    from .directive_select import is_goal_market   # noqa: PLC0415 - avoid an import cycle at load
+    s17 = profile != "reference"
+    goal_free = s17 and bool(_CAPS.get("goal_markets_uncapped"))
+    limits = {"BANKERS": P["slips"]["bankers"]["max_legs"],
+              "GOALS": P["slips"]["goals"]["max_legs"] if s17 else _CAPS["max_picks"],
+              "GOALRICH": P["slips"]["goalrich"]["max_legs"] if s17 else _CAPS["max_picks"],
+              "ACCA39": _CAPS["max_picks"], "FULL": None}
     out = []
     for name, legs in result["slips"].items():
         kept, n_type = [], {}
         for leg in legs:
             ct = _leg_cap_type(leg, by_id[leg["eventId"]])
             full = limits.get(name) is not None and len(kept) >= limits[name]
-            if full or n_type.get(ct, 0) >= _CAPS["max_same_market_per_slip"]:
+            exempt = goal_free and is_goal_market(_leg_market_id(leg, by_id[leg["eventId"]]))
+            if full or (not exempt and n_type.get(ct, 0) >= _CAPS["max_same_market_per_slip"]):
                 out.append(dict(slip=name, eventId=leg["eventId"], check="CAP"))
                 continue
             n_type[ct] = n_type.get(ct, 0) + 1
@@ -253,7 +291,10 @@ def audit_method(result: dict, events: list[dict], profile: str = "normative") -
     for name, legs in result["slips"].items():
         result["slips"][name] = [leg for leg in legs if leg["eventId"] not in bad]
     by_id = {r["eventId"]: r for r in result["records"] if r["pick"]}
-    trims = _trim_slips(result, by_id)
+    trims = _trim_slips(result, by_id, profile)
+    if "slips_meta" in result:                           # §17.3 joint chances follow the trimmed slips
+        from .directive_select import slips_meta        # noqa: PLC0415 - avoid an import cycle at load
+        result["slips_meta"] = slips_meta(result["slips"], result["records"])
     result["audit"] = dict(checked=checked, passed=checked - len(failed), failed=failed, slipTrims=trims)
     return result["audit"]
 

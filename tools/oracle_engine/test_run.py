@@ -493,6 +493,10 @@ def test_audit_price_trace_uses_the_sidecar_price_not_the_pick(tmp_path, monkeyp
 
     monkeypatch.setattr(R.audit_mod, "audit_slate", spy)
     monkeypatch.setattr(directive_select, "run_method", run_method_tampered)
+    # §17: the interim shrink can leave a day with no pick; a learned w = 1 (cap lifted) guarantees one
+    big = directive_select._SHRINK["outcomes_min_n"]
+    w1 = {"shrink": {k: {"w": 1.0, "se": 0.01, "n": big} for k in directive_select._SHRINK["classes"]}}
+    monkeypatch.setattr(directive_select, "load_method_state", lambda path=None: (w1, None))
     # neutralise the pre-board self-audit so only the slate audit's price trace can catch the drift
     monkeypatch.setattr(directive_audit, "audit_method",
                         lambda r, e, p="normative": dict(checked=0, passed=0, failed=[], slipTrims=[]))

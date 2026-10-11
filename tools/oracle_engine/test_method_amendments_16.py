@@ -1,4 +1,4 @@
-"""[2026-10-11] METHOD_VERSION 2026-10-11.1 — spec §16 amendments, one block per item.
+"""[2026-10-11] METHOD_VERSION 2026-10-11.1 — spec §16 amendments (kept under 2026-10-12.1), one block per item.
 
 Spec: docs/method/ORACLE_METHOD.md §16 (normative profile only; the reference
 profile keeps 2026-10-09 behaviour and test_reproduce_20261009.py stays exact).
@@ -38,6 +38,19 @@ def _events():
 @pytest.fixture(scope="module")
 def norm_run():
     return D.run_method(_events(), NOW, profile="normative", method_state=None)
+
+
+#: §17 (2026-10-12.1): under the interim shrink (w <= 0.15) the 10-09 slate yields no pick, so the
+#: §16 checks that need picks run on a learned state whose shrink weight is 1 with the cap lifted
+#: (p_val = p_raw), which leaves every §16 mechanism in force. The interim behaviour itself is locked
+#: in test_method_amendments_17.py.
+W1_STATE = {"shrink": {k: {"w": 1.0, "se": 0.01, "n": METHOD_PARAMS["shrink"]["outcomes_min_n"]}
+                       for k in METHOD_PARAMS["shrink"]["classes"]}}
+
+
+@pytest.fixture(scope="module")
+def norm_run_w1():
+    return D.run_method(_events(), NOW, profile="normative", method_state=W1_STATE)
 
 
 # ── §16.1 reserve teams ──────────────────────────────────────────────────────
@@ -186,7 +199,8 @@ def test_recalibration_stamped_and_applied(norm_run):
         for c in r["candidates"][:5]:
             ab = rc[c["recal_class"]]
             assert c["offset"] is None
-            assert c["p"] == pytest.approx(SC.recal(c["p_raw"], (ab["a"], ab["b"])), abs=1e-15)
+            # §17.1: the recalibrated combined p is the VOTE probability (``p`` is now p_val)
+            assert c["p_vote"] == pytest.approx(SC.recal(c["p_raw"], (ab["a"], ab["b"])), abs=1e-15)
             for v in c["per_family"].values():
                 assert v["p_debiased"] == pytest.approx(SC.recal(v["p_raw"], (ab["a"], ab["b"])), abs=1e-15)
     assert all(v["offset"] is None for v in norm_run["offsets"].values())
@@ -286,7 +300,9 @@ def test_ev_gate_blocks_strong_and_is_named():
     assert D.why_rejected(bad) == ["EV_NEGATIVE"]
 
 
-def test_ev_gate_on_picks_and_candidates(norm_run):
+@pytest.mark.parametrize("run", ["norm_run", "norm_run_w1"])
+def test_ev_gate_on_picks_and_candidates(run, request):
+    norm_run = request.getfixturevalue(run)
     b = norm_run["benter"]
     assert b["source"] == "default" and (b["alpha"], b["beta"]) == (0.5, 0.5)
     n = 0
@@ -302,7 +318,7 @@ def test_ev_gate_on_picks_and_candidates(norm_run):
             n += 1
             assert pk["ev_gate"] >= METHOD_PARAMS["gates"]["ev_min"]
             assert {"ev", "ev_gate", "c", "push"} <= set(pk)
-    assert n > 0
+    assert n > 0 or run == "norm_run"                    # §17: 0 picks allowed under the interim shrink
     assert norm_run["census"]["closest_headline"].get("EV_NEGATIVE", 0) >= 1
 
 
@@ -463,11 +479,11 @@ def test_probability_axioms_same_event_pairs(norm_run, capsys):
 
 
 # ── directive_audit: Shin FAIR, group TIER, EV gate ──────────────────────────
-def test_self_audit_passes_normative_and_catches_ev_and_shin(norm_run):
+def test_self_audit_passes_normative_and_catches_ev_and_shin(norm_run_w1):
     import copy
 
     from . import directive_audit as DA
-    res = copy.deepcopy(norm_run)
+    res = copy.deepcopy(norm_run_w1)
     aud = DA.audit_method(res, _events(), "normative")
     assert aud["checked"] > 0 and aud["failed"] == []
     rec = next(r for r in res["records"] if r["pick"])

@@ -45,9 +45,16 @@ def ref_run():
     return D.run_method(_events(), NOW, profile="reference")
 
 
+#: §17 (2026-10-12.1): the interim shrink (w <= 0.15) leaves the 10-09 slate without picks, so the
+#: structural smoke below runs on a learned shrink weight of 1 (cap lifted, p_val = p_raw). The
+#: interim day itself is locked in test_method_amendments_17.py.
+W1_STATE = {"shrink": {k: {"w": 1.0, "se": 0.01, "n": METHOD_PARAMS["shrink"]["outcomes_min_n"]}
+                       for k in METHOD_PARAMS["shrink"]["classes"]}}
+
+
 @pytest.fixture(scope="module")
 def norm_run():
-    return D.run_method(_events(), NOW, profile="normative")
+    return D.run_method(_events(), NOW, profile="normative", method_state=W1_STATE)
 
 
 def _analysed(res):
@@ -172,7 +179,8 @@ def test_normative_smoke(norm_run):
             assert pk["tier"] == "SUPPORTED"
             assert g == a >= 2 and not pk["opposing_groups"]
         assert "Context" not in pk["applicable"]                       # §16.2 display-only
-        assert 0.03 <= pk["edge"] <= 0.15 and pk["p"] >= 0.5
+        # §17.1: edge / p_min on p_val (``edge``/``p``), the 0.15 veto on the vote probability
+        assert pk["edge"] >= 0.03 and abs(pk["edge_vote"]) <= 0.15 and pk["p"] >= 0.5
         assert pk["ev_gate"] >= METHOD_PARAMS["gates"]["ev_min"]       # §16.6
         assert pk["eventId"] == r["eventId"]
         if pk["cat"] == "Asian Handicap":

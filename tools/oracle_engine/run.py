@@ -648,6 +648,11 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
         meta["method"] = {k: method_res.get(k) for k in ("METHOD_VERSION", "NOW", "profile", "league_mu_group",
                                                          "calibration", "offsets", "recalibration", "benter",
                                                          "method_state_sha256", "method", "census", "slips")}
+        # [2026-10-12 §17] the per-class shrink weights of the value probability and the per-slip
+        # meta (leg cap, optional long shot, market-fair / model joint chance); normative only.
+        for k in ("shrink", "slips_meta"):
+            if k in method_res:
+                meta["method"][k] = method_res[k]
     slate = _sanitize(slate)
 
     try:
@@ -685,6 +690,9 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
                 for k, v in method_res["recalibration"].items())
                 + f" benter={method_res.get('benter')} method_state_sha256={method_res.get('method_state_sha256')}",
                 file=stdout)
+        if method_res.get("shrink"):
+            print("shrink: " + "; ".join(f"{k}=(w={v['w_used']:.3f}, {v['source']}, n={v['n']})"
+                                         for k, v in method_res["shrink"].items()), file=stdout)
     print(census_line(census), file=stdout)
     print(f"wrote {path}", file=stdout)
     return {"slate": slate, "path": path, "exit": 0, "census": census}
