@@ -1,0 +1,1697 @@
+"""Directive-mode (green-flag-first) daily report for ORACLE.
+
+[W6, owner decision D18] `render_top39_html.py` hands a directive board to this
+module. A directive board is one that the Python method engine wrote: the slate
+`slate_{date}.json` plus the per-fixture method records `method_{date}.json`
+(spec: docs/method/ORACLE_METHOD.md section 12) and, optionally, the verifier
+verdict `verify_{date}.json` and a booking file with the slip codes.
+
+Plain English: the old report grew around a different engine. This module draws
+the new board for a reader who is not technical. It shows what was picked, why
+(which data sources agreed), what was refused and why, and whether the second,
+independent checker agreed.
+
+Design rules:
+  - Every count and number on the page is computed from the JSON. Nothing is
+    typed in by hand, so the page cannot disagree with the data.
+  - Thresholds (edge limits, caps, kickoff buffer) come from
+    contract/method_params.json, the same file the engines read.
+  - The page needs no network: one HTML file, inline CSS, inline vanilla JS.
+    Without JavaScript every section still shows. JavaScript adds filters,
+    column sorting and expand / collapse.
+  - Each fixture is drawn once: one summary row, one card.
+"""
+from __future__ import annotations
+
+import html as _html
+import json
+import math
+import os
+import re
+from datetime import datetime, timedelta, timezone
+
+#: Stamped into the page and the QC file for every directive board.
+RENDERER_VERSION = "directive-2"
+
+SLIP_ORDER = ("BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL")
+SLIP_LABELS = {
+    "BANKERS": "Bankers",
+    "GOALS": "Goals",
+    "GOALRICH": "Goal-rich",
+    "ACCA39": "39-acca",
+    "FULL": "Full board",
+}
+def _rule_values(P: dict) -> dict:
+    """Rule numbers from method_params.json, formatted for prose."""
+    bank = _pget(P, "slips.bankers", {})
+    return {
+        "edge_min": f"{_pget(P, 'gates.edge_min', 0.03) * 100:.0f}",
+        "veto": f"{_pget(P, 'gates.veto_abs_gap', 0.15) * 100:.0f}",
+        "p_min": f"{_pget(P, 'gates.p_min', 0.5) * 100:.0f}",
+        "margin": f"{_pget(P, 'flags.green_margin', 0.02) * 100:.0f}",
+        "strong_min": str(_pget(P, "gates.strong_min_flags", 3)),
+        "sup_min": str(_pget(P, "gates.supported_min_applicable", 2)),
+        "max_picks": str(_pget(P, "caps.max_picks", 39)),
+        "cap_n": str(_pget(P, "caps.max_same_market_per_slip", 12)),
+        "bank_p": f"{bank.get('p_min', 0.7) * 100:.0f}",
+        "gr_mean": f"{_pget(P, 'goal_rich.slate_mean_min', 2.9):.2f}",
+        "min_n": str(_pget(P, "calibration.debias_min_n", 15)),
+    }
+
+
+def slip_notes(P: dict) -> dict:
+    v = _rule_values(P)
+    return {
+        "BANKERS": f"These are safe legs. All sources agree, the probability is {v['bank_p']}% or more and the odds are low.",
+        "GOALS": "These are goal markets only.",
+        "GOALRICH": "These are the best selections in leagues with many goals.",
+        "ACCA39": f"These are the {v['max_picks']} best selections. Weaker selections fill the empty places last.",
+        "FULL": "These are all strong selections. Only the limit for each market type applies.",
+    }
+
+
+NO_BET_ORDER = (
+    "NO_MARKET_PASSES",
+    "RESTRICTED_NO_PIVOT",
+    "DATA_DISAGREEMENT",
+    "INSUFFICIENT_DATA",
+    "BETTING_CLOSED",
+)
+NO_BET_PLAIN = {
+    "NO_MARKET_PASSES": "No market met all rules.",
+    "RESTRICTED_NO_PIVOT": "The best market is not allowed. No Asian Handicap line took its place.",
+    "DATA_DISAGREEMENT": "Our numbers and the market are too far apart to trust.",
+    "INSUFFICIENT_DATA": "The data for the match is not enough.",
+    "BETTING_CLOSED": "The match starts soon or is in play.",
+}
+PIVOT_STEP_PLAIN = {
+    "a": "Asian Handicap line with 3 green flags or more",
+    "b": "other allowed market with 3 green flags or more",
+    "c": "Asian Handicap line where all sources agree",
+    "d": "other allowed market where all sources agree",
+}
+FAMILY_PLAIN = {
+    "Season": "goal rates of the season",
+    "Recent5": "the last 5 matches",
+    "xG(real)": "expected goals from real shot data",
+    "H2H": "past meetings of the 2 teams",
+    "Table": "form in the league table",
+    "Context": "rest days and missing players",
+}
+
+#: [[X]] marks a technical name (STRONG, EV). It becomes a badge, so the language
+#: gate reads it as a name and not as an abbreviation inside a sentence.
+def glossary(P: dict) -> tuple:
+    v = _rule_values(P)
+    return (
+    ("Fixture", "This is a match between 2 teams."),
+    ("Family", "A family is a source of data: Season, Recent5, xG(real), H2H, Table or Context. Each family gives its own probability for the selection."),
+    ("Green flag", f"A family gives a green flag when its probability is {v['margin']} points or more above the fair probability."),
+    ("Flag against", f"A family gives a flag against when its probability is {v['margin']} points or more below the fair probability."),
+    ("Neutral", f"A family is neutral when its probability is less than {v['margin']} points from the fair probability. It does not count."),
+    ("Family that rates", "A family rates a match when it has enough data and can rate that type of market."),
+    ("Share", "The share is the number of green families divided by the number of families that rate the match. A match with 3 green families of 4 has a share of 0.75."),
+    ("[[STRONG]]", f"A strong selection has {v['strong_min']} green flags or more and no family against it. It also meets the rules for edge and probability."),
+    ("[[SUPPORTED]]", f"In a supported selection, all families that rate the match give green flags. There are {v['sup_min']} or more of them. No family is against it. It also meets the rules for edge and probability. It fills empty places in the {v['max_picks']}-acca only."),
+    ("Fair probability", "The fair probability comes from the odds after we remove the margin of the bookmaker."),
+    ("Edge", f"The edge is our probability minus the fair probability. It must be {v['edge_min']} points or more and {v['veto']} points or less."),
+    ("Veto", f"A veto stops a selection when the edge is more than {v['veto']} points. The data and the market disagree too much to trust."),
+    ("[[EV]]", "Expected value is the average gain for each unit of stake at the real odds. The report shows it. No rule uses it."),
+    ("Correction ([[offset]])", "For 1 type of market, the correction is the average gap between the model and the market today. ORACLE removes it, so an error of the model does not look like an edge."),
+    ("Calibration", "Calibration has 3 settings for the whole day. They make the model match the market on average."),
+    ("Lambda", "Lambda is the number of goals that we expect from a team in this match."),
+    ("[[DQ]]", "Data quality is a score from 0 to 1. It only breaks ties."),
+    ("Asian Handicap", "A team starts with a goal lead or a goal loss. If the result is level after that, the bookmaker returns the stake."),
+    ("Pivot", "A pivot occurs when the best market is not allowed. ORACLE then uses the best Asian Handicap line."),
+    ("Restricted market", "The restricted markets are Under, Both Teams To Score No and the Over No markets. The ORACLE engine never places these markets."),
+    ("[[NO BET]]", "The report gives a reason for each match with no selection."),
+    ("Closest market", "This is the market with the best score of all the markets that failed. The report shows why it failed."),
+    ("[[Goal-rich]]", f"This league has many goals. It is on the named list, or it has {v['gr_mean']} goals or more for each match today. This moves a selection up the rank. It never changes a rule."),
+    ("[[Senior]] and [[thin]]", "Senior means the league is for male players. Thin means the league is for female players, young players or reserve teams."),
+    ("Slip", "A slip is a set of selections that you book as 1 accumulator with 1 SportyBet code."),
+    ("Market type", f"The market type is the kind of market that the limit of {v['cap_n']} legs in a slip counts."),
+    ("Push", "A push is a refund. It occurs, for example, when a Draw No Bet match ends in a draw."),
+    ("Verifier", "The Verifier is a second engine. It works out each selection again from the raw data before the report is sent."),
+)
+
+_ZERO_TOL = 1e-9
+
+
+# ───────────────────────────── small helpers ──────────────────────────────
+
+
+def esc(v) -> str:
+    return _html.escape("" if v is None else str(v), quote=True)
+
+
+def _is_num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+_BADGE = re.compile(r"\[\[(.+?)\]\]")
+
+
+def _prose(text) -> str:
+    """Escape `text`; turn [[NAME]] into a badge (a technical name, not prose)."""
+    return _BADGE.sub(lambda mo: f'<span class="badge">{mo.group(1)}</span>', esc(text))
+
+
+def num(v, dp=2, dash="—") -> str:
+    return f"{v:.{dp}f}" if _is_num(v) else dash
+
+
+def pct(v, dp=1, dash="—") -> str:
+    return f"{v * 100:.{dp}f}%" if _is_num(v) else dash
+
+
+def pts(v, dp=1, dash="—") -> str:
+    """A probability gap as signed percentage points."""
+    if not _is_num(v):
+        return dash
+    return f"{v * 100:+.{dp}f}"
+
+
+def plural(n: int, one: str, many: str | None = None) -> str:
+    return f"{n} {one if n == 1 else (many or one + 's')}"
+
+
+def parse_iso(s):
+    if not isinstance(s, str) or not s:
+        return None
+    try:
+        return datetime.fromisoformat(s.replace("Z", "+00:00")).astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
+def fmt_ko(iso) -> str:
+    d = parse_iso(iso)
+    if d is None:
+        return "—"
+    wat = d + timedelta(hours=1)
+    return f"{d:%H:%M} UTC / {wat:%H:%M} WAT"
+
+
+def _load_json(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+
+
+def _repo_root() -> str:
+    here = os.path.dirname(os.path.abspath(__file__))
+    return os.path.abspath(os.path.join(here, "..", "..", ".."))
+
+
+def load_params(path=None) -> dict:
+    p = _load_json(path or os.path.join(_repo_root(), "contract", "method_params.json"))
+    return p if isinstance(p, dict) else {}
+
+
+def _pget(P: dict, dotted: str, default):
+    cur = P
+    for part in dotted.split("."):
+        if not isinstance(cur, dict) or part not in cur:
+            return default
+        cur = cur[part]
+    return cur
+
+
+# ───────────────────────────── input discovery ────────────────────────────
+
+
+def pop_cli_options(argv: list) -> dict:
+    """Remove `--method P`, `--verify P`, `--booking P` (or `--x=P`) from argv.
+
+    The TS caller passes three positional arguments. These flags are optional
+    extras, so they are stripped before the old positional parser runs.
+    """
+    opts: dict = {}
+    i = 1
+    while i < len(argv):
+        tok = argv[i]
+        name = None
+        for key in ("method", "verify", "booking"):
+            if tok == f"--{key}":
+                if i + 1 < len(argv):
+                    opts[key] = argv[i + 1]
+                    del argv[i : i + 2]
+                else:
+                    del argv[i]
+                name = key
+                break
+            if tok.startswith(f"--{key}="):
+                opts[key] = tok.split("=", 1)[1]
+                del argv[i]
+                name = key
+                break
+        if name is None:
+            i += 1
+    return opts
+
+
+def is_directive_slate(data) -> bool:
+    """True when the Python method engine in directive mode wrote this slate."""
+    if not isinstance(data, dict):
+        return False
+    meta = data.get("engineMeta")
+    if not isinstance(meta, dict):
+        return False
+    census = meta.get("census") if isinstance(meta.get("census"), dict) else {}
+    method = meta.get("method") if isinstance(meta.get("method"), dict) else {}
+    return census.get("selectionMode") == "directive" or bool(method.get("METHOD_VERSION"))
+
+
+def _candidate_dirs(src: str) -> list:
+    base = os.path.dirname(os.path.abspath(src))
+    dirs = [base, os.path.join(base, "oracle_engine"), os.path.join(".tmp", "oracle_engine"), ".tmp"]
+    seen, out = set(), []
+    for d in dirs:
+        d = os.path.abspath(d)
+        if d not in seen:
+            seen.add(d)
+            out.append(d)
+    return out
+
+
+def find_sibling(name: str, src: str, explicit=None):
+    """Path of `name` (explicit path, else beside the slate or in .tmp), or None."""
+    if explicit:
+        return explicit if os.path.exists(explicit) else None
+    for d in _candidate_dirs(src):
+        p = os.path.join(d, name)
+        if os.path.exists(p):
+            return p
+    return None
+
+
+# ───────────────────────────── slip codes ─────────────────────────────────
+
+
+def slip_key(text) -> str | None:
+    t = re.sub(r"[^a-z0-9]", "", str(text or "").lower())
+    if not t:
+        return None
+    if "goalrich" in t:
+        return "GOALRICH"
+    if "banker" in t:
+        return "BANKERS"
+    if "acca" in t or "39" in t:
+        return "ACCA39"
+    if "full" in t:
+        return "FULL"
+    if "goal" in t:
+        return "GOALS"
+    return None
+
+
+def _code_entry(raw) -> dict:
+    if isinstance(raw, str):
+        return {"code": raw.strip(), "legs": None, "total": None}
+    if isinstance(raw, dict):
+        legs = raw.get("legCount", raw.get("legs"))
+        if isinstance(legs, list):
+            legs = len(legs)
+        total = raw.get("totalOdds", raw.get("total_odds", raw.get("total")))
+        code = raw.get("code") or raw.get("bookingCode") or ""
+        return {
+            "code": str(code).strip(),
+            "legs": legs if isinstance(legs, int) else None,
+            "total": float(total) if _is_num(total) or (isinstance(total, str) and re.fullmatch(r"[\d.]+", total)) else None,
+        }
+    return {"code": "", "legs": None, "total": None}
+
+
+def collect_codes(slate: dict, booking) -> dict:
+    """Map slip key to {code, legs, total}. Reads every shape the pipeline wrote."""
+    out: dict = {}
+
+    def add(key, raw):
+        entry = _code_entry(raw)
+        if key and entry["code"] and key not in out:
+            out[key] = entry
+
+    def walk(container):
+        if isinstance(container, dict):
+            for k, v in container.items():
+                add(slip_key(k), v)
+        elif isinstance(container, list):
+            for item in container:
+                if isinstance(item, dict):
+                    k = item.get("slip") or item.get("kind") or item.get("label") or item.get("name")
+                    add(slip_key(k), item)
+
+    sources = []
+    if isinstance(booking, dict):
+        sources += [booking.get("codes"), booking.get("slips"), booking.get("tickets")]
+    sources += [slate.get("slipCodes"), (slate.get("engineMeta") or {}).get("slipCodes")]
+    for s in sources:
+        walk(s)
+    return out
+
+
+# ───────────────────────────── the data model ─────────────────────────────
+
+
+def _restricted(P: dict, cat, side) -> bool:
+    rules = _pget(P, "restricted.markets", None) or [
+        {"category_pattern": ".*", "side_pattern": r"^Under\b"},
+        {"category_pattern": r"^(Both Teams To Score|BTTS|GG/NG)\b", "side_pattern": r"^(No|NG)$"},
+        {"category_pattern": r"^(Home|Away|Draw)( Team)? or Over\b", "side_pattern": r"(^|[\s-])No$"},
+    ]
+    for rule in rules:
+        try:
+            if re.search(rule["category_pattern"], str(cat or ""), re.I) and re.search(
+                rule["side_pattern"], str(side or ""), re.I
+            ):
+                return True
+        except re.error:
+            continue
+    return False
+
+
+def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) -> dict:
+    """Derive everything the page shows. Pure: no I/O, no HTML."""
+    records = [r for r in (method.get("records") or []) if isinstance(r, dict)]
+    by_event = {r.get("eventId"): r for r in records}
+    picks = sorted(
+        (r for r in records if r.get("status") == "PICK" and isinstance(r.get("pick"), dict)),
+        key=lambda r: (r["pick"].get("rank") or {}).get("position") or 10**9,
+    )
+    nobets = [r for r in records if r.get("status") != "PICK"]
+
+    slips_raw = method.get("slips") or {}
+    slips = {k: [l for l in (slips_raw.get(k) or []) if isinstance(l, dict)] for k in SLIP_ORDER}
+    codes = collect_codes(slate, booking)
+
+    def leg_candidate(leg):
+        rec = by_event.get(leg.get("eventId")) or {}
+        tk = leg.get("type_key")
+        p = rec.get("pick") or {}
+        if p.get("type_key") == tk:
+            return p
+        for c in rec.get("candidates") or []:
+            if c.get("type_key") == tk:
+                return c
+        return {}
+
+    slip_rows = []
+    for k in SLIP_ORDER:
+        legs = slips[k]
+        total = 1.0
+        for l in legs:
+            if _is_num(l.get("odds")):
+                total *= l["odds"]
+        c = codes.get(k) or {}
+        slip_rows.append(
+            {
+                "key": k,
+                "label": SLIP_LABELS[k],
+                "note": slip_notes(P)[k],
+                "code": c.get("code") or "",
+                "legs": len(legs),
+                "booked_legs": c.get("legs"),
+                "total_odds": total if legs else None,
+                "booked_total": c.get("total"),
+            }
+        )
+
+    verdicts = {}
+    if isinstance(verify, dict):
+        for v in verify.get("picks") or []:
+            if isinstance(v, dict):
+                verdicts[v.get("eventId")] = v
+
+    census = method.get("census") or {}
+    return {
+        "date": date,
+        "slate": slate,
+        "method": method,
+        "verify": verify if isinstance(verify, dict) else None,
+        "P": P,
+        "records": records,
+        "by_event": by_event,
+        "picks": picks,
+        "nobets": nobets,
+        "slips": slips,
+        "slip_rows": slip_rows,
+        "leg_candidate": leg_candidate,
+        "verdicts": verdicts,
+        "census": census,
+        "now": parse_iso(method.get("NOW")),
+        "board_count": (slate.get("boardCounts") or {}).get("selectedRows", len(slips["ACCA39"])),
+        "ceiling": _pget(P, "caps.max_picks", (slate.get("boardCounts") or {}).get("ceiling", 39)),
+    }
+
+
+# ───────────────────────────── self audit ─────────────────────────────────
+
+
+def self_audit(m: dict) -> list:
+    """Checklist computed from the data. Each item: id, title, ok, detail, why."""
+    P, picks, slips = m["P"], m["picks"], m["slips"]
+    edge_min = _pget(P, "gates.edge_min", 0.03)
+    veto = _pget(P, "gates.veto_abs_gap", 0.15)
+    p_min = _pget(P, "gates.p_min", 0.5)
+    strong_min = _pget(P, "gates.strong_min_flags", 3)
+    strong_opp = _pget(P, "gates.strong_max_opposing", 0)
+    sup_min = _pget(P, "gates.supported_min_applicable", 2)
+    cap_n = _pget(P, "caps.max_same_market_per_slip", 12)
+    max_picks = m["ceiling"]
+    buf_min = _pget(P, "kickoff.analysis_min_minutes", 25)
+    book_min = _pget(P, "kickoff.booking_min_minutes", 10)
+    bank = _pget(P, "slips.bankers", {})
+    bank_legs = bank.get("max_legs", 6)
+    bank_p = bank.get("p_min", 0.7)
+    bank_odds = bank.get("odds_max", 1.65)
+    items = []
+
+    def name(rec):
+        return f"{rec.get('home')} v {rec.get('away')}"
+
+    def add(cid, title, why, bad, total_label):
+        items.append(
+            {
+                "id": cid,
+                "title": title,
+                "why": why,
+                "ok": not bad,
+                "violations": len(bad),
+                "detail": (
+                    f"All {total_label} pass."
+                    if not bad
+                    else f"{plural(len(bad), 'failure')}: " + "; ".join(bad[:5]) + (" ..." if len(bad) > 5 else "")
+                ),
+            }
+        )
+
+    # 1. no restricted bet shipped (board picks and every slip leg)
+    bad = []
+    for r in picks:
+        p = r["pick"]
+        if _restricted(P, p.get("cat"), p.get("side")):
+            bad.append(f"{name(r)} {p.get('type_key')}")
+    for k in SLIP_ORDER:
+        for leg in slips[k]:
+            c = m["leg_candidate"](leg)
+            if c and _restricted(P, c.get("cat"), c.get("side")):
+                bad.append(f"{SLIP_LABELS[k]}: {leg.get('type_key')}")
+    n_legs = sum(len(v) for v in slips.values())
+    add(
+        "restricted",
+        "The board has no Under selection and no other restricted selection.",
+        "These markets never ship. A restricted best market moves to an Asian Handicap line.",
+        bad,
+        f"{len(picks)} picks and {n_legs} slip legs",
+    )
+
+    # 2. one pick per fixture (board and each slip)
+    ids = [r.get("eventId") for r in picks]
+    bad = [f"{e} appears {ids.count(e)} times" for e in sorted({i for i in ids if ids.count(i) > 1})]
+    for k in SLIP_ORDER:
+        seen = [l.get("eventId") for l in slips[k]]
+        for e in sorted({i for i in seen if seen.count(i) > 1}):
+            bad.append(f"{SLIP_LABELS[k]} repeats {e}")
+    add(
+        "one_per_fixture",
+        "Each match has 1 selection at most.",
+        "A slip cannot hold 2 legs from the same match.",
+        bad,
+        f"{len(picks)} fixtures",
+    )
+
+    # 3. slip sizes
+    bad = []
+    for k in ("GOALS", "GOALRICH", "ACCA39"):
+        if len(slips[k]) > max_picks:
+            bad.append(f"{SLIP_LABELS[k]} has {len(slips[k])} legs (limit {max_picks})")
+    if len(slips["BANKERS"]) > bank_legs:
+        bad.append(f"Bankers has {len(slips['BANKERS'])} legs (limit {bank_legs})")
+    add(
+        "slip_sizes",
+        f"The 39-acca has {max_picks} legs or fewer.",
+        f"{max_picks} is a maximum, not a target. Bankers has {bank_legs} legs or fewer. The full board has no limit on legs.",
+        bad,
+        "slip sizes",
+    )
+
+    # 4. cap per bet type
+    bad = []
+    for k in SLIP_ORDER:
+        counts: dict = {}
+        for leg in slips[k]:
+            c = m["leg_candidate"](leg)
+            ct = c.get("cap_type") or leg.get("type_key")
+            counts[ct] = counts.get(ct, 0) + 1
+        for ct, n in sorted(counts.items()):
+            if n > cap_n:
+                bad.append(f"{SLIP_LABELS[k]}: {ct} x{n}")
+    add(
+        "cap_per_type",
+        f"A slip has {cap_n} legs or fewer of each market type.",
+        "This limits each market type in a slip.",
+        bad,
+        f"{len(SLIP_ORDER)} slips",
+    )
+
+    # 5. flags rule
+    bad = []
+    for r in picks:
+        p = r["pick"]
+        g, o, a = len(p.get("green") or []), len(p.get("opposing") or []), len(p.get("applicable") or [])
+        strong_ok = g >= strong_min and o <= strong_opp
+        support_ok = p.get("tier") == "SUPPORTED" and a >= sup_min and g == a and o == 0
+        if not (strong_ok or support_ok):
+            bad.append(f"{name(r)} ({g} green, {o} opposing, {a} applicable)")
+    add(
+        "flags",
+        f"Each selection has {strong_min} green flags or more and none against, or all families that rate it agree.",
+        "Only the 39-acca can hold a selection that rests on full agreement and fewer green flags.",
+        bad,
+        f"{len(picks)} picks",
+    )
+
+    # 6. value gates
+    bad = []
+    for r in picks:
+        p = r["pick"]
+        e, pp = p.get("edge"), p.get("p")
+        if not (_is_num(e) and _is_num(pp)) or e < edge_min - _ZERO_TOL or abs(e) > veto + _ZERO_TOL or pp < p_min - _ZERO_TOL:
+            bad.append(f"{name(r)} (edge {pts(e)}, p {pct(pp)})")
+    add(
+        "value_gates",
+        f"Each edge is from {edge_min * 100:.0f} to {veto * 100:.0f} points and each probability is {p_min * 100:.0f}% or more.",
+        "A small edge is noise. A very large edge means the data and the market disagree too much.",
+        bad,
+        f"{len(picks)} picks",
+    )
+
+    # 7. kickoff buffer
+    bad = []
+    now = m["now"]
+    if now is not None:
+        for r in picks:
+            ko = parse_iso(r.get("kickoff_utc"))
+            if ko is None or (ko - now) <= timedelta(minutes=buf_min):
+                bad.append(f"{name(r)} kicks off {fmt_ko(r.get('kickoff_utc'))}")
+    else:
+        bad.append("analysis clock missing")
+    add(
+        "kickoff",
+        f"Each match starts more than {buf_min} minutes after the analysis time.",
+        f"A price can change for a match that starts soon. The slip needs a margin of {book_min} more minutes before the start.",
+        bad,
+        f"{len(picks)} picks",
+    )
+
+    # 8. SUPPORTED only in the 39-acca
+    bad = []
+    for k in SLIP_ORDER:
+        if k == "ACCA39":
+            continue
+        for leg in slips[k]:
+            if leg.get("tier") == "SUPPORTED":
+                bad.append(f"{SLIP_LABELS[k]}: {leg.get('type_key')}")
+    add(
+        "supported_scope",
+        "Only the 39-acca holds weaker selections.",
+        "All other slips hold strong selections only.",
+        bad,
+        "slips",
+    )
+
+    # 9. bankers
+    bad = []
+    for leg in slips["BANKERS"]:
+        c = m["leg_candidate"](leg)
+        rec = m["by_event"].get(leg.get("eventId")) or {}
+        if (
+            not (_is_num(c.get("p")) and c["p"] >= bank_p - _ZERO_TOL)
+            or not (_is_num(leg.get("odds")) and leg["odds"] <= bank_odds + _ZERO_TOL)
+            or len(c.get("green") or []) != len(c.get("applicable") or [None])
+            or (bank.get("senior_only", True) and not (rec.get("labels") or {}).get("senior"))
+        ):
+            bad.append(f"{rec.get('home')} v {rec.get('away')}")
+    add(
+        "bankers",
+        "Each Bankers leg meets the rules for Bankers.",
+        f"The rules are a probability of {bank_p * 100:.0f}% or more, odds of {bank_odds:.2f} or less and full agreement among the families.",
+        bad,
+        f"{len(slips['BANKERS'])} Bankers legs",
+    )
+
+    # 10. the census agrees with the records
+    cen = m["census"]
+    n_strong = sum(1 for r in picks if r["pick"].get("tier") == "STRONG")
+    n_sup = sum(1 for r in picks if r["pick"].get("tier") == "SUPPORTED")
+    bad = []
+    for label, have, want in (
+        ("STRONG", n_strong, cen.get("STRONG")),
+        ("SUPPORTED", n_sup, cen.get("SUPPORTED")),
+        ("NO BET", sum(1 for r in m["nobets"] if r.get("no_bet")), None),
+    ):
+        if want is not None and have != want:
+            bad.append(f"{label}: records {have}, census {want}")
+    add(
+        "census",
+        "The census counts equal the counts of the match records.",
+        "2 counts of the same selections must agree.",
+        bad,
+        "census counts",
+    )
+
+    # 11. the slate board is the 39-acca
+    slate_rows = m["slate"].get("selectedTop39") or []
+    a = sorted(str(r.get("eventId")) for r in slate_rows)
+    b = sorted(str(l.get("eventId")) for l in slips["ACCA39"])
+    add(
+        "board_is_acca",
+        "The board on the slate is the 39-acca.",
+        "The slate and the method records must name the same matches.",
+        [] if a == b else [f"slate has {len(a)} rows, 39-acca has {len(b)} legs, or the matches differ"],
+        f"{len(b)} board rows",
+    )
+    return items
+
+
+# ───────────────────────────── scorelines ─────────────────────────────────
+
+
+def score_grid(lh: float, la: float, rho: float, max_goals: int = 10):
+    """Dixon-Coles score grid (method spec 4.1)."""
+
+    def pois(lam):
+        lam = max(lam, 1e-6)
+        return [math.exp(-lam + k * math.log(lam) - math.lgamma(k + 1)) for k in range(max_goals + 1)]
+
+    ph, pa = pois(lh), pois(la)
+    g = [[ph[i] * pa[j] for j in range(max_goals + 1)] for i in range(max_goals + 1)]
+    g[0][0] *= 1 - lh * la * rho
+    g[0][1] *= 1 + lh * rho
+    g[1][0] *= 1 + la * rho
+    g[1][1] *= 1 - rho
+    s = sum(sum(row) for row in g)
+    return [[v / s for v in row] for row in g]
+
+
+def combined_rates(rec: dict):
+    """Weighted goal rates over the families that vote on the pick (method spec 4.7)."""
+    pick = rec.get("pick") or {}
+    voting = pick.get("per_family") or {}
+    fams = rec.get("families") or {}
+    sw = lh = la = 0.0
+    used = []
+    for k, f in fams.items():
+        if not isinstance(f, dict) or not f.get("applicable") or k not in voting:
+            continue
+        w = f.get("w")
+        if not (_is_num(w) and w > 0 and _is_num(f.get("lh")) and _is_num(f.get("la"))):
+            continue
+        sw += w
+        lh += w * f["lh"]
+        la += w * f["la"]
+        used.append((k, w, f["lh"], f["la"]))
+    if sw <= 0:
+        return None
+    return {"lh": lh / sw, "la": la / sw, "families": used}
+
+
+def top_scorelines(rec: dict, n: int = 3, max_goals: int = 10):
+    """Most likely scores: the weight-mixed grid of the voting families."""
+    pick = rec.get("pick") or {}
+    given = pick.get("top_scorelines") or rec.get("top_scorelines")
+    if isinstance(given, list) and given:
+        return given[:n]
+    cal = rec.get("calibration") or {}
+    rho = cal.get("rho")
+    cr = combined_rates(rec)
+    if cr is None or not _is_num(rho) or pick.get("cls") == "C":
+        return []
+    sw = sum(w for _, w, _, _ in cr["families"])
+    mix = [[0.0] * (max_goals + 1) for _ in range(max_goals + 1)]
+    for _, w, lh, la in cr["families"]:
+        g = score_grid(lh, la, rho, max_goals)
+        for i in range(max_goals + 1):
+            for j in range(max_goals + 1):
+                mix[i][j] += w * g[i][j] / sw
+    cells = sorted(((mix[i][j], i, j) for i in range(max_goals + 1) for j in range(max_goals + 1)), reverse=True)
+    return [{"home": i, "away": j, "p": p} for p, i, j in cells[:n]]
+
+
+# ───────────────────────────── plain-English text ─────────────────────────
+
+
+def plain_type(type_key) -> str:
+    return str(type_key or "").replace("Over/Under ", "").strip() or "—"
+
+
+def why_plain(code: str, P: dict) -> str:
+    edge_min = _pget(P, "gates.edge_min", 0.03) * 100
+    veto = _pget(P, "gates.veto_abs_gap", 0.15) * 100
+    p_min = _pget(P, "gates.p_min", 0.5) * 100
+    m = re.match(r"OPPOSING\((\d+)\)", code)
+    if m:
+        n = int(m.group(1))
+        return f"{plural(n, 'source')} rated it against the bet" if n == 1 else f"{n} sources rated it against the bet"
+    m = re.match(r"FLAGS\((\d+) of (\d+)\)", code)
+    if m:
+        return f"only {m.group(1)} of {m.group(2)} sources agree"
+    if code.startswith("EDGE"):
+        return f"edge is under {edge_min:.0f} points"
+    if code.startswith("VETO"):
+        return f"gap to the market is over {veto:.0f} points"
+    if code.startswith("P("):
+        return f"our chance is under {p_min:.0f}%"
+    return code
+
+
+def pivot_note(p: dict) -> str:
+    pv = p.get("pivot")
+    if not isinstance(pv, dict):
+        return ""
+    step = PIVOT_STEP_PLAIN.get(pv.get("step"), "")
+    note = f"ORACLE does not allow {plain_type(pv.get('from_type_key'))}. ORACLE used {p.get('type_key')} instead"
+    return note + (f" ({step})." if step else ".")
+
+
+# ───────────────────────────── HTML parts ─────────────────────────────────
+
+CSS = """
+:root{--bg:#f6f7f9;--card:#fff;--ink:#14181f;--mut:#566070;--line:#d9dee6;--acc:#0b5fff;
+--good:#0a7a3d;--goodbg:#e3f5ea;--bad:#b3261e;--badbg:#fdeceb;--warn:#8a5a00;--warnbg:#fff4d6;--chip:#eef1f6}
+:root[data-theme=dark]{--bg:#0f1218;--card:#171b23;--ink:#e8ecf2;--mut:#9aa6b8;--line:#2a3140;--acc:#6aa0ff;
+--good:#5fd68e;--goodbg:#12301f;--bad:#ff8a80;--badbg:#3a1714;--warn:#f2c14e;--warnbg:#33290d;--chip:#222836}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1218;--card:#171b23;--ink:#e8ecf2;--mut:#9aa6b8;--line:#2a3140;--acc:#6aa0ff;
+--good:#5fd68e;--goodbg:#12301f;--bad:#ff8a80;--badbg:#3a1714;--warn:#f2c14e;--warnbg:#33290d;--chip:#222836}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:16px}
+h1{font-size:1.5rem;margin:.2em 0}
+h2{font-size:1.2rem;margin:0 0 .5em}
+h3{font-size:1rem;margin:.9em 0 .4em}
+p{margin:.4em 0}
+a{color:var(--acc)}
+.sub{color:var(--mut);margin:0 0 .6em}
+nav.toc{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+nav.toc a{background:var(--chip);border-radius:999px;padding:3px 10px;text-decoration:none;font-size:.85rem;color:var(--ink)}
+section.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin:14px 0}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:10px 0}
+.kpi{background:var(--chip);border-radius:8px;padding:8px 10px}
+.kpi b{display:block;font-size:1.25rem}
+.kpi span{color:var(--mut);font-size:.8rem}
+.tblwrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{border-collapse:collapse;width:100%;font-size:.88rem}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:var(--chip);font-weight:600;white-space:nowrap}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+th button{all:unset;cursor:pointer;font-weight:600}
+th button:after{content:" \\2195";color:var(--mut);font-size:.8em}
+th[aria-sort=ascending] button:after{content:" \\2191";color:var(--acc)}
+th[aria-sort=descending] button:after{content:" \\2193";color:var(--acc)}
+.chip{display:inline-block;background:var(--chip);border-radius:999px;padding:1px 8px;font-size:.75rem;margin:1px 2px 1px 0;white-space:nowrap}
+.chip.good{background:var(--goodbg);color:var(--good)}
+.chip.bad{background:var(--badbg);color:var(--bad)}
+.chip.warn{background:var(--warnbg);color:var(--warn)}
+.ok{color:var(--good);font-weight:600}
+.no{color:var(--bad);font-weight:600}
+.mut{color:var(--mut)}
+.mono{font-family:ui-monospace,Consolas,monospace}
+.code{font-family:ui-monospace,Consolas,monospace;font-weight:700;letter-spacing:.04em}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.controls select,.controls input[type=search],.controls button{font:inherit;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+.controls button{cursor:pointer}
+details.pick-card{border:1px solid var(--line);border-radius:8px;margin:8px 0;background:var(--card)}
+details.pick-card>summary{cursor:pointer;padding:8px 10px;list-style:none;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+details.pick-card>summary::-webkit-details-marker{display:none}
+details.pick-card>summary:before{content:"\\25B8";color:var(--mut)}
+details.pick-card[open]>summary:before{content:"\\25BE"}
+.card-body{padding:4px 12px 12px;border-top:1px solid var(--line)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:12px}
+.cols>div{min-width:0}
+.mono,td,dd{overflow-wrap:anywhere}
+.vote{font-weight:700}
+.vote.green{color:var(--good)}
+.vote.opposing{color:var(--bad)}
+.vote.neutral{color:var(--mut)}
+.banner{border-radius:8px;padding:8px 12px;margin:8px 0}
+.banner.good{background:var(--goodbg);color:var(--good)}
+.banner.bad{background:var(--badbg);color:var(--bad)}
+.banner.warn{background:var(--warnbg);color:var(--warn)}
+dl.gloss{display:grid;grid-template-columns:minmax(120px,220px) 1fr;gap:4px 14px;margin:0}
+dl.gloss dt{font-weight:600}
+dl.gloss dd{margin:0}
+footer{color:var(--mut);font-size:.8rem;margin:18px 0}
+[hidden]{display:none!important}
+@media (max-width:640px){
+ .wrap{padding:12px 16px}
+ table.stack thead{display:none}
+ table.stack tr{display:block;border:1px solid var(--line);border-radius:8px;margin:8px 0;padding:4px 8px}
+ table.stack td{display:flex;justify-content:space-between;gap:10px;border:0;padding:3px 0;text-align:right}
+ table.stack td:before{content:attr(data-label);color:var(--mut);text-align:left}
+ table.plain td{display:block;text-align:left}
+ table.plain td:before{content:none}
+ .card-body .tblwrap table{min-width:440px}
+ table.stack td:first-child{display:block;text-align:left}
+ table.stack td:first-child:before{content:none}
+ dl.gloss{grid-template-columns:1fr}
+ table.facts,table.facts tbody,table.facts tr,table.facts th,table.facts td{display:block;width:100%}
+ table.facts th{background:none;border:0;padding-bottom:0;color:var(--mut);white-space:normal}
+ .chip{white-space:normal}
+}
+"""
+
+JS = """
+(function(){
+  var $=function(s,r){return (r||document).querySelector(s)};
+  var $$=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
+  var slip=$('#f-slip'),tier=$('#f-tier'),gr=$('#f-gr'),q=$('#f-q'),out=$('#f-count');
+  function apply(){
+    var s=slip?slip.value:'',t=tier?tier.value:'',g=gr&&gr.checked,k=q?q.value.toLowerCase():'';
+    var shown=0,total=0;
+    $$('[data-pick]').forEach(function(el){
+      var ok=true;
+      if(s&&(' '+(el.getAttribute('data-slips')||'')+' ').indexOf(' '+s+' ')<0)ok=false;
+      if(t&&el.getAttribute('data-tier')!==t)ok=false;
+      if(g&&el.getAttribute('data-gr')!=='1')ok=false;
+      if(k&&(el.getAttribute('data-name')||'').indexOf(k)<0)ok=false;
+      el.hidden=!ok;
+      if(el.tagName==='TR'){total++;if(ok)shown++;}
+    });
+    if(out)out.textContent=shown+' of '+total;
+  }
+  [slip,tier,gr,q].forEach(function(el){if(el){el.addEventListener('input',apply);el.addEventListener('change',apply);}});
+  var reset=$('#f-reset');
+  if(reset)reset.addEventListener('click',function(){
+    if(slip)slip.value='';if(tier)tier.value='';if(gr)gr.checked=false;if(q)q.value='';apply();
+  });
+  var tb=$('#summary-table tbody');
+  $$('#summary-table th[data-sort]').forEach(function(th,idx){
+    var btn=$('button',th);
+    if(!btn)return;
+    btn.addEventListener('click',function(){
+      var dir=th.getAttribute('aria-sort')==='ascending'?-1:1;
+      $$('#summary-table th').forEach(function(o){o.removeAttribute('aria-sort');});
+      th.setAttribute('aria-sort',dir===1?'ascending':'descending');
+      var kind=th.getAttribute('data-sort');
+      var rows=$$('tr',tb);
+      rows.sort(function(a,b){
+        var x=a.children[idx].getAttribute('data-v'),y=b.children[idx].getAttribute('data-v');
+        if(kind==='num'){x=parseFloat(x);y=parseFloat(y);if(isNaN(x))x=-1e9;if(isNaN(y))y=-1e9;return dir*(x-y);}
+        return dir*String(x).localeCompare(String(y));
+      });
+      rows.forEach(function(r){tb.appendChild(r);});
+    });
+  });
+  function setAll(open){$$('details.pick-card').forEach(function(d){if(!d.hidden)d.open=open;});}
+  var ex=$('#c-expand'),co=$('#c-collapse');
+  if(ex)ex.addEventListener('click',function(){setAll(true);});
+  if(co)co.addEventListener('click',function(){setAll(false);});
+  function openHash(){
+    var id=location.hash.slice(1);
+    if(!id)return;
+    var el=document.getElementById(id);
+    if(el&&el.tagName==='DETAILS'){el.hidden=false;el.open=true;}
+  }
+  window.addEventListener('hashchange',openHash);
+  $$('a[data-open]').forEach(function(a){a.addEventListener('click',function(){
+    var el=document.getElementById(a.getAttribute('href').slice(1));
+    if(el){el.hidden=false;el.open=true;}
+  });});
+  openHash();apply();
+})();
+"""
+
+
+def _chip(text, kind="", data=False) -> str:
+    """A small badge. `data=True` marks a technical name (STRONG, PASS), not prose."""
+    return f'<span class="chip {kind}{" badge" if data else ""}">{esc(text)}</span>'
+
+
+def _tier_chip(tier) -> str:
+    return _chip(tier, "good" if tier == "STRONG" else "warn", data=True)
+
+
+def _name(rec: dict) -> str:
+    return f"{rec.get('home')} v {rec.get('away')}"
+
+
+def _fx(rec: dict) -> str:
+    return f'<span class="fr-fixture-name">{esc(_name(rec))}</span>'
+
+
+def _vote_cell(vote) -> str:
+    glyph = {"green": "✓ green", "opposing": "✗ against"}.get(vote, "– neutral")
+    return f'<span class="vote {esc(vote if vote in ("green", "opposing") else "neutral")}">{glyph}</span>'
+
+
+def _league_badges(rec: dict) -> str:
+    lab = rec.get("labels") or {}
+    out = [_chip("Senior", "", data=True) if lab.get("senior") else _chip("Thin", "warn", data=True)]
+    if lab.get("goal_rich"):
+        tier = lab.get("goal_rich_tier")
+        out.append(_chip("Goal-rich" + (f" (tier {tier})" if tier else ""), "good", data=True))
+    return "".join(out)
+
+
+def _kpi(value, label_html: str) -> str:
+    return f'<div class="kpi"><b class="num">{esc(value)}</b><span>{label_html}</span></div>'
+
+
+def _facts(rows) -> str:
+    return (
+        '<table class="facts"><tbody>'
+        + "".join(f'<tr><th scope="row">{esc(lbl)}</th><td>{val}</td></tr>' for lbl, val in rows)
+        + "</tbody></table>"
+    )
+
+
+def _badge(text) -> str:
+    return f'<span class="badge">{esc(text)}</span>'
+
+
+def render_header(m: dict) -> str:
+    meth = m["method"]
+    picks, cen = m["picks"], m["census"]
+    n_strong = sum(1 for r in picks if r["pick"].get("tier") == "STRONG")
+    n_sup = sum(1 for r in picks if r["pick"].get("tier") == "SUPPORTED")
+    kp = "".join(
+        [
+            _kpi(len(m["by_event"]), "matches on the list"),
+            _kpi(cen.get("analysed", sum(1 for r in m["records"] if r.get("calibration"))), "matches analysed"),
+            _kpi(len(picks), "selections in all"),
+            _kpi(n_strong, f"{_badge('STRONG')} selections"),
+            _kpi(n_sup, f"{_badge('SUPPORTED')} selections"),
+            _kpi(len(m["nobets"]), f"matches with {_badge('NO BET')}"),
+            _kpi(sum(1 for r in picks if r["pick"].get("pivot")), "moved to Asian Handicap"),
+        ]
+    )
+    title = f"ORACLE Daily Picks ({m['board_count']}/{m['ceiling']})"
+    banner = "" if picks else '<div class="banner warn"><p>No match met all rules today.</p></div>'
+    return (
+        f"<h1>{esc(title)}</h1>"
+        f'<p class="sub cell">{esc(m["date"])} · clock {esc(meth.get("NOW"))} · '
+        f'method {esc(meth.get("METHOD_VERSION"))} · profile {esc(meth.get("profile"))} · '
+        f'renderer {esc(RENDERER_VERSION)}</p>'
+        "<p>ORACLE gives each match the market with the most support from the data. "
+        f"Value is only a test. It does not set the rank. The number {m['ceiling']} is a maximum, not a target.</p>"
+        f'<div class="kpis">{kp}</div>{banner}'
+        '<nav class="toc" aria-label="Sections">'
+        '<a href="#codes">Codes</a><a href="#summary">Selections</a><a href="#cards">Cards</a>'
+        '<a href="#calibration">Calibration</a><a href="#pivots">Pivots</a><a href="#nobet">No selection</a>'
+        '<a href="#audit">Self-audit</a><a href="#verifier">Verifier</a><a href="#glossary">Glossary</a></nav>'
+    )
+
+
+def _total(v) -> str:
+    if not _is_num(v):
+        return "—"
+    return f"{v:,.2f}" if v < 1000 else f"{v:,.0f}"
+
+
+def render_codes(m: dict) -> str:
+    rows = []
+    for s in m["slip_rows"]:
+        if s["code"]:
+            code = f'<span class="code">{esc(s["code"])}</span>'
+        elif s["legs"]:
+            code = '<span class="mut cell">no code yet</span>'
+        else:
+            code = '<span class="mut cell">no legs</span>'
+        legs = esc(s["legs"])
+        if s["booked_legs"] is not None and s["booked_legs"] != s["legs"]:
+            legs += f' <span class="mut cell">(booked {esc(s["booked_legs"])})</span>'
+        total = s["booked_total"] if s["booked_total"] is not None else s["total_odds"]
+        rows.append(
+            f'<tr data-slip="{esc(s["key"])}"><td data-label="Slip"><b>{esc(s["label"])}</b>'
+            f'<div class="mut" data-ste="prose">{_prose(s["note"])}</div></td>'
+            f'<td data-label="Code">{code}</td>'
+            f'<td class="n" data-label="Legs">{legs}</td>'
+            f'<td class="n" data-label="Total odds">{_total(total)}</td></tr>'
+        )
+    return (
+        '<section class="panel" id="codes"><h2>Booking codes</h2>'
+        "<p>Each row is 1 slip. Load its code in SportyBet to place the slip. "
+        "The total odds is the product of the odds of all legs.</p>"
+        '<div class="tblwrap"><table class="stack" id="codes-table"><thead><tr><th>Slip</th><th>Code</th>'
+        '<th class="n">Legs</th><th class="n">Total odds</th></tr></thead><tbody>'
+        + "".join(rows)
+        + "</tbody></table></div></section>"
+    )
+
+
+def _slips_of(rec) -> list:
+    return list((rec.get("pick") or {}).get("slips") or [])
+
+
+def _flag_text(p: dict) -> str:
+    g, a, o = len(p.get("green") or []), len(p.get("applicable") or []), len(p.get("opposing") or [])
+    return f"{g}/{a} green" + (f", {o} against" if o else "")
+
+
+def render_summary(m: dict) -> str:
+    rows = []
+    for r in m["picks"]:
+        p = r["pick"]
+        pos = (p.get("rank") or {}).get("position")
+        g, a = len(p.get("green") or []), len(p.get("applicable") or [])
+        slips = _slips_of(r)
+        market = esc(p.get("type_key"))
+        if p.get("pivot"):
+            market += " " + _chip("pivot", "warn", data=True)
+        rows.append(
+            f'<tr class="pick-row" data-pick="1" data-slips="{esc(" ".join(slips))}" data-tier="{esc(p.get("tier"))}" '
+            f'data-gr="{1 if (r.get("labels") or {}).get("goal_rich") else 0}" '
+            f'data-name="{esc(_name(r).lower() + " " + str(r.get("league")).lower())}">'
+            f'<td data-label="Fixture" data-v="{esc(pos)}"><a href="#pick-{esc(pos)}" data-open="1">#{esc(pos)} {_fx(r)}</a>'
+            f'<div class="mut cell">{esc(fmt_ko(r.get("kickoff_utc")))}</div></td>'
+            f'<td data-label="League" data-v="{esc(str(r.get("league")).lower())}">{esc(r.get("league"))}<div>{_league_badges(r)}</div></td>'
+            f'<td data-label="Market" data-v="{esc(p.get("type_key"))}">{market}</td>'
+            f'<td class="n" data-label="Odds" data-v="{esc(p.get("odds"))}">{num(p.get("odds"))}</td>'
+            f'<td data-label="Flags" data-v="{g + (g / a if a else 0):.4f}">{esc(_flag_text(p))}</td>'
+            f'<td class="n" data-label="Edge" data-v="{esc(p.get("edge"))}">{pts(p.get("edge"))} pts</td>'
+            f'<td data-label="Tier" data-v="{esc(p.get("tier"))}">{_tier_chip(p.get("tier"))}</td></tr>'
+        )
+    slip_opts = "".join(f'<option value="{k}">{esc(SLIP_LABELS[k])}</option>' for k in SLIP_ORDER)
+    controls = (
+        '<div class="controls">'
+        f'<label>Slip <select id="f-slip"><option value="">All</option>{slip_opts}</select></label>'
+        '<label>Tier <select id="f-tier"><option value="">All</option><option>STRONG</option><option>SUPPORTED</option></select></label>'
+        '<label><input type="checkbox" id="f-gr"> Goal-rich only</label>'
+        '<input type="search" id="f-q" placeholder="Find a team or a league" aria-label="Find a team or a league">'
+        '<button type="button" id="f-reset">Show all</button>'
+        '<span class="mut cell">Showing <b id="f-count"></b></span></div>'
+    )
+    head = (
+        '<tr><th data-sort="num"><button type="button">Fixture</button></th>'
+        '<th data-sort="text"><button type="button">League</button></th>'
+        '<th data-sort="text"><button type="button">Market</button></th>'
+        '<th class="n" data-sort="num"><button type="button">Odds</button></th>'
+        '<th data-sort="num"><button type="button">Flags</button></th>'
+        '<th class="n" data-sort="num"><button type="button">Edge</button></th>'
+        '<th data-sort="text"><button type="button">Tier</button></th></tr>'
+    )
+    return (
+        '<section class="panel" id="summary"><h2>All selections, best first</h2>'
+        "<p>Each row is a match with a selection. More green flags rank first. "
+        "Edge only decides between selections with the same support. "
+        "Select a column name to sort. Select a match to open its card.</p>"
+        + controls
+        + '<div class="tblwrap"><table class="stack" id="summary-table"><thead>'
+        + head
+        + "</thead><tbody>"
+        + ("".join(rows) if rows else '<tr><td colspan="7">No selections today.</td></tr>')
+        + "</tbody></table></div></section>"
+    )
+
+
+def _family_rows(rec: dict) -> str:
+    p = rec["pick"]
+    per = p.get("per_family") or {}
+    fair = p.get("fair")
+    out = []
+    for name, f in (rec.get("families") or {}).items():
+        pf = per.get(name)
+        if isinstance(pf, dict):
+            gap = (pf["p_debiased"] - fair) if _is_num(pf.get("p_debiased")) and _is_num(fair) else None
+            w = (f or {}).get("w")
+            out.append(
+                f'<tr><td>{esc(name)}<div class="mut cell">{esc(FAMILY_PLAIN.get(name, ""))}{" (no weight in the probability)" if _is_num(w) and w <= 0 else ""}</div></td>'
+                f'<td class="n">{pct(pf.get("p_debiased"))}</td><td class="n">{pct(fair)}</td>'
+                f'<td class="n">{pts(gap)}</td><td>{_vote_cell(pf.get("vote"))}</td>'
+                f'<td class="n">{num(w, 2)}</td></tr>'
+            )
+        else:
+            reason = (f or {}).get("reason_if_not")
+            if (f or {}).get("applicable"):
+                reason = "does not rate this kind of market"
+            out.append(
+                f'<tr class="mut cell"><td>{esc(name)}</td><td colspan="3">not used: {esc(reason or "no data")}</td>'
+                f'<td>{_vote_cell("neutral")}</td><td class="n">—</td></tr>'
+            )
+    return "".join(out)
+
+
+def _gate_rows(rec: dict, P: dict) -> str:
+    p = rec["pick"]
+    edge_min = _pget(P, "gates.edge_min", 0.03)
+    veto = _pget(P, "gates.veto_abs_gap", 0.15)
+    p_min = _pget(P, "gates.p_min", 0.5)
+    strong_min = _pget(P, "gates.strong_min_flags", 3)
+    sup_min = _pget(P, "gates.supported_min_applicable", 2)
+    g, o, a = len(p.get("green") or []), len(p.get("opposing") or []), len(p.get("applicable") or [])
+    e, pp = p.get("edge"), p.get("p")
+
+    def row(label, rule, value, ok):
+        mark = '<span class="ok">✓ met</span>' if ok else '<span class="no">✗ not met</span>'
+        return f'<tr><td>{esc(label)}</td><td>{esc(rule)}</td><td class="n">{value}</td><td>{mark}</td></tr>'
+
+    rows = [
+        row("Edge", f"{edge_min * 100:.0f} points or more", f"{pts(e)} pts", _is_num(e) and e >= edge_min - _ZERO_TOL),
+        row("Veto gap |p − fair|", f"{veto * 100:.0f} points or less", f"{abs(e) * 100:.1f} pts" if _is_num(e) else "—", _is_num(e) and abs(e) <= veto + _ZERO_TOL),
+        row("Probability p", f"{p_min * 100:.0f}% or more", pct(pp), _is_num(pp) and pp >= p_min - _ZERO_TOL),
+    ]
+    if p.get("tier") == "STRONG":
+        rows.append(row("Flags", f"{strong_min}+ green, 0 against", f"{g} green, {o} against", g >= strong_min and o == 0))
+    else:
+        rows.append(row("Flags", f"all agree, {sup_min}+ rate it", f"{g} of {a} green, {o} against", a >= sup_min and g == a and o == 0))
+    return "".join(rows)
+
+
+def _lambda_block(rec: dict) -> str:
+    rows = []
+    for name, f in (rec.get("families") or {}).items():
+        if isinstance(f, dict) and f.get("applicable") and _is_num(f.get("lh")):
+            rows.append(
+                f'<tr><td>{esc(name)}{" (no weight)" if _is_num(f.get("w")) and f["w"] <= 0 else ""}</td><td class="n">{num(f["lh"])}</td><td class="n">{num(f["la"])}</td>'
+                f'<td class="n">{num(f["lh"] + f["la"])}</td></tr>'
+            )
+    cr = combined_rates(rec)
+    if cr:
+        rows.append(
+            f'<tr><td><b>Combined</b></td><td class="n"><b>{num(cr["lh"])}</b></td><td class="n"><b>{num(cr["la"])}</b></td>'
+            f'<td class="n"><b>{num(cr["lh"] + cr["la"])}</b></td></tr>'
+        )
+    scores = top_scorelines(rec)
+    sc = ""
+    if scores:
+        sc = (
+            '<table class="facts"><tbody><tr><th scope="row">Top 3 scores</th><td>'
+            + " ".join(f'<span class="chip badge">{esc(s["home"])}-{esc(s["away"])} ({pct(s["p"])})</span>' for s in scores)
+            + "</td></tr></tbody></table>"
+        )
+    return (
+        '<table><thead><tr><th>Family</th><th class="n">Home goals</th><th class="n">Away goals</th><th class="n">Total</th></tr></thead><tbody>'
+        + "".join(rows)
+        + "</tbody></table>"
+        + sc
+    )
+
+
+def render_card(m: dict, rec: dict) -> str:
+    P = m["P"]
+    p = rec["pick"]
+    pos = (p.get("rank") or {}).get("position")
+    slips = _slips_of(rec)
+    v = m["verdicts"].get(rec.get("eventId"))
+    vchip = _chip("Verifier " + str(v.get("verdict")), "good" if v.get("verdict") == "PASS" else "bad", data=True) if v else ""
+    book = p.get("book_as") or {}
+    book_txt = f'{book.get("market_name", "")} | {book.get("specifier") or "no line"} | {book.get("selection_desc", "")}'
+    dq = rec.get("dq") or {}
+    ded = "".join(
+        f'<tr><td>{esc(d.get("code"))}</td><td class="n">−{num(d.get("amount"), 3)}</td><td>{esc(d.get("plain"))}</td></tr>'
+        for d in (dq.get("deductions") or [])
+    )
+    key = (p.get("rank") or {}).get("key") or []
+    keytxt = ", ".join(num(x, 3) if isinstance(x, float) else str(x) for x in key)
+    pn = pivot_note(p)
+    kp = "".join(
+        _kpi(val, lbl)
+        for val, lbl in (
+            (num(p.get("odds")), "odds"),
+            (pct(p.get("fair")), "fair probability"),
+            (pct(p.get("p")), "our probability"),
+            (pts(p.get("edge")) + " pts", "edge"),
+            ((pts(p.get("ev")) + "%") if _is_num(p.get("ev")) else "—", "EV, shown only"),
+        )
+    )
+    summary = (
+        f'<summary><b>#{esc(pos)}</b> {_fx(rec)} {_tier_chip(p.get("tier"))}'
+        f'<span class="cell">{esc(p.get("type_key"))} @ {num(p.get("odds"))}</span>'
+        f'{_chip(_flag_text(p), "good" if not p.get("opposing") else "bad", data=True)}{vchip}</summary>'
+    )
+    facts = _facts(
+        [
+            ("League", f'{esc(rec.get("league"))} {_league_badges(rec)}'),
+            ("Kick-off", esc(fmt_ko(rec.get("kickoff_utc")))),
+            ("SportyBet market", f'<span class="mono cell">{esc(book_txt)}</span> @ {num(book.get("odds", p.get("odds")))}'),
+            ("Slips", "".join(_chip(SLIP_LABELS[s], "", data=True) for s in slips if s in SLIP_LABELS) or "none"),
+            ("Rank key (flags, share, priority, edge, probability, data quality)", f'<span class="mono cell">{esc(keytxt)}</span>'),
+            ("Correction", f'{pts(p.get("offset"), 2)} pts: raw {pct(p.get("p_raw"))} becomes {pct(p.get("p"))}'),
+            ("Data quality", f'{num(dq.get("score"), 3)} of 1'),
+        ]
+    )
+    dq_tbl = (
+        '<table><thead><tr><th>Code</th><th class="n">Taken off</th><th>Why</th></tr></thead><tbody>' + ded + "</tbody></table>"
+        if ded
+        else ""
+    )
+    return (
+        f'<details class="pick-card" id="pick-{esc(pos)}" data-pick="1" data-slips="{esc(" ".join(slips))}" '
+        f'data-tier="{esc(p.get("tier"))}" data-gr="{1 if (rec.get("labels") or {}).get("goal_rich") else 0}" '
+        f'data-name="{esc(_name(rec).lower() + " " + str(rec.get("league")).lower())}">'
+        + summary
+        + '<div class="card-body">'
+        + (f'<div class="banner warn"><p>{esc(pn)}</p></div>' if pn else "")
+        + f'<div class="kpis">{kp}</div>'
+        + '<div class="cols"><div><h3>Do the sources agree?</h3>'
+        '<div class="tblwrap"><table><thead><tr><th>Family</th><th class="n">Probability</th><th class="n">Fair</th>'
+        '<th class="n">Gap (points)</th><th>Rating</th><th class="n">Weight</th></tr></thead><tbody>'
+        + _family_rows(rec)
+        + "</tbody></table></div>"
+        "<h3>Rules</h3>"
+        '<div class="tblwrap"><table><thead><tr><th>Rule</th><th>Needed</th><th class="n">Value</th><th>Result</th></tr></thead><tbody>'
+        + _gate_rows(rec, P)
+        + "</tbody></table></div></div><div><h3>Goal rates (lambda)</h3>"
+        '<div class="tblwrap">' + _lambda_block(rec) + "</div>"
+        "<h3>Booking and data</h3>" + facts + dq_tbl + "</div></div></div></details>"
+    )
+
+
+def render_cards(m: dict) -> str:
+    return (
+        '<section class="panel" id="cards"><h2>Cards</h2>'
+        "<p>Each card shows how a selection was made. The controls above the table also set which cards show.</p>"
+        '<div class="controls"><button type="button" id="c-expand">Open all</button>'
+        '<button type="button" id="c-collapse">Close all</button></div>'
+        + "".join(render_card(m, r) for r in m["picks"])
+        + "</section>"
+    )
+
+
+def render_calibration(m: dict) -> str:
+    meth = m["method"]
+    cal = meth.get("calibration") or {}
+    H, rho, S = cal.get("H"), cal.get("rho"), cal.get("S")
+    mm, md = cal.get("market_means") or [], cal.get("model_means") or []
+    rows = []
+    if _is_num(H):
+        dirn = ("more", "fewer") if H >= 1 else ("fewer", "more")
+        rows.append(("H, home advantage", num(H, 2), f"The model gives home teams {abs(H - 1) * 100:.0f}% {dirn[0]} goals and away teams {abs(H - 1) * 100:.0f}% {dirn[1]} goals."))
+    if _is_num(rho):
+        rows.append(("rho, low-score correction", num(rho, 2), "It makes the scores 0-0, 1-0, 0-1 and 1-1 more like real matches."))
+    if _is_num(S):
+        rows.append(("S, goal level", num(S, 2), f"ORACLE changes all goal rates by a factor of {S:.2f} today. A number above 1 means more goals."))
+    grows = "".join(f'<tr><td>{esc(a)}</td><td class="n">{esc(b)}</td><td data-ste="prose">{esc(c)}</td></tr>' for a, b, c in rows)
+    means = ""
+    if len(mm) == 3 and len(md) == 3:
+        means = (
+            "<h3>Model compared with market</h3>"
+            f'<p>The settings were set on {esc(cal.get("target_n"))} matches. The 2 averages must be close.</p>'
+            '<div class="tblwrap"><table><thead><tr><th>Average</th><th class="n">Market</th><th class="n">Model</th><th class="n">Gap (points)</th></tr></thead><tbody>'
+            + "".join(
+                f'<tr><td>{esc(lbl)}</td><td class="n">{pct(a)}</td><td class="n">{pct(b)}</td><td class="n">{pts(b - a, 2)}</td></tr>'
+                for lbl, a, b in zip(("Home win", "Draw", "Over 2.5 goals"), mm, md)
+            )
+            + "</tbody></table></div>"
+        )
+    offs = meth.get("offsets") or {}
+    min_n = _pget(m["P"], "calibration.debias_min_n", 15)
+    orows = []
+    for k, v in sorted(offs.items()):
+        ok = v.get("selectable")
+        orows.append(
+            f'<tr><td>{esc(k)}</td><td class="n">{pts(v.get("offset"), 2) if ok else chr(0x2014)}</td>'
+            f'<td class="n">{esc(v.get("n"))}</td><td>{"used" if ok else "too few matches, never selected"}</td></tr>'
+        )
+    return (
+        '<section class="panel" id="calibration"><h2>Calibration</h2>'
+        "<p>All families use the same model, so they share its errors. "
+        f"{len(rows)} settings for the whole day remove most of these errors. "
+        "A correction for each market type removes the rest.</p>"
+        '<div class="tblwrap"><table><thead><tr><th>Dial</th><th class="n">Value</th><th>Meaning</th></tr></thead><tbody>'
+        + grows
+        + "</tbody></table></div>"
+        + means
+        + f"<details><summary><b>Corrections for {len(offs)} market types</b></summary>"
+        "<p>A correction is the average of the model probability minus the fair probability for 1 market type today. "
+        "A plus sign means the model was too high. ORACLE removes it from each probability of that type. "
+        f"A type with fewer than {min_n} matches is never selected.</p>"
+        '<div class="tblwrap"><table><thead><tr><th>Market type</th><th class="n">Correction (points)</th><th class="n">Matches</th><th>Status</th></tr></thead><tbody>'
+        + "".join(orows)
+        + "</tbody></table></div></details></section>"
+    )
+
+
+def nobet_census(m: dict) -> dict:
+    out = {k: [] for k in NO_BET_ORDER}
+    for r in m["nobets"]:
+        nb = r.get("no_bet") or {}
+        out.setdefault(nb.get("reason") or "NO_MARKET_PASSES", []).append(r)
+    return out
+
+
+def render_pivots(m: dict) -> str:
+    pivots = [r for r in m["picks"] if r["pick"].get("pivot")]
+    fell = nobet_census(m).get("RESTRICTED_NO_PIVOT", [])
+    steps: dict = {}
+    for r in pivots:
+        s = r["pick"]["pivot"].get("step")
+        steps[s] = steps.get(s, 0) + 1
+    rows = "".join(
+        f'<tr><td><a href="#pick-{esc((r["pick"].get("rank") or {}).get("position"))}" data-open="1">{_fx(r)}</a></td>'
+        f'<td>{esc(r["pick"]["pivot"].get("from_type_key"))}</td><td>{esc(r["pick"].get("type_key"))}</td>'
+        f'<td>{esc(r["pick"]["pivot"].get("step"))}: {esc(PIVOT_STEP_PLAIN.get(r["pick"]["pivot"].get("step"), ""))}</td></tr>'
+        for r in pivots
+    )
+    srows = "".join(
+        f'<tr><td>{esc(s)}</td><td>{esc(PIVOT_STEP_PLAIN.get(s, ""))}</td><td class="n">{n}</td></tr>'
+        for s, n in sorted(steps.items())
+    )
+    return (
+        '<section class="panel" id="pivots"><h2>Restricted markets and pivots</h2>'
+        "<p>The restricted markets are Under, Both Teams To Score No and the Over No markets. The ORACLE engine never places these markets. "
+        "When a restricted market has the most support in a match, ORACLE looks for an Asian Handicap line with the same support. "
+        "If no line qualifies, the match gets no selection.</p>"
+        '<div class="kpis">'
+        + _kpi(len(pivots), "matches moved to another market")
+        + _kpi(len(fell), "matches with no selection")
+        + _kpi(len(pivots) + len(fell), "matches where the best market is restricted")
+        + "</div>"
+        + (
+            '<div class="tblwrap"><table><thead><tr><th>Step</th><th>Rule used</th><th class="n">Matches</th></tr></thead><tbody>'
+            + srows
+            + "</tbody></table></div>"
+            '<div class="tblwrap"><table><thead><tr><th>Match</th><th>Restricted market</th><th>Used instead</th><th>Rule used</th></tr></thead><tbody>'
+            + rows
+            + "</tbody></table></div>"
+            if pivots
+            else "<p>No match moved today.</p>"
+        )
+        + "</section>"
+    )
+
+
+def _closest_cell(cc: dict) -> str:
+    if not cc:
+        return '<span class="mut cell">no market could be scored</span>'
+    g, a, o = len(cc.get("green") or []), len(cc.get("applicable") or []), len(cc.get("opposing") or [])
+    return (
+        f'{esc(cc.get("type_key"))} @ {num(cc.get("odds"))}'
+        f'<div class="mut cell">p {pct(cc.get("p"))}, fair {pct(cc.get("fair"))}, edge {pts(cc.get("edge"))} pts, {g}/{a} green, {o} against</div>'
+    )
+
+
+def render_nobet(m: dict) -> str:
+    P = m["P"]
+    cen = nobet_census(m)
+    kp = "".join(_kpi(len(cen.get(k, [])), _prose(NO_BET_PLAIN[k])) for k in NO_BET_ORDER)
+    analysed = [k for k in NO_BET_ORDER if k not in ("INSUFFICIENT_DATA", "BETTING_CLOSED")]
+    heads: dict = {}
+    detail_rows = []
+    for k in analysed:
+        for r in cen.get(k, []):
+            nb = r.get("no_bet") or {}
+            cc = nb.get("closest_candidate") or {}
+            wr = cc.get("why_rejected") or []
+            first = why_plain(wr[0], P) if wr else "no market could be scored"
+            heads[first] = heads.get(first, 0) + 1
+            detail_rows.append(
+                f'<tr><td>{_fx(r)}<div class="mut cell">{esc(r.get("league"))}</div></td>'
+                f"<td>{esc(k)}</td><td>{_closest_cell(cc)}</td>"
+                f'<td>{esc("; ".join(why_plain(w, P) for w in wr)) or esc(nb.get("detail"))}</td></tr>'
+            )
+    hrows = "".join(
+        f'<tr><td>{esc(k)}</td><td class="n">{n}</td></tr>' for k, n in sorted(heads.items(), key=lambda kv: (-kv[1], kv[0]))
+    )
+    other = ""
+    for k in ("INSUFFICIENT_DATA", "BETTING_CLOSED"):
+        items = cen.get(k, [])
+        if not items:
+            continue
+        li = "".join(
+            f'<tr><td>{_fx(r)}</td><td>{esc(r.get("league"))}</td><td>{esc((r.get("no_bet") or {}).get("detail"))}</td></tr>'
+            for r in items
+        )
+        other += (
+            f"<details><summary><b>{esc(k)}: {len(items)}</b></summary><p>{_prose(NO_BET_PLAIN[k])}</p>"
+            '<div class="tblwrap"><table><thead><tr><th>Match</th><th>League</th><th>Detail</th></tr></thead><tbody>'
+            + li
+            + "</tbody></table></div></details>"
+        )
+    extra = ""
+    slate_nb = m["slate"].get("noBetFixtures")
+    if isinstance(slate_nb, list) and slate_nb:
+        known = set(m["by_event"])
+        more = [x for x in slate_nb if isinstance(x, dict) and x.get("eventId") not in known]
+        if more:
+            extra = (
+                f"<h3>More matches named in the slate: {len(more)}</h3>"
+                '<div class="tblwrap"><table><thead><tr><th>Match</th><th>Reason</th></tr></thead><tbody>'
+                + "".join(
+                    f'<tr><td><span class="fr-fixture-name">{esc(x.get("home"))} v {esc(x.get("away"))}</span></td>'
+                    f'<td>{esc(x.get("reason") or x.get("detail") or "")}</td></tr>'
+                    for x in more
+                )
+                + "</tbody></table></div>"
+            )
+    return (
+        '<section class="panel" id="nobet"><h2>Matches with no selection</h2>'
+        "<p>A match with no selection is a decision with a reason. This table counts the reasons.</p>"
+        f'<div class="kpis">{kp}</div>'
+        + (
+            "<h3>The main reason why it failed</h3>"
+            '<div class="tblwrap"><table><thead><tr><th>Reason</th><th class="n">Matches</th></tr></thead><tbody>'
+            + hrows
+            + "</tbody></table></div>"
+            if hrows
+            else ""
+        )
+        + (
+            f"<details open><summary><b>Analysed matches with no selection: {len(detail_rows)}</b></summary>"
+            '<div class="tblwrap"><table><thead><tr><th>Match</th><th>Reason</th><th>Closest market</th><th>Why it failed</th></tr></thead><tbody>'
+            + "".join(detail_rows)
+            + "</tbody></table></div></details>"
+            if detail_rows
+            else ""
+        )
+        + other
+        + extra
+        + "</section>"
+    )
+
+
+def render_audit(m: dict) -> str:
+    items = self_audit(m)
+    m["_audit"] = items
+    n_ok = sum(1 for i in items if i["ok"])
+    banner = (
+        f'<div class="banner good"><p>All {len(items)} checks pass.</p></div>'
+        if n_ok == len(items)
+        else f'<div class="banner bad"><p>{len(items) - n_ok} of {len(items)} checks fail. Do not use this board until the cause is found.</p></div>'
+    )
+    rows = "".join(
+        f'<tr data-audit="{esc(i["id"])}"><td class="{"ok" if i["ok"] else "no"}">{"✓ pass" if i["ok"] else "✗ fail"}</td>'
+        f'<td><b data-ste="prose">{esc(i["title"])}</b><div class="mut" data-ste="prose">{esc(i["why"])}</div></td><td>{esc(i["detail"])}</td></tr>'
+        for i in items
+    )
+    return (
+        '<section class="panel" id="audit"><h2>Self-audit</h2>'
+        "<p>The report checks its own board against the rules. The engine computes each line from the data in this file.</p>"
+        + banner
+        + '<div class="tblwrap"><table class="stack plain"><thead><tr><th>Result</th><th>Check</th><th>Detail</th></tr></thead><tbody>'
+        + rows
+        + "</tbody></table></div></section>"
+    )
+
+
+def render_verifier(m: dict) -> str:
+    v = m["verify"]
+    if not v:
+        return (
+            '<section class="panel" id="verifier"><h2>Verifier</h2>'
+            '<div class="banner warn"><p>The Verifier did not run for this board. Do not treat the selections as checked.</p></div>'
+            "</section>"
+        )
+    s = v.get("summary") or {}
+    ok = bool(v.get("all_checks_pass"))
+    banner = (
+        '<div class="banner good"><p>All checks pass. The second engine agrees with each selection.</p></div>'
+        if ok
+        else '<div class="banner bad"><p>Not all checks pass. Read the warnings below.</p></div>'
+    )
+    kp = "".join(
+        _kpi(s.get(k, 0), lbl)
+        for k, lbl in (
+            ("total", "selections checked"),
+            ("PASS", _badge("PASS")),
+            ("DROP", _badge("DROP")),
+            ("SAFETY_ONLY", "safety checks only"),
+        )
+    )
+    alerts = v.get("alerts") or []
+    al = (
+        '<div class="tblwrap"><table><thead><tr><th>Warning</th></tr></thead><tbody>'
+        + "".join(f"<tr><td>{esc(a)}</td></tr>" for a in alerts)
+        + "</tbody></table></div>"
+        if alerts
+        else "<p>There are no warnings.</p>"
+    )
+    rows = []
+    for p in v.get("picks") or []:
+        if not isinstance(p, dict):
+            continue
+        rec = m["by_event"].get(p.get("eventId")) or {}
+        rows.append(
+            f'<tr><td><span class="fr-fixture-name">{esc(rec.get("home"))} v {esc(rec.get("away"))}</span></td><td>{esc(p.get("market"))}</td>'
+            f'<td>{_chip(p.get("verdict"), "good" if p.get("verdict") == "PASS" else "bad", data=True)}</td>'
+            f'<td>{esc(", ".join(str(x) for x in (p.get("reasons") or [])))}</td></tr>'
+        )
+    return (
+        '<section class="panel" id="verifier"><h2>Verifier</h2>'
+        "<p>A second engine works out each selection again from the raw data. "
+        "The 2 engines share no code. A pass means that the second engine found the same selection and all safety checks passed.</p>"
+        + banner
+        + f'<p class="mono cell">mode {esc(v.get("mode"))} · method {esc(v.get("METHOD_VERSION"))} · engine method {esc(v.get("engine_METHOD_VERSION"))}</p>'
+        f'<div class="kpis">{kp}</div><h3>Warnings</h3>{al}'
+        "<details><summary><b>Verdict for each selection</b></summary>"
+        '<div class="tblwrap"><table><thead><tr><th>Match</th><th>Market</th><th>Verdict</th><th>Reasons</th></tr></thead><tbody>'
+        + "".join(rows)
+        + "</tbody></table></div></details></section>"
+    )
+
+
+def render_glossary(P: dict) -> str:
+    return (
+        '<section class="panel" id="glossary"><h2>Glossary</h2><dl class="gloss">'
+        + "".join(f"<dt>{_prose(t)}</dt><dd>{_prose(d)}</dd>" for t, d in glossary(P))
+        + "</dl></section>"
+    )
+
+
+_TD = re.compile(r"<td\b([^>]*)>")
+
+
+def _mark_cells(doc: str) -> str:
+    """Give every table cell the `cell` class, so the language gate reads it as data."""
+
+    def fix(mo):
+        attrs = mo.group(1)
+        if 'class="' in attrs:
+            return "<td" + attrs.replace('class="', 'class="cell ', 1) + ">"
+        return '<td class="cell"' + attrs + ">"
+
+    return _TD.sub(fix, doc)
+
+
+def render_page(m: dict) -> str:
+    body = (
+        render_header(m)
+        + render_codes(m)
+        + render_summary(m)
+        + render_cards(m)
+        + render_calibration(m)
+        + render_pivots(m)
+        + render_nobet(m)
+        + render_audit(m)
+        + render_verifier(m)
+        + render_glossary(m["P"])
+    )
+    title = f"ORACLE Daily Picks ({m['board_count']}/{m['ceiling']}) {m['date']}"
+    doc = (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        f'<meta name="oracle-renderer-version" content="{esc(RENDERER_VERSION)}">'
+        f'<title>{esc(title)}</title><style>{CSS}</style></head><body><div class="wrap">'
+        + _mark_cells(body)
+        + f'<footer><p class="mono cell">renderer {esc(RENDERER_VERSION)} · method {esc(m["method"].get("METHOD_VERSION"))} · '
+        f'{len(m["records"])} match records</p></footer>'
+        f"</div><script>{JS}</script></body></html>"
+    )
+    return doc
+
+
+# ───────────────────────────── entry point ────────────────────────────────
+
+_PLACEHOLDERS = re.compile(r"\b(TBD|lorem|N/A|undefined|NaN|nan|None|null)\b")
+
+
+def visible_text(doc: str) -> str:
+    doc = re.sub(r"<(script|style|head)\b.*?</\1>", " ", doc, flags=re.S | re.I)
+    return _html.unescape(re.sub(r"<[^>]+>", " ", doc))
+
+
+def run(data: dict, date: str, src: str, out: str, opts: dict, repo_root=None):
+    """Render a directive board. Returns the exit code, or None to fall back to legacy."""
+    import hashlib
+
+    method_path = find_sibling(f"method_{date}.json", src, opts.get("method"))
+    method = _load_json(method_path) if method_path else None
+    if not isinstance(method, dict) or not method.get("records"):
+        print(
+            f"[render] directive slate but no method records (method_{date}.json) found; "
+            "using the legacy renderer."
+        )
+        return None
+    verify_path = find_sibling(f"verify_{date}.json", src, opts.get("verify"))
+    verify = _load_json(verify_path) if verify_path else None
+    booking_path = opts.get("booking") or find_sibling(f"booking_{date}.json", src)
+    booking = _load_json(booking_path) if booking_path else None
+
+    P = load_params(os.path.join(repo_root, "contract", "method_params.json") if repo_root else None)
+    model = build_model(data, method, verify, booking, P, date)
+    doc = render_page(model)
+
+    # STE: tag every text node, then lint. The gate reports; it never blocks delivery.
+    ste = {"errors": None, "warnings": None, "nodesLinted": None, "nodesUntagged": None, "byRule": {}, "skipped": None}
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        import sys
+
+        for p in (here, _repo_root()):
+            if p not in sys.path:
+                sys.path.insert(0, p)
+        from ste_tag import tag_document
+
+        doc = tag_document(doc)
+        from tools.ste_lint import lint_html
+
+        rep = lint_html(doc)
+        ste.update(
+            errors=len(rep.errors),
+            warnings=len(rep.warnings),
+            nodesLinted=rep.nodes_linted,
+            nodesUntagged=rep.nodes_untagged,
+            byRule=rep.counts_by_rule(),
+        )
+        print(f"[ste] errors={ste['errors']} warnings={ste['warnings']} nodes={ste['nodesLinted']} untagged={ste['nodesUntagged']}")
+    except Exception as exc:  # noqa: BLE001 - the language gate must never block delivery
+        ste["skipped"] = f"{type(exc).__name__}: {exc}"
+        print(f"[ste] skipped: {ste['skipped']}")
+
+    out_dir = os.path.dirname(out) or "."
+    os.makedirs(out_dir, exist_ok=True)
+    raw = doc.encode("utf-8")
+    with open(out, "wb") as fh:
+        fh.write(raw)
+
+    n_picks = len(model["picks"])
+    text = visible_text(doc)
+    audit = model.get("_audit") or []
+    qc = {
+        "date": date,
+        "rendererVersion": RENDERER_VERSION,
+        "artifact": os.path.basename(out),
+        "artifactBytes": len(raw),
+        "artifactSha256": hashlib.sha256(raw).hexdigest(),
+        "assertions": {
+            "pickRowsMatchPicks": doc.count('class="pick-row"') == n_picks,
+            "pickCardsMatchPicks": doc.count('class="pick-card"') == n_picks,
+            "codeRowsMatchSlips": doc.count("<tr data-slip=") == len(SLIP_ORDER),
+            "summaryHasSevenColumns": len(re.findall(r"<th[^>]*data-sort=", doc)) == 7,
+            "noPlaceholders": not _PLACEHOLDERS.search(text),
+            "boardUnderCeiling": model["board_count"] <= model["ceiling"],
+            "everyFixtureOnce": len({r["eventId"] for r in model["picks"]}) == n_picks,
+        },
+        "informational": {
+            "selfAuditAllPass": bool(audit) and all(i["ok"] for i in audit),
+            "verifierRan": model["verify"] is not None,
+            "verifierAllPass": bool((model["verify"] or {}).get("all_checks_pass")),
+            "steErrors": ste["errors"],
+        },
+    }
+    qc["qcPass"] = all(qc["assertions"].values())
+    qc_path = os.path.join(out_dir, f"oracle-top39-qc-{date}.json")
+    with open(qc_path, "w", encoding="utf-8") as fh:
+        json.dump(qc, fh, indent=2)
+    with open(os.path.join(out_dir, f"ste_{date}.json"), "w", encoding="utf-8") as fh:
+        json.dump({"date": date, "report": out, **ste}, fh, indent=2)
+    failed = [k for k, v in qc["assertions"].items() if not v]
+    if failed:
+        print(f"QC FAIL ({qc_path}): {', '.join(failed)}")
+        return 2
+    print(f"QC pass ({qc_path})")
+    print(f"Wrote {out} ({len(raw):,} bytes / {len(raw) / 1024 / 1024:.1f} MB) - directive board, {n_picks} picks, renderer {RENDERER_VERSION}")
+    return 0
