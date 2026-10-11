@@ -208,7 +208,7 @@ describe("mapMarket — catalog fallback (PR-15)", () => {
   it("still prefers the hand-rolled branches over the catalog fallback (1x2 unaffected)", () => {
     expect(mapMarket("1x2", "Home")).toEqual({
       sportyMarket: "1X2",
-      sportySelection: "1",
+      sportySelection: "Home",
       family: "match_result",
     });
   });
@@ -696,5 +696,70 @@ describe("[2026-09-09 — Phase C booking fix: 2nd-half + tolerant AH/OU]", () =
     ];
     const unmapped = card.filter((label) => mapMarket(label, null) === null);
     expect(unmapped).toEqual([]);
+  });
+});
+
+describe("mapMarket — 2026-10-09 exact-name binds", () => {
+  it("2nd Half DNB / 1X2 stay 2nd-half, never the full-time market", () => {
+    expect(mapMarket("2nd Half - Draw No Bet", "Home")?.sportyMarket).toBe(
+      "2nd Half - Draw No Bet"
+    );
+    expect(mapMarket("2nd Half - 1X2", "Draw")).toMatchObject({
+      sportyMarket: "2nd Half - 1X2",
+      sportySelection: "Draw",
+    });
+  });
+  it("match-total Goal Bounds band binds plain Goal Bounds", () => {
+    expect(mapMarket("Goal Bounds", "3-5+")?.exact).toEqual({
+      market: "Goal Bounds",
+      band: { lo: 3, hi: 5 },
+    });
+  });
+  it("Both Halves Under 1.5 No binds the Under X.5 market at total=1.5", () => {
+    expect(mapMarket("Both Halves Under 1.5", "No")).toMatchObject({
+      line: 1.5,
+      exact: { market: "Both Halves Under X.5", outcome: "No" },
+    });
+  });
+});
+
+describe("[2026-10-09] slate-shaped labels (label in cat, outcome in side)", () => {
+  it('"Away or Over 2.5" + "Yes" binds the exact 858 market, Yes', () => {
+    expect(mapMarket("Away or Over 2.5", "Yes")).toMatchObject({
+      sportyMarket: "Away or Over 2.5",
+      sportySelection: "Yes",
+      line: 2.5,
+      family: "combo",
+    });
+  });
+  it('"Home or Over 2.5" + "No" binds the exact 854 market, No', () => {
+    expect(mapMarket("Home or Over 2.5", "No")).toMatchObject({
+      sportyMarket: "Home Team or Over 2.5",
+      sportySelection: "No",
+      family: "combo",
+    });
+  });
+  it("an unrecognised side never falls back to plain Over/Under", () => {
+    const m = mapMarket("Away or Over 2.5", "Maybe");
+    expect(m?.sportyMarket ?? "").not.toBe("Over/Under");
+  });
+  it('"Corners - Over/Under 8.5" + "Over 8.5" binds match corners, line 8.5', () => {
+    expect(mapMarket("Corners - Over/Under 8.5", "Over 8.5")).toMatchObject({
+      sportyMarket: "Corners Over/Under",
+      sportySelection: "Over 8.5",
+      line: 8.5,
+      family: "corners",
+    });
+  });
+  it("a corner Under is refused, never routed to the goals market", () => {
+    expect(mapMarket("Corners - Over/Under 8.5", "Under 8.5")).toBeNull();
+  });
+  it("corner half / handicap markets do not take the match-corners branch", () => {
+    expect(mapMarket("1st Half Corners - Over/Under", "Over 4.5")?.sportyMarket ?? "").not.toBe(
+      "Corners Over/Under"
+    );
+    expect(mapMarket("Corner Handicap", "Home (-1.5)")?.sportyMarket ?? "").not.toBe(
+      "Corners Over/Under"
+    );
   });
 });

@@ -29,9 +29,9 @@ const EVENT_DATA = {
       name: "1X2",
       specifier: "",
       outcomes: [
-        { id: "h", desc: "1", odds: "1.90" },
-        { id: "d", desc: "X", odds: "3.40" },
-        { id: "a", desc: "2", odds: "4.20" },
+        { id: "h", desc: "Home", odds: "1.90" },
+        { id: "d", desc: "Draw", odds: "3.40" },
+        { id: "a", desc: "Away", odds: "4.20" },
       ],
     },
   ],

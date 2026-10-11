@@ -171,6 +171,26 @@ export function mapMarket(cat: string, side: string | null): MarketMapping | nul
   // catalogFallback — "Double Chance & Over/Under 2.5" with outcome
   // "Home/Draw & Over 2.5"); the fallback is the strongest GOAL leg (the
   // Over component) as ONE selection — NEVER decomposed into two legs.
+  // [2026-10-09] Slate-shaped "X or Over N": the label sits in `cat` and `side`
+  // is the outcome ("Yes"/"No"). isCombo below only reads `side`, so bind this
+  // shape first — exact market (854/856/858, total=N), outcome as given. Any
+  // other side value falls through (never guessed onto a different market).
+  const catOrOver =
+    /^\s*(home(?:\s+team)?|away(?:\s+team)?|draw)\s+or\s+over\s*(\d+(?:\.\d+)?)\s*$/i.exec(
+      cat ?? ""
+    );
+  const yesNo = /^\s*(yes|no)\s*$/i.exec(side ?? "");
+  if (catOrOver && yesNo) {
+    const who = (catOrOver[1] ?? "").toLowerCase();
+    const name = who.startsWith("home") ? "Home Team" : who.startsWith("away") ? "Away" : "Draw";
+    return {
+      sportyMarket: `${name} or Over ${catOrOver[2]}`,
+      sportySelection: (yesNo[1] ?? "").toLowerCase() === "no" ? "No" : "Yes",
+      line: parseFloat(catOrOver[2] ?? "0"),
+      family: "combo",
+    };
+  }
+
   const isCombo =
     /&\s*over/i.test(side ?? "") ||
     /\bor\s+over\s*\d/i.test(side ?? "") ||
@@ -220,7 +240,12 @@ export function mapMarket(cat: string, side: string | null): MarketMapping | nul
   // match-total market — booking goals, not corners (wrong-market bind).
   // Overs only: the engine never selects corner unders (owner rule ②), and a
   // corner-under label here is refused, not re-routed.
-  if (c.includes("total corners")) {
+  // [2026-10-09] Also the slate's "Corners - Over/Under N" / "Corners …" label
+  // (match-total corners, market 166). Corner half / handicap / 1X2 / range /
+  // odd-even / team markets never take this branch (wrong-market bind guard).
+  const plainCornersOu =
+    /^\s*corners\b/i.test(cat ?? "") && !/half|handicap|1x2|range|odd|even|team/i.test(cat ?? "");
+  if (c.includes("total corners") || plainCornersOu) {
     const line = lineFrom(side);
     if (/^over/i.test(s) && line)
       return {
@@ -270,6 +295,18 @@ export function mapMarket(cat: string, side: string | null): MarketMapping | nul
         },
       };
     }
+    // [2026-10-09] Match-TOTAL band ("3-5+" = 3 or more goals, "2-5+"): the real
+    // API market is plain "Goal Bounds" (450001); team bands never reach here.
+    const fm = (side ?? "").trim().match(/^(\d+)\s*-\s*(\d+)\s*\+?$/);
+    if (fm) {
+      return {
+        sportyMarket: "Goal Bounds",
+        sportySelection: `${fm[1]}-${fm[2]}+`,
+        line: Number(fm[2]),
+        family: "multigoals",
+        exact: { market: "Goal Bounds", band: { lo: Number(fm[1]), hi: Number(fm[2]) } },
+      };
+    }
     return null;
   }
 
@@ -282,18 +319,25 @@ export function mapMarket(cat: string, side: string | null): MarketMapping | nul
         sportyMarket: "Both Halves Under 1.5",
         sportySelection: "No",
         family: "half",
+        // [2026-10-09] Real API market is "Both Halves Under X.5" (59) with a
+        // total=1.5 specifier and Yes/No outcomes.
+        line: 1.5,
+        exact: { market: "Both Halves Under X.5", outcome: "No" },
       };
     return null;
   }
 
   // ── 1x2 / Match Result ───────────────────────────────────────────────────
-  if (c.includes("1x2") || c.includes("match result") || c.includes("full time result")) {
+  if (
+    !c.includes("2nd half") &&
+    (c.includes("1x2") || c.includes("match result") || c.includes("full time result"))
+  ) {
     if (s.includes("home") || s.includes("1"))
-      return { sportyMarket: "1X2", sportySelection: "1", family: "match_result" };
+      return { sportyMarket: "1X2", sportySelection: "Home", family: "match_result" };
     if (s.includes("draw") || s === "x")
-      return { sportyMarket: "1X2", sportySelection: "X", family: "match_result" };
+      return { sportyMarket: "1X2", sportySelection: "Draw", family: "match_result" };
     if (s.includes("away") || s.includes("2"))
-      return { sportyMarket: "1X2", sportySelection: "2", family: "match_result" };
+      return { sportyMarket: "1X2", sportySelection: "Away", family: "match_result" };
   }
 
   // ── Team Total (e.g. "Home Total Over 0.5", engine unified "Home Over 1.5")
@@ -379,6 +423,27 @@ export function mapMarket(cat: string, side: string | null): MarketMapping | nul
           sportySelection: "Home or Away",
           family: "half",
         };
+    }
+    // [2026-10-09] These fell through to the FULL-TIME markets (a 2nd Half DNB
+    // leg booked as FT Draw No Bet). Bind the 2nd-half markets by exact name.
+    if (c.includes("draw no bet") || c.includes("dnb")) {
+      if (s.includes("home") || s.includes("away"))
+        return {
+          sportyMarket: "2nd Half - Draw No Bet",
+          sportySelection: s.includes("home") ? "Home" : "Away",
+          family: "half",
+        };
+    }
+    if (c.includes("1x2") || c.includes("result")) {
+      const pick =
+        s.includes("draw") || s === "x"
+          ? "Draw"
+          : s.includes("home")
+            ? "Home"
+            : s.includes("away")
+              ? "Away"
+              : null;
+      if (pick) return { sportyMarket: "2nd Half - 1X2", sportySelection: pick, family: "half" };
     }
     const shLine = lineFrom(side);
     if (shLine && (s.includes("over") || s.includes("under"))) {
@@ -651,10 +716,17 @@ export function resolvePageTarget(
   const sel = sportySelection.toLowerCase();
 
   switch (sportyMarket) {
-    case "1X2":
+    case "1X2": {
       // Detail-page 1X2 block (decoys "1X2 - 1UP"/"1X2 - 2UP"/"1X2 - Never Down"
       // share the prefix, so match the header exactly).
-      return { headerMatches: exact("1X2"), labelMatches: exact(sportySelection) };
+      // [2026-10-09] API path now carries the spoken labels (Home/Draw/Away),
+      // matching the DC fix; the page may still render the compact 1/X/2.
+      const compact = { home: "1", draw: "X", away: "2" }[sel] ?? sportySelection;
+      return {
+        headerMatches: exact("1X2"),
+        labelMatches: (t) => t.trim() === sportySelection || t.trim() === compact,
+      };
+    }
 
     case "Over/Under": {
       // sportySelection is "Over {line}" / "Under {line}" — the header
