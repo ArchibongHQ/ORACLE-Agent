@@ -956,9 +956,15 @@ def settle_slip(slip: dict, by_key: dict[str, SettledLeg]) -> dict:
     pnl: Optional[float] = None
     if legs and not missing and not unsettled:
         product = 1.0
-        for s in legs:  # type: ignore[union-attr]
+        override = slip.get("leg_odds") or {}
+        for k, s in zip(slip["legs"], legs):  # type: ignore[arg-type]
             assert s is not None
-            product *= 1.0 + (s.pnl if s.pnl is not None else 0.0)
+            leg_pnl = s.pnl
+            if override.get(k) and s.outcome is not None:
+                # the odds actually bet on this booked slip, not the analysis-time price
+                booked_pnl = grading.pnl_units(s.outcome, override[k])
+                leg_pnl = booked_pnl if booked_pnl is not None else leg_pnl
+            product *= 1.0 + (leg_pnl if leg_pnl is not None else 0.0)
         pnl = round(product - 1.0, 6)
     if missing:
         result_letter, reason = None, f"{len(missing)} leg(s) absent from the leg list"
@@ -1004,6 +1010,10 @@ def settle_slip(slip: dict, by_key: dict[str, SettledLeg]) -> dict:
         "n_unsettled": n_unsettled,
         "combined_odds": slip.get("combined_odds"),
     }
+    if "booked" in slip:
+        out["booked"] = bool(slip["booked"])
+        if slip.get("booking_code"):
+            out["booking_code"] = slip["booking_code"]
     if slip.get("dropped"):
         out["dropped_legs"] = slip["dropped"]
     if slip.get("excluded_legs"):
@@ -1114,6 +1124,10 @@ def settle_payload(
     )
 
 
+def _is_supported_row(r: dict) -> bool:
+    return str(r.get("tier") or "").lower() == SUPPORTED_TIER
+
+
 def _settle_collected(
     legs: list[Leg],
     slips: list[dict],
@@ -1159,15 +1173,19 @@ def _settle_collected(
     # Supported rows are settled by the same grader above but tallied apart: every
     # money-board number below is computed from the non-supported rows only.
     all_rows = [to_ledger_row(sl, date) for sl in settled]
-    rows = [r for r in all_rows if r.get("tier") != SUPPORTED_TIER]
-    sup_rows = [r for r in all_rows if r.get("tier") == SUPPORTED_TIER]
+    # Directive rows carry the tier upper-case ("SUPPORTED"), board rows lower-case ("supported"):
+    # compare case-insensitively. A slip-only alternative (`is_pick` False, e.g. a Goals-slip leg
+    # that is not the fixture's pick) was never a delivered single, so it joins no money total.
+    non_pick_rows = [r for r in all_rows if r.get("is_pick") is False]
+    rows = [r for r in all_rows if not _is_supported_row(r) and r.get("is_pick") is not False]
+    sup_rows = [r for r in all_rows if _is_supported_row(r) and r.get("is_pick") is not False]
 
     graded = [r for r in rows if r["result"] in ("W", "L", "P", "V", "U")]
     unsettleable = [r for r in rows if r["result"] is None]
     by_source: dict[str, int] = {}
     for r in rows:
         by_source[str(r["result_source"] or "none")] = by_source.get(str(r["result_source"] or "none"), 0) + 1
-    return {
+    report = {
         "date": date,
         "board_rows": sum(1 for r in rows if r["on_board"]),
         "slip_legs": sum(len(s["legs"]) for s in slips if s["kind"] != SUPPORTED_SLIP_KIND),
@@ -1188,7 +1206,10 @@ def _settle_collected(
         "clv_suspect": sum(1 for r in rows if r["clv_suspect"]),
         "by_family": fam.family_census([r["marketType"] for r in rows]),
         "by_result_source": by_source,
-        "unsettleable_reasons": sorted({r["unsettleable_reason"] for r in unsettleable if r["unsettleable_reason"]}),
+        "unsettleable_reasons": sorted({
+            r["unsettleable_reason"] for r in unsettleable + [x for x in non_pick_rows if x["result"] is None]
+            if r["unsettleable_reason"]
+        }),
         "rows": rows,
         "supported": _supported_summary(
             sup_rows,
@@ -1196,13 +1217,16 @@ def _settle_collected(
             sum(len(s["legs"]) for s in slips if s["kind"] == SUPPORTED_SLIP_KIND),
         ),
     }
+    if non_pick_rows:
+        report["non_pick_rows"] = non_pick_rows     # settled for information; in no total, never ledgered
+    return report
 
 
 # ── directive mode (method file) ───────────────────────────────────────────────
 
-def legs_from_method(method: dict) -> tuple[list[Leg], list[dict]]:
+def legs_from_method(method: dict, booking: Optional[dict] = None) -> tuple[list[Leg], list[dict]]:
     """Wrap `directive.collect_method_legs` specs in this module's `Leg`."""
-    specs, slips = directive.collect_method_legs(method)
+    specs, slips = directive.collect_method_legs(method, booking)
     legs: list[Leg] = []
     for sp in specs:
         home, away = sp["home"], sp["away"]
@@ -1248,6 +1272,7 @@ def settle_method(
     closing_snapshots: Optional[list[dict]] = None,
     history_rows: Optional[list[dict]] = None,
     caption_label: str = "Yesterday",
+    booking: Optional[dict] = None,
 ) -> dict:
     """Settle a directive-mode `method_<date>.json`: the delivered board, every
     other pick, and all five slips. Pure - takes documents, returns a report.
@@ -1256,8 +1281,13 @@ def settle_method(
     `by_tier`, `panel` (Brier / log-loss of p vs fair, claimed vs realised edge,
     per-family hit rates - display only), `caption` (one line) and, when
     `history_rows` (an existing ledger) is given, `panel_cumulative`.
+
+    Slips are the ones ACTUALLY BOOKED (`booking` = the parsed `booking_<date>.json`): booking drops and
+    refills legs, so the method's pre-booking slips are not what was bet. A slip with no booked ticket
+    falls back to the method's membership, is flagged `booked: False` and is excluded from the slip
+    money totals (`slip_money`) and rendered "not booked" in the caption.
     """
-    legs, slips = legs_from_method(method)
+    legs, slips = legs_from_method(method, booking)
     report = _settle_collected(
         legs, slips, date,
         sidecar=sidecar, gismo=gismo, recorded=recorded, closing_snapshots=closing_snapshots,
@@ -1267,8 +1297,16 @@ def settle_method(
     report["method_version"] = method.get("METHOD_VERSION")
     report["calibration"] = method.get("calibration")
     report["board_singles"] = panel.counts(board)
+    pick_rows = rows + report["supported"]["rows"]       # delivered picks of both tiers (no slip-only legs)
     report["by_tier"] = {
-        t: panel.counts([r for r in rows if r.get("tier") == t]) for t in directive.TIERS
+        t: panel.counts([r for r in pick_rows if r.get("tier") == t]) for t in directive.TIERS
+    }
+    booked_slips = [x for x in report["slips"] if x.get("booked")]
+    report["slip_money"] = {
+        "booked_slips": len(booked_slips),
+        "not_booked": [x["kind"] for x in report["slips"] if not x.get("booked")],
+        "settled": sum(1 for x in booked_slips if x["pnl"] is not None),
+        "pnl": round(sum(x["pnl"] for x in booked_slips if x["pnl"] is not None), 6),
     }
     report["panel"] = panel.build_panel(rows, board)
     report["caption"] = panel.caption_line(board, report["slips"], caption_label)
@@ -1277,6 +1315,7 @@ def settle_method(
         old = [
             r for r in history_rows
             if r.get("method_version") and (r.get("date"), r.get("eventId"), r.get("marketType")) not in fresh
+            and not _is_supported_row(r)
         ]
         report["panel_cumulative"] = panel.build_panel(old + rows)
     return report
@@ -1351,6 +1390,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--method", default=None,
                     help="[W7] directive-mode method_{date}.json (settles the board, every pick "
                          "and all 5 slips, with the method ledger fields and the panel)")
+    ap.add_argument("--booking", default=None,
+                    help="[--method only] booking_{date}.json of the slips actually booked; default: "
+                         "booking_{date}.json beside the method file. Without one every slip is "
+                         "reported 'not booked' and kept out of the slip money totals")
     ap.add_argument("--dry-run", action="store_true",
                     help="[W7] settle and print only: --out / --ledger-out are reported, never written")
     ap.add_argument("--history-ledger", default=None,
@@ -1412,7 +1455,24 @@ def main(argv: Optional[list[str]] = None) -> int:
             from tools.settlement.ledger import load_ledger  # noqa: PLC0415
 
             history = load_ledger(Path(args.history_ledger))
-        report = settle_method(payload, date, history_rows=history, **srcs)
+        booking = None
+        if args.booking:
+            bp = Path(args.booking)
+            if not bp.exists():
+                print(f"[settle] no booking file at {bp}", file=sys.stderr)
+                return 1
+        else:
+            bp = src_path.parent / f"booking_{date}.json"
+        if bp.exists():
+            try:
+                booking = _load_json(bp)
+            except (OSError, ValueError) as e:
+                print(f"[settle] cannot read booking file {bp}: {e}", file=sys.stderr)
+                if args.booking:
+                    return 1
+        elif not args.quiet:
+            print(f"[settle] no booking file ({bp.name}): slips reported as not booked", file=sys.stderr)
+        report = settle_method(payload, date, history_rows=history, booking=booking, **srcs)
     else:
         report = settle_payload(payload, date, **srcs)
 
@@ -1462,6 +1522,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         for s in report["slips"]:
             flag = "" if s["known_kind"] else "  (UNKNOWN KIND)"
             extra = f" [{s['verdict']}]" if s.get("verdict") else ""
+            if s.get("booked") is False:
+                extra += " (not booked)"
             print(f"[settle]   {s['kind']:>13} {s['legs']:>3} leg(s) -> {s['result']} pnl={s['pnl']}{extra}{flag}")
         sup = report["supported"]
         if sup["rows_total"] or sup["slip"]:

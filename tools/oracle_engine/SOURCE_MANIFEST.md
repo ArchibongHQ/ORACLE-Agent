@@ -31,7 +31,7 @@ manifest being updated):
 - anchor:              1b2452b6c650e964
 - evidence:            7b45775141fc38a5
 - gates_protocol:     914eb055424211ac
-- gates_policy:       53d075ada8a73fb8
+- gates_policy:       2b97c2a41cad8969
 - pivot:              3496133aaffb4eac
 - selection:          e7af7310b2227ac9
 - staking:            0f6d270bfa4cbe8d
@@ -42,9 +42,24 @@ manifest being updated):
 - audit:               17c8a57def6be632
 - market_map:          9a9df7de80fcaee8
 - candidates:          336feaef774ab7e1
-- run:                 25c6a766259b3242
+- run:                 af1d8fd6159719f6
 
 Changelog (post-merge edits reflected above):
+- 2026-10-11 (review fixes: audit price trace, Under-ban pin, settlement). `run` and
+  `gates_policy` hashes move; every other locked file is UNCHANGED. Legacy mode
+  untouched (golden tests green). (a) `run.py` (directive branch only): the audit
+  catalogue is now filled from the SIDECAR's own price of each pick's `book_as`
+  outcome (`_sidecar_book_price`: `odds.allMarkets`, else the `ahLadder` rung), no
+  longer from the pick itself, so the slate audit's price trace can fail; an
+  unfindable price leaves no entry and the row fails closed (`no_catalogue_price`).
+  (b) `gates_policy.py`: the "Both Halves Under - No" exemption
+  (`_BH_UNDER_NO`, new `_BH_UNDER_NO_LABEL`) is pinned to the 1.5 line only
+  (`bh_under15_no` / "Both Halves Under 1.5 - No"); `bh_under05_no` and
+  `bh_under25_no` are Unders again. Mirrors `packages/engine/src/safety/underBan.ts`.
+  Unlocked helpers also changed: `directive_audit._trim_slips` counts a slip leg
+  under the LEG's own cap type; `directive_select` keeps a universe row's own
+  `restricted` flag; `market_scorer.hcp_label` prints quarter lines exactly
+  ("+0.25", whole/half lines keep the feed's "+1.0"/"-0.5" spelling).
 - 2026-10-10 (W3, directive self-audit). `run` hash moves; every other locked
   file is UNCHANGED. `run.py` (directive branch only): (1) calls
   `directive_audit.audit_method` (new, unlocked helper) between `run_method` and

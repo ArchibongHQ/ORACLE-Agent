@@ -468,3 +468,47 @@ def test_h2h_recency_uses_the_run_clock_not_the_wall_clock():
     then = datetime(2023, 6, 1, tzinfo=timezone.utc)   # both meetings < 3y old
     assert sg.context(ev, now=then)["h2h"]["n_recent"] == 2
     assert sg.context(ev)["h2h"]["n_recent"] == 0      # wall clock (>= 2026): stale
+
+
+# ── directive audit price trace is against the SIDECAR, not the pick itself ──
+def test_audit_price_trace_uses_the_sidecar_price_not_the_pick(tmp_path, monkeypatch):
+    from tools.oracle_engine import directive_audit, directive_select
+    seen = {}
+    real_audit = R.audit_mod.audit_slate
+
+    def spy(slate, **kw):
+        seen["catalogue"] = dict(kw.get("catalogue") or {})
+        return real_audit(slate, **kw)
+
+    real_run = directive_select.run_method
+    tampered = {}
+
+    def run_method_tampered(*a, **kw):
+        res = real_run(*a, **kw)
+        pk = next(r["pick"] for r in res["records"] if r["pick"])
+        pk["odds"] = round(pk["odds"] * 1.4, 3)           # the pick drifts away from the sidecar's price
+        tampered.update(eid=pk["eventId"], mt=pk["contract_market_type"], odds=pk["odds"])
+        return res
+
+    monkeypatch.setattr(R.audit_mod, "audit_slate", spy)
+    monkeypatch.setattr(directive_select, "run_method", run_method_tampered)
+    # neutralise the pre-board self-audit so only the slate audit's price trace can catch the drift
+    monkeypatch.setattr(directive_audit, "audit_method",
+                        lambda r, e, p="normative": dict(checked=0, passed=0, failed=[], slipTrims=[]))
+    res = R.run(DATE, tmp_path / "absent.json", SIDECAR, NOW, tmp_path, analyst="off", stdout=io.StringIO())
+    assert res["exit"] == 0
+    px = seen["catalogue"][(tampered["eid"], tampered["mt"])]
+    assert px != tampered["odds"]                              # NOT copied from the pick
+    assert res["census"]["audit"]["quarantined"] >= 1          # so the price trace catches the drift
+
+
+def test_sidecar_book_price_lookup():
+    ev = {"odds": {"allMarkets": [{"name": "Over/Under", "specifier": "total=2.5",
+                                   "outcomes": [{"desc": "Over 2.5", "odds": "1.90"}]}],
+                   "ahLadder": {"-0.5": {"home": 2.1, "away": 1.8}}}}
+    ba = lambda n, s, d: dict(market_name=n, specifier=s, selection_desc=d, odds=9.9)  # noqa: E731
+    assert R._sidecar_book_price(ev, ba("Over/Under", "total=2.5", "Over 2.5")) == 1.9
+    assert R._sidecar_book_price(ev, ba("Handicap", "hcp=-0.5", "Home (-0.5)")) == 2.1
+    assert R._sidecar_book_price(ev, ba("Handicap", "hcp=-0.5", "Away (+0.5)")) == 1.8
+    assert R._sidecar_book_price(ev, ba("Over/Under", "total=3.5", "Over 3.5")) is None
+    assert R._sidecar_book_price(None, ba("x", "", "y")) is None

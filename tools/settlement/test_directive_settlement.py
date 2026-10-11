@@ -203,6 +203,19 @@ def three_leg_method(extra_slips=None, booking=None):
     return method(recs, slips)
 
 
+def mirror_booking(m, only=None, odds=None):
+    """A `booking_<date>.json` (producer shape) that booked exactly the method's slips."""
+    tickets = []
+    for kind, legs in m["slips"].items():
+        if only is not None and kind not in only:
+            continue
+        tickets.append({"kind": kind, "code": f"BK-{kind}", "legCount": len(legs), "totalOdds": 9.9,
+                        "legs": [{"slip": kind, "eventId": e["eventId"], "type_key": e["type_key"],
+                                  "odds": (odds or {}).get((kind, e["eventId"]), e["odds"])} for e in legs]})
+    return {"date": "2026-10-09", "mode": "directive", "tickets": tickets,
+            "codes": {t["kind"]: {"code": t["code"]} for t in tickets}}
+
+
 def slip(rep, kind):
     return next(s for s in rep["slips"] if s["kind"] == kind)
 
@@ -216,7 +229,9 @@ def test_slip_wins_only_if_every_leg_wins():
 
 
 def test_one_lost_leg_loses_the_slip_and_is_counted():
-    rep = settle(three_leg_method(), results((1, (0, 0), (0, 0)), (2, (1, 0), (0, 0)), (3, (1, 0), (0, 0))))
+    m = three_leg_method()
+    rep = settle(m, results((1, (0, 0), (0, 0)), (2, (1, 0), (0, 0)), (3, (1, 0), (0, 0))),
+                 booking=mirror_booking(m))
     acca, full, bank = slip(rep, "ACCA39"), slip(rep, "FULL"), slip(rep, "BANKERS")
     assert acca["verdict"] == "lost" and acca["n_lost"] == 1 and acca["pnl"] == -1.0
     assert full["verdict"] == "lost" and bank["verdict"] == "won"       # slips are independent
@@ -250,8 +265,9 @@ def test_goals_slip_leg_that_is_not_the_board_pick_is_settled_on_its_own_market(
     rep = settle(m, results((1, (1, 0), (0, 0))))
     assert slip(rep, "GOALS")["verdict"] == "lost"
     assert slip(rep, "ACCA39")["verdict"] == "won"
-    alt_row = next(x for x in rep["rows"] if x["contract_market_type"] == "over15")
+    alt_row = next(x for x in rep["non_pick_rows"] if x["contract_market_type"] == "over15")
     assert alt_row["on_board"] is False and alt_row["slips"] == ["GOALS"] and alt_row["result"] == "L"
+    assert all(x["contract_market_type"] != "over15" for x in rep["rows"])      # [fix 7] in no money total
     assert next(x for x in rep["rows"] if x["on_board"])["slips"] == ["ACCA39"]
 
 
@@ -270,16 +286,18 @@ def test_leg_dropped_at_booking_is_dropped_from_that_slip_only():
     acca = slip(rep, "ACCA39")
     assert acca["legs"] == 2 and acca["dropped_legs"] == 1 and acca["verdict"] == "won"
     # the dropped pick is still on the board and still settled (and lost)
-    row3 = next(r for r in rep["rows"] if r["eventId"] == "sr:match:3")
+    row3 = next(r for r in rep["rows"] + rep["supported"]["rows"] if r["eventId"] == "sr:match:3")
     assert row3["result"] == "L" and "ACCA39" not in row3["slips"]
 
 
 def test_board_is_the_acca39_membership():
     rep = settle(three_leg_method(), results((1, (2, 1), (0, 0)), (2, (1, 0), (0, 0)), (3, (1, 0), (0, 0))))
-    assert rep["board_rows"] == 3
+    assert rep["board_rows"] == 2 and rep["supported"]["rows_total"] == 1    # SUPPORTED leg 3 is not a money single
     m = three_leg_method()
     m["slips"]["ACCA39"] = m["slips"]["ACCA39"][:2]
     assert settle(m, results((1, (2, 1), (0, 0))))["board_rows"] == 2
+    m["slips"]["ACCA39"] = m["slips"]["ACCA39"][:1]
+    assert settle(m, results((1, (2, 1), (0, 0))))["board_rows"] == 1
 
 
 # ── ledger rows ────────────────────────────────────────────────────────────────
@@ -316,11 +334,27 @@ def test_ledger_row_carries_every_new_field_and_every_legacy_one():
     assert row["family"] == "ah"
 
 
-def test_method_supported_tier_is_not_the_legacy_supported_bucket():
-    m = method([rec(1, cand("DNB Home", "dnb_home", tier="SUPPORTED"))])
+def test_method_supported_tier_is_case_insensitively_kept_out_of_the_money_totals():
+    # [fix 7] directive rows carry "SUPPORTED" (upper case); the money filter compared "supported".
+    m = method([rec(1, cand("DNB Home", "dnb_home", tier="SUPPORTED")),
+                rec(2, cand("Over 2.5", "over25", tier="STRONG"))])
+    rep = settle(m, results((1, (1, 0), (0, 0)), (2, (2, 1), (0, 0))))
+    assert rep["legs_total"] == 1 and rep["wins"] == 1 and rep["supported"]["rows_total"] == 1
+    assert [r["eventId"] for r in rep["rows"]] == ["sr:match:2"]
+    assert rep["supported"]["wins"] == 1
+    assert rep["by_tier"]["SUPPORTED"]["W"] == 1 and rep["by_tier"]["STRONG"]["W"] == 1
+    assert rep["panel"]["all"]["n"] == 1                       # the 0%-stake pick is not in the calibration panel
+
+
+def test_goals_slip_alternative_candidates_are_in_no_money_total_or_panel():
+    pick = cand("1X2 Home", "match_result", side="Home", tier="STRONG")
+    alt = cand("Over 1.5", "over15", odds=1.3, tier=None)
+    m = method([rec(1, pick, candidates=[pick, alt])],
+               {"GOALS": [{"eventId": "sr:match:1", "type_key": "Over 1.5", "tier": "STRONG", "odds": 1.3}],
+                "ACCA39": [{"eventId": "sr:match:1", "type_key": "1X2 Home", "tier": "STRONG", "odds": 2.0}]})
     rep = settle(m, results((1, (1, 0), (0, 0))))
-    assert rep["legs_total"] == 1 and rep["supported"]["rows_total"] == 0
-    assert rep["by_tier"]["SUPPORTED"]["W"] == 1 and rep["by_tier"]["STRONG"]["W"] == 0
+    assert (rep["legs_total"], rep["wins"], rep["losses"]) == (1, 1, 0)
+    assert rep["panel"]["all"]["n"] == 1 and len(rep["non_pick_rows"]) == 1
 
 
 def test_every_contract_type_the_engine_can_ship_lands_in_a_real_family():
@@ -383,7 +417,8 @@ def test_cli_dry_run_writes_nothing(tmp_path, capsys):
                   "--ledger-out", str(led), "--dry-run"])
     text = capsys.readouterr().out
     assert rc == 0 and not out.exists() and not led.exists()
-    assert "dry-run" in text and "Yesterday:" in text and "2W-1L-0V on singles" in text
+    assert "dry-run" in text and "Yesterday:" in text and "2W-0L-0V on singles" in text
+    assert "(not booked)" in text                               # no booking file beside the method file
 
 
 def test_cli_derives_the_date_from_the_method_file_and_writes_when_asked(tmp_path):
@@ -394,7 +429,7 @@ def test_cli_derives_the_date_from_the_method_file_and_writes_when_asked(tmp_pat
     rep = json.loads(out.read_text(encoding="utf-8"))
     rows = json.loads(led.read_text(encoding="utf-8"))
     assert rep["date"] == "2026-10-09" and len(rows) == 3 and all(r["date"] == "2026-10-09" for r in rows)
-    assert rep["caption"].startswith("Yesterday: 2W-1L-0V on singles")
+    assert rep["caption"].startswith("Yesterday: 2W-0L-0V on singles")    # SUPPORTED leg 3 is not a money single
 
 
 def test_rerunning_a_method_settlement_replaces_rows_instead_of_duplicating(tmp_path):
@@ -420,3 +455,97 @@ def test_cumulative_panel_reads_history_without_double_counting():
     first = settle(m, res)
     again = settle(m, res, history_rows=first["rows"] + [LEGACY_ROW])
     assert again["panel_cumulative"]["all"]["n"] == first["panel"]["all"]["n"]   # same keys replace
+
+
+# ── [fix 6] slips are the ones ACTUALLY BOOKED ────────────────────────────────────
+
+def _booked_method():
+    def bk(c, n):
+        return {"market_name": "M", "specifier": str(n), "selection_desc": c["type_key"], "odds": c["odds"]}
+    p1 = cand("Over 2.5", "over25", odds=1.5, tier="STRONG")
+    p2 = cand("DC 1X", "dc_1x", odds=1.4, tier="STRONG")
+    p3 = cand("DNB Home", "dnb_home", odds=1.6, tier="STRONG")
+    for n, c in ((1, p1), (2, p2), (3, p3)):
+        c["book_as"] = bk(c, n)
+    recs = [rec(1, p1), rec(2, p2), rec(3, p3)]
+    ent = lambda n, c: {"eventId": f"sr:match:{n}", "type_key": c["type_key"], "tier": "STRONG",  # noqa: E731
+                        "odds": c["odds"]}
+    m = method(recs, {"ACCA39": [ent(1, p1), ent(2, p2), ent(3, p3)], "FULL": [ent(1, p1), ent(2, p2), ent(3, p3)]})
+    return m, (p1, p2, p3)
+
+
+RES3 = results((1, (2, 1), (0, 0)), (2, (1, 0), (0, 0)), (3, (0, 2), (0, 0)))   # legs 1, 2 win; leg 3 loses
+
+
+def test_booked_slip_replaces_the_method_membership_and_uses_booked_odds():
+    m, (p1, p2, p3) = _booked_method()
+    # booking dropped leg 3 (it would have lost the slip) and re-priced leg 1 to 1.6
+    booking = {"tickets": [{"kind": "ACCA39", "code": "ABC123", "totalOdds": 2.24, "legCount": 2, "legs": [
+        {"slip": "ACCA39", "eventId": "sr:match:1", "bookAs": p1["book_as"], "odds": 1.6},
+        {"slip": "ACCA39", "eventId": "sr:match:2", "bookAs": p2["book_as"], "odds": 1.4}]}]}
+    rep = settle(m, RES3, booking=booking)
+    acca, full = slip(rep, "ACCA39"), slip(rep, "FULL")
+    assert acca["booked"] is True and acca["booking_code"] == "ABC123"
+    assert acca["legs"] == 2 and acca["dropped_legs"] == 1 and acca["verdict"] == "won"
+    assert acca["pnl"] == pytest.approx(1.6 * 1.4 - 1, abs=1e-5)             # booked odds, not 1.5
+    assert acca["combined_odds"] == pytest.approx(2.24)
+    # FULL has no booked ticket -> method membership, flagged not booked, kept out of the money totals
+    assert full["booked"] is False and full["legs"] == 3 and full["verdict"] == "lost"
+    assert rep["slip_money"] == {"booked_slips": 1, "not_booked": ["FULL"], "settled": 1,
+                                 "pnl": pytest.approx(1.6 * 1.4 - 1, abs=1e-5)}
+    assert "39-acca won" in rep["caption"] and "Full not booked" in rep["caption"]
+    assert "Full lost" not in rep["caption"]
+
+
+def test_no_booking_means_every_slip_is_not_booked():
+    m, _ = _booked_method()
+    rep = settle(m, RES3)
+    assert all(s["booked"] is False for s in rep["slips"])
+    assert rep["slip_money"]["booked_slips"] == 0 and rep["slip_money"]["pnl"] == 0
+    assert "39-acca not booked" in rep["caption"] and "lost" not in rep["caption"].split("singles", 1)[1]
+
+
+def test_booking_artifact_older_slips_shape_and_a_refilled_leg():
+    m, (p1, p2, p3) = _booked_method()
+    # {codes: {SLIP: code}, slips: {SLIP: {code, legs, dropped}}}: leg 3 dropped, nothing else changed;
+    # a ticket with no code (booking failed) is not bet.
+    booking = {"codes": {"ACCA39": "XYZ"},
+               "slips": {"ACCA39": {"code": "XYZ", "dropped": [{"eventId": "sr:match:3"}], "legs": [
+                   {"eventId": "sr:match:1", "type_key": "Over 2.5", "odds": 1.5},
+                   {"eventId": "sr:match:2", "type_key": "DC 1X", "odds": 1.4}]},
+                         "FULL": {"code": None, "legs": [{"eventId": "sr:match:1", "type_key": "Over 2.5"}]}}}
+    rep = settle(m, RES3, booking=booking)
+    assert slip(rep, "ACCA39")["booked"] is True and slip(rep, "ACCA39")["legs"] == 2
+    assert slip(rep, "FULL")["booked"] is False and slip(rep, "FULL")["legs"] == 3
+    # a refill: FULL booked with leg 1 + leg 3 only (leg 2 dropped, leg 3 refilled from outside the cut)
+    refill = {"tickets": [{"kind": "FULL", "code": "F1", "legs": [
+        {"eventId": "sr:match:1", "bookAs": p1["book_as"], "odds": 1.5},
+        {"eventId": "sr:match:3", "bookAs": p3["book_as"], "odds": 1.6}]}]}
+    f = slip(settle(m, RES3, booking=refill), "FULL")
+    assert f["booked"] is True and f["legs"] == 2 and f["dropped_legs"] == 1 and f["verdict"] == "lost"
+
+
+def test_cli_prefers_the_booking_beside_the_method_file_and_booking_flag_overrides(tmp_path):
+    m, (p1, p2, p3) = _booked_method()
+    mp = tmp_path / "method_2026-10-09.json"
+    mp.write_text(json.dumps(m), encoding="utf-8")
+    rp = tmp_path / "results.json"
+    rp.write_text(json.dumps(RES3), encoding="utf-8")
+    two = {"tickets": [{"kind": "ACCA39", "code": "AUTO", "legs": [
+        {"eventId": "sr:match:1", "bookAs": p1["book_as"], "odds": 1.5},
+        {"eventId": "sr:match:2", "bookAs": p2["book_as"], "odds": 1.4}]}]}
+    three = {"tickets": [{"kind": "ACCA39", "code": "OVR", "legs": [
+        {"eventId": "sr:match:1", "bookAs": p1["book_as"], "odds": 1.5},
+        {"eventId": "sr:match:3", "bookAs": p3["book_as"], "odds": 1.6}]}]}
+    (tmp_path / "booking_2026-10-09.json").write_text(json.dumps(two), encoding="utf-8")
+    other = tmp_path / "elsewhere.json"
+    other.write_text(json.dumps(three), encoding="utf-8")
+    out1, out2 = tmp_path / "auto.json", tmp_path / "ovr.json"
+    base = ["--method", str(mp), "--recorded-results", str(rp), "--quiet"]
+    assert sd.main(base + ["--out", str(out1)]) == 0
+    assert sd.main(base + ["--out", str(out2), "--booking", str(other)]) == 0
+    a = next(s for s in json.loads(out1.read_text(encoding="utf-8"))["slips"] if s["kind"] == "ACCA39")
+    o = next(s for s in json.loads(out2.read_text(encoding="utf-8"))["slips"] if s["kind"] == "ACCA39")
+    assert a["booking_code"] == "AUTO" and a["verdict"] == "won"
+    assert o["booking_code"] == "OVR" and o["verdict"] == "lost"
+    assert sd.main(base + ["--booking", str(tmp_path / "nope.json")]) == 1

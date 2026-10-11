@@ -195,7 +195,70 @@ def leg_spec(record: dict, cand: dict, tier: Optional[str], method: dict) -> dic
     }
 
 
-def collect_method_legs(method: dict) -> tuple[list[dict], list[dict]]:
+def _booked_tickets(booking: Any) -> dict[str, dict]:
+    """`{KIND: {code, legs: [leg dict], total_odds}}` from a `booking_<date>.json`.
+
+    Accepts the producer's shape (`packages/runtime/src/top39Pipeline.ts`
+    `directiveBookingArtifact`: `tickets: [{kind, code, totalOdds, legs: [{eventId, bookAs, odds,
+    ...}]}]` plus `codes: {KIND: {code, ...}}`), the older `{codes: {KIND: code}, slips: {KIND: {code,
+    legs, dropped}}}` shape, and a flat top-level `legs` list carrying `slip`. A kind with no code is
+    returned with `code: None` (nothing was bet)."""
+    out: dict[str, dict] = {}
+    if not isinstance(booking, dict):
+        return out
+
+    def code_of(v: Any) -> Optional[str]:
+        if isinstance(v, dict):
+            v = v.get("code")
+        return str(v) if isinstance(v, (str, int)) and str(v).strip() else None
+
+    codes = booking.get("codes") if isinstance(booking.get("codes"), dict) else {}
+    for t in booking.get("tickets") or []:
+        if isinstance(t, dict) and t.get("kind"):
+            out[str(t["kind"])] = {
+                "code": code_of(t), "legs": [x for x in t.get("legs") or [] if isinstance(x, dict)],
+                "total_odds": _num(t.get("totalOdds")),
+            }
+    sl = booking.get("slips") if isinstance(booking.get("slips"), dict) else {}
+    for kind, t in sl.items():
+        if kind in out or not isinstance(t, dict):
+            continue
+        out[str(kind)] = {
+            "code": code_of(t) or code_of(codes.get(kind)),
+            "legs": [x for x in t.get("legs") or [] if isinstance(x, dict)],
+            "total_odds": _num(t.get("totalOdds")),
+        }
+    flat = [x for x in booking.get("legs") or [] if isinstance(x, dict)]
+    for kind, c in codes.items():
+        if kind in out:
+            continue
+        out[str(kind)] = {
+            "code": code_of(c),
+            "legs": [x for x in flat if x.get("slip") == kind],
+            "total_odds": _num(c.get("totalOdds")) if isinstance(c, dict) else None,
+        }
+    return out
+
+
+def _booked_type_key(leg: dict, rec: Optional[dict]) -> Optional[str]:
+    """The method `type_key` of a booked leg: its own `type_key`, else the record's pick/candidate whose
+    `book_as` equals the leg's `bookAs` (market_name, specifier, selection_desc)."""
+    if leg.get("type_key"):
+        return str(leg["type_key"])
+    ba = leg.get("bookAs") or leg.get("book_as")
+    if not isinstance(ba, dict) or rec is None:
+        return None
+    want = (ba.get("market_name"), str(ba.get("specifier") or ""), ba.get("selection_desc"))
+    for c in [rec.get("pick"), *(rec.get("candidates") or [])]:
+        b = c.get("book_as") if isinstance(c, dict) else None
+        if isinstance(b, dict) and (
+            b.get("market_name"), str(b.get("specifier") or ""), b.get("selection_desc")
+        ) == want:
+            return c.get("type_key")
+    return None
+
+
+def collect_method_legs(method: dict, booking: Any = None) -> tuple[list[dict], list[dict]]:
     """`(leg specs, slips)` for the whole directive board and all slips.
 
     Specs: every PICK record's pick (the delivered picks) plus any slip leg that is
@@ -213,6 +276,7 @@ def collect_method_legs(method: dict) -> tuple[list[dict], list[dict]]:
         if r.get("status") == "NO_BET" or not isinstance(pick, dict):
             continue
         s = leg_spec(r, pick, pick.get("tier"), method)
+        s["row_extra"]["is_pick"] = True
         specs[s["key"]] = s
         order.append(s["key"])
 
@@ -229,11 +293,27 @@ def collect_method_legs(method: dict) -> tuple[list[dict], list[dict]]:
         k for k in envelope if k not in METHOD_SLIP_KINDS
     ]
     membership: dict[str, list[str]] = {}
+    tickets = _booked_tickets(booking)
     for kind in kinds:
         members: list[str] = []
         dropped = 0
         odds_product: Optional[float] = 1.0
-        for e in envelope.get(kind) or []:
+        # Settle what was ACTUALLY BET: booking drops/refills legs after the method cut the slip, so the
+        # booked ticket (when it has a code and legs) replaces the method's pre-booking membership.
+        tk = tickets.get(kind)
+        booked = bool(tk and tk["code"] and tk["legs"])
+        method_keys = [f"{e.get('eventId')}|{e.get('type_key')}" for e in envelope.get(kind) or []
+                       if isinstance(e, dict)]
+        leg_odds_override: dict[str, float] = {}
+        if booked:
+            entries = []
+            for bl in tk["legs"]:
+                eid = bl.get("eventId")
+                entries.append({"eventId": eid, "type_key": _booked_type_key(bl, records.get(eid)),
+                                "tier": bl.get("tier"), "odds": _num(bl.get("odds"))})
+        else:
+            entries = envelope.get(kind) or []
+        for e in entries:
             if not isinstance(e, dict):
                 continue
             key = f"{e.get('eventId')}|{e.get('type_key')}"
@@ -259,27 +339,35 @@ def collect_method_legs(method: dict) -> tuple[list[dict], list[dict]]:
                         "row_extra": {"method_version": method.get("METHOD_VERSION"),
                                       "tier": e.get("tier")},
                     }
+                s["row_extra"]["is_pick"] = False     # a slip-only alternative: never a delivered single
                 specs[key] = s
                 order.append(key)
             # Spec §10.7.5: a leg dropped at booking is dropped from THAT slip only.
             drops = (((rec or {}).get("pick") or {}).get("booking") or {}).get("dropped_from") or []
-            if any(isinstance(d, dict) and d.get("slip") == kind for d in drops):
+            if not booked and any(isinstance(d, dict) and d.get("slip") == kind for d in drops):
                 dropped += 1
                 continue
             members.append(key)
-            leg_odds = specs[key].get("odds")
+            if booked and _num(e.get("odds")):
+                leg_odds_override[key] = _num(e.get("odds"))
+            leg_odds = leg_odds_override.get(key) or specs[key].get("odds")
             odds_product = None if (odds_product is None or leg_odds is None) else odds_product * leg_odds
             membership.setdefault(key, []).append(kind)
-        slips.append(
-            {
-                "kind": kind,
-                "label": SLIP_LABELS.get(kind, kind),
-                "legs": members,
-                "dropped": dropped,
-                "combined_odds": round(odds_product, 4) if (odds_product is not None and members) else None,
-                "known_kind": kind in METHOD_SLIP_KINDS,
-            }
-        )
+        if booked:
+            dropped = len([k for k in method_keys if k not in members])
+        entry = {
+            "kind": kind,
+            "label": SLIP_LABELS.get(kind, kind),
+            "legs": members,
+            "dropped": dropped,
+            "combined_odds": round(odds_product, 4) if (odds_product is not None and members) else None,
+            "known_kind": kind in METHOD_SLIP_KINDS,
+            "booked": booked,
+        }
+        if booked:
+            entry["booking_code"] = tk["code"]
+            entry["leg_odds"] = leg_odds_override
+        slips.append(entry)
 
     out: list[dict] = []
     for key in order:

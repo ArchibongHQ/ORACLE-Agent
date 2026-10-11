@@ -142,6 +142,16 @@ def test_is_under_goals():
         assert not gp.is_under_goals(t), t
 
 
+def test_both_halves_under_no_exemption_is_pinned_to_the_1_5_line():
+    # only "Both Halves Under 1.5 - No" is on the owner's list; other lines stay Under
+    assert not gp.is_under_goals("bh_under15_no")
+    assert gp.is_under_goals("bh_under05_no") and gp.is_under_goals("bh_under25_no")
+    assert gp.gate_under_ban(cand(market_type="bh_under15_no", label="Both Halves Under 1.5 - No"))["ok"]
+    for ln in ("0.5", "2.5"):
+        assert not gp.gate_under_ban(cand(market_type="x", label=f"Both Halves Under {ln} - No"))["ok"]
+    assert not gp.gate_under_ban(cand(market_type="bh_under05_no", label=""))["ok"]
+
+
 def test_gate_under_ban_label_and_type():
     assert not gp.gate_under_ban(cand(market_type="under25"))["ok"]
     assert not gp.gate_under_ban(cand(market_type="x", label="Home & Under 2.5"))["ok"]

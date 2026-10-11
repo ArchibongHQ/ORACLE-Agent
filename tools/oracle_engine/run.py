@@ -56,6 +56,7 @@ from . import candidates as cand_mod
 from . import contract
 from . import directive_audit, directive_select
 from . import gates_policy
+from . import market_scorer
 from . import oracle_indep_run as legacy
 from . import report
 from . import selection
@@ -332,6 +333,29 @@ def dumps(slate: dict) -> str:
     return json.dumps(slate, ensure_ascii=False, indent=1, allow_nan=False) + "\n"
 
 
+def _sidecar_book_price(ev: Optional[dict], book_as: Optional[dict]) -> Optional[float]:
+    """The sidecar's own decimal price of a ``book_as`` outcome: ``odds.allMarkets``
+    (name, specifier, outcome desc), else the ``ahLadder`` rung for a ``Handicap`` pick."""
+    if not ev or not book_as:
+        return None
+    name, spec, desc = book_as.get("market_name"), str(book_as.get("specifier") or ""), book_as.get("selection_desc")
+    odds = ev.get("odds") or {}
+    for m in odds.get("allMarkets") or []:
+        if m.get("name") == name and str(m.get("specifier") or "") == spec:
+            for o in m.get("outcomes") or []:
+                if o.get("desc") == desc:
+                    v = market_scorer.num(o.get("odds"))
+                    if v:
+                        return float(v)
+    if name == "Handicap" and spec.startswith("hcp="):
+        rung = market_scorer.ladder_rung(odds.get("ahLadder") or {}, spec[4:])
+        side = str(desc or "").split(" ")[0].lower()
+        v = market_scorer.num(rung.get(side))
+        if v:
+            return float(v)
+    return None
+
+
 # ── the run ───────────────────────────────────────────────────────────────────
 def run(date: str, inputs_path: Optional[str | Path], sidecar: Optional[str | Path], now: Optional[str],
         out_dir: str | Path, analyst: str = "off", call_fn: Optional[Callable] = None,
@@ -586,12 +610,17 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
     # pre-ship audit: row-level fail-closed, infrastructure fail-open
     catalogue = {(fx["eventId"], mt): od for fx in fixtures for mt, od in (fx.get("catalogue") or {}).items()}
     if method_res is not None:
-        # The method read each pick's booked price verbatim from the sidecar
-        # (§5, book_as); that is the price the audit traces the row against.
+        # The audit traces each row's price against the SIDECAR's own price of the
+        # pick's booked outcome (book_as) -- never against the pick itself, which
+        # would make the price trace vacuous. An unfindable price leaves no entry,
+        # so the row fails closed (no_catalogue_price).
+        ev_by_id = {str(e.get("eventId")): e for e in raw_events}
         for rec in method_res["records"]:
             pk = rec.get("pick")
             if pk and pk.get("contract_market_type"):
-                catalogue[(rec["eventId"], pk["contract_market_type"])] = pk["odds"]
+                px = _sidecar_book_price(ev_by_id.get(str(rec["eventId"])), pk.get("book_as"))
+                if px is not None:
+                    catalogue[(rec["eventId"], pk["contract_market_type"])] = px
     slate, aud = audit_mod.audit_slate(slate, catalogue=catalogue, now_utc=now_iso)
     census["audit"] = {"status": aud.get("status"), "quarantined": len(aud.get("quarantined") or [])}
     warnings += list(aud.get("warnings") or [])

@@ -229,6 +229,8 @@ def singles_phrase(rows: list[dict]) -> str:
 
 def slip_phrase(slip: dict) -> str:
     label = slip.get("label") or slip.get("kind")
+    if slip.get("booked") is False:
+        return f"{label} not booked"        # never bet: no verdict is reported for it
     v = slip.get("verdict")
     if v == "lost":
         n = slip.get("n_lost") or 0

@@ -119,6 +119,29 @@ def test_slip_over_cap_is_trimmed():
     assert {t["check"] for t in aud["slipTrims"]} == {"CAP"}
 
 
+def test_goals_slip_leg_is_capped_under_its_own_market_type_not_the_picks():
+    # 14 fixtures whose PICK is Over/Under 2.5 (cap 12) but whose GOALS-slip leg is a BTTS goals candidate:
+    # the legs must be counted under BTTS (own type), not under the pick's Over/Under type.
+    picks = [_pick(f"e{i}") for i in range(14)]
+    res = _result(picks)
+    for rec in res["records"][:14]:
+        rec["candidates"] = [dict(type_key="BTTS Yes", cap_type="BTTS|", cls="G"),
+                             dict(type_key=rec["pick"]["type_key"], cap_type=rec["pick"]["cap_type"], cls="G")]
+    res["slips"]["GOALS"] = [dict(eventId=p["eventId"], type_key="BTTS Yes", tier="STRONG", odds=1.8) for p in picks]
+    DA.audit_method(res, [_event(f"e{i}") for i in range(14)])
+    cap = DA._CAPS["max_same_market_per_slip"]
+    assert len(res["slips"]["GOALS"]) == cap                      # trimmed by BTTS's own count (== cap)
+    # mixed slip: 12 BTTS legs + 2 legs that ARE the pick (Over/Under) -> none trimmed (old code trimmed 2)
+    res = _result(picks)
+    for rec in res["records"][:14]:
+        rec["candidates"] = [dict(type_key="BTTS Yes", cap_type="BTTS|", cls="G")]
+    res["slips"]["GOALS"] = (
+        [dict(eventId=p["eventId"], type_key="BTTS Yes", tier="STRONG", odds=1.8) for p in picks[:cap]]
+        + [dict(eventId=p["eventId"], type_key=p["type_key"], tier="STRONG", odds=1.9) for p in picks[cap:]])
+    aud = DA.audit_method(res, [_event(f"e{i}") for i in range(14)])
+    assert len(res["slips"]["GOALS"]) == 14 and not [t for t in aud["slipTrims"] if t["slip"] == "GOALS"]
+
+
 def test_no_bet_fixtures_validate_against_the_slate_schema():
     res = _result([_pick("e1")])
     slate = _valid_slate()

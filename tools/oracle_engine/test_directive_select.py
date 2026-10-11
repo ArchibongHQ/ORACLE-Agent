@@ -86,6 +86,18 @@ def test_ah_margin_convention_and_push():
     assert MS.fmt_hcp(1.0) == "+1" and MS.fmt_hcp(-0.5) == "-0.5" and MS.fmt_hcp(0.0) == "0"
 
 
+def test_hcp_label_keeps_quarter_lines_exact_and_feed_spelling_elsewhere():
+    assert MS.hcp_label("home", 0.25) == "Home (+0.25)" and MS.hcp_label("away", -0.75) == "Away (-0.75)"
+    assert MS.hcp_label("home", -1.25) == "Home (-1.25)"
+    # unchanged feed spellings (reference reproduction): one decimal, bare "0"
+    assert MS.hcp_label("home", -1.0) == "Home (-1.0)" and MS.hcp_label("away", 0.5) == "Away (+0.5)"
+    assert MS.hcp_label("home", 0.0) == "Home (0)" and MS.hcp_label("away", 2.0) == "Away (+2.0)"
+    ev = {"odds": {"ahLadder": {"0.25": {"home": 1.9, "away": 1.95}},
+                   "allMarkets": [{"name": "Handicap", "specifier": "hcp=0.25", "outcomes": [
+                       {"desc": "Home (+0.25)", "odds": "1.9"}, {"desc": "Away (-0.25)", "odds": "1.95"}]}]}}
+    assert MS.ah_sign_proof(ev)["label_ok"]
+
+
 # ── §4.7 push-aware conditional p ────────────────────────────────────────────
 def test_push_aware_conditional_p_on_dnb():
     ev = {"eventId": "x", "odds": {"allMarkets": [
@@ -216,3 +228,33 @@ def test_q3_is_numpy_round_half_even_before_offset():
     c = dict(per_raw={"Season": 0.68789}, p_raw=0.63367, fair=0.52)
     SC.apply_debias(c, 0.005)
     assert c["per"]["Season"] == 0.688 - 0.005 and c["p"] == 0.63367 - 0.005
+
+
+def test_universe_restricted_flag_is_not_overwritten_by_the_regex(monkeypatch):
+    # [fix 11] a candidate whose universe row is restricted keeps that flag even when
+    # is_restricted(cat, side) does not match its cat/side.
+    import gzip
+    import json
+    from datetime import datetime, timezone
+    from pathlib import Path
+    fx = (Path(__file__).resolve().parents[2] / "docs" / "evidence" / "directive" / "2026-10-09"
+          / "sportybet_sidecar_2026-10-09.json.gz")
+    if not fx.exists():
+        pytest.skip("frozen 2026-10-09 sidecar not present")
+    with gzip.open(fx, "rt", encoding="utf-8") as fh:
+        events = json.load(fh)["events"][:40]
+    real = MS.score_fixture
+
+    def flagged(ev, fams, grids, reference=False):
+        out = real(ev, fams, grids, reference=reference)
+        for c in out:
+            if c["cat"] == "Over/Under" and c["side"].startswith("Over"):
+                c["restricted"] = True
+        return out
+
+    monkeypatch.setattr(MS, "score_fixture", flagged)
+    now = datetime(2026, 10, 9, 14, 25, tzinfo=timezone.utc)
+    cands = [c for r in D.run_method(events, now, profile="normative")["records"] for c in r["candidates"]]
+    over = [c for c in cands if c["cat"] == "Over/Under" and c["side"].startswith("Over")]
+    assert over and not D.is_restricted("Over/Under", over[0]["side"])
+    assert all(c["restricted"] for c in over)

@@ -452,7 +452,7 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         proof = MS.ah_sign_proof(ev)
         rec["ah_sign_proof"] = proof
         for c in cands:
-            c["restricted"] = is_restricted(c["cat"], c["side"])
+            c["restricted"] = bool(c.get("restricted")) or is_restricted(c["cat"], c["side"])
             if c["cat"] == "Asian Handicap":
                 c["ah_blocked"] = not (proof["label_ok"] and proof["monotone_ok"])
         rec["_cands"] = cands

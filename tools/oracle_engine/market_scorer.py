@@ -187,8 +187,12 @@ _RESTRICTED_ROWS += [
 
 
 def hcp_label(side: str, h: float) -> str:
-    """Feed label of a ``Handicap`` outcome: ``Home (-1.0)``, ``Away (+0.5)``, ``Home (0)``."""
-    return f"{side.title()} ({h:+.1f})" if h else f"{side.title()} (0)"
+    """Feed label of a ``Handicap`` outcome: ``Home (-1.0)``, ``Away (+0.5)``, ``Home (0)``,
+    ``Home (+0.25)``. Whole/half lines keep the feed's one-decimal spelling; quarter
+    lines are printed exactly (``:+.1f`` would round 0.25 to "+0.2")."""
+    if not h:
+        return f"{side.title()} (0)"
+    return f"{side.title()} ({h:+.1f})" if (2 * h) % 1 == 0 else f"{side.title()} ({h:+g})"
 
 
 def fmt_hcp(x: float) -> str:

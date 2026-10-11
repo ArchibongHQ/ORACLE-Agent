@@ -105,6 +105,20 @@ def _to_no_bet(rec: dict, fails: list[str]) -> None:
                                why_rejected=[f"AUDIT_FAIL({c})" for c in fails]))
 
 
+def _leg_cap_type(leg: dict, rec: dict) -> str:
+    """The LEG's own cap type: a GOALS-slip leg is the fixture's best goals candidate, not its pick, so
+    it counts under its own market type. Source: ``leg['cap_type']``, else the record's candidate with
+    the leg's ``type_key``, else the pick's (a leg that is the pick itself)."""
+    if leg.get("cap_type"):
+        return leg["cap_type"]
+    tk = leg.get("type_key")
+    if tk is not None and tk != rec["pick"].get("type_key"):
+        for c in rec.get("candidates") or []:
+            if c.get("type_key") == tk and c.get("cap_type"):
+                return c["cap_type"]
+    return rec["pick"]["cap_type"]
+
+
 def _trim_slips(result: dict, by_id: dict) -> list[dict]:
     """CAP: drop tail legs beyond a slip's leg limit or the per-cap-type limit (FULL has no leg limit)."""
     limits = {"BANKERS": P["slips"]["bankers"]["max_legs"], "GOALS": _CAPS["max_picks"],
@@ -113,7 +127,7 @@ def _trim_slips(result: dict, by_id: dict) -> list[dict]:
     for name, legs in result["slips"].items():
         kept, n_type = [], {}
         for leg in legs:
-            ct = by_id[leg["eventId"]]["pick"]["cap_type"]
+            ct = _leg_cap_type(leg, by_id[leg["eventId"]])
             full = limits.get(name) is not None and len(kept) >= limits[name]
             if full or n_type.get(ct, 0) >= _CAPS["max_same_market_per_slip"]:
                 out.append(dict(slip=name, eventId=leg["eventId"], check="CAP"))
