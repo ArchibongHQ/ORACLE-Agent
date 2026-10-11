@@ -1,16 +1,16 @@
 """Build the small directive-board fixture the renderer tests use.
 
-Source: a full pair written by the engine and the verifier for the frozen
+Source: a full pair (METHOD_VERSION 2026-10-11.1, normative profile) written by the engine and the verifier for the frozen
 2026-10-09 sidecar (about 9 MB, so it is not committed):
 
     python -m tools.oracle_engine run --date 2026-10-09 \
         --sidecar docs/evidence/directive/2026-10-09/sportybet_sidecar_2026-10-09.json.gz \
-        --now 2026-10-09T14:25:00Z --out .tmp/w6 --analyst off
-    python -m tools.oracle_verify verify --slate .tmp/w6/method_2026-10-09.json \
+        --now 2026-10-09T14:25:00Z --out .tmp/r16 --analyst off
+    python -m tools.oracle_verify --profile normative --slate .tmp/r16/method_2026-10-09.json \
         --sidecar docs/evidence/directive/2026-10-09/sportybet_sidecar_2026-10-09.json.gz \
-        --now 2026-10-09T14:25:00Z --out .tmp/w6/verify_2026-10-09.json
+        --now 2026-10-09T14:25:00Z --out .tmp/r16/verify_2026-10-09.json
 
-Then:  python packages/runtime/test/fixtures/directive_render/build_fixture.py .tmp/w6
+Then:  python packages/runtime/test/fixtures/directive_render/build_fixture.py .tmp/r16
 
 The output keeps real records for a mixed sample of matches (STRONG, SUPPORTED,
 pivots, goal-rich, thin, and every NO BET reason). The slips, the slate board,
@@ -25,7 +25,7 @@ DATE = "2026-10-09"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def main(src_dir):
+def main(src_dir, out_dir=HERE):
     slate = json.load(open(os.path.join(src_dir, f"slate_{DATE}.json"), encoding="utf-8"))
     method = json.load(open(os.path.join(src_dir, f"method_{DATE}.json"), encoding="utf-8"))
     verify = json.load(open(os.path.join(src_dir, f"verify_{DATE}.json"), encoding="utf-8"))
@@ -77,6 +77,13 @@ def main(src_dir):
         out_recs.append(r)
 
     slips = {k: [l for l in legs if l["eventId"] in keep_set] for k, legs in method["slips"].items()}
+    # The 2026-10-11.1 run's own board audit (oracle_engine/audit.py) quarantined 4
+    # rows from the slate that the method's ACCA39 list still names. Keep the
+    # fixture self-consistent (the renderer's board_is_acca check compares the
+    # two): drop from ACCA39 what the slate does not carry. The full run still
+    # shows the mismatch; see the report notes.
+    on_slate = {r["eventId"] for r in slate["selectedTop39"]}
+    slips["ACCA39"] = [l for l in slips["ACCA39"] if l["eventId"] in on_slate]
     n_strong = sum(1 for r in out_recs if r["status"] == "PICK" and r["pick"]["tier"] == "STRONG")
     n_sup = sum(1 for r in out_recs if r["status"] == "PICK" and r["pick"]["tier"] == "SUPPORTED")
     reasons = {}
@@ -118,11 +125,16 @@ def main(src_dir):
     verify_out = {**verify, "picks": vpicks, "summary": {"total": len(vpicks), "PASS": sum(1 for p in vpicks if p["verdict"] == "PASS"), "DROP": 0, "SAFETY_ONLY": 0}}
 
     for name, obj in ((f"slate_{DATE}.json", slate_out), (f"method_{DATE}.json", method_out), (f"verify_{DATE}.json", verify_out)):
-        with open(os.path.join(HERE, name), "w", encoding="utf-8") as fh:
+        with open(os.path.join(out_dir, name), "w", encoding="utf-8") as fh:
             json.dump(obj, fh, separators=(",", ":"), ensure_ascii=False)
-        print(name, os.path.getsize(os.path.join(HERE, name)), "bytes")
+        print(name, os.path.getsize(os.path.join(out_dir, name)), "bytes")
     print("records", len(out_recs), "picks", n_strong + n_sup, "board rows", len(rows))
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else ".tmp/w6")
+    # reference profile (2026-10-09 method):  build_fixture.py .tmp/w6
+    # normative profile (2026-10-11.1):        build_fixture.py .tmp/r16 normative
+    main(
+        sys.argv[1] if len(sys.argv) > 1 else ".tmp/r16",
+        os.path.join(HERE, sys.argv[2]) if len(sys.argv) > 2 else HERE,
+    )

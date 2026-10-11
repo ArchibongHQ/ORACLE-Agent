@@ -365,7 +365,7 @@ export type BookingCodeKind = (typeof SLIP_KINDS)[number];
 
 /** Human names for captions / labels. */
 export const SLIP_NAMES: Readonly<Record<BookingCodeKind, string>> = {
-  BANKERS: "Bankers",
+  BANKERS: "Shortest-priced, all sources agree",
   GOALS: "Goals",
   GOALRICH: "Goal-rich",
   ACCA39: "ACCA 39",

@@ -25,7 +25,7 @@ export type CaptionSlipKind = "BANKERS" | "GOALS" | "GOALRICH" | "ACCA39" | "FUL
 
 /** Slip names the caption prints next to the leg count. */
 export const CAPTION_SLIP_NAMES: Readonly<Record<CaptionSlipKind, string>> = {
-  BANKERS: "Bankers",
+  BANKERS: "Shortest-priced, all sources agree",
   GOALS: "Goals",
   GOALRICH: "Goal-rich",
   ACCA39: "ACCA 39",

@@ -9,7 +9,7 @@ Reads .tmp/top39_final_{date}.json (or <src>) and writes
 .tmp/reports/oracle-top39-bets-{date}.html (or <out>).
 
 [W6] Directive boards (the Python method engine, green-flag-first) are drawn by
-render_directive.py, version "directive-2". A slate is a directive board when
+render_directive.py, version "directive-3". A slate is a directive board when
 engineMeta.census.selectionMode == "directive" or engineMeta.method carries a
 METHOD_VERSION (or --method is given). The per-fixture records are read from
 --method, else method_{date}.json beside <src>, in .tmp/oracle_engine/ or in

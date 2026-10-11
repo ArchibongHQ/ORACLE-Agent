@@ -241,12 +241,15 @@ describe("W5b — exactly five codes, membership from the method file", () => {
   it("the kinds, their names and ceilings are fixed", () => {
     expect([...SLIP_KINDS]).toEqual(["BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL"]);
     expect(SLIP_NAMES).toEqual({
-      BANKERS: "Bankers",
+      BANKERS: "Shortest-priced, all sources agree",
       GOALS: "Goals",
       GOALRICH: "Goal-rich",
       ACCA39: "ACCA 39",
       FULL: "Full board",
     });
+    // [§16.11] The caption shows Bankers as "Shortest-priced, all sources agree"
+    // (the data key BANKERS is unchanged); the other four names still match.
+    expect(CAPTION_SLIP_NAMES.BANKERS).toBe("Shortest-priced, all sources agree");
     expect(SLIP_NAMES).toEqual(CAPTION_SLIP_NAMES);
     expect(SLIP_MAX_LEGS).toEqual({
       BANKERS: 6,
@@ -282,7 +285,7 @@ describe("W5b — exactly five codes, membership from the method file", () => {
     expect(ids("ACCA39")).toEqual(["sr:match:2", "sr:match:5", "sr:match:4", "sr:match:1"]);
     expect(ids("FULL")).toHaveLength(5);
     expect(codes.map((c) => c.label)).toEqual([
-      "Bankers (2)",
+      "Shortest-priced, all sources agree (2)",
       "Goals (3)",
       "Goal-rich (3)",
       "ACCA 39 (4)",
@@ -601,7 +604,7 @@ describe("B3 — the caption carries the five codes and the verifier status", ()
     const order = ["ABC123", "DEF456", "GHI789", "JKL012", "MNO345"].map((c) => caption.indexOf(c));
     expect(order.every((i) => i > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    expect(caption).toContain("Bankers (5) — ABC123 · @5.10");
+    expect(caption).toContain("Shortest-priced, all sources agree (5) — ABC123 · @5.10");
     expect(caption).toContain("Goals (12) — DEF456");
     expect(caption).toContain("Goal-rich (9) — GHI789");
     expect(caption).toContain("ACCA 39 (39) — JKL012");
@@ -662,7 +665,7 @@ describe("B3 — the caption carries the five codes and the verifier status", ()
       ],
     });
     expect(caption).toContain(
-      "Bankers (0) — not offered today (the method listed no qualifying legs today)"
+      "Shortest-priced, all sources agree (0) — not offered today (the method listed no qualifying legs today)"
     );
   });
 

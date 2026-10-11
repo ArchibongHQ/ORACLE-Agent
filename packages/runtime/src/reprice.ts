@@ -313,6 +313,24 @@ export interface BookingSafetyParams {
   maxSameMarketPerSlip: number;
   /** caps.max_picks — slip size limit. */
   maxPicks: number;
+  /** [§16.11] Live value re-check constants. Absent ⇒ the check is skipped. */
+  liveValue?: LiveValueParams;
+}
+
+/** [§16.11] Constants of the live value re-check, all from the contract. */
+export interface LiveValueParams {
+  /** gates.edge_min — drop when edge_live is below this. */
+  edgeMin: number;
+  /** gates.ev_min — drop when EV_gate_live is below this. */
+  evMin: number;
+  /** Benter alpha / beta: fitted (contract/method_state.json, n >= benter.outcomes_min_n) else defaults. */
+  alpha: number;
+  beta: number;
+  /** "fitted" when the state file supplied (alpha, beta), else "default". */
+  benterSource: "fitted" | "default";
+  /** devig.z_tol / devig.max_iter — Shin bisection controls. */
+  zTol: number;
+  maxIter: number;
 }
 
 /** Read the booking-safety constants from `contract/method_params.json`.
@@ -325,6 +343,9 @@ export function loadBookingSafetyParams(repoRoot: string = DEFAULT_REPO_ROOT): B
     booking?: Record<string, unknown>;
     kickoff?: Record<string, unknown>;
     caps?: Record<string, unknown>;
+    gates?: Record<string, unknown>;
+    devig?: Record<string, unknown>;
+    benter?: Record<string, unknown>;
   };
   const need = (v: unknown, name: string): number => {
     if (typeof v !== "number" || !Number.isFinite(v)) {
@@ -341,7 +362,61 @@ export function loadBookingSafetyParams(repoRoot: string = DEFAULT_REPO_ROOT): B
     maxRounds: need(raw.booking?.max_rounds, "booking.max_rounds"),
     maxSameMarketPerSlip: need(raw.caps?.max_same_market_per_slip, "caps.max_same_market_per_slip"),
     maxPicks: need(raw.caps?.max_picks, "caps.max_picks"),
+    liveValue: loadLiveValueParams(repoRoot, raw),
   };
+}
+
+/** [§16.11] gates / devig / benter constants + the learned Benter (alpha, beta).
+ *  `contract/method_state.json` is optional: missing, unreadable or under-sampled
+ *  (n below benter.outcomes_min_n) ⇒ the contract defaults. */
+function loadLiveValueParams(
+  repoRoot: string,
+  raw: {
+    gates?: Record<string, unknown>;
+    devig?: Record<string, unknown>;
+    benter?: Record<string, unknown>;
+  }
+): LiveValueParams {
+  const need = (v: unknown, name: string): number => {
+    if (typeof v !== "number" || !Number.isFinite(v)) {
+      throw new Error(
+        `[booking-safety] contract/method_params.json: ${name} missing or not a number`
+      );
+    }
+    return v;
+  };
+  const out: LiveValueParams = {
+    edgeMin: need(raw.gates?.edge_min, "gates.edge_min"),
+    evMin: need(raw.gates?.ev_min, "gates.ev_min"),
+    alpha: need(raw.benter?.alpha_default, "benter.alpha_default"),
+    beta: need(raw.benter?.beta_default, "benter.beta_default"),
+    benterSource: "default",
+    zTol: need(raw.devig?.z_tol, "devig.z_tol"),
+    maxIter: need(raw.devig?.max_iter, "devig.max_iter"),
+  };
+  const minN = need(raw.benter?.outcomes_min_n, "benter.outcomes_min_n");
+  try {
+    const st = JSON.parse(
+      readFileSync(join(repoRoot, "contract", "method_state.json"), "utf8")
+    ) as { benter?: { alpha?: unknown; beta?: unknown; n?: unknown } };
+    const b = st.benter;
+    if (
+      b &&
+      typeof b.alpha === "number" &&
+      Number.isFinite(b.alpha) &&
+      typeof b.beta === "number" &&
+      Number.isFinite(b.beta) &&
+      typeof b.n === "number" &&
+      b.n >= minN
+    ) {
+      out.alpha = b.alpha;
+      out.beta = b.beta;
+      out.benterSource = "fitted";
+    }
+  } catch {
+    // no learned state yet: interim defaults
+  }
+  return out;
 }
 
 /** The "type" a leg counts under for the per-slip cap (§13.4 c): market id +
@@ -395,6 +470,11 @@ export interface SafetyLeg {
    *  live re-price resolves THIS outcome (no label mapping) and the bound-market
    *  check compares it with what the booker reports it bound. */
   bookAs?: BookAsIntent | null;
+  /** [§16.11] The method's conditional (no-push) combined probability `p`.
+   *  A `SlipLeg` carries it as `modelProb`. Absent ⇒ no live value re-check. */
+  modelProb?: number | null;
+  /** [§16.11] P(push) `Q` of the leg (absent ⇒ 0). */
+  pushProb?: number | null;
 }
 
 /** What `mapMarket` returns that the bound-market check needs (a superset of
@@ -454,6 +534,8 @@ export type SafetyDropReason =
   /** The leg's exact `book_as` outcome is not on the live book. */
   | "BOOK_AS_NOT_OFFERED"
   | "UNMAPPABLE"
+  /** [§16.11] At the live price the edge or the Benter EV gate no longer clears. */
+  | "LIVE_VALUE_GONE"
   | "UNBOOKABLE"
   /** The leg never reached the booker's answer at all (filtered before booking:
    *  banned event, non-contract AH, no eventId, ...) — was silently lost. */
@@ -471,6 +553,8 @@ export interface SafetyDrop {
   staleOdds: number | null;
   liveOdds: number | null;
   detail: string;
+  /** [§16.11] The numbers behind a LIVE_VALUE_GONE drop. */
+  liveValue?: LiveValueResult;
 }
 
 export interface SlipSafetyDeps<L extends SafetyLeg, R> {
@@ -707,6 +791,291 @@ export function boundMarketMismatch(
   return null;
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// [§16.11 / proposal #6] Live value re-check.
+//
+// WHAT IT IS (plain English): the price can move AGAINST us without falling
+// more than 4%, and the bookmaker's margin on the leg's market can widen. So at
+// booking time we redo the value test on the live book: de-vig the live market
+// with Shin (§16.5), compare our probability `p` with the live fair price
+// (edge = p − fair_live), and recompute the EV gate with the Benter gate
+// probability `c` (§16.6) at the live odds. A leg whose edge or gate EV no
+// longer clears the same thresholds the engine used is dropped as
+// LIVE_VALUE_GONE and the slip refills. Missing book, unknown shape, or a leg
+// without `p` ⇒ the leg is KEPT with a log line (never delete on no evidence).
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Shin's de-vig (§16.5). `odds` are the decimal prices of ONE book whose
+ *  outcomes are mutually exclusive and exhaustive. Solves z ∈ [0, 1) by
+ *  bisection so that Σ fair_i = 1 with
+ *    fair_i = (sqrt(z² + 4(1−z)·π_i²/B) − z) / (2(1−z)),  π_i = 1/o_i, B = Σπ.
+ *  A book with no overround (B ≤ 1) is de-vigged proportionally (z = 0).
+ *  Null when fewer than 2 outcomes or any price is not > 1. */
+export function shinFair(
+  odds: readonly number[],
+  zTol = 1e-12,
+  maxIter = 200
+): { fair: number[]; z: number; overround: number } | null {
+  if (odds.length < 2 || odds.some((o) => !Number.isFinite(o) || o <= 1)) return null;
+  const pi = odds.map((o) => 1 / o);
+  const B = pi.reduce((a, b) => a + b, 0);
+  if (B <= 1) return { fair: pi.map((x) => x / B), z: 0, overround: B };
+  const fairAt = (z: number): number[] =>
+    pi.map((x) => (Math.sqrt(z * z + (4 * (1 - z) * x * x) / B) - z) / (2 * (1 - z)));
+  const gap = (z: number): number => fairAt(z).reduce((a, b) => a + b, 0) - 1;
+  // gap(0) = √B − 1 > 0 and gap is decreasing, reaching Σπ²/B − 1 < 0 as z → 1.
+  let lo = 0;
+  let hi = 1 - 1e-12;
+  for (let i = 0; i < maxIter && hi - lo > zTol; i++) {
+    const mid = (lo + hi) / 2;
+    if (gap(mid) > 0) lo = mid;
+    else hi = mid;
+  }
+  const z = (lo + hi) / 2;
+  return { fair: fairAt(z), z, overround: B };
+}
+
+/** Benter gate probability (§16.6): c = p^α f^β / (p^α f^β + (1−p)^α (1−f)^β). */
+export function benterC(p: number, f: number, alpha: number, beta: number): number | null {
+  if (!(p > 0 && p < 1 && f > 0 && f < 1)) return null;
+  const a = p ** alpha * f ** beta;
+  const b = (1 - p) ** alpha * (1 - f) ** beta;
+  return a / (a + b);
+}
+
+/** EV gate (§16.6): c·(1−Q)·o + Q − 1. */
+export function evGateOf(c: number, q: number, odds: number): number {
+  return c * (1 - q) * odds + q - 1;
+}
+
+interface LiveOutcome {
+  desc: string;
+  odds: number | null;
+}
+interface LiveMarket {
+  name: string;
+  desc: string;
+  specifier: string;
+  outcomes: LiveOutcome[];
+}
+
+function liveMarketsOf(data: unknown): LiveMarket[] {
+  const ms = (data as { markets?: unknown } | null)?.markets;
+  if (!Array.isArray(ms)) return [];
+  const out: LiveMarket[] = [];
+  for (const m of ms as Array<Record<string, unknown>>) {
+    if (!m || typeof m !== "object" || !Array.isArray(m.outcomes)) continue;
+    out.push({
+      name: typeof m.name === "string" ? m.name : "",
+      desc: typeof m.desc === "string" ? m.desc : "",
+      specifier: typeof m.specifier === "string" ? m.specifier : "",
+      outcomes: (m.outcomes as Array<Record<string, unknown>>).map((o) => {
+        const n = typeof o.odds === "number" ? o.odds : Number.parseFloat(String(o.odds ?? ""));
+        return {
+          desc: typeof o.desc === "string" ? o.desc : "",
+          odds: Number.isFinite(n) && n > 1 ? n : null,
+        };
+      }),
+    });
+  }
+  return out;
+}
+
+const findLiveMarket = (
+  markets: readonly LiveMarket[],
+  name: string,
+  specifier: string
+): LiveMarket | null => {
+  const wn = exactNorm(name);
+  const ws = canonSpec(specifier);
+  return (
+    markets.find(
+      (m) => (exactNorm(m.name) === wn || exactNorm(m.desc) === wn) && canonSpec(m.specifier) === ws
+    ) ?? null
+  );
+};
+
+const priceOf = (m: LiveMarket | null, desc: string): number | null =>
+  m?.outcomes.find((o) => exactNorm(o.desc) === exactNorm(desc))?.odds ?? null;
+
+const capFirst = (w: string): string => w.charAt(0).toUpperCase() + w.slice(1);
+
+export interface LiveFair {
+  fair: number | null;
+  /** How the fair price was built (for the log). */
+  method: string;
+  /** Why no fair price could be built (fair === null). */
+  why?: string;
+}
+
+/** Shin fair of ONE outcome of a priced, exhaustive book; null if any outcome
+ *  of the book is unpriced (a partial book is not a book). */
+function shinOfBook(
+  m: LiveMarket,
+  selDesc: string,
+  p: LiveValueParams
+): { fair: number; z: number } | null {
+  const priced = m.outcomes.map((o) => o.odds);
+  if (priced.length < 2 || priced.some((o) => o == null)) return null;
+  const i = m.outcomes.findIndex((o) => exactNorm(o.desc) === exactNorm(selDesc));
+  if (i < 0) return null;
+  const r = shinFair(priced as number[], p.zTol, p.maxIter);
+  const f = r?.fair[i];
+  return r && f != null ? { fair: f, z: r.z } : null;
+}
+
+const DC_RE = /^((?:1st|2nd) half - )?double chance$/;
+const GB_RE = /^goal bounds( - (home|away))?$/;
+
+/** Fair price (live book, Shin) of the leg's `book_as` outcome, following the
+ *  engine's §5/§16.5 rules: two-way / n-way Shin; Double Chance = sum of the two
+ *  Shin 1X2 outcomes (else the §5.3 sum-2 rule); Goal Bounds bands use their
+ *  Over/Under equivalent (§5.5, else the band's complement pair). */
+export function liveFairOf(data: unknown, bookAs: BookAsIntent, p: LiveValueParams): LiveFair {
+  const markets = liveMarketsOf(data);
+  const book = findLiveMarket(markets, bookAs.market_name, bookAs.specifier);
+  if (!book) return { fair: null, method: "none", why: "market not on the live book" };
+  const nameLc = exactNorm(bookAs.market_name);
+  const sel = bookAs.selection_desc;
+
+  const dc = DC_RE.exec(nameLc);
+  if (dc) {
+    const parts = /^(home|draw|away) or (home|draw|away)$/.exec(exactNorm(sel));
+    if (!parts) return { fair: null, method: "dc", why: `unrecognised DC outcome "${sel}"` };
+    const oneX2 = findLiveMarket(markets, `${dc[1] ?? ""}1X2`, bookAs.specifier);
+    if (oneX2) {
+      const a = shinOfBook(oneX2, capFirst(parts[1] as string), p);
+      const b = shinOfBook(oneX2, capFirst(parts[2] as string), p);
+      if (a && b) return { fair: a.fair + b.fair, method: "dc_from_1x2" };
+    }
+    const prices = book.outcomes.map((o) => o.odds);
+    if (prices.length === 3 && prices.every((o) => o != null)) {
+      const inv = (prices as number[]).map((o) => 1 / o);
+      const tot = inv.reduce((a, b) => a + b, 0);
+      const i = book.outcomes.findIndex((o) => exactNorm(o.desc) === exactNorm(sel));
+      if (i >= 0) return { fair: (2 * (inv[i] as number)) / tot, method: "dc_sum2" };
+    }
+    return { fair: null, method: "dc", why: "1X2 and the full DC book are not both priced" };
+  }
+
+  const gb = GB_RE.exec(nameLc);
+  if (gb) {
+    const side = gb[2];
+    const band = exactNorm(sel);
+    const ou = side
+      ? band === "1-3+"
+        ? { market: `${capFirst(side)} O/U`, spec: "total=0.5", over: "Over 0.5" }
+        : null
+      : band === "3-5+"
+        ? { market: "Over/Under", spec: "total=2.5", over: "Over 2.5" }
+        : band === "2-5+"
+          ? { market: "Over/Under", spec: "total=1.5", over: "Over 1.5" }
+          : null;
+    const comp = side
+      ? band === "1-3+"
+        ? "0"
+        : null
+      : band === "3-5+"
+        ? "0-2"
+        : band === "2-5+"
+          ? "0-1"
+          : null;
+    if (!ou || !comp) {
+      return {
+        fair: null,
+        method: "goal_bounds",
+        why: `no Over/Under equivalent for band "${sel}"`,
+      };
+    }
+    const ouBook = findLiveMarket(markets, ou.market, ou.spec);
+    const viaOu = ouBook ? shinOfBook(ouBook, ou.over, p) : null;
+    if (viaOu) return { fair: viaOu.fair, method: "goal_bounds_via_ou" };
+    const bo = priceOf(book, sel);
+    const co = priceOf(book, comp);
+    const pair = bo != null && co != null ? shinFair([bo, co], p.zTol, p.maxIter) : null;
+    if (pair?.fair[0] != null) return { fair: pair.fair[0], method: "goal_bounds_complement" };
+    return {
+      fair: null,
+      method: "goal_bounds",
+      why: "neither the Over/Under pair nor the complement pair is priced",
+    };
+  }
+
+  // Generic: this market's own book. It must be a single-winner partition
+  // (Σ 1/o well under 2); an overlapping market is not de-vigged here.
+  const inv = book.outcomes.map((o) => (o.odds ? 1 / o.odds : Number.NaN));
+  const tot = inv.reduce((a, b) => a + b, 0);
+  if (!(tot < 1.5)) {
+    return {
+      fair: null,
+      method: "generic",
+      why: `book does not look like a single-winner partition (Σ1/o=${Number.isFinite(tot) ? tot.toFixed(3) : "n/a"})`,
+    };
+  }
+  const r = shinOfBook(book, sel, p);
+  if (!r) return { fair: null, method: "generic", why: "outcome or part of the book is unpriced" };
+  return { fair: r.fair, method: book.outcomes.length === 2 ? "two_way_shin" : "n_way_shin" };
+}
+
+export interface LiveValueResult {
+  fairLive: number;
+  edgeLive: number;
+  cLive: number;
+  evGateLive: number;
+  method: string;
+}
+
+export type LiveValueVerdict =
+  | { kind: "skip"; why: string }
+  | { kind: "ok"; value: LiveValueResult }
+  | { kind: "gone"; value: LiveValueResult; detail: string };
+
+/** §16.11 for ONE directive leg at its live price. */
+export function liveValueVerdict(
+  leg: Pick<SafetyLeg, "modelProb" | "pushProb">,
+  data: unknown,
+  bookAs: BookAsIntent,
+  liveOdds: number,
+  p: LiveValueParams
+): LiveValueVerdict {
+  const prob = leg.modelProb;
+  if (typeof prob !== "number" || !(prob > 0 && prob < 1)) {
+    return { kind: "skip", why: "leg carries no model probability p" };
+  }
+  const lf = liveFairOf(data, bookAs, p);
+  if (lf.fair == null) {
+    return { kind: "skip", why: `no live fair (${lf.method}): ${lf.why ?? "unknown"}` };
+  }
+  const q =
+    typeof leg.pushProb === "number" && Number.isFinite(leg.pushProb) && leg.pushProb > 0
+      ? leg.pushProb
+      : 0;
+  const c = benterC(prob, lf.fair, p.alpha, p.beta);
+  if (c == null) return { kind: "skip", why: `live fair ${lf.fair} outside (0,1)` };
+  const value: LiveValueResult = {
+    fairLive: lf.fair,
+    edgeLive: prob - lf.fair,
+    cLive: c,
+    evGateLive: evGateOf(c, q, liveOdds),
+    method: lf.method,
+  };
+  const why: string[] = [];
+  if (value.edgeLive < p.edgeMin) {
+    why.push(`edge_live ${value.edgeLive.toFixed(4)} < edge_min ${p.edgeMin}`);
+  }
+  if (value.evGateLive < p.evMin) {
+    why.push(`EV_gate_live ${value.evGateLive.toFixed(4)} < ev_min ${p.evMin}`);
+  }
+  if (why.length === 0) return { kind: "ok", value };
+  return {
+    kind: "gone",
+    value,
+    detail:
+      `${why.join("; ")} [p ${prob.toFixed(4)}, fair_live ${lf.fair.toFixed(4)} (${lf.method}), ` +
+      `c_live ${c.toFixed(4)}, Q ${q}, live odds ${liveOdds}]`,
+  };
+}
+
 type FetchResult = { data: unknown | null; reason: string | null };
 type LegCheck =
   | { ok: true; liveOdds: number | null }
@@ -723,7 +1092,8 @@ async function checkLegLive<L extends SafetyLeg>(
   params: BookingSafetyParams,
   nowMs: number,
   eventCache: Map<string, Promise<FetchResult>>,
-  liveKickoff: Map<string, number>
+  liveKickoff: Map<string, number>,
+  log: (line: string) => void = () => {}
 ): Promise<LegCheck> {
   const base = {
     fixture: leg.fixture,
@@ -829,6 +1199,26 @@ async function checkLegLive<L extends SafetyLeg>(
       },
     };
   }
+  // [§16.11] Live value re-check (directive legs only: they carry `bookAs`).
+  if (bookAs && params.liveValue) {
+    const v = liveValueVerdict(leg, data, bookAs, live, params.liveValue);
+    if (v.kind === "skip") {
+      log(
+        `[booking-safety] LIVE_VALUE skipped (leg kept) ${leg.fixture} | ${leg.market} | ${v.why}`
+      );
+    } else if (v.kind === "gone") {
+      return {
+        ok: false,
+        drop: {
+          ...base,
+          reason: "LIVE_VALUE_GONE",
+          liveOdds: live,
+          detail: v.detail,
+          liveValue: v.value,
+        },
+      };
+    }
+  }
   return { ok: true, liveOdds: live };
 }
 
@@ -891,7 +1281,15 @@ export async function bookSlipWithSafety<L extends SafetyLeg, R>(
     const eventCache = new Map<string, Promise<FetchResult>>();
     const priceDrops: SafetyDrop[] = [];
     for (const leg of legs) {
-      const chk = await checkLegLive(leg, deps, params, now().getTime(), eventCache, liveKickoff);
+      const chk = await checkLegLive(
+        leg,
+        deps,
+        params,
+        now().getTime(),
+        eventCache,
+        liveKickoff,
+        log
+      );
       if (!chk.ok) priceDrops.push({ ...chk.drop, round, stage: "reprice" });
     }
     if (priceDrops.length > 0) {

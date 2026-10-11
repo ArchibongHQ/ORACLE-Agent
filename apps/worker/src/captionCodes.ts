@@ -33,7 +33,7 @@ export interface BookedTicket {
  *  when its text before the " — " is one of these names plus its leg count, e.g.
  *  "Bankers (5)"; the caption's own text is never rewritten from scratch. */
 const SLIP_NAME_BY_KIND: Readonly<Record<string, string>> = {
-  BANKERS: "Bankers",
+  BANKERS: "Shortest-priced, all sources agree",
   GOALS: "Goals",
   GOALRICH: "Goal-rich",
   ACCA39: "ACCA 39",

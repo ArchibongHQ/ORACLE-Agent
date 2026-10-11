@@ -31,11 +31,13 @@ import re
 from datetime import datetime, timedelta, timezone
 
 #: Stamped into the page and the QC file for every directive board.
-RENDERER_VERSION = "directive-2"
+RENDERER_VERSION = "directive-3"
 
 SLIP_ORDER = ("BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL")
+#: [§16.11] Display name of the BANKERS slip. The data key stays BANKERS.
+BANKERS_LABEL = "Shortest-priced, all sources agree"
 SLIP_LABELS = {
-    "BANKERS": "Bankers",
+    "BANKERS": BANKERS_LABEL,
     "GOALS": "Goals",
     "GOALRICH": "Goal-rich",
     "ACCA39": "39-acca",
@@ -56,13 +58,14 @@ def _rule_values(P: dict) -> dict:
         "bank_p": f"{bank.get('p_min', 0.7) * 100:.0f}",
         "gr_mean": f"{_pget(P, 'goal_rich.slate_mean_min', 2.9):.2f}",
         "min_n": str(_pget(P, "calibration.debias_min_n", 15)),
+        "ev_min": f"{_pget(P, 'gates.ev_min', 0.0) * 100:.0f}",
     }
 
 
 def slip_notes(P: dict) -> dict:
     v = _rule_values(P)
     return {
-        "BANKERS": f"These are safe legs. All sources agree, the probability is {v['bank_p']}% or more and the odds are low.",
+        "BANKERS": f"All sources agree on these legs. The probability is {v['bank_p']}% or more and the odds are low.",
         "GOALS": "These are goal markets only.",
         "GOALRICH": "These are the best selections in leagues with many goals.",
         "ACCA39": f"These are the {v['max_picks']} best selections. Weaker selections fill the empty places last.",
@@ -113,10 +116,15 @@ def glossary(P: dict) -> tuple:
     ("Share", "The share is the number of green families divided by the number of families that rate the match. A match with 3 green families of 4 has a share of 0.75."),
     ("[[STRONG]]", f"A strong selection has {v['strong_min']} green flags or more and no family against it. It also meets the rules for edge and probability."),
     ("[[SUPPORTED]]", f"In a supported selection, all families that rate the match give green flags. There are {v['sup_min']} or more of them. No family is against it. It also meets the rules for edge and probability. It fills empty places in the {v['max_picks']}-acca only."),
-    ("Fair probability", "The fair probability comes from the odds after we remove the margin of the bookmaker."),
+    ("Group", "A group is a set of data sources that share their data. Season and Table form 1 group. Recent5, H2H and xG(real) each form 1 group. A group gives a green flag when all of its sources that rate the match give green flags."),
+    ("Fair probability", "The fair probability comes from the odds after we remove the margin of the bookmaker. The method of Shin does this. The report also shows the simple method, which divides each probability of the odds by their sum."),
     ("Edge", f"The edge is our probability minus the fair probability. It must be {v['edge_min']} points or more and {v['veto']} points or less."),
     ("Veto", f"A veto stops a selection when the edge is more than {v['veto']} points. The data and the market disagree too much to trust."),
-    ("[[EV]]", "Expected value is the average gain for each unit of stake at the real odds. The report shows it. No rule uses it."),
+    ("[[EV]]", "Expected value is the average gain for each unit of stake at the real odds. The report shows it for our probability."),
+    ("[[EV gate]]", f"This test is not a rank. It uses the gate probability [[c]] in place of our probability. A selection needs a gate value of {v['ev_min']}% or more at the real odds."),
+    ("Gate probability", "The gate probability [[c]] is between our probability and the fair probability. It is only for the [[EV gate]]."),
+    ("Recalibration", "Recalibration moves every probability of 1 kind of market along a line. The model then cannot beat the market by chance alone."),
+    ("Chance to win a slip", "The chance to win a slip is the product of the chances of all its legs. The market chance uses the fair probabilities. Our chance uses our probabilities."),
     ("Correction ([[offset]])", "For 1 type of market, the correction is the average gap between the model and the market today. ORACLE removes it, so an error of the model does not look like an edge."),
     ("Calibration", "Calibration has 3 settings for the whole day. They make the model match the market on average."),
     ("Lambda", "Lambda is the number of goals that we expect from a team in this match."),
@@ -169,6 +177,13 @@ def pts(v, dp=1, dash="—") -> str:
     if not _is_num(v):
         return dash
     return f"{v * 100:+.{dp}f}"
+
+
+def spct(v, dp=1, dash="—") -> str:
+    """A fraction as a signed percentage, e.g. +9.7%."""
+    if not _is_num(v):
+        return dash
+    return f"{v * 100:+.{dp}f}%"
 
 
 def plural(n: int, one: str, many: str | None = None) -> str:
@@ -372,6 +387,30 @@ def _restricted(P: dict, cat, side) -> bool:
     return False
 
 
+def slip_value(legs: list, leg_candidate, total) -> dict:
+    """[§16.11] What a slip is worth under the model and under the market.
+
+    P(win) is the product of the leg probabilities: `p` (our model) and `fair`
+    (the market with its margin removed). Expected return is P(win) times the
+    total odds, minus 1. A leg without the number makes that side unknown (None),
+    never a guess."""
+    out = {"p_model": None, "p_market": None, "er_model": None, "er_market": None, "one_in_market": None, "one_in_model": None}
+    if not legs or not _is_num(total):
+        return out
+    cands = [leg_candidate(l) for l in legs]
+    ps = [c.get("p") for c in cands]
+    fs = [c.get("fair") for c in cands]
+    if all(_is_num(x) for x in ps):
+        pm = math.prod(ps)
+        out["p_model"], out["er_model"] = pm, pm * total - 1
+        out["one_in_model"] = 1 / pm if pm > 0 else None
+    if all(_is_num(x) for x in fs):
+        pk = math.prod(fs)
+        out["p_market"], out["er_market"] = pk, pk * total - 1
+        out["one_in_market"] = 1 / pk if pk > 0 else None
+    return out
+
+
 def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) -> dict:
     """Derive everything the page shows. Pure: no I/O, no HTML."""
     records = [r for r in (method.get("records") or []) if isinstance(r, dict)]
@@ -405,6 +444,7 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
             if _is_num(l.get("odds")):
                 total *= l["odds"]
         c = codes.get(k) or {}
+        value = slip_value(legs, leg_candidate, total if legs else None)
         slip_rows.append(
             {
                 "key": k,
@@ -415,6 +455,7 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
                 "booked_legs": c.get("legs"),
                 "total_odds": total if legs else None,
                 "booked_total": c.get("total"),
+                **value,
             }
         )
 
@@ -528,11 +569,11 @@ def self_audit(m: dict) -> list:
         if len(slips[k]) > max_picks:
             bad.append(f"{SLIP_LABELS[k]} has {len(slips[k])} legs (limit {max_picks})")
     if len(slips["BANKERS"]) > bank_legs:
-        bad.append(f"Bankers has {len(slips['BANKERS'])} legs (limit {bank_legs})")
+        bad.append(f"{BANKERS_LABEL} has {len(slips['BANKERS'])} legs (limit {bank_legs})")
     add(
         "slip_sizes",
         f"The 39-acca has {max_picks} legs or fewer.",
-        f"{max_picks} is a maximum, not a target. Bankers has {bank_legs} legs or fewer. The full board has no limit on legs.",
+        f"{max_picks} is a maximum, not a target. The slip named {BANKERS_LABEL} has {bank_legs} legs or fewer. The full board has no limit on legs.",
         bad,
         "slip sizes",
     )
@@ -556,22 +597,36 @@ def self_audit(m: dict) -> list:
         f"{len(SLIP_ORDER)} slips",
     )
 
-    # 5. flags rule
+    # 5. flags rule (groups of data sources when the engine wrote them, else families)
+    grp_min = _pget(P, "evidence_groups.strong_min_groups", strong_min)
+    grp_alt = _pget(P, "evidence_groups.strong_alt_min_groups", 2)
     bad = []
     for r in picks:
         p = r["pick"]
-        g, o, a = len(p.get("green") or []), len(p.get("opposing") or []), len(p.get("applicable") or [])
-        strong_ok = g >= strong_min and o <= strong_opp
+        g, o, a, by_group = flag_counts(p)
+        if by_group:
+            strong_ok = o <= strong_opp and (g >= grp_min or (g >= grp_alt and g == a))
+        else:
+            strong_ok = g >= strong_min and o <= strong_opp
         support_ok = p.get("tier") == "SUPPORTED" and a >= sup_min and g == a and o == 0
         if not (strong_ok or support_ok):
             bad.append(f"{name(r)} ({g} green, {o} opposing, {a} applicable)")
-    add(
-        "flags",
-        f"Each selection has {strong_min} green flags or more and none against, or all families that rate it agree.",
-        "Only the 39-acca can hold a selection that rests on full agreement and fewer green flags.",
-        bad,
-        f"{len(picks)} picks",
-    )
+    if any(flag_counts(r["pick"])[3] for r in picks):
+        add(
+            "flags",
+            f"Each selection has {grp_min} green groups or more and none against, or {grp_alt} green groups when all groups that rate it agree.",
+            "A group is a set of data sources that share their data. A selection with only 2 groups that rate it needs both green.",
+            bad,
+            f"{len(picks)} picks",
+        )
+    else:
+        add(
+            "flags",
+            f"Each selection has {strong_min} green flags or more and none against, or all families that rate it agree.",
+            "Only the 39-acca can hold a selection that rests on full agreement and fewer green flags.",
+            bad,
+            f"{len(picks)} picks",
+        )
 
     # 6. value gates
     bad = []
@@ -587,6 +642,22 @@ def self_audit(m: dict) -> list:
         bad,
         f"{len(picks)} picks",
     )
+
+    # 6b. EV gate (METHOD section 16.6): present only when the engine wrote it
+    if any(_is_num(r["pick"].get("ev_gate")) for r in picks):
+        ev_min = _pget(P, "gates.ev_min", 0.0)
+        bad = []
+        for r in picks:
+            eg = r["pick"].get("ev_gate")
+            if not _is_num(eg) or eg < ev_min - _ZERO_TOL:
+                bad.append(f"{name(r)} (EV gate {spct(eg)})")
+        add(
+            "ev_gate",
+            f"Each selection passes the gate for value at the real odds.",
+            f"The gate needs a value of {ev_min * 100:.0f}% or more. A value below that means that the odds are too low for the chance.",
+            bad,
+            f"{len(picks)} picks",
+        )
 
     # 7. kickoff buffer
     bad = []
@@ -636,10 +707,10 @@ def self_audit(m: dict) -> list:
             bad.append(f"{rec.get('home')} v {rec.get('away')}")
     add(
         "bankers",
-        "Each Bankers leg meets the rules for Bankers.",
+        f"Each leg of the slip named {BANKERS_LABEL} meets its rules.",
         f"The rules are a probability of {bank_p * 100:.0f}% or more, odds of {bank_odds:.2f} or less and full agreement among the families.",
         bad,
-        f"{len(slips['BANKERS'])} Bankers legs",
+        f"{len(slips['BANKERS'])} legs of that slip",
     )
 
     # 10. the census agrees with the records
@@ -696,6 +767,31 @@ def score_grid(lh: float, la: float, rho: float, max_goals: int = 10):
     return [[v / s for v in row] for row in g]
 
 
+def score_grid_ft(lh: float, la: float, rho: float, sh=None, coherent: bool = False, max_goals: int = 10):
+    """Full-time score grid. With `coherent` (METHOD section 16.7) it is the
+    convolution of the first-half grid and the second-half grid, each built with
+    the same rho; `sh` is the first-half share of the goals. The grid then has
+    (2 * max_goals + 1) cells per side. Without it, the single grid of 4.1."""
+    if not (coherent and _is_num(sh)):
+        return score_grid(lh, la, rho, max_goals)
+    F = score_grid(lh * sh, la * sh, rho, max_goals)
+    S = score_grid(lh * (1 - sh), la * (1 - sh), rho, max_goals)
+    n = max_goals + 1
+    m = 2 * max_goals + 1
+    out = [[0.0] * m for _ in range(m)]
+    for a in range(n):
+        for b in range(n):
+            f = F[a][b]
+            if f == 0.0:
+                continue
+            for c in range(n):
+                row = out[a + c]
+                Sc = S[c]
+                for d in range(n):
+                    row[b + d] += f * Sc[d]
+    return out
+
+
 def combined_rates(rec: dict):
     """Weighted goal rates over the families that vote on the pick (method spec 4.7)."""
     pick = rec.get("pick") or {}
@@ -718,7 +814,7 @@ def combined_rates(rec: dict):
     return {"lh": lh / sw, "la": la / sw, "families": used}
 
 
-def top_scorelines(rec: dict, n: int = 3, max_goals: int = 10):
+def top_scorelines(rec: dict, n: int = 3, max_goals: int = 10, coherent: bool = False):
     """Most likely scores: the weight-mixed grid of the voting families."""
     pick = rec.get("pick") or {}
     given = pick.get("top_scorelines") or rec.get("top_scorelines")
@@ -730,13 +826,15 @@ def top_scorelines(rec: dict, n: int = 3, max_goals: int = 10):
     if cr is None or not _is_num(rho) or pick.get("cls") == "C":
         return []
     sw = sum(w for _, w, _, _ in cr["families"])
-    mix = [[0.0] * (max_goals + 1) for _ in range(max_goals + 1)]
+    sh = rec.get("fh_share")
+    size = 2 * max_goals + 1 if coherent and _is_num(sh) else max_goals + 1
+    mix = [[0.0] * size for _ in range(size)]
     for _, w, lh, la in cr["families"]:
-        g = score_grid(lh, la, rho, max_goals)
-        for i in range(max_goals + 1):
-            for j in range(max_goals + 1):
+        g = score_grid_ft(lh, la, rho, sh, coherent, max_goals)
+        for i in range(size):
+            for j in range(size):
                 mix[i][j] += w * g[i][j] / sw
-    cells = sorted(((mix[i][j], i, j) for i in range(max_goals + 1) for j in range(max_goals + 1)), reverse=True)
+    cells = sorted(((mix[i][j], i, j) for i in range(size) for j in range(size)), reverse=True)
     return [{"home": i, "away": j, "p": p} for p, i, j in cells[:n]]
 
 
@@ -758,6 +856,8 @@ def why_plain(code: str, P: dict) -> str:
     m = re.match(r"FLAGS\((\d+) of (\d+)\)", code)
     if m:
         return f"only {m.group(1)} of {m.group(2)} sources agree"
+    if code == "EV_NEGATIVE":
+        return "the value test is negative at these odds"
     if code.startswith("EDGE"):
         return f"edge is under {edge_min:.0f} points"
     if code.startswith("VETO"):
@@ -996,7 +1096,7 @@ def render_header(m: dict) -> str:
         f'method {esc(meth.get("METHOD_VERSION"))} · profile {esc(meth.get("profile"))} · '
         f'renderer {esc(RENDERER_VERSION)}</p>'
         "<p>ORACLE gives each match the market with the most support from the data. "
-        f"Value is only a test. It does not set the rank. The number {m['ceiling']} is a maximum, not a target.</p>"
+        f"Value is a test. It does not set the rank. The number {m['ceiling']} is a maximum, not a target.</p>"
         f'<div class="kpis">{kp}</div>{banner}'
         '<nav class="toc" aria-label="Sections">'
         '<a href="#codes">Codes</a><a href="#summary">Selections</a><a href="#cards">Cards</a>'
@@ -1038,8 +1138,78 @@ def render_codes(m: dict) -> str:
         '<div class="tblwrap"><table class="stack" id="codes-table"><thead><tr><th>Slip</th><th>Code</th>'
         '<th class="n">Legs</th><th class="n">Total odds</th></tr></thead><tbody>'
         + "".join(rows)
-        + "</tbody></table></div></section>"
+        + "</tbody></table></div>"
+        + render_slip_value(m)
+        + "</section>"
     )
+
+
+def _one_in(v) -> str:
+    """'1 in N' with a readable N, even for a slip that almost never wins."""
+    if not _is_num(v) or v <= 0:
+        return "—"
+    if v < 10:
+        return f"{v:.1f}"
+    if v >= 1e15:
+        return "more than 1,000,000,000,000,000"
+    return f"{v:,.0f}"
+
+
+def _chance(v) -> str:
+    if not _is_num(v):
+        return "—"
+    return "less than 0.01%" if v < 1e-4 else pct(v, 2)
+
+
+def _ret_cell(v) -> str:
+    cls = "ok" if _is_num(v) and v >= 0 else "no"
+    return f'<span class="{cls}">{v * 100:+,.1f}%</span>' if _is_num(v) else "—"
+
+
+def render_slip_value(m: dict) -> str:
+    """[§16.11] The honest value of each slip: chance to win and expected return."""
+    rows = []
+    for s in m["slip_rows"]:
+        if not s["legs"]:
+            continue
+        sent = []
+        if _is_num(s["one_in_market"]):
+            sent.append(f"The market thinks this slip wins about 1 in {_one_in(s['one_in_market'])}.")
+        if _is_num(s["one_in_model"]):
+            sent.append(f"Our model thinks about 1 in {_one_in(s['one_in_model'])}.")
+        rows.append(
+            f'<tr data-slipvalue="{esc(s["key"])}"><td data-label="Slip"><b>{esc(s["label"])}</b>'
+            f'<div class="mut" data-ste="prose">{esc(" ".join(sent))}</div></td>'
+            f'<td class="n" data-label="Our chance to win" data-v="{esc(s["p_model"])}">{_chance(s["p_model"])}</td>'
+            f'<td class="n" data-label="Market chance to win" data-v="{esc(s["p_market"])}">{_chance(s["p_market"])}</td>'
+            f'<td class="n" data-label="Return if our chance is right">{_ret_cell(s["er_model"])}</td>'
+            f'<td class="n" data-label="Return at the market chance">{_ret_cell(s["er_market"])}</td></tr>'
+        )
+    if not rows:
+        return ""
+    return (
+        "<h3>Chance and return of each slip</h3>"
+        "<p>The chance to win is the product of the chances of all legs. "
+        "The market chance uses the fair probability of each leg. Our chance uses our probability of each leg. "
+        "The return is the chance to win times the total odds, minus 1. "
+        "A return below 0 means that the odds are too low for the chance.</p>"
+        '<div class="tblwrap"><table class="stack" id="slip-value-table"><thead><tr><th>Slip</th>'
+        '<th class="n">Our chance to win</th><th class="n">Market chance to win</th>'
+        '<th class="n">Return if our chance is right</th><th class="n">Return at the market chance</th></tr></thead><tbody>'
+        + "".join(rows)
+        + "</tbody></table></div>"
+    )
+
+
+def flag_counts(p: dict) -> tuple:
+    """(green, opposing, applicable, by_group). Evidence groups when the engine
+    wrote them (METHOD section 16.3), else the family lists."""
+    gr = p.get("groups")
+    if isinstance(gr, dict) and gr:
+        g = len(p["green_groups"]) if isinstance(p.get("green_groups"), list) else sum(1 for v in gr.values() if v == "green")
+        o = len(p["opposing_groups"]) if isinstance(p.get("opposing_groups"), list) else sum(1 for v in gr.values() if v == "opposing")
+        return g, o, len(gr), True
+    return len(p.get("green") or []), len(p.get("opposing") or []), len(p.get("applicable") or []), False
 
 
 def _slips_of(rec) -> list:
@@ -1047,8 +1217,28 @@ def _slips_of(rec) -> list:
 
 
 def _flag_text(p: dict) -> str:
-    g, a, o = len(p.get("green") or []), len(p.get("applicable") or []), len(p.get("opposing") or [])
-    return f"{g}/{a} green" + (f", {o} against" if o else "")
+    g, o, a, by_group = flag_counts(p)
+    unit = (" group green" if a == 1 else " groups green") if by_group else " green"
+    return f"{g}/{a}{unit}" + (f", {o} against" if o else "")
+
+
+def _ev_value(p: dict):
+    """The EV that decides the badge: the EV gate when present, else EV."""
+    return p["ev_gate"] if _is_num(p.get("ev_gate")) else p.get("ev")
+
+
+def _neg_badge(p: dict) -> str:
+    v = _ev_value(p)
+    return _chip("negative value at these odds", "bad", data=True) if _is_num(v) and v < 0 else ""
+
+
+def _ev_cell(p: dict) -> str:
+    eg, ev = p.get("ev_gate"), p.get("ev")
+    if _is_num(eg):
+        line = f'<span class="num">{spct(eg)}</span> <span class="mut cell">gate</span><div class="mut cell">{spct(ev)} at our probability</div>'
+    else:
+        line = f'<span class="num">{spct(ev)}</span> <span class="mut cell">at our probability</span>'
+    return line + (f"<div>{_neg_badge(p)}</div>" if _neg_badge(p) else "")
 
 
 def render_summary(m: dict) -> str:
@@ -1056,7 +1246,7 @@ def render_summary(m: dict) -> str:
     for r in m["picks"]:
         p = r["pick"]
         pos = (p.get("rank") or {}).get("position")
-        g, a = len(p.get("green") or []), len(p.get("applicable") or [])
+        g, _o, a, _by = flag_counts(p)
         slips = _slips_of(r)
         market = esc(p.get("type_key"))
         if p.get("pivot"):
@@ -1072,6 +1262,7 @@ def render_summary(m: dict) -> str:
             f'<td class="n" data-label="Odds" data-v="{esc(p.get("odds"))}">{num(p.get("odds"))}</td>'
             f'<td data-label="Flags" data-v="{g + (g / a if a else 0):.4f}">{esc(_flag_text(p))}</td>'
             f'<td class="n" data-label="Edge" data-v="{esc(p.get("edge"))}">{pts(p.get("edge"))} pts</td>'
+            f'<td class="n" data-label="EV" data-v="{esc(_ev_value(p))}">{_ev_cell(p)}</td>'
             f'<td data-label="Tier" data-v="{esc(p.get("tier"))}">{_tier_chip(p.get("tier"))}</td></tr>'
         )
     slip_opts = "".join(f'<option value="{k}">{esc(SLIP_LABELS[k])}</option>' for k in SLIP_ORDER)
@@ -1091,18 +1282,20 @@ def render_summary(m: dict) -> str:
         '<th class="n" data-sort="num"><button type="button">Odds</button></th>'
         '<th data-sort="num"><button type="button">Flags</button></th>'
         '<th class="n" data-sort="num"><button type="button">Edge</button></th>'
+        '<th class="n" data-sort="num"><button type="button">EV</button></th>'
         '<th data-sort="text"><button type="button">Tier</button></th></tr>'
     )
     return (
         '<section class="panel" id="summary"><h2>All selections, best first</h2>'
-        "<p>Each row is a match with a selection. More green flags rank first. "
+        "<p>Each row is a match with a selection. More green groups of sources rank first. "
         "Edge only decides between selections with the same support. "
+        "Each row also shows the value test at the real odds. "
         "Select a column name to sort. Select a match to open its card.</p>"
         + controls
         + '<div class="tblwrap"><table class="stack" id="summary-table"><thead>'
         + head
         + "</thead><tbody>"
-        + ("".join(rows) if rows else '<tr><td colspan="7">No selections today.</td></tr>')
+        + ("".join(rows) if rows else '<tr><td colspan="8">No selections today.</td></tr>')
         + "</tbody></table></div></section>"
     )
 
@@ -1141,7 +1334,9 @@ def _gate_rows(rec: dict, P: dict) -> str:
     p_min = _pget(P, "gates.p_min", 0.5)
     strong_min = _pget(P, "gates.strong_min_flags", 3)
     sup_min = _pget(P, "gates.supported_min_applicable", 2)
-    g, o, a = len(p.get("green") or []), len(p.get("opposing") or []), len(p.get("applicable") or [])
+    g, o, a, by_group = flag_counts(p)
+    grp_min = _pget(P, "evidence_groups.strong_min_groups", strong_min)
+    grp_alt = _pget(P, "evidence_groups.strong_alt_min_groups", 2)
     e, pp = p.get("edge"), p.get("p")
 
     def row(label, rule, value, ok):
@@ -1153,14 +1348,26 @@ def _gate_rows(rec: dict, P: dict) -> str:
         row("Veto gap |p − fair|", f"{veto * 100:.0f} points or less", f"{abs(e) * 100:.1f} pts" if _is_num(e) else "—", _is_num(e) and abs(e) <= veto + _ZERO_TOL),
         row("Probability p", f"{p_min * 100:.0f}% or more", pct(pp), _is_num(pp) and pp >= p_min - _ZERO_TOL),
     ]
-    if p.get("tier") == "STRONG":
+    if p.get("tier") == "STRONG" and by_group:
+        rows.append(
+            row(
+                "Groups",
+                f"{grp_min}+ green, or {grp_alt}+ when all agree; 0 against",
+                f"{g} of {a} green, {o} against",
+                o == 0 and (g >= grp_min or (g >= grp_alt and g == a)),
+            )
+        )
+    elif p.get("tier") == "STRONG":
         rows.append(row("Flags", f"{strong_min}+ green, 0 against", f"{g} green, {o} against", g >= strong_min and o == 0))
     else:
-        rows.append(row("Flags", f"all agree, {sup_min}+ rate it", f"{g} of {a} green, {o} against", a >= sup_min and g == a and o == 0))
+        rows.append(row("Groups" if by_group else "Flags", f"all agree, {sup_min}+ rate it", f"{g} of {a} green, {o} against", a >= sup_min and g == a and o == 0))
+    if _is_num(p.get("ev_gate")):
+        ev_min = _pget(P, "gates.ev_min", 0.0)
+        rows.append(row("EV gate", f"{ev_min * 100:.0f}% or more", spct(p["ev_gate"]), p["ev_gate"] >= ev_min - _ZERO_TOL))
     return "".join(rows)
 
 
-def _lambda_block(rec: dict) -> str:
+def _lambda_block(rec: dict, coherent: bool = False) -> str:
     rows = []
     for name, f in (rec.get("families") or {}).items():
         if isinstance(f, dict) and f.get("applicable") and _is_num(f.get("lh")):
@@ -1174,7 +1381,7 @@ def _lambda_block(rec: dict) -> str:
             f'<tr><td><b>Combined</b></td><td class="n"><b>{num(cr["lh"])}</b></td><td class="n"><b>{num(cr["la"])}</b></td>'
             f'<td class="n"><b>{num(cr["lh"] + cr["la"])}</b></td></tr>'
         )
-    scores = top_scorelines(rec)
+    scores = top_scorelines(rec, coherent=coherent)
     sc = ""
     if scores:
         sc = (
@@ -1187,6 +1394,37 @@ def _lambda_block(rec: dict) -> str:
         + "".join(rows)
         + "</tbody></table>"
         + sc
+    )
+
+
+def _correction_fact(p: dict) -> tuple:
+    """How the raw probability became ours: a per-type offset (reference profile)
+    or the logit line of the market class (normative profile)."""
+    rc = p.get("recal")
+    if isinstance(rc, dict) and _is_num(rc.get("a")) and _is_num(rc.get("b")):
+        return (
+            "Recalibration",
+            f'class {esc(CLASS_PLAIN.get(rc.get("cls"), rc.get("cls")))}: a {num(rc["a"], 3)}, b {num(rc["b"], 3)}; '
+            f'raw {pct(p.get("p_raw"))} becomes {pct(p.get("p"))}',
+        )
+    return ("Correction", f'{pts(p.get("offset"), 2)} pts: raw {pct(p.get("p_raw"))} becomes {pct(p.get("p"))}')
+
+
+def _group_rows(rec: dict, P: dict) -> str:
+    p = rec["pick"]
+    gr = p.get("groups")
+    if not isinstance(gr, dict) or not gr:
+        return ""
+    defs = {g.get("name"): g.get("members") or [] for g in (_pget(P, "evidence_groups.groups", None) or [])}
+    rows = "".join(
+        f'<tr><td>{esc(name)}</td><td>{esc(", ".join(defs.get(name, [])) or "—")}</td><td>{_vote_cell(vote)}</td></tr>'
+        for name, vote in gr.items()
+    )
+    return (
+        "<h3>Do the groups of sources agree?</h3>"
+        '<div class="tblwrap"><table><thead><tr><th>Group</th><th>Sources</th><th>Rating</th></tr></thead><tbody>'
+        + rows
+        + "</tbody></table></div>"
     )
 
 
@@ -1207,20 +1445,23 @@ def render_card(m: dict, rec: dict) -> str:
     key = (p.get("rank") or {}).get("key") or []
     keytxt = ", ".join(num(x, 3) if isinstance(x, float) else str(x) for x in key)
     pn = pivot_note(p)
-    kp = "".join(
-        _kpi(val, lbl)
-        for val, lbl in (
-            (num(p.get("odds")), "odds"),
-            (pct(p.get("fair")), "fair probability"),
-            (pct(p.get("p")), "our probability"),
-            (pts(p.get("edge")) + " pts", "edge"),
-            ((pts(p.get("ev")) + "%") if _is_num(p.get("ev")) else "—", "EV, shown only"),
-        )
-    )
+    kp_items = [
+        (num(p.get("odds")), "odds"),
+        (pct(p.get("fair")), "fair probability" + (" (Shin method)" if _is_num(p.get("fair_prop")) else "")),
+    ]
+    if _is_num(p.get("fair_prop")):
+        kp_items.append((pct(p.get("fair_prop")), "fair probability (simple method)"))
+    kp_items += [(pct(p.get("p")), "our probability"), (pts(p.get("edge")) + " pts", "edge")]
+    if _is_num(p.get("c")):
+        kp_items.append((pct(p.get("c")), f"gate probability {_badge('c')}"))
+    kp_items.append((spct(p.get("ev")), f"{_badge('EV')} at our probability"))
+    if _is_num(p.get("ev_gate")):
+        kp_items.append((spct(p.get("ev_gate")), _badge("EV gate")))
+    kp = "".join(_kpi(val, lbl) for val, lbl in kp_items)
     summary = (
         f'<summary><b>#{esc(pos)}</b> {_fx(rec)} {_tier_chip(p.get("tier"))}'
         f'<span class="cell">{esc(p.get("type_key"))} @ {num(p.get("odds"))}</span>'
-        f'{_chip(_flag_text(p), "good" if not p.get("opposing") else "bad", data=True)}{vchip}</summary>'
+        f'{_chip(_flag_text(p), "good" if not flag_counts(p)[1] else "bad", data=True)}{_neg_badge(p)}{vchip}</summary>'
     )
     facts = _facts(
         [
@@ -1228,8 +1469,9 @@ def render_card(m: dict, rec: dict) -> str:
             ("Kick-off", esc(fmt_ko(rec.get("kickoff_utc")))),
             ("SportyBet market", f'<span class="mono cell">{esc(book_txt)}</span> @ {num(book.get("odds", p.get("odds")))}'),
             ("Slips", "".join(_chip(SLIP_LABELS[s], "", data=True) for s in slips if s in SLIP_LABELS) or "none"),
-            ("Rank key (flags, share, priority, edge, probability, data quality)", f'<span class="mono cell">{esc(keytxt)}</span>'),
-            ("Correction", f'{pts(p.get("offset"), 2)} pts: raw {pct(p.get("p_raw"))} becomes {pct(p.get("p"))}'),
+            ("Rank key (support, share, priority, edge, probability, data quality)", f'<span class="mono cell">{esc(keytxt)}</span>'),
+            _correction_fact(p),
+            ("Refund chance (push)", pct(p.get("push"))),
             ("Data quality", f'{num(dq.get("score"), 3)} of 1'),
         ]
     )
@@ -1251,11 +1493,14 @@ def render_card(m: dict, rec: dict) -> str:
         '<th class="n">Gap (points)</th><th>Rating</th><th class="n">Weight</th></tr></thead><tbody>'
         + _family_rows(rec)
         + "</tbody></table></div>"
-        "<h3>Rules</h3>"
+        + _group_rows(rec, P)
+        + "<h3>Rules</h3>"
         '<div class="tblwrap"><table><thead><tr><th>Rule</th><th>Needed</th><th class="n">Value</th><th>Result</th></tr></thead><tbody>'
         + _gate_rows(rec, P)
         + "</tbody></table></div></div><div><h3>Goal rates (lambda)</h3>"
-        '<div class="tblwrap">' + _lambda_block(rec) + "</div>"
+        '<div class="tblwrap">'
+        + _lambda_block(rec, bool((m["method"].get("method") or {}).get("halves_coherent")))
+        + "</div>"
         "<h3>Booking and data</h3>" + facts + dq_tbl + "</div></div></div></details>"
     )
 
@@ -1299,29 +1544,101 @@ def render_calibration(m: dict) -> str:
         )
     offs = meth.get("offsets") or {}
     min_n = _pget(m["P"], "calibration.debias_min_n", 15)
+    has_offsets = any(_is_num((v or {}).get("offset")) for v in offs.values())
     orows = []
     for k, v in sorted(offs.items()):
         ok = v.get("selectable")
+        corr = f'<td class="n">{pts(v.get("offset"), 2) if ok else chr(0x2014)}</td>' if has_offsets else ""
         orows.append(
-            f'<tr><td>{esc(k)}</td><td class="n">{pts(v.get("offset"), 2) if ok else chr(0x2014)}</td>'
+            f'<tr><td>{esc(k)}</td>{corr}'
             f'<td class="n">{esc(v.get("n"))}</td><td>{"used" if ok else "too few matches, never selected"}</td></tr>'
         )
+    recal = render_recalibration(meth)
+    if has_offsets:
+        tail = (
+            f"<details><summary><b>Corrections for {len(offs)} market types</b></summary>"
+            "<p>A correction is the average of the model probability minus the fair probability for 1 market type today. "
+            "A plus sign means the model was too high. ORACLE removes it from each probability of that type. "
+            f"A type with fewer than {min_n} matches is never selected.</p>"
+            '<div class="tblwrap"><table><thead><tr><th>Market type</th><th class="n">Correction (points)</th><th class="n">Matches</th><th>Status</th></tr></thead><tbody>'
+            + "".join(orows)
+            + "</tbody></table></div></details>"
+        )
+        lead = "A correction for each market type removes the rest."
+    else:
+        tail = (
+            f"<details><summary><b>Matches for {len(offs)} market types</b></summary>"
+            f"<p>A type with fewer than {min_n} matches is never selected.</p>"
+            '<div class="tblwrap"><table><thead><tr><th>Market type</th><th class="n">Matches</th><th>Status</th></tr></thead><tbody>'
+            + "".join(orows)
+            + "</tbody></table></div></details>"
+            if offs
+            else ""
+        )
+        lead = "A line for each kind of market removes the rest." if recal else ""
     return (
         '<section class="panel" id="calibration"><h2>Calibration</h2>'
         "<p>All families use the same model, so they share its errors. "
         f"{len(rows)} settings for the whole day remove most of these errors. "
-        "A correction for each market type removes the rest.</p>"
+        f"{lead}</p>"
         '<div class="tblwrap"><table><thead><tr><th>Dial</th><th class="n">Value</th><th>Meaning</th></tr></thead><tbody>'
         + grows
         + "</tbody></table></div>"
         + means
-        + f"<details><summary><b>Corrections for {len(offs)} market types</b></summary>"
-        "<p>A correction is the average of the model probability minus the fair probability for 1 market type today. "
-        "A plus sign means the model was too high. ORACLE removes it from each probability of that type. "
-        f"A type with fewer than {min_n} matches is never selected.</p>"
-        '<div class="tblwrap"><table><thead><tr><th>Market type</th><th class="n">Correction (points)</th><th class="n">Matches</th><th>Status</th></tr></thead><tbody>'
-        + "".join(orows)
-        + "</tbody></table></div></details></section>"
+        + recal
+        + tail
+        + "</section>"
+    )
+
+
+CLASS_PLAIN = {"R": "results and handicaps", "G": "goals", "H": "halves", "C": "corners"}
+SOURCE_PLAIN = {
+    "slate": "fitted on today's matches",
+    "outcomes": "learned from settled bets",
+    "identity": "no change (too few matches)",
+    "default": "default (not learned yet)",
+}
+
+
+def render_recalibration(meth: dict) -> str:
+    """[§16.4, §16.6, §16.9] The recalibration line of each market class, the
+    gate weights (alpha, beta) and the stamp of the learned state file."""
+    rc = meth.get("recalibration")
+    if not isinstance(rc, dict) or not rc:
+        return ""
+    rows = []
+    for k in sorted(rc):
+        v = rc[k] if isinstance(rc[k], dict) else {}
+        rows.append(
+            f'<tr><td>{esc(k)}<div class="mut cell">{esc(CLASS_PLAIN.get(k, ""))}</div></td>'
+            f'<td class="n">{num(v.get("a"), 3)}</td><td class="n">{num(v.get("b"), 3)}</td>'
+            f'<td>{esc(SOURCE_PLAIN.get(v.get("source"), v.get("source")))}</td><td class="n">{esc(v.get("n"))}</td></tr>'
+        )
+    bt = meth.get("benter") if isinstance(meth.get("benter"), dict) else {}
+    sha = meth.get("method_state_sha256")
+    facts = []
+    if bt:
+        facts.append(
+            (
+                "Gate weights",
+                f'alpha {num(bt.get("alpha"), 2)}, beta {num(bt.get("beta"), 2)}: {esc(SOURCE_PLAIN.get(bt.get("source"), bt.get("source")))}, {esc(bt.get("n"))} matches',
+            )
+        )
+    facts.append(
+        (
+            "Learned state file",
+            f'<span class="mono cell">{esc(str(sha)[:16])}</span>' if sha else "not learned yet",
+        )
+    )
+    return (
+        "<h3>Recalibration for each kind of market</h3>"
+        "<p>For each kind of market, ORACLE moves every probability along a line with 2 numbers. "
+        f"The line makes no change when {_badge('a')} is 0 and {_badge('b')} is 1. "
+        "The state file holds what ORACLE learned from settled matches.</p>"
+        f'<div class="tblwrap"><table><thead><tr><th>Kind</th><th class="n">{_badge("a")}</th><th class="n">{_badge("b")}</th><th>Source</th><th class="n">Matches</th></tr></thead><tbody>'
+        + "".join(rows)
+        + "</tbody></table></div>"
+        + _facts(facts)
     )
 
 
@@ -1377,10 +1694,11 @@ def render_pivots(m: dict) -> str:
 def _closest_cell(cc: dict) -> str:
     if not cc:
         return '<span class="mut cell">no market could be scored</span>'
-    g, a, o = len(cc.get("green") or []), len(cc.get("applicable") or []), len(cc.get("opposing") or [])
+    g, o, a, by_group = flag_counts(cc)
+    unit = "groups green" if by_group else "green"
     return (
         f'{esc(cc.get("type_key"))} @ {num(cc.get("odds"))}'
-        f'<div class="mut cell">p {pct(cc.get("p"))}, fair {pct(cc.get("fair"))}, edge {pts(cc.get("edge"))} pts, {g}/{a} green, {o} against</div>'
+        f'<div class="mut cell">p {pct(cc.get("p"))}, fair {pct(cc.get("fair"))}, edge {pts(cc.get("edge"))} pts, {g}/{a} {unit}, {o} against</div>'
     )
 
 
@@ -1670,7 +1988,7 @@ def run(data: dict, date: str, src: str, out: str, opts: dict, repo_root=None):
             "pickRowsMatchPicks": doc.count('class="pick-row"') == n_picks,
             "pickCardsMatchPicks": doc.count('class="pick-card"') == n_picks,
             "codeRowsMatchSlips": doc.count("<tr data-slip=") == len(SLIP_ORDER),
-            "summaryHasSevenColumns": len(re.findall(r"<th[^>]*data-sort=", doc)) == 7,
+            "summaryHasEightColumns": len(re.findall(r"<th[^>]*data-sort=", doc)) == 8,
             "noPlaceholders": not _PLACEHOLDERS.search(text),
             "boardUnderCeiling": model["board_count"] <= model["ceiling"],
             "everyFixtureOnce": len({r["eventId"] for r in model["picks"]}) == n_picks,
