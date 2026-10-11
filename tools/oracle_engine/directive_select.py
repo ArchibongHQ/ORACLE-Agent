@@ -1,662 +1,621 @@
-"""[2026-10-08 WS5] The DIRECTIVE selection policy (plan §2 G1-G7 + §8 board rules).
+"""[2026-10-09 W2] Directive selection mode = the ORACLE method (green-flag-first).
 
-D7 ("pattern-first"): ``c`` (the F1-F10 family tally) LEADS, and within a
-``c``-tier p_ship, edge, odds and DQ are mere tiebreakers — the legacy
-``EV_ship * (1 + 0.05C' - 0.05X')`` key is retired here because it only
-multiplies a *tie* by the tally while an EV-rich leg with 3 families could
-still outrank a 5-family one. Senior men's fixtures get ``+SENIOR_PRIORITY_BOOST``
-in the key ONLY — never in a gate (plan §8 D7).
+Plain English: for every fixture ORACLE picks the market that the MOST
+independent data families (season table, last-5 matches, real xG, head-to-head,
+league points, rest/availability) rate above the bookmaker's fair price. Value
+(edge) is only a filter; Under / BTTS-No / "X or Over - No" never ship and
+re-route to the Asian Handicap ladder; every fixture without a pick gets a
+stated reason plus the market that came closest.
 
-``ORACLE_SELECTION_MODE=legacy`` does NOT come through this module: ``run.py``
-dispatches to ``selection.select_board`` for that, and the legacy board stays
-byte-for-byte (plan §6 criterion 7). This module is default-mode code.
+Normative source: ``docs/method/ORACLE_METHOD.md`` (METHOD_VERSION in
+``contract/method_params.json``). This module implements §2 eligibility, §7
+flags/gates, §8 restricted markets + AH pivot + NO BET reasons, §9 ranking and
+caps, §10 slip pools and the §12 output record. The arithmetic lives in
+``source_families`` (§3), ``market_scorer`` (§4-§5) and ``slate_calibration``
+(§6).
 
-Board shape (§8):
-  * one pick per analysed fixture, best candidate by the pattern key;
-  * NO BET enum + ``closest_candidate.why_rejected`` for every fixture with no
-    pick (``no_bet`` list on the result — plan WS6 renders it);
-  * no league-family cap (removed D6), ceiling ``CEILING`` = 39 never padded;
-  * opposite-side ties -> keep the side with >= 2 more families, else NO BET
-    ``CONFLICTING_SIGNALS``; §8 near-tie tolerances -> ``CONFLICTING_SIGNALS``;
-  * Under legs never ship (hard rule; they are pivoted upstream in
-    ``candidates.build_fixture`` via ``pivot.py`` — D2).
+Two profiles:
+  * ``normative`` (default) - the method as specified;
+  * ``reference`` - the §13.1 overrides (``reference_profile`` in the params)
+    that reproduce ``docs/evidence/directive/2026-10-09/session_outputs/
+    myindep.json`` exactly (test_reproduce_20261009.py).
 
-Stake is half-Kelly capped at 5% of bankroll (plan §4.1 amendments: the legacy
-S6 bands — banker 0.5%, pivot 0.25%, value quarter-Kelly capped 2% — are a
-legacy-mode policy only). Confidence, union gate and the senior marker reuse
-the §2 constants from ``directive.py``.
+The 2026-10-07 attempt (G1-G7 vs vig-included 1/odds, F1-F10 tally with the
+0.60 absolute support threshold, the market-anchored SHRINK, PIVOT_LINES
++-0.5/+-1, CONFLICTING_SIGNALS) is retired from directive mode: none of it is
+read here. ``ORACLE_SELECTION_MODE=legacy`` never reaches this module.
 """
 from __future__ import annotations
 
 import math
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable
 
-from . import claims
-from .directive import (AGREEMENT_MAX_GAP, DQ_MIN, EDGE_MIN, EV_MIN_EXCLUSIVE,
-                        KELLY_CAP, KELLY_MULTIPLIER, MIN_FAMILIES, MIN_FAMILY_MARGIN,
-                        ODDS_MIN_EXCLUSIVE, TIE_DQ, TIE_EDGE, TIE_ODDS, TIE_P,
-                        UNION_OVER_MIN_P, UNION_SIDE_MIN_P)
-from .evidence import contradiction_veto
-from .gates_policy import KICKOFF_HARD_BUFFER_MINUTES, is_under_goals, minutes_to_kickoff
-from .selection import _contract_row, side_of
+from . import market_scorer as MS
+from . import slate_calibration as SC
+from . import source_families as SF
+from .directive import KELLY_CAP, KELLY_MULTIPLIER, METHOD_PARAMS, METHOD_VERSION
 from .staking import push_aware_kelly
 
-CEILING = 39                 # a CEILING, never a quota (rule 1 / D7)
+_P = METHOD_PARAMS
+_G = _P["gates"]
+_FL = _P["flags"]
+_CAPS = _P["caps"]
+_REF = _P["reference_profile"]
 
-#: [2026-10-08 WS5] D7: senior men's fixtures rank ``c + 2`` (rank only).
-SENIOR_PRIORITY_BOOST = 2
+PROFILES = ("normative", "reference")
+CEILING = _CAPS["max_picks"]          # a CEILING, never a quota (D12)
 
-#: D7 amendment: the legacy ``_WOMEN_YOUTH`` marker (report.py) plus the
-#: youth-band spellings the feed uses for U18-U23 / "Under NN" leagues.
-_NON_SENIOR_RES = re.compile(
-    r"\b(women'?s?|ladies|female|girls|youth|juniors?|academy|reserves?"
-    r"|u1[89]|u2[0-3]|under\s?\d{1,2})\b", re.IGNORECASE)
+#: §8.3 - exactly five reasons, in priority order.
+NO_BET_REASONS = ("BETTING_CLOSED", "INSUFFICIENT_DATA", "RESTRICTED_NO_PIVOT",
+                  "DATA_DISAGREEMENT", "NO_MARKET_PASSES")
 
-#: G2-G7 only — the trigger for the D2 pivot deliberately ignores the Under
-#: ban (an Under leg is exactly what can trigger it).
-_TRIGGER_GATES = ("G2", "G3", "G4", "G5", "G6", "G7")
+#: §13.4f - the 2026-10-07 reason names mapped onto the five normative ones.
+LEGACY_REASON_MAP = {"NO_MARKET_PASSED_GATES": "NO_MARKET_PASSES", "ODDS_TOO_LOW": "NO_MARKET_PASSES",
+                     "NO_POSITIVE_EV": "NO_MARKET_PASSES", "CONFLICTING_SIGNALS": "NO_MARKET_PASSES",
+                     "INSUFFICIENT_DATA": "INSUFFICIENT_DATA", "BETTING_CLOSED": "BETTING_CLOSED"}
 
-#: Opposite sides of one market line (the §8 conflict rule). Draw is not a
-#: side with an opposite in a two-way sense — dc_1x/dc_x2 carry home/away.
-_OPPOSITES = (("home", "away"), ("over", "under"), ("yes", "no"))
+#: Reference-profile goal-rich test (§13.2 #6): substring tokens on norm(league),
+#: copied from myindep.py's GOALRICH list. Not in the params file because the
+#: normative method never matches names; used ONLY under ``profile="reference"``
+#: and it does not affect the picks.
+REFERENCE_GOALRICH_TOKENS = ("eerste divisie", "eliteserien", "obos", "ligue 2", "bundesliga", "eredivisie",
+                             "challenge league", "super league", "pro league", "a league", "mls", "besta",
+                             "singapore", "malaysia", "new zealand")
 
-#: The §2 NO BET enum (plan WS5 table). Any new failure must be added here.
-NO_BET_REASONS = ("NO_MARKET_PASSED_GATES", "ODDS_TOO_LOW", "NO_POSITIVE_EV",
-                  "INSUFFICIENT_DATA", "CONFLICTING_SIGNALS", "BETTING_CLOSED")
+_RESTRICTED_RULES = [(re.compile(r["category_pattern"], re.I), re.compile(r["side_pattern"], re.I), r["id"])
+                     for r in _P["restricted"]["markets"]]
+
+#: Method market id -> contract market type (contract/market_types.json).
+#: AH rungs and Goal Bounds bookings are resolved in ``contract_market_type``.
+CONTRACT_TYPE = {
+    "ou_o15": "over15", "ou_o2": "over20", "ou_o25": "over25", "ou_o3": "over30", "ou_o35": "over35",
+    "orh25": "home_or_over25", "ora25": "away_or_over25",
+    "weh_h": "home_either_half", "weh_a": "away_either_half", "bhu15_no": "bh_under15_no",
+    "dnb_h": "dnb_home", "dnb_a": "dnb_away", "x12_h": "match_result", "x12_d": "match_result_draw",
+    "dc_1x": "dc_1x", "dc_x2": "dc_x2", "dc_12": "dc_12",
+    "sh_d": "sh_draw", "shdc_12": "sh_dc_12", "shdc_1x": "sh_dc_1x", "shdc_x2": "sh_dc_x2",
+    "tth_o05": "team_home_over05", "tth_o15": "team_home_over15",
+    "tta_o05": "team_away_over05", "tta_o15": "team_away_over15",
+    "tth_o25": "team_home_over25", "tth_o35": "team_home_over35",
+    "tta_o25": "team_away_over25", "tta_o35": "team_away_over35",
+    "cor75": "corners_over_7_5",
+}
+_GB_TYPE = {("Goal Bounds", "3-5+"): "gb_match_3_5", ("Goal Bounds", "2-5+"): "gb_match_2_5",
+            ("Goal Bounds - Home", "1-3+"): "gb_home_1_3", ("Goal Bounds - Away", "1-3+"): "gb_away_1_3"}
 
 
-def _num(v: Any) -> float | None:
-    if v is None or isinstance(v, bool):
-        return None
+# ── small helpers ────────────────────────────────────────────────────────────
+def is_restricted(cat: str, side: str) -> bool:
+    """§8.1: ANY params rule matches (category AND side patterns)."""
+    return any(cp.search(cat or "") and sp.search(side or "") for cp, sp, _ in _RESTRICTED_RULES)
+
+
+def _parse_utc(s: Any) -> datetime | None:
     try:
-        f = float(v)
+        d = datetime.fromisoformat(str(s).replace("Z", "+00:00"))
     except (TypeError, ValueError):
         return None
-    return f if math.isfinite(f) else None
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
 
 
-def _dq_norm(v: Any) -> float:
-    """DQ as 0..1. The engine stamps DQ on the 0-100 scale (``data_quality_score``),
-    the directive gates read 0..1 (DQ_MIN = 0.70); values <= 1.5 are already
-    normalised (hand-built tests), everything else is divided by 100."""
-    f = _num(v)
-    if f is None:
-        return 0.0                     # absent DQ fails G6 (fail-closed)
-    return f / 100.0 if f > 1.5 else f
-
-
-def _implied(odds: float | None) -> float | None:
-    """G3/G4 reference: ``1/odds``, vig INCLUDED (plan §2 — not the de-vigged fair)."""
-    if odds is None or odds <= 1.0:
-        return None
-    return 1.0 / odds
-
-
-def _p_push(cand: dict) -> float:
-    pp = _num(cand.get("p_push")) or 0.0
-    return min(1.0, max(0.0, pp))
-
-
-def _push_aware_ev(cand: dict) -> float | None:
-    """``(1 - p_push) * (p_ship*odds - 1)`` — recomputed from the canonical
-    contract fields, never trusted from a payload key (same rule as §4.7)."""
-    p, odds = _num(cand.get("p_ship")), _num(cand.get("odds"))
-    if p is None or odds is None:
-        return None
-    return (1.0 - _p_push(cand)) * (p * odds - 1.0)
-
-
-def edge_vs_implied(cand: dict) -> float | None:
-    """G3 edge: ``p_ship - 1/odds`` (both the gate and the pattern key use this
-    basis — deliberately NOT ``p_ship - q_fair``, which is the legacy S1 edge)."""
-    p, imp = _num(cand.get("p_ship")), _implied(_num(cand.get("odds")))
-    if p is None or imp is None:
-        return None
-    return p - imp
-
-
-# --- D7 senior marker -----------------------------------------------------------
-def is_senior_mens(league: Any = None, home: Any = None, away: Any = None) -> bool:
-    """D7: NO boost for women's / youth fixtures — every string checked, so a
-    "Women's Super League" league name AND an "U21" team name both disqualify."""
-    return not any(_NON_SENIOR_RES.search(str(s)) for s in (league, home, away) if s)
-
-
-def senior_mens_boost(cand: dict) -> int:
-    fx = cand.get("fixture") or {}
-    return SENIOR_PRIORITY_BOOST if is_senior_mens(
-        cand.get("league") or fx.get("league"),
-        cand.get("home") or fx.get("home"),
-        cand.get("away") or fx.get("away")) else 0
-
-
-# --- G1-G7 (plan §2) -------------------------------------------------------------
-GATE_ORDER = ("G1", "G2", "G3", "G4", "G5", "G6", "G7")
-
-GATE_TEXT = {
-    "G1": "market exists (id, partner fair, usable odds)",
-    "G2": f"odds > {ODDS_MIN_EXCLUSIVE} (exclusive)",
-    "G3": f"edge p - 1/odds >= {EDGE_MIN}",
-    "G4": f"push-aware EV > {EV_MIN_EXCLUSIVE} (exclusive)",
-    "G5": f">= {MIN_FAMILIES} independent families vote +1 (F7 tie-breaker cannot be one of the required three)",
-    "G6": f"data quality >= {DQ_MIN}",
-    "G7": "no equal-or-stronger contradiction (C' - X' >= 2)",
-}
-
-
-def _f7_voted_plus1(cand: dict) -> bool:
-    """Did F7 (H2H) cast a +1 vote on THIS leg's tally? Directive P5: F7 is a
-    tiebreaker, so G5 needs ``c - [F7] >= 2`` — the required three can never be
-    padded by H2H alone (plan §2 G5, §7 S7)."""
-    for r in (cand.get("tally") or {}).get("families") or []:
-        if str(r.get("family")) == "F7":
-            return r.get("vote") == 1
-    return False
-
-
-def gate_candidate(cand: dict) -> dict:
-    """Evaluate G1-G7 for one candidate -> ``{"G1": {"ok": bool, "detail": str|None}, ...}``.
-
-    Pure and clock-free: the kickoff / Under-ban / uncomputable / unsettleable
-    hard rules live in ``hard_rule_reason`` (they are NOT part of G1-G7 — plan
-    §2 lists the four hard rules separately from the seven gates)."""
-    odds = _num(cand.get("odds"))
-    q = _num(cand.get("q_fair"))
-    p = _num(cand.get("p_ship"))
-    c = int(cand.get("c") or 0)
-    x = int(cand.get("x") or 0)
-    dq = _dq_norm(cand.get("dqs"))
-    imp = _implied(odds)
-    edge = None if (p is None or imp is None) else p - imp
-    ev = _push_aware_ev(cand)
-    f7 = _f7_voted_plus1(cand)
-
-    g: dict[str, dict] = {}
-    ok1 = bool(cand.get("market_id")) and odds is not None and odds > 1.0 \
-        and q is not None and 0.0 < q < 1.0
-    g["G1"] = {"ok": ok1,
-               "detail": None if ok1 else
-               f"market_id={cand.get('market_id')!r} odds={odds} q_fair={q}"}
-    ok2 = odds is not None and odds > ODDS_MIN_EXCLUSIVE
-    g["G2"] = {"ok": ok2, "detail": None if ok2 else f"odds {odds} <= {ODDS_MIN_EXCLUSIVE}"}
-    ok3 = edge is not None and edge >= EDGE_MIN
-    g["G3"] = {"ok": ok3, "detail": None if ok3 else
-               f"edge {(edge if edge is not None else float('nan')):+.4f} < {EDGE_MIN} "
-               f"vs implied {imp if imp is not None else 'n/a'}"}
-    ok4 = ev is not None and ev > EV_MIN_EXCLUSIVE
-    g["G4"] = {"ok": ok4, "detail": None if ok4 else
-               f"EV {(ev if ev is not None else float('nan')):+.4f} <= {EV_MIN_EXCLUSIVE} (push-aware)"}
-    # G5 amended (§7 S7): BOTH bars — at least MIN_FAMILIES votes in total AND
-    # at least 2 of them from outside F7, so H2H can vote but can never BE one
-    # of the required three (c=2 with an F7 vote must still fail).
-    ok5 = c >= MIN_FAMILIES and (c - f7) >= 2
-    g["G5"] = {"ok": ok5, "detail": None if ok5 else
-               f"C'={c}{' minus F7' if f7 else ''} needs >= {MIN_FAMILIES} families "
-               f"and >= 2 non-F7 votes"}
-    ok6 = dq >= DQ_MIN
-    g["G6"] = {"ok": ok6, "detail": None if ok6 else f"DQ {dq:.2f} < {DQ_MIN}"}
-    ok7 = not contradiction_veto(c, x)
-    g["G7"] = {"ok": ok7, "detail": None if ok7 else f"C'={c} X'={x}: contradiction >= support"}
-    return g
-
-
-def passes_all_gates(gates: dict) -> bool:
-    return all(gates[k]["ok"] for k in GATE_ORDER if k in gates)
-
-
-def hard_rule_reason(cand: dict, *, now: datetime | None = None) -> str | None:
-    """The four hard rules that stop a pick (D6, plan §2 WS5) — everything else
-    is a *risk*, never a veto. Checked per candidate; the fixture-level mirror
-    (banned / no book / already started) lives in ``select_board``."""
-    if is_under_goals(cand.get("market_type")) or bool(cand.get("is_under")):
-        return "under_never_ships: an Under never ships as itself (AH pivot owns it)"
-    if (cand.get("tally") or {}).get("uncomputable"):
-        return claims.UNCOMPUTABLE_SIGNALS
-    if claims.settle_gate_reason(cand.get("market_type")):
-        return claims.UNSETTLEABLE_MARKET
-    if now is not None:
-        m = minutes_to_kickoff(cand.get("kickoff_utc"), now)
-        if m is None:
-            return (f"betting_closed: kickoff unparseable "
-                    f"({KICKOFF_HARD_BUFFER_MINUTES}-min buffer unverifiable)")
-        if m <= 0:
-            return "betting_closed: kickoff passed"
-        if m < KICKOFF_HARD_BUFFER_MINUTES:
-            return (f"betting_closed: kickoff inside {KICKOFF_HARD_BUFFER_MINUTES}-min "
-                    f"hard buffer ({m:.0f} min)")
-    return None
-
-
-# --- union rule (§5 D4) -----------------------------------------------------------
-def union_gate(cand: dict) -> tuple[bool, str | None]:
-    """D4 for ``(home|away)_or_over25``: ``p_side >= 0.60 AND p_O2.5 >= 0.62 AND
-    p_side > p_other`` — all three from the model 1X2/O2.5 the fixture stamped
-    (``cand["probs"]``). Non-union legs pass untouched."""
-    mt = str(cand.get("market_type") or "")
-    if not mt.endswith("_or_over25"):
-        return True, None
-    side = side_of(cand)
-    probs = cand.get("probs") or {}
-    if side not in ("home", "away"):
-        return False, "union gate: side unresolved"
-    p_side = _num(probs.get(side))
-    p_other = _num(probs.get("away" if side == "home" else "home"))
-    p_over = _num(probs.get("over25"))
-    if p_side is None or p_other is None or p_over is None:
-        return False, "union gate: fixture P(team)/P(other)/P(O2.5) missing"
-    if p_side < UNION_SIDE_MIN_P:
-        return False, f"union: P({side}) {p_side:.3f} < {UNION_SIDE_MIN_P}"
-    if p_over < UNION_OVER_MIN_P:
-        return False, f"union: P(O2.5) {p_over:.3f} < {UNION_OVER_MIN_P}"
-    if p_side <= p_other:
-        return False, f"union: P({side}) {p_side:.3f} <= P(other) {p_other:.3f}"
-    return True, None
-
-
-# --- D7 pattern-first key + §8 ties -----------------------------------------------
-def pattern_key(cand: dict, *, boost: int | None = None) -> tuple:
-    """``(-(c + boost), -p_ship, -edge, -odds, -dq)`` (plan §8 D7) — smaller sorts
-    first (``sorted`` ascending). ``boost`` defaults to the senior-men's D7
-    boost; pass 0 to compare raw-tally ranks (e.g. the D2 trigger)."""
-    b = senior_mens_boost(cand) if boost is None else boost
-    edge = edge_vs_implied(cand)
-    return (-(int(cand.get("c") or 0) + b),
-            -(_num(cand.get("p_ship")) or 0.0),
-            -(edge if edge is not None else -math.inf),
-            -(_num(cand.get("odds")) or 0.0),
-            -_dq_norm(cand.get("dqs")))
-
-
-def tied(a: dict, b: dict) -> bool:
-    """§8 tie: same C' AND every field within tolerance — the fixture has no
-    defensible single pick, so it becomes NO BET CONFLICTING_SIGNALS."""
-    if int(a.get("c") or 0) != int(b.get("c") or 0):
-        return False
-    pa, pb = _num(a.get("p_ship")) or 0.0, _num(b.get("p_ship")) or 0.0
-    ea, eb = edge_vs_implied(a), edge_vs_implied(b)
-    ea = ea if ea is not None else 0.0
-    eb = eb if eb is not None else 0.0
-    oa, ob = _num(a.get("odds")) or 0.0, _num(b.get("odds")) or 0.0
-    da, db = _dq_norm(a.get("dqs")), _dq_norm(b.get("dqs"))
-    return (abs(pa - pb) <= TIE_P and abs(ea - eb) <= TIE_EDGE
-            and abs(oa - ob) <= TIE_ODDS and abs(da - db) <= TIE_DQ)
-
-
-def _line_key(cand: dict) -> tuple:
-    return (str(cand.get("fixture_id")), str(cand.get("market_id")),
-            str(cand.get("specifier")))
-
-
-def opposite_side_pair(a: dict, b: dict) -> bool:
-    """Two passing legs on opposite sides of the SAME market line (§8 conflict
-    rule): same fixture + market id + specifier, complementary ``side``."""
-    if _line_key(a) != _line_key(b):
-        return False
-    sa, sb = side_of(a), side_of(b)
-    return any((sa, sb) == pair or (sb, sa) == pair for pair in _OPPOSITES)
-
-
-# --- §10 shared helpers (WS6 reads these too) -------------------------------------
-def confidence_of(cand: dict) -> float:
-    """``0.5*p_ship + 0.3*min(1, c/6) + 0.2*dq`` (plan §6/§10) clamped to [0, 1]."""
-    p = min(1.0, max(0.0, _num(cand.get("p_ship")) or 0.0))
-    c = min(1.0, max(0.0, float(int(cand.get("c") or 0)) / 6.0))
-    dq = min(1.0, max(0.0, _dq_norm(cand.get("dqs"))))
-    return min(1.0, max(0.0, 0.5 * p + 0.3 * c + 0.2 * dq))
-
-
-def stake_pct_of(cand: dict) -> float:
-    """Directive stake, PERCENT of bankroll: ``100 * min(KELLY_MULTIPLIER *
-    kelly, KELLY_CAP)`` — half-Kelly, hard 5% cap (plan §4.1 amendments). The
-    push-aware Kelly is ``staking.push_aware_kelly`` (a push refunds, so
-    ``p_win`` here is the UNCONDITIONAL ``p_ship * (1 - p_push)``)."""
-    odds = _num(cand.get("odds"))
-    p = _num(cand.get("p_ship")) or 0.0
-    pp = _p_push(cand)
-    if odds is None:
-        return 0.0
-    kelly = push_aware_kelly(p * (1.0 - pp), pp, odds)
-    return 100.0 * min(KELLY_MULTIPLIER * kelly, KELLY_CAP)
-
-
-def kelly_fraction_of(cand: dict) -> float:
-    """The FULL push-aware Kelly fraction (§10 ``pick.kelly_fraction``)."""
-    odds = _num(cand.get("odds"))
-    p = _num(cand.get("p_ship")) or 0.0
-    pp = _p_push(cand)
-    return 0.0 if odds is None else push_aware_kelly(p * (1.0 - pp), pp, odds)
-
-
-def track_of(cand: dict) -> str:
-    """The row's ``track`` label ONLY (the schema enum is value|banker|supported
-    and report.py keys on it). In directive mode the Value/Banker *bands* are
-    retired (D6) — this is the §10 presentation label: short odds + high p reads
-    "banker", everything else "value". Never gates, never stakes."""
-    return ("banker" if (_num(cand.get("odds")) or math.inf) <= 1.45
-            and (_num(cand.get("p_ship")) or 0.0) >= 0.78 else "value")
-
-
-# --- why rejected / NO BET ---------------------------------------------------------
-def why_rejected(cand: dict, gates: dict | None = None) -> str:
-    """Plain-English first failure in G1..G7 order with the actual numbers."""
-    g = gates if gates is not None else gate_candidate(cand)
-    for k in GATE_ORDER:
-        if not g[k]["ok"]:
-            return f"{k} failed: {g[k]['detail']} ({GATE_TEXT[k]})"
-    if is_under_goals(cand.get("market_type")) or bool(cand.get("is_under")):
-        return "Under never ships as itself (AH pivot owns it)"
-    return "passed G1-G7 but lost the fixture to a higher-ranked leg"
-
-
-def _rank_all(cands: Iterable[dict]) -> list[dict]:
-    return sorted(cands, key=lambda c: (pattern_key(c), str(c.get("market_type"))))
-
-
-def closest_candidate(cands: Iterable[dict]) -> dict | None:
-    """The fixture's closest candidate: best by the pattern key *ignoring the
-    value gates* (G2/G3/G4) — i.e. rank everything that survives the non-value
-    gates G1/G5/G6/G7 first, falling back to the whole pool."""
-    cl = list(cands)
-    if not cl:
-        return None
-    non_value = [c for c in cl
-                 if all(gate_candidate(c)[k]["ok"] for k in ("G1", "G5", "G6", "G7"))]
-    return _rank_all(non_value or cl)[0]
-
-
-def _no_bet_from_gates(cand: dict | None) -> tuple[str, str, dict]:
-    """(enum, detail, closest_candidate) for a fixture with candidates but no
-    passing pick. Enum mapping follows the plan's NO BET table: G2 alone ->
-    ODDS_TOO_LOW; G3 or G4 -> NO_POSITIVE_EV; G7 (or an agreement break) ->
-    CONFLICTING_SIGNALS; G6 -> INSUFFICIENT_DATA; anything else ->
-    NO_MARKET_PASSED_GATES."""
-    if cand is None:
-        return ("NO_MARKET_PASSED_GATES", "no priced market on this fixture",
-                {"market": None, "why_rejected": "no priced market"})
-    g = gate_candidate(cand)
-    failed = [k for k in GATE_ORDER if not g[k]["ok"]]
-    detail = "; ".join(g[k]["detail"] or GATE_TEXT[k] for k in failed)
-    label = str(cand.get("label") or cand.get("market_type"))
-    closest = {"market": label, "why_rejected": why_rejected(cand, g)}
-    if not failed:
-        # Gates passed yet nothing shipped: agreement break (§4.7 D1) or the
-        # G7-level conflict/tie handled by the caller — report what we know.
-        if cand.get("agreement_ok") is False:
-            return ("CONFLICTING_SIGNALS",
-                    f"model/empirical agreement break: |p_model - p_empirical| > {AGREEMENT_MAX_GAP}",
-                    closest)
-        return ("NO_MARKET_PASSED_GATES", "gates passed but the fixture was not crowned", closest)
-    if failed == ["G2"]:
-        return ("ODDS_TOO_LOW", detail, closest)
-    if "G3" in failed or "G4" in failed:
-        return ("NO_POSITIVE_EV", detail, closest)
-    if failed == ["G7"]:
-        return ("CONFLICTING_SIGNALS", detail, closest)
-    if failed == ["G6"]:
-        return ("INSUFFICIENT_DATA", detail, closest)
-    return ("NO_MARKET_PASSED_GATES", detail, closest)
-
-
-# --- per-fixture judging ------------------------------------------------------------
-def _no_bet_entry(fid: str, fx: dict, enum: str, detail: str,
-                  closest: dict | None = None, *, reserve: dict | None = None) -> dict:
-    home, away = fx.get("home"), fx.get("away")
-    e = {"fixture_id": fid,
-         "fixture": f"{home} v {away}" if home and away else str(fid),
-         "kickoff_utc": fx.get("kickoffUtc") or fx.get("kickoff_utc"),
-         "league": fx.get("league"),
-         "reason": enum, "detail": detail,
-         "closest_candidate": closest or {"market": None, "why_rejected": detail}}
-    if reserve is not None:
-        e["reserve"] = reserve          # board-ceiling case: pick shown as reserve
-    return e
-
-
-def _judge_fixture(fid: str, fx: dict, cands: list[dict], *, now: datetime) -> dict:
-    """-> ``{"pick": dict|None, "no_bet": entry|None, "census": {...}}`` after the
-    fixture pre-gates (D6), the four hard rules, the union gate, G1-G7, the §8
-    opposite-side conflict and the §8 tie rule."""
-    census: dict[str, int] = {}
-    status = str(fx.get("status") or "ANALYZED")
-
-    if status == "BANNED":
-        return {"pick": None, "no_bet": _no_bet_entry(
-            fid, fx, "BETTING_CLOSED", "banned by owner (bannedEventIds)",
-            {"market": None, "why_rejected": "fixture banned by owner; never booked"}),
-            "supported": None, "census": census}
-    # fixture pre-gates — plan §11: NO BET lines, never silent skips.
-    if status == "SKIPPED_STARTED":
-        d = "betting closed: kickoff within 10 min or already started"
-        return {"pick": None, "no_bet": _no_bet_entry(
-            fid, fx, "BETTING_CLOSED", d, {"market": None, "why_rejected": d}),
-            "supported": None, "census": census}
-    if status in ("INSUFFICIENT_DATA", "NO_GRANULAR"):
-        d = ("no bookmaker markets scraped (feed empty)" if status == "INSUFFICIENT_DATA"
-             else "no granular goals data in feed (thin-data fixture analysed but unpriceable)")
-        return {"pick": None, "no_bet": _no_bet_entry(
-            fid, fx, "INSUFFICIENT_DATA", d, {"market": None, "why_rejected": d}),
-            "supported": None, "census": census}
-    ko = fx.get("kickoffUtc") or fx.get("kickoff_utc")
-    if ko is not None:
-        m = minutes_to_kickoff(ko, now)
-        if m is None or m < KICKOFF_HARD_BUFFER_MINUTES:
-            d = ("betting closed: kickoff unparseable (10-min buffer unverifiable)" if m is None
-                 else "betting closed: kickoff within 10 min or already started" if m <= 0
-                 else f"betting closed: kickoff {m:.0f} min away (< 10)")
-            return {"pick": None, "no_bet": _no_bet_entry(
-                fid, fx, "BETTING_CLOSED", d, {"market": None, "why_rejected": d}),
-                "supported": None, "census": census}
-
-    # candidate-level: hard rules -> union -> G1..G7
-    passing: list[dict] = []
-    for c in cands:
-        hard = hard_rule_reason(c, now=now)
-        if hard is not None:
-            key = hard.split(":")[0].strip()
-            census[key] = census.get(key, 0) + 1
-            continue
-        ok, _why = union_gate(c)
-        if not ok:
-            census["UNION_WEAK"] = census.get("UNION_WEAK", 0) + 1
-            continue
-        g = gate_candidate(c)
-        if passes_all_gates(g):
-            passing.append(c)
-        else:
-            for k in GATE_ORDER:
-                if not g[k]["ok"]:
-                    census[k] = census.get(k, 0) + 1
-    # §8 opposite-side conflict: keep the side with >= 2 more families, else NO BET.
-    if passing:
-        drop_ids: set[int] = set()
-        for i, a in enumerate(passing):
-            for j, b in enumerate(passing):
-                if j <= i or id(a) in drop_ids or id(b) in drop_ids:
-                    continue
-                if not opposite_side_pair(a, b):
-                    continue
-                ca, cb = int(a.get("c") or 0), int(b.get("c") or 0)
-                if ca >= cb + MIN_FAMILY_MARGIN:
-                    drop_ids.add(id(b))
-                elif cb >= ca + MIN_FAMILY_MARGIN:
-                    drop_ids.add(id(a))
-                else:
-                    census["CONFLICT"] = census.get("CONFLICT", 0) + 1
-                    return {"pick": None, "no_bet": _no_bet_entry(
-                        fid, fx, "CONFLICTING_SIGNALS",
-                        f"both sides of {a.get('label')!r} pass gates but neither leads by "
-                        f"{MIN_FAMILY_MARGIN}+ families (C' {ca} v {cb})",
-                        {"market": str(a.get("label")), "why_rejected":
-                         "opposite-side conflict: keep the side with >= 2 more families, else NO BET"}),
-                        "supported": None, "census": census}
-        passing = [c for c in passing if id(c) not in drop_ids]
-
-    if not passing:
-        enum, detail, cl = _no_bet_from_gates(closest_candidate(cands))
-        return {"pick": None, "no_bet": _no_bet_entry(fid, fx, enum, detail, cl),
-                "supported": None, "census": census}
-
-    ranked = _rank_all(passing)
-    if len(ranked) >= 2 and tied(ranked[0], ranked[1]):
-        census["TIE"] = census.get("TIE", 0) + 1
-        a, b = ranked[0], ranked[1]
-        return {"pick": None, "no_bet": _no_bet_entry(
-            fid, fx, "CONFLICTING_SIGNALS",
-            f"{a.get('label')} v {b.get('label')}: C'={a.get('c')} tied within §8 tolerance "
-            f"(p ±{TIE_P}, edge ±{TIE_EDGE}, odds ±{TIE_ODDS}, dq ±{TIE_DQ}) — no defensible pick",
-            {"market": str(a.get("label")), "why_rejected": why_rejected(a)}),
-            "supported": None, "census": census}
-    return {"pick": ranked[0], "no_bet": None, "supported": None, "census": census}
-
-# --- the board (§8) -----------------------------------------------------------------
-def _row(cand: dict, *, track: str, tier: str) -> dict:
-    """A contract row (report.py adapts it) plus the directive evidence: the
-    pattern key, the seven gates, the risk lines, half-Kelly stake, confidence."""
-    return _contract_row(
-        cand,
-        track=track, tier=tier,
-        pattern_key=pattern_key(cand),
-        stake_pct=0.0 if track == "supported" else stake_pct_of(cand),
-        kelly_fraction=kelly_fraction_of(cand),
-        confidence=confidence_of(cand),
-        edge_implied=edge_vs_implied(cand),
-        implied=_implied(_num(cand.get("odds"))),
-        gates=gate_candidate(cand),
-        risks=list(cand.get("risks") or cand.get("policy_risks") or []),
-        ev_used=_push_aware_ev(cand),
-        margin_unknown=_num(cand.get("margin")) is None,
+def _profile_cfg(profile: str) -> dict:
+    if profile not in PROFILES:
+        raise ValueError(f"unknown method profile {profile!r} (expected one of {PROFILES})")
+    ref = profile == "reference"
+    return dict(
+        profile=profile, reference=ref,
+        league_mu_group=_REF["league_mu_group"] if ref else _P["families"]["league_mu_group"],
+        context=not ref or bool(_REF["context_family"]),
+        restricted_pivot=not ref or bool(_REF["restricted_pivot"]),
+        rank_reference=ref and _REF["rank_key"] == "reference",
+        supported_fill=not ref or bool(_REF["supported_fill"]),
+        type_caps=not ref or bool(_REF["type_caps"]),
+        team_name_senior=not ref or bool(_REF["team_name_senior_check"]),
+        goal_rich_tokens=ref and _REF["goal_rich"] == "reference_tokens",
     )
 
 
-def select_board(candidates: Iterable[dict], *, fixtures: Iterable[dict] | None = None,
-                 banned: Iterable[Any] | None = None, now: datetime | None = None,
-                 ceiling: int = CEILING, ledger_n: int = 0) -> dict:
-    """Directive mode's ``select_board`` — same return shape as the legacy one
-    (``status``/``reason``/``rows``/``supported``/``dropped``/``census``) PLUS
-    ``no_bet``: one entry per fixture without a pick (plan §11 — every analysed
-    fixture appears with a pick OR a reason + closest candidate).
-
-    ``fixtures`` is the run's fixture list (carrying ``status``), ``banned`` the
-    owner's bannedEventIds (ids or fixture dicts). ``ledger_n`` is accepted for
-    call-site parity with the legacy signature; the directive stake is Kelly
-    from the first settled leg (no pivot flat-stake window)."""
-    now = now if now is not None else datetime.now(timezone.utc)
-    fx_list = [f for f in (fixtures or [])]
-    fx_by: dict[str, dict] = {str(f.get("eventId")): f for f in fx_list}
-    order: list[str] = [str(f.get("eventId")) for f in fx_list]
-    by_fx: dict[str, list[dict]] = {}
-    for c in candidates or []:
-        fid = str(c.get("fixture_id"))
-        by_fx.setdefault(fid, []).append(c)
-        if fid not in fx_by:
-            fx_by.setdefault(fid, {})
-        if fid not in order:
-            order.append(fid)
-    banned_ids: set[str] = set()
-    for b in banned or []:
-        if isinstance(b, dict):
-            fid = str(b.get("eventId"))
-            fx_by.setdefault(fid, {**b, "status": "BANNED"})
-        else:
-            fid = str(b)
-            fx_by.setdefault(fid, {"eventId": fid, "status": "BANNED"})
-        banned_ids.add(fid)
-        if fid not in order:
-            order.append(fid)
+def contract_market_type(c: dict) -> str | None:
+    """Contract type of the market actually booked (``book_as``), or None."""
+    b = c.get("book_as") or {}
+    gb = _GB_TYPE.get((b.get("market_name"), b.get("selection_desc")))
+    if gb:
+        return gb
+    if c.get("cat") == "Asian Handicap":
+        from .market_map import _ah_type          # noqa: PLC0415 - one spelling table for AH
+        return _ah_type(c["ah_side"], c["ah_line"])
+    return CONTRACT_TYPE.get(c.get("market_id"))
 
 
-    gated: dict[str, int] = {}
-    flags: dict[str, int] = {}          # conflict/tie/union outcomes — NOT gates
-    no_bet: list[dict] = []
-    judged: list[tuple[str, dict, dict]] = []
-    for fid in order:
-        fx = fx_by.get(fid) or {}
-        if fid in banned_ids:
-            fx = {**fx, "status": "BANNED"}
-        j = _judge_fixture(fid, fx, by_fx.get(fid, []), now=now)
-        for k, v in (j.get("census") or {}).items():
-            if k in ("CONFLICT", "TIE", "UNION_WEAK"):
-                flags[k] = flags.get(k, 0) + v
-            else:
-                gated[k] = gated.get(k, 0) + v
-        judged.append((fid, fx, j))
+# ── §7 votes and gates ───────────────────────────────────────────────────────
+def votes(c: dict) -> None:
+    """Green / opposing per family from the de-biased q3 per-family p (§7.1)."""
+    f = c["fair"]
+    c["green"] = [k for k, v in c["per"].items() if v >= f + _FL["green_margin"]]
+    c["opposing"] = [k for k, v in c["per"].items() if v <= f - _FL["oppose_margin"]]
+    c["applicable"] = list(c["per"])
+    c["share"] = len(c["green"]) / len(c["applicable"]) if c["applicable"] else 0.0
 
-    crowned = [(fid, fx, j) for fid, fx, j in judged if j.get("pick")]
-    crowned.sort(key=lambda t: (pattern_key(t[2]["pick"]), t[0]))
 
-    rows: list[dict] = []
-    no_bet_enum: dict[str, int] = {}
-    ceiling_cut = 0
-    ceiling_dropped: list[dict] = []
-    for n, (fid, fx, j) in enumerate(crowned):
-        cand = j["pick"]
-        track = track_of(cand)
-        row = _row(cand, track=track, tier=track)
-        if n < ceiling:
-            rows.append(row)
-            j["row"] = row
+def gate_flags(c: dict) -> dict:
+    edge, p = c["edge"], c["p"]
+    return dict(edge=edge >= _G["edge_min"], veto=abs(edge) <= _G["veto_abs_gap"], p=p >= _G["p_min"])
+
+
+def is_strong(c: dict) -> bool:
+    g = gate_flags(c)
+    return (len(c["green"]) >= _G["strong_min_flags"] and len(c["opposing"]) <= _G["strong_max_opposing"]
+            and g["edge"] and g["veto"] and g["p"])
+
+
+def is_supported(c: dict) -> bool:
+    g = gate_flags(c)
+    return (not is_strong(c) and len(c["applicable"]) >= _G["supported_min_applicable"]
+            and len(c["green"]) == len(c["applicable"]) and not c["opposing"]
+            and g["edge"] and g["veto"] and g["p"])
+
+
+def k_m(c: dict) -> tuple:
+    """Within-fixture key (§8.2), compared descending."""
+    return (len(c["green"]), c["share"], c["edge"], c["p"])
+
+
+def best_of(cands: list[dict]) -> dict | None:
+    """``max`` by K_m; ``max`` keeps the FIRST maximal element, i.e. canonical
+    order breaks ties (earlier wins), exactly as the reference."""
+    return max(cands, key=k_m) if cands else None
+
+
+def why_rejected(c: dict) -> list[str]:
+    """Every failing check, fixed order (§8.3); first entry = headline."""
+    out = []
+    g, a = len(c["green"]), len(c["applicable"])
+    if c["opposing"]:
+        out.append(f"OPPOSING({len(c['opposing'])})")
+    if not (g >= _G["strong_min_flags"] or (g == a and a >= _G["supported_min_applicable"])):
+        out.append(f"FLAGS({g} of {a})")
+    gf = gate_flags(c)
+    if not gf["edge"]:
+        out.append(f"EDGE(<{_G['edge_min']:.2f})")
+    if not gf["veto"]:
+        out.append(f"VETO(|edge|>{_G['veto_abs_gap']:.2f})")
+    if not gf["p"]:
+        out.append(f"P(<{_G['p_min']:.2f})")
+    return out
+
+
+# ── labels: senior / goal-rich / DQ (§2.5, §9.5, §9.6) ───────────────────────
+def _tier_b_leagues(events: list[dict]) -> dict:
+    """``{leagueId: mean t}`` for senior groups passing §9.5 Tier B."""
+    groups: dict[str, list[float]] = {}
+    names: dict[str, str] = {}
+    mp = _P["families"]["league_mu_min_played"]
+    for e in events:
+        lid = e.get("leagueId")
+        if not lid:
             continue
-        # Never padded: the pick beyond 39 shows as a reserve on a NO BET entry
-        # whose enum is the catch-all (plan §11 NO BET table).
-        ceiling_cut += 1
-        e = _no_bet_entry(fid, fx, "NO_MARKET_PASSED_GATES",
-                          f"board ceiling {ceiling} reached (a ceiling, never a quota) — "
-                          f"pick shown as reserve",
-                          {"market": str(cand.get("label")), "why_rejected": why_rejected(cand)},
-                          reserve=row)
-        no_bet.append(e)
-        no_bet_enum[e["reason"]] = no_bet_enum.get(e["reason"], 0) + 1
-        ceiling_dropped.append({"fixture_id": fid, "label": cand.get("label"),
-                                "reason": "slate_full",
-                                "detail": f"board ceiling {ceiling} reached (never padded)"})
-
-    # supported tier (§4.3a + plan WS5): fixtures WITHOUT a money pick whose best
-    # candidate has C' >= 5, X' = 0 and passes G1/G2/G6 — stake 0, never gates.
-    supported: list[dict] = []
-    for fid, fx, j in judged:
-        if j.get("pick"):
+        names.setdefault(lid, str(e.get("league") or ""))
+        st = SF.stats_of(e).get("standings") or {}
+        h, a = st.get("home") or {}, st.get("away") or {}
+        ph, pa = SF.num(h.get("played")) or 0, SF.num(a.get("played")) or 0
+        vals = [SF.num(h.get("gf")), SF.num(h.get("ga")), SF.num(a.get("gf")), SF.num(a.get("ga"))]
+        if ph >= mp and pa >= mp and None not in vals:
+            t = ((vals[0] + vals[1]) / ph + (vals[2] + vals[3]) / pa) / 2
+            groups.setdefault(lid, []).append(t)
+    out = {}
+    for lid, ts in groups.items():
+        if SF._THIN_LEAGUE.search(names[lid]):
             continue
-        if j.get("no_bet") and j["no_bet"]["reason"] == "BETTING_CLOSED":
-            if j["no_bet"]:
-                no_bet.append(j["no_bet"])
-                no_bet_enum[j["no_bet"]["reason"]] = no_bet_enum.get(j["no_bet"]["reason"], 0) + 1
-            continue                       # closed fixtures carry no rows at all
-        for c in _rank_all(by_fx.get(fid, [])):
-            if hard_rule_reason(c, now=now) is not None:
-                continue
-            if int(c.get("c") or 0) < 5 or int(c.get("x") or 0) != 0:
-                continue
-            g = gate_candidate(c)
-            if not all(g[k]["ok"] for k in ("G1", "G2", "G6")):
-                continue
-            supported.append(_row(c, track="supported", tier="supported"))
+        if len(ts) >= _P["goal_rich"]["min_fixtures"]:
+            m = sum(ts) / len(ts)
+            if m >= _P["goal_rich"]["slate_mean_min"]:
+                out[lid] = m
+    return out
+
+
+def labels_for(ev: dict, cfg: dict, tier_b: dict) -> dict:
+    thin = SF.is_thin(ev, team_check=cfg["team_name_senior"])
+    senior = not thin
+    tier, reason = None, None
+    if cfg["goal_rich_tokens"]:
+        nl = SF.norm_name(ev.get("league"))
+        hit = next((t for t in REFERENCE_GOALRICH_TOKENS if t in nl), None)
+        if hit:
+            tier, reason = "A", f"reference token {hit!r} in league name"
+    elif senior:
+        ids = {x["tournament_id"] for x in _P["goal_rich"]["leagues"]}
+        lid = ev.get("leagueId")
+        if lid and lid in ids:
+            tier, reason = "A", f"leagueId {lid} on the named list"
+        elif lid and lid in tier_b:
+            tier, reason = "B", f"slate mean {tier_b[lid]:.3f} goals over >= {_P['goal_rich']['min_fixtures']} fixtures"
+    return dict(senior=senior, thin=thin, goal_rich=tier is not None, goal_rich_tier=tier,
+                goal_rich_reason=reason)
+
+
+def dq_of(ev: dict, fams: dict, mu_has_sample: bool) -> dict:
+    d = _P["dq"]
+    ded = []
+    x = ev.get("xg") or {}
+    has_x = any(isinstance(x.get(s), dict) and x.get(s) for s in ("home", "away"))
+    if SF.XG not in fams:
+        ded.append(("PROXY_XG", d["proxy_xg"], "xG exists but is a goals proxy / one-sided")
+                   if has_x else ("NO_XG", d["no_real_xg"], "no xG record on either side"))
+    st = SF.stats_of(ev).get("standings") or {}
+    if any((SF.num((st.get(s) or {}).get("played")) or 0) < d["baseline_n"] for s in ("home", "away")):
+        ded.append(("NO_BASELINE", d["no_baseline"], f"a team has played < {d['baseline_n']} games"))
+    if SF.H2H not in fams:
+        ded.append(("NO_H2H", d["no_h2h"], "head-to-head family not applicable"))
+    av = ev.get("availability") or {}
+    for s in ("home", "away"):
+        if SF.num((av.get(s) or {}).get("keyPlayerPresent")) == 0:
+            ded.append(("KEY_PLAYER_OUT", d["key_player_out"], f"{s} key player absent"))
+    if not mu_has_sample:
+        ded.append(("NO_LEAGUE_MU", d["no_league_mu"], "league has no mu sample (uses the global mean)"))
+    score = round(max(0.0, 1 - sum(a for _, a, _ in ded)), 6)
+    return dict(score=score, deductions=[dict(code=c, amount=a, plain=p) for c, a, p in ded])
+
+
+# ── the per-fixture choice (§8.2 / §8.3) ─────────────────────────────────────
+def choose(cands: list[dict], cfg: dict) -> dict:
+    """``{pick, tier, pivot, reason, detail, closest}`` for one analysed fixture."""
+    sel = [c for c in cands if c["selectable"] and not c.get("ah_blocked")]
+    c_s = [c for c in sel if is_strong(c)]
+    c_p = [c for c in sel if is_supported(c)]
+    pool, tier = (c_s, "STRONG") if c_s else (c_p, "SUPPORTED")
+    top = best_of(pool)
+    if top is not None and not top["restricted"]:
+        return dict(pick=top, tier=tier, pivot=None, reason=None, detail=None, closest=None)
+    if top is not None:
+        def ah(cs): return [c for c in cs if c["cat"] == "Asian Handicap"]
+        def plain(cs): return [c for c in cs if c["cat"] != "Asian Handicap" and not c["restricted"]]
+        for step, cs, t in (("a", ah(c_s), "STRONG"), ("b", plain(c_s), "STRONG"),
+                            ("c", ah(c_p), "SUPPORTED"), ("d", plain(c_p), "SUPPORTED")):
+            b = best_of(cs)
+            if b is not None:
+                return dict(pick=b, tier=t, pivot=dict(from_type_key=top["type_key"], step=step),
+                            reason=None, detail=None, closest=None)
+        return dict(pick=None, tier=None, pivot=None, reason="RESTRICTED_NO_PIVOT",
+                    detail=f"best-supported market {top['type_key']!r} is restricted and no AH rung or "
+                           f"other market qualifies", closest=_closest(sel))
+    closest = _closest(sel)
+    if closest is None:
+        return dict(pick=None, tier=None, pivot=None, reason="NO_MARKET_PASSES",
+                    detail="no selectable candidate", closest=None)
+    why = closest["why_rejected"]
+    reason = "DATA_DISAGREEMENT" if why == [f"VETO(|edge|>{_G['veto_abs_gap']:.2f})"] else "NO_MARKET_PASSES"
+    return dict(pick=None, tier=None, pivot=None, reason=reason,
+                detail=f"closest {closest['cat']} {closest['side']}: {', '.join(why)}", closest=closest)
+
+
+def _closest(sel: list[dict]) -> dict | None:
+    c = best_of([x for x in sel if not x["restricted"]])
+    if c is None:
+        return None
+    return dict(cat=c["cat"], side=c["side"], type_key=c["type_key"], odds=c["odds"], fair=c["fair"],
+                p=c["p"], edge=c["edge"], green=list(c["green"]), opposing=list(c["opposing"]),
+                applicable=list(c["applicable"]), why_rejected=why_rejected(c))
+
+
+# ── ranking + slips (§9.3-§10) ───────────────────────────────────────────────
+def k_f(rec: dict, c: dict, cfg: dict) -> tuple:
+    """Cross-fixture key, compared descending (§9.3); reference = ``rk``."""
+    if cfg["rank_reference"]:
+        return (len(c["green"]), c["share"], c["edge"], c["p"])
+    lab = rec["labels"]
+    prio = 2 if lab["goal_rich"] else (1 if lab["senior"] else 0)
+    return (len(c["green"]), c["share"], prio, c["edge"], c["p"], rec["dq"]["score"])
+
+
+def _rank(items: list[tuple[dict, dict]], cfg: dict) -> list[tuple[dict, dict]]:
+    # sorted(reverse=True) is stable: equal keys keep sidecar order (§9.3).
+    return sorted(items, key=lambda rc: k_f(rc[0], rc[1], cfg), reverse=True)
+
+
+def cap_walk(ranked: list[tuple[dict, dict]], limit: int | None, cfg: dict) -> list[tuple[dict, dict]]:
+    out, counts = [], {}
+    cap = _CAPS["max_same_market_per_slip"]
+    for rec, c in ranked:
+        if limit is not None and len(out) >= limit:
             break
-        if j.get("no_bet"):
-            no_bet.append(j["no_bet"])
-            no_bet_enum[j["no_bet"]["reason"]] = no_bet_enum.get(j["no_bet"]["reason"], 0) + 1
-    supported = supported[:max(0, ceiling - len(rows))]
+        t = c["cap_type"]
+        if cfg["type_caps"] and counts.get(t, 0) >= cap:
+            continue
+        counts[t] = counts.get(t, 0) + 1
+        out.append((rec, c))
+    return out
 
-    census = {"analysed": len(order), "crowned": len(crowned), "rows": len(rows),
-              "supported": len(supported), "ceiling_cut": ceiling_cut,
-              "senior_boosted": sum(1 for _, _, j in crowned if senior_mens_boost(j["pick"])),
-              "gated": dict(sorted(gated.items())),
-              "flags": dict(sorted(flags.items())),
-              "no_bet": dict(sorted(no_bet_enum.items()))}
+
+def build_slips(records: list[dict], cfg: dict) -> dict:
+    """Pre-reprice slip memberships (eventIds in slip order). Booking safety
+    (§10.7) runs at booking time, outside the analysis engine."""
+    strong = _rank([(r, r["pick"]) for r in records if r["pick"] and r["pick"]["tier"] == "STRONG"], cfg)
+    supp = _rank([(r, r["pick"]) for r in records if r["pick"] and r["pick"]["tier"] == "SUPPORTED"], cfg)
+    mx = _CAPS["max_picks"]
+    bk = _P["slips"]["bankers"]
+    bank = [(r, c) for r, c in strong if c["p"] >= bk["p_min"] and len(c["green"]) == len(c["applicable"])
+            and (r["labels"]["senior"] or not bk["senior_only"]) and c["odds"] <= bk["odds_max"]]
+    bank = sorted(bank, key=lambda rc: (len(rc[1]["green"]), rc[1]["p"]), reverse=True)
+    goals = []
+    for r in records:
+        gc = [c for c in r.get("_cands") or [] if c["selectable"] and not c["restricted"] and c["cls"] == "G"
+              and is_strong(c)]
+        b = best_of(gc)
+        if b is not None:
+            goals.append((r, b))
+    goals = _rank(goals, cfg)
+    acca_pool = strong + (supp if cfg["supported_fill"] else [])
+    slips = {
+        "BANKERS": cap_walk(bank, bk["max_legs"], cfg),
+        "GOALS": cap_walk(goals, mx, cfg),
+        "GOALRICH": cap_walk([rc for rc in strong if rc[0]["labels"]["goal_rich"]], mx, cfg),
+        "ACCA39": cap_walk(acca_pool, mx, cfg),
+        "FULL": cap_walk(strong, None, cfg),
+    }
+    return {k: [dict(eventId=r["eventId"], type_key=c["type_key"], tier=c.get("tier") or "STRONG",
+                     odds=c["odds"]) for r, c in v] for k, v in slips.items()}, strong, supp
+
+
+# ── candidate record (§12) ───────────────────────────────────────────────────
+def _cand_record(c: dict) -> dict:
+    per = {k: dict(p_raw=c["per_raw"][k], p_q3=c["per_q3"][k], p_debiased=c["per"][k],
+                   vote="green" if k in c["green"] else ("opposing" if k in c["opposing"] else "neutral"))
+           for k in c["per"]}
+    return dict(market_id=c["market_id"], cat=c["cat"], side=c["side"], type_key=c["type_key"],
+                cap_type=c["cap_type"], cls=c["cls"], market_name=c["market_name"], specifier=c["specifier"],
+                selection_desc=c["selection_desc"], book_as=c["book_as"], odds=c["odds"], fair=c["fair"],
+                fair_method=c["fair_method"], p_raw=c["p_raw"], offset=c["offset"], p=c["p"], push=c["push"],
+                edge=c["edge"], ev=c["ev"], per_family=per, green=list(c["green"]),
+                opposing=list(c["opposing"]), applicable=list(c["applicable"]), share=c["share"],
+                selectable=c["selectable"], restricted=c["restricted"], ah_blocked=bool(c.get("ah_blocked")),
+                contract_market_type=contract_market_type(c),
+                ah=(dict(ladder_key=c["src_key"], side=c["ah_side"], handicap=c["ah_line"],
+                         label=f"Asian Handicap {c['side']}") if c["cat"] == "Asian Handicap" else None))
+
+
+# ── the run ──────────────────────────────────────────────────────────────────
+def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
+               banned: Iterable[Any] = ()) -> dict:
+    """The whole method over one sidecar. Pure: no I/O, no wall clock.
+
+    Returns the §12 envelope: ``METHOD_VERSION``, ``NOW``, ``profile``,
+    ``calibration``, ``offsets``, ``census``, ``slips``, ``records`` (one per
+    sidecar event, sidecar order)."""
+    cfg = _profile_cfg(profile)
+    now = now.astimezone(timezone.utc) if now.tzinfo else now.replace(tzinfo=timezone.utc)
+    banned_ids = {str(b.get("eventId") if isinstance(b, dict) else b) for b in banned}
+    group = cfg["league_mu_group"]
+    mus, gmu, nsamp = SF.league_mu(events, group)
+    tier_b = {} if cfg["goal_rich_tokens"] else _tier_b_leagues(events)
+    cutoff = now + timedelta(minutes=_P["kickoff"]["analysis_min_minutes"])
+
+    records: list[dict] = []
+    pre: list[tuple[dict, dict, dict]] = []      # (record, event, families)
+    for ev in events:
+        key = SF.league_key(ev, group)
+        mu = mus.get(key, gmu) if key is not None else gmu
+        rec = dict(method_version=METHOD_VERSION, eventId=str(ev.get("eventId")), home=ev.get("home"),
+                   away=ev.get("away"), league=ev.get("league"), leagueId=ev.get("leagueId"),
+                   kickoff_utc=ev.get("kickoff_utc"), labels=labels_for(ev, cfg, tier_b),
+                   status="NO_BET", mu_league=float(mu), gmu=gmu, fh_share=None, calibration=None,
+                   families={}, dq=None, pick=None, no_bet=None, candidates=[])
+        records.append(rec)
+        ko = _parse_utc(ev.get("kickoff_utc"))
+        if rec["eventId"] in banned_ids:
+            rec["no_bet"] = dict(reason="BETTING_CLOSED", detail="banned by owner", closest_candidate=None)
+            continue
+        if ko is None or ko <= cutoff:
+            rec["no_bet"] = dict(reason="BETTING_CLOSED",
+                                 detail="kickoff unparseable" if ko is None else
+                                 f"kickoff within {_P['kickoff']['analysis_min_minutes']} min of NOW or started",
+                                 closest_candidate=None)
+            continue
+        fams, why_not = SF.build_families(ev, mu, now)
+        rec["dq"] = dq_of(ev, fams, key is not None and key in nsamp)
+        if SF.SEASON not in fams or SF.RECENT not in fams:
+            rec["no_bet"] = dict(reason="INSUFFICIENT_DATA",
+                                 detail="; ".join(f"{k}: {v}" for k, v in why_not.items()
+                                                  if k in (SF.SEASON, SF.RECENT)),
+                                 closest_candidate=None)
+            rec["families"] = _fam_view(fams, why_not)
+            continue
+        rec["_why_not"] = why_not
+        pre.append((rec, ev, fams))
+
+    # §6.2-§6.4 calibration over the analysed fixtures (Context not built yet).
+    targets = []
+    for rec, ev, fams in pre:
+        t = SC.target_row(ev)
+        if t is not None:
+            targets.append((fams, *t))
+    cal = SC.calibrate(targets)
+    if cal["H"] is None:      # empty target set: identity scaling, stated (spec is silent)
+        cal.update(H=1.0, rho=_P["calibration"]["rho_grid"][0], S=1.0, note="no calibration targets; identity")
+    for rec, ev, fams in pre:
+        SC.apply_calibration(fams, cal)
+        if cfg["context"]:
+            ctx = SF.fam_context(ev, fams.get(SF.SEASON))
+            if ctx:
+                fams[SF.CONTEXT] = ctx
+            else:
+                rec["_why_not"][SF.CONTEXT] = "no rest / availability signal, or the two disagree"
+
+    # §4 scoring (raw) for every analysed fixture.
+    all_cands: list[dict] = []
+    for rec, ev, fams in pre:
+        sh = SF.fh_share(ev)
+        rec["fh_share"] = sh
+        grids = {k: MS.family_grids(v["lh"], v["la"], cal["rho"], sh) for k, v in fams.items()}
+        cands = MS.score_fixture(ev, fams, grids, reference=cfg["reference"])
+        proof = MS.ah_sign_proof(ev)
+        rec["ah_sign_proof"] = proof
+        for c in cands:
+            c["restricted"] = is_restricted(c["cat"], c["side"])
+            if c["cat"] == "Asian Handicap":
+                c["ah_blocked"] = not (proof["label_ok"] and proof["monotone_ok"])
+        rec["_cands"] = cands
+        all_cands.extend(cands)
+
+    # §6.5 de-bias + §7 votes.
+    offsets = SC.debias_offsets(all_cands)
+    for c in all_cands:
+        o = offsets[c["type_key"]]
+        c["selectable"] = o["selectable"]
+        SC.apply_debias(c, o["offset"])
+        votes(c)
+        c["ev"] = c["p"] * (1 - c["push"]) * c["odds"] + c["push"] - 1
+
+    census = {"events": len(events), "BETTING_CLOSED": 0, "INSUFFICIENT_DATA": 0, "analysed": len(pre),
+              "STRONG": 0, "SUPPORTED": 0, "NO_BET": 0, "no_bet_reasons": {}, "closest_headline": {},
+              "pivots": 0}
+    for rec, ev, fams in pre:
+        ch = choose(rec["_cands"], cfg)
+        rec["families"] = _fam_view(fams, rec.pop("_why_not"))
+        rec["calibration"] = dict(H=cal["H"], rho=cal["rho"], S=cal["S"], target_n=cal["target_n"])
+        if ch["pick"] is not None:
+            c = ch["pick"]
+            c["tier"] = ch["tier"]
+            c["_pivot"] = ch["pivot"]
+            rec["status"] = "PICK"
+            rec["pick"] = dict(_cand_record(c), tier=ch["tier"], pivot=ch["pivot"])
+            rec["_pick_cand"] = c
+            census[ch["tier"]] += 1
+            census["pivots"] += int(ch["pivot"] is not None)
+        else:
+            rec["no_bet"] = dict(reason=ch["reason"], detail=ch["detail"], closest_candidate=ch["closest"])
+            census["NO_BET"] += 1
+            census["no_bet_reasons"][ch["reason"]] = census["no_bet_reasons"].get(ch["reason"], 0) + 1
+            head = (ch["closest"]["why_rejected"][0].split("(")[0] if ch["closest"] and ch["closest"]["why_rejected"]
+                    else "NONE")
+            census["closest_headline"][head] = census["closest_headline"].get(head, 0) + 1
+        rec["candidates"] = [_cand_record(c) for c in rec["_cands"]]
+    for rec in records:
+        if rec["no_bet"] and rec["no_bet"]["reason"] in ("BETTING_CLOSED", "INSUFFICIENT_DATA"):
+            census[rec["no_bet"]["reason"]] += 1
+
+    # §9-§10: rank + slips (pre-reprice).
+    for rec in records:
+        if rec.get("_pick_cand") is not None:
+            rec["pick"] = rec["_pick_cand"]          # temporarily the live candidate for ranking
+    slips, strong, supp = build_slips(records, cfg)
+    pos = {id(r): i + 1 for i, (r, _) in enumerate(strong + supp)}
+    memberships: dict[str, list[str]] = {}
+    for name, legs in slips.items():
+        for leg in legs:
+            memberships.setdefault(leg["eventId"], []).append(name)
+    for rec in records:
+        c = rec.pop("_pick_cand", None)
+        rec.pop("_cands", None)
+        if c is None:
+            continue
+        rec["pick"] = dict(_cand_record(c), eventId=rec["eventId"], tier=c["tier"], pivot=rec_pivot(rec, c),
+                           rank=dict(key=list(k_f(rec, c, cfg)), position=pos.get(id(rec))),
+                           slips=memberships.get(rec["eventId"], []),
+                           booking=dict(live_odds=None, bound_market=None, bound_selection=None, dropped_from=[]))
+    offsets_out = {k: dict(offset=v["offset"], n=v["n"], selectable=v["selectable"]) for k, v in offsets.items()}
+    return dict(METHOD_VERSION=METHOD_VERSION, NOW=now.isoformat().replace("+00:00", "Z"), profile=profile,
+                league_mu_group=group, gmu=gmu,
+                calibration=dict(H=cal["H"], rho=cal["rho"], S=cal["S"], target_n=cal["target_n"],
+                                 market_means=cal.get("market_means"), model_means=cal.get("model_means")),
+                offsets=offsets_out, census=census, slips=slips, records=records)
+
+
+def rec_pivot(rec: dict, c: dict) -> dict | None:
+    return c.get("_pivot")
+
+
+def _fam_view(fams: dict, why_not: dict) -> dict:
+    out = {}
+    for k in SF.FAMILY_ORDER:
+        if k in fams:
+            v = fams[k]
+            out[k] = dict(applicable=True, lh=v["lh"], la=v["la"], w=v["w"], n=v["n"], reason_if_not=None)
+        elif k in why_not:
+            out[k] = dict(applicable=False, lh=None, la=None, w=None, n=None, reason_if_not=why_not[k])
+    return out
+
+
+# ── adapter for run.py (directive branch) ────────────────────────────────────
+def _contract_row(rec: dict, track: str) -> dict:
+    """A ``selection._contract_row``-shaped row for ``report.rows_from_selection``."""
+    pk = rec["pick"]
+    kelly = push_aware_kelly(pk["p"] * (1 - pk["push"]), pk["push"], pk["odds"])
+    stake = display_stake(pk["p"], pk["push"], pk["odds"], track, pk["pivot"] is not None)
+    return {
+        "fixture_id": rec["eventId"], "market_type": pk["contract_market_type"],
+        # "Over/Under Over 2.5" would read as an Under row to the audit's label
+        # scan, so the full-time total is labelled by its side alone.
+        "label": pk["side"] if pk["cat"] == "Over/Under" else f"{pk['cat']} {pk['side']}",
+        "odds": pk["odds"], "p_ship": pk["p"], "p_blend": pk["p"], "q_fair": pk["fair"], "p_push": pk["push"],
+        "edge": pk["edge"], "ev_ship": pk["ev"], "ev_used": pk["ev"], "margin": None,
+        "dqs": rec["dq"]["score"] if rec.get("dq") else None, "kickoff_utc": rec["kickoff_utc"],
+        "c": len(pk["green"]), "x": len(pk["opposing"]), "is_under": False,
+        "is_pivot": pk["pivot"] is not None, "gate_reasons": [], "track": track, "tier": pk["tier"],
+        "stake_pct": stake, "kelly_fraction": kelly, "side": pk["side"],
+        "home": rec["home"], "away": rec["away"], "league": rec["league"],
+        "method": dict(type_key=pk["type_key"], green=pk["green"], opposing=pk["opposing"],
+                       applicable=pk["applicable"], rank=pk["rank"], slips=pk["slips"], pivot=pk["pivot"],
+                       book_as=pk["book_as"], method_version=METHOD_VERSION),
+    }
+
+
+#: Display-only stake (the method has no staking rule and gates nothing on it):
+#: the slate schema's conventions (contract/slate.schema.json ``stakePct``):
+#: Supported 0%, pivot 0.25%, Banker flat 0.5%, Value half-Kelly (5% Kelly cap)
+#: shown at most 2%.
+_P_STAKE_CAP_PCT = 2.0
+
+
+def display_stake(p: float, push: float, odds: float, track: str, is_pivot: bool) -> float:
+    if track == "supported":
+        return 0.0
+    if is_pivot:
+        return 0.25
+    if track == "banker":
+        return 0.5
+    kelly = push_aware_kelly(p * (1 - push), push, odds)
+    return min(_P_STAKE_CAP_PCT, 100.0 * min(KELLY_CAP, KELLY_MULTIPLIER * kelly))
+
+
+def select_board(result: dict) -> dict:
+    """``run_method`` result -> the ``select_board`` shape run.py consumes
+    (``status``/``reason``/``rows``/``supported``/``dropped``/``census``/``no_bet``).
+    ``rows`` = the STRONG legs of the 39-acca (track ``banker`` when also on the
+    Bankers slip, else ``value``); ``supported`` = its SUPPORTED filler legs."""
+    by_id = {r["eventId"]: r for r in result["records"]}
+    bankers = {leg["eventId"] for leg in result["slips"]["BANKERS"]}
+    rows, supported = [], []
+    for leg in result["slips"]["ACCA39"]:
+        rec = by_id[leg["eventId"]]
+        if rec["pick"]["tier"] == "STRONG":
+            rows.append(_contract_row(rec, "banker" if rec["eventId"] in bankers else "value"))
+        else:
+            supported.append(_contract_row(rec, "supported"))
+    in_acca = {leg["eventId"] for leg in result["slips"]["ACCA39"]}
+    dropped = [{"fixture_id": r["eventId"], "label": f"{r['pick']['cat']} {r['pick']['side']}",
+                "reason": "slate_full", "detail": "39-acca ceiling or type cap (a ceiling, never a quota)"}
+               for r in result["records"] if r["pick"] and r["eventId"] not in in_acca]
+    no_bet = [{"fixture_id": r["eventId"], "fixture": f"{r['home']} v {r['away']}",
+               "kickoff_utc": r["kickoff_utc"], "league": r["league"], "reason": r["no_bet"]["reason"],
+               "detail": r["no_bet"]["detail"], "closest_candidate": r["no_bet"]["closest_candidate"]}
+              for r in result["records"] if r["no_bet"]]
+    cen = result["census"]
+    census = {"analysed": cen["analysed"], "strong": cen["STRONG"], "supported": cen["SUPPORTED"],
+              "rows": len(rows), "supported_rows": len(supported), "pivots": cen["pivots"],
+              "no_bet": dict(sorted(cen["no_bet_reasons"].items())), "gated": {}}
     if rows:
-        return {"status": "OK", "reason": None, "rows": rows, "supported": supported,
-                "dropped": ceiling_dropped, "census": census, "no_bet": no_bet}
-    if ceiling_cut:
-        reason = (f"no market passed G1-G7 on any fixture within the board ceiling {ceiling} "
-                  f"(a ceiling, never a quota)")
-    elif no_bet:
-        dom = sorted(no_bet_enum.items(),
-                     key=lambda kv: (-kv[1], NO_BET_REASONS.index(kv[0])
-                                     if kv[0] in NO_BET_REASONS else 99))[0][0]
-        first = next(e for e in no_bet if e["reason"] == dom)
-        reason = f"{dom}: {first['detail']}"
-    else:
-        reason = "no fixtures analysed"
-    return {"status": "NO_BET", "reason": reason, "rows": [], "supported": supported,
-            "dropped": [], "census": census, "no_bet": no_bet}
+        return {"status": "OK", "reason": None, "rows": rows, "supported": supported, "dropped": dropped,
+                "census": census, "no_bet": no_bet}
+    reasons = cen["no_bet_reasons"]
+    reason = ("no fixtures analysed" if not cen["analysed"] else
+              "no STRONG pick on any fixture" + (f" ({', '.join(f'{k}={v}' for k, v in sorted(reasons.items()))})"
+                                                 if reasons else ""))
+    return {"status": "NO_BET", "reason": reason, "rows": [], "supported": supported, "dropped": dropped,
+            "census": census, "no_bet": no_bet}
+
+
+__all__ = ["PROFILES", "CEILING", "NO_BET_REASONS", "LEGACY_REASON_MAP", "is_restricted", "run_method",
+           "select_board", "choose", "why_rejected", "k_m", "k_f", "best_of", "is_strong", "is_supported",
+           "cap_walk", "contract_market_type"]

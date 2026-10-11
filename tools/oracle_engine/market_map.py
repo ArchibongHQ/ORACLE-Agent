@@ -441,7 +441,16 @@ def map_market(market_id: str, specifier: str | None, outcome_desc: str, *,
             return _no(mid, f"{m.group(2)}{ln:g}")
         c = {"home/draw": "dc1x", "home/away": "dc12", "draw/away": "dcx2"}[m.group(1)]
         return _ok(f"{c}_and_over25", "over", 2.5)
-    # --- goal bounds (team) -------------------------------------------------------------
+    # [2026-10-09 W2] id 83 (2nd Half 1X2) Draw -> `sh_draw` is deliberately NOT
+    # mapped here: 83 is priced by oracle_indep_markets, so mapping it adds ~190
+    # candidates to the LEGACY pool and moves the legacy slate (measured: priced
+    # 10459 -> 10647 on 10-09), which must stay byte-for-byte. The method engine
+    # (directive_select) names its 2H-Draw picks `sh_draw` itself.
+    # --- goal bounds (match + team) -------------------------------------------------------
+    # [2026-10-09 W2] 450001 = match Goal Bounds (§5.5: `3-5+` == Over 2.5,
+    # `2-5+` == Over 1.5); same desc grammar as the team books.
+    if mid == "450001":
+        return _goal_bounds(mid, d, "match")
     if mid in ("450002", "450003"):
         return _goal_bounds(mid, d, "home" if mid == "450002" else "away")
     return _no(mid)

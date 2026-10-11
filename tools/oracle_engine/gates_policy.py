@@ -121,14 +121,21 @@ _UNDER_TYPE = re.compile(r"(?:^|_)under_?\d")
 _UNDER_DESC = re.compile(r"\bunder\s*-?\d", re.IGNORECASE)  # safety/underBan.ts:52
 
 
+_BH_UNDER_NO = re.compile(r"^bh_under\d+_no$")  # "Both Halves Under X.5 - No" is an Over-type claim
+
+
 def is_under_goals(market_type: str | None) -> bool:
     """True when the market type carries an Under leg (owner rule: no Under ever ships)."""
-    return bool(market_type) and _UNDER_TYPE.search(str(market_type).lower()) is not None
+    mt = str(market_type or "").lower()
+    return bool(mt) and not _BH_UNDER_NO.match(mt) and _UNDER_TYPE.search(mt) is not None
 
 
 def gate_under_ban(c: dict) -> dict:
     """An Under never ships as itself (it is pivoted to the AH ladder instead)."""
-    if is_under_goals(c.get("market_type")) or _UNDER_DESC.search(str(c.get("label") or "")):
+    label = str(c.get("label") or "")
+    if is_under_goals(c.get("market_type")) or (
+        _UNDER_DESC.search(label) and not re.match(r"^\s*both halves under\s*\d+(\.\d+)?\s*-\s*no\s*$", label, re.I)
+    ):
         return _fail("Under ban: an Under never ships as itself (pivot to AH ladder)")
     return _ok()
 

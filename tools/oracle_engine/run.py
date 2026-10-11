@@ -1,7 +1,15 @@
 """[2026-10-04 P8] The one-engine orchestrator: sidecar + inputs file -> slate.
 
-    python -m tools.oracle_engine run --date D --inputs F --sidecar S --now ISO \\
-        --out DIR [--analyst on|off|replay] [--workers N]
+    python -m tools.oracle_engine run --date D [--inputs F] --sidecar S --now ISO \\
+        --out DIR [--analyst on|off|replay] [--workers N] [--profile normative|reference]
+
+[2026-10-09 W2] In directive mode (the default) the board is chosen by the
+ORACLE method (``directive_select.run_method``, docs/method/ORACLE_METHOD.md):
+the slate carries ``engineMeta.method`` (METHOD_VERSION, NOW, profile,
+calibration, de-bias offsets, census, slip memberships) and the full §12
+per-fixture records are written to ``DIR/method_{D}.json``. ``--profile
+reference`` is the §13.1 reproduction profile. ``--inputs`` is optional (an
+offline run uses defaults).
 
 **Plain English:** this is the glue that runs the whole Python engine end to
 end. It prices every fixture (legacy pricer), turns each priced market into a
@@ -319,23 +327,26 @@ def dumps(slate: dict) -> str:
 # ── the run ───────────────────────────────────────────────────────────────────
 def run(date: str, inputs_path: Optional[str | Path], sidecar: Optional[str | Path], now: Optional[str],
         out_dir: str | Path, analyst: str = "off", call_fn: Optional[Callable] = None,
-        *, workers: Optional[int] = None, stdout=None, stderr=None) -> dict:
+        *, workers: Optional[int] = None, stdout=None, stderr=None, profile: str = "normative") -> dict:
     """In-process API. Returns {"slate", "path", "exit", "census"}; ``exit`` 0/2/3
     (4 is ``main``'s: an exception escaping here is a crash)."""
     stdout = stdout or sys.stdout
     stderr = stderr or sys.stderr
     try:
-        return _run(date, inputs_path, sidecar, now, out_dir, analyst, call_fn, workers, stdout)
+        return _run(date, inputs_path, sidecar, now, out_dir, analyst, call_fn, workers, stdout, profile)
     except EngineExit as ex:
         print(f"oracle_engine run: {ex}", file=stderr)
         return {"slate": None, "path": None, "exit": ex.code, "census": None}
 
 
-def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, workers, stdout) -> dict:
+def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, workers, stdout,
+         profile="normative") -> dict:
     if not isinstance(date, str) or not _DATE_RE.match(date):
         raise EngineExit(2, f"--date must be YYYY-MM-DD, got {date!r}")
     if analyst_mode not in ("on", "off", "replay"):
         raise EngineExit(2, f"--analyst must be on|off|replay, got {analyst_mode!r}")
+    if profile not in directive_select.PROFILES:
+        raise EngineExit(2, f"--profile must be one of {directive_select.PROFILES}, got {profile!r}")
     inputs, inputs_hash, warnings = load_inputs(inputs_path)
     sidecar = sidecar or inputs.get("sidecarPath")
     now = now or inputs.get("nowUtc")
@@ -346,6 +357,7 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
     now_dt = _parse_now(now)
     now_iso = now_dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
     events = load_sidecar(sidecar)
+    raw_events = events
     try:
         sidecar_sha = hashlib.sha256(Path(sidecar).read_bytes()).hexdigest()
     except OSError as err:
@@ -432,14 +444,17 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
     census["selectionMode"] = mode
     if mode_warning:
         warnings.append(mode_warning)
+    method_res = None
     if mode == "directive":
-        sel = directive_select.select_board(pool, fixtures=fixtures, banned=banned_fx,
-                                            now=now_dt, ceiling=CEILING, ledger_n=ledger_n)
-        # The acceptance census (plan §6 item 2): gated holds ONLY the four hard
-        # rules and G1..G7 once the selector's per-gate counts are folded in.
-        for k, v in (sel["census"].get("gated") or {}).items():
-            census["gated"][k] = census["gated"].get(k, 0) + v
+        # [2026-10-09 W2] The ORACLE method decides the directive board from the
+        # RAW sidecar (slate-wide mu + calibration need every event). The legacy
+        # per-fixture analysis above still feeds the fixture cards / catalogue /
+        # divergence report, but none of its gates, tally thresholds or pivots
+        # choose a pick here.
+        method_res = directive_select.run_method(raw_events, now_dt, profile=profile, banned=banned)
+        sel = directive_select.select_board(method_res)
         census["noBetFixtures"] = len(sel.get("no_bet") or [])
+        census["method"] = {"profile": profile, **method_res["census"]}
     else:
         sel = selection.select_board(pool, ceiling=CEILING, max_per_league_family=MAX_PER_LEAGUE_FAMILY,
                                      ledger_n=ledger_n)
@@ -554,6 +569,13 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
 
     # pre-ship audit: row-level fail-closed, infrastructure fail-open
     catalogue = {(fx["eventId"], mt): od for fx in fixtures for mt, od in (fx.get("catalogue") or {}).items()}
+    if method_res is not None:
+        # The method read each pick's booked price verbatim from the sidecar
+        # (§5, book_as); that is the price the audit traces the row against.
+        for rec in method_res["records"]:
+            pk = rec.get("pick")
+            if pk and pk.get("contract_market_type"):
+                catalogue[(rec["eventId"], pk["contract_market_type"])] = pk["odds"]
     slate, aud = audit_mod.audit_slate(slate, catalogue=catalogue, now_utc=now_iso)
     census["audit"] = {"status": aud.get("status"), "quarantined": len(aud.get("quarantined") or [])}
     warnings += list(aud.get("warnings") or [])
@@ -574,6 +596,9 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
                      "quarantined": aud.get("quarantined") or [], "warnings": aud.get("warnings") or []}
     meta["census"] = census
     meta["warnings"] = warnings
+    if method_res is not None:
+        meta["method"] = {k: method_res[k] for k in ("METHOD_VERSION", "NOW", "profile", "league_mu_group",
+                                                     "calibration", "offsets", "census", "slips")}
     slate = _sanitize(slate)
 
     try:
@@ -595,6 +620,16 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
     except OSError:
         tmp.unlink(missing_ok=True)
         raise
+    if method_res is not None:
+        mpath = out / f"method_{date}.json"
+        mtmp = out / f".method_{date}.{os.getpid()}.tmp"
+        with open(mtmp, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(_sanitize(method_res), ensure_ascii=False, indent=1, allow_nan=False) + "\n")
+        os.replace(mtmp, mpath)
+        print(f"method: {method_res['METHOD_VERSION']} profile={profile} "
+              f"cal=(H={method_res['calibration']['H']}, rho={method_res['calibration']['rho']}, "
+              f"S={method_res['calibration']['S']}) census={json.dumps(method_res['census'], sort_keys=True)}",
+              file=stdout)
     print(census_line(census), file=stdout)
     print(f"wrote {path}", file=stdout)
     return {"slate": slate, "path": path, "exit": 0, "census": census}
@@ -651,18 +686,20 @@ def main(argv: Optional[list[str]] = None) -> int:
     try:
         p = _Parser(prog="python -m tools.oracle_engine run", description=__doc__.split("\n\n")[0])
         p.add_argument("--date", required=True)
-        p.add_argument("--inputs", required=True)
+        p.add_argument("--inputs", default=None)
         p.add_argument("--sidecar", required=True)
         p.add_argument("--now", required=True)
         p.add_argument("--out", required=True)
         p.add_argument("--analyst", default="off", choices=("on", "off", "replay"))
         p.add_argument("--workers", type=int, default=None)
+        p.add_argument("--profile", default="normative", choices=directive_select.PROFILES)
         a = p.parse_args(argv)
     except EngineExit as ex:
         print(f"oracle_engine run: {ex}", file=sys.stderr)
         return 2
     try:
-        res = run(a.date, a.inputs, a.sidecar, a.now, a.out, analyst=a.analyst, workers=a.workers)
+        res = run(a.date, a.inputs, a.sidecar, a.now, a.out, analyst=a.analyst, workers=a.workers,
+                  profile=a.profile)
         return int(res["exit"])
     except Exception:  # noqa: BLE001 - exit 4 = unexpected crash, traceback for the operator
         traceback.print_exc(file=sys.stderr)

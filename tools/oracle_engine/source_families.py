@@ -1,0 +1,299 @@
+"""[2026-10-09 W2] The six data-source families of the ORACLE method (spec §3).
+
+Plain English: each family is one independent data source (season table,
+last-5 matches, real xG, head-to-head, league table points, rest/availability)
+that turns the sidecar into its own pair of expected goals ``(lh, la)`` for a
+fixture. Agreement between families is what a "green flag" counts (spec §7).
+
+Normative source: ``docs/method/ORACLE_METHOD.md`` §2.5-§3.9 and
+``contract/method_params.json`` (read through ``directive.METHOD_PARAMS``).
+The arithmetic deliberately mirrors the reference script
+``docs/evidence/directive/2026-10-09/session_scripts/myindep.py`` operation by
+operation (numpy means, the same multiplication order) so the reference
+profile reproduces ``myindep.json`` bit-for-bit (spec §11.6).
+
+The F1-F10 names in ``signal_families.py`` are report wording only (D2); they
+play no part in the method.
+"""
+from __future__ import annotations
+
+import math
+import re
+import unicodedata
+from collections import defaultdict
+from datetime import datetime
+from typing import Any
+
+import numpy as np
+
+from .directive import METHOD_PARAMS
+from .xg_source import is_proxy_xg_side
+
+_FAM = METHOD_PARAMS["families"]
+_MIN = METHOD_PARAMS["minimums"]
+
+#: Family names exactly as spec §3 spells them (the TS V-1 vocabulary).
+SEASON, RECENT, XG, H2H, TABLE, CONTEXT = "Season", "Recent5", "xG(real)", "H2H", "Table", "Context"
+FAMILY_ORDER = (SEASON, RECENT, XG, H2H, TABLE, CONTEXT)
+#: Families that vote only on result (class R) markets (spec §3.10).
+RESULTS_ONLY = frozenset((TABLE, CONTEXT))
+
+_STOP = frozenset(METHOD_PARAMS["labels"]["h2h_name_stopwords"])
+_THIN_LEAGUE = re.compile(METHOD_PARAMS["senior"]["non_senior_league_pattern"], re.IGNORECASE)
+_THIN_TEAM = re.compile(METHOD_PARAMS["senior"]["non_senior_team_pattern"])
+
+
+# ── helpers (spec §2.1 missing-value rule, §3.1) ─────────────────────────────
+def num(x: Any) -> float | None:
+    """A number, or None when absent / null / not convertible / non-finite."""
+    if x is None or isinstance(x, bool):
+        return None
+    try:
+        f = float(x)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def stats_of(ev: dict) -> dict:
+    return ev.get("stats") or {}
+
+
+def shrink(r, n, m, k):
+    """Pull rate ``r`` measured on ``n`` games toward prior ``m`` with weight ``k``."""
+    return (r * n + m * k) / (n + k)
+
+
+def lam_mult(ah, dh, aa, da, mu, hfa):
+    floor = _FAM["lambda_floor"]
+    return max(floor, ah * da / mu * hfa[0]), max(floor, aa * dh / mu * hfa[1])
+
+
+def norm_name(s: Any) -> str:
+    return re.sub(r"[^a-z0-9 ]", " ",
+                  unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower())
+
+
+def _tokens(s: Any) -> set[str]:
+    return {t for t in norm_name(s).split() if len(t) > 2 and t not in _STOP}
+
+
+def same_team(a: Any, b: Any) -> bool:
+    return bool(_tokens(a) & _tokens(b))
+
+
+# ── labels (spec §2.5, §13.4e) ───────────────────────────────────────────────
+def is_thin(ev: dict, *, team_check: bool = True) -> bool:
+    """Not senior men's: league matches the non-senior pattern, or (normative,
+    §13.4e) either team name matches the reserve/B-team pattern."""
+    if _THIN_LEAGUE.search(str(ev.get("league") or "")):
+        return True
+    if team_check:
+        return any(_THIN_TEAM.search(str(ev.get(s) or "")) for s in ("home", "away"))
+    return False
+
+
+# ── league mean (spec §3.2) ──────────────────────────────────────────────────
+def league_key(ev: dict, group: str) -> Any:
+    return ev.get("league") if group == "name" else ev.get("leagueId")
+
+
+def league_mu(events: list[dict], group: str) -> tuple[dict, float, dict]:
+    """``({key: mu_L}, GMU, {key: n_L})`` over EVERY sidecar event.
+
+    ``group`` is ``"leagueId"`` (normative, §13.4a) or ``"name"`` (reference
+    profile). An event with no group key still contributes to GMU but to no
+    league (it then reads GMU)."""
+    lg: dict = defaultdict(list)
+    loose: list[float] = []
+    min_played = _FAM["league_mu_min_played"]
+    for e in events:
+        st = stats_of(e).get("standings") or {}
+        key = league_key(e, group)
+        for s in ("home", "away"):
+            t = st.get(s) or {}
+            played, gf, ga = num(t.get("played")) or 0, num(t.get("gf")), num(t.get("ga"))
+            if played >= min_played and gf is not None and ga is not None:
+                x = (t["gf"] + t["ga"]) / (2 * t["played"])
+                (lg[key] if key is not None else loose).append(x)
+    allmu = [v for vs in lg.values() for v in vs] + loose
+    if not allmu:
+        return {}, float("nan"), {}
+    gmu = float(np.mean(allmu))
+    k = _FAM["league_mu_shrink_k"]
+    mus = {key: (np.mean(v) * len(v) + gmu * k) / (len(v) + k) for key, v in lg.items()}
+    return mus, gmu, {key: len(v) for key, v in lg.items()}
+
+
+# ── families (spec §3.3-§3.8) ────────────────────────────────────────────────
+def fam_season(ev: dict, mu) -> dict | None:
+    st = stats_of(ev).get("standings") or {}
+    h, a = st.get("home") or {}, st.get("away") or {}
+    nh, na = num(h.get("played")) or 0, num(a.get("played")) or 0
+    nmin = _MIN["season_games_min"]
+    if nh < nmin or na < nmin:
+        return None
+    if None in (num(h.get("gf")), num(h.get("ga")), num(a.get("gf")), num(a.get("ga"))):
+        return None
+    nh, na = h["played"], a["played"]
+    k = _FAM["season_shrink_k"]
+    ah, dh = shrink(h["gf"] / nh, nh, mu, k), shrink(h["ga"] / nh, nh, mu, k)
+    aa, da = shrink(a["gf"] / na, na, mu, k), shrink(a["ga"] / na, na, mu, k)
+    lh, la = lam_mult(ah, dh, aa, da, mu, _FAM["season_hfa"])
+    ou = stats_of(ev).get("overunder") or {}
+    rates = {}
+    for line, key in ((1.5, "over15_pct"), (2.5, "over25_pct"), (3.5, "over35_pct")):
+        vs = [(ou.get(s) or {}).get(key) for s in ("home", "away")]
+        if all(num(v) is not None for v in vs):
+            rates[line] = sum(vs) / 2
+    cap = _FAM["season_weight_cap_games"]
+    w = min(nh, na, cap) / cap
+    ppg = (h["points"] / nh if num(h.get("points")) is not None else None,
+           a["points"] / na if num(a.get("points")) is not None else None)
+    return dict(lh=lh, la=la, w=w, rates=rates, n=min(nh, na), ppg=ppg)
+
+
+def recent_rows(ev: dict, side: str) -> list[dict]:
+    rm = stats_of(ev).get("recentMatchDetails") or {}
+    return list(rm.get(side) or [])[: _FAM["recent_n"]]
+
+
+def fam_recent(ev: dict, mu) -> dict | None:
+    H, A = recent_rows(ev, "home"), recent_rows(ev, "away")
+    rmin = _MIN["recent_records_min"]
+    if len(H) < rmin or len(A) < rmin:
+        return None
+    vw = float(_FAM["recent_venue_weight"])
+
+    def wavg(ms, side, key):
+        ws = [vw if m.get("venue") == side else 1.0 for m in ms]
+        return sum((num(m.get(key)) or 0) * w for m, w in zip(ms, ws)) / sum(ws)
+
+    k = _FAM["recent_shrink_k"]
+    ah, dh = shrink(wavg(H, "home", "gf"), len(H), mu, k), shrink(wavg(H, "home", "ga"), len(H), mu, k)
+    aa, da = shrink(wavg(A, "away", "gf"), len(A), mu, k), shrink(wavg(A, "away", "ga"), len(A), mu, k)
+    lh, la = lam_mult(ah, dh, aa, da, mu, _FAM["recent_hfa"])
+    return dict(lh=lh, la=la, w=_FAM["recent_weight"], n=min(len(H), len(A)))
+
+
+def xg_side_real(side: Any) -> bool:
+    """Spec §2.6: ``src`` present and non-empty, no ``proxy`` in it (also the
+    shared ``xg_source`` proxy predicate), and both xgf/xga non-missing."""
+    if not isinstance(side, dict) or not side.get("src"):
+        return False
+    if "proxy" in str(side["src"]) or is_proxy_xg_side(side):
+        return False
+    return side.get("xgf") is not None and side.get("xga") is not None
+
+
+def fam_xg(ev: dict, mu) -> dict | None:
+    x = ev.get("xg") or {}
+    h, a = x.get("home") or {}, x.get("away") or {}
+    if not (xg_side_real(h) and xg_side_real(a)):
+        return None
+    lh, la = lam_mult(h["xgf"], h["xga"], a["xgf"], a["xga"], mu, _FAM["xg_hfa"])
+    return dict(lh=lh, la=la, w=_FAM["xg_weight"], n=_FAM["xg_nominal_n"])
+
+
+def fam_h2h(ev: dict, mu, now: datetime) -> dict | None:
+    h = stats_of(ev).get("h2h") or {}
+    gh = ga = n = 0
+    window = _FAM["h2h_max_years"] * 365 * 86400
+    ts = now.timestamp()
+    for m in h.get("matches") or []:
+        uts = m.get("uts")
+        if not uts or (ts - uts) > window:
+            continue
+        if num(m.get("home_goals")) is None or num(m.get("away_goals")) is None:
+            continue
+        if same_team(m.get("home_team"), ev.get("home")) and not same_team(m.get("home_team"), ev.get("away")):
+            gh += m["home_goals"]; ga += m["away_goals"]; n += 1
+        elif same_team(m.get("away_team"), ev.get("home")) and not same_team(m.get("away_team"), ev.get("away")):
+            gh += m["away_goals"]; ga += m["home_goals"]; n += 1
+    if n < _FAM["h2h_min_meetings"]:
+        return None
+    k, (hh, ha) = _FAM["h2h_shrink_k"], _FAM["h2h_mu_hfa"]
+    cap = _FAM["h2h_weight_cap_meetings"]
+    return dict(lh=shrink(gh / n, n, mu * hh, k), la=shrink(ga / n, n, mu * ha, k),
+                w=_FAM["h2h_weight_base"] * min(n, cap) / cap, n=n)
+
+
+def fam_table(ev: dict, season: dict | None) -> dict | None:
+    """Results-only: points per game + last-5 form points (spec §3.7). Uses the
+    Season family's UNCALIBRATED lambdas, so call before calibration."""
+    if not season or None in season["ppg"]:
+        return None
+    fm = stats_of(ev).get("form") or {}
+    fp = []
+    for s in ("home", "away"):
+        t = fm.get(s) or {}
+        fp.append(((num(t.get("w")) or 0) * 3 + (num(t.get("d")) or 0)) / 5 if t.get("last5") else None)
+    sup = (_FAM["table_ppg_coef"] * (season["ppg"][0] - season["ppg"][1])
+           + (_FAM["table_form_coef"] * (fp[0] - fp[1]) if None not in fp else 0)
+           + _FAM["table_home_const"])
+    T = season["lh"] + season["la"]
+    floor = _FAM["table_lambda_floor"]
+    return dict(lh=max(floor, (T + sup) / 2), la=max(floor, (T - sup) / 2), w=_FAM["table_weight"],
+                n=season["n"], results_only=True)
+
+
+def context_signals(ev: dict) -> list[tuple[str, str]]:
+    """[(signal, favoured side)] for the rest-gap and key-player signals (§3.8)."""
+    out = []
+    cg = stats_of(ev).get("congestion") or {}
+    rh, ra = num((cg.get("home") or {}).get("rest_days")), num((cg.get("away") or {}).get("rest_days"))
+    if rh is not None and ra is not None and abs(rh - ra) >= _FAM["context_rest_gap_days"]:
+        out.append(("rest", "home" if rh > ra else "away"))
+    av = ev.get("availability") or {}
+    kh, ka = num((av.get("home") or {}).get("keyPlayerPresent")), num((av.get("away") or {}).get("keyPlayerPresent"))
+    if kh is not None and ka is not None and (kh == 0) != (ka == 0):
+        out.append(("key_player", "home" if ka == 0 else "away"))
+    return out
+
+
+def fam_context(ev: dict, season_cal: dict | None) -> dict | None:
+    """Votes-only family (w = 0) tilting the CALIBRATED Season lambdas toward the
+    side favoured by rest / availability. Not applicable when no signal fires or
+    the two signals disagree (spec §3.8, §13.4d)."""
+    if not season_cal:
+        return None
+    sig = context_signals(ev)
+    sides = {s for _, s in sig}
+    if len(sides) != 1:
+        return None
+    t = 1 + _FAM["context_tilt"] * len(sig)
+    lh, la = season_cal["lh"], season_cal["la"]
+    lh, la = (lh * t, la / t) if sides == {"home"} else (lh / t, la * t)
+    return dict(lh=lh, la=la, w=_FAM["context_weight"], n=len(sig), results_only=True,
+                signals=[f"{name}->{side}" for name, side in sig])
+
+
+def fh_share(ev: dict) -> float:
+    """First-half share of goals (spec §3.9); all rows, no recent_n cut."""
+    rm = stats_of(ev).get("recentMatchDetails") or {}
+    fh = ft = 0
+    for s in ("home", "away"):
+        for m in rm.get(s) or []:
+            if m.get("htGf") is not None and m.get("htGa") is not None:
+                fh += m["htGf"] + m["htGa"]
+                ft += (num(m.get("gf")) or 0) + (num(m.get("ga")) or 0)
+    lo, hi = _FAM["fh_share_clamp"]
+    w = _FAM["fh_share_prior_weight"]
+    return min(hi, max(lo, (_FAM["fh_share_prior"] * w + fh) / (w + ft)))
+
+
+def build_families(ev: dict, mu, now: datetime) -> tuple[dict, dict]:
+    """``(families, not_applicable_reasons)`` in FAMILY_ORDER (Context is added
+    after calibration by the caller). Lambdas are UNCALIBRATED here."""
+    se = fam_season(ev, mu)
+    fams = {SEASON: se, RECENT: fam_recent(ev, mu), XG: fam_xg(ev, mu), H2H: fam_h2h(ev, mu, now)}
+    fams[TABLE] = fam_table(ev, se)
+    reasons = {
+        SEASON: f"played < {_MIN['season_games_min']} or standings missing",
+        RECENT: f"< {_MIN['recent_records_min']} recent match rows",
+        XG: "no real xG on both sides (proxy or missing)",
+        H2H: f"< {_FAM['h2h_min_meetings']} meetings within {_FAM['h2h_max_years']} years",
+        TABLE: "Season not applicable or points missing",
+    }
+    return ({k: v for k, v in fams.items() if v},
+            {k: why for k, why in reasons.items() if not fams.get(k)})

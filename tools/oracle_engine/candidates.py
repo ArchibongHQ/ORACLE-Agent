@@ -752,16 +752,12 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
         # BEST-RANKED G2..G7-passing candidate (pattern key, Under ban ignored —
         # an Under is exactly what can trigger it) is an Under-goals leg. No rung
         # passes -> the fixture falls through to its next non-Under candidate.
-        from .directive_select import gate_candidate, pattern_key
-        best = None
-        for c in cands:
-            g = gate_candidate(c)
-            if not all(g[k]["ok"] for k in ("G2", "G3", "G4", "G5", "G6", "G7")):
-                continue
-            if best is None or pattern_key(c) < pattern_key(best):
-                best = c
-        fire_pivot = best is not None and bool(best.get("is_under"))
-        _under_label_src = best if fire_pivot else (unders or [{}])[0]
+        # [2026-10-09 W2] Retired in directive mode: the board is chosen by the
+        # ORACLE method (directive_select.run_method), whose §8.2 restricted-
+        # market pivot walks the full AH ladder itself. This per-fixture pool
+        # now only feeds the report cards, so no pivot legs are built here.
+        fire_pivot = False
+        _under_label_src = (unders or [{}])[0]
         trigger = {"under_passes_s1": fire_pivot,
                    "p_under25": (1.0 - o25) if o25 is not None else None, "mu": model.get("mu"),
                    "under_label": _under_label_src.get("label")}

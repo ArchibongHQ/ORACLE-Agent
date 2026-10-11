@@ -31,7 +31,7 @@ manifest being updated):
 - anchor:              1b2452b6c650e964
 - evidence:            7b45775141fc38a5
 - gates_protocol:     914eb055424211ac
-- gates_policy:       f91ad0e095005130
+- gates_policy:       53d075ada8a73fb8
 - pivot:              3496133aaffb4eac
 - selection:          e7af7310b2227ac9
 - staking:            0f6d270bfa4cbe8d
@@ -40,11 +40,40 @@ manifest being updated):
 - shadow_fields:      08ddcf8a602f7623
 - analyst:             495e8b1dd14aaf95
 - audit:               17c8a57def6be632
-- market_map:          f7c6fb9f731b0950
-- candidates:          2deccdc39a4ee556
-- run:                 c2c5eafe5bf4a047
+- market_map:          9a9df7de80fcaee8
+- candidates:          336feaef774ab7e1
+- run:                 79d089f02236df3d
 
 Changelog (post-merge edits reflected above):
+- 2026-10-09 (W2, ORACLE method = directive mode). `candidates`, `run` and
+  `market_map` hashes move; every other locked file is UNCHANGED. Legacy mode
+  (`ORACLE_SELECTION_MODE=legacy`) is byte-for-byte (golden tests green).
+  1. **`directive_select.py` REWORKED IN PLACE** to docs/method/ORACLE_METHOD.md
+     (METHOD_VERSION 2026-10-09.1): §2 eligibility, §7 flags/gates, §8
+     restricted list + full-ladder AH pivot (steps a-d) + the five NO BET
+     reasons + closest_candidate.why_rejected, §9 K_m/K_f ranking, 12-per-type
+     cap walk, goal-rich by tournament id / leagueId only, §10 slip pools, §12
+     records; `normative` and `reference` (§13.1) profiles. New helper
+     modules (not locked): `source_families.py` (§3, 067000ad9bc6195a),
+     `market_scorer.py` (§4-§5, 6cc79fa990a517c5), `slate_calibration.py`
+     (§6, 317c00bbeadf0d83); `directive_select.py` c6ac950061a04d53 (+ team Over 2.5/3.5 contract map). The
+     2026-10-07 G1-G7 / F1-F10 0.60 threshold / SHRINK / PIVOT_LINES logic is
+     no longer read in directive mode. Reproduces session_outputs/myindep.json
+     exactly (test_reproduce_20261009.py).
+  2. **`run.py`** - directive branch calls `run_method` on the RAW sidecar and
+     adapts the 39-acca into slate rows; stamps `engineMeta.method`
+     (METHOD_VERSION, NOW, profile, calibration, offsets, census, slips) and
+     writes the §12 records to `method_{date}.json`; new `--profile`
+     (normative|reference); `--inputs` optional; method picks' booked prices
+     enter the audit catalogue.
+  3. **`candidates.py`** - the directive-mode Under->AH pivot trigger (which
+     imported the retired `gate_candidate`/`pattern_key`) is off: the method's
+     §8.2 pivot replaces it. Legacy branch untouched.
+  4. **`market_map.py`** - id 450001 (match Goal Bounds) -> `gb_match_*` via the
+     team-bounds grammar (450001 is unpriced in the legacy pricer, so no pool
+     change). id 83 Draw -> `sh_draw` was tried and REVERTED: 83 is priced, so
+     it moved the legacy slate (priced 10459 -> 10647 on 10-09); the method
+     names its own 2H-Draw picks `sh_draw`.
 - 2026-10-09 (W8 / D8). `candidates.py` hash moves again: `market_fair` applies
   the sum-2 (overlapping-cover) de-vig to the 1st-/2nd-half Double Chance books
   (ids 63 / 85) in DIRECTIVE mode only (they were normalised to 1; legacy keeps

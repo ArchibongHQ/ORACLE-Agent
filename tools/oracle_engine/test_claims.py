@@ -95,7 +95,7 @@ class TestTeamGoalPatterns:
 
     def test_every_contract_team_total_has_a_claim(self):
         team = [t for t in TYPES if t.startswith("team_")]
-        assert len(team) == 8
+        assert len(team) == 12
         for t in team:
             assert _claim(t)["kind"] == "team_goals", t
 

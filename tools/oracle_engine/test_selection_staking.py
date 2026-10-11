@@ -115,12 +115,17 @@ def test_gate_reasons_block_candidate():
 # --- rule 2: Under never ships ---------------------------------------------
 @pytest.mark.parametrize("mt,flag", [("under25", True), ("under25", False), ("fh_under15", False),
                                      ("team_home_under15", False), ("over25", True),
-                                     ("bh_under15_yes", False), ("bh_under15_no", False),
+                                     ("bh_under15_yes", False),
                                      ("home_or_under25", False)])
 def test_no_under_ever_ships(mt, flag):
     c = cand(mt=mt, is_under=flag, c=6, x=0)
     out = S.select_board([c])
     assert out["rows"] == [] and out["supported"] == []
+
+
+def test_both_halves_under_no_is_not_an_under():
+    """"Both Halves Under 1.5 - No" = one half reaches 2+ goals: an Over-type claim (owner list)."""
+    assert not S.is_under_goals(cand(mt="bh_under15_no", is_under=False))
 
 
 # --- rule 4: 1X2 last resort ------------------------------------------------

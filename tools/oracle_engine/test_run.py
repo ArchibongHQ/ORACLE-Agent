@@ -337,10 +337,20 @@ def test_banned_event_is_excluded(golden_run, tmp_path):
     assert s["engineMeta"]["inputsHash"] != "none" and len(s["engineMeta"]["inputsHash"]) == 16
     # calibrationFactor is stamped, never multiplied into a stake (owner rule 8)
     assert s["engineMeta"]["calibrationFactor"]["appliedToStakes"] is False
-    stakes = {(r["eventId"], r["marketType"]): r["stakePct"] for r in _board(off)}
-    for r in _board(s):
-        if (r["eventId"], r["marketType"]) in stakes:
-            assert r["stakePct"] == stakes[(r["eventId"], r["marketType"])]
+    if "method" in s["engineMeta"]:
+        # [2026-10-09 W2] Directive mode: a ban removes a fixture from the §6
+        # calibration target set, so p (and hence a Kelly stake) may legitimately
+        # move. The owner-rule check is therefore direct: every stake is the
+        # display function of the row's OWN p / push / odds, with no factor.
+        from tools.oracle_engine.directive_select import display_stake
+        for r in _board(s):
+            assert r["stakePct"] == display_stake(r["pShip"], r["pPush"], r["bookOdds"], r["track"],
+                                                  bool(r.get("isPivot")))
+    else:
+        stakes = {(r["eventId"], r["marketType"]): r["stakePct"] for r in _board(off)}
+        for r in _board(s):
+            if (r["eventId"], r["marketType"]) in stakes:
+                assert r["stakePct"] == stakes[(r["eventId"], r["marketType"])]
 
 
 def test_web_gate_blocked_is_stamped(golden_run, tmp_path):
