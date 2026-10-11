@@ -477,6 +477,15 @@ GOAL_BOUNDS_MATCH_TOP = 5
 #: the full-time total. [2026-10-09 W8 / D8]
 _BH_RE = re.compile(r"^bh_(over|under)(\d+)_(yes|no)$")
 
+#: [2026-10-11 W7] "Win Either Half" as the BOOK and the method spec (§4.3) define it:
+#: the side must OUTSCORE the opponent in the 1st half or in the 2nd half (half
+#: scores compared; level in both halves loses, there is no push). Distinct from the
+#: legacy `home_either_half` / `away_either_half` below, which grade "led at HT or at
+#: FT" and so mis-grade a side that only wins the 2nd half (e.g. HT 0-1, FT 2-2:
+#: bet wins, legacy says push) and refund a bet that lost (HT 0-0, FT 0-1: legacy
+#: push, real loss). The directive path maps `*_either_half` onto these.
+WIN_EITHER_HALF_TYPES = ("weh_home", "weh_away")
+
 #: Market types with a grading rule. Anything else is skipped+counted with a
 #: reason (never guessed) — see `unsettled_reason`.
 _SETTLEABLE_EXACT = frozenset({
@@ -542,6 +551,11 @@ def unsettled_reason(
         return None
     # [2026-10-02 C3] The two families C3 added grading rules for. They reach
     # this point only when the DATA is missing, never because the rule is absent.
+    if base in WIN_EITHER_HALF_TYPES:
+        if result.first_half is None:
+            return ("half-time score absent - Win Either Half compares the two half scores "
+                    "and cannot be graded from the full-time score")
+        return None
     if base.endswith("either_half"):
         if result.first_half is None:
             return ("half-time score absent — an either-half market cannot be "
@@ -593,6 +607,13 @@ def _grade(mt: str, result: MatchResult, line: Optional[float]) -> Optional[Outc
     # here rather than in `_grade_full` (which only ever sees one score). A side
     # that leads at half-time settles the bet regardless of the final whistle.
     base_mt = mt[3:] if mt.startswith(("sh_", "fh_")) else mt
+    if base_mt in WIN_EITHER_HALF_TYPES:
+        fh, sh = result.first_half, result.second_half
+        if fh is None or sh is None:
+            return None
+        home = base_mt.endswith("home")
+        won = [(h > a) if home else (a > h) for h, a in (fh, sh)]
+        return "win" if any(won) else "loss"
     if base_mt.endswith("either_half"):
         fh = result.first_half
         if fh is None:

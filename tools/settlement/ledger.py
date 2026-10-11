@@ -437,3 +437,37 @@ def load_ledger(path: Optional[Path] = None) -> list[dict]:
         rows = data.get("rows")
         return rows if isinstance(rows, list) else []
     return data if isinstance(data, list) else []
+
+
+# ── [W7] directive-mode (method file) row fields ──────────────────────────────
+
+#: Fields `settle_daily.py --method` adds to a ledger row, with the value a row
+#: that predates them reads as. ADDITIVE: no legacy key is renamed or removed, so
+#: `normalise_row`, `settlement.py` and `reliability_curves.py` read both kinds.
+METHOD_FIELDS: dict[str, Any] = {
+    "method_version": None,
+    "tier": None,            # "STRONG" | "SUPPORTED" (method vocabulary)
+    "slips": [],             # BANKERS / GOALS / GOALRICH / ACCA39 / FULL memberships
+    "green": [],
+    "opposing": [],
+    "applicable": [],
+    "per_family": {},        # {family: {p_raw, p_debiased, vote}}
+    "p": None,
+    "fair": None,
+    "edge": None,
+    "push": None,
+    "offset": None,          # per-market-type de-bias offset applied to p
+    "calibration": {},       # slate-level {H, rho, S}
+    "pivot": None,           # {from_type_key, step} for an Under->AH pivot
+}
+
+
+def method_view(row: dict) -> dict:
+    """A COPY of `row` with every method field present (defaults for old rows)."""
+    out = dict(row)
+    for k, default in METHOD_FIELDS.items():
+        if out.get(k) is None and not isinstance(default, (list, dict)):
+            out.setdefault(k, default)
+        elif k not in out or out[k] is None:
+            out[k] = type(default)() if isinstance(default, (list, dict)) else default
+    return out

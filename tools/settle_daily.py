@@ -95,8 +95,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from tools.settlement import directive  # noqa: E402
 from tools.settlement import families as fam  # noqa: E402
 from tools.settlement import grading  # noqa: E402
+from tools.settlement import panel  # noqa: E402
 
 #: The four booking codes (owner ruling R2). A slip kind this module does not
 #: know about is still settled leg-by-leg — it is named in the report as an
@@ -648,6 +650,15 @@ class Leg:
     #: Plan 4.3a Supported tier (`track`/`tier` == "supported"): settled and reported
     #: separately from the money board.
     supported: bool = False
+    #: [W7] Directive-mode (method file) legs only. `key` is the leg's identity
+    #: (`eventId|type_key`, unique even when two legs share teams/odds);
+    #: `extra` is merged verbatim into the ledger row (method_version, tier,
+    #: slips, green/opposing/applicable, per_family, p, fair, edge, calibration,
+    #: offset, pivot); `grade_error` is a refusal reason - the leg is reported
+    #: unsettleable instead of being graded on a guess.
+    key: Optional[str] = None
+    extra: dict = field(default_factory=dict)
+    grade_error: Optional[str] = None
 
 
 def _is_supported(r: dict) -> bool:
@@ -735,6 +746,8 @@ def _leg_from_slip_leg(l: dict) -> Leg:
 
 
 def _leg_key(l: Leg) -> str:
+    if l.key:
+        return l.key
     return "|".join([l.home, l.away, l.market_type, _numstr(l.odds)])
 
 
@@ -883,6 +896,13 @@ def settle_leg(
         clv = round(leg.odds / quote.odds - 1.0, 6)
     note = quote.why
     suspect = quote.odds is not None and not quote.usable
+    if leg.grade_error:
+        return SettledLeg(
+            leg, None, None, None, leg.grade_error,
+            result.source if result else None, result.matched_by if result else "",
+            quote.odds, clv,
+            f"{result.home_goals}-{result.away_goals}" if result else None, suspect, note,
+        )
     if result is None:
         return SettledLeg(
             leg, None, None, None,
@@ -949,6 +969,25 @@ def settle_slip(slip: dict, by_key: dict[str, SettledLeg]) -> dict:
         letters = {s.result_letter for s in legs if s is not None}
         result_letter = "L" if "L" in letters else ("W" if letters == {"W"} else "P")
         reason = f"{len(legs)} leg(s) resolved"
+    present = [s for s in legs if s is not None]
+    n_lost = sum(1 for s in present if s.result_letter == "L")
+    n_won = sum(1 for s in present if s.result_letter == "W")
+    n_void = sum(1 for s in present if s.result_letter == "P")
+    n_half = sum(1 for s in present if s.result_letter in ("V", "U"))
+    n_unsettled = len(unsettled) + len(missing)
+    # [W7] `verdict` is the money outcome: ONE lost leg loses the slip even when
+    # another leg is still unsettled; voids drop out of the product (existing
+    # convention); a half-result nets through `pnl`. `result` above is unchanged.
+    if n_lost:
+        verdict = "lost"
+    elif n_unsettled:
+        verdict = "unsettled"
+    elif n_half and pnl is not None:
+        verdict = "won" if pnl > 0 else ("void" if pnl == 0 else "lost")
+    elif n_won:
+        verdict = "won"
+    else:
+        verdict = "void"
     out = {
         "kind": slip["kind"],
         "label": slip["label"],
@@ -957,7 +996,16 @@ def settle_slip(slip: dict, by_key: dict[str, SettledLeg]) -> dict:
         "result": result_letter,
         "pnl": pnl,
         "reason": reason,
+        "verdict": verdict,
+        "n_won": n_won,
+        "n_lost": n_lost,
+        "n_void": n_void,
+        "n_half": n_half,
+        "n_unsettled": n_unsettled,
+        "combined_odds": slip.get("combined_odds"),
     }
+    if slip.get("dropped"):
+        out["dropped_legs"] = slip["dropped"]
     if slip.get("excluded_legs"):
         out["excluded_legs"] = slip["excluded_legs"]
     return out
@@ -1015,6 +1063,9 @@ def to_ledger_row(sl: SettledLeg, date: str) -> dict:
         "profit": pnl,
         "susp_key": f"{leg.fixture}|{leg.market_type}",
     }
+    if leg.extra:
+        # [W7] Directive-mode fields. Additive: every legacy key above is intact.
+        row.update(leg.extra)
     if leg.supported:
         # The CLV log / ledger tags the tier so its hit rate is tracked on its own.
         row["tier"] = SUPPORTED_TIER
@@ -1027,6 +1078,10 @@ def _orient_to_leg(res: Optional[FixtureResult], leg: Leg) -> Optional[FixtureRe
     """A pair-key hit ignores home/away order; flip the numbers when the source lists
     the teams the other way round so a "Home" market is never graded on away goals."""
     if res is None or _norm(res.home) == _norm(leg.home):
+        return res
+    if not (res.home and res.away):
+        # A result keyed by eventId alone carries no team names to compare; it is
+        # already in the fixture's own orientation, so never flip it on a blank.
         return res
     return replace(
         res,
@@ -1053,6 +1108,23 @@ def settle_payload(
 ) -> dict:
     """Settle a board payload. Pure — takes documents, returns a report."""
     legs, slips = collect_legs(payload)
+    return _settle_collected(
+        legs, slips, date,
+        sidecar=sidecar, gismo=gismo, recorded=recorded, closing_snapshots=closing_snapshots,
+    )
+
+
+def _settle_collected(
+    legs: list[Leg],
+    slips: list[dict],
+    date: str,
+    *,
+    sidecar: Optional[dict] = None,
+    gismo: Optional[dict] = None,
+    recorded: Optional[dict] = None,
+    closing_snapshots: Optional[list[dict]] = None,
+) -> dict:
+    """Settle already-collected legs + slips (shared by board and method modes)."""
     targets = [
         {
             "home": l.home,
@@ -1126,6 +1198,90 @@ def settle_payload(
     }
 
 
+# ── directive mode (method file) ───────────────────────────────────────────────
+
+def legs_from_method(method: dict) -> tuple[list[Leg], list[dict]]:
+    """Wrap `directive.collect_method_legs` specs in this module's `Leg`."""
+    specs, slips = directive.collect_method_legs(method)
+    legs: list[Leg] = []
+    for sp in specs:
+        home, away = sp["home"], sp["away"]
+        legs.append(
+            Leg(
+                fixture=f"{home} v {away}".strip(" v"),
+                home=home,
+                away=away,
+                market=sp["market"],
+                market_type=sp["market_type"],
+                odds=sp["odds"],
+                track="directive",
+                p_ship=sp["p"],
+                q=sp["fair"],
+                ev=sp["ev"],
+                corr=sp["corr"],
+                league=sp["league"],
+                league_family=None,
+                kickoff_utc=sp["kickoff_utc"],
+                event_id=sp["event_id"],
+                pivoted_from=sp["pivoted_from"],
+                shadow_under=False,
+                line=sp["line"],
+                stake_pct=None,
+                on_board=sp["on_board"],
+                slip_kinds=list(sp["slips"]),
+                supported=False,
+                key=sp["key"],
+                extra=sp["row_extra"],
+                grade_error=sp["grade_error"],
+            )
+        )
+    return legs, slips
+
+
+def settle_method(
+    method: dict,
+    date: str,
+    *,
+    sidecar: Optional[dict] = None,
+    gismo: Optional[dict] = None,
+    recorded: Optional[dict] = None,
+    closing_snapshots: Optional[list[dict]] = None,
+    history_rows: Optional[list[dict]] = None,
+    caption_label: str = "Yesterday",
+) -> dict:
+    """Settle a directive-mode `method_<date>.json`: the delivered board, every
+    other pick, and all five slips. Pure - takes documents, returns a report.
+
+    On top of the board-mode report this adds `method_version`, `calibration`,
+    `by_tier`, `panel` (Brier / log-loss of p vs fair, claimed vs realised edge,
+    per-family hit rates - display only), `caption` (one line) and, when
+    `history_rows` (an existing ledger) is given, `panel_cumulative`.
+    """
+    legs, slips = legs_from_method(method)
+    report = _settle_collected(
+        legs, slips, date,
+        sidecar=sidecar, gismo=gismo, recorded=recorded, closing_snapshots=closing_snapshots,
+    )
+    rows = report["rows"]
+    board = [r for r in rows if r["on_board"]]
+    report["method_version"] = method.get("METHOD_VERSION")
+    report["calibration"] = method.get("calibration")
+    report["board_singles"] = panel.counts(board)
+    report["by_tier"] = {
+        t: panel.counts([r for r in rows if r.get("tier") == t]) for t in directive.TIERS
+    }
+    report["panel"] = panel.build_panel(rows, board)
+    report["caption"] = panel.caption_line(board, report["slips"], caption_label)
+    if history_rows is not None:
+        fresh = {(r["date"], r.get("eventId"), r.get("marketType")) for r in rows}
+        old = [
+            r for r in history_rows
+            if r.get("method_version") and (r.get("date"), r.get("eventId"), r.get("marketType")) not in fresh
+        ]
+        report["panel_cumulative"] = panel.build_panel(old + rows)
+    return report
+
+
 def _supported_summary(sup_rows: list[dict], slip: Optional[dict], slip_legs: int) -> dict:
     """Plan 4.3a: the Supported tier's own tally. All zero/empty when there are none.
 
@@ -1158,13 +1314,52 @@ def _load_json(path: Path) -> Any:
         return json.load(fh)
 
 
+def _append_ledger(led: Path, new_rows: list[dict]) -> tuple[int, int]:
+    """Append rows to a JSON-list ledger -> `(written, replaced)`.
+
+    [W7] Directive rows (those carrying `method_version`) are an UPSERT on
+    `(date, eventId, marketType, method_version)`: re-running a settlement after
+    late results arrive replaces the earlier (possibly unsettled) row instead of
+    duplicating it. Legacy rows keep the old append-only behaviour.
+    """
+    existing: list[dict] = []
+    if led.exists():
+        existing = json.loads(led.read_text(encoding="utf-8"))
+        if not isinstance(existing, list):
+            raise ValueError(f"{led} is not a list")
+
+    def ident(r: dict) -> tuple:
+        return (r.get("date"), r.get("eventId"), r.get("marketType"), r.get("method_version"))
+
+    fresh = {ident(r) for r in new_rows if r.get("method_version")}
+    kept = [
+        r for r in existing
+        if not (isinstance(r, dict) and r.get("method_version") and ident(r) in fresh)
+    ]
+    replaced = len(existing) - len(kept)
+    kept.extend(new_rows)
+    led.parent.mkdir(parents=True, exist_ok=True)
+    led.write_text(json.dumps(kept, indent=2, ensure_ascii=False), encoding="utf-8")
+    return len(new_rows), replaced
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--date", required=True, help="the BOARD date (YYYY-MM-DD)")
-    ap.add_argument("--board", required=True, help="board payload JSON (top39_final_{date}.json)")
+    ap.add_argument("--date", default=None,
+                    help="the BOARD date (YYYY-MM-DD); with --method defaults to the file's date")
+    ap.add_argument("--board", default=None, help="board payload JSON (top39_final_{date}.json)")
+    ap.add_argument("--method", default=None,
+                    help="[W7] directive-mode method_{date}.json (settles the board, every pick "
+                         "and all 5 slips, with the method ledger fields and the panel)")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="[W7] settle and print only: --out / --ledger-out are reported, never written")
+    ap.add_argument("--history-ledger", default=None,
+                    help="[W7] read-only: an existing ledger, for the cumulative panel")
     ap.add_argument("--sidecar-results", default=None, help="next-day sidecar JSON")
     ap.add_argument("--gismo-results", default=None, help="gismo match-result document JSON")
-    ap.add_argument("--recorded-results", default=None, help="normalised results JSON")
+    ap.add_argument("--recorded-results", default=None,
+                    help="normalised results JSON {results:[{event_id,home,away,home_goals,"
+                         "away_goals,home_goals_ht,away_goals_ht,corners}]} - a local fixture, no network")
     ap.add_argument("--closing-odds", default=None,
                     help=f"closing-odds snapshots (default {CLOSING_ODDS_STORE} when it exists)")
     ap.add_argument("--out", default=None, help="write the report JSON here (opt-in)")
@@ -1173,11 +1368,25 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
 
-    board_path = Path(args.board)
-    if not board_path.exists():
-        print(f"[settle] no board payload at {board_path}", file=sys.stderr)
+    if bool(args.board) == bool(args.method):
+        print("[settle] give exactly one of --board or --method", file=sys.stderr)
         return 1
-    payload = _load_json(board_path)
+    src_path = Path(args.method or args.board)
+    if not src_path.exists():
+        print(f"[settle] no {'method file' if args.method else 'board payload'} at {src_path}",
+              file=sys.stderr)
+        return 1
+    try:
+        payload = _load_json(src_path)
+    except (OSError, ValueError) as e:
+        print(f"[settle] cannot read {src_path}: {e}", file=sys.stderr)
+        return 1
+    date = args.date
+    if args.method and not date:
+        date = directive.board_date(payload, src_path)
+    if not date:
+        print("[settle] --date is required (could not derive it from the method file)", file=sys.stderr)
+        return 1
 
     def maybe(path: Optional[str]) -> Optional[dict]:
         if not path:
@@ -1191,37 +1400,43 @@ def main(argv: Optional[list[str]] = None) -> int:
     clos_path = Path(args.closing_odds) if args.closing_odds else (
         CLOSING_ODDS_STORE if CLOSING_ODDS_STORE.exists() else None
     )
-    report = settle_payload(
-        payload,
-        args.date,
+    srcs = dict(
         sidecar=maybe(args.sidecar_results),
         gismo=maybe(args.gismo_results),
         recorded=maybe(args.recorded_results),
         closing_snapshots=load_closing_odds(clos_path),
     )
+    if args.method:
+        history = None
+        if args.history_ledger:
+            from tools.settlement.ledger import load_ledger  # noqa: PLC0415
+
+            history = load_ledger(Path(args.history_ledger))
+        report = settle_method(payload, date, history_rows=history, **srcs)
+    else:
+        report = settle_payload(payload, date, **srcs)
 
     if args.out:
         out = Path(args.out)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
-        print(f"[settle] report -> {out}")
+        if args.dry_run:
+            print(f"[settle] dry-run: would write report -> {out}")
+        else:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+            print(f"[settle] report -> {out}")
     if args.ledger_out:
         led = Path(args.ledger_out)
-        existing: list[dict] = []
-        if led.exists():
+        new_rows = report["rows"] + report["supported"]["rows"]
+        if args.dry_run:
+            print(f"[settle] dry-run: would append {len(new_rows)} rows -> {led}")
+        else:
             try:
-                existing = json.loads(led.read_text(encoding="utf-8"))
+                written, replaced = _append_ledger(led, new_rows)
             except (OSError, ValueError):
                 print(f"[settle] refusing to append: {led} is not a JSON list", file=sys.stderr)
                 return 2
-            if not isinstance(existing, list):
-                print(f"[settle] refusing to append: {led} is not a list", file=sys.stderr)
-                return 2
-        new_rows = report["rows"] + report["supported"]["rows"]
-        existing.extend(new_rows)
-        led.parent.mkdir(parents=True, exist_ok=True)
-        led.write_text(json.dumps(existing, indent=2, ensure_ascii=False), encoding="utf-8")
-        print(f"[settle] ledger -> {led} (+{len(new_rows)} rows)")
+            print(f"[settle] ledger -> {led} (+{written} rows"
+                  + (f", {replaced} earlier row(s) replaced" if replaced else "") + ")")
 
     if not args.quiet:
         print(
@@ -1246,7 +1461,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         )
         for s in report["slips"]:
             flag = "" if s["known_kind"] else "  (UNKNOWN KIND)"
-            print(f"[settle]   {s['kind']:>13} {s['legs']:>3} leg(s) -> {s['result']} pnl={s['pnl']}{flag}")
+            extra = f" [{s['verdict']}]" if s.get("verdict") else ""
+            print(f"[settle]   {s['kind']:>13} {s['legs']:>3} leg(s) -> {s['result']} pnl={s['pnl']}{extra}{flag}")
         sup = report["supported"]
         if sup["rows_total"] or sup["slip"]:
             print(
@@ -1254,6 +1470,12 @@ def main(argv: Optional[list[str]] = None) -> int:
                 f"(W{sup['wins']} L{sup['losses']} voids {sup['voids']}), "
                 f"unsettleable {sup['unsettleable']}, hit rate {sup['hit_rate']}"
             )
+        if report.get("panel"):
+            print(f"[settle] {report['caption']}")
+            print(f"[settle] {report['panel']['summary_line']}")
+            for name, f in report["panel"]["families"].items():
+                print(f"[settle]   family {name:<8} n={f['n']:<3} green {f['green_label']:<18} "
+                      f"opposing {f['opposing_label']:<18} [{f['status']}]")
         for reason in report["unsettleable_reasons"]:
             print(f"[settle]   unsettleable: {reason}")
         for r in report["rows"]:
