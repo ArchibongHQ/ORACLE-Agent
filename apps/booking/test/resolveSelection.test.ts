@@ -271,6 +271,9 @@ describe("resolveSelection — correct bind succeeds (c)", () => {
       outcomeId: "h",
       odds: 1.9,
       label: "Home",
+      marketName: "1X2",
+      marketDesc: null,
+      outcomeDesc: "Home",
     });
   });
 

@@ -15,14 +15,18 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyMarketTypeCap,
+  type BookAsIntent,
   type BookingSafetyParams,
+  bookAsBindMismatch,
   bookSlipWithSafety,
   boundMarketMismatch,
   loadBookingSafetyParams,
+  parseAhOutcome,
   type SafetyBookOutcome,
+  type SafetyBoundLeg,
   type SafetyLeg,
   type SafetyMapping,
   type SlipSafetyDeps,
@@ -75,6 +79,12 @@ function harness(opts: {
   /** Override what the fake booker reports as bound, per eventId. */
   bound?: (leg: Leg, round: number) => { sportyMarket?: string; selectionLabel?: string } | null;
   unmatched?: (leg: Leg, round: number) => boolean;
+  /** The booker silently leaves this leg out of BOTH lists (finding 9). */
+  omit?: (leg: Leg, round: number) => boolean;
+  /** Clock override (finding 4: time passes between rounds). */
+  now?: () => Date;
+  /** Called on every rebuild, before the next round (mutate the live book here). */
+  onRebuild?: (round: number) => void;
   limit?: number;
 }): Harness {
   const fetched: string[] = [];
@@ -83,7 +93,7 @@ function harness(opts: {
   const logs: string[] = [];
   const mapping = opts.mapping ?? (() => OVER);
   const deps: SlipSafetyDeps<Leg, string> = {
-    now: () => NOW,
+    now: opts.now ?? (() => NOW),
     log: (l) => logs.push(l),
     fetchEventData: async (eventId) => {
       fetched.push(eventId);
@@ -105,6 +115,7 @@ function harness(opts: {
       for (const l of legs) {
         const [home, away] = l.fixture.split(" v ");
         const pick = { home: home ?? "", away: away ?? "", market: l.market, eventId: l.eventId };
+        if (opts.omit?.(l, round)) continue;
         if (opts.unmatched?.(l, round)) {
           unmatched.push(pick);
           continue;
@@ -121,6 +132,7 @@ function harness(opts: {
     },
     rebuild: (blacklist) => {
       rebuilds.push(new Set(blacklist));
+      opts.onRebuild?.(rebuilds.length);
       const pool = opts.pool.filter((p) => !blacklist.has(p.eventId) && !blacklist.has(p.fixture));
       return pool.slice(0, opts.limit ?? PARAMS.maxPicks);
     },
@@ -462,7 +474,7 @@ describe("bookSlipWithSafety — bound-market verification", () => {
     expect(h.booked[1]?.map((l) => l.eventId)).toEqual(["sr:match:2"]);
   });
 
-  it("refills for a leg the booker could not bind, but not during a booker outage", async () => {
+  it("refills for a leg the booker could not bind; in an outage records every leg but does not refill", async () => {
     const pool = [leg("1"), leg("2"), leg("3")];
     const partial = harness({
       pool,
@@ -472,11 +484,18 @@ describe("bookSlipWithSafety — bound-market verification", () => {
     expect(res.drops[0]?.reason).toBe("UNBOOKABLE");
     expect(partial.booked[1]?.map((l) => l.eventId)).toEqual(["sr:match:2", "sr:match:3"]);
 
+    // [finding 9] 0 legs bound: no round is burnt refilling, but every
+    // unmatched leg is still RECORDED with its reason (never silently lost).
     const outage = harness({ pool, unmatched: () => true });
     const res2 = await bookSlipWithSafety([pool[0], pool[1]] as Leg[], outage.deps, PARAMS);
     expect(outage.booked).toHaveLength(1);
-    expect(res2.drops).toEqual([]);
+    expect(outage.rebuilds).toHaveLength(0);
     expect(res2.rounds).toBe(1);
+    expect(res2.drops.map((d) => [d.eventId, d.reason, d.stage])).toEqual([
+      ["sr:match:1", "UNBOOKABLE", "booked"],
+      ["sr:match:2", "UNBOOKABLE", "booked"],
+    ]);
+    expect(outage.logs.filter((l) => l.includes("UNBOOKABLE"))).toHaveLength(2);
   });
 });
 
@@ -524,5 +543,513 @@ describe("bookSlipWithSafety — max_rounds", () => {
     expect(res.exhausted).toBe(true);
     expect(res.outcome).toBeNull();
     expect(h.booked).toHaveLength(0);
+  });
+});
+
+describe("[finding 4] every round re-checks kickoff and re-prices EVERY leg", () => {
+  it("drops a leg that crossed the 10-min buffer by round 2 — without re-fetching it", async () => {
+    // A kicks off at 12:15. Round 1 (12:00) passes it; B drifts so a refill
+    // round runs, and by round 2 the clock reads 12:06 => A is 9 min out.
+    let clock = NOW;
+    const a = leg("1", { kickoffUtc: "2026-10-09T12:15:00Z" });
+    const b = leg("2");
+    const c = leg("3");
+    const h = harness({
+      pool: [a, b, c],
+      live: { "sr:match:2": { live: 1.0 } },
+      now: () => clock,
+      onRebuild: () => {
+        clock = new Date(NOW.getTime() + 6 * 60_000);
+      },
+    });
+    const res = await bookSlipWithSafety([a, b], h.deps, PARAMS);
+    expect(res.drops.map((d) => [d.eventId, d.reason, d.round])).toEqual([
+      ["sr:match:2", "ODDS_BELOW_MIN", 1],
+      ["sr:match:1", "KICKOFF_TOO_CLOSE", 2],
+    ]);
+    expect(h.fetched.filter((id) => id === "sr:match:1")).toHaveLength(1);
+    expect(h.booked.flat().map((l) => l.eventId)).not.toContain("sr:match:1");
+    expect(h.booked.at(-1)?.map((l) => l.eventId)).toEqual(["sr:match:3"]);
+  });
+
+  it("uses the last LIVE kickoff seen when a later round's fetch fails", async () => {
+    let clock = NOW;
+    let failA = false;
+    const a = leg("1"); // scrape says 18:00, the live book says 12:15
+    const b = leg("2");
+    const h = harness({
+      pool: [a, b, leg("3")],
+      live: {
+        "sr:match:1": { live: 1.9, estimateStartTime: NOW.getTime() + 15 * 60_000 },
+        "sr:match:2": { live: 1.0 },
+      },
+      now: () => clock,
+      onRebuild: () => {
+        clock = new Date(NOW.getTime() + 6 * 60_000);
+        failA = true;
+      },
+    });
+    const fetch0 = h.deps.fetchEventData;
+    h.deps.fetchEventData = async (id) =>
+      failA && id === "sr:match:1" ? { data: null, reason: "http_500" } : fetch0(id);
+    const res = await bookSlipWithSafety([a, b], h.deps, PARAMS);
+    expect(res.drops.find((d) => d.eventId === "sr:match:1")?.reason).toBe("KICKOFF_TOO_CLOSE");
+  });
+
+  it("the round that books re-prices the legs that passed an earlier round", async () => {
+    // A passes round 1 at 1.90, then falls to 1.50 while B's refill round runs.
+    const live: Record<string, LiveEvent> = {
+      "sr:match:1": { live: 1.9 },
+      "sr:match:2": { live: 1.0 },
+    };
+    const pool = [leg("1"), leg("2"), leg("3"), leg("4")];
+    const h = harness({
+      pool,
+      live,
+      limit: 2,
+      onRebuild: () => {
+        live["sr:match:1"] = { live: 1.5 };
+      },
+    });
+    const res = await bookSlipWithSafety([pool[0], pool[1]] as Leg[], h.deps, PARAMS);
+    expect(res.drops.map((d) => [d.eventId, d.reason, d.round])).toEqual([
+      ["sr:match:2", "ODDS_BELOW_MIN", 1],
+      ["sr:match:1", "ODDS_DRIFT", 2],
+    ]);
+    expect(h.booked).toHaveLength(1);
+    expect(h.booked[0]?.map((l) => l.eventId)).toEqual(["sr:match:3", "sr:match:4"]);
+  });
+});
+
+describe("[finding 9] no leg is lost silently", () => {
+  it("a leg absent from both booked and unmatched is a NOT_SUBMITTED drop, then refilled", async () => {
+    const pool = [leg("1"), leg("2"), leg("3")];
+    const h = harness({ pool, omit: (l, round) => round === 1 && l.eventId === "sr:match:2" });
+    const res = await bookSlipWithSafety([pool[0], pool[1]] as Leg[], h.deps, PARAMS);
+    expect(res.drops).toHaveLength(1);
+    expect(res.drops[0]).toMatchObject({
+      eventId: "sr:match:2",
+      reason: "NOT_SUBMITTED",
+      stage: "booked",
+    });
+    expect(h.booked[1]?.map((l) => l.eventId)).toEqual(["sr:match:1", "sr:match:3"]);
+    expect(res.outcome?.code).toBe("CODE2");
+  });
+
+  it("when the booker drops EVERY leg before booking, each is still recorded", async () => {
+    const pool = [leg("1"), leg("2")];
+    const h = harness({ pool, omit: () => true });
+    const res = await bookSlipWithSafety(pool, h.deps, PARAMS);
+    expect(res.drops.map((d) => d.reason)).toEqual(["NOT_SUBMITTED", "NOT_SUBMITTED"]);
+    expect(h.booked).toHaveLength(1);
+    expect(h.rebuilds).toHaveLength(0);
+  });
+
+  it("carries the booker's unmatched reason; BOOK_AS_NOT_OFFERED keeps its own code", async () => {
+    const pool = [leg("1"), leg("2"), leg("3")];
+    const h = harness({
+      pool,
+      unmatched: (l, round) => round === 1 && l.eventId === "sr:match:1",
+    });
+    const book0 = h.deps.book;
+    h.deps.book = async (legs) => {
+      const out = await book0(legs);
+      return {
+        ...out,
+        unmatched: out.unmatched.map((u) => ({ ...u, unmatchedReason: "BOOK_AS_NOT_OFFERED" })),
+      };
+    };
+    const res = await bookSlipWithSafety([pool[0], pool[1]] as Leg[], h.deps, PARAMS);
+    expect(res.drops[0]).toMatchObject({ reason: "BOOK_AS_NOT_OFFERED", eventId: "sr:match:1" });
+    expect(res.drops[0]?.detail).toContain("BOOK_AS_NOT_OFFERED");
+  });
+});
+
+describe("[findings 1+3] bound-market verification compares intent with the LIVE bind", () => {
+  const AH: BookAsIntent = {
+    market_name: "Handicap",
+    specifier: "hcp=-0.5",
+    selection_desc: "Away (+0.5)",
+  };
+  const bound = (over: Partial<SafetyBoundLeg> = {}): SafetyBoundLeg => ({
+    pick: { home: "a", away: "b", market: "x" },
+    selectionLabel: "Away (+0.5)",
+    sportyMarket: "Handicap",
+    boundMarket: "Handicap",
+    boundMarketDesc: null,
+    boundSpecifier: "hcp=-0.5",
+    boundOutcome: "Away (+0.5)",
+    boundOutcomeId: "1715",
+    ...over,
+  });
+
+  it("AH: compares side + SIGNED line, specifier and market", () => {
+    expect(bookAsBindMismatch(bound(), AH)).toBeNull();
+    expect(bookAsBindMismatch(bound({ boundOutcome: "Away (-0.5)" }), AH)).toMatch(/outcome/);
+    expect(bookAsBindMismatch(bound({ boundOutcome: "Home (+0.5)" }), AH)).toMatch(/outcome/);
+    expect(bookAsBindMismatch(bound({ boundSpecifier: "hcp=0.5" }), AH)).toMatch(/specifier/);
+    expect(bookAsBindMismatch(bound({ boundMarket: "Asian Handicap" }), AH)).toMatch(/market/);
+    // number spelling / unicode minus are not identity differences
+    expect(
+      bookAsBindMismatch(bound({ boundSpecifier: "hcp=−0.50", boundOutcome: "away (+0.50)" }), AH)
+    ).toBeNull();
+    // zero and whole lines
+    const z: BookAsIntent = {
+      market_name: "Handicap",
+      specifier: "hcp=0",
+      selection_desc: "Home (0)",
+    };
+    expect(
+      bookAsBindMismatch(bound({ boundSpecifier: "hcp=0", boundOutcome: "Home (0)" }), z)
+    ).toBeNull();
+    const w: BookAsIntent = {
+      market_name: "Handicap",
+      specifier: "hcp=-1",
+      selection_desc: "Home (-1.0)",
+    };
+    expect(
+      bookAsBindMismatch(bound({ boundSpecifier: "hcp=-1", boundOutcome: "Home (-1)" }), w)
+    ).toBeNull();
+    expect(
+      bookAsBindMismatch(bound({ boundSpecifier: "hcp=-1", boundOutcome: "Home (+1.0)" }), w)
+    ).toMatch(/outcome/);
+  });
+
+  it('"Away 0.5" (a label with its sign lost) is not a valid AH intent', () => {
+    expect(bookAsBindMismatch(bound(), { ...AH, selection_desc: "Away 0.5" })).toMatch(
+      /not a signed AH/
+    );
+    expect(parseAhOutcome("Away 0.5")).toBeNull();
+    expect(parseAhOutcome("Away (0.5)")).toBeNull();
+    expect(parseAhOutcome("Away (+0.5)")).toEqual({ side: "away", line: 0.5 });
+    expect(parseAhOutcome("Home (−1.0)")).toEqual({ side: "home", line: -1 });
+  });
+
+  it("an unverifiable bind (booker did not report the live triple) is a mismatch", () => {
+    const bare: SafetyBoundLeg = {
+      pick: { home: "a", away: "b", market: "x" },
+      selectionLabel: "Away (+0.5)",
+      sportyMarket: "Handicap",
+    };
+    expect(bookAsBindMismatch(bare, AH)).toMatch(/did not report/);
+  });
+
+  it("non-AH: exact outcome; market may match on the live name OR desc", () => {
+    const orOver: BookAsIntent = {
+      market_name: "Away or Over 2.5",
+      specifier: "total=2.5",
+      selection_desc: "Yes",
+    };
+    const b = bound({
+      boundMarket: "Away Team Or Over X.5",
+      boundMarketDesc: "Away or Over 2.5",
+      boundSpecifier: "total=2.5",
+      boundOutcome: "Yes",
+    });
+    expect(bookAsBindMismatch(b, orOver)).toBeNull();
+    expect(bookAsBindMismatch({ ...b, boundOutcome: "No" }, orOver)).toMatch(/outcome/);
+    const gb: BookAsIntent = { market_name: "Goal Bounds", specifier: "", selection_desc: "3-5+" };
+    const ouBind = bound({
+      boundMarket: "Over/Under",
+      boundSpecifier: "total=2.5",
+      boundOutcome: "Over 2.5",
+    });
+    expect(bookAsBindMismatch(ouBind, gb)).toMatch(/market/);
+  });
+
+  it("legacy label path: 1X2 code aliases, live header aliases, AH by signed line", () => {
+    const base = { pick: { home: "a", away: "b", market: "x" } };
+    // first-half draw maps to "X"; the live outcome is "Draw"
+    const fhDraw: SafetyBoundLeg = {
+      ...base,
+      selectionLabel: "Draw",
+      sportyMarket: "1st Half - 1X2",
+      boundMarket: "1st Half - 1X2",
+    };
+    expect(
+      boundMarketMismatch(fhDraw, { sportyMarket: "1st Half - 1X2", sportySelection: "X" })
+    ).toBeNull();
+    expect(
+      boundMarketMismatch(
+        { ...base, selectionLabel: "Home", sportyMarket: "1X2" },
+        { sportyMarket: "1X2", sportySelection: "1" }
+      )
+    ).toBeNull();
+    // BTTS is served as GG/NG: an alias, not a wrong market
+    const btts: SafetyBoundLeg = {
+      ...base,
+      selectionLabel: "Yes",
+      sportyMarket: "Both Teams to Score",
+      boundMarket: "GG/NG",
+    };
+    expect(
+      boundMarketMismatch(btts, { sportyMarket: "Both Teams to Score", sportySelection: "Yes" })
+    ).toBeNull();
+    // a prefix variant is a different bet
+    const early: SafetyBoundLeg = {
+      ...base,
+      selectionLabel: "Over 2.5",
+      sportyMarket: "Over/Under",
+      boundMarket: "Over/Under - Early Goals",
+    };
+    expect(
+      boundMarketMismatch(early, { sportyMarket: "Over/Under", sportySelection: "Over 2.5" })
+    ).toMatch(/bound header/);
+    const ahMap: SafetyMapping = {
+      sportyMarket: "Asian Handicap",
+      sportySelection: "Away 0.5",
+      line: 0.5,
+      family: "asian_handicap",
+    };
+    const ahBound = (outcome: string): SafetyBoundLeg => ({
+      ...base,
+      selectionLabel: outcome,
+      sportyMarket: "Asian Handicap",
+      boundMarket: "Handicap",
+      boundOutcome: outcome,
+    });
+    expect(boundMarketMismatch(ahBound("Away (+0.5)"), ahMap)).toBeNull();
+    expect(boundMarketMismatch(ahBound("Away (-0.5)"), ahMap)).toMatch(/outcome/);
+    // a band is checked against the live band outcome too
+    const band: SafetyMapping = {
+      sportyMarket: "Goal Bounds",
+      sportySelection: "Away 1-3+",
+      exact: { market: "Goal Bounds - Away", band: { lo: 1, hi: 3 } },
+    };
+    const wrongBand: SafetyBoundLeg = {
+      ...base,
+      selectionLabel: "0",
+      sportyMarket: "Goal Bounds",
+      boundMarket: "Goal Bounds - Away",
+    };
+    expect(boundMarketMismatch(wrongBand, band)).toMatch(/band/);
+  });
+
+  it("a directive leg whose booker-reported bind differs from book_as is dropped (WRONG MARKET BOUND)", async () => {
+    const pool = [leg("1", { bookAs: AH }), leg("2")];
+    const h = harness({ pool });
+    const book0 = h.deps.book;
+    h.deps.book = async (legs) => {
+      const out = await book0(legs);
+      return {
+        ...out,
+        bookedLegs: out.bookedLegs.map((bl) =>
+          bl.pick.eventId === "sr:match:1"
+            ? {
+                ...bound({ boundOutcome: "Away (-0.5)", boundSpecifier: "hcp=0.5" }),
+                pick: bl.pick,
+              }
+            : bl
+        ),
+      };
+    };
+    // the pre-book re-price resolves the leg's bookAs (no label mapping)
+    const targets: Array<{ bookAs?: BookAsIntent }> = [];
+    const resolve0 = h.deps.resolveLive;
+    h.deps.resolveLive = (d, t) => {
+      targets.push(t);
+      return resolve0(d, t);
+    };
+    const res = await bookSlipWithSafety([pool[0]] as Leg[], h.deps, PARAMS);
+    expect(targets[0]?.bookAs).toEqual(AH);
+    expect(res.drops[0]).toMatchObject({ reason: "WRONG MARKET BOUND", eventId: "sr:match:1" });
+    expect(res.drops[0]?.detail).toContain('specifier "hcp=0.5" bound, "hcp=-0.5" intended');
+    expect(res.outcome?.code).toBe("CODE2");
+  });
+});
+
+describe("REAL booker end to end (mocked HTTP): exact bind + verification", () => {
+  const EVENT = "sr:match:777001";
+  const KO = Date.parse("2099-01-01T18:00:00Z");
+  const marketsFull = [
+    {
+      id: "16",
+      name: "Handicap",
+      specifier: "hcp=-0.5",
+      outcomes: [
+        { id: "1714", desc: "Home (-0.5)", odds: "2.10" },
+        { id: "1715", desc: "Away (+0.5)", odds: "1.75" },
+      ],
+    },
+    {
+      id: "16",
+      name: "Handicap",
+      specifier: "hcp=0.5",
+      outcomes: [
+        { id: "1714", desc: "Home (+0.5)", odds: "1.40" },
+        { id: "1715", desc: "Away (-0.5)", odds: "2.90" },
+      ],
+    },
+    {
+      id: "62",
+      name: "2nd Half - Double Chance",
+      specifier: "",
+      outcomes: [
+        { id: "9", desc: "Home or Draw", odds: "1.30" },
+        { id: "10", desc: "Home or Away", odds: "1.45" },
+      ],
+    },
+    {
+      id: "60",
+      name: "2nd Half - 1X2",
+      specifier: "",
+      outcomes: [{ id: "2", desc: "Draw", odds: "2.30" }],
+    },
+    {
+      id: "19",
+      name: "Home O/U",
+      desc: "Roma Over/Under",
+      specifier: "total=2.5",
+      outcomes: [{ id: "12", desc: "Over 2.5", odds: "3.10" }],
+    },
+    {
+      id: "450001",
+      name: "Goal Bounds",
+      specifier: "",
+      outcomes: [{ id: "2", desc: "3-5+", odds: "1.85" }],
+    },
+    {
+      id: "450003",
+      name: "Goal Bounds - Away",
+      specifier: "",
+      outcomes: [{ id: "2", desc: "1-3+", odds: "1.33" }],
+    },
+  ];
+  const BOOK: Array<[BookAsIntent, number]> = [
+    [{ market_name: "Handicap", specifier: "hcp=-0.5", selection_desc: "Away (+0.5)" }, 1.75],
+    [
+      { market_name: "2nd Half - Double Chance", specifier: "", selection_desc: "Home or Away" },
+      1.45,
+    ],
+    [{ market_name: "2nd Half - 1X2", specifier: "", selection_desc: "Draw" }, 2.3],
+    [{ market_name: "Home O/U", specifier: "total=2.5", selection_desc: "Over 2.5" }, 3.1],
+    [{ market_name: "Goal Bounds", specifier: "", selection_desc: "3-5+" }, 1.85],
+    [{ market_name: "Goal Bounds - Away", specifier: "", selection_desc: "1-3+" }, 1.33],
+  ];
+  const legsOf = (n: number): Leg[] =>
+    BOOK.slice(0, n).map(([bookAs, odds], i) => ({
+      fixture: `Roma v Inter${i}`,
+      eventId: `${EVENT}${i}`,
+      market: `${bookAs.market_name} | ${bookAs.selection_desc}`,
+      marketType: `t${i}`,
+      odds,
+      kickoffUtc: "2099-01-01T18:00:00Z",
+      bookAs,
+    }));
+
+  let posted: Array<{ selections: Array<Record<string, unknown>> }> = [];
+  let eventFetches = 0;
+  /** Which calls to the event endpoint (1-based) see a book WITHOUT the markets. */
+  let emptyOnFetch: (n: number) => boolean = () => false;
+
+  beforeEach(() => {
+    posted = [];
+    eventFetches = 0;
+    emptyOnFetch = () => false;
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (String(url).includes("/orders/share")) {
+          posted.push(JSON.parse(String(init?.body)));
+          return ok({ bizCode: 10000, data: { shareCode: `REAL${posted.length}` } });
+        }
+        eventFetches += 1;
+        const id = new URL(String(url)).searchParams.get("eventId") ?? "";
+        return ok({
+          bizCode: 10000,
+          data: {
+            eventId: id,
+            gameId: "1",
+            estimateStartTime: KO,
+            markets: emptyOnFetch(eventFetches) ? [] : marketsFull,
+          },
+        });
+      })
+    );
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  const realDeps = async (pool: Leg[]): Promise<SlipSafetyDeps<Leg, unknown>> => {
+    const booking = await import("@oracle/booking");
+    return {
+      fetchEventData: booking.fetchEventData,
+      mapMarket: (m, s) => booking.mapMarket(m, s),
+      resolveLive: (data, target) => {
+        const r = booking.resolveSelection(data as never, target as never);
+        return r.matched
+          ? { matched: true, liveOdds: r.selection.odds, suspended: false }
+          : { matched: false, liveOdds: null, suspended: r.unmatched.reason === "suspended" };
+      },
+      book: async (legs) => {
+        const out = await booking.bookAccumulator(
+          legs.map((l) => ({
+            home: "Roma",
+            away: l.fixture.split(" v ")[1] ?? "",
+            league: "Serie A",
+            kickoff: l.kickoffUtc ?? "",
+            market: l.market,
+            side: null,
+            odds: l.odds,
+            stakePct: 0,
+            confidence: 0,
+            tier: "qualified" as const,
+            eventId: l.eventId,
+            ...(l.bookAs ? { bookAs: l.bookAs } : {}),
+          }))
+        );
+        return { code: out.code, bookedLegs: out.bookedLegs, unmatched: out.unmatched, raw: out };
+      },
+      rebuild: (bl) => pool.filter((l) => !bl.has(l.eventId) && !bl.has(l.fixture)),
+      log: () => {},
+    };
+  };
+
+  it("binds every directive shape exactly (AH +0.5, 2H DC, 2H 1X2, Home O/U, Goal Bounds match + team) and verifies", async () => {
+    const legs = legsOf(6);
+    const res = await bookSlipWithSafety(legs, await realDeps(legs), PARAMS);
+    expect(res.drops).toEqual([]);
+    expect(res.outcome?.code).toBe("REAL1");
+    expect(posted[0]?.selections.map((s) => [s.marketId, s.specifier, s.outcomeId])).toEqual([
+      ["16", "hcp=-0.5", "1715"],
+      ["62", "", "10"],
+      ["60", "", "2"],
+      ["19", "total=2.5", "12"],
+      ["450001", "", "2"],
+      ["450003", "", "2"],
+    ]);
+    for (const bl of res.outcome?.bookedLegs ?? []) expect(bl.boundOutcomeId).toBeDefined();
+  });
+
+  it("book_as gone by booking time -> BOOK_AS_NOT_OFFERED at the booker, refilled (no label fallback)", async () => {
+    const pool = legsOf(3);
+    // fetches 1-2 = the pre-book re-price of legs 0,1; fetch 4 = the booker's fetch of leg 1
+    emptyOnFetch = (n) => n === 4;
+    const res = await bookSlipWithSafety(pool.slice(0, 2), await realDeps(pool), PARAMS);
+    expect(res.drops[0]).toMatchObject({
+      eventId: `${EVENT}1`,
+      reason: "BOOK_AS_NOT_OFFERED",
+      stage: "booked",
+    });
+    expect(res.outcome?.code).toBe("REAL2");
+    expect(posted[1]?.selections.map((s) => s.marketId)).toEqual(["16", "60"]);
+  });
+
+  it("book_as not on the live book at re-price -> BOOK_AS_NOT_OFFERED before booking", async () => {
+    const pool = legsOf(3);
+    emptyOnFetch = (n) => n === 1;
+    const res = await bookSlipWithSafety(pool.slice(0, 2), await realDeps(pool), PARAMS);
+    expect(res.drops[0]).toMatchObject({
+      eventId: `${EVENT}0`,
+      reason: "BOOK_AS_NOT_OFFERED",
+      stage: "reprice",
+    });
+    expect(posted).toHaveLength(1);
+    expect(posted[0]?.selections.map((s) => s.marketId)).toEqual(["62", "60"]);
   });
 });

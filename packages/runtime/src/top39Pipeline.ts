@@ -47,6 +47,7 @@ import { applyDualKey, type DualKeyBoardRow, dualKeyLogLine } from "./dualKey.js
 import {
   buildEngineInputs,
   engineBannedEventIds,
+  engineOutDir,
   engineSlatePath,
   readLedgerN,
   resolveEngineMode,
@@ -54,7 +55,13 @@ import {
   sidecarSha256,
   writeEngineInputs,
 } from "./engineSeam.js";
-import { type AnalystMode, runEngineSlate, type SpawnFn } from "./engineSlate.js";
+import {
+  type AnalystMode,
+  methodFilePath,
+  runEngineSlate,
+  type SpawnFn,
+  verifyFilePath,
+} from "./engineSlate.js";
 import { splitHtmlIntoParts, TELEGRAM_HTML_BUDGET_BYTES } from "./fixtureWorkbook.js";
 import { buildGovernance } from "./governance.js";
 import {
@@ -63,7 +70,6 @@ import {
   loadLakeBaselines,
   loadPlatformByFixture,
   loadSportyBetIndex,
-  runOracleBetMarketSlate,
 } from "./index.js";
 import { kickoffGateCensus, stampKickoffGateRow } from "./kickoffGate.js";
 import { buildLearningRows } from "./learningLoop.js";
@@ -85,14 +91,23 @@ import {
 } from "./slateFileGuard.js";
 import {
   BOOKING_CODE_MAX_LEGS,
+  type BookingCode,
+  type BookingCodeKind,
   buildBookingCodes,
+  buildMethodSlipCodes,
   buildSlipPolicy,
   buildSlipTicketPicks,
   isPushCapableMarketType,
+  type MethodFileLike,
+  methodLegIndex,
+  methodLegKey,
+  methodSlipsOf,
   pushAwareEvOf,
   pushProbOf,
   resolveSlipPolicyMode,
+  SLIP_KINDS,
   type SlipLeg,
+  type TrimmedLeg,
 } from "./slipPolicy.js";
 import {
   deterministicSample,
@@ -653,6 +668,13 @@ export interface Top39PipelineResult {
       drops: SafetyDrop[];
     }>;
   };
+  /** [W5c — METHOD §10] Directive mode only: the five slips' booking outcome
+   *  (code string or the reason there is none), in delivery order. The caption
+   *  reads the codes from here; the renderer reads them from `booking_<date>.json`. */
+  bookedCodes?: DirectiveBookedCode[];
+  /** [W5b] Operational alerts raised while building the slate (engine failure,
+   *  verifier disagreement / UNVERIFIED, ...) — `slate.engineAlerts`. Absent = none. */
+  engineAlerts?: string[];
 }
 
 /** [2026-10-05] An AH-shaped market type (`ah_home_minus125`) that is not in the
@@ -668,6 +690,448 @@ export function isNonContractAhType(marketType: string | null | undefined): bool
     /^ah_(home|away)_(plus|minus)\d+$/.test(marketType) &&
     !MARKET_TYPE_SET.has(marketType)
   );
+}
+
+/* ══ [W5c — METHOD §10 / §10.7] Directive-mode booking ═══════════════════════
+ *
+ * Plain English: in directive mode the Python method has already decided which
+ * legs sit on which of the five slips (BANKERS, GOALS, GOALRICH, ACCA39, FULL)
+ * and, for every leg, written the exact SportyBet outcome to bet as `book_as`
+ * {market_name, specifier, selection_desc}. This block books those five slips
+ * as-is - it never re-picks membership - and proves, against the LIVE SportyBet
+ * market list, that the outcome it bound is the `book_as` one before a code is
+ * kept. A leg whose live bind differs from `book_as` (or that cannot be mapped,
+ * or that the verifier dropped) is dropped and the next-ranked leg of THAT slip
+ * refills it; a leg is never re-bound to a different market. Everything is
+ * written to `booking_<date>.json` (before the report renders) so the HTML and
+ * the caption read the same codes. */
+
+/** `book_as` of a method candidate: the SportyBet outcome to bet. */
+export interface BookAsTriple {
+  market_name: string;
+  specifier: string;
+  selection_desc: string;
+  odds?: number;
+}
+
+/** One method candidate's booking identity (from `records[].pick` / `.candidates[]`). */
+interface DirectiveBind {
+  bookAs: BookAsTriple;
+  /** The (cat, side) pair `mapMarket` binds the leg with. */
+  cat: string;
+  side: string;
+}
+
+/** A slip leg that carries its booking identity through the safety loop.
+ *  `bookAs` is the engine's exact SportyBet outcome (same object as `bind.bookAs`). */
+export type DirectiveLeg = SlipLeg & { bookAs: BookAsTriple; bind: DirectiveBind };
+
+/** One booked (or failed) slip, as persisted and as the caption reads it. */
+export interface DirectiveBookedCode {
+  kind: BookingCodeKind;
+  label: string;
+  code: string | null;
+  loadUrl: string | null;
+  totalOdds: number;
+  /** Legs actually in the booked code. */
+  legCount: number;
+  /** Why there is no code (absent when there is one). */
+  error?: string;
+}
+
+interface DirectiveTicket extends DirectiveBookedCode {
+  booked: number;
+  unmatched: number;
+  hitProbModel: number;
+  hitProbFair: number | null;
+  evModel: number;
+  /** Legs the method listed that this slip did not carry (ceiling, Under, ...). */
+  droppedLegs: TrimmedLeg[];
+  /** Legs removed because the independent verifier returned DROP for the fixture. */
+  verifierDropped: TrimmedLeg[];
+  legs: Array<Record<string, unknown>>;
+  safetyDrops?: SafetyDrop[];
+  safetyRounds?: number;
+}
+
+export interface DirectiveBookingOutcome {
+  tickets: DirectiveTicket[];
+  omissions: string[];
+  bookingSafety?: NonNullable<Top39PipelineResult["bookingSafety"]>;
+}
+
+type BookingModule = typeof import("@oracle/booking");
+export interface DirectiveBookingDeps {
+  bookAccumulator: BookingModule["bookAccumulator"];
+  fetchEventData: BookingModule["fetchEventData"];
+  mapMarket: BookingModule["mapMarket"];
+  resolveSelection: BookingModule["resolveSelection"];
+  isBannedEventId: (id: string) => boolean;
+  now?: () => Date;
+  log?: (line: string) => void;
+}
+
+/** True when the slate was written by the directive (green-flag-first) method.
+ *  Mirrors `render_directive.is_directive_slate`. */
+export function isDirectiveEngineMeta(meta: unknown): boolean {
+  const m = meta as {
+    census?: { selectionMode?: unknown };
+    method?: { METHOD_VERSION?: unknown };
+  } | null;
+  return m?.census?.selectionMode === "directive" || Boolean(m?.method?.METHOD_VERSION);
+}
+
+interface MethodCandidateWithBook {
+  type_key: string;
+  cat?: string;
+  side?: string;
+  book_as?: Partial<BookAsTriple> | null;
+}
+
+/** `eventId|type_key` -> the candidate's booking identity. Candidates without a
+ *  complete `book_as` are simply absent (their legs cannot be booked). */
+export function directiveBindIndex(file: MethodFileLike): Map<string, DirectiveBind> {
+  const out = new Map<string, DirectiveBind>();
+  for (const rec of file.records ?? []) {
+    const cands = [rec.pick, ...(rec.candidates ?? [])] as Array<
+      MethodCandidateWithBook | null | undefined
+    >;
+    for (const c of cands) {
+      const b = c?.book_as;
+      if (!c || !b || typeof b.market_name !== "string" || typeof b.selection_desc !== "string") {
+        continue;
+      }
+      const key = methodLegKey(rec.eventId, c.type_key);
+      if (out.has(key)) continue;
+      const bookAs: BookAsTriple = {
+        market_name: b.market_name,
+        specifier: typeof b.specifier === "string" ? b.specifier : "",
+        selection_desc: b.selection_desc,
+        ...(typeof b.odds === "number" ? { odds: b.odds } : {}),
+      };
+      out.set(key, { bookAs, ...directivePairOf(bookAs, c.cat ?? "", c.side ?? "") });
+    }
+  }
+  return out;
+}
+
+/** The (cat, side) label pair a directive pick carries for display/logs. The
+ *  booker does NOT bind on it: the pick's `bookAs` is bound by exact equality
+ *  (booking `bindPick`) and the bound triple is verified against `book_as`
+ *  (`bookAsBindMismatch`), so a divergence is a drop, never a wrong bet. Team
+ *  bands are re-expressed from `book_as` ("Goal Bounds" / "Home 1-3+"). */
+function directivePairOf(
+  b: BookAsTriple,
+  cat: string,
+  side: string
+): { cat: string; side: string } {
+  const gb = /^Goal Bounds\s*-\s*(Home|Away)$/i.exec(b.market_name.trim());
+  if (gb?.[1]) return { cat: "Goal Bounds", side: `${gb[1]} ${b.selection_desc}` };
+  return { cat, side };
+}
+
+/** The label a directive leg carries: the exact SportyBet outcome it books. */
+export const bookAsLabel = (b: BookAsTriple): string =>
+  [b.market_name, b.specifier, b.selection_desc].filter((x) => x !== "").join(" | ");
+
+/** eventId -> reason, for every fixture the verifier returned DROP on. */
+export function verifierDropMap(verify: unknown): Map<string, string> {
+  const out = new Map<string, string>();
+  const picks = (verify as { picks?: unknown } | null)?.picks;
+  if (!Array.isArray(picks)) return out;
+  for (const p of picks as Array<{ eventId?: unknown; verdict?: unknown; reasons?: unknown }>) {
+    if (p?.verdict === "DROP" && typeof p.eventId === "string") {
+      const why = Array.isArray(p.reasons) ? p.reasons.join("; ") : "";
+      out.set(p.eventId, `verifier DROP${why ? `: ${why}` : ""}`);
+    }
+  }
+  return out;
+}
+
+/** Read this run's `method_<date>.json` + `verify_<date>.json` (null when the
+ *  method file is missing or unreadable; verify is optional). */
+export function loadDirectiveInputs(
+  tmpRoot: string,
+  date: string
+): { method: MethodFileLike; verify: unknown | null } | null {
+  const outDir = engineOutDir(tmpRoot);
+  let method: MethodFileLike;
+  try {
+    method = JSON.parse(readFileSync(methodFilePath(outDir, date), "utf8")) as MethodFileLike;
+  } catch {
+    return null;
+  }
+  let verify: unknown | null = null;
+  try {
+    const vp = verifyFilePath(outDir, date);
+    if (existsSync(vp)) verify = JSON.parse(readFileSync(vp, "utf8"));
+  } catch {
+    verify = null;
+  }
+  return { method, verify };
+}
+
+/** Book the five method slips (spec §10 + §10.7). Never throws on a booking
+ *  failure: a slip that cannot be booked comes back with `code: null` and the
+ *  reason. */
+export async function bookDirectiveSlips(input: {
+  method: MethodFileLike;
+  verify: unknown | null;
+  params: BookingSafetyParams;
+  deps: DirectiveBookingDeps;
+}): Promise<DirectiveBookingOutcome> {
+  const { method, verify, params, deps } = input;
+  const slips = methodSlipsOf(method);
+  const legIndex = methodLegIndex(method);
+  const binds = directiveBindIndex(method);
+  const verifierDrops = verifierDropMap(verify);
+  const tickets: DirectiveTicket[] = [];
+  const omissions: string[] = [];
+  const safetySlips: NonNullable<Top39PipelineResult["bookingSafety"]>["slips"] = [];
+  const log = deps.log ?? ((line: string) => process.stderr.write(`${line}\n`));
+
+  // The membership the method wrote, minus what must not be booked: verifier
+  // DROP fixtures, banned events, entries with no usable `book_as`, and whatever
+  // the booking safety has blacklisted for this slip. Order is the method's, and
+  // a dropped leg is refilled by the next-ranked entry of the SAME slip.
+  const buildSlip = (
+    kind: BookingCodeKind,
+    blacklist: ReadonlySet<string>
+  ): { code: BookingCode | null; legs: DirectiveLeg[]; omission: string | null } => {
+    const entries = slips[kind] ?? [];
+    const exclude = new Map(verifierDrops);
+    for (const e of entries) {
+      if (exclude.has(e.eventId)) continue;
+      const key = methodLegKey(e.eventId, e.type_key ?? "");
+      const leg = legIndex.get(key);
+      if (deps.isBannedEventId(e.eventId)) exclude.set(e.eventId, "banned event - never booked");
+      else if (blacklist.has(e.eventId) || (leg && blacklist.has(leg.fixture))) {
+        exclude.set(e.eventId, "dropped by booking safety");
+      } else if (!binds.has(key)) {
+        exclude.set(e.eventId, "no book_as outcome on the method candidate");
+      }
+    }
+    const built = buildMethodSlipCodes({ slips: { [kind]: entries }, legs: legIndex, exclude });
+    const code = built.codes.find((c) => c.kind === kind) ?? null;
+    const legs: DirectiveLeg[] = (code?.legs ?? []).flatMap((l) => {
+      const bind = binds.get(methodLegKey(l.eventId ?? "", l.typeKey ?? ""));
+      return bind ? [{ ...l, market: bookAsLabel(bind.bookAs), bookAs: bind.bookAs, bind }] : [];
+    });
+    return { code, legs, omission: built.omissions[0] ?? null };
+  };
+
+  for (const kind of SLIP_KINDS) {
+    const first = buildSlip(kind, new Set());
+    if (!first.code || first.legs.length === 0) {
+      omissions.push(first.omission ?? `${kind}: no bookable legs`);
+      continue;
+    }
+    const code0 = first.code;
+
+    const bookLegs = async (legs: readonly DirectiveLeg[]) => {
+      const labelByEvent = new Map<string, string>();
+      const picks: Array<Parameters<BookingModule["bookAccumulator"]>[0][number]> = [];
+      for (const l of legs) {
+        const [home, away] = l.fixture.split(" v ");
+        if (l.eventId) labelByEvent.set(l.eventId, l.market);
+        picks.push({
+          home: home ?? l.fixture,
+          away: away ?? "",
+          league: l.league,
+          kickoff: l.kickoffUtc ?? "",
+          market: l.bind.cat,
+          side: l.bind.side,
+          odds: l.odds,
+          stakePct: 0,
+          confidence: 0,
+          tier: "qualified" as const,
+          ...(l.eventId ? { eventId: l.eventId } : {}),
+          // [2026-10-11] The engine's exact outcome: bookAccumulator binds THIS by
+          // exact equality (never via mapMarket) and reports the live market /
+          // specifier / outcome it bound, which the safety loop verifies.
+          bookAs: l.bookAs,
+        });
+      }
+      // The safety loop matches booked picks back to legs by `market`, so hand
+      // it the leg's own label rather than the (cat, side) the booker used.
+      const restore = <T extends { market: string; eventId?: string }>(p: T): T => ({
+        ...p,
+        market: (p.eventId && labelByEvent.get(p.eventId)) || p.market,
+      });
+      const b = await deps.bookAccumulator(picks);
+      const bookedLegs = b.bookedLegs.map((bl) => ({ ...bl, pick: restore(bl.pick) }));
+      return {
+        code: b.code,
+        error: b.error ?? null,
+        bookedLegs,
+        unmatched: b.unmatched.map((u) => restore(u)),
+        raw: { ...b, bookedLegs },
+      };
+    };
+
+    const safety = await bookSlipWithSafety(
+      first.legs,
+      {
+        fetchEventData: deps.fetchEventData,
+        // Every directive leg carries `bookAs`, so the safety loop resolves and
+        // verifies that exact outcome and never consults a label mapping.
+        mapMarket: (market, selection) => deps.mapMarket(market, selection),
+        // `target.bookAs` rides through: resolveSelection's exact-bind path.
+        resolveLive: (liveData, target) => {
+          const res = deps.resolveSelection(
+            liveData as Parameters<BookingModule["resolveSelection"]>[0],
+            target as unknown as Parameters<BookingModule["resolveSelection"]>[1]
+          );
+          if (!res.matched) {
+            return {
+              matched: false,
+              liveOdds: null,
+              suspended: res.unmatched?.reason === "suspended",
+            };
+          }
+          return { matched: true, liveOdds: res.selection.odds, suspended: false };
+        },
+        book: bookLegs,
+        rebuild: (blacklist) => buildSlip(kind, blacklist).legs,
+        ...(deps.now ? { now: deps.now } : {}),
+        log,
+      },
+      params
+    );
+    if (safety.drops.length > 0 || safety.exhausted) {
+      safetySlips.push({
+        kind,
+        rounds: safety.rounds,
+        exhausted: safety.exhausted,
+        drops: safety.drops,
+      });
+    }
+
+    const trimmed = code0.dropped ?? [];
+    const base = {
+      kind,
+      label: code0.label,
+      hitProbModel: code0.hitProbModel,
+      hitProbFair: code0.hitProbFair,
+      evModel: code0.evModel,
+      verifierDropped: trimmed.filter((d) => d.reason.startsWith("verifier DROP")),
+      droppedLegs: trimmed.filter((d) => !d.reason.startsWith("verifier DROP")),
+      ...(safety.drops.length > 0
+        ? { safetyDrops: safety.drops, safetyRounds: safety.rounds }
+        : {}),
+    };
+    const booking = safety.outcome?.raw ?? null;
+    if (!booking || !booking.code) {
+      const why = safety.exhausted
+        ? `booking safety: ${safety.drops.length} leg(s) dropped, max_rounds (${params.maxRounds}) exhausted - no code shipped`
+        : safety.legs.length === 0
+          ? `no bookable legs left (${safety.drops.length} dropped by booking safety)`
+          : (booking?.error ?? "no bookable legs (all unmatched)");
+      tickets.push({
+        ...base,
+        code: null,
+        loadUrl: null,
+        totalOdds: 0,
+        legCount: 0,
+        booked: booking?.bookedLegs.length ?? 0,
+        unmatched: booking?.unmatched.length ?? safety.legs.length,
+        legs: [],
+        error: why,
+      });
+      continue;
+    }
+    tickets.push({
+      ...base,
+      code: booking.code,
+      loadUrl: booking.loadUrl,
+      totalOdds: booking.totalOdds,
+      legCount: booking.bookedLegs.length,
+      booked: booking.bookedLegs.length,
+      unmatched: booking.unmatched.length,
+      legs: booking.bookedLegs.map((bl) => ({
+        slip: kind,
+        selection: bl.selectionLabel,
+        fixture: `${bl.pick.home} v ${bl.pick.away}`,
+        eventId: bl.pick.eventId ?? null,
+        market: bl.sportyMarket,
+        bookAs: bl.pick.bookAs ?? null,
+        // What the live book actually bound (verified equal to bookAs above).
+        bound: {
+          marketId: bl.boundMarketId,
+          market: bl.boundMarket,
+          specifier: bl.boundSpecifier,
+          outcomeId: bl.boundOutcomeId,
+          outcome: bl.boundOutcome,
+          odds: bl.boundOdds,
+        },
+        odds: bl.odds,
+        ...(bl.line != null ? { line: bl.line } : {}),
+        league: bl.pick.league ?? "",
+        kickoff: bl.pick.kickoff ?? "",
+      })),
+    });
+  }
+
+  return {
+    tickets,
+    omissions,
+    ...(safetySlips.length > 0 ? { bookingSafety: { params, slips: safetySlips } } : {}),
+  };
+}
+
+/** The `booking_<date>.json` the renderer (`render_directive.collect_codes`), the
+ *  caption merge (`captionCodes.withBookingCodes`) and the Telegram sender read.
+ *  `codes` and `tickets` both carry per-slip {code, legCount, totalOdds}; the
+ *  renderer takes the first source that names a slip, the caption merge reads
+ *  `tickets`, the sender reads the top-level `code` / `error`. */
+export function directiveBookingArtifact(
+  date: string,
+  outcome: DirectiveBookingOutcome | null,
+  methodVersion: string | null,
+  failure?: string
+): Record<string, unknown> {
+  const tickets = outcome?.tickets ?? [];
+  const firstCode = tickets.find((t) => t.code)?.code ?? null;
+  const codes: Record<string, unknown> = {};
+  for (const t of tickets) {
+    if (!t.code) continue;
+    codes[t.kind] = {
+      code: t.code,
+      loadUrl: t.loadUrl,
+      legCount: t.legCount,
+      totalOdds: t.totalOdds,
+    };
+  }
+  return {
+    date,
+    mode: "directive",
+    ...(methodVersion ? { methodVersion } : {}),
+    codes,
+    tickets: tickets.map((t) => ({
+      kind: t.kind,
+      label: t.label,
+      code: t.code,
+      loadUrl: t.loadUrl,
+      totalOdds: t.totalOdds,
+      legCount: t.legCount,
+      booked: t.booked,
+      unmatched: t.unmatched,
+      hitProbModel: t.hitProbModel,
+      hitProbFair: t.hitProbFair,
+      evModel: t.evModel,
+      droppedLegs: t.droppedLegs,
+      verifierDropped: t.verifierDropped,
+      ...(t.safetyDrops ? { safetyDrops: t.safetyDrops, safetyRounds: t.safetyRounds } : {}),
+      ...(t.error ? { error: t.error } : {}),
+      legs: t.legs,
+    })),
+    ...(outcome?.bookingSafety ? { bookingSafety: outcome.bookingSafety } : {}),
+    omissions: outcome?.omissions ?? [],
+    legs: tickets.flatMap((t) => t.legs),
+    code: firstCode,
+    error: firstCode ? undefined : (failure ?? "no ticket returned a code"),
+    bookedAt: new Date().toISOString(),
+  };
 }
 
 function loadCalibrationFactor(root: string): number | undefined {
@@ -1036,33 +1500,15 @@ export async function runTop39Pipeline(
   );
 
   // [2026-10-04 P8 — engine-merge seam] ONE call site for the slate, whichever
-  // engine decides it. `ts` = the legacy engine untouched; `shadow` (default) =
-  // TS decides while Python runs beside it and a diff is written; `python` =
-  // Python decides, TS board on any failure (stamped `engineFallback`). The TS
-  // call below is byte-for-byte the previous direct call — shadow can never
-  // change it.
+  // engine decides it — always Python now (D20a); a Python failure yields the
+  // NO-BET card plus an operator alert, never a TS board.
   const analyst: AnalystMode =
     opts.analyst ??
     (opts.sidecarPath != null ? "replay" : process.env.ORACLE_ANALYST === "on" ? "on" : "off");
+  // [D20a] The TS engine no longer decides or backs up a board, so no `tsRun`
+  // is passed (runEngineSlate never called it).
   const engineRun = await runEngineSlate({
     mode: engineMode.mode,
-    tsRun: () =>
-      runOracleBetMarketSlate(index.events, {
-        date,
-        // [2026-10-02 R1] The board ceiling is 39 and it is a CEILING, never a
-        // quota: fewer is allowed, 0 is allowed, and nothing pads to reach it. The
-        // old `outputSize: 50` ("exactly 50 picks") is superseded.
-        outputSize: BOARD_MAX_PICKS,
-        newsByTeam,
-        lakeBaselines,
-        ...(process.env.ORACLE_NOW_UTC || opts.nowUtc
-          ? { nowUtc: opts.nowUtc ?? new Date(process.env.ORACLE_NOW_UTC as string) }
-          : {}),
-        ...(consensusByEvent.size > 0 ? { consensusByEvent } : {}),
-        ...(platformByFixture.size > 0 ? { platformByFixture } : {}),
-        ...(webGateBlocked ? { webGateBlocked } : {}),
-        ...(calibrationFactor != null ? { calibrationFactor } : {}),
-      }),
     date,
     inputsPath,
     sidecarPath: engineSidecarPath,
@@ -2080,6 +2526,9 @@ export async function runTop39Pipeline(
   const bookingEnabled = process.env.ENABLE_SPORTYBET_BOOKING !== "false";
   // [W5a — §10.7] Per-slip drop record, filled by the slip on-path below.
   let bookingSafety: Top39PipelineResult["bookingSafety"];
+  // [W5c — METHOD §10] Directive mode: the five slips' booked codes, for the caption.
+  let directiveBooked: DirectiveBookedCode[] | undefined;
+  const directiveMode = isDirectiveEngineMeta(slate.engineMeta);
   if (bookingEnabled && boardRows.length > 0) {
     // [2026-09-07 owner fix] The engine candidates carry NO eventId (they are
     // ranked rows, not SportyBet events) — resolve it from the loaded index by
@@ -2111,7 +2560,59 @@ export async function runTop39Pipeline(
       // of the legacy all-rows accumulator. A code with no legs is omitted with
       // its reason recorded on the artifact; nothing is padded. The legacy
       // all-rows accumulator below only runs when the slip policy is OFF.
-      if (slipMode === "on" && slipPolicy) {
+      // [W5c — METHOD §10 / §10.7] Directive mode books the method's five slips
+      // from `method_<date>.json` (membership + `book_as` as written by the
+      // engine), writes `booking_<date>.json` here - BEFORE the renderer runs -
+      // and never reaches the legacy slip / all-rows paths below.
+      if (directiveMode) {
+        const inputs = loadDirectiveInputs(TMP, date);
+        let directiveOutcome: DirectiveBookingOutcome | null = null;
+        let directiveFailure: string | undefined;
+        if (!inputs) {
+          directiveFailure = "directive method file unavailable - no slips booked";
+          process.stderr.write(`[pipeline] SLIP-BOOK skipped: ${directiveFailure}
+`);
+        } else {
+          directiveOutcome = await bookDirectiveSlips({
+            method: inputs.method,
+            verify: inputs.verify,
+            params: loadBookingSafetyParams(),
+            deps: { bookAccumulator, fetchEventData, mapMarket, resolveSelection, isBannedEventId },
+          });
+          bookingSafety = directiveOutcome.bookingSafety;
+          directiveBooked = directiveOutcome.tickets.map((t) => ({
+            kind: t.kind,
+            label: t.label,
+            code: t.code,
+            loadUrl: t.loadUrl,
+            totalOdds: t.totalOdds,
+            legCount: t.legCount,
+            ...(t.error ? { error: t.error } : {}),
+          }));
+          for (const t of directiveOutcome.tickets) {
+            process.stdout.write(
+              `[pipeline] SLIP-BOOKED ${t.kind} ${t.label}: code=${t.code ?? "none"} ` +
+                `booked=${t.booked} unmatched=${t.unmatched} verifierDropped=${t.verifierDropped.length} ` +
+                `safetyDrops=${t.safetyDrops?.length ?? 0}
+`
+            );
+          }
+        }
+        mkdirSync(TMP, { recursive: true });
+        writeFileSync(
+          join(TMP, `booking_${date}.json`),
+          JSON.stringify(
+            directiveBookingArtifact(
+              date,
+              directiveOutcome,
+              (inputs?.method.METHOD_VERSION as string | undefined) ?? null,
+              directiveFailure
+            ),
+            null,
+            2
+          )
+        );
+      } else if (slipMode === "on" && slipPolicy) {
         const tickets = bookingCodes.map((t) => ({
           kind: t.kind,
           label: t.label,
@@ -2745,6 +3246,21 @@ export async function runTop39Pipeline(
       reason: "not booked yet",
       hitProbModel: c.hitProbModel,
     }));
+    // [W5c] Directive mode: booking ran above, so the caption carries the real codes.
+    if (directiveBooked) {
+      for (const b of directiveBooked) {
+        const row = built.find((x) => x.kind === b.kind);
+        if (!row) continue;
+        row.code = b.code;
+        if (b.code) {
+          row.legs = b.legCount;
+          row.combinedOdds = b.totalOdds;
+          row.reason = null;
+        } else {
+          row.reason = b.error ?? "no code returned";
+        }
+      }
+    }
     for (const raw of captionPolicy?.omissions ?? []) {
       const [kind, ...rest] = raw.split(":");
       const why = rest.join(":").trim() || "no qualifying legs";
@@ -2798,6 +3314,9 @@ export async function runTop39Pipeline(
     dataHealth: readCoverageLine(root, date),
     coverageAlerts: countCoverageAlerts(root, date),
     singleEngine,
+    // [W5b D20e] The verifier's one-line verdict (ALL CHECKS PASS / n dropped /
+    // UNVERIFIED) — never shed from the caption. No stamp ⇒ nothing verified it.
+    verifierStatus: slate.verifier?.status ?? "UNVERIFIED",
   });
   // [2026-10-07] On preserve the caption is BUILT from the kept rows with
   // current code (all six slip kinds) and then wrapped with the note — the
@@ -2898,5 +3417,9 @@ export async function runTop39Pipeline(
     ...(harness ? { harness } : {}),
     ...(harnessFailed ? { harnessFailed: true } : {}),
     ...(bookingSafety ? { bookingSafety } : {}),
+    ...(directiveBooked ? { bookedCodes: directiveBooked } : {}),
+    // [W5b] The engine/verifier operational alerts (each already logged with
+    // the `[pipeline][ALERT]` prefix by runEngineSlate) for the delivery layer.
+    ...((slate.engineAlerts?.length ?? 0) > 0 ? { engineAlerts: slate.engineAlerts } : {}),
   };
 }

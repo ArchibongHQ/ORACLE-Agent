@@ -47,8 +47,22 @@ export interface SportyBetEventData {
 /** What resolveSelection needs beyond the raw event data: the mapped target
  *  (market/outcome/line/family, from marketMap's mapMarket) plus the odds the
  *  engine itself priced the pick at, for the final sanity guard. */
+/** [2026-10-11 — exact bind] The engine's exact SportyBet outcome for a leg —
+ *  `{market_name, specifier, selection_desc}` copied verbatim from the scraped
+ *  sidecar's `odds.allMarkets` (the SAME factsCenter API the booker reads). */
+export interface BookAs {
+  market_name: string;
+  specifier: string;
+  selection_desc: string;
+  odds?: number;
+}
+
 export interface MappedPickTarget {
   mapping: MarketMapping;
+  /** [2026-10-11 — exact bind] When present the leg is resolved ONLY by exact
+   *  equality on live (market name or desc, specifier, outcome desc) — the
+   *  `mapping` label path is never consulted (no fallback). See resolveBookAs. */
+  bookAs?: BookAs;
   odds: number;
   /** Concrete team names of the picked fixture ("Man City" / "Sunderland AFC").
    *  Present on the booking path (index.ts feeds pick.home/pick.away), absent
@@ -102,6 +116,11 @@ export interface ResolvedSelection {
   outcomeId: string;
   odds: number;
   label: string;
+  /** [2026-10-11] What was ACTUALLY bound on the live book: the market's `name`
+   *  and `desc` (either may carry the real label) and the outcome's `desc`. */
+  marketName: string;
+  marketDesc: string | null;
+  outcomeDesc: string;
   /** Present when the live price differs from the analysed price. */
   drift?: PriceDrift;
 }
@@ -112,7 +131,9 @@ export type UnmatchedReason =
   | "ambiguous"
   | "odds_mismatch"
   | "price_moved"
-  | "suspended";
+  | "suspended"
+  /** [2026-10-11] The pick's exact `bookAs` outcome is not on the live book. */
+  | "BOOK_AS_NOT_OFFERED";
 
 export interface Unmatched {
   reason: UnmatchedReason;
@@ -516,6 +537,9 @@ interface Candidate {
   header: string;
   /** [2026-10-03 review F1] Exact-name + line-key-only specifier. */
   proven: boolean;
+  marketName: string;
+  marketDesc: string | null;
+  outcomeDesc: string;
   /** Whether the line gate passed on the SPECIFIER itself (vs only the
    *  outcome-desc fallback) — an exact-λ block outranks a desc-only guess. */
   specMatch: boolean;
@@ -530,6 +554,9 @@ export function resolveSelection(
   eventData: SportyBetEventData,
   target: MappedPickTarget
 ): SelectionResolution {
+  // [2026-10-11 — exact bind] A pick carrying the engine's exact outcome is
+  // resolved by exact equality only; the label mapping is never a fallback.
+  if (target.bookAs !== undefined) return resolveBookAs(eventData, target, target.bookAs);
   const { mapping, odds: targetOdds } = target;
   const exact = mapping.exact;
   const marketNorm = normalise(exact?.market ?? mapping.sportyMarket);
@@ -668,6 +695,9 @@ export function resolveSelection(
         label: outcome.desc ?? mapping.sportySelection,
         header: headerRaw,
         proven,
+        marketName: mkt.name ?? "",
+        marketDesc: mkt.desc ?? null,
+        outcomeDesc: outcome.desc ?? "",
         specMatch:
           asian !== null
             ? hcpAgreesWithSideLine(spec, asian.side, asian.line)
@@ -697,6 +727,9 @@ export function resolveSelection(
     outcomeId: c.outcomeId,
     odds: c.odds,
     label: c.label,
+    marketName: c.marketName,
+    marketDesc: c.marketDesc,
+    outcomeDesc: c.outcomeDesc,
   });
 
   // Price gate: loose (catalogFallback) legs keep the identity tolerance; every
@@ -781,4 +814,131 @@ export function resolveSelection(
   const guardedOnly = guard(only);
   if (guardedOnly) return guardedOnly;
   return { matched: true, selection: finalSelection(only) };
+}
+
+/* ══ [2026-10-11] Exact-bind path (`bookAs`) ══════════════════════════════════
+ *
+ * Plain English: the engine already wrote down the exact SportyBet outcome to
+ * bet (market name, specifier, outcome text) from the same API this module
+ * reads. So instead of translating a label and hoping it lands on the same bet,
+ * find THAT outcome on the live book by equality. Only whitespace, case and the
+ * unicode minus sign are normalised. Not on the book => BOOK_AS_NOT_OFFERED —
+ * never a "close enough" market, never the label mapping. */
+
+/** Exact-equality normaliser: unicode minus -> "-", whitespace runs -> one
+ *  space, trimmed, lowercased. Nothing else (no punctuation/number rewriting). */
+export function exactNorm(s: string | null | undefined): string {
+  return String(s ?? "")
+    .replace(/−/g, "-")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+/** Specifier form of exactNorm: also drops spaces around "|" and "=". */
+function exactSpec(s: string | null | undefined): string {
+  return exactNorm(s).replace(/\s*([|=])\s*/g, "$1");
+}
+
+/** Family/line of a `bookAs`, used ONLY to pick the push-aware price rule
+ *  (isPushCapableMapping) when a model probability rides the pick. */
+function bookAsPriceMapping(b: BookAs): MarketMapping {
+  const spec = parseSpecifier(b.specifier);
+  const numOf = (k: string): number | undefined => {
+    const v = spec.get(k)?.replace(/−/g, "-");
+    return v !== undefined && /^[+-]?\d+(?:\.\d+)?$/.test(v) ? Number(v) : undefined;
+  };
+  const base = { sportyMarket: b.market_name, sportySelection: b.selection_desc };
+  const m = exactNorm(b.market_name);
+  if (m === "draw no bet") return { ...base, family: "dnb" };
+  const hcp = numOf("hcp");
+  if (m === "handicap" && hcp !== undefined)
+    return { ...base, family: "asian_handicap", line: hcp };
+  const total = numOf("total");
+  if (total !== undefined && m === "over/under")
+    return { ...base, family: "goals_ou", line: total };
+  if (total !== undefined && (m === "home o/u" || m === "away o/u")) {
+    return { ...base, family: "team_total", line: total };
+  }
+  return base;
+}
+
+function resolveBookAs(
+  eventData: SportyBetEventData,
+  target: MappedPickTarget,
+  bookAs: BookAs
+): SelectionResolution {
+  const wantMarket = exactNorm(bookAs.market_name);
+  const wantSpec = exactSpec(bookAs.specifier);
+  const wantOutcome = exactNorm(bookAs.selection_desc);
+  const label = `${bookAs.market_name} | ${bookAs.specifier} | ${bookAs.selection_desc}`;
+  if (!wantMarket || !wantOutcome) {
+    return {
+      matched: false,
+      unmatched: { reason: "BOOK_AS_NOT_OFFERED", message: `incomplete book_as (${label})` },
+    };
+  }
+  const hits: Candidate[] = [];
+  let sawSuspended = false;
+  for (const mkt of eventData.markets ?? []) {
+    const nameOk = exactNorm(mkt.name) === wantMarket || exactNorm(mkt.desc) === wantMarket;
+    if (!nameOk || exactSpec(mkt.specifier) !== wantSpec) continue;
+    for (const outcome of mkt.outcomes ?? []) {
+      if (exactNorm(outcome.desc) !== wantOutcome) continue;
+      const odds = Number.parseFloat(outcome.odds ?? "0");
+      if (!(odds > 1)) {
+        sawSuspended = true;
+        continue;
+      }
+      hits.push({
+        marketId: mkt.id,
+        specifier: mkt.specifier ?? "",
+        outcomeId: outcome.id,
+        odds,
+        label: outcome.desc ?? bookAs.selection_desc,
+        header: mkt.name ?? mkt.desc ?? "",
+        proven: true,
+        specMatch: true,
+        marketName: mkt.name ?? "",
+        marketDesc: mkt.desc ?? null,
+        outcomeDesc: outcome.desc ?? "",
+      });
+    }
+  }
+  const distinct = new Map(hits.map((c) => [`${c.marketId}:${c.outcomeId}`, c]));
+  if (distinct.size === 0) {
+    return sawSuspended
+      ? { matched: false, unmatched: { reason: "suspended", message: label } }
+      : {
+          matched: false,
+          unmatched: { reason: "BOOK_AS_NOT_OFFERED", message: `${label} not on the live book` },
+        };
+  }
+  if (distinct.size > 1) {
+    return {
+      matched: false,
+      unmatched: { reason: "ambiguous", message: `${distinct.size} live outcomes equal ${label}` },
+    };
+  }
+  const c = [...distinct.values()][0] as Candidate;
+  const selection: ResolvedSelection = {
+    marketId: c.marketId,
+    specifier: c.specifier,
+    outcomeId: c.outcomeId,
+    odds: c.odds,
+    label: c.label,
+    marketName: c.marketName,
+    marketDesc: c.marketDesc,
+    outcomeDesc: c.outcomeDesc,
+  };
+  // Identity is proven by equality, so the price is judged, never used as an
+  // identity signal: with an explicit model p the (push-aware) EV rule applies;
+  // without one the caller's own live re-price (§10.7: >4% fall, < 1.25) is the
+  // price gate and the leg is bound at the live price.
+  if (target.skipPriceGuard === true || !hasModelProb(target)) {
+    return { matched: true, selection };
+  }
+  const r = applyPriceRule(c, { ...target, mapping: bookAsPriceMapping(bookAs) });
+  if (r.unmatched) return { matched: false, unmatched: r.unmatched };
+  return { matched: true, selection: { ...selection, ...(r.drift ? { drift: r.drift } : {}) } };
 }
