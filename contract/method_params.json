@@ -1,13 +1,13 @@
 {
   "_doc": "Single source of ORACLE method parameters, read by BOTH independent Python engines (tools/oracle_engine and tools/oracle_verify). Method specification: docs/method/ORACLE_METHOD.md. Values are the approved 2026-10-09 reference method (session_scripts/myindep.py + myslips.py) and owner decisions D1-D24. Change a value here ONLY with a METHOD_VERSION bump; a version mismatch between engines downgrades the verifier to safety-checks-only (D20e).",
-  "METHOD_VERSION": "2026-10-09.1",
+  "METHOD_VERSION": "2026-10-11.1",
   "flags": {
     "_doc": "D1: a family is a green flag when its p >= fair + green_margin; opposing when p <= fair - oppose_margin.",
     "green_margin": 0.02,
     "oppose_margin": 0.02
   },
   "gates": {
-    "_doc": "D4-D6 + script odds window. edge = combined p - de-vigged fair. veto when |edge| > veto_abs_gap (DATA_DISAGREEMENT). STRONG = >= strong_min_flags green and <= strong_max_opposing opposing. SUPPORTED = >= supported_min_applicable applicable families, ALL green, 0 opposing.",
+    "_doc": "D4-D6 + script odds window. edge = combined p - de-vigged fair. veto when |edge| > veto_abs_gap (DATA_DISAGREEMENT). STRONG = >= strong_min_flags green and <= strong_max_opposing opposing. SUPPORTED = >= supported_min_applicable applicable families, ALL green, 0 opposing. 2026-10-11: EV gate (filter only, never ranking): EV_gate = c*(1-Q)*odds + Q - 1 >= ev_min where c = Benter gate probability (§16.6).",
     "edge_min": 0.03,
     "veto_abs_gap": 0.15,
     "p_min": 0.5,
@@ -16,7 +16,8 @@
     "supported_min_applicable": 2,
     "odds_min": 1.25,
     "odds_max": 3.2,
-    "candidate_min_applicable": 2
+    "candidate_min_applicable": 2,
+    "ev_min": 0.0
   },
   "calibration": {
     "_doc": "D3: grid-search (H, rho, S) per run so model slate means of P(home), P(draw), P(over 2.5) match the de-vigged market (least squares). Iteration order is H outer, rho middle, S inner, strict '<' so the FIRST minimum wins (ties resolve by grid order; do not re-sort). Per-market-type slate-mean (p - fair) is subtracted only when n >= debias_min_n; smaller types are not selectable.",
@@ -101,7 +102,7 @@
   "senior": {
     "_doc": "D15: a league whose name matches this regex (case-insensitive) is non-senior (women/youth/reserve); labelled and excluded from Bankers.",
     "non_senior_league_pattern": "women|\\bw\\b|u1[0-9]|u2[0-3]|reserve|youth|olympic",
-    "non_senior_team_pattern": "(\\s(B|II|U1[0-9]|U2[0-3])|\\sReserves?|\\sYouth)$"
+    "non_senior_team_pattern": "(^Jong\\s|\\s(B|II|2|U-?1[0-9]|U-?2[0-3]|Am|Amateur)$|\\sReserves?$|\\sYouth$)"
   },
   "goal_rich": {
     "_doc": "D14: a fixture is goal-rich when its sidecar `leagueId` equals a listed `tournament_id` (Sportradar id; globally unique, so 'Ligue 2' Algeria sr:tournament:14321 or 'National League' England/Israel/Myanmar can never match), OR its league is senior men's with slate mean goals >= slate_mean_min over >= min_fixtures fixtures. NEVER match on league name: the sidecar has no country field and names collide (8+ 'Premier League's on 2026-10-09). country/league/aliases are labels for humans only. id_verified=false = id from Sofascore convention not yet seen in a sidecar; confirm on first sighting. Ranking/slips only.",
@@ -277,6 +278,75 @@
     "type_caps": false,
     "league_mu_group": "name",
     "team_name_senior_check": false,
-    "goal_rich": "reference_tokens"
+    "goal_rich": "reference_tokens",
+    "ev_gate": false,
+    "evidence_groups": false,
+    "context_votes": true,
+    "recalibration": "offsets",
+    "benter": false,
+    "devig": "proportional",
+    "halves_coherent": false,
+    "h2h_fix": false,
+    "reserve_pattern": "2026-10-09"
+  },
+  "evidence_groups": {
+    "_doc": "§16.3 votes are counted per evidence group, not per family. A group is applicable if any member is applicable; GREEN iff every applicable member is green; OPPOSING iff any applicable member is opposing; else NEUTRAL. Context is display-only (§16.2).",
+    "groups": [
+      {
+        "name": "SeasonTable",
+        "members": ["Season", "Table"]
+      },
+      {
+        "name": "Recent5",
+        "members": ["Recent5"]
+      },
+      {
+        "name": "H2H",
+        "members": ["H2H"]
+      },
+      {
+        "name": "xG",
+        "members": ["xG(real)"]
+      }
+    ],
+    "display_only_families": ["Context"],
+    "strong_min_groups": 3,
+    "strong_alt_min_groups": 2,
+    "strong_alt_requires_all_applicable_green": true,
+    "strong_max_opposing": 0,
+    "supported_min_applicable": 2
+  },
+  "recalibration": {
+    "_doc": "§16.4 replaces per-market-type offsets (normative only). Per market class k: logit p' = a_k + b_k*logit p_raw, applied to every family p and to the combined p. Source \"slate\" (interim) = least squares of logit(fair) on logit(p_raw combined) over the slate candidates of class k; source \"outcomes\" = logistic regression on settled outcomes from contract/method_state.json once n >= outcomes_min_n for that class.",
+    "classes": ["R", "G", "H", "C"],
+    "slate_min_n": 15,
+    "outcomes_min_n": 1500,
+    "b_clamp": [0.3, 1.5],
+    "p_clip": [0.01, 0.99]
+  },
+  "benter": {
+    "_doc": "§16.6 gate/stake probability only (owner waived §1.4 for this use). c = p^a f^b / (p^a f^b + (1-p)^a (1-f)^b) with f = Shin fair. Interim a=b=0.5 until fitted by MLE on settled outcomes (method_state.json) with n >= outcomes_min_n.",
+    "alpha_default": 0.5,
+    "beta_default": 0.5,
+    "outcomes_min_n": 1500
+  },
+  "devig": {
+    "_doc": "§16.5 fair price method. shin for 2-way and n-way books; DC/2H-DC fair = sum of the two Shin 1X2 (or 2H 1X2) fair outcomes when that book exists, else sum-2. proportional kept as display (fair_prop).",
+    "method": "shin",
+    "z_tol": 1e-12,
+    "max_iter": 200
+  },
+  "halves": {
+    "_doc": "§16.7 coherent HT/FT: the full-time grid is the convolution of the first-half and second-half grids (each Dixon-Coles adjusted with rho); every FT and half market reads that one joint distribution.",
+    "coherent": true
+  },
+  "h2h": {
+    "_doc": "§16.8 name matching + auto-drop.",
+    "skill_min_n": 300,
+    "drop_if_brier_skill_le": 0.0
+  },
+  "method_state": {
+    "_doc": "§16.9 learned state written nightly by tools/settlement (fits), read by BOTH engines; absent or insufficient -> interim behaviour. Its sha256 is stamped into the output.",
+    "path": "contract/method_state.json"
   }
 }

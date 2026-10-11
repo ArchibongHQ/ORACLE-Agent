@@ -1055,3 +1055,58 @@ Everything else (§2–§7 arithmetic, rounding and order) is identical, and the
 | Veto (DATA_DISAGREEMENT) | If our probability is more than 15 points away from the market's, the data is treated as unreliable and the bet is refused. |
 | Verifier | The second, independently written engine that re-checks every pick before delivery. |
 | xG | Expected goals from shot quality. Real xG counts as its own family. |
+
+---
+
+## §16 Amendments for METHOD_VERSION 2026-10-11.1 (owner-approved 2026-10-11, audit `docs/audit/2026-10-11_fable_engine_audit.md`)
+
+These rules apply to the **normative** profile and override earlier sections where they conflict. The **reference** profile keeps the 2026-10-09 behaviour (switches in `P.reference_profile`), so the 10-09 reproduction stays exact. Both engines MUST implement §16 independently from this text. Notation as before: `p` combined probability, `fair` de-vigged fair, `Q` push probability, `o` decimal odds.
+
+### 16.1 Reserve teams (proposal #3)
+A fixture is non-senior when either team name matches `P.senior.non_senior_team_pattern` (case-insensitive), which now also covers "Jong …", "… 2", "… U-21/U-23", "… Am/Amateur".
+
+### 16.2 Context is display-only (proposal #2)
+Families listed in `P.evidence_groups.display_only_families` are still computed and reported but never count as green, opposing or applicable, and never enter the combined `p`.
+
+### 16.3 Evidence groups (proposal #7)
+Votes are counted per group in `P.evidence_groups.groups` (SeasonTable = {Season, Table}; Recent5; H2H; xG = {xG(real)}).
+- A group is **applicable** for a candidate when at least one member family is applicable.
+- **GREEN** iff every applicable member is green (§7.1 margins unchanged); **OPPOSING** iff any applicable member is opposing; otherwise NEUTRAL.
+- **STRONG** = 0 opposing groups AND (green groups ≥ `strong_min_groups` (3) OR (green groups ≥ `strong_alt_min_groups` (2) AND every applicable group is green)), plus all §7.3 value gates and the §16.6 EV gate.
+- **SUPPORTED** = ≥ `supported_min_applicable` applicable groups, all green, 0 opposing (39-acca filler only, unchanged role).
+- Rank key §9.3: replace `|green|` and share by green-group count and green-group share. Report family-level votes as before for transparency.
+
+### 16.4 Logit recalibration replaces per-type offsets (proposal #8)
+For each market class k in `P.recalibration.classes` (the §3.10 class of the candidate; H = half-time/2nd-half markets, C = corners):
+`logit p' = a_k + b_k · logit(clip(p_raw))`, with `clip` to `P.recalibration.p_clip` and `b_k` clamped to `b_clamp`.
+- Applied to every family probability AND the combined probability (flags compare recalibrated family p to fair, as before).
+- **Interim source "slate"**: `(a_k, b_k)` = ordinary least squares of `logit(fair)` on `logit(p_raw combined)` over all scored, non-restricted candidates of class k on the slate (n ≥ `slate_min_n`; otherwise a=0, b=1).
+- **Source "outcomes"**: when `method_state.json` has a fit for class k with n ≥ `outcomes_min_n`, use its `(a_k, b_k)` (logistic regression of settled 0/1 outcome on `logit p_raw`). Pushes and voids are excluded from fitting.
+- The per-market-type offsets of §6.5 are not applied in the normative profile. (H, ρ, S) calibration §6.3 is unchanged.
+- Stamp `(a_k, b_k, source, n)` per class into the output.
+
+### 16.5 Shin de-vig (proposal #10)
+`fair` uses Shin's method (`P.devig.method = "shin"`): for a book with implied probabilities π_i = 1/o_i and Σπ = B, solve for z ∈ [0,1) such that Σ fair_i = 1 where
+`fair_i = (sqrt(z² + 4(1−z)·π_i²/B) − z) / (2(1−z))`
+(bisection on z to `z_tol`). Two-way and n-way books use the same formula. DC and 2H-DC: `fair(DC xy) = fair_x + fair_y` from the Shin-de-vigged 1X2 (or 2H 1X2) book of the same fixture when offered; otherwise the §5.3 sum-2 rule. AH rungs: two-way Shin per rung. Goal Bounds equivalence §5.5 unchanged. Keep the proportional value as `fair_prop` (display only).
+
+### 16.6 EV gate with Benter gate probability (proposals #1 and #9)
+Gate probability `c` (owner waived §1.4 for this use only; never used for flags or ranking):
+`c = p^α · f^β / (p^α · f^β + (1−p)^α · (1−f)^β)` with `f = fair` (Shin), `p` the conditional (no-push) combined probability, `(α, β)` from `method_state.json` when fitted with n ≥ `P.benter.outcomes_min_n`, else `(alpha_default, beta_default)` = (0.5, 0.5).
+EV gate: `EV_gate = c·(1−Q)·o + Q − 1 ≥ P.gates.ev_min` (0.0) at the odds of the booked outcome (`book_as.odds`). Failing candidates are not selectable (closest_candidate reason `EV_NEGATIVE`). EV (display) keeps using `p`. Report both `ev` and `ev_gate`, and `c`.
+
+### 16.7 Coherent half-time / full-time model (proposal #11)
+For each family, build first-half grid F(λ·sh) and second-half grid S(λ·(1−sh)) (each Dixon–Coles adjusted with the calibrated ρ, as §4.2), then define the full-time grid as their convolution `G(i,j) = Σ F(a,b)·S(i−a, j−b)`. Every full-time and half market (1X2, DC, DNB, AH, O/U, BTTS, team totals, Goal Bounds, Win Either Half, Both Halves, 2H markets) reads this one joint distribution. The §6.3 calibration grid search uses this G.
+
+### 16.8 H2H name matching and auto-drop (proposal #12)
+Orientation of a past meeting: first exact match of the normalised full names; token matching only when a token belongs to exactly one of the two teams (tokens shared by both names are ignored, not disqualifying). If `method_state.json` reports H2H `brier_skill ≤ P.h2h.drop_if_brier_skill_le` with n ≥ `P.h2h.skill_min_n`, H2H becomes display-only (as §16.2).
+
+### 16.9 Learned state file
+`contract/method_state.json` (written nightly by `tools/settlement`, never by the engines): `{version, fitted_at, n_by_class, recalibration: {k: {a, b, n}}, benter: {alpha, beta, n}, h2h: {brier_skill, n}}`. Missing file or fields → interim behaviour. Both engines stamp the file's sha256 (or `null`) in the output; the verifier treats a sha mismatch like a METHOD_VERSION mismatch (§11.4).
+
+### 16.10 Data capture for learning (proposal #4)
+Nightly, settlement records for **every analysed fixture** (not only picks): final and half-time score, the last pre-kickoff odds seen for every scored candidate's booked outcome ("closing odds"), `p_raw` per family, combined p, fair (Shin and proportional), c, and the candidate's class. This feeds §16.4/§16.6/§16.8 fits and CLV.
+
+### 16.11 Report honesty (proposal #5) and live re-check (proposal #6)
+- Report: per slip, P(win) = Π leg probability under the model (`p`) and under the market (`fair`), and expected return under both; EV column on the main table; red badge when `ev_gate < 0`; Bankers renamed **"Shortest-priced, all sources agree"** (key BANKERS unchanged in data).
+- Booking (§10.7 addition): at the live price, recompute Shin fair from the live two-way/n-way book of the leg's market, edge = p − fair_live and EV_gate at live odds; drop with reason `LIVE_VALUE_GONE` when edge < `P.gates.edge_min` or EV_gate < `P.gates.ev_min`, then refill.
