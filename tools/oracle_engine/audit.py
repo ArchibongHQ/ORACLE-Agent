@@ -79,7 +79,7 @@ from typing import Any, Mapping, Sequence
 
 from .contract import load_market_types
 from .core import devig_power
-from .gates_policy import _parse_utc, is_under_goals
+from .gates_policy import _BH_UNDER_NO_LABEL, _parse_utc, is_under_goals
 
 #: Price drift vs the catalogue, in probability units (0.05 = 5pp). Strict ``>``.
 MAX_PRICE_DRIFT_PP = 0.05
@@ -212,7 +212,9 @@ def _row_findings(
     mtype = _pick(row, "marketType", "market_type")
     label = _pick(row, "market", "label")
 
-    if is_under_goals(mtype) or (label is not None and _UNDER_LABEL.search(str(label))):
+    # "Both Halves Under 1.5 - No" is an Over-type claim (owner market list), not an Under.
+    if is_under_goals(mtype) or (label is not None and _UNDER_LABEL.search(str(label))
+                                 and not _BH_UNDER_NO_LABEL.search(str(label))):
         out.append(("under_leak", f"Under-goals leg on the board ({mtype or label!r}); Unders pivot to AH"))
     if not mtype or str(mtype) not in market_types:
         out.append(("unmapped_market", f"marketType {mtype!r} is not in contract/market_types.json"))

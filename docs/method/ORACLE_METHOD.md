@@ -1,6 +1,6 @@
 # ORACLE Method Specification
 
-**METHOD_VERSION:** `2026-10-09.1` (must equal `METHOD_VERSION` in `contract/method_params.json`)
+**METHOD_VERSION:** `2026-10-11.1` (§1–§15 = 2026-10-09.1 base; §16 amendments) (must equal `METHOD_VERSION` in `contract/method_params.json`)
 **Status:** normative. The analysis engine (`tools/oracle_engine`) and the verification engine (`tools/oracle_verify`) are each implemented from this document and `contract/method_params.json` alone. They MUST NOT share code (D20).
 **Reference run:** `docs/evidence/directive/2026-10-09/` (frozen per D22). The reference script is `session_scripts/myindep.py`, the reference output is `session_outputs/myindep.json`, and the slip builder is `session_scripts/myslips.py`.
 **Approved decisions:** D1–D24 in the 2026-10-09 plan ("Approved decisions"). Where the reference script and an approved decision differ, the decision is normative here and the difference is listed in §13.
@@ -1074,14 +1074,18 @@ Votes are counted per group in `P.evidence_groups.groups` (SeasonTable = {Season
 - **GREEN** iff every applicable member is green (§7.1 margins unchanged); **OPPOSING** iff any applicable member is opposing; otherwise NEUTRAL.
 - **STRONG** = 0 opposing groups AND (green groups ≥ `strong_min_groups` (3) OR (green groups ≥ `strong_alt_min_groups` (2) AND every applicable group is green)), plus all §7.3 value gates and the §16.6 EV gate.
 - **SUPPORTED** = ≥ `supported_min_applicable` applicable groups, all green, 0 opposing (39-acca filler only, unchanged role).
-- Rank key §9.3: replace `|green|` and share by green-group count and green-group share. Report family-level votes as before for transparency.
+- Rank key §9.3: replace `|green|` and share by green-group count and green-group share.
+- With the 2-group alternative, SUPPORTED is rarely reachable; that is accepted. Corners (≤ 2 groups) may reach STRONG via the alternative rule (supersedes §13.4 g) but stay out of the Bankers slip.
+- `EV_NEGATIVE` is recorded as the last `why_rejected` entry of the closest candidate; the NO BET reason stays one of the §8.3 five. Report family-level votes as before for transparency.
 
 ### 16.4 Logit recalibration replaces per-type offsets (proposal #8)
 For each market class k in `P.recalibration.classes` (the §3.10 class of the candidate; H = half-time/2nd-half markets, C = corners):
 `logit p' = a_k + b_k · logit(clip(p_raw))`, with `clip` to `P.recalibration.p_clip` and `b_k` clamped to `b_clamp`.
 - Applied to every family probability AND the combined probability (flags compare recalibrated family p to fair, as before).
-- **Interim source "slate"**: `(a_k, b_k)` = ordinary least squares of `logit(fair)` on `logit(p_raw combined)` over all scored, non-restricted candidates of class k on the slate (n ≥ `slate_min_n`; otherwise a=0, b=1).
-- **Source "outcomes"**: when `method_state.json` has a fit for class k with n ≥ `outcomes_min_n`, use its `(a_k, b_k)` (logistic regression of settled 0/1 outcome on `logit p_raw`). Pushes and voids are excluded from fitting.
+- **Symmetric fit (coherence, 2026-10-11 orchestrator decision):** `a_k ≡ 0`. Every observation is paired with its complement (`−x, −y`), so the fit passes through the origin and `p'(A) + p'(not A) = 1` holds exactly (an intercept made Over L + Under L ≈ 1.031 on 10-09).
+- **Interim source "slate"**: `b_k = Σ x·y / Σ x²` with `x = logit(p_raw combined)`, `y = logit(fair)` over all scored, non-restricted candidates of class k on the slate (n ≥ `slate_min_n`; otherwise b=1), clamped to `b_clamp`.
+- **Source "outcomes"**: when `method_state.json` has a fit for class k with n ≥ `outcomes_min_n`, use its `b_k` (logistic regression of settled 0/1 outcome on `logit p_raw` with no intercept, each row paired with its complement `(−x, 1−y)`); `a_k` stays 0. Pushes and voids are excluded from fitting.
+- **Class H** = every market read from the half grids (Win Either Half, Both Halves Under 1.5, 2nd-half 1X2/DC/DNB). The §6.5 rule "types with n < 15 are not selectable" still applies; only the offsets are removed. Family votes use unrounded recalibrated p.
 - The per-market-type offsets of §6.5 are not applied in the normative profile. (H, ρ, S) calibration §6.3 is unchanged.
 - Stamp `(a_k, b_k, source, n)` per class into the output.
 

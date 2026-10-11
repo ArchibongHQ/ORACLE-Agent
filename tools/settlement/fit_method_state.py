@@ -184,14 +184,19 @@ def fit_recalibration(rows: list[dict], classes: Sequence[str], p_clip: Sequence
             p = _f(r.get("p_raw"))
             if p is None:
                 continue
-            xs.append([1.0, logit(_clip(p, lo, hi))])
-            ys.append(int(r["outcome"]))
-        if len(ys) < min_n:
+            x = logit(_clip(p, lo, hi))
+            y = int(r["outcome"])
+            # Symmetric fit (spec §16.4): pair each row with its complement and
+            # fit through the origin, so recalibrated complements sum to 1.
+            xs += [[x], [-x]]
+            ys += [y, 1 - y]
+        n = len(ys) // 2
+        if n < min_n:
             continue
         beta = logistic_fit(xs, ys)
         if beta is None:
             continue
-        out[k] = {"a": round(beta[0], 6), "b": round(beta[1], 6), "n": len(ys)}
+        out[k] = {"a": 0.0, "b": round(beta[0], 6), "n": n}
     return out
 
 

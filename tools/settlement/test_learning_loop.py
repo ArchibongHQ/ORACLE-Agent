@@ -209,10 +209,11 @@ def _synth_recal(n, a, b, cls="G", seed=1):
 
 
 def test_logistic_fit_recovers_a_and_b():
-    rows = _synth_recal(20000, a=0.25, b=0.7)
+    # Symmetric fit (§16.4): no intercept, rows paired with their complements.
+    rows = _synth_recal(20000, a=0.0, b=0.7)
     st = fit.fit_recalibration(rows, ["G"], [0.01, 0.99], 1500)
     assert st["G"]["n"] == 20000
-    assert st["G"]["a"] == pytest.approx(0.25, abs=0.08)
+    assert st["G"]["a"] == 0.0
     assert st["G"]["b"] == pytest.approx(0.7, abs=0.08)
 
 

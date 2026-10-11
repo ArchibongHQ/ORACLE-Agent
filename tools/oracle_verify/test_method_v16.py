@@ -180,7 +180,7 @@ def _norm_prof(P):
 
 
 def test_recalibration_slate_fit_recovers_line(P):
-    a0, b0 = 0.2, 0.6
+    a0, b0 = 0.0, 0.6  # symmetric fit: line through the origin (a == 0)
     cands = []
     for i in range(40):
         p = 0.3 + 0.01 * i
@@ -188,7 +188,7 @@ def test_recalibration_slate_fit_recovers_line(P):
     cands.append(_fake("R", 0.5, 0.99, restricted=True))  # restricted rows never enter the fit
     fit = mt.fit_recalibration(cands, P, _norm_prof(P), None)
     assert fit["R"]["source"] == "slate" and fit["R"]["n"] == 40
-    assert fit["R"]["a"] == pytest.approx(a0, abs=1e-12) and fit["R"]["b"] == pytest.approx(b0, abs=1e-12)
+    assert fit["R"]["a"] == 0.0 and fit["R"]["b"] == pytest.approx(b0, abs=1e-12)
     assert fit["G"] == {"a": 0.0, "b": 1.0, "source": "identity", "n": 0}  # n < slate_min_n
     f = mt.recal_fn(fit["R"], P)
     assert f(0.55) == pytest.approx(mt.sigmoid(a0 + b0 * mt.logit(0.55)), abs=1e-12)
@@ -199,9 +199,7 @@ def test_recalibration_b_clamped(P):
     cands = [_fake("G", 0.3 + 0.01 * i, mt.sigmoid(0.1 * mt.logit(0.3 + 0.01 * i))) for i in range(30)]
     fit = mt.fit_recalibration(cands, P, _norm_prof(P), None)["G"]
     assert fit["b"] == P["recalibration"]["b_clamp"][0] and fit["b_unclamped"] == pytest.approx(0.1, abs=1e-12)
-    xs = [mt.logit(c["p_raw"]) for c in cands]
-    ys = [mt.logit(c["fair"]) for c in cands]
-    assert fit["a"] == pytest.approx(sum(ys) / 30 - fit["b"] * sum(xs) / 30, abs=1e-12)
+    assert fit["a"] == 0.0
 
 
 def test_recalibration_outcomes_source_switch(P):
@@ -209,7 +207,7 @@ def test_recalibration_outcomes_source_switch(P):
     n_min = P["recalibration"]["outcomes_min_n"]
     st = {"recalibration": {"R": {"a": -0.1, "b": 0.8, "n": n_min}, "G": {"a": 0.5, "b": 0.9, "n": n_min - 1}}}
     fit = mt.fit_recalibration(cands, P, _norm_prof(P), st)
-    assert fit["R"] == {"a": -0.1, "b": 0.8, "source": "outcomes", "n": n_min}
+    assert fit["R"] == {"a": 0.0, "b": 0.8, "source": "outcomes", "n": n_min}
     assert fit["G"]["source"] == "identity"  # below outcomes_min_n and no slate candidates
     ref = mt.fit_recalibration(cands, P, resolve_profile(P, "reference"), st)
     assert ref["R"]["source"] == "slate"  # the reference profile never reads learned state

@@ -40,7 +40,9 @@ RESULTS_ONLY = frozenset((TABLE, CONTEXT))
 
 _STOP = frozenset(METHOD_PARAMS["labels"]["h2h_name_stopwords"])
 _THIN_LEAGUE = re.compile(METHOD_PARAMS["senior"]["non_senior_league_pattern"], re.IGNORECASE)
-_THIN_TEAM = re.compile(METHOD_PARAMS["senior"]["non_senior_team_pattern"])
+#: §16.1: the team pattern is case-insensitive (normative); the 2026-10-09
+#: reference never ran the team check (``reference_profile.team_name_senior_check``).
+_THIN_TEAM = re.compile(METHOD_PARAMS["senior"]["non_senior_team_pattern"], re.IGNORECASE)
 
 
 # ── helpers (spec §2.1 missing-value rule, §3.1) ─────────────────────────────
@@ -80,6 +82,39 @@ def _tokens(s: Any) -> set[str]:
 
 def same_team(a: Any, b: Any) -> bool:
     return bool(_tokens(a) & _tokens(b))
+
+
+def _full(s: Any) -> str:
+    return " ".join(norm_name(s).split())
+
+
+def h2h_orient(m_home: Any, m_away: Any, home: Any, away: Any) -> int:
+    """§16.8 orientation of one past meeting against this fixture's (home, away).
+
+    Returns +1 (meeting's home team is this fixture's home team), -1 (it is
+    this fixture's away team) or 0 (skip). Step 1: exact match of the
+    normalised full names (meeting home team first, then meeting away team).
+    Step 2: tokens, where a token shared by both fixture names (e.g.
+    "istanbul" in Galatasaray Istanbul v Kasimpasa Istanbul) is ignored rather
+    than disqualifying: a meeting team is a side when it shares a distinctive
+    token with that side and none with the other."""
+    fh, fa = _full(home), _full(away)
+    for name, sign in ((m_home, 1), (m_away, -1)):
+        n = _full(name)
+        if n and n == fh and n != fa:
+            return sign
+        if n and n == fa and n != fh:
+            return -sign
+    th, ta = _tokens(home), _tokens(away)
+    shared = th & ta
+    th, ta = th - shared, ta - shared
+    for name, sign in ((m_home, 1), (m_away, -1)):
+        t = _tokens(name) - shared
+        if t & th and not t & ta:
+            return sign
+        if t & ta and not t & th:
+            return -sign
+    return 0
 
 
 # ── labels (spec §2.5, §13.4e) ───────────────────────────────────────────────
@@ -195,7 +230,8 @@ def fam_xg(ev: dict, mu) -> dict | None:
     return dict(lh=lh, la=la, w=_FAM["xg_weight"], n=_FAM["xg_nominal_n"])
 
 
-def fam_h2h(ev: dict, mu, now: datetime) -> dict | None:
+def fam_h2h(ev: dict, mu, now: datetime, fixed: bool = False) -> dict | None:
+    """H2H family (§3.6). ``fixed`` = the §16.8 orientation (normative)."""
     h = stats_of(ev).get("h2h") or {}
     gh = ga = n = 0
     window = _FAM["h2h_max_years"] * 365 * 86400
@@ -206,7 +242,13 @@ def fam_h2h(ev: dict, mu, now: datetime) -> dict | None:
             continue
         if num(m.get("home_goals")) is None or num(m.get("away_goals")) is None:
             continue
-        if same_team(m.get("home_team"), ev.get("home")) and not same_team(m.get("home_team"), ev.get("away")):
+        if fixed:
+            o = h2h_orient(m.get("home_team"), m.get("away_team"), ev.get("home"), ev.get("away"))
+            if o == 1:
+                gh += m["home_goals"]; ga += m["away_goals"]; n += 1
+            elif o == -1:
+                gh += m["away_goals"]; ga += m["home_goals"]; n += 1
+        elif same_team(m.get("home_team"), ev.get("home")) and not same_team(m.get("home_team"), ev.get("away")):
             gh += m["home_goals"]; ga += m["away_goals"]; n += 1
         elif same_team(m.get("away_team"), ev.get("home")) and not same_team(m.get("away_team"), ev.get("away")):
             gh += m["away_goals"]; ga += m["home_goals"]; n += 1
@@ -282,11 +324,11 @@ def fh_share(ev: dict) -> float:
     return min(hi, max(lo, (_FAM["fh_share_prior"] * w + fh) / (w + ft)))
 
 
-def build_families(ev: dict, mu, now: datetime) -> tuple[dict, dict]:
+def build_families(ev: dict, mu, now: datetime, h2h_fix: bool = False) -> tuple[dict, dict]:
     """``(families, not_applicable_reasons)`` in FAMILY_ORDER (Context is added
     after calibration by the caller). Lambdas are UNCALIBRATED here."""
     se = fam_season(ev, mu)
-    fams = {SEASON: se, RECENT: fam_recent(ev, mu), XG: fam_xg(ev, mu), H2H: fam_h2h(ev, mu, now)}
+    fams = {SEASON: se, RECENT: fam_recent(ev, mu), XG: fam_xg(ev, mu), H2H: fam_h2h(ev, mu, now, h2h_fix)}
     fams[TABLE] = fam_table(ev, se)
     reasons = {
         SEASON: f"played < {_MIN['season_games_min']} or standings missing",

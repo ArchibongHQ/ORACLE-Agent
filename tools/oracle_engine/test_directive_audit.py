@@ -80,7 +80,8 @@ def _result(picks):
                      no_bet=dict(reason="NO_MARKET_PASSES", detail="d",
                                  closest_candidate=dict(type_key="t", why_rejected=["OPPOSING(1)"]))))
     legs = [dict(eventId=p["eventId"], type_key=p["type_key"], tier="STRONG", odds=p["odds"]) for p in picks]
-    return dict(records=recs, slips={k: list(legs) for k in ("BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL")},
+    # pre-§16 hand-built picks: proportional fair, no EV gate (the method stamp tells the audit which de-vig)
+    return dict(method=dict(devig="proportional"), benter=None, records=recs, slips={k: list(legs) for k in ("BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL")},
                 census=dict(STRONG=len(picks), SUPPORTED=0, NO_BET=1, pivots=0,
                             no_bet_reasons={"NO_MARKET_PASSES": 1}))
 

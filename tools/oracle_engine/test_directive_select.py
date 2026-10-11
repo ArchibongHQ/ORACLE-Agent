@@ -27,7 +27,7 @@ def _am(*markets):
 def test_devig_sum2_rostov_example():
     am = _am(("2nd Half - Double Chance", None, [("Home or Draw", "1.23"), ("Home or Away", "1.47"),
                                                  ("Draw or Away", "1.58")]))
-    fair, odds, how = MS.fair_of(am, "2nd Half - Double Chance", "", "Home or Away", "DC")
+    fair, odds, how, _ = MS.fair_of(am, "2nd Half - Double Chance", "", "Home or Away", "DC")
     assert how == "sum2" and odds == 1.47
     # spec §5.3 prints 0.639890; the exact value is 0.6398973 (2*0.680272/2.126191) - spec typo
     assert fair == pytest.approx(0.639897, abs=1e-6)
@@ -41,7 +41,7 @@ def test_devig_three_way_and_two_way():
              ("Draw No Bet", None, [("Home", "1.99"), ("Away", "1.83")]))
     f3 = [MS.fair_of(am, "1X2", "", s, "3WAY")[0] for s in ("Home", "Draw", "Away")]
     assert sum(f3) == pytest.approx(1.0, abs=1e-12)
-    f2, _, how = MS.fair_of(am, "Draw No Bet", "", "Away", "Home")
+    f2, _, how, _ = MS.fair_of(am, "Draw No Bet", "", "Away", "Home")
     assert how == "two_way" and f2 == pytest.approx(0.52094, abs=1e-5)       # §14.1 step 8
     # partner missing -> fair undefined
     am2 = _am(("Draw No Bet", None, [("Home", "1.99")]))
@@ -245,8 +245,8 @@ def test_universe_restricted_flag_is_not_overwritten_by_the_regex(monkeypatch):
         events = json.load(fh)["events"][:40]
     real = MS.score_fixture
 
-    def flagged(ev, fams, grids, reference=False):
-        out = real(ev, fams, grids, reference=reference)
+    def flagged(ev, fams, grids, reference=False, **kw):
+        out = real(ev, fams, grids, reference=reference, **kw)
         for c in out:
             if c["cat"] == "Over/Under" and c["side"].startswith("Over"):
                 c["restricted"] = True

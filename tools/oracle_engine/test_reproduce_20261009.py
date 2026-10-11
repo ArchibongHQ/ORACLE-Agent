@@ -157,12 +157,16 @@ def test_normative_smoke(norm_run):
         pk = r["pick"]
         assert not D.is_restricted(pk["cat"], pk["side"]), pk["type_key"]
         assert not pk["restricted"]
+        # §16.3: tiers are counted on evidence groups, not families
+        g, a = len(pk["green_groups"]), len(pk["groups"])
         if pk["tier"] == "STRONG":
-            assert len(pk["green"]) >= 3 and not pk["opposing"]
+            assert (g >= 3 or (g >= 2 and g == a)) and not pk["opposing_groups"]
         else:
             assert pk["tier"] == "SUPPORTED"
-            assert len(pk["green"]) == len(pk["applicable"]) >= 2 and not pk["opposing"]
+            assert g == a >= 2 and not pk["opposing_groups"]
+        assert "Context" not in pk["applicable"]                       # §16.2 display-only
         assert 0.03 <= pk["edge"] <= 0.15 and pk["p"] >= 0.5
+        assert pk["ev_gate"] >= METHOD_PARAMS["gates"]["ev_min"]       # §16.6
         assert pk["eventId"] == r["eventId"]
         if pk["cat"] == "Asian Handicap":
             assert pk["ah"]["label"] == f"Asian Handicap {pk['side']}"
@@ -193,6 +197,7 @@ def test_normative_smoke(norm_run):
                    (lab["goal_rich_tier"] == "B" and r["leagueId"] in tier_b)
         if r["league"] == "Ligue 2" and r["leagueId"] != "sr:tournament:182":
             assert lab["goal_rich_tier"] != "A"
+    assert res["method_state_sha256"] is None or len(res["method_state_sha256"]) == 64     # §16.9
     # every NO BET carries one of the five reasons
     assert {r["no_bet"]["reason"] for r in res["records"] if r["no_bet"]} <= set(D.NO_BET_REASONS)
     print(f"normative: {res['census']}; acca={len(acca)} full={len(res['slips']['FULL'])}")

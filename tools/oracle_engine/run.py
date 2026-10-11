@@ -642,8 +642,12 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
     meta["census"] = census
     meta["warnings"] = warnings
     if method_res is not None:
-        meta["method"] = {k: method_res[k] for k in ("METHOD_VERSION", "NOW", "profile", "league_mu_group",
-                                                     "calibration", "offsets", "census", "slips")}
+        # [2026-10-11 §16.9] METHOD_VERSION 2026-10-11.1 also stamps the learned-state sha256 (null when
+        # contract/method_state.json is absent), the per-class recalibration (a, b, source, n), the Benter
+        # (alpha, beta) of the EV gate and the §16 switches in force.
+        meta["method"] = {k: method_res.get(k) for k in ("METHOD_VERSION", "NOW", "profile", "league_mu_group",
+                                                         "calibration", "offsets", "recalibration", "benter",
+                                                         "method_state_sha256", "method", "census", "slips")}
     slate = _sanitize(slate)
 
     try:
@@ -675,6 +679,12 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
               f"cal=(H={method_res['calibration']['H']}, rho={method_res['calibration']['rho']}, "
               f"S={method_res['calibration']['S']}) census={json.dumps(method_res['census'], sort_keys=True)}",
               file=stdout)
+        if method_res.get("recalibration"):
+            print("recalibration: " + "; ".join(
+                f"{k}=(a={v['a']:.4f}, b={v['b']:.4f}, {v['source']}, n={v['n']})"
+                for k, v in method_res["recalibration"].items())
+                + f" benter={method_res.get('benter')} method_state_sha256={method_res.get('method_state_sha256')}",
+                file=stdout)
     print(census_line(census), file=stdout)
     print(f"wrote {path}", file=stdout)
     return {"slate": slate, "path": path, "exit": 0, "census": census}

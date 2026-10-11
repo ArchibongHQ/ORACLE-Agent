@@ -33,7 +33,22 @@ TOT = np.add.outer(KS, KS)
 DIF = np.subtract.outer(KS, KS)
 
 
-# ── grid (spec §4.1-§4.2) ────────────────────────────────────────────────────
+# ── grid (spec §4.1-§4.2, §16.7) ─────────────────────────────────────────────
+_MASKS: dict[int, tuple] = {N: (KS, TOT, DIF)}
+
+
+def masks(g) -> tuple:
+    """``(KS, TOT, DIF)`` for a square grid of any size. The 11x11 full-time grid
+    reads the module arrays (bit-identical to the reference); the §16.7
+    convolved grid is (2M+1) x (2M+1)."""
+    n = g.shape[0]
+    m = _MASKS.get(n)
+    if m is None:
+        ks = np.arange(n)
+        m = _MASKS[n] = (ks, np.add.outer(ks, ks), np.subtract.outer(ks, ks))
+    return m
+
+
 def pois(lam):
     lam = max(lam, 1e-6)
     return np.exp(-lam + KS * math.log(lam) - LGF)
@@ -48,9 +63,26 @@ def grid(lh, la, rho):
     return g / g.sum()
 
 
-def family_grids(lh, la, rho, sh):
-    """(full time, first half, second half) grids for one family."""
-    return (grid(lh, la, rho), grid(lh * sh, la * sh, rho), grid(lh * (1 - sh), la * (1 - sh), rho))
+_CONV_N = 2 * N - 1
+_A, _B = KS[:, None, None, None], KS[None, :, None, None]
+_C, _D = KS[None, None, :, None], KS[None, None, None, :]
+#: flat (i, j) cell of every (a, b, c, d) pair: i = a + c, j = b + d.
+_CONV_IDX = ((_A + _C) * _CONV_N + (_B + _D)).ravel()
+
+
+def convolve_halves(F, S):
+    """§16.7: ``G(i, j) = sum_{a,b} F(a, b) * S(i - a, j - b)`` over the full
+    (2M+1) x (2M+1) support (no truncation, so G sums to exactly the product of
+    the half masses = 1 and its half marginals are F's and S's)."""
+    w = np.multiply.outer(F, S).ravel()          # index order (a, b, c, d)
+    return np.bincount(_CONV_IDX, weights=w, minlength=_CONV_N * _CONV_N).reshape(_CONV_N, _CONV_N)
+
+
+def family_grids(lh, la, rho, sh, coherent: bool = False):
+    """(full time, first half, second half) grids for one family. ``coherent``
+    (§16.7, normative) makes full time the convolution of the two halves."""
+    F, S = grid(lh * sh, la * sh, rho), grid(lh * (1 - sh), la * (1 - sh), rho)
+    return (convolve_halves(F, S) if coherent else grid(lh, la, rho)), F, S
 
 
 def p_side(g, side):
@@ -60,27 +92,36 @@ def p_side(g, side):
 # ── event functions (spec §4.3-§4.5): fn(G, F, S) -> (W, Q) ──────────────────
 def _over(L):
     whole = L == int(L)
-    return lambda g, F, S: (g[TOT > L].sum(), g[TOT == L].sum() if whole else 0.0)
+
+    def fn(g, F, S):
+        tot = masks(g)[1]
+        return g[tot > L].sum(), g[tot == L].sum() if whole else 0.0
+    return fn
 
 
 def _under(L):
     whole = L == int(L)
-    return lambda g, F, S: (g[TOT < L].sum(), g[TOT == L].sum() if whole else 0.0)
+
+    def fn(g, F, S):
+        tot = masks(g)[1]
+        return g[tot < L].sum(), g[tot == L].sum() if whole else 0.0
+    return fn
 
 
 def _team_over(side, L):
     ax = 1 if side == "home" else 0          # home goals are rows (i), away columns (j)
-    return lambda g, F, S: (g.sum(axis=ax)[KS > L].sum(), 0.0)
+    return lambda g, F, S: (g.sum(axis=ax)[masks(g)[0] > L].sum(), 0.0)
 
 
 def _team_under(side, L):
     ax = 1 if side == "home" else 0
-    return lambda g, F, S: (g.sum(axis=ax)[KS < L].sum(), 0.0)
+    return lambda g, F, S: (g.sum(axis=ax)[masks(g)[0] < L].sum(), 0.0)
 
 
 def _ah_whole(g, side, h):
     """W, Q for ``side`` receiving handicap ``h`` (whole or half line)."""
-    adj = (DIF + h) if side == "home" else (-DIF + h)
+    dif = masks(g)[2]
+    adj = (dif + h) if side == "home" else (-dif + h)
     return g[adj > EPS].sum(), g[abs(adj) <= EPS].sum()
 
 
@@ -94,15 +135,18 @@ def ah_wq(g, side, h):
 
 
 def _hoo(g, F, S):
-    return p_side(g, "home") + g[(TOT > 2.5) & (DIF <= 0)].sum(), 0
+    _, tot, dif = masks(g)
+    return p_side(g, "home") + g[(tot > 2.5) & (dif <= 0)].sum(), 0
 
 
 def _aoo(g, F, S):
-    return p_side(g, "away") + g[(TOT > 2.5) & (DIF >= 0)].sum(), 0
+    _, tot, dif = masks(g)
+    return p_side(g, "away") + g[(tot > 2.5) & (dif >= 0)].sum(), 0
 
 
 def _doo(g, F, S):
-    return np.trace(g) + g[(TOT > 2.5) & (DIF != 0)].sum(), 0
+    _, tot, dif = masks(g)
+    return np.trace(g) + g[(tot > 2.5) & (dif != 0)].sum(), 0
 
 
 def _no_of(fn):
@@ -110,6 +154,14 @@ def _no_of(fn):
 
 
 _BTTS_YES = lambda g, F, S: (g[1:, 1:].sum(), 0)  # noqa: E731
+
+#: §16.4 recalibration class "H": markets read off the half grids (half-time /
+#: 2nd-half markets). Every other row keeps its §3.10 class (R / G / C).
+HALF_MARKET_IDS = frozenset(("weh_h", "weh_a", "bhu15_no", "sh_d", "shdc_12", "shdc_1x", "shdc_x2"))
+
+
+def recal_class(market_id: str, cls: str) -> str:
+    return "H" if market_id in HALF_MARKET_IDS else cls
 
 # ── the universe (spec §4.8), canonical order ────────────────────────────────
 #: (id, cat, side, class, (feed name, specifier, selection, partner|3WAY|DC), fn, goal-bounds alt)
@@ -128,7 +180,7 @@ _REF_ROWS += [
     ("weh_a", "Away To Win Either Half", "Yes", "R", ("Away To Win Either Half", "", "Yes", "No"),
      lambda g, F, S: (1 - (1 - p_side(F, "away")) * (1 - p_side(S, "away")), 0), None),
     ("bhu15_no", "Both Halves Under 1.5", "No", "G", ("Both Halves Under X.5", "total=1.5", "No", "Yes"),
-     lambda g, F, S: (1 - F[TOT <= 1].sum() * S[TOT <= 1].sum(), 0), None),
+     lambda g, F, S: (1 - F[masks(F)[1] <= 1].sum() * S[masks(S)[1] <= 1].sum(), 0), None),
     ("dnb_h", "Draw No Bet", "Home", "R", ("Draw No Bet", "", "Home", "Away"),
      lambda g, F, S: (p_side(g, "home"), np.trace(g)), None),
     ("dnb_a", "Draw No Bet", "Away", "R", ("Draw No Bet", "", "Away", "Home"),
@@ -210,21 +262,83 @@ def market_book(ev: dict) -> dict:
             for m in (ev.get("odds") or {}).get("allMarkets") or []}
 
 
-def fair_of(am: dict, name: str, spec: str, sel: str, partner: str) -> tuple[float | None, float | None, str]:
-    """``(fair, odds, method)``: two-way, proportional 3-way, or DC sum-2."""
+_DEVIG = METHOD_PARAMS["devig"]
+
+#: Which 1X2 book a Double Chance market is derived from (§16.5) and which
+#: two 1X2 outcomes each DC selection covers.
+DC_SOURCE = {"Double Chance": "1X2", "2nd Half - Double Chance": "2nd Half - 1X2"}
+DC_LEGS = {"Home or Draw": ("Home", "Draw"), "Draw or Away": ("Draw", "Away"), "Home or Away": ("Home", "Away")}
+
+
+def shin(odds: list[float]) -> list[float]:
+    """§16.5 Shin de-vig of one book (two-way or n-way).
+
+    ``pi_i = 1/o_i``, ``B = sum pi``; bisection on ``z in [0, 1)`` until the
+    bracket is below ``devig.z_tol`` (or ``devig.max_iter`` halvings) so that
+    ``sum fair_i(z) = 1`` with
+    ``fair_i = (sqrt(z^2 + 4(1-z) pi_i^2 / B) - z) / (2(1-z))``.
+    A book with no overround (``B <= 1``) has no insider share to remove; it
+    is returned proportionally (``pi / B``)."""
+    pi = [1 / o for o in odds]
+    B = sum(pi)
+    if B <= 1:
+        return [x / B for x in pi]
+
+    def at(z):
+        return [(math.sqrt(z * z + 4 * (1 - z) * x * x / B) - z) / (2 * (1 - z)) for x in pi]
+
+    lo, hi = 0.0, 1.0
+    for _ in range(_DEVIG["max_iter"]):
+        if hi - lo <= _DEVIG["z_tol"]:
+            break
+        mid = (lo + hi) / 2
+        if sum(at(mid)) > 1:
+            lo = mid
+        else:
+            hi = mid
+    return at((lo + hi) / 2)
+
+
+def _two(a: float, b: float, devig: str) -> float:
+    if devig == "shin":
+        return shin([a, b])[0]
+    a, b = 1 / a, 1 / b
+    return a / (a + b)
+
+
+def fair_of(am: dict, name: str, spec: str, sel: str, partner: str,
+            devig: str = "proportional") -> tuple[float | None, float | None, str, float | None]:
+    """``(fair, odds, method, fair_prop)``: two-way, 3-way, or DC.
+
+    ``devig="proportional"`` is §5.1-§5.3 (``fair == fair_prop``). ``"shin"``
+    is §16.5: Shin on the same book, and DC / 2H-DC = the sum of the two Shin
+    fair outcomes of the fixture's 1X2 (2H 1X2) book when all three are priced
+    (method ``dc_from_1x2``), else the §5.3 sum-2 rule. ``fair_prop`` is always
+    the proportional value (display only)."""
     o = am.get((name, spec))
     if not o or not o.get(sel):
-        return None, None, ""
+        return None, None, "", None
     if partner in ("DC", "3WAY"):
         vals = [v for v in o.values() if v]
         if len(vals) < 3:
-            return None, o[sel], ""
+            return None, o[sel], "", None
         inv = sum(1 / v for v in vals)
-        return ((2 if partner == "DC" else 1) * (1 / o[sel]) / inv), o[sel], ("sum2" if partner == "DC" else "three_way")
+        prop = (2 if partner == "DC" else 1) * (1 / o[sel]) / inv
+        method = "sum2" if partner == "DC" else "three_way"
+        if devig != "shin":
+            return prop, o[sel], method, prop
+        if partner == "3WAY":
+            descs = [d for d, v in o.items() if v]
+            return shin([o[d] for d in descs])[descs.index(sel)], o[sel], method, prop
+        x12 = am.get((DC_SOURCE.get(name, ""), "")) or {}
+        legs = DC_LEGS.get(sel)
+        if legs and all(x12.get(k) for k in ("Home", "Draw", "Away")):
+            f = dict(zip(("Home", "Draw", "Away"), shin([x12["Home"], x12["Draw"], x12["Away"]])))
+            return f[legs[0]] + f[legs[1]], o[sel], "dc_from_1x2", prop
+        return prop, o[sel], method, prop
     if not o.get(partner):
-        return None, o[sel], ""
-    a, b = 1 / o[sel], 1 / o[partner]
-    return a / (a + b), o[sel], "two_way"
+        return None, o[sel], "", None
+    return _two(o[sel], o[partner], devig), o[sel], "two_way", _two(o[sel], o[partner], "proportional")
 
 
 def ladder_rung(ladder: dict, key: str) -> dict:
@@ -300,34 +414,35 @@ def universe(ev: dict, *, reference: bool) -> list[dict]:
     return rows
 
 
-def price_row(am: dict, r: dict) -> dict | None:
+def price_row(am: dict, r: dict, devig: str = "proportional") -> dict | None:
     """Fair, booked odds and booking triple for one universe row, or None when
-    fair is undefined / zero or the selection is unpriced (spec §4.9(1), §5)."""
+    fair is undefined / zero or the selection is unpriced (spec §4.9(1), §5,
+    §16.5). ``fair_prop`` is the proportional fair (display only)."""
     name, spec, sel, partner = r["src"]
     if name == "ahLadder":
         rung = r.get("rung") or {}
         o, oo = num(rung.get(sel)) or None, num(rung.get(partner)) or None
         if not o or not oo:
             return None
-        return dict(fair=(1 / o) / (1 / o + 1 / oo), odds=o, fair_method="ah_ladder",
-                    market_name="ahLadder", specifier=spec, selection_desc=sel,
+        return dict(fair=_two(o, oo, devig), fair_prop=_two(o, oo, "proportional"), odds=o,
+                    fair_method="ah_ladder", market_name="ahLadder", specifier=spec, selection_desc=sel,
                     book_as=dict(market_name="Handicap", specifier=f"hcp={spec}",
                                  selection_desc=hcp_label(sel, float(spec) if sel == "home" else -float(spec)),
                                  odds=o))
-    fair, o, method = fair_of(am, name, spec, sel, partner)
+    fair, o, method, prop = fair_of(am, name, spec, sel, partner, devig)
     book = dict(market_name=name, specifier=spec, selection_desc=sel, odds=o)
     if r.get("gb"):
         gname, gspec, gsel, gpartner = r["gb"]
         gbk = am.get((gname, gspec)) or {}
         o_gb = gbk.get(gsel)
         if fair is None and o_gb and gbk.get(gpartner):
-            a, b = 1 / o_gb, 1 / gbk[gpartner]
-            fair, method = a / (a + b), "goal_bounds_complement"
+            fair, prop = _two(o_gb, gbk[gpartner], devig), _two(o_gb, gbk[gpartner], "proportional")
+            method = "goal_bounds_complement"
         if o_gb and (not o or o_gb > o):
             o, book = o_gb, dict(market_name=gname, specifier=gspec, selection_desc=gsel, odds=o_gb)
     if not fair or not o:
         return None
-    return dict(fair=fair, odds=o, fair_method=method, market_name=name, specifier=spec,
+    return dict(fair=fair, fair_prop=prop, odds=o, fair_method=method, market_name=name, specifier=spec,
                 selection_desc=sel, book_as=book)
 
 
@@ -355,14 +470,18 @@ def corner_over_p(lc: float, line: float) -> float:
 
 
 # ── scoring (spec §4.7, §4.9) ────────────────────────────────────────────────
-def score_fixture(ev: dict, fams: dict, grids: dict, *, reference: bool) -> list[dict]:
+def score_fixture(ev: dict, fams: dict, grids: dict, *, reference: bool, devig: str = "proportional",
+                  display_only: frozenset | tuple = ()) -> list[dict]:
     """Every admitted candidate for one fixture, in canonical order, with raw
-    (pre-de-bias) combined p, push and per-family conditional p."""
+    (pre-de-bias) combined p, push and per-family conditional p.
+
+    ``display_only`` (§16.2/§16.8) families are scored and reported in
+    ``per_raw`` but never count as applicable and never enter p / push."""
     am = market_book(ev)
     out = []
     corner_fams = None
     for r in universe(ev, reference=reference):
-        price = price_row(am, r)
+        price = price_row(am, r, devig)
         if price is None:
             continue
         o = price["odds"]
@@ -393,18 +512,20 @@ def score_fixture(ev: dict, fams: dict, grids: dict, *, reference: bool) -> list
                     if rate is not None:
                         pc = (1 - _BLEND) * pc + _BLEND * (rate if words[0] == "Over" else 1 - rate)
                 per[k], wts[k] = (pc, w, q), fams[k]["w"]
-            if sum(1 for k in per if wts[k] > 0) < _GATES["candidate_min_applicable"]:
+            if sum(1 for k in per if wts[k] > 0 and k not in display_only) < _GATES["candidate_min_applicable"]:
                 continue
-        voting = [k for k in per if wts[k] > 0]
+        voting = [k for k in per if wts[k] > 0 and k not in display_only]
         wsum = sum(wts[k] for k in voting)
         p_raw = sum(per[k][0] * wts[k] for k in voting) / wsum
         push = sum(per[k][2] * wts[k] for k in voting) / wsum
         out.append(dict(market_id=r["id"], cat=r["cat"], side=r["side"], cls=r["cls"], goals=r["cls"] != "R",
+                        recal_class=recal_class(r["id"], r["cls"]),
                         restricted=r["restricted"], type_key=f"{r['cat']} {r['side']}",
                         cap_type=("Asian Handicap" if r["cat"] == "Asian Handicap"
                                   else f"{r['src'][0]}|{r['src'][1]}"),
                         **price, p_raw=p_raw, push=push,
-                        per_raw={k: v[0] for k, v in per.items()}, app=list(per)))
+                        per_raw={k: v[0] for k, v in per.items()},
+                        app=[k for k in per if k not in display_only]))
         if r["src"][0] == "ahLadder":
             k = float(r["src"][1])
             out[-1].update(ah_side=r["src"][2], ah_line=(k if r["src"][2] == "home" else -k) + 0.0,
@@ -412,5 +533,5 @@ def score_fixture(ev: dict, fams: dict, grids: dict, *, reference: bool) -> list
     return out
 
 
-__all__ = ["grid", "family_grids", "p_side", "ah_wq", "fair_of", "market_book", "universe", "price_row",
+__all__ = ["grid", "family_grids", "convolve_halves", "masks", "shin", "recal_class", "HALF_MARKET_IDS", "p_side", "ah_wq", "fair_of", "market_book", "universe", "price_row",
            "score_fixture", "ah_sign_proof", "fmt_hcp", "hcp_label", "ladder_keys", "corner_families", "corner_over_p"]

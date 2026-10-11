@@ -683,14 +683,14 @@ def fit_recalibration(cands, P, prof, state) -> dict:
         sk = st.get(k) if isinstance(st, dict) and isinstance(st.get(k), dict) else None
         if sk is not None and num(sk.get("a")) is not None and num(sk.get("b")) is not None \
                 and num(sk.get("n")) is not None and num(sk.get("n")) >= R["outcomes_min_n"]:
-            out[k] = {"a": num(sk["a"]), "b": _clip(num(sk["b"]), blo, bhi), "source": "outcomes", "n": num(sk["n"])}
+            out[k] = {"a": 0.0, "b": _clip(num(sk["b"]), blo, bhi), "source": "outcomes", "n": num(sk["n"])}
             continue
         if n >= R["slate_min_n"]:
-            a, b = fit_ols(xs, ys)
-            bc = _clip(b, blo, bhi)
-            if bc != b:
-                a = sum(ys) / n - bc * (sum(xs) / n)
-            out[k] = {"a": a, "b": bc, "source": "slate", "n": n, "b_unclamped": b}
+            # Symmetric (complement-paired) least squares: line through the origin,
+            # so complementary outcomes keep summing to 1 after recalibration.
+            sxx = sum(x * x for x in xs)
+            b = sum(x * y for x, y in zip(xs, ys)) / sxx if sxx > 0 else 1.0
+            out[k] = {"a": 0.0, "b": _clip(b, blo, bhi), "source": "slate", "n": n, "b_unclamped": b}
         else:
             out[k] = {"a": 0.0, "b": 1.0, "source": "identity", "n": n}
     return out

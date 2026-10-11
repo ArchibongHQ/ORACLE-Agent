@@ -28,7 +28,24 @@ def _get(path: str):
 
 
 APPROVED = {
-    "METHOD_VERSION": "2026-10-09.1",
+    "METHOD_VERSION": "2026-10-11.1",
+    # §16 amendments (2026-10-11, owner-approved)
+    "gates.ev_min": 0.0,
+    "evidence_groups.strong_min_groups": 3,
+    "evidence_groups.strong_alt_min_groups": 2,
+    "evidence_groups.supported_min_applicable": 2,
+    "evidence_groups.display_only_families": ["Context"],
+    "recalibration.classes": ["R", "G", "H", "C"],
+    "recalibration.slate_min_n": 15,
+    "recalibration.b_clamp": [0.3, 1.5],
+    "recalibration.p_clip": [0.01, 0.99],
+    "benter.alpha_default": 0.5,
+    "benter.beta_default": 0.5,
+    "devig.method": "shin",
+    "halves.coherent": True,
+    "h2h.skill_min_n": 300,
+    "h2h.drop_if_brier_skill_le": 0.0,
+    "method_state.path": "contract/method_state.json",
     "flags.green_margin": 0.02,
     "flags.oppose_margin": 0.02,
     "gates.edge_min": 0.03,

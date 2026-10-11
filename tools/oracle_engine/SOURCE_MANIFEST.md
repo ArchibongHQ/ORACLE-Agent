@@ -39,12 +39,27 @@ manifest being updated):
 - doctrine:           467e152a222891ad
 - shadow_fields:      08ddcf8a602f7623
 - analyst:             495e8b1dd14aaf95
-- audit:               17c8a57def6be632
+- audit:               73bd2f7d28c27f34
 - market_map:          9a9df7de80fcaee8
 - candidates:          336feaef774ab7e1
-- run:                 af1d8fd6159719f6
+- run:                 c18658922986b88e
 
 Changelog (post-merge edits reflected above):
+- 2026-10-11 (METHOD_VERSION 2026-10-11.1, spec §16). `run` hash moves; every
+  other locked file is UNCHANGED (legacy mode untouched). `run.py` (directive
+  branch only): `engineMeta.method` also stamps `recalibration` (per class a, b,
+  source, n), `benter` (alpha, beta), `method_state_sha256` (null when
+  contract/method_state.json is absent) and the §16 switches (`method`), and the
+  CLI prints the recalibration line. Unlocked helpers changed with it:
+  `source_families` (§16.1 case-insensitive reserve pattern, §16.8 H2H
+  orientation `h2h_orient`), `market_scorer` (§16.5 Shin `shin`/`fair_prop`,
+  DC from the Shin 1X2 book; §16.7 `convolve_halves` + shape-aware masks;
+  display-only families; recal class H), `slate_calibration` (§16.7 coherent
+  grid search, §16.4 `fit_recalibration`/`apply_recalibration`),
+  `directive_select` (§16.2 display-only, §16.3 evidence groups, §16.6 Benter c
+  + EV gate with `EV_NEGATIVE` in why_rejected, §16.9 `load_method_state`) and
+  `directive_audit` (Shin FAIR, group TIER, new EV check). Reference profile
+  (switches in `reference_profile`) still reproduces myindep.json exactly.
 - 2026-10-11 (review fixes: audit price trace, Under-ban pin, settlement). `run` and
   `gates_policy` hashes move; every other locked file is UNCHANGED. Legacy mode
   untouched (golden tests green). (a) `run.py` (directive branch only): the audit
@@ -788,3 +803,5 @@ Changelog (post-merge edits reflected above):
     proxy-prefix parity gap is closed there).
   - Surviving own work, verified below: DC12 relax (default off),
     totals push, dualKey shadow wiring, calibration report-only.
+
+- 2026-10-11 (orchestrator): `audit.py` 73bd2f7d28c27f34 — the board audit's label Under check now exempts "Both Halves Under 1.5 - No" (an Over-type claim; it had quarantined 4 STRONG picks on 10-09). `slate_calibration.py` — §16.4 recalibration fit made symmetric (a ≡ 0) so recalibrated complements sum to 1 (Over L + Under L had come to ≈1.031).
