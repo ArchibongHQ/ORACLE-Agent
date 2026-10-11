@@ -2821,5 +2821,9058 @@
   "brier_p": 0.2354882532202534,
   "brier_p_raw": 0.23758247017550865,
   "brier_fair": 0.22653901455408224
+ },
+ "owner_addendum": {
+  "ah_over15_goalrich": {
+   "2026-10-09": {
+    "grid_equivalence": {
+     "Asian Handicap Away (+0.5)": {
+      "n": 121,
+      "max_abs_p_raw_gap": 2.7755575615628914e-16,
+      "mean_fair_gap": 0.001965299121378335
+     },
+     "Asian Handicap Home (+0.5)": {
+      "n": 78,
+      "max_abs_p_raw_gap": 2.220446049250313e-16,
+      "mean_fair_gap": 0.001739630154102711
+     },
+     "Asian Handicap Home (-0.5)": {
+      "n": 119,
+      "max_abs_p_raw_gap": 2.220446049250313e-16,
+      "mean_fair_gap": -0.002119584683115585
+     },
+     "Asian Handicap Home (0)": {
+      "n": 48,
+      "max_abs_p_raw_gap": 1.1102230246251565e-16,
+      "mean_fair_gap": 0.00046377892177996055
+     },
+     "Asian Handicap Away (0)": {
+      "n": 46,
+      "max_abs_p_raw_gap": 1.1102230246251565e-16,
+      "mean_fair_gap": -0.0005051201100953087
+     }
+    },
+    "ah_picks": [
+     {
+      "fixture": "West Ham v Queens Park Rangers",
+      "league": "Championship",
+      "pick": "Asian Handicap Away (+1)",
+      "odds": 2.15,
+      "side": "Away",
+      "line": 1.0,
+      "plus": true,
+      "fav": null,
+      "on_underdog": false,
+      "p": 0.524,
+      "p_raw": 0.518,
+      "fair": 0.442,
+      "push": 0.234,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "xG"
+      ],
+      "pivot": null,
+      "n_rungs": 9,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+1)",
+        2.15,
+        0.082,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.98,
+        1.18
+       ],
+       "Recent5": [
+        2.22,
+        0.96
+       ],
+       "xG(real)": [
+        2.09,
+        0.99
+       ],
+       "Table": [
+        1.99,
+        1.17
+       ]
+      },
+      "data": null,
+      "score": "1-1",
+      "outcome": 1
+     },
+     {
+      "fixture": "PSV Eindhoven v SC Heerenveen",
+      "league": "Eredivisie",
+      "pick": "Asian Handicap Away (+1.5)",
+      "odds": 2.2,
+      "side": "Away",
+      "line": 1.5,
+      "plus": true,
+      "fav": null,
+      "on_underdog": false,
+      "p": 0.547,
+      "p_raw": 0.557,
+      "fair": 0.431,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": "Home O/U Under 2.5",
+      "n_rungs": 9,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+1.5)",
+        2.2,
+        0.116,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        2.83,
+        1.38
+       ],
+       "Recent5": [
+        2.45,
+        1.57
+       ],
+       "H2H": [
+        2.8,
+        0.98
+       ],
+       "Table": [
+        2.79,
+        1.42
+       ]
+      },
+      "data": null,
+      "score": "2-0",
+      "outcome": 0
+     },
+     {
+      "fixture": "Montpellier v Grenoble Foot",
+      "league": "Ligue 2",
+      "pick": "Asian Handicap Away (+0.5)",
+      "odds": 2.25,
+      "side": "Away",
+      "line": 0.5,
+      "plus": true,
+      "fav": null,
+      "on_underdog": false,
+      "p": 0.525,
+      "p_raw": 0.519,
+      "fair": 0.408,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5"
+      ],
+      "pivot": "Home O/U Under 1.5",
+      "n_rungs": 6,
+      "n_strong_rungs": 2,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+0.5)",
+        2.25,
+        0.117,
+        2
+       ],
+       [
+        "Asian Handicap Away (+1)",
+        1.74,
+        0.097,
+        2
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.38,
+        0.81
+       ],
+       "Recent5": [
+        1.11,
+        0.81
+       ],
+       "Table": [
+        1.47,
+        0.72
+       ]
+      },
+      "data": null,
+      "score": "2-0",
+      "outcome": 0
+     },
+     {
+      "fixture": "IFK Goteborg v Vasteraas SK",
+      "league": "Allsvenskan",
+      "pick": "Asian Handicap Away (+0.5)",
+      "odds": 2.05,
+      "side": "Away",
+      "line": 0.5,
+      "plus": true,
+      "fav": "Home",
+      "on_underdog": true,
+      "p": 0.56,
+      "p_raw": 0.578,
+      "fair": 0.457,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 8,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+0.5)",
+        2.05,
+        0.104,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.74,
+        1.72
+       ],
+       "Recent5": [
+        1.7,
+        1.53
+       ],
+       "H2H": [
+        2.17,
+        1.73
+       ],
+       "Table": [
+        1.97,
+        1.51
+       ]
+      },
+      "data": null,
+      "score": "1-0",
+      "outcome": 0
+     },
+     {
+      "fixture": "KV Waasland-Beveren v Lommel SK",
+      "league": "Pro League",
+      "pick": "Asian Handicap Away (+0.5)",
+      "odds": 2.0,
+      "side": "Away",
+      "line": 0.5,
+      "plus": true,
+      "fav": "Home",
+      "on_underdog": true,
+      "p": 0.538,
+      "p_raw": 0.541,
+      "fair": 0.469,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": "Over/Under Under 2.5",
+      "n_rungs": 9,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+0.5)",
+        2.0,
+        0.068,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.2,
+        1.07
+       ],
+       "Recent5": [
+        1.6,
+        0.92
+       ],
+       "H2H": [
+        1.8,
+        1.39
+       ],
+       "Table": [
+        1.32,
+        0.96
+       ]
+      },
+      "data": null,
+      "score": "1-3",
+      "outcome": 1
+     },
+     {
+      "fixture": "Nordsjaelland v Odense Boldklub",
+      "league": "Superliga",
+      "pick": "Asian Handicap Away (+1)",
+      "odds": 2.05,
+      "side": "Away",
+      "line": 1.0,
+      "plus": true,
+      "fav": null,
+      "on_underdog": false,
+      "p": 0.582,
+      "p_raw": 0.614,
+      "fair": 0.457,
+      "push": 0.231,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": "Over/Under Under 3",
+      "n_rungs": 9,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+1)",
+        2.05,
+        0.125,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.9,
+        0.84
+       ],
+       "Recent5": [
+        1.85,
+        1.3
+       ],
+       "H2H": [
+        1.56,
+        1.55
+       ],
+       "Table": [
+        1.77,
+        0.96
+       ]
+      },
+      "data": null,
+      "score": "0-0",
+      "outcome": 1
+     },
+     {
+      "fixture": "Al-Fateh SC v Al Ahli Saudi FC",
+      "league": "Saudi Pro League",
+      "pick": "Asian Handicap Home (+1.5)",
+      "odds": 1.72,
+      "side": "Home",
+      "line": 1.5,
+      "plus": true,
+      "fav": null,
+      "on_underdog": false,
+      "p": 0.664,
+      "p_raw": 0.741,
+      "fair": 0.553,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": "Away O/U Under 2.5",
+      "n_rungs": 9,
+      "n_strong_rungs": 2,
+      "strong_rungs": [
+       [
+        "Asian Handicap Home (+1.5)",
+        1.72,
+        0.111,
+        3
+       ],
+       [
+        "Asian Handicap Home (+2)",
+        1.4,
+        0.076,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.04,
+        1.95
+       ],
+       "Recent5": [
+        1.25,
+        1.7
+       ],
+       "H2H": [
+        1.66,
+        1.25
+       ],
+       "Table": [
+        1.17,
+        1.83
+       ]
+      },
+      "data": null,
+      "score": "0-4",
+      "outcome": 0
+     },
+     {
+      "fixture": "Al Nassr Club v Diriyah Club",
+      "league": "Saudi Pro League",
+      "pick": "Asian Handicap Away (+2)",
+      "odds": 1.45,
+      "side": "Away",
+      "line": 2.0,
+      "plus": true,
+      "fav": null,
+      "on_underdog": false,
+      "p": 0.8,
+      "p_raw": 0.904,
+      "fair": 0.66,
+      "push": 0.125,
+      "green": [
+       "SeasonTable",
+       "Recent5"
+      ],
+      "pivot": null,
+      "n_rungs": 9,
+      "n_strong_rungs": 2,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+2)",
+        1.45,
+        0.141,
+        2
+       ],
+       [
+        "Asian Handicap Away (+2.5)",
+        1.32,
+        0.09,
+        2
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.58,
+        0.88
+       ],
+       "Recent5": [
+        1.11,
+        1.56
+       ],
+       "Table": [
+        1.58,
+        0.88
+       ]
+      },
+      "data": null,
+      "score": "3-0",
+      "outcome": 0
+     },
+     {
+      "fixture": "Neuchatel Xamax v FC Winterthur",
+      "league": "Challenge League",
+      "pick": "Asian Handicap Away (-0.5)",
+      "odds": 2.1,
+      "side": "Away",
+      "line": -0.5,
+      "plus": false,
+      "fav": "Away",
+      "on_underdog": false,
+      "p": 0.579,
+      "p_raw": 0.609,
+      "fair": 0.442,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 5,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (-0.5)",
+        2.1,
+        0.137,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.17,
+        2.13
+       ],
+       "Recent5": [
+        1.06,
+        3.05
+       ],
+       "H2H": [
+        1.26,
+        1.62
+       ],
+       "Table": [
+        1.29,
+        2.02
+       ]
+      },
+      "data": null,
+      "score": "3-0",
+      "outcome": 0
+     },
+     {
+      "fixture": "FC Stade Nyonnais v FC Aarau",
+      "league": "Challenge League",
+      "pick": "Asian Handicap Home (+0.5)",
+      "odds": 2.5,
+      "side": "Home",
+      "line": 0.5,
+      "plus": true,
+      "fav": null,
+      "on_underdog": false,
+      "p": 0.512,
+      "p_raw": 0.498,
+      "fair": 0.364,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 5,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Home (+0.5)",
+        2.5,
+        0.147,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.23,
+        2.14
+       ],
+       "Recent5": [
+        1.95,
+        2.39
+       ],
+       "H2H": [
+        1.67,
+        2.03
+       ],
+       "Table": [
+        1.46,
+        1.93
+       ]
+      },
+      "data": null,
+      "score": "2-1",
+      "outcome": 1
+     },
+     {
+      "fixture": "Almere City FC v FC Eindhoven",
+      "league": "Eerste Divisie",
+      "pick": "Asian Handicap Away (+1)",
+      "odds": 2.35,
+      "side": "Away",
+      "line": 1.0,
+      "plus": true,
+      "fav": null,
+      "on_underdog": false,
+      "p": 0.523,
+      "p_raw": 0.516,
+      "fair": 0.392,
+      "push": 0.227,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 10,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+1)",
+        2.35,
+        0.131,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        2.69,
+        0.98
+       ],
+       "Recent5": [
+        1.61,
+        0.96
+       ],
+       "H2H": [
+        1.99,
+        1.16
+       ],
+       "Table": [
+        2.31,
+        1.32
+       ]
+      },
+      "data": null,
+      "score": "3-0",
+      "outcome": 0
+     },
+     {
+      "fixture": "FC Volendam v Vitesse Arnhem",
+      "league": "Eerste Divisie",
+      "pick": "Asian Handicap Home (-0.5)",
+      "odds": 2.35,
+      "side": "Home",
+      "line": -0.5,
+      "plus": false,
+      "fav": "Home",
+      "on_underdog": false,
+      "p": 0.506,
+      "p_raw": 0.489,
+      "fair": 0.392,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 7,
+      "n_strong_rungs": 2,
+      "strong_rungs": [
+       [
+        "Asian Handicap Home (-0.5)",
+        2.35,
+        0.114,
+        3
+       ],
+       [
+        "Asian Handicap Home (0)",
+        1.81,
+        0.077,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        2.15,
+        1.67
+       ],
+       "Recent5": [
+        1.91,
+        1.36
+       ],
+       "H2H": [
+        2.03,
+        1.11
+       ],
+       "Table": [
+        2.01,
+        1.8
+       ]
+      },
+      "data": null,
+      "score": "2-0",
+      "outcome": 1
+     },
+     {
+      "fixture": "Heracles Almelo v RKC Waalwijk",
+      "league": "Eerste Divisie",
+      "pick": "Asian Handicap Away (+1)",
+      "odds": 1.99,
+      "side": "Away",
+      "line": 1.0,
+      "plus": true,
+      "fav": null,
+      "on_underdog": false,
+      "p": 0.561,
+      "p_raw": 0.58,
+      "fair": 0.467,
+      "push": 0.204,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 8,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+1)",
+        1.99,
+        0.094,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        2.64,
+        1.56
+       ],
+       "Recent5": [
+        2.11,
+        1.34
+       ],
+       "H2H": [
+        1.49,
+        1.62
+       ],
+       "Table": [
+        2.57,
+        1.63
+       ]
+      },
+      "data": null,
+      "score": "3-0",
+      "outcome": 0
+     },
+     {
+      "fixture": "Real Cundinamarca v CD Real Santander",
+      "league": "Torneo DIMAYOR",
+      "pick": "Asian Handicap Away (+1)",
+      "odds": 2.0,
+      "side": "Away",
+      "line": 1.0,
+      "plus": true,
+      "fav": null,
+      "on_underdog": false,
+      "p": 0.554,
+      "p_raw": 0.569,
+      "fair": 0.464,
+      "push": 0.27,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": "Home O/U Under 1.5",
+      "n_rungs": 7,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+1)",
+        2.0,
+        0.09,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.33,
+        0.68
+       ],
+       "Recent5": [
+        1.71,
+        0.65
+       ],
+       "H2H": [
+        1.99,
+        1.32
+       ],
+       "Table": [
+        1.63,
+        0.4
+       ]
+      },
+      "data": null,
+      "score": "0-1",
+      "outcome": 1
+     },
+     {
+      "fixture": "Vejle BK v Hvidovre IF",
+      "league": "1. Division",
+      "pick": "Asian Handicap Away (+0.5)",
+      "odds": 2.1,
+      "side": "Away",
+      "line": 0.5,
+      "plus": true,
+      "fav": "Home",
+      "on_underdog": true,
+      "p": 0.566,
+      "p_raw": 0.588,
+      "fair": 0.44,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": "Home O/U Under 1.5",
+      "n_rungs": 8,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+0.5)",
+        2.1,
+        0.126,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.98,
+        1.71
+       ],
+       "Recent5": [
+        1.58,
+        1.65
+       ],
+       "H2H": [
+        1.79,
+        1.01
+       ],
+       "Table": [
+        1.79,
+        1.88
+       ]
+      },
+      "data": null,
+      "score": "1-2",
+      "outcome": 1
+     },
+     {
+      "fixture": "Shelbourne FC v Sligo Rovers FC",
+      "league": "Premier Division",
+      "pick": "Asian Handicap Away (+1.5)",
+      "odds": 1.89,
+      "side": "Away",
+      "line": 1.5,
+      "plus": true,
+      "fav": null,
+      "on_underdog": false,
+      "p": 0.6,
+      "p_raw": 0.644,
+      "fair": 0.494,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": "Over/Under Under 2.5",
+      "n_rungs": 5,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+1.5)",
+        1.89,
+        0.106,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.82,
+        0.77
+       ],
+       "Recent5": [
+        1.79,
+        0.56
+       ],
+       "H2H": [
+        1.65,
+        1.08
+       ],
+       "Table": [
+        1.81,
+        0.77
+       ],
+       "Context": [
+        1.73,
+        0.8
+       ]
+      },
+      "data": null,
+      "score": "5-1",
+      "outcome": 0
+     },
+     {
+      "fixture": "First Vienna FC 1894 v SKN St Polten",
+      "league": "2. Liga",
+      "pick": "Asian Handicap Home (-0.5)",
+      "odds": 2.1,
+      "side": "Home",
+      "line": -0.5,
+      "plus": false,
+      "fav": "Home",
+      "on_underdog": false,
+      "p": 0.584,
+      "p_raw": 0.618,
+      "fair": 0.444,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 5,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Home (-0.5)",
+        2.1,
+        0.14,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.55,
+        0.81
+       ],
+       "Recent5": [
+        1.74,
+        0.6
+       ],
+       "H2H": [
+        2.38,
+        1.77
+       ],
+       "Table": [
+        1.88,
+        0.5
+       ]
+      },
+      "data": null,
+      "score": "3-1",
+      "outcome": 1
+     },
+     {
+      "fixture": "SK Slavia Prague B v FC Vlasim",
+      "league": "FNL",
+      "pick": "Asian Handicap Home (-0.5)",
+      "odds": 2.15,
+      "side": "Home",
+      "line": -0.5,
+      "plus": false,
+      "fav": "Home",
+      "on_underdog": false,
+      "p": 0.519,
+      "p_raw": 0.509,
+      "fair": 0.43,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 8,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Home (-0.5)",
+        2.15,
+        0.089,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        2.32,
+        1.79
+       ],
+       "Recent5": [
+        2.59,
+        1.56
+       ],
+       "H2H": [
+        1.84,
+        1.64
+       ],
+       "Table": [
+        2.26,
+        1.84
+       ]
+      },
+      "data": null,
+      "score": "0-2",
+      "outcome": 0
+     },
+     {
+      "fixture": "FC Vysocina Jihlava v 1.SK Prostejov",
+      "league": "FNL",
+      "pick": "Asian Handicap Away (+0.5)",
+      "odds": 2.15,
+      "side": "Away",
+      "line": 0.5,
+      "plus": true,
+      "fav": null,
+      "on_underdog": false,
+      "p": 0.511,
+      "p_raw": 0.497,
+      "fair": 0.433,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 7,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+0.5)",
+        2.15,
+        0.078,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.67,
+        0.94
+       ],
+       "Recent5": [
+        2.19,
+        1.93
+       ],
+       "H2H": [
+        1.5,
+        1.18
+       ],
+       "Table": [
+        1.75,
+        0.87
+       ]
+      },
+      "data": null,
+      "score": "2-2",
+      "outcome": 1
+     },
+     {
+      "fixture": "FC Marchfeld Donauauen v Mattersburger Sportverein 2020",
+      "league": "Regionalliga Ost",
+      "pick": "Asian Handicap Away (+1.5)",
+      "odds": 1.96,
+      "side": "Away",
+      "line": 1.5,
+      "plus": true,
+      "fav": null,
+      "on_underdog": false,
+      "p": 0.565,
+      "p_raw": 0.587,
+      "fair": 0.456,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5"
+      ],
+      "pivot": null,
+      "n_rungs": 2,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+1.5)",
+        1.96,
+        0.11,
+        2
+       ]
+      ],
+      "families": {
+       "Season": [
+        2.38,
+        0.91
+       ],
+       "Recent5": [
+        2.1,
+        1.05
+       ],
+       "Table": [
+        2.2,
+        1.07
+       ]
+      },
+      "data": null,
+      "score": "4-0",
+      "outcome": 0
+     },
+     {
+      "fixture": "Kremser SC v SC Wiener Viktoria",
+      "league": "Regionalliga Ost",
+      "pick": "Asian Handicap Away (+0.5)",
+      "odds": 1.83,
+      "side": "Away",
+      "line": 0.5,
+      "plus": true,
+      "fav": "Home",
+      "on_underdog": true,
+      "p": 0.603,
+      "p_raw": 0.648,
+      "fair": 0.491,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 2,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+0.5)",
+        1.83,
+        0.112,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.36,
+        1.38
+       ],
+       "Recent5": [
+        1.17,
+        1.41
+       ],
+       "H2H": [
+        1.3,
+        1.23
+       ],
+       "Table": [
+        1.44,
+        1.31
+       ]
+      },
+      "data": null,
+      "score": "1-0",
+      "outcome": 0
+     },
+     {
+      "fixture": "SFC Etar Veliko Tarnovo v FC Fratria Varna",
+      "league": "Vtora Liga",
+      "pick": "Asian Handicap Away (-0.5)",
+      "odds": 2.2,
+      "side": "Away",
+      "line": -0.5,
+      "plus": false,
+      "fav": "Away",
+      "on_underdog": false,
+      "p": 0.536,
+      "p_raw": 0.537,
+      "fair": 0.411,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 2,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (-0.5)",
+        2.2,
+        0.125,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.22,
+        1.75
+       ],
+       "Recent5": [
+        1.21,
+        2.71
+       ],
+       "H2H": [
+        1.2,
+        1.59
+       ],
+       "Table": [
+        1.32,
+        1.65
+       ],
+       "Context": [
+        1.28,
+        1.66
+       ]
+      },
+      "data": null,
+      "score": "2-0",
+      "outcome": 0
+     },
+     {
+      "fixture": "SK Austria Klagenfurt v SVG Bleiburg",
+      "league": "Regionalliga Sud",
+      "pick": "Asian Handicap Away (+1.5)",
+      "odds": 1.83,
+      "side": "Away",
+      "line": 1.5,
+      "plus": true,
+      "fav": null,
+      "on_underdog": false,
+      "p": 0.612,
+      "p_raw": 0.662,
+      "fair": 0.501,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5"
+      ],
+      "pivot": "Home O/U Under 2.5",
+      "n_rungs": 2,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+1.5)",
+        1.83,
+        0.11,
+        2
+       ]
+      ],
+      "families": {
+       "Season": [
+        2.3,
+        1.34
+       ],
+       "Recent5": [
+        1.77,
+        1.24
+       ],
+       "Table": [
+        2.35,
+        1.3
+       ]
+      },
+      "data": null,
+      "score": "1-1",
+      "outcome": 1
+     },
+     {
+      "fixture": "SC Furstenfeld v Kindberg",
+      "league": "Steiermark, Landesliga",
+      "pick": "Asian Handicap Away (+0.5)",
+      "odds": 2.2,
+      "side": "Away",
+      "line": 0.5,
+      "plus": true,
+      "fav": null,
+      "on_underdog": false,
+      "p": 0.511,
+      "p_raw": 0.496,
+      "fair": 0.411,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5"
+      ],
+      "pivot": null,
+      "n_rungs": 2,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+0.5)",
+        2.2,
+        0.1,
+        2
+       ]
+      ],
+      "families": {
+       "Season": [
+        2.7,
+        1.77
+       ],
+       "Recent5": [
+        3.0,
+        2.85
+       ],
+       "Table": [
+        2.54,
+        1.92
+       ]
+      },
+      "data": null,
+      "score": "4-0",
+      "outcome": 0
+     }
+    ],
+    "ah_summary": {
+     "n": 24,
+     "plus_lines": 19,
+     "on_underdog": 4,
+     "settled": 24,
+     "hits": 10,
+     "pushes": 0
+    },
+    "ah_candidates": {
+     "minus": {
+      "n": 290,
+      "p_raw_minus_fair": -0.03909576041255521,
+      "p_minus_fair": 0.008230188225040458,
+      "green3": 0.12413793103448276,
+      "strong": 8,
+      "settled": 279,
+      "hit": 0.45878136200716846,
+      "fair_dec": 0.44704905648497884,
+      "mean_fair": 0.4455035069862955
+     },
+     "zero": {
+      "n": 94,
+      "p_raw_minus_fair": -0.0030495540741931424,
+      "p_minus_fair": 0.007044518778042757,
+      "green3": 0.19148936170212766,
+      "strong": 4,
+      "settled": 67,
+      "hit": 0.5074626865671642,
+      "fair_dec": 0.5035901205327773,
+      "mean_fair": 0.5103960813568874
+     },
+     "plus": {
+      "n": 363,
+      "p_raw_minus_fair": 0.03540520315263148,
+      "p_minus_fair": 0.001781469896419187,
+      "green3": 0.12672176308539945,
+      "strong": 28,
+      "settled": 344,
+      "hit": 0.5755813953488372,
+      "fair_dec": 0.5916536491367799,
+      "mean_fair": 0.5919348254921906
+     }
+    },
+    "over15": {
+     "scored": 44,
+     "selectable": 44,
+     "strong": 1,
+     "picked": 1,
+     "fail_first": {
+      "FLAGS": 43,
+      "PICKED": 1
+     },
+     "odds_window_missing": 0,
+     "goal_rich_fixtures_analysed": 73,
+     "goal_rich_with_o15_candidate": 5,
+     "goal_rich_fail_first": {
+      "FLAGS": 5
+     },
+     "settled_hit": [
+      32,
+      42,
+      0.7095476190476191
+     ],
+     "mean_p_minus_fair": -0.06459090909090909,
+     "mean_p_raw_minus_fair": -0.007431818181818184,
+     "odds": {
+      "min": 1.25,
+      "median": 1.34,
+      "max": 1.57
+     }
+    },
+    "over15_detail": [
+     {
+      "fixture": "Malaga CF v Espanyol",
+      "goal_rich": false,
+      "odds": 1.33,
+      "fair": 0.733,
+      "p_raw": 0.717,
+      "p": 0.651,
+      "edge": -0.082,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Moreirense FC v Gil Vicente Barcelos",
+      "goal_rich": false,
+      "odds": 1.47,
+      "fair": 0.662,
+      "p_raw": 0.71,
+      "p": 0.646,
+      "edge": -0.015,
+      "green": 0,
+      "opp": 1,
+      "why": [
+       "FLAGS(0g/1opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Braga v Sporting",
+      "goal_rich": false,
+      "odds": 1.36,
+      "fair": 0.714,
+      "p_raw": 0.712,
+      "p": 0.648,
+      "edge": -0.066,
+      "green": 1,
+      "opp": 2,
+      "why": [
+       "FLAGS(1g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "US Avellino v Sampdoria Genoa",
+      "goal_rich": false,
+      "odds": 1.33,
+      "fair": 0.722,
+      "p_raw": 0.803,
+      "p": 0.713,
+      "edge": -0.009,
+      "green": 1,
+      "opp": 1,
+      "why": [
+       "FLAGS(1g/1opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Montpellier v Grenoble Foot",
+      "goal_rich": true,
+      "odds": 1.33,
+      "fair": 0.722,
+      "p_raw": 0.585,
+      "p": 0.568,
+      "edge": -0.154,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "VETO",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Nancy-Lorraine v EA Guingamp",
+      "goal_rich": true,
+      "odds": 1.26,
+      "fair": 0.765,
+      "p_raw": 0.787,
+      "p": 0.701,
+      "edge": -0.065,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Pau FC v Stade Lavallois MFC",
+      "goal_rich": true,
+      "odds": 1.3,
+      "fair": 0.738,
+      "p_raw": 0.71,
+      "p": 0.646,
+      "edge": -0.091,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Sochaux-Montbeliard v US Boulogne",
+      "goal_rich": true,
+      "odds": 1.4,
+      "fair": 0.682,
+      "p_raw": 0.343,
+      "p": 0.419,
+      "edge": -0.263,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "VETO",
+       "P",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "FK Rostov v FK Akron Tolyatti",
+      "goal_rich": false,
+      "odds": 1.33,
+      "fair": 0.722,
+      "p_raw": 0.847,
+      "p": 0.749,
+      "edge": 0.027,
+      "green": 1,
+      "opp": 0,
+      "why": [
+       "FLAGS(1g/0opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Instituto AC Cordoba v Boca Juniors",
+      "goal_rich": false,
+      "odds": 1.57,
+      "fair": 0.606,
+      "p_raw": 0.707,
+      "p": 0.644,
+      "edge": 0.039,
+      "green": 2,
+      "opp": 1,
+      "why": [
+       "FLAGS(2g/1opp of 3)",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "HNK Gorica v NK Rudes Zagreb",
+      "goal_rich": false,
+      "odds": 1.25,
+      "fair": 0.772,
+      "p_raw": 0.874,
+      "p": 0.773,
+      "edge": 0.002,
+      "green": 1,
+      "opp": 2,
+      "why": [
+       "FLAGS(1g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Alianza FC Valledupar v Aguilas Doradas Rionegro",
+      "goal_rich": false,
+      "odds": 1.38,
+      "fair": 0.693,
+      "p_raw": 0.69,
+      "p": 0.633,
+      "edge": -0.06,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "ACS Sepsi OSK Sfantu Gheorghe v FC Dinamo Bucuresti 1948",
+      "goal_rich": false,
+      "odds": 1.26,
+      "fair": 0.765,
+      "p_raw": 0.767,
+      "p": 0.686,
+      "edge": -0.079,
+      "green": 1,
+      "opp": 2,
+      "why": [
+       "FLAGS(1g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Sutton United v Boreham Wood FC",
+      "goal_rich": false,
+      "odds": 1.26,
+      "fair": 0.765,
+      "p_raw": 0.882,
+      "p": 0.782,
+      "edge": 0.017,
+      "green": 1,
+      "opp": 1,
+      "why": [
+       "FLAGS(1g/1opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "CA Excursionistas v CA Villa San Carlos",
+      "goal_rich": false,
+      "odds": 1.38,
+      "fair": 0.69,
+      "p_raw": 0.591,
+      "p": 0.571,
+      "edge": -0.119,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "CA Talleres de Remedios v Deportivo Camioneros",
+      "goal_rich": false,
+      "odds": 1.54,
+      "fair": 0.616,
+      "p_raw": 0.605,
+      "p": 0.58,
+      "edge": -0.037,
+      "green": 1,
+      "opp": 1,
+      "why": [
+       "FLAGS(1g/1opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Montevideo City Torque v Danubio FC",
+      "goal_rich": false,
+      "odds": 1.33,
+      "fair": 0.72,
+      "p_raw": 0.726,
+      "p": 0.657,
+      "edge": -0.062,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Deportivo Maldonado v Liverpool Montevideo",
+      "goal_rich": false,
+      "odds": 1.34,
+      "fair": 0.717,
+      "p_raw": 0.747,
+      "p": 0.671,
+      "edge": -0.045,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Umraniyespor v Sariyer SK",
+      "goal_rich": false,
+      "odds": 1.36,
+      "fair": 0.706,
+      "p_raw": 0.687,
+      "p": 0.631,
+      "edge": -0.075,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Van Spor FK v Bandirmaspor",
+      "goal_rich": false,
+      "odds": 1.32,
+      "fair": 0.727,
+      "p_raw": 0.735,
+      "p": 0.664,
+      "edge": -0.064,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "FC Penafiel v AVS Futebol SAD",
+      "goal_rich": false,
+      "odds": 1.35,
+      "fair": 0.709,
+      "p_raw": 0.806,
+      "p": 0.715,
+      "edge": 0.006,
+      "green": 1,
+      "opp": 1,
+      "why": [
+       "FLAGS(1g/1opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Libertad Loja v Leones Futbol Club",
+      "goal_rich": false,
+      "odds": 1.43,
+      "fair": 0.66,
+      "p_raw": 0.659,
+      "p": 0.613,
+      "edge": -0.047,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Delfin SC v Mushuc Runa SC",
+      "goal_rich": false,
+      "odds": 1.44,
+      "fair": 0.654,
+      "p_raw": 0.56,
+      "p": 0.552,
+      "edge": -0.101,
+      "green": 1,
+      "opp": 2,
+      "why": [
+       "FLAGS(1g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Podbeskidzie Bielsko-Bia\u0142a v Pogon Siedlce",
+      "goal_rich": false,
+      "odds": 1.25,
+      "fair": 0.765,
+      "p_raw": 0.699,
+      "p": 0.639,
+      "edge": -0.126,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Platense FC Puerto Cortes v Juticalpa FC",
+      "goal_rich": false,
+      "odds": 1.3,
+      "fair": 0.733,
+      "p_raw": 0.848,
+      "p": 0.75,
+      "edge": 0.017,
+      "green": 1,
+      "opp": 1,
+      "why": [
+       "FLAGS(1g/1opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "CD Huarte v CF Gazte Berriak",
+      "goal_rich": false,
+      "odds": 1.25,
+      "fair": 0.76,
+      "p_raw": 0.47,
+      "p": 0.498,
+      "edge": -0.262,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "VETO",
+       "P",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "CF Villarreal C v CD Bunol",
+      "goal_rich": false,
+      "odds": 1.31,
+      "fair": 0.72,
+      "p_raw": 0.658,
+      "p": 0.612,
+      "edge": -0.108,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "JaPS v JIPPO",
+      "goal_rich": false,
+      "odds": 1.27,
+      "fair": 0.759,
+      "p_raw": 0.611,
+      "p": 0.583,
+      "edge": -0.175,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "VETO",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "PFK Arsenal Tula v Spartak Kostroma",
+      "goal_rich": false,
+      "odds": 1.42,
+      "fair": 0.677,
+      "p_raw": 0.7,
+      "p": 0.64,
+      "edge": -0.037,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "FK Arsenal Dzerzhinsk v FC Brest",
+      "goal_rich": false,
+      "odds": 1.28,
+      "fair": 0.752,
+      "p_raw": 0.764,
+      "p": 0.684,
+      "edge": -0.068,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "FK Velez Mostar v NK Siroki Brijeg",
+      "goal_rich": false,
+      "odds": 1.4,
+      "fair": 0.679,
+      "p_raw": 0.762,
+      "p": 0.682,
+      "edge": 0.004,
+      "green": 2,
+      "opp": 1,
+      "why": [
+       "FLAGS(2g/1opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "NK Karlovac 1919 v NK BSK Bijelo Brdo",
+      "goal_rich": false,
+      "odds": 1.43,
+      "fair": 0.66,
+      "p_raw": 0.672,
+      "p": 0.622,
+      "edge": -0.038,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Tacuary Asuncion v Paraguari AC",
+      "goal_rich": false,
+      "odds": 1.28,
+      "fair": 0.742,
+      "p_raw": 0.773,
+      "p": 0.69,
+      "edge": -0.052,
+      "green": 0,
+      "opp": 1,
+      "why": [
+       "FLAGS(0g/1opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Sol de America Villa Elisa v Carapegua",
+      "goal_rich": false,
+      "odds": 1.27,
+      "fair": 0.747,
+      "p_raw": 0.702,
+      "p": 0.641,
+      "edge": -0.106,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "FC Drita v KF Malisheva",
+      "goal_rich": true,
+      "odds": 1.31,
+      "fair": 0.723,
+      "p_raw": 0.606,
+      "p": 0.58,
+      "edge": -0.143,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Dodoma FC v Singida Black Stars FC",
+      "goal_rich": false,
+      "odds": 1.4,
+      "fair": 0.679,
+      "p_raw": 0.73,
+      "p": 0.66,
+      "edge": -0.019,
+      "green": 0,
+      "opp": 1,
+      "why": [
+       "FLAGS(0g/1opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Mosta FC v Birzebbuga St. Peters FC",
+      "goal_rich": false,
+      "odds": 1.26,
+      "fair": 0.753,
+      "p_raw": 0.766,
+      "p": 0.685,
+      "edge": -0.068,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Zakho FC v Newroz SC",
+      "goal_rich": false,
+      "odds": 1.4,
+      "fair": 0.675,
+      "p_raw": 0.551,
+      "p": 0.547,
+      "edge": -0.128,
+      "green": 1,
+      "opp": 2,
+      "why": [
+       "FLAGS(1g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": null
+     },
+     {
+      "fixture": "AL Naft v Diyala FC",
+      "goal_rich": false,
+      "odds": 1.42,
+      "fair": 0.66,
+      "p_raw": 0.749,
+      "p": 0.673,
+      "edge": 0.013,
+      "green": 2,
+      "opp": 1,
+      "why": [
+       "FLAGS(2g/1opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Al-Gharraf SC v AL Julan",
+      "goal_rich": false,
+      "odds": 1.45,
+      "fair": 0.651,
+      "p_raw": 0.688,
+      "p": 0.632,
+      "edge": -0.019,
+      "green": 1,
+      "opp": 1,
+      "why": [
+       "FLAGS(1g/1opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "FK Potkozarje Aleksandrovac v FK Slavija Sarajevo",
+      "goal_rich": false,
+      "odds": 1.34,
+      "fair": 0.706,
+      "p_raw": 0.644,
+      "p": 0.604,
+      "edge": -0.102,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Goncalense FC RJ v Artsul FC RJ",
+      "goal_rich": false,
+      "odds": 1.4,
+      "fair": 0.675,
+      "p_raw": 0.609,
+      "p": 0.582,
+      "edge": -0.092,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Puebla v Club Leon",
+      "goal_rich": false,
+      "odds": 1.35,
+      "fair": 0.7,
+      "p_raw": 0.893,
+      "p": 0.792,
+      "edge": 0.093,
+      "green": 2,
+      "opp": 0,
+      "why": [
+       "PICKED"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Sporting Jacksonville v DC Power FC",
+      "goal_rich": false,
+      "odds": 1.26,
+      "fair": 0.755,
+      "p_raw": 0.759,
+      "p": 0.68,
+      "edge": -0.075,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": null
+     }
+    ],
+    "goal_rich": {
+     "picks": 38,
+     "by_class": {
+      "Asian Handicap": 16,
+      "goal": 15,
+      "1X2": 2,
+      "2nd Half - Double Chance": 1,
+      "Draw No Bet": 4
+     },
+     "non_goal": [
+      {
+       "fixture": "PSV Eindhoven v SC Heerenveen",
+       "pick": "Asian Handicap Away (+1.5)",
+       "pick_odds": 2.2,
+       "pick_key": [
+        3,
+        1.0,
+        0.116,
+        0.547
+       ],
+       "pivot": "Home O/U Under 2.5",
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 0,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "Montpellier v Grenoble Foot",
+       "pick": "Asian Handicap Away (+0.5)",
+       "pick_odds": 2.25,
+       "pick_key": [
+        2,
+        1.0,
+        0.117,
+        0.525
+       ],
+       "pivot": "Home O/U Under 1.5",
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 0,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "Pau FC v Stade Lavallois MFC",
+       "pick": "1X2 Home",
+       "pick_odds": 2.05,
+       "pick_key": [
+        3,
+        1.0,
+        0.063,
+        0.529
+       ],
+       "pivot": null,
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 1,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "Sochaux-Montbeliard v US Boulogne",
+       "pick": "2nd Half - Double Chance Home or Draw",
+       "pick_odds": 1.3,
+       "pick_key": [
+        2,
+        1.0,
+        0.112,
+        0.843
+       ],
+       "pivot": "Away O/U Under 1.5",
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 0,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "USL Dunkerque v FC Annecy",
+       "pick": "Draw No Bet Away",
+       "pick_odds": 2.25,
+       "pick_key": [
+        3,
+        1.0,
+        0.09,
+        0.502
+       ],
+       "pivot": null,
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 1,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "KV Waasland-Beveren v Lommel SK",
+       "pick": "Asian Handicap Away (+0.5)",
+       "pick_odds": 2.0,
+       "pick_key": [
+        3,
+        1.0,
+        0.068,
+        0.538
+       ],
+       "pivot": "Over/Under Under 2.5",
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 1,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "Al-Fateh SC v Al Ahli Saudi FC",
+       "pick": "Asian Handicap Home (+1.5)",
+       "pick_odds": 1.72,
+       "pick_key": [
+        3,
+        1.0,
+        0.111,
+        0.664
+       ],
+       "pivot": "Away O/U Under 2.5",
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 0,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "Al Nassr Club v Diriyah Club",
+       "pick": "Asian Handicap Away (+2)",
+       "pick_odds": 1.45,
+       "pick_key": [
+        2,
+        1.0,
+        0.141,
+        0.8
+       ],
+       "pivot": null,
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 0,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "Neuchatel Xamax v FC Winterthur",
+       "pick": "Asian Handicap Away (-0.5)",
+       "pick_odds": 2.1,
+       "pick_key": [
+        3,
+        1.0,
+        0.137,
+        0.579
+       ],
+       "pivot": null,
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 0,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "FC Stade Nyonnais v FC Aarau",
+       "pick": "Asian Handicap Home (+0.5)",
+       "pick_odds": 2.5,
+       "pick_key": [
+        3,
+        1.0,
+        0.147,
+        0.512
+       ],
+       "pivot": null,
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 1,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "Almere City FC v FC Eindhoven",
+       "pick": "Asian Handicap Away (+1)",
+       "pick_odds": 2.35,
+       "pick_key": [
+        3,
+        1.0,
+        0.131,
+        0.523
+       ],
+       "pivot": null,
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 0,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "FC Volendam v Vitesse Arnhem",
+       "pick": "Asian Handicap Home (-0.5)",
+       "pick_odds": 2.35,
+       "pick_key": [
+        3,
+        1.0,
+        0.114,
+        0.506
+       ],
+       "pivot": null,
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 1,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "Heracles Almelo v RKC Waalwijk",
+       "pick": "Asian Handicap Away (+1)",
+       "pick_odds": 1.99,
+       "pick_key": [
+        3,
+        1.0,
+        0.094,
+        0.561
+       ],
+       "pivot": null,
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 0,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "TOP Oss v Helmond Sport",
+       "pick": "1X2 Home",
+       "pick_odds": 2.25,
+       "pick_key": [
+        3,
+        1.0,
+        0.085,
+        0.51
+       ],
+       "pivot": null,
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 1,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "Llandudno FC v Airbus UK Broughton",
+       "pick": "Draw No Bet Away",
+       "pick_odds": 2.2,
+       "pick_key": [
+        3,
+        1.0,
+        0.111,
+        0.523
+       ],
+       "pivot": null,
+       "best_strong_goal": "Away O/U Over 1.5",
+       "goal_odds": 2.2,
+       "goal_key": [
+        3,
+        1.0,
+        0.104,
+        0.519
+       ],
+       "pick_outcome": 1,
+       "goal_outcome": 1
+      },
+      {
+       "fixture": "First Vienna FC 1894 v SKN St Polten",
+       "pick": "Asian Handicap Home (-0.5)",
+       "pick_odds": 2.1,
+       "pick_key": [
+        3,
+        1.0,
+        0.14,
+        0.584
+       ],
+       "pivot": null,
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 1,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "FC Vysocina Jihlava v 1.SK Prostejov",
+       "pick": "Asian Handicap Away (+0.5)",
+       "pick_odds": 2.15,
+       "pick_key": [
+        3,
+        1.0,
+        0.078,
+        0.511
+       ],
+       "pivot": null,
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 1,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "FC Marchfeld Donauauen v Mattersburger Sportverein 2020",
+       "pick": "Asian Handicap Away (+1.5)",
+       "pick_odds": 1.96,
+       "pick_key": [
+        2,
+        1.0,
+        0.11,
+        0.565
+       ],
+       "pivot": null,
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 0,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "Kremser SC v SC Wiener Viktoria",
+       "pick": "Asian Handicap Away (+0.5)",
+       "pick_odds": 1.83,
+       "pick_key": [
+        3,
+        1.0,
+        0.112,
+        0.603
+       ],
+       "pivot": null,
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 0,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "Ruthin Town v CPD Y Rhyl 1879",
+       "pick": "Draw No Bet Home",
+       "pick_odds": 2.35,
+       "pick_key": [
+        3,
+        1.0,
+        0.116,
+        0.504
+       ],
+       "pivot": null,
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": "push",
+       "goal_outcome": null
+      },
+      {
+       "fixture": "SK Austria Klagenfurt v SVG Bleiburg",
+       "pick": "Asian Handicap Away (+1.5)",
+       "pick_odds": 1.83,
+       "pick_key": [
+        2,
+        1.0,
+        0.11,
+        0.612
+       ],
+       "pivot": "Home O/U Under 2.5",
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 1,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "SC Furstenfeld v Kindberg",
+       "pick": "Asian Handicap Away (+0.5)",
+       "pick_odds": 2.2,
+       "pick_key": [
+        2,
+        1.0,
+        0.1,
+        0.511
+       ],
+       "pivot": null,
+       "best_strong_goal": "Over/Under Over 2.5",
+       "goal_odds": 1.41,
+       "goal_key": [
+        2,
+        1.0,
+        0.1,
+        0.768
+       ],
+       "pick_outcome": 0,
+       "goal_outcome": 1
+      },
+      {
+       "fixture": "USV St. Anna am Aigen v SV Lebring",
+       "pick": "Draw No Bet Home",
+       "pick_odds": 1.58,
+       "pick_key": [
+        2,
+        1.0,
+        0.126,
+        0.71
+       ],
+       "pivot": null,
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": "push",
+       "goal_outcome": null
+      }
+     ],
+     "same_green_count": 2
+    }
+   },
+   "2026-10-11": {
+    "grid_equivalence": {
+     "Asian Handicap Away (+0.5)": {
+      "n": 186,
+      "max_abs_p_raw_gap": 3.3306690738754696e-16,
+      "mean_fair_gap": 0.0025103836418530036
+     },
+     "Asian Handicap Home (+0.5)": {
+      "n": 129,
+      "max_abs_p_raw_gap": 3.3306690738754696e-16,
+      "mean_fair_gap": 0.0007436455811928066
+     },
+     "Asian Handicap Home (0)": {
+      "n": 92,
+      "max_abs_p_raw_gap": 2.220446049250313e-16,
+      "mean_fair_gap": -4.056297273325508e-05
+     },
+     "Asian Handicap Away (0)": {
+      "n": 86,
+      "max_abs_p_raw_gap": 2.220446049250313e-16,
+      "mean_fair_gap": 0.00016099153529892392
+     },
+     "Asian Handicap Home (-0.5)": {
+      "n": 181,
+      "max_abs_p_raw_gap": 2.220446049250313e-16,
+      "mean_fair_gap": -0.0026958562089655622
+     }
+    },
+    "ah_picks": [
+     {
+      "fixture": "Real Sociedad v RC Deportivo de A Coruna",
+      "league": "LaLiga",
+      "pick": "Asian Handicap Away (+1)",
+      "odds": 1.79,
+      "side": "Away",
+      "line": 1.0,
+      "plus": true,
+      "fav": "Home",
+      "on_underdog": true,
+      "p": 0.683,
+      "p_raw": 0.763,
+      "fair": 0.535,
+      "push": 0.202,
+      "green": [
+       "SeasonTable",
+       "Recent5"
+      ],
+      "pivot": null,
+      "n_rungs": 7,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+1)",
+        1.79,
+        0.148,
+        2
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.31,
+        1.51
+       ],
+       "Recent5": [
+        1.33,
+        1.44
+       ],
+       "Table": [
+        1.71,
+        1.14
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "1.66",
+        "draw": "4.27",
+        "away": "5.46"
+       },
+       "table": {
+        "home": 8,
+        "away": 7
+       },
+       "table_size": 20,
+       "pts_per_game": {
+        "home": 1.43,
+        "away": 1.43
+       },
+       "gd": {
+        "home": -4,
+        "away": 2
+       },
+       "last5": {
+        "home": "LWLLW",
+        "away": "LDDLD"
+       },
+       "goals": {
+        "home": [
+         1.286,
+         1.857
+        ],
+        "away": [
+         1.429,
+         1.143
+        ]
+       },
+       "xg": {
+        "home": 1.3687,
+        "away": 1.48
+       },
+       "h2h": "{\"total\": 10, \"home_wins\": 3, \"away_wins\": 2, \"draws\": 5, \"matches\": [{\"date\": \"02/02/18\", \"uts\": 1517601600, \"home_team\": \"Real Sociedad\", \"away_team\": \"Deportivo\", \"home_goals\": 5, \"away_goals\": 0, \"winner\": \"home\"}, {\"date\": \"10/09/17\", \"uts\": 1505037600, \"home_team\": \"Deportivo\", \"away_team\": \"R"
+      },
+      "score": "3-2",
+      "outcome": "push"
+     },
+     {
+      "fixture": "Cagliari v Juventus",
+      "league": "Serie A",
+      "pick": "Asian Handicap Home (+1.5)",
+      "odds": 1.56,
+      "side": "Home",
+      "line": 1.5,
+      "plus": true,
+      "fav": "Away",
+      "on_underdog": true,
+      "p": 0.745,
+      "p_raw": 0.836,
+      "fair": 0.616,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H",
+       "xG"
+      ],
+      "pivot": "Over/Under Under 2",
+      "n_rungs": 7,
+      "n_strong_rungs": 2,
+      "strong_rungs": [
+       [
+        "Asian Handicap Home (+1.5)",
+        1.56,
+        0.129,
+        4
+       ],
+       [
+        "Asian Handicap Home (+2)",
+        1.26,
+        0.083,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.01,
+        0.81
+       ],
+       "Recent5": [
+        1.04,
+        1.41
+       ],
+       "xG(real)": [
+        0.74,
+        1.09
+       ],
+       "H2H": [
+        1.0,
+        1.69
+       ],
+       "Table": [
+        1.15,
+        0.68
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "6.92",
+        "draw": "4.42",
+        "away": "1.54"
+       },
+       "table": {
+        "home": 4,
+        "away": 7
+       },
+       "table_size": 20,
+       "pts_per_game": {
+        "home": 2.4,
+        "away": 2.0
+       },
+       "gd": {
+        "home": 3,
+        "away": 4
+       },
+       "last5": {
+        "home": "WWWLL",
+        "away": "WWLDW"
+       },
+       "goals": {
+        "home": [
+         1.0,
+         0.4
+        ],
+        "away": [
+         1.6,
+         0.8
+        ]
+       },
+       "xg": {
+        "home": 1.0433,
+        "away": 1.3772
+       },
+       "h2h": "{\"total\": 10, \"home_wins\": 5, \"away_wins\": 3, \"draws\": 2, \"matches\": [{\"date\": \"17/01/26\", \"uts\": 1768679100, \"home_team\": \"Cagliari\", \"away_team\": \"Juventus\", \"home_goals\": 1, \"away_goals\": 0, \"winner\": \"home\"}, {\"date\": \"29/11/25\", \"uts\": 1764435600, \"home_team\": \"Juventus\", \"away_team\": \"Cagliari"
+      },
+      "score": "1-1",
+      "outcome": 1
+     },
+     {
+      "fixture": "Rennes v AJ Auxerre",
+      "league": "Ligue 1",
+      "pick": "Asian Handicap Away (+1)",
+      "odds": 2.25,
+      "side": "Away",
+      "line": 1.0,
+      "plus": true,
+      "fav": "Home",
+      "on_underdog": true,
+      "p": 0.566,
+      "p_raw": 0.6,
+      "fair": 0.421,
+      "push": 0.224,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 9,
+      "n_strong_rungs": 2,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+1)",
+        2.25,
+        0.145,
+        3
+       ],
+       [
+        "Asian Handicap Away (+1.5)",
+        1.74,
+        0.079,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        2.32,
+        1.43
+       ],
+       "Recent5": [
+        1.65,
+        1.07
+       ],
+       "H2H": [
+        1.72,
+        1.2
+       ],
+       "Table": [
+        2.33,
+        1.42
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "1.46",
+        "draw": "5.34",
+        "away": "6.68"
+       },
+       "table": {
+        "home": 6,
+        "away": 14
+       },
+       "table_size": 18,
+       "pts_per_game": {
+        "home": 2.0,
+        "away": 1.2
+       },
+       "gd": {
+        "home": -1,
+        "away": -5
+       },
+       "last5": {
+        "home": "LLDWW",
+        "away": "WWLLL"
+       },
+       "goals": {
+        "home": [
+         1.6,
+         1.8
+        ],
+        "away": [
+         1.4,
+         2.4
+        ]
+       },
+       "xg": {
+        "home": 1.8474,
+        "away": 1.276
+       },
+       "h2h": "{\"total\": 10, \"home_wins\": 2, \"away_wins\": 4, \"draws\": 4, \"matches\": [{\"date\": \"22/02/26\", \"uts\": 1771768800, \"home_team\": \"Auxerre\", \"away_team\": \"Stade Rennais\", \"home_goals\": 0, \"away_goals\": 3, \"winner\": \"away\"}, {\"date\": \"19/10/25\", \"uts\": 1760886900, \"home_team\": \"Stade Rennais\", \"away_team\": "
+      },
+      "score": "4-1",
+      "outcome": 0
+     },
+     {
+      "fixture": "Benfica v Vitoria SC Guimaraes",
+      "league": "Liga Portugal",
+      "pick": "Asian Handicap Away (+1.5)",
+      "odds": 2.1,
+      "side": "Away",
+      "line": 1.5,
+      "plus": true,
+      "fav": "Home",
+      "on_underdog": true,
+      "p": 0.513,
+      "p_raw": 0.52,
+      "fair": 0.452,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": "Over/Under Under 3",
+      "n_rungs": 9,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+1.5)",
+        2.1,
+        0.061,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        2.43,
+        0.7
+       ],
+       "Recent5": [
+        1.79,
+        0.64
+       ],
+       "H2H": [
+        2.55,
+        0.75
+       ],
+       "Table": [
+        2.43,
+        0.7
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "1.29",
+        "draw": "6.46",
+        "away": "10.16"
+       },
+       "table": {
+        "home": 4,
+        "away": 14
+       },
+       "table_size": 18,
+       "pts_per_game": {
+        "home": 2.29,
+        "away": 0.71
+       },
+       "gd": {
+        "home": 15,
+        "away": -3
+       },
+       "last5": {
+        "home": "LWWWW",
+        "away": "WDLDL"
+       },
+       "goals": {
+        "home": [
+         3.143,
+         1.0
+        ],
+        "away": [
+         0.714,
+         1.143
+        ]
+       },
+       "xg": {
+        "home": 2.884,
+        "away": 0.498
+       },
+       "h2h": "{\"total\": 10, \"home_wins\": 5, \"away_wins\": 2, \"draws\": 3, \"matches\": [{\"date\": \"21/03/26\", \"uts\": 1774116000, \"home_team\": \"SL Benfica\", \"away_team\": \"Guimaraes\", \"home_goals\": 3, \"away_goals\": 0, \"winner\": \"home\"}, {\"date\": \"01/11/25\", \"uts\": 1762029000, \"home_team\": \"Guimaraes\", \"away_team\": \"SL B"
+      },
+      "score": "2-0",
+      "outcome": 0
+     },
+     {
+      "fixture": "Mallorca v Las Palmas",
+      "league": "LaLiga 2",
+      "pick": "Asian Handicap Away (+1)",
+      "odds": 1.85,
+      "side": "Away",
+      "line": 1.0,
+      "plus": true,
+      "fav": "Home",
+      "on_underdog": true,
+      "p": 0.654,
+      "p_raw": 0.725,
+      "fair": 0.506,
+      "push": 0.241,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H",
+       "xG"
+      ],
+      "pivot": null,
+      "n_rungs": 6,
+      "n_strong_rungs": 2,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+1)",
+        1.85,
+        0.149,
+        4
+       ],
+       [
+        "Asian Handicap Away (+1.5)",
+        1.51,
+        0.083,
+        4
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.45,
+        0.67
+       ],
+       "Recent5": [
+        1.08,
+        0.61
+       ],
+       "xG(real)": [
+        1.02,
+        1.38
+       ],
+       "H2H": [
+        1.52,
+        1.02
+       ],
+       "Table": [
+        1.44,
+        0.69
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "1.55",
+        "draw": "4.20",
+        "away": "5.70"
+       },
+       "table": {
+        "home": 6,
+        "away": 12
+       },
+       "table_size": 22,
+       "pts_per_game": {
+        "home": 1.75,
+        "away": 1.38
+       },
+       "gd": {
+        "home": 5,
+        "away": -1
+       },
+       "last5": {
+        "home": "DLWWD",
+        "away": "DLLWD"
+       },
+       "goals": {
+        "home": [
+         1.0,
+         0.375
+        ],
+        "away": [
+         1.5,
+         1.625
+        ]
+       },
+       "xg": {
+        "home": 0.8092,
+        "away": 0.9385
+       },
+       "h2h": "{\"total\": 10, \"home_wins\": 3, \"away_wins\": 4, \"draws\": 3, \"matches\": [{\"date\": \"16/02/25\", \"uts\": 1739727000, \"home_team\": \"Mallorca\", \"away_team\": \"Las Palmas\", \"home_goals\": 3, \"away_goals\": 1, \"winner\": \"home\"}, {\"date\": \"23/11/24\", \"uts\": 1732383000, \"home_team\": \"Las Palmas\", \"away_team\": \"Mall"
+      },
+      "score": "3-1",
+      "outcome": 0
+     },
+     {
+      "fixture": "Besiktas Istanbul v Kocaelispor",
+      "league": "Super Lig",
+      "pick": "Asian Handicap Away (+2.5)",
+      "odds": 1.49,
+      "side": "Away",
+      "line": 2.5,
+      "plus": true,
+      "fav": "Home",
+      "on_underdog": true,
+      "p": 0.792,
+      "p_raw": 0.884,
+      "fair": 0.647,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 7,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+2.5)",
+        1.49,
+        0.145,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.5,
+        1.01
+       ],
+       "Recent5": [
+        1.94,
+        1.14
+       ],
+       "H2H": [
+        1.67,
+        0.96
+       ],
+       "Table": [
+        1.43,
+        1.08
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "1.25",
+        "draw": "6.77",
+        "away": "11.73"
+       },
+       "table": {
+        "home": 5,
+        "away": 6
+       },
+       "table_size": 18,
+       "pts_per_game": {
+        "home": 2.0,
+        "away": 2.0
+       },
+       "gd": {
+        "home": 7,
+        "away": 3
+       },
+       "last5": {
+        "home": "LWWWW",
+        "away": "WLWWW"
+       },
+       "goals": {
+        "home": [
+         2.333,
+         1.167
+        ],
+        "away": [
+         1.167,
+         0.667
+        ]
+       },
+       "xg": {
+        "home": 2.015,
+        "away": 0.981
+       },
+       "h2h": "{\"total\": 10, \"home_wins\": 5, \"away_wins\": 4, \"draws\": 1, \"matches\": [{\"date\": \"28/02/26\", \"uts\": 1772283600, \"home_team\": \"Kocaeli\", \"away_team\": \"Besiktas\", \"home_goals\": 0, \"away_goals\": 1, \"winner\": \"away\"}, {\"date\": \"05/02/26\", \"uts\": 1770303600, \"home_team\": \"Kocaeli\", \"away_team\": \"Besiktas\","
+      },
+      "score": "2-1",
+      "outcome": 1
+     },
+     {
+      "fixture": "Sparta Prague v FK Pardubice",
+      "league": "1. Liga",
+      "pick": "Asian Handicap Away (+1)",
+      "odds": 2.3,
+      "side": "Away",
+      "line": 1.0,
+      "plus": true,
+      "fav": "Home",
+      "on_underdog": true,
+      "p": 0.513,
+      "p_raw": 0.52,
+      "fair": 0.399,
+      "push": 0.222,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 9,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+1)",
+        2.3,
+        0.114,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        2.18,
+        0.97
+       ],
+       "Recent5": [
+        2.0,
+        1.52
+       ],
+       "H2H": [
+        2.77,
+        1.4
+       ],
+       "Table": [
+        2.15,
+        1.0
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "1.38",
+        "draw": "5.10",
+        "away": "7.20"
+       },
+       "table": {
+        "home": 8,
+        "away": 14
+       },
+       "table_size": 16,
+       "pts_per_game": {
+        "home": 1.67,
+        "away": 0.89
+       },
+       "gd": {
+        "home": 6,
+        "away": -5
+       },
+       "last5": {
+        "home": "WWWWW",
+        "away": "WWWDL"
+       },
+       "goals": {
+        "home": [
+         2.0,
+         1.333
+        ],
+        "away": [
+         1.0,
+         1.556
+        ]
+       },
+       "xg": {
+        "home": 2.151,
+        "away": 0.899
+       },
+       "h2h": "{\"total\": 10, \"home_wins\": 4, \"away_wins\": 6, \"draws\": 0, \"matches\": [{\"date\": \"30/11/25\", \"uts\": 1764523800, \"home_team\": \"Sparta Prague\", \"away_team\": \"Pardubice\", \"home_goals\": 2, \"away_goals\": 4, \"winner\": \"away\"}, {\"date\": \"03/08/25\", \"uts\": 1754244000, \"home_team\": \"Pardubice\", \"away_team\": \"S"
+      },
+      "score": "2-0",
+      "outcome": 0
+     },
+     {
+      "fixture": "BK Hacken v Orgryte IS",
+      "league": "Allsvenskan",
+      "pick": "Asian Handicap Away (+1.5)",
+      "odds": 2.05,
+      "side": "Away",
+      "line": 1.5,
+      "plus": true,
+      "fav": "Home",
+      "on_underdog": true,
+      "p": 0.544,
+      "p_raw": 0.566,
+      "fair": 0.457,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5"
+      ],
+      "pivot": null,
+      "n_rungs": 9,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+1.5)",
+        2.05,
+        0.087,
+        2
+       ]
+      ],
+      "families": {
+       "Season": [
+        2.73,
+        0.98
+       ],
+       "Recent5": [
+        1.82,
+        1.06
+       ],
+       "Table": [
+        2.44,
+        1.25
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "1.29",
+        "draw": "6.20",
+        "away": "8.70"
+       },
+       "table": {
+        "home": 5,
+        "away": 15
+       },
+       "table_size": 16,
+       "pts_per_game": {
+        "home": 1.64,
+        "away": 0.68
+       },
+       "gd": {
+        "home": 9,
+        "away": -24
+       },
+       "last5": {
+        "home": "WWDDL",
+        "away": "LLDLW"
+       },
+       "goals": {
+        "home": [
+         1.773,
+         1.364
+        ],
+        "away": [
+         1.136,
+         2.227
+        ]
+       },
+       "xg": {
+        "home": 2.23,
+        "away": 0.954
+       },
+       "h2h": "{\"total\": 10, \"home_wins\": 5, \"away_wins\": 1, \"draws\": 4, \"matches\": [{\"date\": \"11/07/26\", \"uts\": 1783783800, \"home_team\": \"Orgryte\", \"away_team\": \"BK Hacken\", \"home_goals\": 4, \"away_goals\": 3, \"winner\": \"home\"}, {\"date\": \"20/06/22\", \"uts\": 1655726400, \"home_team\": \"Orgryte\", \"away_team\": \"BK Hacken"
+      },
+      "score": "3-0",
+      "outcome": 0
+     },
+     {
+      "fixture": "CR Flamengo RJ v Fluminense FC RJ",
+      "league": "Brasileiro Serie A",
+      "pick": "Asian Handicap Away (+1)",
+      "odds": 2.1,
+      "side": "Away",
+      "line": 1.0,
+      "plus": true,
+      "fav": "Home",
+      "on_underdog": true,
+      "p": 0.573,
+      "p_raw": 0.609,
+      "fair": 0.447,
+      "push": 0.23,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 7,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+1)",
+        2.1,
+        0.125,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.99,
+        0.99
+       ],
+       "Recent5": [
+        1.86,
+        1.37
+       ],
+       "H2H": [
+        1.39,
+        1.16
+       ],
+       "Table": [
+        1.83,
+        1.14
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "1.46",
+        "draw": "4.60",
+        "away": "6.75"
+       },
+       "table": {
+        "home": 1,
+        "away": 3
+       },
+       "table_size": 20,
+       "pts_per_game": {
+        "home": 2.1,
+        "away": 1.76
+       },
+       "gd": {
+        "home": 32,
+        "away": 12
+       },
+       "last5": {
+        "home": "DWDWW",
+        "away": "WWLLW"
+       },
+       "goals": {
+        "home": [
+         1.966,
+         0.862
+        ],
+        "away": [
+         1.655,
+         1.241
+        ]
+       },
+       "xg": {
+        "home": 1.944,
+        "away": 1.151
+       },
+       "h2h": "{\"total\": 10, \"home_wins\": 3, \"away_wins\": 5, \"draws\": 2, \"matches\": [{\"date\": \"12/04/26\", \"uts\": 1776027600, \"home_team\": \"Fluminense\", \"away_team\": \"Flamengo\", \"home_goals\": 1, \"away_goals\": 2, \"winner\": \"away\"}, {\"date\": \"08/03/26\", \"uts\": 1773003600, \"home_team\": \"Fluminense\", \"away_team\": \"Flam"
+      },
+      "score": "1-0",
+      "outcome": "push"
+     },
+     {
+      "fixture": "Abia Warriors FC v Rivers United FC",
+      "league": "Premier League",
+      "pick": "Asian Handicap Away (+0.5)",
+      "odds": 1.64,
+      "side": "Away",
+      "line": 0.5,
+      "plus": true,
+      "fav": "Home",
+      "on_underdog": true,
+      "p": 0.66,
+      "p_raw": 0.732,
+      "fair": 0.567,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 2,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+0.5)",
+        1.64,
+        0.093,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        0.68,
+        1.66
+       ],
+       "Recent5": [
+        1.09,
+        1.23
+       ],
+       "H2H": [
+        0.99,
+        1.01
+       ],
+       "Table": [
+        1.01,
+        1.36
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "1.99",
+        "draw": "3.10",
+        "away": "3.70"
+       },
+       "table": {
+        "home": 16,
+        "away": 2
+       },
+       "table_size": 20,
+       "pts_per_game": {
+        "home": 1.14,
+        "away": 2.14
+       },
+       "gd": {
+        "home": -3,
+        "away": 11
+       },
+       "last5": {
+        "home": "LWLWD",
+        "away": "WDDWD"
+       },
+       "goals": {
+        "home": [
+         1.143,
+         1.571
+        ],
+        "away": [
+         1.857,
+         0.286
+        ]
+       },
+       "xg": {
+        "home": 1.41,
+        "away": 1.733
+       },
+       "h2h": "{\"total\": 10, \"home_wins\": 6, \"away_wins\": 0, \"draws\": 4, \"matches\": [{\"date\": \"03/05/26\", \"uts\": 1777820400, \"home_team\": \"Rivers United\", \"away_team\": \"Abia Warriors\", \"home_goals\": 3, \"away_goals\": 0, \"winner\": \"home\"}, {\"date\": \"07/12/25\", \"uts\": 1765119600, \"home_team\": \"Abia Warriors\", \"away_t"
+      },
+      "score": "0-0",
+      "outcome": 1
+     },
+     {
+      "fixture": "Caracas FC v Zamora FC",
+      "league": "Primera Division",
+      "pick": "Asian Handicap Away (+0.5)",
+      "odds": 2.25,
+      "side": "Away",
+      "line": 0.5,
+      "plus": true,
+      "fav": "Home",
+      "on_underdog": true,
+      "p": 0.543,
+      "p_raw": 0.565,
+      "fair": 0.402,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 2,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+0.5)",
+        2.25,
+        0.141,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.13,
+        0.99
+       ],
+       "Recent5": [
+        1.1,
+        0.75
+       ],
+       "H2H": [
+        1.95,
+        1.32
+       ],
+       "Table": [
+        1.3,
+        0.84
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "1.56",
+        "draw": "4.00",
+        "away": "4.80"
+       },
+       "table": {
+        "home": 10,
+        "away": 9
+       },
+       "table_size": 14,
+       "pts_per_game": {
+        "home": 1.15,
+        "away": 1.31
+       },
+       "gd": {
+        "home": -2,
+        "away": 0
+       },
+       "last5": {
+        "home": "WDLLW",
+        "away": "DLLLW"
+       },
+       "goals": {
+        "home": [
+         1.154,
+         1.308
+        ],
+        "away": [
+         1.077,
+         1.077
+        ]
+       },
+       "xg": {
+        "home": 1.376,
+        "away": 1.093
+       },
+       "h2h": "{\"total\": 10, \"home_wins\": 6, \"away_wins\": 1, \"draws\": 3, \"matches\": [{\"date\": \"20/04/26\", \"uts\": 1776718800, \"home_team\": \"Zamora\", \"away_team\": \"Caracas\", \"home_goals\": 1, \"away_goals\": 1, \"winner\": \"draw\"}, {\"date\": \"20/09/25\", \"uts\": 1758411000, \"home_team\": \"Caracas\", \"away_team\": \"Zamora\", \"ho"
+      },
+      "score": null,
+      "outcome": null
+     },
+     {
+      "fixture": "Yellow-Red KV Mechelen v St. Truidense VV",
+      "league": "Pro League",
+      "pick": "Asian Handicap Away (-0.5)",
+      "odds": 2.15,
+      "side": "Away",
+      "line": -0.5,
+      "plus": false,
+      "fav": "Away",
+      "on_underdog": false,
+      "p": 0.512,
+      "p_raw": 0.518,
+      "fair": 0.433,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 9,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (-0.5)",
+        2.15,
+        0.079,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.22,
+        1.73
+       ],
+       "Recent5": [
+        1.14,
+        1.94
+       ],
+       "H2H": [
+        0.97,
+        2.03
+       ],
+       "Table": [
+        1.33,
+        1.63
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "3.17",
+        "draw": "3.62",
+        "away": "2.23"
+       },
+       "table": {
+        "home": 18,
+        "away": 12
+       },
+       "table_size": 18,
+       "pts_per_game": {
+        "home": 0.43,
+        "away": 1.14
+       },
+       "gd": {
+        "home": -9,
+        "away": 0
+       },
+       "last5": {
+        "home": "LDLLD",
+        "away": "LLWLW"
+       },
+       "goals": {
+        "home": [
+         0.714,
+         2.0
+        ],
+        "away": [
+         1.714,
+         1.714
+        ]
+       },
+       "xg": {
+        "home": 1.064,
+        "away": 1.72
+       },
+       "h2h": "{\"total\": 10, \"home_wins\": 5, \"away_wins\": 4, \"draws\": 1, \"matches\": [{\"date\": \"24/05/26\", \"uts\": 1779640200, \"home_team\": \"St. Truidense\", \"away_team\": \"Mechelen\", \"home_goals\": 3, \"away_goals\": 0, \"winner\": \"home\"}, {\"date\": \"26/04/26\", \"uts\": 1777212000, \"home_team\": \"Mechelen\", \"away_team\": \"St."
+      },
+      "score": "4-3",
+      "outcome": 0
+     },
+     {
+      "fixture": "FC St. Gallen 1879 v Lausanne-Sport",
+      "league": "Super League",
+      "pick": "Asian Handicap Away (+1)",
+      "odds": 2.2,
+      "side": "Away",
+      "line": 1.0,
+      "plus": true,
+      "fav": "Home",
+      "on_underdog": true,
+      "p": 0.533,
+      "p_raw": 0.551,
+      "fair": 0.417,
+      "push": 0.234,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": "Over/Under Under 3",
+      "n_rungs": 9,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+1)",
+        2.2,
+        0.117,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.91,
+        1.1
+       ],
+       "Recent5": [
+        1.87,
+        1.14
+       ],
+       "H2H": [
+        2.14,
+        1.33
+       ],
+       "Table": [
+        2.12,
+        0.91
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "1.42",
+        "draw": "5.10",
+        "away": "6.20"
+       },
+       "table": {
+        "home": 7,
+        "away": 12
+       },
+       "table_size": 12,
+       "pts_per_game": {
+        "home": 1.44,
+        "away": 0.67
+       },
+       "gd": {
+        "home": -3,
+        "away": -8
+       },
+       "last5": {
+        "home": "DWLLW",
+        "away": "LLLDL"
+       },
+       "goals": {
+        "home": [
+         1.778,
+         2.111
+        ],
+        "away": [
+         0.778,
+         1.667
+        ]
+       },
+       "xg": {
+        "home": 1.951,
+        "away": 1.07
+       },
+       "h2h": "{\"total\": 10, \"home_wins\": 4, \"away_wins\": 4, \"draws\": 2, \"matches\": [{\"date\": \"08/02/26\", \"uts\": 1770564600, \"home_team\": \"Lausanne-Sport\", \"away_team\": \"St. Gallen\", \"home_goals\": 1, \"away_goals\": 1, \"winner\": \"draw\"}, {\"date\": \"23/11/25\", \"uts\": 1763911800, \"home_team\": \"St. Gallen\", \"away_team\":"
+      },
+      "score": "1-0",
+      "outcome": "push"
+     },
+     {
+      "fixture": "EC Juventude RS v Sao Bernardo FC",
+      "league": "Brasileiro Serie B",
+      "pick": "Asian Handicap Away (+0.5)",
+      "odds": 2.35,
+      "side": "Away",
+      "line": 0.5,
+      "plus": true,
+      "fav": "Home",
+      "on_underdog": true,
+      "p": 0.542,
+      "p_raw": 0.564,
+      "fair": 0.392,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5"
+      ],
+      "pivot": null,
+      "n_rungs": 6,
+      "n_strong_rungs": 3,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+0.5)",
+        2.35,
+        0.15,
+        2
+       ],
+       [
+        "Asian Handicap Away (+1)",
+        1.76,
+        0.143,
+        2
+       ],
+       [
+        "Asian Handicap Away (+1.5)",
+        1.45,
+        0.072,
+        2
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.16,
+        0.66
+       ],
+       "Recent5": [
+        1.02,
+        0.94
+       ],
+       "Table": [
+        1.15,
+        0.66
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "1.58",
+        "draw": "3.90",
+        "away": "6.00"
+       },
+       "table": {
+        "home": 1,
+        "away": 12
+       },
+       "table_size": 20,
+       "pts_per_game": {
+        "home": 1.84,
+        "away": 1.41
+       },
+       "gd": {
+        "home": 18,
+        "away": 10
+       },
+       "last5": {
+        "home": "WWWLL",
+        "away": "LWDWW"
+       },
+       "goals": {
+        "home": [
+         1.156,
+         0.594
+        ],
+        "away": [
+         1.375,
+         1.062
+        ]
+       },
+       "xg": {
+        "home": 1.437,
+        "away": 1.01
+       },
+       "h2h": "{\"total\": 1, \"home_wins\": 0, \"away_wins\": 1, \"draws\": 0, \"matches\": [{\"date\": \"21/06/26\", \"uts\": 1782072000, \"home_team\": \"Sao Bernardo\", \"away_team\": \"Juventude RS\", \"home_goals\": 0, \"away_goals\": 1, \"winner\": \"away\"}]}"
+      },
+      "score": "2-2",
+      "outcome": 1
+     },
+     {
+      "fixture": "Jaguares de Cordoba v CD Tolima",
+      "league": "Liga DIMAYOR",
+      "pick": "Asian Handicap Home (+0.5)",
+      "odds": 2.25,
+      "side": "Home",
+      "line": 0.5,
+      "plus": true,
+      "fav": "Away",
+      "on_underdog": true,
+      "p": 0.532,
+      "p_raw": 0.548,
+      "fair": 0.41,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 4,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Home (+0.5)",
+        2.25,
+        0.122,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        0.89,
+        1.54
+       ],
+       "Recent5": [
+        1.18,
+        1.13
+       ],
+       "H2H": [
+        0.92,
+        1.76
+       ],
+       "Table": [
+        1.14,
+        1.31
+       ],
+       "Context": [
+        0.93,
+        1.47
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "5.20",
+        "draw": "3.90",
+        "away": "1.61"
+       },
+       "table": {
+        "home": 16,
+        "away": 6
+       },
+       "table_size": 20,
+       "pts_per_game": {
+        "home": 0.95,
+        "away": 1.63
+       },
+       "gd": {
+        "home": -13,
+        "away": 10
+       },
+       "last5": {
+        "home": "LLLDD",
+        "away": "DDDDL"
+       },
+       "goals": {
+        "home": [
+         1.053,
+         1.737
+        ],
+        "away": [
+         1.421,
+         0.895
+        ]
+       },
+       "xg": {
+        "home": 1.079,
+        "away": 1.486
+       },
+       "h2h": "{\"total\": 10, \"home_wins\": 3, \"away_wins\": 4, \"draws\": 3, \"matches\": [{\"date\": \"28/03/26\", \"uts\": 1774739400, \"home_team\": \"Tolima\", \"away_team\": \"Jaguares\", \"home_goals\": 3, \"away_goals\": 1, \"winner\": \"home\"}, {\"date\": \"19/08/24\", \"uts\": 1724109300, \"home_team\": \"Jaguares\", \"away_team\": \"Tolima\", \""
+      },
+      "score": "3-2",
+      "outcome": 1
+     },
+     {
+      "fixture": "CF Pachuca v Club Necaxa",
+      "league": "Liga MX",
+      "pick": "Asian Handicap Home (-1)",
+      "odds": 2.2,
+      "side": "Home",
+      "line": -1.0,
+      "plus": false,
+      "fav": "Home",
+      "on_underdog": false,
+      "p": 0.52,
+      "p_raw": 0.531,
+      "fair": 0.426,
+      "push": 0.236,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 7,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Home (-1)",
+        2.2,
+        0.094,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        2.13,
+        0.94
+       ],
+       "Recent5": [
+        2.26,
+        0.87
+       ],
+       "H2H": [
+        2.21,
+        1.26
+       ],
+       "Table": [
+        2.08,
+        1.0
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "1.72",
+        "draw": "4.00",
+        "away": "4.60"
+       },
+       "table": {
+        "home": 12,
+        "away": 17
+       },
+       "table_size": 18,
+       "pts_per_game": {
+        "home": 1.2,
+        "away": 0.8
+       },
+       "gd": {
+        "home": 4,
+        "away": -8
+       },
+       "last5": {
+        "home": "LDWWD",
+        "away": "LLLDL"
+       },
+       "goals": {
+        "home": [
+         1.5,
+         1.1
+        ],
+        "away": [
+         1.2,
+         2.0
+        ]
+       },
+       "xg": {
+        "home": 1.989,
+        "away": 0.954
+       },
+       "h2h": "{\"total\": 10, \"home_wins\": 5, \"away_wins\": 3, \"draws\": 2, \"matches\": [{\"date\": \"04/03/26\", \"uts\": 1772586000, \"home_team\": \"Pachuca\", \"away_team\": \"Necaxa\", \"home_goals\": 2, \"away_goals\": 1, \"winner\": \"home\"}, {\"date\": \"04/10/25\", \"uts\": 1759539600, \"home_team\": \"Necaxa\", \"away_team\": \"Pachuca\", \"ho"
+      },
+      "score": null,
+      "outcome": null
+     },
+     {
+      "fixture": "Gimnasia y Esgrima de Concepcion del Uruguay v CA 9 de Julio Rafaela",
+      "league": "Torneo Federal A",
+      "pick": "Asian Handicap Away (+0.5)",
+      "odds": 1.79,
+      "side": "Away",
+      "line": 0.5,
+      "plus": true,
+      "fav": "Home",
+      "on_underdog": true,
+      "p": 0.61,
+      "p_raw": 0.663,
+      "fair": 0.523,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 6,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+0.5)",
+        1.79,
+        0.087,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.05,
+        1.17
+       ],
+       "Recent5": [
+        0.84,
+        0.71
+       ],
+       "H2H": [
+        1.25,
+        1.52
+       ],
+       "Table": [
+        1.16,
+        1.07
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "1.96",
+        "draw": "3.00",
+        "away": "4.20"
+       },
+       "table": {
+        "home": 10,
+        "away": 5
+       },
+       "table_size": 10,
+       "pts_per_game": {
+        "home": 0.94,
+        "away": 1.39
+       },
+       "gd": {
+        "home": -6,
+        "away": 1
+       },
+       "last5": {
+        "home": "LWLDW",
+        "away": "DLWWL"
+       },
+       "goals": {
+        "home": [
+         0.667,
+         1.0
+        ],
+        "away": [
+         1.556,
+         1.5
+        ]
+       },
+       "xg": {
+        "home": 1.166,
+        "away": 1.287
+       },
+       "h2h": "{\"total\": 6, \"home_wins\": 5, \"away_wins\": 1, \"draws\": 0, \"matches\": [{\"date\": \"05/07/26\", \"uts\": 1783274400, \"home_team\": \"Gimnasia y Esgrima de Concepcion\", \"away_team\": \"CA 9 de Julio Rafaela\", \"home_goals\": 3, \"away_goals\": 0, \"winner\": \"home\"}, {\"date\": \"03/05/26\", \"uts\": 1777834800, \"home_team\""
+      },
+      "score": "4-1",
+      "outcome": 0
+     },
+     {
+      "fixture": "Hammarby Talang FF v Enkopings SK",
+      "league": "Ettan",
+      "pick": "Asian Handicap Away (+1.5)",
+      "odds": 1.88,
+      "side": "Away",
+      "line": 1.5,
+      "plus": true,
+      "fav": "Home",
+      "on_underdog": true,
+      "p": 0.631,
+      "p_raw": 0.693,
+      "fair": 0.496,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 9,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+1.5)",
+        1.88,
+        0.135,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        2.31,
+        0.96
+       ],
+       "Recent5": [
+        1.52,
+        1.22
+       ],
+       "H2H": [
+        1.38,
+        1.16
+       ],
+       "Table": [
+        1.73,
+        1.49
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "1.31",
+        "draw": "5.40",
+        "away": "7.75"
+       },
+       "table": {
+        "home": 4,
+        "away": 7
+       },
+       "table_size": 16,
+       "pts_per_game": {
+        "home": 1.8,
+        "away": 1.68
+       },
+       "gd": {
+        "home": 26,
+        "away": -2
+       },
+       "last5": {
+        "home": "LWLDW",
+        "away": "WLDWW"
+       },
+       "goals": {
+        "home": [
+         2.04,
+         1.0
+        ],
+        "away": [
+         1.52,
+         1.6
+        ]
+       },
+       "xg": {
+        "home": 2.142,
+        "away": 1.076
+       },
+       "h2h": "{\"total\": 3, \"home_wins\": 0, \"away_wins\": 2, \"draws\": 1, \"matches\": [{\"date\": \"23/05/26\", \"uts\": 1779534000, \"home_team\": \"Enkopings\", \"away_team\": \"Hammarby Talang\", \"home_goals\": 0, \"away_goals\": 1, \"winner\": \"away\"}, {\"date\": \"05/09/25\", \"uts\": 1757093400, \"home_team\": \"Enkopings\", \"away_team\": \""
+      },
+      "score": "0-1",
+      "outcome": 1
+     },
+     {
+      "fixture": "FK Partizan Belgrade v FK Novi Pazar",
+      "league": "Superliga",
+      "pick": "Asian Handicap Away (+0.5)",
+      "odds": 2.45,
+      "side": "Away",
+      "line": 0.5,
+      "plus": true,
+      "fav": "Home",
+      "on_underdog": true,
+      "p": 0.519,
+      "p_raw": 0.529,
+      "fair": 0.375,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 4,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+0.5)",
+        2.45,
+        0.144,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.66,
+        1.35
+       ],
+       "Recent5": [
+        1.79,
+        1.36
+       ],
+       "H2H": [
+        2.04,
+        1.03
+       ],
+       "Table": [
+        1.61,
+        1.4
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "1.52",
+        "draw": "4.40",
+        "away": "5.30"
+       },
+       "table": {
+        "home": 12,
+        "away": 8
+       },
+       "table_size": 14,
+       "pts_per_game": {
+        "home": 0.89,
+        "away": 1.3
+       },
+       "gd": {
+        "home": -2,
+        "away": -1
+       },
+       "last5": {
+        "home": "DLLWW",
+        "away": "DDWDL"
+       },
+       "goals": {
+        "home": [
+         1.889,
+         2.111
+        ],
+        "away": [
+         1.0,
+         1.1
+        ]
+       },
+       "xg": {
+        "home": 1.75,
+        "away": 1.243
+       },
+       "h2h": "{\"total\": 10, \"home_wins\": 7, \"away_wins\": 3, \"draws\": 0, \"matches\": [{\"date\": \"02/05/26\", \"uts\": 1777739400, \"home_team\": \"Partizan Belgrade\", \"away_team\": \"Novi Pazar\", \"home_goals\": 2, \"away_goals\": 1, \"winner\": \"home\"}, {\"date\": \"09/04/26\", \"uts\": 1775746800, \"home_team\": \"Novi Pazar\", \"away_tea"
+      },
+      "score": "1-0",
+      "outcome": 0
+     },
+     {
+      "fixture": "CA Defensores de Belgrano v CA Acassuso",
+      "league": "Primera Nacional",
+      "pick": "Asian Handicap Away (+0.5)",
+      "odds": 2.15,
+      "side": "Away",
+      "line": 0.5,
+      "plus": true,
+      "fav": "Home",
+      "on_underdog": true,
+      "p": 0.551,
+      "p_raw": 0.577,
+      "fair": 0.431,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5"
+      ],
+      "pivot": "Home O/U Under 1.5",
+      "n_rungs": 6,
+      "n_strong_rungs": 2,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+0.5)",
+        2.15,
+        0.12,
+        2
+       ],
+       [
+        "Asian Handicap Away (+1)",
+        1.59,
+        0.108,
+        2
+       ]
+      ],
+      "families": {
+       "Season": [
+        0.94,
+        0.57
+       ],
+       "Recent5": [
+        0.85,
+        0.68
+       ],
+       "Table": [
+        1.05,
+        0.46
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "1.66",
+        "draw": "3.50",
+        "away": "5.30"
+       },
+       "table": {
+        "home": 11,
+        "away": 18
+       },
+       "table_size": 18,
+       "pts_per_game": {
+        "home": 1.16,
+        "away": 0.91
+       },
+       "gd": {
+        "home": -4,
+        "away": -13
+       },
+       "last5": {
+        "home": "DLWWD",
+        "away": "LWWLL"
+       },
+       "goals": {
+        "home": [
+         0.781,
+         0.906
+        ],
+        "away": [
+         0.688,
+         1.094
+        ]
+       },
+       "xg": {
+        "home": 1.291,
+        "away": 0.762
+       },
+       "h2h": "{\"total\": 1, \"home_wins\": 1, \"away_wins\": 0, \"draws\": 0, \"matches\": [{\"date\": \"24/05/26\", \"uts\": 1779642000, \"home_team\": \"Acassuso\", \"away_team\": \"Defensores\", \"home_goals\": 1, \"away_goals\": 0, \"winner\": \"home\"}]}"
+      },
+      "score": "0-3",
+      "outcome": 1
+     },
+     {
+      "fixture": "Club Ciudad de Bolivar v CA San Telmo",
+      "league": "Primera Nacional",
+      "pick": "Asian Handicap Away (+0.5)",
+      "odds": 1.94,
+      "side": "Away",
+      "line": 0.5,
+      "plus": true,
+      "fav": "Home",
+      "on_underdog": true,
+      "p": 0.597,
+      "p_raw": 0.646,
+      "fair": 0.48,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5"
+      ],
+      "pivot": null,
+      "n_rungs": 6,
+      "n_strong_rungs": 2,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+0.5)",
+        1.94,
+        0.117,
+        2
+       ],
+       [
+        "Asian Handicap Away (+1)",
+        1.46,
+        0.089,
+        2
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.03,
+        0.68
+       ],
+       "Recent5": [
+        0.63,
+        0.98
+       ],
+       "Table": [
+        0.97,
+        0.73
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "1.81",
+        "draw": "3.20",
+        "away": "4.75"
+       },
+       "table": {
+        "home": 8,
+        "away": 12
+       },
+       "table_size": 18,
+       "pts_per_game": {
+        "home": 1.41,
+        "away": 1.16
+       },
+       "gd": {
+        "home": -1,
+        "away": -8
+       },
+       "last5": {
+        "home": "WWLDL",
+        "away": "WWLWD"
+       },
+       "goals": {
+        "home": [
+         0.844,
+         0.875
+        ],
+        "away": [
+         0.875,
+         1.125
+        ]
+       },
+       "xg": {
+        "home": 1.31,
+        "away": 0.85
+       },
+       "h2h": "{\"total\": 1, \"home_wins\": 0, \"away_wins\": 1, \"draws\": 0, \"matches\": [{\"date\": \"23/05/26\", \"uts\": 1779559200, \"home_team\": \"San Telmo\", \"away_team\": \"Ciudad de Bolivar\", \"home_goals\": 0, \"away_goals\": 1, \"winner\": \"away\"}]}"
+      },
+      "score": null,
+      "outcome": null
+     },
+     {
+      "fixture": "Olancho FC v CA Independiente Siguatepeque",
+      "league": "Liga Nacional",
+      "pick": "Asian Handicap Away (+0.5)",
+      "odds": 2.35,
+      "side": "Away",
+      "line": 0.5,
+      "plus": true,
+      "fav": "Home",
+      "on_underdog": true,
+      "p": 0.515,
+      "p_raw": 0.522,
+      "fair": 0.39,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5"
+      ],
+      "pivot": "Away O/U Under 1.5",
+      "n_rungs": 7,
+      "n_strong_rungs": 3,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+0.5)",
+        2.35,
+        0.124,
+        2
+       ],
+       [
+        "Asian Handicap Away (+1.5)",
+        1.57,
+        0.105,
+        2
+       ],
+       [
+        "Asian Handicap Away (+2)",
+        1.31,
+        0.1,
+        2
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.09,
+        0.59
+       ],
+       "Recent5": [
+        1.35,
+        0.68
+       ],
+       "Table": [
+        1.03,
+        0.65
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "1.55",
+        "draw": "4.30",
+        "away": "4.90"
+       },
+       "table": {
+        "home": 6,
+        "away": 8
+       },
+       "table_size": 12,
+       "pts_per_game": {
+        "home": 1.38,
+        "away": 1.12
+       },
+       "gd": {
+        "home": 1,
+        "away": -4
+       },
+       "last5": {
+        "home": "DDDLD",
+        "away": "LWDLD"
+       },
+       "goals": {
+        "home": [
+         0.75,
+         0.625
+        ],
+        "away": [
+         0.875,
+         1.375
+        ]
+       },
+       "xg": {
+        "home": 1.393,
+        "away": 0.746
+       },
+       "h2h": null
+      },
+      "score": null,
+      "outcome": null
+     },
+     {
+      "fixture": "NK Brinje Grosuplje v NK Maribor",
+      "league": "PrvaLiga",
+      "pick": "Asian Handicap Home (+0.5)",
+      "odds": 2.15,
+      "side": "Home",
+      "line": 0.5,
+      "plus": true,
+      "fav": "Away",
+      "on_underdog": true,
+      "p": 0.515,
+      "p_raw": 0.523,
+      "fair": 0.428,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5"
+      ],
+      "pivot": null,
+      "n_rungs": 4,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Home (+0.5)",
+        2.15,
+        0.088,
+        2
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.09,
+        1.87
+       ],
+       "Recent5": [
+        1.21,
+        1.59
+       ],
+       "Table": [
+        1.39,
+        1.59
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "4.80",
+        "draw": "3.90",
+        "away": "1.65"
+       },
+       "table": {
+        "home": 8,
+        "away": 1
+       },
+       "table_size": 10,
+       "pts_per_game": {
+        "home": 1.1,
+        "away": 2.0
+       },
+       "gd": {
+        "home": -4,
+        "away": 11
+       },
+       "last5": {
+        "home": "WLLWL",
+        "away": "DDDWD"
+       },
+       "goals": {
+        "home": [
+         1.4,
+         1.8
+        ],
+        "away": [
+         1.9,
+         0.8
+        ]
+       },
+       "xg": {
+        "home": 1.157,
+        "away": 1.758
+       },
+       "h2h": "{\"total\": 2, \"home_wins\": 2, \"away_wins\": 0, \"draws\": 0, \"matches\": [{\"date\": \"25/07/26\", \"uts\": 1785003300, \"home_team\": \"Maribor\", \"away_team\": \"NK Brinje Grosuplje\", \"home_goals\": 3, \"away_goals\": 0, \"winner\": \"home\"}, {\"date\": \"29/10/25\", \"uts\": 1761764400, \"home_team\": \"NK Brinje Grosuplje\", \"a"
+      },
+      "score": "1-2",
+      "outcome": 0
+     },
+     {
+      "fixture": "Nd Slovan v NK Bistrica Slovenska Bistrica",
+      "league": "2. Liga",
+      "pick": "Asian Handicap Home (+0.5)",
+      "odds": 1.7,
+      "side": "Home",
+      "line": 0.5,
+      "plus": true,
+      "fav": "Away",
+      "on_underdog": true,
+      "p": 0.651,
+      "p_raw": 0.72,
+      "fair": 0.543,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": "Away O/U Under 1.5",
+      "n_rungs": 2,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Home (+0.5)",
+        1.7,
+        0.108,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.71,
+        1.35
+       ],
+       "Recent5": [
+        1.19,
+        0.88
+       ],
+       "H2H": [
+        1.14,
+        1.24
+       ],
+       "Table": [
+        1.85,
+        1.22
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "3.20",
+        "draw": "3.40",
+        "away": "2.00"
+       },
+       "table": {
+        "home": 6,
+        "away": 11
+       },
+       "table_size": 16,
+       "pts_per_game": {
+        "home": 1.78,
+        "away": 1.44
+       },
+       "gd": {
+        "home": -2,
+        "away": -2
+       },
+       "last5": {
+        "home": "WWLDL",
+        "away": "WLLWL"
+       },
+       "goals": {
+        "home": [
+         1.444,
+         1.667
+        ],
+        "away": [
+         1.333,
+         1.556
+        ]
+       },
+       "xg": {
+        "home": 1.64,
+        "away": 1.292
+       },
+       "h2h": "{\"total\": 4, \"home_wins\": 3, \"away_wins\": 1, \"draws\": 0, \"matches\": [{\"date\": \"23/05/26\", \"uts\": 1779541200, \"home_team\": \"Bistrica Slovenska Bistrica\", \"away_team\": \"Nd Slovan\", \"home_goals\": 1, \"away_goals\": 0, \"winner\": \"home\"}, {\"date\": \"15/11/25\", \"uts\": 1763211600, \"home_team\": \"Nd Slovan\", \"a"
+      },
+      "score": "1-1",
+      "outcome": 1
+     },
+     {
+      "fixture": "CSD Municipal v CD Marquense",
+      "league": "Liga Nacional",
+      "pick": "Asian Handicap Away (+1.5)",
+      "odds": 1.8,
+      "side": "Away",
+      "line": 1.5,
+      "plus": true,
+      "fav": "Home",
+      "on_underdog": true,
+      "p": 0.668,
+      "p_raw": 0.742,
+      "fair": 0.52,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 9,
+      "n_strong_rungs": 3,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+1.5)",
+        1.8,
+        0.148,
+        3
+       ],
+       [
+        "Asian Handicap Away (+2)",
+        1.43,
+        0.12,
+        3
+       ],
+       [
+        "Asian Handicap Away (+2.5)",
+        1.3,
+        0.073,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.61,
+        0.58
+       ],
+       "Recent5": [
+        0.94,
+        0.76
+       ],
+       "H2H": [
+        1.54,
+        0.49
+       ],
+       "Table": [
+        1.39,
+        0.79
+       ],
+       "Context": [
+        1.54,
+        0.61
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "1.32",
+        "draw": "4.80",
+        "away": "8.50"
+       },
+       "table": {
+        "home": 2,
+        "away": 4
+       },
+       "table_size": 12,
+       "pts_per_game": {
+        "home": 2.18,
+        "away": 1.58
+       },
+       "gd": {
+        "home": 11,
+        "away": -2
+       },
+       "last5": {
+        "home": "DWDWD",
+        "away": "WWLDW"
+       },
+       "goals": {
+        "home": [
+         1.545,
+         0.545
+        ],
+        "away": [
+         1.083,
+         1.25
+        ]
+       },
+       "xg": {
+        "home": 1.849,
+        "away": 0.749
+       },
+       "h2h": "{\"total\": 10, \"home_wins\": 4, \"away_wins\": 3, \"draws\": 3, \"matches\": [{\"date\": \"03/08/26\", \"uts\": 1785715200, \"home_team\": \"Marquense\", \"away_team\": \"Municipal\", \"home_goals\": 1, \"away_goals\": 2, \"winner\": \"away\"}, {\"date\": \"19/04/26\", \"uts\": 1776564000, \"home_team\": \"Marquense\", \"away_team\": \"Munic"
+      },
+      "score": null,
+      "outcome": null
+     },
+     {
+      "fixture": "NK Celik Zenica v FK Sarajevo",
+      "league": "Premijer Liga",
+      "pick": "Asian Handicap Home (+0.5)",
+      "odds": 1.76,
+      "side": "Home",
+      "line": 0.5,
+      "plus": true,
+      "fav": "Away",
+      "on_underdog": true,
+      "p": 0.631,
+      "p_raw": 0.694,
+      "fair": 0.533,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5"
+      ],
+      "pivot": null,
+      "n_rungs": 7,
+      "n_strong_rungs": 2,
+      "strong_rungs": [
+       [
+        "Asian Handicap Home (+0.5)",
+        1.76,
+        0.099,
+        2
+       ],
+       [
+        "Asian Handicap Home (+1)",
+        1.36,
+        0.067,
+        2
+       ]
+      ],
+      "families": {
+       "Season": [
+        0.99,
+        0.92
+       ],
+       "Recent5": [
+        1.45,
+        1.02
+       ],
+       "Table": [
+        0.91,
+        1.0
+       ],
+       "Context": [
+        1.04,
+        0.87
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "3.70",
+        "draw": "3.20",
+        "away": "2.00"
+       },
+       "table": {
+        "home": 7,
+        "away": 3
+       },
+       "table_size": 10,
+       "pts_per_game": {
+        "home": 1.0,
+        "away": 1.62
+       },
+       "gd": {
+        "home": -1,
+        "away": 1
+       },
+       "last5": {
+        "home": "DWLDW",
+        "away": "WWLLW"
+       },
+       "goals": {
+        "home": [
+         1.375,
+         1.5
+        ],
+        "away": [
+         0.75,
+         0.625
+        ]
+       },
+       "xg": {
+        "home": 1.382,
+        "away": 0.985
+       },
+       "h2h": "{\"total\": 10, \"home_wins\": 6, \"away_wins\": 2, \"draws\": 2, \"matches\": [{\"date\": \"11/02/26\", \"uts\": 1770829200, \"home_team\": \"Zenica\", \"away_team\": \"Sarajevo\", \"home_goals\": 0, \"away_goals\": 1, \"winner\": \"away\"}, {\"date\": \"19/10/22\", \"uts\": 1666195200, \"home_team\": \"Zenica\", \"away_team\": \"Sarajevo\", \""
+      },
+      "score": "0-0",
+      "outcome": 1
+     },
+     {
+      "fixture": "FC Chertanovo Moscow v Baltika-Bfu Kaliningrad",
+      "league": "2. Liga, Division B, Group 2",
+      "pick": "Asian Handicap Home (-0.5)",
+      "odds": 1.99,
+      "side": "Home",
+      "line": -0.5,
+      "plus": false,
+      "fav": "Home",
+      "on_underdog": false,
+      "p": 0.584,
+      "p_raw": 0.626,
+      "fair": 0.457,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 2,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Home (-0.5)",
+        1.99,
+        0.127,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        2.09,
+        1.18
+       ],
+       "Recent5": [
+        3.23,
+        1.49
+       ],
+       "H2H": [
+        2.04,
+        1.11
+       ],
+       "Table": [
+        2.19,
+        1.09
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "2.00",
+        "draw": "3.75",
+        "away": "2.95"
+       },
+       "table": {
+        "home": 3,
+        "away": 5
+       },
+       "table_size": 14,
+       "pts_per_game": {
+        "home": 1.91,
+        "away": 1.61
+       },
+       "gd": {
+        "home": 23,
+        "away": 11
+       },
+       "last5": {
+        "home": "LWWWW",
+        "away": "LLLWD"
+       },
+       "goals": {
+        "home": [
+         1.957,
+         0.957
+        ],
+        "away": [
+         1.87,
+         1.391
+        ]
+       },
+       "xg": {
+        "home": 1.932,
+        "away": 1.3
+       },
+       "h2h": "{\"total\": 9, \"home_wins\": 1, \"away_wins\": 4, \"draws\": 4, \"matches\": [{\"date\": \"21/06/26\", \"uts\": 1782050400, \"home_team\": \"Baltika-2 Kaliningrad\", \"away_team\": \"Chertanovo Moscow\", \"home_goals\": 1, \"away_goals\": 3, \"winner\": \"away\"}, {\"date\": \"26/10/25\", \"uts\": 1761487200, \"home_team\": \"Chertanovo M"
+      },
+      "score": "1-0",
+      "outcome": 1
+     },
+     {
+      "fixture": "FC Prishtina v KF Dukagjini",
+      "league": "Superliga",
+      "pick": "Asian Handicap Home (-0.5)",
+      "odds": 1.82,
+      "side": "Home",
+      "line": -0.5,
+      "plus": false,
+      "fav": "Home",
+      "on_underdog": false,
+      "p": 0.62,
+      "p_raw": 0.678,
+      "fair": 0.504,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": "Away O/U Under 0.5",
+      "n_rungs": 2,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Home (-0.5)",
+        1.82,
+        0.116,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.82,
+        0.76
+       ],
+       "Recent5": [
+        1.99,
+        0.63
+       ],
+       "H2H": [
+        1.65,
+        0.66
+       ],
+       "Table": [
+        2.07,
+        0.53
+       ],
+       "Context": [
+        1.91,
+        0.72
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "1.83",
+        "draw": "3.40",
+        "away": "3.90"
+       },
+       "table": {
+        "home": 2,
+        "away": 4
+       },
+       "table_size": 10,
+       "pts_per_game": {
+        "home": 3.0,
+        "away": 1.71
+       },
+       "gd": {
+        "home": 14,
+        "away": 3
+       },
+       "last5": {
+        "home": "WWWWW",
+        "away": "LDWWD"
+       },
+       "goals": {
+        "home": [
+         3.0,
+         0.667
+        ],
+        "away": [
+         1.143,
+         0.714
+        ]
+       },
+       "xg": {
+        "home": 2.582,
+        "away": 0.692
+       },
+       "h2h": "{\"total\": 10, \"home_wins\": 4, \"away_wins\": 4, \"draws\": 2, \"matches\": [{\"date\": \"13/04/26\", \"uts\": 1776085200, \"home_team\": \"Prishtina\", \"away_team\": \"KF Dukagjini\", \"home_goals\": 1, \"away_goals\": 1, \"winner\": \"draw\"}, {\"date\": \"07/02/26\", \"uts\": 1770465600, \"home_team\": \"KF Dukagjini\", \"away_team\": "
+      },
+      "score": "0-0",
+      "outcome": 0
+     },
+     {
+      "fixture": "Club Aurora v CA Nacional Potosi",
+      "league": "Division Profesional",
+      "pick": "Asian Handicap Away (+0.5)",
+      "odds": 1.96,
+      "side": "Away",
+      "line": 0.5,
+      "plus": true,
+      "fav": "Home",
+      "on_underdog": true,
+      "p": 0.546,
+      "p_raw": 0.57,
+      "fair": 0.474,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 8,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+0.5)",
+        1.96,
+        0.072,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.68,
+        1.27
+       ],
+       "Recent5": [
+        1.7,
+        1.79
+       ],
+       "H2H": [
+        1.41,
+        1.48
+       ],
+       "Table": [
+        1.74,
+        1.22
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "1.79",
+        "draw": "3.75",
+        "away": "3.90"
+       },
+       "table": {
+        "home": 6,
+        "away": 8
+       },
+       "table_size": 16,
+       "pts_per_game": {
+        "home": 1.5,
+        "away": 1.35
+       },
+       "gd": {
+        "home": 4,
+        "away": 2
+       },
+       "last5": {
+        "home": "WDDWW",
+        "away": "WWDWL"
+       },
+       "goals": {
+        "home": [
+         1.55,
+         1.35
+        ],
+        "away": [
+         1.5,
+         1.4
+        ]
+       },
+       "xg": {
+        "home": 1.671,
+        "away": 1.276
+       },
+       "h2h": "{\"total\": 10, \"home_wins\": 5, \"away_wins\": 3, \"draws\": 2, \"matches\": [{\"date\": \"10/07/26\", \"uts\": 1783641600, \"home_team\": \"Nacional Potosi\", \"away_team\": \"Aurora\", \"home_goals\": 2, \"away_goals\": 0, \"winner\": \"home\"}, {\"date\": \"27/09/25\", \"uts\": 1759008600, \"home_team\": \"Aurora\", \"away_team\": \"Nacio"
+      },
+      "score": null,
+      "outcome": null
+     },
+     {
+      "fixture": "FC Differdange 03 v Residence Walferdange",
+      "league": "Division Nationale",
+      "pick": "Asian Handicap Away (+2.5)",
+      "odds": 1.57,
+      "side": "Away",
+      "line": 2.5,
+      "plus": true,
+      "fav": "Home",
+      "on_underdog": true,
+      "p": 0.738,
+      "p_raw": 0.828,
+      "fair": 0.601,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5"
+      ],
+      "pivot": null,
+      "n_rungs": 7,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+2.5)",
+        1.57,
+        0.137,
+        2
+       ]
+      ],
+      "families": {
+       "Season": [
+        2.0,
+        0.99
+       ],
+       "Recent5": [
+        1.73,
+        0.99
+       ],
+       "Table": [
+        2.1,
+        0.9
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "1.18",
+        "draw": "7.00",
+        "away": "11.50"
+       },
+       "table": {
+        "home": 2,
+        "away": 8
+       },
+       "table_size": 16,
+       "pts_per_game": {
+        "home": 2.62,
+        "away": 1.88
+       },
+       "gd": {
+        "home": 14,
+        "away": 6
+       },
+       "last5": {
+        "home": "WWWWW",
+        "away": "WWLWL"
+       },
+       "goals": {
+        "home": [
+         2.375,
+         0.625
+        ],
+        "away": [
+         2.0,
+         1.25
+        ]
+       },
+       "xg": {
+        "home": 2.191,
+        "away": 1.215
+       },
+       "h2h": null
+      },
+      "score": "6-0",
+      "outcome": 0
+     },
+     {
+      "fixture": "Safa v Turan Tovuz",
+      "league": "Premier League",
+      "pick": "Asian Handicap Home (+1)",
+      "odds": 1.99,
+      "side": "Home",
+      "line": 1.0,
+      "plus": true,
+      "fav": "Away",
+      "on_underdog": true,
+      "p": 0.612,
+      "p_raw": 0.666,
+      "fair": 0.467,
+      "push": 0.276,
+      "green": [
+       "SeasonTable",
+       "Recent5"
+      ],
+      "pivot": null,
+      "n_rungs": 7,
+      "n_strong_rungs": 2,
+      "strong_rungs": [
+       [
+        "Asian Handicap Home (+1)",
+        1.99,
+        0.145,
+        2
+       ],
+       [
+        "Asian Handicap Home (+1.5)",
+        1.57,
+        0.079,
+        2
+       ]
+      ],
+      "families": {
+       "Season": [
+        0.57,
+        1.25
+       ],
+       "Recent5": [
+        0.71,
+        1.31
+       ],
+       "Table": [
+        0.56,
+        1.26
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "6.30",
+        "draw": "4.25",
+        "away": "1.46"
+       },
+       "table": {
+        "home": 11,
+        "away": 4
+       },
+       "table_size": 12,
+       "pts_per_game": {
+        "home": 0.5,
+        "away": 1.83
+       },
+       "gd": {
+        "home": -9,
+        "away": 2
+       },
+       "last5": {
+        "home": "LLLLW",
+        "away": "LWDWL"
+       },
+       "goals": {
+        "home": [
+         0.333,
+         1.833
+        ],
+        "away": [
+         1.0,
+         0.667
+        ]
+       },
+       "xg": {
+        "home": 0.577,
+        "away": 1.387
+       },
+       "h2h": null
+      },
+      "score": "0-1",
+      "outcome": "push"
+     },
+     {
+      "fixture": "Skala IF v NSI Runavik",
+      "league": "Premier League",
+      "pick": "Asian Handicap Home (+0.5)",
+      "odds": 2.45,
+      "side": "Home",
+      "line": 0.5,
+      "plus": true,
+      "fav": "Away",
+      "on_underdog": true,
+      "p": 0.513,
+      "p_raw": 0.52,
+      "fair": 0.373,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 7,
+      "n_strong_rungs": 3,
+      "strong_rungs": [
+       [
+        "Asian Handicap Home (+0.5)",
+        2.45,
+        0.14,
+        3
+       ],
+       [
+        "Asian Handicap Home (+1)",
+        1.95,
+        0.133,
+        3
+       ],
+       [
+        "Asian Handicap Home (+1.5)",
+        1.6,
+        0.075,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.04,
+        1.91
+       ],
+       "Recent5": [
+        1.67,
+        1.67
+       ],
+       "H2H": [
+        1.26,
+        1.63
+       ],
+       "Table": [
+        1.3,
+        1.67
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "5.30",
+        "draw": "4.40",
+        "away": "1.51"
+       },
+       "table": {
+        "home": 8,
+        "away": 1
+       },
+       "table_size": 10,
+       "pts_per_game": {
+        "home": 1.0,
+        "away": 2.09
+       },
+       "gd": {
+        "home": -12,
+        "away": 21
+       },
+       "last5": {
+        "home": "DDDWW",
+        "away": "WDWDW"
+       },
+       "goals": {
+        "home": [
+         1.087,
+         1.609
+        ],
+        "away": [
+         2.043,
+         1.13
+        ]
+       },
+       "xg": {
+        "home": 1.081,
+        "away": 1.781
+       },
+       "h2h": "{\"total\": 10, \"home_wins\": 4, \"away_wins\": 3, \"draws\": 3, \"matches\": [{\"date\": \"10/08/26\", \"uts\": 1786384800, \"home_team\": \"Runavik\", \"away_team\": \"Skala\", \"home_goals\": 4, \"away_goals\": 0, \"winner\": \"home\"}, {\"date\": \"26/04/26\", \"uts\": 1777212000, \"home_team\": \"Skala\", \"away_team\": \"Runavik\", \"home"
+      },
+      "score": "1-2",
+      "outcome": 0
+     },
+     {
+      "fixture": "Tofta Itrottarfelag B68 v Vikingur Gota",
+      "league": "Premier League",
+      "pick": "Asian Handicap Home (+1.5)",
+      "odds": 1.68,
+      "side": "Home",
+      "line": 1.5,
+      "plus": true,
+      "fav": "Away",
+      "on_underdog": true,
+      "p": 0.666,
+      "p_raw": 0.741,
+      "fair": 0.56,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5",
+       "H2H"
+      ],
+      "pivot": null,
+      "n_rungs": 9,
+      "n_strong_rungs": 2,
+      "strong_rungs": [
+       [
+        "Asian Handicap Home (+1.5)",
+        1.68,
+        0.107,
+        3
+       ],
+       [
+        "Asian Handicap Home (+2)",
+        1.36,
+        0.076,
+        3
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.04,
+        1.74
+       ],
+       "Recent5": [
+        1.11,
+        1.42
+       ],
+       "H2H": [
+        0.94,
+        1.78
+       ],
+       "Table": [
+        1.22,
+        1.57
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "6.40",
+        "draw": "4.60",
+        "away": "1.42"
+       },
+       "table": {
+        "home": 10,
+        "away": 4
+       },
+       "table_size": 10,
+       "pts_per_game": {
+        "home": 0.74,
+        "away": 1.52
+       },
+       "gd": {
+        "home": -22,
+        "away": 7
+       },
+       "last5": {
+        "home": "LDDLL",
+        "away": "DDWLD"
+       },
+       "goals": {
+        "home": [
+         1.043,
+         2.0
+        ],
+        "away": [
+         1.478,
+         1.174
+        ]
+       },
+       "xg": {
+        "home": 1.123,
+        "away": 1.59
+       },
+       "h2h": "{\"total\": 10, \"home_wins\": 5, \"away_wins\": 3, \"draws\": 2, \"matches\": [{\"date\": \"09/08/26\", \"uts\": 1786284000, \"home_team\": \"Vikingur\", \"away_team\": \"B68 Toftir\", \"home_goals\": 2, \"away_goals\": 1, \"winner\": \"home\"}, {\"date\": \"26/04/26\", \"uts\": 1777212000, \"home_team\": \"Vikingur\", \"away_team\": \"B68 To"
+      },
+      "score": "1-2",
+      "outcome": 1
+     },
+     {
+      "fixture": "1\u00ba de Maio de Benguela v FC Bravos do Maquis",
+      "league": "Girabola",
+      "pick": "Asian Handicap Away (+0.5)",
+      "odds": 1.55,
+      "side": "Away",
+      "line": 0.5,
+      "plus": true,
+      "fav": "Home",
+      "on_underdog": true,
+      "p": 0.689,
+      "p_raw": 0.77,
+      "fair": 0.6,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5"
+      ],
+      "pivot": null,
+      "n_rungs": 2,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Away (+0.5)",
+        1.55,
+        0.089,
+        2
+       ]
+      ],
+      "families": {
+       "Season": [
+        0.86,
+        1.06
+       ],
+       "Recent5": [
+        0.75,
+        1.1
+       ],
+       "Table": [
+        0.66,
+        1.24
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "2.30",
+        "draw": "2.95",
+        "away": "3.10"
+       },
+       "table": {
+        "home": 7,
+        "away": 3
+       },
+       "table_size": 16,
+       "pts_per_game": {
+        "home": 1.4,
+        "away": 2.4
+       },
+       "gd": {
+        "home": 1,
+        "away": 5
+       },
+       "last5": {
+        "home": "WLWLD",
+        "away": "WWLWW"
+       },
+       "goals": {
+        "home": [
+         1.2,
+         1.0
+        ],
+        "away": [
+         1.4,
+         0.4
+        ]
+       },
+       "xg": {
+        "home": 0.98,
+        "away": 1.233
+       },
+       "h2h": "{\"total\": 3, \"home_wins\": 2, \"away_wins\": 1, \"draws\": 0, \"matches\": [{\"date\": \"01/03/26\", \"uts\": 1772375400, \"home_team\": \"1\\u00ba de Maio de Benguela\", \"away_team\": \"Bravos\", \"home_goals\": 0, \"away_goals\": 1, \"winner\": \"away\"}, {\"date\": \"20/09/25\", \"uts\": 1758376800, \"home_team\": \"Bravos\", \"away_te"
+      },
+      "score": "2-2",
+      "outcome": 1
+     },
+     {
+      "fixture": "FC Rio de Janeiro RJ v Campos AA RJ",
+      "league": "Carioca, Serie B2",
+      "pick": "Asian Handicap Home (-0.5)",
+      "odds": 2.25,
+      "side": "Home",
+      "line": -0.5,
+      "plus": false,
+      "fav": "Home",
+      "on_underdog": false,
+      "p": 0.51,
+      "p_raw": 0.515,
+      "fair": 0.398,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5"
+      ],
+      "pivot": null,
+      "n_rungs": 2,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Home (-0.5)",
+        2.25,
+        0.112,
+        2
+       ]
+      ],
+      "families": {
+       "Season": [
+        1.82,
+        1.1
+       ],
+       "Recent5": [
+        1.74,
+        1.09
+       ],
+       "Table": [
+        1.71,
+        1.2
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "2.30",
+        "draw": "3.40",
+        "away": "2.65"
+       },
+       "table": {
+        "home": 7,
+        "away": 9
+       },
+       "table_size": 12,
+       "pts_per_game": {
+        "home": 1.43,
+        "away": 1.29
+       },
+       "gd": {
+        "home": 4,
+        "away": 0
+       },
+       "last5": {
+        "home": "WWLLL",
+        "away": "WDLLD"
+       },
+       "goals": {
+        "home": [
+         1.571,
+         1.0
+        ],
+        "away": [
+         1.571,
+         1.571
+        ]
+       },
+       "xg": {
+        "home": 1.802,
+        "away": 1.171
+       },
+       "h2h": null
+      },
+      "score": "0-1",
+      "outcome": 0
+     },
+     {
+      "fixture": "Atletico San Luis v Santos Laguna U21",
+      "league": "U21 Liga MX",
+      "pick": "Asian Handicap Home (-0.5)",
+      "odds": 2.25,
+      "side": "Home",
+      "line": -0.5,
+      "plus": false,
+      "fav": "Home",
+      "on_underdog": false,
+      "p": 0.517,
+      "p_raw": 0.525,
+      "fair": 0.389,
+      "push": 0.0,
+      "green": [
+       "SeasonTable",
+       "Recent5"
+      ],
+      "pivot": null,
+      "n_rungs": 2,
+      "n_strong_rungs": 1,
+      "strong_rungs": [
+       [
+        "Asian Handicap Home (-0.5)",
+        2.25,
+        0.128,
+        2
+       ]
+      ],
+      "families": {
+       "Season": [
+        4.89,
+        4.06
+       ],
+       "Recent5": [
+        2.77,
+        2.05
+       ],
+       "Table": [
+        4.72,
+        4.23
+       ]
+      },
+      "data": {
+       "odds_1x2": {
+        "home": "2.30",
+        "draw": "3.20",
+        "away": "2.60"
+       },
+       "table": {
+        "home": 12,
+        "away": 8
+       },
+       "table_size": 18,
+       "pts_per_game": {
+        "home": 1.3,
+        "away": 1.5
+       },
+       "gd": {
+        "home": -1,
+        "away": 1
+       },
+       "last5": {
+        "home": "WWLLL",
+        "away": "WLLLW"
+       },
+       "goals": {
+        "home": [
+         4.2,
+         4.3
+        ],
+        "away": [
+         3.3,
+         3.2
+        ]
+       },
+       "xg": {
+        "home": 3.236,
+        "away": 2.903
+       },
+       "h2h": "{\"total\": 2, \"home_wins\": 2, \"away_wins\": 0, \"draws\": 0, \"matches\": [{\"date\": \"22/04/26\", \"uts\": 1776870000, \"home_team\": \"Atletico San Luis\", \"away_team\": \"Santos Laguna\", \"home_goals\": 3, \"away_goals\": 2, \"winner\": \"home\"}, {\"date\": \"21/09/25\", \"uts\": 1758474000, \"home_team\": \"Santos Laguna\", \"awa"
+      },
+      "score": "2-2",
+      "outcome": 0
+     }
+    ],
+    "ah_summary": {
+     "n": 36,
+     "plus_lines": 30,
+     "on_underdog": 30,
+     "settled": 26,
+     "hits": 12,
+     "pushes": 4
+    },
+    "ah_candidates": {
+     "minus": {
+      "n": 489,
+      "p_raw_minus_fair": -0.043213725958038816,
+      "p_minus_fair": -0.013391820910768439,
+      "green3": 0.07157464212678936,
+      "strong": 9,
+      "settled": 399,
+      "hit": 0.48621553884711777,
+      "fair_dec": 0.4469059947168508,
+      "mean_fair": 0.44764680396626866
+     },
+     "zero": {
+      "n": 178,
+      "p_raw_minus_fair": -0.009042604978544973,
+      "p_minus_fair": -0.013817956450930239,
+      "green3": 0.0898876404494382,
+      "strong": 3,
+      "settled": 121,
+      "hit": 0.5371900826446281,
+      "fair_dec": 0.5220857561413779,
+      "mean_fair": 0.5246153853076765
+     },
+     "plus": {
+      "n": 625,
+      "p_raw_minus_fair": 0.03640483273013043,
+      "p_minus_fair": -0.0034647551613617347,
+      "green3": 0.1088,
+      "strong": 59,
+      "settled": 507,
+      "hit": 0.5522682445759369,
+      "fair_dec": 0.5961061282265527,
+      "mean_fair": 0.5957538701261619
+     }
+    },
+    "over15": {
+     "scored": 140,
+     "selectable": 140,
+     "strong": 1,
+     "picked": 1,
+     "fail_first": {
+      "FLAGS": 135,
+      "EV": 4,
+      "PICKED": 1
+     },
+     "odds_window_missing": 0,
+     "goal_rich_fixtures_analysed": 72,
+     "goal_rich_with_o15_candidate": 9,
+     "goal_rich_fail_first": {
+      "FLAGS": 9
+     },
+     "settled_hit": [
+      90,
+      123,
+      0.7026422764227642
+     ],
+     "mean_p_minus_fair": -0.07102857142857143,
+     "mean_p_raw_minus_fair": -0.01876428571428571,
+     "odds": {
+      "min": 1.25,
+      "median": 1.34,
+      "max": 1.73
+     }
+    },
+    "over15_detail": [
+     {
+      "fixture": "Cagliari v Juventus",
+      "goal_rich": false,
+      "odds": 1.32,
+      "fair": 0.736,
+      "p_raw": 0.625,
+      "p": 0.586,
+      "edge": -0.15,
+      "green": 0,
+      "opp": 4,
+      "why": [
+       "FLAGS(0g/4opp of 4)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Rio Ave FC v Nacional da Madeira",
+      "goal_rich": true,
+      "odds": 1.31,
+      "fair": 0.743,
+      "p_raw": 0.78,
+      "p": 0.703,
+      "edge": -0.039,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "FC Arouca v Estrela Amadora",
+      "goal_rich": true,
+      "odds": 1.28,
+      "fair": 0.762,
+      "p_raw": 0.827,
+      "p": 0.744,
+      "edge": -0.019,
+      "green": 0,
+      "opp": 1,
+      "why": [
+       "FLAGS(0g/1opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Almeria v Leganes",
+      "goal_rich": false,
+      "odds": 1.25,
+      "fair": 0.772,
+      "p_raw": 0.774,
+      "p": 0.698,
+      "edge": -0.073,
+      "green": 0,
+      "opp": 4,
+      "why": [
+       "FLAGS(0g/4opp of 4)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Mallorca v Las Palmas",
+      "goal_rich": false,
+      "odds": 1.26,
+      "fair": 0.763,
+      "p_raw": 0.625,
+      "p": 0.586,
+      "edge": -0.177,
+      "green": 0,
+      "opp": 4,
+      "why": [
+       "FLAGS(0g/4opp of 4)",
+       "EDGE",
+       "VETO",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Cadiz v Sporting Gijon",
+      "goal_rich": false,
+      "odds": 1.4,
+      "fair": 0.685,
+      "p_raw": 0.766,
+      "p": 0.692,
+      "edge": 0.007,
+      "green": 3,
+      "opp": 1,
+      "why": [
+       "FLAGS(3g/1opp of 4)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Calcio Padova v Carrarese Calcio",
+      "goal_rich": false,
+      "odds": 1.26,
+      "fair": 0.762,
+      "p_raw": 0.519,
+      "p": 0.513,
+      "edge": -0.249,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "VETO",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Modena FC v Hellas Verona",
+      "goal_rich": false,
+      "odds": 1.29,
+      "fair": 0.745,
+      "p_raw": 0.808,
+      "p": 0.728,
+      "edge": -0.017,
+      "green": 0,
+      "opp": 1,
+      "why": [
+       "FLAGS(0g/1opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Atletico Mineiro MG v Santos FC SP",
+      "goal_rich": false,
+      "odds": 1.25,
+      "fair": 0.768,
+      "p_raw": 0.847,
+      "p": 0.763,
+      "edge": -0.005,
+      "green": 1,
+      "opp": 2,
+      "why": [
+       "FLAGS(1g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Gremio FB Porto Alegrense RS v SC Internacional RS",
+      "goal_rich": false,
+      "odds": 1.41,
+      "fair": 0.679,
+      "p_raw": 0.695,
+      "p": 0.637,
+      "edge": -0.043,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "SE Palmeiras SP v SC Corinthians SP",
+      "goal_rich": false,
+      "odds": 1.33,
+      "fair": 0.722,
+      "p_raw": 0.663,
+      "p": 0.614,
+      "edge": -0.108,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "FK Rubin Kazan v FK Dinamo Moscow",
+      "goal_rich": false,
+      "odds": 1.34,
+      "fair": 0.717,
+      "p_raw": 0.776,
+      "p": 0.7,
+      "edge": -0.017,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Abia Warriors FC v Rivers United FC",
+      "goal_rich": false,
+      "odds": 1.51,
+      "fair": 0.621,
+      "p_raw": 0.685,
+      "p": 0.629,
+      "edge": 0.009,
+      "green": 1,
+      "opp": 1,
+      "why": [
+       "FLAGS(1g/1opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Barau FC v Enugu Rangers International FC",
+      "goal_rich": false,
+      "odds": 1.49,
+      "fair": 0.63,
+      "p_raw": 0.743,
+      "p": 0.674,
+      "edge": 0.044,
+      "green": 2,
+      "opp": 0,
+      "why": [
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Plateau United v Kano Pillars FC",
+      "goal_rich": false,
+      "odds": 1.44,
+      "fair": 0.654,
+      "p_raw": 0.619,
+      "p": 0.582,
+      "edge": -0.071,
+      "green": 1,
+      "opp": 2,
+      "why": [
+       "FLAGS(1g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Sporting Lagos FC v Bendel Insurance FC",
+      "goal_rich": false,
+      "odds": 1.43,
+      "fair": 0.66,
+      "p_raw": 0.78,
+      "p": 0.704,
+      "edge": 0.044,
+      "green": 2,
+      "opp": 0,
+      "why": [
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Academia Anzoategui FC v Carabobo FC",
+      "goal_rich": false,
+      "odds": 1.26,
+      "fair": 0.753,
+      "p_raw": 0.733,
+      "p": 0.666,
+      "edge": -0.087,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Trujillanos FC v Academia Puerto Cabello",
+      "goal_rich": false,
+      "odds": 1.31,
+      "fair": 0.72,
+      "p_raw": 0.742,
+      "p": 0.673,
+      "edge": -0.047,
+      "green": 1,
+      "opp": 2,
+      "why": [
+       "FLAGS(1g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Monagas SC v Estudiantes de Merida",
+      "goal_rich": false,
+      "odds": 1.27,
+      "fair": 0.75,
+      "p_raw": 0.725,
+      "p": 0.66,
+      "edge": -0.09,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": null
+     },
+     {
+      "fixture": "CA San Lorenzo de Almagro v Deportivo Riestra AFBC",
+      "goal_rich": false,
+      "odds": 1.66,
+      "fair": 0.574,
+      "p_raw": 0.552,
+      "p": 0.536,
+      "edge": -0.038,
+      "green": 2,
+      "opp": 1,
+      "why": [
+       "FLAGS(2g/1opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "EC Juventude RS v Sao Bernardo FC",
+      "goal_rich": false,
+      "odds": 1.38,
+      "fair": 0.696,
+      "p_raw": 0.584,
+      "p": 0.557,
+      "edge": -0.138,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "AC Goianiense GO v SC Recife PE",
+      "goal_rich": false,
+      "odds": 1.29,
+      "fair": 0.745,
+      "p_raw": 0.719,
+      "p": 0.655,
+      "edge": -0.089,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Nautico PE v Vila Nova FC GO",
+      "goal_rich": false,
+      "odds": 1.36,
+      "fair": 0.706,
+      "p_raw": 0.681,
+      "p": 0.626,
+      "edge": -0.08,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Cuiaba EC MT v Avai FC SC",
+      "goal_rich": false,
+      "odds": 1.4,
+      "fair": 0.685,
+      "p_raw": 0.665,
+      "p": 0.615,
+      "edge": -0.07,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": null
+     },
+     {
+      "fixture": "Operario Ferroviario EC PR v Goias EC GO",
+      "goal_rich": false,
+      "odds": 1.34,
+      "fair": 0.717,
+      "p_raw": 0.764,
+      "p": 0.69,
+      "edge": -0.026,
+      "green": 1,
+      "opp": 2,
+      "why": [
+       "FLAGS(1g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": null
+     },
+     {
+      "fixture": "NK Slaven Belupo v HNK Rijeka",
+      "goal_rich": true,
+      "odds": 1.25,
+      "fair": 0.772,
+      "p_raw": 0.789,
+      "p": 0.711,
+      "edge": -0.061,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Jaguares de Cordoba v CD Tolima",
+      "goal_rich": false,
+      "odds": 1.29,
+      "fair": 0.745,
+      "p_raw": 0.705,
+      "p": 0.645,
+      "edge": -0.1,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Boyaca Chico FC v Cucuta Deportivo FC",
+      "goal_rich": false,
+      "odds": 1.39,
+      "fair": 0.69,
+      "p_raw": 0.777,
+      "p": 0.701,
+      "edge": 0.011,
+      "green": 1,
+      "opp": 0,
+      "why": [
+       "FLAGS(1g/0opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": null
+     },
+     {
+      "fixture": "El Qanah FC v Al Masry Club",
+      "goal_rich": false,
+      "odds": 1.45,
+      "fair": 0.66,
+      "p_raw": 0.691,
+      "p": 0.634,
+      "edge": -0.026,
+      "green": 0,
+      "opp": 1,
+      "why": [
+       "FLAGS(0g/1opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Zamalek SC v AL Ahly SC (EGY)",
+      "goal_rich": false,
+      "odds": 1.35,
+      "fair": 0.709,
+      "p_raw": 0.723,
+      "p": 0.658,
+      "edge": -0.051,
+      "green": 1,
+      "opp": 2,
+      "why": [
+       "FLAGS(1g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Coquimbo Unido v Colo-Colo",
+      "goal_rich": false,
+      "odds": 1.26,
+      "fair": 0.765,
+      "p_raw": 0.66,
+      "p": 0.611,
+      "edge": -0.154,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "VETO",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Deportes Concepcion v Deportes Union La Calera",
+      "goal_rich": false,
+      "odds": 1.38,
+      "fair": 0.693,
+      "p_raw": 0.685,
+      "p": 0.63,
+      "edge": -0.063,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Al-Fayha FC v Al-Riyadh SC",
+      "goal_rich": false,
+      "odds": 1.29,
+      "fair": 0.745,
+      "p_raw": 0.792,
+      "p": 0.714,
+      "edge": -0.031,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "AE Kifisia FC v Panaitolikos Agrinio",
+      "goal_rich": false,
+      "odds": 1.36,
+      "fair": 0.706,
+      "p_raw": 0.688,
+      "p": 0.632,
+      "edge": -0.075,
+      "green": 1,
+      "opp": 2,
+      "why": [
+       "FLAGS(1g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "POT Iraklis v APO Levadiakos FC",
+      "goal_rich": false,
+      "odds": 1.42,
+      "fair": 0.674,
+      "p_raw": 0.571,
+      "p": 0.548,
+      "edge": -0.125,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Aris Thessaloniki v Volos NPS",
+      "goal_rich": false,
+      "odds": 1.26,
+      "fair": 0.763,
+      "p_raw": 0.749,
+      "p": 0.678,
+      "edge": -0.085,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Olympiacos v Panathinaikos",
+      "goal_rich": false,
+      "odds": 1.37,
+      "fair": 0.698,
+      "p_raw": 0.618,
+      "p": 0.582,
+      "edge": -0.117,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "FC Farul Constanta v FC Petrolul Ploiesti",
+      "goal_rich": false,
+      "odds": 1.25,
+      "fair": 0.768,
+      "p_raw": 0.704,
+      "p": 0.644,
+      "edge": -0.125,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "CA Linqueno v Douglas Haig",
+      "goal_rich": false,
+      "odds": 1.59,
+      "fair": 0.597,
+      "p_raw": 0.564,
+      "p": 0.544,
+      "edge": -0.053,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Gimnasia y Esgrima de Concepcion del Uruguay v CA 9 de Julio Rafaela",
+      "goal_rich": false,
+      "odds": 1.5,
+      "fair": 0.633,
+      "p_raw": 0.587,
+      "p": 0.56,
+      "edge": -0.074,
+      "green": 1,
+      "opp": 2,
+      "why": [
+       "FLAGS(1g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Sportivo Las Parejas v CAS Defensores de Belgrano",
+      "goal_rich": false,
+      "odds": 1.51,
+      "fair": 0.627,
+      "p_raw": 0.539,
+      "p": 0.527,
+      "edge": -0.1,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "PFC Cherno More Varna v PFC Levski Sofia",
+      "goal_rich": false,
+      "odds": 1.41,
+      "fair": 0.679,
+      "p_raw": 0.697,
+      "p": 0.639,
+      "edge": -0.04,
+      "green": 1,
+      "opp": 2,
+      "why": [
+       "FLAGS(1g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "FC CSKA 1948 v PFC CSKA Sofia",
+      "goal_rich": false,
+      "odds": 1.3,
+      "fair": 0.738,
+      "p_raw": 0.742,
+      "p": 0.673,
+      "edge": -0.065,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "AC Trento v US Folgore Caratese",
+      "goal_rich": false,
+      "odds": 1.33,
+      "fair": 0.72,
+      "p_raw": 0.666,
+      "p": 0.615,
+      "edge": -0.104,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Calcio Lecco 1912 v Alcione Milano",
+      "goal_rich": false,
+      "odds": 1.3,
+      "fair": 0.733,
+      "p_raw": 0.699,
+      "p": 0.64,
+      "edge": -0.093,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Treviso FBC 1993 v ACD Ospitaletto",
+      "goal_rich": false,
+      "odds": 1.39,
+      "fair": 0.684,
+      "p_raw": 0.576,
+      "p": 0.552,
+      "edge": -0.132,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Envigado FC v Internacional de Palmira",
+      "goal_rich": false,
+      "odds": 1.48,
+      "fair": 0.638,
+      "p_raw": 0.591,
+      "p": 0.562,
+      "edge": -0.076,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Barranquilla FC v Deportes Quindio",
+      "goal_rich": false,
+      "odds": 1.31,
+      "fair": 0.728,
+      "p_raw": 0.677,
+      "p": 0.624,
+      "edge": -0.104,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": null
+     },
+     {
+      "fixture": "Union Magdalena v Itagui Leones FC",
+      "goal_rich": false,
+      "odds": 1.3,
+      "fair": 0.734,
+      "p_raw": 0.722,
+      "p": 0.658,
+      "edge": -0.077,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": null
+     },
+     {
+      "fixture": "Gefle IF v Piteaa IF",
+      "goal_rich": true,
+      "odds": 1.25,
+      "fair": 0.765,
+      "p_raw": 0.726,
+      "p": 0.661,
+      "edge": -0.104,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Sport Boys Association v Alianza Atletico",
+      "goal_rich": false,
+      "odds": 1.3,
+      "fair": 0.738,
+      "p_raw": 0.721,
+      "p": 0.657,
+      "edge": -0.081,
+      "green": 1,
+      "opp": 2,
+      "why": [
+       "FLAGS(1g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Cusco FC v Alianza Lima",
+      "goal_rich": false,
+      "odds": 1.37,
+      "fair": 0.698,
+      "p_raw": 0.69,
+      "p": 0.633,
+      "edge": -0.065,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": null
+     },
+     {
+      "fixture": "CD Antofagasta v San Marcos de Arica",
+      "goal_rich": false,
+      "odds": 1.31,
+      "fair": 0.728,
+      "p_raw": 0.76,
+      "p": 0.687,
+      "edge": -0.041,
+      "green": 1,
+      "opp": 1,
+      "why": [
+       "FLAGS(1g/1opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Deportes Copiapo v CD Cobreloa Calama",
+      "goal_rich": false,
+      "odds": 1.25,
+      "fair": 0.767,
+      "p_raw": 0.745,
+      "p": 0.675,
+      "edge": -0.091,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Argentino de Merlo v CS Italiano",
+      "goal_rich": false,
+      "odds": 1.43,
+      "fair": 0.664,
+      "p_raw": 0.56,
+      "p": 0.541,
+      "edge": -0.124,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "CA Juventud de Las Piedras v Racing Club Montevideo",
+      "goal_rich": false,
+      "odds": 1.35,
+      "fair": 0.714,
+      "p_raw": 0.629,
+      "p": 0.589,
+      "edge": -0.125,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Cerro Largo FC v Albion FC",
+      "goal_rich": false,
+      "odds": 1.39,
+      "fair": 0.69,
+      "p_raw": 0.663,
+      "p": 0.613,
+      "edge": -0.077,
+      "green": 1,
+      "opp": 2,
+      "why": [
+       "FLAGS(1g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Central Espanol FC v Club Nacional de Football",
+      "goal_rich": false,
+      "odds": 1.28,
+      "fair": 0.752,
+      "p_raw": 0.745,
+      "p": 0.675,
+      "edge": -0.076,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": null
+     },
+     {
+      "fixture": "CD Badajoz v Marbella FC",
+      "goal_rich": false,
+      "odds": 1.3,
+      "fair": 0.729,
+      "p_raw": 0.678,
+      "p": 0.624,
+      "edge": -0.105,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "CD Ciudad de Lucena v CD Don Benito",
+      "goal_rich": false,
+      "odds": 1.35,
+      "fair": 0.699,
+      "p_raw": 0.638,
+      "p": 0.595,
+      "edge": -0.104,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Atletico Sanluqueno v RC Recreativo de Huelva",
+      "goal_rich": false,
+      "odds": 1.37,
+      "fair": 0.69,
+      "p_raw": 0.686,
+      "p": 0.63,
+      "edge": -0.06,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "CP Mijas-Las Lagunas v Sevilla Atletico",
+      "goal_rich": false,
+      "odds": 1.32,
+      "fair": 0.718,
+      "p_raw": 0.866,
+      "p": 0.782,
+      "edge": 0.064,
+      "green": 2,
+      "opp": 0,
+      "why": [
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "CD Estepona v Club Atletico Central",
+      "goal_rich": false,
+      "odds": 1.31,
+      "fair": 0.722,
+      "p_raw": 0.818,
+      "p": 0.736,
+      "edge": 0.013,
+      "green": 1,
+      "opp": 0,
+      "why": [
+       "FLAGS(1g/0opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "FK Zemun v FK Zeleznicar Pancevo",
+      "goal_rich": false,
+      "odds": 1.26,
+      "fair": 0.763,
+      "p_raw": 0.728,
+      "p": 0.662,
+      "edge": -0.102,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Bursaspor v Mardin 1969 Spor",
+      "goal_rich": false,
+      "odds": 1.28,
+      "fair": 0.752,
+      "p_raw": 0.73,
+      "p": 0.663,
+      "edge": -0.089,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "UD Leiria v Academica de Coimbra",
+      "goal_rich": false,
+      "odds": 1.27,
+      "fair": 0.755,
+      "p_raw": 0.8,
+      "p": 0.72,
+      "edge": -0.035,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "CD Universidad Catolica del Ecuador v CSD Macara",
+      "goal_rich": false,
+      "odds": 1.28,
+      "fair": 0.748,
+      "p_raw": 0.759,
+      "p": 0.686,
+      "edge": -0.062,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Orense SC v CD Cuenca",
+      "goal_rich": false,
+      "odds": 1.35,
+      "fair": 0.701,
+      "p_raw": 0.732,
+      "p": 0.665,
+      "edge": -0.036,
+      "green": 1,
+      "opp": 2,
+      "why": [
+       "FLAGS(1g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "LDU Quito v Barcelona SC",
+      "goal_rich": false,
+      "odds": 1.29,
+      "fair": 0.737,
+      "p_raw": 0.682,
+      "p": 0.628,
+      "edge": -0.11,
+      "green": 1,
+      "opp": 2,
+      "why": [
+       "FLAGS(1g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": null
+     },
+     {
+      "fixture": "Pontevedra CF v Merida AD",
+      "goal_rich": true,
+      "odds": 1.34,
+      "fair": 0.706,
+      "p_raw": 0.795,
+      "p": 0.716,
+      "edge": 0.009,
+      "green": 1,
+      "opp": 1,
+      "why": [
+       "FLAGS(1g/1opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "SD Ponferradina v Real Aviles CF",
+      "goal_rich": true,
+      "odds": 1.36,
+      "fair": 0.698,
+      "p_raw": 0.636,
+      "p": 0.594,
+      "edge": -0.104,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Deportivo Madryn v CA Chaco For Ever",
+      "goal_rich": false,
+      "odds": 1.44,
+      "fair": 0.659,
+      "p_raw": 0.612,
+      "p": 0.577,
+      "edge": -0.082,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "CA Defensores de Belgrano v CA Acassuso",
+      "goal_rich": false,
+      "odds": 1.48,
+      "fair": 0.642,
+      "p_raw": 0.474,
+      "p": 0.482,
+      "edge": -0.16,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "VETO",
+       "P",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "CA Estudiantes v Deportivo Moron",
+      "goal_rich": false,
+      "odds": 1.73,
+      "fair": 0.545,
+      "p_raw": 0.639,
+      "p": 0.596,
+      "edge": 0.051,
+      "green": 2,
+      "opp": 0,
+      "why": [
+       "FLAGS(2g/0opp of 3)",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Club Almirante Brown v CA San Miguel",
+      "goal_rich": false,
+      "odds": 1.69,
+      "fair": 0.558,
+      "p_raw": 0.484,
+      "p": 0.489,
+      "edge": -0.069,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "P",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Mitre Santiago del Estero v Colon de Santa Fe",
+      "goal_rich": false,
+      "odds": 1.61,
+      "fair": 0.583,
+      "p_raw": 0.541,
+      "p": 0.528,
+      "edge": -0.055,
+      "green": 0,
+      "opp": 1,
+      "why": [
+       "FLAGS(0g/1opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "CA Central Norte Salta v Ferro Carril Oeste",
+      "goal_rich": false,
+      "odds": 1.65,
+      "fair": 0.57,
+      "p_raw": 0.343,
+      "p": 0.391,
+      "edge": -0.179,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "VETO",
+       "P",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Club Ciudad de Bolivar v CA San Telmo",
+      "goal_rich": false,
+      "odds": 1.52,
+      "fair": 0.621,
+      "p_raw": 0.505,
+      "p": 0.503,
+      "edge": -0.118,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": null
+     },
+     {
+      "fixture": "FK Vozdovac Belgrade v OFK Vrsac",
+      "goal_rich": false,
+      "odds": 1.38,
+      "fair": 0.686,
+      "p_raw": 0.499,
+      "p": 0.499,
+      "edge": -0.186,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "VETO",
+       "P",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Gfk Dubocica v FK Spartak Subotica",
+      "goal_rich": false,
+      "odds": 1.28,
+      "fair": 0.741,
+      "p_raw": 0.722,
+      "p": 0.657,
+      "edge": -0.084,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "CA Atenas de San Carlos v Miramar Misiones",
+      "goal_rich": false,
+      "odds": 1.33,
+      "fair": 0.712,
+      "p_raw": 0.574,
+      "p": 0.551,
+      "edge": -0.162,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "VETO",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "La Luz FC v Plaza Colonia",
+      "goal_rich": false,
+      "odds": 1.44,
+      "fair": 0.654,
+      "p_raw": 0.597,
+      "p": 0.567,
+      "edge": -0.087,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Huracan FC v CA Fenix Montevideo",
+      "goal_rich": false,
+      "odds": 1.38,
+      "fair": 0.683,
+      "p_raw": 0.788,
+      "p": 0.71,
+      "edge": 0.027,
+      "green": 1,
+      "opp": 0,
+      "why": [
+       "FLAGS(1g/0opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": null
+     },
+     {
+      "fixture": "Puszcza Niepolomice v Polonia Bytom",
+      "goal_rich": false,
+      "odds": 1.33,
+      "fair": 0.72,
+      "p_raw": 0.697,
+      "p": 0.639,
+      "edge": -0.081,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Odra Opole v Miedz Legnica",
+      "goal_rich": false,
+      "odds": 1.25,
+      "fair": 0.765,
+      "p_raw": 0.666,
+      "p": 0.616,
+      "edge": -0.149,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "SC Sao Joao de Ver v Varzim SC",
+      "goal_rich": false,
+      "odds": 1.42,
+      "fair": 0.666,
+      "p_raw": 0.813,
+      "p": 0.731,
+      "edge": 0.065,
+      "green": 1,
+      "opp": 2,
+      "why": [
+       "FLAGS(1g/2opp of 3)",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "AD Fafe v CD Trofense",
+      "goal_rich": false,
+      "odds": 1.34,
+      "fair": 0.704,
+      "p_raw": 0.794,
+      "p": 0.715,
+      "edge": 0.012,
+      "green": 2,
+      "opp": 1,
+      "why": [
+       "FLAGS(2g/1opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Racing Club Villalbes v CD Estradense",
+      "goal_rich": false,
+      "odds": 1.39,
+      "fair": 0.677,
+      "p_raw": 0.756,
+      "p": 0.684,
+      "edge": 0.007,
+      "green": 1,
+      "opp": 1,
+      "why": [
+       "FLAGS(1g/1opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "CD Boiro v Viveiro CF",
+      "goal_rich": false,
+      "odds": 1.28,
+      "fair": 0.737,
+      "p_raw": 0.678,
+      "p": 0.624,
+      "edge": -0.113,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "CD Lalin v Silva SD",
+      "goal_rich": false,
+      "odds": 1.35,
+      "fair": 0.701,
+      "p_raw": 0.649,
+      "p": 0.603,
+      "edge": -0.097,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "UD Los Garres v Olimpico Totana",
+      "goal_rich": false,
+      "odds": 1.39,
+      "fair": 0.681,
+      "p_raw": 0.596,
+      "p": 0.566,
+      "edge": -0.115,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "CF Jaraiz v CD Cabeza Del Buey",
+      "goal_rich": false,
+      "odds": 1.29,
+      "fair": 0.731,
+      "p_raw": 0.795,
+      "p": 0.716,
+      "edge": -0.016,
+      "green": 0,
+      "opp": 1,
+      "why": [
+       "FLAGS(0g/1opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "CD Subiza v FC Bidezarra",
+      "goal_rich": false,
+      "odds": 1.31,
+      "fair": 0.723,
+      "p_raw": 0.815,
+      "p": 0.733,
+      "edge": 0.01,
+      "green": 2,
+      "opp": 1,
+      "why": [
+       "FLAGS(2g/1opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "CD Cenicero v CD San Marcial",
+      "goal_rich": false,
+      "odds": 1.27,
+      "fair": 0.747,
+      "p_raw": 0.604,
+      "p": 0.571,
+      "edge": -0.175,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "VETO",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "CD Toledo Sad v CD Huracan de Balazote",
+      "goal_rich": true,
+      "odds": 1.26,
+      "fair": 0.753,
+      "p_raw": 0.814,
+      "p": 0.733,
+      "edge": -0.02,
+      "green": 2,
+      "opp": 1,
+      "why": [
+       "FLAGS(2g/1opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "CD Cayon v SD Torina",
+      "goal_rich": false,
+      "odds": 1.28,
+      "fair": 0.737,
+      "p_raw": 0.537,
+      "p": 0.526,
+      "edge": -0.211,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "VETO",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "UD Aretxabaleta v Pasaia KE",
+      "goal_rich": false,
+      "odds": 1.29,
+      "fair": 0.737,
+      "p_raw": 0.609,
+      "p": 0.575,
+      "edge": -0.162,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "VETO",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "CD Eldense B v UD Vall de Uxo",
+      "goal_rich": false,
+      "odds": 1.45,
+      "fair": 0.651,
+      "p_raw": 0.526,
+      "p": 0.517,
+      "edge": -0.134,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Palencia CF v Salamanca CF Uds B",
+      "goal_rich": false,
+      "odds": 1.35,
+      "fair": 0.701,
+      "p_raw": 0.8,
+      "p": 0.72,
+      "edge": 0.02,
+      "green": 1,
+      "opp": 0,
+      "why": [
+       "FLAGS(1g/0opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Arenas Armilla CD v FC Malaga City",
+      "goal_rich": false,
+      "odds": 1.3,
+      "fair": 0.731,
+      "p_raw": 0.777,
+      "p": 0.701,
+      "edge": -0.031,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "FK Sochi v FK Ufa",
+      "goal_rich": false,
+      "odds": 1.31,
+      "fair": 0.735,
+      "p_raw": 0.724,
+      "p": 0.659,
+      "edge": -0.076,
+      "green": 1,
+      "opp": 2,
+      "why": [
+       "FLAGS(1g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Rubio Nu v Club Olimpia",
+      "goal_rich": false,
+      "odds": 1.29,
+      "fair": 0.741,
+      "p_raw": 0.68,
+      "p": 0.626,
+      "edge": -0.115,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Libertad Asuncion v Club Guarani Asuncion",
+      "goal_rich": false,
+      "odds": 1.38,
+      "fair": 0.69,
+      "p_raw": 0.657,
+      "p": 0.609,
+      "edge": -0.081,
+      "green": 1,
+      "opp": 2,
+      "why": [
+       "FLAGS(1g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": null
+     },
+     {
+      "fixture": "Umecit v Alianza FC Panama",
+      "goal_rich": false,
+      "odds": 1.4,
+      "fair": 0.675,
+      "p_raw": 0.545,
+      "p": 0.531,
+      "edge": -0.144,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": null
+     },
+     {
+      "fixture": "NK Brinje Grosuplje v NK Maribor",
+      "goal_rich": false,
+      "odds": 1.25,
+      "fair": 0.768,
+      "p_raw": 0.817,
+      "p": 0.735,
+      "edge": -0.033,
+      "green": 0,
+      "opp": 1,
+      "why": [
+       "FLAGS(0g/1opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "FC Dnepr Mogilev v FC Dinamo Minsk",
+      "goal_rich": false,
+      "odds": 1.3,
+      "fair": 0.738,
+      "p_raw": 0.647,
+      "p": 0.602,
+      "edge": -0.135,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Santa Cruz PFA v Adr Jicaral",
+      "goal_rich": false,
+      "odds": 1.26,
+      "fair": 0.762,
+      "p_raw": 0.718,
+      "p": 0.654,
+      "edge": -0.107,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Deportivo San Pedro v Comunicaciones FC ",
+      "goal_rich": false,
+      "odds": 1.4,
+      "fair": 0.679,
+      "p_raw": 0.73,
+      "p": 0.663,
+      "edge": -0.015,
+      "green": 0,
+      "opp": 1,
+      "why": [
+       "FLAGS(0g/1opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "FK Sloga Doboj v HSK Zrinjski Mostar",
+      "goal_rich": false,
+      "odds": 1.4,
+      "fair": 0.679,
+      "p_raw": 0.596,
+      "p": 0.566,
+      "edge": -0.113,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "NK Celik Zenica v FK Sarajevo",
+      "goal_rich": false,
+      "odds": 1.39,
+      "fair": 0.684,
+      "p_raw": 0.659,
+      "p": 0.61,
+      "edge": -0.074,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Petrocub Hincesti v FC Zimbru Chisinau",
+      "goal_rich": false,
+      "odds": 1.34,
+      "fair": 0.706,
+      "p_raw": 0.723,
+      "p": 0.658,
+      "edge": -0.048,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "CD Aguila San Miguel v AD Isidro Metapan",
+      "goal_rich": false,
+      "odds": 1.3,
+      "fair": 0.731,
+      "p_raw": 0.743,
+      "p": 0.673,
+      "edge": -0.058,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Alianza FC San Salvador v Inter Santa Tecla",
+      "goal_rich": false,
+      "odds": 1.32,
+      "fair": 0.712,
+      "p_raw": 0.743,
+      "p": 0.674,
+      "edge": -0.038,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": null
+     },
+     {
+      "fixture": "FC Prishtina v KF Dukagjini",
+      "goal_rich": false,
+      "odds": 1.34,
+      "fair": 0.706,
+      "p_raw": 0.713,
+      "p": 0.651,
+      "edge": -0.056,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Veranopolis RS v Uniao Frederiquense de Futebol RS",
+      "goal_rich": false,
+      "odds": 1.53,
+      "fair": 0.612,
+      "p_raw": 0.485,
+      "p": 0.49,
+      "edge": -0.122,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 3)",
+       "EDGE",
+       "P",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Hearts of Oak v Port City FC",
+      "goal_rich": false,
+      "odds": 1.42,
+      "fair": 0.666,
+      "p_raw": 0.54,
+      "p": 0.527,
+      "edge": -0.139,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Karela United FC v Dreams FC",
+      "goal_rich": false,
+      "odds": 1.47,
+      "fair": 0.642,
+      "p_raw": 0.685,
+      "p": 0.629,
+      "edge": -0.013,
+      "green": 1,
+      "opp": 1,
+      "why": [
+       "FLAGS(1g/1opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Medeama SC v Heart of Lions",
+      "goal_rich": false,
+      "odds": 1.41,
+      "fair": 0.668,
+      "p_raw": 0.704,
+      "p": 0.643,
+      "edge": -0.025,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Young Apostles FC v Aduana FC",
+      "goal_rich": false,
+      "odds": 1.52,
+      "fair": 0.618,
+      "p_raw": 0.613,
+      "p": 0.578,
+      "edge": -0.041,
+      "green": 1,
+      "opp": 2,
+      "why": [
+       "FLAGS(1g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Forli FC v US Livorno 1915",
+      "goal_rich": false,
+      "odds": 1.34,
+      "fair": 0.712,
+      "p_raw": 0.734,
+      "p": 0.667,
+      "edge": -0.045,
+      "green": 1,
+      "opp": 2,
+      "why": [
+       "FLAGS(1g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Perugia Calcio Spa v Vado FC",
+      "goal_rich": false,
+      "odds": 1.37,
+      "fair": 0.695,
+      "p_raw": 0.586,
+      "p": 0.559,
+      "edge": -0.137,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Safa v Turan Tovuz",
+      "goal_rich": false,
+      "odds": 1.27,
+      "fair": 0.751,
+      "p_raw": 0.558,
+      "p": 0.54,
+      "edge": -0.211,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "VETO",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Sliema Wanderers v Gzira United FC",
+      "goal_rich": false,
+      "odds": 1.29,
+      "fair": 0.731,
+      "p_raw": 0.788,
+      "p": 0.71,
+      "edge": -0.021,
+      "green": 1,
+      "opp": 1,
+      "why": [
+       "FLAGS(1g/1opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Partizani Tirana v KF Tirana",
+      "goal_rich": true,
+      "odds": 1.39,
+      "fair": 0.684,
+      "p_raw": 0.803,
+      "p": 0.722,
+      "edge": 0.038,
+      "green": 2,
+      "opp": 1,
+      "why": [
+       "FLAGS(2g/1opp of 3)",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Vllaznia Shkoder v FC Dinamo City",
+      "goal_rich": true,
+      "odds": 1.37,
+      "fair": 0.693,
+      "p_raw": 0.833,
+      "p": 0.749,
+      "edge": 0.057,
+      "green": 2,
+      "opp": 1,
+      "why": [
+       "FLAGS(2g/1opp of 3)",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Petroleos Do Lobito v Primeiro de Agosto",
+      "goal_rich": false,
+      "odds": 1.32,
+      "fair": 0.712,
+      "p_raw": 0.632,
+      "p": 0.591,
+      "edge": -0.121,
+      "green": 0,
+      "opp": 3,
+      "why": [
+       "FLAGS(0g/3opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "1\u00ba de Maio de Benguela v FC Bravos do Maquis",
+      "goal_rich": false,
+      "odds": 1.53,
+      "fair": 0.612,
+      "p_raw": 0.563,
+      "p": 0.543,
+      "edge": -0.068,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "FC Luanda v Recreativo Do Libolo",
+      "goal_rich": false,
+      "odds": 1.44,
+      "fair": 0.654,
+      "p_raw": 0.771,
+      "p": 0.696,
+      "edge": 0.042,
+      "green": 2,
+      "opp": 0,
+      "why": [
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Academico Viseu U19 v Moreirense FC",
+      "goal_rich": false,
+      "odds": 1.33,
+      "fair": 0.713,
+      "p_raw": 0.666,
+      "p": 0.615,
+      "edge": -0.098,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "FC Volgar Astrakhan v FC Sibir Novosibirsk",
+      "goal_rich": false,
+      "odds": 1.25,
+      "fair": 0.76,
+      "p_raw": 0.754,
+      "p": 0.682,
+      "edge": -0.078,
+      "green": 1,
+      "opp": 2,
+      "why": [
+       "FLAGS(1g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "SE Belford Roxo RJ v Serra Macaense FC RJ",
+      "goal_rich": false,
+      "odds": 1.29,
+      "fair": 0.734,
+      "p_raw": 0.833,
+      "p": 0.75,
+      "edge": 0.016,
+      "green": 1,
+      "opp": 0,
+      "why": [
+       "FLAGS(1g/0opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Paranavai PR v Azuriz FC PR",
+      "goal_rich": false,
+      "odds": 1.37,
+      "fair": 0.689,
+      "p_raw": 0.39,
+      "p": 0.424,
+      "edge": -0.265,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "VETO",
+       "P",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Goiania EC GO v Mineiros GO",
+      "goal_rich": false,
+      "odds": 1.44,
+      "fair": 0.654,
+      "p_raw": 0.552,
+      "p": 0.536,
+      "edge": -0.118,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Goianesia EC GO v Bom Jesus EC",
+      "goal_rich": false,
+      "odds": 1.37,
+      "fair": 0.686,
+      "p_raw": 0.723,
+      "p": 0.658,
+      "edge": -0.029,
+      "green": 0,
+      "opp": 1,
+      "why": [
+       "FLAGS(0g/1opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 0
+     },
+     {
+      "fixture": "Morrinhos FC GO v Gremio Anapolis GO",
+      "goal_rich": false,
+      "odds": 1.33,
+      "fair": 0.712,
+      "p_raw": 0.748,
+      "p": 0.677,
+      "edge": -0.035,
+      "green": 1,
+      "opp": 2,
+      "why": [
+       "FLAGS(1g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Real Apodaca FC v CF Correcaminos Uat II",
+      "goal_rich": false,
+      "odds": 1.26,
+      "fair": 0.757,
+      "p_raw": 0.808,
+      "p": 0.727,
+      "edge": -0.03,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 3)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": null
+     },
+     {
+      "fixture": "H2O Purepechas FC v Lobos Ulmx",
+      "goal_rich": false,
+      "odds": 1.3,
+      "fair": 0.731,
+      "p_raw": 0.588,
+      "p": 0.56,
+      "edge": -0.171,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "VETO",
+       "EV"
+      ],
+      "outcome": 1
+     },
+     {
+      "fixture": "Csd Amatitlan v Deportivo Gomerano",
+      "goal_rich": false,
+      "odds": 1.34,
+      "fair": 0.701,
+      "p_raw": 0.757,
+      "p": 0.684,
+      "edge": -0.016,
+      "green": 0,
+      "opp": 1,
+      "why": [
+       "FLAGS(0g/1opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": null
+     },
+     {
+      "fixture": "Deportivo Coatepeque v Deportivo Iztapa",
+      "goal_rich": false,
+      "odds": 1.31,
+      "fair": 0.718,
+      "p_raw": 0.712,
+      "p": 0.649,
+      "edge": -0.068,
+      "green": 0,
+      "opp": 2,
+      "why": [
+       "FLAGS(0g/2opp of 2)",
+       "EDGE",
+       "EV"
+      ],
+      "outcome": null
+     },
+     {
+      "fixture": "Universidad Nacional v Cruz Azul",
+      "goal_rich": false,
+      "odds": 1.27,
+      "fair": 0.748,
+      "p_raw": 0.925,
+      "p": 0.847,
+      "edge": 0.099,
+      "green": 2,
+      "opp": 0,
+      "why": [
+       "PICKED"
+      ],
+      "outcome": 1
+     }
+    ],
+    "goal_rich": {
+     "picks": 25,
+     "by_class": {
+      "Asian Handicap": 11,
+      "goal": 12,
+      "Double Chance": 1,
+      "Draw No Bet": 1
+     },
+     "non_goal": [
+      {
+       "fixture": "Real Sociedad v RC Deportivo de A Coruna",
+       "pick": "Asian Handicap Away (+1)",
+       "pick_odds": 1.79,
+       "pick_key": [
+        2,
+        1.0,
+        0.148,
+        0.683
+       ],
+       "pivot": null,
+       "best_strong_goal": "Away O/U Over 0.5",
+       "goal_odds": 1.55,
+       "goal_key": [
+        2,
+        1.0,
+        0.076,
+        0.695
+       ],
+       "pick_outcome": "push",
+       "goal_outcome": 1
+      },
+      {
+       "fixture": "Rennes v AJ Auxerre",
+       "pick": "Asian Handicap Away (+1)",
+       "pick_odds": 2.25,
+       "pick_key": [
+        3,
+        1.0,
+        0.145,
+        0.566
+       ],
+       "pivot": null,
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 0,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "Benfica v Vitoria SC Guimaraes",
+       "pick": "Asian Handicap Away (+1.5)",
+       "pick_odds": 2.1,
+       "pick_key": [
+        3,
+        1.0,
+        0.061,
+        0.513
+       ],
+       "pivot": "Over/Under Under 3",
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 0,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "BK Hacken v Orgryte IS",
+       "pick": "Asian Handicap Away (+1.5)",
+       "pick_odds": 2.05,
+       "pick_key": [
+        2,
+        1.0,
+        0.087,
+        0.544
+       ],
+       "pivot": null,
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 0,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "Yellow-Red KV Mechelen v St. Truidense VV",
+       "pick": "Asian Handicap Away (-0.5)",
+       "pick_odds": 2.15,
+       "pick_key": [
+        3,
+        1.0,
+        0.079,
+        0.512
+       ],
+       "pivot": null,
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 0,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "FC St. Gallen 1879 v Lausanne-Sport",
+       "pick": "Asian Handicap Away (+1)",
+       "pick_odds": 2.2,
+       "pick_key": [
+        3,
+        1.0,
+        0.117,
+        0.533
+       ],
+       "pivot": "Over/Under Under 3",
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": "push",
+       "goal_outcome": null
+      },
+      {
+       "fixture": "Hammarby Talang FF v Enkopings SK",
+       "pick": "Asian Handicap Away (+1.5)",
+       "pick_odds": 1.88,
+       "pick_key": [
+        3,
+        1.0,
+        0.135,
+        0.631
+       ],
+       "pivot": null,
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 1,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "Nd Slovan v NK Bistrica Slovenska Bistrica",
+       "pick": "Asian Handicap Home (+0.5)",
+       "pick_odds": 1.7,
+       "pick_key": [
+        3,
+        1.0,
+        0.108,
+        0.651
+       ],
+       "pivot": "Away O/U Under 1.5",
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 1,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "San Marcos FC v HYH Sebaco FC",
+       "pick": "Double Chance Home or Draw",
+       "pick_odds": 1.48,
+       "pick_key": [
+        2,
+        1.0,
+        0.146,
+        0.757
+       ],
+       "pivot": null,
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": null,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "SV Babelsberg v 1. FC Lokomotive Leipzig",
+       "pick": "Draw No Bet Home",
+       "pick_odds": 2.15,
+       "pick_key": [
+        3,
+        1.0,
+        0.1,
+        0.516
+       ],
+       "pivot": null,
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": "push",
+       "goal_outcome": null
+      },
+      {
+       "fixture": "FC Differdange 03 v Residence Walferdange",
+       "pick": "Asian Handicap Away (+2.5)",
+       "pick_odds": 1.57,
+       "pick_key": [
+        2,
+        1.0,
+        0.137,
+        0.738
+       ],
+       "pivot": null,
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 0,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "Skala IF v NSI Runavik",
+       "pick": "Asian Handicap Home (+0.5)",
+       "pick_odds": 2.45,
+       "pick_key": [
+        3,
+        1.0,
+        0.14,
+        0.513
+       ],
+       "pivot": null,
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 0,
+       "goal_outcome": null
+      },
+      {
+       "fixture": "Tofta Itrottarfelag B68 v Vikingur Gota",
+       "pick": "Asian Handicap Home (+1.5)",
+       "pick_odds": 1.68,
+       "pick_key": [
+        3,
+        1.0,
+        0.107,
+        0.666
+       ],
+       "pivot": null,
+       "best_strong_goal": null,
+       "goal_odds": null,
+       "goal_key": null,
+       "pick_outcome": 1,
+       "goal_outcome": null
+      }
+     ],
+     "same_green_count": 1
+    }
+   }
+  },
+  "fav_dog_and_goalrich": {
+   "fav_dog": {
+    "1X2 Draw": {
+     "n": 58,
+     "p_raw_minus_fair": -0.0015931924716320806,
+     "p_minus_fair": 0.062345361714664024,
+     "hit_minus_fair": 0.060861562016838656,
+     "settled": 50
+    },
+    "1X2 dog": {
+     "n": 28,
+     "p_raw_minus_fair": 0.03874196699083139,
+     "p_minus_fair": 0.0810460771985882,
+     "hit_minus_fair": 0.003951746029700426,
+     "settled": 24
+    },
+    "1X2 fav": {
+     "n": 175,
+     "p_raw_minus_fair": -0.03451865434656067,
+     "p_minus_fair": -0.025996162244348708,
+     "hit_minus_fair": 0.037289838386075726,
+     "settled": 149
+    },
+    "AH dog +": {
+     "n": 534,
+     "p_raw_minus_fair": 0.04561303120145095,
+     "p_minus_fair": 0.008909429373315195,
+     "hit_minus_fair": -0.05505522009334914,
+     "settled": 428
+    },
+    "AH dog -": {
+     "n": 55,
+     "p_raw_minus_fair": 0.0036053215434875678,
+     "p_minus_fair": 0.057865989572154115,
+     "hit_minus_fair": -0.0057692027798046126,
+     "settled": 47
+    },
+    "AH dog 0": {
+     "n": 80,
+     "p_raw_minus_fair": 0.023518001568547824,
+     "p_minus_fair": 0.05024381707609338,
+     "hit_minus_fair": -0.08775625756289955,
+     "settled": 55
+    },
+    "AH fav +": {
+     "n": 91,
+     "p_raw_minus_fair": -0.01763009016750865,
+     "p_minus_fair": -0.07607810177144393,
+     "hit_minus_fair": 0.016934521380901096,
+     "settled": 79
+    },
+    "AH fav -": {
+     "n": 434,
+     "p_raw_minus_fair": -0.04914701538795575,
+     "p_minus_fair": -0.022422188598696415,
+     "hit_minus_fair": 0.04532858135973684,
+     "settled": 352
+    },
+    "AH fav 0": {
+     "n": 98,
+     "p_raw_minus_fair": -0.035622691955763584,
+     "p_minus_fair": -0.06611328177911278,
+     "hit_minus_fair": 0.10082147989170843,
+     "settled": 66
+    },
+    "DNB dog": {
+     "n": 111,
+     "p_raw_minus_fair": 0.02250412531587672,
+     "p_minus_fair": 0.04946905310392123,
+     "hit_minus_fair": -0.04043983190439448,
+     "settled": 74
+    },
+    "DNB fav": {
+     "n": 55,
+     "p_raw_minus_fair": -0.05676705442957944,
+     "p_minus_fair": -0.07683672420588254,
+     "hit_minus_fair": 0.06013272301980566,
+     "settled": 35
+    },
+    "Draw dog": {
+     "n": 47,
+     "p_raw_minus_fair": 0.04931713073553165,
+     "p_minus_fair": 0.0649490357848926,
+     "hit_minus_fair": -0.02014779179095729,
+     "settled": 29
+    },
+    "Draw fav": {
+     "n": 126,
+     "p_raw_minus_fair": -0.028777487069389145,
+     "p_minus_fair": -0.058441131134743106,
+     "hit_minus_fair": 0.0521930884200372,
+     "settled": 83
+    }
+   },
+   "gr_over15_availability": {
+    "odds < 1.25 (window)": 57,
+    "candidate": 9,
+    "no ou15 price": 6
+   },
+   "all_over15_availability": {
+    "<1.25": 101,
+    "in": 130,
+    "none": 34
+   },
+   "gr_nongoal": [
+    {
+     "fixture": "Real Sociedad v RC Deportivo de A Coruna",
+     "pick": "Asian Handicap Away (+1)",
+     "odds": 1.79,
+     "pick_outcome": "push",
+     "pivot_from": null,
+     "best_goal": "Away O/U Over 0.5",
+     "goal_odds": 1.55,
+     "goal_fair": 0.618,
+     "goal_p": 0.695,
+     "goal_why": [],
+     "goal_outcome": 1
+    },
+    {
+     "fixture": "Rennes v AJ Auxerre",
+     "pick": "Asian Handicap Away (+1)",
+     "odds": 2.25,
+     "pick_outcome": 0,
+     "pivot_from": null,
+     "best_goal": "Away O/U Over 0.5",
+     "goal_odds": 1.52,
+     "goal_fair": 0.633,
+     "goal_p": 0.635,
+     "goal_why": [
+      "FLAGS(1g/1opp/3)",
+      "EDGE",
+      "EV"
+     ],
+     "goal_outcome": 1
+    },
+    {
+     "fixture": "Benfica v Vitoria SC Guimaraes",
+     "pick": "Asian Handicap Away (+1.5)",
+     "odds": 2.1,
+     "pick_outcome": 0,
+     "pivot_from": "Over/Under Under 3",
+     "best_goal": "Away O/U Over 0.5",
+     "goal_odds": 1.76,
+     "goal_fair": 0.546,
+     "goal_p": 0.497,
+     "goal_why": [
+      "FLAGS(0g/3opp/3)",
+      "EDGE",
+      "P",
+      "EV"
+     ],
+     "goal_outcome": 0
+    },
+    {
+     "fixture": "BK Hacken v Orgryte IS",
+     "pick": "Asian Handicap Away (+1.5)",
+     "odds": 2.05,
+     "pick_outcome": 0,
+     "pivot_from": null,
+     "best_goal": "Away O/U Over 0.5",
+     "goal_odds": 1.56,
+     "goal_fair": 0.603,
+     "goal_p": 0.595,
+     "goal_why": [
+      "FLAGS(0g/0opp/2)",
+      "EDGE",
+      "EV"
+     ],
+     "goal_outcome": 0
+    },
+    {
+     "fixture": "Yellow-Red KV Mechelen v St. Truidense VV",
+     "pick": "Asian Handicap Away (-0.5)",
+     "odds": 2.15,
+     "pick_outcome": 0,
+     "pivot_from": null,
+     "best_goal": "Over/Under Over 3.5",
+     "goal_odds": 2.55,
+     "goal_fair": 0.365,
+     "goal_p": 0.414,
+     "goal_why": [
+      "P",
+      "EV"
+     ],
+     "goal_outcome": 1
+    },
+    {
+     "fixture": "FC St. Gallen 1879 v Lausanne-Sport",
+     "pick": "Asian Handicap Away (+1)",
+     "odds": 2.2,
+     "pick_outcome": "push",
+     "pivot_from": "Over/Under Under 3",
+     "best_goal": "Away O/U Over 1.5",
+     "goal_odds": 2.95,
+     "goal_fair": 0.302,
+     "goal_p": 0.377,
+     "goal_why": [
+      "P",
+      "EV"
+     ],
+     "goal_outcome": 0
+    },
+    {
+     "fixture": "Hammarby Talang FF v Enkopings SK",
+     "pick": "Asian Handicap Away (+1.5)",
+     "odds": 1.88,
+     "pick_outcome": 1,
+     "pivot_from": null,
+     "best_goal": "Away O/U Over 0.5",
+     "goal_odds": 1.65,
+     "goal_fair": 0.565,
+     "goal_p": 0.608,
+     "goal_why": [
+      "FLAGS(2g/0opp/3)",
+      "EV"
+     ],
+     "goal_outcome": 1
+    },
+    {
+     "fixture": "Nd Slovan v NK Bistrica Slovenska Bistrica",
+     "pick": "Asian Handicap Home (+0.5)",
+     "odds": 1.7,
+     "pick_outcome": 1,
+     "pivot_from": "Away O/U Under 1.5",
+     "best_goal": "Home O/U Over 1.5",
+     "goal_odds": 2.4,
+     "goal_fair": 0.364,
+     "goal_p": 0.431,
+     "goal_why": [
+      "FLAGS(2g/0opp/3)",
+      "P",
+      "EV"
+     ],
+     "goal_outcome": 0
+    },
+    {
+     "fixture": "San Marcos FC v HYH Sebaco FC",
+     "pick": "Double Chance Home or Draw",
+     "odds": 1.48,
+     "pick_outcome": null,
+     "pivot_from": null,
+     "best_goal": "Home O/U Over 1.5",
+     "goal_odds": 2.2,
+     "goal_fair": 0.415,
+     "goal_p": 0.605,
+     "goal_why": [
+      "VETO"
+     ],
+     "goal_outcome": null
+    },
+    {
+     "fixture": "SV Babelsberg v 1. FC Lokomotive Leipzig",
+     "pick": "Draw No Bet Home",
+     "odds": 2.15,
+     "pick_outcome": "push",
+     "pivot_from": null,
+     "best_goal": "Home O/U Over 1.5",
+     "goal_odds": 2.0,
+     "goal_fair": 0.445,
+     "goal_p": 0.497,
+     "goal_why": [
+      "FLAGS(2g/0opp/3)",
+      "P",
+      "EV"
+     ],
+     "goal_outcome": 0
+    },
+    {
+     "fixture": "FC Differdange 03 v Residence Walferdange",
+     "pick": "Asian Handicap Away (+2.5)",
+     "odds": 1.57,
+     "pick_outcome": 0,
+     "pivot_from": null,
+     "best_goal": "Away O/U Over 0.5",
+     "goal_odds": 1.81,
+     "goal_fair": 0.513,
+     "goal_p": 0.588,
+     "goal_why": [
+      "EV"
+     ],
+     "goal_outcome": 0
+    },
+    {
+     "fixture": "Skala IF v NSI Runavik",
+     "pick": "Asian Handicap Home (+0.5)",
+     "odds": 2.45,
+     "pick_outcome": 0,
+     "pivot_from": null,
+     "best_goal": "Home O/U Over 1.5",
+     "goal_odds": 2.9,
+     "goal_fair": 0.305,
+     "goal_p": 0.408,
+     "goal_why": [
+      "P"
+     ],
+     "goal_outcome": 0
+    },
+    {
+     "fixture": "Tofta Itrottarfelag B68 v Vikingur Gota",
+     "pick": "Asian Handicap Home (+1.5)",
+     "odds": 1.68,
+     "pick_outcome": 1,
+     "pivot_from": null,
+     "best_goal": "Home O/U Over 0.5",
+     "goal_odds": 1.59,
+     "goal_fair": 0.592,
+     "goal_p": 0.602,
+     "goal_why": [
+      "FLAGS(1g/0opp/3)",
+      "EDGE",
+      "EV"
+     ],
+     "goal_outcome": 1
+    }
+   ]
+  },
+  "ah_counterfactual_over15_floor": {
+   "2026-10-09|AH picks|other AH": {
+    "n": 19,
+    "dec": 19,
+    "hits": 7,
+    "hit": 0.3684210526315789,
+    "ci": [
+     0.1914927237627384,
+     0.5896084250184327
+    ],
+    "p": 0.5686381208705464,
+    "fair": 0.45363433438031975,
+    "odds": 2.0757894736842104,
+    "roi": -0.21157894736842106,
+    "pushes": 0
+   },
+   "2026-10-09|AH picks|dog +line": {
+    "n": 5,
+    "dec": 5,
+    "hits": 3,
+    "hit": 0.6,
+    "ci": [
+     0.23071993220883702,
+     0.8823817688407467
+    ],
+    "p": 0.5556577984208667,
+    "fair": 0.45800370823933884,
+    "odds": 2.026,
+    "roi": 0.25,
+    "pushes": 0
+   },
+   "2026-10-11|AH picks|dog +line": {
+    "n": 25,
+    "dec": 21,
+    "hits": 11,
+    "hit": 0.5238095238095238,
+    "ci": [
+     0.3236921790026675,
+     0.7165628770323705
+    ],
+    "p": 0.608411738338918,
+    "fair": 0.491859680733162,
+    "odds": 1.962,
+    "roi": -0.03960000000000001,
+    "pushes": 4
+   },
+   "2026-10-11|AH picks|other AH": {
+    "n": 5,
+    "dec": 5,
+    "hits": 1,
+    "hit": 0.2,
+    "ci": [
+     0.036223160969787456,
+     0.6244717358814612
+    ],
+    "p": 0.5485723647108008,
+    "fair": 0.4362372734338601,
+    "odds": 2.092,
+    "roi": -0.602,
+    "pushes": 0
+   },
+   "cf_current": {
+    "picks": 167,
+    "bands": {
+     "2.0-3.0": 96,
+     "<1.6": 28,
+     "1.6-2.0": 43
+    },
+    "cats": {
+     "Asian Handicap": 60,
+     "Over/Under": 40,
+     "Away O/U": 18,
+     "Draw No Bet": 12,
+     "Home O/U": 10,
+     "2nd Half - Double Chance": 9
+    },
+    "settled": {
+     "n": 157,
+     "dec": 145,
+     "hits": 75,
+     "hit": 0.5172413793103449,
+     "ci": [
+      0.4365154803728679,
+      0.5970772786407412
+     ],
+     "p": 0.6003273276509545,
+     "fair": 0.48365946205411614,
+     "odds": 1.982484076433121,
+     "roi": -0.00834394904458598,
+     "pushes": 12
+    }
+   },
+   "cf_no_dog_plus": {
+    "picks": 139,
+    "bands": {
+     "2.0-3.0": 79,
+     "<1.6": 25,
+     "1.6-2.0": 35
+    },
+    "cats": {
+     "Over/Under": 40,
+     "Asian Handicap": 25,
+     "Away O/U": 20,
+     "2nd Half - Double Chance": 13,
+     "Draw No Bet": 12,
+     "Home O/U": 10
+    },
+    "settled": {
+     "n": 134,
+     "dec": 126,
+     "hits": 64,
+     "hit": 0.5079365079365079,
+     "ci": [
+      0.4217081082666577,
+      0.5936952755486988
+     ],
+     "p": 0.6018470525752084,
+     "fair": 0.48466171363932137,
+     "odds": 1.9769402985074627,
+     "roi": -0.025895522388059693,
+     "pushes": 8
+    }
+   },
+   "over15|goal-rich 1.25+": {
+    "n": 9,
+    "dec": 9,
+    "hits": 7,
+    "hit": 0.7777777777777778,
+    "ci": [
+     0.4525833436728054,
+     0.9367762376877727
+    ],
+    "p": 0.7161071558985066,
+    "fair": 0.7161071558985066,
+    "odds": 1.308888888888889,
+    "roi": 0.014444444444444458,
+    "pushes": 0
+   },
+   "over15|goal-rich <1.25": {
+    "n": 54,
+    "dec": 54,
+    "hits": 49,
+    "hit": 0.9074074074074074,
+    "ci": [
+     0.8008987246934547,
+     0.9597994579294327
+    ],
+    "p": 0.8191509197285626,
+    "fair": 0.8191509197285626,
+    "odds": 1.1527777777777777,
+    "roi": 0.04685185185185183,
+    "pushes": 0
+   },
+   "over15|other 1.25+": {
+    "n": 104,
+    "dec": 104,
+    "hits": 75,
+    "hit": 0.7211538461538461,
+    "ci": [
+     0.6282731149255669,
+     0.7982784199181296
+    ],
+    "p": 0.6849149880170464,
+    "fair": 0.6849149880170464,
+    "odds": 1.3665384615384615,
+    "roi": -0.017788461538461534,
+    "pushes": 0
+   },
+   "over15|other <1.25": {
+    "n": 33,
+    "dec": 33,
+    "hits": 23,
+    "hit": 0.696969696969697,
+    "ci": [
+     0.5266154602526555,
+     0.8262465218545277
+    ],
+    "p": 0.7759206872081921,
+    "fair": 0.7759206872081921,
+    "odds": 1.2063636363636363,
+    "roi": -0.16030303030303034,
+    "pushes": 0
+   }
+  }
  }
 }

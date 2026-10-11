@@ -227,9 +227,109 @@ matching change in `tools/oracle_verify`)
 
 ## 8. Verification
 
-- `python -m pytest tools -q --basetemp=.tmp/pytest_tmp_aud -p no:cacheprovider` — see the commit message / PR.
 - `pnpm turbo run typecheck test --filter=@oracle/runtime --concurrency=1` — 87 files, 1,452 tests passed.
 - `pnpm exec biome check` on the 3 changed TS files — 0 errors (2 pre-existing warnings, untouched lines).
 - `python tools/ste_gate.py tools/testdata/ste_golden/oracle-top39-bets-2026-10-02.html.gz` — PASSED.
 - `python tools/build_ste_inventory.py` — no change to `docs/evidence/STE_INVENTORY.md`.
 - Re-render of 10-11 with the patched renderer: QC pass, STE errors 0.
+- `python -m pytest tools -q --basetemp=.tmp/pytest_tmp_aud -p no:cacheprovider` — 4,736 passed, 37 skipped,
+  1 xfailed (CI lock `tools/test_ci_lock_20261009.py` included).
+
+## 9. Addendum — the owner's three complaints (2026-10-11 slate)
+
+Sources: sidecar `.tmp/fixtures/sportybet_today.json` (1X2 odds, standings, last-5, goals, xG, H2H),
+`method_2026-10-11.json`, settled outcomes. Numbers in the JSON under `owner_addendum`.
+Scripts `.tmp/aud/{ah_audit,ah2,ah3}.py`. "Favourite" = shorter 1X2 price in the sidecar.
+
+### 9.1 Asian Handicap: mostly on underdogs, mostly wrong
+
+**No sign, mapping or grid defect.** Every AH rung that is the same bet as another market has the identical
+model probability on every fixture of both days (p_raw gap 0.000000): Away (+0.5) = DC Draw or Away (186
+fixtures on 10-11), Home (+0.5) = DC Home or Draw (129), Home (−0.5) = 1X2 Home (181), AH 0 = DNB (92 + 86);
+their fair prices agree within 0.3 pts. So AH reads the same λ / Dixon–Coles grid as 1X2, and the ladder key is
+correctly the home handicap (`hcp=-1` → `Away (+1.0)`; 91/91 picks, 125/125 bound legs). Pushes are handled as
+the spec says (p conditional on no push; 4 of the 30 settled AH picks pushed).
+
+**Root cause: the model compresses the strength gap between teams (high confidence, model level).** On all
+10-11 candidates, by market role:
+
+| Candidate | n | p_raw − fair | hit − fair (settled n) |
+|---|---|---|---|
+| AH underdog, plus line | 534 | **+4.6 pts** | **−5.5 pts** (428) |
+| AH favourite, minus line | 434 | −4.9 | +4.5 (352) |
+| DNB underdog / favourite | 111 / 55 | +2.3 / −5.7 | −4.0 / +6.0 |
+| 1X2 underdog / favourite | 28 / 175 | +3.9 / −3.5 | +0.4 / +3.7 |
+
+The raw model (before recalibration) rates underdogs too high and favourites too low, and the results side with
+the market. Why: every family shrinks attack and defence toward the league mean while teams have played few
+games (Season k = 4 after 5–9 games = 30–45 % shrink, Recent5 k = 3, H2H k = 3), and the §6.3 calibration matches
+only the slate means of P(home), P(draw), P(over 2.5); it has no parameter for the spread of team strength. All
+families inherit the same compression, so all vote green on the underdog's plus line → 3 green groups → top of
+`K_m` and `K_f`. Within a fixture, edge then picks the rung where the compression is largest (+0.5 / +1 at odds
+2.0–2.5) over the safer +1.5 (Rennes: +1 @2.25, edge 14.5 pts, beat +1.5 @1.74, edge 7.9 pts).
+
+10-11 AH picks: 36 (30 plus lines, 30 on the market underdog, 7 pivots from an Under); settled 12 W / 14 L / 4 P;
+hit 46 % vs fair 47 % — they lost at the market's rate, not worse. The 25 settled underdog-plus picks hit 52.4 %
+vs fair 49.2 %. A counterfactual that bans underdog plus lines (same rules otherwise, both days) gives 139 picks,
+hit 50.8 %, ROI −2.6 % (current 167 picks, 51.7 %, −0.8 %): **banning them does not help**; the fix belongs in the
+λ model.
+
+Five wrong AH picks and what the data said:
+
+| Match (score) | Pick @odds; p / fair | Sidecar data | Family λ (home / away) |
+|---|---|---|---|
+| Rennes v Auxerre (4-1) | Away (+1) @2.25; 0.57 / 0.42 | 1X2 1.46 v 6.68; 6th v 14th of 18; ppg 2.0 v 1.2; xG 1.85 v 1.28; last-5 LLDWW v WWLLL; H2H 2-4-4 | Season 2.32/1.43, Table 2.33/1.42, Recent5 1.65/1.07, H2H 1.72/1.20 |
+| Benfica v Guimaraes (2-0) | Away (+1.5) @2.10 (pivot from Under 3); 0.51 / 0.45 | 1X2 1.29 v 10.16; 4th v 14th; ppg 2.29 v 0.71; GD +15 v −3; xG 2.88 v 0.50; LWWWW v WDLDL | Season 2.43/0.70, Recent5 1.79/0.64, H2H 2.55/0.75 |
+| Sparta Prague v Pardubice (2-0) | Away (+1) @2.30; 0.51 / 0.40 | 1X2 1.38 v 7.20; 8th v 14th; ppg 1.67 v 0.89; xG 2.15 v 0.90; WWWWW v WWWDL | Season 2.18/0.97, Recent5 2.00/1.52, H2H 2.77/1.40 |
+| BK Hacken v Orgryte (3-0) | Away (+1.5) @2.05; 0.54 / 0.46 | 1X2 1.29 v 8.70; 5th v 15th; GD +9 v −24; xG 2.23 v 0.95 | Season 2.73/0.98, Recent5 1.82/1.06, Table 2.44/1.25 |
+| Partizan v Novi Pazar (1-0) | Away (+0.5) @2.45; 0.52 / 0.38 | 1X2 1.52 v 5.30; 12th v 8th; ppg 0.89 v 1.30; xG 1.75 v 1.24; H2H 7-3 | Season 1.66/1.35, Recent5 1.79/1.36, H2H 2.04/1.03 |
+
+In each case the data and the family λ point to the favourite, but by a smaller goal margin than the market
+prices, so the plus line looks like value in every family at once (Partizan is the one case where the table favours
+the away side). The data were read correctly; the model turns them into too-small goal gaps.
+
+### 9.2 Over 1.5 was (almost) never selected
+
+It is scored and offered: on 10-11 Over 1.5 is a candidate on 140 analysed fixtures (10-09: 44) and was picked
+once on each day. Where it fails (10-11):
+1. **The odds floor 1.25 removes it before scoring** on 101 of 265 analysed fixtures, and on **57 of 72 goal-rich**
+   fixtures (6 more have no Over 1.5 price; only 9 goal-rich fixtures had it as a candidate).
+2. **Flags fail on 135 of 140** candidates (4 more fail only the EV gate). The recalibration deflates every
+   high-probability selection: Over 1.5 p − fair = **−7.1 pts** (p_raw − fair −1.9 pts), so the families vote
+   neutral or opposing; at fair 0.70 an edge of +3 pts needs p_raw near fair + 10 pts.
+3. It is not lost in ranking or booking: it never reaches the per-fixture comparison, and the binding
+   `Over/Under total=1.5 → Over 1.5` is correct (the 10-09 pick booked).
+
+Settled: Over 1.5 candidates hit 73.2 % vs fair 70.3 % (n 123). Below the floor, goal-rich fixtures priced < 1.25
+hit **90.7 % vs fair 81.9 % (n 54, CI 80–96 %)**; other fixtures < 1.25 hit 69.7 % vs fair 77.6 % (n 33). One day.
+
+### 9.3 Goal-rich fixtures got non-goal markets
+
+10-11: 25 goal-rich picks = 12 goal markets + 11 AH + 1 DC + 1 DNB. In **12 of the 13 non-goal picks no goal
+market passed STRONG** in that fixture, so ranking never chose between them. The best goal market failed on
+FLAGS (7: Rennes, Benfica, Hacken, Hammarby, Slovan, Babelsberg, Tofta), P < 0.50 (3: Mechelen, St. Gallen,
+Skala), VETO (San Marcos) or EV (Differdange). 3 of the 13 are pivots: the best-supported market was an Under
+(restricted, D9/D10), so the spec sends it to AH. The only tie was Real Sociedad (Away O/U Over 0.5 @1.55, same 2
+green groups, lost on share/edge to AH Away (+1) @1.79; the goal market won, the AH pushed). 10-09: 38 goal-rich
+picks, 23 non-goal, a STRONG goal market existed in 2. Goal-rich priority is used only across fixtures (§9.3
+`K_f`), never within a fixture, exactly as the spec says (D14: "never relaxes a gate"). "Goal-rich" is also wide:
+tier B (slate mean ≥ 2.90 over ≥ 2 fixtures) made 72 of 265 analysed fixtures goal-rich.
+
+### 9.4 Root causes and proposals (owner decisions, not applied)
+
+No clear defect was found in these three areas, so no code was changed for them. Proposals, framed for the
+single-pick selector (the §18 slips OVER15 / GOALS_RICH / AH already pool every candidate with their own floors):
+
+8. **Spread calibration of team strength** (fixes 9.1 at the source). Add a gap factor to §6.3 that scales
+   `log(λh/λa)` per family, fitted so the slate mean of model P(favourite) matches the market's (or fitted on
+   outcomes once `method_state` has n ≥ 300). Evidence: underdog plus lines +4.6 pts too high, hit 5.5 pts below
+   fair (n 428); favourite minus lines the mirror. Expected effect: fewer green votes on underdog plus lines; the
+   effect on the pick list needs an engine re-run (not simulated here). METHOD bump + independent verifier change.
+9. **AH rung choice: the lowest-odds rung among the rungs with the most green groups** (proposal 2 restricted to
+   AH; Rennes +1.5 @1.74 instead of +1 @2.25). Measured within the proposal-2 numbers.
+10. **Over 1.5 in the single-pick selector:** (a) class-G votes on raw p (proposal 1): Over 1.5 p − fair moves from
+    −7.1 to −1.9 pts; (b) an odds floor of 1.10 for full-time Over lines in goal-rich fixtures only (up to 57 more
+    candidates on 10-11; those hit 90.7 % vs fair 81.9 %, n 54, one day: needs more days first).
+11. **Goal-rich within-fixture tie-break:** on a green-group tie, prefer a class-G candidate in a goal-rich fixture.
+    Effect: 1 pick on 10-11, 2 on 10-09 (small). The real levers are proposal 1 and a narrower tier B (for example
+    ≥ 3 contributing fixtures).
