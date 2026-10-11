@@ -19,7 +19,7 @@ from tools.oracle_verify.devig import fair_three_way, shin_book, shin_two_way
 
 
 def test_version_bumped(P):
-    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-11.1"
+    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-12.1"
 
 
 # --- §16.5 Shin ------------------------------------------------------------------
@@ -336,18 +336,18 @@ def test_h2h_auto_drop_from_state(P):
 
 # --- §16.9 learned state sha ----------------------------------------------------------------
 
-def test_sha_mismatch_safety_only(norm_output, sidecar, P, norm_derived, tmp_path):
-    slate = copy.deepcopy(norm_output)
+def test_sha_mismatch_safety_only(norm_w1_output, sidecar, P_w1, norm_w1_derived, tmp_path):
+    slate = copy.deepcopy(norm_w1_output)
     assert slate["method_state_sha256"] is None  # no contract/method_state.json in the repo yet
     st = tmp_path / "method_state.json"
     st.write_text(json.dumps({"version": 1, "h2h": {"brier_skill": 0.01, "n": 10}}), encoding="utf-8")
-    v = checks.verify(slate, sidecar, P, NOW, "normative", derived=norm_derived, state_path=st)
+    v = checks.verify(slate, sidecar, P_w1, NOW, "normative", derived=norm_w1_derived, state_path=st)
     assert v["mode"] == "SAFETY_ONLY" and not v["all_checks_pass"]
     assert any(a.startswith("METHOD_STATE_MISMATCH") for a in v["alerts"])
-    assert all(o["verdict"] == "SAFETY_ONLY" and o["reasons"][0] == "METHOD_STATE_MISMATCH" for o in v["picks"])
+    assert v["picks"] and all(o["verdict"] == "SAFETY_ONLY" and o["reasons"][0] == "METHOD_STATE_MISMATCH" for o in v["picks"])
     # the matching sha restores normal mode (method checks run)
     slate["method_state_sha256"] = hashlib.sha256(st.read_bytes()).hexdigest()
-    v2 = checks.verify(slate, sidecar, P, NOW, "normative", derived=norm_derived, state_path=st)
+    v2 = checks.verify(slate, sidecar, P_w1, NOW, "normative", derived=norm_w1_derived, state_path=st)
     assert v2["mode"] == "NORMAL" and v2["all_checks_pass"]
 
 
@@ -364,43 +364,43 @@ def _pick_rec(slate, pred=lambda r: True):
     return next(r for r in slate["records"] if r.get("pick") and pred(r))
 
 
-def test_check_ev_gate_drop(norm_output, sidecar, P, norm_derived):
-    slate = copy.deepcopy(norm_output)
+def test_check_ev_gate_drop(norm_w1_output, sidecar, P_w1, norm_w1_derived):
+    slate = copy.deepcopy(norm_w1_output)
     pk = _pick_rec(slate)["pick"]
     pk["p"] = pk["fair"]  # c = fair at a = b = 0.5 -> EV_gate = Shin fair x odds - 1 < 0 (book margin)
     pk["edge"] = 0.0
     for k in ("ev", "c", "ev_gate"):
         pk.pop(k, None)
-    v = checks.verify(slate, sidecar, P, NOW, "normative", derived=norm_derived)
+    v = checks.verify(slate, sidecar, P_w1, NOW, "normative", derived=norm_w1_derived)
     o = next(x for x in v["picks"] if x["eventId"] == _pick_rec(slate)["eventId"])
     assert o["verdict"] == "DROP" and any(x.startswith("EV_GATE(") for x in o["reasons"])
 
 
-def test_check_ev_gate_arith(norm_output, sidecar, P, norm_derived):
-    slate = copy.deepcopy(norm_output)
+def test_check_ev_gate_arith(norm_w1_output, sidecar, P_w1, norm_w1_derived):
+    slate = copy.deepcopy(norm_w1_output)
     rec = _pick_rec(slate)
     rec["pick"]["ev_gate"] += 0.01
-    v = checks.verify(slate, sidecar, P, NOW, "normative", derived=norm_derived)
+    v = checks.verify(slate, sidecar, P_w1, NOW, "normative", derived=norm_w1_derived)
     o = next(x for x in v["picks"] if x["eventId"] == rec["eventId"])
     assert any(x.startswith("EV_GATE_ARITH") for x in o["reasons"])
 
 
-def test_check_shin_fair_recomputed(norm_output, sidecar, P, norm_derived):
-    slate = copy.deepcopy(norm_output)
+def test_check_shin_fair_recomputed(norm_w1_output, sidecar, P_w1, norm_w1_derived):
+    slate = copy.deepcopy(norm_w1_output)
     rec = _pick_rec(slate, lambda r: abs(r["pick"]["fair"] - r["pick"]["fair_prop"]) > 1e-4)
     rec["pick"]["fair"] = rec["pick"]["fair_prop"]  # a proportional fair is no longer the method's fair
     rec["pick"]["edge"] = rec["pick"]["p"] - rec["pick"]["fair"]
-    v = checks.verify(slate, sidecar, P, NOW, "normative", derived=norm_derived)
+    v = checks.verify(slate, sidecar, P_w1, NOW, "normative", derived=norm_w1_derived)
     o = next(x for x in v["picks"] if x["eventId"] == rec["eventId"])
     assert o["verdict"] == "DROP" and any(x.startswith("FAIR_MISMATCH") for x in o["reasons"])
 
 
-def test_check_group_tier_consistency(norm_output, sidecar, P, norm_derived):
-    slate = copy.deepcopy(norm_output)
+def test_check_group_tier_consistency(norm_w1_output, sidecar, P_w1, norm_w1_derived):
+    slate = copy.deepcopy(norm_w1_output)
     rec = _pick_rec(slate, lambda r: r["pick"]["tier"] == "STRONG" and "Recent5" in r["pick"]["green"])
     pk = rec["pick"]
     pk["green"] = [g for g in pk["green"] if g not in ("Recent5", "H2H", "xG(real)")]  # leaves <= 1 green group
-    v = checks.verify(slate, sidecar, P, NOW, "normative", derived=norm_derived)
+    v = checks.verify(slate, sidecar, P_w1, NOW, "normative", derived=norm_w1_derived)
     o = next(x for x in v["picks"] if x["eventId"] == rec["eventId"])
     assert o["verdict"] == "DROP"
     assert any(x.startswith("TIER_GROUPS(STRONG") for x in o["reasons"])

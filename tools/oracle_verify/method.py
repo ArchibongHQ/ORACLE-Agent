@@ -571,9 +571,11 @@ def _thin(ev, P, prof) -> bool:
 
 
 def km(c):
-    """K_m (§8.2); vote units are families (reference) or evidence groups (§16.3)."""
+    """K_m (§8.2); vote units are families (reference) or evidence groups (§16.3).
+    §17.1: ranking reads the vote probability (edge_vote = p_vote − fair, p_vote); without
+    the §17 shrink both equal edge / p, so the reference order is unchanged."""
     g = c["vg"]
-    return (g, g / c["va"], c["edge"], c["p"])
+    return (g, g / c["va"], c["edge_vote"], c["p_vote"])
 
 
 def best_km(cands):
@@ -702,6 +704,48 @@ def recal_fn(fit, P):
     return lambda x: sigmoid(a + b * logit(_clip(x, lo, hi)))
 
 
+def shrink_class(c, prof) -> str:
+    """§17.2 value-path class: every Asian Handicap rung is class A (when the profile has
+    `ah_class`); otherwise the §16.4 class (its p_vote recalibration class is unchanged)."""
+    if prof.get("ah_class") and c["cat"] == "Asian Handicap":
+        return "A"
+    return c["rcls"]
+
+
+def shrink_weights(P, prof, state):
+    """§17.2 w_k per class, or None when the profile has no shrink (reference).
+
+    Interim: w_cap_ah for class A, w_cap_default otherwise. Learned (method_state.shrink[k]
+    = {w, se, n} with n ≥ outcomes_min_n): w_fit = clamp(w, 0, 1); cap lifted (w_k = w_fit)
+    when w − 1.96·se > 0, else w_k = min(w_fit, w_cap_k). Stamp {k: {w_used, source, n}}."""
+    if not prof.get("shrink_to_market"):
+        return None
+    S = P["shrink"]
+    st = {}
+    if prof.get("method_state") and isinstance(state, dict) and isinstance(state.get("shrink"), dict):
+        st = state["shrink"]
+    out = {}
+    for k in S["classes"]:
+        cap = S["w_cap_ah"] if k == "A" else S["w_cap_default"]
+        sk = st.get(k) if isinstance(st.get(k), dict) else {}
+        w, se, n = num(sk.get("w")), num(sk.get("se")), num(sk.get("n"))
+        if w is not None and n is not None and n >= S["outcomes_min_n"]:
+            w_fit = _clip(w, 0.0, 1.0)
+            lifted = se is not None and w - 1.96 * se > 0
+            out[k] = {"w_used": w_fit if lifted else min(w_fit, cap), "source": "outcomes", "n": n}
+        else:
+            out[k] = {"w_used": cap, "source": "interim", "n": n}
+    return out
+
+
+def shrink_value(p_raw, fair, w, P):
+    """§17.1 logit(p_val) = logit(fair) + w·(logit(p_raw) − logit(fair)), both logits clipped
+    to recalibration.p_clip."""
+    lo, hi = P["recalibration"]["p_clip"]
+    lf = logit(_clip(fair, lo, hi))
+    return sigmoid(lf + w * (logit(_clip(p_raw, lo, hi)) - lf))
+
+
 def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) -> dict:
     prof = resolve_profile(P, profile)
     state, state_sha = load_method_state(P, state_path)  # sha always stamped; state read only when the profile uses it
@@ -807,11 +851,12 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) 
     recal = None if use_offsets else fit_recalibration(all_cands, P, prof, state)
     fns = {} if recal is None else {k: recal_fn(v, P) for k, v in recal.items()}
     bent = benter_params(P, prof, state)
+    shr = shrink_weights(P, prof, state)
     for c in all_cands:
         o = offsets[c["type_key"]]
         c["selectable"] = o["selectable"]
         c["offset"] = o["offset"]
-        finish_candidate(c, P, prof, fns.get(c["rcls"]), bent)
+        finish_candidate(c, P, prof, fns.get(c["rcls"]), bent, shr)
 
     # §8 selection per fixture
     for r in analysed:
@@ -830,7 +875,7 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) 
     ranked = rank(picks, prof)
     for pos, r in enumerate(ranked):
         r["rank_pos"] = pos + 1
-    slips = build_slips(analysed, ranked, P, prof)
+    slips, slips_meta = build_slips(analysed, ranked, P, prof)
 
     census = {k: 0 for k in CENSUS_KEYS}
     for r in fx:
@@ -851,6 +896,7 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) 
         "offsets": offsets,
         "recalibration": recal,
         "benter": bent if prof["benter"] else None,
+        "shrink": shr,
         "devig": prof["devig"],
         "display_only_families": sorted(disp),
         "h2h_auto_drop": h2h_drop,
@@ -859,6 +905,7 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) 
         "fixtures": fx,
         "ranked": ranked,
         "slips": slips,
+        "slips_meta": slips_meta,
     }
 
 
@@ -1059,9 +1106,13 @@ def flag_tiers(vg, vo, va, P, groups: bool):
             va >= G_["supported_min_applicable"] and vg == va and vo == 0)
 
 
-def finish_candidate(c, P, prof=None, recal=None, bent=None):
+def finish_candidate(c, P, prof=None, recal=None, bent=None, shr=None):
     """Offsets (§6.5, reference) or logit recalibration (§16.4, normative), then §7 votes,
-    §16.3 groups, §7.3 value gates and the §16.6 EV gate."""
+    §16.3 groups, §7.3 value gates and the §16.6 EV gate.
+
+    §17.1 (when `shr` is given): p_vote = the recalibrated combined p (flags, groups, veto,
+    rank); p = p_val = p_raw shrunk toward fair with w_k (edge, p_min, Benter c, EV_gate,
+    EV, slip legs). Without `shr`, p_vote == p and edge_vote == edge."""
     prof = prof or {"evidence_groups": False, "ev_gate": False, "benter": False}
     G_ = P["gates"]
     Fl = P["flags"]
@@ -1074,6 +1125,13 @@ def finish_candidate(c, P, prof=None, recal=None, bent=None):
         c["p"] = recal(c["p_raw"])
         c["p_hat"] = {n: recal(v) for n, v in c["per"].items()}
         c["p_hat_display"] = {n: recal(v) for n, v in c.get("per_display", {}).items()}
+    c["p_vote"] = c["p"]
+    c["edge_vote"] = c["p_vote"] - c["fair"]
+    if shr is not None:
+        k = shrink_class(c, prof)
+        c["shrink_class"] = k
+        c["w"] = shr[k]["w_used"]
+        c["p"] = shrink_value(c["p_raw"], c["fair"], c["w"], P)
     c["edge"] = c["p"] - c["fair"]
     gthr = c["fair"] + Fl["green_margin"]
     othr = c["fair"] - Fl["oppose_margin"]
@@ -1091,7 +1149,7 @@ def finish_candidate(c, P, prof=None, recal=None, bent=None):
         g, o, a = len(c["green"]), len(c["opposing"]), len(c["applicable"])
     c["vg"], c["vo"], c["va"] = g, o, a
     c["gate_edge"] = c["edge"] >= G_["edge_min"]
-    c["gate_veto"] = abs(c["edge"]) <= G_["veto_abs_gap"]
+    c["gate_veto"] = abs(c["edge_vote"]) <= G_["veto_abs_gap"]  # §17.1: veto on p_vote
     c["gate_p"] = c["p"] >= G_["p_min"]
     gates = c["gate_edge"] and c["gate_veto"] and c["gate_p"]
     if prof["ev_gate"]:
@@ -1221,24 +1279,44 @@ def dq_of(r, P):
 
 
 def kf_of(c, r, prof):
+    """§9.3 K_f; §17.1: edge and p of the rank key are the vote values."""
     g = c["vg"]
     share = g / c["va"]
     if prof["rank_key"] == "reference":
-        return (g, share, c["edge"], c["p"])
-    return (g, share, r["priority"], c["edge"], c["p"], r["dq"]["score"])
+        return (g, share, c["edge_vote"], c["p_vote"])
+    return (g, share, r["priority"], c["edge_vote"], c["p_vote"], r["dq"]["score"])
 
 
 def rank(picks, prof):
     return sorted(picks, key=lambda r: tuple(-x for x in kf_of(r["pick"], r, prof)))
 
 
-def cap_walk(entries, limit, caps_on, cap_max):
+GOAL_TOTAL_CATS = ("Over/Under", "Home O/U", "Away O/U")
+
+
+def is_goal_market(cat, side, market_id=None, book_name=None) -> bool:
+    """§17.3 goal markets exempt from the per-type cap: Over/Under Over lines, team-total
+    Overs, Goal Bounds, Both Halves Under 1.5 – No. ("Home/Away or Over" and corners are not.)"""
+    if cat in GOAL_TOTAL_CATS and str(side or "").startswith("Over"):
+        return True
+    if market_id == "bhu15_no" or (cat == "Both Halves Under 1.5" and side == "No"):
+        return True
+    return str(book_name or "").startswith("Goal Bounds") or str(cat or "").startswith("Goal Bounds")
+
+
+def goal_cap_exempt(P, prof) -> bool:
+    """§17.3 (normative): caps.goal_markets_uncapped lifts the per-type cap for goal markets."""
+    return bool(prof.get("shrink_to_market") and P["caps"].get("goal_markets_uncapped"))
+
+
+def cap_walk(entries, limit, caps_on, cap_max, exempt=False):
     out, counts = [], {}
     for r, c in entries:
         if limit is not None and len(out) >= limit:
             break
         ct = c["cap_type"]
-        if caps_on and counts.get(ct, 0) >= cap_max:
+        free = exempt and is_goal_market(c["cat"], c["side"], c.get("market_id"), (c.get("book_as") or {}).get("market_name"))
+        if caps_on and not free and counts.get(ct, 0) >= cap_max:
             continue
         counts[ct] = counts.get(ct, 0) + 1
         out.append((r, c))
@@ -1271,15 +1349,54 @@ def build_slips(analysed, ranked, P, prof):
             goals.append((r, b))
     goals.sort(key=lambda rc: tuple(-x for x in kf_of(rc[1], rc[0], prof)))
     acca = strong + (supported if prof["supported_fill"] else [])
+    lims = slip_limits(P, prof)
+    ex = goal_cap_exempt(P, prof)
     slips = {
-        "BANKERS": cap_walk(bk, min(B["max_legs"], lim), caps_on, cmax),
-        "GOALS": cap_walk(goals, lim, caps_on, cmax),
-        "GOALRICH": cap_walk([(r, c) for r, c in strong if r.get("goal_rich")], lim, caps_on, cmax),
-        "ACCA39": cap_walk(acca, lim, caps_on, cmax),
-        "FULL": cap_walk(strong, None, caps_on, cmax),
+        "BANKERS": cap_walk(bk, lims["BANKERS"], caps_on, cmax, ex),
+        "GOALS": cap_walk(goals, lims["GOALS"], caps_on, cmax, ex),
+        "GOALRICH": cap_walk([(r, c) for r, c in strong if r.get("goal_rich")], lims["GOALRICH"], caps_on, cmax, ex),
+        "ACCA39": cap_walk(acca, lims["ACCA39"], caps_on, cmax, ex),
+        "FULL": cap_walk(strong, lims["FULL"], caps_on, cmax, ex),
     }
-    return {k: [{"eventId": r["eventId"], "type_key": c["type_key"], "cap_type": c["cap_type"]} for r, c in v]
-            for k, v in slips.items()}
+    out = {k: [{"eventId": r["eventId"], "type_key": c["type_key"], "cap_type": c["cap_type"]} for r, c in v]
+           for k, v in slips.items()}
+    meta = None
+    if prof.get("shrink_to_market"):
+        meta = {k: slip_meta(k, [c for _, c in v], P, prof) for k, v in slips.items()}
+    return out, meta
+
+
+LONG_SHOT_SLIPS = ("ACCA39", "FULL")
+
+
+def slip_limits(P, prof) -> dict:
+    """Leg limits per slip: §9.4/§10 (reference) and §17.3 GOALS/GOALRICH = slips.<kind>.max_legs
+    (39 = caps.max_picks since the owner change of 2026-10-12), never above caps.max_picks."""
+    lim = P["caps"]["max_picks"]
+    S = P["slips"]
+    v17 = prof.get("shrink_to_market")
+    return {
+        "BANKERS": min(S["bankers"]["max_legs"], lim),
+        "GOALS": min(S["goals"]["max_legs"], lim) if v17 else lim,
+        "GOALRICH": min(S["goalrich"]["max_legs"], lim) if v17 else lim,
+        "ACCA39": lim,
+        "FULL": None,
+    }
+
+
+def slip_meta(kind, legs, P, prof) -> dict:
+    """§17.3 per-slip report values: max_legs, optional long shot flag, booked by default,
+    fair_joint = Π fair, p_joint = Π p_val (None for an empty slip)."""
+    long_shot = kind in LONG_SHOT_SLIPS
+    fj = pj = None
+    if legs:
+        fj = pj = 1.0
+        for c in legs:
+            fj *= c["fair"]
+            pj *= c["p"]
+    return {"max_legs": slip_limits(P, prof)[kind], "optional_long_shot": long_shot,
+            "book_by_default": bool(P["slips"]["long_shots"]["book_by_default"]) if long_shot else True,
+            "fair_joint": fj, "p_joint": pj}
 
 
 # ---------------------------------------------------------------------------
@@ -1309,6 +1426,8 @@ def cand_record(c, with_rows=True):
                    opposing_groups=c["opposing_groups"], applicable_groups=c["applicable_groups"])
     if "ev_gate" in c:
         out.update(c=c["c"], ev_gate=c["ev_gate"])
+    if "shrink_class" in c:  # §17.1: `p` above is p_val; the vote probability rides alongside
+        out.update(p_vote=c["p_vote"], edge_vote=c["edge_vote"], w=c["w"], shrink_class=c["shrink_class"])
     return out
 
 
@@ -1351,6 +1470,7 @@ def to_output(d: dict, P: dict, include_candidates: bool = True) -> dict:
             rec["no_bet"] = {"reason": r["no_bet"]["reason"], "detail": None,
                              "closest_candidate": None if cl is None else {
                                  k: cl[k] for k in ("cat", "side", "odds", "fair", "p", "edge", "green", "opposing", "applicable",
+                                                    "p_vote", "w", "shrink_class",
                                                     "green_groups", "opposing_groups", "applicable_groups", "ev_gate",
                                                     "why_rejected") if k in cl}}
         if include_candidates:
@@ -1359,11 +1479,12 @@ def to_output(d: dict, P: dict, include_candidates: bool = True) -> dict:
     return {
         "METHOD_VERSION": d["METHOD_VERSION"], "NOW": d["NOW"], "profile": d["profile"], "engine": "oracle_verify",
         "calibration": d["calibration"], "offsets": d["offsets"], "census": d["census"],
-        "recalibration": d["recalibration"], "benter": d["benter"], "devig": d["devig"],
+        "recalibration": d["recalibration"], "benter": d["benter"], "shrink": d["shrink"], "devig": d["devig"],
         "display_only_families": d["display_only_families"], "h2h_auto_drop": d["h2h_auto_drop"],
         "method_state_sha256": d["method_state_sha256"],
         "picks": [{"eventId": r["eventId"], "type_key": r["pick"]["type_key"], "tier": r["pick"]["tier"],
                    "rank": list(kf_of(r["pick"], r, prof))} for r in d["ranked"]],
         "slips": d["slips"],
+        "slips_meta": d["slips_meta"],
         "records": recs,
     }

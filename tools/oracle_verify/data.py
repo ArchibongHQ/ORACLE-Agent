@@ -49,6 +49,9 @@ def resolve_profile(params: dict, profile: str) -> dict:
             "h2h_fix": True,
             "reserve_pattern": "2026-10-11",
             "method_state": True,
+            # §17 (METHOD_VERSION 2026-10-12.1)
+            "shrink_to_market": True,
+            "ah_class": True,
         }
     rp = params["reference_profile"]
     return {
@@ -73,6 +76,8 @@ def resolve_profile(params: dict, profile: str) -> dict:
         "h2h_fix": bool(rp.get("h2h_fix", False)),
         "reserve_pattern": rp.get("reserve_pattern", "2026-10-09"),
         "method_state": False,  # the reference profile never reads learned state
+        "shrink_to_market": bool(rp.get("shrink_to_market", False)),
+        "ah_class": bool(rp.get("ah_class", False)),
     }
 
 
