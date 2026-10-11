@@ -53,6 +53,12 @@ export interface RepriceRow {
   evShip?: number | null;
   ev?: number | null;
   track?: string | null;
+  /** [2026-10-11] The engine's exact SportyBet outcome for this row (directive
+   *  `book_as`), when the caller has it. The re-price then resolves THAT outcome
+   *  and never consults the legacy label mapper — which cannot map team totals,
+   *  Goal Bounds, 2nd-half 1X2/DC or "Home Team Or Over X.5" labels (the 15
+   *  "fetch-failed" rows of 2026-10-11 were all label-mapper misses, not network). */
+  bookAs?: BookAsIntent | null;
 }
 
 export interface RepriceDrop {
@@ -99,7 +105,9 @@ export interface RepriceDeps {
   resolveLive: (
     liveData: unknown,
     target: {
-      mapping: { family?: string; line?: number };
+      mapping: { family?: string; line?: number; sportyMarket?: string; sportySelection?: string };
+      /** Present for a directive row: resolve this exact outcome, nothing else. */
+      bookAs?: BookAsIntent;
       odds: number;
       modelProb?: number;
       pushProb?: number;
@@ -175,7 +183,10 @@ export async function repriceBoardRows(
       out.push({ ...r, liveOdds: scrape, evLive: null, repriceFailed: true });
       continue;
     }
-    const mapping = deps.mapMarket(String(r.market ?? ""), null);
+    const bookAs = r.bookAs ?? null;
+    const mapping = bookAs
+      ? { sportyMarket: bookAs.market_name, sportySelection: bookAs.selection_desc }
+      : deps.mapMarket(String(r.market ?? ""), null);
     if (!mapping) {
       // Unmappable label: the booking step would refuse it too. Keep the row
       // (selection already passed it) but say the re-price could not bind it.
@@ -187,6 +198,7 @@ export async function repriceBoardRows(
     const p = num(r.pShip);
     const resolved = deps.resolveLive(live, {
       mapping,
+      ...(bookAs ? { bookAs } : {}),
       odds: scrape ?? 0,
       ...(p != null ? { modelProb: p } : {}),
       ...(num(r.pPush) != null ? { pushProb: num(r.pPush) as number } : {}),
@@ -475,6 +487,10 @@ export interface SafetyLeg {
   modelProb?: number | null;
   /** [§16.11] P(push) `Q` of the leg (absent ⇒ 0). */
   pushProb?: number | null;
+  /** The de-vigged market fair probability at the stale (analysed) price. With
+   *  `modelProb` it gives the leg's stale edge / EV gate, which the
+   *  LIVE_UNVERIFIED policy needs when the live book cannot be fetched. */
+  marketFair?: number | null;
 }
 
 /** What `mapMarket` returns that the bound-market check needs (a superset of
@@ -536,6 +552,9 @@ export type SafetyDropReason =
   | "UNMAPPABLE"
   /** [§16.11] At the live price the edge or the Benter EV gate no longer clears. */
   | "LIVE_VALUE_GONE"
+  /** The live book could not be fetched (after retries) AND the leg's margin at
+   *  the stale price is thin, or unknown for a directive leg: not booked blind. */
+  | "LIVE_UNVERIFIED_THIN"
   | "UNBOOKABLE"
   /** The leg never reached the booker's answer at all (filtered before booking:
    *  banned event, non-contract AH, no eventId, ...) — was silently lost. */
@@ -582,9 +601,30 @@ export interface SlipSafetyDeps<L extends SafetyLeg, R> {
   log?: (line: string) => void;
 }
 
+/** A leg that is in the slip although its live price could NOT be fetched (after
+ *  retries): booked at the stale price with NO live value re-check. Kept only
+ *  with a comfortable margin at the stale price; always listed, never silent. */
+export interface LiveUnverified {
+  fixture: string;
+  eventId: string | null;
+  market: string;
+  marketType: string | null;
+  staleOdds: number | null;
+  /** The fetch failure reason (e.g. "http_429", "TypeError:ENOTFOUND"). */
+  reason: string;
+  /** p - fair at the stale price (null when the leg carries no p / fair). */
+  edgeStale: number | null;
+  /** EV gate at the stale odds (null when not computable). */
+  evGateStale: number | null;
+  /** Why the policy kept the leg. */
+  note: string;
+}
+
 export interface SlipSafetyResult<L extends SafetyLeg, R> {
   /** Intended legs of the FINAL round. */
   legs: L[];
+  /** Legs of the FINAL round kept with no live price (LIVE_UNVERIFIED). */
+  unverified: LiveUnverified[];
   /** The final booking, or null when nothing was booked / rounds ran out. */
   outcome: SafetyBookOutcome<R> | null;
   drops: SafetyDrop[];
@@ -1078,12 +1118,93 @@ export function liveValueVerdict(
 
 type FetchResult = { data: unknown | null; reason: string | null };
 type LegCheck =
-  | { ok: true; liveOdds: number | null }
+  | { ok: true; liveOdds: number | null; unverified?: LiveUnverified }
   | { ok: false; drop: Omit<SafetyDrop, "round" | "stage"> };
 
-/** Step 1: re-price ONE leg against the live book. A fetch failure KEEPS the
- *  leg (a network blip must not delete picks; the booker re-fetches and reports
- *  it unbookable if it truly cannot be priced). The kickoff buffer is checked
+/** LIVE_UNVERIFIED margin policy. A leg whose live book could not be fetched
+ *  (after the fetcher's retries) is kept ONLY when it clears the gates at its
+ *  stale price by a comfortable margin: edge >= gates.edge_min + 0.02 AND
+ *  EV_gate >= gates.ev_min + 0.02. A thinner leg could already be negative at
+ *  the (unknown) live price, so it is dropped and the slip refills. */
+export const UNVERIFIED_EDGE_MARGIN = 0.02;
+export const UNVERIFIED_EV_MARGIN = 0.02;
+
+/** Decide a leg whose live book is unavailable. Pure. */
+function unverifiedVerdict(
+  leg: SafetyLeg,
+  params: BookingSafetyParams,
+  base: Omit<SafetyDrop, "round" | "stage" | "reason" | "liveOdds" | "detail">,
+  reason: string,
+  log: (line: string) => void
+): LegCheck {
+  const lv = params.liveValue;
+  const p = leg.modelProb;
+  const fair = leg.marketFair;
+  let edgeStale: number | null = null;
+  let evGateStale: number | null = null;
+  if (typeof p === "number" && typeof fair === "number" && p > 0 && p < 1 && fair > 0 && fair < 1) {
+    edgeStale = p - fair;
+    if (lv) {
+      const c = benterC(p, fair, lv.alpha, lv.beta);
+      const q =
+        typeof leg.pushProb === "number" && Number.isFinite(leg.pushProb) && leg.pushProb > 0
+          ? leg.pushProb
+          : 0;
+      evGateStale = c == null ? null : evGateOf(c, q, leg.odds);
+    }
+  }
+  const fmt = (v: number | null): string => (v == null ? "n/a" : v.toFixed(4));
+  const numbers = `edge_stale ${fmt(edgeStale)}, EV_gate_stale ${fmt(evGateStale)}`;
+  const dropThin = (detail: string): LegCheck => ({
+    ok: false,
+    drop: { ...base, reason: "LIVE_UNVERIFIED_THIN", liveOdds: null, detail },
+  });
+  const keep = (note: string): LegCheck => {
+    log(
+      `[booking-safety] LIVE_UNVERIFIED (leg kept, stale price) ${leg.fixture} | ${leg.market} | ` +
+        `fetch ${reason} | ${note}`
+    );
+    return {
+      ok: true,
+      liveOdds: null,
+      unverified: {
+        fixture: base.fixture,
+        eventId: base.eventId,
+        market: base.market,
+        marketType: base.marketType,
+        staleOdds: base.staleOdds,
+        reason,
+        edgeStale,
+        evGateStale,
+        note,
+      },
+    };
+  };
+  if (!lv) return keep("no contract thresholds loaded: nothing to judge the margin against");
+  if (edgeStale == null || evGateStale == null) {
+    // A directive leg always carries p and fair; a missing one is a data hole,
+    // and a leg that can be judged on neither the live nor the stale price is
+    // not booked blind. A legacy (label-mapped) leg keeps the old behaviour.
+    return leg.bookAs
+      ? dropThin(`live book unavailable (${reason}); no stale margin evidence (${numbers})`)
+      : keep(`no stale margin evidence (${numbers})`);
+  }
+  const edgeBar = lv.edgeMin + UNVERIFIED_EDGE_MARGIN;
+  const evBar = lv.evMin + UNVERIFIED_EV_MARGIN;
+  if (edgeStale < edgeBar || evGateStale < evBar) {
+    return dropThin(
+      `live book unavailable (${reason}); thin margin at the stale price: ${numbers} ` +
+        `(need edge >= ${edgeBar.toFixed(2)} and EV_gate >= ${evBar.toFixed(2)})`
+    );
+  }
+  return keep(`margin clears at the stale price: ${numbers}`);
+}
+
+/** Step 1: re-price ONE leg against the live book. A fetch failure (after the
+ *  fetcher's retries) makes the leg LIVE_UNVERIFIED: kept only with a comfortable
+ *  margin at its stale price, dropped otherwise, and always reported (see
+ *  `unverifiedVerdict`); the booker re-fetches and reports it unbookable if it
+ *  truly cannot be priced. The kickoff buffer is checked
  *  FIRST and without a fetch, from the scrape kickoff and the last LIVE kickoff
  *  seen for the event (`liveKickoff`, carried across rounds). */
 async function checkLegLive<L extends SafetyLeg>(
@@ -1128,8 +1249,8 @@ async function checkLegLive<L extends SafetyLeg>(
     })();
     eventCache.set(eventId, fetched);
   }
-  const { data } = await fetched;
-  if (!data) return { ok: true, liveOdds: null };
+  const { data, reason: fetchReason } = await fetched;
+  if (!data) return unverifiedVerdict(leg, params, base, fetchReason ?? "no_data", log);
 
   const koLive = kickoffMsOf(data, leg.kickoffUtc);
   if (koLive != null) liveKickoff.set(eventId, koLive);
@@ -1255,6 +1376,11 @@ export async function bookSlipWithSafety<L extends SafetyLeg, R>(
   const liveKickoff = new Map<string, number>();
   let legs = capLegs(initialLegs);
   let rounds = 0;
+  // Legs of the CURRENT round kept with no live price; reset every round.
+  let unverified: LiveUnverified[] = [];
+  // Fetch failures already retried to exhaustion: later rounds reuse them rather
+  // than re-spending the whole backoff on an event that just failed.
+  const failedFetch = new Map<string, FetchResult>();
 
   const record = (d: SafetyDrop): void => {
     drops.push(d);
@@ -1275,10 +1401,13 @@ export async function bookSlipWithSafety<L extends SafetyLeg, R>(
 
   for (let round = 1; round <= params.maxRounds; round++) {
     rounds = round;
-    if (legs.length === 0) return { legs, outcome: null, drops, rounds, exhausted: false };
+    if (legs.length === 0)
+      return { legs, unverified, outcome: null, drops, rounds, exhausted: false };
 
     // 1. kickoff buffer + live re-price of EVERY leg on the slip, this round
     const eventCache = new Map<string, Promise<FetchResult>>();
+    for (const [id, res] of failedFetch) eventCache.set(id, Promise.resolve(res));
+    unverified = [];
     const priceDrops: SafetyDrop[] = [];
     for (const leg of legs) {
       const chk = await checkLegLive(
@@ -1291,11 +1420,16 @@ export async function bookSlipWithSafety<L extends SafetyLeg, R>(
         log
       );
       if (!chk.ok) priceDrops.push({ ...chk.drop, round, stage: "reprice" });
+      else if (chk.unverified) unverified.push(chk.unverified);
+    }
+    for (const [id, pending] of eventCache) {
+      const res = await pending;
+      if (!res.data) failedFetch.set(id, res);
     }
     if (priceDrops.length > 0) {
       dropAndRefill(priceDrops);
       if (round === params.maxRounds)
-        return { legs, outcome: null, drops, rounds, exhausted: true };
+        return { legs, unverified, outcome: null, drops, rounds, exhausted: true };
       continue;
     }
 
@@ -1362,11 +1496,13 @@ export async function bookSlipWithSafety<L extends SafetyLeg, R>(
     if (out.bookedLegs.length === 0) {
       // Nothing bound: record every leg's reason, but do not refill/re-book.
       for (const d of bookedDrops) record(d);
-      return { legs, outcome: out, drops, rounds, exhausted: false };
+      return { legs, unverified, outcome: out, drops, rounds, exhausted: false };
     }
-    if (bookedDrops.length === 0) return { legs, outcome: out, drops, rounds, exhausted: false };
+    if (bookedDrops.length === 0)
+      return { legs, unverified, outcome: out, drops, rounds, exhausted: false };
     dropAndRefill(bookedDrops);
-    if (round === params.maxRounds) return { legs, outcome: null, drops, rounds, exhausted: true };
+    if (round === params.maxRounds)
+      return { legs, unverified, outcome: null, drops, rounds, exhausted: true };
   }
-  return { legs, outcome: null, drops, rounds, exhausted: true };
+  return { legs, unverified, outcome: null, drops, rounds, exhausted: true };
 }

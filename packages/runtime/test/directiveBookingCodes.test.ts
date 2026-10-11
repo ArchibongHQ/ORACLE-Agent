@@ -26,8 +26,8 @@ import { CONTRACT_VERSION } from "@oracle/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SpawnFn } from "../src/engineSlate.js";
 import { buildGoldenIndex, GOLDEN_DATE, goldenEngineOpts } from "../src/goldenReplay.js";
-import { loadBookingSafetyParams } from "../src/reprice.js";
-import { type MethodFileLike, SLIP_KINDS } from "../src/slipPolicy.js";
+import { loadBookingSafetyParams, repriceBoardRows } from "../src/reprice.js";
+import { type MethodFileLike, methodLegKey, SLIP_KINDS } from "../src/slipPolicy.js";
 import {
   type BookAsTriple,
   bookDirectiveSlips,
@@ -181,6 +181,97 @@ function harness(method: Json, opts: { banned?: Set<string> } = {}): Harness {
 const params = loadBookingSafetyParams(ROOT);
 const slipIds = (method: Json, kind: string): string[] =>
   (method.slips[kind] as Json[]).map((e) => e.eventId);
+
+describe("directive booking: LIVE_UNVERIFIED (live price could not be fetched)", () => {
+  const KEEP = "sr:match:72044714"; // DC Draw or Away: edge 0.141, EV_gate ~0.083 at the stale 2.05
+  const THIN = "sr:match:72513902"; // 2H DC Home or Away: edge 0.0355 < edge_min + 0.02
+
+  const failing = (base: Harness, ids: string[]): Harness => ({
+    calls: base.calls,
+    deps: {
+      ...base.deps,
+      fetchEventData: (async (eventId: string) =>
+        ids.includes(eventId)
+          ? { data: null, reason: "http_503" }
+          : base.deps.fetchEventData(eventId)) as never,
+    },
+  });
+
+  it("keeps a comfortable-margin leg, drops a thin one, and lists the kept one everywhere", async () => {
+    const method = methodFixture();
+    const h = failing(harness(method), [KEEP, THIN]);
+    const out = await bookDirectiveSlips({ method, verify: null, params, deps: h.deps });
+    const t = out.tickets.find((x) => x.kind === "ACCA39");
+    expect(t?.code).toMatch(/^CODE/);
+
+    // thin margin: dropped (and refilled), never booked blind
+    const drop = t?.safetyDrops?.find((d) => d.eventId === THIN);
+    expect(drop?.reason).toBe("LIVE_UNVERIFIED_THIN");
+    expect(drop?.detail).toContain("http_503");
+    expect(t?.legs.map((l) => l.eventId)).not.toContain(THIN);
+
+    // comfortable margin: booked at the stale price, but labelled and listed
+    expect(t?.liveUnverified?.map((u) => u.eventId)).toEqual([KEEP]);
+    expect(t?.liveUnverified?.[0]).toMatchObject({ reason: "http_503", staleOdds: 2.05 });
+    expect(t?.liveUnverified?.[0]?.edgeStale).toBeGreaterThan(0.05);
+    expect(t?.liveUnverified?.[0]?.evGateStale).toBeGreaterThan(0.02);
+    const leg = t?.legs.find((l) => l.eventId === KEEP);
+    expect(leg?.liveStatus).toBe("LIVE_UNVERIFIED");
+    expect(t?.legs.filter((l) => l.liveStatus === "LIVE_UNVERIFIED")).toHaveLength(1);
+
+    // artifact: per ticket and as one flat list the caption/report read
+    const art = directiveBookingArtifact(DATE, out, "m") as Json;
+    expect(art.liveUnverified.filter((u: Json) => u.slip === "ACCA39")).toHaveLength(1);
+    expect(art.liveUnverified[0].eventId).toBe(KEEP);
+    expect((art.tickets as Json[]).find((x) => x.kind === "ACCA39")?.liveUnverified).toHaveLength(
+      1
+    );
+    expect(out.bookingSafety?.slips.find((x) => x.kind === "ACCA39")?.unverified).toHaveLength(1);
+  });
+
+  it("a slip with every live fetch working carries no liveUnverified key", async () => {
+    const method = methodFixture();
+    const h = harness(method);
+    const out = await bookDirectiveSlips({ method, verify: null, params, deps: h.deps });
+    for (const t of out.tickets) expect(t.liveUnverified).toBeUndefined();
+    expect((directiveBookingArtifact(DATE, out, "m") as Json).liveUnverified).toEqual([]);
+  });
+
+  it("id-format regression: the board re-price resolves a team-total row through book_as (the legacy label mapper cannot)", async () => {
+    // 2026-10-11: 15/39 board rows were counted "fetch-failed" - every one was
+    // 'unmappable' (mapMarket knows no 'Away O/U Over 1.5'); the fetch itself was 200.
+    const method = methodFixture();
+    const id = "sr:match:72043180";
+    const label = "Away O/U Over 1.5";
+    expect(mapMarket(label, null)).toBeNull(); // the cause
+    const bind = directiveBindIndex(method).get(methodLegKey(id, label));
+    expect(bind?.bookAs.market_name).toBe("Away O/U");
+    const base = {
+      fetchEventData: async (eventId: string) => ({
+        data: liveEvent(method, eventId),
+        reason: null,
+      }),
+      resolveLive: (liveData: unknown, target: unknown) => {
+        const r = resolveSelection(liveData as never, target as never);
+        return r.matched
+          ? { matched: true, liveOdds: r.selection.odds, suspended: false }
+          : { matched: false, liveOdds: null, suspended: r.unmatched?.reason === "suspended" };
+      },
+      mapMarket: (m: string, sel: string | null) => mapMarket(m, sel),
+      evFloorFor: () => 0.02,
+      pushAwareEv: (p: number, _pi: number | null, odds: number) => p * odds - 1,
+      pushProbOf: () => null,
+      isPushCapableMarketType: () => false,
+    };
+    const row = { eventId: id, market: label, odds: 2.35, pShip: 0.53, track: "value" };
+    const without = await repriceBoardRows([row], base as never);
+    expect(without.census.fetchFailed.map((f) => f.reason)).toEqual(["unmappable"]);
+    const withBind = await repriceBoardRows([{ ...row, bookAs: bind?.bookAs }], base as never);
+    expect(withBind.census.fetchFailed).toEqual([]);
+    expect(withBind.rows[0]).toMatchObject({ liveOdds: 2.35 });
+    expect(withBind.rows[0]?.repriceFailed).toBeUndefined();
+  });
+});
 
 describe("directive booking: five method slips", () => {
   it("books every slip once, in the method's rank order, from book_as", async () => {

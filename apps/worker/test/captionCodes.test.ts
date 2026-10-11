@@ -45,6 +45,30 @@ afterEach(() => {
 });
 
 describe("withBookingCodes", () => {
+  it("flags a slip that carries LIVE_UNVERIFIED legs (booked at the stale price)", () => {
+    writeBooking({
+      tickets: [
+        {
+          kind: "GOALS",
+          label: "Goals (6)",
+          code: "DEF456",
+          totalOdds: 4.1,
+          liveUnverified: [{}, {}],
+        },
+        {
+          kind: "FULL",
+          label: "Full board (14)",
+          code: "JKL012",
+          totalOdds: 9.3,
+          liveUnverified: [],
+        },
+      ],
+    });
+    const out = withBookingCodes(CAPTION, "2026-10-02", root).split("\n");
+    expect(out.find((l) => l.includes("DEF456"))).toContain("⚠ 2 leg(s) LIVE_UNVERIFIED");
+    expect(out.find((l) => l.includes("JKL012"))).not.toContain("LIVE_UNVERIFIED");
+  });
+
   it("substitutes all five booked codes with their odds", () => {
     writeBooking({
       tickets: [

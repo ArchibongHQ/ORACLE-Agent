@@ -26,6 +26,9 @@ export interface BookedTicket {
   unmatched?: number;
   error?: string;
   hitProbModel?: number;
+  /** [2026-10-11] Booked legs whose live price could not be fetched (kept at the
+   *  stale price, no live value re-check) - the caption must say so. */
+  liveUnverified?: Array<{ fixture?: string }>;
 }
 
 /** [2026-10-11 W5b] The five slip names the caption prints (deliveryCaption.ts
@@ -87,7 +90,10 @@ export function withBookingCodes(caption: string, date: string, root: string): s
         name.startsWith("ACCA") && typeof t.hitProbModel === "number"
           ? ` · model hit ≈ ${Math.round(t.hitProbModel * 100)}%`
           : "";
-      return `${m[1]} ${label} — ${t.code}${odds}${hit}`;
+      const nUnverified = Array.isArray(t.liveUnverified) ? t.liveUnverified.length : 0;
+      const unverified =
+        nUnverified > 0 ? ` · ⚠ ${nUnverified} leg(s) LIVE_UNVERIFIED (stale price)` : "";
+      return `${m[1]} ${label} — ${t.code}${odds}${hit}${unverified}`;
     })
     .join("\n");
 }

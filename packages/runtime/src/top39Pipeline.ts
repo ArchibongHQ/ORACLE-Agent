@@ -77,6 +77,7 @@ import {
   applyMarketTypeCap,
   type BookingSafetyParams,
   bookSlipWithSafety,
+  type LiveUnverified,
   loadBookingSafetyParams,
   repriceBoardRows,
   resolveRepriceMode,
@@ -666,6 +667,8 @@ export interface Top39PipelineResult {
       rounds: number;
       exhausted: boolean;
       drops: SafetyDrop[];
+      /** Legs kept although their live price could not be fetched. */
+      unverified?: LiveUnverified[];
     }>;
   };
   /** [W5c — METHOD §10] Directive mode only: the five slips' booking outcome
@@ -752,6 +755,9 @@ interface DirectiveTicket extends DirectiveBookedCode {
   legs: Array<Record<string, unknown>>;
   safetyDrops?: SafetyDrop[];
   safetyRounds?: number;
+  /** Booked legs whose live price could not be fetched (LIVE_UNVERIFIED): they
+   *  ride at the stale price with no live value re-check. Empty/absent = none. */
+  liveUnverified?: LiveUnverified[];
 }
 
 export interface DirectiveBookingOutcome {
@@ -998,14 +1004,18 @@ export async function bookDirectiveSlips(input: {
       },
       params
     );
-    if (safety.drops.length > 0 || safety.exhausted) {
+    // Only a slip that actually got a code carries LIVE_UNVERIFIED legs.
+    const liveUnverified = safety.outcome?.raw?.code ? safety.unverified : [];
+    if (safety.drops.length > 0 || safety.exhausted || liveUnverified.length > 0) {
       safetySlips.push({
         kind,
         rounds: safety.rounds,
         exhausted: safety.exhausted,
         drops: safety.drops,
+        ...(liveUnverified.length > 0 ? { unverified: liveUnverified } : {}),
       });
     }
+    const unverifiedIds = new Set(liveUnverified.map((u) => u.eventId));
 
     const trimmed = code0.dropped ?? [];
     const base = {
@@ -1019,6 +1029,7 @@ export async function bookDirectiveSlips(input: {
       ...(safety.drops.length > 0
         ? { safetyDrops: safety.drops, safetyRounds: safety.rounds }
         : {}),
+      ...(liveUnverified.length > 0 ? { liveUnverified } : {}),
     };
     const booking = safety.outcome?.raw ?? null;
     if (!booking || !booking.code) {
@@ -1068,6 +1079,9 @@ export async function bookDirectiveSlips(input: {
         ...(bl.line != null ? { line: bl.line } : {}),
         league: bl.pick.league ?? "",
         kickoff: bl.pick.kickoff ?? "",
+        ...(bl.pick.eventId && unverifiedIds.has(bl.pick.eventId)
+          ? { liveStatus: "LIVE_UNVERIFIED" }
+          : {}),
       })),
     });
   }
@@ -1122,9 +1136,15 @@ export function directiveBookingArtifact(
       droppedLegs: t.droppedLegs,
       verifierDropped: t.verifierDropped,
       ...(t.safetyDrops ? { safetyDrops: t.safetyDrops, safetyRounds: t.safetyRounds } : {}),
+      ...(t.liveUnverified ? { liveUnverified: t.liveUnverified } : {}),
       ...(t.error ? { error: t.error } : {}),
       legs: t.legs,
     })),
+    // Every booked leg that rode with no live price, across all slips (the
+    // caption and the report list these; a leg is never kept silently).
+    liveUnverified: tickets.flatMap((t) =>
+      (t.liveUnverified ?? []).map((u) => ({ slip: t.kind, ...u }))
+    ),
     ...(outcome?.bookingSafety ? { bookingSafety: outcome.bookingSafety } : {}),
     omissions: outcome?.omissions ?? [],
     legs: tickets.flatMap((t) => t.legs),
@@ -2038,9 +2058,21 @@ export async function runTop39Pipeline(
   let repriceCensus = null as null | Awaited<ReturnType<typeof repriceBoardRows>>["census"];
   if (repriceMode === "on" && boardRows.length > 0) {
     const booking = await import("@oracle/booking");
+    // [2026-10-11] Directive boards: each row's exact SportyBet outcome (`book_as`)
+    // from the method file, keyed eventId|type_key (a board row's `market` IS the
+    // type_key). The re-price then resolves that outcome instead of the legacy
+    // label mapper, which cannot map team totals / Goal Bounds / 2nd-half 1X2+DC /
+    // "Home Team Or Over X.5" (the 15 "fetch-failed" rows of 2026-10-11).
+    const repriceBinds = isDirectiveEngineMeta(slate.engineMeta)
+      ? (() => {
+          const di = loadDirectiveInputs(TMP, date);
+          return di ? directiveBindIndex(di.method) : null;
+        })()
+      : null;
     const repriced = await repriceBoardRows(
       boardRows.map((c) => {
         const cr = c as Record<string, unknown>;
+        const bind = repriceBinds?.get(methodLegKey(String(cr.eventId ?? ""), String(c.market)));
         const n = (v: unknown): number | null =>
           typeof v === "number" && Number.isFinite(v) ? v : null;
         return {
@@ -2055,6 +2087,7 @@ export async function runTop39Pipeline(
           evShip: n(cr.evShip),
           ev: n(cr.ev),
           track: (cr.track as string | undefined) ?? null,
+          ...(bind ? { bookAs: bind.bookAs } : {}),
         };
       }),
       {
@@ -2119,7 +2152,15 @@ export async function runTop39Pipeline(
     process.stdout.write(
       `[pipeline] REPRICE (${repriceMode}): checked ${repriceCensus.checked}, ` +
         `kept ${repriceCensus.kept}, dropped ${repriceCensus.dropped.length}, ` +
-        `fetch-failed ${repriceCensus.fetchFailed.length}\n`
+        `fetch-failed ${repriceCensus.fetchFailed.length}` +
+        // Unmappable / no_live_price rows are NOT network failures: say so.
+        (() => {
+          const notNet = repriceCensus.fetchFailed.filter(
+            (f) => f.reason === "unmappable" || f.reason === "no_live_price"
+          ).length;
+          return notNet > 0 ? ` (of which ${notNet} unmappable/no-live-price, not network)` : "";
+        })() +
+        "\n"
     );
     // [Review fix] The join must be LOSSLESS except for measured drops. A row
     // that vanishes here without a census drop reason is a key mismatch, which
@@ -2725,12 +2766,13 @@ export async function runTop39Pipeline(
             },
             safetyParams
           );
-          if (safety.drops.length > 0 || safety.exhausted) {
+          if (safety.drops.length > 0 || safety.exhausted || safety.unverified.length > 0) {
             safetySlips.push({
               kind: t.kind,
               rounds: safety.rounds,
               exhausted: safety.exhausted,
               drops: safety.drops,
+              ...(safety.unverified.length > 0 ? { unverified: safety.unverified } : {}),
             });
           }
           const booking = safety.outcome?.raw ?? null;

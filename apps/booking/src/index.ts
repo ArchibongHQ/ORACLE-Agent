@@ -147,14 +147,36 @@ export interface BookingResult {
  *  of the 37 legs reported only "could not fetch event data" — the cause took
  *  hours to identify by hand. The reason string makes the next occurrence
  *  self-diagnosing, and lets the retry below distinguish "worth retrying"
- *  (transport/resolver failure) from "retrying cannot help" (HTTP 4xx or a
- *  SportyBet business-code rejection). */
+ *  (transport/resolver failure, 408/425/429/5xx) from "retrying cannot help"
+ *  (any other HTTP 4xx or a SportyBet business-code rejection).
+ *  `retryAfterMs` is the server's `Retry-After` (429/503), when it sent one. */
+type EventFetchOnce =
+  | { ok: true; data: SportyBetEventData }
+  | { ok: false; reason: string; retryAfterMs?: number };
+
+/** Parse a `Retry-After` header: delta-seconds or an HTTP date; null if absent/garbage. */
+function retryAfterMsOf(raw: string | null | undefined): number | undefined {
+  if (!raw) return undefined;
+  const secs = Number(raw);
+  if (Number.isFinite(secs) && secs >= 0) return secs * 1000;
+  const at = Date.parse(raw);
+  return Number.isFinite(at) ? Math.max(0, at - Date.now()) : undefined;
+}
+
 async function fetchEventDataOnce(
-  eventId: string
-): Promise<{ ok: true; data: SportyBetEventData } | { ok: false; reason: string }> {
+  eventId: string,
+  fetchImpl: (url: string, opts?: RequestInit) => Promise<Response> = fetchWithTimeout
+): Promise<EventFetchOnce> {
   try {
-    const res = await fetchWithTimeout(EVENT_URL(eventId), { headers: HEADERS });
-    if (!res.ok) return { ok: false, reason: `http_${res.status}` };
+    const res = await fetchImpl(EVENT_URL(eventId), { headers: HEADERS });
+    if (!res.ok) {
+      const ra = retryAfterMsOf(res.headers?.get?.("retry-after"));
+      return {
+        ok: false,
+        reason: `http_${res.status}`,
+        ...(ra !== undefined ? { retryAfterMs: ra } : {}),
+      };
+    }
     const json = (await res.json()) as { bizCode?: number; data?: SportyBetEventData };
     if (json.bizCode !== 10000) return { ok: false, reason: `bizCode_${String(json.bizCode)}` };
     if (!json.data) return { ok: false, reason: "no_data" };
@@ -170,33 +192,81 @@ async function fetchEventDataOnce(
   }
 }
 
-/** Fetch the SportyBet event data for one pick's eventId, with ONE bounded
- *  retry for transport-level failures. A resolver/network hiccup clears in
- *  well under a second, so a single retry converts a would-be lost slip into
- *  a booked one at negligible cost; a 4xx or a business-code rejection is
- *  deterministic and is returned immediately without retrying. Never throws —
- *  the caller logs the reason and drops the leg, so booking can still fail
- *  without blocking report delivery. */
+/** True when another attempt can plausibly succeed: transport/resolver failures
+ *  (reason "<Name>:<detail>"), request timeout / too-early / rate-limit (408, 425,
+ *  429) and any 5xx. Every other HTTP 4xx and every `bizCode_*` / `no_data`
+ *  answer is the server's deterministic verdict on THIS event, so it is not retried. */
+export function isRetryableFetchReason(reason: string): boolean {
+  const http = /^http_(\d{3})$/.exec(reason);
+  if (http) {
+    const code = Number(http[1]);
+    return code === 408 || code === 425 || code === 429 || code >= 500;
+  }
+  return !(reason.startsWith("bizCode_") || reason === "no_data");
+}
+
+/** Retry policy of `fetchEventData`. Defaults: 4 attempts, exponential backoff
+ *  from 1.2s (1.2 / 2.4 / 4.8s) with +-25% jitter, capped at 10s, a server
+ *  `Retry-After` honoured up to 30s. Injectable so tests need no real waiting. */
+export interface EventFetchPolicy {
+  maxAttempts?: number;
+  baseDelayMs?: number;
+  maxDelayMs?: number;
+  /** Sleep seam (tests). */
+  sleep?: (ms: number) => Promise<void>;
+  /** Jitter source in [0, 1) (tests). */
+  random?: () => number;
+  /** Single-request seam (tests): replaces the real HTTP call. */
+  fetchImpl?: (url: string, opts?: RequestInit) => Promise<Response>;
+}
+
+const EVENT_FETCH_MAX_ATTEMPTS = 4;
 const EVENT_FETCH_RETRY_DELAY_MS = 1_200;
+const EVENT_FETCH_MAX_DELAY_MS = 10_000;
+const EVENT_FETCH_MAX_RETRY_AFTER_MS = 30_000;
 
-/** [Phase 6] EXPORTED (was module-private) so the runtime's live re-price reads
- *  the live book through the SAME fetcher the booking step uses — its exact
- *  `HEADERS`, `EVENT_URL`, `FETCH_TIMEOUT_MS` (15s) and one-retry-at-1200ms
- *  transport retry. A second fetcher here would be a second set of headers,
- *  timeout and retry policy against an endpoint that blocks plain curl, and the
- *  two would drift on the first incident. Returns in-band, never throws. */
+/** Backoff before attempt `attempt + 1` (attempt is 1-based, the one that just failed). */
+export function eventFetchDelayMs(
+  attempt: number,
+  base: number,
+  max: number,
+  random: () => number,
+  retryAfterMs?: number
+): number {
+  if (retryAfterMs !== undefined) return Math.min(retryAfterMs, EVENT_FETCH_MAX_RETRY_AFTER_MS);
+  const exp = Math.min(max, base * 2 ** (attempt - 1));
+  return Math.round(exp * (0.75 + 0.5 * random()));
+}
+
+/** Fetch the SportyBet event data for one pick's eventId, retrying transient
+ *  failures (transport, 408/425/429/5xx) with exponential backoff + jitter.
+ *  A resolver/network hiccup or a rate-limit window clears in seconds, so a few
+ *  spaced retries convert a would-be unverified leg into a priced one at
+ *  negligible cost; a 4xx or a business-code rejection is deterministic and is
+ *  returned immediately. Never throws — the caller logs the reason and decides
+ *  (the booking step drops the leg; the live re-price marks it LIVE_UNVERIFIED).
+ *
+ *  [Phase 6] EXPORTED so the runtime's live re-price reads the live book
+ *  through the SAME fetcher the booking step uses — one set of headers,
+ *  timeout and retry policy against an endpoint that blocks plain curl. */
 export async function fetchEventData(
-  eventId: string
+  eventId: string,
+  policy: EventFetchPolicy = {}
 ): Promise<{ data: SportyBetEventData | null; reason: string | null }> {
-  const first = await fetchEventDataOnce(eventId);
-  if (first.ok) return { data: first.data, reason: null };
-
-  const deterministic = /^http_4\d\d$/.test(first.reason) || first.reason.startsWith("bizCode_");
-  if (deterministic) return { data: null, reason: first.reason };
-
-  await new Promise((r) => setTimeout(r, EVENT_FETCH_RETRY_DELAY_MS));
-  const second = await fetchEventDataOnce(eventId);
-  return second.ok ? { data: second.data, reason: null } : { data: null, reason: second.reason };
+  const attempts = Math.max(1, policy.maxAttempts ?? EVENT_FETCH_MAX_ATTEMPTS);
+  const base = policy.baseDelayMs ?? EVENT_FETCH_RETRY_DELAY_MS;
+  const max = policy.maxDelayMs ?? EVENT_FETCH_MAX_DELAY_MS;
+  const sleep = policy.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const random = policy.random ?? Math.random;
+  let last: Extract<EventFetchOnce, { ok: false }> = { ok: false, reason: "unknown" };
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    const r = await fetchEventDataOnce(eventId, policy.fetchImpl);
+    if (r.ok) return { data: r.data, reason: null };
+    last = r;
+    if (!isRetryableFetchReason(r.reason) || attempt === attempts) break;
+    await sleep(eventFetchDelayMs(attempt, base, max, random, r.retryAfterMs));
+  }
+  return { data: null, reason: last.reason };
 }
 
 /** Outcome of binding ONE pick against one event's live market list. */

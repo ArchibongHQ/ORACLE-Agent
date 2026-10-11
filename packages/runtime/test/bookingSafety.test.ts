@@ -231,6 +231,141 @@ describe("bookSlipWithSafety — no-drop path", () => {
     const res = await bookSlipWithSafety(legs, h.deps, PARAMS);
     expect(res.drops).toEqual([]);
     expect(h.booked[0]).toEqual(legs);
+    // ... but never silently: the unpriced leg is listed (no p / fair to judge it on)
+    expect(res.unverified.map((u) => u.eventId)).toEqual(["sr:match:1"]);
+    expect(res.unverified[0]?.reason).toBe("http_500");
+    expect(h.logs.some((l) => l.includes("LIVE_UNVERIFIED"))).toBe(true);
+  });
+});
+
+describe("bookSlipWithSafety — LIVE_UNVERIFIED margin policy (live fetch failed after retries)", () => {
+  const lv = PARAMS.liveValue as NonNullable<BookingSafetyParams["liveValue"]>;
+  const BOOK_AS: BookAsIntent = {
+    market_name: "Over/Under",
+    specifier: "total=2.5",
+    selection_desc: "Over 2.5",
+  };
+  const dleg = (id: string, p: number, fair: number, odds: number, over: Partial<Leg> = {}): Leg =>
+    leg(id, { modelProb: p, marketFair: fair, odds, bookAs: BOOK_AS, ...over });
+  /** The fake booker reports the live triple a directive leg bound (as the real one does). */
+  const bindsExactly = (h: Harness): Harness => {
+    const book0 = h.deps.book;
+    h.deps.book = async (legs) => {
+      const out = await book0(legs);
+      return {
+        ...out,
+        bookedLegs: out.bookedLegs.map((b) => ({
+          ...b,
+          boundMarket: BOOK_AS.market_name,
+          boundSpecifier: BOOK_AS.specifier,
+          boundOutcome: BOOK_AS.selection_desc,
+        })),
+      };
+    };
+    return h;
+  };
+
+  it("the margin bars are gates.edge_min + 0.02 and gates.ev_min + 0.02", () => {
+    expect(lv.edgeMin + 0.02).toBeCloseTo(0.05, 12);
+    expect(lv.evMin + 0.02).toBeCloseTo(0.02, 12);
+  });
+
+  it("keeps a leg that clears both bars at the stale price - and lists it with its numbers", async () => {
+    const legs = [dleg("1", 0.7, 0.5, 1.9)];
+    const h = bindsExactly(harness({ pool: legs, fetchFails: ["sr:match:1"] }));
+    const res = await bookSlipWithSafety(legs, h.deps, PARAMS);
+    expect(res.drops).toEqual([]);
+    expect(h.booked).toHaveLength(1);
+    expect(res.unverified).toHaveLength(1);
+    const u = res.unverified[0];
+    expect(u).toMatchObject({ eventId: "sr:match:1", reason: "http_500", staleOdds: 1.9 });
+    expect(u?.edgeStale).toBeCloseTo(0.2, 9);
+    const c = benterC(0.7, 0.5, lv.alpha, lv.beta) as number;
+    expect(u?.evGateStale).toBeCloseTo(evGateOf(c, 0, 1.9), 9);
+    expect(h.logs.some((l) => l.includes("LIVE_UNVERIFIED (leg kept, stale price)"))).toBe(true);
+  });
+
+  it("drops a leg whose stale EDGE is under edge_min + 0.02, and refills", async () => {
+    const thin = dleg("1", 0.54, 0.5, 1.9); // edge 0.04 < 0.05
+    const next = dleg("2", 0.7, 0.5, 1.9);
+    const h = bindsExactly(harness({ pool: [thin, next], fetchFails: ["sr:match:1"], limit: 1 }));
+    const res = await bookSlipWithSafety([thin], h.deps, PARAMS);
+    expect(res.drops).toHaveLength(1);
+    expect(res.drops[0]).toMatchObject({
+      reason: "LIVE_UNVERIFIED_THIN",
+      stage: "reprice",
+      eventId: "sr:match:1",
+      liveOdds: null,
+    });
+    expect(res.drops[0]?.detail).toContain("http_500");
+    expect(h.booked.flat().map((l) => l.eventId)).toEqual(["sr:match:2"]);
+    expect(res.unverified).toEqual([]);
+  });
+
+  it("drops a leg whose stale EV gate is under ev_min + 0.02 even when the edge is fine", async () => {
+    const thinEv = dleg("1", 0.62, 0.56, 1.65); // edge 0.06 >= 0.05, EV_gate ~ -0.026
+    const c = benterC(0.62, 0.56, lv.alpha, lv.beta) as number;
+    expect(0.62 - 0.56).toBeGreaterThanOrEqual(0.05 - 1e-12);
+    expect(evGateOf(c, 0, 1.65)).toBeLessThan(0.02);
+    const h = bindsExactly(harness({ pool: [thinEv], fetchFails: ["sr:match:1"] }));
+    const res = await bookSlipWithSafety([thinEv], h.deps, PARAMS);
+    expect(res.drops[0]?.reason).toBe("LIVE_UNVERIFIED_THIN");
+    expect(res.drops[0]?.detail).toContain("EV_gate_stale");
+    expect(h.booked).toHaveLength(0);
+  });
+
+  it("a push share Q enters the stale EV gate (c*(1-Q)*o + Q - 1)", async () => {
+    const withPush = dleg("1", 0.7, 0.5, 1.9, { pushProb: 0.2 });
+    const h = bindsExactly(harness({ pool: [withPush], fetchFails: ["sr:match:1"] }));
+    const res = await bookSlipWithSafety([withPush], h.deps, PARAMS);
+    const c = benterC(0.7, 0.5, lv.alpha, lv.beta) as number;
+    expect(res.unverified[0]?.evGateStale).toBeCloseTo(evGateOf(c, 0.2, 1.9), 9);
+  });
+
+  it("a directive leg with no p / fair is dropped (not booked blind); a legacy one is kept and listed", async () => {
+    const noEvidence = dleg("1", 0.7, 0.5, 1.9, { modelProb: null, marketFair: null });
+    const legacy = leg("2");
+    const h = bindsExactly(
+      harness({ pool: [noEvidence, legacy], fetchFails: ["sr:match:1", "sr:match:2"] })
+    );
+    const res = await bookSlipWithSafety([noEvidence, legacy], h.deps, PARAMS);
+    expect(res.drops.map((d) => [d.eventId, d.reason])).toEqual([
+      ["sr:match:1", "LIVE_UNVERIFIED_THIN"],
+    ]);
+    expect(res.unverified.map((u) => u.eventId)).toEqual(["sr:match:2"]);
+  });
+
+  it("without contract thresholds the leg is kept but still listed", async () => {
+    const legs = [dleg("1", 0.54, 0.5, 1.9)];
+    const h = bindsExactly(harness({ pool: legs, fetchFails: ["sr:match:1"] }));
+    const { liveValue: _omit, ...noLv } = PARAMS;
+    const res = await bookSlipWithSafety(legs, h.deps, noLv);
+    expect(res.drops).toEqual([]);
+    expect(res.unverified).toHaveLength(1);
+  });
+
+  it("a persistent fetch failure is not re-fetched (and not re-backed-off) in later rounds", async () => {
+    const a = dleg("1", 0.7, 0.5, 1.9);
+    const b = leg("2");
+    const h = bindsExactly(
+      harness({
+        pool: [a, b, leg("3")],
+        fetchFails: ["sr:match:1"],
+        unmatched: (l, round) => l.eventId === "sr:match:2" && round === 1,
+      })
+    );
+    const res = await bookSlipWithSafety([a, b], h.deps, PARAMS);
+    expect(res.rounds).toBeGreaterThan(1);
+    expect(h.fetched.filter((id) => id === "sr:match:1")).toHaveLength(1);
+    // the final round's unverified list still names the kept leg
+    expect(res.unverified.map((u) => u.eventId)).toContain("sr:match:1");
+  });
+
+  it("a leg whose fetch succeeds is never listed", async () => {
+    const legs = [dleg("1", 0.54, 0.5, 1.9)];
+    const h = bindsExactly(harness({ pool: legs, live: { "sr:match:1": { live: 1.9 } } }));
+    const res = await bookSlipWithSafety(legs, h.deps, PARAMS);
+    expect(res.unverified).toEqual([]);
   });
 });
 
