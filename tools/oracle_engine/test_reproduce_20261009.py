@@ -55,6 +55,13 @@ def _analysed(res):
             if not (r["no_bet"] and r["no_bet"]["reason"] in ("BETTING_CLOSED", "INSUFFICIENT_DATA"))}
 
 
+def _ne(a, b) -> bool:
+    """Exact for labels/lists; floats within 1e-12 (CI on Linux differs in the 17th digit)."""
+    if isinstance(a, float) and isinstance(b, float):
+        return abs(a - b) > 1e-12
+    return a != b
+
+
 def _diff_lines(res, ref_doc) -> list[str]:
     """Line-by-line differences (empty = exact reproduction)."""
     out: list[str] = []
@@ -72,11 +79,11 @@ def _diff_lines(res, ref_doc) -> list[str]:
             exp = dict(cat=b["cat"], side=b["side"], green=b["sup"], opposing=b["opp"], applicable=b["app"],
                        tier=x["tier"], odds=b["odds"], fair=b["fair"], p=b["p"], edge=b["edge"], push=b["push"])
             for k, v in exp.items():
-                if p[k] != v:
+                if _ne(p[k], v):
                     out.append(f"{x['eid']} pick.{k}: ref {v!r} vs engine {p[k]!r}")
             for fam, v in b["per"].items():
                 got = p["per_family"].get(fam, {}).get("p_debiased")
-                if got != v:
+                if _ne(got, v):
                     out.append(f"{x['eid']} pick.per[{fam}]: ref {v!r} vs engine {got!r}")
         cands = r["candidates"]
         if len(cands) != len(x["allc"]):
@@ -91,13 +98,13 @@ def _diff_lines(res, ref_doc) -> list[str]:
                 out.append(f"{tag}: selectable ref {'off' in a} vs engine {c['selectable']}")
             for k_ref, k_eng in (("odds", "odds"), ("fair", "fair"), ("p", "p"), ("edge", "edge"),
                                  ("push", "push"), ("sup", "green"), ("opp", "opposing"), ("app", "applicable")):
-                if a[k_ref] != c[k_eng]:
+                if _ne(a[k_ref], c[k_eng]):
                     out.append(f"{tag} {k_eng}: ref {a[k_ref]!r} vs engine {c[k_eng]!r}")
-            if "off" in a and a["off"] != c["offset"]:
+            if "off" in a and _ne(a["off"], c["offset"]):
                 out.append(f"{tag} offset: ref {a['off']!r} vs engine {c['offset']!r}")
             for fam, v in a["per"].items():
                 got = c["per_family"][fam]["p_debiased"]
-                if got != v:
+                if _ne(got, v):
                     out.append(f"{tag} per[{fam}]: ref {v!r} vs engine {got!r}")
     return out
 

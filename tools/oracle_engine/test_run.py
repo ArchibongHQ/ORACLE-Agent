@@ -17,7 +17,7 @@ import pytest
 from tools.oracle_engine import analyst, candidates, claims, contract, golden, report
 from tools.oracle_engine import oracle_indep_run as legacy
 from tools.oracle_engine import run as R
-from tools.oracle_engine.gates_policy import is_under_goals
+from tools.oracle_engine.gates_policy import _BH_UNDER_NO_LABEL, is_under_goals
 
 ROOT = Path(__file__).resolve().parents[2]
 DATE = golden.GOLDEN_DATE
@@ -127,7 +127,8 @@ def test_golden_invariants(golden_run):
     for r in board:
         assert r["marketType"] in types                   # contract vocabulary
         assert not is_under_goals(r["marketType"]) and not types[r["marketType"]]["underLeg"]
-        assert "under" not in r["market"].lower()         # no Under goals row, ever
+        # no Under goals row, ever ("Both Halves Under 1.5 No" is an Over-type claim)
+        assert "under" not in r["market"].lower() or _BH_UNDER_NO_LABEL.search(r["market"])
         assert r["pShip"] <= r["pBlend"] + 1e-12          # shipped p <= blend
         assert r["marginSource"] in ("de-vig", "estimated", "dc-trio")
         if r["track"] == "supported":
