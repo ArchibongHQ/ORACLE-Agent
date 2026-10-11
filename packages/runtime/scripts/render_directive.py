@@ -248,7 +248,7 @@ def pop_cli_options(argv: list) -> dict:
     while i < len(argv):
         tok = argv[i]
         name = None
-        for key in ("method", "verify", "booking"):
+        for key in ("method", "verify", "booking", "stakes"):
             if tok == f"--{key}":
                 if i + 1 < len(argv):
                     opts[key] = argv[i + 1]
@@ -299,6 +299,19 @@ def find_sibling(name: str, src: str, explicit=None):
         p = os.path.join(d, name)
         if os.path.exists(p):
             return p
+    return None
+
+
+def find_stakes(date: str, src: str, explicit=None):
+    """Path of `stakes_<date>.json` (tools/staking/plan.py output): explicit path, else beside
+    the slate, in `<dir>/staking`, or in `.tmp/staking`. None when it was not generated."""
+    name = f"stakes_{date}.json"
+    if explicit:
+        return explicit if os.path.exists(explicit) else None
+    for d in _candidate_dirs(src):
+        for p in (os.path.join(d, name), os.path.join(d, "staking", name)):
+            if os.path.exists(p):
+                return p
     return None
 
 
@@ -1099,7 +1112,7 @@ def render_header(m: dict) -> str:
         f"Value is a test. It does not set the rank. The number {m['ceiling']} is a maximum, not a target.</p>"
         f'<div class="kpis">{kp}</div>{banner}'
         '<nav class="toc" aria-label="Sections">'
-        '<a href="#codes">Codes</a><a href="#summary">Selections</a><a href="#cards">Cards</a>'
+        '<a href="#staking">Stakes</a><a href="#codes">Codes</a><a href="#summary">Selections</a><a href="#cards">Cards</a>'
         '<a href="#calibration">Calibration</a><a href="#pivots">Pivots</a><a href="#nobet">No selection</a>'
         '<a href="#audit">Self-audit</a><a href="#verifier">Verifier</a><a href="#glossary">Glossary</a></nav>'
     )
@@ -1125,7 +1138,8 @@ def render_codes(m: dict) -> str:
             legs += f' <span class="mut cell">(booked {esc(s["booked_legs"])})</span>'
         total = s["booked_total"] if s["booked_total"] is not None else s["total_odds"]
         rows.append(
-            f'<tr data-slip="{esc(s["key"])}"><td data-label="Slip"><b>{esc(s["label"])}</b>'
+            f'<tr data-slip="{esc(s["key"])}"><td data-label="Slip"><b>{esc(s["label"])}</b> '
+            f'{_chip("optional – long shot", "warn")}'
             f'<div class="mut" data-ste="prose">{_prose(s["note"])}</div></td>'
             f'<td data-label="Code">{code}</td>'
             f'<td class="n" data-label="Legs">{legs}</td>'
@@ -1134,7 +1148,9 @@ def render_codes(m: dict) -> str:
     return (
         '<section class="panel" id="codes"><h2>Booking codes</h2>'
         "<p>Each row is 1 slip. Load its code in SportyBet to place the slip. "
-        "The total odds is the product of the odds of all legs.</p>"
+        "The total odds is the product of the odds of all legs. "
+        "Every slip is an optional ticket and a long shot: it needs all of its legs to win. "
+        'The main plan is the <a href="#staking">stake plan for singles</a>.</p>'
         '<div class="tblwrap"><table class="stack" id="codes-table"><thead><tr><th>Slip</th><th>Code</th>'
         '<th class="n">Legs</th><th class="n">Total odds</th></tr></thead><tbody>'
         + "".join(rows)
@@ -1198,6 +1214,120 @@ def render_slip_value(m: dict) -> str:
         '<th class="n">Return if our chance is right</th><th class="n">Return at the market chance</th></tr></thead><tbody>'
         + "".join(rows)
         + "</tbody></table></div>"
+    )
+
+
+def _units(v, dp=2) -> str:
+    return f"{v:,.{dp}f}" if _is_num(v) else "—"
+
+
+def render_stakes(m: dict) -> str:
+    """Stake plan for the single picks, read from `stakes_<date>.json` (tools/staking/plan.py).
+
+    Plain English: the slips are long shots. The real value is in the single STRONG picks,
+    so the plan puts a small stake on each one. Nothing here is computed again: every number
+    is read from the plan file. The wording uses only words the language gate approves
+    ("balance" stands for the bankroll, "gain" for the profit)."""
+    head = '<section class="panel" id="staking"><h2>Stake plan for singles</h2>'
+    plan = m.get("stakes")
+    if not isinstance(plan, dict) or not isinstance(plan.get("totals"), dict):
+        return (
+            head
+            + "<p>The stake plan is not generated for this day, so the report shows no stakes. "
+            "The tool makes the plan from the method file.</p>"
+            '<p>Command: <span class="badge">python -m tools.staking.plan --method FILE</span></p>'
+            "</section>"
+        )
+    t = plan["totals"]
+    stakes = [s for s in (plan.get("stakes") or []) if isinstance(s, dict)]
+    kelly = plan.get("kelly") if isinstance(plan.get("kelly"), dict) else {}
+    br = plan.get("bankroll")
+    if plan.get("mode") == "kelly":
+        mode_txt = (
+            "Kelly stakes are on. The Kelly rule sets each stake by the size of the edge, "
+            "and the plan limits each stake."
+        )
+    else:
+        mode_txt = (
+            "Each selection receives a stake of the same size. "
+            "Kelly stakes stay off until the model proves itself on settled results."
+        )
+    facts = ""
+    if plan.get("mode") != "kelly" and _is_num(kelly.get("settled_picks")):
+        facts = _facts(
+            [
+                ("Settled selections so far", f"{kelly['settled_picks']} of {kelly.get('min_picks')}"),
+            ]
+        )
+    kp = "".join(
+        [
+            _kpi(t.get("n_stakes", len(stakes)), "singles staked"),
+            _kpi(_units(t.get("total_stake_units")), "units staked in all"),
+            _kpi(pct(t.get("total_stake_pct"), 2), "of the balance at risk today"),
+            _kpi(f"{t['expected_value_units']:+.2f}" if _is_num(t.get("expected_value_units")) else "—",
+                 "units expected gain"),
+            _kpi(_units(br, 0), "units in the balance"),
+        ]
+    )
+    rows = []
+    for s in stakes:
+        halved = (
+            ' <span class="chip warn">half stake: same league</span>'
+            if _is_num(s.get("factor")) and s["factor"] < 1
+            else ""
+        )
+        ev = s.get("expected_value_units")
+        rows.append(
+            f'<tr data-stake="{esc(s.get("eventId"))}">'
+            f'<td class="n" data-label="Rank">{esc(s.get("rank"))}</td>'
+            f'<td data-label="Match"><span class="fr-fixture-name">{esc(s.get("home"))} v {esc(s.get("away"))}</span>'
+            f'<div class="mut cell">{esc(s.get("league"))} · {esc(fmt_ko(s.get("kickoff_utc")))}</div></td>'
+            f'<td data-label="Selection">{esc(s.get("type_key"))}{halved}</td>'
+            f'<td class="n" data-label="Odds">{num(s.get("odds"))}</td>'
+            f'<td class="n" data-label="Stake (units)"><b>{_units(s.get("stake_units"))}</b></td>'
+            f'<td class="n" data-label="Stake (% of balance)">{pct(s.get("stake_pct"), 2)}</td>'
+            f'<td class="n" data-label="Expected gain (units)">'
+            f'<span class="{"ok" if _is_num(ev) and ev >= 0 else "no"}">{f"{ev:+.3f}" if _is_num(ev) else "—"}</span></td></tr>'
+        )
+    if rows:
+        table = (
+            '<div class="tblwrap"><table class="stack" id="stakes-table"><thead><tr><th class="n">Rank</th>'
+            "<th>Match</th><th>Selection</th>"
+            '<th class="n">Odds</th><th class="n">Stake (units)</th><th class="n">Stake (% of balance)</th>'
+            '<th class="n">Expected gain (units)</th></tr></thead><tbody>'
+            + "".join(rows)
+            + "</tbody></table></div>"
+        )
+    else:
+        table = "<p>No single qualifies for a stake today.</p>"
+    cap = ""
+    if t.get("n_skipped_daily_cap"):
+        extra = (
+            t["uncapped_stake_units"] - t["total_stake_units"]
+            if _is_num(t.get("uncapped_stake_units")) and _is_num(t.get("total_stake_units"))
+            else None
+        )
+        cap = (
+            f"<p>{plural(t['n_skipped_daily_cap'], 'more selection', 'more selections')} "
+            f"qualify, but they break the daily limit of {pct(t.get('max_daily_pct'), 0)} of the balance. "
+            f"They have no stake. Together they add {_units(extra)} units.</p>"
+        )
+    return (
+        head
+        + "<p>"
+        + _prose(
+            "A slip needs all of its legs to win, so each slip is a long shot at the market prices. "
+            "The value is in the singles. "
+            "The plan puts a small stake on each strong selection. "
+            "A supported selection has no stake."
+        )
+        + "</p>"
+        f"<p>{mode_txt} A unit is 1% of a balance of 100 units. "
+        "The expected gain is the stake times the gate value of the selection. "
+        "It is only as good as the gate probability.</p>"
+        f'<div class="kpis">{kp}</div>{facts}{table}{cap}'
+        "<p>Each league has 3 full stakes in 1 day. After that, each stake in the same league is half size.</p>"
+        "</section>"
     )
 
 
@@ -1887,6 +2017,7 @@ def _mark_cells(doc: str) -> str:
 def render_page(m: dict) -> str:
     body = (
         render_header(m)
+        + render_stakes(m)
         + render_codes(m)
         + render_summary(m)
         + render_cards(m)
@@ -1940,6 +2071,9 @@ def run(data: dict, date: str, src: str, out: str, opts: dict, repo_root=None):
 
     P = load_params(os.path.join(repo_root, "contract", "method_params.json") if repo_root else None)
     model = build_model(data, method, verify, booking, P, date)
+    stakes_path = find_stakes(date, src, opts.get("stakes"))
+    stakes = _load_json(stakes_path) if stakes_path else None
+    model["stakes"] = stakes if isinstance(stakes, dict) else None
     doc = render_page(model)
 
     # STE: tag every text node, then lint. The gate reports; it never blocks delivery.

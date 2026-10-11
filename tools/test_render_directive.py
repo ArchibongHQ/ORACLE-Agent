@@ -740,6 +740,87 @@ def test_reference_profile_fixture_still_renders_with_family_phrases(tmp_path):
     _assert_ste_clean(html)
 
 
+# ───────────────────────────── stake plan for singles ─────────────────────
+
+
+def _stake_plan(d):
+    """A real plan from the staged method file (same code the daily pipeline runs)."""
+    from tools.staking import plan as sp
+
+    method = json.loads((d / f"method_{DATE}.json").read_text(encoding="utf-8"))
+    plan = sp.build_plan(method, sp.load_params(), 100.0, date=DATE)
+    (d / f"stakes_{DATE}.json").write_text(json.dumps(plan), encoding="utf-8")
+    return plan
+
+
+def test_stake_plan_absent_says_not_generated(board):
+    text = _text(board["html"])
+    assert 'id="staking"' in board["html"] and "Stake plan for singles" in text
+    assert "The stake plan is not generated for this day" in text
+    assert 'id="stakes-table"' not in board["html"]
+
+
+def test_every_slip_is_labelled_optional_long_shot(board):
+    assert board["html"].count("optional – long shot") == len(rd.SLIP_ORDER)
+    assert "Every slip is an optional ticket and a long shot" in _text(board["html"])
+
+
+def test_stake_plan_numbers_equal_the_stakes_file(tmp_path):
+    d = _stage(tmp_path)
+    plan = _stake_plan(d)
+    assert plan["stakes"], "fixture must hold at least 1 STRONG single"
+    res, out = _render(tmp_path, d)
+    assert res.returncode == 0, res.stdout + res.stderr
+    html = out.read_text(encoding="utf-8")
+    text = _text(html)
+    assert "not generated" not in text
+    assert html.count("<tr data-stake=") == len(plan["stakes"])
+    t = plan["totals"]
+    assert _kpi(text, "singles staked") == t["n_stakes"]
+    assert f'{t["total_stake_units"]:,.2f} units staked in all' in text
+    assert f'{t["total_stake_pct"] * 100:.2f}% of the balance at risk today' in text
+    assert f'{t["expected_value_units"]:+.2f} units expected gain' in text
+    first = plan["stakes"][0]
+    assert f'{first["stake_units"]:,.2f}' in html and first["type_key"] in html
+    _assert_ste_clean(html)
+
+
+def test_stake_plan_explicit_flag_and_staking_subdir(tmp_path):
+    d = _stage(tmp_path)
+    plan = _stake_plan(d)
+    sub = d / "staking"
+    sub.mkdir()
+    (d / f"stakes_{DATE}.json").replace(sub / f"stakes_{DATE}.json")
+    res, out = _render(tmp_path, d)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert out.read_text(encoding="utf-8").count("<tr data-stake=") == len(plan["stakes"])
+    # explicit --stakes path wins and a missing path means "not generated"
+    res2, out2 = _render(tmp_path, d, extra=("--stakes", str(d / "nope.json")))
+    assert res2.returncode == 0, res2.stdout + res2.stderr
+    assert "The stake plan is not generated" in _text(out2.read_text(encoding="utf-8"))
+
+
+def test_stake_plan_daily_cap_note_and_halved_chip():
+    plan = {
+        "mode": "flat", "bankroll": 100, "kelly": {"settled_picks": 12, "min_picks": 300},
+        "totals": {"n_stakes": 1, "total_stake_units": 0.25, "total_stake_pct": 0.0025,
+                   "expected_value_units": 0.01, "n_skipped_daily_cap": 3,
+                   "uncapped_stake_units": 1.75, "max_daily_pct": 0.08},
+        "stakes": [{"eventId": "e1", "home": "A", "away": "B", "league": "L", "rank": 1,
+                    "type_key": "Over/Under Over 2.5", "odds": 2.1, "stake_units": 0.25,
+                    "stake_pct": 0.0025, "expected_value_units": 0.01, "factor": 0.5,
+                    "kickoff_utc": "2026-10-11T15:00:00Z"}],
+    }
+    html = rd.render_stakes({"stakes": plan})
+    text = _text(html)
+    assert "half stake: same league" in text
+    assert "3 more selections qualify" in text and "add 1.50 units" in text
+    assert "Settled selections so far" in text and "12 of 300" in text
+    kelly = rd.render_stakes({"stakes": {**plan, "mode": "kelly"}})
+    assert "Kelly stakes are on" in _text(kelly)
+    assert "No single qualifies" in _text(rd.render_stakes({"stakes": {**plan, "stakes": []}}))
+
+
 # ───────────────────────────── the full real pair (optional) ──────────────
 
 

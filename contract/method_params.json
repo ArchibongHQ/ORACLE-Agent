@@ -348,5 +348,18 @@
   "method_state": {
     "_doc": "§16.9 learned state written nightly by tools/settlement (fits), read by BOTH engines; absent or insufficient -> interim behaviour. Its sha256 is stamped into the output.",
     "path": "contract/method_state.json"
+  },
+  "staking": {
+    "_doc": "Daily single-bet staking plan (tools/staking/plan.py), read by that tool and the report ONLY. Not read by either engine, so it carries no METHOD_VERSION weight. Flat mode (default): flat_pct of bankroll on every STRONG single with ev_gate >= ev_min; SUPPORTED = 0. Kelly mode (auto-enabled only when method_state.json holds a Benter fit with n >= benter.outcomes_min_n AND the learning panel shows Brier skill > kelly_min_brier_skill over >= kelly_min_settled_picks settled picks): stake = kelly_fraction * (c*o-1)/(o-1), capped at kelly_cap_pct per pick; a stake under min_stake_pct is dropped. Both modes: at most max_daily_pct of bankroll per day (best-ranked picks first); at most same_league_full_max full-size stakes per league per day, extras multiplied by same_league_extra_factor.",
+    "default_bankroll": 100,
+    "flat_pct": 0.005,
+    "kelly_fraction": 0.25,
+    "kelly_cap_pct": 0.01,
+    "max_daily_pct": 0.08,
+    "min_stake_pct": 0.001,
+    "same_league_full_max": 3,
+    "same_league_extra_factor": 0.5,
+    "kelly_min_settled_picks": 300,
+    "kelly_min_brier_skill": 0.0
   }
 }

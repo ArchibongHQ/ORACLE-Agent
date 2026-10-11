@@ -146,3 +146,31 @@ export async function runLearningLoop(dates: string[], deps: LoopDeps): Promise<
   if (fit.stdout.trim()) log(fit.stdout.endsWith("\n") ? fit.stdout : `${fit.stdout}\n`);
   return failed > 0 && settled === 0 ? "failed" : failed > 0 ? "partial" : "ok";
 }
+
+export interface HealthVerdict {
+  status: "OK" | "WARN" | "FAIL" | "ERROR";
+  failing: string[];
+}
+
+/** Run `tools/learning_health_check.py --json` for a board date and reduce it to a status and the
+ *  names of the checks that are not OK. Never throws; an unreadable verdict is "ERROR". */
+export async function runLearningHealthCheck(date: string, deps: LoopDeps): Promise<HealthVerdict> {
+  const r = await deps.runPython(
+    deps.python,
+    join(deps.root, "tools", "learning_health_check.py"),
+    ["--root", deps.root, "--date", date, "--json"],
+    { cwd: deps.root, timeoutMs: TIMEOUT_MS }
+  );
+  try {
+    const v = JSON.parse(r.stdout) as {
+      status?: string;
+      checks?: Array<{ name?: string; status?: string }>;
+    };
+    const status =
+      v.status === "OK" || v.status === "WARN" || v.status === "FAIL" ? v.status : "ERROR";
+    const failing = (v.checks ?? []).filter((c) => c.status !== "OK").map((c) => String(c.name));
+    return { status, failing };
+  } catch {
+    return { status: "ERROR", failing: [] };
+  }
+}

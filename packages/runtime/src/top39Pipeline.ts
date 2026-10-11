@@ -3071,6 +3071,35 @@ export async function runTop39Pipeline(
         });
       }
       const py = opts.pythonBin ?? process.env.PYTHON_BIN ?? "python";
+      // [2026-10-11 staking plan] Single-bet stake plan from the engine's method
+      // file, written where the renderer looks for it. Fail-soft: a missing
+      // method file or a Python error only means the report says "not generated".
+      const stakesMethod = methodFilePath(engineOutDir(TMP), date);
+      if (existsSync(stakesMethod)) {
+        const stakeRes = spawn(
+          py,
+          [
+            "-m",
+            "tools.staking.plan",
+            "--method",
+            stakesMethod,
+            "--out",
+            join(TMP, "staking", `stakes_${date}.json`),
+          ],
+          { cwd: root, stdio: "ignore" }
+        );
+        await new Promise<void>((done) => {
+          let settled = false;
+          const finish = () => {
+            if (!settled) {
+              settled = true;
+              done();
+            }
+          };
+          stakeRes.on("error", finish);
+          stakeRes.on("close", finish);
+        });
+      }
       // [2026-09-14 E8 — render robustness] stdio "ignore" made render crashes
       // SILENT (09-14: the pipeline logged "no HTML" with zero explanation).
       // Capture stderr + log a line on nonzero exit — the next failure is
