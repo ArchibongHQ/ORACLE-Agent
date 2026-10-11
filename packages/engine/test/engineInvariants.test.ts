@@ -83,7 +83,7 @@ const ALL_TUPLES = [...LAMBDAS, ...RANDOM_TUPLES];
 // [2026-10-09 W8 / D9] `gb_match_*` and `sh_draw` are contract types priced by the
 // PYTHON engine only (match Goal Bounds / 2nd-half 1X2 draw). The TS goals grid
 // deliberately does not price them, so they must report null rather than a guess.
-const OFF_GRID = /^((corners|shots|cards)_|gb_match_|sh_draw$)/;
+const OFF_GRID = /^((corners|shots|cards)_|gb_match_|sh_draw$|team_(home|away)_over(25|35)$)/;
 const MARKET_KEYS = Object.keys(MARKET_LABELS) as MarketType[];
 
 // ── 1. Market vocabulary is exhaustively classified ─────────────────────────

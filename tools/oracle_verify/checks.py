@@ -225,6 +225,26 @@ def _feed_triple(p, row):
     return pr["name"], pr["spec"], pr["sel"]
 
 
+def _ah_book_as_check(ba, key, side):
+    """book_as must be the Handicap outcome at the same home-handicap key and side.
+
+    Ladder keys are the HOME handicap (spec §5.4), so hcp=<key>; the away side's
+    own handicap is -key.
+    """
+    out = []
+    if ba.get("market_name") not in ("Handicap", "Asian Handicap"):
+        out.append(f"BOOK_AS_MISMATCH(AH booked as {ba.get('market_name')})")
+        return out
+    spec = str(ba.get("specifier") or "")
+    hcp = num(spec.split("=", 1)[1]) if "=" in spec else num(spec)
+    if hcp is None or abs(hcp - key) > 1e-9:
+        out.append(f"AH_SIGN(book_as {spec} != ladder key {key:g})")
+    desc = str(ba.get("selection_desc") or "").lower()
+    if not desc.startswith(side):
+        out.append(f"AH_SIGN(book_as selection {ba.get('selection_desc')} is not the {side} side)")
+    return out
+
+
 def _expected_triples(row):
     pr = row["price"]
     if pr["kind"] == "ah":
@@ -267,6 +287,13 @@ def safety_checks(p, ev, P, now, prof) -> list:
     feed_price = None
     if row["price"]["kind"] == "ah":
         key = row["price"]["key"]
+        # Price triple: the ladder rung the pick was priced on (book_as is the
+        # SportyBet "Handicap" outcome it books at, checked separately below).
+        if p.get("market_name") is not None:
+            trip = (p.get("market_name"), p.get("specifier") or "", p.get("selection_desc"))
+        ba = p.get("book_as") if isinstance(p.get("book_as"), dict) else None
+        if ba and ba.get("market_name") not in (None, "ahLadder"):
+            reasons.extend(_ah_book_as_check(ba, key, row["price"]["side"]))
         if trip[0] != "ahLadder":
             reasons.append(f"LABEL_MISMATCH(AH label booked as {trip[0]})")
         else:

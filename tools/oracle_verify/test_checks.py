@@ -122,12 +122,26 @@ def _ah_pick(norm_output):
 def test_ah_sign_flipped_label_dropped(norm_output, sidecar, P, norm_derived):
     slate = copy.deepcopy(norm_output)
     rec = _ah_pick(slate)
-    ba = rec["pick"]["book_as"]
-    flipped = -float(ba["specifier"])
-    ba["specifier"] = "%g" % flipped if flipped != 0 else "1"
+    # Flip the rung the pick claims (its own price triple when present, else book_as).
+    tgt = rec["pick"] if rec["pick"].get("market_name") is not None else rec["pick"]["book_as"]
+    flipped = -float(str(tgt["specifier"]).split("=")[-1])
+    tgt["specifier"] = "%g" % flipped if flipped != 0 else "1"
     v = _v(slate, sidecar, P, norm_derived, profile="normative")
     (o,) = _verdict(v, rec["eventId"])
     assert o["verdict"] == "DROP" and any(r.startswith("AH_SIGN") for r in o["reasons"])
+
+
+def test_ah_book_as_wrong_handicap_dropped(norm_output, sidecar, P, norm_derived):
+    """An engine-style pick whose SportyBet booking target sits on the wrong hcp line is dropped."""
+    slate = copy.deepcopy(norm_output)
+    rec = _ah_pick(slate)
+    pk = rec["pick"]
+    key = float(str(pk.get("specifier") or pk["book_as"]["specifier"]).split("=")[-1])
+    pk["book_as"] = {"market_name": "Handicap", "specifier": "hcp=%g" % (-key if key else 1),
+                     "selection_desc": pk["side"], "odds": pk["odds"]}
+    v = _v(slate, sidecar, P, norm_derived, profile="normative")
+    (o,) = _verdict(v, rec["eventId"])
+    assert o["verdict"] == "DROP" and any(r.startswith("AH_SIGN(book_as") for r in o["reasons"])
 
 
 def test_ah_ladder_swapped_fails_sign_proof(norm_output, sidecar, P, norm_derived):

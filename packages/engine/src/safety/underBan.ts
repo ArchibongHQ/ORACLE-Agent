@@ -55,6 +55,9 @@
 import type { EVMarket } from "../types.js";
 
 const UNDER_WITH_LINE = /\bunder\s*-?\d/i;
+// "Both Halves Under X.5 - No" = at least one half reaches the line: an
+// Over-type claim on the owner's market list, so it is NOT an Under leg.
+const BOTH_HALVES_UNDER_NO = /^\s*both halves under\s*\d+(\.\d+)?\s*-\s*no\s*$/i;
 
 /** True when a raw outcome-description string contains a standalone "Under"
  *  attached to a numeric line — covers plain totals ("Under 2.5"), combo
@@ -64,6 +67,7 @@ const UNDER_WITH_LINE = /\bunder\s*-?\d/i;
  *  helper below reduces to, so the check itself lives in exactly one place. */
 export function isUnderDesc(text: string | undefined | null): boolean {
   if (!text) return false;
+  if (BOTH_HALVES_UNDER_NO.test(text)) return false;
   return UNDER_WITH_LINE.test(text);
 }
 
