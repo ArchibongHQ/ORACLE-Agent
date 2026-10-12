@@ -3898,7 +3898,11 @@ def enrich_sportybet_events(
     except ValueError:
         ENRICH_BUDGET_SEC = 1200
     if budget_sec is not None:
-        ENRICH_BUDGET_SEC = max(60, budget_sec)
+        # [2026-10-12] budget_sec <= 0 = unbounded (the --enrich-missing
+        # default): the pass runs to completion and only WATCHDOG_SILENCE
+        # can stop it early. float("inf") keeps the wall-clock check below
+        # total without a special case.
+        ENRICH_BUDGET_SEC = float("inf") if budget_sec <= 0 else max(60, budget_sec)
     WATCHDOG_SILENCE = 180  # force-stop if no fixture finished in 3 min
     _last_progress_at = _wall.time()
     # [2026-10-03] Explicit pool instead of `with`: leaving a `with` block calls
@@ -4116,12 +4120,16 @@ def enrich_missing_only(date: Optional[str] = None) -> dict:
         return cov
 
     print(f"[enrich-missing] topping up {len(missing)}/{len(full)} un-enriched fixtures", flush=True)
-    # Shorter budget than the main pass: the worker kills this process at 15 min
+    # [2026-10-12] No wall-clock budget by default (0 = unbounded): the top-up
+    # runs to completion so fat days stop shipping partially-enriched sidecars
+    # (2026-10-10/11 both stranded ~40% of fixtures). Backstops: the 3-min
+    # silence watchdog inside enrich_sportybet_events plus the worker-side kill
     # (TOPUP_ENRICH_TIMEOUT_MS, pinned by timeoutLadder.test.ts).
+    # ORACLE_TOPUP_BUDGET_SEC re-imposes a cap in seconds when set > 0.
     try:
-        topup_budget = int(os.environ.get("ORACLE_TOPUP_BUDGET_SEC", "600"))
+        topup_budget = int(os.environ.get("ORACLE_TOPUP_BUDGET_SEC", "0"))
     except ValueError:
-        topup_budget = 600
+        topup_budget = 0
     out = enrich_sportybet_events(
         missing, date=target, on_checkpoint=_write_merged, budget_sec=topup_budget
     )

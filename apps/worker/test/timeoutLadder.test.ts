@@ -39,9 +39,11 @@ describe("scrape timeout ladder", () => {
     expect(chainSec).toBeGreaterThanOrEqual(killSec + topupKillSec + newsSec);
   });
 
-  it("top-up enrich budget expires before its own process kill", () => {
-    expect(topupBudgetSec).toBeGreaterThan(0);
-    expect(topupKillSec - topupBudgetSec).toBeGreaterThanOrEqual(120);
+  it("unbounded top-up default has a worker-side kill backstop with headroom", () => {
+    // 0 = run to completion (only the silence watchdog stops it early).
+    expect(topupBudgetSec).toBe(0);
+    // Worst observed tail (626 missing ≈ 36 min at 0.29 fix/s) fits under the kill.
+    expect(topupKillSec).toBeGreaterThanOrEqual(3600);
   });
 
   it("goalsAccumulator's scrape uses the same kill timer", () => {
