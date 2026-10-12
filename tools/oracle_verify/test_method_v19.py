@@ -238,3 +238,14 @@ def test_self_slate_real_params_passes(norm_derived, sidecar, P):
     out = mt.to_output(norm_derived, P, include_candidates=True)
     v = checks.verify(out, sidecar, P, NOW, "normative", derived=norm_derived)
     assert v["all_checks_pass"], (v["alerts"], [x for x in v["picks"] if x["verdict"] != "PASS"][:3])
+
+
+def test_goalrich_over_ids_are_read_from_params_not_hard_coded(P):
+    assert set(mt.goalrich_over_ids(P)) == {"ou_o15", "ou_o05", "tth_o05", "tta_o05"}
+    assert set(mt.GOALRICH_OVER_IDS) == set(mt.goalrich_over_ids(P))
+    Q = copy.deepcopy(P)
+    Q["gates"]["goalrich_over_markets"] = ["ou_o1.5", "tth_o0.5"]
+    assert mt.goalrich_over_ids(Q) == ("ou_o15", "tth_o05")
+    Q["gates"]["goalrich_over_markets"] = ["not_a_market"]
+    with pytest.raises(ValueError):
+        mt.goalrich_over_ids(Q)

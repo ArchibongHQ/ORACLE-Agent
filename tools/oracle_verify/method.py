@@ -15,7 +15,8 @@ import numpy as np
 
 from . import grid as gr
 from .data import (
-    ladder_keys, ladder_lookup, ladder_of, load_method_state, market_index, num, odds_num, parse_iso, resolve_profile,
+    ladder_keys, ladder_lookup, ladder_of, load_method_state, load_params, market_index, num, odds_num, parse_iso,
+    resolve_profile,
 )
 from .devig import fair_sum2, fair_three_way, fair_two_way, shin_book, shin_two_way  # noqa: F401
 
@@ -138,8 +139,24 @@ def base_rows(extra: bool) -> list:
     return rows
 
 
-# §19.5 goal-rich Over floor markets (params gates.goalrich_over_markets: ou_o1.5, total_o0.5, tth_o0.5, tta_o0.5)
-GOALRICH_OVER_IDS = ("ou_o15", "ou_o05", "tth_o05", "tta_o05")
+# §19.5 goal-rich Over floor markets are read from params ``gates.goalrich_over_markets`` (names such as
+# ou_o1.5, total_o0.5, tth_o0.5, tta_o0.5), never hard-coded; this table is only the verifier's own spelling
+# of a params name as a market id.
+_GR_NAME_TO_ID = {"ou_o1.5": "ou_o15", "total_o0.5": "ou_o05", "tth_o0.5": "tth_o05", "tta_o0.5": "tta_o05"}
+
+
+def goalrich_over_ids(P) -> tuple:
+    """Market ids of the §19.5 goal-rich Over floor, from ``P["gates"]["goalrich_over_markets"]``."""
+    out = []
+    for name in P["gates"].get("goalrich_over_markets", []):
+        if name not in _GR_NAME_TO_ID:
+            raise ValueError(f"unknown gates.goalrich_over_markets entry {name!r}")
+        out.append(_GR_NAME_TO_ID[name])
+    return tuple(out)
+
+
+#: Default-params view for callers without a ``P`` in hand (checks.py); the run path uses ``goalrich_over_ids(P)``.
+GOALRICH_OVER_IDS = goalrich_over_ids(load_params())
 
 
 def total_over05_row():
@@ -858,7 +875,7 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) 
     # labels first: §19.2 goal preference and §19.5 odds floor read goal-rich (§9.5 depends on the sidecar only)
     goal_rich_labels(fx, P, prof)
     from .slips18 import is_goal_over
-    gro = set(GOALRICH_OVER_IDS) if prof.get("odds_floor_goalrich_over") else set()
+    gro = set(goalrich_over_ids(P)) if prof.get("odds_floor_goalrich_over") else set()
     lo_gr = G_.get("odds_min_goalrich_over")
 
     # §6.5 step 1: score every candidate

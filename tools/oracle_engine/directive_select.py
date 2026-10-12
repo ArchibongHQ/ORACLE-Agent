@@ -515,13 +515,17 @@ def _rank(items: list[tuple[dict, dict]], cfg: dict) -> list[tuple[dict, dict]]:
 #: §19.5 params names -> market ids (``gates.goalrich_over_markets``).
 _GR_OVER_IDS = {"ou_o1.5": "ou_o15", "total_o0.5": "ou_o05", "tth_o0.5": "tth_o05", "tta_o0.5": "tta_o05"}
 GOALRICH_OVER = frozenset(_GR_OVER_IDS[m] for m in _G.get("goalrich_over_markets", []))
-_GOAL_MARKET = re.compile(r"^(ou_o|tth_o|tta_o)|^bhu15_no$")
+_GOAL_MARKET = re.compile(r"^(ou_o|tth_o|tta_o|gb_)|^bhu15_no$")
 
 
-def is_goal_market(market_id: str | None) -> bool:
-    """§17.3 goal market (owner 2026-10-12): Over/Under Over lines, team-total Overs (Goal Bounds
-    bookings ride these rows) and Both Halves Under 1.5 - No."""
-    return bool(market_id and _GOAL_MARKET.search(market_id))
+def is_goal_market(market_id: str | None, book_name: str | None = None) -> bool:
+    """§17.3 goal market (owner 2026-10-12): Over/Under Over lines, team-total Overs, Goal Bounds and
+    Both Halves Under 1.5 - No. A Goal Bounds booking is the O/U candidate priced at the better
+    Goal Bounds outcome (§5.5), so its ``market_id`` is the O/U row; ``book_name`` (the ``book_as``
+    market name, "Goal Bounds"/"Goal Bounds - Home"/"- Away") and a ``gb_*`` id make it explicit."""
+    if market_id and _GOAL_MARKET.search(market_id):
+        return True
+    return str(book_name or "").startswith("Goal Bounds")
 
 
 def cap_walk(ranked: list[tuple[dict, dict]], limit: int | None, cfg: dict) -> list[tuple[dict, dict]]:
@@ -533,7 +537,7 @@ def cap_walk(ranked: list[tuple[dict, dict]], limit: int | None, cfg: dict) -> l
         if limit is not None and len(out) >= limit:
             break
         t = c["cap_type"]
-        exempt = ((cfg.get("goal_uncapped") and is_goal_market(c.get("market_id")))
+        exempt = ((cfg.get("goal_uncapped") and is_goal_market(c.get("market_id"), (c.get("book_as") or {}).get("market_name")))
                   or (cfg.get("dc12") and _CAPS.get("dc12_uncapped") and c.get("market_id") == "dc_12"))
         if cfg["type_caps"] and not exempt and counts.get(t, 0) >= cap:
             continue

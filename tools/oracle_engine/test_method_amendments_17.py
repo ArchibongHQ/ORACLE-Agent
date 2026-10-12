@@ -211,6 +211,20 @@ def test_goal_market_predicate():
         assert not D.is_goal_market(mid), mid
 
 
+def test_goal_bounds_bookings_are_goal_markets():
+    """Spec 17.3 lists Goal Bounds as goal markets (exempt from the per-type cap). A Goal Bounds booking is
+    the O/U candidate at the better Goal Bounds price (5.5), so the booked market name decides, not only the id."""
+    assert D.is_goal_market("ou_o25", "Goal Bounds") and D.is_goal_market("tth_o05", "Goal Bounds - Home")
+    assert D.is_goal_market("orh25", "Goal Bounds - Away") and D.is_goal_market("gb_match_3_5")
+    assert not D.is_goal_market("orh25", "Home Team Or Over X.5") and not D.is_goal_market(None, None)
+    cfg = D._profile_cfg("normative")
+    rec = dict(eventId="e")
+    gb = [(rec, dict(cap_type="Goal Bounds|", market_id="odd_id", book_as=dict(market_name="Goal Bounds"))) for _ in range(20)]
+    other = [(rec, dict(cap_type="Odd|", market_id="odd_id", book_as=dict(market_name="Something Else"))) for _ in range(20)]
+    assert len(D.cap_walk(gb, 39, cfg)) == 20
+    assert len(D.cap_walk(other, 39, cfg)) == METHOD_PARAMS["caps"]["max_same_market_per_slip"]
+
+
 def test_cap_walk_goal_markets_exempt():
     cfg = D._profile_cfg("normative")
     rec = dict(eventId="e")
