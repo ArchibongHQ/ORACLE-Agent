@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { SlipRuleConstants } from "./slipPolicy.js";
 
 /** [Phase 6 R8] Live re-price: re-check every board row against the LIVE book
  *  between the scrape and the booking step.
@@ -340,6 +341,9 @@ export interface BookingSafetyParams {
   maxPicks: number;
   /** [§16.11] Live value re-check constants. Absent ⇒ the check is skipped. */
   liveValue?: LiveValueParams;
+  /** [§18] Per-slip odds floors and gates of the eleven slips (absent for a
+   *  legacy contract: every leg then keeps `oddsMin` and the EV-gate re-check). */
+  slipRules?: SlipRuleConstants;
 }
 
 /** [§16.11] Constants of the live value re-check, all from the contract. */
@@ -371,6 +375,8 @@ export function loadBookingSafetyParams(repoRoot: string = DEFAULT_REPO_ROOT): B
     gates?: Record<string, unknown>;
     devig?: Record<string, unknown>;
     benter?: Record<string, unknown>;
+    slips?: Record<string, unknown>;
+    dc12?: Record<string, unknown>;
   };
   const need = (v: unknown, name: string): number => {
     if (typeof v !== "number" || !Number.isFinite(v)) {
@@ -388,6 +394,44 @@ export function loadBookingSafetyParams(repoRoot: string = DEFAULT_REPO_ROOT): B
     maxSameMarketPerSlip: need(raw.caps?.max_same_market_per_slip, "caps.max_same_market_per_slip"),
     maxPicks: need(raw.caps?.max_picks, "caps.max_picks"),
     liveValue: loadLiveValueParams(repoRoot, raw),
+    ...(raw.slips?.eleven === true ? { slipRules: loadSlipRuleConstants(raw) } : {}),
+  };
+}
+
+/** [§18] low-odds floor, §19.5 goal-rich Over floor and the gate % of each of the
+ *  eleven slips, all from `contract/method_params.json`. */
+function loadSlipRuleConstants(raw: {
+  gates?: Record<string, unknown>;
+  slips?: Record<string, unknown>;
+  dc12?: Record<string, unknown>;
+}): SlipRuleConstants {
+  const need = (v: unknown, name: string): number => {
+    if (typeof v !== "number" || !Number.isFinite(v)) {
+      throw new Error(
+        `[booking-safety] contract/method_params.json: ${name} missing or not a number`
+      );
+    }
+    return v;
+  };
+  const sl = raw.slips ?? {};
+  const sub = (k: string): Record<string, unknown> => (sl[k] as Record<string, unknown>) ?? {};
+  const g = need(sl.gate_g_min, "slips.gate_g_min");
+  return {
+    lowOddsFloor: need(sl.low_odds_floor, "slips.low_odds_floor"),
+    goalrichOverFloor: need(raw.gates?.odds_min_goalrich_over, "gates.odds_min_goalrich_over"),
+    gateByKind: {
+      ELITE: need(sub("elite").g_min, "slips.elite.g_min"),
+      GOALS_RICH: g,
+      OVER15: need(sub("over15").g_min, "slips.over15.g_min"),
+      AH: g,
+      INSURANCE: g,
+      MORNING: g,
+      EVENING: g,
+      LONGSHOTS: g,
+      RANDOM: need(sub("random").g_min, "slips.random.g_min"),
+      GOALS_FAV: need(sub("goals_fav").g_min, "slips.goals_fav.g_min"),
+      DC12: need(raw.dc12?.g_min, "dc12.g_min"),
+    },
   };
 }
 
@@ -504,6 +548,18 @@ export interface SafetyLeg {
    *  `modelProb` it gives the leg's stale edge / EV gate, which the
    *  LIVE_UNVERIFIED policy needs when the live book cannot be fetched. */
   marketFair?: number | null;
+  /** [§18.3] The vote probability `p_vote`. Read only when `gateMin` is set. */
+  pVote?: number | null;
+  /** [§18.3] The slip's OWN gate on `p_vote - fair_live`. When set, the live value
+   *  re-check is `p_vote - fair_live >= gateMin` and nothing else (no Benter `c`,
+   *  no EV gate); when absent the legacy §16.11 edge + EV-gate re-check runs. */
+  gateMin?: number;
+  /** [§18.1/§19.5] Booking odds floor of THIS leg, replacing `booking.odds_min`
+   *  (1.01 on OVER15 / GOALS_FAV, 1.10 on goal-rich Over 1.5 / 0.5 legs). */
+  oddsFloor?: number;
+  /** [§18.1] The leg skips the per-market-type cap (goal markets, OVER15, GOALS_FAV,
+   *  DC12); the slip's total limit still applies. */
+  typeCapExempt?: boolean;
 }
 
 /** What `mapMarket` returns that the bound-market check needs (a superset of
@@ -1129,6 +1185,42 @@ export function liveValueVerdict(
   };
 }
 
+/** [§18.3] The live value re-check of an eleven-slip leg: `p_vote - fair_live`
+ *  against the slip's own gate. No Benter `c`, no EV gate. */
+export function slipGateVerdict(
+  leg: Pick<SafetyLeg, "pVote" | "gateMin">,
+  data: unknown,
+  bookAs: BookAsIntent,
+  p: LiveValueParams
+): LiveValueVerdict {
+  const pv = leg.pVote;
+  const gate = leg.gateMin;
+  if (typeof gate !== "number") return { kind: "skip", why: "leg has no slip gate" };
+  if (typeof pv !== "number" || !(pv > 0 && pv < 1)) {
+    return { kind: "skip", why: "leg carries no vote probability p_vote" };
+  }
+  const lf = liveFairOf(data, bookAs, p);
+  if (lf.fair == null) {
+    return { kind: "skip", why: `no live fair (${lf.method}): ${lf.why ?? "unknown"}` };
+  }
+  const value: LiveValueResult = {
+    fairLive: lf.fair,
+    edgeLive: pv - lf.fair,
+    cLive: Number.NaN,
+    evGateLive: Number.NaN,
+    method: lf.method,
+  };
+  // 1e-12 absorbs float noise on a leg sitting exactly on the gate.
+  if (value.edgeLive >= gate - 1e-12) return { kind: "ok", value };
+  return {
+    kind: "gone",
+    value,
+    detail:
+      `g_live ${value.edgeLive.toFixed(4)} < slip gate ${gate} ` +
+      `[p_vote ${pv.toFixed(4)}, fair_live ${lf.fair.toFixed(4)} (${lf.method})]`,
+  };
+}
+
 type FetchResult = { data: unknown | null; reason: string | null };
 type LegCheck =
   | { ok: true; liveOdds: number | null; unverified?: LiveUnverified }
@@ -1151,13 +1243,15 @@ function unverifiedVerdict(
   log: (line: string) => void
 ): LegCheck {
   const lv = params.liveValue;
-  const p = leg.modelProb;
+  // [§18.3] An eleven-slip leg is judged on its vote probability and its slip gate.
+  const slipGated = typeof leg.gateMin === "number";
+  const p = slipGated ? leg.pVote : leg.modelProb;
   const fair = leg.marketFair;
   let edgeStale: number | null = null;
   let evGateStale: number | null = null;
   if (typeof p === "number" && typeof fair === "number" && p > 0 && p < 1 && fair > 0 && fair < 1) {
     edgeStale = p - fair;
-    if (lv) {
+    if (lv && !slipGated) {
       const c = benterC(p, fair, lv.alpha, lv.beta);
       const q =
         typeof leg.pushProb === "number" && Number.isFinite(leg.pushProb) && leg.pushProb > 0
@@ -1167,7 +1261,9 @@ function unverifiedVerdict(
     }
   }
   const fmt = (v: number | null): string => (v == null ? "n/a" : v.toFixed(4));
-  const numbers = `edge_stale ${fmt(edgeStale)}, EV_gate_stale ${fmt(evGateStale)}`;
+  const numbers = slipGated
+    ? `g_stale ${fmt(edgeStale)}`
+    : `edge_stale ${fmt(edgeStale)}, EV_gate_stale ${fmt(evGateStale)}`;
   const dropThin = (detail: string): LegCheck => ({
     ok: false,
     drop: { ...base, reason: "LIVE_UNVERIFIED_THIN", liveOdds: null, detail },
@@ -1194,6 +1290,20 @@ function unverifiedVerdict(
     };
   };
   if (!lv) return keep("no contract thresholds loaded: nothing to judge the margin against");
+  if (slipGated) {
+    // No EV test for a slip leg: keep it only when g clears ITS gate by the margin.
+    const bar = (leg.gateMin as number) + UNVERIFIED_EDGE_MARGIN;
+    if (edgeStale == null) {
+      return dropThin(`live book unavailable (${reason}); no stale margin evidence (${numbers})`);
+    }
+    if (edgeStale < bar) {
+      return dropThin(
+        `live book unavailable (${reason}); thin margin at the stale price: ${numbers} ` +
+          `(need g >= ${bar.toFixed(2)})`
+      );
+    }
+    return keep(`margin clears at the stale price: ${numbers}`);
+  }
   if (edgeStale == null || evGateStale == null) {
     // A directive leg always carries p and fair; a missing one is a data hole,
     // and a leg that can be judged on neither the live nor the stale price is
@@ -1309,14 +1419,15 @@ async function checkLegLive<L extends SafetyLeg>(
     };
   }
   const live = res.liveOdds;
-  if (live < params.oddsMin) {
+  const oddsFloor = leg.oddsFloor ?? params.oddsMin;
+  if (live < oddsFloor) {
     return {
       ok: false,
       drop: {
         ...base,
         reason: "ODDS_BELOW_MIN",
         liveOdds: live,
-        detail: `live ${live} < odds_min ${params.oddsMin}`,
+        detail: `live ${live} < odds_min ${oddsFloor}`,
       },
     };
   }
@@ -1335,7 +1446,10 @@ async function checkLegLive<L extends SafetyLeg>(
   }
   // [§16.11] Live value re-check (directive legs only: they carry `bookAs`).
   if (bookAs && params.liveValue) {
-    const v = liveValueVerdict(leg, data, bookAs, live, params.liveValue);
+    const v =
+      typeof leg.gateMin === "number"
+        ? slipGateVerdict(leg, data, bookAs, params.liveValue)
+        : liveValueVerdict(leg, data, bookAs, live, params.liveValue);
     if (v.kind === "skip") {
       log(
         `[booking-safety] LIVE_VALUE skipped (leg kept) ${leg.fixture} | ${leg.market} | ${v.why}`
@@ -1377,13 +1491,23 @@ export async function bookSlipWithSafety<L extends SafetyLeg, R>(
 ): Promise<SlipSafetyResult<L, R>> {
   const now = deps.now ?? (() => new Date());
   const log = deps.log ?? ((line: string) => process.stderr.write(`${line}\n`));
-  const capLegs = (ls: readonly L[]): L[] =>
-    applyMarketTypeCap(
-      ls,
-      (l) => l.marketType ?? l.market,
-      params.maxSameMarketPerSlip,
-      params.maxPicks
+  // Cap-exempt legs (§18.1: goal markets, OVER15, GOALS_FAV, DC12) skip the
+  // per-type count but still count toward the slip's total limit.
+  const capLegs = (ls: readonly L[]): L[] => {
+    const capped = new Set(
+      applyMarketTypeCap(
+        ls.filter((l) => !l.typeCapExempt),
+        (l) => l.marketType ?? l.market,
+        params.maxSameMarketPerSlip
+      )
     );
+    const out: L[] = [];
+    for (const l of ls) {
+      if (out.length >= params.maxPicks) break;
+      if (l.typeCapExempt || capped.has(l)) out.push(l);
+    }
+    return out;
+  };
   const drops: SafetyDrop[] = [];
   const blacklist = new Set<string>();
   const liveKickoff = new Map<string, number>();

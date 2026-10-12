@@ -279,6 +279,91 @@ def green_group_table(rows: Iterable[dict]) -> list[dict]:
     return out
 
 
+def _slip_day_verdict(day_rows: list[dict]) -> Optional[str]:
+    """`won` / `lost` / `void` for one slip on one day, or None when it is not decided yet.
+
+    The existing rule: ONE lost leg loses the slip (even when another leg is open); an open leg
+    with no lost leg leaves it undecided; void legs (P) drop out of the product; a half result
+    nets through `pnl`."""
+    letters = [r.get("result") for r in day_rows]
+    if "L" in letters:
+        return "lost"
+    if any(x not in _SETTLED for x in letters):
+        return None
+    if any(x in ("V", "U") for x in letters):
+        prod = 1.0
+        for r in day_rows:
+            pnl = _f(r.get("pnl"))
+            if r.get("result") in ("V", "U", "W") and pnl is None:
+                return None
+            prod *= 1.0 + (pnl or 0.0) if r.get("result") != "P" else 1.0
+        return "won" if prod > 1.0 + _EPS else ("lost" if prod < 1.0 - _EPS else "void")
+    return "won" if "W" in letters else "void"
+
+
+def slip_table(rows: Iterable[dict], kinds: Optional[Iterable[str]] = None) -> list[dict]:
+    """[§18.4] The table the owner reads to see which slips earn their place:
+    slip -> n days, hit rate, average legs, market-fair joint chance.
+
+    Built from ledger rows alone: a row's `slipKinds` (or `slips`) lists the slips it was a leg of,
+    so for each slip and date the legs are the rows that name it. Per slip:
+      * `days`            days with at least one leg;
+      * `decided_days`    days that ended won or lost (a void day or an open day is not counted);
+      * `wins`            days the slip won (every leg won; void legs drop out);
+      * `hit_rate`        wins / decided_days, None below MIN_SHOW_N decided days (`hit_label`
+                          then reads "too few (n=..)");
+      * `avg_legs`        mean legs per day;
+      * `fair_joint`      mean over days of the product of the legs' fair probabilities (the market's
+                          own chance of the slip winning), over days where every leg has one;
+      * `expected_hit`    the same mean restricted to decided days, to read beside `hit_rate`.
+    DISPLAY ONLY. `kinds` fixes the row order (default: the reporting order of `directive.METHOD_SLIP_KINDS`, unknown kinds after)."""
+    by: dict[str, dict[str, list[dict]]] = {}
+    for r in rows:
+        ks = r.get("slipKinds") if r.get("slipKinds") is not None else r.get("slips")
+        if not isinstance(ks, (list, tuple)):
+            continue
+        d = str(r.get("date") or "")
+        for k in ks:
+            by.setdefault(str(k), {}).setdefault(d, []).append(r)
+    if kinds is None:
+        from tools.settlement.directive import METHOD_SLIP_KINDS  # noqa: PLC0415 - report order, no cycle at import
+
+        kinds = METHOD_SLIP_KINDS
+    order = [k for k in kinds if k in by]
+    order += [k for k in by if k not in order]
+    out: list[dict] = []
+    for k in order:
+        days = by[k]
+        wins = decided = 0
+        legs_n: list[int] = []
+        fair_all: list[float] = []
+        fair_dec: list[float] = []
+        for _d, rs in days.items():
+            legs_n.append(len(rs))
+            fs = [_f(r.get("fair") if r.get("fair") is not None else r.get("q")) for r in rs]
+            joint = None if any(x is None for x in fs) else math.prod(fs)  # type: ignore[arg-type]
+            if joint is not None:
+                fair_all.append(joint)
+            v = _slip_day_verdict(rs)
+            if v in ("won", "lost"):
+                decided += 1
+                wins += 1 if v == "won" else 0
+                if joint is not None:
+                    fair_dec.append(joint)
+        out.append({
+            "kind": k,
+            "days": len(days),
+            "decided_days": decided,
+            "wins": wins,
+            "hit_rate": _r(wins / decided) if decided >= MIN_SHOW_N else None,
+            "hit_label": hit_rate_label(wins, decided),
+            "avg_legs": _r(_mean([float(x) for x in legs_n]), 2),
+            "fair_joint": _r(_mean(fair_all), 9),
+            "expected_hit": _r(_mean(fair_dec), 9),
+        })
+    return out
+
+
 def counts(rows: list[dict]) -> dict[str, int]:
     """W / L / voids(P) / half-wins(V) / half-losses(U) / unsettled."""
     c = {"W": 0, "L": 0, "P": 0, "V": 0, "U": 0, "unsettled": 0}
@@ -407,6 +492,7 @@ def build_panel(rows: list[dict], board_rows: Optional[list[dict]] = None) -> di
         "all": calibration_block(rows),
         "families": family_block(rows),
         "by_green_groups": green_group_table(rows),
+        "by_slip": slip_table(rows),
         "thresholds": {"min_show_n": MIN_SHOW_N, "min_reweight_n": MIN_REWEIGHT_N,
                        "note": "display only - nothing is re-weighted automatically"},
     }

@@ -81,11 +81,11 @@ import { ALERT_PREFIX } from "./pipelineAlerts.js";
 import type { ShadowDiff } from "./shadowDiff.js";
 import {
   type ActiveMethod,
+  ALL_SLIP_KINDS,
   type MethodFileLike,
   type MethodSlips,
   methodLegIndex,
   methodSlipsOf,
-  SLIP_KINDS,
   setActiveMethod,
 } from "./slipPolicy.js";
 
@@ -950,7 +950,7 @@ export function verifierStatusLine(
 
 function stampVerifierSlips(slips: MethodSlips, dropped: ReadonlyMap<string, string>): MethodSlips {
   const out: MethodSlips = {};
-  for (const k of SLIP_KINDS) {
+  for (const k of ALL_SLIP_KINDS) {
     const arr = slips[k];
     if (arr) out[k] = arr.filter((e) => !dropped.has(e.eventId));
   }

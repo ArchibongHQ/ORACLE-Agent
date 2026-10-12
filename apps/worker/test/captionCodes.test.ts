@@ -219,3 +219,90 @@ describe("withBookingCodes", () => {
     );
   });
 });
+
+describe("withBookingCodes: the eleven slips (METHOD_VERSION 2026-10-12.2, §18)", () => {
+  const ELEVEN: Array<[string, string, number]> = [
+    ["ELITE", "Elite Gate", 3],
+    ["GOALS_RICH", "Goals rich", 6],
+    ["OVER15", "Over 1.5", 9],
+    ["AH", "Asian Handicap", 4],
+    ["INSURANCE", "Insurance", 8],
+    ["MORNING", "Morning kickoffs 10:00-14:00 UTC", 2],
+    ["EVENING", "Evening kickoffs 14:00+ UTC", 14],
+    ["LONGSHOTS", "Long shots, odds 1.60+", 5],
+    ["RANDOM", "Random draw", 11],
+    ["GOALS_FAV", "Goals favourites, odds under 1.20", 7],
+    ["DC12", "Double Chance Home or Away", 12],
+  ];
+  const CAPTION11 = [
+    "ORACLE · Mon 12 Oct 2026 · 14 picks (max 39) · 9 value · 4 banker selection",
+    ...ELEVEN.map(([, name, n]) => `• ${name} (${n}) — not booked (not booked yet)`),
+    "Verifier: ALL CHECKS PASS",
+  ].join("\n");
+
+  it("substitutes the code, leg count and total odds into each of the eleven slip lines", () => {
+    mkdirSync(join(root, ".tmp"), { recursive: true });
+    writeFileSync(
+      join(root, ".tmp", "booking_2026-10-12.json"),
+      JSON.stringify({
+        tickets: ELEVEN.map(([kind, name, n], i) => ({
+          kind,
+          label: `${name} (${n - 1})`,
+          code: `CODE${String(i).padStart(2, "0")}`,
+          totalOdds: 2.5 + i,
+        })),
+      }),
+      "utf8"
+    );
+    const out = withBookingCodes(CAPTION11, "2026-10-12", root).split("\n");
+    ELEVEN.forEach(([, name, n], i) => {
+      const line = out.find((l) => l.includes(name));
+      expect(line, name).toBe(
+        `• ${name} (${n - 1}) — CODE${String(i).padStart(2, "0")} · @${(2.5 + i).toFixed(2)}`
+      );
+    });
+    expect(out.at(-1)).toBe("Verifier: ALL CHECKS PASS");
+  });
+
+  it("a slip with no legs ('no qualifying legs today') has no ticket and keeps its line", () => {
+    mkdirSync(join(root, ".tmp"), { recursive: true });
+    writeFileSync(
+      join(root, ".tmp", "booking_2026-10-12.json"),
+      JSON.stringify({
+        tickets: [{ kind: "ELITE", label: "Elite Gate (3)", code: "ABC123", totalOdds: 6.5 }],
+      }),
+      "utf8"
+    );
+    const cap = CAPTION11.replace(
+      "• Morning kickoffs 10:00-14:00 UTC (2) — not booked (not booked yet)",
+      "• Morning kickoffs 10:00-14:00 UTC (0) — no qualifying legs today"
+    );
+    const out = withBookingCodes(cap, "2026-10-12", root);
+    expect(out).toContain("• Morning kickoffs 10:00-14:00 UTC (0) — no qualifying legs today");
+    expect(out).toContain("• Elite Gate (3) — ABC123 · @6.50");
+    // the other nine keep the pipeline's own text: no ticket, no invented code
+    expect(out).toContain("• Random draw (11) — not booked (not booked yet)");
+  });
+
+  it("a ticket that failed to book says why, for an eleven-slip name too", () => {
+    mkdirSync(join(root, ".tmp"), { recursive: true });
+    writeFileSync(
+      join(root, ".tmp", "booking_2026-10-12.json"),
+      JSON.stringify({
+        tickets: [
+          {
+            kind: "DC12",
+            label: "Double Chance Home or Away (12)",
+            code: null,
+            error: "booking safety: 3 leg(s) dropped",
+          },
+        ],
+      }),
+      "utf8"
+    );
+    const out = withBookingCodes(CAPTION11, "2026-10-12", root);
+    expect(out).toContain(
+      "• Double Chance Home or Away (12) — not booked (booking safety: 3 leg(s) dropped)"
+    );
+  });
+});

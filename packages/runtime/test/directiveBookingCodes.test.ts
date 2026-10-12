@@ -27,7 +27,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SpawnFn } from "../src/engineSlate.js";
 import { buildGoldenIndex, GOLDEN_DATE, goldenEngineOpts } from "../src/goldenReplay.js";
 import { loadBookingSafetyParams, repriceBoardRows } from "../src/reprice.js";
-import { type MethodFileLike, methodLegKey, SLIP_KINDS } from "../src/slipPolicy.js";
+import { type MethodFileLike, methodLegKey, SLIP_KINDS_LEGACY } from "../src/slipPolicy.js";
 import {
   type BookAsTriple,
   bookDirectiveSlips,
@@ -297,9 +297,9 @@ describe("directive booking: five method slips", () => {
       bookLongShots: true,
     });
 
-    expect(out.tickets.map((t) => t.kind)).toEqual([...SLIP_KINDS]);
+    expect(out.tickets.map((t) => t.kind)).toEqual([...SLIP_KINDS_LEGACY]);
     expect(h.calls).toHaveLength(5);
-    SLIP_KINDS.forEach((kind, i) => {
+    SLIP_KINDS_LEGACY.forEach((kind, i) => {
       // the picks handed to the booker are the slip's own legs, in rank order
       expect(h.calls[i]?.map((p) => p.eventId)).toEqual(slipIds(method, kind));
     });
@@ -339,7 +339,7 @@ describe("directive booking: five method slips", () => {
       bookLongShots: false,
     });
     expect(h.calls).toHaveLength(3);
-    expect(out.tickets.map((t) => t.kind)).toEqual([...SLIP_KINDS]);
+    expect(out.tickets.map((t) => t.kind)).toEqual([...SLIP_KINDS_LEGACY]);
     for (const t of out.tickets) {
       if (t.kind === "ACCA39" || t.kind === "FULL") {
         expect(t.code).toBeNull();
@@ -589,7 +589,7 @@ describe("booking_<date>.json (what the renderer, the caption and the sender rea
     const art = directiveBookingArtifact(DATE, out, "2026-10-09.1") as Json;
 
     expect(art.mode).toBe("directive");
-    expect(Object.keys(art.codes)).toEqual([...SLIP_KINDS]);
+    expect(Object.keys(art.codes)).toEqual([...SLIP_KINDS_LEGACY]);
     expect(art.code).toBe("CODE1");
     expect(art.error).toBeUndefined();
     const bankers = (art.tickets as Json[]).find((t) => t.kind === "BANKERS") as Json;
@@ -631,7 +631,7 @@ describe("booking_<date>.json (what the renderer, the caption and the sender rea
       string,
       { code: string; legs: number; total: number }
     >;
-    expect(Object.keys(codes).sort()).toEqual([...SLIP_KINDS].sort());
+    expect(Object.keys(codes).sort()).toEqual([...SLIP_KINDS_LEGACY].sort());
     for (const t of out.tickets) {
       expect(codes[t.kind]).toMatchObject({ code: t.code, legs: t.legCount });
       expect(codes[t.kind]?.total).toBeCloseTo(t.totalOdds, 6);
@@ -827,14 +827,14 @@ describe("runTop39Pipeline directive booking (engine + verifier faked, booker fa
     const bookingPath = join(outDir, `booking_${GOLDEN_DATE}.json`);
     const art = JSON.parse(readFileSync(bookingPath, "utf8")) as Json;
     expect(art.mode).toBe("directive");
-    expect(Object.keys(art.codes)).toEqual([...SLIP_KINDS]);
+    expect(Object.keys(art.codes)).toEqual([...SLIP_KINDS_LEGACY]);
     expect((art.tickets as Json[]).find((t) => t.kind === "BANKERS")).toMatchObject({
       legCount: 5,
       code: "CODE1",
     });
     // the caption path gets the same codes
     expect(res?.bookedCodes?.map((c) => [c.kind, c.code])).toEqual(
-      SLIP_KINDS.map((k, i) => [k, `CODE${i + 1}`])
+      SLIP_KINDS_LEGACY.map((k, i) => [k, `CODE${i + 1}`])
     );
     expect(res?.caption).toContain("CODE1");
   }, 180_000);

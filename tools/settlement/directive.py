@@ -39,11 +39,29 @@ from typing import Any, Optional
 
 from tools.settlement import grading
 
-#: The five directive slips (spec §10), in the order they are reported.
-METHOD_SLIP_KINDS: tuple[str, ...] = ("BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL")
+#: [§18] The eleven daily slips of METHOD_VERSION 2026-10-12.2, in the order they are reported.
+ELEVEN_SLIP_KINDS: tuple[str, ...] = (
+    "ELITE", "GOALS_RICH", "OVER15", "AH", "INSURANCE", "MORNING", "EVENING", "LONGSHOTS",
+    "RANDOM", "GOALS_FAV", "DC12",
+)
+#: The five directive slips of the reference profile (spec §10).
+LEGACY_SLIP_KINDS: tuple[str, ...] = ("BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL")
+#: Every directive slip this module knows, in the order they are reported (the eleven first).
+METHOD_SLIP_KINDS: tuple[str, ...] = ELEVEN_SLIP_KINDS + LEGACY_SLIP_KINDS
 
 #: Short names for the one-line caption.
 SLIP_LABELS: dict[str, str] = {
+    "ELITE": "Elite Gate",
+    "GOALS_RICH": "Goals rich",
+    "OVER15": "Over 1.5",
+    "AH": "Asian Handicap",
+    "INSURANCE": "Insurance",
+    "MORNING": "Morning",
+    "EVENING": "Evening",
+    "LONGSHOTS": "Long shots",
+    "RANDOM": "Random draw",
+    "GOALS_FAV": "Goals favourites",
+    "DC12": "Double Chance 12",
     "BANKERS": "Bankers",
     "GOALS": "Goals",
     "GOALRICH": "Goal-rich",
@@ -294,7 +312,8 @@ def collect_method_legs(method: dict, booking: Any = None) -> tuple[list[dict], 
         order.append(s["key"])
 
     # Board = the ACCA39 members; with no ACCA39 in the file, every pick is "board".
-    acca = envelope.get(BOARD_SLIP_KIND)
+    # [§18] An eleven-slip file has no ACCA39 slip: its delivered board is `method["board"]`.
+    acca = envelope.get(BOARD_SLIP_KIND) if BOARD_SLIP_KIND in envelope else method.get("board")
     board_keys = (
         {f"{e.get('eventId')}|{e.get('type_key')}" for e in acca if isinstance(e, dict)}
         if isinstance(acca, list)

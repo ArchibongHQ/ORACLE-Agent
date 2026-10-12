@@ -16,21 +16,19 @@
  *  Pure, synchronous, no I/O, deterministic: same input ⇒ same caption.
  */
 
-/** The 5 booking codes (ORACLE method section 10 / D19), in delivery order:
- *  BANKERS (<= 6 legs), GOALS, GOALRICH, ACCA39, FULL. Kept as a literal union so
- *  a sixth kind is a compile error at every call site rather than a surprise in a
- *  caption. (The pre-W5b six - full-board, goals-only, dc-only, acca-builder,
- *  supported, lean - are retired.) */
-export type CaptionSlipKind = "BANKERS" | "GOALS" | "GOALRICH" | "ACCA39" | "FULL";
+import { type BookingCodeKind, SLIP_NAMES } from "./slipPolicy.js";
 
-/** Slip names the caption prints next to the leg count. */
-export const CAPTION_SLIP_NAMES: Readonly<Record<CaptionSlipKind, string>> = {
-  BANKERS: "Shortest-priced, all sources agree",
-  GOALS: "Goals",
-  GOALRICH: "Goal-rich",
-  ACCA39: "ACCA 39",
-  FULL: "Full board",
-};
+/** The booking codes, in delivery order. [§18, METHOD_VERSION 2026-10-12.2] The
+ *  eleven: ELITE, GOALS_RICH, OVER15, AH, INSURANCE, MORNING, EVENING, LONGSHOTS,
+ *  RANDOM, GOALS_FAV, DC12. The five of the reference/legacy profile (BANKERS,
+ *  GOALS, GOALRICH, ACCA39, FULL) still caption correctly. A literal union, so an
+ *  unknown kind is a compile error at every call site. (The pre-W5b six -
+ *  full-board, goals-only, dc-only, acca-builder, supported, lean - are retired.) */
+export type CaptionSlipKind = BookingCodeKind;
+
+/** Plain-English slip names the caption prints next to the leg count (one table,
+ *  shared with the booking layer). */
+export const CAPTION_SLIP_NAMES: Readonly<Record<CaptionSlipKind, string>> = SLIP_NAMES;
 
 /** One slip line in the caption. `code: null` renders "— not booked (reason)". */
 export interface CaptionSlip {
@@ -106,6 +104,17 @@ export interface CaptionInput {
 export const CAPTION_MAX_CHARS = 1024;
 
 const EMOJI: Record<CaptionSlipKind, string> = {
+  ELITE: "🏆",
+  GOALS_RICH: "🔥",
+  OVER15: "⚽",
+  AH: "⚖",
+  INSURANCE: "🛡",
+  MORNING: "🌅",
+  EVENING: "🌙",
+  LONGSHOTS: "🎯",
+  RANDOM: "🎲",
+  GOALS_FAV: "🥅",
+  DC12: "🔁",
   BANKERS: "🏦",
   GOALS: "⚽",
   GOALRICH: "🔥",
@@ -134,7 +143,12 @@ function _slipLine(s: CaptionSlip): string {
   // "<name> (<legs>)" is the same text as the booking ticket label ("Bankers (5)"), which
   // is what the worker's captionCodes merge keys on.
   const head = `${EMOJI[s.kind] ?? "•"} ${name} (${s.legs})`;
-  if (s.omitted) return `${head} — not offered today (${s.omitted})`;
+  // A slip with no legs: no code, said in plain words (the method listed nothing).
+  if (s.omitted) {
+    return /no qualifying legs/i.test(s.omitted)
+      ? `${head} — no qualifying legs today`
+      : `${head} — not offered today (${s.omitted})`;
+  }
   if (s.optionalLongShot && !s.code) {
     const oneIn = formatOneIn(s.marketFair);
     return `${head} — optional long shot — not booked${oneIn ? ` · market ${oneIn}` : ""}`;

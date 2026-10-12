@@ -54,7 +54,7 @@ import {
   methodSlipsOf,
   parseBookLongShots,
   pushProbOf,
-  SLIP_KINDS,
+  SLIP_KINDS_LEGACY,
   SLIP_MAX_LEGS,
   SLIP_NAMES,
   type SlipRow,
@@ -247,8 +247,8 @@ const boardRow = (r: MethodRecordLike): SlipRow => ({
 
 describe("W5b — exactly five codes, membership from the method file", () => {
   it("the kinds, their names and ceilings are fixed", () => {
-    expect([...SLIP_KINDS]).toEqual(["BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL"]);
-    expect(SLIP_NAMES).toEqual({
+    expect([...SLIP_KINDS_LEGACY]).toEqual(["BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL"]);
+    expect(SLIP_NAMES).toMatchObject({
       BANKERS: "Shortest-priced, all sources agree",
       GOALS: "Goals",
       GOALRICH: "Goal-rich",
@@ -259,7 +259,7 @@ describe("W5b — exactly five codes, membership from the method file", () => {
     // (the data key BANKERS is unchanged); the other four names still match.
     expect(CAPTION_SLIP_NAMES.BANKERS).toBe("Shortest-priced, all sources agree");
     expect(SLIP_NAMES).toEqual(CAPTION_SLIP_NAMES);
-    expect(SLIP_MAX_LEGS).toEqual({
+    expect(SLIP_MAX_LEGS).toMatchObject({
       BANKERS: 6,
       GOALS: 39,
       GOALRICH: 39,
@@ -567,10 +567,10 @@ describe("W5b — leg maths", () => {
 });
 
 describe("W5b — the active method slot and the board", () => {
-  it("no method output => no codes and a stated omission for each of the five", () => {
+  it("no method output => no codes and a stated omission for each of the eleven", () => {
     const policy = buildSlipPolicy([], "on");
     expect(policy.codes).toEqual([]);
-    expect(policy.omissions).toHaveLength(5);
+    expect(policy.omissions).toHaveLength(11);
     expect(policy.omissions?.[0]).toContain("method output unavailable");
     expect(getActiveMethod()).toBeNull();
   });
@@ -581,7 +581,7 @@ describe("W5b — the active method slot and the board", () => {
     const rows = (file.records ?? []).map(boardRow);
     const policy = buildSlipPolicy(rows, "on");
     expect(policy.mode).toBe("on");
-    expect(policy.codes.map((c) => c.kind)).toEqual([...SLIP_KINDS]);
+    expect(policy.codes.map((c) => c.kind)).toEqual([...SLIP_KINDS_LEGACY]);
     expect(policy.legs).toHaveLength(policy.codes.reduce((t, c) => t + c.legs.length, 0));
     expect(buildBookingCodes(rows).map((c) => c.legs.length)).toEqual(
       policy.codes.map((c) => c.legs.length)
@@ -708,7 +708,7 @@ describe("B3 — the caption carries the five codes and the verifier status", ()
     expect(caption).toContain("Goal-rich (0) — not booked (booking failed)");
   });
 
-  it("a code the method left empty renders 'not offered today' with its reason", () => {
+  it("a code the method left empty renders 'no qualifying legs today' with no code", () => {
     const caption = formatDeliveryCaption({
       ...base,
       slips: [
@@ -721,9 +721,7 @@ describe("B3 — the caption carries the five codes and the verifier status", ()
         },
       ],
     });
-    expect(caption).toContain(
-      "Shortest-priced, all sources agree (0) — not offered today (the method listed no qualifying legs today)"
-    );
+    expect(caption).toContain("Shortest-priced, all sources agree (0) — no qualifying legs today");
   });
 
   it("stays under Telegram's 1024-char limit on a fat day with long team names; codes and verifier line survive", () => {
@@ -813,7 +811,7 @@ describe("§17.3 — optional long shots and slips_meta", () => {
   });
 
   it("only ACCA39 and FULL are long shots; they book on the env alone, whatever slips_meta says", () => {
-    expect(SLIP_KINDS.filter(isLongShotKind)).toEqual(["ACCA39", "FULL"]);
+    expect(SLIP_KINDS_LEGACY.filter(isLongShotKind)).toEqual(["ACCA39", "FULL"]);
     expect(shouldBookSlip("ACCA39", { book_by_default: true }, false)).toBe(false);
     expect(shouldBookSlip("FULL", undefined, false)).toBe(false);
     expect(shouldBookSlip("FULL", undefined, true)).toBe(true);

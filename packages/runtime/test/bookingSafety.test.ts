@@ -171,6 +171,8 @@ describe("loadBookingSafetyParams — constants come from the contract", () => {
         zTol: raw.devig.z_tol,
         maxIter: raw.devig.max_iter,
       }),
+      // [§18] eleven-slip floors / gates, loaded from slips.* / dc12.* / gates.*
+      slipRules: expect.objectContaining({ lowOddsFloor: 1.01, goalrichOverFloor: 1.1 }),
     });
     expect(PARAMS.liveValue?.edgeMin).toBe(0.03);
     expect(PARAMS.liveValue?.evMin).toBe(0);

@@ -39,6 +39,20 @@ export interface BookedTicket {
  *  when its text before the " — " is one of these names plus its leg count, e.g.
  *  "Bankers (5)"; the caption's own text is never rewritten from scratch. */
 const SLIP_NAME_BY_KIND: Readonly<Record<string, string>> = {
+  // [§18] the eleven slips of METHOD_VERSION 2026-10-12.2 (same text as SLIP_NAMES in
+  // packages/runtime/src/slipPolicy.ts - keep the two tables identical).
+  ELITE: "Elite Gate",
+  GOALS_RICH: "Goals rich",
+  OVER15: "Over 1.5",
+  AH: "Asian Handicap",
+  INSURANCE: "Insurance",
+  MORNING: "Morning kickoffs 10:00-14:00 UTC",
+  EVENING: "Evening kickoffs 14:00+ UTC",
+  LONGSHOTS: "Long shots, odds 1.60+",
+  RANDOM: "Random draw",
+  GOALS_FAV: "Goals favourites, odds under 1.20",
+  DC12: "Double Chance Home or Away",
+  // reference / legacy profile
   BANKERS: "Shortest-priced, all sources agree",
   GOALS: "Goals",
   GOALRICH: "Goal-rich",

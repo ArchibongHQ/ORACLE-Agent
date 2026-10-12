@@ -83,6 +83,7 @@ import {
   repriceBoardRows,
   resolveRepriceMode,
   type SafetyDrop,
+  type SafetyLeg,
 } from "./reprice.js";
 import { SPORTYBET_SIDECAR_PATH } from "./selectFixtures.js";
 import {
@@ -92,6 +93,7 @@ import {
   writeSlateGuarded,
 } from "./slateFileGuard.js";
 import {
+  ALL_SLIP_KINDS,
   BOOKING_CODE_MAX_LEGS,
   type BookingCode,
   type BookingCodeKind,
@@ -102,6 +104,7 @@ import {
   buildSlipTicketPicks,
   isLongShotKind,
   isPushCapableMarketType,
+  legBookingRules,
   type MethodFileLike,
   methodLegIndex,
   methodLegKey,
@@ -110,10 +113,10 @@ import {
   pushAwareEvOf,
   pushProbOf,
   resolveSlipPolicyMode,
-  SLIP_KINDS,
   type SlipLeg,
   shouldBookSlip,
   slipFairJoint,
+  slipKindsOf,
   type TrimmedLeg,
 } from "./slipPolicy.js";
 import {
@@ -704,9 +707,12 @@ export function isNonContractAhType(marketType: string | null | undefined): bool
 /* ══ [W5c — METHOD §10 / §10.7] Directive-mode booking ═══════════════════════
  *
  * Plain English: in directive mode the Python method has already decided which
- * legs sit on which of the five slips (BANKERS, GOALS, GOALRICH, ACCA39, FULL)
- * and, for every leg, written the exact SportyBet outcome to bet as `book_as`
- * {market_name, specifier, selection_desc}. This block books those five slips
+ * legs sit on which of the eleven slips (ELITE, GOALS_RICH, OVER15, AH, INSURANCE,
+ * MORNING, EVENING, LONGSHOTS, RANDOM, GOALS_FAV, DC12 - METHOD_VERSION
+ * 2026-10-12.2, §18; the reference profile still emits the older five BANKERS,
+ * GOALS, GOALRICH, ACCA39, FULL, which book as before) and, for every leg,
+ * written the exact SportyBet outcome to bet as `book_as`
+ * {market_name, specifier, selection_desc}. This block books those slips
  * as-is - it never re-picks membership - and proves, against the LIVE SportyBet
  * market list, that the outcome it bound is the `book_as` one before a code is
  * kept. A leg whose live bind differs from `book_as` (or that cannot be mapped,
@@ -733,7 +739,10 @@ interface DirectiveBind {
 
 /** A slip leg that carries its booking identity through the safety loop.
  *  `bookAs` is the engine's exact SportyBet outcome (same object as `bind.bookAs`). */
-export type DirectiveLeg = SlipLeg & { bookAs: BookAsTriple; bind: DirectiveBind };
+export type DirectiveLeg = SlipLeg & {
+  bookAs: BookAsTriple;
+  bind: DirectiveBind;
+} & Partial<Pick<SafetyLeg, "gateMin" | "oddsFloor" | "typeCapExempt">>;
 
 /** One booked (or failed) slip, as persisted and as the caption reads it. */
 export interface DirectiveBookedCode {
@@ -750,10 +759,18 @@ export interface DirectiveBookedCode {
    *  `ORACLE_BOOK_LONG_SHOTS` env is off): the caption prints them as "optional
    *  long shot - not booked" with their market-fair chance, never with a code. */
   optionalLongShot?: boolean;
-  /** [§17.3] Market-fair chance of winning the slip (Π fair), 0-1. */
+  /** [§17.3] Market-fair chance of winning the slip (Π fair), 0-1. [§18] For a
+   *  booked slip this is computed over the BOOKED legs. */
   marketFair?: number | null;
-  /** [§17.3] Legs the slip would carry (set when it was not booked on purpose). */
+  /** [§17.3] Legs the slip would carry (set when it was not booked on purpose);
+   *  [§18] the legs the method planned, before booking dropped any. */
   plannedLegs?: number;
+  /** [§18.4] Model chance (Π p_val) over the booked legs. */
+  modelJoint?: number | null;
+  /** [§18.4] The method's own `slips_meta` figures for the planned slip. */
+  plannedFairJoint?: number | null;
+  plannedModelJoint?: number | null;
+  plannedOdds?: number | null;
 }
 
 interface DirectiveTicket extends DirectiveBookedCode {
@@ -941,16 +958,34 @@ export async function bookDirectiveSlips(input: {
       slipMeta,
       legs: legIndex,
       exclude,
+      kinds: [kind],
     });
     const code = built.codes.find((c) => c.kind === kind) ?? null;
     const legs: DirectiveLeg[] = (code?.legs ?? []).flatMap((l) => {
       const bind = binds.get(methodLegKey(l.eventId ?? "", l.typeKey ?? ""));
-      return bind ? [{ ...l, market: bookAsLabel(bind.bookAs), bookAs: bind.bookAs, bind }] : [];
+      if (!bind) return [];
+      // [§18.1/§18.3/§19.5] the slip's own odds floor, gate and cap exemption.
+      const rules = params.slipRules ? legBookingRules(kind, l, params.slipRules) : null;
+      return [
+        {
+          ...l,
+          market: bookAsLabel(bind.bookAs),
+          bookAs: bind.bookAs,
+          bind,
+          ...(rules
+            ? {
+                typeCapExempt: rules.typeCapExempt,
+                ...(rules.oddsFloor !== undefined ? { oddsFloor: rules.oddsFloor } : {}),
+                ...(rules.gateMin !== undefined ? { gateMin: rules.gateMin } : {}),
+              }
+            : {}),
+        },
+      ];
     });
     return { code, legs, omission: built.omissions[0] ?? null };
   };
 
-  for (const kind of SLIP_KINDS) {
+  for (const kind of slipKindsOf(method)) {
     const first = buildSlip(kind, new Set());
     if (!first.code || first.legs.length === 0) {
       omissions.push(first.omission ?? `${kind}: no bookable legs`);
@@ -975,6 +1010,9 @@ export async function bookDirectiveSlips(input: {
         ...(isLongShotKind(kind) ? { optionalLongShot: true } : {}),
         marketFair: fair,
         plannedLegs: first.legs.length,
+        plannedFairJoint: slipMeta[kind]?.fair_joint ?? code0.hitProbFair,
+        plannedModelJoint: slipMeta[kind]?.p_joint ?? code0.hitProbModel,
+        plannedOdds: slipMeta[kind]?.total_odds ?? code0.combinedOdds,
         booked: 0,
         unmatched: 0,
         hitProbModel: code0.hitProbModel,
@@ -1071,12 +1109,37 @@ export async function bookDirectiveSlips(input: {
     const unverifiedIds = new Set(liveUnverified.map((u) => u.eventId));
 
     const trimmed = code0.dropped ?? [];
+    // [§18.4] The slip's chances are computed on the legs that ended up BOOKED, not
+    // on the planned list: a leg dropped at booking time must not inflate them.
+    const bookedIds = new Set(
+      (safety.outcome?.raw?.bookedLegs ?? [])
+        .map((bl) => bl.pick.eventId)
+        .filter((x): x is string => !!x)
+    );
+    const bookedSlipLegs = safety.legs.filter((l) => !!l.eventId && bookedIds.has(l.eventId));
+    const bookedByEvent = new Map(bookedSlipLegs.map((l) => [l.eventId as string, l]));
+    const prodOf = (f: (l: DirectiveLeg) => number | null | undefined): number | null => {
+      if (bookedSlipLegs.length === 0) return null;
+      let acc = 1;
+      for (const l of bookedSlipLegs) {
+        const v = f(l);
+        if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) return null;
+        acc *= v;
+      }
+      return acc;
+    };
     const base = {
       kind,
       label: code0.label,
       hitProbModel: code0.hitProbModel,
       hitProbFair: code0.hitProbFair,
       evModel: code0.evModel,
+      marketFair: prodOf((l) => l.marketFair),
+      modelJoint: prodOf((l) => l.modelProb),
+      plannedLegs: first.legs.length,
+      plannedFairJoint: slipMeta[kind]?.fair_joint ?? code0.hitProbFair,
+      plannedModelJoint: slipMeta[kind]?.p_joint ?? code0.hitProbModel,
+      plannedOdds: slipMeta[kind]?.total_odds ?? code0.combinedOdds,
       verifierDropped: trimmed.filter((d) => d.reason.startsWith("verifier DROP")),
       droppedLegs: trimmed.filter((d) => !d.reason.startsWith("verifier DROP")),
       ...(safety.drops.length > 0
@@ -1132,6 +1195,18 @@ export async function bookDirectiveSlips(input: {
         ...(bl.line != null ? { line: bl.line } : {}),
         league: bl.pick.league ?? "",
         kickoff: bl.pick.kickoff ?? "",
+        // [§18.4] the method's own numbers for this leg (report: booked-leg chance).
+        ...(() => {
+          const m = bl.pick.eventId ? bookedByEvent.get(bl.pick.eventId) : undefined;
+          return m
+            ? {
+                fair: m.marketFair,
+                p: m.modelProb,
+                pVote: m.pVote ?? null,
+                typeKey: m.typeKey ?? null,
+              }
+            : {};
+        })(),
         ...(bl.pick.eventId && unverifiedIds.has(bl.pick.eventId)
           ? { liveStatus: "LIVE_UNVERIFIED" }
           : {}),
@@ -1196,7 +1271,14 @@ export function directiveBookingArtifact(
             plannedLegs: t.plannedLegs ?? 0,
             marketFair: t.marketFair ?? null,
           }
-        : {}),
+        : {
+            plannedLegs: t.plannedLegs ?? t.legCount,
+            marketFair: t.marketFair ?? null,
+            modelJoint: t.modelJoint ?? null,
+          }),
+      plannedFairJoint: t.plannedFairJoint ?? null,
+      plannedModelJoint: t.plannedModelJoint ?? null,
+      plannedOdds: t.plannedOdds ?? null,
       ...(t.safetyDrops ? { safetyDrops: t.safetyDrops, safetyRounds: t.safetyRounds } : {}),
       ...(t.liveUnverified ? { liveUnverified: t.liveUnverified } : {}),
       ...(t.error ? { error: t.error } : {}),
@@ -3431,9 +3513,8 @@ export async function runTop39Pipeline(
         omitted: why,
       });
     }
-    return built.sort(
-      (a, b) => SLIP_ORDER.indexOf(a.kind as never) - SLIP_ORDER.indexOf(b.kind as never)
-    );
+    const order: readonly string[] = [...ALL_SLIP_KINDS, ...SLIP_ORDER];
+    return built.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
   };
   const rowsForCaption = captionMetaRows as unknown as Array<Record<string, unknown>>;
   const countTrack = (t: string): number =>
