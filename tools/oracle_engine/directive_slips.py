@@ -25,8 +25,9 @@ from .directive import METHOD_PARAMS
 _P = METHOD_PARAMS
 _SL, _DC, _G, _CAPS = _P["slips"], _P["dc12"], _P["gates"], _P["caps"]
 
-#: §18.2 slip keys in spec order.
+#: §18.2 slip keys in spec order (+ §20 CORNERS, built by ``corners_slip``).
 KINDS = tuple(_SL["kinds"])
+ELEVEN_KINDS = tuple(k for k in KINDS if k != "CORNERS")
 #: Slips whose odds floor is ``slips.low_odds_floor`` (§18.1, §18.3) and that are exempt from the type cap.
 LOW_FLOOR_KINDS = ("OVER15", "GOALS_FAV")
 DESCRIPTIONS = {
@@ -41,6 +42,7 @@ DESCRIPTIONS = {
     "RANDOM": "Deterministic weighted draw (fair x (1 + green-group share)), vote edge >= 0",
     "GOALS_FAV": "High-scoring favourites: Over 0.5/1.5 or the favourite's Over 0.5 at odds < 1.20",
     "DC12": "Double Chance Home or Away passing the draw-risk screen, lowest draw chance first",
+    "CORNERS": "Corners Only: corners-rich fixtures, the corner Over (total / home / away) with the most green groups",
 }
 _INSURANCE_CATS = frozenset(("2nd Half - Double Chance", "2nd Half - Draw No Bet", "Double Chance",
                              "Draw No Bet", "1X2", "Home Team Or Over", "Away Team Or Over", "Draw Or Over"))
@@ -279,7 +281,8 @@ def type_cap_exempt(kind: str, market_id: str | None) -> bool:
     """§18.1: slips 3, 4 (AH, ``slips.ah.uncapped``) and 10, every goal market and full-time DC12 skip
     the per-type cap (and do not use it up)."""
     from .directive_select import is_goal_market   # noqa: PLC0415 - import cycle
-    return (kind in LOW_FLOOR_KINDS or (kind == "AH" and bool((_SL.get("ah") or {}).get("uncapped")))
+    return (kind in LOW_FLOOR_KINDS or kind == "CORNERS"                  # §20.9: no per-type cap
+            or (kind == "AH" and bool((_SL.get("ah") or {}).get("uncapped")))
             or (_CAPS.get("goal_markets_uncapped") and is_goal_market(market_id))
             or (_CAPS.get("dc12_uncapped") and market_id == "dc_12"))
 
@@ -318,7 +321,7 @@ def build_slip(kind: str, records: list[dict], date: str) -> list[dict]:
 
 
 def build_eleven(records: list[dict], date: str) -> dict:
-    return {k: build_slip(k, records, date) for k in KINDS}
+    return {k: build_slip(k, records, date) for k in ELEVEN_KINDS}
 
 
 def slips_meta(slips: dict) -> dict:
@@ -352,6 +355,6 @@ def stamp_memberships(result: dict) -> None:
             rec["pick"]["slips"] = by_ev.get(rec["eventId"], [])
 
 
-__all__ = ["is_goal_market_181", "KINDS", "LOW_FLOOR_KINDS", "DESCRIPTIONS", "fixture_lambdas", "dc12_screen", "draw_vote", "tie_key",
+__all__ = ["is_goal_market_181", "KINDS", "ELEVEN_KINDS","LOW_FLOOR_KINDS", "DESCRIPTIONS", "fixture_lambdas", "dc12_screen", "draw_vote", "tie_key",
            "random_u", "random_key", "in_pool", "qualifies", "rank_key", "type_cap_exempt", "build_slip",
            "build_eleven", "slips_meta", "stamp_memberships"]

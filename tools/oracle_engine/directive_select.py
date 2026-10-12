@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from . import market_scorer as MS
+from . import corners_slip as CS
 from . import directive_slips as DS
 from . import slate_calibration as SC
 from . import source_families as SF
@@ -143,6 +144,8 @@ def _profile_cfg(profile: str) -> dict:
         # §18 switches: the eleven booking slips (replacing the five) and the DC12 screen / Draw group.
         eleven=(not ref and bool(_P["slips"].get("eleven"))) or (ref and bool(_REF["eleven_slips"])),
         dc12=not ref or bool(_REF["dc12"]),
+        # §20 switch: the twelfth slip CORNERS (normative; reference = no corners slip).
+        corners_slip=(not ref and bool(_P["slips"].get("twelve"))) or (ref and bool(_REF.get("corners_slip"))),
         # §19 switches (normative = params; reference = the 2026-10-09 behaviour).
         identity_votes=bool(_REF["identity_votes"]) if ref else _P["recalibration"].get("interim_source") == "identity",
         ev_gate_picks=bool(_REF["ev_gate_picks"]) if ref else bool(_BENTER.get("ev_gate_picks", True)),
@@ -859,6 +862,11 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
             cc = c["c"] if c["c"] is not None else c["p"]
             c["ev_gate"] = cc * (1 - c["push"]) * c["book_as"]["odds"] + c["push"] - 1
 
+    if cfg["corners_slip"]:                      # §20.2-§20.7 corner candidates per analysed fixture
+        for rec, ev, fams in pre:
+            rec["corners"] = CS.score_corners(ev, cfg["devig"], recal["C"] if recal else None,
+                                              shrink["C"]["w_used"] if shrink else None)
+
     census = {"events": len(events), "BETTING_CLOSED": 0, "INSUFFICIENT_DATA": 0, "analysed": len(pre),
               "STRONG": 0, "SUPPORTED": 0, "NO_BET": 0, "no_bet_reasons": {}, "closest_headline": {},
               "pivots": 0}
@@ -899,6 +907,8 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         # ACCA39 walk as ``board`` (not a slip, not booked) for the slate rows.
         board = slips["ACCA39"]
         slips = DS.build_eleven(records, date or now.date().isoformat())
+        if cfg["corners_slip"]:                  # §20.8-§20.9
+            slips[CS.KIND] = CS.build_corners_slip(records)
     pos = {id(r): i + 1 for i, (r, _) in enumerate(strong + supp)}
     memberships: dict[str, list[str]] = {}
     for name, legs in slips.items():
@@ -933,6 +943,8 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         out["board"] = board
         out["slips_meta"] = DS.slips_meta(slips)
         out["method"].update(eleven_slips=True, dc12=cfg["dc12"])
+        if cfg["corners_slip"]:
+            out["method"]["corners_slip"] = True
     if not cfg["reference"]:                     # §19 switches in force
         out["method"].update(identity_votes=cfg["identity_votes"], ev_gate_picks=cfg["ev_gate_picks"],
                              strength_gap=cfg["strength_gap"], odds_floor_goalrich_over=cfg["odds_floor_goalrich_over"],

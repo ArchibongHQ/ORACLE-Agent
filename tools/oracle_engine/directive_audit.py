@@ -270,14 +270,14 @@ def _leg_market_id(leg: dict, rec: dict) -> str | None:
     return (c or {}).get("market_id")
 
 
-def _trim_slips(result: dict, by_id: dict, profile: str = "normative") -> list[dict]:
+def _trim_slips(result: dict, by_id: dict, profile: str = "normative", ev_by_id: dict | None = None) -> list[dict]:
     """CAP: drop tail legs beyond a slip's leg limit or the per-cap-type limit (FULL has no leg limit).
     §17.3 (normative): GOALS / GOALRICH at ``slips.goals/goalrich.max_legs``; goal markets are exempt
     from the per-type cap when ``caps.goal_markets_uncapped``."""
     from .directive_select import is_goal_market   # noqa: PLC0415 - avoid an import cycle at load
     from . import directive_slips as DS             # noqa: PLC0415
     if set(result["slips"]) == set(DS.KINDS):       # §18: eleven slips, 39 legs each, §18.1 exemptions
-        return _trim_eleven(result, by_id, DS)
+        return _trim_eleven(result, by_id, DS, ev_by_id)
     s17 = profile != "reference"
     goal_free = s17 and bool(_CAPS.get("goal_markets_uncapped"))
     limits = {"BANKERS": P["slips"]["bankers"]["max_legs"],
@@ -313,15 +313,48 @@ def _leg_fails(kind: str, leg: dict, rec: dict, DS) -> bool:
     return not (DS.in_pool(c, kind) and DS.qualifies(kind, c, rec))
 
 
-def _trim_eleven(result: dict, by_id: dict, DS) -> list[dict]:
+def _corner_leg_fails(leg: dict, rec: dict, ev: dict | None, devig: str) -> bool:
+    """§20.11 LEG for a CORNERS leg, re-derived from the sidecar: the record's corner candidate with the
+    leg's ``type_key``, its Over price (= leg odds = book_as odds), two-way fair, ``g = p_vote - fair``,
+    group votes from the stated per-group ``p_vote`` and the §20.7 rule."""
+    cs = P["corners"]["slip"]
+    blk = rec.get("corners") or {}
+    c = next((c for c in blk.get("candidates") or [] if c.get("type_key") == leg.get("type_key")), None)
+    if ev is None or c is None or not blk.get("eligible") or not c.get("side", "").startswith("Over "):
+        return True
+    b = c["book_as"]
+    m = MS.market_book(ev).get((b["market_name"], b["specifier"])) or {}
+    o, ou = m.get(b["selection_desc"]), m.get("Under " + b["selection_desc"][len("Over "):])
+    if not o or not ou or abs(o - leg["odds"]) > TOL or abs(b["odds"] - o) > TOL or abs(c["odds"] - o) > TOL:
+        return True
+    fair = _devig([o, ou], 0, devig)
+    if abs(fair - c["fair"]) > TOL or abs(fair - leg["fair"]) > TOL:
+        return True
+    if any(abs(leg[k] - c[k]) > TOL for k in ("p", "p_vote")) or abs(leg["g"] - (c["p_vote"] - fair)) > TOL:
+        return True
+    green = [k for k, v in c["per_group"].items() if v["p_vote"] >= fair + _FL["green_margin"]]
+    opp = [k for k, v in c["per_group"].items() if v["p_vote"] <= fair - _FL["oppose_margin"]]
+    g = c["p_vote"] - fair
+    return not (sorted(green) == sorted(c["green_groups"]) and sorted(opp) == sorted(c["opposing_groups"])
+                and len(green) >= cs["min_green_groups"] and len(opp) <= cs["max_opposing"]
+                and cs["odds_min"] <= o <= _G["odds_max"] and g >= cs["g_min"] and abs(g) <= _G["veto_abs_gap"])
+
+
+def _trim_eleven(result: dict, by_id: dict, DS, ev_by_id: dict | None = None) -> list[dict]:
     """§18.1: LEG trace, one leg per fixture, <= slips.max_legs, <= max_same_market_per_slip per cap
-    type except the exempt slips / markets (``directive_slips.type_cap_exempt``)."""
+    type except the exempt slips / markets (``directive_slips.type_cap_exempt``). §20.11: CORNERS
+    legs are traced by ``_corner_leg_fails``."""
     out = []
+    devig = (result.get("method") or {}).get("devig") or P["devig"]["method"]
     for name, legs in result["slips"].items():
         kept, n_type, seen = [], {}, set()
         for leg in legs:
             rec = by_id.get(leg["eventId"])
-            if rec is None or _leg_fails(name, leg, rec, DS):
+            if name == "CORNERS":
+                bad = rec is None or _corner_leg_fails(leg, rec, (ev_by_id or {}).get(leg["eventId"]), devig)
+            else:
+                bad = rec is None or _leg_fails(name, leg, rec, DS)
+            if bad:
                 out.append(dict(slip=name, eventId=leg["eventId"], check="LEG"))
                 continue
             ct = _leg_cap_type(leg, rec)
@@ -378,7 +411,7 @@ def audit_method(result: dict, events: list[dict], profile: str = "normative") -
     from . import directive_slips as DS                 # noqa: PLC0415 - avoid an import cycle at load
     eleven = set(result["slips"]) == set(DS.KINDS)
     by_id = {r["eventId"]: r for r in result["records"] if r["pick"] or eleven}
-    trims = _trim_slips(result, by_id, profile)
+    trims = _trim_slips(result, by_id, profile, ev_by_id)
     if eleven:                                           # §18.4 meta + memberships follow the audited slips
         result["slips_meta"] = DS.slips_meta(result["slips"])
         DS.stamp_memberships(result)

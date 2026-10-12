@@ -63,9 +63,10 @@ def _ko_min(rec):
 
 # ── versions / params / reference ────────────────────────────────────────────
 def test_version_and_params():
-    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-12.2"
-    assert DS.KINDS == ("ELITE", "GOALS_RICH", "OVER15", "AH", "INSURANCE", "MORNING", "EVENING", "LONGSHOTS",
-                        "RANDOM", "GOALS_FAV", "DC12")
+    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-12.3"     # §18 kept under §20
+    assert DS.ELEVEN_KINDS == ("ELITE", "GOALS_RICH", "OVER15", "AH", "INSURANCE", "MORNING", "EVENING", "LONGSHOTS",
+                               "RANDOM", "GOALS_FAV", "DC12")
+    assert DS.KINDS == DS.ELEVEN_KINDS + ("CORNERS",)
     assert SL["max_legs"] == CAPS["max_picks"] == 39 and SL["low_odds_floor"] == 1.01
     ref = METHOD_PARAMS["reference_profile"]
     for k in ("eleven_slips", "dc12", "identity_votes", "strength_gap", "odds_floor_goalrich_over",
@@ -128,7 +129,8 @@ def _legs(res, kind):
 def test_every_slip_shared_rules(run, early_run):
     for res in (run, early_run):
         for kind, legs in res["slips"].items():
-            _check_shared(res, kind, legs)
+            if kind in DS.ELEVEN_KINDS:            # CORNERS legs trace to record.corners (test_method_amendments_20.py)
+                _check_shared(res, kind, legs)
 
 
 def test_elite(run):
@@ -212,7 +214,7 @@ def test_slips_are_complete_and_ranked(run, early_run):
     """Each slip holds, in rank order, the best qualifying candidate of every qualifying fixture (unless
     the 39 limit or the type cap stops it)."""
     for res in (run, early_run):
-        for kind in DS.KINDS:
+        for kind in DS.ELEVEN_KINDS:                                   # CORNERS: test_method_amendments_20.py
             want = DS.build_slip(kind, res["records"], DATE)
             assert [(x["eventId"], x["type_key"]) for x in res["slips"][kind]] == \
                    [(x["eventId"], x["type_key"]) for x in want]
