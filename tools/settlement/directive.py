@@ -176,10 +176,44 @@ def _n_green_groups(cand: dict, green: list) -> int:
     return len(green)
 
 
+def record_candidates(rec: Optional[dict]) -> list[dict]:
+    """Every priced row of a record: the pick, its `candidates`, and the CORNERS candidates, which the
+    engine writes ONLY under `rec["corners"]["candidates"]` (tools/oracle_engine/corners_slip.py)."""
+    if not isinstance(rec, dict):
+        return []
+    corners = rec.get("corners") if isinstance(rec.get("corners"), dict) else {}
+    rows = [rec.get("pick"), *(rec.get("candidates") or []), *(corners.get("candidates") or [])]
+    return [c for c in rows if isinstance(c, dict)]
+
+
+def find_candidate(rec: Optional[dict], type_key: Any) -> Optional[dict]:
+    """The record's pick | candidate | corners candidate whose `type_key` equals `type_key` (first match)."""
+    return next((c for c in record_candidates(rec) if c.get("type_key") == type_key), None)
+
+
+#: market_id prefix -> grader market-type stem. Corner candidates carry no `contract_market_type`;
+#: the grader keys corner counts off `corners_[home_|away_]over_<line with _ for .>`.
+_CORNER_STEMS = {"cor_t_o": "corners_over_", "cor_h_o": "corners_home_over_", "cor_a_o": "corners_away_over_"}
+
+
+def corner_market_type(cand: dict) -> Optional[str]:
+    """`corners_over_8_5` / `corners_home_over_3_5` / `corners_away_over_4_5` for a CORNERS candidate
+    (market_id `cor_t_o85` / `cor_h_o35` / `cor_a_o45`, line in `line`), else None. Only Overs exist."""
+    mid = str(cand.get("market_id") or "")
+    stem = next((v for k, v in _CORNER_STEMS.items() if mid.startswith(k)), None)
+    ln = _num(cand.get("line"))
+    if stem is None or ln is None:
+        return None
+    txt = f"{ln:g}" if ln != int(ln) else f"{int(ln)}.0"       # whole line -> `8_0` (the grader pushes it)
+    return stem + txt.replace(".", "_")
+
+
 def leg_spec(record: dict, cand: dict, tier: Optional[str], method: dict) -> dict:
     """One settleable leg from a record + (its pick | one of its candidates)."""
     ah = cand.get("ah") if isinstance(cand.get("ah"), dict) else None
     gtype, err = grading_type(cand.get("contract_market_type"), cand.get("side"), ah)
+    if not cand.get("contract_market_type") and corner_market_type(cand):
+        gtype, err = corner_market_type(cand), None
     pivot = cand.get("pivot") if isinstance(cand.get("pivot"), dict) else None
     green = list(cand.get("green") or [])
     cal = _cal(record, method)
@@ -273,22 +307,37 @@ def _booked_tickets(booking: Any) -> dict[str, dict]:
     return out
 
 
-def _booked_type_key(leg: dict, rec: Optional[dict]) -> Optional[str]:
-    """The method `type_key` of a booked leg: its own `type_key`, else the record's pick/candidate whose
-    `book_as` equals the leg's `bookAs` (market_name, specifier, selection_desc)."""
-    if leg.get("type_key"):
-        return str(leg["type_key"])
+def _booked_type_key(leg: dict, rec: Optional[dict], prefer: Any = ()) -> Optional[str]:
+    """The method `type_key` of a booked leg. The producer (top39Pipeline `directiveBookingArtifact`)
+    writes `typeKey` (null when unknown); `type_key` is the older spelling. Failing both, the record's
+    pick / candidate / CORNERS candidate whose `book_as` equals the leg's `bookAs` (market_name,
+    specifier, selection_desc); when several rows match, one of the `prefer` type_keys (the method's own
+    slip entries for that event) wins, then the pick, then the first."""
+    for k in ("typeKey", "type_key"):
+        if leg.get(k):
+            return str(leg[k])
     ba = leg.get("bookAs") or leg.get("book_as")
     if not isinstance(ba, dict) or rec is None:
         return None
     want = (ba.get("market_name"), str(ba.get("specifier") or ""), ba.get("selection_desc"))
-    for c in [rec.get("pick"), *(rec.get("candidates") or [])]:
-        b = c.get("book_as") if isinstance(c, dict) else None
+    hits = []
+    for c in record_candidates(rec):
+        b = c.get("book_as")
         if isinstance(b, dict) and (
             b.get("market_name"), str(b.get("specifier") or ""), b.get("selection_desc")
-        ) == want:
-            return c.get("type_key")
-    return None
+        ) == want and c.get("type_key"):
+            hits.append(c)
+    if not hits:
+        return None
+    pref = set(prefer or ())
+    for c in hits:
+        if c["type_key"] in pref:
+            return c["type_key"]
+    pick = rec.get("pick")
+    for c in hits:
+        if c is pick:
+            return c["type_key"]
+    return hits[0]["type_key"]
 
 
 def collect_method_legs(method: dict, booking: Any = None) -> tuple[list[dict], list[dict]]:
@@ -343,7 +392,9 @@ def collect_method_legs(method: dict, booking: Any = None) -> tuple[list[dict], 
             entries = []
             for bl in tk["legs"]:
                 eid = bl.get("eventId")
-                entries.append({"eventId": eid, "type_key": _booked_type_key(bl, records.get(eid)),
+                pref = {e.get("type_key") for e in envelope.get(kind) or []
+                        if isinstance(e, dict) and e.get("eventId") == eid}
+                entries.append({"eventId": eid, "type_key": _booked_type_key(bl, records.get(eid), pref),
                                 "tier": bl.get("tier"), "odds": _num(bl.get("odds"))})
         else:
             entries = envelope.get(kind) or []
@@ -355,10 +406,7 @@ def collect_method_legs(method: dict, booking: Any = None) -> tuple[list[dict], 
             if key not in specs:
                 cand = None
                 if rec is not None:
-                    cand = next(
-                        (c for c in rec.get("candidates") or [] if c.get("type_key") == e.get("type_key")),
-                        None,
-                    )
+                    cand = find_candidate(rec, e.get("type_key"))
                 if cand is not None:
                     s = leg_spec(rec, cand, e.get("tier"), method)
                 else:

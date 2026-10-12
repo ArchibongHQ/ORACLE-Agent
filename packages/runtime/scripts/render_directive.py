@@ -634,6 +634,10 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
         for c in rec.get("candidates") or []:
             if c.get("type_key") == tk:
                 return c
+        # [PR #184 F2] CORNERS candidates live only under rec["corners"]["candidates"].
+        for c in (rec.get("corners") or {}).get("candidates") or []:
+            if isinstance(c, dict) and c.get("type_key") == tk:
+                return c
         return {}
 
     slip_rows = []
