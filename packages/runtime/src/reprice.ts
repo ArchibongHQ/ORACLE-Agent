@@ -60,6 +60,18 @@ export interface RepriceRow {
    *  Goal Bounds, 2nd-half 1X2/DC or "Home Team Or Over X.5" labels (the 15
    *  "fetch-failed" rows of 2026-10-11 were all label-mapper misses, not network). */
   bookAs?: BookAsIntent | null;
+  /** [review F1 — §19.3 / §19.7] Directive rows: the method's VOTE probability
+   *  `p_vote`. With `bookAs` it switches the row's live value test from the EV
+   *  floor to the pick edge gate `p_vote - fair_live >= gates.edge_min`. */
+  pVote?: number | null;
+  /** Kickoff (ISO) - directive rows are dropped inside the booking buffer. */
+  kickoffUtc?: string | null;
+  /** The row's live odds floor (§19.5: 1.10 for a goal-rich Over 1.5 / 0.5);
+   *  absent = `booking.odds_min`. */
+  oddsFloor?: number;
+  /** True when the row carries a stake: §19.3 keeps the EV test for staked
+   *  singles only. */
+  staked?: boolean;
 }
 
 export interface RepriceDrop {
@@ -71,6 +83,9 @@ export interface RepriceDrop {
   evLive: number | null;
   floor: number | null;
   reason: string;
+  /** [review F1] Live vote edge `p_vote - fair_live` and its fair, when measured. */
+  gLive?: number | null;
+  fairLive?: number | null;
 }
 
 export interface RepriceCensus {
@@ -122,6 +137,14 @@ export interface RepriceDeps {
   /** Track EV floor at these odds (value band / banker tolerance). */
   evFloorFor: (track: string | null, odds: number) => number;
   pushAwareEv: (p: number, pushProb: number | null, odds: number) => number;
+  /** [review F1] Contract constants for directive rows (rows with `bookAs`): the
+   *  kickoff buffer, the odds floor + drift rule and the pick edge gate. Absent =
+   *  directive rows only skip the EV floor (unless staked). */
+  directive?: Pick<
+    BookingSafetyParams,
+    "repriceMinRatio" | "oddsMin" | "bookingMinMinutes" | "liveValue"
+  >;
+  now?: () => Date;
 }
 
 export interface RepriceRowOut extends RepriceRow {
@@ -173,6 +196,34 @@ export async function repriceBoardRows(
       out.push({ ...r, liveOdds: scrape, evLive: null, repriceSkipped: true });
       continue;
     }
+    const dirParams = r.bookAs ? deps.directive : undefined;
+    const nowMs = (deps.now ?? (() => new Date()))().getTime();
+    const drop = (
+      reason: string,
+      liveOdds: number | null,
+      extra: Partial<RepriceDrop> = {}
+    ): void => {
+      census.dropped.push({
+        eventId,
+        market: r.market ?? null,
+        marketType: r.marketType ?? null,
+        scrapeOdds: scrape,
+        liveOdds,
+        evLive: null,
+        floor: null,
+        reason,
+        ...extra,
+      });
+    };
+    const tooClose = (ko: number | null): boolean =>
+      !!dirParams && ko != null && ko - nowMs < dirParams.bookingMinMinutes * 60_000;
+    const koMsg = (ko: number): string =>
+      `kickoff in ${((ko - nowMs) / 60_000).toFixed(1)} min (< ${dirParams?.bookingMinMinutes}) at re-price`;
+    const ko0 = kickoffMsOf(null, r.kickoffUtc);
+    if (tooClose(ko0)) {
+      drop(koMsg(ko0 as number), null);
+      continue;
+    }
     let live: unknown = null;
     try {
       const res = await deps.fetchEventData(eventId);
@@ -195,6 +246,11 @@ export async function repriceBoardRows(
       });
       census.kept += 1;
       out.push({ ...r, liveOdds: scrape, evLive: null, repriceFailed: true });
+      continue;
+    }
+    const koLive = kickoffMsOf(live, r.kickoffUtc);
+    if (tooClose(koLive)) {
+      drop(koMsg(koLive as number), null);
       continue;
     }
     const bookAs = r.bookAs ?? null;
@@ -238,13 +294,29 @@ export async function repriceBoardRows(
       continue;
     }
     const liveOdds = resolved.liveOdds;
+    // [review F1] Directive rows: the §10.7 price window (odds floor + drift).
+    if (dirParams && scrape != null) {
+      const w = priceWindowDrop(
+        { odds: scrape, ...(r.oddsFloor !== undefined ? { oddsFloor: r.oddsFloor } : {}) },
+        liveOdds,
+        dirParams
+      );
+      if (w) {
+        drop(`${w.reason}: ${w.detail} at re-price`, liveOdds);
+        continue;
+      }
+    }
     // Supported/lean rows are review tiers at 0% stake: measure their drift
     // but never drop them here. They have no EV floor by construction
     // (negative EV is what DEFINES the lean tier), and the booking step still
     // applies its own per-leg price rule. Dropping them on a floor they can
     // never clear would empty both codes on any normal day.
     const track = String(r.track ?? "").toLowerCase();
-    const floored = track === "value" || track === "banker";
+    // [review F1 — §19.3] A directive row (it carries its exact `book_as`) is NOT
+    // judged on the EV floor: its p is the value probability shrunk toward the
+    // market, so ~every row fails the floor at an unchanged price. The EV test
+    // stays only for a STAKED directive row; legacy rows are unchanged.
+    const floored = (track === "value" || track === "banker") && (!bookAs || r.staked === true);
     let evLive: number | null = null;
     if (p != null && scrape != null) {
       // [Review fix] π comes from the row's explicit pPush when present, else
@@ -283,6 +355,21 @@ export async function repriceBoardRows(
           reason:
             `live EV ${(evLive * 100).toFixed(2)}% below the ${track} floor ` +
             `${(floor * 100).toFixed(2)}% at scrape ${scrape} → live ${liveOdds}`,
+        });
+        continue;
+      }
+    }
+    // [review F1 — §19.7] Directive rows: the pick edge gate on the VOTE
+    // probability at the live fair: p_vote - fair_live >= gates.edge_min. No live
+    // fair (book shape unknown / partial) or no p_vote ⇒ kept (no evidence).
+    const lv = dirParams?.liveValue;
+    if (bookAs && lv) {
+      const v = slipGateVerdict({ pVote: num(r.pVote), gateMin: lv.edgeMin }, live, bookAs, lv);
+      if (v.kind === "gone") {
+        drop(`LIVE_VALUE_GONE: ${v.detail} at re-price`, liveOdds, {
+          evLive,
+          gLive: v.value.edgeLive,
+          fairLive: v.value.fairLive,
         });
         continue;
       }
@@ -438,6 +525,12 @@ function loadSlipRuleConstants(raw: {
       // vote-edge gate (a contract from before CORNERS still loads).
       CORNERS: typeof cornersG === "number" ? cornersG : g,
     },
+    longshotsOddsMin: need(sub("longshots").odds_min, "slips.longshots.odds_min"),
+    goalsFavOddsMaxExclusive: need(
+      sub("goals_fav").odds_max_exclusive,
+      "slips.goals_fav.odds_max_exclusive"
+    ),
+    dc12OddsMinExclusive: need(raw.dc12?.odds_min_exclusive, "dc12.odds_min_exclusive"),
   };
 }
 
@@ -563,9 +656,48 @@ export interface SafetyLeg {
   /** [§18.1/§19.5] Booking odds floor of THIS leg, replacing `booking.odds_min`
    *  (1.01 on OVER15 / GOALS_FAV, 1.10 on goal-rich Over 1.5 / 0.5 legs). */
   oddsFloor?: number;
+  /** [§18.2] The floor is strict: live odds must be ABOVE `oddsFloor` (DC12 > 1.25). */
+  oddsFloorExclusive?: boolean;
+  /** [§18.2] Strict upper bound on the live odds (GOALS_FAV < 1.20). */
+  oddsCeilExclusive?: number;
   /** [§18.1] The leg skips the per-market-type cap (goal markets, OVER15, GOALS_FAV,
    *  DC12); the slip's total limit still applies. */
   typeCapExempt?: boolean;
+  /** The method's `cap_type` (the engine's per-slip cap key). When present the
+   *  safety loop caps on it, exactly as the engine and the slip policy do. */
+  capType?: string;
+}
+
+/** [§10.7 / §18.2] The leg's live-price window: odds floor (the slip's own, else
+ *  `booking.odds_min`; strict for DC12), the slip's upper bound (GOALS_FAV), and
+ *  the drift rule `live >= booking.reprice_min_ratio x stale`. Null = inside. */
+export function priceWindowDrop(
+  leg: Pick<SafetyLeg, "odds" | "oddsFloor" | "oddsFloorExclusive" | "oddsCeilExclusive">,
+  live: number,
+  params: Pick<BookingSafetyParams, "oddsMin" | "repriceMinRatio">
+): { reason: "ODDS_BELOW_MIN" | "ODDS_ABOVE_MAX" | "ODDS_DRIFT"; detail: string } | null {
+  const floor = leg.oddsFloor ?? params.oddsMin;
+  if (leg.oddsFloorExclusive ? !(live > floor) : live < floor) {
+    return {
+      reason: "ODDS_BELOW_MIN",
+      detail: `live ${live} ${leg.oddsFloorExclusive ? "<=" : "<"} odds_min ${floor}`,
+    };
+  }
+  if (typeof leg.oddsCeilExclusive === "number" && !(live < leg.oddsCeilExclusive)) {
+    return {
+      reason: "ODDS_ABOVE_MAX",
+      detail: `live ${live} >= the slip's odds limit ${leg.oddsCeilExclusive} (must be below it)`,
+    };
+  }
+  if (live < params.repriceMinRatio * leg.odds) {
+    return {
+      reason: "ODDS_DRIFT",
+      detail:
+        `live ${live} < ${params.repriceMinRatio} x stale ${leg.odds} ` +
+        `(ratio ${(live / leg.odds).toFixed(3)})`,
+    };
+  }
+  return null;
 }
 
 /** What `mapMarket` returns that the bound-market check needs (a superset of
@@ -606,6 +738,8 @@ export interface SafetyBoundLeg {
   boundOutcomeId?: string;
   /** Live outcome `desc`. */
   boundOutcome?: string;
+  /** The live price the booker bound (booking: `boundOdds`). */
+  boundOdds?: number;
 }
 
 export interface SafetyBookOutcome<R = unknown> {
@@ -620,6 +754,10 @@ export interface SafetyBookOutcome<R = unknown> {
 export type SafetyDropReason =
   | "ODDS_DRIFT"
   | "ODDS_BELOW_MIN"
+  /** [§18.2] Live odds at or above the slip's upper bound (GOALS_FAV < 1.20). */
+  | "ODDS_ABOVE_MAX"
+  /** The safety loop's per-type cap / slip limit trimmed the leg (not blacklisted). */
+  | "SLIP_CAP"
   | "KICKOFF_TOO_CLOSE"
   | "NOT_OFFERED"
   /** The leg's exact `book_as` outcome is not on the live book. */
@@ -638,7 +776,9 @@ export type SafetyDropReason =
 
 export interface SafetyDrop {
   round: number;
-  stage: "reprice" | "booked";
+  /** "cap" = trimmed by the per-type cap / slip limit (the leg is not bad, only
+   *  outside the slip: it is not blacklisted). */
+  stage: "reprice" | "booked" | "cap";
   fixture: string;
   eventId: string | null;
   market: string;
@@ -1228,6 +1368,79 @@ export function slipGateVerdict(
 }
 
 type FetchResult = { data: unknown | null; reason: string | null };
+
+/** [review F5] ONE live-book cache shared by the board re-price and every slip's
+ *  booking safety (and the booker), so an outage costs each event's retries ONCE
+ *  per run instead of once per slip, plus a wall-clock budget on the time spent
+ *  fetching.
+ *   - A failed fetch (after the fetcher's own retries) is remembered for the run:
+ *     no later caller re-spends the backoff on it.
+ *   - A successful fetch is reused for `LIVE_CACHE_SUCCESS_TTL_MS` (2 min): the
+ *     twelve slips share each event's book instead of re-fetching it per slip,
+ *     while a later booking step still sees a fresh price.
+ *   - Once the time spent inside fetches reaches the budget
+ *     (`ORACLE_REPRICE_BUDGET_MS`, default 600000 = 10 min) no new fetch starts:
+ *     the caller gets `reprice_budget_exhausted` and applies its own fetch-failure
+ *     policy (booking safety: LIVE_UNVERIFIED - kept only with a comfortable
+ *     stale margin; board re-price: row kept and flagged). */
+export interface LiveFetchCache {
+  fetch: (eventId: string) => Promise<FetchResult>;
+  /** Milliseconds spent inside real fetches so far. */
+  spentMs: () => number;
+  budgetMs: number;
+}
+
+export const LIVE_CACHE_SUCCESS_TTL_MS = 120_000;
+export const REPRICE_BUDGET_DEFAULT_MS = 600_000;
+export const REPRICE_BUDGET_EXHAUSTED = "reprice_budget_exhausted";
+
+/** `ORACLE_REPRICE_BUDGET_MS` (a positive number of ms), else the 10-min default. */
+export function resolveRepriceBudgetMs(raw?: string): number {
+  const v = Number((raw ?? process.env.ORACLE_REPRICE_BUDGET_MS ?? "").trim());
+  return Number.isFinite(v) && v > 0 ? v : REPRICE_BUDGET_DEFAULT_MS;
+}
+
+export function createLiveFetchCache(
+  fetchEventData: (eventId: string) => Promise<FetchResult>,
+  opts: { budgetMs?: number; clock?: () => number; successTtlMs?: number } = {}
+): LiveFetchCache {
+  const clock = opts.clock ?? (() => Date.now());
+  const budgetMs = opts.budgetMs ?? resolveRepriceBudgetMs();
+  const ttl = opts.successTtlMs ?? LIVE_CACHE_SUCCESS_TTL_MS;
+  const failed = new Map<string, FetchResult>();
+  const ok = new Map<string, { at: number; res: FetchResult }>();
+  const inflight = new Map<string, Promise<FetchResult>>();
+  let spent = 0;
+  const fetch = (eventId: string): Promise<FetchResult> => {
+    const f = failed.get(eventId);
+    if (f) return Promise.resolve(f);
+    const hit = ok.get(eventId);
+    if (hit && clock() - hit.at < ttl) return Promise.resolve(hit.res);
+    const pending = inflight.get(eventId);
+    if (pending) return pending;
+    if (spent >= budgetMs) {
+      return Promise.resolve({ data: null, reason: REPRICE_BUDGET_EXHAUSTED });
+    }
+    const p = (async (): Promise<FetchResult> => {
+      const t0 = clock();
+      let res: FetchResult;
+      try {
+        res = await fetchEventData(eventId);
+      } catch (err) {
+        res = { data: null, reason: err instanceof Error ? err.message : "fetch_threw" };
+      }
+      spent += Math.max(0, clock() - t0);
+      if (res.data) ok.set(eventId, { at: clock(), res });
+      else failed.set(eventId, res);
+      inflight.delete(eventId);
+      return res;
+    })();
+    inflight.set(eventId, p);
+    return p;
+  };
+  return { fetch, spentMs: () => spent, budgetMs };
+}
+
 type LegCheck =
   | { ok: true; liveOdds: number | null; unverified?: LiveUnverified }
   | { ok: false; drop: Omit<SafetyDrop, "round" | "stage"> };
@@ -1425,31 +1638,8 @@ async function checkLegLive<L extends SafetyLeg>(
     };
   }
   const live = res.liveOdds;
-  const oddsFloor = leg.oddsFloor ?? params.oddsMin;
-  if (live < oddsFloor) {
-    return {
-      ok: false,
-      drop: {
-        ...base,
-        reason: "ODDS_BELOW_MIN",
-        liveOdds: live,
-        detail: `live ${live} < odds_min ${oddsFloor}`,
-      },
-    };
-  }
-  if (live < params.repriceMinRatio * leg.odds) {
-    return {
-      ok: false,
-      drop: {
-        ...base,
-        reason: "ODDS_DRIFT",
-        liveOdds: live,
-        detail:
-          `live ${live} < ${params.repriceMinRatio} x stale ${leg.odds} ` +
-          `(ratio ${(live / leg.odds).toFixed(3)})`,
-      },
-    };
-  }
+  const win = priceWindowDrop(leg, live, params);
+  if (win) return { ok: false, drop: { ...base, ...win, liveOdds: live } };
   // [§16.11] Live value re-check (directive legs only: they carry `bookAs`).
   if (bookAs && params.liveValue) {
     const v =
@@ -1497,34 +1687,7 @@ export async function bookSlipWithSafety<L extends SafetyLeg, R>(
 ): Promise<SlipSafetyResult<L, R>> {
   const now = deps.now ?? (() => new Date());
   const log = deps.log ?? ((line: string) => process.stderr.write(`${line}\n`));
-  // Cap-exempt legs (§18.1: goal markets, OVER15, GOALS_FAV, DC12) skip the
-  // per-type count but still count toward the slip's total limit.
-  const capLegs = (ls: readonly L[]): L[] => {
-    const capped = new Set(
-      applyMarketTypeCap(
-        ls.filter((l) => !l.typeCapExempt),
-        (l) => l.marketType ?? l.market,
-        params.maxSameMarketPerSlip
-      )
-    );
-    const out: L[] = [];
-    for (const l of ls) {
-      if (out.length >= params.maxPicks) break;
-      if (l.typeCapExempt || capped.has(l)) out.push(l);
-    }
-    return out;
-  };
   const drops: SafetyDrop[] = [];
-  const blacklist = new Set<string>();
-  const liveKickoff = new Map<string, number>();
-  let legs = capLegs(initialLegs);
-  let rounds = 0;
-  // Legs of the CURRENT round kept with no live price; reset every round.
-  let unverified: LiveUnverified[] = [];
-  // Fetch failures already retried to exhaustion: later rounds reuse them rather
-  // than re-spending the whole backoff on an event that just failed.
-  const failedFetch = new Map<string, FetchResult>();
-
   const record = (d: SafetyDrop): void => {
     drops.push(d);
     log(
@@ -1533,13 +1696,68 @@ export async function bookSlipWithSafety<L extends SafetyLeg, R>(
         `(round ${d.round}, ${d.stage})`
     );
   };
-  const dropAndRefill = (found: SafetyDrop[]): void => {
+  // Cap-exempt legs (§18.1: goal markets, OVER15, GOALS_FAV, DC12) skip the
+  // per-type count but still count toward the slip's total limit. [review F8]
+  // The per-type key is the method's `cap_type` when the leg carries one (the
+  // same key the engine and the slip policy cap on), else the legacy
+  // `marketCapKey` (every AH rung = one type). A trimmed leg is recorded once
+  // (SLIP_CAP, stage "cap") - never trimmed silently - and is not blacklisted.
+  const capRecorded = new Set<string>();
+  const capLegs = (ls: readonly L[], round: number): L[] => {
+    const perType = new Map<string, number>();
+    const out: L[] = [];
+    for (const l of ls) {
+      let why: string | null = null;
+      if (out.length >= params.maxPicks) {
+        why = `over the slip limit caps.max_picks (${params.maxPicks})`;
+      } else if (!l.typeCapExempt) {
+        const key = l.capType ? `cap_type:${l.capType}` : marketCapKey(l.marketType ?? l.market);
+        const n = perType.get(key) ?? 0;
+        if (n >= params.maxSameMarketPerSlip) {
+          why = `${l.capType ? `cap_type ${l.capType}` : `market type ${key}`} already holds ${params.maxSameMarketPerSlip} legs`;
+        } else {
+          perType.set(key, n + 1);
+        }
+      }
+      if (why === null) {
+        out.push(l);
+        continue;
+      }
+      const id = `${l.eventId ?? l.fixture}|${l.market}`;
+      if (capRecorded.has(id)) continue;
+      capRecorded.add(id);
+      record({
+        round,
+        stage: "cap",
+        fixture: l.fixture,
+        eventId: l.eventId ?? null,
+        market: l.market,
+        marketType: l.marketType ?? null,
+        reason: "SLIP_CAP",
+        staleOdds: Number.isFinite(l.odds) ? l.odds : null,
+        liveOdds: null,
+        detail: why,
+      });
+    }
+    return out;
+  };
+  const blacklist = new Set<string>();
+  const liveKickoff = new Map<string, number>();
+  let legs = capLegs(initialLegs, 1);
+  let rounds = 0;
+  // Legs of the CURRENT round kept with no live price; reset every round.
+  let unverified: LiveUnverified[] = [];
+  // Fetch failures already retried to exhaustion: later rounds reuse them rather
+  // than re-spending the whole backoff on an event that just failed.
+  const failedFetch = new Map<string, FetchResult>();
+
+  const dropAndRefill = (found: SafetyDrop[], round: number): void => {
     for (const d of found) {
       record(d);
       if (d.eventId) blacklist.add(d.eventId);
       blacklist.add(d.fixture);
     }
-    legs = capLegs(deps.rebuild(blacklist));
+    legs = capLegs(deps.rebuild(blacklist), round + 1);
   };
 
   for (let round = 1; round <= params.maxRounds; round++) {
@@ -1570,7 +1788,7 @@ export async function bookSlipWithSafety<L extends SafetyLeg, R>(
       if (!res.data) failedFetch.set(id, res);
     }
     if (priceDrops.length > 0) {
-      dropAndRefill(priceDrops);
+      dropAndRefill(priceDrops, round);
       if (round === params.maxRounds)
         return { legs, unverified, outcome: null, drops, rounds, exhausted: true };
       continue;
@@ -1591,7 +1809,12 @@ export async function bookSlipWithSafety<L extends SafetyLeg, R>(
     const bookedDrops: SafetyDrop[] = [];
     const flagged = new Set<L>();
     const answered = new Set<L>();
-    const flag = (leg: L, reason: SafetyDropReason, detail: string): void => {
+    const flag = (
+      leg: L,
+      reason: SafetyDropReason,
+      detail: string,
+      liveOdds: number | null = null
+    ): void => {
       flagged.add(leg);
       bookedDrops.push({
         round,
@@ -1602,7 +1825,7 @@ export async function bookSlipWithSafety<L extends SafetyLeg, R>(
         marketType: leg.marketType ?? null,
         reason,
         staleOdds: Number.isFinite(leg.odds) ? leg.odds : null,
-        liveOdds: null,
+        liveOdds,
         detail,
       });
     };
@@ -1614,7 +1837,18 @@ export async function bookSlipWithSafety<L extends SafetyLeg, R>(
       const why = leg.bookAs
         ? bookAsBindMismatch(bl, leg.bookAs)
         : boundMarketMismatch(bl, deps.mapMarket(leg.market, null));
-      if (why) flag(leg, "WRONG MARKET BOUND", why);
+      if (why) {
+        flag(leg, "WRONG MARKET BOUND", why);
+        continue;
+      }
+      // [review F4] The identity is right; now the PRICE it was booked at: the
+      // slip's odds window and the drift rule against the stale price, exactly
+      // as at re-price (the book can move between the re-price and the bind).
+      const bo = bl.boundOdds;
+      if (typeof bo === "number" && Number.isFinite(bo)) {
+        const w = priceWindowDrop(leg, bo, params);
+        if (w) flag(leg, w.reason, `booked price: ${w.detail}`, bo);
+      }
     }
     for (const u of out.unmatched) {
       const leg = legFor(u);
@@ -1643,7 +1877,7 @@ export async function bookSlipWithSafety<L extends SafetyLeg, R>(
     }
     if (bookedDrops.length === 0)
       return { legs, unverified, outcome: out, drops, rounds, exhausted: false };
-    dropAndRefill(bookedDrops);
+    dropAndRefill(bookedDrops, round);
     if (round === params.maxRounds)
       return { legs, unverified, outcome: null, drops, rounds, exhausted: true };
   }

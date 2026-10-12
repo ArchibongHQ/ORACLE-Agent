@@ -481,7 +481,11 @@ describe("bookSlipWithSafety — refill", () => {
     const ids = h.booked[0]?.map((l) => l.eventId);
     expect(ids).toEqual(["sr:match:2", "sr:match:3", "sr:match:9"]);
     expect(h.booked[0]?.filter((l) => l.marketType === "over25")).toHaveLength(2);
-    expect(res.drops).toHaveLength(1);
+    // [review F8] the trimmed leg 4 is recorded (SLIP_CAP, stage "cap"), never silent
+    expect(res.drops.map((d) => [d.eventId, d.reason, d.stage])).toEqual([
+      ["sr:match:1", "ODDS_BELOW_MIN", "reprice"],
+      ["sr:match:4", "SLIP_CAP", "cap"],
+    ]);
   });
 
   it("re-applies the slip limit (caps.max_picks) to the refilled slip", async () => {

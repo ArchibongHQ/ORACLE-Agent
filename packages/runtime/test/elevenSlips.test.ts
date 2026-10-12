@@ -181,28 +181,43 @@ function candidate(s: CandSpec): Json {
           fair_draw: 0.2,
         },
       };
+    // [review F2] The REAL §20.10 corner candidate shape (method_2026-10-12.json,
+    // record sr:match:67126802): no contract_market_type / tier / push / green;
+    // cat = the SportyBet market name, type_key = name + " Over L". These live
+    // ONLY under `record.corners.candidates` (see `elevenMethod`).
     case "corners_total":
+    case "corners_home": {
+      const [name, subject, line, id] =
+        s.kind === "corners_total"
+          ? ["Corners - Over/Under", "T", 6.5, "cor_t_o65"]
+          : ["Home Team Total Corners", "H", 3.5, "cor_h_o35"];
       return {
-        ...base,
-        type_key: "Total Corners Over 6.5",
-        cat: "Corners",
-        side: "Over 6.5",
-        market_id: "corners_o65",
-        cap_type: "Corners|total=6.5",
-        contract_market_type: "corners_over_6_5",
-        book_as: book("Corners - Over/Under", "total=6.5", "Over 6.5", "Under 6.5"),
+        market_id: id,
+        cat: name,
+        side: `Over ${line}`,
+        subject,
+        line,
+        type_key: `${name} Over ${line}`,
+        cap_type: `${name}|total=${line}`,
+        market_name: name,
+        specifier: `total=${line}`,
+        selection_desc: `Over ${line}`,
+        book_as: book(name, `total=${line}`, `Over ${line}`, `Under ${line}`),
+        odds: s.odds,
+        fair: s.fair,
+        fair_prop: s.fair,
+        p_raw: s.pVote,
+        p_vote: s.pVote,
+        p: s.pVote - 0.01,
+        g: +(s.pVote - s.fair).toFixed(6),
+        ev: +((s.pVote - 0.01) * s.odds - 1).toFixed(6),
+        green_groups: ["Recent5", "SeasonTable"],
+        opposing_groups: [],
+        group_share: 1,
+        why_not: null,
+        qualifies: true,
       };
-    case "corners_home":
-      return {
-        ...base,
-        type_key: "Home Team Total Corners Over 3.5",
-        cat: "Corners",
-        side: "Over 3.5",
-        market_id: "corners_home_o35",
-        cap_type: "Corners|home|total=3.5",
-        contract_market_type: "corners_home_over_3_5",
-        book_as: book("Home Team Total Corners", "total=3.5", "Over 3.5", "Under 3.5"),
-      };
+    }
     case "ah":
       return {
         ...base,
@@ -236,10 +251,16 @@ function elevenMethod(
         kickoff_utc: s.ko ?? KO,
         labels: { goal_rich: !!s.goalRich, senior: true },
         status: "PICK",
-        pick: c,
+        pick: null,
         candidates: [] as Json[],
+        corners: { eligible: true, reason: null, candidates: [] as Json[] },
       } as Json);
-    if (!rec.candidates.some((x: Json) => x.type_key === c.type_key)) rec.candidates.push(c);
+    // [§20.10] corner candidates are written ONLY under `corners.candidates`;
+    // a corners-only record has no pick (the real 10-12 shape).
+    const isCorner = s.kind === "corners_total" || s.kind === "corners_home";
+    const list: Json[] = isCorner ? rec.corners.candidates : rec.candidates;
+    if (!isCorner && !rec.pick) rec.pick = c;
+    if (!list.some((x: Json) => x.type_key === c.type_key)) list.push(c);
     recs.set(s.n, rec);
     for (const k of s.slip) {
       slips[k]?.push({
@@ -311,7 +332,9 @@ function liveEvent(
   const rec = (method.records as Json[]).find((r) => r.eventId === eventId);
   if (!rec) return null;
   const markets = new Map<string, Json>();
-  for (const c of [rec.pick, ...rec.candidates]) {
+  for (const c of [rec.pick, ...rec.candidates, ...(rec.corners?.candidates ?? [])].filter(
+    Boolean
+  )) {
     const b = c.book_as as Json;
     const key = `${b.market_name}|${b.specifier}`;
     const m = markets.get(key) ?? {
@@ -488,7 +511,7 @@ describe("§18.1 / §18.3 / §19.5 per-leg booking rules", () => {
   });
 
   it("CORNERS keeps booking.odds_min (1.25): no low-odds floor, no goal-rich Over floor", () => {
-    const leg = { marketType: "corners_over_6_5", marketId: "corners_o65", goalRich: true };
+    const leg = { marketType: null, marketId: "cor_t_o65", goalRich: true }; // real corner leg
     const r = legBookingRules("CORNERS", leg, k as never);
     expect(r.oddsFloor).toBeUndefined();
     expect(r.gateMin).toBe(0.03);
@@ -547,8 +570,8 @@ describe("§18.1 / §18.3 / §19.5 per-leg booking rules", () => {
     expect(isTypeCapExempt("AH", { marketType: "ah_home_minus05" })).toBe(true); // slips.ah.uncapped
     expect(isTypeCapExempt("EVENING", { marketType: "ah_home_minus05" })).toBe(false);
     expect(isTypeCapExempt("GOALS_FAV", { marketType: "match_result" })).toBe(true);
-    expect(isTypeCapExempt("CORNERS", { marketType: "corners_over_6_5" })).toBe(true); // fills to 39
-    expect(isTypeCapExempt("EVENING", { marketType: "corners_over_6_5" })).toBe(false);
+    expect(isTypeCapExempt("CORNERS", { marketType: null, marketId: "cor_t_o65" })).toBe(true); // fills to 39
+    expect(isTypeCapExempt("EVENING", { marketType: null, marketId: "cor_t_o65" })).toBe(false);
     expect(isTypeCapExempt("EVENING", { marketType: "over25" })).toBe(true);
     expect(isTypeCapExempt("EVENING", { marketType: "match_result" })).toBe(false);
     expect(isTypeCapExempt("FULL", { marketType: "dc_12" })).toBe(false); // legacy slips: unchanged

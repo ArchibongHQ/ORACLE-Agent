@@ -338,7 +338,18 @@ export function bindPick(eventData: SportyBetEventData, pick: BookablePick): Bin
 /** Book all picks as a single accumulator on SportyBet (anonymous, no-stake).
  *  Uses the SportyBet REST API directly — no Playwright needed.
  *  Never throws — returns error in-band so it never blocks report delivery. */
-export async function bookAccumulator(picks: BookablePick[]): Promise<BookingResult> {
+export async function bookAccumulator(
+  picks: BookablePick[],
+  opts: {
+    /** [2026-10-12 review F5] The event fetcher to use (default `fetchEventData`).
+     *  The runtime passes its run-wide live-book cache, so an event whose fetch
+     *  already failed is not retried (and backed off) again for every slip. */
+    fetchEventData?: (
+      eventId: string
+    ) => Promise<{ data: SportyBetEventData | null; reason: string | null }>;
+  } = {}
+): Promise<BookingResult> {
+  const fetchEvent = opts.fetchEventData ?? ((id: string) => fetchEventData(id));
   const bookedAt = new Date().toISOString();
   const empty: BookingResult = {
     code: null,
@@ -373,7 +384,7 @@ export async function bookAccumulator(picks: BookablePick[]): Promise<BookingRes
     // [2026-09-19 — resilience] `fetchEventData` now retries a transport-level
     // failure once and reports the TRUE cause, so a network blip no longer
     // silently costs the whole booking code (see its doc comment).
-    const fetched = await fetchEventData(pick.eventId);
+    const fetched = await fetchEvent(pick.eventId);
     if (!fetched.data) {
       process.stderr.write(
         `[booking] could not fetch event data for ${pick.home} vs ${pick.away} (${pick.eventId}) [${fetched.reason ?? "unknown"}]\n`

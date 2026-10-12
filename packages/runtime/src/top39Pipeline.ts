@@ -77,9 +77,12 @@ import {
   applyMarketTypeCap,
   type BookingSafetyParams,
   bookSlipWithSafety,
+  createLiveFetchCache,
   directiveWinOrPushProb,
+  type LiveFetchCache,
   type LiveUnverified,
   loadBookingSafetyParams,
+  type RepriceRow,
   repriceBoardRows,
   resolveRepriceMode,
   type SafetyDrop,
@@ -102,6 +105,7 @@ import {
   buildMethodSlipCodes,
   buildSlipPolicy,
   buildSlipTicketPicks,
+  goalRichOverFloorOf,
   isLongShotKind,
   isPushCapableMarketType,
   legBookingRules,
@@ -112,8 +116,10 @@ import {
   methodSlipsOf,
   pushAwareEvOf,
   pushProbOf,
+  recordCandidatesOf,
   resolveSlipPolicyMode,
   type SlipLeg,
+  type SlipRuleConstants,
   shouldBookSlip,
   slipFairJoint,
   slipKindsOf,
@@ -742,7 +748,12 @@ interface DirectiveBind {
 export type DirectiveLeg = SlipLeg & {
   bookAs: BookAsTriple;
   bind: DirectiveBind;
-} & Partial<Pick<SafetyLeg, "gateMin" | "oddsFloor" | "typeCapExempt">>;
+} & Partial<
+    Pick<
+      SafetyLeg,
+      "gateMin" | "oddsFloor" | "oddsFloorExclusive" | "oddsCeilExclusive" | "typeCapExempt"
+    >
+  >;
 
 /** One booked (or failed) slip, as persisted and as the caption reads it. */
 export interface DirectiveBookedCode {
@@ -806,6 +817,10 @@ export interface DirectiveBookingDeps {
   isBannedEventId: (id: string) => boolean;
   now?: () => Date;
   log?: (line: string) => void;
+  /** [review F5] The run's shared live-book cache (failed fetches, 2-min success
+   *  reuse, fetch-time budget). Absent = one is created for this booking call, so
+   *  the twelve slips still share it. */
+  liveCache?: LiveFetchCache;
 }
 
 /** True when the slate was written by the directive (green-flag-first) method.
@@ -830,7 +845,8 @@ interface MethodCandidateWithBook {
 export function directiveBindIndex(file: MethodFileLike): Map<string, DirectiveBind> {
   const out = new Map<string, DirectiveBind>();
   for (const rec of file.records ?? []) {
-    const cands = [rec.pick, ...(rec.candidates ?? [])] as Array<
+    // [review F2] corner candidates live only under `corners.candidates` (§20.10).
+    const cands = [rec.pick, ...recordCandidatesOf(rec)] as Array<
       MethodCandidateWithBook | null | undefined
     >;
     for (const c of cands) {
@@ -885,6 +901,98 @@ export function verifierDropMap(verify: unknown): Map<string, string> {
   return out;
 }
 
+/** [review F3] `slip|eventId|type_key` -> reason, for every slip leg the verifier
+ *  returned DROP on (`verify.slip_legs[]`, tools/oracle_verify/checks.py). A
+ *  fixture-level DROP (`verify.picks`) removes the fixture from every slip; a
+ *  slip-leg DROP removes that leg from THAT slip only. */
+export function verifierSlipLegDropMap(verify: unknown): Map<string, string> {
+  const out = new Map<string, string>();
+  const legs = (verify as { slip_legs?: unknown } | null)?.slip_legs;
+  if (!Array.isArray(legs)) return out;
+  for (const x of legs as Array<{
+    slip?: unknown;
+    eventId?: unknown;
+    type_key?: unknown;
+    verdict?: unknown;
+    reasons?: unknown;
+  }>) {
+    if (
+      x?.verdict !== "DROP" ||
+      typeof x.slip !== "string" ||
+      typeof x.eventId !== "string" ||
+      typeof x.type_key !== "string"
+    ) {
+      continue;
+    }
+    const why = Array.isArray(x.reasons) ? x.reasons.join("; ") : "";
+    out.set(
+      `${x.slip}|${methodLegKey(x.eventId, x.type_key)}`,
+      `verifier DROP (slip leg)${why ? `: ${why}` : ""}`
+    );
+  }
+  return out;
+}
+
+/** [review F1] Board row -> its method candidate (booking identity + vote
+ *  probability + the leg fields the live checks need). Keyed `eventId|type_key`
+ *  AND `eventId|<board label>`: a full-time total's board label is its side alone
+ *  ("Over 1.5"), not its type_key ("Over/Under Over 1.5"), so a type_key-only join
+ *  missed 6-9 rows a day and sent them down the legacy label path. */
+export function directiveBoardIndex(
+  file: MethodFileLike
+): Map<string, { bind: DirectiveBind; leg: SlipLeg }> {
+  const binds = directiveBindIndex(file);
+  const out = new Map<string, { bind: DirectiveBind; leg: SlipLeg }>();
+  for (const [key, leg] of methodLegIndex(file)) {
+    const bind = binds.get(key);
+    if (!bind || !leg.eventId) continue;
+    out.set(key, { bind, leg });
+    const byLabel = methodLegKey(leg.eventId, leg.market);
+    if (!out.has(byLabel)) out.set(byLabel, { bind, leg });
+  }
+  return out;
+}
+
+/** One board row as the live re-price reads it. `hit` = the row's method
+ *  candidate (directive boards, `directiveBoardIndex`): the row then carries its
+ *  exact `book_as`, its vote probability `p_vote` (from the method file when the
+ *  row lacks it), its kickoff, whether it is staked and its §19.5 odds floor. */
+export function boardRepriceRow(
+  c: { market: string; home: string; away: string },
+  hit: { bind: DirectiveBind; leg: SlipLeg } | undefined,
+  slipRules: SlipRuleConstants | undefined
+): RepriceRow {
+  const cr = c as Record<string, unknown>;
+  const n = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const floor = hit && slipRules ? goalRichOverFloorOf(hit.leg, slipRules) : undefined;
+  return {
+    eventId: (cr.eventId as string | undefined) ?? null,
+    market: c.market,
+    marketType: (cr.marketType as string | undefined) ?? null,
+    home: c.home,
+    away: c.away,
+    odds: (cr.bookOdds as number | undefined) ?? (cr.odds as number | undefined) ?? null,
+    // A directive row's p is conditional on no push (METHOD §4.7); the
+    // re-price reads P(win ∪ push). Legacy rows already ship that.
+    pShip: hit
+      ? directiveWinOrPushProb(n(cr.pShip) ?? n(cr.modelProb), n(cr.pPush))
+      : (n(cr.pShip) ?? n(cr.modelProb)),
+    pPush: n(cr.pPush),
+    evShip: n(cr.evShip),
+    ev: n(cr.ev),
+    track: (cr.track as string | undefined) ?? null,
+    ...(hit
+      ? {
+          bookAs: hit.bind.bookAs,
+          pVote: n(cr.pVote) ?? n(hit.leg.pVote),
+          kickoffUtc: (cr.kickoffUtc as string | undefined) ?? hit.leg.kickoffUtc,
+          staked: (n(cr.stakePct) ?? 0) > 0,
+          ...(floor !== undefined ? { oddsFloor: floor } : {}),
+        }
+      : {}),
+  };
+}
+
 /** Read this run's `method_<date>.json` + `verify_<date>.json` (null when the
  *  method file is missing or unreadable; verify is optional). */
 export function loadDirectiveInputs(
@@ -927,6 +1035,8 @@ export async function bookDirectiveSlips(input: {
   const legIndex = methodLegIndex(method);
   const binds = directiveBindIndex(method);
   const verifierDrops = verifierDropMap(verify);
+  const verifierLegDrops = verifierSlipLegDropMap(verify);
+  const liveCache = deps.liveCache ?? createLiveFetchCache(deps.fetchEventData);
   const tickets: DirectiveTicket[] = [];
   const omissions: string[] = [];
   const safetySlips: NonNullable<Top39PipelineResult["bookingSafety"]>["slips"] = [];
@@ -946,7 +1056,10 @@ export async function bookDirectiveSlips(input: {
       if (exclude.has(e.eventId)) continue;
       const key = methodLegKey(e.eventId, e.type_key ?? "");
       const leg = legIndex.get(key);
-      if (deps.isBannedEventId(e.eventId)) exclude.set(e.eventId, "banned event - never booked");
+      const legDrop = verifierLegDrops.get(`${kind}|${key}`);
+      if (legDrop) exclude.set(e.eventId, legDrop);
+      else if (deps.isBannedEventId(e.eventId))
+        exclude.set(e.eventId, "banned event - never booked");
       else if (blacklist.has(e.eventId) || (leg && blacklist.has(leg.fixture))) {
         exclude.set(e.eventId, "dropped by booking safety");
       } else if (!binds.has(key)) {
@@ -976,6 +1089,10 @@ export async function bookDirectiveSlips(input: {
             ? {
                 typeCapExempt: rules.typeCapExempt,
                 ...(rules.oddsFloor !== undefined ? { oddsFloor: rules.oddsFloor } : {}),
+                ...(rules.oddsFloorExclusive ? { oddsFloorExclusive: true } : {}),
+                ...(rules.oddsCeilExclusive !== undefined
+                  ? { oddsCeilExclusive: rules.oddsCeilExclusive }
+                  : {}),
                 ...(rules.gateMin !== undefined ? { gateMin: rules.gateMin } : {}),
               }
             : {}),
@@ -1055,7 +1172,16 @@ export async function bookDirectiveSlips(input: {
         ...p,
         market: (p.eventId && labelByEvent.get(p.eventId)) || p.market,
       });
-      const b = await deps.bookAccumulator(picks);
+      // [review F5] the booker reads the SAME live cache: an event that just
+      // failed is not re-fetched (and re-backed-off) once more per slip.
+      // The cache holds exactly what `deps.fetchEventData` returned (the booker's
+      // own event shape), so the cast only restores the type the cache erased.
+      type BookerFetch = NonNullable<
+        NonNullable<Parameters<BookingModule["bookAccumulator"]>[1]>["fetchEventData"]
+      >;
+      const b = await deps.bookAccumulator(picks, {
+        fetchEventData: liveCache.fetch as BookerFetch,
+      });
       const bookedLegs = b.bookedLegs.map((bl) => ({ ...bl, pick: restore(bl.pick) }));
       return {
         code: b.code,
@@ -1069,7 +1195,7 @@ export async function bookDirectiveSlips(input: {
     const safety = await bookSlipWithSafety(
       first.legs,
       {
-        fetchEventData: deps.fetchEventData,
+        fetchEventData: liveCache.fetch,
         // Every directive leg carries `bookAs`, so the safety loop resolves and
         // verifies that exact outcome and never consults a label mapping.
         mapMarket: (market, selection) => deps.mapMarket(market, selection),
@@ -2198,6 +2324,9 @@ export async function runTop39Pipeline(
   // fetch failures KEEP the row. `off` (ORACLE_REPRICE=off) is byte-identical
   // to the pre-Phase-6 pipeline.
   const repriceMode = resolveRepriceMode();
+  // [review F5] ONE live-book cache for the board re-price AND the slip booking
+  // below (failed fetches remembered, 2-min success reuse, fetch-time budget).
+  let liveCache: LiveFetchCache | null = null;
   let repricedRows = boardRows;
   let repriceCensus = null as null | Awaited<ReturnType<typeof repriceBoardRows>>["census"];
   if (repriceMode === "on" && boardRows.length > 0) {
@@ -2207,39 +2336,30 @@ export async function runTop39Pipeline(
     // type_key). The re-price then resolves that outcome instead of the legacy
     // label mapper, which cannot map team totals / Goal Bounds / 2nd-half 1X2+DC /
     // "Home Team Or Over X.5" (the 15 "fetch-failed" rows of 2026-10-11).
+    // [review F1] The index also carries each row's method leg: p_vote (the pick
+    // edge gate is judged on it, §19.7), goal-rich Over floor (§19.5), and it
+    // joins on the board label too ("Over 1.5" is the row of "Over/Under Over 1.5").
     const repriceBinds = isDirectiveEngineMeta(slate.engineMeta)
       ? (() => {
           const di = loadDirectiveInputs(TMP, date);
-          return di ? directiveBindIndex(di.method) : null;
+          return di ? directiveBoardIndex(di.method) : null;
         })()
       : null;
+    const safetyParams = repriceBinds ? loadBookingSafetyParams() : null;
+    liveCache ??= createLiveFetchCache(booking.fetchEventData);
     const repriced = await repriceBoardRows(
-      boardRows.map((c) => {
-        const cr = c as Record<string, unknown>;
-        const bind = repriceBinds?.get(methodLegKey(String(cr.eventId ?? ""), String(c.market)));
-        const n = (v: unknown): number | null =>
-          typeof v === "number" && Number.isFinite(v) ? v : null;
-        return {
-          eventId: (cr.eventId as string | undefined) ?? null,
-          market: c.market,
-          marketType: (cr.marketType as string | undefined) ?? null,
-          home: c.home,
-          away: c.away,
-          odds: (cr.bookOdds as number | undefined) ?? (cr.odds as number | undefined) ?? null,
-          // A directive row's p is conditional on no push (METHOD §4.7); the
-          // re-price reads P(win ∪ push). Legacy rows already ship that.
-          pShip: bind
-            ? directiveWinOrPushProb(n(cr.pShip) ?? n(cr.modelProb), n(cr.pPush))
-            : (n(cr.pShip) ?? n(cr.modelProb)),
-          pPush: n(cr.pPush),
-          evShip: n(cr.evShip),
-          ev: n(cr.ev),
-          track: (cr.track as string | undefined) ?? null,
-          ...(bind ? { bookAs: bind.bookAs } : {}),
-        };
-      }),
+      boardRows.map((c) =>
+        boardRepriceRow(
+          c,
+          repriceBinds?.get(
+            methodLegKey(String((c as { eventId?: unknown }).eventId ?? ""), String(c.market))
+          ),
+          safetyParams?.slipRules
+        )
+      ),
       {
-        fetchEventData: booking.fetchEventData,
+        fetchEventData: liveCache.fetch,
+        ...(safetyParams ? { directive: safetyParams } : {}),
         resolveLive: (liveData, target) => {
           const res = booking.resolveSelection(
             liveData as Parameters<typeof booking.resolveSelection>[0],
@@ -2762,11 +2882,19 @@ export async function runTop39Pipeline(
           process.stderr.write(`[pipeline] SLIP-BOOK skipped: ${directiveFailure}
 `);
         } else {
+          liveCache ??= createLiveFetchCache(fetchEventData);
           directiveOutcome = await bookDirectiveSlips({
             method: inputs.method,
             verify: inputs.verify,
             params: loadBookingSafetyParams(),
-            deps: { bookAccumulator, fetchEventData, mapMarket, resolveSelection, isBannedEventId },
+            deps: {
+              bookAccumulator,
+              fetchEventData,
+              mapMarket,
+              resolveSelection,
+              isBannedEventId,
+              liveCache,
+            },
           });
           bookingSafety = directiveOutcome.bookingSafety;
           directiveBooked = directiveOutcome.tickets.map((t) => ({

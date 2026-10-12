@@ -509,6 +509,12 @@ export interface SlipRuleConstants {
   goalrichOverFloor: number;
   /** Gate % per slip: the minimum LIVE `p_vote - fair_live` that keeps a leg. */
   gateByKind: Readonly<Record<string, number>>;
+  /** slips.longshots.odds_min (1.60): LONGSHOTS legs need live odds >= this. */
+  longshotsOddsMin: number;
+  /** slips.goals_fav.odds_max_exclusive (1.20): GOALS_FAV legs need live odds < this. */
+  goalsFavOddsMaxExclusive: number;
+  /** dc12.odds_min_exclusive (1.25): DC12 legs need live odds > this (strictly). */
+  dc12OddsMinExclusive: number;
 }
 
 /** Contract market types / engine market ids of the §19.5 goal-rich Over 1.5 and
@@ -549,6 +555,10 @@ export function isTypeCapExempt(
 export interface LegBookingRules {
   /** Booking odds floor for THIS leg (replaces `booking.odds_min`); absent = default. */
   oddsFloor?: number;
+  /** True when the floor is strict (live odds must be ABOVE it: DC12 > 1.25). */
+  oddsFloorExclusive?: boolean;
+  /** Strict upper bound on the live odds (GOALS_FAV < 1.20); absent = none. */
+  oddsCeilExclusive?: number;
   /** The slip's own live gate on `p_vote - fair_live`; absent = legacy EV-gate recheck. */
   gateMin?: number;
   /** True when the leg does not count against `caps.max_same_market_per_slip`. */
@@ -565,20 +575,34 @@ export function legBookingRules(
   const typeCapExempt = isTypeCapExempt(kind, leg);
   if (!isElevenKind(kind)) return { typeCapExempt };
   const gate = k.gateByKind[kind];
+  // [§18.2] the slip's own odds window, re-applied at the live price.
+  const oddsFloor = LOW_FLOOR_KINDS.includes(kind)
+    ? k.lowOddsFloor
+    : kind === "LONGSHOTS"
+      ? k.longshotsOddsMin
+      : kind === "DC12"
+        ? k.dc12OddsMinExclusive
+        : goalRichOverFloorOf(leg, k);
+  return {
+    typeCapExempt,
+    ...(oddsFloor !== undefined ? { oddsFloor } : {}),
+    ...(kind === "DC12" ? { oddsFloorExclusive: true } : {}),
+    ...(kind === "GOALS_FAV" ? { oddsCeilExclusive: k.goalsFavOddsMaxExclusive } : {}),
+    ...(typeof gate === "number" ? { gateMin: gate } : {}),
+  };
+}
+
+/** [§19.5] `gates.odds_min_goalrich_over` (1.10) for a goal-rich Over 1.5 / Over 0.5
+ *  leg (FT total, home, away), else undefined (the default `booking.odds_min`). */
+export function goalRichOverFloorOf(
+  leg: Pick<SlipLeg, "marketType" | "marketId" | "goalRich">,
+  k: Pick<SlipRuleConstants, "goalrichOverFloor">
+): number | undefined {
   const grOver =
     leg.goalRich === true &&
     (GOALRICH_OVER_TYPES.has(String(leg.marketType ?? "")) ||
       GOALRICH_OVER_TYPES.has(String(leg.marketId ?? "")));
-  const oddsFloor = LOW_FLOOR_KINDS.includes(kind)
-    ? k.lowOddsFloor
-    : grOver
-      ? k.goalrichOverFloor
-      : undefined;
-  return {
-    typeCapExempt,
-    ...(oddsFloor !== undefined ? { oddsFloor } : {}),
-    ...(typeof gate === "number" ? { gateMin: gate } : {}),
-  };
+  return grOver ? k.goalrichOverFloor : undefined;
 }
 
 export interface TrimmedLeg {
@@ -662,6 +686,15 @@ export interface MethodRecordLike {
   labels?: { goal_rich?: boolean } | null;
   pick?: MethodCandidateLike | null;
   candidates?: readonly MethodCandidateLike[];
+  /** [§20.10] Corner candidates live ONLY here (never in `candidates`). */
+  corners?: { candidates?: readonly MethodCandidateLike[] | null } | null;
+}
+
+/** [§20.10] The non-pick candidates of a record a slip can reference: the main
+ *  candidates, then the corner candidates (`corners.candidates`). */
+export function recordCandidatesOf(rec: MethodRecordLike): MethodCandidateLike[] {
+  const corners = rec.corners?.candidates;
+  return [...(rec.candidates ?? []), ...(Array.isArray(corners) ? corners : [])];
 }
 /** `method_<date>.json` as far as the slips need it. */
 export interface MethodFileLike {
@@ -728,7 +761,7 @@ export function methodLegIndex(file: MethodFileLike): Map<string, SlipLeg> {
         legOfCandidate(rec, rec.pick, rec.pick.tier, rec.pick.pivot?.from_type_key ?? null)
       );
     }
-    for (const c of rec.candidates ?? []) {
+    for (const c of recordCandidatesOf(rec)) {
       const k = methodLegKey(rec.eventId, c.type_key);
       if (!out.has(k)) out.set(k, legOfCandidate(rec, c, c.tier, null));
     }
