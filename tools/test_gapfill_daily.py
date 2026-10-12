@@ -253,8 +253,10 @@ def test_acquire_daily_aimode_hook_defaults_on_and_off_switch(monkeypatch):
     ad._maybe_fetch_aimode_gaps(quiet=True)
     assert [c[1].rsplit("\\", 1)[-1].rsplit("/", 1)[-1] for c in calls] == [
         "fetch_injuries_aimode.py", "fetch_referee_aimode.py", "remerge_sidecar_gaps.py"]
-    assert all(c[-2:] == ["--max-queries", "15"] for c in calls[:2])
-    assert calls[2][2:] == []
+    inj, ref, rem = calls
+    assert inj[2:5] == ["--max-queries", "15", "--deadline-s"] and "--offline" not in inj
+    assert ref[2:4] == ["--max-queries", "15"] and ref[-1] == "--offline"  # referee never queries live
+    assert rem[2:] == []
     monkeypatch.setattr(ad.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError("boom")))
     ad._maybe_fetch_aimode_gaps(quiet=True)  # must not raise
 
@@ -282,3 +284,79 @@ def test_gapfill_remerge_step_counts_filled_sidecar_rows(root):
     _write(root / "tools" / "remerge_sidecar_gaps.py", fill)
     r = gd.run_step("sidecar-remerge", "remerge_sidecar_gaps.py", [], False, {})
     assert r["status"] == "ok" and r["rows_total"] == 1 and r["rows_added"] == 1
+
+
+def test_acquire_hook_one_shared_budget_clamped_to_15_and_passes_date(monkeypatch):
+    import acquire_daily as ad
+    calls = []
+    monkeypatch.setattr(ad.subprocess, "run", lambda cmd, **kw: calls.append((cmd, kw)) or type("P", (), {"returncode": 0})())
+    monkeypatch.delenv("ORACLE_ACQUIRE_AIMODE_GAPS", raising=False)
+    monkeypatch.setenv("ORACLE_ACQUIRE_AIMODE_MAX_QUERIES", "100")  # cannot raise the hook above 15
+    ad._maybe_fetch_aimode_gaps(quiet=True, date_str="2026-10-13")
+    inj, ref, rem = calls
+    assert inj[0][inj[0].index("--max-queries") + 1] == "15" and "--offline" not in inj[0]
+    assert inj[0][inj[0].index("--date") + 1] == "2026-10-13" and "--deadline-s" in inj[0]
+    assert "--offline" in ref[0] and ref[0][ref[0].index("--date") + 1] == "2026-10-13"
+    # wall-clock: every subprocess is bounded and the three together cannot exceed the 300 s budget
+    assert sum(kw["timeout"] for _, kw in calls) <= ad.AIMODE_HOOK_BUDGET_S <= 300
+    assert all(0 < kw["timeout"] <= 240 for _, kw in calls)
+
+
+def test_acquire_hook_wall_clock_budget_is_enforced(monkeypatch):
+    import acquire_daily as ad
+    clock = {"t": 1000.0}
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append((cmd[1], kw["timeout"]))
+        clock["t"] += kw["timeout"]  # worst case: each script runs until its timeout
+        raise ad.subprocess.TimeoutExpired(cmd, kw["timeout"])
+
+    monkeypatch.setattr(ad.subprocess, "run", fake_run)
+    monkeypatch.setattr(ad.time, "monotonic", lambda: clock["t"])
+    monkeypatch.delenv("ORACLE_ACQUIRE_AIMODE_GAPS", raising=False)
+    ad._maybe_fetch_aimode_gaps(quiet=True)  # a TimeoutExpired must not raise either
+    assert clock["t"] - 1000.0 <= ad.AIMODE_HOOK_BUDGET_S
+    assert len(calls) == 3 and calls[0][1] == 240.0
+    # budget already spent -> later scripts are skipped, not run
+    calls.clear()
+    clock["t"] = 1000.0
+    monkeypatch.setattr(ad, "AIMODE_HOOK_BUDGET_S", 10.0)
+    ad._maybe_fetch_aimode_gaps(quiet=True)
+    assert [c[1] <= 10.0 for c in calls] == [True] * len(calls) and len(calls) == 1
+
+
+FAKE_ARGV_DUMP = """
+    import sys, json
+    from pathlib import Path
+    Path(".tmp/aimode").mkdir(parents=True, exist_ok=True)
+    Path(".tmp/aimode/argv_" + Path(sys.argv[0]).stem + ".json").write_text(json.dumps(sys.argv[1:]))
+    p = Path(".tmp/oracle-store/injuries.json" if "injuries" in sys.argv[0] else ".tmp/oracle-store/referee_assignments.json")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"injuries": [{"home": "A", "away": "B"}], "assignments": [{"home": "A", "away": "B"}]}))
+"""
+
+
+def test_gapfill_referee_step_is_offline_and_only_injuries_spends_the_query_budget(root):
+    _write(root / "tools" / "fetch_injuries_aimode.py", FAKE_ARGV_DUMP)
+    _write(root / "tools" / "fetch_referee_aimode.py", FAKE_ARGV_DUMP)
+    _sidecar(root, ["A", "B"])
+    gd.run_step("injuries-aimode", "fetch_injuries_aimode.py", [], False, {})
+    gd.run_step("referee-aimode", "fetch_referee_aimode.py", [], False, {})
+    inj = json.loads((root / ".tmp" / "aimode" / "argv_fetch_injuries_aimode.json").read_text())
+    ref = json.loads((root / ".tmp" / "aimode" / "argv_fetch_referee_aimode.json").read_text())
+    assert "--offline" not in inj and "--deadline-s" in inj and inj[inj.index("--max-queries") + 1] == "40"
+    assert "--offline" in ref and "--deadline-s" not in ref
+
+
+def test_gapfill_aimode_skips_with_clear_status_when_sidecar_is_another_days_file(root, monkeypatch):
+    p = root / ".tmp" / "fixtures" / "sportybet_today.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"date": "2026-10-11", "events": [{"home": "A", "away": "B"}]}), encoding="utf-8")
+    monkeypatch.setattr(gd, "_CARD_DATE", "2026-10-12")
+    for label, script in (("injuries-aimode", "fetch_injuries_aimode.py"), ("referee-aimode", "fetch_referee_aimode.py")):
+        r = gd.run_step(label, script, [], False, {})
+        assert r["status"].startswith("skipped:sidecar date 2026-10-11 != card date 2026-10-12"), r
+    p.write_text(json.dumps({"date": "2026-10-12", "events": [{"home": "A", "away": "B"}]}), encoding="utf-8")
+    _write(root / "tools" / "fetch_injuries_aimode.py", FAKE_AIMODE_INJ)
+    assert gd.run_step("injuries-aimode", "fetch_injuries_aimode.py", [], False, {})["status"] == "ok"

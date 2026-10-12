@@ -77,7 +77,7 @@ def test_main_offline_merges_found_and_keeps_epl_entries(tmp_path):
         encoding="utf-8")
     out = tmp_path / "aimode"
     rc = fr.main(["--sidecar", str(sidecar), "--fixture-file", str(answers), "--include-started",
-                  "--out-dir", str(out), "--store", str(store)])
+                  "--date", "2026-10-12", "--out-dir", str(out), "--store", str(store)])
     assert rc == 0
     data = json.loads(store.read_text(encoding="utf-8"))
     assert data["source"] == "https://epl"  # top-level provenance untouched
@@ -93,7 +93,7 @@ def test_main_offline_creates_store_with_consumer_shape(tmp_path):
     answers.write_text(json.dumps({"e2": PROSE_WITH_AVERAGES}), encoding="utf-8")
     store = tmp_path / "ra.json"
     assert fr.main(["--sidecar", str(sidecar), "--fixture-file", str(answers), "--include-started",
-                    "--out-dir", str(tmp_path / "aimode"), "--store", str(store)]) == 0
+                    "--date", "2026-10-12", "--out-dir", str(tmp_path / "aimode"), "--store", str(store)]) == 0
     a = json.loads(store.read_text(encoding="utf-8"))["assignments"]
     assert len(a) == 1 and a[0]["home"] == "Real Madrid" and a[0]["away"] == "Getafe"
     assert a[0]["referee"] == "Michael Oliver" and a[0]["source"] == "google_ai_mode"
@@ -107,7 +107,7 @@ def test_shared_raw_cache_means_second_tool_makes_no_queries(tmp_path):
     answers = tmp_path / "answers.json"
     answers.write_text(json.dumps({"e1": LIVE, "e2": LIVE}), encoding="utf-8")
     out = tmp_path / "aimode"
-    common = ["--sidecar", str(sidecar), "--include-started", "--out-dir", str(out)]
+    common = ["--sidecar", str(sidecar), "--include-started", "--date", "2026-10-12", "--out-dir", str(out)]
     assert fi.main([*common, "--fixture-file", str(answers), "--store", str(tmp_path / "i.json")]) == 0
     # offline (no fixture file): can only succeed by reading the shared cache
     assert fr.main([*common, "--offline", "--store", str(tmp_path / "r.json")]) == 0
@@ -121,3 +121,13 @@ def test_labelled_average_line_from_live_answer():
             "(averaging roughly 6 to 6.3 yellow cards across his early-season assignments).")
     p = fr.parse_referee_answer(live)
     assert p["referee"] == "John Brooks" and p["avgYellowCards"] == 6.33
+
+
+def test_stale_sidecar_date_is_a_clear_skip_not_a_silent_zero(tmp_path, capsys):
+    """07:00 gap-fill runs before the day's scrape: the sidecar on disk is yesterday's."""
+    sidecar = _sidecar(tmp_path)  # dated 2026-10-12
+    out, store = tmp_path / "aimode", tmp_path / "ra.json"
+    assert fr.main(["--sidecar", str(sidecar), "--offline", "--date", "2026-10-13",
+                    "--out-dir", str(out), "--store", str(store)]) == 0
+    assert "skipped: sidecar date 2026-10-12 != run date 2026-10-13" in capsys.readouterr().out
+    assert not out.exists() and not store.exists()  # nothing written (no empty detail file clobbering a good one)

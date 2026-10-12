@@ -10,7 +10,14 @@ loaders and lookups (`_load_injuries_table`/`_injuries_for`,
 Rules: fill only. A non-empty existing `liveInjuries` / named `referee` is never
 overwritten; a missing/empty/malformed store file changes nothing; idempotent
 (a second run is a no-op and does not touch the file); atomic write (temp +
-replace); if the sidecar changed on disk while we worked, nothing is written.
+replace) under a unique temp name (pid + random, so two overlapping runs never share
+one); mtime AND size are re-checked immediately before the replace and, if the
+sidecar changed on disk while we worked (a scrape), nothing is written.
+
+A side the AI-Mode store marks `unknown` (home_status/away_status) is written as a
+null side (`"away": null`), never `{"count": 0}`: scrape_fixtures' loader drops the
+status and coerces a null count to 0, so without this "the answer did not say"
+would read as "no injuries" downstream.
 
 CLI: python tools/remerge_sidecar_gaps.py [--sidecar PATH]   (exit 0 always except
 unreadable args; a missing sidecar is a named no-op, never a crash)
@@ -19,6 +26,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import secrets
 import sys
 from pathlib import Path
 from typing import Any, Optional
@@ -45,6 +54,24 @@ def _inj_is_empty(block: Any) -> bool:
     return True
 
 
+def _unknown_sides() -> dict:
+    """{(normalised home, normalised away): {"home"|"away", ...}} for store entries whose
+    side status is 'unknown' (written by fetch_injuries_aimode). Never raises."""
+    try:
+        data = json.loads(sf._INJURIES_PATH.read_text(encoding="utf-8"))
+        entries = data.get("injuries") or []
+        out: dict = {}
+        for e in entries:
+            if not isinstance(e, dict) or not e.get("home") or not e.get("away"):
+                continue
+            sides = {s for s in ("home", "away") if e.get(f"{s}_status") == "unknown"}
+            if sides:
+                out[(sf.normalise(e["home"]), sf.normalise(e["away"]))] = sides
+        return out
+    except Exception:  # noqa: BLE001 - best-effort annotation, a bad store must not crash the job
+        return {}
+
+
 def _safe(loader, default):
     try:
         return loader()
@@ -58,6 +85,7 @@ def remerge_events(
     assignments: dict,
     cards_by_key: dict,
     league_means: dict,
+    unknown_sides: Optional[dict] = None,
 ) -> tuple[list, dict]:
     """Return (events, {"injuries_filled": n, "referee_filled": n}); mutates events in place."""
     inj_n = ref_n = 0
@@ -70,6 +98,9 @@ def remerge_events(
         cur_inj = ev.get("liveInjuries")
         if _inj_is_empty(cur_inj):
             new_inj = sf._injuries_for(injuries_table, home, away)
+            unk = (unknown_sides or {}).get((sf.normalise(home), sf.normalise(away)))
+            if new_inj is not None and unk:
+                new_inj = {**new_inj, **{side: None for side in unk}}
             if new_inj is not None and new_inj != cur_inj and (cur_inj is None or not _inj_is_empty(new_inj)):
                 ev["liveInjuries"] = new_inj
                 inj_n += 1
@@ -87,7 +118,8 @@ def remerge_sidecar(sidecar: Optional[Path] = None) -> dict:
     """Fill the sidecar in place. Returns a stats dict incl. `status`."""
     path = Path(sidecar) if sidecar is not None else sf.SPORTYBET_SIDECAR
     try:
-        mtime0 = path.stat().st_mtime_ns
+        st0 = path.stat()
+        sig0 = (st0.st_mtime_ns, st0.st_size)
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         return {"status": f"skipped:no readable sidecar ({type(exc).__name__})",
@@ -99,15 +131,16 @@ def remerge_sidecar(sidecar: Optional[Path] = None) -> dict:
     inj = _safe(sf._load_injuries_table, {})
     asg = _safe(sf._load_referee_assignments_table, {})
     cards, means = _safe(sf._load_referee_cards_table, ({}, {}))
-    _, stats = remerge_events(events, inj, asg, cards, means)
+    _, stats = remerge_events(events, inj, asg, cards, means, _unknown_sides())
     if not (stats["injuries_filled"] or stats["referee_filled"]):
         return {"status": "ok:no changes", **stats}
 
-    tmp = path.with_suffix(".json.remerge.tmp")
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{secrets.token_hex(4)}.remerge.tmp")
     try:
         tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
         json.loads(tmp.read_text(encoding="utf-8"))  # must stay valid JSON
-        if path.stat().st_mtime_ns != mtime0:  # a scrape rewrote it meanwhile - do not clobber
+        st1 = path.stat()  # last check before the replace: a scrape rewrote it meanwhile -> do not clobber
+        if (st1.st_mtime_ns, st1.st_size) != sig0:
             tmp.unlink(missing_ok=True)
             return {"status": "skipped:sidecar changed during remerge", "injuries_filled": 0, "referee_filled": 0}
         atomic_replace_with_retry(tmp, path)

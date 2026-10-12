@@ -6,7 +6,10 @@ needs a hand-supplied article URL, so every other league had no referee. This
 tool asks Google AI Mode ("udm=50") through Playwright, reusing the page loader,
 the per-fixture-per-day raw-answer cache, the throttling and the captcha stop
 from tools/fetch_injuries_aimode.py (ONE query per fixture serves both tools; if
-the injuries fetcher already ran today, this one makes zero new queries).
+the injuries fetcher already ran today, this one makes zero new queries). The
+orchestrators (gapfill_daily, acquire_daily) ALWAYS run this tool with --offline:
+cached fixtures are not counted against --max-queries, so a second LIVE run would
+double the query cap; the injuries step's budget is the only budget.
 
 Output, in the shape the existing consumer already reads:
   .tmp/oracle-store/referee_assignments.json
@@ -26,7 +29,7 @@ is/will be ...", "officiated by ...") and at least two capitalised name tokens;
 explicitly as yellow cards per match and within a believable range.
 
 Usage:
-    python tools/fetch_referee_aimode.py                       # sidecar's date, 40 queries max
+    python tools/fetch_referee_aimode.py                       # today (UTC), 40 queries max
     python tools/fetch_referee_aimode.py --offline             # cache only, no browser
     python tools/fetch_referee_aimode.py --fixture-file answers.json
 """
@@ -177,6 +180,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--store", default=str(STORE_PATH), help="Consumer file merged into (oracle-store/referee_assignments.json)")
     args = ap.parse_args(argv)
     date, fixtures, cfile, stats = core.prepare(args)
+    if stats.get("skipped"):
+        print(f"[aimode-referee] {date}: {stats['skipped']}")
+        return 0
     rows = build_entries(fixtures, core.load_json(cfile, {}))
     detail = Path(args.out_dir) / f"referee_{date}.json"
     core.write_json_atomic(detail, {"date": date, "source": SOURCE, "generatedAt": core.utc_now_iso(),

@@ -113,3 +113,48 @@ def test_cli_exit_zero_and_prints_status(env, capsys):
     _write_side(env, [{"home": "Alpha FC", "away": "Beta FC", "league": "L"}])
     assert rm.main(["--sidecar", str(env)]) == 0
     assert "ok:updated" in capsys.readouterr().out
+
+
+def test_unknown_side_stays_null_in_the_sidecar_not_zero(env):
+    """The legacy loader drops *_status and coerces null counts to 0; remerge must re-mark the side."""
+    (env.parent / "injuries.json").write_text(json.dumps({"injuries": [
+        {"home": "Alpha FC", "away": "Beta FC", "home_injuries": [{"name": "P1"}], "away_injuries": None,
+         "home_count": 1, "away_count": None, "home_status": "listed", "away_status": "unknown",
+         "source": "google_ai_mode"}]}), encoding="utf-8")
+    _write_side(env, [{"home": "Alpha FC", "away": "Beta FC", "league": "L", "liveInjuries": None}])
+    assert rm.remerge_sidecar(env)["status"] == "ok:updated"
+    li = _read(env)["events"][0]["liveInjuries"]
+    assert li["home"] == {"count": 1, "players": [{"name": "P1"}]} and li["away"] is None
+    before = env.read_bytes()
+    assert rm.remerge_sidecar(env)["status"] == "ok:no changes"  # idempotent with a null side
+    assert env.read_bytes() == before
+
+
+def test_sidecar_changed_right_before_replace_is_not_clobbered(env, monkeypatch):
+    """A scrape rewriting the sidecar between our read and our replace must win."""
+    _write_side(env, [{"home": "Alpha FC", "away": "Beta FC", "league": "L"}])
+    original_replace = rm.atomic_replace_with_retry
+    replaced = []
+    monkeypatch.setattr(rm, "atomic_replace_with_retry", lambda s, d: replaced.append((s, d)) or original_replace(s, d))
+    real_loader = sf._load_referee_assignments_table
+
+    def loader_then_scrape_writes():  # runs after our read, before our write
+        _write_side(env, [{"home": "Alpha FC", "away": "Beta FC", "league": "L", "scraped": "NEW"}])
+        return real_loader()
+
+    monkeypatch.setattr(sf, "_load_referee_assignments_table", loader_then_scrape_writes)
+    r = rm.remerge_sidecar(env)
+    assert r["status"] == "skipped:sidecar changed during remerge" and replaced == []
+    assert _read(env)["events"][0].get("scraped") == "NEW"
+    assert not list(env.parent.glob("*.tmp"))
+
+
+def test_temp_file_name_is_unique_per_run(env, monkeypatch):
+    """Two overlapping runs (acquire hook + 07:00 job) must not share one temp file."""
+    names = []
+    original = rm.atomic_replace_with_retry
+    monkeypatch.setattr(rm, "atomic_replace_with_retry", lambda s, d: names.append(s.name) or original(s, d))
+    for _ in range(2):
+        _write_side(env, [{"home": "Alpha FC", "away": "Beta FC", "league": "L"}])
+        rm.remerge_sidecar(env)
+    assert len(names) == 2 and names[0] != names[1] and all(n.endswith(".remerge.tmp") for n in names)

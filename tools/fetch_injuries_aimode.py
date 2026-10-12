@@ -18,7 +18,10 @@ Output, in the shape the existing consumer already reads:
   (tools/scrape_fixtures.py `_load_injuries_table` -> sidecar `liveInjuries`).
   Entries added here also carry source="google_ai_mode", fetchedAt, evidence
   (raw answer excerpt) and home_status/away_status ("listed"|"none_reported"|
-  "unknown"). Existing entries from another source (API-Football) that list
+  "unknown"). A side whose status is "unknown" is written with count=null and
+  injuries=null (never 0 / []): "the answer did not say" must not read as "no
+  injuries" (the legacy reader coerces null to 0 - tools/remerge_sidecar_gaps.py
+  re-marks such sides null in the sidecar). Existing entries from another source (API-Football) that list
   players are never overwritten; only a fixture with at least one parsed player
   is merged into the store ("unknown"/"none_reported" stays in the detail file
   so a guess never masquerades as "confirmed no injuries").
@@ -31,8 +34,12 @@ Google may show a consent overlay (the answer still renders underneath) or a
 captcha ("unusual traffic"). A captcha aborts the run (rc=3) - it is never
 bypassed.
 
+Run date: --date, else today (UTC). A sidecar whose own date differs (e.g. still
+yesterday's file before the day's scrape) is SKIPPED with a clear status line
+("skipped: sidecar date X != run date Y"); nothing is queried or written.
+
 Usage:
-    python tools/fetch_injuries_aimode.py                       # sidecar's date, 40 queries max
+    python tools/fetch_injuries_aimode.py                       # today (UTC), 40 queries max
     python tools/fetch_injuries_aimode.py --max-queries 5 --sleep-s 8
     python tools/fetch_injuries_aimode.py --offline             # cache only, no browser
     python tools/fetch_injuries_aimode.py --fixture-file answers.json   # canned answers, no browser
@@ -90,6 +97,10 @@ def _warn(msg: str) -> None:
 
 def utc_now_iso() -> str:
     return datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def utc_today() -> str:
+    return datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
 
 
 # -- Fixtures ---------------------------------------------------------------
@@ -504,15 +515,22 @@ def collect_answers(
     max_queries: int = DEFAULT_MAX_QUERIES,
     sleep_s: float = DEFAULT_SLEEP_S,
     sleep: Callable[[float], None] = time.sleep,
+    deadline: Optional[float] = None,
 ) -> dict:
     """Fill the per-day raw-answer cache. Cached fixtures are never re-queried.
 
     `ask=None` (offline) never queries. The cache is rewritten after every
     query so a timeout/kill keeps all progress. Returns run stats; `blocked`
     is True when a captcha page was seen (the run stops, nothing is bypassed).
+    `deadline` (a time.monotonic() value) stops new queries once passed
+    (`stats["deadline"]`), so a time-boxed caller exits cleanly instead of being
+    killed mid-browser. Cached fixtures do NOT count against max_queries, so a
+    second fetcher sharing this cache must run offline (ask=None) or it would get
+    a fresh budget of its own - one shared per-run budget, enforced by the callers.
     """
     cache = load_json(cache_file, {})
-    stats = {"cached": 0, "queried": 0, "empty": 0, "over_cap": 0, "blocked": False, "offline": ask is None}
+    stats = {"cached": 0, "queried": 0, "empty": 0, "over_cap": 0, "blocked": False,
+             "offline": ask is None, "deadline": False}
     empty_streak = 0
     for fx in fixtures:
         eid = fx["eventId"]
@@ -522,6 +540,10 @@ def collect_answers(
         if ask is None:
             continue
         if stats["queried"] >= max_queries:
+            stats["over_cap"] += 1
+            continue
+        if deadline is not None and time.monotonic() >= deadline:
+            stats["deadline"] = True
             stats["over_cap"] += 1
             continue
         if stats["queried"]:
@@ -568,12 +590,15 @@ def build_entries(fixtures: list[dict], cache: dict) -> list[dict]:
         if not c:
             continue
         p = parse_injuries_answer(c.get("answer", ""), fx["home"], fx["away"])
+        # An "unknown" side (the answer said nothing about it) is written as null
+        # count / null list, never 0 / []: 0 would read as "confirmed no injuries".
+        h_unk, a_unk = p["home_status"] == "unknown", p["away_status"] == "unknown"
         rows.append({
             "eventId": fx["eventId"], "home": fx["home"], "away": fx["away"],
             "league": fx["league"], "source": SOURCE, "fetchedAt": c.get("fetchedAt", ""),
             "status": p["status"], "home_status": p["home_status"], "away_status": p["away_status"],
-            "home_injuries": p["home"], "away_injuries": p["away"],
-            "home_count": len(p["home"]), "away_count": len(p["away"]),
+            "home_injuries": None if h_unk else p["home"], "away_injuries": None if a_unk else p["away"],
+            "home_count": None if h_unk else len(p["home"]), "away_count": None if a_unk else len(p["away"]),
             "evidence": evidence_excerpt(c.get("answer", "")),
         })
     return rows
@@ -644,13 +669,15 @@ def seed_cache_from_file(fixtures: list[dict], answers: dict[str, str], date: st
 
 
 def add_common_args(ap: argparse.ArgumentParser) -> None:
-    ap.add_argument("--date", help="Card date YYYY-MM-DD (default: the sidecar's own date)")
+    ap.add_argument("--date", help="Run date YYYY-MM-DD (default: today UTC); a sidecar of another date is skipped")
     ap.add_argument("--sidecar", default=str(SIDECAR_PATH))
     ap.add_argument("--out-dir", default=str(AIMODE_DIR), help="Raw cache + detail files")
     ap.add_argument("--max-queries", type=int, default=DEFAULT_MAX_QUERIES,
                     help=f"Live Google queries per run (default {DEFAULT_MAX_QUERIES})")
     ap.add_argument("--sleep-s", type=float, default=DEFAULT_SLEEP_S, help="Pause between queries (+0-2s jitter)")
     ap.add_argument("--wait-ms", type=int, default=4000)
+    ap.add_argument("--deadline-s", type=float, default=0.0,
+                    help="Stop starting new live queries after this many seconds (0 = no limit)")
     ap.add_argument("--offline", action="store_true", help="Never open a browser; parse the cache only")
     ap.add_argument("--fixture-file", help="JSON {eventId: answer text}; seeds the cache, implies --offline")
     ap.add_argument("--include-started", action="store_true", help="Do not skip fixtures already kicked off")
@@ -660,15 +687,23 @@ def add_common_args(ap: argparse.ArgumentParser) -> None:
 def prepare(args: argparse.Namespace) -> tuple[str, list[dict], Path, dict]:
     """Shared run: resolve date+fixtures, fill the raw cache (live unless offline)."""
     sidecar_date, events = load_sidecar(Path(args.sidecar))
-    date = args.date or sidecar_date or datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
-    now = None if args.include_started else datetime.now(tz=timezone.utc)
-    fixtures = select_fixtures(events, date, now)
+    date = args.date or utc_today()
     out_dir = Path(args.out_dir)
     cfile = cache_path(date, out_dir)
+    if sidecar_date and sidecar_date != date:
+        # e.g. the 07:00 gap-fill runs before the day's scrape: the file on disk is
+        # yesterday's. Say so instead of silently selecting zero fixtures.
+        msg = f"skipped: sidecar date {sidecar_date} != run date {date} (no queries, nothing written)"
+        _warn(msg)
+        return date, [], cfile, {"offline": True, "cached": 0, "queried": 0, "empty": 0, "over_cap": 0,
+                                 "blocked": False, "deadline": False, "skipped": msg}
+    now = None if args.include_started else datetime.now(tz=timezone.utc)
+    fixtures = select_fixtures(events, date, now)
     if args.fixture_file:
         seed_cache_from_file(fixtures, load_fixture_file(Path(args.fixture_file)), date, cfile)
     asker: Optional[LiveAsker] = None
-    stats: dict = {"offline": True, "cached": 0, "queried": 0, "empty": 0, "over_cap": 0, "blocked": False}
+    stats: dict = {"offline": True, "cached": 0, "queried": 0, "empty": 0, "over_cap": 0, "blocked": False,
+                   "deadline": False}
     if not (args.offline or args.fixture_file) and fixtures:
         try:
             asker = LiveAsker(args.wait_ms)
@@ -678,8 +713,9 @@ def prepare(args: argparse.Namespace) -> tuple[str, list[dict], Path, dict]:
             asker = None
             stats["browser_error"] = str(exc)
     try:
+        deadline = time.monotonic() + args.deadline_s if args.deadline_s and args.deadline_s > 0 else None
         run = collect_answers(fixtures, date, cfile, asker.ask if asker else None,
-                              args.max_queries, args.sleep_s)
+                              args.max_queries, args.sleep_s, deadline=deadline)
         stats.update(run)
     finally:
         if asker:
@@ -693,6 +729,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--store", default=str(STORE_PATH), help="Consumer file merged into (oracle-store/injuries.json)")
     args = ap.parse_args(argv)
     date, fixtures, cfile, stats = prepare(args)
+    if stats.get("skipped"):
+        print(f"[aimode-injuries] {date}: {stats['skipped']}")
+        return 0
     rows = build_entries(fixtures, load_json(cfile, {}))
     detail = Path(args.out_dir) / f"injuries_{date}.json"
     write_json_atomic(detail, {"date": date, "source": SOURCE, "generatedAt": utc_now_iso(),

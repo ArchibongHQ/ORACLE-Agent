@@ -180,7 +180,7 @@ def test_main_offline_fixture_file_end_to_end(tmp_path):
     answers.write_text(json.dumps({"e1": CANNED_INLINE, "e2": CANNED_UNKNOWN}), encoding="utf-8")
     out, store = tmp_path / "aimode", tmp_path / "store" / "injuries.json"
     rc = fi.main(["--sidecar", str(sidecar), "--fixture-file", str(answers), "--include-started",
-                  "--out-dir", str(out), "--store", str(store)])
+                  "--date", "2026-10-12", "--out-dir", str(out), "--store", str(store)])
     assert rc == 0
     detail = json.loads((out / "injuries_2026-10-12.json").read_text(encoding="utf-8"))
     by = {e["eventId"]: e for e in detail["entries"]}
@@ -209,3 +209,53 @@ def test_reason_before_status_shape():
         ("Milan van Ewijk", "doubtful", "Hamstring")]
     assert [(x["name"], x["type"], x["reason"]) for x in p["away"]] == [
         ("Anthony Elanga", "doubtful", ""), ("Nico Gonz\u00e1lez", "doubtful", "Concussion")]
+
+
+def test_unknown_side_is_written_null_never_zero(tmp_path):
+    """One side listed, the other not mentioned: the store must not say '0 injuries' for the silent side."""
+    fx = [{"eventId": "e1", "home": "Arsenal", "away": "Chelsea", "league": "Premier League",
+           "kickoff_utc": "", "marketCount": 1}]
+    cache = {"e1": {"answer": "Arsenal\nBukayo Saka \u2013 Out (Knee)\nGabriel Jesus \u2013 Doubtful (Calf)",
+                    "fetchedAt": "t"}}
+    rows = fi.build_entries(fx, cache)
+    r = rows[0]
+    assert r["status"] == "found" and r["home_status"] == "listed" and r["away_status"] == "unknown"
+    assert r["home_count"] == 2 and r["away_count"] is None and r["away_injuries"] is None
+    store = tmp_path / "injuries.json"
+    assert fi.merge_into_store(rows, store) == 1
+    e = json.loads(store.read_text(encoding="utf-8"))["injuries"][0]
+    assert e["away_count"] is None and e["away_injuries"] is None and e["away_status"] == "unknown"
+    assert e["home_count"] == 2
+    # a side the answer explicitly says is clear keeps a real 0
+    cache["e1"]["answer"] = "Arsenal: Bukayo Saka (hamstring, doubtful)\nChelsea: No known injuries or suspensions."
+    r2 = fi.build_entries(fx, cache)[0]
+    assert r2["away_status"] == "none_reported" and r2["away_count"] == 0 and r2["away_injuries"] == []
+
+
+def test_deadline_stops_new_queries_cleanly(tmp_path):
+    fx = fi.select_fixtures(_events(), "2026-10-12", None)  # 3 fixtures
+    calls = []
+
+    def ask(q):
+        calls.append(q)
+        return "Search Results\n" + q + "\nArsenal\nA B \u2013 Out (Knee)"
+
+    st = fi.collect_answers(fx, "2026-10-12", tmp_path / "raw.json", ask, max_queries=10, sleep_s=0,
+                            sleep=lambda s: None, deadline=0.0)  # monotonic() is always >= 0
+    assert st["deadline"] is True and st["queried"] == 0 and calls == [] and st["over_cap"] == 3
+
+
+def test_stale_sidecar_date_is_a_clear_skip_not_a_silent_zero(tmp_path, capsys):
+    sidecar = tmp_path / "sidecar.json"
+    sidecar.write_text(json.dumps({"date": "2026-10-12", "events": _events()}), encoding="utf-8")
+    out, store = tmp_path / "aimode", tmp_path / "store" / "injuries.json"
+    rc = fi.main(["--sidecar", str(sidecar), "--offline", "--include-started", "--date", "2026-10-13",
+                  "--out-dir", str(out), "--store", str(store)])
+    assert rc == 0
+    assert "skipped: sidecar date 2026-10-12 != run date 2026-10-13" in capsys.readouterr().out
+    assert not out.exists() and not store.exists()
+    # no explicit --date: the run date is today (UTC), not the sidecar's own date
+    sidecar.write_text(json.dumps({"date": "2000-01-01", "events": _events()}), encoding="utf-8")
+    assert fi.main(["--sidecar", str(sidecar), "--offline", "--out-dir", str(out), "--store", str(store)]) == 0
+    assert "skipped: sidecar date 2000-01-01 !=" in capsys.readouterr().out
+    assert not out.exists()

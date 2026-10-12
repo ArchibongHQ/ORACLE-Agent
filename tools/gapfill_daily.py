@@ -35,9 +35,13 @@ Contract:
   page loads per run.
 
   injuries-aimode / referee-aimode share ONE per-fixture Google AI-Mode query
-  (cached in .tmp/aimode/raw_<date>.json, so the second step is free), capped
-  at ORACLE_GAPFILL_AIMODE_MAX_QUERIES (default 40) live queries per run, off
-  switch ORACLE_FETCH_AIMODE_GAPS=off. See workflows/gapfill_injuries_referee.md.
+  (cached in .tmp/aimode/raw_<date>.json), capped at ORACLE_GAPFILL_AIMODE_MAX_QUERIES
+  (default 40) live queries per RUN - the cap is spent entirely by injuries-aimode;
+  referee-aimode always runs --offline on that cache (cached answers are not counted
+  against a fetcher's cap, so a live second step would double it). Both are skipped with
+  "skipped:sidecar date X != card date Y" when the sidecar on disk is another day's file
+  (the 07:00 run precedes the day's scrape). Off switch ORACLE_FETCH_AIMODE_GAPS=off.
+  See workflows/gapfill_injuries_referee.md.
 
   sidecar-remerge (tools/remerge_sidecar_gaps.py) runs after both aimode steps and
   fills `liveInjuries` / `referee` in the existing sidecar from the store files
@@ -54,6 +58,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -80,6 +85,8 @@ FETCH_TIMEOUT_S = 300
 XG_FALLBACK_TIMEOUT_S = 900  # one Google AI-Mode page per team, capped below
 DEFAULT_XG_FALLBACK_MAX_TEAMS = 40
 AIMODE_TIMEOUT_S = 1500  # ~40 Google AI-Mode page loads + polite sleeps; cache survives a kill
+AIMODE_DEADLINE_S = AIMODE_TIMEOUT_S - 120  # injuries stops starting queries by itself before the kill
+REFEREE_AIMODE_TIMEOUT_S = 120  # --offline: parses the cache only, no browser
 DEFAULT_AIMODE_MAX_QUERIES = 40
 KAGGLE_PLAYER_SCORES = Path(".tmp") / "kaggle" / "player-scores"
 KAGGLE_REQUIRED = ("games.csv", "game_lineups.csv", "player_valuations.csv", "clubs.csv")
@@ -234,10 +241,15 @@ def _prep_xg_fallback(_steps: dict) -> tuple[list[str], Optional[str]]:
     return args, None
 
 
-def _prep_aimode(_steps: dict) -> tuple[list[str], Optional[str]]:
+_CARD_DATE: Optional[str] = None  # set by main() from --date; None -> today (UTC)
+
+
+def _prep_aimode(_steps: dict, offline: bool = False) -> tuple[list[str], Optional[str]]:
     """Google AI-Mode injuries/referee fallback: needs today's sidecar (the
     fixture list) and a live-query cap, because every query is a real Google
-    page load. Off switch: ORACLE_FETCH_AIMODE_GAPS=off."""
+    page load. `offline=True` (the referee step) adds --offline: it reads the
+    answers the injuries step cached and never opens a browser or spends budget.
+    Off switch: ORACLE_FETCH_AIMODE_GAPS=off."""
     if os.environ.get("ORACLE_FETCH_AIMODE_GAPS", "on").strip().lower() == "off":
         return [], "skipped:ORACLE_FETCH_AIMODE_GAPS=off"
     sidecar = ROOT / ".tmp" / "fixtures" / "sportybet_today.json"
@@ -248,13 +260,22 @@ def _prep_aimode(_steps: dict) -> tuple[list[str], Optional[str]]:
     events = payload.get("events") if isinstance(payload, dict) else None
     if not isinstance(events, list) or not events:
         return [], "skipped:sidecar has no events"
+    sc_date = payload.get("date") if isinstance(payload, dict) else None
+    if isinstance(sc_date, str) and sc_date:
+        want = _CARD_DATE or datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
+        if sc_date != want:
+            return [], f"skipped:sidecar date {sc_date} != card date {want} (sidecar not yet scraped for this day)"
     try:
         cap = int(os.environ.get("ORACLE_GAPFILL_AIMODE_MAX_QUERIES", DEFAULT_AIMODE_MAX_QUERIES))
     except ValueError:
         cap = DEFAULT_AIMODE_MAX_QUERIES
     if cap <= 0:
         return [], "skipped:ORACLE_GAPFILL_AIMODE_MAX_QUERIES<=0"
-    return ["--max-queries", str(cap), "--sidecar", str(sidecar)], None
+    args = ["--max-queries", str(cap), "--sidecar", str(sidecar)]
+    if _CARD_DATE:
+        args += ["--date", _CARD_DATE]
+    args += ["--offline"] if offline else ["--deadline-s", str(AIMODE_DEADLINE_S)]
+    return args, None
 
 
 def _prep_remerge(_steps: dict) -> tuple[list[str], Optional[str]]:
@@ -291,14 +312,14 @@ PREPS: dict[str, Prep] = {
     "xg-fallback": _prep_xg_fallback,
     "xg-table-rebuild": _prep_xg_rebuild,
     "injuries-aimode": _prep_aimode,
-    "referee-aimode": _prep_aimode,
+    "referee-aimode": lambda steps: _prep_aimode(steps, offline=True),
     "sidecar-remerge": _prep_remerge,
     "squad-availability": _prep_squad,
 }
 TIMEOUTS: dict[str, int] = {
     "xg-fallback": XG_FALLBACK_TIMEOUT_S,
     "injuries-aimode": AIMODE_TIMEOUT_S,
-    "referee-aimode": AIMODE_TIMEOUT_S,
+    "referee-aimode": REFEREE_AIMODE_TIMEOUT_S,
 }
 
 
@@ -362,6 +383,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[gapfill] FATAL: cannot create out dir {args.out}: {exc}", file=sys.stderr)
         return 2
 
+    global _CARD_DATE
+    _CARD_DATE = args.date
     steps: dict[str, dict] = {}
     for label, script, sargs in STEPS:
         steps[label] = run_step(label, script, sargs, args.dry_run, steps)

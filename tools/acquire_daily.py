@@ -25,6 +25,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any, Optional
 
@@ -58,31 +59,69 @@ def _maybe_fetch_injuries(quiet: bool = False) -> None:
             print(f"[acquire_daily] fetch_injuries skipped: {exc}", flush=True)
 
 
-def _maybe_fetch_aimode_gaps(quiet: bool = False) -> None:
+# The hook runs INSIDE the 09:30 acquire, in front of the 09:35 analysis, so it is
+# hard-bounded: ONE shared query budget (injuries asks; referee reads the same cache
+# OFFLINE) of at most AIMODE_HOOK_MAX_QUERIES, and a wall-clock budget across all three
+# scripts. The injuries fetcher gets --deadline-s so it stops by itself (browser closed
+# cleanly); the subprocess timeout is only the backstop.
+AIMODE_HOOK_MAX_QUERIES = 15
+AIMODE_HOOK_BUDGET_S = 300.0
+AIMODE_HOOK_DEADLINE_S = 200  # injuries: stop starting new queries after this
+AIMODE_HOOK_TIMEOUTS = {
+    "fetch_injuries_aimode.py": 240.0,
+    "fetch_referee_aimode.py": 30.0,
+    "remerge_sidecar_gaps.py": 30.0,
+}
+
+
+def _maybe_fetch_aimode_gaps(quiet: bool = False, date_str: Optional[str] = None) -> None:
     """Default ON (ORACLE_ACQUIRE_AIMODE_GAPS=off disables; switched on 2026-10-12):
     Google AI-Mode injuries + referee fallback (CLAUDE.md section 6, "data is
     never a blocker") right after the sidecar is written. Each query is a real
     Google page load, so the cache (.tmp/aimode/raw_<date>.json) makes reruns and
-    the later 07:00 gap-fill nearly free. Results land in .tmp/oracle-store/ and
+    the later gap-fill nearly free. Results land in .tmp/oracle-store/ and
     are re-merged into today's sidecar by tools/remerge_sidecar_gaps.py (run as
-    the last step here). Capped by ORACLE_ACQUIRE_AIMODE_MAX_QUERIES (default 15);
-    the referee step reuses the injuries step's cached answers.
-    Best-effort: never fatal to daily acquisition."""
+    the last step here).
+
+    Bounded because it blocks the 09:30 acquire: ONE query budget for both
+    fetchers (ORACLE_ACQUIRE_AIMODE_MAX_QUERIES, default and hard max 15 - the
+    single per-fixture question serves injuries AND referee, so the referee step
+    runs --offline on the answers the injuries step just cached) and a 300 s
+    wall-clock budget over the three scripts. Best-effort: never fatal to daily
+    acquisition."""
     if os.environ.get("ORACLE_ACQUIRE_AIMODE_GAPS", "on").strip().lower() in ("off", "0", "false", "no"):
         return
     try:
-        cap = int(os.environ.get("ORACLE_ACQUIRE_AIMODE_MAX_QUERIES", "15"))
+        cap = int(os.environ.get("ORACLE_ACQUIRE_AIMODE_MAX_QUERIES", str(AIMODE_HOOK_MAX_QUERIES)))
     except ValueError:
-        cap = 15
+        cap = AIMODE_HOOK_MAX_QUERIES
+    cap = min(cap, AIMODE_HOOK_MAX_QUERIES)
     if cap <= 0:
         return
+    t_end = time.monotonic() + AIMODE_HOOK_BUDGET_S
     for name in ("fetch_injuries_aimode.py", "fetch_referee_aimode.py", "remerge_sidecar_gaps.py"):
+        remaining = t_end - time.monotonic()
+        if remaining <= 1.0:
+            if not quiet:
+                print(f"[acquire_daily] {name} skipped: aimode hook wall-clock budget "
+                      f"({AIMODE_HOOK_BUDGET_S:.0f}s) used up", flush=True)
+            continue
         script = Path(__file__).resolve().parent / name
-        extra = [] if name == "remerge_sidecar_gaps.py" else ["--max-queries", str(cap)]
+        if name == "remerge_sidecar_gaps.py":
+            extra: list[str] = []
+        else:
+            extra = ["--max-queries", str(cap)]
+            if date_str:
+                extra += ["--date", date_str]
+            if name == "fetch_injuries_aimode.py":
+                extra += ["--deadline-s", str(AIMODE_HOOK_DEADLINE_S)]
+            else:
+                extra += ["--offline"]  # same cache, same question: no second query budget
+        timeout = min(AIMODE_HOOK_TIMEOUTS[name], remaining)
         try:
             proc = subprocess.run(
                 [sys.executable, str(script), *extra],
-                capture_output=True, text=True, timeout=900, check=False,
+                capture_output=True, text=True, timeout=timeout, check=False,
             )
             if not quiet:
                 status = "ok" if proc.returncode == 0 else f"exit={proc.returncode}"
@@ -577,7 +616,7 @@ def acquire(date_str: str, quiet: bool = False, no_playwright: bool = False) -> 
     ds.write_table("stats", date_str, rows["stats"])
     _maybe_fetch_injuries(quiet=quiet)
     _maybe_fetch_squad_availability(quiet=quiet)
-    _maybe_fetch_aimode_gaps(quiet=quiet)
+    _maybe_fetch_aimode_gaps(quiet=quiet, date_str=date_str)
     # Live-xG refresh is NOT called here (PR-7 decoupling) — see
     # run_live_xg_refresh()'s docstring for why it now runs from its own
     # off-peak worker cron slot instead of inline in the 09:30 critical path.
