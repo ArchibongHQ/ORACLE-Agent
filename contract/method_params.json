@@ -1,6 +1,6 @@
 {
   "_doc": "Single source of ORACLE method parameters, read by BOTH independent Python engines (tools/oracle_engine and tools/oracle_verify). Method specification: docs/method/ORACLE_METHOD.md. Values are the approved 2026-10-09 reference method (session_scripts/myindep.py + myslips.py) and owner decisions D1-D24. Change a value here ONLY with a METHOD_VERSION bump; a version mismatch between engines downgrades the verifier to safety-checks-only (D20e).",
-  "METHOD_VERSION": "2026-10-12.2",
+  "METHOD_VERSION": "2026-10-12.3",
   "flags": {
     "_doc": "D1: a family is a green flag when its p >= fair + green_margin; opposing when p <= fair - oppose_margin.",
     "green_margin": 0.02,
@@ -119,6 +119,8 @@
     },
     "_doc18": "§18 (2026-10-12.2): eleven daily booking slips replace the five of §10/§17.3 in the normative profile (reference profile keeps the five). Every slip is booked by default and holds at most caps.max_picks legs (owner: 39 for all). Gate % g = p_vote - fair (vote edge). Slips 3 (OVER15) and 10 (GOALS_FAV) lift the odds floor to low_odds_floor; 3, 9 and 10 need only g >= 0.",
     "eleven": true,
+    "_doc20": "§20 (2026-10-12.3): twelfth slip CORNERS (Corners Only), built from corners.slip; normative only (reference_profile.corners_slip=false).",
+    "twelve": true,
     "kinds": [
       "ELITE",
       "GOALS_RICH",
@@ -130,7 +132,8 @@
       "LONGSHOTS",
       "RANDOM",
       "GOALS_FAV",
-      "DC12"
+      "DC12",
+      "CORNERS"
     ],
     "book_all_by_default": true,
     "max_legs": 39,
@@ -323,7 +326,21 @@
   "corners": {
     "_doc": "D11: Corners O/U priced at this line only when both teams' corner averages and a corner market exist; otherwise 'no corner data'.",
     "line": 7.5,
-    "lambda_clamp": [1.5, 12]
+    "lambda_clamp": [1.5, 12],
+    "slip": {
+      "_doc": "§20 Corners Only slip. Groups Recent5 (recentCorners/Against, sample recentGoals.n) and SeasonTable (possessionValue.corners_avg, sample standings.played); Poisson per team / total; Over only; one leg per fixture by most green groups, then share, then lowest odds, then p_vote.",
+      "total_lines": [6.5, 7.5, 8.5, 9.5],
+      "team_lines": [2.5, 3.5, 4.5],
+      "rich_min_total": 10.0,
+      "min_samples": 5,
+      "min_groups": 2,
+      "min_green_groups": 2,
+      "max_opposing": 0,
+      "season_weight": 1.0,
+      "g_min": 0.03,
+      "odds_min": 1.25,
+      "distribution": "poisson"
+    }
   },
   "disagreement": {
     "_doc": "D20e(3): if more than this share of picks disagree between the two engines it is an engine mismatch (safety-checked picks ship labelled + alert).",
@@ -378,7 +395,8 @@
     "odds_floor_goalrich_over": false,
     "km_lowest_odds": false,
     "kf_market_chance": false,
-    "pick_edge_on_vote": false
+    "pick_edge_on_vote": false,
+    "corners_slip": false
   },
   "evidence_groups": {
     "_doc": "§16.3 votes are counted per evidence group, not per family. A group is applicable if any member is applicable; GREEN iff every applicable member is green; OPPOSING iff any applicable member is opposing; else NEUTRAL. Context is display-only (§16.2).",
