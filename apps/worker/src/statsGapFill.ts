@@ -6,107 +6,27 @@
  *  Design (per owner decisions):
  *  - Runs at 07:00 WAT (moved from the old 02:00 fotmob-xg-refresh slot).
  *  - NO Playwright browser swarms — avoids the 2026-07-05 OOM/BSOD collision
- *    class entirely. Uses Cline CLI agents (one per fixture, SEQUENTIAL) for
- *    web research + a non-Playwright FotMob xG refresh.
- *  - Writes a stats cache (.tmp/stats/{fixture_id}.json) + stamps a heartbeat
- *    (.tmp/stats_gapfill_heartbeat.json) that the 09:15 gate checks.
+ *    class entirely. Delegates to the deterministic Python orchestrator
+ *    tools/gapfill_daily.py.
+ *  - Stamps a heartbeat (.tmp/stats_gapfill_heartbeat.json) that the 09:15
+ *    gate checks.
  *  - Best-effort: a failure here must never take down the worker daemon.
  *
- *  The Cline CLI agent integration is the owner's requested model chain
- *  (deepseek-v4-flash primary → glm-5.2 / laguna-s-2.1:free / step-3.7-flash
- *  fallback → Claude last-resort). This module shells out to the `cline` CLI
- *  when available; when it isn't, it degrades to the existing deterministic
- *  Python fetchers (fetch_corners.py, fetch_referee_assignments.py, etc.) so
- *  the gap-fill still runs. */
+ *  [2026-10-12] The per-fixture Cline CLI gap-fill (old step 3, wrote
+ *  .tmp/stats/{eventId}.json, merged into `stats.gapFill` by
+ *  selectFixtures.mergeGapFillCache) was removed: nothing consumed its output
+ *  and the Python engine never saw it. packages/runtime/src/clineAgent.ts
+ *  stays — runPunt.ts uses it. */
 
-import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { promisify } from "node:util";
-import { loadSportyBetIndex } from "@oracle/runtime";
 import { PYTHON_BIN, ROOT } from "./workerContext.js";
 import { HEARTBEAT_FILE, runPythonScript, watDateString, writeHeartbeat } from "./workerUtils.js";
 
-const execFileAsync = promisify(execFile);
-
-/** Stats cache directory — one JSON file per fixture. */
+/** Output directory for tools/gapfill_daily.py (its per-run summary lands here). */
 export const STATS_CACHE_DIR = join(ROOT, ".tmp", "stats");
 /** Heartbeat file the 09:15 gate reads to confirm gap-fill completed. */
 export const STATS_GAPFILL_HEARTBEAT = join(ROOT, ".tmp", "stats_gapfill_heartbeat.json");
-
-/** The Cline CLI model chain — primary first, fallbacks in order. */
-export const CLINE_MODEL_CHAIN = [
-  "deepseek/deepseek-v4-flash",
-  "cline-free/glm-5.2",
-  "poolside/laguna-s-2.1:free",
-  "stepfun/step-3.7-flash",
-] as const;
-
-/** The 55+ field Stats Data spec categories the Cline agents acquire per
- *  fixture (from the owner's "Stats Data to acquire" spec). */
-export const STATS_FIELDS = [
-  "match_performance",
-  "attacking",
-  "defensive",
-  "goal_timing",
-  "set_pieces",
-  "tactical",
-  "squad_availability",
-  "match_context",
-  "betting_market",
-] as const;
-
-/** Whether the `cline` CLI is available on PATH. Cached after first check. */
-let clineAvailable: boolean | null = null;
-async function isClineAvailable(): Promise<boolean> {
-  if (clineAvailable !== null) return clineAvailable;
-  try {
-    await execFileAsync("cline", ["--version"], { timeout: 5000 });
-    clineAvailable = true;
-  } catch {
-    clineAvailable = false;
-  }
-  return clineAvailable;
-}
-
-/** Run one Cline CLI agent for a single fixture, acquiring the full stats
- *  spec. Sequential (one fixture at a time) per the owner's decision — slower
- *  but safer, and it respects the free-model quota burn rate. */
-async function runClineAgentForFixture(
-  fixture: { home: string; away: string; league?: string; kickoff_utc?: string },
-  model: string
-): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: string }> {
-  const prompt = [
-    `Acquire the complete pre-kickoff stats dataset for this football fixture.`,
-    `Home: ${fixture.home}`,
-    `Away: ${fixture.away}`,
-    `Competition: ${fixture.league ?? "unknown"}`,
-    `Kickoff (UTC): ${fixture.kickoff_utc ?? "unknown"}`,
-    ``,
-    `Use ONLY current, verifiable data from reputable sources (FootyStats.org, FBref, FotMob, SofaScore, WhoScored, Understat, Soccerway, Flashscore, Tribuna, SportRadar, API-Football, Transfermarkt).`,
-    `Do NOT fabricate, estimate, or use training knowledge where current data is unavailable.`,
-    `Return ONLY a JSON object with these categories: ${STATS_FIELDS.join(", ")}.`,
-    `Include data sources and retrieval timestamps.`,
-  ].join("\n");
-
-  try {
-    const { stdout } = await execFileAsync(
-      "cline",
-      ["-p", prompt, "--model", model, "--output-format", "json"],
-      { timeout: 120_000, maxBuffer: 10 * 1024 * 1024 }
-    );
-    let data: Record<string, unknown> = {};
-    try {
-      data = JSON.parse(stdout.trim());
-    } catch {
-      // Non-JSON output — wrap it so the cache still records the raw text.
-      data = { raw: stdout.trim() };
-    }
-    return { ok: true, data };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
-  }
-}
 
 /** The 07:00 WAT stats gap-fill job. Best-effort end-to-end: any step that
  *  fails degrades to a log line and the job still stamps its heartbeat (with
@@ -188,76 +108,14 @@ export async function runStatsGapFill(): Promise<void> {
     partial = true;
   }
 
-  // 3. Cline CLI agents — one per fixture, SEQUENTIAL, cycling the model chain.
-  const today = watDateString();
-  const index = await loadSportyBetIndex(today);
-  const fixtures = index?.events ?? [];
-  const cline = await isClineAvailable();
-  let filled = 0;
-
-  if (cline && fixtures.length > 0) {
-    mkdirSync(STATS_CACHE_DIR, { recursive: true });
-    process.stdout.write(
-      `[stats-gapfill] cline available — ${fixtures.length} fixture(s), sequential, model chain ${CLINE_MODEL_CHAIN.join(" → ")}\n`
-    );
-    for (const fixture of fixtures) {
-      const key = fixture.eventId ?? `${fixture.home}-${fixture.away}`;
-      const cachePath = join(STATS_CACHE_DIR, `${key}.json`);
-      let result: { ok: boolean; data?: Record<string, unknown>; error?: string } | null = null;
-      // Cycle the model chain: try each until one succeeds (quota fallback).
-      for (const model of CLINE_MODEL_CHAIN) {
-        result = await runClineAgentForFixture(fixture, model);
-        if (result.ok) break;
-        process.stdout.write(
-          `[stats-gapfill] ${key}: model ${model} failed (${result.error ?? "unknown"}) — trying next\n`
-        );
-      }
-      if (result?.ok && result.data) {
-        try {
-          writeFileSync(
-            cachePath,
-            JSON.stringify(
-              {
-                ...result.data,
-                home: fixture.home,
-                away: fixture.away,
-                acquiredAt: new Date().toISOString(),
-              },
-              null,
-              2
-            ),
-            "utf8"
-          );
-          filled++;
-        } catch (err) {
-          process.stderr.write(`[stats-gapfill] cache write failed for ${key}: ${String(err)}\n`);
-          partial = true;
-        }
-      } else {
-        partial = true;
-        process.stderr.write(
-          `[stats-gapfill] all models failed for ${key} — ${result?.error ?? "no result"}\n`
-        );
-      }
-    }
-  } else {
-    process.stdout.write(
-      cline
-        ? "[stats-gapfill] no fixtures to gap-fill\n"
-        : "[stats-gapfill] cline CLI not available — gap-fill degraded to deterministic fetchers only\n"
-    );
-  }
-
-  // 4. Stamp the heartbeat the 09:15 gate reads.
+  // 3. Stamp the heartbeat the 09:15 gate reads.
   //    [F-04] Previously this wrote ONLY `worker_heartbeat.json`, while
   //    isStatsGapFillFreshForToday() read STATS_GAPFILL_HEARTBEAT
   //    (`.tmp/stats_gapfill_heartbeat.json`) — a file nothing in the repo ever
   //    wrote, so the 09:15 gate reported "missing or partial" even after a
   //    perfectly successful 07:00 run. Write the gate's own file too.
   const gapFillState = {
-    date: today,
-    fixtures: fixtures.length,
-    filled,
+    date: today0,
     partial,
     elapsedMs: Date.now() - startedAt,
     at: new Date().toISOString(),
@@ -275,7 +133,7 @@ export async function runStatsGapFill(): Promise<void> {
     partial = true;
   }
   process.stdout.write(
-    `[stats-gapfill] done in ${((Date.now() - startedAt) / 1000).toFixed(1)}s — ${filled}/${fixtures.length} fixtures filled${partial ? " (PARTIAL)" : ""}\n`
+    `[stats-gapfill] done in ${((Date.now() - startedAt) / 1000).toFixed(1)}s ${partial ? "(PARTIAL)" : "(complete)"}\n`
   );
 }
 

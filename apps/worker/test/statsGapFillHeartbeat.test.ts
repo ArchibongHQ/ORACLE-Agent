@@ -6,8 +6,7 @@
  *
  *  workerContext.ROOT is mocked to a tmpdir so the gate file + stats cache
  *  never touch the real .tmp/; runPythonScript is stubbed to succeed so the
- *  run completes non-partial; the index is empty so no Cline/network path
- *  executes. */
+ *  run completes non-partial. */
 import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -26,19 +25,6 @@ vi.mock("../src/workerContext.js", () => ({
 vi.mock("../src/workerUtils.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/workerUtils.js")>()),
   runPythonScript: async () => ({ err: null, stdout: "", stderr: "" }),
-}));
-
-vi.mock("@oracle/runtime", () => ({
-  loadSportyBetIndex: async () => ({ events: [] }),
-}));
-
-vi.mock("node:child_process", () => ({
-  // promisified execFile calls execFile(file, args, options, callback) —
-  // the callback is the LAST arg. Fail fast: no cline CLI in tests.
-  execFile: (...args: unknown[]) => {
-    const cb = args[args.length - 1] as (err: Error, out: string, er: string) => void;
-    setTimeout(() => cb(new Error("cline not installed"), "", ""), 0);
-  },
 }));
 
 beforeEach(async () => {
