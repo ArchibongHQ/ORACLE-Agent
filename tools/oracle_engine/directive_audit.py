@@ -20,7 +20,12 @@ gate probability ``c`` and ``EV_gate`` at the booked odds. METHOD_VERSION
 2026-10-12.1 (§17): the pick's ``p`` / ``edge`` are the VALUE probability
 ``p_val``; EDGE also re-derives ``p_val`` from ``p_raw``, ``fair`` and the stated
 shrink weight ``w`` (logit shrink toward fair), the value gates (edge, p_min, EV)
-read ``p_val`` and VETO reads the vote probability ``p_vote``. CAP is a slip-level check (``caps.max_picks`` /
+read ``p_val`` and VETO reads the vote probability ``p_vote``. METHOD_VERSION
+2026-10-12.2 (§18): TIER also re-derives the "Draw" evidence group of a DC12
+pick from its stated screen checks (pass rule recomputed, C1 draw odds and C5
+favourite fair re-read from the sidecar 1X2 book); every leg of the eleven
+slips is traced to its record candidate and re-checked against its slip's
+rule (LEG). CAP is a slip-level check (``caps.max_picks`` /
 ``max_same_market_per_slip`` / bankers ``max_legs``): excess tail legs are
 trimmed from the slip, the picks themselves stay picks.
 """
@@ -128,6 +133,29 @@ def _group_votes(per: dict, fair: float) -> tuple[list, list, list, dict]:
     return app, green, opp, groups
 
 
+def _dc12_draw_vote(pk: dict, ev: dict, devig: str) -> str | None:
+    """§18.5 Draw vote re-derived from the pick's stated checks, or None when C1 / C5 disagree with the
+    sidecar or the pass flag is inconsistent (both make TIER fail)."""
+    scr = pk["dc12_screen"]
+    ch = scr["checks"]
+    x = MS.market_book(ev).get(("1X2", "")) or {}
+    d = num(x.get("Draw"))
+    c1 = "na" if not d else ("pass" if d >= P["dc12"]["draw_odds_min"] else "fail")
+    if all(x.get(k) for k in ("Home", "Draw", "Away")):
+        o = [x["Home"], x["Draw"], x["Away"]]
+        f = _shin_book(o) if devig == "shin" else [(1 / v) / sum(1 / w for w in o) for v in o]
+        c5 = "pass" if max(f[0], f[2]) >= P["dc12"]["favourite_fair_min"] else "fail"
+    else:
+        c5 = "na"
+    n_eval = sum(v != "na" for v in ch.values())
+    passed = "fail" not in ch.values() and n_eval >= P["dc12"]["min_evaluable"]
+    if ch.get("C1") != c1 or ch.get("C5") != c5 or bool(scr["passed"]) != passed:
+        return None
+    if passed:
+        return "green"
+    return "opposing" if any(ch.get(k) == "fail" for k in ("C1", "C2", "C3", "C4")) else "neutral"
+
+
 def _bound_price(ev: dict, pk: dict, row: dict) -> float | None:
     """The sidecar price of the outcome the pick is booked on (``book_as``)."""
     if row["src"][0] == "ahLadder":
@@ -154,7 +182,9 @@ def check_pick(pk: dict, ev: dict | None, rows: dict[str, dict], devig: str = "p
     if (fair is None or abs(fair - pk["fair"]) > TOL
             or (pk.get("fair_prop") is not None and (prop is None or abs(prop - pk["fair_prop"]) > TOL))):
         fails.append("FAIR")
-    if abs(pk["edge"] - (pk["p"] - pk["fair"])) > TOL:
+    on_vote = pk.get("gate_on") == "p_vote"              # §19.7: edge = p_vote - fair, edge_val = p_val - fair
+    if abs(pk["edge"] - ((pk["p_vote"] if on_vote else pk["p"]) - pk["fair"])) > TOL or (
+            on_vote and abs(pk["edge_val"] - (pk["p"] - pk["fair"])) > TOL):
         fails.append("EDGE")
     elif "w" in pk and (abs(pk["p"] - _p_val(pk["p_raw"], pk["fair"], pk["w"])) > TOL
                         or abs(pk["edge_vote"] - (pk["p_vote"] - pk["fair"])) > TOL):
@@ -163,6 +193,12 @@ def check_pick(pk: dict, ev: dict | None, rows: dict[str, dict], devig: str = "p
         fails.append("VETO")
     per = pk["per_family"]
     app, green, opp, groups = _group_votes(per, pk["fair"])
+    draw_ok = True
+    if "groups" in pk and pk.get("dc12_screen") is not None:   # §18.5 Draw group (DC12 only)
+        dv = _dc12_draw_vote(pk, ev, devig)
+        draw_ok = dv is not None
+        if dv is not None:
+            groups["Draw"] = dv
     if "groups" in pk:                                   # §16.3 evidence groups
         g, a = sum(v == "green" for v in groups.values()), len(groups)
         o = sum(v == "opposing" for v in groups.values())
@@ -177,8 +213,8 @@ def check_pick(pk: dict, ev: dict | None, rows: dict[str, dict], devig: str = "p
         supported = a >= _G["supported_min_applicable"] and g == a and o == 0
         groups_ok = True
     tier_ok = strong if pk["tier"] == "STRONG" else (supported and not strong) if pk["tier"] == "SUPPORTED" else False
-    if (not tier_ok or not groups_ok or green != pk["green"] or opp != pk["opposing"] or app != pk["applicable"]
-            or pk["edge"] < _G["edge_min"] or pk["p"] < _G["p_min"]):
+    if (not tier_ok or not groups_ok or not draw_ok or green != pk["green"] or opp != pk["opposing"] or app != pk["applicable"]
+            or pk["edge"] < _G["edge_min"] or (pk["p_vote"] if on_vote else pk["p"]) < _G["p_min"]):
         fails.append("TIER")
     if benter is not None:                               # §16.6 Benter c + EV gate at the booked odds
         p, f, al, be = pk["p"], pk["fair"], benter["alpha"], benter["beta"]
@@ -186,7 +222,8 @@ def check_pick(pk: dict, ev: dict | None, rows: dict[str, dict], devig: str = "p
         q = pk["push"]
         evg = c * (1 - q) * pk["book_as"]["odds"] + q - 1
         if (pk.get("c") is None or pk.get("ev_gate") is None or abs(c - pk["c"]) > TOL
-                or abs(evg - pk["ev_gate"]) > TOL or evg < _G["ev_min"]):
+                or abs(evg - pk["ev_gate"]) > TOL
+                or (pk.get("ev_gate_applies", True) and evg < _G["ev_min"])):   # §19.3 gate off for picks
             fails.append("EV")
     if any(c.search(pk["cat"] or "") and s.search(pk["side"] or "") for c, s in _RESTRICTED):
         fails.append("RESTRICTED")
@@ -210,6 +247,9 @@ def _leg_cap_type(leg: dict, rec: dict) -> str:
     the leg's ``type_key``, else the pick's (a leg that is the pick itself)."""
     if leg.get("cap_type"):
         return leg["cap_type"]
+    if not rec.get("pick"):
+        return next((c["cap_type"] for c in rec.get("candidates") or [] if c.get("type_key") == leg.get("type_key")),
+                    leg.get("type_key"))
     tk = leg.get("type_key")
     if tk is not None and tk != rec["pick"].get("type_key"):
         for c in rec.get("candidates") or []:
@@ -221,8 +261,10 @@ def _leg_cap_type(leg: dict, rec: dict) -> str:
 def _leg_market_id(leg: dict, rec: dict) -> str | None:
     """``market_id`` of the candidate the leg is booked on (the pick, else the record's candidate
     with the leg's ``type_key``)."""
-    pk = rec["pick"]
-    if leg.get("type_key") in (None, pk.get("type_key")):
+    if leg.get("market_id"):
+        return leg["market_id"]
+    pk = rec.get("pick") or {}
+    if pk and leg.get("type_key") in (None, pk.get("type_key")):
         return pk.get("market_id")
     c = next((c for c in rec.get("candidates") or [] if c.get("type_key") == leg["type_key"]), None)
     return (c or {}).get("market_id")
@@ -233,6 +275,9 @@ def _trim_slips(result: dict, by_id: dict, profile: str = "normative") -> list[d
     §17.3 (normative): GOALS / GOALRICH at ``slips.goals/goalrich.max_legs``; goal markets are exempt
     from the per-type cap when ``caps.goal_markets_uncapped``."""
     from .directive_select import is_goal_market   # noqa: PLC0415 - avoid an import cycle at load
+    from . import directive_slips as DS             # noqa: PLC0415
+    if set(result["slips"]) == set(DS.KINDS):       # §18: eleven slips, 39 legs each, §18.1 exemptions
+        return _trim_eleven(result, by_id, DS)
     s17 = profile != "reference"
     goal_free = s17 and bool(_CAPS.get("goal_markets_uncapped"))
     limits = {"BANKERS": P["slips"]["bankers"]["max_legs"],
@@ -249,7 +294,45 @@ def _trim_slips(result: dict, by_id: dict, profile: str = "normative") -> list[d
             if full or (not exempt and n_type.get(ct, 0) >= _CAPS["max_same_market_per_slip"]):
                 out.append(dict(slip=name, eventId=leg["eventId"], check="CAP"))
                 continue
-            n_type[ct] = n_type.get(ct, 0) + 1
+            if not exempt:
+                n_type[ct] = n_type.get(ct, 0) + 1
+            kept.append(leg)
+        result["slips"][name] = kept
+    return out
+
+
+def _leg_fails(kind: str, leg: dict, rec: dict, DS) -> bool:
+    """LEG: the leg traces to a candidate of its fixture with the same odds / fair / p_val / p_vote,
+    ``g == p_vote - fair``, and that candidate satisfies the slip's pool and rule."""
+    c = next((c for c in rec.get("candidates") or [] if c.get("type_key") == leg.get("type_key")), None)
+    if c is None or "edge_vote" not in c:
+        return True
+    same = all(abs(leg[k] - c[k]) <= TOL for k in ("odds", "fair", "p", "p_vote"))
+    if not same or abs(leg["g"] - (c["p_vote"] - c["fair"])) > TOL:
+        return True
+    return not (DS.in_pool(c, kind) and DS.qualifies(kind, c, rec))
+
+
+def _trim_eleven(result: dict, by_id: dict, DS) -> list[dict]:
+    """§18.1: LEG trace, one leg per fixture, <= slips.max_legs, <= max_same_market_per_slip per cap
+    type except the exempt slips / markets (``directive_slips.type_cap_exempt``)."""
+    out = []
+    for name, legs in result["slips"].items():
+        kept, n_type, seen = [], {}, set()
+        for leg in legs:
+            rec = by_id.get(leg["eventId"])
+            if rec is None or _leg_fails(name, leg, rec, DS):
+                out.append(dict(slip=name, eventId=leg["eventId"], check="LEG"))
+                continue
+            ct = _leg_cap_type(leg, rec)
+            exempt = DS.type_cap_exempt(name, _leg_market_id(leg, rec))
+            if (leg["eventId"] in seen or len(kept) >= P["slips"]["max_legs"]
+                    or (not exempt and n_type.get(ct, 0) >= _CAPS["max_same_market_per_slip"])):
+                out.append(dict(slip=name, eventId=leg["eventId"], check="CAP"))
+                continue
+            seen.add(leg["eventId"])
+            if not exempt:                           # exempt legs do not use up their type's cap
+                n_type[ct] = n_type.get(ct, 0) + 1
             kept.append(leg)
         result["slips"][name] = kept
     return out
@@ -290,9 +373,16 @@ def audit_method(result: dict, events: list[dict], profile: str = "normative") -
     bad = {f["eventId"] for f in failed}
     for name, legs in result["slips"].items():
         result["slips"][name] = [leg for leg in legs if leg["eventId"] not in bad]
-    by_id = {r["eventId"]: r for r in result["records"] if r["pick"]}
+    if result.get("board") is not None:                  # §18 single-pick board (not a slip)
+        result["board"] = [leg for leg in result["board"] if leg["eventId"] not in bad]
+    from . import directive_slips as DS                 # noqa: PLC0415 - avoid an import cycle at load
+    eleven = set(result["slips"]) == set(DS.KINDS)
+    by_id = {r["eventId"]: r for r in result["records"] if r["pick"] or eleven}
     trims = _trim_slips(result, by_id, profile)
-    if "slips_meta" in result:                           # §17.3 joint chances follow the trimmed slips
+    if eleven:                                           # §18.4 meta + memberships follow the audited slips
+        result["slips_meta"] = DS.slips_meta(result["slips"])
+        DS.stamp_memberships(result)
+    elif "slips_meta" in result:                         # §17.3 joint chances follow the trimmed slips
         from .directive_select import slips_meta        # noqa: PLC0415 - avoid an import cycle at load
         result["slips_meta"] = slips_meta(result["slips"], result["records"])
     result["audit"] = dict(checked=checked, passed=checked - len(failed), failed=failed, slipTrims=trims)

@@ -316,10 +316,15 @@ def test_ev_gate_on_picks_and_candidates(run, request):
         pk = r["pick"]
         if pk:
             n += 1
-            assert pk["ev_gate"] >= METHOD_PARAMS["gates"]["ev_min"]
+            # §19.3 (2026-10-12.2): the EV gate is no pick test in the normative profile (still computed)
+            assert pk["ev_gate_applies"] is METHOD_PARAMS["benter"]["ev_gate_picks"]
+            if pk["ev_gate_applies"]:
+                assert pk["ev_gate"] >= METHOD_PARAMS["gates"]["ev_min"]
             assert {"ev", "ev_gate", "c", "push"} <= set(pk)
     assert n > 0 or run == "norm_run"                    # §17: 0 picks allowed under the interim shrink
-    assert norm_run["census"]["closest_headline"].get("EV_NEGATIVE", 0) >= 1
+    # §19.3: EV_NEGATIVE is dropped from why_rejected and the NO BET census while ev_gate_picks is false
+    assert ("EV_NEGATIVE" in norm_run["census"]["closest_headline"]) is False
+    assert METHOD_PARAMS["benter"]["ev_gate_picks"] is False
 
 
 # ── §16.7 coherent HT/FT ─────────────────────────────────────────────────────

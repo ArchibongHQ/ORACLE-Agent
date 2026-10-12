@@ -51,7 +51,7 @@ def ref_run():
 
 
 def test_method_version_and_params():
-    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-12.1"
+    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-12.2"     # §17 kept under §18/§19
     assert SH["classes"] == ["R", "G", "H", "C", "A"]
     assert (SH["w_cap_default"], SH["w_cap_ah"]) == (0.15, 0.1)
     ref = METHOD_PARAMS["reference_profile"]
@@ -86,7 +86,9 @@ def test_value_vs_vote_probability_on_every_candidate(interim_run):
             assert c["edge_vote"] == pytest.approx(c["p_vote"] - c["fair"], abs=1e-15)
             assert c["w"] == sh[c["shrink_class"]]["w_used"]
             assert c["p"] == pytest.approx(SC.shrink_to_market(c["p_raw"], c["fair"], c["w"]), abs=1e-15)
-            assert c["edge"] == pytest.approx(c["p"] - c["fair"], abs=1e-15)
+            # §19.7: the pick edge reads p_vote; the value edge is ``edge_val``
+            assert c["gate_on"] == "p_vote" and c["edge"] == c["edge_vote"]
+            assert c["edge_val"] == pytest.approx(c["p"] - c["fair"], abs=1e-15)
             assert c["c"] == pytest.approx(D.benter_c(c["p"], c["fair"], b["alpha"], b["beta"]), abs=1e-15)
             assert c["ev"] == pytest.approx(c["p"] * (1 - c["push"]) * c["odds"] + c["push"] - 1, abs=1e-15)
             assert c["ev_gate"] == pytest.approx(c["c"] * (1 - c["push"]) * c["book_as"]["odds"] + c["push"] - 1,
@@ -113,16 +115,17 @@ def test_gates_split_vote_and_value():
     assert D.best_of([a, b]) is b
 
 
-def test_interim_day_may_have_zero_picks(interim_run):
-    """§17.1: with w <= 0.15 few or no candidates clear the 3-pt edge on p_val; 0 picks is a valid day,
-    shown as NO BET with the existing reasons (closest headline EDGE dominates)."""
+def test_interim_day_census(interim_run):
+    """§17.1 (0 picks allowed) as amended by §19.7: the pick gates read p_vote, so picks return; every
+    pick clears edge_min and p_min on p_vote and the veto, whatever its p_val edge."""
     cen = interim_run["census"]
     assert cen["STRONG"] + cen["SUPPORTED"] + cen["NO_BET"] == cen["analysed"]
     assert set(cen["no_bet_reasons"]) <= set(D.NO_BET_REASONS)
-    assert cen["closest_headline"].get("EDGE", 0) >= cen["analysed"] // 2
+    assert cen["STRONG"] > 0
     for r in interim_run["records"]:
         if r["pick"]:
-            assert r["pick"]["edge"] >= METHOD_PARAMS["gates"]["edge_min"]
+            assert r["pick"]["edge"] == r["pick"]["edge_vote"] >= METHOD_PARAMS["gates"]["edge_min"]
+            assert r["pick"]["p_vote"] >= METHOD_PARAMS["gates"]["p_min"]
             assert abs(r["pick"]["edge_vote"]) <= METHOD_PARAMS["gates"]["veto_abs_gap"]
 
 
@@ -189,8 +192,9 @@ def test_reference_profile_has_no_section_17(ref_run):
     assert D.slip_limits(cfg)["GOALS"] == D.slip_limits(cfg)["GOALRICH"] == METHOD_PARAMS["caps"]["max_picks"]
 
 
-# ── §17.3 slips ──────────────────────────────────────────────────────────────
-def test_slip_caps(w1_run):
+# ── §17.3 slips (superseded in the normative profile by the §18 eleven slips) ─
+# The run-level slip checks moved to test_method_amendments_18.py; the §17.3 helpers stay locked here.
+def test_slip_caps():
     lim = D.slip_limits(True)
     assert lim == {"BANKERS": METHOD_PARAMS["slips"]["bankers"]["max_legs"],
                    "GOALS": METHOD_PARAMS["slips"]["goals"]["max_legs"],
@@ -198,23 +202,6 @@ def test_slip_caps(w1_run):
                    "ACCA39": METHOD_PARAMS["caps"]["max_picks"], "FULL": None}
     # owner 2026-10-12: GOALS / GOALRICH are capped only by the 39-leg booking-code limit
     assert lim["GOALS"] == lim["GOALRICH"] == METHOD_PARAMS["caps"]["max_picks"] == 39
-    s = w1_run["slips"]
-    assert 6 < len(s["GOALS"]) <= 39 and len(s["GOALRICH"]) <= 39
-    assert len(s["BANKERS"]) <= 6
-    # goal markets are exempt from the per-type cap in every slip; other types keep max_same_market_per_slip
-    by = {r["eventId"]: r for r in w1_run["records"]}
-    for name, legs in s.items():
-        n: dict = {}
-        for leg in legs:
-            c = _cand_of(w1_run, leg)
-            if not D.is_goal_market(c["market_id"]):
-                n[c["cap_type"]] = n.get(c["cap_type"], 0) + 1
-        assert max(n.values(), default=0) <= METHOD_PARAMS["caps"]["max_same_market_per_slip"], name
-    assert by
-    # ACCA39 / FULL keep today's membership rule (still produced)
-    picks = [r for r in w1_run["records"] if r["pick"] and r["pick"]["tier"] == "STRONG"]
-    assert s["FULL"] and {leg["eventId"] for leg in s["FULL"]} <= {r["eventId"] for r in picks}   # type caps apply
-    assert s["ACCA39"] and len(s["ACCA39"]) <= METHOD_PARAMS["caps"]["max_picks"]
 
 
 def test_goal_market_predicate():
@@ -224,49 +211,14 @@ def test_goal_market_predicate():
         assert not D.is_goal_market(mid), mid
 
 
-def test_audit_goal_markets_exempt_from_type_cap(w1_run):
-    res = copy.deepcopy(w1_run)
-    goal = [r for r in res["records"] if r["pick"] and D.is_goal_market(r["pick"]["market_id"])]
-    cap = METHOD_PARAMS["caps"]["max_same_market_per_slip"]
-    assert goal
-    # one cap type repeated past the per-type cap: goal markets are NOT trimmed in normative ...
-    legs = [dict(eventId=goal[0]["eventId"], type_key=goal[0]["pick"]["type_key"], tier="STRONG",
-                 odds=goal[0]["pick"]["odds"])] * (cap + 3)
-    res["slips"]["GOALS"] = list(legs)
-    aud = DA.audit_method(res, _events(), "normative")
-    assert len(res["slips"]["GOALS"]) == cap + 3 and not [t for t in aud["slipTrims"] if t["slip"] == "GOALS"]
-    assert res["slips_meta"]["GOALS"]["n_legs"] == cap + 3      # meta follows the audited slip
-    # ... and the 39-leg limit still trims
-    res["slips"]["GOALS"] = [legs[0]] * 41
-    DA.audit_method(res, _events(), "normative")
-    assert len(res["slips"]["GOALS"]) == 39
-
-
-def _cand_of(run, leg):
-    rec = next(r for r in run["records"] if r["eventId"] == leg["eventId"])
-    if rec["pick"] and rec["pick"]["type_key"] == leg["type_key"]:
-        return rec["pick"]
-    return next(c for c in rec["candidates"] if c["type_key"] == leg["type_key"])
-
-
-@pytest.mark.parametrize("run", ["interim_run", "w1_run"])
-def test_slips_meta(run, request):
-    res = request.getfixturevalue(run)
-    meta = res["slips_meta"]
-    assert set(meta) == set(res["slips"])
-    for kind, legs in res["slips"].items():
-        m = meta[kind]
-        long_shot = kind in ("ACCA39", "FULL")
-        assert m["optional_long_shot"] is long_shot
-        assert m["book_by_default"] is (METHOD_PARAMS["slips"]["long_shots"]["book_by_default"] if long_shot else True)
-        assert m["max_legs"] == D.slip_limits(True)[kind] and m["n_legs"] == len(legs)
-        if not legs:
-            assert m["fair_joint"] is m["p_joint"] is m["odds_total"] is None
-            continue
-        cs = [_cand_of(res, leg) for leg in legs]
-        assert m["fair_joint"] == pytest.approx(math.prod(c["fair"] for c in cs), rel=1e-12)
-        assert m["p_joint"] == pytest.approx(math.prod(c["p"] for c in cs), rel=1e-12)       # Π p_val
-        assert m["odds_total"] == pytest.approx(math.prod(leg["odds"] for leg in legs), rel=1e-12)
+def test_cap_walk_goal_markets_exempt():
+    cfg = D._profile_cfg("normative")
+    rec = dict(eventId="e")
+    goal = [(rec, dict(cap_type="Over/Under|total=2.5", market_id="ou_o25")) for _ in range(20)]
+    other = [(rec, dict(cap_type="Draw No Bet|", market_id="dnb_h")) for _ in range(20)]
+    assert len(D.cap_walk(goal, 39, cfg)) == 20
+    assert len(D.cap_walk(other, 39, cfg)) == METHOD_PARAMS["caps"]["max_same_market_per_slip"]
+    assert len(D.cap_walk(goal, 39, D._profile_cfg("reference"))) == 20      # reference: no type caps at all
 
 
 def test_slips_meta_arithmetic_by_hand():

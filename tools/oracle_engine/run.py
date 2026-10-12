@@ -483,7 +483,7 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
         # per-fixture analysis above still feeds the fixture cards / catalogue /
         # divergence report, but none of its gates, tally thresholds or pivots
         # choose a pick here.
-        method_res = directive_select.run_method(raw_events, now_dt, profile=profile, banned=banned)
+        method_res = directive_select.run_method(raw_events, now_dt, profile=profile, banned=banned, date=date)
         # [2026-10-10 W3] Self-audit BEFORE the board is cut: a pick that fails an
         # arithmetic/provenance check becomes NO BET AUDIT_FAIL(<check>) here.
         aud_m = directive_audit.audit_method(method_res, raw_events, profile)

@@ -28,7 +28,7 @@ def _get(path: str):
 
 
 APPROVED = {
-    "METHOD_VERSION": "2026-10-12.1",
+    "METHOD_VERSION": "2026-10-12.2",
     # §16 amendments (2026-10-11, owner-approved)
     "gates.ev_min": 0.0,
     "evidence_groups.strong_min_groups": 3,

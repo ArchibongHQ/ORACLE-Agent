@@ -110,6 +110,71 @@ def calibrate(targets: list[tuple], coherent: bool = False) -> dict:
                 model_means=[float(ph), float(pd), float(po)], err=float(err))
 
 
+# ── §19.4 strength-gap factor kappa (normative) ──────────────────────────────
+def widen(lh: float, la: float, kappa: float) -> tuple[float, float]:
+    """``T = lh + la``, ``r = ln(lh/la)``, ``lh' = T / (1 + exp(-kappa r))``, ``la' = T - lh'``
+    (total goals kept, only the split widens; ``kappa = 1`` is the identity)."""
+    if kappa == 1:
+        return lh, la
+    T = lh + la
+    h = T / (1 + math.exp(-kappa * math.log(lh / la)))
+    return h, T - h
+
+
+def apply_kappa(fams: dict, kappa: float) -> None:
+    """In place on every family's (uncalibrated, §3) lambdas."""
+    for v in fams.values():
+        v["lh"], v["la"] = widen(v["lh"], v["la"], kappa)
+
+
+def _kappa_fams(fams: dict, kappa: float) -> dict:
+    return {k: dict(v, lh=widen(v["lh"], v["la"], kappa)[0], la=widen(v["lh"], v["la"], kappa)[1])
+            for k, v in fams.items()}
+
+
+def _home_away(fams: dict, P: tuple, sh: float, coherent: bool) -> tuple[float, float]:
+    """(P(home), P(away)) of the w-weighted family mix under calibration ``P = (H, rho, S)``."""
+    ph = pa = den = 0
+    for v in fams.values():
+        lh, la = v["lh"] * P[2] * P[0], v["la"] * P[2] / P[0]
+        if coherent:
+            F, S = grid(lh * sh, la * sh, P[1]), grid(lh * (1 - sh), la * (1 - sh), P[1])
+            d = np.convolve(np.bincount(_DIF_IDX, F.ravel(), 2 * _N - 1), np.bincount(_DIF_IDX, S.ravel(), 2 * _N - 1))
+            zero = 2 * (_N - 1)
+            h, a = d[zero + 1:].sum(), d[:zero].sum()
+        else:
+            g = grid(lh, la, P[1])
+            h, a = p_side(g, "home"), p_side(g, "away")
+        ph += h * v["w"]
+        pa += a * v["w"]
+        den += v["w"]
+    return ph / den, pa / den
+
+
+def fit_kappa(rows: list[tuple], cal: dict, coherent: bool) -> dict:
+    """§19.4 step 2. ``rows = [(families, fair_home, fair_away, sh)]`` over the
+    fixtures with a 1X2 book (families UNCALIBRATED, non-display). For each
+    kappa in ``calibration.kappa_grid`` (ascending) ``D_model = mean |P(H) -
+    P(A)|`` under ``cal``; ``D_mkt = mean |fair_H - fair_A|``; the first kappa
+    minimising ``|D_model - D_mkt|`` (strict ``<``) wins. Fewer than
+    ``calibration.kappa_min_n`` rows: kappa = 1."""
+    n = len(rows)
+    if n < _CAL["kappa_min_n"]:
+        return dict(kappa=1.0, n=n, D_mkt=None, D_model=None, note=f"fewer than {_CAL['kappa_min_n']} 1X2 books")
+    P = (cal["H"], cal["rho"], cal["S"])
+    d_mkt = float(np.mean([abs(r[1] - r[2]) for r in rows]))
+    best = None
+    for kappa in _CAL["kappa_grid"]:
+        diffs = []
+        for fams, _, _, sh in rows:
+            ph, pa = _home_away(_kappa_fams(fams, kappa), P, sh, coherent)
+            diffs.append(abs(ph - pa))
+        dm = float(np.mean(diffs))
+        if best is None or abs(dm - d_mkt) < best[0]:
+            best = (abs(dm - d_mkt), kappa, dm)
+    return dict(kappa=float(best[1]), n=n, D_mkt=d_mkt, D_model=best[2])
+
+
 def apply_calibration(fams: dict, cal: dict) -> None:
     """In place: ``lh *= S*H``, ``la *= S/H`` (that association, as the reference)."""
     sh, s_over_h = cal["S"] * cal["H"], cal["S"] / cal["H"]
@@ -168,7 +233,7 @@ def _clamp_b(b: float) -> float:
     return min(hi, max(lo, b))
 
 
-def fit_recalibration(cands_in_order: list[dict], state: dict | None) -> dict:
+def fit_recalibration(cands_in_order: list[dict], state: dict | None, interim: str = "slate") -> dict:
     """``{class: {a, b, source, n}}`` for every class in ``recalibration.classes``.
 
     Source ``outcomes`` when ``method_state.recalibration[k]`` has ``n >=
@@ -177,7 +242,11 @@ def fit_recalibration(cands_in_order: list[dict], state: dict | None) -> dict:
     non-restricted candidates of class k when there are ``>= slate_min_n`` of
     them (``b`` clamped to ``b_clamp`` and ``a`` refitted as ``mean(y) - b *
     mean(x)`` so the line still passes through the centroid); else the
-    identity ``a = 0, b = 1`` (source ``identity``)."""
+    identity ``a = 0, b = 1`` (source ``identity``).
+
+    ``interim="identity"`` (§19.1, normative 2026-10-12.2): without an outcomes
+    fit every class is the identity (``b = recalibration.interim_b``), source
+    ``identity``; ``n`` still counts the class's slate candidates."""
     xs: dict[str, list[float]] = defaultdict(list)
     ys: dict[str, list[float]] = defaultdict(list)
     for c in cands_in_order:
@@ -195,6 +264,9 @@ def fit_recalibration(cands_in_order: list[dict], state: dict | None) -> dict:
             continue
         x, y = xs.get(k, []), ys.get(k, [])
         n = len(x)
+        if interim == "identity":
+            out[k] = dict(a=0.0, b=float(_RECAL.get("interim_b", 1.0)), source="identity", n=n)
+            continue
         if n < _RECAL["slate_min_n"]:
             out[k] = dict(a=0.0, b=1.0, source="identity", n=n)
             continue

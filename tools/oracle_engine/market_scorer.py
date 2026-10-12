@@ -379,9 +379,16 @@ def ah_sign_proof(ev: dict) -> dict:
             "detail": "; ".join(bad) + ("" if mono else "; ladder not monotone")}
 
 
+#: §18.2 item 10: Total Over 0.5 is priced only for the slip pool (GOALS_FAV), never for single picks.
+SLIP_ONLY_ROWS: list[tuple] = [
+    ("ou_o05", "Over/Under", "Over 0.5", "G", ("Over/Under", "total=0.5", "Over 0.5", "Under 0.5"), _over(0.5), None),
+]
+
+
 # ── universe per profile ─────────────────────────────────────────────────────
-def universe(ev: dict, *, reference: bool) -> list[dict]:
-    """Market rows for one fixture in canonical order (spec §4.8 / §13.1)."""
+def universe(ev: dict, *, reference: bool, slip_rows: bool = False) -> list[dict]:
+    """Market rows for one fixture in canonical order (spec §4.8 / §13.1).
+    ``slip_rows`` (§18, normative) appends the slip-only rows (``slip_only=True``)."""
     def row(t, restricted=False):
         mid, cat, side, cls, src, fn, gb = t
         return dict(id=mid, cat=cat, side=side, cls=cls, src=src, fn=fn, gb=None if reference else gb,
@@ -411,6 +418,8 @@ def universe(ev: dict, *, reference: bool) -> list[dict]:
                              src=("ahLadder", k, "away", "home"), gb=None, restricted=False, rung=ladder[k],
                              fn=(lambda h: lambda g, F, S: ah_wq(g, "away", h))(-v + 0.0)))
     rows += [row(t, restricted=True) for t in _RESTRICTED_ROWS]
+    if slip_rows:
+        rows += [dict(row(t), slip_only=True) for t in SLIP_ONLY_ROWS]
     return rows
 
 
@@ -471,21 +480,26 @@ def corner_over_p(lc: float, line: float) -> float:
 
 # ── scoring (spec §4.7, §4.9) ────────────────────────────────────────────────
 def score_fixture(ev: dict, fams: dict, grids: dict, *, reference: bool, devig: str = "proportional",
-                  display_only: frozenset | tuple = ()) -> list[dict]:
+                  display_only: frozenset | tuple = (), odds_floor: float | None = None,
+                  slip_rows: bool = False) -> list[dict]:
     """Every admitted candidate for one fixture, in canonical order, with raw
     (pre-de-bias) combined p, push and per-family conditional p.
 
     ``display_only`` (§16.2/§16.8) families are scored and reported in
-    ``per_raw`` but never count as applicable and never enter p / push."""
+    ``per_raw`` but never count as applicable and never enter p / push.
+    ``odds_floor`` (§18.1) replaces ``gates.odds_min`` as the lower odds bound
+    and ``slip_rows`` adds the slip-only rows (both for the §18 slip pool; the
+    caller keeps sub-floor and slip-only candidates out of single picks)."""
     am = market_book(ev)
     out = []
     corner_fams = None
-    for r in universe(ev, reference=reference):
+    lo = _GATES["odds_min"] if odds_floor is None else odds_floor
+    for r in universe(ev, reference=reference, slip_rows=slip_rows):
         price = price_row(am, r, devig)
         if price is None:
             continue
         o = price["odds"]
-        if o < _GATES["odds_min"] or o > _GATES["odds_max"]:
+        if o < lo or o > _GATES["odds_max"]:
             continue
         per: dict[str, tuple] = {}
         wts: dict[str, float] = {}
@@ -526,6 +540,8 @@ def score_fixture(ev: dict, fams: dict, grids: dict, *, reference: bool, devig: 
                         **price, p_raw=p_raw, push=push,
                         per_raw={k: v[0] for k, v in per.items()},
                         app=[k for k in per if k not in display_only]))
+        if r.get("slip_only"):
+            out[-1]["slip_only"] = True
         if r["src"][0] == "ahLadder":
             k = float(r["src"][1])
             out[-1].update(ah_side=r["src"][2], ah_line=(k if r["src"][2] == "home" else -k) + 0.0,

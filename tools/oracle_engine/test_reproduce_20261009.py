@@ -165,7 +165,7 @@ def test_reference_acca39_is_first_39_strong_by_rk(ref_run, ref_doc):
 def test_normative_smoke(norm_run):
     res = norm_run
     picks = [r for r in res["records"] if r["pick"]]
-    acca = res["slips"]["ACCA39"]
+    acca = res["board"]                      # §18: the single-pick board (no ACCA39 slip in normative)
     assert 0 < len(acca) <= METHOD_PARAMS["caps"]["max_picks"]
     for r in picks:
         pk = r["pick"]
@@ -181,7 +181,8 @@ def test_normative_smoke(norm_run):
         assert "Context" not in pk["applicable"]                       # §16.2 display-only
         # §17.1: edge / p_min on p_val (``edge``/``p``), the 0.15 veto on the vote probability
         assert pk["edge"] >= 0.03 and abs(pk["edge_vote"]) <= 0.15 and pk["p"] >= 0.5
-        assert pk["ev_gate"] >= METHOD_PARAMS["gates"]["ev_min"]       # §16.6
+        if pk["ev_gate_applies"]:                                      # §16.6 / §19.3 (off for picks)
+            assert pk["ev_gate"] >= METHOD_PARAMS["gates"]["ev_min"]
         assert pk["eventId"] == r["eventId"]
         if pk["cat"] == "Asian Handicap":
             assert pk["ah"]["label"] == f"Asian Handicap {pk['side']}"
@@ -189,13 +190,16 @@ def test_normative_smoke(norm_run):
     # SUPPORTED legs only after every STRONG leg in the 39-acca (D6)
     tiers = [leg["tier"] for leg in acca]
     assert tiers == sorted(tiers, key=lambda t: t != "STRONG")
-    # type cap <= 12 per money slip
+    # type cap <= 12 per slip (§18.1: the leg's own cap type; exempt slips / goal markets / DC12 excluded)
+    from . import directive_slips as DS
+    assert set(res["slips"]) == set(DS.KINDS)
     for name, legs in res["slips"].items():
-        by = {r["eventId"]: r["pick"]["cap_type"] for r in picks}
         counts: dict = {}
         for leg in legs:
-            counts[by[leg["eventId"]]] = counts.get(by[leg["eventId"]], 0) + 1
+            if not DS.type_cap_exempt(name, leg["market_id"]):
+                counts[leg["cap_type"]] = counts.get(leg["cap_type"], 0) + 1
         assert max(counts.values(), default=0) <= METHOD_PARAMS["caps"]["max_same_market_per_slip"], name
+        assert len(legs) <= METHOD_PARAMS["caps"]["max_picks"] and len({x["eventId"] for x in legs}) == len(legs)
     # AH pivots are recorded with their trigger
     piv = [r["pick"]["pivot"] for r in picks if r["pick"]["pivot"]]
     assert piv and all(D.is_restricted(*p["from_type_key"].split(" ", 1)) or "Under" in p["from_type_key"]
@@ -215,7 +219,7 @@ def test_normative_smoke(norm_run):
     assert res["method_state_sha256"] is None or len(res["method_state_sha256"]) == 64     # §16.9
     # every NO BET carries one of the five reasons
     assert {r["no_bet"]["reason"] for r in res["records"] if r["no_bet"]} <= set(D.NO_BET_REASONS)
-    print(f"normative: {res['census']}; acca={len(acca)} full={len(res['slips']['FULL'])}")
+    print(f"normative: {res['census']}; board={len(acca)} slips={ {k: len(v) for k, v in res['slips'].items()} }")
 
 
 def test_normative_restricted_is_scored_never_shipped(norm_run):
