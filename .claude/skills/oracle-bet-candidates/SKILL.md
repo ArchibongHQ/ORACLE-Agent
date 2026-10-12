@@ -233,7 +233,7 @@ match context** (high DQS ≥ 70, model lean ≥ 50% per G2, and no market-conte
 - Primary: `deepseek-v4-flash` (current default)
 - Fallback: `glm-5.2` → `laguna-s-2.1` → `step-3.7-flash`
 - Keyless-first: a missing provider key is **never** a blocker; the Google-AI-Mode + local-Claude ensemble runs without one (owner standing rule).
-- The 07:00 WAT stats gap-fill job runs the deterministic Cline CLI model chain to write `.tmp/stats/{fixture_id}.json` with the 55+ field "Stats Data to acquire" spec.
+- The 07:00 WAT stats gap-fill job runs `tools/gapfill_daily.py` (deterministic fetchers). The per-fixture Cline gap-fill (`.tmp/stats/{fixture_id}.json`) was removed 2026-10-12 because nothing consumed its output.
 
 ## Phase 2 — Forecasting engine
 
@@ -387,7 +387,7 @@ reference to one in older docs is stale.
 
 ## Skill invocation
 
-- **Daily batch**: Runs automatically at 09:35 WAT via `apps/worker/src/unifiedBatch.ts` → `runOracleBetCandidatesBatch()`. The 07:00 WAT stats gap-fill (Deepseek/Cline chain) runs first to populate `.tmp/stats/{fixture_id}.json`.
+- **Daily batch**: Runs automatically at 09:35 WAT via `apps/worker/src/unifiedBatch.ts` → `runOracleBetCandidatesBatch()`. The 07:00 WAT stats gap-fill (`tools/gapfill_daily.py`) runs first.
 - **Manual date analysis**: `cd packages/runtime; node scripts/top39_runner.mjs YYYY-MM-DD` then `python packages/runtime/scripts/render_top39_html.py YYYY-MM-DD`.
 - **Measure a change**: `pnpm replay:golden` then `python -m pytest tools/test_golden_acceptance.py -q`.
 - **Standing priorities (in order)**: (1) Honesty over volume — a thin or empty list is valid, and **0 is a valid answer**. (2) Low-variance markets with strong data support outrank higher-variance ones at comparable edge. (3) The market is the prior — edges are deviations you can defend with named data, measured against the **de-vigged** price, never the raw implied.

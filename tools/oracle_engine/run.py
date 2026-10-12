@@ -483,7 +483,7 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
         # per-fixture analysis above still feeds the fixture cards / catalogue /
         # divergence report, but none of its gates, tally thresholds or pivots
         # choose a pick here.
-        method_res = directive_select.run_method(raw_events, now_dt, profile=profile, banned=banned)
+        method_res = directive_select.run_method(raw_events, now_dt, profile=profile, banned=banned, date=date)
         # [2026-10-10 W3] Self-audit BEFORE the board is cut: a pick that fails an
         # arithmetic/provenance check becomes NO BET AUDIT_FAIL(<check>) here.
         aud_m = directive_audit.audit_method(method_res, raw_events, profile)
@@ -648,6 +648,11 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
         meta["method"] = {k: method_res.get(k) for k in ("METHOD_VERSION", "NOW", "profile", "league_mu_group",
                                                          "calibration", "offsets", "recalibration", "benter",
                                                          "method_state_sha256", "method", "census", "slips")}
+        # [2026-10-12 §17] the per-class shrink weights of the value probability and the per-slip
+        # meta (leg cap, optional long shot, market-fair / model joint chance); normative only.
+        for k in ("shrink", "slips_meta"):
+            if k in method_res:
+                meta["method"][k] = method_res[k]
     slate = _sanitize(slate)
 
     try:
@@ -685,6 +690,9 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
                 for k, v in method_res["recalibration"].items())
                 + f" benter={method_res.get('benter')} method_state_sha256={method_res.get('method_state_sha256')}",
                 file=stdout)
+        if method_res.get("shrink"):
+            print("shrink: " + "; ".join(f"{k}=(w={v['w_used']:.3f}, {v['source']}, n={v['n']})"
+                                         for k, v in method_res["shrink"].items()), file=stdout)
     print(census_line(census), file=stdout)
     print(f"wrote {path}", file=stdout)
     return {"slate": slate, "path": path, "exit": 0, "census": census}

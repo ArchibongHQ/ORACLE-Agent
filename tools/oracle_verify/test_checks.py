@@ -119,41 +119,41 @@ def _ah_pick(norm_output):
     raise AssertionError("no AH pick on the normative slate")
 
 
-def test_ah_sign_flipped_label_dropped(norm_output, sidecar, P, norm_derived):
-    slate = copy.deepcopy(norm_output)
+def test_ah_sign_flipped_label_dropped(norm_w1_output, sidecar, P_w1, norm_w1_derived):
+    slate = copy.deepcopy(norm_w1_output)
     rec = _ah_pick(slate)
     # Flip the rung the pick claims (its own price triple when present, else book_as).
     tgt = rec["pick"] if rec["pick"].get("market_name") is not None else rec["pick"]["book_as"]
     flipped = -float(str(tgt["specifier"]).split("=")[-1])
     tgt["specifier"] = "%g" % flipped if flipped != 0 else "1"
-    v = _v(slate, sidecar, P, norm_derived, profile="normative")
+    v = _v(slate, sidecar, P_w1, norm_w1_derived, profile="normative")
     (o,) = _verdict(v, rec["eventId"])
     assert o["verdict"] == "DROP" and any(r.startswith("AH_SIGN") for r in o["reasons"])
 
 
-def test_ah_book_as_wrong_handicap_dropped(norm_output, sidecar, P, norm_derived):
+def test_ah_book_as_wrong_handicap_dropped(norm_w1_output, sidecar, P_w1, norm_w1_derived):
     """An engine-style pick whose SportyBet booking target sits on the wrong hcp line is dropped."""
-    slate = copy.deepcopy(norm_output)
+    slate = copy.deepcopy(norm_w1_output)
     rec = _ah_pick(slate)
     pk = rec["pick"]
     key = float(str(pk.get("specifier") or pk["book_as"]["specifier"]).split("=")[-1])
     pk["book_as"] = {"market_name": "Handicap", "specifier": "hcp=%g" % (-key if key else 1),
                      "selection_desc": pk["side"], "odds": pk["odds"]}
-    v = _v(slate, sidecar, P, norm_derived, profile="normative")
+    v = _v(slate, sidecar, P_w1, norm_w1_derived, profile="normative")
     (o,) = _verdict(v, rec["eventId"])
     assert o["verdict"] == "DROP" and any(r.startswith("AH_SIGN(book_as") for r in o["reasons"])
 
 
-def test_ah_ladder_swapped_fails_sign_proof(norm_output, sidecar, P, norm_derived):
+def test_ah_ladder_swapped_fails_sign_proof(norm_w1_output, sidecar, P_w1, norm_w1_derived):
     """Swap home/away on the sidecar ladder: the §5.4 DNB anchor and monotonicity proofs fail."""
-    slate = copy.deepcopy(norm_output)
+    slate = copy.deepcopy(norm_w1_output)
     rec = _ah_pick(slate)
     sc = copy.deepcopy(sidecar)
     ev = _event(sc, rec["eventId"])
     for k, rung in ev["odds"]["ahLadder"].items():
         rung["home"], rung["away"] = rung["away"], rung["home"]
-    assert checks.ah_sign_proof(_event(sidecar, rec["eventId"]), P) == []
-    v = _v(slate, sc, P, norm_derived, profile="normative")
+    assert checks.ah_sign_proof(_event(sidecar, rec["eventId"]), P_w1) == []
+    v = _v(slate, sc, P_w1, norm_w1_derived, profile="normative")
     (o,) = _verdict(v, rec["eventId"])
     assert o["verdict"] == "DROP"
     assert any(r.startswith("AH_MONOTONIC") for r in o["reasons"])
@@ -166,32 +166,36 @@ def test_ah_sign_proof_holds_on_whole_sidecar(sidecar, P):
     assert {k: v for k, v in fails.items() if v} == {}
 
 
-def test_slip_type_cap_and_limits(norm_output, sidecar, P, norm_derived):
-    slate = copy.deepcopy(norm_output)
+def test_slip_type_cap_and_limits(five_output, sidecar, P_w1_five, five_derived):
+    slate = copy.deepcopy(five_output)
     # the most frequent cap type among the normative picks (2nd Half DC before 2026-10-11.1, AH after)
     cts = {r["eventId"]: r["pick"]["cap_type"] for r in slate["records"] if r.get("pick")}
     top = max(set(cts.values()), key=lambda t: sum(1 for v in cts.values() if v == t))
     shdc = [p["eventId"] for p in slate["picks"] if cts[p["eventId"]] == top]
-    assert len(shdc) > P["caps"]["max_same_market_per_slip"]
+    assert len(shdc) > P_w1_five["caps"]["max_same_market_per_slip"]
     strong = [p["eventId"] for p in slate["picks"] if p["tier"] == "STRONG"]
-    slate["slips"] = {"ACCA39": shdc, "BANKERS": strong[: P["slips"]["bankers"]["max_legs"] + 1]}
-    v = _v(slate, sidecar, P, norm_derived, profile="normative")
-    cap13 = _verdict(v, shdc[P["caps"]["max_same_market_per_slip"]])[0]
+    slate["slips"] = {"ACCA39": shdc, "BANKERS": strong[: P_w1_five["slips"]["bankers"]["max_legs"] + 1]}
+    v = _v(slate, sidecar, P_w1_five, five_derived, profile="normative")
+    cap13 = _verdict(v, shdc[P_w1_five["caps"]["max_same_market_per_slip"]])[0]
     assert cap13["verdict"] == "DROP" and any(r.startswith("SLIP_TYPE_CAP(ACCA39") for r in cap13["reasons"])
-    over = _verdict(v, strong[P["slips"]["bankers"]["max_legs"]])[0]
+    over = _verdict(v, strong[P_w1_five["slips"]["bankers"]["max_legs"]])[0]
     assert any(r.startswith("SLIP_OVER_LIMIT(BANKERS") for r in over["reasons"])
     assert _verdict(v, shdc[0])[0]["verdict"] == "PASS"
 
 
-def test_bound_market(norm_output, sidecar, P, norm_derived):
-    slate = copy.deepcopy(norm_output)
-    picks = [r for r in slate["records"] if r.get("pick") and r["pick"]["cat"] == "Draw No Bet"]
+def test_bound_market(norm_w1_output, sidecar, P_w1, norm_w1_derived):
+    slate = copy.deepcopy(norm_w1_output)
+    # binding expected = the allMarkets name / selection of book_as (§10.7(3), markets not in the observed list);
+    # §19.2 changed which markets win, so any two such picks serve
+    picks = [r for r in slate["records"] if r.get("pick") and r["pick"]["cat"] != "Asian Handicap"
+             and r["pick"]["market_id"] not in checks._OBSERVED_BIND]
     good, bad = picks[0], picks[1]
+    gb = good["pick"]["book_as"]
     slate["bookedLegs"] = [
-        {"eventId": good["eventId"], "sportyMarket": "Draw No Bet", "selectionLabel": good["pick"]["side"]},
+        {"eventId": good["eventId"], "sportyMarket": gb["market_name"], "selectionLabel": gb["selection_desc"]},
         {"eventId": bad["eventId"], "sportyMarket": "1X2", "selectionLabel": bad["pick"]["side"]},
     ]
-    v = _v(slate, sidecar, P, norm_derived, profile="normative")
+    v = _v(slate, sidecar, P_w1, norm_w1_derived, profile="normative")
     assert _verdict(v, good["eventId"])[0]["verdict"] == "PASS"
     o = _verdict(v, bad["eventId"])[0]
     assert o["verdict"] == "DROP" and any(r.startswith("WRONG_MARKET_BOUND") for r in o["reasons"])

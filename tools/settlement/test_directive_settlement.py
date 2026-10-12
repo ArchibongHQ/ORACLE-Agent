@@ -549,3 +549,17 @@ def test_cli_prefers_the_booking_beside_the_method_file_and_booking_flag_overrid
     assert a["booking_code"] == "AUTO" and a["verdict"] == "won"
     assert o["booking_code"] == "OVR" and o["verdict"] == "lost"
     assert sd.main(base + ["--booking", str(tmp_path / "nope.json")]) == 1
+
+
+def test_ledger_row_carries_the_green_group_count():
+    # evidence groups win over families; with no groups the green family list is the count
+    m = method([rec(1, cand("Over 2.5", "over25", green=["Season", "Recent5"],
+                            groups={"a": "green", "b": "green", "c": "green", "d": "neutral"}))])
+    (row,) = settle(m, results((1, (2, 1), (1, 0))))["rows"]
+    assert row["n_green_groups"] == 3
+    m = method([rec(1, cand("Over 2.5", "over25", green=["Season", "Recent5"], green_groups=["g1"]))])
+    (row,) = settle(m, results((1, (2, 1), (1, 0))))["rows"]
+    assert row["n_green_groups"] == 1
+    m = method([rec(1, cand("Over 2.5", "over25", green=["Season", "Recent5"]))])
+    (row,) = settle(m, results((1, (2, 1), (1, 0))))["rows"]
+    assert row["n_green_groups"] == 2

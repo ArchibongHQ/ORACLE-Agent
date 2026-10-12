@@ -51,7 +51,12 @@ import {
   selectDueFixtures,
   selectDueSharpFixtures,
 } from "./closingOddsSweep.js";
-import { type LoopDeps, runLearningLoop, runMethodClosingCapture } from "./learningLoop.js";
+import {
+  type LoopDeps,
+  runLearningHealthCheck,
+  runLearningLoop,
+  runMethodClosingCapture,
+} from "./learningLoop.js";
 import { refreshClvLedgerFromArtifacts } from "./oracleBetCandidates.js";
 import { acquireRunLock, releaseRunLock } from "./runLock.js";
 import {
@@ -1659,4 +1664,21 @@ export async function learningLoopJob(): Promise<void> {
   const dayBefore = watYesterdayString(new Date(now.getTime() - 86_400_000));
   const status = await runLearningLoop([watYesterdayString(now), dayBefore], learningDeps());
   process.stdout.write(`[learning] nightly loop: ${status}\n`);
+  // Unattended self-check (owner-approved): verify the loop wrote what it should; alert on FAIL.
+  if (status === "disabled") return;
+  const date = watYesterdayString(now);
+  const health = await runLearningHealthCheck(date, learningDeps());
+  const failing = health.failing.length ? ` (${health.failing.join(", ")})` : "";
+  process.stdout.write(`[learning] health ${date}: ${health.status}${failing}\n`);
+  if (
+    (health.status === "FAIL" || health.status === "ERROR") &&
+    env.TELEGRAM_BOT_TOKEN &&
+    env.TELEGRAM_CHAT_ID
+  ) {
+    await sendTelegramText(
+      env.TELEGRAM_BOT_TOKEN,
+      env.TELEGRAM_CHAT_ID,
+      `ORACLE — learning loop health ${health.status} for ${date}${failing}. See .tmp/health/learning_${date}.json.`
+    );
+  }
 }

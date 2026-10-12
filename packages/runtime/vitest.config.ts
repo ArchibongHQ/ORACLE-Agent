@@ -27,6 +27,7 @@ export default defineConfig({
       "@oracle/engine": resolve(__dirname, "../engine/src/index.ts"),
       "@oracle/storage": resolve(__dirname, "../storage/src/index.ts"),
       "@oracle/llm": resolve(__dirname, "../llm/src/index.ts"),
+      "@oracle/runtime": resolve(__dirname, "./src/index.ts"),
     },
   },
 });

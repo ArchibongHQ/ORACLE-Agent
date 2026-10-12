@@ -36,6 +36,8 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from . import market_scorer as MS
+from . import corners_slip as CS
+from . import directive_slips as DS
 from . import slate_calibration as SC
 from . import source_families as SF
 from .directive import KELLY_CAP, KELLY_MULTIPLIER, METHOD_PARAMS, METHOD_PARAMS_PATH, METHOD_VERSION
@@ -48,6 +50,7 @@ _CAPS = _P["caps"]
 _REF = _P["reference_profile"]
 _EG = _P["evidence_groups"]
 _BENTER = _P["benter"]
+_SHRINK = _P["shrink"]
 #: §16.3 evidence groups: (name, member families) in params order.
 GROUPS = tuple((g["name"], tuple(g["members"])) for g in _EG["groups"])
 #: §16.9 learned-state file (repo-relative path from the params).
@@ -90,7 +93,7 @@ CONTRACT_TYPE = {
     "tta_o05": "team_away_over05", "tta_o15": "team_away_over15",
     "tth_o25": "team_home_over25", "tth_o35": "team_home_over35",
     "tta_o25": "team_away_over25", "tta_o35": "team_away_over35",
-    "cor75": "corners_over_7_5",
+    "cor75": "corners_over_7_5", "ou_o05": "over05",
 }
 _GB_TYPE = {("Goal Bounds", "3-5+"): "gb_match_3_5", ("Goal Bounds", "2-5+"): "gb_match_2_5",
             ("Goal Bounds - Home", "1-3+"): "gb_home_1_3", ("Goal Bounds - Away", "1-3+"): "gb_away_1_3"}
@@ -132,6 +135,25 @@ def _profile_cfg(profile: str) -> dict:
         benter=not ref or bool(_REF["benter"]),
         ev_gate=not ref or bool(_REF["ev_gate"]),
         h2h_fix=not ref or bool(_REF["h2h_fix"]),
+        # §17 switches: p_val shrunk toward the market, class A for AH rungs,
+        # the §17.3 slip caps + slips_meta (normative only; reference unchanged).
+        shrink=not ref or bool(_REF["shrink_to_market"]),
+        ah_class=not ref or bool(_REF["ah_class"]),
+        slips17=not ref,
+        goal_uncapped=not ref and bool(_CAPS.get("goal_markets_uncapped")),
+        # §18 switches: the eleven booking slips (replacing the five) and the DC12 screen / Draw group.
+        eleven=(not ref and bool(_P["slips"].get("eleven"))) or (ref and bool(_REF["eleven_slips"])),
+        dc12=not ref or bool(_REF["dc12"]),
+        # §20 switch: the twelfth slip CORNERS (normative; reference = no corners slip).
+        corners_slip=(not ref and bool(_P["slips"].get("twelve"))) or (ref and bool(_REF.get("corners_slip"))),
+        # §19 switches (normative = params; reference = the 2026-10-09 behaviour).
+        identity_votes=bool(_REF["identity_votes"]) if ref else _P["recalibration"].get("interim_source") == "identity",
+        ev_gate_picks=bool(_REF["ev_gate_picks"]) if ref else bool(_BENTER.get("ev_gate_picks", True)),
+        strength_gap=bool(_REF["strength_gap"]) if ref else True,
+        odds_floor_goalrich_over=bool(_REF["odds_floor_goalrich_over"]) if ref else True,
+        km_lowest_odds=bool(_REF["km_lowest_odds"]) if ref else True,
+        kf_market_chance=bool(_REF["kf_market_chance"]) if ref else True,
+        pick_edge_on_vote=bool(_REF["pick_edge_on_vote"]) if ref else _G.get("pick_edge_on") == "p_vote",
         display_only=(frozenset() if ref and _REF["context_votes"]
                       else frozenset(_EG["display_only_families"])),
     )
@@ -175,6 +197,38 @@ def h2h_dropped(state: dict | None) -> bool:
             and h["brier_skill"] <= _P["h2h"]["drop_if_brier_skill_le"])
 
 
+def shrink_weights(state: dict | None) -> dict:
+    """§17.2 ``{k: {w_used, source, n}}`` for every class in ``shrink.classes``.
+
+    Interim: ``w_cap_ah`` for class A, else ``w_cap_default``. Learned
+    (``method_state.shrink[k] = {w, se, n}`` with ``n >= shrink.outcomes_min_n``):
+    ``w_fit = clamp(w, 0, 1)``; the cap is lifted (``w_used = w_fit``) only when
+    ``w - 1.96 se > 0``, else ``w_used = min(w_fit, cap_k)``. A fit without
+    ``se`` never lifts the cap."""
+    fitted = (state or {}).get("shrink") or {}
+    out = {}
+    for k in _SHRINK["classes"]:
+        cap = _SHRINK["w_cap_ah"] if k == "A" else _SHRINK["w_cap_default"]
+        f = fitted.get(k) if isinstance(fitted, dict) else None
+        f = f if isinstance(f, dict) else {}
+        n = int(f.get("n") or 0)
+        if f.get("w") is not None and n >= _SHRINK["outcomes_min_n"]:
+            w = float(f["w"])
+            w_fit = min(1.0, max(0.0, w))
+            se = f.get("se")
+            lifted = se is not None and w - 1.96 * float(se) > 0
+            out[k] = dict(w_used=w_fit if lifted else min(w_fit, cap), source="outcomes", n=n)
+        else:
+            out[k] = dict(w_used=cap, source="interim", n=n)
+    return out
+
+
+def shrink_class(c: dict, ah_class: bool = True) -> str:
+    """§17.2 value-path class: every Asian Handicap rung is class A; every other
+    candidate keeps its §16.4 recalibration class (R / G / H / C)."""
+    return "A" if ah_class and c.get("cat") == "Asian Handicap" else c["recal_class"]
+
+
 def benter_c(p: float, f: float, alpha: float, beta: float) -> float:
     """§16.6 gate probability ``c = p^a f^b / (p^a f^b + (1-p)^a (1-f)^b)``."""
     num_ = p ** alpha * f ** beta
@@ -212,6 +266,15 @@ def votes(c: dict, groups: bool = False) -> None:
         c["group_share"] = len(c["green_groups"]) / len(gv) if gv else 0.0
 
 
+def _add_draw_group(c: dict) -> None:
+    """§18.5 evidence group "Draw" on a full-time DC12 candidate carrying a ``dc12_screen``."""
+    gv = c["groups"]
+    gv["Draw"] = DS.draw_vote(c["dc12_screen"])
+    c["green_groups"] = [k for k, v in gv.items() if v == "green"]
+    c["opposing_groups"] = [k for k, v in gv.items() if v == "opposing"]
+    c["group_share"] = len(c["green_groups"]) / len(gv)
+
+
 def group_votes(applicable: Iterable[str], green: Iterable[str], opposing: Iterable[str]) -> dict:
     """§16.3 ``{group: "green"|"opposing"|"neutral"}`` for the applicable groups
     (a group is applicable when any member family is). GREEN iff every
@@ -236,10 +299,15 @@ def counts(c: dict) -> tuple[int, int, int, float]:
 
 
 def gate_flags(c: dict) -> dict:
-    edge, p = c["edge"], c["p"]
+    edge, p = c["edge"], c["p"]                  # value: p_val under §17.1 (= p_vote otherwise)
+    if c.get("gate_on") == "p_vote":             # §19.7: edge (= p_vote - fair) and floor on p_vote
+        p = c["p_vote"]
     evg = c.get("ev_gate")
-    return dict(edge=edge >= _G["edge_min"], veto=abs(edge) <= _G["veto_abs_gap"], p=p >= _G["p_min"],
-                ev=evg is None or evg >= _G["ev_min"])
+    # §19.3: ``ev_gate_applies`` False (normative, benter.ev_gate_picks = false) -> c / ev_gate are
+    # computed and shown but are no pass/fail test for picks or slips.
+    return dict(edge=edge >= _G["edge_min"], veto=abs(c.get("edge_vote", edge)) <= _G["veto_abs_gap"],
+                p=p >= _G["p_min"],
+                ev=evg is None or not c.get("ev_gate_applies", True) or evg >= _G["ev_min"])
 
 
 def _flags_strong(c: dict) -> bool:
@@ -267,9 +335,15 @@ def is_supported(c: dict) -> bool:
 
 
 def k_m(c: dict) -> tuple:
-    """Within-fixture key (§8.2; §16.3 green-group count + share), descending."""
+    """Within-fixture key (§8.2; §16.3 green-group count + share), descending.
+    §17.1: the rank reads the VOTE probability (``p_vote`` / ``edge_vote``).
+    §19.2 (normative, a candidate carrying ``goal_pref``): ``(green, goal_pref,
+    -odds, share, edge_vote, p_vote)`` - goal markets first in goal-rich
+    fixtures, then the lowest odds."""
     g, _, _, share = counts(c)
-    return (g, share, c["edge"], c["p"])
+    if "goal_pref" in c:
+        return (g, c["goal_pref"], -c["odds"], share, c["edge_vote"], c["p_vote"])
+    return (g, share, c.get("edge_vote", c["edge"]), c.get("p_vote", c["p"]))
 
 
 def best_of(cands: list[dict]) -> dict | None:
@@ -414,6 +488,8 @@ def _closest(sel: list[dict]) -> dict | None:
         out.update(groups=dict(c["groups"]), green_groups=list(c["green_groups"]))
     if c.get("ev_gate") is not None:
         out.update(c=c["c"], ev=c["ev"], ev_gate=c["ev_gate"])
+    if "w" in c:
+        out.update(p_vote=c["p_vote"], edge_vote=c["edge_vote"], w=c["w"], shrink_class=c["shrink_class"])
     return out
 
 
@@ -421,11 +497,14 @@ def _closest(sel: list[dict]) -> dict | None:
 def k_f(rec: dict, c: dict, cfg: dict) -> tuple:
     """Cross-fixture key, compared descending (§9.3); reference = ``rk``."""
     g, _, _, share = counts(c)
+    edge, p = c.get("edge_vote", c["edge"]), c.get("p_vote", c["p"])      # §17.1 vote probability
     if cfg["rank_reference"]:
-        return (g, share, c["edge"], c["p"])
+        return (g, share, edge, p)
     lab = rec["labels"]
     prio = 2 if lab["goal_rich"] else (1 if lab["senior"] else 0)
-    return (g, share, prio, c["edge"], c["p"], rec["dq"]["score"])
+    if cfg.get("kf_market_chance"):              # §19.6: the market's chance before edge
+        return (g, share, prio, c["fair"], edge, p, rec["dq"]["score"])
+    return (g, share, prio, edge, p, rec["dq"]["score"])
 
 
 def _rank(items: list[tuple[dict, dict]], cfg: dict) -> list[tuple[dict, dict]]:
@@ -433,16 +512,37 @@ def _rank(items: list[tuple[dict, dict]], cfg: dict) -> list[tuple[dict, dict]]:
     return sorted(items, key=lambda rc: k_f(rc[0], rc[1], cfg), reverse=True)
 
 
+#: §19.5 params names -> market ids (``gates.goalrich_over_markets``).
+_GR_OVER_IDS = {"ou_o1.5": "ou_o15", "total_o0.5": "ou_o05", "tth_o0.5": "tth_o05", "tta_o0.5": "tta_o05"}
+GOALRICH_OVER = frozenset(_GR_OVER_IDS[m] for m in _G.get("goalrich_over_markets", []))
+_GOAL_MARKET = re.compile(r"^(ou_o|tth_o|tta_o|gb_)|^bhu15_no$")
+
+
+def is_goal_market(market_id: str | None, book_name: str | None = None) -> bool:
+    """§17.3 goal market (owner 2026-10-12): Over/Under Over lines, team-total Overs, Goal Bounds and
+    Both Halves Under 1.5 - No. A Goal Bounds booking is the O/U candidate priced at the better
+    Goal Bounds outcome (§5.5), so its ``market_id`` is the O/U row; ``book_name`` (the ``book_as``
+    market name, "Goal Bounds"/"Goal Bounds - Home"/"- Away") and a ``gb_*`` id make it explicit."""
+    if market_id and _GOAL_MARKET.search(market_id):
+        return True
+    return str(book_name or "").startswith("Goal Bounds")
+
+
 def cap_walk(ranked: list[tuple[dict, dict]], limit: int | None, cfg: dict) -> list[tuple[dict, dict]]:
+    """Walk the ranked legs up to ``limit``; ``max_same_market_per_slip`` per cap type, except goal
+    markets when ``caps.goal_markets_uncapped`` (normative, §17.3)."""
     out, counts = [], {}
     cap = _CAPS["max_same_market_per_slip"]
     for rec, c in ranked:
         if limit is not None and len(out) >= limit:
             break
         t = c["cap_type"]
-        if cfg["type_caps"] and counts.get(t, 0) >= cap:
+        exempt = ((cfg.get("goal_uncapped") and is_goal_market(c.get("market_id"), (c.get("book_as") or {}).get("market_name")))
+                  or (cfg.get("dc12") and _CAPS.get("dc12_uncapped") and c.get("market_id") == "dc_12"))
+        if cfg["type_caps"] and not exempt and counts.get(t, 0) >= cap:
             continue
-        counts[t] = counts.get(t, 0) + 1
+        if not exempt:                           # exempt legs do not use up their type's cap
+            counts[t] = counts.get(t, 0) + 1
         out.append((rec, c))
     return out
 
@@ -456,7 +556,7 @@ def build_slips(records: list[dict], cfg: dict) -> dict:
     bk = _P["slips"]["bankers"]
     bank = [(r, c) for r, c in strong if c["p"] >= bk["p_min"] and counts(c)[0] == counts(c)[1]
             and (r["labels"]["senior"] or not bk["senior_only"]) and c["odds"] <= bk["odds_max"]]
-    bank = sorted(bank, key=lambda rc: (counts(rc[1])[0], rc[1]["p"]), reverse=True)
+    bank = sorted(bank, key=lambda rc: (counts(rc[1])[0], rc[1].get("p_vote", rc[1]["p"])), reverse=True)
     goals = []
     for r in records:
         gc = [c for c in r.get("_cands") or [] if c["selectable"] and not c["restricted"] and c["cls"] == "G"
@@ -466,15 +566,67 @@ def build_slips(records: list[dict], cfg: dict) -> dict:
             goals.append((r, b))
     goals = _rank(goals, cfg)
     acca_pool = strong + (supp if cfg["supported_fill"] else [])
+    lim = slip_limits(cfg)
     slips = {
         "BANKERS": cap_walk(bank, bk["max_legs"], cfg),
-        "GOALS": cap_walk(goals, mx, cfg),
-        "GOALRICH": cap_walk([rc for rc in strong if rc[0]["labels"]["goal_rich"]], mx, cfg),
+        "GOALS": cap_walk(goals, lim["GOALS"], cfg),
+        "GOALRICH": cap_walk([rc for rc in strong if rc[0]["labels"]["goal_rich"]], lim["GOALRICH"], cfg),
         "ACCA39": cap_walk(acca_pool, mx, cfg),
         "FULL": cap_walk(strong, None, cfg),
     }
     return {k: [dict(eventId=r["eventId"], type_key=c["type_key"], tier=c.get("tier") or "STRONG",
                      odds=c["odds"]) for r, c in v] for k, v in slips.items()}, strong, supp
+
+
+def slip_limits(cfg_or_slips17: dict | bool) -> dict:
+    """Leg limit per slip kind (None = unlimited). §17.3 (normative): GOALS and
+    GOALRICH at ``slips.goals/goalrich.max_legs`` (39 = the booking-code limit,
+    owner 2026-10-12); reference: ``caps.max_picks``."""
+    s17 = cfg_or_slips17["slips17"] if isinstance(cfg_or_slips17, dict) else bool(cfg_or_slips17)
+    mx = _CAPS["max_picks"]
+    sl = _P["slips"]
+    return {"BANKERS": sl["bankers"]["max_legs"],
+            "GOALS": sl["goals"]["max_legs"] if s17 else mx,
+            "GOALRICH": sl["goalrich"]["max_legs"] if s17 else mx,
+            "ACCA39": mx, "FULL": None}
+
+
+#: §17.3 slips that are reported but booked only on request (ORACLE_BOOK_LONG_SHOTS=on).
+LONG_SHOT_SLIPS = ("ACCA39", "FULL")
+
+
+def _leg_cand(rec: dict, type_key: str) -> dict | None:
+    """The record's candidate a slip leg is booked on: the pick when its type
+    matches (a GOALS leg may be a different candidate of the same fixture)."""
+    pk = rec.get("pick")
+    if pk and pk.get("type_key") == type_key:
+        return pk
+    return next((c for c in rec.get("candidates") or [] if c.get("type_key") == type_key), None)
+
+
+def slips_meta(slips: dict, records: list[dict]) -> dict:
+    """§17.3 ``{KIND: {max_legs, optional_long_shot, book_by_default, n_legs,
+    odds_total, fair_joint, p_joint}}``: market-fair chance ``prod fair``, model
+    chance ``prod p_val`` (the record's ``p``), total odds ``prod odds``; the
+    three are None for an empty slip. Sibling of ``slips`` so the leg lists keep
+    their shape."""
+    by = {r["eventId"]: r for r in records}
+    lim = slip_limits(True)
+    ls = _P["slips"]["long_shots"]
+    out = {}
+    for kind, legs in slips.items():
+        fj = pj = ot = 1.0
+        for leg in legs:
+            c = _leg_cand(by[leg["eventId"]], leg["type_key"])
+            fj *= c["fair"]
+            pj *= c["p"]
+            ot *= leg["odds"]
+        long_shot = kind in LONG_SHOT_SLIPS
+        out[kind] = dict(max_legs=lim.get(kind), optional_long_shot=long_shot,
+                         book_by_default=bool(ls["book_by_default"]) if long_shot else True,
+                         n_legs=len(legs), odds_total=ot if legs else None,
+                         fair_joint=fj if legs else None, p_joint=pj if legs else None)
+    return out
 
 
 # ── candidate record (§12) ───────────────────────────────────────────────────
@@ -505,13 +657,23 @@ def _cand_record(c: dict) -> dict:
     if "groups" in c:
         out.update(groups=dict(c["groups"]), green_groups=list(c["green_groups"]),
                    opposing_groups=list(c["opposing_groups"]), group_share=c["group_share"])
+    if "w" in c:                                # §17.1: p / edge above are the VALUE probability p_val
+        out.update(p_vote=c["p_vote"], edge_vote=c["edge_vote"], w=c["w"], shrink_class=c["shrink_class"])
+    if "dc12_screen" in c:                      # §18.5
+        out["dc12_screen"] = c["dc12_screen"]
+    if "gate_on" in c:                          # §19.7
+        out.update(gate_on=c["gate_on"], edge_val=c["edge_val"])
+    if "goal_pref" in c:                        # §19.2 / §19.3
+        out.update(goal_pref=c["goal_pref"], ev_gate_applies=c["ev_gate_applies"])
+    if c.get("slip_pool_only"):                 # §18.1: priced for the slip pool only (never a single pick)
+        out["slip_pool_only"] = True
     return out
 
 
 # ── the run ──────────────────────────────────────────────────────────────────
 def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
                banned: Iterable[Any] = (), method_state: Any = _DEFAULT_STATE,
-               method_state_sha256: str | None = None) -> dict:
+               method_state_sha256: str | None = None, date: str | None = None) -> dict:
     """The whole method over one sidecar. No wall clock; the only I/O is the
     §16.9 learned-state read when ``method_state`` is not passed.
 
@@ -585,6 +747,23 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
     cal = SC.calibrate(targets, coherent=cfg["coherent"])
     if cal["H"] is None:      # empty target set: identity scaling, stated (spec is silent)
         cal.update(H=1.0, rho=_P["calibration"]["rho_grid"][0], S=1.0, note="no calibration targets; identity")
+    kfit = None
+    if cfg["strength_gap"]:
+        # §19.4: (H, rho, S) at kappa = 1 (above), kappa against the market's home-away gap, refit.
+        rows = []
+        for rec, ev, fams in pre:
+            f12 = DS._fair_1x2(ev, cfg["devig"])
+            if f12 is not None:
+                rows.append(({k: v for k, v in fams.items() if k not in display_only}, f12[0], f12[2],
+                             SF.fh_share(ev)))
+        kfit = SC.fit_kappa(rows, cal, cfg["coherent"])
+        for rec, ev, fams in pre:
+            SC.apply_kappa(fams, kfit["kappa"])
+        if kfit["kappa"] != 1.0:
+            cal2 = SC.calibrate(targets, coherent=cfg["coherent"])   # targets share the (now widened) dicts
+            if cal2["H"] is not None:
+                cal = cal2
+        cal["kappa"] = kfit["kappa"]
     for rec, ev, fams in pre:
         SC.apply_calibration(fams, cal)
         if cfg["context"]:
@@ -594,37 +773,91 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
             else:
                 rec["_why_not"][SF.CONTEXT] = "no rest / availability signal, or the two disagree"
 
-    # §4 scoring (raw) for every analysed fixture.
+    # §4 scoring (raw) for every analysed fixture. §18 (normative): the slip pool
+    # also prices sub-floor odds (down to slips.low_odds_floor) and the slip-only
+    # rows; those candidates (``_low``) never enter the single-pick analysis,
+    # the recalibration fit or the §6.5 type counts of the single-pick pool.
     all_cands: list[dict] = []
+    low_cands: list[dict] = []
     for rec, ev, fams in pre:
         sh = SF.fh_share(ev)
         rec["fh_share"] = sh
         grids = {k: MS.family_grids(v["lh"], v["la"], cal["rho"], sh, coherent=cfg["coherent"])
                  for k, v in fams.items()}
+        floor = (_P["slips"]["low_odds_floor"] if cfg["eleven"] else
+                 _G["odds_min_goalrich_over"] if cfg["odds_floor_goalrich_over"] else None)
         cands = MS.score_fixture(ev, fams, grids, reference=cfg["reference"], devig=cfg["devig"],
-                                 display_only=display_only)
+                                 display_only=display_only, odds_floor=floor,
+                                 slip_rows=cfg["eleven"] or cfg["odds_floor_goalrich_over"])
         proof = MS.ah_sign_proof(ev)
         rec["ah_sign_proof"] = proof
+        lam = DS.fixture_lambdas(fams, display_only) if (cfg["eleven"] or cfg["dc12"]) else None
+        if cfg["eleven"]:
+            rec["lambda"] = lam
+        scr = DS.dc12_screen(ev, lam, cfg["devig"], now) if cfg["dc12"] else None
         for c in cands:
             c["restricted"] = bool(c.get("restricted")) or is_restricted(c["cat"], c["side"])
             if c["cat"] == "Asian Handicap":
                 c["ah_blocked"] = not (proof["label_ok"] and proof["monotone_ok"])
-        rec["_cands"] = cands
-        all_cands.extend(cands)
+            if scr is not None and c["market_id"] == "dc_12":
+                c["dc12_screen"] = scr
+        gr_floor = cfg["odds_floor_goalrich_over"] and rec["labels"]["goal_rich"]
+        for c in cands:
+            # §19.5: goal-rich Over 1.5 / Over 0.5 enter the single pool from odds_min_goalrich_over.
+            c["_single"] = (c["odds"] >= _G["odds_min_goalrich_over"] if gr_floor and c["market_id"] in GOALRICH_OVER
+                            else not c.get("slip_only") and c["odds"] >= _G["odds_min"])
+            if cfg["km_lowest_odds"]:
+                c["goal_pref"] = int(rec["labels"]["goal_rich"] and DS.is_goal_market_181(c["market_id"]))
+                c["ev_gate_applies"] = cfg["ev_gate_picks"]
+        main = [c for c in cands if c.pop("_single")] if cands else []
+        main_ids = {id(c) for c in main}
+        low = [c for c in cands if id(c) not in main_ids]
+        for c in low:
+            c["slip_pool_only"] = True
+        rec["_cands"], rec["_low"] = main, low
+        all_cands.extend(main)
+        low_cands.extend(low)
 
     # §6.5 de-bias (reference) or §16.4 logit recalibration (normative), §7 /
     # §16.3 votes, §16.6 Benter gate probability + EV gate.
     offsets = SC.debias_offsets(all_cands)
-    recal = SC.fit_recalibration(all_cands, state) if cfg["recal"] == "logit" else None
+    recal = (SC.fit_recalibration(all_cands, state, interim="identity" if cfg["identity_votes"] else "slate")
+             if cfg["recal"] == "logit" else None)
     benter = benter_params(state) if cfg["benter"] else None
-    for c in all_cands:
-        o = offsets[c["type_key"]]
-        c["selectable"] = o["selectable"]
-        if recal is not None:
-            SC.apply_recalibration(c, recal[c["recal_class"]])
+    shrink = shrink_weights(state) if cfg["shrink"] else None
+    # §18.1 slip-pool-only candidates: a type is selectable when the whole scored
+    # set (single-pick pool + slip pool) holds >= debias_min_n of it.
+    union_n: dict[str, int] = {}
+    for c in all_cands + low_cands:
+        union_n[c["type_key"]] = union_n.get(c["type_key"], 0) + 1
+    for c in all_cands + low_cands:
+        if c.get("slip_pool_only"):
+            c["selectable"] = union_n[c["type_key"]] >= _P["calibration"]["debias_min_n"]
+            if recal is not None:
+                SC.apply_recalibration(c, recal[c["recal_class"]])
+            else:
+                SC.apply_debias(c, None)
         else:
-            SC.apply_debias(c, o["offset"])
+            o = offsets[c["type_key"]]
+            c["selectable"] = o["selectable"]
+            if recal is not None:
+                SC.apply_recalibration(c, recal[c["recal_class"]])
+            else:
+                SC.apply_debias(c, o["offset"])
         votes(c, groups=cfg["groups"])
+        if cfg["groups"] and "dc12_screen" in c:
+            _add_draw_group(c)
+        # §17.1: p_vote (flags, groups, veto, rank) = the §16.4 recalibrated p;
+        # p_val (edge, p_min, c, EV, EV_gate, stakes, slips) = p_raw shrunk toward fair.
+        c["p_vote"], c["edge_vote"] = c["p"], c["edge"]
+        if shrink is not None:
+            k = shrink_class(c, cfg["ah_class"])
+            c["shrink_class"], c["w"] = k, shrink[k]["w_used"]
+            c["p"] = SC.shrink_to_market(c["p_raw"], c["fair"], c["w"])
+            c["edge"] = c["p"] - c["fair"]
+            if cfg["pick_edge_on_vote"]:
+                # §19.7: the pick gates read p_vote; ``edge`` = p_vote - fair, ``edge_val`` = p_val - fair.
+                c["gate_on"], c["edge_val"], c["edge"] = "p_vote", c["edge"], c["edge_vote"]
         c["ev"] = c["p"] * (1 - c["push"]) * c["odds"] + c["push"] - 1
         c["c"] = c["ev_gate"] = None
         if benter is not None:
@@ -633,13 +866,19 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
             cc = c["c"] if c["c"] is not None else c["p"]
             c["ev_gate"] = cc * (1 - c["push"]) * c["book_as"]["odds"] + c["push"] - 1
 
+    if cfg["corners_slip"]:                      # §20.2-§20.7 corner candidates per analysed fixture
+        for rec, ev, fams in pre:
+            rec["corners"] = CS.score_corners(ev, cfg["devig"], recal["C"] if recal else None,
+                                              shrink["C"]["w_used"] if shrink else None)
+
     census = {"events": len(events), "BETTING_CLOSED": 0, "INSUFFICIENT_DATA": 0, "analysed": len(pre),
               "STRONG": 0, "SUPPORTED": 0, "NO_BET": 0, "no_bet_reasons": {}, "closest_headline": {},
               "pivots": 0}
     for rec, ev, fams in pre:
         ch = choose(rec["_cands"], cfg)
         rec["families"] = _fam_view(fams, rec.pop("_why_not"))
-        rec["calibration"] = dict(H=cal["H"], rho=cal["rho"], S=cal["S"], target_n=cal["target_n"])
+        rec["calibration"] = dict(H=cal["H"], rho=cal["rho"], S=cal["S"], target_n=cal["target_n"],
+                                  **({"kappa": cal["kappa"]} if "kappa" in cal else {}))
         if ch["pick"] is not None:
             c = ch["pick"]
             c["tier"] = ch["tier"]
@@ -656,7 +895,7 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
             head = (ch["closest"]["why_rejected"][0].split("(")[0] if ch["closest"] and ch["closest"]["why_rejected"]
                     else "NONE")
             census["closest_headline"][head] = census["closest_headline"].get(head, 0) + 1
-        rec["candidates"] = [_cand_record(c) for c in rec["_cands"]]
+        rec["candidates"] = [_cand_record(c) for c in rec["_cands"] + rec.pop("_low", [])]
     for rec in records:
         if rec["no_bet"] and rec["no_bet"]["reason"] in ("BETTING_CLOSED", "INSUFFICIENT_DATA"):
             census[rec["no_bet"]["reason"]] += 1
@@ -666,6 +905,14 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         if rec.get("_pick_cand") is not None:
             rec["pick"] = rec["_pick_cand"]          # temporarily the live candidate for ranking
     slips, strong, supp = build_slips(records, cfg)
+    board = None
+    if cfg["eleven"]:
+        # §18: the eleven slips replace the five; the single-pick board (39 ceiling) keeps the old
+        # ACCA39 walk as ``board`` (not a slip, not booked) for the slate rows.
+        board = slips["ACCA39"]
+        slips = DS.build_eleven(records, date or now.date().isoformat())
+        if cfg["corners_slip"]:                  # §20.8-§20.9
+            slips[CS.KIND] = CS.build_corners_slip(records)
     pos = {id(r): i + 1 for i, (r, _) in enumerate(strong + supp)}
     memberships: dict[str, list[str]] = {}
     for name, legs in slips.items():
@@ -682,16 +929,35 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
                            booking=dict(live_odds=None, bound_market=None, bound_selection=None, dropped_from=[]))
     offsets_out = {k: dict(offset=v["offset"] if recal is None else None, n=v["n"], selectable=v["selectable"])
                    for k, v in offsets.items()}
-    return dict(METHOD_VERSION=METHOD_VERSION, NOW=now.isoformat().replace("+00:00", "Z"), profile=profile,
+    out = dict(METHOD_VERSION=METHOD_VERSION, NOW=now.isoformat().replace("+00:00", "Z"), profile=profile,
                 league_mu_group=group, gmu=gmu,
                 calibration=dict(H=cal["H"], rho=cal["rho"], S=cal["S"], target_n=cal["target_n"],
-                                 market_means=cal.get("market_means"), model_means=cal.get("model_means")),
+                                 market_means=cal.get("market_means"), model_means=cal.get("model_means"),
+                                 **({"kappa": cal["kappa"], "kappa_fit": kfit} if kfit is not None else {})),
                 offsets=offsets_out, recalibration=recal, benter=benter,
                 method_state_sha256=state_sha,
                 method=dict(devig=cfg["devig"], halves_coherent=cfg["coherent"], evidence_groups=cfg["groups"],
                             ev_gate=cfg["ev_gate"], h2h_fix=cfg["h2h_fix"], display_only=sorted(display_only),
                             recalibration=cfg["recal"]),
                 census=census, slips=slips, records=records)
+    if shrink is not None:                       # §17 stamps (normative only; reference envelope unchanged)
+        out["shrink"] = shrink
+        out["method"].update(shrink_to_market=True, ah_class=cfg["ah_class"])
+    if cfg["eleven"]:                            # §18.4
+        out["board"] = board
+        out["slips_meta"] = DS.slips_meta(slips)
+        out["method"].update(eleven_slips=True, dc12=cfg["dc12"])
+        if cfg["corners_slip"]:
+            out["method"]["corners_slip"] = True
+    if not cfg["reference"]:                     # §19 switches in force
+        out["method"].update(identity_votes=cfg["identity_votes"], ev_gate_picks=cfg["ev_gate_picks"],
+                             strength_gap=cfg["strength_gap"], odds_floor_goalrich_over=cfg["odds_floor_goalrich_over"],
+                             km_lowest_odds=cfg["km_lowest_odds"], kf_market_chance=cfg["kf_market_chance"],
+                             pick_edge_on_vote=cfg["pick_edge_on_vote"])
+        DS.stamp_memberships(out)
+    elif cfg["slips17"]:
+        out["slips_meta"] = slips_meta(slips, records)
+    return out
 
 
 def rec_pivot(rec: dict, c: dict) -> dict | None:
@@ -714,7 +980,7 @@ def _contract_row(rec: dict, track: str) -> dict:
     """A ``selection._contract_row``-shaped row for ``report.rows_from_selection``."""
     pk = rec["pick"]
     kelly = push_aware_kelly(pk["p"] * (1 - pk["push"]), pk["push"], pk["odds"])
-    stake = display_stake(pk["p"], pk["push"], pk["odds"], track, pk["pivot"] is not None)
+    stake = display_stake(pk["p"], pk["push"], pk["odds"], track, pk["pivot"] is not None, pk.get("ev_gate"))
     return {
         "fixture_id": rec["eventId"], "market_type": pk["contract_market_type"],
         # "Over/Under Over 2.5" would read as an Under row to the audit's label
@@ -729,7 +995,10 @@ def _contract_row(rec: dict, track: str) -> dict:
         "home": rec["home"], "away": rec["away"], "league": rec["league"],
         "method": dict(type_key=pk["type_key"], green=pk["green"], opposing=pk["opposing"],
                        applicable=pk["applicable"], rank=pk["rank"], slips=pk["slips"], pivot=pk["pivot"],
-                       book_as=pk["book_as"], method_version=METHOD_VERSION),
+                       book_as=pk["book_as"], method_version=METHOD_VERSION,
+                       **({"p_vote": pk["p_vote"], "p_val": pk["p"], "w": pk["w"], "shrink_class": pk["shrink_class"]}
+                          if "w" in pk else {}),
+                       **({"edge_val": pk["edge_val"]} if "edge_val" in pk else {})),
     }
 
 
@@ -740,8 +1009,12 @@ def _contract_row(rec: dict, track: str) -> dict:
 _P_STAKE_CAP_PCT = 2.0
 
 
-def display_stake(p: float, push: float, odds: float, track: str, is_pivot: bool) -> float:
-    if track == "supported":
+def display_stake(p: float, push: float, odds: float, track: str, is_pivot: bool,
+                  ev_gate: float | None = None) -> float:
+    # §19.8: the pick stays on the board, but no stake when its staking EV (§16.6
+    # ``ev_gate`` at the booked odds, c on p_val) is below ``gates.ev_min``.
+    # ``None`` (reference profile: no Benter gate) keeps the stake unchanged.
+    if track == "supported" or (ev_gate is not None and ev_gate < _G["ev_min"]):
         return 0.0
     if is_pivot:
         return 0.25
@@ -757,15 +1030,17 @@ def select_board(result: dict) -> dict:
     ``rows`` = the STRONG legs of the 39-acca (track ``banker`` when also on the
     Bankers slip, else ``value``); ``supported`` = its SUPPORTED filler legs."""
     by_id = {r["eventId"]: r for r in result["records"]}
-    bankers = {leg["eventId"] for leg in result["slips"]["BANKERS"]}
+    # §18: the normative envelope has no BANKERS / ACCA39 slip; the board is ``result["board"]``.
+    bankers = {leg["eventId"] for leg in result["slips"].get("BANKERS") or []}
+    acca = result["slips"]["ACCA39"] if "ACCA39" in result["slips"] else (result.get("board") or [])
     rows, supported = [], []
-    for leg in result["slips"]["ACCA39"]:
+    for leg in acca:
         rec = by_id[leg["eventId"]]
         if rec["pick"]["tier"] == "STRONG":
             rows.append(_contract_row(rec, "banker" if rec["eventId"] in bankers else "value"))
         else:
             supported.append(_contract_row(rec, "supported"))
-    in_acca = {leg["eventId"] for leg in result["slips"]["ACCA39"]}
+    in_acca = {leg["eventId"] for leg in acca}
     dropped = [{"fixture_id": r["eventId"], "label": f"{r['pick']['cat']} {r['pick']['side']}",
                 "reason": "slate_full", "detail": "39-acca ceiling or type cap (a ceiling, never a quota)"}
                for r in result["records"] if r["pick"] and r["eventId"] not in in_acca]
@@ -791,4 +1066,5 @@ def select_board(result: dict) -> dict:
 __all__ = ["PROFILES", "CEILING", "NO_BET_REASONS", "LEGACY_REASON_MAP", "is_restricted", "run_method",
            "select_board", "choose", "why_rejected", "k_m", "k_f", "best_of", "is_strong", "is_supported",
            "cap_walk", "contract_market_type", "group_votes", "counts", "benter_c", "benter_params",
-           "h2h_dropped", "load_method_state", "GROUPS", "METHOD_STATE_PATH"]
+           "h2h_dropped", "load_method_state", "GROUPS", "METHOD_STATE_PATH", "shrink_weights",
+           "shrink_class", "slip_limits", "slips_meta", "LONG_SHOT_SLIPS", "is_goal_market"]

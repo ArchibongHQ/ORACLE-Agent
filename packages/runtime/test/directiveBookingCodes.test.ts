@@ -26,8 +26,8 @@ import { CONTRACT_VERSION } from "@oracle/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SpawnFn } from "../src/engineSlate.js";
 import { buildGoldenIndex, GOLDEN_DATE, goldenEngineOpts } from "../src/goldenReplay.js";
-import { loadBookingSafetyParams } from "../src/reprice.js";
-import { type MethodFileLike, SLIP_KINDS } from "../src/slipPolicy.js";
+import { loadBookingSafetyParams, repriceBoardRows } from "../src/reprice.js";
+import { type MethodFileLike, methodLegKey, SLIP_KINDS_LEGACY } from "../src/slipPolicy.js";
 import {
   type BookAsTriple,
   bookDirectiveSlips,
@@ -182,15 +182,124 @@ const params = loadBookingSafetyParams(ROOT);
 const slipIds = (method: Json, kind: string): string[] =>
   (method.slips[kind] as Json[]).map((e) => e.eventId);
 
+describe("directive booking: LIVE_UNVERIFIED (live price could not be fetched)", () => {
+  const KEEP = "sr:match:72044714"; // DC Draw or Away: edge 0.141, EV_gate ~0.083 at the stale 2.05
+  const THIN = "sr:match:72513902"; // 2H DC Home or Away: edge 0.0355 < edge_min + 0.02
+
+  const failing = (base: Harness, ids: string[]): Harness => ({
+    calls: base.calls,
+    deps: {
+      ...base.deps,
+      fetchEventData: (async (eventId: string) =>
+        ids.includes(eventId)
+          ? { data: null, reason: "http_503" }
+          : base.deps.fetchEventData(eventId)) as never,
+    },
+  });
+
+  it("keeps a comfortable-margin leg, drops a thin one, and lists the kept one everywhere", async () => {
+    const method = methodFixture();
+    const h = failing(harness(method), [KEEP, THIN]);
+    const out = await bookDirectiveSlips({
+      method,
+      verify: null,
+      params,
+      deps: h.deps,
+      bookLongShots: true,
+    });
+    const t = out.tickets.find((x) => x.kind === "ACCA39");
+    expect(t?.code).toMatch(/^CODE/);
+
+    // thin margin: dropped (and refilled), never booked blind
+    const drop = t?.safetyDrops?.find((d) => d.eventId === THIN);
+    expect(drop?.reason).toBe("LIVE_UNVERIFIED_THIN");
+    expect(drop?.detail).toContain("http_503");
+    expect(t?.legs.map((l) => l.eventId)).not.toContain(THIN);
+
+    // comfortable margin: booked at the stale price, but labelled and listed
+    expect(t?.liveUnverified?.map((u) => u.eventId)).toEqual([KEEP]);
+    expect(t?.liveUnverified?.[0]).toMatchObject({ reason: "http_503", staleOdds: 2.05 });
+    expect(t?.liveUnverified?.[0]?.edgeStale).toBeGreaterThan(0.05);
+    expect(t?.liveUnverified?.[0]?.evGateStale).toBeGreaterThan(0.02);
+    const leg = t?.legs.find((l) => l.eventId === KEEP);
+    expect(leg?.liveStatus).toBe("LIVE_UNVERIFIED");
+    expect(t?.legs.filter((l) => l.liveStatus === "LIVE_UNVERIFIED")).toHaveLength(1);
+
+    // artifact: per ticket and as one flat list the caption/report read
+    const art = directiveBookingArtifact(DATE, out, "m") as Json;
+    expect(art.liveUnverified.filter((u: Json) => u.slip === "ACCA39")).toHaveLength(1);
+    expect(art.liveUnverified[0].eventId).toBe(KEEP);
+    expect((art.tickets as Json[]).find((x) => x.kind === "ACCA39")?.liveUnverified).toHaveLength(
+      1
+    );
+    expect(out.bookingSafety?.slips.find((x) => x.kind === "ACCA39")?.unverified).toHaveLength(1);
+  });
+
+  it("a slip with every live fetch working carries no liveUnverified key", async () => {
+    const method = methodFixture();
+    const h = harness(method);
+    const out = await bookDirectiveSlips({
+      method,
+      verify: null,
+      params,
+      deps: h.deps,
+      bookLongShots: true,
+    });
+    for (const t of out.tickets) expect(t.liveUnverified).toBeUndefined();
+    expect((directiveBookingArtifact(DATE, out, "m") as Json).liveUnverified).toEqual([]);
+  });
+
+  it("id-format regression: the board re-price resolves a team-total row through book_as (the legacy label mapper cannot)", async () => {
+    // 2026-10-11: 15/39 board rows were counted "fetch-failed" - every one was
+    // 'unmappable' (mapMarket knows no 'Away O/U Over 1.5'); the fetch itself was 200.
+    const method = methodFixture();
+    const id = "sr:match:72043180";
+    const label = "Away O/U Over 1.5";
+    expect(mapMarket(label, null)).toBeNull(); // the cause
+    const bind = directiveBindIndex(method).get(methodLegKey(id, label));
+    expect(bind?.bookAs.market_name).toBe("Away O/U");
+    const base = {
+      fetchEventData: async (eventId: string) => ({
+        data: liveEvent(method, eventId),
+        reason: null,
+      }),
+      resolveLive: (liveData: unknown, target: unknown) => {
+        const r = resolveSelection(liveData as never, target as never);
+        return r.matched
+          ? { matched: true, liveOdds: r.selection.odds, suspended: false }
+          : { matched: false, liveOdds: null, suspended: r.unmatched?.reason === "suspended" };
+      },
+      mapMarket: (m: string, sel: string | null) => mapMarket(m, sel),
+      evFloorFor: () => 0.02,
+      pushAwareEv: (p: number, _pi: number | null, odds: number) => p * odds - 1,
+      pushProbOf: () => null,
+      isPushCapableMarketType: () => false,
+    };
+    const row = { eventId: id, market: label, odds: 2.35, pShip: 0.53, track: "value" };
+    const without = await repriceBoardRows([row], base as never);
+    expect(without.census.fetchFailed.map((f) => f.reason)).toEqual(["unmappable"]);
+    const withBind = await repriceBoardRows([{ ...row, bookAs: bind?.bookAs }], base as never);
+    expect(withBind.census.fetchFailed).toEqual([]);
+    expect(withBind.rows[0]).toMatchObject({ liveOdds: 2.35 });
+    expect(withBind.rows[0]?.repriceFailed).toBeUndefined();
+  });
+});
+
 describe("directive booking: five method slips", () => {
   it("books every slip once, in the method's rank order, from book_as", async () => {
     const method = methodFixture();
     const h = harness(method);
-    const out = await bookDirectiveSlips({ method, verify: verifyFixture(), params, deps: h.deps });
+    const out = await bookDirectiveSlips({
+      method,
+      verify: verifyFixture(),
+      params,
+      deps: h.deps,
+      bookLongShots: true,
+    });
 
-    expect(out.tickets.map((t) => t.kind)).toEqual([...SLIP_KINDS]);
+    expect(out.tickets.map((t) => t.kind)).toEqual([...SLIP_KINDS_LEGACY]);
     expect(h.calls).toHaveLength(5);
-    SLIP_KINDS.forEach((kind, i) => {
+    SLIP_KINDS_LEGACY.forEach((kind, i) => {
       // the picks handed to the booker are the slip's own legs, in rank order
       expect(h.calls[i]?.map((p) => p.eventId)).toEqual(slipIds(method, kind));
     });
@@ -219,6 +328,82 @@ describe("directive booking: five method slips", () => {
     expect(out.omissions).toEqual([]);
   });
 
+  it("[§17.3] by default books only BANKERS / GOALS / GOALRICH; ACCA39 and FULL are optional long shots with no code", async () => {
+    const method = methodFixture();
+    const h = harness(method);
+    const out = await bookDirectiveSlips({
+      method,
+      verify: verifyFixture(),
+      params,
+      deps: h.deps,
+      bookLongShots: false,
+    });
+    expect(h.calls).toHaveLength(3);
+    expect(out.tickets.map((t) => t.kind)).toEqual([...SLIP_KINDS_LEGACY]);
+    for (const t of out.tickets) {
+      if (t.kind === "ACCA39" || t.kind === "FULL") {
+        expect(t.code).toBeNull();
+        expect(t.optionalLongShot).toBe(true);
+        expect(t.legs).toEqual([]);
+        expect(t.plannedLegs).toBeGreaterThan(0);
+        expect(t.marketFair).toBeGreaterThan(0);
+        expect(t.marketFair).toBeLessThan(1);
+        expect(t.error).toBe("optional long shot - not booked");
+      } else {
+        expect(t.code).toMatch(/^CODE\d$/);
+        expect(t.optionalLongShot).toBeUndefined();
+      }
+    }
+    const art = directiveBookingArtifact("2026-10-09", out, "2026-10-12.1") as Json;
+    expect(Object.keys(art.codes)).toEqual(["BANKERS", "GOALS", "GOALRICH"]);
+    expect(art.longShotsBooked).toBe(false);
+    expect((art.tickets as Json[]).find((t) => t.kind === "FULL")).toMatchObject({
+      code: null,
+      optionalLongShot: true,
+      notBooked: true,
+    });
+  });
+
+  it("[§17.3] ORACLE_BOOK_LONG_SHOTS=on (the env default) books all five as before", async () => {
+    const saved = process.env.ORACLE_BOOK_LONG_SHOTS;
+    try {
+      process.env.ORACLE_BOOK_LONG_SHOTS = "yes";
+      const method = methodFixture();
+      const h = harness(method);
+      const out = await bookDirectiveSlips({ method, verify: null, params, deps: h.deps });
+      expect(h.calls).toHaveLength(5);
+      expect(out.tickets.every((t) => t.code)).toBe(true);
+      process.env.ORACLE_BOOK_LONG_SHOTS = "off";
+      const h2 = harness(method);
+      await bookDirectiveSlips({ method, verify: null, params, deps: h2.deps });
+      expect(h2.calls).toHaveLength(3);
+    } finally {
+      if (saved === undefined) delete process.env.ORACLE_BOOK_LONG_SHOTS;
+      else process.env.ORACLE_BOOK_LONG_SHOTS = saved;
+    }
+  });
+
+  it("[§17.3] the method's slips_meta.book_by_default=false keeps a normal slip unbooked; max_legs trims defensively", async () => {
+    const method = methodFixture();
+    method.slips_meta = {
+      GOALS: { book_by_default: false },
+      BANKERS: { max_legs: 2 },
+    };
+    const h = harness(method);
+    const out = await bookDirectiveSlips({
+      method,
+      verify: null,
+      params,
+      deps: h.deps,
+      bookLongShots: false,
+    });
+    const goals = out.tickets.find((t) => t.kind === "GOALS");
+    expect(goals?.code).toBeNull();
+    expect(goals?.optionalLongShot).toBeUndefined();
+    expect(h.calls).toHaveLength(2);
+    expect(out.tickets.find((t) => t.kind === "BANKERS")?.legCount).toBe(2);
+  });
+
   it("leaves out a fixture the verifier dropped and records it per slip", async () => {
     const method = methodFixture();
     const verify = verifyFixture();
@@ -229,7 +414,13 @@ describe("directive booking: five method slips", () => {
     expect(verifierDropMap(verify).get(dropId)).toBe("verifier DROP: ODDS: bound price differs");
 
     const h = harness(method);
-    const out = await bookDirectiveSlips({ method, verify, params, deps: h.deps });
+    const out = await bookDirectiveSlips({
+      method,
+      verify,
+      params,
+      deps: h.deps,
+      bookLongShots: true,
+    });
 
     for (const call of h.calls) expect(call.map((p) => p.eventId)).not.toContain(dropId);
     const bankers = out.tickets.find((t) => t.kind === "BANKERS");
@@ -266,6 +457,7 @@ describe("directive booking: five method slips", () => {
       verify: verifyFixture(),
       params,
       deps: h.deps,
+      bookLongShots: true,
     });
     const t = out.tickets.find((x) => x.kind === kind);
     expect(t?.code).toMatch(/^CODE/);
@@ -287,7 +479,13 @@ describe("directive booking: five method slips", () => {
       odds: cand.odds,
     };
     const h = harness(method);
-    const out = await bookDirectiveSlips({ method, verify: null, params, deps: h.deps });
+    const out = await bookDirectiveSlips({
+      method,
+      verify: null,
+      params,
+      deps: h.deps,
+      bookLongShots: true,
+    });
     const call = h.calls[1];
     const pick = call?.find((p) => p.eventId === goalsLeg.eventId);
     expect(pick).toMatchObject({ market: "Goal Bounds", side: "Home 1-3+" });
@@ -316,6 +514,7 @@ describe("directive booking: five method slips", () => {
       verify: null,
       params,
       deps: { ...base.deps, bookAccumulator: book },
+      bookLongShots: true,
     });
     const t = out.tickets.find((x) => x.kind === kind);
     const drop = t?.safetyDrops?.find((d) => d.eventId === victim);
@@ -336,7 +535,13 @@ describe("directive booking: five method slips", () => {
     const method = methodFixture();
     const banned = slipIds(method, "GOALS")[0] as string;
     const h = harness(method, { banned: new Set([banned]) });
-    const out = await bookDirectiveSlips({ method, verify: null, params, deps: h.deps });
+    const out = await bookDirectiveSlips({
+      method,
+      verify: null,
+      params,
+      deps: h.deps,
+      bookLongShots: true,
+    });
     for (const call of h.calls) expect(call.map((p) => p.eventId)).not.toContain(banned);
     expect(out.tickets.find((t) => t.kind === "GOALS")?.droppedLegs[0]?.reason).toMatch(/banned/);
   });
@@ -346,7 +551,13 @@ describe("directive booking: five method slips", () => {
     for (const rec of method.records as Json[]) for (const c of candsOf(rec)) delete c.book_as;
     expect(directiveBindIndex(method).size).toBe(0);
     const h = harness(method);
-    const out = await bookDirectiveSlips({ method, verify: null, params, deps: h.deps });
+    const out = await bookDirectiveSlips({
+      method,
+      verify: null,
+      params,
+      deps: h.deps,
+      bookLongShots: true,
+    });
     expect(out.tickets).toEqual([]);
     expect(h.calls).toEqual([]);
     expect(out.omissions).toHaveLength(5);
@@ -368,11 +579,17 @@ describe("booking_<date>.json (what the renderer, the caption and the sender rea
     const dropId = slipIds(method, "BANKERS")[0] as string;
     ((verify.picks as Json[]).find((p) => p.eventId === dropId) as Json).verdict = "DROP";
     const h = harness(method);
-    const out = await bookDirectiveSlips({ method, verify, params, deps: h.deps });
+    const out = await bookDirectiveSlips({
+      method,
+      verify,
+      params,
+      deps: h.deps,
+      bookLongShots: true,
+    });
     const art = directiveBookingArtifact(DATE, out, "2026-10-09.1") as Json;
 
     expect(art.mode).toBe("directive");
-    expect(Object.keys(art.codes)).toEqual([...SLIP_KINDS]);
+    expect(Object.keys(art.codes)).toEqual([...SLIP_KINDS_LEGACY]);
     expect(art.code).toBe("CODE1");
     expect(art.error).toBeUndefined();
     const bankers = (art.tickets as Json[]).find((t) => t.kind === "BANKERS") as Json;
@@ -386,7 +603,13 @@ describe("booking_<date>.json (what the renderer, the caption and the sender rea
   it("is read back by render_directive.collect_codes with the right counts and totals", async () => {
     const method = methodFixture();
     const h = harness(method);
-    const out = await bookDirectiveSlips({ method, verify: verifyFixture(), params, deps: h.deps });
+    const out = await bookDirectiveSlips({
+      method,
+      verify: verifyFixture(),
+      params,
+      deps: h.deps,
+      bookLongShots: true,
+    });
     const path = join(dir, `booking_${DATE}.json`);
     writeFileSync(path, JSON.stringify(directiveBookingArtifact(DATE, out, "2026-10-09.1")));
 
@@ -408,7 +631,7 @@ describe("booking_<date>.json (what the renderer, the caption and the sender rea
       string,
       { code: string; legs: number; total: number }
     >;
-    expect(Object.keys(codes).sort()).toEqual([...SLIP_KINDS].sort());
+    expect(Object.keys(codes).sort()).toEqual([...SLIP_KINDS_LEGACY].sort());
     for (const t of out.tickets) {
       expect(codes[t.kind]).toMatchObject({ code: t.code, legs: t.legCount });
       expect(codes[t.kind]?.total).toBeCloseTo(t.totalOdds, 6);
@@ -459,10 +682,16 @@ describe("runTop39Pipeline directive booking (engine + verifier faked, booker fa
   let outDir: string;
 
   beforeEach(() => {
-    for (const k of ["ORACLE_ENGINE", "ENABLE_SPORTYBET_BOOKING", "ORACLE_NOW_UTC"]) {
+    for (const k of [
+      "ORACLE_ENGINE",
+      "ENABLE_SPORTYBET_BOOKING",
+      "ORACLE_NOW_UTC",
+      "ORACLE_BOOK_LONG_SHOTS",
+    ]) {
       saved[k] = process.env[k];
     }
     delete process.env.ORACLE_NOW_UTC;
+    process.env.ORACLE_BOOK_LONG_SHOTS = "on"; // these tests book all five (the §17.3 opt-in)
     delete process.env.ENABLE_SPORTYBET_BOOKING; // booking ON
     process.env.ORACLE_ENGINE = "python";
     root = mkdtempSync(join(tmpdir(), "w5c-pipe-"));
@@ -598,16 +827,40 @@ describe("runTop39Pipeline directive booking (engine + verifier faked, booker fa
     const bookingPath = join(outDir, `booking_${GOLDEN_DATE}.json`);
     const art = JSON.parse(readFileSync(bookingPath, "utf8")) as Json;
     expect(art.mode).toBe("directive");
-    expect(Object.keys(art.codes)).toEqual([...SLIP_KINDS]);
+    expect(Object.keys(art.codes)).toEqual([...SLIP_KINDS_LEGACY]);
     expect((art.tickets as Json[]).find((t) => t.kind === "BANKERS")).toMatchObject({
       legCount: 5,
       code: "CODE1",
     });
     // the caption path gets the same codes
     expect(res?.bookedCodes?.map((c) => [c.kind, c.code])).toEqual(
-      SLIP_KINDS.map((k, i) => [k, `CODE${i + 1}`])
+      SLIP_KINDS_LEGACY.map((k, i) => [k, `CODE${i + 1}`])
     );
     expect(res?.caption).toContain("CODE1");
+  }, 180_000);
+
+  it("[§17.3] without the long-shot env the caption lists booked codes first, then 'optional long shot - not booked' with the market chance", async () => {
+    delete process.env.ORACLE_BOOK_LONG_SHOTS;
+    const m = method();
+    wireBooker(m);
+    const res = await runPipe({ engineSpawnFn: spawnFor(m, true, null) });
+    expect(bookingFakes.book).toHaveBeenCalledTimes(3);
+    const lines = (res?.caption ?? "").split("\n");
+    const idx = (needle: string): number => lines.findIndex((l) => l.includes(needle));
+    expect(idx("CODE1")).toBeGreaterThan(0);
+    expect(idx("CODE3")).toBeGreaterThan(0);
+    const acca = lines.find((l) => l.includes("ACCA 39")) ?? "";
+    const full = lines.find((l) => l.includes("Full board")) ?? "";
+    expect(acca).toMatch(/— optional long shot — not booked · market 1 in [\d,.]+$/);
+    expect(full).toMatch(/— optional long shot — not booked · market 1 in [\d,.]+$/);
+    expect(res?.caption).not.toContain("CODE4");
+    expect(res?.caption).not.toContain("CODE5");
+    expect(idx("ACCA 39")).toBeGreaterThan(idx("CODE3"));
+    expect(res?.bookedCodes?.filter((c) => c.code).map((c) => c.kind)).toEqual([
+      "BANKERS",
+      "GOALS",
+      "GOALRICH",
+    ]);
   }, 180_000);
 
   it("the caption carries the verifier line (ALL CHECKS PASS / UNVERIFIED) and the result the engine alerts", async () => {

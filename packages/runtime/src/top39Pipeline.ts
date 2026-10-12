@@ -77,10 +77,16 @@ import {
   applyMarketTypeCap,
   type BookingSafetyParams,
   bookSlipWithSafety,
+  createLiveFetchCache,
+  directiveWinOrPushProb,
+  type LiveFetchCache,
+  type LiveUnverified,
   loadBookingSafetyParams,
+  type RepriceRow,
   repriceBoardRows,
   resolveRepriceMode,
   type SafetyDrop,
+  type SafetyLeg,
 } from "./reprice.js";
 import { SPORTYBET_SIDECAR_PATH } from "./selectFixtures.js";
 import {
@@ -90,23 +96,33 @@ import {
   writeSlateGuarded,
 } from "./slateFileGuard.js";
 import {
+  ALL_SLIP_KINDS,
   BOOKING_CODE_MAX_LEGS,
   type BookingCode,
   type BookingCodeKind,
+  bookLongShotsEnabled,
   buildBookingCodes,
   buildMethodSlipCodes,
   buildSlipPolicy,
   buildSlipTicketPicks,
+  goalRichOverFloorOf,
+  isLongShotKind,
   isPushCapableMarketType,
+  legBookingRules,
   type MethodFileLike,
   methodLegIndex,
   methodLegKey,
+  methodSlipMetaOf,
   methodSlipsOf,
   pushAwareEvOf,
   pushProbOf,
+  recordCandidatesOf,
   resolveSlipPolicyMode,
-  SLIP_KINDS,
   type SlipLeg,
+  type SlipRuleConstants,
+  shouldBookSlip,
+  slipFairJoint,
+  slipKindsOf,
   type TrimmedLeg,
 } from "./slipPolicy.js";
 import {
@@ -666,6 +682,8 @@ export interface Top39PipelineResult {
       rounds: number;
       exhausted: boolean;
       drops: SafetyDrop[];
+      /** Legs kept although their live price could not be fetched. */
+      unverified?: LiveUnverified[];
     }>;
   };
   /** [W5c — METHOD §10] Directive mode only: the five slips' booking outcome
@@ -695,9 +713,12 @@ export function isNonContractAhType(marketType: string | null | undefined): bool
 /* ══ [W5c — METHOD §10 / §10.7] Directive-mode booking ═══════════════════════
  *
  * Plain English: in directive mode the Python method has already decided which
- * legs sit on which of the five slips (BANKERS, GOALS, GOALRICH, ACCA39, FULL)
- * and, for every leg, written the exact SportyBet outcome to bet as `book_as`
- * {market_name, specifier, selection_desc}. This block books those five slips
+ * legs sit on which of the twelve slips (ELITE, GOALS_RICH, OVER15, AH, INSURANCE,
+ * MORNING, EVENING, LONGSHOTS, RANDOM, GOALS_FAV, DC12, CORNERS - METHOD_VERSION
+ * 2026-10-12.2, §18; the reference profile still emits the older five BANKERS,
+ * GOALS, GOALRICH, ACCA39, FULL, which book as before) and, for every leg,
+ * written the exact SportyBet outcome to bet as `book_as`
+ * {market_name, specifier, selection_desc}. This block books those slips
  * as-is - it never re-picks membership - and proves, against the LIVE SportyBet
  * market list, that the outcome it bound is the `book_as` one before a code is
  * kept. A leg whose live bind differs from `book_as` (or that cannot be mapped,
@@ -724,7 +745,20 @@ interface DirectiveBind {
 
 /** A slip leg that carries its booking identity through the safety loop.
  *  `bookAs` is the engine's exact SportyBet outcome (same object as `bind.bookAs`). */
-export type DirectiveLeg = SlipLeg & { bookAs: BookAsTriple; bind: DirectiveBind };
+export type DirectiveLeg = SlipLeg & {
+  bookAs: BookAsTriple;
+  bind: DirectiveBind;
+} & Partial<
+    Pick<
+      SafetyLeg,
+      | "gateMin"
+      | "oddsFloor"
+      | "oddsFloorExclusive"
+      | "oddsCeilExclusive"
+      | "oddsCeil"
+      | "typeCapExempt"
+    >
+  >;
 
 /** One booked (or failed) slip, as persisted and as the caption reads it. */
 export interface DirectiveBookedCode {
@@ -737,6 +771,22 @@ export interface DirectiveBookedCode {
   legCount: number;
   /** Why there is no code (absent when there is one). */
   error?: string;
+  /** [§17.3] True for ACCA39 / FULL that were NOT booked on purpose (the
+   *  `ORACLE_BOOK_LONG_SHOTS` env is off): the caption prints them as "optional
+   *  long shot - not booked" with their market-fair chance, never with a code. */
+  optionalLongShot?: boolean;
+  /** [§17.3] Market-fair chance of winning the slip (Π fair), 0-1. [§18] For a
+   *  booked slip this is computed over the BOOKED legs. */
+  marketFair?: number | null;
+  /** [§17.3] Legs the slip would carry (set when it was not booked on purpose);
+   *  [§18] the legs the method planned, before booking dropped any. */
+  plannedLegs?: number;
+  /** [§18.4] Model chance (Π p_val) over the booked legs. */
+  modelJoint?: number | null;
+  /** [§18.4] The method's own `slips_meta` figures for the planned slip. */
+  plannedFairJoint?: number | null;
+  plannedModelJoint?: number | null;
+  plannedOdds?: number | null;
 }
 
 interface DirectiveTicket extends DirectiveBookedCode {
@@ -752,6 +802,9 @@ interface DirectiveTicket extends DirectiveBookedCode {
   legs: Array<Record<string, unknown>>;
   safetyDrops?: SafetyDrop[];
   safetyRounds?: number;
+  /** Booked legs whose live price could not be fetched (LIVE_UNVERIFIED): they
+   *  ride at the stale price with no live value re-check. Empty/absent = none. */
+  liveUnverified?: LiveUnverified[];
 }
 
 export interface DirectiveBookingOutcome {
@@ -769,6 +822,10 @@ export interface DirectiveBookingDeps {
   isBannedEventId: (id: string) => boolean;
   now?: () => Date;
   log?: (line: string) => void;
+  /** [review F5] The run's shared live-book cache (failed fetches, 2-min success
+   *  reuse, fetch-time budget). Absent = one is created for this booking call, so
+   *  the twelve slips still share it. */
+  liveCache?: LiveFetchCache;
 }
 
 /** True when the slate was written by the directive (green-flag-first) method.
@@ -793,7 +850,8 @@ interface MethodCandidateWithBook {
 export function directiveBindIndex(file: MethodFileLike): Map<string, DirectiveBind> {
   const out = new Map<string, DirectiveBind>();
   for (const rec of file.records ?? []) {
-    const cands = [rec.pick, ...(rec.candidates ?? [])] as Array<
+    // [review F2] corner candidates live only under `corners.candidates` (§20.10).
+    const cands = [rec.pick, ...recordCandidatesOf(rec)] as Array<
       MethodCandidateWithBook | null | undefined
     >;
     for (const c of cands) {
@@ -848,6 +906,98 @@ export function verifierDropMap(verify: unknown): Map<string, string> {
   return out;
 }
 
+/** [review F3] `slip|eventId|type_key` -> reason, for every slip leg the verifier
+ *  returned DROP on (`verify.slip_legs[]`, tools/oracle_verify/checks.py). A
+ *  fixture-level DROP (`verify.picks`) removes the fixture from every slip; a
+ *  slip-leg DROP removes that leg from THAT slip only. */
+export function verifierSlipLegDropMap(verify: unknown): Map<string, string> {
+  const out = new Map<string, string>();
+  const legs = (verify as { slip_legs?: unknown } | null)?.slip_legs;
+  if (!Array.isArray(legs)) return out;
+  for (const x of legs as Array<{
+    slip?: unknown;
+    eventId?: unknown;
+    type_key?: unknown;
+    verdict?: unknown;
+    reasons?: unknown;
+  }>) {
+    if (
+      x?.verdict !== "DROP" ||
+      typeof x.slip !== "string" ||
+      typeof x.eventId !== "string" ||
+      typeof x.type_key !== "string"
+    ) {
+      continue;
+    }
+    const why = Array.isArray(x.reasons) ? x.reasons.join("; ") : "";
+    out.set(
+      `${x.slip}|${methodLegKey(x.eventId, x.type_key)}`,
+      `verifier DROP (slip leg)${why ? `: ${why}` : ""}`
+    );
+  }
+  return out;
+}
+
+/** [review F1] Board row -> its method candidate (booking identity + vote
+ *  probability + the leg fields the live checks need). Keyed `eventId|type_key`
+ *  AND `eventId|<board label>`: a full-time total's board label is its side alone
+ *  ("Over 1.5"), not its type_key ("Over/Under Over 1.5"), so a type_key-only join
+ *  missed 6-9 rows a day and sent them down the legacy label path. */
+export function directiveBoardIndex(
+  file: MethodFileLike
+): Map<string, { bind: DirectiveBind; leg: SlipLeg }> {
+  const binds = directiveBindIndex(file);
+  const out = new Map<string, { bind: DirectiveBind; leg: SlipLeg }>();
+  for (const [key, leg] of methodLegIndex(file)) {
+    const bind = binds.get(key);
+    if (!bind || !leg.eventId) continue;
+    out.set(key, { bind, leg });
+    const byLabel = methodLegKey(leg.eventId, leg.market);
+    if (!out.has(byLabel)) out.set(byLabel, { bind, leg });
+  }
+  return out;
+}
+
+/** One board row as the live re-price reads it. `hit` = the row's method
+ *  candidate (directive boards, `directiveBoardIndex`): the row then carries its
+ *  exact `book_as`, its vote probability `p_vote` (from the method file when the
+ *  row lacks it), its kickoff, whether it is staked and its §19.5 odds floor. */
+export function boardRepriceRow(
+  c: { market: string; home: string; away: string },
+  hit: { bind: DirectiveBind; leg: SlipLeg } | undefined,
+  slipRules: SlipRuleConstants | undefined
+): RepriceRow {
+  const cr = c as Record<string, unknown>;
+  const n = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const floor = hit && slipRules ? goalRichOverFloorOf(hit.leg, slipRules) : undefined;
+  return {
+    eventId: (cr.eventId as string | undefined) ?? null,
+    market: c.market,
+    marketType: (cr.marketType as string | undefined) ?? null,
+    home: c.home,
+    away: c.away,
+    odds: (cr.bookOdds as number | undefined) ?? (cr.odds as number | undefined) ?? null,
+    // A directive row's p is conditional on no push (METHOD §4.7); the
+    // re-price reads P(win ∪ push). Legacy rows already ship that.
+    pShip: hit
+      ? directiveWinOrPushProb(n(cr.pShip) ?? n(cr.modelProb), n(cr.pPush))
+      : (n(cr.pShip) ?? n(cr.modelProb)),
+    pPush: n(cr.pPush),
+    evShip: n(cr.evShip),
+    ev: n(cr.ev),
+    track: (cr.track as string | undefined) ?? null,
+    ...(hit
+      ? {
+          bookAs: hit.bind.bookAs,
+          pVote: n(cr.pVote) ?? n(hit.leg.pVote),
+          kickoffUtc: (cr.kickoffUtc as string | undefined) ?? hit.leg.kickoffUtc,
+          staked: (n(cr.stakePct) ?? 0) > 0,
+          ...(floor !== undefined ? { oddsFloor: floor } : {}),
+        }
+      : {}),
+  };
+}
+
 /** Read this run's `method_<date>.json` + `verify_<date>.json` (null when the
  *  method file is missing or unreadable; verify is optional). */
 export function loadDirectiveInputs(
@@ -879,12 +1029,19 @@ export async function bookDirectiveSlips(input: {
   verify: unknown | null;
   params: BookingSafetyParams;
   deps: DirectiveBookingDeps;
+  /** [§17.3] Book the optional long shots (ACCA39, FULL) too. Default: the
+   *  `ORACLE_BOOK_LONG_SHOTS` env (`on|true|1|yes`); off = they are reported only. */
+  bookLongShots?: boolean;
 }): Promise<DirectiveBookingOutcome> {
   const { method, verify, params, deps } = input;
+  const bookLongShots = input.bookLongShots ?? bookLongShotsEnabled();
   const slips = methodSlipsOf(method);
+  const slipMeta = methodSlipMetaOf(method);
   const legIndex = methodLegIndex(method);
   const binds = directiveBindIndex(method);
   const verifierDrops = verifierDropMap(verify);
+  const verifierLegDrops = verifierSlipLegDropMap(verify);
+  const liveCache = deps.liveCache ?? createLiveFetchCache(deps.fetchEventData);
   const tickets: DirectiveTicket[] = [];
   const omissions: string[] = [];
   const safetySlips: NonNullable<Top39PipelineResult["bookingSafety"]>["slips"] = [];
@@ -904,29 +1061,92 @@ export async function bookDirectiveSlips(input: {
       if (exclude.has(e.eventId)) continue;
       const key = methodLegKey(e.eventId, e.type_key ?? "");
       const leg = legIndex.get(key);
-      if (deps.isBannedEventId(e.eventId)) exclude.set(e.eventId, "banned event - never booked");
+      const legDrop = verifierLegDrops.get(`${kind}|${key}`);
+      if (legDrop) exclude.set(e.eventId, legDrop);
+      else if (deps.isBannedEventId(e.eventId))
+        exclude.set(e.eventId, "banned event - never booked");
       else if (blacklist.has(e.eventId) || (leg && blacklist.has(leg.fixture))) {
         exclude.set(e.eventId, "dropped by booking safety");
       } else if (!binds.has(key)) {
         exclude.set(e.eventId, "no book_as outcome on the method candidate");
       }
     }
-    const built = buildMethodSlipCodes({ slips: { [kind]: entries }, legs: legIndex, exclude });
+    const built = buildMethodSlipCodes({
+      slips: { [kind]: entries },
+      slipMeta,
+      legs: legIndex,
+      exclude,
+      kinds: [kind],
+    });
     const code = built.codes.find((c) => c.kind === kind) ?? null;
     const legs: DirectiveLeg[] = (code?.legs ?? []).flatMap((l) => {
       const bind = binds.get(methodLegKey(l.eventId ?? "", l.typeKey ?? ""));
-      return bind ? [{ ...l, market: bookAsLabel(bind.bookAs), bookAs: bind.bookAs, bind }] : [];
+      if (!bind) return [];
+      // [§18.1/§18.3/§19.5] the slip's own odds floor, gate and cap exemption.
+      const rules = params.slipRules ? legBookingRules(kind, l, params.slipRules) : null;
+      return [
+        {
+          ...l,
+          market: bookAsLabel(bind.bookAs),
+          bookAs: bind.bookAs,
+          bind,
+          ...(rules
+            ? {
+                typeCapExempt: rules.typeCapExempt,
+                ...(rules.oddsFloor !== undefined ? { oddsFloor: rules.oddsFloor } : {}),
+                ...(rules.oddsFloorExclusive ? { oddsFloorExclusive: true } : {}),
+                ...(rules.oddsCeilExclusive !== undefined
+                  ? { oddsCeilExclusive: rules.oddsCeilExclusive }
+                  : {}),
+                ...(rules.oddsCeil !== undefined ? { oddsCeil: rules.oddsCeil } : {}),
+                ...(rules.gateMin !== undefined ? { gateMin: rules.gateMin } : {}),
+              }
+            : {}),
+        },
+      ];
     });
     return { code, legs, omission: built.omissions[0] ?? null };
   };
 
-  for (const kind of SLIP_KINDS) {
+  for (const kind of slipKindsOf(method)) {
     const first = buildSlip(kind, new Set());
     if (!first.code || first.legs.length === 0) {
       omissions.push(first.omission ?? `${kind}: no bookable legs`);
       continue;
     }
     const code0 = first.code;
+
+    // [§17.3] ACCA39 / FULL are reported but not booked unless the long-shot env
+    // is on; BANKERS / GOALS / GOALRICH follow the method's `book_by_default`.
+    if (!shouldBookSlip(kind, slipMeta[kind], bookLongShots)) {
+      const fair = slipFairJoint(code0, slipMeta[kind]);
+      tickets.push({
+        kind,
+        label: code0.label,
+        code: null,
+        loadUrl: null,
+        totalOdds: 0,
+        legCount: 0,
+        error: isLongShotKind(kind)
+          ? "optional long shot - not booked"
+          : "the method sets book_by_default to false",
+        ...(isLongShotKind(kind) ? { optionalLongShot: true } : {}),
+        marketFair: fair,
+        plannedLegs: first.legs.length,
+        plannedFairJoint: slipMeta[kind]?.fair_joint ?? code0.hitProbFair,
+        plannedModelJoint: slipMeta[kind]?.p_joint ?? code0.hitProbModel,
+        plannedOdds: slipMeta[kind]?.total_odds ?? code0.combinedOdds,
+        booked: 0,
+        unmatched: 0,
+        hitProbModel: code0.hitProbModel,
+        hitProbFair: code0.hitProbFair,
+        evModel: code0.evModel,
+        verifierDropped: (code0.dropped ?? []).filter((d) => d.reason.startsWith("verifier DROP")),
+        droppedLegs: (code0.dropped ?? []).filter((d) => !d.reason.startsWith("verifier DROP")),
+        legs: [],
+      });
+      continue;
+    }
 
     const bookLegs = async (legs: readonly DirectiveLeg[]) => {
       const labelByEvent = new Map<string, string>();
@@ -958,7 +1178,16 @@ export async function bookDirectiveSlips(input: {
         ...p,
         market: (p.eventId && labelByEvent.get(p.eventId)) || p.market,
       });
-      const b = await deps.bookAccumulator(picks);
+      // [review F5] the booker reads the SAME live cache: an event that just
+      // failed is not re-fetched (and re-backed-off) once more per slip.
+      // The cache holds exactly what `deps.fetchEventData` returned (the booker's
+      // own event shape), so the cast only restores the type the cache erased.
+      type BookerFetch = NonNullable<
+        NonNullable<Parameters<BookingModule["bookAccumulator"]>[1]>["fetchEventData"]
+      >;
+      const b = await deps.bookAccumulator(picks, {
+        fetchEventData: liveCache.fetch as BookerFetch,
+      });
       const bookedLegs = b.bookedLegs.map((bl) => ({ ...bl, pick: restore(bl.pick) }));
       return {
         code: b.code,
@@ -972,7 +1201,7 @@ export async function bookDirectiveSlips(input: {
     const safety = await bookSlipWithSafety(
       first.legs,
       {
-        fetchEventData: deps.fetchEventData,
+        fetchEventData: liveCache.fetch,
         // Every directive leg carries `bookAs`, so the safety loop resolves and
         // verifies that exact outcome and never consults a label mapping.
         mapMarket: (market, selection) => deps.mapMarket(market, selection),
@@ -998,27 +1227,57 @@ export async function bookDirectiveSlips(input: {
       },
       params
     );
-    if (safety.drops.length > 0 || safety.exhausted) {
+    // Only a slip that actually got a code carries LIVE_UNVERIFIED legs.
+    const liveUnverified = safety.outcome?.raw?.code ? safety.unverified : [];
+    if (safety.drops.length > 0 || safety.exhausted || liveUnverified.length > 0) {
       safetySlips.push({
         kind,
         rounds: safety.rounds,
         exhausted: safety.exhausted,
         drops: safety.drops,
+        ...(liveUnverified.length > 0 ? { unverified: liveUnverified } : {}),
       });
     }
+    const unverifiedIds = new Set(liveUnverified.map((u) => u.eventId));
 
     const trimmed = code0.dropped ?? [];
+    // [§18.4] The slip's chances are computed on the legs that ended up BOOKED, not
+    // on the planned list: a leg dropped at booking time must not inflate them.
+    const bookedIds = new Set(
+      (safety.outcome?.raw?.bookedLegs ?? [])
+        .map((bl) => bl.pick.eventId)
+        .filter((x): x is string => !!x)
+    );
+    const bookedSlipLegs = safety.legs.filter((l) => !!l.eventId && bookedIds.has(l.eventId));
+    const bookedByEvent = new Map(bookedSlipLegs.map((l) => [l.eventId as string, l]));
+    const prodOf = (f: (l: DirectiveLeg) => number | null | undefined): number | null => {
+      if (bookedSlipLegs.length === 0) return null;
+      let acc = 1;
+      for (const l of bookedSlipLegs) {
+        const v = f(l);
+        if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) return null;
+        acc *= v;
+      }
+      return acc;
+    };
     const base = {
       kind,
       label: code0.label,
       hitProbModel: code0.hitProbModel,
       hitProbFair: code0.hitProbFair,
       evModel: code0.evModel,
+      marketFair: prodOf((l) => l.marketFair),
+      modelJoint: prodOf((l) => l.modelProb),
+      plannedLegs: first.legs.length,
+      plannedFairJoint: slipMeta[kind]?.fair_joint ?? code0.hitProbFair,
+      plannedModelJoint: slipMeta[kind]?.p_joint ?? code0.hitProbModel,
+      plannedOdds: slipMeta[kind]?.total_odds ?? code0.combinedOdds,
       verifierDropped: trimmed.filter((d) => d.reason.startsWith("verifier DROP")),
       droppedLegs: trimmed.filter((d) => !d.reason.startsWith("verifier DROP")),
       ...(safety.drops.length > 0
         ? { safetyDrops: safety.drops, safetyRounds: safety.rounds }
         : {}),
+      ...(liveUnverified.length > 0 ? { liveUnverified } : {}),
     };
     const booking = safety.outcome?.raw ?? null;
     if (!booking || !booking.code) {
@@ -1068,6 +1327,21 @@ export async function bookDirectiveSlips(input: {
         ...(bl.line != null ? { line: bl.line } : {}),
         league: bl.pick.league ?? "",
         kickoff: bl.pick.kickoff ?? "",
+        // [§18.4] the method's own numbers for this leg (report: booked-leg chance).
+        ...(() => {
+          const m = bl.pick.eventId ? bookedByEvent.get(bl.pick.eventId) : undefined;
+          return m
+            ? {
+                fair: m.marketFair,
+                p: m.modelProb,
+                pVote: m.pVote ?? null,
+                typeKey: m.typeKey ?? null,
+              }
+            : {};
+        })(),
+        ...(bl.pick.eventId && unverifiedIds.has(bl.pick.eventId)
+          ? { liveStatus: "LIVE_UNVERIFIED" }
+          : {}),
       })),
     });
   }
@@ -1106,6 +1380,7 @@ export function directiveBookingArtifact(
     date,
     mode: "directive",
     ...(methodVersion ? { methodVersion } : {}),
+    longShotsBooked: tickets.some((t) => t.code && isLongShotKind(t.kind)),
     codes,
     tickets: tickets.map((t) => ({
       kind: t.kind,
@@ -1121,10 +1396,31 @@ export function directiveBookingArtifact(
       evModel: t.evModel,
       droppedLegs: t.droppedLegs,
       verifierDropped: t.verifierDropped,
+      ...(t.optionalLongShot
+        ? {
+            optionalLongShot: true,
+            notBooked: true,
+            plannedLegs: t.plannedLegs ?? 0,
+            marketFair: t.marketFair ?? null,
+          }
+        : {
+            plannedLegs: t.plannedLegs ?? t.legCount,
+            marketFair: t.marketFair ?? null,
+            modelJoint: t.modelJoint ?? null,
+          }),
+      plannedFairJoint: t.plannedFairJoint ?? null,
+      plannedModelJoint: t.plannedModelJoint ?? null,
+      plannedOdds: t.plannedOdds ?? null,
       ...(t.safetyDrops ? { safetyDrops: t.safetyDrops, safetyRounds: t.safetyRounds } : {}),
+      ...(t.liveUnverified ? { liveUnverified: t.liveUnverified } : {}),
       ...(t.error ? { error: t.error } : {}),
       legs: t.legs,
     })),
+    // Every booked leg that rode with no live price, across all slips (the
+    // caption and the report list these; a leg is never kept silently).
+    liveUnverified: tickets.flatMap((t) =>
+      (t.liveUnverified ?? []).map((u) => ({ slip: t.kind, ...u }))
+    ),
     ...(outcome?.bookingSafety ? { bookingSafety: outcome.bookingSafety } : {}),
     omissions: outcome?.omissions ?? [],
     legs: tickets.flatMap((t) => t.legs),
@@ -2034,31 +2330,42 @@ export async function runTop39Pipeline(
   // fetch failures KEEP the row. `off` (ORACLE_REPRICE=off) is byte-identical
   // to the pre-Phase-6 pipeline.
   const repriceMode = resolveRepriceMode();
+  // [review F5] ONE live-book cache for the board re-price AND the slip booking
+  // below (failed fetches remembered, 2-min success reuse, fetch-time budget).
+  let liveCache: LiveFetchCache | null = null;
   let repricedRows = boardRows;
   let repriceCensus = null as null | Awaited<ReturnType<typeof repriceBoardRows>>["census"];
   if (repriceMode === "on" && boardRows.length > 0) {
     const booking = await import("@oracle/booking");
+    // [2026-10-11] Directive boards: each row's exact SportyBet outcome (`book_as`)
+    // from the method file, keyed eventId|type_key (a board row's `market` IS the
+    // type_key). The re-price then resolves that outcome instead of the legacy
+    // label mapper, which cannot map team totals / Goal Bounds / 2nd-half 1X2+DC /
+    // "Home Team Or Over X.5" (the 15 "fetch-failed" rows of 2026-10-11).
+    // [review F1] The index also carries each row's method leg: p_vote (the pick
+    // edge gate is judged on it, §19.7), goal-rich Over floor (§19.5), and it
+    // joins on the board label too ("Over 1.5" is the row of "Over/Under Over 1.5").
+    const repriceBinds = isDirectiveEngineMeta(slate.engineMeta)
+      ? (() => {
+          const di = loadDirectiveInputs(TMP, date);
+          return di ? directiveBoardIndex(di.method) : null;
+        })()
+      : null;
+    const safetyParams = repriceBinds ? loadBookingSafetyParams() : null;
+    liveCache ??= createLiveFetchCache(booking.fetchEventData);
     const repriced = await repriceBoardRows(
-      boardRows.map((c) => {
-        const cr = c as Record<string, unknown>;
-        const n = (v: unknown): number | null =>
-          typeof v === "number" && Number.isFinite(v) ? v : null;
-        return {
-          eventId: (cr.eventId as string | undefined) ?? null,
-          market: c.market,
-          marketType: (cr.marketType as string | undefined) ?? null,
-          home: c.home,
-          away: c.away,
-          odds: (cr.bookOdds as number | undefined) ?? (cr.odds as number | undefined) ?? null,
-          pShip: n(cr.pShip) ?? n(cr.modelProb),
-          pPush: n(cr.pPush),
-          evShip: n(cr.evShip),
-          ev: n(cr.ev),
-          track: (cr.track as string | undefined) ?? null,
-        };
-      }),
+      boardRows.map((c) =>
+        boardRepriceRow(
+          c,
+          repriceBinds?.get(
+            methodLegKey(String((c as { eventId?: unknown }).eventId ?? ""), String(c.market))
+          ),
+          safetyParams?.slipRules
+        )
+      ),
       {
-        fetchEventData: booking.fetchEventData,
+        fetchEventData: liveCache.fetch,
+        ...(safetyParams ? { directive: safetyParams } : {}),
         resolveLive: (liveData, target) => {
           const res = booking.resolveSelection(
             liveData as Parameters<typeof booking.resolveSelection>[0],
@@ -2119,7 +2426,15 @@ export async function runTop39Pipeline(
     process.stdout.write(
       `[pipeline] REPRICE (${repriceMode}): checked ${repriceCensus.checked}, ` +
         `kept ${repriceCensus.kept}, dropped ${repriceCensus.dropped.length}, ` +
-        `fetch-failed ${repriceCensus.fetchFailed.length}\n`
+        `fetch-failed ${repriceCensus.fetchFailed.length}` +
+        // Unmappable / no_live_price rows are NOT network failures: say so.
+        (() => {
+          const notNet = repriceCensus.fetchFailed.filter(
+            (f) => f.reason === "unmappable" || f.reason === "no_live_price"
+          ).length;
+          return notNet > 0 ? ` (of which ${notNet} unmappable/no-live-price, not network)` : "";
+        })() +
+        "\n"
     );
     // [Review fix] The join must be LOSSLESS except for measured drops. A row
     // that vanishes here without a census drop reason is a key mismatch, which
@@ -2573,11 +2888,19 @@ export async function runTop39Pipeline(
           process.stderr.write(`[pipeline] SLIP-BOOK skipped: ${directiveFailure}
 `);
         } else {
+          liveCache ??= createLiveFetchCache(fetchEventData);
           directiveOutcome = await bookDirectiveSlips({
             method: inputs.method,
             verify: inputs.verify,
             params: loadBookingSafetyParams(),
-            deps: { bookAccumulator, fetchEventData, mapMarket, resolveSelection, isBannedEventId },
+            deps: {
+              bookAccumulator,
+              fetchEventData,
+              mapMarket,
+              resolveSelection,
+              isBannedEventId,
+              liveCache,
+            },
           });
           bookingSafety = directiveOutcome.bookingSafety;
           directiveBooked = directiveOutcome.tickets.map((t) => ({
@@ -2588,6 +2911,13 @@ export async function runTop39Pipeline(
             totalOdds: t.totalOdds,
             legCount: t.legCount,
             ...(t.error ? { error: t.error } : {}),
+            ...(t.optionalLongShot
+              ? {
+                  optionalLongShot: true,
+                  marketFair: t.marketFair ?? null,
+                  plannedLegs: t.plannedLegs ?? 0,
+                }
+              : {}),
           }));
           for (const t of directiveOutcome.tickets) {
             process.stdout.write(
@@ -2725,12 +3055,13 @@ export async function runTop39Pipeline(
             },
             safetyParams
           );
-          if (safety.drops.length > 0 || safety.exhausted) {
+          if (safety.drops.length > 0 || safety.exhausted || safety.unverified.length > 0) {
             safetySlips.push({
               kind: t.kind,
               rounds: safety.rounds,
               exhausted: safety.exhausted,
               drops: safety.drops,
+              ...(safety.unverified.length > 0 ? { unverified: safety.unverified } : {}),
             });
           }
           const booking = safety.outcome?.raw ?? null;
@@ -3029,6 +3360,35 @@ export async function runTop39Pipeline(
         });
       }
       const py = opts.pythonBin ?? process.env.PYTHON_BIN ?? "python";
+      // [2026-10-11 staking plan] Single-bet stake plan from the engine's method
+      // file, written where the renderer looks for it. Fail-soft: a missing
+      // method file or a Python error only means the report says "not generated".
+      const stakesMethod = methodFilePath(engineOutDir(TMP), date);
+      if (existsSync(stakesMethod)) {
+        const stakeRes = spawn(
+          py,
+          [
+            "-m",
+            "tools.staking.plan",
+            "--method",
+            stakesMethod,
+            "--out",
+            join(TMP, "staking", `stakes_${date}.json`),
+          ],
+          { cwd: root, stdio: "ignore" }
+        );
+        await new Promise<void>((done) => {
+          let settled = false;
+          const finish = () => {
+            if (!settled) {
+              settled = true;
+              done();
+            }
+          };
+          stakeRes.on("error", finish);
+          stakeRes.on("close", finish);
+        });
+      }
       // [2026-09-14 E8 — render robustness] stdio "ignore" made render crashes
       // SILENT (09-14: the pipeline logged "no HTML" with zero explanation).
       // Capture stderr + log a line on nonzero exit — the next failure is
@@ -3236,6 +3596,9 @@ export async function runTop39Pipeline(
   // appear in the caption stating WHY — an omitted builder is information, a
   // silently missing one reads as a bug and quietly becomes three codes.
   const captionPolicy = slipPolicyMeta ?? slipPolicy;
+  // [§17.3] ACCA39 / FULL are optional long shots: with ORACLE_BOOK_LONG_SHOTS off they
+  // are NOT booked, and the caption says so with their market-fair chance (no code).
+  const longShotsOptional = directiveMode && !bookLongShotsEnabled();
   const captionSlips = (): CaptionSlip[] => {
     const built: CaptionSlip[] = (captionPolicy?.codes ?? []).map((c) => ({
       kind: c.kind,
@@ -3245,12 +3608,21 @@ export async function runTop39Pipeline(
       code: null,
       reason: "not booked yet",
       hitProbModel: c.hitProbModel,
+      ...(longShotsOptional && isLongShotKind(c.kind)
+        ? { optionalLongShot: true, marketFair: c.hitProbFair, reason: "optional long shot" }
+        : {}),
     }));
     // [W5c] Directive mode: booking ran above, so the caption carries the real codes.
     if (directiveBooked) {
       for (const b of directiveBooked) {
         const row = built.find((x) => x.kind === b.kind);
         if (!row) continue;
+        if (row.optionalLongShot) {
+          // Not booked on purpose: keep the long-shot line; take the booking
+          // step's market-fair chance when it has one.
+          if (b.marketFair != null) row.marketFair = b.marketFair;
+          continue;
+        }
         row.code = b.code;
         if (b.code) {
           row.legs = b.legCount;
@@ -3275,9 +3647,8 @@ export async function runTop39Pipeline(
         omitted: why,
       });
     }
-    return built.sort(
-      (a, b) => SLIP_ORDER.indexOf(a.kind as never) - SLIP_ORDER.indexOf(b.kind as never)
-    );
+    const order: readonly string[] = [...ALL_SLIP_KINDS, ...SLIP_ORDER];
+    return built.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
   };
   const rowsForCaption = captionMetaRows as unknown as Array<Record<string, unknown>>;
   const countTrack = (t: string): number =>

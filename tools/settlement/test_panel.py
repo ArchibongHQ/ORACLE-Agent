@@ -152,3 +152,62 @@ def test_caption_mentions_halves_unsettled_and_singular_leg():
                                    {"kind": "FULL", "label": "Full", "verdict": "unsettled", "n_unsettled": 2}])
     assert "1W-0L-0V (+1 half-win, 1 half-loss, 1 unsettled) on singles" in c
     assert "Goals lost (1 leg)" in c and "Full unsettled (2 legs open)" in c
+
+
+# ── §17.4: hit rate and realised edge by number of green groups ────────────────
+#   3 groups: 30 rows, 21 wins, fair 0.6  -> hit 0.70, realised edge 0.70 - 0.60 = +0.10
+#   0 groups: 19 rows, 5 wins             -> "too few" (n < 20)
+#   groups given 4, 5 and 7 all land in the "4+" bucket
+def _gg(n, wins, groups, fair=0.6, **kw):
+    return [dict({"result": "W" if i < wins else "L", "fair": fair, "n_green_groups": groups}, **kw) for i in range(n)]
+
+
+def test_green_group_table_hit_rate_and_realised_edge():
+    rows = _gg(30, 21, 3) + _gg(19, 5, 0)
+    t = panel.green_group_table(rows)
+    assert [r["label"] for r in t] == ["0", "1", "2", "3", "4+"]
+    assert [r["groups"] for r in t] == [0, 1, 2, 3, 4]
+    three = t[3]
+    assert three["n"] == 30 and three["wins"] == 21
+    assert three["hit_rate"] == pytest.approx(0.7) and three["realised_edge"] == pytest.approx(0.10)
+    assert three["hit_label"] == "70% (n=30)"
+    zero = t[0]
+    assert zero["n"] == 19 and zero["hit_rate"] is None and zero["realised_edge"] is None
+    assert zero["hit_label"] == "too few (n=19)"
+    assert t[1]["n"] == 0 and t[1]["hit_rate"] is None
+
+
+def test_green_group_table_top_bucket_and_n_equals_twenty_boundary():
+    rows = _gg(8, 6, 4) + _gg(7, 4, 5) + _gg(5, 2, 7)
+    t = panel.green_group_table(rows)
+    assert t[4]["n"] == 20 and t[4]["wins"] == 12 and t[4]["hit_rate"] == pytest.approx(0.6)
+    assert panel.green_group_table(_gg(19, 10, 2))[2]["hit_rate"] is None
+    assert panel.green_group_table(_gg(20, 10, 2))[2]["hit_rate"] == pytest.approx(0.5)
+
+
+def test_green_group_table_reads_every_row_shape_and_skips_unusable_rows():
+    # learning rows: outcome 1/0 and a `groups` vote map; ledger rows: result W/L and `green_groups` list
+    learning = [{"outcome": 1, "fair": 0.5, "groups": {"a": "green", "b": "green", "c": "neutral"}}] * 20
+    ledger = [{"result": "L", "fair": 0.5, "green_groups": ["x"]}] * 20
+    families = [{"result": "W", "green": ["Season", "H2H", "Table"]}] * 20  # reference profile: family list
+    junk = [
+        {"result": "P", "n_green_groups": 2, "fair": 0.5},       # push: not decisive
+        {"outcome": "push", "n_green_groups": 2},                # push
+        {"outcome": True, "n_green_groups": 2},                  # bool is not an outcome
+        {"result": "W"},                                         # cannot say how many groups were green
+        {"result": None, "n_green_groups": 2},                   # unsettled
+    ]
+    t = panel.green_group_table(learning + ledger + families + junk)
+    assert t[2]["n"] == 20 and t[2]["hit_rate"] == 1.0 and t[2]["realised_edge"] == pytest.approx(0.5)
+    assert t[1]["n"] == 20 and t[1]["hit_rate"] == 0.0 and t[1]["realised_edge"] == pytest.approx(-0.5)
+    assert t[3]["n"] == 20 and t[3]["hit_rate"] == 1.0
+    assert t[3]["realised_edge"] is None  # no `fair` on these rows: no edge, never zero
+    assert sum(r["n"] for r in t) == 60
+    assert all(r["n"] == 0 for r in panel.green_group_table([]))
+
+
+def test_build_panel_carries_by_green_groups():
+    p = panel.build_panel(_gg(25, 15, 2))
+    assert p["by_green_groups"][2]["n"] == 25 and p["by_green_groups"][2]["hit_rate"] == pytest.approx(0.6)
+    assert len(p["by_green_groups"]) == 5
+    assert all(r["n"] == 0 for r in panel.build_panel([])["by_green_groups"])

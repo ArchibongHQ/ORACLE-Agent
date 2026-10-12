@@ -15,9 +15,10 @@ import numpy as np
 
 from . import grid as gr
 from .data import (
-    ladder_keys, ladder_lookup, ladder_of, load_method_state, market_index, num, odds_num, parse_iso, resolve_profile,
+    ladder_keys, ladder_lookup, ladder_of, load_method_state, load_params, market_index, num, odds_num, parse_iso,
+    resolve_profile,
 )
-from .devig import fair_sum2, fair_three_way, fair_two_way, shin_book, shin_two_way
+from .devig import fair_sum2, fair_three_way, fair_two_way, shin_book, shin_two_way  # noqa: F401
 
 FAMILY_ORDER = ("Season", "Recent5", "xG(real)", "H2H", "Table", "Context")
 CLASS_FAMILIES = {
@@ -136,6 +137,40 @@ def base_rows(extra: bool) -> list:
         rows.append(_row(f"{pre}_o05", nm, "Over 0.5", "G", _two(nm, "total=0.5", "Over 0.5", "Under 0.5", (gbn, "", "1-3+", "0")),
                          (lambda t: lambda g: gr.team_over(g["G"], t, 0.5))(team)))
     return rows
+
+
+# §19.5 goal-rich Over floor markets are read from params ``gates.goalrich_over_markets`` (names such as
+# ou_o1.5, total_o0.5, tth_o0.5, tta_o0.5), never hard-coded; this table is only the verifier's own spelling
+# of a params name as a market id.
+_GR_NAME_TO_ID = {"ou_o1.5": "ou_o15", "total_o0.5": "ou_o05", "tth_o0.5": "tth_o05", "tta_o0.5": "tta_o05"}
+
+
+def goalrich_over_ids(P) -> tuple:
+    """Market ids of the §19.5 goal-rich Over floor, from ``P["gates"]["goalrich_over_markets"]``."""
+    out = []
+    for name in P["gates"].get("goalrich_over_markets", []):
+        if name not in _GR_NAME_TO_ID:
+            raise ValueError(f"unknown gates.goalrich_over_markets entry {name!r}")
+        out.append(_GR_NAME_TO_ID[name])
+    return tuple(out)
+
+
+#: Default-params view for callers without a ``P`` in hand (checks.py); the run path uses ``goalrich_over_ids(P)``.
+GOALRICH_OVER_IDS = goalrich_over_ids(load_params())
+
+
+def total_over05_row():
+    return _row("ou_o05", "Over/Under", "Over 0.5", "G", _two("Over/Under", "total=0.5", "Over 0.5", "Under 0.5"),
+                _ou_over(0.5))
+
+
+def extension_rows() -> list:
+    """§18.1 / §18.2 slips 3 and 10: rows scored with the low odds floor (slips10.low_odds_floor ≤ o <
+    gates.odds_min). Not part of the single-pick universe; Total Over 0.5 exists only here."""
+    from .slips18 import EXTENSION_IDS
+    rows = {r["id"]: r for r in base_rows(True)}
+    rows["ou_o05"] = total_over05_row()
+    return [rows[i] for i in EXTENSION_IDS]
 
 
 def restricted_rows() -> list:
@@ -571,9 +606,14 @@ def _thin(ev, P, prof) -> bool:
 
 
 def km(c):
-    """K_m (§8.2); vote units are families (reference) or evidence groups (§16.3)."""
+    """K_m (§8.2); vote units are families (reference) or evidence groups (§16.3).
+    §17.1: ranking reads the vote probability (edge_vote = p_vote − fair, p_vote); without
+    the §17 shrink both equal edge / p, so the reference order is unchanged."""
     g = c["vg"]
-    return (g, g / c["va"], c["edge"], c["p"])
+    if c.get("km19"):
+        # §19.2: (|grn|, gp, −odds, |grn|/|app|, edge_vote, p_vote)
+        return (g, c["gp"], -c["odds"], g / c["va"], c["edge_vote"], c["p_vote"])
+    return (g, g / c["va"], c["edge_vote"], c["p_vote"])
 
 
 def best_km(cands):
@@ -685,6 +725,10 @@ def fit_recalibration(cands, P, prof, state) -> dict:
                 and num(sk.get("n")) is not None and num(sk.get("n")) >= R["outcomes_min_n"]:
             out[k] = {"a": 0.0, "b": _clip(num(sk["b"]), blo, bhi), "source": "outcomes", "n": num(sk["n"])}
             continue
+        if prof.get("identity_votes"):
+            # §19.1: interim source is identity (b = interim_b = 1, a = 0) until an outcomes fit exists.
+            out[k] = {"a": 0.0, "b": float(R.get("interim_b", 1.0)), "source": "identity", "n": n}
+            continue
         if n >= R["slate_min_n"]:
             # Symmetric (complement-paired) least squares: line through the origin,
             # so complementary outcomes keep summing to 1 after recalibration.
@@ -700,6 +744,48 @@ def recal_fn(fit, P):
     lo, hi = P["recalibration"]["p_clip"]
     a, b = fit["a"], fit["b"]
     return lambda x: sigmoid(a + b * logit(_clip(x, lo, hi)))
+
+
+def shrink_class(c, prof) -> str:
+    """§17.2 value-path class: every Asian Handicap rung is class A (when the profile has
+    `ah_class`); otherwise the §16.4 class (its p_vote recalibration class is unchanged)."""
+    if prof.get("ah_class") and c["cat"] == "Asian Handicap":
+        return "A"
+    return c["rcls"]
+
+
+def shrink_weights(P, prof, state):
+    """§17.2 w_k per class, or None when the profile has no shrink (reference).
+
+    Interim: w_cap_ah for class A, w_cap_default otherwise. Learned (method_state.shrink[k]
+    = {w, se, n} with n ≥ outcomes_min_n): w_fit = clamp(w, 0, 1); cap lifted (w_k = w_fit)
+    when w − 1.96·se > 0, else w_k = min(w_fit, w_cap_k). Stamp {k: {w_used, source, n}}."""
+    if not prof.get("shrink_to_market"):
+        return None
+    S = P["shrink"]
+    st = {}
+    if prof.get("method_state") and isinstance(state, dict) and isinstance(state.get("shrink"), dict):
+        st = state["shrink"]
+    out = {}
+    for k in S["classes"]:
+        cap = S["w_cap_ah"] if k == "A" else S["w_cap_default"]
+        sk = st.get(k) if isinstance(st.get(k), dict) else {}
+        w, se, n = num(sk.get("w")), num(sk.get("se")), num(sk.get("n"))
+        if w is not None and n is not None and n >= S["outcomes_min_n"]:
+            w_fit = _clip(w, 0.0, 1.0)
+            lifted = se is not None and w - 1.96 * se > 0
+            out[k] = {"w_used": w_fit if lifted else min(w_fit, cap), "source": "outcomes", "n": n}
+        else:
+            out[k] = {"w_used": cap, "source": "interim", "n": n}
+    return out
+
+
+def shrink_value(p_raw, fair, w, P):
+    """§17.1 logit(p_val) = logit(fair) + w·(logit(p_raw) − logit(fair)), both logits clipped
+    to recalibration.p_clip."""
+    lo, hi = P["recalibration"]["p_clip"]
+    lf = logit(_clip(fair, lo, hi))
+    return sigmoid(lf + w * (logit(_clip(p_raw, lo, hi)) - lf))
 
 
 def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) -> dict:
@@ -745,7 +831,16 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) 
         r["mk"] = market_index(r["ev"])
         r["ladder"] = ladder_of(r["ev"])
 
-    cal = calibrate(analysed, P, M, coherent=prof["halves_coherent"], exclude=disp | {"Context"})
+    excl = disp | {"Context"}
+    cal = calibrate(analysed, P, M, coherent=prof["halves_coherent"], exclude=excl)
+    kappa, kinfo = 1.0, None
+    if prof.get("strength_gap"):
+        # §19.4: (1) fit with κ = 1, (2) choose κ on the 1X2 strength gap, (3) refit (H, ρ, S) with κ.
+        kappa, kinfo = select_kappa(analysed, P, M, cal, prof["halves_coherent"], excl)
+        if kappa != 1:
+            cal = calibrate(analysed, P, M, coherent=prof["halves_coherent"], exclude=excl, kappa=kappa)
+        cal["kappa"] = kappa
+        cal["kappa_fit"] = kinfo
     H, rho, S = cal["H"], cal["rho"], cal["S"]
 
     # §6.4 apply calibration, then Context (normative), then grids
@@ -755,7 +850,8 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) 
             f = r["fams_raw"].get(name)
             if f is None:
                 continue
-            fams[name] = dict(f, lh=f["lh"] * S * H, la=f["la"] * S / H)
+            lh0, la0 = kappa_split(f["lh"], f["la"], kappa)
+            fams[name] = dict(f, lh=lh0 * S * H, la=la0 * S / H)
         if prof["context_family"]:
             cf = context_family(r["ev"], fams["Season"], P)
             if cf is not None:
@@ -770,22 +866,45 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) 
             Gg = gr.convolve_halves(Fg, Sg) if prof["halves_coherent"] else gr.dc_grid(f["lh"], f["la"], rho, M)
             r["grids"][n] = {"G": Gg, "F": Fg, "S": Sg}
 
+    # §18.5 DC12 draw-risk screen (fixture level; attached to the full-time DC "Home or Away" candidate)
+    if prof.get("dc12"):
+        from .slips18 import dc12_screen
+        for r in analysed:
+            r["dc12"] = dc12_screen(r, P, now_ts, disp, prof["devig"])
+
+    # labels first: §19.2 goal preference and §19.5 odds floor read goal-rich (§9.5 depends on the sidecar only)
+    goal_rich_labels(fx, P, prof)
+    from .slips18 import is_goal_over
+    gro = set(goalrich_over_ids(P)) if prof.get("odds_floor_goalrich_over") else set()
+    lo_gr = G_.get("odds_min_goalrich_over")
+
     # §6.5 step 1: score every candidate
     rows_fixed = base_rows(prof["extra_markets"])
     rrows = restricted_rows() if prof["restricted_pivot"] else []
+    xtra = [total_over05_row()] if gro else []  # §19.5 total Over 0.5 (after row 30, before the AH rungs)
     all_cands = []
     for r in analysed:
-        rows = list(rows_fixed) + ah_rows(r["ladder"], prof, P) + rrows
+        rows = list(rows_fixed) + xtra + ah_rows(r["ladder"], prof, P) + rrows
         cands = []
         for order, row in enumerate(rows):
-            c = score_row(r, row, P, prof, disp)
+            win = None
+            if r.get("goal_rich") and row["id"] in gro:
+                win = (lo_gr, G_["odds_max"], True)  # §19.5: floor 1.10, goal-rich fixtures only
+            c = score_row(r, row, P, prof, disp, window=win)
             if c is not None:
                 c["order"] = order
+                if prof.get("km_lowest_odds"):
+                    c["km19"] = True
+                    c["gp"] = 1 if (r.get("goal_rich") and is_goal_over(c)) else 0
+                if c["market_id"] == "dc_12" and r.get("dc12") is not None:
+                    c["dc12_screen"] = r["dc12"]
                 cands.append(c)
         if prof["extra_markets"]:
             c = score_corners(r, P, prof)
             if c is not None:
                 c["order"] = len(rows_fixed) - 0.5  # §4.8 row 30: after row 29, before the AH rungs
+                if prof.get("km_lowest_odds"):
+                    c["km19"], c["gp"] = True, 0
                 cands.append(c)
                 cands.sort(key=lambda x: x["order"])
         r["cands"] = cands
@@ -807,18 +926,49 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) 
     recal = None if use_offsets else fit_recalibration(all_cands, P, prof, state)
     fns = {} if recal is None else {k: recal_fn(v, P) for k, v in recal.items()}
     bent = benter_params(P, prof, state)
+    shr = shrink_weights(P, prof, state)
     for c in all_cands:
         o = offsets[c["type_key"]]
         c["selectable"] = o["selectable"]
         c["offset"] = o["offset"]
-        finish_candidate(c, P, prof, fns.get(c["rcls"]), bent)
+        finish_candidate(c, P, prof, fns.get(c["rcls"]), bent, shr)
+
+    if prof.get("eleven_slips"):
+        # §18.1: slips 3 and 10 lower the odds floor. Those candidates are scored here with the same
+        # machinery (recalibration map, shrink, flags of their class) but stay out of the single-pick
+        # universe, the recalibration fit and the main type counts. Selectability uses the type's
+        # count over main + extension candidates (§6.5 step 3).
+        xrows = extension_rows()
+        ext = []
+        for r in analysed:
+            r["xcands"] = []
+            for row in xrows:
+                # below the single-pick floor of this row in this fixture (§19.5 lowers it to 1.10 for
+                # goal-rich Over 1.5 / Over 0.5, which are then ordinary candidates above 1.10)
+                top = lo_gr if (r.get("goal_rich") and row["id"] in gro) else G_["odds_min"]
+                c = score_row(r, row, P, prof, disp, window=(P["slips"]["low_odds_floor"], top))
+                if c is not None:
+                    c["low_odds_extension"] = True
+                    if prof.get("km_lowest_odds"):
+                        c["km19"] = True
+                        c["gp"] = 1 if (r.get("goal_rich") and is_goal_over(c)) else 0
+                    r["xcands"].append(c)
+                    ext.append(c)
+        xn: dict = {}
+        for c in ext:
+            xn[c["type_key"]] = xn.get(c["type_key"], 0) + 1
+        for c in ext:
+            n = xn[c["type_key"]] + (offsets.get(c["type_key"]) or {}).get("n", 0)
+            c["selectable"] = n >= P["calibration"]["debias_min_n"]
+            c["offset"] = None
+            c["rcls"] = recal_class(c)
+            finish_candidate(c, P, prof, fns.get(c["rcls"]), bent, shr)
 
     # §8 selection per fixture
     for r in analysed:
         select_fixture(r, P, prof)
 
-    # labels, DQ, priority (§2.5, §9.5, §9.6)
-    goal_rich_labels(fx, P, prof)
+    # labels, DQ, priority (§2.5, §9.5, §9.6); goal-rich labels were set before scoring
     for r in fx:
         r["thin"] = _thin(r["ev"], P, prof)
         r["senior"] = not r["thin"]
@@ -830,7 +980,18 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) 
     ranked = rank(picks, prof)
     for pos, r in enumerate(ranked):
         r["rank_pos"] = pos + 1
-    slips = build_slips(analysed, ranked, P, prof)
+    if prof.get("corners_slip"):
+        # §20: corner candidates per analysed fixture (class-C vote map and shrink weight)
+        from .slips20 import score_fixture
+        f_c = fns.get("C") or recal_fn({"a": 0.0, "b": 1.0}, P)
+        w_c = shr["C"]["w_used"] if shr and "C" in shr else None
+        for r in analysed:
+            r["corners"] = score_fixture(r, P, prof["devig"], f_c, w_c)
+    if prof.get("eleven_slips"):
+        from .slips18 import build_eleven
+        slips, slips_meta = build_eleven(analysed, P, prof, now_iso, disp)
+    else:
+        slips, slips_meta = build_slips(analysed, ranked, P, prof)
 
     census = {k: 0 for k in CENSUS_KEYS}
     for r in fx:
@@ -846,11 +1007,13 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) 
         "METHOD_VERSION": P["METHOD_VERSION"],
         "NOW": now_iso,
         "profile": prof["name"],
-        "calibration": {k: cal[k] for k in ("H", "rho", "S", "target_n", "M_H", "M_D", "M_O", "model_H", "model_D", "model_O")},
+        "calibration": {k: cal[k] for k in ("H", "rho", "S", "target_n", "M_H", "M_D", "M_O", "model_H", "model_D", "model_O",
+                                            "kappa", "kappa_fit") if k in cal},
         "gmu": gmu,
         "offsets": offsets,
         "recalibration": recal,
         "benter": bent if prof["benter"] else None,
+        "shrink": shr,
         "devig": prof["devig"],
         "display_only_families": sorted(disp),
         "h2h_auto_drop": h2h_drop,
@@ -859,12 +1022,86 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) 
         "fixtures": fx,
         "ranked": ranked,
         "slips": slips,
+        "slips_meta": slips_meta,
     }
 
 
-def calibrate(analysed, P, M, coherent=False, exclude=frozenset({"Context"})):
+def kappa_split(lh, la, kappa):
+    """§19.4 strength-gap factor: T kept, r = ln(λh/λa) widened to κ·r. κ = 1 is the identity
+    (returned unchanged, no float round trip)."""
+    if kappa == 1:
+        return lh, la
+    T = lh + la
+    r = math.log(lh / la)
+    h = T / (1 + math.exp(-kappa * r))
+    return h, T - h
+
+
+def select_kappa(analysed, P, M, cal1, coherent, exclude):
+    """§19.4 step 2: κ minimising |D_model(κ) − D_mkt| (strict '<', first minimum) over the fixtures
+    with a 1X2 book; D = mean |P(Home) − P(Away)|, market side from Shin fair. Returns (κ, info)."""
+    C_ = P["calibration"]
+    H, rho, S = cal1["H"], cal1["rho"], cal1["S"]
+    dv = P["devig"]
+    rows = []
+    for r in analysed:
+        x = r["mk"].get(("1X2", "")) or {}
+        if not all(x.get(d) for d in ("Home", "Draw", "Away")):
+            continue
+        f, _ = shin_book([x["Home"], x["Draw"], x["Away"]], dv["z_tol"], dv["max_iter"])
+        fl = [(r["fams_raw"][n]["lh"], r["fams_raw"][n]["la"], r["fams_raw"][n]["w"])
+              for n in FAMILY_ORDER if n in r["fams_raw"] and n not in exclude and r["fams_raw"][n]["w"] > 0]
+        if fl:
+            rows.append((abs(f[0] - f[2]), fl, r["aux"]["fh"]))
+    n = len(rows)
+    if n < C_["kappa_min_n"]:
+        return 1.0, {"n": n, "D_mkt": None, "D_model": None}
+    d_mkt = sum(t[0] for t in rows) / n
+    best = None
+    dmods = {}
+    for kappa in C_["kappa_grid"]:
+        lh, la, sh, w = [], [], [], []
+        for _, fl, s in rows:
+            for a, b, ww in fl:
+                a2, b2 = kappa_split(a, b, kappa)
+                lh.append(a2 * S * H)
+                la.append(b2 * S / H)
+                sh.append(s)
+                w.append(ww)
+        lh, la, sh = np.array(lh), np.array(la), np.array(sh)
+        if coherent:
+            Fs = gr.dc_grids_batch(sh * lh, sh * la, rho, M)
+            Ss = gr.dc_grids_batch((1 - sh) * lh, (1 - sh) * la, rho, M)
+            phs, pds, _ = gr.coherent_batch_probs(Fs, Ss, M)
+        else:
+            c = gr._consts(M)
+            Gs = gr.dc_grids_batch(lh, la, rho, M)
+            phs = Gs[:, c["D"] > 0].sum(axis=1)
+            pds = Gs[:, c["D"] == 0].sum(axis=1)
+        tot = 0.0
+        i = 0
+        for _, fl, _s in rows:
+            a_ = d_ = dw = 0.0
+            for j in range(len(fl)):
+                ww = w[i + j]
+                a_ += ww * phs[i + j]
+                d_ += ww * pds[i + j]
+                dw += ww
+            pH = a_ / dw
+            pA = 1 - pH - d_ / dw
+            tot += abs(pH - pA)
+            i += len(fl)
+        dm = tot / n
+        dmods[kappa] = float(dm)
+        if best is None or abs(dm - d_mkt) < best[0]:
+            best = (abs(dm - d_mkt), kappa)
+    return best[1], {"n": n, "D_mkt": d_mkt, "D_model": dmods}
+
+
+def calibrate(analysed, P, M, coherent=False, exclude=frozenset({"Context"}), kappa=1.0):
     """§6.2–§6.3. With `coherent` (§16.7) the model G of each family is the convolution
-    of its half grids. Families in `exclude` (Context, display-only) are left out."""
+    of its half grids. Families in `exclude` (Context, display-only) are left out.
+    §19.4: family λ pairs are κ-split before the (H, S) scaling."""
     targets = []
     for r in analysed:
         x = r["mk"].get(("1X2", "")) or {}
@@ -877,7 +1114,7 @@ def calibrate(analysed, P, M, coherent=False, exclude=frozenset({"Context"})):
         mh, md = (1 / oh) / s, (1 / od) / s
         mo = fair_two_way(oo, ouu)
         sh = r["aux"]["fh"]
-        fl = [(r["fams_raw"][n]["lh"], r["fams_raw"][n]["la"], r["fams_raw"][n]["w"], sh)
+        fl = [kappa_split(r["fams_raw"][n]["lh"], r["fams_raw"][n]["la"], kappa) + (r["fams_raw"][n]["w"], sh)
               for n in FAMILY_ORDER if n in r["fams_raw"] and n not in exclude and r["fams_raw"][n]["w"] > 0]
         targets.append((mh, md, mo, fl))
     n = len(targets)
@@ -933,7 +1170,7 @@ def calibrate(analysed, P, M, coherent=False, exclude=frozenset({"Context"})):
             "M_H": MH, "M_D": MD, "M_O": MO, "model_H": float(best[4]), "model_D": float(best[5]), "model_O": float(best[6])}
 
 
-def score_row(r, row, P, prof=None, disp=frozenset()):
+def score_row(r, row, P, prof=None, disp=frozenset(), window=None):
     priced = price_row(row, r["mk"], r["ladder"], (prof or {}).get("devig", "proportional"), P)
     if priced is None:
         return None
@@ -941,7 +1178,11 @@ def score_row(r, row, P, prof=None, disp=frozenset()):
     if not fair:
         return None
     G_ = P["gates"]
-    if not (G_["odds_min"] <= o <= G_["odds_max"]):
+    if window is not None:  # §18 low-odds extension: lo <= o < hi; §19.5 floor: lo <= o <= hi
+        inside = (window[0] <= o <= window[1]) if len(window) > 2 and window[2] else (window[0] <= o < window[1])
+        if not inside:
+            return None
+    elif not (G_["odds_min"] <= o <= G_["odds_max"]):
         return None
     allowed = CLASS_FAMILIES[row["cls"]]
     present = [n for n in FAMILY_ORDER if n in r["fams"] and n in allowed]
@@ -1059,9 +1300,13 @@ def flag_tiers(vg, vo, va, P, groups: bool):
             va >= G_["supported_min_applicable"] and vg == va and vo == 0)
 
 
-def finish_candidate(c, P, prof=None, recal=None, bent=None):
+def finish_candidate(c, P, prof=None, recal=None, bent=None, shr=None):
     """Offsets (§6.5, reference) or logit recalibration (§16.4, normative), then §7 votes,
-    §16.3 groups, §7.3 value gates and the §16.6 EV gate."""
+    §16.3 groups, §7.3 value gates and the §16.6 EV gate.
+
+    §17.1 (when `shr` is given): p_vote = the recalibrated combined p (flags, groups, veto,
+    rank); p = p_val = p_raw shrunk toward fair with w_k (edge, p_min, Benter c, EV_gate,
+    EV, slip legs). Without `shr`, p_vote == p and edge_vote == edge."""
     prof = prof or {"evidence_groups": False, "ev_gate": False, "benter": False}
     G_ = P["gates"]
     Fl = P["flags"]
@@ -1074,6 +1319,13 @@ def finish_candidate(c, P, prof=None, recal=None, bent=None):
         c["p"] = recal(c["p_raw"])
         c["p_hat"] = {n: recal(v) for n, v in c["per"].items()}
         c["p_hat_display"] = {n: recal(v) for n, v in c.get("per_display", {}).items()}
+    c["p_vote"] = c["p"]
+    c["edge_vote"] = c["p_vote"] - c["fair"]
+    if shr is not None:
+        k = shrink_class(c, prof)
+        c["shrink_class"] = k
+        c["w"] = shr[k]["w_used"]
+        c["p"] = shrink_value(c["p_raw"], c["fair"], c["w"], P)
     c["edge"] = c["p"] - c["fair"]
     gthr = c["fair"] + Fl["green_margin"]
     othr = c["fair"] - Fl["oppose_margin"]
@@ -1082,6 +1334,9 @@ def finish_candidate(c, P, prof=None, recal=None, bent=None):
     c["ev"] = c["p"] * (1 - c["push"]) * c["odds"] + c["push"] - 1
     if prof["evidence_groups"]:
         gv = group_votes(c["applicable"], c["green"], c["opposing"], P)
+        if prof.get("dc12") and c.get("dc12_screen") is not None:
+            from .slips18 import draw_vote  # §18.5 group "Draw", DC12 candidates only
+            gv.append({"group": "Draw", "members": ["dc12_screen"], "vote": draw_vote(c["dc12_screen"])})
         c["groups"] = gv
         c["green_groups"] = [g["group"] for g in gv if g["vote"] == "green"]
         c["opposing_groups"] = [g["group"] for g in gv if g["vote"] == "opposing"]
@@ -1090,9 +1345,16 @@ def finish_candidate(c, P, prof=None, recal=None, bent=None):
     else:
         g, o, a = len(c["green"]), len(c["opposing"]), len(c["applicable"])
     c["vg"], c["vo"], c["va"] = g, o, a
+    if prof.get("pick_edge_on_vote"):
+        # §19.7: reported edge = p_vote − fair (the gate), edge_val = p_val − fair shown separately;
+        # p stays p_val (stakes, c, ev_gate, EV display).
+        c["edge_val"] = c["edge"]
+        c["edge"] = c["edge_vote"]
+        c["gate_p"] = c["p_vote"] >= G_["p_min"]
+    else:
+        c["gate_p"] = c["p"] >= G_["p_min"]
     c["gate_edge"] = c["edge"] >= G_["edge_min"]
-    c["gate_veto"] = abs(c["edge"]) <= G_["veto_abs_gap"]
-    c["gate_p"] = c["p"] >= G_["p_min"]
+    c["gate_veto"] = abs(c["edge_vote"]) <= G_["veto_abs_gap"]  # §17.1: veto on p_vote
     gates = c["gate_edge"] and c["gate_veto"] and c["gate_p"]
     if prof["ev_gate"]:
         # §16.6: c from the conditional combined p and the Shin fair; EV_gate at the booked odds.
@@ -1101,7 +1363,8 @@ def finish_candidate(c, P, prof=None, recal=None, bent=None):
         o_book = (c.get("book_as") or {}).get("odds") or c["odds"]
         c["ev_gate"] = c["c"] * (1 - c["push"]) * o_book + c["push"] - 1
         c["gate_ev"] = c["ev_gate"] >= G_["ev_min"]
-        gates = gates and c["gate_ev"]
+        if prof.get("ev_gate_picks", True):  # §19.3: computed + displayed, not a pick gate when off
+            gates = gates and c["gate_ev"]
     fs, fp = flag_tiers(g, o, a, P, prof["evidence_groups"])
     c["strong"] = fs and gates
     c["supported"] = (not c["strong"]) and fp and gates
@@ -1117,7 +1380,7 @@ def finish_candidate(c, P, prof=None, recal=None, bent=None):
         why.append(f"VETO(|edge|>{G_['veto_abs_gap']:g})")
     if not c["gate_p"]:
         why.append(f"P(<{G_['p_min']:.2f})")
-    if prof["ev_gate"] and not c["gate_ev"]:
+    if prof["ev_gate"] and prof.get("ev_gate_picks", True) and not c["gate_ev"]:
         why.append("EV_NEGATIVE")
     c["why_rejected"] = why
 
@@ -1221,24 +1484,46 @@ def dq_of(r, P):
 
 
 def kf_of(c, r, prof):
+    """§9.3 K_f; §17.1: edge and p of the rank key are the vote values."""
     g = c["vg"]
     share = g / c["va"]
     if prof["rank_key"] == "reference":
-        return (g, share, c["edge"], c["p"])
-    return (g, share, r["priority"], c["edge"], c["p"], r["dq"]["score"])
+        return (g, share, c["edge_vote"], c["p_vote"])
+    if prof.get("kf_market_chance"):  # §19.6: the market's chance (fair) ranks ahead of edge
+        return (g, share, r["priority"], c["fair"], c["edge_vote"], c["p_vote"], r["dq"]["score"])
+    return (g, share, r["priority"], c["edge_vote"], c["p_vote"], r["dq"]["score"])
 
 
 def rank(picks, prof):
     return sorted(picks, key=lambda r: tuple(-x for x in kf_of(r["pick"], r, prof)))
 
 
-def cap_walk(entries, limit, caps_on, cap_max):
+GOAL_TOTAL_CATS = ("Over/Under", "Home O/U", "Away O/U")
+
+
+def is_goal_market(cat, side, market_id=None, book_name=None) -> bool:
+    """§17.3 goal markets exempt from the per-type cap: Over/Under Over lines, team-total
+    Overs, Goal Bounds, Both Halves Under 1.5 – No. ("Home/Away or Over" and corners are not.)"""
+    if cat in GOAL_TOTAL_CATS and str(side or "").startswith("Over"):
+        return True
+    if market_id == "bhu15_no" or (cat == "Both Halves Under 1.5" and side == "No"):
+        return True
+    return str(book_name or "").startswith("Goal Bounds") or str(cat or "").startswith("Goal Bounds")
+
+
+def goal_cap_exempt(P, prof) -> bool:
+    """§17.3 (normative): caps.goal_markets_uncapped lifts the per-type cap for goal markets."""
+    return bool(prof.get("shrink_to_market") and P["caps"].get("goal_markets_uncapped"))
+
+
+def cap_walk(entries, limit, caps_on, cap_max, exempt=False):
     out, counts = [], {}
     for r, c in entries:
         if limit is not None and len(out) >= limit:
             break
         ct = c["cap_type"]
-        if caps_on and counts.get(ct, 0) >= cap_max:
+        free = exempt and is_goal_market(c["cat"], c["side"], c.get("market_id"), (c.get("book_as") or {}).get("market_name"))
+        if caps_on and not free and counts.get(ct, 0) >= cap_max:
             continue
         counts[ct] = counts.get(ct, 0) + 1
         out.append((r, c))
@@ -1271,15 +1556,54 @@ def build_slips(analysed, ranked, P, prof):
             goals.append((r, b))
     goals.sort(key=lambda rc: tuple(-x for x in kf_of(rc[1], rc[0], prof)))
     acca = strong + (supported if prof["supported_fill"] else [])
+    lims = slip_limits(P, prof)
+    ex = goal_cap_exempt(P, prof)
     slips = {
-        "BANKERS": cap_walk(bk, min(B["max_legs"], lim), caps_on, cmax),
-        "GOALS": cap_walk(goals, lim, caps_on, cmax),
-        "GOALRICH": cap_walk([(r, c) for r, c in strong if r.get("goal_rich")], lim, caps_on, cmax),
-        "ACCA39": cap_walk(acca, lim, caps_on, cmax),
-        "FULL": cap_walk(strong, None, caps_on, cmax),
+        "BANKERS": cap_walk(bk, lims["BANKERS"], caps_on, cmax, ex),
+        "GOALS": cap_walk(goals, lims["GOALS"], caps_on, cmax, ex),
+        "GOALRICH": cap_walk([(r, c) for r, c in strong if r.get("goal_rich")], lims["GOALRICH"], caps_on, cmax, ex),
+        "ACCA39": cap_walk(acca, lims["ACCA39"], caps_on, cmax, ex),
+        "FULL": cap_walk(strong, lims["FULL"], caps_on, cmax, ex),
     }
-    return {k: [{"eventId": r["eventId"], "type_key": c["type_key"], "cap_type": c["cap_type"]} for r, c in v]
-            for k, v in slips.items()}
+    out = {k: [{"eventId": r["eventId"], "type_key": c["type_key"], "cap_type": c["cap_type"]} for r, c in v]
+           for k, v in slips.items()}
+    meta = None
+    if prof.get("shrink_to_market"):
+        meta = {k: slip_meta(k, [c for _, c in v], P, prof) for k, v in slips.items()}
+    return out, meta
+
+
+LONG_SHOT_SLIPS = ("ACCA39", "FULL")
+
+
+def slip_limits(P, prof) -> dict:
+    """Leg limits per slip: §9.4/§10 (reference) and §17.3 GOALS/GOALRICH = slips.<kind>.max_legs
+    (39 = caps.max_picks since the owner change of 2026-10-12), never above caps.max_picks."""
+    lim = P["caps"]["max_picks"]
+    S = P["slips"]
+    v17 = prof.get("shrink_to_market")
+    return {
+        "BANKERS": min(S["bankers"]["max_legs"], lim),
+        "GOALS": min(S["goals"]["max_legs"], lim) if v17 else lim,
+        "GOALRICH": min(S["goalrich"]["max_legs"], lim) if v17 else lim,
+        "ACCA39": lim,
+        "FULL": None,
+    }
+
+
+def slip_meta(kind, legs, P, prof) -> dict:
+    """§17.3 per-slip report values: max_legs, optional long shot flag, booked by default,
+    fair_joint = Π fair, p_joint = Π p_val (None for an empty slip)."""
+    long_shot = kind in LONG_SHOT_SLIPS
+    fj = pj = None
+    if legs:
+        fj = pj = 1.0
+        for c in legs:
+            fj *= c["fair"]
+            pj *= c["p"]
+    return {"max_legs": slip_limits(P, prof)[kind], "optional_long_shot": long_shot,
+            "book_by_default": bool(P["slips"]["long_shots"]["book_by_default"]) if long_shot else True,
+            "fair_joint": fj, "p_joint": pj}
 
 
 # ---------------------------------------------------------------------------
@@ -1309,6 +1633,14 @@ def cand_record(c, with_rows=True):
                    opposing_groups=c["opposing_groups"], applicable_groups=c["applicable_groups"])
     if "ev_gate" in c:
         out.update(c=c["c"], ev_gate=c["ev_gate"])
+    if "dc12_screen" in c:
+        out["dc12_screen"] = c["dc12_screen"]
+    if c.get("low_odds_extension"):
+        out["low_odds_extension"] = True
+    if "shrink_class" in c:  # §17.1: `p` above is p_val; the vote probability rides alongside
+        out.update(p_vote=c["p_vote"], edge_vote=c["edge_vote"], w=c["w"], shrink_class=c["shrink_class"])
+    if "edge_val" in c:
+        out["edge_val"] = c["edge_val"]
     return out
 
 
@@ -1332,7 +1664,8 @@ def to_output(d: dict, P: dict, include_candidates: bool = True) -> dict:
             recs.append(rec)
             continue
         rec.update({"mu_league": r["mu"], "gmu": d["gmu"], "fh_share": r["aux"]["fh"],
-                    "calibration": {k: d["calibration"][k] for k in ("H", "rho", "S", "target_n")},
+                    "calibration": {k: d["calibration"][k] for k in ("H", "rho", "S", "target_n", "kappa")
+                                    if k in d["calibration"]},
                     "families": {n: {"applicable": True, "lh": f["lh"], "la": f["la"], "w": f["w"], "n": f["n"]}
                                  for n, f in r["fams"].items()},
                     "dq": r["dq"]})
@@ -1351,19 +1684,24 @@ def to_output(d: dict, P: dict, include_candidates: bool = True) -> dict:
             rec["no_bet"] = {"reason": r["no_bet"]["reason"], "detail": None,
                              "closest_candidate": None if cl is None else {
                                  k: cl[k] for k in ("cat", "side", "odds", "fair", "p", "edge", "green", "opposing", "applicable",
+                                                    "p_vote", "w", "shrink_class", "edge_val",
                                                     "green_groups", "opposing_groups", "applicable_groups", "ev_gate",
                                                     "why_rejected") if k in cl}}
         if include_candidates:
-            rec["candidates"] = [cand_record(c) for c in r["cands"]]
+            rec["candidates"] = [cand_record(c) for c in list(r["cands"]) + list(r.get("xcands") or [])]
+        if r.get("corners") is not None:
+            from .slips20 import record_out
+            rec["corners"] = record_out(r["corners"], include_candidates)
         recs.append(rec)
     return {
         "METHOD_VERSION": d["METHOD_VERSION"], "NOW": d["NOW"], "profile": d["profile"], "engine": "oracle_verify",
         "calibration": d["calibration"], "offsets": d["offsets"], "census": d["census"],
-        "recalibration": d["recalibration"], "benter": d["benter"], "devig": d["devig"],
+        "recalibration": d["recalibration"], "benter": d["benter"], "shrink": d["shrink"], "devig": d["devig"],
         "display_only_families": d["display_only_families"], "h2h_auto_drop": d["h2h_auto_drop"],
         "method_state_sha256": d["method_state_sha256"],
         "picks": [{"eventId": r["eventId"], "type_key": r["pick"]["type_key"], "tier": r["pick"]["tier"],
                    "rank": list(kf_of(r["pick"], r, prof))} for r in d["ranked"]],
         "slips": d["slips"],
+        "slips_meta": d["slips_meta"],
         "records": recs,
     }
