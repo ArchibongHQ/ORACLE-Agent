@@ -57,9 +57,9 @@ except ImportError:
 import scrape_google_ai as sgai  # noqa: E402
 
 try:
-    from xg_funnel import format_tier_write, write_tier_table  # noqa: E402
+    from xg_funnel import find_record, format_tier_write, write_tier_table  # noqa: E402
 except ImportError:  # repo root on sys.path instead of tools/
-    from tools.xg_funnel import format_tier_write, write_tier_table  # noqa: E402
+    from tools.xg_funnel import find_record, format_tier_write, write_tier_table  # noqa: E402
 
 try:
     from scrape_fixtures import normalise
@@ -193,7 +193,7 @@ def _residual_teams(all_teams: list[str], covered_path: Path) -> list[str]:
         covered = {}
     if not isinstance(covered, dict):
         covered = {}
-    return [t for t in all_teams if normalise(t) not in covered]
+    return [t for t in all_teams if find_record(covered, t) is None]
 
 
 def main() -> int:

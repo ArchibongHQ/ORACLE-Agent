@@ -90,6 +90,38 @@ def _legacy_key(name: str) -> str:
     return normalise(name)
 
 
+# ── Conservative club-affix fold (appended keys only) ────────────────────────
+# Live miss 2026-10-12: the xG table holds `como`, `auxerre`, `la coruna` while
+# the sidecar says `Como 1907`, `AJ Auxerre`, `RC Deportivo`, so those sides got
+# the goals proxy instead of real xG. Only ever tried AFTER the exact folds.
+_AFFIX_TOKENS = frozenset({"aj", "rc", "fc", "cf", "sc"})
+_ALIAS_AFTER_STRIP = {
+    "rc deportivo": "la coruna",
+    "rc deportivo la coruna": "la coruna",
+}
+
+
+def _strip_club_affixes(key: str) -> str:
+    """Drop leading/trailing generic club tokens (AJ/RC/FC/CF/SC) and a
+    leading/trailing founding year (1800-2099) from an already-folded key, then
+    apply a tiny alias table. Returns "" when nothing would be left or nothing
+    changed. Deliberately small: wrong matches are worse than misses."""
+    toks = key.split()
+
+    def _is_year(t: str) -> bool:
+        return len(t) == 4 and t.isdigit() and 1800 <= int(t) <= 2099
+
+    full = " ".join(toks)
+    if full in _ALIAS_AFTER_STRIP:
+        return _ALIAS_AFTER_STRIP[full]
+    while len(toks) > 1 and (toks[0] in _AFFIX_TOKENS or _is_year(toks[0])):
+        toks = toks[1:]
+    while len(toks) > 1 and (toks[-1] in _AFFIX_TOKENS or _is_year(toks[-1])):
+        toks = toks[:-1]
+    out = " ".join(toks)
+    return "" if out == key else out
+
+
 # ── Lookup-key widening ──────────────────────────────────────────────────────
 
 def xg_lookup_keys(team: str) -> tuple[str, ...]:
@@ -109,6 +141,12 @@ def xg_lookup_keys(team: str) -> tuple[str, ...]:
             continue
         if isinstance(key, str) and key and key not in keys:
             keys.append(key)
+    # Lowest priority, appended AFTER every exact fold (so an exact match always
+    # wins and a previously-resolving team never changes): club-affix stripped.
+    for base in tuple(keys):
+        stripped = _strip_club_affixes(base)
+        if stripped and stripped not in keys:
+            keys.append(stripped)
     return tuple(keys)
 
 

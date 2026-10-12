@@ -297,11 +297,16 @@ def _residual_teams_for_fallback(teams: list[str], tools_dir: Path) -> list[str]
     if not isinstance(covered, dict):
         covered = {}
 
+    try:
+        from xg_funnel import find_record
+    except ImportError:  # repo root on sys.path instead of tools/
+        from tools.xg_funnel import find_record
+
     residual: list[str] = []
     for team in teams:
         if _SRL_VIRTUAL_RE.search(team):
             continue
-        if sf.normalise(team) in covered:
+        if find_record(covered, team) is not None:
             continue
         residual.append(team)
     return residual
