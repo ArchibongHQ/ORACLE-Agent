@@ -28,8 +28,8 @@ def _get(path: str):
 
 
 APPROVED = {
-    "METHOD_VERSION": "2026-10-12.3",
-    # §20 Corners Only slip (2026-10-12.3)
+    "METHOD_VERSION": "2026-10-12.4",
+    # §20 Corners Only slip (2026-10-12.3); §19.8 zero stake on negative staking EV (2026-10-12.4)
     "corners.slip.total_lines": [6.5, 7.5, 8.5, 9.5],
     "corners.slip.team_lines": [2.5, 3.5, 4.5],
     "corners.slip.rich_min_total": 10.0,

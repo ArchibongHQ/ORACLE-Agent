@@ -751,7 +751,12 @@ export type DirectiveLeg = SlipLeg & {
 } & Partial<
     Pick<
       SafetyLeg,
-      "gateMin" | "oddsFloor" | "oddsFloorExclusive" | "oddsCeilExclusive" | "typeCapExempt"
+      | "gateMin"
+      | "oddsFloor"
+      | "oddsFloorExclusive"
+      | "oddsCeilExclusive"
+      | "oddsCeil"
+      | "typeCapExempt"
     >
   >;
 
@@ -1093,6 +1098,7 @@ export async function bookDirectiveSlips(input: {
                 ...(rules.oddsCeilExclusive !== undefined
                   ? { oddsCeilExclusive: rules.oddsCeilExclusive }
                   : {}),
+                ...(rules.oddsCeil !== undefined ? { oddsCeil: rules.oddsCeil } : {}),
                 ...(rules.gateMin !== undefined ? { gateMin: rules.gateMin } : {}),
               }
             : {}),

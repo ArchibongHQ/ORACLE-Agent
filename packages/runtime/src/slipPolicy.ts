@@ -515,6 +515,8 @@ export interface SlipRuleConstants {
   goalsFavOddsMaxExclusive: number;
   /** dc12.odds_min_exclusive (1.25): DC12 legs need live odds > this (strictly). */
   dc12OddsMinExclusive: number;
+  /** gates.odds_max (3.20): LONGSHOTS and DC12 legs need live odds <= this. */
+  oddsMax: number;
 }
 
 /** Contract market types / engine market ids of the §19.5 goal-rich Over 1.5 and
@@ -559,6 +561,8 @@ export interface LegBookingRules {
   oddsFloorExclusive?: boolean;
   /** Strict upper bound on the live odds (GOALS_FAV < 1.20); absent = none. */
   oddsCeilExclusive?: number;
+  /** Inclusive upper bound on the live odds (LONGSHOTS / DC12 <= gates.odds_max); absent = none. */
+  oddsCeil?: number;
   /** The slip's own live gate on `p_vote - fair_live`; absent = legacy EV-gate recheck. */
   gateMin?: number;
   /** True when the leg does not count against `caps.max_same_market_per_slip`. */
@@ -588,6 +592,8 @@ export function legBookingRules(
     ...(oddsFloor !== undefined ? { oddsFloor } : {}),
     ...(kind === "DC12" ? { oddsFloorExclusive: true } : {}),
     ...(kind === "GOALS_FAV" ? { oddsCeilExclusive: k.goalsFavOddsMaxExclusive } : {}),
+    // [§18.2] LONGSHOTS / DC12 windows close at gates.odds_max (3.20) at the live price too.
+    ...(kind === "LONGSHOTS" || kind === "DC12" ? { oddsCeil: k.oddsMax } : {}),
     ...(typeof gate === "number" ? { gateMin: gate } : {}),
   };
 }

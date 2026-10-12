@@ -1,6 +1,6 @@
 {
   "_doc": "Single source of ORACLE method parameters, read by BOTH independent Python engines (tools/oracle_engine and tools/oracle_verify). Method specification: docs/method/ORACLE_METHOD.md. Values are the approved 2026-10-09 reference method (session_scripts/myindep.py + myslips.py) and owner decisions D1-D24. Change a value here ONLY with a METHOD_VERSION bump; a version mismatch between engines downgrades the verifier to safety-checks-only (D20e).",
-  "METHOD_VERSION": "2026-10-12.3",
+  "METHOD_VERSION": "2026-10-12.4",
   "flags": {
     "_doc": "D1: a family is a green flag when its p >= fair + green_margin; opposing when p <= fair - oppose_margin.",
     "green_margin": 0.02,

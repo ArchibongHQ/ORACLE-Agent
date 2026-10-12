@@ -63,7 +63,7 @@ def _ko_min(rec):
 
 # ── versions / params / reference ────────────────────────────────────────────
 def test_version_and_params():
-    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-12.3"     # §18 kept under §20
+    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-12.4"     # §18 kept under §20
     assert DS.ELEVEN_KINDS == ("ELITE", "GOALS_RICH", "OVER15", "AH", "INSURANCE", "MORNING", "EVENING", "LONGSHOTS",
                                "RANDOM", "GOALS_FAV", "DC12")
     assert DS.KINDS == DS.ELEVEN_KINDS + ("CORNERS",)

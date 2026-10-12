@@ -17,9 +17,11 @@ import pytest
 from tools.oracle_engine import analyst, candidates, claims, contract, golden, report
 from tools.oracle_engine import oracle_indep_run as legacy
 from tools.oracle_engine import run as R
+from tools.oracle_engine.directive import METHOD_PARAMS
 from tools.oracle_engine.gates_policy import _BH_UNDER_NO_LABEL, is_under_goals
 
 ROOT = Path(__file__).resolve().parents[2]
+EV_MIN = METHOD_PARAMS["gates"]["ev_min"]
 DATE = golden.GOLDEN_DATE
 NOW = golden.GOLDEN_NOW_UTC
 SIDECAR = str(golden.GOLDEN_SIDECAR_PATH)
@@ -43,6 +45,16 @@ def golden_run(tmp_path_factory):
 
 def _board(slate: dict) -> list[dict]:
     return slate["selectedTop39"]
+
+
+def _ev_gates(out: Path) -> dict:
+    """§19.8: eventId -> the pick's staking EV (``ev_gate``) from the written method file
+    ({} when the run was not directive)."""
+    mp = out / f"method_{DATE}.json"
+    if not mp.is_file():
+        return {}
+    recs = json.loads(mp.read_text(encoding="utf-8"))["records"]
+    return {r["eventId"]: r["pick"].get("ev_gate") for r in recs if r["pick"]}
 
 
 # ── (a) + (g) golden replay end-to-end ───────────────────────────────────────
@@ -119,6 +131,7 @@ def test_golden_invariants(golden_run):
     """Plan §6 invariants on the real replay board."""
     slate = golden_run[0]["slate"]
     board = _board(slate)
+    evg = _ev_gates(golden_run[2])
     types = contract.load_market_types()
     assert len(board) <= 39                               # a ceiling, 0 allowed
     assert slate["top39"] == board
@@ -131,8 +144,9 @@ def test_golden_invariants(golden_run):
         assert "under" not in r["market"].lower() or _BH_UNDER_NO_LABEL.search(r["market"])
         assert r["pShip"] <= r["pBlend"] + 1e-12          # shipped p <= blend
         assert r["marginSource"] in ("de-vig", "estimated", "dc-trio")
-        if r["track"] == "supported":
-            assert r["stakePct"] == 0.0
+        g = evg.get(r["eventId"])
+        if r["track"] == "supported" or (g is not None and g < EV_MIN):
+            assert r["stakePct"] == 0.0                   # §19.8: negative staking EV -> no stake
         elif r.get("isPivot"):
             assert r["stakePct"] == 0.25
         elif r["track"] == "banker":
@@ -344,9 +358,10 @@ def test_banned_event_is_excluded(golden_run, tmp_path):
         # move. The owner-rule check is therefore direct: every stake is the
         # display function of the row's OWN p / push / odds, with no factor.
         from tools.oracle_engine.directive_select import display_stake
+        evg = _ev_gates(tmp_path)
         for r in _board(s):
             assert r["stakePct"] == display_stake(r["pShip"], r["pPush"], r["bookOdds"], r["track"],
-                                                  bool(r.get("isPivot")))
+                                                  bool(r.get("isPivot")), evg.get(r["eventId"]))
     else:
         stakes = {(r["eventId"], r["marketType"]): r["stakePct"] for r in _board(off)}
         for r in _board(s):

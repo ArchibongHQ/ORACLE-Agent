@@ -531,6 +531,7 @@ function loadSlipRuleConstants(raw: {
       "slips.goals_fav.odds_max_exclusive"
     ),
     dc12OddsMinExclusive: need(raw.dc12?.odds_min_exclusive, "dc12.odds_min_exclusive"),
+    oddsMax: need(raw.gates?.odds_max, "gates.odds_max"),
   };
 }
 
@@ -660,6 +661,8 @@ export interface SafetyLeg {
   oddsFloorExclusive?: boolean;
   /** [§18.2] Strict upper bound on the live odds (GOALS_FAV < 1.20). */
   oddsCeilExclusive?: number;
+  /** [§18.2] Inclusive upper bound on the live odds (LONGSHOTS / DC12 <= gates.odds_max). */
+  oddsCeil?: number;
   /** [§18.1] The leg skips the per-market-type cap (goal markets, OVER15, GOALS_FAV,
    *  DC12); the slip's total limit still applies. */
   typeCapExempt?: boolean;
@@ -669,10 +672,14 @@ export interface SafetyLeg {
 }
 
 /** [§10.7 / §18.2] The leg's live-price window: odds floor (the slip's own, else
- *  `booking.odds_min`; strict for DC12), the slip's upper bound (GOALS_FAV), and
+ *  `booking.odds_min`; strict for DC12), the slip's upper bound (GOALS_FAV < 1.20;
+ *  LONGSHOTS / DC12 <= gates.odds_max), and
  *  the drift rule `live >= booking.reprice_min_ratio x stale`. Null = inside. */
 export function priceWindowDrop(
-  leg: Pick<SafetyLeg, "odds" | "oddsFloor" | "oddsFloorExclusive" | "oddsCeilExclusive">,
+  leg: Pick<
+    SafetyLeg,
+    "odds" | "oddsFloor" | "oddsFloorExclusive" | "oddsCeilExclusive" | "oddsCeil"
+  >,
   live: number,
   params: Pick<BookingSafetyParams, "oddsMin" | "repriceMinRatio">
 ): { reason: "ODDS_BELOW_MIN" | "ODDS_ABOVE_MAX" | "ODDS_DRIFT"; detail: string } | null {
@@ -687,6 +694,12 @@ export function priceWindowDrop(
     return {
       reason: "ODDS_ABOVE_MAX",
       detail: `live ${live} >= the slip's odds limit ${leg.oddsCeilExclusive} (must be below it)`,
+    };
+  }
+  if (typeof leg.oddsCeil === "number" && live > leg.oddsCeil) {
+    return {
+      reason: "ODDS_ABOVE_MAX",
+      detail: `live ${live} > odds_max ${leg.oddsCeil}`,
     };
   }
   if (live < params.repriceMinRatio * leg.odds) {

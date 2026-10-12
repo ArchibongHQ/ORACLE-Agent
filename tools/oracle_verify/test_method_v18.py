@@ -16,7 +16,7 @@ from tools.oracle_verify.data import parse_iso, resolve_profile
 
 
 def test_version_and_profiles(P):
-    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-12.3"
+    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-12.4"
     n, r = resolve_profile(P, "normative"), resolve_profile(P, "reference")
     assert n["eleven_slips"] and n["dc12"] and not r["eleven_slips"] and not r["dc12"]
 

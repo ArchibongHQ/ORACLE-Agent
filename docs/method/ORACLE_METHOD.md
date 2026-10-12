@@ -1,6 +1,6 @@
 # ORACLE Method Specification
 
-**METHOD_VERSION:** `2026-10-12.3` (§1–§15 = 2026-10-09.1 base; §16 = 2026-10-11.1; §17 = 2026-10-12.1; §18–§19 = 2026-10-12.2; §20 = 2026-10-12.3) (must equal `METHOD_VERSION` in `contract/method_params.json`)
+**METHOD_VERSION:** `2026-10-12.4` (§1–§15 = 2026-10-09.1 base; §16 = 2026-10-11.1; §17 = 2026-10-12.1; §18–§19.7 = 2026-10-12.2; §20 = 2026-10-12.3; §19.8 = 2026-10-12.4) (must equal `METHOD_VERSION` in `contract/method_params.json`)
 **Status:** normative. The analysis engine (`tools/oracle_engine`) and the verification engine (`tools/oracle_verify`) are each implemented from this document and `contract/method_params.json` alone. They MUST NOT share code (D20).
 **Reference run:** `docs/evidence/directive/2026-10-09/` (frozen per D22). The reference script is `session_scripts/myindep.py`, the reference output is `session_outputs/myindep.json`, and the slip builder is `session_scripts/myslips.py`.
 **Approved decisions:** D1–D24 in the 2026-10-09 plan ("Approved decisions"). Where the reference script and an approved decision differ, the decision is normative here and the difference is listed in §13.
@@ -1220,6 +1220,9 @@ Normative `K_f = (|grn|, |grn|/|app|, priority, fair, edge_vote, p_vote, DQ)`, a
 
 ### 19.7 Pick edge and probability floor use the vote probability (owner decision 2026-10-12)
 The shrunk value probability made the single board nearly empty (0 picks on 10-09, 1 on 10-11 with w ≤ 0.15). In the normative profile the single-pick gates use `p_vote` (the model's own probability, §19.1), like the slips: **edge gate** `p_vote − fair ≥ gates.edge_min` and **probability floor** `p_vote ≥ gates.p_min`; the veto already uses `p_vote`. `p_val` (§17.1) is retained for **stakes** (Benter `c`, `ev_gate` and the flat/Kelly stake plan, which still require `ev_gate ≥ ev_min` per §19.3), EV display and the report's "trust in our numbers" line; the reported `edge` of a pick is `p_vote − fair` and `edge_val = p_val − fair` is shown separately. `P.gates.pick_edge_on = "p_vote"`; reference profile `pick_edge_on_vote: false` keeps its behaviour (reference profile has no shrink at all).
+
+### 19.8 Zero stake when the staking EV is negative (METHOD_VERSION 2026-10-12.4; owner-approved 2026-10-12)
+A pick whose staking EV `EV_gate` (§16.6: Benter `c` on `p_val`, at the booked odds) is below `P.gates.ev_min` (0.0) **stays on the board and in every slip** but its stake is 0 (`stakePct` = 0), whatever its track (Banker flat, pivot 0.25%, Value half-Kelly). Picks with `EV_gate ≥ ev_min` keep the existing stake rule unchanged. Picks with no `EV_gate` (reference profile: no Benter gate) are unchanged, so the 2026-10-09 reproduction is exact. Evidence: on the 2026-10-12 board 6 of 39 rows carried a stake (0.20%–0.25%) with `EV_gate` −0.013…−0.073. The verifier does not re-derive stakes (§11); `tools/staking/plan.py` already applies the same `ev_gate ≥ ev_min` test.
 
 ---
 

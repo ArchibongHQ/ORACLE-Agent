@@ -980,7 +980,7 @@ def _contract_row(rec: dict, track: str) -> dict:
     """A ``selection._contract_row``-shaped row for ``report.rows_from_selection``."""
     pk = rec["pick"]
     kelly = push_aware_kelly(pk["p"] * (1 - pk["push"]), pk["push"], pk["odds"])
-    stake = display_stake(pk["p"], pk["push"], pk["odds"], track, pk["pivot"] is not None)
+    stake = display_stake(pk["p"], pk["push"], pk["odds"], track, pk["pivot"] is not None, pk.get("ev_gate"))
     return {
         "fixture_id": rec["eventId"], "market_type": pk["contract_market_type"],
         # "Over/Under Over 2.5" would read as an Under row to the audit's label
@@ -1009,8 +1009,12 @@ def _contract_row(rec: dict, track: str) -> dict:
 _P_STAKE_CAP_PCT = 2.0
 
 
-def display_stake(p: float, push: float, odds: float, track: str, is_pivot: bool) -> float:
-    if track == "supported":
+def display_stake(p: float, push: float, odds: float, track: str, is_pivot: bool,
+                  ev_gate: float | None = None) -> float:
+    # §19.8: the pick stays on the board, but no stake when its staking EV (§16.6
+    # ``ev_gate`` at the booked odds, c on p_val) is below ``gates.ev_min``.
+    # ``None`` (reference profile: no Benter gate) keeps the stake unchanged.
+    if track == "supported" or (ev_gate is not None and ev_gate < _G["ev_min"]):
         return 0.0
     if is_pivot:
         return 0.25

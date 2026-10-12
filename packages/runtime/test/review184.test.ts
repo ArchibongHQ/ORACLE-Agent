@@ -10,6 +10,7 @@
  * windows not re-applied live (F6) and a cap keyed on the wrong field (F8).
  * No network: the live book is built in memory and bound by the REAL resolver.
  */
+import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -706,6 +707,38 @@ describe("[F6] slip-specific odds windows re-applied at the live price", () => {
     expect(d?.reason).toBe("ODDS_BELOW_MIN");
     expect(d?.detail).toBe("live 1.25 <= odds_min 1.25");
     expect((await run(leg("DC12", 1.27), 1.26)).drops).toEqual([]);
+  });
+
+  // [§18.2 odds ceiling live] LONGSHOTS and DC12 also close at gates.odds_max (3.20).
+  const ODDS_MAX = (
+    JSON.parse(readFileSync(resolve(ROOT, "contract", "method_params.json"), "utf8")) as {
+      gates: { odds_max: number };
+    }
+  ).gates.odds_max;
+
+  it("the odds ceiling is gates.odds_max from contract/method_params.json", () => {
+    expect(k.oddsMax).toBe(ODDS_MAX);
+    expect(legBookingRules("LONGSHOTS", { marketType: "x" }, k).oddsCeil).toBe(ODDS_MAX);
+    expect(legBookingRules("DC12", { marketType: "dc_12" }, k).oddsCeil).toBe(ODDS_MAX);
+    // other slips keep their windows (no new ceiling)
+    expect(legBookingRules("EVENING", { marketType: "x" }, k).oddsCeil).toBeUndefined();
+    expect(legBookingRules("AH", { marketType: "x" }, k).oddsCeil).toBeUndefined();
+  });
+
+  it("LONGSHOTS: live above odds_max is dropped (ODDS_ABOVE_MAX), exactly odds_max stays", async () => {
+    const d = (await run(leg("LONGSHOTS", 3.1), ODDS_MAX + 0.01)).drops[0];
+    expect(d?.reason).toBe("ODDS_ABOVE_MAX");
+    expect(d?.detail).toBe(`live ${ODDS_MAX + 0.01} > odds_max ${ODDS_MAX}`);
+    expect((await run(leg("LONGSHOTS", 3.1), ODDS_MAX)).drops).toEqual([]);
+  });
+
+  it("DC12: live above odds_max is dropped (ODDS_ABOVE_MAX), exactly odds_max stays", async () => {
+    expect((await run(leg("DC12", 3.0), 3.5)).drops[0]?.reason).toBe("ODDS_ABOVE_MAX");
+    expect((await run(leg("DC12", 3.0), ODDS_MAX)).drops).toEqual([]);
+  });
+
+  it("other slips are not capped at odds_max live (EVENING at 3.50 stays)", async () => {
+    expect((await run(leg("EVENING", 3.4), 3.5)).drops).toEqual([]);
   });
 });
 
