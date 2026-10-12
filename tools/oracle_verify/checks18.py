@@ -11,7 +11,9 @@ RANDOM_DRAW_MISMATCH for RANDOM), slips_meta products, and every stated dc12_scr
 from __future__ import annotations
 
 from . import method as mt
+from . import checks20 as c20
 from . import slips18 as s18
+from . import slips20 as s20
 from .checks import _f, row_for_label
 from .data import ladder_of, market_index, parse_iso
 
@@ -67,8 +69,11 @@ def structural(slate, events, P, prof, now):
     kinds = s18.kinds(P)
     raw = slate.get("slips") if isinstance(slate.get("slips"), dict) else {}
     fails = []
+    from .checks import _version_of
+    # §20 / §11.4: a slate stamped before 2026-10-12.3 has no CORNERS slip (safety-only run, not a failure).
+    old = str(_version_of(slate) or "") < c20.FIRST_VERSION
     for k in kinds:
-        if k not in raw:
+        if k not in raw and not (k == s20.KIND and old):
             fails.append(f"SLIP_KIND_MISSING({k})")
     for k in raw:
         if k not in kinds:
@@ -90,6 +95,9 @@ def structural(slate, events, P, prof, now):
             o = _f(leg.get("odds"))
             if ev is None:
                 reasons.append("UNKNOWN_EVENT")
+            elif kind == s20.KIND:  # §20: corner Over rows outside the §4.8 universe; no per-type cap
+                reasons.extend(c20.leg_structural(leg, ev, P, prof, now))
+                o = _f(leg.get("odds"))
             elif row is None:
                 reasons.append(f"LABEL_UNKNOWN({leg.get('type_key')})")
             else:
@@ -119,7 +127,7 @@ def structural(slate, events, P, prof, now):
                             reasons.append(f"SLIP_TYPE_CAP({kind}: {ct} > {cmax})")
             rows.append({"slip": kind, "index": i, "eventId": eid, "type_key": leg.get("type_key"), "odds": o,
                          "reasons": reasons})
-    fails.extend(_meta_structural(slate, raw, rows, P, kinds))
+    fails.extend(_meta_structural(slate, raw, rows, P, tuple(k for k in kinds if k in raw or not (k == s20.KIND and old))))
     return rows, fails
 
 
@@ -185,6 +193,8 @@ def _meta_structural(slate, raw, rows, P, kinds):
             out.append(f"SLIPS_META_MISMATCH({k}: missing)")
             continue
         legs = raw.get(k) or []
+        if k == s20.KIND:
+            out.extend(c20.meta_structural(m, len(legs)))
         if m.get("max_legs") != P["caps"]["max_picks"]:
             out.append(f"SLIPS_META_MISMATCH({k}.max_legs: slate {m.get('max_legs')} vs {P['caps']['max_picks']})")
         n = m.get("legs")
@@ -213,6 +223,9 @@ def method(slate, d, P, rows):
                    (x if isinstance(x, dict) else {}).get("type_key")) for x in raw.get(k) or []]
         ours = [(x["eventId"], x["type_key"]) for x in mine.get(k) or []]
         lab = "RANDOM_DRAW_MISMATCH" if k == "RANDOM" else "SLIPS_MISMATCH"
+        if k == s20.KIND:
+            for i, rs in c20.method(slate, d).items():
+                per.setdefault((k, i), []).extend(rs)
         if theirs == ours:
             m, mm = (slate.get("slips_meta") or {}).get(k) or {}, (d.get("slips_meta") or {}).get(k) or {}
             for f in ("fair_joint", "p_joint", "total_odds"):

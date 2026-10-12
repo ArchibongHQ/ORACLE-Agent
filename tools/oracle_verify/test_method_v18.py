@@ -16,7 +16,7 @@ from tools.oracle_verify.data import parse_iso, resolve_profile
 
 
 def test_version_and_profiles(P):
-    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-12.2"
+    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-12.3"
     n, r = resolve_profile(P, "normative"), resolve_profile(P, "reference")
     assert n["eleven_slips"] and n["dc12"] and not r["eleven_slips"] and not r["dc12"]
 
@@ -60,6 +60,8 @@ def test_every_leg_obeys_its_slip(norm_derived, P):
     for kind, legs in norm_derived["slips"].items():
         assert len(legs) <= P["caps"]["max_picks"]
         assert len({x["eventId"] for x in legs}) == len(legs)  # one leg per fixture
+        if kind == "CORNERS":  # §20: own candidate set, tested in test_method_v20.py
+            continue
         keys, caps = [], {}
         for x in legs:
             r = fx[x["eventId"]]

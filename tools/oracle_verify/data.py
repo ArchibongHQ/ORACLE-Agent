@@ -64,6 +64,9 @@ def resolve_profile(params: dict, profile: str) -> dict:
             "kf_market_chance": True,
             # §19.7: single-pick edge gate and p floor on p_vote
             "pick_edge_on_vote": params["gates"].get("pick_edge_on") == "p_vote",
+            # §20 (METHOD_VERSION 2026-10-12.3): twelfth slip CORNERS
+            "corners_slip": bool((params.get("slips") or {}).get("twelve", False))
+            and isinstance((params.get("corners") or {}).get("slip"), dict),
         }
     rp = params["reference_profile"]
     return {
@@ -99,6 +102,7 @@ def resolve_profile(params: dict, profile: str) -> dict:
         "km_lowest_odds": bool(rp.get("km_lowest_odds", False)),
         "kf_market_chance": bool(rp.get("kf_market_chance", False)),
         "pick_edge_on_vote": bool(rp.get("pick_edge_on_vote", False)),
+        "corners_slip": bool(rp.get("corners_slip", False)),
     }
 
 

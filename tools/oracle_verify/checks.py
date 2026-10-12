@@ -896,6 +896,9 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
             m_fail, m_per = checks18.method(slate, d, P, leg_rows)
             m_fail += calibration_check(slate, d, prof) + rank_order_check(slate, d)
             m_fail += checks18.dc12_screens(slate, d)
+            if prof.get("corners_slip"):
+                from . import checks20
+                m_fail += checks20.records(slate, d)  # §20.10 per-record corners eligibility
             for x in leg_rows:
                 x["reasons"].extend(m_per.get((x["slip"], x["index"]), []))
             report_fail += m_fail

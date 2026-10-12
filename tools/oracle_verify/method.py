@@ -963,6 +963,13 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) 
     ranked = rank(picks, prof)
     for pos, r in enumerate(ranked):
         r["rank_pos"] = pos + 1
+    if prof.get("corners_slip"):
+        # §20: corner candidates per analysed fixture (class-C vote map and shrink weight)
+        from .slips20 import score_fixture
+        f_c = fns.get("C") or recal_fn({"a": 0.0, "b": 1.0}, P)
+        w_c = shr["C"]["w_used"] if shr and "C" in shr else None
+        for r in analysed:
+            r["corners"] = score_fixture(r, P, prof["devig"], f_c, w_c)
     if prof.get("eleven_slips"):
         from .slips18 import build_eleven
         slips, slips_meta = build_eleven(analysed, P, prof, now_iso, disp)
@@ -1665,6 +1672,9 @@ def to_output(d: dict, P: dict, include_candidates: bool = True) -> dict:
                                                     "why_rejected") if k in cl}}
         if include_candidates:
             rec["candidates"] = [cand_record(c) for c in list(r["cands"]) + list(r.get("xcands") or [])]
+        if r.get("corners") is not None:
+            from .slips20 import record_out
+            rec["corners"] = record_out(r["corners"], include_candidates)
         recs.append(rec)
     return {
         "METHOD_VERSION": d["METHOD_VERSION"], "NOW": d["NOW"], "profile": d["profile"], "engine": "oracle_verify",

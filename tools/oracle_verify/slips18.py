@@ -41,7 +41,9 @@ DESCRIPTIONS = {
 
 
 def kinds(P):
-    return tuple((P.get("slips") or {}).get("kinds") or KINDS_DEFAULT)
+    """§18.2 slip keys in params order; the §20 CORNERS key only when `slips.twelve` is on."""
+    S = P.get("slips") or {}
+    return tuple(k for k in (S.get("kinds") or KINDS_DEFAULT) if k != "CORNERS" or S.get("twelve"))
 
 
 # ---------------------------------------------------------------------------
@@ -313,6 +315,10 @@ def build_eleven(analysed, P, prof, now_iso, disp):
                               "fair_draw": fair_draw(r, P)}
     slips, meta = {}, {}
     for kind in kinds(P):
+        if kind == "CORNERS":  # §20: its own candidates (r["corners"]), ranking and leg record
+            from .slips20 import build_slip
+            slips[kind], meta[kind] = build_slip(analysed, P)
+            continue
         best = []
         for r in analysed:
             ctx = ctxs[r["eventId"]]
