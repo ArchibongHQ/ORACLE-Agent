@@ -1280,3 +1280,10 @@ Sort the chosen legs ascending by `(−|green_groups|, −group_share, odds, −
 
 ### 20.11 Self-audit and booking
 The in-engine audit traces every CORNERS leg to its record's corner candidate (same `type_key`) and re-derives from the sidecar: the Over price equals `odds` and `book_as.odds`, the two-way fair, `g = p_vote − fair`, the group votes from the stated `per_group.p_vote`, and §20.7; a failing leg is trimmed with check `LEG`, a duplicate fixture or a leg beyond 39 with `CAP`. Booking binds `book_as` verbatim (SportyBet names `Corners - Over/Under`, `Home Team Total Corners`, `Away Team Total Corners`, selection `Over L`); the §18.3 live value re-check uses the slip's own gate (`p_vote − fair_live ≥ g_min`) and `booking.odds_min` (1.25).
+
+### 20.12 Clarifications (no change of behaviour)
+- **"Not banned"** (§20.1) means: the fixture is in the analysed set of §2.3/§2.4; there is no separate ban list.
+- **`expected_total`** (§20.10) is `E` computed from the groups that have data; it is `null` only when no group has data (one group is enough to report `E`).
+- **Non-eligible fixtures** (§20.3) still get scored candidates when at least one group exists; only eligible fixtures can reach the slip.
+- **Odds floor path:** `corners.slip.odds_min`; today it equals `gates.odds_min` (1.25).
+- **Recalibration scope:** the class-C fit of §20.5 is fitted on the §20 corner lines. It is the identity `(0, 1)` today, so the choice has no effect until an outcomes fit exists.
