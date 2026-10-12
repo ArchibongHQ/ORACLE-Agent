@@ -239,20 +239,46 @@ def test_gapfill_aimode_failure_never_fails_the_job(root, tmp_path_factory):
     assert "injuries-aimode" in s["missing"] and "referee-aimode" in s["missing"]
 
 
-def test_acquire_daily_aimode_hook_is_opt_in(monkeypatch):
+def test_acquire_daily_aimode_hook_defaults_on_and_off_switch(monkeypatch):
     try:
         import acquire_daily as ad
     except ImportError:
         from tools import acquire_daily as ad
     calls = []
     monkeypatch.setattr(ad.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or type("P", (), {"returncode": 0})())
-    monkeypatch.delenv("ORACLE_ACQUIRE_AIMODE_GAPS", raising=False)
+    monkeypatch.setenv("ORACLE_ACQUIRE_AIMODE_GAPS", "off")
     ad._maybe_fetch_aimode_gaps(quiet=True)
     assert calls == []
-    monkeypatch.setenv("ORACLE_ACQUIRE_AIMODE_GAPS", "on")
+    monkeypatch.delenv("ORACLE_ACQUIRE_AIMODE_GAPS", raising=False)  # default is ON
     ad._maybe_fetch_aimode_gaps(quiet=True)
     assert [c[1].rsplit("\\", 1)[-1].rsplit("/", 1)[-1] for c in calls] == [
-        "fetch_injuries_aimode.py", "fetch_referee_aimode.py"]
-    assert all(c[-2:] == ["--max-queries", "15"] for c in calls)
+        "fetch_injuries_aimode.py", "fetch_referee_aimode.py", "remerge_sidecar_gaps.py"]
+    assert all(c[-2:] == ["--max-queries", "15"] for c in calls[:2])
+    assert calls[2][2:] == []
     monkeypatch.setattr(ad.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError("boom")))
     ad._maybe_fetch_aimode_gaps(quiet=True)  # must not raise
+
+
+def test_gapfill_remerge_step_runs_after_aimode_and_failure_is_not_fatal(root, tmp_path_factory):
+    labels = [s for s, _, _ in gd.STEPS]
+    assert labels.index("referee-aimode") < labels.index("sidecar-remerge") < labels.index("weather")
+    r = gd.run_step("sidecar-remerge", "remerge_sidecar_gaps.py", [], False, {})
+    assert r["status"].startswith("skipped:no sidecar")
+    _sidecar(root, ["A", "B"])
+    _write(root / "tools" / "remerge_sidecar_gaps.py", "import sys\nsys.stderr.write('boom')\nsys.exit(1)\n")
+    out = tmp_path_factory.mktemp("stats")
+    assert gd.main(["--date", "2026-10-12", "--out", str(out)]) == 0
+    s = json.loads((out / "2026-10-12_gapfill_summary.json").read_text())
+    assert "sidecar-remerge" in s["failed"]
+
+
+def test_gapfill_remerge_step_counts_filled_sidecar_rows(root):
+    _sidecar(root, ["A", "B"])
+    fill = (
+        "import json\nfrom pathlib import Path\n"
+        "p = Path('.tmp/fixtures/sportybet_today.json'); d = json.loads(p.read_text())\n"
+        "d['events'][0]['referee'] = {'name': 'X'}; p.write_text(json.dumps(d))\n"
+    )
+    _write(root / "tools" / "remerge_sidecar_gaps.py", fill)
+    r = gd.run_step("sidecar-remerge", "remerge_sidecar_gaps.py", [], False, {})
+    assert r["status"] == "ok" and r["rows_total"] == 1 and r["rows_added"] == 1

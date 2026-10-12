@@ -59,15 +59,16 @@ def _maybe_fetch_injuries(quiet: bool = False) -> None:
 
 
 def _maybe_fetch_aimode_gaps(quiet: bool = False) -> None:
-    """Opt-in (ORACLE_ACQUIRE_AIMODE_GAPS=on, default off): Google AI-Mode
-    injuries + referee fallback (CLAUDE.md section 6, "data is never a blocker")
-    right after the sidecar is written. Default off because the daily gap-fill
-    (tools/gapfill_daily.py) already runs both steps off-peak and each query is a
-    real Google page load; results land in .tmp/oracle-store/ and reach the
-    sidecar on the NEXT scrape. Capped by ORACLE_ACQUIRE_AIMODE_MAX_QUERIES
-    (default 15); the referee step reuses the injuries step's cached answers.
+    """Default ON (ORACLE_ACQUIRE_AIMODE_GAPS=off disables; switched on 2026-10-12):
+    Google AI-Mode injuries + referee fallback (CLAUDE.md section 6, "data is
+    never a blocker") right after the sidecar is written. Each query is a real
+    Google page load, so the cache (.tmp/aimode/raw_<date>.json) makes reruns and
+    the later 07:00 gap-fill nearly free. Results land in .tmp/oracle-store/ and
+    are re-merged into today's sidecar by tools/remerge_sidecar_gaps.py (run as
+    the last step here). Capped by ORACLE_ACQUIRE_AIMODE_MAX_QUERIES (default 15);
+    the referee step reuses the injuries step's cached answers.
     Best-effort: never fatal to daily acquisition."""
-    if os.environ.get("ORACLE_ACQUIRE_AIMODE_GAPS", "").strip().lower() != "on":
+    if os.environ.get("ORACLE_ACQUIRE_AIMODE_GAPS", "on").strip().lower() in ("off", "0", "false", "no"):
         return
     try:
         cap = int(os.environ.get("ORACLE_ACQUIRE_AIMODE_MAX_QUERIES", "15"))
@@ -75,11 +76,12 @@ def _maybe_fetch_aimode_gaps(quiet: bool = False) -> None:
         cap = 15
     if cap <= 0:
         return
-    for name in ("fetch_injuries_aimode.py", "fetch_referee_aimode.py"):
+    for name in ("fetch_injuries_aimode.py", "fetch_referee_aimode.py", "remerge_sidecar_gaps.py"):
         script = Path(__file__).resolve().parent / name
+        extra = [] if name == "remerge_sidecar_gaps.py" else ["--max-queries", str(cap)]
         try:
             proc = subprocess.run(
-                [sys.executable, str(script), "--max-queries", str(cap)],
+                [sys.executable, str(script), *extra],
                 capture_output=True, text=True, timeout=900, check=False,
             )
             if not quiet:

@@ -10,8 +10,10 @@ run first; Google AI Mode ("udm=50") through Playwright is the keyless fallback.
 - `tools/fetch_referee_aimode.py` - match referee (+ avg yellow cards / penalties if stated).
 - Both reuse `tools/scrape_google_ai.py` (`_scrape_url`, launch args, UA). No new browser layer.
 - Wired as steps `injuries-aimode` / `referee-aimode` in `tools/gapfill_daily.py`
-  (after `injuries` / `referee-assignments`). Optional opt-in hook in
-  `tools/acquire_daily.py` (`ORACLE_ACQUIRE_AIMODE_GAPS=on`, default off).
+  (after `injuries` / `referee-assignments`), followed by step `sidecar-remerge`.
+- `tools/remerge_sidecar_gaps.py` - re-applies the two store files to the day's existing sidecar.
+- Hook in `tools/acquire_daily.py`: runs both fetchers + the re-merge right after the sidecar is
+  written. **Default ON** since 2026-10-12 (`ORACLE_ACQUIRE_AIMODE_GAPS=off` disables).
 
 ## How it works
 1. Fixtures come from `.tmp/fixtures/sportybet_today.json` (virtual/SRL and youth/women/reserve
@@ -27,12 +29,24 @@ run first; Google AI Mode ("udm=50") through Playwright is the keyless fallback.
    another source (API-Football, EPL article scrape) are never overwritten. Only parsed
    players / a parsed referee name are written; "unknown" and "none reported" stay in
    `.tmp/aimode/injuries_<date>.json` / `referee_<date>.json`.
-5. The sidecar picks the data up at its NEXT scrape (the merge happens at scrape time).
+5. `scrape_fixtures.py` merges the store files only at scrape time, so `tools/remerge_sidecar_gaps.py`
+   re-applies them to the EXISTING `.tmp/fixtures/sportybet_today.json` (gap-fill step
+   `sidecar-remerge`, and at the end of the acquire hook). It imports scrape_fixtures' own loaders
+   (`_load_injuries_table`/`_injuries_for`, `_load_referee_assignments_table`/`_referee_for`), so
+   there is no second copy of the merge logic. Fill-only: a non-empty existing `liveInjuries` or a
+   named `referee` is never overwritten, unmatched fixtures stay untouched, a missing/malformed store
+   file is a no-op, a second run changes nothing and does not rewrite the file. Write is temp file +
+   replace; if the sidecar changed on disk during the run (a scrape), nothing is written.
+   Failure or skip never fails the job (`failed:`/`skipped:` in the gap-fill summary).
+6. **Picks do not use this data yet.** `liveInjuries` / `referee` are carried on the sidecar for
+   audit and future wiring; the pick engine does not read them, so filling them changes no slip today.
 
 ## Controls
 | Env / flag | Default | Meaning |
 |---|---|---|
 | `ORACLE_FETCH_AIMODE_GAPS=off` | on | skip both gap-fill steps |
+| `ORACLE_ACQUIRE_AIMODE_GAPS=off` | on | skip the acquire-time hook (fetchers + re-merge) |
+| `ORACLE_ACQUIRE_AIMODE_MAX_QUERIES` | 15 | live queries in the acquire hook (answers are cached, so the 07:00 run reuses them) |
 | `ORACLE_GAPFILL_AIMODE_MAX_QUERIES` | 40 | live Google queries per run (each is a real page load) |
 | `--offline` / `--fixture-file` | - | no browser: parse the cache / canned answers (tests) |
 | `--sleep-s` | 6 | pause between queries (+0-2 s jitter) |

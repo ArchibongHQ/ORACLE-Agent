@@ -39,6 +39,11 @@ Contract:
   at ORACLE_GAPFILL_AIMODE_MAX_QUERIES (default 40) live queries per run, off
   switch ORACLE_FETCH_AIMODE_GAPS=off. See workflows/gapfill_injuries_referee.md.
 
+  sidecar-remerge (tools/remerge_sidecar_gaps.py) runs after both aimode steps and
+  fills `liveInjuries` / `referee` in the existing sidecar from the store files
+  (fill-only, idempotent, atomic); rows = sidecar events carrying either block.
+  Failure/skip never fails the job. Picks do not consume these blocks yet.
+
   --dry-run checks script presence only (no subprocess, no network) so the
   wiring is provable offline: run twice, diff — identical bytes.
 """
@@ -65,6 +70,9 @@ STEPS: list[tuple[str, str, list[str]]] = [
     ("squad-availability", "fetch_squad_availability.py", []),
     ("referee-assignments", "fetch_referee_assignments.py", []),
     ("referee-aimode", "fetch_referee_aimode.py", []),  # args built by _prep_aimode
+    # Re-applies the injuries/referee store files to TODAY's sidecar (the scrape
+    # only merges them at scrape time). Runs AFTER both aimode steps.
+    ("sidecar-remerge", "remerge_sidecar_gaps.py", []),  # args built by _prep_remerge
     ("weather", "fetch_weather.py", []),
 ]
 
@@ -100,6 +108,26 @@ def _count_json(path: Path, key: Optional[str] = None) -> int:
     return len(data) if isinstance(data, (dict, list)) else 0
 
 
+def _count_sidecar_gap_blocks(path: Path) -> int:
+    """Sidecar events that carry a named referee or a non-empty liveInjuries block."""
+    try:
+        events = json.loads(path.read_text(encoding="utf-8")).get("events")
+    except (OSError, ValueError, AttributeError):
+        return 0
+    n = 0
+    for ev in events if isinstance(events, list) else []:
+        if not isinstance(ev, dict):
+            continue
+        ref, inj = ev.get("referee"), ev.get("liveInjuries")
+        has_inj = isinstance(inj, dict) and any(
+            isinstance(inj.get(s), dict) and (inj[s].get("count") or inj[s].get("players"))
+            for s in ("home", "away")
+        )
+        if (isinstance(ref, dict) and ref.get("name")) or has_inj:
+            n += 1
+    return n
+
+
 def _output_files(label: str) -> list[Path]:
     t = ROOT / ".tmp"
     if label == "xg":
@@ -116,6 +144,8 @@ def _output_files(label: str) -> list[Path]:
         return [t / "oracle-store" / "referee_assignments.json"]
     if label == "weather":
         return [t / "weather" / "weather_features.csv"]
+    if label == "sidecar-remerge":
+        return [t / "fixtures" / "sportybet_today.json"]
     return []
 
 
@@ -126,7 +156,9 @@ def measure_output(label: str) -> tuple[int, int]:
         if not p.exists():
             continue
         newest = max(newest, p.stat().st_mtime_ns)
-        if p.suffix == ".csv":
+        if label == "sidecar-remerge":
+            rows += _count_sidecar_gap_blocks(p)
+        elif p.suffix == ".csv":
             rows += _count_lines(p)
         elif label in ("injuries", "injuries-aimode"):
             rows += _count_json(p, "injuries")
@@ -225,6 +257,13 @@ def _prep_aimode(_steps: dict) -> tuple[list[str], Optional[str]]:
     return ["--max-queries", str(cap), "--sidecar", str(sidecar)], None
 
 
+def _prep_remerge(_steps: dict) -> tuple[list[str], Optional[str]]:
+    sidecar = ROOT / ".tmp" / "fixtures" / "sportybet_today.json"
+    if not sidecar.exists():
+        return [], f"skipped:no sidecar at {sidecar.name}"
+    return ["--sidecar", str(sidecar)], None
+
+
 def _prep_xg_rebuild(steps: dict) -> tuple[list[str], Optional[str]]:
     fb = steps.get("xg-fallback", {})
     if not (fb.get("status") == "ok" and fb.get("rows_added", 0) > 0):
@@ -253,6 +292,7 @@ PREPS: dict[str, Prep] = {
     "xg-table-rebuild": _prep_xg_rebuild,
     "injuries-aimode": _prep_aimode,
     "referee-aimode": _prep_aimode,
+    "sidecar-remerge": _prep_remerge,
     "squad-availability": _prep_squad,
 }
 TIMEOUTS: dict[str, int] = {
