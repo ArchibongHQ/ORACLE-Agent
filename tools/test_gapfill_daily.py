@@ -175,3 +175,84 @@ def test_gapfill_dry_run_is_byte_identical_and_reports_no_gaps(root, tmp_path_fa
     assert first == (out / "2026-10-12_gapfill_summary.json").read_bytes()
     s = json.loads(first)
     assert s["partial"] is False and s["missing"] == []
+
+
+# -- Google AI-Mode injuries / referee fallback steps -------------------------
+
+FAKE_AIMODE_INJ = """
+    import sys, json
+    from pathlib import Path
+    cap = sys.argv[sys.argv.index("--max-queries") + 1]
+    Path(".tmp/aimode").mkdir(parents=True, exist_ok=True)
+    Path(".tmp/aimode/cap.txt").write_text(cap)
+    p = Path(".tmp/oracle-store/injuries.json")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"injuries": [{"home": "A", "away": "B"}, {"home": "C", "away": "D"}]}))
+"""
+
+
+def test_gapfill_aimode_steps_are_wired_after_their_keyed_sources():
+    labels = [s for s, _, _ in gd.STEPS]
+    assert labels.index("injuries") < labels.index("injuries-aimode") < labels.index("squad-availability")
+    assert labels.index("referee-assignments") < labels.index("referee-aimode") < labels.index("weather")
+
+
+def test_gapfill_aimode_skips_without_sidecar_or_when_off(root, monkeypatch):
+    r = gd.run_step("injuries-aimode", "fetch_injuries_aimode.py", [], False, {})
+    assert r["status"].startswith("skipped:no readable sidecar")
+    _sidecar(root, ["A", "B"])
+    monkeypatch.setenv("ORACLE_FETCH_AIMODE_GAPS", "off")
+    r = gd.run_step("referee-aimode", "fetch_referee_aimode.py", [], False, {})
+    assert r["status"] == "skipped:ORACLE_FETCH_AIMODE_GAPS=off"
+    monkeypatch.delenv("ORACLE_FETCH_AIMODE_GAPS")
+    monkeypatch.setenv("ORACLE_GAPFILL_AIMODE_MAX_QUERIES", "0")
+    r = gd.run_step("referee-aimode", "fetch_referee_aimode.py", [], False, {})
+    assert r["status"].startswith("skipped:ORACLE_GAPFILL_AIMODE_MAX_QUERIES<=0")
+
+
+def test_gapfill_aimode_passes_default_cap_and_measures_rows(root):
+    _write(root / "tools" / "fetch_injuries_aimode.py", FAKE_AIMODE_INJ)
+    _sidecar(root, ["A", "B"])
+    r = gd.run_step("injuries-aimode", "fetch_injuries_aimode.py", [], False, {})
+    assert r["status"] == "ok" and r["rows_total"] == 2 and r["rows_added"] == 2
+    assert (root / ".tmp" / "aimode" / "cap.txt").read_text() == "40"
+
+
+def test_gapfill_aimode_cap_env_override(root, monkeypatch):
+    _write(root / "tools" / "fetch_injuries_aimode.py", FAKE_AIMODE_INJ)
+    _sidecar(root, ["A", "B"])
+    monkeypatch.setenv("ORACLE_GAPFILL_AIMODE_MAX_QUERIES", "7")
+    gd.run_step("injuries-aimode", "fetch_injuries_aimode.py", [], False, {})
+    assert (root / ".tmp" / "aimode" / "cap.txt").read_text() == "7"
+
+
+def test_gapfill_aimode_failure_never_fails_the_job(root, tmp_path_factory):
+    _write(root / "tools" / "fetch_injuries_aimode.py",
+           "import sys\nsys.stderr.write('captcha')\nsys.exit(3)\n")
+    _write(root / "tools" / "fetch_referee_aimode.py", "raise SystemExit(0)\n")
+    _sidecar(root, ["A", "B"])
+    out = tmp_path_factory.mktemp("stats")
+    assert gd.main(["--date", "2026-10-12", "--out", str(out)]) == 0
+    s = json.loads((out / "2026-10-12_gapfill_summary.json").read_text())
+    assert "injuries-aimode" in s["failed"] and "captcha" in s["steps"]["injuries-aimode"]["status"]
+    assert s["steps"]["referee-aimode"]["status"].startswith("skipped:no rows written")
+    assert "injuries-aimode" in s["missing"] and "referee-aimode" in s["missing"]
+
+
+def test_acquire_daily_aimode_hook_is_opt_in(monkeypatch):
+    try:
+        import acquire_daily as ad
+    except ImportError:
+        from tools import acquire_daily as ad
+    calls = []
+    monkeypatch.setattr(ad.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or type("P", (), {"returncode": 0})())
+    monkeypatch.delenv("ORACLE_ACQUIRE_AIMODE_GAPS", raising=False)
+    ad._maybe_fetch_aimode_gaps(quiet=True)
+    assert calls == []
+    monkeypatch.setenv("ORACLE_ACQUIRE_AIMODE_GAPS", "on")
+    ad._maybe_fetch_aimode_gaps(quiet=True)
+    assert [c[1].rsplit("\\", 1)[-1].rsplit("/", 1)[-1] for c in calls] == [
+        "fetch_injuries_aimode.py", "fetch_referee_aimode.py"]
+    assert all(c[-2:] == ["--max-queries", "15"] for c in calls)
+    monkeypatch.setattr(ad.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError("boom")))
+    ad._maybe_fetch_aimode_gaps(quiet=True)  # must not raise

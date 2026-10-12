@@ -58,6 +58,38 @@ def _maybe_fetch_injuries(quiet: bool = False) -> None:
             print(f"[acquire_daily] fetch_injuries skipped: {exc}", flush=True)
 
 
+def _maybe_fetch_aimode_gaps(quiet: bool = False) -> None:
+    """Opt-in (ORACLE_ACQUIRE_AIMODE_GAPS=on, default off): Google AI-Mode
+    injuries + referee fallback (CLAUDE.md section 6, "data is never a blocker")
+    right after the sidecar is written. Default off because the daily gap-fill
+    (tools/gapfill_daily.py) already runs both steps off-peak and each query is a
+    real Google page load; results land in .tmp/oracle-store/ and reach the
+    sidecar on the NEXT scrape. Capped by ORACLE_ACQUIRE_AIMODE_MAX_QUERIES
+    (default 15); the referee step reuses the injuries step's cached answers.
+    Best-effort: never fatal to daily acquisition."""
+    if os.environ.get("ORACLE_ACQUIRE_AIMODE_GAPS", "").strip().lower() != "on":
+        return
+    try:
+        cap = int(os.environ.get("ORACLE_ACQUIRE_AIMODE_MAX_QUERIES", "15"))
+    except ValueError:
+        cap = 15
+    if cap <= 0:
+        return
+    for name in ("fetch_injuries_aimode.py", "fetch_referee_aimode.py"):
+        script = Path(__file__).resolve().parent / name
+        try:
+            proc = subprocess.run(
+                [sys.executable, str(script), "--max-queries", str(cap)],
+                capture_output=True, text=True, timeout=900, check=False,
+            )
+            if not quiet:
+                status = "ok" if proc.returncode == 0 else f"exit={proc.returncode}"
+                print(f"[acquire_daily] {name} {status}", flush=True)
+        except Exception as exc:  # noqa: BLE001 - best-effort, never fatal
+            if not quiet:
+                print(f"[acquire_daily] {name} skipped: {exc}", flush=True)
+
+
 def _maybe_fetch_squad_availability(quiet: bool = False) -> None:
     """Refresh the match-day squad availability feature CSV (fetch_squad_
     availability.py) when ORACLE_FETCH_SQUAD_AVAILABILITY=on. This is a Kaggle
@@ -543,6 +575,7 @@ def acquire(date_str: str, quiet: bool = False, no_playwright: bool = False) -> 
     ds.write_table("stats", date_str, rows["stats"])
     _maybe_fetch_injuries(quiet=quiet)
     _maybe_fetch_squad_availability(quiet=quiet)
+    _maybe_fetch_aimode_gaps(quiet=quiet)
     # Live-xG refresh is NOT called here (PR-7 decoupling) — see
     # run_live_xg_refresh()'s docstring for why it now runs from its own
     # off-peak worker cron slot instead of inline in the 09:30 critical path.

@@ -6,9 +6,12 @@ logic, no browser swarms, no Cline dependency. Reuses, never reinvents:
 
   xG          tools/fetch_xg.py (+ tools/fetch_xg_fallback.py for the residual,
               then tools/build_xg_table.py to merge the new tier)
-  injuries    tools/fetch_live_injuries.py
+  injuries    tools/fetch_live_injuries.py (API-Football, needs a key) then
+              tools/fetch_injuries_aimode.py (Google AI Mode via Playwright,
+              keyless fallback - CLAUDE.md section 6, "data is never a blocker")
   squad       tools/fetch_squad_availability.py
-  referee     tools/fetch_referee_assignments.py
+  referee     tools/fetch_referee_assignments.py (EPL-only article scrape) then
+              tools/fetch_referee_aimode.py (Google AI Mode, any league)
   weather     tools/fetch_weather.py
   corners     sidecar-covered (no fetch_corners.py exists; the main scrape
               already captures corners — recorded here, not fetched)
@@ -30,6 +33,11 @@ Contract:
   xg-fallback builds its own --teams-file from today's sidecar teams that still
   lack xG, capped at ORACLE_GAPFILL_XG_MAX_TEAMS (default 40) Google AI-Mode
   page loads per run.
+
+  injuries-aimode / referee-aimode share ONE per-fixture Google AI-Mode query
+  (cached in .tmp/aimode/raw_<date>.json, so the second step is free), capped
+  at ORACLE_GAPFILL_AIMODE_MAX_QUERIES (default 40) live queries per run, off
+  switch ORACLE_FETCH_AIMODE_GAPS=off. See workflows/gapfill_injuries_referee.md.
 
   --dry-run checks script presence only (no subprocess, no network) so the
   wiring is provable offline: run twice, diff — identical bytes.
@@ -53,14 +61,18 @@ STEPS: list[tuple[str, str, list[str]]] = [
     ("xg-fallback", "fetch_xg_fallback.py", []),  # args built by _prep_xg_fallback
     ("xg-table-rebuild", "build_xg_table.py", []),
     ("injuries", "fetch_live_injuries.py", []),
+    ("injuries-aimode", "fetch_injuries_aimode.py", []),  # args built by _prep_aimode
     ("squad-availability", "fetch_squad_availability.py", []),
     ("referee-assignments", "fetch_referee_assignments.py", []),
+    ("referee-aimode", "fetch_referee_aimode.py", []),  # args built by _prep_aimode
     ("weather", "fetch_weather.py", []),
 ]
 
 FETCH_TIMEOUT_S = 300
 XG_FALLBACK_TIMEOUT_S = 900  # one Google AI-Mode page per team, capped below
 DEFAULT_XG_FALLBACK_MAX_TEAMS = 40
+AIMODE_TIMEOUT_S = 1500  # ~40 Google AI-Mode page loads + polite sleeps; cache survives a kill
+DEFAULT_AIMODE_MAX_QUERIES = 40
 KAGGLE_PLAYER_SCORES = Path(".tmp") / "kaggle" / "player-scores"
 KAGGLE_REQUIRED = ("games.csv", "game_lineups.csv", "player_valuations.csv", "clubs.csv")
 
@@ -96,11 +108,11 @@ def _output_files(label: str) -> list[Path]:
         return [t / "xg" / "ai_mode_xg.json"]
     if label == "xg-table-rebuild":
         return [t / "xg" / "team_xg_table.json"]
-    if label == "injuries":
+    if label in ("injuries", "injuries-aimode"):
         return [t / "oracle-store" / "injuries.json"]
     if label == "squad-availability":
         return [t / "squad-availability" / "availability_features.csv"]
-    if label == "referee-assignments":
+    if label in ("referee-assignments", "referee-aimode"):
         return [t / "oracle-store" / "referee_assignments.json"]
     if label == "weather":
         return [t / "weather" / "weather_features.csv"]
@@ -116,9 +128,9 @@ def measure_output(label: str) -> tuple[int, int]:
         newest = max(newest, p.stat().st_mtime_ns)
         if p.suffix == ".csv":
             rows += _count_lines(p)
-        elif label == "injuries":
+        elif label in ("injuries", "injuries-aimode"):
             rows += _count_json(p, "injuries")
-        elif label == "referee-assignments":
+        elif label in ("referee-assignments", "referee-aimode"):
             rows += _count_json(p, "assignments")
         else:
             rows += _count_json(p)
@@ -190,6 +202,29 @@ def _prep_xg_fallback(_steps: dict) -> tuple[list[str], Optional[str]]:
     return args, None
 
 
+def _prep_aimode(_steps: dict) -> tuple[list[str], Optional[str]]:
+    """Google AI-Mode injuries/referee fallback: needs today's sidecar (the
+    fixture list) and a live-query cap, because every query is a real Google
+    page load. Off switch: ORACLE_FETCH_AIMODE_GAPS=off."""
+    if os.environ.get("ORACLE_FETCH_AIMODE_GAPS", "on").strip().lower() == "off":
+        return [], "skipped:ORACLE_FETCH_AIMODE_GAPS=off"
+    sidecar = ROOT / ".tmp" / "fixtures" / "sportybet_today.json"
+    try:
+        payload = json.loads(sidecar.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [], f"skipped:no readable sidecar at {sidecar.name}"
+    events = payload.get("events") if isinstance(payload, dict) else None
+    if not isinstance(events, list) or not events:
+        return [], "skipped:sidecar has no events"
+    try:
+        cap = int(os.environ.get("ORACLE_GAPFILL_AIMODE_MAX_QUERIES", DEFAULT_AIMODE_MAX_QUERIES))
+    except ValueError:
+        cap = DEFAULT_AIMODE_MAX_QUERIES
+    if cap <= 0:
+        return [], "skipped:ORACLE_GAPFILL_AIMODE_MAX_QUERIES<=0"
+    return ["--max-queries", str(cap), "--sidecar", str(sidecar)], None
+
+
 def _prep_xg_rebuild(steps: dict) -> tuple[list[str], Optional[str]]:
     fb = steps.get("xg-fallback", {})
     if not (fb.get("status") == "ok" and fb.get("rows_added", 0) > 0):
@@ -216,9 +251,15 @@ def _prep_squad(_steps: dict) -> tuple[list[str], Optional[str]]:
 PREPS: dict[str, Prep] = {
     "xg-fallback": _prep_xg_fallback,
     "xg-table-rebuild": _prep_xg_rebuild,
+    "injuries-aimode": _prep_aimode,
+    "referee-aimode": _prep_aimode,
     "squad-availability": _prep_squad,
 }
-TIMEOUTS: dict[str, int] = {"xg-fallback": XG_FALLBACK_TIMEOUT_S}
+TIMEOUTS: dict[str, int] = {
+    "xg-fallback": XG_FALLBACK_TIMEOUT_S,
+    "injuries-aimode": AIMODE_TIMEOUT_S,
+    "referee-aimode": AIMODE_TIMEOUT_S,
+}
 
 
 def run_step(
