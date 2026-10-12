@@ -220,7 +220,7 @@ describe("withBookingCodes", () => {
   });
 });
 
-describe("withBookingCodes: the eleven slips (METHOD_VERSION 2026-10-12.2, §18)", () => {
+describe("withBookingCodes: the twelve slips (METHOD_VERSION 2026-10-12.2, §18, plus CORNERS)", () => {
   const ELEVEN: Array<[string, string, number]> = [
     ["ELITE", "Elite Gate", 3],
     ["GOALS_RICH", "Goals rich", 6],
@@ -233,6 +233,7 @@ describe("withBookingCodes: the eleven slips (METHOD_VERSION 2026-10-12.2, §18)
     ["RANDOM", "Random draw", 11],
     ["GOALS_FAV", "Goals favourites, odds under 1.20", 7],
     ["DC12", "Double Chance Home or Away", 12],
+    ["CORNERS", "Corners Only", 10],
   ];
   const CAPTION11 = [
     "ORACLE · Mon 12 Oct 2026 · 14 picks (max 39) · 9 value · 4 banker selection",
@@ -240,7 +241,7 @@ describe("withBookingCodes: the eleven slips (METHOD_VERSION 2026-10-12.2, §18)
     "Verifier: ALL CHECKS PASS",
   ].join("\n");
 
-  it("substitutes the code, leg count and total odds into each of the eleven slip lines", () => {
+  it("substitutes the code, leg count and total odds into each of the twelve slip lines", () => {
     mkdirSync(join(root, ".tmp"), { recursive: true });
     writeFileSync(
       join(root, ".tmp", "booking_2026-10-12.json"),
@@ -280,11 +281,11 @@ describe("withBookingCodes: the eleven slips (METHOD_VERSION 2026-10-12.2, §18)
     const out = withBookingCodes(cap, "2026-10-12", root);
     expect(out).toContain("• Morning kickoffs 10:00-14:00 UTC (0) — no qualifying legs today");
     expect(out).toContain("• Elite Gate (3) — ABC123 · @6.50");
-    // the other nine keep the pipeline's own text: no ticket, no invented code
+    // the others keep the pipeline's own text: no ticket, no invented code
     expect(out).toContain("• Random draw (11) — not booked (not booked yet)");
   });
 
-  it("a ticket that failed to book says why, for an eleven-slip name too", () => {
+  it("a ticket that failed to book says why, for a twelve-slip name too", () => {
     mkdirSync(join(root, ".tmp"), { recursive: true });
     writeFileSync(
       join(root, ".tmp", "booking_2026-10-12.json"),

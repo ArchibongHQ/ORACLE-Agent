@@ -20,7 +20,7 @@ import { type BookingCodeKind, SLIP_NAMES } from "./slipPolicy.js";
 
 /** The booking codes, in delivery order. [§18, METHOD_VERSION 2026-10-12.2] The
  *  eleven: ELITE, GOALS_RICH, OVER15, AH, INSURANCE, MORNING, EVENING, LONGSHOTS,
- *  RANDOM, GOALS_FAV, DC12. The five of the reference/legacy profile (BANKERS,
+ *  RANDOM, GOALS_FAV, DC12, plus a twelfth, CORNERS. The five of the reference/legacy profile (BANKERS,
  *  GOALS, GOALRICH, ACCA39, FULL) still caption correctly. A literal union, so an
  *  unknown kind is a compile error at every call site. (The pre-W5b six -
  *  full-board, goals-only, dc-only, acca-builder, supported, lean - are retired.) */
@@ -115,6 +115,7 @@ const EMOJI: Record<CaptionSlipKind, string> = {
   RANDOM: "🎲",
   GOALS_FAV: "🥅",
   DC12: "🔁",
+  CORNERS: "🚩",
   BANKERS: "🏦",
   GOALS: "⚽",
   GOALRICH: "🔥",

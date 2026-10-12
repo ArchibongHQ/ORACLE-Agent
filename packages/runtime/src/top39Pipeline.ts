@@ -707,8 +707,8 @@ export function isNonContractAhType(marketType: string | null | undefined): bool
 /* ══ [W5c — METHOD §10 / §10.7] Directive-mode booking ═══════════════════════
  *
  * Plain English: in directive mode the Python method has already decided which
- * legs sit on which of the eleven slips (ELITE, GOALS_RICH, OVER15, AH, INSURANCE,
- * MORNING, EVENING, LONGSHOTS, RANDOM, GOALS_FAV, DC12 - METHOD_VERSION
+ * legs sit on which of the twelve slips (ELITE, GOALS_RICH, OVER15, AH, INSURANCE,
+ * MORNING, EVENING, LONGSHOTS, RANDOM, GOALS_FAV, DC12, CORNERS - METHOD_VERSION
  * 2026-10-12.2, §18; the reference profile still emits the older five BANKERS,
  * GOALS, GOALRICH, ACCA39, FULL, which book as before) and, for every leg,
  * written the exact SportyBet outcome to bet as `book_as`

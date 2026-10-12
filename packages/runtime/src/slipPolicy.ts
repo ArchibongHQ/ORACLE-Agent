@@ -1,6 +1,8 @@
 /** [2026-10-12 §18] METHOD_VERSION 2026-10-12.2 replaces the five daily slips by
  *  ELEVEN (ELITE, GOALS_RICH, OVER15, AH, INSURANCE, MORNING, EVENING, LONGSHOTS,
- *  RANDOM, GOALS_FAV, DC12), all booked by default, each at most 39 legs. The five
+ *  RANDOM, GOALS_FAV, DC12), all booked by default, each at most 39 legs. A TWELFTH,
+ *  CORNERS ("Corners Only": Over sides of home / away / total corners), joins them;
+ *  the constant names keep "ELEVEN" so no import changes. The five
  *  of the older text below (BANKERS, GOALS, GOALRICH, ACCA39, FULL) stay supported
  *  for the reference/legacy profile: a method file is read as eleven-slip when it
  *  carries any of the eleven keys (`slips` or `slips_meta`), else as legacy.
@@ -388,8 +390,9 @@ export function buildSlipTicketPicks(
 
 /* ══ W5b — the five method slips ═════════════════════════════════════════════ */
 
-/** [§18.2] The ELEVEN delivered booking codes of METHOD_VERSION 2026-10-12.2, in
- *  delivery order. Keys are the exact strings of `method_<date>.json` `slips`. */
+/** [§18.2] The delivered booking codes of METHOD_VERSION 2026-10-12.2 (the eleven
+ *  of §18 plus CORNERS), in delivery order. Keys are the exact strings of
+ *  `method_<date>.json` `slips`. An older slate without CORNERS reads as empty. */
 export const SLIP_KINDS_ELEVEN = [
   "ELITE",
   "GOALS_RICH",
@@ -402,6 +405,7 @@ export const SLIP_KINDS_ELEVEN = [
   "RANDOM",
   "GOALS_FAV",
   "DC12",
+  "CORNERS",
 ] as const;
 /** The FIVE codes of the reference/legacy profile (spec §10, D19). */
 export const SLIP_KINDS_LEGACY = ["BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL"] as const;
@@ -439,6 +443,7 @@ export const SLIP_NAMES: Readonly<Record<BookingCodeKind, string>> = {
   RANDOM: "Random draw",
   GOALS_FAV: "Goals favourites, odds under 1.20",
   DC12: "Double Chance Home or Away",
+  CORNERS: "Corners Only",
   BANKERS: "Shortest-priced, all sources agree",
   GOALS: "Goals",
   GOALRICH: "Goal-rich",
@@ -481,6 +486,7 @@ export const SLIP_MAX_LEGS: Readonly<Record<BookingCodeKind, number | null>> = {
   RANDOM: BOOKING_CODE_MAX_LEGS,
   GOALS_FAV: BOOKING_CODE_MAX_LEGS,
   DC12: BOOKING_CODE_MAX_LEGS,
+  CORNERS: BOOKING_CODE_MAX_LEGS,
   BANKERS: 6, // slips.bankers.max_legs
   GOALS: BOOKING_CODE_MAX_LEGS, // slips.goals.max_legs = 39 (§17.3, owner 2026-10-12)
   GOALRICH: BOOKING_CODE_MAX_LEGS, // slips.goalrich.max_legs = 39
@@ -521,7 +527,8 @@ const GOALRICH_OVER_TYPES = new Set([
 
 /** [§18.1] Legs that skip `caps.max_same_market_per_slip`: every goal market
  *  (`caps.goal_markets_uncapped`), every leg of OVER15 / GOALS_FAV (single-market
- *  families by definition), every leg of AH (`slips.ah.uncapped`) and the full-time Double Chance "Home or Away" (DC12)
+ *  families by definition), every leg of AH (`slips.ah.uncapped`) and CORNERS (a
+ *  single-family slip too), and the full-time Double Chance "Home or Away" (DC12)
  *  in every slip. Only the 39-leg limit applies to them. */
 export function isTypeCapExempt(
   kind: BookingCodeKind,
@@ -533,6 +540,7 @@ export function isTypeCapExempt(
       (LOW_FLOOR_KINDS.includes(kind) ||
         kind === "AH" || // slips.ah.uncapped (owner 2026-10-12): fills to 39 legs
         kind === "DC12" ||
+        kind === "CORNERS" || // single-family Over-corners slip: fills to 39 legs like AH
         leg.marketType === "dc_12" ||
         leg.marketId === "dc_12"))
   );

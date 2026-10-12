@@ -456,6 +456,104 @@ describe("mapMarket — total corners [2026-09-07 P1.5]", () => {
   });
 });
 
+describe("mapMarket — Corners Only slip: total and team corners (Over only) [2026-10-12]", () => {
+  const total = (line: number) => ({
+    sportyMarket: "Corners Over/Under",
+    sportySelection: `Over ${line}`,
+    line,
+    family: "corners",
+  });
+  const team = (who: "Home" | "Away", line: number) => ({
+    sportyMarket: `${who} Team Total Corners`,
+    sportySelection: `Over ${line}`,
+    line,
+    family: "corners",
+  });
+
+  it("total corners Over 6.5 and 7.5 map to the match-corners market, in every label shape", () => {
+    expect(mapMarket("Total Corners Over 6.5", null)).toEqual(total(6.5));
+    expect(mapMarket("Total Corners", "Over 7.5")).toEqual(total(7.5));
+    expect(mapMarket("Corners - Over/Under", "Over 6.5")).toEqual(total(6.5));
+    expect(mapMarket("Corners - Over/Under Over 7.5", null)).toEqual(total(7.5));
+    expect(mapMarket("Corners - Over/Under 7.5", "Over 7.5")).toEqual(total(7.5));
+  });
+
+  it("home and away team corners Over map to the team-corner market (ids 900300 / 900301)", () => {
+    expect(mapMarket("Home Team Total Corners", "Over 3.5")).toEqual(team("Home", 3.5));
+    expect(mapMarket("Away Team Total Corners", "Over 4.5")).toEqual(team("Away", 4.5));
+    expect(mapMarket("Home Team Total Corners Over 2.5", null)).toEqual(team("Home", 2.5));
+    expect(mapMarket("Away Team Corners Over 3.5", null)).toEqual(team("Away", 3.5));
+    expect(splitUnifiedLabel("Home Team Total Corners Over 3.5")).toEqual({
+      cat: "Home Team Total Corners",
+      side: "Over 3.5",
+    });
+  });
+
+  it("a team-corner pick is never mapped to the match-total corners market or to a goals market", () => {
+    for (const m of [
+      mapMarket("Home Team Total Corners", "Over 3.5"),
+      mapMarket("Away Team Total Corners", "Over 4.5"),
+    ]) {
+      expect(m?.sportyMarket).toMatch(/Team Total Corners$/);
+      expect(m?.sportyMarket).not.toBe("Corners Over/Under");
+      expect(m?.family).toBe("corners");
+    }
+  });
+
+  it("every corner Under returns null (corner unders never ship)", () => {
+    expect(mapMarket("Total Corners", "Under 7.5")).toBeNull();
+    expect(mapMarket("Total Corners Under 6.5", null)).toBeNull();
+    expect(mapMarket("Corners - Over/Under", "Under 9.5")).toBeNull();
+    expect(mapMarket("Home Team Total Corners", "Under 3.5")).toBeNull();
+    expect(mapMarket("Away Team Total Corners", "Under 4.5")).toBeNull();
+    expect(mapMarket("Home Team Total Corners Under 3.5", null)).toBeNull();
+    expect(mapMarket("Away Team Corners Under 4.5", null)).toBeNull();
+  });
+
+  it("half-corner, handicap, odd/even, range, 1X2 and exact-corner labels return null", () => {
+    const refused: Array<[string, string | null]> = [
+      ["1st Half - Total Corners", "Over 4.5"],
+      ["1st Half Corners - Over/Under", "Over 4.5"],
+      ["1st Half - Home Total Corners", "Over 1.5"],
+      ["1st Half - Away Total Corners", "Over 1.5"],
+      ["1st Half Home Team Corners", "Over 1.5"],
+      ["Corner Handicap", "Home (-1.5)"],
+      ["1st Half - Corner Handicap", "Home (-0.5)"],
+      ["Odd/Even Corners", "Odd"],
+      ["1st Half - Odd/Even Corners", "Even"],
+      ["Corner Range", "9-11"],
+      ["Home Team Corner Range", "5-6"],
+      ["Away Team Corner Range", "7+"],
+      ["Corners 1X2", "Home"],
+      ["Corners - 1X2", "Home"],
+      ["1st Half - Home Exact Corners", "4+"],
+      ["Xth Corner", "Home"],
+      ["Last Corner", "Away"],
+      ["Home Corners", "Over 3.5"],
+    ];
+    for (const [cat, side] of refused) expect(mapMarket(cat, side), `${cat} | ${side}`).toBeNull();
+  });
+
+  it("a team-corner label with no numeric Over line returns null", () => {
+    expect(mapMarket("Home Team Total Corners", "Over")).toBeNull();
+    expect(mapMarket("Home Team Total Corners", null)).toBeNull();
+  });
+
+  it("resolves a page target for team corners with an exact header and the line filter", () => {
+    const m = mapMarket("Home Team Total Corners", "Over 3.5");
+    const t = resolvePageTarget(m!, { home: "Arsenal", away: "Chelsea" });
+    expect(t).not.toBeNull();
+    expect(t!.headerMatches("Home Team Total Corners")).toBe(true);
+    expect(t!.headerMatches("Away Team Total Corners")).toBe(false);
+    expect(t!.headerMatches("1st Half - Home Total Corners")).toBe(false);
+    expect(t!.headerMatches("Home Team Corner Range")).toBe(false);
+    expect(t!.labelMatches("Over 3.5")).toBe(true);
+    expect(t!.labelMatches("Under 3.5")).toBe(false);
+    expect(t!.lineFilter?.("Home Team Total Corners total=3.5")).toBe(true);
+    expect(t!.lineFilter?.("Home Team Total Corners total=4.5")).toBe(false);
+  });
+});
+
 describe("[2026-09-08 — owner allowed-markets booking labels]", () => {
   it("splits and maps Goal Bounds labels with side+band intact", () => {
     expect(splitUnifiedLabel("Goal Bounds - Away 1-3")).toEqual({

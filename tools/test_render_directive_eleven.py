@@ -1,4 +1,4 @@
-"""[§18] Tests for the report of the eleven daily slips (METHOD_VERSION 2026-10-12.2).
+"""[§18] Tests for the report of the daily slips (the eleven plus CORNERS) (METHOD_VERSION 2026-10-12.2).
 
 The report must render without an engine run of the new method, so these tests build an
 eleven-slip method file from the frozen normative fixture: the picks of the fixture are
@@ -123,6 +123,7 @@ def make_eleven(m):
         "LONGSHOTS": lambda r, c: c["odds"] >= 1.6,
         "RANDOM": lambda r, c: True,
         "GOALS_FAV": lambda r, c: False,
+        "CORNERS": lambda r, c: False,
         "DC12": lambda r, c: c.get("market_id") == "dc_12" and (c.get("dc12_screen") or {}).get("passed"),
     }
     need = {"ELITE": 0.05, "OVER15": 0.0, "RANDOM": 0.0, "GOALS_FAV": 0.0, "DC12": 0.0}
@@ -231,6 +232,14 @@ def test_slip_detection_prefers_the_eleven_keys():
     assert rd.slip_kinds(None) == rd.SLIP_ORDER
 
 
+def test_corners_is_the_twelfth_slip_and_old_files_without_it_still_detect():
+    assert len(ELEVEN) == 12 and ELEVEN[-1] == "CORNERS"
+    assert rd.SLIP_LABELS_ELEVEN["CORNERS"] == "Corners Only"
+    assert rd.slip_key("Corners Only (3)") == "CORNERS"
+    old = {k: [] for k in ELEVEN if k != "CORNERS"}
+    assert rd.slip_kinds({"slips": old}) == ELEVEN
+
+
 def test_slip_key_reads_every_name_of_the_eleven():
     for k in ELEVEN:
         assert rd.slip_key(k) == k
@@ -242,7 +251,7 @@ def test_slip_key_reads_every_name_of_the_eleven():
 def test_eleven_report_passes_qc_and_has_one_code_row_per_slip(board):
     assert board["qc"]["qcPass"] is True, board["qc"]["assertions"]
     html = board["html"]
-    assert len(re.findall(r"<tr data-slip=", html)) == 11
+    assert len(re.findall(r"<tr data-slip=", html)) == 12
     assert [re.search(r'data-slip="(\w+)"', r).group(1) for r in re.findall(r"<tr data-slip=[^>]*>", html)] == list(ELEVEN)
     for k in ELEVEN:
         assert rd.SLIP_LABELS_ELEVEN[k] in board["text"]
@@ -419,7 +428,7 @@ def test_real_engine_output_renders_when_it_exists(day, tmp_path):
     )
     assert res.returncode == 0, res.stdout[-2000:] + res.stderr[-2000:]
     html = out.read_text(encoding="utf-8")
-    assert len(re.findall(r"<tr data-slip=", html)) == 11
+    assert len(re.findall(r"<tr data-slip=", html)) == 12
     assert "Shortest-priced" not in _text(html)
 
 
@@ -437,6 +446,53 @@ def test_the_ah_slip_is_exempt_from_the_cap_for_each_market_type(tmp_path):
     block = text[i : i + 600]
     assert "Asian Handicap: Asian Handicap x" not in block, block   # the AH slip is not listed
     assert "Evening kickoffs 14:00+ UTC: Asian Handicap x13" in block  # a capped slip still is
+
+
+def test_an_old_slate_without_the_corners_key_shows_the_slip_empty(tmp_path):
+    def old(m):
+        m["slips"].pop("CORNERS")
+        m["slips_meta"].pop("CORNERS")
+
+    d, _m = _stage(tmp_path, mutate=old)
+    html, qc = _render(tmp_path, d)
+    row = re.search(r'<tr data-slip="CORNERS".*?</tr>', html, re.S).group(0)
+    assert "no qualifying legs today" in _text(row) and 'class="code"' not in row
+    assert qc["qcPass"] is True, qc["assertions"]
+
+
+def test_the_corners_slip_shows_its_legs_and_is_exempt_from_the_cap_for_each_market_type(tmp_path):
+    def corners(m):
+        rec = next(r for r in m["records"] if r["status"] == "PICK")
+        c = copy.deepcopy(rec["pick"])
+        for k in ("rank", "slips", "booking", "tier", "pivot", "eventId", "ah"):
+            c.pop(k, None)
+        c.update(
+            market_id="corners_total",
+            cat="Corners",
+            type_key="Total Corners Over 6.5",
+            cap_type="Corners|",
+            contract_market_type="corners_over_6_5",
+            odds=1.5,
+            fair=0.6,
+            p=0.66,
+            p_vote=0.66,
+            edge=0.06,
+            edge_vote=0.06,
+        )
+        rec.setdefault("candidates", []).append(c)
+        leg = _leg(rec, c, 0.06)
+        m["slips"]["CORNERS"] = [dict(leg, eventId=f"sr:match:8{i:02d}") for i in range(14)]
+        m["slips"]["CORNERS"][0]["eventId"] = rec["eventId"]
+        m["slips_meta"]["CORNERS"]["legs"] = 14
+
+    d, _m = _stage(tmp_path, mutate=corners)
+    html, _qc = _render(tmp_path, d)
+    text = _text(html)
+    assert "Corners Only" in text and "Total Corners Over 6.5" in text
+    block = re.search(r'<details class="slip-legs" id="slip-CORNERS">.*?</details>', html, re.S).group(0)
+    assert block.count('data-label="#"') == 14
+    i = text.index("A slip has 12 legs or fewer of each market type.")
+    assert "Corners Only: Total Corners Over 6.5 x" not in text[i : i + 800]   # 14 corner legs are not listed
 
 
 def _vote_gated(m):

@@ -1,5 +1,5 @@
 /**
- * [§18, METHOD_VERSION 2026-10-12.2] The ELEVEN daily slips: kinds, booking rules,
+ * [§18, METHOD_VERSION 2026-10-12.2] The daily slips (the ELEVEN plus CORNERS): kinds, booking rules,
  * live re-price, per-slip artifact and delivery caption.
  *
  * Plain English: the Python method writes eleven slips (ELITE ... DC12), every one
@@ -69,7 +69,16 @@ const KO = "2026-10-12T18:00:00Z";
 interface CandSpec {
   n: number; // fixture number
   slip: string[]; // slips this candidate is a leg of
-  kind: "over15" | "over25" | "over05" | "home" | "dc12" | "ah" | "draw";
+  kind:
+    | "over15"
+    | "over25"
+    | "over05"
+    | "home"
+    | "dc12"
+    | "ah"
+    | "draw"
+    | "corners_total"
+    | "corners_home";
   odds: number;
   fair: number;
   pVote: number;
@@ -172,6 +181,28 @@ function candidate(s: CandSpec): Json {
           fair_draw: 0.2,
         },
       };
+    case "corners_total":
+      return {
+        ...base,
+        type_key: "Total Corners Over 6.5",
+        cat: "Corners",
+        side: "Over 6.5",
+        market_id: "corners_o65",
+        cap_type: "Corners|total=6.5",
+        contract_market_type: "corners_over_6_5",
+        book_as: book("Corners - Over/Under", "total=6.5", "Over 6.5", "Under 6.5"),
+      };
+    case "corners_home":
+      return {
+        ...base,
+        type_key: "Home Team Total Corners Over 3.5",
+        cat: "Corners",
+        side: "Over 3.5",
+        market_id: "corners_home_o35",
+        cap_type: "Corners|home|total=3.5",
+        contract_market_type: "corners_home_over_3_5",
+        book_as: book("Home Team Total Corners", "total=3.5", "Over 3.5", "Under 3.5"),
+      };
     case "ah":
       return {
         ...base,
@@ -241,7 +272,7 @@ function elevenMethod(
   return { METHOD_VERSION: "2026-10-12.2", records: [...recs.values()], slips, slips_meta: meta };
 }
 
-/** One candidate per slip with sensible numbers, so every one of the eleven books. */
+/** One candidate per slip with sensible numbers, so every one of the twelve books. */
 const BASE_SPECS: CandSpec[] = [
   {
     n: 1,
@@ -267,6 +298,7 @@ const BASE_SPECS: CandSpec[] = [
   { n: 6, slip: ["LONGSHOTS", "EVENING"], kind: "draw", odds: 2.4, fair: 0.38, pVote: 0.46 },
   { n: 7, slip: ["GOALS_FAV"], kind: "over05", odds: 1.08, fair: 0.9, pVote: 0.93, goalRich: true },
   { n: 8, slip: ["DC12"], kind: "dc12", odds: 1.3, fair: 0.74, pVote: 0.78 },
+  { n: 9, slip: ["CORNERS"], kind: "corners_total", odds: 1.5, fair: 0.62, pVote: 0.7 },
 ];
 
 /* ── an in-memory SportyBet book from `book_as` ──────────────────────────────── */
@@ -374,7 +406,7 @@ const ticket = (out: Awaited<ReturnType<typeof bookDirectiveSlips>>, kind: strin
 /* ═══════════════════════════ slipPolicy ═══════════════════════════════════════ */
 
 describe("§18 kinds, names, ceilings", () => {
-  it("the eleven slips, in delivery order, each with a plain-English name and a 39-leg ceiling", () => {
+  it("the twelve slips, in delivery order, each with a plain-English name and a 39-leg ceiling", () => {
     expect([...SLIP_KINDS]).toEqual([
       "ELITE",
       "GOALS_RICH",
@@ -387,6 +419,7 @@ describe("§18 kinds, names, ceilings", () => {
       "RANDOM",
       "GOALS_FAV",
       "DC12",
+      "CORNERS",
     ]);
     expect(SLIP_NAMES.ELITE).toBe("Elite Gate");
     expect(SLIP_NAMES.GOALS_RICH).toBe("Goals rich");
@@ -399,10 +432,11 @@ describe("§18 kinds, names, ceilings", () => {
     expect(SLIP_NAMES.RANDOM).toBe("Random draw");
     expect(SLIP_NAMES.GOALS_FAV).toBe("Goals favourites, odds under 1.20");
     expect(SLIP_NAMES.DC12).toBe("Double Chance Home or Away");
+    expect(SLIP_NAMES.CORNERS).toBe("Corners Only");
     expect(CAPTION_SLIP_NAMES).toEqual(SLIP_NAMES);
     for (const k of SLIP_KINDS_ELEVEN) expect(SLIP_MAX_LEGS[k]).toBe(BOOKING_CODE_MAX_LEGS);
     expect(BOOKING_CODE_MAX_LEGS).toBe(39);
-    expect(ALL_SLIP_KINDS).toHaveLength(16);
+    expect(ALL_SLIP_KINDS).toHaveLength(17);
   });
 
   it("a method file is read as eleven-slip by its keys, else as the legacy five", () => {
@@ -414,10 +448,11 @@ describe("§18 kinds, names, ceilings", () => {
     expect(Object.keys(methodSlipsOf(m))).toEqual([...SLIP_KINDS_ELEVEN]);
     expect(Object.keys(methodSlipMetaOf(m))).toEqual([...SLIP_KINDS_ELEVEN]);
     expect(isElevenKind("DC12")).toBe(true);
+    expect(isElevenKind("CORNERS")).toBe(true);
     expect(isElevenKind("FULL")).toBe(false);
   });
 
-  it("every one of the eleven is booked by default, whatever ORACLE_BOOK_LONG_SHOTS says", () => {
+  it("every one of the twelve is booked by default, whatever ORACLE_BOOK_LONG_SHOTS says", () => {
     for (const k of SLIP_KINDS_ELEVEN) {
       expect(shouldBookSlip(k, undefined, false)).toBe(true);
       expect(shouldBookSlip(k, { book_by_default: true }, false)).toBe(true);
@@ -448,7 +483,15 @@ describe("§18.1 / §18.3 / §19.5 per-leg booking rules", () => {
       RANDOM: 0,
       GOALS_FAV: 0,
       DC12: 0,
+      CORNERS: 0.03, // corners.slip.g_min
     });
+  });
+
+  it("CORNERS keeps booking.odds_min (1.25): no low-odds floor, no goal-rich Over floor", () => {
+    const leg = { marketType: "corners_over_6_5", marketId: "corners_o65", goalRich: true };
+    const r = legBookingRules("CORNERS", leg, k as never);
+    expect(r.oddsFloor).toBeUndefined();
+    expect(r.gateMin).toBe(0.03);
   });
 
   it("OVER15 and GOALS_FAV may book at odds >= 1.01; every other slip keeps booking.odds_min", () => {
@@ -504,6 +547,8 @@ describe("§18.1 / §18.3 / §19.5 per-leg booking rules", () => {
     expect(isTypeCapExempt("AH", { marketType: "ah_home_minus05" })).toBe(true); // slips.ah.uncapped
     expect(isTypeCapExempt("EVENING", { marketType: "ah_home_minus05" })).toBe(false);
     expect(isTypeCapExempt("GOALS_FAV", { marketType: "match_result" })).toBe(true);
+    expect(isTypeCapExempt("CORNERS", { marketType: "corners_over_6_5" })).toBe(true); // fills to 39
+    expect(isTypeCapExempt("EVENING", { marketType: "corners_over_6_5" })).toBe(false);
     expect(isTypeCapExempt("EVENING", { marketType: "over25" })).toBe(true);
     expect(isTypeCapExempt("EVENING", { marketType: "match_result" })).toBe(false);
     expect(isTypeCapExempt("FULL", { marketType: "dc_12" })).toBe(false); // legacy slips: unchanged
@@ -656,15 +701,15 @@ describe("§18.3 live re-price: the slip's own gate, not the EV gate", () => {
   });
 });
 
-describe("bookDirectiveSlips: the eleven slips end to end", () => {
-  it("books all eleven slips, one code each, in order, with the booked-leg chances in the artifact", async () => {
+describe("bookDirectiveSlips: the twelve slips end to end", () => {
+  it("books all twelve slips, one code each, in order, with the booked-leg chances in the artifact", async () => {
     const m = elevenMethod(BASE_SPECS);
     const h = harness(m);
     const out = await bookDirectiveSlips({ method: m, verify: null, params, deps: h.deps });
     expect(out.tickets.map((t) => t.kind)).toEqual([...SLIP_KINDS_ELEVEN]);
     expect(out.omissions).toEqual([]);
     expect(out.tickets.every((t) => !!t.code)).toBe(true);
-    expect(h.calls).toHaveLength(11);
+    expect(h.calls).toHaveLength(12);
     const elite = ticket(out, "ELITE");
     expect(elite?.legCount).toBe(1);
     expect(elite?.marketFair).toBeCloseTo(0.64, 9); // booked-leg Π fair
@@ -687,6 +732,45 @@ describe("bookDirectiveSlips: the eleven slips end to end", () => {
     expect((t.legs as Json[]).map((l) => l.eventId)).toEqual(["sr:match:1", "sr:match:2"]);
     expect((t.legs as Json[])[0]).toMatchObject({ fair: 0.64, pVote: 0.75 });
     expect(art.longShotsBooked).toBe(false);
+  });
+
+  it("CORNERS books total- and team-corner Over legs (14 in one code, no per-type cap)", async () => {
+    const legs = Array.from({ length: 14 }, (_, i) => ({
+      n: 200 + i,
+      slip: ["CORNERS"],
+      kind: i % 2 === 0 ? ("corners_total" as const) : ("corners_home" as const),
+      odds: 1.5,
+      fair: 0.62,
+      pVote: 0.7,
+    }));
+    const m = elevenMethod(legs);
+    const out = await bookDirectiveSlips({
+      method: m,
+      verify: null,
+      params,
+      deps: harness(m).deps,
+    });
+    const t = ticket(out, "CORNERS");
+    expect(t?.code).toBeTruthy();
+    expect(t?.legCount).toBe(14);
+    expect(t?.label).toBe("Corners Only (14)");
+  });
+
+  it("an old method file with no CORNERS key books the other slips and no corners ticket", async () => {
+    const m = elevenMethod(BASE_SPECS.filter((s) => s.n !== 9));
+    delete m.slips.CORNERS;
+    delete m.slips_meta.CORNERS;
+    const out = await bookDirectiveSlips({
+      method: m,
+      verify: null,
+      params,
+      deps: harness(m).deps,
+    });
+    expect(ticket(out, "CORNERS")).toBeUndefined();
+    expect(out.tickets.map((t) => t.kind)).toEqual(
+      SLIP_KINDS_ELEVEN.filter((x) => x !== "CORNERS")
+    );
+    expect(out.tickets.every((t) => !!t.code)).toBe(true);
   });
 
   it("DC12 books 14 legs in one code (no per-type cap), within the 39-leg limit", async () => {
@@ -927,7 +1011,7 @@ describe("bookDirectiveSlips: the eleven slips end to end", () => {
 
 /* ═══════════════════════════ caption ══════════════════════════════════════════ */
 
-describe("the delivery caption for the eleven", () => {
+describe("the delivery caption for the twelve", () => {
   const base = { date: "2026-10-12", picks: 20, valueCount: 11, bankerCount: 4, pivotCount: 2 };
   const slip = (
     kind: CaptionSlip["kind"],
@@ -944,7 +1028,7 @@ describe("the delivery caption for the eleven", () => {
     ...(omitted ? { omitted } : {}),
   });
 
-  it("lists all eleven codes in order with leg count, total odds and the plain-English name", () => {
+  it("lists all twelve codes in order with leg count, total odds and the plain-English name", () => {
     const slips = SLIP_KINDS_ELEVEN.map((k, i) => slip(k, i + 1, `CODE${i}`, 2 + i));
     const caption = formatDeliveryCaption({ ...base, slips, verifierStatus: "ALL CHECKS PASS" });
     const lines = caption.split("\n");
@@ -971,7 +1055,7 @@ describe("the delivery caption for the eleven", () => {
     expect(line).not.toMatch(/[A-Z0-9]{6}/);
   });
 
-  it("stays under 1024 characters with eleven long lines, codes and verifier never shed", () => {
+  it("stays under 1024 characters with twelve long lines, codes and verifier never shed", () => {
     const slips = SLIP_KINDS_ELEVEN.map((k, i) =>
       slip(k, 39, `ZZ${String(i).padStart(4, "0")}`, 12345.67)
     );
@@ -990,7 +1074,8 @@ describe("the delivery caption for the eleven", () => {
       yesterday: { wins: 3, losses: 1, pushes: 0, roi: 0.1 },
     });
     expect(caption.length).toBeLessThanOrEqual(CAPTION_MAX_CHARS);
-    for (let i = 0; i < 11; i++) expect(caption).toContain(`ZZ${String(i).padStart(4, "0")}`);
+    for (let i = 0; i < SLIP_KINDS_ELEVEN.length; i++)
+      expect(caption).toContain(`ZZ${String(i).padStart(4, "0")}`);
     expect(caption).toContain("Verifier: ALL CHECKS PASS");
   });
 });

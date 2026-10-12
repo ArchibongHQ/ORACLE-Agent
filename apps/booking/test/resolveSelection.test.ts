@@ -813,6 +813,84 @@ describe("resolveSelection — goal picks never bind a CORNERS block [2026-09-19
   });
 });
 
+describe("resolveSelection — Corners Only slip: real sidecar corner markets [2026-10-12]", () => {
+  // Names, ids and specifiers copied from the 2026-10-09 sidecar and today's
+  // sportybet_today.json: 166 "Corners - Over/Under" (total=N), 900300 / 900301
+  // "Home|Away Team Total Corners" (total=N), plus the decoys that share a name
+  // prefix or a total= specifier with them.
+  const ou = (id: string, name: string, line: number, over: string, under: string) => ({
+    id,
+    name,
+    specifier: `total=${line}`,
+    outcomes: [
+      { id: `${id}-${line}-over`, desc: `Over ${line}`, odds: over },
+      { id: `${id}-${line}-under`, desc: `Under ${line}`, odds: under },
+    ],
+  });
+  const book = event([
+    ou("166", "Corners - Over/Under", 6.5, "1.29", "3.50"),
+    ou("166", "Corners - Over/Under", 7.5, "1.32", "3.30"),
+    ou("900300", "Home Team Total Corners", 3.5, "1.44", "2.75"),
+    ou("900300", "Home Team Total Corners", 4.5, "1.87", "1.90"),
+    ou("900301", "Away Team Total Corners", 3.5, "1.35", "3.15"),
+    ou("900302", "1st Half - Home Total Corners", 3.5, "4.15", "1.22"),
+    ou("900303", "1st Half - Away Total Corners", 3.5, "3.85", "1.25"),
+    ou("177", "1st Half - Total Corners", 6.5, "2.90", "1.36"),
+    ou("19", "Over/Under", 6.5, "9.00", "1.05"),
+    {
+      id: "170",
+      name: "Home Team Corner Range",
+      specifier: "variant=sr:point_range:7+",
+      outcomes: [{ id: "r1", desc: "5-6", odds: "3.33" }],
+    },
+  ]);
+
+  const bind = (cat: string, side: string | null, odds: number) => {
+    const mapping = mapMarket(cat, side);
+    if (!mapping) throw new Error(`no mapping for ${cat} | ${side}`);
+    return resolveSelection(book, { mapping, odds });
+  };
+
+  it("Total Corners Over 6.5 binds market 166 at total=6.5, not goals O/U and not a half", () => {
+    const res = bind("Total Corners", "Over 6.5", 1.29);
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("expected match");
+    expect(res.selection.marketId).toBe("166");
+    expect(res.selection.specifier).toBe("total=6.5");
+    expect(res.selection.outcomeId).toBe("166-6.5-over");
+  });
+
+  it("Total Corners Over 7.5 binds total=7.5 of market 166", () => {
+    const res = bind("Total Corners Over 7.5", null, 1.32);
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("expected match");
+    expect(res.selection.specifier).toBe("total=7.5");
+    expect(res.selection.outcomeId).toBe("166-7.5-over");
+  });
+
+  it("Home team corners Over 3.5 binds 900300 at total=3.5, not the away, half or total block", () => {
+    const res = bind("Home Team Total Corners", "Over 3.5", 1.44);
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("expected match");
+    expect(res.selection.marketId).toBe("900300");
+    expect(res.selection.specifier).toBe("total=3.5");
+    expect(res.selection.outcomeId).toBe("900300-3.5-over");
+  });
+
+  it("Away team corners Over 3.5 binds 900301", () => {
+    const res = bind("Away Team Corners Over 3.5", null, 1.35);
+    expect(res.matched).toBe(true);
+    if (!res.matched) throw new Error("expected match");
+    expect(res.selection.marketId).toBe("900301");
+    expect(res.selection.outcomeId).toBe("900301-3.5-over");
+  });
+
+  it("a team-corner line the book does not sell is unmatched, never a neighbouring line", () => {
+    const res = bind("Home Team Total Corners", "Over 5.5", 2.6);
+    expect(res.matched).toBe(false);
+  });
+});
+
 describe("resolveSelection — LIVE-VERIFIED team-total desc shape [2026-09-20]", () => {
   // Man City v Sunderland (factsCenter, sr:match:72221284): the full-match
   // team-total ladders publish under GENERIC internal names with the

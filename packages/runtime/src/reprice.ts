@@ -341,7 +341,7 @@ export interface BookingSafetyParams {
   maxPicks: number;
   /** [§16.11] Live value re-check constants. Absent ⇒ the check is skipped. */
   liveValue?: LiveValueParams;
-  /** [§18] Per-slip odds floors and gates of the eleven slips (absent for a
+  /** [§18] Per-slip odds floors and gates of the twelve slips (absent for a
    *  legacy contract: every leg then keeps `oddsMin` and the EV-gate re-check). */
   slipRules?: SlipRuleConstants;
 }
@@ -377,6 +377,7 @@ export function loadBookingSafetyParams(repoRoot: string = DEFAULT_REPO_ROOT): B
     benter?: Record<string, unknown>;
     slips?: Record<string, unknown>;
     dc12?: Record<string, unknown>;
+    corners?: Record<string, unknown>;
   };
   const need = (v: unknown, name: string): number => {
     if (typeof v !== "number" || !Number.isFinite(v)) {
@@ -404,6 +405,7 @@ function loadSlipRuleConstants(raw: {
   gates?: Record<string, unknown>;
   slips?: Record<string, unknown>;
   dc12?: Record<string, unknown>;
+  corners?: Record<string, unknown>;
 }): SlipRuleConstants {
   const need = (v: unknown, name: string): number => {
     if (typeof v !== "number" || !Number.isFinite(v)) {
@@ -416,6 +418,7 @@ function loadSlipRuleConstants(raw: {
   const sl = raw.slips ?? {};
   const sub = (k: string): Record<string, unknown> => (sl[k] as Record<string, unknown>) ?? {};
   const g = need(sl.gate_g_min, "slips.gate_g_min");
+  const cornersG = (raw.corners?.slip as Record<string, unknown> | undefined)?.g_min;
   return {
     lowOddsFloor: need(sl.low_odds_floor, "slips.low_odds_floor"),
     goalrichOverFloor: need(raw.gates?.odds_min_goalrich_over, "gates.odds_min_goalrich_over"),
@@ -431,6 +434,9 @@ function loadSlipRuleConstants(raw: {
       RANDOM: need(sub("random").g_min, "slips.random.g_min"),
       GOALS_FAV: need(sub("goals_fav").g_min, "slips.goals_fav.g_min"),
       DC12: need(raw.dc12?.g_min, "dc12.g_min"),
+      // CORNERS: `corners.slip.g_min` when the contract names one, else the generic
+      // vote-edge gate (a contract from before CORNERS still loads).
+      CORNERS: typeof cornersG === "number" ? cornersG : g,
     },
   };
 }

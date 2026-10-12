@@ -45,9 +45,10 @@ SLIP_LABELS = {
     "ACCA39": "39-acca",
     "FULL": "Full board",
 }
-#: [§18, METHOD_VERSION 2026-10-12.2] The eleven daily slips, in delivery order. A method file is
-#: read as an eleven-slip file when it holds any of these keys; the older five (above) stay for the
-#: reference profile.
+#: [§18, METHOD_VERSION 2026-10-12.2] The daily slips (the eleven plus CORNERS), in delivery order. A
+#: method file is read as an eleven-slip file when it holds any of these keys; a file from before
+#: CORNERS has no such key and shows that slip empty. The older five (above) stay for the reference
+#: profile.
 SLIP_ORDER_ELEVEN = (
     "ELITE",
     "GOALS_RICH",
@@ -60,6 +61,7 @@ SLIP_ORDER_ELEVEN = (
     "RANDOM",
     "GOALS_FAV",
     "DC12",
+    "CORNERS",
 )
 SLIP_LABELS_ELEVEN = {
     "ELITE": "Elite Gate",
@@ -73,6 +75,7 @@ SLIP_LABELS_ELEVEN = {
     "RANDOM": "Random draw",
     "GOALS_FAV": "Goals favourites, odds under 1.20",
     "DC12": "Double Chance Home or Away",
+    "CORNERS": "Corners Only",
 }
 #: Slips that may hold a leg below the usual odds floor (§18.1: `slips.low_odds_floor`).
 LOW_FLOOR_SLIPS = ("OVER15", "GOALS_FAV")
@@ -130,6 +133,7 @@ def slip_notes_eleven(P: dict) -> dict:
         "RANDOM": "These are selections drawn by chance. A selection with a higher fair probability and more green groups has a better chance to be drawn. The edge is 0 or more.",
         "GOALS_FAV": "These are low odds on goals in matches where the favourite scores many goals. The odds are less than 1.20 and the edge is 0 or more.",
         "DC12": "These are Double Chance Home or Away selections that pass the draw-risk screen. The match with the smallest chance of a draw comes first.",
+        "CORNERS": f"These are Over corner markets for the home team, the away team or both teams. Each match has the corner market that has the most green flags. The edge is {gate} points or more.",
     }
 
 
@@ -483,6 +487,7 @@ def slip_key(text) -> str | None:
         ("random", "RANDOM"),
         ("doublechance", "DC12"),
         ("dc12", "DC12"),
+        ("corner", "CORNERS"),
     ):
         if needle in t:
             return key
@@ -739,6 +744,7 @@ def _slip_rule_items(m: dict, add) -> None:
         "RANDOM": (sl.get("random") or {}).get("g_min", 0.0),
         "GOALS_FAV": (sl.get("goals_fav") or {}).get("g_min", 0.0),
         "DC12": _pget(P, "dc12.g_min", 0.0),
+        "CORNERS": _pget(P, "corners.slip.g_min", gate),
     }
     low = _pget(P, "slips.low_odds_floor", 1.01)
     odds_min = _pget(P, "gates.odds_min", 1.25)
@@ -895,7 +901,7 @@ def self_audit(m: dict) -> list:
             c = m["leg_candidate"](leg)
             if goals_free and is_goal_market(c):
                 continue
-            if eleven and (k in LOW_FLOOR_SLIPS or k == "AH" or leg.get("market_id") == "dc_12" or c.get("contract_market_type") == "dc_12"):
+            if eleven and (k in LOW_FLOOR_SLIPS or k in ("AH", "CORNERS") or leg.get("market_id") == "dc_12" or c.get("contract_market_type") == "dc_12"):
                 continue  # §18.1: these have no limit for each market type
             ct = c.get("cap_type") or leg.get("type_key")
             counts[ct] = counts.get(ct, 0) + 1
@@ -906,7 +912,7 @@ def self_audit(m: dict) -> list:
         "cap_per_type",
         f"A slip has {cap_n} legs or fewer of each market type.",
         (
-            "This limits each market type in a slip. A goal market, the Asian Handicap slip and the Double Chance Home or Away market have no such limit."
+            "This limits each market type in a slip. A goal market, the Asian Handicap slip, the Corners Only slip and the Double Chance Home or Away market have no such limit."
             if eleven
             else "This limits each market type in a slip. A goal market has no such limit."
         )

@@ -1,4 +1,4 @@
-"""[§18.4] Settling the ELEVEN daily slips of METHOD_VERSION 2026-10-12.2 - offline, synthetic.
+"""[§18.4] Settling the daily slips (the ELEVEN plus CORNERS) of METHOD_VERSION 2026-10-12.2 - offline, synthetic.
 
 A slip wins when all its legs win; a void / push leg drops out of the product (the existing
 rule); one lost leg loses the slip. Ledger rows carry the list of slips a row was a leg of, and
@@ -66,9 +66,31 @@ def test_all_eleven_slips_are_reported_in_order_and_are_known_kinds():
     rep = settle(eleven_method())
     assert [s["kind"] for s in rep["slips"]] == list(ELEVEN)
     assert all(s["known_kind"] for s in rep["slips"])
-    assert directive.METHOD_SLIP_KINDS[:11] == ELEVEN
+    assert len(ELEVEN) == 12 and ELEVEN[-1] == "CORNERS"
+    assert directive.METHOD_SLIP_KINDS[: len(ELEVEN)] == ELEVEN
     # the older five are still known to the reference profile
     assert set(directive.LEGACY_SLIP_KINDS) <= set(directive.METHOD_SLIP_KINDS)
+
+
+def test_an_old_slate_without_the_corners_key_reports_no_corners_slip():
+    m = eleven_method()
+    del m["slips"]["CORNERS"]
+    rep = settle(m)
+    assert "CORNERS" not in [s["kind"] for s in rep["slips"]]
+    assert [s["kind"] for s in rep["slips"]] == [k for k in ELEVEN if k != "CORNERS"]
+
+
+def test_a_corners_slip_is_a_known_kind_and_a_corner_leg_without_a_count_stays_open():
+    c = cand("Corners Over 7.5", "corners_over_7_5", odds=1.5, fair=0.6, p=0.7, tier="STRONG")
+    m = eleven_method()
+    m["records"].append(rec(5, c))
+    m["slips"]["CORNERS"] = [ent(5, c)]
+    rep = settle(m, results((1, (2, 1), (0, 0)), (2, (2, 0), (1, 0)), (3, (1, 1), (0, 0)),
+                            (4, (1, 0), (0, 0)), (5, (1, 1), (0, 0))))
+    cs = slip(rep, "CORNERS")
+    assert cs["known_kind"] is True and cs["label"] == "Corners Only" and cs["legs"] == 1
+    assert cs["verdict"] == "unsettled"          # the score carries no corner count
+    assert directive.SLIP_LABELS["CORNERS"] == "Corners Only"
 
 
 def test_a_slip_wins_when_all_its_legs_win():
@@ -149,7 +171,7 @@ def test_the_panel_of_a_day_has_the_slip_table():
     rep = settle(eleven_method())
     table = {t["kind"]: t for t in rep["panel"]["by_slip"]}
     assert list(table) == [k for k in ELEVEN if k != "DC12" and k != "GOALS_RICH" and k != "AH"
-                           and k != "MORNING" and k != "GOALS_FAV"]
+                           and k != "MORNING" and k != "GOALS_FAV" and k != "CORNERS"]
     assert table["EVENING"]["days"] == 1 and table["EVENING"]["avg_legs"] == 4
     assert table["EVENING"]["hit_rate"] is None and table["EVENING"]["hit_label"] == "too few (n=1)"
     assert table["EVENING"]["fair_joint"] == pytest.approx(0.8 * 0.62 * 0.6 * 0.5, abs=1e-8)

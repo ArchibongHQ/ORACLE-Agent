@@ -39,10 +39,11 @@ from typing import Any, Optional
 
 from tools.settlement import grading
 
-#: [§18] The eleven daily slips of METHOD_VERSION 2026-10-12.2, in the order they are reported.
+#: [§18] The daily slips of METHOD_VERSION 2026-10-12.2 (the eleven plus CORNERS), in the order they are
+#: reported. The name keeps "ELEVEN"; a slate from before CORNERS simply has no such key.
 ELEVEN_SLIP_KINDS: tuple[str, ...] = (
     "ELITE", "GOALS_RICH", "OVER15", "AH", "INSURANCE", "MORNING", "EVENING", "LONGSHOTS",
-    "RANDOM", "GOALS_FAV", "DC12",
+    "RANDOM", "GOALS_FAV", "DC12", "CORNERS",
 )
 #: The five directive slips of the reference profile (spec §10).
 LEGACY_SLIP_KINDS: tuple[str, ...] = ("BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL")
@@ -62,6 +63,7 @@ SLIP_LABELS: dict[str, str] = {
     "RANDOM": "Random draw",
     "GOALS_FAV": "Goals favourites",
     "DC12": "Double Chance 12",
+    "CORNERS": "Corners Only",
     "BANKERS": "Bankers",
     "GOALS": "Goals",
     "GOALRICH": "Goal-rich",
