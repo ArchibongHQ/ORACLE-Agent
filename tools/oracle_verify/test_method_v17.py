@@ -16,7 +16,7 @@ NORM_ENUM = {"RESTRICTED_NO_PIVOT", "DATA_DISAGREEMENT", "NO_MARKET_PASSES"}
 
 
 def test_version_bumped(P):
-    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-12.1"
+    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-12.2"
 
 
 # --- §17.1 shrink formula ----------------------------------------------------------
@@ -98,13 +98,14 @@ def test_two_probabilities_in_derive(norm_derived, P):
     for r in norm_derived["fixtures"]:
         for c in r.get("cands") or []:
             assert c["p"] == pytest.approx(mt.shrink_value(c["p_raw"], c["fair"], c["w"], P), abs=1e-15)
-            assert c["edge"] == c["p"] - c["fair"] and c["edge_vote"] == c["p_vote"] - c["fair"]
+            # §19.7: the reported edge is the vote edge; edge_val = p_val − fair rides alongside
+            assert c["edge"] == c["edge_vote"] == c["p_vote"] - c["fair"] and c["edge_val"] == c["p"] - c["fair"]
             # flags on the vote side (recalibrated family p), veto on p_vote
             gthr = c["fair"] + P["flags"]["green_margin"]
             assert c["green"] == [n for n in c["applicable"] if c["p_hat"][n] >= gthr]
             assert c["gate_veto"] == (abs(c["p_vote"] - c["fair"]) <= G_["veto_abs_gap"])
-            # value side: edge, p_min, Benter c, EV, EV_gate read p_val
-            assert c["gate_edge"] == (c["edge"] >= G_["edge_min"]) and c["gate_p"] == (c["p"] >= G_["p_min"])
+            # §19.7: edge gate and p floor read p_vote; Benter c, EV and EV_gate read p_val
+            assert c["gate_edge"] == (c["edge_vote"] >= G_["edge_min"]) and c["gate_p"] == (c["p_vote"] >= G_["p_min"])
             assert c["c"] == pytest.approx(mt.benter_c(c["p"], c["fair"], 0.5, 0.5), abs=1e-15)
             assert c["ev"] == pytest.approx(c["p"] * (1 - c["push"]) * c["odds"] + c["push"] - 1, abs=1e-15)
 
@@ -128,7 +129,8 @@ def test_rank_uses_vote_values(norm_w1_derived, P_w1):
     prof = resolve_profile(P_w1, "normative")
     for r in norm_w1_derived["ranked"]:
         k = mt.kf_of(r["pick"], r, prof)
-        assert k[3] == r["pick"]["edge_vote"] and k[4] == r["pick"]["p_vote"]
+        # §19.6 normative K_f = (grn, share, priority, fair, edge_vote, p_vote, dq)
+        assert k[3] == r["pick"]["fair"] and k[4] == r["pick"]["edge_vote"] and k[5] == r["pick"]["p_vote"]
 
 
 # --- reference profile unchanged --------------------------------------------------------------
@@ -146,18 +148,18 @@ def test_reference_profile_unchanged(ref_derived, P):
 
 # --- §17.3 slips ---------------------------------------------------------------------------------
 
-def test_slip_caps_and_meta(norm_w1_derived, P_w1):
-    s, m = norm_w1_derived["slips"], norm_w1_derived["slips_meta"]
-    assert 0 < len(s["GOALS"]) <= P_w1["slips"]["goals"]["max_legs"]
-    assert 0 < len(s["GOALRICH"]) <= P_w1["slips"]["goalrich"]["max_legs"]
-    assert len(s["FULL"]) > P_w1["slips"]["goals"]["max_legs"]  # long shots still derived
+def test_slip_caps_and_meta(five_derived, P_w1_five):
+    s, m = five_derived["slips"], five_derived["slips_meta"]
+    assert 0 < len(s["GOALS"]) <= P_w1_five["slips"]["goals"]["max_legs"]
+    assert 0 < len(s["GOALRICH"]) <= P_w1_five["slips"]["goalrich"]["max_legs"]
+    assert len(s["FULL"]) > P_w1_five["slips"]["goals"]["max_legs"]  # long shots still derived
     for k in ("BANKERS", "GOALS", "GOALRICH"):
         assert m[k]["optional_long_shot"] is False and m[k]["book_by_default"] is True
     for k in ("ACCA39", "FULL"):
         assert m[k]["optional_long_shot"] is True and m[k]["book_by_default"] is False
-    assert m["GOALS"]["max_legs"] == m["GOALRICH"]["max_legs"] == P_w1["caps"]["max_picks"] == 39
+    assert m["GOALS"]["max_legs"] == m["GOALRICH"]["max_legs"] == P_w1_five["caps"]["max_picks"] == 39
     assert m["BANKERS"]["max_legs"] == 6 and m["ACCA39"]["max_legs"] == 39 and m["FULL"]["max_legs"] is None
-    by = {r["eventId"]: r for r in norm_w1_derived["fixtures"]}
+    by = {r["eventId"]: r for r in five_derived["fixtures"]}
     for k, legs in s.items():
         fj = pj = 1.0
         for leg in legs:
@@ -181,17 +183,17 @@ def _o(v, eid):
     return next(x for x in v["picks"] if x["eventId"] == eid)
 
 
-def test_goals_slip_limits(norm_w1_output, sidecar, P_w1, norm_w1_derived):
+def test_goals_slip_limits(five_output, sidecar, P_w1_five, five_derived):
     """§17.3 (owner 2026-10-12): GOALS takes up to 39 legs (7 is fine); BANKERS stays <= 6."""
-    slate = copy.deepcopy(norm_w1_output)
+    slate = copy.deepcopy(five_output)
     ids = [p["eventId"] for p in slate["picks"]][:7]
     slate["slips"] = {"GOALS": ids, "BANKERS": ids}
-    v = _vw1(slate, sidecar, P_w1, norm_w1_derived)
+    v = _vw1(slate, sidecar, P_w1_five, five_derived)
     assert not any(x.startswith("SLIP_OVER_LIMIT(GOALS") for o in v["picks"] for x in o["reasons"])
     assert any(x.startswith("SLIP_OVER_LIMIT(BANKERS > 6)") for x in _o(v, ids[6])["reasons"])
     many = [p["eventId"] for p in slate["picks"]][:40]
     slate["slips"] = {"GOALS": many}
-    v = _vw1(slate, sidecar, P_w1, norm_w1_derived)
+    v = _vw1(slate, sidecar, P_w1_five, five_derived)
     assert any(x.startswith("SLIP_OVER_LIMIT(GOALS > 39)") for x in _o(v, many[39])["reasons"])
 
 
@@ -261,13 +263,18 @@ def _consistent(pk, p_new, P):
     pk["ev_gate"] = pk["c"] * (1 - q) * o + q - 1
 
 
-def test_unshrunk_p_vote_dropped(norm_w1_output, sidecar, P_w1, norm_w1_derived):
+def test_unshrunk_p_vote_dropped(norm_w1_output, sidecar, P, norm_derived):
+    """Stated w is the real interim weight but p is the unshrunk vote probability (§19.1: p_vote = p_raw)."""
     slate = copy.deepcopy(norm_w1_output)
-    rec = next(r for r in slate["records"] if r.get("pick") and abs(r["pick"]["p_vote"] - r["pick"]["p"]) > 1e-3)
-    _consistent(rec["pick"], rec["pick"]["p_vote"], P_w1)
-    v = _vw1(slate, sidecar, P_w1, norm_w1_derived)
+    shr = mt.shrink_weights(P, resolve_profile(P, "normative"), None)
+    slate["shrink"] = shr
+    rec = next(r for r in slate["records"] if r.get("pick") and abs(r["pick"]["p_vote"] - r["pick"]["fair"]) > 0.03)
+    pk = rec["pick"]
+    pk["w"] = shr[pk["shrink_class"]]["w_used"]
+    _consistent(pk, pk["p_vote"], P)
+    v = checks.verify(slate, sidecar, P, NOW, "normative", derived=norm_derived)
     o = _o(v, rec["eventId"])
-    assert o["verdict"] == "DROP"
+    assert o["verdict"] == "DROP" and not any(x.startswith("SHRINK_W_MISMATCH") for x in o["reasons"])
     assert any(x.startswith("P_VAL_MISMATCH") and "UNSHRUNK p_vote" in x for x in o["reasons"]), o["reasons"]
 
 
@@ -279,7 +286,7 @@ def test_unshrunk_engine_slate_under_real_params(norm_w1_output, sidecar, P):
     assert v["picks"] and all(o["verdict"] == "DROP" for o in v["picks"])
     for o in v["picks"]:
         assert any(x.startswith("SHRINK_W_MISMATCH") for x in o["reasons"])
-        assert any(x.startswith("P_VAL_MISMATCH") and "UNSHRUNK p_raw" in x for x in o["reasons"]), o["reasons"]
+        assert any(x.startswith("P_VAL_MISMATCH") and "UNSHRUNK" in x and "p_raw" in x for x in o["reasons"]), o["reasons"]
 
 
 def test_shrink_input_missing(norm_w1_output, sidecar, P_w1, norm_w1_derived):
@@ -318,11 +325,11 @@ def test_shrink_stamp_consistency(norm_w1_output, sidecar, P_w1, norm_w1_derived
     assert not v["all_checks_pass"] and "SHRINK_STAMP_MISSING" in v["alerts"]
 
 
-def test_slips_meta_tamper(norm_w1_output, sidecar, P_w1, norm_w1_derived):
-    slate = copy.deepcopy(norm_w1_output)
+def test_slips_meta_tamper(five_output, sidecar, P_w1_five, five_derived):
+    slate = copy.deepcopy(five_output)
     slate["slips_meta"]["ACCA39"]["book_by_default"] = True
     slate["slips_meta"]["BANKERS"]["p_joint"] *= 1.01
-    v = _vw1(slate, sidecar, P_w1, norm_w1_derived)
+    v = _vw1(slate, sidecar, P_w1_five, five_derived)
     assert not v["all_checks_pass"]
     assert any(a.startswith("SLIPS_META_MISMATCH(ACCA39.book_by_default") for a in v["alerts"])
     assert any(a.startswith("SLIPS_META_MISMATCH(BANKERS.p_joint") for a in v["alerts"])

@@ -19,7 +19,7 @@ from tools.oracle_verify.devig import fair_three_way, shin_book, shin_two_way
 
 
 def test_version_bumped(P):
-    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-12.1"
+    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-12.2"
 
 
 # --- §16.5 Shin ------------------------------------------------------------------
@@ -176,7 +176,8 @@ def _fake(cls, p_raw, fair, restricted=False, mid="x"):
 
 
 def _norm_prof(P):
-    return resolve_profile(P, "normative")
+    """§16.4 slate-fit code path: the normative profile with the §19.1 identity interim switched off."""
+    return dict(resolve_profile(P, "normative"), identity_votes=False)
 
 
 def test_recalibration_slate_fit_recovers_line(P):
@@ -233,9 +234,17 @@ def test_benter_c_half_half():
     assert mt.benter_c(0.7, 0.3, 1.0, 0.0) == pytest.approx(0.7, abs=1e-15)  # alpha=1, beta=0 -> p
 
 
-def test_ev_gate_applied_in_derive(norm_derived, P):
+@pytest.fixture(scope="module")
+def evg_derived(sidecar, P):
+    """§16.6 gate as a pick gate (benter.ev_gate_picks = true; §19.3 turns it off in the params)."""
+    Q = copy.deepcopy(P)
+    Q["benter"]["ev_gate_picks"] = True
+    return mt.derive(sidecar, Q, "normative", NOW)
+
+
+def test_ev_gate_applied_in_derive(evg_derived, P):
     neg = 0
-    for r in norm_derived["fixtures"]:
+    for r in evg_derived["fixtures"]:
         for c in r.get("cands") or []:
             exp_c = mt.benter_c(c["p"], c["fair"], 0.5, 0.5)
             assert c["c"] == pytest.approx(exp_c, abs=1e-15)
@@ -371,9 +380,15 @@ def test_check_ev_gate_drop(norm_w1_output, sidecar, P_w1, norm_w1_derived):
     pk["edge"] = 0.0
     for k in ("ev", "c", "ev_gate"):
         pk.pop(k, None)
-    v = checks.verify(slate, sidecar, P_w1, NOW, "normative", derived=norm_w1_derived)
+    Q = copy.deepcopy(P_w1)
+    Q["benter"]["ev_gate_picks"] = True  # §16.6 gate on
+    v = checks.verify(slate, sidecar, Q, NOW, "normative", derived=norm_w1_derived)
     o = next(x for x in v["picks"] if x["eventId"] == _pick_rec(slate)["eventId"])
     assert o["verdict"] == "DROP" and any(x.startswith("EV_GATE(") for x in o["reasons"])
+    # §19.3 (params): arithmetic only, no EV_GATE drop
+    v = checks.verify(slate, sidecar, P_w1, NOW, "normative", derived=norm_w1_derived)
+    o = next(x for x in v["picks"] if x["eventId"] == _pick_rec(slate)["eventId"])
+    assert not any(x.startswith("EV_GATE(") for x in o["reasons"])
 
 
 def test_check_ev_gate_arith(norm_w1_output, sidecar, P_w1, norm_w1_derived):

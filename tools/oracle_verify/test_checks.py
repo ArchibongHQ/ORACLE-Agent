@@ -166,29 +166,33 @@ def test_ah_sign_proof_holds_on_whole_sidecar(sidecar, P):
     assert {k: v for k, v in fails.items() if v} == {}
 
 
-def test_slip_type_cap_and_limits(norm_w1_output, sidecar, P_w1, norm_w1_derived):
-    slate = copy.deepcopy(norm_w1_output)
+def test_slip_type_cap_and_limits(five_output, sidecar, P_w1_five, five_derived):
+    slate = copy.deepcopy(five_output)
     # the most frequent cap type among the normative picks (2nd Half DC before 2026-10-11.1, AH after)
     cts = {r["eventId"]: r["pick"]["cap_type"] for r in slate["records"] if r.get("pick")}
     top = max(set(cts.values()), key=lambda t: sum(1 for v in cts.values() if v == t))
     shdc = [p["eventId"] for p in slate["picks"] if cts[p["eventId"]] == top]
-    assert len(shdc) > P_w1["caps"]["max_same_market_per_slip"]
+    assert len(shdc) > P_w1_five["caps"]["max_same_market_per_slip"]
     strong = [p["eventId"] for p in slate["picks"] if p["tier"] == "STRONG"]
-    slate["slips"] = {"ACCA39": shdc, "BANKERS": strong[: P_w1["slips"]["bankers"]["max_legs"] + 1]}
-    v = _v(slate, sidecar, P_w1, norm_w1_derived, profile="normative")
-    cap13 = _verdict(v, shdc[P_w1["caps"]["max_same_market_per_slip"]])[0]
+    slate["slips"] = {"ACCA39": shdc, "BANKERS": strong[: P_w1_five["slips"]["bankers"]["max_legs"] + 1]}
+    v = _v(slate, sidecar, P_w1_five, five_derived, profile="normative")
+    cap13 = _verdict(v, shdc[P_w1_five["caps"]["max_same_market_per_slip"]])[0]
     assert cap13["verdict"] == "DROP" and any(r.startswith("SLIP_TYPE_CAP(ACCA39") for r in cap13["reasons"])
-    over = _verdict(v, strong[P_w1["slips"]["bankers"]["max_legs"]])[0]
+    over = _verdict(v, strong[P_w1_five["slips"]["bankers"]["max_legs"]])[0]
     assert any(r.startswith("SLIP_OVER_LIMIT(BANKERS") for r in over["reasons"])
     assert _verdict(v, shdc[0])[0]["verdict"] == "PASS"
 
 
 def test_bound_market(norm_w1_output, sidecar, P_w1, norm_w1_derived):
     slate = copy.deepcopy(norm_w1_output)
-    picks = [r for r in slate["records"] if r.get("pick") and r["pick"]["cat"] == "Draw No Bet"]
+    # binding expected = the allMarkets name / selection of book_as (§10.7(3), markets not in the observed list);
+    # §19.2 changed which markets win, so any two such picks serve
+    picks = [r for r in slate["records"] if r.get("pick") and r["pick"]["cat"] != "Asian Handicap"
+             and r["pick"]["market_id"] not in checks._OBSERVED_BIND]
     good, bad = picks[0], picks[1]
+    gb = good["pick"]["book_as"]
     slate["bookedLegs"] = [
-        {"eventId": good["eventId"], "sportyMarket": "Draw No Bet", "selectionLabel": good["pick"]["side"]},
+        {"eventId": good["eventId"], "sportyMarket": gb["market_name"], "selectionLabel": gb["selection_desc"]},
         {"eventId": bad["eventId"], "sportyMarket": "1X2", "selectionLabel": bad["pick"]["side"]},
     ]
     v = _v(slate, sidecar, P_w1, norm_w1_derived, profile="normative")

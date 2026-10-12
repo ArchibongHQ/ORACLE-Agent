@@ -91,3 +91,22 @@ def norm_w1_derived(sidecar, P_w1):
 @pytest.fixture(scope="session")
 def norm_w1_output(norm_w1_derived, P_w1):
     return method.to_output(norm_w1_derived, P_w1, include_candidates=False)
+
+
+@pytest.fixture(scope="session")
+def P_w1_five(P_w1):
+    """The P_w1 lens with the §18 eleven slips switched off (slips.eleven = false): the §17 five-slip
+    rules (BANKERS/GOALS/GOALRICH/ACCA39/FULL) stay under test as the eleven=false behaviour."""
+    Q = copy.deepcopy(P_w1)
+    Q["slips"]["eleven"] = False
+    return Q
+
+
+@pytest.fixture(scope="session")
+def five_derived(sidecar, P_w1_five):
+    return method.derive(sidecar, P_w1_five, "normative", NOW)
+
+
+@pytest.fixture(scope="session")
+def five_output(five_derived, P_w1_five):
+    return method.to_output(five_derived, P_w1_five, include_candidates=False)

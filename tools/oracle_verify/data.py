@@ -52,6 +52,18 @@ def resolve_profile(params: dict, profile: str) -> dict:
             # §17 (METHOD_VERSION 2026-10-12.1)
             "shrink_to_market": True,
             "ah_class": True,
+            # §18 (METHOD_VERSION 2026-10-12.2)
+            "eleven_slips": bool((params.get("slips") or {}).get("eleven", False)),
+            "dc12": isinstance(params.get("dc12"), dict),
+            # §19 (same METHOD_VERSION 2026-10-12.2)
+            "identity_votes": (params["recalibration"].get("interim_source") == "identity"),
+            "ev_gate_picks": bool(params["benter"].get("ev_gate_picks", True)),
+            "strength_gap": bool(params["calibration"].get("kappa_grid")),
+            "odds_floor_goalrich_over": params["gates"].get("odds_min_goalrich_over") is not None,
+            "km_lowest_odds": True,
+            "kf_market_chance": True,
+            # §19.7: single-pick edge gate and p floor on p_vote
+            "pick_edge_on_vote": params["gates"].get("pick_edge_on") == "p_vote",
         }
     rp = params["reference_profile"]
     return {
@@ -78,6 +90,15 @@ def resolve_profile(params: dict, profile: str) -> dict:
         "method_state": False,  # the reference profile never reads learned state
         "shrink_to_market": bool(rp.get("shrink_to_market", False)),
         "ah_class": bool(rp.get("ah_class", False)),
+        "eleven_slips": bool(rp.get("eleven_slips", False)),
+        "dc12": bool(rp.get("dc12", False)),
+        "identity_votes": bool(rp.get("identity_votes", False)),
+        "ev_gate_picks": bool(rp.get("ev_gate_picks", True)),
+        "strength_gap": bool(rp.get("strength_gap", False)),
+        "odds_floor_goalrich_over": bool(rp.get("odds_floor_goalrich_over", False)),
+        "km_lowest_odds": bool(rp.get("km_lowest_odds", False)),
+        "kf_market_chance": bool(rp.get("kf_market_chance", False)),
+        "pick_edge_on_vote": bool(rp.get("pick_edge_on_vote", False)),
     }
 
 
