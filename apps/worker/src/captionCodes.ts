@@ -26,6 +26,12 @@ export interface BookedTicket {
   unmatched?: number;
   error?: string;
   hitProbModel?: number;
+  /** [2026-10-11] Booked legs whose live price could not be fetched (kept at the
+   *  stale price, no live value re-check) - the caption must say so. */
+  liveUnverified?: Array<{ fixture?: string }>;
+  /** [§17.3] ACCA39 / FULL left unbooked on purpose (ORACLE_BOOK_LONG_SHOTS off):
+   *  the caption keeps its "optional long shot - not booked" line as built. */
+  optionalLongShot?: boolean;
 }
 
 /** [2026-10-11 W5b] The five slip names the caption prints (deliveryCaption.ts
@@ -33,6 +39,21 @@ export interface BookedTicket {
  *  when its text before the " — " is one of these names plus its leg count, e.g.
  *  "Bankers (5)"; the caption's own text is never rewritten from scratch. */
 const SLIP_NAME_BY_KIND: Readonly<Record<string, string>> = {
+  // [§18] the twelve slips of METHOD_VERSION 2026-10-12.2 (same text as SLIP_NAMES in
+  // packages/runtime/src/slipPolicy.ts - keep the two tables identical).
+  ELITE: "Elite Gate",
+  GOALS_RICH: "Goals rich",
+  OVER15: "Over 1.5",
+  AH: "Asian Handicap",
+  INSURANCE: "Insurance",
+  MORNING: "Morning kickoffs 10:00-14:00 UTC",
+  EVENING: "Evening kickoffs 14:00+ UTC",
+  LONGSHOTS: "Long shots, odds 1.60+",
+  RANDOM: "Random draw",
+  GOALS_FAV: "Goals favourites, odds under 1.20",
+  DC12: "Double Chance Home or Away",
+  CORNERS: "Corners Only",
+  // reference / legacy profile
   BANKERS: "Shortest-priced, all sources agree",
   GOALS: "Goals",
   GOALRICH: "Goal-rich",
@@ -73,6 +94,10 @@ export function withBookingCodes(caption: string, date: string, root: string): s
       if (!SLIP_NAMES.has(name)) return line;
       const t = byName.get(name);
       if (!t) return line;
+      // [§17.3] An optional long shot that was not booked on purpose keeps the
+      // pipeline's line ("optional long shot - not booked, market 1 in N"): it is
+      // not a failed booking, so it must not be rewritten to "not booked (reason)".
+      if (t.optionalLongShot && !t.code) return line;
       // The booked ticket's own label carries the booked leg count.
       const label = (typeof t.label === "string" && t.label.trim()) || (m[2] ?? "").trim();
       if (!t.code) {
@@ -87,7 +112,10 @@ export function withBookingCodes(caption: string, date: string, root: string): s
         name.startsWith("ACCA") && typeof t.hitProbModel === "number"
           ? ` · model hit ≈ ${Math.round(t.hitProbModel * 100)}%`
           : "";
-      return `${m[1]} ${label} — ${t.code}${odds}${hit}`;
+      const nUnverified = Array.isArray(t.liveUnverified) ? t.liveUnverified.length : 0;
+      const unverified =
+        nUnverified > 0 ? ` · ⚠ ${nUnverified} leg(s) LIVE_UNVERIFIED (stale price)` : "";
+      return `${m[1]} ${label} — ${t.code}${odds}${hit}${unverified}`;
     })
     .join("\n");
 }

@@ -4,10 +4,14 @@ ONE script covering xG, injuries, squad availability, referee, weather and
 corners by invoking the existing deterministic fetchers — no new scraping
 logic, no browser swarms, no Cline dependency. Reuses, never reinvents:
 
-  xG          tools/fetch_xg.py (+ tools/fetch_xg_fallback.py for the residual)
-  injuries    tools/fetch_live_injuries.py
+  xG          tools/fetch_xg.py (+ tools/fetch_xg_fallback.py for the residual,
+              then tools/build_xg_table.py to merge the new tier)
+  injuries    tools/fetch_live_injuries.py (API-Football, needs a key) then
+              tools/fetch_injuries_aimode.py (Google AI Mode via Playwright,
+              keyless fallback - CLAUDE.md section 6, "data is never a blocker")
   squad       tools/fetch_squad_availability.py
-  referee     tools/fetch_referee_assignments.py
+  referee     tools/fetch_referee_assignments.py (EPL-only article scrape) then
+              tools/fetch_referee_aimode.py (Google AI Mode, any league)
   weather     tools/fetch_weather.py
   corners     sidecar-covered (no fetch_corners.py exists; the main scrape
               already captures corners — recorded here, not fetched)
@@ -15,10 +19,34 @@ logic, no browser swarms, no Cline dependency. Reuses, never reinvents:
 Contract:
   --date YYYY-MM-DD --out .tmp/stats [--dry-run]
   writes <out>/<date>_gapfill_summary.json (sorted keys, no timestamps inside
-  the file — same inputs => byte-identical output) and prints a human line.
+  the file) and prints one human line per step plus a total.
   Exit 0 with a named-missing report; exit non-zero only on a hard crash
   (arg parse, unwritable out dir). A missing/failed fetcher is a named gap,
   never a crash.
+
+  Per-step status is honest: "ok" | "skipped:<reason>" | "failed:<error>",
+  plus rows_total / rows_added / output_updated measured from the step's own
+  output artifact — so "rc=0 but wrote nothing" (injuries, referee, weather)
+  is "skipped:no rows written", never "ok". `missing` lists every gap
+  (failed + skipped; statsGapFill.ts reads it), `failed` / `skipped` split them.
+
+  xg-fallback builds its own --teams-file from today's sidecar teams that still
+  lack xG, capped at ORACLE_GAPFILL_XG_MAX_TEAMS (default 40) Google AI-Mode
+  page loads per run.
+
+  injuries-aimode / referee-aimode share ONE per-fixture Google AI-Mode query
+  (cached in .tmp/aimode/raw_<date>.json), capped at ORACLE_GAPFILL_AIMODE_MAX_QUERIES
+  (default 40) live queries per RUN - the cap is spent entirely by injuries-aimode;
+  referee-aimode always runs --offline on that cache (cached answers are not counted
+  against a fetcher's cap, so a live second step would double it). Both are skipped with
+  "skipped:sidecar date X != card date Y" when the sidecar on disk is another day's file
+  (the 07:00 run precedes the day's scrape). Off switch ORACLE_FETCH_AIMODE_GAPS=off.
+  See workflows/gapfill_injuries_referee.md.
+
+  sidecar-remerge (tools/remerge_sidecar_gaps.py) runs after both aimode steps and
+  fills `liveInjuries` / `referee` in the existing sidecar from the store files
+  (fill-only, idempotent, atomic); rows = sidecar events carrying either block.
+  Failure/skip never fails the job. Picks do not consume these blocks yet.
 
   --dry-run checks script presence only (no subprocess, no network) so the
   wiring is provable offline: run twice, diff — identical bytes.
@@ -27,47 +55,318 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Callable, Optional
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 # (label, script, args) — args are the fetchers' own stable CLIs.
 STEPS: list[tuple[str, str, list[str]]] = [
     ("xg", "fetch_xg.py", []),
-    ("xg-fallback", "fetch_xg_fallback.py", []),
+    ("xg-fallback", "fetch_xg_fallback.py", []),  # args built by _prep_xg_fallback
+    ("xg-table-rebuild", "build_xg_table.py", []),
     ("injuries", "fetch_live_injuries.py", []),
+    ("injuries-aimode", "fetch_injuries_aimode.py", []),  # args built by _prep_aimode
     ("squad-availability", "fetch_squad_availability.py", []),
     ("referee-assignments", "fetch_referee_assignments.py", []),
+    ("referee-aimode", "fetch_referee_aimode.py", []),  # args built by _prep_aimode
+    # Re-applies the injuries/referee store files to TODAY's sidecar (the scrape
+    # only merges them at scrape time). Runs AFTER both aimode steps.
+    ("sidecar-remerge", "remerge_sidecar_gaps.py", []),  # args built by _prep_remerge
     ("weather", "fetch_weather.py", []),
 ]
 
 FETCH_TIMEOUT_S = 300
+XG_FALLBACK_TIMEOUT_S = 900  # one Google AI-Mode page per team, capped below
+DEFAULT_XG_FALLBACK_MAX_TEAMS = 40
+AIMODE_TIMEOUT_S = 1500  # ~40 Google AI-Mode page loads + polite sleeps; cache survives a kill
+AIMODE_DEADLINE_S = AIMODE_TIMEOUT_S - 120  # injuries stops starting queries by itself before the kill
+REFEREE_AIMODE_TIMEOUT_S = 120  # --offline: parses the cache only, no browser
+DEFAULT_AIMODE_MAX_QUERIES = 40
+KAGGLE_PLAYER_SCORES = Path(".tmp") / "kaggle" / "player-scores"
+KAGGLE_REQUIRED = ("games.csv", "game_lineups.csv", "player_valuations.csv", "clubs.csv")
+
+# prep(steps_so_far) -> (extra_args, skip_reason | None)
+Prep = Callable[[dict], "tuple[list[str], Optional[str]]"]
 
 
-def run_step(script: str, args: list[str], dry_run: bool) -> dict:
+# ── Output measurement (rows written per step) ───────────────────────────────
+
+def _count_lines(path: Path) -> int:
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as fh:
+            return max(0, sum(1 for _ in fh) - 1)  # minus header
+    except OSError:
+        return 0
+
+
+def _count_json(path: Path, key: Optional[str] = None) -> int:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0
+    if key is not None:
+        data = data.get(key) if isinstance(data, dict) else None
+    return len(data) if isinstance(data, (dict, list)) else 0
+
+
+def _count_sidecar_gap_blocks(path: Path) -> int:
+    """Sidecar events that carry a named referee or a non-empty liveInjuries block."""
+    try:
+        events = json.loads(path.read_text(encoding="utf-8")).get("events")
+    except (OSError, ValueError, AttributeError):
+        return 0
+    n = 0
+    for ev in events if isinstance(events, list) else []:
+        if not isinstance(ev, dict):
+            continue
+        ref, inj = ev.get("referee"), ev.get("liveInjuries")
+        has_inj = isinstance(inj, dict) and any(
+            isinstance(inj.get(s), dict) and (inj[s].get("count") or inj[s].get("players"))
+            for s in ("home", "away")
+        )
+        if (isinstance(ref, dict) and ref.get("name")) or has_inj:
+            n += 1
+    return n
+
+
+def _output_files(label: str) -> list[Path]:
+    t = ROOT / ".tmp"
+    if label == "xg":
+        return sorted((t / "xg").glob("*.csv"))
+    if label == "xg-fallback":
+        return [t / "xg" / "ai_mode_xg.json"]
+    if label == "xg-table-rebuild":
+        return [t / "xg" / "team_xg_table.json"]
+    if label in ("injuries", "injuries-aimode"):
+        return [t / "oracle-store" / "injuries.json"]
+    if label == "squad-availability":
+        return [t / "squad-availability" / "availability_features.csv"]
+    if label in ("referee-assignments", "referee-aimode"):
+        return [t / "oracle-store" / "referee_assignments.json"]
+    if label == "weather":
+        return [t / "weather" / "weather_features.csv"]
+    if label == "sidecar-remerge":
+        return [t / "fixtures" / "sportybet_today.json"]
+    return []
+
+
+def measure_output(label: str) -> tuple[int, int]:
+    """(rows currently in the step's output artifact, newest mtime_ns)."""
+    rows, newest = 0, 0
+    for p in _output_files(label):
+        if not p.exists():
+            continue
+        newest = max(newest, p.stat().st_mtime_ns)
+        if label == "sidecar-remerge":
+            rows += _count_sidecar_gap_blocks(p)
+        elif p.suffix == ".csv":
+            rows += _count_lines(p)
+        elif label in ("injuries", "injuries-aimode"):
+            rows += _count_json(p, "injuries")
+        elif label in ("referee-assignments", "referee-aimode"):
+            rows += _count_json(p, "assignments")
+        else:
+            rows += _count_json(p)
+    return rows, newest
+
+
+# ── Per-step preparation (dynamic args / graceful skips) ─────────────────────
+
+def _prep_xg_fallback(_steps: dict) -> tuple[list[str], Optional[str]]:
+    """Build --teams-file from today's sidecar teams that still lack xG in the
+    merged table, capped (ORACLE_GAPFILL_XG_MAX_TEAMS, default 40) because each
+    team is a real Google AI-Mode page load."""
+    if os.environ.get("ORACLE_FETCH_XG_FALLBACK", "on").strip().lower() == "off":
+        return [], "skipped:ORACLE_FETCH_XG_FALLBACK=off"
+    sidecar = ROOT / ".tmp" / "fixtures" / "sportybet_today.json"
+    try:
+        payload = json.loads(sidecar.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [], f"skipped:no readable sidecar at {sidecar.name}"
+    events = payload.get("events") if isinstance(payload, dict) else None
+    if not isinstance(events, list) or not events:
+        return [], "skipped:sidecar has no events"
+    names: set[str] = set()
+    for ev in events:
+        if not isinstance(ev, dict):
+            continue
+        for side in ("home", "away"):
+            v = ev.get(side)
+            if isinstance(v, str) and v.strip():
+                names.add(v.strip())
+    teams = sorted(names)
+    try:
+        from xg_funnel import find_record
+    except ImportError as exc:
+        return [], f"skipped:xg_funnel import failed ({exc})"
+    try:
+        from acquire_daily import _SRL_VIRTUAL_RE as srl
+    except Exception:  # noqa: BLE001 — heavy import; degrade to no virtual filter
+        srl = None
+    table_path = ROOT / ".tmp" / "xg" / "team_xg_table.json"
+    try:
+        covered = json.loads(table_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        covered = {}
+    if not isinstance(covered, dict):
+        covered = {}
+    residual = [
+        t for t in teams
+        if not (srl is not None and srl.search(t)) and find_record(covered, t) is None
+    ]
+    if not residual:
+        return [], "skipped:no residual teams (all sidecar teams already have xG)"
+    try:
+        cap = int(os.environ.get("ORACLE_GAPFILL_XG_MAX_TEAMS", DEFAULT_XG_FALLBACK_MAX_TEAMS))
+    except ValueError:
+        cap = DEFAULT_XG_FALLBACK_MAX_TEAMS
+    if cap <= 0:
+        return [], "skipped:ORACLE_GAPFILL_XG_MAX_TEAMS<=0"
+    residual = residual[:cap]
+    teams_file = ROOT / ".tmp" / "xg" / "teams_gapfill_today.txt"
+    try:
+        teams_file.parent.mkdir(parents=True, exist_ok=True)
+        teams_file.write_text("\n".join(residual), encoding="utf-8")
+    except OSError as exc:
+        return [], f"failed:cannot write teams file ({exc})"
+    args = ["--teams-file", str(teams_file)]
+    if table_path.exists():
+        args += ["--residual-from", str(table_path)]
+    return args, None
+
+
+_CARD_DATE: Optional[str] = None  # set by main() from --date; None -> today (UTC)
+
+
+def _prep_aimode(_steps: dict, offline: bool = False) -> tuple[list[str], Optional[str]]:
+    """Google AI-Mode injuries/referee fallback: needs today's sidecar (the
+    fixture list) and a live-query cap, because every query is a real Google
+    page load. `offline=True` (the referee step) adds --offline: it reads the
+    answers the injuries step cached and never opens a browser or spends budget.
+    Off switch: ORACLE_FETCH_AIMODE_GAPS=off."""
+    if os.environ.get("ORACLE_FETCH_AIMODE_GAPS", "on").strip().lower() == "off":
+        return [], "skipped:ORACLE_FETCH_AIMODE_GAPS=off"
+    sidecar = ROOT / ".tmp" / "fixtures" / "sportybet_today.json"
+    try:
+        payload = json.loads(sidecar.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [], f"skipped:no readable sidecar at {sidecar.name}"
+    events = payload.get("events") if isinstance(payload, dict) else None
+    if not isinstance(events, list) or not events:
+        return [], "skipped:sidecar has no events"
+    sc_date = payload.get("date") if isinstance(payload, dict) else None
+    if isinstance(sc_date, str) and sc_date:
+        want = _CARD_DATE or datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
+        if sc_date != want:
+            return [], f"skipped:sidecar date {sc_date} != card date {want} (sidecar not yet scraped for this day)"
+    try:
+        cap = int(os.environ.get("ORACLE_GAPFILL_AIMODE_MAX_QUERIES", DEFAULT_AIMODE_MAX_QUERIES))
+    except ValueError:
+        cap = DEFAULT_AIMODE_MAX_QUERIES
+    if cap <= 0:
+        return [], "skipped:ORACLE_GAPFILL_AIMODE_MAX_QUERIES<=0"
+    args = ["--max-queries", str(cap), "--sidecar", str(sidecar)]
+    if _CARD_DATE:
+        args += ["--date", _CARD_DATE]
+    args += ["--offline"] if offline else ["--deadline-s", str(AIMODE_DEADLINE_S)]
+    return args, None
+
+
+def _prep_remerge(_steps: dict) -> tuple[list[str], Optional[str]]:
+    sidecar = ROOT / ".tmp" / "fixtures" / "sportybet_today.json"
+    if not sidecar.exists():
+        return [], f"skipped:no sidecar at {sidecar.name}"
+    return ["--sidecar", str(sidecar)], None
+
+
+def _prep_xg_rebuild(steps: dict) -> tuple[list[str], Optional[str]]:
+    fb = steps.get("xg-fallback", {})
+    if not (fb.get("status") == "ok" and fb.get("rows_added", 0) > 0):
+        return [], "skipped:xg-fallback added no new rows, nothing to merge"
+    return [], None
+
+
+def _prep_squad(_steps: dict) -> tuple[list[str], Optional[str]]:
+    """The squad-availability tool is a Kaggle Transfermarkt BACKFILL; without
+    the downloaded dataset it exits 1. No equivalent live source exists in
+    tools/ (scrape_transfermarkt_live.py gives squad market VALUE only, not
+    match-day lineups), so degrade to a named skip instead of a daily failure."""
+    kdir = ROOT / KAGGLE_PLAYER_SCORES
+    missing = [f for f in KAGGLE_REQUIRED if not (kdir / f).exists()]
+    if missing:
+        return [], (
+            f"skipped:Kaggle player-scores not downloaded (missing {', '.join(missing)} in "
+            f"{KAGGLE_PLAYER_SCORES.as_posix()}); fetch with `kaggle datasets download -d "
+            "davidcariboo/player-scores` (see workflows/kaggle_datasets.md)"
+        )
+    return [], None
+
+
+PREPS: dict[str, Prep] = {
+    "xg-fallback": _prep_xg_fallback,
+    "xg-table-rebuild": _prep_xg_rebuild,
+    "injuries-aimode": _prep_aimode,
+    "referee-aimode": lambda steps: _prep_aimode(steps, offline=True),
+    "sidecar-remerge": _prep_remerge,
+    "squad-availability": _prep_squad,
+}
+TIMEOUTS: dict[str, int] = {
+    "xg-fallback": XG_FALLBACK_TIMEOUT_S,
+    "injuries-aimode": AIMODE_TIMEOUT_S,
+    "referee-aimode": REFEREE_AIMODE_TIMEOUT_S,
+}
+
+
+def run_step(
+    label: str,
+    script: str,
+    args: list[str],
+    dry_run: bool,
+    steps_so_far: Optional[dict] = None,
+) -> dict:
     path = ROOT / "tools" / script
     if not path.exists():
-        return {"status": "missing", "detail": f"tools/{script} not present"}
+        return {"status": f"failed:tools/{script} not present"}
     if dry_run:
-        return {"status": "dry-run-ok", "detail": f"tools/{script} present, not executed"}
+        return {"status": "skipped:dry-run", "detail": f"tools/{script} present, not executed"}
+    prep = PREPS.get(label)
+    if prep is not None:
+        extra, reason = prep(steps_so_far or {})
+        if reason is not None:
+            return {"status": reason}
+        args = [*args, *extra]
+    timeout = TIMEOUTS.get(label, FETCH_TIMEOUT_S)
+    rows_before, mtime_before = measure_output(label)
     try:
         proc = subprocess.run(
             [sys.executable, str(path), *args],
             cwd=str(ROOT),
             capture_output=True,
             text=True,
-            timeout=FETCH_TIMEOUT_S,
+            timeout=timeout,
         )
     except subprocess.TimeoutExpired:
-        return {"status": "timeout", "detail": f"exceeded {FETCH_TIMEOUT_S}s"}
+        return {"status": f"failed:timeout after {timeout}s"}
     except OSError as exc:
-        return {"status": "error", "detail": str(exc)}
+        return {"status": f"failed:{exc}"}
+    rows_after, mtime_after = measure_output(label)
+    measured = {
+        "rows_total": rows_after,
+        "rows_added": max(0, rows_after - rows_before),
+        "output_updated": mtime_after > mtime_before,
+    }
     if proc.returncode != 0:
-        tail = (proc.stderr or proc.stdout or "")[-500:]
-        return {"status": "failed", "detail": f"rc={proc.returncode} {tail}"}
-    return {"status": "ok", "detail": "rc=0"}
+        tail = " ".join((proc.stderr or proc.stdout or "").split())[-300:]
+        return {"status": f"failed:rc={proc.returncode} {tail}".rstrip(), **measured}
+    if rows_after == 0:
+        return {"status": "skipped:no rows written (rc=0, output empty)", **measured}
+    return {"status": "ok", **measured}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -84,19 +383,27 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[gapfill] FATAL: cannot create out dir {args.out}: {exc}", file=sys.stderr)
         return 2
 
+    global _CARD_DATE
+    _CARD_DATE = args.date
     steps: dict[str, dict] = {}
     for label, script, sargs in STEPS:
-        steps[label] = run_step(script, sargs, args.dry_run)
+        steps[label] = run_step(label, script, sargs, args.dry_run, steps)
     # Corners are sidecar-covered by the main scrape (no fetcher exists by
     # design — see statsGapFill.ts runCornerFetch); record, don't fetch.
-    steps["corners"] = {"status": "sidecar", "detail": "captured by main scrape, no fetcher by design"}
+    steps["corners"] = {"status": "ok", "detail": "sidecar-covered: captured by main scrape, no fetcher by design"}
 
-    missing = sorted(k for k, v in steps.items() if v["status"] not in ("ok", "dry-run-ok", "sidecar"))
+    failed = sorted(k for k, v in steps.items() if v["status"].startswith("failed:"))
+    skipped = sorted(k for k, v in steps.items() if v["status"].startswith("skipped:"))
+    # Every gap (failed + skipped) stays in `missing` (statsGapFill.ts reads it);
+    # a dry run only proves wiring, so it reports no gaps.
+    missing = [] if args.dry_run else sorted(set(failed) | set(skipped))
     summary = {
         "date": args.date,
         "dry_run": bool(args.dry_run),
         "partial": bool(missing),
         "missing": missing,
+        "failed": [] if args.dry_run else failed,
+        "skipped": [] if args.dry_run else skipped,
         "steps": steps,
     }
     dest = out_dir / f"{args.date}_gapfill_summary.json"
@@ -107,8 +414,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     tag = "DRY-RUN " if args.dry_run else ""
+    for label, st in steps.items():
+        rows = f" rows={st['rows_total']} (+{st['rows_added']})" if "rows_total" in st else ""
+        print(f"[gapfill] step {label}: {st['status']}{rows}")
     if missing:
-        print(f"[gapfill] {tag}{args.date}: PARTIAL — gaps: {', '.join(missing)} (see {dest})")
+        print(f"[gapfill] {tag}{args.date}: PARTIAL — failed: {', '.join(failed) or 'none'}; "
+              f"skipped: {', '.join(skipped) or 'none'} (see {dest})")
     else:
         print(f"[gapfill] {tag}{args.date}: complete — {len(steps)} categories covered (see {dest})")
     return 0

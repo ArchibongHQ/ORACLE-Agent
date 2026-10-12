@@ -206,3 +206,13 @@ index
 label
 null map
 edge map
+
+# ── the eleven daily slips (METHOD §18, 2026-10-12.2) ──────────────────────────
+# The names of the slips the owner chose, printed as slip names, column headings and
+# options of the slip filter. They are names, not sentences.
+elite gate
+goals rich
+long shots
+goals favourites
+draw-risk screen
+strength-gap factor

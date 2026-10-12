@@ -168,7 +168,7 @@ def normalise_slate(slate: dict):
                 continue
             if r.get("pick"):
                 p = dict(r["pick"])
-                for k in ("eventId", "home", "away", "kickoff_utc", "method_version"):
+                for k in ("eventId", "home", "away", "kickoff_utc", "method_version", "labels"):
                     if k in r and k not in p:
                         p[k] = r[k]
                 picks.append(p)
@@ -265,8 +265,9 @@ def _close(a, b):
     return a is not None and b is not None and abs(a - b) <= NUM_TOL
 
 
-def safety_checks(p, ev, P, now, prof, bent=None) -> list:
-    """Returns the failure reasons (empty = pass) for checks 1-4, 7, 8 and 9 of §11.2."""
+def safety_checks(p, ev, P, now, prof, bent=None, shr=None, goal_rich=None) -> list:
+    """Returns the failure reasons (empty = pass) for checks 1-4, 7, 8 and 9 of §11.2.
+    With `shr` (§17 shrink weights, normative): p is p_val; the veto reads p_vote."""
     reasons = []
     G_ = P["gates"]
     cat, side = p.get("cat"), p.get("side")
@@ -329,6 +330,17 @@ def safety_checks(p, ev, P, now, prof, bent=None) -> list:
     if ba and ba.get("odds") is not None and _f(ba.get("odds")) != feed_price:
         reasons.append(f"ODDS_NOT_VERBATIM(book_as {ba.get('odds')} vs sidecar {feed_price})")
 
+    # §19.5 single-pick odds window: 1.10 floor only for goal-rich Over 1.5 / Over 0.5 (total, home, away)
+    if o is not None and prof.get("eleven_slips") is not None:
+        lo = G_["odds_min"]
+        if prof.get("odds_floor_goalrich_over") and row["id"] in mt.GOALRICH_OVER_IDS and (goal_rich or {}).get(p.get("eventId")):
+            lo = G_["odds_min_goalrich_over"]
+        if o < lo - TOL:
+            reasons.append(f"ODDS_FLOOR_MISUSE(pick odds {o} < {lo}; the {G_.get('odds_min_goalrich_over')} floor is for "
+                           f"goal-rich Over 1.5 / Over 0.5 only)")
+        if o > G_["odds_max"] + TOL:
+            reasons.append(f"ODDS_WINDOW(pick odds {o} > {G_['odds_max']})")
+
     # 7. kickoff
     ko = ev.get("kickoff_utc")
     try:
@@ -353,14 +365,29 @@ def safety_checks(p, ev, P, now, prof, bent=None) -> list:
             reasons.append(f"FAIR_PROP_MISMATCH(slate {fp_s} vs recomputed {fprop_v})")
         if o is not None and o_v != o:
             reasons.append(f"BOOKED_PRICE_NOT_BEST(slate {o} vs {o_v})")
-    if p_s is not None and fair_s is not None and not _close(edge_s, p_s - fair_s):
+    pv_s = _f(p.get("p_vote"))
+    on_vote = bool(prof.get("pick_edge_on_vote"))
+    if on_vote:
+        # §19.7: edge = p_vote − fair is the gate; edge_val = p_val − fair (p) is reported separately.
+        if pv_s is not None and fair_s is not None and not _close(edge_s, pv_s - fair_s):
+            reasons.append(f"EDGE_ARITH(edge {edge_s} != p_vote - fair {pv_s - fair_s})")
+        ev_v = _f(p.get("edge_val"))
+        if ev_v is None:
+            reasons.append("EDGE_VAL_MISSING")
+        elif p_s is not None and fair_s is not None and not _close(ev_v, p_s - fair_s):
+            reasons.append(f"EDGE_VAL_ARITH(edge_val {ev_v} != p - fair {p_s - fair_s})")
+    elif p_s is not None and fair_s is not None and not _close(edge_s, p_s - fair_s):
         reasons.append(f"EDGE_ARITH(edge {edge_s} != p - fair {p_s - fair_s if p_s is not None else None})")
     if edge_s is None or edge_s < G_["edge_min"] - TOL:
         reasons.append(f"EDGE_GATE(edge {edge_s} < {G_['edge_min']})")
-    if edge_s is None or abs(edge_s) > G_["veto_abs_gap"] + TOL:
+    if shr is not None:
+        # §17.1: p is the value probability p_val; p_vote drives the veto, flags and groups.
+        reasons.extend(shrink_check(p, row, P, prof, shr, fair_s, p_s))
+    elif edge_s is None or abs(edge_s) > G_["veto_abs_gap"] + TOL:
         reasons.append(f"VETO_GATE(|edge| {edge_s} > {G_['veto_abs_gap']})")
-    if p_s is None or p_s < G_["p_min"] - TOL:
-        reasons.append(f"P_GATE(p {p_s} < {G_['p_min']})")
+    p_floor = pv_s if on_vote else p_s  # §19.7: probability floor on p_vote
+    if p_floor is None or p_floor < G_["p_min"] - TOL:
+        reasons.append(f"P_GATE({'p_vote' if on_vote else 'p'} {p_floor} < {G_['p_min']})")
     ev_s = _f(p.get("ev"))
     if ev_s is not None and p_s is not None and o is not None:
         q = _f(p.get("push")) or 0.0
@@ -390,7 +417,7 @@ def safety_checks(p, ev, P, now, prof, bent=None) -> list:
             reasons.append(f"OPPOSING_RECOMPUTE(slate {sorted(p.get('opposing') or [])} vs {sorted(opp)})")
     tier = p.get("tier")
     if prof["evidence_groups"]:
-        reasons.extend(group_tier_check(p, P))
+        reasons.extend(group_tier_check(p, P, prof))
     else:
         g, a, op = len(p.get("green") or []), len(app), len(p.get("opposing") or [])
         if tier == "STRONG":
@@ -404,6 +431,173 @@ def safety_checks(p, ev, P, now, prof, bent=None) -> list:
     return reasons
 
 
+def expected_shrink_class(row, prof) -> str:
+    """§17.2 class of a universe row: A for every AH rung, C corners, H half-grid rows, else R/G."""
+    if row["cat"] == "Asian Handicap":
+        return "A" if prof.get("ah_class") else "R"
+    if row["cls"] == "C":
+        return "C"
+    if row["id"] in mt.HALF_ROW_IDS:
+        return "H"
+    return row["cls"]
+
+
+def shrink_check(p, row, P, prof, shr, fair_s, p_s) -> list:
+    """§17.1/§17.2 value-probability checks on the stated fields:
+    shrink_class = the label's class; w = the verifier's w_k for that class (params +
+    method_state); p (= p_val) = fair-anchored shrink of the stated p_raw with that w;
+    veto |p_vote − fair| ≤ veto_abs_gap; edge_vote = p_vote − fair when stated."""
+    G_ = P["gates"]
+    miss = [k for k in ("p_raw", "p_vote", "w", "shrink_class") if p.get(k) is None]
+    if miss:
+        return [f"SHRINK_INPUT_MISSING({', '.join(miss)})"]
+    out = []
+    k_exp = expected_shrink_class(row, prof)
+    if p.get("shrink_class") != k_exp:
+        out.append(f"SHRINK_CLASS_MISMATCH(slate {p.get('shrink_class')} vs {k_exp})")
+    w_exp = shr[k_exp]["w_used"]
+    w_s = _f(p.get("w"))
+    if not _close(w_s, w_exp):
+        out.append(f"SHRINK_W_MISMATCH(slate w {w_s} vs w_{k_exp} {w_exp} ({shr[k_exp]['source']}))")
+    p_raw, p_vote = _f(p.get("p_raw")), _f(p.get("p_vote"))
+    if fair_s is not None and p_raw is not None:
+        p_val = mt.shrink_value(p_raw, fair_s, w_exp, P)
+        if not _close(p_s, p_val):
+            hint = ""
+            if _close(p_s, p_vote) or _close(p_s, p_raw):
+                hint = "; stated p is the UNSHRUNK " + (
+                    "p_vote (= p_raw)" if _close(p_s, p_vote) and _close(p_s, p_raw)
+                    else ("p_vote" if _close(p_s, p_vote) else "p_raw"))
+            out.append(f"P_VAL_MISMATCH(stated p {p_s} != p_val {p_val} = p_raw {p_raw} shrunk toward fair "
+                       f"{fair_s} with w_{k_exp} {w_exp}{hint})")
+    if p_vote is None or fair_s is None or abs(p_vote - fair_s) > G_["veto_abs_gap"] + TOL:
+        out.append(f"VETO_GATE(|p_vote - fair| {None if p_vote is None or fair_s is None else p_vote - fair_s} "
+                   f"> {G_['veto_abs_gap']})")
+    ev_s = _f(p.get("edge_vote"))
+    if ev_s is not None and p_vote is not None and fair_s is not None and not _close(ev_s, p_vote - fair_s):
+        out.append(f"EDGE_VOTE_ARITH(edge_vote {ev_s} != p_vote - fair {p_vote - fair_s})")
+    return out
+
+
+def shrink_stamp_check(slate, shr, min_n) -> list:
+    """§17.2 stamp: the slate's `shrink` {k: {w_used, source, n}} equals the verifier's."""
+    st = slate.get("shrink")
+    if not isinstance(st, dict):
+        return ["SHRINK_STAMP_MISSING"]
+    out = []
+    for k, v in shr.items():
+        e = st.get(k)
+        if not isinstance(e, dict):
+            out.append(f"SHRINK_STAMP_MISMATCH({k}: missing)")
+            continue
+        # n: exact for a learned ("outcomes") weight; for an interim weight the spec does not say what n
+        # stands at, so absent / null / 0 / any n below outcomes_min_n all describe "no usable fit".
+        en = _f(e.get("n"))
+        n_ok = en == v["n"] if v["source"] == "outcomes" else (en is None or en < min_n)
+        if not _close(_f(e.get("w_used")), v["w_used"]) or e.get("source") != v["source"] or not n_ok:
+            out.append(f"SHRINK_STAMP_MISMATCH({k}: slate {e} vs {v})")
+    return out
+
+
+def slips_meta_check(slate, picks, P, prof) -> list:
+    """§17.3 slips_meta: max_legs = the slip's leg limit, optional_long_shot only for ACCA39/FULL,
+    book_by_default false for long shots (params), fair_joint = Π fair and p_joint = Π p over
+    the slip's legs (legs resolved by (eventId, type_key) against picks and record candidates)."""
+    meta = slate.get("slips_meta")
+    if not isinstance(meta, dict):
+        return ["SLIPS_META_MISSING"]
+    lims = mt.slip_limits(P, prof)
+    vals = {}
+    for r in slate.get("records") or []:
+        for c in (r.get("candidates") or []) if isinstance(r, dict) else []:
+            vals[(r.get("eventId"), c.get("type_key"))] = (_f(c.get("fair")), _f(c.get("p")))
+    for q in picks:
+        vals[(q.get("eventId"), q.get("type_key"))] = (_f(q.get("fair")), _f(q.get("p")))
+    out = []
+    raw = slate.get("slips") if isinstance(slate.get("slips"), dict) else {}
+    for kind in lims:
+        m = meta.get(kind)
+        if not isinstance(m, dict):
+            out.append(f"SLIPS_META_MISMATCH({kind}: missing)")
+            continue
+        ls = kind in mt.LONG_SHOT_SLIPS
+        exp = {"max_legs": lims[kind], "optional_long_shot": ls,
+               "book_by_default": bool(P["slips"]["long_shots"]["book_by_default"]) if ls else True}
+        for f, v in exp.items():
+            if m.get(f) != v:
+                out.append(f"SLIPS_META_MISMATCH({kind}.{f}: slate {m.get(f)} vs {v})")
+        legs = raw.get(kind) or []
+        fj = pj = None
+        ok = True
+        if legs:
+            fj = pj = 1.0
+            for leg in legs:
+                key = (leg.get("eventId"), leg.get("type_key")) if isinstance(leg, dict) else None
+                fp = vals.get(key) if key else None
+                if fp is None or None in fp:
+                    ok = False
+                    break
+                fj *= fp[0]
+                pj *= fp[1]
+        if not ok:
+            continue  # leg values not resolvable from the slate: joint products not checkable
+        for f, v in (("fair_joint", fj), ("p_joint", pj)):
+            sv = _f(m.get(f))
+            # relative tolerance: a 39-leg product is ~1e-13, below the absolute NUM_TOL
+            if (v is None) != (sv is None) or (v is not None and abs(sv - v) > NUM_TOL * abs(v)):
+                out.append(f"SLIPS_META_MISMATCH({kind}.{f}: slate {m.get(f)} vs {v})")
+    return out
+
+
+def goal_rich_map(sidecar, P, prof) -> dict:
+    """§9.5 goal-rich per eventId from the sidecar alone (tier A by leagueId, tier B by slate mean)."""
+    fx = [{"ev": e} for e in sidecar.get("events") or []]
+    mt.goal_rich_labels(fx, P, prof)
+    return {r["ev"].get("eventId"): r["goal_rich"] for r in fx}
+
+
+def calibration_check(slate, d, prof) -> list:
+    """§19.4 / §19.1 slate stamps vs the verifier: (H, rho, S, kappa) and the recalibration source / b."""
+    out = []
+    sc, mc = slate.get("calibration") or {}, d["calibration"]
+    keys = ("H", "rho", "S") + (("kappa",) if prof.get("strength_gap") else ())
+    for k in keys:
+        if k not in sc:
+            out.append(f"CALIBRATION_STAMP_MISSING({k})")
+        elif not _close(_f(sc.get(k)), mc.get(k)):
+            out.append(f"CALIBRATION_MISMATCH({k}: slate {sc.get(k)} vs verifier {mc.get(k)})")
+    if prof.get("identity_votes") and isinstance(d.get("recalibration"), dict):
+        sr = slate.get("recalibration") or {}
+        for k, v in d["recalibration"].items():
+            e = sr.get(k) if isinstance(sr.get(k), dict) else None
+            if e is None or e.get("source") != v["source"] or not _close(_f(e.get("b")), v["b"]):
+                out.append(f"RECALIBRATION_MISMATCH({k}: slate {e} vs verifier source {v['source']} b {v['b']})")
+    return out
+
+
+def rank_order_check(slate, d) -> list:
+    """§19.6 K_f: the engine's board order (flat `picks` list order, else records' rank.position) must
+    equal the verifier's ranked order over the fixtures both ship."""
+    eng = []
+    if isinstance(slate.get("picks"), list) and slate["picks"]:
+        eng = [p.get("eventId") for p in slate["picks"] if isinstance(p, dict)]
+    else:
+        pos = []
+        for r in slate.get("records") or []:
+            pk = r.get("pick") if isinstance(r, dict) else None
+            rp = (pk or {}).get("rank") if isinstance(pk, dict) else None
+            if isinstance(rp, dict) and rp.get("position") is not None:
+                pos.append((rp["position"], r.get("eventId")))
+        eng = [e for _, e in sorted(pos)]
+    mine = [r["eventId"] for r in d["ranked"]]
+    both = set(eng) & set(mine)
+    a, b = [e for e in eng if e in both], [e for e in mine if e in both]
+    if a != b:
+        i = next(i for i, (x, y) in enumerate(zip(a, b)) if x != y)
+        return [f"RANK_ORDER_MISMATCH(K_f order differs at position {i + 1}: engine {a[i]}, verifier {b[i]})"]
+    return []
+
+
 def _family_p(v):
     """The family probability flags are decided on: §6.5 p_debiased (reference) or the
     §16.4 recalibrated value (accepted under any of the names below)."""
@@ -415,12 +609,31 @@ def _family_p(v):
     return _f(v)
 
 
-def group_tier_check(p, P) -> list:
+def _draw_vote_from_stated(p, P, prof):
+    """§18.5: the Draw group of a DC 'Home or Away' pick, rebuilt from its stated dc12_screen checks."""
+    if not (prof and prof.get("dc12")) or p.get("cat") != "Double Chance" or p.get("side") != "Home or Away":
+        return None
+    st = p.get("dc12_screen")
+    if not isinstance(st, dict):
+        return "missing"
+    from .slips18 import draw_vote
+    chk = st.get("checks") or {}
+    ev_n = sum(1 for v in chk.values() if v in ("pass", "fail"))
+    passed = ev_n >= P["dc12"]["min_evaluable"] and not any(v == "fail" for v in chk.values())
+    return draw_vote({"checks": chk, "passed": passed})
+
+
+def group_tier_check(p, P, prof=None) -> list:
     """§16.3 group-tier consistency: evidence-group votes rebuilt from the pick's family
     green / opposing / applicable lists must support the stated tier; group lists or
     counts the slate states must match the rebuilt ones."""
     out = []
     gv = mt.group_votes(p.get("applicable") or [], p.get("green") or [], p.get("opposing") or [], P)
+    dv = _draw_vote_from_stated(p, P, prof)
+    if dv == "missing":
+        out.append("DC12_SCREEN_MISSING")
+    elif dv is not None:
+        gv.append({"group": "Draw", "vote": dv})
     grn = [g["group"] for g in gv if g["vote"] == "green"]
     opp = [g["group"] for g in gv if g["vote"] == "opposing"]
     app = [g["group"] for g in gv]
@@ -464,7 +677,8 @@ def ev_gate_check(p, P, prof, bent, fair_s, p_s, o) -> list:
         out.append(f"BENTER_C_ARITH(c {c_s} != {c})")
     if evg_s is not None and not _close(evg_s, evg):
         out.append(f"EV_GATE_ARITH(ev_gate {evg_s} != {evg})")
-    if evg < P["gates"]["ev_min"] - TOL:
+    # §19.3: with benter.ev_gate_picks = false the gate is arithmetic only (staking still requires it).
+    if prof.get("ev_gate_picks", True) and evg < P["gates"]["ev_min"] - TOL:
         out.append(f"EV_GATE(ev_gate {evg:.6f} < {P['gates']['ev_min']})")
     return out
 
@@ -509,11 +723,11 @@ def bound_market_check(p, row, legs, P) -> list:
 def slip_checks(slips, picks_by_id, P, prof) -> dict:
     """§11.2(6). Returns {eventId: [reasons]} for legs that break a slip limit."""
     out: dict = {}
-    lim = P["caps"]["max_picks"]
     cmax = P["caps"]["max_same_market_per_slip"]
-    bmax = P["slips"]["bankers"]["max_legs"]
+    lims = mt.slip_limits(P, prof)  # §17.3: GOALS / GOALRICH = slips.<kind>.max_legs (normative)
+    ex = mt.goal_cap_exempt(P, prof)  # §17.3: goal markets exempt from the per-type cap
     for name, ids in slips.items():
-        limit = None if name == "FULL" else (min(bmax, lim) if name == "BANKERS" else lim)
+        limit = lims.get(name, P["caps"]["max_picks"])
         counts: dict = {}
         seen = set()
         for i, eid in enumerate(ids):
@@ -529,7 +743,7 @@ def slip_checks(slips, picks_by_id, P, prof) -> dict:
                 continue
             if name in MONEY_SLIPS and prof["type_caps"]:
                 row = row_for_label(p.get("cat"), p.get("side"), P, prof)
-                if row is not None:
+                if row is not None and not (ex and mt.is_goal_market(row["cat"], row["side"], row.get("id"))):
                     ct = expected_cap_type(row)
                     counts[ct] = counts.get(ct, 0) + 1
                     if counts[ct] > cmax:
@@ -554,7 +768,9 @@ def _method_diff(p, vp) -> list:
         for k_e, k_v in (("green", "green"), ("opposing", "opposing"), ("applicable", "applicable")):
             if list(p.get(k_e) or []) != list(vp[k_v]) and set(p.get(k_e) or []) != set(vp[k_v]):
                 diffs.append(f"METHOD_DISAGREE({k_e}: engine {p.get(k_e)}, verifier {vp[k_v]})")
-        for k in ("fair", "p", "edge"):
+        for k in ("fair", "p", "edge", "p_vote"):
+            if k not in vp:
+                continue
             if not _close(_f(p.get(k)), vp[k]):
                 diffs.append(f"METHOD_DISAGREE({k}: engine {p.get(k)}, verifier {vp[k]})")
     return diffs
@@ -588,6 +804,7 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
                       f"params {P['METHOD_VERSION']!r} -> safety checks only, no method veto (§11.4)")
     state, my_sha = load_method_state(P, state_path)
     bent = mt.benter_params(P, prof, state)
+    shr = mt.shrink_weights(P, prof, state)
     if prof.get("method_state"):
         # §16.9: a learned-state sha mismatch is treated like a METHOD_VERSION mismatch (§11.4).
         eng_sha = _sha_of(slate)
@@ -596,12 +813,28 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
             alerts.append(f"METHOD_STATE_MISMATCH: engine method_state_sha256 {eng_sha!r}, verifier {my_sha!r} "
                           f"-> safety checks only, no method veto (§16.9, §11.4)")
 
+    goal_rich = goal_rich_map(sidecar, P, prof)
     per = []  # [pick, reasons_safety, reasons_info]
     count_by_id: dict = {}
     for p in picks:
         count_by_id[p.get("eventId")] = count_by_id.get(p.get("eventId"), 0) + 1
     picks_by_id = {p.get("eventId"): p for p in picks}
-    slip_fail = slip_checks(slips, picks_by_id, P, prof)
+    eleven = bool(prof.get("eleven_slips"))
+    # §18: slip legs are pool candidates, not picks -> slips are verified leg by leg (checks18), not per pick.
+    slip_fail = {} if eleven else slip_checks(slips, picks_by_id, P, prof)
+    report_fail = []
+    if shr is not None:
+        # §17.2 shrink stamp and §17.3 slip report values: slate-level, they fail the run, not a pick.
+        report_fail = shrink_stamp_check(slate, shr, P["shrink"]["outcomes_min_n"])
+        if not eleven:
+            report_fail += slips_meta_check(slate, picks, P, prof)
+    leg_rows = []
+    if eleven:
+        from . import checks18
+        leg_rows, f18 = checks18.structural(slate, events, P, prof, now)
+        report_fail += f18
+    for x in report_fail:
+        alerts.append(x)
 
     for p in picks:
         eid = p.get("eventId")
@@ -615,7 +848,7 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
         else:
             if p.get("kickoff_utc") is None:
                 p["kickoff_utc"] = ev.get("kickoff_utc")
-            safety.extend(safety_checks(p, ev, P, now, prof, bent))
+            safety.extend(safety_checks(p, ev, P, now, prof, bent, shr, goal_rich))
             row = row_for_label(p.get("cat"), p.get("side"), P, prof)
             safety.extend(bound_market_check(p, row, booked.get(eid, []), P))
         if count_by_id.get(eid, 0) > 1:
@@ -637,6 +870,8 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
                 vpicks[r["eventId"]] = {"type_key": c["type_key"], "tier": c["tier"], "green": c["green"],
                                         "opposing": c["opposing"], "applicable": c["applicable"],
                                         "fair": c["fair"], "p": c["p"], "edge": c["edge"]}
+                if "shrink_class" in c:
+                    vpicks[r["eventId"]]["p_vote"] = c["p_vote"]
         eng_ids = set()
         for p, _, info in per:
             if any(x.startswith("MISSING_FIELDS") for x in info):
@@ -649,6 +884,25 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
         for eid in vpicks:
             if eid not in eng_ids and eid not in picks_by_id:
                 verifier_only.append(eid)
+        if eleven:
+            # §18.5 screen of a DC 'Home or Away' pick is part of the method agreement for that pick.
+            fxd = {r["eventId"]: r for r in d["fixtures"]}
+            for p, _, info in per:
+                eid = p.get("eventId")
+                if p.get("cat") == "Double Chance" and p.get("side") == "Home or Away" and (fxd.get(eid) or {}).get("dc12"):
+                    dd = checks18.dc12_screen_diff(p.get("dc12_screen"), fxd[eid]["dc12"])
+                    if dd:
+                        disagree_ids.setdefault(eid, []).extend(dd)
+            m_fail, m_per = checks18.method(slate, d, P, leg_rows)
+            m_fail += calibration_check(slate, d, prof) + rank_order_check(slate, d)
+            m_fail += checks18.dc12_screens(slate, d)
+            if prof.get("corners_slip"):
+                from . import checks20
+                m_fail += checks20.records(slate, d)  # §20.10 per-record corners eligibility
+            for x in leg_rows:
+                x["reasons"].extend(m_per.get((x["slip"], x["index"]), []))
+            report_fail += m_fail
+            alerts.extend(m_fail)
         either = eng_ids | set(vpicks)
         n_dis = len(disagree_ids) + len(verifier_only)
         share = (n_dis / len(either)) if either else 0.0
@@ -686,7 +940,22 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
     summary = {"total": len(out), "PASS": 0, "DROP": 0, "SAFETY_ONLY": 0}
     for o in out:
         summary[o["verdict"]] += 1
-    all_pass = summary["PASS"] == summary["total"] and not verifier_only and mode == "NORMAL"
+    legs_out = []
+    for x in leg_rows:
+        if x["reasons"]:
+            v_ = "DROP"
+        elif mode == "SAFETY_ONLY":
+            v_ = "SAFETY_ONLY"
+        else:
+            v_ = "PASS"
+        legs_out.append({"slip": x["slip"], "eventId": x["eventId"], "type_key": x["type_key"], "verdict": v_,
+                         "reasons": x["reasons"] if x["reasons"] or mode != "SAFETY_ONLY" else [so_reason]})
+    leg_drops = [x for x in legs_out if x["verdict"] == "DROP"]
+    if leg_drops:
+        alerts.append(f"SLIP_LEG_DROP: {len(leg_drops)} slip leg(s) failed: "
+                      f"{sorted({(x['slip'], str(x['eventId'])) for x in leg_drops})[:10]}")
+    all_pass = (summary["PASS"] == summary["total"] and not verifier_only and mode == "NORMAL" and not report_fail
+                and not leg_drops)
     return {
         "verifier": "oracle_verify",
         "METHOD_VERSION": VERIFIER_METHOD_VERSION,
@@ -697,6 +966,8 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
         "disagreement": {"share": share, "threshold": P["disagreement"]["engine_mismatch_share"],
                          "engine_picks_disagreeing": sorted(disagree_ids), "verifier_only_picks": sorted(verifier_only)},
         "picks": out,
+        "slip_legs": legs_out,
+        "slip_legs_summary": {v: sum(1 for x in legs_out if x["verdict"] == v) for v in ("PASS", "DROP", "SAFETY_ONLY")},
         "summary": summary,
         "alerts": alerts,
         "all_checks_pass": all_pass,

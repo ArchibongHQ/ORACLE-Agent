@@ -109,6 +109,18 @@ export function splitUnifiedLabel(raw: string): { cat: string; side: string } | 
   // the generic Over/Under rule only fires on labels STARTING with Over/Under.
   if (/^Total Corners\s+/i.test(m))
     return { cat: "Total Corners", side: m.replace(/^Total Corners\s+/i, "") };
+  // [2026-10-12 — Corners Only slip] The slate's own match-corners label and the
+  // team-corner labels, split EXACTLY ("<market> Over|Under <line>") so the
+  // corner branch of mapMarket sees (market, side). Half / handicap / range /
+  // odd-even / 1X2 corner labels never match these shapes.
+  const matchCorners = /^Corners\s*-\s*Over\/Under\s+((?:Over|Under)\s+\d+(?:\.\d+)?)$/i.exec(m);
+  if (matchCorners) return { cat: "Corners - Over/Under", side: matchCorners[1] ?? "" };
+  const teamCorners =
+    /^(Home|Away)\s+Team\s+(?:Total\s+)?Corners\s+((?:Over|Under)\s+\d+(?:\.\d+)?)$/i.exec(m);
+  if (teamCorners) {
+    const who = (teamCorners[1] ?? "").toLowerCase() === "home" ? "Home" : "Away";
+    return { cat: `${who} Team Total Corners`, side: teamCorners[2] ?? "" };
+  }
   // [2026-09-07 — B6] Shots-on-target totals: "Shots on Target Over 7.5" →
   // (Shots on Target, "Over 7.5") so the mapMarket family branch routes it.
   if (/^Shots on Target\s+/i.test(m))
@@ -243,18 +255,40 @@ export function mapMarket(cat: string, side: string | null): MarketMapping | nul
   // [2026-10-09] Also the slate's "Corners - Over/Under N" / "Corners …" label
   // (match-total corners, market 166). Corner half / handicap / 1X2 / range /
   // odd-even / team markets never take this branch (wrong-market bind guard).
-  const plainCornersOu =
-    /^\s*corners\b/i.test(cat ?? "") && !/half|handicap|1x2|range|odd|even|team/i.test(cat ?? "");
-  if (c.includes("total corners") || plainCornersOu) {
-    const line = lineFrom(side);
-    if (/^over/i.test(s) && line)
+  // [2026-10-12 — Corners Only slip] Team corners: the real markets are "Home Team
+  // Total Corners" / "Away Team Total Corners" (ids 900300 / 900301, specifier
+  // total=N, outcomes "Over N"/"Under N" - read from the 2026-10-09 and today's
+  // sidecars). Checked inside the ONE corner gate below: the name contains
+  // "total corners" and used to fall into the match-total branch (a team-corner
+  // pick booked as match corners). Only an exact "(Home|Away) Team [Total]
+  // Corners" name or an exact match-total name, with an "Over N" outcome, binds.
+  // Every other corner label (1st-half, handicap, range, odd/even, 1X2, exact,
+  // unders) returns null here - it must never fall through to a goals market
+  // (they used to: "Corner Handicap" mapped to the goals Asian handicap).
+  if (/corner/i.test(cat ?? "")) {
+    const overLine = /^\s*over\s*\d+(?:\.\d+)?\s*$/i.test(side ?? "") ? lineFrom(side) : null;
+    if (!overLine) return null;
+    const team = /^\s*(home|away)\s+team\s+(?:total\s+)?corners\s*$/i.exec(cat ?? "");
+    if (team) {
+      const who = (team[1] ?? "").toLowerCase() === "home" ? "Home" : "Away";
       return {
-        sportyMarket: "Corners Over/Under",
-        sportySelection: `Over ${line}`,
-        line: parseFloat(line),
+        sportyMarket: `${who} Team Total Corners`,
+        sportySelection: `Over ${overLine}`,
+        line: parseFloat(overLine),
         family: "corners",
       };
-    return null;
+    }
+    const matchTotal =
+      /^\s*(?:total\s+corners|corners(?:\s*-\s*over\/under(?:\s+\d+(?:\.\d+)?)?)?)\s*$/i.test(
+        cat ?? ""
+      );
+    if (!matchTotal) return null;
+    return {
+      sportyMarket: "Corners Over/Under",
+      sportySelection: `Over ${overLine}`,
+      line: parseFloat(overLine),
+      family: "corners",
+    };
   }
 
   // ── Shots on Target [2026-09-07 — B6] ───────────────────────────────────
@@ -914,6 +948,22 @@ export function resolvePageTarget(
       return {
         headerMatches: (headerText) =>
           /corner/i.test(headerText) && /over\s*\/\s*under/i.test(headerText),
+        labelMatches: exact(sportySelection),
+        lineFilter: lineTxt ? (blockText) => blockText.includes(lineTxt) : undefined,
+      };
+    }
+
+    case "Home Team Total Corners":
+    case "Away Team Total Corners": {
+      // [2026-10-12 — Corners Only slip] Real market names (sidecar-verified;
+      // not yet re-probed on a rendered detail page). The header is matched
+      // EXACTLY so "1st Half - Home Total Corners" and the team corner range
+      // can never take it; the outcome label carries the line and lineFilter
+      // picks the right total= block.
+      const lineTxt =
+        mapping.line != null && Number.isFinite(mapping.line) ? mapping.line.toFixed(1) : null;
+      return {
+        headerMatches: exact(sportyMarket),
         labelMatches: exact(sportySelection),
         lineFilter: lineTxt ? (blockText) => blockText.includes(lineTxt) : undefined,
       };

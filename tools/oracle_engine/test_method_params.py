@@ -28,7 +28,16 @@ def _get(path: str):
 
 
 APPROVED = {
-    "METHOD_VERSION": "2026-10-11.1",
+    "METHOD_VERSION": "2026-10-12.4",
+    # §20 Corners Only slip (2026-10-12.3); §19.8 zero stake on negative staking EV (2026-10-12.4)
+    "corners.slip.total_lines": [6.5, 7.5, 8.5, 9.5],
+    "corners.slip.team_lines": [2.5, 3.5, 4.5],
+    "corners.slip.rich_min_total": 10.0,
+    "corners.slip.min_samples": 5,
+    "corners.slip.g_min": 0.03,
+    "corners.slip.odds_min": 1.25,
+    "slips.twelve": True,
+    "reference_profile.corners_slip": False,
     # §16 amendments (2026-10-11, owner-approved)
     "gates.ev_min": 0.0,
     "evidence_groups.strong_min_groups": 3,

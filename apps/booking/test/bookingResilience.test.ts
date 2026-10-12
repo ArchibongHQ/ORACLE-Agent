@@ -107,6 +107,37 @@ describe("bookAccumulator — event-fetch resilience [2026-09-19]", () => {
     expect(logged).toContain("[http_403]");
   });
 
+  it("[2026-10-12 review F5] uses the caller's fetcher (shared live cache): no event HTTP of its own", async () => {
+    let eventCalls = 0;
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes("factsCenter/event")) {
+        eventCalls += 1;
+        return jsonRes(200, { bizCode: 10000, data: EVENT_DATA });
+      }
+      if (String(url).includes("orders/share")) {
+        return jsonRes(200, { bizCode: 10000, data: { shareCode: "CACHE1" } });
+      }
+      throw new Error(`unexpected url ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const asked: string[] = [];
+    const cached = async (id: string) => {
+      asked.push(id);
+      return id === "sr:match:71945280"
+        ? { data: EVENT_DATA as never, reason: null }
+        : { data: null, reason: "http_503" };
+    };
+
+    const ok = await bookAccumulator([pick()], { fetchEventData: cached });
+    expect(ok.code).toBe("CACHE1");
+    const failed = await bookAccumulator([{ ...pick(), eventId: "sr:match:1" }], {
+      fetchEventData: cached,
+    });
+    expect(failed.unmatched[0]?.unmatchedReason).toBe("fetch_failed:http_503");
+    expect(asked).toEqual(["sr:match:71945280", "sr:match:1"]);
+    expect(eventCalls).toBe(0); // the cached failure is not re-fetched / re-backed-off
+  });
+
   it("reports a SportyBet business-code rejection verbatim", async () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (String(url).includes("factsCenter/event")) {

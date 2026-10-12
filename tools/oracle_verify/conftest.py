@@ -67,3 +67,46 @@ def myindep_slate(ref: dict, version: str) -> dict:
 @pytest.fixture()
 def ref_slate(myindep, P):
     return copy.deepcopy(myindep_slate(myindep, P["METHOD_VERSION"]))
+
+
+@pytest.fixture(scope="session")
+def P_w1(P):
+    """Params with the §17.2 interim shrink caps at 1 (w_k = 1 -> p_val = p_raw).
+
+    Under the real interim caps (0.15 / 0.10) the normative 10-09 slate has 0 picks, so the
+    §11.2 / §16 check tests that need picks to tamper with (AH sign, bound market, slip caps,
+    EV gate, Shin fair, group tier) run on this pick-bearing lens. Those checks do not depend
+    on w; the w-specific rules are tested in test_method_v17.py with the real params."""
+    Q = copy.deepcopy(P)
+    Q["shrink"]["w_cap_default"] = 1.0
+    Q["shrink"]["w_cap_ah"] = 1.0
+    return Q
+
+
+@pytest.fixture(scope="session")
+def norm_w1_derived(sidecar, P_w1):
+    return method.derive(sidecar, P_w1, "normative", NOW)
+
+
+@pytest.fixture(scope="session")
+def norm_w1_output(norm_w1_derived, P_w1):
+    return method.to_output(norm_w1_derived, P_w1, include_candidates=False)
+
+
+@pytest.fixture(scope="session")
+def P_w1_five(P_w1):
+    """The P_w1 lens with the §18 eleven slips switched off (slips.eleven = false): the §17 five-slip
+    rules (BANKERS/GOALS/GOALRICH/ACCA39/FULL) stay under test as the eleven=false behaviour."""
+    Q = copy.deepcopy(P_w1)
+    Q["slips"]["eleven"] = False
+    return Q
+
+
+@pytest.fixture(scope="session")
+def five_derived(sidecar, P_w1_five):
+    return method.derive(sidecar, P_w1_five, "normative", NOW)
+
+
+@pytest.fixture(scope="session")
+def five_output(five_derived, P_w1_five):
+    return method.to_output(five_derived, P_w1_five, include_candidates=False)

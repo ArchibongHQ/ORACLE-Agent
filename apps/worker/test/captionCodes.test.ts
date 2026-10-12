@@ -45,6 +45,30 @@ afterEach(() => {
 });
 
 describe("withBookingCodes", () => {
+  it("flags a slip that carries LIVE_UNVERIFIED legs (booked at the stale price)", () => {
+    writeBooking({
+      tickets: [
+        {
+          kind: "GOALS",
+          label: "Goals (6)",
+          code: "DEF456",
+          totalOdds: 4.1,
+          liveUnverified: [{}, {}],
+        },
+        {
+          kind: "FULL",
+          label: "Full board (14)",
+          code: "JKL012",
+          totalOdds: 9.3,
+          liveUnverified: [],
+        },
+      ],
+    });
+    const out = withBookingCodes(CAPTION, "2026-10-02", root).split("\n");
+    expect(out.find((l) => l.includes("DEF456"))).toContain("⚠ 2 leg(s) LIVE_UNVERIFIED");
+    expect(out.find((l) => l.includes("JKL012"))).not.toContain("LIVE_UNVERIFIED");
+  });
+
   it("substitutes all five booked codes with their odds", () => {
     writeBooking({
       tickets: [
@@ -143,5 +167,143 @@ describe("withBookingCodes", () => {
   it("leaves every slip line alone when the artifact has no matching slip", () => {
     writeBooking({ tickets: [{ label: "Something Else (2)", code: "ZZZ999" }] });
     expect(withBookingCodes(CAPTION, "2026-10-02", root)).toBe(CAPTION);
+  });
+  it("[§17.3] keeps the 'optional long shot - not booked' line for ACCA39 / FULL and still fills the booked codes", () => {
+    const caption = [
+      "ORACLE · Mon 12 Oct 2026 · 7 picks (max 39)",
+      "🏦 Shortest-priced, all sources agree (4) — not booked (not booked yet)",
+      "⚽ Goals (6) — not booked (not booked yet)",
+      "🎟 ACCA 39 (31) — optional long shot — not booked · market 1 in 5,200",
+      "📋 Full board (44) — optional long shot — not booked · market 1 in 90,000",
+    ].join("\n");
+    writeBooking({
+      tickets: [
+        {
+          kind: "BANKERS",
+          label: "Shortest-priced, all sources agree (4)",
+          code: "ABC123",
+          totalOdds: 5.1,
+        },
+        { kind: "GOALS", label: "Goals (6)", code: "DEF456", totalOdds: 12.4 },
+        {
+          kind: "ACCA39",
+          label: "ACCA 39 (31)",
+          code: null,
+          optionalLongShot: true,
+          error: "optional long shot - not booked",
+        },
+        {
+          kind: "FULL",
+          label: "Full board (44)",
+          code: null,
+          optionalLongShot: true,
+          error: "optional long shot - not booked",
+        },
+      ],
+    });
+    const lines = withBookingCodes(caption, "2026-10-02", root).split("\n");
+    expect(lines[1]).toBe("🏦 Shortest-priced, all sources agree (4) — ABC123 · @5.10");
+    expect(lines[2]).toBe("⚽ Goals (6) — DEF456 · @12.40");
+    expect(lines[3]).toBe("🎟 ACCA 39 (31) — optional long shot — not booked · market 1 in 5,200");
+    expect(lines[4]).toBe(
+      "📋 Full board (44) — optional long shot — not booked · market 1 in 90,000"
+    );
+  });
+
+  it("[§17.3] with the long-shot env on, a booked ACCA39 ticket prints its code as before", () => {
+    writeBooking({
+      tickets: [{ kind: "ACCA39", label: "ACCA 39 (14)", code: "JKL012", totalOdds: 912.5 }],
+    });
+    expect(withBookingCodes(CAPTION, "2026-10-02", root)).toContain(
+      "ACCA 39 (14) — JKL012 · @912.50"
+    );
+  });
+});
+
+describe("withBookingCodes: the twelve slips (METHOD_VERSION 2026-10-12.2, §18, plus CORNERS)", () => {
+  const ELEVEN: Array<[string, string, number]> = [
+    ["ELITE", "Elite Gate", 3],
+    ["GOALS_RICH", "Goals rich", 6],
+    ["OVER15", "Over 1.5", 9],
+    ["AH", "Asian Handicap", 4],
+    ["INSURANCE", "Insurance", 8],
+    ["MORNING", "Morning kickoffs 10:00-14:00 UTC", 2],
+    ["EVENING", "Evening kickoffs 14:00+ UTC", 14],
+    ["LONGSHOTS", "Long shots, odds 1.60+", 5],
+    ["RANDOM", "Random draw", 11],
+    ["GOALS_FAV", "Goals favourites, odds under 1.20", 7],
+    ["DC12", "Double Chance Home or Away", 12],
+    ["CORNERS", "Corners Only", 10],
+  ];
+  const CAPTION11 = [
+    "ORACLE · Mon 12 Oct 2026 · 14 picks (max 39) · 9 value · 4 banker selection",
+    ...ELEVEN.map(([, name, n]) => `• ${name} (${n}) — not booked (not booked yet)`),
+    "Verifier: ALL CHECKS PASS",
+  ].join("\n");
+
+  it("substitutes the code, leg count and total odds into each of the twelve slip lines", () => {
+    mkdirSync(join(root, ".tmp"), { recursive: true });
+    writeFileSync(
+      join(root, ".tmp", "booking_2026-10-12.json"),
+      JSON.stringify({
+        tickets: ELEVEN.map(([kind, name, n], i) => ({
+          kind,
+          label: `${name} (${n - 1})`,
+          code: `CODE${String(i).padStart(2, "0")}`,
+          totalOdds: 2.5 + i,
+        })),
+      }),
+      "utf8"
+    );
+    const out = withBookingCodes(CAPTION11, "2026-10-12", root).split("\n");
+    ELEVEN.forEach(([, name, n], i) => {
+      const line = out.find((l) => l.includes(name));
+      expect(line, name).toBe(
+        `• ${name} (${n - 1}) — CODE${String(i).padStart(2, "0")} · @${(2.5 + i).toFixed(2)}`
+      );
+    });
+    expect(out.at(-1)).toBe("Verifier: ALL CHECKS PASS");
+  });
+
+  it("a slip with no legs ('no qualifying legs today') has no ticket and keeps its line", () => {
+    mkdirSync(join(root, ".tmp"), { recursive: true });
+    writeFileSync(
+      join(root, ".tmp", "booking_2026-10-12.json"),
+      JSON.stringify({
+        tickets: [{ kind: "ELITE", label: "Elite Gate (3)", code: "ABC123", totalOdds: 6.5 }],
+      }),
+      "utf8"
+    );
+    const cap = CAPTION11.replace(
+      "• Morning kickoffs 10:00-14:00 UTC (2) — not booked (not booked yet)",
+      "• Morning kickoffs 10:00-14:00 UTC (0) — no qualifying legs today"
+    );
+    const out = withBookingCodes(cap, "2026-10-12", root);
+    expect(out).toContain("• Morning kickoffs 10:00-14:00 UTC (0) — no qualifying legs today");
+    expect(out).toContain("• Elite Gate (3) — ABC123 · @6.50");
+    // the others keep the pipeline's own text: no ticket, no invented code
+    expect(out).toContain("• Random draw (11) — not booked (not booked yet)");
+  });
+
+  it("a ticket that failed to book says why, for a twelve-slip name too", () => {
+    mkdirSync(join(root, ".tmp"), { recursive: true });
+    writeFileSync(
+      join(root, ".tmp", "booking_2026-10-12.json"),
+      JSON.stringify({
+        tickets: [
+          {
+            kind: "DC12",
+            label: "Double Chance Home or Away (12)",
+            code: null,
+            error: "booking safety: 3 leg(s) dropped",
+          },
+        ],
+      }),
+      "utf8"
+    );
+    const out = withBookingCodes(CAPTION11, "2026-10-12", root);
+    expect(out).toContain(
+      "• Double Chance Home or Away (12) — not booked (booking safety: 3 leg(s) dropped)"
+    );
   });
 });

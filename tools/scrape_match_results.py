@@ -131,15 +131,18 @@ class ConsensusResult:
     date: str
     home_goals: int
     away_goals: int
-    # [B1 2026-08-27] HT score carried through when any source provided it —
-    # no consensus required (single-source HT is fine for settlement).
-    home_goals_ht: Optional[int] = None
-    away_goals_ht: Optional[int] = None
     actual_result: str  # "home" | "draw" | "away"
     confidence: float
     agreeing_sources: int
     total_sources: int
     source_breakdown: dict[str, Any]
+    # [B1 2026-08-27] HT score carried through when any source provided it —
+    # no consensus required (single-source HT is fine for settlement).
+    # [2026-10-11] Declared AFTER the required fields: defaults placed before
+    # `actual_result` made `@dataclass` raise TypeError at import, which killed
+    # the whole results fallback (every caller imports this module) since B1.
+    home_goals_ht: Optional[int] = None
+    away_goals_ht: Optional[int] = None
     resolved_at: str = ""
 
     def __post_init__(self) -> None:

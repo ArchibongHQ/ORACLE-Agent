@@ -840,8 +840,9 @@ if (!IS_ONE_SHOT) {
   // old 02:00 fotmob-xg-refresh slot). Runs BEFORE the 09:30 acquire-daily
   // scrape so the engine consumes COMPLETE data (including match context)
   // during the 09:35 oracle-bet-candidates analysis. NO Playwright browser
-  // swarms (avoids the 2026-07-05 OOM/BSOD collision class) — uses Cline CLI
-  // agents (one per fixture, sequential) + a non-Playwright FotMob xG refresh.
+  // swarms (avoids the 2026-07-05 OOM/BSOD collision class) — runs the
+  // deterministic tools/gapfill_daily.py orchestrator (the per-fixture Cline
+  // gap-fill was removed 2026-10-12: nothing consumed its output).
   // The 09:15 gate (isStatsGapFillFreshForToday) confirms completion before
   // the 09:30/09:35 analysis; a partial/missing gap-fill proceeds with
   // whatever data exists rather than blocking the whole day.

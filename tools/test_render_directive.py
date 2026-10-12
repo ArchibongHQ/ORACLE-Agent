@@ -165,7 +165,7 @@ def test_missing_method_records_fall_back_to_legacy(tmp_path, capsys):
 
 
 def test_all_sections_present(board):
-    for sid in ("codes", "summary", "cards", "calibration", "pivots", "nobet", "audit", "verifier", "glossary"):
+    for sid in ("codes", "summary", "odds", "cards", "calibration", "pivots", "nobet", "audit", "verifier", "glossary"):
         assert f'id="{sid}"' in board["html"], sid
 
 
@@ -207,7 +207,12 @@ def test_header_kpis_equal_json_counts(board):
     assert _kpi(text, "selections in all") == len(picks)
     assert _kpi(text, "STRONG selections") == sum(1 for r in picks if r["pick"]["tier"] == "STRONG")
     assert _kpi(text, "SUPPORTED selections") == sum(1 for r in picks if r["pick"]["tier"] == "SUPPORTED")
-    assert _kpi(text, "matches with NO BET") == sum(1 for r in method["records"] if r["status"] == "NO_BET")
+    # [audit 2026-10-12] NO BET after analysis and "not analysed" are separate tiles
+    # (10-11 printed 731 "NO BET" against a census NO_BET of 176).
+    pre = ("BETTING_CLOSED", "INSUFFICIENT_DATA")
+    nob = [r for r in method["records"] if r["status"] == "NO_BET"]
+    assert _kpi(text, "matches with NO BET after analysis") == sum(1 for r in nob if r["no_bet"]["reason"] not in pre)
+    assert _kpi(text, "matches not analysed") == sum(1 for r in nob if r["no_bet"]["reason"] in pre)
     assert _kpi(text, "moved to Asian Handicap") == sum(1 for r in picks if r["pick"]["pivot"])
 
 
@@ -614,16 +619,21 @@ def test_slip_value_is_computed_from_the_legs():
     legs = [{"eventId": "a"}, {"eventId": "b"}]
     v = rd.slip_value(legs, lambda l: cands[l["eventId"]], 2.8)
     assert v["p_model"] == pytest.approx(0.40) and v["p_market"] == pytest.approx(0.42)
-    assert v["er_model"] == pytest.approx(0.40 * 2.8 - 1) and v["er_market"] == pytest.approx(0.42 * 2.8 - 1)
     assert v["one_in_market"] == pytest.approx(1 / 0.42) and v["one_in_model"] == pytest.approx(2.5)
+    # [§17.3] no return multiple is computed any more
+    assert not [k for k in v if k.startswith("er_")]
     # a missing number makes that side unknown, never a guess
     cands["b"]["fair"] = None
     v = rd.slip_value(legs, lambda l: cands[l["eventId"]], 2.8)
-    assert v["p_market"] is None and v["er_market"] is None and v["p_model"] == pytest.approx(0.40)
-    assert rd.slip_value([], lambda l: {}, None)["p_model"] is None
+    assert v["p_market"] is None and v["one_in_market"] is None and v["p_model"] == pytest.approx(0.40)
+    # ... unless the method wrote its own joint chance for the slip
+    v = rd.slip_value(legs, lambda l: cands[l["eventId"]], 2.8, {"fair_joint": 0.25, "p_joint": 0.9})
+    assert v["p_market"] == 0.25 and v["one_in_market"] == pytest.approx(4.0)
+    assert v["p_model"] == pytest.approx(0.40)  # complete legs win over the meta
+    assert rd.slip_value([], lambda l: {}, None, {"fair_joint": 0.25})["p_market"] is None
 
 
-def test_each_slip_shows_p_win_and_expected_return_under_model_and_market(board):
+def test_each_slip_shows_market_chance_model_chance_and_total_odds_and_no_return(board):
     method = _load(f"method_{DATE}.json")
     html = board["html"]
     for key in rd.SLIP_ORDER:
@@ -638,16 +648,15 @@ def test_each_slip_shows_p_win_and_expected_return_under_model_and_market(board)
             pk *= c["fair"]
         row = re.search(rf'<tr data-slipvalue="{key}".*?</tr>', html, re.S).group(0)
         cells = [_text(c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)]
-        want = [
-            rd._chance(pm),
-            rd._chance(pk),
-            f"{(pm * total - 1) * 100:+,.1f}%",
-            f"{(pk * total - 1) * 100:+,.1f}%",
-        ]
-        assert cells[1:] == want, (key, cells, want)
+        assert cells[1:] == [rd._chance(pk), rd._chance(pm), rd._total(total)], (key, cells)
         assert f"about 1 in {rd._one_in(1 / pk)}" in cells[0]
     assert html.count("<tr data-slipvalue=") == 5
-    assert "Chance and return of each slip" in html
+    text = _text(html)
+    assert "Chance of each slip" in text
+    for gone in ("Return if our chance is right", "Return at the market chance", "Chance and return of each slip"):
+        assert gone not in text
+    table = re.search(r'<table[^>]*id="slip-value-table".*?</table>', html, re.S).group(0)
+    assert not re.search(r"[+-][\d,]+\.\d%", _text(table)), "no +45,678%-style return figures"
 
 
 def test_one_in_and_chance_are_readable_for_slips_that_almost_never_win():
@@ -740,6 +749,189 @@ def test_reference_profile_fixture_still_renders_with_family_phrases(tmp_path):
     _assert_ste_clean(html)
 
 
+# ───────────────────────────── stake plan for singles ─────────────────────
+
+
+def _stake_plan(d):
+    """A real plan from the staged method file (same code the daily pipeline runs)."""
+    from tools.staking import plan as sp
+
+    method = json.loads((d / f"method_{DATE}.json").read_text(encoding="utf-8"))
+    plan = sp.build_plan(method, sp.load_params(), 100.0, date=DATE)
+    (d / f"stakes_{DATE}.json").write_text(json.dumps(plan), encoding="utf-8")
+    return plan
+
+
+def test_stake_plan_absent_says_not_generated(board):
+    text = _text(board["html"])
+    assert 'id="staking"' in board["html"] and "Stake plan for singles" in text
+    assert "The stake plan is not generated for this day" in text
+    assert 'id="stakes-table"' not in board["html"]
+
+
+def test_only_the_two_long_shots_are_labelled_optional(board):
+    html = board["html"]
+    for key in rd.SLIP_ORDER:
+        row = re.search(rf'<tr data-slip="{key}".*?</tr>', html, re.S).group(0)
+        assert ("optional long shot" in row) == (key in ("ACCA39", "FULL")), key
+    for key in ("ACCA39", "FULL"):
+        row = re.search(rf'<tr data-slip="{key}".*?</tr>', html, re.S).group(0)
+        assert "not booked" in _text(row)
+    text = _text(html)
+    assert "optional long shots: ORACLE books them only when you switch them on" in text
+    assert "Every slip is an optional ticket" not in text
+
+
+def test_stake_plan_numbers_equal_the_stakes_file(tmp_path):
+    d = _stage(tmp_path)
+    plan = _stake_plan(d)
+    assert plan["stakes"], "fixture must hold at least 1 STRONG single"
+    res, out = _render(tmp_path, d)
+    assert res.returncode == 0, res.stdout + res.stderr
+    html = out.read_text(encoding="utf-8")
+    text = _text(html)
+    assert "not generated" not in text
+    assert html.count("<tr data-stake=") == len(plan["stakes"])
+    t = plan["totals"]
+    assert _kpi(text, "singles staked") == t["n_stakes"]
+    assert f'{t["total_stake_units"]:,.2f} units staked in all' in text
+    assert f'{t["total_stake_pct"] * 100:.2f}% of the balance at risk today' in text
+    assert f'{t["expected_value_units"]:+.2f} units expected gain' in text
+    first = plan["stakes"][0]
+    assert f'{first["stake_units"]:,.2f}' in html and first["type_key"] in html
+    _assert_ste_clean(html)
+
+
+def test_stake_plan_explicit_flag_and_staking_subdir(tmp_path):
+    d = _stage(tmp_path)
+    plan = _stake_plan(d)
+    sub = d / "staking"
+    sub.mkdir()
+    (d / f"stakes_{DATE}.json").replace(sub / f"stakes_{DATE}.json")
+    res, out = _render(tmp_path, d)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert out.read_text(encoding="utf-8").count("<tr data-stake=") == len(plan["stakes"])
+    # explicit --stakes path wins and a missing path means "not generated"
+    res2, out2 = _render(tmp_path, d, extra=("--stakes", str(d / "nope.json")))
+    assert res2.returncode == 0, res2.stdout + res2.stderr
+    assert "The stake plan is not generated" in _text(out2.read_text(encoding="utf-8"))
+
+
+def test_stake_plan_daily_cap_note_and_halved_chip():
+    plan = {
+        "mode": "flat", "bankroll": 100, "kelly": {"settled_picks": 12, "min_picks": 300},
+        "totals": {"n_stakes": 1, "total_stake_units": 0.25, "total_stake_pct": 0.0025,
+                   "expected_value_units": 0.01, "n_skipped_daily_cap": 3,
+                   "uncapped_stake_units": 1.75, "max_daily_pct": 0.08},
+        "stakes": [{"eventId": "e1", "home": "A", "away": "B", "league": "L", "rank": 1,
+                    "type_key": "Over/Under Over 2.5", "odds": 2.1, "stake_units": 0.25,
+                    "stake_pct": 0.0025, "expected_value_units": 0.01, "factor": 0.5,
+                    "kickoff_utc": "2026-10-11T15:00:00Z"}],
+    }
+    html = rd.render_stakes({"stakes": plan})
+    text = _text(html)
+    assert "half stake: same league" in text
+    assert "3 more selections qualify" in text and "add 1.50 units" in text
+    assert "Settled selections so far" in text and "12 of 300" in text
+    kelly = rd.render_stakes({"stakes": {**plan, "mode": "kelly"}})
+    assert "Kelly stakes are on" in _text(kelly)
+    assert "No single qualifies" in _text(rd.render_stakes({"stakes": {**plan, "stakes": []}}))
+
+
+# ───────────────────────────── odds profile (audit 2026-10-12) ────────────
+
+
+def _band(o):
+    return "below 1.60" if o < 1.6 else "1.60 to 1.99" if o < 2.0 else "2.00 to 2.99" if o < 3.0 else "3.00 or more"
+
+
+def test_odds_band_table_counts_every_pick_and_slip_leg(board):
+    method = _load(f"method_{DATE}.json")
+    html = board["html"]
+    picks = _picks(method)
+    assert sum(1 for p in picks if p["pick"]["odds"] >= 2.0) > 0, "fixture must contain a long-odds pick"
+    for label in ("below 1.60", "1.60 to 1.99", "2.00 to 2.99", "3.00 or more"):
+        row = re.search(r'<tr data-band="' + re.escape(label) + r'">(.*?)</tr>', html, re.S).group(1)
+        n = int(re.search(r'data-label="Selections"[^>]*>(\d+)<', row).group(1))
+        assert n == sum(1 for p in picks if _band(p["pick"]["odds"]) == label), label
+        for key, name in rd.SLIP_LABELS.items():
+            legs = int(re.search(r'data-label="' + re.escape(name) + r'"[^>]*>(\d+)<', row).group(1))
+            assert legs == sum(1 for leg in method["slips"][key] if _band(leg["odds"]) == label), (label, key)
+    long_n = sum(1 for p in picks if p["pick"]["odds"] >= 2.0)
+    assert f"{long_n} of {len(picks)} selections have odds of 2.00 or more." in _text(html)
+
+
+def _with_alternatives(m):
+    """Give the first pick 4 extra candidates: 1 that qualifies, 1 with a group
+    against, 1 restricted and 1 with higher odds (only the first may be shown)."""
+    rec = next(r for r in m["records"] if r["status"] == "PICK")
+    p = rec["pick"]
+    base = {k: v for k, v in p.items() if k not in ("rank", "slips", "booking", "tier", "pivot", "eventId")}
+    ok = dict(base, type_key="Asian Handicap Away (+2.5)", cat="Asian Handicap", side="Away (+2.5)",
+              odds=round(p["odds"] - 0.2, 2), restricted=False, selectable=True)
+    against = dict(ok, type_key="Double Chance Home or Draw", cat="Double Chance", side="Home or Draw",
+                   odds=round(p["odds"] - 0.3, 2), opposing_groups=["Recent5"])
+    restricted = dict(ok, type_key="Over/Under Under 3.5", cat="Over/Under", side="Under 3.5",
+                      odds=round(p["odds"] - 0.25, 2), restricted=True)
+    higher = dict(ok, type_key="1X2 Home", cat="1X2", side="Home", odds=round(p["odds"] + 0.5, 2))
+    rec["candidates"] = list(rec.get("candidates") or []) + [ok, against, restricted, higher]
+
+
+def test_lower_odds_alternative_follows_its_written_rule(tmp_path):
+    """Same match, selectable, not restricted, lower odds, 0 groups against and at
+    least the pick's green groups; most green groups first, then lowest odds."""
+    d = _stage(tmp_path, method_edit=_with_alternatives)
+    res, out = _render(tmp_path, d)
+    assert res.returncode == 0, res.stdout + res.stderr
+    board = {"html": out.read_text(encoding="utf-8")}
+    method = json.loads((d / f"method_{DATE}.json").read_text(encoding="utf-8"))
+    P = rd.load_params()
+    want = {}
+    for r in _picks(method):
+        p = r["pick"]
+        gp = len(p["green_groups"])
+        best = None
+        for c in r["candidates"]:
+            if (c["type_key"] == p["type_key"] or not c["selectable"] or c.get("ah_blocked") or c["restricted"]
+                    or rd._restricted(P, c["cat"], c["side"]) or c["odds"] >= p["odds"]
+                    or c["opposing_groups"] or len(c["green_groups"]) < gp):
+                continue
+            if best is None or (len(c["green_groups"]), -c["odds"]) > (len(best["green_groups"]), -best["odds"]):
+                best = c
+        if best is not None:
+            want[r["eventId"]] = best
+    got = dict(re.findall(r'<tr data-alt="([^"]+)">(.*?)</tr>', board["html"], re.S))
+    assert set(got) == set(want)
+    assert want, "fixture must contain at least one lower-odds alternative"
+    for eid, c in want.items():
+        assert f'{c["type_key"]} at {c["odds"]:.2f}' in _text(got[eid])
+
+
+def test_odds_history_table_reads_settled_outcomes(tmp_path):
+    d = _stage(tmp_path)
+    rows = [{"is_pick": True, "odds": 1.4, "fair": 0.7, "outcome": int(i < 15)} for i in range(25)]
+    rows += [{"is_pick": True, "odds": 2.2, "fair": 0.44, "outcome": 1} for _ in range(5)]
+    rows += [{"is_pick": True, "odds": 2.2, "fair": 0.44, "outcome": "push"}]
+    rows += [{"is_pick": False, "odds": 1.4, "fair": 0.7, "outcome": 1, "restricted": True}]
+    path = tmp_path / "outcomes.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+    res, out = _render(tmp_path, d, ["--outcomes", str(path)])
+    assert res.returncode == 0, res.stdout + res.stderr
+    html = out.read_text(encoding="utf-8")
+    low = _text(re.search(r'<tr data-histband="below 1.60">(.*?)</tr>', html, re.S).group(1))
+    assert "60.0% (market 70.0%, 25 results)" in low
+    mid = _text(re.search(r'<tr data-histband="2.00 to 2.99">(.*?)</tr>', html, re.S).group(1))
+    assert "too few (5)" in mid
+    _assert_ste_clean(html)
+
+
+def test_odds_history_says_so_when_nothing_is_settled(tmp_path):
+    d = _stage(tmp_path)
+    res, out = _render(tmp_path, d, ["--outcomes", str(tmp_path / "absent.jsonl")])
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "There are no settled results yet." in _text(out.read_text(encoding="utf-8"))
+
+
 # ───────────────────────────── the full real pair (optional) ──────────────
 
 
@@ -761,3 +953,125 @@ def test_full_real_pair_renders_with_matching_counts(tmp_path):
     assert _kpi(text, "matches on the list") == len(method["records"])
     qc = json.loads((out.parent / f"oracle-top39-qc-{DATE}.json").read_text(encoding="utf-8"))
     assert qc["qcPass"] and qc["informational"]["selfAuditAllPass"]
+
+
+# ───────────────────────────── §17: two probabilities, shrink, green groups ──
+
+
+def _s17_edit(m):
+    m["slips_meta"] = {
+        k: {"max_legs": 6 if k == "BANKERS" else 39, "optional_long_shot": k in ("ACCA39", "FULL"), "book_by_default": k not in ("ACCA39", "FULL")}
+        for k in m["slips"]
+    }
+    m["shrink"] = {
+        "R": {"w_used": 0.15, "source": "interim", "n": 0},
+        "A": {"w_used": 0.1, "source": "interim", "n": 0},
+        "G": {"w_used": 0.42, "source": "outcomes", "n": 1800},
+    }
+    for r in m["records"]:
+        if r.get("pick"):
+            r["pick"]["p_vote"] = round(r["pick"]["p"] + 0.03, 4)
+            r["pick"]["w"] = 0.15
+            r["pick"]["shrink_class"] = "R"
+
+
+def _outcome_rows(n_by_groups):
+    rows = []
+    for g, (n, wins) in n_by_groups.items():
+        groups = {f"g{i}": ("green" if i < g else "neutral") for i in range(6)}
+        for i in range(n):
+            rows.append({"outcome": 1 if i < wins else 0, "fair": 0.5, "groups": groups})
+    return rows
+
+
+def _write_outcomes(path, rows):
+    path.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
+def board17(tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("s17")
+    d = _stage(tmp, method_edit=_s17_edit)
+    # 0 groups: 10 rows (too few); 1: 40 rows, 24 wins; 2: 20 rows, 14 wins; 5 (=4+): 25 rows, 20 wins
+    op = d / "outcomes.jsonl"
+    _write_outcomes(op, _outcome_rows({0: (10, 3), 1: (40, 24), 2: (20, 14), 5: (25, 20)}))
+    res, out = _render(tmp, d, ("--outcomes", str(op)))
+    assert res.returncode == 0, res.stdout + res.stderr
+    return {"html": out.read_text(encoding="utf-8"), "dir": d}
+
+
+def test_s17_page_is_ste_clean(board17):
+    _assert_ste_clean(board17["html"])
+
+
+def test_shrink_panel_shows_class_weight_source_and_matches_with_a_plain_gloss(board17):
+    html = board17["html"]
+    tbl = re.search(r'<table id="shrink-table".*?</table>', html, re.S).group(0)
+    body = re.findall(r"<tr>.*?</tr>", tbl, re.S)[1:]
+    rows = [[_text(c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", r, re.S)] for r in body]
+    by = {r[0].split(" ")[0]: r for r in rows}
+    assert by["R"][1:] == ["0.15", "default limit (not learned yet)", "0"]
+    assert by["A"][1:3] == ["0.10", "default limit (not learned yet)"]
+    assert by["G"][1:] == ["0.42", "learned from settled bets", "1800"]
+    text = _text(html)
+    assert "how much ORACLE trusts its own numbers over the price of the bookmaker: 0 means not at all, 1 means fully" in text
+
+
+def test_shrink_panel_is_absent_without_the_key(board):
+    assert 'id="shrink-table"' not in board["html"]
+
+
+def test_card_shows_vote_and_value_probability_and_trust_weight(board17):
+    text = _text(board17["html"])
+    assert "sets the green flags and the rank" in text and "sets the edge, the value test and the slips" in text
+    assert "Trust in our numbers" in text and "0 means the market price, 1 means our own number" in text
+    assert "Veto gap |vote p − fair|" in text
+
+
+def test_card_without_vote_probability_keeps_the_old_label(board):
+    text = _text(board["html"])
+    assert "sets the green flags and the rank" not in text and "Trust in our numbers" not in text
+
+
+def test_green_group_section_reads_the_outcomes_file(board17):
+    html = board17["html"]
+    assert "Hit rate by number of green groups" in _text(html)
+    rows = {}
+    for row in re.findall(r"<tr data-groups=.*?</tr>", html, re.S):
+        cells = [_text(c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)]
+        rows[cells[0]] = cells
+    assert set(rows) == {"0", "1", "2", "3", "4+"}
+    assert rows["0"][1:] == ["10", "too few", "—"]
+    assert rows["1"][1:3] == ["40", "60.0%"] and rows["1"][3] == "+10.0 pts"  # 24/40 - 0.5
+    assert rows["2"][1:3] == ["20", "70.0%"]
+    assert rows["3"][1:3] == ["0", "too few"]
+    assert rows["4+"][1:3] == ["25", "80.0%"]
+
+
+def test_green_group_section_without_a_file_says_not_enough_results(tmp_path):
+    d = _stage(tmp_path)
+    res, out = _render(tmp_path, d, ("--outcomes", str(tmp_path / "missing.jsonl")))
+    assert res.returncode == 0, res.stdout + res.stderr
+    html = out.read_text(encoding="utf-8")
+    assert "Hit rate by number of green groups" in _text(html)
+    assert "There are not enough settled results yet" in _text(html)
+    assert "data-groups=" not in html
+
+
+def test_self_audit_exempts_goal_markets_from_the_per_type_cap():
+    # [§17.3] caps.goal_markets_uncapped: 3 x 14 legs of one goal market type are fine ...
+    def build(contract):
+        method = _load(f"method_{DATE}.json")
+        for r in method["records"]:
+            for c in [r.get("pick"), *(r.get("candidates") or [])]:
+                if c:
+                    c["contract_market_type"], c["cap_type"] = contract, "one-type"
+        method["slips"]["FULL"] = method["slips"]["FULL"] * 3
+        return _model(method)
+
+    assert "cap_per_type" not in _fail_ids(build("over25"))
+    assert "cap_per_type" not in _fail_ids(build("gb_match_3_5"))
+    # ... but the same count of any other market type still fails
+    assert "cap_per_type" in _fail_ids(build("dnb_home"))
+    assert rd.is_goal_market({"contract_market_type": "bh_under15_no"})
+    assert not rd.is_goal_market({"contract_market_type": "under25"})
