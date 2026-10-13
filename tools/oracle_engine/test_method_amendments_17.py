@@ -51,7 +51,7 @@ def ref_run():
 
 
 def test_method_version_and_params():
-    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-12.4"     # §17 kept under §18/§19/§20
+    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-13.1"     # §17 kept under WP1
     assert SH["classes"] == ["R", "G", "H", "C", "A"]
     assert (SH["w_cap_default"], SH["w_cap_ah"]) == (0.15, 0.1)
     ref = METHOD_PARAMS["reference_profile"]

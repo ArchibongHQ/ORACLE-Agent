@@ -27,6 +27,8 @@ from typing import Any
 import numpy as np
 
 from .directive import METHOD_PARAMS
+from .ratings import adjust_rates as _ratings_adjust
+from .ratings import is_enabled as _ratings_enabled
 from .xg_source import is_proxy_xg_side
 
 _FAM = METHOD_PARAMS["families"]
@@ -160,8 +162,21 @@ def league_mu(events: list[dict], group: str) -> tuple[dict, float, dict]:
     return mus, gmu, {key: len(v) for key, v in lg.items()}
 
 
+def _rated(ah, dh, aa, da, ev: dict, ratings: dict | None):
+    """Opponent-ratings tilt (proposal ``docs/method/RATINGS_PROPOSAL.md`` §5).
+
+    Identity — the SAME floats back, not a multiply by 1.0 — unless a store
+    was passed AND the contract flag is on AND the store clears ``min_n``.
+    With the flag off (the contract default) this is a no-op, so the legacy
+    path below is byte-identical with or without a store argument.
+    """
+    if ratings is None or not _ratings_enabled():
+        return ah, dh, aa, da
+    return _ratings_adjust(ah, dh, aa, da, ev.get("home"), ev.get("away"), ratings)
+
+
 # ── families (spec §3.3-§3.8) ────────────────────────────────────────────────
-def fam_season(ev: dict, mu) -> dict | None:
+def fam_season(ev: dict, mu, ratings: dict | None = None) -> dict | None:
     st = stats_of(ev).get("standings") or {}
     h, a = st.get("home") or {}, st.get("away") or {}
     nh, na = num(h.get("played")) or 0, num(a.get("played")) or 0
@@ -174,6 +189,7 @@ def fam_season(ev: dict, mu) -> dict | None:
     k = _FAM["season_shrink_k"]
     ah, dh = shrink(h["gf"] / nh, nh, mu, k), shrink(h["ga"] / nh, nh, mu, k)
     aa, da = shrink(a["gf"] / na, na, mu, k), shrink(a["ga"] / na, na, mu, k)
+    ah, dh, aa, da = _rated(ah, dh, aa, da, ev, ratings)
     lh, la = lam_mult(ah, dh, aa, da, mu, _FAM["season_hfa"])
     ou = stats_of(ev).get("overunder") or {}
     rates = {}
@@ -193,7 +209,7 @@ def recent_rows(ev: dict, side: str) -> list[dict]:
     return list(rm.get(side) or [])[: _FAM["recent_n"]]
 
 
-def fam_recent(ev: dict, mu) -> dict | None:
+def fam_recent(ev: dict, mu, ratings: dict | None = None) -> dict | None:
     H, A = recent_rows(ev, "home"), recent_rows(ev, "away")
     rmin = _MIN["recent_records_min"]
     if len(H) < rmin or len(A) < rmin:
@@ -207,6 +223,7 @@ def fam_recent(ev: dict, mu) -> dict | None:
     k = _FAM["recent_shrink_k"]
     ah, dh = shrink(wavg(H, "home", "gf"), len(H), mu, k), shrink(wavg(H, "home", "ga"), len(H), mu, k)
     aa, da = shrink(wavg(A, "away", "gf"), len(A), mu, k), shrink(wavg(A, "away", "ga"), len(A), mu, k)
+    ah, dh, aa, da = _rated(ah, dh, aa, da, ev, ratings)
     lh, la = lam_mult(ah, dh, aa, da, mu, _FAM["recent_hfa"])
     return dict(lh=lh, la=la, w=_FAM["recent_weight"], n=min(len(H), len(A)))
 
@@ -324,11 +341,13 @@ def fh_share(ev: dict) -> float:
     return min(hi, max(lo, (_FAM["fh_share_prior"] * w + fh) / (w + ft)))
 
 
-def build_families(ev: dict, mu, now: datetime, h2h_fix: bool = False) -> tuple[dict, dict]:
+def build_families(ev: dict, mu, now: datetime, h2h_fix: bool = False,
+                   ratings: dict | None = None) -> tuple[dict, dict]:
     """``(families, not_applicable_reasons)`` in FAMILY_ORDER (Context is added
-    after calibration by the caller). Lambdas are UNCALIBRATED here."""
-    se = fam_season(ev, mu)
-    fams = {SEASON: se, RECENT: fam_recent(ev, mu), XG: fam_xg(ev, mu), H2H: fam_h2h(ev, mu, now, h2h_fix)}
+    after calibration by the caller). Lambdas are UNCALIBRATED here. ``ratings``
+    is the opponent-ratings store (proposal, default None = legacy exactly)."""
+    se = fam_season(ev, mu, ratings)
+    fams = {SEASON: se, RECENT: fam_recent(ev, mu, ratings), XG: fam_xg(ev, mu), H2H: fam_h2h(ev, mu, now, h2h_fix)}
     fams[TABLE] = fam_table(ev, se)
     reasons = {
         SEASON: f"played < {_MIN['season_games_min']} or standings missing",

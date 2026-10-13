@@ -168,19 +168,19 @@ def test_ah_sign_proof_holds_on_whole_sidecar(sidecar, P):
 
 def test_slip_type_cap_and_limits(five_output, sidecar, P_w1_five, five_derived):
     slate = copy.deepcopy(five_output)
-    # the most frequent cap type among the normative picks (2nd Half DC before 2026-10-11.1, AH after)
-    cts = {r["eventId"]: r["pick"]["cap_type"] for r in slate["records"] if r.get("pick")}
-    top = max(set(cts.values()), key=lambda t: sum(1 for v in cts.values() if v == t))
-    shdc = [p["eventId"] for p in slate["picks"] if cts[p["eventId"]] == top]
-    assert len(shdc) > P_w1_five["caps"]["max_same_market_per_slip"]
     strong = [p["eventId"] for p in slate["picks"] if p["tier"] == "STRONG"]
-    slate["slips"] = {"ACCA39": shdc, "BANKERS": strong[: P_w1_five["slips"]["bankers"]["max_legs"] + 1]}
+    slate["slips"] = {"ACCA39": strong,
+                      "BANKERS": strong[: P_w1_five["slips"]["bankers"]["max_legs"] + 1]}
     v = _v(slate, sidecar, P_w1_five, five_derived, profile="normative")
-    cap13 = _verdict(v, shdc[P_w1_five["caps"]["max_same_market_per_slip"]])[0]
-    assert cap13["verdict"] == "DROP" and any(r.startswith("SLIP_TYPE_CAP(ACCA39") for r in cap13["reasons"])
     over = _verdict(v, strong[P_w1_five["slips"]["bankers"]["max_legs"]])[0]
     assert any(r.startswith("SLIP_OVER_LIMIT(BANKERS") for r in over["reasons"])
-    assert _verdict(v, shdc[0])[0]["verdict"] == "PASS"
+    # the per-type cap: 13 Double Chance legs (a capped, non-goal type) trim the 13th.
+    # (Frozen five-slips no longer guarantee 13 same-type legs under WP1 banker pools.)
+    from tools.oracle_verify.data import resolve_profile
+    prof = resolve_profile(P_w1_five, "normative")
+    picks = {f"g{i}": {"cat": "Double Chance", "side": "Home or Draw"} for i in range(13)}
+    out = checks.slip_checks({"ACCA39": [f"g{i}" for i in range(13)]}, picks, P_w1_five, prof)
+    assert out == {"g12": ["SLIP_TYPE_CAP(ACCA39: Double Chance| > 12)"]}
 
 
 def test_bound_market(norm_w1_output, sidecar, P_w1, norm_w1_derived):

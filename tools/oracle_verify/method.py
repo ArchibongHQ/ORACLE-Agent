@@ -31,7 +31,16 @@ DC_PARTS = {"Home or Draw": ("Home", "Draw"), "Home or Away": ("Home", "Away"), 
 DC_BOOK = {"Double Chance": "1X2", "2nd Half - Double Chance": "2nd Half - 1X2"}
 # §16.4 recalibration class "H" (half-time / 2nd-half markets): every universe row
 # whose settlement reads a half grid (§4.3: Win Either Half, Both Halves Under, 2nd Half 1X2 / DC).
-HALF_ROW_IDS = frozenset({"weh_h", "weh_a", "bhu15_no", "sh_d", "shdc_12", "shdc_1x", "shdc_x2"})
+# WP1 (2026-10-13.1): 1st Half Over 0.5 (`fh_o05`, §4.8 row 33) reads the F grid too.
+HALF_ROW_IDS = frozenset({"weh_h", "weh_a", "bhu15_no", "sh_d", "shdc_12", "shdc_1x", "shdc_x2", "fh_o05"})
+
+#: WP1 (2026-10-13.1, spec §8.1): single picks that MUST NOT ship. The normative universe
+#: no longer carries these rows (reference keeps them for W9); they stay eligible inside
+#: slips that list them (INSURANCE).
+BANNED_SINGLE_IDS = frozenset({"x12_d", "sh_d"})
+#: The same ban matched on the display label (the normative universe has no rows to match,
+#: so safety matches labels, not row ids).
+BANNED_SINGLE_LABELS = frozenset({("1X2", "Draw"), ("2nd Half - 1X2", "Draw")})
 
 CENSUS_KEYS = ("BETTING_CLOSED", "INSUFFICIENT_DATA", "STRONG", "SUPPORTED", "NO_BET")
 
@@ -76,6 +85,11 @@ def _ou_over(L):
 
 def _ou_under(L):
     return lambda g: gr.total_under(g["G"], L)
+
+
+def _fh_over05(g):
+    """WP1 §4.8 row 33: 1st Half Over 0.5 off the first-half grid (Q = 0: an x.5 line never pushes)."""
+    return 1 - gr.le_total(g["F"], 0), 0.0
 
 
 def _lspec(L):
@@ -130,19 +144,44 @@ def base_rows(extra: bool) -> list:
     ]
     for team, nm, pre in (("home", "Home O/U", "tth"), ("away", "Away O/U", "tta")):
         for L in (1.5, 2.5, 3.5):
+            # WP1 team-total Goal Bounds alts (the existing bands, which are open-ended:
+            # `2-3+` = 2 or more = Over 1.5, `3+` = 3 or more = Over 2.5; §5.5 better-price rule).
+            gb = None
+            if L == 1.5:
+                gb = (f"Goal Bounds - {'Home' if team == 'home' else 'Away'}", "", "2-3+", "0-1")
+            elif L == 2.5:
+                gb = (f"Goal Bounds - {'Home' if team == 'home' else 'Away'}", "", "3+", "0-2")
             rows.append(_row(f"{pre}_o{str(L).replace('.', '')}", nm, f"Over {L:g}", "G",
-                             _two(nm, _lspec(L), f"Over {L:g}", f"Under {L:g}"),
+                             _two(nm, _lspec(L), f"Over {L:g}", f"Under {L:g}", gb),
                              (lambda t, l: lambda g: gr.team_over(g["G"], t, l))(team, L)))
     for team, nm, pre, gbn in (("home", "Home O/U", "tth", "Goal Bounds - Home"), ("away", "Away O/U", "tta", "Goal Bounds - Away")):
         rows.append(_row(f"{pre}_o05", nm, "Over 0.5", "G", _two(nm, "total=0.5", "Over 0.5", "Under 0.5", (gbn, "", "1-3+", "0")),
                          (lambda t: lambda g: gr.team_over(g["G"], t, 0.5))(team)))
+    # WP1 (2026-10-13.1, §4.8 rows 32–35, normative only): 1st Half Over 0.5 (class H via
+    # HALF_ROW_IDS), Total Over 0.5 (+ Goal Bounds `1-5+` alt), Under 3.5 / Under 4.5
+    # (shippable, §8.1). Order matches the engine's canonical order (fh first); it is the
+    # within-fixture tie-break, so the order itself is part of the contract. Row 32 is
+    # `total_over05_row()` so the slip-only extension prices the identical row.
+    # Draws ship no single picks (§8.1): x12_d / sh_d are not normative universe rows
+    # (reference keeps them for W9); they stay eligible inside slips that list them.
+    rows.append(_row("fh_o05", "1st Half - Over/Under", "Over 0.5", "G",
+                     _two("1st Half - Over/Under", "total=0.5", "Over 0.5", "Under 0.5"), _fh_over05))
+    rows.append(total_over05_row())
+    rows.append(_row("ou_u35", "Over/Under", "Under 3.5", "G",
+                     _two("Over/Under", "total=3.5", "Under 3.5", "Over 3.5"), _ou_under(3.5),
+                     rate=(3.5, "under")))
+    rows.append(_row("ou_u45", "Over/Under", "Under 4.5", "G",
+                     _two("Over/Under", "total=4.5", "Under 4.5", "Over 4.5"), _ou_under(4.5),
+                     rate=(4.5, "under")))
+    rows = [r for r in rows if r["id"] not in BANNED_SINGLE_IDS]
     return rows
 
 
 # §19.5 goal-rich Over floor markets are read from params ``gates.goalrich_over_markets`` (names such as
-# ou_o1.5, total_o0.5, tth_o0.5, tta_o0.5), never hard-coded; this table is only the verifier's own spelling
+# ou_o1.5, total_o0.5, tth_o0.5, tta_o0.5, ou_o0.5, fh_o0.5), never hard-coded; this table is only the verifier's own spelling
 # of a params name as a market id.
-_GR_NAME_TO_ID = {"ou_o1.5": "ou_o15", "total_o0.5": "ou_o05", "tth_o0.5": "tth_o05", "tta_o0.5": "tta_o05"}
+_GR_NAME_TO_ID = {"ou_o1.5": "ou_o15", "total_o0.5": "ou_o05", "tth_o0.5": "tth_o05", "tta_o0.5": "tta_o05",
+                  "ou_o0.5": "ou_o05", "fh_o0.5": "fh_o05"}
 
 
 def goalrich_over_ids(P) -> tuple:
@@ -160,27 +199,33 @@ GOALRICH_OVER_IDS = goalrich_over_ids(load_params())
 
 
 def total_over05_row():
-    return _row("ou_o05", "Over/Under", "Over 0.5", "G", _two("Over/Under", "total=0.5", "Over 0.5", "Under 0.5"),
+    """WP1 §4.8 row 32: Total Over 0.5 (+ `Goal Bounds` `1-5+` alt price). The same row
+    object serves the main universe and the slip-only extension (one definition)."""
+    return _row("ou_o05", "Over/Under", "Over 0.5", "G",
+                _two("Over/Under", "total=0.5", "Over 0.5", "Under 0.5", ("Goal Bounds", "", "1-5+", "0")),
                 _ou_over(0.5))
 
 
 def extension_rows() -> list:
-    """§18.1 / §18.2 slips 3 and 10: rows scored with the low odds floor (slips10.low_odds_floor ≤ o <
-    gates.odds_min). Not part of the single-pick universe; Total Over 0.5 exists only here."""
+    """§18.1 / §18.2 slips 3, 10 and 11 (DC12): rows scored with the low odds floor (slips10.low_odds_floor ≤ o <
+    gates.odds_min) for the slip pool. (Total Over 0.5 is also WP1 row 32 of the single-pick
+    universe; the same row object is re-scored here below gates.odds_min. DC12 joins the
+    extension so sub-1.25 Home-or-Away legs reach the verifier's DC12 slip.)"""
     from .slips18 import EXTENSION_IDS
     rows = {r["id"]: r for r in base_rows(True)}
-    rows["ou_o05"] = total_over05_row()
     return [rows[i] for i in EXTENSION_IDS]
 
 
 def restricted_rows() -> list:
     rows = []
-    for L in (1.5, 2.0, 2.5, 3.0, 3.5):
-        rate = (L, "under") if L in (1.5, 2.5, 3.5) else None
+    # WP1 (2026-10-13.1, §8.1): Under 3.5 / Under 4.5 sides are shippable (§4.8 rows 34–35),
+    # so the restricted Under rows stop at 3.0 (Over/Under) and 2.5 (team totals).
+    for L in (1.5, 2.0, 2.5, 3.0):
+        rate = (L, "under") if L in (1.5, 2.5) else None
         rows.append(_row(f"r_ou_u{L:g}", "Over/Under", f"Under {L:g}", "G",
                          _two("Over/Under", _lspec(L), f"Under {L:g}", f"Over {L:g}"), _ou_under(L), rate=rate, restricted=True))
     for team, nm in (("home", "Home O/U"), ("away", "Away O/U")):
-        for L in (0.5, 1.5, 2.5, 3.5):
+        for L in (0.5, 1.5, 2.5):
             rows.append(_row(f"r_{team}_u{L:g}", nm, f"Under {L:g}", "G",
                              _two(nm, _lspec(L), f"Under {L:g}", f"Over {L:g}"),
                              (lambda t, l: lambda g: gr.team_under(g["G"], t, l))(team, L), restricted=True))
@@ -223,6 +268,21 @@ def is_restricted(cat: str, side: str, P: dict) -> bool:
         if re.search(r["category_pattern"], cat, re.IGNORECASE) and re.search(r["side_pattern"], side, re.IGNORECASE):
             return True
     return False
+
+
+#: WP1 (2026-10-13.1, spec §8.1): an `Under 3.5` / `Under 4.5` side is an ordinary shippable
+#: candidate wherever offered (§4.8 rows 34–35). The params Under rule is normative for
+#: Under ≤ 3.0 only, so these two sides are carved out of every restriction test here
+#: (selection, safety, slip structure). Forward-compatible: if the params pattern is ever
+#: narrowed to match the spec text exactly, this carve-out is a no-op.
+WP1_SHIPPABLE_UNDER_SIDES = frozenset({"Under 3.5", "Under 4.5"})
+
+
+def is_restricted_wp1(cat: str, side: str, P: dict) -> bool:
+    """§8.1 restriction honouring the WP1 Under narrowing (see ``WP1_SHIPPABLE_UNDER_SIDES``)."""
+    if (side or "") in WP1_SHIPPABLE_UNDER_SIDES:
+        return False
+    return is_restricted(cat, side, P)
 
 
 def cap_type(row_or_cand: dict) -> str:
@@ -788,6 +848,46 @@ def shrink_value(p_raw, fair, w, P):
     return sigmoid(lf + w * (logit(_clip(p_raw, lo, hi)) - lf))
 
 
+def single_window(r, row, P, lo_gr, gro):
+    """WP1 single-pool split for the main candidate loop (mirrors the engine's ``_single``).
+
+    Returns the ``(lo, hi, inclusive)`` odds window scoring the row into ``r["cands"]``,
+    or ``None`` when the row is slip-pool-only (Total / 1st Half Over 0.5 outside the
+    goal-rich low floor: scored with the low odds floor below, never for single picks)."""
+    if row["id"] in ("ou_o05", "fh_o05") and not (r.get("goal_rich") and row["id"] in gro):
+        return None
+    if r.get("goal_rich") and row["id"] in gro:
+        return (lo_gr, P["gates"]["odds_max"], True)
+    return (P["gates"]["odds_min"], P["gates"]["odds_max"], True)
+
+
+def ah_ladder_blocked(ev) -> bool:
+    """WP1 selection mirror of spec §5.4 checks (1) label identity and (3) monotonicity
+    (the DNB anchor is informational): True blocks every AH rung of the fixture.
+    Independent re-derivation (method must not import checks); ladder keys are HOME
+    handicap units, the Away side's own handicap is ``-key``."""
+    ladder = ladder_of(ev)
+    mk = market_index(ev)
+    prev = None
+    for k in ladder_keys(ladder):
+        ks, rung = ladder_lookup(ladder, k)
+        h, a = odds_num(rung.get("home")), odds_num(rung.get("away"))
+        m = mk.get(("Handicap", f"hcp={ks}")) or {}
+
+        def lbl(side, v):
+            if v == 0:
+                return f"{side} (0)"
+            return f"{side} ({v:+.1f})" if (2 * v) % 1 == 0 else f"{side} ({v:+g})"
+
+        if m and (m.get(lbl("Home", k)) != h or m.get(lbl("Away", -k)) != a):
+            return True
+        if h is not None and a is not None:
+            if prev is not None and (h > prev[0] or a < prev[1]):
+                return True
+            prev = (h, a)
+    return False
+
+
 def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) -> dict:
     prof = resolve_profile(P, profile)
     state, state_sha = load_method_state(P, state_path)  # sha always stamped; state read only when the profile uses it
@@ -872,24 +972,24 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) 
         for r in analysed:
             r["dc12"] = dc12_screen(r, P, now_ts, disp, prof["devig"])
 
-    # labels first: §19.2 goal preference and §19.5 odds floor read goal-rich (§9.5 depends on the sidecar only)
+    # labels first: §19.2 goal preference and the goal-rich low floor read goal-rich (§9.5 depends on the sidecar only)
     goal_rich_labels(fx, P, prof)
     from .slips18 import is_goal_over
     gro = set(goalrich_over_ids(P)) if prof.get("odds_floor_goalrich_over") else set()
-    lo_gr = G_.get("odds_min_goalrich_over")
+    # WP1: the goal-rich low floor lives at gates.goalrich_low_floor (1.15).
+    lo_gr = G_.get("goalrich_low_floor", G_.get("odds_min_goalrich_over"))
 
     # §6.5 step 1: score every candidate
     rows_fixed = base_rows(prof["extra_markets"])
     rrows = restricted_rows() if prof["restricted_pivot"] else []
-    xtra = [total_over05_row()] if gro else []  # §19.5 total Over 0.5 (after row 30, before the AH rungs)
     all_cands = []
     for r in analysed:
-        rows = list(rows_fixed) + xtra + ah_rows(r["ladder"], prof, P) + rrows
+        rows = list(rows_fixed) + ah_rows(r["ladder"], prof, P) + rrows
         cands = []
         for order, row in enumerate(rows):
-            win = None
-            if r.get("goal_rich") and row["id"] in gro:
-                win = (lo_gr, G_["odds_max"], True)  # §19.5: floor 1.10, goal-rich fixtures only
+            win = single_window(r, row, P, lo_gr, gro)
+            if win is None:
+                continue  # WP1 slip-pool-only (ou_o05 / fh_o05): scored with the low floor below
             c = score_row(r, row, P, prof, disp, window=win)
             if c is not None:
                 c["order"] = order
@@ -909,6 +1009,12 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) 
                 cands.sort(key=lambda x: x["order"])
         r["cands"] = cands
         all_cands.extend(cands)
+        if ah_ladder_blocked(r["ev"]):
+            # WP1: the fixture's AH ladder fails spec §5.4 (label identity / monotonicity);
+            # every AH rung is blocked from the single pools and the slips (choose + in_pool).
+            for c in cands:
+                if c["cat"] == "Asian Handicap":
+                    c["ah_blocked"] = True
 
     # §6.5 steps 2–4
     by_type: dict = {}
@@ -943,12 +1049,23 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) 
         for r in analysed:
             r["xcands"] = []
             for row in xrows:
-                # below the single-pick floor of this row in this fixture (§19.5 lowers it to 1.10 for
-                # goal-rich Over 1.5 / Over 0.5, which are then ordinary candidates above 1.10)
-                top = lo_gr if (r.get("goal_rich") and row["id"] in gro) else G_["odds_min"]
-                c = score_row(r, row, P, prof, disp, window=(P["slips"]["low_odds_floor"], top))
+                # Below the single-pick floor of this row in this fixture. WP1: Total / 1st Half
+                # Over 0.5 live here whenever they are not single-pool (goal-rich: below the 1.15
+                # low floor, which the main loop takes inclusively; otherwise up to the ceiling,
+                # since only the slip gates re-apply there).
+                if row["id"] in ("ou_o05", "fh_o05"):
+                    if r.get("goal_rich") and row["id"] in gro:
+                        window = (P["slips"]["low_odds_floor"], lo_gr)
+                    else:
+                        window = (P["slips"]["low_odds_floor"], G_["odds_max"], True)
+                else:
+                    top = lo_gr if (r.get("goal_rich") and row["id"] in gro) else G_["odds_min"]
+                    window = (P["slips"]["low_odds_floor"], top)
+                c = score_row(r, row, P, prof, disp, window=window)
                 if c is not None:
                     c["low_odds_extension"] = True
+                    if c["market_id"] == "dc_12" and r.get("dc12") is not None:
+                        c["dc12_screen"] = r["dc12"]
                     if prof.get("km_lowest_odds"):
                         c["km19"] = True
                         c["gp"] = 1 if (r.get("goal_rich") and is_goal_over(c)) else 0
@@ -1212,7 +1329,7 @@ def score_row(r, row, P, prof=None, disp=frozenset(), window=None):
         num_ += w * per[n]
         qn += w * pushes[n]
         den += w
-    restricted = row["restricted"] or is_restricted(row["cat"], row["side"], P)
+    restricted = (row["restricted"] or is_restricted_wp1(row["cat"], row["side"], P))
     c = {"market_id": row["id"], "cat": row["cat"], "side": row["side"], "type_key": row["cat"] + " " + row["side"],
          "cls": row["cls"], "restricted": restricted, "odds": o, "fair": fair, "fair_method": method,
          "fair_prop": fair_prop, "book_as": book, "p_raw": num_ / den, "push": qn / den,
@@ -1385,38 +1502,90 @@ def finish_candidate(c, P, prof=None, recal=None, bent=None, shr=None):
     c["why_rejected"] = why
 
 
+def wp1_applies(prof) -> bool:
+    """WP1 normative behaviour (draw ban, banker pools, AH tripwire, single-pool split).
+    The reference profile keeps the 2026-10-09 behaviour so the W9 reproduction stays exact."""
+    return (prof or {}).get("name", "normative") != "reference"
+
+
+def _is_draw_cand(c) -> bool:
+    """A Draw fallback the WP1 pivot pool must skip (mirrors the engine's belt-and-braces)."""
+    return c.get("market_id") in BANNED_SINGLE_IDS or (
+        c.get("cat") == "1X2" and c.get("side") == "Draw")
+
+
+def selection_pool(r, P, prof):
+    """``(pool, dropped_ah)`` for single-pick selection: WP1 normative pools hold only
+    banker-eligible candidates, with AH underdogs failing the tripwire dropped (recorded
+    for the closest-candidate note); the reference profile returns every selectable,
+    unblocked candidate."""
+    C = [c for c in r["cands"] if c["selectable"] and not c.get("ah_blocked")]
+    if not wp1_applies(prof):
+        return list(C), set()
+    lab = {"goal_rich": bool(r.get("goal_rich"))}
+    sib = {c["market_id"]: c["fair"] for c in C if c["market_id"] in ("dc_1x", "dc_x2")}
+    dropped, pool = set(), []
+    for c in C:
+        if c["cat"] == "Asian Handicap":
+            home = c["market_id"].startswith("ah_home_")
+            if not ah_tripwire_passes(c, sib.get("dc_1x" if home else "dc_x2"), P):
+                dropped.add(c["type_key"])
+                continue
+        if banker_eligible(lab, c, P):
+            pool.append(c)
+    return pool, dropped
+
+
 def select_fixture(r, P, prof):
-    C = [c for c in r["cands"] if c["selectable"]]
-    CS = [c for c in C if c["strong"]]
-    CP = [c for c in C if c["supported"]]
+    C = [c for c in r["cands"] if c["selectable"] and not c.get("ah_blocked")]
+    norm = wp1_applies(prof)
+    pool, dropped_ah = selection_pool(r, P, prof)
+    CS = [c for c in pool if c["strong"]]
+    CP = [c for c in pool if c["supported"]]
     r["pick"] = None
     r["no_bet"] = None
-    pool, tier = (CS, "STRONG") if CS else (CP, "SUPPORTED")
+    pool_t, tier = (CS, "STRONG") if CS else (CP, "SUPPORTED")
     pick = None
     pivot = None
-    if pool:
-        top = best_km(pool)
+    if pool_t:
+        top = best_km(pool_t)
         if not top["restricted"]:
             pick = top
         else:
+            def plain(cs):
+                ps = [c for c in cs if c["cat"] != "Asian Handicap" and not c["restricted"]]
+                if norm:
+                    ps = [c for c in ps if not _is_draw_cand(c)]
+                return ps
+
             steps = [
                 ("a", [c for c in CS if c["cat"] == "Asian Handicap"], "STRONG"),
-                ("b", [c for c in CS if not c["restricted"] and c["cat"] != "Asian Handicap"], "STRONG"),
+                ("b", plain(CS), "STRONG"),
                 ("c", [c for c in CP if c["cat"] == "Asian Handicap"], "SUPPORTED"),
-                ("d", [c for c in CP if not c["restricted"] and c["cat"] != "Asian Handicap"], "SUPPORTED"),
+                ("d", plain(CP), "SUPPORTED"),
             ]
             for step, cs, t in steps:
                 if cs:
-                    pick, tier = best_km(cs), t
+                    # WP1 (normative): AH pivot steps take the lowest-odds rung among the
+                    # max-green rungs, not the K_m best.
+                    pick, tier = (ah_best(cs) if step in ("a", "c") and norm else best_km(cs)), t
                     pivot = {"from_type_key": top["type_key"], "step": step}
                     break
     if pick is not None:
         r["pick"] = dict(pick, tier=tier, pivot=pivot)
         return
     closest = best_km([c for c in C if not c["restricted"]])
-    if pool:
+    if norm and closest is not None:
+        # WP1: the closest-candidate record carries the banker sub-gates (and the AH
+        # underdog veto when the closest itself was tripwire-dropped).
+        lab = {"goal_rich": bool(r.get("goal_rich"))}
+        why = list(closest["why_rejected"]) + banker_reasons(closest, lab, P)
+        if closest["type_key"] in dropped_ah:
+            why = why + ["AH_UNDERDOG_VETO"]
+        closest = dict(closest, why_rejected=why)
+    if pool_t:
         reason = "RESTRICTED_NO_PIVOT"
-    elif closest is not None and len(closest["why_rejected"]) == 1 and closest["why_rejected"][0].startswith("VETO"):
+    elif closest is not None and closest["why_rejected"] == [f"VETO(|edge|>{P['gates']['veto_abs_gap']:.2f})"]:
         reason = "DATA_DISAGREEMENT"
     else:
         reason = "NO_MARKET_PASSES"
@@ -1503,7 +1672,11 @@ GOAL_TOTAL_CATS = ("Over/Under", "Home O/U", "Away O/U")
 
 def is_goal_market(cat, side, market_id=None, book_name=None) -> bool:
     """§17.3 goal markets exempt from the per-type cap: Over/Under Over lines, team-total
-    Overs, Goal Bounds, Both Halves Under 1.5 – No. ("Home/Away or Over" and corners are not.)"""
+    Overs, Goal Bounds, Both Halves Under 1.5 – No. ("Home/Away or Over" and corners are not.)
+
+    WP1 note: BHU legs stay goal markets here (as in the engine); the BHU15_NO slip itself
+    always counts the per-type cap (see `slips18.cap_exempt`, mirroring the engine's
+    `type_cap_exempt`)."""
     if cat in GOAL_TOTAL_CATS and str(side or "").startswith("Over"):
         return True
     if market_id == "bhu15_no" or (cat == "Both Halves Under 1.5" and side == "No"):
@@ -1528,6 +1701,99 @@ def cap_walk(entries, limit, caps_on, cap_max, exempt=False):
         counts[ct] = counts.get(ct, 0) + 1
         out.append((r, c))
     return out
+
+
+#: WP1 single-pick banker gate (normative; the reference profile bypasses it):
+#: 1.25–1.65, or 1.15–1.25 iff goal-rich for the named low goal markets.
+#: Re-derived independently; the set equals `gates.goalrich_over_markets`.
+BANKER_LOW_IDS = frozenset(("ou_o15", "tth_o05", "tta_o05", "ou_o05", "fh_o05"))
+
+
+def _banker_window(P) -> tuple:
+    """``(odds_min, odds_max, p_min)`` from the params, WP1 defaults."""
+    G_ = P["gates"]
+    return (G_.get("banker_odds_min", 1.25), G_.get("banker_odds_max", 1.65),
+            G_.get("banker_p_min", 0.80))
+
+
+def _banker_low_floor(P) -> float:
+    G_ = P["gates"]
+    return G_.get("goalrich_low_floor", G_.get("odds_min_goalrich_over", 1.15))
+
+
+def _banker_odds_ok(labels, c, P) -> bool:
+    lo, hi, _ = _banker_window(P)
+    o = c.get("odds")
+    if o is None:
+        return False
+    if lo <= o <= hi:
+        return True
+    return bool((labels or {}).get("goal_rich") and c.get("market_id") in BANKER_LOW_IDS
+                and _banker_low_floor(P) <= o < lo)
+
+
+def banker_eligible(labels, c, P) -> bool:
+    """WP1 banker gate for the single-pick pools (normative), re-derived independently:
+    odds in the banker window (goal-rich low-odds exception above), ``p_vote >=
+    banker_p_min``, vote edge ``g >= edge_min``, ``|edge_vote|`` within the veto gap,
+    0 opposing."""
+    G_ = P["gates"]
+    if not _banker_odds_ok(labels, c, P):
+        return False
+    p_vote = c.get("p_vote", c.get("p"))
+    if p_vote is None or p_vote < _banker_window(P)[2]:
+        return False
+    g = c.get("edge_vote", c.get("edge"))
+    if g is None or g < G_["edge_min"]:
+        return False
+    if abs(c.get("edge_vote", g)) > G_["veto_abs_gap"]:
+        return False
+    vo = c.get("vo")
+    if vo is None:
+        vo = len(c.get("opposing") or [])
+    return vo == 0
+
+
+def banker_reasons(c, labels, P) -> list:
+    """Failing WP1 banker sub-gates (veto / opposing keep their VETO / OPPOSING entries).
+    Shapes that were never scored (no odds or vote fields) predate the gate and report nothing."""
+    if c.get("odds") is None or c.get("p_vote") is None or c.get("edge_vote") is None:
+        return []
+    out = []
+    if not _banker_odds_ok(labels, c, P):
+        out.append("BANKER_ODDS")
+    p_min = _banker_window(P)[2]
+    p_vote = c.get("p_vote", c.get("p"))
+    if p_vote is None or p_vote < p_min:
+        out.append("BANKER_P")
+    g = c.get("edge_vote", c.get("edge"))
+    if g is None or g < P["gates"]["edge_min"]:
+        out.append("BANKER_EDGE")
+    return out
+
+
+def ah_tripwire_passes(c, sib_fair, P) -> bool:
+    """WP1 AH underdog tripwire, re-derived independently: an AH rung priced below 50%
+    stands only when it is all-green with ``edge_vote >= 0.05``, SeasonTable green, and
+    within 3pts of the covering Double Chance fair (else it is dropped from the pools).
+    Favourites, and shapes without vote/group fields (unevaluable), pass through."""
+    if c.get("fair") is None or c["fair"] >= 0.50:
+        return True
+    if c.get("groups") is None or c.get("p_vote") is None or c.get("edge_vote") is None:
+        return True
+    return (c.get("vg") == c.get("va") and (c.get("va") or 0) > 0 and c["edge_vote"] >= 0.05
+            and "SeasonTable" in (c.get("green_groups") or [])
+            and sib_fair is not None and abs(c["fair"] - sib_fair) <= 0.03)
+
+
+def ah_best(cs):
+    """WP1: the lowest-odds rung among the max-green AH rungs (canonical order breaks
+    further ties). Stated explicitly for the pivot steps (normative)."""
+    ahs = [c for c in cs if c.get("cat") == "Asian Handicap"]
+    if not ahs:
+        return None
+    m = max(c["vg"] for c in ahs)
+    return best_km([c for c in ahs if c["vg"] == m])
 
 
 def build_slips(analysed, ranked, P, prof):

@@ -1453,21 +1453,48 @@ def _load_injuries_table() -> dict[tuple[str, str], dict]:
     """Load injuries.json (tools/fetch_live_injuries.py), keyed by
     (normalise(home), normalise(away)) -> {"home": [...], "away": [...],
     "home_count": int, "away_count": int}. Missing/corrupt file or an empty
-    injuries list -> empty dict, never fatal."""
+    injuries list -> empty dict, never fatal.
+
+    [2026-10-12] Unknown-side preservation: tools/fetch_injuries_aimode.py
+    writes a side the answer said nothing about as count null / injuries null
+    with home_status/away_status "unknown" (see build_entries there). Such a
+    side is kept as None count / None players plus its status, never coerced
+    to 0 / [] — "the answer did not say" must not read as "confirmed no
+    injuries". A legacy entry without *_status keys (API-Football) keeps the
+    old `or []` / `or 0` defaults exactly, so golden-era stores replay
+    byte-identical."""
     try:
         data = json.loads(_INJURIES_PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     table: dict[tuple[str, str], dict] = {}
     for entry in data.get("injuries") or []:
+        if not isinstance(entry, dict):
+            continue
         home, away = entry.get("home"), entry.get("away")
         if not home or not away:
             continue
+        home_status = entry.get("home_status")
+        away_status = entry.get("away_status")
+        if home_status == "unknown":
+            home_players: Optional[list] = None
+            home_count: Optional[int] = None
+        else:
+            home_players = entry.get("home_injuries") or []
+            home_count = entry.get("home_count") or 0
+        if away_status == "unknown":
+            away_players: Optional[list] = None
+            away_count: Optional[int] = None
+        else:
+            away_players = entry.get("away_injuries") or []
+            away_count = entry.get("away_count") or 0
         table[(normalise(home), normalise(away))] = {
-            "home": entry.get("home_injuries") or [],
-            "away": entry.get("away_injuries") or [],
-            "home_count": entry.get("home_count") or 0,
-            "away_count": entry.get("away_count") or 0,
+            "home": home_players,
+            "away": away_players,
+            "home_count": home_count,
+            "away_count": away_count,
+            "home_status": home_status,
+            "away_status": away_status,
         }
     return table
 
@@ -1480,13 +1507,27 @@ def _injuries_for(
     None when no entry exists for this fixture (the common case whenever
     tools/fetch_live_injuries.py hasn't been run today, or API-Football had
     nothing for this fixture) — the caller degrades to no liveInjuries
-    block, never a crash."""
+    block, never a crash.
+
+    [2026-10-12] A side the store marks "unknown" is emitted as None, never
+    {"count": 0}: a null count coerced to 0 would read as "confirmed no
+    injuries" downstream. A confirmed zero (count 0, any other status) still
+    emits {"count": 0, "players": [...]} exactly as before."""
     entry = table.get((normalise(home), normalise(away)))
     if not entry:
         return None
+
+    def _side(side: str, count_key: str) -> Optional[dict]:
+        if entry.get(f"{side}_status") == "unknown":
+            return None
+        count = entry.get(count_key)
+        if count is None:
+            return None
+        return {"count": count, "players": entry.get(side)}
+
     return {
-        "home": {"count": entry["home_count"], "players": entry["home"]},
-        "away": {"count": entry["away_count"], "players": entry["away"]},
+        "home": _side("home", "home_count"),
+        "away": _side("away", "away_count"),
     }
 
 

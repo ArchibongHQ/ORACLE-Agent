@@ -2,7 +2,8 @@
  *  ELEVEN (ELITE, GOALS_RICH, OVER15, AH, INSURANCE, MORNING, EVENING, LONGSHOTS,
  *  RANDOM, GOALS_FAV, DC12), all booked by default, each at most 39 legs. A TWELFTH,
  *  CORNERS ("Corners Only": Over sides of home / away / total corners), joins them;
- *  the constant names keep "ELEVEN" so no import changes. The five
+ *  [WP1] a THIRTEENTH, BHU15_NO (Both Halves Under 1.5 - No, its own slip), joins
+ *  them; the constant names keep "ELEVEN" so no import changes. The five
  *  of the older text below (BANKERS, GOALS, GOALRICH, ACCA39, FULL) stay supported
  *  for the reference/legacy profile: a method file is read as eleven-slip when it
  *  carries any of the eleven keys (`slips` or `slips_meta`), else as legacy.
@@ -392,7 +393,9 @@ export function buildSlipTicketPicks(
 
 /** [§18.2] The delivered booking codes of METHOD_VERSION 2026-10-12.2 (the eleven
  *  of §18 plus CORNERS), in delivery order. Keys are the exact strings of
- *  `method_<date>.json` `slips`. An older slate without CORNERS reads as empty. */
+ *  `method_<date>.json` `slips`. An older slate without CORNERS reads as empty.
+ *  [WP1] BHU15_NO (Both Halves Under 1.5 - No) is the thirteenth code: its own
+ *  slip, booked by default, at most 39 legs. */
 export const SLIP_KINDS_ELEVEN = [
   "ELITE",
   "GOALS_RICH",
@@ -406,6 +409,7 @@ export const SLIP_KINDS_ELEVEN = [
   "GOALS_FAV",
   "DC12",
   "CORNERS",
+  "BHU15_NO",
 ] as const;
 /** The FIVE codes of the reference/legacy profile (spec §10, D19). */
 export const SLIP_KINDS_LEGACY = ["BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL"] as const;
@@ -444,6 +448,7 @@ export const SLIP_NAMES: Readonly<Record<BookingCodeKind, string>> = {
   GOALS_FAV: "Goals favourites, odds under 1.20",
   DC12: "Double Chance Home or Away",
   CORNERS: "Corners Only",
+  BHU15_NO: "Both Halves Under 1.5 No",
   BANKERS: "Shortest-priced, all sources agree",
   GOALS: "Goals",
   GOALRICH: "Goal-rich",
@@ -487,6 +492,7 @@ export const SLIP_MAX_LEGS: Readonly<Record<BookingCodeKind, number | null>> = {
   GOALS_FAV: BOOKING_CODE_MAX_LEGS,
   DC12: BOOKING_CODE_MAX_LEGS,
   CORNERS: BOOKING_CODE_MAX_LEGS,
+  BHU15_NO: BOOKING_CODE_MAX_LEGS, // [WP1] thirteenth code: the same 39-leg ceiling
   BANKERS: 6, // slips.bankers.max_legs
   GOALS: BOOKING_CODE_MAX_LEGS, // slips.goals.max_legs = 39 (§17.3, owner 2026-10-12)
   GOALRICH: BOOKING_CODE_MAX_LEGS, // slips.goalrich.max_legs = 39
@@ -513,7 +519,7 @@ export interface SlipRuleConstants {
   longshotsOddsMin: number;
   /** slips.goals_fav.odds_max_exclusive (1.20): GOALS_FAV legs need live odds < this. */
   goalsFavOddsMaxExclusive: number;
-  /** dc12.odds_min_exclusive (1.25): DC12 legs need live odds > this (strictly). */
+  /** dc12.odds_min_exclusive (1.01): DC12 legs need live odds > this (strictly). */
   dc12OddsMinExclusive: number;
   /** gates.odds_max (3.20): LONGSHOTS and DC12 legs need live odds <= this. */
   oddsMax: number;
@@ -537,11 +543,15 @@ const GOALRICH_OVER_TYPES = new Set([
  *  (`caps.goal_markets_uncapped`), every leg of OVER15 / GOALS_FAV (single-market
  *  families by definition), every leg of AH (`slips.ah.uncapped`) and CORNERS (a
  *  single-family slip too), and the full-time Double Chance "Home or Away" (DC12)
- *  in every slip. Only the 39-leg limit applies to them. */
+ *  in every slip. Only the 39-leg limit applies to them.
+ *  [WP1] The BHU15_NO slip always counts the cap (same rule as the engine's
+ *  `type_cap_exempt`): its legs count toward the 12-per-type cap whatever market
+ *  they are. */
 export function isTypeCapExempt(
   kind: BookingCodeKind,
   leg: Pick<SlipLeg, "marketType" | "marketId">
 ): boolean {
+  if (kind === "BHU15_NO") return false;
   return (
     isGoalMarketType(leg.marketType) ||
     (isElevenKind(kind) &&
@@ -557,7 +567,7 @@ export function isTypeCapExempt(
 export interface LegBookingRules {
   /** Booking odds floor for THIS leg (replaces `booking.odds_min`); absent = default. */
   oddsFloor?: number;
-  /** True when the floor is strict (live odds must be ABOVE it: DC12 > 1.25). */
+  /** True when the floor is strict (live odds must be ABOVE it: DC12 > 1.01). */
   oddsFloorExclusive?: boolean;
   /** Strict upper bound on the live odds (GOALS_FAV < 1.20); absent = none. */
   oddsCeilExclusive?: number;

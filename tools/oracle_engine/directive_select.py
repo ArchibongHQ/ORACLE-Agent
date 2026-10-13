@@ -94,9 +94,13 @@ CONTRACT_TYPE = {
     "tth_o25": "team_home_over25", "tth_o35": "team_home_over35",
     "tta_o25": "team_away_over25", "tta_o35": "team_away_over35",
     "cor75": "corners_over_7_5", "ou_o05": "over05",
+    "fh_o05": "fh_over05", "ou_u35": "under35", "ou_u45": "under45",
 }
 _GB_TYPE = {("Goal Bounds", "3-5+"): "gb_match_3_5", ("Goal Bounds", "2-5+"): "gb_match_2_5",
-            ("Goal Bounds - Home", "1-3+"): "gb_home_1_3", ("Goal Bounds - Away", "1-3+"): "gb_away_1_3"}
+            ("Goal Bounds", "1-5+"): "gb_match_1_5",
+            ("Goal Bounds - Home", "1-3+"): "gb_home_1_3", ("Goal Bounds - Away", "1-3+"): "gb_away_1_3",
+            ("Goal Bounds - Home", "2-3+"): "gb_home_2_3", ("Goal Bounds - Away", "2-3+"): "gb_away_2_3",
+            ("Goal Bounds - Home", "3+"): "gb_home_3", ("Goal Bounds - Away", "3+"): "gb_away_3"}
 
 
 # ── small helpers ────────────────────────────────────────────────────────────
@@ -352,9 +356,10 @@ def best_of(cands: list[dict]) -> dict | None:
     return max(cands, key=k_m) if cands else None
 
 
-def why_rejected(c: dict) -> list[str]:
-    """Every failing check, fixed order (§8.3, then the §16.6 ``EV_NEGATIVE``);
-    first entry = headline."""
+def why_rejected(c: dict, labels: dict | None = None, banker: bool = True) -> list[str]:
+    """Every failing check, fixed order (§8.3, then the §16.6 ``EV_NEGATIVE``,
+    then the WP1 ``BANKER_*`` gates); first entry = headline. The reference
+    profile passes ``banker=False`` (no banker gate there)."""
     out = []
     g, a, o, _ = counts(c)
     if o:
@@ -370,7 +375,122 @@ def why_rejected(c: dict) -> list[str]:
         out.append(f"P(<{_G['p_min']:.2f})")
     if not gf["ev"]:
         out.append("EV_NEGATIVE")
+    if banker:
+        out += banker_reasons(c, labels)
     return out
+
+
+#: WP1 single-pick banker gate (normative; the reference profile bypasses it):
+#: 1.25-1.65, or 1.15-1.25 iff goal-rich for the named low goal markets.
+BANKER_LOW_IDS = frozenset(("ou_o15", "tth_o05", "tta_o05", "ou_o05", "fh_o05"))
+
+
+def _banker_window() -> tuple[float, float, float]:
+    """``(odds_min, odds_max, p_min)`` from the params, WP1 defaults."""
+    return (float(_G.get("banker_odds_min", 1.25)), float(_G.get("banker_odds_max", 1.65)),
+            float(_G.get("banker_p_min", 0.80)))
+
+
+def _banker_low_floor() -> float:
+    return float(_G.get("goalrich_low_floor", _G.get("odds_min_goalrich_over", 1.15)))
+
+
+def _banker_odds_ok(c: dict, labels: dict | None) -> bool:
+    lo, hi, _ = _banker_window()
+    o = c.get("odds")
+    if o is None:
+        return False
+    if lo <= o <= hi:
+        return True
+    return bool((labels or {}).get("goal_rich") and c.get("market_id") in BANKER_LOW_IDS
+                and _banker_low_floor() <= o < lo)
+
+
+def banker_eligible(c: dict, labels: dict | None = None) -> bool:
+    """WP1: odds in the banker window (goal-rich low-odds exception above),
+    ``p_vote >= banker_p_min``, vote edge ``g = p_vote - fair >= edge_min``,
+    ``|edge_vote|`` within the veto gap, 0 opposing."""
+    _, _, p_min = _banker_window()
+    if not _banker_odds_ok(c, labels):
+        return False
+    p_vote = c.get("p_vote", c.get("p"))
+    if p_vote is None or p_vote < p_min:
+        return False
+    g = c.get("edge_vote", c.get("edge"))
+    if g is None or g < _G["edge_min"]:
+        return False
+    if abs(c.get("edge_vote", g)) > _G["veto_abs_gap"]:
+        return False
+    return counts(c)[2] == 0
+
+
+def banker_reasons(c: dict, labels: dict | None = None) -> list[str]:
+    """Failing WP1 banker sub-gates (veto / opposing keep their VETO / OPPOSING
+    entries). Shapes that were never scored (no odds or vote fields) predate the
+    gate and report nothing."""
+    if c.get("odds") is None or c.get("p_vote") is None or c.get("edge_vote") is None:
+        return []
+    out = []
+    if not _banker_odds_ok(c, labels):
+        out.append("BANKER_ODDS")
+    _, _, p_min = _banker_window()
+    p_vote = c.get("p_vote", c.get("p"))
+    if p_vote is None or p_vote < p_min:
+        out.append("BANKER_P")
+    g = c.get("edge_vote", c.get("edge"))
+    if g is None or g < _G["edge_min"]:
+        out.append("BANKER_EDGE")
+    return out
+
+
+def _is_draw(c: dict) -> bool:
+    """A Draw fallback the WP1 plain pivot pool must skip (x12_d / sh_d are
+    already out of the normative universe; this is the belt-and-braces)."""
+    return c.get("market_id") in ("x12_d", "sh_d") or (
+        c.get("cat") == "1X2" and c.get("side") == "Draw")
+
+
+def ah_best(cands: list[dict]) -> dict | None:
+    """WP1: the lowest-odds rung among the max-green AH rungs (K_m breaks
+    further ties, i.e. canonical order). Equivalent to ``best_of`` on an
+    AH-only pool, stated explicitly for the pivot steps."""
+    ahs = [c for c in cands if c.get("cat") == "Asian Handicap"]
+    if not ahs:
+        return None
+    m = max(counts(c)[0] for c in ahs)
+    return best_of([c for c in ahs if counts(c)[0] == m])
+
+
+def _passes_ah_tripwire(c: dict, sib_fair: float | None) -> bool:
+    """WP1 underdog tripwire: an AH rung priced below 50% stands only when it is
+    all-green with ``edge_vote >= 0.05``, SeasonTable green, and within 3pts of
+    the covering Double Chance fair (else it is dropped). Favourites, and shapes
+    without vote/group fields (unevaluable), pass through."""
+    if c.get("fair") is None or c["fair"] >= 0.50:
+        return True
+    if c.get("groups") is None or c.get("p_vote") is None or c.get("edge_vote") is None:
+        return True
+    g, a, _, _ = counts(c)
+    return (g == a and a > 0 and c["edge_vote"] >= 0.05
+            and "SeasonTable" in (c.get("green_groups") or [])
+            and sib_fair is not None and abs(c["fair"] - sib_fair) <= 0.03)
+
+
+def _banker_pool(sel: list[dict], lab: dict, dropped_ah: set) -> list[dict]:
+    """WP1 normative filter: drop AH underdogs failing the tripwire (recorded in
+    ``dropped_ah`` by type_key for the closest-candidate explanation), then keep
+    only banker-eligible candidates for the STRONG / SUPPORTED pools."""
+    sib = {c["market_id"]: c.get("fair") for c in sel if c.get("market_id") in ("dc_1x", "dc_x2")}
+    kept = []
+    for c in sel:
+        if c["cat"] == "Asian Handicap":
+            dc = sib.get("dc_1x" if c.get("ah_side") == "home" else "dc_x2")
+            if not _passes_ah_tripwire(c, dc):
+                dropped_ah.add(c["type_key"])
+                continue
+        if banker_eligible(c, lab):
+            kept.append(c)
+    return kept
 
 
 # ── labels: senior / goal-rich / DQ (§2.5, §9.5, §9.6) ───────────────────────
@@ -446,9 +566,18 @@ def dq_of(ev: dict, fams: dict, mu_has_sample: bool) -> dict:
 
 
 # ── the per-fixture choice (§8.2 / §8.3) ─────────────────────────────────────
-def choose(cands: list[dict], cfg: dict) -> dict:
-    """``{pick, tier, pivot, reason, detail, closest}`` for one analysed fixture."""
+def choose(cands: list[dict], cfg: dict, labels: dict | None = None) -> dict:
+    """``{pick, tier, pivot, reason, detail, closest}`` for one analysed fixture.
+
+    WP1 (normative): the pools hold only banker-eligible candidates, the plain
+    pivot pool never falls back to a Draw, and AH underdogs must clear the
+    tripwire (``AH_UNDERDOG_VETO``); the reference profile keeps §8.2 exactly."""
     sel = [c for c in cands if c["selectable"] and not c.get("ah_blocked")]
+    lab = labels or {}
+    ref = bool(cfg.get("reference"))
+    pre, dropped_ah = sel, set()
+    if not ref:
+        sel = _banker_pool(sel, lab, dropped_ah)
     c_s = [c for c in sel if is_strong(c)]
     c_p = [c for c in sel if is_supported(c)]
     pool, tier = (c_s, "STRONG") if c_s else (c_p, "SUPPORTED")
@@ -457,17 +586,22 @@ def choose(cands: list[dict], cfg: dict) -> dict:
         return dict(pick=top, tier=tier, pivot=None, reason=None, detail=None, closest=None)
     if top is not None:
         def ah(cs): return [c for c in cs if c["cat"] == "Asian Handicap"]
-        def plain(cs): return [c for c in cs if c["cat"] != "Asian Handicap" and not c["restricted"]]
-        for step, cs, t in (("a", ah(c_s), "STRONG"), ("b", plain(c_s), "STRONG"),
-                            ("c", ah(c_p), "SUPPORTED"), ("d", plain(c_p), "SUPPORTED")):
-            b = best_of(cs)
+        def plain(cs):
+            ps = [c for c in cs if c["cat"] != "Asian Handicap" and not c["restricted"]]
+            if not ref:
+                ps = [c for c in ps if not _is_draw(c)]
+            return ps
+        steps = (("a", ah(c_s), "STRONG"), ("b", plain(c_s), "STRONG"),
+                 ("c", ah(c_p), "SUPPORTED"), ("d", plain(c_p), "SUPPORTED"))
+        for step, cs, t in steps:
+            b = (ah_best(cs) if step in ("a", "c") and not ref else best_of(cs))
             if b is not None:
                 return dict(pick=b, tier=t, pivot=dict(from_type_key=top["type_key"], step=step),
                             reason=None, detail=None, closest=None)
         return dict(pick=None, tier=None, pivot=None, reason="RESTRICTED_NO_PIVOT",
                     detail=f"best-supported market {top['type_key']!r} is restricted and no AH rung or "
-                           f"other market qualifies", closest=_closest(sel))
-    closest = _closest(sel)
+                           f"other market qualifies", closest=_closest(pre, lab, dropped_ah, not ref))
+    closest = _closest(pre, lab, dropped_ah, not ref)
     if closest is None:
         return dict(pick=None, tier=None, pivot=None, reason="NO_MARKET_PASSES",
                     detail="no selectable candidate", closest=None)
@@ -477,13 +611,16 @@ def choose(cands: list[dict], cfg: dict) -> dict:
                 detail=f"closest {closest['cat']} {closest['side']}: {', '.join(why)}", closest=closest)
 
 
-def _closest(sel: list[dict]) -> dict | None:
+def _closest(sel: list[dict], labels: dict | None = None, dropped_ah: set | None = None,
+             banker: bool = True) -> dict | None:
     c = best_of([x for x in sel if not x["restricted"]])
     if c is None:
         return None
     out = dict(cat=c["cat"], side=c["side"], type_key=c["type_key"], odds=c["odds"], fair=c["fair"],
                p=c["p"], edge=c["edge"], green=list(c["green"]), opposing=list(c["opposing"]),
-               applicable=list(c["applicable"]), why_rejected=why_rejected(c))
+               applicable=list(c["applicable"]), why_rejected=why_rejected(c, labels, banker))
+    if dropped_ah and c["type_key"] in dropped_ah:
+        out["why_rejected"] = out["why_rejected"] + ["AH_UNDERDOG_VETO"]
     if "groups" in c:
         out.update(groups=dict(c["groups"]), green_groups=list(c["green_groups"]))
     if c.get("ev_gate") is not None:
@@ -512,9 +649,17 @@ def _rank(items: list[tuple[dict, dict]], cfg: dict) -> list[tuple[dict, dict]]:
     return sorted(items, key=lambda rc: k_f(rc[0], rc[1], cfg), reverse=True)
 
 
-#: §19.5 params names -> market ids (``gates.goalrich_over_markets``).
-_GR_OVER_IDS = {"ou_o1.5": "ou_o15", "total_o0.5": "ou_o05", "tth_o0.5": "tth_o05", "tta_o0.5": "tta_o05"}
-GOALRICH_OVER = frozenset(_GR_OVER_IDS[m] for m in _G.get("goalrich_over_markets", []))
+#: §19.5 params names -> market ids (``gates.goalrich_over_markets``; WP1 spellings
+#: ``ou_o0.5`` / ``fh_o0.5`` included, ``total_o0.5`` kept for 2026-10-12 params).
+_GR_OVER_IDS = {"ou_o1.5": "ou_o15", "total_o0.5": "ou_o05", "ou_o0.5": "ou_o05", "fh_o0.5": "fh_o05",
+                "tth_o0.5": "tth_o05", "tta_o0.5": "tta_o05"}
+
+
+def _gr_id(m: str) -> str:
+    return _GR_OVER_IDS.get(m, m.replace(".", ""))
+
+
+GOALRICH_OVER = frozenset(_gr_id(m) for m in _G.get("goalrich_over_markets", []))
 _GOAL_MARKET = re.compile(r"^(ou_o|tth_o|tta_o|gb_)|^bhu15_no$")
 
 
@@ -802,10 +947,17 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
             if scr is not None and c["market_id"] == "dc_12":
                 c["dc12_screen"] = scr
         gr_floor = cfg["odds_floor_goalrich_over"] and rec["labels"]["goal_rich"]
+        # WP1: the goal-rich low floor lives at gates.goalrich_low_floor (1.15).
+        low_floor = float(_G.get("goalrich_low_floor", _G.get("odds_min_goalrich_over", 1.15)))
         for c in cands:
-            # §19.5: goal-rich Over 1.5 / Over 0.5 enter the single pool from odds_min_goalrich_over.
-            c["_single"] = (c["odds"] >= _G["odds_min_goalrich_over"] if gr_floor and c["market_id"] in GOALRICH_OVER
-                            else not c.get("slip_only") and c["odds"] >= _G["odds_min"])
+            # §19.5 + WP1: goal-rich Overs enter the single pool from the low floor;
+            # the sub-1.25 goal-rich Overs (ou_o05 / fh_o05) never enter it otherwise.
+            if gr_floor and c["market_id"] in GOALRICH_OVER:
+                c["_single"] = c["odds"] >= low_floor
+            elif c["market_id"] in ("ou_o05", "fh_o05"):
+                c["_single"] = False
+            else:
+                c["_single"] = not c.get("slip_only") and c["odds"] >= _G["odds_min"]
             if cfg["km_lowest_odds"]:
                 c["goal_pref"] = int(rec["labels"]["goal_rich"] and DS.is_goal_market_181(c["market_id"]))
                 c["ev_gate_applies"] = cfg["ev_gate_picks"]
@@ -875,7 +1027,7 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
               "STRONG": 0, "SUPPORTED": 0, "NO_BET": 0, "no_bet_reasons": {}, "closest_headline": {},
               "pivots": 0}
     for rec, ev, fams in pre:
-        ch = choose(rec["_cands"], cfg)
+        ch = choose(rec["_cands"], cfg, rec["labels"])
         rec["families"] = _fam_view(fams, rec.pop("_why_not"))
         rec["calibration"] = dict(H=cal["H"], rho=cal["rho"], S=cal["S"], target_n=cal["target_n"],
                                   **({"kappa": cal["kappa"]} if "kappa" in cal else {}))
@@ -1067,4 +1219,5 @@ __all__ = ["PROFILES", "CEILING", "NO_BET_REASONS", "LEGACY_REASON_MAP", "is_res
            "select_board", "choose", "why_rejected", "k_m", "k_f", "best_of", "is_strong", "is_supported",
            "cap_walk", "contract_market_type", "group_votes", "counts", "benter_c", "benter_params",
            "h2h_dropped", "load_method_state", "GROUPS", "METHOD_STATE_PATH", "shrink_weights",
-           "shrink_class", "slip_limits", "slips_meta", "LONG_SHOT_SLIPS", "is_goal_market"]
+           "shrink_class", "slip_limits", "slips_meta", "LONG_SHOT_SLIPS", "is_goal_market",
+           "banker_eligible", "banker_reasons", "ah_best", "BANKER_LOW_IDS", "GOALRICH_OVER"]

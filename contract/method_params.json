@@ -1,6 +1,6 @@
 {
   "_doc": "Single source of ORACLE method parameters, read by BOTH independent Python engines (tools/oracle_engine and tools/oracle_verify). Method specification: docs/method/ORACLE_METHOD.md. Values are the approved 2026-10-09 reference method (session_scripts/myindep.py + myslips.py) and owner decisions D1-D24. Change a value here ONLY with a METHOD_VERSION bump; a version mismatch between engines downgrades the verifier to safety-checks-only (D20e).",
-  "METHOD_VERSION": "2026-10-12.4",
+  "METHOD_VERSION": "2026-10-13.1",
   "flags": {
     "_doc": "D1: a family is a green flag when its p >= fair + green_margin; opposing when p <= fair - oppose_margin.",
     "green_margin": 0.02,
@@ -19,8 +19,19 @@
     "candidate_min_applicable": 2,
     "ev_min": 0.0,
     "odds_min_goalrich_over": 1.1,
-    "goalrich_over_markets": ["ou_o1.5", "total_o0.5", "tth_o0.5", "tta_o0.5"],
-    "pick_edge_on": "p_vote"
+    "goalrich_over_markets": [
+      "ou_o1.5",
+      "total_o0.5",
+      "tth_o0.5",
+      "tta_o0.5",
+      "ou_o0.5",
+      "fh_o0.5"
+    ],
+    "pick_edge_on": "p_vote",
+    "banker_odds_min": 1.25,
+    "banker_odds_max": 1.65,
+    "banker_p_min": 0.8,
+    "goalrich_low_floor": 1.15
   },
   "calibration": {
     "_doc": "D3: grid-search (H, rho, S) per run so model slate means of P(home), P(draw), P(over 2.5) match the de-vigged market (least squares). Iteration order is H outer, rho middle, S inner, strict '<' so the FIRST minimum wins (ties resolve by grid order; do not re-sort). Per-market-type slate-mean (p - fair) is subtracted only when n >= debias_min_n; smaller types are not selectable.",
@@ -133,7 +144,8 @@
       "RANDOM",
       "GOALS_FAV",
       "DC12",
-      "CORNERS"
+      "CORNERS",
+      "BHU15_NO"
     ],
     "book_all_by_default": true,
     "max_legs": 39,
@@ -146,7 +158,7 @@
       "min_applicable": 2
     },
     "goals_rich": {
-      "over_lines": [2.5, 3.0, 3.5],
+      "over_lines": [0.5, 2.5, 3.0, 3.5],
       "team_total_any_line": true
     },
     "over15": {
@@ -180,7 +192,12 @@
     },
     "ah": {
       "uncapped": true
-    }
+    },
+    "bhu15_no": {
+      "max_legs": 39,
+      "g_min": 0.03
+    },
+    "fh_over_lines": [0.5]
   },
   "senior": {
     "_doc": "D15: a league whose name matches this regex (case-insensitive) is non-senior (women/youth/reserve); labelled and excluded from Bankers.",
@@ -304,7 +321,7 @@
       {
         "id": "under",
         "category_pattern": ".*",
-        "side_pattern": "^Under\\b"
+        "side_pattern": "^(Under ([12](\\.[05])?|3(\\.0)?)(?![.\\d]))\\b"
       },
       {
         "id": "btts_no",
@@ -482,8 +499,8 @@
     "classes": ["R", "G", "H", "C", "A"]
   },
   "dc12": {
-    "_doc": "§18.5 Double Chance 'Home or Away' (full time) draw-risk screen and slip DC12. Each check is evaluable only when its data exists; pass = no evaluable check fails and >= min_evaluable evaluable.",
-    "odds_min_exclusive": 1.25,
+    "_doc": "§18.5 Double Chance 'Home or Away' (full time) draw-risk screen (checks C1-C9) and slip DC12. Each check is evaluable only when its data exists; pass = no evaluable check fails and >= min_evaluable evaluable.",
+    "odds_min_exclusive": 1.01,
     "g_min": 0.0,
     "draw_odds_min": 3.6,
     "total_lambda_min": 2.5,
@@ -493,6 +510,10 @@
     "h2h_draws_max": 1,
     "recent_draws_max": 1,
     "favourite_fair_min": 0.5,
+    "recent_goals_min": 2.5,
+    "combined_draws_max": 2,
+    "draw_fair_max": 0.28,
+    "fav_fair_max": 0.62,
     "min_evaluable": 3,
     "uncapped": true
   },
@@ -506,5 +527,23 @@
     "_doc": "§19.2/19.6",
     "km": ["grn", "goal_pref", "-odds", "share", "edge_vote", "p_vote"],
     "kf": ["grn", "share", "priority", "fair", "edge_vote", "p_vote", "dq"]
+  },
+  "ratings": {
+    "enabled": false,
+    "halflife_days": 90,
+    "cap_margin": 4,
+    "prior_n": 4,
+    "min_n": 50
+  },
+  "proposed": {
+    "_doc": "WP1 proposed wording keys (non-normative). Engines MUST ignore everything under proposed.*.",
+    "banker_overlay": "banker short-price overlay wording (proposed, non-normative)",
+    "ah_tripwire": "asian-handicap tripwire wording (proposed, non-normative)",
+    "lineup": "lineup signal wording (proposed, non-normative)",
+    "discipline": "discipline signal wording (proposed, non-normative)",
+    "squad": "squad signal wording (proposed, non-normative)",
+    "injury": "injury signal wording (proposed, non-normative)",
+    "referee": "referee signal wording (proposed, non-normative)",
+    "weather": "weather signal wording (proposed, non-normative)"
   }
 }

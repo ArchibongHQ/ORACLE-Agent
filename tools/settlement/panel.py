@@ -486,6 +486,34 @@ def weekly_headline(rows: list[dict], days: int = HEADLINE_DAYS) -> dict:
     }
 
 
+#: DC12 draw-risk screen checks counted by the panel (C1-C9, engine-stamped).
+DC12_CHECKS: tuple[str, ...] = ("C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9")
+
+
+def dc12_screen_counts(rows: Iterable[dict]) -> dict[str, dict]:
+    """Pass / fail / na tallies of the DC12 C1-C9 stamps carried by ledger rows.
+
+    Reads each row's `dc12_screen` ({checks: {Ck: pass|fail|na}}) preserved by
+    `directive.leg_spec`; rows without one are skipped. DISPLAY ONLY: the screen
+    decides slip membership upstream, never the grade (a dc_12 draw is a loss).
+    """
+    out: dict[str, dict] = {k: {"pass": 0, "fail": 0, "na": 0, "n": 0} for k in DC12_CHECKS}
+    for r in rows or []:
+        scr = r.get("dc12_screen")
+        if not isinstance(scr, dict):
+            continue
+        chk = scr.get("checks")
+        if not isinstance(chk, dict):
+            continue
+        for k in DC12_CHECKS:
+            v = chk.get(k)
+            if v not in ("pass", "fail", "na"):
+                continue
+            out[k][v] += 1
+            out[k]["n"] += 1
+    return out
+
+
 def build_panel(rows: list[dict], board_rows: Optional[list[dict]] = None) -> dict:
     """The panel for one population of ledger rows (`board_rows`: the delivered subset)."""
     out = {
@@ -493,6 +521,7 @@ def build_panel(rows: list[dict], board_rows: Optional[list[dict]] = None) -> di
         "families": family_block(rows),
         "by_green_groups": green_group_table(rows),
         "by_slip": slip_table(rows),
+        "dc12": dc12_screen_counts(rows),
         "thresholds": {"min_show_n": MIN_SHOW_N, "min_reweight_n": MIN_REWEIGHT_N,
                        "note": "display only - nothing is re-weighted automatically"},
     }

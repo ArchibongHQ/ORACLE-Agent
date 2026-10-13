@@ -33,6 +33,13 @@ BOTH MODES
   break the cap stops the list (so the best-ranked picks are staked, the rest are listed as
   skipped). Set the param to 1.0 to switch the cap off.
 
+WP1 (METHOD_VERSION 2026-10-13.1)
+---------------------------------
+No stake logic changes: the `ev_gate >= ev_min` (§19.8) test applies to every STRONG single
+whatever its market, including the new WP1 markets (Total Over 0.5 `ou_o05`, 1st Half Over 0.5
+`fh_o05`, Under 3.5 `ou_u35`, Under 4.5 `ou_u45`). Stake and skipped records carry the pick's
+`market_id` so the new markets are visible downstream.
+
 Usage:
     python -m tools.staking.plan --method .tmp/oracle_engine/method_2026-10-11.json \
         --out .tmp/staking/stakes_2026-10-11.json [--bankroll 100] [--mode auto|flat]
@@ -247,8 +254,8 @@ def build_plan(
     def skip(rec: dict, pk: dict, reason: str) -> None:
         skipped.append({
             "eventId": rec.get("eventId"), "home": rec.get("home"), "away": rec.get("away"),
-            "league": rec.get("league"), "tier": pk.get("tier"), "type_key": pk.get("type_key"),
-            "reason": reason,
+            "league": rec.get("league"), "tier": pk.get("tier"), "market_id": pk.get("market_id"),
+            "type_key": pk.get("type_key"), "reason": reason,
         })
 
     for item in strong_singles(method):
@@ -301,6 +308,7 @@ def build_plan(
             "tier": tier,
             "market": pk.get("cat"),
             "side": pk.get("side"),
+            "market_id": pk.get("market_id"),
             "type_key": pk.get("type_key"),
             "odds": odds,
             "p": _r(_num(pk.get("p")), 6),

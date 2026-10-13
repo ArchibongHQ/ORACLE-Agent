@@ -1820,6 +1820,13 @@ def main():
     # method records (method_{date}.json); without them the legacy path below
     # still renders the board exactly as before.
     if render_directive.is_directive_slate(data) or _directive_opts.get('method'):
+        # The directive renderer needs the per-fixture method file: pass --method
+        # through when given, else the method_{date}.json found beside <src>, so
+        # the handoff never depends on the renderer's own search path alone.
+        if not _directive_opts.get('method'):
+            _found = render_directive.find_sibling(f"method_{date}.json", src)
+            if _found:
+                _directive_opts['method'] = _found
         _rc = render_directive.run(data, date, src, out, _directive_opts, repo_root=_ste_paths()[0])
         if _rc is not None:
             sys.exit(_rc)

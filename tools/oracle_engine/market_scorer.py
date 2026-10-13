@@ -108,6 +108,12 @@ def _under(L):
     return fn
 
 
+def _fh_over05(g, F, S):
+    """WP1 first-half Over 0.5: ``1 - P(F scoreless)`` off the F grid (Q = 0)."""
+    tot = masks(F)[1]
+    return F[tot > 0.5].sum(), 0.0
+
+
 def _team_over(side, L):
     ax = 1 if side == "home" else 0          # home goals are rows (i), away columns (j)
     return lambda g, F, S: (g.sum(axis=ax)[masks(g)[0] > L].sum(), 0.0)
@@ -205,10 +211,18 @@ _EXTRA_ROWS: list[tuple] = [
     ("shdc_x2", "2nd Half - Double Chance", "Draw or Away", "R", ("2nd Half - Double Chance", "", "Draw or Away", "DC"),
      lambda g, F, S: (1 - p_side(S, "home"), 0), None),
 ]
+#: WP1 Goal Bounds equivalents for the team-total Overs (the match bands 2-5+ /
+#: 3-5+ already live on the ou_o15 / ou_o25 rows above; o35 has no equivalent:
+#: home/away bands are 1-3+ (= Over 0.5), 2-3+ (= Over 1.5), 3+ (= Over 2.5)).
+_GB_TEAM_OVER = {1.5: ("2-3+", "0-1"), 2.5: ("3+", "0-2")}
 for _side, _cat in (("home", "Home O/U"), ("away", "Away O/U")):
     for _L in (1.5, 2.5, 3.5):
+        _gb = None
+        if _L in _GB_TEAM_OVER:
+            _gsel, _gpart = _GB_TEAM_OVER[_L]
+            _gb = (f"Goal Bounds - {_side.title()}", "", _gsel, _gpart)
         _EXTRA_ROWS.append((f"tt{_side[0]}_o{_L:g}".replace(".", ""), _cat, f"Over {_L:g}", "G",
-                            (_cat, f"total={_L:g}", f"Over {_L:g}", f"Under {_L:g}"), _team_over(_side, _L), None))
+                            (_cat, f"total={_L:g}", f"Over {_L:g}", f"Under {_L:g}"), _team_over(_side, _L), _gb))
 _EXTRA_ROWS += [
     ("tth_o05", "Home O/U", "Over 0.5", "G", ("Home O/U", "total=0.5", "Over 0.5", "Under 0.5"),
      _team_over("home", 0.5), ("Goal Bounds - Home", "", "1-3+", "0")),
@@ -219,7 +233,7 @@ CORNERS_ROW = ("cor75", "Corners - Over/Under", f"Over {_CORN['line']:g}", "C",
                ("Corners - Over/Under", f"total={_CORN['line']:g}", f"Over {_CORN['line']:g}",
                 f"Under {_CORN['line']:g}"), None, None)
 _RESTRICTED_ROWS: list[tuple] = []
-for _L in (1.5, 2.0, 2.5, 3.0, 3.5):
+for _L in (1.5, 2.0, 2.5, 3.0):  # WP1: ou_u35 moved to _NORM_ROWS (before the AH rungs)
     _ls = f"{_L:g}"
     _RESTRICTED_ROWS.append((f"ou_u{_ls.replace('.', '')}", "Over/Under", f"Under {_ls}", "G",
                              ("Over/Under", f"total={_ls}", f"Under {_ls}", f"Over {_ls}"), _under(_L), None))
@@ -379,9 +393,24 @@ def ah_sign_proof(ev: dict) -> dict:
             "detail": "; ".join(bad) + ("" if mono else "; ladder not monotone")}
 
 
-#: §18.2 item 10: Total Over 0.5 is priced only for the slip pool (GOALS_FAV), never for single picks.
-SLIP_ONLY_ROWS: list[tuple] = [
-    ("ou_o05", "Over/Under", "Over 0.5", "G", ("Over/Under", "total=0.5", "Over 0.5", "Under 0.5"), _over(0.5), None),
+#: WP1: ou_o05 left the slip-only pool and is a regular normative row below (it
+#: still reaches the single pool only via the goal-rich low floor, as before).
+SLIP_ONLY_ROWS: list[tuple] = []
+
+
+#: WP1 normative-only rows: after the corners row (row 30), before the AH rungs.
+#: Canonical order below is the within-fixture tie-break. The reference profile
+#: never sees these (``universe`` returns early for it).
+_NORM_ROWS: list[tuple] = [
+    ("fh_o05", "1st Half - Over/Under", "Over 0.5", "G",
+     ("1st Half - Over/Under", "total=0.5", "Over 0.5", "Under 0.5"), _fh_over05, None),
+    ("ou_o05", "Over/Under", "Over 0.5", "G",
+     ("Over/Under", "total=0.5", "Over 0.5", "Under 0.5"), _over(0.5),
+     ("Goal Bounds", "", "1-5+", "0")),
+    ("ou_u35", "Over/Under", "Under 3.5", "G",
+     ("Over/Under", "total=3.5", "Under 3.5", "Over 3.5"), _under(3.5), None),
+    ("ou_u45", "Over/Under", "Under 4.5", "G",
+     ("Over/Under", "total=4.5", "Under 4.5", "Over 4.5"), _under(4.5), None),
 ]
 
 
@@ -404,7 +433,8 @@ def universe(ev: dict, *, reference: bool, slip_rows: bool = False) -> list[dict
                              fn=(lambda s, h: lambda g, F, S: _ah_whole(g, s, h))(side, v), gb=None,
                              restricted=False, rung=ladder_rung(ladder, k)))
         return rows
-    rows += [row(t) for t in _EXTRA_ROWS] + [row(CORNERS_ROW)]
+    rows = [r for r in rows if r["id"] not in ("x12_d", "sh_d")]  # WP1: Draws out, normatively
+    rows += [row(t) for t in _EXTRA_ROWS] + [row(CORNERS_ROW)] + [row(t) for t in _NORM_ROWS]
     keys = ladder_keys(ladder)
     lo, hi = _LADDER["min"], _LADDER["max"]
     for v, k in keys:

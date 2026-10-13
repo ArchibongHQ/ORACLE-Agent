@@ -116,6 +116,7 @@ const EMOJI: Record<CaptionSlipKind, string> = {
   GOALS_FAV: "🥅",
   DC12: "🔁",
   CORNERS: "🚩",
+  BHU15_NO: "🧱", // two halves
   BANKERS: "🏦",
   GOALS: "⚽",
   GOALRICH: "🔥",
@@ -139,8 +140,36 @@ export function formatOneIn(chance: number | null | undefined): string | null {
   return `1 in ${whole}`;
 }
 
-function _slipLine(s: CaptionSlip): string {
-  const name = CAPTION_SLIP_NAMES[s.kind] ?? s.label;
+/** [WP1] Caption-only short names, used only when the full thirteen-slip caption
+ *  would overflow 1024 characters. Every short name keeps the slip
+ *  recognisable next to its booking ticket label. */
+export const CAPTION_SHORT_NAMES: Readonly<Record<CaptionSlipKind, string>> = {
+  ELITE: "Elite Gate",
+  GOALS_RICH: "Goals rich",
+  OVER15: "Over 1.5",
+  AH: "Asian Handicap",
+  INSURANCE: "Insurance",
+  MORNING: "Morning (10:00-14:00 UTC)",
+  EVENING: "Evening (14:00+ UTC)",
+  LONGSHOTS: "Long shots (1.60+)",
+  RANDOM: "Random draw",
+  GOALS_FAV: "Goals favs (<1.20)",
+  DC12: "DC Home or Away",
+  CORNERS: "Corners Only",
+  BHU15_NO: "BHU 1.5 No",
+  BANKERS: "Shortest-priced, all agree",
+  GOALS: "Goals",
+  GOALRICH: "Goal-rich",
+  ACCA39: "ACCA 39",
+  FULL: "Full board",
+};
+
+function _slipLine(s: CaptionSlip, short = false): string {
+  const full = CAPTION_SLIP_NAMES[s.kind] ?? s.label;
+  // [WP1] Thirteen slips must still fit Telegram's 1024 characters: when the
+  // full caption overflows, the long slip names are swapped for these short
+  // ones (booking ticket labels are unchanged — this is caption-only).
+  const name = short ? (CAPTION_SHORT_NAMES[s.kind] ?? full) : full;
   // "<name> (<legs>)" is the same text as the booking ticket label ("Bankers (5)"), which
   // is what the worker's captionCodes merge keys on.
   const head = `${EMOJI[s.kind] ?? "•"} ${name} (${s.legs})`;
@@ -189,9 +218,10 @@ export function formatCaptionDate(date: string): string {
 
 /**
  * Build the delivery caption. Priority order when over the limit: the headline,
- * the five code lines and the verifier line are never dropped. The optional tail
+ * the code lines and the verifier line are never dropped. The optional tail
  * sheds from the END: yesterday's results go first, then the analyst line, then the
- * data-health line, then the best-value line.
+ * data-health line, then the best-value line. [WP1] With thirteen slips the long
+ * slip names yield to caption-only short names before anything else is shed.
  */
 export function formatDeliveryCaption(input: CaptionInput): string {
   const maxPicks = input.maxPicks ?? 39;
@@ -204,10 +234,6 @@ export function formatDeliveryCaption(input: CaptionInput): string {
   // [§17.3] Booked codes first, then the slips with no code, and the optional long
   // shots (not booked on purpose) last. Stable inside each group.
   const rank = (s: CaptionSlip): number => (s.code ? 0 : s.optionalLongShot && !s.omitted ? 2 : 1);
-  const slipLines = input.slips
-    .map((s, i) => ({ s, i }))
-    .sort((a, b) => rank(a.s) - rank(b.s) || a.i - b.i)
-    .map(({ s }) => _slipLine(s));
   const bestLine = input.bestValue
     ? `⭐ Best value: ${input.bestValue.fixture} — ${input.bestValue.market} @${_fmt(
         input.bestValue.odds
@@ -230,14 +256,33 @@ export function formatDeliveryCaption(input: CaptionInput): string {
 
   // Order: headline, codes, verifier, best value, data health, analyst, yesterday. Then shed the
   // optional tail until it fits — the codes are never shed (R3).
+  // [WP1] With thirteen slips the full names may overflow on a fat day: retry
+  // with the caption-only short names before shedding anything else, so the
+  // codes and the verifier line survive with full fidelity first.
   const verifierLine = input.verifierStatus ? `Verifier: ${input.verifierStatus}` : null;
-  const required = [head, ...slipLines, ...(verifierLine ? [verifierLine] : [])];
   const optionalTail = [bestLine, dataLine, analystLine, yLine].filter((p): p is string => !!p);
-  for (let keep = optionalTail.length; keep >= 0; keep--) {
-    const text = join(...required, ...optionalTail.slice(0, keep));
-    if (text.length <= CAPTION_MAX_CHARS) return text;
+  const linesFor = (short: boolean): string[] =>
+    input.slips
+      .map((s, i) => ({ s, i }))
+      .sort((a, b) => rank(a.s) - rank(b.s) || a.i - b.i)
+      .map(({ s }) => _slipLine(s, short));
+  for (const short of [false, true]) {
+    const required = [head, ...linesFor(short), ...(verifierLine ? [verifierLine] : [])];
+    for (let keep = optionalTail.length; keep >= 0; keep--) {
+      const text = join(...required, ...optionalTail.slice(0, keep));
+      if (text.length <= CAPTION_MAX_CHARS) return text;
+    }
+    if (!short) continue;
+    // Last resort, still never shedding a code or the verifier line: strip the
+    // parenthetical reasons on not-booked lines, then hard-truncate.
+    const stripped = required.map((l) => l.replace(/ \([^()]*\)$/, ""));
+    for (let keep = optionalTail.length; keep >= 0; keep--) {
+      const text = join(...stripped, ...optionalTail.slice(0, keep));
+      if (text.length <= CAPTION_MAX_CHARS) return text;
+    }
+    return join(...stripped).slice(0, CAPTION_MAX_CHARS);
   }
-  return required.join("\n");
+  return join(head, ...linesFor(false), ...(verifierLine ? [verifierLine] : []));
 }
 
 /** B4: the NO-BET day. A 0-pick day is a SUCCESSFUL delivery, not a failure,

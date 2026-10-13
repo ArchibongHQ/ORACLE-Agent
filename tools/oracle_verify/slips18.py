@@ -1,6 +1,9 @@
-"""§18 (METHOD_VERSION 2026-10-12.2): the eleven daily booking slips and the DC12 draw-risk screen.
+"""§18 (METHOD_VERSION 2026-10-12.2 + DC12 C6-C9): the eleven daily booking slips and the DC12 draw-risk screen.
 
 Written from docs/method/ORACLE_METHOD.md §18.1–§18.5 and contract/method_params.json only.
+DC12: C1-C9 screen (C6 recent combined goals, C7 scored/conceded 3/5, C8 combined draws + H2H
+last5, C9 fair caps); Draw GREEN iff passed, OPPOSING iff C1-C4/C8 fails; slip ranks draw-fair
+asc, 39 legs max, uncapped dc_12 type.
 """
 
 from __future__ import annotations
@@ -14,16 +17,20 @@ from .devig import shin_two_way, fair_two_way
 
 KINDS_DEFAULT = ("ELITE", "GOALS_RICH", "OVER15", "AH", "INSURANCE", "MORNING", "EVENING", "LONGSHOTS",
                  "RANDOM", "GOALS_FAV", "DC12")
-LOW_FLOOR_KINDS = ("OVER15", "GOALS_FAV")      # §18.1 / §18.3: odds floor slips10.low_odds_floor
+LOW_FLOOR_KINDS = ("OVER15", "GOALS_FAV", "DC12")      # §18.1 / §18.3: odds floor slips10.low_odds_floor; DC12 joins (two outcomes, natively short-priced, floor 1.01)
 CAP_FREE_KINDS = ("OVER15", "GOALS_FAV")        # §18.1: single-market-family slips, no per-type cap
 G_ZERO_KINDS = ("OVER15", "RANDOM", "GOALS_FAV")  # §18.1: only g >= 0 (DC12: dc12.g_min)
 
-# §18.2 market sets by universe row id
+# §18.2 market sets by universe row id. WP1: the low goal-rich Overs join GOALS_RICH and
+# OVER15 explicitly (fh_o05 is not an Over/Under line market, so the line check cannot see it).
 OVER15_IDS = frozenset({"ou_o15", "ou_o2", "bhu15_no"})
+LOW_GOALRICH_OVER_IDS = frozenset({"ou_o05", "fh_o05"})
 INSURANCE_IDS = frozenset({"shdc_12", "shdc_1x", "shdc_x2", "sh_d", "bhu15_no", "orh25", "ora25",
                            "dc_1x", "dc_x2", "dc_12", "dnb_h", "dnb_a", "x12_h", "x12_d"})
 # §18.2 slip 3 / slip 10 markets that the low-odds extension scores below gates.odds_min.
-EXTENSION_IDS = ("ou_o15", "ou_o2", "bhu15_no", "tth_o05", "tta_o05", "ou_o05")
+# WP1: fh_o05 joins ou_o05 here (slip-pool-only below the single floor, unbounded above
+# for non-goal-rich fixtures, mirroring the engine's generic low pool).
+EXTENSION_IDS = ("ou_o15", "ou_o2", "bhu15_no", "tth_o05", "tta_o05", "ou_o05", "fh_o05", "dc_12")
 
 DESCRIPTIONS = {
     "ELITE": "Elite Gate: every applicable group green, p_vote >= 0.70, g >= 0.05, odds <= 1.65",
@@ -37,6 +44,7 @@ DESCRIPTIONS = {
     "RANDOM": "Deterministic weighted random draw (sha256)",
     "GOALS_FAV": "Low-odds goal legs (< 1.20) where the favourite or the match is expected to score",
     "DC12": "Double Chance Home or Away after the draw-risk screen",
+    "BHU15_NO": "Both Halves Under 1.5 - No with a vote edge >= 0.03",
 }
 
 
@@ -91,33 +99,254 @@ def _h2h_meetings(ev, P, now_ts):
     return out
 
 
+def _dc12_raw_rows(ev, P):
+    """Own recent-row reader for DC12 C6-C8: {side: [row dicts]} truncated to recent_n.
+    Raw rows (missing gf/ga kept) for the row-count gate; valid pairs pooled for C6."""
+    try:
+        rn = int((P.get("families") or {}).get("recent_n", 5))
+    except (TypeError, ValueError, AttributeError):
+        rn = 5
+    out = {}
+    for side in ("home", "away"):
+        try:
+            rows = mt.recent_rows(ev, side, rn)
+        except Exception:
+            rows = []
+        out[side] = list(rows or [])[:rn]
+    return out
+
+
+def _dc12_recent_pairs(ev, P):
+    """Valid (gf, ga) pairs per side (numeric only), for the C6 mean pool."""
+    raw = _dc12_raw_rows(ev, P)
+    out = {}
+    for side, rows in raw.items():
+        pairs = []
+        for x_ in rows:
+            try:
+                a, b = num((x_ or {}).get("gf")), num((x_ or {}).get("ga"))
+            except Exception:
+                a, b = None, None
+            if a is not None and b is not None:
+                pairs.append((a, b))
+        out[side] = pairs
+    return out
+
+
+def _x12_fair(mk, P, devig):
+    """1X2 Shin (devig shin) or proportional fairs, or None. Own fair reader per D20."""
+    x = mk.get(("1X2", "")) or {}
+    if not all(x.get(d) for d in ("Home", "Draw", "Away")):
+        return None
+    if devig == "shin":
+        try:
+            return _x12_shin(mk, P)
+        except Exception:
+            return None
+    try:
+        invs = [1.0 / x[d] for d in ("Home", "Draw", "Away")]
+        tot = sum(invs)
+        return dict(zip(("Home", "Draw", "Away"), [v / tot for v in invs]))
+    except Exception:
+        return None
+
+
+def _dc12_c6(raw, P):
+    """C6: pooled recent goals avg >= recent_goals_min (2.5, boundary passes).
+    Needs >= recent_records_min ROWS per side (row count, not valid count); pools the
+    valid (gf,ga) pairs across both sides; na when rows short or no valid scores."""
+    D = P.get("dc12") or {}
+    try:
+        rmin = int((P.get("minimums") or {}).get("recent_records_min", 4))
+    except (TypeError, ValueError, AttributeError):
+        rmin = 4
+    try:
+        lo = float(D.get("recent_goals_min", 2.5))
+    except (TypeError, ValueError):
+        lo = 2.5
+    if len(raw.get("home") or []) < rmin or len(raw.get("away") or []) < rmin:
+        return "na"
+    valid = []
+    for side in ("home", "away"):
+        for x_ in raw.get(side) or []:
+            try:
+                a, b = num((x_ or {}).get("gf")), num((x_ or {}).get("ga"))
+            except Exception:
+                a, b = None, None
+            if a is not None and b is not None:
+                valid.append((a, b))
+    if not valid:
+        return "na"
+    return "pass" if sum(a + b for a, b in valid) / len(valid) >= lo else "fail"
+
+
+def _dc12_c7(raw, P):
+    """C7: each side scored>=3/5 (gf>0) and conceded>=3/5 (ga>0). Rows present but
+    scoreless count as not scored (evaluable fail, not na); na only when rows short."""
+    D = P.get("dc12") or {}
+    try:
+        rmin = int((P.get("minimums") or {}).get("recent_records_min", 4))
+    except (TypeError, ValueError, AttributeError):
+        rmin = 4
+    try:
+        s_min = int(D.get("recent_scored_min", D.get("scored_min", 3)))
+    except (TypeError, ValueError):
+        s_min = 3
+    try:
+        c_min = int(D.get("recent_conceded_min", D.get("conceded_min", 3)))
+    except (TypeError, ValueError):
+        c_min = 3
+    if len(raw.get("home") or []) < rmin or len(raw.get("away") or []) < rmin:
+        return "na"
+    for side in ("home", "away"):
+        scored = conceded = 0
+        for x_ in raw.get(side) or []:
+            try:
+                a, b = num((x_ or {}).get("gf")), num((x_ or {}).get("ga"))
+            except Exception:
+                a, b = None, None
+            if a is not None and a > 0:
+                scored += 1
+            if b is not None and b > 0:
+                conceded += 1
+        if scored < s_min or conceded < c_min:
+            return "fail"
+    return "pass"
+
+
+def _dc12_c8(raw, P, meet):
+    """C8: combined recent draws<=combined_draws_max (2) AND H2H last5 draws==0.
+    Each half independently evaluable: recent needs >=rmin rows/side, H2H needs
+    >=h2h_min_meetings (3, same gate as C3 via _h2h_meetings) with the draw count
+    over the last h2h_last_n (5). na only when NEITHER half evaluable; else fail
+    if any evaluable half fails, else pass (H2H alone suffices, recent alone
+    can fail)."""
+    D = P.get("dc12") or {}
+    FAM = P.get("families") or {}
+    try:
+        rmin = int((P.get("minimums") or {}).get("recent_records_min", 4))
+    except (TypeError, ValueError, AttributeError):
+        rmin = 4
+    try:
+        last_n = int(D.get("h2h_last_n", 5))
+    except (TypeError, ValueError):
+        last_n = 5
+    try:
+        min_meet = int(D.get("h2h_min_meetings", FAM.get("h2h_min_meetings", 3)))
+    except (TypeError, ValueError, AttributeError):
+        min_meet = 3
+    try:
+        cmax = int(D.get("combined_draws_max", 1))
+    except (TypeError, ValueError):
+        cmax = 1
+    rec_ok = len(raw.get("home") or []) >= rmin and len(raw.get("away") or []) >= rmin
+    h2h_ok = meet is not None and len(meet) >= min_meet
+    if not rec_ok and not h2h_ok:
+        return "na"
+    if rec_ok:
+        combined = 0
+        for side in ("home", "away"):
+            for x_ in raw.get(side) or []:
+                try:
+                    a, b = num((x_ or {}).get("gf")), num((x_ or {}).get("ga"))
+                except Exception:
+                    a, b = None, None
+                if a is not None and b is not None and a == b:
+                    combined += 1
+        if combined > cmax:
+            return "fail"
+    if h2h_ok:
+        if sum(1 for _, hg, ag in meet[:last_n] if hg == ag) != 0:
+            return "fail"
+    return "pass"
+
+
+def _dc12_c9(mk, P, devig="shin"):
+    """C9: fair draw <= draw_fair_max (0.28) AND max(home,away fair) <= fav_fair_max (0.62).
+    Honours devig (shin vs proportional). FAIL-open: no 1X2 book -> 'na'."""
+    D = P.get("dc12") or {}
+    try:
+        dmax = float(D.get("draw_fair_max", 0.28))
+    except (TypeError, ValueError):
+        dmax = 0.28
+    try:
+        fmax = float(D.get("fav_fair_max", 0.62))
+    except (TypeError, ValueError):
+        fmax = 0.62
+    try:
+        f = _x12_fair(mk, P, devig)
+    except Exception:
+        f = None
+    if f is None:
+        return "na"
+    try:
+        ok = f["Draw"] <= dmax and max(f["Home"], f["Away"]) <= fmax
+    except (TypeError, KeyError):
+        return "na"
+    return "pass" if ok else "fail"
+
+
 def dc12_screen(r, P, now_ts, disp, devig="shin"):
-    """§18.5 C1..C5. Each check is 'pass' | 'fail' | 'na' (not evaluable); passed = no evaluable
-    check fails and >= min_evaluable are evaluable. score = number of passing checks."""
-    D = P["dc12"]
+    """§18.5 C1..C9. Each check is 'pass' | 'fail' | 'na' (not evaluable); passed = no evaluable
+    check fails and >= min_evaluable are evaluable. score = number of passing checks.
+    C1-C5 as before (defensive defaults); C6 recent combined goals>=recent_goals_min;
+    C7 each side scored>=3/5 and conceded>=3/5; C8 combined recent draws<=combined_draws_max
+    AND H2H last5 draws==0; C9 fair draw<=draw_fair_max and max home/away fair<=fav_fair_max.
+    FAIL-open on missing data (na, never fail)."""
+    D = P.get("dc12") or {}
+    FAM = P.get("families") or {}
+    MIN = P.get("minimums") or {}
+    DEV = P.get("devig") or {}
+    draw_odds_min = D.get("draw_odds_min", 3.6)
+    total_lambda_min = D.get("total_lambda_min", 2.5)
+    fair_over25_min = D.get("fair_over25_min", 0.5)
+    try:
+        h2h_last_n = int(D.get("h2h_last_n", 5))
+    except (TypeError, ValueError):
+        h2h_last_n = 5
+    h2h_min_meetings = D.get("h2h_min_meetings", FAM.get("h2h_min_meetings", 3))
+    h2h_draws_max = D.get("h2h_draws_max", 1)
+    recent_draws_max = D.get("recent_draws_max", 1)
+    favourite_fair_min = D.get("favourite_fair_min", 0.5)
+    min_evaluable = D.get("min_evaluable", 3)
+    try:
+        min_evaluable = int(min_evaluable)
+    except (TypeError, ValueError):
+        min_evaluable = 3
+    try:
+        zt, mi = DEV.get("z_tol", 1e-12), DEV.get("max_iter", 200)
+    except AttributeError:
+        zt, mi = 1e-12, 200
     ev, mk = r["ev"], r["mk"]
     chk = {}
     x = mk.get(("1X2", "")) or {}
     od = x.get("Draw")
-    chk["C1"] = "na" if not od else ("pass" if od >= D["draw_odds_min"] else "fail")
+    chk["C1"] = "na" if not od else ("pass" if od >= draw_odds_min else "fail")
     lh, la = fixture_lambdas(r, disp)
     ou = mk.get(("Over/Under", "total=2.5")) or {}
     if devig == "shin":
-        fo = shin_two_way(ou.get("Over 2.5"), ou.get("Under 2.5"), P["devig"]["z_tol"], P["devig"]["max_iter"])
+        fo = shin_two_way(ou.get("Over 2.5"), ou.get("Under 2.5"), zt, mi)
     else:
         fo = fair_two_way(ou.get("Over 2.5"), ou.get("Under 2.5"))
     if lh is None and fo is None:
         chk["C2"] = "na"
     else:
-        hi = (lh is not None and lh + la > D["total_lambda_min"]) or (fo is not None and fo >= D["fair_over25_min"])
+        hi = (lh is not None and lh + la > total_lambda_min) or (fo is not None and fo >= fair_over25_min)
         chk["C2"] = "pass" if hi else "fail"
     meet = _h2h_meetings(ev, P, now_ts)
-    if len(meet) < D.get("h2h_min_meetings", P["families"]["h2h_min_meetings"]):
+    try:
+        need = int(h2h_min_meetings)
+    except (TypeError, ValueError):
+        need = 3
+    if len(meet) < need:
         chk["C3"] = "na"
     else:
-        draws = sum(1 for _, hg, ag in meet[: D["h2h_last_n"]] if hg == ag)
-        chk["C3"] = "pass" if draws <= D["h2h_draws_max"] else "fail"
-    rn, rmin = P["families"]["recent_n"], P["minimums"]["recent_records_min"]
+        draws = sum(1 for _, hg, ag in meet[:h2h_last_n] if hg == ag)
+        chk["C3"] = "pass" if draws <= h2h_draws_max else "fail"
+    try:
+        rn, rmin = FAM.get("recent_n", 5), MIN.get("recent_records_min", 4)
+    except AttributeError:
+        rn, rmin = 5, 4
     c4 = "pass"
     for side in ("home", "away"):
         rows = [(num(x_.get("gf")), num(x_.get("ga"))) for x_ in mt.recent_rows(ev, side, rn)]
@@ -125,22 +354,27 @@ def dc12_screen(r, P, now_ts, disp, devig="shin"):
         if len(rows) < rmin:
             c4 = "na"
             break
-        if sum(1 for a, b in rows if a == b) > D["recent_draws_max"]:
+        if sum(1 for a, b in rows if a == b) > recent_draws_max:
             c4 = "fail"
     chk["C4"] = c4
     f = _x12_shin(mk, P)
-    chk["C5"] = "na" if f is None else ("pass" if max(f["Home"], f["Away"]) >= D["favourite_fair_min"] else "fail")
+    chk["C5"] = "na" if f is None else ("pass" if max(f["Home"], f["Away"]) >= favourite_fair_min else "fail")
+    raw = _dc12_raw_rows(ev, P)
+    chk["C6"] = _dc12_c6(raw, P)
+    chk["C7"] = _dc12_c7(raw, P)
+    chk["C8"] = _dc12_c8(raw, P, meet)
+    chk["C9"] = _dc12_c9(mk, P, devig)
     ev_n = sum(1 for v in chk.values() if v != "na")
-    passed = ev_n >= D["min_evaluable"] and not any(v == "fail" for v in chk.values())
+    passed = ev_n >= min_evaluable and not any(v == "fail" for v in chk.values())
     return {"checks": chk, "score": sum(1 for v in chk.values() if v == "pass"), "passed": passed}
 
 
 def draw_vote(screen) -> str:
     """§18.5 evidence group "Draw": GREEN iff the screen passes, OPPOSING iff any evaluable check
-    among C1–C4 fails, else NEUTRAL."""
+    among C1–C4/C8 fails, else NEUTRAL."""
     if screen["passed"]:
         return "green"
-    if any(screen["checks"].get(k) == "fail" for k in ("C1", "C2", "C3", "C4")):
+    if any(screen["checks"].get(k) == "fail" for k in ("C1", "C2", "C3", "C4", "C8")):
         return "opposing"
     return "neutral"
 
@@ -199,7 +433,7 @@ def _line(side):
 
 
 def qualifies(kind, r, c, P, ctx) -> bool:
-    """Slip-specific rule (§18.2) on top of the shared pool rules (§18.1)."""
+    """Slip-specific rule (§18.2, §18.6) on top of the shared pool rules (§18.1)."""
     G_ = P["gates"]
     S = P["slips"]
     o, g = c["odds"], c["edge_vote"]
@@ -207,18 +441,29 @@ def qualifies(kind, r, c, P, ctx) -> bool:
     lo = S["low_odds_floor"] if kind in LOW_FLOOR_KINDS else G_["odds_min"]
     if not (lo <= o <= G_["odds_max"]):
         return False
+    if kind == "BHU15_NO":
+        # §18.6: Both Halves Under 1.5 / No with g >= slips.bhu15_no.g_min (0.03). The
+        # normal odds floor applies (1.25: BHU15_NO is not a low-floor slip).
+        return c["market_id"] == "bhu15_no" and g >= S["bhu15_no"]["g_min"]
     if kind == "ELITE":
         E = S["elite"]
         return (c["va"] >= E["min_applicable"] and c["vg"] == c["va"] and c["vo"] == 0
                 and c["p_vote"] >= E["p_vote_min"] and g >= E["g_min"] and g >= gmin and o <= E["odds_max"])
     if kind == "GOALS_RICH":
+        # WP1: the low goal-rich Overs (ou_o05 / fh_o05) join the rich slip explicitly
+        # (fh_o05 is not an Over/Under line market, so the line check cannot see it).
+        if c["market_id"] in LOW_GOALRICH_OVER_IDS:
+            return bool(r.get("goal_rich")) and g >= gmin
         if not r.get("goal_rich") or g < gmin or not is_goal_over(c):
             return False
         if c["cat"] == "Over/Under":
             return _line(c["side"]) in [float(x) for x in S["goals_rich"]["over_lines"]]
         return True  # team-total Over, any offered line
     if kind == "OVER15":
-        return bool(r.get("goal_rich")) and c["market_id"] in OVER15_IDS and g >= S["over15"]["g_min"]
+        # WP1: the low goal-rich Overs join slip 3 (mirrors the engine's explicit mids).
+        return (bool(r.get("goal_rich"))
+                and (c["market_id"] in OVER15_IDS or c["market_id"] in LOW_GOALRICH_OVER_IDS)
+                and g >= S["over15"]["g_min"])
     if kind == "AH":
         return c["cat"] == "Asian Handicap" and g >= gmin
     if kind == "INSURANCE":
@@ -258,6 +503,9 @@ def rank_key(kind, r, c, ctx):
         return (c["odds"], -g) + T
     if kind in ("GOALS_RICH", "OVER15", "GOALS_FAV"):
         return T
+    if kind == "BHU15_NO":
+        # WP1 §18.6: K_m order (K_m compares descending, so negate for the ascending key).
+        return tuple(-x for x in mt.km(c)) + (str(r["eventId"]), c["type_key"])
     if kind == "AH":
         return (-g, c["odds"], str(r["eventId"]))
     if kind == "INSURANCE":
@@ -273,7 +521,11 @@ def rank_key(kind, r, c, ctx):
 
 
 def cap_exempt(kind, c, P) -> bool:
-    """§18.1: slips 3 and 10 have no per-type cap; goal markets and DC 'Home or Away' (FT) never count."""
+    """§18.1: slips 3 and 10 have no per-type cap; goal markets and DC 'Home or Away' (FT) never count.
+
+    WP1: the BHU15_NO slip always counts the cap (mirrors the engine's `type_cap_exempt`)."""
+    if kind == "BHU15_NO":
+        return False
     if kind in CAP_FREE_KINDS:
         return True
     if kind == "AH" and (P["slips"].get("ah") or {}).get("uncapped"):  # §18.1: the AH slip fills up to 39
@@ -285,8 +537,11 @@ def cap_exempt(kind, c, P) -> bool:
 
 
 def in_pool(c, P) -> bool:
-    """§18.1 shared pool rules (odds window is slip-specific, in `qualifies`)."""
-    return (not c["restricted"]) and c["selectable"] and abs(c["edge_vote"]) <= P["gates"]["veto_abs_gap"]
+    """§18.1 shared pool rules (odds window is slip-specific, in `qualifies`).
+
+    WP1: AH rungs blocked by the fixture's §5.4 tripwire never enter any slip pool."""
+    return ((not c["restricted"]) and c["selectable"] and not c.get("ah_blocked")
+            and abs(c["edge_vote"]) <= P["gates"]["veto_abs_gap"])
 
 
 def leg_record(kind, r, c, ctx):
@@ -304,7 +559,7 @@ def leg_record(kind, r, c, ctx):
 
 
 def build_eleven(analysed, P, prof, now_iso, disp):
-    """§18.2: -> (slips {kind: [leg]}, slips_meta {kind: {...}})."""
+    """§18.2 (+ §18.6 BHU15_NO): -> (slips {kind: [leg]}, slips_meta {kind: {...}})."""
     lim = P["caps"]["max_picks"]
     cmax = P["caps"]["max_same_market_per_slip"]
     caps_on = prof["type_caps"]
@@ -319,6 +574,7 @@ def build_eleven(analysed, P, prof, now_iso, disp):
             from .slips20 import build_slip
             slips[kind], meta[kind] = build_slip(analysed, P)
             continue
+        klim = min((P["slips"].get("bhu15_no") or {}).get("max_legs", lim), lim) if kind == "BHU15_NO" else lim
         best = []
         for r in analysed:
             ctx = ctxs[r["eventId"]]
@@ -331,7 +587,7 @@ def build_eleven(analysed, P, prof, now_iso, disp):
         best.sort(key=lambda t: t[0])
         out, counts = [], {}
         for _, r, c in best:
-            if len(out) >= lim:
+            if len(out) >= klim:
                 break
             if caps_on and not cap_exempt(kind, c, P):
                 ct = c["cap_type"]
