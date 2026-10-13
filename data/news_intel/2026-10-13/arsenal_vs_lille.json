@@ -1,0 +1,22 @@
+{
+  "home": "Arsenal",
+  "away": "Lille",
+  "league": "UEFA Champions League",
+  "kickoff": "2026-10-13T19:00:00Z",
+  "injuries": [
+    "Piero Hincapié (Arsenal) — out, ankle problem after warm-down",
+    "Martin Zubimendi (Arsenal) — out, knock after warm-down"
+  ],
+  "suspensions": [],
+  "lineupHints": [
+    "William Saliba (Arsenal) — available, a boost"
+  ],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [
+    "https://www.theguardian.com/football/2026/oct/12/piero-hincapie-martin-zubimendi-injuries-warm-down-arsenal-mikel-arteta-william-saliba"
+  ],
+  "confidence": 0.5,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-13T06:51:20Z"
+}

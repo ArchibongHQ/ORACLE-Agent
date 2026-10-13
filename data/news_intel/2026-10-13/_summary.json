@@ -1,0 +1,15 @@
+{
+  "date": "2026-10-13",
+  "slateSize": 240,
+  "attempted": 17,
+  "written": 17,
+  "withNews": 2,
+  "sourcesUsed": {
+    "rss": 9,
+    "transfermarkt": 44,
+    "perplexity": 0,
+    "agentic": 2
+  },
+  "startedAt": "2026-10-13T06:51:20Z",
+  "finishedAt": "2026-10-13T06:51:20Z"
+}

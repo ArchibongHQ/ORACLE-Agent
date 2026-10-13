@@ -1,0 +1,15 @@
+{
+  "home": "Galatasaray Istanbul",
+  "away": "Barcelona",
+  "league": "UEFA Champions League",
+  "kickoff": "2026-10-13T19:00:00Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-13T06:51:20Z"
+}

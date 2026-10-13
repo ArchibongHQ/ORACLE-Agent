@@ -1,0 +1,15 @@
+{
+  "home": "Cardiff City",
+  "away": "Watford",
+  "league": "Championship",
+  "kickoff": "2026-10-13T18:45:00Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-13T06:51:20Z"
+}
