@@ -1,3 +1,20 @@
+# GOAL — 2026-10-13: POST-MORTEM FIX PLAN (9 WPs) FOR TODAY'S RUN
+
+**Owner evidence:** `C:\Users\HP PC\Downloads\Review yesterday.txt` — BHU 10W-2L, Corners 5W-3L, DC12 1W-1L, OVER15 37W-2L (stuffed with 1.01–1.18, wrong mix), Board 31W-8L, Longshots 14W-24L, mid slips 45.7–71.8%. Losers fingerprint: away team-total Overs at long odds, away DNB into home low-blocks, team-corner lines killed by game state, cup 0–0s, 2H underdog legs from trailing teams.
+**Standing owner rules:** OVER15 = Over 1.5 (+Asian 2.0) at 1.20–1.50 only, sub-1.19 legs to GOALS_FAV; 39 is a max never forced (empty slips OK, esp. Elite); METHOD_VERSION bump per batch at integration (agents: do NOT bump it).
+
+- [x] WP1 — OVER15/GOALS_FAV split (15 legs 1.20–1.34; GOALS_FAV absorbs 1.01–1.18; verifier agrees; ref exact)
+- [x] WP5 — cup exclusion (`senior.cup_pattern`) + Over 3.5 asymmetric gate (top-3 host bottom-3 only)
+- [x] WP2 — no-fill enforcement + LONGSHOTS (1.60–2.60, g≥0.05, DQ≥0.70; may be empty)
+- [x] WP3 — goals consistency screen (scored/concede rates home-away split, false-unders guard; losers refused, 91.7% retention)
+- [x] WP6 — team corners only for non-favorites (fair<0.60), else total line (GAME_STATE reroute)
+- [x] WP4 — away team-total Overs special bar (3-of-5, edge≥0.05, odds≤2.20)
+- [ ] WP6 — team corners only for non-favorites (favorite fair<0.60), else total line
+- [x] WP7 — away DNB needs Table agreement + home-winless-3; 2H underdog legs edge≥0.05
+- [x] WP8 — Elite + consistency + cup exclusion, may be empty
+- [ ] WP9 — (folded into WP2 LONGSHOTS caps)
+- [ ] Integration — version bump, frozen-slate proof (≥70% of 0–0/cup/away-blowout losers refused, ≥90% winners kept), ref exact, CI lock, rebuild, restart, commit/push/merge
+
 # SESSION — 2026-10-12/13: WP1 BANKER BOARD 2026-10-13.1 (uncommitted work-in-tree)
 
 **Addendum 2026-10-13 ~03:00 WAT (parent session, after the ledger below was written):** DC12 floor cut to 1.01 (`dc12.odds_min_exclusive`) + C8 relaxed to ≤2 per owner "fill-39" decision; verifier scores sub-1.25 dc_12 via the low-odds extension path so engine↔verifier agree (proven: frozen-slate Furstenfeld 1.19 leg books on both sides, DC12=1). Frozen-slate honesty note: screen passes 4/165 and the g≥0 gate leaves 1 leg — ~39 needs a future owner call on C4/C5/H2H-zero, none touched. Also closed: market-types regen 176 (GB alts), C8 H2H-gate parity (≥3 meetings), render STE wording, eleven-suite BHU pins (13 slips), settlement 4.0/5.0 rungs, `test_grading_ah_line` + `review184` + `directiveGuard` + `test_method_params` re-pins, engineInvariants GB allowlists. Ratings implemented behind `ratings.enabled=false` (no pick change). Dead-TS cleanup: 5 modules deleted, barrel trimmed, engine 99 files/2049 tests green, runtime typecheck 11/11 clean. `turbo run build` 11/11 green; OracleWorker + OracleBot restarted on fresh dist (PIDs 4724/9968, RUNNING). Pre-existing failures left alone: 3 booked-vs-planned render tests (fail at HEAD too). Nothing committed; nothing pushed.

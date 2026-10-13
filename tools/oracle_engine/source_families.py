@@ -358,3 +358,88 @@ def build_families(ev: dict, mu, now: datetime, h2h_fix: bool = False,
     }
     return ({k: v for k, v in fams.items() if v},
             {k: why for k, why in reasons.items() if not fams.get(k)})
+
+
+# ── WP3 goals-consistency rates (spec §4.10) ───────────────────────────────
+# Pure row readers over ``recentMatchDetails`` rows (``{venue, gf, ga, htGf,
+# htGa}``, newest first) plus the season-vs-recent gap. No params are read
+# here: thresholds live in ``contract/method_params.json`` (`goals_consistency`)
+# and are applied by the caller (``market_scorer``). A row with a missing
+# score counts as a miss (not-scored / not-conceded), never as a pass — the
+# same convention as the DC12 C7 screen — so short or scoreless data can only
+# fail through the caller's explicit na gate, never through a None here.
+
+
+def _window(rows: Any, window: int) -> list[dict]:
+    """First-``window`` recent rows (newest first); non-list input -> []."""
+    return list(rows or [])[:window] if isinstance(rows, list) else []
+
+
+def scored_rate(rows: Any, window: int = 5, min_goals: int = 1) -> float | None:
+    """Share of the first-``window`` rows with ``gf >= min_goals``.
+
+    ``None`` only when there are no rows at all (the caller's ``<4 rows`` na
+    gate maps short data to pass-through before this is ever judged)."""
+    rs = _window(rows, window)
+    if not rs:
+        return None
+    return sum(1 for m in rs if (num(m.get("gf")) or 0) >= min_goals) / len(rs)
+
+
+def concede_rate(rows: Any, window: int = 5, min_goals: int = 1) -> float | None:
+    """Share of the first-``window`` rows with ``ga >= min_goals`` (None when empty)."""
+    rs = _window(rows, window)
+    if not rs:
+        return None
+    return sum(1 for m in rs if (num(m.get("ga")) or 0) >= min_goals) / len(rs)
+
+
+def clean_sheet_rate(rows: Any, window: int = 5) -> float | None:
+    """Share of the first-``window`` rows with ``ga == 0`` (missing ga = not clean)."""
+    rs = _window(rows, window)
+    if not rs:
+        return None
+    return sum(1 for m in rs if num(m.get("ga")) == 0) / len(rs)
+
+
+def fh_scored_rate(rows: Any, window: int = 5) -> float | None:
+    """First-half equivalent of ``scored_rate``: share with ``htGf >= 1``."""
+    rs = _window(rows, window)
+    if not rs:
+        return None
+    return sum(1 for m in rs if (num(m.get("htGf")) or 0) >= 1) / len(rs)
+
+
+def fh_concede_rate(rows: Any, window: int = 5) -> float | None:
+    """First-half equivalent of ``concede_rate``: share with ``htGa >= 1``."""
+    rs = _window(rows, window)
+    if not rs:
+        return None
+    return sum(1 for m in rs if (num(m.get("htGa")) or 0) >= 1) / len(rs)
+
+
+def season_recent_gap(ev: dict, window: int = 5) -> float | None:
+    """Pooled season goals/game minus pooled recent goals/game (both teams).
+
+    Season = ``(gf + ga of both standings sides) / (played_h + played_a)``;
+    recent = ``sum(gf + ga) / n`` over the first-``window`` recent rows of both
+    sides with numeric scores. ``None`` (gate na) when either standings side
+    lacks ``played/gf/ga``, when either side has no recent rows at all, or
+    when no recent row carries scores. Row-count shortness (``<4`` rows) is the
+    caller's na gate; a side with 1-3 rows still returns a number here."""
+    st = stats_of(ev).get("standings") or {}
+    h, a = st.get("home") or {}, st.get("away") or {}
+    ph, gh, ah = num(h.get("played")), num(h.get("gf")), num(h.get("ga"))
+    pa, ga_, aa = num(a.get("played")), num(a.get("gf")), num(a.get("ga"))
+    if None in (ph, gh, ah, pa, ga_, aa) or ph <= 0 or pa <= 0:
+        return None
+    rm = stats_of(ev).get("recentMatchDetails") or {}
+    pool = []
+    for s in ("home", "away"):
+        for m in _window(rm.get(s), window):
+            f, c = num(m.get("gf")), num(m.get("ga"))
+            if f is not None and c is not None:
+                pool.append(f + c)
+    if not pool:
+        return None
+    return (gh + ah + ga_ + aa) / (ph + pa) - sum(pool) / len(pool)

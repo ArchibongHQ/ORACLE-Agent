@@ -281,10 +281,19 @@ def test_bhu_cap_treatment(P):
 def test_low_goal_rich_overs_join_goals_rich_and_over15(P):
     from tools.oracle_verify import slips18 as s18
     r = {"goal_rich": True}
-    ctx = {}
+    ctx = {"lam": (2.5, 1.0)}
     for mid in ("ou_o05", "fh_o05"):
         c = {"market_id": mid, "cat": "X", "side": "Over 0.5", "odds": 1.30, "edge_vote": 0.04}
         assert s18.qualifies("GOALS_RICH", r, c, P, ctx)
+        # WP1 narrow window: OVER15 is ou_o15/ou_o2 at 1.20-1.50 only; sub-1.20
+        # goal legs belong to GOALS_FAV, so ou_o05/fh_o05 never qualify OVER15.
+        assert not s18.qualifies("OVER15", r, c, P, ctx)
+        lo = dict(c, odds=1.15)
+        if mid == "ou_o05":
+            assert s18.qualifies("GOALS_FAV", r, lo, P, ctx)
+        # fh_o05 is a half-market: GOALS_FAV takes full-time lines only.
+    for mid in ("ou_o15", "ou_o2"):
+        c = {"market_id": mid, "cat": "Over/Under", "side": "Over 1.5", "odds": 1.30, "edge_vote": 0.04}
         assert s18.qualifies("OVER15", r, c, P, ctx)
     c = {"market_id": "ou_o25", "cat": "Over/Under", "side": "Over 2.5",
          "odds": 1.30, "edge_vote": 0.04}

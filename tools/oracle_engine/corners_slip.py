@@ -8,6 +8,12 @@ bookmaker's fair chance by 2 points, keep the Over with the most green groups
 (then the lowest odds) and pack up to 39 such legs into one slip. Corner
 Unders are never priced or booked.
 
+Team-vs-total game-state rule (WP6, §20.8): a home/away team-total Over ships
+only when the backed team is not a strong favorite (its 1X2 Shin fair is below
+``P.corners.fav_fair_max``); a favorite-backed team line reroutes to the
+fixture's qualifying total-line Over (same line when offered, else nearest),
+and a favorite with no qualifying total yields no leg (GAME_STATE).
+
 Normative source: ``docs/method/ORACLE_METHOD.md`` §20 and
 ``contract/method_params.json`` (``corners.slip``). The reference profile
 never reaches this module.
@@ -34,6 +40,46 @@ _MARKETS = (("T", "Corners - Over/Under", "cor_t_o", "total_lines"),
 def _clamp(x: float) -> float:
     lo, hi = _P["corners"]["lambda_clamp"]
     return min(hi, max(lo, x))
+
+
+def _fav_max() -> float:
+    """§20.8 WP6 threshold: the backed team is a strong favorite at/above this 1X2 Shin fair."""
+    try:
+        return float((_P.get("corners") or {}).get("fav_fair_max", 0.60))
+    except (TypeError, ValueError):
+        return 0.60
+
+
+def _fav_fairs(ev: dict) -> tuple[float | None, float | None]:
+    """§20.8 WP6 ``(home, away)`` 1X2 Shin fairs, or ``(None, None)`` when the
+    1X2 book is missing a priced outcome (rule na: the team line stands)."""
+    try:
+        book = MS.market_book(ev).get(("1X2", "")) or {}
+    except (AttributeError, TypeError):
+        return None, None
+    h, d, a = book.get("Home"), book.get("Draw"), book.get("Away")
+    if not h or not d or not a:
+        return None, None
+    try:
+        f = MS.shin([h, d, a])
+    except (ValueError, ZeroDivisionError):
+        return None, None
+    return f[0], f[2]
+
+
+def _nearest_total(qs: list[dict], line: float | None) -> dict | None:
+    """§20.8 WP6 reroute target: the qualifying total-line Over at the same line
+    when offered, else the nearest line (ties by ``K_c``, canonical first)."""
+    tots = [c for c in qs if c.get("subject") == "T"]
+    if not tots:
+        return None
+    try:
+        base = float(line)
+    except (TypeError, ValueError):
+        return max(tots, key=k_c)
+    gap = min(abs(float(c.get("line")) - base) for c in tots)
+    near = [c for c in tots if abs(float(c.get("line")) - base) == gap]
+    return max(near, key=k_c)                      # max keeps the first maximal row (canonical order)
 
 
 def corner_groups(ev: dict) -> dict:
@@ -137,7 +183,9 @@ def score_corners(ev: dict, devig: str, recal_c: dict | None, w_c: float | None)
         cands.append(c)
     if eligible and not cands:
         reason = "no corner market"
-    return dict(eligible=eligible, reason=reason, expected_total=E, groups=grp, candidates=cands)
+    fh, fa = _fav_fairs(ev)
+    return dict(eligible=eligible, reason=reason, expected_total=E, groups=grp, candidates=cands,
+                fav_fair_home=fh, fav_fair_away=fa)
 
 
 def k_c(c: dict) -> tuple:
@@ -151,20 +199,55 @@ def rank_key(c: dict, event_id: str) -> tuple:
 
 
 def build_corners_slip(records: list[dict]) -> list[dict]:
-    """§20.8-§20.9 one leg per fixture, ranked, at most ``caps.max_picks``."""
+    """§20.8-§20.9 one leg per fixture, ranked, at most ``caps.max_picks``.
+
+    WP6 team-vs-total rule: when the winning candidate is a home/away team
+    line backed by a strong favorite (that team's 1X2 Shin fair at/above
+    ``P.corners.fav_fair_max``), the fixture ships its qualifying total-line
+    Over (same line when offered, else nearest) instead; a favorite with no
+    qualifying total yields no leg (``team_vs_total.reason = GAME_STATE`` on
+    the record's corners block). A missing 1X2 book leaves the team line
+    standing (rule na), as do records without stored fairs."""
     best = []
     for rec in records:
-        qs = [c for c in (rec.get("corners") or {}).get("candidates") or [] if c["qualifies"]]
-        if qs:
-            c = max(qs, key=k_c)                       # max keeps the first maximal row (canonical order)
-            best.append((rank_key(c, rec["eventId"]), rec, c))
+        blk = rec.get("corners") or {}
+        qs = [c for c in blk.get("candidates") or [] if c["qualifies"]]
+        if not qs:
+            continue
+        c = max(qs, key=k_c)                       # max keeps the first maximal row (canonical order)
+        rerouted_from = None
+        if c.get("subject") in ("H", "A"):
+            fav = blk.get("fav_fair_home") if c["subject"] == "H" else blk.get("fav_fair_away")
+            if fav is not None and fav >= _fav_max():
+                alt = _nearest_total(qs, c.get("line"))
+                if alt is None:
+                    blk["team_vs_total"] = dict(decision="GAME_STATE", reason="GAME_STATE",
+                                                backed=c["subject"], fav_fair=fav,
+                                                fav_fair_max=_fav_max(), line=c.get("line"))
+                    continue
+                rerouted_from = c["type_key"]
+                blk["team_vs_total"] = dict(decision="REROUTED_TO_TOTAL", backed=c["subject"],
+                                            fav_fair=fav, fav_fair_max=_fav_max(),
+                                            from_type_key=rerouted_from, to_type_key=alt["type_key"])
+                c = alt
+        best.append((rank_key(c, rec["eventId"]), rec, c, rerouted_from))
     best.sort(key=lambda x: x[0])
-    return [dict(eventId=rec["eventId"], type_key=c["type_key"], market_id=c["market_id"], cap_type=c["cap_type"],
-                 tier="STRONG", odds=c["odds"], fair=c["fair"], p=c["p"], p_vote=c["p_vote"], g=c["g"],
-                 kickoff_utc=rec.get("kickoff_utc"), book_as=dict(c["book_as"]), green_groups=list(c["green_groups"]),
-                 expected_total=rec["corners"]["expected_total"])
-            for _, rec, c in best[: _P["caps"]["max_picks"]]]
+    out = []
+    for _, rec, c, rerouted_from in best[: _P["caps"]["max_picks"]]:
+        leg = dict(eventId=rec["eventId"], type_key=c["type_key"], market_id=c["market_id"], cap_type=c["cap_type"],
+                   tier="STRONG", odds=c["odds"], fair=c["fair"], p=c["p"], p_vote=c["p_vote"], g=c["g"],
+                   kickoff_utc=rec.get("kickoff_utc"), book_as=dict(c["book_as"]), green_groups=list(c["green_groups"]),
+                   expected_total=rec["corners"]["expected_total"])
+        if rerouted_from is not None:
+            leg["rerouted_from"] = rerouted_from
+        out.append(leg)
+    return out
+
+
+#: §20.8 WP6 drop reason, reported on the record's corners block when a
+#: favorite-backed team line has no qualifying total-line Over to reroute to.
+GAME_STATE = "GAME_STATE"
 
 
 __all__ = ["KIND", "DESCRIPTION", "GROUPS", "corner_groups", "pois_over", "why_not", "score_corners", "k_c",
-           "rank_key", "build_corners_slip"]
+           "rank_key", "build_corners_slip", "GAME_STATE"]
