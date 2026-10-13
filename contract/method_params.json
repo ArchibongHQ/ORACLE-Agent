@@ -1,6 +1,6 @@
 {
   "_doc": "Single source of ORACLE method parameters, read by BOTH independent Python engines (tools/oracle_engine and tools/oracle_verify). Method specification: docs/method/ORACLE_METHOD.md. Values are the approved 2026-10-09 reference method (session_scripts/myindep.py + myslips.py) and owner decisions D1-D24. Change a value here ONLY with a METHOD_VERSION bump; a version mismatch between engines downgrades the verifier to safety-checks-only (D20e).",
-  "METHOD_VERSION": "2026-10-13.1",
+  "METHOD_VERSION": "2026-10-14.1",
   "flags": {
     "_doc": "D1: a family is a green flag when its p >= fair + green_margin; opposing when p <= fair - oppose_margin.",
     "green_margin": 0.02,
@@ -31,7 +31,8 @@
     "banker_odds_min": 1.25,
     "banker_odds_max": 1.65,
     "banker_p_min": 0.8,
-    "goalrich_low_floor": 1.15
+    "goalrich_low_floor": 1.15,
+    "over35_asymmetric": {"enabled": true, "min_teams": 6}
   },
   "calibration": {
     "_doc": "D3: grid-search (H, rho, S) per run so model slate means of P(home), P(draw), P(over 2.5) match the de-vigged market (least squares). Iteration order is H outer, rho middle, S inner, strict '<' so the FIRST minimum wins (ties resolve by grid order; do not re-sort). Per-market-type slate-mean (p - fair) is subtracted only when n >= debias_min_n; smaller types are not selectable.",
@@ -155,16 +156,21 @@
       "p_vote_min": 0.7,
       "g_min": 0.05,
       "odds_max": 1.65,
-      "min_applicable": 2
+      "min_applicable": 2,
+      "require_consistency": true,
+      "exclude_cup": true
     },
     "goals_rich": {
       "over_lines": [0.5, 2.5, 3.0, 3.5],
       "team_total_any_line": true
     },
     "over15": {
+      "markets": ["ou_o15", "ou_o2"],
+      "floor": 1.2,
+      "ceiling": 1.5,
       "over_lines": [1.5],
       "asian_over_lines": [2.0],
-      "both_halves_under_1_5_no": true,
+      "both_halves_under_1_5_no": false,
       "g_min": 0.0
     },
     "morning": {
@@ -175,7 +181,10 @@
       "start_utc": "14:00"
     },
     "longshots": {
-      "odds_min": 1.6
+      "odds_min": 1.6,
+      "odds_max": 2.6,
+      "g_min": 0.05,
+      "dq_min": 0.7
     },
     "random": {
       "g_min": 0.0,
@@ -188,7 +197,7 @@
       "lambda_total_min": 2.5,
       "odds_max_exclusive": 1.2,
       "g_min": 0.0,
-      "markets": ["ou_o1.5", "tth_o0.5_fav", "total_o0.5"]
+      "markets": ["ou_o15", "ou_o2", "ou_o05", "tth_o05", "tta_o05"]
     },
     "ah": {
       "uncapped": true
@@ -202,7 +211,8 @@
   "senior": {
     "_doc": "D15: a league whose name matches this regex (case-insensitive) is non-senior (women/youth/reserve); labelled and excluded from Bankers.",
     "non_senior_league_pattern": "women|\\bw\\b|u1[0-9]|u2[0-3]|reserve|youth|olympic",
-    "non_senior_team_pattern": "(^Jong\\s|\\s(B|II|2|U-?1[0-9]|U-?2[0-3]|Am|Amateur)$|\\sReserves?$|\\sYouth$)"
+    "non_senior_team_pattern": "(^Jong\\s|\\s(B|II|2|U-?1[0-9]|U-?2[0-3]|Am|Amateur)$|\\sReserves?$|\\sYouth$)",
+    "cup_pattern": "cup|copa|trophy|shield"
   },
   "goal_rich": {
     "_doc": "D14: a fixture is goal-rich when its sidecar `leagueId` equals a listed `tournament_id` (Sportradar id; globally unique, so 'Ligue 2' Algeria sr:tournament:14321 or 'National League' England/Israel/Myanmar can never match), OR its league is senior men's with slate mean goals >= slate_mean_min over >= min_fixtures fixtures. NEVER match on league name: the sidecar has no country field and names collide (8+ 'Premier League's on 2026-10-09). country/league/aliases are labels for humans only. id_verified=false = id from Sofascore convention not yet seen in a sidecar; confirm on first sighting. Ranking/slips only.",
@@ -344,6 +354,7 @@
     "_doc": "D11: Corners O/U priced at this line only when both teams' corner averages and a corner market exist; otherwise 'no corner data'.",
     "line": 7.5,
     "lambda_clamp": [1.5, 12],
+    "fav_fair_max": 0.6,
     "slip": {
       "_doc": "§20 Corners Only slip. Groups Recent5 (recentCorners/Against, sample recentGoals.n) and SeasonTable (possessionValue.corners_avg, sample standings.played); Poisson per team / total; Over only; one leg per fixture by most green groups, then share, then lowest odds, then p_vote.",
       "total_lines": [6.5, 7.5, 8.5, 9.5],
@@ -516,6 +527,22 @@
     "fav_fair_max": 0.62,
     "min_evaluable": 3,
     "uncapped": true
+  },
+  "goals_consistency": {
+    "_doc": "WP3 goals consistency screen (§4.10, normative-only; the reference profile ignores it). Team Over 1.5 needs the backed side scoring 2+ in >= scored_min of its last window_n games at its venue; match Over 2.5/3.5 needs both scored-rates >= scored_min/window_n and at least one side conceding in >= concede_min (else CONSISTENCY); shippable Unders are vetoed (SLUMP) when pooled season goals/game exceeds pooled recent goals/game by > slump_gap. Short data (< minimums.recent_records_min rows) is na (pass-through, never fail).",
+    "scored_min": 3,
+    "concede_min": 3,
+    "window_n": 5,
+    "slump_gap": 0.8
+  },
+  "team_gates": {
+    "_doc": "WP4+WP7 away-side special bars (§4.11/§8.4, normative-only; the reference profile ignores them). Away Over 1.5/2.5 (tta_o15/tta_o25) ships only when the away side scored 2+ in >= away_over_min_scored of its last 5 away-venue rows, the vote edge >= away_over_min_edge and the booked odds <= away_over_odds_max (else AWAY_FORM). Away DNB (dnb_a) ships only when the Table family is green (when dnb_away_table_agree) and the home side is winless across its last dnb_away_home_winless_n recent rows, any venue/comp (else DNB_HOME_FORM). Double Chance legs on the underdog side (fair < 0.5: shdc_1x/shdc_x2/shdc_12/dc_12/dc_1x/dc_x2) ship only with vote edge >= h2_underdog_min_edge (else H2_UNDERDOG). Short data (< minimums.recent_records_min rows) is na (pass-through, never fail); refused legs stay scored with their reason code.",
+    "away_over_min_scored": 3,
+    "away_over_min_edge": 0.05,
+    "away_over_odds_max": 2.20,
+    "dnb_away_table_agree": true,
+    "dnb_away_home_winless_n": 3,
+    "h2_underdog_min_edge": 0.05
   },
   "evidence_groups_extra": {
     "Draw": {

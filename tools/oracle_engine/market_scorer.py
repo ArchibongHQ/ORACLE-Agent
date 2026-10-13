@@ -14,10 +14,14 @@ Arithmetic mirrors ``session_scripts/myindep.py`` op for op (numpy masks,
 from __future__ import annotations
 
 import math
+import re
+
 import numpy as np
 
 from .directive import METHOD_PARAMS
-from .source_families import RECENT, RESULTS_ONLY, SEASON, num
+from .source_families import RECENT, RESULTS_ONLY, SEASON, num, recent_rows
+from .source_families import scored_rate as _scored_rate
+from .source_families import season_recent_gap as _season_recent_gap
 
 _G = METHOD_PARAMS["grid"]
 _GATES = METHOD_PARAMS["gates"]
@@ -25,6 +29,338 @@ _CORN = METHOD_PARAMS["corners"]
 _LADDER = METHOD_PARAMS["ah_ladder"]
 _BLEND = METHOD_PARAMS["families"]["season_ou_rate_blend"]
 EPS = 1e-9
+
+
+# ── WP5 goal-slip gates (normative-only; reference profile never calls these) ─
+_CUP_PATTERN = (METHOD_PARAMS.get("senior", {}).get("cup_pattern")
+                or "cup|copa|trophy|shield")
+try:
+    _CUP_RE = re.compile(_CUP_PATTERN, re.IGNORECASE)
+except re.error:  # pragma: no cover - invalid params pattern falls back to the default
+    _CUP_RE = re.compile(r"cup|copa|trophy|shield", re.IGNORECASE)
+
+
+def is_cup_fixture(league) -> bool:
+    """WP5 (a): True when the league name matches ``senior.cup_pattern`` (case-insensitive,
+    same technique as the thin-league regex). Cup fixtures are ineligible for the goal
+    slips (OVER15 / GOALS_FAV / GOALRICH / GOALS) but stay eligible elsewhere."""
+    return bool(_CUP_RE.search(str(league or "")))
+
+
+def _over35_cfg() -> dict:
+    cfg = METHOD_PARAMS.get("gates", {}).get("over35_asymmetric") or {}
+    return cfg if isinstance(cfg, dict) else {}
+
+
+def over35_asymmetry_ok(ev: dict, events) -> bool:
+    """WP5 (b): Over 3.5 asymmetric gate (normative-only, display-only refusal).
+
+    ``ou_o35`` ships only when, within the SAME ``leagueId`` group with ``>= min_teams``
+    (default 6) distinct teams having standings (played/gf/ga), the home side's attack
+    (goals scored per game ``gf/played``) ranks <= 3 AND the away side's defence (goals
+    conceded per game ``ga/played``) ranks in the bottom 3 (``>= n-2`` 1-indexed).
+    Anything else (missing leagueId/standings, short group, ranks miss) returns False
+    (refused with reason NO_ASYMMETRY; the candidate stays scored for closest/NO-BET
+    reporting). Gate off (``enabled: false``) returns True."""
+    if not _over35_cfg().get("enabled", True):
+        return True
+    try:
+        min_teams = int(_over35_cfg().get("min_teams", 6))
+    except (TypeError, ValueError):
+        min_teams = 6
+    lid = (ev or {}).get("leagueId")
+    if not lid:
+        return False
+    teams: dict[str, tuple[float, float]] = {}
+    for e in events or []:
+        if (e or {}).get("leagueId") != lid:
+            continue
+        for side, name_key in (("home", "home"), ("away", "away")):
+            team = str((e or {}).get(name_key) or "").strip().lower()
+            if not team:
+                continue
+            if team in teams:
+                continue
+            st = (((e or {}).get("stats") or {}).get("standings") or {}).get(side) or {}
+            played, gf, ga = num(st.get("played")), num(st.get("gf")), num(st.get("ga"))
+            if played is None or gf is None or ga is None or played <= 0:
+                continue
+            teams[team] = (gf / played, ga / played)
+    n = len(teams)
+    if n < min_teams:
+        return False
+    home = str((ev or {}).get("home") or "").strip().lower()
+    away = str((ev or {}).get("away") or "").strip().lower()
+    if home not in teams or away not in teams:
+        return False
+    attack = sorted(teams.items(), key=lambda kv: (-kv[1][0], kv[0]))
+    attack_rank = next(i for i, (t, _) in enumerate(attack) if t == home) + 1
+    defence = sorted(teams.items(), key=lambda kv: (kv[1][1], kv[0]))
+    defence_rank = next(i for i, (t, _) in enumerate(defence) if t == away) + 1
+    return attack_rank <= 3 and defence_rank >= n - 2
+
+
+# ── WP3 goals-consistency screen (normative-only; reference profile never calls these) ─
+#: Reason codes travelling on refused goals candidates (closest/NO-BET
+#: reporting, never silent): CONSISTENCY = the backed side(s) do not score /
+#: concede like an Over needs; SLUMP = the false-unders guard fired.
+CONSISTENCY = "CONSISTENCY"
+SLUMP = "SLUMP"
+#: §4.10 market ids judged by the screen; every other candidate passes through untouched.
+_WP3_GATED_IDS = frozenset(("tth_o15", "tta_o15", "ou_o25", "ou_o35", "ou_u35", "ou_u45"))
+
+
+def _gc_cfg() -> dict:
+    cfg = METHOD_PARAMS.get("goals_consistency") or {}
+    if not isinstance(cfg, dict):
+        return {"scored_min": 3, "concede_min": 3, "window_n": 5, "slump_gap": 0.8}
+    return {"scored_min": int(cfg.get("scored_min", 3)), "concede_min": int(cfg.get("concede_min", 3)),
+            "window_n": int(cfg.get("window_n", 5)), "slump_gap": float(cfg.get("slump_gap", 0.8))}
+
+
+def _gc_sides(ev: dict, window: int) -> tuple[list, list]:
+    """``(home_rows, away_rows)``: first-``window`` recent rows per side."""
+    return list(recent_rows(ev, "home"))[:window], list(recent_rows(ev, "away"))[:window]
+
+
+def _gc_short(ev: dict, window: int) -> bool:
+    """Missing/short-data na gate: either side has fewer than
+    ``minimums.recent_records_min`` (4) recent rows -> every WP3 gate passes through."""
+    try:
+        rmin = int((METHOD_PARAMS.get("minimums") or {}).get("recent_records_min", 4))
+    except (TypeError, ValueError):
+        rmin = 4
+    rh, ra = _gc_sides(ev, window)
+    return len(rh) < rmin or len(ra) < rmin
+
+
+def team_o15_ok(ev: dict, side: str) -> bool:
+    """WP3 rule 1: the backed side scored 2+ in >= scored_min of its last window_n
+    games AT ITS VENUE (home team's home rows / away team's away rows), strictly
+    venue-split. Short data (<4 rows a side) or no venue-split rows at all = na (True)."""
+    cfg = _gc_cfg()
+    rh, ra = _gc_sides(ev, cfg["window_n"])
+    if _gc_short(ev, cfg["window_n"]):
+        return True
+    rows = rh if side == "home" else ra
+    venue_rows = [m for m in rows if (m or {}).get("venue") == side]
+    if not venue_rows:
+        return True
+    hits = sum(1 for m in venue_rows if (num(m.get("gf")) or 0) >= 2)
+    return hits >= cfg["scored_min"]
+
+
+def match_scored_ok(ev: dict) -> bool:
+    """WP3 rule 2: both teams' scored-rate (gf>=1 over last-window_n, all venues)
+    >= scored_min/window_n (3/5 = 60%). Short data = na (True)."""
+    cfg = _gc_cfg()
+    if _gc_short(ev, cfg["window_n"]):
+        return True
+    bar = cfg["scored_min"] / cfg["window_n"]
+    rh, ra = _gc_sides(ev, cfg["window_n"])
+    for rows in (rh, ra):
+        rate = _scored_rate(rows, cfg["window_n"])
+        if rate is not None and rate < bar:
+            return False
+    return True
+
+
+def match_concede_ok(ev: dict) -> bool:
+    """WP3 rule 3 (miser-veto): an Over 2.5 needs at least one side that concedes
+    regularly (ga>=1 in >= concede_min of last-window_n). Refused (False) only when
+    BOTH sides conceded in fewer than concede_min (both rates <= 40% at 3-of-5).
+    Short data = na (True)."""
+    cfg = _gc_cfg()
+    if _gc_short(ev, cfg["window_n"]):
+        return True
+    rh, ra = _gc_sides(ev, cfg["window_n"])
+    regular = []
+    for rows in (rh, ra):
+        n = sum(1 for m in rows if (num(m.get("ga")) or 0) >= 1)
+        regular.append(n >= cfg["concede_min"])
+    return any(regular)
+
+
+def match_over_ok(ev: dict) -> bool:
+    """WP3 rules 2+3 for ou_o25/ou_o35: both Scoring (rule 2) and concession (rule 3) hold."""
+    return match_scored_ok(ev) and match_concede_ok(ev)
+
+
+def slump_fires(ev: dict) -> bool:
+    """WP3 rule 4 (false-unders guard): pooled season goals/game exceeds pooled
+    recent goals/game by more than slump_gap -> the fixture's shippable Unders
+    (ou_u35/ou_u45) are vetoed and the Over ranks first instead. Short data or
+    missing standings = na (False, never vetoes)."""
+    cfg = _gc_cfg()
+    if _gc_short(ev, cfg["window_n"]):
+        return False
+    gap = _season_recent_gap(ev, cfg["window_n"])
+    return gap is not None and gap > cfg["slump_gap"]
+
+
+def goals_consistency_ok(ev: dict, market_id: str) -> tuple[bool, str | None]:
+    """``(ok, reason)`` for one market id: CONSISTENCY (rules 1-3) or SLUMP (rule 4),
+    else ``(True, None)`` (pass-through for ungated ids and short data)."""
+    if market_id in ("tth_o15", "tta_o15"):
+        ok = team_o15_ok(ev, "home" if market_id == "tth_o15" else "away")
+        return (ok, None if ok else CONSISTENCY)
+    if market_id in ("ou_o25", "ou_o35"):
+        ok = match_over_ok(ev)
+        return (ok, None if ok else CONSISTENCY)
+    if market_id in ("ou_u35", "ou_u45"):
+        veto = slump_fires(ev)
+        return (not veto, SLUMP if veto else None)
+    return True, None
+
+
+# ── WP4+WP7 away-side special bars (normative-only; reference profile never calls these) ─
+#: Reason codes travelling on refused away-side candidates (closest/NO-BET
+#: reporting, never silent): AWAY_FORM = an away Over 1.5/2.5 without the away
+#: scoring form, the vote edge, or the price bar; DNB_HOME_FORM = an away DNB
+#: without Table agreement or against a home side that recently won;
+#: H2_UNDERDOG = a Double Chance leg on the underdog side without the vote edge.
+AWAY_FORM = "AWAY_FORM"
+DNB_HOME_FORM = "DNB_HOME_FORM"
+H2_UNDERDOG = "H2_UNDERDOG"
+#: §4.11 market ids judged by the away-Over bar; every other candidate passes through untouched.
+_WP4_GATED_IDS = frozenset(("tta_o15", "tta_o25"))
+#: §8.4 market ids judged by the 2H/DC underdog bar (full-time DC + 2nd-half DC).
+_WP7_H2_IDS = frozenset(("shdc_1x", "shdc_x2", "shdc_12", "dc_12", "dc_1x", "dc_x2"))
+
+
+def _tg_cfg() -> dict:
+    cfg = METHOD_PARAMS.get("team_gates") or {}
+    if not isinstance(cfg, dict):
+        cfg = {}
+    def _num(key, default):
+        try:
+            return float(cfg.get(key, default))
+        except (TypeError, ValueError):
+            return float(default)
+    try:
+        winless_n = int(cfg.get("dnb_away_home_winless_n", 3))
+    except (TypeError, ValueError):
+        winless_n = 3
+    return {"away_over_min_scored": int(_num("away_over_min_scored", 3)),
+            "away_over_min_edge": _num("away_over_min_edge", 0.05),
+            "away_over_odds_max": _num("away_over_odds_max", 2.20),
+            "dnb_away_table_agree": bool(cfg.get("dnb_away_table_agree", True)),
+            "dnb_away_home_winless_n": winless_n,
+            "h2_underdog_min_edge": _num("h2_underdog_min_edge", 0.05)}
+
+
+def _tg_short(ev: dict) -> bool:
+    """Missing/short-data na gate: either side has fewer than
+    ``minimums.recent_records_min`` (4) recent rows -> every WP4/WP7 gate passes through."""
+    try:
+        rmin = int((METHOD_PARAMS.get("minimums") or {}).get("recent_records_min", 4))
+    except (TypeError, ValueError):
+        rmin = 4
+    rh = list(recent_rows(ev, "home"))[:5]
+    ra = list(recent_rows(ev, "away"))[:5]
+    return len(rh) < rmin or len(ra) < rmin
+
+
+def away_over_form_ok(ev: dict) -> bool:
+    """WP4 form leg: the away side scored 2+ in >= ``away_over_min_scored`` (3) of
+    its last-5 AWAY-venue rows (``recent_rows(ev, "away")[:5]`` filtered to
+    ``venue == "away"``). Short data (<4 rows a side) or no away-venue rows at
+    all = na (True). A row with a missing score counts as a miss, never a pass."""
+    cfg = _tg_cfg()
+    if _tg_short(ev):
+        return True
+    venue_rows = [m for m in list(recent_rows(ev, "away"))[:5] if (m or {}).get("venue") == "away"]
+    if not venue_rows:
+        return True
+    hits = sum(1 for m in venue_rows if (num(m.get("gf")) or 0) >= 2)
+    return hits >= cfg["away_over_min_scored"]
+
+
+def away_over_ok(ev: dict, market_id: str, edge_vote: float | None = None,
+                 odds: float | None = None) -> tuple[bool, str | None]:
+    """WP4 full bar for ``tta_o15`` / ``tta_o25``: away scoring form (§4.11 leg 1)
+    AND vote edge ``edge_vote >= away_over_min_edge`` (0.05) AND booked odds
+    ``<= away_over_odds_max`` (2.20), else ``(False, AWAY_FORM)``. Ungated ids
+    (home Overs and everything else) and short data pass through ``(True, None)``.
+    A missing edge/odds/table verdict never meets the bar (fail, not na)."""
+    if market_id not in _WP4_GATED_IDS:
+        return True, None
+    if _tg_short(ev):
+        return True, None
+    cfg = _tg_cfg()
+    if not away_over_form_ok(ev):
+        return False, AWAY_FORM
+    if edge_vote is None or not (edge_vote >= cfg["away_over_min_edge"]):
+        return False, AWAY_FORM
+    if odds is None or not (odds <= cfg["away_over_odds_max"]):
+        return False, AWAY_FORM
+    return True, None
+
+
+def dnb_home_winless_ok(ev: dict) -> bool:
+    """WP7 home-low-block read: the home side is winless (no row with ``gf > ga``)
+    across its last ``dnb_away_home_winless_n`` (3) recent rows, any venue or
+    competition. Short data (<4 rows a side) = na (True). A row with a missing
+    score cannot prove a win, so it counts as winless-continuing, never as a win."""
+    cfg = _tg_cfg()
+    if _tg_short(ev):
+        return True
+    rows = list(recent_rows(ev, "home"))[:max(cfg["dnb_away_home_winless_n"], 0)]
+    for m in rows:
+        gf, ga = num((m or {}).get("gf")), num((m or {}).get("ga"))
+        if gf is not None and ga is not None and gf > ga:
+            return False
+    return True
+
+
+def dnb_away_ok(ev: dict, market_id: str, table_green: bool | None = None) -> tuple[bool, str | None]:
+    """WP7 away-DNB bar for ``dnb_a``: the Table family is green on the fixture
+    (when ``dnb_away_table_agree``) AND the home side is winless (§8.4 leg 2),
+    else ``(False, DNB_HOME_FORM)``. Any other market id and short data pass
+    through ``(True, None)``. A missing/False Table verdict never meets the bar."""
+    if market_id != "dnb_a":
+        return True, None
+    if _tg_short(ev):
+        return True, None
+    cfg = _tg_cfg()
+    if cfg["dnb_away_table_agree"] and not table_green:
+        return False, DNB_HOME_FORM
+    if not dnb_home_winless_ok(ev):
+        return False, DNB_HOME_FORM
+    return True, None
+
+
+def h2_underdog_ok(market_id: str, fair: float | None = None,
+                   edge_vote: float | None = None) -> tuple[bool, str | None]:
+    """WP7 2H/DC underdog bar: a Double Chance leg on the underdog side (one of
+    ``shdc_1x`` / ``shdc_x2`` / ``shdc_12`` / ``dc_12`` / ``dc_1x`` / ``dc_x2``
+    with ``fair < 0.5``) needs vote edge ``>= h2_underdog_min_edge`` (0.05),
+    else ``(False, H2_UNDERDOG)``. Favourite-side legs (``fair >= 0.5``),
+    unevaluable fair (None), and every other market id pass through ``(True,
+    None)``. A missing edge on a gated underdog leg never meets the bar."""
+    if market_id not in _WP7_H2_IDS:
+        return True, None
+    if fair is None or not (fair < 0.5):
+        return True, None
+    cfg = _tg_cfg()
+    if edge_vote is None or not (edge_vote >= cfg["h2_underdog_min_edge"]):
+        return False, H2_UNDERDOG
+    return True, None
+
+
+def team_gate_ok(ev: dict, market_id: str | None, *, edge_vote: float | None = None,
+                 odds: float | None = None, fair: float | None = None,
+                 table_green: bool | None = None) -> tuple[bool, str | None]:
+    """WP4+WP7 dispatcher: ``(ok, reason)`` for one market id, first failing bar
+    wins (away-Over, then away-DNB, then 2H/DC underdog), else ``(True, None)``
+    (pass-through for ungated ids, favourite-side legs and short data)."""
+    ok, reason = away_over_ok(ev, market_id or "", edge_vote, odds)
+    if not ok:
+        return ok, reason
+    ok, reason = dnb_away_ok(ev, market_id or "", table_green)
+    if not ok:
+        return ok, reason
+    return h2_underdog_ok(market_id or "", fair, edge_vote)
 
 N = _G["max_goals"] + 1
 KS = np.arange(N)
@@ -572,6 +908,18 @@ def score_fixture(ev: dict, fams: dict, grids: dict, *, reference: bool, devig: 
                         app=[k for k in per if k not in display_only]))
         if r.get("slip_only"):
             out[-1]["slip_only"] = True
+        if not reference and r["id"] in _WP3_GATED_IDS:
+            # WP3 §4.10 (normative-only): annotate the judged goals candidates with
+            # their consistency verdict. Refused candidates stay scored and carry
+            # their reason (CONSISTENCY / SLUMP) via the existing WP5 passthrough
+            # (`goal_slip_exclusion`, kept by directive_select._cand_record) for
+            # closest/NO-BET reporting -- never dropped silently. Reference output
+            # is untouched (the block is skipped, so W9 stays byte-identical).
+            _ok, _reason = goals_consistency_ok(ev, r["id"])
+            out[-1]["consistency_ok"] = _ok
+            out[-1]["consistency_reason"] = _reason
+            if not _ok:
+                out[-1]["goal_slip_exclusion"] = _reason
         if r["src"][0] == "ahLadder":
             k = float(r["src"][1])
             out[-1].update(ah_side=r["src"][2], ah_line=(k if r["src"][2] == "home" else -k) + 0.0,
@@ -580,4 +928,9 @@ def score_fixture(ev: dict, fams: dict, grids: dict, *, reference: bool, devig: 
 
 
 __all__ = ["grid", "family_grids", "convolve_halves", "masks", "shin", "recal_class", "HALF_MARKET_IDS", "p_side", "ah_wq", "fair_of", "market_book", "universe", "price_row",
-           "score_fixture", "ah_sign_proof", "fmt_hcp", "hcp_label", "ladder_keys", "corner_families", "corner_over_p"]
+           "score_fixture", "ah_sign_proof", "fmt_hcp", "hcp_label", "ladder_keys", "corner_families", "corner_over_p",
+           "is_cup_fixture", "over35_asymmetry_ok",
+           "CONSISTENCY", "SLUMP", "team_o15_ok", "match_scored_ok", "match_concede_ok", "match_over_ok",
+           "slump_fires", "goals_consistency_ok",
+           "AWAY_FORM", "DNB_HOME_FORM", "H2_UNDERDOG", "away_over_form_ok", "away_over_ok",
+           "dnb_home_winless_ok", "dnb_away_ok", "h2_underdog_ok", "team_gate_ok"]

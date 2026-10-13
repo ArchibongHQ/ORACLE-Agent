@@ -34,14 +34,14 @@ if "BHU15_NO" not in ELEVEN_KINDS and _SL.get("bhu15_no") is not None:
 #: DC12 joins OVER15/GOALS_FAV: it covers two outcomes so is natively short-priced (owner 2026-10-13: floor 1.01).
 LOW_FLOOR_KINDS = ("OVER15", "GOALS_FAV", "DC12")
 DESCRIPTIONS = {
-    "ELITE": "Elite Gate: every evidence group green, p_vote >= 0.70, vote edge >= 5 pts, odds <= 1.65",
+    "ELITE": "Elite Gate: every evidence group green, p_vote >= 0.70, vote edge >= 5 pts, odds <= 1.65, WP3 consistency pass, no cup fixtures; short or empty, never padded",
     "GOALS_RICH": "Goal-rich leagues: Over 2.5/3/3.5 or team-total Overs with a vote edge >= 3 pts",
     "OVER15": "Goal-rich leagues: Over 1.5, Over 2.0 or Both Halves Under 1.5 - No (odds floor 1.01)",
     "AH": "Asian Handicap rungs with a vote edge >= 3 pts",
     "INSURANCE": "Result-side cover (DC, DNB, 1X2, 2nd-half, X-or-Over Yes) with a vote edge >= 3 pts",
     "MORNING": "Kick-off 10:00-14:00 UTC, any market with a vote edge >= 3 pts",
     "EVENING": "Kick-off from 14:00 UTC, any market with a vote edge >= 3 pts",
-    "LONGSHOTS": "Odds >= 1.60 with a vote edge >= 3 pts",
+    "LONGSHOTS": "Odds 1.60-2.60 with a vote edge >= 5 pts and fixture DQ >= 0.70; short or empty, never padded",
     "RANDOM": "Deterministic weighted draw (fair x (1 + green-group share)), vote edge >= 0",
     "GOALS_FAV": "High-scoring favourites: Over 0.5/1.5 or the favourite's Over 0.5 at odds < 1.20",
     "DC12": "Double Chance Home or Away passing the draw-risk screen, lowest draw chance first",
@@ -50,6 +50,17 @@ DESCRIPTIONS = {
 }
 _INSURANCE_CATS = frozenset(("2nd Half - Double Chance", "2nd Half - Draw No Bet", "Double Chance",
                              "Draw No Bet", "1X2", "Home Team Or Over", "Away Team Or Over", "Draw Or Over"))
+
+#: ── WP2 LONGSHOTS caps + WP8 Elite tightening (normative-only) ───────────────
+#: LONGSHOTS legs need odds in [odds_min, odds_max], vote edge >= g_min and
+#: fixture DQ >= dq_min (all under ``slips.longshots``); refused legs carry
+#: LONG_ODDS / LONG_EDGE / LONG_DQ. ELITE legs additionally need the WP3
+#: consistency pass (goals legs only; non-goals legs unaffected) and no cup
+#: fixture (CUP_FIXTURE). Both slips return qualifying legs only (no-fill).
+LONG_ODDS = "LONG_ODDS"
+LONG_EDGE = "LONG_EDGE"
+LONG_DQ = "LONG_DQ"
+CUP_FIXTURE = "CUP_FIXTURE"
 
 
 def is_goal_market_181(market_id: str | None) -> bool:
@@ -265,21 +276,87 @@ def random_key(date: str, event_id: str, c: dict) -> float:
 
 
 def in_pool(c: dict, kind: str) -> bool:
-    """§18.1 shared pool rules (the floor depends on the slip)."""
-    floor = _SL["low_odds_floor"] if kind in LOW_FLOOR_KINDS else _G["odds_min"]
+    """§18.1 shared pool rules (the floor depends on the slip).
+
+    WP1: OVER15 reads its own window from ``slips.over15.{floor, ceiling}``
+    (1.20-1.50); every other slip keeps the shared floor/ceiling."""
+    if kind == "OVER15":
+        _o15 = _SL["over15"]
+        floor = _o15.get("floor", _SL["low_odds_floor"])
+        ceiling = _o15.get("ceiling", _G["odds_max"])
+    else:
+        floor = _SL["low_odds_floor"] if kind in LOW_FLOOR_KINDS else _G["odds_min"]
+        ceiling = _G["odds_max"]
     return (not c["restricted"] and c["selectable"] and not c.get("ah_blocked")
-            and abs(c["edge_vote"]) <= _G["veto_abs_gap"] and floor <= c["odds"] <= _G["odds_max"])
+            and abs(c["edge_vote"]) <= _G["veto_abs_gap"] and floor <= c["odds"] <= ceiling)
+
+
+def _longshots_cfg() -> tuple:
+    """``(odds_min, odds_max, g_min, dq_min)`` for LONGSHOTS (WP2, normative-only)."""
+    ls = _SL.get("longshots") or {}
+    return (float(ls.get("odds_min", 1.60)), float(ls.get("odds_max", _G["odds_max"])),
+            float(ls.get("g_min", _SL.get("gate_g_min", 0.03))), float(ls.get("dq_min", 0.70)))
+
+
+def _rec_dq(rec: dict) -> float | None:
+    """Fixture DQ score (``rec["dq"]`` is ``{score, ...}`` on live records)."""
+    dq = (rec or {}).get("dq")
+    if isinstance(dq, dict):
+        dq = dq.get("score")
+    try:
+        return None if dq is None else float(dq)
+    except (TypeError, ValueError):
+        return None
+
+
+def longshot_reason(c: dict, rec: dict) -> str | None:
+    """WP2 refusal reason for a LONGSHOTS candidate (None = qualifies)."""
+    omin, omax, gmin, dqmin = _longshots_cfg()
+    o = c.get("odds")
+    if o is None or not (omin <= o <= omax):
+        return LONG_ODDS
+    g = c.get("edge_vote")
+    if g is None or g < gmin:
+        return LONG_EDGE
+    dq = _rec_dq(rec)
+    if dq is None or dq < dqmin:
+        return LONG_DQ
+    return None
+
+
+def elite_exclusion(c: dict, rec: dict) -> str | None:
+    """WP8 refusal reason for an ELITE candidate (None = passes the new gates).
+
+    Cup fixtures (``labels.cup``) refuse with CUP_FIXTURE; goals legs refused by
+    the WP3 consistency screen (the scorer's annotation) refuse with CONSISTENCY
+    / SLUMP; non-goals legs are unaffected."""
+    e = _SL.get("elite") or {}
+    if e.get("exclude_cup", True):
+        lab = (rec or {}).get("labels") or {}
+        if lab.get("cup") or MS.is_cup_fixture((rec or {}).get("league")):
+            return CUP_FIXTURE
+    if e.get("require_consistency", True):
+        if c.get("consistency_ok") is False:
+            return c.get("consistency_reason") or MS.CONSISTENCY
+        if c.get("goal_slip_exclusion") in (MS.CONSISTENCY, MS.SLUMP):
+            return c["goal_slip_exclusion"]
+    return None
 
 
 def qualifies(kind: str, c: dict, rec: dict) -> bool:
-    """§18.2 slip rule for one pool candidate (``in_pool`` already true)."""
+    """§18.2 slip rule for one pool candidate (``in_pool`` already true).
+
+    WP2/WP8 no-fill: ELITE and LONGSHOTS return qualifying legs only (helpers
+    ``elite_exclusion`` / ``longshot_reason``); a short or empty slip is valid."""
     g, gate, mid, cat = c["edge_vote"], _SL["gate_g_min"], c["market_id"], c["cat"]
     lab = rec["labels"]
     if kind == "ELITE":
         e = _SL["elite"]
         gv = c.get("groups") or {}
-        return (len(gv) >= e["min_applicable"] and len(c["green_groups"]) == len(gv) and not c["opposing_groups"]
-                and c["p_vote"] >= e["p_vote_min"] and g >= e["g_min"] and c["odds"] <= e["odds_max"])
+        if not (len(gv) >= e["min_applicable"] and len(c["green_groups"]) == len(gv) and not c["opposing_groups"]
+                and c["p_vote"] >= e["p_vote_min"] and g >= e["g_min"] and c["odds"] <= e["odds_max"]):
+            return False
+        return elite_exclusion(c, rec) is None
     if kind == "GOALS_RICH":
         line = _over_line(c)
         ok = ((cat == "Over/Under" and line in _SL["goals_rich"]["over_lines"])
@@ -287,11 +364,13 @@ def qualifies(kind: str, c: dict, rec: dict) -> bool:
               or mid in ("ou_o05", "fh_o05"))  # WP1: the low goal-rich Overs join the rich slip
         return lab["goal_rich"] and ok and g >= gate
     if kind == "OVER15":
+        # WP1: Over 1.5 (+ Asian Over 2.0) only at 1.20-1.50; BHU-No has its own slip.
         o = _SL["over15"]
-        line = _over_line(c)
-        ok = (cat == "Over/Under" and line in o["over_lines"] + o["asian_over_lines"]) or (
-            o["both_halves_under_1_5_no"] and mid == "bhu15_no") or mid in ("ou_o05", "fh_o05")  # WP1
-        return lab["goal_rich"] and ok and g >= o["g_min"]
+        markets = tuple(o.get("markets", ("ou_o15", "ou_o2")))
+        floor = o.get("floor", 1.20)
+        ceiling = o.get("ceiling", 1.50)
+        return (lab["goal_rich"] and mid in markets and g >= o["g_min"]
+                and floor <= c["odds"] <= ceiling)
     if kind == "AH":
         return cat == "Asian Handicap" and g >= gate
     if kind == "INSURANCE":
@@ -307,15 +386,16 @@ def qualifies(kind: str, c: dict, rec: dict) -> bool:
             ok = t >= _hm(_SL["evening"]["start_utc"])
         return ok and g >= gate
     if kind == "LONGSHOTS":
-        return c["odds"] >= _SL["longshots"]["odds_min"] and g >= gate
+        return longshot_reason(c, rec) is None
     if kind == "RANDOM":
         return g >= _SL["random"]["g_min"]
     if kind == "GOALS_FAV":
+        # WP1: absorbs the displaced sub-1.20 Over 1.5 / Asian Over 2.0 legs; keeps existing <1.20 behaviour.
         gf, lam = _SL["goals_fav"], rec.get("lambda")
         if not lam or not (lam[lam["fav"]] > gf["lambda_fav_min"] or lam["total"] > gf["lambda_total_min"]):
             return False
         fav_tt = "tth_o05" if lam["fav"] == "home" else "tta_o05"
-        return mid in ("ou_o15", "ou_o05", fav_tt) and c["odds"] < gf["odds_max_exclusive"] and g >= gf["g_min"]
+        return mid in ("ou_o15", "ou_o2", "ou_o05", fav_tt) and c["odds"] < gf["odds_max_exclusive"] and g >= gf["g_min"]
     if kind == "DC12":
         scr = c.get("dc12_screen")
         return (mid == "dc_12" and c["odds"] > _DC["odds_min_exclusive"] and g >= _DC["g_min"]
@@ -368,7 +448,10 @@ def _leg(rec: dict, c: dict) -> dict:
 def build_slip(kind: str, records: list[dict], date: str) -> list[dict]:
     """One slip: per fixture the best qualifying candidate by the slip's rank,
     fixtures in rank order, at most ``slips.max_legs`` legs and
-    ``caps.max_same_market_per_slip`` per cap type (exemptions above)."""
+    ``caps.max_same_market_per_slip`` per cap type (exemptions above).
+
+    No-fill (WP2): only qualifying legs are returned, never backfilled from any
+    pool; a short or empty slip (especially ELITE) is a valid outcome."""
     best = []
     for rec in records:
         qs = [c for c in rec.get("candidates") or [] if in_pool(c, kind) and qualifies(kind, c, rec)]
@@ -429,4 +512,5 @@ def stamp_memberships(result: dict) -> None:
 
 __all__ = ["is_goal_market_181", "KINDS", "ELEVEN_KINDS","LOW_FLOOR_KINDS", "DESCRIPTIONS", "fixture_lambdas", "dc12_screen", "draw_vote", "tie_key",
            "random_u", "random_key", "in_pool", "qualifies", "rank_key", "type_cap_exempt", "build_slip",
-           "build_eleven", "slips_meta", "stamp_memberships"]
+           "build_eleven", "slips_meta", "stamp_memberships",
+           "LONG_ODDS", "LONG_EDGE", "LONG_DQ", "CUP_FIXTURE", "longshot_reason", "elite_exclusion"]

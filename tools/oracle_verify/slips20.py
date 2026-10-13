@@ -2,6 +2,8 @@
 
 Written from docs/method/ORACLE_METHOD.md §20.1–§20.11 and contract/method_params.json
 (`corners.slip`, `slips.twelve`, `reference_profile.corners_slip`) only.
+WP6 team-vs-total game-state rule (§20.8, `corners.fav_fair_max`) is mirrored
+from tools/oracle_engine/corners_slip.py in `build_slip` only.
 """
 
 from __future__ import annotations
@@ -9,7 +11,7 @@ from __future__ import annotations
 from . import grid as gr
 from . import method as mt
 from .data import num
-from .devig import fair_two_way, shin_two_way
+from .devig import fair_two_way, shin_book, shin_two_way
 
 KIND = "CORNERS"
 GROUPS = ("Recent5", "SeasonTable")  # §20.2 table order
@@ -65,6 +67,38 @@ def corner_groups(ev, P) -> dict:
         lh, la = clamp(ch), clamp(ca)
         out["SeasonTable"] = {"lh": lh, "la": la, "lt": lh + la, "w": S["season_weight"], "n_home": ph, "n_away": pa}
     return out
+
+
+def _fav_fairs(mk, P):
+    """§20.8 WP6 (mirror): (home, away) 1X2 Shin fairs, or (None, None) when the
+    1X2 book is missing a priced outcome (rule na)."""
+    b = mk.get(("1X2", "")) or {}
+    r = shin_book([b.get("Home"), b.get("Draw"), b.get("Away")],
+                  P["devig"]["z_tol"], P["devig"]["max_iter"])
+    if r is None:
+        return None, None
+    return r[0][0], r[0][2]
+
+
+def _fav_max(P):
+    try:
+        return float((P.get("corners") or {}).get("fav_fair_max", 0.60))
+    except (TypeError, ValueError):
+        return 0.60
+
+
+def _nearest_total(qs, line):
+    """§20.8 WP6 (mirror): the qualifying total-line Over at the same line when
+    offered, else the nearest line (ties by K_c, canonical first)."""
+    tots = [c for c in qs if c.get("subject") == "T"]
+    if not tots:
+        return None
+    try:
+        base = float(line)
+    except (TypeError, ValueError):
+        return choose(tots)
+    gap = min(abs(float(c.get("line")) - base) for c in tots)
+    return choose([c for c in tots if abs(float(c.get("line")) - base) == gap])
 
 
 def _lam(g, subj):
@@ -140,7 +174,9 @@ def score_fixture(r, P, devig, recal, w_c):
                 "group_share": len(green) / len(app), "qualifies": why is None, "why_not": why})
     if eligible and not cands:
         reason = "no corner market"
-    return {"eligible": eligible, "reason": reason, "expected_total": E, "groups": grp, "candidates": cands}
+    fh, fa = _fav_fairs(mk, P)
+    return {"eligible": eligible, "reason": reason, "expected_total": E, "groups": grp, "candidates": cands,
+            "fav_fair_home": fh, "fav_fair_away": fa}
 
 
 def k_c(c):
@@ -170,17 +206,47 @@ def slip_order_key(eid, c):
 
 
 def build_slip(analysed, P):
-    """§20.8–§20.10 -> (legs, slips_meta)."""
+    """§20.8–§20.10 -> (legs, slips_meta). WP6 (mirror): a favorite-backed team
+    line reroutes to the qualifying total-line Over (same line when offered,
+    else nearest); a favorite with no qualifying total yields no leg
+    (`team_vs_total.reason = GAME_STATE` on the corners block). Missing 1X2
+    book = rule na."""
+    maxf = _fav_max(P)
     chosen = []
     for r in analysed:
         cr = r.get("corners")
         if not cr or not cr["eligible"]:
             continue
         c = choose(cr["candidates"])
-        if c is not None:
-            chosen.append((slip_order_key(r["eventId"], c), r, c))
+        if c is None:
+            continue
+        rerouted_from = None
+        if c.get("subject") in ("H", "A"):
+            fav = cr.get("fav_fair_home") if c["subject"] == "H" else cr.get("fav_fair_away")
+            if fav is not None and fav >= maxf:
+                qs = [x for x in cr["candidates"] if x.get("qualifies")]
+                alt = _nearest_total(qs, c.get("line"))
+                if alt is None:
+                    cr["team_vs_total"] = {"decision": "GAME_STATE", "reason": "GAME_STATE",
+                                           "backed": c["subject"], "fav_fair": fav,
+                                           "fav_fair_max": maxf, "line": c.get("line")}
+                    continue
+                rerouted_from = c["type_key"]
+                cr["team_vs_total"] = {"decision": "REROUTED_TO_TOTAL", "backed": c["subject"],
+                                       "fav_fair": fav, "fav_fair_max": maxf,
+                                       "from_type_key": rerouted_from, "to_type_key": alt["type_key"]}
+                c = alt
+        if rerouted_from is not None:
+            chosen.append((slip_order_key(r["eventId"], c), r, c, rerouted_from))
+        else:
+            chosen.append((slip_order_key(r["eventId"], c), r, c, None))
     chosen.sort(key=lambda t: t[0])
-    legs = [leg_record(r, c, r["corners"]["expected_total"]) for _, r, c in chosen[: P["caps"]["max_picks"]]]
+    legs = []
+    for _, r, c, rerouted_from in chosen[: P["caps"]["max_picks"]]:
+        leg = leg_record(r, c, r["corners"]["expected_total"])
+        if rerouted_from is not None:
+            leg["rerouted_from"] = rerouted_from
+        legs.append(leg)
     return legs, slip_meta(legs, P)
 
 
@@ -200,6 +266,9 @@ def record_out(cr, include_candidates=True):
     """§20.10 per-record `corners` block (verifier's own output)."""
     out = {"eligible": cr["eligible"], "reason": cr["reason"], "expected_total": cr["expected_total"],
            "groups": cr["groups"]}
+    for k in ("fav_fair_home", "fav_fair_away", "team_vs_total"):
+        if k in cr:
+            out[k] = cr[k]
     if include_candidates:
         out["candidates"] = [{k: v for k, v in c.items() if k != "order"} for c in cr["candidates"]]
     return out

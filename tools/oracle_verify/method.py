@@ -285,6 +285,68 @@ def is_restricted_wp1(cat: str, side: str, P: dict) -> bool:
     return is_restricted(cat, side, P)
 
 
+#: ── WP5 goal-slip gates (normative-only; reference profile never calls these) ──
+#: Cup fixtures are ineligible for the goal slips OVER15 / GOALS_FAV / GOALRICH / GOALS
+#: (still eligible elsewhere, still ranked, still reported with reason CUP_FIXTURE).
+#: Over 3.5 ships there only through the asymmetric gate (else NO_ASYMMETRY).
+WP5_GOAL_SLIP_KINDS = frozenset(("OVER15", "GOALS_FAV", "GOALRICH", "GOALS", "GOALS_RICH"))
+CUP_FIXTURE = "CUP_FIXTURE"
+NO_ASYMMETRY = "NO_ASYMMETRY"
+
+
+def is_cup_fixture(league, P: dict) -> bool:
+    """WP5 (a) mirror: league name matches ``senior.cup_pattern`` case-insensitive
+    (same technique as the thin-league regex). Independently re-derived."""
+    pat = (P.get("senior") or {}).get("cup_pattern") or "cup|copa|trophy|shield"
+    try:
+        return bool(re.search(pat, league or "", re.IGNORECASE))
+    except re.error:
+        return bool(re.search(r"cup|copa|trophy|shield", league or "", re.IGNORECASE))
+
+
+def over35_asymmetry_ok(ev: dict, events, P: dict) -> bool:
+    """WP5 (b) mirror: home attack (gf/played) top-3 AND away defence (ga/played)
+    bottom-3 within the SAME leagueId group with >= min_teams standings teams.
+    Independently re-derived; gate off (enabled false) returns True."""
+    cfg = (P.get("gates") or {}).get("over35_asymmetric") or {}
+    cfg = cfg if isinstance(cfg, dict) else {}
+    if not cfg.get("enabled", True):
+        return True
+    try:
+        min_teams = int(cfg.get("min_teams", 6))
+    except (TypeError, ValueError):
+        min_teams = 6
+    lid = (ev or {}).get("leagueId")
+    if not lid:
+        return False
+    teams: dict[str, tuple[float, float]] = {}
+    for e in events or []:
+        if (e or {}).get("leagueId") != lid:
+            continue
+        for side, name_key in (("home", "home"), ("away", "away")):
+            team = str((e or {}).get(name_key) or "").strip().lower()
+            if not team or team in teams:
+                continue
+            st = _g(e, "stats", "standings") or {}
+            side_st = st.get(side) or {}
+            played, gf, ga = num(side_st.get("played")), num(side_st.get("gf")), num(side_st.get("ga"))
+            if played is None or gf is None or ga is None or played <= 0:
+                continue
+            teams[team] = (gf / played, ga / played)
+    n = len(teams)
+    if n < min_teams:
+        return False
+    home = str((ev or {}).get("home") or "").strip().lower()
+    away = str((ev or {}).get("away") or "").strip().lower()
+    if home not in teams or away not in teams:
+        return False
+    attack = sorted(teams.items(), key=lambda kv: (-kv[1][0], kv[0]))
+    attack_rank = next(i for i, (t, _) in enumerate(attack) if t == home) + 1
+    defence = sorted(teams.items(), key=lambda kv: (kv[1][1], kv[0]))
+    defence_rank = next(i for i, (t, _) in enumerate(defence) if t == away) + 1
+    return attack_rank <= 3 and defence_rank >= n - 2
+
+
 def cap_type(row_or_cand: dict) -> str:
     """§9.4 / §13.4(c): (allMarkets name, specifier) of the PRICED market; every AH
     rung is the single type 'Asian Handicap'. A Goal Bounds booking counts under its
@@ -1015,6 +1077,19 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) 
             for c in cands:
                 if c["cat"] == "Asian Handicap":
                     c["ah_blocked"] = True
+
+    # WP5 (normative-only): cup flag + Over 3.5 asymmetric verdicts. The candidates stay
+    # scored for closest/NO-BET reporting; the goal slips filter on these below.
+    if prof.get("name") != "reference":
+        for r in analysed:
+            if is_cup_fixture(r["ev"].get("league"), P):
+                r["cup"] = True
+            for c in r["cands"]:
+                if c.get("market_id") == "ou_o35":
+                    _ok = over35_asymmetry_ok(r["ev"], events, P)
+                    c["over35_ok"] = _ok
+                    if not _ok:
+                        c["goal_slip_exclusion"] = NO_ASYMMETRY
 
     # §6.5 steps 2–4
     by_type: dict = {}
@@ -1816,7 +1891,13 @@ def build_slips(analysed, ranked, P, prof):
     bk.sort(key=lambda rc: (-rc[1]["vg"], -rc[1]["p"]))
     goals = []
     for r in analysed:
+        # WP5 (normative-only): cup fixtures never seed the GOALS slip (CUP_FIXTURE).
+        if prof.get("name") != "reference" and is_cup_fixture(r["ev"].get("league"), P):
+            continue
         gc = [c for c in r["cands"] if c["selectable"] and not c["restricted"] and c["cls"] == "G" and c["strong"]]
+        # WP5 (normative-only): non-asymmetric ou_o35 never seeds a goal slip (NO_ASYMMETRY).
+        if prof.get("name") != "reference":
+            gc = [c for c in gc if not (c.get("market_id") == "ou_o35" and c.get("over35_ok") is False)]
         b = best_km(gc)
         if b is not None:
             goals.append((r, b))
@@ -1824,10 +1905,16 @@ def build_slips(analysed, ranked, P, prof):
     acca = strong + (supported if prof["supported_fill"] else [])
     lims = slip_limits(P, prof)
     ex = goal_cap_exempt(P, prof)
+    if prof.get("name") != "reference":
+        _gr = [(r, c) for r, c in strong if r.get("goal_rich")
+               and not is_cup_fixture(r["ev"].get("league"), P)
+               and not (c.get("market_id") == "ou_o35" and c.get("over35_ok") is False)]
+    else:
+        _gr = [(r, c) for r, c in strong if r.get("goal_rich")]
     slips = {
         "BANKERS": cap_walk(bk, lims["BANKERS"], caps_on, cmax, ex),
         "GOALS": cap_walk(goals, lims["GOALS"], caps_on, cmax, ex),
-        "GOALRICH": cap_walk([(r, c) for r, c in strong if r.get("goal_rich")], lims["GOALRICH"], caps_on, cmax, ex),
+        "GOALRICH": cap_walk(_gr, lims["GOALRICH"], caps_on, cmax, ex),
         "ACCA39": cap_walk(acca, lims["ACCA39"], caps_on, cmax, ex),
         "FULL": cap_walk(strong, lims["FULL"], caps_on, cmax, ex),
     }
@@ -1907,6 +1994,10 @@ def cand_record(c, with_rows=True):
         out.update(p_vote=c["p_vote"], edge_vote=c["edge_vote"], w=c["w"], shrink_class=c["shrink_class"])
     if "edge_val" in c:
         out["edge_val"] = c["edge_val"]
+    if "over35_ok" in c:  # WP5 (b): asymmetric-gate verdict for ou_o35 (normative only)
+        out["over35_ok"] = c["over35_ok"]
+    if c.get("goal_slip_exclusion"):  # WP5: CUP_FIXTURE / NO_ASYMMETRY (normative only)
+        out["goal_slip_exclusion"] = c["goal_slip_exclusion"]
     return out
 
 
@@ -1924,6 +2015,9 @@ def to_output(d: dict, P: dict, include_candidates: bool = True) -> dict:
                "labels": {"senior": r["senior"], "thin": r["thin"], "goal_rich": r.get("goal_rich", False),
                           "goal_rich_tier": r.get("goal_rich_tier")},
                "status": "PICK" if r.get("pick") else "NO_BET"}
+        if r.get("cup"):  # WP5 (a): cup flag (normative only; reference never sets r["cup"])
+            rec["labels"]["cup"] = True
+            rec["labels"]["cup_exclusion"] = CUP_FIXTURE
         if r["status"] in ("BETTING_CLOSED", "INSUFFICIENT_DATA"):
             rec["no_bet"] = {"reason": r["status"], "detail": None, "closest_candidate": None}
             rec["pick"] = None
@@ -1971,3 +2065,341 @@ def to_output(d: dict, P: dict, include_candidates: bool = True) -> dict:
         "slips_meta": d["slips_meta"],
         "records": recs,
     }
+
+
+# ── WP3 goals-consistency screen (normative-only mirrors) ────────────────────
+#: §4.10 market ids judged by the screen; every other candidate passes through.
+#: Independently re-derived from docs/method/ORACLE_METHOD.md §4.10 and
+#: contract/method_params.json (never imported from tools/oracle_engine: D20).
+WP3_GATED_IDS = frozenset(("tth_o15", "tta_o15", "ou_o25", "ou_o35", "ou_u35", "ou_u45"))
+CONSISTENCY = "CONSISTENCY"
+SLUMP = "SLUMP"
+
+
+def _wp3_cfg(P: dict) -> dict:
+    cfg = (P.get("goals_consistency") or {}) if isinstance(P, dict) else {}
+    cfg = cfg if isinstance(cfg, dict) else {}
+    try:
+        return {"scored_min": int(cfg.get("scored_min", 3)), "concede_min": int(cfg.get("concede_min", 3)),
+                "window_n": int(cfg.get("window_n", 5)), "slump_gap": float(cfg.get("slump_gap", 0.8))}
+    except (TypeError, ValueError):
+        return {"scored_min": 3, "concede_min": 3, "window_n": 5, "slump_gap": 0.8}
+
+
+def _wp3_rows(ev, P: dict):
+    """``(home_rows, away_rows)``: first-window_n recent rows per side (own reader per D20)."""
+    cfg = _wp3_cfg(P)
+    return recent_rows(ev, "home", cfg["window_n"]), recent_rows(ev, "away", cfg["window_n"])
+
+
+def _wp3_short(ev, P: dict) -> bool:
+    """Missing/short-data na gate: either side below minimums.recent_records_min rows."""
+    try:
+        rmin = int((P.get("minimums") or {}).get("recent_records_min", 4))
+    except (TypeError, ValueError, AttributeError):
+        rmin = 4
+    rh, ra = _wp3_rows(ev, P)
+    return len(rh) < rmin or len(ra) < rmin
+
+
+def team_o15_ok(ev, side: str, P: dict) -> bool:
+    """WP3 rule 1 mirror: backed side scored 2+ in >= scored_min of its last
+    window_n games at its venue, strictly venue-split; short/no-venue data = na (True)."""
+    cfg = _wp3_cfg(P)
+    if _wp3_short(ev, P):
+        return True
+    rh, ra = _wp3_rows(ev, P)
+    venue_rows = [m for m in (rh if side == "home" else ra) if (m or {}).get("venue") == side]
+    if not venue_rows:
+        return True
+    try:
+        need = int(cfg["scored_min"])
+    except (TypeError, ValueError):
+        need = 3
+    hits = 0
+    for m in venue_rows:
+        try:
+            g = num((m or {}).get("gf"))
+        except Exception:
+            g = None
+        if g is not None and g >= 2:
+            hits += 1
+    return hits >= need
+
+
+def match_scored_ok(ev, P: dict) -> bool:
+    """WP3 rule 2 mirror: both scored-rates (gf>=1, all venues) >= scored_min/window_n."""
+    cfg = _wp3_cfg(P)
+    if _wp3_short(ev, P):
+        return True
+    bar = cfg["scored_min"] / cfg["window_n"]
+    for rows in _wp3_rows(ev, P):
+        if not rows:
+            continue
+        hits = 0
+        for m in rows:
+            try:
+                g = num((m or {}).get("gf"))
+            except Exception:
+                g = None
+            if g is not None and g >= 1:
+                hits += 1
+        if hits / len(rows) < bar:
+            return False
+    return True
+
+
+def match_concede_ok(ev, P: dict) -> bool:
+    """WP3 rule 3 mirror (miser-veto): at least one side conceded (ga>=1) in
+    >= concede_min of last-window_n; both below -> False."""
+    cfg = _wp3_cfg(P)
+    if _wp3_short(ev, P):
+        return True
+    try:
+        need = int(cfg["concede_min"])
+    except (TypeError, ValueError):
+        need = 3
+    for rows in _wp3_rows(ev, P):
+        n = 0
+        for m in rows:
+            try:
+                g = num((m or {}).get("ga"))
+            except Exception:
+                g = None
+            if g is not None and g >= 1:
+                n += 1
+        if n >= need:
+            return True
+    return False
+
+
+def match_over_ok(ev, P: dict) -> bool:
+    """WP3 rules 2+3 mirror for ou_o25/ou_o35."""
+    return match_scored_ok(ev, P) and match_concede_ok(ev, P)
+
+
+def _wp3_gap(ev, P: dict):
+    """Pooled season gpg minus pooled recent gpg, or None when missing/short."""
+    cfg = _wp3_cfg(P)
+    st = _g(ev, "stats", "standings") or {}
+    vals = []
+    for s in ("home", "away"):
+        r = st.get(s) or {}
+        try:
+            vals += [num(r.get("played")), num(r.get("gf")), num(r.get("ga"))]
+        except Exception:
+            return None
+    if any(v is None for v in vals) or vals[0] <= 0 or vals[3] <= 0:
+        return None
+    pool = []
+    for side in ("home", "away"):
+        for m in recent_rows(ev, side, cfg["window_n"]):
+            try:
+                f, c = num((m or {}).get("gf")), num((m or {}).get("ga"))
+            except Exception:
+                f, c = None, None
+            if f is not None and c is not None:
+                pool.append(f + c)
+    if not pool:
+        return None
+    return (vals[1] + vals[2] + vals[4] + vals[5]) / (vals[0] + vals[3]) - sum(pool) / len(pool)
+
+
+def slump_fires(ev, P: dict) -> bool:
+    """WP3 rule 4 mirror: season exceeds recent by more than slump_gap (strict);
+    short/missing data = na (False)."""
+    cfg = _wp3_cfg(P)
+    if _wp3_short(ev, P):
+        return False
+    try:
+        gap_need = float(cfg["slump_gap"])
+    except (TypeError, ValueError):
+        gap_need = 0.8
+    try:
+        gap = _wp3_gap(ev, P)
+    except Exception:
+        return False
+    return gap is not None and gap > gap_need
+
+
+def goals_consistency_ok(ev, market_id: str, P: dict) -> tuple:
+    """WP3 dispatcher mirror: ``(ok, reason)`` with CONSISTENCY (rules 1-3) /
+    SLUMP (rule 4), else ``(True, None)``."""
+    if market_id in ("tth_o15", "tta_o15"):
+        ok = team_o15_ok(ev, "home" if market_id == "tth_o15" else "away", P)
+        return (ok, None if ok else CONSISTENCY)
+    if market_id in ("ou_o25", "ou_o35"):
+        ok = match_over_ok(ev, P)
+        return (ok, None if ok else CONSISTENCY)
+    if market_id in ("ou_u35", "ou_u45"):
+        veto = slump_fires(ev, P)
+        return (not veto, SLUMP if veto else None)
+    return True, None
+
+
+# ── WP4+WP7 away-side special bars (normative-only mirrors) ─────────────────
+#: §4.11 / §8.4 market ids judged by the bars; every other candidate passes through.
+#: Independently re-derived from docs/method/ORACLE_METHOD.md §§4.11/8.4 and
+#: contract/method_params.json (never imported from tools/oracle_engine: D20).
+WP4_GATED_IDS = frozenset(("tta_o15", "tta_o25"))
+WP7_H2_IDS = frozenset(("shdc_1x", "shdc_x2", "shdc_12", "dc_12", "dc_1x", "dc_x2"))
+AWAY_FORM = "AWAY_FORM"
+DNB_HOME_FORM = "DNB_HOME_FORM"
+H2_UNDERDOG = "H2_UNDERDOG"
+
+
+def _tg_cfg(P: dict) -> dict:
+    cfg = (P.get("team_gates") or {}) if isinstance(P, dict) else {}
+    cfg = cfg if isinstance(cfg, dict) else {}
+
+    def _num(key, default):
+        try:
+            return float(cfg.get(key, default))
+        except (TypeError, ValueError):
+            return float(default)
+    try:
+        winless_n = int(cfg.get("dnb_away_home_winless_n", 3))
+    except (TypeError, ValueError):
+        winless_n = 3
+    return {"away_over_min_scored": int(_num("away_over_min_scored", 3)),
+            "away_over_min_edge": _num("away_over_min_edge", 0.05),
+            "away_over_odds_max": _num("away_over_odds_max", 2.20),
+            "dnb_away_table_agree": bool(cfg.get("dnb_away_table_agree", True)),
+            "dnb_away_home_winless_n": winless_n,
+            "h2_underdog_min_edge": _num("h2_underdog_min_edge", 0.05)}
+
+
+def _tg_short(ev, P: dict) -> bool:
+    """Missing/short-data na gate mirror: either side below minimums.recent_records_min rows."""
+    try:
+        rmin = int((P.get("minimums") or {}).get("recent_records_min", 4))
+    except (TypeError, ValueError, AttributeError):
+        rmin = 4
+    try:
+        rh = list(recent_rows(ev, "home", 5))
+    except Exception:
+        rh = []
+    try:
+        ra = list(recent_rows(ev, "away", 5))
+    except Exception:
+        ra = []
+    return len(rh) < rmin or len(ra) < rmin
+
+
+def away_over_form_ok(ev, P: dict) -> bool:
+    """WP4 form-leg mirror: away side scored 2+ in >= away_over_min_scored of its
+    last-5 away-venue rows; short/no-venue data = na (True)."""
+    if _tg_short(ev, P):
+        return True
+    try:
+        rows = [m for m in recent_rows(ev, "away", 5) if (m or {}).get("venue") == "away"]
+    except Exception:
+        return True
+    if not rows:
+        return True
+    cfg = _tg_cfg(P)
+    hits = 0
+    for m in rows:
+        try:
+            g = num((m or {}).get("gf"))
+        except Exception:
+            g = None
+        if g is not None and g >= 2:
+            hits += 1
+    try:
+        need = int(cfg["away_over_min_scored"])
+    except (TypeError, ValueError):
+        need = 3
+    return hits >= need
+
+
+def away_over_ok(ev, market_id: str, edge_vote, odds, P: dict) -> tuple:
+    """WP4 full-bar mirror for tta_o15/tta_o25, else ``(True, None)``."""
+    if market_id not in WP4_GATED_IDS:
+        return True, None
+    if _tg_short(ev, P):
+        return True, None
+    cfg = _tg_cfg(P)
+    if not away_over_form_ok(ev, P):
+        return False, AWAY_FORM
+    try:
+        edge_ok = edge_vote is not None and edge_vote >= float(cfg["away_over_min_edge"])
+    except (TypeError, ValueError):
+        edge_ok = False
+    if not edge_ok:
+        return False, AWAY_FORM
+    try:
+        odds_ok = odds is not None and odds <= float(cfg["away_over_odds_max"])
+    except (TypeError, ValueError):
+        odds_ok = False
+    if not odds_ok:
+        return False, AWAY_FORM
+    return True, None
+
+
+def dnb_home_winless_ok(ev, P: dict) -> bool:
+    """WP7 home-low-block mirror: no home win (gf > ga) in the last
+    dnb_away_home_winless_n recent home rows, any venue/comp; short = na (True)."""
+    cfg = _tg_cfg(P)
+    if _tg_short(ev, P):
+        return True
+    try:
+        n = int(cfg["dnb_away_home_winless_n"])
+    except (TypeError, ValueError):
+        n = 3
+    try:
+        rows = list(recent_rows(ev, "home", 5))[:max(n, 0)]
+    except Exception:
+        return True
+    for m in rows:
+        try:
+            gf, ga = num((m or {}).get("gf")), num((m or {}).get("ga"))
+        except Exception:
+            gf, ga = None, None
+        if gf is not None and ga is not None and gf > ga:
+            return False
+    return True
+
+
+def dnb_away_ok(ev, market_id: str, table_green, P: dict) -> tuple:
+    """WP7 away-DNB mirror for dnb_a, else ``(True, None)``."""
+    if market_id != "dnb_a":
+        return True, None
+    if _tg_short(ev, P):
+        return True, None
+    cfg = _tg_cfg(P)
+    if cfg["dnb_away_table_agree"] and not table_green:
+        return False, DNB_HOME_FORM
+    if not dnb_home_winless_ok(ev, P):
+        return False, DNB_HOME_FORM
+    return True, None
+
+
+def h2_underdog_ok(market_id: str, fair, edge_vote, P: dict) -> tuple:
+    """WP7 2H/DC underdog mirror: gated ids with fair < 0.5 need vote edge >=
+    h2_underdog_min_edge, else ``(False, H2_UNDERDOG)``."""
+    if market_id not in WP7_H2_IDS:
+        return True, None
+    try:
+        underdog = fair is not None and fair < 0.5
+    except TypeError:
+        underdog = False
+    if not underdog:
+        return True, None
+    cfg = _tg_cfg(P)
+    try:
+        ok = edge_vote is not None and edge_vote >= float(cfg["h2_underdog_min_edge"])
+    except (TypeError, ValueError):
+        ok = False
+    return (True, None) if ok else (False, H2_UNDERDOG)
+
+
+def team_gate_ok(ev, market_id: str | None, edge_vote, odds, fair, table_green, P: dict) -> tuple:
+    """WP4+WP7 dispatcher mirror: first failing bar wins, else ``(True, None)``."""
+    ok, reason = away_over_ok(ev, market_id or "", edge_vote, odds, P)
+    if not ok:
+        return ok, reason
+    ok, reason = dnb_away_ok(ev, market_id or "", table_green, P)
+    if not ok:
+        return ok, reason
+    return h2_underdog_ok(market_id or "", fair, edge_vote, P)
