@@ -190,6 +190,15 @@ def test_gap_manifest_skips_ineligible_fixtures_and_falls_back_to_name_key():
     assert report.build_gap_manifest([fx2])[0]["key"] == "A-B"
 
 
+def test_gap_manifest_venue_split_false_is_present_not_missing():
+    # [2026-10-13 venueSplit fix] A real False (lambda ran on season-overall
+    # rates) is a computed answer, not an absence — only None reads missing.
+    fx = _fx(0, venueSplitUsed=False)
+    assert report.build_gap_manifest([fx]) == []
+    fx_none = _fx(0, venueSplitUsed=None)
+    assert "venueSplit" in report.build_gap_manifest([fx_none])[0]["missing"]
+
+
 # ── censuses ────────────────────────────────────────────────────────────────
 def test_veto_census_categories_samples_and_other():
     fixtures = [

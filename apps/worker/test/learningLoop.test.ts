@@ -15,6 +15,7 @@ import {
   type LoopDeps,
   methodFilePath,
   type PythonResult,
+  runLearningHealthCheck,
   runLearningLoop,
   runMethodClosingCapture,
 } from "../src/learningLoop.js";
@@ -117,6 +118,36 @@ describe("runLearningLoop", () => {
     expect(await runLearningLoop(["2026-10-09"], settleFails.deps)).toBe("failed");
     const fitFails = fakes({ fail: (s) => s.endsWith("fit_method_state.py") });
     expect(await runLearningLoop(["2026-10-09"], fitFails.deps)).toBe("failed");
+  });
+});
+
+describe("runLearningHealthCheck", () => {
+  function healthDeps(stdout: string): LoopDeps {
+    const { deps } = fakes();
+    deps.runPython = async () => ({ err: null, stdout, stderr: "" });
+    return deps;
+  }
+  it("reports every non-OK check in failing but only FAIL/ERROR in failed", async () => {
+    // [2026-10-13] A FAIL alert must not name WARN checks (e.g. cold-start
+    // panel_values) as if they failed.
+    const deps = healthDeps(
+      JSON.stringify({
+        status: "FAIL",
+        checks: [
+          { name: "panel_values", status: "WARN" },
+          { name: "learning_job_log", status: "FAIL" },
+          { name: "closing_odds_capture", status: "OK" },
+        ],
+      })
+    );
+    const v = await runLearningHealthCheck("2026-10-12", deps);
+    expect(v.status).toBe("FAIL");
+    expect(v.failing).toEqual(["panel_values", "learning_job_log"]);
+    expect(v.failed).toEqual(["learning_job_log"]);
+  });
+  it("is ERROR with empty lists when the verdict is unreadable", async () => {
+    const v = await runLearningHealthCheck("2026-10-12", healthDeps("not json"));
+    expect(v).toEqual({ status: "ERROR", failing: [], failed: [] });
   });
 });
 

@@ -688,6 +688,13 @@ def analyze_fixture(ev: dict, now: datetime, keep_vetoed: bool = False,
                         "lambdaFitError": lams.get("lambdaFitError"),
                         "lam_dc_h": dc_home_lambda(dict(grid.ft)),
                         "hasRealXg": bool(lams["has_real_xg"]),
+                        # [2026-10-13 venueSplit fix] The gap manifest
+                        # (report.build_gap_manifest) reads
+                        # ``fixture.venueSplitUsed is None`` as "missing" — but
+                        # build_fixture stamped None unconditionally, so all 239
+                        # fixtures reported venueSplit missing. Forward the real
+                        # per-fixture lambda flag (same source as hasRealXg).
+                        "venueSplitUsed": bool(lams["venue_split_used"]),
                         # [2026-10-07 WS2 §2a] The legacy ensemble lambdas,
                         # captured BEFORE the directive path replaced lh/la. §4.1
                         # keeps `estimate_lambdas` as the diagnostic `lamEnsemble`,

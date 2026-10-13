@@ -344,11 +344,18 @@ def run_step(
     timeout = TIMEOUTS.get(label, FETCH_TIMEOUT_S)
     rows_before, mtime_before = measure_output(label)
     try:
+        # [2026-10-13 encoding fix] Pin the pipe codec: the default locale codec
+        # on this host cannot round-trip non-ASCII child output (observed live:
+        # a Cyrillic API error message crashed the injuries step's own stderr
+        # write AND would garble capture here). UTF-8 + replace keeps every
+        # step's real error text readable and can never crash the runner.
         proc = subprocess.run(
             [sys.executable, str(path), *args],
             cwd=str(ROOT),
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout,
         )
     except subprocess.TimeoutExpired:

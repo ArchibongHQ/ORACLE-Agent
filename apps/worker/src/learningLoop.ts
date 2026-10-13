@@ -149,7 +149,12 @@ export async function runLearningLoop(dates: string[], deps: LoopDeps): Promise<
 
 export interface HealthVerdict {
   status: "OK" | "WARN" | "FAIL" | "ERROR";
+  /** Every check that is not OK (WARN + FAIL + ERROR) — for the log line. */
   failing: string[];
+  /** Only the checks that are FAIL or ERROR — for the Telegram alert suffix.
+   *  [2026-10-13] A FAIL alert used to list WARN checks too (e.g. cold-start
+   *  panel_values), which read as failures. */
+  failed: string[];
 }
 
 /** Run `tools/learning_health_check.py --json` for a board date and reduce it to a status and the
@@ -168,9 +173,16 @@ export async function runLearningHealthCheck(date: string, deps: LoopDeps): Prom
     };
     const status =
       v.status === "OK" || v.status === "WARN" || v.status === "FAIL" ? v.status : "ERROR";
-    const failing = (v.checks ?? []).filter((c) => c.status !== "OK").map((c) => String(c.name));
-    return { status, failing };
+    const checks = (v.checks ?? []).map((c) => ({
+      name: String(c.name),
+      status: String(c.status),
+    }));
+    const failing = checks.filter((c) => c.status !== "OK").map((c) => c.name);
+    const failed = checks
+      .filter((c) => c.status === "FAIL" || c.status === "ERROR")
+      .map((c) => c.name);
+    return { status, failing, failed };
   } catch {
-    return { status: "ERROR", failing: [] };
+    return { status: "ERROR", failing: [], failed: [] };
   }
 }

@@ -208,6 +208,15 @@ def process_fixture(
 
 
 def main() -> None:
+    # [2026-10-13 encoding fix] API error messages can carry non-ASCII team
+    # names; the host pipe codec is latin-1, so printing one crashed the
+    # very line meant to report it ("failed to fetch today's fixtures").
+    # Force UTF-8 with replacement: the real error must surface, never crash.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )

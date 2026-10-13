@@ -288,6 +288,51 @@ function Get-WorkerHeartbeat {
   }
 }
 
+# ── [2026-10-13 ledger invariant] heartbeat-without-ledger alarm ──────────────
+# The repo ledger (.tmp/delivery_ledger.json, date+content-hash keyed) is the
+# persistent half of Telegram dedupe. A DELIVERED heartbeat with no ledger
+# record for that date means the fix in dailyAcquisition.ts /
+# send_top39_telegram.mjs regressed (e.g. service cwd drift) and hourly
+# retries lost their double-send guard. Alert LOUDLY, same pattern as the
+# 2026-10-03 missing-attempt alarm - never auto-heal, never write the ledger
+# on the worker's behalf.
+#
+# ENCODING NOTE (learned the hard way, 2026-10-13): this file has NO BOM, so
+# Windows PowerShell 5.1 (the shell the scheduled task and `powershell -File`
+# runs use) decodes it with the ANSI codepage. A UTF-8 em-dash (E2 80 94)
+# then becomes byte 0x94 -> U+201D RIGHT DOUBLE QUOTATION MARK, which the
+# lexer accepts as a string delimiter: inside a double-quoted alert string it
+# either closes the string early (silently swallowing following statements)
+# or leaves it unterminated (script-wide parse failure). All STRING LITERALS
+# in this function are therefore ASCII-only; non-ASCII is allowed in comments
+# only.
+function Test-DeliveryLedgerInvariant {
+  param([string]$RepoRoot)
+  if (-not $RepoRoot) { $RepoRoot = $Root }
+  try {
+    $hb = Get-WorkerHeartbeat
+    $deliveredDate = $null
+    try { $deliveredDate = [string]$hb.fixtureReportDelivered.date } catch { $deliveredDate = $null }
+    if (-not $deliveredDate) { return }
+    $ledgerPath = Join-Path $RepoRoot '.tmp\delivery_ledger.json'
+    if (-not (Test-Path -LiteralPath $ledgerPath)) {
+      Write-WdLog "ALERT heartbeat-without-ledger: card DELIVERED for $deliveredDate but $ledgerPath is absent - the repo ledger never saw the delivery (check ledgerRoot/deliveryDate plumbing)"
+      return
+    }
+    $has = $false
+    $ledgerRaw = [System.IO.File]::ReadAllText($ledgerPath)
+    $ledger = $ledgerRaw | ConvertFrom-Json
+    foreach ($r in @($ledger.records)) {
+      if ([string]$r.date -eq $deliveredDate) { $has = $true; break }
+    }
+    if (-not $has) {
+      Write-WdLog "ALERT heartbeat-without-ledger: card DELIVERED for $deliveredDate but the repo ledger has no record for that date - double-send guard is blind (check ledgerRoot/deliveryDate plumbing)"
+    }
+  } catch {
+    Write-WdLog "ledger-invariant probe threw: $($_.Exception.Message)"
+  }
+}
+
 # ── Service supervision ───────────────────────────────────────────────────────
 # Servy owns both services (PathName = Servy.Service.CLI.exe). Servy already
 # restarts a CRASHED child, but it can leave a service Stopped once its restart
@@ -501,6 +546,7 @@ try {
   Ensure-ServiceRunning -Name 'OracleWorker' -HeartbeatPath $WorkerHeartbeat -StaleMinutes $WorkerStaleMinutes -LivenessLogPath $WorkerLog
   Ensure-ServiceRunning -Name 'OracleBot' -HeartbeatPath $BotHeartbeat -StaleMinutes $BotStaleMinutes -LivenessLogPath $BotLog
   Invoke-MissedSlotCatchUp
+  Test-DeliveryLedgerInvariant
   Write-WdLog "RUN done changed=$($script:Changed)"
 } catch {
   Write-WdLog "RUN error: $($_.Exception.Message)"

@@ -41,10 +41,20 @@ manifest being updated):
 - analyst:             495e8b1dd14aaf95
 - audit:               73bd2f7d28c27f34
 - market_map:          9a9df7de80fcaee8
-- candidates:          336feaef774ab7e1
-- run:                 7b187e77bf7494d3
+- candidates:          9fdf6b3e3db90acc
+- run:                 70de22853d199361
 
 Changelog (post-merge edits reflected above):
+- 2026-10-13 (venueSplit gap-honesty fix). `candidates` and `run` hashes move;
+  every other locked file is UNCHANGED. `candidates.py` no longer hardcodes
+  `venueSplitUsed: None` - it reads `model.get("venueSplitUsed")` so fixtures
+  whose model never reported the key are flagged `venueSplit` missing in the
+  gap manifest instead of silently counted as covered. `oracle_indep_run.py`
+  forwards the real `lams["venue_split_used"]` value (`bool(...)` in the
+  manifest, raw in `meta.venueSplit`). A real `False` (lambda ran on
+  season-overall data) counts as present-not-missing; only `None` is missing
+  (pinned by `test_gap_manifest_venue_split_false_is_present_not_missing`
+  in `test_report.py`).
 - 2026-10-11 (METHOD_VERSION 2026-10-11.1, spec §16). `run` hash moves; every
   other locked file is UNCHANGED (legacy mode untouched). `run.py` (directive
   branch only): `engineMeta.method` also stamps `recalibration` (per class a, b,

@@ -261,6 +261,19 @@ def test_learning_job_failed_line_fails_and_step_error_warns(tmp_path):
     assert c["status"] == "WARN" and "settle FAILED" in c["detail"]
 
 
+def test_learning_job_in_flight_is_warn_not_fail(tmp_path):
+    # [2026-10-13 self-race fix] start with no ok yet + `now` just after the start
+    # is the health check observing its own running job -> WARN, not FAIL.
+    base = "[worker] 2026-10-10T12:00:00.000Z closing-odds-sweep: start\n[worker] 2026-10-10T12:00:20.000Z closing-odds-sweep: ok in 20.0s\n"
+    log = base + f"[worker] {NEXT}T09:20:00.000Z {lh.LEARNING_JOB}: start\n"
+    soon = datetime(2026, 10, 11, 9, 20, 4, tzinfo=timezone.utc)   # 4 s after start, as in production
+    c = by_name(lh.run_checks(build(tmp_path, log=log), DAY, soon))["learning_job_log"]
+    assert c["status"] == "WARN" and "still in flight" in c["detail"]
+    # ...but the same log observed 100 min later is a genuinely abandoned job -> FAIL.
+    c = by_name(run(build(tmp_path / "late", log=log)))["learning_job_log"]
+    assert c["status"] == "FAIL" and "never finished ok" in c["detail"]
+
+
 def test_learning_job_not_due_yet_is_ok(tmp_path):
     early = datetime(2026, 10, 11, 5, 0, tzinfo=timezone.utc)        # 06:00 WAT, before 10:20 WAT
     log = "[worker] 2026-10-10T12:00:00.000Z closing-odds-sweep: start\n"
