@@ -112,10 +112,13 @@ def test_pdf_renders_to_valid_pdf(tmp_path):
 
 
 def test_check_reports_stale_then_fresh(tmp_path):
+    # Render WITHOUT --no-index so the index.html the default --check also
+    # verifies actually gets written; mixing --no-index render with a plain
+    # --check correctly reports index.html stale (tool honesty, not a bug).
     src = _write(tmp_path, "doc.md", "# T\n\ntext\n")
     out = tmp_path / "out"
     assert render_md.main([str(src), "--out", str(out), "--check"]) == 1
-    assert render_md.main([str(src), "--out", str(out), "--no-index"]) == 0
+    assert render_md.main([str(src), "--out", str(out)]) == 0
     assert render_md.main([str(src), "--out", str(out), "--check"]) == 0
 
 

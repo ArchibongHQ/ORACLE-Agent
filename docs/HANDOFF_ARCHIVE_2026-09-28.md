@@ -2411,7 +2411,7 @@ Rules (standing, from CLAUDE.md + this session's own findings):
   Verified: engine 965/965 (excl. pre-existing unrelated `gbm.test.ts`), runtime 719/719, worker 74/74,
   full monorepo typecheck clean.
 - **P1 — Fixed** the `fixture-report@enriched-followup` race
-  ([apps/worker/src/index.ts](apps/worker/src/index.ts)) — now awaits `awaitAcquireDailyJobOrTimeout`
+  ([apps/worker/src/index.ts](../apps/worker/src/index.ts)) — now awaits `awaitAcquireDailyJobOrTimeout`
   before calling `sendDailyFixtureReport`, mirroring the sibling `unified-batch@back-online` block. 3 new
   regression tests in `apps/worker/test/dailyAcquisition.test.ts` (proves the wait, the timeout-bound
   fallback, and the no-op-when-nothing-tracked case). Worker 77/77 green. **Uncommitted — see below.**
