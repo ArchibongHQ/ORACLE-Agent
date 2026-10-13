@@ -255,7 +255,8 @@ def test_dc12_screen_all_pass(P):
     ({"lam": (1.2, 1.0), "o25": (1.8, 1.95)}, "C2", "pass"),      # fair Over 2.5 >= 0.50 rescues C2
     ({"h2h": ((1, 1), (0, 0), (2, 1), (1, 0), (3, 0))}, "C3", "fail"),
     ({"h2h": ((1, 1), (0, 0))}, "C3", "na"),                       # < 3 meetings
-    ({"recent": ((1, 1), (0, 0), (2, 1), (1, 0), (3, 0))}, "C4", "fail"),
+    ({"recent": ((1, 1), (0, 0), (2, 1), (1, 0), (3, 0))}, "C4", "pass"),   # 2 draws/side <= 2 (owner 2026-10-14)
+    ({"recent": ((1, 1), (0, 0), (2, 2), (1, 0), (3, 0))}, "C4", "fail"),   # 3 draws/side > 2
     ({"recent": ((1, 1), (2, 1), (1, 0))}, "C4", "na"),             # < recent_records_min
     ({"home": 2.6, "away": 2.7, "draw": 3.6}, "C5", "fail"),
     ({"recent": ((1, 0), (1, 0), (1, 0), (1, 0), (1, 0))}, "C6", "fail"),  # mean 1.0 < 2.5
@@ -263,7 +264,8 @@ def test_dc12_screen_all_pass(P):
     ({"recent": ((3, 0), (2, 0), (3, 0), (2, 0), (3, 0))}, "C7", "fail"),  # never concedes
     ({"recent": ((1, 0), (2, 1))}, "C7", "na"),
     ({"recent": ((1, 1), (1, 1), (3, 2), (2, 0), (3, 0))}, "C8", "fail"),  # combined 4 > 2 (C4 fails too)
-    ({"h2h": ((1, 1), (2, 1), (1, 0), (3, 1), (2, 0))}, "C8", "fail"),      # H2H last5 has a draw
+    ({"h2h": ((1, 1), (2, 1), (1, 0), (3, 1), (2, 0))}, "C8", "pass"),      # 1 H2H draw <= 1 (owner 2026-10-14)
+    ({"h2h": ((1, 1), (0, 0), (2, 1), (1, 0), (3, 0))}, "C8", "fail"),      # 2 H2H draws > 1
     ({"h2h": ((1, 0), (2, 1)), "recent": ((1, 0), (2, 1))}, "C8", "na"),   # neither half evaluable
     ({"home": 1.3, "away": 8.0, "draw": 4.0}, "C9", "fail"),               # favourite fair > 0.62
     ({"draw": None}, "C9", "na"),
@@ -287,8 +289,8 @@ def test_dc12_screen_min_evaluable_and_draw_vote(P):
     assert not s["passed"] and s18.draw_vote(s) == "neutral"
     r, now = _dc_fixture(draw=3.0)
     assert s18.draw_vote(s18.dc12_screen(r, P, now, set())) == "opposing"
-    # C8 fails -> OPPOSING (one H2H draw: C3 still passes, C8 needs zero); C9 fails -> NEUTRAL (not in the opposing set)
-    r, now = _dc_fixture(h2h=((1, 1), (2, 1), (1, 0), (3, 1), (2, 0)))
+    # C8 fails -> OPPOSING (two H2H draws: C3 still passes at <=1, C8 fails above it); C9 fails -> NEUTRAL (not in the opposing set)
+    r, now = _dc_fixture(h2h=((1, 1), (0, 0), (2, 1), (1, 0), (3, 0)))
     s = s18.dc12_screen(r, P, now, set())
     assert s["checks"]["C8"] == "fail" and s18.draw_vote(s) == "opposing"
     r, now = _dc_fixture(home=1.3, away=8.0, draw=4.0)

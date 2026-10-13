@@ -84,10 +84,10 @@ def test_c8_matrix():
     assert _check(rh=WIN5, ra=two)["C8"] == "pass"              # 2 recent draws <= 2 (owner 2026-10-13)
     one = [(1, 1), (2, 0), (2, 0), (2, 0), (2, 0)]
     assert _check(rh=two, ra=one)["C8"] == "fail"               # 3 recent draws > 2
-    assert _check(h2h=_meet(1), rh=OPEN5, ra=OPEN5)["C8"] == "fail"   # H2H draw, clean recents
+    assert _check(h2h=_meet(1), rh=OPEN5, ra=OPEN5)["C8"] == "pass"   # 1 H2H draw <= 1 (owner 2026-10-14)
     assert _check()["C8"] == "na"                                    # nothing evaluable
     assert _check(h2h=_meet(0))["C8"] == "pass"              # H2H alone suffices when rows short
-    assert _check(h2h=_meet(2))["C8"] == "fail"              # H2H alone can fail too
+    assert _check(h2h=_meet(2))["C8"] == "fail"              # 2 H2H draws > 1 still fails
 
 
 # ── C9 competitive-odds ───────────────────────────────────────────────────────

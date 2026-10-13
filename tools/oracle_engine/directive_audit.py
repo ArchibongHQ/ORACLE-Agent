@@ -359,7 +359,11 @@ def _dc12_expected_c8(ev: dict, now) -> str:
         if combined > cmax:
             return "fail"
     if h2h_ok:
-        if sum(1 for _, hg, ag in meet[:last_n] if hg == ag) != 0:
+        try:
+            hmax = int(D.get("h2h_draws_max", 1))
+        except (TypeError, ValueError):
+            hmax = 1
+        if sum(1 for _, hg, ag in meet[:last_n] if hg == ag) > hmax:
             return "fail"
     return "pass"
 
