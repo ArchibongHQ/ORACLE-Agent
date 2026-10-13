@@ -113,7 +113,7 @@ def _check_shared(res, kind, legs):
     n: dict = {}
     for leg in legs:
         rec, c = _cand(res, leg)
-        floor = SL["low_odds_floor"] if kind in ("OVER15", "GOALS_FAV") else G["odds_min"]
+        floor = SL["low_odds_floor"] if kind in ("OVER15", "GOALS_FAV", "DC12") else G["odds_min"]
         assert not c["restricted"] and c["selectable"] and not c.get("ah_blocked")
         assert abs(c["p_vote"] - c["fair"]) <= G["veto_abs_gap"] and floor <= c["odds"] <= G["odds_max"]
         assert leg["g"] == pytest.approx(c["p_vote"] - c["fair"], abs=1e-15)
@@ -206,7 +206,7 @@ def test_goals_fav(run):
 
 def test_dc12_slip(run):
     for rec, c in _legs(run, "DC12"):
-        assert c["market_id"] == "dc_12" and c["odds"] > 1.25 and c["dc12_screen"]["passed"]
+        assert c["market_id"] == "dc_12" and c["odds"] > DC["odds_min_exclusive"] and c["dc12_screen"]["passed"]
         assert c["p_vote"] >= c["fair"]
     fd = [c["dc12_screen"]["fair_draw"] for _, c in _legs(run, "DC12")]
     assert fd == sorted(fd)
@@ -228,11 +228,11 @@ def test_slips_are_complete_and_ranked(run, early_run):
                 assert q == {x["eventId"] for x in want}
 
 
-def test_floor_exemption_only_slips_3_and_10():
+def test_floor_exemption_only_slips_3_10_and_11():
     c = dict(restricted=False, selectable=True, edge_vote=0.02, odds=1.15)
-    assert DS.in_pool(c, "OVER15") and DS.in_pool(c, "GOALS_FAV")
+    assert DS.in_pool(c, "OVER15") and DS.in_pool(c, "GOALS_FAV") and DS.in_pool(c, "DC12")
     for kind in DS.KINDS:
-        if kind not in ("OVER15", "GOALS_FAV"):
+        if kind not in ("OVER15", "GOALS_FAV", "DC12"):
             assert not DS.in_pool(c, kind), kind
     assert not DS.in_pool(dict(c, odds=1.005), "OVER15")
     assert not DS.in_pool(dict(c, odds=1.30, edge_vote=0.16), "OVER15")      # veto still applies
@@ -336,9 +336,11 @@ def test_dc12_each_check():
     assert DS.dc12_screen(_ev(rh=[(1, 1)] * 5, ra=[(1, 1)] * 5), LAM_HI, "shin", NOW)["checks"]["C7"] == "pass"
     assert DS.dc12_screen(_ev(rh=[(0, 0)] * 5, ra=OPEN5), LAM_HI, "shin", NOW)["checks"]["C7"] == "fail"
     assert DS.dc12_screen(_ev(rh=WIN5, ra=WIN5[:3]), LAM_HI, "shin", NOW)["checks"]["C7"] == "na"
-    # C8: draws across both last-5 <= dc12.combined_draws_max (1) AND H2H last-5 draws == 0
+    # C8: draws across both last-5 <= dc12.combined_draws_max (2) AND H2H last-5 draws == 0
     assert DS.dc12_screen(_ev(h2h=_meet(0), rh=OPEN5, ra=OPEN5), LAM_HI, "shin", NOW)["checks"]["C8"] == "pass"
-    assert DS.dc12_screen(_ev(rh=WIN5, ra=two), LAM_HI, "shin", NOW)["checks"]["C8"] == "fail"
+    three = [(1, 1), (1, 1), (1, 1), (2, 0), (2, 0)]
+    assert DS.dc12_screen(_ev(rh=WIN5, ra=three), LAM_HI, "shin", NOW)["checks"]["C8"] == "fail"
+    assert DS.dc12_screen(_ev(rh=WIN5, ra=two), LAM_HI, "shin", NOW)["checks"]["C8"] == "pass"  # boundary: 2 <= 2
     assert DS.dc12_screen(_ev(h2h=_meet(1), rh=OPEN5, ra=OPEN5), LAM_HI, "shin", NOW)["checks"]["C8"] == "fail"
     assert DS.dc12_screen(_ev(), LAM_HI, "shin", NOW)["checks"]["C8"] == "na"
     assert DS.dc12_screen(_ev(h2h=_meet(0)), LAM_HI, "shin", NOW)["checks"]["C8"] == "pass"
