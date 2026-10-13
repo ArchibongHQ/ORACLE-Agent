@@ -115,7 +115,9 @@ def make_eleven(m):
         and c["p"] >= 0.7
         and c["odds"] <= 1.65,
         "GOALS_RICH": lambda r, c: goal_rich(r) and c["cat"] in ("Over/Under", "Home O/U", "Away O/U"),
-        "OVER15": lambda r, c: goal_rich(r) and c["type_key"] in ("Over/Under Over 1.5", "Over 1.5"),
+        # WP1: OVER15 = Over 1.5 (+ Asian Over 2.0) only, at 1.20-1.50; BHU-No has its own slip.
+        "OVER15": lambda r, c: goal_rich(r) and c.get("market_id") in ("ou_o15", "ou_o2")
+        and 1.20 <= c["odds"] <= 1.50,
         "AH": lambda r, c: c["cat"] == "Asian Handicap",
         "INSURANCE": lambda r, c: c["cat"] in ("Double Chance", "Draw No Bet", "1X2", "2nd Half - Double Chance"),
         "MORNING": lambda r, c: 10 <= hour(r) < 14,
@@ -335,6 +337,18 @@ def test_dc12_legs_show_the_draw_risk_screen(board):
     assert "group Draw" in _text(block) and "green" in _text(block)
     # the single-pick card of a DC12 pick that carries the screen
     assert "Draw-risk screen" in _text(html)
+
+
+def test_over15_slip_shows_the_narrow_window(board):
+    """WP1: OVER15 legs are Over 1.5 / Asian Over 2.0 at 1.20-1.50; the note says so, BHU stays out."""
+    notes = rd.slip_notes_eleven(rd.load_params())
+    assert "1.20" in notes["OVER15"] and "1.50" in notes["OVER15"]
+    assert "Both Halves" not in notes["OVER15"]
+    assert "Over 1.5" in notes["OVER15"] and "Over 2.0" in notes["OVER15"]
+    # every staged OVER15 leg obeys the window (helper mirrors the engine rule)
+    for leg in board["m"]["slips"]["OVER15"]:
+        assert 1.20 <= leg["odds"] <= 1.50
+        assert leg.get("market_id") in ("ou_o15", "ou_o2")
 
 
 def test_glossary_has_the_new_terms_and_not_the_old_ones(board):

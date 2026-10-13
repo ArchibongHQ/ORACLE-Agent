@@ -123,20 +123,23 @@ def slip_notes_eleven(P: dict) -> dict:
     elite = sl.get("elite", {}) if isinstance(sl, dict) else {}
     bhu = sl.get("bhu15_no", {}) if isinstance(sl, dict) else {}
     bhu_gate = f"{bhu.get('g_min', _pget(P, 'slips.gate_g_min', 0.03)) * 100:.0f}"
+    o15 = sl.get("over15", {}) if isinstance(sl, dict) else {}
+    o15_floor = o15.get("floor", 1.20)
+    o15_ceiling = o15.get("ceiling", 1.50)
     return {
         "ELITE": (
             f"Every group of sources gives a green flag and no group is against. The probability is {elite.get('p_vote_min', 0.7) * 100:.0f}% or more, "
             f"the edge is {elite.get('g_min', 0.05) * 100:.0f} points or more and the odds are {elite.get('odds_max', 1.65):.2f} or less."
         ),
         "GOALS_RICH": f"These are goal markets in leagues with many goals. The edge is {gate} points or more.",
-        "OVER15": "These are Over 1.5, Over 2.0 and Both Halves Under 1.5 - No in leagues with many goals. The edge is 0 or more. The odds can be as low as 1.01.",
+        "OVER15": f"These are Over 1.5 and Asian Over 2.0 in leagues with many goals. The edge is 0 or more. The odds are {o15_floor:.2f} to {o15_ceiling:.2f}.",
         "AH": f"These are Asian Handicap lines. The edge is {gate} points or more.",
         "INSURANCE": f"These are markets that cover more than 1 result, such as Double Chance and Draw No Bet. The edge is {gate} points or more.",
         "MORNING": f"These are matches that start from 10:00 to 14:00 Coordinated Universal Time (UTC). The edge is {gate} points or more.",
         "EVENING": f"These are matches that start from 14:00 Coordinated Universal Time (UTC). The edge is {gate} points or more.",
         "LONGSHOTS": f"These are selections with odds of 1.60 or more. The edge is {gate} points or more.",
         "RANDOM": "These are selections drawn by chance. A selection with a higher fair probability and more green groups has a better chance to be drawn. The edge is 0 or more.",
-        "GOALS_FAV": "These are low odds on goals in matches where the favourite scores many goals. The odds are less than 1.20 and the edge is 0 or more.",
+        "GOALS_FAV": "These are low odds on goals in matches where the favourite scores many goals, with Over 1.5 and Over 2.0 below 1.20. The odds are less than 1.20 and the edge is 0 or more.",
         "DC12": "These are Double Chance Home or Away selections that pass the draw-risk screen. The match with the smallest chance of a draw comes first.",
         "CORNERS": f"These are Over corner markets for the home team, the away team or both teams. Each match has the corner market that has the most green flags. The edge is {gate} points or more.",
         "BHU15_NO": (

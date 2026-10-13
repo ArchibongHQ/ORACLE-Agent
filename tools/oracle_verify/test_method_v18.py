@@ -16,7 +16,7 @@ from tools.oracle_verify.data import parse_iso, resolve_profile
 
 
 def test_version_and_profiles(P):
-    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-13.1"
+    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-14.1"
     n, r = resolve_profile(P, "normative"), resolve_profile(P, "reference")
     assert n["eleven_slips"] and n["dc12"] and not r["eleven_slips"] and not r["dc12"]
 
@@ -75,6 +75,11 @@ def test_every_leg_obeys_its_slip(norm_derived, P):
                 assert c["odds"] >= G_["odds_min"]
             if kind == "GOALS_FAV":
                 assert 1.01 <= c["odds"] < 1.20
+                assert c["market_id"] in ("ou_o15", "ou_o2", "ou_o05", "tth_o05", "tta_o05")
+            if kind == "OVER15":
+                # WP1: Over 1.5 (+ Asian Over 2.0) only, at 1.20-1.50; BHU-No has its own slip.
+                assert c["market_id"] in ("ou_o15", "ou_o2")
+                assert 1.20 <= c["odds"] <= 1.50
             k = s18.rank_key(kind, r, c, ctx)
             keys.append(k)
             # the fixture's own best qualifying candidate for this slip
@@ -85,6 +90,66 @@ def test_every_leg_obeys_its_slip(norm_derived, P):
                 caps[c["cap_type"]] = caps.get(c["cap_type"], 0) + 1
         assert keys == sorted(keys)
         assert all(v <= P["caps"]["max_same_market_per_slip"] for v in caps.values())
+
+
+def test_over15_narrow_window_and_markets(norm_derived, P):
+    """WP1: OVER15 = ou_o15 + ou_o2 only, odds [1.20, 1.50], goal-rich only, g >= 0, BHU-No out."""
+    o15 = P["slips"]["over15"]
+    assert o15["markets"] == ["ou_o15", "ou_o2"]
+    assert o15["floor"] == 1.20 and o15["ceiling"] == 1.50 and o15["g_min"] == 0.0
+    for legs in norm_derived["slips"]["OVER15"]:
+        assert legs["market_id"] in ("ou_o15", "ou_o2")
+        assert 1.20 <= legs["odds"] <= 1.50
+    assert all(x["market_id"] != "bhu15_no" for x in norm_derived["slips"]["OVER15"])
+    # unit checks against qualifies (goal-rich fixture, vote edge g)
+    r = {"goal_rich": True}
+    ctx = {}
+    for mid, cat, side, odds, g, want in [
+        ("ou_o15", "Over/Under", "Over 1.5", 1.30, 0.01, True),
+        ("ou_o2", "Over/Under", "Over 2", 1.30, 0.00, True),
+        ("ou_o15", "Over/Under", "Over 1.5", 1.20, 0.00, True),   # floor inclusive
+        ("ou_o2", "Over/Under", "Over 2", 1.50, 0.00, True),      # ceiling inclusive
+        ("ou_o15", "Over/Under", "Over 1.5", 1.19, 0.01, False),  # below floor -> GOALS_FAV
+        ("ou_o2", "Over/Under", "Over 2", 1.51, 0.01, False),     # above ceiling
+        ("ou_o2", "Over/Under", "Over 2", 1.10, 0.01, False),     # displaced to GOALS_FAV
+        ("bhu15_no", "Both Halves Under 1.5", "No", 1.30, 0.05, False),  # own slip
+        ("ou_o05", "Over/Under", "Over 0.5", 1.30, 0.05, False),
+        ("fh_o05", "1st Half - Over/Under", "Over 0.5", 1.30, 0.05, False),
+        ("ou_o25", "Over/Under", "Over 2.5", 1.30, 0.05, False),
+    ]:
+        c = {"market_id": mid, "cat": cat, "side": side, "odds": odds, "edge_vote": g}
+        assert s18.qualifies("OVER15", r, c, P, ctx) is want, (mid, odds, g)
+    # non-goal-rich never qualifies
+    c = {"market_id": "ou_o15", "cat": "Over/Under", "side": "Over 1.5", "odds": 1.30, "edge_vote": 0.05}
+    assert not s18.qualifies("OVER15", {"goal_rich": False}, c, P, ctx)
+    # negative gate fails
+    c = {"market_id": "ou_o15", "cat": "Over/Under", "side": "Over 1.5", "odds": 1.30, "edge_vote": -0.001}
+    assert not s18.qualifies("OVER15", r, c, P, ctx)
+
+
+def test_goals_fav_absorbs_displaced_ou_o2(norm_derived, P):
+    """WP1: GOALS_FAV takes ou_o15/ou_o2 at [1.01, 1.20) plus the existing <1.20 goal legs."""
+    gf = P["slips"]["goals_fav"]
+    assert "ou_o15" in gf["markets"] and "ou_o2" in gf["markets"]
+    for x in norm_derived["slips"]["GOALS_FAV"]:
+        assert 1.01 <= x["odds"] < 1.20
+        assert x["market_id"] in ("ou_o15", "ou_o2", "ou_o05", "tth_o05", "tta_o05")
+    # unit: ou_o2 below 1.20 qualifies when the favourite is expected to score
+    ctx = {"lam": (2.1, 1.0)}
+    r = {"goal_rich": True}
+    for mid, odds, want in [
+        ("ou_o15", 1.10, True),
+        ("ou_o2", 1.10, True),    # displaced leg
+        ("ou_o2", 1.19, True),
+        ("ou_o2", 1.20, False),   # exclusive ceiling
+        ("ou_o05", 1.10, True),
+        ("bhu15_no", 1.10, False),
+    ]:
+        c = {"market_id": mid, "cat": "Over/Under", "side": "Over", "odds": odds, "edge_vote": 0.01}
+        # favourite team-total id depends on lambda; use tth_o05 for this lam
+        if mid == "ou_o05":
+            pass
+        assert s18.qualifies("GOALS_FAV", r, c, P, ctx) is want, (mid, odds)
 
 
 def test_low_odds_extension(norm_derived, P):

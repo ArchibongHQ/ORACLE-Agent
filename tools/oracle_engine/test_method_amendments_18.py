@@ -63,7 +63,7 @@ def _ko_min(rec):
 
 # ── versions / params / reference ────────────────────────────────────────────
 def test_version_and_params():
-    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-13.1"     # WP1 (BHU15_NO slip, banker gate, fh_o05/ou_o05, narrowed Under)
+    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-14.1"     # WP1 (BHU15_NO slip, banker gate, fh_o05/ou_o05, narrowed Under) + goal fixes
     assert DS.ELEVEN_KINDS == ("ELITE", "GOALS_RICH", "OVER15", "AH", "INSURANCE", "MORNING", "EVENING", "LONGSHOTS",
                                "RANDOM", "GOALS_FAV", "DC12", "BHU15_NO")
     assert DS.KINDS == ("ELITE", "GOALS_RICH", "OVER15", "AH", "INSURANCE", "MORNING", "EVENING", "LONGSHOTS",
@@ -140,6 +140,8 @@ def test_elite(run):
     for rec, c in legs:
         assert len(c["groups"]) >= 2 and len(c["green_groups"]) == len(c["groups"]) and not c["opposing_groups"]
         assert c["p_vote"] >= 0.70 and c["p_vote"] - c["fair"] >= 0.05 and c["odds"] <= 1.65
+        assert not rec["labels"].get("cup")                            # WP8: no cup fixtures
+        assert DS.elite_exclusion(c, rec) is None                      # WP8: WP3 consistency pass
     odds = [c["odds"] for _, c in legs]
     assert odds == sorted(odds)                                           # rank: odds ascending first
 
@@ -189,8 +191,79 @@ def test_morning_evening(early_run):
 
 
 def test_longshots(run):
+    ls = SL["longshots"]
+    assert (ls["odds_min"], ls["odds_max"], ls["g_min"], ls["dq_min"]) == (1.60, 2.60, 0.05, 0.70)  # WP2 caps
     for rec, c in _legs(run, "LONGSHOTS"):
-        assert 1.60 <= c["odds"] <= G["odds_max"] and c["p_vote"] - c["fair"] >= G["edge_min"]
+        assert ls["odds_min"] <= c["odds"] <= ls["odds_max"] and c["p_vote"] - c["fair"] >= ls["g_min"]
+        assert rec["dq"]["score"] >= ls["dq_min"] and DS.longshot_reason(c, rec) is None
+
+
+# ── WP2 LONGSHOTS caps + WP8 Elite tightening (unit, no fixtures) ─────────────
+def _longshots_rec(dq=0.85):
+    return dict(eventId="e-wp2", labels=dict(goal_rich=False, senior=True),
+                dq=dict(score=dq), kickoff_utc="2026-10-09T15:00:00Z")
+
+
+def _longshots_c(odds=1.90, g=0.06):
+    return dict(market_id="x12_h", cat="1X2", side="Home", cap_type="1X2|", type_key="1X2 Home",
+                restricted=False, selectable=True, odds=odds, fair=0.60 - g, p=0.60, p_vote=0.60,
+                edge_vote=g, edge=g,
+                groups={"SeasonTable": "green", "Recent5": "green"}, green_groups=["SeasonTable", "Recent5"],
+                opposing_groups=[], group_share=1.0)
+
+
+def test_longshots_caps_unit():
+    rec = _longshots_rec()
+    keep = _longshots_c()                                                # genuine 1.9x mispricing with edge: kept
+    assert DS.longshot_reason(keep, rec) is None and DS.qualifies("LONGSHOTS", keep, rec)
+    assert DS.longshot_reason(dict(keep, odds=3.13), rec) == "LONG_ODDS"  # 3.13 refused (cap 2.60)
+    assert not DS.qualifies("LONGSHOTS", dict(keep, odds=3.13), rec)
+    assert DS.longshot_reason(dict(keep, odds=2.60), rec) is None        # boundary passes
+    assert DS.longshot_reason(dict(keep, odds=2.61), rec) == "LONG_ODDS"
+    assert DS.longshot_reason(dict(keep, edge_vote=0.04, edge=0.04), rec) == "LONG_EDGE"
+    assert DS.longshot_reason(keep, _longshots_rec(dq=0.65)) == "LONG_DQ"  # thin data refused
+    assert DS.longshot_reason(keep, dict(eventId="e", labels={})) == "LONG_DQ"  # missing DQ refused
+
+
+def _elite_c(**kw):
+    c = dict(market_id="dnb_h", cat="Draw No Bet", side="Home", cap_type="Draw No Bet|",
+             type_key="Draw No Bet Home", restricted=False, selectable=True, odds=1.50, fair=0.69,
+             p=0.75, p_vote=0.75, edge_vote=0.06, edge=0.06,
+             groups={"SeasonTable": "green", "Recent5": "green"}, green_groups=["SeasonTable", "Recent5"],
+             opposing_groups=[], group_share=1.0)
+    c.update(kw)
+    return c
+
+
+def _elite_rec(cup=False, dq=0.9):
+    return dict(eventId="e-wp8", labels=dict(goal_rich=False, senior=True, cup=cup),
+                league="FA Cup" if cup else "Premier League",
+                dq=dict(score=dq), kickoff_utc="2026-10-09T15:00:00Z")
+
+
+def test_elite_cup_refused_unit():
+    c = _elite_c()
+    assert DS.elite_exclusion(c, _elite_rec()) is None and DS.qualifies("ELITE", c, _elite_rec())
+    assert DS.elite_exclusion(c, _elite_rec(cup=True)) == DS.CUP_FIXTURE
+    assert not DS.qualifies("ELITE", c, _elite_rec(cup=True))            # cup leg refused
+
+
+def test_elite_consistency_unit():
+    rec = _elite_rec()
+    assert DS.qualifies("ELITE", _elite_c(), rec)                        # non-goals leg unaffected
+    bad = _elite_c(market_id="tth_o15", goal_slip_exclusion="CONSISTENCY")  # WP3-refused team total
+    assert DS.elite_exclusion(bad, rec) == "CONSISTENCY"
+    assert not DS.qualifies("ELITE", bad, rec)
+
+
+def test_slips_no_fill_empty():
+    # WP2 no-fill: builders return qualifying legs only — never padded, empty OK.
+    only_long = _longshots_c(odds=3.13, g=0.10)
+    assert DS.build_slip("LONGSHOTS", [dict(_longshots_rec(), candidates=[only_long])], DATE) == []
+    cup_leg = _elite_c()
+    assert DS.build_slip("ELITE", [dict(_elite_rec(cup=True), candidates=[cup_leg])], DATE) == []
+    kept = DS.build_slip("LONGSHOTS", [dict(_longshots_rec(), candidates=[_longshots_c()])], DATE)
+    assert len(kept) == 1 and kept[0]["odds"] == 1.90                    # genuine edge kept, not dropped
 
 
 def test_goals_fav(run):
@@ -230,7 +303,8 @@ def test_slips_are_complete_and_ranked(run, early_run):
 
 def test_floor_exemption_only_slips_3_10_and_11():
     c = dict(restricted=False, selectable=True, edge_vote=0.02, odds=1.15)
-    assert DS.in_pool(c, "OVER15") and DS.in_pool(c, "GOALS_FAV") and DS.in_pool(c, "DC12")
+    assert DS.in_pool(c, "GOALS_FAV") and DS.in_pool(c, "DC12")
+    assert DS.in_pool(dict(c, odds=1.25), "OVER15")  # OVER15 floor is 1.20 (WP1 narrow window)
     for kind in DS.KINDS:
         if kind not in ("OVER15", "GOALS_FAV", "DC12"):
             assert not DS.in_pool(c, kind), kind
@@ -243,7 +317,7 @@ def test_goal_rich_gating():
     rec = dict(eventId="e", labels=dict(goal_rich=True, senior=True))
     assert DS.qualifies("GOALS_RICH", c, rec)
     assert not DS.qualifies("GOALS_RICH", c, dict(rec, labels=dict(goal_rich=False, senior=True)))
-    o15 = dict(c, market_id="ou_o15", side="Over 1.5", edge_vote=0.0)
+    o15 = dict(c, market_id="ou_o15", side="Over 1.5", edge_vote=0.0, odds=1.35)
     assert DS.qualifies("OVER15", o15, rec)
     assert not DS.qualifies("OVER15", o15, dict(rec, labels=dict(goal_rich=False, senior=True)))
     assert not DS.qualifies("GOALS_RICH", dict(c, side="Over 1.5"), rec)

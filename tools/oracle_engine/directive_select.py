@@ -577,6 +577,9 @@ def choose(cands: list[dict], cfg: dict, labels: dict | None = None) -> dict:
     ref = bool(cfg.get("reference"))
     pre, dropped_ah = sel, set()
     if not ref:
+        # WP4+WP7: legs refused by the away-side bars leave the single pools
+        # (they stay scored; the reason rides the closest record below).
+        sel = [c for c in sel if c.get("team_gate_ok") is not False]
         sel = _banker_pool(sel, lab, dropped_ah)
     c_s = [c for c in sel if is_strong(c)]
     c_p = [c for c in sel if is_supported(c)]
@@ -621,6 +624,10 @@ def _closest(sel: list[dict], labels: dict | None = None, dropped_ah: set | None
                applicable=list(c["applicable"]), why_rejected=why_rejected(c, labels, banker))
     if dropped_ah and c["type_key"] in dropped_ah:
         out["why_rejected"] = out["why_rejected"] + ["AH_UNDERDOG_VETO"]
+    # WP4+WP7: a refused closest leg is never silent about it.
+    tg = c.get("team_gate_reason")
+    if tg and tg not in out["why_rejected"]:
+        out["why_rejected"] = out["why_rejected"] + [tg]
     if "groups" in c:
         out.update(groups=dict(c["groups"]), green_groups=list(c["green_groups"]))
     if c.get("ev_gate") is not None:
@@ -673,6 +680,112 @@ def is_goal_market(market_id: str | None, book_name: str | None = None) -> bool:
     return str(book_name or "").startswith("Goal Bounds")
 
 
+#: ── WP5 goal-slip gates (normative-only) ─────────────────────────────────────
+#: Cup fixtures are ineligible for the goal slips below (still eligible elsewhere,
+#: still ranked, still reported with reason CUP_FIXTURE). Over 3.5 ships on those
+#: slips only through the asymmetric gate (else NO_ASYMMETRY; the candidate stays
+#: scored for closest/NO-BET reporting).
+WP5_GOAL_SLIP_KINDS = frozenset(("GOALS", "GOALRICH", "GOALS_RICH", "OVER15", "GOALS_FAV"))
+CUP_FIXTURE = "CUP_FIXTURE"
+NO_ASYMMETRY = "NO_ASYMMETRY"
+#: Sidecar events for the WP5 eleven-slip wrapper (set by run_method, normative only;
+#: None = gate fail-open so direct build_slip calls in older tests keep working).
+_WP5_EVENTS: list | None = None
+
+
+def wp5_cup_excluded(rec: dict | None) -> bool:
+    """WP5 (a): cup-fixture flag for goal-slip eligibility (calls the market_scorer helper)."""
+    return MS.is_cup_fixture((rec or {}).get("league"))
+
+
+def wp5_over35_blocked(rec: dict | None, cand: dict | None, events: list | None = None) -> bool:
+    """WP5 (b): True when an ou_o35 candidate must not ship on a goal slip (calls the helper)."""
+    if (cand or {}).get("market_id") != "ou_o35":
+        return False
+    pool = events if events is not None else _WP5_EVENTS
+    if not pool:
+        return False
+    eid = str((rec or {}).get("eventId") or "")
+    ev = next((e for e in pool if str((e or {}).get("eventId")) == eid), None)
+    if ev is None:
+        return True
+    return not MS.over35_asymmetry_ok(ev, pool)
+
+
+def goal_slip_exclusion(kind: str | None, rec: dict | None, cand: dict | None,
+                        events: list | None = None) -> str | None:
+    """WP5 goal-slip eligibility (normative-only): reason a leg must not ship on a goal
+    slip (``CUP_FIXTURE`` / ``NO_ASYMMETRY``), else None. Calls the market_scorer helpers."""
+    if kind not in WP5_GOAL_SLIP_KINDS:
+        return None
+    if MS.is_cup_fixture((rec or {}).get("league")):
+        return CUP_FIXTURE
+    if (cand or {}).get("market_id") == "ou_o35":
+        pool = events if events is not None else _WP5_EVENTS
+        if pool:
+            eid = str((rec or {}).get("eventId") or "")
+            ev = next((e for e in pool if str((e or {}).get("eventId")) == eid), None)
+            if ev is None or not MS.over35_asymmetry_ok(ev, pool):
+                return NO_ASYMMETRY
+    return None
+
+
+_DS_ORIG_QUALIFIES = DS.qualifies
+
+
+def _wp5_qualifies(kind: str, c: dict, rec: dict) -> bool:
+    """WP5 eleven-slip wrapper (normative-only; the reference profile never reaches
+    directive_slips): cup fixtures and non-asymmetric ou_o35 never qualify for
+    GOALS_RICH / OVER15 / GOALS_FAV (still eligible elsewhere)."""
+    if kind in ("GOALS_RICH", "OVER15", "GOALS_FAV"):
+        if MS.is_cup_fixture((rec or {}).get("league")):
+            return False
+        if (c or {}).get("market_id") == "ou_o35" and _WP5_EVENTS is not None:
+            eid = str((rec or {}).get("eventId") or "")
+            ev = next((e for e in _WP5_EVENTS if str((e or {}).get("eventId")) == eid), None)
+            if ev is not None and not MS.over35_asymmetry_ok(ev, _WP5_EVENTS):
+                return False
+    return _DS_ORIG_QUALIFIES(kind, c, rec)
+
+
+DS.qualifies = _wp5_qualifies
+
+
+#: ── WP4+WP7 away-side special bars (normative-only) ─────────────────────────
+#: Away Over 1.5/2.5, away DNB and underdog-side Double Chance legs ship as
+#: single picks and on slips only through the §4.11/§8.4 bars (else
+#: AWAY_FORM / DNB_HOME_FORM / H2_UNDERDOG). Refused legs stay scored with
+#: their reason on the candidate record for closest/NO-BET reporting, never
+#: dropped silently. The reference profile never sets the stash, so it keeps
+#: the exact 2026-10-09 behaviour.
+
+
+def team_gate_exclusion(ev: dict | None, cand: dict | None) -> str | None:
+    """WP4+WP7 eligibility (normative-only): reason a candidate must not ship
+    (``AWAY_FORM`` / ``DNB_HOME_FORM`` / ``H2_UNDERDOG``), else None. Calls the
+    market_scorer gate fns with the voted candidate's edge/fair/odds and Table
+    verdict; short data and ungated ids pass through."""
+    if not isinstance(ev, dict) or not isinstance(cand, dict):
+        return None
+    mid = cand.get("market_id") or ""
+    _, reason = MS.team_gate_ok(ev, mid, edge_vote=cand.get("edge_vote"), odds=cand.get("odds"),
+                                fair=cand.get("fair"),
+                                table_green=("Table" in (cand.get("green") or [])))
+    return reason
+
+
+def _wp47_qualifies(kind: str, c: dict, rec: dict) -> bool:
+    """WP4+WP7 slip wrapper (normative-only; the reference profile never reaches
+    directive_slips): legs refused by the away-side bars never qualify for any
+    slip (still eligible elsewhere when they pass, still reported)."""
+    if (c or {}).get("team_gate_ok") is False:
+        return False
+    return _wp5_qualifies(kind, c, rec)
+
+
+DS.qualifies = _wp47_qualifies
+
+
 def cap_walk(ranked: list[tuple[dict, dict]], limit: int | None, cfg: dict) -> list[tuple[dict, dict]]:
     """Walk the ranked legs up to ``limit``; ``max_same_market_per_slip`` per cap type, except goal
     markets when ``caps.goal_markets_uncapped`` (normative, §17.3)."""
@@ -704,18 +817,34 @@ def build_slips(records: list[dict], cfg: dict) -> dict:
     bank = sorted(bank, key=lambda rc: (counts(rc[1])[0], rc[1].get("p_vote", rc[1]["p"])), reverse=True)
     goals = []
     for r in records:
+        # WP5 (normative-only): cup fixtures never seed the GOALS slip (CUP_FIXTURE);
+        # the reference profile keeps the exact 2026-10-09 behaviour.
+        if not cfg.get("reference") and MS.is_cup_fixture(r.get("league")):
+            continue
         gc = [c for c in r.get("_cands") or [] if c["selectable"] and not c["restricted"] and c["cls"] == "G"
               and is_strong(c)]
+        # WP5 (normative-only): non-asymmetric ou_o35 never seeds a goal slip (NO_ASYMMETRY).
+        if not cfg.get("reference"):
+            gc = [c for c in gc
+                  if not (c.get("market_id") == "ou_o35" and c.get("over35_ok") is False)]
         b = best_of(gc)
         if b is not None:
             goals.append((r, b))
     goals = _rank(goals, cfg)
     acca_pool = strong + (supp if cfg["supported_fill"] else [])
     lim = slip_limits(cfg)
+    # WP5 (normative-only): GOALRICH excludes cup fixtures and non-asymmetric ou_o35.
+    if cfg.get("reference"):
+        gr_pool = [rc for rc in strong if rc[0]["labels"]["goal_rich"]]
+    else:
+        gr_pool = [rc for rc in strong
+                   if rc[0]["labels"]["goal_rich"]
+                   and not MS.is_cup_fixture(rc[0].get("league"))
+                   and not (rc[1].get("market_id") == "ou_o35" and rc[1].get("over35_ok") is False)]
     slips = {
         "BANKERS": cap_walk(bank, bk["max_legs"], cfg),
         "GOALS": cap_walk(goals, lim["GOALS"], cfg),
-        "GOALRICH": cap_walk([rc for rc in strong if rc[0]["labels"]["goal_rich"]], lim["GOALRICH"], cfg),
+        "GOALRICH": cap_walk(gr_pool, lim["GOALRICH"], cfg),
         "ACCA39": cap_walk(acca_pool, mx, cfg),
         "FULL": cap_walk(strong, None, cfg),
     }
@@ -812,6 +941,14 @@ def _cand_record(c: dict) -> dict:
         out.update(goal_pref=c["goal_pref"], ev_gate_applies=c["ev_gate_applies"])
     if c.get("slip_pool_only"):                 # §18.1: priced for the slip pool only (never a single pick)
         out["slip_pool_only"] = True
+    if "over35_ok" in c:                          # WP5 (b): asymmetric-gate verdict for ou_o35 (normative only)
+        out["over35_ok"] = c["over35_ok"]
+    if c.get("goal_slip_exclusion"):              # WP5: CUP_FIXTURE / NO_ASYMMETRY (normative only)
+        out["goal_slip_exclusion"] = c["goal_slip_exclusion"]
+    if "team_gate_ok" in c:                       # WP4+WP7: away-side bar verdict (normative only)
+        out["team_gate_ok"] = c["team_gate_ok"]
+    if c.get("team_gate_reason"):                 # WP4+WP7: AWAY_FORM / DNB_HOME_FORM / H2_UNDERDOG
+        out["team_gate_reason"] = c["team_gate_reason"]
     return out
 
 
@@ -831,6 +968,8 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
     ``method_state_sha256``, ``census``, ``slips``, ``records`` (one per
     sidecar event, sidecar order)."""
     cfg = _profile_cfg(profile)
+    global _WP5_EVENTS
+    _WP5_EVENTS = None if cfg["reference"] else events
     if cfg["reference"]:
         state, state_sha = None, None
     elif method_state is _DEFAULT_STATE:
@@ -858,6 +997,12 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
                    kickoff_utc=ev.get("kickoff_utc"), labels=labels_for(ev, cfg, tier_b),
                    status="NO_BET", mu_league=float(mu), gmu=gmu, fh_share=None, calibration=None,
                    families={}, dq=None, pick=None, no_bet=None, candidates=[])
+        if not cfg["reference"]:
+            # WP5 (a): cup flag for goal-slip eligibility (normative-only; reference unchanged).
+            _cup = MS.is_cup_fixture(ev.get("league"))
+            rec["labels"]["cup"] = _cup
+            if _cup:
+                rec["labels"]["cup_exclusion"] = CUP_FIXTURE
         records.append(rec)
         ko = _parse_utc(ev.get("kickoff_utc"))
         if rec["eventId"] in banned_ids:
@@ -940,6 +1085,15 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         if cfg["eleven"]:
             rec["lambda"] = lam
         scr = DS.dc12_screen(ev, lam, cfg["devig"], now) if cfg["dc12"] else None
+        if not cfg["reference"]:
+            # WP5 (b): Over 3.5 asymmetric verdict per candidate (normative-only; the
+            # candidate stays scored for closest/NO-BET reporting).
+            for c in cands:
+                if c.get("market_id") == "ou_o35":
+                    _ok = MS.over35_asymmetry_ok(ev, events)
+                    c["over35_ok"] = _ok
+                    if not _ok:
+                        c["goal_slip_exclusion"] = NO_ASYMMETRY
         for c in cands:
             c["restricted"] = bool(c.get("restricted")) or is_restricted(c["cat"], c["side"])
             if c["cat"] == "Asian Handicap":
@@ -1017,6 +1171,18 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         if cfg["ev_gate"]:
             cc = c["c"] if c["c"] is not None else c["p"]
             c["ev_gate"] = cc * (1 - c["push"]) * c["book_as"]["odds"] + c["push"] - 1
+
+    if not cfg["reference"]:
+        # WP4+WP7 (normative-only): the away-side bars over each fixture's scored
+        # legs (votes now known). Refused legs stay scored; the verdict rides the
+        # candidate for the single pools, the slip wrapper and closest reporting.
+        for rec, ev, fams in pre:
+            for c in rec["_cands"] + rec["_low"]:
+                _ok, _reason = MS.team_gate_ok(
+                    ev, c.get("market_id"), edge_vote=c.get("edge_vote"), odds=c.get("odds"),
+                    fair=c.get("fair"), table_green=("Table" in (c.get("green") or [])))
+                c["team_gate_ok"] = _ok
+                c["team_gate_reason"] = _reason
 
     if cfg["corners_slip"]:                      # §20.2-§20.7 corner candidates per analysed fixture
         for rec, ev, fams in pre:

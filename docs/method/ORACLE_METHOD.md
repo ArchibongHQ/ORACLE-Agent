@@ -1,6 +1,6 @@
 # ORACLE Method Specification
 
-**METHOD_VERSION:** `2026-10-13.1` (§1–§15 = 2026-10-09.1 base; §16 = 2026-10-11.1; §17 = 2026-10-12.1; §18–§19.7 = 2026-10-12.2; §20 = 2026-10-12.3; §19.8 = 2026-10-12.4; WP1 = 2026-10-13.1: §4.8 new rows, §8.1 Under narrowing + draw bans, §18 slip 13, §19.9 notes, §21 PROPOSED) (must equal `METHOD_VERSION` in `contract/method_params.json`)
+**METHOD_VERSION:** `2026-10-14.1` (§1–§15 = 2026-10-09.1 base; §16 = 2026-10-11.1; §17 = 2026-10-12.1; §18–§19.7 = 2026-10-12.2; §20 = 2026-10-12.3; §19.8 = 2026-10-12.4; WP1 = 2026-10-13.1: §4.8 new rows, §8.1 Under narrowing + draw bans, §18 slip 13, §19.9 notes, §21 PROPOSED; post-mortem goal = 2026-10-14.1: §4.10 consistency, §4.11 team gates, §8.4, §18 OVER15 narrow + LONGSHOTS/ELITE bars + DC12 1.01/C8≤2, §20.8 corners game-state, cup exclusion) (must equal `METHOD_VERSION` in `contract/method_params.json`)
 **Status:** normative. The analysis engine (`tools/oracle_engine`) and the verification engine (`tools/oracle_verify`) are each implemented from this document and `contract/method_params.json` alone. They MUST NOT share code (D20).
 **Reference run:** `docs/evidence/directive/2026-10-09/` (frozen per D22). The reference script is `session_scripts/myindep.py`, the reference output is `session_outputs/myindep.json`, and the slip builder is `session_scripts/myslips.py`.
 **Approved decisions:** D1–D24 in the 2026-10-09 plan ("Approved decisions"). Where the reference script and an approved decision differ, the decision is normative here and the difference is listed in §13.
@@ -404,6 +404,27 @@ A selection becomes a **candidate** only when all of these hold:
 
 Non-candidates are dropped silently. They do not enter de-bias pools.
 
+### 4.10 Goals consistency screen (WP3, normative-only)
+
+Raw averages lie: one 6-0 hides four blanks. The post-mortem losers all backed teams to score that routinely blank (Kapfenberger, Kafr Qasim, Guingamp kept out by Nancy, Gerasdorf/Schladming 0-0s); the winners pass consistency. So the judged goals candidates below must also pass a consistency screen over the last `P.goals_consistency.window_n` (5) recent rows plus standings. Every threshold is read from `P.goals_consistency` (`scored_min` 3, `concede_min` 3, `window_n` 5, `slump_gap` 0.8); the short-data rule reads `P.minimums.recent_records_min` (4). The reference profile ignores this section entirely.
+
+1. **Team Over 1.5 (`tth_o15` / `tta_o15`).** The backed side must have scored 2+ in at least `scored_min` of its last `window_n` games **at its own venue** — the home team's `venue == "home"` rows for `tth_o15`, the away team's `venue == "away"` rows for `tta_o15` — strictly venue-split.
+2. **Match Over 2.5 / 3.5 (`ou_o25` / `ou_o35`).** Both teams' scored-rate (`gf ≥ 1` over the last `window_n`, all venues) must be at least `scored_min / window_n` (3/5 = 60%, boundary passes).
+3. **Miser-veto.** An Over 2.5 where neither side concedes regularly is refused: at least one side must have conceded (`ga ≥ 1`) in at least `concede_min` of the last `window_n`; when both sides are below that (both rates ≤ 40% at 3-of-5) the candidate is refused.
+4. **False-unders guard.** When the pooled season goals/game (both standings sides: `Σ(gf + ga) / Σ played`) exceeds the pooled recent goals/game (both teams' first-`window_n` recent rows with scores) by more than `slump_gap` (0.8, strict `>`), the fixture is in a scoring slump the season average does not share: its shippable Unders (`ou_u35` / `ou_u45`) are vetoed and the Over ranks first instead.
+
+**Short data = na (pass-through, never fail).** Any gate whose fixture has fewer than `P.minimums.recent_records_min` (4) recent rows on either side, or (rule 1) no venue-split rows at all, or (rule 4) incomplete standings, passes through. A missing score inside a row counts as a miss, never as a pass. Refused candidates keep their scores and carry the reason code `CONSISTENCY` (rules 1–3) or `SLUMP` (rule 4) on the candidate record for closest/NO-BET reporting — never dropped silently.
+
+### 4.11 Away team-total special bar (WP4, normative-only)
+
+Away team-total Overs are a lottery at long prices (post-mortem: away Over 1.5 legs at 3.13/3.19/3.14 all lost — sub-30% chances compounded by away inefficiency; Marcilio Dias 1.53 and MVV 1.59 lost the same way). So `tta_o15` / `tta_o25` ship — as single picks and on every slip — only through a special bar read from `P.team_gates` (`away_over_min_scored` 3, `away_over_min_edge` 0.05, `away_over_odds_max` 2.20):
+
+1. **Away scoring form.** The away side must have scored 2+ in at least `away_over_min_scored` of its last-5 away-venue rows (`recentMatchDetails.away[:5]` filtered to `venue == "away"`).
+2. **Vote edge.** `edge_vote = p_vote − fair ≥ away_over_min_edge` (0.05, boundary passes).
+3. **Price bar.** Booked odds `≤ away_over_odds_max` (2.20, boundary passes).
+
+Anything else is refused with reason `AWAY_FORM` (display-only: the candidate stays scored and stays a candidate for closest/NO-BET reporting). Home team-total Overs (`tth_*`) and every other market are unchanged. Short data (fewer than `P.minimums.recent_records_min` (4) recent rows on either side, or no away-venue rows at all) is na (pass-through, never fail); a missing score counts as a miss. The reference profile ignores this section entirely.
+
 ---
 
 ## §5 Fair price (de-vig)
@@ -624,6 +645,15 @@ On 10-09 the closest-candidate failures for the 91 NO BETs were:
 - edge 2;
 - no selectable candidate 1.
 
+### 8.4 Away cover bars (WP7, normative-only)
+
+Away cover legs die into home low-blocks and runaway favourites (post-mortem: away DNBs died 4× — Lyon, Fratria, Van Spor, Sariyer — into home low-blocks; 2nd-half double-chance underdog legs died when favourites pulled away — Preussen 3-3 flip, Etar 2-0, Nomme 0-2, Vejle 2-1). So the following legs ship — as single picks and on every slip — only through these bars, both read from `P.team_gates`:
+
+1. **Away DNB (`dnb_a`).** The Table family must be green on the fixture (when `P.team_gates.dnb_away_table_agree`, true) AND the home side must be winless (no row with `gf > ga`) across its last `P.team_gates.dnb_away_home_winless_n` (3) recent rows, any venue or competition. Anything else is refused with reason `DNB_HOME_FORM`. Home DNB (`dnb_h`) is unchanged.
+2. **Underdog-side Double Chance (`shdc_1x` / `shdc_x2` / `shdc_12` / `dc_12` / `dc_1x` / `dc_x2` with `fair < 0.5`).** The vote edge must clear `P.team_gates.h2_underdog_min_edge` (0.05, boundary passes), else refused with reason `H2_UNDERDOG`. Favourite-side legs (`fair ≥ 0.5`) and every other market are unchanged.
+
+Refused legs are display-only: they stay scored with their reason code on the candidate record for closest/NO-BET reporting (a refused closest leg carries its `AWAY_FORM` / `DNB_HOME_FORM` / `H2_UNDERDOG` reason alongside its other failing checks) — never dropped silently. Short data (fewer than `P.minimums.recent_records_min` (4) recent rows on either side) is na (pass-through, never fail); a row with a missing score cannot prove a home win (DNB bar) and counts as a miss (away-Over bar). The reference profile ignores this section entirely.
+
 ---
 
 ## §9 Selection and ranking
@@ -689,6 +719,10 @@ A fixture is goal-rich when it is **senior** (§2.5) and either of the following
 **Tier B — slate evidence.** Group **all** sidecar events by `leagueId`. An event with no `leagueId` cannot be Tier B; it is never grouped by name. A fixture contributes `t = ((gf_h+ga_h)/played_h + (gf_a+ga_a)/played_a) / 2` when both sides have `played ≥ P.families.league_mu_min_played`. A group is goal-rich when it is senior, has at least `P.goal_rich.min_fixtures` (2) contributing fixtures, and has `mean(t) ≥ P.goal_rich.slate_mean_min` (2.90). On 10-09 this admits 34 leagues, e.g. Eerste Divisie 3.633, Challenge League 3.022 and Saudi Pro League 2.905.
 
 Goal-rich is used for ranking (priority) and the Goal-rich slip only (D14). It never relaxes a gate.
+
+**Cup fixtures (WP5, normative-only).** A fixture is a **cup fixture** when its `league` string matches the case-insensitive regular expression `P.senior.cup_pattern` (`cup|copa|trophy|shield`, same technique as the thin-league regex §2.5). Cup fixtures are analysed, ranked and reported like any fixture, but are **ineligible for the goal slips** OVER15, GOALS_FAV, GOALRICH (GOALS_RICH) and GOALS (normative eleven + five): a cup fixture never seeds those slips and never appears as a leg there. Excluded legs are reported with reason `CUP_FIXTURE`. Cup fixtures stay eligible for every other slip and for single picks. The reference profile ignores this rule.
+
+**Over 3.5 asymmetric gate (WP5, normative-only).** The `Over/Under Over 3.5` candidate (`ou_o35`) ships on a goal slip only through the asymmetric gate: within the SAME `leagueId` group with at least `P.gates.over35_asymmetric.min_teams` (6) distinct teams having standings (`played`/`gf`/`ga`), the home side's attack (`gf/played` descending) must rank ≤ 3 AND the away side's defence (`ga/played` ascending, worst last) must rank in the bottom 3 (`≥ n−2` 1-indexed). Anything else is refused with reason `NO_ASYMMETRY` (display-only: the candidate stays scored and stays a candidate for closest/NO-BET reporting). The gate is read from `P.gates.over35_asymmetric.enabled`; the reference profile ignores it.
 
 ### 9.6 DQ (data quality; display + last tie-break)
 
@@ -1162,24 +1196,24 @@ Supersedes §10.1–§10.6 and §17.3 for the normative profile: the five old sl
 
 ### 18.1 Candidate pool and shared rules
 - **Pool** = every scored candidate of every analysed fixture (not only the fixture's single pick) with: not restricted (§8.1), `selectable`, kickoff more than `kickoff.analysis_min_minutes` away, `|p_vote − fair| ≤ gates.veto_abs_gap`, and odds within `[gates.odds_min, gates.odds_max]` (1.25 – 3.2) — **except slips 3, 10 and 11**, whose lower odds bound is `slips10.low_odds_floor` (1.01).
-- **Gate %** `g = p_vote − fair` (the vote edge, §17.1). A leg *passes the gate* when `g ≥ gates.edge_min` (0.03). No EV gate and no Benter `c` test apply to slip legs (the §16.6 EV gate still applies to single picks and stakes). Slips 3, 9, 10 and 11 require only `g ≥ 0`.
+- **Gate %** `g = p_vote − fair` (the vote edge, §17.1). A leg *passes the gate* when `g ≥ gates.edge_min` (0.03), except slip 8 (LONGSHOTS), which requires `g ≥ slips.longshots.g_min` (0.05). No EV gate and no Benter `c` test apply to slip legs (the §16.6 EV gate still applies to single picks and stakes). Slips 3, 9, 10 and 11 require only `g ≥ 0`.
 - **One leg per fixture per slip.** Within a slip, if several candidates of one fixture qualify, the one ranked first by that slip's rank key is used. Fixtures may appear in several slips.
-- **Leg cap** `caps.max_picks` (39) per slip, and `caps.max_same_market_per_slip` (12) legs of one cap type per slip (§9.4) except slips 3, 10 and 11 and the AH slip (4) (single-market-family by definition; owner 2026-10-12: the AH slip fills up to 39), **all goal markets** (owner 2026-10-12: "do not cap goals markets" — `caps.goal_markets_uncapped`), and the market Double Chance "Home or Away" (full time), which is exempt in every slip. **Exempt legs are outside the count:** they neither are blocked by nor use up the 12 of any cap type they share (e.g. "Home or Away" legs do not consume the full-time Double Chance budget of "Home or Draw" / "Draw or Away" legs). Cap walk: walk the ranked list, skip a non-exempt leg whose type already holds 12, stop at 39 legs. Fewer legs (or none) when fewer qualify; a slip with 0 legs gets no code.
+- **Leg cap** `caps.max_picks` (39) per slip, and `caps.max_same_market_per_slip` (12) legs of one cap type per slip (§9.4) except slips 3, 10 and 11 and the AH slip (4) (single-market-family by definition; owner 2026-10-12: the AH slip fills up to 39), **all goal markets** (owner 2026-10-12: "do not cap goals markets" — `caps.goal_markets_uncapped`), and the market Double Chance "Home or Away" (full time), which is exempt in every slip. **Exempt legs are outside the count:** they neither are blocked by nor use up the 12 of any cap type they share (e.g. "Home or Away" legs do not consume the full-time Double Chance budget of "Home or Draw" / "Draw or Away" legs). Cap walk: walk the ranked list, skip a non-exempt leg whose type already holds 12, stop at 39 legs. Fewer legs (or none) when fewer qualify; a slip with 0 legs gets no code. No-fill enforcement (WP2): builders return qualifying legs only and never backfill from any pool — a short or empty slip (especially ELITE) is a valid outcome and renders "no qualifying legs".
 - **Common tie-break chain** `T` (used where a slip says "then T"): green-group count ↓, odds ↑, league priority (goal-rich tier A before B before none, senior before thin) ↓, `g` ↓, `ev` ↓ (display EV, `p_val·odds − 1`), tier (STRONG before SUPPORTED) ↓, then eventId ↑ for determinism.
 - **Goal-rich** = §9.5 (tier A by leagueId, or tier B by slate mean).
 - **Goal markets** = Over/Under *Over* lines and Home/Away team-total *Over* lines (the Under side is restricted).
 
 ### 18.2 The eleven slips (key — rule — rank)
-1. **ELITE** ("Elite Gate"): every applicable evidence group green, 0 opposing, ≥ 2 applicable groups, `p_vote ≥ 0.70`, `g ≥ 0.05`, odds ≤ 1.65. Rank: odds ↑, then `g` ↓, then T.
+1. **ELITE** ("Elite Gate"): every applicable evidence group green, 0 opposing, ≥ 2 applicable groups, `p_vote ≥ 0.70`, `g ≥ 0.05`, odds ≤ 1.65. WP8: goals legs must also pass the WP3 consistency screen (`goals_consistency_ok`; non-goals legs unaffected) and cup fixtures are excluded (`labels.cup` → `CUP_FIXTURE`). Rank: odds ↑, then `g` ↓, then T.
 2. **GOALS_RICH**: goal markets in goal-rich fixtures with Over line ∈ {2.5, 3.0, 3.5} (full-time total) or team-total Over (Home/Away, any offered line); gate passes. Rank: T.
-3. **OVER15**: goal-rich fixtures; markets Over 1.5 (FT), Asian Over 2.0 (FT) or "Both Halves Under 1.5 – No"; odds floor 1.01; `g ≥ 0`. Rank: T.
+3. **OVER15**: goal-rich fixtures only; markets Over 1.5 (FT, `ou_o15`) and Asian Over 2.0 (FT, `ou_o2`) only (`P.slips.over15.markets`); odds in [`P.slips.over15.floor`, `P.slips.over15.ceiling`] (1.20–1.50); Both Halves Under 1.5 – No stays out (own slip §18.6); `g ≥ P.slips.over15.g_min` (0). Rank: T. At most 39 legs, never padded.
 4. **AH**: Asian Handicap rungs (any line, both sides, §8.2 ladder); gate passes. Rank: `g` ↓, odds ↑.
 5. **INSURANCE**: markets 2nd-Half Double Chance, 2nd-Half DNB, 2nd-Half 1X2 (Draw), Both Halves Under 1.5 – No, "Home/Away/Draw or Over N" (Yes side), Double Chance, Draw No Bet, 1X2; gate passes. Rank: odds ↑, then `g` ↓.
 6. **MORNING**: kickoff ≥ 10:00 UTC and < 14:00 UTC; any non-restricted market; gate passes. Rank: `g` ↓, then T.
 7. **EVENING**: kickoff ≥ 14:00 UTC; any non-restricted market; gate passes. Rank: `g` ↓, then T.
-8. **LONGSHOTS**: odds ≥ 1.60 (≤ `gates.odds_max`); gate passes. Rank: `g` ↓, then T.
+8. **LONGSHOTS**: odds in [`slips.longshots.odds_min`, `slips.longshots.odds_max`] (1.60–2.60); `g ≥ slips.longshots.g_min` (0.05); fixture DQ ≥ `slips.longshots.dq_min` (0.70). Refused legs carry `LONG_ODDS` / `LONG_EDGE` / `LONG_DQ`. Rank: `g` ↓, then T.
 9. **RANDOM**: `g ≥ 0`. Weighted random choice, one leg per fixture, ≤ 39 legs. Weight `w = fair · (1 + green_group_share)` (favourites and bookmaker agreement weigh more). Deterministic draw: for each candidate `u = int(sha256(f"{date}|{eventId}|{type_key}").hexdigest()[:13], 16) / 16**13` (clip to [1e-12, 1−1e-12]); key `= ln(u)/w`; per fixture keep the candidate with the largest key; take the 39 fixtures with the largest keys.
-10. **GOALS_FAV**: fixtures where the favourite's expected goals `λ_fav > 2.0` or the total expected goals `λ_h + λ_a > 2.5` (λ = mean of the applicable families' calibrated λ; favourite = the side with the larger λ); markets Over 1.5 (FT), Home Over 0.5, Away Over 0.5 (the favourite's team-total only), Total Over 0.5; odds `< 1.20` and ≥ 1.01; `g ≥ 0`. Rank: T.
+10. **GOALS_FAV**: fixtures where the favourite's expected goals `λ_fav > 2.0` or the total expected goals `λ_h + λ_a > 2.5` (λ = mean of the applicable families' calibrated λ; favourite = the side with the larger λ); markets Over 1.5 (FT, `ou_o15`) and Asian Over 2.0 (FT, `ou_o2`) at odds in [1.01, 1.20) (the legs displaced from OVER15) plus Total Over 0.5 (`ou_o05`) and the favourite's Home/Away Over 0.5 (`tth_o05`/`tta_o05`) at odds `< 1.20` (`P.slips.goals_fav.markets`); odds ≥ 1.01 and `< P.slips.goals_fav.odds_max_exclusive` (1.20); `g ≥ 0`. Rank: T.
 
 11. **DC12** ("12 Double Chance Home or Away"): full-time Double Chance "Home or Away" candidates with odds `> 1.01` (and `≤ gates.odds_max`), `g ≥ 0`, that pass the §18.5 draw-risk screen. Rank: market fair draw probability ↑ (lowest draw chance first), then T. ≤ 39 legs. **No per-market-type cap** applies to this market in any slip (§18.1 cap exemption), only the 39-leg limit.
 
@@ -1296,6 +1330,8 @@ A candidate qualifies iff all hold: (a) the fixture is eligible (§20.3); (b) `o
 ### 20.8 One leg per fixture (most green flags)
 Among a fixture's qualifying candidates choose the maximum of `K_c = (|green_groups|, group_share, −odds, p_vote)` (lexicographic, descending: most green groups, then more agreeing share, then the **lowest odds**, then higher `p_vote`); ties go to the earlier canonical row (§20.4).
 
+**Team-vs-total game-state rule.** A home/away team-total Over ships only when the backed team is not a strong favorite: that team's 1X2 Shin fair (home fair for a home line, away fair for an away line, de-vigged with `P.devig.method`) MUST be below `P.corners.fav_fair_max` (0.60). A strong favorite that leads early parks the bus and kills its own team line, while the match total keeps running through the chasing side. So when the `K_c`-winning candidate is a favorite-backed team line, the fixture ships its qualifying total-line Over at the same line when offered, else the nearest line (ties by `K_c`, canonical first), instead; when no total-line Over qualifies the fixture yields no corner leg (`team_vs_total.reason = GAME_STATE`, reported on the record's corners block). A fixture with no fully-priced 1X2 book is exempt (rule na: the team line stands as before).
+
 ### 20.9 Slip ranking and size
 Sort the chosen legs ascending by `(−|green_groups|, −group_share, odds, −g, −p_vote, eventId)` and keep at most `max_legs` (= `P.caps.max_picks`, 39). No per-market-type cap (the slip is one market family). Fewer legs or none when fewer qualify; an empty slip gets no booking code.
 
@@ -1331,3 +1367,15 @@ This section is **not normative**. It records wording for signals under evaluati
 | `weather` | Weather (heat, rain, wind) effects on totals |
 
 Promotion of any row to normative requires a params change with a METHOD_VERSION bump and a fitted outcomes basis (§16.9).
+
+---
+
+## §22 Post-mortem goal fixes (METHOD_VERSION 2026-10-14.1; owner post-mortem 2026-10-13)
+
+Normative profile only; reference profile unchanged. Evidence: settled review of the 10-09 board (BHU 10W-2L, Corners 5W-3L, DC12 1W-1L, OVER15 37W-2L on the wrong mix, Board 31W-8L, Longshots 14W-24L). Losers share one fingerprint: backed-to-score teams that routinely blank, away team-total lottery tickets, away DNBs into home low-blocks, team-corner lines killed by game state, cup-fixture 0–0s.
+
+- **§4.10 consistency screen:** team Over 1.5 needs the backed side at 2+ in ≥3 of last 5 at its venue; match Overs need both scored-rates ≥60% and at least one side conceding regularly; season-outruns-recent by >0.8 goals/game vetoes Unders (`SLUMP`). Short data passes through.
+- **§4.11 + §8.4 team gates:** away Over 1.5/2.5 needs 3-of-5 aways + edge ≥0.05 + odds ≤2.20 (`AWAY_FORM`); away DNB needs Table agreement + home winless in 3 (`DNB_HOME_FORM`); underdog-side DC legs need edge ≥0.05 (`H2_UNDERDOG`).
+- **§18:** OVER15 = Over 1.5 + Asian Over 2.0 at 1.20–1.50 only (sub-1.20 legs to GOALS_FAV); LONGSHOTS 1.60–2.60 with `g ≥ 0.05` and DQ ≥ 0.70; ELITE adds consistency + cup exclusion; DC12 floor 1.01 with C8 ≤ 2; 39 is a maximum on every slip, never padded.
+- **§20.8:** team-total corner Overs ship only for non-favorites (1X2 fair < 0.60), else the total line (`GAME_STATE`).
+- **§9.5/cup:** cup fixtures (`senior.cup_pattern`) are ineligible for goal slips; Over 3.5 ships only top-3 home attack vs bottom-3 away defense (`NO_ASYMMETRY` otherwise).
