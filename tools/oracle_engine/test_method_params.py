@@ -99,7 +99,7 @@ APPROVED = {
     "dc12.h2h_last_n": 5,
     "dc12.h2h_min_meetings": 3,
     "dc12.h2h_draws_max": 1,
-    "dc12.recent_draws_max": 1,
+    "dc12.recent_draws_max": 2,
     "dc12.favourite_fair_min": 0.5,
     "dc12.recent_goals_min": 2.5,
     "dc12.combined_draws_max": 2,

@@ -215,7 +215,8 @@ def _dc12_c7(raw, P):
 
 
 def _dc12_c8(raw, P, meet):
-    """C8: combined recent draws<=combined_draws_max (2) AND H2H last5 draws==0.
+    """C8: combined recent draws<=combined_draws_max (2) AND H2H last5 draws<=h2h_draws_max (1,
+    owner 2026-10-14: relaxed from zero, matching C3's bar).
     Each half independently evaluable: recent needs >=rmin rows/side, H2H needs
     >=h2h_min_meetings (3, same gate as C3 via _h2h_meetings) with the draw count
     over the last h2h_last_n (5). na only when NEITHER half evaluable; else fail
@@ -256,7 +257,11 @@ def _dc12_c8(raw, P, meet):
         if combined > cmax:
             return "fail"
     if h2h_ok:
-        if sum(1 for _, hg, ag in meet[:last_n] if hg == ag) != 0:
+        try:
+            hmax = int(D.get("h2h_draws_max", 1))
+        except (TypeError, ValueError):
+            hmax = 1
+        if sum(1 for _, hg, ag in meet[:last_n] if hg == ag) > hmax:
             return "fail"
     return "pass"
 

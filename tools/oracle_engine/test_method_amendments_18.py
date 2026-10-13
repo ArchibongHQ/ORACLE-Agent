@@ -394,9 +394,11 @@ def test_dc12_each_check():
     for i, m in enumerate(old):
         m["away_goals"] = 1 if i >= 5 else 0
     assert DS.dc12_screen(_ev(h2h=old), LAM_HI, "shin", NOW)["checks"]["C3"] == "pass"
-    # C4: each team <= 1 draw in its last 5 (needs >= recent_records_min rows)
+    # C4: each team <= 2 draws in its last 5 (needs >= recent_records_min rows; owner 2026-10-14)
     two = [(1, 1), (1, 1), (2, 0), (2, 0), (2, 0)]
-    assert DS.dc12_screen(_ev(rh=WIN5, ra=two), LAM_HI, "shin", NOW)["checks"]["C4"] == "fail"
+    assert DS.dc12_screen(_ev(rh=WIN5, ra=two), LAM_HI, "shin", NOW)["checks"]["C4"] == "pass"  # boundary: 2 <= 2
+    three = [(1, 1), (1, 1), (1, 1), (2, 0), (2, 0)]
+    assert DS.dc12_screen(_ev(rh=WIN5, ra=three), LAM_HI, "shin", NOW)["checks"]["C4"] == "fail"
     assert DS.dc12_screen(_ev(rh=WIN5, ra=WIN5[:3]), LAM_HI, "shin", NOW)["checks"]["C4"] == "na"
     # C5: clear favourite
     assert DS.dc12_screen(_ev(x12=(2.6, 3.7, 2.6)), LAM_HI, "shin", NOW)["checks"]["C5"] == "fail"
@@ -410,12 +412,14 @@ def test_dc12_each_check():
     assert DS.dc12_screen(_ev(rh=[(1, 1)] * 5, ra=[(1, 1)] * 5), LAM_HI, "shin", NOW)["checks"]["C7"] == "pass"
     assert DS.dc12_screen(_ev(rh=[(0, 0)] * 5, ra=OPEN5), LAM_HI, "shin", NOW)["checks"]["C7"] == "fail"
     assert DS.dc12_screen(_ev(rh=WIN5, ra=WIN5[:3]), LAM_HI, "shin", NOW)["checks"]["C7"] == "na"
-    # C8: draws across both last-5 <= dc12.combined_draws_max (2) AND H2H last-5 draws == 0
+    # C8: draws across both last-5 <= dc12.combined_draws_max (2) AND H2H last-5 draws
+    # <= dc12.h2h_draws_max (1; owner 2026-10-14, matching C3)
     assert DS.dc12_screen(_ev(h2h=_meet(0), rh=OPEN5, ra=OPEN5), LAM_HI, "shin", NOW)["checks"]["C8"] == "pass"
     three = [(1, 1), (1, 1), (1, 1), (2, 0), (2, 0)]
     assert DS.dc12_screen(_ev(rh=WIN5, ra=three), LAM_HI, "shin", NOW)["checks"]["C8"] == "fail"
     assert DS.dc12_screen(_ev(rh=WIN5, ra=two), LAM_HI, "shin", NOW)["checks"]["C8"] == "pass"  # boundary: 2 <= 2
-    assert DS.dc12_screen(_ev(h2h=_meet(1), rh=OPEN5, ra=OPEN5), LAM_HI, "shin", NOW)["checks"]["C8"] == "fail"
+    assert DS.dc12_screen(_ev(h2h=_meet(1), rh=OPEN5, ra=OPEN5), LAM_HI, "shin", NOW)["checks"]["C8"] == "pass"  # 1 <= 1
+    assert DS.dc12_screen(_ev(h2h=_meet(2), rh=OPEN5, ra=OPEN5), LAM_HI, "shin", NOW)["checks"]["C8"] == "fail"  # 2 > 1
     assert DS.dc12_screen(_ev(), LAM_HI, "shin", NOW)["checks"]["C8"] == "na"
     assert DS.dc12_screen(_ev(h2h=_meet(0)), LAM_HI, "shin", NOW)["checks"]["C8"] == "pass"
     # C9: fair draw <= 0.28 and max(home, away fair) <= 0.62; na with no 1X2 book

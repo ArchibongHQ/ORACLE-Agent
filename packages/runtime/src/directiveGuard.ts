@@ -95,7 +95,7 @@ export const RESTRICTED_UNDER_SIDE_PATTERN = "^(Under ([12](\\.[05])?|3(\\.0)?)(
 /** [DC12] The C6–C9 draw-risk screen keys (§18.5), as the contract states them
  *  (`dc12.*`): C6 needs the mean recent total goals per game (scored +
  *  conceded, both teams) at least `DC12_RECENT_GOALS_MIN`; C8 caps the teams'
- *  combined recent draws at `DC12_COMBINED_DRAWS_MAX` (with zero H2H draws);
+ *  combined recent draws at `DC12_COMBINED_DRAWS_MAX` (with H2H draws capped like C3);
  *  C9 needs the 1X2 Shin fair draw at most `DC12_DRAW_FAIR_MAX` and the
  *  favourite's fair at most `DC12_FAV_FAIR_MAX` (with C5's 0.50 floor this
  *  brackets a mild favourite only). C7 (both sides scoring and conceding in
