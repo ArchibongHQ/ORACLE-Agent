@@ -1,5 +1,7 @@
 # GOAL — 2026-10-13: POST-MORTEM FIX PLAN (9 WPs) FOR TODAY'S RUN
 
+**Owner DC12 ruling 2026-10-14:** relax C4 to ≤2 draws (`recent_draws_max` 2) + soften C8 H2H half to ≤1 (`h2h_draws_max`, matching C3); C5 kept. Engine + verifier + audit mirrors updated with tests; frozen-slate fill probe running.
+
 **Owner evidence:** `C:\Users\HP PC\Downloads\Review yesterday.txt` — BHU 10W-2L, Corners 5W-3L, DC12 1W-1L, OVER15 37W-2L (stuffed with 1.01–1.18, wrong mix), Board 31W-8L, Longshots 14W-24L, mid slips 45.7–71.8%. Losers fingerprint: away team-total Overs at long odds, away DNB into home low-blocks, team-corner lines killed by game state, cup 0–0s, 2H underdog legs from trailing teams.
 **Standing owner rules:** OVER15 = Over 1.5 (+Asian 2.0) at 1.20–1.50 only, sub-1.19 legs to GOALS_FAV; 39 is a max never forced (empty slips OK, esp. Elite); METHOD_VERSION bump per batch at integration (agents: do NOT bump it).
 

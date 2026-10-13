@@ -150,7 +150,8 @@ def dc12_screen(ev: dict, lam: dict | None, devig: str, now: datetime) -> dict:
     C6 goals-volume: combined recent ``gf + ga`` per game >= ``dc12.recent_goals_min``.
     C7 shootout-profile: each side scored and conceded in >= 3 of its last 5.
     C8 combined-no-draw: draws across both teams' last-5 <= ``dc12.combined_draws_max``
-    and H2H last-5 draws == 0 when the H2H is evaluable. C9 competitive-odds: fair
+    and H2H last-5 draws <= ``dc12.h2h_draws_max`` (owner 2026-10-14: relaxed from
+    zero, matching C3's bar) when the H2H is evaluable. C9 competitive-odds: fair
     draw <= ``dc12.draw_fair_max`` and ``max(home, away fair)`` <= ``dc12.fav_fair_max``.
 
     ``score`` = the number of passing checks; ``passed`` = no evaluable check
@@ -200,7 +201,7 @@ def dc12_screen(ev: dict, lam: dict | None, devig: str, now: datetime) -> dict:
         ch["C8"] = "na"
     else:
         ch["C8"] = ok(not ((recent_draws is not None and recent_draws > _DC.get("combined_draws_max", 1))
-                           or (h2h_draws is not None and h2h_draws > 0)))
+                           or (h2h_draws is not None and h2h_draws > _DC.get("h2h_draws_max", 1))))
     if f12 is None:
         ch["C9"] = "na"
     else:
