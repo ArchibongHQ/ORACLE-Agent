@@ -182,3 +182,85 @@ def test_enrich_stamps_method_votes_as_tally_blocks():
     votes = {b["block"]: b["vote"] for b in out["tally"]["blocks"]}
     assert votes == {"Season": 1, "Recent5": 0, "H2H": 1, "Table": -1}
     assert (out["tally"]["c"], out["tally"]["x"]) == (2, 1)
+
+
+# ── DC12 C6-C9 audit (independent re-derivation, FAIL-open) ────────────────────
+
+def _dc_ev():
+    from datetime import datetime, timezone
+    now = datetime(2026, 10, 9, 14, 25, tzinfo=timezone.utc)
+    base = now.timestamp() - 86400 * 30
+    h2h = [{"uts": base - i * 86400 * 30, "home_team": "A", "away_team": "B",
+            "home_goals": 2, "away_goals": 0} for i in range(5)]
+    recent = [{"gf": 3, "ga": 1}, {"gf": 2, "ga": 1}, {"gf": 3, "ga": 2}, {"gf": 2, "ga": 0}, {"gf": 3, "ga": 0}]
+    return {"eventId": "e1", "home": "A", "away": "B", "league": "L", "kickoff_utc": "2026-10-09T18:00:00Z",
+            "odds": {"allMarkets": [
+                {"name": "Over/Under", "specifier": "total=2.5",
+                 "outcomes": [{"desc": "Over 2.5", "odds": str(O)}, {"desc": "Under 2.5", "odds": str(U)}]},
+                {"name": "1X2", "specifier": "",
+                 "outcomes": [{"desc": "Home", "odds": "1.6"}, {"desc": "Draw", "odds": "3.8"},
+                              {"desc": "Away", "odds": "5.5"}]}]},
+            "stats": {"recentMatchDetails": {"home": list(recent), "away": list(recent)},
+                      "h2h": {"matches": list(h2h)}}}, now
+
+
+def test_dc12_expected_all_pass():
+    ev, now = _dc_ev()
+    exp = DA._dc12_expected_all(ev, now, "shin")
+    assert exp == {"C6": "pass", "C7": "pass", "C8": "pass", "C9": "pass"}
+
+
+def test_dc12_expected_matrices():
+    ev, now = _dc_ev()
+    # C6: low goals
+    ev2 = dict(ev, stats=dict(ev["stats"], recentMatchDetails={
+        "home": [{"gf": 1, "ga": 0}] * 5, "away": [{"gf": 1, "ga": 0}] * 5}))
+    assert DA._dc12_expected_c6(ev2) == "fail"
+    assert DA._dc12_expected_c6({"stats": {}}) == "na"
+    # C7: never concedes
+    assert DA._dc12_expected_c7(ev2) == "fail"
+    assert DA._dc12_expected_c7({"stats": {}}) == "na"
+    # C7 missing scores count as not scored (evaluable fail, not na)
+    ev3 = dict(ev, stats=dict(ev["stats"], recentMatchDetails={
+        "home": [{"venue": "home"}] * 5, "away": ev["stats"]["recentMatchDetails"]["away"]}))
+    assert DA._dc12_expected_c7(ev3) == "fail"
+    # C8: combined draws + H2H
+    assert DA._dc12_expected_c8(ev, now) == "pass"
+    assert DA._dc12_expected_c8(ev, None) == "pass"          # recent alone suffices (H2H missing ignored)
+    assert DA._dc12_expected_c8({"stats": {}}, now) == "na"
+    assert DA._dc12_expected_c8({"stats": {}}, None) == "na"
+    # C9: caps + devig
+    assert DA._dc12_expected_c9(ev, "shin") == "pass"
+    assert DA._dc12_expected_c9({"stats": {}, "odds": {"allMarkets": []}}, "shin") == "na"
+
+
+def test_check_pick_dc12_clean_and_mismatch():
+    ev, now = _dc_ev()
+    pk = _pick()
+    exp = DA._dc12_expected_all(ev, now, "proportional")
+    pk["dc12_screen"] = {"checks": dict(exp), "score": 1, "passed": False}
+    assert not [c for c in DA.check_pick(pk, ev, _rows(ev), now=now) if c.startswith("DC12_")]
+    bad = dict(pk, dc12_screen={"checks": dict(exp, C6="fail" if exp["C6"] != "fail" else "pass"),
+                                "score": 1, "passed": False})
+    # exp C6 is pass here, so flipping to fail must stamp DC12_C6
+    assert "DC12_C6" in DA.check_pick(bad, ev, _rows(ev), now=now)
+    # FAIL-open: missing data never stamps (expected na)
+    assert DA._dc12_expected_c6({"stats": {}}) == "na"
+    pk2 = _pick()
+    pk2["dc12_screen"] = {"checks": {"C6": "pass", "C7": "pass", "C8": "pass", "C9": "pass"},
+                          "score": 1, "passed": False}
+    assert not [c for c in DA.check_pick(pk2, _event(), _rows(_event())) if c.startswith("DC12_")]
+
+
+def test_dc12_draw_vote_c8_opposing():
+    ev, _now = _dc_ev()
+    scr = {"checks": {"C1": "pass", "C2": "pass", "C3": "pass", "C4": "pass", "C5": "pass",
+                      "C6": "pass", "C7": "pass", "C8": "fail", "C9": "pass"}, "passed": False}
+    assert DA._dc12_draw_vote({"dc12_screen": scr}, ev, "shin") == "opposing"
+    # direct vote unit (stated only, no sidecar): passed -> green, C8 fail -> opposing, C9 fail -> neutral
+    from tools.oracle_verify import slips18 as _s18
+    base = {"checks": {"C1": "pass", "C2": "pass", "C3": "pass", "C4": "pass", "C5": "pass",
+                       "C6": "pass", "C7": "pass", "C8": "pass", "C9": "pass"}, "passed": True}
+    assert _s18.draw_vote(base) == "green"
+    assert _s18.draw_vote(dict(base, passed=False, checks=dict(base["checks"], C8="fail"))) == "opposing"
+    assert _s18.draw_vote(dict(base, passed=False, checks=dict(base["checks"], C9="fail"))) == "neutral"

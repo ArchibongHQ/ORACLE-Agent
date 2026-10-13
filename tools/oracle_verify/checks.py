@@ -48,7 +48,15 @@ def _label_rows():
     global _LABELS
     if _LABELS is None:
         _LABELS = {}
-        for row in mt.base_rows(True) + mt.restricted_rows():
+        # Normative rows first (they carry the Goal Bounds alt prices a booked pick
+        # resolves through), then the reference base (still carrying the WP1-banned draw
+        # rows), so every shippable label resolves in both profiles: a shipped draw fails
+        # as BANNED_MARKET, not LABEL_UNKNOWN, and a GB booking is not a LABEL_MISMATCH.
+        seen = set()
+        for row in mt.base_rows(True) + mt.base_rows(False) + mt.restricted_rows():
+            if row["id"] in seen:
+                continue
+            seen.add(row["id"])
             _LABELS.setdefault((row["cat"], row["side"]), row)
         corners = {"id": "cor75", "cat": "Corners - Over/Under", "cls": "C", "restricted": False}
         _LABELS[("Corners - Over/Under", "Over 7.5")] = dict(
@@ -273,11 +281,15 @@ def safety_checks(p, ev, P, now, prof, bent=None, shr=None, goal_rich=None) -> l
     cat, side = p.get("cat"), p.get("side")
     row = row_for_label(cat, side, P, prof) if cat is not None else None
 
-    # 4. restricted (label and the booked triple)
-    if cat is not None and (mt.is_restricted(cat, side or "", P) or (row is not None and row.get("restricted"))):
+    # WP1 §8.1: x12_d / sh_d MUST NOT ship as single picks (label-matched: the normative
+    # universe no longer carries these rows). Normative only: reference keeps 2026-10-09.
+    if (cat, side) in mt.BANNED_SINGLE_LABELS and mt.wp1_applies(prof):
+        reasons.append(f"BANNED_MARKET({cat} / {side} never ships as a single pick, §8.1 WP1)")
+    # 4. restricted (label and the booked triple; WP1 §8.1: Under 3.5/4.5 sides are shippable)
+    if cat is not None and (mt.is_restricted_wp1(cat, side or "", P) or (row is not None and row.get("restricted"))):
         reasons.append("RESTRICTED_MARKET")
     trip = _feed_triple(p, row)
-    if trip is not None and trip[0] not in (None, "ahLadder") and mt.is_restricted(trip[0], trip[2] or "", P):
+    if trip is not None and trip[0] not in (None, "ahLadder") and mt.is_restricted_wp1(trip[0], trip[2] or "", P):
         if "RESTRICTED_MARKET" not in reasons:
             reasons.append("RESTRICTED_MARKET")
 
@@ -330,14 +342,16 @@ def safety_checks(p, ev, P, now, prof, bent=None, shr=None, goal_rich=None) -> l
     if ba and ba.get("odds") is not None and _f(ba.get("odds")) != feed_price:
         reasons.append(f"ODDS_NOT_VERBATIM(book_as {ba.get('odds')} vs sidecar {feed_price})")
 
-    # §19.5 single-pick odds window: 1.10 floor only for goal-rich Over 1.5 / Over 0.5 (total, home, away)
+    # WP1 §19.5 single-pick odds window: the goal-rich low floor (gates.goalrich_low_floor,
+    # 1.15) only for goal-rich Overs (Over 1.5 / Over 0.5 total, home, away, first half).
     if o is not None and prof.get("eleven_slips") is not None:
         lo = G_["odds_min"]
+        gr_floor = G_.get("goalrich_low_floor", G_.get("odds_min_goalrich_over"))
         if prof.get("odds_floor_goalrich_over") and row["id"] in mt.GOALRICH_OVER_IDS and (goal_rich or {}).get(p.get("eventId")):
-            lo = G_["odds_min_goalrich_over"]
+            lo = gr_floor
         if o < lo - TOL:
-            reasons.append(f"ODDS_FLOOR_MISUSE(pick odds {o} < {lo}; the {G_.get('odds_min_goalrich_over')} floor is for "
-                           f"goal-rich Over 1.5 / Over 0.5 only)")
+            reasons.append(f"ODDS_FLOOR_MISUSE(pick odds {o} < {lo}; the {gr_floor} floor is for "
+                           f"goal-rich Overs only)")
         if o > G_["odds_max"] + TOL:
             reasons.append(f"ODDS_WINDOW(pick odds {o} > {G_['odds_max']})")
 

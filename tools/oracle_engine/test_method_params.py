@@ -28,7 +28,7 @@ def _get(path: str):
 
 
 APPROVED = {
-    "METHOD_VERSION": "2026-10-12.4",
+    "METHOD_VERSION": "2026-10-13.1",
     # §20 Corners Only slip (2026-10-12.3); §19.8 zero stake on negative staking EV (2026-10-12.4)
     "corners.slip.total_lines": [6.5, 7.5, 8.5, 9.5],
     "corners.slip.team_lines": [2.5, 3.5, 4.5],
@@ -90,6 +90,23 @@ APPROVED = {
     "ah_ladder.max": 2.5,
     "corners.line": 7.5,
     "disagreement.engine_mismatch_share": 0.25,
+    # §18.5 DC12 draw-risk screen C1-C9 (2026-10-13.1 adds C6-C9; additive defaults, no version bump past 2026-10-13.1)
+    "dc12.odds_min_exclusive": 1.01,
+    "dc12.g_min": 0.0,
+    "dc12.draw_odds_min": 3.6,
+    "dc12.total_lambda_min": 2.5,
+    "dc12.fair_over25_min": 0.5,
+    "dc12.h2h_last_n": 5,
+    "dc12.h2h_min_meetings": 3,
+    "dc12.h2h_draws_max": 1,
+    "dc12.recent_draws_max": 1,
+    "dc12.favourite_fair_min": 0.5,
+    "dc12.recent_goals_min": 2.5,
+    "dc12.combined_draws_max": 2,
+    "dc12.draw_fair_max": 0.28,
+    "dc12.fav_fair_max": 0.62,
+    "dc12.min_evaluable": 3,
+    "dc12.uncapped": True,
 }
 
 
@@ -143,6 +160,11 @@ def test_goal_rich_ids_resolve_on_20261009_sidecar():
                    for r in rules)
 
     assert restricted("Over/Under", "Under 2.5")
+    assert restricted("Over/Under", "Under 3")
+    assert restricted("Over/Under", "Under 3.0")
+    # wave-1 fix: the narrow Under rule frees Under 3.5 (only lines through 3.0 pivot)
+    assert not restricted("Over/Under", "Under 3.5")
+    assert not restricted("Over/Under", "Under 4.5")
     assert restricted("Both Teams To Score", "No")
     assert restricted("Home or Over 2.5", "No")
     assert restricted("Away Team Or Over", "No")

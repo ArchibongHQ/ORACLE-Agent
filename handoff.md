@@ -1,3 +1,39 @@
+# SESSION — 2026-10-12/13: WP1 BANKER BOARD 2026-10-13.1 (uncommitted work-in-tree)
+
+**Addendum 2026-10-13 ~03:00 WAT (parent session, after the ledger below was written):** DC12 floor cut to 1.01 (`dc12.odds_min_exclusive`) + C8 relaxed to ≤2 per owner "fill-39" decision; verifier scores sub-1.25 dc_12 via the low-odds extension path so engine↔verifier agree (proven: frozen-slate Furstenfeld 1.19 leg books on both sides, DC12=1). Frozen-slate honesty note: screen passes 4/165 and the g≥0 gate leaves 1 leg — ~39 needs a future owner call on C4/C5/H2H-zero, none touched. Also closed: market-types regen 176 (GB alts), C8 H2H-gate parity (≥3 meetings), render STE wording, eleven-suite BHU pins (13 slips), settlement 4.0/5.0 rungs, `test_grading_ah_line` + `review184` + `directiveGuard` + `test_method_params` re-pins, engineInvariants GB allowlists. Ratings implemented behind `ratings.enabled=false` (no pick change). Dead-TS cleanup: 5 modules deleted, barrel trimmed, engine 99 files/2049 tests green, runtime typecheck 11/11 clean. `turbo run build` 11/11 green; OracleWorker + OracleBot restarted on fresh dist (PIDs 4724/9968, RUNNING). Pre-existing failures left alone: 3 booked-vs-planned render tests (fail at HEAD too). Nothing committed; nothing pushed.
+
+**Plain English:** the single-pick board is now a banker board — every normative single must clear a short-price banker gate (1.25–1.65, p_vote ≥ 0.80, vote edge ≥ 0.03, no opposing; goal-rich low goal markets admitted from 1.15). Four new markets ship (Total Over 0.5, 1st-Half Over 0.5, Under 3.5, Under 4.5 as singles); Draws no longer ship as singles; a 13th slip BHU15_NO is added; the DC12 draw screen grows from C1–C5 to C1–C9. `METHOD_VERSION` is `2026-10-13.1` in both `contract/method_params.json` and `docs/method/ORACLE_METHOD.md`. Nothing here is committed; nothing is pushed.
+
+**Shipped in-tree (uncommitted):**
+1. New single markets (§4.8 rows 32–35): `ou_o05` (Total Over 0.5, + Goal Bounds `1-5+` alt price), `fh_o05` (1H Over 0.5, class H), `ou_u35` / `ou_u45` (Under 3.5/4.5 shippable). Team-total Overs gain Goal Bounds alt prices (`2-3+` = Over 1.5, `3+` = Over 2.5, §5.5 better-price rule). `fh_o05` joins verifier `HALF_ROW_IDS`; `ou_o05`/`fh_o05` enter the single pool only via the goal-rich low floor.
+2. Bans: `x12_d` / `sh_d` (1X2 Draw, 2H Draw) removed from the normative universe; still scored for closest-candidate and eligible inside INSURANCE. Verifier mirrors with `BANNED_SINGLE_IDS` / `BANNED_SINGLE_LABELS`.
+3. Under lift: restricted Under rule narrowed to `Under 1/1.5/2/2.5/3/3.0` (`P.restricted.markets[0].side_pattern`); Under 3.5/4.5 sides are ordinary shippable candidates. Restricted rows stop at 3.0 (match) / 2.5 (team).
+4. Banker band: `gates.banker_odds_min/max` 1.25/1.65, `gates.banker_p_min` 0.80, `gates.goalrich_low_floor` 1.15; goal-rich `ou_o15/tth_o05/tta_o05/ou_o05/fh_o05` admitted from 1.15 (`BANKER_LOW_IDS`); `why_rejected` gains `BANKER_ODDS/P/EDGE`; reference profile bypasses (`banker=False`).
+5. BHU15_NO 13th slip: `slips.bhu15_no` `{max_legs 39, g_min 0.03}`, rank T, always counts the per-type cap (engine `type_cap_exempt` + TS `isTypeCapExempt` return False), own booking code in `SLIP_KINDS_ELEVEN`, reprice floor 1.25.
+6. AH source fix + tripwire: pivot AH steps take the lowest-odds rung among max-green (`ah_best`); underdog rungs (fair < 0.50) must be all-green, `edge_vote ≥ 0.05`, SeasonTable green, within 3 pts of the covering DC fair or are dropped (`AH_UNDERDOG_VETO`); §19.9 stamps the display-only `ah_tripwire` note + pivot step. Settlement grader adds settlement-only 4.0/5.0 rungs (engine pivot range ±2.5 unchanged).
+7. DC12 C6–C9 (§18.5, landed values from `P.dc12`): `recent_goals_min` 2.5 (C6 pooled recent gf+ga mean, ≥4 rows/side), C7 3-of-5 scored-and-conceded each side (unparameterised), `combined_draws_max` 1 + H2H last-5 draws == 0 with independently-evaluable halves (C8), `draw_fair_max` 0.28 + `fav_fair_max` 0.62 (C9 brackets favourite fair to [0.50, 0.62]). Draw group OPPOSING on C1–C4/C8 fail, neutral on C5–C7/C9-only fail. Slip: odds > 1.25 (exclusive, `odds_min_exclusive`), `g ≥ 0` (`g_min`), rank fair-draw ↑ then T, fills to ≤ 39 in that order — 39 is a maximum, never a quota. The 1.01 floor is `P.slips.low_odds_floor` (OVER15/GOALS_FAV only); DC12 keeps the 1.25 floor. Both engines + verifier implement C6–C9 independently (D20).
+8. Injury fix: AI-Mode `unknown` sides stay null/None end-to-end (`scrape_fixtures` loader + `_injuries_for` emit None; legacy API-Football entries keep old `or []`/`or 0` defaults so golden replays are byte-identical); `remerge_sidecar_gaps` re-marking kept as redundant guard. New `tools/test_scrape_injuries_unknown.py`.
+9. Field inventory: new `tools/field_coverage.py` + `tools/test_field_coverage.py` (untracked).
+10. Market-types regen 171 → 176: 5 Goal Bounds types (`gb_match_1_5`, `gb_home_2_3`, `gb_away_2_3`, `gb_home_3`, `gb_away_3`); `contract/market_types.json` count 176.
+11. C8 parity fix: engine + verifier C8 share the independently-evaluable-halves rule (na only when neither half evaluable, else any evaluable-half fail fails); new `tools/oracle_engine/test_dc12_screen.py`, `tools/settlement/test_dc12.py`, `tools/oracle_verify/test_method_wp1.py`, `tools/settlement/test_directive_wp1.py`, `tools/staking/test_wp1.py` (all untracked).
+12. Render fixes: renderer `directive-3` → `directive-4`; audit-test fixtures use Under 2.5 (restricted) instead of Under 3.5 (now shippable).
+
+**Verification state (measured this session, uncommitted tree):**
+- `python -m pytest tools/test_render_directive.py -q` → **3 failed, 65 passed, 1 skipped**: `test_codes_card_has_one_row_per_slip_with_legs_and_total_odds`, `test_each_slip_shows_market_chance_model_chance_and_total_odds_and_no_return`, `test_only_the_two_long_shots_are_labelled_optional` (all three assert booked-basis total-odds `594.04`/labels against rendered live-basis `2.40` — known booked-vs-live basis mismatch, not a regression from this session's markets).
+- `pnpm vitest run marketTypesContract` → **1 failed, 5 passed (6)**: committed artifact still says `count: 171` where the updated source generates 176; regen with `UPDATE_CONTRACT=1`.
+- `git status --short`: 43 modified + 10 untracked (full list in `docs/evidence/session_2026-10-12.md` §4).
+
+**Open items:**
+- `ratings` stays flagged off (`ratings.enabled: false`); `P.proposed.*` (§21) is non-normative and ignored by both engines.
+- Dead TS still exists: `packages/runtime/src/oracleBetMarketSlate.ts`, `engineSeam.ts` legacy-flag path, `fixtureWorkbook.ts` TS analysis calls — retirement is on paper only (fail-closed NO-BET wiring not confirmed end to end).
+- The 3 booked-basis render tests above remain red.
+- AH −4.0 ladder: grader-only (settlement grades it; engine pivot stays ±2.5) — no engine extension decided.
+- Tomorrow's run checklist: engine `python -m tools.oracle_engine run --date YYYY-MM-DD …`, verifier `… ALL CHECKS PASS`, settle prior day, live re-price + refill ≤ 8 rounds, caption carries all 13 codes + verifier status. Never push `main`.
+
+Full ledger: `docs/evidence/session_2026-10-12.md`.
+
+---
+
 # NEXT — 2026-10-11: DIRECTIVE METHOD IMPLEMENTED (green-flag-first)
 
 **Plain English:** ORACLE now picks, per match, the market that the most independent data families back (a "green flag" = a family rating the bet at least 2 points above the bookmaker's fair price). Edge (our probability minus fair) is a filter, never the ranking driver. Under, BTTS-No and "X or Over N - No" never ship; the engine pivots to the best Asian Handicap line. 39 is a maximum, never a quota. User-facing explanation: `README.md` "How ORACLE picks".

@@ -83,7 +83,10 @@ const ALL_TUPLES = [...LAMBDAS, ...RANDOM_TUPLES];
 // [2026-10-09 W8 / D9] `gb_match_*` and `sh_draw` are contract types priced by the
 // PYTHON engine only (match Goal Bounds / 2nd-half 1X2 draw). The TS goals grid
 // deliberately does not price them, so they must report null rather than a guess.
-const OFF_GRID = /^((corners|shots|cards)_|gb_match_|sh_draw$|team_(home|away)_over(25|35)$)/;
+// [2026-10-13.1] `gb_home_3` / `gb_away_3` (team Goal Bounds "3+" alts) are likewise
+// Python-priced alts with no TS grid branch.
+const OFF_GRID =
+  /^((corners|shots|cards)_|gb_match_|gb_(home|away)_3$|sh_draw$|team_(home|away)_over(25|35)$)/;
 const MARKET_KEYS = Object.keys(MARKET_LABELS) as MarketType[];
 
 // ── 1. Market vocabulary is exhaustively classified ─────────────────────────
@@ -508,6 +511,13 @@ const EXPECTED_UNCHECKED = [
   // [2026-10-09 W8 / D9] match-level Goal Bounds: Python-priced, no Gate-5 grid check.
   "gb_match_2_5",
   "gb_match_3_5",
+  // [2026-10-13.1] Goal Bounds alt prices (match 1-5+, team 2-3+/3+): Python-priced
+  // alts like gb_match_2_5/3_5 above — same "other" treatment, no Gate-5 grid check.
+  "gb_match_1_5",
+  "gb_home_2_3",
+  "gb_home_3",
+  "gb_away_2_3",
+  "gb_away_3",
   "home_to_qualify",
   "htft_away_away",
   "htft_draw_away",

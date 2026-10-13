@@ -88,6 +88,8 @@ class TestLedgerContract:
         ("hcp=0:1", "Away (0:1)", 1.0),
         ("hcp=2:0", "Home (2:0)", -2.0),
         ("hcp=0:3", "Away (0:3)", 3.0),
+        ("hcp=4:0", "Home (4:0)", -4.0),   # [2026-10-12] live-ledger rung, settlement-only ladder
+        ("hcp=0:5", "Away (0:5)", 5.0),    # [2026-10-12] symmetric whole-line pin for "5"
     ])
     def test_handicap_colon_form(self, spec, sel, expect_line):
         c = ledger_mod.contract_for_row(_row(marketId="14", specifier=spec, selection=sel))

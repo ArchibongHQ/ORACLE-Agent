@@ -1,4 +1,4 @@
-"""[§18.4] Settling the daily slips (the ELEVEN plus CORNERS) of METHOD_VERSION 2026-10-12.2 - offline, synthetic.
+"""[§18.4] Settling the daily slips (the ELEVEN plus CORNERS plus BHU15_NO) of METHOD_VERSION 2026-10-13.1 - offline, synthetic.
 
 A slip wins when all its legs win; a void / push leg drops out of the product (the existing
 rule); one lost leg loses the slip. Ledger rows carry the list of slips a row was a leg of, and
@@ -66,7 +66,7 @@ def test_all_eleven_slips_are_reported_in_order_and_are_known_kinds():
     rep = settle(eleven_method())
     assert [s["kind"] for s in rep["slips"]] == list(ELEVEN)
     assert all(s["known_kind"] for s in rep["slips"])
-    assert len(ELEVEN) == 12 and ELEVEN[-1] == "CORNERS"
+    assert len(ELEVEN) == 13 and ELEVEN[-2:] == ("CORNERS", "BHU15_NO")
     assert directive.METHOD_SLIP_KINDS[: len(ELEVEN)] == ELEVEN
     # the older five are still known to the reference profile
     assert set(directive.LEGACY_SLIP_KINDS) <= set(directive.METHOD_SLIP_KINDS)
@@ -171,7 +171,8 @@ def test_the_panel_of_a_day_has_the_slip_table():
     rep = settle(eleven_method())
     table = {t["kind"]: t for t in rep["panel"]["by_slip"]}
     assert list(table) == [k for k in ELEVEN if k != "DC12" and k != "GOALS_RICH" and k != "AH"
-                           and k != "MORNING" and k != "GOALS_FAV" and k != "CORNERS"]
+                           and k != "MORNING" and k != "GOALS_FAV" and k != "CORNERS"
+                           and k != "BHU15_NO"]
     assert table["EVENING"]["days"] == 1 and table["EVENING"]["avg_legs"] == 4
     assert table["EVENING"]["hit_rate"] is None and table["EVENING"]["hit_label"] == "too few (n=1)"
     assert table["EVENING"]["fair_joint"] == pytest.approx(0.8 * 0.62 * 0.6 * 0.5, abs=1e-8)

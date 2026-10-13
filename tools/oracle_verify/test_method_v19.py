@@ -68,12 +68,16 @@ def test_gp_flag(norm_derived):
     assert seen > 0
 
 
-def test_picks_are_km_best(norm_w1_derived):
+def test_picks_are_km_best(norm_w1_derived, P_w1):
+    from tools.oracle_verify.data import resolve_profile
+    prof = resolve_profile(P_w1, "normative")
     for r in norm_w1_derived["ranked"]:
         pk = r["pick"]
         if pk["pivot"]:
             continue
-        pool = [c for c in r["cands"] if c["selectable"] and (c["strong"] if pk["tier"] == "STRONG" else c["supported"])]
+        # WP1: the K_m contest runs inside the banker-eligible, tripwire-passing pool.
+        pool, _ = mt.selection_pool(r, P_w1, prof)
+        pool = [c for c in pool if (c["strong"] if pk["tier"] == "STRONG" else c["supported"])]
         assert mt.km(pk) == max(mt.km(c) for c in pool)
 
 
@@ -125,7 +129,7 @@ def test_reference_has_no_kappa(ref_derived):
 # --- §19.5 goal-rich Over floor ---------------------------------------------------------------------
 
 def test_goalrich_over_floor(norm_derived, P):
-    lo = P["gates"]["odds_min_goalrich_over"]
+    lo = P["gates"].get("goalrich_low_floor", P["gates"]["odds_min_goalrich_over"])
     low = 0
     for r in norm_derived["fixtures"]:
         for c in r.get("cands") or []:
@@ -133,17 +137,25 @@ def test_goalrich_over_floor(norm_derived, P):
                 assert r["goal_rich"] and c["market_id"] in mt.GOALRICH_OVER_IDS and c["odds"] >= lo
                 low += 1
         for c in r.get("xcands") or []:
+            if c["market_id"] in ("ou_o05", "fh_o05") and not (
+                    r.get("goal_rich") and c["market_id"] in mt.GOALRICH_OVER_IDS):
+                # WP1 slip-pool-only legs: scored up to the ceiling outside the low floor.
+                assert P["slips"]["low_odds_floor"] <= c["odds"] <= P["gates"]["odds_max"]
+                continue
             top = lo if (r.get("goal_rich") and c["market_id"] in mt.GOALRICH_OVER_IDS) else P["gates"]["odds_min"]
             assert c["odds"] < top
     assert low > 0
 
 
 def test_pick_odds_floor_misuse(norm_w1_output, sidecar, P_w1, norm_w1_derived):
-    rec = next(r for r in norm_w1_output["records"] if r.get("pick") and r["pick"]["odds"] < 1.25)
+    rec = next(r for r in norm_w1_output["records"]
+               if r.get("pick") and r["labels"]["goal_rich"]
+               and r["pick"]["market_id"] in mt.GOALRICH_OVER_IDS)
     v = checks.verify(norm_w1_output, sidecar, P_w1, NOW, "normative", derived=norm_w1_derived)
     assert next(o for o in v["picks"] if o["eventId"] == rec["eventId"])["verdict"] == "PASS"
     Q = copy.deepcopy(P_w1)
-    Q["gates"]["odds_min_goalrich_over"] = Q["gates"]["odds_min"]  # floor not lowered -> the pick is out of window
+    # WP1: the goal-rich low floor lives at gates.goalrich_low_floor (1.15).
+    Q["gates"]["goalrich_low_floor"] = rec["pick"]["odds"] + 0.01  # floor above the pick -> out of window
     v = checks.verify(norm_w1_output, sidecar, Q, NOW, "normative", derived=norm_w1_derived)
     o = next(o for o in v["picks"] if o["eventId"] == rec["eventId"])
     assert o["verdict"] == "DROP" and any(x.startswith("ODDS_FLOOR_MISUSE(pick odds") for x in o["reasons"])
@@ -241,7 +253,7 @@ def test_self_slate_real_params_passes(norm_derived, sidecar, P):
 
 
 def test_goalrich_over_ids_are_read_from_params_not_hard_coded(P):
-    assert set(mt.goalrich_over_ids(P)) == {"ou_o15", "ou_o05", "tth_o05", "tta_o05"}
+    assert set(mt.goalrich_over_ids(P)) == {"ou_o15", "ou_o05", "tth_o05", "tta_o05", "fh_o05"}
     assert set(mt.GOALRICH_OVER_IDS) == set(mt.goalrich_over_ids(P))
     Q = copy.deepcopy(P)
     Q["gates"]["goalrich_over_markets"] = ["ou_o1.5", "tth_o0.5"]

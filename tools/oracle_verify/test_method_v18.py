@@ -16,7 +16,7 @@ from tools.oracle_verify.data import parse_iso, resolve_profile
 
 
 def test_version_and_profiles(P):
-    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-12.4"
+    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-13.1"
     n, r = resolve_profile(P, "normative"), resolve_profile(P, "reference")
     assert n["eleven_slips"] and n["dc12"] and not r["eleven_slips"] and not r["dc12"]
 
@@ -71,7 +71,7 @@ def test_every_leg_obeys_its_slip(norm_derived, P):
             assert s18.in_pool(c, P) and s18.qualifies(kind, r, c, P, ctx)
             assert not c["restricted"] and abs(c["p_vote"] - c["fair"]) <= G_["veto_abs_gap"]
             assert x["g"] == c["p_vote"] - c["fair"]
-            if kind not in ("OVER15", "GOALS_FAV"):
+            if kind not in ("OVER15", "GOALS_FAV", "DC12"):
                 assert c["odds"] >= G_["odds_min"]
             if kind == "GOALS_FAV":
                 assert 1.01 <= c["odds"] < 1.20
@@ -89,7 +89,13 @@ def test_every_leg_obeys_its_slip(norm_derived, P):
 
 def test_low_odds_extension(norm_derived, P):
     ext = [c for r in norm_derived["fixtures"] for c in r.get("xcands") or []]
-    assert ext and all(P["slips"]["low_odds_floor"] <= c["odds"] < P["gates"]["odds_min"] for c in ext)
+    assert ext
+    for c in ext:
+        if c["market_id"] in ("ou_o05", "fh_o05"):
+            # WP1 slip-pool-only legs: scored up to the ceiling outside the low floor.
+            assert P["slips"]["low_odds_floor"] <= c["odds"] <= P["gates"]["odds_max"]
+        else:
+            assert P["slips"]["low_odds_floor"] <= c["odds"] < P["gates"]["odds_min"]
     assert {c["market_id"] for c in ext} <= set(s18.EXTENSION_IDS)
     assert any(c["market_id"] == "ou_o05" for c in ext)
     # never part of the single-pick universe
@@ -97,7 +103,7 @@ def test_low_odds_extension(norm_derived, P):
         assert all(not c.get("low_odds_extension") for c in r.get("cands") or [])
     legs = [x for k, v in norm_derived["slips"].items() for x in v if x["odds"] < P["gates"]["odds_min"]]
     assert legs and all(x["odds"] >= 1.01 for x in legs)
-    assert {k for k, v in norm_derived["slips"].items() for x in v if x["odds"] < P["gates"]["odds_min"]} <= {"OVER15", "GOALS_FAV"}
+    assert {k for k, v in norm_derived["slips"].items() for x in v if x["odds"] < P["gates"]["odds_min"]} <= {"OVER15", "GOALS_FAV", "DC12"}
 
 
 def test_kickoff_windows(norm_derived):
@@ -153,8 +159,9 @@ def test_t_chain_order():
 
 # --- DC12 screen ---------------------------------------------------------------------------------
 
-def _dc_fixture(draw=3.8, home=1.6, away=5.5, o25=(1.7, 2.1), lam=(1.6, 1.1), h2h=((2, 1), (1, 0), (3, 1), (0, 1)),
-                recent=((2, 1), (1, 0), (3, 2), (0, 1), (2, 0))):
+def _dc_fixture(draw=3.8, home=1.6, away=5.5, o25=(1.7, 2.1), lam=(1.6, 1.1),
+                h2h=((2, 1), (1, 0), (3, 1), (2, 0), (3, 0)),
+                recent=((3, 1), (2, 1), (3, 2), (2, 0), (3, 0))):
     mk = {}
     if draw:
         mk[("1X2", "")] = {"Home": home, "Draw": draw, "Away": away}
@@ -172,19 +179,29 @@ def _dc_fixture(draw=3.8, home=1.6, away=5.5, o25=(1.7, 2.1), lam=(1.6, 1.1), h2
 def test_dc12_screen_all_pass(P):
     r, now = _dc_fixture()
     s = s18.dc12_screen(r, P, now, set())
-    assert s["checks"] == {"C1": "pass", "C2": "pass", "C3": "pass", "C4": "pass", "C5": "pass"}
-    assert s["passed"] and s["score"] == 5 and s18.draw_vote(s) == "green"
+    assert s["checks"] == {"C1": "pass", "C2": "pass", "C3": "pass", "C4": "pass", "C5": "pass",
+                           "C6": "pass", "C7": "pass", "C8": "pass", "C9": "pass"}
+    assert s["passed"] and s["score"] == 9 and s18.draw_vote(s) == "green"
 
 
 @pytest.mark.parametrize("kw,check,res", [
     ({"draw": 3.4}, "C1", "fail"),
     ({"lam": (1.2, 1.0), "o25": (2.2, 1.6)}, "C2", "fail"),
     ({"lam": (1.2, 1.0), "o25": (1.8, 1.95)}, "C2", "pass"),      # fair Over 2.5 >= 0.50 rescues C2
-    ({"h2h": ((1, 1), (0, 0), (2, 1))}, "C3", "fail"),
+    ({"h2h": ((1, 1), (0, 0), (2, 1), (1, 0), (3, 0))}, "C3", "fail"),
     ({"h2h": ((1, 1), (0, 0))}, "C3", "na"),                       # < 3 meetings
     ({"recent": ((1, 1), (0, 0), (2, 1), (1, 0), (3, 0))}, "C4", "fail"),
     ({"recent": ((1, 1), (2, 1), (1, 0))}, "C4", "na"),             # < recent_records_min
     ({"home": 2.6, "away": 2.7, "draw": 3.6}, "C5", "fail"),
+    ({"recent": ((1, 0), (1, 0), (1, 0), (1, 0), (1, 0))}, "C6", "fail"),  # mean 1.0 < 2.5
+    ({"recent": ((1, 0), (2, 1))}, "C6", "na"),                            # < recent_records_min
+    ({"recent": ((3, 0), (2, 0), (3, 0), (2, 0), (3, 0))}, "C7", "fail"),  # never concedes
+    ({"recent": ((1, 0), (2, 1))}, "C7", "na"),
+    ({"recent": ((1, 1), (1, 1), (3, 2), (2, 0), (3, 0))}, "C8", "fail"),  # combined 4 > 2 (C4 fails too)
+    ({"h2h": ((1, 1), (2, 1), (1, 0), (3, 1), (2, 0))}, "C8", "fail"),      # H2H last5 has a draw
+    ({"h2h": ((1, 0), (2, 1)), "recent": ((1, 0), (2, 1))}, "C8", "na"),   # neither half evaluable
+    ({"home": 1.3, "away": 8.0, "draw": 4.0}, "C9", "fail"),               # favourite fair > 0.62
+    ({"draw": None}, "C9", "na"),
 ])
 def test_dc12_screen_checks(P, kw, check, res):
     r, now = _dc_fixture(**kw)
@@ -195,15 +212,27 @@ def test_dc12_screen_checks(P, kw, check, res):
 
 
 def test_dc12_screen_min_evaluable_and_draw_vote(P):
-    r, now = _dc_fixture(draw=None, h2h=((1, 0),), recent=((1, 0),))  # C1, C3, C4, C5 n/a; only C2
+    r, now = _dc_fixture(draw=None, h2h=((1, 0),), recent=((1, 0),))  # C1, C3, C4, C5, C6-C9 n/a; only C2
     s = s18.dc12_screen(r, P, now, set())
     assert s["checks"]["C1"] == s["checks"]["C5"] == "na" and not s["passed"]
+    assert s["checks"]["C6"] == s["checks"]["C7"] == s["checks"]["C8"] == s["checks"]["C9"] == "na"
     assert s18.draw_vote(s) == "neutral"
-    r, now = _dc_fixture(home=2.6, away=2.7, draw=3.6)  # only C5 fails -> not passed, no C1-C4 fail -> NEUTRAL
+    r, now = _dc_fixture(home=2.6, away=2.7, draw=3.6)  # only C5 fails -> not passed, no C1-C4/C8 fail -> NEUTRAL
     s = s18.dc12_screen(r, P, now, set())
     assert not s["passed"] and s18.draw_vote(s) == "neutral"
     r, now = _dc_fixture(draw=3.0)
     assert s18.draw_vote(s18.dc12_screen(r, P, now, set())) == "opposing"
+    # C8 fails -> OPPOSING (one H2H draw: C3 still passes, C8 needs zero); C9 fails -> NEUTRAL (not in the opposing set)
+    r, now = _dc_fixture(h2h=((1, 1), (2, 1), (1, 0), (3, 1), (2, 0)))
+    s = s18.dc12_screen(r, P, now, set())
+    assert s["checks"]["C8"] == "fail" and s18.draw_vote(s) == "opposing"
+    r, now = _dc_fixture(home=1.3, away=8.0, draw=4.0)
+    s = s18.dc12_screen(r, P, now, set())
+    assert s["checks"]["C9"] == "fail" and not s["passed"] and s18.draw_vote(s) == "neutral"
+    # FAIL-open: missing data is na, never fail
+    r, now = _dc_fixture(draw=None, h2h=(), recent=())
+    s = s18.dc12_screen(r, P, now, set())
+    assert all(v == "na" or k == "C2" for k, v in s["checks"].items() if k in ("C1", "C3", "C4", "C5", "C6", "C7", "C8", "C9"))
 
 
 def test_draw_group_only_on_dc12(norm_derived):
@@ -240,7 +269,7 @@ def test_dc12_slip_rules_and_no_cap(P):
     prof = resolve_profile(P, "normative")
     rs = [_fake_r(f"e{i:02d}", "2026-10-09T18:00:00Z", [_fake_c(f"e{i:02d}", 1.30)],
                   draw_fair_odds=(1.5, 3.6 + 0.05 * i, 6.0)) for i in range(20)]
-    rs.append(_fake_r("x1", "2026-10-09T18:00:00Z", [_fake_c("x1", 1.25)]))          # odds must be > 1.25
+    rs.append(_fake_r("x1", "2026-10-09T18:00:00Z", [_fake_c("x1", 1.01)]))          # odds must be > 1.01
     rs.append(_fake_r("x2", "2026-10-09T18:00:00Z", [_fake_c("x2", 1.40, passed=False)]))  # screen fails
     rs.append(_fake_r("x3", "2026-10-09T18:00:00Z", [_fake_c("x3", 1.40, g=-0.001)]))      # g < 0
     slips, meta = s18.build_eleven(rs, P, prof, NOW, set())

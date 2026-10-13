@@ -101,7 +101,7 @@ def structural(slate, events, P, prof, now):
             elif row is None:
                 reasons.append(f"LABEL_UNKNOWN({leg.get('type_key')})")
             else:
-                if row.get("restricted") or mt.is_restricted(row["cat"], row["side"], P):
+                if row.get("restricted") or mt.is_restricted_wp1(row["cat"], row["side"], P):
                     reasons.append("RESTRICTED_MARKET")
                 pr = mt.price_row(row, market_index(ev), ladder_of(ev), prof["devig"], P)
                 feed = pr[0] if pr else None
@@ -154,10 +154,11 @@ def _kind_rules(kind, row, ev, o, P):
         out.append(f"ODDS_WINDOW(DC12: odds {o} <= {P['dc12']['odds_min_exclusive']})")
     if kind == "GOALS_RICH":
         c = {"cat": cat, "side": side}
-        bad_market = not s18.is_goal_over(c) or (cat == "Over/Under" and s18._line(side) not in
-                                                  [float(x) for x in S["goals_rich"]["over_lines"]])
+        bad_market = ((mid not in s18.LOW_GOALRICH_OVER_IDS and not s18.is_goal_over(c))
+                      or (cat == "Over/Under" and mid not in s18.LOW_GOALRICH_OVER_IDS
+                          and s18._line(side) not in [float(x) for x in S["goals_rich"]["over_lines"]]))
     elif kind == "OVER15":
-        bad_market = mid not in s18.OVER15_IDS
+        bad_market = mid not in s18.OVER15_IDS and mid not in s18.LOW_GOALRICH_OVER_IDS
     elif kind == "AH":
         bad_market = cat != "Asian Handicap"
     elif kind == "INSURANCE":
@@ -166,6 +167,9 @@ def _kind_rules(kind, row, ev, o, P):
         bad_market = mid not in ("ou_o15", "ou_o05", "tth_o05", "tta_o05")
     elif kind == "DC12":
         bad_market = mid != "dc_12"
+    elif kind == "BHU15_NO":
+        # §18.6: the slip holds only Both Halves Under 1.5 / No legs.
+        bad_market = mid != "bhu15_no"
     if bad_market:
         out.append(f"WRONG_MARKET_FOR_SLIP({kind}: {cat} {side})")
     if kind in ("MORNING", "EVENING"):

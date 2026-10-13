@@ -1,6 +1,6 @@
 # ORACLE Method Specification
 
-**METHOD_VERSION:** `2026-10-12.4` (§1–§15 = 2026-10-09.1 base; §16 = 2026-10-11.1; §17 = 2026-10-12.1; §18–§19.7 = 2026-10-12.2; §20 = 2026-10-12.3; §19.8 = 2026-10-12.4) (must equal `METHOD_VERSION` in `contract/method_params.json`)
+**METHOD_VERSION:** `2026-10-13.1` (§1–§15 = 2026-10-09.1 base; §16 = 2026-10-11.1; §17 = 2026-10-12.1; §18–§19.7 = 2026-10-12.2; §20 = 2026-10-12.3; §19.8 = 2026-10-12.4; WP1 = 2026-10-13.1: §4.8 new rows, §8.1 Under narrowing + draw bans, §18 slip 13, §19.9 notes, §21 PROPOSED) (must equal `METHOD_VERSION` in `contract/method_params.json`)
 **Status:** normative. The analysis engine (`tools/oracle_engine`) and the verification engine (`tools/oracle_verify`) are each implemented from this document and `contract/method_params.json` alone. They MUST NOT share code (D20).
 **Reference run:** `docs/evidence/directive/2026-10-09/` (frozen per D22). The reference script is `session_scripts/myindep.py`, the reference output is `session_outputs/myindep.json`, and the slip builder is `session_scripts/myslips.py`.
 **Approved decisions:** D1–D24 in the 2026-10-09 plan ("Approved decisions"). Where the reference script and an approved decision differ, the decision is normative here and the difference is listed in §13.
@@ -382,10 +382,16 @@ Candidates are generated in this canonical order. The order is the final within-
 | 28 | `tth_o05` | Home O/U / Over 0.5 (+ `Goal Bounds - Home` `1-3+` alt price) | `Home O/U`, `total=0.5` | G | |
 | 29 | `tta_o05` | Away O/U / Over 0.5 (+ `Goal Bounds - Away` `1-3+` alt price) | `Away O/U`, `total=0.5` | G | |
 | 30 | `cor75` | Corners - Over/Under / Over 7.5 | `Corners - Over/Under`, `total=7.5` | C | |
+| 32 | `ou_o05` | Over/Under / Over 0.5 (+ `Goal Bounds` `1-5+` alt price) | `Over/Under`, `total=0.5` → `Over 0.5` / `Under 0.5` | G | |
+| 33 | `fh_o05` | 1st Half Over/Under / Over 0.5 | `1st Half Over/Under`, `total=0.5` → `Over 0.5` / `Under 0.5` | H | |
+| 34 | `ou_u35` | Over/Under / Under 3.5 (shippable, §8.1) | `Over/Under`, `total=3.5` → `Under 3.5` / `Over 3.5` | G | |
+| 35 | `ou_u45` | Over/Under / Under 4.5 (shippable, §8.1) | `Over/Under`, `total=4.5` → `Under 4.5` / `Over 4.5` | G | |
+| — | `ou_o05` alt | `Goal Bounds` `1-5+` (match 1–5 goals) is the alt price of row 32 | | | |
+| — | `fh_o05` alts | `Goal Bounds - Home` `2-5+` ≡ Home Over 1.5 and `Goal Bounds - Away` `2-5+` ≡ Away Over 1.5 are alt prices of the matching team-total Over 1.5 rows (§5.5 better-price rule) | | | |
 | — | `ou_o15` alt | `Goal Bounds` `2-5+` is the alt price of row 1 | | | |
 | 31… | AH Home rungs | Asian Handicap / Home (fmt k), for each ladder key k with `P.ah_ladder.min ≤ k ≤ P.ah_ladder.max`, ascending k | `odds.ahLadder[k].home` / `.away` | R | only k = +1 |
 | … | AH Away rungs | Asian Handicap / Away (fmt −k), for each key with `min ≤ −k ≤ max`, ascending −k | `odds.ahLadder[k].away` / `.home` | R | only key −1 |
-| R1… | restricted (§8) | Over/Under / Under L (L ∈ {1.5, 2, 2.5, 3, 3.5}); Home O/U and Away O/U / Under L (L ∈ {0.5, 1.5, 2.5, 3.5}); GG/NG / No; Home Team Or Over / Home or Over 2.5 - No; Away Team Or Over / Away or Over 2.5 - No; Draw Or Over / Draw or Over 2.5 - No | partner = the opposite outcome of the same market | G | |
+| R1… | restricted (§8) | Over/Under / Under L (L ∈ {1.5, 2, 2.5, 3}; Under 3.5/4.5 sides are shippable rows 34–35, §8.1); Home O/U and Away O/U / Under L (L ∈ {0.5, 1.5, 2.5}; an Under 3.5/4.5 side is shippable wherever offered, §8.1); GG/NG / No; Home Team Or Over / Home or Over 2.5 - No; Away Team Or Over / Away or Over 2.5 - No; Draw Or Over / Draw or Over 2.5 - No | partner = the opposite outcome of the same market | G | |
 
 In the reference, the AH rungs came last after row 18: Home (+1), then Away (+1). Rows 19+ are appended after row 18 and before the AH rungs. Restricted rows come last. Owner-list markets not listed here are not in the universe (1X2 Away, BTTS Yes, Draw or Over Yes, HT/FT, 2nd Half totals, Both Halves Under – Yes, corner Under). See §13.3.
 
@@ -562,6 +568,10 @@ Away Team Or Over X.5:No                      Draw Or Over X.5:No
 ```
 
 A restricted selection is scored (rows R1… in §4.8) **only** to detect when it is a fixture's best-supported market. It MUST NOT ship. The booking tool may still bind both Yes and No (D24). That is a booking capability, not an analysis permission.
+
+WP1 (METHOD_VERSION 2026-10-13.1):
+- **Under 3.5 / Under 4.5 are shippable.** The Under rule (`P.restricted.markets[0].side_pattern`) matches only `Under 1`, `Under 1.5`, `Under 2`, `Under 2.5`, `Under 3` and `Under 3.0` sides, so an `Under 3.5` or `Under 4.5` side (§4.8 rows 34–35) is an ordinary shippable candidate wherever offered.
+- **Draw bans.** `1X2 / Draw` (`x12_d`, §4.8 row 13) and `2nd Half - 1X2 / Draw` (`sh_d`, row 17) MUST NOT ship as single picks. They are still scored (fair, votes, gates) for the closest-candidate record (§8.3) and remain eligible inside slips that list them (INSURANCE, §18.2 item 5).
 
 ### 8.2 Selection with pivot
 
@@ -1148,13 +1158,13 @@ Flags, groups, restricted markets, AH pivot, caps, Shin fair, Benter `c` blend, 
 
 ## §18 Eleven daily booking slips (METHOD_VERSION 2026-10-12.2; owner-approved 2026-10-12)
 
-Supersedes §10.1–§10.6 and §17.3 for the normative profile: the five old slips (BANKERS, GOALS, GOALRICH, ACCA39, FULL) are replaced by the eleven below. From METHOD_VERSION 2026-10-12.3 a twelfth slip, CORNERS (§20), is added, so **twelve** daily slips are booked; §18 governs the first eleven and §20 the twelfth. All are booked by default (one code each, ≤ `caps.max_picks` = 39 legs). Reference profile unchanged.
+Supersedes §10.1–§10.6 and §17.3 for the normative profile: the five old slips (BANKERS, GOALS, GOALRICH, ACCA39, FULL) are replaced by the eleven below. From METHOD_VERSION 2026-10-12.3 a twelfth slip, CORNERS (§20), is added; from 2026-10-13.1 a thirteenth slip, BHU15_NO (§18.6), is added, so **thirteen** daily slips are booked; §18 governs the eleven plus BHU15_NO and §20 the twelfth. All are booked by default (one code each, ≤ `caps.max_picks` = 39 legs). Reference profile unchanged.
 
 ### 18.1 Candidate pool and shared rules
-- **Pool** = every scored candidate of every analysed fixture (not only the fixture's single pick) with: not restricted (§8.1), `selectable`, kickoff more than `kickoff.analysis_min_minutes` away, `|p_vote − fair| ≤ gates.veto_abs_gap`, and odds within `[gates.odds_min, gates.odds_max]` (1.25 – 3.2) — **except slips 3 and 10**, whose lower odds bound is `slips10.low_odds_floor` (1.01).
-- **Gate %** `g = p_vote − fair` (the vote edge, §17.1). A leg *passes the gate* when `g ≥ gates.edge_min` (0.03). No EV gate and no Benter `c` test apply to slip legs (the §16.6 EV gate still applies to single picks and stakes). Slips 3, 9 and 10 require only `g ≥ 0`.
+- **Pool** = every scored candidate of every analysed fixture (not only the fixture's single pick) with: not restricted (§8.1), `selectable`, kickoff more than `kickoff.analysis_min_minutes` away, `|p_vote − fair| ≤ gates.veto_abs_gap`, and odds within `[gates.odds_min, gates.odds_max]` (1.25 – 3.2) — **except slips 3, 10 and 11**, whose lower odds bound is `slips10.low_odds_floor` (1.01).
+- **Gate %** `g = p_vote − fair` (the vote edge, §17.1). A leg *passes the gate* when `g ≥ gates.edge_min` (0.03). No EV gate and no Benter `c` test apply to slip legs (the §16.6 EV gate still applies to single picks and stakes). Slips 3, 9, 10 and 11 require only `g ≥ 0`.
 - **One leg per fixture per slip.** Within a slip, if several candidates of one fixture qualify, the one ranked first by that slip's rank key is used. Fixtures may appear in several slips.
-- **Leg cap** `caps.max_picks` (39) per slip, and `caps.max_same_market_per_slip` (12) legs of one cap type per slip (§9.4) except slips 3 and 10 and the AH slip (4) (single-market-family by definition; owner 2026-10-12: the AH slip fills up to 39), **all goal markets** (owner 2026-10-12: "do not cap goals markets" — `caps.goal_markets_uncapped`), and the market Double Chance "Home or Away" (full time), which is exempt in every slip. **Exempt legs are outside the count:** they neither are blocked by nor use up the 12 of any cap type they share (e.g. "Home or Away" legs do not consume the full-time Double Chance budget of "Home or Draw" / "Draw or Away" legs). Cap walk: walk the ranked list, skip a non-exempt leg whose type already holds 12, stop at 39 legs. Fewer legs (or none) when fewer qualify; a slip with 0 legs gets no code.
+- **Leg cap** `caps.max_picks` (39) per slip, and `caps.max_same_market_per_slip` (12) legs of one cap type per slip (§9.4) except slips 3, 10 and 11 and the AH slip (4) (single-market-family by definition; owner 2026-10-12: the AH slip fills up to 39), **all goal markets** (owner 2026-10-12: "do not cap goals markets" — `caps.goal_markets_uncapped`), and the market Double Chance "Home or Away" (full time), which is exempt in every slip. **Exempt legs are outside the count:** they neither are blocked by nor use up the 12 of any cap type they share (e.g. "Home or Away" legs do not consume the full-time Double Chance budget of "Home or Draw" / "Draw or Away" legs). Cap walk: walk the ranked list, skip a non-exempt leg whose type already holds 12, stop at 39 legs. Fewer legs (or none) when fewer qualify; a slip with 0 legs gets no code.
 - **Common tie-break chain** `T` (used where a slip says "then T"): green-group count ↓, odds ↑, league priority (goal-rich tier A before B before none, senior before thin) ↓, `g` ↓, `ev` ↓ (display EV, `p_val·odds − 1`), tier (STRONG before SUPPORTED) ↓, then eventId ↑ for determinism.
 - **Goal-rich** = §9.5 (tier A by leagueId, or tier B by slate mean).
 - **Goal markets** = Over/Under *Over* lines and Home/Away team-total *Over* lines (the Under side is restricted).
@@ -1171,13 +1181,13 @@ Supersedes §10.1–§10.6 and §17.3 for the normative profile: the five old sl
 9. **RANDOM**: `g ≥ 0`. Weighted random choice, one leg per fixture, ≤ 39 legs. Weight `w = fair · (1 + green_group_share)` (favourites and bookmaker agreement weigh more). Deterministic draw: for each candidate `u = int(sha256(f"{date}|{eventId}|{type_key}").hexdigest()[:13], 16) / 16**13` (clip to [1e-12, 1−1e-12]); key `= ln(u)/w`; per fixture keep the candidate with the largest key; take the 39 fixtures with the largest keys.
 10. **GOALS_FAV**: fixtures where the favourite's expected goals `λ_fav > 2.0` or the total expected goals `λ_h + λ_a > 2.5` (λ = mean of the applicable families' calibrated λ; favourite = the side with the larger λ); markets Over 1.5 (FT), Home Over 0.5, Away Over 0.5 (the favourite's team-total only), Total Over 0.5; odds `< 1.20` and ≥ 1.01; `g ≥ 0`. Rank: T.
 
-11. **DC12** ("12 Double Chance Home or Away"): full-time Double Chance "Home or Away" candidates with odds `> 1.25` (and `≤ gates.odds_max`), `g ≥ 0`, that pass the §18.5 draw-risk screen. Rank: market fair draw probability ↑ (lowest draw chance first), then T. ≤ 39 legs. **No per-market-type cap** applies to this market in any slip (§18.1 cap exemption), only the 39-leg limit.
+11. **DC12** ("12 Double Chance Home or Away"): full-time Double Chance "Home or Away" candidates with odds `> 1.01` (and `≤ gates.odds_max`), `g ≥ 0`, that pass the §18.5 draw-risk screen. Rank: market fair draw probability ↑ (lowest draw chance first), then T. ≤ 39 legs. **No per-market-type cap** applies to this market in any slip (§18.1 cap exemption), only the 39-leg limit.
 
-### 18.3 Booking rules specific to slips 3 and 10
-`booking.odds_min` (1.25) does not apply to slips OVER15 and GOALS_FAV (floor 1.01); the live checks still drop a leg whose live price fell below `booking.reprice_min_ratio` × stale or that kicks off in < 10 min. The §16.11 live *value* re-check for every slip uses that slip's own gate (`p_vote − fair_live ≥` the slip's gate; none for slips 3, 9, 10 beyond `≥ 0`), not the EV gate.
+### 18.3 Booking rules specific to slips 3, 10 and 11
+`booking.odds_min` (1.25) does not apply to slips OVER15, GOALS_FAV (floor 1.01) and DC12 (floor `dc12.odds_min_exclusive`, 1.01); the live checks still drop a leg whose live price fell below `booking.reprice_min_ratio` × stale or that kicks off in < 10 min. The §16.11 live *value* re-check for every slip uses that slip's own gate (`p_vote − fair_live ≥` the slip's gate; none for slips 3, 9, 10 beyond `≥ 0`, and `g ≥ dc12.g_min` for slip 11), not the EV gate.
 
 ### 18.4 Output and settlement
-`method_<date>.json.slips` has the eleven keys above (plus `CORNERS`, §20); `slips_meta[KIND]` = {`max_legs`, `legs`, `fair_joint` (Π fair), `p_joint` (Π p_val), `total_odds`, `description`}. Settlement settles all eleven slips, and the nightly table "slip → n days, hit rate, average legs, market-fair joint chance" lets the owner see which slips earn their place.
+`method_<date>.json.slips` has the eleven keys above (plus `CORNERS`, §20, and `BHU15_NO`, §18.6); `slips_meta[KIND]` = {`max_legs`, `legs`, `fair_joint` (Π fair), `p_joint` (Π p_val), `total_odds`, `description`}. Settlement settles all eleven slips, and the nightly table "slip → n days, hit rate, average legs, market-fair joint chance" lets the owner see which slips earn their place.
 
 ### 18.5 Draw-risk screen for Double Chance "Home or Away" (DC12) and its evidence group
 Computed for every full-time DC12 candidate (not 2nd-half). Each check is **evaluable** only when its data exists, and then returns pass/fail:
@@ -1186,8 +1196,18 @@ Computed for every full-time DC12 candidate (not 2nd-half). Each check is **eval
 - **C3 H2H draws:** among the last `P.dc12.h2h_last_n` (5) meetings within the H2H window (§3.6; needs ≥ `families.h2h_min_meetings` meetings), draws ≤ `P.dc12.h2h_draws_max` (1).
 - **C4 recent draws:** each team's draws in its last `families.recent_n` (5) matches ≤ `P.dc12.recent_draws_max` (1) (needs ≥ `minimums.recent_records_min` records).
 - **C5 clear favourite:** `max(fair_home, fair_away) ≥ P.dc12.favourite_fair_min` (0.50), using the 1X2 Shin fair.
-The screen **passes** when no evaluable check fails and at least `P.dc12.min_evaluable` (3) checks are evaluable. Report `{checks: {C1..C5: pass|fail|na}, score, passed}` on the candidate (`dc12_screen`).
-**Evidence group "Draw"** (applicable only to DC12 candidates): GREEN iff the screen passes, OPPOSING iff any evaluable check among C1–C4 fails, else NEUTRAL; it counts in the §16.3 group tallies for DC12 candidates only. Motivation / cup-knockout / relegation / dead-rubber context is **not** modelled in this version (no match-stage data); noted as future work.
+- **C6 recent goal volume:** mean per-game total goals (`gf + ga`) pooled across both teams' last-`families.recent_n` (5) samples (rows missing scores excluded from the mean but counted for evaluability; needs ≥ `minimums.recent_records_min` (4) rows each; na when rows are short or no scored rows) `≥ P.dc12.recent_goals_min` (2.5). Form-based counterpart of C2's model/market goal expectancy.
+- **C7 shootout profile:** each side scored (`gf > 0`) in ≥ 3 AND conceded (`ga > 0`) in ≥ 3 of its recent sample (same row-count evaluability as C6; 3-of-5, unparameterised; scoreless rows count as not-scored, i.e. fail, not na) — both teams play games with goals at both ends, the shape that beats a draw.
+- **C8 combined no-draw:** home recent draws plus away recent draws (`gf == ga`, same samples as C6) `≤ P.dc12.combined_draws_max` (2) AND draws in the last-`h2h_last_n` (5) H2H meetings == 0. Strictly tighter than C3/C4 (which each allow one draw). Each half is independently evaluable — the recent half needs ≥ `minimums.recent_records_min` (4) rows/side, the H2H half needs the H2H sample (≥ `families.h2h_min_meetings` (3) meetings); na only when neither half is evaluable, else fail if any evaluable half fails.
+- **C9 competitive odds:** the 1X2 Shin fair draw probability `≤ P.dc12.draw_fair_max` (0.28) AND `max(fair_home, fair_away) ≤ P.dc12.fav_fair_max` (0.62), same Shin fair as C5. With C5 the favourite's fair is bracketed to [0.50, 0.62]: a mild favourite at a drawable price — a steamroller's DC12 price is too short to carry edge, so the screen refuses it.
+The screen **passes** when no evaluable check fails and at least `P.dc12.min_evaluable` (3) checks are evaluable. Report `{checks: {C1..C9: pass|fail|na}, score, evaluable, passed, fair_draw, draw_odds, lambda_total, fair_over25}` on the candidate (`dc12_screen`). Engines SHOULD also report `recent_goals_combined` (the C6 mean), `recent_draws: [home, away]` (the C8 per-team counts) and `h2h_draws` (the C8 H2H count) for the report card, which shows them when present.
+**Evidence group "Draw"** (applicable only to DC12 candidates): GREEN iff the screen passes, OPPOSING iff any evaluable check among C1–C4 or C8 fails, else NEUTRAL (a C5/C6/C7/C9-only failure still fails the screen but votes neutral); it counts in the §16.3 group tallies for DC12 candidates only.
+**Rank and fill:** the DC12 slip draws candidates from the all-day pool (no kickoff window). Rank: market fair draw probability ascending (lowest draw chance first), then T (§18.1). The slip fills to at most 39 legs in that order; 39 is a maximum, never a quota.
+Motivation / cup-knockout / relegation / dead-rubber context is **not** modelled in this version (no match-stage data); noted as future work.
+
+### 18.6 Thirteenth slip BHU15_NO (METHOD_VERSION 2026-10-13.1; owner-approved WP1)
+
+**BHU15_NO** ("Both Halves Under 1.5 – No"): `Both Halves Under 1.5 / No` candidates (`bhu15_no`, §4.8 row 9) with gate `g = p_vote − fair ≥ P.slips.bhu15_no.g_min` (0.03). Rank: T (§18.1). ≤ `P.slips.bhu15_no.max_legs` (39) legs; the §18.1 one-leg-per-fixture and cap-walk rules apply. The slip key is `BHU15_NO` (the thirteenth entry of `P.slips.kinds`, after `CORNERS`). Output and settlement follow §18.4 with the `BHU15_NO` key.
 
 ---
 
@@ -1223,6 +1243,10 @@ The shrunk value probability made the single board nearly empty (0 picks on 10-0
 
 ### 19.8 Zero stake when the staking EV is negative (METHOD_VERSION 2026-10-12.4; owner-approved 2026-10-12)
 A pick whose staking EV `EV_gate` (§16.6: Benter `c` on `p_val`, at the booked odds) is below `P.gates.ev_min` (0.0) **stays on the board and in every slip** but its stake is 0 (`stakePct` = 0), whatever its track (Banker flat, pivot 0.25%, Value half-Kelly). Picks with `EV_gate ≥ ev_min` keep the existing stake rule unchanged. Picks with no `EV_gate` (reference profile: no Benter gate) are unchanged, so the 2026-10-09 reproduction is exact. Evidence: on the 2026-10-12 board 6 of 39 rows carried a stake (0.20%–0.25%) with `EV_gate` −0.013…−0.073. The verifier does not re-derive stakes (§11); `tools/staking/plan.py` already applies the same `ev_gate ≥ ev_min` test.
+
+### 19.9 Banker overlay and AH tripwire note (METHOD_VERSION 2026-10-13.1; WP1)
+- **Banker overlay.** A single pick carrying the Banker track additionally reports the overlay gates `p_vote ≥ P.gates.banker_p_min` (0.80) with booked odds in [`P.gates.banker_odds_min`, `P.gates.banker_odds_max`] (1.25–1.65). The overlay is display only: it never promotes, demotes or drops a pick or slip leg.
+- **AH tripwire note.** When a fixture's best-supported market is restricted (§8.2) and the pivot AH rung is taken, the record carries the tripwire note `ah_tripwire: true` with the pivot step (a/b/c/d) for report and settlement review. The tripwire never changes the pivot choice.
 
 ---
 
@@ -1290,3 +1314,20 @@ The in-engine audit traces every CORNERS leg to its record's corner candidate (s
 - **Non-eligible fixtures** (§20.3) still get scored candidates when at least one group exists; only eligible fixtures can reach the slip.
 - **Odds floor path:** `corners.slip.odds_min`; today it equals `gates.odds_min` (1.25).
 - **Recalibration scope:** the class-C fit of §20.5 is fitted on the §20 corner lines. It is the identity `(0, 1)` today, so the choice has no effect until an outcomes fit exists.
+
+---
+
+## §21 PROPOSED signals (METHOD_VERSION 2026-10-13.1; WP1 — explicitly non-normative)
+
+This section is **not normative**. It records wording for signals under evaluation. No engine reads this section and no pick, vote, gate, rank or slip may depend on it. The params mirror is `P.proposed.*`, which **engines MUST ignore**.
+
+| Key | Signal wording (proposed) |
+|---|---|
+| `lineup` | Starting-lineup changes (late team news) |
+| `discipline` | Suspensions and accumulated-card discipline state |
+| `squad` | Squad rotation / congestion-driven rotation risk |
+| `injury` | Injury-room impact beyond the key-player flag (§3.8) |
+| `referee` | Referee appointment effects on penalties and cards |
+| `weather` | Weather (heat, rain, wind) effects on totals |
+
+Promotion of any row to normative requires a params change with a METHOD_VERSION bump and a fitted outcomes basis (§16.9).

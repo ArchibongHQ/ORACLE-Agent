@@ -5,7 +5,7 @@ the normative profile books eleven slips built from EVERY scored market of
 every analysed fixture (one leg per fixture per slip, at most 39 legs). Each
 slip has its own market filter, its own "gate" on the vote edge
 ``g = p_vote - fair`` and its own ranking. Double Chance "Home or Away" (DC12)
-legs must also pass a draw-risk screen (C1-C5), which doubles as the "Draw"
+legs must also pass a draw-risk screen (C1-C9), which doubles as the "Draw"
 evidence group of DC12 candidates.
 
 Normative source: ``docs/method/ORACLE_METHOD.md`` §18 and
@@ -28,8 +28,11 @@ _SL, _DC, _G, _CAPS = _P["slips"], _P["dc12"], _P["gates"], _P["caps"]
 #: §18.2 slip keys in spec order (+ §20 CORNERS, built by ``corners_slip``).
 KINDS = tuple(_SL["kinds"])
 ELEVEN_KINDS = tuple(k for k in KINDS if k != "CORNERS")
+if "BHU15_NO" not in ELEVEN_KINDS and _SL.get("bhu15_no") is not None:
+    ELEVEN_KINDS = ELEVEN_KINDS + ("BHU15_NO",)
 #: Slips whose odds floor is ``slips.low_odds_floor`` (§18.1, §18.3) and that are exempt from the type cap.
-LOW_FLOOR_KINDS = ("OVER15", "GOALS_FAV")
+#: DC12 joins OVER15/GOALS_FAV: it covers two outcomes so is natively short-priced (owner 2026-10-13: floor 1.01).
+LOW_FLOOR_KINDS = ("OVER15", "GOALS_FAV", "DC12")
 DESCRIPTIONS = {
     "ELITE": "Elite Gate: every evidence group green, p_vote >= 0.70, vote edge >= 5 pts, odds <= 1.65",
     "GOALS_RICH": "Goal-rich leagues: Over 2.5/3/3.5 or team-total Overs with a vote edge >= 3 pts",
@@ -42,6 +45,7 @@ DESCRIPTIONS = {
     "RANDOM": "Deterministic weighted draw (fair x (1 + green-group share)), vote edge >= 0",
     "GOALS_FAV": "High-scoring favourites: Over 0.5/1.5 or the favourite's Over 0.5 at odds < 1.20",
     "DC12": "Double Chance Home or Away passing the draw-risk screen, lowest draw chance first",
+    "BHU15_NO": "Both Halves Under 1.5 - No with a vote edge >= 3 pts",
     "CORNERS": "Corners Only: corners-rich fixtures, the corner Over (total / home / away) with the most green groups",
 }
 _INSURANCE_CATS = frozenset(("2nd Half - Double Chance", "2nd Half - Draw No Bet", "Double Chance",
@@ -106,11 +110,41 @@ def _h2h_last(ev: dict, now: datetime) -> list[dict] | None:
     return sorted(ms, key=lambda m: -m["uts"])[: _DC["h2h_last_n"]]
 
 
+#: C6-C8 row gate: each side needs >= 4 recent rows (the last-5 window), else na.
+_C678_MIN_ROWS = 4
+#: C7 shootout profile: each side scored AND conceded in >= 3 of its last 5 (not parameterised).
+_C7_MIN_EACH = 3
+
+
+def _goal_totals(rows: list[dict]) -> list[float]:
+    """Per-game ``gf + ga`` for rows with both scores present (venue-unweighted)."""
+    out = []
+    for m in rows:
+        gf, ga = SF.num(m.get("gf")), SF.num(m.get("ga"))
+        if gf is not None and ga is not None:
+            out.append(gf + ga)
+    return out
+
+
+def _scored_conceded(rows: list[dict]) -> tuple[int, int]:
+    """``(n_scored, n_conceded)`` over the rows; a missing gf/ga counts as
+    not-scored / not-conceded (never a fail on missing data)."""
+    return (sum(1 for m in rows if (SF.num(m.get("gf")) or 0) > 0),
+            sum(1 for m in rows if (SF.num(m.get("ga")) or 0) > 0))
+
+
 def dc12_screen(ev: dict, lam: dict | None, devig: str, now: datetime) -> dict:
-    """``{checks: {C1..C5: pass|fail|na}, score, evaluable, passed, ...}`` (§18.5).
+    """``{checks: {C1..C9: pass|fail|na}, score, evaluable, passed, ...}`` (§18.5 + C6-C9).
+
+    C6 goals-volume: combined recent ``gf + ga`` per game >= ``dc12.recent_goals_min``.
+    C7 shootout-profile: each side scored and conceded in >= 3 of its last 5.
+    C8 combined-no-draw: draws across both teams' last-5 <= ``dc12.combined_draws_max``
+    and H2H last-5 draws == 0 when the H2H is evaluable. C9 competitive-odds: fair
+    draw <= ``dc12.draw_fair_max`` and ``max(home, away fair)`` <= ``dc12.fav_fair_max``.
 
     ``score`` = the number of passing checks; ``passed`` = no evaluable check
-    fails and at least ``dc12.min_evaluable`` are evaluable."""
+    fails and at least ``dc12.min_evaluable`` are evaluable. New params are read
+    defensively (``_DC.get``) so an older params file keeps the C1-C5 behaviour."""
     x = MS.market_book(ev).get(("1X2", "")) or {}
     draw_odds = SF.num(x.get("Draw"))
     f12 = _fair_1x2(ev, devig)
@@ -134,6 +168,33 @@ def dc12_screen(ev: dict, lam: dict | None, devig: str, now: datetime) -> dict:
     else:
         ch["C4"] = "na"
     ch["C5"] = "na" if f12 is None else ok(max(f12[0], f12[2]) >= _DC["favourite_fair_min"])
+    rh, ra = rows
+    if len(rh) >= _C678_MIN_ROWS and len(ra) >= _C678_MIN_ROWS:
+        totals = _goal_totals(rh) + _goal_totals(ra)
+        ch["C6"] = "na" if not totals else ok(sum(totals) / len(totals) >= _DC.get("recent_goals_min", 2.5))
+    else:
+        ch["C6"] = "na"
+    if len(rh) >= _C678_MIN_ROWS and len(ra) >= _C678_MIN_ROWS:
+        sh, chh = _scored_conceded(rh)
+        sa, cha = _scored_conceded(ra)
+        ch["C7"] = ok(sh >= _C7_MIN_EACH and chh >= _C7_MIN_EACH
+                      and sa >= _C7_MIN_EACH and cha >= _C7_MIN_EACH)
+    else:
+        ch["C7"] = "na"
+    recent_draws = (sum(1 for m in rh + ra if SF.num(m.get("gf")) is not None
+                        and SF.num(m.get("gf")) == SF.num(m.get("ga")))
+                    if len(rh) >= _C678_MIN_ROWS and len(ra) >= _C678_MIN_ROWS else None)
+    h2h_draws = None if last is None else sum(m["home_goals"] == m["away_goals"] for m in last)
+    if recent_draws is None and h2h_draws is None:
+        ch["C8"] = "na"
+    else:
+        ch["C8"] = ok(not ((recent_draws is not None and recent_draws > _DC.get("combined_draws_max", 1))
+                           or (h2h_draws is not None and h2h_draws > 0)))
+    if f12 is None:
+        ch["C9"] = "na"
+    else:
+        ch["C9"] = ok(f12[1] <= _DC.get("draw_fair_max", 0.28)
+                       and max(f12[0], f12[2]) <= _DC.get("fav_fair_max", 0.62))
     n_eval = sum(v != "na" for v in ch.values())
     passed = "fail" not in ch.values() and n_eval >= _DC["min_evaluable"]
     return dict(checks=ch, score=sum(v == "pass" for v in ch.values()), evaluable=n_eval, passed=passed,
@@ -142,11 +203,12 @@ def dc12_screen(ev: dict, lam: dict | None, devig: str, now: datetime) -> dict:
 
 
 def draw_vote(scr: dict) -> str:
-    """Evidence group "Draw" (§18.5): GREEN iff the screen passes, OPPOSING iff
-    an evaluable C1-C4 fails, else NEUTRAL."""
+    """Evidence group "Draw" (§18.5 + C6-C9): GREEN iff the screen passes,
+    OPPOSING iff an evaluable C1-C4/C8 fails, else NEUTRAL (C5-C7/C9 are
+    non-opposing shape signals). ``.get`` keeps old C1-C5 dicts readable."""
     if scr["passed"]:
         return "green"
-    if any(scr["checks"][k] == "fail" for k in ("C1", "C2", "C3", "C4")):
+    if any(scr["checks"].get(k) == "fail" for k in ("C1", "C2", "C3", "C4", "C8")):
         return "opposing"
     return "neutral"
 
@@ -221,13 +283,14 @@ def qualifies(kind: str, c: dict, rec: dict) -> bool:
     if kind == "GOALS_RICH":
         line = _over_line(c)
         ok = ((cat == "Over/Under" and line in _SL["goals_rich"]["over_lines"])
-              or (cat in ("Home O/U", "Away O/U") and line is not None))
+              or (cat in ("Home O/U", "Away O/U") and line is not None)
+              or mid in ("ou_o05", "fh_o05"))  # WP1: the low goal-rich Overs join the rich slip
         return lab["goal_rich"] and ok and g >= gate
     if kind == "OVER15":
         o = _SL["over15"]
         line = _over_line(c)
         ok = (cat == "Over/Under" and line in o["over_lines"] + o["asian_over_lines"]) or (
-            o["both_halves_under_1_5_no"] and mid == "bhu15_no")
+            o["both_halves_under_1_5_no"] and mid == "bhu15_no") or mid in ("ou_o05", "fh_o05")  # WP1
         return lab["goal_rich"] and ok and g >= o["g_min"]
     if kind == "AH":
         return cat == "Asian Handicap" and g >= gate
@@ -257,6 +320,9 @@ def qualifies(kind: str, c: dict, rec: dict) -> bool:
         scr = c.get("dc12_screen")
         return (mid == "dc_12" and c["odds"] > _DC["odds_min_exclusive"] and g >= _DC["g_min"]
                 and bool(scr and scr["passed"]))
+    if kind == "BHU15_NO":
+        b = _SL.get("bhu15_no") or {}
+        return mid == "bhu15_no" and g >= b.get("g_min", gate)
     raise ValueError(kind)
 
 
@@ -274,13 +340,19 @@ def rank_key(kind: str, c: dict, rec: dict, date: str) -> tuple:
     if kind == "DC12":
         fd = (c.get("dc12_screen") or {}).get("fair_draw")
         return (math.inf if fd is None else fd,) + t
+    if kind == "BHU15_NO":
+        # WP1: K_m order (K_m compares descending, so negate for the ascending key).
+        from .directive_select import k_m as _km   # noqa: PLC0415 - import cycle
+        return tuple(-x for x in _km(c)) + (rec["eventId"], c["type_key"])
     return t                                           # GOALS_RICH, OVER15, GOALS_FAV
 
 
 def type_cap_exempt(kind: str, market_id: str | None) -> bool:
     """§18.1: slips 3, 4 (AH, ``slips.ah.uncapped``) and 10, every goal market and full-time DC12 skip
-    the per-type cap (and do not use it up)."""
+    the per-type cap (and do not use it up). WP1: the BHU15_NO slip always counts the cap."""
     from .directive_select import is_goal_market   # noqa: PLC0415 - import cycle
+    if kind == "BHU15_NO":
+        return False
     return (kind in LOW_FLOOR_KINDS or kind == "CORNERS"                  # §20.9: no per-type cap
             or (kind == "AH" and bool((_SL.get("ah") or {}).get("uncapped")))
             or (_CAPS.get("goal_markets_uncapped") and is_goal_market(market_id))

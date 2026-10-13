@@ -662,7 +662,7 @@ describe("[F6] slip-specific odds windows re-applied at the live price", () => {
   it("the constants come from contract/method_params.json", () => {
     expect(k.longshotsOddsMin).toBe(1.6);
     expect(k.goalsFavOddsMaxExclusive).toBe(1.2);
-    expect(k.dc12OddsMinExclusive).toBe(1.25);
+    expect(k.dc12OddsMinExclusive).toBe(1.01);
   });
 
   const leg = (kind: Parameters<typeof legBookingRules>[0], odds: number) => ({
@@ -702,11 +702,11 @@ describe("[F6] slip-specific odds windows re-applied at the live price", () => {
     expect((await run(leg("GOALS_FAV", 1.18), 1.19)).drops).toEqual([]);
   });
 
-  it("DC12: live exactly 1.25 is dropped (must be > 1.25), 1.26 stays", async () => {
-    const d = (await run(leg("DC12", 1.27), 1.25)).drops[0];
+  it("DC12: live exactly 1.01 is dropped (must be > 1.01), 1.02 stays", async () => {
+    const d = (await run(leg("DC12", 1.05), 1.01)).drops[0];
     expect(d?.reason).toBe("ODDS_BELOW_MIN");
-    expect(d?.detail).toBe("live 1.25 <= odds_min 1.25");
-    expect((await run(leg("DC12", 1.27), 1.26)).drops).toEqual([]);
+    expect(d?.detail).toBe("live 1.01 <= odds_min 1.01");
+    expect((await run(leg("DC12", 1.05), 1.02)).drops).toEqual([]);
   });
 
   // [§18.2 odds ceiling live] LONGSHOTS and DC12 also close at gates.odds_max (3.20).

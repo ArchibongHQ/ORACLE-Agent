@@ -43,12 +43,16 @@ def test_parse_ah_line_uses_the_ladder_table(mt, expected):
 
 
 def test_unknown_ah_digits_are_refused_not_guessed():
-    assert grading.parse_ah_line("ah_home_plus4") is None
+    assert grading.parse_ah_line("ah_home_plus6") is None
     assert grading.parse_ah_line("ah_home_plus225") is None
 
 
 def test_grading_table_is_the_engine_table():
-    assert grading.AH_ABS_LINE_BY_DIGITS == staking.AH_ABS_LINE_BY_DIGITS
+    # Settlement grades a superset of the engine pivot range (settlement-only
+    # 4.0/5.0 rungs for booked legs beyond the ±2.5 pivot ladder), so the engine
+    # table must be contained in the grading table with identical values.
+    for key, value in staking.AH_ABS_LINE_BY_DIGITS.items():
+        assert grading.AH_ABS_LINE_BY_DIGITS[key] == value
 
 
 def test_minus_2_25_settles_as_a_quarter_line():

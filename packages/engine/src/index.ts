@@ -848,12 +848,6 @@ export { PostmortemRegistry, postmortemRegistry, RAGSystem, ROOT_CAUSES } from "
 export type { TeamRating } from "./ratings/index.js";
 export { buildRatingsLambdaInput, ratingsXgd, TeamRatingsEngine } from "./ratings/index.js";
 export type {
-  RatingsWalkForwardFixture,
-  RatingsWalkForwardResult,
-} from "./ratings/walkForward.js";
-export { runRatingsWalkForward } from "./ratings/walkForward.js";
-export * from "./regime/index.js";
-export type {
   ActionKind,
   AntiSycophancyResult,
   ConvergenceResult,
