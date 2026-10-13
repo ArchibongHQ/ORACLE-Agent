@@ -184,10 +184,14 @@ let _acquireDailyInFlight: Promise<number> | null = null;
  *  1500000ms", acquired:0, no lake write). Pinned by timeoutLadder.test.ts. */
 export const ACQUIRE_PY_TIMEOUT_MS = 40 * 60 * 1000; // 40 min
 
-/** [2026-10-03 A3] Kill timer for the `--enrich-missing` top-up. The Python side
- *  budgets itself with ORACLE_TOPUP_BUDGET_SEC (default 600s) so its graceful
- *  stop fires first. Pinned by timeoutLadder.test.ts. */
-export const TOPUP_ENRICH_TIMEOUT_MS = 15 * 60 * 1000; // 15 min
+/** [2026-10-03 A3] Kill timer for the `--enrich-missing` top-up.
+ *  [2026-10-12] 15 → 60 min: the top-up is unbounded by default
+ *  (ORACLE_TOPUP_BUDGET_SEC=0 runs to completion), so this kill is the
+ *  backstop, not the top-up's own graceful stop. 60 min covers the worst
+ *  observed tail (626 missing ≈ 36 min at 0.29 fix/s) with headroom; the
+ *  top-up's incremental checkpoints keep partial progress on a kill.
+ *  Pinned by timeoutLadder.test.ts. */
+export const TOPUP_ENRICH_TIMEOUT_MS = 60 * 60 * 1000; // 60 min
 
 /** Below this enrich coverage the main pass's budget evidently stopped early. */
 export const ENRICH_TOPUP_BELOW_PCT = 95;
@@ -352,7 +356,7 @@ function runCloudNewsSync(): Promise<void> {
  *  unrelated module with the identical "don't wait forever on acquisition"
  *  need) share one bound instead of independently hardcoding the same
  *  20-minute figure. */
-export const ACQUIRE_CHAIN_TIMEOUT_MS = 80 * 60 * 1000; // 80 min
+export const ACQUIRE_CHAIN_TIMEOUT_MS = 130 * 60 * 1000; // 130 min
 // [2026-10-03] 20 → 65 min. The tracked job is scrape + news + cloud sync and
 // ran 42-59 min live, so every day logged "still running after 20min —
 // proceeding anyway" and the report built on a half-enriched sidecar. 65 min =
@@ -360,6 +364,9 @@ export const ACQUIRE_CHAIN_TIMEOUT_MS = 80 * 60 * 1000; // 80 min
 // cloud sync (pinned by timeoutLadder.test.ts).
 // [2026-10-03 A3] 65 -> 80 min: the chain now also runs the enrich top-up
 // (TOPUP_ENRICH_TIMEOUT_MS, 15 min) between the scrape and news enrichment.
+// [2026-10-12] 80 -> 130 min: the top-up is unbounded by default with a 60-min
+// worker kill (TOPUP_ENRICH_TIMEOUT_MS), so the worst case is kill 40 + topup
+// 60 + news 25 + margin (pinned by timeoutLadder.test.ts).
 // [2026-10-09] cloud sync now has its own explicit 5-min cap
 // (CLOUD_NEWS_SYNC_TIMEOUT_MS) instead of the 15-min default, so the ladder's
 // worst case drops from ~95 min to ~85 (scrape 40 + top-up 15 + news 25 +

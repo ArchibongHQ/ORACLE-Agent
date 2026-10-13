@@ -567,10 +567,10 @@ describe("W5b — leg maths", () => {
 });
 
 describe("W5b — the active method slot and the board", () => {
-  it("no method output => no codes and a stated omission for each of the twelve", () => {
+  it("no method output => no codes and a stated omission for each of the thirteen", () => {
     const policy = buildSlipPolicy([], "on");
     expect(policy.codes).toEqual([]);
-    expect(policy.omissions).toHaveLength(12);
+    expect(policy.omissions).toHaveLength(13);
     expect(policy.omissions?.[0]).toContain("method output unavailable");
     expect(getActiveMethod()).toBeNull();
   });

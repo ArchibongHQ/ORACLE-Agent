@@ -63,10 +63,11 @@ def _ko_min(rec):
 
 # ── versions / params / reference ────────────────────────────────────────────
 def test_version_and_params():
-    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-12.4"     # §18 kept under §20
+    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-13.1"     # WP1 (BHU15_NO slip, banker gate, fh_o05/ou_o05, narrowed Under)
     assert DS.ELEVEN_KINDS == ("ELITE", "GOALS_RICH", "OVER15", "AH", "INSURANCE", "MORNING", "EVENING", "LONGSHOTS",
-                               "RANDOM", "GOALS_FAV", "DC12")
-    assert DS.KINDS == DS.ELEVEN_KINDS + ("CORNERS",)
+                               "RANDOM", "GOALS_FAV", "DC12", "BHU15_NO")
+    assert DS.KINDS == ("ELITE", "GOALS_RICH", "OVER15", "AH", "INSURANCE", "MORNING", "EVENING", "LONGSHOTS",
+                        "RANDOM", "GOALS_FAV", "DC12", "CORNERS", "BHU15_NO")
     assert SL["max_legs"] == CAPS["max_picks"] == 39 and SL["low_odds_floor"] == 1.01
     ref = METHOD_PARAMS["reference_profile"]
     for k in ("eleven_slips", "dc12", "identity_votes", "strength_gap", "odds_floor_goalrich_over",
@@ -112,7 +113,7 @@ def _check_shared(res, kind, legs):
     n: dict = {}
     for leg in legs:
         rec, c = _cand(res, leg)
-        floor = SL["low_odds_floor"] if kind in ("OVER15", "GOALS_FAV") else G["odds_min"]
+        floor = SL["low_odds_floor"] if kind in ("OVER15", "GOALS_FAV", "DC12") else G["odds_min"]
         assert not c["restricted"] and c["selectable"] and not c.get("ah_blocked")
         assert abs(c["p_vote"] - c["fair"]) <= G["veto_abs_gap"] and floor <= c["odds"] <= G["odds_max"]
         assert leg["g"] == pytest.approx(c["p_vote"] - c["fair"], abs=1e-15)
@@ -146,8 +147,9 @@ def test_elite(run):
 def test_goals_rich(run):
     for rec, c in _legs(run, "GOALS_RICH"):
         assert rec["labels"]["goal_rich"]
-        ok = (c["cat"] == "Over/Under" and c["side"] in ("Over 2.5", "Over 3", "Over 3.5")) or (
-            c["cat"] in ("Home O/U", "Away O/U") and c["side"].startswith("Over"))
+        ok = (c["cat"] == "Over/Under" and c["side"] in ("Over 0.5", "Over 2.5", "Over 3", "Over 3.5")) or (
+            c["cat"] in ("Home O/U", "Away O/U") and c["side"].startswith("Over")) or (
+            c["market_id"] in ("ou_o05", "fh_o05"))  # WP1: the low goal-rich Overs join the rich slip
         assert ok and c["p_vote"] - c["fair"] >= G["edge_min"]
 
 
@@ -156,7 +158,7 @@ def test_over15(run):
     assert legs
     for rec, c in legs:
         assert rec["labels"]["goal_rich"]
-        assert c["market_id"] in ("ou_o15", "ou_o2", "bhu15_no") and c["p_vote"] >= c["fair"]
+        assert c["market_id"] in ("ou_o15", "ou_o05", "fh_o05", "ou_o2", "bhu15_no") and c["p_vote"] >= c["fair"]
     assert any(c["odds"] < G["odds_min"] for _, c in legs)               # the 1.01 floor is used
 
 
@@ -204,7 +206,7 @@ def test_goals_fav(run):
 
 def test_dc12_slip(run):
     for rec, c in _legs(run, "DC12"):
-        assert c["market_id"] == "dc_12" and c["odds"] > 1.25 and c["dc12_screen"]["passed"]
+        assert c["market_id"] == "dc_12" and c["odds"] > DC["odds_min_exclusive"] and c["dc12_screen"]["passed"]
         assert c["p_vote"] >= c["fair"]
     fd = [c["dc12_screen"]["fair_draw"] for _, c in _legs(run, "DC12")]
     assert fd == sorted(fd)
@@ -226,11 +228,11 @@ def test_slips_are_complete_and_ranked(run, early_run):
                 assert q == {x["eventId"] for x in want}
 
 
-def test_floor_exemption_only_slips_3_and_10():
+def test_floor_exemption_only_slips_3_10_and_11():
     c = dict(restricted=False, selectable=True, edge_vote=0.02, odds=1.15)
-    assert DS.in_pool(c, "OVER15") and DS.in_pool(c, "GOALS_FAV")
+    assert DS.in_pool(c, "OVER15") and DS.in_pool(c, "GOALS_FAV") and DS.in_pool(c, "DC12")
     for kind in DS.KINDS:
-        if kind not in ("OVER15", "GOALS_FAV"):
+        if kind not in ("OVER15", "GOALS_FAV", "DC12"):
             assert not DS.in_pool(c, kind), kind
     assert not DS.in_pool(dict(c, odds=1.005), "OVER15")
     assert not DS.in_pool(dict(c, odds=1.30, edge_vote=0.16), "OVER15")      # veto still applies
@@ -296,12 +298,15 @@ def _meet(n_draws, n=5):
 LAM_HI = dict(home=2.0, away=0.9, total=2.9, fav="home")
 LAM_LO = dict(home=1.2, away=1.0, total=2.2, fav="home")
 WIN5 = [(2, 0)] * 5
+OPEN5 = [(2, 1)] * 5                        # goals avg 3.0, scored 5/5, conceded 5/5, 0 draws
+C9_BOOK = (1.6, 3.8, 5.5)                   # shin fair ~[0.597, 0.241, 0.162]: C9 passes
 
 
 def test_dc12_each_check():
-    s = DS.dc12_screen(_ev(h2h=_meet(1), rh=WIN5, ra=WIN5), LAM_HI, "shin", NOW)
-    assert s["checks"] == dict(C1="pass", C2="pass", C3="pass", C4="pass", C5="pass")
-    assert s["passed"] and s["score"] == 5 and s["evaluable"] == 5
+    s = DS.dc12_screen(_ev(x12=C9_BOOK, h2h=_meet(0), rh=OPEN5, ra=OPEN5), LAM_HI, "shin", NOW)
+    assert s["checks"] == dict(C1="pass", C2="pass", C3="pass", C4="pass", C5="pass",
+                              C6="pass", C7="pass", C8="pass", C9="pass")
+    assert s["passed"] and s["score"] == 9 and s["evaluable"] == 9
     assert DS.dc12_screen(_ev(x12=(1.5, 3.4, 6.0)), LAM_HI, "shin", NOW)["checks"]["C1"] == "fail"
     assert DS.dc12_screen(_ev(x12=None), LAM_HI, "shin", NOW)["checks"]["C1"] == "na"
     # C2: lambda total OR the market's fair Over 2.5 >= 0.50
@@ -321,12 +326,35 @@ def test_dc12_each_check():
     assert DS.dc12_screen(_ev(rh=WIN5, ra=WIN5[:3]), LAM_HI, "shin", NOW)["checks"]["C4"] == "na"
     # C5: clear favourite
     assert DS.dc12_screen(_ev(x12=(2.6, 3.7, 2.6)), LAM_HI, "shin", NOW)["checks"]["C5"] == "fail"
+    # C6: combined recent gf+ga per game >= dc12.recent_goals_min (2.5); <4 rows/side -> na
+    assert DS.dc12_screen(_ev(rh=WIN5, ra=WIN5), LAM_HI, "shin", NOW)["checks"]["C6"] == "fail"
+    assert DS.dc12_screen(_ev(rh=OPEN5, ra=OPEN5), LAM_HI, "shin", NOW)["checks"]["C6"] == "pass"
+    assert DS.dc12_screen(_ev(rh=WIN5, ra=WIN5[:3]), LAM_HI, "shin", NOW)["checks"]["C6"] == "na"
+    # C7: each side scored and conceded in >= 3 of its last 5; missing gf/ga = not-scored
+    assert DS.dc12_screen(_ev(rh=WIN5, ra=WIN5), LAM_HI, "shin", NOW)["checks"]["C7"] == "fail"
+    assert DS.dc12_screen(_ev(rh=OPEN5, ra=OPEN5), LAM_HI, "shin", NOW)["checks"]["C7"] == "pass"
+    assert DS.dc12_screen(_ev(rh=[(1, 1)] * 5, ra=[(1, 1)] * 5), LAM_HI, "shin", NOW)["checks"]["C7"] == "pass"
+    assert DS.dc12_screen(_ev(rh=[(0, 0)] * 5, ra=OPEN5), LAM_HI, "shin", NOW)["checks"]["C7"] == "fail"
+    assert DS.dc12_screen(_ev(rh=WIN5, ra=WIN5[:3]), LAM_HI, "shin", NOW)["checks"]["C7"] == "na"
+    # C8: draws across both last-5 <= dc12.combined_draws_max (2) AND H2H last-5 draws == 0
+    assert DS.dc12_screen(_ev(h2h=_meet(0), rh=OPEN5, ra=OPEN5), LAM_HI, "shin", NOW)["checks"]["C8"] == "pass"
+    three = [(1, 1), (1, 1), (1, 1), (2, 0), (2, 0)]
+    assert DS.dc12_screen(_ev(rh=WIN5, ra=three), LAM_HI, "shin", NOW)["checks"]["C8"] == "fail"
+    assert DS.dc12_screen(_ev(rh=WIN5, ra=two), LAM_HI, "shin", NOW)["checks"]["C8"] == "pass"  # boundary: 2 <= 2
+    assert DS.dc12_screen(_ev(h2h=_meet(1), rh=OPEN5, ra=OPEN5), LAM_HI, "shin", NOW)["checks"]["C8"] == "fail"
+    assert DS.dc12_screen(_ev(), LAM_HI, "shin", NOW)["checks"]["C8"] == "na"
+    assert DS.dc12_screen(_ev(h2h=_meet(0)), LAM_HI, "shin", NOW)["checks"]["C8"] == "pass"
+    # C9: fair draw <= 0.28 and max(home, away fair) <= 0.62; na with no 1X2 book
+    assert DS.dc12_screen(_ev(x12=C9_BOOK), LAM_HI, "shin", NOW)["checks"]["C9"] == "pass"
+    assert DS.dc12_screen(_ev(x12=(3.0, 3.0, 3.0)), LAM_HI, "shin", NOW)["checks"]["C9"] == "fail"
+    assert DS.dc12_screen(_ev(x12=(1.25, 5.5, 10.0)), LAM_HI, "shin", NOW)["checks"]["C9"] == "fail"
+    assert DS.dc12_screen(_ev(x12=None), LAM_HI, "shin", NOW)["checks"]["C9"] == "na"
 
 
 def test_dc12_evaluable_counting_and_pass_rule():
-    # only C1, C2, C5 evaluable (no H2H, no recent rows): 3 >= min_evaluable -> passes
-    s = DS.dc12_screen(_ev(), LAM_HI, "shin", NOW)
-    assert s["evaluable"] == 3 and s["passed"] and DC["min_evaluable"] == 3
+    # only C1, C2, C5, C9 evaluable (no H2H, no recent rows): 4 >= min_evaluable -> passes
+    s = DS.dc12_screen(_ev(x12=C9_BOOK), LAM_HI, "shin", NOW)
+    assert s["evaluable"] == 4 and s["passed"] and DC["min_evaluable"] == 3
     # only 2 evaluable -> not passed although nothing fails
     s = DS.dc12_screen(_ev(x12=None), LAM_HI, "shin", NOW)
     assert s["evaluable"] == 1 and not s["passed"] and "fail" not in s["checks"].values()
@@ -340,6 +368,9 @@ def test_draw_vote():
     assert DS.draw_vote(dict(checks=dict(ch, C4="fail"), passed=False)) == "opposing"
     assert DS.draw_vote(dict(checks=dict(ch, C5="fail"), passed=False)) == "neutral"     # C5 alone: not opposing
     assert DS.draw_vote(dict(checks=dict(ch, C1="na", C2="na"), passed=False)) == "neutral"
+    assert DS.draw_vote(dict(checks=dict(ch, C8="fail"), passed=False)) == "opposing"   # C8 joins C1-C4
+    assert DS.draw_vote(dict(checks=dict(ch, C6="fail", C7="fail", C9="fail"),
+                             passed=False)) == "neutral"                               # shape signals: not opposing
 
 
 def test_draw_group_tallies(run):
@@ -465,7 +496,7 @@ def test_kappa_stamped(run):
 
 # ── §19.5 goal-rich Over 1.5 / Over 0.5 floor ────────────────────────────────
 def test_goalrich_over_floor(run):
-    assert D.GOALRICH_OVER == {"ou_o15", "ou_o05", "tth_o05", "tta_o05"}
+    assert D.GOALRICH_OVER == {"ou_o15", "ou_o05", "fh_o05", "tth_o05", "tta_o05"}
     single_low = 0
     for r in run["records"]:
         for c in r["candidates"]:
@@ -474,8 +505,8 @@ def test_goalrich_over_floor(run):
             if c["odds"] < G["odds_min"]:
                 single_low += 1
                 assert r["labels"]["goal_rich"] and c["market_id"] in D.GOALRICH_OVER
-                assert c["odds"] >= G["odds_min_goalrich_over"]
-            assert c["market_id"] != "ou_o05" or r["labels"]["goal_rich"]
+                assert c["odds"] >= G.get("goalrich_low_floor", G["odds_min_goalrich_over"])  # WP1 low floor 1.15
+            assert c["market_id"] not in ("ou_o05", "fh_o05") or r["labels"]["goal_rich"]
     assert single_low > 0
 
 
@@ -513,7 +544,7 @@ def test_pick_gates_on_p_vote(run):
     assert D._profile_cfg("normative")["pick_edge_on_vote"] and not D._profile_cfg("reference")["pick_edge_on_vote"]
     c = _km(gate_on="p_vote", edge=0.05, edge_vote=0.05, p_vote=0.55, p=0.48, edge_val=0.004)
     assert D.is_strong(c)                                         # p_val 0.48 < p_min, p_vote 0.55 passes
-    assert D.why_rejected(dict(c, p_vote=0.49)) == ["P(<0.50)"]
+    assert D.why_rejected(dict(c, p_vote=0.49)) == ["P(<0.50)", "BANKER_ODDS", "BANKER_P"]  # WP1 banker gates trail
     assert not D.is_strong(dict(c, gate_on=None))                 # without the switch p_min reads p_val
     picks = [r["pick"] for r in run["records"] if r["pick"]]
     assert picks

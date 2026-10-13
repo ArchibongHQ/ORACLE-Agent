@@ -30,6 +30,7 @@ import {
   liveValueVerdict,
   loadBookingSafetyParams,
   parseAhOutcome,
+  priceWindowDrop,
   type SafetyBookOutcome,
   type SafetyBoundLeg,
   type SafetyLeg,
@@ -154,7 +155,7 @@ describe("loadBookingSafetyParams — constants come from the contract", () => {
       booking: { reprice_min_ratio: number; odds_min: number; max_rounds: number };
       kickoff: { booking_min_minutes: number };
       caps: { max_picks: number; max_same_market_per_slip: number };
-      gates: { edge_min: number; ev_min: number };
+      gates: { edge_min: number; ev_min: number; goalrich_low_floor: number };
       devig: { z_tol: number; max_iter: number };
     };
     expect(PARAMS).toEqual({
@@ -164,6 +165,8 @@ describe("loadBookingSafetyParams — constants come from the contract", () => {
       maxRounds: raw.booking.max_rounds,
       maxSameMarketPerSlip: raw.caps.max_same_market_per_slip,
       maxPicks: raw.caps.max_picks,
+      // [WP1] gates.goalrich_low_floor, read tolerantly (an older contract still loads)
+      goalrichLowFloor: raw.gates.goalrich_low_floor,
       // alpha / beta may legitimately come from a learned contract/method_state.json
       liveValue: expect.objectContaining({
         edgeMin: raw.gates.edge_min,
@@ -182,6 +185,35 @@ describe("loadBookingSafetyParams — constants come from the contract", () => {
     expect(PARAMS.maxRounds).toBe(8);
     expect(PARAMS.maxSameMarketPerSlip).toBe(12);
     expect(PARAMS.maxPicks).toBe(39);
+    expect(PARAMS.goalrichLowFloor).toBe(1.15);
+  });
+});
+
+describe("priceWindowDrop — [WP1] BHU floor and low-floor survival", () => {
+  it("a BHU leg (no own floor) is held to booking.odds_min 1.25", () => {
+    expect(priceWindowDrop({ odds: 1.3 }, 1.24, PARAMS)?.reason).toBe("ODDS_BELOW_MIN");
+    expect(priceWindowDrop({ odds: 1.3 }, 1.25, PARAMS)).toBeNull();
+  });
+
+  it("a low-floor leg with stale odds in [1.15, 1.25) survives while live >= 1.15", () => {
+    const leg = { odds: 1.2, oddsFloor: 1.01 };
+    // 1.16 clears the survival floor, the slip floor and the drift rule (0.9667 >= 0.96)
+    expect(priceWindowDrop(leg, 1.16, PARAMS)).toBeNull();
+    expect(priceWindowDrop(leg, 1.14, PARAMS)?.reason).toBe("ODDS_BELOW_MIN");
+    // the goal-rich Over floor behaves the same way
+    expect(priceWindowDrop({ odds: 1.2, oddsFloor: 1.1 }, 1.16, PARAMS)).toBeNull();
+    expect(priceWindowDrop({ odds: 1.2, oddsFloor: 1.1 }, 1.14, PARAMS)?.reason).toBe(
+      "ODDS_BELOW_MIN"
+    );
+  });
+
+  it("the 1.15 survival floor does not apply at or above the default-floor band", () => {
+    // stale 1.30 with a low floor: the slip floor and the drift rule decide
+    expect(priceWindowDrop({ odds: 1.3, oddsFloor: 1.01 }, 1.26, PARAMS)).toBeNull();
+  });
+
+  it("BHU15_NO takes the generic vote-edge gate until the contract names its own", () => {
+    expect(PARAMS.slipRules?.gateByKind).toMatchObject({ BHU15_NO: 0.03 });
   });
 });
 

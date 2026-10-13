@@ -107,13 +107,39 @@ def _picks(method):
     return [r for r in method["records"] if r["status"] == "PICK"]
 
 
+def _board_booking(board):
+    """The booking file the board fixture's render picked up.
+
+    `_render` passes no --booking flag, so run() takes booking_<DATE>.json beside
+    the slate or under .tmp (the renderer's own sibling lookup). None when no such
+    file exists, in which case the board is on a planned basis.
+    """
+    path = rd.find_sibling(f"booking_{DATE}.json", str(board["dir"] / f"slate_{DATE}.json"))
+    if not path:
+        return None
+    return json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+
+
+def _board_model(board):
+    """build_model over the fixture inputs with the booking the renderer used, so
+    expectations are on the booked legs when a code exists (audited §18.4)."""
+    return rd.build_model(
+        _load(f"slate_{DATE}.json"),
+        _load(f"method_{DATE}.json"),
+        _load(f"verify_{DATE}.json"),
+        _board_booking(board),
+        rd.load_params(),
+        DATE,
+    )
+
+
 # ───────────────────────────── detection and wiring ───────────────────────
 
 
 def test_directive_board_is_stamped_and_qc_passes(board):
-    assert rd.RENDERER_VERSION == "directive-3"
-    assert '<meta name="oracle-renderer-version" content="directive-3">' in board["html"]
-    assert board["qc"]["rendererVersion"] == "directive-3"
+    assert rd.RENDERER_VERSION == "directive-4"
+    assert '<meta name="oracle-renderer-version" content="directive-4">' in board["html"]
+    assert board["qc"]["rendererVersion"] == "directive-4"
     assert board["qc"]["qcPass"] is True, board["qc"]["assertions"]
     assert "directive board" in board["stdout"]
 
@@ -123,7 +149,7 @@ def test_renderer_exposes_version_constant():
     import importlib
 
     mod = importlib.import_module("render_top39_html")
-    assert mod.RENDERER_VERSION == "directive-3"
+    assert mod.RENDERER_VERSION == "directive-4"
 
 
 def test_is_directive_slate_detection():
@@ -149,7 +175,7 @@ def test_method_flag_overrides_sibling_lookup(tmp_path):
     shutil.copy(FIXTURES / f"method_{DATE}.json", elsewhere / "m.json")
     res, out = _render(tmp_path, d, ["--method", str(elsewhere / "m.json")])
     assert res.returncode == 0, res.stdout + res.stderr
-    assert "directive-3" in out.read_text(encoding="utf-8")
+    assert "directive-4" in out.read_text(encoding="utf-8")
 
 
 def test_missing_method_records_fall_back_to_legacy(tmp_path, capsys):
@@ -217,19 +243,23 @@ def test_header_kpis_equal_json_counts(board):
 
 
 def test_codes_card_has_one_row_per_slip_with_legs_and_total_odds(board):
-    method = _load(f"method_{DATE}.json")
+    # [§18.4] booked basis: when a code exists the total odds is the booked total,
+    # and the legs cell names the booked count when it differs from the plan.
+    m = _board_model(board)
     html = board["html"]
     assert len(re.findall(r"<tr data-slip=", html)) == 5
-    for key, label in rd.SLIP_LABELS.items():
-        legs = method["slips"][key]
-        prod = 1.0
-        for l in legs:
-            prod *= l["odds"]
-        row = re.search(rf'<tr data-slip="{key}".*?</tr>', html, re.S).group(0)
+    for s in m["slip_rows"]:
+        row = re.search(rf'<tr data-slip="{s["key"]}".*?</tr>', html, re.S).group(0)
         cells = re.findall(r'<td[^>]*data-label="(?:Legs|Total odds)"[^>]*>(.*?)</td>', row, re.S)
-        assert cells[0].strip() == str(len(legs))
-        assert cells[1].strip() == (f"{prod:,.2f}" if prod < 1000 else f"{prod:,.0f}")
-        assert label in row
+        legs_txt = str(s["legs"])
+        if s["booked_legs"] is not None and s["booked_legs"] != s["legs"]:
+            legs_txt += f" (booked {s['booked_legs']})"
+        assert _text(cells[0]).strip() == legs_txt
+        total = s["booked_total"] if s["booked_total"] is not None else s["total_odds"]
+        assert cells[1].strip() == rd._total(total)
+        assert s["label"] in _text(row)
+        if s["code"]:
+            assert s["code"] in row
 
 
 def test_booking_codes_are_shown_when_a_booking_file_exists(tmp_path):
@@ -374,7 +404,7 @@ def _fail_ids(m):
 def test_self_audit_catches_a_shipped_under_selection():
     method = _load(f"method_{DATE}.json")
     r = _picks(method)[0]
-    r["pick"]["cat"], r["pick"]["side"] = "Over/Under", "Under 3.5"
+    r["pick"]["cat"], r["pick"]["side"] = "Over/Under", "Under 2.5"
     assert "restricted" in _fail_ids(_model(method))
 
 
@@ -490,7 +520,7 @@ def test_no_bet_fixtures_count_form_and_absent_form_are_fine(tmp_path):
         d = _stage(sub, slate_edit=edit)
         res, out = _render(sub, d)
         assert res.returncode == 0, res.stdout + res.stderr
-        assert "directive-3" in out.read_text(encoding="utf-8")
+        assert "directive-4" in out.read_text(encoding="utf-8")
 
 
 def test_empty_board_renders_a_no_bet_day(tmp_path):
@@ -592,14 +622,6 @@ def test_top_scorelines_are_sorted_and_sum_below_one():
 # ───────────────────────────── [§16.11] honest report ─────────────────────
 
 
-def _leg_cand(method, leg):
-    rec = next(r for r in method["records"] if r["eventId"] == leg["eventId"])
-    p = rec["pick"]
-    if p and p["type_key"] == leg["type_key"]:
-        return p
-    return next(c for c in rec["candidates"] if c["type_key"] == leg["type_key"])
-
-
 def test_bankers_display_name_everywhere_and_no_word_safe(board):
     name = "Shortest-priced, all sources agree"
     assert rd.SLIP_LABELS["BANKERS"] == name and rd.BANKERS_LABEL == name
@@ -634,22 +656,19 @@ def test_slip_value_is_computed_from_the_legs():
 
 
 def test_each_slip_shows_market_chance_model_chance_and_total_odds_and_no_return(board):
-    method = _load(f"method_{DATE}.json")
+    # [§18.4] booked basis: chances use the booked legs and the total is the booked
+    # total when a code exists, else the planned legs and their product.
+    m = _board_model(board)
+    by_key = {s["key"]: s for s in m["slip_rows"]}
     html = board["html"]
     for key in rd.SLIP_ORDER:
-        legs = method["slips"][key]
-        cands = [_leg_cand(method, l) for l in legs]
-        total = 1.0
-        for l in legs:
-            total *= l["odds"]
-        pm, pk = 1.0, 1.0
-        for c in cands:
-            pm *= c["p"]
-            pk *= c["fair"]
+        s = by_key[key]
+        total = s["booked_total"] if s["booked_total"] is not None else s["total_odds"]
         row = re.search(rf'<tr data-slipvalue="{key}".*?</tr>', html, re.S).group(0)
         cells = [_text(c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)]
-        assert cells[1:] == [rd._chance(pk), rd._chance(pm), rd._total(total)], (key, cells)
-        assert f"about 1 in {rd._one_in(1 / pk)}" in cells[0]
+        assert cells[1:] == [rd._chance(s["p_market"]), rd._chance(s["p_model"]), rd._total(total)], (key, cells)
+        if rd._is_num(s["p_market"]):
+            assert f"about 1 in {rd._one_in(s['one_in_market'])}" in cells[0]
     assert html.count("<tr data-slipvalue=") == 5
     text = _text(html)
     assert "Chance of each slip" in text
@@ -770,13 +789,19 @@ def test_stake_plan_absent_says_not_generated(board):
 
 
 def test_only_the_two_long_shots_are_labelled_optional(board):
+    m = _board_model(board)
+    by_key = {s["key"]: s for s in m["slip_rows"]}
     html = board["html"]
     for key in rd.SLIP_ORDER:
         row = re.search(rf'<tr data-slip="{key}".*?</tr>', html, re.S).group(0)
         assert ("optional long shot" in row) == (key in ("ACCA39", "FULL")), key
     for key in ("ACCA39", "FULL"):
         row = re.search(rf'<tr data-slip="{key}".*?</tr>', html, re.S).group(0)
-        assert "not booked" in _text(row)
+        if by_key[key]["code"]:
+            # booked (a code file exists): the code shows instead of "not booked"
+            assert by_key[key]["code"] in row and "not booked" not in _text(row)
+        else:
+            assert "not booked" in _text(row)
     text = _text(html)
     assert "optional long shots: ORACLE books them only when you switch them on" in text
     assert "Every slip is an optional ticket" not in text
@@ -835,7 +860,7 @@ def test_stake_plan_daily_cap_note_and_halved_chip():
     assert "Settled selections so far" in text and "12 of 300" in text
     kelly = rd.render_stakes({"stakes": {**plan, "mode": "kelly"}})
     assert "Kelly stakes are on" in _text(kelly)
-    assert "No single qualifies" in _text(rd.render_stakes({"stakes": {**plan, "stakes": []}}))
+    assert "No selection qualifies" in _text(rd.render_stakes({"stakes": {**plan, "stakes": []}}))
 
 
 # ───────────────────────────── odds profile (audit 2026-10-12) ────────────
@@ -871,7 +896,7 @@ def _with_alternatives(m):
               odds=round(p["odds"] - 0.2, 2), restricted=False, selectable=True)
     against = dict(ok, type_key="Double Chance Home or Draw", cat="Double Chance", side="Home or Draw",
                    odds=round(p["odds"] - 0.3, 2), opposing_groups=["Recent5"])
-    restricted = dict(ok, type_key="Over/Under Under 3.5", cat="Over/Under", side="Under 3.5",
+    restricted = dict(ok, type_key="Over/Under Under 2.5", cat="Over/Under", side="Under 2.5",
                       odds=round(p["odds"] - 0.25, 2), restricted=True)
     higher = dict(ok, type_key="1X2 Home", cat="1X2", side="Home", odds=round(p["odds"] + 0.5, 2))
     rec["candidates"] = list(rec.get("candidates") or []) + [ok, against, restricted, higher]

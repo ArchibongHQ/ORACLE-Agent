@@ -40,10 +40,11 @@ from typing import Any, Optional
 from tools.settlement import grading
 
 #: [§18] The daily slips of METHOD_VERSION 2026-10-12.2 (the eleven plus CORNERS), in the order they are
-#: reported. The name keeps "ELEVEN"; a slate from before CORNERS simply has no such key.
+#: reported. WP1 (2026-10-13.1, §18.6) adds the thirteenth slip BHU15_NO after CORNERS, in
+#: `slips.kinds` order. A slate from before BHU15_NO simply has no such key.
 ELEVEN_SLIP_KINDS: tuple[str, ...] = (
     "ELITE", "GOALS_RICH", "OVER15", "AH", "INSURANCE", "MORNING", "EVENING", "LONGSHOTS",
-    "RANDOM", "GOALS_FAV", "DC12", "CORNERS",
+    "RANDOM", "GOALS_FAV", "DC12", "CORNERS", "BHU15_NO",
 )
 #: The five directive slips of the reference profile (spec §10).
 LEGACY_SLIP_KINDS: tuple[str, ...] = ("BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL")
@@ -64,6 +65,7 @@ SLIP_LABELS: dict[str, str] = {
     "GOALS_FAV": "Goals favourites",
     "DC12": "Double Chance 12",
     "CORNERS": "Corners Only",
+    "BHU15_NO": "Both Halves Under 1.5 No",
     "BANKERS": "Bankers",
     "GOALS": "Goals",
     "GOALRICH": "Goal-rich",
@@ -196,6 +198,33 @@ def find_candidate(rec: Optional[dict], type_key: Any) -> Optional[dict]:
 _CORNER_STEMS = {"cor_t_o": "corners_over_", "cor_h_o": "corners_home_over_", "cor_a_o": "corners_away_over_"}
 
 
+#: DC12 draw-risk screen checks (C1-C9). Settlement never re-derives them; it only
+#: preserves the engine's stamp (for the panel) and grades the leg itself.
+DC12_CHECKS: tuple[str, ...] = ("C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9")
+
+
+def is_dc12_leg(cand: dict) -> bool:
+    """True for a Double Chance Home-or-Away leg (contract `dc_12`)."""
+    if not isinstance(cand, dict):
+        return False
+    if str(cand.get("contract_market_type") or "").strip().lower() == "dc_12":
+        return True
+    return str(cand.get("market_id") or "") == "dc_12" or str(cand.get("type_key") or "") == "Double Chance Home or Away"
+
+
+def dc12_grade(home_goals: Any, away_goals: Any) -> Optional[str]:
+    """Result letter of a `dc_12` leg from the score: a draw is a LOSS, never a push.
+
+    `None` when either score is missing (missing is not zero). Unchanged by the C6-C9
+    screen extension: the screen only decides membership, never the grade.
+    """
+    try:
+        h, a = int(home_goals), int(away_goals)
+    except (TypeError, ValueError):
+        return None
+    return "L" if h == a else "W"
+
+
 def corner_market_type(cand: dict) -> Optional[str]:
     """`corners_over_8_5` / `corners_home_over_3_5` / `corners_away_over_4_5` for a CORNERS candidate
     (market_id `cor_t_o85` / `cor_h_o35` / `cor_a_o45`, line in `line`), else None. Only Overs exist."""
@@ -209,7 +238,11 @@ def corner_market_type(cand: dict) -> Optional[str]:
 
 
 def leg_spec(record: dict, cand: dict, tier: Optional[str], method: dict) -> dict:
-    """One settleable leg from a record + (its pick | one of its candidates)."""
+    """One settleable leg from a record + (its pick | one of its candidates).
+
+    A `dc_12` leg keeps its `dc12_screen` stamp in `row_extra` (for the panel's
+    C1-C9 counts); its grade is unchanged (draw = loss, never a push).
+    """
     ah = cand.get("ah") if isinstance(cand.get("ah"), dict) else None
     gtype, err = grading_type(cand.get("contract_market_type"), cand.get("side"), ah)
     if not cand.get("contract_market_type") and corner_market_type(cand):
@@ -219,6 +252,34 @@ def leg_spec(record: dict, cand: dict, tier: Optional[str], method: dict) -> dic
     cal = _cal(record, method)
     dq = record.get("dq") or {}
     labels = record.get("labels") or {}
+    scr = cand.get("dc12_screen") if isinstance(cand.get("dc12_screen"), dict) else None
+    extra = {
+        "method_version": method.get("METHOD_VERSION") or record.get("method_version"),
+        "tier": tier,
+        "green": green,
+        "n_green_groups": _n_green_groups(cand, green),
+        "opposing": list(cand.get("opposing") or []),
+        "applicable": list(cand.get("applicable") or []),
+        "per_family": _compact_families(cand.get("per_family")),
+        "p": _num(cand.get("p")),
+        "p_raw": _num(cand.get("p_raw")),
+        "fair": _num(cand.get("fair")),
+        "fair_method": cand.get("fair_method"),
+        "edge": _num(cand.get("edge")),
+        "push": _num(cand.get("push")),
+        "share": _num(cand.get("share")),
+        "offset": _num(cand.get("offset")),
+        "calibration": cal,
+        "pivot": pivot,
+        "type_key": cand.get("type_key"),
+        "contract_market_type": cand.get("contract_market_type"),
+        "dq_score": _num(dq.get("score")),
+        "goal_rich": bool(labels.get("goal_rich")),
+    }
+    if scr is not None:
+        # Preserve the C1-C9 stamp verbatim (panel counts it; settlement never recomputes it).
+        extra["dc12_screen"] = {"checks": dict(scr.get("checks") or {}), "passed": bool(scr.get("passed")),
+                                "score": scr.get("score")}
     return {
         "key": f"{record.get('eventId')}|{cand.get('type_key')}",
         "event_id": record.get("eventId"),
@@ -236,29 +297,7 @@ def leg_spec(record: dict, cand: dict, tier: Optional[str], method: dict) -> dic
         "corr": len(green),
         "line": _num(ah.get("handicap")) if ah else None,
         "pivoted_from": (str(pivot.get("from_type_key")) if pivot and pivot.get("from_type_key") else None),
-        "row_extra": {
-            "method_version": method.get("METHOD_VERSION") or record.get("method_version"),
-            "tier": tier,
-            "green": green,
-            "n_green_groups": _n_green_groups(cand, green),
-            "opposing": list(cand.get("opposing") or []),
-            "applicable": list(cand.get("applicable") or []),
-            "per_family": _compact_families(cand.get("per_family")),
-            "p": _num(cand.get("p")),
-            "p_raw": _num(cand.get("p_raw")),
-            "fair": _num(cand.get("fair")),
-            "fair_method": cand.get("fair_method"),
-            "edge": _num(cand.get("edge")),
-            "push": _num(cand.get("push")),
-            "share": _num(cand.get("share")),
-            "offset": _num(cand.get("offset")),
-            "calibration": cal,
-            "pivot": pivot,
-            "type_key": cand.get("type_key"),
-            "contract_market_type": cand.get("contract_market_type"),
-            "dq_score": _num(dq.get("score")),
-            "goal_rich": bool(labels.get("goal_rich")),
-        },
+        "row_extra": extra,
     }
 
 

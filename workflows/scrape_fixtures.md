@@ -175,8 +175,10 @@ Endpoint #10 is keyed by team **`_id`** (matching `home_id`/`away_id` from `matc
 | Layer | Value | Where |
 |---|---|---|
 | Enrichment budget (`ORACLE_ENRICH_BUDGET_SEC`) | 1200s (20 min) default | `tools/scrape_fixtures.py` `enrich_sportybet_events` |
+| Top-up budget (`ORACLE_TOPUP_BUDGET_SEC`) | 0 = unbounded (runs to completion) since 2026-10-12; was 600s | `tools/scrape_fixtures.py` `--enrich-missing` |
 | Process kill (`ACQUIRE_PY_TIMEOUT_MS`) | 40 min | `apps/worker/src/dailyAcquisition.ts` (+ `goalsAccumulator.ts`) |
-| Downstream wait (`ACQUIRE_CHAIN_TIMEOUT_MS`) | 45 min | same file — report/batch wait for the acquire job |
+| Top-up kill (`TOPUP_ENRICH_TIMEOUT_MS`) | 60 min (was 15) | same file — backstop for the unbounded top-up |
+| Downstream wait (`ACQUIRE_CHAIN_TIMEOUT_MS`) | 130 min (was 80) | same file — report/batch wait for the acquire job |
 
 Pinned by `apps/worker/test/timeoutLadder.test.ts`. Before this, a 30-min budget sat under a 25-min kill: the kill always won (`timed out after 1500000ms`, `acquired:0`, no lake write), and the 20-min chain wait logged "proceeding anyway" every day.
 
@@ -227,5 +229,5 @@ The browser-page caps in `tools/swarm_dispatch.py` apply only on local Windows; 
 
 ## [2026-10-03] Enrich top-up and table-first season goals
 
-- `python tools/scrape_fixtures.py --enrich-missing` enriches only sidecar events with odds AND stats None and merges them back by eventId (full list + `coverage` preserved, checkpoints included). The worker runs it once after the main scrape when `coverage.enrichedPct` < 95 (fail-open, 15 min kill, `ORACLE_TOPUP_BUDGET_SEC` default 600). Never call `enrich_sportybet_events` on a subset without `on_checkpoint`: its default checkpoint overwrites the sidecar with only that subset.
+- `python tools/scrape_fixtures.py --enrich-missing` enriches only sidecar events with odds AND stats None and merges them back by eventId (full list + `coverage` preserved, checkpoints included). The worker runs it once after the main scrape when `coverage.enrichedPct` < 95 (fail-open, 60 min kill, `ORACLE_TOPUP_BUDGET_SEC` default 0 = unbounded since 2026-10-12). Never call `enrich_sportybet_events` on a subset without `on_checkpoint`: its default checkpoint overwrites the sidecar with only that subset.
 - `stats_season_goals` sums a goals-by-minute breakdown and undercounts on low-coverage leagues (Cymru 143528: 1.41 goals/match league-wide, Connah's Quay scoredsum 4 vs table gf 27). `merge_goals` is now table-first per side; season_goals is used only where the table has no row, and dropped when the league total is < `_SEASON_GOALS_MIN_LEAGUE_GPM` (1.6). `repair_event_goals(event)` repairs an already-scraped sidecar event (goals + proxy xG; real xG untouched).

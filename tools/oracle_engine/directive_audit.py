@@ -11,8 +11,11 @@ NO BET fixtures (``noBetFixtures`` on the slate). Constants come from
 is recomputed here from the sidecar prices, not by calling the scorer's
 ``fair_of`` (an independent second path, spec §11.1 style).
 
-Checks (names appear inside ``AUDIT_FAIL(...)``): ODDS, FAIR, EDGE, VETO, TIER,
-EV, RESTRICTED, ONE_PER_FIXTURE. METHOD_VERSION 2026-10-11.1 (§16): FAIR is
+Checks (names appear inside ``AUDIT_FAIL(...)``): ODDS, AH_SIGN, FAIR, BANNED, EDGE, VETO, TIER,
+EV, RESTRICTED, ONE_PER_FIXTURE, DC12_C6, DC12_C7, DC12_C8, DC12_C9. WP1 (2026-10-13.1, §8.1): AH_SIGN re-checks the rung key and
+side of an AH pick's ``book_as`` against the ladder (the AH tripwire); BANNED fails a shipped
+``x12_d`` / ``sh_d`` single pick (draws stay scored for the closest-candidate record and stay
+slip-eligible); Under 3.5 / 4.5 sides are ordinary shippable two-way candidates (§4.8 rows 34–35). METHOD_VERSION 2026-10-11.1 (§16): FAIR is
 recomputed with Shin (normative) or proportionally (reference), DC / 2H-DC from
 the fixture's Shin 1X2 book when the pick says so; TIER re-derives the §16.3
 evidence-group votes when the pick carries them; EV re-derives the §16.6 Benter
@@ -27,7 +30,12 @@ favourite fair re-read from the sidecar 1X2 book); every leg of the eleven
 slips is traced to its record candidate and re-checked against its slip's
 rule (LEG). CAP is a slip-level check (``caps.max_picks`` /
 ``max_same_market_per_slip`` / bankers ``max_legs``): excess tail legs are
-trimmed from the slip, the picks themselves stay picks.
+trimmed from the slip, the picks themselves stay picks. DC12 C6..C9 (draw-risk
+screen extension): C6 recent combined goals>=recent_goals_min, C7 each side
+scored/conceded>=3/5, C8 combined recent draws<=combined_draws_max AND H2H last5
+draws==0, C9 fair draw<=draw_fair_max and max home/away fair<=fav_fair_max; each
+re-derived FAIL-open (na on missing data) and stamped DC12_C6..C9 on mismatch;
+Draw vote GREEN iff passed, OPPOSING iff C1-C4/C8 fails.
 """
 from __future__ import annotations
 
@@ -43,10 +51,15 @@ _G, _FL, _CAPS, _EG = P["gates"], P["flags"], P["caps"], P["evidence_groups"]
 _RESTRICTED = [(re.compile(r["category_pattern"], re.I), re.compile(r["side_pattern"], re.I))
                for r in P["restricted"]["markets"]]
 TOL = 1e-9
-CHECKS = ("ODDS", "FAIR", "EDGE", "VETO", "TIER", "EV", "RESTRICTED", "ONE_PER_FIXTURE")
+CHECKS = ("ODDS", "AH_SIGN", "FAIR", "BANNED", "EDGE", "VETO", "TIER", "EV", "RESTRICTED", "ONE_PER_FIXTURE",
+          "DC12_C6", "DC12_C7", "DC12_C8", "DC12_C9")
 _DC_1X2 = {"Double Chance": "1X2", "2nd Half - Double Chance": "2nd Half - 1X2"}
 _CLIP = P["recalibration"]["p_clip"]
 _DC_PAIR = {"Home or Draw": ("Home", "Draw"), "Draw or Away": ("Draw", "Away"), "Home or Away": ("Home", "Away")}
+
+#: WP1 (2026-10-13.1, spec §8.1): single picks that MUST NOT ship. Still scored for the
+#: closest-candidate record and still eligible inside slips that list them (INSURANCE).
+BANNED_SINGLE_IDS = frozenset({"x12_d", "sh_d"})
 
 
 def _shin_book(odds: list[float]) -> list[float]:
@@ -135,25 +148,262 @@ def _group_votes(per: dict, fair: float) -> tuple[list, list, list, dict]:
 
 def _dc12_draw_vote(pk: dict, ev: dict, devig: str) -> str | None:
     """§18.5 Draw vote re-derived from the pick's stated checks, or None when C1 / C5 disagree with the
-    sidecar or the pass flag is inconsistent (both make TIER fail)."""
+    sidecar or the pass flag is inconsistent (both make TIER fail). C1/C5 read defensively;
+    vote GREEN iff passed, OPPOSING iff C1-C4/C8 fails."""
     scr = pk["dc12_screen"]
     ch = scr["checks"]
+    D = P.get("dc12") or {}
+    draw_min = D.get("draw_odds_min", 3.6)
+    fav_min = D.get("favourite_fair_min", 0.5)
+    min_ev = D.get("min_evaluable", 3)
+    try:
+        min_ev = int(min_ev)
+    except (TypeError, ValueError):
+        min_ev = 3
     x = MS.market_book(ev).get(("1X2", "")) or {}
     d = num(x.get("Draw"))
-    c1 = "na" if not d else ("pass" if d >= P["dc12"]["draw_odds_min"] else "fail")
+    c1 = "na" if not d else ("pass" if d >= draw_min else "fail")
     if all(x.get(k) for k in ("Home", "Draw", "Away")):
         o = [x["Home"], x["Draw"], x["Away"]]
         f = _shin_book(o) if devig == "shin" else [(1 / v) / sum(1 / w for w in o) for v in o]
-        c5 = "pass" if max(f[0], f[2]) >= P["dc12"]["favourite_fair_min"] else "fail"
+        c5 = "pass" if max(f[0], f[2]) >= fav_min else "fail"
     else:
         c5 = "na"
     n_eval = sum(v != "na" for v in ch.values())
-    passed = "fail" not in ch.values() and n_eval >= P["dc12"]["min_evaluable"]
+    passed = "fail" not in ch.values() and n_eval >= min_ev
     if ch.get("C1") != c1 or ch.get("C5") != c5 or bool(scr["passed"]) != passed:
         return None
     if passed:
         return "green"
-    return "opposing" if any(ch.get(k) == "fail" for k in ("C1", "C2", "C3", "C4")) else "neutral"
+    return "opposing" if any(ch.get(k) == "fail" for k in ("C1", "C2", "C3", "C4", "C8")) else "neutral"
+
+
+def _dc12_raw_rows(ev: dict) -> dict:
+    """Own recent-row reader (raw rows for the row-count gate)."""
+    try:
+        rn = int((P.get("families") or {}).get("recent_n", 5))
+    except (TypeError, ValueError, AttributeError):
+        rn = 5
+    out = {}
+    for side in ("home", "away"):
+        try:
+            rm = ((ev.get("stats") or {}).get("recentMatchDetails") or {}).get(side) or []
+        except AttributeError:
+            rm = []
+        out[side] = list(rm or [])[:rn]
+    return out
+
+
+def _dc12_recent_pairs(ev: dict) -> dict:
+    """Valid (gf, ga) pairs per side (numeric only), for the C6 mean pool."""
+    raw = _dc12_raw_rows(ev)
+    out = {}
+    for side, rows in raw.items():
+        pairs = []
+        for m in rows:
+            try:
+                a, b = num((m or {}).get("gf")), num((m or {}).get("ga"))
+            except Exception:
+                a, b = None, None
+            if a is not None and b is not None:
+                pairs.append((a, b))
+        out[side] = pairs
+    return out
+
+
+def _dc12_h2h_meetings(ev: dict, now) -> list | None:
+    """Own H2H reader for DC12 C8: windowed + oriented meetings newest-first, or None when
+    now is missing (FAIL-open: C8 -> na without a timestamp)."""
+    if now is None:
+        return None
+    try:
+        from .source_families import h2h_orient as _orient
+    except Exception:
+        return None
+    try:
+        fam = P.get("families") or {}
+        window = float(fam.get("h2h_max_years", 6)) * 365 * 86400
+    except (TypeError, ValueError, AttributeError):
+        window = 6 * 365 * 86400
+    try:
+        ts = now.timestamp()
+    except Exception:
+        return None
+    out = []
+    try:
+        matches = ((ev.get("stats") or {}).get("h2h") or {}).get("matches") or []
+    except AttributeError:
+        matches = []
+    for m in matches:
+        try:
+            uts = num((m or {}).get("uts"))
+            hg = num((m or {}).get("home_goals"))
+            ag = num((m or {}).get("away_goals"))
+        except Exception:
+            continue
+        if uts is None or hg is None or ag is None or ts - uts > window:
+            continue
+        try:
+            if _orient(m.get("home_team"), m.get("away_team"), ev.get("home"), ev.get("away")) == 0:
+                continue
+        except Exception:
+            continue
+        out.append((uts, hg, ag))
+    out.sort(key=lambda t: -t[0])
+    return out
+
+
+def _dc12_expected_c6(ev: dict) -> str:
+    """C6: pooled recent goals avg >= recent_goals_min (2.5, boundary passes).
+    Needs >=rmin ROWS/side; pools valid scores; na when rows short or no valid."""
+    D = P.get("dc12") or {}
+    try:
+        rmin = int((P.get("minimums") or {}).get("recent_records_min", 4))
+    except (TypeError, ValueError, AttributeError):
+        rmin = 4
+    try:
+        lo = float(D.get("recent_goals_min", 2.5))
+    except (TypeError, ValueError):
+        lo = 2.5
+    raw = _dc12_raw_rows(ev)
+    if len(raw.get("home") or []) < rmin or len(raw.get("away") or []) < rmin:
+        return "na"
+    valid = []
+    for side in ("home", "away"):
+        for m in raw.get(side) or []:
+            try:
+                a, b = num((m or {}).get("gf")), num((m or {}).get("ga"))
+            except Exception:
+                a, b = None, None
+            if a is not None and b is not None:
+                valid.append((a, b))
+    if not valid:
+        return "na"
+    return "pass" if sum(a + b for a, b in valid) / len(valid) >= lo else "fail"
+
+
+def _dc12_expected_c7(ev: dict) -> str:
+    """C7: each side scored>=3/5 and conceded>=3/5. Rows present but scoreless count as
+    not scored (evaluable fail); na only when rows short."""
+    D = P.get("dc12") or {}
+    try:
+        rmin = int((P.get("minimums") or {}).get("recent_records_min", 4))
+    except (TypeError, ValueError, AttributeError):
+        rmin = 4
+    try:
+        s_min = int(D.get("recent_scored_min", D.get("scored_min", 3)))
+    except (TypeError, ValueError):
+        s_min = 3
+    try:
+        c_min = int(D.get("recent_conceded_min", D.get("conceded_min", 3)))
+    except (TypeError, ValueError):
+        c_min = 3
+    raw = _dc12_raw_rows(ev)
+    if len(raw.get("home") or []) < rmin or len(raw.get("away") or []) < rmin:
+        return "na"
+    for side in ("home", "away"):
+        scored = conceded = 0
+        for m in raw.get(side) or []:
+            try:
+                a, b = num((m or {}).get("gf")), num((m or {}).get("ga"))
+            except Exception:
+                a, b = None, None
+            if a is not None and a > 0:
+                scored += 1
+            if b is not None and b > 0:
+                conceded += 1
+        if scored < s_min or conceded < c_min:
+            return "fail"
+    return "pass"
+
+
+def _dc12_expected_c8(ev: dict, now) -> str:
+    """C8: combined recent draws<=combined_draws_max (2) AND H2H last5==0, each half
+    independently evaluable (recent needs rows, H2H needs h2h_min_meetings=3, same
+    gate as C3, with the draw count over the last h2h_last_n=5). na only
+    when NEITHER half evaluable; else fail if any evaluable half fails."""
+    D = P.get("dc12") or {}
+    FAM = P.get("families") or {}
+    try:
+        rmin = int((P.get("minimums") or {}).get("recent_records_min", 4))
+    except (TypeError, ValueError, AttributeError):
+        rmin = 4
+    try:
+        last_n = int(D.get("h2h_last_n", 5))
+    except (TypeError, ValueError):
+        last_n = 5
+    try:
+        min_meet = int(D.get("h2h_min_meetings", FAM.get("h2h_min_meetings", 3)))
+    except (TypeError, ValueError, AttributeError):
+        min_meet = 3
+    try:
+        cmax = int(D.get("combined_draws_max", 1))
+    except (TypeError, ValueError):
+        cmax = 1
+    raw = _dc12_raw_rows(ev)
+    rec_ok = len(raw.get("home") or []) >= rmin and len(raw.get("away") or []) >= rmin
+    meet = _dc12_h2h_meetings(ev, now)
+    h2h_ok = meet is not None and len(meet) >= min_meet
+    if not rec_ok and not h2h_ok:
+        return "na"
+    if rec_ok:
+        combined = 0
+        for side in ("home", "away"):
+            for m in raw.get(side) or []:
+                try:
+                    a, b = num((m or {}).get("gf")), num((m or {}).get("ga"))
+                except Exception:
+                    a, b = None, None
+                if a is not None and b is not None and a == b:
+                    combined += 1
+        if combined > cmax:
+            return "fail"
+    if h2h_ok:
+        if sum(1 for _, hg, ag in meet[:last_n] if hg == ag) != 0:
+            return "fail"
+    return "pass"
+
+
+def _dc12_expected_c9(ev: dict, devig: str) -> str:
+    """C9: Shin fair draw <= draw_fair_max (0.28) AND max(home,away fair) <= fav_fair_max (0.62).
+    FAIL-open -> na when no 1X2 book."""
+    D = P.get("dc12") or {}
+    try:
+        dmax = float(D.get("draw_fair_max", 0.28))
+    except (TypeError, ValueError):
+        dmax = 0.28
+    try:
+        fmax = float(D.get("fav_fair_max", 0.62))
+    except (TypeError, ValueError):
+        fmax = 0.62
+    try:
+        x = MS.market_book(ev).get(("1X2", "")) or {}
+        if not all(x.get(k) for k in ("Home", "Draw", "Away")):
+            return "na"
+        o = [x["Home"], x["Draw"], x["Away"]]
+        f = _shin_book(o) if devig == "shin" else [(1 / v) / sum(1 / w for w in o) for v in o]
+        return "pass" if (f[1] <= dmax and max(f[0], f[2]) <= fmax) else "fail"
+    except Exception:
+        return "na"
+
+
+def _dc12_expected_all(ev: dict, now, devig: str) -> dict:
+    """Re-derived C6..C9 for the audit (own readers, FAIL-open)."""
+    return {"C6": _dc12_expected_c6(ev), "C7": _dc12_expected_c7(ev),
+            "C8": _dc12_expected_c8(ev, now), "C9": _dc12_expected_c9(ev, devig)}
+
+
+def _parse_now(v) -> Any:
+    """Result NOW -> aware datetime or None (FAIL-open: no timestamp -> C8 na)."""
+    if not v:
+        return None
+    try:
+        from datetime import datetime, timezone
+        s = str(v).replace("Z", "+00:00")
+        d = datetime.fromisoformat(s)
+        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+    except Exception:
+        return None
 
 
 def _bound_price(ev: dict, pk: dict, row: dict) -> float | None:
@@ -164,18 +414,55 @@ def _bound_price(ev: dict, pk: dict, row: dict) -> float | None:
     return (MS.market_book(ev).get((b["market_name"], str(b["specifier"] or ""))) or {}).get(b["selection_desc"])
 
 
+def _ah_sign_fails(pk: dict, row: dict) -> bool:
+    """WP1 AH tripwire (§4.8 AH rungs, spec §5.4): an AH pick must be booked as the
+    ``Handicap`` outcome at the same home-handicap ladder key and on the rung side.
+
+    ``row["src"]`` is ``("ahLadder", key, side, partnerside)`` with ladder keys in HOME
+    handicap units, so ``hcp=<key>`` and the Away side's own handicap is ``-key``.
+    Non-AH picks never fail here."""
+    if not pk.get("market_id", "").startswith("ah_"):
+        return False
+    name, key, side = row["src"][0], row["src"][1], row["src"][2]
+    if name != "ahLadder":
+        return True
+    ba = pk.get("book_as") if isinstance(pk.get("book_as"), dict) else {}
+    if ba.get("market_name") not in ("Handicap", "Asian Handicap"):
+        return True
+    spec = str(ba.get("specifier") or "")
+    hcp = num(spec.split("=", 1)[1]) if "=" in spec else num(spec)
+    try:
+        key_f = float(key)
+    except (TypeError, ValueError):
+        return True
+    if hcp is None or abs(hcp - key_f) > TOL:
+        return True
+    if str(ba.get("selection_desc") or "") != MS.hcp_label(side, key_f if side == "home" else -key_f):
+        return True
+    return False
+
+
 def check_pick(pk: dict, ev: dict | None, rows: dict[str, dict], devig: str = "proportional",
-               benter: dict | None = None) -> list[str]:
+               benter: dict | None = None, ban_draws: bool = True, now: Any = None) -> list[str]:
     """Names of the failed checks for one pick (empty list = clean). ONE_PER_FIXTURE is cross-pick.
 
     ``devig`` is the profile's de-vig (``shin`` normative); ``benter`` the slate's
-    ``{alpha, beta}`` when the §16.6 EV gate is in force (None = reference)."""
+    ``{alpha, beta}`` when the §16.6 EV gate is in force (None = reference).
+    ``ban_draws`` is the WP1 §8.1 draw ban (``x12_d`` / ``sh_d`` never ship as single
+    picks); ``audit_method`` sets it from the profile (off for reference, whose frozen
+    2026-10-09 behaviour ships draws). ``now`` is the slate timestamp for the DC12 C8
+    H2H window (None -> H2H half missing; recent alone decides, na only when both missing)."""
     if ev is None or pk["market_id"] not in rows:
         return ["ODDS"]                                   # cannot trace the pick to the sidecar
     row, fails = rows[pk["market_id"]], []
     bound = _bound_price(ev, pk, row)
     if bound is None or abs(bound - pk["odds"]) > TOL or abs(pk["book_as"]["odds"] - pk["odds"]) > TOL:
         fails.append("ODDS")
+    if _ah_sign_fails(pk, row):                           # WP1 AH tripwire: rung key + side re-checked
+        fails.append("AH_SIGN")
+    if ban_draws and (pk["market_id"] in BANNED_SINGLE_IDS
+                      or (pk.get("cat") == "1X2" and pk.get("side") == "Draw")):
+        fails.append("BANNED")                            # WP1 §8.1: draws never ship as single picks
     fair = _fair_from_feed(ev, row, pk["fair_method"], devig)
     prop_method = "sum2" if pk["fair_method"] == "dc_from_1x2" else pk["fair_method"]
     prop = _fair_from_feed(ev, row, prop_method, "proportional") if pk.get("fair_prop") is not None else None
@@ -225,7 +512,24 @@ def check_pick(pk: dict, ev: dict | None, rows: dict[str, dict], devig: str = "p
                 or abs(evg - pk["ev_gate"]) > TOL
                 or (pk.get("ev_gate_applies", True) and evg < _G["ev_min"])):   # §19.3 gate off for picks
             fails.append("EV")
-    if any(c.search(pk["cat"] or "") and s.search(pk["side"] or "") for c, s in _RESTRICTED):
+    if pk.get("dc12_screen") is not None and ev is not None:   # DC12 C6..C9 re-derivation
+        try:
+            scr = pk["dc12_screen"] if isinstance(pk["dc12_screen"], dict) else {}
+            stated = scr.get("checks") if isinstance(scr.get("checks"), dict) else {}
+            exp = _dc12_expected_all(ev, now, devig)
+            for k in ("C6", "C7", "C8", "C9"):
+                # FAIL-open: 'na' expected never fails; only a concrete pass/fail mismatch stamps.
+                if exp.get(k) == "na" or stated.get(k) == exp.get(k):
+                    continue
+                # A stated 'na' where the sidecar is evaluable is also a mismatch (data was there).
+                fails.append(f"DC12_{k}")
+        except Exception:
+            pass
+    if (pk.get("side") or "") not in ("Under 3.5", "Under 4.5") and any(
+            c.search(pk["cat"] or "") and s.search(pk["side"] or "") for c, s in _RESTRICTED):
+        # WP1 §8.1: an Under 3.5 / Under 4.5 side is shippable wherever offered (§4.8 rows
+        # 34–35), even though the params Under pattern still matches "Under 3.5". (Independent
+        # re-derivation per D20: this mirrors the verifier's WP1_SHIPPABLE_UNDER_SIDES.)
         fails.append("RESTRICTED")
     return fails
 
@@ -273,7 +577,9 @@ def _leg_market_id(leg: dict, rec: dict) -> str | None:
 def _trim_slips(result: dict, by_id: dict, profile: str = "normative", ev_by_id: dict | None = None) -> list[dict]:
     """CAP: drop tail legs beyond a slip's leg limit or the per-cap-type limit (FULL has no leg limit).
     §17.3 (normative): GOALS / GOALRICH at ``slips.goals/goalrich.max_legs``; goal markets are exempt
-    from the per-type cap when ``caps.goal_markets_uncapped``."""
+    from the per-type cap when ``caps.goal_markets_uncapped``. WP1 §18.6: a BHU15_NO slip
+    holds at most ``slips.bhu15_no.max_legs`` (39); the eleven-slip path counts BHU legs
+    toward the per-type cap via the engine's ``type_cap_exempt``."""
     from .directive_select import is_goal_market   # noqa: PLC0415 - avoid an import cycle at load
     from . import directive_slips as DS             # noqa: PLC0415
     if set(result["slips"]) == set(DS.KINDS):       # §18: eleven slips, 39 legs each, §18.1 exemptions
@@ -283,7 +589,10 @@ def _trim_slips(result: dict, by_id: dict, profile: str = "normative", ev_by_id:
     limits = {"BANKERS": P["slips"]["bankers"]["max_legs"],
               "GOALS": P["slips"]["goals"]["max_legs"] if s17 else _CAPS["max_picks"],
               "GOALRICH": P["slips"]["goalrich"]["max_legs"] if s17 else _CAPS["max_picks"],
-              "ACCA39": _CAPS["max_picks"], "FULL": None}
+              "ACCA39": _CAPS["max_picks"], "FULL": None,
+              # WP1 §18.6: the BHU15_NO slip holds at most its own max_legs (39).
+              "BHU15_NO": min((P["slips"].get("bhu15_no") or {}).get("max_legs", _CAPS["max_picks"]),
+                              _CAPS["max_picks"])}
     out = []
     for name, legs in result["slips"].items():
         kept, n_type = [], {}
@@ -382,6 +691,7 @@ def audit_method(result: dict, events: list[dict], profile: str = "normative") -
     devig = (result.get("method") or {}).get("devig") or ("proportional" if profile == "reference"
                                                            else P["devig"]["method"])
     benter = result.get("benter")
+    now = _parse_now(result.get("NOW") or result.get("now"))
     rows_by_ev: dict[str, dict[str, dict]] = {}
     cen, failed, seen, checked = result["census"], [], set(), 0
     for rec in result["records"]:
@@ -392,7 +702,8 @@ def audit_method(result: dict, events: list[dict], profile: str = "normative") -
         ev = ev_by_id.get(rec["eventId"])
         if ev is not None and rec["eventId"] not in rows_by_ev:
             rows_by_ev[rec["eventId"]] = {r["id"]: r for r in MS.universe(ev, reference=profile == "reference")}
-        fails = check_pick(pk, ev, rows_by_ev.get(rec["eventId"], {}), devig, benter)
+        fails = check_pick(pk, ev, rows_by_ev.get(rec["eventId"], {}), devig, benter,
+                           ban_draws=profile != "reference", now=now)
         if rec["eventId"] in seen or pk.get("eventId", rec["eventId"]) != rec["eventId"]:
             fails.append("ONE_PER_FIXTURE")
         seen.add(rec["eventId"])

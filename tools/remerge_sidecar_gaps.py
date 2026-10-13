@@ -15,9 +15,10 @@ one); mtime AND size are re-checked immediately before the replace and, if the
 sidecar changed on disk while we worked (a scrape), nothing is written.
 
 A side the AI-Mode store marks `unknown` (home_status/away_status) is written as a
-null side (`"away": null`), never `{"count": 0}`: scrape_fixtures' loader drops the
-status and coerces a null count to 0, so without this "the answer did not say"
-would read as "no injuries" downstream.
+null side (`"away": null`), never `{"count": 0}`: scrape_fixtures' loader now
+preserves the unknown side as null itself, and the re-marking below stays as a
+redundant guard — either way "the answer did not say" never reads as
+"no injuries" downstream.
 
 CLI: python tools/remerge_sidecar_gaps.py [--sidecar PATH]   (exit 0 always except
 unreadable args; a missing sidecar is a named no-op, never a crash)

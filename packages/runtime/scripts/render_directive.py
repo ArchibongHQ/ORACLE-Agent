@@ -31,7 +31,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 #: Stamped into the page and the QC file for every directive board.
-RENDERER_VERSION = "directive-3"
+RENDERER_VERSION = "directive-4"
 
 SLIP_ORDER = ("BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL")
 #: [§17.3] Reported but not booked unless ORACLE_BOOK_LONG_SHOTS is on.
@@ -45,7 +45,8 @@ SLIP_LABELS = {
     "ACCA39": "39-acca",
     "FULL": "Full board",
 }
-#: [§18, METHOD_VERSION 2026-10-12.2] The daily slips (the eleven plus CORNERS), in delivery order. A
+#: [§18, METHOD_VERSION 2026-10-12.2] The daily slips (the eleven plus CORNERS and
+#: [WP1] BHU15_NO), in delivery order. A
 #: method file is read as an eleven-slip file when it holds any of these keys; a file from before
 #: CORNERS has no such key and shows that slip empty. The older five (above) stay for the reference
 #: profile.
@@ -62,6 +63,7 @@ SLIP_ORDER_ELEVEN = (
     "GOALS_FAV",
     "DC12",
     "CORNERS",
+    "BHU15_NO",
 )
 SLIP_LABELS_ELEVEN = {
     "ELITE": "Elite Gate",
@@ -76,6 +78,7 @@ SLIP_LABELS_ELEVEN = {
     "GOALS_FAV": "Goals favourites, odds under 1.20",
     "DC12": "Double Chance Home or Away",
     "CORNERS": "Corners Only",
+    "BHU15_NO": "Both Halves Under 1.5 No",
 }
 #: Slips that may hold a leg below the usual odds floor (§18.1: `slips.low_odds_floor`).
 LOW_FLOOR_SLIPS = ("OVER15", "GOALS_FAV")
@@ -114,10 +117,12 @@ def _rule_values(P: dict) -> dict:
 
 
 def slip_notes_eleven(P: dict) -> dict:
-    """Plain words for each of the eleven slips (§18.2). Numbers come from the params file."""
+    """Plain words for each of the slips (§18.2 plus CORNERS and BHU15_NO). Numbers come from the params file."""
     sl = _pget(P, "slips", {})
     gate = f"{_pget(P, 'slips.gate_g_min', 0.03) * 100:.0f}"
     elite = sl.get("elite", {}) if isinstance(sl, dict) else {}
+    bhu = sl.get("bhu15_no", {}) if isinstance(sl, dict) else {}
+    bhu_gate = f"{bhu.get('g_min', _pget(P, 'slips.gate_g_min', 0.03)) * 100:.0f}"
     return {
         "ELITE": (
             f"Every group of sources gives a green flag and no group is against. The probability is {elite.get('p_vote_min', 0.7) * 100:.0f}% or more, "
@@ -134,6 +139,10 @@ def slip_notes_eleven(P: dict) -> dict:
         "GOALS_FAV": "These are low odds on goals in matches where the favourite scores many goals. The odds are less than 1.20 and the edge is 0 or more.",
         "DC12": "These are Double Chance Home or Away selections that pass the draw-risk screen. The match with the smallest chance of a draw comes first.",
         "CORNERS": f"These are Over corner markets for the home team, the away team or both teams. Each match has the corner market that has the most green flags. The edge is {gate} points or more.",
+        "BHU15_NO": (
+            "These are Both Halves Under 1.5 - No selections. The selection wins when each half has 1 goal or more. "
+            f"The edge is {bhu_gate} points or more."
+        ),
     }
 
 
@@ -212,6 +221,7 @@ def glossary(P: dict, eleven: bool = False) -> tuple:
     out.insert(next(i for i, r in enumerate(out) if r[0] == "[[STRONG]]") + 1, sup)
     elite = _pget(P, "slips.elite", {}) or {}
     dc = _pget(P, "dc12", {}) or {}
+    bank_lo, bank_hi, bank_p = _banker_window(P)
     extra = (
         (
             "Elite Gate",
@@ -225,13 +235,21 @@ def glossary(P: dict, eleven: bool = False) -> tuple:
         ),
         (
             "Draw-risk screen",
-            "The draw-risk screen has 5 checks for a Double Chance Home or Away selection. "
+            "The draw-risk screen has 9 checks for a Double Chance Home or Away selection. "
             f"C1 needs draw odds of {dc.get('draw_odds_min', 3.6):.2f} or more. "
             f"C2 needs more than {dc.get('total_lambda_min', 2.5)} goals in the match. "
             f"C3 and C4 need {dc.get('h2h_draws_max', 1)} draw or fewer in the last {dc.get('h2h_last_n', 5)} meetings "
             f"and in the last 5 matches of each team. "
             f"C5 needs 1 team with a fair probability of {dc.get('favourite_fair_min', 0.5) * 100:.0f}% or more. "
-            f"The screen passes when no check fails and {dc.get('min_evaluable', 3)} checks or more have data.",
+            f"The screen passes when no check fails and {dc.get('min_evaluable', 3)} checks or more have data."
+            "\n\n"
+            f"C6 needs {dc.get('recent_goals_min', 2.5)} goals or more across recent matches of both teams. "
+            # C7 is not parameterised in method_params.json: 3 of the last 5 mirrors the engine.
+            "C7 needs each team to score in 3 or more of its last 5 matches and to concede in 3 or more. "
+            f"C8 needs {dc.get('combined_draws_max', 2)} draws or fewer in the last 5 matches of both teams "
+            "and no draw in the last 5 meetings. "
+            f"C9 needs a fair draw chance of {dc.get('draw_fair_max', 0.28) * 100:.0f}% or less "
+            f"and each team with a fair chance of {dc.get('fav_fair_max', 0.62) * 100:.0f}% or less.",
         ),
         (
             "Strength-gap factor",
@@ -239,9 +257,19 @@ def glossary(P: dict, eleven: bool = False) -> tuple:
             "The total number of goals does not change. It corrects a model that makes the 2 teams look too equal.",
         ),
         (
+            "[[Banker selection]]",
+            "A banker selection is a selection with our probability of "
+            f"{bank_p * 100:.0f}% or more and odds of {bank_lo:g} or more "
+            f"and {bank_hi:g} or less.",
+        ),
+        (
             "[[Identity votes]]",
             "With [[identity votes]], the [[vote]] probability is the probability of our model with no pull toward 50%. "
             "The pull returns for a kind of market only after enough settled results prove it.",
+        ),
+        (
+            "[[Both Halves Under 1.5 No]]",
+            "This market wins when each half has 1 goal or more. It has its own slip.",
         ),
     )
     out.extend(extra)
@@ -488,6 +516,8 @@ def slip_key(text) -> str | None:
         ("doublechance", "DC12"),
         ("dc12", "DC12"),
         ("corner", "CORNERS"),
+        ("bhu15", "BHU15_NO"),
+        ("bothhalves", "BHU15_NO"),
     ):
         if needle in t:
             return key
@@ -1184,6 +1214,88 @@ def plain_type(type_key) -> str:
     return str(type_key or "").replace("Over/Under ", "").strip() or "—"
 
 
+#: [WP1] Banker badge: the single-pick banker gate, read off the params the way
+#: the engine reads it (`gates.banker_odds_min/max`, `gates.banker_p_min`, with
+#: the goal-rich low-odds exception at `gates.goalrich_low_floor` for the named
+#: low goal markets). A pick already passed the edge/veto/flags gates, so the
+#: badge checks the probability and the odds band only.
+BANKER_LOW_IDS = ("ou_o15", "tth_o05", "tta_o05", "ou_o05", "fh_o05")
+
+
+def _banker_window(P: dict) -> tuple:
+    g = _pget(P, "gates", {}) or {}
+    return (
+        g.get("banker_odds_min", 1.25),
+        g.get("banker_odds_max", 1.65),
+        g.get("banker_p_min", 0.80),
+    )
+
+
+def _banker_low_floor(P: dict) -> float:
+    g = _pget(P, "gates", {}) or {}
+    return g.get("goalrich_low_floor", g.get("odds_min_goalrich_over", 1.15))
+
+
+def _banker_odds_ok(p: dict, rec: dict, P: dict) -> bool:
+    lo, hi, _ = _banker_window(P)
+    o = p.get("odds")
+    if not _is_num(o):
+        return False
+    if lo <= o <= hi:
+        return True
+    gr = bool((rec.get("labels") or {}).get("goal_rich"))
+    return bool(gr and p.get("market_id") in BANKER_LOW_IDS and _banker_low_floor(P) <= o < lo)
+
+
+def banker_chip(p: dict, rec: dict, P: dict) -> str:
+    """A `banker` chip for a pick inside the banker band, else ""."""
+    _, _, p_min = _banker_window(P)
+    pv = p.get("p_vote") if _is_num(p.get("p_vote")) else p.get("p")
+    if _is_num(pv) and pv >= p_min and _banker_odds_ok(p, rec, P):
+        return _chip("banker", "good", data=True)
+    return ""
+
+
+#: [WP1] Short display labels for markets the engine scores from WP1 on. Anything
+#: not named here renders as its own type key, so a new market is never blank.
+MARKET_LABELS = {
+    "1st Half - Over/Under Over 0.5": "FH Over 0.5",
+    "Over/Under Under 3.5": "Under 3.5",
+    "Over/Under Under 4.5": "Under 4.5",
+}
+#: Goal Bounds alternative bands (mirror the `gb` column of market_scorer): the
+#: report shows the band, not the raw feed selection.
+GB_ALT_LABELS = {
+    "2-5+": "GB 2-5+",
+    "3-5+": "GB 3-5+",
+    "1-5+": "GB 1-5+",
+    "1-3+": "GB 1-3+",
+    "2-3+": "GB 2-3+",
+    "3+": "GB 3+",
+    "0-1": "GB 0-1",
+    "0-2": "GB 0-2",
+    "0": "GB 0",
+}
+
+
+def market_label(type_key) -> str:
+    """Short display label for a selection's type key (new markets first)."""
+    t = str(type_key or "")
+    if t in MARKET_LABELS:
+        return MARKET_LABELS[t]
+    m = re.match(r"^1st Half - Over/Under Over ([\d.]+)$", t)
+    if m:
+        return f"FH Over {m.group(1)}"
+    m = re.match(r"^Over/Under (Under (?:3\.5|4\.5))$", t)
+    if m:
+        return m.group(1)
+    m = re.match(r"^Goal Bounds( - (Home|Away))? (.+)$", t)
+    if m and m.group(3) in GB_ALT_LABELS:
+        who = f" {m.group(2)}" if m.group(2) else ""
+        return f"GB{who} {m.group(3)}"
+    return t
+
+
 def why_plain(code: str, P: dict) -> str:
     edge_min = _pget(P, "gates.edge_min", 0.03) * 100
     veto = _pget(P, "gates.veto_abs_gap", 0.15) * 100
@@ -1203,6 +1315,16 @@ def why_plain(code: str, P: dict) -> str:
         return f"gap to the market is over {veto:.0f} points"
     if code.startswith("P("):
         return f"our chance is under {p_min:.0f}%"
+    if code == "BANKER_ODDS":
+        lo = _pget(P, "gates.banker_odds_min", 1.25)
+        hi = _pget(P, "gates.banker_odds_max", 1.65)
+        return f"odds are outside {lo:g} to {hi:g}"
+    if code == "BANKER_P":
+        return f"our chance is under {_pget(P, 'gates.banker_p_min', 0.8) * 100:.0f}%"
+    if code == "BANKER_EDGE":
+        return f"edge is under {edge_min:.0f} points"
+    if code == "AH_UNDERDOG_VETO":
+        return "the Asian Handicap underdog line failed the safety check"
     return code
 
 
@@ -1282,6 +1404,7 @@ details.pick-card[open]>summary:before{content:"\\25BE"}
 dl.gloss{display:grid;grid-template-columns:minmax(120px,220px) 1fr;gap:4px 14px;margin:0}
 dl.gloss dt{font-weight:600}
 dl.gloss dd{margin:0}
+dl.gloss dd+dd{grid-column:2}
 footer{color:var(--mut);font-size:.8rem;margin:18px 0}
 [hidden]{display:none!important}
 @media (max-width:640px){
@@ -1296,6 +1419,7 @@ footer{color:var(--mut);font-size:.8rem;margin:18px 0}
  table.stack td:first-child{display:block;text-align:left}
  table.stack td:first-child:before{content:none}
  dl.gloss{grid-template-columns:1fr}
+ dl.gloss dd+dd{grid-column:1}
  table.facts,table.facts tbody,table.facts tr,table.facts th,table.facts td{display:block;width:100%}
  table.facts th{background:none;border:0;padding-bottom:0;color:var(--mut);white-space:normal}
  .chip{white-space:normal}
@@ -1528,11 +1652,15 @@ _DC12_CHECKS = (
     ("C3", "few draws in past meetings"),
     ("C4", "few draws in recent matches"),
     ("C5", "1 team is a clear favourite"),
+    ("C6", "many goals in recent matches"),
+    ("C7", "both teams score and concede regularly"),
+    ("C8", "no draws lately and none in past meetings"),
+    ("C9", "competitive odds for the draw"),
 )
 
 
 def _dc12_chips(c: dict) -> str:
-    """The draw-risk screen of a Double Chance Home or Away leg: C1 to C5, each pass, fail or na."""
+    """The draw-risk screen of a Double Chance Home or Away leg: C1 to C9, each pass, fail or na."""
     scr = c.get("dc12_screen") if isinstance(c, dict) else None
     if not isinstance(scr, dict):
         return "—"
@@ -1575,7 +1703,7 @@ def render_slip_legs(m: dict) -> str:
             rows.append(
                 f'<tr><td class="n" data-label="#">{i}</td>'
                 f'<td data-label="Match">{match}<div class="mut cell">{sub}</div></td>'
-                f'<td data-label="Selection">{esc(leg.get("type_key"))}</td>'
+                f'<td data-label="Selection">{esc(market_label(leg.get("type_key")))}</td>'
                 f'<td class="n" data-label="Odds">{num(odds)}</td>'
                 f'<td class="n" data-label="Market chance">{pct(fair)}</td>'
                 f'<td class="n" data-label="Our chance">{pct(val)}</td>'
@@ -1594,7 +1722,7 @@ def render_slip_legs(m: dict) -> str:
         extra = ""
         if dc:
             extra = (
-                "<p>Each leg has a draw-risk screen of 5 checks. Pass means the check is good. "
+                "<p>Each leg has a draw-risk screen of 9 checks. Pass means the check is good. "
                 "Fail means a risk of a draw. Na means the data is not there.</p>"
                 '<div class="tblwrap"><table><thead><tr><th>Check</th><th>What it tests</th></tr></thead><tbody>'
                 + "".join(f"<tr><td>{esc(ck)}</td><td>{esc(txt)}</td></tr>" for ck, txt in _DC12_CHECKS)
@@ -1792,7 +1920,7 @@ def render_stakes(m: dict) -> str:
             + "</tbody></table></div>"
         )
     else:
-        table = "<p>No single qualifies for a stake today.</p>"
+        table = "<p>No selection qualifies for a stake today.</p>"
     cap = ""
     if t.get("n_skipped_daily_cap"):
         extra = (
@@ -1871,7 +1999,10 @@ def render_summary(m: dict) -> str:
         pos = (p.get("rank") or {}).get("position")
         g, _o, a, _by = flag_counts(p)
         slips = _slips_of(r)
-        market = esc(p.get("type_key"))
+        market = esc(market_label(p.get("type_key")))
+        bank = banker_chip(p, r, m["P"])
+        if bank:
+            market += " " + bank
         if p.get("pivot"):
             market += " " + _chip("pivot", "warn", data=True)
         rows.append(
@@ -2257,6 +2388,44 @@ def _group_rows(rec: dict, P: dict) -> str:
     )
 
 
+def _dc12_card_numbers(scr: dict) -> str:
+    """The numbers behind the draw-risk screen (§18.5): the C3/C4/C6/C7/C8
+    counts the engine wrote (`recent_goals_combined`, `recent_draws`,
+    `h2h_draws` — shown only when the engine wrote at least one of them;
+    anything missing shows as —) and the screen's market/model values it
+    always writes (`draw_odds` for C1, `lambda_total` and `fair_over25` for
+    C2, `fair_draw` for C9)."""
+    rd = scr.get("recent_draws")
+    if isinstance(rd, (list, tuple)) and len(rd) == 2:
+        recent_txt = f"{esc(rd[0])} home / {esc(rd[1])} away"
+    else:
+        recent_txt = "—"
+    counts = (
+        '<div class="tblwrap"><table><thead><tr><th>Screen count</th><th class="n">Value</th></tr></thead><tbody>'
+        f'<tr><td>Combined recent goals</td><td class="n">{num(scr.get("recent_goals_combined"))}</td></tr>'
+        f"<tr><td>Recent draws</td><td>{recent_txt}</td></tr>"
+        f'<tr><td>Draws in past meetings</td><td class="n">{num(scr.get("h2h_draws"), 0)}</td></tr>'
+        + "</tbody></table></div>"
+    )
+    vals = (
+        ("Draw odds", num(scr.get("draw_odds"))),
+        ("Expected total goals", num(scr.get("lambda_total"))),
+        ("Fair Over 2.5", pct(scr.get("fair_over25"))),
+        ("Fair draw", pct(scr.get("fair_draw"))),
+    )
+    shown = [(label, txt) for label, txt in vals if txt != "—"]
+    values = (
+        '<div class="tblwrap"><table><thead><tr><th>Screen value</th><th class="n">Value</th></tr></thead><tbody>'
+        + "".join(f"<tr><td>{label}</td><td class=\"n\">{txt}</td></tr>" for label, txt in shown)
+        + "</tbody></table></div>"
+        if shown
+        else ""
+    )
+    if not any(k in scr for k in ("recent_goals_combined", "recent_draws", "h2h_draws")):
+        return values
+    return counts + values
+
+
 def _dc12_card_rows(p: dict) -> str:
     """The draw-risk screen of a Double Chance Home or Away selection (§18.5), when the engine wrote it."""
     scr = p.get("dc12_screen")
@@ -2272,6 +2441,37 @@ def _dc12_card_rows(p: dict) -> str:
         '<div class="tblwrap"><table><thead><tr><th>Check</th><th>What it tests</th><th>Result</th></tr></thead><tbody>'
         + rows
         + "</tbody></table></div>"
+        + _dc12_card_numbers(scr)
+    )
+
+
+def _ah_proof_block(rec: dict) -> str:
+    """[WP1] The Asian Handicap price check of a fixture (§5.4 `ah_sign_proof` as the
+    engine wrote it): label identity (`label_ok`) and monotone ordering of the
+    lines (`monotone_ok`). Shown when the check
+    fails, or when the pick itself is an Asian Handicap line — a blocked AH line
+    never reaches a slip, so the reason must be readable here."""
+    proof = rec.get("ah_sign_proof")
+    if not isinstance(proof, dict):
+        return ""
+    p = rec.get("pick") or {}
+    is_ah = p.get("cat") == "Asian Handicap" or str(p.get("market_id") or "").startswith("ah_")
+    label_ok, mono = proof.get("label_ok"), proof.get("monotone_ok")
+    if label_ok and mono and not is_ah:
+        return ""
+    rows = "".join(
+        f"<tr><td>{esc(label)}</td><td>{_chip('pass' if ok else 'fail', 'good' if ok else 'bad', data=True)}</td></tr>"
+        for label, ok in (("Prices match the offered lines", label_ok), ("Lines climb one way", mono))
+    )
+    detail = proof.get("detail")
+    return (
+        "<h3>Asian Handicap price check</h3>"
+        "<p>The engine checked the bookmaker prices of the Asian Handicap line against the offered lines. "
+        "A failed check blocks every Asian Handicap line of the match.</p>"
+        '<div class="tblwrap"><table><thead><tr><th>Check</th><th>Result</th></tr></thead><tbody>'
+        + rows
+        + "</tbody></table></div>"
+        + (f'<p class="mut cell">{esc(detail)}</p>' if detail else "")
     )
 
 
@@ -2318,8 +2518,8 @@ def render_card(m: dict, rec: dict) -> str:
     kp = "".join(_kpi(val, lbl) for val, lbl in kp_items)
     summary = (
         f'<summary><b>#{esc(pos)}</b> {_fx(rec)} {_tier_chip(p.get("tier"))}'
-        f'<span class="cell">{esc(p.get("type_key"))} @ {num(p.get("odds"))}</span>'
-        f'{_chip(_flag_text(p), "good" if not flag_counts(p)[1] else "bad", data=True)}{_neg_badge(p)}{vchip}</summary>'
+        f'<span class="cell">{esc(market_label(p.get("type_key")))} @ {num(p.get("odds"))}</span>'
+        f'{_chip(_flag_text(p), "good" if not flag_counts(p)[1] else "bad", data=True)}{banker_chip(p, rec, P)}{_neg_badge(p)}{vchip}</summary>'
     )
     facts = _facts(
         [
@@ -2354,6 +2554,7 @@ def render_card(m: dict, rec: dict) -> str:
         + "</tbody></table></div>"
         + _group_rows(rec, P)
         + _dc12_card_rows(p)
+        + _ah_proof_block(rec)
         + "<h3>Rules</h3>"
         '<div class="tblwrap"><table><thead><tr><th>Rule</th><th>Needed</th><th class="n">Value</th><th>Result</th></tr></thead><tbody>'
         + _gate_rows(rec, P)
@@ -2826,9 +3027,17 @@ def render_verifier(m: dict) -> str:
 
 
 def render_glossary(P: dict, eleven: bool = False) -> str:
+    items = []
+    for t, d in glossary(P, eleven):
+        # A definition with a blank line is one <dd> per paragraph, so a long
+        # entry (the 9-check draw-risk screen) stays within the sentence limit
+        # of each block. No explicit tags: the language gate classifies each
+        # block on its own text, as it does for every other definition.
+        dds = "".join(f"<dd>{_prose(part)}</dd>" for part in d.split("\n\n"))
+        items.append(f"<dt>{_prose(t)}</dt>{dds}")
     return (
         '<section class="panel" id="glossary"><h2>Glossary</h2><dl class="gloss">'
-        + "".join(f"<dt>{_prose(t)}</dt><dd>{_prose(d)}</dd>" for t, d in glossary(P, eleven))
+        + "".join(items)
         + "</dl></section>"
     )
 

@@ -124,6 +124,7 @@ def make_eleven(m):
         "RANDOM": lambda r, c: True,
         "GOALS_FAV": lambda r, c: False,
         "CORNERS": lambda r, c: False,
+        "BHU15_NO": lambda r, c: False,
         "DC12": lambda r, c: c.get("market_id") == "dc_12" and (c.get("dc12_screen") or {}).get("passed"),
     }
     need = {"ELITE": 0.05, "OVER15": 0.0, "RANDOM": 0.0, "GOALS_FAV": 0.0, "DC12": 0.0}
@@ -233,7 +234,7 @@ def test_slip_detection_prefers_the_eleven_keys():
 
 
 def test_corners_is_the_twelfth_slip_and_old_files_without_it_still_detect():
-    assert len(ELEVEN) == 12 and ELEVEN[-1] == "CORNERS"
+    assert len(ELEVEN) == 13 and ELEVEN[-1] == "BHU15_NO"
     assert rd.SLIP_LABELS_ELEVEN["CORNERS"] == "Corners Only"
     assert rd.slip_key("Corners Only (3)") == "CORNERS"
     old = {k: [] for k in ELEVEN if k != "CORNERS"}
@@ -251,7 +252,7 @@ def test_slip_key_reads_every_name_of_the_eleven():
 def test_eleven_report_passes_qc_and_has_one_code_row_per_slip(board):
     assert board["qc"]["qcPass"] is True, board["qc"]["assertions"]
     html = board["html"]
-    assert len(re.findall(r"<tr data-slip=", html)) == 12
+    assert len(re.findall(r"<tr data-slip=", html)) == 13
     assert [re.search(r'data-slip="(\w+)"', r).group(1) for r in re.findall(r"<tr data-slip=[^>]*>", html)] == list(ELEVEN)
     for k in ELEVEN:
         assert rd.SLIP_LABELS_ELEVEN[k] in board["text"]
@@ -260,7 +261,9 @@ def test_eleven_report_passes_qc_and_has_one_code_row_per_slip(board):
 def test_old_five_slip_wording_is_gone(board):
     text, html = board["text"], board["html"]
     assert "Shortest-priced" not in text
-    assert not re.search(r"\bBankers?\b", text)
+    # The old five-slip slip was named "Bankers" (plural); the WP1 "Banker selection"
+    # glossary term (singular) is the new banker-gate vocabulary, not the old slip.
+    assert not re.search(r"\bBankers\b", text)
     assert "39-acca" not in text and "Full board" not in text and "optional long shot" not in text.lower()
     assert 'data-slip="BANKERS"' not in html and 'data-slip="ACCA39"' not in html
     assert "Return if our chance is right" not in text
@@ -428,7 +431,7 @@ def test_real_engine_output_renders_when_it_exists(day, tmp_path):
     )
     assert res.returncode == 0, res.stdout[-2000:] + res.stderr[-2000:]
     html = out.read_text(encoding="utf-8")
-    assert len(re.findall(r"<tr data-slip=", html)) == 12
+    assert len(re.findall(r"<tr data-slip=", html)) == 13
     assert "Shortest-priced" not in _text(html)
 
 

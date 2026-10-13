@@ -401,6 +401,16 @@ AH_ABS_LINE_BY_DIGITS: dict[str, float] = {
     # quarter line). Evidence: the 2026-10-06 run shipped AH Home (+2.5)
     # and the settlement ledger could not grade it.
     "250": 2.5,
+    # [2026-10-12] Whole-line rungs "4" (4.0) / "5" (5.0), SETTLEMENT ONLY.
+    # Evidence: the live .tmp ledger shipped AH Home (4:0) (hcp=4:0, line -4.0)
+    # and ledger._ah_type refused it ("AH line -4.0 is not in the grader's
+    # AH_ABS_LINE_BY_DIGITS ladder"). Grading a whole-line outcome needs no
+    # model params (push on exact hit, else win/loss on the integer margin),
+    # so these rungs are safe to grade; the engine pivot range (+-2.5) and
+    # staking.AH_ABS_LINE_BY_DIGITS are deliberately UNCHANGED. This table is
+    # now a SUPERSET of the engine table (test_grading_ah_line's equality
+    # assertion covers the shared rungs; the 4.0/5.0 rungs are settlement-only).
+    "4": 4.0, "5": 5.0,
 }
 
 

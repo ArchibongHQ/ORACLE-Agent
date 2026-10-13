@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { LOW_FLOOR_SURVIVAL_MIN } from "./directiveGuard.js";
 import type { SlipRuleConstants } from "./slipPolicy.js";
 
 /** [Phase 6 R8] Live re-price: re-check every board row against the LIVE book
@@ -142,7 +143,7 @@ export interface RepriceDeps {
    *  directive rows only skip the EV floor (unless staked). */
   directive?: Pick<
     BookingSafetyParams,
-    "repriceMinRatio" | "oddsMin" | "bookingMinMinutes" | "liveValue"
+    "repriceMinRatio" | "oddsMin" | "bookingMinMinutes" | "liveValue" | "goalrichLowFloor"
   >;
   now?: () => Date;
 }
@@ -426,6 +427,10 @@ export interface BookingSafetyParams {
   maxSameMarketPerSlip: number;
   /** caps.max_picks — slip size limit. */
   maxPicks: number;
+  /** [WP1] gates.goalrich_low_floor — a low-floor leg (booked under
+   *  `slips.low_odds_floor` or the goal-rich Over floor) whose stale odds sit in
+   *  [`goalrichLowFloor`, `oddsMin`) survives only while live >= this. */
+  goalrichLowFloor: number;
   /** [§16.11] Live value re-check constants. Absent ⇒ the check is skipped. */
   liveValue?: LiveValueParams;
   /** [§18] Per-slip odds floors and gates of the twelve slips (absent for a
@@ -481,6 +486,13 @@ export function loadBookingSafetyParams(repoRoot: string = DEFAULT_REPO_ROOT): B
     maxRounds: need(raw.booking?.max_rounds, "booking.max_rounds"),
     maxSameMarketPerSlip: need(raw.caps?.max_same_market_per_slip, "caps.max_same_market_per_slip"),
     maxPicks: need(raw.caps?.max_picks, "caps.max_picks"),
+    // [WP1] Tolerant: a contract from before the low floor still loads (the
+    // fallback is the guard's pin, so behaviour is identical either way).
+    goalrichLowFloor:
+      typeof raw.gates?.goalrich_low_floor === "number" &&
+      Number.isFinite(raw.gates.goalrich_low_floor)
+        ? raw.gates.goalrich_low_floor
+        : LOW_FLOOR_SURVIVAL_MIN,
     liveValue: loadLiveValueParams(repoRoot, raw),
     ...(raw.slips?.eleven === true ? { slipRules: loadSlipRuleConstants(raw) } : {}),
   };
@@ -506,6 +518,9 @@ function loadSlipRuleConstants(raw: {
   const sub = (k: string): Record<string, unknown> => (sl[k] as Record<string, unknown>) ?? {};
   const g = need(sl.gate_g_min, "slips.gate_g_min");
   const cornersG = (raw.corners?.slip as Record<string, unknown> | undefined)?.g_min;
+  // [WP1] BHU15_NO: `slips.bhu15_no.g_min` when the contract names one, else the
+  // generic vote-edge gate (a contract from before the thirteenth slip still loads).
+  const bhuG = sub("bhu15_no").g_min;
   return {
     lowOddsFloor: need(sl.low_odds_floor, "slips.low_odds_floor"),
     goalrichOverFloor: need(raw.gates?.odds_min_goalrich_over, "gates.odds_min_goalrich_over"),
@@ -524,6 +539,7 @@ function loadSlipRuleConstants(raw: {
       // CORNERS: `corners.slip.g_min` when the contract names one, else the generic
       // vote-edge gate (a contract from before CORNERS still loads).
       CORNERS: typeof cornersG === "number" ? cornersG : g,
+      BHU15_NO: typeof bhuG === "number" ? bhuG : g,
     },
     longshotsOddsMin: need(sub("longshots").odds_min, "slips.longshots.odds_min"),
     goalsFavOddsMaxExclusive: need(
@@ -657,7 +673,7 @@ export interface SafetyLeg {
   /** [§18.1/§19.5] Booking odds floor of THIS leg, replacing `booking.odds_min`
    *  (1.01 on OVER15 / GOALS_FAV, 1.10 on goal-rich Over 1.5 / 0.5 legs). */
   oddsFloor?: number;
-  /** [§18.2] The floor is strict: live odds must be ABOVE `oddsFloor` (DC12 > 1.25). */
+  /** [§18.2] The floor is strict: live odds must be ABOVE `oddsFloor` (DC12 > 1.01). */
   oddsFloorExclusive?: boolean;
   /** [§18.2] Strict upper bound on the live odds (GOALS_FAV < 1.20). */
   oddsCeilExclusive?: number;
@@ -674,15 +690,37 @@ export interface SafetyLeg {
 /** [§10.7 / §18.2] The leg's live-price window: odds floor (the slip's own, else
  *  `booking.odds_min`; strict for DC12), the slip's upper bound (GOALS_FAV < 1.20;
  *  LONGSHOTS / DC12 <= gates.odds_max), and
- *  the drift rule `live >= booking.reprice_min_ratio x stale`. Null = inside. */
+ *  the drift rule `live >= booking.reprice_min_ratio x stale`. Null = inside.
+ *  [WP1] A leg with NO own floor — including every BHU15_NO leg — is held to
+ *  `booking.odds_min` (1.25). A leg booked under a sub-default floor (the 1.01
+ *  low-odds floor, the 1.10 goal-rich Over floor) whose STALE odds sit inside the
+ *  tradable band below the default floor ([`goalrichLowFloor`, 1.25)) survives
+ *  only while live >= `goalrichLowFloor` (`gates.goalrich_low_floor`, 1.15):
+ *  under it the price is outside the shippable band even when the slip's own
+ *  floor is lower. */
 export function priceWindowDrop(
   leg: Pick<
     SafetyLeg,
     "odds" | "oddsFloor" | "oddsFloorExclusive" | "oddsCeilExclusive" | "oddsCeil"
   >,
   live: number,
-  params: Pick<BookingSafetyParams, "oddsMin" | "repriceMinRatio">
+  params: Pick<BookingSafetyParams, "oddsMin" | "repriceMinRatio" | "goalrichLowFloor">
 ): { reason: "ODDS_BELOW_MIN" | "ODDS_ABOVE_MAX" | "ODDS_DRIFT"; detail: string } | null {
+  const survivalMin = params.goalrichLowFloor;
+  if (
+    leg.oddsFloor != null &&
+    leg.oddsFloor < params.oddsMin &&
+    leg.odds >= survivalMin &&
+    leg.odds < params.oddsMin &&
+    live < survivalMin
+  ) {
+    return {
+      reason: "ODDS_BELOW_MIN",
+      detail:
+        `live ${live} < ${survivalMin} survival floor for a low-floor leg ` +
+        `(stale ${leg.odds}, slip floor ${leg.oddsFloor})`,
+    };
+  }
   const floor = leg.oddsFloor ?? params.oddsMin;
   if (leg.oddsFloorExclusive ? !(live > floor) : live < floor) {
     return {

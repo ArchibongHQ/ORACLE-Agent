@@ -250,6 +250,11 @@ export const MARKET_TYPES = [
   // aliases of over25/over15.
   "gb_match_3_5",
   "gb_match_2_5",
+  "gb_match_1_5",
+  "gb_home_2_3",
+  "gb_away_2_3",
+  "gb_home_3",
+  "gb_away_3",
   // [2026-10-09 W8 / D9] Second-half Draw (SportyBet id 83 "2nd Half - 1X2",
   // Draw outcome): the 2nd-half goals (FT minus HT) are level.
   "sh_draw",
@@ -1516,6 +1521,41 @@ export const MARKET_TYPE_CLASS: Record<MarketType, MarketTypeClass> = {
   gb_match_2_5: {
     label: "Goal Bounds - Match 2-5",
     side: "neutral",
+    bucket: "goal-bounds",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  gb_match_1_5: {
+    label: "Goal Bounds - Match 1-5",
+    side: "neutral",
+    bucket: "goal-bounds",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  gb_home_2_3: {
+    label: "Goal Bounds - Home 2-3",
+    side: "home",
+    bucket: "goal-bounds",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  gb_away_2_3: {
+    label: "Goal Bounds - Away 2-3",
+    side: "away",
+    bucket: "goal-bounds",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  gb_home_3: {
+    label: "Goal Bounds - Home 3+",
+    side: "home",
+    bucket: "goal-bounds",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  gb_away_3: {
+    label: "Goal Bounds - Away 3+",
+    side: "away",
     bucket: "goal-bounds",
     varianceBand: "med",
     underLeg: false,

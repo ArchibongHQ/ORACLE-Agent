@@ -6,6 +6,8 @@
 3. The enrichment budget really stops the pass: queued fixtures are cancelled
    instead of all running anyway when the `with ThreadPoolExecutor` exits.
 4. enrich_news keeps partial results when a source's budget expires.
+5. budget_sec=0 disables the wall-clock stop (the --enrich-missing default
+   since 2026-10-12): every fixture enriches, only failures ship None.
 """
 from __future__ import annotations
 
@@ -167,6 +169,31 @@ def test_budget_cancels_queued_fixtures(monkeypatch):
     assert len(started) <= 4, f"queued fixtures kept running after the budget: {len(started)}"
     assert elapsed < 3
     assert sum(1 for r in out if r.get("odds") is None) >= 36
+
+
+def test_unbounded_budget_runs_to_completion(monkeypatch):
+    """budget_sec=0 (the --enrich-missing default since 2026-10-12) disables
+    the wall-clock stop: every queued fixture enriches, only real failures
+    ship un-enriched."""
+    for name in ("_load_xg_table", "_load_availability_table", "_load_referee_assignments_table",
+                 "_load_injuries_table"):
+        monkeypatch.setattr(sf, name, lambda *a, **k: {})
+    monkeypatch.setattr(sf, "_load_weather_table", lambda events: {})
+    monkeypatch.setattr(sf, "_load_referee_cards_table", lambda: ({}, {}))
+    monkeypatch.setattr(sf.dns_bootstrap, "ensure", lambda hosts: None)
+    monkeypatch.setattr(sf, "write_sportybet_sidecar", lambda *a, **k: None)
+    monkeypatch.setattr(sf, "apply_xg_proxy", lambda row: None)
+
+    def fake_detail(eid, *a):
+        time.sleep(0.05)
+        return {"odds": {"x": 1}, "stats": {}, "statscoverage": None}
+
+    monkeypatch.setattr(sf, "_fetch_fixture_detail", fake_detail)
+    events = [{"eventId": f"e{i}", "home": f"H{i}", "away": f"A{i}", "kickoff_utc": f"2026-10-12T{i:02d}"}
+              for i in range(20)]
+    out = sf.enrich_sportybet_events(events, max_workers=2, date="2026-10-12", budget_sec=0)
+    assert len(out) == 20
+    assert sum(1 for r in out if r.get("odds") is not None) == 20
 
 
 def test_transfermarkt_budget_cancels_queued_teams(monkeypatch):

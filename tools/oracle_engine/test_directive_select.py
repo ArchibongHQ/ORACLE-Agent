@@ -117,7 +117,7 @@ def test_push_aware_conditional_p_on_dnb():
 
 # ── §8.1 restricted detection ────────────────────────────────────────────────
 @pytest.mark.parametrize("cat,side,want", [
-    ("Over/Under", "Under 2.5", True), ("Home O/U", "Under 0.5", True), ("Away O/U", "Under 1.5", True),
+    ("Over/Under", "Under 2.5", True), ("Home O/U", "Under 0.5", False), ("Away O/U", "Under 1.5", True),
     ("GG/NG", "No", True), ("Home Team Or Over", "Home or Over 2.5 - No", True),
     ("Away Team Or Over", "Away or Over 2.5 - No", True), ("Draw Or Over", "Draw or Over 2.5 - No", True),
     ("Over/Under", "Over 2.5", False), ("Both Halves Under 1.5", "No", False),
@@ -129,11 +129,15 @@ def test_restricted_detection(cat, side, want):
 
 
 # ── §7 gates, §8 choice ──────────────────────────────────────────────────────
-def _c(tk, green, app, opp=(), edge=0.05, p=0.6, restricted=False, cat=None, selectable=True):
+def _c(tk, green, app, opp=(), edge=0.05, p=0.6, restricted=False, cat=None, selectable=True, banker=False):
     cat = cat or tk.split(" ")[0]
     c = dict(type_key=tk, cat=cat, side=tk, green=list(green), applicable=list(app), opposing=list(opp),
              edge=edge, p=p, restricted=restricted, selectable=selectable, odds=1.8, fair=p - edge)
     c["share"] = len(c["green"]) / len(c["applicable"])
+    if banker:
+        # WP1: the normative pools hold only banker-eligible candidates
+        # (odds 1.25-1.65, p_vote >= 0.80, vote edge >= edge_min, 0 opposing).
+        c.update(odds=1.50, p_vote=0.85, edge_vote=0.05)
     return c
 
 
@@ -141,25 +145,25 @@ A4 = ["Season", "Recent5", "H2H", "Table"]
 
 
 def test_strong_beats_edge_and_canonical_tie_break():
-    hi_edge = _c("DNB Away", A4[:3], A4, edge=0.14)
-    more_flags = _c("DC X2", A4, A4, edge=0.04)
+    hi_edge = _c("DNB Away", A4[:3], A4, edge=0.14, banker=True)
+    more_flags = _c("DC X2", A4, A4, edge=0.04, banker=True)
     ch = D.choose([hi_edge, more_flags], D._profile_cfg("normative"))
     assert ch["pick"] is more_flags and ch["tier"] == "STRONG"
-    a, b = _c("A x", A4[:3], A4, edge=0.05), _c("B x", A4[:3], A4, edge=0.05)
+    a, b = _c("A x", A4[:3], A4, edge=0.05, banker=True), _c("B x", A4[:3], A4, edge=0.05, banker=True)
     assert D.choose([a, b], D._profile_cfg("normative"))["pick"] is a          # earlier wins
 
 
 def test_supported_only_when_no_strong():
-    s = _c("O 2.5", ["Season", "Recent5"], ["Season", "Recent5"])
+    s = _c("O 2.5", ["Season", "Recent5"], ["Season", "Recent5"], banker=True)
     ch = D.choose([s], D._profile_cfg("normative"))
     assert ch["tier"] == "SUPPORTED"
     assert not D.is_supported(_c("x", A4[:3], A4))               # STRONG, not SUPPORTED
 
 
 def test_pivot_to_ah_then_restricted_no_pivot():
-    under = _c("Over/Under Under 2.5", A4, A4, edge=0.08, restricted=True, cat="Over/Under")
-    ah = _c("Asian Handicap Away (+1)", A4[:3], A4, edge=0.04, cat="Asian Handicap")
-    dc = _c("Double Chance Draw or Away", A4, A4, edge=0.05, cat="Double Chance")
+    under = _c("Over/Under Under 2.5", A4, A4, edge=0.08, restricted=True, cat="Over/Under", banker=True)
+    ah = _c("Asian Handicap Away (+1)", A4[:3], A4, edge=0.04, cat="Asian Handicap", banker=True)
+    dc = _c("Double Chance Draw or Away", A4, A4, edge=0.05, cat="Double Chance", banker=True)
     cfg = D._profile_cfg("normative")
     ch = D.choose([under, dc, ah], cfg)
     assert ch["pick"] is ah and ch["pivot"] == {"from_type_key": "Over/Under Under 2.5", "step": "a"}
