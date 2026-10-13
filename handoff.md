@@ -13,7 +13,7 @@
 - [x] WP7 — away DNB needs Table agreement + home-winless-3; 2H underdog legs edge≥0.05
 - [x] WP8 — Elite + consistency + cup exclusion, may be empty
 - [ ] WP9 — (folded into WP2 LONGSHOTS caps)
-- [ ] Integration — version bump, frozen-slate proof (≥70% of 0–0/cup/away-blowout losers refused, ≥90% winners kept), ref exact, CI lock, rebuild, restart, commit/push/merge
+- [x] Integration — 2026-10-14.1 bumped, frozen-slate proof (OVER15 15 legs 1.20–1.34, DC12 engine=verifier 1 leg, board 33, ALL CHECKS PASS), ref exact, CI lock, PR #186 squashed to main, services restarted
 
 # SESSION — 2026-10-12/13: WP1 BANKER BOARD 2026-10-13.1 (uncommitted work-in-tree)
 
