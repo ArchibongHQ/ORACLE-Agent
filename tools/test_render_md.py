@@ -103,6 +103,16 @@ def test_docx_renders_headings_table_and_code(tmp_path):
 
 
 def test_pdf_renders_to_valid_pdf(tmp_path):
+    from playwright.sync_api import sync_playwright
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            browser.close()
+    except Exception:  # noqa: BLE001 — CI without browsers skips, never fails
+        import pytest
+
+        pytest.skip("chromium not installed")
     src = _write(tmp_path, "doc.md", "# Hello World\n\nSome text.\n")
     out = tmp_path / "out"
     r = render_md.render_one_pdf(src, out, "abc1234", "2026-10-13 00:00")

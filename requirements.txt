@@ -12,9 +12,11 @@ pyarrow>=14.0.0
 # missing dependency must never read as a pass). The same schema is validated on
 # the TS side by ajv, so the contract is enforced in both languages.
 jsonschema>=4.20.0
-# HTML docs renderer (tools/render_md.py): pure-Python, Windows-safe.
+# HTML/DOCX docs renderer (tools/render_md.py): pure-Python, Windows-safe.
+# PDF output reuses the existing playwright + Chromium install (no new dep).
 markdown>=3.4.0
 pygments>=2.15.0
+python-docx>=1.1.0
 
 # Pre-existing data/ML tools (install separately if using gbm_residual.py):
 # numpy, pandas, xgboost
