@@ -20,7 +20,7 @@ import {
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import type { ClosingOddsSnapshot } from "@oracle/engine";
-import { sendTelegramDocument, sendTelegramText } from "@oracle/notify";
+import { ledgerPath, readLedger, sendTelegramDocument, sendTelegramText } from "@oracle/notify";
 import {
   adaptShippedRows,
   type BetCandidate,
@@ -543,6 +543,188 @@ export function shouldReclaimFixtureReportLease(inFlightSinceMs: number, nowMs: 
   return nowMs - inFlightSinceMs > FIXTURE_REPORT_LEASE_MS;
 }
 
+// ── Delivery-bookkeeping reconciliation (2026-10-14 incident) ───────────────
+// Root cause: the afternoon board regeneration (top39_final rewritten 15:06Z,
+// HTML re-sent 15:07Z) wrote a SECOND `.tmp/delivery_ledger.json` record via a
+// delivery path OUTSIDE sendDailyFixtureReport below (manual regeneration +
+// resend script), which calls the ledger writer directly and never stamps the
+// heartbeat. The worker log shows no `[fixture-report] start` anywhere near
+// 15:06-15:08Z, yet the ledger holds the second record while
+// `fixtureReportDelivered` still carries the morning stamp (17 picks / 5633
+// viable). The ledger write and the heartbeat stamp were only ever coupled
+// inside the canonical send path — every other sender breaks the invariant
+// "every ledger delivery record for a date has a matching
+// fixtureReportDelivered heartbeat stamp (same date/picks/viable)".
+//
+// This worker cannot own those external senders (script, bot), so it heals the
+// bookkeeping instead: whenever the ledger shows a document delivery for today
+// that the heartbeat does not reflect, stamp it from the board artifact on
+// disk. Fail-open throughout — reconciliation must never break delivery.
+
+/** One ledger document delivery, reduced to the fields the reconciler needs. */
+export interface LedgerDocumentDelivery {
+  at?: string;
+  byteLength?: number;
+  subject?: string;
+}
+
+/** Board counts read off the decided artifact, for the delivered stamp. */
+export interface BoardDeliveryCounts {
+  picks?: number;
+  viable?: number;
+  /** On-disk bytes of the canonical HTML, to match against the ledger record. */
+  htmlBytes?: number;
+}
+
+/** Best-effort read of the decided board's counts for `date`. Null when the
+ *  artifact is absent/unreadable — the reconciler then stamps date-only
+ *  rather than nothing (the delivered guard matters more than the counts). */
+export function readBoardDeliveryCounts(root: string, date: string): BoardDeliveryCounts | null {
+  try {
+    const parsed = JSON.parse(
+      readFileSync(join(root, ".tmp", `top39_final_${date}.json`), "utf8")
+    ) as { selectedTop39?: unknown; viableCount?: unknown; fixturesAnalyzed?: unknown };
+    const picks = Array.isArray(parsed.selectedTop39) ? parsed.selectedTop39.length : undefined;
+    const viable =
+      typeof parsed.viableCount === "number"
+        ? parsed.viableCount
+        : typeof parsed.fixturesAnalyzed === "number"
+          ? parsed.fixturesAnalyzed
+          : undefined;
+    let htmlBytes: number | undefined;
+    try {
+      htmlBytes = statSync(join(root, ".tmp", "reports", `oracle-top39-bets-${date}.html`)).size;
+    } catch {
+      /* split/absent HTML — bytes stay unknown, counts still usable */
+    }
+    if (picks === undefined && viable === undefined && htmlBytes === undefined) return null;
+    return {
+      ...(picks !== undefined ? { picks } : {}),
+      ...(viable !== undefined ? { viable } : {}),
+      ...(htmlBytes !== undefined ? { htmlBytes } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export interface ReconcileDeliveryDeps {
+  ledgerRecordsForToday?: () => LedgerDocumentDelivery[];
+  boardCounts?: () => BoardDeliveryCounts | null;
+  heartbeat?: () => {
+    deliveredDate?: string;
+    deliveredAt?: string;
+    deliveredPicks?: number;
+    deliveredViable?: number;
+  };
+  stamp?: (detail: Record<string, unknown>) => void;
+}
+
+export type ReconcileDeliveryOutcome = "stamped-missing" | "refreshed-counts" | "noop";
+
+/** Heal a ledger-only delivery: stamp `fixtureReportDelivered` when the repo
+ *  ledger holds a document delivery for `today` that the heartbeat does not
+ *  reflect — either no stamp at all (`stamped-missing`), or a stale stamp
+ *  predating the latest delivery whose counts disagree with the board now on
+ *  disk (`refreshed-counts`). Otherwise `noop`.
+ *
+ *  `deps` injects every side effect so tests pin the invariant without touching
+ *  the real ledger/artifact/heartbeat (same pattern as `isLakeFreshForToday`'s
+ *  `deps` in workerUtils.ts). Never throws: any failure returns `noop` after a
+ *  stderr line, so bookkeeping can never break delivery. */
+export function reconcileFixtureDeliveryHeartbeat(
+  today: string = watDateString(),
+  deps: ReconcileDeliveryDeps = {}
+): ReconcileDeliveryOutcome {
+  try {
+    let records: LedgerDocumentDelivery[];
+    try {
+      records = deps.ledgerRecordsForToday
+        ? deps.ledgerRecordsForToday()
+        : readLedger(ledgerPath(ROOT))
+            .records.filter((r) => r.date === today && r.kind === "document")
+            .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
+            .map((r) => ({ at: r.at, byteLength: r.byteLength, subject: r.subject }));
+    } catch {
+      return "noop"; // unreadable ledger — nothing to reconcile against
+    }
+    if (records.length === 0) return "noop";
+    const latest = records[records.length - 1] as LedgerDocumentDelivery;
+    const hb = deps.heartbeat ? deps.heartbeat() : readFixtureReportState();
+    const stamp =
+      deps.stamp ??
+      ((detail: Record<string, unknown>) => writeHeartbeat("fixtureReportDelivered", detail));
+    const path =
+      typeof latest.subject === "string" && latest.subject.startsWith("oracle-top39-bets-")
+        ? "top39-pipeline"
+        : "document";
+    if (hb.deliveredDate !== today) {
+      // A delivery landed entirely outside this function (regeneration/replay
+      // script, bot /report): the ledger proves it, the heartbeat missed it.
+      let counts: BoardDeliveryCounts | null = null;
+      try {
+        counts = deps.boardCounts ? deps.boardCounts() : readBoardDeliveryCounts(ROOT, today);
+      } catch {
+        counts = null; // date-only stamp below — the guard matters more than the counts
+      }
+      stamp({
+        at: new Date().toISOString(),
+        date: today,
+        path,
+        ...(counts && typeof counts.picks === "number" ? { picks: counts.picks } : {}),
+        ...(counts && typeof counts.viable === "number" ? { viable: counts.viable } : {}),
+        reconciled: true,
+        ledgerRecords: records.length,
+      });
+      process.stdout.write(
+        `[fixture-report] reconcile: ledger shows ${records.length} document delivery(ies) for ${today} with no heartbeat stamp — stamped fixtureReportDelivered\n`
+      );
+      return "stamped-missing";
+    }
+    // The stamp covers today but a LATER delivery postdates it (the 2026-10-14
+    // shape: morning stamp 09:12Z, second ledger record 15:07Z). Refresh the
+    // counts only when the board on disk IS that latest delivery (byte match),
+    // so a regeneration that was never re-sent cannot rewrite the stamp.
+    // ISO-8601 UTC stamps compare lexicographically = chronologically.
+    if (hb.deliveredAt && latest.at && latest.at > hb.deliveredAt) {
+      let counts: BoardDeliveryCounts | null = null;
+      try {
+        counts = deps.boardCounts ? deps.boardCounts() : readBoardDeliveryCounts(ROOT, today);
+      } catch {
+        counts = null;
+      }
+      if (
+        counts &&
+        typeof counts.picks === "number" &&
+        typeof counts.viable === "number" &&
+        typeof counts.htmlBytes === "number" &&
+        latest.byteLength === counts.htmlBytes &&
+        (hb.deliveredPicks !== counts.picks || hb.deliveredViable !== counts.viable)
+      ) {
+        stamp({
+          at: new Date().toISOString(),
+          date: today,
+          path,
+          picks: counts.picks,
+          viable: counts.viable,
+          reconciled: true,
+          ledgerRecords: records.length,
+        });
+        process.stdout.write(
+          `[fixture-report] reconcile: latest ledger delivery for ${today} (${latest.at}) postdates the heartbeat stamp (${hb.deliveredAt}) — refreshed fixtureReportDelivered to ${counts.picks} picks / ${counts.viable} viable\n`
+        );
+        return "refreshed-counts";
+      }
+    }
+    return "noop";
+  } catch (err) {
+    process.stderr.write(
+      `[fixture-report] delivery reconcile failed open: ${err instanceof Error ? err.message : String(err)}\n`
+    );
+    return "noop";
+  }
+}
+
 export async function sendDailyFixtureReport(): Promise<void> {
   if (fixtureReportInFlight) {
     if (shouldReclaimFixtureReportLease(fixtureReportInFlightSince, Date.now())) {
@@ -596,6 +778,12 @@ export async function sendDailyFixtureReport(): Promise<void> {
     // legitimate same-day re-run (e.g. a manual --run-report-now after a
     // delivery failure) still works: the heartbeat only stamps
     // fixtureReportDelivered when ALL files actually delivered (succeeded === total).
+    // [2026-10-14 ledger/heartbeat gap] A board delivered outside this function
+    // (manual regeneration + resend script, bot /report) writes the ledger but
+    // never stamps the heartbeat, so the guard below cannot see it. Reconcile
+    // first — a healed stamp makes the guard skip correctly instead of
+    // double-sending. Fail-open (never throws).
+    reconcileFixtureDeliveryHeartbeat(today);
     const deliveredState = readFixtureReportState();
     if (deliveredState.deliveredDate === today) {
       process.stdout.write(
@@ -1052,7 +1240,7 @@ export async function sendDailyFixtureReport(): Promise<void> {
           succeeded++;
         }
       }
-      if (succeeded === total) {
+      if (total > 0 && succeeded === total) {
         process.stdout.write(
           `[fixture-report] delivered ${total} file(s) to Telegram in ${Date.now() - startedAt.getTime()}ms\n`
         );

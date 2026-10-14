@@ -31,6 +31,7 @@ import {
   awaitAcquireDailyJobOrTimeout,
   closingOddsSweepJob,
   learningLoopJob,
+  reconcileFixtureDeliveryHeartbeat,
   runCatalogDiffRefresh,
   runWeeklyKaggleRefresh,
   sendDailyFixtureReport,
@@ -435,6 +436,17 @@ async function checkHeartbeatFreshness(): Promise<void> {
     pruneLedger(ledgerPath(ROOT), keep);
   } catch {
     /* ledger hygiene must never break the freshness tick */
+  }
+
+  // [2026-10-14 ledger/heartbeat gap] A board delivered outside the worker's
+  // sendDailyFixtureReport (manual regeneration + resend script, bot /report)
+  // writes the ledger but never stamps the heartbeat. Heal that here too, so a
+  // ledger-only delivery is reflected within the hour even when no report run
+  // fires on this tick. Fail-open like the prune above.
+  try {
+    reconcileFixtureDeliveryHeartbeat();
+  } catch {
+    /* bookkeeping must never break the freshness tick */
   }
 
   let lastBatchAt: string | undefined;
