@@ -47,3 +47,19 @@ def test_reference_pin_still_gates_played_1():
 def test_profile_cfg_season_min():
     assert D._profile_cfg("normative")["season_min"] == 1
     assert D._profile_cfg("reference")["season_min"] == 5
+
+
+def test_knockout_cup_without_table_says_so():
+    ev = {"home": "Gainare Tottori", "away": "Cerezo Osaka", "league": "J.League Cup",
+          "statscoverage": {"leaguetable": True, "standings_status": "tables_empty"},
+          "stats": {"recentMatchDetails": {"home": _rows(), "away": _rows()}}}
+    fams, why = SF.build_families(ev, 1.4, NOW)
+    assert SF.SEASON not in fams
+    assert why[SF.SEASON] == "cup has no league table (knockout format)"
+
+
+def test_cup_without_status_keeps_generic_reason():
+    ev = {"home": "Gainare Tottori", "away": "Cerezo Osaka", "league": "J.League Cup",
+          "stats": {"recentMatchDetails": {"home": _rows(), "away": _rows()}}}
+    _, why = SF.build_families(ev, 1.4, NOW)
+    assert why[SF.SEASON] == "played < 1 or standings missing"

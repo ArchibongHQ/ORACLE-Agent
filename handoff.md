@@ -68,7 +68,7 @@ collection — switched to scoped reruns).
 - [x] WP3 — goals consistency screen (scored/concede rates home-away split, false-unders guard; losers refused, 91.7% retention)
 - [x] WP6 — team corners only for non-favorites (fair<0.60), else total line (GAME_STATE reroute)
 - [x] WP4 — away team-total Overs special bar (3-of-5, edge≥0.05, odds≤2.20)
-- [ ] WP6 — team corners only for non-favorites (favorite fair<0.60), else total line
+- [x] WP6 (duplicate entry — same work as the line above; `tools/oracle_engine/corners_slip.py`, `test_corners_wp6.py` 6/6, `P.corners.fav_fair_max`=0.60)
 - [x] WP7 — away DNB needs Table agreement + home-winless-3; 2H underdog legs edge≥0.05
 - [x] WP8 — Elite + consistency + cup exclusion, may be empty
 - [ ] WP9 — (folded into WP2 LONGSHOTS caps)
@@ -6156,3 +6156,10 @@ Conventions: implement behind `ORACLE_V3_TALLY=shadow` (shadow computes + logs, 
 - **THE 09:55 DELIVERY SLOT COMPLETED WHILE THESE COMMITS WERE BEING PUSHED:** `.tmp/reports/oracle-top39-bets-2026-09-28.html` (8.24 MB, 09:55:26) + `oracle-top39-qc-2026-09-28.json` (09:55:27); worker log `[pipeline] V-HARNESS: PASS (mode=live, V-1 5/5 matched · 0 skipped, V-3 PENDING, quarantine 0 ENFORCED)` → `[booking] code=NPHWH1 legs=10 odds=185.27` → `[fixture-report] DELIVERED engine top39 report for 2026-09-28 (10 picks / 84 viable)`. Second CI run **36399999347** on the handoff commit `853d4e9` also SUCCESS.
 - Pre-existing log noise in that window (NOT caused by this work, all fail-open): `.tmp/kaggle/player-scores/games.csv` missing, `kaggle-refresh` weekly 5/9 ok, and a `sync_cloud_news` `Could not resolve host: github.com` (transient DNS on that one step).
 
+
+**INSUFFICIENT_DATA 109 PROBE + FIX (2026-10-14, merged to main as 5f03795, METHOD_VERSION 2026-10-14.2):**
+- **Probe (live-verified):** 204-fixture sidecar; 35 advertised leaguetable=True but parsed empty; UCL x9 HAD standings (played=1, tableSize 36) + recent 5/5, gated purely on played<5. Live gismo: J.League Cup season 143686 and Cyprus Cup season 143796 return data:[] (knockout, no table); AFC2 (8x4, teams in table4), RUS Cup (4x4, table2), VEN Cup (5x4, table4), Primera (4 splits) all returned rows the parser never read (tables[0]-only).
+- **Fix:** _parse_standings searches all tables (most-played wins, legacy tables[0] partial fallback) + standings_status telemetry (found/tables_empty/no_table_with_both_teams/no_season_id/no_tables_payload); season_games_min 5->1 with reference_profile pinning 5 (10-09 replay bit-for-bit intact); knockout cups report detail 'cup has no league table (knockout format)' (reason stays INSUFFICIENT_DATA, no contract change).
+- **Effect:** sidecar repaired (24 standings recovered, 11 honestly empty); engine re-run INSUFFICIENT_DATA 109->21, analysed 113; rescued fixtures ship (Feyenoord v Como, Betis v Porto, Bodoe v Dortmund); HTML oracle-top39-bets-2026-10-14.html (12/39, method .2) regenerated and delivered to Telegram (document delivered: true).
+- **Suites:** engine+verify green incl. W9 replays; typecheck/build green; root tools green except 4 pre-existing failures proven identical on clean tree (3 golden/settle on stale .tmp/replay/2026-10-02 artifact, 1 ste-gate whole-report lint CPU spin) - golden regen pending.
+- **Daemons:** OracleWorker/OracleBot restarted on fresh dists post-merge, Running, clean init. Watch open: tomorrow 09:30 run should hold INSUFFICIENT in the ~20s; tonight's settlement grades the thin-season ships (MD1/cup experiment).

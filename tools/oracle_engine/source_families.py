@@ -42,6 +42,7 @@ RESULTS_ONLY = frozenset((TABLE, CONTEXT))
 
 _STOP = frozenset(METHOD_PARAMS["labels"]["h2h_name_stopwords"])
 _THIN_LEAGUE = re.compile(METHOD_PARAMS["senior"]["non_senior_league_pattern"], re.IGNORECASE)
+_CUP_LEAGUE = re.compile(METHOD_PARAMS["senior"]["cup_pattern"], re.IGNORECASE)
 #: §16.1: the team pattern is case-insensitive (normative); the 2026-10-09
 #: reference never ran the team check (``reference_profile.team_name_senior_check``).
 _THIN_TEAM = re.compile(METHOD_PARAMS["senior"]["non_senior_team_pattern"], re.IGNORECASE)
@@ -353,8 +354,19 @@ def build_families(ev: dict, mu, now: datetime, h2h_fix: bool = False,
     nmin = season_min if season_min is not None else _MIN["season_games_min"]
     fams = {SEASON: se, RECENT: fam_recent(ev, mu, ratings), XG: fam_xg(ev, mu), H2H: fam_h2h(ev, mu, now, h2h_fix)}
     fams[TABLE] = fam_table(ev, se)
+    # Structural vs scrapable: a knockout cup whose endpoint returns no table
+    # at all (scraper stamps standings_status=tables_empty) says so explicitly
+    # instead of hiding inside the generic minimums wording. Detail-only: the
+    # reason stays INSUFFICIENT_DATA and the frozen 10-09 sidecar (no status
+    # flags) renders byte-identical reasons, so the reference replay is safe.
+    _st_status = (ev.get("statscoverage") or {}).get("standings_status")
+    if (se is None and _st_status == "tables_empty"
+            and _CUP_LEAGUE.search(str(ev.get("league") or ""))):
+        _season_why = "cup has no league table (knockout format)"
+    else:
+        _season_why = f"played < {nmin} or standings missing"
     reasons = {
-        SEASON: f"played < {nmin} or standings missing",
+        SEASON: _season_why,
         RECENT: f"< {_MIN['recent_records_min']} recent match rows",
         XG: "no real xG on both sides (proxy or missing)",
         H2H: f"< {_FAM['h2h_min_meetings']} meetings within {_FAM['h2h_max_years']} years",
