@@ -73,8 +73,21 @@ jobs:
           pip install -r requirements.txt
           pip install pytest numpy pandas xgboost
 
+      - name: Install Chromium (PDF render test + smoke gate)
+        run: python -m playwright install chromium --with-deps
+
       - name: pytest tools/
         run: python -m pytest tools/ -q
+
+      # Docs-render gate: the full Markdown corpus must render with zero
+      # failures, and a render followed by --check must report fresh. Note
+      # --check cannot gate staleness against committed files — rendered
+      # output lives in gitignored .tmp/ by design (CLAUDE.md) — so this
+      # gates renderer breakage instead: a PR that breaks rendering fails.
+      - name: Docs render smoke gate (html+docx, 0 failures, check-is-fresh)
+        run: |
+          python tools/render_md.py --all --format html,docx --out .tmp/ci-rendered
+          python tools/render_md.py --all --format html,docx --out .tmp/ci-rendered --check
 
       # The linter above is certified against a synthetic 321-node fixture.
       # This step gates the REAL delivered report (a committed golden fixture,
