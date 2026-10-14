@@ -67,6 +67,8 @@ def resolve_profile(params: dict, profile: str) -> dict:
             # §20 (METHOD_VERSION 2026-10-12.3): twelfth slip CORNERS
             "corners_slip": bool((params.get("slips") or {}).get("twelve", False))
             and isinstance((params.get("corners") or {}).get("slip"), dict),
+            # §2.4 (owner 2026-10-14): normative analyses from played>=1.
+            "season_games_min": params["minimums"]["season_games_min"],
         }
     rp = params["reference_profile"]
     return {
@@ -103,6 +105,9 @@ def resolve_profile(params: dict, profile: str) -> dict:
         "kf_market_chance": bool(rp.get("kf_market_chance", False)),
         "pick_edge_on_vote": bool(rp.get("pick_edge_on_vote", False)),
         "corners_slip": bool(rp.get("corners_slip", False)),
+        # §2.4 (owner 2026-10-14): the reference profile pins 5 for the
+        # 2026-10-09 replay; normative reads minimums.season_games_min (1).
+        "season_games_min": int(rp.get("season_games_min", 5)),
     }
 
 

@@ -139,6 +139,10 @@ def _profile_cfg(profile: str) -> dict:
         benter=not ref or bool(_REF["benter"]),
         ev_gate=not ref or bool(_REF["ev_gate"]),
         h2h_fix=not ref or bool(_REF["h2h_fix"]),
+        # §2.4 (owner 2026-10-14): normative analyses from played>=1 (the
+        # played<5 gate is removed); the reference profile pins 5 so the
+        # 2026-10-09 replay stays bit-for-bit.
+        season_min=int(_REF["season_games_min"]) if ref else int(_P["minimums"]["season_games_min"]),
         # §17 switches: p_val shrunk toward the market, class A for AH rungs,
         # the §17.3 slip caps + slips_meta (normative only; reference unchanged).
         shrink=not ref or bool(_REF["shrink_to_market"]),
@@ -1014,7 +1018,8 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
                                  f"kickoff within {_P['kickoff']['analysis_min_minutes']} min of NOW or started",
                                  closest_candidate=None)
             continue
-        fams, why_not = SF.build_families(ev, mu, now, h2h_fix=cfg["h2h_fix"])
+        fams, why_not = SF.build_families(ev, mu, now, h2h_fix=cfg["h2h_fix"],
+                                              season_min=cfg["season_min"])
         rec["dq"] = dq_of(ev, fams, key is not None and key in nsamp)
         if SF.SEASON not in fams or SF.RECENT not in fams:
             rec["no_bet"] = dict(reason="INSUFFICIENT_DATA",

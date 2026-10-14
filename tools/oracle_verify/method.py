@@ -555,8 +555,9 @@ def xg_real(rec) -> bool:
     return num(rec.get("xgf")) is not None and num(rec.get("xga")) is not None
 
 
-def build_families(ev, mu, P, now_ts, h2h_fix=False):
-    """Uncalibrated families (§3.3–§3.7). Returns (fams, aux)."""
+def build_families(ev, mu, P, now_ts, h2h_fix=False, season_min=None):
+    """Uncalibrated families (§3.3–§3.7). Returns (fams, aux). ``season_min``
+    overrides ``P.minimums.season_games_min`` (reference profile pins 5)."""
     F = P["families"]
     floor = F["lambda_floor"]
     fams = {}
@@ -565,7 +566,7 @@ def build_families(ev, mu, P, now_ts, h2h_fix=False):
     sh_, sa_ = st.get("home") or {}, st.get("away") or {}
     nh, na = num(sh_.get("played")), num(sa_.get("played"))
     gfh, gah, gfa, gaa = num(sh_.get("gf")), num(sh_.get("ga")), num(sa_.get("gf")), num(sa_.get("ga"))
-    smin = P["minimums"]["season_games_min"]
+    smin = season_min if season_min is not None else P["minimums"]["season_games_min"]
 
     # Season
     if None not in (nh, na, gfh, gah, gfa, gaa) and nh >= smin and na >= smin:
@@ -980,7 +981,8 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) 
         mu = mus.get(gkey, gmu) if gkey is not None else gmu
         rec["mu"] = mu
         rec["mu_sampled"] = gkey in mus
-        fams, aux = build_families(ev, mu, P, now_ts, prof["h2h_fix"])
+        fams, aux = build_families(ev, mu, P, now_ts, prof["h2h_fix"],
+                                     season_min=prof["season_games_min"])
         rec["fams_raw"] = fams
         rec["aux"] = aux
         if "Season" not in fams or "Recent5" not in fams:

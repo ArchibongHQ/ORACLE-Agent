@@ -16,7 +16,7 @@ NORM_ENUM = {"RESTRICTED_NO_PIVOT", "DATA_DISAGREEMENT", "NO_MARKET_PASSES"}
 
 
 def test_version_bumped(P):
-    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-14.1"
+    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-14.2"
 
 
 # --- §17.1 shrink formula ----------------------------------------------------------
@@ -152,7 +152,12 @@ def test_slip_caps_and_meta(five_derived, P_w1_five):
     s, m = five_derived["slips"], five_derived["slips_meta"]
     assert 0 < len(s["GOALS"]) <= P_w1_five["slips"]["goals"]["max_legs"]
     assert 0 < len(s["GOALRICH"]) <= P_w1_five["slips"]["goalrich"]["max_legs"]
-    assert len(s["FULL"]) > P_w1_five["slips"]["goals"]["max_legs"]  # long shots still derived
+    # FULL is uncapped (lims FULL = None): it derives every STRONG pick, so the
+    # long-shot derivation holds at any pool size (owner 2026-10-14 gate change
+    # moved the 10-09 pool to exactly 39 STRONG; the old `> 39` literal died).
+    strong_ids = {r["eventId"] for r in five_derived["fixtures"]
+                  if r.get("pick") and r["pick"]["tier"] == "STRONG"}
+    assert strong_ids and {leg["eventId"] for leg in s["FULL"]} == strong_ids
     for k in ("BANKERS", "GOALS", "GOALRICH"):
         assert m[k]["optional_long_shot"] is False and m[k]["book_by_default"] is True
     for k in ("ACCA39", "FULL"):
@@ -191,10 +196,13 @@ def test_goals_slip_limits(five_output, sidecar, P_w1_five, five_derived):
     v = _vw1(slate, sidecar, P_w1_five, five_derived)
     assert not any(x.startswith("SLIP_OVER_LIMIT(GOALS") for o in v["picks"] for x in o["reasons"])
     assert any(x.startswith("SLIP_OVER_LIMIT(BANKERS > 6)") for x in _o(v, ids[6])["reasons"])
-    many = [p["eventId"] for p in slate["picks"]][:40]
-    slate["slips"] = {"GOALS": many}
-    v = _vw1(slate, sidecar, P_w1_five, five_derived)
-    assert any(x.startswith("SLIP_OVER_LIMIT(GOALS > 39)") for x in _o(v, many[39])["reasons"])
+    # Over-limit detection is positional (checks.py: limit read from P): with a
+    # lowered booking cap the 6th leg of 7 fires. (The old `> 39` literal needed
+    # 40 picks; the 2026-10-14 gate change leaves 39 on this slate.)
+    small = copy.deepcopy(P_w1_five)
+    small["slips"]["goals"]["max_legs"] = 5
+    v = checks.verify(slate, sidecar, small, NOW, "normative", derived=five_derived)
+    assert any(x.startswith("SLIP_OVER_LIMIT(GOALS > 5)") for x in _o(v, ids[5])["reasons"])
 
 
 @pytest.mark.parametrize("cat,side,mid,book,goal", [

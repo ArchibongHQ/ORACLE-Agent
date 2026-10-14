@@ -63,7 +63,7 @@ def _ko_min(rec):
 
 # ── versions / params / reference ────────────────────────────────────────────
 def test_version_and_params():
-    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-14.1"     # WP1 (BHU15_NO slip, banker gate, fh_o05/ou_o05, narrowed Under) + goal fixes
+    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-14.2"     # WP1 (BHU15_NO slip, banker gate, fh_o05/ou_o05, narrowed Under) + goal fixes
     assert DS.ELEVEN_KINDS == ("ELITE", "GOALS_RICH", "OVER15", "AH", "INSURANCE", "MORNING", "EVENING", "LONGSHOTS",
                                "RANDOM", "GOALS_FAV", "DC12", "BHU15_NO")
     assert DS.KINDS == ("ELITE", "GOALS_RICH", "OVER15", "AH", "INSURANCE", "MORNING", "EVENING", "LONGSHOTS",

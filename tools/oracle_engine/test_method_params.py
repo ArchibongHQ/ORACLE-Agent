@@ -28,7 +28,7 @@ def _get(path: str):
 
 
 APPROVED = {
-    "METHOD_VERSION": "2026-10-14.1",
+    "METHOD_VERSION": "2026-10-14.2",
     # §20 Corners Only slip (2026-10-12.3); §19.8 zero stake on negative staking EV (2026-10-12.4)
     "corners.slip.total_lines": [6.5, 7.5, 8.5, 9.5],
     "corners.slip.team_lines": [2.5, 3.5, 4.5],
@@ -75,7 +75,7 @@ APPROVED = {
     "families.league_mu_shrink_k": 4,
     "families.context_rest_gap_days": 2,
     "grid.max_goals": 10,
-    "minimums.season_games_min": 5,
+    "minimums.season_games_min": 1,
     "minimums.recent_records_min": 4,
     "kickoff.analysis_min_minutes": 25,
     "kickoff.booking_min_minutes": 10,

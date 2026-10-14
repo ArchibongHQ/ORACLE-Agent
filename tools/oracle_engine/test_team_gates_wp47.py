@@ -85,7 +85,7 @@ SHORT = _ev("short", [_row("home", 0, 3), _row("away", 0, 2)],
 
 # ── params ───────────────────────────────────────────────────────────────
 def test_params_block_exact_and_version_untouched():
-    assert P["METHOD_VERSION"] == "2026-10-14.1"
+    assert P["METHOD_VERSION"] == "2026-10-14.2"
     assert TG["away_over_min_scored"] == 3
     assert TG["away_over_min_edge"] == 0.05
     assert TG["away_over_odds_max"] == 2.20

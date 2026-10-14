@@ -2082,41 +2082,83 @@ def _parse_standings(tables_data: dict, home_id: Optional[int], away_id: Optiona
     Emitted ONLY when the payload carries it (see the omit-rather-than-null
     convention above): `tableSize` is absent on a table that does not expose it,
     and the consumer skips the bottom-3 half rather than guessing.
+
+    [2026-10-14 multi-table fix] Group-stage / split-season payloads carry
+    SEVERAL tables (AFC Champions League Two: 8 groups of 4; Russian Cup: 4;
+    Copa Venezuela: 5; Primera LPF: 4 splits). The old code read ONLY
+    ``tables[0]``, so any tie whose teams play in another group parsed as
+    "standings missing" even though the endpoint returned their rows. Now every
+    table is searched for a table containing BOTH teams; among those, the one
+    with the most played (then the first) wins. When no table holds both sides
+    the legacy tables[0] partial behaviour is kept (a one-sided row is still
+    better than nothing for diagnostics, and the engine gates it the same way).
     """
     if not tables_data:
         return None
-    table = (tables_data.get("tables") or [{}])[0]
-    rows = table.get("tablerows", [])
-    result: dict[str, Optional[dict]] = {}
-    for row in rows:
-        tid = (row.get("team") or {}).get("_id")
-        # Guard against None ids: a malformed row with no team._id must not match
-        # when home_id/away_id are themselves None (mirrors _parse_goals).
-        if tid is not None and tid in (home_id, away_id):
-            label = "home" if tid == home_id else "away"
-            entry = {
-                "pos": row.get("pos"),
-                "points": row.get("pointsTotal"),
-                "played": row.get("total"),
-                "gf": row.get("goalsForTotal"),
-                "ga": row.get("goalsAgainstTotal"),
-            }
-            # w/d/l/diff omitted entirely (not set to None) when the source
-            # row lacks them — matches this file's "never fabricate, omit
-            # rather than null" convention (see _parse_disciplinary) and
-            # keeps the base 5-field shape's existing callers/tests untouched.
-            for key, out_key in (
-                ("winTotal", "w"),
-                ("drawTotal", "d"),
-                ("lossTotal", "l"),
-                ("goalDiffTotal", "diff"),
-            ):
-                v = row.get(key)
-                if v is not None:
-                    entry[out_key] = v
-            result[label] = entry
-        if len(result) == 2:
-            break
+    tables = (tables_data.get("tables") or []) if isinstance(tables_data, dict) else []
+    if not tables:
+        return None
+
+    def _entries(rows: list) -> dict:
+        found: dict[str, dict] = {}
+        for row in rows:
+            tid = (row.get("team") or {}).get("_id")
+            # Guard against None ids: a malformed row with no team._id must not match
+            # when home_id/away_id are themselves None (mirrors _parse_goals).
+            if tid is not None and tid in (home_id, away_id):
+                label = "home" if tid == home_id else "away"
+                entry = {
+                    "pos": row.get("pos"),
+                    "points": row.get("pointsTotal"),
+                    "played": row.get("total"),
+                    "gf": row.get("goalsForTotal"),
+                    "ga": row.get("goalsAgainstTotal"),
+                }
+                # w/d/l/diff omitted entirely (not set to None) when the source
+                # row lacks them — matches this file's "never fabricate, omit
+                # rather than null" convention (see _parse_disciplinary) and
+                # keeps the base 5-field shape's existing callers/tests untouched.
+                for key, out_key in (
+                    ("winTotal", "w"),
+                    ("drawTotal", "d"),
+                    ("lossTotal", "l"),
+                    ("goalDiffTotal", "diff"),
+                ):
+                    v = row.get(key)
+                    if v is not None:
+                        entry[out_key] = v
+                found[label] = entry
+            if len(found) == 2:
+                break
+        return found
+
+    def _played(e: dict) -> int:
+        p = e.get("played")
+        return p if isinstance(p, int) and not isinstance(p, bool) else -1
+
+    best: dict | None = None
+    best_size: int | None = None
+    best_idx = 0
+    best_min_played = -1
+    for idx, table in enumerate(tables):
+        rows = table.get("tablerows", []) or []
+        found = _entries(rows)
+        if len(found) == 2:
+            mp = min(_played(found["home"]), _played(found["away"]))
+            if mp > best_min_played:
+                best, best_min_played, best_idx = found, mp, idx
+                size = table.get("totalrows")
+                best_size = (int(size) if isinstance(size, (int, float))
+                             and not isinstance(size, bool) and size >= 2 else None)
+    if best is not None:
+        if best_size is not None:
+            best["tableSize"] = best_size
+        return best
+    # Legacy fallback: no single table holds both sides — parse tables[0]
+    # partially (one-sided or empty), exactly as before this fix.
+    table = tables[0]
+    rows = table.get("tablerows", []) or []
+    result: dict[str, Optional[dict]] = _entries(rows)
     if not result:
         return None
     # Table-level, not row-level, so it is stamped on the standings object
@@ -2126,6 +2168,35 @@ def _parse_standings(tables_data: dict, home_id: Optional[int], away_id: Optiona
     if isinstance(size, (int, float)) and not isinstance(size, bool) and size >= 2:
         result["tableSize"] = int(size)
     return result
+
+
+def standings_status(
+    tables_data: dict | None,
+    season_id: Optional[int],
+    standings: Optional[dict],
+) -> str:
+    """One-word acquisition verdict for the standings fetch (2026-10-14).
+
+    Stamped into ``statscoverage["standings_status"]`` (a loose dict, additive
+    + fail-open like the granular telemetry below). Lets the report tell a
+    knockout cup with no table (``tables_empty`` — the J.League Cup case, where
+    ``statscoverage.leaguetable`` is True but the endpoint returns ``data: []``)
+    apart from a parse miss. Values: ``found`` / ``found_partial`` /
+    ``tables_empty`` / ``no_table_with_both_teams`` / ``no_season_id`` /
+    ``no_tables_payload``.
+    """
+    if not season_id:
+        return "no_season_id"
+    if tables_data is None:
+        return "no_tables_payload"
+    tables = (tables_data.get("tables") or []) if isinstance(tables_data, dict) else []
+    if not tables or not any((t.get("tablerows") or []) for t in tables):
+        return "tables_empty"
+    if not standings:
+        return "no_table_with_both_teams"
+    if "home" in standings and "away" in standings:
+        return "found"
+    return "found_partial"
 
 
 # [2026-10-03 A1] stats_season_goals sums a goals-by-MINUTE breakdown, i.e. only
@@ -3426,6 +3497,12 @@ def _fetch_fixture_detail(
     standings_data = _gismo_doc(f"stats_season_tables/{season_id}") if season_id else None
     _time.sleep(_SB_PACE)
     standings = _parse_standings(standings_data, home_id, away_id)
+    try:
+        statscoverage = statscoverage or {}
+        statscoverage["standings_status"] = standings_status(
+            standings_data, season_id, standings)
+    except Exception:
+        pass
 
     # 5. Season goals (stats_season_goals), falling back to the league table's
     # goals for/against where the endpoint has no row for that side (D2).
