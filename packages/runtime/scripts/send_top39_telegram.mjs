@@ -137,7 +137,13 @@ if (existsSync(htmlPath)) {
     sendPath = null;
   }
   if (sendPath) {
-    okDoc = await sendTelegramDocument(TOKEN, CHAT, sendPath, caption + captionExtra);
+    // [2026-10-13 ledger fix] Same date-scoped, repo-anchored ledger as the worker's
+    // top39 path: without these a service-cwd invocation records the delivery in
+    // the wrong file and the repo ledger never shows it.
+    okDoc = await sendTelegramDocument(TOKEN, CHAT, sendPath, caption + captionExtra, {
+      deliveryDate: date,
+      ledgerRoot: ROOT,
+    });
   }
 }
 console.log(`document delivered: ${okDoc}`);

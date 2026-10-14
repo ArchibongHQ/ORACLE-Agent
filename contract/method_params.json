@@ -1,6 +1,6 @@
 {
   "_doc": "Single source of ORACLE method parameters, read by BOTH independent Python engines (tools/oracle_engine and tools/oracle_verify). Method specification: docs/method/ORACLE_METHOD.md. Values are the approved 2026-10-09 reference method (session_scripts/myindep.py + myslips.py) and owner decisions D1-D24. Change a value here ONLY with a METHOD_VERSION bump; a version mismatch between engines downgrades the verifier to safety-checks-only (D20e).",
-  "METHOD_VERSION": "2026-10-14.1",
+  "METHOD_VERSION": "2026-10-14.2",
   "flags": {
     "_doc": "D1: a family is a green flag when its p >= fair + green_margin; opposing when p <= fair - oppose_margin.",
     "green_margin": 0.02,
@@ -86,8 +86,8 @@
     "league_mu_group": "leagueId"
   },
   "minimums": {
-    "_doc": "D7 hard minimums per team.",
-    "season_games_min": 5,
+    "_doc": "D7 hard minimums per team. Owner 2026-10-14: season_games_min 5->1 (continental league-phases on MD1 and cup groups gated out despite full Recent5 + table rows); thin samples are down-weighted by shrink + w, not gated. The 2026-10-09 reference profile pins 5 (reference_profile.season_games_min).",
+    "season_games_min": 1,
     "recent_records_min": 4
   },
   "kickoff": {
@@ -393,7 +393,8 @@
     "h2h_name_stopwords": ["club", "sport", "fc", "afc", "united"]
   },
   "reference_profile": {
-    "_doc": "§13.1 overrides used ONLY by the W9 reproduction test to match myindep.json bit-for-bit.",
+    "_doc": "§13.1 overrides used ONLY by the W9 reproduction test to match myindep.json bit-for-bit. season_games_min pins the pre-2026-10-14 §2.4 gate (5) for the replay; normative reads minimums.season_games_min (1).",
+    "season_games_min": 5,
     "ah_rungs": [1, -1],
     "restricted_pivot": false,
     "extra_markets": false,

@@ -20,6 +20,7 @@ try:
         _parse_squad_averages,
         _parse_standings,
         _parse_venue,
+        standings_status,
     )
 except ImportError:  # repo root on sys.path instead of tools/
     from tools.scrape_fixtures import (
@@ -32,6 +33,7 @@ except ImportError:  # repo root on sys.path instead of tools/
         _parse_squad_averages,
         _parse_standings,
         _parse_venue,
+        standings_status,
     )
 
 
@@ -183,6 +185,54 @@ class TestParseStandings:
         assert "d" not in out["home"]
         assert "l" not in out["home"]
         assert "diff" not in out["home"]
+
+    def _row(self, tid, played=1, pts=3, pos=1):
+        return {"team": {"_id": tid}, "pos": pos, "pointsTotal": pts, "total": played,
+                "goalsForTotal": 2, "goalsAgainstTotal": 1}
+
+    def test_finds_teams_in_non_first_group_table(self):
+        # 2026-10-14: group-stage payloads (AFC2: 8x4, RUS Cup: 4x4, VEN: 5x4)
+        # hold the tie's teams outside tables[0]; tables[0]-only parsing
+        # reported "standings missing" on data the endpoint returned.
+        data = {"tables": [
+            {"totalrows": 4, "tablerows": [self._row(111), self._row(222)]},
+            {"totalrows": 4, "tablerows": [self._row(333), self._row(444)]},
+            {"totalrows": 4, "tablerows": [self._row(HOME_ID), self._row(AWAY_ID)]},
+        ]}
+        out = _parse_standings(data, HOME_ID, AWAY_ID)
+        assert out["home"]["played"] == 1 and out["away"]["played"] == 1
+        assert out["tableSize"] == 4
+
+    def test_prefers_both_team_table_with_most_played(self):
+        # Split-season payloads (Primera: overall + splits) hold both teams in
+        # several tables; the most-played one is the current full table.
+        data = {"tables": [
+            {"totalrows": 15, "tablerows": [self._row(HOME_ID, 11, 19), self._row(AWAY_ID, 11, 16)]},
+            {"totalrows": 15, "tablerows": [self._row(HOME_ID, 16, 19), self._row(AWAY_ID, 16, 29)]},
+        ]}
+        out = _parse_standings(data, HOME_ID, AWAY_ID)
+        assert out["home"]["played"] == 16 and out["away"]["played"] == 16
+
+    def test_split_across_groups_falls_back_to_first_table_partial(self):
+        # No single table holds both sides: legacy tables[0] partial is kept
+        # (one-sided row for diagnostics; the engine still gates it).
+        data = {"tables": [
+            {"totalrows": 4, "tablerows": [self._row(HOME_ID), self._row(111)]},
+            {"totalrows": 4, "tablerows": [self._row(AWAY_ID), self._row(222)]},
+        ]}
+        out = _parse_standings(data, HOME_ID, AWAY_ID)
+        assert out is not None and "home" in out and "away" not in out
+
+    def test_standings_status_values(self):
+        assert standings_status(None, None, None) == "no_season_id"
+        assert standings_status({"tables": []}, 1, None) == "tables_empty"
+        assert standings_status({"tables": [{"tablerows": []}]}, 1, None) == "tables_empty"
+        assert standings_status({"tables": [{"tablerows": [self._row(111)]}]}, 1, None) \
+            == "no_table_with_both_teams"
+        both = {"home": {"played": 1}, "away": {"played": 1}}
+        assert standings_status({"tables": [{"tablerows": [self._row(1)]}]}, 1, both) == "found"
+        assert standings_status({"tables": [{"tablerows": [self._row(1)]}]}, 1,
+                                {"home": {"played": 1}}) == "found_partial"
 
 
 class TestParseGoals:

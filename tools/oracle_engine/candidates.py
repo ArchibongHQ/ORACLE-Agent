@@ -477,6 +477,12 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
     o25 = model.get("o25")
     btts_yes = sum(p for (i, j), p in ft.items() if i >= 1 and j >= 1) if ft else None
     has_real_xg = bool(model.get("hasRealXg"))
+    # [2026-10-13 venueSplit fix] Forward the lambda's real venue-split flag
+    # (stamped on the analysis model by analyze_fixture) instead of None:
+    # report.build_gap_manifest reads None as "missing", which produced the
+    # systematic 239/239 venueSplit absence. .get() so hand-built analyses
+    # in older tests stay valid (None = still reported missing, never guessed).
+    venue_split_used = model.get("venueSplitUsed")
     # [Phase 4] WHERE the lambdas came from, which is what decides how much model
     # is allowed on top of them. Forwarded per-fixture by `analyze_fixture`
     # (see the `model` dict there), so a thin-book fallback in market mode
@@ -862,7 +868,7 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
         "eventId": fid, "home": home, "away": away, "league": league, "kickoffUtc": kickoff,
         "status": "ANALYZED", "eligible": True,
         "vetoedBy": [f"{c['label']}: {r}" for c in cands for r in c["gate_reasons"]],
-        "stats": ev.get("stats") or {}, "xg": ev.get("xg"), "venueSplitUsed": None,
+        "stats": ev.get("stats") or {}, "xg": ev.get("xg"), "venueSplitUsed": venue_split_used,
         "newsIntel": news, "dqs": dqs, "eliteCup": bool(protocol.get("eliteCup")),
         "htInferred": plaus.get("htInferred", 0),
         "model": ({"pHome": p_h, "pDraw": p_d, "pAway": p_a, "pBttsYes": btts_yes or 0.0,

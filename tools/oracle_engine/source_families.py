@@ -176,11 +176,12 @@ def _rated(ah, dh, aa, da, ev: dict, ratings: dict | None):
 
 
 # ── families (spec §3.3-§3.8) ────────────────────────────────────────────────
-def fam_season(ev: dict, mu, ratings: dict | None = None) -> dict | None:
+def fam_season(ev: dict, mu, ratings: dict | None = None,
+               season_min: int | None = None) -> dict | None:
     st = stats_of(ev).get("standings") or {}
     h, a = st.get("home") or {}, st.get("away") or {}
     nh, na = num(h.get("played")) or 0, num(a.get("played")) or 0
-    nmin = _MIN["season_games_min"]
+    nmin = season_min if season_min is not None else _MIN["season_games_min"]
     if nh < nmin or na < nmin:
         return None
     if None in (num(h.get("gf")), num(h.get("ga")), num(a.get("gf")), num(a.get("ga"))):
@@ -342,15 +343,18 @@ def fh_share(ev: dict) -> float:
 
 
 def build_families(ev: dict, mu, now: datetime, h2h_fix: bool = False,
-                   ratings: dict | None = None) -> tuple[dict, dict]:
+                   ratings: dict | None = None, season_min: int | None = None) -> tuple[dict, dict]:
     """``(families, not_applicable_reasons)`` in FAMILY_ORDER (Context is added
     after calibration by the caller). Lambdas are UNCALIBRATED here. ``ratings``
-    is the opponent-ratings store (proposal, default None = legacy exactly)."""
-    se = fam_season(ev, mu, ratings)
+    is the opponent-ratings store (proposal, default None = legacy exactly).
+    ``season_min`` overrides ``P.minimums.season_games_min`` (the reference
+    profile pins 5 for the 10-09 replay; normative reads the params)."""
+    se = fam_season(ev, mu, ratings, season_min)
+    nmin = season_min if season_min is not None else _MIN["season_games_min"]
     fams = {SEASON: se, RECENT: fam_recent(ev, mu, ratings), XG: fam_xg(ev, mu), H2H: fam_h2h(ev, mu, now, h2h_fix)}
     fams[TABLE] = fam_table(ev, se)
     reasons = {
-        SEASON: f"played < {_MIN['season_games_min']} or standings missing",
+        SEASON: f"played < {nmin} or standings missing",
         RECENT: f"< {_MIN['recent_records_min']} recent match rows",
         XG: "no real xG on both sides (proxy or missing)",
         H2H: f"< {_FAM['h2h_min_meetings']} meetings within {_FAM['h2h_max_years']} years",

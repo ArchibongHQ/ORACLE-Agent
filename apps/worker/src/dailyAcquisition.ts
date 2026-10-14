@@ -764,7 +764,13 @@ export async function sendDailyFixtureReport(): Promise<void> {
                 : `${caption.split("\n")[0] ?? ""}${partSuffix}${zipped ? " (zipped)" : ""}`,
               // Preserved board: the note is never the part that gets cut.
               boardPreserved ? preservedCaptionHead(caption) : ""
-            )
+            ),
+            // [2026-10-13 ledger fix] Date-scope the dedupe to the board date and
+            // anchor the ledger at the repo root: without these the record lands
+            // in process.cwd()/.tmp (the Servy service cwd, not the checkout),
+            // so the repo ledger never shows the delivery and hourly retries
+            // lose their double-send guard.
+            { deliveryDate: today, ledgerRoot: ROOT }
           );
           if (ok) succeeded++;
         }
@@ -1669,6 +1675,9 @@ export async function learningLoopJob(): Promise<void> {
   const date = watYesterdayString(now);
   const health = await runLearningHealthCheck(date, learningDeps());
   const failing = health.failing.length ? ` (${health.failing.join(", ")})` : "";
+  // [2026-10-13] The Telegram suffix names only FAIL/ERROR checks; the log line
+  // above keeps every non-OK check (WARNs included) for diagnostics.
+  const failed = health.failed.length ? ` (${health.failed.join(", ")})` : "";
   process.stdout.write(`[learning] health ${date}: ${health.status}${failing}\n`);
   if (
     (health.status === "FAIL" || health.status === "ERROR") &&
@@ -1678,7 +1687,7 @@ export async function learningLoopJob(): Promise<void> {
     await sendTelegramText(
       env.TELEGRAM_BOT_TOKEN,
       env.TELEGRAM_CHAT_ID,
-      `ORACLE — learning loop health ${health.status} for ${date}${failing}. See .tmp/health/learning_${date}.json.`
+      `ORACLE — learning loop health ${health.status} for ${date}${failed}. See .tmp/health/learning_${date}.json.`
     );
   }
 }

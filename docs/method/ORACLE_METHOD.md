@@ -72,7 +72,7 @@ A fixture is **not analysed** when `kickoff_utc ≤ NOW + P.kickoff.analysis_min
 ### 2.4 Hard minimums (D7)
 
 A fixture that passes §2.3 is analysed only if **both** of these hold:
-- the Season family is applicable: both teams have `standings.played ≥ P.minimums.season_games_min` (5);
+- the Season family is applicable: both teams have `standings.played ≥ P.minimums.season_games_min` (1; owner 2026-10-14: was 5 — MD1 league-phases and cup groups gated out despite full data. The 2026-10-09 reference profile pins 5 for the replay, §13.1);
 - the Recent5 family is applicable: both teams have at least `P.minimums.recent_records_min` (4) rows in `recentMatchDetails`.
 
 If either fails (including `stats` being `null` or standings missing), the record is NO BET with reason `INSUFFICIENT_DATA`. No other data minimum exists. DQ (§9.6) is displayed and used only as the last rank tie-break.
@@ -141,7 +141,7 @@ Family names MUST be spelled exactly as above (`xG(real)` included). The TS V-1 
 
 ### 3.3 Season family
 
-- **Applicable** when both teams have `played ≥ P.minimums.season_games_min` (5).
+- **Applicable** when both teams have `played ≥ P.minimums.season_games_min` (1; reference profile: 5).
 - With `nh, na` = played:
   - `Ah = shrink(gf_h/nh, nh, μ, P.families.season_shrink_k)`
   - `Dh = shrink(ga_h/nh, nh, μ, k)`

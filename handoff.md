@@ -1,6 +1,63 @@
+# SESSION — 2026-10-13 (2nd half): 4-PHASE FIX-AND-BACKFILL EXECUTED (commit 3716936)
+
+**Phase 0** — safety backup `.tmp/manual_backup_20261013_1057/` (heartbeat,
+delivery ledger, sidecar, method-state snapshots).
+
+**Phase 1 (code)** — learning-loop self-race fix (`learning_job_log: OK`, was a
+false FAIL); delivery-ledger date-scope dedupe + `ledgerRoot: ROOT` anchor so
+records land in the repo `.tmp` instead of the Servy service cwd; enrich/gap-fill
+wiring. Gates: changed-area pytest 243 green, worker vitest 208/208, notify
+117/117, typecheck 19/19, build 11/11; OracleWorker restarted (14:03, then again
+~17:20 after the engine-dist force-rebuild).
+
+**Phase 2 (data)** — `gapfill_daily.py` +13 injuries, +17 referee-aimode rows.
+venueSplit root cause: `candidates.py` hardcoded `venueSplitUsed: None` → now
+reads `model.get("venueSplitUsed")` (+ regression test in `test_report.py`);
+`oracle_indep_run.py` forwards the real value. News refresh:
+`news/dt=2026-10-13/part.parquet` 425 rows / 301 teams (transfermarkt 260,
+google_ai 108, rss 35, fotmob 22).
+
+**Phase 3 (re-delivery)** — heartbeat `fixtureReportDelivered` renamed →
+`fixtureReportDelivered_prev_2026-10-13` (old stamp 09:42:57Z, 26 picks/6569
+viable), worker one-shot `--run-report-now` re-ran the fixed pipeline →
+**DELIVERED 15:30:02Z, 22 picks/4386 viable**; `.tmp/delivery_ledger.json`
+gained the `date=2026-10-13` record (`oracle-top39-bets-2026-10-13.html`);
+watchdog ledger alarm silenced (`OK card delivered for 2026-10-13`); 2nd/3rd
+one-shots dedupe-skip (`skip — already delivered`).
+
+**Phase 4 (guards)** — `Test-DeliveryLedgerInvariant` (alert LOUDLY, never
+auto-heal) fired live against the pre-fix condition and went silent once Phase 3
+wrote the record. Encoding root cause + guard: `oracle_watchdog.ps1` has no BOM;
+PowerShell 5.1 reads it under the ANSI codepage, so UTF-8 em-dash bytes become
+U+201D which the lexer treats as a string delimiter, silently swallowing
+statements — **all string literals in .ps1 must be ASCII-only (non-ASCII only
+in comments)**, documented in the function header.
+
+**Stale-dist incident closed** — build-freshness WARN `@oracle/engine src > dist
+by 2276s` (03:46 commit vs 03:08 turbo-cache-restored dist mtimes) cleared with
+`pnpm exec turbo build --force --filter=@oracle/engine` (4/4 tasks, 51s);
+OracleWorker restarted onto the fresh dist (startup log clean, crons ticking).
+
+**Learning health (honest state, `tools/learning_health_check.py`)** — 2026-10-12
+overall FAIL is genuine: `outcomes_rows 0/30` (sidecar results only appear in
+the next scrape → auto-resolves at tonight's 10:20 WAT learning run). All other
+links OK: `learning_job_log OK (1 ok/0 failed)`, `closing_odds_capture 93%`,
+`closing_odds_sweep 263/263`, `method_state` honest (all classes below fit
+threshold), `sidecar_fresh` 7.2h.
+
+**Pre-existing test failures** (all reproduced on pristine HEAD via
+stash→test→pop, untouched by this change): `punt.test.ts` sidecar-stats wiring
+x1; `episode1ReportPanels` G1/G2/G3 defaults x2 (env owner override
+`ORACLE_PRICE_INTEGRITY_TOL=2.5`); `batch`/`decision` Claude-CLI weekly-quota
+timeouts; broad pytest tail hangs at 93% (a blocking test near end of
+collection — switched to scoped reruns).
+
+**Blocked on human input** — referee-assignments feed, Kaggle squad dataset;
+10-12 outcomes backfill waits for tomorrow's sidecar.
+
 # GOAL — 2026-10-13: POST-MORTEM FIX PLAN (9 WPs) FOR TODAY'S RUN
 
-**Owner DC12 ruling 2026-10-14:** relax C4 to ≤2 draws (`recent_draws_max` 2) + soften C8 H2H half to ≤1 (`h2h_draws_max`, matching C3); C5 kept. Engine + verifier + audit mirrors updated with tests; frozen-slate fill probe running.
+**Owner DC12 ruling 2026-10-14 (SHIPPED PR #188):** relaxed C4 to ≤2 draws (`recent_draws_max` 2) + softened C8 H2H half to ≤1 (`h2h_draws_max`, matching C3); C5 kept. Frozen-slate result: DC12 1→3 legs (1.19/1.24/1.26), C4 fails 96→30, C8 fails 144→101; verifier NORMAL 48/48 PASS, ALL CHECKS PASS, zero mismatches. Remaining binders for any future fill push: C5 (91 fails), combined-draws>2, g≥0 gate — none touched.
 
 **Owner evidence:** `C:\Users\HP PC\Downloads\Review yesterday.txt` — BHU 10W-2L, Corners 5W-3L, DC12 1W-1L, OVER15 37W-2L (stuffed with 1.01–1.18, wrong mix), Board 31W-8L, Longshots 14W-24L, mid slips 45.7–71.8%. Losers fingerprint: away team-total Overs at long odds, away DNB into home low-blocks, team-corner lines killed by game state, cup 0–0s, 2H underdog legs from trailing teams.
 **Standing owner rules:** OVER15 = Over 1.5 (+Asian 2.0) at 1.20–1.50 only, sub-1.19 legs to GOALS_FAV; 39 is a max never forced (empty slips OK, esp. Elite); METHOD_VERSION bump per batch at integration (agents: do NOT bump it).

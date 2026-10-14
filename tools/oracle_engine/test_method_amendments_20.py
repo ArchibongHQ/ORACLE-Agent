@@ -56,7 +56,7 @@ def _ev(rc=(6.0, 5.0), rca=(5.0, 6.0), n=(5, 5), cavg=(6.0, 5.0), played=(8, 8),
 
 # ── params / version / reference ─────────────────────────────────────────────
 def test_version_params_and_kinds():
-    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-14.1"
+    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-14.2"
     assert DS.KINDS[-1] == "BHU15_NO" and "CORNERS" not in DS.ELEVEN_KINDS and "BHU15_NO" in DS.ELEVEN_KINDS
     assert 6.5 in CSP["total_lines"] and 7.5 in CSP["total_lines"]
     assert METHOD_PARAMS["slips"]["twelve"] is True

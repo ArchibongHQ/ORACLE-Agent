@@ -457,9 +457,27 @@ def check_worker_log(root: Path, day: str, now: datetime, fixtures: Optional[dic
                              f"{LEARNING_JOB}: {oks} ok, {bad} failed; step errors: {'; '.join(bad_lines[:2]) or 'none'}.",
                              "Read the [learning] lines in the worker log; a settle or fit step failed."))
         else:
-            out.append(check("learning_job_log", "FAIL",
-                             f"{LEARNING_JOB} started but never finished ok ({bad} failed).",
-                             "Read the FAILED line in .tmp/servy_worker_stderr.log and re-run the job by hand."))
+            # [2026-10-13 self-race fix] The health check runs INSIDE the nightly job
+            # (dailyAcquisition.ts learningLoopJob), before the wrapper logs the job's
+            # own `ok` line — so a start with no ok yet is usually the current run
+            # still in flight, not an abandoned job. Only call it FAIL when the
+            # latest start is long past (or a FAILED line exists).
+            starts = [ts for ts, k in ev if k == "start" and ts is not None]
+            in_flight = (
+                not bad and not bad_lines and bool(starts)
+                and now - max(starts) < timedelta(minutes=15)
+            )
+            if in_flight:
+                out.append(check(
+                    "learning_job_log", "WARN",
+                    f"{LEARNING_JOB} started {max(starts):%H:%M} UTC and has not logged ok yet; "
+                    "the health check runs inside the job so this is usually the current run still in flight.",
+                    "No action unless this persists 15+ min after 10:20 WAT; then read the FAILED line "
+                    "in .tmp/servy_worker_stderr.log and re-run the job by hand."))
+            else:
+                out.append(check("learning_job_log", "FAIL",
+                                 f"{LEARNING_JOB} started but never finished ok ({bad} failed).",
+                                 "Read the FAILED line in .tmp/servy_worker_stderr.log and re-run the job by hand."))
     return out
 
 
