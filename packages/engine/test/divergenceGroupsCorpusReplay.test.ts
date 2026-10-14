@@ -26,7 +26,7 @@ import { loadEvidCorpus } from "./analysis/loadEvidCorpus.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-export interface CorpusGroupLine {
+interface CorpusGroupLine {
   fixtureId: string;
   market: string;
   league: string;
@@ -35,7 +35,7 @@ export interface CorpusGroupLine {
   label: string;
 }
 
-export function deriveCorpusGroups(): CorpusGroupLine[] {
+function deriveCorpusGroups(): CorpusGroupLine[] {
   const corpus = loadEvidCorpus();
   const byId = new Map(corpus.index.map((r) => [r.id, r.league ?? ""]));
   return [...corpus.prices, ...corpus.ownerPrices].map((p) => {
