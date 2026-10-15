@@ -1,6 +1,6 @@
 # ORACLE Method Specification
 
-**METHOD_VERSION:** `2026-10-15.1` (§1–§15 = 2026-10-09.1 base; §16 = 2026-10-11.1; §17 = 2026-10-12.1; §18–§19.7 = 2026-10-12.2; §20 = 2026-10-12.3; §19.8 = 2026-10-12.4; WP1 = 2026-10-13.1: §4.8 new rows, §8.1 Under narrowing + draw bans, §18 slip 13, §19.9 notes, §21 PROPOSED; post-mortem goal = 2026-10-14.1: §4.10 consistency, §4.11 team gates, §8.4, §18 OVER15 narrow + LONGSHOTS/ELITE bars + DC12 1.01/C8≤2, §20.8 corners game-state, cup exclusion; §23 = 2026-10-15.1: allowed markets, seven slips, no price gates) (must equal `METHOD_VERSION` in `contract/method_params.json`)
+**METHOD_VERSION:** `2026-10-15.2` (§1–§15 = 2026-10-09.1 base; §16 = 2026-10-11.1; §17 = 2026-10-12.1; §18–§19.7 = 2026-10-12.2; §20 = 2026-10-12.3; §19.8 = 2026-10-12.4; WP1 = 2026-10-13.1: §4.8 new rows, §8.1 Under narrowing + draw bans, §18 slip 13, §19.9 notes, §21 PROPOSED; post-mortem goal = 2026-10-14.1: §4.10 consistency, §4.11 team gates, §8.4, §18 OVER15 narrow + LONGSHOTS/ELITE bars + DC12 1.01/C8≤2, §20.8 corners game-state, cup exclusion; §23 = 2026-10-15.1: allowed markets, seven slips, no price gates; §23.10 = 2026-10-15.2: Season group needs >= 5 games and is optional, SUPPORTED reachable, EV gate on every pick, stale recent-form rows ignored, entity-mismatch fixtures NO BET) (must equal `METHOD_VERSION` in `contract/method_params.json`)
 **Status:** normative. The analysis engine (`tools/oracle_engine`) and the verification engine (`tools/oracle_verify`) are each implemented from this document and `contract/method_params.json` alone. They MUST NOT share code (D20).
 **Reference run:** `docs/evidence/directive/2026-10-09/` (frozen per D22). The reference script is `session_scripts/myindep.py`, the reference output is `session_outputs/myindep.json`, and the slip builder is `session_scripts/myslips.py`.
 **Approved decisions:** D1–D24 in the 2026-10-09 plan ("Approved decisions"). Where the reference script and an approved decision differ, the decision is normative here and the difference is listed in §13.
@@ -72,8 +72,10 @@ A fixture is **not analysed** when `kickoff_utc ≤ NOW + P.kickoff.analysis_min
 
 ### 2.4 Hard minimums (D7)
 
+*Live profile (2026-10-15.2, §23.10): only the Recent5 requirement below is a hard minimum; the Season requirement is dropped (`P.minimums.season_required` = false) and the SeasonTable group is merely optional (applicable only when both teams have `played ≥ P.minimums.season_games_min` = 5). The text below is the reference-profile rule.*
+
 A fixture that passes §2.3 is analysed only if **both** of these hold:
-- the Season family is applicable: both teams have `standings.played ≥ P.minimums.season_games_min` (1; owner 2026-10-14: was 5 — MD1 league-phases and cup groups gated out despite full data. The 2026-10-09 reference profile pins 5 for the replay, §13.1);
+- the Season family is applicable: both teams have `standings.played ≥ P.minimums.season_games_min` (5 in the reference profile; the live value was 1 from 2026-10-14 — owner: MD1 league-phases and cup groups gated out despite full data — *superseded live by §23.10 D1, back to 5 and no longer a hard minimum*. The 2026-10-09 reference profile pins 5 for the replay, §13.1);
 - the Recent5 family is applicable: both teams have at least `P.minimums.recent_records_min` (4) rows in `recentMatchDetails`.
 
 If either fails (including `stats` being `null` or standings missing), the record is NO BET with reason `INSUFFICIENT_DATA`. No other data minimum exists. DQ (§9.6) is displayed and used only as the last rank tie-break.
@@ -142,7 +144,7 @@ Family names MUST be spelled exactly as above (`xG(real)` included). The TS V-1 
 
 ### 3.3 Season family
 
-- **Applicable** when both teams have `played ≥ P.minimums.season_games_min` (1; reference profile: 5).
+- **Applicable** when both teams have `played ≥ P.minimums.season_games_min` (5; the 2026-10-14 value 1 is superseded live by §23.10 D1; reference profile: 5).
 - With `nh, na` = played:
   - `Ah = shrink(gf_h/nh, nh, μ, P.families.season_shrink_k)`
   - `Dh = shrink(ga_h/nh, nh, μ, k)`
@@ -1104,7 +1106,7 @@ Everything else (§2–§7 arithmetic, rounding and order) is identical, and the
 | Sidecar | The daily scraped data file with every match's odds and stats. |
 | Slip | A booked accumulator with a SportyBet code: Bankers, Goals, Goal-rich, 39-acca or Full board. |
 | STRONG | At least 3 green flags, none opposing, and the value gates passed. |
-| SUPPORTED | Every family that could vote agrees (at least 2), none opposing, and the value gates passed. Used only to fill the 39-acca. |
+| SUPPORTED | Every family that could vote agrees (at least 2), none opposing, and the value gates passed. Used only to fill the 39-acca. (Live from 2026-10-15.2: at least 2 groups agree, none opposes, undecided groups allowed; it is a normal eligible tier, ranked below STRONG — §23.10 D2.) |
 | Veto (DATA_DISAGREEMENT) | If our probability is more than 15 points away from the market's, the data is treated as unreliable and the bet is refused. |
 | Verifier | The second, independently written engine that re-checks every pick before delivery. |
 | xG | Expected goals from shot quality. Real xG counts as its own family. |
@@ -1400,7 +1402,7 @@ Normative profile only; reference profile unchanged. Evidence: settled review of
 
 ---
 
-## §23 Allowed markets, seven slips, no price gates (METHOD_VERSION 2026-10-15.1; owner request 2026-10-15)
+## §23 Allowed markets, seven slips, no price gates (METHOD_VERSION 2026-10-15.1; owner request 2026-10-15; amended by §23.10 = 2026-10-15.2)
 
 Normative. Overrides §4.8 (live rows), §4.9 item 2, §4.11 items 2–3, §8 (except §8.3 in reduced form), §10, §16.11 live re-check, §18, §19.2, §19.5, §19.6, §19.9, §20.5 distribution, §20.7(b), §20.8 "lowest odds", §20.9 where they conflict. The reference profile (§13.1, `P.reference_profile.*`, `P.reference_profile.seven` = false) is unchanged and keeps the frozen 2026-10-09 replay bit-exact. The live profile is selected by `P.seven` = true. In this section `P.slips` is the seven-slip block; the pre-2026-10-15 slip settings are frozen at `P.reference_profile.slips` and are read by the reference profile only.
 
@@ -1443,18 +1445,19 @@ An eligible candidate satisfies ALL of:
 2. odds > 1.0, fair > 0, kickoff more than `P.kickoff.analysis_min_minutes` (25) away;
 3. `floor_ok` (§23.2);
 4. `|g| ≤ P.gates.veto_abs_gap` (0.15), `g ≥ P.gates.edge_min` (0.03), `p_vote ≥ P.gates.p_min` (0.50), where `g = p_vote − fair`;
-5. STRONG or SUPPORTED under the §16.3 evidence groups with 0 opposing groups;
+5. STRONG or SUPPORTED under the §16.3 evidence groups with 0 opposing groups (SUPPORTED as redefined live by §23.10 D2; the SeasonTable group counts only when applicable per §23.10 D1);
+5a. (2026-10-15.2, §23.10 D3) `ev_ok`: the EV on the Benter gate probability `c` at the analysed `book_as.odds` is `≥ P.gates.ev_min` (0.0), i.e. `c·(1−Q)·odds + Q − 1 ≥ 0` (§16.6), when `P.benter.ev_gate_picks` is true; applies to goal and corner candidates alike;
 6. goal ids: `sop_ok` (§23.6) and `team_gate_ok`; corner ids: fixture corners-eligible (§20.3), §20.7 (a), (c), (d), (e), and `game_state_ok`. The live `team_gate_ok` is: for `tta_o15` the vote edge `p_vote − fair ≥ P.team_gates.away_over_min_edge` (0.05, boundary passes) — rule 2 of §4.11, enforced here and nowhere in the SOP screen; every other live id passes it (the DNB and Double Chance bars of §8.4 have no live market);
 7. `direction_ok` (§23.6 totals-direction rule);
 8. analyst action ≠ VETO (§23.7).
 
-The EV gate stays display + staking only (§19.3). One ascending sort tuple
+The EV gate is display + staking AND (from 2026-10-15.2) a pick-eligibility gate, item 5a (§19.3 is superseded live; ranking `R` is unchanged and contains no EV term). One ascending sort tuple
 
 `R = (−tier_rank, −|green_groups|, −group_share, −g, −p_vote, −priority, −DQ, eventId, canonical_index)`
 
-drives the within-fixture choice, the board and every slip (A3: flags, then edge; the `−odds` and market-chance keys of §19.2/§19.6/§20.8 are removed). `tier_rank`: STRONG 2, SUPPORTED 1. `priority`: goal-rich 2, senior 1, thin 0 (§9.3). `DQ` as §9.6. `canonical_index` = position in the candidate order of §23.1 (the final tie-break). Odds appear in no live key. The within-fixture pick is the eligible candidate minimising `R`; the single-pick board equals the Top best 39 slip (§23.5).
+drives the within-fixture choice, the board and every slip (A3: flags, then edge; the `−odds` and market-chance keys of §19.2/§19.6/§20.8 are removed). `tier_rank`: STRONG 2, SUPPORTED 1 (STRONG therefore always sorts first, also now that SUPPORTED may hold up to all-but-one groups green, §23.10 D2). `priority`: goal-rich 2, senior 1, thin 0 (§9.3). `DQ` as §9.6. `canonical_index` = position in the candidate order of §23.1 (the final tie-break). Odds appear in no live key. The within-fixture pick is the eligible candidate minimising `R`; the single-pick board equals the Top best 39 slip (§23.5).
 
-Live NO-BET reasons: `BETTING_CLOSED`, `INSUFFICIENT_DATA`, `DATA_DISAGREEMENT`, `NO_MARKET_PASSES`. The closest candidate is the best by `R` among allowed non-eligible candidates; `why_rejected` adds the SOP reason codes, `PICK_FLOOR(<=1.25)`, `DIRECTION`, `GAME_STATE` and `ANALYST_VETO`; no `BANKER_*` reason exists live.
+Live NO-BET reasons: `BETTING_CLOSED`, `INSUFFICIENT_DATA`, `DATA_DISAGREEMENT`, `NO_MARKET_PASSES`, and (2026-10-15.2, §23.10 D4) `DATA_ENTITY_MISMATCH`. `INSUFFICIENT_DATA` is now emitted live only when the Recent5 minimum (§2.4, `P.minimums.recent_records_min`) fails or `stats` is null; a missing or short season table no longer triggers it (§23.10 D1). The closest candidate is the best by `R` among allowed non-eligible candidates; `why_rejected` adds the SOP reason codes, `PICK_FLOOR(<=1.25)`, `DIRECTION`, `GAME_STATE`, `ANALYST_VETO` and (2026-10-15.2) `EV` (item 5a failed; this is the live name of the `EV_NEGATIVE` entry of §16.3); no `BANKER_*` reason exists live.
 
 ### 23.5 Seven slips + removed slips
 
@@ -1516,3 +1519,28 @@ Booking keeps every non-price drop (kickoff < `P.kickoff.booking_min_minutes` (1
 ### 23.9 Output fields + settlement
 
 Method output adds `method.slips` (the seven keys only), `slips_meta`, `seven = true`, an `allowed_markets` echo, `analyst {status, reviewed, verdicts}`, and on EVERY scored candidate (goal and corner alike) `floor_ok, sop_ok, sop_reasons, sop_detail, direction_ok, game_state_ok, analyst`, plus the Benter/EV fields of §16.6. The report shows only allowed markets and the seven slips in the §23.5 order, with `Booked @`, `Drift %`, the Opus badge and SOP reasons on the closest candidate. Settlement grades the seven kinds (old kinds kept for history); `btts_yes` grading and team-corner stems already exist — only the new total/team corner lines are added. `fit_method_state.py` writes `corners_var_ratio = {phi, n}` = `Σ(y − λ)² / Σλ` over settled corner legs, clamped to `P.corners.slip.var_ratio_clamp`.
+
+### 23.10 Amendment 2026-10-15.2 (owner, after the 2026-10-15 board probe)
+
+Normative for the live profile (`P.seven` = true) only. The reference profile (`P.reference_profile.*`, which pins its own `season_games_min` = 5, no `season_required`, no EV pick gate, no data hygiene) is untouched and the frozen 2026-10-09 replay stays bit-exact. Evidence: on the 2026-10-15 board 19 of 34 picks rested on a season table of fewer than 5 games and were skewed to Unders; SUPPORTED was unreachable; 30 of 34 legs had negative EV on `c`; last-season form rows were still being read; and a fixture flagged `entityMismatch` was picked.
+
+**D1 — Season table needs 5 games and is optional** (`P.minimums.season_games_min` = 5, `P.minimums.season_required` = false). Supersedes the 2026-10-14 text of §2.4 and §3.3 (`season_games_min` 5→1).
+- The SeasonTable group (Season + Table members, §16.3) is applicable only when BOTH teams have `standings.played ≥ P.minimums.season_games_min` (5) in the table the engine uses. Below that, or with an empty, missing or played-0 table, the group is NOT applicable: it does not vote, is not green and is not opposing.
+- Because `season_required` is false, that is no longer `INSUFFICIENT_DATA` (§2.4): the fixture is still analysed on its other groups. Recent5 stays required (`P.minimums.recent_records_min` = 4). Tiers still need ≥ 2 applicable groups, so a fixture with Recent5 alone can never be picked.
+- The corners' own season group (`played ≥ 5`, §20) is unchanged.
+- Why: a table of 1–4 games says almost nothing, yet it was voting and carrying picks; no table now means no vote, not a made-up one.
+
+**D2 — SUPPORTED is reachable** (`P.gates.supported_min_green` = 2). Supersedes §7.5/§16.3 SUPPORTED for the live profile.
+- SUPPORTED = at least `P.gates.supported_min_green` (2) GREEN groups, 0 OPPOSING groups; neutral groups (applicable, neither green nor opposing) are allowed; plus all §23.4 gates. The `supported_min_applicable` ≥ 2 and `|grn| = |app|` conditions no longer apply live.
+- STRONG is unchanged (§16.3) and ranks first (`tier_rank` 2 vs 1, §23.4). Elite is unchanged (it needs every applicable group green, §23.5).
+- Why: with "all applicable green" SUPPORTED was identical to STRONG's 2-group branch, so the tier could never appear; one disagreeing-but-not-opposing group should not discard a 2-group-green leg.
+
+**D3 — EV gate on every pick** (`P.benter.ev_gate_picks` = true, `P.gates.ev_min` = 0.0). Supersedes §19.3 and the 23.4 "display + staking only" text.
+- A live candidate (goal and corner) is eligible only when `c·(1−Q)·odds + Q − 1 ≥ P.gates.ev_min`, with `c` the Benter gate probability (§16.6) and `odds` the analysed `book_as.odds` (the Goal Bounds twin's price when it is the better price). It applies to the board and to every slip (§23.4 item 5a). Boundary passes.
+- Ranking `R` is unchanged and carries no EV term. A candidate failing it is not eligible; as the closest candidate its `why_rejected` carries `EV`.
+- Why: 30 of 34 legs on the 10-15 board were negative EV on `c`, so the system was booking bets its own gate probability says lose money.
+
+**D4 — Data hygiene** (`P.data_hygiene.recent_max_age_days` = 120, `P.data_hygiene.block_entity_mismatch` = true).
+- *Stale recent rows.* A row of `stats.recentMatchDetails.{home,away}` dated more than `recent_max_age_days` (120) days before NOW (§2.2) is ignored everywhere recent rows are read live: the Recent5 family, the §23.6 SOP screens (scored/conceded rates, the `EMPIRICAL` rule, `recent_records_min` counts) and the analyst packet. The filter is applied before the "last 5" window is cut (the window is then the first 5 surviving rows). A row with no date is kept and counted in the census as `recent_undated`. Boundary: age exactly 120 days is kept.
+- *Entity mismatch.* A fixture whose sidecar `stats` carry a truthy `entityMismatch` is NO BET with reason `DATA_ENTITY_MISMATCH` (live only; checked before scoring, no closest candidate).
+- Why: last-season form rows describe a different team (new squad, new manager), and a fixture whose data was matched to the wrong club is worse than no data.
