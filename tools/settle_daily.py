@@ -200,9 +200,10 @@ def _norm(s: Any) -> str:
 
 def _teams_match(*pairs: tuple[Any, Any]) -> bool:
     """Every pair must name the same two teams, in either order."""
-    names = [(_norm(a), _norm(b)) for a, b in pairs if a is not None]
-    if not names:
+    # A missing/blank value in any pair never matches (a None id must not equal anything).
+    if not pairs or any(not _norm(x) for p in pairs for x in p):
         return False
+    names = [(_norm(a), _norm(b)) for a, b in pairs]
     first = set(names[0])
     return all(set(n) == first for n in names)
 

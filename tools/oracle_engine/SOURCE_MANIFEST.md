@@ -38,13 +38,14 @@ manifest being updated):
 - report:             adaf8c9729ff0e9c
 - doctrine:           467e152a222891ad
 - shadow_fields:      08ddcf8a602f7623
-- analyst:             bb5c84e267c1deeb
+- analyst:             295001e08d615ed4
 - audit:               242eeb317143b6f1
 - market_map:          9a9df7de80fcaee8
 - candidates:          9fdf6b3e3db90acc
 - run:                 2d92e9eeb2068aa5
 
 Changelog (post-merge edits reflected above):
+- 2026-10-15 (probe fix 2): `analyst` SDK fallback accepts CLAUDE_API_KEY.
 - 2026-10-15 (probe fix): `analyst` `_prune` no longer raises on numpy scalars (every
   goal leg's review packet failed in-process); status judged against the whole shortlist.
 - 2026-10-15 (wave B review fixes): `run` (oracle_indep_run.py) line restored to

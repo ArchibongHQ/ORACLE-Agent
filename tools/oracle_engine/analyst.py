@@ -10,7 +10,7 @@ stamped ``analystStatus`` partial / unavailable.
 Call path: ``claude -p --model claude-opus-5-5 --output-format json --max-turns 1``, prompt
 on stdin (precedent ``tools/swarm_dispatch.py`` ``_call_claude_code_haiku``,
 ``packages/llm/src/callClaudeCode.ts``). Optional second rung: the Anthropic SDK,
-only when ``ANTHROPIC_API_KEY`` is set and ``anthropic`` imports. The transport
+only when ``ANTHROPIC_API_KEY`` (else ``CLAUDE_API_KEY``) is set and ``anthropic`` imports. The transport
 is an injectable ``call_fn(prompt, timeout_s) -> str | None``.
 
 Rows are slate-contract rows (``report.rows_from_selection`` camelCase: eventId,
@@ -517,13 +517,20 @@ def call_claude_cli(prompt: str, timeout_s: float) -> str | None:
     return parse_envelope(out)
 
 
+def sdk_api_key() -> str | None:
+    """ANTHROPIC_API_KEY first, else CLAUDE_API_KEY (the live .env name); None when neither."""
+    return os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("CLAUDE_API_KEY") or None
+
+
 def call_anthropic_sdk(prompt: str, timeout_s: float) -> str | None:
-    """Optional rung 2: only with ANTHROPIC_API_KEY set and `anthropic` installed."""
-    if not os.environ.get("ANTHROPIC_API_KEY"):
+    """Optional rung 2: only with an API key (ANTHROPIC_API_KEY, else the
+    .env's CLAUDE_API_KEY) set and `anthropic` installed. The key is never logged."""
+    key = sdk_api_key()
+    if not key:
         return None
     try:
         import anthropic  # optional dependency, never required
-        client = anthropic.Anthropic(timeout=timeout_s, max_retries=0)
+        client = anthropic.Anthropic(api_key=key, timeout=timeout_s, max_retries=0)
         msg = client.messages.create(model=SDK_MODEL, max_tokens=16000,
                                      messages=[{"role": "user", "content": prompt}])
         if getattr(msg, "stop_reason", None) == "refusal":

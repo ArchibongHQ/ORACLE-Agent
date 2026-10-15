@@ -492,6 +492,23 @@ def test_gismo_resolves_when_the_sidecar_does_not():
     assert r.source == "gismo"
 
 
+def test_gismo_matches_without_ids_do_not_match_every_target():
+    def gm(h, a, hg, ag):
+        return {"time": {"date": "02/10/26"}, "teams": {"home": {"name": h}, "away": {"name": a}},
+                "result": {"home": hg, "away": ag}}
+    # two matches on the date, no uid/_id on either; targets are matched by name only
+    gismo = {"matches": [gm("Alpha FC", "Beta FC", 1, 3), gm("Gamma FC", "Delta FC", 0, 0)]}
+    t1 = {**TARGET}
+    t2 = {**TARGET, "eventId": "sr:match:2", "home": "Gamma FC", "away": "Delta FC"}
+    got = sd.resolve_results([t1, t2], sidecar={"events": []}, gismo=gismo)
+    assert (got["sr:match:1"].home_goals, got["sr:match:1"].away_goals) == (1, 3)
+    assert (got["sr:match:2"].home_goals, got["sr:match:2"].away_goals) == (0, 0)
+    # a target that names neither team gets no score
+    t3 = {**TARGET, "eventId": "sr:match:3", "home": "Zeta", "away": "Eta"}
+    assert "sr:match:3" not in sd.resolve_results([t3], sidecar={"events": []}, gismo=gismo)
+    assert not sd._teams_match((None, None), ("a", "b"))
+
+
 def test_sidecar_orientation():
     """A home-team box played AWAY must be swapped into the fixture's frame."""
     got = sd.resolve_results([TARGET], sidecar=_sidecar_with_box("away", 1, 3))

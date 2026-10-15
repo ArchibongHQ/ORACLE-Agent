@@ -1496,8 +1496,8 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
 
     def _settle(rec, ev, fams, census):
         ch = choose(rec["_cands"], cfg, rec["labels"], rec)
-        if "families" not in rec:
-            rec["families"] = _fam_view(fams, rec.pop("_why_not", {}))
+        if "_why_not" in rec:    # analysed record: init families={} must be filled (once)
+            rec["families"] = _fam_view(fams, rec.pop("_why_not"))
         rec["calibration"] = dict(H=cal["H"], rho=cal["rho"], S=cal["S"], target_n=cal["target_n"],
                                   **({"kappa": cal["kappa"]} if "kappa" in cal else {}))
         rec.pop("pick", None)

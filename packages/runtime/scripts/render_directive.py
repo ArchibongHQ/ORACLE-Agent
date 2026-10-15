@@ -1984,11 +1984,33 @@ def _opus_status(m: dict) -> str:
     if status == "off":
         return "<p>The Opus review is off for this board.</p>"
     if status == "unavailable":
-        return "<p>The Opus review was not available. All legs count as keep.</p>"
+        return ('<p>Opus 5.5 review: not available.</p>'
+                '<p class="banner warn"><strong>Warning: Opus did not read every leg. The legs it did not read shipped without the Opus check.</strong></p>')
     n = a.get("reviewed")
-    read = f" It read {plural(n, 'leg')}." if isinstance(n, int) else ""
-    note = " The other legs count as keep." if status == "partial" else ""
-    return f"<p>The Opus review ran.{read}{note}</p>"
+    n = n if isinstance(n, int) and not isinstance(n, bool) else None
+    total = a.get("shortlisted")
+    if not (isinstance(total, int) and not isinstance(total, bool)):
+        # older files: the unique legs across the slips
+        total = len({
+            (leg.get("eventId"), leg.get("type_key"))
+            for legs in (m.get("slips") or {}).values()
+            for leg in (legs or [])
+            if isinstance(leg, dict)
+        })
+    incomplete = status == "partial" or (
+        n is not None and (n < total or (n == 0 and total > 0))
+    )
+    head = (
+        f"<p>Opus 5.5 review: reviewed {n} of {total} legs.</p>"
+        if n is not None
+        else f"<p>Opus 5.5 review: status {esc(status)}.</p>"
+    )
+    warn = (
+        '<p class="banner warn"><strong>Warning: Opus did not read every leg. The legs it did not read shipped without the Opus check.</strong></p>'
+        if incomplete
+        else ""
+    )
+    return head + warn
 
 
 def render_codes_eleven(m: dict) -> str:

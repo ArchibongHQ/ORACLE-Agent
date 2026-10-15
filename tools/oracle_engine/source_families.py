@@ -238,12 +238,24 @@ def fam_recent(ev: dict, mu, ratings: dict | None = None) -> dict | None:
     vw = float(_FAM["recent_venue_weight"])
 
     def wavg(ms, side, key):
-        ws = [vw if m.get("venue") == side else 1.0 for m in ms]
-        return sum((num(m.get(key)) or 0) * w for m, w in zip(ms, ws)) / sum(ws)
+        # A row with a missing score is skipped (never counted as 0 goals);
+        # mirrors tools/oracle_verify/method.py wavg. None when no row has it.
+        tot = den = 0.0
+        for m in ms:
+            v = num(m.get(key))
+            if v is None:
+                continue
+            w = vw if m.get("venue") == side else 1.0
+            tot += v * w
+            den += w
+        return tot / den if den else None
 
     k = _FAM["recent_shrink_k"]
-    ah, dh = shrink(wavg(H, "home", "gf"), len(H), mu, k), shrink(wavg(H, "home", "ga"), len(H), mu, k)
-    aa, da = shrink(wavg(A, "away", "gf"), len(A), mu, k), shrink(wavg(A, "away", "ga"), len(A), mu, k)
+    avgs = (wavg(H, "home", "gf"), wavg(H, "home", "ga"), wavg(A, "away", "gf"), wavg(A, "away", "ga"))
+    if None in avgs:
+        return None
+    ah, dh = shrink(avgs[0], len(H), mu, k), shrink(avgs[1], len(H), mu, k)
+    aa, da = shrink(avgs[2], len(A), mu, k), shrink(avgs[3], len(A), mu, k)
     ah, dh, aa, da = _rated(ah, dh, aa, da, ev, ratings)
     lh, la = lam_mult(ah, dh, aa, da, mu, _FAM["recent_hfa"])
     return dict(lh=lh, la=la, w=_FAM["recent_weight"], n=min(len(H), len(A)))

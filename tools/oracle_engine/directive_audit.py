@@ -497,19 +497,18 @@ def check_pick(pk: dict, ev: dict | None, rows: dict[str, dict], devig: str = "p
         draw_ok = dv is not None
         if dv is not None:
             groups["Draw"] = dv
+    # The votes above are re-derived independently; the tier RULE over those
+    # votes is the selector's own (shared predicates), so a tier-rule change can
+    # never make the audit reject a pick the selector rightly made.
+    from .directive_select import _flags_strong, _flags_supported   # noqa: PLC0415 - avoid an import cycle at load
     if "groups" in pk:                                   # §16.3 evidence groups
-        g, a = sum(v == "green" for v in groups.values()), len(groups)
-        o = sum(v == "opposing" for v in groups.values())
-        strong = o <= _EG["strong_max_opposing"] and (
-            g >= _EG["strong_min_groups"]
-            or (g >= _EG["strong_alt_min_groups"] and (g == a or not _EG["strong_alt_requires_all_applicable_green"])))
-        supported = a >= _EG["supported_min_applicable"] and g == a and o == 0
+        votes = dict(groups=groups, green_groups=[k for k, v in groups.items() if v == "green"],
+                     opposing_groups=[k for k, v in groups.items() if v == "opposing"], group_share=0.0)
         groups_ok = groups == pk["groups"]
     else:
-        g, a, o = len(green), len(app), len(opp)
-        strong = g >= _G["strong_min_flags"] and o <= _G["strong_max_opposing"]
-        supported = a >= _G["supported_min_applicable"] and g == a and o == 0
+        votes = dict(green=green, applicable=app, opposing=opp, share=0.0)
         groups_ok = True
+    strong, supported = _flags_strong(votes), _flags_supported(votes)
     tier_ok = strong if pk["tier"] == "STRONG" else (supported and not strong) if pk["tier"] == "SUPPORTED" else False
     if (not tier_ok or not groups_ok or not draw_ok or green != pk["green"] or opp != pk["opposing"] or app != pk["applicable"]
             or pk["edge"] < _G["edge_min"] or (pk["p_vote"] if on_vote else pk["p"]) < _G["p_min"]):
