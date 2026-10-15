@@ -1,4 +1,9 @@
-"""§19 selection-bias corrections (METHOD_VERSION 2026-10-12.2) in the verifier."""
+"""§19 selection-bias corrections (METHOD_VERSION 2026-10-12.2) in the verifier.
+
+2026-10-15.1 (plan §7.0 / §7.3): the lowest-odds ranking (K_m goal preference, K_f market chance), the
+goal-rich Over odds floor and the gates.odds window are off in the live seven profile; tests of those
+were deleted or rewritten to the live key R. Their primitives (mt.km, kf_of) keep unit tests.
+"""
 
 from __future__ import annotations
 
@@ -15,9 +20,12 @@ from tools.oracle_verify.data import resolve_profile
 
 def test_profiles(P):
     n, r = resolve_profile(P, "normative"), resolve_profile(P, "reference")
-    for k in ("identity_votes", "strength_gap", "odds_floor_goalrich_over", "km_lowest_odds", "kf_market_chance"):
+    for k in ("identity_votes", "strength_gap"):
         assert n[k] is True and r[k] is False
-    assert n["ev_gate_picks"] is False
+    # plan §7.0: seven -> goal-rich Over floor, lowest-odds K_m and market-chance K_f are off live
+    for k in ("odds_floor_goalrich_over", "km_lowest_odds", "kf_market_chance"):
+        assert n[k] is False and r[k] is False
+    assert n["rank_key"] == "seven" and n["ev_gate_picks"] is False
 
 
 # --- §19.1 identity votes ------------------------------------------------------------------
@@ -58,27 +66,24 @@ def test_km_order():
     assert mt.best_km([a, b]) is a                                   # ties: canonical order, earlier wins
 
 
-def test_gp_flag(norm_derived):
-    from tools.oracle_verify.slips18 import is_goal_over
-    seen = 0
-    for r in norm_derived["fixtures"]:
-        for c in r.get("cands") or []:
-            assert c["gp"] == (1 if (r.get("goal_rich") and is_goal_over(c)) else 0)
-            seen += c["gp"]
-    assert seen > 0
+def test_gp_flag(norm_derived, ref_derived):
+    """The goal-preference flag (gp) fed only the lowest-odds K_m (plan §7.0 turns km_lowest_odds off, §7.3
+    deletes the goal_pref branch for live): no live candidate carries it."""
+    for d in (norm_derived, ref_derived):
+        for r in d["fixtures"]:
+            for c in r.get("cands") or []:
+                assert "gp" not in c and "km19" not in c
 
 
-def test_picks_are_km_best(norm_w1_derived, P_w1):
-    from tools.oracle_verify.data import resolve_profile
-    prof = resolve_profile(P_w1, "normative")
+def test_picks_are_min_r_among_eligible(norm_w1_derived, P_w1):
+    """Plan §7.4: the fixture's pick is the minimum of R over its eligible candidates (odds in no key)."""
+    from tools.oracle_verify import slips7 as s7
+    assert norm_w1_derived["ranked"]
     for r in norm_w1_derived["ranked"]:
         pk = r["pick"]
-        if pk["pivot"]:
-            continue
-        # WP1: the K_m contest runs inside the banker-eligible, tripwire-passing pool.
-        pool, _ = mt.selection_pool(r, P_w1, prof)
-        pool = [c for c in pool if (c["strong"] if pk["tier"] == "STRONG" else c["supported"])]
-        assert mt.km(pk) == max(mt.km(c) for c in pool)
+        pool = [c for c in r["cands"] if s7.is_eligible(c, r, P_w1)]
+        assert s7.is_eligible(pk, r, P_w1)
+        assert s7.rank_key(r, pk) == min(s7.rank_key(r, c) for c in pool)  # the pick is a copy: compare by key
 
 
 # --- §19.3 EV gate off ----------------------------------------------------------------------
@@ -128,47 +133,7 @@ def test_reference_has_no_kappa(ref_derived):
 
 # --- §19.5 goal-rich Over floor ---------------------------------------------------------------------
 
-def test_goalrich_over_floor(norm_derived, P):
-    lo = P["gates"].get("goalrich_low_floor", P["gates"]["odds_min_goalrich_over"])
-    low = 0
-    for r in norm_derived["fixtures"]:
-        for c in r.get("cands") or []:
-            if c["odds"] < P["gates"]["odds_min"]:
-                assert r["goal_rich"] and c["market_id"] in mt.GOALRICH_OVER_IDS and c["odds"] >= lo
-                low += 1
-        for c in r.get("xcands") or []:
-            if c["market_id"] in ("ou_o05", "fh_o05") and not (
-                    r.get("goal_rich") and c["market_id"] in mt.GOALRICH_OVER_IDS):
-                # WP1 slip-pool-only legs: scored up to the ceiling outside the low floor.
-                assert P["slips"]["low_odds_floor"] <= c["odds"] <= P["gates"]["odds_max"]
-                continue
-            top = lo if (r.get("goal_rich") and c["market_id"] in mt.GOALRICH_OVER_IDS) else P["gates"]["odds_min"]
-            assert c["odds"] < top
-    assert low > 0
-
-
-def test_pick_odds_floor_misuse(norm_w1_output, sidecar, P_w1, norm_w1_derived):
-    rec = next(r for r in norm_w1_output["records"]
-               if r.get("pick") and r["labels"]["goal_rich"]
-               and r["pick"]["market_id"] in mt.GOALRICH_OVER_IDS)
-    v = checks.verify(norm_w1_output, sidecar, P_w1, NOW, "normative", derived=norm_w1_derived)
-    assert next(o for o in v["picks"] if o["eventId"] == rec["eventId"])["verdict"] == "PASS"
-    Q = copy.deepcopy(P_w1)
-    # WP1: the goal-rich low floor lives at gates.goalrich_low_floor (1.15).
-    Q["gates"]["goalrich_low_floor"] = rec["pick"]["odds"] + 0.01  # floor above the pick -> out of window
-    v = checks.verify(norm_w1_output, sidecar, Q, NOW, "normative", derived=norm_w1_derived)
-    o = next(o for o in v["picks"] if o["eventId"] == rec["eventId"])
-    assert o["verdict"] == "DROP" and any(x.startswith("ODDS_FLOOR_MISUSE(pick odds") for x in o["reasons"])
-
-
-# --- §19.6 K_f ---------------------------------------------------------------------------------------
-
-def test_kf_fair_before_edge(norm_w1_derived, P_w1):
-    prof = resolve_profile(P_w1, "normative")
-    keys = [mt.kf_of(r["pick"], r, prof) for r in norm_w1_derived["ranked"]]
-    assert keys == sorted(keys, reverse=True)
-    r = norm_w1_derived["ranked"][0]
-    assert mt.kf_of(r["pick"], r, prof)[3] == r["pick"]["fair"]
+# --- ranking order (plan 7.3; formerly 19.6 K_f) ---
 
 
 def test_rank_order_mismatch(norm_w1_output, sidecar, P_w1, norm_w1_derived):
@@ -250,14 +215,3 @@ def test_self_slate_real_params_passes(norm_derived, sidecar, P):
     out = mt.to_output(norm_derived, P, include_candidates=True)
     v = checks.verify(out, sidecar, P, NOW, "normative", derived=norm_derived)
     assert v["all_checks_pass"], (v["alerts"], [x for x in v["picks"] if x["verdict"] != "PASS"][:3])
-
-
-def test_goalrich_over_ids_are_read_from_params_not_hard_coded(P):
-    assert set(mt.goalrich_over_ids(P)) == {"ou_o15", "ou_o05", "tth_o05", "tta_o05", "fh_o05"}
-    assert set(mt.GOALRICH_OVER_IDS) == set(mt.goalrich_over_ids(P))
-    Q = copy.deepcopy(P)
-    Q["gates"]["goalrich_over_markets"] = ["ou_o1.5", "tth_o0.5"]
-    assert mt.goalrich_over_ids(Q) == ("ou_o15", "tth_o05")
-    Q["gates"]["goalrich_over_markets"] = ["not_a_market"]
-    with pytest.raises(ValueError):
-        mt.goalrich_over_ids(Q)

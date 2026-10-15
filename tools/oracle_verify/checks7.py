@@ -338,6 +338,21 @@ def method(slate, d, P):
                    (x if isinstance(x, dict) else {}).get("type_key")) for x in raw.get(k) or []]
         ours = [(x["eventId"], x["type_key"]) for x in mine.get(k) or []]
         if theirs == ours:
+            # [§23.7] Same legs: each leg's own numbers must match the verifier's too
+            # (a self-consistent p_vote/g edit keeps the joints but is still wrong).
+            for i, (leg, x) in enumerate(zip(raw.get(k) or [], mine.get(k) or [])):
+                if not isinstance(leg, dict):
+                    continue
+                rs = [f"SLIP_LEG_MISMATCH({k}.{f}: slate {leg.get(f)} vs verifier {x.get(f)})"
+                      for f in ("fair", "p_vote", "g", "p")
+                      if f in leg and x.get(f) is not None and not _rel_ok(_f(leg.get(f)), x.get(f))]
+                if "odds" in leg and _f(leg.get("odds")) != x.get("odds"):
+                    rs.append(f"SLIP_LEG_MISMATCH({k}.odds: slate {leg.get('odds')} vs verifier {x.get('odds')})")
+                for f in ("tier", "green_groups"):
+                    if f in leg and (list(leg[f]) if isinstance(leg[f], list) else leg[f]) != x.get(f):
+                        rs.append(f"SLIP_LEG_MISMATCH({k}.{f}: slate {leg.get(f)} vs verifier {x.get(f)})")
+                if rs:
+                    per.setdefault((k, i), []).extend(rs)
             m, mm = (slate.get("slips_meta") or {}).get(k) or {}, (d.get("slips_meta") or {}).get(k) or {}
             for f in ("fair_joint", "p_joint", "total_odds"):
                 if f in m and not _rel_ok(_f(m.get(f)), mm.get(f)):

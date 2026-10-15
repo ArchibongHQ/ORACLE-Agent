@@ -1,4 +1,11 @@
-"""§20 Corners Only slip (METHOD_VERSION 2026-10-12.3) in the verifier: unit tests from the spec text."""
+"""§20 Corners Only slip (METHOD_VERSION 2026-10-12.3) in the verifier: unit tests from the spec text.
+
+2026-10-15.1 (plan §2 / §6.4 / §7.5): the live corner lines are 5.5-12.5 (total) and 1.5-6.5 (team), there is
+no corner odds floor, and the "Corners Only" slip is now CORNERS_OVER inside the seven slips. The slip-level
+and check-level tests below were re-pointed to CORNERS_OVER; the seven-path maths (negative binomial, game
+state flag, choice key without odds) are in test_method_v23.py. The slips20 unit tests that still run on the
+coded pre-2026-10-15.1 defaults (gate letters, choose) are kept as primitive tests.
+"""
 
 from __future__ import annotations
 
@@ -37,7 +44,7 @@ def _score(P, ev, recal=lambda x: x):
 def test_version_and_profiles(P, ref_derived):
     assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-15.1"
     assert resolve_profile(P, "normative")["corners_slip"] and not resolve_profile(P, "reference")["corners_slip"]
-    assert P["slips"]["kinds"][-2:] == ["CORNERS", "BHU15_NO"]
+    assert P["slips"]["kinds"][4] == "CORNERS_OVER" and "CORNERS" not in P["slips"]["kinds"]
     assert "CORNERS" not in ref_derived["slips"]  # §20: reference profile keeps CORNERS off (10-09 reproduction)
     assert all("corners" not in r for r in ref_derived["fixtures"])
 
@@ -65,17 +72,21 @@ def test_eligibility_reasons(P):
     c = _score(P, _ev(rc=(4, 4), rca=(4, 4), cavg=(4.5, 4.5)))
     assert not c["eligible"] and c["reason"] == "not corners rich"
     assert all(x["why_not"] == "a" and not x["qualifies"] for x in c["candidates"])
-    c = _score(P, _ev(markets=[("Corners - Over/Under", "total=10.5", "1.8", "1.9")]))  # line not in total_lines
+    # 13.5 is not in corners.total_lines (5.5-12.5 since 2026-10-15.1, plan section 2; 10.5 is now a valid line)
+    c = _score(P, _ev(markets=[("Corners - Over/Under", "total=13.5", "1.8", "1.9")]))
     assert c["eligible"] and c["reason"] == "no corner market" and c["candidates"] == []
 
 
 # --- §20.4 candidate set ------------------------------------------------------------------------
 
-def test_over_only_and_line_65(P):
+def test_over_only_and_lines_55_to_125(P):
     rows = s20.candidate_rows(P)
-    assert rows[0]["market_id"] == "cor_t_o65" and rows[0]["sel"] == "Over 6.5" and rows[0]["spec"] == "total=6.5"
-    assert [r["market_id"] for r in rows] == ["cor_t_o65", "cor_t_o75", "cor_t_o85", "cor_t_o95", "cor_h_o25",
-                                               "cor_h_o35", "cor_h_o45", "cor_a_o25", "cor_a_o35", "cor_a_o45"]
+    assert rows[0]["market_id"] == "cor_t_o55" and rows[0]["sel"] == "Over 5.5" and rows[0]["spec"] == "total=5.5"
+    # plan section 2 / 20.4 order: total lines 5.5-12.5, then home 1.5-6.5, then away 1.5-6.5
+    assert [r["market_id"] for r in rows] == (
+        ["cor_t_o%d" % round(x * 10) for x in (5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5)]
+        + ["cor_h_o%d" % round(x * 10) for x in (1.5, 2.5, 3.5, 4.5, 5.5, 6.5)]
+        + ["cor_a_o%d" % round(x * 10) for x in (1.5, 2.5, 3.5, 4.5, 5.5, 6.5)])
     assert all(r["sel"].startswith("Over ") for r in rows)
     c = _score(P, _ev())
     assert [x["market_id"] for x in c["candidates"]] == ["cor_t_o65", "cor_t_o95", "cor_h_o45", "cor_a_o45"]
@@ -136,22 +147,28 @@ def test_one_per_fixture_most_flags_wins():
     assert s20.choose([_c(0, 2, 1.0, 1.3, 0.9, q=False)]) is None
 
 
-def test_real_slip_rules_and_determinism(norm_derived, P):
-    legs = norm_derived["slips"]["CORNERS"]
-    assert 0 < len(legs) <= P["caps"]["max_picks"]
+def test_real_slip_rules_and_determinism(norm_w1_derived, P_w1):
+    """Plan section 7.5 CORNERS_OVER: corner legs only, one per fixture, R-sorted, <= max_legs, never padded, and no
+    corner odds floor (a corner leg may be priced anywhere above 1.0)."""
+    from tools.oracle_verify import slips7 as s7
+    legs = norm_w1_derived["slips"]["CORNERS_OVER"]
+    assert 0 < len(legs) <= P_w1["slips"]["max_legs"]["CORNERS_OVER"]
     assert len({x["eventId"] for x in legs}) == len(legs)
-    fx = {r["eventId"]: r for r in norm_derived["fixtures"]}
+    fx = {r["eventId"]: r for r in norm_w1_derived["fixtures"]}
     keys = []
     for x in legs:
-        cr = fx[x["eventId"]]["corners"]
-        best = s20.choose(cr["candidates"])
-        assert cr["eligible"] and best["type_key"] == x["type_key"] and x["tier"] == "STRONG"
-        assert x["odds"] >= 1.25 and x["g"] >= 0.03 and len(x["green_groups"]) >= 2
-        keys.append(s20.slip_order_key(x["eventId"], best))
+        r = fx[x["eventId"]]
+        c = next(c for c in r["cands"] if c["type_key"] == x["type_key"])
+        assert x["market_id"].startswith(("cor_t_o", "cor_h_o", "cor_a_o")) and x["tier"] == "STRONG"
+        assert x["odds"] > 1.0 and x["g"] >= 0.03 and len(x["green_groups"]) >= 2
+        assert s7.is_eligible(c, r, P_w1) and s7.qualifies("CORNERS_OVER", r, c, P_w1)
+        keys.append(s7.rank_key(r, c))
+        assert keys[-1] == min(s7.rank_key(r, a) for a in r["cands"]
+                               if s7.is_eligible(a, r, P_w1) and s7.qualifies("CORNERS_OVER", r, a, P_w1))
     assert keys == sorted(keys)
-    again = s20.build_slip([r for r in norm_derived["fixtures"] if r.get("corners")], P)
-    assert again[0] == legs and again[1] == norm_derived["slips_meta"]["CORNERS"]
-    assert norm_derived["slips_meta"]["CORNERS"]["n_legs"] == len(legs)
+    again = s7.build_seven(norm_w1_derived["fixtures"], P_w1)  # deterministic re-derivation of the whole board
+    assert again[0]["CORNERS_OVER"] == legs
+    assert norm_w1_derived["slips_meta"]["CORNERS_OVER"]["legs"] == len(legs)
 
 
 # --- verifier checks: tampered CORNERS legs ----------------------------------------------------
@@ -166,11 +183,11 @@ def _v(slate, sidecar, P, d):
 
 
 def _legs(v):
-    return [x for x in v["slip_legs"] if x["slip"] == "CORNERS"]
+    return [x for x in v["slip_legs"] if x["slip"] == "CORNERS_OVER"]
 
 
 def test_self_slate_passes(full, sidecar, P_w1, norm_w1_derived):
-    assert full["slips"]["CORNERS"]
+    assert full["slips"]["CORNERS_OVER"]
     v = _v(full, sidecar, P_w1, norm_w1_derived)
     assert v["all_checks_pass"], v["alerts"]
     assert all(x["verdict"] == "PASS" for x in _legs(v))
@@ -178,85 +195,86 @@ def test_self_slate_passes(full, sidecar, P_w1, norm_w1_derived):
 
 def test_tampered_odds_and_under(full, sidecar, P_w1, norm_w1_derived):
     s = copy.deepcopy(full)
-    s["slips"]["CORNERS"][0]["odds"] += 0.05
+    s["slips"]["CORNERS_OVER"][0]["odds"] += 0.05
     v = _v(s, sidecar, P_w1, norm_w1_derived)
     x = _legs(v)[0]
     assert x["verdict"] == "DROP" and any(r.startswith("ODDS_NOT_VERBATIM") for r in x["reasons"])
     assert not v["all_checks_pass"]
+    # an Under corner leg is not a booked market (Over only, plan section 2): no sidecar row, not in the verifier slip
     s = copy.deepcopy(full)
-    leg = s["slips"]["CORNERS"][0]
+    leg = s["slips"]["CORNERS_OVER"][0]
     leg["type_key"] = leg["type_key"].replace(" Over ", " Under ")
     v = _v(s, sidecar, P_w1, norm_w1_derived)
-    assert any(r.startswith("RESTRICTED_MARKET") for r in _legs(v)[0]["reasons"])
+    rs = _legs(v)[0]["reasons"]
+    assert _legs(v)[0]["verdict"] == "DROP" and "LABEL_MISSING" in rs
+    assert any(r.startswith("SLIPS_MISMATCH(CORNERS_OVER: leg") for r in rs)
     assert not v["all_checks_pass"]
 
 
 def test_tampered_numbers_and_flags(full, sidecar, P_w1, norm_w1_derived):
     s = copy.deepcopy(full)
-    leg = s["slips"]["CORNERS"][0]
+    leg = s["slips"]["CORNERS_OVER"][0]
     leg["green_groups"] = ["SeasonTable"]
     leg["fair"] -= 0.01
     v = _v(s, sidecar, P_w1, norm_w1_derived)
     rs = _legs(v)[0]["reasons"]
     assert any(r.startswith("FAIR_MISMATCH") for r in rs) and any(r.startswith("TIER_GROUPS") for r in rs)
-    assert any(r.startswith("CORNERS_LEG_MISMATCH(green_groups") for r in rs)
-    s = copy.deepcopy(full)
-    s["slips"]["CORNERS"][0]["p_vote"] += 0.001
-    s["slips"]["CORNERS"][0]["g"] += 0.001
-    v = _v(s, sidecar, P_w1, norm_w1_derived)
-    assert any(r.startswith("CORNERS_LEG_MISMATCH(p_vote") for r in _legs(v)[0]["reasons"])
+    assert any(r.startswith("EDGE_VOTE_ARITH") for r in rs)
+    assert not v["all_checks_pass"]
 
 
 def test_swapped_leg_order_and_missing_leg(full, sidecar, P_w1, norm_w1_derived):
     s = copy.deepcopy(full)
-    assert len(s["slips"]["CORNERS"]) >= 2
-    s["slips"]["CORNERS"] = list(reversed(s["slips"]["CORNERS"]))
+    assert len(s["slips"]["CORNERS_OVER"]) >= 2
+    s["slips"]["CORNERS_OVER"] = list(reversed(s["slips"]["CORNERS_OVER"]))
     v = _v(s, sidecar, P_w1, norm_w1_derived)
-    assert any(a.startswith("SLIPS_MISMATCH(CORNERS: same legs, different order") for a in v["alerts"])
+    assert any(a.startswith("SLIPS_MISMATCH(CORNERS_OVER: same legs, different order") for a in v["alerts"])
     s = copy.deepcopy(full)
-    s["slips"]["CORNERS"] = s["slips"]["CORNERS"][1:]
-    s["slips_meta"]["CORNERS"]["legs"] -= 1
-    s["slips_meta"]["CORNERS"]["n_legs"] -= 1
+    s["slips"]["CORNERS_OVER"] = s["slips"]["CORNERS_OVER"][1:]
+    s["slips_meta"]["CORNERS_OVER"]["legs"] -= 1
     v = _v(s, sidecar, P_w1, norm_w1_derived)
-    assert any(a.startswith("SLIPS_MISMATCH(CORNERS: 1 verifier leg(s) missing") for a in v["alerts"])
+    assert any(a.startswith("SLIPS_MISMATCH(CORNERS_OVER: 1 verifier leg(s) missing") for a in v["alerts"])
     assert not v["all_checks_pass"]
 
 
 def test_wrong_fixture_choice_and_duplicate(full, sidecar, P_w1, norm_w1_derived):
     s = copy.deepcopy(full)
-    leg = s["slips"]["CORNERS"][0]
+    leg = s["slips"]["CORNERS_OVER"][0]
     rec = next(r for r in s["records"] if r["eventId"] == leg["eventId"])
-    other = next(c for c in rec["corners"]["candidates"] if c["type_key"] != leg["type_key"] and 1.25 <= c["odds"] <= 3.2)
+    # another priced corner line of the same fixture (no odds window any more: any price above 1.0 is admissible)
+    other = next(c for c in rec["candidates"] if c["market_id"].startswith("cor_") and c["type_key"] != leg["type_key"])
     leg.update(type_key=other["type_key"], market_id=other["market_id"], cap_type=other["cap_type"],
                odds=other["odds"], book_as=dict(other["book_as"]))
     v = _v(s, sidecar, P_w1, norm_w1_derived)
-    assert any(r.startswith("SLIPS_MISMATCH(CORNERS: leg") for r in _legs(v)[0]["reasons"])
+    assert any(r.startswith("SLIPS_MISMATCH(CORNERS_OVER: leg") for r in _legs(v)[0]["reasons"])
     s = copy.deepcopy(full)
-    s["slips"]["CORNERS"].append(copy.deepcopy(s["slips"]["CORNERS"][0]))
+    s["slips"]["CORNERS_OVER"].append(copy.deepcopy(s["slips"]["CORNERS_OVER"][0]))
     v = _v(s, sidecar, P_w1, norm_w1_derived)
-    assert any("SLIP_DUPLICATE_FIXTURE(CORNERS)" in x["reasons"] for x in _legs(v))
+    assert any("SLIP_DUPLICATE_FIXTURE(CORNERS_OVER)" in x["reasons"] for x in _legs(v))
 
 
-def test_record_and_meta_tamper(full, sidecar, P_w1, norm_w1_derived):
+def test_meta_tamper(full, sidecar, P_w1, norm_w1_derived):
+    """The per-record `corners` block (CORNERS_RECORD_MISMATCH) no longer exists on the seven path; the slip meta does."""
+    assert not any(r.get("corners") for r in full["records"])
     s = copy.deepcopy(full)
-    rec = next(r for r in s["records"] if (r.get("corners") or {}).get("reason") == "not corners rich")
-    rec["corners"]["reason"] = None
-    rec["corners"]["eligible"] = True
-    s["slips_meta"]["CORNERS"]["p_joint"] *= 1.01
+    s["slips_meta"]["CORNERS_OVER"]["p_joint"] *= 1.01
     v = _v(s, sidecar, P_w1, norm_w1_derived)
-    assert any(a.startswith(f"CORNERS_RECORD_MISMATCH({rec['eventId']}.eligible") for a in v["alerts"])
-    assert any(a.startswith("SLIPS_META_MISMATCH(CORNERS.p_joint") for a in v["alerts"])
+    assert any(a.startswith("SLIPS_META_MISMATCH(CORNERS_OVER.p_joint") for a in v["alerts"])
     assert not v["all_checks_pass"]
 
 
 def test_older_version_without_corners_is_safety_only(full, sidecar, P_w1):
+    """A version mismatch is SAFETY_ONLY (no method veto), but the checks7 structural pass still runs (plan
+    section 8 item 4: safety checks are intended in SAFETY_ONLY), so the missing seven kind is reported."""
     s = copy.deepcopy(full)
     s["METHOD_VERSION"] = "2026-10-12.2"
-    del s["slips"]["CORNERS"]
-    del s["slips_meta"]["CORNERS"]
+    del s["slips"]["CORNERS_OVER"]
+    del s["slips_meta"]["CORNERS_OVER"]
     v = checks.verify(s, sidecar, P_w1, NOW, "normative")
     assert v["mode"] == "SAFETY_ONLY" and not v["all_checks_pass"]
-    assert not any("CORNERS" in a for a in v["alerts"])
+    assert any(a.startswith("VERSION_MISMATCH") for a in v["alerts"])
+    assert "SLIP_KIND_MISSING(CORNERS_OVER)" in v["alerts"]
+    assert not any(a.startswith(("SLIPS_MISMATCH", "SLIPS_META_MISMATCH")) for a in v["alerts"])  # no method compare
     s["METHOD_VERSION"] = "2026-10-15.1"
     v = checks.verify(s, sidecar, P_w1, NOW, "normative")
-    assert any(a == "SLIP_KIND_MISSING(CORNERS)" for a in v["alerts"])
+    assert any(a == "SLIP_KIND_MISSING(CORNERS_OVER)" for a in v["alerts"])

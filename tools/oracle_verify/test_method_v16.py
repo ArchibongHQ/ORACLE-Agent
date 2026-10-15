@@ -57,30 +57,24 @@ def test_shin_no_overround_falls_back_to_proportional():
     assert f == [0.5, 0.5] and z == 0.0
 
 
-def test_normative_fair_is_shin_and_dc_from_1x2(norm_derived, P):
-    """Normative fair: two-way Shin per market / AH rung; DC = sum of two Shin 1X2 outcomes."""
-    seen = set()
+def test_normative_fair_is_shin_two_way(norm_derived, P):
+    """Normative fair: two-way Shin per market (§16.5). The 1X2-sum Double Chance and AH-rung fairs
+    belonged to rows that left the live universe (§2 / §1B B1, 2026-10-15.1); every live goal row is a
+    two-way book (or its Goal Bounds complement)."""
+    seen = 0
     for r in norm_derived["fixtures"]:
         for c in r.get("cands") or []:
             pr = c["price"]
-            if pr["kind"] == "sum2" and "1X2" not in seen:
-                x12 = r["mk"].get((mt.DC_BOOK[pr["name"]], "")) or {}
-                if all(x12.get(k) for k in ("Home", "Draw", "Away")):
-                    ds = list(x12)
-                    f, _ = shin_book([x12[k] for k in ds])
-                    sf = dict(zip(ds, f))
-                    a, b = mt.DC_PARTS[pr["sel"]]
-                    assert c["fair"] == pytest.approx(sf[a] + sf[b], abs=1e-12)
-                    assert c["fair_method"] == "shin_1x2_sum"
-                    seen.add("1X2")
-            if pr["kind"] == "ah" and "ah" not in seen:
-                _, rung = mt.ladder_lookup(r["ladder"], pr["key"])
-                oh, oa = float(rung["home"]), float(rung["away"])
-                o, op = (oh, oa) if pr["side"] == "home" else (oa, oh)
-                assert c["fair"] == pytest.approx(shin_two_way(o, op), abs=1e-12)
-                assert c["fair_prop"] == pytest.approx((1 / o) / (1 / o + 1 / op), abs=1e-15)
-                seen.add("ah")
-    assert seen == {"1X2", "ah"}
+            if pr["kind"] != "two" or c["fair_method"] != "two_way":
+                continue
+            m = r["mk"][(pr["name"], pr["spec"])]
+            o, op = float(m[pr["sel"]]), float(m[pr["partner"]])
+            assert c["fair"] == pytest.approx(shin_two_way(o, op), abs=1e-12)
+            assert c["fair_prop"] == pytest.approx((1 / o) / (1 / o + 1 / op), abs=1e-15)
+            seen += 1
+    assert seen > 100
+    assert not any(c["price"]["kind"] in ("sum2", "ah") for r in norm_derived["fixtures"]
+                   for c in r.get("cands") or [])
 
 
 # --- §16.7 coherent HT/FT -----------------------------------------------------------
@@ -150,23 +144,31 @@ def test_supported_requires_all_groups_green_when_not_strong(P):
 
 
 def test_normative_ranks_by_green_groups(norm_derived, P):
+    """§7.3 (2026-10-15.1): the board order is R = tier, then most green groups, highest green share,
+    biggest g, highest p_vote ... (A3 'flags, then edge'); odds appear in no live key."""
+    from tools.oracle_verify.slips7 import rank_key
     for r in norm_derived["ranked"]:
         c = r["pick"]
         assert c["vg"] == len(c["green_groups"]) and c["va"] == len(c["applicable_groups"])
-    prof = resolve_profile(P, "normative")
-    keys = [mt.kf_of(r["pick"], r, prof) for r in norm_derived["ranked"]]
-    assert keys == sorted(keys, reverse=True)
+    keys = [rank_key(r, r["pick"]) for r in norm_derived["ranked"]]
+    assert keys == sorted(keys)
+    flags = [(-k[0], -k[1], -k[2]) for k in keys]
+    assert flags == sorted(flags, reverse=True)
 
 
 # --- §16.2 Context display-only ----------------------------------------------------
 
 def test_context_display_only(norm_derived):
-    shown = 0
+    """§16.2: Context never votes. It is a class-R family (result markets), and 2026-10-15.1 removed every
+    result row from the live universe (§2), so no live candidate even shows it any more."""
+    assert norm_derived["display_only_families"] == ["Context"]
+    n = 0
     for r in norm_derived["fixtures"]:
         for c in r.get("cands") or []:
             assert "Context" not in c["applicable"] and "Context" not in c["green"] and "Context" not in c["opposing"]
-            shown += "Context" in c["per_display"]
-    assert shown > 0  # still computed and reported
+            assert c["per_display"] == {} and c["cls"] != "R"
+            n += 1
+    assert n > 0
 
 
 # --- §16.4 recalibration -------------------------------------------------------------

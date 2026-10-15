@@ -1097,3 +1097,20 @@ def test_derive_applies_analyst_veto_and_downgrade(norm_w1_derived, sidecar, P_w
         d3 = mt.derive(sidecar, P_w1, "normative", NOW, analyst_verdicts={k2: {"action": "DOWNGRADE", "reason": "t"}})
         assert k2 not in {f"{x['eventId']}|{x['type_key']}" for x in d3["slips"]["ELITE_BANKERS"]}
         assert k2 in {f"{x['eventId']}|{x['type_key']}" for x in d3["slips"]["TOP39"]}
+
+
+def test_slip_leg_numbers_are_compared_when_legs_match(P):
+    """§23.7: same legs, but a self-consistent p_vote/g edit on one leg is still caught."""
+    leg = {"eventId": "e1", "type_key": "ou_o25", "odds": 1.8, "fair": 0.52, "p": 0.6,
+           "p_vote": 0.6, "g": 0.08, "tier": "STRONG", "green_groups": ["Recent5", "SeasonTable"]}
+    d = {"slips": {k: [] for k in slips7.kinds(P)}, "slips_meta": {}}
+    d["slips"]["TOP39"] = [dict(leg)]
+    clean = {"slips": {k: [] for k in slips7.kinds(P)}}
+    clean["slips"]["TOP39"] = [dict(leg)]
+    fails, per = checks7.method(clean, d, P)
+    assert not fails and not per
+    bad = copy.deepcopy(clean)
+    bad["slips"]["TOP39"][0].update(p_vote=0.62, g=0.10)
+    _, per = checks7.method(bad, d, P)
+    reasons = per[("TOP39", 0)]
+    assert any("TOP39.p_vote" in r for r in reasons) and any("TOP39.g" in r for r in reasons)

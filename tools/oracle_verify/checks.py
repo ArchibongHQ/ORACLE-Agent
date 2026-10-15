@@ -812,8 +812,9 @@ def slip_checks(slips, picks_by_id, P, prof) -> dict:
     out: dict = {}
     # Per-type cap: the frozen reference_profile.type_cap (§13.1); the live seven
     # profile has no cap and never reaches here (its slips are checks7's).
+    # The retired 2026-10-14.2 cap key may be absent: fall back to the frozen value.
     cmax = (P["reference_profile"]["type_cap"] if prof.get("name") == "reference"
-            else P["caps"]["max_same_market_per_slip"])
+            else P["caps"].get("max_same_market_per_slip", P["reference_profile"]["type_cap"]))
     lims = mt.slip_limits(P, prof)  # §17.3: GOALS / GOALRICH = slips.<kind>.max_legs (normative)
     ex = mt.goal_cap_exempt(P, prof)  # §17.3: goal markets exempt from the per-type cap
     for name, ids in slips.items():
