@@ -316,7 +316,8 @@ def slip_table(rows: Iterable[dict], kinds: Optional[Iterable[str]] = None) -> l
       * `fair_joint`      mean over days of the product of the legs' fair probabilities (the market's
                           own chance of the slip winning), over days where every leg has one;
       * `expected_hit`    the same mean restricted to decided days, to read beside `hit_rate`.
-    DISPLAY ONLY. `kinds` fixes the row order (default: the reporting order of `directive.METHOD_SLIP_KINDS`, unknown kinds after)."""
+    DISPLAY ONLY. `kinds` fixes the row order (default: the reporting order of `directive.METHOD_SLIP_KINDS`,
+    which holds the seven slips of METHOD_VERSION 2026-10-15.1 beside the older kinds; unknown kinds after)."""
     by: dict[str, dict[str, list[dict]]] = {}
     for r in rows:
         ks = r.get("slipKinds") if r.get("slipKinds") is not None else r.get("slips")
@@ -325,9 +326,9 @@ def slip_table(rows: Iterable[dict], kinds: Optional[Iterable[str]] = None) -> l
         d = str(r.get("date") or "")
         for k in ks:
             by.setdefault(str(k), {}).setdefault(d, []).append(r)
-    if kinds is None:
-        from tools.settlement.directive import METHOD_SLIP_KINDS  # noqa: PLC0415 - report order, no cycle at import
+    from tools.settlement.directive import METHOD_SLIP_KINDS, SLIP_LABELS  # noqa: PLC0415 - report order + names, no cycle at import
 
+    if kinds is None:
         kinds = METHOD_SLIP_KINDS
     order = [k for k in kinds if k in by]
     order += [k for k in by if k not in order]
@@ -352,6 +353,7 @@ def slip_table(rows: Iterable[dict], kinds: Optional[Iterable[str]] = None) -> l
                     fair_dec.append(joint)
         out.append({
             "kind": k,
+            "label": SLIP_LABELS.get(k, k),         # [§23] the seven slips read "Elite / Bankers", "Top best 39", ...
             "days": len(days),
             "decided_days": decided,
             "wins": wins,

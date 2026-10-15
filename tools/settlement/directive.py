@@ -48,8 +48,14 @@ ELEVEN_SLIP_KINDS: tuple[str, ...] = (
 )
 #: The five directive slips of the reference profile (spec §10).
 LEGACY_SLIP_KINDS: tuple[str, ...] = ("BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL")
-#: Every directive slip this module knows, in the order they are reported (the eleven first).
-METHOD_SLIP_KINDS: tuple[str, ...] = ELEVEN_SLIP_KINDS + LEGACY_SLIP_KINDS
+#: [§23, METHOD_VERSION 2026-10-15.1] The seven slips that replace the thirteen, in the owner's order. The keys are
+#: fresh, so the settlement history of the older slips never mixes with these.
+SEVEN_SLIP_KINDS: tuple[str, ...] = (
+    "ELITE_BANKERS", "TOP39", "BTTS_GG", "GOALS_ONLY", "CORNERS_OVER", "MORNING_KO", "EVENING_KO",
+)
+#: Every directive slip this module knows, in the order they are reported (the eleven first, then the
+#: reference five; the seven are keyed apart from both, so a file only ever holds one of the three sets).
+METHOD_SLIP_KINDS: tuple[str, ...] = ELEVEN_SLIP_KINDS + LEGACY_SLIP_KINDS + SEVEN_SLIP_KINDS
 
 #: Short names for the one-line caption.
 SLIP_LABELS: dict[str, str] = {
@@ -71,10 +77,20 @@ SLIP_LABELS: dict[str, str] = {
     "GOALRICH": "Goal-rich",
     "ACCA39": "39-acca",
     "FULL": "Full",
+    # [§23] the seven slips
+    "ELITE_BANKERS": "Elite / Bankers",
+    "TOP39": "Top best 39",
+    "BTTS_GG": "BTTS/GG",
+    "GOALS_ONLY": "Goals",
+    "CORNERS_OVER": "Corners",
+    "MORNING_KO": "Morning kickoffs",
+    "EVENING_KO": "Evening kickoffs",
 }
 
 #: The slip whose members ARE the delivered board (spec §10.5: 39 legs max).
 BOARD_SLIP_KIND = "ACCA39"
+#: [§23] In a seven-slip file the board IS the Top best 39 slip.
+BOARD_SLIP_KIND_SEVEN = "TOP39"
 
 TIERS: tuple[str, ...] = ("STRONG", "SUPPORTED")
 
@@ -231,10 +247,65 @@ def corner_market_type(cand: dict) -> Optional[str]:
     mid = str(cand.get("market_id") or "")
     stem = next((v for k, v in _CORNER_STEMS.items() if mid.startswith(k)), None)
     ln = _num(cand.get("line"))
+    if ln is None and stem is not None:
+        # [§23] a candidate row of a seven-slip file carries no `line`: read it off the market id
+        # (`cor_t_o95` -> 9.5, `cor_h_o35` -> 3.5, `cor_t_o125` -> 12.5; every corner line is a half line).
+        digits = mid[len(next(k for k in _CORNER_STEMS if mid.startswith(k))):]
+        if digits.isdigit() and len(digits) >= 2 and digits.endswith("5"):
+            ln = int(digits) / 10
     if stem is None or ln is None:
         return None
     txt = f"{ln:g}" if ln != int(ln) else f"{int(ln)}.0"       # whole line -> `8_0` (the grader pushes it)
     return stem + txt.replace(".", "_")
+
+
+def corner_subject(cand: Optional[dict]) -> Optional[str]:
+    """`T` (match total), `H` (home team) or `A` (away team) for a corner candidate, read off its market id
+    (`cor_t_o95` / `cor_h_o35` / `cor_a_o45`); None for any other market."""
+    mid = str((cand or {}).get("market_id") or "")
+    for pre, subj in (("cor_t_o", "T"), ("cor_h_o", "H"), ("cor_a_o", "A")):
+        if mid.startswith(pre):
+            return subj
+    return None
+
+
+def corner_lambda(record: Optional[dict], cand: Optional[dict]) -> Optional[float]:
+    """The model's mean corner count for the subject of a corner leg, from the record's `corners.groups`
+    (`{group: {lt, lh, la, w, ...}}`, written by `corners_slip.score_corners`): the weight-averaged
+    `lt` (total), `lh` (home) or `la` (away) over the groups, the same weights that mix the group
+    probabilities into the leg's `p_raw`. None when the record holds no corner groups or the candidate
+    is not a corner leg."""
+    subj = corner_subject(cand)
+    corners = (record or {}).get("corners") if isinstance((record or {}).get("corners"), dict) else {}
+    groups = corners.get("groups") if isinstance(corners.get("groups"), dict) else {}
+    key = {"T": "lt", "H": "lh", "A": "la"}.get(subj)
+    if key is None:
+        return None
+    num = den = 0.0
+    for g in groups.values():
+        if not isinstance(g, dict):
+            continue
+        lam, w = _num(g.get(key)), _num(g.get("w"))
+        if lam is None:
+            continue
+        w = 1.0 if w is None else w
+        num += w * lam
+        den += w
+    return num / den if den > 0 else None
+
+
+def corner_actual(corners: Any, cand: Optional[dict]) -> Optional[float]:
+    """The real corner count for the subject of a corner leg from the match's `(home, away)` corners:
+    their sum (`T`), the home count (`H`) or the away count (`A`). None when the count or the leg's
+    subject is unknown (missing is not zero)."""
+    subj = corner_subject(cand)
+    try:
+        h, a = float(corners[0]), float(corners[1])
+    except (TypeError, ValueError, IndexError, KeyError):
+        return None
+    if subj is None or not (h == h and a == a):
+        return None
+    return h + a if subj == "T" else (h if subj == "H" else a)
 
 
 def leg_spec(record: dict, cand: dict, tier: Optional[str], method: dict) -> dict:
@@ -403,7 +474,10 @@ def collect_method_legs(method: dict, booking: Any = None) -> tuple[list[dict], 
 
     # Board = the ACCA39 members; with no ACCA39 in the file, every pick is "board".
     # [§18] An eleven-slip file has no ACCA39 slip: its delivered board is `method["board"]`.
-    acca = envelope.get(BOARD_SLIP_KIND) if BOARD_SLIP_KIND in envelope else method.get("board")
+    if BOARD_SLIP_KIND_SEVEN in envelope:                  # [§23] a seven-slip file: the board is TOP39
+        acca = envelope.get(BOARD_SLIP_KIND_SEVEN)
+    else:
+        acca = envelope.get(BOARD_SLIP_KIND) if BOARD_SLIP_KIND in envelope else method.get("board")
     board_keys = (
         {f"{e.get('eventId')}|{e.get('type_key')}" for e in acca if isinstance(e, dict)}
         if isinstance(acca, list)

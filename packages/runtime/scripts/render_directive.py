@@ -82,10 +82,53 @@ SLIP_LABELS_ELEVEN = {
 }
 #: Slips that may hold a leg below the usual odds floor (§18.1: `slips.low_odds_floor`).
 LOW_FLOOR_SLIPS = ("OVER15", "GOALS_FAV")
+#: [§23, METHOD_VERSION 2026-10-15.1] The seven slips, in the owner's order. A method file is read as a
+#: seven-slip file when it says `seven` or holds any of these keys. The thirteen older keys above stay
+#: only so that older method files draw as they did.
+SLIP_ORDER_SEVEN = (
+    "ELITE_BANKERS",
+    "TOP39",
+    "BTTS_GG",
+    "GOALS_ONLY",
+    "CORNERS_OVER",
+    "MORNING_KO",
+    "EVENING_KO",
+)
+SLIP_LABELS_SEVEN = {
+    "ELITE_BANKERS": "Elite / Bankers",
+    "TOP39": "Top best 39",
+    "BTTS_GG": "BTTS/GG",
+    "GOALS_ONLY": "Goals",
+    "CORNERS_OVER": "Corners",
+    "MORNING_KO": "Morning kickoffs",
+    "EVENING_KO": "Evening kickoffs",
+}
+#: The market ids a seven-slip file may show (mirror of `contract/method_params.json`
+#: `allowed_markets`; the file wins when it is readable).
+ALLOWED_IDS_SEVEN = (
+    "ou_o15", "ou_o2", "ou_o25", "ou_o3", "ou_u35", "ou_u45", "tth_o05", "tta_o05",
+    "tth_o15", "tta_o15", "orh25", "ora25", "bhu15_no", "btts_yes",
+)
+CORNER_PREFIXES_SEVEN = ("cor_t_o", "cor_h_o", "cor_a_o")
+
+
+def is_seven_method(method) -> bool:
+    """True when the method file is a seven-slip file (`seven` stamp, or any of the seven keys)."""
+    if not isinstance(method, dict):
+        return False
+    if method.get("seven") is True or (method.get("method") or {}).get("seven") is True:
+        return True
+    return any(
+        isinstance(src, dict) and any(k in src for k in SLIP_ORDER_SEVEN)
+        for src in (method.get("slips"), method.get("slips_meta"))
+    )
 
 
 def slip_kinds(method) -> tuple:
-    """The slip keys of a method file: the eleven when it holds any of their keys, else the five."""
+    """The slip keys of a method file: the seven when it is a seven-slip file, the eleven when it
+    holds any of their keys, else the five."""
+    if is_seven_method(method):
+        return SLIP_ORDER_SEVEN
     if isinstance(method, dict):
         for src in (method.get("slips"), method.get("slips_meta")):
             if isinstance(src, dict) and any(k in src for k in SLIP_ORDER_ELEVEN):
@@ -94,7 +137,21 @@ def slip_kinds(method) -> tuple:
 
 
 def slip_labels_of(kinds) -> dict:
-    return {k: (SLIP_LABELS_ELEVEN.get(k) or SLIP_LABELS.get(k) or k) for k in kinds}
+    return {k: (SLIP_LABELS_SEVEN.get(k) or SLIP_LABELS_ELEVEN.get(k) or SLIP_LABELS.get(k) or k) for k in kinds}
+
+
+def allowed_markets_of(P: dict) -> tuple:
+    """`(ids, corner_prefixes)` a seven-slip file may show, from the params file."""
+    am = _pget(P, "allowed_markets", {}) or {}
+    ids = tuple(am.get("ids") or ALLOWED_IDS_SEVEN)
+    pre = tuple(am.get("corner_prefixes") or CORNER_PREFIXES_SEVEN)
+    return ids, pre
+
+
+def market_id_allowed(mid, P: dict) -> bool:
+    ids, pre = allowed_markets_of(P)
+    s = str(mid or "")
+    return bool(s) and (s in ids or s.startswith(pre))
 
 
 def _rule_values(P: dict) -> dict:
@@ -149,6 +206,31 @@ def slip_notes_eleven(P: dict) -> dict:
     }
 
 
+def slip_notes_seven(P: dict) -> dict:
+    """[§23] One plain line for each of the seven slips. Numbers come from the params file.
+    No line names an odds limit: the seven slips have none."""
+    s7 = _pget(P, "slips7", {}) or {}
+    elite = s7.get("elite", {}) if isinstance(s7, dict) else {}
+    mx = s7.get("max_legs", {}) if isinstance(s7, dict) else {}
+    morning = s7.get("morning", {}) if isinstance(s7, dict) else {}
+    evening = s7.get("evening", {}) if isinstance(s7, dict) else {}
+    m_lo, m_hi = morning.get("start_utc", "10:00"), morning.get("end_utc", "14:00")
+    e_lo = evening.get("start_utc", "14:00")
+    return {
+        "ELITE_BANKERS": (
+            f"Every group of sources gives a green flag and none is against. The probability is {elite.get('p_vote_min', 0.7) * 100:.0f}% or more, "
+            f"the edge is {elite.get('g_min', 0.05) * 100:.0f} points or more and the league is for male players. "
+            "The Opus review did not lower it."
+        ),
+        "TOP39": f"These are the best selections of all, with the most green flags first. The slip has {mx.get('TOP39', 39)} legs at most.",
+        "BTTS_GG": "These are Both Teams To Score Yes selections.",
+        "GOALS_ONLY": "These are goal markets only.",
+        "CORNERS_OVER": "These are Over corner markets for both teams, the home team or the away team.",
+        "MORNING_KO": f"These are matches that start from {m_lo} to {m_hi} Coordinated Universal Time (UTC), in any allowed market.",
+        "EVENING_KO": f"These are matches that start from {e_lo} Coordinated Universal Time (UTC), in any allowed market.",
+    }
+
+
 def slip_notes(P: dict) -> dict:
     v = _rule_values(P)
     return {
@@ -191,9 +273,58 @@ FAMILY_PLAIN = {
 
 #: [[X]] marks a technical name (STRONG, EV). It becomes a badge, so the language
 #: gate reads it as a name and not as an abbreviation inside a sentence.
-def glossary(P: dict, eleven: bool = False) -> tuple:
+def _glossary_seven(P: dict) -> tuple:
+    """[§23] The glossary of a seven-slip file: the shared terms, without the terms of the removed
+    features (Asian Handicap pivot, restricted markets, draw-risk screen, banker odds window, type limit),
+    plus the terms of the Opus review, the booked price and the rule checks."""
+    drop = {
+        "Elite Gate", "Double Chance Home or Away", "Draw-risk screen", "[[Banker selection]]",
+        "Pivot", "Restricted market", "Asian Handicap", "Market type", "Strength-gap factor",
+    }
+    out = [row for row in glossary(P, True) if row[0] not in drop]
+    out = [
+        (t, "A push is a refund. It occurs, for example, when a match ends with exactly 2 goals and the selection is Asian Over 2.")
+        if t == "Push"
+        else (t, d)
+        for t, d in out
+    ]
+    s7 = _pget(P, "slips7", {}) or {}
+    elite = s7.get("elite", {}) if isinstance(s7, dict) else {}
+    extra = (
+        (
+            "Elite / Bankers",
+            "The Elite / Bankers slip holds the selections where every group of sources gives a green flag and none is against. "
+            f"The probability is {elite.get('p_vote_min', 0.7) * 100:.0f}% or more and the edge is {elite.get('g_min', 0.05) * 100:.0f} points or more. "
+            "The league is for male players and the match is a league match.",
+        ),
+        (
+            "Opus review",
+            "Opus is a second reader of the data. It looks at each leg of each slip. "
+            "For each leg it says keep, lower or veto, and it states a reason. A veto removes the leg. "
+            "A lower verdict removes the leg from the Elite / Bankers slip only. Opus never adds a leg.",
+        ),
+        (
+            "Rule check",
+            "Each goal market has its own rule check. The check asks if the recent matches support the selection. "
+            "A selection that fails a rule check does not ship. The report shows the failed rule for a match with no selection.",
+        ),
+        (
+            "Booked price and price change",
+            "The booked price is the price that SportyBet gave when ORACLE booked the slip. "
+            "The price change is the booked price divided by the price at analysis, minus 1. "
+            "A change below 0 means that the price fell. ORACLE books the leg at the booked price and does not drop it.",
+        ),
+    )
+    out.extend(extra)
+    return tuple(out)
+
+
+def glossary(P: dict, eleven: bool = False, seven: bool = False) -> tuple:
     """The glossary. With `eleven` (a 2026-10-12.2 method file) the five-slip wording is left out
-    and the terms of the eleven slips are added."""
+    and the terms of the eleven slips are added. With `seven` (a 2026-10-15.1 file) the terms of the
+    seven slips are used."""
+    if seven:
+        return _glossary_seven(P)
     base = _glossary_five(P)
     if not eleven:
         return base
@@ -497,9 +628,34 @@ def find_stakes(date: str, src: str, explicit=None):
 # ───────────────────────────── slip codes ─────────────────────────────────
 
 
-def slip_key(text) -> str | None:
+def slip_key_seven(text) -> str | None:
+    """[§23] Map a slip key or a label of the seven slips (`Elite / Bankers (12)`) to its key."""
     exact = str(text or "").strip()
-    if exact in SLIP_ORDER_ELEVEN or exact in SLIP_ORDER:
+    if exact in SLIP_ORDER_SEVEN:
+        return exact
+    t = re.sub(r"[^a-z0-9]", "", exact.lower())
+    if not t:
+        return None
+    for needle, key in (
+        ("elite", "ELITE_BANKERS"),
+        ("bankers", "ELITE_BANKERS"),
+        ("btts", "BTTS_GG"),
+        ("corner", "CORNERS_OVER"),
+        ("morning", "MORNING_KO"),
+        ("evening", "EVENING_KO"),
+        ("top", "TOP39"),
+        ("goal", "GOALS_ONLY"),
+    ):
+        if needle in t:
+            return key
+    return None
+
+
+def slip_key(text, seven: bool = False) -> str | None:
+    if seven:
+        return slip_key_seven(text)
+    exact = str(text or "").strip()
+    if exact in SLIP_ORDER_ELEVEN or exact in SLIP_ORDER or exact in SLIP_ORDER_SEVEN:
         return exact
     t = re.sub(r"[^a-z0-9]", "", str(text or "").lower())
     if not t:
@@ -539,7 +695,7 @@ def slip_key(text) -> str | None:
 
 def _code_entry(raw) -> dict:
     if isinstance(raw, str):
-        return {"code": raw.strip(), "legs": None, "total": None, "event_ids": None}
+        return {"code": raw.strip(), "legs": None, "total": None, "event_ids": None, "leg_info": None}
     if isinstance(raw, dict):
         legs = raw.get("legCount", raw.get("legs"))
         ids = None
@@ -550,16 +706,25 @@ def _code_entry(raw) -> dict:
             legs = len(legs)
         total = raw.get("totalOdds", raw.get("total_odds", raw.get("total")))
         code = raw.get("code") or raw.get("bookingCode") or ""
+        # [§23] the booked price of each leg (`oddsAnalysed`, `oddsLive`, `drift`), by event id
+        info = None
+        if isinstance(raw.get("legs"), list):
+            info = {}
+            for l in raw["legs"]:
+                if isinstance(l, dict) and l.get("eventId") and any(k in l for k in ("oddsLive", "oddsAnalysed", "drift")):
+                    info.setdefault(str(l["eventId"]), []).append(l)
+            info = info or None
         return {
             "code": str(code).strip(),
             "legs": legs if isinstance(legs, int) else None,
             "total": float(total) if _is_num(total) or (isinstance(total, str) and re.fullmatch(r"[\d.]+", total)) else None,
             "event_ids": ids,
+            "leg_info": info,
         }
-    return {"code": "", "legs": None, "total": None, "event_ids": None}
+    return {"code": "", "legs": None, "total": None, "event_ids": None, "leg_info": None}
 
 
-def collect_codes(slate: dict, booking) -> dict:
+def collect_codes(slate: dict, booking, seven: bool = False) -> dict:
     """Map slip key to {code, legs, total}. Reads every shape the pipeline wrote."""
     out: dict = {}
 
@@ -569,19 +734,19 @@ def collect_codes(slate: dict, booking) -> dict:
             out[key] = entry
         elif key and key in out and entry["code"] == out[key]["code"]:
             # the same code seen in a second shape: keep the first, fill what it lacks
-            for fld in ("legs", "total", "event_ids"):
+            for fld in ("legs", "total", "event_ids", "leg_info"):
                 if out[key][fld] is None and entry[fld] is not None:
                     out[key][fld] = entry[fld]
 
     def walk(container):
         if isinstance(container, dict):
             for k, v in container.items():
-                add(slip_key(k), v)
+                add(slip_key(k, seven), v)
         elif isinstance(container, list):
             for item in container:
                 if isinstance(item, dict):
                     k = item.get("slip") or item.get("kind") or item.get("label") or item.get("name")
-                    add(slip_key(k), item)
+                    add(slip_key(k, seven), item)
 
     sources = []
     if isinstance(booking, dict):
@@ -652,11 +817,31 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
 
     slips_raw = method.get("slips") or {}
     kinds = slip_kinds(method)
-    eleven = kinds == SLIP_ORDER_ELEVEN
+    seven = kinds == SLIP_ORDER_SEVEN
+    eleven = kinds == SLIP_ORDER_ELEVEN or seven
     labels = slip_labels_of(kinds)
-    notes = slip_notes_eleven(P) if eleven else slip_notes(P)
+    notes = slip_notes_seven(P) if seven else slip_notes_eleven(P) if eleven else slip_notes(P)
     slips = {k: [l for l in (slips_raw.get(k) or []) if isinstance(l, dict)] for k in kinds}
-    codes = collect_codes(slate, booking)
+    codes = collect_codes(slate, booking, seven)
+    # [§23] A seven-slip file shows allowed markets only. A pick or a slip leg of any other market is
+    # kept out of every table and named in the self-audit, so a bad file cannot pass in silence.
+    hidden: list = []
+    if seven:
+        keep_picks = []
+        for r in picks:
+            if market_id_allowed(r["pick"].get("market_id"), P):
+                keep_picks.append(r)
+            else:
+                hidden.append(f"{r.get('home')} v {r.get('away')} {r['pick'].get('type_key')}")
+        picks = keep_picks
+        for k in kinds:
+            ok_legs = []
+            for l in slips[k]:
+                if market_id_allowed(l.get("market_id"), P):
+                    ok_legs.append(l)
+                else:
+                    hidden.append(f"{labels[k]}: {l.get('type_key')}")
+            slips[k] = ok_legs
 
     def leg_candidate(leg):
         rec = by_event.get(leg.get("eventId")) or {}
@@ -736,6 +921,19 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
         "slip_order": kinds,
         "slip_labels": labels,
         "eleven": eleven,
+        "seven": seven,
+        "hidden_not_allowed": hidden,
+        "allowed_type_keys": (
+            {
+                c.get("type_key")
+                for r in records
+                for c in [*(r.get("candidates") or []), *((r.get("corners") or {}).get("candidates") or [])]
+                if isinstance(c, dict) and market_id_allowed(c.get("market_id"), P)
+            }
+            if seven
+            else None
+        ),
+        "analyst": method.get("analyst") if isinstance(method.get("analyst"), dict) else {},
         "codes": codes,
         "slip_rows": slip_rows,
         "leg_candidate": leg_candidate,
@@ -743,7 +941,7 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
         "census": census,
         "now": parse_iso(method.get("NOW")),
         "board_count": (slate.get("boardCounts") or {}).get(
-            "selectedRows", len(slips["ACCA39"]) if "ACCA39" in slips else len(picks)
+            "selectedRows", len(slips["TOP39"]) if seven else len(slips["ACCA39"]) if "ACCA39" in slips else len(picks)
         ),
         "ceiling": _pget(P, "caps.max_picks", (slate.get("boardCounts") or {}).get("ceiling", 39)),
     }
@@ -828,10 +1026,110 @@ def _slip_rule_items(m: dict, add) -> None:
     return []
 
 
+def _ko_minutes(iso):
+    d = parse_iso(iso)
+    return None if d is None else d.hour * 60 + d.minute
+
+
+def _hm_minutes(text, default: int) -> int:
+    try:
+        h, mi = str(text).split(":")
+        return int(h) * 60 + int(mi)
+    except (ValueError, TypeError):
+        return default
+
+
+def _seven_rule_items(m: dict, add) -> None:
+    """[§23] Each leg of each of the seven slips meets the rule of its slip (market group, Elite bars,
+    kickoff window), the Top best 39 slip is the board, and no match holds a goal total on both sides.
+    There is no odds check: the seven slips have no odds limit."""
+    P, slips, labels = m["P"], m["slips"], m["slip_labels"]
+    am = _pget(P, "allowed_markets", {}) or {}
+    goal_ids = set(am.get("goal_ids") or ALLOWED_IDS_SEVEN)
+    over_ids = set(am.get("total_over_ids") or ("ou_o15", "ou_o2", "ou_o25", "ou_o3"))
+    under_ids = set(am.get("total_under_ids") or ("ou_u35", "ou_u45"))
+    _ids, corner_pre = allowed_markets_of(P)
+    s7 = _pget(P, "slips7", {}) or {}
+    elite = s7.get("elite", {}) if isinstance(s7, dict) else {}
+    p_min, g_min = elite.get("p_vote_min", 0.7), elite.get("g_min", 0.05)
+    lo = _hm_minutes((s7.get("morning") or {}).get("start_utc", "10:00"), 600)
+    hi = _hm_minutes((s7.get("morning") or {}).get("end_utc", "14:00"), 840)
+    ev_lo = _hm_minutes((s7.get("evening") or {}).get("start_utc", "14:00"), 840)
+    bad = []
+    n = 0
+    for k in m["slip_order"]:
+        for leg in slips[k]:
+            n += 1
+            c = m["leg_candidate"](leg)
+            rec = m["by_event"].get(leg.get("eventId")) or {}
+            mid = str(leg.get("market_id") or c.get("market_id") or "")
+            why = None
+            if k == "ELITE_BANKERS":
+                gg, op, ap = leg.get("green_groups"), leg.get("opposing_groups"), leg.get("applicable_groups")
+                pv = leg.get("p_vote") if _is_num(leg.get("p_vote")) else c.get("p_vote")
+                g = leg.get("g") if _is_num(leg.get("g")) else c.get("edge_vote")
+                lab = rec.get("labels") or {}
+                if (
+                    not isinstance(gg, list) or not isinstance(ap, list) or len(ap) < 2 or len(gg) != len(ap) or op
+                    or not _is_num(pv) or pv < p_min - _ZERO_TOL
+                    or not _is_num(g) or g < g_min - _ZERO_TOL
+                    or lab.get("thin") or lab.get("cup") or lab.get("senior") is False
+                    or (opus_verdict(m, leg.get("eventId"), leg.get("type_key"), leg) or {}).get("action") == "DOWNGRADE"
+                ):
+                    why = "Elite bars"
+            elif k == "BTTS_GG" and mid != "btts_yes":
+                why = "not BTTS"
+            elif k == "GOALS_ONLY" and mid not in goal_ids:
+                why = "not a goal market"
+            elif k == "CORNERS_OVER" and not mid.startswith(corner_pre):
+                why = "not a corner market"
+            elif k in ("MORNING_KO", "EVENING_KO"):
+                t = _ko_minutes(leg.get("kickoff_utc") or rec.get("kickoff_utc"))
+                if t is None or (k == "MORNING_KO" and not lo <= t < hi) or (k == "EVENING_KO" and t < ev_lo):
+                    why = "kickoff window"
+            if why:
+                bad.append(f"{labels[k]}: {leg.get('type_key')} ({why})")
+    add(
+        "slip_rules",
+        "Each leg of each slip meets the rules of its slip.",
+        "Each slip has its own group of markets, its own start times or its own limits. The 7 slips have no odds limit.",
+        bad,
+        f"{n} slip legs",
+    )
+    # the board is the Top best 39 slip: each of its legs is the selection of its match
+    picks_by = {r.get("eventId"): r["pick"].get("type_key") for r in m["picks"]}
+    off = [
+        f"{labels['TOP39']}: {l.get('type_key')}"
+        for l in slips.get("TOP39", [])
+        if picks_by.get(l.get("eventId")) != l.get("type_key")
+    ]
+    add(
+        "board_is_top39",
+        "Each leg of the Top best 39 slip is the selection of its match.",
+        "The board and the Top best 39 slip use the same rule. They must name the same selection for a match.",
+        off,
+        f"{len(slips.get('TOP39', []))} board legs",
+    )
+    both = []
+    for r in m["records"]:
+        eid = r.get("eventId")
+        mids = {str(l.get("market_id") or "") for k in m["slip_order"] for l in slips[k] if l.get("eventId") == eid}
+        if mids & over_ids and mids & under_ids:
+            both.append(f"{r.get('home')} v {r.get('away')}")
+    add(
+        "direction",
+        "No match has an Over and an Under on the goal total.",
+        "An Over and an Under on the same match win together only when the total sits between them.",
+        both,
+        "matches",
+    )
+
+
 def self_audit(m: dict) -> list:
     """Checklist computed from the data. Each item: id, title, ok, detail, why."""
     P, picks, slips = m["P"], m["picks"], m["slips"]
     order, labels, eleven = m["slip_order"], m["slip_labels"], m["eleven"]
+    seven = m.get("seven", False)
     edge_min = _pget(P, "gates.edge_min", 0.03)
     veto = _pget(P, "gates.veto_abs_gap", 0.15)
     p_min = _pget(P, "gates.p_min", 0.5)
@@ -870,23 +1168,33 @@ def self_audit(m: dict) -> list:
 
     # 1. no restricted bet shipped (board picks and every slip leg)
     bad = []
-    for r in picks:
-        p = r["pick"]
-        if _restricted(P, p.get("cat"), p.get("side")):
-            bad.append(f"{name(r)} {p.get('type_key')}")
-    for k in order:
-        for leg in slips[k]:
-            c = m["leg_candidate"](leg)
-            if c and _restricted(P, c.get("cat"), c.get("side")):
-                bad.append(f"{labels[k]}: {leg.get('type_key')}")
     n_legs = sum(len(v) for v in slips.values())
-    add(
-        "restricted",
-        "The board has no Under selection and no other restricted selection.",
-        "These markets never ship. A restricted best market moves to an Asian Handicap line.",
-        bad,
-        f"{len(picks)} picks and {n_legs} slip legs",
-    )
+    if seven:
+        # [§23] allowed markets only: the rows the report hid are named here
+        add(
+            "allowed_markets",
+            "The board and every slip hold allowed markets only.",
+            "ORACLE picks the allowed markets only. A row of any other market is not shown and fails this check.",
+            list(m.get("hidden_not_allowed") or []),
+            f"{len(picks)} picks and {n_legs} slip legs",
+        )
+    else:
+        for r in picks:
+            p = r["pick"]
+            if _restricted(P, p.get("cat"), p.get("side")):
+                bad.append(f"{name(r)} {p.get('type_key')}")
+        for k in order:
+            for leg in slips[k]:
+                c = m["leg_candidate"](leg)
+                if c and _restricted(P, c.get("cat"), c.get("side")):
+                    bad.append(f"{labels[k]}: {leg.get('type_key')}")
+        add(
+            "restricted",
+            "The board has no Under selection and no other restricted selection.",
+            "These markets never ship. A restricted best market moves to an Asian Handicap line.",
+            bad,
+            f"{len(picks)} picks and {n_legs} slip legs",
+        )
 
     # 2. one pick per fixture (board and each slip)
     ids = [r.get("eventId") for r in picks]
@@ -905,7 +1213,21 @@ def self_audit(m: dict) -> list:
 
     # 3. slip sizes
     bad = []
-    if eleven:
+    if seven:
+        # [§23] each slip has its own maximum (slips_meta.max_legs, else the params file)
+        mx = _pget(P, "slips7.max_legs", {}) or {}
+        for k in order:
+            lim = ((m["method"].get("slips_meta") or {}).get(k) or {}).get("max_legs", mx.get(k, max_picks))
+            if len(slips[k]) > lim:
+                bad.append(f"{labels[k]} has {len(slips[k])} legs (limit {lim})")
+        add(
+            "slip_sizes",
+            "Each slip has its maximum of legs or fewer.",
+            "The maximum is not a target. A slip with no leg that meets its rules has no code.",
+            bad,
+            "slip sizes",
+        )
+    elif eleven:
         for k in order:
             if len(slips[k]) > max_picks:
                 bad.append(f"{labels[k]} has {len(slips[k])} legs (limit {max_picks})")
@@ -945,19 +1267,20 @@ def self_audit(m: dict) -> list:
         for ct, n in sorted(counts.items()):
             if n > cap_n:
                 bad.append(f"{labels[k]}: {ct} x{n}")
-    add(
-        "cap_per_type",
-        f"A slip has {cap_n} legs or fewer of each market type.",
-        (
-            "This limits each market type in a slip. A goal market, the Asian Handicap slip, the Corners Only slip and the Double Chance Home or Away market have no such limit."
-            if eleven
-            else "This limits each market type in a slip. A goal market has no such limit."
+    if not seven:  # [§23] the seven slips have no limit for each market type
+        add(
+            "cap_per_type",
+            f"A slip has {cap_n} legs or fewer of each market type.",
+            (
+                "This limits each market type in a slip. A goal market, the Asian Handicap slip, the Corners Only slip and the Double Chance Home or Away market have no such limit."
+                if eleven
+                else "This limits each market type in a slip. A goal market has no such limit."
+            )
+            if goals_free
+            else "This limits each market type in a slip.",
+            bad,
+            f"{len(order)} slips",
         )
-        if goals_free
-        else "This limits each market type in a slip.",
-        bad,
-        f"{len(order)} slips",
-    )
 
     # 5. flags rule (groups of data sources when the engine wrote them, else families)
     grp_min = _pget(P, "evidence_groups.strong_min_groups", strong_min)
@@ -1011,7 +1334,7 @@ def self_audit(m: dict) -> list:
 
     # 6b. EV gate (METHOD section 16.6): present only when the engine wrote it, and not a test
     # for picks when the engine turned it off (section 19.3: it is shown, not applied)
-    ev_applies = (m["method"].get("method") or {}).get("ev_gate_picks") is not False
+    ev_applies = (m["method"].get("method") or {}).get("ev_gate_picks") is not False and not seven
     if ev_applies and any(_is_num(r["pick"].get("ev_gate")) for r in picks):
         ev_min = _pget(P, "gates.ev_min", 0.0)
         bad = []
@@ -1045,7 +1368,9 @@ def self_audit(m: dict) -> list:
         f"{len(picks)} picks",
     )
 
-    if eleven:
+    if seven:
+        _seven_rule_items(m, add)
+    elif eleven:
         items.extend(_slip_rule_items(m, add))
     else:
         # 8. SUPPORTED only in the 39-acca
@@ -1281,9 +1606,38 @@ GB_ALT_LABELS = {
 }
 
 
-def market_label(type_key) -> str:
-    """Short display label for a selection's type key (new markets first)."""
+#: [§23] Display labels of the allowed markets in a seven-slip file (exact type keys).
+MARKET_LABELS_SEVEN = {
+    "GG/NG Yes": "BTTS / GG",
+    "Over/Under Over 2": "Asian Over 2",
+    "Over/Under Over 3": "Asian Over 3",
+    "Over/Under Over 2.0": "Asian Over 2",
+    "Over/Under Over 3.0": "Asian Over 3",
+    "Over/Under Under 3.5": "Under 3.5",
+    "Over/Under Under 4.5": "Under 4.5",
+}
+_SEVEN_LABEL_RES = (
+    (re.compile(r"^Over/Under Over ([\d.]+)$"), lambda m: f"Over {m.group(1)}"),
+    (re.compile(r"^(Home|Away) O/U Over ([\d.]+)$"), lambda m: f"{m.group(1)} Over {m.group(2)}"),
+    (re.compile(r"^(?:Home|Away) Team Or Over (Home|Away) or Over ([\d.]+)$"), lambda m: f"{m.group(1)} or Over {m.group(2)}"),
+    (re.compile(r"^Corners - Over/Under Over ([\d.]+)$"), lambda m: f"Total Corners Over {m.group(1)}"),
+    (re.compile(r"^Home Team Total Corners Over ([\d.]+)$"), lambda m: f"Home Corners Over {m.group(1)}"),
+    (re.compile(r"^Away Team Total Corners Over ([\d.]+)$"), lambda m: f"Away Corners Over {m.group(1)}"),
+)
+
+
+def market_label(type_key, seven: bool = False) -> str:
+    """Short display label for a selection's type key (new markets first). With `seven` the labels of
+    the allowed markets are used (BTTS / GG, Asian Over 2, corner lines)."""
     t = str(type_key or "")
+    if seven:
+        if t in MARKET_LABELS_SEVEN:
+            return MARKET_LABELS_SEVEN[t]
+        for rx, fn in _SEVEN_LABEL_RES:
+            mo = rx.match(t)
+            if mo:
+                return fn(mo)
+        return t
     if t in MARKET_LABELS:
         return MARKET_LABELS[t]
     m = re.match(r"^1st Half - Over/Under Over ([\d.]+)$", t)
@@ -1299,7 +1653,28 @@ def market_label(type_key) -> str:
     return t
 
 
-def why_plain(code: str, P: dict) -> str:
+#: [§23] Plain words for the codes that only a seven-slip file carries (rule checks and pick rules).
+SEVEN_WHY_PLAIN = {
+    "LOW_SCORING": "the recent matches have too few goals for this Over",
+    "CONSISTENCY": "the recent matches do not show the goals that this Over needs",
+    "SLUMP": "the recent matches show too many goals for this Under",
+    "TEAM_BLANKS": "the team often fails to score",
+    "AWAY_FORM": "the form of the away team is weak",
+    "ROUTE_WEAK": "one of the two ways to win is weak",
+    "BTTS_FORM": "the recent matches do not show both teams scoring",
+    "EMPIRICAL": "past matches of the same kind do not support the price",
+    "GAME_STATE": "the team is a strong favourite, so its corner count may fall",
+    "DIRECTION": "the match has a selection on the other side of the goal total",
+    "ANALYST_VETO": "the Opus review vetoed it",
+}
+
+
+def why_plain(code: str, P: dict, seven: bool = False) -> str:
+    if seven:
+        if code in SEVEN_WHY_PLAIN:
+            return SEVEN_WHY_PLAIN[code]
+        if code.startswith("PICK_FLOOR"):
+            return "this market is picked only when the odds are above 1.25"
     edge_min = _pget(P, "gates.edge_min", 0.03) * 100
     veto = _pget(P, "gates.veto_abs_gap", 0.15) * 100
     p_min = _pget(P, "gates.p_min", 0.5) * 100
@@ -1551,18 +1926,18 @@ def render_header(m: dict) -> str:
     # analysed: counting it as a NO BET made 731 "NO BET" tiles on 10-11 against a
     # census NO_BET of 176. The two populations are shown apart.
     not_analysed = sum(1 for r in m["nobets"] if (r.get("no_bet") or {}).get("reason") in _NOT_ANALYSED)
-    kp = "".join(
-        [
-            _kpi(len(m["by_event"]), "matches on the list"),
-            _kpi(cen.get("analysed", sum(1 for r in m["records"] if r.get("calibration"))), "matches analysed"),
-            _kpi(len(picks), "selections in all"),
-            _kpi(n_strong, f"{_badge('STRONG')} selections"),
-            _kpi(n_sup, f"{_badge('SUPPORTED')} selections"),
-            _kpi(len(m["nobets"]) - not_analysed, f"matches with {_badge('NO BET')} after analysis"),
-            _kpi(not_analysed, "matches not analysed (started, near the start, or not enough data)"),
-            _kpi(sum(1 for r in picks if r["pick"].get("pivot")), "moved to Asian Handicap"),
-        ]
-    )
+    kpis = [
+        _kpi(len(m["by_event"]), "matches on the list"),
+        _kpi(cen.get("analysed", sum(1 for r in m["records"] if r.get("calibration"))), "matches analysed"),
+        _kpi(len(picks), "selections in all"),
+        _kpi(n_strong, f"{_badge('STRONG')} selections"),
+        _kpi(n_sup, f"{_badge('SUPPORTED')} selections"),
+        _kpi(len(m["nobets"]) - not_analysed, f"matches with {_badge('NO BET')} after analysis"),
+        _kpi(not_analysed, "matches not analysed (started, near the start, or not enough data)"),
+    ]
+    if not m.get("seven"):  # [§23] the seven-slip method has no Asian Handicap pivot
+        kpis.append(_kpi(sum(1 for r in picks if r["pick"].get("pivot")), "moved to Asian Handicap"))
+    kp = "".join(kpis)
     title = f"ORACLE Daily Picks ({m['board_count']}/{m['ceiling']})"
     banner = "" if picks else '<div class="banner warn"><p>No match met all rules today.</p></div>'
     return (
@@ -1574,9 +1949,14 @@ def render_header(m: dict) -> str:
         f"Value is a test. It does not set the rank. The number {m['ceiling']} is a maximum, not a target.</p>"
         f'<div class="kpis">{kp}</div>{banner}'
         '<nav class="toc" aria-label="Sections">'
-        '<a href="#staking">Stakes</a><a href="#codes">Codes</a><a href="#summary">Selections</a><a href="#odds">Odds</a><a href="#cards">Cards</a>'
-        '<a href="#calibration">Calibration</a><a href="#pivots">Pivots</a><a href="#nobet">No selection</a>'
-        '<a href="#audit">Self-audit</a><a href="#verifier">Verifier</a><a href="#glossary">Glossary</a></nav>'
+        + (
+            '<a href="#staking">Stakes</a><a href="#codes">Codes</a><a href="#summary">Selections</a><a href="#cards">Cards</a>'
+            '<a href="#calibration">Calibration</a><a href="#nobet">No selection</a>'
+            if m.get("seven")
+            else '<a href="#staking">Stakes</a><a href="#codes">Codes</a><a href="#summary">Selections</a><a href="#odds">Odds</a><a href="#cards">Cards</a>'
+            '<a href="#calibration">Calibration</a><a href="#pivots">Pivots</a><a href="#nobet">No selection</a>'
+        )
+        + '<a href="#audit">Self-audit</a><a href="#verifier">Verifier</a><a href="#glossary">Glossary</a></nav>'
     )
 
 
@@ -1595,6 +1975,20 @@ def _basis_note(s: dict) -> str:
     if s["basis"] == "planned":
         return "The code has fewer legs than the plan, so these numbers use the legs of the plan."
     return ""
+
+
+def _opus_status(m: dict) -> str:
+    """[§23] One line on the Opus review of the legs: its status and the number of legs it read."""
+    a = m.get("analyst") or {}
+    status = str(a.get("status") or "off")
+    if status == "off":
+        return "<p>The Opus review is off for this board.</p>"
+    if status == "unavailable":
+        return "<p>The Opus review was not available. All legs count as keep.</p>"
+    n = a.get("reviewed")
+    read = f" It read {plural(n, 'leg')}." if isinstance(n, int) else ""
+    note = " The other legs count as keep." if status == "partial" else ""
+    return f"<p>The Opus review ran.{read}{note}</p>"
 
 
 def render_codes_eleven(m: dict) -> str:
@@ -1628,13 +2022,26 @@ def render_codes_eleven(m: dict) -> str:
             f'<td class="n" data-label="Our chance to win" data-v="{esc(s["p_model"])}">{_chance(s["p_model"])}</td>'
             f'<td data-label="Code">{code}</td></tr>'
         )
+    if m.get("seven"):
+        intro = (
+            "<p>Each row is 1 slip. Load its code in SportyBet to place the slip. "
+            "Each slip has its own maximum of legs, and 1 leg for each match. "
+            "A slip is never filled with weak legs. "
+            "The total odds is the product of the odds of all legs. "
+            'The main plan is the <a href="#staking">stake plan for singles</a>.</p>'
+            + _opus_status(m)
+        )
+    else:
+        intro = (
+            "<p>Each row is 1 slip. Load its code in SportyBet to place the slip. "
+            "A slip has 39 legs at most, and 1 leg for each match. "
+            "The total odds is the product of the odds of all legs. "
+            'The main plan is the <a href="#staking">stake plan for singles</a>.</p>'
+        )
     return (
         '<section class="panel" id="codes"><h2>Booking codes</h2>'
-        "<p>Each row is 1 slip. Load its code in SportyBet to place the slip. "
-        "A slip has 39 legs at most, and 1 leg for each match. "
-        "The total odds is the product of the odds of all legs. "
-        'The main plan is the <a href="#staking">stake plan for singles</a>.</p>'
-        "<p>The chance to win is the product of the chances of all legs. "
+        + intro
+        + "<p>The chance to win is the product of the chances of all legs. "
         "The market chance uses the fair probability of each leg. Our chance uses our value probability of each leg. "
         "When a code exists, the chances use the legs in the code. "
         "A slip needs all of its legs to win, so a long slip has a very small chance. "
@@ -1678,6 +2085,25 @@ def _dc12_chips(c: dict) -> str:
     return out
 
 
+def booked_price(info: dict, leg: dict):
+    """[§23] `(booked price, drift)` of a booked leg from the booking file, or `(None, None)`.
+
+    `info` maps an event id to the booked-leg rows of one slip (`oddsAnalysed`, `oddsLive`, `drift`).
+    The booked price is the live price SportyBet bound. The drift is the fraction the price moved
+    from the analysed price (the file's own `drift`, else live / analysed - 1)."""
+    rows = (info or {}).get(str(leg.get("eventId"))) or []
+    if not rows:
+        return None, None
+    row = next((r for r in rows if r.get("typeKey") and r.get("typeKey") == leg.get("type_key")), rows[0])
+    bound = row.get("bound") if isinstance(row.get("bound"), dict) else {}
+    live = next((x for x in (row.get("oddsLive"), bound.get("odds")) if _is_num(x)), None)
+    drift = row.get("drift") if _is_num(row.get("drift")) else None
+    ana = row.get("oddsAnalysed")
+    if drift is None and _is_num(live) and _is_num(ana) and ana > 0:
+        drift = live / ana - 1
+    return live, drift
+
+
 def render_slip_legs(m: dict) -> str:
     """[§18.4] The legs of each slip, one block for each slip with legs. For a slip with a code the last
     column says if the leg is in the code. The Double Chance Home or Away slip also shows the draw-risk screen."""
@@ -1690,6 +2116,8 @@ def render_slip_legs(m: dict) -> str:
         ids = set((m["codes"].get(k) or {}).get("event_ids") or [])
         has_code = bool(s["code"])
         dc = k == "DC12"
+        sv = bool(m.get("seven"))
+        info = (m["codes"].get(k) or {}).get("leg_info") or {}
         rows = []
         for i, leg in enumerate(legs, 1):
             rec = m["by_event"].get(leg.get("eventId")) or {}
@@ -1703,21 +2131,32 @@ def render_slip_legs(m: dict) -> str:
             incode = ""
             if has_code:
                 incode = "yes" if (not ids or str(leg.get("eventId")) in ids) else "no"
+            booked_cells = ""
+            if sv:
+                booked, drift = booked_price(info, leg)
+                booked_cells = (
+                    f'<td class="n" data-label="Booked @">{num(booked)}</td>'
+                    f'<td class="n" data-label="Drift %">{spct(drift)}</td>'
+                )
             rows.append(
                 f'<tr><td class="n" data-label="#">{i}</td>'
                 f'<td data-label="Match">{match}<div class="mut cell">{sub}</div></td>'
-                f'<td data-label="Selection">{esc(market_label(leg.get("type_key")))}</td>'
+                f'<td data-label="Selection">{esc(market_label(leg.get("type_key"), sv))}</td>'
                 f'<td class="n" data-label="Odds">{num(odds)}</td>'
-                f'<td class="n" data-label="Market chance">{pct(fair)}</td>'
+                + booked_cells
+                + f'<td class="n" data-label="Market chance">{pct(fair)}</td>'
                 f'<td class="n" data-label="Our chance">{pct(val)}</td>'
                 f'<td class="n" data-label="Edge">{pts(g)} pts</td>'
+                + (f'<td data-label="Opus review">{opus_chip(m, leg.get("eventId"), leg.get("type_key"), leg, c) or "—"}</td>' if sv else "")
                 + (f'<td data-label="Draw-risk screen">{_dc12_chips(c)}</td>' if dc else "")
                 + (f'<td data-label="In the code">{incode}</td>' if has_code else "")
                 + "</tr>"
             )
         head = (
             '<tr><th class="n">#</th><th>Match</th><th>Selection</th><th class="n">Odds</th>'
-            '<th class="n">Market chance</th><th class="n">Our chance</th><th class="n">Edge</th>'
+            + ('<th class="n">Booked @</th><th class="n">Drift %</th>' if sv else "")
+            + '<th class="n">Market chance</th><th class="n">Our chance</th><th class="n">Edge</th>'
+            + ("<th>Opus review</th>" if sv else "")
             + ("<th>Draw-risk screen</th>" if dc else "")
             + ("<th>In the code</th>" if has_code else "")
             + "</tr>"
@@ -1970,6 +2409,29 @@ def _slips_of(rec) -> list:
     return list((rec.get("pick") or {}).get("slips") or [])
 
 
+def opus_verdict(m: dict, event_id, type_key, *rows) -> dict | None:
+    """[§23] The Opus review verdict of a leg, `{action, reason}`, or None when it was not reviewed.
+    The method file's `analyst.verdicts` (key `<eventId>|<type_key>`) is read first, then the
+    `analyst` field of the leg or the candidate row."""
+    for v in (((m.get("analyst") or {}).get("verdicts") or {}).get(f"{event_id}|{type_key}"),
+              *((r or {}).get("analyst") for r in rows)):
+        if isinstance(v, dict) and v.get("action") in ("KEEP", "DOWNGRADE", "VETO"):
+            return v
+    return None
+
+
+def opus_chip(m: dict, event_id, type_key, *rows) -> str:
+    """The `Opus: KEEP - note` badge of a leg in a seven-slip file; "" for older files or an unreviewed leg."""
+    if not m.get("seven"):
+        return ""
+    v = opus_verdict(m, event_id, type_key, *rows)
+    if v is None:
+        return ""
+    kind = {"KEEP": "good", "DOWNGRADE": "warn", "VETO": "bad"}[v["action"]]
+    note = f" — {v['reason']}" if v.get("reason") else ""
+    return _chip(f"Opus: {v['action']}{note}", kind, data=True)
+
+
 def _flag_text(p: dict) -> str:
     g, o, a, by_group = flag_counts(p)
     unit = (" group green" if a == 1 else " groups green") if by_group else " green"
@@ -2002,12 +2464,18 @@ def render_summary(m: dict) -> str:
         pos = (p.get("rank") or {}).get("position")
         g, _o, a, _by = flag_counts(p)
         slips = _slips_of(r)
-        market = esc(market_label(p.get("type_key")))
-        bank = banker_chip(p, r, m["P"])
-        if bank:
-            market += " " + bank
-        if p.get("pivot"):
-            market += " " + _chip("pivot", "warn", data=True)
+        market = esc(market_label(p.get("type_key"), m.get("seven", False)))
+        if m.get("seven"):
+            # [§23] no banker badge (no odds band) and no pivot; the Opus verdict instead
+            opus = opus_chip(m, r.get("eventId"), p.get("type_key"), p)
+            if opus:
+                market += " " + opus
+        else:
+            bank = banker_chip(p, r, m["P"])
+            if bank:
+                market += " " + bank
+            if p.get("pivot"):
+                market += " " + _chip("pivot", "warn", data=True)
         rows.append(
             f'<tr class="pick-row" data-pick="1" data-slips="{esc(" ".join(slips))}" data-tier="{esc(p.get("tier"))}" '
             f'data-gr="{1 if (r.get("labels") or {}).get("goal_rich") else 0}" '
@@ -2164,6 +2632,8 @@ def outcome_band_rows(rows) -> list:
 
 
 def render_odds_profile(m: dict) -> str:
+    if m.get("seven"):  # [§23] the seven slips have no odds bands
+        return ""
     P = m["P"]
     prof = odds_profile(m)
     n_picks = len(m["picks"])
@@ -2274,7 +2744,21 @@ def _family_rows(rec: dict) -> str:
     return "".join(out)
 
 
-def _gate_rows(rec: dict, P: dict) -> str:
+def _seven_rule_rows(p: dict, row) -> list:
+    """[§23] The rule checks of a seven-slip pick: the market rule check (goal markets), the game-state
+    check (corners) and the goal-total side check, each as the engine wrote it."""
+    out = []
+    if "sop_ok" in p:
+        why = ", ".join(why_plain(c, {}, True) for c in (p.get("sop_reasons") or []))
+        out.append(row("Rule check of the market", "no rule fails", esc(why) if why else "all rules pass", bool(p.get("sop_ok"))))
+    if "game_state_ok" in p:
+        out.append(row("Game state", "no strong favourite behind a team line", "ok" if p.get("game_state_ok") else "fails", bool(p.get("game_state_ok"))))
+    if "direction_ok" in p:
+        out.append(row("Side of the goal total", "no Over and Under on 1 match", "ok" if p.get("direction_ok") else "fails", bool(p.get("direction_ok"))))
+    return out
+
+
+def _gate_rows(rec: dict, P: dict, seven: bool = False) -> str:
     p = rec["pick"]
     edge_min = _pget(P, "gates.edge_min", 0.03)
     veto = _pget(P, "gates.veto_abs_gap", 0.15)
@@ -2309,9 +2793,11 @@ def _gate_rows(rec: dict, P: dict) -> str:
         rows.append(row("Flags", f"{strong_min}+ green, 0 against", f"{g} green, {o} against", g >= strong_min and o == 0))
     else:
         rows.append(row("Groups" if by_group else "Flags", f"all agree, {sup_min}+ rate it", f"{g} of {a} green, {o} against", a >= sup_min and g == a and o == 0))
-    if _is_num(p.get("ev_gate")):
+    if _is_num(p.get("ev_gate")) and p.get("ev_gate_applies") is not False:
         ev_min = _pget(P, "gates.ev_min", 0.0)
         rows.append(row("EV gate", f"{ev_min * 100:.0f}% or more", spct(p["ev_gate"]), p["ev_gate"] >= ev_min - _ZERO_TOL))
+    if seven:
+        rows.extend(_seven_rule_rows(p, row))
     return "".join(rows)
 
 
@@ -2521,8 +3007,10 @@ def render_card(m: dict, rec: dict) -> str:
     kp = "".join(_kpi(val, lbl) for val, lbl in kp_items)
     summary = (
         f'<summary><b>#{esc(pos)}</b> {_fx(rec)} {_tier_chip(p.get("tier"))}'
-        f'<span class="cell">{esc(market_label(p.get("type_key")))} @ {num(p.get("odds"))}</span>'
-        f'{_chip(_flag_text(p), "good" if not flag_counts(p)[1] else "bad", data=True)}{banker_chip(p, rec, P)}{_neg_badge(p)}{vchip}</summary>'
+        f'<span class="cell">{esc(market_label(p.get("type_key"), m.get("seven", False)))} @ {num(p.get("odds"))}</span>'
+        f'{_chip(_flag_text(p), "good" if not flag_counts(p)[1] else "bad", data=True)}'
+        f'{"" if m.get("seven") else banker_chip(p, rec, P)}{_neg_badge(p)}'
+        f'{opus_chip(m, rec.get("eventId"), p.get("type_key"), p)}{vchip}</summary>'
     )
     facts = _facts(
         [
@@ -2530,7 +3018,12 @@ def render_card(m: dict, rec: dict) -> str:
             ("Kick-off", esc(fmt_ko(rec.get("kickoff_utc")))),
             ("SportyBet market", f'<span class="mono cell">{esc(book_txt)}</span> @ {num(book.get("odds", p.get("odds")))}'),
             ("Slips", "".join(_chip(m["slip_labels"][s], "", data=True) for s in slips if s in m["slip_labels"]) or "none"),
-            ("Rank key (support, share, priority, edge, probability, data quality)", f'<span class="mono cell">{esc(keytxt)}</span>'),
+            (
+                "Rank key (tier, green groups, share, edge, probability, priority, data quality, match, order)"
+                if m.get("seven")
+                else "Rank key (support, share, priority, edge, probability, data quality)",
+                f'<span class="mono cell">{esc(keytxt)}</span>',
+            ),
             _correction_fact(p),
             *_shrink_fact(p),
             ("Refund chance (push)", pct(p.get("push"))),
@@ -2557,10 +3050,10 @@ def render_card(m: dict, rec: dict) -> str:
         + "</tbody></table></div>"
         + _group_rows(rec, P)
         + _dc12_card_rows(p)
-        + _ah_proof_block(rec)
+        + ("" if m.get("seven") else _ah_proof_block(rec))
         + "<h3>Rules</h3>"
         '<div class="tblwrap"><table><thead><tr><th>Rule</th><th>Needed</th><th class="n">Value</th><th>Result</th></tr></thead><tbody>'
-        + _gate_rows(rec, P)
+        + _gate_rows(rec, P, bool(m.get("seven")))
         + "</tbody></table></div></div><div><h3>Goal rates (lambda)</h3>"
         '<div class="tblwrap">'
         + _lambda_block(rec, bool((m["method"].get("method") or {}).get("halves_coherent")))
@@ -2603,10 +3096,13 @@ def render_calibration(m: dict) -> str:
             + "".join(
                 f'<tr><td>{esc(lbl)}</td><td class="n">{pct(a)}</td><td class="n">{pct(b)}</td><td class="n">{pts(b - a, 2)}</td></tr>'
                 for lbl, a, b in zip(("Home win", "Draw", "Over 2.5 goals"), mm, md)
+                if not (m.get("seven") and lbl != "Over 2.5 goals")  # [§23] allowed markets only
             )
             + "</tbody></table></div>"
         )
     offs = meth.get("offsets") or {}
+    if m.get("seven"):  # [§23] a table of market types lists the allowed markets only
+        offs = {k: v for k, v in offs.items() if k in (m.get("allowed_type_keys") or ())}
     min_n = _pget(m["P"], "calibration.debias_min_n", 15)
     has_offsets = any(_is_num((v or {}).get("offset")) for v in offs.values())
     orows = []
@@ -2617,7 +3113,8 @@ def render_calibration(m: dict) -> str:
             f'<tr><td>{esc(k)}</td>{corr}'
             f'<td class="n">{esc(v.get("n"))}</td><td>{"used" if ok else "too few matches, never selected"}</td></tr>'
         )
-    recal = render_recalibration(meth) + render_shrink(meth)
+    cls = ("G", "C") if m.get("seven") else None  # [§23] the classes of the allowed markets
+    recal = render_recalibration(meth, cls) + render_shrink(meth, cls)
     if has_offsets:
         tail = (
             f"<details><summary><b>Corrections for {len(offs)} market types</b></summary>"
@@ -2665,7 +3162,7 @@ SOURCE_PLAIN = {
 }
 
 
-def render_recalibration(meth: dict) -> str:
+def render_recalibration(meth: dict, classes=None) -> str:
     """[§16.4, §16.6, §16.9] The recalibration line of each market class, the
     gate weights (alpha, beta) and the stamp of the learned state file."""
     rc = meth.get("recalibration")
@@ -2673,6 +3170,8 @@ def render_recalibration(meth: dict) -> str:
         return ""
     rows = []
     for k in sorted(rc):
+        if classes is not None and k not in classes:
+            continue
         v = rc[k] if isinstance(rc[k], dict) else {}
         rows.append(
             f'<tr><td>{esc(k)}<div class="mut cell">{esc(CLASS_PLAIN.get(k, ""))}</div></td>'
@@ -2707,7 +3206,7 @@ def render_recalibration(meth: dict) -> str:
     )
 
 
-def render_shrink(meth: dict) -> str:
+def render_shrink(meth: dict, classes=None) -> str:
     """[§17.2] The weight on our numbers of each market class: how far the value
     probability moves from the bookmaker's price toward ORACLE's own number."""
     sh = meth.get("shrink")
@@ -2715,6 +3214,8 @@ def render_shrink(meth: dict) -> str:
         return ""
     rows = []
     for k in sorted(sh):
+        if classes is not None and k not in classes:
+            continue
         v = sh[k] if isinstance(sh[k], dict) else {}
         rows.append(
             f'<tr><td>{esc(k)}<div class="mut cell">{esc(CLASS_PLAIN.get(k, ""))}</div></td>'
@@ -2819,6 +3320,8 @@ def nobet_census(m: dict) -> dict:
 
 
 def render_pivots(m: dict) -> str:
+    if m.get("seven"):  # [§23] no Asian Handicap pivot and no restricted markets in a seven-slip file
+        return ""
     pivots = [r for r in m["picks"] if r["pick"].get("pivot")]
     fell = nobet_census(m).get("RESTRICTED_NO_PIVOT", [])
     steps: dict = {}
@@ -2859,22 +3362,48 @@ def render_pivots(m: dict) -> str:
     )
 
 
-def _closest_cell(cc: dict) -> str:
+#: [§23] The rule-check codes (market SOP and game state): shown as "rules failed" on a closest market.
+SOP_CODES = ("LOW_SCORING", "CONSISTENCY", "SLUMP", "TEAM_BLANKS", "AWAY_FORM", "ROUTE_WEAK", "BTTS_FORM", "EMPIRICAL", "GAME_STATE")
+
+
+def _closest_allowed(m: dict, rec: dict, cc: dict) -> bool:
+    """[§23] The closest market of a seven-slip file is shown only when it is an allowed market: the
+    candidate of the same match with that type key must carry an allowed market id."""
+    tk = cc.get("type_key")
+    for c in [*(rec.get("candidates") or []), *((rec.get("corners") or {}).get("candidates") or [])]:
+        if isinstance(c, dict) and c.get("type_key") == tk:
+            return market_id_allowed(c.get("market_id"), m["P"])
+    return False
+
+
+def _closest_cell(cc: dict, m: dict | None = None, rec: dict | None = None) -> str:
     if not cc:
         return '<span class="mut cell">no market could be scored</span>'
+    seven = bool(m and m.get("seven"))
+    if seven and not _closest_allowed(m, rec or {}, cc):
+        return '<span class="mut cell">no allowed market could be scored</span>'
     g, o, a, by_group = flag_counts(cc)
     unit = "groups green" if by_group else "green"
+    sop = ""
+    if seven:
+        # [§23] the failed rule checks, in plain words
+        codes = [w for w in (cc.get("why_rejected") or []) if str(w).split("(")[0] in SOP_CODES]
+        if codes:
+            sop = '<div class="mut cell">Rule checks failed: ' + esc("; ".join(why_plain(w, m["P"], True) for w in codes)) + "</div>"
     return (
-        f'{esc(cc.get("type_key"))} @ {num(cc.get("odds"))}'
+        f'{esc(market_label(cc.get("type_key"), True) if seven else cc.get("type_key"))} @ {num(cc.get("odds"))}'
         f'<div class="mut cell">p {pct(cc.get("p"))}, fair {pct(cc.get("fair"))}, edge {pts(cc.get("edge"))} pts, {g}/{a} {unit}, {o} against</div>'
+        + sop
     )
 
 
 def render_nobet(m: dict) -> str:
     P = m["P"]
+    sv = bool(m.get("seven"))
     cen = nobet_census(m)
-    kp = "".join(_kpi(len(cen.get(k, [])), _prose(NO_BET_PLAIN[k])) for k in NO_BET_ORDER)
-    analysed = [k for k in NO_BET_ORDER if k not in ("INSUFFICIENT_DATA", "BETTING_CLOSED")]
+    # [§23] the seven-slip method has no Asian Handicap pivot, so RESTRICTED_NO_PIVOT is never a reason
+    kp = "".join(_kpi(len(cen.get(k, [])), _prose(NO_BET_PLAIN[k])) for k in NO_BET_ORDER if not (sv and k == "RESTRICTED_NO_PIVOT"))
+    analysed = [k for k in NO_BET_ORDER if k not in ("INSUFFICIENT_DATA", "BETTING_CLOSED") and not (sv and k == "RESTRICTED_NO_PIVOT")]
     heads: dict = {}
     detail_rows = []
     for k in analysed:
@@ -2882,12 +3411,12 @@ def render_nobet(m: dict) -> str:
             nb = r.get("no_bet") or {}
             cc = nb.get("closest_candidate") or {}
             wr = cc.get("why_rejected") or []
-            first = why_plain(wr[0], P) if wr else "no market could be scored"
+            first = why_plain(wr[0], P, sv) if wr else "no market could be scored"
             heads[first] = heads.get(first, 0) + 1
             detail_rows.append(
                 f'<tr><td>{_fx(r)}<div class="mut cell">{esc(r.get("league"))}</div></td>'
-                f"<td>{esc(k)}</td><td>{_closest_cell(cc)}</td>"
-                f'<td>{esc("; ".join(why_plain(w, P) for w in wr)) or esc(nb.get("detail"))}</td></tr>'
+                f"<td>{esc(k)}</td><td>{_closest_cell(cc, m, r)}</td>"
+                f'<td>{esc("; ".join(why_plain(w, P, sv) for w in wr)) or esc(nb.get("detail"))}</td></tr>'
             )
     hrows = "".join(
         f'<tr><td>{esc(k)}</td><td class="n">{n}</td></tr>' for k, n in sorted(heads.items(), key=lambda kv: (-kv[1], kv[0]))
@@ -3029,9 +3558,9 @@ def render_verifier(m: dict) -> str:
     )
 
 
-def render_glossary(P: dict, eleven: bool = False) -> str:
+def render_glossary(P: dict, eleven: bool = False, seven: bool = False) -> str:
     items = []
-    for t, d in glossary(P, eleven):
+    for t, d in glossary(P, eleven, seven):
         # A definition with a blank line is one <dd> per paragraph, so a long
         # entry (the 9-check draw-risk screen) stays within the sentence limit
         # of each block. No explicit tags: the language gate classifies each
@@ -3074,7 +3603,7 @@ def render_page(m: dict) -> str:
         + render_nobet(m)
         + render_audit(m)
         + render_verifier(m)
-        + render_glossary(m["P"], m.get("eleven", False))
+        + render_glossary(m["P"], m.get("eleven", False), m.get("seven", False))
     )
     title = f"ORACLE Daily Picks ({m['board_count']}/{m['ceiling']}) {m['date']}"
     doc = (
