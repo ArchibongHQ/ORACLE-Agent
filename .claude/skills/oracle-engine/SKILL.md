@@ -98,7 +98,7 @@ the TS selection path.
 | `source_families.py` | Live — the six data families (Season, Recent5, xG(real), H2H, Table, Context) turn the sidecar into each family's own expected goals (spec §3). Mirrors `myindep.py` op for op | `ORACLE_METHOD.md` §3 |
 | `slate_calibration.py` | Live — slate-wide dials (home advantage H, low-score correction rho, goal level S) tuned by grid search so model means match the de-vigged market; then per-market-type de-bias (spec §6) | `ORACLE_METHOD.md` §6 |
 | `market_scorer.py` | Live — scoreline grid (0-0 to 10-10), market win/refund probabilities, de-vigged fair prices, canonical selectable universe (spec §4–§5) | `ORACLE_METHOD.md` §4–§5 |
-| `directive_select.py` | Live — flags, STRONG/SUPPORTED gates, restricted-market pivot to Asian Handicap, NO BET reasons, cross-fixture ranking, caps, the five slips (spec §7–§10) | `ORACLE_METHOD.md` §7–§10 |
+| `directive_select.py` | Live — flags, STRONG/SUPPORTED gates, NO BET reasons, cross-fixture ranking (2026-10-15.1: no odds in the key), allowed-market eligibility, the seven slips (`slips7`; the five-slip layout and the Asian Handicap pivot are history for live runs) (spec §7–§10, §23) | `ORACLE_METHOD.md` §7–§10 |
 | `directive_audit.py` | Live (W3) — in-engine self-audit; a failing pick becomes NO BET `AUDIT_FAIL(<check>)`; caps trimmed; `noBetFixtures` emitted | `ORACLE_METHOD.md` §11; `SOURCE_MANIFEST.md` 2026-10-10 entry |
 | `directive.py` | Live — the single home for every directive constant; loads `contract/method_params.json` as `METHOD_PARAMS`; `ORACLE_SELECTION_MODE` resolver | module header |
 | `tools/oracle_verify/` (separate package) | Live — independent verifier. Zero imports from `tools/oracle_engine`; re-derives every pick from the raw sidecar and runs safety checks (odds verbatim, AH sign, kickoff, caps) (spec §11). CLI: `python -m tools.oracle_verify` | `ORACLE_METHOD.md` §11 |
@@ -310,6 +310,17 @@ before assuming it affects picks.
 
 ## Changelog
 
+- **2026-10-15 (allowed markets + seven slips — METHOD_VERSION 2026-10-15.1)** — Branch
+  `feature/allowed-markets-seven-slips`. New corner market types in
+  `packages/engine/src/marketsV3/marketTypes.ts`: `corners_over_5_5`, `corners_over_6_5`,
+  `corners_over_12_5`; `corners_home_over_1_5` to `corners_home_over_6_5`; and
+  `corners_away_over_1_5` to `corners_away_over_6_5` (15 in all). `contract/market_types.json`
+  regenerated (`UPDATE_CONTRACT=1`): count 176 → 191. Python side: `market_scorer.py` universe
+  reduced to the 17 allowed families (`contract/method_params.json` → `allowed_markets`); new
+  `market_sop.py` per-market screens; `corners_slip.py` uses a negative binomial (φ default 1.20)
+  instead of Poisson; `directive_slips.py` builds the seven slips (`slips7`); live analyst review
+  (`analyst.py`) on by default, veto-only (`ORACLE_ANALYST=off`); engine timeout 25 min. Spec:
+  `docs/method/ORACLE_METHOD.md` §23.
 - **2026-10-11 (directive method implemented — green-flag-first)** — New Python
   modules `source_families.py`, `slate_calibration.py`, `market_scorer.py`,
   `directive_select.py`, `directive_audit.py`, plus `directive.py` as the constants
