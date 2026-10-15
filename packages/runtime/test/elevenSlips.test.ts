@@ -10,8 +10,6 @@
  * booked, and what the caption prints. No network: the SportyBet layer is an
  * in-memory book built from each leg's own `book_as`.
  */
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   bindPick,
   mapMarket,
@@ -55,11 +53,11 @@ import {
   type DirectiveBookingDeps,
   directiveBookingArtifact,
 } from "../src/top39Pipeline.js";
+import { ELEVEN_ROOT } from "./fixtures/elevenRoot.js";
 
 // biome-ignore lint/suspicious/noExplicitAny: loose fixture JSON
 type Json = Record<string, any>;
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-const params: BookingSafetyParams = loadBookingSafetyParams(ROOT);
+const params: BookingSafetyParams = loadBookingSafetyParams(ELEVEN_ROOT); // frozen pre-2026-10-15 constants
 const NOW = new Date("2026-10-12T09:25:00Z");
 const KO = "2026-10-12T18:00:00Z";
 

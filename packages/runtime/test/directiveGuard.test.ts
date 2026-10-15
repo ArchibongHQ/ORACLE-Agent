@@ -47,27 +47,29 @@ describe("directiveGuard — the §23 pins", () => {
     expect(checkDirectiveContract(CONTRACT)).toEqual([]);
   });
 
-  it("accepts the seven kinds under `slips.kinds` once slips7 is renamed to slips (Wave 2)", () => {
-    const patched = clone(CONTRACT) as Record<string, unknown>;
-    const slips7 = patched.slips7 as { kinds: string[] };
-    delete patched.slips7;
-    patched.slips = { kinds: slips7.kinds };
-    expect(checkDirectiveContract(patched)).toEqual([]);
+  it("reads the seven kinds from `slips.kinds` (the real contract) and still accepts the pre-rename `slips7` alias", () => {
+    const real = clone(CONTRACT) as Record<string, unknown>;
+    expect((real.slips as { kinds: string[] }).kinds).toEqual([...SEVEN_SLIP_KINDS]);
+    expect(real.slips7).toBeUndefined();
+    const legacy = clone(CONTRACT) as Record<string, unknown>;
+    legacy.slips7 = { kinds: (legacy.slips as { kinds: string[] }).kinds };
+    legacy.slips = {};
+    expect(checkDirectiveContract(legacy)).toEqual([]);
   });
 
   it("reports a missing seven switch, a missing slip kind and a drifted allowed list", () => {
     const patched = clone(CONTRACT) as {
       seven: unknown;
-      slips7: { kinds: string[] };
+      slips: { kinds: string[] };
       allowed_markets: { ids: string[]; corner_prefixes: string[] };
     };
     patched.seven = false;
-    patched.slips7.kinds = patched.slips7.kinds.filter((k) => k !== "CORNERS_OVER");
+    patched.slips.kinds = patched.slips.kinds.filter((k) => k !== "CORNERS_OVER");
     patched.allowed_markets.ids = [...patched.allowed_markets.ids, "ou_u25"];
     patched.allowed_markets.corner_prefixes = ["cor_t_o"];
     const violations = checkDirectiveContract(patched);
     expect(violations.some((v) => v.includes("seven is not true"))).toBe(true);
-    expect(violations.some((v) => v.includes("slips7.kinds"))).toBe(true);
+    expect(violations.some((v) => v.includes("kinds is not the seven"))).toBe(true);
     expect(violations.some((v) => v.includes("allowed_markets.ids"))).toBe(true);
     expect(violations.some((v) => v.includes("corner_prefixes"))).toBe(true);
   });

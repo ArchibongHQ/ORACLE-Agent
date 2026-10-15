@@ -66,6 +66,7 @@ import {
   type DirectiveBookingDeps,
   directiveBoardIndex,
 } from "../src/top39Pipeline.js";
+import { ELEVEN_ROOT } from "./fixtures/elevenRoot.js";
 
 // biome-ignore lint/suspicious/noExplicitAny: loose fixture JSON
 type Json = Record<string, any>;
@@ -390,9 +391,10 @@ describe("§23.5 the seven kinds", () => {
       expect(r.oddsCeil).toBeUndefined();
       expect(r.gateMin).toBeUndefined();
     }
-    // an eleven kind still gets its own floor from the constants (unchanged)
+    // an eleven kind still gets its own floor from the (frozen pre-2026-10-15) constants
+    const ELEVEN = loadBookingSafetyParams(ELEVEN_ROOT);
     expect(
-      legBookingRules("OVER15", { marketType: "over15" }, PARAMS.slipRules as never).oddsFloor
+      legBookingRules("OVER15", { marketType: "over15" }, ELEVEN.slipRules as never).oddsFloor
     ).toBeDefined();
   });
 });
@@ -513,6 +515,29 @@ describe("§23.8 bookDirectiveSlips on a seven-slip file", () => {
       deps: harness(m2).deps,
     });
     expect(out2.tickets.find((t) => t.kind === "TOP39")?.legCount).toBe(1);
+  });
+
+  it("REAL contract: 14 legs of one market type keep 14 (no per-type cap), sub-1.25 and Under 3.5 legs are kept", async () => {
+    const specs: Spec[] = Array.from({ length: 14 }, (_, i) => ({
+      n: i + 1,
+      kind: "over25" as const,
+      slips: ["TOP39", "GOALS_ONLY"],
+      odds: 1.9,
+    }));
+    specs.push({ n: 15, kind: "under35", slips: ["TOP39"], odds: 1.2, live: 1.05 });
+    const m = sevenMethod(specs);
+    const out = await bookDirectiveSlips({
+      method: m,
+      verify: null,
+      params: loadBookingSafetyParams(ROOT),
+      deps: harness(m).deps,
+    });
+    const top = out.tickets.find((t) => t.kind === "TOP39");
+    expect(top?.code).toBeTruthy();
+    expect(top?.legCount).toBe(15);
+    expect(top?.safetyDrops ?? []).toEqual([]);
+    expect(top?.droppedLegs ?? []).toEqual([]);
+    expect(out.tickets.find((t) => t.kind === "GOALS_ONLY")?.legCount).toBe(14);
   });
 
   it("a leg whose live fetch fails is KEPT (listed as unverified), not dropped as thin", async () => {
@@ -716,9 +741,9 @@ describe("§23.2 board re-price of a seven-file row", () => {
   });
 });
 
-/* ═══════════ contract tolerance: retired price keys may be deleted ═════════════ */
+/* ═══════════ contract tolerance: retired price keys are deleted ═══════════════ */
 
-describe("§23 loadBookingSafetyParams survives the retired keys being deleted", () => {
+describe("§23 loadBookingSafetyParams on the real seven contract", () => {
   const dirs: string[] = [];
   afterEach(() => {
     for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
@@ -735,52 +760,51 @@ describe("§23 loadBookingSafetyParams survives the retired keys being deleted",
     writeFileSync(join(dir, "contract", "method_params.json"), JSON.stringify(c));
     return dir;
   };
-  const retire = (c: Json): void => {
-    // the Wave 2 deletions (plan §4 step 3) that booking used to read
-    delete c.slips;
-    for (const k of Object.keys(c.gates))
-      if (/^(banker_|goalrich|odds_min|odds_max)/.test(k)) delete c.gates[k];
-    delete c.booking.odds_min;
-    delete c.booking.reprice_min_ratio;
-    delete c.caps.max_same_market_per_slip;
-    delete c.dc12;
-  };
 
-  it("loads with the old slips block and every retired gate / cap / booking key removed (slips7 present)", () => {
-    const root = withContract(retire);
-    expect(() => loadBookingSafetyParams(root)).not.toThrow();
-    const p = loadBookingSafetyParams(root);
-    expect(p.slipRules).toBeUndefined();
-    expect(p.bookingMinMinutes).toBe(PARAMS.bookingMinMinutes);
-    expect(p.maxRounds).toBe(PARAMS.maxRounds);
-    expect(p.maxPicks).toBe(PARAMS.maxPicks);
-    expect(Number.isFinite(p.maxSameMarketPerSlip)).toBe(true);
+  it("the real contract is the seven and the price keys are really gone", () => {
+    const c = JSON.parse(
+      readFileSync(join(ROOT, "contract", "method_params.json"), "utf8")
+    ) as Json;
+    expect(c.seven).toBe(true);
+    expect(c.slips.kinds).toEqual([...SLIP_KINDS_SEVEN]);
+    expect(c.slips7).toBeUndefined();
+    expect(c.booking.odds_min).toBeUndefined();
+    expect(c.booking.reprice_min_ratio).toBeUndefined();
+    expect(c.caps.max_same_market_per_slip).toBeUndefined();
+    expect(c.gates.odds_min).toBeUndefined();
+    expect(c.gates.odds_max).toBeUndefined();
   });
 
-  it("treats `slips.kinds` naming the seven (slips7 renamed to slips) as the seven signal", () => {
+  it("the real contract loads as seven without throwing: no eleven rules, the kept keys still read", () => {
+    expect(() => loadBookingSafetyParams(ROOT)).not.toThrow();
+    expect(PARAMS.slipRules).toBeUndefined();
+    expect(PARAMS.maxRounds).toBe(8);
+    expect(PARAMS.maxPicks).toBe(39);
+    expect(PARAMS.bookingMinMinutes).toBe(10);
+    expect(Number.isFinite(PARAMS.maxSameMarketPerSlip)).toBe(true);
+  });
+
+  it("treats `slips.kinds` naming the seven as the seven signal even without `seven: true`", () => {
     const root = withContract((c) => {
-      const kinds = c.slips7.kinds;
-      retire(c);
-      delete c.slips7;
       delete c.seven;
-      c.slips = { kinds };
     });
     expect(() => loadBookingSafetyParams(root)).not.toThrow();
+    expect(loadBookingSafetyParams(root).slipRules).toBeUndefined();
   });
 
   it("a contract that is not a seven contract still throws on a missing price key (strictness kept)", () => {
     const root = withContract((c) => {
-      retire(c);
-      delete c.slips7;
       delete c.seven;
+      delete c.slips.kinds;
     });
     expect(() => loadBookingSafetyParams(root)).toThrow(/booking\.reprice_min_ratio/);
   });
 
-  it("the real contract loads unchanged for older files (eleven constants still present)", () => {
-    expect(PARAMS.slipRules).toBeDefined();
-    expect(PARAMS.oddsMin).toBe(1.25);
-    expect(PARAMS.repriceMinRatio).toBe(0.96);
+  it("the frozen pre-2026-10-15 contract (fixtures/eleven_root) still loads the eleven constants", () => {
+    const eleven = loadBookingSafetyParams(ELEVEN_ROOT);
+    expect(eleven.slipRules).toBeDefined();
+    expect(eleven.oddsMin).toBe(1.25);
+    expect(eleven.repriceMinRatio).toBe(0.96);
   });
 });
 

@@ -38,12 +38,13 @@ import {
   type SlipSafetyDeps,
   shinFair,
 } from "../src/reprice.js";
+import { ELEVEN_ROOT } from "./fixtures/elevenRoot.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "..", "..", "..");
 
 const NOW = new Date("2026-10-09T12:00:00Z");
-const PARAMS: BookingSafetyParams = loadBookingSafetyParams(REPO);
+const PARAMS: BookingSafetyParams = loadBookingSafetyParams(ELEVEN_ROOT); // frozen pre-2026-10-15 constants
 
 /** Event data the fakes understand: what the live book currently says. */
 interface LiveEvent {
@@ -150,8 +151,10 @@ function harness(opts: {
 }
 
 describe("loadBookingSafetyParams — constants come from the contract", () => {
-  it("matches contract/method_params.json", () => {
-    const raw = JSON.parse(readFileSync(join(REPO, "contract", "method_params.json"), "utf8")) as {
+  it("matches the frozen eleven-slip contract (fixtures/eleven_root)", () => {
+    const raw = JSON.parse(
+      readFileSync(join(ELEVEN_ROOT, "contract", "method_params.json"), "utf8")
+    ) as {
       booking: { reprice_min_ratio: number; odds_min: number; max_rounds: number };
       kickoff: { booking_min_minutes: number };
       caps: { max_picks: number; max_same_market_per_slip: number };

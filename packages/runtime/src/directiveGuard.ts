@@ -84,7 +84,7 @@ export function checkDirectiveContract(params: unknown): string[] {
     kinds.length !== SEVEN_SLIP_KINDS.length ||
     !SEVEN_SLIP_KINDS.every((k) => kinds.includes(k))
   ) {
-    out.push(`slips7.kinds is not the seven §23.5 kinds (${SEVEN_SLIP_KINDS.join(", ")})`);
+    out.push(`slips.kinds is not the seven §23.5 kinds (${SEVEN_SLIP_KINDS.join(", ")})`);
   }
   // 3. The allowed market universe, exactly.
   const ids = p.allowed_markets?.ids;
