@@ -1,9 +1,9 @@
 """§23 verifier checks: the seven booking slips.
 
 Structural (slate + sidecar only; always run, also in safety-only mode): known
-seven slip kinds, one leg per fixture, <= slips7.max_legs[kind] legs, the leg
+seven slip kinds, one leg per fixture, <= slips.max_legs[kind] legs, the leg
 is an allowed market (NOT_ALLOWED_MARKET) with the A2 pick floor on the three
-named ids (PICK_FLOOR), odds verbatim, kickoff > analysis_min_minutes away,
+named ids (PICK_FLOOR), no analyst VETO (ANALYST_VETO), odds verbatim, kickoff > analysis_min_minutes away,
 Shin fair of the sidecar two-way book, g = p_vote - fair with the §7.1 gates,
 STRONG/SUPPORTED tier consistency, market set per slip, MORNING/EVENING
 kickoff windows, Elite gates (all-green, p_vote/g floors, no thin/cup fixture,
@@ -80,6 +80,7 @@ def structural(slate, events, P, prof, now):
         if k not in kinds:
             fails.append(f"SLIP_KIND_UNEXPECTED({k})")
     rows = []
+    vetoed = _vetoed_keys(slate)
     for kind, legs in raw.items():
         if kind not in kinds:
             continue
@@ -94,6 +95,11 @@ def structural(slate, events, P, prof, now):
             seen.add(eid)
             if i >= lim:
                 reasons.append(f"SLIP_OVER_LIMIT({kind} > {lim})")
+            # §23.7: an analyst VETO makes the leg ineligible (every slip; also
+            # in SAFETY_ONLY mode, where no derive runs).
+            an = leg.get("analyst") if isinstance(leg.get("analyst"), dict) else {}
+            if (an.get("action") or "KEEP") == "VETO" or f"{eid}|{leg.get('type_key')}" in vetoed:
+                reasons.append(f"ANALYST_VETO({kind})")
             ev = events.get(eid)
             if ev is None:
                 reasons.append("UNKNOWN_EVENT")
@@ -140,6 +146,20 @@ def structural(slate, events, P, prof, now):
                          "type_key": leg.get("type_key"), "odds": o, "reasons": reasons})
     fails.extend(_meta_structural(slate, raw, rows, P, tuple(k for k in kinds if k in raw)))
     return rows, fails
+
+
+def _vetoed_keys(slate) -> set:
+    """"<eventId>|<type_key>" keys whose stated analyst verdict is VETO (top-level
+    `analyst.verdicts` or `method.analyst.verdicts`; input data, §23.7)."""
+    out = set()
+    meth = slate.get("method") if isinstance(slate.get("method"), dict) else {}
+    for container in (slate.get("analyst"), meth.get("analyst")):
+        vs = container.get("verdicts") if isinstance(container, dict) else None
+        if isinstance(vs, dict):
+            for k, v in vs.items():
+                if isinstance(v, dict) and v.get("action") == "VETO":
+                    out.add(str(k))
+    return out
 
 
 def _pick_floor(leg, market_id, o, P):
@@ -213,7 +233,7 @@ def _leg_gates(leg, ev, P, prof, feed):
 
 def _kind_market(kind, leg, ev, P, reasons):
     """Market set per slip + kickoff windows + Elite gates (§7.5 table)."""
-    S7 = P.get("slips7") or {}
+    S7 = P.get("slips") or {}
     AM = P.get("allowed_markets") or {}
     tk = str(leg.get("type_key") or "")
     mid = leg.get("market_id")

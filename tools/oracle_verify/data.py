@@ -33,8 +33,10 @@ def resolve_profile(params: dict, profile: str) -> dict:
             # windows, banker pools, AH/restricted rows, DC12, eleven/twelve
             # slips and lowest-odds ranking leave the live path (§7.0).
             "seven": seven,
-            "ah_rungs": None,  # every offered rung in [ah_ladder.min, ah_ladder.max]
-            "restricted_pivot": True,
+            # Pre-2026-10-15.1 normative only (seven never builds AH rungs or
+            # restricted rows, §23.3): every offered rung in the ladder window.
+            "ah_rungs": None,
+            "restricted_pivot": not seven,
             "extra_markets": True,
             "context_family": True,
             "rank_key": "seven" if seven else "normative",
@@ -59,15 +61,19 @@ def resolve_profile(params: dict, profile: str) -> dict:
             "shrink_to_market": True,
             "ah_class": True,
             # §18 (METHOD_VERSION 2026-10-12.2)
-            "eleven_slips": False if seven else bool((params.get("slips") or {}).get("eleven", False)),
-            "dc12": False if seven else isinstance(params.get("dc12"), dict),
+            # §23 (2026-10-15.1): resolved from the `seven` switch alone; the
+            # retired keys (slips.eleven/twelve, dc12, gates.odds_min_goalrich_over)
+            # are never read. seven=False is the pre-2026-10-15.1 normative
+            # profile (2026-10-14.2 switches; no contract carries it any more).
+            "eleven_slips": not seven,
+            "dc12": not seven,
             # §19 (same METHOD_VERSION 2026-10-12.2)
             "identity_votes": (params["recalibration"].get("interim_source") == "identity"),
             "ev_gate_picks": bool(params["benter"].get("ev_gate_picks", True)),
             "strength_gap": bool(params["calibration"].get("kappa_grid")),
             # §23 (2026-10-15.1): the goal-rich Over floor is gone live; no
             # inference from key presence anymore.
-            "odds_floor_goalrich_over": False if seven else (params["gates"].get("odds_min_goalrich_over") is not None),
+            "odds_floor_goalrich_over": not seven,
             "km_lowest_odds": False if seven else True,
             "kf_market_chance": False if seven else True,
             # §19.7: single-pick edge gate and p floor on p_vote
@@ -75,8 +81,7 @@ def resolve_profile(params: dict, profile: str) -> dict:
             # §20 (METHOD_VERSION 2026-10-12.3): twelfth slip CORNERS
             # §23 (2026-10-15.1): corner scoring stays on under `seven`,
             # independent of the deleted `slips.twelve`.
-            "corners_slip": True if seven else (bool((params.get("slips") or {}).get("twelve", False))
-             and isinstance((params.get("corners") or {}).get("slip"), dict)),
+            "corners_slip": True,
             # §2.4 (owner 2026-10-14): normative analyses from played>=1.
             "season_games_min": params["minimums"]["season_games_min"],
         }

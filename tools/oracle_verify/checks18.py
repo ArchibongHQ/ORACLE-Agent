@@ -6,6 +6,12 @@ per slip (the 1.01 floor only for OVER15 and GOALS_FAV), market set per slip, MO
 window, kickoff > analysis_min_minutes away, restricted markets, slips_meta arithmetic.
 Method (NORMAL mode, against the verifier's own derive): every slip's ordered legs (SLIPS_MISMATCH;
 RANDOM_DRAW_MISMATCH for RANDOM), slips_meta products, and every stated dc12_screen.
+
+LEGACY (2026-10-15.1): the pre-§23 normative eleven-slip path. Neither live
+profile reaches it (seven -> slips7/checks7; reference -> method.build_slips),
+and the 2026-10-15.1 contract no longer carries the keys it reads (old `slips`
+block, `dc12`, gates odds window, `caps.max_same_market_per_slip`); nothing here
+runs at import time.
 """
 
 from __future__ import annotations

@@ -197,10 +197,12 @@ def _emp_hit(kind, row):
         a, b = _ht(m)
         f, c = _gf(m), _ga(m)
         if a is None or b is None:
-            return None
+            return None  # rows missing half-time scores are excluded from n
+        if a + b >= 2:
+            return True  # first half had 2+: a hit whatever the full-time record
         if f is None or c is None:
             return False
-        return (a + b >= 2) or ((f - a) + (c - b) >= 2)
+        return (f - a) + (c - b) >= 2
     if tag == "or_over":
         _, mid = kind
         who, f, c = row
@@ -259,8 +261,8 @@ def _fair_two(mk, name, spec, sel, partner, P):
 
 
 def screen(c, ev, P, now_ts=None) -> dict:
-    """SOP screen for one live goal candidate. `c` needs market_id, fair and
-    (for tta_o15) edge_vote. Returns {"ok", "reasons", "detail"}."""
+    """SOP screen for one live goal candidate. `c` needs market_id and fair.
+    Returns {"ok", "reasons", "detail"}."""
     mid = c.get("market_id")
     fair = c.get("fair")
     reasons, detail = [], {}
@@ -323,13 +325,10 @@ def screen(c, ev, P, now_ts=None) -> dict:
             reasons.append(CONSISTENCY)
         emp("home")
     elif mid == "tta_o15":
-        cfg = mt._tg_cfg(P)
-        edge = c.get("edge_vote", c.get("edge"))
-        try:
-            edge_ok = edge is not None and edge >= float(cfg["away_over_min_edge"])
-        except (TypeError, ValueError):
-            edge_ok = False
-        if not (mt.away_over_form_ok(ev, P) and edge_ok):
+        # §23.6 AWAY_FORM = the §4.11 form rule only. The vote-edge bar
+        # (edge_vote >= team_gates.away_over_min_edge) is enforced by the team
+        # gate (method.team_gate_ok -> away_over_ok, team_gate_ok flag), not here.
+        if not mt.away_over_form_ok(ev, P):
             reasons.append(AWAY_FORM)
         emp("away")
     elif mid in ("orh25", "ora25"):

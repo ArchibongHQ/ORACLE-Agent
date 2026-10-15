@@ -1,7 +1,7 @@
 """§23.5 (METHOD_VERSION 2026-10-15.1): the seven booking slips.
 
-Independent re-derivation from contract/method_params.json (`slips7`,
-`allowed_markets`, `senior`, `kickoff`) only. Never imports
+Independent re-derivation from contract/method_params.json (`slips` = the seven block,
+renamed from `slips7` in 2026-10-15.1; `allowed_markets`, `senior`, `kickoff`) only. Never imports
 tools/oracle_engine (D20).
 
 Kinds, labels, maximums (never quotas), one leg per fixture per slip, no
@@ -19,16 +19,16 @@ ORDER = ("ELITE_BANKERS", "TOP39", "BTTS_GG", "GOALS_ONLY", "CORNERS_OVER", "MOR
 
 
 def kinds(P) -> tuple:
-    S = P.get("slips7") or {}
+    S = P.get("slips") or {}
     return tuple(S.get("kinds") or ORDER)
 
 
 def labels(P) -> dict:
-    return dict((P.get("slips7") or {}).get("labels") or {})
+    return dict((P.get("slips") or {}).get("labels") or {})
 
 
 def max_legs(P, kind) -> int:
-    S = P.get("slips7") or {}
+    S = P.get("slips") or {}
     try:
         return int((S.get("max_legs") or {})[kind])
     except (TypeError, ValueError, KeyError):
@@ -156,7 +156,7 @@ def is_eligible(c, r, P) -> bool:
 
 def elite_exclusion(r, c, P):
     """Elite refusal reason (None = passes): thin / cup / DOWNGRADE / gates."""
-    E = ((P.get("slips7") or {}).get("elite") or {})
+    E = ((P.get("slips") or {}).get("elite") or {})
     ev = r.get("ev") if isinstance(r.get("ev"), dict) else {}
     league = ev.get("league") if ev else r.get("league")
     if E.get("exclude_thin", True) and (r.get("thin") or is_thin(ev if ev else {}, P)):
@@ -192,7 +192,7 @@ def elite_exclusion(r, c, P):
 
 def qualifies(kind, r, c, P, hm=None) -> bool:
     """Slip-specific rule on top of eligible (§7.5 table)."""
-    S7 = P.get("slips7") or {}
+    S7 = P.get("slips") or {}
     AM = P.get("allowed_markets") or {}
     mid = c.get("market_id")
     if kind == "ELITE_BANKERS":
@@ -249,7 +249,7 @@ def build_seven(analysed, P) -> tuple:
     """§7.5 -> (slips {kind: [leg]}, slips_meta {kind: {...}}).
 
     Per fixture the best qualifying candidate by R; sort by R; stop at
-    slips7.max_legs[kind]; no per-type cap; no backfill.
+    slips.max_legs[kind]; no per-type cap; no backfill.
     """
     hms = {r["eventId"]: kickoff_hm(r.get("ev") or {}) for r in analysed}
     slips, meta = {}, {}
@@ -281,4 +281,4 @@ def slip_meta(kind, legs, P):
     return {"max_legs": max_legs(P, kind), "label": labels(P).get(kind, kind),
             "legs": len(legs), "fair_joint": fj, "p_joint": pj, "total_odds": to,
             "description": labels(P).get(kind, kind),
-            "book_by_default": bool((P.get("slips7") or {}).get("book_all_by_default", True))}
+            "book_by_default": bool((P.get("slips") or {}).get("book_all_by_default", True))}

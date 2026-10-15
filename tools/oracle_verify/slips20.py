@@ -165,15 +165,22 @@ def score_fixture(r, P, devig, recal, w_c, phi=None, seven=False):
     else:
         reason = None
     phi_eff = None
+    negbin = False
     if seven:
-        phi_eff = default_phi(P) if phi is None else phi
+        # §23.6 / P.corners.slip.distribution: "poisson" prices the Overs with
+        # Poisson; anything else (default "negbin") with the negative binomial.
+        negbin = str(S.get("distribution", "negbin")).lower() != "poisson"
+        phi_eff = (default_phi(P) if phi is None else phi) if negbin else None
     fh, fa = _fav_fairs(mk, P)
     maxf = _fav_max(P)
     cands = []
     if app:
-        # Pre-2026-10-15.1 the floor lived at corners.slip.odds_min (1.25);
-        # Wave 2 deletes the key, so fall back to the gates floor (same value).
-        floor = S.get("odds_min", G_["odds_min"])
+        # Pre-2026-10-15.1 (seven=False) the odds floor/ceiling was 1.25..3.20
+        # (corners.slip.odds_min / gates.odds_max, both retired); the frozen
+        # copies live at reference_profile.odds_min/odds_max. Seven: no floor.
+        floor = ceil = None
+        if not seven:
+            floor, ceil = P["reference_profile"]["odds_min"], P["reference_profile"]["odds_max"]
         for order, row in enumerate(candidate_rows(P)):
             m = mk.get((row["name"], row["spec"])) or {}
             o, ou = m.get(row["sel"]), m.get(row["partner"])
@@ -181,7 +188,7 @@ def score_fixture(r, P, devig, recal, w_c, phi=None, seven=False):
                 continue
             fair_prop = fair_two_way(o, ou)
             fair = shin_two_way(o, ou, P["devig"]["z_tol"], P["devig"]["max_iter"]) if devig == "shin" else fair_prop
-            if seven:
+            if negbin:
                 per = {k: gr.nb_corners_over(max(_lam(grp[k], row["subject"]), 1e-6), row["line"], phi_eff)
                        for k in app}
             else:
@@ -205,7 +212,7 @@ def score_fixture(r, P, devig, recal, w_c, phi=None, seven=False):
             why = None
             if not eligible:
                 why = "a"
-            elif not seven and not (floor <= o <= G_["odds_max"]):
+            elif not seven and not (floor <= o <= ceil):
                 why = "b"
             elif not (len(green) >= S["min_green_groups"] and len(opp) <= S["max_opposing"]):
                 why = "c"

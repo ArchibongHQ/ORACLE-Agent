@@ -206,26 +206,38 @@ def total_over05_row():
                 _ou_over(0.5))
 
 
-#: §23 (2026-10-15.1) live universe order (= contract allowed_markets.ids, §2 rows 1–14).
-SEVEN_GOAL_ORDER = ("ou_o15", "ou_o2", "ou_o25", "ou_o3", "ou_u35", "ou_u45", "tth_o05", "tta_o05",
-                    "tth_o15", "tta_o15", "orh25", "ora25", "bhu15_no", "btts_yes")
-
-
 def btts_yes_row():
     """§23 row 14: BTTS/GG (win iff home >= 1 and away >= 1)."""
     return _row("btts_yes", "GG/NG", "Yes", "G", _two("GG/NG", "", "Yes", "No"),
                 lambda g: (gr.btts_yes(g["G"]), 0.0))
 
 
+def seven_universe_rows() -> list:
+    """§23.1 canonical universe order: the §4.8 normative rows in their own order,
+    with §23 row 14 (BTTS Yes) placed right after the team Over 0.5 rows (the end
+    of the extra-market block, before the WP1 rows 32–35)."""
+    rows = []
+    for r in base_rows(True):
+        rows.append(r)
+        if r["id"] == "tta_o05":
+            rows.append(btts_yes_row())
+    return rows
+
+
 def seven_goal_rows(P=None) -> list:
-    """§23 live goal universe: allowed ids only (+ btts_yes), in contract order.
-    No AH rungs, no restricted rows, no other markets."""
-    ids = list(SEVEN_GOAL_ORDER)
-    if isinstance(P, dict):
-        ids = list(((P.get("allowed_markets") or {}).get("ids")) or ids)
-    by_id = {r["id"]: r for r in base_rows(True)}
-    by_id["btts_yes"] = btts_yes_row()
-    return [by_id[i] for i in ids if i in by_id]
+    """§23 live goal universe: allowed ids only, in canonical universe order
+    (§23.1; the last tie-break of R). No AH rungs, no restricted rows, no other
+    markets. An allowed id the verifier has no row for is a contract error."""
+    if not isinstance(P, dict):
+        P = load_params()
+    ids = allowed_ids(P)
+    rows = seven_universe_rows()
+    known = {r["id"] for r in rows}
+    unknown = [i for i in ids if i not in known]
+    if unknown:
+        raise ValueError(f"allowed_markets.ids has id(s) with no verifier universe row: {unknown}")
+    want = set(ids)
+    return [r for r in rows if r["id"] in want]
 
 
 def allowed_ids(P) -> list:
@@ -288,7 +300,10 @@ def ah_rows(ladder: dict, prof: dict, P: dict) -> list:
     if prof["ah_rungs"] is not None:
         hk, ak = prof["ah_rungs"]
         return [mk("home", hk), mk("away", ak)]
-    lo, hi = P["ah_ladder"]["min"], P["ah_ladder"]["max"]
+    # Pre-2026-10-15.1 normative only (§23.3: seven builds no rungs); the
+    # ladder window is the frozen reference_profile.ah_ladder copy.
+    AL = P["reference_profile"]["ah_ladder"]
+    lo, hi = AL["min"], AL["max"]
     keys = ladder_keys(ladder)
     for k in keys:
         if lo <= k <= hi:
@@ -300,13 +315,13 @@ def ah_rows(ladder: dict, prof: dict, P: dict) -> list:
 
 
 def _restricted_markets(P: dict, prof=None) -> list:
-    """Reference profile reads reference_profile.restricted (§13.1); live reads
-    the top-level block (identical values until the Wave 2 deletion)."""
-    if (prof or {}).get("name") == "reference":
-        rp = P.get("reference_profile") or {}
-        if isinstance(rp.get("restricted"), dict) and isinstance(rp["restricted"].get("markets"), list):
-            return rp["restricted"]["markets"]
-    return P["restricted"]["markets"]
+    """§23.3: the live (seven) profile has no restricted rows (every allowed id
+    ships; anything else is NOT_ALLOWED_MARKET). Every other caller (reference
+    profile, or no profile given) reads the frozen reference_profile.restricted
+    (§13.1); the top-level block was retired in 2026-10-15.1."""
+    if (prof or {}).get("seven"):
+        return []
+    return P["reference_profile"]["restricted"]["markets"]
 
 
 def is_restricted(cat: str, side: str, P: dict, prof=None) -> bool:
@@ -968,12 +983,11 @@ def single_window(r, row, P, lo_gr, gro, prof=None):
         return None
     if r.get("goal_rich") and row["id"] in gro:
         if (prof or {}).get("name") == "reference":
-            rp = P.get("reference_profile") or {}
-            return (lo_gr, rp.get("odds_max", P["gates"]["odds_max"]), True)
+            return (lo_gr, P["reference_profile"]["odds_max"], True)
         return (lo_gr, P["gates"]["odds_max"], True)
     if (prof or {}).get("name") == "reference":
-        rp = P.get("reference_profile") or {}
-        return (rp.get("odds_min", P["gates"]["odds_min"]), rp.get("odds_max", P["gates"]["odds_max"]), True)
+        rp = P["reference_profile"]
+        return (rp["odds_min"], rp["odds_max"], True)
     return (P["gates"]["odds_min"], P["gates"]["odds_max"], True)
 
 
@@ -1097,8 +1111,9 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
     goal_rich_labels(fx, P, prof)
     from .slips18 import is_goal_over
     gro = set(goalrich_over_ids(P)) if prof.get("odds_floor_goalrich_over") else set()
-    # WP1: the goal-rich low floor lives at gates.goalrich_low_floor (1.15).
-    lo_gr = G_.get("goalrich_low_floor", G_.get("odds_min_goalrich_over"))
+    # WP1: the goal-rich low floor lived at gates.goalrich_low_floor (1.15); read
+    # only by the pre-2026-10-15.1 normative profile (never seven / reference).
+    lo_gr = G_.get("goalrich_low_floor", G_.get("odds_min_goalrich_over")) if gro else None
 
     # §6.5 step 1: score every candidate
     rows_fixed = base_rows(prof["extra_markets"])
@@ -1112,11 +1127,13 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
         srows = seven_goal_rows(P)
         for r in analysed:
             cands = []
-            for order, row in enumerate(srows):
+            for row in srows:
                 c = score_row(r, row, P, prof, disp)
                 if c is None:
                     continue
-                c["order"] = order
+                # canonical_index = position in the fixture's candidate list
+                # (goal rows in universe order; corners appended after, §23.1).
+                c["order"] = len(cands)
                 c["floor_ok"] = _sop.floor_ok(row["id"], (c.get("book_as") or {}).get("odds"), P)
                 cands.append(c)
             if is_cup_fixture(r["ev"].get("league"), P):
@@ -1192,6 +1209,18 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
         c["selectable"] = o["selectable"]
         c["offset"] = o["offset"]
         finish_candidate(c, P, prof, fns.get(c["rcls"]), bent, shr)
+
+    # labels, DQ, priority (§2.5, §9.5, §9.6); goal-rich labels were set before
+    # scoring. The seven path's provisional slips (analyst shortlist) and
+    # choose() rank by R, which reads priority/DQ, and the Elite slip reads the
+    # thin label, so labels are stamped before any selection in every profile
+    # (they read the sidecar and the families only).
+    for r in fx:
+        r["thin"] = _thin(r["ev"], P, prof)
+        r["senior"] = not r["thin"]
+        if r["status"] in ("ANALYSED",):
+            r["dq"] = dq_of(r, P)
+        r["priority"] = 2 if r.get("goal_rich") else (1 if r["senior"] else 0)
 
     if seven:
         # §7.6 steps 2 (SOP + floor flags already on the candidates), 4–9:
@@ -1283,16 +1312,6 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
             c["offset"] = None
             c["rcls"] = recal_class(c)
             finish_candidate(c, P, prof, fns.get(c["rcls"]), bent, shr)
-
-    # labels, DQ, priority (§2.5, §9.5, §9.6); goal-rich labels were set before
-    # scoring. The seven path chooses by R, which reads priority/DQ, so labels
-    # are stamped before selection in every profile (no selection dependency).
-    for r in fx:
-        r["thin"] = _thin(r["ev"], P, prof)
-        r["senior"] = not r["thin"]
-        if r["status"] in ("ANALYSED",):
-            r["dq"] = dq_of(r, P)
-        r["priority"] = 2 if r.get("goal_rich") else (1 if r["senior"] else 0)
 
     if seven:
         # §8 selection per fixture (§7.4).
@@ -1536,8 +1555,8 @@ def score_row(r, row, P, prof=None, disp=frozenset(), window=None):
         if o is None or not o > 1.0:
             return None
     elif (prof or {}).get("name") == "reference":
-        rp = P.get("reference_profile") or {}
-        if not (rp.get("odds_min", G_["odds_min"]) <= o <= rp.get("odds_max", G_["odds_max"])):
+        rp = P["reference_profile"]
+        if not (rp["odds_min"] <= o <= rp["odds_max"]):
             return None
     elif not (G_["odds_min"] <= o <= G_["odds_max"]):
         return None
@@ -1580,9 +1599,11 @@ def score_row(r, row, P, prof=None, disp=frozenset(), window=None):
 
 
 def score_corners(r, P, prof=None):
-    """§4.6, Over 7.5 only."""
+    """§4.6, Over 7.5 only (pre-2026-10-15.1 normative profile; never seven, never
+    reference). Line and odds window from the frozen reference_profile copies."""
     C = P["corners"]
-    L = C["line"]
+    rp = P["reference_profile"]
+    L = rp["corners_line"]
     m = r["mk"].get(("Corners - Over/Under", "total=" + ("%g" % L))) or {}
     o, ou = m.get("Over %g" % L), m.get("Under %g" % L)
     if not o or not ou:
@@ -1603,8 +1624,7 @@ def score_corners(r, P, prof=None):
         fair = shin_two_way(o, ou, P["devig"]["z_tol"], P["devig"]["max_iter"])
     else:
         fair = fair_prop
-    G_ = P["gates"]
-    if not fair or not (G_["odds_min"] <= o <= G_["odds_max"]):
+    if not fair or not (rp["odds_min"] <= o <= rp["odds_max"]):
         return None
     per = {n: gr.corners_over(lam, L) for n, (lam, _) in fams.items()}
     num_ = den = 0.0
@@ -2037,21 +2057,20 @@ def ah_best(cs):
 
 
 def _ref_slips_block(P):
-    """reference_profile's copies of the replay keys (§13.1), or None."""
-    rp = P.get("reference_profile") or {}
-    return rp if isinstance(rp, dict) else {}
+    """reference_profile: the frozen copies of the replay keys (§13.1): type_cap,
+    bankers, long_shots, slips (the pre-2026-10-15.1 slip block), ..."""
+    return P["reference_profile"]
 
 
 def build_slips(analysed, ranked, P, prof):
     caps_on = prof["type_caps"]
     if prof.get("name") == "reference":
-        rp = _ref_slips_block(P)
-        cmax = rp.get("type_cap", P["caps"]["max_same_market_per_slip"])
+        cmax = _ref_slips_block(P)["type_cap"]
     else:
         cmax = P["caps"]["max_same_market_per_slip"]
     lim = P["caps"]["max_picks"]
     if prof.get("name") == "reference":
-        B = _ref_slips_block(P).get("bankers", P["slips"]["bankers"])
+        B = _ref_slips_block(P)["bankers"]
         agree = True
     else:
         B = P["slips"]["bankers"]
@@ -2114,9 +2133,11 @@ def slip_limits(P, prof) -> dict:
     (39 = caps.max_picks since the owner change of 2026-10-12), never above caps.max_picks.
     The reference profile reads its bankers copy from reference_profile (§13.1)."""
     lim = P["caps"]["max_picks"]
-    S = P["slips"]
     if prof.get("name") == "reference":
-        S = dict(S, bankers=_ref_slips_block(P).get("bankers", S["bankers"]))
+        rp = _ref_slips_block(P)
+        S = dict(rp["slips"], bankers=rp["bankers"])
+    else:
+        S = P["slips"]
     v17 = prof.get("shrink_to_market")
     return {
         "BANKERS": min(S["bankers"]["max_legs"], lim),
@@ -2138,7 +2159,7 @@ def slip_meta(kind, legs, P, prof) -> dict:
             fj *= c["fair"]
             pj *= c["p"]
     if prof.get("name") == "reference":
-        ls = _ref_slips_block(P).get("long_shots", (P.get("slips") or {}).get("long_shots") or {})
+        ls = _ref_slips_block(P)["long_shots"]
     else:
         ls = P["slips"]["long_shots"]
     return {"max_legs": slip_limits(P, prof)[kind], "optional_long_shot": long_shot,
@@ -2465,6 +2486,8 @@ WP4_GATED_IDS = frozenset(("tta_o15", "tta_o25"))
 WP7_H2_IDS = frozenset(("shdc_1x", "shdc_x2", "shdc_12", "dc_12", "dc_1x", "dc_x2"))
 AWAY_FORM = "AWAY_FORM"
 DNB_HOME_FORM = "DNB_HOME_FORM"
+#: §4.11 rule 3 price bar of the pre-2026-10-15.1 profile (retired live, §23).
+LEGACY_AWAY_OVER_ODDS_MAX = 2.20
 H2_UNDERDOG = "H2_UNDERDOG"
 
 
@@ -2483,7 +2506,6 @@ def _tg_cfg(P: dict) -> dict:
         winless_n = 3
     return {"away_over_min_scored": int(_num("away_over_min_scored", 3)),
             "away_over_min_edge": _num("away_over_min_edge", 0.05),
-            "away_over_odds_max": _num("away_over_odds_max", 2.20),
             "dnb_away_table_agree": bool(cfg.get("dnb_away_table_agree", True)),
             "dnb_away_home_winless_n": winless_n,
             "h2_underdog_min_edge": _num("h2_underdog_min_edge", 0.05)}
@@ -2552,11 +2574,9 @@ def away_over_ok(ev, market_id: str, edge_vote, odds, P: dict, use_price: bool =
     if not edge_ok:
         return False, AWAY_FORM
     if use_price:
-        try:
-            odds_ok = odds is not None and odds <= float(cfg["away_over_odds_max"])
-        except (TypeError, ValueError):
-            odds_ok = False
-        if not odds_ok:
+        # Pre-2026-10-15.1 normative only (rule 3 of §4.11; the contract key
+        # team_gates.away_over_odds_max was retired, so the 2.20 bar is frozen here).
+        if odds is None or not odds <= LEGACY_AWAY_OVER_ODDS_MAX:
             return False, AWAY_FORM
     return True, None
 

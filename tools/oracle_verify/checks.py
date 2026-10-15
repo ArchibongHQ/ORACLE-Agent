@@ -54,7 +54,7 @@ def _label_rows():
         # as BANNED_MARKET, not LABEL_UNKNOWN, and a GB booking is not a LABEL_MISMATCH.
         # §23 (2026-10-15.1): the seven goal rows (incl. btts_yes) resolve too.
         seen = set()
-        for row in mt.base_rows(True) + mt.base_rows(False) + mt.restricted_rows() + mt.seven_goal_rows():
+        for row in mt.base_rows(True) + mt.base_rows(False) + mt.restricted_rows() + mt.seven_universe_rows():
             if row["id"] in seen:
                 continue
             seen.add(row["id"])
@@ -290,10 +290,12 @@ def safety_checks(p, ev, P, now, prof, bent=None, shr=None, goal_rich=None) -> l
     if (cat, side) in mt.BANNED_SINGLE_LABELS and mt.wp1_applies(prof):
         reasons.append(f"BANNED_MARKET({cat} / {side} never ships as a single pick, §8.1 WP1)")
     # 4. restricted (label and the booked triple; WP1 §8.1: Under 3.5/4.5 sides are shippable)
-    if cat is not None and (mt.is_restricted_wp1(cat, side or "", P) or (row is not None and row.get("restricted"))):
+    # §23.3: the seven profile has no restricted rows (NOT_ALLOWED_MARKET below covers
+    # anything outside allowed_markets); other profiles read reference_profile.restricted.
+    if cat is not None and (mt.is_restricted_wp1(cat, side or "", P, prof) or (row is not None and row.get("restricted"))):
         reasons.append("RESTRICTED_MARKET")
     trip = _feed_triple(p, row)
-    if trip is not None and trip[0] not in (None, "ahLadder") and mt.is_restricted_wp1(trip[0], trip[2] or "", P):
+    if trip is not None and trip[0] not in (None, "ahLadder") and mt.is_restricted_wp1(trip[0], trip[2] or "", P, prof):
         if "RESTRICTED_MARKET" not in reasons:
             reasons.append("RESTRICTED_MARKET")
 
@@ -365,20 +367,22 @@ def safety_checks(p, ev, P, now, prof, bent=None, shr=None, goal_rich=None) -> l
             if fl is not None and ob is not None and ob <= fl:
                 reasons.append(f"PICK_FLOOR({row['id']}: analysed odds {ob} <= {fl})")
     elif o is not None and prof.get("eleven_slips") is not None:
-        # WP1 §19.5 single-pick odds window: the goal-rich low floor (gates.goalrich_low_floor,
-        # 1.15) only for goal-rich Overs (Over 1.5 / Over 0.5 total, home, away, first half).
+        # Reference: the frozen 1.25–3.20 window of reference_profile (§13.1). The
+        # pre-2026-10-15.1 normative profile (no contract any more) read the retired
+        # gates window and the WP1 §19.5 goal-rich low floor (gates.goalrich_low_floor).
         if prof.get("name") == "reference":
-            rp = P.get("reference_profile") or {}
-            lo = rp.get("odds_min", G_["odds_min"])
-            hi = rp.get("odds_max", G_["odds_max"])
+            rp = P["reference_profile"]
+            lo, hi = rp["odds_min"], rp["odds_max"]
         else:
             lo, hi = G_["odds_min"], G_["odds_max"]
-        gr_floor = G_.get("goalrich_low_floor", G_.get("odds_min_goalrich_over"))
+        gr_floor = None
         if prof.get("odds_floor_goalrich_over") and row["id"] in mt.GOALRICH_OVER_IDS and (goal_rich or {}).get(p.get("eventId")):
+            gr_floor = G_.get("goalrich_low_floor", G_.get("odds_min_goalrich_over"))
             lo = gr_floor
         if o < lo - TOL:
             reasons.append(f"ODDS_FLOOR_MISUSE(pick odds {o} < {lo}; the {gr_floor} floor is for "
-                           f"goal-rich Overs only)")
+                           f"goal-rich Overs only)" if gr_floor is not None
+                           else f"ODDS_FLOOR_MISUSE(pick odds {o} < {lo})")
         if o > hi + TOL:
             reasons.append(f"ODDS_WINDOW(pick odds {o} > {hi})")
 
@@ -563,7 +567,7 @@ def slips_meta_check(slate, picks, P, prof) -> list:
             continue
         ls = kind in mt.LONG_SHOT_SLIPS
         exp = {"max_legs": lims[kind], "optional_long_shot": ls,
-               "book_by_default": bool(P["slips"]["long_shots"]["book_by_default"]) if ls else True}
+               "book_by_default": bool(P["reference_profile"]["long_shots"]["book_by_default"]) if ls else True}
         for f, v in exp.items():
             if m.get(f) != v:
                 out.append(f"SLIPS_META_MISMATCH({kind}.{f}: slate {m.get(f)} vs {v})")
@@ -806,7 +810,10 @@ def bound_market_check(p, row, legs, P) -> list:
 def slip_checks(slips, picks_by_id, P, prof) -> dict:
     """§11.2(6). Returns {eventId: [reasons]} for legs that break a slip limit."""
     out: dict = {}
-    cmax = P["caps"]["max_same_market_per_slip"]
+    # Per-type cap: the frozen reference_profile.type_cap (§13.1); the live seven
+    # profile has no cap and never reaches here (its slips are checks7's).
+    cmax = (P["reference_profile"]["type_cap"] if prof.get("name") == "reference"
+            else P["caps"]["max_same_market_per_slip"])
     lims = mt.slip_limits(P, prof)  # §17.3: GOALS / GOALRICH = slips.<kind>.max_legs (normative)
     ex = mt.goal_cap_exempt(P, prof)  # §17.3: goal markets exempt from the per-type cap
     for name, ids in slips.items():
