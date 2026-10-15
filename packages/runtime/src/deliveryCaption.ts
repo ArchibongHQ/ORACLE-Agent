@@ -104,6 +104,13 @@ export interface CaptionInput {
 export const CAPTION_MAX_CHARS = 1024;
 
 const EMOJI: Record<CaptionSlipKind, string> = {
+  ELITE_BANKERS: "🏆",
+  TOP39: "🎟",
+  BTTS_GG: "⚽",
+  GOALS_ONLY: "🔥",
+  CORNERS_OVER: "🚩",
+  MORNING_KO: "🌅",
+  EVENING_KO: "🌙",
   ELITE: "🏆",
   GOALS_RICH: "🔥",
   OVER15: "⚽",
@@ -144,6 +151,13 @@ export function formatOneIn(chance: number | null | undefined): string | null {
  *  would overflow 1024 characters. Every short name keeps the slip
  *  recognisable next to its booking ticket label. */
 export const CAPTION_SHORT_NAMES: Readonly<Record<CaptionSlipKind, string>> = {
+  ELITE_BANKERS: "Elite / Bankers",
+  TOP39: "Top 39",
+  BTTS_GG: "BTTS/GG",
+  GOALS_ONLY: "Goals",
+  CORNERS_OVER: "Corners",
+  MORNING_KO: "Morning",
+  EVENING_KO: "Evening",
   ELITE: "Elite Gate",
   GOALS_RICH: "Goals rich",
   OVER15: "Over 1.5",

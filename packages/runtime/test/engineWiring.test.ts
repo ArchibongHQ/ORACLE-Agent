@@ -224,18 +224,23 @@ describe("runTop39Pipeline engine wiring", () => {
     expect(argOf(args, "--inputs")).toBe(join(dir, "oracle_engine", `inputs_${GOLDEN_DATE}.json`));
   }, 180_000);
 
-  it("a live-shaped run (no sidecarPath) defaults the analyst to off, or on via ORACLE_ANALYST", async () => {
+  it("a live-shaped run (no sidecarPath) defaults the analyst to ON (Opus 5.5 review), off via ORACLE_ANALYST=off", async () => {
+    // [§23 / plan §10 item 3] The live Opus 5.5 review is ON by default (was off):
+    // only ORACLE_ANALYST=off disables it. A replay run still forces "replay" (above).
     const live = { index: goldenSlice() };
-    const a: string[][] = [];
-    await run("python", fakeSpawn(4, a), { ...live, sidecarPath: undefined, analyst: undefined });
-    expect(argOf(a[0] ?? [], "--analyst")).toBe("off");
-    process.env.ORACLE_ANALYST = "on";
+    const prior = process.env.ORACLE_ANALYST;
+    delete process.env.ORACLE_ANALYST;
     try {
+      const a: string[][] = [];
+      await run("python", fakeSpawn(4, a), { ...live, sidecarPath: undefined, analyst: undefined });
+      expect(argOf(a[0] ?? [], "--analyst")).toBe("on");
+      process.env.ORACLE_ANALYST = "off";
       const b: string[][] = [];
       await run("python", fakeSpawn(4, b), { ...live, sidecarPath: undefined, analyst: undefined });
-      expect(argOf(b[0] ?? [], "--analyst")).toBe("on");
+      expect(argOf(b[0] ?? [], "--analyst")).toBe("off");
     } finally {
-      delete process.env.ORACLE_ANALYST;
+      if (prior === undefined) delete process.env.ORACLE_ANALYST;
+      else process.env.ORACLE_ANALYST = prior;
     }
   }, 180_000);
 

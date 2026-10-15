@@ -307,3 +307,75 @@ describe("withBookingCodes: the twelve slips (METHOD_VERSION 2026-10-12.2, §18,
     );
   });
 });
+
+/** [§23, METHOD_VERSION 2026-10-15.1] The seven slips take their booked codes too. */
+describe("withBookingCodes — the seven slips", () => {
+  const SEVEN = [
+    ["ELITE_BANKERS", "Elite / Bankers", "🏆", "E1"],
+    ["TOP39", "Top best 39", "🎟", "T2"],
+    ["BTTS_GG", "BTTS/GG", "⚽", "B3"],
+    ["GOALS_ONLY", "Goals", "🔥", "G4"],
+    ["CORNERS_OVER", "Corners", "🚩", "C5"],
+    ["MORNING_KO", "Morning kickoffs", "🌅", "M6"],
+    ["EVENING_KO", "Evening kickoffs", "🌙", "V7"],
+  ] as const;
+  const caption = (names: ReadonlyArray<string>): string =>
+    [
+      "ORACLE · Thu 15 Oct 2026 · 39 picks (max 39) · 20 value · 5 banker selection",
+      ...SEVEN.map(
+        ([, full, emoji], i) =>
+          `${emoji} ${names[i] ?? full} (${i + 3}) — not booked (not booked yet)`
+      ),
+      "Verifier: ALL CHECKS PASS",
+    ].join("\n");
+  const tickets = SEVEN.map(([kind, full, , code], i) => ({
+    kind,
+    label: `${full} (${i + 3})`,
+    code: `${code}CODE`,
+    totalOdds: 10 + i,
+  }));
+
+  it("substitutes all seven booked codes, each on its own line, and stays within 1024 characters", () => {
+    mkdirSync(join(root, ".tmp"), { recursive: true });
+    writeFileSync(
+      join(root, ".tmp", "booking_2026-10-15.json"),
+      JSON.stringify({ tickets }),
+      "utf8"
+    );
+    const out = withBookingCodes(caption([]), "2026-10-15", root);
+    expect(out.length).toBeLessThanOrEqual(1024);
+    for (const [, full, , code] of SEVEN) {
+      const line = out.split("\n").find((l) => l.includes(`${code}CODE`));
+      expect(line, full).toContain(full);
+      expect(line).not.toContain("not booked");
+    }
+  });
+});
+
+describe("withBookingCodes — the seven slips, caption-only short names", () => {
+  it("a caption that printed the short names (Top 39 / Morning / Evening) still takes the booked code", () => {
+    mkdirSync(join(root, ".tmp"), { recursive: true });
+    writeFileSync(
+      join(root, ".tmp", "booking_2026-10-15.json"),
+      JSON.stringify({
+        tickets: [
+          { kind: "TOP39", label: "Top best 39 (30)", code: "TOPCODE", totalOdds: 55.5 },
+          { kind: "MORNING_KO", label: "Morning kickoffs (4)", code: "AMCODE", totalOdds: 7.2 },
+          { kind: "EVENING_KO", label: "Evening kickoffs (9)", code: "PMCODE", totalOdds: 12.1 },
+        ],
+      }),
+      "utf8"
+    );
+    const NL = String.fromCharCode(10);
+    const cap = [
+      "ORACLE · Thu 15 Oct 2026 · 39 picks (max 39)",
+      "🎟 Top 39 (30) — not booked (not booked yet)",
+      "🌅 Morning (4) — not booked (not booked yet)",
+      "🌙 Evening (9) — not booked (not booked yet)",
+    ].join(NL);
+    const out = withBookingCodes(cap, "2026-10-15", root).split(NL);
+    expect(out[1]).toContain("TOPCODE");
+    expect(out[2]).toContain("AMCODE");
+    expect(out[3]).toContain("PMCODE");
+  });
+});
