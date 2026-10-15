@@ -45,10 +45,17 @@ from pathlib import Path as _Path
 # [W1] Method parameters: loaded ONCE from contract/method_params.json, the
 # single source read by both independent Python engines (D20e). Repo root is
 # located relative to this file (tools/oracle_engine/directive.py -> root).
+# [2026-10-15 contract guard] Loaded via method_params.load_method_params so
+# a renamed/deleted key fails HERE with the exact dotted path named
+# (MethodParamsError), instead of a bare KeyError at the first _MP read that
+# kills the whole engine before a single fixture is analysed (131 scraped ->
+# 0 analysed outage). Never catch MethodParamsError at import: a broken
+# contract must crash loudly, never run on half a method.
 # --------------------------------------------------------------------------- #
 METHOD_PARAMS_PATH = _Path(__file__).resolve().parents[2] / "contract" / "method_params.json"
-with METHOD_PARAMS_PATH.open(encoding="utf-8") as _fh:
-    METHOD_PARAMS: dict = json.load(_fh)
+from .method_params import load_method_params as _load_method_params
+
+METHOD_PARAMS: dict = _load_method_params(METHOD_PARAMS_PATH)
 METHOD_VERSION: str = METHOD_PARAMS["METHOD_VERSION"]
 
 _MP = METHOD_PARAMS

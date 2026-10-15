@@ -13,7 +13,7 @@
 
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { sendPuntPrompt } from "@oracle/bot";
+import { sendBoardWithheldNotice, sendPuntPrompt } from "@oracle/bot";
 import {
   type BatchSummary,
   buildNotifiers,
@@ -671,6 +671,31 @@ async function checkHeartbeatFreshness(): Promise<void> {
 const BOT_HEARTBEAT_STALE_MS = 10 * 60 * 1000; // 10 min — generous vs. the ~50s poll cadence
 let lastBotStaleAlertSentAt = 0;
 const BOT_STALE_ALERT_REPEAT_MS = 60 * 60 * 1000; // re-alert hourly while still down (more urgent than the daily batch)
+// [2026-10-15 supervisor nudge] The worker cannot restart a sibling Servy
+// service, but on 2026-10-15 the bot sat dead across the whole morning batch
+// with only hourly alerts to show for it. Writing a machine-readable nudge
+// the supervisor (scripts/supervise.mjs / Servy recovery) watches lets the
+// restart happen in minutes instead of whenever a human reads Telegram.
+const BOT_RESTART_REQUEST_FILE = join(ROOT, ".tmp", "bot_restart_requested.json");
+const BOT_RESTART_REQUEST_COOLDOWN_MS = 15 * 60 * 1000;
+let lastBotRestartRequestAt = 0;
+
+function requestBotRestart(detail: string): void {
+  try {
+    if (Date.now() - lastBotRestartRequestAt < BOT_RESTART_REQUEST_COOLDOWN_MS) return;
+    lastBotRestartRequestAt = Date.now();
+    const tmpPath = `${BOT_RESTART_REQUEST_FILE}.tmp`;
+    writeFileSync(
+      tmpPath,
+      JSON.stringify({ at: new Date().toISOString(), reason: detail }, null, 2),
+      "utf8"
+    );
+    renameSync(tmpPath, BOT_RESTART_REQUEST_FILE);
+    process.stderr.write(`[worker] BOT STALE — restart requested (${detail})\n`);
+  } catch (err) {
+    process.stderr.write(`[worker] bot-restart request write failed: ${String(err)}\n`);
+  }
+}
 
 async function checkBotHeartbeatFreshness(): Promise<void> {
   let lastPollAt: string | undefined;
@@ -685,12 +710,13 @@ async function checkBotHeartbeatFreshness(): Promise<void> {
 
   const ageMs = missing ? Infinity : Date.now() - new Date(lastPollAt!).getTime();
   if (!missing && ageMs < BOT_HEARTBEAT_STALE_MS) return; // healthy — nothing to do
-  if (Date.now() - lastBotStaleAlertSentAt < BOT_STALE_ALERT_REPEAT_MS) return;
-  lastBotStaleAlertSentAt = Date.now();
-
   const detail = missing
     ? "no heartbeat recorded (bot never started, or .tmp/bot_heartbeat.json is missing)"
     : `last successful poll was ${(ageMs / 60_000).toFixed(0)}m ago (${lastPollAt})`;
+  requestBotRestart(detail); // machine-readable nudge for the supervisor, every stale tick (15m cooldown)
+  if (Date.now() - lastBotStaleAlertSentAt < BOT_STALE_ALERT_REPEAT_MS) return;
+  lastBotStaleAlertSentAt = Date.now();
+
   process.stderr.write(`[worker] BOT STALE — ${detail}\n`);
 
   const notifiers = buildNotifiers(env);
@@ -737,6 +763,21 @@ function logJob(name: string, fn: () => Promise<unknown>): void {
 // a single text message carries all three codes; unfilled slips simply roll.
 
 async function sendDailyPuntPrompt(retry: boolean): Promise<void> {
+  // [2026-10-15 — no empty prompts] The board must be delivered before any
+  // booking-code prompt goes out. On 2026-10-15 the engine crashed at import
+  // (bad contract edit) and the harness correctly withheld the board, yet
+  // this cron still fired all three prompts + the "0 analysed" summary on a
+  // day with no picks. Gate on the delivery stamp; a withheld board gets ONE
+  // honest notice naming the cause (placeholder reason), never punt prompts.
+  const state = readFixtureReportState();
+  if (state.deliveredDate !== watDateString()) {
+    const cause =
+      state.placeholderDate === watDateString() && state.placeholderReason
+        ? `Board withheld (${state.placeholderReason}).`
+        : `Today's board has not been delivered yet.`;
+    await sendBoardWithheldNotice(cause);
+    return;
+  }
   for (let slipIndex = 0; slipIndex < SLIP_LABELS.length; slipIndex++) {
     if (retry && !shouldReprompt(ROOT, slipIndex)) continue; // already fulfilled today
     markPrompted(ROOT, slipIndex);
