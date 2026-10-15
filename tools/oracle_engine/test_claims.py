@@ -150,10 +150,19 @@ class TestCornersPatterns:
         assert _claim("corners_over_7_5")["line"] == 7.5
 
     def test_every_contract_corners_type_has_a_claim(self):
+        # 2026-10-15.1: the contract lists 25 corner market types (match total Over 5.5-12.5, home/away
+        # team Over 1.5-6.5, and the legacy match-total Unders). The WS3 claim vocabulary covers the
+        # match-total ones; team-line corners are refused (legacy ``claim_for`` path only - the seven-slip
+        # method scores corners through ``corners_slip``, not through claims).
         corners = [t for t in TYPES if t.startswith("corners_")]
-        assert len(corners) == 10
-        for t in corners:
+        assert len(corners) == 25
+        total = [t for t in corners if not t.startswith(("corners_home_", "corners_away_"))]
+        team = [t for t in corners if t.startswith(("corners_home_", "corners_away_"))]
+        assert len(total) == 13 and len(team) == 12
+        for t in total:
             assert _claim(t)["kind"] == "corners", t
+        for t in team:
+            assert _claim(t) is None and _reason(t) == "unknown_market_type", t
 
 
 class TestCardsPatterns:

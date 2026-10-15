@@ -162,15 +162,28 @@ def test_reference_acca39_is_first_39_strong_by_rk(ref_run, ref_doc):
 
 
 # ── normative profile: smoke ─────────────────────────────────────────────────
+# [2026-10-15.1 plan §12.1] rewritten for the seven-slip method: allowed markets only, seven slips (Top39 ==
+# board), no AH pivot, no restricted scoring, no per-type cap, no odds window.
+_AM = METHOD_PARAMS["allowed_markets"]
+
+
+def _allowed(mid):
+    return mid in _AM["ids"] or any(mid.startswith(p) for p in _AM["corner_prefixes"])
+
+
 def test_normative_smoke(norm_run):
     res = norm_run
     picks = [r for r in res["records"] if r["pick"]]
-    acca = res["board"]                      # §18: the single-pick board (no ACCA39 slip in normative)
-    assert 0 < len(acca) <= METHOD_PARAMS["caps"]["max_picks"]
+    from . import directive_slips as DS
+    top39 = res["board"]                     # §23.4: the single-pick board IS the Top best 39 slip
+    assert 0 < len(top39) <= METHOD_PARAMS["caps"]["max_picks"]
+    assert top39 == res["slips"]["TOP39"]
     for r in picks:
         pk = r["pick"]
-        assert not D.is_restricted(pk["cat"], pk["side"]), pk["type_key"]
-        assert not pk["restricted"]
+        assert _allowed(pk["market_id"]), pk["market_id"]              # §23.1 allowed universe only
+        assert not D.is_restricted(pk["cat"], pk["side"]) or _allowed(pk["market_id"]), pk["type_key"]
+        assert not pk["restricted"] and pk["cat"] != "Asian Handicap"
+        assert pk["pivot"] is None                                     # no Under -> AH pivot live (plan B1)
         # §16.3: tiers are counted on evidence groups, not families
         g, a = len(pk["green_groups"]), len(pk["groups"])
         if pk["tier"] == "STRONG":
@@ -184,27 +197,20 @@ def test_normative_smoke(norm_run):
         if pk["ev_gate_applies"]:                                      # §16.6 / §19.3 (off for picks)
             assert pk["ev_gate"] >= METHOD_PARAMS["gates"]["ev_min"]
         assert pk["eventId"] == r["eventId"]
-        if pk["cat"] == "Asian Handicap":
-            assert pk["ah"]["label"] == f"Asian Handicap {pk['side']}"
-            assert pk["book_as"]["market_name"] == "Handicap"
-    # SUPPORTED legs only after every STRONG leg in the 39-acca (D6)
-    tiers = [leg["tier"] for leg in acca]
+        # §23.2 pick-time floor: the only price rule (strictly above 1.25 for these three ids)
+        fl = _AM["pick_odds_floor_exclusive"].get(pk["market_id"])
+        assert fl is None or pk["book_as"]["odds"] > fl
+    # STRONG legs before SUPPORTED on the Top39 (the R key leads with the tier)
+    tiers = [leg["tier"] for leg in top39]
     assert tiers == sorted(tiers, key=lambda t: t != "STRONG")
-    # type cap <= 12 per slip (§18.1: the leg's own cap type; exempt slips / goal markets / DC12 excluded)
-    from . import directive_slips as DS
-    assert set(res["slips"]) == set(DS.KINDS)
+    # exactly the seven slips (§23.5); per-kind maximum, one leg per fixture, NO per-type cap
+    assert set(res["slips"]) == set(DS.KINDS) == set(METHOD_PARAMS["slips"]["kinds"])
+    assert len(DS.KINDS) == 7
     for name, legs in res["slips"].items():
-        counts: dict = {}
-        for leg in legs:
-            if not DS.type_cap_exempt(name, leg["market_id"]):
-                counts[leg["cap_type"]] = counts.get(leg["cap_type"], 0) + 1
-        assert max(counts.values(), default=0) <= METHOD_PARAMS["caps"]["max_same_market_per_slip"], name
-        assert len(legs) <= METHOD_PARAMS["caps"]["max_picks"] and len({x["eventId"] for x in legs}) == len(legs)
-    # AH pivots are recorded with their trigger
-    piv = [r["pick"]["pivot"] for r in picks if r["pick"]["pivot"]]
-    assert piv and all(D.is_restricted(*p["from_type_key"].split(" ", 1)) or "Under" in p["from_type_key"]
-                       for p in piv)
-    assert res["census"]["pivots"] == len(piv)
+        assert len(legs) <= METHOD_PARAMS["slips"]["max_legs"][name], name
+        assert len({x["eventId"] for x in legs}) == len(legs), name
+        assert all(_allowed(leg["market_id"]) for leg in legs), name
+    assert res["census"]["pivots"] == 0
     # goal-rich only by tournament id (Tier A) or leagueId slate evidence (Tier B)
     ids = {x["tournament_id"] for x in METHOD_PARAMS["goal_rich"]["leagues"]}
     tier_b = D._tier_b_leagues(_events())
@@ -212,17 +218,25 @@ def test_normative_smoke(norm_run):
         lab = r["labels"]
         if lab["goal_rich"]:
             assert lab["senior"]
-            assert (lab["goal_rich_tier"] == "A" and r["leagueId"] in ids) or \
-                   (lab["goal_rich_tier"] == "B" and r["leagueId"] in tier_b)
+            assert (lab["goal_rich_tier"] == "A" and r["leagueId"] in ids) or                    (lab["goal_rich_tier"] == "B" and r["leagueId"] in tier_b)
         if r["league"] == "Ligue 2" and r["leagueId"] != "sr:tournament:182":
             assert lab["goal_rich_tier"] != "A"
     assert res["method_state_sha256"] is None or len(res["method_state_sha256"]) == 64     # §16.9
-    # every NO BET carries one of the five reasons
-    assert {r["no_bet"]["reason"] for r in res["records"] if r["no_bet"]} <= set(D.NO_BET_REASONS)
-    print(f"normative: {res['census']}; board={len(acca)} slips={ {k: len(v) for k, v in res['slips'].items()} }")
+    # every NO BET carries one of the four live reasons (RESTRICTED_NO_PIVOT is never emitted live, B1)
+    assert {r["no_bet"]["reason"] for r in res["records"] if r["no_bet"]}         <= set(D.NO_BET_REASONS) - {"RESTRICTED_NO_PIVOT"}
+    print(f"normative: {res['census']}; board={len(top39)} slips={ {k: len(v) for k, v in res['slips'].items()} }")
 
 
 def test_normative_restricted_is_scored_never_shipped(norm_run):
-    scored = [c for r in norm_run["records"] for c in r["candidates"] if c["restricted"]]
-    assert scored and not any(re.match(r"^Under", c["side"]) is None and c["cat"] == "Over/Under"
-                              for c in scored)
+    # [2026-10-15.1 plan B1 / §23.3] the restricted rows (Under 1.5-3, BTTS-No, "X or Over - No") and the AH
+    # rungs are NOT in the live universe at all: nothing is scored, so nothing can ship. (They are still
+    # scored-never-shipped in the reference profile, locked by the reference cases above.)
+    cands = [c for r in norm_run["records"] for c in r["candidates"]]
+    assert cands and all(_allowed(c["market_id"]) for c in cands)
+    assert not any(c.get("restricted") for c in cands)
+    assert not any(c["cat"] == "Asian Handicap" for c in cands)
+    assert not any(re.match(r"^Under (1\.5|2|2\.5|3)$", c["side"]) for c in cands if c["cat"] == "Over/Under")
+    shipped = [leg for legs in norm_run["slips"].values() for leg in legs] + [r["pick"] for r in norm_run["records"]
+                                                                              if r["pick"]]
+    assert shipped and all(_allowed(x["market_id"]) and not x.get("restricted") for x in shipped)
+    assert not any(r["no_bet"] and r["no_bet"]["reason"] == "RESTRICTED_NO_PIVOT" for r in norm_run["records"])

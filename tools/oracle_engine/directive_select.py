@@ -840,6 +840,9 @@ def _choose_seven(cands: list[dict], cfg: dict, labels: dict | None, rec: dict |
     scored = sorted(((rank_R(r, c, i), i, c) for i, c in enumerate(allowed)), key=lambda x: x[0])
     _, _, c = scored[0]
     why = why_rejected(c, labels, banker=False)
+    tg = c.get("team_gate_reason")  # a team-gate refusal is never silent (WP4+WP7)
+    if tg and tg not in why:
+        why = list(why) + [tg]
     reason = "DATA_DISAGREEMENT" if why == [f"VETO(|edge|>{_G['veto_abs_gap']:.2f})"] else "NO_MARKET_PASSES"
     closest = dict(cat=c.get("cat"), side=c.get("side"), type_key=c.get("type_key"), odds=c.get("odds"),
                    fair=c.get("fair"), p=c.get("p"), edge=c.get("edge"),

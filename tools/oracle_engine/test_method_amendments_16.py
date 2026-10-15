@@ -79,15 +79,15 @@ def test_jong_fc_utrecht_labelled_non_senior_on_1009(norm_run):
 
 # ── §16.2 Context display-only ───────────────────────────────────────────────
 def test_context_is_display_only(norm_run):
-    seen = 0
+    # 2026-10-15.1 (plan §1B B1): the Context family was only ever computed for result markets
+    # (1X2 / DC / DNB / AH), which are not scored live any more, so on the allowed-market universe it never
+    # appears. What stays true: Context never votes, and it is still declared display-only.
     for r in norm_run["records"]:
         for c in r["candidates"]:
             assert "Context" not in c["applicable"] and "Context" not in c["green"]
             assert "Context" not in c["opposing"]
             if "Context" in c["per_family"]:
-                seen += 1
                 assert c["per_family"]["Context"]["vote"] == "display"
-    assert seen, "Context is still computed and reported on 10-09"
     assert norm_run["method"]["display_only"] == ["Context"]
 
 
@@ -453,34 +453,31 @@ def test_every_scored_candidate_carries_learning_fields(norm_run):
 
 
 # ── probability axioms on the frozen 10-09 sidecar ───────────────────────────
-_PAIRS = [
-    ("Asian Handicap Home (0)", "Draw No Bet Home", "eq"),
-    ("Asian Handicap Home (-0.5)", "1X2 Home", "eq"),
-    ("Asian Handicap Away (+0.5)", "Double Chance Draw or Away", "eq"),
-    ("Asian Handicap Home (+0.5)", "Double Chance Home or Draw", "eq"),
-] + [(f"Over/Under Over {L}", f"Over/Under Under {L}", "sum1") for L in ("1.5", "2", "2.5", "3", "3.5")]
+# 2026-10-15.1 (plan §1B B1, §12.1): the AH / DNB / 1X2 / DC / Under<=3 identity pairs this test used to
+# check (AH(0)=DNB, AH(-0.5)=1X2, Over L + Under L = 1) all involve markets that are no longer scored in the
+# live profile, so they were retired. The axioms below hold for the allowed goal rows that remain:
+# every family's raw probability is monotone along each line ladder.
+_CHAINS = [
+    # Asian Over 2 / 3 are left out: their p_raw is conditional on no refund (win/(1-push)), so it is not bounded by the neighbours.
+    ("Over/Under Over 1.5", "Over/Under Over 2.5"),
+    ("Over/Under Under 4.5", "Over/Under Under 3.5"),                                  # Unders grow with the line
+    ("Home O/U Over 0.5", "Home O/U Over 1.5"),
+    ("Away O/U Over 0.5", "Away O/U Over 1.5"),
+]
 
 
-def test_probability_axioms_same_event_pairs(norm_run, capsys):
-    checked, post = 0, {}
+def test_probability_axioms_same_event_pairs(norm_run):
+    checked = 0
     for r in norm_run["records"]:
         by = {c["type_key"]: c for c in r["candidates"]}
-        for a, b, kind in _PAIRS:
-            if a not in by or b not in by:
-                continue
-            ca, cb = by[a], by[b]
-            for fam in set(ca["per_family"]) & set(cb["per_family"]):
-                x, y = ca["per_family"][fam]["p_raw"], cb["per_family"][fam]["p_raw"]
-                gap = (x - y) if kind == "eq" else (x + y - 1)
-                assert abs(gap) < 1e-9, (r["eventId"], a, b, fam, gap)
-                checked += 1
-            gp = (ca["p"] - cb["p"]) if kind == "eq" else (ca["p"] + cb["p"] - 1)
-            post.setdefault((a, b), []).append(gp)
+        for chain in _CHAINS:
+            rows = [by[k] for k in chain if k in by]
+            for lo, hi in zip(rows, rows[1:]):
+                for fam in set(lo["per_family"]) & set(hi["per_family"]):
+                    x, y = lo["per_family"][fam]["p_raw"], hi["per_family"][fam]["p_raw"]
+                    assert x + 1e-9 >= y, (r["eventId"], lo["type_key"], hi["type_key"], fam, x, y)
+                    checked += 1
     assert checked > 100
-    with capsys.disabled():
-        print("\n[report] post-recalibration same-event gaps (combined p; not a failure):")
-        for (a, b), v in post.items():
-            print(f"  {a} vs {b}: n={len(v)} mean={np.mean(v):+.4f} max|gap|={np.max(np.abs(v)):.4f}")
 
 
 # ── directive_audit: Shin FAIR, group TIER, EV gate ──────────────────────────

@@ -279,12 +279,15 @@ def test_score_fixture_reference_has_no_consistency_keys():
 
 
 def test_score_fixture_normative_annotates_and_keeps_refused():
+    # [2026-10-15.1 §23.6 / plan §6.2] the live (seven) path no longer sets consistency_ok /
+    # consistency_reason / goal_slip_exclusion: the same §4.10 rules run inside market_sop.screen and ride
+    # the candidate as sop_ok / sop_reasons / sop_detail. A refused candidate stays scored (never dropped).
     ev = _odds_ev(_sidecar_event(KAPFENBERGER))
     fams, grids = _fams_grids()
     by_id = {c["market_id"]: c for c in MS.score_fixture(ev, fams, grids, reference=False)}
     tth = by_id["tth_o15"]
-    assert tth["consistency_ok"] is False
-    assert tth["consistency_reason"] == MS.CONSISTENCY == "CONSISTENCY"
-    assert tth["goal_slip_exclusion"] == "CONSISTENCY"  # surfaced for closest/NO-BET reporting
-    dnb = by_id["dnb_h"]
-    assert "consistency_ok" not in dnb  # result markets untouched
+    assert tth["sop_ok"] is False
+    assert MS.CONSISTENCY == "CONSISTENCY" and "CONSISTENCY" in tth["sop_reasons"]
+    assert "sop_detail" in tth
+    assert all("consistency_ok" not in c and "goal_slip_exclusion" not in c for c in by_id.values())
+    assert "dnb_h" not in by_id          # result markets are outside the live universe (plan §2)

@@ -77,7 +77,9 @@ def _prune(v: Any) -> Any:
     """Drop None leaves and empty containers: a null key is not citable evidence."""
     if isinstance(v, dict):
         out = {str(k): _prune(x) for k, x in v.items()}
-        return {k: x for k, x in out.items() if x is not None and x != {} and x != []}
+        # isinstance guard: `x != {}` on a numpy scalar/array raises (ValueError), which
+        # silently skipped every goal leg in review_method_legs (2026-10-15: 0 reviewed).
+        return {k: x for k, x in out.items() if x is not None and not (isinstance(x, (dict, list)) and not x)}
     if isinstance(v, (list, tuple)):
         out = [_prune(x) for x in v]
         return [x for x in out if x is not None]
@@ -812,6 +814,7 @@ def review_method_legs(result: dict, raw_events: list[dict] | None, mode: str = 
         pk: dict[str, dict] = {}
         paths: dict[str, Path] = {}
         by_event: dict[str, list[str]] = {}
+        packet_errors: list[str] = []
         for event_id, type_key in short:
             lid = leg_id_of(event_id, type_key)
             if lid in pk:
@@ -826,7 +829,8 @@ def review_method_legs(result: dict, raw_events: list[dict] | None, mode: str = 
                 continue  # leg with no scored candidate: unreviewed KEEP downstream
             try:
                 pkt = build_leg_packet(rec, cand, by_ev.get(str(event_id)) or {})
-            except Exception:
+            except Exception as err:  # counted, never silent (2026-10-15: 0 reviewed, status "on")
+                packet_errors.append(f"{lid}: {type(err).__name__}: {err}"[:200])
                 continue
             pk[lid] = pkt
             paths[lid] = cdir / f"{cache_key({'eventId': event_id, 'marketType': type_key}, pkt)}.json"
@@ -875,11 +879,15 @@ def review_method_legs(result: dict, raw_events: list[dict] | None, mode: str = 
             finally:
                 ex.shutdown(wait=False, cancel_futures=True)
         covered = sum(1 for lid in pk if lid in verdicts)
-        if covered == len(pk):
+        # Status is judged against the whole shortlist, so legs that never got a
+        # packet cannot make an empty review look complete.
+        n_short = len({leg_id_of(e, t) for e, t in short})
+        if covered == n_short:
             status = "on"
         else:
             status = "partial" if covered else "unavailable"
-        return {"status": status, "reviewed": covered,
+        return {"status": status, "reviewed": covered, "shortlisted": n_short,
+                "packet_errors": len(packet_errors), "packet_error_samples": packet_errors[:5],
                 "verdicts": {lid: verdicts[lid] for lid in pk if lid in verdicts}}
     except Exception:
         return {"status": "unavailable", "reviewed": 0, "verdicts": {}}

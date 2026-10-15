@@ -144,18 +144,23 @@ def _c(tk, green, app, opp=(), edge=0.05, p=0.6, restricted=False, cat=None, sel
 A4 = ["Season", "Recent5", "H2H", "Table"]
 
 
+# [2026-10-15.1 §23] The legacy single-pick choice (best_of / K_m, banker pool, AH pivot
+# steps a-d, RESTRICTED_NO_PIVOT) survives ONLY in the reference profile (plan B1/B8);
+# the live (seven) choice is `_choose_seven` (eligible pool, min by R, no pivot).
+# These tests therefore pin the REFERENCE profile; the live primitives are pinned below
+# and in test_method_amendments_23.py.
 def test_strong_beats_edge_and_canonical_tie_break():
     hi_edge = _c("DNB Away", A4[:3], A4, edge=0.14, banker=True)
     more_flags = _c("DC X2", A4, A4, edge=0.04, banker=True)
-    ch = D.choose([hi_edge, more_flags], D._profile_cfg("normative"))
+    ch = D.choose([hi_edge, more_flags], D._profile_cfg("reference"))
     assert ch["pick"] is more_flags and ch["tier"] == "STRONG"
     a, b = _c("A x", A4[:3], A4, edge=0.05, banker=True), _c("B x", A4[:3], A4, edge=0.05, banker=True)
-    assert D.choose([a, b], D._profile_cfg("normative"))["pick"] is a          # earlier wins
+    assert D.choose([a, b], D._profile_cfg("reference"))["pick"] is a          # earlier wins
 
 
 def test_supported_only_when_no_strong():
     s = _c("O 2.5", ["Season", "Recent5"], ["Season", "Recent5"], banker=True)
-    ch = D.choose([s], D._profile_cfg("normative"))
+    ch = D.choose([s], D._profile_cfg("reference"))
     assert ch["tier"] == "SUPPORTED"
     assert not D.is_supported(_c("x", A4[:3], A4))               # STRONG, not SUPPORTED
 
@@ -164,7 +169,7 @@ def test_pivot_to_ah_then_restricted_no_pivot():
     under = _c("Over/Under Under 2.5", A4, A4, edge=0.08, restricted=True, cat="Over/Under", banker=True)
     ah = _c("Asian Handicap Away (+1)", A4[:3], A4, edge=0.04, cat="Asian Handicap", banker=True)
     dc = _c("Double Chance Draw or Away", A4, A4, edge=0.05, cat="Double Chance", banker=True)
-    cfg = D._profile_cfg("normative")
+    cfg = D._profile_cfg("reference")
     ch = D.choose([under, dc, ah], cfg)
     assert ch["pick"] is ah and ch["pivot"] == {"from_type_key": "Over/Under Under 2.5", "step": "a"}
     ch = D.choose([under, dc], cfg)
@@ -174,7 +179,7 @@ def test_pivot_to_ah_then_restricted_no_pivot():
 
 
 def test_no_bet_reasons_and_why_rejected_order():
-    cfg = D._profile_cfg("normative")
+    cfg = D._profile_cfg("reference")
     veto = _c("AH Away (+1)", A4, A4, edge=0.32)
     ch = D.choose([veto], cfg)
     assert ch["reason"] == "DATA_DISAGREEMENT"
@@ -187,6 +192,41 @@ def test_no_bet_reasons_and_why_rejected_order():
     assert ch["reason"] == "NO_MARKET_PASSES" and ch["closest"] is None
     assert set(D.NO_BET_REASONS) == {"BETTING_CLOSED", "INSUFFICIENT_DATA", "RESTRICTED_NO_PIVOT",
                                      "DATA_DISAGREEMENT", "NO_MARKET_PASSES"}
+
+
+# [2026-10-15.1 §7.4] live choice: eligible pool, min by R, never a pivot or RESTRICTED_NO_PIVOT.
+def _live(market_id, tk, green, app, edge=0.05, p=0.6, cat=None, odds=1.8):
+    c = _c(tk, green, app, edge=edge, p=p, cat=cat, banker=False)
+    c.update(market_id=market_id, odds=odds, p_vote=p, edge_vote=edge, fair=p - edge,
+             green_groups=list(green), group_share=len(green) / len(app), floor_ok=True,
+             sop_ok=True, direction_ok=True, team_gate_ok=True)
+    return c
+
+
+def test_live_choice_ranks_by_flags_then_edge_not_odds_and_never_pivots():
+    cfg = D._profile_cfg("normative")
+    assert cfg["seven"] and not cfg["reference"]
+    rec = _rec(1)
+    cheap = _live("ou_o25", "Over/Under Over 2.5", A4[:3], A4, edge=0.14, odds=1.30)
+    flags = _live("ou_o15", "Over/Under Over 1.5", A4, A4, edge=0.04, odds=2.50)
+    ch = D.choose([cheap, flags], cfg, rec=rec)
+    assert ch["pick"] is flags and ch["tier"] == "STRONG" and ch["pivot"] is None
+    # a retired / banned market is never eligible and never pivots to anything
+    dnb = _live("dnb_h", "Draw No Bet Home", A4, A4)
+    ah = _live("ah_a1", "Asian Handicap Away (+1)", A4, A4, cat="Asian Handicap")
+    ch = D.choose([dnb, ah], cfg, rec=rec)
+    assert ch["pick"] is None and ch["reason"] == "NO_MARKET_PASSES" and ch["closest"] is None
+
+
+def test_live_under_35_is_pickable_and_veto_gap_reports_data_disagreement():
+    cfg = D._profile_cfg("normative")
+    rec = _rec(1)
+    u35 = _live("ou_u35", "Over/Under Under 3.5", A4, A4)           # plan B12: Under 3.5 ships
+    assert D.choose([u35], cfg, rec=rec)["pick"] is u35
+    wide = _live("ou_o25", "Over/Under Over 2.5", A4, A4, edge=0.32, p=0.9)
+    ch = D.choose([wide], cfg, rec=rec)
+    assert ch["pick"] is None and ch["reason"] == "DATA_DISAGREEMENT"
+    assert ch["closest"]["why_rejected"] == ["VETO(|edge|>0.15)"]
 
 
 # ── §9.3 rank key ────────────────────────────────────────────────────────────
