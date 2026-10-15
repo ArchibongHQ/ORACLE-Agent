@@ -1,0 +1,31 @@
+{
+  "home": "Lyon",
+  "away": "Crystal Palace",
+  "league": "UEFA Europa League",
+  "kickoff": "2026-10-15T16:45:00Z",
+  "injuries": [
+    "Lois Openda (Lyon) — out (Khel Now)",
+    "Mohamed Ouedraogo (Lyon) — out (Khel Now)",
+    "Moussa Niakhate (Lyon) — out per Khel Now, doubt per Africa Soccer",
+    "Dean Henderson (Crystal Palace) — out per Khel Now, doubt per Africa Soccer",
+    "Chadi Riad (Crystal Palace) — out",
+    "Jean-Philippe Mateta (Crystal Palace) — expected to miss"
+  ],
+  "suspensions": [
+    "Axel Disasi (Crystal Palace) — suspended per Khel Now; Africa Soccer lists him in predicted XI (conflict)"
+  ],
+  "lineupHints": [],
+  "motivationFlags": [
+    "Both won matchday 1 (Lyon 2-1 at Anderlecht, Palace 4-0 v Lech)",
+    "Lyon have Ligue 1 game 3 days later — rotation possible"
+  ],
+  "travelFlags": [],
+  "sources": [
+    "https://www.sportsmole.co.uk/football/lyon/europa-league/preview/lyon-vs-crystal-palace-prediction-team-news-lineups_606757.html",
+    "https://khelnow.com/football/lyon-vs-crystal-palace-preview-europa-league-202610",
+    "https://africasoccer.com/?p=636097"
+  ],
+  "confidence": 0.55,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-15T06:51:24+00:00"
+}

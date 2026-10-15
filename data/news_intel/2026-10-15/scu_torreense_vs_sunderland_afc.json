@@ -1,0 +1,23 @@
+{
+  "home": "SCU Torreense",
+  "away": "Sunderland AFC",
+  "league": "UEFA Europa League",
+  "kickoff": "2026-10-15T16:45:00Z",
+  "injuries": [],
+  "suspensions": [
+    "Nuha Jatta (Torreense) — suspended after red card v Lillestrom"
+  ],
+  "lineupHints": [],
+  "motivationFlags": [
+    "Torreense host at Estadio Dr. Magalhaes Pessoa, Leiria (own ground not UEFA-compliant)",
+    "Sunderland won MD1 1-0 v AZ; Torreense won 2-1 v Lillestrom"
+  ],
+  "travelFlags": [],
+  "sources": [
+    "https://www.sportsmole.co.uk/football/torreense/europa-league/preview/torreense-vs-sunderland-prediction-team-news-lineups_606755.html",
+    "https://footballwhispers.com/blog/torreense-vs-sunderland-prediction-15-10-2026/"
+  ],
+  "confidence": 0.4,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-15T06:51:24+00:00"
+}

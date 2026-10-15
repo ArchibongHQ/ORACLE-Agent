@@ -1,0 +1,24 @@
+{
+  "home": "PFC CSKA Sofia",
+  "away": "Monaco",
+  "league": "UEFA Conference League",
+  "kickoff": "2026-10-15T16:45:00Z",
+  "injuries": [
+    "Biereth (Monaco) — out",
+    "Coulibaly (Monaco) — out, muscle",
+    "Fati (Monaco) — out, calf",
+    "Idumbo-Muzambo (Monaco) — out, groin",
+    "Balogun (Monaco) — doubt",
+    "Minamino (Monaco) — doubt"
+  ],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [
+    "https://foot-africa.com/en/news/conference-league-ceesay-injured-samsunspor-awaits-uefa-green-light-for-cherif-ndiaye-890730/"
+  ],
+  "confidence": 0.3,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-15T06:51:24+00:00"
+}

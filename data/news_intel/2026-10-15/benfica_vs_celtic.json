@@ -1,0 +1,29 @@
+{
+  "home": "Benfica",
+  "away": "Celtic",
+  "league": "UEFA Europa League",
+  "kickoff": "2026-10-15T19:00:00Z",
+  "injuries": [
+    "Enzo Barrenechea (Benfica) — out, knee, back in November",
+    "Jakub Kaminski (Benfica) — doubt, muscle (Khel Now lists unavailable)",
+    "Cameron Carter-Vickers (Celtic) — likely out, strain",
+    "Yang Hyun-Jun (Celtic) — out (Khel Now)",
+    "Callum Osmand (Celtic) — out",
+    "Alistair Johnson (Celtic) — out"
+  ],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [
+    "Benfica won MD1, Celtic lost MD1 — Celtic need points",
+    "Alex Oxlade-Chamberlain (Celtic) available again after suspension"
+  ],
+  "travelFlags": [],
+  "sources": [
+    "https://www.sportsmole.co.uk/football/benfica/europa-league/preview/benfica-vs-celtic-prediction-team-news-lineups_606803.html",
+    "https://khelnow.com/football/benfica-vs-celtic-preview-europa-league-202610",
+    "https://www.scotsman.com/sport/football/celtic/latest-celtic-news/benfica-vs-celtic-injury-news-5-out-and-5-doubts-with-key-decision-mulled-as-oneill-welcomes-back-midfielder-9281395"
+  ],
+  "confidence": 0.55,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-15T06:51:24+00:00"
+}

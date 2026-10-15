@@ -1,0 +1,34 @@
+{
+  "home": "Bournemouth",
+  "away": "Sturm Graz",
+  "league": "UEFA Europa League",
+  "kickoff": "2026-10-15T19:00:00Z",
+  "injuries": [
+    "Julian Araujo (Bournemouth) — out",
+    "Alex Scott (Bournemouth) — out",
+    "Junior Kroupi (Bournemouth) — out",
+    "Justin Kluivert (Bournemouth) — out",
+    "Veljko Milosavljevic (Bournemouth) — doubt",
+    "Amine Adli (Bournemouth) — doubt",
+    "Nelson Weiper (Sturm Graz) — out",
+    "Gizo Mamageishvili (Sturm Graz) — out",
+    "Otar Kiteishvili (Sturm Graz) — out",
+    "Filip Rozga (Sturm Graz) — out",
+    "Leon Grgic (Sturm Graz) — out",
+    "Seedy Jatta (Sturm Graz) — out",
+    "Emran Soglo (Sturm Graz) — out"
+  ],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [
+    "Bournemouth's first European home match; won 2-1 at Real Sociedad MD1"
+  ],
+  "travelFlags": [],
+  "sources": [
+    "https://www.sportsmole.co.uk/football/bournemouth/europa-league/preview/bournemouth-vs-sturm-graz-prediction-team-news-lineups_606756.html",
+    "https://khelnow.com/football/bournemouth-vs-sk-sturm-graz-preview-europa-league-202610"
+  ],
+  "confidence": 0.6,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-15T06:51:24+00:00"
+}

@@ -1,0 +1,23 @@
+{
+  "home": "Marseille",
+  "away": "Olympiacos",
+  "league": "UEFA Europa League",
+  "kickoff": "2026-10-15T19:00:00Z",
+  "injuries": [
+    "Pierre-Emile Hojbjerg (Marseille) — out, muscle"
+  ],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [
+    "Marseille on poor run (5 straight defeats before break, then 2-0 v Troyes); 32nd in EL table",
+    "Timothy Weah (Marseille) available after suspension"
+  ],
+  "travelFlags": [],
+  "sources": [
+    "https://www.soccernews.com/prediction-marseille-vs-olympiacos/406207/",
+    "https://www.sportsmole.co.uk/football/marseille/preview/marseille-vs-olympiacos-prediction-team-news-lineups_606818.html"
+  ],
+  "confidence": 0.4,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-15T06:51:24+00:00"
+}

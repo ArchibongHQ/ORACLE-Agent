@@ -1,0 +1,21 @@
+{
+  "home": "HNK Hajduk Split",
+  "away": "Ajax",
+  "league": "UEFA Conference League",
+  "kickoff": "2026-10-15T16:45:00Z",
+  "injuries": [
+    "Steven Berghuis (Ajax) — knock (possibly stale)",
+    "Aaron Bouwman (Ajax) — out",
+    "Caio Henrique (Ajax) — out"
+  ],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [
+    "https://www.sportsgambler.com/football/injuries-suspensions/uefa-europa-conference-league"
+  ],
+  "confidence": 0.25,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-15T06:51:24+00:00"
+}

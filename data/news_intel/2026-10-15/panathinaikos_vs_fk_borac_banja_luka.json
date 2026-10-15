@@ -1,0 +1,15 @@
+{
+  "home": "Panathinaikos",
+  "away": "FK Borac Banja Luka",
+  "league": "UEFA Conference League",
+  "kickoff": "2026-10-15T16:45:00Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-15T06:51:24+00:00"
+}

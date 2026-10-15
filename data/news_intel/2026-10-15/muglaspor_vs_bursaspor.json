@@ -1,0 +1,15 @@
+{
+  "home": "Muglaspor",
+  "away": "Bursaspor",
+  "league": "1. Lig",
+  "kickoff": "2026-10-15T17:00:00Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-15T06:51:24+00:00"
+}

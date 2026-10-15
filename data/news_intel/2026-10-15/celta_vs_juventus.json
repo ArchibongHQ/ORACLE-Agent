@@ -1,0 +1,34 @@
+{
+  "home": "Celta",
+  "away": "Juventus",
+  "league": "UEFA Europa League",
+  "kickoff": "2026-10-15T19:00:00Z",
+  "injuries": [
+    "Carl Starfelt (Celta) — out",
+    "Miguel Roman (Celta) — out",
+    "Jones El-Abdellaoui (Celta) — out until next year",
+    "Kenan Yildiz (Juventus) — out (Khel Now)",
+    "Jeremie Boga (Juventus) — out",
+    "Jeff Ekhator (Juventus) — out",
+    "Manuel Locatelli (Juventus) — out",
+    "Kephren Thuram (Juventus) — out",
+    "Kamil Grabara (Juventus) — out"
+  ],
+  "suspensions": [
+    "Arman Durmisi (Juventus) — suspended (Khel Now)"
+  ],
+  "lineupHints": [
+    "Sportsmole predicted Juventus XI: Vicario; Celik, Gatti, Kelly, Cambiaso; Luiz, Sarr; Alajbegovic, McKennie, Gonzalez; Kolo Muani"
+  ],
+  "motivationFlags": [
+    "Iago Aspas back on Celta bench after injury"
+  ],
+  "travelFlags": [],
+  "sources": [
+    "https://www.sportsmole.co.uk/football/celta-vigo/europa-league/preview/celta-vigo-vs-juventus-prediction-team-news-lineups_606821.html",
+    "https://khelnow.com/football/celta-vigo-vs-juventus-preview-europa-league-202610"
+  ],
+  "confidence": 0.55,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-15T06:51:24+00:00"
+}

@@ -1,0 +1,23 @@
+{
+  "home": "Hoffenheim",
+  "away": "Besiktas Istanbul",
+  "league": "UEFA Europa League",
+  "kickoff": "2026-10-15T19:00:00Z",
+  "injuries": [
+    "Albian Hajdari (Hoffenheim) — fitness concern, muscle"
+  ],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [
+    "Besiktas won 5 of last 6; Hoffenheim conceding regularly",
+    "Bernardo (Hoffenheim) reportedly free to play despite red card (sources differ)"
+  ],
+  "travelFlags": [],
+  "sources": [
+    "https://tips.gg/article/hoffenheim-vs-besiktas-15-10-2026/",
+    "https://www.soccernews.com/prediction-hoffenheim-vs-besiktas/406214/"
+  ],
+  "confidence": 0.35,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-15T06:51:24+00:00"
+}

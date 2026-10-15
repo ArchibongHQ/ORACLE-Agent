@@ -1,0 +1,19 @@
+{
+  "home": "Atalanta",
+  "away": "Pafos FC",
+  "league": "UEFA Conference League",
+  "kickoff": "2026-10-15T19:00:00Z",
+  "injuries": [
+    "Odilon Kossounou (Atalanta) — thigh, no return date"
+  ],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [
+    "https://www.sportsgambler.com/football/injuries-suspensions/uefa-europa-conference-league"
+  ],
+  "confidence": 0.25,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-15T06:51:24+00:00"
+}
