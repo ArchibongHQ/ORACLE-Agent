@@ -21,7 +21,7 @@ manifest being updated):
 - hygiene:  8cf024f40780997b
 - markets:  929f6be0a4bfe191
 - model:    8eb00eeca36dd152
-- run:      d19fe47094a94591
+- run:      70de22853d199361
 - selftest: 626724d63e187690
 - signals:  94bffb734bc7954d
 - golden:   81e36be92d3b7841
@@ -33,18 +33,23 @@ manifest being updated):
 - gates_protocol:     914eb055424211ac
 - gates_policy:       599be14d1c4aaa0e
 - pivot:              3496133aaffb4eac
-- selection:          a758fa4258adf83e
+- selection:          c7cb84d4386b2099
 - staking:            0f6d270bfa4cbe8d
 - report:             adaf8c9729ff0e9c
 - doctrine:           467e152a222891ad
 - shadow_fields:      08ddcf8a602f7623
-- analyst:             4fa10af9a57c1540
+- analyst:             3214933b8974e69d
 - audit:               242eeb317143b6f1
 - market_map:          9a9df7de80fcaee8
 - candidates:          9fdf6b3e3db90acc
-- run:                 9707323adfec083b
+- run:                 2d92e9eeb2068aa5
 
 Changelog (post-merge edits reflected above):
+- 2026-10-15 (wave B review fixes): `run` (oracle_indep_run.py) line restored to
+  its real hash (the earlier entry had overwritten it with run.py's — two files
+  share the stem `run`); `run.py` filters fixture cards to allowed markets;
+  `selection` drops the unused band constants; `analyst` evidence roots, λ and
+  corner fields in the leg packet.
 - 2026-10-15 (METHOD_VERSION 2026-10-15.1, spec §23: allowed markets, seven
   slips, no price gates). `selection` hash moves: the legacy fallback's Value
   band (1.15–3.5), Banker band (1.15–1.45) and MIN_SHIPPABLE_ODDS are removed

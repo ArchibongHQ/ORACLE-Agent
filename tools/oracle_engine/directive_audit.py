@@ -29,7 +29,7 @@ pick from its stated screen checks (pass rule recomputed, C1 draw odds and C5
 favourite fair re-read from the sidecar 1X2 book); every leg of the eleven
 slips is traced to its record candidate and re-checked against its slip's
 rule (LEG). CAP is a slip-level check (``caps.max_picks`` /
-``max_same_market_per_slip`` / bankers ``max_legs``): excess tail legs are
+``reference_profile.type_cap`` / bankers ``max_legs``): excess tail legs are
 trimmed from the slip, the picks themselves stay picks. DC12 C6..C9 (draw-risk
 screen extension): C6 recent combined goals>=recent_goals_min, C7 each side
 scored/conceded>=3/5, C8 combined recent draws<=combined_draws_max AND H2H last5
@@ -48,8 +48,15 @@ from .directive import METHOD_PARAMS as P
 from .source_families import num
 
 _G, _FL, _CAPS, _EG = P["gates"], P["flags"], P["caps"], P["evidence_groups"]
+#: §23 (2026-10-15.1): the retired keys the reference profile still reads live
+#: frozen under ``reference_profile`` (restricted list, type cap, old slips).
+_REF = P["reference_profile"]
 _RESTRICTED = [(re.compile(r["category_pattern"], re.I), re.compile(r["side_pattern"], re.I))
-               for r in P["restricted"]["markets"]]
+               for r in _REF["restricted"]["markets"]]
+#: The DC12 screen params were retired with the DC12 slip (2026-10-15.1); the
+#: re-derivation below only runs for a pick carrying a ``dc12_screen`` (never
+#: live) and falls back to the WP defaults.
+_DC12: dict = {}
 TOL = 1e-9
 CHECKS = ("ODDS", "AH_SIGN", "FAIR", "BANNED", "EDGE", "VETO", "TIER", "EV", "RESTRICTED", "ONE_PER_FIXTURE",
           "DC12_C6", "DC12_C7", "DC12_C8", "DC12_C9")
@@ -152,7 +159,7 @@ def _dc12_draw_vote(pk: dict, ev: dict, devig: str) -> str | None:
     vote GREEN iff passed, OPPOSING iff C1-C4/C8 fails."""
     scr = pk["dc12_screen"]
     ch = scr["checks"]
-    D = P.get("dc12") or {}
+    D = _DC12
     draw_min = D.get("draw_odds_min", 3.6)
     fav_min = D.get("favourite_fair_min", 0.5)
     min_ev = D.get("min_evaluable", 3)
@@ -256,7 +263,7 @@ def _dc12_h2h_meetings(ev: dict, now) -> list | None:
 def _dc12_expected_c6(ev: dict) -> str:
     """C6: pooled recent goals avg >= recent_goals_min (2.5, boundary passes).
     Needs >=rmin ROWS/side; pools valid scores; na when rows short or no valid."""
-    D = P.get("dc12") or {}
+    D = _DC12
     try:
         rmin = int((P.get("minimums") or {}).get("recent_records_min", 4))
     except (TypeError, ValueError, AttributeError):
@@ -285,7 +292,7 @@ def _dc12_expected_c6(ev: dict) -> str:
 def _dc12_expected_c7(ev: dict) -> str:
     """C7: each side scored>=3/5 and conceded>=3/5. Rows present but scoreless count as
     not scored (evaluable fail); na only when rows short."""
-    D = P.get("dc12") or {}
+    D = _DC12
     try:
         rmin = int((P.get("minimums") or {}).get("recent_records_min", 4))
     except (TypeError, ValueError, AttributeError):
@@ -322,7 +329,7 @@ def _dc12_expected_c8(ev: dict, now) -> str:
     independently evaluable (recent needs rows, H2H needs h2h_min_meetings=3, same
     gate as C3, with the draw count over the last h2h_last_n=5). na only
     when NEITHER half evaluable; else fail if any evaluable half fails."""
-    D = P.get("dc12") or {}
+    D = _DC12
     FAM = P.get("families") or {}
     try:
         rmin = int((P.get("minimums") or {}).get("recent_records_min", 4))
@@ -371,7 +378,7 @@ def _dc12_expected_c8(ev: dict, now) -> str:
 def _dc12_expected_c9(ev: dict, devig: str) -> str:
     """C9: Shin fair draw <= draw_fair_max (0.28) AND max(home,away fair) <= fav_fair_max (0.62).
     FAIL-open -> na when no 1X2 book."""
-    D = P.get("dc12") or {}
+    D = _DC12
     try:
         dmax = float(D.get("draw_fair_max", 0.28))
     except (TypeError, ValueError):
@@ -580,22 +587,24 @@ def _leg_market_id(leg: dict, rec: dict) -> str | None:
 
 def _trim_slips(result: dict, by_id: dict, profile: str = "normative", ev_by_id: dict | None = None) -> list[dict]:
     """CAP: drop tail legs beyond a slip's leg limit or the per-cap-type limit (FULL has no leg limit).
-    §17.3 (normative): GOALS / GOALRICH at ``slips.goals/goalrich.max_legs``; goal markets are exempt
-    from the per-type cap when ``caps.goal_markets_uncapped``. WP1 §18.6: a BHU15_NO slip
-    holds at most ``slips.bhu15_no.max_legs`` (39); the eleven-slip path counts BHU legs
-    toward the per-type cap via the engine's ``type_cap_exempt``."""
+    §17.3 (normative): GOALS / GOALRICH at ``reference_profile.slips.goals/goalrich.max_legs``.
+    WP1 §18.6: a BHU15_NO slip holds at most ``reference_profile.slips.bhu15_no.max_legs`` (39).
+    §23 (2026-10-15.1): the seven slips go through ``_trim_eleven`` (no per-type cap)."""
     from .directive_select import is_goal_market   # noqa: PLC0415 - avoid an import cycle at load
     from . import directive_slips as DS             # noqa: PLC0415
     if set(result["slips"]) == set(DS.KINDS):       # §18: eleven slips, 39 legs each, §18.1 exemptions
         return _trim_eleven(result, by_id, DS, ev_by_id)
     s17 = profile != "reference"
-    goal_free = s17 and bool(_CAPS.get("goal_markets_uncapped"))
-    limits = {"BANKERS": P["slips"]["bankers"]["max_legs"],
-              "GOALS": P["slips"]["goals"]["max_legs"] if s17 else _CAPS["max_picks"],
-              "GOALRICH": P["slips"]["goalrich"]["max_legs"] if s17 else _CAPS["max_picks"],
+    # §23 (2026-10-15.1): the five-slip limits read the frozen reference_profile
+    # copies; caps.goal_markets_uncapped is retired (no exemption outside it).
+    goal_free = False
+    rs = _REF["slips"]
+    limits = {"BANKERS": _REF["bankers"]["max_legs"],
+              "GOALS": rs["goals"]["max_legs"] if s17 else _CAPS["max_picks"],
+              "GOALRICH": rs["goalrich"]["max_legs"] if s17 else _CAPS["max_picks"],
               "ACCA39": _CAPS["max_picks"], "FULL": None,
               # WP1 §18.6: the BHU15_NO slip holds at most its own max_legs (39).
-              "BHU15_NO": min((P["slips"].get("bhu15_no") or {}).get("max_legs", _CAPS["max_picks"]),
+              "BHU15_NO": min((rs.get("bhu15_no") or {}).get("max_legs", _CAPS["max_picks"]),
                               _CAPS["max_picks"])}
     out = []
     for name, legs in result["slips"].items():
@@ -604,7 +613,7 @@ def _trim_slips(result: dict, by_id: dict, profile: str = "normative", ev_by_id:
             ct = _leg_cap_type(leg, by_id[leg["eventId"]])
             full = limits.get(name) is not None and len(kept) >= limits[name]
             exempt = goal_free and is_goal_market(_leg_market_id(leg, by_id[leg["eventId"]]))
-            if full or (not exempt and n_type.get(ct, 0) >= _CAPS["max_same_market_per_slip"]):
+            if full or (not exempt and n_type.get(ct, 0) >= _REF["type_cap"]):
                 out.append(dict(slip=name, eventId=leg["eventId"], check="CAP"))
                 continue
             if not exempt:
@@ -628,7 +637,7 @@ def _leg_fails(kind: str, leg: dict, rec: dict, DS) -> bool:
 
 def _corner_leg_fails_seven(leg: dict, rec: dict, ev: dict | None, devig: str) -> bool:
     """§23 (2026-10-15.1, §7.7) LEG for a corner leg on any seven slip: the
-    ``_corner_leg_fails`` re-derivation WITHOUT its odds clause (no price
+    §20.11 corner-leg re-derivation WITHOUT its odds clause (no price
     gates live) — sidecar book prices, two-way fair, ``g = p_vote - fair``,
     group votes from per-group ``p_vote``, §20.7 (c, d, e) and game-state."""
     from . import corners_slip as CS  # noqa: PLC0415 - avoid an import cycle at load
@@ -666,40 +675,12 @@ def _corner_pick_fails(pk: dict, rec: dict, ev: dict | None, devig: str) -> bool
     return _corner_leg_fails_seven(pk, rec, ev, devig)
 
 
-def _corner_leg_fails(leg: dict, rec: dict, ev: dict | None, devig: str) -> bool:
-    """§20.11 LEG for a CORNERS leg, re-derived from the sidecar: the record's corner candidate with the
-    leg's ``type_key``, its Over price (= leg odds = book_as odds), two-way fair, ``g = p_vote - fair``,
-    group votes from the stated per-group ``p_vote`` and the §20.7 rule."""
-    cs = P["corners"]["slip"]
-    blk = rec.get("corners") or {}
-    c = next((c for c in blk.get("candidates") or [] if c.get("type_key") == leg.get("type_key")), None)
-    if ev is None or c is None or not blk.get("eligible") or not c.get("side", "").startswith("Over "):
-        return True
-    b = c["book_as"]
-    m = MS.market_book(ev).get((b["market_name"], b["specifier"])) or {}
-    o, ou = m.get(b["selection_desc"]), m.get("Under " + b["selection_desc"][len("Over "):])
-    if not o or not ou or abs(o - leg["odds"]) > TOL or abs(b["odds"] - o) > TOL or abs(c["odds"] - o) > TOL:
-        return True
-    fair = _devig([o, ou], 0, devig)
-    if abs(fair - c["fair"]) > TOL or abs(fair - leg["fair"]) > TOL:
-        return True
-    if any(abs(leg[k] - c[k]) > TOL for k in ("p", "p_vote")) or abs(leg["g"] - (c["p_vote"] - fair)) > TOL:
-        return True
-    green = [k for k, v in c["per_group"].items() if v["p_vote"] >= fair + _FL["green_margin"]]
-    opp = [k for k, v in c["per_group"].items() if v["p_vote"] <= fair - _FL["oppose_margin"]]
-    g = c["p_vote"] - fair
-    return not (sorted(green) == sorted(c["green_groups"]) and sorted(opp) == sorted(c["opposing_groups"])
-                and len(green) >= cs["min_green_groups"] and len(opp) <= cs["max_opposing"]
-                and cs["odds_min"] <= o <= _G["odds_max"] and g >= cs["g_min"] and abs(g) <= _G["veto_abs_gap"])
-
-
 def _trim_eleven(result: dict, by_id: dict, DS, ev_by_id: dict | None = None) -> list[dict]:
     """§23 (2026-10-15.1): LEG trace, one leg per fixture, per-kind
-    ``slips7.max_legs``. No per-type cap. Every corner leg in any slip is
+    ``slips.max_legs``. No per-type cap. Every corner leg in any slip is
     traced by the corner check (without its odds clause)."""
     from .directive_select import _is_corner_id  # noqa: PLC0415 - avoid an import cycle at load
-    seven = (P.get("slips7") or {})
-    max_legs = seven.get("max_legs") or {}
+    max_legs = P["slips"]["max_legs"]
     out = []
     devig = (result.get("method") or {}).get("devig") or P["devig"]["method"]
     for name, legs in result["slips"].items():
@@ -773,6 +754,8 @@ def audit_method(result: dict, events: list[dict], profile: str = "normative") -
     eleven = set(result["slips"]) == set(DS.KINDS)
     by_id = {r["eventId"]: r for r in result["records"] if r["pick"] or eleven}
     trims = _trim_slips(result, by_id, profile, ev_by_id)
+    if result.get("seven"):                              # §23 (§7.4): the board IS the Top best 39 slip
+        result["board"] = list(result["slips"].get("TOP39") or [])
     if eleven:                                           # §18.4 meta + memberships follow the audited slips
         result["slips_meta"] = DS.slips_meta(result["slips"])
         DS.stamp_memberships(result)

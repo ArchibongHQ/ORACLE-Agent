@@ -32,23 +32,54 @@ def test_missing_key_names_dotted_path(tmp_path):
     import json
 
     bad = _good()
-    del bad["gates"]["odds_min"]  # the exact 2026-10-15 killer
+    del bad["gates"]["edge_min"]  # a live key directive.py reads at import
     p = tmp_path / "method_params.json"
     p.write_text(json.dumps(bad), encoding="utf-8")
-    with pytest.raises(MethodParamsError, match=r"gates\.odds_min"):
+    with pytest.raises(MethodParamsError, match=r"gates\.edge_min"):
         load_method_params(p)
 
 
-def test_slips7_rename_fails_loud(tmp_path):
-    """The 2026-10-15 working-tree edit renamed slips7 -> slips."""
+def test_slips_rename_fails_loud(tmp_path):
+    """2026-10-15.1 renamed slips7 -> slips; renaming it back must fail loud."""
     import json
 
     bad = _good()
-    bad["slips"] = bad.pop("slips7")
+    bad["slips7"] = bad.pop("slips")
     p = tmp_path / "method_params.json"
     p.write_text(json.dumps(bad), encoding="utf-8")
-    with pytest.raises(MethodParamsError, match=r"slips7\.kinds"):
+    with pytest.raises(MethodParamsError, match=r"slips\.kinds"):
         load_method_params(p)
+
+
+def test_reference_profile_key_deletion_fails_loud(tmp_path):
+    """The frozen 2026-10-09 replay reads its retired keys from reference_profile."""
+    import json
+
+    bad = _good()
+    del bad["reference_profile"]["type_cap"]
+    p = tmp_path / "method_params.json"
+    p.write_text(json.dumps(bad), encoding="utf-8")
+    with pytest.raises(MethodParamsError, match=r"reference_profile\.type_cap"):
+        load_method_params(p)
+
+
+#: plan §4 Step 3: keys deleted from the live contract (2026-10-15.1).
+RETIRED_PATHS = (
+    "gates.odds_min", "gates.odds_max", "gates.odds_min_goalrich_over", "gates.goalrich_over_markets",
+    "gates.goalrich_low_floor", "gates.banker_odds_min", "gates.banker_odds_max", "gates.banker_p_min",
+    "booking.odds_min", "booking.reprice_min_ratio", "caps.max_same_market_per_slip",
+    "caps.goal_markets_uncapped", "caps.dc12_uncapped", "team_gates.away_over_odds_max",
+    "corners.line", "corners.slip.odds_min", "restricted", "ah_ladder", "dc12",
+    "evidence_groups_extra", "rank19", "slips7",
+)
+
+
+def test_no_retired_key_is_required_and_none_is_in_the_contract():
+    good = _good()
+    for path in RETIRED_PATHS:
+        assert not any(r == path or r.startswith(path + ".") for r in REQUIRED_PATHS), path
+        with pytest.raises(MethodParamsError):
+            _resolve(good, path)
 
 
 def test_wrong_type_fails(tmp_path):

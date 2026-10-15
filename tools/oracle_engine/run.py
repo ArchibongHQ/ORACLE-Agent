@@ -527,6 +527,21 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
         sel = directive_select.select_board(method_res)
         census["noBetFixtures"] = len(sel.get("no_bet") or [])
         census["method"] = {"profile": profile, **method_res["census"]}
+        if method_res.get("seven"):
+            # §23 (§7.7, E2): the per-fixture report cards (absoluteSelection,
+            # topVetoes) read the legacy analysis; only allowed contract types
+            # may reach them, and no "pivot to AH" veto line survives.
+            # Card rows use the slate spelling (``marketType`` / ``market`` = label,
+            # candidates._report_candidates).
+            _allowed = _allowed_contract_types()
+            for fx in fixtures:
+                cands = fx.get("candidates") or []
+                keep = [c for c in cands if c.get("marketType") in _allowed]
+                labels = tuple(f"{c.get('market')}: " for c in keep)
+                fx["candidates"] = keep
+                if fx.get("vetoedBy"):
+                    fx["vetoedBy"] = [v for v in fx["vetoedBy"]
+                                      if v.startswith(labels) and "pivot to AH" not in v]
     else:
         sel = selection.select_board(pool, ceiling=CEILING, max_per_league_family=MAX_PER_LEAGUE_FAMILY,
                                      ledger_n=ledger_n)

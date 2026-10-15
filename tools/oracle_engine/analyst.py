@@ -7,7 +7,7 @@ change a number, and any non-KEEP must cite the input keys it relied on. An
 analyst outage never blocks the board: every failure path is a pass-through
 stamped ``analystStatus`` partial / unavailable.
 
-Call path: ``claude -p --model opus --output-format json --max-turns 1``, prompt
+Call path: ``claude -p --model claude-opus-5-5 --output-format json --max-turns 1``, prompt
 on stdin (precedent ``tools/swarm_dispatch.py`` ``_call_claude_code_haiku``,
 ``packages/llm/src/callClaudeCode.ts``). Optional second rung: the Anthropic SDK,
 only when ``ANTHROPIC_API_KEY`` is set and ``anthropic`` imports. The transport
@@ -207,7 +207,8 @@ def flatten_keys(packet: Any, prefix: str = "") -> set[str]:
 
 
 #: Seven-slip order for the method-leg shortlist (mirrors
-#: ``contract/method_params.json → slips7.kinds``). Board ⊂ TOP39, so the
+#: ``contract/method_params.json → slips.kinds``; the symbol name predates the
+#: 2026-10-15 ``slips7`` → ``slips`` rename). Board ⊂ TOP39, so the
 #: board contributes no extra legs.
 SLIPS7_ORDER = ("ELITE_BANKERS", "TOP39", "BTTS_GG", "GOALS_ONLY",
                 "CORNERS_OVER", "MORNING_KO", "EVENING_KO")
@@ -263,6 +264,19 @@ def build_leg_packet(rec: dict, cand: dict, ev: dict) -> dict:
     labels = rec.get("labels") if isinstance(rec.get("labels"), dict) else {}
     g = cand.get("edge_vote", cand.get("edge", cand.get("g")))
     corner_blk = rec.get("corners") if isinstance(rec.get("corners"), dict) else {}
+    # §9.1 (E11): the record's candidate may be trimmed; fall back to the
+    # corners block's own candidate for line / subject / per_group.
+    corner_c = next((c for c in corner_blk.get("candidates") or []
+                     if isinstance(c, dict) and type_key is not None and c.get("type_key") == type_key), {})
+    def _pick(k):
+        return cand.get(k) if cand.get(k) is not None else corner_c.get(k)
+    line, subject, per_group = _pick("line"), _pick("subject"), _pick("per_group")
+    lam_key = {"T": "lt", "H": "lh", "A": "la"}.get(subject)
+    corner_lam = ({k: _num(v.get(lam_key)) for k, v in (corner_blk.get("groups") or {}).items()
+                   if isinstance(v, dict)} if lam_key else None)
+    lam = rec.get("lambda")
+    goal_lam = ({k: _num(lam.get(k)) for k in ("home", "away", "total")}
+                if isinstance(lam, dict) else None)
     leg = {
         "legId": leg_id_of(event_id, type_key),
         "eventId": event_id,
@@ -293,9 +307,9 @@ def build_leg_packet(rec: dict, cand: dict, ev: dict) -> dict:
         "green_groups": cand.get("green_groups", cand.get("green")),
         "opposing_groups": cand.get("opposing_groups", cand.get("opposing")),
         "group_share": _num(cand.get("group_share", cand.get("share"))),
-        "per_group": cand.get("per_group"),
+        "per_group": per_group,
         "per_family": cand.get("per_family"),
-        "lambda": rec.get("lambda"),
+        "lambda": goal_lam,
         "families": rec.get("families"),
         "corner": _prune({
             "groups": corner_blk.get("groups"),
@@ -303,8 +317,9 @@ def build_leg_packet(rec: dict, cand: dict, ev: dict) -> dict:
             "fav_fair_home": corner_blk.get("fav_fair_home"),
             "fav_fair_away": corner_blk.get("fav_fair_away"),
             "team_vs_total": corner_blk.get("team_vs_total"),
-            "line": cand.get("line"),
-            "subject": cand.get("subject"),
+            "line": line,
+            "subject": subject,
+            "lambda": corner_lam,
         }),
         "sop": _prune({
             "ok": cand.get("sop_ok"),
@@ -388,7 +403,8 @@ def _keep(note: str = "") -> dict:
     return {"action": "KEEP", "reason": None, "evidence": [], "note": note[:NOTE_MAX]}
 
 
-_NON_EVIDENCE = frozenset({"pick", "stats", "pick.pickId", "pick.fixture"})
+_NON_EVIDENCE = frozenset({"pick", "stats", "pick.pickId", "pick.fixture",
+                           "leg", "model", "leg.legId", "leg.eventId", "leg.type_key", "leg.fixture"})
 
 
 def validate_verdict(raw: dict, packet_keys: set[str]) -> dict:

@@ -76,17 +76,15 @@ from .staking import is_push_capable_market, stake_pct_v3
 
 # --- S1 constants (selectionV3.ts; owner rule 7) ----------------------------
 OD1_BANKER_EV_TOLERANCE = -0.005
+# §23 (2026-10-15.1, B7): the Value 1.15-3.5 and Banker 1.15-1.45 odds bands are
+# removed (owner); MIN_SHIPPABLE_ODDS stays only for the legacy reserves list.
 
-VALUE_ODDS_MIN = 1.15
-VALUE_ODDS_MAX = 3.5
 VALUE_MIN_PROB = 0.50
 VALUE_MIN_EDGE_PP = 0.015
 VALUE_MAX_MARKET_MARGIN = 0.12
 VALUE_MAX_DIVERGENCE_PP = 0.15
 VALUE_EV_FLOOR_BANDS = ((1.15, 1.4, 0.01), (1.4, 2.0, 0.02), (2.0, 3.5, 0.035))
 
-BANKER_ODDS_MIN = 1.15
-BANKER_ODDS_MAX = 1.45
 BANKER_MIN_PROB = 0.78
 BANKER_MIN_EDGE_PP = 0.01
 BANKER_MAX_MARKET_MARGIN = 0.10

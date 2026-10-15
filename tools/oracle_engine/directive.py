@@ -114,8 +114,6 @@ P_MIN                    = _MP["gates"]["p_min"]
 STRONG_MIN_FLAGS         = _MP["gates"]["strong_min_flags"]
 STRONG_MAX_OPPOSING      = _MP["gates"]["strong_max_opposing"]
 SUPPORTED_MIN_APPLICABLE = _MP["gates"]["supported_min_applicable"]
-METHOD_ODDS_MIN          = _MP["gates"]["odds_min"]
-METHOD_ODDS_MAX          = _MP["gates"]["odds_max"]
 H_GRID                   = tuple(_MP["calibration"]["H_grid"])
 RHO_GRID                 = tuple(_MP["calibration"]["rho_grid"])
 S_GRID                   = tuple(_MP["calibration"]["S_grid"])
@@ -135,16 +133,14 @@ SEASON_GAMES_MIN         = _MP["minimums"]["season_games_min"]
 RECENT_RECORDS_MIN       = _MP["minimums"]["recent_records_min"]
 KICKOFF_ANALYSIS_MIN     = _MP["kickoff"]["analysis_min_minutes"]
 KICKOFF_BOOKING_MIN      = _MP["kickoff"]["booking_min_minutes"]
-REPRICE_MIN_RATIO        = _MP["booking"]["reprice_min_ratio"]
-BOOKING_ODDS_MIN         = _MP["booking"]["odds_min"]
 MAX_PICKS                = _MP["caps"]["max_picks"]
-MAX_SAME_MARKET_PER_SLIP = _MP["caps"]["max_same_market_per_slip"]
 GOAL_RICH_SLATE_MEAN_MIN = _MP["goal_rich"]["slate_mean_min"]
 GOAL_RICH_MIN_FIXTURES   = _MP["goal_rich"]["min_fixtures"]
-PIVOT_AH_MIN             = _MP["ah_ladder"]["min"]
-PIVOT_AH_MAX             = _MP["ah_ladder"]["max"]
-CORNERS_LINE             = _MP["corners"]["line"]
 ENGINE_MISMATCH_SHARE    = _MP["disagreement"]["engine_mismatch_share"]
+# §23 (2026-10-15.1): the live mirrors of the retired keys (gates.odds_min/max,
+# booking.reprice_min_ratio/odds_min, caps.max_same_market_per_slip, ah_ladder.*,
+# corners.line) are deleted with the keys; the reference profile reads its frozen
+# copies from reference_profile.* at the call sites.
 # --- rollback flag ---
 SELECTION_MODE_ENV   = "ORACLE_SELECTION_MODE"   # "directive" (default) | "legacy"
 
@@ -221,8 +217,6 @@ __all__ = [
     "STRONG_MIN_FLAGS",
     "STRONG_MAX_OPPOSING",
     "SUPPORTED_MIN_APPLICABLE",
-    "METHOD_ODDS_MIN",
-    "METHOD_ODDS_MAX",
     "H_GRID",
     "RHO_GRID",
     "S_GRID",
@@ -242,15 +236,9 @@ __all__ = [
     "RECENT_RECORDS_MIN",
     "KICKOFF_ANALYSIS_MIN",
     "KICKOFF_BOOKING_MIN",
-    "REPRICE_MIN_RATIO",
-    "BOOKING_ODDS_MIN",
     "MAX_PICKS",
-    "MAX_SAME_MARKET_PER_SLIP",
     "GOAL_RICH_SLATE_MEAN_MIN",
     "GOAL_RICH_MIN_FIXTURES",
-    "PIVOT_AH_MIN",
-    "PIVOT_AH_MAX",
-    "CORNERS_LINE",
     "ENGINE_MISMATCH_SHARE",
     # G-gates (directive §7)
     "ODDS_MIN_EXCLUSIVE",

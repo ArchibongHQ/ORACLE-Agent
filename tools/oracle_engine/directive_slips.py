@@ -23,8 +23,16 @@ from . import source_families as SF
 from .directive import METHOD_PARAMS
 
 _P = METHOD_PARAMS
-_SL, _DC, _G, _CAPS = _P["slips"], _P["dc12"], _P["gates"], _P["caps"]
-_S7 = _P["slips7"]
+_G, _CAPS = _P["gates"], _P["caps"]
+_REF = _P["reference_profile"]
+#: §23 (2026-10-15.1): ``slips`` IS the seven-slip block (renamed from slips7).
+_S7 = _P["slips"]
+#: Pre-2026-10-15 slip settings (WP2 LONGSHOTS / WP8 ELITE helpers, kept for
+#: their tests) live frozen at ``reference_profile.slips``; the live path never
+#: reads them. ``dc12`` is retired from the contract (C1-C9 off live): the
+#: screen helpers are never reached by the seven path (their params are gone).
+_SL = _REF["slips"]
+_DC: dict = {}
 _AM = _P["allowed_markets"]
 
 #: §23.5 slip keys in spec order (owner order: Elite / Bankers, Top best 39,
@@ -40,8 +48,6 @@ DESCRIPTIONS = {
     "MORNING_KO": "Morning kickoffs 10:00-14:00 UTC, any eligible market; maximum 39, never padded",
     "EVENING_KO": "Evening kickoffs from 14:00 UTC, any eligible market; maximum 39, never padded",
 }
-_INSURANCE_CATS = frozenset(("2nd Half - Double Chance", "2nd Half - Draw No Bet", "Double Chance",
-                             "Draw No Bet", "1X2", "Home Team Or Over", "Away Team Or Over", "Draw Or Over"))
 
 #: ── WP2 LONGSHOTS caps + WP8 Elite tightening (normative-only) ───────────────
 #: LONGSHOTS legs need odds in [odds_min, odds_max], vote edge >= g_min and
@@ -247,16 +253,6 @@ def _tier_rank(c: dict) -> int:
     return 2 if is_strong(c) else (1 if is_supported(c) else 0)
 
 
-def tie_key(c: dict, rec: dict) -> tuple:
-    """Chain T, ascending = better: green groups desc, odds asc, league priority
-    desc (goal-rich A > B > none, then senior > thin), g desc, display EV
-    (``p_val * odds - 1``) desc, tier desc, eventId asc."""
-    lab = rec["labels"]
-    tier = {"A": 2, "B": 1}.get(lab.get("goal_rich_tier"), 0)
-    return (-len(c.get("green_groups") or []), c["odds"], -tier, -int(bool(lab.get("senior"))),
-            -c["edge_vote"], -(c["p"] * c["odds"] - 1), -_tier_rank(c), rec["eventId"])
-
-
 def random_u(date: str, event_id: str, type_key: str) -> float:
     """§18.2 item 9: ``int(sha256(f"{date}|{eventId}|{type_key}")[:13], 16) / 16**13``, clipped."""
     u = int(hashlib.sha256(f"{date}|{event_id}|{type_key}".encode("utf-8")).hexdigest()[:13], 16) / 16 ** 13
@@ -281,7 +277,7 @@ def in_pool(c: dict, kind: str, rec: dict | None = None) -> bool:
 def _longshots_cfg() -> tuple:
     """``(odds_min, odds_max, g_min, dq_min)`` for LONGSHOTS (WP2, normative-only)."""
     ls = _SL.get("longshots") or {}
-    return (float(ls.get("odds_min", 1.60)), float(ls.get("odds_max", _G["odds_max"])),
+    return (float(ls.get("odds_min", 1.60)), float(ls.get("odds_max", _REF["odds_max"])),
             float(ls.get("g_min", _SL.get("gate_g_min", 0.03))), float(ls.get("dq_min", 0.70)))
 
 
@@ -423,7 +419,7 @@ def _leg(rec: dict, c: dict) -> dict:
 
 def build_slip(kind: str, records: list[dict], date: str | None = None) -> list[dict]:
     """One slip: per fixture the best qualifying candidate by ``R``, fixtures
-    in ``R`` order, at most ``slips7.max_legs[kind]`` legs. No per-type cap,
+    in ``R`` order, at most ``slips.max_legs[kind]`` legs. No per-type cap,
     no backfill: short or empty slips are valid outcomes.
     """
     from .directive_select import rank_R  # noqa: PLC0415 - import cycle
@@ -485,7 +481,7 @@ def stamp_memberships(result: dict) -> None:
             rec["pick"]["slips"] = by_ev.get(rec["eventId"], [])
 
 
-__all__ = ["is_goal_market_181", "KINDS", "ELEVEN_KINDS", "DESCRIPTIONS", "fixture_lambdas", "dc12_screen", "draw_vote", "tie_key",
+__all__ = ["is_goal_market_181", "KINDS", "ELEVEN_KINDS", "DESCRIPTIONS", "fixture_lambdas", "dc12_screen", "draw_vote",
            "random_u", "random_key", "in_pool", "qualifies", "rank_key", "build_slip",
            "build_eleven", "build_seven", "slips_meta", "stamp_memberships",
            "LONG_ODDS", "LONG_EDGE", "LONG_DQ", "CUP_FIXTURE", "longshot_reason", "elite_exclusion"]

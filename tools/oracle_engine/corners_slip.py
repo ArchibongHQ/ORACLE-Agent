@@ -104,6 +104,36 @@ def _phi() -> float:
     return min(chi, max(clo, phi))
 
 
+def _distribution() -> str:
+    """§23 (E8) ``corners.slip.distribution``: ``"poisson"`` prices corner
+    Overs with Poisson; anything else (default ``"negbin"``) with NB."""
+    try:
+        d = str(((_P.get("corners") or {}).get("slip") or {}).get("distribution", "negbin")).lower()
+    except (AttributeError, TypeError):
+        d = "negbin"
+    return "poisson" if d == "poisson" else "negbin"
+
+
+def _over_p(lam: float, line: float, phi: float, dist: str) -> float:
+    """P(Over line) under the configured corner distribution."""
+    return pois_over(lam, line) if dist == "poisson" else nb_over(lam, line, phi)
+
+
+def _ev_gate_applies() -> bool:
+    """§19.3 normative ``benter.ev_gate_picks`` (corners are normative-only)."""
+    try:
+        return bool((_P.get("benter") or {}).get("ev_gate_picks", True))
+    except (AttributeError, TypeError):
+        return True
+
+
+def _benter_c(p: float, f: float, alpha: float, beta: float) -> float:
+    """§16.6 gate probability (same formula as ``directive_select.benter_c``)."""
+    num_ = p ** alpha * f ** beta
+    den = num_ + (1 - p) ** alpha * (1 - f) ** beta
+    return num_ / den if den > 0 else 0.0
+
+
 def _fav_fairs(ev: dict) -> tuple[float | None, float | None]:
     """§20.8 WP6 ``(home, away)`` 1X2 Shin fairs, or ``(None, None)`` when the
     1X2 book is missing a priced outcome (rule na: the team line stands)."""
@@ -214,11 +244,22 @@ def why_not(c: dict, eligible: bool) -> str | None:
     return None
 
 
-def score_corners(ev: dict, devig: str, recal_c: dict | None, w_c: float | None) -> dict:
+def score_corners(ev: dict, devig: str, recal_c: dict | None, w_c: float | None,
+                  benter: dict | None = None) -> dict:
     """§20.2-§20.7 record block ``corners`` for one analysed fixture.
 
     ``recal_c`` = the slate's class-C ``{a, b}`` (None = identity); ``w_c`` the
-    §17.2 class-C shrink weight (None = no shrink, ``p = p_vote``)."""
+    §17.2 class-C shrink weight (None = no shrink, ``p = p_vote``); ``benter``
+    = the run's §16.6 ``{alpha, beta}`` (``directive_select.benter_params``;
+    None = ``c`` None and ``ev_gate`` reads ``p``, as in ``run_method``).
+
+    §23 (E10): every candidate also carries the general-candidate fields the
+    live pool reads — ``push`` 0, ``cls``/``recal_class`` ``"C"``, Benter
+    ``c``, ``ev_gate`` (display/staking only), ``ev_gate_applies``,
+    ``floor_ok`` / ``sop_ok`` / ``sop_reasons`` / ``sop_detail`` (corners
+    have no pick floor and no SOP rule beyond ``game_state_ok``),
+    ``direction_ok`` True (corners are never total-goals legs) and
+    ``analyst`` None (set by the review stage)."""
     grp = corner_groups(ev)
     E = sum(g["lt"] for g in grp.values()) / len(grp) if grp else None
     if not grp:
@@ -233,6 +274,8 @@ def score_corners(ev: dict, devig: str, recal_c: dict | None, w_c: float | None)
     ab = (recal_c["a"], recal_c["b"]) if recal_c else (0.0, 1.0)
     am = MS.market_book(ev)
     phi = _phi()
+    dist = _distribution()
+    evg_applies = _ev_gate_applies()
     fav_home, fav_away = _fav_fairs(ev)
     fav_max = _fav_max()
     cands = []
@@ -247,7 +290,7 @@ def score_corners(ev: dict, devig: str, recal_c: dict | None, w_c: float | None)
         for k in GROUPS:
             if k in grp:
                 lam = grp[k]["lt"] if subj == "T" else grp[k]["lh"] if subj == "H" else grp[k]["la"]
-                pr = nb_over(lam, L, phi)
+                pr = _over_p(lam, L, phi, dist)
                 pv = SC.recal(pr, ab)
                 vote = ("green" if pv >= fair + _FL["green_margin"] else
                         "opposing" if pv <= fair - _FL["oppose_margin"] else "neutral")
@@ -266,6 +309,11 @@ def score_corners(ev: dict, devig: str, recal_c: dict | None, w_c: float | None)
                  g=p_vote - fair, ev=p_val * o - 1, per_group=per, groups=groups, green_groups=green,
                  opposing_groups=[k for k in GROUPS if groups.get(k) == "opposing"],
                  group_share=len(green) / len(per))
+        cb = _benter_c(p_val, fair, benter["alpha"], benter["beta"]) if benter else None
+        c.update(push=0, cls="C", recal_class="C", c=cb,
+                 ev_gate=(cb if cb is not None else p_val) * o - 1,
+                 ev_gate_applies=evg_applies, floor_ok=True, sop_ok=True, sop_reasons=[],
+                 sop_detail={"note": "corner-passthrough"}, direction_ok=True, analyst=None)
         #: §23 (2026-10-15.1) game-state eligibility flag: a home/away
         #: team-corners candidate is ineligible (``game_state_ok=False``,
         #: reason ``GAME_STATE``) when the backed team's 1X2 Shin fair is
@@ -285,7 +333,7 @@ def score_corners(ev: dict, devig: str, recal_c: dict | None, w_c: float | None)
         reason = "no corner market"
     fh, fa = fav_home, fav_away
     return dict(eligible=eligible, reason=reason, expected_total=E, groups=grp, candidates=cands,
-                fav_fair_home=fh, fav_fair_away=fa, phi=phi)
+                fav_fair_home=fh, fav_fair_away=fa, phi=phi, distribution=dist)
 
 
 def k_c(c: dict) -> tuple:

@@ -37,7 +37,22 @@ APPROVED = {
     "corners.slip.rich_min_total": 10.0,
     "corners.slip.min_samples": 5,
     "corners.slip.g_min": 0.03,
-    "slips.twelve": True,
+    # §23 (2026-10-15.1, plan §4 Step 3): seven slips (renamed from slips7),
+    # allow-list, profile switch; the old slips block is frozen at
+    # reference_profile.slips (twelve = the pre-2026-10-15 CORNERS switch).
+    "seven": True,
+    "reference_profile.seven": False,
+    "slips.kinds": ["ELITE_BANKERS", "TOP39", "BTTS_GG", "GOALS_ONLY", "CORNERS_OVER", "MORNING_KO", "EVENING_KO"],
+    "slips.max_legs": {"ELITE_BANKERS": 15, "TOP39": 39, "BTTS_GG": 39, "GOALS_ONLY": 39, "CORNERS_OVER": 39,
+                       "MORNING_KO": 39, "EVENING_KO": 39},
+    "slips.goals.exclude_cup": True,
+    "allowed_markets.ids": ["ou_o15", "ou_o2", "ou_o25", "ou_o3", "ou_u35", "ou_u45", "tth_o05", "tta_o05",
+                            "tth_o15", "tta_o15", "orh25", "ora25", "bhu15_no", "btts_yes"],
+    "allowed_markets.pick_odds_floor_exclusive": {"ou_o15": 1.25, "tth_o05": 1.25, "tta_o05": 1.25},
+    "sop.direction_rule": True,
+    "reference_profile.slips.twelve": True,
+    "reference_profile.odds_min": 1.25,
+    "reference_profile.odds_max": 3.2,
     "reference_profile.corners_slip": False,
     # §16 amendments (2026-10-11, owner-approved)
     "gates.ev_min": 0.0,
@@ -80,34 +95,17 @@ APPROVED = {
     "minimums.recent_records_min": 4,
     "kickoff.analysis_min_minutes": 25,
     "kickoff.booking_min_minutes": 10,
-    "booking.reprice_min_ratio": 0.96,
-    "booking.odds_min": 1.25,
+    "booking.max_rounds": 8,
     "caps.max_picks": 39,
-    "caps.max_same_market_per_slip": 12,
-    "slips.bankers": {"max_legs": 6, "p_min": 0.70, "odds_max": 1.65, "senior_only": True},
+    "reference_profile.type_cap": 12,
+    "reference_profile.bankers": {"max_legs": 6, "p_min": 0.70, "odds_max": 1.65, "senior_only": True},
+    "reference_profile.slips.bankers": {"max_legs": 6, "p_min": 0.70, "odds_max": 1.65, "senior_only": True},
     "goal_rich.slate_mean_min": 2.90,
     "goal_rich.min_fixtures": 2,
-    "ah_ladder.min": -2.5,
-    "ah_ladder.max": 2.5,
-    "corners.line": 7.5,
+    "reference_profile.ah_ladder.min": -2.5,
+    "reference_profile.ah_ladder.max": 2.5,
+    "reference_profile.corners_line": 7.5,
     "disagreement.engine_mismatch_share": 0.25,
-    # §18.5 DC12 draw-risk screen C1-C9 (2026-10-13.1 adds C6-C9; additive defaults, no version bump past 2026-10-13.1)
-    "dc12.odds_min_exclusive": 1.01,
-    "dc12.g_min": 0.0,
-    "dc12.draw_odds_min": 3.6,
-    "dc12.total_lambda_min": 2.5,
-    "dc12.fair_over25_min": 0.5,
-    "dc12.h2h_last_n": 5,
-    "dc12.h2h_min_meetings": 3,
-    "dc12.h2h_draws_max": 1,
-    "dc12.recent_draws_max": 2,
-    "dc12.favourite_fair_min": 0.5,
-    "dc12.recent_goals_min": 2.5,
-    "dc12.combined_draws_max": 2,
-    "dc12.draw_fair_max": 0.28,
-    "dc12.fav_fair_max": 0.62,
-    "dc12.min_evaluable": 3,
-    "dc12.uncapped": True,
 }
 
 
@@ -150,7 +148,7 @@ def test_goal_rich_ids_resolve_on_20261009_sidecar():
     assert ("Ligue 2", "sr:tournament:14321") in seen and "sr:tournament:14321" not in tids
     assert ("Pro League", "sr:tournament:915") in seen and "sr:tournament:915" not in tids
 
-    rules = _get("restricted.markets")
+    rules = _get("reference_profile.restricted.markets")
     assert rules
     for r in rules:
         re.compile(r["category_pattern"], re.I)
@@ -219,8 +217,6 @@ DIRECTIVE_MIRRORS = {
     "MIN_FAMILIES": "gates.strong_min_flags",
     "STRONG_MAX_OPPOSING": "gates.strong_max_opposing",
     "SUPPORTED_MIN_APPLICABLE": "gates.supported_min_applicable",
-    "METHOD_ODDS_MIN": "gates.odds_min",
-    "METHOD_ODDS_MAX": "gates.odds_max",
     "DEBIAS_MIN_N": "calibration.debias_min_n",
     "GRID_MAX_GOALS": "grid.max_goals",
     "RECENT_N": "families.recent_n",
@@ -236,15 +232,9 @@ DIRECTIVE_MIRRORS = {
     "RECENT_RECORDS_MIN": "minimums.recent_records_min",
     "KICKOFF_ANALYSIS_MIN": "kickoff.analysis_min_minutes",
     "KICKOFF_BOOKING_MIN": "kickoff.booking_min_minutes",
-    "REPRICE_MIN_RATIO": "booking.reprice_min_ratio",
-    "BOOKING_ODDS_MIN": "booking.odds_min",
     "MAX_PICKS": "caps.max_picks",
-    "MAX_SAME_MARKET_PER_SLIP": "caps.max_same_market_per_slip",
     "GOAL_RICH_SLATE_MEAN_MIN": "goal_rich.slate_mean_min",
     "GOAL_RICH_MIN_FIXTURES": "goal_rich.min_fixtures",
-    "PIVOT_AH_MIN": "ah_ladder.min",
-    "PIVOT_AH_MAX": "ah_ladder.max",
-    "CORNERS_LINE": "corners.line",
     "ENGINE_MISMATCH_SHARE": "disagreement.engine_mismatch_share",
 }
 
@@ -259,6 +249,13 @@ def test_directive_tuple_constants_equal_json():
     assert list(D.RHO_GRID) == _get("calibration.rho_grid")
     assert list(D.S_GRID) == _get("calibration.S_grid")
     assert list(D.FH_SHARE_CLAMP) == _get("families.fh_share_clamp")
+
+
+def test_retired_live_mirrors_are_gone():
+    """plan §4 Step 3: the live mirrors of deleted keys leave directive.py."""
+    for name in ("METHOD_ODDS_MIN", "METHOD_ODDS_MAX", "REPRICE_MIN_RATIO", "BOOKING_ODDS_MIN",
+                 "MAX_SAME_MARKET_PER_SLIP", "PIVOT_AH_MIN", "PIVOT_AH_MAX", "CORNERS_LINE"):
+        assert not hasattr(D, name), name
 
 
 def test_directive_exposes_loaded_params():

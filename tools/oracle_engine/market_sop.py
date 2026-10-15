@@ -91,35 +91,30 @@ def _concede_rate(rows: list) -> float | None:
     return sum(1 for m in rows if (num((m or {}).get("ga")) or 0) >= 1) / len(rows)
 
 
-def _kickoff_ts(ev: dict) -> float | None:
-    raw = (ev or {}).get("kickoff_utc")
-    if not raw:
-        return None
-    try:
-        txt = str(raw).replace("Z", "+00:00")
-        dt = datetime.fromisoformat(txt)
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return dt.timestamp()
-    except (TypeError, ValueError):
-        return None
+def _now_ts(now: Any = None) -> float:
+    """Run clock as a UNIX timestamp: ``now`` may be a datetime, a number or
+    None (wall clock). The engine passes the run's NOW (``--now`` on replays)."""
+    if now is None:
+        return datetime.now(timezone.utc).timestamp()
+    if isinstance(now, datetime):
+        return (now if now.tzinfo else now.replace(tzinfo=timezone.utc)).timestamp()
+    return float(now)
 
 
-def _h2h_oriented(ev: dict) -> list[tuple[float, float]]:
+def _h2h_oriented(ev: dict, now: Any = None) -> list[tuple[float, float]]:
     """``[(fh, fa)]``: fixture-home / fixture-away goals per oriented meeting.
 
     Only meetings with numeric scores and a successful §16.8 orientation
     (``h2h_orient != 0``) count. Time window = ``families.h2h_max_years``
-    before the fixture kickoff when both timestamps exist; meetings without a
-    timestamp are included (the caller treats a missing H2H block as fewer
-    rows, never as na).
+    before NOW (the run clock), exactly as ``source_families.fam_h2h`` and the
+    verifier; meetings without a ``uts`` timestamp are skipped.
     """
     try:
         max_years = float((METHOD_PARAMS.get("families") or {}).get("h2h_max_years", 6))
     except (TypeError, ValueError):
         max_years = 6.0
     window = max_years * 365 * 86400
-    ko = _kickoff_ts(ev)
+    ts = _now_ts(now)
     home = (ev or {}).get("home")
     away = (ev or {}).get("away")
     try:
@@ -133,13 +128,9 @@ def _h2h_oriented(ev: dict) -> list[tuple[float, float]]:
         hg, ag = num(m.get("home_goals")), num(m.get("away_goals"))
         if hg is None or ag is None:
             continue
-        uts = m.get("uts")
-        if ko is not None and isinstance(uts, (int, float)) and uts:
-            try:
-                if not (0 <= ko - float(uts) <= window):
-                    continue
-            except (TypeError, ValueError):
-                pass
+        uts = num(m.get("uts"))
+        if not uts or ts - uts > window:
+            continue
         try:
             o = h2h_orient(m.get("home_team"), m.get("away_team"), home, away)
         except (AttributeError, TypeError):
@@ -174,14 +165,10 @@ def _tg_cfg() -> dict:
     if not isinstance(cfg, dict):
         cfg = {}
     try:
-        edge = float(cfg.get("away_over_min_edge", 0.05))
-    except (TypeError, ValueError):
-        edge = 0.05
-    try:
         scored = int(float(cfg.get("away_over_min_scored", 3)))
     except (TypeError, ValueError):
         scored = 3
-    return {"away_over_min_scored": scored, "away_over_min_edge": edge}
+    return {"away_over_min_scored": scored}
 
 
 def _season_recent_gap(ev: dict, window: int = 5) -> float | None:
@@ -285,31 +272,22 @@ def _rule_team_o15_home(ev: dict) -> str:
     return "pass" if hits >= cfg["scored_min"] else "fail"
 
 
-def _rule_team_o15_away(ev: dict, c: dict) -> str:
-    """``tta_o15``: §4.11 rules 1–2 (away form + vote edge, no price bar).
+def _rule_team_o15_away(ev: dict) -> str:
+    """``tta_o15``: §4.11 rule 1 (away form) only, no price bar.
 
-    Edge here is the scoring-time edge ``p_raw - fair`` (votes are not known
-    yet in ``score_fixture``; WS4 re-checks the vote edge via ``team_gate``).
+    The vote-edge bar (rule 2, ``team_gates.away_over_min_edge``) is enforced
+    after votes by ``market_scorer.team_gate_ok`` (``team_gate_ok``), not here.
+    No away-venue rows = na.
     """
     if _short(ev):
         return "na"
     tcfg = _tg_cfg()
     _, ra = _home_away(ev)
     venue_rows = [m for m in ra[:5] if (m or {}).get("venue") == "away"]
-    if venue_rows:
-        need = tcfg["away_over_min_scored"]
-        hits = sum(1 for m in venue_rows if (num(m.get("gf")) or 0) >= 2)
-        if hits < need:
-            return "fail"
-    fair = (c or {}).get("fair")
-    p_raw = (c or {}).get("p_raw")
-    try:
-        edge = (float(p_raw) - float(fair)) if p_raw is not None and fair is not None else None
-    except (TypeError, ValueError):
-        edge = None
-    if edge is None:
+    if not venue_rows:
         return "na"
-    return "pass" if edge >= tcfg["away_over_min_edge"] else "fail"
+    hits = sum(1 for m in venue_rows if (num(m.get("gf")) or 0) >= 2)
+    return "pass" if hits >= tcfg["away_over_min_scored"] else "fail"
 
 
 def _rule_or_over(ev: dict, market_id: str, fairs: dict | None) -> str:
@@ -391,7 +369,7 @@ def _totals(rows: list) -> list[float | None]:
     return out
 
 
-def empirical_counts(ev: dict, market_id: str) -> tuple[int, int, str]:
+def empirical_counts(ev: dict, market_id: str, now: Any = None) -> tuple[int, int, str]:
     """``(hits, n, note)`` for the §6.2 empirical rule.
 
     ``note`` is ``"na-short"`` when either side has <4 recent rows (the
@@ -402,7 +380,7 @@ def empirical_counts(ev: dict, market_id: str) -> tuple[int, int, str]:
     rh, ra = _home_away(ev)
     if len(rh) < _rmin() or len(ra) < _rmin():
         return 0, 0, "na-short"
-    h2h = _h2h_oriented(ev)
+    h2h = _h2h_oriented(ev, now)
     h_tot = _totals(rh)
     a_tot = _totals(ra)
 
@@ -569,7 +547,7 @@ def empirical_counts(ev: dict, market_id: str) -> tuple[int, int, str]:
     return 0, 0, "na-unknown"
 
 
-def _rule_empirical(ev: dict, c: dict) -> tuple[str, dict]:
+def _rule_empirical(ev: dict, c: dict, now: Any = None) -> tuple[str, dict]:
     """Empirical rule: fail iff ``n >= min_rows`` and ``emp <= fair-margin``.
 
     Returns ``(verdict, detail)`` with ``detail = {hits, n, emp, fair}``.
@@ -583,7 +561,7 @@ def _rule_empirical(ev: dict, c: dict) -> tuple[str, dict]:
         fair_f = None
     if fair_f is None:
         return "na", {"hits": 0, "n": 0, "emp": None, "fair": None, "note": "na-no-fair"}
-    hits, n, note = empirical_counts(ev, mid or "")
+    hits, n, note = empirical_counts(ev, mid or "", now)
     cfg = _empirical_cfg()
     if note != "ok":
         return "na", {"hits": hits, "n": n, "emp": None, "fair": fair_f, "note": note}
@@ -598,13 +576,14 @@ def _rule_empirical(ev: dict, c: dict) -> tuple[str, dict]:
 
 # ── entry point ───────────────────────────────────────────────────────────────
 
-def screen(c: dict, ev: dict, fairs: dict | None) -> dict:
+def screen(c: dict, ev: dict, fairs: dict | None, now: Any = None) -> dict:
     """``{"ok", "reasons", "detail"}`` for one live goal/BTTS candidate.
 
     Each applicable rule returns pass | fail | na; na passes through.
     ``ok`` = no rule failed. Corner ids pass through here (``GAME_STATE``
     lives in ``corners_slip.score_corners`` as ``game_state_ok``).
-    Unknown ids pass through.
+    Unknown ids pass through. ``now`` = the run clock (datetime / UNIX ts /
+    None = wall clock) anchoring the H2H window of the empirical rule.
     """
     mid = (c or {}).get("market_id") or ""
     try:
@@ -635,7 +614,7 @@ def screen(c: dict, ev: dict, fairs: dict | None) -> dict:
     elif mid == "tth_o15":
         _apply(_rule_team_o15_home(ev), CONSISTENCY)
     elif mid == "tta_o15":
-        _apply(_rule_team_o15_away(ev, c or {}), AWAY_FORM)
+        _apply(_rule_team_o15_away(ev), AWAY_FORM)
     elif mid in ("orh25", "ora25"):
         _apply(_rule_or_over(ev, mid, fairs), ROUTE_WEAK)
     elif mid == "btts_yes":
@@ -644,7 +623,7 @@ def screen(c: dict, ev: dict, fairs: dict | None) -> dict:
     if mid in ("bhu15_no", "ou_o15", "ou_o2", "ou_o25", "ou_o3", "ou_u35",
                "ou_u45", "tth_o05", "tta_o05", "tth_o15", "tta_o15",
                "orh25", "ora25", "btts_yes"):
-        v, info = _rule_empirical(ev, c or {})
+        v, info = _rule_empirical(ev, c or {}, now)
         _apply(v, EMPIRICAL, info)
     detail["verdicts"] = verdicts
     return {"ok": not reasons, "reasons": reasons, "detail": detail}
