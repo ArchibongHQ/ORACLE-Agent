@@ -22,9 +22,17 @@ import { _resetAcquireChain, trackAcquireJob } from "../src/acquireChain.js";
 
 const sendTelegramTextMock = vi.fn().mockResolvedValue(undefined);
 const sendTelegramDocumentMock = vi.fn().mockResolvedValue(undefined);
+const ledgerPathMock = vi.fn().mockReturnValue("mock-ledger.json");
+const readLedgerMock = vi.fn().mockReturnValue({ version: 1, records: [] });
 vi.mock("@oracle/notify", () => ({
   sendTelegramText: (...args: unknown[]) => sendTelegramTextMock(...args),
   sendTelegramDocument: (...args: unknown[]) => sendTelegramDocumentMock(...args),
+  // dailyAcquisition.ts also reads the delivery ledger (2026-10-14
+  // ledger/heartbeat reconciliation). Default: empty ledger, so the existing
+  // sendDailyFixtureReport suites observe "nothing to reconcile" (noop) and
+  // their flows are unchanged.
+  ledgerPath: (...args: unknown[]) => ledgerPathMock(...args),
+  readLedger: (...args: unknown[]) => readLedgerMock(...args),
 }));
 
 // generateAndWriteFixtureWorkbook is the true source of `result` in

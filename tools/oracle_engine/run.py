@@ -260,6 +260,13 @@ def _enrich(slate_rows: list[dict], contract_rows: list[dict], ledger_n: int) ->
 MAX_RESERVES = 10
 
 
+def _tri_state(name: str, default: str = "shadow") -> str:
+    """[2026-10-14 G-live] House tri-state env law, mirroring the TS hosts and the
+    ORACLE_DIVERGENCE wiring below: missing/unrecognised -> default (shadow)."""
+    v = (os.environ.get(name) or "").strip().lower()
+    return v if v in ("on", "shadow", "off") else default
+
+
 def _reserves(pool: list[dict], board_fids: set[str], fixtures_by_id: dict, ledger_n: int,
               limit: int = MAX_RESERVES) -> list[dict]:
     """[2026-10-04 F] ``reserves`` = the next-best rows that did NOT ship (was
@@ -559,7 +566,9 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
             no_bet_cause = sel["reason"]
     result = {"selected": money_k, "supported": supp_k, "candidates": viable, "fixtures": fixtures,
               "reserves": _reserves(pool, {str(r.get("eventId")) for r in board}, fixtures_by_id, ledger_n),
-              "dropped": dropped, "ceiling": CEILING}
+              "dropped": dropped, "ceiling": CEILING,
+              "priceIntegrityMode": _tri_state("ORACLE_PRICE_INTEGRITY"),
+              "nullMapMode": _tri_state("ORACLE_TAIL_XG_GUARD")}
     if no_bet_cause:
         result["noBetCause"] = no_bet_cause
     slate = report.assemble_slate(result, schema_version=contract.contract_version(), date=date,

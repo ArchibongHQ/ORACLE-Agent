@@ -167,17 +167,29 @@ export function readFixtureReportState(): {
    *  on entry) — lets the watchdog distinguish "tried and blocked" from
    *  "never ran at all" (2026-10-03: no attempt all day, invisible). */
   attemptDate?: string;
+  /** [2026-10-14 ledger/heartbeat reconciliation] The delivered stamp's own
+   *  timestamp + counts, so the reconciler can tell "a delivery landed after
+   *  this stamp" (afternoon re-send of a regenerated board) from "the stamp
+   *  already covers the latest delivery". Additive — existing readers ignore
+   *  what they do not use. */
+  deliveredAt?: string;
+  deliveredPicks?: number;
+  deliveredViable?: number;
 } {
   try {
     const current = JSON.parse(readFileSync(HEARTBEAT_FILE, "utf8")) as Record<
       string,
-      { date?: string; reason?: string } | undefined
+      { at?: string; date?: string; reason?: string; picks?: unknown; viable?: unknown } | undefined
     >;
+    const delivered = current.fixtureReportDelivered;
     return {
       placeholderDate: current.fixtureReportPlaceholder?.date,
       placeholderReason: current.fixtureReportPlaceholder?.reason,
-      deliveredDate: current.fixtureReportDelivered?.date,
+      deliveredDate: delivered?.date,
       attemptDate: current.fixtureReportAttempt?.date,
+      deliveredAt: delivered?.at,
+      deliveredPicks: typeof delivered?.picks === "number" ? delivered.picks : undefined,
+      deliveredViable: typeof delivered?.viable === "number" ? delivered.viable : undefined,
     };
   } catch {
     return {};

@@ -141,8 +141,6 @@ describe("v4 HFA (home-field advantage) worked examples", () => {
     // Edge = P_model − q_implied − penalties. When hfaDefaultUsed is set,
     // −1 pt penalty applied → adjusted edge is 1 pt lower.
     it("hfaDefaultUsed penalty lowers adjusted edge by 1 pt", () => {
-      const rawEdge = 0.08;
-      const q = 0.5;
       const rawModelEdge = 0.08; // 8 pts
 
       // Without penalty: adjusted edge = 8 pts − 0 = 8 pts.

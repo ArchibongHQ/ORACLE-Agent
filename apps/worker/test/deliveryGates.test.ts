@@ -32,6 +32,11 @@ vi.mock("../src/workerContext.js", () => ({
 vi.mock("@oracle/notify", () => ({
   sendTelegramText: vi.fn(),
   sendTelegramDocument: vi.fn(),
+  // dailyAcquisition.ts also imports the ledger readers (2026-10-14
+  // ledger/heartbeat reconciliation) — stubbed like the senders above since
+  // none of their code runs on these paths.
+  ledgerPath: vi.fn(),
+  readLedger: vi.fn().mockReturnValue({ version: 1, records: [] }),
 }));
 
 vi.mock("@oracle/runtime", () => ({
